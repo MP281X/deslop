@@ -1,4 +1,4 @@
-import {Array, Function, Option, Schema, Struct, pipe} from 'effect'
+import {Array, Function, Option, Schema, Struct} from 'effect'
 
 import {DELETE, deleteTitle, failureAlert} from '@deslop/components/components'
 import {noneYetOf} from '@deslop/components/format'
@@ -17,45 +17,36 @@ import {APP_TINTS} from '@deslop/components/tokens'
 import type {StashScreen} from '#app.ts'
 import {Action} from '#reads.ts'
 
-import {Asked, SAVES, TILE_SHAPE} from './screen.ts'
+import {Asked, SAVES, TILE_SHAPE, wallPicture} from './screen.ts'
 import type {Save} from './screen.ts'
 
 type SavesEncoded = {readonly accent: string; readonly opened: string}
 
 const savesView = packageView<SavesEncoded>('SavesView', ['act', 'choose'], 'StashNative')
 
-type Look = {
-	readonly file: Option.Option<string>
-	readonly lost: boolean
-	readonly pending: boolean
-	readonly waits: boolean
-}
+type Look = {readonly pending: boolean; readonly waits: boolean}
 
 // A save's own picture, else its site's icon or the symbol of what it is over its title.
-const tile = tilesOf((save: Save, look: Look) => {
-	const drawn = {source: Option.getOrUndefined(look.file), symbol: save.mark.symbol}
-	return {
-		// Behind a long press, as in Photos. It is the tile's only act, so it goes by the save's own id.
-		acts: Array.map(Option.toArray(save.deletes), () => ({
-			destructive: true,
-			disabled: look.waits,
-			id: save.id,
-			label: DELETE.label,
-			symbol: DELETE.symbol
-		})),
+const tile = tilesOf((save: Save, look: Look) => ({
+	// Behind a long press, as in Photos. It is the tile's only act, so it goes by the save's own id.
+	acts: Array.map(Option.toArray(save.deletes), () => ({
+		destructive: true,
+		disabled: look.waits,
 		id: save.id,
-		label: save.spoken,
-		mark: Option.match(save.picture, {
-			onNone: () => ({...drawn, kind: 'logo' as const, wants: Option.getOrUndefined(save.icon)}),
-			// One that would not load is not on its way: its tile says its title until Stash gets it.
-			onSome: key => ({...drawn, kind: 'picture' as const, wants: look.lost ? undefined : key})
-		}),
-		pending: look.pending,
-		title: save.title,
-		trouble: Option.getOrUndefined(Option.map(save.trouble, tileData)),
-		value: Option.getOrUndefined(save.state)
-	}
-})
+		label: DELETE.label,
+		symbol: DELETE.symbol
+	})),
+	id: save.id,
+	label: save.spoken,
+	mark: Option.match(save.picture, {
+		onNone: () => ({kind: 'logo' as const, source: Option.getOrUndefined(save.icon), symbol: save.mark.symbol}),
+		onSome: key => ({kind: 'picture' as const, source: wallPicture(key), symbol: save.mark.symbol})
+	}),
+	pending: look.pending,
+	title: save.title,
+	trouble: Option.getOrUndefined(Option.map(save.trouble, tileData)),
+	value: Option.getOrUndefined(save.state)
+}))
 
 // Another write on it runs, or Stash cannot be written to; a share only the phone holds goes without Stash.
 function waitsFor(screen: StashScreen, save: Save) {
@@ -75,24 +66,13 @@ function wall(screen: StashScreen, theme: Theme) {
 		accent: APP_TINTS.stash[theme.scheme],
 		choose: screen.askNamed,
 		key: 'saves',
-		lost: screen.lostPicture,
 		open: screen.chosen,
 		// The large one stands beside one more column, which also keeps it whole on the open screen.
 		shape: {leads, narrow: leads ? 3 : 2, shape: TILE_SHAPE, wide: leads ? 5 : 4},
 		tiles: Array.map(screen.saves, save =>
-			tile(save, {
-				file: pipe(
-					save.picture,
-					Option.orElse(() => save.icon),
-					Option.flatMap(screen.file)
-				),
-				lost: Option.exists(save.picture, screen.isLost),
-				pending: screen.isWaiting(save.id),
-				waits: waitsFor(screen, save)
-			})
+			tile(save, {pending: screen.isWaiting(save.id), waits: waitsFor(screen, save)})
 		),
-		title: screen.notice,
-		wants: screen.wantPictures
+		title: screen.notice
 	})
 }
 

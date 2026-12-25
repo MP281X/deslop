@@ -10,7 +10,6 @@ import {
 	Number,
 	Option,
 	Order,
-	Record,
 	Schema,
 	String,
 	Struct,
@@ -19,7 +18,7 @@ import {
 
 import {AsyncResult} from 'effect/reactivity'
 import {RpcClientError} from 'effect/rpc'
-import {Command, UiSchema} from 'effect/ui'
+import {UiSchema} from 'effect/ui'
 import type {Component} from 'effect/ui'
 
 import {DELETE} from '@deslop/components/components'
@@ -30,7 +29,7 @@ import {AuthError} from '@deslop/runtime/shared/auth'
 import {Account} from '@deslop/runtime/shared/schema'
 import {WallRoute} from '@deslop/runtime/shared/wall'
 
-import {Action, Fetched, LoadPictures, Refused} from '#reads.ts'
+import {Action, Refused} from '#reads.ts'
 import type {Run} from '#reads.ts'
 
 import {NoteId, NoteTile, NotesError} from '#notes/contract.ts'
@@ -48,8 +47,6 @@ const ReadNotes = AsyncResult.Schema({
 	success: Schema.Array(NoteTile)
 })
 
-export const Thumbnail = Schema.Union([Schema.Literal('failed'), Schema.Struct({file: Schema.String})])
-
 type Saved = typeof Saved.Type
 // What a tile stands for: a note, or a share the phone still holds.
 export const Saved = Schema.Union([NoteTile, Refused])
@@ -62,12 +59,12 @@ export const Model = Schema.Struct({
 	asking: Schema.Option(Action),
 	// A save opened from the wall leaves it behind for Back; one opened by an alert has none.
 	hasListBehind: Schema.Boolean,
+	// The pictures the page could not draw, by their key: they stand aside until they are tried again.
+	lost: Schema.Array(Schema.String),
 	notes: ReadNotes,
 	problem: Schema.OptionFromUndefinedOr(Schema.String),
 	refused: Schema.Array(Refused),
 	route: WallRoute,
-	// The pictures this device keeps, by their key, as local files: the iPhone draws them offline and never sends its session to fetch them while drawing.
-	thumbnails: Schema.Record(Schema.String, Thumbnail),
 	// The writes under way: a save's tile waits, dimmed, until its own is answered.
 	waiting: Schema.Array(Action),
 	// Each ended write, for its haptic.
@@ -85,32 +82,29 @@ export const Message = UiSchema.TaggedEnum({
 	DismissProblem: {},
 	DismissQuestion: {},
 	Dropped: {link: Schema.String},
-	// The pictures of the tiles on screen, asked for together.
-	LoadPictures: {keys: Schema.Array(Schema.String)},
 	Notes: {result: Model.fields.notes},
 	Open: {tile: TileId},
+	PictureFailed: {key: Schema.String},
 	Refused: {refused: Schema.Option(Schema.Array(Refused))},
 	RetryPictures: {},
 	Route: {route: WallRoute},
 	Run: {action: Action},
 	Settled: {action: Action, problem: Schema.OptionFromUndefinedOr(Schema.String), saved: Schema.Option(NoteId)},
-	// Pictures that arrived, or could not be kept or drawn, since the last ones.
-	Thumbnails: {fetched: Schema.Array(Fetched)},
 	Wake: {}
 })
 
-export type Step = Component.Step<Model, Message, never, LoadPictures | Run>
+export type Step = Component.Step<Model, Message, never, Run>
 
 export function initialModel(route: WallRoute): Model {
 	return {
 		account: AsyncResult.initial(),
 		asking: Option.none(),
 		hasListBehind: false,
+		lost: [],
 		notes: AsyncResult.initial(),
 		problem: Option.none(),
 		refused: [],
 		route,
-		thumbnails: {},
 		waiting: [],
 		writes: {count: 0, feedback: 'success'}
 	}
@@ -177,48 +171,6 @@ export function settle(model: Model, action: Action, problem: Option.Option<stri
 		waiting: Array.difference(model.waiting, [action]),
 		writes: {count: Number.increment(model.writes.count), feedback: failed ? 'error' : 'success'}
 	}
-}
-
-// Asks again for every picture that failed and a note still shows, also those a scroll left behind, so on a bad connection all of them are kept in the end.
-export function retryPictures($: Step) {
-	const lost = pipe(
-		notesOf($.model.notes),
-		Array.flatMap(note => Array.getSomes([note.picture, note.icon])),
-		Array.dedupe,
-		Array.filter(key => $.model.thumbnails[key] === 'failed')
-	)
-	return Array.isReadonlyArrayEmpty(lost) ? $ : $.run(Command.asNoop(LoadPictures.make({keys: lost})))
-}
-
-export function loadPictures($: Step, keys: readonly string[]) {
-	const missing = Array.filter(keys, key => !Record.has($.model.thumbnails, key))
-	return Array.isReadonlyArrayEmpty(missing) ? $.model : $.run(Command.asNoop(LoadPictures.make({keys: missing})))
-}
-
-export function keptFile(thumbnails: Model['thumbnails'], key: string) {
-	return pipe(
-		Record.get(thumbnails, key),
-		Option.filter(result => result !== 'failed'),
-		Option.map(Struct.get('file'))
-	)
-}
-
-export function fetchedPictures(thumbnails: Model['thumbnails'], fetched: readonly Fetched[]): Model['thumbnails'] {
-	return {
-		...thumbnails,
-		...Record.fromIterableWith(fetched, picture => [
-			picture.key,
-			Option.match(picture.file, {onNone: Function.constant('failed' as const), onSome: file => ({file})})
-		])
-	}
-}
-
-// The picture a list says would not load, by its key: it names one the device never got by that, and one it keeps by its file.
-export function lostKey(thumbnails: Model['thumbnails'], picture: string) {
-	return Array.findFirst(
-		Record.keys(thumbnails),
-		key => key === picture || Option.contains(keptFile(thumbnails, key), picture)
-	)
 }
 
 // How long a save has been stuck, in its largest whole unit.
@@ -337,7 +289,8 @@ export function savesOf(model: Model, now: DateTime.Utc) {
 						const title = titleOf({
 							file: Option.none(),
 							openUrl: Option.none(),
-							title: String.takeLeft(share.text, 200),
+							// Whole characters: half an emoji is no JSON to Swift, which would drop the whole wall.
+							title: pipe(Array.fromIterable(share.text), Array.take(200), Array.join('')),
 							url: link
 						})
 						const refused = Option.isSome(share.refusal)
@@ -411,6 +364,11 @@ export function savesOf(model: Model, now: DateTime.Utc) {
 		),
 		...fine
 	]
+}
+
+// A save's own picture, small as a tile draws it.
+export function wallPicture(key: string) {
+	return `${key}&size=wall`
 }
 
 // What the page holds, and a tile's width over its height.

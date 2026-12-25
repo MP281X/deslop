@@ -1,4 +1,4 @@
-import {Array, Function, Option, String, pipe} from 'effect'
+import {Array, Function, Option, pipe} from 'effect'
 
 import {failureAlert} from '@deslop/components/components'
 import {noneYetOf} from '@deslop/components/format'
@@ -17,7 +17,7 @@ import {TroubleFace} from '@deslop/components/web/wall'
 
 import type {StashScreen} from '#app.ts'
 
-import {SAVES, SAVE_WORDS, TILE_SHAPE} from './screen.ts'
+import {SAVES, SAVE_WORDS, TILE_SHAPE, wallPicture} from './screen.ts'
 import type {Save} from './screen.ts'
 
 const components = webComponents<never>()
@@ -35,7 +35,7 @@ function pictureOf(screen: StashScreen, save: Save) {
 	return pipe(
 		save.picture,
 		Option.filter(key => !screen.isLost(key)),
-		Option.map(key => `${key}${String.includes(key, '?') ? '&' : '?'}size=wall`)
+		Option.map(wallPicture)
 	)
 }
 

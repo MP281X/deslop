@@ -1,24 +1,16 @@
 import {
 	Array,
-	Cache,
 	Cause,
 	Context,
-	Duration,
 	Effect,
-	Fiber,
 	Function,
 	Layer,
 	MutableRef,
-	MutableHashSet,
 	Option,
 	Predicate,
-	Queue,
-	Ref,
-	Semaphore,
 	Schema,
 	Stream,
-	Struct,
-	pipe
+	Struct
 } from 'effect'
 
 import {AtomRpc} from 'effect/reactivity'
@@ -98,8 +90,6 @@ export class Device extends Context.Service<
 		readonly drop: Option.Option<(available: boolean) => Stream.Stream<string>>
 		// The saves Stash refused or couldn’t take, after the ones it took are let go.
 		readonly settleShares: Effect.Effect<readonly Refused[], NotesError>
-		// Only a host whose picture view cannot send the session keeps pictures: a local file for a Stash path, by its key.
-		readonly thumbnail: Option.Option<(path: string) => Effect.Effect<string, NotesError>>
 	}
 >()('@deslop/stash/reads/Device') {}
 
@@ -109,78 +99,6 @@ export function dropped(options: {available: boolean}) {
 	return Stream.unwrap(
 		Effect.map(Device, device =>
 			Option.match(device.drop, {onNone: () => Stream.empty, onSome: drop => drop(options.available)})
-		)
-	)
-}
-
-// A picture asked for, by its key: the file this device keeps of it, or none where it could not be kept.
-export type Fetched = typeof Fetched.Type
-// oxlint-disable-next-line @deslop/lint/schema-class -- a message's field, made in place
-export const Fetched = Schema.Struct({file: Schema.Option(Schema.String), key: Schema.String})
-
-// How often the pictures that arrive reach the page: each time redraws it, so the first shows at once and the rest of a scroll's come together.
-const ARRIVALS = Duration.millis(250)
-
-// A fast scroll must not start a full library download. Only appearing rows ask, three load at once, and the row asked for last goes first: those a scroll passed wait behind the ones it stopped on.
-export class Pictures extends Context.Service<Pictures>()('@deslop/stash/reads/Pictures', {
-	make: Effect.gen(function* () {
-		const device = yield* Device
-		const scope = yield* Effect.scope
-		const slots = yield* Semaphore.make(3)
-		const asked = yield* Ref.make<readonly string[]>([])
-		const fetched = yield* Queue.unbounded<Fetched>()
-		// The pictures whose failure was told: one gone for good fails at every retry.
-		const told = MutableHashSet.empty<string>()
-		// Coalesce list and reader requests only while one is running. An interrupted read leaves no pending flag on the row.
-		const loading = yield* Cache.make({
-			capacity: 128,
-			lookup: (key: string) =>
-				Option.match(device.thumbnail, {
-					// A browser keeps none and draws each from its own address, so one that failed is drawn again.
-					onNone: () => Effect.succeedSome(key),
-					onSome: thumbnail =>
-						thumbnail(key).pipe(
-							Effect.tapError(error => {
-								if (MutableHashSet.has(told, key)) return Effect.void
-								MutableHashSet.add(told, key)
-								return Effect.logWarning('A picture was not kept, and is asked for again', error)
-							}),
-							Effect.option
-						)
-				}),
-			timeToLive: 0
-		})
-		// Each turn loads the last one asked for, whichever ask it was, so every ask's turn runs to its end, also when who asked is gone.
-		const turn = Semaphore.withPermit(
-			slots,
-			Effect.gen(function* () {
-				const key = Array.last(yield* Ref.getAndUpdate(asked, Array.dropRight(1)))
-				if (Option.isNone(key)) return
-				yield* Queue.offer(fetched, Fetched.make({file: yield* Cache.get(loading, key.value), key: key.value}))
-			})
-		)
-		return {
-			arrivals: Stream.fromEffectRepeat(Effect.andThen(Effect.sleep(ARRIVALS), Queue.takeAll(fetched))),
-			fetch: Effect.fn('Pictures.fetch')(function* (key: string) {
-				// Asked for again while it still waits, it only moves to the front.
-				yield* Ref.update(asked, keys => pipe(keys, Array.difference([key]), Array.append(key)))
-				yield* Fiber.join(yield* Effect.forkIn(turn, scope, {startImmediately: true}))
-			})
-		}
-	})
-}) {
-	static readonly layer = Layer.effect(this, this.make)
-}
-
-export class LoadPictures extends Command.Service<LoadPictures>()('Stash/LoadPictures', {
-	args: {keys: Schema.Array(Schema.String)},
-	success: Schema.Void
-}) {
-	static readonly layer = this.toLayer(
-		Effect.map(
-			Pictures,
-			// oxlint-disable-next-line @deslop/lint/isolate-item-failure -- a picture that could not be kept arrives as none, so none stops its siblings.
-			pictures => request => Effect.forEach(request.keys, pictures.fetch, {concurrency: 'unbounded', discard: true})
 		)
 	)
 }
@@ -244,7 +162,4 @@ export class Settle extends Command.Service<Settle>()('Stash/Settle', {
 	)
 }
 
-export const layerStash = Layer.provideMerge(
-	Layer.mergeAll(LoadPictures.layer, Run.layer, Settle.layer),
-	Layer.merge(StashReads.layer, Pictures.layer)
-)
+export const layerStash = Layer.provideMerge(Layer.merge(Run.layer, Settle.layer), StashReads.layer)

@@ -17,9 +17,7 @@ const layerDevice = Layer.succeed(Device, {
 	activation: Stream.map(Stream.fromEventListener(window, 'online'), Function.constUndefined),
 	discardShare: Function.constant(Effect.void),
 	drop: Option.some((available: boolean) => dropTarget('Drop a link to save', {available})),
-	settleShares: Effect.succeed([]),
-	// The browser sends the session with every picture it draws.
-	thumbnail: Option.none()
+	settleShares: Effect.succeed([])
 })
 
 mountPage(WallRoute, root =>

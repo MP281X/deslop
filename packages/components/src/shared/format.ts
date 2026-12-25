@@ -1,16 +1,4 @@
-import {
-	Array,
-	DateTime,
-	Duration,
-	Function,
-	MutableHashMap,
-	MutableRef,
-	Number,
-	Option,
-	Schema,
-	String,
-	pipe
-} from 'effect'
+import {Array, DateTime, Duration, MutableHashMap, MutableRef, Number, Option, Schema, String, pipe} from 'effect'
 
 // The space between a number and its unit, such as `2 h 03 min` or `25 %`: a line wraps around a figure, never inside it, on every surface.
 const UNIT_SPACE = '\u00a0'
@@ -279,23 +267,4 @@ export function noneFor(plural: string, query: string) {
 // A range with nothing in it, by the span its id or `durationOf` names: "No runs in the last 1h".
 export function noneWithin(plural: string, span: string) {
 	return `No ${plural} in the last ${span}`
-}
-
-// JSON in plain ASCII, `è` as `\u00e8`, which reads back the same. iOS hands such a text to Swift as it is, where one accented letter would have it convert and compare the whole text, thousands of rows, on the thread that scrolls.
-export function asciiJson(json: string) {
-	return pipe(
-		json,
-		String.split(/(?<letters>[^\0-\x7F]+)/u),
-		// Every second part is what the split found.
-		Array.map((part, index) =>
-			index % 2 === 0
-				? part
-				: pipe(
-						Array.makeBy(part.length, at => pipe(part, String.charCodeAt(at), Option.getOrElse(Function.constant(0)))),
-						Array.map(code => `\\u${String.padStart(code.toString(16), 4, '0')}`),
-						Array.join('')
-					)
-		),
-		Array.join('')
-	)
 }
