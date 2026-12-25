@@ -59,6 +59,9 @@
 	[data-tone='error'] {
 		fill: var(--error);
 	}
+	.ui-row-name:not(:has([data-tone='error'])) + & [data-tone='error'] {
+		fill: var(--error-past);
+	}
 }
 @container (width < 1160px) {
 	.ui-squares-week {
