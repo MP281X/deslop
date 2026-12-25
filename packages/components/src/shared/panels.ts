@@ -202,7 +202,8 @@ function firstBand(count: number, slabs: number) {
 				return TALL_CUTS[rest >= beside * TALL_CUTS.length ? 2 + (at % 3) : Number.decrement(share)] ?? PANEL
 			})
 		],
-		height: (slabs === 1 ? HEIGHTS.largeAlone : HEIGHTS.large) / slabs
+		// With one more under it, the first still is the larger.
+		height: (slabs === 1 && rest > 1 ? HEIGHTS.largeAlone : HEIGHTS.large) / slabs
 	}
 }
 
