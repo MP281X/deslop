@@ -166,7 +166,8 @@ export const iphoneUpdateRoutes = Effect.fnUntraced(function* (origin: string) {
 					Schema.decodeUnknownOption(PatchRequest)(request.headers),
 					() => name === built.launchAsset.hash
 				)
-				if (Option.isSome(from)) {
+				// One never kept, such as the version inside a new app, waits for no patch.
+				if (Option.isSome(from) && (yield* fs.exists(path.join(kept, from.value['expo-current-update-id'])))) {
 					const patch = yield* Cache.get(patches, from.value['expo-current-update-id'])
 					if (Option.isSome(patch)) {
 						return HttpServerResponse.uint8Array(patch.value, {
