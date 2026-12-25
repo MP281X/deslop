@@ -240,6 +240,13 @@ it('draws the days to come soonest first and the ones travelled newest first, ea
 		Option.none()
 	])
 	assert.deepStrictEqual(Array.map(dayLines(twins), Array.length), [1, 2])
+	// After a ride under way since yesterday, today says its own.
+	const night = train('6', {arrives: at('08:00'), departs: at('22:00', 22), number: '35'})
+	assert.deepStrictEqual(Array.map(lines([night, first(), LATER], NOW), Struct.get('date')), [
+		Option.some('Sun 22 Nov'),
+		Option.some('Today'),
+		Option.some('Wed 25 Nov')
+	])
 	// Travelled or not, one that did not run still says so.
 	const dropped = train('6', {
 		arrives: at('11:00', 18),

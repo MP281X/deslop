@@ -232,8 +232,8 @@ private struct OpenStand: Layout {
   let fill: Bool
 
   private func stand(_ lines: ViewDimensions) -> CGFloat {
-    guard let day = lines[explicit: .openDay] else { return lines[.openRide] }
-    return lines[.openFoot] - day <= room ? day : max(day, lines[.openRide] - date)
+    guard let ride = lines[explicit: .openRide], let day = lines[explicit: .openDay] else { return lines[explicit: .openRide] ?? 0 }
+    return lines[.openFoot] - day <= room ? day : max(day, ride - date)
   }
 
   func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
@@ -271,7 +271,8 @@ private struct LinesPage: View {
   @State private var seen: [String] = []
   @Environment(\.dynamicTypeSize) private var type
   @ScaledMetric private var row = SharedTray.row
-  @ScaledMetric(relativeTo: .title3) private var strip: CGFloat = 49
+  // A line of a date, which stands 24 clear of what is around it.
+  @ScaledMetric(relativeTo: .title3) private var date: CGFloat = 25
 
   var body: some View {
     GeometryReader { bounds in
@@ -291,8 +292,8 @@ private struct LinesPage: View {
       HStack(spacing: 0) {
         if !here.isEmpty {
           ScrollView {
-            OpenStand(room: size.height - foot, date: strip, fill: pose.wide) {
-              VStack(spacing: 0) { days(here, width, level: pose.wide) }
+            OpenStand(room: size.height - foot, date: date + 24, fill: pose.wide) {
+              VStack(spacing: 0) { days(here, width, level: pose.wide, holds: true) }
                 .scrollTargetLayout()
               Color.clear.id(OpenStand.id)
             }
@@ -302,21 +303,17 @@ private struct LinesPage: View {
           .frame(width: apart ? width : nil)
           .scrollPosition($place, anchor: .top)
           .onScrollTargetVisibilityChange(idType: String.self) { seen = $0 }
-          .overlay(alignment: .top) {
-            // Held at the top while the open ride is in sight and the start of its day is not.
-            if let day = Self.openDay(here), let date = day.date, let first = day.rides.first, !seen.contains(first.id), let open = page.opened, seen.contains(open.id) {
-              dated(date).frame(width: width).background(Color(light: "#ffffff", dark: "#000000"), ignoresSafeAreaEdges: .top)
-                .frame(maxWidth: .infinity, alignment: .leading).accessibilityHidden(true)
-            }
-          }
         }
         // One takes the other's place.
         if apart || codes {
           ZStack {
             if let first = beside.first?.first {
-              grid(beside, size.width - width, least)
+              if here.isEmpty {
+                grid(beside, size.width, least).scrollPosition($place, anchor: .top)
+              } else {
                 // After another ride they start anew.
-                .id(first.id)
+                grid(beside, size.width - width, least).id(first.id)
+              }
             }
             if codes, let ride = page.opened, let open = ride.open {
               VStack(spacing: 16) {
@@ -338,8 +335,16 @@ private struct LinesPage: View {
       // What lies above takes more or fewer rows at another width, so a turn or a fold goes back to the open ride, or to the one at the top when that is out of sight and stands on this side.
       .onChange(of: [size.width, width]) {
         let open = page.opened?.id
-        let top = place.viewID(type: String.self).flatMap { top in here.contains { $0.rides.contains { $0.id == top } } ? top : nil }
-        place.scrollTo(id: open.map(seen.contains) == true ? OpenStand.id : top ?? OpenStand.id, anchor: .top)
+        // A date and a day are known by their first ride.
+        let top = place.viewID(type: String.self).flatMap { top in page.lines.firstIndex { $0.rides.contains { top.hasPrefix($0.id) } }.map { (id: top, line: page.lines[$0]) } }
+        if here.isEmpty {
+          let day = beside.first { $0.contains { $0.id == top?.line.id } }
+          if let day { place.scrollTo(id: Self.day(day[0]), anchor: .top) }
+        } else if open.map(seen.contains) == true || !here.contains(where: { $0.id == top?.line.id }) {
+          place.scrollTo(id: OpenStand.id, anchor: .top)
+        } else if let top {
+          place.scrollTo(id: top.id == Self.day(top.line) ? top.line.id : top.id, anchor: .top)
+        }
       }
       .overlay(alignment: .bottomTrailing) {
         if !codes, let open, !open.bare {
@@ -376,8 +381,10 @@ private struct LinesPage: View {
             self.days(day, width / CGFloat(columns))
           }
           .accessibilityElement(children: .contain)
+          .id(Self.day(day[0]))
         }
       }
+      .scrollTargetLayout()
     }
   }
 
@@ -386,6 +393,11 @@ private struct LinesPage: View {
     let open = lines.firstIndex { $0.rides.contains { $0.open != nil } }
     return open.flatMap { lines[...$0].last { $0.date != nil } }
   }
+
+  private static let ground = Color(light: "#ffffff", dark: "#000000")
+  // What a date, and a day beside others, is scrolled to by.
+  private static func date(_ line: TripLine) -> String { "\(line.id) date" }
+  private static func day(_ line: TripLine) -> String { "\(line.id) day" }
 
   private func dated(_ day: String) -> some View {
     Text(day).font(.title3.weight(.semibold)).foregroundStyle(.secondary)
@@ -396,23 +408,26 @@ private struct LinesPage: View {
       .frame(maxWidth: .infinity, alignment: .leading)
   }
 
-  // Lines one under another. The gap between two goes with the later one; `level`, with the one before, so a date at the top stands level with the days beside it.
-  private func days(_ lines: [TripLine], _ width: CGFloat, level: Bool = false) -> some View {
+  // Lines one under another. The gap between two goes with the later one; `level`, with the one before, so a date at the top stands level with the days beside it. One that `holds` stays at the top until the next one covers it.
+  private func days(_ lines: [TripLine], _ width: CGFloat, level: Bool = false, holds: Bool = false) -> some View {
     let openDay = Self.openDay(lines)?.id
     return ForEach(lines) { line in
       let lanes = LineLanes(changes: line.rides.count - 1, width: width, large: type.isAccessibilitySize)
       ForEach(Array(line.rides.enumerated()), id: \.element.id) { at, ride in
-        VStack(spacing: 0) {
-          if at == 0, let date = line.date {
-            dated(date)
-          }
-          stretch(ride, RideStretch(ride: ride, before: at == 0 ? nil : line.rides[at - 1], last: at == line.rides.count - 1, leg: at, lanes: lanes), width)
+        if at == 0, let date = line.date {
+          dated(date)
+            .background { if holds { Self.ground.padding(.top, -40) } }
+            .visualEffect { date, _ in date.offset(y: holds ? max(0, -date.frame(in: .scrollView(axis: .vertical)).minY) : 0) }
+            .padding(.top, level || line.id == lines.first?.id ? 0 : 40)
+            .alignmentGuide(line.id == openDay ? .openDay : .top) { $0[.top] }
+            .zIndex(1)
+            .id(Self.date(line))
         }
-        .padding(.top, !level && at == 0 && line.id != lines.first?.id ? 40 : 0)
-        .padding(.bottom, level && at == line.rides.count - 1 && line.id != lines.last?.id ? 40 : 0)
+        stretch(ride, RideStretch(ride: ride, before: at == 0 ? nil : line.rides[at - 1], last: at == line.rides.count - 1, leg: at, lanes: lanes), width)
         .alignmentGuide(ride.open == nil ? .top : .openRide) { $0[.top] }
         .alignmentGuide(ride.open == nil ? .bottom : .openFoot) { $0[.bottom] }
-        .alignmentGuide(at == 0 && line.id == openDay ? .openDay : .top) { $0[.top] }
+        .padding(.top, !level && at == 0 && line.date == nil && line.id != lines.first?.id ? 40 : 0)
+        .padding(.bottom, level && at == line.rides.count - 1 && line.id != lines.last?.id ? 40 : 0)
         .id(ride.id)
       }
     }

@@ -242,7 +242,9 @@ export function tripLines(board: Itinerary, now: DateTime.Utc, options: {readonl
 	// Two bookings of one day say it once.
 	return Array.map(lines, (line, index) => {
 		const before = pipe(lines, Array.get(Number.decrement(index)), Option.flatMap(Struct.get('date')))
-		return {...line, date: Option.filter(line.date, date => !Option.contains(before, date))}
+		// Today says its name only after another day, which would lend it its date.
+		const date = Option.orElse(line.date, () => Option.as(before, 'Today'))
+		return {...line, date: Option.filter(date, said => !Option.contains(before, said))}
 	})
 }
 
