@@ -1,8 +1,9 @@
 // Today's land: one long run of hills with banks at the sides.
 import {Number, Option} from 'effect'
 
-import type {Shape} from './ground.ts'
+import type {Lie, Shape} from './ground.ts'
 
+import {TALL_RAMP, isTall} from '#giants/tall.ts'
 import {hash, mix, smooth} from '#rig/space.ts'
 import {VariantId} from '#room/contract.ts'
 
@@ -21,6 +22,11 @@ class Knots {
 	private readonly heights = [6, 33]
 	private count = 2
 	private last = 0
+	private readonly hasTall: boolean
+
+	constructor(lie: Lie) {
+		this.hasTall = lie.hasTall
+	}
 
 	place(index: number) {
 		while (this.count <= index) this.grow(this.count)
@@ -47,12 +53,17 @@ class Knots {
 		const range = n % 2 === 1 ? 8 : 4
 		const higher = odd ? (hash(n * 7 + 2) - 0.5) * range : 0
 		this.places[n] = (this.places[Number.decrement(n)] ?? 0) + (APART[role] ?? 0) + further
-		this.heights[n] = (HIGH[role] ?? 0) + higher
+		const isLow = this.hasTall && role === 7 && isTall(Number.increment(n - FIRST) / EVERY)
+		this.heights[n] = isLow ? TALL_RAMP : (HIGH[role] ?? 0) + higher
 		this.count += 1
 	}
 }
 
-const knots = new Knots()
+const knots = new Knots({hasTall: false})
+const flat = new Knots({hasTall: true})
+function profile(s: number, lie: Lie) {
+	return (lie.hasTall ? flat : knots).profile(s)
+}
 
 export const hills: Shape = {
 	glsl: `
@@ -60,7 +71,7 @@ export const hills: Shape = {
 	return under+profile(p.y+b)*(1.-.35*smoothstep(20.,90.,a))
 		+smoothstep(17.,74.,a)*(20.+9.*sin(p.y*TURN*2.+(p.x>0.?1.3:4.))+5.*sin(p.y*TURN*5.+p.x*.05))
 		+.006*p.x*p.x*(1.-smoothstep(20.,60.,a));`,
-	height(x, s, under) {
+	height(x, s, under, lie) {
 		const away = Math.abs(x)
 		const bend = 5 * Math.sin(x * 0.055 + s * TURN * 3) - 5 * Math.sin(s * TURN * 3)
 		const bank =
@@ -68,13 +79,13 @@ export const hills: Shape = {
 			(20 + 9 * Math.sin(s * TURN * 2 + (x > 0 ? 1.3 : 4)) + 5 * Math.sin(s * TURN * 5 + x * 0.05))
 		return (
 			under +
-			knots.profile(s + bend) * (1 - 0.35 * smooth(20, 90, away)) +
+			profile(s + bend, lie) * (1 - 0.35 * smooth(20, 90, away)) +
 			bank +
 			0.006 * x * x * (1 - smooth(20, 60, away))
 		)
 	},
 	id: VariantId.make('hills'),
 	name: 'Hills',
-	profile: s => knots.profile(s),
+	profile,
 	stand: Option.some(n => ({s: knots.place(FIRST + n * EVERY) - 4, y: 1}))
 }

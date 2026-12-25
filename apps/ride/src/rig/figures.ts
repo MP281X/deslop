@@ -19,7 +19,7 @@ class FigureError extends Schema.TaggedError<FigureError, {readonly brand: uniqu
 	cause: Schema.Defect()
 }) {}
 
-export type Shape = {
+export type Skin = {
 	readonly centres: readonly number[]
 	readonly corners: Uint8Array<ArrayBuffer>
 	readonly count: number
@@ -29,9 +29,9 @@ export type Shape = {
 }
 
 export class Figures {
-	private readonly files: Readonly<Record<string, Readonly<Record<string, Shape>>>>
+	private readonly files: Readonly<Record<string, Readonly<Record<string, Skin>>>>
 
-	constructor(files: Readonly<Record<string, Readonly<Record<string, Shape>>>> = {}) {
+	constructor(files: Readonly<Record<string, Readonly<Record<string, Skin>>>> = {}) {
 		this.files = files
 	}
 
@@ -68,7 +68,7 @@ const read = Effect.fnUntraced(function* (response: HttpClientResponse.HttpClien
 						grain: entry.k,
 						outside: entry.skin,
 						triangles: new Uint8Array(bytes, start + entry.i, entry.n * 2)
-					}) satisfies Shape
+					}) satisfies Skin
 			)
 		)
 	)
