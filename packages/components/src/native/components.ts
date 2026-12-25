@@ -6,12 +6,12 @@ import type {View} from 'effect/ui'
 import {PlatformColor} from 'react-native'
 
 import {Modifier, SECONDARY} from './modifiers.ts'
+import type {Leaf} from './pane.ts'
 import {unavailableView} from './states.ts'
 import {system} from './swift-ui.ts'
 
 import {MESSAGE_SYMBOLS, SIGN_IN, appMarkOf} from '#src/shared/components.ts'
 import type {Components, SignInOptions} from '#src/shared/components.ts'
-import type {PaneLeaf} from '#src/shared/model.ts'
 import type {Scheme} from '#src/shared/tokens.ts'
 
 // How wide the sign-in's column reads on an open Duo, so its button stays a thumb's reach wide.
@@ -103,9 +103,7 @@ function signInView<M>(options: SignInOptions) {
 		)
 }
 
-export function nativeComponents<M>(
-	scheme: Scheme
-): Components<Native.H<M>, PaneLeaf<Native.NoTextInput<M>>, View.Content<M>> {
+export function nativeComponents<M>(scheme: Scheme): Components<Native.H<M>, Leaf<M>, View.Content<M>> {
 	return {
 		button: (_h, options) =>
 			options

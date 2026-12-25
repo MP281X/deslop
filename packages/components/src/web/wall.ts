@@ -423,27 +423,6 @@ export function WallCard<M>(
 	]
 }
 
-// A trouble in the place of a picture on another screen, such as a save that is stuck: its own small picture, how it stands and its last 24 hours.
-export function TroubleFace<M>(
-	h: Html.H<M>,
-	tile: Tile,
-	options: {readonly lost: Press; readonly picture?: string | undefined}
-) {
-	return h.div
-		.class('ui-trouble')
-		.children(
-			Predicate.isNotUndefined(options.picture) &&
-				options.lost(
-					h.img
-						.key(options.picture)
-						.attrs({alt: '', decoding: 'async', referrerpolicy: 'no-referrer', src: options.picture}),
-					'error'
-				),
-			h.strong.children(standing(tile)),
-			Graph(h, daySteps(tile.hours))
-		)
-}
-
 // The list before its first answer: the lines of as many rows as it will likely hold.
 export function WallBones<M>(h: Html.H<M>, count: number) {
 	return h.div

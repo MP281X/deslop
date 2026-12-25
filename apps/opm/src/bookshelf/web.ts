@@ -1,6 +1,5 @@
 import {Array, Option, Predicate} from 'effect'
 
-import {listTitle} from '@deslop/components/format'
 import {LOADING, READY} from '@deslop/components/panes'
 import {shellProblem} from '@deslop/components/shell'
 import {TagLink, TagRail} from '@deslop/components/web/article'
@@ -47,7 +46,7 @@ export function OpmPage(h: WebHost, screen: OpmScreen) {
 						),
 					// What the chapters' read stands at: failed and why, waiting or ready.
 					read: Option.getOrElse(screen.failure, () => (screen.waiting ? LOADING : READY)),
-					title: listTitle(CHAPTERS.label, screen.query),
+					title: screen.shelf.searched ? 'Results' : CHAPTERS.label,
 					// Covers stand where they will land, the one being read first and large.
 					waiting: {leads: true, rows: 180, shape: COVER_SHAPE}
 				},

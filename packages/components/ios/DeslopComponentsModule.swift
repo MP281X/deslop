@@ -115,6 +115,12 @@ public extension View {
   func reopens() -> some View { background(Reopens().accessibilityHidden(true)) }
 }
 
+// What stands over the app's pages, such as a ticket or an alert, also while it closes.
+@MainActor func presented() -> [UIViewController] {
+  UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.flatMap(\.windows).compactMap(\.rootViewController)
+    .flatMap { sequence(first: $0) { $0.presentedViewController }.dropFirst() }
+}
+
 // Two seconds after leaving the screen, whether the app may start again: still out of sight, with nothing open over it that the start would close for good, such as a ticket, a question, a picker or a sign-in.
 @MainActor private func mayRestart() async -> Bool {
   let app = UIApplication.shared
@@ -125,10 +131,7 @@ public extension View {
     app.endBackgroundTask(awake)
   }
   try? await Task.sleep(for: .seconds(2))
-  let pages = app.connectedScenes.compactMap { $0 as? UIWindowScene }.flatMap(\.windows).compactMap(\.rootViewController)
-  guard app.applicationState == .background, pages.allSatisfy({ page in
-    sequence(first: page) { $0.presentedViewController }.dropFirst().allSatisfy { $0.view.viewWithTag(Reopens.tag) != nil }
-  }) else { return false }
+  guard app.applicationState == .background, presented().allSatisfy({ $0.view.viewWithTag(Reopens.tag) != nil }) else { return false }
   ReadingPosition.leave()
   return true
 }

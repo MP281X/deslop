@@ -12,6 +12,7 @@ import {
 	Order,
 	Path,
 	Predicate,
+	Record,
 	Ref,
 	Sink,
 	Stream,
@@ -40,6 +41,8 @@ const machine = Effect.fnUntraced(function* (options: {
 	const restarts = yield* Ref.make(0)
 	const published = yield* Ref.make(options.published)
 	const silent = yield* Ref.make(options.silent)
+	// Releases npm lists without their file.
+	const absent = yield* Ref.make<readonly string[]>([])
 	const cut = yield* Ref.make(Infinity)
 	const step = Effect.fnUntraced(function* <A, E, R>(change: Effect.Effect<A, E, R>) {
 		const left = yield* Ref.getAndUpdate(cut, Number.decrement)
@@ -67,11 +70,13 @@ const machine = Effect.fnUntraced(function* (options: {
 			if (String.includes(request.url, 'registry.npmjs.org')) {
 				// Only the list `npm install` itself asks for.
 				assert.strictEqual(request.headers['accept'], 'application/json')
+				const versions = Array.groupBy(['0.0.0-stage', ...(yield* Ref.get(published))], Function.identity)
 				return HttpClientResponse.fromWeb(
 					request,
 					HttpServerResponse.toWeb(
 						HttpServerResponse.jsonUnsafe({
-							versions: Array.groupBy(['0.0.0-stage', ...(yield* Ref.get(published))], Function.identity)
+							time: Record.map(versions, Function.constant('1970-01-01T00:00:00.000Z')),
+							versions
 						})
 					)
 				)
@@ -115,7 +120,8 @@ const machine = Effect.fnUntraced(function* (options: {
 					Array.findFirst(String.startsWith('@deslop/app@')),
 					Option.map(String.replace('@deslop/app@', ''))
 				)
-				if (Option.isSome(staging) && Option.isSome(asked)) {
+				const missing = Array.intersection(Option.toArray(asked), yield* Ref.get(absent))
+				if (Option.isSome(staging) && Option.isSome(asked) && Array.isArrayEmpty(missing)) {
 					yield* install(path.join(staging.value, 'node_modules/@deslop/app'), asked.value)
 				}
 				if (Array.contains(args, 'restart')) {
@@ -125,7 +131,10 @@ const machine = Effect.fnUntraced(function* (options: {
 				const crashes = pipe(args, Array.flatMap(String.split('/')), Array.intersection(options.unloadable))
 				return ChildProcessSpawner.makeHandle({
 					...process,
-					exitCode: Effect.succeed(ChildProcessSpawner.ExitCode(crashes.length))
+					exitCode: Effect.succeed(ChildProcessSpawner.ExitCode(crashes.length + missing.length)),
+					stderr: Stream.encodeText(
+						Stream.make(Array.isArrayNonEmpty(missing) ? 'npm error code E404\nnpm error 404 Not Found' : '')
+					)
 				})
 			})
 		)
@@ -163,6 +172,7 @@ const machine = Effect.fnUntraced(function* (options: {
 			)
 	)
 	return {
+		absent,
 		cut,
 		home,
 		install,
@@ -207,6 +217,23 @@ it.layer(NodeServices.layer)(test => {
 			assert.strictEqual(yield* Ref.get(app.restarts), 2)
 			yield* Ref.set(app.published, ['0.1.3'])
 			assert.include(yield* app.run(), 'from 0.1.1 to 0.1.3')
+		})
+	)
+
+	test.effect(
+		'waits an hour for the file of a release npm already lists, unless nothing serves meanwhile',
+		Effect.fnUntraced(function* () {
+			const app = yield* machine({published: ['0.1.2'], silent: [], unloadable: []})
+			yield* Ref.set(app.absent, ['0.1.2'])
+			assert.include(yield* app.run(), "0.1.2 is not on npm's servers yet; 0.1.1 stays")
+			assert.deepStrictEqual(yield* app.releases, ['0.1.1'])
+			yield* Ref.set(app.silent, ['0.1.1'])
+			assert.instanceOf(yield* Effect.flip(app.run()), AppError)
+			yield* Ref.set(app.silent, [])
+			yield* TestClock.adjust('1 hour')
+			assert.instanceOf(yield* Effect.flip(app.run()), AppError)
+			yield* Ref.set(app.absent, [])
+			assert.include(yield* app.run(), 'from 0.1.1 to 0.1.2')
 		})
 	)
 

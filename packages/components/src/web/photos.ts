@@ -122,9 +122,9 @@ const LightboxPlace = Mount.makeStream('PhotoLightboxPlace', {args: {index: Sche
 				if (ends && button === document.activeElement) page?.focus({preventScroll: true})
 				button.disabled = ends
 			}
-			if (Predicate.isNotNull(place) && slides.length > 1) {
-				place.textContent = `${Number.increment(at)} of ${slides.length}`
-			}
+			const words = `${Number.increment(at)} of ${slides.length}`
+			// Read out as it changes, so the same words are not written again.
+			if (Predicate.isNotNull(place) && slides.length > 1 && place.textContent !== words) place.textContent = words
 			Array.forEach(slides, (slide, index) => {
 				if (index === at) slide.removeAttribute('aria-hidden')
 				else slide.setAttribute('aria-hidden', 'true')
@@ -143,6 +143,11 @@ const LightboxPlace = Mount.makeStream('PhotoLightboxPlace', {args: {index: Sche
 			// Escape takes a zoomed picture back to its place first.
 			if (event.key === 'Escape' && rest()) event.preventDefault()
 			if (event.altKey || event.metaKey || event.ctrlKey || event.shiftKey) return
+			// What scrolls does so from the buttons at the foot too: the browser moves what has the focus.
+			if (Array.contains(['ArrowDown', 'ArrowUp', 'End', 'Home', 'PageDown', 'PageUp'], event.key)) {
+				if (page?.contains(document.activeElement) !== true) page?.focus({preventScroll: true})
+				return
+			}
 			if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return
 			event.preventDefault()
 			turn(event.key === 'ArrowLeft' ? -1 : 1)
@@ -179,9 +184,10 @@ const LightboxPlace = Mount.makeStream('PhotoLightboxPlace', {args: {index: Sche
 		// A window resized mid-turn keeps the picture it was headed for, whole.
 		const resized = new ResizeObserver(() => settle('instant'))
 		resized.observe(strip)
-		// Pictures that land after it opens take their place in the count and out of a screen reader's reach.
+		// Pictures that land after it opens, or anew at other addresses, take their place in the count and out of a screen reader's reach.
 		const arrivals = new MutationObserver(() => {
 			fit()
+			MutableRef.set(marked, '')
 			mark()
 		})
 		arrivals.observe(strip, {childList: true})
@@ -224,24 +230,8 @@ export function LightboxLink<M>(
 		.children(Icon(h, options.symbol))
 }
 
-// The one filled button at the viewer's foot, such as Try again.
-export function LightboxButton<M>(
-	h: Html.H<M>,
-	options: {readonly disabled: boolean; readonly label: string; readonly symbol: SymbolName}
-) {
-	return h.button
-		.class('ui-lightbox-action')
-		.attrs({
-			'aria-label': options.label,
-			disabled: options.disabled ? '' : undefined,
-			title: options.label,
-			type: 'button'
-		})
-		.children(Icon(h, options.symbol))
-}
-
 export type LightboxOptions<M> = {
-	// At its foot, before ✕: a `LightboxButton` first where there is one, then icon buttons and links.
+	// At its foot, before ✕: icon buttons and links, first the one filled by `data-variant` where there is one.
 	readonly actions: View.Input<M>
 	// The app's name in the catalog, whose colour marks the picture shown.
 	readonly app: string
