@@ -2,7 +2,7 @@ name: Release
 
 # The file keeps its name: npm trusts `deploy.yaml` to publish the packages.
 # Pull requests verify the merge result. Every merge to main releases the npm packages; no merge uploads to Apple, which caps daily uploads.
-# iPhone builds upload every hour of the day, on request (a manual run on main) and from testflight/* branches, only for apps changed since their last upload.
+# iPhone builds upload every hour of the day, on request (a manual run on main) and from testflight/* branches, only for apps whose native part changed since their last upload. An app's server sends it the rest.
 # A merged pull request also releases main's head: a stack merge can omit the push event.
 on:
   pull_request:
@@ -243,8 +243,7 @@ jobs:
       - name: Publish changed packages
         if: env.PUBLISH == 'true'
         run: |
-          vp run --filter @deslop/lint build
-          vp exec --filter './apps/*' deslop-server
+          vp run build
           node tools/build/src/release.ts publish
 
   testflight:

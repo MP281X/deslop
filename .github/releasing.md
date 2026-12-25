@@ -33,7 +33,7 @@ Publishable tools copy `tools/lint`'s publish fields and `pack.deps`, start at `
 
 ## Follow a release
 
-Merging to `main` publishes changed npm packages and skips Apple (its daily cap covers all apps together: it refused after 149 uploads). Changed iPhone apps upload without npm in three ways:
+Merging to `main` publishes changed npm packages, each app's with the JavaScript its server sends to phones, and skips Apple (its daily cap covers all apps together: it refused after 149 uploads). iPhone apps whose [native key](../packages/runtime/README.md#iphone-builds) changed upload without npm in three ways:
 
 - **Hourly:** at :23 from 08:23 to 01:23 and at 05:23, Rome time, from `main`.
 - **On request:** `gh workflow run deploy.yaml` from `main`.

@@ -6,8 +6,8 @@ import {APP_CATALOG, appCatalog, writeAppCatalog} from '@deslop/create/app-catal
 
 import {PHONE_ENTRY, appWorkspace, entryPoints} from '#lib/side-effects.ts'
 
-// Expo's own update and build service, wrappers around the AI SDKs, and bridges from stdio to a remote MCP server.
-const BANNED = /^(?:eas-cli|expo-updates|ai|@ai-sdk\/.+|langchain|@langchain\/.+|mcp-remote|mcp-proxy|supergateway)$/u
+// Expo's own build service, wrappers around the AI SDKs, and bridges from stdio to a remote MCP server.
+const BANNED = /^(?:eas-cli|ai|@ai-sdk\/.+|langchain|@langchain\/.+|mcp-remote|mcp-proxy|supergateway)$/u
 
 // The bin locator under tools/create and native module metadata do not own any JavaScript.
 const WORKSPACE = /^(?:(?:apps|packages|tools)\/[^/]+|tools\/create\/app\/template)$/u

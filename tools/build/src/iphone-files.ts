@@ -46,7 +46,7 @@ function expoConfig(slug: string, config: NativeManifest['config'], module: stri
 	const keychain = `${TEAM}.group.${bundle}`
 	const targetsPlugin = parts.targets ? `[appleTargets, { root: './${TARGETS}' }],` : ''
 	return `import type { ExpoConfig } from 'expo/config'
-import { iphoneOrigins } from '@deslop/runtime/shared/origins'
+import { IPHONE_UPDATE_PATH, iphoneOrigins } from '@deslop/runtime/shared/origins'
 ${parts.variant ? `import { iphoneVariant } from './${VARIANT_CONFIG}'` : ''}
 ${parts.targets ? `import { appleTargets } from './${module}/plugins.ts'` : ''}
 const origins = iphoneOrigins(${encode(slug)})
@@ -89,8 +89,12 @@ export default {
 		...${encode(Option.getOrElse(config.iphone.plugins, Array.empty))},
 		${targetsPlugin}
 	],
+	// The native key, once \`prepare\` knows it: the server's updates name it, and a phone takes no other.
+	runtimeVersion: process.env.DESLOP_RUNTIME_VERSION ?? 'unprepared',
 	scheme: variant.scheme ?? origins.scheme,
 	slug: ${encode(slug)},
+	// Opening never waits for an update. Expo looks for one behind it, so a version that hangs is replaced at the next start.
+	updates: { checkAutomatically: 'ON_LOAD', fallbackToCacheTimeout: 0, url: new URL(IPHONE_UPDATE_PATH, origins.appOrigin).href },
 	userInterfaceStyle: 'automatic'
 } satisfies ExpoConfig
 `
@@ -169,7 +173,9 @@ export default NativeMetro.withEffectUi(ExpoMetro.getDefaultConfig(import.meta.d
 				...Array.map(nativeSources, filePath => ({filePath, reasons: ['nativeSource'], type: 'dir'})),
 				...(share ? [{filePath: 'src/iphone/icon.png', reasons: ['nativeTargetIcon'], type: 'file'}] : [])
 			],
-			ignorePaths: ['ios/**']
+			ignorePaths: ['ios/**'],
+			// Where pnpm keeps a package and what the app's scripts are called reach no phone. The runtime version is the fingerprint itself.
+			sourceSkips: ['AutolinkingConfigPaths', 'ExpoConfigRuntimeVersionIfString', 'PackageJsonScriptsAll']
 		})}\nexport {options as 'module.exports'}\n`
 	)
 })

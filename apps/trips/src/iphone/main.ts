@@ -5,11 +5,10 @@ import {Router} from 'effect/ui'
 import {requireNativeModule} from 'expo'
 import {Directory, File, Paths} from 'expo-file-system'
 import {AFTER_FIRST_UNLOCK_THIS_DEVICE_ONLY, deleteItemAsync, getItemAsync, setItemAsync} from 'expo-secure-store'
-import {AppState} from 'react-native'
-import type {AppStateStatus} from 'react-native'
 
 import {registerPhone} from '@deslop/components/native/app'
 import {Shell} from '@deslop/runtime/client/shell'
+import {turned} from '@deslop/runtime/iphone/notifications'
 import {secureSession} from '@deslop/runtime/iphone/session'
 import {layerIPhoneShell} from '@deslop/runtime/iphone/shell'
 
@@ -59,27 +58,16 @@ const tickets = makeTickets({
 	}
 })
 
-function listen(attach: () => {remove: () => void}) {
-	return Effect.acquireRelease(Effect.sync(attach), subscription => Effect.sync(() => subscription.remove()))
-}
-
-function turned(to: AppStateStatus) {
-	return Stream.callback<void>(queue =>
-		listen(() =>
-			AppState.addEventListener('change', state => {
-				if (state === to) Queue.offerUnsafe(queue, undefined)
-			})
-		)
-	)
-}
-
 // An app other than the two the server starts Live Activities on registers nothing.
 const bundle = Schema.decodeUnknownOption(PushBundle)(trips.bundle)
 const starts = Stream.callback<{value: unknown}>(queue =>
-	listen(() =>
-		trips.addListener('activityToken', reply => {
-			Queue.offerUnsafe(queue, reply)
-		})
+	Effect.acquireRelease(
+		Effect.sync(() =>
+			trips.addListener('activityToken', reply => {
+				Queue.offerUnsafe(queue, reply)
+			})
+		),
+		subscription => Effect.sync(() => subscription.remove())
 	)
 )
 

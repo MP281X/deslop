@@ -36,7 +36,7 @@ export class SnapshotError extends Schema.TaggedError<SnapshotError, {readonly b
 ) {}
 
 export type SnapshotEntry = typeof SnapshotEntry.Type
-export const SnapshotEntry = Schema.Literals(['copy', 'epoch'])
+export const SnapshotEntry = Schema.Literals(['copy', 'epoch', 'place'])
 
 export type SnapshotStorage = {
 	readonly read: (entry: SnapshotEntry) => Effect.Effect<Option.Option<string>, SnapshotError>
@@ -72,7 +72,7 @@ export function deviceSnapshots(host: SnapshotHostOptions) {
 	const storage = host.storage
 
 	const clear = Effect.map(
-		Effect.all([storage.remove('epoch'), storage.remove('copy'), ...(host.clearFiles ?? [])], {
+		Effect.all([storage.remove('epoch'), storage.remove('copy'), storage.remove('place'), ...(host.clearFiles ?? [])], {
 			concurrency: 1,
 			mode: 'result'
 		}),

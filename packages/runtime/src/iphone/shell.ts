@@ -2,7 +2,7 @@ import {Context, Effect, Layer, Option, Stream} from 'effect'
 
 import {FetchHttpClient} from 'effect/http'
 import {AsyncResult, Atom} from 'effect/reactivity'
-import type {Router} from 'effect/ui'
+import {Router} from 'effect/ui'
 import {requireNativeModule} from 'expo'
 import {AFTER_FIRST_UNLOCK_THIS_DEVICE_ONLY, deleteItemAsync, getItemAsync, setItemAsync} from 'expo-secure-store'
 import {openAuthSessionAsync} from 'expo-web-browser'
@@ -21,11 +21,13 @@ import type {ActivityTokens} from '#iphone/notifications.ts'
 import {iphoneSession, secureSession} from '#iphone/session.ts'
 import type {IPhoneSessionStore} from '#iphone/session.ts'
 import {layerIPhoneTelemetry} from '#iphone/telemetry.ts'
+import {layerUpdates} from '#iphone/updates.ts'
 import {FirstValueSink} from '#shared/telemetry.ts'
 
 declare type DeviceModule = {
 	addListener: (event: 'reconnected', listener: () => void) => {remove: () => void}
 	clearKeptPictures: () => PromiseLike<void>
+	mayRestart: () => PromiseLike<boolean>
 	prepareOfflineFiles: (folder: string) => PromiseLike<void>
 	readSnapshot: (app: string, entry: SnapshotEntry) => PromiseLike<string | null>
 	writeSnapshot: (app: string, entry: SnapshotEntry, text?: string) => PromiseLike<void>
@@ -79,6 +81,14 @@ export function layerIPhoneShell<Routes extends Router.Routes>(options: {
 		remove: entry => write(entry, Option.none()),
 		write: (entry, text) => write(entry, Option.some(text))
 	} satisfies SnapshotStorage
+	const updates = Layer.unwrap(
+		Effect.map(Router.Router, router =>
+			layerUpdates(
+				Effect.tryPromise({catch: cause => SnapshotError.make({cause}), try: () => device.mayRestart()}),
+				Effect.suspend(() => storage.write('place', router.location().url))
+			)
+		)
+	)
 	return Layer.unwrap(
 		Effect.gen(function* () {
 			const session = iphoneSession(
@@ -107,59 +117,71 @@ export function layerIPhoneShell<Routes extends Router.Routes>(options: {
 				}
 			})
 
-			return Layer.mergeAll(
-				Layer.effectDiscard(prepare),
-				Layer.effectDiscard(
-					Effect.gen(function* () {
-						const account = yield* Shell
-						yield* activation.pipe(
-							Stream.drop(1),
-							Stream.runForEach(() => Effect.sync(account.recheck)),
-							Effect.forkScoped
-						)
-						yield* Effect.acquireRelease(
-							Effect.sync(() => device.addListener('reconnected', account.retry)),
-							subscription => Effect.sync(subscription.remove.bind(subscription))
-						)
-						const activities = Option.fromUndefinedOr(options.liveActivities)
-						if (options.notifications === true || Option.isSome(activities)) {
-							yield* Atom.toStream(
-								Atom.readable(get =>
-									!get(account.blocked) && AsyncResult.isSuccess(get(account.account))
-										? Option.some(get(account.credentials))
-										: Option.none()
-								)
-							).pipe(
-								Stream.changes,
-								Stream.switchMap(value =>
-									Option.isSome(value)
-										? Stream.fromEffect(registerNotifications(origins.appOrigin, session.sessionHeaders, activities))
-										: Stream.empty
-								),
-								Stream.runDrain,
+			// Under all of it, so what each part waits for is told too.
+			return Layer.provideMerge(
+				Layer.mergeAll(
+					Layer.effectDiscard(prepare),
+					Layer.effectDiscard(
+						Effect.gen(function* () {
+							const account = yield* Shell
+							yield* activation.pipe(
+								Stream.drop(1),
+								Stream.runForEach(() => Effect.sync(account.recheck)),
 								Effect.forkScoped
 							)
-						}
-					})
-				).pipe(Layer.provideMerge(shell), Layer.provide(FetchHttpClient.layer)),
-				Layer.succeedContext(telemetry),
-				iphoneRouter(options.route, origins.appOrigin, options.linkScheme ?? origins.scheme, {
-					// A tapped notification opens the screen it names.
-					...(options.notifications === true
-						? {
-								subscribe: go =>
-									requireNativeModule<NotificationEvents>('DeslopNotificationDevice').addListener('open', event =>
-										go(event.path)
+							yield* Effect.acquireRelease(
+								Effect.sync(() => device.addListener('reconnected', account.retry)),
+								subscription => Effect.sync(subscription.remove.bind(subscription))
+							)
+							const activities = Option.fromUndefinedOr(options.liveActivities)
+							if (options.notifications === true || Option.isSome(activities)) {
+								yield* Atom.toStream(
+									Atom.readable(get =>
+										!get(account.blocked) && AsyncResult.isSuccess(get(account.account))
+											? Option.some(get(account.credentials))
+											: Option.none()
 									)
+								).pipe(
+									Stream.changes,
+									Stream.switchMap(value =>
+										Option.isSome(value)
+											? registerNotifications(origins.appOrigin, session.sessionHeaders, activities)
+											: Stream.empty
+									),
+									Stream.runDrain,
+									Effect.forkScoped
+								)
 							}
-						: {}),
-					...Option.match(Option.fromUndefinedOr(options.replace), {
-						onNone: () => ({}),
-						onSome: replace => ({
-							replace: (location: Router.Location) => Option.exists(options.route.parse(location.url), replace)
 						})
-					})
-				})
+					).pipe(Layer.provideMerge(shell), Layer.provide(FetchHttpClient.layer)),
+					Layer.provideMerge(
+						updates,
+						iphoneRouter(options.route, origins.appOrigin, options.linkScheme ?? origins.scheme, {
+							// Where a restart into a newer version left off, read once.
+							place: storage.read('place').pipe(
+								Effect.tap(() => storage.remove('place')),
+								Effect.option,
+								Effect.map(Option.flatten)
+							),
+							// A tapped notification opens the screen it names.
+							...(options.notifications === true
+								? {
+										subscribe: go =>
+											requireNativeModule<NotificationEvents>('DeslopNotificationDevice').addListener('open', event =>
+												go(event.path)
+											)
+									}
+								: {}),
+							...Option.match(Option.fromUndefinedOr(options.replace), {
+								onNone: () => ({}),
+								onSome: replace => ({
+									replace: (location: Router.Location) => Option.exists(options.route.parse(location.url), replace)
+								})
+							})
+						})
+					)
+				),
+				Layer.succeedContext(telemetry)
 			)
 		})
 	)

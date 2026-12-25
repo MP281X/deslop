@@ -192,6 +192,7 @@ struct WallView: ExpoSwiftUI.View {
       // What holds more than one number and its day takes the whole screen; half of one never reaches the clock's side strip.
       let whole = !tile.held.isEmpty || !tile.measures.isEmpty || tile.url != nil
       OpenedTile(root: tile, opened: opened, props: props, close: nil, outgrown: { needed = $0 })
+        .reopens()
         .ignoresSafeArea(.container, edges: whole ? [] : .horizontal)
         // Half a screen, or what the tile needs, so its buttons always show.
         .presentationDetents([whole ? .large : needed.map { .height($0) } ?? .medium])
@@ -239,7 +240,7 @@ struct WallView: ExpoSwiftUI.View {
   private func read() {
     let next: (tiles: [WallTile]?, narrow: WallPlan?, wide: WallPlan?) = (decoded(props.tiles), decoded(props.narrow), decoded(props.wide))
     let first = tiles.isEmpty
-    withAnimation(first ? nil : still ? .easeOut(duration: 0.2) : .spring(duration: 0.55, bounce: 0.12)) {
+    withTransaction(.seen(first ? nil : still ? .easeOut(duration: 0.2) : .spring(duration: 0.55, bounce: 0.12))) {
       tiles = next.tiles ?? tiles
       plans = (narrow: next.narrow ?? plans.narrow, wide: next.wide ?? plans.wide)
       opened = props.opened
