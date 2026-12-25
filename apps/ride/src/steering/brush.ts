@@ -38,8 +38,8 @@ class Brush extends Drag {
 		this.isDown = false
 	}
 
-	override rest() {
-		super.rest()
+	override rest(away: number) {
+		super.rest(away)
 		this.isDown = false
 	}
 

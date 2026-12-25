@@ -1,6 +1,6 @@
 # Ride
 
-A party game for two to four friends who drop in at any moment, each with a phone in one hand. Hold to dive down the hill, let go to fly, slide the held thumb to steer. Fast enough, and you go through the giant's heart; each kind of giant hides it another way. Land on a friend and they throw you up. Every fourth giant holds its heart too high for one: dive onto a friend with raised arms and they throw you at it. The computer rides the empty places.
+A party game for two to four friends who drop in at any moment, each with a phone in one hand. Hold to dive down the hill, let go to fly, slide the held thumb to steer. Fast enough, and you go through the giant's heart; each kind of giant hides it another way. Land on a friend and they throw you up. The second giant of every land holds its heart too high for one: dive onto a friend with raised arms and they throw you at it. The computer rides the empty places.
 
 `vp run build` in the app, then `node dist/server.js --port 24300` serves it to everyone who can reach that port. Open it at `/?still` for a page without network or clock: in the console `ride.run(6)` rides on for six seconds and `ride.draw()` shows that moment, the same one every time.
 
@@ -21,7 +21,7 @@ The first of each list is what a phone falls back to when it does not know a nam
 
 Rules (`game`, `giants`, `gifts`, `land`, `steering`, `together`) are numbers only and get the choice as an argument: they run in the tests and on a server as they do on the phone. Drawing stays in `looks`.
 
-`land/road.ts` puts the lands one after the other: eight giants in each, every one bigger than the last, the fourth and the eighth too tall for one. All lands together are always as long, so where any giant stands is worked out at once. The heights exist once: `looks/stage.ts` writes the metres around you into a texture, and the graphics chip reads the ground from there.
+`land/road.ts` puts the lands one after the other: four giants in each, every one bigger than the last, the second too tall for one. All lands together are always as long, so where any giant stands is worked out at once. The heights exist once: `looks/stage.ts` writes the metres around you into a texture, and the graphics chip reads the ground from there.
 
 What a variant has to remember it keeps to itself, in its class or in the function that starts it. A look that fails on some phone is replaced there by today's.
 
@@ -29,15 +29,23 @@ A new figure is sculpted in `src/sculpt/<name>.ts` and stands in `src/sculpt/lis
 
 ## Giants
 
-All in turn, in the order of the list; `stilts` comes first because it shows best what a heart is for. What makes a new one a good one:
+All in turn, in the order of the list; `antlers` comes first because it stands there with its heart open and shows what one is for. The places too tall for one go to the kinds with `isHigh`, whose heart may hang high. What makes a new one a good one:
 
 - **Its shape says what it wants**, from far away: where the heart is, and what is in the way.
 - **A friend changes it.** `helps` says which part the computer's riders knock out for you, and `Around` who is there: the moth comes down to a friend whose cape burns, the tortoise pulls its head down for whoever comes behind somebody at its nose, a totem without a head draws you in from further.
-- **It answers a miss.** `meet` says `passes` when somebody went by the heart: the giant flicks them to where it was and looks after them.
+- **It answers a miss.** `misses` says so a moment before somebody goes by the heart, for the thumb as it is: time slows down, a ring opens around the heart and the camera brings both into one picture, so one sees why, and may still get there. `meet` says `passes` when it happened: the giant looks after them.
 - **It breaks so that you see it.** Chunks crumble to a few metres whatever its size, and its face, the first of `whole`, flies along beside whoever broke it.
 - **It works at any size**: the land says how large it is, up to three times its clay, and it stands off the middle. Its heart stays in reach.
 
 A giant may have up to 15 parts that come off one by one (`bones` says which): `meet` answers with the number of the part. A part is broken once for everybody, like a heart.
+
+## The first minute
+
+It teaches by itself, so what comes later stays out of its way:
+
+- **The first press** brings you down out of the sky, about six seconds before a giant: the very first one alone, the next one ahead of everybody if you join friends, however far they are.
+- **For 25 seconds of riding** (`Figure.isNew`) you have no gift, nobody's gift touches you, and nobody takes your hands or stands on you: only the land, the giants and a friend's throw. Then yours wakes. Every phone hears how long a rider has ridden, so all agree.
+- **Who does not steer** for six seconds is brought back in front of the hearts, softly.
 
 ## A new look
 

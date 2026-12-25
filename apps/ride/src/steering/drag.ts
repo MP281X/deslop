@@ -1,4 +1,4 @@
-// The rider goes where the thumb drags it, and stays there. A flick as the thumb leaves carries on through the air.
+// The rider goes where the thumb drags it, and stays there. A flick as the thumb leaves carries on through the air. Who does not steer for a while is brought back in front of the hearts, softly.
 import {Number} from 'effect'
 
 import {Drive} from './drive.ts'
@@ -13,6 +13,9 @@ const BANK = 9
 const LANE = 0.15
 // From one side to the other and a little more, in metres: as far as there ever is to go.
 const FARTHEST = 45
+// Seconds without steering after which the ride brings you back, and how far ahead of you it reaches for that, in metres.
+const FREE = 6
+const SOFT = 0.4
 // Pixels a thumb rolls without meaning it.
 export const ROLL = 14
 
@@ -23,6 +26,8 @@ export class Drag extends Drive {
 	private at = 0
 	// What the last flick added to it.
 	private flick = 0
+	// Seconds since the thumb last steered. Somebody who never has is brought back from the start.
+	private idle = FREE
 	// Metres for each pixel to the left and to the right. With little glass left on a side it counts more there, so either hand reaches the whole valley from anywhere.
 	private left = LANE
 	private right = LANE
@@ -66,6 +71,7 @@ export class Drag extends Drive {
 		this.speed += ((right - this.slid) / seconds - this.speed) * clamp(seconds * 22, 0, 1)
 		this.slid = right
 		this.at = at
+		if (Math.abs(right) > ROLL) this.idle = 0
 	}
 
 	override lift(at: number) {
@@ -75,10 +81,15 @@ export class Drag extends Drive {
 		this.speed = 0
 	}
 
-	override rest() {
+	override rest(away: number) {
 		const go = this.go()
 		super.rest(0)
-		this.head(go)
+		this.head(this.idle < FREE || Math.abs(go) > SOFT ? go : clamp(away, -SOFT, SOFT))
+	}
+
+	override step(dt: number) {
+		this.idle += dt
+		super.step(dt)
 	}
 
 	protected override lean(dt: number) {

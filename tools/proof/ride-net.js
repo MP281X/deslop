@@ -877,7 +877,7 @@ const CHECKS = {
 	},
 	'a head or a rib is gone for all, also for who comes later': game => {
 		game.phones[0].room.touch(line('totem', 'serpent'))
-		game.ride(30)
+		game.ride(50)
 		game.phones[2].leave()
 		game.ride(6)
 		game.join({...HOME, rtt: 200})
@@ -904,10 +904,12 @@ const CHECKS = {
 		const {phones} = game
 		const [carrier, friend] = phones
 		give(game, phone => (phone === carrier ? 'hit' : 'none'))
+		// Gifts leave a new rider alone.
+		for (const phone of phones) phone.room.world.mine.rode = 60
 		for (const phone of phones) phone.rest()
-		// Side by side where a valley begins to rise, so far ahead that they are drawn there at once. Then the one falls down hard beside the other.
+		// Side by side where a valley begins to rise, still in the meadow and so far ahead that they are drawn there at once. Then the one falls down hard beside the other.
 		const {giants, land} = carrier.room.world
-		let from = giants.get(giants.next(carrier.rider.s).n + 2).s + 30
+		let from = giants.get(giants.next(carrier.rider.s).n + 1).s + 30
 		while (land.slope(0, from) > -0.2) from += 1
 		while (land.slope(0, from) < 0) from += 1
 		for (const [n, {rider}] of phones.entries()) {

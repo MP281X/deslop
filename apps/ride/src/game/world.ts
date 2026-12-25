@@ -19,10 +19,14 @@ import {AHEAD, Deed, News, PLACES, TODAY, changed} from '#room/contract.ts'
 import type {Change, Join, Mark, Place, Run, Welcome, Word} from '#room/contract.ts'
 import type {Drive} from '#steering/drive.ts'
 
-// Metres before a giant in which somebody finds out what a thumb does.
+// Metres before a giant in which somebody finds out what a thumb does, at least.
 const LEARNS = 200
-// How far past the first of the others, or past their giant, one comes down who joins them.
+// How far past the first of the others one comes down who joins them, at least.
 const FURTHER = 50
+// Metres to their first giant if nobody is in the way, as from the start of the game.
+const RUN = 380
+// So much further at most, or the wind would bring the others along.
+const CLOSE = 340
 // How many poses a second bodies take.
 export const TICKS = 12
 
@@ -111,7 +115,8 @@ export class World extends Game {
 
 	// Into the game the server has. Somebody who rode in it until now rides on where they are.
 	join(welcome: Welcome, rode: {readonly isLive: boolean}) {
-		const isBack = rode.isLive && welcome.ride.run === this.run
+		const isOther = welcome.ride.run !== this.run
+		const isBack = rode.isLive && !isOther
 		const before = this.time
 		const seat = this.figure(welcome.place)
 		this.load(welcome.ride)
@@ -145,6 +150,9 @@ export class World extends Game {
 			)
 		}
 		for (const said of welcome.missed) this.obey(said.word, said.place)
+		// In a game that is new to you your first seconds are still to come, also if the thumb was quicker than the line.
+		this.isNew ||= isOther
+		if (isOther && !this.isDemo) this.debut()
 	}
 
 	// Goes on with the ride this page kept.
@@ -195,7 +203,7 @@ export class World extends Game {
 		this.mine.forget()
 	}
 
-	// Everybody's first seconds are the same: out of the sky, with room to try the thumb before a giant. Alone that is the very first one, whatever the computer broke to show how it goes. With friends it is ahead of them, or there would be no giant left.
+	// Everybody's first seconds are the same: out of the sky, with room to try the thumb before a giant. Alone that is the very first one, whatever the computer broke to show how it goes. With friends it is ahead of them, or there would be no giant left, and as far before one as alone.
 	private debut() {
 		this.isNew = false
 		const friends = Array.filter(this.others(this.mine), friend => this.isPerson(friend.place) && !friend.isLost())
@@ -206,8 +214,7 @@ export class World extends Game {
 			return
 		}
 		const first = Array.reduce(friends, -Infinity, (most, friend) => Number.max(most, friend.rider.s)) + FURTHER
-		const giant = this.giants.next(first)
-		this.drop(giant.s - first < LEARNS ? giant.s + FURTHER : first, 0)
+		this.drop(clamp(this.giants.next(first + LEARNS).s - RUN, first, first + CLOSE), 0)
 	}
 
 	// The thumb is here, with so many pixels of glass to its left and right: from now on it is you who rides.

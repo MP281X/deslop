@@ -1,6 +1,6 @@
 import {assert, describe, it} from '@effect/vitest'
 
-import {Array, Function, HashSet, Option, Predicate, Struct, pipe} from 'effect'
+import {Array, Function, HashSet, Number, Option, Predicate, Struct, pipe} from 'effect'
 
 import {lead} from './still.ts'
 import {World} from './world.ts'
@@ -79,7 +79,7 @@ describe('the ride', () => {
 			Function.constTrue
 		]
 		const timed = ride(240, {choice: lonely}).broke
-		for (const thumb of thumbs) assert.isBelow(ride(240, {choice: lonely, thumb}).broke * 3, timed)
+		for (const thumb of thumbs) assert.isBelow(ride(240, {choice: lonely, thumb}).broke * 2, timed)
 	})
 
 	it('has giants too tall for one, and nobody helps a phone on the table', () => {
@@ -205,6 +205,17 @@ describe('friends', () => {
 		other.figure(2).appear(giant.s - 130, 0, 60)
 		other.hear(News.cases.Said.make({place: 1, word}))
 		for (const flown of [flyer.mine, other.figure(1)]) assert.isTrue(flown.isThrownBy(2, giant.n))
+	})
+
+	it('meet who joins them ahead, with room to try the thumb and near enough to come along', () => {
+		for (const at of [0, 700, 1500, 2300]) {
+			const world = alone()
+			world.figure(1).rider.s = at
+			world.move([world.figure(1).mark()], [0, 1], 0)
+			world.press()
+			assert.isTrue(Number.between(world.mine.rider.s - at, {maximum: 420, minimum: 45}), `from ${at}`)
+			assert.isAbove(world.giants.next(world.mine.rider.s).s - world.mine.rider.s, 150)
+		}
 	})
 
 	it('are followed by the wind, the computer is not', () => {
