@@ -1,4 +1,4 @@
-import {Array, Effect, Layer, MutableHashSet, Option, Stream, Struct} from 'effect'
+import {Array, Effect, Function, Layer, MutableHashSet, Option, Stream, Struct} from 'effect'
 
 import {Reactivity} from 'effect/reactivity'
 
@@ -33,15 +33,19 @@ export const layerDrawnTiles = Layer.effectDiscard(
 					undrawn,
 					row => {
 						MutableHashSet.add(tried, `${row.folder}/${row.position}`)
-						return notes.picture(row.noteId, row.position, {
-							draw: Option.some({as: 'wall', make: media.tile}),
-							revision: Option.some(row.folder)
-						})
+						// Only whether it was drawn: a round over many would hold every picture otherwise.
+						return Effect.map(
+							notes.picture(row.noteId, row.position, {
+								draw: Option.some({as: 'wall', make: media.tile}),
+								revision: Option.some(row.folder)
+							}),
+							Struct.get('small')
+						)
 					},
 					{concurrency: 2}
 				)
 				yield* Effect.annotateCurrentSpan('pictures.gone', gone.length)
-				return Array.some(shown, Struct.get('small'))
+				return Array.some(shown, Function.identity)
 			})
 		)
 	})
