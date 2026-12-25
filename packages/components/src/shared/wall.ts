@@ -313,7 +313,7 @@ export class Wall extends Schema.Class<Wall, {readonly brand: unique symbol}>('c
 		return [...(found.broken ?? []), ...(found.odd ?? []), ...(found.fine ?? [])]
 	}
 
-	// Before the first answer: about as many empty tiles, or rows of squares by their ids, the same marks over quiet squares.
+	// Before the first answer: about as many empty tiles, or squares by their ids, the same marks over quiet ones.
 	static waiting(tiles: number | readonly string[], small: Option.Option<SmallTiles> = Option.none()) {
 		const bare = Predicate.isNumber(tiles)
 		const likely = Option.match(small, {onNone: Function.constant(0), onSome: Struct.get('likely')})
@@ -345,7 +345,7 @@ export class Wall extends Schema.Class<Wall, {readonly brand: unique symbol}>('c
 		return Option.flatMap(wall.squares, squares => Record.get(squares.rows, tile.id))
 	}
 
-	// What is read of a row of squares in place of them: how it stands, its number, and whether anything failed in its week, however much of that is drawn.
+	// What is read of a tile's squares in place of them: how it stands, its number, and whether anything failed in its week, however much of that is drawn.
 	static spoken(wall: Wall, tile: Tile) {
 		if (tile.dimmed) return tile.name
 		const standing = `${tile.figure} ${tile.words}`

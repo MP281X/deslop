@@ -4,7 +4,8 @@ import {Array, Boolean, Function, Number, Option, Order, Record, Schema, String,
 export const QUARTER_MS = 15 * 60_000
 export const HOUR_QUARTERS = 4
 export const DAY_QUARTERS = 24 * HOUR_QUARTERS
-const WEEK_QUARTERS = 7 * DAY_QUARTERS
+export const WEEK_DAYS = 7
+const WEEK_QUARTERS = WEEK_DAYS * DAY_QUARTERS
 
 // One square as it is sent: nobody measured then, something failed, or how busy it was, from 0 for nothing at all to 8.
 export const UNMEASURED = '.'
@@ -60,6 +61,17 @@ export class Squares extends Schema.Class<Squares, {readonly brand: unique symbo
 }) {
 	static waiting(ids: readonly string[]) {
 		return Squares.make({from: 0, rows: Record.fromIterableWith(ids, id => [id, QUIET_WEEK])})
+	}
+
+	// How many of the last days of 24 hours anything was measured in, back to the oldest.
+	static days(squares: Squares) {
+		return pipe(
+			Record.values(squares.rows),
+			Array.map(cells => Array.findFirstIndex(Array.fromIterable(cells), cell => cell !== UNMEASURED)),
+			Array.getSomes,
+			Array.reduce(Number.decrement(WEEK_QUARTERS), Number.min),
+			oldest => WEEK_DAYS - Math.floor(oldest / DAY_QUARTERS)
+		)
 	}
 
 	// The squares from the oldest one on that is not as it was sent; the whole week when nothing was. What a screen watches stays the same while its server runs.
