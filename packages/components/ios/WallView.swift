@@ -74,7 +74,7 @@ struct WallTile: Decodable, Equatable, Identifiable {
   }
 
   let cause: String?
-  // Its last week as squares, on a wall drawn as rows of them.
+  // Its last 24 hours as squares, a character to a quarter of an hour, in place of its hours.
   let cells: String?
   let color: String?
   // One of its further numbers draws its own hours. None from an app whose own part is older than this view.
@@ -88,8 +88,6 @@ struct WallTile: Decodable, Equatable, Identifiable {
   let hours: [Hour]
   let icon: Icon
   let id: String
-  // Its icon without a ground, beside its squares.
-  let mark: String?
   let measures: [Measure]
   let name: String
   // None from an app whose own part is older than this view.
@@ -168,8 +166,8 @@ struct WallView: ExpoSwiftUI.View {
     self.props = props
   }
 
-  // Before its first answer; rows of squares stand from the start.
-  private var waits: Bool { tiles.allSatisfy { $0.waits || $0.dimmed && $0.cells != nil } }
+  // Before its first answer; tiles of squares stand from the start.
+  private var waits: Bool { tiles.allSatisfy(\.waits) }
   private var wide: Bool { pose?.wide == true }
   private var tabletop: Bool { pose?.tabletop == true }
   private var plan: WallPlan { inPlace && wide ? plans.wide : beside.isEmpty ? plans.narrow : .one }
@@ -224,7 +222,7 @@ struct WallView: ExpoSwiftUI.View {
     } rest: {
       tabletopRest
     } regular: {
-      Group { if tiles.first?.cells == nil { wall } else { squares } }
+      wall
     }
     // The camera and the clock stand beside the wall, so it takes the whole height; open and upright they stand above it.
     .ignoresSafeArea(edges: pose?.across == true ? .bottom : .vertical)
@@ -253,41 +251,13 @@ struct WallView: ExpoSwiftUI.View {
     }
   }
 
-  // Below the hinge on a half-open Duo: the remaining tiles in balanced rows, or Scope's remaining rows of squares.
+  // Below the hinge on a half-open Duo: the remaining tiles in balanced rows.
   @ViewBuilder
   private var tabletopRest: some View {
-    if tiles.first?.cells != nil {
-      let shown = inPlace && root != nil ? tiles : Array(tiles.dropFirst())
-      if !shown.isEmpty {
-        SquareRows(tiles: shown, opened: beside, choose: pick)
-      }
-    } else {
-      let exclude = (inPlace ? root?.id : nil) ?? tiles.first?.id
-      let shown = tiles.filter { $0.id != exclude }
-      if !shown.isEmpty {
-        TabletopWallGrid(tiles: shown) { tileView($0, leads: false) }
-      }
-    }
-  }
-
-  // The rows keep their places beside what is opened.
-  private var squares: some View {
-    HStack(spacing: 0) {
-      SquareRows(tiles: tiles, opened: beside, choose: pick)
-        // Fewer hours are drawn at once, so none is ever larger than its row on the way.
-        .transaction(value: beside) { $0.animation = nil }
-      if inPlace, let root {
-        OpenedPager(
-          peers: peers(for: root), root: root, opened: opened, props: props, asking: $asking, close: close,
-          pick: pick, swipe: swipeTo
-        )
-        .background(Color(uiColor: .secondarySystemGroupedBackground), in: .opened)
-        .padding(12)
-        .transition(.opacity)
-        .hingeSlide(active: wide)
-        // Over the hours that leave.
-        .zIndex(1)
-      }
+    let exclude = (inPlace ? root?.id : nil) ?? tiles.first?.id
+    let shown = tiles.filter { $0.id != exclude }
+    if !shown.isEmpty {
+      TabletopWallGrid(tiles: shown) { tileView($0, leads: false) }
     }
   }
 
@@ -541,8 +511,12 @@ struct TileFace: View {
             .foregroundStyle(red ? .white : tile.tone)
           Spacer(minLength: 0)
         }
-        TileDay(hours: tile.hours, color: tile.color, bins: size.width < 140 ? 12 : 24, onRed: red)
-          .frame(width: size.width * 0.82, height: min(size.height * 0.2, size.width * 0.32))
+        if let cells = tile.cells {
+          Squares(cells: cells, color: tile.color, onRed: red).frame(width: size.width * 0.89)
+        } else {
+          TileDay(hours: tile.hours, color: tile.color, bins: size.width < 140 ? 12 : 24, onRed: red)
+            .frame(width: size.width * 0.82, height: min(size.height * 0.2, size.width * 0.32))
+        }
         Spacer(minLength: 0)
       }
       .foregroundStyle(red ? .white : .primary)
