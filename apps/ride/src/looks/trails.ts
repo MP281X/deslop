@@ -15,18 +15,19 @@ export const trails = makeLook({
 	// lines: how much of a line of light lies here, how much of its glow, and which line it is.
 	// drift: how far what a dot shows runs on over a face in one picture, because you ride. drawn: a line w thick, f from its middle, blurred by a: at full speed lines that sweep past melt into one light instead of flickering.
 	// lamps: what the riders' own lights throw on the land.
+	// road: the bright band, lights that run ahead of you in lanes.
 	// stars: arcs of one length round the pole, a ring each, n rings from the pole to the far side.
 	own: `
 const vec3 POLE = vec3(0.225, 0.581, -0.782), EAST = vec3(0.961, 0.0, 0.277), NORTH = vec3(-0.161, 0.814, 0.558);
 vec3 light(vec3 own, vec3 meadow, vec3 c) {
 	vec3 k = own / max(max(own.r, own.g), own.b);
-	return mix(c, k * k * 0.95 + 0.05, smoothstep(0.02, 0.25, distance(own / luma(own), meadow / luma(meadow))));
+	return mix(c, k * k * k * 0.95 + 0.05, smoothstep(0.02, 0.25, distance(own / luma(own), meadow / luma(meadow))));
 }
 vec3 way(int o, float slope) {
 	int sky = o > 0 ? 13 : 0;
 	vec3 up = mix(light(tone[o + 6].rgb, vec3(0.96, 0.60, 0.20), vec3(1.0, 0.16, 0.42)), light(tone[o + 2].rgb, vec3(0.21, 0.48, 0.19), vec3(0.62, 0.20, 1.0)), smoothstep(-0.02, 0.22, slope));
 	up = mix(up, light(high[sky + 1].rgb, vec3(0.25, 0.45, 0.85), vec3(0.12, 0.50, 1.0)), smoothstep(0.18, 0.55, slope));
-	return mix(up, mix(light(tone[o + 7].rgb, vec3(0.99, 0.76, 0.31), vec3(1.0, 0.50, 0.12)), light(tone[o + 5].rgb, vec3(0.84, 0.83, 0.27), vec3(1.0, 0.82, 0.38)), smoothstep(0.12, 0.6, -slope)), smoothstep(0.0, 0.10, -slope));
+	return mix(up, light(tone[o + 7].rgb, vec3(0.99, 0.76, 0.31), vec3(1.0, 0.50, 0.12)) + vec3(0.0, 0.32, 0.26) * smoothstep(0.12, 0.6, -slope), smoothstep(0.0, 0.10, -slope));
 }
 vec3 over(int i, vec3 meadow, vec3 c) {
 	return tinted(mix(high[i].rgb, high[i + 13].rgb, rim.y), meadow, c);
@@ -52,6 +53,12 @@ vec3 lamps(vec2 p) {
 		c += crew[i].rgb * folk[i] * exp(-length(q) * 0.42 - max(riders[i].y, 0.0) * 0.10);
 	}
 	return c;
+}
+vec3 road(Land g, vec3 c, float a) {
+	float b = abs(g.vein.x) + (1.0 - g.vein.y) * 4.0, x = g.vein.x * 1.4, i = floor(x), l = drawn(abs(fract(x) - 0.5), 0.13, max(fwidth(x), a * 2.2));
+	if (g.vein.y <= 0.0 || b >= 2.9) return c;
+	float t = fract((g.p.y - tm.y * (15.0 + 8.0 * h1(i + 9.0))) / 40.0 + h1(i));
+	return mix(c, vec3(1.0, 0.62, 0.22) * (0.16 + l * (0.35 + t * t * (1.0 - smoothstep(0.94, 1.0, t)))) + c * 0.15, 1.0 - smoothstep(2.2, 2.9, b));
 }
 vec3 stars(float away, float round, float n, float seed) {
 	float g = away * n, i = floor(g), r = h1(i + seed), part = floor(2.0 + r * 3.0), u = round * part + h1(i + seed + 0.3) * 7.0, s = h1(i * 3.0 + floor(mod(u, part)) + seed + 0.7), a = n / tm.w;
@@ -102,16 +109,19 @@ vec3 stars(float away, float round, float n, float seed) {
 	if (b.kind == RUBBLE) c = mix(vec3(1.0, 0.48, 0.16), vec3(0.95, 0.20, 0.62), h1(floor(y)));
 	if (b.kind == TREE && b.part == 1) c = vec3(0.16, 0.78, 0.60);
 	q = mix(q, mix(vec3(0.22, 0.24, 0.62), vec3(0.76, 0.80, 1.0), crisp(0.0, k)), pale);
-	q = mix(q + c * exp(-f * 7.0) * 0.16 * (1.0 - smoothstep(0.3, 0.9, a)), c * (0.6 + 0.4 * crisp(0.0, k)), l * (1.0 - pale));
+	q = mix(q + c * exp(-f * 7.0) * 0.16 * (1.0 - smoothstep(0.3, 0.9, a)), mix(c * (0.6 + 0.4 * crisp(0.0, k)), vec3(0.50, 0.56, 1.0), pale), l * (1.0 - 0.6 * pale));
 	q = burst(b, warm(b, q), vec3(0.34, 0.10, 0.46), vec3(1.0, 0.40, 0.50));
+	if (b.kind == TREE) q *= smoothstep(-6.0, 14.0, b.d);
 	return isHeart(b) ? heart : vec4(q, b.kind == GIANT ? 0.6 * smoothstep(35.0, 120.0, b.d) : 0.0);`,
 		ground: `
-	vec3 m = drift(g.w, facing(g.l)), k = lines(g.p, g.d, abs(m.x - m.z * 4.8 * TURN * cos(g.p.y * TURN * 2.0)) / 1.6), c = way(g.o, g.l.z + (k.z - 0.5) * 0.16), night = tinted(tone[g.o + 1].rgb, vec3(0.14, 0.38, 0.20), vec3(0.044, 0.048, 0.14));
+	vec3 m = drift(g.w, facing(g.l)), k, c, night = tinted(tone[g.o + 1].rgb, vec3(0.14, 0.38, 0.20), vec3(0.044, 0.048, 0.14));
+	float a = abs(m.x - m.z * 4.8 * TURN * cos(g.p.y * TURN * 2.0)) / 1.6;
+	k = lines(g.p, g.d, a);
+	c = way(g.o, g.l.z + (k.z - 0.5) * 0.16);
 	night += c * k.y * 0.22 + (g.d < 70.0 ? lamps(g.p) * 0.35 : vec3(0.0));
 	c = mix(night, c * (0.55 + 0.6 * k.z), k.x * smoothstep(1.0, 12.0, g.d));
 	c = sunk(g, c, vec3(1.0, 0.85, 0.6), 0.5);
-	vec2 v = band(g, 0.5);
-	c += vec3(1.0, 0.72, 0.36) * v.y * (0.18 + 0.7 * v.x);
+	c = road(g, c, a);
 	return mix(c, vec3(1.0, 0.7, 0.35), min(wave(g.w, 75.0, 14.0) * (0.35 + k.x), 1.0));`,
 		haze: 'return mix(c, tinted(air.rgb, vec3(0.60, 0.75, 0.95), vec3(0.10, 0.08, 0.26)), 1.0 - exp(-max(0.0, d - 60.0) * 0.0030));',
 		sky: `
@@ -125,6 +135,6 @@ vec3 stars(float away, float round, float n, float seed) {
 	float r = length(q);
 	return vec4(max(crew[who].rgb, 0.34) * (0.16 + 0.8 * crisp(0.74, r) * (1.0 - crisp(0.86, r))), 0.25);`,
 		water:
-			'return n == 0 ? vec3(0.02, 0.05, 0.14) : n == 1 ? vec3(0.03, 0.11, 0.24) : n == 2 ? vec3(0.05, 0.34, 0.50) : n == 3 ? vec3(0.30, 0.78, 0.86) : vec3(1.0, 0.88, 0.66);'
+			'return n == 0 ? vec3(0.02, 0.05, 0.14) : n == 1 ? vec3(0.03, 0.11, 0.24) : n == 2 ? vec3(0.04, 0.19, 0.34) : n == 3 ? vec3(0.09, 0.36, 0.50) : vec3(1.0, 0.88, 0.66);'
 	}
 })
