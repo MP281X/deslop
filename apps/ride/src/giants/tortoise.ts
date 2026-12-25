@@ -103,7 +103,8 @@ const BODY: Body = {
 	pieces: 'rubble',
 	rest: Array.map(TORTOISE_REST, back),
 	shape: 'whole',
-	size: CLAY
+	size: CLAY,
+	whole: [TORTOISE.head]
 }
 
 class Tortoise extends Beast {

@@ -223,5 +223,6 @@ export const stilts = beast('stilts', () => ({
 		{...heart(STILTS.heart, 1.05), cell: 0.024}
 	],
 	pieces: {apart: 0.24, most: 56},
-	rest: STILTS_REST
+	rest: STILTS_REST,
+	whole: [STILTS.head]
 }))

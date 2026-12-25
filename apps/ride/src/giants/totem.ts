@@ -84,7 +84,8 @@ const BODY: Body = {
 	pieces: 'rubble',
 	rest: Array.map(TOTEM_REST, back),
 	shape: 'whole',
-	size: CLAY
+	size: CLAY,
+	whole: [3, 4, 1, 0]
 }
 
 // One of the five, from below: its bone, and how high its lower edge is above the feet.
@@ -95,6 +96,7 @@ class Totem extends Beast {
 	override readonly isHard = true
 	override readonly isWide = false
 	override readonly low = 95
+	protected override readonly isHigh = true
 	override readonly early = 70
 	override front = 4
 	private heads: readonly Head[]

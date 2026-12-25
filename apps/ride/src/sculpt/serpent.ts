@@ -251,5 +251,6 @@ export const serpent = beast('serpent', () => ({
 		{...heart(SERPENT.heart, 1), cell: 0.026}
 	],
 	pieces: {apart: 0.17, each: bone => (bone < RIBS ? 3 : 16), most: 58},
-	rest: SERPENT_REST
+	rest: SERPENT_REST,
+	whole: [SERPENT.skull]
 }))

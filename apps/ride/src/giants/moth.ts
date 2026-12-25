@@ -91,11 +91,13 @@ const BODY: Body = {
 	pieces: 'rubble',
 	rest: Array.map(MOTH_REST, back),
 	shape: 'whole',
-	size: 25.5
+	size: 25.5,
+	whole: [MOTH.head]
 }
 
 class Moth extends Beast {
 	override readonly early = 40
+	protected override readonly isHigh = true
 	override front = 5
 	override heart = HIGH
 	// Nothing of it stands on the ground.

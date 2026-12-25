@@ -103,7 +103,8 @@ const BODY: Body = {
 	pieces: 'rubble',
 	rest: Array.map(STILTS_REST, back),
 	shape: 'whole',
-	size: 25.5
+	size: 25.5,
+	whole: [STILTS.head]
 }
 
 class Stilts extends Beast {

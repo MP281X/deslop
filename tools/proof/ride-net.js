@@ -654,7 +654,7 @@ LAND.push({
 TOGETHER.push({
 	id: id('push'),
 	name: 'Push',
-	rule: () => ({hear: (figure, from, [up]) => figure.rider.nudge(0, 0, up), step: () => {}})
+	rule: () => ({computer: Option.none(), hear: (figure, from, [up]) => figure.rider.nudge(0, 0, up), step: () => {}})
 })
 
 // What is right or wrong: each says whether it is, and what it saw.
@@ -816,16 +816,14 @@ const CHECKS = {
 		]
 	},
 	'a giant hops for all, and one breaks it': game => {
-		const [{room, told}, low] = game.phones
+		const [{room, told}, ...low] = game.phones
 		const ups = []
 		room.touch(line('antlers'))
 		game.ride(12)
 		told.length = 0
-		// Whoever rides below makes it hop.
-		low.rest()
+		// Whoever rides below makes it hop, as long as nobody was there before them.
+		for (const phone of low) phone.rest()
 		game.ride(50, () => {
-			low.room.world.press()
-			low.room.world.lift()
 			for (const {rider, room} of game.phones) {
 				const {giants} = room.world
 				const giant = giants.next(rider.s - 5)
@@ -862,6 +860,28 @@ const CHECKS = {
 		return [
 			isSame(gone) && parts.length > 10 && new Set(phones[0].told).size === phones[0].told.length,
 			`${parts.length} parts, ${JSON.stringify(gone[0])}`
+		]
+	},
+	'thrown at a giant too tall for one': game => {
+		const knows = game.phones.map(({room}) => {
+			const throws = []
+			for (const figure of room.world.figures) {
+				figure.thrownAt = (giant, by) => {
+					throws.push(`${by} throws ${figure.place} at ${giant}`)
+					Object.getPrototypeOf(figure).thrownAt.call(figure, giant, by)
+				}
+			}
+			return throws
+		})
+		for (const phone of game.phones) phone.line = {jitter: 25, loss: 0.05, rtt: 200}
+		game.ride(110)
+		// What is still on its way counts for nobody.
+		const last = Math.min(...game.phones.map(({rider, room}) => room.world.giants.next(rider.s).n))
+		const sure = knows.map(throws => throws.filter(one => Number(one.split(' ').at(-1)) < last).toSorted())
+		const broken = game.phones[0].told.filter(n => game.phones[0].room.world.giants.get(n).isTall)
+		return [
+			isSame(sure) && sure[0].length > 1 && broken.length > 0,
+			`${sure.map(throws => throws.length).join(' ')} throws known, ${broken.length} broken`
 		]
 	},
 	'ten hours later': ({phones: [first]}) => {

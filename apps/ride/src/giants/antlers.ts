@@ -6,7 +6,7 @@ import type {Body, GiantKind} from './giant.ts'
 
 import type {Rider} from '#game/rider.ts'
 import {colours} from '#rig/colours.ts'
-import {GIANT_POSES, blend, giantFrames} from '#rig/poses.ts'
+import {GIANT_BONES, GIANT_POSES, blend, giantFrames} from '#rig/poses.ts'
 import type {GiantPose} from '#rig/poses.ts'
 import {back, clamp, normal, sub} from '#rig/space.ts'
 import {VariantId} from '#room/contract.ts'
@@ -45,8 +45,9 @@ const BODY: Body = {
 	haze: 1,
 	pieces: 'rubble',
 	rest: Array.map(giantFrames(GIANT_POSES.rest), back),
-	shape: 'giant',
-	size: 25.5
+	shape: 'whole',
+	size: 25.5,
+	whole: [GIANT_BONES.head]
 }
 
 // No two in a row stand the same: the other arm up, or both wide.

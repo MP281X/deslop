@@ -33,7 +33,7 @@ class FigureError extends Schema.TaggedError<FigureError, {readonly brand: uniqu
 	cause: Schema.Defect()
 }) {}
 
-export type Shape = {
+export type Skin = {
 	// Which bone each piece hangs on, and four numbers a piece: its place and its size.
 	readonly bones: readonly number[]
 	readonly centres: readonly number[]
@@ -45,7 +45,7 @@ export type Shape = {
 }
 
 export class Figures {
-	private readonly files = MutableHashMap.empty<string, Readonly<Record<string, Shape>>>()
+	private readonly files = MutableHashMap.empty<string, Readonly<Record<string, Skin>>>()
 	private readonly wanted = MutableHashSet.empty<string>()
 	private readonly fetch: (figure: string) => void
 
@@ -60,7 +60,7 @@ export class Figures {
 		this.fetch(figure)
 	}
 
-	take(figure: string, shapes: Readonly<Record<string, Shape>>) {
+	take(figure: string, shapes: Readonly<Record<string, Skin>>) {
 		MutableHashSet.add(this.wanted, figure)
 		MutableHashMap.set(this.files, figure, shapes)
 	}
@@ -109,7 +109,7 @@ const read = Effect.fnUntraced(function* (response: HttpClientResponse.HttpClien
 					grain: entry.k,
 					outside: entry.skin,
 					triangles
-				} satisfies Shape
+				} satisfies Skin
 			})
 		),
 		{concurrency: 1}

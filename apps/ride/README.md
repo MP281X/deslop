@@ -1,6 +1,6 @@
 # Ride
 
-A party game for two to four friends who drop in at any moment, each with a phone in one hand. Hold to dive down the hill, let go to fly, slide the held thumb to steer. Fast enough, and you go through the giant's heart; each kind of giant hides it another way. Land on a friend and they throw you up. The computer rides the empty places.
+A party game for two to four friends who drop in at any moment, each with a phone in one hand. Hold to dive down the hill, let go to fly, slide the held thumb to steer. Fast enough, and you go through the giant's heart; each kind of giant hides it another way. Land on a friend and they throw you up. Every fourth giant holds its heart too high for one: dive onto a friend with raised arms and they throw you at it. The computer rides the empty places.
 
 `vp run build` in the app, then `node dist/server.js --port 24300` serves it to everyone who can reach that port. Open it at `/?still` for a page without network or clock: in the console `ride.run(6)` rides on for six seconds and `ride.draw()` shows that moment, the same one every time.
 
@@ -8,14 +8,14 @@ A party game for two to four friends who drop in at any moment, each with a phon
 
 Everything the menu offers is a variant. One is a file of its own and its name in the list of its axis (an import and an entry); taking the two away removes it whole.
 
-| Axis     | List                   | What a variant is                                                                                                                                                     | Example                               |
-| -------- | ---------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------- |
-| Steering | `src/steering/list.ts` | A `Drive`: what press, slide, lift and an idle thumb do, how the computer's riders use it, and one step of a rider                                                    | [direct.ts](src/steering/direct.ts)   |
-| Giants   | `src/giants/list.ts`   | A `Giant`: where it stands or walks, how it moves, where its heart is and what it takes to break it, with a `Body` of clay. A `Beast` asks for something of its own   | [totem.ts](src/giants/totem.ts)       |
-| Gifts    | `src/gifts/list.ts`    | `give` hands it to a carrier and returns what happens before each step of each rider: change what pulls at them (`rider.bend`) or move them (`rider.nudge`)           | [gift.ts](src/gifts/gift.ts) says how |
-| Land     | `src/land/list.ts`     | A `Shape`: its height in numbers and the same in GLSL, laid over the shapes before it                                                                                 | [hills.ts](src/land/hills.ts)         |
-| Together | `src/together/list.ts` | `rule` starts a `Rule` between riders for one game: what happens every frame, and what a friend on another phone hears of it                                          | [throw.ts](src/together/throw.ts)     |
-| Look     | `src/looks/list.ts`    | A generator that makes its programs a little at a time, `yield`ing in between so the old look goes on, and returns a `Picture` that draws the whole world its own way | [painted.ts](src/looks/painted.ts)    |
+| Axis     | List                   | What a variant is                                                                                                                                                   | Example                               |
+| -------- | ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------- |
+| Steering | `src/steering/list.ts` | A `Drive`: what press, slide, lift and an idle thumb do, how the computer's riders use it, and one step of a rider                                                  | [direct.ts](src/steering/direct.ts)   |
+| Giants   | `src/giants/list.ts`   | A `Giant`: where it stands or walks, how it moves, where its heart is and what it takes to break it, with a `Body` of clay. A `Beast` asks for something of its own | [totem.ts](src/giants/totem.ts)       |
+| Gifts    | `src/gifts/list.ts`    | `give` hands it to a carrier and returns what happens before each step of each rider: change what pulls at them (`rider.bend`) or move them (`rider.nudge`)         | [gift.ts](src/gifts/gift.ts) says how |
+| Land     | `src/land/list.ts`     | A `Shape`: its height in numbers, without a ramp before giants too tall for one, and the same in GLSL, laid over the shapes before it                               | [hills.ts](src/land/hills.ts)         |
+| Together | `src/together/list.ts` | `rule` starts a `Rule` between riders for one game: what happens every frame, what every other phone hears of it, and how the computer's riders help with it        | [throw.ts](src/together/throw.ts)     |
+| Look     | `src/looks/list.ts`    | Words in GLSL: what colour the ground, a blade, a figure, a cloth, a stroke in the air and the haze are. Everything in the world is drawn with them                 | [eclipse.ts](src/looks/eclipse.ts)    |
 
 The first of each list is what is played today, and what a phone falls back to when it does not know a name.
 
@@ -32,9 +32,23 @@ All in turn, in the order of the list; `stilts` comes first because it shows bes
 - **Its shape says what it wants**, from far away: where the heart is, and what is in the way.
 - **A friend changes it.** `helps` says which part the computer's riders knock out for you, and `Around` who is there: the moth comes down to a friend whose cape burns, the tortoise keeps its head down while somebody is on it, a totem without a head draws you in from further.
 - **It answers a miss.** `meet` says `passes` when somebody went by the heart: the giant flicks them to where it was and looks after them.
+- **It breaks so that you see it.** Chunks crumble to a few metres whatever its size, and its face, the first of `whole`, flies along beside whoever broke it.
 - **It works at any size**: `grow` changes what depends on it.
 
 A giant may have up to 15 parts that come off one by one (`bones` says which): `meet` answers with the number of the part. A part is broken once for everybody, like a heart.
+
+## A new look
+
+`makeLook` takes the words of [words.ts](src/looks/words.ts), whose heads and structs say what each one is told and hands back. What a look leaves out is as usual: the grass, the shapes of a blade and a stroke, the painted tile, a sky of its own. `SHARED` there has what more than one look says, such as `burst` for a giant that breaks and `burn` for a scarf at full speed.
+
+- A look never asks which land, giant or gift this is, only what the word is told. So a new one appears in every look, and a kind a look does not know looks like the rest.
+- A pattern on the ground repeats within 256 metres, because places start over there. Its cells are a power of two wide.
+- Nothing is placed by the screen's own dots: strokes would swim over the things.
+- Small riders have to stand out from the ground, and scarves tell them apart: `burn` keeps their own colour at the neck.
+
+Something new in the world is a `Thing` in [things.ts](src/looks/things.ts): it lays its shape on the chip once, and `dress` makes its programs from a look's words with `skin.program`. What only one look has, like the crown of the eclipse, that look hands over in `things`.
+
+A look is made ready while the old one goes on: `Stage.ready` builds its programs one ahead and draws each once, a step a frame, so the ride goes on.
 
 ## Riding together
 

@@ -284,5 +284,6 @@ export const tortoise = beast('tortoise', () => ({
 		{...heart(TORTOISE.heart, 1.35), cell: 0.028}
 	],
 	pieces: {apart: 0.3, most: 54},
-	rest: TORTOISE_REST
+	rest: TORTOISE_REST,
+	whole: [TORTOISE.head]
 }))

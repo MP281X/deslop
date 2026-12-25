@@ -315,5 +315,6 @@ export const moth = beast('moth', () => ({
 		{...heart(MOTH.heart, 1.02), cell: 0.025}
 	],
 	pieces: {apart: 0.3, most: 58},
-	rest: MOTH_REST
+	rest: MOTH_REST,
+	whole: [MOTH.head]
 }))

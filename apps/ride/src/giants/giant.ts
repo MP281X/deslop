@@ -1,6 +1,8 @@
 // What stands in the way: a giant with a heart. Fast enough you go through it, too slow you bounce off, and who rides below makes it hop.
 import {Array, Function, MutableHashSet, Number, Option, Schema, pipe} from 'effect'
 
+import {TALL_SIZE} from './tall.ts'
+
 import type {Rider} from '#game/rider.ts'
 import type {Variant} from '#game/variant.ts'
 import type {Ground, Stand} from '#land/ground.ts'
@@ -22,6 +24,8 @@ export type Body = {
 	readonly rest: readonly Frame[]
 	readonly shape: string
 	readonly size: number
+	// The bones whose clay comes off in one piece. The first is its face: that flies past whoever broke it.
+	readonly whole: readonly number[]
 }
 
 // A piece as it comes off: from which bone, with which part of the giant (0 all of it), a number of chance of its own, -0.5 to 0.5, and where in the clay whoever hit it came, across and up, how fast and on which side of the piece.
@@ -62,6 +66,9 @@ export function isDown(tune: Tune, ahead: number) {
 	return Array.some(tune, press => ahead < press[0] && ahead > press[1])
 }
 
+// Seconds after a friend's throw in which a rider still gets up to a heart too high for one.
+const THROWN = 3
+
 // Another giant extends this and overrides what it does differently: how it moves, where its heart is, how it stands.
 export abstract class Giant {
 	readonly body: Body
@@ -70,13 +77,14 @@ export abstract class Giant {
 	s: number
 	x = 0
 	y: number
-	// How many times larger than its clay.
-	size = 1
 	// How far the heart hangs in front of its middle, to the side and above its feet, and how close you have to come.
 	front = 9
 	aside = 0
 	heart = 25
 	reach = 5.2
+	// How many times bigger than its clay, and whether its heart hangs too high for one rider alone.
+	size = 1
+	isTall = false
 	// 0 on the ground, 1 at the top of its hop.
 	up = 0
 	// When somebody last bounced off.
@@ -97,6 +105,8 @@ export abstract class Giant {
 	// If the giant itself says when the thumb is down.
 	readonly tune: Tune = []
 	protected readonly dark: number = 19
+	// Until when it stands still, because a friend throws somebody at it.
+	still = -9
 	// One frame a bone, twelve times a second.
 	frames: readonly Frame[]
 	// What it was before, and how far it is on the way from there: a giant that moves a lot is drawn between the two.
@@ -114,25 +124,47 @@ export abstract class Giant {
 		this.before = body.rest
 	}
 
+	grow(by: number) {
+		this.size *= by
+		this.front *= by
+		this.heart *= by
+		this.reach *= by ** 0.85
+	}
+
+	// Its heart hangs too high for one.
+	raise() {
+		this.isTall = true
+		this.grow(Number.max(1, TALL_SIZE / this.size))
+	}
+
+	// A friend throws somebody at it: it stands still until that moment of the game.
+	wait(until: number) {
+		this.still = until
+	}
+
+	// Whether whoever was too slow for it is flicked back, and a friend throws them again. A heart that asks for more than speed is not won by a throw.
+	canRetry() {
+		return this.isTall || !this.isTrial
+	}
+
+	// The game's clock jumps by so many seconds.
+	retime(seconds: number) {
+		this.hit += seconds
+		this.still += seconds
+	}
+
 	// The body at this twelfth of a second. `near` is 0 far away and 1 when you are there.
 	protected abstract pose(tick: number, near: number, rider: Rider, now: number): readonly Frame[]
 
 	show(tick: number, rider: Rider, now: number) {
 		if (this.tick === tick) return
 		this.tick = tick
-		this.frames = this.pose(tick, clamp(1 - (this.s - rider.s - 30) / 130, 0, 1), rider, now)
+		this.frames = this.pose(tick, clamp(1 - (this.s - rider.s - 30 * this.size) / (130 * this.size), 0, 1), rider, now)
 	}
 
 	// How far its feet are off the ground.
 	rise() {
-		return smooth(0, 1, this.up) * 34 - 0.5
-	}
-
-	grow(by: number) {
-		this.size *= by
-		this.front *= by
-		this.heart *= by
-		this.reach *= by ** 0.85
+		return smooth(0, 1, this.up) * 34 * this.size - 0.5
 	}
 
 	// How far the heart is from a rider: along the way, up and across.
@@ -150,7 +182,7 @@ export abstract class Giant {
 
 	// How wide the dark patch under it is.
 	shadow() {
-		return this.dark - 7 * this.up
+		return (this.dark - 7 * this.up) * this.size
 	}
 
 	away(rider: Rider) {
@@ -159,6 +191,7 @@ export abstract class Giant {
 
 	// Towards the heart, or `short` metres below it.
 	protected pull(rider: Rider, dt: number, short = 0) {
+		if (this.isTall && rider.thrown > THROWN) return
 		const left = Number.max(0.1, this.ahead(rider) / Number.max(rider.vs, 20))
 		rider.nudge(
 			0,
@@ -184,9 +217,12 @@ export abstract class Giant {
 			return rider.hurt > 1 ? 'bounces' : 'misses'
 		}
 		this.draw(rider, dt)
-		const high = rider.y - this.y
+		const high = (rider.y - this.y) / this.size
 		// Chest and shoulders are solid, below them the cloak is open.
-		return ahead < 1 && Number.between(high, {maximum: 38, minimum: 14}) && Math.abs(across) < 15 && rider.hurt > 1
+		return ahead < 1 &&
+			Number.between(high, {maximum: 38, minimum: 14}) &&
+			Math.abs(across) < 15 * this.size &&
+			rider.hurt > 1
 			? 'bounces'
 			: 'misses'
 	}
@@ -213,6 +249,7 @@ export abstract class Giant {
 	// Its own movement, every frame, for all people alike. It may walk: `s` and `x` are where it is.
 	move(dt: number, around: Around) {
 		const isUp =
+			around.now > this.still &&
 			Array.some(around.people, rider => this.hops(rider) || this.stays(rider)) &&
 			!Array.some(around.people, rider => this.waits(rider))
 		this.up = clamp(this.up + (isUp ? dt / 0.32 : -dt / 0.3), 0, 1)

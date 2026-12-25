@@ -4,6 +4,7 @@ import {Array, Number} from 'effect'
 import type {Game} from './game.ts'
 import {FAST} from './rider.ts'
 import type {Rider} from './rider.ts'
+import {MADE} from './strokes.ts'
 
 import type {Giant} from '#giants/giant.ts'
 import {clamp} from '#rig/space.ts'
@@ -44,6 +45,7 @@ export function landed(game: Game, rider: Rider) {
 			colour: oneOf(game, GREEN),
 			life: game.dice.between(0.35, 0.6),
 			long: game.dice.between(0.35, 0.8),
+			made: MADE.earth,
 			wide: 0.1
 		})
 	}
@@ -56,6 +58,7 @@ export function landed(game: Game, rider: Rider) {
 			falls: 12,
 			life: 0.45,
 			long: game.dice.between(0.8, 1.6),
+			made: MADE.earth,
 			wide: 0.09
 		})
 	}
@@ -138,6 +141,7 @@ export function stomped(game: Game, giant: Giant) {
 			colour: oneOf(game, GREEN),
 			life: game.dice.between(0.5, 1),
 			long: game.dice.between(0.8, 2.2),
+			made: MADE.earth,
 			wide: 0.2
 		})
 	}
@@ -159,6 +163,24 @@ export function hopped(game: Game, rider: Rider) {
 	}
 }
 
+// Thrown at a heart: a ring of pale strokes bursts from the friend's arms.
+export function flung(game: Game, rider: Rider, friend: Rider) {
+	game.jolt(0.45)
+	for (const n of Array.range(1, 26)) {
+		const around = game.dice.next() * 6.28
+		const speed = game.dice.between(6, 16)
+		game.strokes.put({
+			at: [friend.s + Math.cos(around), friend.x + Math.sin(around), rider.y - 0.5],
+			by: [friend.vs * 0.8 + Math.cos(around) * speed, Math.sin(around) * speed, game.dice.between(1, 9)],
+			colour: n % 2 === 0 ? PALE : HONEY,
+			falls: 8,
+			life: 0.45,
+			long: game.dice.between(0.8, 1.8),
+			wide: 0.14
+		})
+	}
+}
+
 // Speed shows: grass flies up behind the board, long pale strokes hang in the air.
 export function rushed(game: Game, rider: Rider, dt: number) {
 	const speed = rider.speed()
@@ -169,6 +191,7 @@ export function rushed(game: Game, rider: Rider, dt: number) {
 			colour: oneOf(game, GREEN),
 			life: 0.4,
 			long: game.dice.between(0.3, 0.7),
+			made: MADE.earth,
 			wide: 0.085
 		})
 	}
@@ -186,6 +209,7 @@ export function rushed(game: Game, rider: Rider, dt: number) {
 		falls: 0,
 		life: 0.8,
 		long: game.dice.between(3, 7),
+		made: MADE.wind,
 		wide: 0.045
 	})
 }

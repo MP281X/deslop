@@ -1,5 +1,7 @@
 import {assert, describe, it} from '@effect/vitest'
 
+import {Array} from 'effect'
+
 import {Change, NO_GIFT, TODAY, VariantId, changed} from './contract.ts'
 
 const ANTLERS = VariantId.make('antlers')
@@ -19,9 +21,8 @@ describe('what a game plays with', () => {
 
 	it('always leaves a giant and some land, and lets everything to do together go', () => {
 		const alone = changed(only, Change.cases.Turned.make({axis: 'giants', isOn: false, variant: ANTLERS}))
-		const apart = changed(
-			TODAY,
-			Change.cases.Turned.make({axis: 'together', isOn: false, variant: VariantId.make('throw')})
+		const apart = Array.reduce(TODAY.several.together, TODAY, (choice, variant) =>
+			changed(choice, Change.cases.Turned.make({axis: 'together', isOn: false, variant}))
 		)
 		assert.deepStrictEqual(alone.several.giants, [ANTLERS])
 		assert.deepStrictEqual(apart.several.together, [])

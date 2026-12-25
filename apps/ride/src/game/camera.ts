@@ -54,7 +54,9 @@ export class Camera {
 		if (rider.air) {
 			const below = world.pilot.below(rider)
 			const angle = Math.atan2(below.y - this.low, below.s - rider.s + 8.5)
-			this.tilt = mix(this.tilt, clamp(this.pitch - (angle + 0.46), 0, 0.7), share(5))
+			// Flicked off, that is right below, and looking down there you would lose yourself.
+			const most = rider.vs < 0 && rider.thrown < 3 ? 0.25 : 0.7
+			this.tilt = mix(this.tilt, clamp(this.pitch - (angle + 0.46), 0, most), share(5))
 		} else {
 			this.tilt = mix(this.tilt, 0, share(4))
 		}

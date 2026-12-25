@@ -33,6 +33,8 @@ export function goes(rider: Rider) {
 export abstract class Beast extends Giant {
 	override readonly isTrial = true
 	override readonly isWide: boolean = true
+	// Whether its heart may hang too high for one.
+	protected readonly isHigh: boolean = false
 	protected readonly land: Ground
 	protected now = 0
 	// When somebody last missed it, and how many metres behind the heart one has.
@@ -140,6 +142,11 @@ export abstract class Beast extends Giant {
 
 	private without(frames: readonly Frame[], part: number) {
 		return Array.map(frames, (frame, bone) => (this.partOf(bone) === part ? scaled(frame, 0) : frame))
+	}
+
+	// The others have their heart where anybody gets to it, however large they are.
+	override raise() {
+		if (this.isHigh) super.raise()
 	}
 
 	protected clay() {

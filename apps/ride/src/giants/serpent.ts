@@ -100,7 +100,8 @@ const BODY: Body = {
 	pieces: 'rubble',
 	rest: Array.map(SERPENT_REST, back),
 	shape: 'whole',
-	size: CLAY
+	size: CLAY,
+	whole: [SERPENT.skull]
 }
 
 // How high the line is there.

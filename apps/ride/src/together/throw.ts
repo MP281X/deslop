@@ -9,13 +9,14 @@ import {VariantId, Word} from '#room/contract.ts'
 
 const id = VariantId.make('throw')
 
-function lands(rider: Rider, friend: Rider) {
+// How near is near enough: so many times a friend's reach.
+export function lands(rider: Rider, friend: Rider, reach = 1) {
 	return (
 		rider.air &&
 		rider.vy < 2 &&
 		rider.thrown > 0.5 &&
-		Math.abs(friend.s - rider.s) < 4 &&
-		Math.abs(friend.x - rider.x) < 3.2 &&
+		Math.abs(friend.s - rider.s) < 4 * reach &&
+		Math.abs(friend.x - rider.x) < 3.2 * reach &&
 		Number.between(rider.y - friend.y, {maximum: 4.5, minimum: 0.4})
 	)
 }
@@ -24,6 +25,7 @@ export const throwUp: RuleKind = {
 	id,
 	name: 'Throw',
 	rule: game => ({
+		computer: Option.none(),
 		hear: figure => {
 			figure.carried(game.time)
 		},
