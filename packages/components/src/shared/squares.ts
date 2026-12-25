@@ -30,6 +30,9 @@ export function squareOpacity(cell: string) {
 	return level === 0 ? 0.13 : Number.round(0.2 + 0.1 * level, 1)
 }
 
+// The last day of a week, from a whole hour on, so its last column may still fill.
+export const lastDay = String.slice(WEEK_QUARTERS - DAY_QUARTERS)
+
 // The last 24 hours of a week of quarters, a square to an hour: failed if any quarter did, else as bright as its brightest.
 export function daySquares(cells: string) {
 	return pipe(

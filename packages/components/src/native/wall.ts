@@ -10,9 +10,10 @@ import {NativeTheme, frame} from './theme.ts'
 import type {Theme} from './theme.ts'
 import {chosenAct, encodeJson, iconOf, tileData} from './tiles.ts'
 
-import {appMarkOf, failureAlert} from '#src/shared/components.ts'
+import {failureAlert} from '#src/shared/components.ts'
 import {PaneRead, READY} from '#src/shared/panes.ts'
 import {shellProblem} from '#src/shared/shell.ts'
+import {lastDay} from '#src/shared/squares.ts'
 import {APP_TINTS, iphonePalettes} from '#src/shared/tokens.ts'
 import {TilePress, Wall, partColor, plansOf, tileColor} from '#src/shared/wall.ts'
 import type {Tile, WallScreenOptions} from '#src/shared/wall.ts'
@@ -45,8 +46,8 @@ function accentOf(app: string, theme: Theme) {
 export type WallPageOptions = {
 	readonly app: string
 	readonly screen: WallScreenOptions
-	// About how many tiles it has, or the ids of its rows of squares, for the shapes before its first answer.
-	readonly tiles: number | readonly string[]
+	// About how many tiles it has, for the shapes before its first answer.
+	readonly tiles: number
 }
 
 // The opened tile, while the wall still has it.
@@ -92,12 +93,10 @@ function wallTiles(options: WallPageOptions, found: Wall, theme: Theme) {
 	const opened = standing(options.screen)
 	const plans = plansOf(wall, opened)
 	const squared = Option.isSome(wall.squares)
-	const tiles = Array.map(squared ? Wall.ranked(wall, opened) : Wall.drawn(wall, opened), tile => ({
+	const tiles = Array.map(Wall.drawn(wall, opened), tile => ({
 		...tileOf(tile, options, theme),
 		...(squared && {
-			cells: Option.getOrUndefined(Wall.cells(wall, tile)),
-			// On the bare screen an icon stands without its dark square.
-			mark: Option.getOrUndefined(appMarkOf(tile.id)),
+			cells: Option.getOrUndefined(Option.map(Wall.cells(wall, tile), lastDay)),
 			spoken: Wall.spoken(wall, tile)
 		}),
 		held: Array.map(Wall.held(wall, tile.id), held => tileOf(held, options, theme))
@@ -113,7 +112,7 @@ function wallTiles(options: WallPageOptions, found: Wall, theme: Theme) {
 		.prop('tiles', encodeJson(tiles))
 		.prop('wide', encodeJson(plans.wide))
 	// An empty tile opens nothing.
-	if (Option.isNone(options.screen.wall) && !squared) return view
+	if (Option.isNone(options.screen.wall)) return view
 	const pressed = options.screen.remove(
 		options.screen.act(view, 'act', Schema.decodeUnknownOption(TilePress), options.screen.opened),
 		'remove',
