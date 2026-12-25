@@ -59,7 +59,7 @@ const Screen = definition.make({
 		index: 0,
 		left: Option.none(),
 		reachable: true,
-		returned: false,
+		returned: Option.none(),
 		route: $.props.route,
 		savedDocuments: [],
 		woke: Option.none(),
