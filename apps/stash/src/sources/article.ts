@@ -1,7 +1,9 @@
-import {Array, DateTime, Function, Match, Number, Option, Predicate, String, pipe} from 'effect'
+import {Array, DateTime, Function, Match, Number, Option, String, pipe} from 'effect'
 
-import {load} from 'cheerio'
-import type {CheerioAPI} from 'cheerio'
+import {defaultTreeAdapter} from 'parse5'
+import type {DefaultTreeAdapterTypes} from 'parse5'
+
+import {ancestors, attribute, childrenOf, elements, isElement, isText, parsePage, textOf} from './html.ts'
 
 import {Extraction} from '#notes/contract.ts'
 import {canonical, plainText} from '#notes/shared.ts'
@@ -22,6 +24,9 @@ const BLOCK_TAGS = [
 	'table'
 ]
 
+// What holds no reading.
+const UNREAD_TAGS = /^(?:script|style|noscript|iframe|svg|nav|header|footer|form|aside|button|dialog|template)$/u
+
 // An icon or tracking pixel names its size in a few pixels.
 function tiny(size: Option.Option<string>) {
 	return pipe(
@@ -31,16 +36,12 @@ function tiny(size: Option.Option<string>) {
 	)
 }
 
-function markdown(
-	$: CheerioAPI,
-	node: ReturnType<ReturnType<CheerioAPI['root']>['contents']>[number],
-	base: URL
-): string {
-	if (node.nodeType === 3) return String.replaceAll(node.data, /\s+/gu, ' ')
-	if (!Predicate.hasProperty(node, 'tagName')) return ''
+function markdown(node: DefaultTreeAdapterTypes.Node, base: URL): string {
+	if (isText(node)) return String.replaceAll(node.value, /\s+/gu, ' ')
+	if (!isElement(node)) return ''
 	const inner = pipe(
-		$(node).contents().toArray(),
-		Array.map(child => markdown($, child, base)),
+		childrenOf(node),
+		Array.map(child => markdown(child, base)),
 		Array.join('')
 	)
 	return pipe(
@@ -51,30 +52,39 @@ function markdown(
 			return pipe(
 				Match.value(node.tagName),
 				Match.when('li', () => {
-					const marker = $(node).parent().is('ol') ? `${Number.increment($(node).index())}.` : '-'
-					return `\n${String.repeat('  ', Number.decrement($(node).parents('ul, ol').length))}${marker} ${text}`
+					const lists = Array.countBy(ancestors(node), parent => parent.tagName === 'ul' || parent.tagName === 'ol')
+					const marker =
+						node.parentNode?.nodeName === 'ol'
+							? `${pipe(
+									childrenOf(node.parentNode),
+									Array.takeWhile(sibling => sibling !== node),
+									Array.countBy(isElement),
+									Number.increment
+								)}.`
+							: '-'
+					return `\n${String.repeat('  ', Number.decrement(lists))}${marker} ${text}`
 				}),
-				Match.when('pre', () => `\n\n\`\`\`\n${$(node).text()}\n\`\`\`\n\n`),
+				Match.when('pre', () => `\n\n\`\`\`\n${textOf(node)}\n\`\`\`\n\n`),
 				Match.when('code', () => `\`${text}\``),
 				Match.when('br', Function.constant('\n')),
-				Match.when('img', () =>
-					pipe(
-						Option.fromNullishOr($(node).attr('src') ?? $(node).attr('data-src')),
+				Match.when('img', () => {
+					const alt = Option.getOrElse(attribute(node, 'alt'), Function.constant(''))
+					return pipe(
+						Option.orElse(attribute(node, 'src'), () => attribute(node, 'data-src')),
 						Option.flatMap(Option.liftThrowable(src => new URL(src, base))),
 						Option.filter(
 							link =>
 								(link.protocol === 'https:' || link.protocol === 'http:') &&
 								!String.endsWith(link.pathname, '.svg') &&
-								!tiny(Option.fromUndefinedOr($(node).attr('width'))) &&
-								!tiny(Option.fromUndefinedOr($(node).attr('height')))
+								!tiny(attribute(node, 'width')) &&
+								!tiny(attribute(node, 'height'))
 						),
 						Option.match({
 							onNone: Function.constant(''),
-							onSome: link =>
-								`\n\n![${plainText(String.replaceAll($(node).attr('alt') ?? '', /[[\]]/gu, ''))}](${link.href})\n\n`
+							onSome: link => `\n\n![${plainText(String.replaceAll(alt, /[[\]]/gu, ''))}](${link.href})\n\n`
 						})
 					)
-				),
+				}),
 				Match.when('tr', () => `\n${text}`),
 				Match.when(
 					name => name === 'td' || name === 'th',
@@ -82,7 +92,7 @@ function markdown(
 				),
 				Match.when('a', () =>
 					pipe(
-						Option.fromNullishOr($(node).attr('href')),
+						attribute(node, 'href'),
 						Option.flatMap(Option.liftThrowable(href => new URL(href, base))),
 						Option.filter(link => (link.protocol === 'https:' || link.protocol === 'http:') && String.isNonEmpty(text)),
 						Option.match({onNone: () => inner, onSome: link => `[${text}](${link.href})`})
@@ -100,28 +110,40 @@ function markdown(
 
 // Markdown with its pictures where the page shows them, so the AI keeps headings, lists, link targets and images.
 export function pageText(html: string, url: URL) {
-	const $ = load(html)
-	$('script, style, noscript, iframe, svg, nav, header, footer, form, aside, button, dialog, template').remove()
-	$('ul, ol, div, section, p, table').each((_, element) => {
-		// A site's menus are short lists of links and little else, wherever the markup puts them.
-		const node = $(element)
-		const links = node.find('a').toArray()
-		const text = String.length(plainText(node.text()))
-		const linked = Number.sumAll(Array.map(links, link => String.length(plainText($(link).text()))))
-		if (links.length >= 4 && text > 0 && linked / text > 0.7 && text / links.length < 40) node.remove()
+	const document = parsePage(html)
+	Array.forEach(elements(document, UNREAD_TAGS), node => {
+		defaultTreeAdapter.detachNode(node)
 	})
-	const description =
-		$('meta[property="og:description"]').attr('content') ?? $('meta[name="description"]').attr('content')
+	Array.forEach(elements(document, /^(?:ul|ol|div|section|p|table)$/u), node => {
+		// A site's menus are short lists of links and little else, wherever the markup puts them.
+		const links = elements(node, /^a$/u)
+		const text = String.length(plainText(textOf(node)))
+		const linked = Number.sumAll(Array.map(links, link => String.length(plainText(textOf(link)))))
+		if (links.length >= 4 && text > 0 && linked / text > 0.7 && text / links.length < 40) {
+			defaultTreeAdapter.detachNode(node)
+		}
+	})
+	const metas = elements(document, /^meta$/u)
+	function meta(key: string, value: string) {
+		return pipe(
+			metas,
+			Array.findFirst(element => Option.contains(attribute(element, key), value)),
+			Option.flatMap(element => attribute(element, 'content'))
+		)
+	}
 
 	// Whitespace stays only inside code blocks; elsewhere it is markup indentation.
 	const body = pipe(
-		pipe(
-			['article', 'main', '[role="main"]'],
-			Array.map(selector => $(selector).first()),
-			Array.findFirst(found => String.length(plainText(found.text())) >= 200),
-			Option.getOrElse(() => $('body'))
-		).toArray(),
-		Array.map(node => markdown($, node, url)),
+		[
+			Array.head(elements(document, /^article$/u)),
+			Array.head(elements(document, /^main$/u)),
+			Array.findFirst(elements(document), element => Option.contains(attribute(element, 'role'), 'main'))
+		],
+		Array.getSomes,
+		Array.findFirst(found => String.length(plainText(textOf(found))) >= 200),
+		Option.orElse(() => Array.head(elements(document, /^body$/u))),
+		Array.fromOption,
+		Array.map(node => markdown(node, url)),
 		Array.join(''),
 		String.split('```'),
 		Array.map((part, index) =>
@@ -140,14 +162,14 @@ export function pageText(html: string, url: URL) {
 	)
 	return Extraction.make({
 		author: pipe(
-			Option.fromUndefinedOr($('meta[property="og:site_name"]').attr('content')),
+			meta('property', 'og:site_name'),
 			Option.map(plainText),
 			Option.filter(String.isNonEmpty),
 			Option.orElseSome(() => url.hostname)
 		),
 		image: pipe(
-			$('meta[property="og:image"]').attr('content') ?? $('meta[name="twitter:image"]').attr('content'),
-			Option.fromNullishOr,
+			meta('property', 'og:image'),
+			Option.orElse(() => meta('name', 'twitter:image')),
 			Option.flatMap(Option.liftThrowable(image => new URL(image, url).href))
 		),
 		text: pipe(
@@ -155,29 +177,36 @@ export function pageText(html: string, url: URL) {
 				pipe(
 					[
 						pipe(
-							Option.fromUndefinedOr($('meta[property="article:published_time"]').attr('content')),
+							meta('property', 'article:published_time'),
 							Option.flatMap(DateTime.make),
 							Option.map(date => `Published ${DateTime.formatIso(date)}`)
 						),
-						Option.map(
-							Option.fromUndefinedOr(
-								$('meta[name="author"]').attr('content') ?? $('meta[property="article:author"]').attr('content')
-							),
-							name => `by ${plainText(name)}`
+						pipe(
+							meta('name', 'author'),
+							Option.orElse(() => meta('property', 'article:author')),
+							Option.map(name => `by ${plainText(name)}`)
 						)
 					],
 					Array.getSomes,
 					Option.liftPredicate(Array.isReadonlyArrayNonEmpty),
 					Option.map(Array.join(' '))
 				),
-				Option.map(Option.fromUndefinedOr(description), plainText),
+				pipe(
+					meta('property', 'og:description'),
+					Option.orElse(() => meta('name', 'description')),
+					Option.map(plainText)
+				),
 				Option.some(body)
 			],
 			Array.getSomes,
 			Array.filter(String.isNonEmpty),
 			Array.join('\n\n')
 		),
-		title: plainText($('meta[property="og:title"]').attr('content') ?? $('title').first().text()),
+		title: pipe(
+			meta('property', 'og:title'),
+			Option.orElse(() => Option.map(Array.head(elements(document, /^title$/u)), textOf)),
+			Option.match({onNone: Function.constant(''), onSome: plainText})
+		),
 		url: canonical(url),
 		video: Option.none()
 	})
