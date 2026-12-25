@@ -25,6 +25,7 @@ import {TileActionId, TileId, TilePress, TileRemoval, Wall} from '@deslop/compon
 
 import {shellApp} from '#client/app-shell.ts'
 import {paneNotice, paneRead, readCause} from '#client/pane.ts'
+import {WriteError} from '#client/protocol.ts'
 import {Shell, observeRead} from '#client/shell.ts'
 import {deviceView} from '#client/snapshot.ts'
 import {NOWHERE, goBack, leadsNowhere, openItem} from '#client/workspace.ts'
@@ -36,7 +37,7 @@ import {WallError, WallRoute, WallRpcs} from '#shared/wall.ts'
 
 // The screen of an app that is one wall of tiles, on the web and the iPhone alike: its reads, what a tile does and the address of the one opened. The app only says its names; its server describes the wall.
 
-export const ActError = Schema.Union([AuthError, RpcClientError.RpcClientError, WallError])
+const ActError = Schema.Union([AuthError, WallError, WriteError])
 
 // An empty clipboard, or one the browser keeps from the page.
 const NOTHING_PASTED = 'There was no text to paste. Copy it, then paste again.'
@@ -47,7 +48,12 @@ export const AccountRead = AsyncResult.Schema({error: AuthError, success: Accoun
 
 type WallRead = typeof WallRead.Type
 export const WallRead = AsyncResult.Schema({
-	error: Schema.Union([ActError, Schema.declare(Cause.isNoSuchElementError)]),
+	error: Schema.Union([
+		AuthError,
+		RpcClientError.RpcClientError,
+		Schema.declare(Cause.isNoSuchElementError),
+		WallError
+	]),
 	success: Wall
 })
 
@@ -88,7 +94,7 @@ const makeReads = Effect.fnUntraced(function* (options: WallOptions) {
 	return {
 		account: shell.account,
 		act: (input: Schema.Struct.Type<typeof PRESS>) =>
-			shell.ask(Client, call =>
+			shell.write(Client, call =>
 				call('wall.act', {...Struct.pick(input.press, ['action', 'pasted']), tile: input.tile})
 			),
 		look: (range: WallRange) =>

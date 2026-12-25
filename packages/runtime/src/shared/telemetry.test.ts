@@ -110,21 +110,26 @@ it.effect(
 )
 
 it.effect(
-	'leaves work and redaction active when the config never answers',
+	'leaves work and redaction active without the config, and asks again until it answers',
 	Effect.fnUntraced(function* () {
 		const requests = yield* Ref.make(0)
 		const opened = yield* Ref.make<readonly string[]>([])
-		const build = yield* Effect.forkChild(telemetry(Effect.never, requests))
-		yield* TestClock.adjust(Duration.zero)
-		assert.isDefined(build.pollUnsafe())
-		const services = yield* Fiber.join(build)
-		yield* Effect.provideContext(startRead(opened, 'cold'), services)
-
+		const services = yield* telemetry(
+			Effect.flatMap(Ref.get(requests), asked => (asked === 1 ? Effect.never : Effect.void)),
+			requests
+		)
 		yield* TestClock.adjust('3 seconds')
-		yield* Effect.provideContext(startRead(opened, 'warm'), services)
-		assert.deepStrictEqual(yield* Ref.get(opened), ['cold', 'warm'])
+		const cold = yield* Effect.provideContext(startRead(opened, 'cold'), services)
 		assert.strictEqual(yield* Ref.get(requests), 1)
 		assert.include(Context.get(services, UrlParams.CurrentRedactedNames), 'client_secret')
+
+		yield* TestClock.adjust('1 hour')
+		assert.notStrictEqual(
+			cold.constructor,
+			(yield* Effect.provideContext(startRead(opened, 'warm'), services)).constructor
+		)
+		assert.deepStrictEqual(yield* Ref.get(opened), ['cold', 'warm'])
+		assert.strictEqual(yield* Ref.get(requests), 2)
 	})
 )
 

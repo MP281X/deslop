@@ -18,8 +18,11 @@ const fetchNewer = Effect.gen(function* () {
 	return (yield* asked('Updates.download', 'Could not download the new version', fetchUpdateAsync)).isNew
 })
 
-// A return to the app looks for a newer version, which starts once nobody sees the app: `unseen` waits and answers whether it still may, and `keepPlace` has the restart open where this left off.
-export function layerUpdates<E>(unseen: Effect.Effect<boolean, E>, keepPlace: Effect.Effect<void, E>) {
+// A return to the app looks for a newer version, which starts once nobody sees the app: `unseen` waits and answers whether it still may, and `place` has the restart, and only that one, open where this left off.
+export function layerUpdates<E>(
+	unseen: Effect.Effect<boolean, E>,
+	place: {readonly drop: Effect.Effect<void, E>; readonly keep: Effect.Effect<void, E>}
+) {
 	if (!isEnabled) return Layer.empty
 	return Layer.effectDiscard(
 		Effect.gen(function* () {
@@ -31,8 +34,11 @@ export function layerUpdates<E>(unseen: Effect.Effect<boolean, E>, keepPlace: Ef
 			})
 			const restart = Effect.gen(function* () {
 				if (!(yield* Ref.get(fetched)) || !(yield* unseen)) return
-				yield* keepPlace
-				yield* asked('Updates.restart', 'Could not start the new version', reloadAsync)
+				yield* place.keep
+				yield* Effect.tapError(
+					asked('Updates.restart', 'Could not start the new version', reloadAsync),
+					() => place.drop
+				)
 			})
 			yield* Stream.mapEffect(activation, () => Effect.ignore(look, {log: 'Warn', message: 'No new version'})).pipe(
 				Stream.merge(turned('background')),

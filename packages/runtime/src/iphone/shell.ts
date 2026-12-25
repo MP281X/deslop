@@ -102,10 +102,10 @@ export function layerIPhoneShell<Routes extends Router.Routes>(options: {
 	} satisfies SnapshotStorage
 	const updates = Layer.unwrap(
 		Effect.map(Router.Router, router =>
-			layerUpdates(
-				Effect.tryPromise({catch: cause => SnapshotError.make({cause}), try: () => device.mayRestart()}),
-				Effect.suspend(() => storage.write('place', router.location().url))
-			)
+			layerUpdates(Effect.tryPromise({catch: cause => SnapshotError.make({cause}), try: () => device.mayRestart()}), {
+				drop: storage.remove('place'),
+				keep: Effect.suspend(() => storage.write('place', router.location().url))
+			})
 		)
 	)
 	return Layer.unwrap(

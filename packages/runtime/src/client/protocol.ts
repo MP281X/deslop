@@ -174,7 +174,7 @@ export function writeOutcome<A, E, R>(write: Effect.Effect<A, E, R>) {
 				? unsent(error)
 				: WriteError.make({
 						cause: error,
-						message: 'The server did not answer. Check whether the change was made before trying again.'
+						message: 'The server did not answer. Check if the change was made before trying again.'
 					})
 	)
 }

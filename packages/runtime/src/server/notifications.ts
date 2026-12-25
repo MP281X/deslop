@@ -300,7 +300,13 @@ export class NotificationDevices extends Context.Service<NotificationDevices>()(
 							)
 							if (Option.exists(answer, ApnsAnswer.isAnyOf(['DeadToken']))) return yield* Effect.asVoid(forget(device))
 							// A refused or oversized push would only be refused again: it counts as sent, so it is not repeated every round. Each is recorded before the next goes out, so one that fails repeats none before it.
-							if (Option.exists(answer, ApnsAnswer.isAnyOf(['Accepted', 'Refused', 'TooLarge']))) {
+							// A 403 is Apple refusing our key, not the push: it goes out once the key is right.
+							if (
+								Option.exists(
+									answer,
+									given => given.status !== 403 && ApnsAnswer.isAnyOf(['Accepted', 'Refused', 'TooLarge'])(given)
+								)
+							) {
 								MutableRef.update(receipts, Record.set(step.receipt.id, step.receipt))
 								yield* record
 							}

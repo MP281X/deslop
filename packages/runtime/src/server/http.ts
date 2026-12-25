@@ -411,7 +411,8 @@ export function layerRpc<Rpcs extends Rpc.Any, E, R>(options: {
 		RpcServer.layer(
 			// Marked for every server before its handler or auth check runs, so a subscription is never read as a failed call.
 			options.group.middleware(RpcStream),
-			{disableTracing: options.disableTracing}
+			// One call that crashes ends itself, never the other reads of its connection.
+			{disableFatalDefects: true, disableTracing: options.disableTracing}
 		),
 		layerRpcProtocol
 	).pipe(Layer.provide(options.handlers), Layer.provide(layerRpcStream))

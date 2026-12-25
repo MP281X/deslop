@@ -1,5 +1,6 @@
 import {
 	Array,
+	Cause,
 	Context,
 	Effect,
 	Exit,
@@ -9,14 +10,14 @@ import {
 	MutableRef,
 	Option,
 	Predicate,
+	Schedule,
 	Schema,
 	Struct,
 	Tracer,
 	pipe
 } from 'effect'
-import type {Cause} from 'effect'
 
-import {HttpClientRequest, UrlParams} from 'effect/http'
+import {HttpClient, HttpClientRequest, UrlParams} from 'effect/http'
 
 import {fetchDecoded, okJson} from '#shared/fetch.ts'
 import type {layerOtlp, otlpDrain} from '#shared/otlp.ts'
@@ -134,6 +135,13 @@ export const clientTelemetry = Effect.fnUntraced(function* (options: {
 		{config: readRuntimeConfig(options.config), exporter: options.exporter},
 		{concurrency: 'unbounded'}
 	).pipe(
+		// A page or app opened without a network may stay open long after it is back.
+		Effect.retry({
+			schedule: Schedule.upTo(Schedule.min([Schedule.exponential('1 second'), Schedule.spaced('1 minute')]), {
+				duration: '1 day'
+			}),
+			while: Predicate.or(HttpClient.isTransientError, Cause.isUnknownError)
+		}),
 		Effect.flatMap(
 			Effect.fnUntraced(function* (loaded) {
 				const url = Option.getOrUndefined(loaded.config.traces)
