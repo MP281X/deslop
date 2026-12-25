@@ -42,7 +42,7 @@ import type {ExposeInput} from './contract.ts'
 import {migrations} from './migrations.ts'
 import {admit, sameConfig, seenOf, siteOf, sitesIn, trouble, unitOf, unread} from './policy.ts'
 
-import {InventoryItem, ItemId} from '#inventory/contract.ts'
+import {HttpsExposure, ItemId} from '#inventory/contract.ts'
 import type {ExposureName} from '#inventory/contract.ts'
 import {readSockets} from '#inventory/listeners.ts'
 import {unitProperties} from '#inventory/parse.ts'
@@ -86,16 +86,13 @@ function urlOf(row: Exposure) {
 	return `https://${row.hostname}`
 }
 
-function itemOf(row: Exposure, state: string, failure: Option.Option<string>) {
-	return InventoryItem.make({
-		failure: Option.map(failure, reason => ({at: Option.none(), reason})),
-		health: Option.isSome(failure) ? 'warning' : 'quiet',
+function siteItem(row: Exposure, failure: Option.Option<string>) {
+	return HttpsExposure.make({
+		failure,
 		id: ItemId.make(`exposure:${row.name}`),
-		kind: 'exposure',
 		name: row.name,
-		port: Option.some(row.port),
-		state,
-		url: Option.some(urlOf(row))
+		port: row.port,
+		url: urlOf(row)
 	})
 }
 
@@ -111,16 +108,15 @@ function itemsOf(
 	const names = HashSet.fromIterable(Array.map(rows, Struct.get('name')))
 	return [
 		...Array.map(rows, row =>
-			itemOf(
+			siteItem(
 				row,
-				'configured; check backend',
 				Option.orElse(live.refused, () => Record.get(live.why, row.name))
 			)
 		),
 		...pipe(
 			live.served,
 			Array.filter(row => !HashSet.has(names, row.name)),
-			Array.map(row => itemOf(row, 'removing', live.refused))
+			Array.map(row => siteItem(row, live.refused))
 		)
 	]
 }

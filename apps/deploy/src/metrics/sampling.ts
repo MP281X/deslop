@@ -14,7 +14,7 @@ import {
 	pipe
 } from 'effect'
 
-import {AppSample, Counters, CpuCounters, Disk, LoadAverages, Point} from './contract.ts'
+import {AppSample, Counters, CpuCounters, Disk, Point} from './contract.ts'
 import type {CgroupPath} from './contract.ts'
 
 import type {AppId} from '#inventory/contract.ts'
@@ -62,13 +62,11 @@ export const linuxDisks = Effect.fn('Sampling.linuxDisks')(function* (text: stri
 	)
 })
 
-// A measurement from `/proc/meminfo`, the last disks read and `/proc/loadavg`: memory in bytes, the disks it measures and up to three load averages.
+// A measurement from `/proc/meminfo`, in bytes, beside what each app used and the last disks read.
 export const sample = Effect.fn('Sampling.sample')(function* (
 	current: Counters,
 	memory: string,
-	disks: readonly Disk[],
-	previous: Option.Option<Counters>,
-	load: Option.Option<string>
+	read: {readonly apps: Point['apps']; readonly disks: readonly Disk[]; readonly previous: Option.Option<Counters>}
 ) {
 	const values = yield* Schema.decodeUnknownEffect(
 		Schema.Struct({'MemAvailable:': Schema.FiniteFromString, 'MemTotal:': Schema.FiniteFromString})
@@ -83,7 +81,7 @@ export const sample = Effect.fn('Sampling.sample')(function* (
 		)
 	)
 	const memoryTotal = values['MemTotal:'] * 1024
-	const cpu = Option.flatMap(previous, old => {
+	const cpu = Option.flatMap(read.previous, old => {
 		if (!Duration.isLessThan(old.uptime, current.uptime)) return Option.none<number>()
 		const seconds = Duration.toSeconds(DateTime.distance(old.time, current.time))
 		if (
@@ -104,45 +102,18 @@ export const sample = Effect.fn('Sampling.sample')(function* (
 			)
 		)
 	})
-	const storageUsed = Array.match(disks, {
-		onEmpty: () => Option.none<number>(),
-		onNonEmpty: () => Option.some(Number.sumAll(Array.map(disks, Struct.get('used'))))
-	})
-	const point = Point.make({
-		apps: Option.none(),
+	return Point.make({
+		apps: read.apps,
 		cpu,
 		measured: Duration.seconds(1),
 		memoryTotal,
 		memoryUsed: memoryTotal - values['MemAvailable:'] * 1024,
-		storageUsed,
+		storageUsed: Option.liftPredicate(Number.sumAll(Array.map(read.disks, Struct.get('used'))), () =>
+			Array.isReadonlyArrayNonEmpty(read.disks)
+		),
 		time: current.time
 	})
-	return {
-		disks,
-		load: yield* Schema.decodeEffect(LoadAverages)(
-			pipe(
-				Option.getOrElse(load, Function.constant('')),
-				String.trim,
-				String.split(/\s+/u),
-				Array.filter(String.isNonEmpty),
-				Array.take(3)
-			)
-		),
-		point
-	}
 })
-
-// A cgroup whose whole subtree is one app: a service other than a user manager, a Docker container's scope, or the slice a user manager names `app-<name>.slice` for what its sibling `<name>.service` starts, like T3 Code's agents; a template's instances share such a slice without that sibling, so it's walked into.
-export function appCgroup(path: string, siblings: readonly string[]) {
-	const name = Option.getOrElse(Array.last(String.split(path, '/')), Function.constant(''))
-	if (Option.isSome(String.match(name, /^docker-[a-f0-9]{12,64}\.scope$/u))) return true
-	if (String.endsWith(name, '.service')) return Option.isNone(String.match(name, /^user@[0-9]+\.service$/u))
-	return pipe(
-		path,
-		String.match(/\/user@[0-9]+\.service\/app\.slice\/app-(?<app>[^/]+)\.slice$/u),
-		Option.exists(match => Array.contains(siblings, `${match.groups?.['app']}.service`))
-	)
-}
 
 function statField(text: string, name: string) {
 	return pipe(

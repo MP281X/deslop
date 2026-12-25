@@ -2,9 +2,10 @@ import {assert, it} from '@effect/vitest'
 
 import {Array, DateTime, Duration, Effect, Number, Option, Predicate, Struct, pipe} from 'effect'
 
+import {ownerOf} from './cgroups.ts'
 import {AppSample, CgroupPath, Counters, Disk, Point, Sample} from './contract.ts'
 import {expired, rollup, slotsOf, withHeld} from './history.ts'
-import {appCgroup, appShares, cgroupUsage, counters, linuxDisks, sample} from './sampling.ts'
+import {appShares, cgroupUsage, counters, linuxDisks, sample} from './sampling.ts'
 
 import {AppId} from '#inventory/contract.ts'
 
@@ -33,29 +34,25 @@ it.effect(
 			time: DateTime.makeUnsafe(60_000),
 			uptime: Duration.seconds(130)
 		})
+		const read = {apps: Option.none(), disks: [], previous: Option.some(previous)}
 		assert.deepStrictEqual(
-			(yield* sample(current, 'MemTotal: 1024 kB\nMemAvailable: 256 kB', [], Option.some(previous), Option.none()))
-				.point.cpu,
+			(yield* sample(current, 'MemTotal: 1024 kB\nMemAvailable: 256 kB', read)).cpu,
 			Option.some(50)
 		)
 		assert.deepStrictEqual(
 			(yield* sample(
 				Counters.make(Struct.assign(current, {uptime: Duration.seconds(1)})),
 				'MemTotal: 1024 kB\nMemAvailable: 256 kB',
-				[],
-				Option.some(previous),
-				Option.none()
-			)).point.cpu,
+				read
+			)).cpu,
 			Option.none()
 		)
 		assert.deepStrictEqual(
 			(yield* sample(
 				Counters.make(Struct.assign(current, {time: DateTime.makeUnsafe(150_001)})),
 				'MemTotal: 1024 kB\nMemAvailable: 256 kB',
-				[],
-				Option.some(previous),
-				Option.none()
-			)).point.cpu,
+				read
+			)).cpu,
 			Option.none()
 		)
 	})
@@ -111,19 +108,29 @@ it('weights an existing rollup by the time it measured and counts missing apps a
 	)
 })
 
-it('reads service cgroups while leaving nested app slices to their owning group', () => {
-	assert.isTrue(
-		appCgroup('/user.slice/user-1000.slice/user@1000.service/app.slice/app-t3code.slice', [
-			'app-t3code.slice',
-			't3code.service'
-		])
+it('names the app a cgroup is, an agents’ slice as the service beside it, and walks into the rest', () => {
+	const user = '/user.slice/user-1000.slice/user@1000.service'
+	assert.deepStrictEqual(
+		Array.map(
+			[
+				`${user}/app.slice/app-t3code.slice`,
+				`${user}/app.slice/app-template.slice`,
+				`${user}/app.slice/app-template.slice/template@1.service`,
+				'/system.slice/scope.service',
+				'/system.slice/docker-abcdef123456789.scope',
+				user
+			],
+			path => Option.getOrUndefined(ownerOf(path, ['app-t3code.slice', 't3code.service']))
+		),
+		[
+			'service:user:t3code.service',
+			undefined,
+			'service:user:template@1.service',
+			'service:system:scope.service',
+			'container:abcdef123456',
+			undefined
+		]
 	)
-	assert.isFalse(
-		appCgroup('/user.slice/user-1000.slice/user@1000.service/app.slice/app-t3code.slice/app-t3code-agents.slice', [
-			'app-t3code-agents.slice'
-		])
-	)
-	assert.isTrue(appCgroup('/system.slice/docker-abcdef123456789.scope', []))
 })
 
 it('excludes reclaimable cache from reported cgroup memory', () => {
@@ -205,7 +212,9 @@ it.effect(
 	'fails a sample without readable memory as a typed error',
 	Effect.fnUntraced(function* () {
 		const current = yield* counters('cpu 100 0 100 600 0 0 0 0', '100 0', DateTime.makeUnsafe(0))
-		const error = yield* Effect.flip(sample(current, 'MemTotal: 1024 kB', [], Option.none(), Option.none()))
+		const error = yield* Effect.flip(
+			sample(current, 'MemTotal: 1024 kB', {apps: Option.none(), disks: [], previous: Option.none()})
+		)
 		assert.strictEqual(error._tag, 'SchemaError')
 		assert.strictEqual((yield* Effect.flip(counters('cpu 1 2', '100 0', DateTime.makeUnsafe(0))))._tag, 'SchemaError')
 	})

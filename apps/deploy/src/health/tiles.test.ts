@@ -1,13 +1,13 @@
 import {assert, it} from '@effect/vitest'
 
-import {Array, DateTime, Duration, HashMap, Option, Struct, pipe} from 'effect'
+import {Array, DateTime, Duration, HashMap, Option, String, Struct, pipe} from 'effect'
 
 import {inZone} from '@deslop/components/format'
 
 import {familyOf, pastOf, standsOf} from './tiles.ts'
 import type {Reads} from './tiles.ts'
 
-import {AppId, InventoryItem, ItemId, Snapshot, UnitId} from '#inventory/contract.ts'
+import {AppId, InventoryItem, ItemId} from '#inventory/contract.ts'
 import {AppSample, Disk, HistoryRead, Sample} from '#metrics/contract.ts'
 
 const NOW = DateTime.makeUnsafe('2026-12-22T12:00:00Z')
@@ -17,17 +17,19 @@ function service(name: string, fields: {readonly scheduled?: DateTime.Utc} = {})
 	const isJob = Option.fromUndefinedOr(fields.scheduled)
 	return InventoryItem.make({
 		active: true,
+		app: pipe(
+			name,
+			String.replace('deslop-', ''),
+			Option.liftPredicate(() => Option.isNone(isJob) && name !== 'deslop-deploy-caddy')
+		),
 		id: ItemId.make(`user:${name}.service`),
 		kind: 'service',
-		name: UnitId.make(`${name}.service`),
+		name: `${name}.service`,
 		next: isJob,
-		owned: Option.some(true),
 		running: Option.isNone(isJob),
-		scheduled: Option.as(isJob, true),
-		scope: Option.some('user'),
+		scheduled: Option.isSome(isJob),
 		started: Option.some(DateTime.subtract(NOW, {days: 3})),
-		state: 'running',
-		url: Option.none()
+		state: 'running'
 	})
 }
 
@@ -39,8 +41,7 @@ function container(name: string, index: number) {
 		name,
 		running: true,
 		started: Option.some(DateTime.subtract(NOW, {hours: 5})),
-		state: 'running',
-		url: Option.none()
+		state: 'running'
 	})
 }
 
@@ -82,7 +83,7 @@ function screen(
 				past: Option.none(),
 				pressure: {disk: Option.none(), memory: Option.none()},
 				releases: {},
-				snapshot: Snapshot.make({host: 'orion', items, sources: [], time: NOW}),
+				snapshot: {errors: [], exposures: [], host: 'orion', items},
 				troubles: HashMap.empty(),
 				...reads
 			},

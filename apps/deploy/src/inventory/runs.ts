@@ -16,10 +16,8 @@ import {
 
 import {STATUS} from '@deslop/components/format'
 
-import {APP_LIFECYCLE_MESSAGES, AppLifecycleEvent} from './contract.ts'
+import {APP_LIFECYCLE_MESSAGES, AppLifecycleEvent, AppStop} from './contract.ts'
 import {OUT_OF_MEMORY, STOPPED_CLEAN} from './shared.ts'
-
-import {AppStop} from '#metrics/contract.ts'
 
 const SIGNALS: Record<number, string> = {
 	1: 'SIGHUP',

@@ -2,10 +2,10 @@ import {assert, it} from '@effect/vitest'
 
 import {Array, DateTime, Duration, Option, Schema, Struct} from 'effect'
 
-import {AppSample, Disk, HistoryRead, Sample} from './contract.ts'
-import {MetricSummary, ResourceHistoryInput, focusedResourceHistory} from './mcp.ts'
+import {AppSample, Disk, HistoryRead, Sample, MetricSummary} from './contract.ts'
+import {ResourceHistoryInput, focusedResourceHistory} from './mcp.ts'
 
-import {AppId, ItemId, Snapshot, UnitId} from '#inventory/contract.ts'
+import {AppId, InventoryItem, ItemId} from '#inventory/contract.ts'
 
 const GIB = 1024 ** 3
 const MIB = 1024 ** 2
@@ -18,53 +18,21 @@ const SCOPE = AppId.make('service:user:deslop-scope.service')
 const T3 = AppId.make('service:user:t3code.service')
 const STASH = AppId.make('service:user:deslop-stash.service')
 
-const snapshot = Snapshot.make({
+const snapshot = {
+	errors: [],
+	exposures: [],
 	host: 'worker',
-	items: [
-		{
+	items: Array.map(['deslop-gateway', 'deslop-scope', 't3code', 'deslop-stash'], name =>
+		InventoryItem.make({
 			active: true,
-			id: ItemId.make('user:deslop-gateway.service'),
+			id: ItemId.make(`user:${name}.service`),
 			kind: 'service',
-			name: UnitId.make('deslop-gateway.service'),
+			name: `${name}.service`,
 			running: true,
-			scope: Option.some('user'),
-			state: 'running',
-			url: Option.none()
-		},
-		{
-			active: true,
-			id: ItemId.make('user:deslop-scope.service'),
-			kind: 'service',
-			name: UnitId.make('deslop-scope.service'),
-			running: true,
-			scope: Option.some('user'),
-			state: 'running',
-			url: Option.none()
-		},
-		{
-			active: true,
-			id: ItemId.make('user:t3code.service'),
-			kind: 'service',
-			name: UnitId.make('t3code.service'),
-			running: true,
-			scope: Option.some('user'),
-			state: 'running',
-			url: Option.none()
-		},
-		{
-			active: true,
-			id: ItemId.make('user:deslop-stash.service'),
-			kind: 'service',
-			name: UnitId.make('deslop-stash.service'),
-			running: true,
-			scope: Option.some('user'),
-			state: 'running',
-			url: Option.none()
-		}
-	],
-	sources: [],
-	time: NOW
-})
+			state: 'running'
+		})
+	)
+}
 
 function sampleAt(
 	minutesAgo: number,

@@ -1,28 +1,24 @@
-import type {DateTime} from 'effect'
 import {Duration, Schema, SchemaGetter, SchemaParser, Struct, pipe} from 'effect'
 
 import {Model} from 'effect/schema'
 
 import {DateTimeUtcFromFiniteMillis, DurationFromFiniteMillis, DurationFromSeconds} from '@deslop/runtime/shared/time'
 
-import {AppId, TextFromEmpty} from '#inventory/contract.ts'
+import {AppId} from '#inventory/contract.ts'
 
-export type HistoryMinutes = typeof HistoryMinutes.Type
 // The shared time frames, and the ten days read_resource_history also answers, in minutes.
-export const HistoryMinutes = Schema.Literals([10, 60, 1440, 10_080, 14_400, 43_200])
+const HistoryMinutes = Schema.Literals([10, 60, 1440, 10_080, 14_400, 43_200])
 
-// A range, encoded in minutes for the URL and metrics queries.
-export class HistoryQuery extends Schema.Class<HistoryQuery, {readonly brand: unique symbol}>('deploy/HistoryQuery')({
-	minutes: pipe(
-		HistoryMinutes,
-		Schema.decodeTo(Schema.Duration, {
-			decode: SchemaGetter.transform(Duration.minutes),
-			encode: SchemaGetter.transformEffect(range =>
-				pipe(range, Duration.toMinutes, SchemaParser.decodeUnknownEffect(HistoryMinutes))
-			)
-		})
-	)
-}) {}
+// A range, encoded in minutes for an agent.
+export const HistoryRange = pipe(
+	HistoryMinutes,
+	Schema.decodeTo(Schema.Duration, {
+		decode: SchemaGetter.transform(Duration.minutes),
+		encode: SchemaGetter.transformEffect(range =>
+			pipe(range, Duration.toMinutes, SchemaParser.decodeUnknownEffect(HistoryMinutes))
+		)
+	})
+)
 
 // An app in a point; its first reading has no CPU to difference.
 export class AppSample extends Schema.Class<AppSample, {readonly brand: unique symbol}>('deploy/AppSample')({
@@ -62,7 +58,7 @@ export class Disk extends Schema.Class<Disk, {readonly brand: unique symbol}>('d
 // A history read once: the averages of the range's 60 slots with how long each was measured, none where nothing was read.
 export class HistoryRead extends Schema.Class<HistoryRead, {readonly brand: unique symbol}>('deploy/HistoryRead')({
 	disks: Schema.Array(Disk),
-	error: TextFromEmpty,
+	error: Schema.Option(Schema.String),
 	// The newest measurement, independent of the range's accumulated samples.
 	latestCpu: Schema.OptionFromOptionalKey(Schema.Finite),
 	load: Schema.Array(Schema.Finite),
@@ -70,21 +66,6 @@ export class HistoryRead extends Schema.Class<HistoryRead, {readonly brand: uniq
 	stale: Schema.Boolean,
 	time: DateTimeUtcFromFiniteMillis
 }) {}
-
-// A run that ended: when, why, the most memory it held and how long it ran, as far as systemd recorded them.
-export class AppStop extends Schema.Class<AppStop, {readonly brand: unique symbol}>('deploy/AppStop')({
-	at: DateTimeUtcFromFiniteMillis,
-	memory: Schema.OptionFromOptionalKey(Schema.Finite),
-	ran: Schema.OptionFromOptionalKey(DurationFromFiniteMillis),
-	reason: Schema.String
-}) {}
-
-// The starts recorded in the last hour of every app Deploy owns, and how its runs ended, the newest first, read together so the list marks each at first glance. An app with neither is absent.
-export type AppStarts = readonly {
-	readonly app: string
-	readonly at: readonly DateTime.Utc[]
-	readonly stops: readonly AppStop[]
-}[]
 
 export const CpuCounters = Schema.TupleWithRest(
 	Schema.Tuple([
@@ -96,8 +77,6 @@ export const CpuCounters = Schema.TupleWithRest(
 	]),
 	[Schema.FiniteFromString]
 )
-
-export const LoadAverages = Schema.Array(Schema.FiniteFromString)
 
 export type CgroupPath = typeof CgroupPath.Type
 export const CgroupPath = Schema.brand('DeployCgroupPath')(Schema.String)
@@ -122,6 +101,35 @@ export class MachineNow extends Schema.Class<MachineNow, {readonly brand: unique
 	load: Schema.OptionFromOptionalKey(Schema.Array(Schema.Finite)),
 	memoryGiB: Schema.Finite,
 	memoryTotalGiB: Schema.Finite
+}) {}
+
+export class MetricSummary extends Schema.Class<MetricSummary, {readonly brand: unique symbol}>('deploy/MetricSummary')(
+	{
+		last: Schema.OptionFromOptionalKey(Schema.Finite),
+		max: Schema.OptionFromOptionalKey(Schema.Finite),
+		mean: Schema.OptionFromOptionalKey(Schema.Finite),
+		min: Schema.OptionFromOptionalKey(Schema.Finite),
+		samples: Schema.Int
+	}
+) {}
+
+export class ResourceSummary extends Schema.Class<ResourceSummary, {readonly brand: unique symbol}>(
+	'deploy/ResourceSummary'
+)({
+	// The focus and ranking it was read with, so its view shows the same without the call's arguments.
+	app: Schema.OptionFromOptionalKey(Schema.String),
+	apps: Schema.Array(AppResourceUsage),
+	cpuPct: MetricSummary,
+	diskPct: MetricSummary,
+	error: Schema.OptionFromOptionalKey(Schema.String),
+	from: Schema.DateTimeUtcFromString,
+	host: Schema.String,
+	memoryPct: MetricSummary,
+	// The window it was read over, so its view reads the same one.
+	minutes: HistoryRange,
+	now: Schema.OptionFromOptionalKey(MachineNow),
+	sort: ResourceSort,
+	stale: Schema.OptionFromOptionalKey(Schema.Literal(true))
 }) {}
 
 export class Counters extends Schema.Class<Counters, {readonly brand: unique symbol}>('deploy/Counters')({

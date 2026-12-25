@@ -5,14 +5,13 @@ import {Tool} from 'effect/ai'
 import {renderMcp, viewed} from '@deslop/runtime/server/mcp-app'
 
 import {AppList, InventoryQuery} from './contract.ts'
+import type {AppStarts} from './contract.ts'
 import {inventoryPage} from './page.ts'
 import {Inventory} from './server.ts'
 
 import {MachineHealth} from '#health/server.ts'
 import {appsView} from '#health/web.ts'
 import {DeployError} from '#machine/contract.ts'
-import {Machine} from '#machine/server.ts'
-import type {AppStarts} from '#metrics/contract.ts'
 
 const listApps = Tool.make('list_apps', {
 	description:
@@ -30,12 +29,11 @@ export const inventoryToolHandlers = inventoryTools.toLayer(
 	Effect.gen(function* () {
 		const health = yield* MachineHealth
 		const inventory = yield* Inventory
-		const machine = yield* Machine
 		return inventoryTools.of({
 			list_apps: Effect.fnUntraced(function* (input) {
 				const [snapshot, ports, starts] = yield* Effect.all(
 					[
-						machine.snapshot,
+						inventory.snapshot,
 						Effect.result(inventory.ports),
 						Option.match(input.app, {
 							onNone: () => Effect.succeed(Result.succeed<AppStarts>([])),

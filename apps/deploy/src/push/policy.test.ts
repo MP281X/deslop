@@ -6,8 +6,9 @@ import {NoticeId, noticePayload} from '@deslop/runtime/server/notifications'
 
 import {crashLoop, crashesOf, deployNotices, diskOutlook, ramShortage} from './policy.ts'
 
+import {AppStop} from '#inventory/contract.ts'
 import {OUT_OF_MEMORY, STOPPED_CLEAN} from '#inventory/shared.ts'
-import {AppStop, Disk, MachineSample} from '#metrics/contract.ts'
+import {Disk, MachineSample} from '#metrics/contract.ts'
 
 const NOW = DateTime.makeUnsafe('2026-12-18T17:40:00Z')
 
@@ -31,13 +32,13 @@ function point(at: DateTime.Utc, used: {readonly memoryUsed?: number; readonly s
 
 it('calls three starts within ten minutes a crash loop, and steady once thirty minutes pass without a start', () => {
 	assert.deepStrictEqual(crashLoop(minutesAgo(1, 5, 12), NOW), Option.none())
-	assert.deepStrictEqual(crashLoop(minutesAgo(1, 4, 9), NOW), Option.some({restarts: 3, steady: false}))
-	assert.deepStrictEqual(crashLoop(minutesAgo(2, 3, 5, 8), NOW), Option.some({restarts: 4, steady: false}))
-	assert.deepStrictEqual(crashLoop(minutesAgo(29, 31, 33), NOW), Option.some({restarts: 3, steady: false}))
-	assert.deepStrictEqual(crashLoop(minutesAgo(30, 31, 33), NOW), Option.some({restarts: 3, steady: true}))
+	assert.deepStrictEqual(crashLoop(minutesAgo(1, 4, 9), NOW), Option.some({steady: false}))
+	assert.deepStrictEqual(crashLoop(minutesAgo(2, 3, 5, 8), NOW), Option.some({steady: false}))
+	assert.deepStrictEqual(crashLoop(minutesAgo(29, 31, 33), NOW), Option.some({steady: false}))
+	assert.deepStrictEqual(crashLoop(minutesAgo(30, 31, 33), NOW), Option.some({steady: true}))
 	// A lone start after the loop went quiet for thirty minutes is not a loop; starts closer together carry it on.
-	assert.deepStrictEqual(crashLoop(minutesAgo(5, 40, 42, 44), NOW), Option.some({restarts: 3, steady: true}))
-	assert.deepStrictEqual(crashLoop(minutesAgo(5, 25, 40, 42, 44), NOW), Option.some({restarts: 3, steady: false}))
+	assert.deepStrictEqual(crashLoop(minutesAgo(5, 40, 42, 44), NOW), Option.some({steady: true}))
+	assert.deepStrictEqual(crashLoop(minutesAgo(5, 25, 40, 42, 44), NOW), Option.some({steady: false}))
 })
 
 // The share said of RAM that used these shares of itself, one each minute, the newest now.

@@ -1,4 +1,4 @@
-import {Match, Array, Function, Option, Order, Predicate, Record, String, Tuple, pipe} from 'effect'
+import {Array, Option, Order, Record, String, pipe} from 'effect'
 
 import {APP_TITLES} from '@deslop/components/apps'
 
@@ -24,86 +24,40 @@ export function alwaysListed(name: string) {
 }
 
 export function important(item: InventoryItem) {
-	if (item.health === 'error') return true
+	if (item.failed) return true
 	if (item.kind === 'container') return item.active
-	if (alwaysListed(item.name)) return true
 	// An idle timer target stays in Jobs between runs. Hide routine packaged services.
-	return (
-		Option.contains(item.scope, 'user') &&
-		(item.active || Option.contains(item.scheduled, true)) &&
-		!Option.contains(item.packaged, true)
-	)
+	return alwaysListed(item.name) || ((item.active || item.scheduled) && !item.packaged)
 }
 
+// The key its samples are stored under: `service:<scope>:<unit>` or `container:<short id>`.
 export function itemOwner(item: InventoryItem) {
-	if (item.kind === 'container') {
-		return AppId.make(
-			`container:${pipe(Array.last(String.split(item.id, 'docker:')), Option.getOrElse(Function.constant('')), String.slice(0, 12))}`
-		)
-	}
-	return AppId.make(`service:${Option.getOrElse(item.scope, Function.constant('system'))}:${item.name}`)
+	return AppId.make(item.kind === 'container' ? String.replace(item.id, 'docker:', 'container:') : `service:${item.id}`)
 }
-
-// Only a service Deploy owns can be managed.
-export function ownerOf(item: InventoryItem) {
-	if (item.kind !== 'service' || !Option.contains(item.owned, true)) return Option.none()
-	return Option.some(itemOwner(item))
-}
-
-// The Deslop app a service runs, from its unit `deslop-<app>.service`, whose name is the package's without its scope.
-export function deslopApp(item: InventoryItem) {
-	return pipe(
-		ownerOf(item),
-		Option.filter(() => Option.contains(item.scope, 'user')),
-		Option.flatMap(() => String.match(item.name, /^deslop-(?<app>[a-z0-9-]+)\.service$/u)),
-		Option.flatMap(match => Option.fromUndefinedOr(match.groups?.['app']))
-	)
-}
-
-// Matched once, at load: a redraw names every row, so building the match per name would cost more than the name.
-const nameOf = pipe(
-	Match.type<InventoryItem>(),
-	Match.when({kind: 'service', name: 't3code.service'}, Function.constant('T3 Code')),
-	Match.when({kind: 'container', name: String.startsWith('deslop-')}, container =>
-		String.replace(String.slice(container.name, 7), /-[0-9]+$/u, '')
-	),
-	Match.orElse(other => String.replaceAll(other.name, /^deslop-|\.service$/gu, ''))
-)
-
-// Kept with the item: sorting a long list asks for the same name again and again.
-const names = new WeakMap<InventoryItem, string>()
 
 export function workloadName(item: InventoryItem) {
-	const known = names.get(item)
-	if (Predicate.isNotUndefined(known)) return known
-	const name = pipe(
-		nameOf(item),
+	if (item.name === 't3code.service') return 'T3 Code'
+	return pipe(
+		item.name,
+		String.replaceAll(/^deslop-|\.service$/gu, ''),
 		String.replaceAll(/\b(?<short>[a-f0-9]{7})[a-f0-9]+\b/giu, '$<short>'),
 		String.replaceAll(/\b(?=[a-z0-9]{10,}\b)(?=[a-z0-9]*[0-9])(?<short>[a-z0-9]{7})[a-z0-9]+\b/giu, '$<short>')
 	)
-	names.set(item, name)
-	return name
 }
 
-// The services and containers worth a tile, each with its public addresses, which stay its own while it is down.
-export function workloads(items: readonly InventoryItem[]) {
+// The services and containers worth a tile, each with its public address, which stays its own while it is down.
+export function workloads(snapshot: Snapshot) {
 	return pipe(
-		items,
-		Array.filter(item => item.kind !== 'exposure' && important(item)),
-		Array.map(item => ({
-			exposures: Array.filter(
-				items,
-				other => other.kind === 'exposure' && Option.contains(deslopApp(item), other.name)
-			),
-			item
-		}))
+		snapshot.items,
+		Array.filter(important),
+		Array.map(item => ({item, site: Array.findFirst(snapshot.exposures, site => Option.contains(item.app, site.name))}))
 	)
 }
 
 export type Row = Array.ReadonlyArray.Infer<ReturnType<typeof workloads>>
 
 export function healthRank(row: Row) {
-	return row.item.health === 'error' ? 0 : 1
+	return row.item.failed ? 0 : 1
 }
 
 // Problems first, then by name, on the page and in list_apps alike: a row keeps its place while its memory drifts.
@@ -113,15 +67,6 @@ export const rowOrder = pipe(
 	Order.combine(Order.mapInput(Order.String, row => String.toLowerCase(workloadName(row.item)))),
 	Order.combine(Order.mapInput(Order.String, row => row.item.id))
 )
-
-// Each app's history name, keyed the way its samples are: `service:<scope>:<unit>` or `container:<short id>`, named as the page's rows name it.
-export function ownerNames(snapshot: Snapshot) {
-	return pipe(
-		snapshot.items,
-		Array.filter(item => item.kind === 'service' || item.kind === 'container'),
-		Record.fromIterableWith((item: InventoryItem) => Tuple.make(itemOwner(item), workloadName(item)))
-	)
-}
 
 // The name its tile gives it: `Trips` for `deslop-trips`.
 export function workloadTitle(item: InventoryItem) {

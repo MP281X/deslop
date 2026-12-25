@@ -1,7 +1,7 @@
 import type {DateTime} from 'effect'
-import {Duration, Effect, Function, Number, Option, Schema, SchemaGetter, String, pipe} from 'effect'
+import {Duration, Effect, Number, Option, Schema, pipe} from 'effect'
 
-import {DateTimeUtcFromFiniteMillis} from '@deslop/runtime/shared/time'
+import {DateTimeUtcFromFiniteMillis, DurationFromFiniteMillis} from '@deslop/runtime/shared/time'
 
 export type ItemId = typeof ItemId.Type
 export const ItemId = Schema.brand('DeployItemId')(Schema.String)
@@ -9,91 +9,49 @@ export const ItemId = Schema.brand('DeployItemId')(Schema.String)
 export const MACHINE = ItemId.make('machine')
 export type AppId = typeof AppId.Type
 export const AppId = Schema.brand('DeployAppId')(Schema.String)
-export type UnitId = typeof UnitId.Type
-export const UnitId = Schema.brand('DeployUnitId')(Schema.String)
 export type ProcessId = typeof ProcessId.Type
 export const ProcessId = Schema.brand('DeployProcessId')(Schema.Int)
 export type ExposureName = typeof ExposureName.Type
 export const ExposureName = Schema.brand('DeployExposureName')(Schema.String)
 
-// Some collector records require a string key even when there is no value.
-export const TextFromEmpty = pipe(
-	Schema.String,
-	Schema.decodeTo(Schema.Option(Schema.String), {
-		decode: SchemaGetter.transform(value => Option.liftPredicate(value, String.isNonEmpty)),
-		encode: SchemaGetter.transform(value => Option.getOrElse(value, Function.constant('')))
-	})
-)
-
 // Which systemd manager runs a unit.
 export type ServiceScope = typeof ServiceScope.Type
 export const ServiceScope = Schema.Literals(['user', 'system'])
 
-// oxlint-disable-next-line @deslop/lint/schema-class -- the fields every inventory kind shares; each kind overrides some inside one Union.
-export const InventoryFields = Schema.Struct({
-	active: pipe(Schema.Boolean, Schema.withConstructorDefault(Effect.succeed(false))),
-	// Why a failed service stopped, and when, in epoch milliseconds.
-	failure: pipe(
-		Schema.OptionFromOptionalKey(
-			Schema.Struct({at: Schema.OptionFromOptionalKey(DateTimeUtcFromFiniteMillis), reason: Schema.String})
-		),
-		Schema.withConstructorDefault(Effect.succeedNone)
-	),
-	health: pipe(
-		Schema.Literals(['quiet', 'warning', 'error']),
-		Schema.withConstructorDefault(Effect.succeed('quiet' as const))
-	),
-	id: ItemId,
-	// What a container was made from, such as `postgres:16-alpine`.
-	image: pipe(Schema.OptionFromOptionalKey(Schema.String), Schema.withConstructorDefault(Effect.succeedNone)),
-	kind: Schema.Literals(['service', 'container', 'exposure']),
-	name: Schema.String,
-	// When its timer next starts a scheduled service, in epoch milliseconds.
-	next: pipe(
-		Schema.OptionFromOptionalKey(DateTimeUtcFromFiniteMillis),
-		Schema.withConstructorDefault(Effect.succeedNone)
-	),
-	owned: pipe(Schema.OptionFromOptionalKey(Schema.Boolean), Schema.withConstructorDefault(Effect.succeedNone)),
-	// A service whose unit file a system package installed, such as the desktop session's D-Bus helpers.
-	packaged: pipe(Schema.OptionFromOptionalKey(Schema.Boolean), Schema.withConstructorDefault(Effect.succeedNone)),
-	port: pipe(Schema.OptionFromOptionalKey(Schema.Int), Schema.withConstructorDefault(Effect.succeedNone)),
-	// The ports a container publishes.
-	ports: pipe(Schema.Array(Schema.Int), Schema.withConstructorDefault(Effect.succeed([]))),
-	running: pipe(Schema.Boolean, Schema.withConstructorDefault(Effect.succeed(false))),
-	scheduled: pipe(Schema.OptionFromOptionalKey(Schema.Boolean), Schema.withConstructorDefault(Effect.succeedNone)),
-	scope: pipe(Schema.OptionFromOptionalKey(ServiceScope), Schema.withConstructorDefault(Effect.succeedNone)),
-	// When its current run began, in epoch milliseconds; absent while it isn't running or the start wasn't read.
-	started: pipe(
-		Schema.OptionFromOptionalKey(DateTimeUtcFromFiniteMillis),
-		Schema.withConstructorDefault(Effect.succeedNone)
-	),
-	state: Schema.String,
-	url: TextFromEmpty
-})
+// What may be unknown of an item, and is left out where it is made.
+function maybe<S extends Schema.Top>(schema: S) {
+	return pipe(Schema.Option(schema), Schema.withConstructorDefault(Effect.succeedNone))
+}
 
-export type InventoryItem = typeof InventoryItem.Type
-export const InventoryItem = Schema.Union([
-	InventoryFields.mapFields(fields => ({...fields, kind: Schema.Literal('service'), name: UnitId})),
-	InventoryFields.mapFields(fields => ({...fields, kind: Schema.Literal('exposure'), name: ExposureName})),
-	InventoryFields.mapFields(fields => ({...fields, kind: Schema.Literal('container')}))
-])
+const IsSo = pipe(Schema.Boolean, Schema.withConstructorDefault(Effect.succeed(false)))
 
-// A collector that failed says why; the others leave the error empty.
-export class SourceRead extends Schema.Class<SourceRead, {readonly brand: unique symbol}>('deploy/SourceRead')({
-	error: TextFromEmpty,
-	name: Schema.String
-}) {}
-
-// Everything the collectors read, on the server alone.
-export class Snapshot extends Schema.Class<Snapshot, {readonly brand: unique symbol}>('deploy/Snapshot')({
-	// The machine's own name.
-	host: Schema.String,
-	items: Schema.Array(InventoryItem),
-	sources: Schema.Array(SourceRead),
-	time: DateTimeUtcFromFiniteMillis
-}) {}
-
-export const JobName = Schema.brand('DeployJobName')(Schema.String)
+// A service or a container of the machine.
+export class InventoryItem extends Schema.Class<InventoryItem, {readonly brand: unique symbol}>('deploy/InventoryItem')(
+	{
+		active: IsSo,
+		// The Deslop app it runs, such as `trips`.
+		app: maybe(Schema.String),
+		failed: IsSo,
+		// Why it failed, and when.
+		failure: maybe(Schema.Struct({at: Schema.Option(Schema.DateTimeUtc), reason: Schema.String})),
+		id: ItemId,
+		// What a container was made from, such as `postgres:16-alpine`.
+		image: maybe(Schema.String),
+		kind: Schema.Literals(['service', 'container']),
+		name: Schema.String,
+		// When its timer next starts a scheduled service.
+		next: maybe(Schema.DateTimeUtc),
+		// A service that came with the system: one of its own manager, or one whose unit file a package installed, such as the desktop session's D-Bus helpers.
+		packaged: IsSo,
+		// The ports a container publishes.
+		ports: pipe(Schema.Array(Schema.Int), Schema.withConstructorDefault(Effect.succeed([]))),
+		running: IsSo,
+		scheduled: IsSo,
+		// When its current run began; none while it isn't running or the start wasn't read.
+		started: maybe(Schema.DateTimeUtc),
+		state: Schema.String
+	}
+) {}
 
 export class InventoryQuery extends Schema.Class<InventoryQuery, {readonly brand: unique symbol}>(
 	'deploy/InventoryQuery'
@@ -101,6 +59,21 @@ export class InventoryQuery extends Schema.Class<InventoryQuery, {readonly brand
 	app: Schema.OptionFromOptionalKey(Schema.String.annotate({description: 'A substring of an app or unit name.'})),
 	failing: Schema.OptionFromOptionalKey(Schema.Boolean.annotate({description: 'Only failed or warning items.'}))
 }) {}
+
+// A run that ended: when, why, the most memory it held and how long it ran, as far as systemd recorded them.
+export class AppStop extends Schema.Class<AppStop, {readonly brand: unique symbol}>('deploy/AppStop')({
+	at: DateTimeUtcFromFiniteMillis,
+	memory: Schema.OptionFromOptionalKey(Schema.Finite),
+	ran: Schema.OptionFromOptionalKey(DurationFromFiniteMillis),
+	reason: Schema.String
+}) {}
+
+// The starts recorded in the last hour of every app Deploy owns, and how its runs ended, the newest first, read together so the list marks each at first glance. An app with neither is absent.
+export type AppStarts = readonly {
+	readonly app: string
+	readonly at: readonly DateTime.Utc[]
+	readonly stops: readonly AppStop[]
+}[]
 
 // A run that ended, as an agent asks why an app came back or stopped.
 export class EndedRun extends Schema.Class<EndedRun, {readonly brand: unique symbol}>('deploy/EndedRun')({
@@ -110,12 +83,7 @@ export class EndedRun extends Schema.Class<EndedRun, {readonly brand: unique sym
 	ranSeconds: Schema.OptionFromOptionalKey(Schema.Int),
 	reason: Schema.String
 }) {
-	static of(stop: {
-		readonly at: DateTime.Utc
-		readonly memory: Option.Option<number>
-		readonly ran: Option.Option<Duration.Duration>
-		readonly reason: string
-	}) {
+	static of(stop: AppStop) {
 		return EndedRun.make({
 			at: stop.at,
 			mib: Option.map(stop.memory, bytes => Number.round(bytes / 1024 ** 2, 0)),
@@ -140,7 +108,7 @@ export class ManagedApp extends Schema.Class<ManagedApp, {readonly brand: unique
 export class Job extends Schema.Class<Job, {readonly brand: unique symbol}>('deploy/Job')({
 	failure: Schema.OptionFromOptionalKey(Schema.String),
 	id: ItemId,
-	name: JobName,
+	name: Schema.String,
 	next: Schema.OptionFromOptionalKey(Schema.DateTimeUtcFromString),
 	running: Schema.Boolean,
 	since: Schema.OptionFromOptionalKey(Schema.DateTimeUtcFromString)
@@ -152,7 +120,7 @@ export class HttpsExposure extends Schema.Class<HttpsExposure, {readonly brand: 
 		failure: Schema.OptionFromOptionalKey(Schema.String),
 		id: ItemId,
 		name: ExposureName,
-		port: Schema.OptionFromOptionalKey(Schema.Int),
+		port: Schema.Int,
 		url: Schema.String
 	}
 ) {}
@@ -166,8 +134,17 @@ export class AppList extends Schema.Class<AppList, {readonly brand: unique symbo
 
 export const ProcessIdFromString = pipe(Schema.FiniteFromString, Schema.decodeTo(ProcessId))
 
+// Everything the collectors read and the addresses Deploy owns, with what could not be read and why.
+export type Snapshot = {
+	readonly errors: readonly string[]
+	readonly exposures: readonly HttpsExposure[]
+	// The machine's own name.
+	readonly host: string
+	readonly items: readonly InventoryItem[]
+}
+
 export class Timer extends Schema.Class<Timer, {readonly brand: unique symbol}>('deploy/Timer')({
-	activates: Schema.OptionFromNullOr(UnitId),
+	activates: Schema.String,
 	// systemd reports epoch microseconds, or a sentinel when it has no next start.
 	next: Schema.OptionFromOptional(Schema.Unknown)
 }) {}
