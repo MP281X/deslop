@@ -79,6 +79,8 @@ final class Reading {
   private static var left: TileGrid.Place?
 
   var place: TileGrid.Place?
+  // Data came while the grid moved, and waits until it stands.
+  var late = false
   // How far it is scrolled, and how far it could be.
   var stand = Stand()
   var phase = ScrollPhase.idle
@@ -122,23 +124,27 @@ struct TileListView: ExpoSwiftUI.View {
     let shape: String
   }
 
-  private func take(_ feed: Feed) {
-    guard let nextShape = try? JSONDecoder().decode(TileShape.self, from: Data(feed.shape.utf8)),
-      let next = try? JSONDecoder().decode([TileContent].self, from: Data(feed.tiles.utf8))
+  private func take() {
+    // Tiles that come or go would move the page under a finger.
+    reading.late = reading.phase != .idle
+    guard !reading.late, let nextShape = try? JSONDecoder().decode(TileShape.self, from: Data(props.shape.utf8)),
+      let next = try? JSONDecoder().decode([TileContent].self, from: Data(props.tiles.utf8))
     else { return }
-    if shape == nil { reading.begin() }
+    // Tiles with no title only stand for those on their way: where they stood says nothing.
+    let begins = tiles.first?.title.isEmpty != false && next.first?.title.isEmpty == false
+    if begins { reading.begin() }
     let after = grid(of: next, in: nextShape)
     reading.place = reading.place.flatMap { place in
-      if nextShape.walls != nil, let grid, let after { grid.held(place, to: next, in: after) } else { place.kept(in: next) }
+      if !begins, nextShape.walls != nil, let grid, let after { grid.held(place, to: next, in: after) } else { place.kept(in: next) }
     }
     // The others close up where the person deleted one.
-    let deleted = tiles.contains { tile in tile.pending == true && !next.contains { $0.id == tile.id } }
+    let deleted = !begins && tiles.contains { tile in tile.pending == true && !next.contains { $0.id == tile.id } }
     Motion.change(moves: deleted) {
       tiles = next
       shape = nextShape
-      if reading.phase == .idle { base = after.flatMap { reading.place.map($0.top) } ?? 0 }
+      base = after.flatMap { reading.place.map($0.top) } ?? 0
     }
-    if reading.phase == .idle { hold() }
+    hold()
   }
 
   private static let stride: CGFloat = 200
@@ -205,6 +211,7 @@ struct TileListView: ExpoSwiftUI.View {
     .scrollPosition($position)
     .onScrollPhaseChange { before, phase in
       reading.phase = phase
+      defer { if phase == .idle, reading.late { take() } }
       // Something else than a finger moved it, such as a tap on the clock. One too short to reach its place still has it.
       guard before == .animating, phase == .idle, let grid else { return }
       let kept = min(reading.place.map(grid.top) ?? 0, max(reading.stand.end, 0))
@@ -223,6 +230,7 @@ struct TileListView: ExpoSwiftUI.View {
       if reading.held { return }
       reading.phase = .idle
       hold()
+      if reading.late { take() }
     }
     .onChange(of: returns) {
       reading.place = nil
@@ -232,7 +240,7 @@ struct TileListView: ExpoSwiftUI.View {
       DispatchQueue.main.async { withAnimation(Motion.still ? nil : .default) { position.scrollTo(edge: .top) } }
     }
     .environment(\.itemLost, ItemLost { [props] in props.onLost(["id": $0, "picture": $1]) })
-    .onChange(of: Feed(tiles: props.tiles, shape: props.shape), initial: true) { take($1) }
+    .onChange(of: Feed(tiles: props.tiles, shape: props.shape), initial: true) { take() }
   }
 
   private func view(_ tile: TileContent, first: Bool) -> some View {
@@ -305,8 +313,7 @@ private struct TileView: View, Equatable {
       .contentShape([.interaction, .accessibility, .contextMenuPreview], shape)
       .contextMenu { ActButtons(acts: tile.acts ?? [], send: send.act) }
       .accessibilityLabel(tile.label ?? tile.title)
-      // One with no title stands for a picture on its way.
-      .disabled(tile.pending == true || tile.title.isEmpty)
+      .disabled(tile.pending == true)
       .accessibilityHidden(tile.title.isEmpty && tile.label == nil)
       .modifier(TileSource(id: tile.id, shape: shape))
   }

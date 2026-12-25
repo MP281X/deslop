@@ -18,7 +18,7 @@ export function listingQueries(sql: SqlClient.SqlClient) {
 			(SELECT '/api/icons/' || site || '?v=' || hash FROM site_icons WHERE site = notes.site AND hash IS NOT NULL) AS icon,
 			(SELECT '/api/notes/' || id || '/pictures/' || (${tilePosition}) || '?v=' || coalesce(first.folder, first.noteId)
 			 FROM note_pictures first WHERE first.noteId = notes.id AND first.position = 0) AS picture,
-			(SELECT shown.shape FROM note_pictures first
+			(SELECT nullif(shown.shape, 0) FROM note_pictures first
 			 JOIN note_pictures shown ON shown.noteId = first.noteId AND shown.position = (${tilePosition})
 			 WHERE first.noteId = notes.id AND first.position = 0) AS shape,
 			(SELECT count(*) FROM note_pictures WHERE noteId = notes.id) AS pictures,

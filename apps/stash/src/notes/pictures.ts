@@ -1,4 +1,4 @@
-import {Array, Effect, FileSystem, HashSet, Option, Path, Schema, Struct, pipe} from 'effect'
+import {Array, Effect, FileSystem, Function, HashSet, Option, Path, Schema, Struct, pipe} from 'effect'
 
 import {Digest} from 'effect/crypto'
 import type {SqlClient} from 'effect/sql'
@@ -103,26 +103,35 @@ export const pictureFiles = Effect.fnUntraced(function* (sql: SqlClient.SqlClien
 	)
 
 	// The pictures a tile may show that were saved before their shape was kept.
-	const plain = yield* SqlSchema.findAll({
-		Request: Schema.Void,
-		Result: Schema.Struct({folder: Folder, noteId: NoteId, position: Schema.Int}),
-		execute: () =>
-			sql`SELECT noteId, position, coalesce(folder, noteId) AS folder FROM note_pictures WHERE shape IS NULL AND position < 2`
-	})()
-	yield* Effect.forEach(
-		plain,
-		Effect.fnUntraced(
-			function* (row) {
-				const bytes = yield* fs.readFile(path.join(directory, row.folder, `${row.position}`))
-				const shape = yield* Effect.fromOption(shapeOf(bytes), () =>
-					NotesError.make({message: 'Its header says no size.'})
-				)
-				yield* sql`UPDATE note_pictures SET shape = ${shape} WHERE noteId = ${row.noteId} AND position = ${row.position}`
-			},
-			Effect.ignore({log: 'Warn', message: 'A picture without a shape stands square'})
+	yield* pipe(
+		yield* SqlSchema.findAll({
+			Request: Schema.Void,
+			Result: Schema.Struct({folder: Folder, noteId: NoteId, position: Schema.Int}),
+			execute: () =>
+				sql`SELECT noteId, position, coalesce(folder, noteId) AS folder FROM note_pictures WHERE shape IS NULL AND position < 2`
+		})(),
+		Effect.forEach(
+			row =>
+				Effect.map(Effect.option(fs.readFile(path.join(directory, row.folder, `${row.position}`))), bytes => ({
+					...row,
+					shape: pipe(bytes, Option.flatMap(shapeOf), Option.getOrElse(Function.constant(0)))
+				})),
+			{concurrency: 4}
 		),
-		{concurrency: 4, discard: true}
-	).pipe(sql.withTransaction, Effect.withSpan('Pictures.measure', {attributes: {'pictures.count': plain.length}}))
+		Effect.tap(rows => Effect.annotateCurrentSpan({'pictures.count': rows.length})),
+		Effect.flatMap(rows =>
+			pipe(
+				rows,
+				Effect.forEach(
+					row =>
+						sql`UPDATE note_pictures SET shape = ${row.shape} WHERE noteId = ${row.noteId} AND position = ${row.position}`,
+					{concurrency: 1, discard: true}
+				),
+				sql.withTransaction
+			)
+		),
+		Effect.withSpan('Pictures.measure')
+	)
 
 	function discard(folder: string) {
 		return Effect.ignore(fs.remove(path.join(directory, folder), {force: true, recursive: true}), {

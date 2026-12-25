@@ -217,7 +217,7 @@ export class NotePicture extends Model.Class<NotePicture>('NotePicture')({
 	folder: Model.FieldOption(Folder),
 	noteId: NoteId,
 	position: Schema.Int,
-	// Its width over its height, upright, once it could be read.
+	// Its width over its height, upright: none until it is read, 0 where its header says no size.
 	shape: Model.FieldOption(Schema.Finite),
 	type: ImageType
 }) {

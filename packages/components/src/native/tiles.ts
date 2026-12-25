@@ -118,6 +118,7 @@ export const WALL_BONES = {
 	tiles: Array.map(MASONRY_BONES, (_, index) => ({
 		id: `${index}`,
 		label: index === 0 ? 'Loading' : undefined,
+		pending: true,
 		title: ''
 	})),
 	walls: wallsOf(MASONRY_BONES)

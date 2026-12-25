@@ -331,9 +331,10 @@ const TilesInput = Mount.makeStream('DeslopTilesInput', {args: {}}, (node: HTMLE
 	}
 	return watch<number>(out => {
 		// Tiles at their top stay there when the large one comes or goes, or new ones arrive: the list itself would follow the tile that was first, out of view. Its own scroll is heard only later, so this still tells where they stood.
-		const atTop = MutableRef.make(scrollerOf(node).scrollTop <= 0)
+		const stood = MutableRef.make(scrollerOf(node).scrollTop)
 		const changed = new MutationObserver(changes => {
-			if (MutableRef.get(atTop)) {
+			const from = MutableRef.get(stood)
+			if (from <= 0) {
 				scrollerOf(node).scrollTop = 0
 			} else if (!holding() && node.clientWidth === MutableRef.get(drawnAt).width) {
 				// Each in its own shape stands from the foot up, so the page keeps its distance to there.
@@ -341,13 +342,16 @@ const TilesInput = Mount.makeStream('DeslopTilesInput', {args: {}}, (node: HTMLE
 				const grown = Array.map(changes, change =>
 					change.attributeName === 'data-masonry' ? foot - footOf(Option.fromNullOr(change.oldValue)) : 0
 				)
-				if (foot > 0) scrollerOf(node).scrollTop += (Number.sumAll(grown) * node.offsetHeight) / foot
+				if (foot === 0) return
+				// From where it stood, as the browser has already cut it to a shorter page.
+				scrollerOf(node).scrollTop = from + (Number.sumAll(grown) * node.offsetHeight) / foot
+				MutableRef.set(stood, scrollerOf(node).scrollTop)
 			}
 		})
 		changed.observe(node, {attributeFilter: ['data-count', 'data-leads', 'data-masonry'], attributeOldValue: true})
 		function scrolled(event: Event) {
 			if (!(event.target instanceof Node) || !event.target.contains(node)) return
-			MutableRef.set(atTop, scrollerOf(node).scrollTop <= 0)
+			MutableRef.set(stood, scrollerOf(node).scrollTop)
 			remember({moved: false})
 		}
 		function settle() {
