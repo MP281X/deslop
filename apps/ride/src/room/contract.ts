@@ -49,7 +49,7 @@ export const TODAY = Choice.make({
 	one: {land: VariantId.make('turns'), look: VariantId.make('painted'), steering: VariantId.make('brush')},
 	several: {
 		giants: today('stilts', 'moth', 'tortoise', 'antlers', 'serpent', 'totem'),
-		together: today('tall', 'throw', 'tower', 'ring', 'hands', 'gust')
+		together: today('tall', 'throw', 'tower', 'ring', 'hands', 'gust', 'bow', 'find', 'crown')
 	},
 	sliders: {
 		camera: SLIDERS.camera.start,
@@ -178,6 +178,14 @@ export const Run = Digits.pipe(Schema.brand('RideRun'))
 export const Key = Digits.pipe(Schema.brand('RideKey'))
 export const digits = Effect.map(Random.nextIntBetween(1, 1e15), n => `${n}`)
 
+// Whose heart that was.
+export class Won extends Schema.Class<Won, {readonly brand: unique symbol}>('ride/Won')({
+	giant: GiantNumber,
+	place: Place
+}) {}
+// How many of them a game remembers.
+export const HEARTS = 8
+
 // One game as any machine knows it. A phone gets it when it comes in, and brings it along: a server that began anew goes on with it.
 export class GameState extends Schema.Class<GameState, {readonly brand: unique symbol}>('ride/GameState')({
 	// The giants broken near its riders.
@@ -189,7 +197,9 @@ export class GameState extends Schema.Class<GameState, {readonly brand: unique s
 	run: Run,
 	// How long it has run.
 	seconds: Schema.Finite,
-	sections: Schema.NonEmptyArray(Section).check(Schema.isMaxLength(16))
+	sections: Schema.NonEmptyArray(Section).check(Schema.isMaxLength(16)),
+	// The last hearts, the newest at the end.
+	won: Schema.Array(Won).check(Schema.isMaxLength(HEARTS))
 }) {}
 
 // A phone comes in, for the first time or again. The page keeps this while it is away.
@@ -204,7 +214,7 @@ export class Join extends Schema.Class<Join, {readonly brand: unique symbol}>('r
 	place: Place,
 	ride: GameState,
 	// Another name whenever TODAY changes: a page from before is not understood then and is opened anew, or it would bring its old choice along for everybody.
-	today: Schema.tag('friends')
+	today: Schema.tag('bow')
 }) {}
 
 export class Welcome extends Schema.Class<Welcome, {readonly brand: unique symbol}>('ride/Welcome')({

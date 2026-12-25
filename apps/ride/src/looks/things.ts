@@ -1,4 +1,6 @@
 import {Air} from './air.ts'
+import {BowPicture} from './bow.ts'
+import {CrownPicture} from './crown.ts'
 import {Giants} from './giants.ts'
 import {Grass} from './grass.ts'
 import {GroundPicture} from './ground.ts'
@@ -15,12 +17,14 @@ export function makeThings(stage: Stage): readonly Thing[] {
 	return [
 		new Riders(stage),
 		new Scarves(stage),
+		new CrownPicture(stage),
 		new Giants(stage),
 		new Water(stage),
 		new Shade(stage),
 		new Air(stage),
 		new Grass(stage),
 		new Scenery(stage),
-		new GroundPicture(stage)
+		new GroundPicture(stage),
+		new BowPicture(stage)
 	]
 }

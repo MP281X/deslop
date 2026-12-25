@@ -4,7 +4,7 @@ import {Array, Number, Option, pipe} from 'effect'
 import type {Rider} from './rider.ts'
 import type {World} from './world.ts'
 
-import {add, clamp, cross, mix, normal, scale, smooth} from '#rig/space.ts'
+import {add, clamp, cross, dot, mix, normal, scale, smooth, sub} from '#rig/space.ts'
 import type {Vector} from '#rig/space.ts'
 
 const NEAR = 0.4
@@ -43,7 +43,15 @@ export class Camera {
 	private many = 0
 	private beside = 0
 	private above = 0
+	// Hand in hand with others: all of the chain is in the picture.
+	private chain = 0
 	private isReady = false
+	// Which way is right, up and ahead, and how much of the picture a metre fills one metre away.
+	private right: Vector = [1, 0, 0]
+	private top: Vector = [0, 1, 0]
+	private front: Vector = [0, 0, -1]
+	private wide = 1
+	private tall = 1
 
 	resize(width: number, height: number, aspect: number) {
 		this.width = width
@@ -84,6 +92,7 @@ export class Camera {
 			crowd.x += (friend.x - rider.x) * near
 			crowd.y += (friend.y - rider.y) * near
 		}
+		this.chain = mix(this.chain, world.mine.isStruck(world.time) ? 1 : 0, share)
 		this.many = mix(this.many, Number.min(1, crowd.many), share)
 		this.beside = mix(this.beside, crowd.x / (1 + crowd.many), share)
 		this.above = mix(this.above, crowd.y / (1 + crowd.many), share)
@@ -120,7 +129,7 @@ export class Camera {
 		const wide = this.aspect > 1.25 ? 0.9 : 1.05
 		const view = (isTall ? 1.2 : wide) + this.fast * 0.16 + this.hit * 0.1
 		const open = Math.tan(view / 2)
-		const dx = this.side + this.beside * 0.6 - x
+		const dx = this.side + this.beside * (0.6 + this.chain * 0.7) - x
 		const ds = world.mine.rider.s - s
 		const yaw = Math.atan2(dx, ds) + Math.atan((isTall ? 0.3 : 0.34) * (1 - this.many * 0.85) * open * this.aspect)
 		const pitch =
@@ -139,6 +148,28 @@ export class Camera {
 			[Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), -Math.cos(yaw) * Math.cos(pitch)],
 			open
 		)
+	}
+
+	// Where a place is in the picture, right and up of the middle, 1 at the edge, and how many metres ahead.
+	sees(at: Vector) {
+		const to = sub(at, this.eye)
+		const ahead = dot(to, this.front)
+		const deep = Number.max(1, Math.abs(ahead))
+		return [(dot(to, this.right) * this.wide) / deep, (dot(to, this.top) * this.tall) / deep, ahead] satisfies Vector
+	}
+
+	// The other way round: what is there in the picture, so many metres ahead.
+	place(x: number, y: number, ahead: number) {
+		return add(
+			add(add(this.eye, this.front, ahead), this.right, (x * ahead) / this.wide),
+			this.top,
+			(y * ahead) / this.tall
+		)
+	}
+
+	// Across this way, as one sees it.
+	across(way: Vector) {
+		return cross(this.front, way)
 	}
 
 	// From where, to where, and how wide open.
@@ -168,5 +199,10 @@ export class Camera {
 			12
 		)
 		this.eye = eye
+		this.right = right
+		this.top = up
+		this.front = front
+		this.wide = wide
+		this.tall = tall
 	}
 }

@@ -751,6 +751,36 @@ const CHECKS = {
 			`${round(spread([...began.values()]), 0)} ms apart, ${round(ahead, 0)} m ahead, a giant walks ${round(walks)} m apart`
 		]
 	},
+	'the rainbow is the same for all, also for who comes in the middle': game => {
+		for (const phone of game.phones) phone.line = {jitter: 25, loss: 0.05, rtt: 200}
+		game.ride(40)
+		game.phones[0].leave()
+		game.ride(6)
+		game.join(HOME)
+		game.ride(2)
+		// A heart that has just burst is still on its way to somebody: what all know has to be alike, also in its order.
+		const phones = game.phones.slice(1)
+		const wrong = []
+		const colours = new Set()
+		const flown = new Set()
+		game.ride(60, () => {
+			const lists = phones.map(({room}) => room.world.won)
+			const newest = Math.min(...lists.map(won => won.at(-1).giant))
+			for (const place of new Set(lists.flatMap(won => won.map(one => one.place)))) colours.add(place)
+			const known = lists.map(won =>
+				won
+					.filter(one => one.giant < newest)
+					.slice(-4)
+					.map(one => `${one.giant} ${one.place}`)
+			)
+			wrong.push(!isSame(known))
+			for (const {rider} of phones) if (rider.y > phones[0].room.world.land.base(rider.s) + 30) flown.add(rider)
+		})
+		return [
+			wrong.filter(Boolean).length / wrong.length < 0.02 && colours.size > 1 && flown.size === phones.length,
+			`other bands ${round((100 * wrong.filter(Boolean).length) / wrong.length)} % of the time, ${colours.size} colours, ${flown.size} flew`
+		]
+	},
 	'who joins late, lands later, rides the same way': game => {
 		game.ride(90)
 		game.phones[0].leave()
@@ -1006,7 +1036,13 @@ const CHECKS = {
 // Only throws, so that nothing but the line moves a rider away from where the case put them.
 function check(name) {
 	if (!name.startsWith('who stands'))
-		TOGETHER.splice(0, TOGETHER.length, ...TOGETHER.filter(({id: kind}) => ['push', 'tall', 'throw'].includes(kind)))
+		TOGETHER.splice(
+			0,
+			TOGETHER.length,
+			...TOGETHER.filter(({id: kind}) =>
+				['push', 'tall', 'throw', name.startsWith('the rainbow') && 'bow'].includes(kind)
+			)
+		)
 	const game = new Game(14, four())
 	game.ride(8)
 	const [isRight, saw] = CHECKS[name](game)

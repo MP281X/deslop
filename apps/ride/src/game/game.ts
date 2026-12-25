@@ -19,7 +19,7 @@ import {GIFTS} from '#gifts/list.ts'
 import {Ground, SEAM} from '#land/ground.ts'
 import {LAND} from '#land/list.ts'
 import {clamp} from '#rig/space.ts'
-import {PLACES, GameState, Section, changed} from '#room/contract.ts'
+import {HEARTS, PLACES, GameState, Section, Won, changed} from '#room/contract.ts'
 import type {Changed, Choice, Place, Run, VariantId, Word} from '#room/contract.ts'
 import {STEERINGS} from '#steering/list.ts'
 import {TOGETHER} from '#together/list.ts'
@@ -97,11 +97,13 @@ export abstract class Game {
 	heard = 0
 	// What was agreed on and begins in a moment, the first one first.
 	coming: readonly Changed[] = []
+	// The last hearts and whose they were, the newest at the end.
+	won: readonly Won[] = []
 	protected sections: Array.NonEmptyReadonlyArray<Section>
 	// Who the giants see.
 	private readonly around: Around
 	protected rules: readonly Played[] = []
-	private gifts: readonly Touch[] = []
+	private gifts: readonly {readonly carrier: Figure; readonly touch: Touch}[] = []
 	// The choice that everything above follows.
 	private played = Option.none<Choice>()
 
@@ -185,7 +187,7 @@ export abstract class Game {
 			carrier.wear(NOTHING.body, NOTHING.knack)
 			return Array.map(given, gift => {
 				carrier.wear(gift.body, gift.knack)
-				return gift.give(carrier, this)
+				return {carrier, touch: gift.give(carrier, this)}
 			})
 		})
 	}
@@ -278,7 +280,8 @@ export abstract class Game {
 			heard: this.heard,
 			run: this.run,
 			seconds: this.time,
-			sections: this.sections
+			sections: this.sections,
+			won: this.won
 		})
 	}
 
@@ -291,6 +294,7 @@ export abstract class Game {
 		for (const broken of ride.broke) this.giants.take(broken)
 		this.heard = ride.heard
 		this.coming = ride.coming
+		this.won = ride.won
 		this.time = ride.seconds
 		this.choose(ride.choice, 0)
 		if (Equal.equals(this.sections, ride.sections)) return
@@ -331,8 +335,16 @@ export abstract class Game {
 	ride(figure: Figure, dt: number) {
 		figure.begin(dt, this.choice.sliders)
 		if (Option.isSome(figure.rider.on)) return
-		for (const touch of this.gifts) touch(figure, dt)
-		if (figure.rider.tossed.up > 0) this.toss(figure)
+		// Whose gift throws it the highest.
+		const thrown = {by: figure, up: 0}
+		for (const gift of this.gifts) {
+			gift.touch(figure, dt)
+			if (figure.rider.tossed.up > thrown.up) {
+				thrown.by = gift.carrier
+				thrown.up = figure.rider.tossed.up
+			}
+		}
+		if (thrown.up > 0) this.toss(figure, thrown.by)
 		for (const played of this.rules) played.rule.pull(figure, dt)
 		figure.drive.step(dt)
 		if (figure.rider.landed > 0) this.lands(figure)
@@ -342,7 +354,7 @@ export abstract class Game {
 	}
 
 	// Up into the air by a friend's gift: never past the heart just ahead, never out of a friend's hands, and the computer's rider who runs to catch somebody stays below.
-	private toss(figure: Figure) {
+	private toss(figure: Figure, by: Figure) {
 		if (figure.under.until > this.time || figure.isStruck(this.time)) return
 		const giant = this.giants.next(figure.rider.s - 7)
 		if (giant.s - Number.max(giant.grown * CLEAR, giant.low) < figure.rider.s) return
@@ -354,7 +366,10 @@ export abstract class Game {
 			return
 		}
 		// Seen once, also when a late word repeats it.
-		if (figure.flip === 0 && this.isNear(figure)) tossed(this, figure.rider)
+		if (figure.flip === 0 && this.isNear(figure)) {
+			tossed(this, figure.rider, by)
+			by.greet(this.time)
+		}
 		figure.somersault()
 	}
 
@@ -419,6 +434,16 @@ export abstract class Game {
 		}
 	}
 
+	// Whose heart it is. The server knows best, if two broke it at once.
+	protected win(giant: Giant, by: Figure) {
+		this.won = pipe(
+			this.won,
+			Array.filter(won => won.giant !== giant.n),
+			Array.append(Won.make({giant: giant.n, place: by.place})),
+			Array.takeRight(HEARTS)
+		)
+	}
+
 	// A giant, or a part of it, breaks once. Says whether it was this time.
 	protected shatter(giant: Giant, by: Figure, part = 0) {
 		if (this.giants.isBroken(giant, part)) return false
@@ -427,6 +452,7 @@ export abstract class Game {
 			splintered(this, giant, by.rider)
 			return true
 		}
+		this.win(giant, by)
 		shattered(this, giant, by.rider)
 		for (const played of this.rules) played.rule.broke(giant, by)
 		return true

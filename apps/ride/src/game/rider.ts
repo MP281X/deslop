@@ -351,6 +351,21 @@ export class Rider {
 		this.squash = 0.8
 	}
 
+	// Along a way through the air at such a pace, whatever the thumb does. The way says how far off it is.
+	glide(
+		way: {readonly above: number; readonly across: number; readonly ahead: number; readonly pace: number},
+		dt: number
+	) {
+		const share = clamp(dt * 7, 0, 1)
+		this.fling({
+			rise: 0.1,
+			vs: this.vs + (way.pace + clamp(way.ahead * 2, -30, 80) - this.vs) * share,
+			vx: 0,
+			vy: this.vy + (clamp(way.above * 3, -30, 45) - this.vy) * share + this.feel.gravity * dt
+		})
+		this.x += way.across * clamp(dt * 3, 0, 1)
+	}
+
 	// Under a friend who jumped off.
 	tread() {
 		this.squash = 1

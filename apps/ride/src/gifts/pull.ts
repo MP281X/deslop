@@ -2,6 +2,7 @@
 import {NOTHING} from './gift.ts'
 import type {Gift} from './gift.ts'
 
+import {hauled} from '#game/effects.ts'
 import type {Figure} from '#game/figure.ts'
 import {clamp} from '#rig/space.ts'
 import {VariantId} from '#room/contract.ts'
@@ -36,7 +37,9 @@ export const pull: Gift = {
 			figure.rider.toss(carrier.rider.vy * 0.92, carrier.rider.vs * 0.96)
 		}
 		if (behind < 2) return
-		figure.rider.nudge(clamp((carrier.rider.vs - figure.rider.vs + (behind - 7) * 0.5) * 1.5, 0, 30) * dt, 0, 0)
+		const force = clamp((carrier.rider.vs - figure.rider.vs + (behind - 7) * 0.5) * 1.5, 0, 30)
+		figure.rider.nudge(force * dt, 0, 0)
+		if (force > 6) hauled(game, figure, carrier, dt)
 		if (figure.rider.vy < 0 && !figure.rider.hold && carrier.rider.y > figure.rider.y - 4) figure.rider.bend(KITE)
 	},
 	id: VariantId.make('pull'),

@@ -82,6 +82,7 @@ export class World extends Game {
 		News.match(news, {
 			Broke: broke => {
 				const loose = this.giants.read(broke.giant)
+				if (loose.part === 0) this.win(loose.giant, this.figure(broke.place))
 				this.shatter(loose.giant, this.figure(broke.place), loose.part)
 			},
 			Changed: change => {

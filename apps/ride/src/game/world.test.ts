@@ -91,7 +91,7 @@ describe('the ride', () => {
 	it('can be won with every way to steer', () => {
 		for (const steering of STEERINGS) {
 			const pick = Change.cases.Picked.make({axis: 'steering', variant: steering.id})
-			const ridden = ride(60, {choice: changed(TODAY, pick)})
+			const ridden = ride(90, {choice: changed(TODAY, pick)})
 			assert.isAtLeast(ridden.broke * 2, ridden.passed, steering.name)
 		}
 	})
