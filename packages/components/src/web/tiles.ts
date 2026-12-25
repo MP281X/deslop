@@ -80,7 +80,11 @@ function wayTo(key: string, from: Edges, to: Edges) {
 const byWay = Order.mapInput(Order.Number, (way: {readonly away: number}) => way.away)
 
 // Where an arrow leads from tile `at` where each has its own height: the nearest that way, and of those as near the first.
-export function tileToward(key: string, at: number, tiles: readonly Edges[]) {
+export function tileToward(
+	key: string,
+	at: number,
+	tiles: readonly {readonly bottom: number; readonly left: number; readonly right: number; readonly top: number}[]
+) {
 	if (key === 'Home') return Option.some(0)
 	if (key === 'End') return Option.some(Number.decrement(tiles.length))
 	return pipe(

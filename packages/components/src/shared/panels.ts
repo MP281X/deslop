@@ -17,7 +17,7 @@ type Point = {readonly x: number; readonly y: number}
 type Line = readonly [from: Point, to: Point]
 type Quad = {readonly bottomLeft: Point; readonly bottomRight: Point; readonly topLeft: Point; readonly topRight: Point}
 
-export type Panel = {
+type Panel = {
 	readonly box: Point & {readonly height: number; readonly width: number}
 	// Its corners as shares of that box, clockwise from the top left.
 	readonly corners: readonly Point[]
