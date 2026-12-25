@@ -10,13 +10,17 @@ import {GIFTS} from '#gifts/list.ts'
 import {LAND} from '#land/list.ts'
 import {LOOKS} from '#looks/list.ts'
 import {Figures} from '#rig/figures.ts'
-import {Change, Mark, News, TODAY, Word, changed} from '#room/contract.ts'
+import {Change, Mark, NO_GIFT, News, PLACES, TODAY, Word, changed} from '#room/contract.ts'
 import type {Place} from '#room/contract.ts'
 import {STEERINGS} from '#steering/list.ts'
 import {TOGETHER} from '#together/list.ts'
 import {throwUp} from '#together/throw.ts'
 
 const FRAMES = 60
+// Nobody has a gift.
+const PLAIN = Array.reduce(PLACES, TODAY, (choice, place) =>
+	changed(choice, Change.cases.Gave.make({gift: NO_GIFT, place}))
+)
 
 type Thumb = (mine: Figure, seconds: number, world: World) => boolean
 
@@ -39,9 +43,13 @@ function ride(seconds: number, thumb: Thumb, choice = TODAY) {
 
 describe('the ride', () => {
 	it('breaks every heart for a perfect thumb', () => {
-		const ridden = ride(120, perfect)
+		const ridden = ride(120, perfect, PLAIN)
 		assert.isAbove(ridden.passed, 5)
 		assert.strictEqual(ridden.broke, ridden.passed)
+		// A friend who throws you up may cost one of them.
+		const given = ride(120, perfect)
+		assert.isAbove(given.passed, 5)
+		assert.isAtLeast(given.broke, given.passed * 0.9)
 	})
 
 	it('pays for timing, not for tapping or holding', () => {

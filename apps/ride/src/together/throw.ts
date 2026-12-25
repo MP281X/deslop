@@ -33,7 +33,8 @@ export const throwUp: RuleKind = {
 				game.others(figure),
 				Array.findFirst(friend => lands(figure.rider, friend.rider)),
 				Option.map(friend => {
-					game.pilot.launch(figure.rider)
+					figure.rider.hurry()
+					game.pilot.launch(figure.rider, 30)
 					figure.somersault()
 					friend.carried(game.time)
 					hopped(game, figure.rider)

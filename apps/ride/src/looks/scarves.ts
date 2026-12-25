@@ -1,12 +1,13 @@
-// Scarves: two tails of cloth for each rider, lying along the way their neck flew. Written every frame.
+// Cloth: two tails of a scarf for each rider, lying along the way their neck flew or spread as wings, and the ribbons between friends. Written every frame.
 import {Array, Number, Option, pipe} from 'effect'
 
 import {COMMON, TONES} from './paint.ts'
 import {CLOTHES} from './riders.ts'
 import type {Program, Stage} from './stage.ts'
 
+import type {Camera} from '#game/camera.ts'
 import type {Figure} from '#game/figure.ts'
-import {clamp, cross, normal, sub} from '#rig/space.ts'
+import {add, clamp, cross, normal, scale, sub} from '#rig/space.ts'
 import type {Vector} from '#rig/space.ts'
 
 const SEGMENTS = 18
@@ -14,8 +15,10 @@ const SEGMENTS = 18
 const SIZE = 8
 const TAILS = [0, 1]
 const NODES = Array.range(0, SEGMENTS)
-// Two for each rider.
-const STRIPS = Array.range(0, 7)
+// Two for each rider, then a ribbon for each.
+const STRIPS = Array.range(0, 11)
+// How far a wing reaches, in metres.
+const SPAN = 3.4
 
 // Where in its trail the neck was at this time, no earlier than `from`.
 function when(figure: Figure, from: number, time: number) {
@@ -26,16 +29,26 @@ function when(figure: Figure, from: number, time: number) {
 	return step.neck
 }
 
+function shoulders(figure: Figure, origin: number) {
+	return [figure.rider.x, figure.rider.y + 2.4, origin - figure.rider.s] satisfies Vector
+}
+
+function mixed(from: Vector, to: Vector, share: number) {
+	return add(scale(from, 1 - share), to, share)
+}
+
 export class Scarves {
 	private readonly gl: WebGL2RenderingContext
 	private readonly stage: Stage
 	private readonly program: Program
-	private readonly cloth = new Float32Array(CLOTHES.length * 2 * NODES.length * 2 * SIZE)
+	private readonly cloth = new Float32Array(STRIPS.length * NODES.length * 2 * SIZE)
 	private readonly corners: WebGLBuffer
 	private readonly layout: WebGLVertexArrayObject
+	private readonly sides: Vector[] = []
 	private readonly points: Vector[] = Array.map(NODES, () => [0, 0, 0] satisfies Vector)
-	private readonly scarves = new Float32Array(CLOTHES.length * 3)
-	private readonly heat = new Float32Array(CLOTHES.length)
+	// By rider, then by ribbon. A ribbon has its owner's colour and never burns.
+	private readonly scarves = new Float32Array(CLOTHES.length * 6)
+	private readonly heat = new Float32Array(CLOTHES.length * 2)
 
 	constructor(stage: Stage) {
 		const triangles = Array.flatMap(STRIPS, strip =>
@@ -75,15 +88,16 @@ flat out int who;
 void main() {
 	nn = n;
 	u = t;
-	who = gl_VertexID / ${NODES.length * 4};
+	int strip = gl_VertexID / ${NODES.length * 2};
+	who = strip < 8 ? strip / 2 : strip - 4;
 	gl_Position = VP * vec4(a, 1.0);
 }`,
 			`${COMMON}${TONES}
 in vec3 nn;
 in vec2 u;
 flat in int who;
-uniform vec3 pal[4];
-uniform float heat[4];
+uniform vec3 pal[8];
+uniform float heat[8];
 out vec4 o;
 void main() {
 	vec4 t = texture(paint, vec2(u.y * 0.30, u.x * 0.13 + float(who) * 0.3));
@@ -137,40 +151,96 @@ void main() {
 		return this.points[clamp(node, 0, SEGMENTS)] ?? [0, 0, 0]
 	}
 
-	// One piece of cloth across, turning about its own length.
-	private weave(figure: Figure, tail: number, node: number, tick: number, long: number) {
-		const u = node / SEGMENTS
+	// Two corners: one piece of cloth across, reaching `side` to both sides of its point.
+	private put(strip: number, node: number, side: Vector, long: number) {
 		const [x, y, z] = this.point(node)
-		const along = normal(sub(this.point(Number.increment(node)), this.point(Number.decrement(node))))
-		const turned = 0.35 + Math.sin(u * 4.6 - tick * 0.42 + tail * 2 + figure.seed) * 1.05
-		const flat = normal(cross(along, [0.05, 1, 0.1]))
-		const up = cross(flat, along)
-		const c = Math.cos(turned)
-		const s = Math.sin(turned)
-		const side = normal([flat[0] * c + up[0] * s, flat[1] * c + up[1] * s, flat[2] * c + up[2] * s])
-		const [nx, ny, nz] = cross(along, side)
-		const end = u > 0.72 ? 1 - (u - 0.72) * 2.3 : 1
-		const wide = figure.near * (tail === 1 ? 0.24 : 0.34) * (0.45 + 0.75 * Number.min(1, u * 3)) * end
-		const at = ((figure.place * 2 + tail) * NODES.length + node) * 2 * SIZE
+		const [nx, ny, nz] = normal(cross(this.along(node), side))
+		const at = (strip * NODES.length + node) * 2 * SIZE
 		for (const edge of TAILS) {
-			const w = edge === 1 ? wide : -wide
-			this.cloth.set([x + side[0] * w, y + side[1] * w, z + side[2] * w, nx, ny, nz, u * long, edge], at + edge * SIZE)
+			const w = edge === 1 ? 1 : -1
+			this.cloth.set(
+				[x + side[0] * w, y + side[1] * w, z + side[2] * w, nx, ny, nz, (node / SEGMENTS) * long, edge],
+				at + edge * SIZE
+			)
 		}
 	}
 
-	draw(figures: readonly Figure[], tick: number, origin: number) {
+	private along(node: number) {
+		return normal(sub(this.point(Number.increment(node)), this.point(Number.decrement(node))))
+	}
+
+	// A scarf's piece turns about its own length.
+	private weave(figure: Figure, tail: number, node: number, tick: number) {
+		const u = node / SEGMENTS
+		const along = this.along(node)
+		const turned = 0.35 + Math.sin(u * 4.6 - tick * 0.42 + tail * 2 + figure.seed) * 1.05
+		const flat = normal(cross(along, [0.05, 1, 0.1]))
+		const up = cross(flat, along)
+		const end = u > 0.72 ? 1 - (u - 0.72) * 2.3 : 1
+		const wide = figure.near * (tail === 1 ? 0.24 : 0.34) * (0.45 + 0.75 * Number.min(1, u * 3)) * end
+		return scale(normal(add(scale(flat, Math.cos(turned)), up, Math.sin(turned))), wide)
+	}
+
+	// The cape of a rider who glides: each tail is a wing from the neck outwards, held in front and blown up behind.
+	private spread(figure: Figure, tail: number, tick: number, origin: number) {
+		const neck = figure.neck(0) ?? {s: 0, x: 0, y: 0}
+		const right = normal([figure.matrix[0], figure.matrix[1], figure.matrix[2]])
+		const back = normal([figure.matrix[6], figure.matrix[7], figure.matrix[8]])
+		const up = cross(back, right)
+		for (const node of NODES) {
+			const u = node / SEGMENTS
+			const deep = figure.near * (0.95 - 0.6 * u * u)
+			const beat = Math.sin(tick * 0.9 + figure.seed + tail * 2 - u * 5) * 0.13 * u
+			const out = (tail === 1 ? u : -u) * SPAN * figure.near
+			const at = add(add([neck.x, neck.y, origin - neck.s], right, out), up, Math.sin(u * 2.4) * 0.75 + beat)
+			this.points[node] = mixed(this.point(node), add(at, back, deep + u * u * 1.3), figure.wing)
+			this.sides[node] = mixed(this.sides[node] ?? back, scale(add(back, up, 0.35), deep), figure.wing)
+		}
+	}
+
+	// The ribbon that holds this rider, from its owner's neck. It turns its broad side to you.
+	private tie(figure: Figure, strip: number, tick: number, camera: Camera) {
+		const start = shoulders(figure.knot, camera.origin)
+		const reach = sub(shoulders(figure, camera.origin), start)
+		const long = Math.hypot(...reach) * figure.hang
+		for (const node of NODES) {
+			const u = node / SEGMENTS
+			const loose = Math.sin(u * Math.PI)
+			this.points[node] = add(add(start, reach, u * figure.hang), [
+				Math.sin(u * 9 - tick * 0.8) * 0.3 * loose,
+				Math.sin(u * 7 - tick * 0.6) * 0.35 * loose,
+				0
+			])
+		}
+		for (const node of NODES) {
+			const seen = sub(camera.eye, this.point(node))
+			const away = Math.hypot(...seen)
+			const wide = Number.max(0.15, away * 0.004) * clamp((away - 3) / 5, 0, 1)
+			this.put(strip, node, scale(normal(cross(this.along(node), seen)), wide), long)
+		}
+	}
+
+	draw(figures: readonly Figure[], tick: number, camera: Camera) {
+		const drawn = {strips: 8}
 		for (const figure of figures) {
 			this.heat[figure.place] = figure.rider.heat
 			for (const tail of TAILS) {
-				const long = this.hang(figure, tail, tick, origin)
-				for (const node of NODES) this.weave(figure, tail, node, tick, long)
+				const long = this.hang(figure, tail, tick, camera.origin)
+				for (const node of NODES) this.sides[node] = this.weave(figure, tail, node, tick)
+				if (figure.wing > 0.01) this.spread(figure, tail, tick, camera.origin)
+				for (const node of NODES) this.put(figure.place * 2 + tail, node, this.sides[node] ?? [0, 0, 0], long)
+			}
+			if (figure.hang > 0) {
+				this.tie(figure, drawn.strips, tick, camera)
+				this.scarves.copyWithin((drawn.strips - 4) * 3, figure.knot.place * 3, figure.knot.place * 3 + 3)
+				drawn.strips += 1
 			}
 		}
 		this.program.use()
-		this.stage.rewrite(this.corners, this.cloth, this.cloth.length)
+		this.stage.rewrite(this.corners, this.cloth, drawn.strips * NODES.length * 2 * SIZE)
 		this.program.threes('pal', this.scarves)
 		this.program.ones('heat', this.heat)
 		this.gl.bindVertexArray(this.layout)
-		this.gl.drawElements(this.gl.TRIANGLES, figures.length * 2 * SEGMENTS * 6, this.gl.UNSIGNED_SHORT, 0)
+		this.gl.drawElements(this.gl.TRIANGLES, drawn.strips * SEGMENTS * 6, this.gl.UNSIGNED_SHORT, 0)
 	}
 }

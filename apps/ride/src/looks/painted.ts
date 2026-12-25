@@ -60,7 +60,7 @@ class Painted implements Picture {
 		// oxlint-disable-next-line no-bitwise -- WebGL takes what to clear as bits
 		this.gl.clear(this.gl.COLOR_BUFFER_BIT | this.gl.DEPTH_BUFFER_BIT)
 		this.riders.draw(world.figures, camera.origin)
-		this.scarves.draw(world.figures, Math.floor(world.time * TICKS), camera.origin)
+		this.scarves.draw(world.figures, Math.floor(world.time * TICKS), camera)
 		this.giants.draw(world.sight, camera.origin, world.mine.rider.heat)
 		for (const pieces of world.pieces) {
 			this.giants.drawPieces(pieces, camera.origin, camera.eye, [

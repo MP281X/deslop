@@ -8,6 +8,8 @@ import type {Ground} from '#land/ground.ts'
 import type {Drive, Steering} from '#steering/drive.ts'
 
 const STEP = 1 / 30
+// The ways up it tries, in thirtieths.
+const UPS = [30, 34, 26, 38, 22]
 
 export class Pilot {
 	// The rider in its head, left where the last try ended.
@@ -27,6 +29,7 @@ export class Pilot {
 
 	private imagine(rider: Rider) {
 		this.ghost.copy(rider)
+		this.ghost.knack = rider.knack
 		return this.ghost
 	}
 
@@ -35,6 +38,7 @@ export class Pilot {
 		const flight = {steps: 0}
 		this.near = 99
 		while (this.ghost.air && flight.steps < most) {
+			this.ghost.begin(STEP)
 			this.drive.step(STEP)
 			flight.steps += 1
 			for (const giant of giants) {
@@ -65,11 +69,11 @@ export class Pilot {
 		return held < -0.2 && (free > -0.15 || held < -0.35)
 	}
 
-	// Up from a friend's shoulders, and always so that you come down on a falling slope.
-	launch(rider: Rider) {
-		const best = {slope: 9, up: 30}
-		rider.nudge(Number.max(rider.vs, 45) + 7 - rider.vs, 0, 0)
-		for (const up of [30, 34, 26, 38, 22]) {
+	// Up into the air about so fast, and always so that you come down on a falling slope.
+	launch(rider: Rider, high: number) {
+		const best = {slope: 9, up: high * rider.feel.spring}
+		for (const share of UPS) {
+			const up = ((high * share) / 30) * rider.feel.spring
 			rider.launch(up)
 			this.imagine(rider).hold = false
 			this.fall(90)

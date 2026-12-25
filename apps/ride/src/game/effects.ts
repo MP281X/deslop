@@ -15,6 +15,12 @@ const GREEN: readonly Vector[] = [
 	[0.62, 0.77, 0.2],
 	[0.93, 0.6, 0.2]
 ]
+const PETALS: readonly Vector[] = [
+	[1, 0.96, 0.92],
+	[0.98, 0.42, 0.56],
+	[0.74, 0.5, 0.95],
+	[1, 0.8, 0.3]
+]
 const RED: readonly Vector[] = [
 	[1, 0.27, 0.15],
 	[1, 0.52, 0.2],
@@ -131,6 +137,78 @@ export function hopped(game: Game, rider: Rider) {
 			life: 0.42,
 			long: game.dice.between(0.8, 1.7),
 			wide: 0.13
+		})
+	}
+}
+
+// Up by a friend's gift.
+export function tossed(game: Game, rider: Rider) {
+	for (const n of Array.range(1, 9)) {
+		game.strokes.put({
+			at: [rider.s + game.dice.between(-1, 1), rider.x + game.dice.between(-1, 1), rider.y],
+			by: [rider.vs * 0.7, game.dice.between(-4, 4), game.dice.between(6, 18)],
+			colour: n % 2 === 0 ? PALE : HONEY,
+			falls: 8,
+			life: 0.4,
+			long: game.dice.between(0.8, 1.7),
+			wide: 0.11
+		})
+	}
+}
+
+// A wave runs out through the ground from under a rider and along with it, so fast outwards.
+export function ringed(game: Game, rider: Rider, out: number) {
+	for (const n of Array.range(1, 40)) {
+		const around = (n / 40) * 6.283
+		const speed = out * game.dice.between(0.85, 1)
+		game.strokes.put({
+			at: [rider.s + Math.cos(around) * 2, rider.x + Math.sin(around) * 2, rider.y + 0.4],
+			by: [rider.vs + Math.cos(around) * speed, Math.sin(around) * speed, game.dice.between(6, 13)],
+			colour: oneOf(game, n % 3 === 0 ? RED : GREEN),
+			life: game.dice.between(0.35, 0.55),
+			long: game.dice.between(1.2, 2.6),
+			wide: 0.24
+		})
+	}
+}
+
+// Flames from the whole body, or what is left of them behind a dive.
+export function burned(game: Game, rider: Rider, dt: number) {
+	if (game.dice.next() >= dt * 46) return
+	game.strokes.put({
+		at: [
+			rider.s + game.dice.between(-0.5, 0.5),
+			rider.x + game.dice.between(-0.6, 0.6),
+			rider.y + game.dice.between(0.4, 2.8)
+		],
+		by: [rider.vs * 0.76, game.dice.between(-2, 2), rider.vy * 0.7 + game.dice.between(0, 4)],
+		colour: oneOf(game, RED),
+		drag: 0,
+		falls: 0,
+		life: game.dice.between(0.25, 0.42),
+		long: game.dice.between(0.8, 2),
+		wide: 0.2
+	})
+}
+
+// A flower opens somewhere around, and stands there until the ride is past.
+export function bloomed(game: Game, rider: Rider, dt: number) {
+	if (game.dice.next() >= dt * 40) return
+	const s = rider.s + game.dice.between(10, 44)
+	const x = rider.x + game.dice.between(-6, 6)
+	const y = game.land.height(x, s)
+	const life = game.dice.between(1.2, 1.8)
+	const colour = oneOf(game, PETALS)
+	for (const side of [-0.35, 0, 0.35]) {
+		game.strokes.put({
+			at: [s, x + side, y + 1.1 - Math.abs(side) * 0.4],
+			by: [0, side, 0.5],
+			colour,
+			drag: 0,
+			falls: 0,
+			life,
+			long: 0.7,
+			wide: 0.24
 		})
 	}
 }

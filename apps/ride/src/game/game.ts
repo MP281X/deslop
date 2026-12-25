@@ -2,7 +2,7 @@
 import {Array, Equal, HashSet, MutableHashSet, Number, Option, pipe} from 'effect'
 
 import {Dice} from './dice.ts'
-import {bumped, landed, shattered, stomped} from './effects.ts'
+import {bumped, landed, shattered, stomped, tossed} from './effects.ts'
 import {Figure} from './figure.ts'
 import {Pilot} from './pilot.ts'
 import {Strokes} from './strokes.ts'
@@ -11,6 +11,7 @@ import type {Variant} from './variant.ts'
 import {Crowd} from '#giants/crowd.ts'
 import type {Giant} from '#giants/giant.ts'
 import {GIANTS} from '#giants/list.ts'
+import {NOTHING} from '#gifts/gift.ts'
 import type {Touch} from '#gifts/gift.ts'
 import {GIFTS} from '#gifts/list.ts'
 import {Ground} from '#land/ground.ts'
@@ -41,6 +42,9 @@ function some<Kind extends Variant>(list: readonly [Kind, ...Kind[]], ids: reado
 	const chosen = on(list, ids)
 	return Array.isReadonlyArrayNonEmpty(chosen) ? chosen : [list[0]]
 }
+
+// Metres before a giant within which nobody is thrown up by a gift.
+const CLEAR = 100
 
 export type Played = {readonly id: VariantId; readonly rule: Rule}
 
@@ -90,15 +94,14 @@ export abstract class Game {
 	}
 
 	private give() {
-		this.gifts = Array.flatMap(this.figures, carrier =>
-			pipe(
-				this.choice.gifts,
-				Array.get(carrier.place),
-				Option.flatMap(id => Array.findFirst(GIFTS, gift => gift.id === id)),
-				Option.map(gift => gift.give(carrier.rider, this)),
-				Option.toArray
-			)
-		)
+		this.gifts = Array.flatMap(this.figures, carrier => {
+			const given = Array.filter(GIFTS, gift => gift.id === this.choice.gifts[carrier.place])
+			carrier.wear(NOTHING.body, NOTHING.knack)
+			return Array.map(given, gift => {
+				carrier.wear(gift.body, gift.knack)
+				return gift.give(carrier, this)
+			})
+		})
 	}
 
 	// Rules and gifts remember nothing of the game before.
@@ -130,10 +133,20 @@ export abstract class Game {
 
 	// One step of any rider: what the sliders say, bent by the gifts.
 	ride(figure: Figure, dt: number) {
-		figure.rider.setFeel(this.choice.sliders)
-		for (const touch of this.gifts) touch(figure.rider, dt)
+		figure.begin(dt, this.choice.sliders)
+		for (const touch of this.gifts) touch(figure, dt)
+		if (figure.rider.tossed.up > 0) this.toss(figure)
 		figure.drive.step(dt)
 		if (figure.rider.landed > 0) this.lands(figure)
+	}
+
+	// Up into the air by a friend's gift: never past the heart just ahead, and the computer's rider who runs to catch somebody stays below.
+	private toss(figure: Figure) {
+		if (figure.under.until > this.time || this.giants.next(figure.rider.s - 7).s < figure.rider.s + CLEAR) return
+		figure.rider.nudge(Number.max(0, figure.rider.tossed.along - figure.rider.vs), 0, 0)
+		this.pilot.launch(figure.rider, figure.rider.tossed.up)
+		figure.somersault()
+		tossed(this, figure.rider)
 	}
 
 	protected lands(figure: Figure) {

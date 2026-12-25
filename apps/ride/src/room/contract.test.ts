@@ -3,7 +3,7 @@ import {assert, describe, it} from '@effect/vitest'
 import {Option} from 'effect'
 
 import {Agreed} from './agreed.ts'
-import {Change, NO_GIFT, News, TODAY, VariantId, changed} from './contract.ts'
+import {Change, News, TODAY, VariantId, changed} from './contract.ts'
 
 const ANTLERS = VariantId.make('antlers')
 const SPRING = VariantId.make('spring')
@@ -44,7 +44,8 @@ describe('what a game plays with', () => {
 
 	it('gives one rider a gift and nobody else', () => {
 		const spring = Change.cases.Gave.make({gift: SPRING, place: 2})
-		assert.deepStrictEqual(changed(TODAY, spring).gifts, [NO_GIFT, NO_GIFT, SPRING, NO_GIFT])
+		const [first = SPRING, second = SPRING, , last = SPRING] = TODAY.gifts
+		assert.deepStrictEqual(changed(TODAY, spring).gifts, [first, second, SPRING, last])
 	})
 
 	it('keeps a slider within its ends', () => {

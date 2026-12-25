@@ -45,7 +45,7 @@ export class Choice extends Schema.Class<Choice, {readonly brand: unique symbol}
 // The place without a gift.
 export const NO_GIFT = VariantId.make('none')
 export const TODAY = Choice.make({
-	gifts: Array.map(PLACES, () => NO_GIFT),
+	gifts: today('glide', 'hit', 'throw', 'pull'),
 	one: {look: VariantId.make('painted'), steering: VariantId.make('thumb')},
 	several: {giants: today('antlers'), land: today('hills'), together: today('throw')},
 	sliders: {
