@@ -1,4 +1,4 @@
-import {Effect, Function, Layer, Option, Stream} from 'effect'
+import {Effect, Function, Layer, Stream} from 'effect'
 
 import {Router} from 'effect/ui'
 
@@ -16,7 +16,7 @@ import {Stash} from '#home/web.ts'
 const layerDevice = Layer.succeed(Device, {
 	activation: Stream.map(Stream.fromEventListener(window, 'online'), Function.constUndefined),
 	discardShare: Function.constant(Effect.void),
-	drop: Option.some((available: boolean) => dropTarget('Drop a link to save', {available})),
+	drop: available => dropTarget('Drop a link to save', {available}),
 	settleShares: Effect.succeed([])
 })
 

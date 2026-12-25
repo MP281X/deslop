@@ -1,4 +1,4 @@
-import {Effect, Layer, Option, Schema} from 'effect'
+import {Effect, Layer, Option, Schema, Stream} from 'effect'
 
 import {Router} from 'effect/ui'
 
@@ -24,7 +24,7 @@ const layerDevice = Layer.succeed(Device, {
 	discardShare: Effect.fnUntraced(function* (id: ShareId) {
 		return yield* atDevice('The share could not be deleted.', () => StashNative.discardShare(id))
 	}),
-	drop: Option.none(),
+	drop: () => Stream.empty,
 	settleShares: Effect.flatMap(atDevice('Queued shares could not be sent.', StashNative.settleShares), reply =>
 		Effect.mapError(Schema.decodeUnknownEffect(Schema.Array(Refused))(reply), cause =>
 			NotesError.make({cause: Option.some(cause), message: 'Queued shares could not be read.'})

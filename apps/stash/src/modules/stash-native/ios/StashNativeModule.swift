@@ -64,11 +64,11 @@ enum Thumbnails {
   }
 
   // A picture for the viewer, decoded away from the screen's own thread.
-  static func image(_ key: String) async -> UIImage? {
-    guard let data = try? await data(key) else { return nil }
+  static func image(_ address: String, longest: Int = viewer, rest: Duration = .zero) async -> UIImage? {
+    guard let data = try? await data(address, rest: rest) else { return nil }
     return await Task.detached(priority: .userInitiated) {
       let options = [kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceCreateThumbnailWithTransform: true,
-        kCGImageSourceShouldCacheImmediately: true, kCGImageSourceThumbnailMaxPixelSize: viewer] as CFDictionary
+        kCGImageSourceShouldCacheImmediately: true, kCGImageSourceThumbnailMaxPixelSize: longest] as CFDictionary
       return CGImageSourceCreateWithData(data as CFData, nil).flatMap { CGImageSourceCreateThumbnailAtIndex($0, 0, options) }.map { UIImage(cgImage: $0) }
     }.value
   }
@@ -114,7 +114,7 @@ private actor PendingShares {
         continue
       }
       let recorded = try? JSONDecoder().decode(ShareAnswer.self, from: Data(contentsOf: ShareAnswer.file(for: body)))
-      let answer: ShareAnswer
+      let answer: ShareAnswer?
       if let recorded, recorded.accepted || recorded.final {
         answer = recorded
       } else {
@@ -123,19 +123,12 @@ private actor PendingShares {
           refused.append(Self.waiting(body, sending: true))
           continue
         }
-        do {
-          answer = try await Self.send(body, route: route, store: store)
-        } catch {
-          refused.append(Self.waiting(body))
-          continue
-        }
+        answer = try? await Self.send(body, route: route, store: store)
       }
-      if answer.accepted {
+      if answer?.accepted == true {
         Self.remove(body)
-      } else if answer.final {
-        refused.append(Self.waiting(body, refusal: answer.message))
       } else {
-        refused.append(Self.waiting(body))
+        refused.append(Self.waiting(body, refusal: answer.flatMap { $0.final ? $0.refusal : nil }))
       }
     }
     // One the person deleted while another was being sent is not listed again.
@@ -188,10 +181,7 @@ private actor PendingShares {
     let queued = (try? body.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate ?? Date()
     var share = ["id": body.deletingPathExtension().lastPathComponent, "queuedAt": queued.ISO8601Format(), "text": text]
     if sending { share["sending"] = "true" }
-    if let refusal {
-      let reason = refusal.trimmingCharacters(in: .whitespacesAndNewlines)
-      share["refusal"] = reason.isEmpty ? "Stash refused it." : reason
-    }
+    share["refusal"] = refusal
     return share
   }
 

@@ -84,7 +84,7 @@ it.layer(
 			// A delete names the key, so one saved since stays.
 			yield* paste('sk-ant-second-00000002222')
 			yield* Effect.flip(
-				wall.act(OWNER, {action: TileActionId.make(saved.id), pasted: Option.none(), tile: keyTile('anthropic')})
+				wall.act(OWNER, {action: TileActionId.make(saved.keyId), pasted: Option.none(), tile: keyTile('anthropic')})
 			)
 			assert.strictEqual((yield* ai.keys(OWNER)).length, 1)
 

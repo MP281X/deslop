@@ -1,4 +1,4 @@
-import {Array, Clock, Duration, Effect, Layer, Option, Schema, pipe} from 'effect'
+import {Array, Clock, Duration, Effect, Layer, Option, Schema, Struct, pipe} from 'effect'
 
 import {SqlClient, SqlSchema} from 'effect/sql'
 
@@ -72,7 +72,7 @@ export function gatewayNotices(state: {
 					path: Option.some(Tile.address(session.id)),
 					thread: 'sessions',
 					title: `New sign-in on ${Array.join(
-						[browserOf(session.browser), ...Option.toArray(deviceOf(session.browser))],
+						[browserOf(session.browser), ...Option.toArray(Option.map(deviceOf(session.browser), Struct.get('name')))],
 						', '
 					)}`
 				})

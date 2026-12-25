@@ -10,10 +10,13 @@ import {Array, ByteSize, Cause, Console, Effect, Option, Record, Schema, String,
 import {SculptError} from './clay.ts'
 import {SCULPTURES} from './list.ts'
 
+import {CORNERS, TRIANGLES, packed} from '#rig/pack.ts'
+
 const ContainerHeader = Schema.fromJsonString(
 	Schema.Record(
 		Schema.String,
 		Schema.Struct({
+			bones: Schema.OptionFromOptionalKey(Schema.Array(Schema.Finite)),
 			centres: Schema.OptionFromOptionalKey(Schema.Array(Schema.Finite)),
 			i: Schema.Finite,
 			k: Schema.Finite,
@@ -52,18 +55,19 @@ Effect.runSync(
 						entry =>
 							Effect.gen(function* () {
 								const shape = entry[1]()
-								const packed = yield* shape.bytes()
+								const bytes = yield* shape.bytes()
 								yield* Console.log(
-									`${String.padEnd(entry[0], 8, ' ')} ${packed.v.length / 16} corners ${packed.count / 3} triangles`
+									`${String.padEnd(entry[0], 8, ' ')} ${bytes.v.length / 16} corners ${bytes.count / 3} triangles`
 								)
 								return {
+									bones: shape.bones,
 									centres: shape.centres,
-									count: packed.count,
-									i: packed.i,
-									k: packed.k,
+									count: bytes.count,
+									i: packed(bytes.i, TRIANGLES),
+									k: bytes.k,
 									name: entry[0],
-									skin: packed.skin,
-									v: packed.v
+									skin: bytes.skin,
+									v: packed(bytes.v, CORNERS)
 								}
 							}),
 						{concurrency: 1}
@@ -76,6 +80,7 @@ Effect.runSync(
 							{
 								blobs: [item.v, item.i, pad],
 								header: {
+									bones: item.bones,
 									centres: item.centres,
 									i: cursor + item.v.length,
 									k: item.k,

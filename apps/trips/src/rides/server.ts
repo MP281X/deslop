@@ -10,7 +10,6 @@ import {
 	Predicate,
 	Record,
 	Redacted,
-	Result,
 	Schema,
 	Stream,
 	String,
@@ -26,6 +25,7 @@ import type {SqlError} from 'effect/sql'
 import {SqlClient, SqlModel, SqlSchema} from 'effect/sql'
 
 import {layerMigrations} from '@deslop/runtime/server/migrations'
+import {sharedRead} from '@deslop/runtime/server/shared-read'
 import type {UserId} from '@deslop/runtime/shared/auth'
 import {fetchDecoded, okJson, retryRead} from '@deslop/runtime/shared/fetch'
 import {keyedLock} from '@deslop/runtime/shared/keyed-lock'
@@ -67,13 +67,9 @@ export class Places extends Context.Service<Places>()('@deslop/trips/rides/serve
 				Effect.map(
 					flow(
 						Record.values,
-						Array.filterMap(entry =>
-							Option.match(Schema.decodeUnknownOption(Airport)(entry), {
-								onNone: () => Result.failVoid,
-								onSome: airport => Result.succeed([airport.iata, airport] as const)
-							})
-						),
-						Record.fromEntries
+						Array.map(entry => Schema.decodeUnknownOption(Airport)(entry)),
+						Array.getSomes,
+						Record.fromIterableBy(Struct.get('iata'))
 					)
 				)
 			),
@@ -168,7 +164,7 @@ export class Rides extends Context.Service<Rides>()('@deslop/trips/rides/server/
 			.pipe(
 				Stream.mapError(asStorageRidesError),
 				Stream.withSpan('Rides.watch', {attributes: {'rpc.stream': true}}),
-				Stream.share({capacity: 1, replay: 1, strategy: 'sliding'})
+				sharedRead
 			)
 
 		// Every segment merges into the rides as they are inside the caller's write transaction, so two saves never lose each other's merge; a ride rebooked onto another goes.

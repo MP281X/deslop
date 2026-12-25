@@ -62,13 +62,11 @@ body,
 .portfolio-shell:not(:empty) {
 	display: flex;
 	height: 100dvh;
-	flex-direction: column;
 	overflow: clip;
 	padding: env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area-inset-left);
 }
 .portfolio-shell main {
 	flex: 1;
-	min-height: 0;
 	overflow-y: auto;
 	@media screen {
 		&.portfolio-page {
@@ -92,6 +90,7 @@ body,
 		--line: light-dark(#e6e4de, #262523);
 	}
 	.portfolio-page {
+		--home: env(safe-area-inset-bottom);
 		--rule: light-dark(rgb(0 0 0 / 3%), rgb(255 255 255 / 3%));
 		color: var(--ink);
 		background-color: var(--panel);
@@ -104,15 +103,13 @@ body,
 	}
 }
 .portfolio-column {
-	--edge-gap: 1.5rem;
-	--visitor-bar: calc(2.75rem + 1px);
 	position: relative;
 	z-index: 10;
 	display: flex;
 	flex-direction: column;
 	align-items: center;
 	gap: 0.75rem;
-	padding: var(--edge-gap) 0.75rem calc(var(--edge-gap) + var(--visitor-bar) + env(safe-area-inset-bottom));
+	padding: 1.5rem 0.75rem calc(4.25rem + 1px + var(--home));
 	font-size: 0.875rem;
 	line-height: 1.25rem;
 	& > :is(header, section) {
@@ -124,19 +121,15 @@ body,
 		border: 1px solid var(--line);
 		user-select: text;
 		background: color-mix(in srgb, var(--panel) 66%, transparent);
-		-webkit-backdrop-filter: blur(28px) saturate(2.2);
 		backdrop-filter: blur(28px) saturate(2.2);
 	}
 	& > header {
 		gap: 0.5rem;
 		padding-block: 1rem 0.5rem;
-		& > p {
+		& > p:nth-of-type(2) {
+			color: var(--fg);
 			font-size: 1rem;
 			line-height: 1.5;
-		}
-		& > p.portfolio-title {
-			font-size: inherit;
-			line-height: inherit;
 		}
 	}
 	& section > h2 {
@@ -167,8 +160,8 @@ body,
 		color: var(--accent);
 		font-weight: 500;
 	}
-	& header > p,
-	& li {
+	& li,
+	& article p {
 		color: var(--fg);
 	}
 	& header > p:last-of-type,
@@ -180,7 +173,6 @@ body,
 	}
 	& .portfolio-period {
 		font-family: var(--font-mono);
-		font-variant-numeric: tabular-nums;
 	}
 	& section > :is(div, ul) {
 		display: flex;
@@ -210,17 +202,30 @@ body,
 	border-top: 1px solid var(--line);
 }
 .portfolio-column article {
-	display: flex;
-	flex-direction: column;
-	gap: 0.5rem;
 	padding-block: 0.75rem 1rem;
+	&,
 	& > div {
 		display: flex;
 		flex-direction: column;
 		gap: 0.5rem;
-		& > p:not(.portfolio-period) {
-			color: var(--fg);
-		}
+	}
+	& ul {
+		display: flex;
+		flex-direction: column;
+		gap: 0.25rem;
+	}
+	& li {
+		display: flex;
+		gap: 0.5rem;
+	}
+	& li::before {
+		content: '';
+		flex: none;
+		width: 0.25rem;
+		height: 0.25rem;
+		margin-top: 0.5rem;
+		border-radius: 50%;
+		background: var(--muted);
 	}
 }
 .portfolio-source {
@@ -234,35 +239,13 @@ body,
 .portfolio-skill {
 	flex-direction: column;
 	gap: 0.25rem;
-}
-.portfolio-job {
-	& ul {
+	& h3 {
 		display: flex;
-		flex-direction: column;
-		gap: 0.25rem;
-	}
-	& li {
-		display: flex;
+		align-items: center;
 		gap: 0.5rem;
-		align-items: flex-start;
-	}
-	& li::before {
-		content: '';
+		width: 10rem;
 		flex: none;
-		width: 0.25rem;
-		height: 0.25rem;
-		margin-top: 0.5rem;
-		border-radius: 50%;
-		background: var(--muted);
 	}
-}
-
-.portfolio-skill h3 {
-	display: flex;
-	align-items: center;
-	gap: 0.5rem;
-	width: 10rem;
-	flex: none;
 }
 
 .portfolio-education {
@@ -286,7 +269,7 @@ body,
 	inset: auto 0 0;
 	z-index: 50;
 	pointer-events: none;
-	padding: 0 env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+	padding: 0 env(safe-area-inset-right) var(--home) env(safe-area-inset-left);
 	border-top: 1px solid var(--line);
 	background: color-mix(in srgb, var(--panel) 95%, transparent);
 	backdrop-filter: blur(8px);
@@ -303,9 +286,6 @@ body,
 		padding-inline: 0.75rem;
 	}
 }
-.portfolio-legal {
-	white-space: nowrap;
-}
 .portfolio-presence {
 	position: relative;
 	pointer-events: auto;
@@ -321,7 +301,6 @@ body,
 		cursor: pointer;
 		& span {
 			font-family: var(--font-mono);
-			font-variant-numeric: tabular-nums;
 			color: var(--ink);
 		}
 		&::before {
@@ -359,13 +338,11 @@ body,
 	}
 }
 .portfolio-name {
-	display: inline-flex;
 	font: 0.75rem/1 var(--font-mono);
 }
 /* A visitor's arrow in their colour, outlined in the page's so it reads over any text. */
 .portfolio-arrow {
 	display: flex;
-	flex: none;
 	color: var(--cursor-color);
 	filter: drop-shadow(0 0 1px var(--panel)) drop-shadow(0 0 1px var(--panel));
 }
@@ -414,11 +391,8 @@ body,
 	.portfolio-shell:not(:empty) {
 		height: 100lvh;
 	}
-	.portfolio-column {
-		padding-bottom: calc(var(--edge-gap) + var(--visitor-bar) + max(env(safe-area-inset-bottom), 1.25rem));
-	}
-	.portfolio-page footer {
-		padding-bottom: max(env(safe-area-inset-bottom), 1.25rem);
+	.portfolio-page {
+		--home: max(env(safe-area-inset-bottom), 1.25rem);
 	}
 }
 .portfolio-stage {
@@ -563,7 +537,6 @@ body,
 	.portfolio-column > :is(header, section),
 	.portfolio-page footer {
 		background: var(--panel);
-		-webkit-backdrop-filter: none;
 		backdrop-filter: none;
 	}
 }

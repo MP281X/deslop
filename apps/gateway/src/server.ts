@@ -2,8 +2,6 @@ import {NodeHttpClient} from '@effect/platform-node'
 
 import {Effect, Layer, Option, Redacted, Schema, Stream} from 'effect'
 
-import {FetchHttpClient} from 'effect/http'
-
 import {Auth, identifyRequestOf} from '@deslop/runtime/server/auth'
 import {runApp} from '@deslop/runtime/server/cli'
 import {layerRpc} from '@deslop/runtime/server/http'
@@ -47,9 +45,7 @@ const signIns = Layer.unwrap(
 const handlers = WallRpcs.toLayer(
 	Effect.map(GatewayWall, wall =>
 		WallRpcs.of({
-			'wall.act': Effect.fnUntraced(function* (input) {
-				yield* wall.act((yield* CurrentUser).id, input)
-			}),
+			'wall.act': input => Effect.flatMap(CurrentUser, user => wall.act(user.id, input)),
 			'wall.watch': (_, options) =>
 				Stream.unwrap(
 					Effect.map(CurrentUser, user =>
@@ -82,10 +78,7 @@ runApp({
 				toolkit: gatewayTools
 			})
 		),
-		Layer.provideMerge(
-			GatewayWall.layer,
-			Layer.mergeAll(Layer.provide(AiProxy.layer, FetchHttpClient.layer), layerIdentity)
-		)
+		Layer.provideMerge(GatewayWall.layer, Layer.mergeAll(AiProxy.layer, layerIdentity))
 	),
 	settings: {
 		GITHUB_ADMINS: {description: 'The id of the one GitHub account let in', flag: 'admins', schema: AllowedAccount},

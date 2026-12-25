@@ -16,14 +16,14 @@ import {bundleIds} from '@deslop/runtime/shared/bundle-id'
 
 import {SignIns, loginCookie} from './server.ts'
 
-import {AppSignIn} from '#github/contract.ts'
+import {SignInApp} from '#github/contract.ts'
 import {authResponse} from '#identity/handlers.ts'
 
 const COOKIE = {httpOnly: true, path: '/', sameSite: 'lax', secure: true} as const
 
 const association = {
 	webcredentials: {
-		apps: Array.flatMap(AppSignIn.fields.app.literals, app => {
+		apps: Array.flatMap(SignInApp.literals, app => {
 			const ids = bundleIds(app)
 			return Array.map([ids.release, ids.dev], id => `99K7MQUK7F.${id}`)
 		})
@@ -35,6 +35,10 @@ export const signInsHttp = layerHttp(
 		const signIns = yield* SignIns
 		const origins = yield* Origins
 		const signed = signedCookie(origins.app.origin)
+		const asked = Effect.map(HttpServerRequest.HttpServerRequest, request => ({
+			headers: request.headers,
+			query: new URL(request.url, origins.app.origin).searchParams
+		}))
 		const home = HttpServerResponse.redirect(origins.app.origin, {status: 303})
 		const sessionCookie = {...COOKIE, domain: parentDomain(origins.app.origin), maxAge: '365 days' as const}
 		return [
@@ -48,9 +52,7 @@ export const signInsHttp = layerHttp(
 				'/sign-in',
 				authResponse(
 					Effect.gen(function* () {
-						const started = yield* signIns.start(
-							new URL((yield* HttpServerRequest.HttpServerRequest).url, origins.app.origin).searchParams
-						)
+						const started = yield* signIns.start((yield* asked).query)
 						return HttpServerResponse.setCookieUnsafe(
 							HttpServerResponse.redirect(started.url),
 							loginCookie(started.state),
@@ -65,10 +67,8 @@ export const signInsHttp = layerHttp(
 				'/auth/github/callback',
 				authResponse(
 					Effect.gen(function* () {
-						const request = yield* HttpServerRequest.HttpServerRequest
-						const finished = yield* Effect.option(
-							signIns.finish(new URL(request.url, origins.app.origin).searchParams, request.headers)
-						)
+						const request = yield* asked
+						const finished = yield* Effect.option(signIns.finish(request.query, request.headers))
 						// Opened again, or in another browser: the page says who is signed in, and its address holds nothing.
 						if (Option.isNone(finished)) return home
 						const response = HttpServerResponse.expireCookieUnsafe(
@@ -91,9 +91,7 @@ export const signInsHttp = layerHttp(
 				'/signed-in/:app',
 				authResponse(
 					Effect.gen(function* () {
-						yield* signIns.spend(
-							new URL((yield* HttpServerRequest.HttpServerRequest).url, origins.app.origin).searchParams
-						)
+						yield* signIns.spend((yield* asked).query)
 						return home
 					})
 				)
@@ -103,8 +101,8 @@ export const signInsHttp = layerHttp(
 				'/sign-out',
 				authResponse(
 					Effect.gen(function* () {
-						const request = yield* HttpServerRequest.HttpServerRequest
-						const next = yield* signIns.signOut(new URL(request.url, origins.app.origin).searchParams, request.headers)
+						const request = yield* asked
+						const next = yield* signIns.signOut(request.query, request.headers)
 						return HttpServerResponse.redirect(next, {status: 303}).pipe(
 							HttpServerResponse.expireCookieUnsafe(SESSION_COOKIE, sessionCookie),
 							HttpServerResponse.expireCookieUnsafe(SIGNED_IN_COOKIE, signed),

@@ -114,7 +114,6 @@ export const chapterSnapshot = Effect.gen(function* () {
 			)
 		},
 		remembered,
-		shell,
 		// Cache first: the saved copy shows until the live read has a value, and stays readable offline.
 		withCopy<A, E>(live: Atom.Atom<AsyncResult.AsyncResult<A, E>>, select: (saved: SavedChapters) => Option.Option<A>) {
 			return Atom.readable(

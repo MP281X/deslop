@@ -1,4 +1,4 @@
-// Today's giant: a cloak, wide antlers and a glowing heart.
+// The first giant: a cloak, wide antlers and a glowing heart.
 import {Array, Number} from 'effect'
 
 import {Giant} from './giant.ts'
@@ -6,9 +6,9 @@ import type {Body, GiantKind} from './giant.ts'
 
 import type {Rider} from '#game/rider.ts'
 import {colours} from '#rig/colours.ts'
-import {GIANT_POSES, blend, giantFrames} from '#rig/poses.ts'
+import {GIANT_BONES, GIANT_POSES, blend, giantFrames} from '#rig/poses.ts'
 import type {GiantPose} from '#rig/poses.ts'
-import {back, clamp} from '#rig/space.ts'
+import {back, clamp, normal, sub} from '#rig/space.ts'
 import {VariantId} from '#room/contract.ts'
 
 const SHARED = '#efe6d4 #ff4326 #17141f #ffd98a #ff7a3c'
@@ -23,10 +23,31 @@ const CLOAKS = [
 const BODY: Body = {
 	colours: n => CLOAKS[n % 3] ?? colours(SHARED),
 	figure: 'antlers',
+	// Straight out of the heart, with some of your speed.
+	fling: (from, loose) => {
+		const [x, y] = loose.at
+		const away = sub(from, [clamp(x, -0.2, 0.2), clamp(y, 0.75, 1.2), 0.4])
+		const long = Math.hypot(...away)
+		const out = normal([away[0], away[1], away[2] * 0.6])
+		const force = (40 * loose.size ** 0.5 * clamp(loose.speed / 58, 0.8, 1.5)) / (0.6 + long)
+		return {
+			by: [
+				loose.vs * (0.16 + 0.24 / (0.7 + long)) - out[2] * force * 0.4 + loose.chance(1) * 9,
+				out[0] * force + loose.chance(2) * 9,
+				out[1] * force * 0.8 + 15 + loose.chance(3) * 12
+			],
+			drag: 0,
+			falls: 30,
+			spin: [loose.chance(4) * 5 - 2, loose.chance(5) * 4, loose.chance(6) * 5],
+			wait: Number.max(0, long - 0.25) * 0.16
+		}
+	},
+	haze: 1,
 	pieces: 'rubble',
 	rest: Array.map(giantFrames(GIANT_POSES.rest), back),
-	shape: 'giant',
-	size: 25.5
+	shape: 'whole',
+	size: 25.5,
+	whole: [GIANT_BONES.head]
 }
 
 // No two in a row stand the same: the other arm up, or both wide.

@@ -17,8 +17,8 @@ import {Organizer} from '#tags/server.ts'
 const FIRST = NoteId.make('00000000-0000-4000-8000-000000000001')
 const SECOND = NoteId.make('00000000-0000-4000-8000-000000000002')
 const TAG = TagName.make('interface')
-// A tag whose page the organizer always fails, written before the other.
-const BROKEN = TagName.make('growth')
+// A tag no answer defined, whose page the organizer always fails, written before the other.
+const BROKEN = TagName.make('fishing')
 
 // The page the organizer answers first, then always: the same rule under another heading, citing a second note.
 const LAID_OUT = [Rule.make({heading: 'Layout', notes: [FIRST], rule: 'Align to a grid'})]
@@ -111,6 +111,7 @@ it.layer(fixture)(test =>
 			yield* read(FIRST, BROKEN)
 			yield* read(SECOND)
 			yield* pageWhere(String.includes('Align to a grid'))
+			assert.strictEqual(yield* (yield* Pages).markdown(BROKEN), '# fishing\n\nNo rules yet.')
 		})
 	)
 )

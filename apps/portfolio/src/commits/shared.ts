@@ -6,7 +6,6 @@ import {ageOf} from '@deslop/components/format'
 const STRENGTHS: readonly number[] = [0.75, 0.55, 0.4, 0.35, 0.3]
 
 // The apps whose work the page shows, by their public names.
-export type CommitApp = typeof CommitApp.Type
 export const CommitApp = Schema.Literals(['Deploy', 'OPM', 'Scope', 'Stash', 'Trips'])
 
 // When an app last changed, and nothing else of the commit: its message, author and hash stay on GitHub.

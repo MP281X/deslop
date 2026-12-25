@@ -48,10 +48,14 @@ export function chapterSources(provider: Effect.Success<typeof makeProviderRead>
 				title: ''
 			})
 		}),
-		indexed: Effect.fnUntraced(function* (saved: readonly ChapterIdentity[], now: DateTime.Utc) {
+		indexed: Effect.fnUntraced(function* (
+			series: readonly Series[],
+			saved: readonly ChapterIdentity[],
+			now: DateTime.Utc
+		) {
 			return Array.flatten(
 				yield* Effect.forEach(
-					Series.literals,
+					series,
 					kind =>
 						provider
 							.read(

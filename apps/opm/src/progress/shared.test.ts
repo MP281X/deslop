@@ -139,15 +139,16 @@ it.layer(layer)(test => {
 	)
 
 	test.effect(
-		'takes the first page of a chapter never read, and none past its last',
+		'takes the first page of a chapter never read, and its last for a place on a page that a repair left out',
 		Effect.fnUntraced(function* () {
 			const server = yield* serverAt(Option.none())
 			assert.isTrue(yield* (yield* deviceWith(read(HashMap.empty(), HashMap.empty(), [0]), server.write)).send)
 			assert.deepStrictEqual(yield* server.reading, at(0, {done: false}))
 			const beyond = ReadingSave.make(
-				Struct.assign(point(at(6, {done: false}), 200), {over: [readTime(yield* server.places, key)]})
+				Struct.assign(point(at(6, {done: true}), 200), {over: [readTime(yield* server.places, key)]})
 			)
-			assert.isFalse(yield* server.write(beyond))
+			assert.isTrue(yield* server.write(beyond))
+			assert.deepStrictEqual(yield* server.reading, at(5, {done: true}))
 		})
 	)
 

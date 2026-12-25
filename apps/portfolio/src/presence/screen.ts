@@ -1,10 +1,10 @@
 import {
 	Array,
-	Cause,
 	Clock,
 	Deferred,
 	Duration,
 	Effect,
+	Equal,
 	Filter,
 	Function,
 	Option,
@@ -18,7 +18,6 @@ import {
 } from 'effect'
 
 import {AsyncResult, Atom, AtomRegistry, AtomRpc} from 'effect/reactivity'
-import {RpcClientError} from 'effect/rpc'
 import {Subscription, UiSchema} from 'effect/ui'
 
 import {keepValueThroughOutages} from '@deslop/runtime/client/live-stream'
@@ -26,7 +25,7 @@ import {RpcStream} from '@deslop/runtime/shared/rpc'
 import {layerPageProtocol} from '@deslop/runtime/web/client'
 
 import type {Page, Scene} from './contract.ts'
-import {PREFERRED, Color, JoinVisitor, MoveVisitor, PresenceError, PresenceRpcs, Visitor} from './contract.ts'
+import {PREFERRED, Color, JoinVisitor, MoveVisitor, PresenceRpcs, Visitor} from './contract.ts'
 import {Drawing, Viewport, appendTrails, frame} from './shared.ts'
 
 import {CommitTrail} from '#commits/shared.ts'
@@ -112,6 +111,9 @@ const sceneAtom = Atom.keepAlive(
 	)
 )
 
+// The room while it answers.
+const roomAtom = Atom.map(sceneAtom, read => (AsyncResult.isSuccess(read) ? Option.some(read.value) : Option.none()))
+
 // Roster updates ignore pointer coordinates.
 class Person extends Schema.Class<Person, {readonly brand: unique symbol}>('portfolio/Person')(
 	Struct.pick(Visitor.fields, ['color', 'id', 'name'])
@@ -122,10 +124,6 @@ class Person extends Schema.Class<Person, {readonly brand: unique symbol}>('port
 		)
 	}
 }
-export const RosterRead = AsyncResult.Schema({
-	error: Schema.Union([PresenceError, RpcClientError.RpcClientError, Schema.declare(Cause.isNoSuchElementError)]),
-	success: Schema.Array(Person)
-})
 
 // The visitor's own colour, the newest commits, who is looking, where the other cursors are, and the viewport they are drawn in.
 export type PresenceModel = typeof PresenceModel.Type
@@ -133,7 +131,7 @@ export type PresenceModel = typeof PresenceModel.Type
 export const PresenceModel = Schema.Struct({
 	color: Color,
 	commits: Schema.Array(CommitTrail),
-	roster: RosterRead,
+	roster: Schema.Option(Schema.Array(Person)),
 	scene: Schema.Option(Drawing)
 })
 
@@ -141,7 +139,7 @@ type PresenceMessage = typeof PresenceMessage.Type
 export const PresenceMessage = UiSchema.TaggedEnum({
 	ColorChanged: {color: Color},
 	CommitsChanged: {commits: Schema.Array(CommitTrail)},
-	RosterChanged: {roster: RosterRead},
+	RosterChanged: {roster: Schema.Option(Schema.Array(Person))},
 	SceneChanged: {scene: Schema.Option(Drawing)}
 })
 
@@ -155,7 +153,7 @@ export type PresenceHost = {
 }
 
 export function initialPresence(): PresenceModel {
-	return {color: PREFERRED[0], commits: [], roster: AsyncResult.initial(), scene: Option.none()}
+	return {color: PREFERRED[0], commits: [], roster: Option.none(), scene: Option.none()}
 }
 
 // Sample the local pointer and the room together. A pause drops every pass and stops the clock without leaving the room.
@@ -164,12 +162,10 @@ export function drawings(motion: Stream.Stream<boolean>, frames: Stream.Stream<R
 		frames,
 		() => Option.none<{points: ReturnType<typeof frame>['points']; scene: Drawing}>(),
 		(previous, next) => {
-			const last = Option.getOrUndefined(
-				Option.filter(
-					previous,
-					prior =>
-						prior.scene.viewport.width === next.viewport.width && prior.scene.viewport.height === next.viewport.height
-				)
+			const last = pipe(
+				previous,
+				Option.filter(prior => Equal.equals(prior.scene.viewport, next.viewport)),
+				Option.getOrUndefined
 			)
 			const trails = appendTrails(last?.scene.trails ?? [], last?.points ?? [], next.points, next.viewport, next.at)
 			const scene = Drawing.make({trails, viewport: next.viewport, visitors: next.visitors})
@@ -177,7 +173,7 @@ export function drawings(motion: Stream.Stream<boolean>, frames: Stream.Stream<R
 		}
 	).pipe(
 		// A still room draws nothing new, so the page rests until a cursor moves or a trail has faded.
-		Stream.changesWith(Drawing.isStill),
+		Stream.changes,
 		Stream.map(Option.some)
 	)
 	return motion.pipe(
@@ -208,39 +204,37 @@ export function presenceSubscriptions(host: PresenceHost) {
 				Effect.map(AtomRegistry.AtomRegistry, registry =>
 					Stream.mergeAll<PresenceMessage, never, never>(
 						[
-							AtomRegistry.toStream(registry, sceneAtom).pipe(
+							AtomRegistry.toStream(registry, roomAtom).pipe(
 								// A visitor who left and came back keeps their id but maybe not their colour. Skip the room’s 20 Hz position updates before allocating rows.
 								Stream.changesWith(
-									(a, b) =>
-										AsyncResult.isSuccess(a) &&
-										AsyncResult.isSuccess(b) &&
-										a.value.own === b.value.own &&
-										a.value.visitors.length === b.value.visitors.length &&
-										Array.every(a.value.visitors, (visitor, index) => {
-											const next = b.value.visitors[index]
-											return visitor.id === next?.id && visitor.color === next.color
-										})
+									Option.makeEquivalence(
+										(a: Scene, b: Scene) =>
+											a.own === b.own &&
+											Array.makeEquivalence<Visitor>((one, other) => one.id === other.id && one.color === other.color)(
+												a.visitors,
+												b.visitors
+											)
+									)
 								),
-								Stream.map(read => AsyncResult.map(read, Person.roster)),
+								Stream.map(Option.map(Person.roster)),
 								Stream.map(roster => PresenceMessage.RosterChanged({roster}))
 							),
 							Stream.map(
 								drawings(
 									host.motion,
-									AtomRegistry.toStream(registry, sceneAtom).pipe(
+									AtomRegistry.toStream(registry, roomAtom).pipe(
 										Stream.merge(AtomRegistry.toStream(registry, contactAtom)),
 										Stream.merge(host.resizes),
 										drawingTimes,
-										Stream.map(at => {
-											const room = registry.get(sceneAtom)
-											return frame(
-												AsyncResult.isSuccess(room) ? Option.some(room.value) : Option.none(),
+										Stream.map(at =>
+											frame(
+												registry.get(roomAtom),
 												registry.get(contactAtom),
 												registry.get(ownColorAtom),
 												at,
 												Viewport.make(host.viewport())
 											)
-										})
+										)
 									)
 								),
 								scene => PresenceMessage.SceneChanged({scene})

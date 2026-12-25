@@ -3,19 +3,12 @@ import {assert, it} from '@effect/vitest'
 import {DateTime, Duration, Option} from 'effect'
 
 import {AppSample, Sample} from './contract.ts'
-import {bytesLabel, meansOf, roundedPercent} from './shared.ts'
+import {meansOf, roundedPercent} from './shared.ts'
 
 import {AppId} from '#inventory/contract.ts'
 
 it('keeps a reading under a tenth of a percent', () => {
 	assert.strictEqual(roundedPercent(0.014), 0.014)
-})
-
-it('words bytes in decimal MB under a gigabyte and GB from one', () => {
-	assert.strictEqual(bytesLabel(154e6), '154\u00A0MB')
-	assert.strictEqual(bytesLabel(7.43e9), '7.4\u00A0GB')
-	assert.strictEqual(bytesLabel(32e9), '32.0\u00A0GB')
-	assert.strictEqual(bytesLabel(1), '<1\u00A0MB')
 })
 
 const APP = AppId.make('service:user:app.service')

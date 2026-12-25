@@ -68,6 +68,7 @@ export class TripsReads extends Context.Service<TripsReads>()('@deslop/trips/boa
 
 		const ownerAtom = Atom.map(shell.account, result => Option.map(AsyncResult.value(result), Struct.get('id')))
 		const live = shell.stream(Client, call => call('rides.watch', undefined))
+		yield* shell.connect(Client)
 		// The whole board, tickets included, so a pass opens with no connection.
 		const saved = yield* deviceView(shell, Board, TripsRoute, read => read(live))
 

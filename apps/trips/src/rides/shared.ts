@@ -20,6 +20,11 @@ export function cancelledOf(ride: Ride) {
 	return !isBooked(ride.reservation) || Option.exists(ride.live, live => live.state === 'cancelled')
 }
 
+// Whether its operator saw it land, or get in.
+export function landed(ride: Ride) {
+	return Option.exists(ride.live, live => live.state === 'arrived' || live.state === 'landed')
+}
+
 export function labelled(label: string, value: Option.Option<string>) {
 	return Option.map(value, found => `${label} ${found}`)
 }
@@ -87,6 +92,13 @@ export function arrivalClockOf(ride: Ride) {
 
 // Soonest first, live delays included.
 export const byDeparture = Order.mapInput(DateTime.Order, departureOf)
+
+// By the booked departure, then id, so two at one minute always stand the same way round.
+export const byBooked = pipe(
+	DateTime.Order,
+	Order.mapInput((ride: Ride) => ride.departs),
+	Order.combine(Order.mapInput(Order.String, ride => ride.id))
+)
 
 // Where a leg is boarded once posted: a flight's gate, a train's platform.
 export function postOf(ride: Ride) {
@@ -168,11 +180,8 @@ function trackingEnded(ride: Ride, now: DateTime.Utc) {
 function lastReported(ride: Ride) {
 	return (
 		cancelledOf(ride) ||
-		Option.exists(
-			ride.live,
-			live =>
-				live.state === 'landed' || live.state === 'arrived' || (live.state === 'diverted' && ride.mode !== 'train')
-		)
+		landed(ride) ||
+		(ride.mode !== 'train' && Option.exists(ride.live, live => live.state === 'diverted'))
 	)
 }
 
@@ -285,22 +294,11 @@ export function gateAt(ride: Ride, now: DateTime.Utc) {
 
 // Landed counts as arrived on the phone, the island and the server alike. One still to leave has not, however long ago it was due. One nobody saw land arrives when it is let go; until then a report that has it flying wins over an estimate that passed.
 export function arrived(ride: Ride, now: DateTime.Utc) {
-	if (Option.exists(ride.live, live => live.state === 'arrived' || live.state === 'landed')) return true
+	if (landed(ride)) return true
 	if (DateTime.isLessThan(now, departureOf(ride))) return false
 	if (trackingEnded(ride, now)) return true
 	if (knownAirborne(ride)) return false
 	return Option.isNone(reported(ride, now)) && DateTime.isGreaterThanOrEqualTo(now, arrivalOf(ride))
-}
-
-// The gate last reported and when it was checked, for a leg still to board whose gate is no longer current or whose board is saved or kept through an outage. Expiry still withdraws the current gate, and a report that dropped the gate leaves nothing to show.
-export function lastKnownGate(ride: Ride, now: DateTime.Utc, options: {readonly current?: boolean}) {
-	const gate = gateAt(ride, now)
-	if (ride.mode === 'bus' || cancelledOf(ride) || arrived(ride, now)) return Option.none()
-	if (options.current !== false && !gate.stale) return Option.none()
-	return Option.map(Option.all({checked: gate.checkedAt, value: gate.lastKnown}), found => ({
-		checked: clockIn(found.checked, ride.from.timeZone),
-		value: found.value
-	}))
 }
 
 // A ticket without a live arrival retains the booked/estimated cutover, or the two hours after it when the provider saw it take off.
@@ -313,18 +311,16 @@ export function afterArrival(ride: Ride, now: DateTime.Utc) {
 
 export function mapsLink(place: Place) {
 	const target = Option.match(Option.all({latitude: place.latitude, longitude: place.longitude}), {
-		onNone: () =>
-			Option.match(place.city, {
-				onNone: () => place.name,
-				onSome: city =>
-					String.includes(String.toLowerCase(place.name), String.toLowerCase(city))
-						? place.name
-						: `${place.name}, ${city}`
-			}),
-		onSome: coordinates => `${coordinates.latitude},${coordinates.longitude}`
+		onNone: () => ({
+			q: pipe(
+				place.city,
+				Option.filter(city => !String.includes(String.toLowerCase(place.name), String.toLowerCase(city))),
+				Option.match({onNone: () => place.name, onSome: city => `${place.name}, ${city}`})
+			)
+		}),
+		onSome: coordinates => ({ll: `${coordinates.latitude},${coordinates.longitude}`, q: place.name})
 	})
-	const pinned = Option.isSome(place.latitude) && Option.isSome(place.longitude)
-	return `https://maps.apple.com/?${new URLSearchParams(pinned ? {ll: target, q: place.name} : {q: target})}`
+	return `https://maps.apple.com/?${new URLSearchParams(target)}`
 }
 
 // Airports by their code; stations and stops by their name, even for bus and rail at one stop.
@@ -335,8 +331,4 @@ export function samePlace(left: Place, right: Place) {
 			String.toUpperCase(String.trim(left.name)) === String.toUpperCase(String.trim(right.name)),
 		onSome: codes => codes[0] === codes[1]
 	})
-}
-
-export function moved(booked: DateTime.Utc, latest: DateTime.Utc) {
-	return !DateTime.Equivalence(DateTime.startOf(booked, 'minute'), DateTime.startOf(latest, 'minute'))
 }

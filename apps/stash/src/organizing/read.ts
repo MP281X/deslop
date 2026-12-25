@@ -36,7 +36,7 @@ import type {Image, Note} from '#notes/contract.ts'
 import {Notes} from '#notes/server.ts'
 import {canonical, captureTarget, sourceOf} from '#notes/shared.ts'
 import {asNotesError} from '#notes/writes.ts'
-import {Linked, PictureSource, appended, canonicalOf, linksOf, section} from '#sources/document.ts'
+import {Linked, PictureSource, appended, canonicalOf, linksOf, picturesIn, section} from '#sources/document.ts'
 import type {Draft, Found} from '#sources/document.ts'
 import {timeLimit} from '#sources/http.ts'
 import {Sources} from '#sources/server.ts'
@@ -224,11 +224,7 @@ function* makeReader() {
 		readonly markdown: string
 		readonly pictures: readonly Image[]
 	}) {
-		const labels = pipe(
-			Array.fromIterable(String.matchAll(document.markdown, /!\[(?<label>[^\]]*)\]\(picture:(?<position>\d+)\)/gu)),
-			Array.reverse,
-			Record.fromIterableWith(match => [match.groups?.['position'] ?? '', match.groups?.['label'] ?? ''])
-		)
+		const labels = Record.fromIterableWith(picturesIn(document.markdown), shown => [`${shown.position}`, shown.label])
 		const views = yield* pipe(
 			document.pictures,
 			Array.take(MODEL_PICTURES),

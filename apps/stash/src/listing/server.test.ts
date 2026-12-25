@@ -5,7 +5,6 @@ import {assert, it} from '@effect/vitest'
 import {Array, Deferred, Effect, Fiber, FileSystem, Layer, Option, Queue, Stream, String, Struct, pipe} from 'effect'
 
 import {Reactivity} from 'effect/reactivity'
-import {TestClock} from 'effect/testing'
 
 import {Listing} from './server.ts'
 
@@ -42,7 +41,6 @@ const until = Effect.fnUntraced(function* (stream: Stream.Stream<NotesEvent, Not
 		Stream.tap(() => Deferred.succeed(watching, undefined)),
 		Stream.takeUntil(event => Array.some(tiles(event), item => item.id === id)),
 		Stream.runCollect,
-		TestClock.withLive,
 		Effect.forkChild
 	)
 	yield* Deferred.await(watching)
@@ -51,12 +49,10 @@ const until = Effect.fnUntraced(function* (stream: Stream.Stream<NotesEvent, Not
 
 // What a reader that holds this list hears first.
 const opened = Effect.fnUntraced(function* (held: Option.Option<string>) {
-	return yield* (yield* Listing)
-		.events(held)
-		.pipe(Stream.runHead, TestClock.withLive, Effect.flatMap(Effect.fromOption))
+	return yield* (yield* Listing).events(held).pipe(Stream.runHead, Effect.flatMap(Effect.fromOption))
 })
 
-it.layer(fixture)(test =>
+it.layer(fixture, {excludeTestServices: true})(test =>
 	test.effect(
 		'starts the list from every note, then sends each new one as it commits',
 		Effect.fnUntraced(function* () {
@@ -74,7 +70,7 @@ it.layer(fixture)(test =>
 	)
 )
 
-it.layer(fixture)(test =>
+it.layer(fixture, {excludeTestServices: true})(test =>
 	test.effect(
 		'sends a reader that opens again nothing while its list stands, and the list once it changed',
 		Effect.fnUntraced(function* () {
@@ -88,7 +84,7 @@ it.layer(fixture)(test =>
 	)
 )
 
-it.layer(fixture)(test =>
+it.layer(fixture, {excludeTestServices: true})(test =>
 	test.effect(
 		'sends every later list, also one that went back to what its reader opened with',
 		Effect.fnUntraced(function* () {
@@ -98,7 +94,6 @@ it.layer(fixture)(test =>
 			const heard = yield* Queue.unbounded<NotesEvent>()
 			yield* (yield* Listing).events(held).pipe(
 				Stream.runForEach(event => Queue.offer(heard, event)),
-				TestClock.withLive,
 				Effect.forkScoped
 			)
 			assert.deepStrictEqual((yield* Queue.take(heard)).notes, Option.none())
@@ -113,7 +108,7 @@ it.layer(fixture)(test =>
 	)
 )
 
-it.layer(fixture)(test =>
+it.layer(fixture, {excludeTestServices: true})(test =>
 	test.effect(
 		'lists and pages every other note when one row cannot be read',
 		Effect.fnUntraced(function* () {
@@ -125,6 +120,7 @@ it.layer(fixture)(test =>
 			yield* notes.capture(Capture.make({id: THIRD, text: 'Bento grids'}))
 			yield* sql`UPDATE notes SET status = 'unheard of', createdAt = 2 WHERE id = ${SECOND}`
 			yield* sql`UPDATE notes SET createdAt = 1 WHERE id = ${FIRST}`
+			yield* sql`UPDATE notes SET createdAt = 0 WHERE id = ${THIRD}`
 			const listed = yield* opened(Option.none())
 			assert.deepStrictEqual(Array.map(tiles(listed), Struct.get('id')), [FIRST, THIRD])
 			const page = yield* listing.list({limit: 2, offset: 0, query: '', status: Option.none()})
@@ -144,7 +140,7 @@ it.layer(fixture)(test =>
 	)
 )
 
-it.layer(fixture)(test =>
+it.layer(fixture, {excludeTestServices: true})(test =>
 	test.effect(
 		'lists what is stuck, alone or among the notes a query matches',
 		Effect.fnUntraced(function* () {
@@ -165,7 +161,7 @@ it.layer(fixture)(test =>
 	)
 )
 
-it.layer(fixture)(test =>
+it.layer(fixture, {excludeTestServices: true})(test =>
 	test.effect(
 		'finds by from: the notes whose link comes from that site or kind',
 		Effect.fnUntraced(function* () {

@@ -1,8 +1,7 @@
-import {Array, DateTime, Duration, Function, Number, Option, String, Tuple, pipe} from 'effect'
+import {Array, DateTime, Duration, Function, Number, Option, String, Struct, Tuple, pipe} from 'effect'
 
 import {SIGN_OUT} from '@deslop/components/components'
 import {agoOf, nounOf} from '@deslop/components/format'
-import type {SymbolName} from '@deslop/components/model'
 import {HOURS, Hour, Tile, TileActionId, TileId, TileMark, TileRemoval} from '@deslop/components/wall'
 
 import {hoursSince} from './shared.ts'
@@ -10,15 +9,6 @@ import {hoursSince} from './shared.ts'
 import type {CookieSession} from '#sessions/contract.ts'
 import {UNKNOWN_BROWSER, browserOf, deviceOf} from '#sessions/shared.ts'
 import {isTailnetAddress} from '#tailnet/server.ts'
-
-const SYMBOLS: Record<string, SymbolName> = {
-	Android: 'iphone',
-	Linux: 'desktopcomputer',
-	Mac: 'laptopcomputer',
-	Windows: 'desktopcomputer',
-	iPad: 'iphone',
-	iPhone: 'iphone'
-}
 
 // How long ago as a figure and its words, such as `2` and `hours ago`.
 function sinceOf(at: DateTime.Utc, now: DateTime.Utc) {
@@ -50,12 +40,13 @@ export function deviceTiles(
 	return Array.map(rows, row => {
 		const browser = browserOf(row.session.browser)
 		const device = deviceOf(row.session.browser)
+		const kind = Option.map(device, Struct.get('name'))
 		// With where it runs, so two of the same browser read apart.
 		const name = row.current
-			? `This ${Option.getOrElse(device, Function.constant('browser'))}`
+			? `This ${Option.getOrElse(kind, Function.constant('browser'))}`
 			: pipe(
 					row.host,
-					Option.orElse(() => device),
+					Option.orElse(() => kind),
 					Option.match({
 						onNone: Function.constant(browser),
 						onSome: found => (browser === UNKNOWN_BROWSER ? found : `${browser} on ${found}`)
@@ -87,7 +78,7 @@ export function deviceTiles(
 			id: TileId.make(row.session.id),
 			mark: Option.some(
 				TileMark.cases.Symbol.make({
-					symbol: Option.match(device, {onNone: Function.constant('globe'), onSome: found => SYMBOLS[found] ?? 'globe'})
+					symbol: Option.match(device, {onNone: Function.constant('globe'), onSome: Struct.get('symbol')})
 				})
 			),
 			name,

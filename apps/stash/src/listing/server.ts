@@ -3,6 +3,9 @@ import {Array, Context, Effect, Layer, Option, Schema, Stream, String, Struct, p
 import {Digest} from 'effect/crypto'
 import {SqlClient} from 'effect/sql'
 
+import {sharedRead} from '@deslop/runtime/server/shared-read'
+import {detached} from '@deslop/runtime/shared/spans'
+
 import {listingQueries} from './queries.ts'
 
 import {NoteTile, NotesEvent} from '#notes/contract.ts'
@@ -19,27 +22,37 @@ export class Listing extends Context.Service<Listing>()('@deslop/stash/listing/s
 		const queries = listingQueries(sql)
 
 		const digest = yield* Digest.Digest
+		const readList = Effect.gen(function* () {
+			const notes = Array.map(
+				yield* queries.matching({limit: -1, offset: 0, query: Option.none(), status: Option.none()}),
+				tileOf
+			)
+			yield* Effect.annotateCurrentSpan('count', notes.length)
+			const text = yield* Schema.encodeEffect(TilesJson)(notes)
+			return {notes, revision: yield* digest.digestHex(Digest.sha256, new TextEncoder().encode(text))}
+		})
+		// The whole list each time it changes, read once for every reader.
+		const lists = yield* sql.reactive(['notes'], Effect.void).pipe(
+			Stream.buffer({capacity: 1, strategy: 'sliding'}),
+			Stream.mapEffect(
+				Effect.fnUntraced(function* (_, sent) {
+					// The answer to a write goes out first, and writes close together make two lists at most.
+					if (sent > 0) yield* Effect.sleep('20 millis')
+					return yield* detached('Listing.read', readList)
+				})
+			),
+			sharedRead
+		)
 
 		return {
-			// The whole list each time it changes, and at once for a reader that opens it: without its notes where it holds them already.
+			// Each list, and at once the latest for a reader that opens it: without its notes where it holds them already.
 			events: (held: Option.Option<string>) =>
-				sql.reactive(['notes'], Effect.void).pipe(
-					Stream.buffer({capacity: 1, strategy: 'sliding'}),
-					Stream.mapEffect(
-						Effect.fnUntraced(function* (_, sent) {
-							// The answer to a write goes out first, and writes close together make two lists at most.
-							if (sent > 0) yield* Effect.sleep('20 millis')
-							const notes = Array.map(
-								yield* queries.matching({limit: -1, offset: 0, query: Option.none(), status: Option.none()}),
-								tileOf
-							)
-							const text = yield* Schema.encodeEffect(TilesJson)(notes)
-							const revision = yield* digest.digestHex(Digest.sha256, new TextEncoder().encode(text))
-							// Only what it opens with can be the list it holds. A later one is sent even where it looks the same, as after a retry that failed again at once.
-							return NotesEvent.make({
-								notes: Option.liftPredicate(notes, () => sent > 0 || !Option.contains(held, revision)),
-								revision
-							})
+				lists.pipe(
+					Stream.map((list, sent) =>
+						// Only what it opens with can be the list it holds. A later one is sent even where it looks the same, as after a retry that failed again at once.
+						NotesEvent.make({
+							notes: Option.liftPredicate(list.notes, () => sent > 0 || !Option.contains(held, list.revision)),
+							revision: list.revision
 						})
 					),
 					Stream.mapError(asStorageNotesError),

@@ -19,6 +19,7 @@
 		"effect": "latest",
 		"expo": "latest",
 		"expo-secure-store": "latest",
+		"expo-updates": "latest",
 		"expo-web-browser": "latest",
 		"react": "latest",
 		"react-native": "catalog:"

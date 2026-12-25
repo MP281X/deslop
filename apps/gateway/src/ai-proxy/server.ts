@@ -19,17 +19,15 @@ import type {Exit} from 'effect'
 import {SecureRandom} from 'effect/crypto'
 import {FetchHttpClient, HttpClient, HttpClientRequest, HttpServerRequest, HttpServerResponse} from 'effect/http'
 import {Reactivity} from 'effect/reactivity'
-import type {SqlError} from 'effect/sql'
 import {SqlClient, SqlSchema} from 'effect/sql'
 
 import {layerMigrations} from '@deslop/runtime/server/migrations'
 import {AI_APP_HEADER, AiApp} from '@deslop/runtime/shared/ai'
-import {AuthError} from '@deslop/runtime/shared/auth'
+import {AuthError, outageUnlessRefused} from '@deslop/runtime/shared/auth'
 import type {User, UserId} from '@deslop/runtime/shared/auth'
 import {answered, withOutcome} from '@deslop/runtime/shared/spans'
 
-import {AiKey, AiKeyEntry, AiKeyId, AiProvider, PROVIDERS, REFUSED, keyProvider, keyVerdict} from './contract.ts'
-import type {AiKeyIdentity} from './contract.ts'
+import {AiKey, AiKeyEntry, AiKeyId, AiProvider, PROVIDERS, REFUSED, keyProvider} from './contract.ts'
 import {migrations} from './migrations.ts'
 
 import {AiMetering} from '#ai-metering/server.ts'
@@ -54,13 +52,16 @@ const HEARD = ['content-type', 'request-id', 'retry-after']
 // A provider gets this long to answer.
 const ANSWER_DEADLINE = Duration.minutes(10)
 
+// Whether a provider took the call, and so its key.
+function isTaken(status: number) {
+	return status >= 200 && status < 300
+}
+
 function failure(message: string, status: number) {
 	return HttpServerResponse.jsonUnsafe({error: {message}}, {status})
 }
 
-const asAuthError = Effect.mapError((cause: SqlError.SqlError | Schema.SchemaError) =>
-	AuthError.make({cause: Option.some(cause), message: 'AI Gateway storage failed', reason: 'Unavailable'})
-)
+const asOutage = outageUnlessRefused('AI Gateway storage failed')
 
 declare module 'effect/reactivity/Reactivity' {
 	interface Keys {
@@ -87,7 +88,7 @@ export class AiProxy extends Context.Service<AiProxy>()('@deslop/gateway/ai-prox
 			Result: AiKeyEntry,
 			execute: owner =>
 				// Even a short, rejected key must hide something between the longest prefix (sk-ant-) and its suffix.
-				sql`SELECT keyId AS id, provider, CASE WHEN length(secret) > 11 THEN last4 ELSE '' END AS last4, lastStatus,
+				sql`SELECT keyId, provider, CASE WHEN length(secret) > 11 THEN last4 ELSE '' END AS last4, lastStatus,
 						refusedCalls, refusedSince
 					FROM ${sql(AiKey.table)} WHERE owner = ${owner} ORDER BY provider`
 		})
@@ -114,48 +115,33 @@ export class AiProxy extends Context.Service<AiProxy>()('@deslop/gateway/ai-prox
 			Request: Schema.Struct({
 				...Struct.pick(AiKey.fields, ['keyId', 'owner', 'provider']),
 				at: Schema.DateTimeUtcFromMillis,
-				lastStatus: Schema.Int,
-				refused: Schema.BooleanFromBit
+				refused: Schema.BooleanFromBit,
+				status: Schema.Int
 			}),
 			Result: Schema.Struct({provider: AiProvider}),
 			execute: request => sql`
 				UPDATE ${sql(AiKey.table)} SET
-					lastStatus = ${request.lastStatus},
+					lastStatus = ${request.status},
 					refusedCalls = iif(${request.refused}, refusedCalls + 1, 0),
 					refusedSince = iif(${request.refused}, coalesce(refusedSince, ${request.at}), NULL)
 				WHERE owner = ${request.owner} AND provider = ${request.provider} AND keyId = ${request.keyId}
-				AND (${request.refused} OR lastStatus IS NOT ${request.lastStatus})
+				AND (${request.refused} OR lastStatus IS NOT ${request.status})
 				RETURNING provider
 			`
 		})
-		// What the provider's answer says of its key. Key bookkeeping cannot turn an upstream action that committed into a failed forwarding request.
-		const mark = Effect.fn('AiProxy.mark')(function* (
-			key: AiKeyIdentity,
-			at: DateTime.Utc,
-			verdict: Option.Option<number>
-		) {
-			const lastStatus = Option.getOrUndefined(verdict)
-			if (Predicate.isUndefined(lastStatus)) return
-			yield* Effect.ignore(
-				markKey({
-					...Struct.pick(key, ['keyId', 'owner', 'provider']),
-					at,
-					lastStatus,
-					refused: lastStatus === REFUSED
-				}).pipe(
-					Effect.tap(row => {
-						if (Option.isNone(row)) return Effect.void
-						return Reactivity.invalidate({aiKeys: [key.owner]})
-					}),
-					withReactivity,
-					asAuthError
-				),
-				{log: 'Warn', message: 'AI key status could not be saved'}
+		// What the provider's answer says of its key: refused, or accepted. A rate limit or a provider error leaves the last one standing. Key bookkeeping cannot turn an upstream action that committed into a failed forwarding request.
+		const mark = Effect.fn('AiProxy.mark')(function* (call: Omit<Parameters<typeof markKey>[0], 'refused'>) {
+			const refused = call.status === REFUSED
+			if (!refused && !isTaken(call.status)) return
+			yield* markKey({...call, refused}).pipe(
+				Effect.tap(row => (Option.isSome(row) ? Reactivity.invalidate({aiKeys: [call.owner]}) : Effect.void)),
+				withReactivity,
+				Effect.ignore({log: 'Warn', message: 'AI key status could not be saved'})
 			)
 		})
 		// Once Anthropic starts a successful answer the call counts, also when the answer never arrives whole or nobody waits for it; OpenCode's counts once its answer says who pays.
 		const count = Effect.fnUntraced(function* <E>(
-			key: AiKeyIdentity,
+			key: AiKey,
 			app: Option.Option<AiApp>,
 			at: DateTime.Utc,
 			answer: Exit.Exit<string, E>
@@ -174,7 +160,7 @@ export class AiProxy extends Context.Service<AiProxy>()('@deslop/gateway/ai-prox
 		})
 		return {
 			// One read of the person's keys.
-			keys: Effect.fn('AiProxy.keys')((id: UserId) => asAuthError(listKeys(id))),
+			keys: Effect.fn('AiProxy.keys')((id: UserId) => asOutage(listKeys(id))),
 			mark,
 			proxy: Effect.fn('AiProxy.proxy')(
 				function* (person: User, rest: string) {
@@ -192,7 +178,7 @@ export class AiProxy extends Context.Service<AiProxy>()('@deslop/gateway/ai-prox
 					}
 					const body = new Uint8Array(yield* request.arrayBuffer)
 					// Read once the whole upload is in, so a key deleted meanwhile never starts a call.
-					const key = Option.getOrUndefined(yield* asAuthError(findKey({owner: person.id, provider: call.provider})))
+					const key = Option.getOrUndefined(yield* asOutage(findKey({owner: person.id, provider: call.provider})))
 					if (Predicate.isUndefined(key)) {
 						return failure(`Save your ${PROVIDERS[call.provider].name} key in Gateway`, 402)
 					}
@@ -211,14 +197,11 @@ export class AiProxy extends Context.Service<AiProxy>()('@deslop/gateway/ai-prox
 						withOutcome,
 						Effect.withSpan('AiProxy.headers', {attributes: {provider: call.provider}})
 					)
-					yield* mark(key, at, keyVerdict(answer.status))
+					yield* mark({...Struct.pick(key, ['keyId', 'owner', 'provider']), at, status: answer.status})
 					const text = yield* pipe(
 						answer.text,
 						Effect.timeout(ANSWER_DEADLINE),
-						Effect.onExit(exit => {
-							if (answer.status < 200 || answer.status >= 300) return Effect.void
-							return count(key, app, at, exit)
-						})
+						Effect.onExit(exit => (isTaken(answer.status) ? count(key, app, at, exit) : Effect.void))
 					)
 					return HttpServerResponse.text(text, {headers: Struct.pick(answer.headers, HEARD), status: answer.status})
 				},
@@ -237,7 +220,7 @@ export class AiProxy extends Context.Service<AiProxy>()('@deslop/gateway/ai-prox
 					sql`DELETE FROM ${sql(AiKey.table)} WHERE owner = ${id} AND keyId = ${key} RETURNING keyId`,
 					Reactivity.mutation({aiKeys: [id]}),
 					withReactivity,
-					asAuthError
+					asOutage
 				)
 				if (Array.isReadonlyArrayEmpty(gone)) {
 					return yield* answered(
@@ -262,7 +245,7 @@ export class AiProxy extends Context.Service<AiProxy>()('@deslop/gateway/ai-prox
 					Effect.map(Option.isSome),
 					Reactivity.mutation({aiKeys: [id]}),
 					withReactivity,
-					asAuthError
+					asOutage
 				)
 			})
 		}

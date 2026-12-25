@@ -16,6 +16,7 @@ export function divertedOf(ride: Ride) {
 export function stillBoardable(ride: Ride, now: DateTime.Utc) {
 	return (
 		divertedOf(ride) &&
+		!cancelledOf(ride) &&
 		Option.exists(ride.live, live => Option.isNone(live.departureActual)) &&
 		DateTime.isLessThan(now, arrivalOf(ride))
 	)

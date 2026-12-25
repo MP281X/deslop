@@ -30,15 +30,15 @@ export const SLIDERS = {
 export const Slider = Schema.Literals(['gravity', 'dive', 'lift', 'camera'])
 
 export type One = typeof One.Type
-export const One = Schema.Literals(['steering', 'look'])
+export const One = Schema.Literals(['steering', 'land', 'look'])
 export type Several = typeof Several.Type
-export const Several = Schema.Literals(['giants', 'land', 'together'])
+export const Several = Schema.Literals(['giants', 'together'])
 
-// What a game plays with: one steering and one look, any giants, land and things to do together, a gift for each place, and the sliders. It lives as long as the game.
+// What a game plays with: one steering, one land and one look, any giants and things to do together, a gift for each place, and the sliders. It lives as long as the game.
 export class Choice extends Schema.Class<Choice, {readonly brand: unique symbol}>('ride/Choice')({
 	gifts: Schema.Array(VariantId).check(Schema.isMaxLength(PLACES.length)),
-	one: Schema.Struct({look: VariantId, steering: VariantId}),
-	several: Schema.Struct({giants: Variants, land: Variants, together: Variants}),
+	one: Schema.Struct({land: VariantId, look: VariantId, steering: VariantId}),
+	several: Schema.Struct({giants: Variants, together: Variants}),
 	sliders: Schema.Struct({camera: Schema.Finite, dive: Schema.Finite, gravity: Schema.Finite, lift: Schema.Finite})
 }) {}
 
@@ -46,10 +46,9 @@ export class Choice extends Schema.Class<Choice, {readonly brand: unique symbol}
 export const NO_GIFT = VariantId.make('none')
 export const TODAY = Choice.make({
 	gifts: today('glide', 'hit', 'throw', 'pull'),
-	one: {look: VariantId.make('painted'), steering: VariantId.make('brush')},
+	one: {land: VariantId.make('turns'), look: VariantId.make('painted'), steering: VariantId.make('brush')},
 	several: {
-		giants: today('antlers'),
-		land: today('hills'),
+		giants: today('stilts', 'moth', 'tortoise', 'antlers', 'serpent', 'totem'),
 		together: today('tall', 'throw', 'tower', 'ring', 'hands', 'gust')
 	},
 	sliders: {
@@ -64,13 +63,15 @@ export const TODAY = Choice.make({
 export type Change = typeof Change.Type
 export const Change = Schema.TaggedUnion({
 	Gave: {gift: VariantId, place: Place},
+	// Exactly these, in this order.
+	Lined: {axis: Several, variants: Variants.check(Schema.isMinLength(1))},
 	Picked: {axis: One, variant: VariantId},
 	Reset: {},
 	Slid: {slider: Slider, value: Schema.Finite},
 	Turned: {axis: Several, isOn: Schema.Boolean, variant: VariantId}
 })
 
-// Giants and land keep at least one: without them there is nothing to ride on or for.
+// Giants keep at least one: without them there is nothing to ride for.
 function turned(on: Choice['several'][Several], change: typeof Change.cases.Turned.Type) {
 	const others = Array.filter(on, variant => variant !== change.variant)
 	if (change.isOn) return Array.takeRight([...others, change.variant], 24)
@@ -87,6 +88,7 @@ export function changed(choice: Choice, change: Change) {
 					)
 				})
 			),
+		Lined: lined => Choice.make(Struct.assign(choice, {several: {...choice.several, [lined.axis]: lined.variants}})),
 		Picked: picked => Choice.make(Struct.assign(choice, {one: {...choice.one, [picked.axis]: picked.variant}})),
 		Reset: () => TODAY,
 		Slid: slid => {
@@ -132,7 +134,8 @@ export class Mark extends Schema.Class<Mark, {readonly brand: unique symbol}>('r
 }) {}
 const Marks = Schema.Array(Mark)
 
-export const GiantNumber = Schema.Int.check(Schema.isBetween({maximum: 100_000, minimum: 0}))
+// Sixteen numbers a giant: its heart, and the parts of it that come off.
+export const GiantNumber = Schema.Int.check(Schema.isBetween({maximum: 1_600_000, minimum: 0}))
 // What a rule between riders says about a rider, for everybody in the game.
 export class Word extends Schema.Class<Word, {readonly brand: unique symbol}>('ride/Word')({
 	rule: VariantId,
@@ -156,13 +159,18 @@ export const News = Schema.TaggedUnion({
 })
 export type Changed = typeof News.cases.Changed.Type
 
-// From so many metres on, this land with these giants, the first of them with this number, and whether some are too tall for one.
+// From so many metres on, this land with these giants, the first of them with this number. The land may have begun sooner: where, how high up, and with which giant. With `hasTall` some of its giants are too tall for one.
 export class Section extends Schema.Class<Section, {readonly brand: unique symbol}>('ride/Section')({
 	first: GiantNumber,
 	from: within(REACH.along),
 	giants: Variants,
-	hasTall: Schema.Boolean,
-	land: Variants
+	land: Schema.Struct({
+		first: GiantNumber,
+		from: within(REACH.along),
+		hasTall: Schema.Boolean,
+		id: VariantId,
+		up: within(REACH.up)
+	})
 }) {}
 
 const Digits = Schema.String.check(Schema.isPattern(/^\d{1,20}$/u))

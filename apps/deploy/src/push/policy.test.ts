@@ -7,7 +7,7 @@ import {NoticeId, noticePayload} from '@deslop/runtime/server/notifications'
 import {crashLoop, crashesOf, deployNotices, diskOutlook, ramShortage} from './policy.ts'
 
 import {OUT_OF_MEMORY, STOPPED_CLEAN} from '#inventory/shared.ts'
-import {AppStop, Disk, MachineSample} from '#metrics/contract.ts'
+import {MachineSample} from '#metrics/contract.ts'
 
 const NOW = DateTime.makeUnsafe('2026-12-18T17:40:00Z')
 
@@ -31,13 +31,13 @@ function point(at: DateTime.Utc, used: {readonly memoryUsed?: number; readonly s
 
 it('calls three starts within ten minutes a crash loop, and steady once thirty minutes pass without a start', () => {
 	assert.deepStrictEqual(crashLoop(minutesAgo(1, 5, 12), NOW), Option.none())
-	assert.deepStrictEqual(crashLoop(minutesAgo(1, 4, 9), NOW), Option.some({restarts: 3, steady: false}))
-	assert.deepStrictEqual(crashLoop(minutesAgo(2, 3, 5, 8), NOW), Option.some({restarts: 4, steady: false}))
-	assert.deepStrictEqual(crashLoop(minutesAgo(29, 31, 33), NOW), Option.some({restarts: 3, steady: false}))
-	assert.deepStrictEqual(crashLoop(minutesAgo(30, 31, 33), NOW), Option.some({restarts: 3, steady: true}))
+	assert.deepStrictEqual(crashLoop(minutesAgo(1, 4, 9), NOW), Option.some({steady: false}))
+	assert.deepStrictEqual(crashLoop(minutesAgo(2, 3, 5, 8), NOW), Option.some({steady: false}))
+	assert.deepStrictEqual(crashLoop(minutesAgo(29, 31, 33), NOW), Option.some({steady: false}))
+	assert.deepStrictEqual(crashLoop(minutesAgo(30, 31, 33), NOW), Option.some({steady: true}))
 	// A lone start after the loop went quiet for thirty minutes is not a loop; starts closer together carry it on.
-	assert.deepStrictEqual(crashLoop(minutesAgo(5, 40, 42, 44), NOW), Option.some({restarts: 3, steady: true}))
-	assert.deepStrictEqual(crashLoop(minutesAgo(5, 25, 40, 42, 44), NOW), Option.some({restarts: 3, steady: false}))
+	assert.deepStrictEqual(crashLoop(minutesAgo(5, 40, 42, 44), NOW), Option.some({steady: true}))
+	assert.deepStrictEqual(crashLoop(minutesAgo(5, 25, 40, 42, 44), NOW), Option.some({steady: false}))
 })
 
 // The share said of RAM that used these shares of itself, one each minute, the newest now.
@@ -66,8 +66,8 @@ it('names a crash loop from the journal alone, with its newest crash', () => {
 				app: 'purcit-in-ostarie',
 				at: minutesAgo(1, 4, 9),
 				stops: [
-					AppStop.make({...stop, at: NOW, reason: STOPPED_CLEAN}),
-					AppStop.make({...stop, at: NOW, reason: 'Timed out'})
+					{...stop, at: NOW, reason: STOPPED_CLEAN},
+					{...stop, at: NOW, reason: 'Timed out'}
 				]
 			},
 			{app: 'trips', at: minutesAgo(30), stops: []}
@@ -86,7 +86,7 @@ function outlook(useAt: (hour: number) => number, from = 0) {
 		day: Array.map(Array.range(from * 4, 96), quarter =>
 			point(DateTime.subtract(NOW, {minutes: (96 - quarter) * 15}), {storageUsed: useAt(quarter / 4) * 1e9})
 		),
-		disks: [Disk.make({total: 1000e9, used: useAt(24) * 1e9})]
+		disks: [{total: 1000e9, used: useAt(24) * 1e9}]
 	}
 	return Option.map(diskOutlook(storage, NOW), found => [Duration.toHours(found.left), found.grew / 1e9])
 }

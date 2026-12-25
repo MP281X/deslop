@@ -8,9 +8,9 @@ import {SqlModel, SqlSchema} from 'effect/sql'
 import type {newNote} from './changes.ts'
 import {wordsWith} from './changes.ts'
 import {NamedTag, Note, NoteAnswer, NoteId, NoteTag, NotesError, RetiredNote, Tag, TagEntry} from './contract.ts'
-import type {Capture, Failure, Organization, TagName} from './contract.ts'
+import type {Folder, Capture, Failure, Organization, TagName} from './contract.ts'
 import {indexNotes} from './migrations.ts'
-import type {Folder, Staged} from './pictures.ts'
+import type {Staged} from './pictures.ts'
 import {pictureRows} from './pictures.ts'
 import type {Runs} from './runs.ts'
 
@@ -174,7 +174,7 @@ export const noteWrites = Effect.fnUntraced(function* (sql: SqlClient.SqlClient,
 		// Only a new save is filed by the organizer: one read again stays under the tags it has by now, also where one split during the read.
 		if (Option.isNone(yield* filed(id))) {
 			const known = Array.map(yield* tagNames(), Struct.get('name'))
-			const tags = reconcileOrganization(input.organization, [...input.offered, ...known]).tags
+			const tags = reconcileOrganization(input.organization, [...input.offered, ...known])
 			// Filed under a tag split meanwhile, it is asked again, so the tag does not come back beside its halves.
 			if (
 				pipe(
