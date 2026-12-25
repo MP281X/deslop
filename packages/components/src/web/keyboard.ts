@@ -18,6 +18,10 @@ import {LEAVE, PRESSES, swallow} from './menu.ts'
 
 const ROW = '[data-row-link]'
 const LIST = '[data-pane]'
+// How much of what was read stays in sight as a key scrolls a page on, as in a browser.
+const PAGE_OVERLAP = 40
+// More pages than a list has.
+const EVERY_PAGE = 1_000_000
 
 function elements(scope: ParentNode, selector: string) {
 	return Array.fromIterable(scope.querySelectorAll<HTMLElement>(selector))
@@ -110,14 +114,26 @@ function stepRow(step: number) {
 	)
 }
 
+function firstRow() {
+	return Option.flatMap(first(document, LIST), homeRow)
+}
+
+// The list scrolls by pages, or whole, while nothing has the focus: a browser scrolls only what has it, which on a page just opened is nothing.
+function scrollList(pages: number) {
+	return pipe(
+		firstRow(),
+		Option.filter(() => document.activeElement === document.body),
+		Option.map(row => {
+			const scroller = scrollerOf(row)
+			scroller.scrollBy(0, pages * (scroller.clientHeight - PAGE_OVERLAP))
+		})
+	)
+}
+
 // Back, pressed or reached by Escape, returns focus to the row that opened what it leaves, such as a run's row after its trace, wherever that row is drawn once the page has moved.
 function onBack(event: MouseEvent) {
 	if (!(event.target instanceof Element) || Predicate.isNull(event.target.closest('[data-back]'))) return
 	settleBack(new URL(document.URL), 30)
-}
-
-function firstRow() {
-	return Option.flatMap(first(document, LIST), homeRow)
 }
 
 // The list's search, while its page is in sight.
@@ -196,10 +212,12 @@ function onClear(event: MouseEvent) {
 }
 
 // What each key does outside text fields, held sheets and menus; none leaves the key to the page.
-const KEYS: Readonly<Record<string, () => Option.Option<void>>> = {
+const KEYS: Readonly<Record<string, (event: KeyboardEvent) => Option.Option<void>>> = {
+	' ': event => scrollList(event.shiftKey ? -1 : 1),
 	'/': () => Option.map(field(), input => input.focus()),
 	ArrowDown: () => stepRow(1),
 	ArrowUp: () => stepRow(-1),
+	End: () => scrollList(EVERY_PAGE),
 	// Out of a reader or a page that found nothing first, else it clears the search, else it leaves what the page opened in place.
 	Escape: () =>
 		pipe(
@@ -218,6 +236,9 @@ const KEYS: Readonly<Record<string, () => Option.Option<void>>> = {
 				})
 			)
 		),
+	Home: () => scrollList(-EVERY_PAGE),
+	PageDown: () => scrollList(1),
+	PageUp: () => scrollList(-1),
 	j: () => stepRow(1),
 	k: () => stepRow(-1)
 }
@@ -266,7 +287,7 @@ function onKeyDown(event: KeyboardEvent) {
 	if (
 		pipe(
 			Record.get(inField ? FIELD_KEYS : KEYS, event.key),
-			Option.flatMap(press => press()),
+			Option.flatMap(press => press(event)),
 			Option.isSome
 		)
 	) {

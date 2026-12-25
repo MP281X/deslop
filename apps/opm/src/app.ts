@@ -1,3 +1,4 @@
+import type {DateTime} from 'effect'
 import {Predicate, Struct, Array, Equal, Function, HashMap, HashSet, Number, Option, Schema, pipe} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
@@ -34,6 +35,7 @@ import {Message, chapterParts, chapterSubscriptions} from '#navigation/screen.ts
 import {denied} from '#offline/screen.ts'
 import {
 	chapterView,
+	chaptersScreen,
 	imageOf,
 	mountedPages,
 	replaced,
@@ -102,6 +104,21 @@ function recordPage($: Step, model: Model) {
 	return next.run(saveProgress(model, turn.updates))
 }
 
+function arrangement(model: Model, now: DateTime.Utc) {
+	const screen = chaptersScreen(model, now)
+	return {ids: Array.map(screen.shelf.rows, Struct.get('id')), leads: screen.shelf.leads, waiting: screen.waiting}
+}
+
+// A saved copy is drawn before the server answers. What the answer moves in it, such as a new chapter or one read on another device, fades to its place on the web, as the browser does a layout change.
+function rearranged($: Step, model: Model, now: DateTime.Utc) {
+	const before = arrangement($.model, now)
+	const step = $.set(model)
+	if (model.native || before.waiting || isChapter(model.route) || Equal.equals(before, arrangement(model, now))) {
+		return step
+	}
+	return step.viewTransition(['design-layout'])
+}
+
 const Screen = Component.define({
 	message: Message,
 	model: Model,
@@ -126,20 +143,7 @@ const Screen = Component.define({
 		},
 		// Back closes the chapter onto the section it was opened from, where the chapter shown before stays shown.
 		Back: $ => $.run(goBack($.model, HOME, {chapter: Option.none(), series: Option.none()})),
-		Catalogue: ($, next) => {
-			const model = catalogued($.model, next.catalogue)
-			const step = $.set(model)
-			// Chapters that arrive in a list already drawn slide in, on the web, as the browser does a layout change.
-			if (
-				$.model.native ||
-				isChapter(model.route) ||
-				!Option.isSome(AsyncResult.value($.model.catalogue)) ||
-				model.library === $.model.library
-			) {
-				return step
-			}
-			return step.viewTransition(['design-layout'])
-		},
+		Catalogue: ($, next) => rearranged($, catalogued($.model, next.catalogue), $.props.now),
 		Chosen: ($, next) => chooseSection($, next.id),
 		CoverFailed: ($, next) => {
 			// Only the cover the row shows now is repaired; a late error from a replaced source is not.
@@ -202,7 +206,7 @@ const Screen = Component.define({
 		Progress: ($, next) => {
 			const model = {...$.model, progress: next.progress}
 			if (denied(next.progress)) return $.set(forgetChapters(model))
-			return $.set(opened(model))
+			return rearranged($, opened(model), $.props.now)
 		},
 		ReaderLayout: ($, next) => {
 			if (next.size.width <= 0 || next.size.height <= 0 || Equal.equals($.model.readerSize, next.size)) return $.model
@@ -228,7 +232,6 @@ const Screen = Component.define({
 				hasListBehind: Predicate.isNotUndefined(target) && (Predicate.isUndefined(previous) || $.model.hasListBehind),
 				manifest: AsyncResult.initial(),
 				nextManifest: AsyncResult.initial(),
-				query: Predicate.isNotUndefined(target) ? '' : $.model.query,
 				reader: readerFor(next.route),
 				reported: HashSet.empty(),
 				route: next.route

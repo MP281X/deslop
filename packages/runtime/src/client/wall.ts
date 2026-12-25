@@ -240,7 +240,8 @@ export function wallApp(name: string, options: WallOptions) {
 						el.on(event, Message.Ask({tile: Option.some(TileId.make(tile))}))
 					),
 					chosen: p.part(chooseTile<Message>({close: Message.Close(), open: tile => Message.Open({tile})})),
-					failure: model.failure,
+					// A sign-in that failed here while another still stands comes back to the wall.
+					failure: Option.orElse(model.failure, () => model.route.search.error),
 					failureDismiss: p.part((el, event: string) => el.on(event, Message.DismissFailure())),
 					notice: paneNotice([model.wall], name),
 					opened: model.route.search.tile,
@@ -342,7 +343,17 @@ export function wallApp(name: string, options: WallOptions) {
 							Option.match({onNone: () => toWall($.model.route), onSome: goTo})
 						)
 					),
-				DismissFailure: $ => $.evolve({failure: Option.none()}),
+				DismissFailure: $ =>
+					$.evolve({failure: Option.none()}).run(
+						Command.asNoop(
+							Router.PatchSearch.make({
+								history: 'replace',
+								patch: {error: Option.none()},
+								route: $.model.route,
+								scroll: false
+							})
+						)
+					),
 				// A tile opened from the wall, or from the one that holds it, leaves that behind for Back; any other takes the place of the one before.
 				Open: ($, message) =>
 					pipe(

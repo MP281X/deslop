@@ -1,4 +1,4 @@
-import {Array, Option, Predicate, Schema, Stream, pipe} from 'effect'
+import {Array, Equal, Option, Predicate, Schema, Stream, Struct, pipe} from 'effect'
 import type {DateTime} from 'effect'
 
 import {SecureRandom} from 'effect/crypto'
@@ -216,7 +216,14 @@ const Screen = Component.define({
 				AsyncResult.isSuccess(input.result) && !AsyncResult.isSuccess($.model.notes)
 					? settleShares(landing.evolve({lost: []}))
 					: landing
-			return isLost ? next.run(goBack($.model, WALL, {tile: Option.none()})) : next
+			if (isLost) return next.run(goBack($.model, WALL, {tile: Option.none()}))
+			// A saved copy is drawn before the server answers, so a save it lacks fades in rather than jumps.
+			const [before, after] = Array.map([$.model, model], found =>
+				Array.map(savesOf(found, $.props.now), Struct.get('id'))
+			)
+			return Option.isNone(AsyncResult.value($.model.notes)) || Equal.equals(before, after)
+				? next
+				: next.viewTransition(['design-layout'])
 		},
 		Open: ($, input) => open($, input.tile),
 		PictureFailed: ($, input) => $.evolve({lost: Array.append($.model.lost, input.key)}),

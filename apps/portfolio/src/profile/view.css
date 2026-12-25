@@ -141,7 +141,8 @@ body,
 		line-height: 1rem;
 	}
 	& h1 {
-		font-size: 2rem;
+		/* In large text the name still fits a phone. */
+		font-size: min(2rem, 11.5vw);
 		font-weight: 600;
 		letter-spacing: -0.025em;
 		line-height: 1.15;

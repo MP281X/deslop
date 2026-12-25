@@ -309,6 +309,24 @@ const compressedFiles = HttpRouter.middleware(
 	)
 ).layer
 
+// Whether an address asks for a page other than the one the files hold, which then answers in its place.
+export function isStray(url: string) {
+	return Option.isNone(String.match(new URL(url, 'http://local').pathname, /^\/$|\.[^/]*$/u))
+}
+
+// Where strangers come, such an address says that nothing is there, so no search engine lists it; people still land on the page.
+const strayAddresses = HttpRouter.middleware(
+	Effect.map(
+		Strangers,
+		strangers => app =>
+			Effect.zipWith(HttpServerRequest.HttpServerRequest, app, (request, response) =>
+				strangers && response.status === 200 && isStray(request.url)
+					? HttpServerResponse.setStatus(response, 404)
+					: response
+			)
+	)
+).layer
+
 export const layerWeb = Layer.unwrap(
 	Effect.gen(function* () {
 		const path = yield* Path.Path
@@ -350,7 +368,7 @@ export const layerWeb = Layer.unwrap(
 					}),
 					HttpStaticServer.layer({cacheControl: 'no-cache', index: 'index.html', root: client, spa: true})
 				),
-				compressedFiles
+				Layer.mergeAll(compressedFiles, strayAddresses)
 			)
 		)
 	})
