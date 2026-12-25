@@ -1,4 +1,4 @@
-// How the Doorman fight plays on real connections: `node tools/proof/ride-net.js [filter]`.
+// How the Doorman fight plays on real connections: `node tools/proof/signal-net.js [filter]`.
 // Runs 1, 2, 4 and 8 players with real Room clients and Rooms server over simulated bad lines
 // (40–200 ms RTT, 3% loss, server restart mid-fight, phone put away and back).
 import {
@@ -11,14 +11,14 @@ import {
 	Queue,
 	Scheduler,
 	Stream
-} from '../../apps/ride/node_modules/effect/dist/index.js'
-import {RpcServer, RpcSerialization} from '../../apps/ride/node_modules/effect/dist/rpc/index.js'
-import {Socket, SocketServer} from '../../apps/ride/node_modules/effect/dist/socket/index.js'
-import {FULL} from '../../apps/ride/src/bosses/doorman.ts'
-import {RideClient, Room} from '../../apps/ride/src/room/client.ts'
-import {Change, RideRpcs} from '../../apps/ride/src/room/contract.ts'
-import {Rooms} from '../../apps/ride/src/room/server.ts'
-import {Brain, SKILL} from '../../apps/ride/src/rules/brain.ts'
+} from '../../apps/signal/node_modules/effect/dist/index.js'
+import {RpcServer, RpcSerialization} from '../../apps/signal/node_modules/effect/dist/rpc/index.js'
+import {Socket, SocketServer} from '../../apps/signal/node_modules/effect/dist/socket/index.js'
+import {FULL} from '../../apps/signal/src/bosses/doorman.ts'
+import {SignalClient, Room} from '../../apps/signal/src/room/client.ts'
+import {Change, SignalRpcs} from '../../apps/signal/src/room/contract.ts'
+import {Rooms} from '../../apps/signal/src/room/server.ts'
+import {Brain, SKILL} from '../../apps/signal/src/rules/brain.ts'
 import {layerSocketProtocol} from '../../packages/runtime/src/client/protocol.ts'
 import {CurrentUser, RpcMember} from '../../packages/runtime/src/shared/auth.ts'
 import {RpcStream, layerRpcStream} from '../../packages/runtime/src/shared/rpc.ts'
@@ -183,7 +183,7 @@ const layerMember = Layer.succeed(
 )
 
 const layerApp = Layer.provide(
-	RideRpcs.toLayer(
+	SignalRpcs.toLayer(
 		Effect.map(Rooms, rooms => ({
 			'room.feel': payload => rooms.feel(payload.feeling),
 			'room.join': (payload, options) => rooms.join(payload, options.client.id),
@@ -211,7 +211,7 @@ function startServer(time, network) {
 				return yield* Effect.never
 			})
 	})
-	const layer = RpcServer.layer(RideRpcs.middleware(RpcStream), {disableTracing: true}).pipe(
+	const layer = RpcServer.layer(SignalRpcs.middleware(RpcStream), {disableTracing: true}).pipe(
 		Layer.provide([layerApp, layerRpcStream, layerMember]),
 		Layer.provide(
 			Layer.provide(RpcServer.layerProtocolSocketServer, [layerLines, RpcSerialization.layerSchemaBinary()])
@@ -281,7 +281,7 @@ class Phone {
 		this.#seen = this.#make(Queue.unbounded())
 		const socket = Layer.effect(Socket.Socket, Socket.fromWebSocket(Effect.sync(() => this.#game.network.open(this))))
 		const client = Layer.provide(
-			RideClient.layerWithoutProtocol,
+			SignalClient.layerWithoutProtocol,
 			layerSocketProtocol(socket, wake => {
 				this.#wake = wake
 				return () => {}

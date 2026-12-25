@@ -129,7 +129,7 @@ export class Play {
 					if (code === 'KeyH' || code === 'Slash') this.hands.again()
 				},
 				learned: lessons => {
-					remember('ride-hands', Array.join(lessons, ' '))
+					remember('signal-hands', Array.join(lessons, ' '))
 				},
 				tap: (x, y) => this.chooseAt(x, y),
 				wantsUp: () => (Option.exists(this.threat(), blow => blow.isLow && blow.left < 0.6) ? 1 : 0)
@@ -315,7 +315,7 @@ export class Play {
 		const world = this.room.world
 		if (world.sim.lesson === 3 && world.sim.o.learn && !this.isStill && !this.learnedSaved) {
 			this.learnedSaved = true
-			remember('doorman')
+			remember('signal')
 		}
 		this.effects.drain(world.events)
 		if (Array.some(world.events, event => event.t === 'again')) this.music.again()

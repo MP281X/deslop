@@ -1,4 +1,4 @@
-// What the real phone feels: every ten seconds a few numbers for the server. If the phone cannot keep up, less is drawn, never the ride slower.
+// What the real phone feels: every ten seconds a few numbers for the server. If the phone cannot keep up, less is drawn, never the game slower.
 import {Array, Number, Option} from 'effect'
 
 import {Ease} from './ease.ts'

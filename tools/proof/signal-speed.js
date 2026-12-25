@@ -1,4 +1,4 @@
-// What a frame of the built Doorman game costs, folded and open: `node tools/proof/ride-speed.js [sky=rain look=ink …]`.
+// What a frame of the built Signal game costs, folded and open: `node tools/proof/signal-speed.js [sky=rain look=ink …]`.
 import {parseArgs} from 'node:util'
 
 import {openBrowser} from './browser.js'
@@ -14,13 +14,13 @@ const variants = positionals.map(one => one.split('='))
 async function measure(variants, seconds) {
 	const wait = ms => new Promise(done => setTimeout(done, ms))
 	const gl = document.querySelector('#c').getContext('webgl2')
-	const {ride} = window
+	const {signal} = window
 	for (const [axis, variant] of variants) {
-		if (axis in ride.room.world.choice.one) ride.room.touch({_tag: 'Picked', axis, variant})
+		if (axis in signal.room.world.choice.one) signal.room.touch({_tag: 'Picked', axis, variant})
 	}
-	while (!ride.draw()) await wait(5)
+	while (!signal.draw()) await wait(5)
 	// Advance into active combat with Doorman & friends.
-	ride.run(4)
+	signal.run(4)
 	const most = {calls: 0, triangles: 0}
 	const now = {calls: 0, triangles: 0}
 	const whole = Object.getPrototypeOf(gl)
@@ -40,15 +40,15 @@ async function measure(variants, seconds) {
 	const waits = []
 	for (let n = 0; n < seconds * 60; n++) {
 		if (n % 24 > 0) {
-			ride.run(1 / 60)
+			signal.run(1 / 60)
 			continue
 		}
 		await wait(20)
 		now.calls = 0
 		now.triangles = 0
 		const began = performance.now()
-		ride.run(1 / 60)
-		ride.draw(1 / 60)
+		signal.run(1 / 60)
+		signal.draw(1 / 60)
 		scripts.push(performance.now() - began)
 		gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, dot)
 		waits.push(performance.now() - began)
@@ -88,7 +88,7 @@ async function ask(url, [width, height], dpr) {
 		const {exceptionDetails, result} = await browser.page('Runtime.evaluate', {
 			awaitPromise: true,
 			expression: `(async () => {
-				while (!window.ride) await new Promise(done => setTimeout(done, 20))
+				while (!window.signal) await new Promise(done => setTimeout(done, 20))
 				return (${measure})(${JSON.stringify(variants)}, 10)
 			})()`,
 			returnByValue: true
@@ -104,8 +104,8 @@ const rows = {}
 for (const [name, builds] of Object.entries({before: values.before, now: BUILDS})) {
 	if (builds === undefined) continue
 	const home = scratchFolder(name)
-	copyBuilds(['ride'], builds, home)
-	const server = await serve(home, 'ride')
+	copyBuilds(['signal'], builds, home)
+	const server = await serve(home, 'signal')
 	for (const [size, points] of Object.entries(SIZES)) {
 		rows[`${size} ${name}`] = await ask(server.url, points, size === 'desktop' ? 2 : 3)
 	}

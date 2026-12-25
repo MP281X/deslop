@@ -144,7 +144,7 @@ it.layer(
 			const summary = yield* Ref.make(Array.empty<string>())
 			const ok: Reply = {code: 0, stderr: '', stdout: ''}
 			const npm = yield* scripted([
-				{code: 0, stderr: '', stdout: 'ride\nstash\n'},
+				{code: 0, stderr: '', stdout: 'sandbox\nstash\n'},
 				{code: 0, stderr: '', stdout: '{"name":"@deslop/lint","version":"0.1.10"}'},
 				{code: 0, stderr: '', stdout: '{"name":"@deslop/stash","version":"0.1.9"}'},
 				ok,
@@ -159,8 +159,8 @@ it.layer(
 				readDirectory: () => Effect.succeed(['stash.tgz']),
 				readFile: () => Effect.succeed(new Uint8Array([1])),
 				readFileString: file => {
-					if (String.endsWith(file, 'apps/ride/package.json')) {
-						return Effect.succeed('{"name":"@deslop/ride","private":true}')
+					if (String.endsWith(file, 'apps/sandbox/package.json')) {
+						return Effect.succeed('{"name":"@deslop/sandbox","private":true}')
 					}
 					if (String.endsWith(file, 'apps/stash/package.json')) return Effect.succeed('{"name":"@deslop/stash"}')
 					return Effect.succeed('{"name":"@deslop/lint"}')
@@ -172,12 +172,12 @@ it.layer(
 				Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, npm.spawner)
 			)
 			const calls = yield* Ref.get(npm.calls)
-			assert.isFalse(Array.some(calls, String.includes('ride')))
+			assert.isFalse(Array.some(calls, String.includes('sandbox')))
 			assert.isTrue(Array.some(calls, String.startsWith('npm view @deslop/stash ')))
 			assert.isTrue(Array.some(calls, String.startsWith('npm publish ')))
 			assert.deepStrictEqual(yield* Ref.get(summary), [
 				'- @deslop/lint already has 0.1.10\n',
-				'- @deslop/ride private\n',
+				'- @deslop/sandbox private\n',
 				'- @deslop/stash 0.1.10\n'
 			])
 		})
