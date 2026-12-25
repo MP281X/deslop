@@ -85,7 +85,7 @@ function pager(screen: OpmScreen, reader: NonNullable<OpmScreen['reader']>) {
 				.prop('renderer', screen.renderer)
 				.prop('selection', reader.selection)
 				.prop('placed', reader.placed)
-				.prop('held', Array.some(screen.turns, Struct.get('held')))
+				.prop('held', reader.held)
 				.prop('keys', [...Array.map(screen.turns, Struct.get('key')), ...tail])
 				.prop('mounted', [...Array.map(pages, Struct.get('slot')), ...tail])
 				// The edge fills its slot as a page alone does.

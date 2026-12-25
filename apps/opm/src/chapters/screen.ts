@@ -239,6 +239,7 @@ export function repaired(model: Model, result: Model['manifest']): Model {
 				const page = turn.finish ? end : Number.min(turn.page, end)
 				return PlannedTurn.make(Struct.assign(turn, {page, pages: Number.increment(end)}))
 			}),
+			settled: false,
 			strip
 		})
 	)

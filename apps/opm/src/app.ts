@@ -44,6 +44,7 @@ import {
 	reshaped,
 	rested,
 	settleTurn,
+	settled,
 	visibleSaves
 } from '#reader/screen.ts'
 
@@ -211,7 +212,8 @@ const Screen = Component.define({
 				failed: Option.isSome(next.uri) ? HashSet.remove($.model.failed, next.src) : $.model.failed,
 				nativeFiles: HashMap.set($.model.nativeFiles, next.index, next)
 			})
-			return next.refused ? reportPage(step, next) : step
+			const told = next.refused ? reportPage(step, next) : step
+			return recordPage(told, told.model)
 		},
 		// A cover or web page that failed draws again from a fresh request.
 		PictureRetry: ($, next) => {
@@ -268,6 +270,7 @@ const Screen = Component.define({
 					$.run(openItem(route, isChapter, {chapter: Option.some(chapter.number), series: Option.some(chapter.series)}))
 			})
 		},
+		Settled: $ => recordPage($, settled($.model)),
 		Turned: ($, next) => {
 			const model = settleTurn($.model, next)
 			if (model === $.model) return $.model

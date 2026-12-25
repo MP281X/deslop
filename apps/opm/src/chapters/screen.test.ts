@@ -33,7 +33,17 @@ import {
 import {PlannedTurn, placesOf} from './shared.ts'
 
 import {OpmRoute} from '#library/screen.ts'
-import {chaptersScreen, imageOf, replaced, reshaped, rested, settleTurn, visibleSaves} from '#reader/screen.ts'
+import {
+	chaptersScreen,
+	imageOf,
+	overdue,
+	replaced,
+	reshaped,
+	rested,
+	settleTurn,
+	settled,
+	visibleSaves
+} from '#reader/screen.ts'
 
 const TARGET = ChapterIdentity.make({number: ChapterNumber.make(253), series: 'manga'})
 
@@ -102,11 +112,14 @@ function turnsIn(model: Model) {
 	return Array.map(chaptersScreen(model, DateTime.makeUnsafe(0)).turns, Struct.get('key'))
 }
 
-function heldAt(from: Model) {
+// The pages of the turn shown while they wait out of sight.
+function heldAt(model: Model) {
+	const screen = chaptersScreen(model, DateTime.makeUnsafe(0))
+	if (screen.reader?.held !== true) return []
 	return pipe(
-		chaptersScreen(from, DateTime.makeUnsafe(0)).turns,
-		Array.filter(Struct.get('held')),
-		Array.map(turn => Array.map(turn.pages, Struct.get('index')))
+		screen.turns,
+		Array.filter(turn => turn.key === screen.reader?.selection),
+		Array.flatMap(turn => Array.map(turn.pages, Struct.get('index')))
 	)
 }
 
@@ -275,12 +288,21 @@ it('waits for a double page before the kept one, so the spread it opens on stays
 			return visibleSaves(reshaped(at, imageOf(at, image))).model
 		})
 	}
-	assert.deepStrictEqual(heldAt(drawn(model, [4])), [[3, 4]])
-	assert.deepStrictEqual(heldAt(drawn(model, [4, 3])), [[4, 5]])
-	const settled = drawn(model, [4, 3, 0, 1, 2, 5])
-	assert.isEmpty(heldAt(settled))
+	assert.deepStrictEqual(heldAt(drawn(model, [4])), [3, 4])
+	assert.deepStrictEqual(heldAt(drawn(model, [4, 3])), [4, 5])
+	// Only earlier pages are missing: it waits for them a moment, no longer.
+	assert.isFalse(overdue(drawn(model, [4, 3])))
+	const late = drawn(model, [4, 3, 5])
+	assert.isTrue(overdue(late))
+	assert.isEmpty(heldAt(settled(late)))
+	const known = drawn(model, [4, 3, 0, 1, 2, 5])
+	assert.isEmpty(heldAt(known))
+	// A page before it that failed holds nothing back, also once it loads after all.
+	const failed = visibleSaves(imageOf(drawn(model, [4, 3, 0, 1, 5]), {aspect: 0, index: 2, src: 'c'})).model
+	assert.isEmpty(heldAt(failed))
+	assert.isEmpty(heldAt(drawn(failed, [2])))
 	// Turned to later, a page still on its way shows as it loads.
-	assert.isEmpty(heldAt(moved(settled, 1)))
+	assert.isEmpty(heldAt(moved(known, 1)))
 	assert.isEmpty(heldAt({...model, readerSize: ReaderSize.make({height: 678, width: 466})}))
 })
 

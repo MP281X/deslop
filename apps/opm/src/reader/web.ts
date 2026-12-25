@@ -389,72 +389,78 @@ const ReaderFocus = Mount.make('Opm/ReaderFocus', {}, node =>
 
 // The chapter's pages in a strip, one page or the two of a spread to a slot, turned by swipe and keyboard.
 function strip<M>(h: WebHost<M>, screen: OpmScreen, reader: NonNullable<OpmScreen['reader']>) {
-	return screen
-		.watch(ReaderPage(h, reader.title), Mount.map(WatchLayout({}), readerSized))
-		.onMount(ReaderFocus({}))
-		.key(reader.id)
-		.children(
-			!reader.ready &&
-				(reader.waiting
-					? Spinner(h, readingOf(reader.title))
-					: Empty(h, {symbol: STATE_SYMBOLS.failed, title: couldNotLoad(reader.title), tone: 'error'})),
-			reader.ready &&
-				screen
-					.watch(
-						Strip(h),
-						Mount.map(
-							Pager({placed: reader.placed, renderer: screen.renderer, selection: reader.selection}),
-							Message.Turned
+	function held(turn: OpmScreen['turns'][number]) {
+		return reader.held && turn.key === reader.selection
+	}
+	return (
+		screen
+			.watch(ReaderPage(h, reader.title), Mount.map(WatchLayout({}), readerSized))
+			.onMount(ReaderFocus({}))
+			// Measured anew each time a chapter opens, also the same one again.
+			.key(`${reader.id}:${screen.renderer}`)
+			.children(
+				!reader.ready &&
+					(reader.waiting
+						? Spinner(h, readingOf(reader.title))
+						: Empty(h, {symbol: STATE_SYMBOLS.failed, title: couldNotLoad(reader.title), tone: 'error'})),
+				reader.ready &&
+					screen
+						.watch(
+							Strip(h),
+							Mount.map(
+								Pager({placed: reader.placed, renderer: screen.renderer, selection: reader.selection}),
+								Message.Turned
+							)
 						)
-					)
-					.key(`strip:${screen.renderer}`)
-					.children(
-						Array.map(screen.turns, turn =>
-							Turn(h, {current: turn.key === reader.selection, key: turn.key, of: `${turn.chapter}`}).children(
-								// A slot whose pages are not mounted yet, as after a run of quick turns, or can still pair up anew waits visibly.
-								(Array.isReadonlyArrayEmpty(turn.pages) || turn.held) && Spinner(h, LOADING_PAGE).key('wait'),
-								Array.isReadonlyArrayNonEmpty(turn.pages) &&
-									Paper(h, spreadColumns(turn.pages, screen.readerSize), turn)
-										.key('paper')
-										.children(
-											Array.map(turn.pages, page =>
-												Leaf(h, page.side)
-													.key(`${page.index}`)
-													.children(
-														// The spinner stands where the page will, until the page draws over it.
-														!page.failed && !page.drawn && Spinner(h, LOADING_PAGE).key('wait'),
-														page.failed
-															? PageStatus(h, {
-																	symbol: 'arrow.clockwise',
-																	text: PAGE_WORDS.retrying(page.page),
-																	tone: 'progress'
-																})
-															: screen
-																	.watch(
-																		Scan(h, {alt: PAGE_WORDS.page(page.page), src: scanPath(page.src)}),
-																		Mount.map(PageShape({src: page.src}), aspect =>
-																			imaged(page.index, page.src, aspect, screen.renderer)
+						.key(`strip:${screen.renderer}`)
+						.children(
+							Array.map(screen.turns, turn =>
+								Turn(h, {current: turn.key === reader.selection, key: turn.key, of: `${turn.chapter}`}).children(
+									// A slot whose pages are not mounted yet, as after a run of quick turns, or can still pair up anew waits visibly.
+									(Array.isReadonlyArrayEmpty(turn.pages) || held(turn)) && Spinner(h, LOADING_PAGE).key('wait'),
+									Array.isReadonlyArrayNonEmpty(turn.pages) &&
+										Paper(h, spreadColumns(turn.pages, screen.readerSize), {held: held(turn)})
+											.key('paper')
+											.children(
+												Array.map(turn.pages, page =>
+													Leaf(h, page.side)
+														.key(`${page.index}`)
+														.children(
+															// The spinner stands where the page will, until the page draws over it.
+															!page.failed && !page.drawn && Spinner(h, LOADING_PAGE).key('wait'),
+															page.failed
+																? PageStatus(h, {
+																		symbol: 'arrow.clockwise',
+																		text: PAGE_WORDS.retrying(page.page),
+																		tone: 'progress'
+																	})
+																: screen
+																		.watch(
+																			Scan(h, {alt: PAGE_WORDS.page(page.page), src: scanPath(page.src)}),
+																			Mount.map(PageShape({src: page.src}), aspect =>
+																				imaged(page.index, page.src, aspect, screen.renderer)
+																			)
 																		)
-																	)
-																	.key(page.src)
-													)
+																		.key(page.src)
+														)
+												)
 											)
-										)
-							)
-						),
-						// Until the next chapter's pages arrive, its place at the end of the strip names it. Its first page takes over that very slot, so the strip stays on it.
-						Predicate.isNotUndefined(screen.edge) &&
-							Turn(h, {current: screen.edge.selected, key: screen.edge.key, of: `${screen.edge.number}`}).children(
-								PageStatus(h, {
-									symbol: screen.edge.failed ? 'exclamationmark.triangle' : undefined,
-									text: screen.edge.failed
-										? couldNotLoad(chapterTitle(screen.edge.number))
-										: loadingChapter(screen.edge.number),
-									tone: screen.edge.failed ? 'error' : undefined
-								}).key('status')
-							)
-					)
-		)
+								)
+							),
+							// Until the next chapter's pages arrive, its place at the end of the strip names it. Its first page takes over that very slot, so the strip stays on it.
+							Predicate.isNotUndefined(screen.edge) &&
+								Turn(h, {current: screen.edge.selected, key: screen.edge.key, of: `${screen.edge.number}`}).children(
+									PageStatus(h, {
+										symbol: screen.edge.failed ? 'exclamationmark.triangle' : undefined,
+										text: screen.edge.failed
+											? couldNotLoad(chapterTitle(screen.edge.number))
+											: loadingChapter(screen.edge.number),
+										tone: screen.edge.failed ? 'error' : undefined
+									}).key('status')
+								)
+						)
+			)
+	)
 }
 
 // On phones a tap brings back the chapter title and the way back without a page counter.

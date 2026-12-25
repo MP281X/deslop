@@ -112,7 +112,7 @@ function pageFailed(model: Model, index: number, src: string) {
 	return HashSet.has(model.failed, src) || Option.exists(nativeFile(model, index, src), file => Option.isNone(file.uri))
 }
 
-// Whether the turn the reader opened on can still change: a double page in it or before it, unknown until it loads, pairs the pages after it anew. Until each has loaded or failed, that turn waits, so no page is drawn where it won't stay.
+// Whether the turn the reader opened on can still change: a double page in it or before it, unknown until it loads, pairs the pages after it anew. Until each has loaded or failed, or is late, that turn waits, so no page is drawn where it won't stay.
 function unsettled(model: Model) {
 	const reading = chapterView(model)
 	if (Predicate.isUndefined(reading) || !reading.spread) return false
@@ -121,6 +121,20 @@ function unsettled(model: Model) {
 		windowPages(model, 0),
 		page => !HashMap.has(model.shapes, page.src) && !pageFailed(model, page.index, page.src)
 	)
+}
+
+// The turn shown stays as it stands from here on.
+export function settled(model: Model) {
+	return Option.match(model.reader, {
+		onNone: Function.constant(model),
+		onSome: reader => withReader(model, Struct.assign(reader, {settled: true}))
+	})
+}
+
+// Whether only pages before the turn shown keep it out of sight, which one slow download may not do for long.
+export function overdue(model: Model) {
+	const reading = chapterView(model)
+	return unsettled(model) && Array.every(reading?.turns[reading.turn] ?? [], index => HashSet.has(model.loaded, index))
 }
 
 // The widths of a spread's two pages. Two original scans share a scale; the whole spread fits even when its pages have different proportions.
@@ -269,7 +283,7 @@ export function visibleSaves(model: Model) {
 	const kept = HashSet.size(loaded) === HashSet.size(model.loaded) ? model : {...model, loaded}
 	const drawn = Array.every(reading.turns[reading.turn] ?? [-1], index => HashSet.has(loaded, index))
 	if (drawn && !reader.settled && !unsettled(model)) {
-		return visibleSaves(withReader(model, Struct.assign(reader, {settled: true})))
+		return visibleSaves(settled(model))
 	}
 	if (reader.edge || !drawn || Array.isReadonlyArrayEmpty(reader.pending)) return {model: kept, updates: []}
 	return {model: withReader(kept, Struct.assign(reader, {pending: []})), updates: reader.pending}
@@ -327,7 +341,6 @@ export function chaptersScreen(model: Model, now: DateTime.Utc) {
 		}))
 	)
 	const atEdge = edge?.selected === true
-	const held = unsettled(model)
 	// The page shown, or the two of a spread.
 	const shown = pagesOf(reading?.pages ?? [], reading?.turns[turn] ?? [])
 	const numbers = Array.map(shown, page => `${Number.increment(page.page)}`)
@@ -336,6 +349,8 @@ export function chaptersScreen(model: Model, now: DateTime.Utc) {
 		place: atEdge || Predicate.isUndefined(shown[0]) ? '' : `${Array.join(numbers, '–')} / ${shown[0].count}`,
 		reader: Option.getOrUndefined(
 			Option.map(model.reader, reader => ({
+				// The turn shown can still pair up anew, so its pages load out of sight.
+				held: unsettled(model),
 				id: ChapterIdentity.format(reader.opened),
 				placed: reader.placed,
 				ready,
@@ -366,7 +381,6 @@ export function chaptersScreen(model: Model, now: DateTime.Utc) {
 			)
 			return {
 				chapter: reading?.pages[indexes[0]]?.chapter.number,
-				held: held && at === turn,
 				key: `${indexes[0]}`,
 				pages: Array.map(pages, (page, place) => {
 					const pairSide = place === 1 ? ('left' as const) : ('right' as const)
