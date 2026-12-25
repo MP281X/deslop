@@ -220,13 +220,22 @@ export class Ground {
 		)
 	}
 
-	stand(n: number) {
-		const here = pipe(
+	private begun(n: number) {
+		return pipe(
 			this.stretches,
 			Array.findLast(one => one.first <= n),
 			Option.getOrElse(() => this.stretches[0])
 		)
+	}
+
+	stand(n: number) {
+		const here = this.begun(n)
 		return here.way.stand(n - here.first)
+	}
+
+	// How many giants of its land stand before this one.
+	nth(n: number) {
+		return n - this.begun(n).first
 	}
 
 	// The two lands around the first border from here on.

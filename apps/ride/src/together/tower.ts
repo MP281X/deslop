@@ -190,7 +190,11 @@ class Tower extends Rule {
 		pipe(
 			this.game.carriers(figure),
 			Array.findFirst(
-				other => Option.isNone(this.above(other)) && !this.standsOn(other, figure) && isOver(rider, other.rider)
+				other =>
+					!other.isNew() &&
+					Option.isNone(this.above(other)) &&
+					!this.standsOn(other, figure) &&
+					isOver(rider, other.rider)
 			),
 			Option.filter(() => rider.hold),
 			Option.match({

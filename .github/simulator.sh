@@ -179,10 +179,15 @@ fetch_base() {
     { echo "Invalid base for $app" >&2; return 1; }
 }
 
-# What is packed must name the server it was asked for: a build of the same app running beside this one writes the same folder, with production's.
+# What is packed must name the server it was asked for. It doesn't where Expo never filled the address in, or where a build of the same app beside this one, for production, wrote the same folder.
 packs_origin() {
-  [[ -z $2 ]] || grep -qF -- "\"$2\"" "$1/main.jsbundle" ||
-    { echo "The packed JavaScript does not name $2: another build of this app ran at the same time. Run this again alone." >&2; return 1; }
+  local reason='another build of this app ran at the same time. Run this again alone'
+  if [[ -z $2 ]] || grep -qF -- "\"$2\"" "$1/main.jsbundle"; then return; fi
+  if grep -qF process.env.EXPO_PUBLIC_APP_URL "$1/main.jsbundle"; then
+    reason='Expo did not fill it in. See metro.config.ts in tools/build/src/iphone-files.ts'
+  fi
+  echo "The packed JavaScript does not name $2: $reason." >&2
+  return 1
 }
 
 # Every value that reaches the Mac's shell: an app folder name, a key, a Hermes level and an origin without a path.

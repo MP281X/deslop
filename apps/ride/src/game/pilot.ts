@@ -34,6 +34,9 @@ export class Pilot {
 	// The rider in its head, left where the last try ended.
 	readonly ghost = new Rider(0, 0, 0)
 	private near = 99
+	// Where `below` finds it, and how high above the ground it is at two steps.
+	private readonly under = {s: 0, x: 0, y: 0}
+	private readonly high = {before: 0, now: Infinity}
 	private drive: Drive
 	private readonly land: Ground
 
@@ -169,17 +172,19 @@ export class Pilot {
 
 	// Where you would come down if you pressed now.
 	below(rider: Rider) {
-		const falls = rider.feel.gravity * rider.feel.dive
-		const spot = {s: rider.s, x: rider.x, y: rider.y}
-		const high = {before: 0, now: Infinity}
+		// Not as the rider feels it now: wings that a gift gives fold as the thumb comes down.
+		const falls = rider.sliders.gravity * rider.sliders.dive
+		const spot = this.under
+		const high = this.high
+		high.now = Infinity
+		spot.x = rider.x
 		for (const step of FALLS) {
 			if (high.now <= 0) break
 			const t = step * STEP
 			high.before = high.now
 			spot.s = rider.s + rider.vs * t
-			const ground = Number.max(this.land.height(rider.x, spot.s), this.land.water(spot.s))
-			high.now = rider.y + rider.vy * t - (falls / 2) * t * t - ground
-			spot.y = ground
+			spot.y = Number.max(this.land.height(rider.x, spot.s), this.land.water(spot.s))
+			high.now = rider.y + rider.vy * t - (falls / 2) * t * t - spot.y
 		}
 		// Between two steps, or it would tremble.
 		if (high.now < 0 && high.before < Infinity) spot.s += (high.now / (high.before - high.now)) * rider.vs * STEP

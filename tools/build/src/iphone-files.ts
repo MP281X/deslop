@@ -152,14 +152,24 @@ export const configureIPhone = Effect.gen(function* () {
 			variant: yield* fs.exists(VARIANT_CONFIG)
 		})
 	)
-	// Expo substitutes EXPO_PUBLIC_* in the origins after Effect UI prebundles the rest.
+	// Expo substitutes EXPO_PUBLIC_* in the origins after Effect UI prebundles the rest, which leaves a module out only by its name: one name for them, however an import spells it.
 	yield* fs.writeFileString(
 		'metro.config.ts',
 		`import { NativeMetro } from '@effect/ui-native/node'
 import ExpoMetro from 'expo/metro-config'
 
-export default NativeMetro.withEffectUi(ExpoMetro.getDefaultConfig(import.meta.dirname), {
-	external: ['@deslop/runtime/shared/origins'],
+const ORIGINS = '@deslop/runtime/shared/origins'
+const config = ExpoMetro.getDefaultConfig(import.meta.dirname)
+
+export default NativeMetro.withEffectUi({
+	...config,
+	resolver: {
+		...config.resolver,
+		resolveRequest: (context, name, platform) =>
+			context.resolveRequest(context, /^(\\.|.*[#/]shared)\\/origins(\\.ts)?$/.test(name) ? ORIGINS : name, platform)
+	}
+}, {
+	external: [ORIGINS],
 	platforms: ['ios']
 })
 `

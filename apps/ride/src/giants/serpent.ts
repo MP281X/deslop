@@ -1,4 +1,4 @@
-// The skeleton of a serpent, its ribs along the best line to its own head. Ride through it: every rib breaks, makes you faster and opens its mouth wider. A friend at its nose makes it gape: then fewer are enough.
+// The skeleton of a serpent, its ribs along the best line to its own head. Ride through it: every rib breaks, makes you faster and opens its mouth wider. Anybody on the grass at its nose, a friend ahead or you, makes it gape: then fewer are enough.
 import {Array, Function, MutableHashSet, Number, Option, Predicate, pipe} from 'effect'
 
 import {Beast, SPARED, goes} from './beast.ts'
@@ -133,6 +133,7 @@ class Serpent extends Beast {
 	// Its mouth: 0 shut, 1 wide enough.
 	private mouth = 0
 	private bait = 0
+	private isBaited = false
 
 	constructor(n: number, stand: Stand, options: Kind) {
 		super(n, stand, options)
@@ -167,11 +168,9 @@ class Serpent extends Beast {
 	}
 
 	override move(dt: number, around: Around) {
-		const isBaited = Array.some(
-			around.all,
-			rider => !rider.air && Number.between(this.s - rider.s, {maximum: NOSE, minimum: -15})
-		)
-		this.bait = clamp(this.bait + (isBaited ? dt / 0.4 : -dt), 0, 1)
+		this.isBaited = false
+		for (const rider of around.all) this.isBaited ||= !rider.air && this.s - rider.s < NOSE && this.s - rider.s > -15
+		this.bait = clamp(this.bait + (this.isBaited ? dt / 0.4 : -dt), 0, 1)
 		super.move(dt, around)
 	}
 
@@ -223,10 +222,12 @@ class Serpent extends Beast {
 		this.lead(rider, dt)
 		if (ahead > 58) return 'misses'
 		if (this.isAt(rider, 7.4)) return this.mouth < 1 && rider.hurt > SPARED ? 'bounces' : goes(rider)
-		if (rider.sure && rider.air && ahead > 0 && Math.abs(this.above(rider)) < 20) {
-			this.pull(rider, dt * (0.4 + this.mouth))
-		}
+		if (rider.sure && this.draws(rider)) this.pull(rider, dt * (0.4 + this.mouth))
 		return 'misses'
+	}
+
+	protected override draws(rider: Rider) {
+		return rider.air && Number.between(this.ahead(rider), {maximum: 58, minimum: 0}) && Math.abs(this.above(rider)) < 20
 	}
 
 	// Whoever comes flying high above its ribs dives down to them first.

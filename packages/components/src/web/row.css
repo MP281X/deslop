@@ -35,6 +35,12 @@
 	-webkit-tap-highlight-color: transparent;
 }
 
+/* Another kind of thing begins. */
+.ui-row[data-apart] {
+	margin-top: 16px;
+	box-shadow: 0 -1px var(--line);
+}
+
 .ui-row > :first-child {
 	grid-column: lead;
 }

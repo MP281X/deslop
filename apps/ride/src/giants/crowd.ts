@@ -85,6 +85,11 @@ export class Crowd {
 		return MutableHashSet.has(this.broke, giant.n * PARTS) || MutableHashSet.has(this.broke, giant.n * PARTS + part)
 	}
 
+	// This one, or the first behind it that nobody broke.
+	whole(giant: Giant): Giant {
+		return this.isBroken(giant) ? this.whole(this.get(Number.increment(giant.n))) : giant
+	}
+
 	// That is gone now, whether somebody sees it or not.
 	take(broken: number) {
 		MutableHashSet.add(this.broke, broken)

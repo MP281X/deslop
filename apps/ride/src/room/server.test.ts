@@ -29,6 +29,7 @@ import {
 	TODAY,
 	UNTOLD,
 	VariantId,
+	Won,
 	Word,
 	changed
 } from './contract.ts'
@@ -152,9 +153,8 @@ it.effect(
 		yield* second.does()
 		assert.lengthOf(yield* first.answers, 0)
 		yield* second.does(Deed.cases.Broke.make({giant: 0}))
-		assert.deepStrictEqual(Array.flatMap(yield* first.answers, Struct.get('news')), [
-			News.cases.Broke.make({giant: 0, place: 1})
-		])
+		const news = pipe(yield* first.answers, Array.flatMap(Struct.get('news')), Array.filter(News.isAnyOf(['Broke'])))
+		assert.deepStrictEqual(Array.map(news, Struct.pick(['giant', 'place'])), [{giant: 0, place: 1}])
 	})
 )
 
@@ -168,7 +168,46 @@ it.effect(
 		yield* second.does(broke)
 		yield* first.does(broke)
 		yield* TestClock.adjust('10 millis')
-		assert.deepStrictEqual(yield* first.news, [News.cases.Broke.make({giant: 0, place: 1})])
+		const hearts = Array.filter(yield* first.news, News.isAnyOf(['Broke']))
+		assert.deepStrictEqual(Array.map(hearts, Struct.pick(['giant', 'place'])), [{giant: 0, place: 1}])
+	})
+)
+
+it.effect(
+	'hears of a heart that broke while the line was gone, and when that was',
+	Effect.fnUntraced(function* () {
+		const server = yield* rooms
+		const first = yield* phone(server, 1, opened(1))
+		const heart = Won.make({at: -1, giant: 4, place: 1})
+		const ride = GameState.make(Struct.assign(first.welcome.ride, {won: [heart]}))
+		const second = yield* phone(server, 2, Join.make(Struct.assign(opened(2), {ride})))
+		assert.deepStrictEqual(second.welcome.ride.won, [heart])
+		const news = Array.filter(yield* first.news, News.isAnyOf(['Broke']))
+		assert.deepStrictEqual(Array.map(news, Struct.pick(['at', 'place'])), [{at: -1, place: 1}])
+	})
+)
+
+it.effect(
+	'lets no phone that slept long, and none that lies, push newer hearts away',
+	Effect.fnUntraced(function* () {
+		const server = yield* rooms
+		const join = opened(1)
+		const won = Array.makeBy(8, n => Won.make({at: 80 + n, giant: 20 + n, place: 0}))
+		const ride = GameState.make(
+			Struct.assign(join.ride, {broke: Array.map(won, one => one.giant * PARTS), seconds: 90, won})
+		)
+		const first = yield* phone(server, 1, Join.make(Struct.assign(join, {ride})))
+		const old = Array.makeBy(8, n => Won.make({at: n, giant: n, place: 1}))
+		const slept = GameState.make(Struct.assign(ride, {broke: Array.map(old, one => one.giant * PARTS), won: old}))
+		const second = yield* phone(server, 2, Join.make(Struct.assign(opened(2), {ride: slept})))
+		assert.deepStrictEqual(second.welcome.ride.won, won)
+		assert.deepStrictEqual(
+			pipe(yield* first.news, Array.filter(News.isAnyOf(['Broke'])), Array.map(Struct.get('at'))),
+			Array.map(old, Struct.get('at'))
+		)
+		const lie = GameState.make(Struct.assign(ride, {won: [Won.make({at: 1e6, giant: 40, place: 1})]}))
+		const third = yield* phone(server, 3, Join.make(Struct.assign(opened(3), {ride: lie})))
+		assert.isTrue(Array.every(third.welcome.ride.won, one => one.at <= third.welcome.ride.seconds))
 	})
 )
 

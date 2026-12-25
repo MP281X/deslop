@@ -4,9 +4,9 @@ import type {DateTime} from 'effect'
 import {countFormat, countOf, nounOf} from '@deslop/components/format'
 import {Tile, TileActionId, TileMark, TileRemoval} from '@deslop/components/wall'
 
-import {dayOf, hoursSince, isToday, spendText} from './shared.ts'
+import {appFace} from './apps.ts'
+import {byApp, dayOf, hoursSince, isToday, monthOf, partsOf} from './shared.ts'
 
-import {UseSum} from '#ai-metering/contract.ts'
 import type {AiHour} from '#ai-metering/contract.ts'
 import {keyTile, providerKeys} from '#ai-proxy/contract.ts'
 import type {AiKeyEntry} from '#ai-proxy/contract.ts'
@@ -25,6 +25,7 @@ export function keyTiles(keys: readonly AiKeyEntry[], calls: readonly AiHour[], 
 				text: hour => countFormat.format(Number.sumAll(Array.map(hour, Struct.get('calls'))))
 			}),
 			id: keyTile(row.provider),
+			kind: Option.some('key'),
 			mark: Option.some(TileMark.cases.Brand.make({brand: row.provider})),
 			name: row.name,
 			takes: true
@@ -46,9 +47,9 @@ export function keyTiles(keys: readonly AiKeyEntry[], calls: readonly AiHour[], 
 					...shared,
 					facts: [
 						{label: 'Key', value: String.isEmpty(found.last4) ? '••••' : `•••• ${found.last4}`},
-						...(row.state === 'Accepted' ? [{label: 'Last call', value: 'Accepted'}] : []),
-						{label: '30 days', value: spendText(UseSum.combineAll(made))}
+						...(row.state === 'Accepted' ? [{label: 'Last call', value: 'Accepted'}] : [])
 					],
+					measures: [monthOf(made, now)],
 					// It names the key, so it never deletes one saved in its place.
 					removal: Option.some(
 						TileRemoval.make({
@@ -71,6 +72,8 @@ export function keyTiles(keys: readonly AiKeyEntry[], calls: readonly AiHour[], 
 							brief: Option.some(countOf(today, 'call', 'calls')),
 							figure: countFormat.format(today),
 							health: 'fine',
+							// Not on a refused one, whose Paste stays in sight.
+							parts: partsOf(byApp(made), app => appFace(app.name)),
 							words: `${nounOf(today, 'call', 'calls')} today`
 						})
 			}

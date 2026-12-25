@@ -1,13 +1,15 @@
 import {assert, it} from '@effect/vitest'
 
-import {Array, DateTime, Option, Struct} from 'effect'
+import {Array, DateTime, Number, Option, Struct} from 'effect'
 
+import {Hour} from '@deslop/components/wall'
+import type {Tile} from '@deslop/components/wall'
 import {SessionId, UserId} from '@deslop/runtime/shared/auth'
 
 import {appTiles} from './apps.ts'
 import {deviceTiles} from './devices.ts'
 import {keyTiles} from './keys.ts'
-import {aiModelName} from './shared.ts'
+import {aiModelName, monthOf} from './shared.ts'
 
 import {AiHour, AiModelId} from '#ai-metering/contract.ts'
 import {AiKeyEntry, AiKeyId} from '#ai-proxy/contract.ts'
@@ -55,7 +57,7 @@ function session(id: string, fields: Partial<CookieSession>) {
 
 it('an app is odd only when its last day cost far more than its usual day and more than small change', () => {
 	// Thirty cents over three days is ten cents a day.
-	const [stash] = appTiles([used(0, 4), used(30, 0.1), used(80, 0.2)])
+	const [stash] = appTiles([used(0, 4), used(30, 0.1), used(80, 0.2)], NOW)
 	assert.deepStrictEqual(
 		Option.map(Option.fromUndefinedOr(stash), Struct.pick(['cause', 'figure', 'health', 'words'])),
 		Option.some({cause: Option.some('$4.00 today'), figure: '40×', health: 'odd', words: 'its usual'})
@@ -68,38 +70,72 @@ it('an app is odd only when its last day cost far more than its usual day and mo
 		[used(0, 4)],
 		[used(0, 4), used(24, 0.1)]
 	]) {
-		assert.deepStrictEqual(Array.map(appTiles(calls), Struct.get('health')), ['fine'])
+		assert.deepStrictEqual(Array.map(appTiles(calls, NOW), Struct.get('health')), ['fine'])
 	}
 	// Without a usual, a day of real money still stands out, also from calls that name no app.
 	for (const calls of [[used(0, 5)], [used(0, 5), used(80, 0)], [used(0, 5, {app: Option.none()})]]) {
-		assert.deepStrictEqual(Array.map(appTiles(calls), Struct.pick(['figure', 'health'])), [
+		assert.deepStrictEqual(Array.map(appTiles(calls, NOW), Struct.pick(['figure', 'health'])), [
 			{figure: '$5.00', health: 'odd'}
 		])
 	}
 })
 
-it('an app shows its amounts by model, ~ where any is estimated', () => {
-	const tiles = appTiles([
-		used(1, 1),
-		used(2, 0.5, {costUncertain: true, model: Option.some(AiModelId.make('gemini-3.5-flash-lite'))}),
-		used(3, 0.25, {model: Option.some(AiModelId.make('anthropic/claude-haiku-5-5-20261001'))})
-	])
-	assert.deepStrictEqual(Array.map(tiles, Struct.pick(['facts', 'figure', 'words'])), [
-		{
-			facts: [
-				{label: '30 days', value: '~$1.75'},
-				{label: 'Claude Haiku 5.5', value: '$1.25'},
-				{label: 'Gemini 3.5 Flash Lite', value: '~$0.50'}
-			],
-			figure: '~$1.75',
-			words: 'today'
-		}
-	])
+// Each share's name, what fills its bar and its value.
+function shares(tile: Tile) {
+	return Array.map(tile.parts, part => [part.name, part.share, part.value])
+}
+
+it('an app shows what each model took of its thirty days, ~ where any is estimated', () => {
+	const tiles = appTiles(
+		[
+			used(1, 1),
+			used(2, 0.5, {costUncertain: true, model: Option.some(AiModelId.make('gemini-3.5-flash-lite'))}),
+			used(30, 0.5, {model: Option.some(AiModelId.make('anthropic/claude-haiku-5-5-20261001'))})
+		],
+		NOW
+	)
+	assert.deepStrictEqual(
+		Array.map(tiles, tile => [tile.figure, Array.map(tile.measures, Struct.get('figure')), shares(tile)]),
+		[
+			[
+				'~$1.50',
+				['~$2.00'],
+				[
+					['Claude Haiku 5.5', 0.75, '$1.50'],
+					['Gemini 3.5 Flash Lite', 0.25, '~$0.50']
+				]
+			]
+		]
+	)
+})
+
+it('thirty days reach from the oldest one still read to the last 24 hours, the dearest at full height', () => {
+	const month = monthOf([used(719, 1), used(24, 2), used(23, 1), used(0, 3), used(50, 0)], NOW)
+	assert.strictEqual(month.hours.length, 30)
+	assert.deepStrictEqual(
+		Array.flatMap(month.hours, (day, at) => (day.much > 0 ? [[at, Number.round(Hour.reach(day), 2)]] : [])),
+		[
+			[0, 0.25],
+			// Its calls cost nothing.
+			[27, 0],
+			[28, 0.5],
+			[29, 1]
+		]
+	)
+	// Half an hour before midnight, wherever this runs, the oldest hour still read is a day later.
+	const late = DateTime.toUtc(
+		DateTime.makeZonedUnsafe('2026-12-24T23:30:00', {adjustForTimeZone: true, timeZone: DateTime.zoneMakeLocal()})
+	)
+	assert.deepStrictEqual(monthOf([], late).from, Option.some('25 Nov'))
 })
 
 // Every amount on each tile.
 function shown(calls: readonly AiHour[]) {
-	return Array.map(appTiles(calls), tile => [tile.figure, ...Array.map(tile.facts, Struct.get('value'))])
+	return Array.map(appTiles(calls, NOW), tile => [
+		tile.figure,
+		...Array.map(tile.measures, Struct.get('figure')),
+		...Array.map(tile.parts, Struct.get('value'))
+	])
 }
 
 it('an app says its spend is unknown where no price is, never that it spent nothing', () => {
@@ -140,6 +176,26 @@ it('a refused key is broken since its first refusal, and one never saved still t
 	)
 })
 
+it('a key shows which app spent it', () => {
+	const key = AiKeyEntry.make({
+		keyId: AiKeyId.make('kept'),
+		last4: '1234',
+		lastStatus: Option.some(200),
+		provider: 'anthropic',
+		refusedCalls: 0,
+		refusedSince: Option.none()
+	})
+	const other = {costUncertain: true, provider: Option.some('opencode' as const)}
+	const tiles = keyTiles([key], [used(5, 3), used(6, 1, {app: Option.none()}), used(7, 9, other)], NOW)
+	assert.deepStrictEqual(Array.map(tiles, shares), [
+		[
+			['Stash', 0.75, '$3.00'],
+			['Other', 0.25, '$1.00']
+		],
+		[]
+	])
+})
+
 it('a device shows the hours it was used in, and only another one can be signed out', () => {
 	const tiles = deviceTiles(
 		[
@@ -155,15 +211,17 @@ it('a device shows the hours it was used in, and only another one can be signed 
 			tile.figure,
 			tile.words,
 			Option.isSome(tile.removal),
+			Option.getOrUndefined(tile.within),
 			Array.flatMap(tile.hours, (hour, at) => (hour.much > 0 ? [at] : []))
 		]),
 		[
-			['This Mac', 'Now', '', false, [23]],
-			['Safari on Mac', '2', 'hours ago', true, [18, 21]]
+			['Browsers', '2', 'browsers', false, undefined, []],
+			['This Mac', 'Now', '', false, 'browsers', [23]],
+			['Safari on Mac', '2', 'hours ago', true, 'browsers', [18, 21]]
 		]
 	)
 	// It says that a browser is outside, never its address.
-	assert.deepStrictEqual(Array.map(tiles[1]?.facts ?? [], Struct.get('value')), ['2d ago', 'Outside the tailnet'])
+	assert.deepStrictEqual(Array.map(tiles[2]?.facts ?? [], Struct.get('value')), ['2d ago', 'Outside the tailnet'])
 })
 
 it('names a model as people do, from the id a provider reports', () => {

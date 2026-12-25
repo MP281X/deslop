@@ -79,7 +79,7 @@ describe('the ride', () => {
 			Function.constTrue
 		]
 		const timed = ride(240, {choice: lonely}).broke
-		for (const thumb of thumbs) assert.isBelow(ride(240, {choice: lonely, thumb}).broke * 2, timed)
+		for (const thumb of thumbs) assert.isBelow(ride(240, {choice: lonely, thumb}).broke * 3, timed)
 	})
 
 	it('has giants too tall for one, and nobody helps a phone on the table', () => {
@@ -89,45 +89,46 @@ describe('the ride', () => {
 	})
 
 	it('gives a heart to a thumb that comes down right before it, not to one that never left', () => {
-		for (const eased of [true, false]) {
+		for (const isFresh of [true, false]) {
 			const world = alone()
+			world.press()
+			if (isFresh) world.lift()
+			for (const _ of Array.range(1, 2 * FRAMES)) world.step(1 / FRAMES)
 			const giant = world.giants.get(0)
 			world.mine.rider.start(giant.s - giant.front - 40, giant.x, giant.y)
 			world.mine.rider.y = giant.y + giant.heart
 			world.mine.rider.vs = 60
 			world.mine.rider.vy = 0
 			world.mine.rider.sure = true
-			world.mine.rider.hold = true
-			world.mine.rider.eased = eased
-			for (const _ of Array.range(1, FRAMES)) {
-				world.meet(world.mine, 1 / FRAMES)
-				world.mine.drive.step(1 / FRAMES)
-			}
-			assert.strictEqual(world.giants.isBroken(giant), eased)
+			if (isFresh) world.press()
+			for (const _ of Array.range(1, FRAMES)) world.step(1 / FRAMES)
+			assert.strictEqual(world.giants.isBroken(giant), isFresh)
 		}
 	})
 
-	it('loosens the heart of the tortoise with a soft landing, and the next one breaks it', () => {
+	it('loosens the heart of the tortoise with a soft landing, and the next press breaks it, but no thumb that rests', () => {
 		const world = alone()
 		world.choose(changed(TODAY, Change.cases.Lined.make({axis: 'giants', variants: [VariantId.make('tortoise')]})))
 		const giant = world.giants.get(0)
-		const landings = Array.map([1, 2], landing => {
+		const landings = Array.map([true, false, true], (hold, landing) => {
 			world.mine.rider.start(giant.s - giant.front, giant.x, giant.y)
 			world.mine.rider.y = giant.y + giant.heart
 			world.mine.rider.vs = 30
 			world.mine.rider.vy = -10
-			world.time = landing
-			giant.move(1 / FRAMES, {all: [], now: landing, people: []})
+			world.mine.rider.eased = true
+			world.mine.rider.hold = hold
+			world.time = Number.increment(landing)
+			giant.move(1 / FRAMES, {all: [], now: world.time, people: []})
 			world.meet(world.mine, 1 / FRAMES)
 			return world.giants.isBroken(giant)
 		})
-		assert.deepStrictEqual(landings, [false, true])
+		assert.deepStrictEqual(landings, [false, false, true])
 	})
 
 	it('can be won with every way to steer', () => {
 		for (const steering of STEERINGS) {
 			const pick = Change.cases.Picked.make({axis: 'steering', variant: steering.id})
-			const ridden = ride(60, {choice: changed(TODAY, pick)})
+			const ridden = ride(90, {choice: changed(TODAY, pick)})
 			assert.isAtLeast(ridden.broke * 2, ridden.passed, steering.name)
 		}
 	})
@@ -187,7 +188,7 @@ describe('friends', () => {
 	it('keep what came off a giant from growing back for whoever comes later', () => {
 		const world = together(1, 0)
 		const giant = world.giants.get(5)
-		world.hear(News.cases.Broke.make({giant: giant.n * PARTS + 2, place: 1}))
+		world.hear(News.cases.Broke.make({at: 1, giant: giant.n * PARTS + 2, place: 1}))
 		const late = alone()
 		late.load(world.save())
 		assert.isFalse(late.giants.isBroken(late.giants.get(giant.n)))

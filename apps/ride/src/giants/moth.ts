@@ -137,6 +137,17 @@ class Moth extends Beast {
 		if (met === 'breaks') rider.hurl(Number.max(rider.vs, 44) + 8, 16)
 	}
 
+	// Not whoever bounced off and flies back.
+	protected override draws(rider: Rider) {
+		return (
+			rider.air &&
+			rider.vs > 0 &&
+			Number.between(this.ahead(rider), {maximum: BEFORE, minimum: 0}) &&
+			Math.abs(this.across(rider)) < BESIDE &&
+			this.grabs(rider)
+		)
+	}
+
 	private lifts(rider: Rider) {
 		return (
 			rider.sure &&
@@ -151,8 +162,7 @@ class Moth extends Beast {
 		const ahead = this.ahead(rider)
 		if (!rider.air || !Number.between(ahead, {maximum: BEFORE, minimum: -5.2})) return 'misses'
 		if (this.isAt(rider, 8.4)) return goes(rider)
-		// Not whoever bounced off and flies back.
-		if (this.grabs(rider) && rider.vs > 0 && ahead > 0 && Math.abs(this.across(rider)) < BESIDE) {
+		if (this.draws(rider)) {
 			rider.nudge((Number.min(rider.vs, 40) - rider.vs) * dt * 2.4, 0, 0)
 			this.pull(rider, dt * 0.9, rider.sure ? 0 : SHORT)
 		}

@@ -291,11 +291,16 @@ export class Figure {
 		this.struck = {pose: this.struck.pose, until: this.struck.until + seconds}
 	}
 
+	// Arms up for somebody it has just done something for.
+	greet(now: number) {
+		this.cheer = Number.max(this.cheer, 0.7)
+		this.cheerAt = now
+	}
+
 	// Somebody jumped off these shoulders.
 	carried(now: number) {
 		this.rider.tread()
-		this.cheer = 0.7
-		this.cheerAt = now
+		this.greet(now)
 		this.under.until = -1
 	}
 

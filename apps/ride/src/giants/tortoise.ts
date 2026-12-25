@@ -1,4 +1,4 @@
-// A tortoise like a hill, its heart open on its back. Get above it, then press: a slam. Too soft and its back throws you up again, but the heart is loose then and the next one breaks it, whoever comes. A friend at its nose pulls it down, and its heart lies open to whoever comes behind.
+// A tortoise like a hill, its heart open on its back. Get above it, then press: a slam. Too soft and its back throws you up again, but the heart is loose for you then, and your next press breaks it however soft. A friend at its nose pulls it down, and its heart lies open to whoever comes behind.
 import {Array, Number} from 'effect'
 
 import {Beast} from './beast.ts'
@@ -26,7 +26,7 @@ const NOSE = 1.41
 const SLAM = 35
 // How far from the heart one may land.
 const MOUTH = 12.3
-// So many seconds after a first knock at its heart it is loose, and any second one breaks it.
+// So many seconds after a first knock at its heart it is loose, and any second press breaks it. Only the phone that knocked knows, and its rider is the one who comes down again.
 const LOOSE = 7
 // How far it tips over its hind legs.
 const TIP = 0.32
@@ -112,6 +112,8 @@ const BODY: Body = {
 class Tortoise extends Beast {
 	override readonly isWide = false
 	override readonly low = 95
+	// It throws back whoever comes down on it, and that says enough.
+	protected override readonly isPassed = false
 	override readonly early = 40
 	override front = 0
 	override heart = TOP * this.clay()
@@ -180,7 +182,7 @@ class Tortoise extends Beast {
 			return 'misses'
 		}
 		// A slam is a press: neither a thumb that rests nor one that never lifts. It is enough at once.
-		return this.isInside(rider) && ((rider.hold && rider.eased && rider.vy < -SLAM) || this.isLoose(this.now))
+		return this.isInside(rider) && rider.hold && rider.eased && (rider.vy < -SLAM || this.isLoose(this.now))
 			? 'breaks'
 			: 'bounces'
 	}
