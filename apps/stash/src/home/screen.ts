@@ -286,6 +286,8 @@ function kept(from: Saved, now: DateTime.Utc, make: () => Save) {
 // Everything saved: what is stuck first, then the shares on their way, then the notes, newest first.
 export function savesOf(model: Model, now: DateTime.Utc) {
 	const notes = notesOf(model.notes)
+	// Signed out, as with nothing saved, no title of the last list stays behind.
+	if (Array.isReadonlyArrayEmpty(notes)) MutableHashMap.clear(saves)
 	const [stuck, fine] = Array.partition(
 		[
 			...pipe(
