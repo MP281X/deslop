@@ -5,7 +5,6 @@ import {
 	Duration,
 	Effect,
 	Equal,
-	Equivalence,
 	Filter,
 	Function,
 	Option,
@@ -208,14 +207,13 @@ export function presenceSubscriptions(host: PresenceHost) {
 							AtomRegistry.toStream(registry, roomAtom).pipe(
 								// A visitor who left and came back keeps their id but maybe not their colour. Skip the room’s 20 Hz position updates before allocating rows.
 								Stream.changesWith(
-									Equivalence.mapInput(
-										Equal.asEquivalence(),
-										Option.map((room: Scene) =>
-											Array.join(
-												[room.own, ...Array.flatMap(room.visitors, visitor => [visitor.id, visitor.color])],
-												' '
+									Option.makeEquivalence(
+										(a: Scene, b: Scene) =>
+											a.own === b.own &&
+											Array.makeEquivalence<Visitor>((one, other) => one.id === other.id && one.color === other.color)(
+												a.visitors,
+												b.visitors
 											)
-										)
 									)
 								),
 								Stream.map(Option.map(Person.roster)),

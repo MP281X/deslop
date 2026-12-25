@@ -27,7 +27,8 @@ const servedPage = Effect.fnUntraced(function* (
 			HttpServerResponse.text(
 				pipe(
 					template,
-					String.replace(PROFILE_HEAD, head),
+					String.split(PROFILE_HEAD),
+					Array.join(head),
 					String.split(EMPTY_ROOT),
 					Array.join(
 						`<div id="root" class="portfolio-shell">${page.html}</div><script type="application/json" id="portfolio-state" data-path="${paths[0]}">${page.state}</script>`

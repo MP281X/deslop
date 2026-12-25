@@ -54,14 +54,24 @@ function Sheet<M>(h: WebHost<M>) {
 				.el('svg')
 				.attrs({'aria-hidden': 'true', class: 'cv-grid'})
 				.children(
-					h.el('path').attrs({
-						d: pipe(
-							Array.makeBy(31, column => `M${column * 26}.5 0V9999`),
-							Array.appendAll(Array.makeBy(11, line => `M0 ${line * 26}.5H9999`)),
-							Array.join('')
-						),
-						stroke: 'currentColor'
-					})
+					Array.makeBy(31, column =>
+						h
+							.el('line')
+							.key(`column-${column}`)
+							.attrs({
+								stroke: 'currentColor',
+								x1: `${column * 26 + 0.5}`,
+								x2: `${column * 26 + 0.5}`,
+								y1: '0',
+								y2: '100%'
+							})
+					),
+					Array.makeBy(11, line =>
+						h
+							.el('line')
+							.key(`row-${line}`)
+							.attrs({stroke: 'currentColor', x1: '0', x2: '100%', y1: `${line * 26 + 0.5}`, y2: `${line * 26 + 0.5}`})
+					)
 				),
 			h.h1.children(`${ProfileScreen.profile.firstName} `, h.span.children(ProfileScreen.profile.lastName)),
 			h.div

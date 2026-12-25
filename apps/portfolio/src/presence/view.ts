@@ -29,11 +29,15 @@ const Pointer = Mount.make(
 			cursor.style.removeProperty('--pointer-y')
 		}
 		function follow(event: PointerEvent) {
+			if (event.pointerType === 'touch') {
+				hide()
+				return
+			}
 			cursor.style.setProperty('--pointer-x', `${event.clientX}px`)
 			cursor.style.setProperty('--pointer-y', `${event.clientY}px`)
 			cursor.toggleAttribute('data-left', event.clientX > innerWidth - 14)
 			cursor.toggleAttribute('data-up', event.clientY > innerHeight - 14)
-			cursor.toggleAttribute('data-pointing', event.pointerType !== 'touch')
+			cursor.toggleAttribute('data-pointing', true)
 		}
 		page?.addEventListener('pointermove', follow, options)
 		page?.addEventListener('pointerdown', follow, options)
