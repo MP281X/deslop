@@ -23,6 +23,9 @@ public struct ShareUploads: Sendable {
     self.answered = answered
   }
 
+  // Whether an answer is final. Signing in, a request that took too long, a locked or early one and too many at once all pass with time.
+  public static func refused(_ status: Int) -> Bool { (400..<500).contains(status) && ![401, 403, 408, 423, 425, 429].contains(status) }
+
   public static func id(_ body: URL) -> String { body.deletingPathExtension().lastPathComponent }
 
   // The task carries the body's name, so whichever process hears the answer knows its body.
@@ -51,6 +54,23 @@ public struct ShareUploads: Sendable {
   public func id(ofSession identifier: String) -> String? {
     let prefix = "\(group).share."
     return identifier.hasPrefix(prefix) ? String(identifier.dropFirst(prefix.count)) : nil
+  }
+}
+
+extension URL {
+  public func leaveOutOfBackup() throws {
+    var file = self
+    var values = URLResourceValues()
+    values.isExcludedFromBackup = true
+    try file.setResourceValues(values)
+  }
+}
+
+extension Data {
+  // Whole or not at all, unreadable until the first unlock and in no backup.
+  public func keep(at file: URL) throws {
+    try write(to: file, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+    try file.leaveOutOfBackup()
   }
 }
 

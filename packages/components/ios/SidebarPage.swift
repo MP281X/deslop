@@ -289,6 +289,11 @@ public struct SidebarPage<Content: View>: View {
   }
 }
 
+extension EdgeInsets {
+  // The strip a screen keeps beside the page, which a margin is too narrow to be.
+  public var strip: CGFloat? { [leading, trailing].filter { $0 >= 40 }.max() }
+}
+
 // How the window stands: folded, open landscape or open portrait, and where that leaves room for the sidebar.
 public struct PagePose {
   public let open: Bool
@@ -303,8 +308,9 @@ public struct PagePose {
   // With its strip.
   var width: CGFloat { size.width }
   var height: CGFloat { size.height }
-  // With no strip at the side, the items lie along the top.
-  let across: Bool
+  // How wide the strip at the side is that the screen keeps for its clock. With none the items lie along the top.
+  public let strip: CGFloat?
+  var across: Bool { strip == nil }
   // The sidebar's strip is on the leading side, such as with the Duo turned over.
   private let leading: Bool
   private let size: CGSize
@@ -322,7 +328,7 @@ public struct PagePose {
     wide = open && bounds.size.width > bounds.size.height
     low = !open && size.width > size.height
     leading = insets.leading > insets.trailing
-    across = max(insets.leading, insets.trailing) < 40 || (open && !wide)
+    strip = open && !wide ? nil : insets.strip
     window = "\(Int(size.width.rounded()))x\(Int(size.height.rounded())) \(leading)"
   }
 

@@ -44,8 +44,8 @@ struct SavePager: View {
       .scrollDisabled(zoomed || asking)
       .ignoresSafeArea()
       .frame(width: room.size.width, height: room.size.height)
-      .overlay(alignment: .bottom) { if crease != nil || !SaveStand.strips(insets) { SaveBar(buttons: buttons, again: again) } }
-      .overlay { if crease == nil, SaveStand.strips(insets) { SideStrip(insets: insets, buttons: buttons, again: again) } }
+      .overlay(alignment: .bottom) { if crease != nil || insets.strip == nil { SaveBar(buttons: buttons, again: again) } }
+      .overlay { if crease == nil, insets.strip != nil { SideStrip(insets: insets, buttons: buttons, again: again) } }
     }
     .background(Color.black.ignoresSafeArea())
     .preferredColorScheme(.dark)
@@ -513,10 +513,8 @@ private struct SaveStand: Equatable {
   // How wide the facts are.
   let column: CGFloat
 
-  static func strips(_ insets: EdgeInsets) -> Bool { max(insets.leading, insets.trailing) >= 40 }
-
   init(_ page: GeometryProxy, shape: CGFloat?, large: Bool) {
-    strip = Self.strips(page.safeAreaInsets)
+    strip = page.safeAreaInsets.strip != nil
     let room = CGSize(width: page.size.width, height: page.size.height - (strip ? 0 : Self.foot))
     let inner = room.width - 2 * Self.margin
     guard let shape else {
