@@ -122,9 +122,9 @@ const LightboxPlace = Mount.makeStream('PhotoLightboxPlace', {args: {index: Sche
 				if (ends && button === document.activeElement) page?.focus({preventScroll: true})
 				button.disabled = ends
 			}
-			if (Predicate.isNotNull(place) && slides.length > 1) {
-				place.textContent = `${Number.increment(at)} of ${slides.length}`
-			}
+			const words = `${Number.increment(at)} of ${slides.length}`
+			// Read out as it changes, so the same words are not written again.
+			if (Predicate.isNotNull(place) && slides.length > 1 && place.textContent !== words) place.textContent = words
 			Array.forEach(slides, (slide, index) => {
 				if (index === at) slide.removeAttribute('aria-hidden')
 				else slide.setAttribute('aria-hidden', 'true')
@@ -179,9 +179,10 @@ const LightboxPlace = Mount.makeStream('PhotoLightboxPlace', {args: {index: Sche
 		// A window resized mid-turn keeps the picture it was headed for, whole.
 		const resized = new ResizeObserver(() => settle('instant'))
 		resized.observe(strip)
-		// Pictures that land after it opens take their place in the count and out of a screen reader's reach.
+		// Pictures that land after it opens, or anew at other addresses, take their place in the count and out of a screen reader's reach.
 		const arrivals = new MutationObserver(() => {
 			fit()
+			MutableRef.set(marked, '')
 			mark()
 		})
 		arrivals.observe(strip, {childList: true})
