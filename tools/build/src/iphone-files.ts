@@ -166,7 +166,7 @@ export default NativeMetro.withEffectUi({
 	resolver: {
 		...config.resolver,
 		resolveRequest: (context, name, platform) =>
-			context.resolveRequest(context, /[#/]shared\\/origins(\\.ts)?$/.test(name) ? ORIGINS : name, platform)
+			context.resolveRequest(context, /^(\\.|.*[#/]shared)\\/origins(\\.ts)?$/.test(name) ? ORIGINS : name, platform)
 	}
 }, {
 	external: [ORIGINS],
