@@ -35,7 +35,7 @@ export const START = -230
 export type Build = {readonly board: number; readonly hands: number; readonly size: number}
 
 // What a gift is to the one who carries it.
-type Given = {readonly body: Build; readonly knack: Knack}
+export type Given = {readonly body: Build; readonly knack: Knack}
 
 // What a rule between riders can have a body do.
 export type Struck = typeof Struck.Type

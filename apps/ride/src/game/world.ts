@@ -30,7 +30,7 @@ const CLOSE = 340
 // How many poses a second bodies take.
 export const TICKS = 12
 
-type Missed = {readonly at: Vector; readonly n: number; since: number}
+export type Missed = {readonly at: Vector; readonly n: number; since: number}
 
 // What everybody has to know.
 export type Outbox = (deed: Deed) => void
