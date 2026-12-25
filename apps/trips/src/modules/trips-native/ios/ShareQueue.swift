@@ -23,7 +23,7 @@ struct ShareQueue: Sendable {
   private let server: URL
   private let session: KeychainSession?
 
-  init(app: Bundle) throws {
+  init?(app: Bundle) throws {
     guard
       let address = app.object(forInfoDictionaryKey: "DeslopServer") as? String,
       let server = URL(string: address), server.host != nil
@@ -31,11 +31,12 @@ struct ShareQueue: Sendable {
       throw CocoaError(.featureUnsupported)
     }
     // Extraction takes up to three and a half minutes, during which the server sends nothing, so the request waits four.
-    uploads = try ShareUploads(app: app, folder: "shares", patience: Self.patience) { body, data, response, error in
+    guard let uploads = ShareUploads(app: app, folder: "shares", patience: Self.patience, answered: { body, data, response, error in
       let answer = ShareAnswer(data: data, response: response, error: error)
       try? answer.record(for: body)
       answer.tell(of: body)
-    }
+    }) else { return nil }
+    self.uploads = uploads
     self.server = server
     let saved = ["DeslopKeychainGroup", "DeslopSessionService", "DeslopSessionAccount"].compactMap { app.object(forInfoDictionaryKey: $0) as? String }
     session = saved.count == 3 ? KeychainSession(group: saved[0], service: saved[1], account: Data(saved[2].utf8)) : nil

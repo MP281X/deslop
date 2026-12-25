@@ -1,6 +1,6 @@
 import {HashSet, Equal, Array, Effect, Function, HashMap, Option, Predicate, Schema, Stream, Struct, pipe} from 'effect'
 
-import {AsyncResult, Atom, AtomRegistry} from 'effect/reactivity'
+import {Atom, AtomRegistry} from 'effect/reactivity'
 import {Router, Subscription, UiSchema} from 'effect/ui'
 import type {Mount, View, Component} from 'effect/ui'
 
@@ -8,54 +8,42 @@ import {chooseRow, lostPicture, searchEdit} from '@deslop/components/model'
 import {PaneRead} from '@deslop/components/panes'
 import {paneNotice, paneRead} from '@deslop/runtime/client/pane'
 import {observeRead} from '@deslop/runtime/client/shell'
-import {selection} from '@deslop/runtime/client/workspace'
-import {AuthError} from '@deslop/runtime/shared/auth'
-import {Account} from '@deslop/runtime/shared/schema'
 import type {DateTimeUtcFromFiniteMillis} from '@deslop/runtime/shared/time'
 
-import {OpmReads, watchManifest} from '#reads.ts'
+import {CatalogueRead, ManifestRead, OpmReads, ProgressRead, watchManifest} from '#reads.ts'
 
-import {ChapterKey, ChapterIdentity, keyOf} from '#chapters/contract.ts'
-import {ReaderSize, chaptersFields, chaptersMessages, isUnknown, nextTargetOf, openedOf} from '#chapters/screen.ts'
-import {nativeArtFields, PageLocation, downloadPage, nativeFile, pageAspect, pageRetries} from '#downloads/screen.ts'
-import {OpmRoute, SectionId, shelfOf, targetOf} from '#library/screen.ts'
+import {ChapterKey, keyOf} from '#chapters/contract.ts'
+import {AccountRead, ReaderSize, isUnknown, nextTargetOf, openedOf} from '#chapters/screen.ts'
+import type {Model} from '#chapters/screen.ts'
+import {PageLocation, downloadPage, pageAspect, pageRetries} from '#downloads/screen.ts'
+import {OpmRoute, SectionId, targetOf} from '#library/screen.ts'
 import type {Library} from '#library/screen.ts'
-import {chapterView, chaptersScreen, readingWindow, undrawnPages, windowOf} from '#reader/screen.ts'
+import {chaptersScreen, windowPages} from '#reader/screen.ts'
 
 export class Layout extends Schema.Class<Layout, {readonly brand: unique symbol}>('opm/Layout')({layout: ReaderSize}) {}
 
-export const AccountRead = AsyncResult.Schema({error: AuthError, success: Account})
-// The screen's model and messages: the chapters' part, and the page's own. The shell owns the clock and the sign-in.
-export type Model = typeof Model.Type
-// oxlint-disable-next-line @deslop/lint/schema-class -- UiStruct.evolve rebuilds changed models as plain objects without a prototype
-export const Model = Schema.Struct({
-	...chaptersFields,
-	account: AccountRead.pipe(Schema.withConstructorDefault(Effect.succeed(AsyncResult.initial()))),
-	generation: Schema.Natural.pipe(Schema.withConstructorDefault(Effect.succeed(0))),
-	hasListBehind: Schema.Boolean.pipe(Schema.withConstructorDefault(Effect.succeed(false))),
-	...nativeArtFields,
-	offline: Schema.Boolean.pipe(Schema.withConstructorDefault(Effect.succeed(false))),
-	// What the search looks for among both series' chapters, by number, name or series.
-	query: Schema.String.pipe(Schema.withConstructorDefault(Effect.succeed(''))),
-	reported: Schema.HashSet(Schema.String).pipe(Schema.withConstructorDefault(Effect.succeed(HashSet.empty()))),
-	route: OpmRoute
-})
+// What the native pager reports once it rests: the key of its slot.
+export class PagerSelection extends Schema.Class<PagerSelection, {readonly brand: unique symbol}>('opm/PagerSelection')(
+	{from: Schema.String, page: Schema.Natural, placed: Schema.Natural, renderer: Schema.Natural}
+) {}
 
 export type Message = typeof Message.Type
 export const Message = UiSchema.TaggedEnum({
-	...chaptersMessages,
 	Account: {generation: Schema.Natural, native: Schema.Boolean, offline: Schema.Boolean, result: AccountRead},
 	Back: {},
+	Catalogue: {catalogue: CatalogueRead},
 	Chosen: {id: SectionId},
-	Image: {...chaptersMessages.Image, renderer: Schema.Natural, uri: Schema.OptionFromOptionalKey(Schema.String)},
-
+	CoverFailed: {id: ChapterKey, src: Schema.String},
+	Image: {...PageLocation, aspect: Schema.Finite, uri: Schema.OptionFromOptionalKey(Schema.String)},
+	Manifest: {key: ChapterKey, result: ManifestRead},
 	PageFile: {...PageLocation, refused: Schema.Boolean, uri: Schema.OptionFromUndefinedOr(Schema.String)},
-	PageRetry: {src: Schema.String},
-
+	PictureRetry: {src: Schema.String},
+	Progress: {progress: ProgressRead},
 	ReaderLayout: {size: ReaderSize},
 	Route: {route: OpmRoute},
 	Searched: {query: Schema.String},
-	Select: {chapter: Schema.Option(ChapterKey)}
+	Select: {chapter: Schema.Option(ChapterKey)},
+	Turned: PagerSelection.fields
 })
 
 // What a native picture reports once it loads: the size of its source.
@@ -63,28 +51,23 @@ export class Dimensions extends Schema.Class<Dimensions, {readonly brand: unique
 	source: Schema.Struct({height: Schema.Finite, width: Schema.Finite})
 }) {}
 
-// What the native pager reports once it rests: the key of its slot.
-export class PagerSelection extends Schema.Class<PagerSelection, {readonly brand: unique symbol}>('opm/PagerSelection')(
-	chaptersMessages.Turned
-) {}
+// A native view's event as a message, none where its payload does not decode.
+function heard<A>(schema: Schema.ConstraintDecoder<A>, message: (value: A) => Message) {
+	return (payload: unknown) =>
+		pipe(Schema.decodeUnknownOption(schema)(payload), Option.map(message), Option.getOrUndefined)
+}
 
 export function chapterSubscriptions(model: Model) {
 	// The chapter the reader was opened on, not the address, which moves on as reading does.
 	const target = openedOf(model)
 	const next = nextTargetOf(model)
-	const reading = chapterView(model)
-	const neighbours = Predicate.isUndefined(reading)
-		? []
-		: pipe(
-				windowOf(model, reading),
-				Array.map(index => reading.pages[index]?.chapter),
-				Array.dedupe,
-				Array.flatMap(key =>
-					Predicate.isUndefined(key) || Equal.equals(target, key)
-						? []
-						: Option.toArray(HashMap.get(model.library.entries, key))
-				)
-			)
+	const pages = windowPages(model)
+	const neighbours = pipe(
+		pages,
+		Array.map(Struct.get('chapter')),
+		Array.dedupe,
+		Array.filter(chapter => !Equal.equals(target, chapter))
+	)
 	return [
 		Router.subscription(OpmRoute, model.route, route => Message.Route({route})),
 		Subscription.make(
@@ -101,7 +84,7 @@ export function chapterSubscriptions(model: Model) {
 			)
 		),
 		Predicate.isNotUndefined(target) && watchManifest(target, Message.Manifest),
-		...Array.map(neighbours, entry => watchManifest(keyOf(entry), Message.Manifest)),
+		...Array.map(neighbours, chapter => watchManifest(chapter, Message.Manifest)),
 		Subscription.make(
 			'catalogue',
 			observeRead(
@@ -121,7 +104,14 @@ export function chapterSubscriptions(model: Model) {
 			)
 		),
 		Predicate.isNotUndefined(next) && watchManifest(keyOf(next), Message.Manifest),
-		...Array.map(readingWindow(model), page => {
+		// A page that failed asks again by itself, as a download on the iPhone and as its picture on the web.
+		...Array.map(pages, page => {
+			if (!model.native) {
+				return (
+					!HashSet.has(model.loaded, page.index) &&
+					Subscription.make(`retry:${page.index}`, page.src, src => Stream.as(pageRetries, Message.PictureRetry({src})))
+				)
+			}
 			const attempt = pipe(model.attempts, HashMap.get(page.index), Option.getOrElse(Function.constant(0)))
 			return Subscription.make(`page:${page.index}`, [model.renderer, page.src, attempt] as const, deps =>
 				Stream.map(
@@ -129,11 +119,7 @@ export function chapterSubscriptions(model: Model) {
 					Message.PageFile
 				)
 			)
-		}),
-		// A web page that failed asks again by itself, as the iPhone's downloads do.
-		...Array.map(undrawnPages(model), page =>
-			Subscription.make(`retry:${page.index}`, page.src, src => Stream.as(pageRetries, Message.PageRetry({src})))
-		)
+		})
 	]
 }
 
@@ -172,7 +158,6 @@ function rowPartsOf(p: Parts, library: Library) {
 }
 
 export function chapterParts(p: Parts, model: Model) {
-	const viewer = AsyncResult.value(model.account)
 	const target = targetOf(model.route)
 	const reads = [model.account, model.catalogue, model.manifest, model.nextManifest, model.progress]
 	const failure = Option.liftPredicate(
@@ -183,10 +168,9 @@ export function chapterParts(p: Parts, model: Model) {
 		PaneRead.isAnyOf(['Failed', 'Outdated'])
 	)
 	const failed = Option.isSome(failure)
-	const chapters = chaptersScreen(model, p.props.now, {viewer: model.offline || Option.isSome(viewer)})
 	const notice = Option.getOrUndefined(paneNotice([model.catalogue, model.manifest, model.progress], 'OPM'))
 	return {
-		...chapters,
+		...chaptersScreen(model, p.props.now),
 		choose: p.part((el, event: string, id: SectionId) => el.on(event, Message.Chosen({id}))),
 		// The Duo's sidebar opens one series, or both.
 		chooseSeries: p.part(
@@ -194,9 +178,6 @@ export function chapterParts(p: Parts, model: Model) {
 				open: id => Option.map(Schema.decodeUnknownOption(SectionId)(id), series => Message.Chosen({id: series}))
 			})
 		),
-		failed,
-		// The art URLs that failed, for the index's covers and the reader's pages alike.
-		failedArt: model.failed,
 		failure,
 		// What the saved copy on screen says about its age, once the live read stopped waiting.
 		notice,
@@ -209,12 +190,9 @@ export function chapterParts(p: Parts, model: Model) {
 			el.on(event, payload => (Predicate.hasProperty(payload, 'readerBack') ? Message.Back() : undefined))
 		),
 		readerLayout: p.part((el, event: string) =>
-			el.on(event, payload =>
-				pipe(
-					Schema.decodeUnknownOption(Layout)(payload),
-					Option.map(layout => Message.ReaderLayout({size: layout.layout})),
-					Option.getOrUndefined
-				)
+			el.on(
+				event,
+				heard(Layout, found => Message.ReaderLayout({size: found.layout}))
 			)
 		),
 		// The reader's page in the navigation stack: the system's edge swipe pops it, which goes back.
@@ -233,52 +211,24 @@ export function chapterParts(p: Parts, model: Model) {
 		row: rowPartsOf(p, model.library),
 		// Each edit of the search.
 		searchInput: p.part(searchEdit(query => Message.Searched({query}))),
-		selection: selection(p, {
-			back: Message.Back(),
-			id: Option.map(Option.fromUndefinedOr(target), ChapterIdentity.format),
-			open: Predicate.isNotUndefined(target),
-			select: id => Message.Select({chapter: Schema.decodeUnknownOption(ChapterKey)(id)})
-		}),
+		selection: {back: p.part((el, event: string) => el.on(event, Message.Back()))},
 		shape: p.part((el, event: string, index: number, src: string, renderer: number, uri: string) =>
-			el.on(event, payload => {
-				if (event === 'error') {
-					return Message.Image({aspect: 0, index, renderer, src, uri: Option.some(uri)})
-				}
-				return pipe(
-					Schema.decodeUnknownOption(Dimensions)(payload),
-					Option.map(size =>
-						Message.Image({
-							aspect: pageAspect(size.source.width, size.source.height),
-							index,
-							renderer,
-							src,
-							uri: Option.some(uri)
-						})
-					),
-					Option.getOrUndefined
-				)
-			})
+			event === 'error'
+				? el.on(event, Message.Image({aspect: 0, index, renderer, src, uri: Option.some(uri)}))
+				: el.on(
+						event,
+						heard(Dimensions, found =>
+							Message.Image({
+								aspect: pageAspect(found.source.width, found.source.height),
+								index,
+								renderer,
+								src,
+								uri: Option.some(uri)
+							})
+						)
+					)
 		),
-		// The section's list: the chapter to pick up, then what is new, then the rest; or what a search found.
-		shelf: shelfOf(chapters.shelves, chapters.section, model.query),
-		turned: p.part((el, event: string) =>
-			el.on(event, payload =>
-				pipe(Schema.decodeUnknownOption(PagerSelection)(payload), Option.map(Message.Turned), Option.getOrUndefined)
-			)
-		),
-		// Each slot of the pager, with the files its pages were downloaded to.
-		turns: Array.map(chapters.turns, turn => ({
-			...turn,
-			pages: Array.map(turn.pages, page => {
-				const file = nativeFile(model, page.index, page.src)
-				return {
-					...page,
-					downloadFailed: Option.exists(file, found => Option.isNone(found.uri)),
-					file: Option.flatMap(file, Struct.get('uri')),
-					offline: model.offline
-				}
-			})
-		})),
+		turned: p.part((el, event: string) => el.on(event, heard(PagerSelection, Message.Turned))),
 		watch: p.part((el, mount: Mount.Issued<Message, never, unknown, never>) => el.onMount(mount))
 	}
 }

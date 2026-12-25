@@ -29,7 +29,7 @@ export function OpmPage(h: WebHost, screen: OpmScreen) {
 					content: () => chapterList(h, screen),
 					// A search spans both series whatever the bar has chosen.
 					filters:
-						Option.isNone(screen.shelf.found) &&
+						!screen.shelf.searched &&
 						TagRail(h, 'Series').children(
 							Array.map(FILTERS, filter =>
 								screen
@@ -52,7 +52,7 @@ export function OpmPage(h: WebHost, screen: OpmScreen) {
 					waiting: {leads: true, rows: 180, shape: COVER_SHAPE}
 				},
 				// Remember the scroll position for each filter; what a search found starts at its top.
-				listKey: Option.isSome(screen.shelf.found) ? undefined : screen.section,
+				listKey: screen.shelf.searched ? undefined : screen.section,
 				name: 'OPM',
 				// Said only while the chapters are not current: why, or since when.
 				notice: screen.notice,
