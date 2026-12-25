@@ -287,6 +287,7 @@ function openedParts<M>(h: Html.H<M>, tile: Tile, screen: Option.Option<WallScre
 				to: 'Now',
 				trailing: pipe(tile.counted, Option.flatMap(Struct.get('peak')), Option.map(peakText), Option.getOrUndefined)
 			}),
+		// A day with anything in it stands over one with nothing, however little.
 		...Array.map(tile.measures, measure =>
 			chart(h, {
 				from: Option.getOrElse(measure.from, Function.constant('24 h ago')),
@@ -294,7 +295,9 @@ function openedParts<M>(h: Html.H<M>, tile: Tile, screen: Option.Option<WallScre
 				marks: [],
 				steps: Option.isNone(measure.from)
 					? daySteps(measure.hours)
-					: Array.map(measure.hours, day => ({reach: Option.some(Hour.reach(day))})),
+					: Array.map(measure.hours, day => ({
+							reach: Option.some(Number.max(Hour.reach(day), 0.03 * Number.min(1, day.much)))
+						})),
 				to: Option.isNone(measure.from) ? 'Now' : 'Today',
 				trailing: measure.figure
 			})

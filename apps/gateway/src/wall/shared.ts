@@ -49,7 +49,7 @@ export const byModel = useBy(call =>
 )
 
 function shareOf(cost: number, whole: number) {
-	return whole > 0 ? Number.round(cost / whole, 3) : 0
+	return whole > 0 ? cost / whole : 0
 }
 
 // Thirty days of calls as one number over its days, the oldest first, the one that cost most at full height.
@@ -60,7 +60,7 @@ export function monthOf(calls: readonly AiHour[], now: DateTime.Utc) {
 	const most = Array.reduce(costs, 0, Number.max)
 	return {
 		figure: spendText(UseSum.combineAll(calls)),
-		from: Option.some(dateOf(DateTime.subtract(now, {hours: MONTH_HOURS}), now)),
+		from: Option.some(dateOf(DateTime.subtract(now, {hours: Number.decrement(MONTH_HOURS)}), now)),
 		hours: Array.zipWith(days, costs, (day, cost) =>
 			// A day whose calls cost nothing still stands out from one without any.
 			Hour.make({health: 'fine', much: Array.isReadonlyArrayEmpty(day) ? 0 : Hour.full(shareOf(cost, most))})

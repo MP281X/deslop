@@ -629,14 +629,13 @@ private struct OpenedTile: View {
     }
   }
 
-  // A name at the start and its value at the end.
+  // A name at the start, on as many lines as it needs, and its value at the end.
   private func valued(_ name: String, _ value: String) -> some View {
-    HStack(spacing: 12) {
+    HStack(alignment: .firstTextBaseline, spacing: 12) {
       Text(name)
       Spacer(minLength: 0)
-      Text(value).monospacedDigit().layoutPriority(1)
+      Text(value).monospacedDigit().lineLimit(1).layoutPriority(1)
     }
-    .lineLimit(1)
   }
 
   // Who took how much: a line each, its bar under its name.
