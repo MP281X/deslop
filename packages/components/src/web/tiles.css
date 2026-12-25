@@ -163,3 +163,35 @@
 		grid-template-columns: repeat(var(--narrow-columns, 3), minmax(0, 1fr));
 	}
 }
+
+/* Every picture in its own shape: `masonry` says where each stands in columns, and the styles alone how wide those are. */
+.ui-tiles[data-masonry] {
+	container-type: inline-size;
+	/* What stands still when others come is worked out, so the browser keeps no place of its own. */
+	overflow-anchor: none;
+}
+
+.ui-masonry {
+	--across: calc(100cqw / (var(--columns) + (var(--columns) - 1) * var(--gap)));
+	position: relative;
+	display: grid;
+	grid-template-columns: repeat(auto-fill, minmax(min(200px, 100% / 3 - 4px), 1fr));
+	column-gap: 4px;
+	height: calc(var(--foot) * var(--across));
+
+	> .ui-tile,
+	> .ui-tile-cover {
+		position: absolute;
+		top: calc(var(--top) * var(--across));
+		left: calc(var(--column) * (1 + var(--gap)) * var(--across));
+		width: calc((var(--span) * (1 + var(--gap)) - var(--gap)) * var(--across));
+		height: calc(var(--height) * var(--across));
+		aspect-ratio: auto;
+	}
+
+	> .ui-tile > a,
+	> .ui-tile > a > .ui-tile-cover {
+		height: 100%;
+		aspect-ratio: auto;
+	}
+}

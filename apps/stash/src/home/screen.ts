@@ -203,6 +203,8 @@ export type SaveInput = {
 	// Reads it again, where only its owner can ask.
 	readonly retries: Option.Option<Action>
 	readonly savedAt: DateTime.Utc
+	// Width over height of the tile's own picture, upright.
+	readonly shape: Option.Option<number>
 	// What is under way with it.
 	readonly state: Option.Option<string>
 	// How long it has been stuck, where it is.
@@ -326,6 +328,7 @@ export function savesOf(model: Model, now: DateTime.Utc) {
 							reason: share.refusal,
 							retries: Option.none(),
 							savedAt: share.queuedAt,
+							shape: Option.none(),
 							state: Option.liftPredicate(Option.isSome(share.sending) ? 'Sending' : 'Not sent', () => !refused),
 							stuck: Option.liftPredicate(stuckFor(share.queuedAt, now), () => refused),
 							summary: '',
@@ -358,6 +361,7 @@ export function savesOf(model: Model, now: DateTime.Utc) {
 						reason: note.reason,
 						retries: Option.liftPredicate(Action.cases.Retry.make({id: note.id}), () => failed),
 						savedAt: note.createdAt,
+						shape: note.shape,
 						// One with a reason waits for something, such as an AI key.
 						state: Option.liftPredicate(
 							Option.isSome(note.reason) ? STATUS.waiting : STATUS.reading,
@@ -381,6 +385,5 @@ export function wallPicture(key: string) {
 	return `${key}&size=wall`
 }
 
-// What the page holds, and a tile's width over its height.
+// What the page holds.
 export const SAVES = {label: 'Saves', symbol: 'photo'} as const
-export const TILE_SHAPE = 0.91

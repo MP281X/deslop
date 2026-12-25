@@ -10,14 +10,14 @@ import {partView, unavailable} from '@deslop/components/native/states'
 import {packageView, system} from '@deslop/components/native/swift-ui'
 import {NativeTheme, frame} from '@deslop/components/native/theme'
 import type {Theme} from '@deslop/components/native/theme'
-import {encodeJson, tileList, tilesOf} from '@deslop/components/native/tiles'
+import {encodeJson, tileList, tilesOf, WALL_BONES, wallsOf} from '@deslop/components/native/tiles'
 import {shellProblem} from '@deslop/components/shell'
 import {APP_TINTS} from '@deslop/components/tokens'
 
 import type {StashScreen} from '#app.ts'
 import {Action} from '#reads.ts'
 
-import {Asked, SAVES, TILE_SHAPE, wallPicture} from './screen.ts'
+import {Asked, SAVES, wallPicture} from './screen.ts'
 import type {Save} from './screen.ts'
 
 type SavesEncoded = {readonly accent: string; readonly opened: string}
@@ -54,6 +54,21 @@ function waitsFor(screen: StashScreen, save: Save) {
 	return (!screen.canWrite && !Option.exists(save.deletes, Action.isAnyOf(['Discard']))) || screen.isWaiting(save.id)
 }
 
+function grid(
+	screen: StashScreen,
+	theme: Theme,
+	held: Pick<Parameters<typeof tileList>[0], 'tiles'> & {readonly walls: ReturnType<typeof wallsOf>}
+) {
+	return tileList<never>({
+		accent: APP_TINTS.stash[theme.scheme],
+		choose: screen.askNamed,
+		key: 'saves',
+		open: screen.chosen,
+		shape: {leads: true, narrow: 3, shape: 1, walls: held.walls, wide: 6},
+		tiles: held.tiles
+	})
+}
+
 function wall(screen: StashScreen, theme: Theme) {
 	if (Array.isReadonlyArrayEmpty(screen.saves)) {
 		return unavailable<never>(system, {
@@ -62,15 +77,11 @@ function wall(screen: StashScreen, theme: Theme) {
 			title: noneYetOf('saves')
 		})
 	}
-	return tileList<never>({
-		accent: APP_TINTS.stash[theme.scheme],
-		choose: screen.askNamed,
-		key: 'saves',
-		open: screen.chosen,
-		shape: {leads: false, narrow: 2, shape: TILE_SHAPE, wide: 5},
+	return grid(screen, theme, {
 		tiles: Array.map(screen.saves, save =>
 			tile(save, {pending: screen.isWaiting(save.id), waits: waitsFor(screen, save)})
-		)
+		),
+		walls: wallsOf(Array.map(screen.saves, Struct.get('shape')))
 	})
 }
 
@@ -119,7 +130,12 @@ export function StashPhone(h: PhoneHost, screen: StashScreen) {
 									})
 								)
 								.children(
-									partView(system, {content: () => wall(screen, theme), read: screen.read, retry: screen.retry})
+									partView(system, {
+										content: () => wall(screen, theme),
+										read: screen.read,
+										retry: screen.retry,
+										waiting: () => grid(screen, theme, WALL_BONES)
+									})
 								),
 							'act',
 							Schema.decodeUnknownOption(Asked)
