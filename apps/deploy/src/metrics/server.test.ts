@@ -23,7 +23,6 @@ import {TestClock} from 'effect/testing'
 
 import {layerDataStore} from '@deslop/runtime/server/store'
 
-import {HistoryQuery} from './contract.ts'
 import {Metrics} from './server.ts'
 
 import {AppId} from '#inventory/contract.ts'
@@ -75,7 +74,7 @@ it.layer(NodeServices.layer)(test => {
 				),
 				Metrics
 			)
-			const read = metrics.read(HistoryQuery.make({minutes: Duration.minutes(10)}))
+			const read = metrics.read(Duration.minutes(10))
 			const warning = Option.some('Per-app metrics exceeded their sampling window.')
 
 			yield* Ref.set(slow, true)
@@ -107,7 +106,7 @@ it.layer(NodeServices.layer)(test => {
 			// The longer bucket includes the earlier 50% readings, but the newest delta is 75% in both.
 			yield* TestClock.adjust('10 seconds')
 			const short = yield* read
-			const long = yield* metrics.read(HistoryQuery.make({minutes: Duration.days(30)}))
+			const long = yield* metrics.read(Duration.days(30))
 			assert.deepStrictEqual(short.latestCpu, Option.some(75))
 			assert.deepStrictEqual(long.latestCpu, short.latestCpu)
 			assert.notDeepEqual(

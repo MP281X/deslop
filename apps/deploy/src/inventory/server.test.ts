@@ -28,6 +28,8 @@ import {TestClock} from 'effect/testing'
 import {Docker} from './docker.ts'
 import {Inventory} from './server.ts'
 
+import {Exposures} from '#exposures/server.ts'
+
 const APP = 'deslop-example.service'
 const HELPER = 'deslop-deploy-caddy.service'
 const OPM = 'deslop-opm.service'
@@ -124,6 +126,7 @@ const fixtureHost = Effect.fnUntraced(function* () {
 					Layer.mergeAll(
 						Layer.succeed(ChildProcessSpawner.ChildProcessSpawner, spawner),
 						Layer.succeed(FileSystem.FileSystem, FileSystem.makeNoop({})),
+						Layer.mock(Exposures, {items: Effect.succeed([])}),
 						Layer.succeed(Docker, {containers: Effect.succeed([]), run: Function.constant(Effect.never)})
 					)
 				)
@@ -149,27 +152,17 @@ it.effect(
 			yield* list,
 			Array.filter(before, name => name !== HELPER)
 		)
-		assert.isTrue(
-			Array.some(
-				(yield* fixture.inventory.snapshot).sources,
-				source => source.name === 'User services' && Option.isSome(source.error)
-			)
-		)
+		assert.isTrue(Array.some((yield* fixture.inventory.snapshot).errors, String.startsWith('User services: ')))
 		yield* Ref.set(fixture.malformed, false)
 		yield* rescan
 		yield* Ref.set(fixture.failed, true)
 		yield* rescan
 		assert.deepStrictEqual(yield* list, before)
-		assert.isTrue(
-			Array.some(
-				(yield* fixture.inventory.snapshot).sources,
-				value => value.name === 'User services' && Option.isSome(value.error)
-			)
-		)
+		assert.isTrue(Array.some((yield* fixture.inventory.snapshot).errors, String.startsWith('User services: ')))
 		yield* Ref.set(fixture.failed, false)
 		yield* rescan
 		assert.deepStrictEqual(yield* list, before)
-		assert.isTrue(Array.every((yield* fixture.inventory.snapshot).sources, source => Option.isNone(source.error)))
+		assert.deepStrictEqual((yield* fixture.inventory.snapshot).errors, [])
 		assert.deepStrictEqual(
 			pipe(
 				(yield* fixture.inventory.snapshot).items,

@@ -50,13 +50,13 @@ export class Run extends Schema.Class<Run, {readonly brand: unique symbol}>('dep
 	State: Schema.Struct({FinishedAt: Schema.String, StartedAt: Schema.String})
 }) {}
 
-function healthOf(row: {readonly State: string; readonly Status: string}) {
-	if (String.includes(row.Status, 'unhealthy') || Option.isSome(String.match(row.Status, /Exited \([1-9]/u))) {
-		return 'error' as const
-	}
-	// A container between crashed runs is in trouble, as a unit waiting out its restart is.
-	if (row.State === 'restarting') return 'error' as const
-	return 'quiet' as const
+// A container between crashed runs is in trouble, as a unit waiting out its restart is.
+function hasFailed(row: Container) {
+	return (
+		row.State === 'restarting' ||
+		String.includes(row.Status, 'unhealthy') ||
+		Option.isSome(String.match(row.Status, /Exited \([1-9]/u))
+	)
 }
 
 // Docker writes a time that never came as the year 1.
@@ -110,7 +110,7 @@ export const dockerSource = Effect.fn('Docker.dockerSource')(function* (docker: 
 	)
 	const runs = yield* pipe(
 		containers.rows,
-		Array.filter(row => row.State === 'running' || healthOf(row) === 'error'),
+		Array.filter(row => row.State === 'running' || hasFailed(row)),
 		Effect.forEach(
 			row =>
 				pipe(
@@ -132,6 +132,7 @@ export const dockerSource = Effect.fn('Docker.dockerSource')(function* (docker: 
 			const run = Record.get(runs, row.Id)
 			return InventoryItem.make({
 				active: Array.contains(['running', 'restarting', 'paused'], row.State),
+				failed: hasFailed(row),
 				failure: pipe(
 					row.Status,
 					String.match(/^(?:Exited|Restarting) \((?<code>[1-9][0-9]*)\)/u),
@@ -140,7 +141,6 @@ export const dockerSource = Effect.fn('Docker.dockerSource')(function* (docker: 
 						reason: failureReason('exit-code', Number.parse(found.groups?.['code'] ?? ''), {ran: true})
 					}))
 				),
-				health: healthOf(row),
 				// Twelve digits of its ID, as Docker's own commands name it.
 				id: ItemId.make(`docker:${String.slice(row.Id, 0, 12)}`),
 				image: row.Image,
@@ -162,8 +162,7 @@ export const dockerSource = Effect.fn('Docker.dockerSource')(function* (docker: 
 					Option.filter(() => row.State === 'running'),
 					Option.flatMap(Struct.get('began'))
 				),
-				state: String.includes(row.Status, 'unhealthy') ? 'unhealthy' : row.State,
-				url: Option.none()
+				state: String.includes(row.Status, 'unhealthy') ? 'unhealthy' : row.State
 			})
 		}),
 		unreadable: containers.unreadable

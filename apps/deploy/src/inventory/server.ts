@@ -10,6 +10,7 @@ import {
 	Function,
 	Layer,
 	Option,
+	Ref,
 	String,
 	Struct,
 	SynchronizedRef,
@@ -22,13 +23,15 @@ import {APP_NAMES} from '@deslop/components/apps'
 import {round} from '@deslop/runtime/server/rounds'
 
 import {inventorySources} from './collection.ts'
-import {APP_LIFECYCLE_MESSAGES, Snapshot} from './contract.ts'
-import type {AppLifecycleEvent} from './contract.ts'
+import {APP_LIFECYCLE_MESSAGES} from './contract.ts'
+import type {AppLifecycleEvent, Snapshot} from './contract.ts'
 import {Docker} from './docker.ts'
 import {heldPorts} from './listeners.ts'
 import {keepRecent, startsByApp} from './parse.ts'
 import {lifecycleOf} from './runs.ts'
 import {commandRunner} from './sources.ts'
+
+import {Exposures} from '#exposures/server.ts'
 
 // The starts and ends systemd wrote down of the runs of every app.
 const LIFECYCLE = [
@@ -65,6 +68,7 @@ export class Inventory extends Context.Service<Inventory>()('@deslop/deploy/inve
 		const uid = userInfo().uid
 		const host = Array.headNonEmpty(String.split(hostname(), '.'))
 		const machineSources = yield* inventorySources(command, yield* Docker)
+		const exposures = yield* Exposures
 		const services = yield* Effect.cachedWithTTL(machineSources.services, '4 seconds')
 
 		function readJournal(...matches: readonly string[]) {
@@ -89,18 +93,18 @@ export class Inventory extends Context.Service<Inventory>()('@deslop/deploy/inve
 			}
 		})
 		// One look serves everyone who asks within four seconds, so each five-second round takes its own.
-		const snapshot = yield* Effect.gen(function* () {
+		const scan = yield* Effect.gen(function* () {
 			const [units, docker] = yield* Effect.all([services, machineSources.docker], {concurrency: 'unbounded'})
 			const sources = [...units, docker]
 			const items = Array.flatMap(sources, Struct.get('items'))
-			yield* Effect.annotateCurrentSpan('failed', Array.length(Array.filter(items, item => item.health === 'error')))
-			return Snapshot.make({host, items, sources: Array.map(sources, Struct.get('source')), time: yield* DateTime.now})
+			yield* Effect.annotateCurrentSpan('failed', Array.countBy(items, Struct.get('failed')))
+			return {errors: Array.flatMap(sources, Struct.get('errors')), host, items}
 		}).pipe(
 			// Every viewer shares it, so it is no part of the request that happened to ask first.
 			look => round('Inventory.snapshot', {changed: Function.constFalse}, look),
 			Effect.cachedWithTTL(Duration.seconds(4))
 		)
-		const serviceItems = Effect.map(services, Array.flatMap(Struct.get('items')))
+		const sites = yield* Ref.make<Snapshot['exposures']>([])
 		return {
 			// The last words of a unit's last run, or of the one before it, for the server alone.
 			log: Effect.fn('Inventory.log')((of: {readonly previous: boolean; readonly unit: string}) =>
@@ -119,8 +123,16 @@ export class Inventory extends Context.Service<Inventory>()('@deslop/deploy/inve
 			),
 			// The ports each service holds, which only an agent's list shows.
 			ports: heldPorts(command, fs),
-			serviceItems,
-			snapshot,
+			serviceItems: Effect.map(services, Array.flatMap(Struct.get('items'))),
+			// The exposures as they stand now, the last ones read while they cannot be, or an app whose site is down would look fine.
+			snapshot: Effect.gen(function* () {
+				const found = yield* scan
+				const error = yield* exposures.items.pipe(
+					Effect.flatMap(items => Ref.set(sites, items)),
+					Effect.match({onFailure: cause => [`Exposures: ${cause.message}`], onSuccess: Array.empty<string>})
+				)
+				return {...found, errors: [...found.errors, ...error], exposures: yield* Ref.get(sites)} satisfies Snapshot
+			}),
 			// The starts and ends of the last hour.
 			starts: Effect.fn('Inventory.starts')(function* (time: DateTime.Utc) {
 				const after = DateTime.subtractDuration(time, Duration.hours(1))

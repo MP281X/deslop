@@ -1,7 +1,6 @@
 import {Clock, Duration, Effect, FiberHandle, HashSet, Number, Option, Ref, pipe} from 'effect'
 
-import {SourceRead} from './contract.ts'
-import type {InventoryItem, UnitId} from './contract.ts'
+import type {InventoryItem} from './contract.ts'
 import {dockerSource} from './docker.ts'
 import type {Docker} from './docker.ts'
 import {unreadRows} from './parse.ts'
@@ -49,12 +48,16 @@ const makeSource = Effect.fnUntraced(function* <E extends {readonly message: str
 			const answered = yield* Effect.timeoutOption(FiberHandle.awaitEmpty(reading), GRACE)
 			const found = yield* Ref.get(last)
 			const now = Duration.nanos(yield* Clock.monotonicTimeNanos)
-			const waiting =
-				Option.isNone(answered) &&
-				!Option.exists(found.at, at => pipe(now, Duration.subtract(at), Duration.isLessThan(RECENT)))
 			return {
-				items: found.items,
-				source: SourceRead.make({error: waiting ? Option.some('Still reading') : found.error, name})
+				errors: pipe(
+					Option.isNone(answered) &&
+						!Option.exists(found.at, at => pipe(now, Duration.subtract(at), Duration.isLessThan(RECENT)))
+						? Option.some('Still reading')
+						: found.error,
+					Option.map(error => `${name}: ${error}`),
+					Option.toArray
+				),
+				items: found.items
 			}
 		})
 	}
@@ -62,10 +65,8 @@ const makeSource = Effect.fnUntraced(function* <E extends {readonly message: str
 
 export const inventorySources = Effect.fnUntraced(function* (command: Command, docker: Docker['Service']) {
 	const containers = yield* makeSource('Docker', dockerSource(docker))
-	const user = yield* makeSource('User services', units(command, 'user', yield* Ref.make(HashSet.empty<UnitId>())))
-	const system = yield* makeSource(
-		'System services',
-		units(command, 'system', yield* Ref.make(HashSet.empty<UnitId>()))
-	)
+	const failed = yield* Ref.make(HashSet.empty<string>())
+	const user = yield* makeSource('User services', units(command, 'user', failed))
+	const system = yield* makeSource('System services', units(command, 'system', failed))
 	return {docker: containers.scan, services: Effect.all([user.scan, system.scan], {concurrency: 'unbounded'})}
 })
