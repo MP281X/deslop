@@ -17,7 +17,7 @@ import type {Drive, Steering} from '#steering/drive.ts'
 const GROWN = 1.75
 
 // How large a gift makes the rider and its hands.
-export type Body = {readonly hands: number; readonly size: number}
+export type Build = {readonly hands: number; readonly size: number}
 
 // Where the neck was, and when: the scarf lies along the way it flew.
 type Neck = {readonly s: number; readonly time: number; readonly x: number; readonly y: number}
@@ -62,7 +62,7 @@ export class Figure {
 	private trail: Neck[] = []
 	readonly seed: number
 	// How much larger than others the whole rider and its hands are, for its gift.
-	body: Body = {hands: 1, size: 1}
+	body: Build = {hands: 1, size: 1}
 	// The friend whose ribbon holds this one in this step, or itself.
 	private tied: Figure = this
 	// For drawing: how far the cape is spread and how far a ribbon is out, 0 to 1, and whose it is or was.
@@ -91,7 +91,7 @@ export class Figure {
 	}
 
 	// Everything its gift is to itself: how it looks, and what it changes before each step.
-	wear(body: Body, knack: Knack) {
+	wear(body: Build, knack: Knack) {
 		this.body = body
 		this.rider.knack = knack
 	}
