@@ -28,7 +28,10 @@
 	--selected: color-mix(in srgb, var(--ink) 11%, var(--panel));
 	/* Where the keyboard stands: the line around a field or a button, and the ground of a row, which reads apart from an open one's in light too. */
 	--focus: color-mix(in srgb, var(--ink) 50%, transparent);
-	--focused: color-mix(in srgb, var(--ink) 18%, transparent);
+	--focused: light-dark(
+		color-mix(in srgb, var(--ink) 18%, transparent),
+		color-mix(in srgb, var(--ink) 24%, transparent)
+	);
 	--scrim: oklch(0.08 0 0 / 50%);
 
 	/* State: green there is time, amber needs attention, red failed. Nothing is blue. */
