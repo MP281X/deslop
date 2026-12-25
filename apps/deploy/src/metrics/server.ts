@@ -236,6 +236,15 @@ export class Metrics extends Context.Service<Metrics>()('@deslop/deploy/metrics/
 						DateTime.isLessThanOrEqualTo(sample.time, now) &&
 						DateTime.isGreaterThan(sample.time, DateTime.subtract(now, {seconds: 15}))
 				)
+			}),
+			// The disks as last read, and how full they were over the last day. Right after a start it reads them itself: no disks would look like no pressure, and withdraw an alert that stands.
+			storage: Effect.gen(function* () {
+				if (Array.isReadonlyArrayEmpty(yield* Ref.get(sampler.storage))) {
+					yield* Effect.ignore(sampler.refreshStorage, {log: 'Warn', message: 'The disk sizes were not read'})
+				}
+				const after = DateTime.subtract(yield* DateTime.now, {days: 1})
+				const day = yield* asHistoryError(store.listStorage({after, step: SERIES[1440]}))
+				return {day, disks: yield* Ref.get(sampler.storage)}
 			})
 		}
 	})

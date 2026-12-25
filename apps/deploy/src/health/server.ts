@@ -80,10 +80,9 @@ export class MachineHealth extends Context.Service<MachineHealth>()('@deslop/dep
 		const machine = yield* Machine
 		const metrics = yield* Metrics
 		const ram = yield* Ref.make(Option.none<DateTime.Utc>())
-		// What the machine runs out of, and the day that says so. Since when RAM is short is kept in memory, so a restart starts it over.
+		// What the machine runs out of. Since when RAM is short is kept in memory, so a restart starts it over.
 		const pressure = Effect.gen(function* () {
 			const now = yield* DateTime.now
-			const history = yield* metrics.read(HistoryQuery.make({minutes: Duration.days(1)}))
 			const reading = Option.map(yield* metrics.recent, point => ({
 				at: point.time,
 				share: point.memoryTotal > 0 ? (point.memoryUsed * 100) / point.memoryTotal : 0,
@@ -92,7 +91,7 @@ export class MachineHealth extends Context.Service<MachineHealth>()('@deslop/dep
 			const lasting = Option.filter(yield* Ref.updateAndGet(ram, previous => ramSince(previous, reading)), start =>
 				pipe(start, DateTime.distance(now), Duration.isGreaterThanOrEqualTo(PRESSURE.sustained))
 			)
-			return {disk: diskOutlook(history), history, ram: Option.andThen(lasting, reading)}
+			return {disk: diskOutlook(yield* metrics.storage, now), ram: Option.andThen(lasting, reading)}
 		})
 		const since = yield* Ref.make<Since>(HashMap.empty())
 
@@ -115,10 +114,11 @@ export class MachineHealth extends Context.Service<MachineHealth>()('@deslop/dep
 		)
 
 		const day = Effect.gen(function* () {
+			const history = yield* metrics.read(HistoryQuery.make({minutes: Duration.days(1)}))
 			const releases = yield* readReleases(home)
 			const short = yield* pressure
 			return {
-				history: short.history,
+				history,
 				pressure: {
 					disk: Option.map(short.disk, disk => `Full in about ${windowOf(Duration.max(disk.left, Duration.hours(1)))}`),
 					memory: Option.as(short.ram, 'Nearly full for ten minutes or more')

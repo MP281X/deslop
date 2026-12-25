@@ -12,6 +12,7 @@ import {
 	Struct,
 	pipe
 } from 'effect'
+import type {Effect} from 'effect'
 
 import {capacityOf, memoryOf, percentOf, spanOf, timesOf, windowOf} from '@deslop/components/format'
 import {Tile} from '@deslop/components/wall'
@@ -20,7 +21,8 @@ import {Notice, NoticeId} from '@deslop/runtime/server/notifications'
 import {MACHINE} from '#inventory/contract.ts'
 import type {InventoryItem, ItemId} from '#inventory/contract.ts'
 import {OUT_OF_MEMORY, STOPPED_CLEAN, deslopApp, itemOwner, workloadTitle} from '#inventory/shared.ts'
-import type {AppStarts, HistoryRead} from '#metrics/contract.ts'
+import type {AppStarts} from '#metrics/contract.ts'
+import type {Metrics} from '#metrics/server.ts'
 
 // A crash loop: three starts within ten minutes. It holds until thirty minutes pass without a start.
 export const LOOP = {starts: 3, steady: Duration.minutes(30), window: Duration.minutes(10)} as const
@@ -74,22 +76,22 @@ export function ramSince(
 }
 
 // When the disks fill, if within a day: at the last day's growth or its last quarter's, the slower of the two, so growth given back or over with doesn't count. Hours nobody read add none, so a short history says nothing. The last hundredth always counts as a day's growth, or full disks, which grow no more, would fall silent.
-export function diskOutlook(history: HistoryRead) {
-	const total = pipe(history.disks, Array.map(Struct.get('total')), Number.sumAll)
-	const used = pipe(history.disks, Array.map(Struct.get('used')), Number.sumAll)
-	function grownOver(slots: HistoryRead['slots']) {
+export function diskOutlook(storage: Effect.Success<Metrics['Service']['storage']>, now: DateTime.Utc) {
+	const total = pipe(storage.disks, Array.map(Struct.get('total')), Number.sumAll)
+	const used = pipe(storage.disks, Array.map(Struct.get('used')), Number.sumAll)
+	function grownOver(span: Duration.Duration) {
 		return pipe(
-			Array.getSomes(slots),
-			Array.findFirst(Struct.get('storageUsed')),
+			storage.day,
+			Array.findFirst(reading =>
+				DateTime.isGreaterThanOrEqualTo(reading.time, DateTime.subtractDuration(now, span))
+					? reading.storageUsed
+					: Option.none()
+			),
 			Option.match({onNone: Function.constant(0), onSome: before => used - before})
 		)
 	}
-	const grew = grownOver(history.slots)
-	const pace = pipe(
-		grownOver(Array.takeRight(history.slots, history.slots.length / 4)) * 4,
-		Number.min(grew),
-		Number.max(total / 100)
-	)
+	const grew = grownOver(PRESSURE.disk)
+	const pace = pipe(grownOver(Duration.divideUnsafe(PRESSURE.disk, 4)) * 4, Number.min(grew), Number.max(total / 100))
 	return total - used < pace
 		? Option.some({
 				grew: Number.max(grew, 0),
