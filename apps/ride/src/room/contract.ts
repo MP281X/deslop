@@ -196,6 +196,8 @@ export class GameState extends Schema.Class<GameState, {readonly brand: unique s
 export class Join extends Schema.Class<Join, {readonly brand: unique symbol}>('ride/Join')({
 	// How many deeds this page counted so far.
 	count: Schema.Int,
+	// The key of the page it was opened from, whose seat it takes over: its own from then on, so a copy of a page never fights for one.
+	had: Key,
 	// Whether somebody rode here until now, so the rider is where its mark says.
 	isLive: Schema.Boolean,
 	// The seat it had is still its own for a while.
@@ -217,15 +219,17 @@ export class Welcome extends Schema.Class<Welcome, {readonly brand: unique symbo
 	ride: GameState
 }) {}
 
+// How many deeds a phone keeps that the server has not counted.
+export const UNTOLD = 32
 // Twenty times a second: where this phone's rider is at that moment of the game, and every deed the server has not counted yet.
 export class Move extends Schema.Class<Move, {readonly brand: unique symbol}>('ride/Move')({
-	deeds: Schema.Array(Schema.Struct({count: Schema.Int, deed: Deed})),
+	deeds: Schema.Array(Schema.Struct({count: Schema.Int, deed: Deed})).check(Schema.isMaxLength(UNTOLD)),
 	// How much news it had.
 	heard: Schema.Int,
 	mark: Mark,
 	seconds: Schema.Finite
 }) {}
-// The answer: where the other three riders are, in the order of their places, who holds a place, the last deed counted, and what happened since. It waits for the next move, unless a friend does something nobody could foresee.
+// The answer: where the other three riders are, in the order of their places, who holds a place, the last deed counted, and what happened since. It waits for the third move after it, unless a friend does something nobody could foresee.
 export class Moved extends Schema.Class<Moved, {readonly brand: unique symbol}>('ride/Moved')({
 	count: Schema.Int,
 	// How much news there was by then.

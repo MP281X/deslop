@@ -17,11 +17,26 @@ import {
 
 import {TestClock} from 'effect/testing'
 
-import {Change, Deed, Join, Key, Move, GameState, News, Run, TODAY, VariantId, Word, changed} from './contract.ts'
+import {
+	Change,
+	Deed,
+	Join,
+	Key,
+	Move,
+	GameState,
+	News,
+	Run,
+	TODAY,
+	UNTOLD,
+	VariantId,
+	Word,
+	changed
+} from './contract.ts'
 import type {Moved, Place, Welcome} from './contract.ts'
 import {Rooms} from './server.ts'
 
 import {World} from '#game/world.ts'
+import {PARTS} from '#giants/crowd.ts'
 import {Figures} from '#rig/figures.ts'
 
 // One server per test.
@@ -38,6 +53,7 @@ function opened(key: number, place: Place = 0) {
 	const world = new World(new Figures(), Function.constVoid, {dice: key, run: Run.make(`${key}`)})
 	return Join.make({
 		count: 0,
+		had: Key.make(`${key}`),
 		isLive: true,
 		key: Key.make(`${key}`),
 		mark: world.mine.mark(),
@@ -140,7 +156,6 @@ it.effect(
 		assert.deepStrictEqual(Array.flatMap(yield* first.answers, Struct.get('news')), [
 			News.cases.Broke.make({giant: 0, place: 1})
 		])
-		assert.lengthOf(yield* second.answers, 0)
 	})
 )
 
@@ -169,11 +184,10 @@ it.effect(
 		assert.strictEqual((yield* phone(server, 3, opened(3))).welcome.place, 2)
 		const again = yield* phone(server, 4, opened(1))
 		assert.strictEqual(again.welcome.place, 0)
-		// A page opened from what another one kept has a seat of its own while that one rides.
-		const copy = Join.make(Struct.assign(opened(1), {isLive: false}))
-		assert.strictEqual((yield* phone(server, 6, copy)).welcome.place, 3)
-		const back = yield* phone(server, 4, opened(1))
+		// A page opened from what this one kept has its seat from then on.
+		const back = yield* phone(server, 6, Join.make(Struct.assign(opened(6), {had: Key.make('1')})))
 		assert.strictEqual(back.welcome.place, 0)
+		assert.strictEqual((yield* phone(server, 7, opened(1))).welcome.place, 3)
 		yield* Fiber.interrupt(back.fiber)
 		yield* Effect.forEach(Array.range(1, 7), () => Effect.andThen(TestClock.adjust('1 second'), second.does()), {
 			concurrency: 1,
@@ -250,5 +264,26 @@ it.effect(
 		yield* phone(server, 4, opened(4))
 		const fifth = Join.make(Struct.assign(opened(5), {ride}))
 		assert.notStrictEqual((yield* phone(server, 5, fifth)).welcome.ride.run, first.welcome.ride.run)
+	})
+)
+
+it.effect(
+	'gives the whole game to a phone that missed more than is kept',
+	Effect.fnUntraced(function* () {
+		const server = yield* rooms
+		const first = yield* phone(server, 1, opened(1))
+		yield* Effect.forEach(
+			[2, 3, 4],
+			Effect.fnUntraced(function* (key) {
+				const friend = yield* phone(server, key, opened(key))
+				const broken = Array.makeBy(UNTOLD, n => Deed.cases.Broke.make({giant: PARTS * (UNTOLD * key + n)}))
+				yield* friend.does(...broken)
+			}),
+			{concurrency: 1, discard: true}
+		)
+		assert.lengthOf(yield* first.welcomes, 1)
+		yield* first.does()
+		const [, whole] = yield* first.welcomes
+		assert.strictEqual(whole?.ride.heard, 3 * UNTOLD)
 	})
 )

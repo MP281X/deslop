@@ -74,7 +74,7 @@ export class Rooms extends Context.Service<Rooms>()('@deslop/ride/room/server/Ro
 					Effect.fromOption,
 					Effect.mapError(() => RideError.make({message: 'Join a game first'}))
 				)
-				const answer = yield* Deferred.make<Moved>()
+				const answer = yield* Deferred.make<Moved, RideError>()
 				seat.hall.hear(seat.line, {answer, move}, yield* seconds)
 				return yield* Deferred.await(answer)
 			})

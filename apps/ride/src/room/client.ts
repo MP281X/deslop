@@ -20,7 +20,7 @@ import {RpcClient} from 'effect/rpc'
 import {RpcStream} from '@deslop/runtime/shared/rpc'
 import {layerPageProtocol} from '@deslop/runtime/web/client'
 
-import {Deed, Join, Key, Move, RideRpcs, Run, changed, digits} from './contract.ts'
+import {Deed, Join, Key, Move, RideRpcs, Run, UNTOLD, changed, digits} from './contract.ts'
 import type {Change, Choice, Feeling, Moved, Welcome} from './contract.ts'
 import {Watch} from './watch.ts'
 
@@ -44,8 +44,6 @@ const PATIENCE = 2
 const SILENT = 1.6
 // A new one has to be opened first.
 const DEAF = 3
-// What happened without a line, at most, so it fits into one move.
-const UNTOLD = 32
 
 type Sent = {readonly count: number; readonly deed: Deed}
 type Asked = {readonly at: number; readonly move: Move}
@@ -73,11 +71,15 @@ export class Room {
 	private readonly tools: Tools
 	private readonly watch = new Watch()
 	private readonly opened: number
-	private key: typeof Key.Type
+	private readonly key: typeof Key.Type
+	// The key of the page this one was opened from, until it has a seat.
+	private had: typeof Key.Type
 
 	// Whether the server listens, and whether somebody rode here without a break since it last did.
 	private isIn = false
 	private isLive = true
+	// Whether the first try to find it is over.
+	private isTried = false
 	// What happened here and the server has not counted yet, and how much there ever was.
 	private deeds: readonly Sent[] = []
 	private count = 0
@@ -94,6 +96,7 @@ export class Room {
 	) {
 		this.tools = tools
 		this.key = seed.key
+		this.had = seed.key
 		this.opened = this.now()
 		this.world = new World(
 			clay,
@@ -118,7 +121,7 @@ export class Room {
 			Option.flatMap(Schema.decodeOption(Kept)),
 			Option.map(join => {
 				room.isLive = false
-				room.key = join.key
+				room.had = join.key
 				room.count = join.count
 				room.world.restore(join)
 			})
@@ -133,6 +136,7 @@ export class Room {
 	private join(rode: {readonly isLive: boolean}) {
 		return Join.make({
 			count: this.count,
+			had: this.had,
 			isLive: rode.isLive,
 			key: this.key,
 			mark: this.world.mine.mark(),
@@ -191,6 +195,7 @@ export class Room {
 		this.moved = Option.none()
 		this.watch.set(this.heard, welcome.ride.seconds)
 		this.world.join(welcome, {isLive: this.isLive})
+		this.had = this.key
 		this.isIn = true
 		this.isLive = true
 		this.settle()
@@ -198,7 +203,10 @@ export class Room {
 
 	// What happened comes with every answer until this phone has said that it knows.
 	private take(moved: Moved, seconds: number) {
-		const news = Array.takeRight(moved.news, moved.heard - this.world.heard)
+		const missing = moved.heard - this.world.heard
+		// Too much happened for one answer: the whole game is on its way.
+		if (missing > moved.news.length) return
+		const news = Array.takeRight(moved.news, missing)
 		for (const one of news) this.world.hear(one)
 		this.world.move(moved.marks, moved.people, seconds - moved.seconds)
 		this.deeds = Array.filter(this.deeds, sent => sent.count > moved.count)
@@ -207,7 +215,7 @@ export class Room {
 
 	// Whether the rider is where it stays.
 	isReady() {
-		return this.isIn || this.now() - this.opened > PATIENCE
+		return this.isIn || this.isTried || this.now() - this.opened > PATIENCE
 	}
 
 	// One frame of the ride. `wall` are seconds of the clock on the wall.
@@ -267,6 +275,7 @@ export class Room {
 					// The line is gone, and with it the answer to what was touched last.
 					if (this.isIn) for (const change of this.touched()) this.world.change(change)
 					this.isIn = false
+					this.isTried = true
 					return Queue.clear(this.tools.moves)
 				})
 			)
