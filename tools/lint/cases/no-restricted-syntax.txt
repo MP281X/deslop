@@ -70,3 +70,16 @@ export const none = 'No notes' // reported
 export const failed = {title: 'Nothing saved'} // reported
 export const empty = {title: 'No notes'}
 export const search = (query: string) => ({title: `No notes for “${query}”`})
+// file: apps/notes/src/push/screen.ts
+import {Option, Stream, pipe} from 'effect'
+
+export const chained = signedIn.pipe(
+	Stream.switchMap(Option.match({onNone: () => Stream.empty, onSome: () => activation})),
+	Stream.changes,
+	Stream.switchMap(() => Stream.fromEffect(once)) // reported
+)
+export const nested = pipe(
+	signedIn,
+	Stream.switchMap(Option.match({onNone: () => Stream.empty, onSome: () => pipe(activation, Stream.switchMap(() => Stream.fromEffect(once)))})),
+	Stream.drain
+)

@@ -127,8 +127,9 @@ it.layer(
 			const browser = {address: Option.none(), browser: 'Safari', name: 'owner-login'}
 			const browsers = yield* Queue.unbounded<number>()
 			// Opened a minute before the only browser runs out.
+			yield* TestClock.setTime(Duration.toMillis(Duration.minutes(1)) - Duration.toMillis(Duration.days(IDLE_DAYS)))
 			yield* sessions.create(browser)
-			yield* TestClock.adjust(Duration.subtract(Duration.days(IDLE_DAYS), Duration.minutes(1)))
+			yield* TestClock.setTime(0)
 			yield* wall.watch(OWNER, Option.none()).pipe(
 				Stream.map(found => Array.getSomes(Array.map(found.tiles, Struct.get('removal'))).length),
 				Stream.changes,

@@ -400,8 +400,8 @@ it.layer(storedLayer)(test =>
 		Effect.fnUntraced(function* () {
 			const ingestion = yield* Ingestion
 			const sql = yield* SqlClient.SqlClient
-			// One more than a batch goes through, and the last one stored was received a millisecond before the others.
-			yield* TestClock.setTime(2)
+			// One more than a batch goes through, and the last one stored was received a day before the others.
+			yield* daysAgo(30)
 			yield* ingestion.ingestTraces(
 				yield* serverExport(
 					'@deslop/stash-server',
@@ -409,13 +409,14 @@ it.layer(storedLayer)(test =>
 				),
 				'identified'
 			)
-			yield* TestClock.setTime(1)
+			yield* daysAgo(31)
 			yield* ingestion.ingestTraces(
 				yield* serverExport('@deslop/stash-server', [spanIn(128, {name: 'Push.first'})]),
 				'identified'
 			)
 			// An hour past thirty days, the first batch has run and the next one waits.
-			yield* TestClock.adjust('721 hours')
+			yield* TestClock.setTime(0)
+			yield* TestClock.adjust('1 hour')
 			assert.deepStrictEqual(yield* sql`SELECT name FROM traces`.values, [['Push.round']])
 		})
 	)
@@ -428,6 +429,7 @@ it.layer(storedLayer)(test =>
 			const ingestion = yield* Ingestion
 			const sql = yield* SqlClient.SqlClient
 			const names = Effect.map(sql`SELECT name, spans FROM traces`.values, Array.fromIterable)
+			yield* daysAgo(30)
 			yield* ingestion.ingestTraces(
 				yield* serverExport('@deslop/stash-server', [
 					spanIn(14, {name: 'Push.round'}),
@@ -439,7 +441,8 @@ it.layer(storedLayer)(test =>
 				'identified'
 			)
 			// An hour past thirty days, the first batch has run and the next one waits.
-			yield* TestClock.adjust('721 hours')
+			yield* TestClock.setTime(0)
+			yield* TestClock.adjust('1 hour')
 			assert.lengthOf(yield* sql`SELECT id FROM spans`, 3)
 			assert.deepStrictEqual(yield* names, [['notes.capture', 1]])
 			yield* ingestion.ingestTraces(

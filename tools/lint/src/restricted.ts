@@ -243,6 +243,13 @@ export const restrictedSyntax = [
 		selector: `${SECRET_FIELD} > ${RAW_STRING}.value, ${SECRET_FIELD} > CallExpression.value[callee.object.name="Schema"][callee.property.name=/^Option/] > ${RAW_STRING}.arguments`
 	},
 	{
+		// The outer one ends its inner stream at once, but a later one ends its own only when something new reaches it.
+		message:
+			'Nest the later Stream.switchMap in the stream the first one returns, so a switch to an empty or waiting stream also ends the work started downstream.',
+		selector:
+			'CallExpression > CallExpression.arguments[callee.object.name="Stream"][callee.property.name="switchMap"] ~ CallExpression.arguments[callee.object.name="Stream"][callee.property.name="switchMap"]'
+	},
+	{
 		// Providing a client, as a stand-in or a shell does, is not fetching with it.
 		message:
 			'Fetch with fetchDecoded from @deslop/runtime/shared/fetch: one deadline covers the request, its status and its body, and only the decoded value leaves it.',

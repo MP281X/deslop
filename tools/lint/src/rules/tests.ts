@@ -417,7 +417,29 @@ function blocksItsClock(context: Context, wait: ESTree.Node) {
 	)
 }
 
+// How long a part of a clock's step is, as text or as a Duration constructor; days counted by a name from another file are taken for many.
+function isLongStep(context: Context, part: ESTree.Node) {
+	const value = resolve(context, part)
+	const unit = String.replace(called(value), 'Duration.', '')
+	const count = value.type === 'CallExpression' ? value.arguments[0] : undefined
+	const amount = Predicate.isUndefined(count) ? count : resolve(context, count)
+	if (matches(/^(?:days|weeks)$/u)(unit) && amount?.type !== 'Literal') return true
+	const text = amount?.type === 'Literal' ? `${amount.value} ${unit}` : textOf(value)
+	return Option.exists(Schema.decodeOption(Schema.DurationFromString)(text), Duration.isGreaterThan(Duration.days(2)))
+}
+
 export const testSynchronization = rule([
+	{
+		files: TEST,
+		message:
+			'Moving the clock this far runs every round it passes, hundreds of them: write the old records first with TestClock.setTime in the past, return to TestClock.setTime(0), and adjust by two days at most.',
+		selector: 'CallExpression[callee.object.name="TestClock"][callee.property.name="adjust"]',
+		when: (node, context) =>
+			node.type === 'CallExpression' &&
+			Array.some(node.arguments, step =>
+				Array.some(within(context, resolve(context, step)), part => isLongStep(context, part))
+			)
+	},
 	{
 		files: TEST,
 		message: LIMIT,

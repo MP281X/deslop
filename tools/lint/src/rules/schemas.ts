@@ -251,6 +251,42 @@ export const noUnvalidatedJsonDecode = rule([
 	}
 ])
 
+const DECODES = matches(
+	/(?:^|\.)(?:decode|decodeTo|encodeTo|fromJsonString|withDecodingDefault\w*|[A-Z]\w*From[A-Z]\w*)$/u
+)
+
+// Whether a schema's decoded value differs from what a caller sends, by the names it is built with.
+function decodes(context: Context, node: ESTree.Node): boolean {
+	const schema = resolve(context, node)
+	const piped = pipeline(schema)
+	return (
+		Array.some(piped, part => DECODES(nameOf(part)) || (part === piped[0] && decodes(context, part))) ||
+		DECODES(nameOf(schema)) ||
+		(schema.type === 'CallExpression' &&
+			schema.callee.type === 'MemberExpression' &&
+			matches(/^(?:annotate|check)$/u)(propertyName(schema.callee)) &&
+			decodes(context, schema.callee.object))
+	)
+}
+
+export const encodedDescription = rule([
+	{
+		message:
+			'Describe what a caller sends with Schema.annotateEncoded({description: …}): a JSON Schema is made from the encoded side, so the models and agents that read it never see this one.',
+		selector:
+			'CallExpression[callee.property.name="annotate"]:has(> ObjectExpression:has(> Property[key.name=/^(?:description|examples|title)$/]))',
+		when: (node, context) =>
+			node.type === 'CallExpression' &&
+			node.callee.type === 'MemberExpression' &&
+			Array.some(
+				called(node) === 'Schema.annotate'
+					? Array.takeWhile(pipeline(node.parent), step => step !== node)
+					: [node.callee.object],
+				part => decodes(context, part)
+			)
+	}
+])
+
 function shipped(node: ESTree.Node, context: Context) {
 	if (node.type !== 'CallExpression' || node.callee.type !== 'MemberExpression') return undefined
 	const piped = pipeline(node.parent)

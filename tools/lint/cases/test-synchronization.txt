@@ -92,3 +92,19 @@ declare const error: Error
 const check = Effect.sync(() => assert.instanceOf(error, Error))
 it.effect('asserts a failure', () => Effect.retry(check, {times: 3})) // reported
 it.effect('asserts on a recurring schedule', () => pipe(check, Effect.schedule(Schedule.recurs(3)))) // reported
+// file: old.test.ts
+import {it} from '@effect/vitest'
+import {Duration, Effect} from 'effect'
+import {TestClock} from 'effect/testing'
+import {IDLE_DAYS} from './sessions.ts'
+
+const MONTH = Duration.days(30)
+it.effect('waits hours', () => TestClock.adjust('721 hours')) // reported
+it.effect('waits days', () => TestClock.adjust('10 days')) // reported
+it.effect('waits weeks', () => TestClock.adjust('1 week')) // reported
+it.effect('waits a constant', () => TestClock.adjust(MONTH)) // reported
+it.effect('waits less than a month', () => TestClock.adjust(Duration.subtract(Duration.days(IDLE_DAYS), Duration.minutes(1)))) // reported
+it.effect('waits two days', () => TestClock.adjust('2 days'))
+it.effect('waits a day', () => TestClock.adjust(Duration.days(1)))
+it.effect('waits what the case says', () => TestClock.adjust(Duration.seconds(seconds)))
+it.effect('starts in the past', () => Effect.andThen(TestClock.setTime(-Duration.toMillis(MONTH)), TestClock.setTime(0)))

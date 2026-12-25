@@ -1,7 +1,7 @@
 import {NodeCrypto, NodeServices} from '@effect/platform-node'
 import {assert, it} from '@effect/vitest'
 
-import {Array, DateTime, Effect, Layer, Option} from 'effect'
+import {Array, DateTime, Duration, Effect, Layer, Option} from 'effect'
 
 import {TestClock} from 'effect/testing'
 
@@ -24,7 +24,7 @@ it.layer(
 	test.effect(
 		'sums the owner’s calls by hour, uncertain where any is, and nobody else’s',
 		Effect.fnUntraced(function* () {
-			yield* TestClock.adjust('10 days')
+			yield* TestClock.setTime(Duration.toMillis(Duration.days(10)))
 			const at = yield* DateTime.now
 			const metering = yield* AiMetering
 			const known = {...UNKNOWN, costUncertain: false, tokensUncertain: false}

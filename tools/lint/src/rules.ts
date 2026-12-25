@@ -38,6 +38,7 @@ import {libraryOperation} from '#rules/operations.ts'
 import {
 	absenceIsOption,
 	choicesAreSchemas,
+	encodedDescription,
 	noFloatingDerivedType,
 	noReinventedSchema,
 	noStoredSchemaOperation,
@@ -62,6 +63,7 @@ export const RULES = {
 	'components-first': componentsFirst,
 	'design-scale': designScale,
 	'effect-call-form': effectCallForm,
+	'encoded-description': encodedDescription,
 	'every-so-often': everySoOften,
 	'feature-rpc': featureRpc,
 	'fixed-or-flexible-frame': fixedOrFlexibleFrame,
