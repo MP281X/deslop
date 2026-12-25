@@ -251,6 +251,11 @@ export function reshaped(before: Model, after: Model) {
 	return replaced(after)
 }
 
+function showsPage(model: Model, page: number) {
+	const reading = chapterView(model)
+	return Array.contains(reading?.turns[reading.turn] ?? [], page)
+}
+
 // Only a gesture that started on the turn shown commits a page. A rest from another pager, or from before the slots moved, is answered by the pager itself, which returns to the turn shown once it rests.
 export function settleTurn(model: Model, event: {from: string; page: number; placed: number; renderer: number}) {
 	const reader = Option.getOrUndefined(model.reader)
@@ -267,7 +272,7 @@ export function settleTurn(model: Model, event: {from: string; page: number; pla
 	const from = Option.getOrElse(Number.parse(event.from), Function.constant(-1))
 	if (reader.edge) {
 		if (from !== reading.pages.length) return replaced(model)
-	} else if (!Array.contains(reading.turns[reading.turn] ?? [], from)) {
+	} else if (!showsPage(model, from)) {
 		// A swipe that began on the place waiting for a chapter names its first page, though the chapter was entered further on meanwhile.
 		const origin = reading.pages[from]
 		const shown = reading.pages[reading.turns[reading.turn]?.[0] ?? -1]
@@ -276,11 +281,8 @@ export function settleTurn(model: Model, event: {from: string; page: number; pla
 	// A rapid sequence may settle only once, so the final slot is taken directly, without marking intermediate pages as seen.
 	const turned = rested(model, event.page)
 	// A rest the strip does not turn to puts the pager back on the turn shown, so it never drifts into slots that hold no pages.
-	const landed = chapterView(turned)
-	return turned === model ||
-		(event.page < reading.pages.length && !Array.contains(landed?.turns[landed.turn] ?? [], event.page))
-		? replaced(turned)
-		: turned
+	const isThere = event.page === reading.pages.length || showsPage(turned, event.page)
+	return turned !== model && isThere ? turned : replaced(turned)
 }
 
 // The turns to save once the art of the turn shown has drawn, and the model without them.
