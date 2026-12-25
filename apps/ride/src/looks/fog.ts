@@ -5,7 +5,7 @@ import {VariantId} from '#room/contract.ts'
 
 export const fog = makeLook({
 	back: [0.86, 0.86, 0.74],
-	grass: {tall: 0.9},
+	grass: {tall: 0.75},
 	id: VariantId.make('fog'),
 	isClear: true,
 	lines: {giant: 0, rider: 0.018},
@@ -17,7 +17,7 @@ const float TOP = 13.0;
 vec3 dyed(vec3 own, vec3 meadow, vec3 c) {
 	float a = luma(own), b = luma(meadow);
 	own /= a;
-	return mix(c, own * luma(c), min(0.9, distance(own, meadow / b) * 1.5)) * clamp(a / b, 0.8, 1.6);
+	return mix(c, own * luma(c), min(0.9, distance(own, meadow / b) * 1.5)) * clamp(a / b, 0.8, 1.35);
 }
 vec3 over(int i, vec3 meadow, vec3 c) {
 	return dyed(mix(high[i].rgb, high[i + 13].rgb, rim.y), meadow, c);
@@ -55,7 +55,8 @@ vec3 soil(int o, int i) {
 		edge: 'return vec3(0.03, 0.10, 0.16);',
 		figure: `
 	float r = bristle(b.v, b.kind == RIDER ? 1.0 : 0.42), k = dot(b.n, normalize(vec3(0.3, 1.0, -0.2))) + r, e = dot(b.n, SUN) + r * 0.6;
-	vec4 heart = vec4(mix(vec3(0.62, 0.14, 0.12), mix(vec3(1.0, 0.36, 0.16), vec3(1.0, 0.88, 0.62), crisp(0.7, dot(b.n, normalize(eye.xyz - b.w)) + r)), b.hot), 0.6 + 0.35 * b.hot);
+	float s = dot(b.n, normalize(eye.xyz - b.w)) + r;
+	vec4 heart = vec4(mix(mix(vec3(0.38, 0.06, 0.15), vec3(0.78, 0.30, 0.16), crisp(0.85, s)), mix(vec3(1.0, 0.36, 0.16), vec3(1.0, 0.88, 0.62), crisp(0.7, s)), b.hot), 0.6 + 0.35 * b.hot);
 	if (b.kind == RIDER) {
 		vec3 q = mix(b.c * vec3(0.38, 0.42, 0.50) + vec3(0.01, 0.04, 0.08), mix(b.c, vec3(0.88, 0.95, 0.86), 0.4), crisp(0.10, k));
 		return vec4(mix(q, mix(b.c, vec3(1.0, 0.86, 0.62), 0.7), crisp(0.55, e)), 0.3);
@@ -67,7 +68,7 @@ vec3 soil(int o, int i) {
 	return isHeart(b) ? heart : vec4(burst(b, c, mix(c, vec3(0.52, 0.68, 0.62), 0.75), vec3(1.0, 0.87, 0.68)), b.kind == GIANT ? 0.4 * smoothstep(40.0, 120.0, b.d) : 0.4 * soft);`,
 		ground: `
 	float r = laid(g.p).x, k = -g.l.z * 1.7 + (r - 0.5) * 0.7;
-	vec3 dark = soil(g.o, 0), light = soil(g.o, 2), c = dark * mix(0.75, 1.0, crisp(-0.75, k));
+	vec3 dark = soil(g.o, 0), light = soil(g.o, 2), c = dark * mix(0.85, 1.0, crisp(-0.75, k));
 	c = mix(c, mix(dark * 1.7, light, smoothstep(-1.5, -0.5, k)), runs(g.p, k, g.d) * 0.6 * calm(0.7));
 	c = mix(c, soil(g.o, 1), crisp(-0.15, k));
 	c = mix(mix(c, light, crisp(0.36, k)), soil(g.o, 3), crisp(0.92, k));
@@ -88,11 +89,11 @@ vec3 soil(int o, int i) {
 	b = mix(b, (floor(z) + smoothstep(0.3, 0.7, fract(z))) * 2.5, 0.7 * (1.0 - smoothstep(120.0, 260.0, d)));
 	float k = 1.0 - exp(-d * under(a, b) * mix(0.006, 0.11, above) * smoothstep(20.0, 95.0, d)), away = (1.0 - exp(-max(0.0, d - 60.0) * 0.0030)) * 0.8;
 	// A heart that broke blows the cloud away round it, for a moment.
-	k *= 0.9 - 0.75 * smoothstep(0.0, 1.0, (last.w * 46.0 - distance(w, last.xyz)) / 12.0) * (1.0 - smoothstep(1.6, 3.0, last.w));
+	k *= mix(0.7, 0.86, above) - 0.65 * smoothstep(0.0, 1.0, (last.w * 46.0 - distance(w, last.xyz)) / 12.0) * (1.0 - smoothstep(1.6, 3.0, last.w));
 	vec3 pale = over(4, vec3(0.99, 0.87, 0.74), vec3(0.97, 0.88, 0.72)), cool = over(3, vec3(0.56, 0.75, 0.98), vec3(0.50, 0.70, 0.68));
 	vec3 cloud = mix(mix(cool, pale, 0.6), mix(cool, vec3(1.0, 0.97, 0.88), 0.75), mix(0.4, smoothstep(-0.02, 0.05, sun), above));
 	cloud = mix(cloud, pale, smoothstep(140.0, 480.0, far));
-	cloud = mix(cloud, cool, 0.32 * line * (1.0 - smoothstep(160.0, 260.0, d)));
+	cloud = mix(cloud, cool, 0.45 * line * (1.0 - smoothstep(160.0, 260.0, d)));
 	c = mix(mix(c, mix(cool, pale, away), away), cloud, k);
 	return mix(c, vec3(1.0, 0.52, 0.26), clamp(halo(w, d) * (0.25 + k), 0.0, 0.8));`,
 		sky: `
@@ -110,7 +111,7 @@ vec3 soil(int o, int i) {
 			'return s.made == WIND ? vec4(vec3(0.8, 0.95, 0.9) * 0.35, 0.0) : s.made == EARTH ? vec4(vec3(0.75, 0.88, 0.8) * 0.5, 0.6) : vec4(s.c, 1.0);',
 		spot: `
 	float r = length(q), ring = crisp(0.76, r) * (1.0 - crisp(0.85, r));
-	return mix(vec4(vec3(0.01, 0.05, 0.09) * 0.8, 0.8), vec4(1.0, 0.93, 0.74, 1.0), ring);`,
+	return mix(vec4(vec3(0.01, 0.05, 0.09) * 0.8, 0.8), vec4(mix(crew[who].rgb, vec3(1.0, 0.93, 0.74), 0.4), 1.0), ring);`,
 		water:
 			'return n == 0 ? vec3(0.06, 0.22, 0.30) : n == 1 ? vec3(0.12, 0.34, 0.40) : n == 2 ? vec3(0.36, 0.58, 0.57) : n == 3 ? vec3(0.80, 0.83, 0.70) : vec3(1.0, 0.96, 0.84);'
 	}
