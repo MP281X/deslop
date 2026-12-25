@@ -192,15 +192,14 @@ struct TripsHomeView: ExpoSwiftUI.View {
     .background(Color(light: "#ffffff", dark: "#000000"))
   }
 
-  // The way to the trips that are over, lit while they show, when it leads back.
+  // Shows the trips that are over, and is lit while they show.
   private func look(_ page: TripsPage) -> SidebarTool? {
     guard page.past.any || page.past.shown else { return nil }
     let turn = {
       asked = true
       props.onLook([:])
     }
-    return SidebarTool(
-      title: page.past.shown ? "Coming trips" : "Past trips", symbol: "clock.arrow.circlepath", lit: page.past.shown, act: turn)
+    return SidebarTool(title: "Past trips", symbol: "clock.arrow.circlepath", on: page.past.shown, act: turn)
   }
 
   // MARK: What the page asks of the screen

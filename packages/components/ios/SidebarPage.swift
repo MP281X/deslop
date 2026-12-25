@@ -27,18 +27,17 @@ public struct SidebarAccount: Decodable, Hashable {
   let signsOut: Bool
 }
 
-// One more button in the bar, under the account.
+// One more switch in the bar, under the account.
 public struct SidebarTool {
   let title: String
   let symbol: String
-  // The page shows what it turned on.
-  let lit: Bool
+  let on: Bool
   let act: () -> Void
 
-  public init(title: String, symbol: String, lit: Bool = false, act: @escaping () -> Void) {
+  public init(title: String, symbol: String, on: Bool, act: @escaping () -> Void) {
     self.title = title
     self.symbol = symbol
-    self.lit = lit
+    self.on = on
     self.act = act
   }
 }
@@ -239,16 +238,12 @@ public struct SidebarPage<Content: View>: View {
     }
   }
 
-  // The way there and the way back are two, as the bar keeps an item as it first drew it.
+  // A switch, which iOS lights in place. On and off are two, as the bar keeps an item as it first drew it.
   private func button(_ window: String) -> some ToolbarContent {
-    ForEach([tool].compactMap(\.self).map { (tool: $0, key: Drawn(shown: $0.title, ink: accent, window: window)) }, id: \.key) { drawn in
+    ForEach([tool].compactMap(\.self).map { (tool: $0, key: Drawn(shown: $0.on, ink: accent, window: window)) }, id: \.key) { drawn in
       ToolbarItem(placement: .topBarTrailing) {
-        let button = Button(drawn.tool.title, systemImage: drawn.tool.symbol, action: drawn.tool.act)
-        if drawn.tool.lit {
-          button.foregroundStyle(accent).buttonStyle(.glassProminent).tint(accent.opacity(0.24))
-        } else {
-          button.tint(.primary)
-        }
+        Toggle(drawn.tool.title, systemImage: drawn.tool.symbol, isOn: Binding(get: { drawn.tool.on }, set: { _ in drawn.tool.act() }))
+          .tint(drawn.tool.on ? accent : .primary)
       }
       .axisBehavior(.verticalPreferred)
     }
