@@ -56,6 +56,13 @@ function zoom(event: MouseEvent) {
 	})
 }
 
+// A picture that did not come leaves the small one under it alone, until it is asked for again.
+function lose(event: Event) {
+	if (event.target instanceof HTMLImageElement && String.isEmpty(event.target.alt)) {
+		event.target.toggleAttribute('hidden', true)
+	}
+}
+
 // The viewer opens on the picture tapped; ← and →, its buttons or a tap on a small picture turn the pictures, a double tap or click zooms one to its full size over the page and back, and a click on the black around a picture closes it as Escape does.
 const LightboxPlace = Mount.makeStream('PhotoLightboxPlace', {args: {index: Schema.Int}}, (node, initial) =>
 	watch<never>(() => {
@@ -177,6 +184,15 @@ const LightboxPlace = Mount.makeStream('PhotoLightboxPlace', {args: {index: Sche
 		function doubleClick(event: MouseEvent) {
 			if (event.timeStamp - openedAt >= DOUBLE_CLICK_MS) zoom(event)
 		}
+		// Back online, what did not come is asked for again.
+		function retry() {
+			for (const image of dialog.querySelectorAll<HTMLImageElement>('img[hidden]')) {
+				image.hidden = false
+				image.setAttribute('src', image.src)
+			}
+		}
+		dialog.addEventListener('error', lose, true)
+		addEventListener('online', retry)
 		document.addEventListener('keydown', keydown)
 		dialog.addEventListener('click', click)
 		dialog.addEventListener('dblclick', doubleClick)
@@ -204,6 +220,8 @@ const LightboxPlace = Mount.makeStream('PhotoLightboxPlace', {args: {index: Sche
 				if (dialog.isConnected || document.activeElement !== document.body) return
 				document.querySelector<HTMLElement>(rowOf(dialog))?.focus({preventScroll: true})
 			})
+			dialog.removeEventListener('error', lose, true)
+			removeEventListener('online', retry)
 			document.removeEventListener('keydown', keydown)
 			dialog.removeEventListener('click', click)
 			dialog.removeEventListener('dblclick', doubleClick)
@@ -244,6 +262,8 @@ export type LightboxOptions<M> = {
 	readonly note?: string | undefined
 	// Where it is from and since when.
 	readonly origin: string
+	// What is said over it, such as a write that failed: nothing of the page under it shows.
+	readonly over: readonly View.Input<M>[]
 	readonly pictures: readonly string[]
 	// The site name when the logo stands in for it visually, read out by screen readers.
 	readonly site?: string | undefined
@@ -367,6 +387,7 @@ export function Lightbox<M>(h: Html.H<M>, options: LightboxOptions<M>) {
 				),
 			h.footer
 				.class('ui-lightbox-foot')
-				.children(options.actions, options.dismiss(IconButton(h, {label: 'Close', symbol: 'xmark'}), 'click'))
+				.children(options.actions, options.dismiss(IconButton(h, {label: 'Close', symbol: 'xmark'}), 'click')),
+			...options.over
 		)
 }

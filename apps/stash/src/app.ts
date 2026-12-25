@@ -253,8 +253,11 @@ const Screen = Component.define({
 				input.saved,
 				Option.filter(id => Action.isAnyOf(['Capture'])(input.action) && id !== input.action.id),
 				Option.match({
-					// Why a write failed is said over the wall, which an open save covers.
-					onNone: () => (Option.isSome(input.problem) && isTileOpen($.model.route) ? close(next) : next),
+					// The iPhone says why a write failed over the wall, which its save covers.
+					onNone: () =>
+						Option.isSome(input.problem) && Equal.equals($.model.route.search.tile, actedTile(input.action))
+							? close(next)
+							: next,
 					onSome: id => open(next, TileId.make(id))
 				})
 			)

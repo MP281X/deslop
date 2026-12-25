@@ -8,6 +8,8 @@ import {DESTRUCTIVE} from './menu.ts'
 
 // How long a list opened far down waits to be tall enough, about half a second.
 const OPENING_FRAMES = 30
+// How someone scrolls.
+const INPUTS = ['keydown', 'pointerdown', 'touchstart', 'wheel'] as const
 
 // On a list's scroller drawn for one key, such as a section: it opens where that key was last left in this tab, also after another page or a reload, and remembers each scroll.
 export const ListPlace = Mount.makeStream('SplitListPlace', {args: {key: Schema.String}}, (node: HTMLElement, args) =>
@@ -20,15 +22,19 @@ export const ListPlace = Mount.makeStream('SplitListPlace', {args: {key: Schema.
 			Option.flatMap(Number.parse),
 			Option.getOrElse(Function.constant(0))
 		)
-		const opening = {frame: 0, left: 0}
-		// A list far down is short until its rows are measured, so it is taken there as it grows, unless someone scrolls first.
+		const opening = {frame: 0, on: top > 0}
+		// Someone who scrolls first stays where they went.
+		function stop() {
+			if (node.checkVisibility()) opening.on = false
+		}
+		// A list far down is short until its rows are measured, and Safari goes back to the top as they take the place of what waited for them, so it is taken there until they stand.
 		function open(frames: number) {
-			if (node.scrollTop !== opening.left) return
+			if (!opening.on) return
 			node.scrollTo({top})
-			opening.left = node.scrollTop
 			// Tiles on their way say nothing of how tall it will be.
-			const left = Predicate.isNull(node.querySelector('[aria-busy]')) ? Number.decrement(frames) : frames
-			if (opening.left < top && frames > 0) opening.frame = requestAnimationFrame(() => open(left))
+			const waits = Predicate.isNotNull(node.querySelector('[aria-busy]'))
+			opening.on = waits || (node.scrollTop < top && frames > 0)
+			opening.frame = requestAnimationFrame(() => open(waits ? frames : Number.decrement(frames)))
 		}
 		// Drawn under what covers its page, such as a chapter opened from a search, it scrolls only once it shows.
 		const shown = new ResizeObserver(() => {
@@ -39,13 +45,14 @@ export const ListPlace = Mount.makeStream('SplitListPlace', {args: {key: Schema.
 		shown.observe(node)
 		function scrolled() {
 			// As far as a list still too short went is not where it was left.
-			const isOpening = opening.left < top && node.scrollTop === opening.left
-			if (node.checkVisibility() && !isOpening) {
+			if (node.checkVisibility() && !opening.on) {
 				Option.liftThrowable(() => sessionStorage.setItem(place, `${node.scrollTop}`))()
 			}
 		}
 		node.addEventListener('scroll', scrolled, {passive: true})
+		for (const input of INPUTS) document.addEventListener(input, stop, {capture: true, passive: true})
 		return () => {
+			for (const input of INPUTS) document.removeEventListener(input, stop, {capture: true})
 			shown.disconnect()
 			cancelAnimationFrame(opening.frame)
 			node.removeEventListener('scroll', scrolled)
