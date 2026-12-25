@@ -10,7 +10,7 @@ export const fog = makeLook({
 	isClear: true,
 	lines: {giant: 0, rider: 0.018},
 	name: 'Sea of fog',
-	// TOP: so many metres above the land's level the cloud ends. dyed: a colour of the meadow in the hue of another land. over: a colour of the sky, or of the cloud, in this land's hue. under: how much of the way from a to b, two heights above the level, lies in the cloud.
+	// TOP: so many metres above the land's level the cloud ends. dyed: a colour of the meadow in the hue of another land. aloft: a colour of the sky, or of the cloud, in this land's hue. under: how much of the way from a to b, two heights above the level, lies in the cloud.
 	// shine: how near the way r, d metres long, passes a heart. halo: the light of the next two on that way, k of it.
 	own: `
 const float TOP = 13.0;
@@ -19,7 +19,7 @@ vec3 dyed(vec3 own, vec3 meadow, vec3 c) {
 	own /= a;
 	return mix(c, own * luma(c), min(0.9, distance(own, meadow / b) * 1.5)) * clamp(a / b, 0.8, 1.35);
 }
-vec3 over(int i, vec3 meadow, vec3 c) {
+vec3 aloft(int i, vec3 meadow, vec3 c) {
 	return dyed(mix(high[i].rgb, high[i + 13].rgb, rim.y), meadow, c);
 }
 float filled(float h) {
@@ -92,21 +92,21 @@ vec3 soil(int o, int i) {
 	k *= mix(0.7, 0.86, above);
 	// A heart that broke blows the cloud away round it, for a moment.
 	if (last.w < 3.0) k *= 1.0 - 0.75 * smoothstep(0.0, 1.0, (last.w * 46.0 - distance(w, last.xyz)) / 12.0) * (1.0 - smoothstep(1.6, 3.0, last.w));
-	vec3 pale = over(4, vec3(0.99, 0.87, 0.74), vec3(0.97, 0.88, 0.72)), cool = over(3, vec3(0.56, 0.75, 0.98), vec3(0.50, 0.70, 0.68));
+	vec3 pale = aloft(4, vec3(0.99, 0.87, 0.74), vec3(0.97, 0.88, 0.72)), cool = aloft(3, vec3(0.56, 0.75, 0.98), vec3(0.50, 0.70, 0.68));
 	vec3 cloud = mix(mix(cool, pale, 0.6), mix(cool, vec3(1.0, 0.97, 0.88), 0.75), mix(0.4, smoothstep(-0.02, 0.05, sun), above));
 	cloud = mix(mix(cloud, pale, away * (1.0 - near)), cool, 0.45 * line);
 	c = mix(mix(c, mix(cool, pale, away), away), cloud, k);
 	return halo(c, r, d, (0.25 + max(k, 0.65 - 0.65 * near)) * start);`,
 		sky: `
 	float n = texture(paint, vec2(atan(r.x, -r.z) * 0.6, r.y * 1.6)).b - 0.5, h = r.y + n * 0.16, l = disc(r, normalize(vec3(0.172, 0.203, -1.0)));
-	vec3 low = vec3(0.99, 0.87, 0.74), c = over(4, low, vec3(0.99, 0.88, 0.70));
-	c = mix(c, over(4, low, vec3(0.93, 0.76, 0.60)), crisp(0.05, h));
-	c = mix(c, over(3, vec3(0.56, 0.75, 0.98), vec3(0.68, 0.80, 0.70)), crisp(0.12, h));
-	c = mix(c, over(2, vec3(0.34, 0.56, 0.94), vec3(0.45, 0.65, 0.65)), crisp(0.24, h));
-	c = mix(c, over(1, vec3(0.25, 0.45, 0.85), vec3(0.26, 0.49, 0.55)), crisp(0.42, h));
-	c = mix(c, over(0, vec3(0.17, 0.34, 0.74), vec3(0.13, 0.34, 0.43)), crisp(0.66, h));
+	vec3 low = vec3(0.99, 0.87, 0.74), c = aloft(4, low, vec3(0.99, 0.88, 0.70));
+	c = mix(c, aloft(4, low, vec3(0.93, 0.76, 0.60)), crisp(0.05, h));
+	c = mix(c, aloft(3, vec3(0.56, 0.75, 0.98), vec3(0.68, 0.80, 0.70)), crisp(0.12, h));
+	c = mix(c, aloft(2, vec3(0.34, 0.56, 0.94), vec3(0.45, 0.65, 0.65)), crisp(0.24, h));
+	c = mix(c, aloft(1, vec3(0.25, 0.45, 0.85), vec3(0.26, 0.49, 0.55)), crisp(0.42, h));
+	c = mix(c, aloft(0, vec3(0.17, 0.34, 0.74), vec3(0.13, 0.34, 0.43)), crisp(0.66, h));
 	c = mix(mix(c, vec3(1.0, 0.90, 0.70), 0.45 * (1.0 - crisp(0.19, l + n * 0.03))), vec3(1.0, 0.96, 0.82), (1.0 - crisp(0.118, l)) * mix(0.35, 1.0, crisp(0.125, r.y + n * 0.05)));
-	c = mix(c, over(4, low, vec3(0.97, 0.88, 0.72)), 1.0 - exp(-max(TOP + air.w - eye.y, 0.0) * 0.010 / max(r.y, 0.08)));
+	c = mix(c, aloft(4, low, vec3(0.97, 0.88, 0.72)), 1.0 - exp(-max(TOP + air.w - eye.y, 0.0) * 0.010 / max(r.y, 0.08)));
 	return halo(c, r * 600.0, 600.0, 0.9);`,
 		speck:
 			'return s.made == WIND ? vec4(vec3(0.8, 0.95, 0.9) * 0.35, 0.0) : s.made == EARTH ? vec4(vec3(0.75, 0.88, 0.8) * 0.5, 0.6) : vec4(s.c, 1.0);',
