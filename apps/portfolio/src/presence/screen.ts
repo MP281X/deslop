@@ -5,6 +5,7 @@ import {
 	Duration,
 	Effect,
 	Equal,
+	Equivalence,
 	Filter,
 	Function,
 	Option,
@@ -24,7 +25,7 @@ import {keepValueThroughOutages} from '@deslop/runtime/client/live-stream'
 import {RpcStream} from '@deslop/runtime/shared/rpc'
 import {layerPageProtocol} from '@deslop/runtime/web/client'
 
-import type {Scene} from './contract.ts'
+import type {Page, Scene} from './contract.ts'
 import {PREFERRED, Color, JoinVisitor, MoveVisitor, PresenceRpcs, Visitor} from './contract.ts'
 import {Drawing, Viewport, appendTrails, frame} from './shared.ts'
 
@@ -73,8 +74,8 @@ const ownCursorAtom = Atom.keepAlive(Atom.make(Option.none<MoveVisitor>()))
 // Lifting a finger ends this trail, but a reconnect still joins at the last position sent to the room.
 const contactAtom = Atom.keepAlive(Atom.make(Option.none<MoveVisitor>()))
 
-// Whether this tab shows the profile, as it does unless the CV's beacon says otherwise before it joins.
-const onProfileAtom = Atom.make(true)
+// The page this tab shows: the profile, unless the CV's beacon names its own before it joins.
+const pageAtom = Atom.make<Page>('profile')
 
 // The room stays joined regardless of motion preferences or tab visibility: the profile with its cursor, the printable CV without one.
 const sceneAtom = Atom.keepAlive(
@@ -92,7 +93,7 @@ const sceneAtom = Atom.keepAlive(
 									JoinVisitor.make({
 										at: get.once(ownCursorAtom),
 										color: get.once(ownColorAtom),
-										onProfile: get.once(onProfileAtom)
+										page: get.once(pageAtom)
 									})
 								)
 							),
@@ -205,8 +206,19 @@ export function presenceSubscriptions(host: PresenceHost) {
 					Stream.mergeAll<PresenceMessage, never, never>(
 						[
 							AtomRegistry.toStream(registry, roomAtom).pipe(
+								// A visitor who left and came back keeps their id but maybe not their colour. Skip the room’s 20 Hz position updates before allocating rows.
+								Stream.changesWith(
+									Equivalence.mapInput(
+										Equal.asEquivalence(),
+										Option.map((room: Scene) =>
+											Array.join(
+												[room.own, ...Array.flatMap(room.visitors, visitor => [visitor.id, visitor.color])],
+												' '
+											)
+										)
+									)
+								),
 								Stream.map(Option.map(Person.roster)),
-								Stream.changes,
 								Stream.map(roster => PresenceMessage.RosterChanged({roster}))
 							),
 							Stream.map(
@@ -264,7 +276,7 @@ export function presenceSubscriptions(host: PresenceHost) {
 export const beacon = AtomRegistry.AtomRegistry.pipe(
 	Effect.map(registry =>
 		Stream.suspend(() => {
-			registry.set(onProfileAtom, false)
+			registry.set(pageAtom, 'cv')
 			return Stream.drain(AtomRegistry.toStream(registry, sceneAtom))
 		})
 	),

@@ -110,7 +110,9 @@
 	}
 	& li::before {
 		content: '';
+		flex: none;
 		margin-top: 0.4375rem;
+		width: 0.25rem;
 		height: 0.25rem;
 		border: 2px solid var(--muted);
 	}
@@ -140,6 +142,8 @@
 	white-space: nowrap;
 	&::before {
 		content: '';
+		width: 0.5rem;
+		height: 0.5rem;
 		border: 4px solid;
 	}
 }
@@ -170,6 +174,7 @@
 	inset: env(safe-area-inset-top) env(safe-area-inset-right) auto env(safe-area-inset-left);
 	display: flex;
 	align-items: center;
+	gap: 20px;
 	height: 44px;
 	z-index: 30;
 	padding-inline: 16px;
@@ -184,6 +189,7 @@
 	& button {
 		position: relative;
 		display: inline-flex;
+		flex: none;
 		align-items: center;
 		justify-content: center;
 		margin-inline-start: auto;

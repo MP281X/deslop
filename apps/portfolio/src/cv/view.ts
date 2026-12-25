@@ -56,8 +56,8 @@ function Sheet<M>(h: WebHost<M>) {
 				.children(
 					h.el('path').attrs({
 						d: pipe(
-							Array.range(0, 30),
-							Array.map(step => `M${step * 26}.5 0V999M0 ${step * 26}.5H999`),
+							Array.makeBy(31, column => `M${column * 26}.5 0V9999`),
+							Array.appendAll(Array.makeBy(11, line => `M0 ${line * 26}.5H9999`)),
 							Array.join('')
 						),
 						stroke: 'currentColor'

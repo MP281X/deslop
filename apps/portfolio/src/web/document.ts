@@ -3,6 +3,7 @@ import {Effect, Schema, String} from 'effect'
 import {ChildProcess, ChildProcessSpawner} from 'effect/process'
 
 import {Commit, CommitApp, Commits} from '#commits/shared.ts'
+import {PROFILE_HEAD} from '#profile/head.ts'
 
 export const document = {
 	// A release builds from the whole history, so each app's newest commit is the one GitHub shows.
@@ -42,7 +43,7 @@ export const document = {
 		<link rel="stylesheet" href="/src/cv/view.css" />
 		<link rel="apple-touch-icon" href="/apple-touch-icon.png" />
 		<link rel="manifest" href="/manifest.webmanifest" />
-		<!--head-->
+		${PROFILE_HEAD}
 	</head>
 	<body>
 		<div id="root" class="portfolio-shell"></div>

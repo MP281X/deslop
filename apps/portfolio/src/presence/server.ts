@@ -26,7 +26,7 @@ import {sharedRead} from '@deslop/runtime/server/shared-read'
 import {answered} from '@deslop/runtime/shared/spans'
 
 import {GUEST_COOKIE, ROOM_SIZE, Color, PresenceError, Scene, Visitor, VisitorId} from '#presence/contract.ts'
-import type {JoinVisitor, MoveVisitor, Visitors} from '#presence/contract.ts'
+import type {JoinVisitor, MoveVisitor, Page, Visitors} from '#presence/contract.ts'
 
 // A socket's moves average one per 50 ms, 20 a second; one may arrive a whole spacing early, since the network bunches the browser's evenly throttled moves.
 const MOVE_SPACING = Duration.millis(50)
@@ -34,14 +34,14 @@ const MOVE_SPACING = Duration.millis(50)
 type Guest = {readonly id: VisitorId; readonly isOwner: boolean}
 
 // Who holds a socket, the page it shows and when its next move is due.
-type Socket = {due: DateTime.Utc; readonly guest: Guest; readonly onProfile: boolean}
+type Socket = {due: DateTime.Utc; readonly guest: Guest; readonly page: Page}
 
 // The room as this visitor's open tabs leave it: drawn on the profile while one shows it, and gone with the last. The owner's tabs count for nobody.
 function settled(sockets: MutableHashMap.MutableHashMap<number, Socket>, id: VisitorId) {
 	return (visitors: Visitors) => {
 		const tabs = Array.filter(MutableHashMap.values(sockets), tab => tab.guest.id === id && !tab.guest.isOwner)
 		if (Array.isArrayEmpty(tabs)) return Array.filter(visitors, Predicate.not(Visitor.withId(id)))
-		const onProfile = Array.some(tabs, Struct.get('onProfile'))
+		const onProfile = Array.some(tabs, tab => tab.page === 'profile')
 		return Array.map(visitors, visitor =>
 			visitor.id === id ? Visitor.make(Struct.assign(visitor, {onProfile})) : visitor
 		)
@@ -98,7 +98,7 @@ export class Presence extends Context.Service<Presence>()('@deslop/portfolio/pre
 							answered(PresenceError.make({message: 'Room capacity reached or connection already joined'}))
 						)
 					}
-					MutableHashMap.set(sockets, connection, {due: DateTime.makeUnsafe(0), guest, onProfile: payload.onProfile})
+					MutableHashMap.set(sockets, connection, {due: DateTime.makeUnsafe(0), guest, page: payload.page})
 					if (!isNew) return Effect.succeed(settled(sockets, guest.id)(visitors))
 					return Effect.succeed(
 						Array.append(
@@ -114,7 +114,7 @@ export class Presence extends Context.Service<Presence>()('@deslop/portfolio/pre
 								),
 								id: guest.id,
 								name: `Guest-${String.slice(guest.id, 0, 6)}`,
-								onProfile: payload.onProfile
+								onProfile: payload.page === 'profile'
 							})
 						)
 					)

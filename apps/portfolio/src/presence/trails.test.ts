@@ -4,6 +4,7 @@ import {Array, Effect, Option, Queue, Ref, Stream, Struct, SubscriptionRef, pipe
 
 import {TestClock} from 'effect/testing'
 
+import type {Page} from './contract.ts'
 import {MoveVisitor, Scene, Visitor, VisitorId} from './contract.ts'
 import {drawingTimes, drawings} from './screen.ts'
 import {Viewport, appendTrails, frame, trailCells} from './shared.ts'
@@ -47,13 +48,10 @@ it('keeps only the newest 1,024 passes across a busy stage', () => {
 
 it('draws the other visitors on the profile and uses only this tab for its own trail', () => {
 	const own = VisitorId.make('reader')
-	function guest(id: string, room: {readonly onProfile: boolean}) {
-		return Visitor.make({...START, id: VisitorId.make(id), name: id, ...room})
+	function guest(id: string, page: Page) {
+		return Visitor.make({...START, id: VisitorId.make(id), name: id, onProfile: page === 'profile'})
 	}
-	const room = Scene.make({
-		own,
-		visitors: [guest(own, {onProfile: true}), guest('other', {onProfile: true}), guest('print', {onProfile: false})]
-	})
+	const room = Scene.make({own, visitors: [guest(own, 'profile'), guest('other', 'profile'), guest('print', 'cv')]})
 	const local = MoveVisitor.make({x: 0.5, y: 0.6})
 	const drawing = frame(Option.some(room), Option.some(local), START.color, 0, VIEWPORT)
 	assert.deepStrictEqual(Array.map(drawing.visitors, Struct.get('id')), ['other'])

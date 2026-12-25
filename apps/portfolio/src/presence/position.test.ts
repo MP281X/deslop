@@ -10,6 +10,7 @@ const DUO = {height: 678, width: 466}
 it('places a mouse and a single finger the same way, clamped inside the shared viewport', () => {
 	assert.deepStrictEqual(roomPosition([{clientX: 233, clientY: 339}], DUO), Option.some({x: 0.5, y: 0.5}))
 	assert.deepStrictEqual(roomPosition([{clientX: 466, clientY: -4}], DUO), Option.some({x: 0.999999, y: 0}))
+	assert.deepStrictEqual(roomPosition([{clientX: 10, clientY: 10}], {height: 0, width: 466}), Option.none())
 })
 
 it('ignores a pinch, whose fingers name no one place', () => {
