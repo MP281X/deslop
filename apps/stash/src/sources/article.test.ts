@@ -1,6 +1,6 @@
 import {assert, it} from '@effect/vitest'
 
-import {Option} from 'effect'
+import {Option, String} from 'effect'
 
 import {pageText} from './article.ts'
 
@@ -26,4 +26,9 @@ it('reads a page as Markdown with its links, without its menus and scripts, and 
 		extraction.text,
 		'Two recipes.\n\n# Soup\n\nSimmer the [lentils](https://example.com/lentils).\n\n- Salt'
 	)
+})
+
+it('reads a page nested thousands deep as empty, so the reader takes it', () => {
+	const deep = `${String.repeat('<div>', 20_000)}Soup`
+	assert.strictEqual(pageText(deep, new URL('https://example.com/soup')).text, '')
 })
