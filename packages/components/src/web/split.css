@@ -187,6 +187,8 @@
 		}
 		&::after {
 			width: calc((100% - 24px) * var(--share));
+			/* However small, a share shows. */
+			min-width: min(2px, 100000px * var(--share));
 			background: var(--tile, var(--fg));
 		}
 	}

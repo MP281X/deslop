@@ -114,6 +114,8 @@ it('thirty days reach from the oldest one still read to the last 24 hours, the d
 	const month = monthOf([used(719, 1), used(24, 2), used(23, 1), used(0, 3), used(50, 0)], NOW)
 	assert.strictEqual(month.hours.length, 30)
 	assert.deepStrictEqual(month.from, Option.some('24 Nov'))
+	// Half an hour before midnight, the oldest hour read is the first of its day.
+	assert.deepStrictEqual(monthOf([], DateTime.makeUnsafe('2026-12-24T22:30:00Z')).from, Option.some('25 Nov'))
 	assert.deepStrictEqual(
 		Array.flatMap(month.hours, (day, at) => (day.much > 0 ? [[at, Number.round(Hour.reach(day), 2)]] : [])),
 		[
