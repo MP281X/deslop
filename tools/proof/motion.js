@@ -1,8 +1,9 @@
-// What a gesture costs an iPhone app in the Duo Simulator: `node tools/proof/motion.js <agent-device> <bundle id ...> --udid <simulator> [--open x,y --close x,y] [--runs 5] [--only unfold,scroll]`.
+// What a gesture costs an iPhone app in the Duo Simulator: `node tools/proof/motion.js <agent-device> <bundle id ...> --udid <simulator> [--open x,y --close x,y,x,y] [--runs 5] [--only unfold,scroll]`.
 // `<agent-device>` is the command `device_open` gives, and the app any installed build: `motion/frames.m` is put into it as it starts, so a base and a change, installed beside each other, are watched the same way, in turns.
 // `worst` and `work` are the main thread's instructions in millions, in one frame and in all: a busy Mac leaves them as they are. `heavy`, `cost` and `script` are processor milliseconds. `late`, `longest` and `settled` are what was seen, on the Mac and not on a phone.
 import {execFile} from 'node:child_process'
 import {readFileSync} from 'node:fs'
+import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {setTimeout as sleep} from 'node:timers/promises'
 import {parseArgs, promisify} from 'node:util'
@@ -42,6 +43,12 @@ function hinge(...steps) {
 	return act('fold', '--keyframes', JSON.stringify(steps.map(([atMs, angle]) => ({angle, atMs}))))
 }
 
+// A tap at `x,y`, or a swipe along `x,y,x,y`.
+function touch(at) {
+	const points = at.split(',')
+	return act(points.length === 4 ? 'swipe' : 'press', ...points)
+}
+
 const scroll = ['--duration-ms', '120', '--no-post-gesture-stabilization']
 
 // In the order they are made, starting and ending folded, so each one leaves the app where the next begins.
@@ -59,8 +66,8 @@ const gestures = {
 		await hinge([0, 0], [600, 180])
 	},
 	folded: () => hinge([0, 180], [300, 0]),
-	open: () => act('press', ...values.open.split(',')),
-	close: () => act('press', ...values.close.split(','))
+	open: () => touch(values.open),
+	close: () => touch(values.close)
 }
 
 function median(numbers) {
@@ -130,6 +137,8 @@ for (let turn = 0; turn < Number(values.runs); turn++) {
 		await act('open', app, '--no-snapshot')
 		await gestures.folded().catch(() => {})
 		await sleep(turn === 0 ? 3000 : 700)
+		// Look at it: an app that shows an error is quick too.
+		if (turn === 0) console.log((await act('screenshot', join(tmpdir(), `motion-${app}.png`))).stdout.trim())
 		for (const gesture of asked) {
 			const from = Number(await mac(`wc -l < ${files}-${app}.csv`))
 			// Under load the device tools sometimes lose a gesture: that run is left out.
@@ -143,6 +152,7 @@ for (let turn = 0; turn < Number(values.runs); turn++) {
 		}
 	}
 }
+console.log(`load ${(await mac('sysctl -n vm.loadavg')).trim()}`)
 console.table(
 	asked.flatMap(gesture =>
 		apps.map(app => {
