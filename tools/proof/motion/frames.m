@@ -29,6 +29,13 @@ static double here(void) {
 	return clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID) / 1e6;
 }
 
+// The instructions this thread ran, in millions: the same however busy the Mac is. The system counts them for the calling thread alone.
+extern int thread_selfcounts(uint32_t kind, void *counts, size_t size);
+static double instructions(void) {
+	uint64_t counts[2] = {0};
+	return thread_selfcounts(1, counts, sizeof counts) == 0 ? counts[0] / 1e6 : 0;
+}
+
 // The thread React runs the app's JavaScript on, once it is there.
 static mach_port_t script(void) {
 	static mach_port_t found;
@@ -55,7 +62,7 @@ static mach_port_t script(void) {
 	UIWindow *_window;
 	CFTimeInterval _last;
 	// What counting itself took, which is not the app's.
-	double _own;
+	double _own, _work;
 }
 
 - (void)start {
@@ -73,14 +80,15 @@ static mach_port_t script(void) {
 }
 
 - (void)frame:(CADisplayLink *)link {
-	double began = here();
+	double began = here(), ran = instructions();
 	if (!_window) _window = [self window];
 	CFTimeInterval now = CACurrentMediaTime();
-	fprintf(out, "%.2f,%.2f,%.2f,%.2f,%.2f,%d,%.0fx%.0f\n", now * 1e3, _last ? (now - _last) * 1e3 : 0, link.duration * 1e3,
-		began - _own, spent(script()), atomic_load(&decodes), _window.bounds.size.width, _window.bounds.size.height);
+	fprintf(out, "%.2f,%.2f,%.2f,%.2f,%.2f,%d,%.0fx%.0f,%.2f\n", now * 1e3, _last ? (now - _last) * 1e3 : 0, link.duration * 1e3,
+		began - _own, spent(script()), atomic_load(&decodes), _window.bounds.size.width, _window.bounds.size.height, ran - _work);
 	fflush(out);
 	_last = now;
 	_own += here() - began;
+	_work += instructions() - ran;
 }
 
 @end

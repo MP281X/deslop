@@ -1,6 +1,6 @@
-// What a gesture costs an iPhone app in the Duo Simulator: `node tools/proof/motion.js <agent-device> <bundle id> --udid <simulator> [--open x,y --close x,y] [--runs 5] [--only unfold,scroll]`.
-// `<agent-device>` is the command `device_open` gives, and the app any installed build: `motion/frames.m` is put into it as it starts, so a base and a change are watched the same way.
-// `heavy` and `cost` count processor time, which a busy Mac leaves as it is. `late` and `longest` are what was seen, on the Mac and not on a phone.
+// What a gesture costs an iPhone app in the Duo Simulator: `node tools/proof/motion.js <agent-device> <bundle id ...> --udid <simulator> [--open x,y --close x,y] [--runs 5] [--only unfold,scroll]`.
+// `<agent-device>` is the command `device_open` gives, and the app any installed build: `motion/frames.m` is put into it as it starts, so a base and a change, installed beside each other, are watched the same way, in turns.
+// `worst` and `work` are the main thread's instructions in millions, in one frame and in all: a busy Mac leaves them as they are. `heavy`, `cost` and `script` are processor milliseconds. `late`, `longest` and `settled` are what was seen, on the Mac and not on a phone.
 import {execFile} from 'node:child_process'
 import {readFileSync} from 'node:fs'
 import {join} from 'node:path'
@@ -18,8 +18,9 @@ const {positionals, values} = parseArgs({
 		udid: {type: 'string'}
 	}
 })
-const [device, app] = positionals
-if (!device || !app || !values.udid) throw new Error('Usage: motion.js <agent-device> <bundle id> --udid <simulator>')
+const [device, ...apps] = positionals
+if (apps.length === 0 || !values.udid)
+	throw new Error('Usage: motion.js <agent-device> <bundle id ...> --udid <simulator>')
 
 const MAC = process.env.SIMULATOR_MAC ?? 'matteopaludgnach@macbook-pro'
 // A frame of the phone, at 120 Hz.
@@ -69,7 +70,7 @@ function median(numbers) {
 // One gesture's frames, summed up. It is settled once no frame costs more than the phone has for one.
 function read(lines) {
 	const frames = lines.map(line => {
-		const [at, gap, due, main, script, decodes, size] = line.split(',')
+		const [at, gap, due, main, script, decodes, size, work] = line.split(',')
 		return {
 			at: Number(at),
 			decodes: Number(decodes),
@@ -77,10 +78,17 @@ function read(lines) {
 			gap: Number(gap),
 			main: Number(main),
 			script: Number(script),
-			size
+			size,
+			work: Number(work)
 		}
 	})
-	const steps = frames.slice(1).map((frame, before) => ({...frame, cost: frame.main - frames[before].main}))
+	const steps = frames
+		.slice(1)
+		.map((frame, before) => ({
+			...frame,
+			cost: frame.main - frames[before].main,
+			worked: frame.work - frames[before].work
+		}))
 	const heavy = steps.filter(step => step.cost > FRAME)
 	const first = frames[0]
 	const last = frames.at(-1)
@@ -88,7 +96,8 @@ function read(lines) {
 		sizes: steps.filter((step, at) => step.size !== frames[at].size).length,
 		heavy: heavy.length,
 		cost: Math.max(...steps.map(step => step.cost)),
-		main: last.main - first.main,
+		worst: Math.max(...steps.map(step => step.worked)),
+		work: last.work - first.work,
 		script: last.script - first.script,
 		decodes: last.decodes - first.decodes,
 		late: steps.filter(step => step.gap > step.due * 1.5).length,
@@ -104,42 +113,47 @@ await mac(
 )
 // Only simctl starts an app with a library in it; everything after goes through the device tools.
 await mac(
-	`xcrun simctl terminate ${values.udid} ${app} 2>/dev/null; SIMCTL_CHILD_DYLD_INSERT_LIBRARIES=${files}.dylib SIMCTL_CHILD_DESLOP_FRAMES=${files}.csv xcrun simctl launch ${values.udid} ${app}`
+	apps
+		.map(
+			app =>
+				`xcrun simctl terminate ${values.udid} ${app} 2>/dev/null; SIMCTL_CHILD_DYLD_INSERT_LIBRARIES=${files}.dylib SIMCTL_CHILD_DESLOP_FRAMES=${files}-${app}.csv xcrun simctl launch ${values.udid} ${app}`
+		)
+		.join('; ')
 )
-await act('open', app, '--no-snapshot')
-await sleep(3000)
 
-const count = async () => Number(await mac(`wc -l < ${files}.csv`))
 const asked = Object.keys(gestures).filter(
 	name => (values.only?.split(',').includes(name) ?? true) && (name in values || !['close', 'open'].includes(name))
 )
-await gestures.folded()
-const runs = Object.fromEntries(asked.map(name => [name, []]))
+const runs = []
 for (let turn = 0; turn < Number(values.runs); turn++) {
-	for (const name of asked) {
-		const from = await count()
-		// Under load the device tools sometimes lose a gesture: that run is left out.
-		const made = await gestures[name]().then(
-			() => true,
-			() => false
-		)
-		await sleep(700)
-		if (!made) continue
-		runs[name].push(read((await mac(`tail -n +${from} ${files}.csv`)).trim().split('\n').slice(0, -1)))
+	for (const app of apps) {
+		await act('open', app, '--no-snapshot')
+		await gestures.folded().catch(() => {})
+		await sleep(turn === 0 ? 3000 : 700)
+		for (const gesture of asked) {
+			const from = Number(await mac(`wc -l < ${files}-${app}.csv`))
+			// Under load the device tools sometimes lose a gesture: that run is left out.
+			const made = await gestures[gesture]().then(
+				() => true,
+				() => false
+			)
+			await sleep(700)
+			const lines = (await mac(`tail -n +${from} ${files}-${app}.csv`)).trim().split('\n').slice(0, -1)
+			if (made && lines.length > 1) runs.push({app, gesture, ...read(lines)})
+		}
 	}
 }
 console.table(
-	Object.fromEntries(
-		Object.entries(runs)
-			.filter(([, all]) => all.length > 0)
-			.map(([name, all]) => [
-				name,
-				{
-					runs: all.length,
-					...Object.fromEntries(
-						Object.keys(all[0]).map(key => [key, Math.round(median(all.map(one => one[key])) * 10) / 10])
-					)
-				}
-			])
+	asked.flatMap(gesture =>
+		apps.map(app => {
+			const made = runs.filter(one => one.app === app && one.gesture === gesture)
+			const figures = Object.keys(made[0] ?? {}).slice(2)
+			return {
+				gesture,
+				app,
+				runs: made.length,
+				...Object.fromEntries(figures.map(key => [key, Math.round(median(made.map(one => one[key])) * 10) / 10]))
+			}
+		})
 	)
 )
