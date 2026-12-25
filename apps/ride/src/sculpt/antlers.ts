@@ -102,7 +102,7 @@ const FACE = [
 	}
 ] satisfies readonly Mark[]
 
-export const antlers = beast('antlers', () => {
+export const antlersClay = beast('antlers', () => {
 	const folds = Array.makeBy(15, i => {
 		const a = 0.52 + (i / 14) * (6.283 - 1.04)
 		const x = Math.sin(a)

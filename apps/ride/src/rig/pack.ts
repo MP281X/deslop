@@ -4,7 +4,7 @@ import {Array, Number} from 'effect'
 const ROUND = 65_536
 
 // Bytes a corner, which of its numbers are kept as steps, and which bytes stay as they are.
-type Lay = {readonly bytes: readonly number[]; readonly stride: number; readonly words: readonly number[]}
+export type Lay = {readonly bytes: readonly number[]; readonly stride: number; readonly words: readonly number[]}
 
 // Where a corner is, then what it looks like.
 export const CORNERS: Lay = {bytes: [6, 7, 8, 9, 10, 11, 12, 13, 14, 15], stride: 16, words: [0, 1, 2]}

@@ -57,7 +57,7 @@ export function extractionFailure(cause: AiError.AiError | AiUnavailableError | 
 					Schema.decodeUnknownOption(Schema.Struct({http: Schema.Struct({body: FileRefusal})}))(cause.reason)
 				)))
 	) {
-		return RidesError.make({cause: Option.some(Redacted.make(cause)), message: 'Trips could not read this ticket.'})
+		return RidesError.make({cause: Option.some(Redacted.make(cause)), message: 'Share the booking’s email.'})
 	}
 	return ImportError.make({
 		cause: Option.some(Redacted.make(cause)),

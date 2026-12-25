@@ -8,13 +8,13 @@ const ANTLERS = VariantId.make('antlers')
 const SPRING = VariantId.make('spring')
 const TALL = VariantId.make('tall')
 const only = changed(TODAY, Change.cases.Lined.make({axis: 'giants', variants: [ANTLERS]}))
-const direct = Change.cases.Picked.make({axis: 'steering', variant: VariantId.make('direct')})
+const leaning = Change.cases.Picked.make({axis: 'steering', variant: VariantId.make('leash')})
 const heavy = Change.cases.Slid.make({slider: 'gravity', value: 40})
 
 describe('what a game plays with', () => {
 	it('keeps what two people changed at the same time', () => {
-		const choice = changed(changed(TODAY, direct), heavy)
-		assert.strictEqual(choice.one.steering, 'direct')
+		const choice = changed(changed(TODAY, leaning), heavy)
+		assert.strictEqual(choice.one.steering, 'leash')
 		assert.strictEqual(choice.sliders.gravity, 40)
 		assert.strictEqual(choice.one.look, TODAY.one.look)
 	})

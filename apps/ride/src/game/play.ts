@@ -39,12 +39,12 @@ export class Play {
 
 	private press(thumb: Thumb) {
 		this.thumb = Option.some(thumb)
-		this.room.world.press()
+		this.room.world.press(thumb.x, innerWidth - thumb.x)
 	}
 
-	private lift() {
+	private lift(event: Event) {
 		this.thumb = Option.none()
-		this.room.world.lift()
+		this.room.world.lift(event.timeStamp / 1000)
 	}
 
 	// Anywhere on the screen, by the first finger or the space bar. The menu's own buttons stay the menu's.
@@ -58,25 +58,27 @@ export class Play {
 		})
 		addEventListener('pointermove', event => {
 			Option.map(this.thumb, thumb => {
-				if (thumb.id === event.pointerId) this.room.world.slide(event.clientX - thumb.x, event.clientY - thumb.y)
+				if (thumb.id === event.pointerId) {
+					this.room.world.slide(event.clientX - thumb.x, event.clientY - thumb.y, event.timeStamp / 1000)
+				}
 			})
 		})
 		for (const name of ['pointerup', 'pointercancel'] as const) {
 			addEventListener(name, event => {
-				if (Option.exists(this.thumb, thumb => thumb.id === event.pointerId)) this.lift()
+				if (Option.exists(this.thumb, thumb => thumb.id === event.pointerId)) this.lift(event)
 			})
 		}
-		addEventListener('blur', () => {
-			this.lift()
+		addEventListener('blur', event => {
+			this.lift(event)
 		})
 		addEventListener('keydown', event => {
-			if (event.code === 'Space' && !event.repeat && !inMenu(event)) this.press({id: 0, x: 0, y: 0})
+			if (event.code === 'Space' && !event.repeat && !inMenu(event)) this.press({id: 0, x: innerWidth / 2, y: 0})
 		})
 		addEventListener('keyup', event => {
-			if (event.code === 'Space') this.lift()
+			if (event.code === 'Space') this.lift(event)
 		})
-		document.addEventListener('visibilitychange', () => {
-			if (document.hidden) this.lift()
+		document.addEventListener('visibilitychange', event => {
+			if (document.hidden) this.lift(event)
 		})
 		// A held thumb on iPhone would otherwise scroll, zoom or open a menu.
 		for (const name of ['contextmenu', 'dblclick', 'touchmove'] as const) {
@@ -117,7 +119,10 @@ export class Play {
 			this.page.body.classList.add('on')
 		}
 		this.page.body.classList.toggle('demo', world.isDemo)
-		if (world.isDemo) this.page.thumb.classList.toggle('down', world.mine.rider.hold)
+		if (world.isDemo) {
+			this.page.thumb.classList.toggle('down', world.mine.rider.hold || Math.abs(world.swing) > 0.5)
+			this.page.thumb.style.translate = `${world.swing * 6}px`
+		}
 	}
 
 	// `now` is when this frame began.

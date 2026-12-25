@@ -1,4 +1,4 @@
-// How a rider moves, and today's one thumb: hold pulls you down, letting go lets you fly, sliding the held thumb leans you to a side.
+// How a rider moves, and the first one thumb: hold pulls you down, letting go lets you fly, sliding the held thumb leans you to a side.
 import {Number} from 'effect'
 
 import {FAST, RISES, SLOWEST, TOP} from '#game/rider.ts'
@@ -15,33 +15,41 @@ export type Steering = Variant & {readonly drive: (rider: Rider, land: Ground) =
 export class Drive {
 	protected readonly rider: Rider
 	protected readonly land: Ground
+	// Whether a thumb steers it, here or on a friend's phone. The computer's riders lean the way below whatever the thumbs do.
+	isThumb = false
+	// Whether a thumb can steer without diving.
+	readonly isFree: boolean = false
 
 	constructor(rider: Rider, land: Ground) {
 		this.rider = rider
 		this.land = land
 	}
 
-	// The thumb comes down, slides (pixels from where it came down, right and down) and goes up.
-	press() {
+	// The thumb comes down, with so many pixels of glass to its left and right.
+	press(_left: number, _right: number) {
+		this.isThumb = true
 		this.rider.hold = true
 		this.rider.aim = 0
 	}
 
-	slide(right: number, _down: number) {
+	// It is so many pixels right and down of where it came down, at this second of any clock.
+	slide(right: number, _down: number, _at: number) {
 		this.rider.aim = clamp(right / 64, -1, 1)
 	}
 
-	lift() {
+	lift(_at: number) {
 		this.rider.hold = false
 	}
 
 	// Every frame without a thumb: the ride brings you back in front of the next heart by itself, `away` metres to the side.
 	rest(away: number) {
+		this.isThumb = true
 		this.rider.aim = clamp(away / 16, -0.6, 0.6)
 	}
 
-	// The computer rides: it says whether it would hold today's thumb down, and how far to a side it would lean, -1 to 1.
+	// The computer rides: whether it would hold the thumb down, and how far to a side it would lean, -1 to 1.
 	steer(wish: {readonly aim: number; readonly hold: boolean}) {
+		this.isThumb = false
 		this.rider.aim = wish.aim
 		this.rider.hold = wish.hold
 	}
@@ -55,17 +63,34 @@ export class Drive {
 		this.rider.hurt += dt
 		this.rider.squash *= Math.exp(-dt * 8)
 		this.rider.landed = 0
-		this.lean(dt)
+		if (this.isThumb) this.lean(dt)
+		else this.follow(dt)
+		this.rider.pushed = 0
+		this.rider.x = clamp(this.rider.x + this.rider.vx * dt, -26, 26)
 		if (this.rider.air) this.fly(dt, weight)
 		else this.roll(dt, weight)
 		this.rider.sure = this.rider.speed() > FAST || (this.rider.air && this.rider.sure)
 	}
 
-	// Sideways: the thumb leans you, the valley brings you back.
+	// Sideways, under a thumb.
 	protected lean(dt: number) {
-		const pull = this.rider.air ? 0 : -this.land.lean(this.rider.x, this.rider.s) * 26
-		this.rider.vx += (clamp(this.rider.aim, -1, 1) * 24 - this.rider.vx) * clamp(dt * 7, 0, 1) + pull * dt
-		this.rider.x = clamp(this.rider.x + this.rider.vx * dt, -26, 26)
+		this.follow(dt)
+	}
+
+	// The thumb leans you, the valley brings you back.
+	private follow(dt: number) {
+		this.across(clamp(this.rider.aim, -1, 1) * 24, 7, dt)
+		this.bank(dt)
+	}
+
+	// Towards so many metres a second sideways, and how quickly you get there.
+	protected across(speed: number, grip: number, dt: number) {
+		this.rider.vx += (speed - this.rider.vx) * clamp(dt * grip, 0, 1)
+	}
+
+	// The hillsides turn you round.
+	protected bank(dt: number) {
+		if (!this.rider.air) this.rider.vx -= this.land.lean(this.rider.x, this.rider.s) * 26 * dt
 	}
 
 	protected fly(dt: number, weight: number) {
@@ -123,5 +148,5 @@ export class Drive {
 export const thumb: Steering = {
 	drive: (rider, land) => new Drive(rider, land),
 	id: VariantId.make('thumb'),
-	name: 'Thumb'
+	name: 'Lean, back to the middle'
 }

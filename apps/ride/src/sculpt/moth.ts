@@ -63,7 +63,7 @@ function spot(side: number, x: number, y: number, size: number) {
 	] satisfies readonly Mark[]
 }
 
-export const moth = beast('moth', () => ({
+export const mothClay = beast('moth', () => ({
 	faces: [
 		{
 			bone: MOTH.head,

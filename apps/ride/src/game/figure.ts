@@ -172,7 +172,8 @@ export class Figure {
 		const ran = this.really.s - before.s
 		const least = this.rider.vs < 0 ? -40 * dt : Number.min(ran, SLOWEST * 0.5 * this.slow * dt)
 		this.rider.s = was.s + clamp(ran + (before.s - was.s) * share, least, Number.max(ran, 0) + 32 * dt)
-		this.rider.x = was.x + this.really.x - before.x + clamp((before.x - was.x) * share, -24 * dt, 24 * dt)
+		// As quick as any steering crosses the valley.
+		this.rider.x = was.x + this.really.x - before.x + clamp((before.x - was.x) * share, -44 * dt, 44 * dt)
 		const ground = this.land.height(this.rider.x, this.rider.s)
 		const goal = this.rider.air ? Number.max(ground, this.really.y) : ground
 		const near = was.y + this.really.y - before.y
@@ -260,6 +261,7 @@ export class Figure {
 	take(mark: Mark) {
 		if (mark.thrown < 0.4 && this.rider.thrown > 0.5) this.flip = 1
 		this.rider.take(mark)
+		this.drive.isThumb = mark.rode > 0
 		this.silent = 0
 		this.idle = mark.idle
 		this.rode = mark.rode

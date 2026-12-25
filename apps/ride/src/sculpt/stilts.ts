@@ -9,7 +9,7 @@ import type {Vector} from '#rig/space.ts'
 
 const OWN = {rose: 10, rust: 9, straw: 12, wine: 14} as const
 
-export const stilts = beast('stilts', () => ({
+export const stiltsClay = beast('stilts', () => ({
 	faces: [
 		{
 			bone: STILTS.head,

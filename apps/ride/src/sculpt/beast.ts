@@ -24,14 +24,14 @@ export type PartOptions = {
 }
 // Something flat painted on a part: how far it lies above it, and its outline seen along a bone's z.
 export type Mark = {readonly colour: number; readonly lift: number; readonly points: readonly PlanePoint[]}
-type FaceOptions = {
+export type FaceOptions = {
 	readonly bone: number
 	readonly isBehind?: boolean
 	readonly marks: readonly Mark[]
 	readonly part: number
 }
 // How many pieces it breaks into at most, how far they are from each other, and how many of them hang on one bone.
-type PiecesOptions = {readonly apart: number; readonly each?: (bone: number) => number; readonly most: number}
+export type PiecesOptions = {readonly apart: number; readonly each?: (bone: number) => number; readonly most: number}
 export type BeastOptions = {
 	readonly faces: readonly FaceOptions[]
 	readonly parts: readonly PartOptions[]

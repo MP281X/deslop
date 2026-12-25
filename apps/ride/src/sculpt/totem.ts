@@ -59,7 +59,7 @@ function arm(bone: number, side: number, y: number, long: number) {
 	]
 }
 
-export const totem = beast('totem', () => ({
+export const totemClay = beast('totem', () => ({
 	faces: [
 		{
 			bone: mask,

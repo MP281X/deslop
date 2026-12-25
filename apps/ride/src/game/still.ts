@@ -4,6 +4,7 @@ import {Array} from 'effect'
 import type {Play} from './play.ts'
 import type {World} from './world.ts'
 
+import {clamp} from '#rig/space.ts'
 import type {Room} from '#room/client.ts'
 
 const FRAMES = 60
@@ -14,13 +15,14 @@ declare global {
 	}
 }
 
-// The computer's thumb, as if it were yours. It slides towards the heart while it is down.
+// The computer's thumb, as if it were yours: it never leaves the glass, and leans towards the heart.
 export function lead(world: World) {
 	const giant = world.giants.next(world.mine.rider.s + 6)
-	const isDown = world.holds(world.mine)
-	if (world.isDemo || (isDown && !world.mine.rider.hold)) world.press()
-	if (isDown) world.slide((giant.target(world.mine.rider, world.mine.home) - world.mine.rider.x) * 10, 0)
-	else world.lift()
+	if (world.isDemo) world.press()
+	world.mine.drive.steer({
+		aim: clamp((giant.target(world.mine.rider, world.mine.home) - world.mine.rider.x) / 9, -1, 1),
+		hold: world.holds(world.mine)
+	})
 }
 
 export function holdStill(room: Room, play: Play) {

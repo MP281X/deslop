@@ -31,7 +31,7 @@ const BACK = Array.makeBy(RIBS, rib => {
 	}
 })
 
-export const serpent = beast('serpent', () => ({
+export const serpentClay = beast('serpent', () => ({
 	faces: [
 		{
 			bone: SERPENT.skull,

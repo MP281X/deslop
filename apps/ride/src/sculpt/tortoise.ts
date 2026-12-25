@@ -30,7 +30,7 @@ const TREES = Array.map(
 	tree => ({size: tree[2], x: tree[0], y: dome(tree[0], tree[1]) - 0.02, z: tree[1]})
 )
 
-export const tortoise = beast('tortoise', () => ({
+export const tortoiseClay = beast('tortoise', () => ({
 	faces: [
 		{
 			bone: TORTOISE.head,

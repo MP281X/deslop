@@ -47,6 +47,8 @@ export type Model = typeof Model.Type
 // oxlint-disable-next-line @deslop/lint/schema-class -- Effect UI evolve updates discard the class prototype
 export const Model = Schema.Struct({
 	account: AccountRead,
+	// The rides that came in since the board last shown, until one is opened or let go; the iPhone's tray tells its own shares.
+	arrived: Schema.Array(RideId),
 	// The train asked about before it goes.
 	asking: Schema.OptionFromUndefinedOr(RideId),
 	// The pages behind this one, oldest first.
@@ -79,6 +81,7 @@ export const Model = Schema.Struct({
 export type Message = typeof Message.Type
 export const Message = UiSchema.TaggedEnum({
 	Account: {result: AccountRead},
+	ArrivedSeen: {},
 	Back: {},
 	Blocked: {blocked: Schema.Boolean},
 	Board: {result: BoardRead},
@@ -174,9 +177,36 @@ function newlyAnswered(before: Model, after: Model) {
 	return Option.exists(answeredAt(after.board), at => !Option.contains(answeredAt(before.board), at))
 }
 
+// The ride that stands large by itself; on its own page, one that just came in is told by that.
+function holding(model: Model, held: Model['held']) {
+	return {
+		arrived: Equal.equals(model.route, home)
+			? Array.filter(model.arrived, id => !Option.contains(held, id))
+			: model.arrived,
+		held
+	}
+}
+
 // A board read, and the ride held with it where rides came or went, the first live answer replaced a saved copy, or the person is back.
 function withBoard($: Step, board: BoardRead) {
-	const next = $.evolve({board})
+	const next = $.evolve({
+		arrived: pipe(
+			Option.all({
+				after: Option.filter(AsyncResult.value(board), () => !isSavedRead(board)),
+				before: shownRides($.model)
+			}),
+			Option.map(found =>
+				pipe(
+					found.after.rides,
+					Array.map(Struct.get('id')),
+					Array.filter(id => !hasRide(found.before, id)),
+					Array.union($.model.arrived)
+				)
+			),
+			Option.getOrElse(() => $.model.arrived)
+		),
+		board
+	})
 	const answered = next.model.returned && newlyAnswered($.model, next.model)
 	const same = Option.exists(
 		Option.all({after: shownRides(next.model), before: shownRides($.model)}),
@@ -185,7 +215,10 @@ function withBoard($: Step, board: BoardRead) {
 	)
 	const live = isSavedRead($.model.board) === isSavedRead(board)
 	if (same && live && !answered) return next
-	const settled = next.evolve({held: heldRide(next.model, $.props), returned: next.model.returned && !answered})
+	const settled = next.evolve({
+		...holding(next.model, heldRide(next.model, $.props)),
+		returned: next.model.returned && !answered
+	})
 	// The first rides simply stand there, and so do the same ones.
 	return Option.isNone(shownRides($.model)) || (same && Equal.equals(settled.model.held, $.model.held))
 		? settled
@@ -217,12 +250,14 @@ export const update = {
 		}
 		return $.evolve({
 			account: message.result,
+			arrived: [],
 			asking: Option.none(),
 			document: Option.none(),
 			// The board can answer before the account does, and may have found nothing at the link.
 			failure: Option.filter($.model.failure, () => Option.isNone(ownerOf($.model.account)))
 		})
 	},
+	ArrivedSeen: $ => $.evolve({arrived: []}),
 	// Asked twice, as by a double press, it still goes back once.
 	Back: $ => backTo($, listOf($)),
 	Blocked: ($, message) => $.evolve({blocked: message.blocked}),
@@ -293,7 +328,7 @@ export const update = {
 			})
 		),
 	OpenedRide: ($, message) => {
-		const next = $.evolve({document: Option.none()})
+		const next = $.evolve({arrived: [], document: Option.none()})
 		// The next ride is home's own.
 		return Option.contains($.model.held, message.id) && !wasTravelled($, message.id)
 			? backTo(next, home)
@@ -311,7 +346,11 @@ export const update = {
 			// Control Centre or a call came over the screen: nobody left it.
 			onNone: () => asked,
 			onSome: left => {
-				const settled = asked.evolve({held: heldRide(asked.model, $.props), left: Option.none(), returned: true})
+				const settled = asked.evolve({
+					...holding(asked.model, heldRide(asked.model, $.props)),
+					left: Option.none(),
+					returned: true
+				})
 				const back = Equal.equals(settled.model.held, $.model.held) ? settled : settled.viewTransition(['design-page'])
 				// The Live Activity's link may be what brought them back.
 				return Option.isNone(ticketLinkOf($.model.route)) &&
@@ -335,11 +374,10 @@ export const update = {
 			index: message.index,
 			route: message.route
 		})
-		return (
-			Equal.equals(ticketLinkOf($.model.route), ticketLinkOf(message.route))
-				? next
-				: next.evolve({held: heldRide(next.model, $.props)})
-		).viewTransition(['design-page'])
+		const held = Equal.equals(ticketLinkOf($.model.route), ticketLinkOf(message.route))
+			? next.model.held
+			: heldRide(next.model, $.props)
+		return next.evolve(holding(next.model, held)).viewTransition(['design-page'])
 	},
 	SavedDocuments: ($, message) => $.evolve({savedDocuments: message.ids}),
 	Select: ($, message) => showTicket($, Option.some(message.id))

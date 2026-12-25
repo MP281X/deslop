@@ -162,10 +162,10 @@ export class Piece {
 }
 
 // Where the pieces of a figure are in the clay: four numbers and a bone each.
-type Clay = {readonly bones: Skin['bones']; readonly centres: Skin['centres']}
+export type Clay = {readonly bones: Skin['bones']; readonly centres: Skin['centres']}
 
 // One piece of it.
-type Bit = {readonly big: number; readonly bone: number; readonly centre: Vector}
+export type Bit = {readonly big: number; readonly bone: number; readonly centre: Vector}
 
 export class Pieces {
 	readonly giant: Giant
