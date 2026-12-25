@@ -4,6 +4,8 @@ import {Number} from 'effect'
 import type {Gift} from './gift.ts'
 
 import {burned, ringed} from '#game/effects.ts'
+import type {Figure} from '#game/figure.ts'
+import type {Ground} from '#land/ground.ts'
 import {clamp} from '#rig/space.ts'
 import {VariantId} from '#room/contract.ts'
 
@@ -12,6 +14,11 @@ const SOONER = {fast: 0.84}
 const REACH = 34
 const PACE = 70
 const HARD = 15
+
+// Whether the wave throws whoever stands this high above the ground: a spread cape catches it high up too.
+function catches(figure: Figure, land: Ground) {
+	return figure.rider.y - land.height(figure.rider.x, figure.rider.s) < (figure.rider.open ? 28 : 6)
+}
 
 export const hit: Gift = {
 	body: {board: 1, hands: 3, size: 1},
@@ -31,9 +38,7 @@ export const hit: Gift = {
 				return
 			}
 			if (!Number.between(far, {maximum: REACH, minimum: figure.rider.apart(carrier.rider)})) return
-			// It throws whoever is close above the ground, and a spread cape catches it high up too.
-			if (figure.rider.y > game.land.height(figure.rider.x, figure.rider.s) + (figure.rider.open ? 28 : 6)) return
-			figure.rider.toss(wave.up, figure.rider.vs + 5)
+			if (catches(figure, game.land)) figure.rider.toss(wave.up, figure.rider.vs + 5)
 		}
 	},
 	id: VariantId.make('hit'),
