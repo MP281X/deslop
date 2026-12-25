@@ -22,12 +22,10 @@ export const BookingSource = Schema.TaggedUnion({
 })
 
 // What a ticket without any ride is told.
-export const noRide = RidesError.make({
-	message: 'No dated flight, train or FlixBus found. Share the ticket PDF or the whole confirmation.'
-})
+export const noRide = RidesError.make({message: 'No dated ride in it. Share its PDF or email.'})
 
 function refuse(segment: number, detail: string) {
-	return RidesError.make({message: `Segment ${segment}: ${detail} No segments were saved.`})
+	return RidesError.make({message: `Ride ${segment}: ${detail} Share its PDF or email.`})
 }
 
 // A printed time in its own place's zone.

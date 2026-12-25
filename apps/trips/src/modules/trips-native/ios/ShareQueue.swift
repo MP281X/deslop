@@ -50,8 +50,35 @@ struct ShareQueue: Sendable {
     return batch
   }
 
-  func copy(_ data: Data, kind: String, into batch: URL) throws {
-    try data.write(to: batch.appendingPathComponent("\(UUID().uuidString.lowercased()).\(kind)"), options: .atomic)
+  // `name` is the one the ticket's file came under.
+  func copy(_ data: Data, kind: String, name: String? = nil, into batch: URL) throws {
+    let body = batch.appendingPathComponent("\(UUID().uuidString.lowercased()).\(kind)")
+    try data.write(to: body, options: .atomic)
+    if let name = name.map({ Array($0.utf8) }) { setxattr(body.path, Self.named, name, name.count, 0, 0) }
+  }
+
+  // Kept on the body itself, so it moves and goes with it.
+  private static let named = "xyz.mp281x.trips.name"
+
+  static func file(of body: URL) -> String? {
+    var name = [UInt8](repeating: 0, count: 1_024)
+    let count = getxattr(body.path, named, &name, name.count, 0, 0)
+    return count > 0 ? String(decoding: name.prefix(count), as: UTF8.self) : nil
+  }
+
+  // What tells one ticket from another: its file's name, or how its words begin.
+  static func name(of body: URL) -> String {
+    if let file = file(of: body) { return file }
+    switch body.pathExtension {
+    case "txt":
+      let lines = (try? String(contentsOf: body, encoding: .utf8))?.split(whereSeparator: \.isNewline) ?? []
+      // A calendar event begins with its format and names itself further down.
+      let event = lines.first { $0.hasPrefix("SUMMARY") }?.split(separator: ":", maxSplits: 1).last
+      return (event ?? lines.first).map { String($0.prefix(80)) } ?? "Text"
+    case "pdf": return "PDF"
+    case "pkpass": return "Wallet pass"
+    default: return "Picture"
+    }
   }
 
   // One move brings the whole share into the queue, so a sheet cut short leaves every ticket there or none.
@@ -62,16 +89,19 @@ struct ShareQueue: Sendable {
     return bodies(from: queued)
   }
 
-  // Takes apart the shares a sheet was cut short in, and names the ones it may still be busy with.
-  func finish(before: Date) -> [String] {
-    let queued = try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: [.contentModificationDateKey])
-    return (queued ?? []).filter { $0.pathExtension == "batch" }.compactMap { batch in
-      let changed = (try? batch.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate ?? .distantPast
-      if changed >= before { return ShareUploads.id(batch) }
-      _ = bodies(from: batch)
-      return nil
+  // Every ticket that waits, oldest first, with those of a sheet cut short taken apart; one still busy is left to it.
+  func waiting(now: Date) throws -> [(body: URL, queued: Date)] {
+    func dated() throws -> [(body: URL, queued: Date)] {
+      try FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: [.contentModificationDateKey]).map {
+        ($0, (try? $0.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate ?? .distantPast)
+      }
     }
+    for batch in try dated() where batch.body.pathExtension == "batch" && now.timeIntervalSince(batch.queued) > Self.busy { _ = bodies(from: batch.body) }
+    return try dated().filter { Self.types[$0.body.pathExtension] != nil }.sorted { $0.queued < $1.queued }
   }
+
+  // How long a sheet has to put its tickets in the queue and hand each to iOS. One slower than this is sent a second time, which adds nothing.
+  static let busy: TimeInterval = 2
 
   // Each ticket as a body of its own, dated now, since Trips gives one just queued the time to be sent.
   private func bodies(from batch: URL) -> [URL] {
@@ -102,7 +132,17 @@ struct ShareQueue: Sendable {
 // The server's answer to a body, recorded beside it by whichever process heard it. Only what the server said for a
 // person is kept: its JSON or plain-text refusal, else why no answer arrived.
 struct ShareAnswer: Codable {
+  // A ride the booking became, as the server names it.
+  struct Ride: Codable, Equatable, Identifiable {
+    let id: String
+    let mode: String
+    let place: String
+    let title: String
+  }
+
   let message: String
+  // The soonest first; none while it is not in Trips.
+  var rides: [Ride] = []
   // 0 when no answer from the configured server arrived.
   let status: Int
 
@@ -110,6 +150,8 @@ struct ShareAnswer: Codable {
     let http = response as? HTTPURLResponse
     status = http?.statusCode ?? 0
     struct Refusal: Decodable { let message: String }
+    struct Saved: Decodable { let rides: [Ride] }
+    if let saved = try? JSONDecoder().decode(Saved.self, from: data) { rides = saved.rides }
     if let error {
       message = error.localizedDescription
     } else if http == nil {
@@ -127,9 +169,14 @@ struct ShareAnswer: Codable {
     body.appendingPathExtension("answer")
   }
 
+  // One try may get through where another fails, and that stands.
   func record(for body: URL) throws {
+    guard accepted || !Self.landed(body) else { return }
     try JSONEncoder().encode(self).write(to: Self.file(for: body), options: .atomic)
+    if accepted { ShareFailure.settled(ShareUploads.id(body)) }
   }
+
+  static func landed(_ body: URL) -> Bool { read(for: body)?.accepted == true }
 
   static func read(for body: URL) -> ShareAnswer? {
     try? JSONDecoder().decode(ShareAnswer.self, from: Data(contentsOf: file(for: body)))
@@ -137,22 +184,20 @@ struct ShareAnswer: Codable {
 
   var accepted: Bool { (200..<300).contains(status) }
 
-  // What to say of a booking that did not land, in the alert and in Trips alike; one that landed says nothing.
-  var told: (title: String, cause: String)? {
-    if accepted { return nil }
-    // Never a page a proxy or a sign-in put in the server's place.
-    let said = message.isEmpty || message.contains("<") ? nil : message
-    if !passing { return ("Booking not added", said ?? "Trips could not read it.") }
-    if status == 401 { return ("Booking not added yet", "Sign in to Trips first.") }
-    // Without an answer the words are the phone's, not the server's.
-    return ("Booking not added yet", (status == 0 ? nil : said) ?? "Trips could not be reached.")
+  // Why it is not in Trips, in the alert and in Trips alike.
+  var cause: String {
+    // Without an answer the words are the phone's, not the server's; nor are a page's that a proxy or a sign-in put in the server's place.
+    let said = status == 0 || message.isEmpty || message.contains("<") ? nil : message
+    if status == 401 { return "Sign in to Trips first." }
+    return said ?? (passing ? "Trips can’t be reached." : "Trips can’t read it.")
   }
 
   func tell(of body: URL) {
-    let id = ShareUploads.id(body)
-    guard let told else { return ShareFailure.settled(id) }
-    ShareFailure.tell(id, title: told.title, cause: passing ? "\(told.cause) It is sent again when you open Trips." : told.cause) {
-      FileManager.default.fileExists(atPath: body.path)
+    if Self.landed(body) { return }
+    // A booking's own words stay off the Lock Screen.
+    let said = [ShareQueue.file(of: body), passing ? "\(cause) It is sent again when you open Trips." : cause].compactMap(\.self)
+    ShareFailure.tell(ShareUploads.id(body), title: "Not in Trips", cause: said.joined(separator: ": ")) {
+      FileManager.default.fileExists(atPath: body.path) && !Self.landed(body)
     }
   }
 
