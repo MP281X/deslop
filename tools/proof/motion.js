@@ -1,4 +1,4 @@
-// What a gesture costs an iPhone app in the Duo Simulator: `node tools/proof/motion.js <agent-device> <bundle id> [--open <selector> --close <selector>] [--runs 5] [--only unfold,scroll]`.
+// What a gesture costs an iPhone app in the Duo Simulator: `node tools/proof/motion.js <agent-device> <bundle id> --udid <simulator> [--open x,y --close x,y] [--runs 5] [--only unfold,scroll]`.
 // `<agent-device>` is the command `device_open` gives, and the app any installed build: `motion/frames.m` is put into it as it starts, so a base and a change are watched the same way.
 // `heavy` and `cost` count processor time, which a busy Mac leaves as it is. `late` and `longest` are what was seen, on the Mac and not on a phone.
 import {execFile} from 'node:child_process'
@@ -58,8 +58,8 @@ const gestures = {
 		await hinge([0, 0], [600, 180])
 	},
 	folded: () => hinge([0, 180], [300, 0]),
-	open: () => act('press', values.open),
-	close: () => act('press', values.close)
+	open: () => act('press', ...values.open.split(',')),
+	close: () => act('press', ...values.close.split(','))
 }
 
 function median(numbers) {
@@ -69,7 +69,7 @@ function median(numbers) {
 // One gesture's frames, summed up. It is settled once no frame costs more than the phone has for one.
 function read(lines) {
 	const frames = lines.map(line => {
-		const [at, gap, due, main, script, decodes, size, ,] = line.split(',')
+		const [at, gap, due, main, script, decodes, size] = line.split(',')
 		return {
 			at: Number(at),
 			decodes: Number(decodes),
@@ -118,16 +118,28 @@ const runs = Object.fromEntries(asked.map(name => [name, []]))
 for (let turn = 0; turn < Number(values.runs); turn++) {
 	for (const name of asked) {
 		const from = await count()
-		await gestures[name]()
+		// Under load the device tools sometimes lose a gesture: that run is left out.
+		const made = await gestures[name]().then(
+			() => true,
+			() => false
+		)
 		await sleep(700)
+		if (!made) continue
 		runs[name].push(read((await mac(`tail -n +${from} ${files}.csv`)).trim().split('\n').slice(0, -1)))
 	}
 }
 console.table(
 	Object.fromEntries(
-		Object.entries(runs).map(([name, all]) => [
-			name,
-			Object.fromEntries(Object.keys(all[0]).map(key => [key, Math.round(median(all.map(one => one[key])) * 10) / 10]))
-		])
+		Object.entries(runs)
+			.filter(([, all]) => all.length > 0)
+			.map(([name, all]) => [
+				name,
+				{
+					runs: all.length,
+					...Object.fromEntries(
+						Object.keys(all[0]).map(key => [key, Math.round(median(all.map(one => one[key])) * 10) / 10])
+					)
+				}
+			])
 	)
 )
