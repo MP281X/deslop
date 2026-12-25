@@ -1,3 +1,4 @@
+internal import DeslopComponents
 internal import ExpoModulesCore
 internal import ExpoUI
 import SwiftUI
@@ -37,6 +38,7 @@ struct ChapterPagerView: ExpoSwiftUI.View {
   @State private var zoom: CGFloat = 1
   @State private var pan: CGSize = .zero
   @GestureState private var pinch: MagnifyGesture.Value?
+  @Environment(\.horizontalSizeClass) private var width
   @GestureState private var drag: CGSize = .zero
   @State private var gesture: Placement?
   @State private var pending: [String] = []
@@ -92,26 +94,30 @@ struct ChapterPagerView: ExpoSwiftUI.View {
     Color.clear.overlay {
       GeometryReader { frame in
         let size = frame.size
+        // Half open on a table, keep the manga page cleanly above the horizontal hinge while the whole surface still takes swipes.
+        let canvas = Crease.horizontal(in: frame, open: width == .regular)
+          .map { CGSize(width: size.width, height: $0.top) } ?? size
         let scale = min(5, max(1, zoom * (pinch?.magnification ?? 1)))
-        let offset = translation(in: size, scale: scale, anchor: pinch?.startAnchor ?? .center, drag: drag)
+        let offset = translation(in: canvas, scale: scale, anchor: pinch?.startAnchor ?? .center, drag: drag)
         ScrollViewReader { proxy in
           ScrollView(.horizontal) {
             // The window includes the neighbouring turns so their images decode
             // before a swipe. All other slots keep their stable IDs and show a spinner.
             HStack(spacing: 0) {
               ForEach(slots, id: \.self) { key in
-                ZStack {
+                ZStack(alignment: .top) {
                   Color.clear
                   let waits = props.held && key == target
-                  if waits { ProgressView().accessibilityLabel("Loading page") }
-                  artwork(pages[key] ?? [], in: size)
+                  if waits { ProgressView().accessibilityLabel("Loading page").frame(width: canvas.width, height: canvas.height) }
+                  artwork(pages[key] ?? [], in: canvas)
                     .opacity(waits ? 0 : 1)
+                    .frame(width: canvas.width, height: canvas.height)
                     .scaleEffect(key == target ? scale : 1)
                     .offset(key == target ? offset : .zero)
                     .clipped()
                     .environment(\.layoutDirection, .leftToRight)
                 }
-                .frame(width: size.width, height: size.height)
+                .frame(width: size.width, height: size.height, alignment: .top)
                 .id(key)
               }
             }
@@ -123,16 +129,16 @@ struct ChapterPagerView: ExpoSwiftUI.View {
             .updating($pinch) { value, state, _ in state = value }
             .onEnded { value in
               let next = min(5, max(1, zoom * value.magnification))
-              pan = translation(in: size, scale: next, anchor: value.startAnchor, drag: .zero)
+              pan = translation(in: canvas, scale: next, anchor: value.startAnchor, drag: .zero)
               zoom = next
             })
           .highPriorityGesture(DragGesture()
             .updating($drag) { value, state, _ in state = value.translation }
             .onEnded { value in
-              pan = translation(in: size, scale: zoom, anchor: .center, drag: value.translation)
+              pan = translation(in: canvas, scale: zoom, anchor: .center, drag: value.translation)
             }, isEnabled: zoom > 1)
           // Re-anchor in place across folds and rotations without rebuilding the ScrollView, preserving page, zoom and pan focal point.
-          .onChange(of: frame.size) { old, new in
+          .onChange(of: canvas) { old, new in
             guard new.width > 0, new.height > 0 else { return }
             if old.width > 0, old.height > 0 {
               let unshifted = pan.width + CGFloat(lastSide) * old.width * 0.25 * zoom
@@ -144,11 +150,11 @@ struct ChapterPagerView: ExpoSwiftUI.View {
             reanchor(proxy)
           }
           .onChange(of: side) { oldSide, newSide in
-            guard oldSide != newSide, size.width > 0 else { return }
+            guard oldSide != newSide, canvas.width > 0 else { return }
             if zoom > 1 {
-              let unshifted = pan.width + CGFloat(oldSide) * size.width * 0.25 * zoom
-              let shifted = unshifted - CGFloat(newSide) * size.width * 0.25 * zoom
-              pan = clampPan(CGSize(width: shifted, height: pan.height), in: size, scale: zoom)
+              let unshifted = pan.width + CGFloat(oldSide) * canvas.width * 0.25 * zoom
+              let shifted = unshifted - CGFloat(newSide) * canvas.width * 0.25 * zoom
+              pan = clampPan(CGSize(width: shifted, height: pan.height), in: canvas, scale: zoom)
             }
             lastSide = newSide
           }

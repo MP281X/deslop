@@ -95,7 +95,7 @@ public struct SidebarPage<Content: View>: View {
 
   public var body: some View {
     GeometryReader { bounds in
-      let pose = PagePose(bounds, open: width == .regular)
+      let pose = PagePose(bounds, open: width == .regular, tabletop: Crease.horizontal(in: bounds, open: width == .regular) != nil)
       // With Reduce Transparency iOS lays a solid strip over the items as soon as its bar holds a button there, so the account stands with them.
       let apart = solid && !pose.across && items.count > 1
       ZStack {
@@ -280,6 +280,8 @@ public struct PagePose {
   public let open: Bool
   // Open and wider than tall.
   public let wide: Bool
+  // Half open on a table, with the hinge running across the middle.
+  public let tabletop: Bool
   // Folded on its side, where a sheet reaches up to the camera.
   let low: Bool
   // The window's shape, and the side its strip is on.
@@ -294,12 +296,13 @@ public struct PagePose {
   private let size: CGSize
   let insets: EdgeInsets
 
-  init(_ bounds: GeometryProxy, open: Bool) {
+  init(_ bounds: GeometryProxy, open: Bool, tabletop: Bool = false) {
     let insets = bounds.safeAreaInsets
     // With the safe area added back, a keyboard leaves it as it is.
     let size = CGSize(
       width: bounds.size.width + insets.leading + insets.trailing, height: bounds.size.height + insets.top + insets.bottom)
     self.open = open
+    self.tabletop = tabletop
     self.size = size
     self.insets = insets
     wide = open && bounds.size.width > bounds.size.height

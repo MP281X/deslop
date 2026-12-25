@@ -48,6 +48,27 @@ struct TileGrid: Equatable {
     }
   }
 
+  private init(gap: CGFloat, frames: [CGRect], panels: [TileShape.Panel]) {
+    self.gap = gap
+    self.frames = frames
+    self.panels = panels
+  }
+
+  // All but the first, which stands above the hinge of a half-open Duo: three columns, each tile in its own shape where the least stands yet. A manga's covers stand whole, as its slants only fit the full page.
+  func rest(width: CGFloat) -> TileGrid {
+    let columns = 3
+    let gap = panels.isEmpty ? gap : 8
+    let side = (width - gap * CGFloat(columns - 1)) / CGFloat(columns)
+    var feet = Array(repeating: CGFloat.zero, count: columns)
+    let places = frames.dropFirst().map { frame in
+      let column = feet.indices.reduce(0) { feet[$1] < feet[$0] - 0.5 ? $1 : $0 }
+      let place = CGRect(x: CGFloat(column) * (side + gap), y: feet[column], width: side, height: panels.isEmpty ? side * frame.height / max(frame.width, 1) : side / 0.7)
+      feet[column] = place.maxY + gap
+      return place
+    }
+    return TileGrid(gap: gap, frames: places, panels: panels.isEmpty ? [] : places.map { .straight($0.size) })
+  }
+
   // The first tile still in view under a line, and how far into it the line is.
   func place(_ y: CGFloat, in tiles: [TileContent]) -> Place? {
     // Pulled past its end, it stands at its last tile.

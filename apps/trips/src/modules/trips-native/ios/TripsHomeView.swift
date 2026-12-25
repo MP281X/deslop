@@ -42,6 +42,36 @@ struct TripsPage: Decodable, Equatable {
     guard let open = days.firstIndex(where: { $0.contains { $0.rides.contains { $0.open != nil } } }) else { return ([], days) }
     return open == days.count - 1 ? (days[open], Array(days[..<open])) : (Array(days[...open].joined()), Array(days[(open + 1)...]))
   }
+
+  // The ride shown large above the hinge on a half-open Duo, with its day's date.
+  var staged: (date: String?, ride: LineRide)? {
+    var day: String?
+    var first: (date: String?, ride: LineRide)?
+    for line in lines {
+      if let d = line.date { day = d }
+      for ride in line.rides {
+        if first == nil { first = (day, ride) }
+        if ride.open != nil { return (day, ride) }
+      }
+    }
+    return first
+  }
+
+  // All other rides below the hinge, grouped by day as `parted()` does, splitting any line around the staged ride so no false transfer bends across it.
+  func others(excluding id: String) -> [[TripLine]] {
+    var date: String?
+    return lines.reduce(into: [[]]) { days, line in
+      if let day = line.date {
+        date = day
+        days.append([])
+      }
+      for (part, rides) in line.rides.split(whereSeparator: { $0.id == id }).enumerated() {
+        days[days.count - 1].append(TripLine(date: date, id: part == 0 ? line.id : "\(line.id)#\(part)", rides: Array(rides)))
+        date = nil
+      }
+    }
+    .filter { !$0.isEmpty }
+  }
 }
 
 final class TripsHomeProps: ExpoSwiftUI.ViewProps {
@@ -131,20 +161,21 @@ struct TripsHomeView: ExpoSwiftUI.View {
           .id(page.past.shown)
           .transition(.opacity)
       } else if let page, let problem = page.problem {
+        let message = ContentUnavailableView {
+          Label(problem.title, systemImage: problem.symbol)
+        } description: {
+          Text(problem.cause)
+        } actions: {
+          if problem.retry { Button("Retry", systemImage: "arrow.clockwise") { props.onReload([:]) }.buttonStyle(.glass) }
+        }
         // As wide as the page even without a card, or the scroll view shrinks to nothing and squeezes the words over it.
         ScrollView { Color.clear.frame(height: 1).frame(maxWidth: .infinity) }
           .refreshable { await reload() }
           .overlay {
-            ContentUnavailableView {
-              Label(problem.title, systemImage: problem.symbol)
-            } description: {
-              Text(problem.cause)
-            } actions: {
-              if problem.retry { Button("Retry", systemImage: "arrow.clockwise") { props.onReload([:]) }.buttonStyle(.glass) }
-            }
+            HingeStage { message } rest: { Color.clear } regular: { message }
           }
       } else {
-        LineBones()
+        HingeStage { LineBones() } rest: { Color.clear } regular: { LineBones() }
       }
     }
     // Over the line, which never moves for it, beside the button under the thumb.
@@ -268,6 +299,8 @@ private struct LinesPage: View {
   let reload: () async -> Void
   // Where it stands: the ride at the top, which a fold keeps there.
   @State private var place = ScrollPosition(idType: String.self)
+  // Independent scroll position for the lower half on a half-open Duo.
+  @State private var restPlace = ScrollPosition(idType: String.self)
   // The rides in sight.
   @State private var seen: [String] = []
   @Environment(\.dynamicTypeSize) private var type
@@ -276,6 +309,77 @@ private struct LinesPage: View {
   @ScaledMetric(relativeTo: .title3) private var date: CGFloat = 25
 
   var body: some View {
+    HingeStage {
+      tabletopStage
+    } rest: {
+      tabletopRest
+    } regular: {
+      regularPage
+    }
+    .onChange(of: page.opened, initial: true) { before, opened in
+      // The first place is where it starts, not a way there.
+      let first = before == opened
+      guard let opened, first || before?.id != opened.id else { return }
+      let apart = pose.wide && (before?.open?.shows != true || opened.open?.shows != true)
+      Motion.change(moves: answers && !first && !apart) { place.scrollTo(id: OpenStand.id, anchor: .top) }
+    }
+    // It may stand open already, out of sight.
+    .onChange(of: bookings.sought) { _, sought in
+      if let sought { Motion.change(moves: true) { place.scrollTo(id: sought.ride == page.opened?.id ? OpenStand.id : sought.ride, anchor: .top) } }
+    }
+  }
+
+  // Above the hinge on a half-open Duo: the open ride large with its date, and its scannable codes beside it when it has any.
+  @ViewBuilder
+  private var tabletopStage: some View {
+    if let staged = page.staged {
+      GeometryReader { bounds in
+        let ride = staged.ride
+        let codes = ride.open?.shows == true
+        let width = codes ? bounds.size.width * 2 / 3 : min(bounds.size.width, 620)
+        let lanes = LineLanes(changes: 0, width: width, large: type.isAccessibilitySize)
+        HStack(spacing: 0) {
+          ScrollView {
+            VStack(alignment: .leading, spacing: 0) {
+              if let date = staged.date { dated(date) }
+              stretch(ride, RideStretch(ride: ride, before: nil, last: true, leg: 0, lanes: lanes), width)
+            }
+            .frame(width: width, alignment: .leading)
+          }
+          .scrollIndicators(.hidden)
+          .scrollBounceBehavior(.basedOnSize)
+          if codes, let open = ride.open {
+            RideCodes(open: open, zoom: zoom, scan: actions.board)
+              .padding(16)
+              .frame(maxWidth: .infinity, maxHeight: .infinity)
+          }
+        }
+        .frame(width: bounds.size.width, height: bounds.size.height, alignment: .topLeading)
+      }
+    }
+  }
+
+  // Below the hinge on a half-open Duo: the rest of the days and rides, tapping any opens it above.
+  private var tabletopRest: some View {
+    GeometryReader { bounds in
+      let rest = page.staged.map { page.others(excluding: $0.ride.id) } ?? []
+      let least: CGFloat = rest.joined().contains { $0.rides.count > 1 } ? 400 : 250
+      let foot = 96 + SharedTray.over(bookings.shares.count, row: row, pose: pose)
+      grid(rest, bounds.size.width, least)
+        .scrollPosition($restPlace, anchor: .top)
+        .scrollIndicators(.hidden)
+        .scrollBounceBehavior(.always)
+        .contentMargins(.bottom, foot, for: .scrollContent)
+        .refreshable { await reload() }
+        .overlay(alignment: .bottomTrailing) {
+          if let open = page.opened?.open, !open.shows, !open.bare {
+            BoardButton(open: open, zoom: zoom, board: actions.board).offset(thumb(bounds)).padding(.bottom, 12)
+          }
+        }
+    }
+  }
+
+  private var regularPage: some View {
     GeometryReader { bounds in
       let open = page.opened?.open
       let codes = pose.wide && open?.shows == true
@@ -334,19 +438,8 @@ private struct LinesPage: View {
       .contentMargins(.bottom, foot, for: .scrollContent)
       .refreshable { await reload() }
       // What lies above takes more or fewer rows at another width, and days leave this side once a ticket is read, so the page goes back to the open ride, or to the one at the top when that is out of sight and stands on this side.
-      .onChange(of: "\(size.width) \(width) \(here.first?.id ?? "")") {
-        let open = page.opened?.id
-        // A date and a day are known by their first ride.
-        let top = place.viewID(type: String.self).flatMap { top in page.lines.firstIndex { $0.rides.contains { top.hasPrefix($0.id) } }.map { (id: top, line: page.lines[$0]) } }
-        if here.isEmpty {
-          let day = beside.first { $0.contains { $0.id == top?.line.id } }
-          if let day { place.scrollTo(id: Self.day(day[0]), anchor: .top) }
-        } else if open.map(seen.contains) == true || !here.contains(where: { $0.id == top?.line.id }) {
-          place.scrollTo(id: OpenStand.id, anchor: .top)
-        } else if let top {
-          place.scrollTo(id: top.id != Self.day(top.line) ? top.id : top.line.date == nil ? top.line.id : Self.date(top.line), anchor: .top)
-        }
-      }
+      .onAppear { settle(here, beside) }
+      .onChange(of: "\(size.width) \(width) \(here.first?.id ?? "")") { settle(here, beside) }
       .overlay(alignment: .bottomTrailing) {
         if !codes, let open, !open.bare {
           BoardButton(open: open, zoom: zoom, board: actions.board).offset(thumb(bounds)).padding(.bottom, 12)
@@ -356,22 +449,25 @@ private struct LinesPage: View {
       .transaction(value: apart) { $0 = .still }
       .transaction(value: page.opened?.id) { if apart { $0 = .still } }
     }
-    .onChange(of: page.opened, initial: true) { before, opened in
-      // The first place is where it starts, not a way there.
-      let first = before == opened
-      guard let opened, first || before?.id != opened.id else { return }
-      let apart = pose.wide && (before?.open?.shows != true || opened.open?.shows != true)
-      Motion.change(moves: answers && !first && !apart) { place.scrollTo(id: OpenStand.id, anchor: .top) }
-    }
-    // It may stand open already, out of sight.
-    .onChange(of: bookings.sought) { _, sought in
-      if let sought { Motion.change(moves: true) { place.scrollTo(id: sought.ride == page.opened?.id ? OpenStand.id : sought.ride, anchor: .top) } }
+  }
+
+  private func settle(_ here: [TripLine], _ beside: [[TripLine]]) {
+    let open = page.opened?.id
+    // A date and a day are known by their first ride.
+    let top = place.viewID(type: String.self).flatMap { top in page.lines.firstIndex { $0.rides.contains { top.hasPrefix($0.id) } }.map { (id: top, line: page.lines[$0]) } }
+    if here.isEmpty {
+      let day = beside.first { $0.contains { $0.id == top?.line.id } }
+      if let day { place.scrollTo(id: Self.day(day[0]), anchor: .top) }
+    } else if open.map(seen.contains) == true || !here.contains(where: { $0.id == top?.line.id }) {
+      place.scrollTo(id: OpenStand.id, anchor: .top)
+    } else if let top {
+      place.scrollTo(id: top.id != Self.day(top.line) ? top.id : top.line.date == nil ? top.line.id : Self.date(top.line), anchor: .top)
     }
   }
 
   // The days side by side, as many as fit.
   private func grid(_ days: [[TripLine]], _ width: CGFloat, _ least: CGFloat) -> some View {
-    let columns = type.isAccessibilitySize ? 1 : min(max(1, Int(width / least)), days.count)
+    let columns = type.isAccessibilitySize ? 1 : max(1, min(Int(width / least), days.count))
     return ScrollView {
       LazyVGrid(columns: Array(repeating: GridItem(spacing: 0, alignment: .top), count: columns), spacing: 40) {
         // One day after another, not the row across.
@@ -684,28 +780,21 @@ private struct BrightCodes: View {
   let place: String?
   @Environment(\.dismiss) private var dismiss
   @State private var previous: CGFloat?
+  @State private var selected = 0
 
   var body: some View {
     NavigationStack {
-      TabView {
-        ForEach(Array(codes.enumerated()), id: \.element) { at, code in
-          VStack(spacing: 20) {
-            if let image = CodePictures.picture(code) {
-              Image(uiImage: image).interpolation(.none).resizable().scaledToFit()
-                .accessibilityLabel(codes.count == 1 ? "Code" : "Code \(at + 1) of \(codes.count)")
-            }
-            VStack(spacing: 4) {
-              Text(number).font(.title.bold())
-              if let place { Text(place).font(.title2.weight(.semibold)) }
-            }
-          }
-          .padding(24)
-          .padding(.bottom, codes.count > 1 ? 24 : 0)
-          .frame(maxWidth: 520)
+      HingeStage {
+        codePager(labels: false)
+      } rest: {
+        VStack(spacing: 6) {
+          Text(number).font(.title.bold())
+          if let place { Text(place).font(.title2.weight(.semibold)) }
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+      } regular: {
+        codePager(labels: true)
       }
-      .tabViewStyle(.page(indexDisplayMode: codes.count > 1 ? .always : .never))
-      .indexViewStyle(.page(backgroundDisplayMode: .always))
       .foregroundStyle(.black)
       .background(.white)
       .toolbar {
@@ -718,6 +807,31 @@ private struct BrightCodes: View {
     .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in brighten(true) }
     .onReceive(NotificationCenter.default.publisher(for: UIApplication.willResignActiveNotification)) { _ in brighten(false) }
     .onDisappear { brighten(false) }
+  }
+
+  private func codePager(labels: Bool) -> some View {
+    TabView(selection: $selected) {
+      ForEach(Array(codes.enumerated()), id: \.element) { at, code in
+        VStack(spacing: 20) {
+          if let image = CodePictures.picture(code) {
+            Image(uiImage: image).interpolation(.none).resizable().scaledToFit()
+              .accessibilityLabel(codes.count == 1 ? "Code" : "Code \(at + 1) of \(codes.count)")
+          }
+          if labels {
+            VStack(spacing: 4) {
+              Text(number).font(.title.bold())
+              if let place { Text(place).font(.title2.weight(.semibold)) }
+            }
+          }
+        }
+        .padding(24)
+        .padding(.bottom, codes.count > 1 ? 24 : 0)
+        .frame(maxWidth: 520)
+        .tag(at)
+      }
+    }
+    .tabViewStyle(.page(indexDisplayMode: codes.count > 1 ? .always : .never))
+    .indexViewStyle(.page(backgroundDisplayMode: .always))
   }
 
   private func brighten(_ active: Bool) {
@@ -736,20 +850,24 @@ private struct BrightCodes: View {
 private struct TicketSheet: View {
   let ticket: TripsPage.Ticket
   let close: () -> Void
+  @Environment(\.horizontalSizeClass) private var width
 
   var body: some View {
     NavigationStack {
-      Group {
-        if let url = ticket.uri.flatMap(URL.init), url.isFileURL {
-          TicketPages(url: url, label: ticket.label).id(url)
-            .toolbar { ToolbarItem(placement: .topBarTrailing) { ShareLink(item: url) } }
-        } else if let error = ticket.error {
-          ContentUnavailableView("Couldn’t open ticket", systemImage: "doc", description: Text(error))
-        } else {
-          ProgressView(ticket.label)
+      GeometryReader { room in
+        let top = Crease.horizontal(in: room, open: width == .regular)?.top
+        Group {
+          if let url = ticket.uri.flatMap(URL.init), url.isFileURL {
+            TicketPages(url: url, label: ticket.label).id(url)
+              .toolbar { ToolbarItem(placement: .topBarTrailing) { ShareLink(item: url) } }
+          } else if let error = ticket.error {
+            ContentUnavailableView("Couldn’t open ticket", systemImage: "doc", description: Text(error))
+          } else {
+            ProgressView(ticket.label)
+          }
         }
+        .frame(width: room.size.width, height: top ?? room.size.height)
       }
-      .frame(maxWidth: .infinity, maxHeight: .infinity)
       .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Close", systemImage: "xmark", action: close) } }
     }
   }

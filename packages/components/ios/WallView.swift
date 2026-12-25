@@ -166,6 +166,7 @@ struct WallView: ExpoSwiftUI.View {
   // Before its first answer; rows of squares stand from the start.
   private var waits: Bool { tiles.allSatisfy { $0.dimmed && $0.cells != nil } }
   private var wide: Bool { pose?.wide == true }
+  private var tabletop: Bool { pose?.tabletop == true }
   private var plan: WallPlan { inPlace && wide ? plans.wide : beside.isEmpty ? plans.narrow : .one }
   // The tile on the wall that is opened, or that holds the opened one.
   private var root: WallTile? { tiles.first { tile in tile.id == opened || tile.held.contains { $0.id == opened } } }
@@ -201,11 +202,61 @@ struct WallView: ExpoSwiftUI.View {
     return "tile:\(tile.id):\(beside)"
   }
 
+  // The tile a question stands for.
+  private var asker: WallTile? {
+    asking.flatMap { id in tiles.first { $0.id == id } ?? root?.held.first { $0.id == id } }
+  }
+
   private var page: some View {
-    Group { if tiles.first?.cells == nil { wall } else { squares } }
-      // The camera and the clock stand beside the wall, so it takes the whole height; open and upright they stand above it.
-      .ignoresSafeArea(edges: pose?.across == true ? .bottom : .vertical)
-      .background(Color(uiColor: .systemGroupedBackground))
+    HingeStage {
+      tabletopStage
+    } rest: {
+      tabletopRest
+    } regular: {
+      Group { if tiles.first?.cells == nil { wall } else { squares } }
+    }
+    // The camera and the clock stand beside the wall, so it takes the whole height; open and upright they stand above it.
+    .ignoresSafeArea(edges: pose?.across == true ? .bottom : .vertical)
+    .background(Color(uiColor: .systemGroupedBackground))
+    .modifier(TileAlerts(tile: asker, props: props, asking: $asking, shows: inPlace && root != nil))
+  }
+
+  // Above the hinge on a half-open Duo: the opened tile, or else the leading one large with its name, number and 24 hours.
+  @ViewBuilder
+  private var tabletopStage: some View {
+    if inPlace, let root {
+      OpenedPager(
+        peers: peers(for: root), root: root, opened: opened, props: props, asking: $asking, close: close,
+        pick: pick, swipe: swipeTo
+      )
+      .scrollEdgeEffectStyle(.soft, for: .bottom)
+      .background(Color(uiColor: .secondarySystemGroupedBackground), in: .rect(cornerRadius: 28, style: .continuous))
+      .clipShape(.rect(cornerRadius: 28, style: .continuous))
+      .padding(.horizontal, 10)
+      .padding(.vertical, 8)
+    } else if let lead = tiles.first {
+      TabletopLead(tile: lead) {
+        withTransaction(.still) { tapped = lead.id }
+        pick(lead.id)
+      }
+    }
+  }
+
+  // Below the hinge on a half-open Duo: the remaining tiles in balanced rows, or Scope's remaining rows of squares.
+  @ViewBuilder
+  private var tabletopRest: some View {
+    if tiles.first?.cells != nil {
+      let shown = inPlace && root != nil ? tiles : Array(tiles.dropFirst())
+      if !shown.isEmpty {
+        SquareRows(tiles: shown, opened: beside, choose: pick)
+      }
+    } else {
+      let exclude = (inPlace ? root?.id : nil) ?? tiles.first?.id
+      let shown = tiles.filter { $0.id != exclude }
+      if !shown.isEmpty {
+        TabletopWallGrid(tiles: shown) { tileView($0, leads: false) }
+      }
+    }
   }
 
   // The rows keep their places beside what is opened.
@@ -276,11 +327,11 @@ struct WallView: ExpoSwiftUI.View {
     .sensoryFeedback(.impact, trigger: opened) { old, now in old.isEmpty && !now.isEmpty }
     .sensoryFeedback(.selection, trigger: opened) { old, now in !old.isEmpty && !now.isEmpty && old != now }
     .sensoryFeedback(trigger: waits ? nil : tiles.first?.health, feel)
-    .onChange(of: [wide, asks], initial: true) { if !asks { inPlace = wide } }
+    .onChange(of: [wide || tabletop, asks], initial: true) { if !asks { inPlace = wide || tabletop } }
     .onChange(of: liveSheet, initial: true) { _, now in if !inPlace, let now { shown = now } }
     .onChange(of: inPlace) { _, now in if !now, let liveSheet { shown = liveSheet } }
     // The question ends with what it is about, so its answer never removes what took its place.
-    .onChange(of: [asking, asking.flatMap { id in tiles.first { $0.id == id } ?? root?.held.first { $0.id == id } }?.removal?.id]) { before, now in
+    .onChange(of: [asking, asker?.removal?.id]) { before, now in
       if before[0] == now[0], before[1] != now[1] { asking = nil }
     }
     .task(id: asked) {
@@ -412,7 +463,7 @@ struct TilePress: ButtonStyle {
 }
 
 // A tile on the wall: its icon over its 24 hours, and its number between them once it needs a look. One that holds others shows their icons.
-private struct TileFace: View {
+struct TileFace: View {
   let tile: WallTile
   let leads: Bool
 
@@ -475,7 +526,7 @@ private struct TileFace: View {
   }
 }
 
-private struct TileIcon: View {
+struct TileIcon: View {
   let icon: WallTile.Icon
   let side: CGFloat
   // Beside symbols on their dark squares, a bare logo stands on one too.
@@ -530,7 +581,7 @@ private struct TileFigure: View {
 }
 
 // The last 24 hours. A usual hour is a dot, a bigger one stretches, and one that stood out takes the colour of its trouble. Where 24 do not fit, each stands for two, at the greater of them.
-private struct TileDay: View {
+struct TileDay: View {
   let hours: [WallTile.Hour]
   let color: String?
   let bins: Int
@@ -818,6 +869,27 @@ private struct WidePaste: UIViewRepresentable {
   }
 }
 
+// An opened tile's question and failure. In the sheet they stand on the cards, as further out they would take the sheet down; in place they stand on the whole page, as a fold moves the cards to another half and closes what stands on them. Once for all cards, for the one that asked.
+private struct TileAlerts: ViewModifier {
+  let tile: WallTile?
+  let props: WallProps
+  @Binding var asking: String?
+  let shows: Bool
+
+  func body(content: Content) -> some View {
+    content
+      .alert(tile?.removal?.question ?? "", isPresented: Binding(get: { shows && asking != nil }, set: { if !$0 { asking = nil } }), presenting: tile) { tile in
+        Button("Cancel", role: .cancel) {}
+        if let removal = tile.removal {
+          Button(removal.label, role: .destructive) { props.onRemove(["act": removal.id, "tile": tile.id]) }
+        }
+      }
+      .alert(props.failure, isPresented: Binding(get: { shows && !props.failure.isEmpty }, set: { if !$0 { props.onDismiss([:]) } })) {
+        Button("OK") {}
+      }
+  }
+}
+
 // The opened cards in the order the wall shows, paged sideways with the finger.
 private struct OpenedPager: View {
   let peers: [WallTile]
@@ -852,18 +924,7 @@ private struct OpenedPager: View {
       if let index, index > 0 { Button("Previous, \(peers[index - 1].name)") { pick(peers[index - 1].id) } }
       if let index, index + 1 < peers.count { Button("Next, \(peers[index + 1].name)") { pick(peers[index + 1].id) } }
     }
-    // Alerts stand once over the pager, keyed to the tile that asked, never per card inside the loop.
-    .alert(
-      askedTile?.removal?.question ?? "",
-      isPresented: Binding(get: { asking != nil }, set: { if !$0 { asking = nil } }),
-      presenting: askedTile?.removal
-    ) { removal in
-      Button("Cancel", role: .cancel) {}
-      Button(removal.label, role: .destructive) { props.onRemove(["act": removal.id, "tile": askedTile?.id ?? current.id]) }
-    }
-    .alert(props.failure, isPresented: Binding(get: { !props.failure.isEmpty }, set: { if !$0 { props.onDismiss([:]) } })) {
-      Button("OK") {}
-    }
+    .modifier(TileAlerts(tile: askedTile, props: props, asking: $asking, shows: close == nil))
   }
 }
 
