@@ -41,15 +41,15 @@ export class Ingestion extends Context.Service<Ingestion>()('@deslop/scope/inges
 			if (yield* store.dropSpans()) return true
 			return yield* store.deleteTraces(Option.some(DateTime.subtractDuration(now, Duration.days(30))))
 		}, sql.withTransaction)
-		// Thirty days of telemetry cover the longest time frame. A batch holds the event loop, so requests and exporters get it back after each.
+		// Thirty days of telemetry cover the longest time frame. A batch holds the event loop, so requests and exporters get it back after each. Never while the app starts, when the screen waits for its first read.
 		yield* everySoOften(
 			'Ingestion.prune',
 			{every: '1 hour', failed: 'Expired telemetry could not be deleted'},
 			Effect.gen(function* () {
 				const now = yield* DateTime.now
 				while (yield* pruneBatch(now)) yield* Effect.sleep(PAUSE)
-			}).pipe(Effect.andThen(sql.withTransaction(boundSize)), asTelemetryError)
-		)
+			}).pipe(Effect.andThen(store.dropOrphans), Effect.andThen(sql.withTransaction(boundSize)), asTelemetryError)
+		).pipe(Effect.delay('30 seconds'), Effect.forkScoped)
 
 		return {
 			ingestLogs: Effect.fn('Ingestion.ingestLogs')(

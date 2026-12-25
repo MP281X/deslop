@@ -1,7 +1,8 @@
-import {Array, Context, DateTime, Effect, HashMap, Layer, Schema, Stream, Tuple} from 'effect'
+import {Array, Context, DateTime, Effect, Exit, HashMap, Layer, PubSub, Schema, Stream, Tuple} from 'effect'
 
 import {SqlClient, SqlSchema} from 'effect/sql'
 
+import {everySoOften} from '@deslop/runtime/server/rounds'
 import {DateTimeUtcFromFiniteMillis} from '@deslop/runtime/shared/time'
 import {watchTiles} from '@deslop/runtime/shared/wall'
 
@@ -21,6 +22,20 @@ export class Health extends Context.Service<Health>()('@deslop/scope/health/serv
 			const found = yield* Effect.provideService(readIncidents, SqlClient.SqlClient, sql)
 			return appsOf(yield* telemetry.day, found, yield* DateTime.now)
 		})
+		// How they stood last, renewed whether or not anyone looks, so opening Scope waits for no read.
+		const stands = yield* PubSub.sliding<Exit.Exit<Effect.Success<typeof apps>, Effect.Error<typeof apps>>>({
+			capacity: 1,
+			replay: 1
+		})
+		yield* everySoOften(
+			'Health.look',
+			{every: '24 seconds', failed: 'How the apps stand could not be read'},
+			Effect.exit(apps).pipe(
+				Effect.tap(found => PubSub.publish(stands, found)),
+				Effect.flatten,
+				Effect.as(false)
+			)
+		)
 		// The newest step or log line kept of each app, whichever of its sides sent it.
 		const findLastEvents = SqlSchema.findAll({
 			Request: Schema.Void,
@@ -43,7 +58,8 @@ export class Health extends Context.Service<Health>()('@deslop/scope/health/serv
 				})
 			),
 			watch: watchTiles(
-				Stream.mapEffect(Stream.tick('24 seconds'), () => apps),
+				// Whoever finds the last look failed looks again.
+				Stream.mapEffect(Stream.fromPubSub(stands), last => (Exit.isSuccess(last) ? last : apps)),
 				'The telemetry storage could not be read.'
 			)
 		}

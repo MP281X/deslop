@@ -41,23 +41,30 @@ export class RouteIncident extends Schema.Class<RouteIncident, {readonly brand: 
 	version: Schema.OptionFromNullOr(ReleaseVersion)
 }) {}
 
-// Every incident of the last day: a chain of failures of completed, identified operations, each less than ten minutes after the one before, that met the rule once. Chains are read as far back as any failure is kept, so a long one keeps its first failure and the id it opened with.
+// Every incident of the last day: a chain of failures of completed, identified operations, each less than ten minutes after the one before, that met the rule once. Chains are read as far back as any failure is kept, so a long one keeps its first failure and the id it opened with; the index alone says which failures can belong to one of the last day, and only those are looked up.
 const listIncidents = Effect.fnUntraced(function* (end: number) {
 	const sql = yield* SqlClient.SqlClient
 	const quiet = Duration.toMillis(RULES.quiet)
+	const day = end - Duration.toMillis(Duration.days(1))
 	// The rule's window in whole minutes: a failure meets it with the failures of the nine minutes before its own.
 	const window = Number.decrement(Math.floor(Duration.toMinutes(RULES.quiet)))
 	return yield* SqlSchema.findAll({
 		Request: Schema.Void,
 		Result: Incident,
-		execute: () => sql`WITH fails AS (
+		execute: () => sql`WITH spaced AS (
+				SELECT id, name, start, start - lag(start) OVER (PARTITION BY name ORDER BY start) >= ${quiet} AS apart
+				FROM traces INDEXED BY traces_by_operation_failure WHERE NOT waits AND broken IS NOT NULL AND start < ${end}
+			), late AS (
+				SELECT name, max(start) FILTER (WHERE apart AND start < ${day}) AS since
+				FROM spaced GROUP BY name HAVING max(start) >= ${day}
+			), fails AS (
 				SELECT r.service, r.runtime, t.name, t.start, CAST(t.start / 60000 AS INTEGER) AS minute,
 					t.start - lag(t.start) OVER (PARTITION BY r.service, r.runtime, t.name ORDER BY t.start) AS gap
-				FROM traces t INDEXED BY traces_by_operation_failure JOIN resources r ON r.id = t.resource
+				FROM late JOIN spaced ON spaced.name = late.name AND spaced.start >= ifnull(late.since, 0)
+				CROSS JOIN traces t ON t.id = spaced.id JOIN resources r ON r.id = t.resource
 				JOIN spans s ON s.trace = t.id AND s.span = t.root
 				JOIN spans f ON f.trace = t.id AND f.span = t.broken
-				WHERE t.broken IS NOT NULL AND NOT t.waits AND t.rooted AND s.identified AND s.duration IS NOT NULL AND f.identified
-				AND t.start < ${end} AND t.name NOT LIKE '% (no route)'
+				WHERE t.rooted AND s.identified AND s.duration IS NOT NULL AND f.identified AND t.name NOT LIKE '% (no route)'
 			), chained AS (
 				SELECT *, sum(gap IS NULL OR gap >= ${quiet}) OVER (
 					PARTITION BY service, runtime, name ORDER BY start ROWS UNBOUNDED PRECEDING
@@ -73,7 +80,7 @@ const listIncidents = Effect.fnUntraced(function* (end: number) {
 				row_number() OVER (PARTITION BY service, runtime, name ORDER BY chain DESC) = 1 AS newest
 			FROM met GROUP BY service, runtime, name, chain
 			-- A recovery is told for a day.
-			HAVING max(meets) AND max(start) >= ${end - Duration.toMillis(Duration.days(1))}`
+			HAVING max(meets) AND max(start) >= ${day}`
 	})()
 })
 

@@ -40,6 +40,8 @@ export const asTelemetryError = Effect.mapError(toTelemetryError)
 export class Telemetry extends Context.Service<Telemetry>()('@deslop/scope/telemetry/server/Telemetry', {
 	make: Effect.gen(function* () {
 		const sql = yield* SqlClient.SqlClient
+		// In KiB. What the screen and the alerts read over and over stays in memory: when other work on the machine pushes the file out of the system's own cache, each read would fetch it from the disk again and hold the server up for seconds.
+		yield* sql`PRAGMA cache_size = -65536`
 
 		// The trace beside its root's sender, and the span where it broke.
 		const traceFrom = sql`FROM traces JOIN resources AS root ON root.id = traces.resource`
@@ -100,7 +102,8 @@ export class Telemetry extends Context.Service<Telemetry>()('@deslop/scope/telem
 					json_group_array(run.start) AS start, json_group_array(run.duration) AS duration,
 					json_group_array(run.broken IS NOT NULL) AS failed, json_group_array(run.rooted) AS rooted
 				FROM (
-					SELECT traces.* FROM traces WHERE ${query.streams ? streamTrace : operationTrace} AND traces.start >= ${query.from}
+					SELECT traces.* FROM traces ${Option.isSome(Option.fromNullOr(query.senders)) ? sql`INDEXED BY traces_by_resource` : sql``}
+					WHERE ${query.streams ? streamTrace : operationTrace} AND traces.start >= ${query.from}
 					${Option.match(Option.fromNullOr(query.until), {
 						onNone: () => sql``,
 						onSome: until => sql`AND traces.start < ${until}`
@@ -192,13 +195,15 @@ export class Telemetry extends Context.Service<Telemetry>()('@deslop/scope/telem
 			range: Range,
 			asked: {readonly senders: Option.Option<readonly number[]>; readonly streams: boolean}
 		) {
-			const slot = Duration.toMillis(RANGE_DURATIONS[range]) / SLOTS
+			// A release's runs are few and found by its senders, so two short reads hold nobody up.
+			const count = Option.isSome(asked.senders) ? 1 : SLOTS
+			const slot = Duration.toMillis(RANGE_DURATIONS[range]) / count
 			const now = yield* DateTime.now
 			const cutoff = DateTime.subtractDuration(now, RANGE_DURATIONS[range])
 			const settledBefore = DateTime.subtractDuration(now, Duration.minutes(1))
 			const settled = {cutoff: DateTime.toEpochMillis(cutoff), settledBefore: DateTime.toEpochMillis(settledBefore)}
 			const last = Math.floor(DateTime.toEpochMillis(now) / slot)
-			const first = last - Number.decrement(SLOTS)
+			const first = last - Number.decrement(count)
 			const apps = yield* sendersOfOurs
 			// The range starts inside the slot before the first drawn, whose earlier runs are counted out. A query holds the server up until it ends, so others get their turn before each.
 			const slots = yield* Effect.forEach(

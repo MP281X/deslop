@@ -414,9 +414,9 @@ it.layer(storedLayer)(test =>
 				yield* serverExport('@deslop/stash-server', [spanIn(128, {name: 'Push.first'})]),
 				'identified'
 			)
-			// An hour past thirty days, the first batch has run and the next one waits.
+			// Half a minute after thirty days, as the clean-up starts, the first batch has run and the next one waits.
 			yield* TestClock.setTime(0)
-			yield* TestClock.adjust('1 hour')
+			yield* TestClock.adjust('30 seconds')
 			assert.deepStrictEqual(yield* sql`SELECT name FROM traces`.values, [['Push.round']])
 		})
 	)
@@ -432,7 +432,7 @@ it.layer(storedLayer)(test =>
 			yield* daysAgo(30)
 			yield* ingestion.ingestTraces(
 				yield* serverExport('@deslop/stash-server', [
-					spanIn(14, {name: 'Push.round'}),
+					spanIn(14, {attributes: [{key: 'db.query.text', value: {stringValue: 'SELECT 14'}}], name: 'Push.round'}),
 					...Array.makeBy(Number.increment(REMOVED_SPANS), step =>
 						spanIn(14, {name: 'step', parentSpanId: OWN_ID, spanId: String.padStart(`${step}`, 16, 'd')})
 					),
@@ -440,20 +440,29 @@ it.layer(storedLayer)(test =>
 				]),
 				'identified'
 			)
-			// An hour past thirty days, the first batch has run and the next one waits.
+			// Half a minute after thirty days, as the clean-up starts, the first batch has run and the next one waits.
 			yield* TestClock.setTime(0)
-			yield* TestClock.adjust('1 hour')
+			yield* TestClock.adjust('30 seconds')
 			assert.lengthOf(yield* sql`SELECT id FROM spans`, 3)
 			assert.deepStrictEqual(yield* names, [['notes.capture', 1]])
 			yield* ingestion.ingestTraces(
-				yield* serverExport('@deslop/stash-server', [
-					spanIn(14, {name: 'late', parentSpanId: OWN_ID, spanId: '0000000000000002', status: {code: 2}})
+				yield* serverExport('@deslop/trips-server', [
+					spanIn(14, {
+						attributes: [{key: 'db.query.text', value: {stringValue: 'SELECT 15'}}],
+						name: 'late',
+						parentSpanId: OWN_ID,
+						spanId: '0000000000000002',
+						status: {code: 2}
+					})
 				]),
 				'identified'
 			)
 			yield* TestClock.adjust('1 second')
 			assert.lengthOf(yield* sql`SELECT id FROM spans`, 1)
 			assert.deepStrictEqual(yield* names, [['late', 1]])
+			// Only the sender and the statement of what is left stay with it.
+			assert.deepStrictEqual(yield* sql`SELECT service FROM resources`.values, [['@deslop/trips-server']])
+			assert.deepStrictEqual(yield* sql`SELECT text FROM statements`.values, [['SELECT 15']])
 		})
 	)
 )
