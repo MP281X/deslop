@@ -1,12 +1,14 @@
 // Cloth: two tails of a scarf for each rider, lying along the way their neck flew or spread as wings, and the ribbons between friends. Written every frame.
 import {Array, Number, Option, pipe} from 'effect'
 
-import {COMMON, TONES} from './paint.ts'
-import {CLOTHES} from './riders.ts'
-import type {Program, Stage} from './stage.ts'
+import type {Drawn, Thing} from './look.ts'
+import type {Skin} from './skin.ts'
+import type {Stage} from './stage.ts'
 
 import type {Camera} from '#game/camera.ts'
 import type {Figure} from '#game/figure.ts'
+import {TICKS} from '#game/world.ts'
+import {CLOTHES} from '#rig/colours.ts'
 import {add, clamp, cross, normal, scale, sub} from '#rig/space.ts'
 import type {Vector} from '#rig/space.ts'
 
@@ -38,10 +40,9 @@ function mixed(from: Vector, to: Vector, share: number) {
 	return add(scale(from, 1 - share), to, share)
 }
 
-export class Scarves {
+export class Scarves implements Thing {
 	private readonly gl: WebGL2RenderingContext
 	private readonly stage: Stage
-	private readonly program: Program
 	private readonly cloth = new Float32Array(STRIPS.length * NODES.length * 2 * SIZE)
 	private readonly corners: WebGLBuffer
 	private readonly layout: WebGLVertexArrayObject
@@ -77,42 +78,6 @@ export class Scarves {
 				]
 			],
 			Option.some(stage.triangles(new Uint16Array(triangles)))
-		)
-		this.program = stage.program(
-			`${COMMON}
-layout(location = 0) in vec3 a;
-layout(location = 1) in vec3 n;
-layout(location = 2) in vec2 t;
-out vec3 nn;
-out vec2 u;
-flat out int who;
-void main() {
-	nn = n;
-	u = t;
-	int strip = gl_VertexID / ${NODES.length * 2};
-	who = strip < 8 ? strip / 2 : strip - 4;
-	gl_Position = VP * vec4(a, 1.0);
-}`,
-			`${COMMON}${TONES}
-in vec3 nn;
-in vec2 u;
-flat in int who;
-uniform vec3 pal[8];
-uniform float heat[8];
-out vec4 o;
-void main() {
-	vec4 t = texture(paint, vec2(u.y * 0.30, u.x * 0.13 + float(who) * 0.3));
-	float s = gl_FrontFacing ? 1.0 : -1.0, k = dot(normalize(nn) * s, SUN) + (t.r - 0.5) * 0.34;
-	float a = clamp(fwidth(k) * 0.7, 0.004, 0.2), h = heat[who], f = u.x * 0.17 + (t.r - 0.5) * 0.42;
-	vec3 c = pal[who];
-	c = mix(c, vec3(1.0, 0.55, 0.16), h * step(0.34, f));
-	c = mix(c, vec3(1.0, 0.82, 0.36), h * step(0.66, f));
-	c = mix(c, vec3(1.0, 0.96, 0.80), h * step(0.94, f));
-	vec3 inner = mix(c * vec3(0.66, 0.36, 0.42), c * vec3(0.93, 0.70, 0.55), h * step(0.34, f));
-	// A ribbon is one bright line.
-	k = who > 3 ? 1.0 : gl_FrontFacing ? k : k - 0.45;
-	o = vec4(mix(inner, c, smoothstep(0.05 - a, 0.05 + a, k)), 1.0);
-}`
 		)
 	}
 
@@ -227,7 +192,8 @@ void main() {
 		}
 	}
 
-	draw(figures: readonly Figure[], tick: number, camera: Camera) {
+	// Says how many strips there are.
+	private weaveAll(figures: readonly Figure[], tick: number, camera: Camera) {
 		const drawn = {strips: 8}
 		for (const figure of figures) {
 			this.heat[figure.place] = figure.rider.heat
@@ -245,11 +211,53 @@ void main() {
 				drawn.strips += 1
 			}
 		}
-		this.program.use()
-		this.stage.rewrite(this.corners, this.cloth, drawn.strips * NODES.length * 2 * SIZE)
-		this.program.threes('pal', this.scarves)
-		this.program.ones('heat', this.heat)
-		this.gl.bindVertexArray(this.layout)
-		this.gl.drawElements(this.gl.TRIANGLES, drawn.strips * SEGMENTS * 6, this.gl.UNSIGNED_SHORT, 0)
+		return drawn.strips
+	}
+
+	dress(skin: Skin) {
+		const program = skin.program(
+			`layout(location = 0) in vec3 a;
+layout(location = 1) in vec3 n;
+layout(location = 2) in vec2 t;
+out vec3 nn, w;
+out vec2 u;
+out float d;
+flat out int who;
+void main() {
+	nn = n;
+	w = a;
+	u = t;
+	d = distance(a, eye.xyz);
+	int strip = gl_VertexID / ${NODES.length * 2};
+	who = strip < 8 ? strip / 2 : strip - 4;
+	gl_Position = VP * vec4(a, 1.0);
+}`,
+			`in vec3 nn, w;
+in vec2 u;
+in float d;
+flat in int who;
+uniform vec3 pal[8];
+uniform float heat[8];
+out vec4 o;
+void main() {
+	// A ribbon is one bright line, wherever the sun stands.
+	bool lit = who > 3;
+	vec3 n = lit ? SUN : normalize(nn) * (gl_FrontFacing ? 1.0 : -1.0);
+	o = vec4(seen(cloth(Cloth(pal[who], n, w, u.x, u.y, heat[who], d, who, lit || gl_FrontFacing)), w, d), 1.0);
+}`,
+			{layout: this.layout}
+		)
+		return {
+			draw: (world, camera) => {
+				const strips = this.weaveAll(world.figures, Math.floor(world.time * TICKS), camera)
+				program.use()
+				this.stage.rewrite(this.corners, this.cloth, strips * NODES.length * 2 * SIZE)
+				program.threes('pal', this.scarves)
+				program.ones('heat', this.heat)
+				this.gl.bindVertexArray(this.layout)
+				this.gl.drawElements(this.gl.TRIANGLES, strips * SEGMENTS * 6, this.gl.UNSIGNED_SHORT, 0)
+			},
+			isClear: false
+		} satisfies Drawn
 	}
 }

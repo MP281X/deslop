@@ -15,7 +15,7 @@ Everything the menu offers is a variant. One is a file of its own and its name i
 | Gifts    | `src/gifts/list.ts`    | What one rider is given: `body` is how it looks, `knack` changes its own ride, `give` says what happens before each step of every rider near it: change what pulls at them (`bend`), move them (`nudge`), throw them up (`toss`) or hold them (`tie`) | [hit.ts](src/gifts/hit.ts)          |
 | Land     | `src/land/list.ts`     | A `Shape`: its height in numbers, without a ramp before giants too tall for one, and the same in GLSL, laid over the shapes before it                                                                                                                 | [hills.ts](src/land/hills.ts)       |
 | Together | `src/together/list.ts` | `rule` starts a `Rule` between riders for one game: what happens every frame, what every other phone hears of it, and how the computer's riders help with it                                                                                          | [throw.ts](src/together/throw.ts)   |
-| Look     | `src/looks/list.ts`    | A generator that makes its programs a little at a time, `yield`ing in between so the old look goes on, and returns a `Picture` that draws the whole world its own way                                                                                 | [painted.ts](src/looks/painted.ts)  |
+| Look     | `src/looks/list.ts`    | Words in GLSL: what colour the ground, a blade, a figure, a cloth, a stroke in the air and the haze are. Everything in the world is drawn with them                                                                                                   | [eclipse.ts](src/looks/eclipse.ts)  |
 
 The first of each list is what is played today, and what a phone falls back to when it does not know a name. The first four gifts are the ones the four riders begin with: a gift goes with the place, so everybody has one, whoever joins when.
 
@@ -24,6 +24,19 @@ Rules (`game`, `giants`, `gifts`, `land`, `steering`, `together`) are numbers on
 What a variant has to remember it keeps to itself, in its class or in the function that starts it. A look that fails on some phone is replaced there by today's.
 
 A new figure is sculpted in `src/sculpt/<name>.ts` and stands in `src/sculpt/list.ts`; `node src/sculpt/main.ts [name ...]` writes it to `src/figures`.
+
+## A new look
+
+`makeLook` takes the words of [words.ts](src/looks/words.ts), whose heads and structs say what each one is told and hands back. What a look leaves out is as usual: the grass, the shapes of a blade and a stroke, the painted tile, a sky of its own. `SHARED` there has what more than one look says, such as `burst` for a giant that breaks and `burn` for a scarf at full speed.
+
+- A look never asks which land, giant or gift this is, only what the word is told. So a new one appears in every look, and a kind a look does not know looks like the rest.
+- A pattern on the ground repeats within 256 metres, because places start over there. Its cells are a power of two wide.
+- Nothing is placed by the screen's own dots: strokes would swim over the things.
+- Small riders have to stand out from the ground, and scarves tell them apart: `burn` keeps their own colour at the neck.
+
+Something new in the world is a `Thing` in [things.ts](src/looks/things.ts): it lays its shape on the chip once, and `dress` makes its programs from a look's words with `skin.program`. What only one look has, like the crown of the eclipse, that look hands over in `things`.
+
+A look is made ready while the old one goes on: `Stage.ready` builds its programs one ahead and draws each once, a step a frame, so the ride goes on.
 
 ## Riding together
 

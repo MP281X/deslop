@@ -13,9 +13,6 @@ import {Mark, REACH} from '#room/contract.ts'
 import type {Place} from '#room/contract.ts'
 import type {Drive, Steering} from '#steering/drive.ts'
 
-// How much larger than life the riders are.
-const GROWN = 1.75
-
 // Without news for this long a rider is nobody's: whoever draws it rides it.
 const LOST = 5
 // Further away than this it does not glide there, it is there.
@@ -23,6 +20,8 @@ const APART = 150
 // So long after the last news the computer steers a rider, and looks up twenty times a second.
 const QUIET = 0.35
 const BLINK = 0.05
+// How much larger than life the riders are.
+export const GROWN = 1.75
 // A rider without a gift.
 export const PLAIN: Build = {board: 1, hands: 1, size: 1}
 

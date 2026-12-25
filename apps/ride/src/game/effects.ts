@@ -5,6 +5,7 @@ import type {Figure} from './figure.ts'
 import type {Game} from './game.ts'
 import {FAST} from './rider.ts'
 import type {Rider} from './rider.ts'
+import {MADE} from './strokes.ts'
 
 import type {Giant} from '#giants/giant.ts'
 import {clamp} from '#rig/space.ts'
@@ -51,6 +52,7 @@ export function landed(game: Game, rider: Rider) {
 			colour: oneOf(game, GREEN),
 			life: game.dice.between(0.35, 0.6),
 			long: game.dice.between(0.35, 0.8),
+			made: MADE.earth,
 			wide: 0.1
 		})
 	}
@@ -63,6 +65,7 @@ export function landed(game: Game, rider: Rider) {
 			falls: 12,
 			life: 0.45,
 			long: game.dice.between(0.8, 1.6),
+			made: MADE.earth,
 			wide: 0.09
 		})
 	}
@@ -121,6 +124,7 @@ export function stomped(game: Game, giant: Giant) {
 			colour: oneOf(game, GREEN),
 			life: game.dice.between(0.5, 1),
 			long: game.dice.between(0.8, 2.2),
+			made: MADE.earth,
 			wide: 0.2
 		})
 	}
@@ -248,6 +252,7 @@ export function rushed(game: Game, rider: Rider, dt: number) {
 			colour: oneOf(game, GREEN),
 			life: 0.4,
 			long: game.dice.between(0.3, 0.7),
+			made: MADE.earth,
 			wide: 0.085
 		})
 	}
@@ -265,6 +270,7 @@ export function rushed(game: Game, rider: Rider, dt: number) {
 		falls: 0,
 		life: 0.8,
 		long: game.dice.between(3, 7),
+		made: MADE.wind,
 		wide: 0.045
 	})
 }
