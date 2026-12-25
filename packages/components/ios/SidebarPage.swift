@@ -139,8 +139,8 @@ public struct SidebarPage<Content: View>: View {
                 menu(account, size: 48).glassEffect(.regular.interactive(), in: .circle)
                   .position(x: strip.midX, y: strip.minY - 40)
               }
-              if apart, let notice {
-                told(notice, size: 48).glassEffect(.regular.interactive(), in: .circle).position(x: strip.midX, y: strip.minY + 16)
+              if apart, let warned {
+                told(warned, size: 48).glassEffect(.regular.interactive(), in: .circle).position(x: strip.midX, y: strip.minY + 16)
               }
             }
             .ignoresSafeArea()
@@ -210,6 +210,8 @@ public struct SidebarPage<Content: View>: View {
     let signsIn: Bool
   }
 
+  private var warned: Warning? { notice.map { Warning(notice: $0, signsIn: account?.signsIn == true) } }
+
   // An image alone, so on the Duo iOS stands it in the sidebar with the system's own buttons.
   private func profile(_ window: String) -> some ToolbarContent {
     ForEach((hasAccount ? [account].compactMap(\.self) : []).map { Drawn(shown: $0, ink: accent, window: window) }, id: \.self) { drawn in
@@ -227,7 +229,7 @@ public struct SidebarPage<Content: View>: View {
 
   // Why the page may be out of date stands among the bar's items, after all others where there is a strip and across from it along the top, so neither the page nor another item moves as it comes and goes.
   private func warning(_ pose: PagePose) -> some ToolbarContent {
-    ForEach([notice].compactMap(\.self).map { Drawn(shown: Warning(notice: $0, signsIn: account?.signsIn == true), ink: accent, window: pose.window) }, id: \.self) { drawn in
+    ForEach([warned].compactMap(\.self).map { Drawn(shown: $0, ink: accent, window: pose.window) }, id: \.self) { drawn in
       ToolbarItem(placement: pose.across ? .topBarLeading : .topBarTrailing) { told(drawn.shown) }.axisBehavior(.verticalPreferred)
     }
   }
