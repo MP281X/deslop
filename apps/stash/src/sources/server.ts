@@ -23,14 +23,26 @@ import {answered} from '@deslop/runtime/shared/spans'
 import {pageText} from './article.ts'
 import {FxConversation, FxStatus, OEmbed, Reader, TikTokPage} from './contract.ts'
 import type {FxAnyPost} from './contract.ts'
-import {bytesWithin, Exit, timeLimit, page, api, attempt, follow, decode, refusal} from './http.ts'
+import {
+	Exits,
+	api,
+	ask,
+	bytesWithin,
+	decode,
+	follow,
+	page,
+	refusal,
+	retryElsewhere,
+	siteExits,
+	timeLimit
+} from './http.ts'
 import {iconFormat, iconLinks} from './icons.ts'
 import type {IconFormat} from './icons.ts'
 import {privateLink, readPublicArticle} from './reader.ts'
 import {conversationExtraction, conversationPlan, tikTokExtraction} from './x.ts'
 
 import {sourceProxy} from '#media/proxy.ts'
-import {publicUrl, webUrl} from '#notes/content.ts'
+import {webUrl} from '#notes/content.ts'
 import {Extraction, Image, ImageType, NotesError} from '#notes/contract.ts'
 import {canonical, plainText, sourceOf} from '#notes/shared.ts'
 
@@ -62,7 +74,7 @@ function whole<A extends FxAnyPost>(post: A) {
 
 const resolve = Effect.fnUntraced(function* (url: URL, hops: number): Effect.fn.Return<URL, NotesError, Dns.Dns> {
 	if (!Array.contains(['vm.tiktok.com', 'vt.tiktok.com', 't.co'], url.hostname)) return url
-	const answer = yield* attempt(yield* publicUrl(url), () => Effect.void)
+	const answer = yield* ask(url, () => Effect.void, {service: false})
 	if (Option.isNone(answer.location) || hops === 5) {
 		return yield* refusal('The short link leads to no post.', Option.none(), {service: false, status: answer.status})
 	}
@@ -112,14 +124,6 @@ const tikTokPhotos = Effect.fnUntraced(function* (url: URL) {
 			})
 	)).__DEFAULT_SCOPE__['webapp.video-detail'].itemInfo.itemStruct
 	return tikTokExtraction(item, url)
-})
-
-// TikTok answers some exits with a login page instead of the post.
-const retriedTikTokPhotos = Effect.fnUntraced(function* (url: URL) {
-	return yield* Effect.retry(tikTokPhotos(url), {
-		times: Option.isSome(yield* Exit) ? 2 : 0,
-		while: error => Option.contains(error.reason, 'UnreadablePhoto')
-	})
 })
 
 const reader = Effect.fnUntraced(function* (url: URL, captured: URL) {
@@ -256,7 +260,7 @@ export class Sources extends Context.Service<
 		this,
 		Effect.gen(function* () {
 			const through = flow(
-				Effect.provideService(Exit, yield* sourceProxy),
+				Effect.provideService(Exits, yield* Effect.transposeOption(Option.map(yield* sourceProxy, siteExits))),
 				Effect.provideService(Dns.Dns, yield* Dns.Dns)
 			)
 
@@ -266,7 +270,8 @@ export class Sources extends Context.Service<
 						const url = yield* resolve(yield* webUrl(link), 0)
 						const source = sourceOf(url.href)
 						if (source === 'TikTok' && String.includes(url.pathname, '/photo/')) {
-							return yield* retriedTikTokPhotos(url)
+							// TikTok answers some exits with a login page instead of the post, always from this host.
+							return yield* retryElsewhere('www.tiktok.com', 'UnreadablePhoto')(tikTokPhotos(url))
 						}
 						if (source === 'TikTok') {
 							return yield* fetchOEmbed(

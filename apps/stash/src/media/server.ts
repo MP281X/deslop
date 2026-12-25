@@ -205,7 +205,7 @@ export class Media extends Context.Service<Media>()('@deslop/stash/media/server/
 
 		// A wall asks for many at once, and each runs ffmpeg. What the AI is shown waits in a line of its own, so no tile waits for a read.
 		const drawing = yield* Semaphore.make(4)
-		const viewing = yield* Semaphore.make(2)
+		const viewing = yield* Semaphore.make(4)
 		const shrink = Effect.fnUntraced(
 			function* (picture: Image, graph: string) {
 				const input = path.join(yield* workspace, 'picture')
