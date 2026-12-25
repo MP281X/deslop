@@ -81,6 +81,14 @@
 .ui-graph > path {
 	vector-effect: non-scaling-stroke;
 }
+/* While any step carries a warning or error, the ordinary hours step back to grey so yellow or orange apps never blend into amber. */
+.ui-graph:has(> [data-tone]) > path:not([data-tone]) {
+	stroke: var(--muted);
+	opacity: 0.45;
+}
+.ui-graph > [data-tone] {
+	stroke-width: 2px;
+}
 .ui-graph > [data-tone='error'] {
 	stroke: var(--error);
 }

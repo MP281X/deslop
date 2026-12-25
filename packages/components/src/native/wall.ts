@@ -17,7 +17,7 @@ import {TilePress, Wall, partColor, plansOf, tileColor} from '#src/shared/wall.t
 import type {Tile, WallScreenOptions} from '#src/shared/wall.ts'
 
 // What stands on the accent, as on the web.
-const ACTION_INK = {dark: '#06201f', light: '#ffffff'} as const
+const ACTION_INK = {dark: '#000000', light: '#ffffff'} as const
 
 type WallViewEncoded = {
 	readonly accent: string
