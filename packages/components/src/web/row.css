@@ -25,8 +25,9 @@
 	grid-template-columns: subgrid;
 	align-items: center;
 	box-sizing: border-box;
+	/* Two lines of a name fill it, so a row keeps the height it waited at. */
 	min-height: calc(var(--row) + 1px);
-	padding: 4px var(--gutter);
+	padding: 0 var(--gutter);
 	border-bottom: 1px solid var(--line);
 	color: var(--fg);
 	font: 500 0.875rem/1.25rem var(--font);

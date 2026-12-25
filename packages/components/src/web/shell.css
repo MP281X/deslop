@@ -339,7 +339,7 @@
 	.ui-shell > .ui-bar {
 		grid-template-columns: minmax(72px, 1fr) minmax(0, max-content);
 	}
-	.ui-shell > .ui-bar:has(.ui-bar-filters) {
+	.ui-shell > .ui-bar:has(.ui-bar-filters > *):not(:has(.ui-search:focus-within)) {
 		grid-template-columns: minmax(136px, 1fr) minmax(0, max-content);
 	}
 	/* A failed refresh keeps its warning, which opens its words. */
