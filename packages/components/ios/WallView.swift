@@ -68,6 +68,8 @@ struct WallTile: Decodable, Equatable, Identifiable {
   }
 
   let cause: String?
+  // Its last week as squares, on a wall drawn as rows of them.
+  let cells: String?
   let color: String?
   // One of its further numbers draws its own hours. None from an app whose own part is older than this view.
   let counted: Bool?
@@ -80,6 +82,8 @@ struct WallTile: Decodable, Equatable, Identifiable {
   let hours: [Hour]
   let icon: Icon
   let id: String
+  // Its icon without a ground, beside its squares.
+  let mark: String?
   let measures: [Measure]
   let name: String
   // None from an app whose own part is older than this view.
@@ -146,6 +150,8 @@ struct WallView: ExpoSwiftUI.View {
     self.props = props
   }
 
+  // Before its first answer; rows of squares stand from the start.
+  private var waits: Bool { tiles.allSatisfy { $0.dimmed && $0.cells != nil } }
   private var wide: Bool { pose?.wide == true }
   private var plan: WallPlan { inPlace ? plans.wide : plans.narrow }
   // The tile on the wall that is opened, or that holds the opened one.
@@ -168,6 +174,29 @@ struct WallView: ExpoSwiftUI.View {
   }
 
   private var page: some View {
+    Group { if tiles.first?.cells == nil { wall } else { squares } }
+      // The camera and the clock stand beside the wall, so it takes the whole height; open and upright they stand above it.
+      .ignoresSafeArea(edges: pose?.across == true ? .bottom : .vertical)
+      .background(Color(uiColor: .systemGroupedBackground))
+  }
+
+  // The rows keep their places beside what is opened.
+  private var squares: some View {
+    HStack(spacing: 0) {
+      SquareRows(tiles: tiles, opened: beside) { props.onChoose(["selection": [$0]]) }
+        // Fewer hours are drawn at once, so none is ever larger than its row on the way.
+        .transaction(value: beside) { $0.animation = nil }
+      if inPlace, let root {
+        OpenedTile(root: root, opened: opened, props: props, asking: $asking, close: close)
+          .id(root.id)
+          .background(Color(uiColor: .secondarySystemGroupedBackground), in: .rect(cornerRadius: 32, style: .continuous))
+          .padding(12)
+          .transition(dissolve)
+      }
+    }
+  }
+
+  private var wall: some View {
     let place = "\(plan.columns) \(plan.lead.across)x\(plan.lead.down)"
     return WallLayout(plan: plan) {
       ForEach(Array(drawn.enumerated()), id: \.element.id) { at, tile in
@@ -181,9 +210,6 @@ struct WallView: ExpoSwiftUI.View {
     }
     .padding(.horizontal, 10)
     .padding(.vertical, 12)
-    // The camera and the clock stand beside the wall, so it takes the whole height; open and upright they stand above it.
-    .ignoresSafeArea(edges: pose?.across == true ? .bottom : .vertical)
-    .background(Color(uiColor: .systemGroupedBackground))
   }
 
   // What the hand feels as the wall turns to trouble or comes back from it.
@@ -211,7 +237,7 @@ struct WallView: ExpoSwiftUI.View {
         .presentationDragIndicator(.visible)
     }
     .sensoryFeedback(.impact, trigger: opened) { _, now in !now.isEmpty }
-    .sensoryFeedback(trigger: tiles.first?.health, feel)
+    .sensoryFeedback(trigger: waits ? nil : tiles.first?.health, feel)
     .onChange(of: [wide, asks], initial: true) { if !asks { inPlace = wide } }
     // The question ends with what it is about, so its answer never removes what took its place.
     .onChange(of: [root?.opened(opened).id, root?.opened(opened).removal?.id]) { asking = false }
@@ -250,7 +276,7 @@ struct WallView: ExpoSwiftUI.View {
   // Everything the wall is comes in one step, so its tiles and their places move together.
   private func read() {
     let next: (tiles: [WallTile]?, narrow: WallPlan?, wide: WallPlan?) = (decoded(props.tiles), decoded(props.narrow), decoded(props.wide))
-    let first = tiles.isEmpty
+    let first = waits
     withTransaction(.seen(first ? nil : still ? .easeOut(duration: 0.2) : .spring(duration: 0.55, bounce: 0.12))) {
       tiles = next.tiles ?? tiles
       plans = (narrow: next.narrow ?? plans.narrow, wide: next.wide ?? plans.wide)

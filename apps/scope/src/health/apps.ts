@@ -1,7 +1,8 @@
-import {Array, DateTime, Duration, Function, Number, Option, Order, Record, Struct, pipe} from 'effect'
+import {Array, DateTime, Duration, Function, HashSet, Number, Option, Order, Record, Struct, Tuple, pipe} from 'effect'
 
 import {appTitle} from '@deslop/components/components'
 import {countFormat, durationOf, nounOf, spanOf, windowOf} from '@deslop/components/format'
+import {FAILED, QUARTER_MS, Squares, UNMEASURED, levelOf, usualRuns} from '@deslop/components/squares'
 import {HOURS, Hour, Tile, TileId, TilePart} from '@deslop/components/wall'
 
 import {AppChoice} from './contract.ts'
@@ -11,7 +12,7 @@ import type {ReleaseVersion, TraceId} from '#telemetry/contract.ts'
 import type {Incident, RouteIncident} from '#telemetry/notifications.ts'
 import {usualOf} from '#telemetry/range.ts'
 import type {RangeFrame} from '#telemetry/range.ts'
-import type {SlotUse, Use} from '#telemetry/runs.ts'
+import type {SlotUse, Use, Week} from '#telemetry/runs.ts'
 import {causeOf, isReliablySlow} from '#telemetry/shared.ts'
 
 // An app is slower than its own usual when its last hour ran at twice it or more, over enough runs and on enough of them that no single route, however slow, says so alone. One route a hundred times its usual counts as `most`, or it would stand for its whole app.
@@ -266,6 +267,41 @@ export function appsOf(
 				Number.sumAll
 			),
 			uses: Array.filter(frame.uses, ofApp)
+		})
+	})
+}
+
+function quarterOf(at: DateTime.Utc) {
+	return Math.floor(DateTime.toEpochMillis(at) / QUARTER_MS)
+}
+
+// The last week of every app, a square to a quarter of an hour: red while a route of it kept failing, as in its opened tile, else as bright as it was busy.
+export function squaresOf(week: Week, incidents: readonly Incident[], now: DateTime.Utc) {
+	const failed = Array.groupBy(incidents, incident => appName(incident.service))
+	const ran = Array.groupBy(week.runs, Struct.get('app'))
+	return Squares.make({
+		from: week.from,
+		rows: Record.fromIterableWith(AppChoice.literals, name => {
+			const app = AppName.make(name)
+			const byQuarter = Record.fromIterableWith(ran[app] ?? [], found => Tuple.make(`${found.quarter}`, found.runs))
+			const runs = Array.map(Array.range(week.from, week.last), quarter => byQuarter[`${quarter}`] ?? 0)
+			const usual = usualRuns(runs, week.from)
+			const spans = Array.map(failed[app] ?? [], incident => ({
+				maximum: quarterOf(incident.open ? now : incident.chainEnd),
+				minimum: quarterOf(incident.chainStart)
+			}))
+			return [
+				name,
+				pipe(
+					runs,
+					Array.map((many, at) => {
+						const quarter = week.from + at
+						if (Array.some(spans, span => Number.between(quarter, span))) return FAILED
+						return many > 0 || HashSet.has(week.heard, quarter) ? levelOf(many, usual) : UNMEASURED
+					}),
+					Array.join('')
+				)
+			]
 		})
 	})
 }

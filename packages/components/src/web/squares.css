@@ -1,0 +1,93 @@
+/* A row of squares: a mark, its name over its number, and a week of quarters of an hour, an hour to a column. The rows share the page's height, and the whole of its width until one is opened. */
+.ui-split-list:has(> .ui-row > .ui-squares-week) {
+	grid-template-columns: [lead] max-content [name] fit-content(168px) [graph end] minmax(0, 1fr);
+	grid-auto-rows: minmax(max-content, 1fr);
+	align-content: stretch;
+	column-gap: 12px;
+	padding-block: 4px;
+	container-type: inline-size;
+
+	> .ui-row {
+		align-content: center;
+		row-gap: 4px;
+		padding-block: 4px;
+		border: 0;
+
+		/* What is broken leads, on its own ground, so it stands apart from what failed days ago. */
+		&:not([aria-current='true']):has(> .ui-row-name > [data-tone='error']) {
+			background: color-mix(in srgb, var(--error) 14%, transparent);
+		}
+	}
+	/* On one line, so the rows stand still when the font comes. */
+	.ui-row-name {
+		white-space: nowrap;
+	}
+	/* What it ends with stands under the name. */
+	.ui-row-name > span + span {
+		font-variant-numeric: tabular-nums;
+
+		&[data-tone='error'] {
+			color: var(--error-text);
+		}
+		&[data-tone='warning'] {
+			color: var(--warning-text);
+		}
+	}
+}
+.ui-split:not([data-open], [data-opening]):has(.ui-squares-week) {
+	grid-template-columns: minmax(0, 1fr);
+
+	> .ui-split-list {
+		border: 0;
+	}
+}
+
+/* As many of the newest hours as leave a square its size. */
+.ui-squares-week {
+	--hours: 168;
+
+	display: flex;
+	grid-column: graph;
+	justify-content: flex-end;
+	overflow: hidden;
+
+	> svg {
+		flex: none;
+		width: calc(168 / var(--hours) * 100%);
+		fill: var(--tile, var(--fg));
+	}
+	[data-tone='error'] {
+		fill: var(--error);
+	}
+}
+@container (width < 1160px) {
+	.ui-squares-week {
+		--hours: 72;
+	}
+}
+/* Beside an opened one, and on a phone, the squares stand under the name. */
+@container (width < 640px) {
+	.ui-split-list > .ui-row > :is(.ui-row-name, .ui-squares-week) {
+		grid-column: name / -1;
+	}
+	/* Its number at the end of its name's line, or under it where that has no room. */
+	.ui-split-list > .ui-row > .ui-row-name {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: baseline;
+		justify-content: space-between;
+		column-gap: 8px;
+	}
+	.ui-split-list > .ui-row > .ui-mark {
+		grid-row: 1 / 3;
+	}
+}
+@container (width < 440px) {
+	/* All of them on a folded phone, without a scroll. */
+	.ui-split-list > .ui-row:has(> .ui-squares-week) {
+		line-height: 0.9375rem;
+	}
+	.ui-squares-week {
+		--hours: 24;
+	}
+}

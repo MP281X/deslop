@@ -1,4 +1,5 @@
-import {Array, Duration, MutableHashMap, Number, Option, Schema, Struct, pipe} from 'effect'
+import {Array, Duration, Number, Option, Record, Schema, Struct, pipe} from 'effect'
+import type {HashSet} from 'effect'
 
 import {AppName, CountedOperation, OperationKey, Runtime} from './contract.ts'
 
@@ -9,6 +10,7 @@ export type RunColumns = typeof RunColumns.Type
 // oxlint-disable-next-line @deslop/lint/schema-class -- A SQL row the run arithmetic reads in place.
 export const RunColumns = Schema.Struct({
 	app: AppName,
+	at: Schema.Int,
 	duration: Column,
 	failed: Column,
 	id: Column,
@@ -17,6 +19,21 @@ export const RunColumns = Schema.Struct({
 	runtime: Runtime,
 	start: Column
 })
+
+// How often an app ran in one quarter of an hour, counted from 1970.
+export class QuarterRuns extends Schema.Class<QuarterRuns, {readonly brand: unique symbol}>('scope/QuarterRuns')({
+	app: AppName,
+	quarter: Schema.Int,
+	runs: Schema.Int
+}) {}
+
+// The last week by quarters of an hour, up to the one under way, and those Scope was there to hear in.
+export type Week = {
+	readonly from: number
+	readonly heard: HashSet.HashSet<number>
+	readonly last: number
+	readonly runs: readonly QuarterRuns[]
+}
 
 // Which runs a read counts: those started since `cutoff` whose root has arrived, or whose export has had its minute to.
 export type Settled = {readonly cutoff: number; readonly settledBefore: number}
@@ -34,18 +51,10 @@ function isNewer(run: Run, than: Run) {
 }
 
 // What every operation of a range did in its settled runs.
-export function talliesOf(slots: readonly (readonly RunColumns[])[], settled: Settled) {
-	const byOperation = MutableHashMap.empty<string, Array.NonEmptyReadonlyArray<RunColumns>>()
-	for (const slot of slots) {
-		for (const columns of slot) {
-			MutableHashMap.modifyAt(byOperation, OperationKey.id(columns), held =>
-				Option.some(Option.match(held, {onNone: () => Array.of(columns), onSome: Array.append(columns)}))
-			)
-		}
-	}
+export function talliesOf(runs: readonly RunColumns[], settled: Settled) {
 	return pipe(
-		MutableHashMap.values(byOperation),
-		Array.fromIterable,
+		Array.groupBy(runs, OperationKey.id),
+		Record.values,
 		Array.map(columns => {
 			const durations = new Float64Array(Number.sumAll(Array.map(columns, found => found.start.length)))
 			const seen = {count: 0, failures: 0, newestFailure: Option.none<Run>(), slowest: Option.none<Run>(), totalMs: 0}
@@ -86,10 +95,10 @@ export type Use = {
 
 export type SlotUse = Use & {readonly at: number}
 
-// What each operation did over these slots.
-export function usesOf(slots: readonly (readonly RunColumns[])[], settled: Settled) {
+// What each operation did in these runs.
+export function usesOf(runs: readonly RunColumns[], settled: Settled) {
 	return Array.map(
-		talliesOf(slots, settled),
+		talliesOf(runs, settled),
 		found =>
 			({
 				key: found.key,
@@ -99,13 +108,10 @@ export function usesOf(slots: readonly (readonly RunColumns[])[], settled: Settl
 	)
 }
 
-// An operation over the whole range beside what it usually takes, with its newest failed run and its slowest.
-export function countedRuns(
-	key: OperationKey,
-	tally: ReturnType<typeof talliesOf>[number]['tally'],
-	usualMs: Option.Option<Duration.Duration>
-) {
+// An operation over the whole range, with its newest failed run and its slowest.
+export function countedRuns(key: OperationKey, tally: ReturnType<typeof talliesOf>[number]['tally']) {
 	return {
+		key,
 		newestFailure: tally.newestFailure,
 		operation: CountedOperation.make({
 			...Struct.pick(key, ['app', 'name', 'runtime']),
@@ -114,7 +120,7 @@ export function countedRuns(
 			p50Ms: Duration.millis(rankOf(tally.durations, 50)),
 			p95Ms: Duration.millis(rankOf(tally.durations, 95)),
 			totalMs: Duration.millis(tally.totalMs),
-			usualMs
+			usualMs: Option.none()
 		}),
 		slowest: tally.slowest
 	}
