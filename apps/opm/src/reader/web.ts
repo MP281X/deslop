@@ -241,11 +241,13 @@ function navigation(node: HTMLElement, slot: Element, moves: StripMoves) {
 			)
 			const next = step > 0 ? current.nextElementSibling : current.previousElementSibling
 			if (Predicate.isNull(next)) return
+			const chapter = slot.getAttribute('data-of')
+			// Another chapter is entered before its pages turn on, or a quick run of keys would pass them unseen.
+			if (Array.every([current, next], place => place.getAttribute('data-of') !== chapter)) return
 			MutableRef.set(moves.requested, Option.some(next))
 			slideTo(next)
 			// Within its chapter a page counts from the key on, so leaving while the strip still moves keeps it. Entering another one can bring its earlier pages in between, which would cut the slide, so that counts once it rests.
 			const page = Option.getOrUndefined(pageAt(next))
-			const chapter = slot.getAttribute('data-of')
 			if (
 				Predicate.isNotUndefined(page) &&
 				Array.every([current, next], place => place.getAttribute('data-of') === chapter)

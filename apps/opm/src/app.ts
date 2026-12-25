@@ -81,7 +81,8 @@ function chooseSection($: Step, id: SectionId) {
 				OpmRoute,
 				route,
 				{chapter: Option.none(), section: id === 'chapters' ? Option.none() : Option.some(id), series: Option.none()},
-				SCROLL
+				// The browser's Back goes to the section before.
+				{history: $.model.native ? 'replace' : 'push', scroll: false}
 			)
 		)
 	)
