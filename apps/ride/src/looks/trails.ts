@@ -1,0 +1,108 @@
+// A long exposure. The night stands open: stars have drawn their circles, lines of light run over the hills, and whoever rides leaves the way they came burning in the air.
+import {makeLook} from './look.ts'
+import {Ribbons} from './ribbons.ts'
+
+import {VariantId} from '#room/contract.ts'
+
+export const trails = makeLook({
+	back: [0.05, 0.05, 0.15],
+	grass: {tall: 0.95, wide: 0.7},
+	id: VariantId.make('trails'),
+	isClear: true,
+	lines: {giant: 0.07, rider: 0.02},
+	name: 'Long exposure',
+	// way: a line's colour, by how steep the land is there: it burns gold where one falls and cools to blue where one climbs.
+	// lines: how much of a line of light lies here, how much of its glow, and which line it is.
+	// lamps: what the riders' own lights throw on the land.
+	// stars: arcs of one length round the pole, a ring each, n rings from the pole to the far side.
+	own: `
+const vec3 POLE = vec3(0.225, 0.581, -0.782);
+vec3 way(float slope) {
+	vec3 up = mix(vec3(1.0, 0.16, 0.42), vec3(0.62, 0.20, 1.0), smoothstep(-0.02, 0.22, slope));
+	up = mix(up, vec3(0.12, 0.50, 1.0), smoothstep(0.18, 0.55, slope));
+	return mix(up, mix(vec3(1.0, 0.50, 0.12), vec3(1.0, 0.88, 0.52), smoothstep(-0.12, -0.6, slope)), smoothstep(0.0, -0.10, slope));
+}
+vec3 lines(vec2 p, float d) {
+	float g = (p.x + sin(p.y * TURN * 5.0) * 1.6) / 1.6, i = floor(g), r = h1(i), a = max(fwidth(g), 0.01), f = abs(fract(g) - 0.5 + (r - 0.5) * 0.5), w = 0.04 + 0.07 * r * r + d * 0.0007;
+	float on = step(0.16, h1(i + 0.5)), k = 1.0 - smoothstep(w, w + a, f);
+	return vec3(k * on, on * (0.35 + 0.65 * r) * exp(-f * 5.0), r);
+}
+vec3 lamps(vec2 p) {
+	vec3 c = vec3(0.0);
+	for (int i = 0; i < 4; i++) {
+		vec2 q = p - riders[i].xz;
+		q.y *= q.y < 0.0 ? 0.25 : 0.8;
+		c += crew[i].rgb * exp(-length(q) * 0.42 - max(riders[i].y, 0.0) * 0.10);
+	}
+	return c;
+}
+vec3 stars(float away, float round, float n, float seed) {
+	float g = away * n, i = floor(g), r = h1(i + seed), part = floor(2.0 + r * 3.0), u = round * part + h1(i + seed + 0.3) * 7.0, s = h1(i * 3.0 + floor(mod(u, part)) + seed + 0.7), a = n / tm.w;
+	float w = 0.03 + 0.10 * s * s * s, arc = 0.13 * part, t = fract(u) / arc;
+	float k = (1.0 - smoothstep(w, w + a, abs(fract(g) - 0.5 + (r - 0.5) * 0.4))) * step(t, 1.0) * smoothstep(0.0, 0.08, t) * smoothstep(1.0, 0.92, t);
+	vec3 c = s > 0.8 ? vec3(1.0, 0.62, 0.36) : s > 0.55 ? vec3(0.55, 0.75, 1.0) : s > 0.3 ? vec3(1.0, 0.93, 0.78) : vec3(0.55, 0.95, 0.90);
+	return c * k * step(0.25, s) * (0.25 + 0.75 * s * s);
+}
+`,
+	sun: [-0.3, 0.6, -0.8],
+	*things(stage) {
+		yield false
+		return [
+			new Ribbons(stage, {
+				dot: `float a = (1.0 - u) * smoothstep(0.003, 0.02, u) * smoothstep(2.0, 14.0, d), g = x * 3.5 + sin(u * 26.0 + float(who) * 2.0) * 0.35 + sin(u * 61.0) * 0.12;
+	vec3 c = mix(crew[who].rgb, vec3(1.0, 0.72, 0.30), crew[who].w * 0.45);
+	o = vec4((c * (0.22 + smoothstep(0.22, 0.38, abs(fract(g) - 0.5)) * (0.6 + 0.6 * h1(floor(g) + float(who) * 7.0))) + vec3(1.0, 0.95, 0.85) * step(abs(x + sin(u * 26.0) * 0.08), 0.10) * 0.8) * a, 0.0);`,
+				seconds: 3,
+				wide: 0.42
+			})
+		]
+	},
+	words: {
+		blade: `
+	float t = b.a.y;
+	vec3 k = lines(b.p, b.d), c = way(b.l.z);
+	c = c * mix(b.r.w > 0.7 ? 0.85 : 0.34, 1.1, step(0.4, k.x)) + lamps(b.p) * 0.6;
+	c = mix(vec3(0.05, 0.04, 0.14), c, t * t);
+	return mix(c, vec3(1.0, 0.8, 0.5), step(0.35, wave(b.foot, 75.0, 16.0)) * t);`,
+		cloth: `
+	vec3 c = burn(s, vec3(1.0, 0.8, 0.4), vec3(1.0, 0.97, 0.85));
+	return vec4(mix(c * 0.78, c * 1.12, step(0.18, abs(fract(s.across * 4.0) - 0.5))), 0.8);`,
+		edge: 'return b.kind == RIDER ? crew[b.who].rgb * 1.1 + 0.15 : mix(vec3(0.35, 0.50, 1.0), vec3(1.0, 0.42, 0.25), b.hot);',
+		figure: `
+	float r = bristle(b.v, b.kind == RIDER ? 1.0 : 0.42), k = dot(b.n, SUN) + r, s = dot(b.n, normalize(eye.xyz - b.w)) + r;
+	if (isHeart(b)) return vec4(mix(vec3(0.50, 0.05, 0.14), mix(vec3(1.0, 0.25, 0.15), vec3(1.0, 0.9, 0.6), crisp(0.6, s)), b.hot), 0.85 * b.hot + 0.1);
+	if (b.kind == RIDER) {
+		vec3 q = mix(b.c * 0.68 + vec3(0.03, 0.02, 0.09), b.c, crisp(-0.05, k));
+		return vec4(mix(q, mix(b.c, crew[b.who].rgb, 0.35) + 0.12, crisp(0.55, k)), 0.0);
+	}
+	vec3 v = b.v * b.size;
+	float y = v.y * 0.8 + sin(v.x * 0.9 + v.z * 0.6) * 0.35, a = max(fwidth(y), 0.02), f = abs(fract(y) - 0.5), pale = smoothstep(0.55, 0.75, luma(b.c)), l = (1.0 - smoothstep(0.07, 0.07 + a, f)) * (1.0 - smoothstep(0.35, 0.8, a));
+	vec3 q = mix(vec3(0.06, 0.06, 0.17), b.c * 0.42 + vec3(0.03, 0.03, 0.14), crisp(-0.05, k));
+	float near = min(distance(hearts[0].xyz, b.w), distance(hearts[1].xyz, b.w));
+	vec3 c = mix(vec3(0.70, 0.24, 1.0), vec3(0.20, 0.50, 1.0), h1(floor(y)));
+	if (b.kind == GIANT) c = mix(vec3(1.0, 0.48, 0.16), vec3(0.95, 0.20, 0.62), smoothstep(4.0, 14.0, near + sin(floor(y) * 2.4)));
+	if (b.kind == TREE && b.part == 1) c = vec3(0.16, 0.78, 0.60);
+	q = mix(q, mix(vec3(0.22, 0.24, 0.62), vec3(0.76, 0.80, 1.0), crisp(0.0, k)), pale);
+	q = mix(q + c * exp(-f * 7.0) * 0.16, c * (0.6 + 0.4 * crisp(0.0, k)), l * (1.0 - pale));
+	q = burst(b, warm(b, q), vec3(0.34, 0.10, 0.46), vec3(1.0, 0.40, 0.50));
+	return vec4(q, 0.0);`,
+		ground: `
+	vec3 k = lines(g.p, g.d), c = way(g.l.z + (k.z - 0.5) * 0.16), night = vec3(0.034, 0.036, 0.105) + vec3(0.02, 0.025, 0.07) * laid(g.p).x;
+	night += c * k.y * 0.22 + lamps(g.p) * 0.35;
+	c = mix(night, c * (0.55 + 0.6 * k.z), k.x);
+	c += vec3(0.6, 0.65, 1.0) * rush(g.p, g.d) * 0.5;
+	return mix(c, vec3(1.0, 0.7, 0.35), step(0.5, wave(g.w, 75.0, 14.0) + k.x * 0.3) * 0.9);`,
+		haze: 'return mix(c, vec3(0.10, 0.08, 0.26), 1.0 - exp(-max(0.0, d - 60.0) * 0.0030));',
+		sky: `
+	vec3 x = normalize(cross(POLE, vec3(0.0, 1.0, 0.0))), y = cross(x, POLE);
+	float away = acos(clamp(dot(r, POLE), -1.0, 1.0)), round = atan(dot(r, y), dot(r, x)) / 6.2832 + 0.5;
+	vec3 c = mix(vec3(0.17, 0.10, 0.34), vec3(0.045, 0.042, 0.14), smoothstep(0.0, 0.5, r.y));
+	return c + stars(away, round, 34.0, 1.0) + stars(away, round, 61.0, 5.0) * 0.7;`,
+		speck: `
+	vec3 c = s.made == EARTH ? mix(vec3(1.0, 0.30, 0.45), vec3(1.0, 0.75, 0.30), s.seed) : s.made == WIND ? vec3(0.45, 0.55, 0.75) : s.c;
+	return vec4(c, 0.0);`,
+		spot: `
+	float r = length(q);
+	return vec4(crew[who].rgb * (0.16 + 0.8 * crisp(0.74, r) * (1.0 - crisp(0.86, r))), 0.25);`
+	}
+})
