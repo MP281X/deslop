@@ -12,7 +12,7 @@ export const Tone = Schema.Literals(['healthy', 'warning', 'error', 'progress'])
 export const APP_TINTS = {
 	deploy: {dark: '#8fd694', light: '#1f7334'},
 	gateway: {dark: '#ff86a8', light: '#b82e5c'},
-	opm: {dark: '#ffd21f', light: '#806200'},
+	opm: {dark: '#ffd21f', light: '#6d6b00'},
 	scope: {dark: '#6fe3e0', light: '#0f7673'},
 	stash: {dark: '#efe6d3', light: '#665b48'},
 	trips: {dark: '#ff9a5c', light: '#a84810'}
