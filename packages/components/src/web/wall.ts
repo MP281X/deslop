@@ -82,6 +82,11 @@ function daySteps(hours: readonly Hour[]) {
 	}))
 }
 
+// What happened in some hours, each under its own.
+function labelsOf(hours: readonly Hour[]) {
+	return Array.flatMap(hours, (hour, at) => Option.toArray(Option.map(hour.label, label => ({at, label}))))
+}
+
 // One of its numbers over the range asked for, in the colour of what is wrong since that began.
 function rangeSteps(tile: Tile, timeline: Timeline, steps: readonly Option.Option<number>[]) {
 	return Array.map(steps, (step, at) => ({
@@ -283,15 +288,16 @@ function openedParts<M>(h: Html.H<M>, tile: Tile, screen: Option.Option<WallScre
 					marks: timeline.marks,
 					steps: rangeSteps(tile, timeline, found.steps),
 					to: endIn(timeline, timeline.to),
-					trailing: peakText(found.peak)
+					trailing: Array.join([...Option.toArray(found.now), peakText(found.peak)], ' · ')
 				})
 			)
 		),
 		Array.isReadonlyArrayNonEmpty(tile.hours) &&
+			!Array.some(tile.measures, measure => Tile.counts(tile, measure)) &&
 			chart(h, {
 				from: '24 h ago',
 				label: Option.match(tile.counted, {onNone: Function.constant('Last 24 hours'), onSome: Struct.get('label')}),
-				marks: Array.flatMap(tile.hours, (hour, at) => Option.toArray(Option.map(hour.label, label => ({at, label})))),
+				marks: labelsOf(tile.hours),
 				steps: daySteps(tile.hours),
 				to: 'Now',
 				trailing: pipe(tile.counted, Option.flatMap(Struct.get('peak')), Option.map(peakText), Option.getOrUndefined)
@@ -301,14 +307,27 @@ function openedParts<M>(h: Html.H<M>, tile: Tile, screen: Option.Option<WallScre
 			chart(h, {
 				from: Option.getOrElse(measure.from, Function.constant('24 h ago')),
 				label: measure.words,
-				marks: [],
+				marks: labelsOf(measure.hours),
 				steps: Option.isNone(measure.from)
 					? daySteps(measure.hours)
 					: Array.map(measure.hours, day => ({
 							reach: Option.some(Number.max(Hour.reach(day), 0.03 * Number.min(1, day.much)))
 						})),
 				to: Option.isNone(measure.from) ? 'Now' : 'Today',
-				trailing: measure.figure
+				trailing: Array.join(
+					[
+						measure.figure,
+						...Option.toArray(
+							pipe(
+								tile.counted,
+								Option.filter(() => Tile.counts(tile, measure)),
+								Option.flatMap(Struct.get('peak')),
+								Option.map(peakText)
+							)
+						)
+					],
+					' · '
+				)
 			})
 		),
 		Array.isReadonlyArrayNonEmpty(tile.parts) &&
@@ -316,9 +335,10 @@ function openedParts<M>(h: Html.H<M>, tile: Tile, screen: Option.Option<WallScre
 				.key('shares')
 				.class('ui-shares')
 				.children(
-					...Array.map(tile.parts, part =>
+					...Array.map(tile.parts, (part, at) =>
 						h.li
-							.key(part.name)
+							// Two of them can share a name.
+							.key(`${at}`)
 							.style({...ink(partColor(part)), '--share': `${part.share}`})
 							.children(
 								...Option.toArray(Option.map(part.mark, mark => TileIcon(h, mark))),
