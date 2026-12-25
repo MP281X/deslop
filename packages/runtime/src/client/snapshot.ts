@@ -84,13 +84,16 @@ export function deviceSnapshots(host: SnapshotHostOptions) {
 	)
 	return {
 		clear,
-		// Whether the copy here is of someone the tailnet let in, who has no session to end.
-		fromTailnet: Effect.gen(function* () {
+		// Whether something is kept here, and under whose key; one that names nobody may be anyone's.
+		kept: Effect.gen(function* () {
 			const epoch = yield* storage.read('epoch')
 			const copy = Option.flatMap(yield* storage.read('copy'), Schema.decodeOption(Kept))
-			return Option.exists(
-				Option.all({copy, epoch}),
-				found => Binding.belongsTo(found.copy.key, host, found.epoch) && !found.copy.key.signOut
+			return Option.map(epoch, stamp =>
+				pipe(
+					copy,
+					Option.map(Struct.get('key')),
+					Option.filter(key => Binding.belongsTo(key, host, stamp))
+				)
 			)
 		}),
 		snapshot: <A>(schema: Schema.Codec<A, unknown>) => {
@@ -126,14 +129,12 @@ export function deviceSnapshots(host: SnapshotHostOptions) {
 						version: 1
 					})
 					const text = yield* Schema.encodeEffect(Text)({key, value})
-					if (String.length(text) > LIMIT) {
-						// A newer list may have withdrawn items. Retire only the view, never its independently kept files.
-						yield* storage.remove('copy')
-						return yield* SnapshotError.make({cause: 'The offline view is too large'})
-					}
+					const fits = String.length(text) <= LIMIT
 					if (Predicate.isUndefined(epoch)) yield* storage.write('epoch', stamp)
 					if (!Option.contains(yield* storage.read('epoch'), stamp)) return false
-					yield* storage.write('copy', text)
+					// A newer list may have withdrawn items. Retire only the view, never its independently kept files, which stay under their owner's key.
+					yield* storage.write('copy', yield* fits ? Effect.succeed(text) : Schema.encodeEffect(Kept)({key}))
+					if (!fits) return yield* SnapshotError.make({cause: 'The offline view is too large'})
 					return true
 				})
 			}

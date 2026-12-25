@@ -83,15 +83,17 @@ export function accountLifecycle(host: AccountHost, registry: AtomRegistry.AtomR
 
 	const approve = Effect.fnUntraced(function* (answer: Account, kept: Option.Option<Account>, timing: FirstValue) {
 		const replaces = Option.exists(kept, old => old.id !== answer.id || old.signOut !== answer.signOut)
-		const differentCopy = Option.exists(MutableRef.get(state.copiedFrom), owner => owner !== answer.id)
+		const others = yield* Effect.option(state.holdsOthers(answer.id))
+		const differentCopy = Option.contains(others, true)
 		const admitted = Option.exists(AsyncResult.error(registry.get(state.currentAtom)), isDenied)
 		if (replaces || admitted || differentCopy) state.verify()
 		const expected = registry.get(state.credentialsAtom)
-		if (replaces || differentCopy) yield* state.clearCopy
+		const left = yield* replaces || differentCopy ? state.clearCopy : Effect.succeedNone
 		if (!state.isCurrent(expected)) return
 		Atom.batch(() => {
 			MutableRef.set(state.confirmed, Option.some(answer))
-			MutableRef.set(state.copiedFrom, Option.some(answer.id))
+			// A copy that could not be read or cleared is asked for its owner again.
+			if (Option.isSome(others) && Option.isNone(left)) MutableRef.set(state.copiedFrom, Option.some(answer.id))
 			registry.set(state.currentAtom, AsyncResult.success(answer))
 			registry.set(state.verifyingAtom, false)
 		})
@@ -173,7 +175,7 @@ export function accountLifecycle(host: AccountHost, registry: AtomRegistry.AtomR
 
 	// A refusal as this device takes it: one that leaves it what it saved is an outage. The account, asked too, says how all reads stand.
 	const taken = Effect.fnUntraced(function* (error: AuthError) {
-		if (!(yield* state.keeps)) return yield* error
+		if (!(yield* state.commits.withPermit(state.keeps))) return yield* error
 		recheck()
 		return yield* outsideTailnet
 	})
