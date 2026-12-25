@@ -1,4 +1,18 @@
-import {Array, ByteSize, Effect, Match, Option, Predicate, Record, Schema, String, Struct, pipe} from 'effect'
+import {
+	Array,
+	ByteSize,
+	Cache,
+	Effect,
+	Exit,
+	Match,
+	Option,
+	Predicate,
+	Record,
+	Schema,
+	String,
+	Struct,
+	pipe
+} from 'effect'
 import type {SchemaIssue} from 'effect'
 
 import {HttpIncomingMessage, HttpServerRequest, HttpServerResponse} from 'effect/http'
@@ -8,6 +22,7 @@ import {layerHttp} from '@deslop/runtime/server/http'
 import {CurrentUser} from '@deslop/runtime/shared/auth'
 import {answered} from '@deslop/runtime/shared/spans'
 
+import type {DocumentId} from './contract.ts'
 import {RidesError, RidesRpcs, IMAGE_BYTES, ImportId, Mode, RideId, TicketSource} from './contract.ts'
 import {BookingSource} from './import.ts'
 import {passBooking} from './pkpass.ts'
@@ -17,12 +32,21 @@ import {placeAndDay, titleOf} from './shared.ts'
 import {boardingPages} from '#tickets/render.ts'
 
 export const ridesHandlers = RidesRpcs.toLayer(
-	Effect.map(Rides, rides => ({
-		'rides.document': request => rides.document(request.id),
-		'rides.pages': request => Effect.flatMap(rides.document(request.id), boardingPages),
-		'rides.remove': request => rides.remove(request.id),
-		'rides.watch': () => rides.watch
-	}))
+	Effect.gen(function* () {
+		const rides = yield* Rides
+		// Drawn once a day, in memory only.
+		const pages = yield* Cache.makeWith((id: DocumentId) => Effect.flatMap(rides.document(id), boardingPages), {
+			capacity: 8,
+			timeToLive: drawn => (Exit.isSuccess(drawn) && Array.isReadonlyArrayNonEmpty(drawn.value) ? '1 day' : 0)
+		})
+		return {
+			'rides.document': request => rides.document(request.id),
+			// Read first, so one deleted since is gone here too.
+			'rides.pages': request => Effect.andThen(rides.document(request.id), Cache.get(pages, request.id)),
+			'rides.remove': request => rides.remove(request.id),
+			'rides.watch': () => rides.watch
+		}
+	})
 )
 
 function ticket(made: Effect.Effect<TicketSource, SchemaIssue.Issue>) {

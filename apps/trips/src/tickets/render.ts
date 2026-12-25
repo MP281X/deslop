@@ -5,11 +5,43 @@ import {ChildProcess, ChildProcessSpawner} from 'effect/process'
 import {TicketPage} from '#rides/contract.ts'
 import type {BookingDocument} from '#rides/contract.ts'
 
+// A photo as sharp as it was sent, in a third of its bytes.
+const photoPage = Effect.fnUntraced(function* (ticket: BookingDocument) {
+	const child = yield* ChildProcess.make(
+		'ffmpeg',
+		[
+			'-v',
+			'error',
+			'-protocol_whitelist',
+			'pipe',
+			'-f',
+			'jpeg_pipe',
+			'-i',
+			'pipe:0',
+			'-frames:v',
+			'1',
+			'-c:v',
+			'libwebp',
+			'-compression_level',
+			'2',
+			'-quality',
+			'90',
+			'-f',
+			'webp',
+			'pipe:1'
+		],
+		{forceKillAfter: '2 seconds', stderr: 'ignore', stdin: Stream.make(ticket.data)}
+	)
+	const image = yield* Stream.mkUint8Array(child.stdout)
+	return (yield* child.exitCode) === 0 ? [TicketPage.make({image, photo: true, text: ''})] : []
+})
+
 // Browsers without PDF support can show the boarding pages using the host's
 // Poppler tools. Never log ticket contents or persist the rendered copies.
 // The original is always available, including for a long or locked document.
 export const boardingPages = Effect.fn('Trips.boardingPages')(
 	function* (ticket: BookingDocument) {
+		if (ticket.mime === 'image/jpeg') return yield* photoPage(ticket)
 		if (ticket.mime !== 'application/pdf') return []
 		const fs = yield* FileSystem.FileSystem
 		const path = yield* Path.Path
@@ -49,7 +81,7 @@ export const boardingPages = Effect.fn('Trips.boardingPages')(
 			Effect.forEach(
 				(file, index) =>
 					Effect.map(fs.readFile(path.join(directory, file)), image =>
-						TicketPage.make({image, text: printed[index] ?? ''})
+						TicketPage.make({image, photo: false, text: printed[index] ?? ''})
 					),
 				{concurrency: 1}
 			)
