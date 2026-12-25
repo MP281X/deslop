@@ -16,9 +16,6 @@ import {PrintedCv} from '#cv/view.ts'
 import {ProfileScreen} from '#profile/shared.ts'
 import {ReadingSections} from '#profile/view.ts'
 
-// Italian law asks a VAT holder's website to show the number on its home page.
-const LEGAL_YEAR = DateTime.getPartUtc(DateTime.nowUnsafe(), 'year')
-
 // Position the arrow in the input event itself. Until a pointer arrives the browser keeps its native cursor.
 const Pointer = Mount.make('Portfolio/Pointer', {}, (cursor: HTMLElement) =>
 	Effect.as(
@@ -146,11 +143,13 @@ function arrow<M>(h: WebHost<M>) {
 
 // The page's foot: the legal line at its start, where it never moves, and who is looking at its end once the room answers: the count, which opens the list of their names, the owner never among them. It keeps the open list independent of the animation clock.
 function Footer<M>(h: WebHost<M>, color: PresenceModel['color'], roster: PresenceModel['roster']) {
+	const year = DateTime.getPartUtc(DateTime.nowUnsafe(), 'year')
 	return h.footer.children(
 		h.div.children(
+			// Italian law asks a VAT holder's website to show the number on its home page.
 			h.span
 				.class('portfolio-legal')
-				.children(`© ${LEGAL_YEAR}`, h.span.children(` ${ProfileScreen.name}`), ` · VAT ${ProfileScreen.profile.vat}`),
+				.children(`© ${year}`, h.span.children(` ${ProfileScreen.name}`), ` · VAT ${ProfileScreen.profile.vat}`),
 			AsyncResult.isSuccess(roster) &&
 				h.div
 					.class('portfolio-presence')

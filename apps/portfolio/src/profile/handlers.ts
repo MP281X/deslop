@@ -12,22 +12,26 @@ import {ProfilePage} from '#presence/view.ts'
 // The root as the build writes it, before a page is drawn in it.
 const EMPTY_ROOT = '<div id="root" class="portfolio-shell"></div>'
 
-// A page drawn once as the server starts, into the document the build made for it, so it reads and prints before any script arrives; the browser then takes it over in place.
+// A page drawn at most once an hour, so its year stays true, into the document the build made for it, so it reads and prints before any script arrives; the browser then takes it over in place.
 const servedPage = Effect.fnUntraced(function* (
 	paths: readonly [`/${string}`, ...`/${string}`[]],
 	file: string,
 	drawing: Effect.Effect<{html: string; state: string}>
 ) {
-	const page = yield* drawing
 	const template = yield* (yield* FileSystem.FileSystem).readFileString(
 		(yield* Path.Path).join(import.meta.dirname, 'client', file)
 	)
-	const drawn = `<div id="root" class="portfolio-shell">${page.html}</div><script type="application/json" id="portfolio-state" data-path="${paths[0]}">${page.state}</script>`
-	const response = HttpServerResponse.text(pipe(template, String.split(EMPTY_ROOT), Array.join(drawn)), {
-		contentType: 'text/html; charset=utf-8',
-		headers: {'cache-control': 'no-cache'}
-	})
-	return Array.map(paths, path => route.public('GET', path, Effect.succeed(response)))
+	const response = yield* drawing.pipe(
+		Effect.map(page => {
+			const drawn = `<div id="root" class="portfolio-shell">${page.html}</div><script type="application/json" id="portfolio-state" data-path="${paths[0]}">${page.state}</script>`
+			return HttpServerResponse.text(pipe(template, String.split(EMPTY_ROOT), Array.join(drawn)), {
+				contentType: 'text/html; charset=utf-8',
+				headers: {'cache-control': 'no-cache'}
+			})
+		}),
+		Effect.cachedWithTTL('1 hour')
+	)
+	return Array.map(paths, path => route.public('GET', path, response))
 })
 
 // Nothing moves on the server: the browser brings the page's own readings.
@@ -40,12 +44,7 @@ export const pages = layerHttp(
 					['/', '/index.html'],
 					'index.html',
 					drawPublicWeb(elements =>
-						ProfilePage(elements, {
-							commits: [],
-							motion: Stream.empty,
-							pointer: Stream.empty,
-							viewport: () => ({height: 0, width: 0})
-						})
+						ProfilePage(elements, {commits: [], motion: Stream.empty, pointer: Stream.empty, viewport: Stream.empty})
 					)
 				),
 				servedPage(

@@ -149,7 +149,7 @@ export type PresenceHost = {
 	readonly commits: typeof Commits.Type
 	readonly motion: Stream.Stream<boolean>
 	readonly pointer: Stream.Stream<Option.Option<typeof MoveVisitor.Encoded>>
-	readonly viewport: () => typeof Viewport.Encoded
+	readonly viewport: Stream.Stream<typeof Viewport.Encoded>
 }
 
 export function initialPresence(): PresenceModel {
@@ -184,6 +184,17 @@ export function drawings(motion: Stream.Stream<boolean>, frames: Stream.Stream<R
 	)
 }
 
+// When to draw: 20 times a second from a change until its trail has faded, a second later, and never while nothing changes.
+export function drawingTimes(changes: Stream.Stream<unknown>) {
+	return changes.pipe(
+		// A change while drawing goes on keeps it going for another round.
+		Stream.buffer({capacity: 1, strategy: 'sliding'}),
+		// The round ends between two draws, so the next one starts at a later time than the last draw.
+		Stream.flatMap(() => Stream.interruptWhen(Stream.tick('50 millis'), Effect.sleep('1075 millis'))),
+		Stream.mapEffect(() => Effect.map(DateTime.now, DateTime.toEpochMillis))
+	)
+}
+
 export function presenceSubscriptions(host: PresenceHost) {
 	return [
 		Subscription.make(
@@ -211,18 +222,21 @@ export function presenceSubscriptions(host: PresenceHost) {
 							Stream.map(
 								drawings(
 									host.motion,
-									Stream.tick('50 millis').pipe(
-										Stream.mapEffect(() => DateTime.now),
-										Stream.map(now => {
-											const room = registry.get(sceneAtom)
-											return frame(
-												AsyncResult.isSuccess(room) ? Option.some(room.value) : Option.none(),
-												registry.get(contactAtom),
-												registry.get(ownColorAtom),
-												DateTime.toEpochMillis(now),
-												Viewport.make(host.viewport())
-											)
-										})
+									Stream.switchMap(host.viewport, viewport =>
+										AtomRegistry.toStream(registry, sceneAtom).pipe(
+											Stream.merge(AtomRegistry.toStream(registry, contactAtom)),
+											drawingTimes,
+											Stream.map(at => {
+												const room = registry.get(sceneAtom)
+												return frame(
+													AsyncResult.isSuccess(room) ? Option.some(room.value) : Option.none(),
+													registry.get(contactAtom),
+													registry.get(ownColorAtom),
+													at,
+													Viewport.make(viewport)
+												)
+											})
+										)
 									)
 								),
 								scene => PresenceMessage.SceneChanged({scene})

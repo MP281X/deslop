@@ -74,6 +74,8 @@ const pointerPositions = hovers.pipe(
 	Stream.merge(Stream.map(pointerEnds, () => Option.none()))
 )
 
+const viewport = Stream.fromEventListener(window, 'resize').pipe(Stream.prepend([undefined]), Stream.map(readViewport))
+
 const motion = Stream.suspend(() => {
 	const reduced = matchMedia('(prefers-reduced-motion: reduce)')
 	return Stream.fromEventListener(document, 'visibilitychange').pipe(
@@ -175,7 +177,7 @@ function pageIn(root: HTMLElement, route: PortfolioRoute, state: Option.Option<R
 		profile => {
 			if (!MutableRef.getAndSet(telemetryAdded, true)) addPageTelemetry('@deslop/portfolio')
 			return showPublicWeb(
-				elements => profile.ProfilePage(elements, {commits, motion, pointer: pointerPositions, viewport: readViewport}),
+				elements => profile.ProfilePage(elements, {commits, motion, pointer: pointerPositions, viewport}),
 				root,
 				state
 			)

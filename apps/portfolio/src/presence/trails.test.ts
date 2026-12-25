@@ -1,10 +1,12 @@
 import {assert, it} from '@effect/vitest'
 
-import {Array, Effect, Option, Queue, Stream, Struct, SubscriptionRef, pipe} from 'effect'
+import {Array, Effect, Option, Queue, Ref, Stream, Struct, SubscriptionRef, pipe} from 'effect'
+
+import {TestClock} from 'effect/testing'
 
 import type {Page} from './contract.ts'
 import {MoveVisitor, Scene, Visitor, VisitorId} from './contract.ts'
-import {drawings} from './screen.ts'
+import {drawingTimes, drawings} from './screen.ts'
 import {Viewport, appendTrails, frame, trailCells} from './shared.ts'
 
 const START = {color: '#da702c', id: 'a', x: 0, y: 0}
@@ -95,5 +97,27 @@ it.effect(
 		yield* SubscriptionRef.set(clock, {at: 1200, x: 0.9})
 		yield* SubscriptionRef.set(motion, true)
 		assert.deepStrictEqual(yield* Queue.take(drawn), Option.some(1))
+	})
+)
+
+it.effect(
+	'draws until a second after the last change, and never while nothing changes',
+	Effect.fnUntraced(function* () {
+		const changes = yield* SubscriptionRef.make(0)
+		const last = yield* Ref.make(0)
+		yield* SubscriptionRef.changes(changes).pipe(
+			drawingTimes,
+			Stream.runForEach(at => Ref.set(last, at)),
+			Effect.forkScoped({startImmediately: true})
+		)
+		// The clock steps finer than the draws, as a page's does.
+		const second = Effect.repeat(TestClock.adjust('25 millis'), {times: 39})
+		yield* second
+		yield* SubscriptionRef.set(changes, 1)
+		yield* Effect.repeat(second, {times: 4})
+		const rested = yield* Ref.get(last)
+		assert.isAtLeast(rested, 2000)
+		yield* Effect.repeat(second, {times: 4})
+		assert.strictEqual(yield* Ref.get(last), rested)
 	})
 )
