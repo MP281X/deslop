@@ -577,6 +577,22 @@ function samplePerson(keys: readonly Keyframe<PersonPose>[], t: number) {
 	)
 }
 
+function wishAir(p: PosedPerson) {
+	if (p.hop > 0) return HOP
+	return {
+		...AIR,
+		a: Tuple.make(0.3, 0.3 + p.vy * 0.02, -0.16),
+		le: 0.12 + clamp(p.vy * 0.03, -0.2, 0.25)
+	} satisfies PersonPose
+}
+
+function wishFallen(p: PosedPerson) {
+	if (p.s === 'hurt') return Option.some(blendPerson(HURT, GUARD, smooth(0.25, 0.5, p.t)))
+	if (p.s === 'down') return Option.some(blendPerson(HURT, DOWN, smooth(0, 0.3, p.t)))
+	if (p.s === 'rise') return Option.some(blendPerson(DOWN, GUARD, smooth(0.05, 0.4, p.t)))
+	return p.ground ? Option.none<PersonPose>() : Option.some(wishAir(p))
+}
+
 function wishPerson(p: PosedPerson) {
 	if (p.s === 'move') {
 		return Option.some(samplePerson(SW[Option.getOrElse(p.k, Function.constant('l1'))] ?? SW['l1'] ?? [], p.t))
@@ -588,21 +604,7 @@ function wishPerson(p: PosedPerson) {
 	if (p.s === 'brace') return Option.some(BRACE)
 	if (p.s === 'dodge') return Option.some(p.back ? BACK : blendPerson(DODGE, GUARD, smooth(0.26, 0.42, p.t)))
 	if (p.s === 'rope') return Option.some(ROPE)
-	if (p.s === 'hurt') return Option.some(blendPerson(HURT, GUARD, smooth(0.25, 0.5, p.t)))
-	if (p.s === 'down') return Option.some(blendPerson(HURT, DOWN, smooth(0, 0.3, p.t)))
-	if (p.s === 'rise') return Option.some(blendPerson(DOWN, GUARD, smooth(0.05, 0.4, p.t)))
-	if (!p.ground) {
-		return Option.some(
-			p.hop > 0
-				? HOP
-				: ({
-						...AIR,
-						a: Tuple.make(0.3, 0.3 + p.vy * 0.02, -0.16),
-						le: 0.12 + clamp(p.vy * 0.03, -0.2, 0.25)
-					} satisfies PersonPose)
-		)
-	}
-	return Option.none<PersonPose>()
+	return wishFallen(p)
 }
 
 function runCyclePose(
@@ -683,15 +685,18 @@ export function posePerson(
 	return finalPose
 }
 
+// From a body's own ahead, up and right to the world's.
+function turned(ahead: Vec3, right: Vec3) {
+	return (v: Vec3) => add(add(mul(ahead, v[0]), [0, 1, 0], v[1]), right, v[2])
+}
+
 export function bonesPerson(p: PosedPerson, long = p.long): PersonBones {
 	const q = Option.getOrElse(p.pose, () => GUARD)
 	const f: Vec3 = [fx(p.yaw), 0, fz(p.yaw)]
 	const r: Vec3 = [rx(p.yaw), 0, rz(p.yaw)]
 	const u: Vec3 = [0, 1, 0]
 	const o: Vec3 = [p.x, p.y, p.z]
-	function D(v: Vec3) {
-		return add(add(mul(f, v[0]), u, v[1]), r, v[2])
-	}
+	const D = turned(f, r)
 	function L(v: Vec3) {
 		return add(o, D(v))
 	}
@@ -1101,6 +1106,10 @@ function wishBossWindup(
 	return shaken
 }
 
+function slideAt(blow: {readonly dur: number}, left: number) {
+	return -left < blow.dur ? SLIDEG : blendBoss(SLIDEG, SLIDEU, clamp((-left - blow.dur) / 0.2))
+}
+
 function wishBossBlow(b: PosedBoss, blow: {readonly dur: number; readonly tell: number}) {
 	const k = Option.getOrElse(b.k, Function.constant('slam'))
 	const u = (k === 'drop' && b.face === 2 ? UPS['crush'] : UPS[k]) ?? UPS['slam'] ?? [SLAMU]
@@ -1109,8 +1118,8 @@ function wishBossBlow(b: PosedBoss, blow: {readonly dur: number; readonly tell: 
 	if (left > 0) return wishBossWindup(b, blow, k, u, left)
 	const e = clamp(-left / blow.dur)
 	if (k === 'sweep') return e < 1 ? sweepAt(e) : sweepAt(1 + Number.min(0.05, (-left - blow.dur) * 0.1))
-	if (k === 'arm') return e < 1 ? armAt(e) : armAt(1)
-	if (k === 'slide') return -left < blow.dur ? SLIDEG : blendBoss(SLIDEG, SLIDEU, clamp((-left - blow.dur) / 0.2))
+	if (k === 'arm') return armAt(e)
+	if (k === 'slide') return slideAt(blow, left)
 	return blendBoss(u[1] ?? u0, u[2] ?? u0, easeOut(clamp(-left / (k === 'shove' ? 0.13 : 0.06))))
 }
 
@@ -1123,15 +1132,15 @@ function spentBasePose(b: PosedBoss, rest: BossPose) {
 	return UPS[l]?.[3] ?? rest
 }
 
+function wishBossKnee(b: PosedBoss) {
+	const isFin = b.how === 'fin'
+	const q = blendBoss(b.face === 2 ? T_REEL : REEL, b.face === 2 ? T_KNEEL : KNEEL, isFin ? 1 : smooth(0, 0.22, b.t))
+	return isFin ? {...q, hr: q.hr - 0.5, le: q.le + 0.3 * smooth(0, 0.12, b.t) * (1 - smooth(0.4, 0.8, b.t))} : q
+}
+
 function wishBossReel(b: PosedBoss) {
 	const two = b.face === 2
-	if (b.how === 'knee' || b.how === 'fin') {
-		const K2 = two ? T_KNEEL : KNEEL
-		const q = blendBoss(two ? T_REEL : REEL, K2, b.how === 'fin' ? 1 : smooth(0, 0.22, b.t))
-		return b.how === 'fin'
-			? {...q, hr: q.hr - 0.5, le: q.le + 0.3 * smooth(0, 0.12, b.t) * (1 - smooth(0.4, 0.8, b.t))}
-			: q
-	}
+	if (b.how === 'knee' || b.how === 'fin') return wishBossKnee(b)
 	const tug = Math.sin(b.t * 13) * 0.035
 	if (b.how === 'hand') {
 		const k = UPS['jab']?.[2] ?? JABD
@@ -1250,9 +1259,7 @@ export function bonesBoss(b: PosedBoss): BossBones {
 	)
 	const shift = b.flPart === 'door' ? 0.1 : 0.2
 	const o: Vec3 = [b.x + fx(b.fl) * b.flinch * shift, b.base + b.y, b.z + fz(b.fl) * b.flinch * shift]
-	function D(v: Vec3) {
-		return add(add(mul(f, v[0]), u, v[1]), r, v[2])
-	}
+	const D = turned(f, r)
 	function L(v: Vec3) {
 		return add(o, D(v))
 	}

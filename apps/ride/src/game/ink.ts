@@ -1,6 +1,8 @@
 // The marks of the hands: strokes of a brush, ink with a bone edge, so they read on dark, bright and grey ground.
 import {Array, Function, Number, Option, Predicate, Record, Schema, Tuple, pipe} from 'effect'
 
+import {Sheet} from './sheet.ts'
+
 import {clamp, hyp2, rng} from '#rules/math.ts'
 
 const BONE = '#f2ecdd'
@@ -402,7 +404,7 @@ function outline(line: readonly Edge[]) {
 	]
 }
 
-type PartOptions = {
+export type PartOptions = {
 	// Which part of the stroke is there, 0 to 1.
 	readonly from?: number
 	readonly ink?: string
@@ -415,29 +417,10 @@ export function rise(from: number, to: number, value: number) {
 	return t * t * (3 - 2 * t)
 }
 
-export class Ink {
-	w = 1
-	h = 1
-
-	private readonly cv: HTMLCanvasElement
-	private readonly ctx: Option.Option<CanvasRenderingContext2D>
+export class Ink extends Sheet {
 	private readonly marks = Record.map(MARKS, spines => Array.map(spines, (spine, i) => edges(spine, i * 7 + 3)))
 	private readonly letters = Record.map(LETTERS, spines => Array.map(spines, (spine, i) => edges(spine, i * 7 + 5)))
-	private d = 1
 	private isUsed = false
-
-	constructor(cv: HTMLCanvasElement) {
-		this.cv = cv
-		this.ctx = Option.fromNullishOr(cv.getContext('2d'))
-	}
-
-	size(w: number, h: number, d: number) {
-		this.w = w
-		this.h = h
-		this.d = d
-		this.cv.width = Number.round(w * d, 0)
-		this.cv.height = Number.round(h * d, 0)
-	}
 
 	private brush() {
 		Option.map(this.ctx, c => {
@@ -453,29 +436,39 @@ export class Ink {
 		this.isUsed = false
 	}
 
+	// The outline of the part of a mark that is there.
+	private trace(
+		c: CanvasRenderingContext2D,
+		mark: Mark,
+		part: PartOptions,
+		at: (x: number, y: number) => readonly [number, number]
+	) {
+		const strokes = this.marks[mark]
+		function reach(share: number, j: number) {
+			return Number.round(clamp(share * strokes.length - j) * 30, 0)
+		}
+		c.beginPath()
+		for (const j of Array.makeBy(strokes.length, Function.identity)) {
+			const a = reach(part.from ?? 0, j)
+			const b = reach(part.to ?? 1, j)
+			const round = b > a ? outline(pipe(strokes[j] ?? [], Array.take(Number.increment(b)), Array.drop(a))) : []
+			for (const p of round) {
+				c[p === round[0] ? 'moveTo' : 'lineTo'](...at(Number.decrement(p[0] / 128), Number.decrement(p[1] / 128)))
+			}
+			c.closePath()
+		}
+	}
+
 	// One mark: its middle, half sizes in points, how it is turned and how much of it is there.
 	put(mark: Mark, x: number, y: number, size: number | readonly [number, number], part: PartOptions = {}) {
-		const to = part.to ?? 1
-		const from = part.from ?? 0
-		if (to - from < 0.02) return
 		const [hx, hy] = Predicate.isNumber(size) ? Tuple.make(size, size) : size
-		const strokes = this.marks[mark]
 		const cos = Math.cos(part.turn ?? 0)
 		const sin = Math.sin(part.turn ?? 0)
 		const c = this.brush()
 		if (Predicate.isUndefined(c)) return
-		c.beginPath()
-		for (const j of Array.makeBy(strokes.length, Function.identity)) {
-			const a = Number.round(clamp(from * strokes.length - j) * 30, 0)
-			const b = Number.round(clamp(to * strokes.length - j) * 30, 0)
-			const round = b > a ? outline(pipe(strokes[j] ?? [], Array.take(Number.increment(b)), Array.drop(a))) : []
-			for (const p of round) {
-				const px = Number.decrement(p[0] / 128) * hx
-				const py = Number.decrement(p[1] / 128) * hy
-				c[p === round[0] ? 'moveTo' : 'lineTo'](x + px * cos - py * sin, y + px * sin + py * cos)
-			}
-			c.closePath()
-		}
+		this.trace(c, mark, part, (px, py) =>
+			Tuple.make(x + px * hx * cos - py * hy * sin, y + px * hx * sin + py * hy * cos)
+		)
 		c.lineJoin = 'round'
 		c.strokeStyle = INK
 		c.lineWidth = 7

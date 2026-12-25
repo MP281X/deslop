@@ -42,7 +42,7 @@ const PAD: readonly (readonly [number, Button])[] = [
 export type InputDevice = typeof InputDevice.Type
 const InputDevice = Schema.Literals(['keys', 'pad', 'touch'])
 
-type Button = typeof Button.Type
+export type Button = typeof Button.Type
 const Button = Schema.Literals(['dodge', 'hit', 'jump', 'lock'])
 
 // What a hand said: a button, its hold, or the way of a stroke.

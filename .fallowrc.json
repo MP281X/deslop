@@ -58,7 +58,7 @@
 					// Ride draws on a canvas instead of in views.
 					"apps/ride/src/looks/**",
 					"apps/ride/src/rig/**",
-					"apps/ride/src/game/{hud,input,play,pulse,screen,sound,still}.ts",
+					"apps/ride/src/game/{hands,hud,ink,input,play,pulse,screen,sheet,sound,still,zoom}.ts",
 					"apps/ride/src/menu/icons.ts",
 					"apps/ride/src/room/client.ts"
 				]

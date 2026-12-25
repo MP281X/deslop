@@ -305,25 +305,31 @@ export class Hands {
 		}
 		this.ink.say(THUMB_WORDS[lesson], home.x, home.y - (lesson === 'jump' || lesson === 'down' ? 100 : 62))
 		if (Array.some(this.input.touch.list, f => f.k !== 'stick')) return
-		if (lesson === 'jump') {
-			this.showStroke([home.x + 12, home.y + 74], [home.x - 8, home.y - 78], {from, p, to})
-		} else if (lesson === 'down') {
-			this.showStroke([home.x - 4, home.y - 74], [home.x + 8, home.y + 78], {from, p, to})
-		} else if (lesson === 'across') {
-			const side = Math.floor(this.shownFor / slow) % 2 === 1 ? -80 : 80
-			this.showStroke([home.x - side, home.y + 6], [home.x + side, home.y - 8], {from, p, to})
-		} else if (lesson === 'look') {
-			const x = home.x + Math.sin(p * Math.PI * 2) * 66
-			this.ink.trail([home.x - 84, home.y], [home.x + 84, home.y], 12)
-			this.ink.put('ring', x, home.y, 34, {turn: p * 6})
-			this.tip(x, home.y, {isDown: true})
+		const side = Math.floor(this.shownFor / slow) % 2 === 1 ? -80 : 80
+		const strokes = {across: [-side, 6, side, -8], down: [-4, -74, 8, 78], jump: [12, 74, -8, -78]} as const
+		if (lesson === 'look') {
+			this.showLook(home, p)
+		} else if (lesson === 'hit' || lesson === 'hold') {
+			this.showTouch(home, {from, isHold: lesson === 'hold', p})
 		} else {
-			this.ink.put('ring', home.x, home.y, lesson === 'hold' ? 48 : 26 + 34 * rise(0.1, 0.24, p), {
-				to: lesson === 'hold' ? rise(0.08, 0.3, p) : 1 - from,
-				turn: lesson === 'hold' ? this.time * 3 : 0.6
-			})
-			this.tip(home.x, home.y, {isDown: lesson === 'hold' || (p > 0.1 && p < 0.3)})
+			const way = strokes[lesson]
+			this.showStroke([home.x + way[0], home.y + way[1]], [home.x + way[2], home.y + way[3]], {from, p, to})
 		}
+	}
+
+	private showLook(home: Touch['home'], p: number) {
+		const x = home.x + Math.sin(p * Math.PI * 2) * 66
+		this.ink.trail([home.x - 84, home.y], [home.x + 84, home.y], 12)
+		this.ink.put('ring', x, home.y, 34, {turn: p * 6})
+		this.tip(x, home.y, {isDown: true})
+	}
+
+	private showTouch(home: Touch['home'], how: {readonly from: number; readonly isHold: boolean; readonly p: number}) {
+		this.ink.put('ring', home.x, home.y, how.isHold ? 48 : 26 + 34 * rise(0.1, 0.24, how.p), {
+			to: how.isHold ? rise(0.08, 0.3, how.p) : 1 - how.from,
+			turn: how.isHold ? this.time * 3 : 0.6
+		})
+		this.tip(home.x, home.y, {isDown: how.isHold || (how.p > 0.1 && how.p < 0.3)})
 	}
 
 	private showStroke(

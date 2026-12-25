@@ -1,6 +1,8 @@
 // What the sky cannot say: your three health pieces, your friends' small ones, the shared chain, and hit numbers. Cut from paper by hand.
 import {Array, Function, Number, Option, Predicate, Tuple, pipe} from 'effect'
 
+import {Sheet} from './sheet.ts'
+
 import {clamp, rng} from '#rules/math.ts'
 import type {Vec3} from '#rules/math.ts'
 import type {Fighter, Sim} from '#rules/sim.ts'
@@ -68,14 +70,9 @@ type BurstHalfParams = {
 	readonly y: number
 }
 
-export class Hud {
+export class Hud extends Sheet {
 	n = 0
 
-	private readonly cv: HTMLCanvasElement
-	private readonly ctx: Option.Option<CanvasRenderingContext2D>
-	private w = 1
-	private h = 1
-	private d = 1
 	private pop = 0
 	private gone = 0
 	private old = 0
@@ -85,17 +82,8 @@ export class Hud {
 	private fell: readonly FellPiece[] = []
 	private key = ''
 
-	constructor(cv: HTMLCanvasElement) {
-		this.cv = cv
-		this.ctx = Option.fromNullishOr(cv.getContext('2d'))
-	}
-
-	size(w: number, h: number, d: number) {
-		this.w = Number.max(1, w)
-		this.h = Number.max(1, h)
-		this.d = d
-		this.cv.width = Number.round(this.w * d, 0)
-		this.cv.height = Number.round(this.h * d, 0)
+	override size(w: number, h: number, d: number) {
+		super.size(w, h, d)
 		this.key = ''
 	}
 

@@ -15,7 +15,21 @@ A co-op action game for 1 to 8 players in the Doorman's tower. Whoever opens the
 | Look   | `src/looks/list.ts`   | A `LookVariant`: WebGL2 shader look                                                  | [look.ts](src/looks/look.ts)        |
 | Hero   | `src/rig/hero.ts`     | One swappable file + `src/figures/hero.bin` (CC0)                                    | [hero.ts](src/rig/hero.ts)          |
 
-Pure rules (`src/rules/`, `src/bosses/`, `src/places/`, `src/weapons/`, `src/enemies/`) have no DOM or WebGL imports and run identically in tests, on the server, and in the browser. Move timings and three-button context mappings live in one table (`src/rules/moves.ts`).
+Pure rules (`src/rules/`, `src/bosses/`, `src/places/`, `src/weapons/`, `src/enemies/`) have no DOM or WebGL imports and run identically in tests, on the server, and in the browser. Move timings live in one table (`src/rules/moves.ts`); what a press means at this moment is in `src/rules/meaning.ts`.
+
+## Controls: hit, jump, dodge
+
+|                                                                         | Thumbs                        | Keys and mouse                          | Controller                      |
+| ----------------------------------------------------------------------- | ----------------------------- | --------------------------------------- | ------------------------------- |
+| Hit, or take what lies here                                             | Tap                           | Left button or J                        | X                               |
+| Heavy, dive in the air, or swap blades with the friend you lean towards | Stroke down                   | Hold hit                                | Hold X                          |
+| Cut across                                                              | Flick sideways                | Run sideways and hit                    | Stick and X                     |
+| Jump                                                                    | Stroke up                     | Space                                   | A                               |
+| Rope                                                                    | Hold in the air               | Hold Space in the air                   | Hold A in the air               |
+| Dodge, held to sprint                                                   | The one mark                  | Shift, K or right button                | B                               |
+| Look, change target                                                     | Slowly sideways, tap somebody | Mouse, wheel or a fast flick, Q lets go | Right stick, press it to let go |
+
+`src/game/touch.ts` reads fingers without a page, `input.ts` the other two, `hands.ts` draws the marks and shows each lesson until it was done once (H or ? shows them again). The page can't be zoomed or scrolled (`zoom.ts`). Bodies, the door and shields are solid at all times (`src/rules/solid.ts`).
 
 ## Networking
 

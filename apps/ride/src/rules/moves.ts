@@ -1,10 +1,7 @@
 // Single table of player move timings.
 import {Schema} from 'effect'
 
-import {MoveKind} from '#room/shared.ts'
-
-// oxlint-disable-next-line @deslop/lint/no-barrel-module -- External caller sim.ts imports MoveKind from this module.
-export {MoveKind}
+import type {MoveKind} from '#room/shared.ts'
 
 export type ActionKind = typeof ActionKind.Type
 export const ActionKind = Schema.Literals(['light', 'heavy', 'dodge', 'jump', 'rope', 'take'])

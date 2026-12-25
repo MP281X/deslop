@@ -5,7 +5,7 @@ import {hyp2, wrap} from './math.ts'
 import type {ActionKind} from './moves.ts'
 import type {Fighter, Sim} from './sim.ts'
 
-type Meant = {readonly isHeld: boolean; readonly mx: number; readonly mz: number}
+export type Meant = {readonly isHeld: boolean; readonly mx: number; readonly mz: number}
 
 // The blow that is coming for you: how long until it lands.
 export function threat(sim: Sim, me: Fighter) {

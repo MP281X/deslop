@@ -1181,8 +1181,8 @@ export class Fighter implements PosedPerson, MoveBody {
 
 	private gravityRate() {
 		if (this.s === 'move' && Option.contains(this.k, 'plunge') && this.t > 0.1) return 60
-		if (this.vy < 0) return this.chain.n > 0 ? 19 : 27
-		return 21
+		if (this.vy < 0) return this.chain.n > 0 ? 19 : MOVE.down
+		return MOVE.up
 	}
 
 	private resolveFloor(options: {readonly wasGround: boolean}) {

@@ -1,6 +1,6 @@
 // How a person moves, without a picture. The fight and future places share this one file.
 // On the ground vx, vz are the speed along the surface, what the legs do; hx, hz say how the ground rises. In the air they are the true speed.
-import {Number, Option, Schema} from 'effect'
+import {Number, Option, Schema, Tuple} from 'effect'
 
 import {clamp, fx, fz, hyp2, hyp3, wrap} from './math.ts'
 
@@ -24,7 +24,7 @@ export const MOVE = {
 // g pulls you down a slope, over `steep` (tan of 50 degrees) nobody runs, `down` is what running downhill gains.
 export const HILL = {down: 0.45, g: 26, steep: 1.19, top: 22} as const
 
-type WallTouch = {readonly id: string | number; readonly nx: number; readonly nz: number}
+export type WallTouch = {readonly id: string | number; readonly nx: number; readonly nz: number}
 
 export type MoveTrick = typeof MoveTrick.Type
 const MoveTrick = Schema.Literals([
@@ -65,7 +65,7 @@ export type MoveBody = {
 	z: number
 }
 
-type JumpOrigin = typeof JumpOrigin.Type
+export type JumpOrigin = typeof JumpOrigin.Type
 const JumpOrigin = Schema.Literals(['', 'back', 'slide'])
 
 function setVelocity(body: MoveBody, vx: number, vz: number) {
@@ -164,6 +164,23 @@ export function tick(
 	if (mv.slick <= 0 && mv.trick === 'dive') mv.trick = ''
 }
 
+// Faster than a run: the stick only bends the way and lets the speed go slowly.
+function bend(
+	body: MoveBody,
+	stick: readonly [number, number],
+	dt: number,
+	flags: {readonly ground: boolean; readonly slick: boolean}
+) {
+	const s = hyp2(body.vx, body.vz)
+	const way = Math.atan2(body.vx, body.vz)
+	const hasStick = hyp2(stick[0], stick[1]) > 0.2
+	const angle = hasStick ? wrap(Math.atan2(stick[0], stick[1]) - way) : 0
+	const against = hasStick && Math.abs(angle) > 2
+	const turn = steerTurnRate(flags) * dt
+	const loss = steerDrag({...flags, against, hasStick}) + tooFast(s, flags)
+	head(body, way + (against ? 0 : clamp(angle, -turn, turn)), Number.max(0, s - loss * dt))
+}
+
 // The stick against the speed you have: below running speed it obeys at once; above it you keep what you earned and only bend it.
 export function steer(
 	body: MoveBody,
@@ -180,32 +197,18 @@ export function steer(
 		slideBack(body, mx, mz, dt)
 		return
 	}
-	const stick = hyp2(mx, mz)
 	const top = (run ? MOVE.run : MOVE.walk) * (ground ? slopeTop(rise(body, mx, mz)) : 1)
 	const slick = ground && body.mv.slick > 0
 	if (slick && tilt > 0.1) {
 		const pullDown = HILL.g * lay(tilt) * dt
 		setVelocity(body, body.vx - body.hx * pullDown, body.vz - body.hz * pullDown)
 	}
-	const s = hyp2(body.vx, body.vz)
-	if (s > top + 0.05 || slick) {
-		const hasStick = stick > 0.2
-		const angle = hasStick ? wrap(Math.atan2(mx, mz) - Math.atan2(body.vx, body.vz)) : 0
-		const against = hasStick && Math.abs(angle) > 2
-		const turn = steerTurnRate({ground, slick}) * dt
-		head(
-			body,
-			Math.atan2(body.vx, body.vz) + (against ? 0 : clamp(angle, -turn, turn)),
-			Number.max(0, s - (steerDrag({against, ground, hasStick, slick}) + tooFast(s, {ground})) * dt)
-		)
+	if (hyp2(body.vx, body.vz) > top + 0.05 || slick) {
+		bend(body, Tuple.make(mx, mz), dt, {ground, slick})
 		return
 	}
 	const k = 1 - Math.exp(-(ground ? 16 : 4.5) * dt)
 	setVelocity(body, body.vx + (mx * top - body.vx) * k, body.vz + (mz * top - body.vz) * k)
-}
-
-export function pull(body: MoveBody) {
-	return (body.vy < 0 ? MOVE.down : MOVE.up) * (body.mv.trick === 'long' ? MOVE.long.g : 1)
 }
 
 function isReverseJump(from: JumpOrigin, s: number, stick: number, mx: number, mz: number, body: MoveBody) {

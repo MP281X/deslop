@@ -7,12 +7,12 @@ import type {Fighter, Sim} from './sim.ts'
 // Radians a second, never more by itself.
 const FAST = 3.4
 
-type CameraMode = typeof CameraMode.Type
+export type CameraMode = typeof CameraMode.Type
 const CameraMode = Schema.Literals([1, 2])
 
 export type CameraTarget = {readonly s: string; readonly x: number; readonly y: number; readonly z: number}
 
-type LookDelta = {readonly x: number; readonly y: number}
+export type LookDelta = {readonly x: number; readonly y: number}
 
 function bossTopGoal(sim: Sim, th: number) {
 	if (sim.boss.s === 'reel' && sim.boss.how !== 'ramp') return 3

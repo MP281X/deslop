@@ -16,20 +16,26 @@ const TURN = 0.0072
 const WAYS: Likely = {down: 3, left: -1.55, right: 1.45, up: -0.12}
 const EVEN: Likely = {down: 0, left: 0, right: 0, up: 0}
 
-type Way = typeof Way.Type
+export type Way = typeof Way.Type
 const Way = Schema.Literals(['up', 'right', 'down', 'left'])
 export type Stroke = typeof Stroke.Type
 const Stroke = Schema.Literals([...Way.literals, 'tap', 'dodge'])
-type Word = typeof Word.Type
+export type Word = typeof Word.Type
 const Word = Schema.Literals(['dodge', 'hit', 'jump'])
-type FingerKind = typeof FingerKind.Type
+export type FingerKind = typeof FingerKind.Type
 const FingerKind = Schema.Literals(['ask', 'look', 'mark', 'read', 'rope', 'stick'])
 
 export type Said = {readonly amend: boolean; readonly by: string; readonly what: Stroke; readonly word: Word}
 export type Likely = Readonly<Record<Way, number>>
-type Sample = {readonly dx: number; readonly dy: number; readonly t: number; readonly x: number; readonly y: number}
+export type Sample = {
+	readonly dx: number
+	readonly dy: number
+	readonly t: number
+	readonly x: number
+	readonly y: number
+}
 
-type TouchHost = {
+export type TouchHost = {
 	readonly free: (by: string) => void
 	// The last instant before a blow: a touch acts at once.
 	readonly isLast: () => boolean
@@ -46,6 +52,11 @@ function wordOf(what: Stroke) {
 function gone(f: Finger, t: number) {
 	if (t - f.last >= 60 || f.far < FAR + 6) return false
 	return t - f.t < SHORT || (t - f.t < 230 && Option.exists(f.flick, one => one.speed > 0.55))
+}
+
+// Sideways, slowly or after a rest a finger only looks.
+function looks(f: Finger, way: Way, t: number) {
+	return way === 'left' || way === 'right' || f.far / Number.max(8, t - f.start) < 0.3 || f.start - f.t > 260
 }
 
 // In the air a thumb that rests is the rope.
@@ -368,19 +379,15 @@ export class Touch {
 		if (f.far < FAR) return
 		const read = this.read(f.angle)
 		if (f.k === 'ask') {
-			if (
-				read.way === 'left' ||
-				read.way === 'right' ||
-				f.far / Number.max(8, t - f.start) < 0.3 ||
-				f.start - f.t > 260
-			) {
-				this.look(f, t)
-			} else if (read.sure > 0.5 || f.far > 22) {
-				this.say(f, read.way)
-			}
+			if (looks(f, read.way, t)) this.look(f, t)
+			else if (read.sure > 0.5 || f.far > 22) this.say(f, read.way)
 			return
 		}
-		// The first centimetre lied, or it began as a tap: the rest of the stroke puts it right, while nothing was touched yet.
+		this.mend(f, read, t)
+	}
+
+	// The first centimetre lied, or it began as a tap: the rest of the stroke puts it right, while nothing was touched yet.
+	private mend(f: Finger, read: {readonly sure: number; readonly way: Way}, t: number) {
 		if (Option.contains(f.what, read.way) || f.isFixed || t - f.t >= 190) return
 		if (Option.contains(f.what, 'tap') ? f.far > 16 : f.far > 26 && read.sure > 1.2) {
 			f.fix()
