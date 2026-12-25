@@ -33,6 +33,7 @@ A new figure is sculpted in `src/sculpt/<name>.ts` and stands in `src/sculpt/lis
 
 - A look never asks which land, giant or gift this is, only what the word is told: `tone` has the colours of a place's ground from `o` on, `air` its haze. So a new one appears in every look, and a kind a look does not know looks like the rest.
 - A pattern on the ground repeats within 256 metres, because places start over there. Its cells go into 256 a whole number of times.
+- A land falls and climbs by hundreds of metres: count heights from `level`, not from 0.
 - Nothing is placed by the screen's own dots: strokes would swim over the things.
 - Small riders have to stand out from the ground, and scarves tell them apart: `burn` keeps their own colour at the neck.
 
