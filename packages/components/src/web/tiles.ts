@@ -12,7 +12,7 @@ import {holdPlace, observeByFrame, scrollerOf, standingOf, watch} from './layout
 import type {Standing} from './layout.ts'
 import {RowLink} from './menu.ts'
 
-import type {Press, SymbolName} from '#src/shared/model.ts'
+import type {Press, TileBadgeOptions} from '#src/shared/model.ts'
 
 // Tiles drawn before the browser has measured the pane: a phone's worth, since each asks for its picture at once.
 const FIRST_TILES = 12
@@ -22,14 +22,9 @@ const FETCHED_UNDER = 160
 // How many lines the first tile stands beside where it leads, two columns wide.
 const LEAD_LINES = 3
 
-// Small on a picture, such as a chapter's number, after the symbol of what kind it is.
-export type TileBadgeOptions = {readonly label: string; readonly symbol?: SymbolName | undefined}
-
 // One tile: its picture and nothing under it.
 export type TileOptions<M> = {
 	readonly badge?: TileBadgeOptions | undefined
-	// Drawn in the picture's place, such as why a save is stuck.
-	readonly content?: View.Input<M>
 	// Done with, such as a chapter read.
 	readonly dimmed?: boolean | undefined
 	// New to the person: its badge stands in the app's colour.
@@ -403,20 +398,21 @@ function drawTile<M>(h: Html.H<M>, tile: TileOptions<M>, place: {readonly id: st
 					h.span
 						.class('ui-tile-cover')
 						.children(
-							tile.content ??
-								Option.match(tile.src, {
-									onNone: () => h.span.class('ui-tile-words').children(tile.mark, h.span.children(tile.title)),
-									onSome: src =>
-										tile.lost(
-											h.img.key(src).attrs({alt: '', decoding: 'async', referrerpolicy: 'no-referrer', src}),
-											'error'
-										)
-								}),
+							Option.match(tile.src, {
+								onNone: () => h.span.class('ui-tile-words').children(tile.mark, h.span.children(tile.title)),
+								onSome: src =>
+									tile.lost(
+										h.img.key(src).attrs({alt: '', decoding: 'async', referrerpolicy: 'no-referrer', src}),
+										'error'
+									)
+							}),
 							Predicate.isNotUndefined(tile.badge) &&
-								h.b.children(
-									Predicate.isNotUndefined(tile.badge.symbol) && Icon(h, tile.badge.symbol, 16),
-									tile.badge.label
-								),
+								h.b
+									.attr('data-tone', tile.badge.tone)
+									.children(
+										Predicate.isNotUndefined(tile.badge.symbol) && Icon(h, tile.badge.symbol, 16),
+										tile.badge.label
+									),
 							Predicate.isNotUndefined(tile.progress) && h.i.style({'--amount': `${tile.progress * 100}%`})
 						)
 				)

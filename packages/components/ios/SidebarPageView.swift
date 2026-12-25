@@ -10,13 +10,22 @@ final class PagePartProps: UIBaseViewProps {
 // One part of the page, drawn by the page that holds it.
 struct PagePartView: ExpoSwiftUI.View {
   @ObservedObject var props: PagePartProps
+  @State private var waits = true
 
   init(props: PagePartProps) {
     self.props = props
   }
 
   var body: some View {
-    Children()
+    // iOS drops an alert asked for while something else stands there or still closes, such as the save it is about.
+    if props.over, waits {
+      Color.clear.task {
+        while !presented().isEmpty, (try? await Task.sleep(for: .milliseconds(50))) != nil {}
+        waits = Task.isCancelled
+      }
+    } else {
+      Children()
+    }
   }
 }
 

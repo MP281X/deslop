@@ -2,12 +2,12 @@ import {
 	Array,
 	Clock,
 	Context,
+	Deferred,
 	Duration,
 	Effect,
 	Layer,
 	MutableHashMap,
 	MutableRef,
-	Option,
 	Order,
 	Queue,
 	Stream,
@@ -19,7 +19,7 @@ import {Hall} from './hall.ts'
 import type {Line} from './hall.ts'
 
 import {GameState, Join, RideError, Run, digits} from '#room/contract.ts'
-import type {Feeling, Move, News, Welcome} from '#room/contract.ts'
+import type {Feeling, Move, Moved, Welcome} from '#room/contract.ts'
 
 // How many seconds a game without phones is kept. One that comes back later brings it along.
 const WAITS = 60
@@ -45,7 +45,7 @@ export class Rooms extends Context.Service<Rooms>()('@deslop/ride/room/server/Ro
 				: join
 			const best = Order.mapInput(Order.Number, (one: Hall) => one.suits(join))
 			const hall = Array.isArrayNonEmpty(open) ? Array.max(open, best) : new Hall(own, now)
-			const line = yield* Queue.unbounded<News | Welcome>()
+			const line = yield* Queue.unbounded<Welcome>()
 			MutableRef.set(halls, Array.contains(kept, hall) ? kept : [...kept, hall])
 			MutableHashMap.set(seats, connection, {hall, line})
 			hall.enter(join, now, line)
@@ -67,15 +67,16 @@ export class Rooms extends Context.Service<Rooms>()('@deslop/ride/room/server/Ro
 					Effect.map(seat => Stream.fromQueue(seat.line)),
 					Stream.unwrap
 				),
-			// Fifteen times a second from each phone, so its span stays unsampled.
+			// Twenty times a second from each phone, so its span stays unsampled.
 			move: Effect.fn('Rooms.move', {sampled: false})(function* (move: Move, connection: number) {
-				const now = yield* seconds
-				return yield* pipe(
+				const seat = yield* pipe(
 					MutableHashMap.get(seats, connection),
-					Option.flatMap(seat => seat.hall.answer(seat.line, move, now)),
 					Effect.fromOption,
 					Effect.mapError(() => RideError.make({message: 'Join a game first'}))
 				)
+				const answer = yield* Deferred.make<Moved, RideError>()
+				seat.hall.hear(seat.line, {answer, move}, yield* seconds)
+				return yield* Deferred.await(answer)
 			})
 		}
 	})

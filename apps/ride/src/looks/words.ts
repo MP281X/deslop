@@ -5,7 +5,7 @@ import type {Look} from './look.ts'
 import {COMMON, GROUND} from './paint.ts'
 
 // Body: anything of clay. c its colour, n which way it faces, r which way that spot faced when it was sculpted, v where on the clay, w where in the world, d how far away, size metres for one of v.
-// hot: how much its heart glows, or how near the heart this piece was. part: which clay. On every giant 0 and 1 are its cloth, 2 its hands, 3 gold, 4 bone, 5 the heart, 6 and 7 ink and eyes, INSIDE where it broke open and in patches of its heart, and from 9 on its own; trunk and leaves of a TREE and from 2 on the stones that float. who: which rider or giant. A kind a look does not know looks like the rest.
+// hot: how much its heart glows, how near the heart this piece was, or 1 for a TREE that is a soft cap. part: which clay. On every giant 0 and 1 are its cloth, 2 its hands, 3 gold, 4 bone, 5 the heart, 6 and 7 ink and eyes, INSIDE where it broke open and in patches of its heart, and from 9 on its own; trunk and leaves of a TREE and from 2 on the stones that float. who: which rider or giant. A kind a look does not know looks like the rest.
 // Land: l is how the light falls, see lay in paint.ts. o: where the colours of this place begin in `tone`: 0 to 5 its ground from deep shade to full light, 6 and 7 warm patches, 8 and 9 tall blades, root and tip, 10 bare rock. rock: how bare it is. vein: metres beside the bright band, how much of the band there is, and how high water stands.
 // Blade: l and o as for Land, a is this corner, x across, y 0 at the root and 1 at the tip. foot where it stands, r its rank and three chances of its own, grow how much of it one sees so far away and in this land, lit how much it stands on the bright band, high how tall it may be before it is in the way, shade a rider's shadow, push how riders bend it, wind how the wind does.
 // Tuft: one piece of a giant's coat. a is this corner, down the way down along the skin, r two numbers of its own, b the skin it grows on.
@@ -223,6 +223,14 @@ vec3 burn(Cloth s, vec3 flame, vec3 tip) {
 	vec3 own = mix(s.c, s.c * 0.62, crisp(0.6, r)), hot = mix(max(own, vec3(0.12)), flame, 0.45);
 	hot /= max(max(hot.r, hot.g), hot.b);
 	return mix(mix(own, hot, s.heat * step(0.34, f)), mix(hot, tip, 0.72), s.heat * step(0.68, f));
+}
+// Where the corner of a flat scrap is: it turns over as it flies, wind is a straight thread and a line lies the way it flies.
+vec3 scrap(Speck s) {
+	vec3 e = normalize(eye.xyz - s.at), t = normalize(s.by), y = normalize(cross(t, e));
+	float turn = s.seed * 6.28 + tm.y * (3.0 + 5.0 * s.seed), over = cos(s.seed * 40.0 + tm.y * (4.0 + 4.0 * s.seed)), wide = max(s.wide * 1.4, s.d * 1.1 / tm.w);
+	vec2 lies = s.a.xy * vec2(s.along, wide) * (s.made == LINE ? vec2(0.9, 0.5) : vec2(0.5, 0.7));
+	if (s.made >= WIND) return s.at + t * lies.x + y * lies.y;
+	return s.at + (t * cos(turn) + y * sin(turn)) * s.a.x * min(s.along * 0.5, wide * 1.2) + ((y * cos(turn) - t * sin(turn)) * mix(0.25, 1.0, abs(over)) + e * 0.6 * over) * s.a.y * wide;
 }
 // How far one way of looking is from another on the screen: what is round stays round at its edge too.
 float disc(vec3 r, vec3 to) {

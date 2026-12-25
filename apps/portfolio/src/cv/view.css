@@ -29,7 +29,8 @@
 		border-bottom: 2px solid var(--ink);
 	}
 	& h1 {
-		font-size: 1.5rem;
+		/* In large text the name still fits a phone. */
+		font-size: min(1.5rem, 11vw);
 		font-weight: 700;
 		line-height: 1;
 		text-transform: uppercase;
@@ -39,7 +40,7 @@
 		display: block;
 		margin-top: 0.125rem;
 		color: var(--muted);
-		font-size: 1.25rem;
+		font-size: min(1.25rem, 7.5vw);
 		font-weight: 500;
 		line-height: 1.4;
 		letter-spacing: 0.18em;
