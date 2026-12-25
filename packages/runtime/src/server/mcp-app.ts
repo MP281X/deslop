@@ -99,7 +99,7 @@ export type ToolName = Lowercase<string>
 export class ViewTitle extends Context.Service<ViewTitle, string>()('@deslop/runtime/server/mcp-app/ViewTitle') {}
 
 // The page's address follows from its tool, so nothing else has to name it.
-export function viewUri(tool: string) {
+function viewUri(tool: string) {
 	return `ui://deslop/${tool}` as const
 }
 

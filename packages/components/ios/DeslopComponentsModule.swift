@@ -10,6 +10,7 @@ public class DeslopComponentsModule: Module {
   // The interface the network is reached through, beneath any VPN; none while there is no network.
   private var way: NWInterface?
   private var started = false
+  private var folds: FoldWatch?
 
   public func definition() -> ModuleDefinition {
     Name("DeslopComponents")
@@ -30,7 +31,20 @@ public class DeslopComponentsModule: Module {
       await mayRestart()
     }
 
-    Events("reconnected")
+    Events("reconnected", "folded")
+    OnStartObserving("folded") {
+      DispatchQueue.main.async {
+        let window = UIApplication.shared.connectedScenes.lazy.compactMap { ($0 as? UIWindowScene)?.windows.first }.first
+        self.folds = window.map { FoldWatch($0) { [weak self] in self?.sendEvent("folded", $0) } }
+      }
+    }
+    OnStopObserving("folded") {
+      DispatchQueue.main.async {
+        self.folds?.end()
+        self.folds = nil
+      }
+    }
+    OnAppEntersBackground { DispatchQueue.main.async { self.folds?.stop() } }
     OnStartObserving("reconnected") {
       let monitor = NWPathMonitor()
       self.monitor = monitor

@@ -54,15 +54,3 @@ export function openItem<Route extends RouteValue>(
 		})
 	)
 }
-
-// The detail slides in as an item opens and out as it closes.
-export function slide<Route extends RouteValue, Step extends {viewTransition: (types: readonly string[]) => Step}>(
-	step: Step,
-	isOpen: (route: Route) => boolean,
-	from: Route,
-	to: Route
-) {
-	if (isOpen(to) && !isOpen(from)) return step.viewTransition(['design-detail-in'])
-	if (!isOpen(to) && isOpen(from)) return step.viewTransition(['design-detail-out'])
-	return step
-}

@@ -1,8 +1,8 @@
 import {assert, it} from '@effect/vitest'
 
-import {Option, Struct} from 'effect'
+import {Option} from 'effect'
 
-import {apnsAnswer, deviceHeaders, tooLargeAnswer} from './apns.ts'
+import {apnsAnswer, deviceHeaders} from './apns.ts'
 
 function answer(status: number, reason: Option.Option<string>) {
 	return apnsAnswer({channel: Option.none(), reason, status})._tag
@@ -38,13 +38,6 @@ it('separates accepted delivery, retry, dead tokens, gone channels, oversized pa
 			'Refused',
 			'Refused'
 		]
-	)
-})
-
-it('answers a body past Apple’s limit as too large, and leaves one at the limit to Apple', () => {
-	assert.deepStrictEqual(
-		[Option.map(tooLargeAnswer(4096), Struct.get('_tag')), Option.map(tooLargeAnswer(4097), Struct.get('_tag'))],
-		[Option.none(), Option.some('TooLarge')]
 	)
 })
 

@@ -2,11 +2,9 @@ import {assert, it} from '@effect/vitest'
 
 import {Array, DateTime, Duration, Option, Record, Struct, pipe} from 'effect'
 
-import {AppName} from '@deslop/runtime/shared/activity'
-
 import {appsOf} from './apps.ts'
 
-import {CountedOperation, OperationKey, ServiceName, TraceId} from '#telemetry/contract.ts'
+import {AppName, CountedOperation, OperationKey, ServiceName, TraceId} from '#telemetry/contract.ts'
 import {Incident, RouteIncident} from '#telemetry/notifications.ts'
 import type {RangeFrame} from '#telemetry/range.ts'
 import type {SlotUse} from '#telemetry/runs.ts'

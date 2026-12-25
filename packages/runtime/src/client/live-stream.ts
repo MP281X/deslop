@@ -30,8 +30,14 @@ import {FirstValueSink} from '#shared/telemetry.ts'
 // How the server words a method it does not know or a question it cannot read, the only ones it answers with these words.
 const UNREAD_QUESTION = /^(?:Unknown request tag|Expected |Missing key|Unexpected key)/u
 
+// Whether a failure is a refusal, which only a sign-in or a grant mends.
+// oxlint-disable-next-line @deslop/lint/no-unknown-parameter -- every read fails with its own union; this narrows each to AuthError before reading it.
+function isRefusal(error: unknown) {
+	return Schema.is(AuthError)(error) && isDenied(error)
+}
+
 function isDeniedReason(reason: Cause.Reason<unknown>) {
-	return Cause.isFailReason(reason) && Schema.is(AuthError)(reason.error) && isDenied(reason.error)
+	return Cause.isFailReason(reason) && isRefusal(reason.error)
 }
 
 function denials<E>(cause: Cause.Cause<E>) {
@@ -56,20 +62,22 @@ export function isDeniedCause(cause: Cause.Cause<unknown>) {
 	return Option.isSome(denials(cause))
 }
 
-// Whether a failure holds the server asking for a sign-in, as opposed to refusing the account.
-export function needsSignInCause(cause: Cause.Cause<unknown>) {
+// Every reason is asked: a saved copy's comes before the live refusal behind it.
+function hasAuthError(cause: Cause.Cause<unknown>, test: (error: AuthError) => boolean) {
 	return Array.some(
 		cause.reasons,
-		reason => Cause.isFailReason(reason) && Schema.is(AuthError)(reason.error) && reason.error.reason === 'SignIn'
+		reason => Cause.isFailReason(reason) && Schema.is(AuthError)(reason.error) && test(reason.error)
 	)
+}
+
+// Whether a failure holds the server asking for a sign-in, as opposed to refusing the account.
+export function needsSignInCause(cause: Cause.Cause<unknown>) {
+	return hasAuthError(cause, error => error.reason === 'SignIn')
 }
 
 // Whether a failure says the caller's access changed, so they are to be let in anew rather than refused for good.
 export function isReadmittedCause(cause: Cause.Cause<unknown>) {
-	return Array.some(
-		cause.reasons,
-		reason => Cause.isFailReason(reason) && Schema.is(AuthError)(reason.error) && Option.isSome(reason.error.readmit)
-	)
+	return hasAuthError(cause, error => Option.isSome(error.readmit))
 }
 
 // Whether a read's stream answered and runs on: one asked anew after an outage shows what it kept, and has not answered yet.
@@ -82,12 +90,6 @@ export function blockingFailure<A, E>(result: AsyncResult.AsyncResult<A, E>) {
 	if (!AsyncResult.isFailure(result)) return Option.none<Cause.Cause<E>>()
 	if (!isDeniedCause(result.cause) && Option.isSome(result.previousSuccess)) return Option.none<Cause.Cause<E>>()
 	return Option.some(result.cause)
-}
-
-// Whether a failure is a refusal, which only a sign-in or a grant mends.
-// oxlint-disable-next-line @deslop/lint/no-unknown-parameter -- every read fails with its own union; this narrows each to AuthError before reading it.
-function isRefusal(error: unknown) {
-	return Schema.is(AuthError)(error) && isDenied(error)
 }
 
 // An atom's live read keeps its last value through an outage, reopens by itself and clears it on a refusal, which only a real emission lifts.
