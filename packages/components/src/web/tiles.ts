@@ -1,4 +1,5 @@
 import './system.css'
+import './tiles.css'
 
 import {
 	Array,
@@ -520,7 +521,7 @@ export function Tiles<M, A extends {readonly id: string}>(
 }
 
 // The same page while its pictures are on their way.
-export function TileBones<M>(h: Html.H<M>, layout: TileLayout) {
+export function TileBones<M>(h: Html.H<M>, layout: TileLayout, key = 'tiles') {
 	return h.div
 		.key('bones')
 		.class('ui-bones')
@@ -528,7 +529,7 @@ export function TileBones<M>(h: Html.H<M>, layout: TileLayout) {
 		.children(
 			h.span.key('label').class('ui-hidden').children('Loading'),
 			TileColumns(h, {
-				key: 'tiles',
+				key,
 				props: {},
 				view: tiles => {
 					const page = pageOf(h, tiles.drawn, layout)

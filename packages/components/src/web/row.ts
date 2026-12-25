@@ -1,8 +1,7 @@
 import './system.css'
 
-import {Array, Function, Number, Option, Predicate, String, pipe} from 'effect'
+import {Array, Function, Number, Option, String, pipe} from 'effect'
 
-import type {View} from 'effect/ui'
 import type {Html} from 'effect/ui/html'
 
 import type {Tone} from '#src/shared/tokens.ts'
@@ -45,32 +44,4 @@ export function Graph<M>(h: Html.H<M>, steps: readonly StepOptions[]) {
 				return !String.isEmpty(line) && h.el('path').attrs({d: line, 'data-tone': tone})
 			})
 		)
-}
-
-export type RowOptions<M> = {
-	// What stands at its end: a figure, an age, or in a state's colour what is wrong.
-	readonly end?: View.Input<M>
-	readonly endTone?: Tone | undefined
-	readonly graph?: View.Input<M>
-	readonly lead?: View.Input<M>
-	readonly line?: View.Input<M>
-	// What its line reports, such as a read that failed.
-	readonly lineTone?: Tone | undefined
-	readonly note?: string | undefined
-	readonly title: string
-}
-
-// The one line everything is listed in, on a page and in a card: its mark, its name with a quiet word after it and what is under it, a small graph, and its figure. It stands in any element of the class `ui-row`.
-export function rowParts<M>(h: Html.H<M>, row: RowOptions<M>) {
-	return [
-		row.lead,
-		h.span
-			.class('ui-row-name')
-			.children(
-				h.span.children(row.title, Predicate.isNotUndefined(row.note) && h.small.children(row.note)),
-				Predicate.isNotUndefined(row.line) && h.span.attr('data-tone', row.lineTone).children(row.line)
-			),
-		row.graph,
-		Predicate.isNotUndefined(row.end) && h.span.class('ui-row-end').attr('data-tone', row.endTone).children(row.end)
-	]
 }

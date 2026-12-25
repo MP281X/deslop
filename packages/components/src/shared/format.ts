@@ -58,7 +58,7 @@ export function timesOf(count: number) {
 	return countOf(count, 'time', 'times')
 }
 
-export const fractionFormat = new Intl.NumberFormat(NUMBERS, {maximumFractionDigits: 1})
+const fractionFormat = new Intl.NumberFormat(NUMBERS, {maximumFractionDigits: 1})
 // A count that may run large: "980", "1.2K", "3.4M". Hermes has no compact notation, so the step is chosen here; a count that rounds up to the next step takes it, as "1M" for 999,990.
 export const compactCountFormat = {
 	format: (value: number) =>

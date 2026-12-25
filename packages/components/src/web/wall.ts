@@ -31,7 +31,7 @@ import {Question} from './feedback.ts'
 import {Icon} from './icon.ts'
 import {ROW_OPEN, RowLink} from './menu.ts'
 import type {WebHost} from './page.ts'
-import {Graph, rowParts} from './row.ts'
+import {Graph} from './row.ts'
 import type {StepOptions} from './row.ts'
 import {Screen, Shell} from './shell.ts'
 import {Opened, Split} from './split.ts'
@@ -153,13 +153,12 @@ function tileRow<M>(h: Html.H<M>, tile: Tile) {
 		onNone: () => daySteps(tile.hours),
 		onSome: timeline => rangeSteps(tile, timeline, timeline.charts[0]?.steps ?? [])
 	})
-	return rowParts(h, {
-		end: endOf(tile),
-		endTone: TONES[tile.health],
-		graph: Array.isReadonlyArrayNonEmpty(steps) && Graph(h, steps),
-		lead: TileIcon(h, Tile.face(tile)),
-		title: tile.name
-	})
+	return [
+		TileIcon(h, Tile.face(tile)),
+		h.span.class('ui-row-name').children(tile.name),
+		Array.isReadonlyArrayNonEmpty(steps) && Graph(h, steps),
+		h.span.class('ui-row-end').attr('data-tone', TONES[tile.health]).children(endOf(tile))
+	]
 }
 
 // The colour a tile's line or a share's bar is drawn in: its app's, light and dark.
