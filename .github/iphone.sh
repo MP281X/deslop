@@ -138,7 +138,8 @@ stop_tree() {
 pack_native_cache() {
   local log=$RUNNER_TEMP/xcodebuild.log misses hits
   [[ -f $log ]] || return 0
-  misses=$(grep -c 'Replay cache miss' "$log" || true)
+  # Swift and Clang write it with and without a capital.
+  misses=$(grep -ci 'replay cache miss' "$log" || true)
   hits=$(grep -c 'replayed cache hit' "$log" || true)
   echo "Last build: $misses compiled, $hits from the cache"
   if ((misses * 10 < hits)); then return 0; fi
