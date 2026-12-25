@@ -100,7 +100,8 @@ function appOf(
 ) {
 	const byHour = Array.groupBy(read.uses, use => `${hourOf(use.at, read.frame)}`)
 	const paces = Array.makeBy(HOURS, at => {
-		const uses = byHour[`${at}`] ?? []
+		// The last hour is read whole, as its last step is still under way.
+		const uses = at === Number.decrement(HOURS) ? read.hour : (byHour[`${at}`] ?? [])
 		return {...paceOf(uses, read.frame), runs: runsOf(uses)}
 	})
 	const ran = pipe(
@@ -124,7 +125,8 @@ function appOf(
 			peak: Option.map(Array.last(ran), most => `${countFormat.format(most)} an hour`)
 		}),
 		hours: Array.map(paces, (pace, at) => {
-			const much = Number.round(pace.runs / usually, 2)
+			// However few, an hour with runs is not an empty one.
+			const much = pace.runs > 0 ? Number.max(0.1, Number.round(pace.runs / usually, 2)) : 0
 			// The hours of a failure reach high, however few runs they had, also once it is over, and slow ones as high as they were slow.
 			if (Array.some(broken, hours => Number.between(at, hours))) {
 				return Hour.make({health: 'broken', much: Number.max(2.2, much)})
@@ -141,11 +143,11 @@ function appOf(
 			Array.reduce(0, Number.max),
 			Option.liftPredicate(most => most > 0),
 			Option.map(most => ({
-				figure: `peak ${Number.round(most, 1)}× usual`,
+				figure: `${Number.round(most, 1)}× usual`,
 				hours: Array.map(paces, pace =>
 					Hour.make({health: Option.isSome(pace.slowed) ? 'odd' : 'fine', much: pace.much})
 				),
-				words: 'Time per run'
+				words: 'Peak time per run'
 			})),
 			Option.toArray
 		),
@@ -255,6 +257,7 @@ export function appsOf(
 				Array.groupBy(Struct.get('name')),
 				Record.toEntries,
 				Array.map(route => ({name: route[0], runs: Number.sumAll(Array.map(route[1], Struct.get('count')))})),
+				Array.sortWith(Struct.get('name'), Order.String),
 				Array.sortWith(Struct.get('runs'), Order.flip(Order.Number))
 			),
 			runs: pipe(
