@@ -8,6 +8,7 @@ import {COMMON, GROUND} from './paint.ts'
 // hot: how much its heart glows, or how near the heart this piece was. part: which clay, INSIDE where a giant broke open and in patches of its heart, trunk and leaves of a TREE and from 2 on the stones that float. who: which rider or giant. A kind a look does not know looks like the rest.
 // Land: l is how the light falls, see lay in paint.ts.
 // Blade: a is this corner, x across, y 0 at the root and 1 at the tip. foot where it stands, r four numbers of its own, grow how much of it one sees so far away, high how tall it may be before it is in the way, shade a rider's shadow, push how riders bend it, wind how the wind does.
+// Tuft: one piece of a giant's coat. a is this corner, down the way down along the skin, r two numbers of its own, b the skin it grows on.
 // Cloth: along metres from the neck, across 0 to 1, front the outer side.
 // Speck: a is this corner of the stroke, at its middle, by the way it flies. made is EARTH, WIND, or 0 when its colour says what it is.
 const THINGS = `
@@ -21,13 +22,14 @@ const THINGS = `
 struct Body { vec3 c, n, v, w; float d, hot, size; int kind, part, who; };
 struct Land { vec2 p; vec3 w; vec4 l; float d; };
 struct Blade { vec2 a, p, push; vec3 foot; vec4 l, r; float d, grow, high, shade, wind; };
+struct Tuft { vec3 a, down; vec2 r; Body b; };
 struct Cloth { vec3 c, n, w; float along, across, heat, d; int who; bool front; };
 struct Speck { vec3 a, c, at, by; float wide, along, seed, d; int made; };
 `
 
 // cloth and figure: the last number is how much it shines by itself, 1 goes through the haze as it is. speck and spot: how much it covers, 0 only adds light, and the colour is already times that; what covers less than all calls haze itself.
 // sky: r is the way one looks, one long, -z ahead.
-// line: how many times as thick the line around a figure is here. stand and fly: where this corner is. spot: q from -1 to 1, up metres above the ground.
+// line: how many times as thick the line around a figure is here. stand, fly and grow: where this corner is, and tuft its colour. spot: q from -1 to 1, up metres above the ground.
 const HEADS = {
 	blade: 'vec3 blade(Blade b)',
 	cloth: 'vec4 cloth(Cloth s)',
@@ -35,12 +37,14 @@ const HEADS = {
 	figure: 'vec4 figure(Body b)',
 	fly: 'vec3 fly(Speck s)',
 	ground: 'vec3 ground(Land g)',
+	grow: 'vec3 grow(Tuft t)',
 	haze: 'vec3 haze(vec3 c, vec3 w, float d)',
 	line: 'float line(Body b)',
 	sky: 'vec3 sky(vec3 r)',
 	speck: 'vec4 speck(Speck s)',
 	spot: 'vec4 spot(Land g, int who, vec2 q, float up)',
-	stand: 'vec3 stand(Blade b)'
+	stand: 'vec3 stand(Blade b)',
+	tuft: 'vec3 tuft(Tuft t)'
 }
 
 // What most looks leave as it is.
@@ -53,13 +57,15 @@ export const USUAL = {
 	y += x * x * 0.5 * (h1(r + 3.0) - 0.5);
 	vec3 t = normalize(s.by), side = normalize(cross(t, eye.xyz - s.at));
 	return s.at + t * x * s.along + side * y * max(s.wide, s.d * 1.1 / tm.w) * (1.0 - 0.45 * abs(x));`,
+	grow: 'return t.b.w;',
 	line: 'return clamp(b.d * 0.12, 0.7, 3.0);',
 	sky: 'return vec3(0.0);',
 	stand: `
 	float t = b.a.y, s2 = b.r.z, s3 = b.r.w, H = min(mix(0.42, 1.15, s2 * s2) * (s3 > 0.95 ? 1.45 : 1.0) * b.grow * TALL, b.high), wv = b.wind * SWAY;
 	vec3 w = vec3(b.p.x + ((s3 - 0.5) * 0.8 + wv * 0.55 + b.push.x * 0.8) * t * t * H, b.foot.y - 0.05 + t * H * (1.0 - 0.35 * min(1.0, length(b.push))), -b.p.y - ((s2 - 0.4) * 0.7 - b.push.y * 0.8 + 0.25 + LEAN) * t * t * H);
 	float wide = max(mix(0.030, 0.060, s2) * WIDE, b.d * 1.15 / tm.w) * (1.0 + step(0.95, s3) * 0.5);
-	return w + normalize(vec3(eye.z - w.z, 0.0, w.x - eye.x)) * b.a.x * wide;`
+	return w + normalize(vec3(eye.z - w.z, 0.0, w.x - eye.x)) * b.a.x * wide;`,
+	tuft: 'return t.b.c;'
 }
 
 // The words a look writes; what it leaves out is as usual.
@@ -70,12 +76,14 @@ export type WordsOptions = {
 	readonly figure: string
 	readonly fly?: string
 	readonly ground: string
+	readonly grow?: string
 	readonly haze: string
 	readonly line?: string
 	readonly sky?: string
 	readonly speck: string
 	readonly spot: string
 	readonly stand?: string
+	readonly tuft?: string
 }
 
 export type Words = WordsOptions & Readonly<typeof USUAL>

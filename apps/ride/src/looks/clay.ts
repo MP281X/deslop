@@ -1,8 +1,8 @@
 // Clay figures with bones in them: riders and giants.
-import {Option} from 'effect'
+import {Number, Option} from 'effect'
 
 import type {Skin} from './skin.ts'
-import type {Mesh, Program, Stage} from './stage.ts'
+import type {InputOptions, Mesh, Program, Stage} from './stage.ts'
 
 import type {Frame} from '#rig/space.ts'
 
@@ -19,22 +19,19 @@ export class Bones {
 	}
 }
 
-// How a figure's corners lie in its buffer: place, side and colour, bones, and how much each bone pulls.
+// How a figure's corners lie in its buffer: place, side and colour, bones, and how much each bone pulls. With `every`, one in so many of them carries a whole piece of a coat.
+export function clayInputs(stage: Stage, every = 0) {
+	const step = {each: every > 0, stride: 16 * Number.max(1, every)}
+	return [
+		{at: 0, size: 3, type: stage.gl.SHORT, ...step},
+		{at: 1, isUnit: true, offset: 8, size: 4, type: stage.gl.BYTE, ...step},
+		{at: 2, isWhole: true, offset: 6, size: 2, type: stage.gl.UNSIGNED_BYTE, ...step},
+		{at: 3, isUnit: true, offset: 12, size: 2, type: stage.gl.UNSIGNED_BYTE, ...step}
+	] satisfies readonly InputOptions[]
+}
+
 export function layClay(stage: Stage, corners: WebGLBuffer, triangles: Option.Option<WebGLBuffer>) {
-	return stage.layout(
-		[
-			[
-				corners,
-				[
-					{at: 0, size: 3, stride: 16, type: stage.gl.SHORT},
-					{at: 1, isUnit: true, offset: 8, size: 4, stride: 16, type: stage.gl.BYTE},
-					{at: 2, isWhole: true, offset: 6, size: 2, stride: 16, type: stage.gl.UNSIGNED_BYTE},
-					{at: 3, isUnit: true, offset: 12, size: 2, stride: 16, type: stage.gl.UNSIGNED_BYTE}
-				]
-			]
-		],
-		triangles
-	)
+	return stage.layout([[corners, clayInputs(stage)]], triangles)
 }
 
 // Three corners of no figure, for a program's first drawing.
@@ -42,32 +39,37 @@ export function blankClay(stage: Stage) {
 	return stage.buffer(new Uint8Array(48))
 }
 
-export function clayProgram(skin: Skin, kind: string, bones: number) {
-	return skin.program(
-		`layout(location = 0) in vec3 a;
+// Where a place in the clay is in the world, or with 0 at its end a way.
+export function bent(bones: number) {
+	return `layout(location = 0) in vec3 a;
 layout(location = 1) in vec4 n;
 layout(location = 2) in uvec2 b;
 layout(location = 3) in vec2 pull;
 uniform vec4 B[${bones * 3}];
 uniform vec4 M[3];
-uniform vec3 pal[16];
-uniform float k, hull, size, glow, who;
-out vec3 v, nn, c, w;
-out float d;
-flat out int part;
-vec3 go(vec4 p) {
+vec3 into(vec4 p) {
 	vec3 r = vec3(0.0);
 	for (int i = 0; i < 2; i++) {
 		int j = int(i == 0 ? b.x : b.y) * 3;
 		r += (i == 0 ? pull.x : pull.y) * vec3(dot(B[j], p), dot(B[j + 1], p), dot(B[j + 2], p));
 	}
-	return r;
+	p = vec4(r, p.w);
+	return vec3(dot(M[0], p), dot(M[1], p), dot(M[2], p));
+}`
 }
+
+export function clayProgram(skin: Skin, kind: string, bones: number) {
+	return skin.program(
+		`${bent(bones)}
+uniform vec3 pal[16];
+uniform float k, hull, size, glow, who;
+out vec3 v, nn, c, w;
+out float d;
+flat out int part;
 void main() {
 	v = a * k;
-	vec4 p = vec4(go(vec4(v, 1.0)), 1.0), q = vec4(go(vec4(n.xyz, 0.0)), 0.0);
-	w = vec3(dot(M[0], p), dot(M[1], p), dot(M[2], p));
-	nn = normalize(vec3(dot(M[0], q), dot(M[1], q), dot(M[2], q)));
+	w = into(vec4(v, 1.0));
+	nn = normalize(into(vec4(n.xyz, 0.0)));
 	d = distance(w, eye.xyz);
 	part = int(n.w * 127.0 + 0.5);
 	c = pal[part];

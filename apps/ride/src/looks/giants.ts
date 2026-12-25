@@ -1,8 +1,10 @@
 // The giants, whatever their body, and the pieces they break into.
 import {Array, Option, pipe} from 'effect'
 
-import {Bones, Clay, blankClay, clayProgram, layClay} from './clay.ts'
-import type {Drawn, Thing} from './look.ts'
+import {Bones, Clay, bent, blankClay, clayProgram, layClay} from './clay.ts'
+import {Coat, coatProgram} from './coat.ts'
+import type {Worn} from './coat.ts'
+import type {Drawn, Thing, Many} from './look.ts'
 import type {Skin} from './skin.ts'
 import type {Mesh, Program, Stage} from './stage.ts'
 
@@ -15,6 +17,30 @@ import type {Vector} from '#rig/space.ts'
 // The most bones a giant has, and the most pieces it breaks into.
 const BONES = 24
 const PIECES = 64
+
+// A whole giant's clay, and that of its pieces: see coatProgram.
+const WHOLE = `${bent(BONES)}
+uniform vec3 pal[16];
+vec3 dye(int part) {
+	return pal[part];
+}`
+const BROKEN = `layout(location = 0) in vec3 a;
+layout(location = 1) in vec4 n;
+layout(location = 2) in uvec2 b;
+uniform vec4 Q[${PIECES * 2}];
+uniform float ember[${PIECES}];
+uniform vec3 pal[16];
+vec3 into(vec4 p) {
+	vec4 at = Q[b.x * 2u], q = Q[b.x * 2u + 1u];
+	p.xyz *= mix(1.0, at.w, p.w);
+	return p.xyz + 2.0 * cross(q.xyz, cross(q.xyz, p.xyz) + q.w * p.xyz) + at.xyz * p.w;
+}
+vec3 dye(int part) {
+	return part == INSIDE ? pal[0] * vec3(0.86, 0.78, 0.98) : pal[part];
+}`
+
+// One of a look's programs, and what it draws of a body.
+type Brush = {readonly draw: (cast: Cast) => void; readonly program: Program}
 
 // One kind of body on the chip, whole and in pieces.
 class Cast {
@@ -50,6 +76,14 @@ class Cast {
 			this.gl.drawElements(this.gl.TRIANGLES, pieces.mesh.count, this.gl.UNSIGNED_SHORT, 0)
 		})
 	}
+
+	// A look's coat on one of its shapes.
+	coat(stage: Stage, name: (body: Body) => string, tufts: Many) {
+		return Option.map(stage.mesh(this.body.figure, name(this.body)), mesh => ({
+			cast: this,
+			coat: new Coat(stage, mesh, tufts)
+		}))
+	}
 }
 
 export class Giants implements Thing {
@@ -63,7 +97,7 @@ export class Giants implements Thing {
 		this.casts = Array.map(GIANTS, kind => new Cast(stage, kind.body))
 	}
 
-	private drawOne(program: Program, giant: Giant, origin: number, line: number) {
+	private drawOne(brushes: readonly Brush[], giant: Giant, origin: number) {
 		const size = giant.body.size * giant.size
 		pipe(
 			giant.frames,
@@ -73,16 +107,19 @@ export class Giants implements Thing {
 			})
 		)
 		this.whole.set(0, [size, 0, 0, 0, size, 0, 0, 0, size, giant.x, giant.y + giant.rise(), origin - giant.s])
-		program.one('size', size)
-		program.one('who', giant.n)
-		program.fours('B', this.bones.rows)
-		program.fours('M', this.whole.rows)
-		program.threes('pal', giant.body.colours(giant.n))
-		for (const cast of this.casts) if (cast.is(giant)) cast.draw(program, line)
+		for (const brush of brushes) {
+			brush.program.use()
+			brush.program.one('size', size)
+			brush.program.one('who', giant.n)
+			brush.program.fours('B', this.bones.rows)
+			brush.program.fours('M', this.whole.rows)
+			brush.program.threes('pal', giant.body.colours(giant.n))
+			for (const cast of this.casts) if (cast.is(giant)) brush.draw(cast)
+		}
 	}
 
 	private drawPieces(
-		program: Program,
+		brushes: readonly Brush[],
 		pieces: Pieces,
 		origin: number,
 		[eye, you]: readonly [eye: Vector, you: Vector]
@@ -103,40 +140,49 @@ export class Giants implements Thing {
 				this.hot[n] = piece.hot
 			})
 		)
-		program.use()
-		program.one('size', size)
-		program.one('who', pieces.giant.n)
-		program.fours('Q', this.places)
-		program.threes('pal', pieces.giant.body.colours(pieces.giant.n))
-		program.ones('ember', this.hot)
-		for (const cast of this.casts) if (cast.is(pieces.giant)) cast.drawPieces(program)
+		for (const brush of brushes) {
+			brush.program.use()
+			brush.program.one('size', size)
+			brush.program.one('who', pieces.giant.n)
+			brush.program.fours('Q', this.places)
+			brush.program.threes('pal', pieces.giant.body.colours(pieces.giant.n))
+			brush.program.ones('ember', this.hot)
+			for (const cast of this.casts) if (cast.is(pieces.giant)) brush.draw(cast)
+		}
+	}
+
+	// A look's coat, as one more program.
+	private coat(skin: Skin, tufts: Many, on: Worn & {readonly shape: (body: Body) => string}) {
+		const program = coatProgram(skin, tufts, on)
+		const coats = pipe(
+			this.casts,
+			Array.map(cast => cast.coat(skin.stage, on.shape, tufts)),
+			Array.getSomes
+		)
+		return {
+			draw: cast => {
+				for (const one of coats) if (one.cast === cast) one.coat.draw(program)
+			},
+			program
+		} satisfies Brush
 	}
 
 	dress(skin: Skin) {
 		const program = clayProgram(skin, 'GIANT', BONES)
-		const broken = skin.program(
-			`layout(location = 0) in vec3 a;
-layout(location = 1) in vec4 n;
-layout(location = 2) in uvec2 b;
-uniform vec4 Q[${PIECES * 2}];
-uniform float ember[${PIECES}];
-uniform vec3 pal[16];
+		const rubble = skin.program(
+			`${BROKEN}
 uniform float k;
 out vec3 v, nn, w;
 flat out vec3 c;
 flat out int part;
 flat out float hot;
 out float d;
-vec3 turn(vec4 q, vec3 p) {
-	return p + 2.0 * cross(q.xyz, cross(q.xyz, p) + q.w * p);
-}
 void main() {
-	vec4 p = Q[b.x * 2u], q = Q[b.x * 2u + 1u];
 	v = a * k;
-	nn = turn(q, n.xyz);
-	w = turn(q, v * p.w) + p.xyz;
+	nn = into(vec4(n.xyz, 0.0));
+	w = into(vec4(v, 1.0));
 	part = int(n.w * 127.0 + 0.5);
-	c = part == INSIDE ? pal[0] * vec3(0.86, 0.78, 0.98) : pal[part];
+	c = dye(part);
 	hot = ember[b.x];
 	d = distance(w, eye.xyz);
 	gl_Position = VP * vec4(w, 1.0);
@@ -153,16 +199,45 @@ void main() {
 }`,
 			{layout: layClay(skin.stage, blankClay(skin.stage), Option.none())}
 		)
+		const tufts = Option.toArray(skin.look.coat)
+		const whole: readonly Brush[] = [
+			{
+				draw: cast => {
+					cast.draw(program, skin.look.lines.giant)
+				},
+				program
+			},
+			...Array.map(tufts, one =>
+				this.coat(skin, one, {big: 'size', clay: WHOLE, hot: 'glow', kind: 'GIANT', shape: body => body.shape})
+			)
+		]
+		const broken: readonly Brush[] = [
+			{
+				draw: cast => {
+					cast.drawPieces(rubble)
+				},
+				program: rubble
+			},
+			...Array.map(tufts, one =>
+				this.coat(skin, one, {
+					big: 'Q[b.x * 2u].w',
+					clay: BROKEN,
+					hot: 'ember[b.x]',
+					kind: 'RUBBLE',
+					shape: body => body.pieces
+				})
+			)
+		]
 		return {
 			draw: (world, camera) => {
 				const at: Vector = [world.mine.rider.x, world.mine.rider.y + 1.5, camera.origin - world.mine.rider.s]
-				program.use()
-				// Whoever sees the heart glow is fast enough.
-				program.one('glow', world.mine.rider.heat)
-				for (const giant of world.sight) this.drawOne(program, giant, camera.origin, skin.look.lines.giant)
-				for (const pieces of world.pieces) {
-					this.drawPieces(broken, pieces, camera.origin, [camera.eye, at])
+				for (const brush of whole) {
+					brush.program.use()
+					// Whoever sees the heart glow is fast enough.
+					brush.program.one('glow', world.mine.rider.heat)
 				}
+				for (const giant of world.sight) this.drawOne(whole, giant, camera.origin)
+				for (const pieces of world.pieces) this.drawPieces(broken, pieces, camera.origin, [camera.eye, at])
 			},
 			isClear: false
 		} satisfies Drawn
