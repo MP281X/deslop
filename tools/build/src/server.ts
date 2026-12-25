@@ -14,6 +14,9 @@ import {build as pack} from 'vite-plus/pack'
 
 import {offlineWorker} from '@deslop/runtime/web/offline'
 
+// Browsers with a native light-dark(): an older target lowers it to a prefers-color-scheme query, so a page whose scheme its host or gallery sets would still follow the device.
+const CSS_TARGET = ['chrome123', 'edge123', 'firefox120', 'safari17.5']
+
 type AppConfig = typeof AppConfig.Type
 // What an app's manifest says of its server, and of its web page where the house's needs more than its title.
 export const AppConfig = Schema.fromJsonString(
@@ -117,10 +120,9 @@ const buildClient = Effect.fnUntraced(function* (config: AppConfig['config']) {
 	const iconLicense = yield* fs.readFile('../../packages/components/node_modules/@phosphor-icons/core/LICENSE')
 	yield* Effect.tryPromise({
 		catch: cause => BuildError.make({cause, message: 'Vite build failed'}),
-		// Browsers with a native light-dark(): an older target lowers it to a prefers-color-scheme query, so a page whose scheme its host or gallery sets would still follow the device.
 		try: () =>
 			build({
-				build: {cssTarget: ['chrome123', 'edge123', 'firefox120', 'safari17.5'], outDir: 'dist/client'},
+				build: {cssTarget: CSS_TARGET, outDir: 'dist/client'},
 				plugins: [
 					{
 						buildStart() {
@@ -179,7 +181,6 @@ const buildApp = Effect.gen(function* () {
 	yield* (yield* fs.exists('src/web'))
 		? buildClient(manifest.config)
 		: fs.remove('dist/client', {force: true, recursive: true})
-	yield* fs.remove('dist/style.css', {force: true})
 	yield* Effect.tryPromise({
 		catch: cause => BuildError.make({cause, message: 'Server pack failed'}),
 		try: () =>
@@ -188,6 +189,7 @@ const buildApp = Effect.gen(function* () {
 				// The client built beside it stays.
 				clean: false,
 				copy: Array.map(manifest.config.tools, from => ({from, to: 'bin'})),
+				css: {minify: true, target: CSS_TARGET},
 				deps: {alwaysBundle: [/./u], onlyBundle: false},
 				entry: ['src/server.ts'],
 				// The icon a server serves at /icon, as its SVG markup.
@@ -197,6 +199,8 @@ const buildApp = Effect.gen(function* () {
 				plugins: [keepLicences]
 			})
 	})
+	// The pages' own sheet, which the server's views name but never send.
+	yield* fs.remove('dist/style.css', {force: true})
 })
 
 NodeRuntime.runMain(Effect.provide(buildApp, NodeServices.layer))
