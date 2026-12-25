@@ -68,6 +68,8 @@ struct WallTile: Decodable, Equatable, Identifiable {
   }
 
   let cause: String?
+  // Its last week as squares, on a wall drawn as rows of them.
+  let cells: String?
   let color: String?
   // One of its further numbers draws its own hours. None from an app whose own part is older than this view.
   let counted: Bool?
@@ -80,6 +82,8 @@ struct WallTile: Decodable, Equatable, Identifiable {
   let hours: [Hour]
   let icon: Icon
   let id: String
+  // Its icon without a ground, beside its squares.
+  let mark: String?
   let measures: [Measure]
   let name: String
   // None from an app whose own part is older than this view.
@@ -168,6 +172,27 @@ struct WallView: ExpoSwiftUI.View {
   }
 
   private var page: some View {
+    Group { if tiles.first?.cells == nil { wall } else { squares } }
+      // The camera and the clock stand beside the wall, so it takes the whole height; open and upright they stand above it.
+      .ignoresSafeArea(edges: pose?.across == true ? .bottom : .vertical)
+      .background(Color(uiColor: .systemGroupedBackground))
+  }
+
+  // The rows keep their places beside what is opened.
+  private var squares: some View {
+    HStack(spacing: 0) {
+      SquareRows(tiles: tiles, opened: beside) { props.onChoose(["selection": [$0]]) }
+      if inPlace, let root {
+        OpenedTile(root: root, opened: opened, props: props, asking: $asking, close: close)
+          .id(root.id)
+          .background(Color(uiColor: .secondarySystemGroupedBackground), in: .rect(cornerRadius: 32, style: .continuous))
+          .padding(12)
+          .transition(dissolve)
+      }
+    }
+  }
+
+  private var wall: some View {
     let place = "\(plan.columns) \(plan.lead.across)x\(plan.lead.down)"
     return WallLayout(plan: plan) {
       ForEach(Array(drawn.enumerated()), id: \.element.id) { at, tile in
@@ -181,9 +206,6 @@ struct WallView: ExpoSwiftUI.View {
     }
     .padding(.horizontal, 10)
     .padding(.vertical, 12)
-    // The camera and the clock stand beside the wall, so it takes the whole height; open and upright they stand above it.
-    .ignoresSafeArea(edges: pose?.across == true ? .bottom : .vertical)
-    .background(Color(uiColor: .systemGroupedBackground))
   }
 
   // What the hand feels as the wall turns to trouble or comes back from it.

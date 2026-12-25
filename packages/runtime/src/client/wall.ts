@@ -85,7 +85,16 @@ const makeReads = Effect.fnUntraced(function* (options: WallOptions) {
 		)
 	)
 	// Over another range what is shown stays until its first answer.
-	const live = shell.stream(Client, (call, get) => call('wall.watch', {range: Option.fromUndefinedOr(get(rangeAtom))}))
+	const live = shell.stream(Client, (call, get) =>
+		Stream.mapAccum(
+			call('wall.watch', {range: Option.fromUndefinedOr(get(rangeAtom))}),
+			Option.none<Wall>,
+			(known, next) => {
+				const wall = Wall.joined(known, next)
+				return [Option.some(wall), [wall]]
+			}
+		)
+	)
 	yield* shell.connect(Client)
 	const saved = yield* deviceView(shell, Wall, WallRoute, read => Option.map(read(live), wall => Wall.kept(wall)))
 	return {

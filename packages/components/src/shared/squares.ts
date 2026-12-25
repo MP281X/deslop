@@ -1,0 +1,113 @@
+import {Array, Boolean, Function, Number, Option, Order, Record, Schema, String, pipe} from 'effect'
+
+// One square is a quarter of an hour, four under each other to a column.
+export const QUARTER_MS = 15 * 60_000
+export const HOUR_QUARTERS = 4
+export const DAY_HOURS = 24
+export const DAY_QUARTERS = DAY_HOURS * HOUR_QUARTERS
+export const WEEK_HOURS = 7 * DAY_HOURS
+const WEEK_QUARTERS = WEEK_HOURS * HOUR_QUARTERS
+
+// One square as it is sent: nobody measured then, something failed, or how busy it was, from 0 for nothing at all to 8.
+export const UNMEASURED = '.'
+export const FAILED = '!'
+
+// How bright a quarter of an hour is that ran this much, against how much one with anything in it usually runs: the brightest at six times that.
+export function levelOf(runs: number, usual: number) {
+	if (runs === 0) return '0'
+	return pipe(
+		(8 * Math.log1p(runs / usual)) / Math.log1p(6),
+		Number.round(0),
+		Number.clamp({maximum: 8, minimum: 1}),
+		String.String
+	)
+}
+
+// How opaque a square is that was measured, in its row's colour.
+export function squareOpacity(cell: string) {
+	const level = Option.getOrElse(Number.parse(cell), Function.constant(0))
+	return level === 0 ? 0.13 : Number.round(0.2 + 0.1 * level, 1)
+}
+
+// The first quarter of the week that ends with this one, on a whole hour.
+export function weekFrom(last: number) {
+	return last - (last % HOUR_QUARTERS) + HOUR_QUARTERS - WEEK_QUARTERS
+}
+
+// The last week of each thing a screen watches, a square to a quarter of an hour: one character each, by its id, the oldest first.
+export class Squares extends Schema.Class<Squares, {readonly brand: unique symbol}>('components/Squares')({
+	// The quarter the first square stands for, counted from 1970.
+	from: Schema.Int,
+	rows: Schema.Record(Schema.String, Schema.String)
+}) {
+	static waiting(ids: readonly string[]) {
+		return Squares.make({
+			from: 0,
+			rows: Record.fromIterableWith(ids, id => [id, String.repeat(levelOf(0, 1), WEEK_QUARTERS)])
+		})
+	}
+
+	// The squares from the oldest one on that is not as it was sent; the whole week when nothing was. What a screen watches stays the same while its server runs.
+	static since(sent: Option.Option<Squares>, now: Squares) {
+		return Option.match(sent, {
+			onNone: Function.constant(now),
+			onSome: before => {
+				const moved = now.from - before.from
+				const rows = Record.toEntries(now.rows)
+				const length = pipe(
+					rows,
+					Array.map(row => row[1].length),
+					Array.reduce(0, Number.max)
+				)
+				const at = pipe(
+					Array.makeBy(length, index =>
+						Array.every(rows, row => row[1][index] === before.rows[row[0]]?.[index + moved])
+					),
+					Array.findFirstIndex(Boolean.not),
+					Option.getOrElse(Function.constant(length))
+				)
+				return Squares.make({from: now.from + at, rows: Record.map(now.rows, String.slice(at))})
+			}
+		})
+	}
+
+	// The week after what came since is laid over what was known.
+	static joined(known: Option.Option<Squares>, next: Squares) {
+		return Option.match(known, {
+			onNone: Function.constant(next),
+			onSome: before => {
+				const rows = Record.map(
+					next.rows,
+					(cells, id) => `${String.slice(before.rows[id] ?? '', 0, next.from - before.from)}${cells}`
+				)
+				const length = pipe(Record.values(rows), Array.map(String.length), Array.reduce(0, Number.max))
+				const from = weekFrom(before.from + Number.decrement(length))
+				return Squares.make({from, rows: Record.map(rows, String.slice(from - before.from))})
+			}
+		})
+	}
+}
+
+// Whether something failed in the last so many hours of a row.
+export function failedWithin(cells: string, hours: number) {
+	return pipe(cells, String.takeRight(hours * HOUR_QUARTERS), String.includes(FAILED))
+}
+
+// How much a quarter of an hour with anything in it usually runs. Told by whole days alone where they have any, so a new quarter dims none of those before it.
+export function usualRuns(runs: readonly number[], from: number) {
+	return pipe(
+		[
+			pipe(
+				runs,
+				Array.take(Math.floor((from + runs.length) / DAY_QUARTERS) * DAY_QUARTERS - from),
+				Array.drop(Math.ceil(from / DAY_QUARTERS) * DAY_QUARTERS - from)
+			),
+			runs
+		],
+		Array.map(Array.filter(Number.isGreaterThan(0))),
+		Array.findFirst(Array.isReadonlyArrayNonEmpty),
+		Option.map(Array.sort(Order.Number)),
+		Option.flatMap(ran => Array.get(ran, Math.floor(ran.length / 2))),
+		Option.getOrElse(Function.constant(1))
+	)
+}

@@ -6,10 +6,12 @@ import {
 	Duration,
 	Effect,
 	Exit,
+	HashSet,
 	Layer,
 	Number,
 	Option,
 	Record,
+	Ref,
 	Schema,
 	Struct,
 	pipe
@@ -20,17 +22,18 @@ import {SqlClient, SqlSchema} from 'effect/sql'
 import {APP_NAMES} from '@deslop/components/apps'
 import {RANGE_DURATIONS} from '@deslop/components/range'
 import type {Range} from '@deslop/components/range'
+import {QUARTER_MS, weekFrom} from '@deslop/components/squares'
 import {layerMigrations} from '@deslop/runtime/server/migrations'
 import {DurationFromFiniteMillis} from '@deslop/runtime/shared/time'
 
-import {OperationKey, RowIds, SLOTS, Span, traceDetailFields} from './contract.ts'
+import {HeardQuarter, OperationKey, RowIds, SLOTS, Span, traceDetailFields} from './contract.ts'
 import type {Release} from './contract.ts'
 import {diagnosticReads, toTelemetryError} from './diagnostics.ts'
 import {migrations} from './migrations.ts'
-import {foundOperations, usualOf} from './range.ts'
+import {foundOperations} from './range.ts'
 import type {RangeFrame} from './range.ts'
-import {RunColumns, countedRuns, talliesOf, usesOf} from './runs.ts'
-import type {CountedRuns} from './runs.ts'
+import {QuarterRuns, RunColumns, countedRuns, talliesOf, usesOf} from './runs.ts'
+import type {CountedRuns, Week} from './runs.ts'
 import {appOf} from './senders.ts'
 import {BASELINE_DAYS, BASELINE_MIN_SAMPLES} from './shared.ts'
 
@@ -52,15 +55,19 @@ export class Telemetry extends Context.Service<Telemetry>()('@deslop/scope/telem
 		const listSlotRuns = SqlSchema.findAll({
 			Request: Schema.Struct({
 				from: Span.fields.start,
+				// The newest slot, which a run a fast clock dated ahead belongs to, and how long one is.
+				last: Schema.Int,
 				// Those of one release; none for every sender of ours.
 				senders: Schema.OptionFromNullOr(RowIds),
+				slot: Schema.Finite,
 				// Subscriptions held open instead of runs.
 				streams: Schema.Boolean,
 				until: Schema.OptionFromNullOr(Span.fields.start)
 			}),
 			Result: RunColumns,
 			execute: query => sql`
-				SELECT ${app} AS app, root.runtime, run.name, json_group_array(run.id) AS id,
+				SELECT ${app} AS app, root.runtime, run.name, min(${query.last}, CAST(run.start / ${query.slot} AS INTEGER)) AS at,
+					json_group_array(run.id) AS id,
 					json_group_array(run.start) AS start, json_group_array(run.duration) AS duration,
 					json_group_array(run.broken IS NOT NULL) AS failed, json_group_array(run.rooted) AS rooted
 				FROM (
@@ -75,10 +82,10 @@ export class Telemetry extends Context.Service<Telemetry>()('@deslop/scope/telem
 						onSome: senders => sql`AND traces.resource IN (SELECT value FROM json_each(${senders}))`
 					})}
 					ORDER BY traces.start, traces.id
-				-- Looked up from the run: every release leaves a sender behind, and reading them all outweighs a slot's runs.
+				-- Looked up from the run: every release leaves a sender behind, and reading them all outweighs an hour's runs.
 				) AS run CROSS JOIN resources AS root ON root.id = run.resource
 				-- One of an app that is gone is told no more.
-				GROUP BY 1, 2, 3 HAVING app IN ${sql.in(APP_NAMES)}
+				GROUP BY 1, 2, 3, 4 HAVING app IN ${sql.in(APP_NAMES)}
 			`
 		})
 		// The senders of each app's release, the newest being the one first heard from last.
@@ -156,49 +163,53 @@ export class Telemetry extends Context.Service<Telemetry>()('@deslop/scope/telem
 			range: Range,
 			asked: {readonly senders: Option.Option<readonly number[]>; readonly streams: boolean}
 		) {
-			// A release's runs are few and found by its senders, so two short reads hold nobody up.
-			const count = Option.isSome(asked.senders) ? 1 : SLOTS
+			// Only a day is drawn, so any other is counted in one slot.
+			const count = range === '24h' ? SLOTS : 1
 			const slot = Duration.toMillis(RANGE_DURATIONS[range]) / count
 			const now = yield* DateTime.now
 			const cutoff = DateTime.subtractDuration(now, RANGE_DURATIONS[range])
 			const settledBefore = DateTime.subtractDuration(now, Duration.minutes(1))
 			const settled = {cutoff: DateTime.toEpochMillis(cutoff), settledBefore: DateTime.toEpochMillis(settledBefore)}
 			const last = Math.floor(DateTime.toEpochMillis(now) / slot)
-			const first = last - Number.decrement(count)
-			// The range starts inside the slot before the first drawn, whose earlier runs are counted out. A query holds the server up until it ends, so others get their turn before each.
-			const slots = yield* Effect.forEach(
-				Array.range(Number.decrement(first), last),
-				at =>
-					Effect.andThen(
-						Effect.yieldNow,
-						listSlotRuns({
-							...asked,
-							from: DateTime.makeUnsafe(at * slot),
-							// A run a fast clock dated ahead belongs to the last slot.
-							until: at < last ? Option.some(DateTime.makeUnsafe(Number.increment(at) * slot)) : Option.none()
-						})
-					),
-				{concurrency: 1}
+			// A query holds the server up until it ends, so none reads more than a day and others get their turn before each. A release's runs are few and found by its senders, so all of them hold nobody up.
+			const days = Option.isSome(asked.senders) ? 1 : Math.ceil(Duration.toDays(RANGE_DURATIONS[range]))
+			const runs = yield* pipe(
+				Array.makeBy(days, day => DateTime.add(cutoff, {days: day})),
+				Effect.forEach(
+					(from, day) =>
+						Effect.andThen(
+							Effect.yieldNow,
+							listSlotRuns({
+								...asked,
+								from,
+								last,
+								slot,
+								until: Number.increment(day) < days ? Option.some(DateTime.add(from, {days: 1})) : Option.none()
+							})
+						),
+					{concurrency: 1}
+				),
+				Effect.map(Array.flatten)
 			)
-			const tallies = talliesOf(slots, settled)
-			// How long a subscription is held open has no usual.
-			const usual = yield* readUsual(asked.streams ? [] : Array.map(tallies, Struct.get('key')), {
-				cutoff,
-				settledBefore
-			})
 			const hour = {...settled, cutoff: DateTime.toEpochMillis(DateTime.subtractDuration(now, Duration.hours(1)))}
+			const drawn = count === 1 ? [] : runs
 			return {
-				counted: Array.map(tallies, found => countedRuns(found.key, found.tally, usualOf(usual, found.key))),
-				first,
-				hour: usesOf(Array.drop(slots, Number.increment(Math.floor(hour.cutoff / slot) - first)), hour),
+				counted: Array.map(talliesOf(runs, settled), found => countedRuns(found.key, found.tally)),
+				cutoff,
+				// The range starts inside the slot before the first drawn.
+				first: last - Number.decrement(count),
+				hour: usesOf(
+					Array.filter(drawn, found => found.at >= Math.floor(hour.cutoff / slot)),
+					hour
+				),
+				settledBefore,
 				slot,
 				uses: pipe(
-					slots,
-					Array.drop(1),
-					Array.flatMap((runs, index) => Array.map(usesOf([runs], settled), Struct.assign({at: first + index})))
-				),
-				usual
-			} satisfies RangeFrame
+					Array.groupBy(drawn, found => `${found.at}`),
+					Record.values,
+					Array.flatMap(some => Array.map(usesOf(some, settled), Struct.assign({at: some[0].at})))
+				)
+			}
 		})
 		// A range read a moment ago answers whoever asks next: a second for an hour, twenty for the longer ones. One that could not be read is read again.
 		const ranges = yield* Cache.makeWith((range: Range) => readRange(range, {senders: Option.none(), streams: false}), {
@@ -207,6 +218,54 @@ export class Telemetry extends Context.Service<Telemetry>()('@deslop/scope/telem
 				Exit.isSuccess(exit)
 					? pipe(RANGE_DURATIONS[range], Duration.divideUnsafe(3600), Duration.min(Duration.seconds(20)))
 					: 0
+		})
+		// The last day beside what each of its operations usually takes. That hardly moves within a day and costs far more to read than the day itself, so it is read again every ten minutes, and at once for an operation new since.
+		const known = yield* Ref.make({asked: HashSet.empty<string>(), until: DateTime.makeUnsafe(0), usual: {}})
+		const readDay = Effect.gen(function* () {
+			const frame = yield* Cache.get(ranges, '24h')
+			const now = yield* DateTime.now
+			const held = yield* Ref.get(known)
+			const before = DateTime.isLessThan(now, held.until)
+				? held
+				: {asked: HashSet.empty<string>(), until: DateTime.add(now, {minutes: 10}), usual: {}}
+			const missing = pipe(
+				frame.counted,
+				Array.map(Struct.get('key')),
+				Array.filter(key => !HashSet.has(before.asked, OperationKey.id(key)))
+			)
+			const usual = {...before.usual, ...(yield* readUsual(missing, frame))}
+			yield* Ref.set(known, {
+				asked: HashSet.union(before.asked, HashSet.fromIterable(Array.map(missing, OperationKey.id))),
+				until: before.until,
+				usual
+			})
+			return {...frame, usual} satisfies RangeFrame
+		})
+		const listQuarterRuns = SqlSchema.findAll({
+			Request: Schema.Int,
+			Result: QuarterRuns,
+			execute: from => sql`
+				SELECT ${app} AS app, counted.quarter, sum(counted.runs) AS runs FROM (
+					SELECT CAST(traces.start / ${QUARTER_MS} AS INTEGER) AS quarter, traces.resource, count(*) AS runs
+					FROM traces WHERE ${operationTrace} AND traces.start >= ${from * QUARTER_MS} GROUP BY 1, 2
+				) AS counted CROSS JOIN resources AS root ON root.id = counted.resource
+				GROUP BY 1, 2 HAVING app IN ${sql.in(APP_NAMES)}
+			`
+		})
+		const listHeard = SqlSchema.findAll({
+			Request: Schema.Int,
+			Result: HeardQuarter,
+			execute: from => sql`SELECT quarter FROM heard WHERE quarter >= ${from}`
+		})
+		// How often each app ran in every quarter of an hour of the last week, and the quarters Scope was there to hear in, this one among them.
+		const readWeek = Effect.gen(function* () {
+			const last = Math.floor(DateTime.toEpochMillis(yield* DateTime.now) / QUARTER_MS)
+			const from = weekFrom(last)
+			yield* sql`INSERT INTO heard (quarter) VALUES (${last}) ON CONFLICT DO NOTHING`
+			yield* sql`DELETE FROM heard WHERE quarter < ${from}`
+			const heard = yield* listHeard(from)
+			const runs = yield* listQuarterRuns(from)
+			return {from, heard: HashSet.fromIterable(Array.map(heard, Struct.get('quarter'))), last, runs} satisfies Week
 		})
 		// The operations a tool picks from a range's counts, each with its slowest run and its newest failure in full.
 		const readOperations = Effect.fn('Telemetry.readOperations')(function* (
@@ -220,22 +279,24 @@ export class Telemetry extends Context.Service<Telemetry>()('@deslop/scope/telem
 						Option.some(Array.map(found, Struct.get('id')))
 					)
 			})
-			const page = pick(
-				(yield* Option.isNone(senders) && !asked.streams
-					? Cache.get(ranges, asked.since)
-					: readRange(asked.since, {senders, streams: asked.streams})).counted
-			)
+			const range = yield* Option.isNone(senders) && !asked.streams
+				? Cache.get(ranges, asked.since)
+				: readRange(asked.since, {senders, streams: asked.streams})
+			const page = pick(range.counted)
+			// How long a subscription is held open has no usual.
+			const usual = yield* readUsual(asked.streams ? [] : Array.map(page.items, Struct.get('key')), range)
 			const runs = Array.flatMap(page.items, counted => [counted.slowest, ...Option.toArray(counted.newestFailure)])
 			return {
 				nextOffset: page.nextOffset,
-				operations: foundOperations(page.items, yield* listFailures(Array.map(runs, Struct.get('id'))))
+				operations: foundOperations(page.items, usual, yield* listFailures(Array.map(runs, Struct.get('id'))))
 			}
 		})
 		return {
 			...diagnosticReads(sql),
 			// The last day, which every app's health is read from.
-			day: Cache.get(ranges, '24h'),
-			readOperations
+			day: readDay,
+			readOperations,
+			week: readWeek
 		}
 	})
 }) {

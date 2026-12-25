@@ -1,7 +1,7 @@
 import {Array, DateTime, Option, Record, Struct, pipe} from 'effect'
 import type {Duration} from 'effect'
 
-import {OperationKey} from './contract.ts'
+import {CountedOperation, OperationKey} from './contract.ts'
 import type {TraceId} from './contract.ts'
 import type {CountedRuns, SlotUse, Use} from './runs.ts'
 import {failureMessage, publicText} from './shared.ts'
@@ -24,9 +24,10 @@ export function usualOf(usual: Usual, key: OperationKey) {
 	return Record.get(usual, OperationKey.id(key))
 }
 
-// What a tool says of the operations it picked: the slowest run of each and its newest failure in full, from what the rows say by the order the runs arrived in.
+// What a tool says of the operations it picked, beside what each usually takes: the slowest run of each and its newest failure in full, from what the rows say by the order the runs arrived in.
 export function foundOperations(
 	counted: readonly CountedRuns[],
+	usual: Usual,
 	details: readonly (Parameters<typeof failureMessage>[0] & {
 		readonly arrival: number
 		readonly broken: Option.Option<string>
@@ -53,7 +54,10 @@ export function foundOperations(
 						span: publicText(newest.broken),
 						trace: newest.failed.id
 					})),
-					operation: found.operation,
+					operation: CountedOperation.make({
+						...Struct.omit(found.operation, ['usualMs']),
+						usualMs: usualOf(usual, found.key)
+					}),
 					slowest: slowest.id
 				}))
 			)

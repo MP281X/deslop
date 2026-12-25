@@ -14,6 +14,8 @@ export function mountWall(options: {
 	readonly app: string
 	readonly name: string
 	readonly ranges?: true
+	// The ids of its rows, where it draws rows of squares.
+	readonly squares?: readonly string[]
 	readonly telemetry?: false
 	readonly tiles: number
 }) {

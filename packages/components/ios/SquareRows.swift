@@ -1,0 +1,88 @@
+import SwiftUI
+
+// A wall as rows: a mark, and its last hours as squares, a quarter of an hour each and an hour to a column. The rows share the height and stay in place; as many whole days stand beside each other as leave a square its size.
+struct SquareRows: View {
+  let tiles: [WallTile]
+  let opened: String
+  let choose: (String) -> Void
+  private let side: CGFloat = 40
+  private let gap: CGFloat = 14
+  private let edge: CGFloat = 14
+
+  var body: some View {
+    GeometryReader { room in
+      let width = room.size.width - side - gap - edge * 2
+      let hours = 24 * max(1, min(7, Int(width / 280)))
+      // The largest text may need more than the screen.
+      ViewThatFits(in: .vertical) {
+        rows(hours: hours)
+        ScrollView { rows(hours: hours) }.scrollIndicators(.hidden)
+      }
+      .frame(width: room.size.width, height: room.size.height)
+    }
+  }
+
+  private func rows(hours: Int) -> some View {
+    VStack(spacing: 0) {
+      ForEach(tiles) { tile in
+        Button { choose(tile.id) } label: { row(tile, hours: hours) }
+          .buttonStyle(TilePress())
+          .disabled(tile.dimmed)
+          .accessibilityLabel(tile.spoken)
+          .accessibilityAddTraits(tile.id == opened ? .isSelected : [])
+      }
+    }
+    .padding(.vertical, 8)
+  }
+
+  private func row(_ tile: WallTile, hours: Int) -> some View {
+    HStack(spacing: gap) {
+      if let mark = tile.mark.flatMap(InlinePictures.picture) {
+        Image(uiImage: mark).resizable().interpolation(.none).scaledToFit()
+          .frame(width: side, height: side).opacity(tile.dimmed ? 0.4 : 1).accessibilityHidden(true)
+      }
+      VStack(alignment: .leading, spacing: 6) {
+        if tile.health != .fine {
+          Text("\(tile.figure) \(tile.words)").font(.headline).foregroundStyle(tile.tone).lineLimit(1).minimumScaleFactor(0.7)
+        }
+        Squares(cells: tile.cells ?? "", hours: hours, color: tile.color.flatMap(Color.init(token:)) ?? .primary)
+      }
+    }
+    .padding(.horizontal, edge)
+    .padding(.vertical, 6)
+    .frame(maxWidth: .infinity, maxHeight: .infinity)
+    .background {
+      RoundedRectangle(cornerRadius: 20, style: .continuous).fill(ground(tile)).padding(.horizontal, 4)
+    }
+    .contentShape(.rect)
+  }
+
+  private func ground(_ tile: WallTile) -> Color {
+    if tile.health == .broken { return tile.tone.opacity(0.16) }
+    return tile.id == opened ? Color(uiColor: .secondarySystemGroupedBackground) : .clear
+  }
+}
+
+// The newest hours of a week, a character to a square as `shared/squares.ts` writes them.
+private struct Squares: View {
+  let cells: String
+  let hours: Int
+  let color: Color
+
+  var body: some View {
+    let drawn = Array(cells.utf8).dropFirst((168 - hours) * 4)
+    Canvas { context, size in
+      let pitch = size.width / (CGFloat(hours) - 0.12)
+      for (at, cell) in drawn.enumerated() {
+        let square = CGRect(x: CGFloat(at / 4) * pitch, y: CGFloat(at % 4) * pitch, width: pitch * 0.88, height: pitch * 0.88)
+        switch cell {
+        // Nobody measured then.
+        case UInt8(ascii: "."): continue
+        case UInt8(ascii: "!"): context.fill(Path(square), with: .color(.broken))
+        case let level: context.fill(Path(square), with: .color(color.opacity(level == 48 ? 0.13 : 0.2 + 0.1 * Double(level - 48))))
+        }
+      }
+    }
+    .aspectRatio((CGFloat(hours) - 0.12) / 3.88, contentMode: .fit)
+  }
+}
