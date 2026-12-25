@@ -191,24 +191,30 @@ struct TileListView: ExpoSwiftUI.View {
     reading.place.map { tabletop && $0.id == tiles.first?.id ? 0 : grid.top($0) } ?? 0
   }
 
-  // From edge to edge but for the strip beside the page, and to the very top where the bar is beside it.
-  private var margins: EdgeInsets {
-    EdgeInsets(top: 0, leading: pose?.insets.leading ?? 0, bottom: 20, trailing: pose?.insets.trailing ?? 0)
+  // A manga's page runs from edge to edge but for the strip beside it, and to the very top where the bar is beside it. A wall stands a little in from them.
+  private func margins(_ shape: TileShape) -> EdgeInsets {
+    let edge: CGFloat = shape.pages == nil ? 10 : 0
+    return EdgeInsets(
+      top: pose?.across == false ? edge : 0, leading: (pose?.insets.leading ?? 0) + edge, bottom: 20,
+      trailing: (pose?.insets.trailing ?? 0) + edge)
   }
 
   private var grid: TileGrid? { shape.flatMap { grid(of: tiles, in: $0) } }
 
   private func grid(of tiles: [TileContent], in shape: TileShape) -> TileGrid? {
     guard let whole = whole(of: tiles, in: shape) else { return nil }
-    return tabletop ? whole.rest(width: width) : whole
+    return tabletop ? whole.rest(width: width(shape)) : whole
   }
 
   private func whole(of tiles: [TileContent], in shape: TileShape) -> TileGrid? {
     guard pose != nil, !tiles.isEmpty else { return nil }
-    return TileGrid(shape, tiles: tiles.count, width: width)
+    return TileGrid(shape, tiles: tiles.count, width: width(shape))
   }
 
-  private var width: CGFloat { (pose?.width ?? 0) - margins.leading - margins.trailing }
+  private func width(_ shape: TileShape) -> CGFloat {
+    let margins = margins(shape)
+    return (pose?.width ?? 0) - margins.leading - margins.trailing
+  }
 
   // Back to where the reader left it.
   private func hold() {
@@ -296,8 +302,8 @@ struct TileListView: ExpoSwiftUI.View {
         .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
       }
     }
-    .hingePage(active: sliding, leading: margins.leading, trailing: margins.trailing)
-    .contentMargins(.all, margins, for: .scrollContent)
+    .hingePage(active: sliding, leading: pose?.insets.leading ?? 0, trailing: pose?.insets.trailing ?? 0)
+    .contentMargins(.all, shape.map(margins) ?? EdgeInsets(), for: .scrollContent)
     .ignoresSafeArea(.container, edges: pose?.across == false ? [.horizontal, .top] : .horizontal)
     // Among hundreds of numbers its handle finds one quickly.
     .scrollIndicators(manga ? .automatic : .hidden)
@@ -345,8 +351,8 @@ struct TileListView: ExpoSwiftUI.View {
   }
 
   private func view(_ item: Drawn) -> some View {
-    // The first stands in the round corner of the screen.
-    let inset: CGFloat = item.at == 0 && !tabletop ? 16 : 8
+    // A manga's first stands in the round corner of the screen.
+    let inset: CGFloat = item.at == 0 && manga && !tabletop ? 16 : 8
     let mark = item.panel.map {
       CGPoint(x: max($0.mark.x * item.frame.width, item.at == 0 ? inset : 0), y: max($0.mark.y * item.frame.height, item.at == 0 ? inset : 0))
     }
@@ -450,7 +456,7 @@ private struct TileSource: ViewModifier {
   @Environment(\.tileZoom) private var space
 
   func body(content: Content) -> some View {
-    if let space { content.matchedTransitionSource(id: id, in: space) } else { content }
+    if let space { content.matchedTransitionSource(id: id, in: space) { $0.clipShape(.tile) } } else { content }
   }
 }
 

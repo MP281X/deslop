@@ -33,8 +33,8 @@ struct TileGrid: Equatable {
       frames = panels.map { CGRect(x: $0.box.x * width, y: $0.box.y * width, width: $0.box.width * width, height: $0.box.height * width) }
       return
     }
-    // Each picture in its own shape, about as many columns as make a tile 150 points wide.
-    let wall = shape.walls?.min { abs(width / CGFloat($0.columns) - 150) < abs(width / CGFloat($1.columns) - 150) }
+    // Each picture in its own shape, about as many columns as make a tile 140 points wide.
+    let wall = shape.walls?.min { abs(width / CGFloat($0.columns) - 140) < abs(width / CGFloat($1.columns) - 140) }
     let columns = CGFloat(wall?.columns ?? 1)
     let share = CGFloat(wall?.gap ?? 0)
     let side = max(width / (columns + (columns - 1) * share), 0)
@@ -93,7 +93,7 @@ struct TileGrid: Equatable {
   }
 }
 
-// A tile's outline: the whole of its frame, or the slanted panel it is. A fold turns one into the other's shape.
+// A tile's outline: the whole of its frame with round corners, or the slanted panel it is. A fold turns one into the other's shape.
 struct TileOutline: Shape, Equatable {
   let isSlanted: Bool
   typealias Corner = AnimatablePair<CGFloat, CGFloat>
@@ -117,7 +117,9 @@ struct TileOutline: Shape, Equatable {
   }
 
   func path(in rect: CGRect) -> Path {
-    Path {
+    // Core Animation rounds this one by itself, where any other outline is a mask.
+    if !isSlanted { return RoundedRectangle.tile.path(in: rect) }
+    return Path {
       $0.addLines([corners.first.first, corners.first.second, corners.second.first, corners.second.second].map { point($0, in: rect) })
       $0.closeSubpath()
     }

@@ -121,7 +121,10 @@ export function pagesOf(count: number) {
 
 // In as many columns as the Duo may fit: folded, open upright and open lying.
 export function wallsOf(shapes: readonly Option.Option<number>[]) {
-	return Array.map([3, 4, 5, 6], columns => ({boxes: masonry(shapes, columns), columns, gap: MASONRY_GAP}))
+	return Array.map([3, 4, 5, 6], columns => {
+		const wall = {columns, gap: MASONRY_GAP.round}
+		return {...wall, boxes: masonry(shapes, wall)}
+	})
 }
 
 // What a wall or a page holds while its pictures are on their way.
