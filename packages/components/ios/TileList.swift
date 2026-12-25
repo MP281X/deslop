@@ -437,7 +437,8 @@ public struct Late: ViewModifier {
   }
 
   public func body(content: Content) -> some View {
-    content.opacity(waits && !due ? 0 : 1).task {
+    content.opacity(waits && !due ? 0 : 1).task(id: waits) {
+      guard waits else { return }
       try? await Task.sleep(for: .milliseconds(150))
       due = true
     }
