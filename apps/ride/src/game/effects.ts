@@ -316,6 +316,7 @@ export function hooped(game: Game, at: Vector, by: Figure, ring: {readonly away:
 				colour,
 				life: ring.life * game.dice.between(0.85, 1),
 				long: ring.away * game.dice.between(0.2, 0.32),
+				made: MADE.line,
 				round: {angle: (n / 26) * 6.28, away: ring.away + 1.2 - band * 0.42 + game.dice.between(-0.2, 0.2), turns: 1.1},
 				wide: 0.42
 			})
@@ -335,6 +336,7 @@ export function gusted(game: Game, rider: Rider) {
 		falls: 0,
 		life: 0.6,
 		long: game.dice.between(1.6, 3.4),
+		made: MADE.line,
 		wide: 0.08
 	})
 }

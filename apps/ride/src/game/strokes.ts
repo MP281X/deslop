@@ -6,8 +6,8 @@ import type {Dice} from './dice.ts'
 import type {Ground} from '#land/ground.ts'
 import type {Vector} from '#rig/space.ts'
 
-// What a look has colours of its own for, by the numbers its programs know.
-export const MADE = {earth: 1, wind: 2}
+// What a look has its own way with, by the numbers its programs know. A line has its own colour and must lie the way it flies.
+export const MADE = {earth: 1, line: 3, wind: 2}
 
 // Positions and speeds are along the way, across it and up.
 export type ThrownOptions = {

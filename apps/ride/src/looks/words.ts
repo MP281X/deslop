@@ -9,7 +9,7 @@ import {COMMON, GROUND} from './paint.ts'
 // Land: l is how the light falls, see lay in paint.ts.
 // Blade: a is this corner, x across, y 0 at the root and 1 at the tip. foot where it stands, r its rank and three chances of its own, grow how much of it one sees so far away, high how tall it may be before it is in the way, shade a rider's shadow, push how riders bend it, wind how the wind does.
 // Cloth: along metres from the neck, across 0 to 1, front the outer side.
-// Speck: a is this corner of the stroke, at its middle, by the way it flies. made is EARTH, WIND, or 0 when its colour says what it is.
+// Speck: a is this corner of the stroke, at its middle, by the way it flies. made is EARTH, WIND, LINE, which lies the way it flies, or 0. The last two have their own colour.
 const THINGS = `
 #define RIDER 0
 #define GIANT 1
@@ -18,6 +18,7 @@ const THINGS = `
 #define INSIDE 8
 #define EARTH 1
 #define WIND 2
+#define LINE 3
 struct Body { vec3 c, n, r, v, w; float d, hot, size; int kind, part, who; };
 struct Land { vec2 p; vec3 w; vec4 l; float d; };
 struct Blade { vec2 a, p, push; vec3 foot; vec4 l, r; float d, grow, high, shade, wind; };

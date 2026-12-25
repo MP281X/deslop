@@ -67,7 +67,7 @@ vec4 pic(vec2 u) {
 		cloth: `
 	vec3 c = burn(s, vec3(1.0, 0.55, 0.16), vec3(1.0, 0.84, 0.42));
 	float hem = min(s.across, 1.0 - s.across);
-	c = mix(c, CREAM, 0.85 * step(0.5, fract(s.along * 5.0)) * (1.0 - smoothstep(0.02, 0.035, abs(hem - 0.09))));
+	if (s.who < 4) c = mix(c, CREAM, 0.85 * step(0.5, fract(s.along * 5.0)) * (1.0 - smoothstep(0.02, 0.035, abs(hem - 0.09))));
 	return vec4(dot(s.n, SUN) > 0.0 ? c : c * vec3(0.94, 0.76, 0.66), 1.0);`,
 		edge: 'return vec3(0.075, 0.06, 0.115);',
 		figure: `
@@ -101,11 +101,11 @@ vec4 pic(vec2 u) {
 	if (b.kind == GIANT) q = warm(b, q);
 	if (b.kind == RUBBLE) q += (q + 0.2) * vec3(0.8, 0.34, 0.08) * max(b.part == INSIDE ? b.hot : 0.0, max(0.0, dot(b.n, normalize(last.xyz - b.w))) * max(0.0, 1.0 - last.w));
 	return vec4(q, 0.0);`,
-		// Scraps turn over as they fly, wind is a straight thread.
+		// Scraps turn over as they fly, wind is a straight thread, a line is a stitch.
 		fly: `
 	vec3 e = normalize(eye.xyz - s.at), t = normalize(s.by), y = normalize(cross(t, e));
 	float turn = s.seed * 6.28 + tm.y * (3.0 + 5.0 * s.seed), over = cos(s.seed * 40.0 + tm.y * (4.0 + 4.0 * s.seed)), wide = max(s.wide * 1.4, s.d * 1.1 / tm.w);
-	if (s.made == WIND) return s.at + t * s.a.x * s.along * 0.5 + y * s.a.y * wide * 0.7;
+	if (s.made >= WIND) return s.at + t * s.a.x * s.along * 0.5 + y * s.a.y * wide * (s.made == LINE ? 0.35 : 0.7);
 	return s.at + (t * cos(turn) + y * sin(turn)) * s.a.x * min(s.along * 0.5, wide * 1.2) + ((y * cos(turn) - t * sin(turn)) * mix(0.25, 1.0, abs(over)) + e * 0.6 * over) * s.a.y * wide;`,
 		// The camera's own blur along the way, `org.w`, keeps rows of stitches from strobing at top speed.
 		ground: `
