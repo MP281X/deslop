@@ -1,4 +1,5 @@
 import './system.css'
+import './trip.css'
 
 import {Array, Effect, Function, MutableHashMap, MutableRef, Number, Option, String, Struct, pipe} from 'effect'
 

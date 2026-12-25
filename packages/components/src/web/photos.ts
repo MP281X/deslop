@@ -1,4 +1,5 @@
 import './system.css'
+import './photos.css'
 
 import {Array, Function, MutableRef, Number, Option, Predicate, Schema, String, pipe} from 'effect'
 

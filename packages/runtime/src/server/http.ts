@@ -337,6 +337,18 @@ export const layerWeb = Layer.unwrap(
 			return Layer.empty
 		}
 		const metadata = yield* packageMetadata
+		const cacheControl = 'public, max-age=31536000, immutable'
+		const whole = yield* HttpStaticServer.make({cacheControl, root: client})
+		const packed = yield* HttpStaticServer.make({cacheControl, root: path.join(import.meta.dirname, 'packed')})
+		// The build packed what shrinks: a font or a picture is only there whole.
+		const assets = Effect.flatMap(HttpServerRequest.HttpServerRequest, request =>
+			String.includes(request.headers['accept-encoding'] ?? '', 'br')
+				? packed.pipe(
+						Effect.map(HttpServerResponse.setHeader('content-encoding', 'br')),
+						Effect.catchReason('HttpServerError', 'RouteNotFound', () => whole)
+					)
+				: whole
+		)
 		const color = Option.flatMap(metadata.config.web, Struct.get('color'))
 		return Layer.mergeAll(
 			layerHttp([
@@ -363,11 +375,7 @@ export const layerWeb = Layer.unwrap(
 			]),
 			Layer.provide(
 				Layer.mergeAll(
-					HttpStaticServer.layer({
-						cacheControl: 'public, max-age=31536000, immutable',
-						prefix: '/assets',
-						root: `${client}/assets`
-					}),
+					HttpRouter.add('GET', '/assets/*', assets),
 					HttpStaticServer.layer({cacheControl: 'no-cache', index: 'index.html', root: client, spa: true})
 				),
 				Layer.mergeAll(compressedFiles, strayAddresses)

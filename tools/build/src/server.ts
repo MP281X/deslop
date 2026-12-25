@@ -1,8 +1,10 @@
 #!/usr/bin/env node
 
+import {brotliCompressSync} from 'node:zlib'
+
 import {NodeRuntime, NodeServices} from '@effect/platform-node'
 
-import {Array, Effect, FileSystem, Hash, Path, Record, Schema, String, pipe} from 'effect'
+import {Array, Effect, FileSystem, Hash, Option, Path, Record, Schema, String, pipe} from 'effect'
 import type {PlatformError} from 'effect'
 
 import type {ChildProcessSpawner} from 'effect/process'
@@ -43,6 +45,15 @@ const splitLibraries: Plugin = {
 		}
 	}),
 	name: 'split-libraries'
+}
+
+// A library that says its licence in documentation keeps it, as a comment every build leaves in.
+const keepLicences: Plugin = {
+	name: 'keep-licences',
+	transform: {
+		filter: {code: /MIT License|Copyright \(c\)/u},
+		handler: String.replaceAll(/\/\*\*?(?!!)(?=(?:(?!\*\/)[^])*(?:MIT License|Copyright \(c\)))/gu, '/*!')
+	}
 }
 
 // A page with a design of its own exports it as `document`: the whole HTML, and what else its build adds.
@@ -145,6 +156,20 @@ const buildClient = Effect.fnUntraced(function* (config: AppConfig['config']) {
 				publicDir: 'src/web/public'
 			})
 	})
+	// Packed once and as small as brotli gets, which takes too long to do for each request.
+	yield* fs.remove('dist/packed', {force: true, recursive: true})
+	yield* fs.makeDirectory('dist/packed/assets', {recursive: true})
+	yield* pipe(
+		yield* fs.readDirectory('dist/client/assets'),
+		Array.filter(name => Option.isSome(String.match(name, /\.(?:css|js|svg)$/u))),
+		Effect.forEach(
+			Effect.fnUntraced(function* (name) {
+				const file = yield* fs.readFile(`dist/client/assets/${name}`)
+				yield* fs.writeFile(`dist/packed/assets/${name}`, brotliCompressSync(file))
+			}),
+			{concurrency: 1}
+		)
+	)
 })
 
 const buildApp = Effect.gen(function* () {
@@ -167,7 +192,9 @@ const buildApp = Effect.gen(function* () {
 				entry: ['src/server.ts'],
 				// The icon a server serves at /icon, as its SVG markup.
 				loader: {'.css': 'empty', '.png': 'dataurl', '.svg': 'text'},
-				outputOptions: {entryFileNames: 'server.js'}
+				// Half of a server is what its libraries say of themselves; only their licences ship.
+				outputOptions: {comments: {jsdoc: false, legal: true}, entryFileNames: 'server.js'},
+				plugins: [keepLicences]
 			})
 	})
 })
