@@ -113,7 +113,7 @@ export class Play {
 	// `wall` are seconds of the clock on the wall.
 	private step(wall: number) {
 		const world: World = this.room.world
-		world.step(wall)
+		this.room.step(wall)
 		if (this.draw(world.stop > 0 ? 0 : wall * Number.max(world.slow, 0.3)) && this.opened === 0) {
 			this.opened = performance.now()
 			this.page.body.classList.add('on')
@@ -130,7 +130,7 @@ export class Play {
 		requestAnimationFrame(this.frame)
 		const wall = now - this.last
 		const began = performance.now()
-		const people = this.room.world.people()
+		const people = this.room.world.people.length
 		this.last = now
 		this.step(Number.clamp(wall / 1000, {maximum: 0.05, minimum: 0}))
 		Option.map(this.pulse.beat(wall, performance.now() - began, people, Number.round(this.opened, 0)), feeling => {

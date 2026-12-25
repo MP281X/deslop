@@ -2,11 +2,20 @@
 import {Number} from 'effect'
 
 import {clamp} from '#rig/space.ts'
+import type {Mark} from '#room/contract.ts'
 
 // Above this the cape burns and the heart breaks.
 export const FAST = 50
 export const SLOWEST = 26
 export const TOP = 88
+
+// After a broken heart time runs slowly, and quicker and quicker until it is as fast as ever.
+export function quicker(slow: number, dt: number) {
+	return slow + (1 - slow) * (1 - Math.exp(-dt * (slow < 0.5 ? 9 : 5)))
+}
+
+// Along the way, across it and up.
+export type Spot = {readonly s: number; readonly x: number; readonly y: number}
 
 // What pulls at a rider in this step: the menu's sliders, bent by gifts.
 export type Feel = {dive: number; gravity: number; lift: number}
@@ -22,7 +31,7 @@ export class Rider {
 	// The speed along the ground, which only counts while the board touches it.
 	along = 30
 	air = false
-	// The thumb: down or up, and how far to a side, -1 to 1.
+	// The thumb: down or up, and where to at the side, -1 to 1, as its way to steer means it.
 	hold = false
 	aim = 0
 	// How hard gifts and giants pushed it across since its last step, for a thumb that has to give way to them.
@@ -69,6 +78,31 @@ export class Rider {
 		this.thrown = other.thrown
 		this.hurt = other.hurt
 		this.setFeel(other.feel)
+	}
+
+	spot() {
+		return {s: this.s, x: this.x, y: this.y} satisfies Spot
+	}
+
+	put(at: Spot) {
+		this.s = at.s
+		this.x = at.x
+		this.y = at.y
+	}
+
+	// Where another machine says it is and how it moves.
+	take(mark: Mark) {
+		this.put(mark)
+		this.vs = mark.vs
+		this.vx = mark.vx
+		this.vy = mark.vy
+		this.along = mark.speed
+		this.air = mark.air
+		this.hold = mark.hold
+		this.aim = mark.aim
+		this.sure = mark.sure
+		this.thrown = mark.thrown
+		this.hurt = mark.hurt
 	}
 
 	setFeel(feel: Readonly<Feel>) {

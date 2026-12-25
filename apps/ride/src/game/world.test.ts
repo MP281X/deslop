@@ -10,7 +10,7 @@ import {GIFTS} from '#gifts/list.ts'
 import {LAND} from '#land/list.ts'
 import {LOOKS} from '#looks/list.ts'
 import {Figures} from '#rig/figures.ts'
-import {Change, Mark, News, TODAY, VariantId, Word, changed} from '#room/contract.ts'
+import {Change, News, Run, TODAY, VariantId, Word, changed} from '#room/contract.ts'
 import type {Place} from '#room/contract.ts'
 import {STEERINGS} from '#steering/list.ts'
 import {TOGETHER} from '#together/list.ts'
@@ -24,9 +24,13 @@ function perfect(mine: Figure, _seconds: number, world: World) {
 	return world.pilot.holds(mine.rider, world.giants.next(mine.rider.s + 6))
 }
 
+function alone() {
+	return new World(new Figures(), Function.constVoid, {dice: 4711, run: Run.make('1')})
+}
+
 // Rides one game with this thumb, and says how many hearts broke of how many it passed.
 function ride(seconds: number, thumb: Thumb, choice = TODAY) {
-	const world = new World(new Figures(), {say: Function.constVoid, shatter: Function.constVoid}, 4711)
+	const world = alone()
 	world.choose(choice)
 	world.press()
 	for (const frame of Array.range(1, seconds * FRAMES)) {
@@ -46,14 +50,14 @@ describe('the ride', () => {
 
 	it('pays for timing, not for tapping or holding', () => {
 		// Without friends, who would help.
-		const alone = changed(TODAY, Change.cases.Turned.make({axis: 'together', isOn: false, variant: throwUp.id}))
+		const lonely = changed(TODAY, Change.cases.Turned.make({axis: 'together', isOn: false, variant: throwUp.id}))
 		const thumbs: readonly Thumb[] = [
 			(_, seconds) => (seconds * 3) % 1 < 0.5,
 			(_, seconds) => seconds % 1 < 0.5,
 			Function.constTrue
 		]
-		const timed = ride(120, perfect, alone).broke
-		for (const thumb of thumbs) assert.isBelow(ride(120, thumb, alone).broke * 4, timed)
+		const timed = ride(120, perfect, lonely).broke
+		for (const thumb of thumbs) assert.isBelow(ride(120, thumb, lonely).broke * 4, timed)
 	})
 
 	it('can be won with every way to steer', () => {
@@ -65,7 +69,7 @@ describe('the ride', () => {
 	})
 
 	it('goes on steering under a thumb that never left when somebody picks another way', () => {
-		const world = new World(new Figures(), {say: Function.constVoid, shatter: Function.constVoid}, 4711)
+		const world = alone()
 		world.press()
 		world.slide(30, 0, 0.1)
 		world.step(1 / FRAMES)
@@ -77,59 +81,54 @@ describe('the ride', () => {
 	})
 })
 
-// A phone at the second of three taken places.
-function joined() {
-	const world = new World(new Figures(), {say: Function.constVoid, shatter: Function.constVoid}, 4711)
-	world.hear(News.cases.Welcome.make({broke: [], choice: TODAY, near: Option.none(), place: 1, seconds: 0}))
-	world.hear(News.cases.Crew.make({owner: 0, places: [0, 1, 2]}))
+// A game of three people, seen from the first place, with everybody where a friend at this place says so.
+function together(place: Place, ahead: number) {
+	const world = alone()
+	world.figure(place).rider.s = world.mine.rider.s + ahead
+	world.move(
+		Array.map(world.others(world.mine), friend => friend.mark()),
+		[0, 1, 2],
+		0
+	)
 	return world
 }
 
 // How fast you are a moment after this rider was heard far ahead.
 function speedBehind(place: Place) {
-	const world = joined()
+	const world = together(place, 200)
 	world.press()
-	world
-		.figure(place)
-		.hear(
-			Mark.make({
-				air: false,
-				hold: false,
-				place,
-				s: world.mine.rider.s + 200,
-				speed: 30,
-				thrown: false,
-				vs: 30,
-				vx: 0,
-				vy: 0,
-				x: 0,
-				y: 0
-			})
-		)
 	for (const _ of Array.range(1, 20)) world.step(1 / FRAMES)
 	return world.mine.rider.speed()
 }
 
+function thrown(place: Place, to: Place) {
+	return News.cases.Said.make({place, word: Word.make({rule: throwUp.id, to, values: []})})
+}
+
 describe('friends', () => {
-	it('pushes only the friend somebody landed on', () => {
-		const world = joined()
+	it('push whom they landed on, on every phone', () => {
+		const world = together(1, 0)
 		world.mine.rider.along = 40
-		world.hear(News.cases.Said.make({from: 0, word: Word.make({rule: throwUp.id, to: 2, values: []})}))
+		world.figure(1).rider.along = 40
+		world.hear(thrown(2, 1))
 		assert.strictEqual(world.mine.rider.along, 40)
-		world.hear(News.cases.Said.make({from: 0, word: Word.make({rule: throwUp.id, to: 1, values: []})}))
+		assert.isAbove(world.figure(1).rider.along, 40)
+		world.hear(thrown(2, 0))
 		assert.isAbove(world.mine.rider.along, 40)
 	})
 
-	it('puts its arms down in a new game too', () => {
-		const world = joined()
-		world.time = 500
-		world.mine.waveUntil = 500.25
-		world.hear(News.cases.Welcome.make({broke: [], choice: TODAY, near: Option.none(), place: 1, seconds: 0}))
-		assert.closeTo(world.mine.waveUntil, 0.25, 1e-9)
+	it('are followed by the wind, the computer is not', () => {
+		assert.isAbove(speedBehind(2), speedBehind(3) + 5)
 	})
 
-	it('sends the wind after people, not after the computer', () => {
-		assert.isAbove(speedBehind(2), speedBehind(3) + 5)
+	it('hear of a change before it begins, and other land lies ahead', () => {
+		const world = together(1, 0)
+		const change = Change.cases.Slid.make({slider: 'gravity', value: 40})
+		world.hear(News.cases.Changed.make({at: 0.5, change, from: 300}))
+		world.step(1 / FRAMES, Option.some(0.4))
+		assert.strictEqual(world.choice.sliders.gravity, TODAY.sliders.gravity)
+		world.step(1 / FRAMES, Option.some(0.5))
+		assert.strictEqual(world.choice.sliders.gravity, 40)
 	})
 })
 

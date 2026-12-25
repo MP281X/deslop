@@ -2,6 +2,7 @@
 import {Array, Number, Option, Predicate, pipe} from 'effect'
 
 import type {Variant} from '#game/variant.ts'
+import {mix, smooth} from '#rig/space.ts'
 
 export type Stand = {readonly s: number; readonly y: number}
 
@@ -17,30 +18,43 @@ export type Shape = Variant & {
 	readonly stand: Option.Option<(n: number) => Stand>
 }
 
+// From so many metres on, these shapes. The land before flows into them over the first metres.
+export type Stretch = {readonly from: number; readonly shapes: readonly Shape[]}
+export const SEAM = 64
+
 export class Ground {
-	shapes: readonly Shape[]
+	stretches: readonly [Stretch, ...Stretch[]]
 
 	constructor(shapes: readonly Shape[]) {
-		this.shapes = shapes
+		this.stretches = [{from: 0, shapes}]
 	}
 
 	// Which shapes these are, for whoever has to notice a change.
 	name() {
 		return pipe(
-			this.shapes,
-			Array.map(shape => shape.id),
+			this.stretches,
+			Array.flatMap(stretch => [`${stretch.from}`, ...Array.map(stretch.shapes, shape => shape.id)]),
 			Array.join(' ')
 		)
 	}
 
 	// Asked a hundred times a frame, so it goes from shape to shape without leaving anything to clean up.
-	private over(n: number, x: number, s: number, under: number): number {
-		const shape = this.shapes[n]
-		return Predicate.isUndefined(shape) ? under : this.over(Number.increment(n), x, s, shape.height(x, s, under))
+	private over(shapes: readonly Shape[], n: number, x: number, s: number, under: number): number {
+		const shape = shapes[n]
+		return Predicate.isUndefined(shape)
+			? under
+			: this.over(shapes, Number.increment(n), x, s, shape.height(x, s, under))
+	}
+
+	private along(n: number, x: number, s: number, before: number): number {
+		const next = this.stretches[n]
+		if (Predicate.isUndefined(next) || s <= next.from) return before
+		const share = smooth(next.from, next.from + SEAM, s)
+		return this.along(Number.increment(n), x, s, mix(before, this.over(next.shapes, 0, x, s, 0), share))
 	}
 
 	height(x: number, s: number) {
-		return this.over(0, x, s, 0)
+		return this.along(1, x, s, this.over(this.stretches[0].shapes, 0, x, s, 0))
 	}
 
 	// How steep it is along the way, and across it.
@@ -51,15 +65,14 @@ export class Ground {
 	lean(x: number, s: number) {
 		return (this.height(x + 0.4, s) - this.height(x - 0.4, s)) / 0.8
 	}
+}
 
-	// Shapes laid over the one that places the giants lift their feet.
-	stand(n: number) {
-		const none: Stand = {s: 330 + n * 330, y: 0}
-		return Array.reduce(this.shapes, none, (stand, shape) =>
-			Option.match(shape.stand, {
-				onNone: () => ({s: stand.s, y: shape.height(0, stand.s, stand.y)}),
-				onSome: place => place(n)
-			})
-		)
-	}
+// Where giant n of this land stands. Shapes laid over the one that places the giants lift their feet.
+export function standOn(shapes: readonly Shape[], n: number) {
+	return Array.reduce(shapes, {s: 330 + n * 330, y: 0}, (stand: Stand, shape) =>
+		Option.match(shape.stand, {
+			onNone: () => ({s: stand.s, y: shape.height(0, stand.s, stand.y)}),
+			onSome: place => place(n)
+		})
+	)
 }

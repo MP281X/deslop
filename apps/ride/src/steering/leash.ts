@@ -24,6 +24,7 @@ class Leash extends Drive {
 	}
 
 	override rest() {
+		super.rest(0)
 		this.rider.aim = 0
 	}
 

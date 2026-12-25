@@ -1,7 +1,8 @@
 // One rider with a body: what it shows, twelve times a second, and where it is, every frame. A look draws exactly this.
 import {Array, Number} from 'effect'
 
-import {Rider} from './rider.ts'
+import {Rider, SLOWEST, quicker} from './rider.ts'
+import type {Spot} from './rider.ts'
 
 import type {Ground} from '#land/ground.ts'
 import {RIDER_BONES, RIDER_POSES, blend, riderFrames} from '#rig/poses.ts'
@@ -15,22 +16,35 @@ import type {Drive, Steering} from '#steering/drive.ts'
 // How much larger than life the riders are.
 const GROWN = 1.75
 
+// Without news for this long a rider is nobody's: whoever draws it rides it.
+const LOST = 5
+// Further away than this it does not glide there, it is there.
+const APART = 150
+// So long after the last news the computer steers a rider, and looks up twenty times a second.
+const QUIET = 0.35
+const BLINK = 0.05
+
 // Where the neck was, and when: the scarf lies along the way it flew.
 type Neck = {readonly s: number; readonly time: number; readonly x: number; readonly y: number}
-
-// Where a friend's phone last said they are, carried on until it says more.
-export type Heard = {age: number; is: boolean; s: number; vs: number; vx: number; vy: number; x: number; y: number}
 
 // To the centimetre, and never further than a mark may say: one variant gone wild must not end the game for everybody.
 function within(value: number, reach: number) {
 	return clamp(Number.round(value, 2), -reach, reach)
 }
 
+function isFar(from: Spot, to: Spot) {
+	return Math.hypot(from.s - to.s, from.y - to.y) >= APART
+}
+
 export class Figure {
 	readonly place: Place
 	readonly rider: Rider
 	drive: Drive
-	readonly heard: Heard = {age: 0, is: false, s: 0, vs: 0, vx: 0, vy: 0, x: 0, y: 0}
+	// Somebody else's rider: how long ago it was heard of, and where it really is while the picture glides there.
+	silent = LOST
+	really: Spot = {s: 0, x: 0, y: 0}
+	// How slow this rider's time runs, for a broken heart.
+	slow = 1
 
 	// Seconds since this person's thumb came down, 0 for the computer's riders and while nobody plays.
 	rode = 0
@@ -109,23 +123,53 @@ export class Figure {
 		}
 	}
 
-	// Where the friend's phone said, a little later.
-	expect(dt: number) {
-		this.heard.age += dt
-		this.heard.s += this.heard.vs * dt
-		this.heard.x += this.heard.vx * dt
-		if (!this.rider.air) return
-		this.heard.vy -= this.rider.feel.gravity * (this.rider.hold ? this.rider.feel.dive : 1) * dt
-		this.heard.y += this.heard.vy * dt
+	isLost() {
+		return this.silent >= LOST
 	}
 
-	// Rides towards that.
-	approach(dt: number) {
-		const share = 1 - Math.exp(-dt * 7)
-		this.rider.s = mix(this.rider.s, this.heard.s, share)
-		this.rider.x = mix(this.rider.x, this.heard.x, share)
+	lose() {
+		this.silent = LOST
+	}
+
+	hear() {
+		this.silent = 0
+	}
+
+	// So much longer without news. Says whether the computer looks up for it now.
+	wait(dt: number) {
+		const looks = Math.floor(this.silent / BLINK)
+		this.silent += dt
+		return this.silent > QUIET && looks !== Math.floor(this.silent / BLINK)
+	}
+
+	// Its time runs quicker again, `dt` of its own seconds after a broken heart.
+	quicken(dt: number) {
+		this.slow = this.slow > 0 ? quicker(this.slow, dt) : 0.14
+	}
+
+	// Where the rider stands now is where it really is; it is drawn at that other spot, unless that is far off.
+	settle(drawn: Spot) {
+		this.really = this.rider.spot()
+		if (isFar(drawn, this.really)) this.forget()
+		else this.rider.put(drawn)
+	}
+
+	// One step towards where it really is, from `was` where the step before drew it and `before` where it really was: never back, never in a jump.
+	glide(was: Spot, before: Spot, dt: number) {
+		this.settle(was)
+		if (isFar(was, this.really)) return
+		const share = 1 - Math.exp(-dt * 11)
+		const ran = this.really.s - before.s
+		const least = this.rider.vs < 0 ? -40 * dt : Number.min(ran, SLOWEST * 0.5 * this.slow * dt)
+		this.rider.s = was.s + clamp(ran + (before.s - was.s) * share, least, Number.max(ran, 0) + 32 * dt)
+		// As quick as any steering crosses the valley.
+		this.rider.x = was.x + this.really.x - before.x + clamp((before.x - was.x) * share, -44 * dt, 44 * dt)
 		const ground = this.land.height(this.rider.x, this.rider.s)
-		this.rider.y = this.rider.air ? Number.max(ground, mix(this.rider.y, this.heard.y, share)) : ground
+		const goal = this.rider.air ? Number.max(ground, this.really.y) : ground
+		const near = was.y + this.really.y - before.y
+		// High up it may have a long way to go.
+		const most = (26 + Math.abs(goal - near)) * dt
+		this.rider.y = Number.max(ground, near + clamp((goal - near) * share, -most, most))
 	}
 
 	// A giant broke: everybody cheers, and who broke it hits first.
@@ -159,15 +203,19 @@ export class Figure {
 		this.tick = -1
 	}
 
-	// What the other phones hear of it.
+	// What the other machines hear of it.
 	mark() {
 		return Mark.make({
+			aim: within(this.rider.aim, 1),
 			air: this.rider.air,
 			hold: this.rider.hold,
-			place: this.place,
+			hurt: within(this.rider.hurt, 9),
+			rode: within(this.rode, 9),
 			s: within(this.rider.s, REACH.along),
+			slow: within(this.slow, 1),
 			speed: within(this.rider.along, REACH.speed),
-			thrown: this.rider.thrown < 0.2,
+			sure: this.rider.sure,
+			thrown: within(this.rider.thrown, 9),
 			vs: within(this.rider.vs, REACH.speed),
 			vx: within(this.rider.vx, REACH.speed),
 			vy: within(this.rider.vy, REACH.speed),
@@ -176,33 +224,14 @@ export class Figure {
 		})
 	}
 
-	// A friend's phone says where its rider is. It goes on riding here by the same rules and is drawn towards that.
-	hear(mark: Mark) {
-		if (!this.heard.is || Math.abs(this.rider.s - mark.s) > 60) {
-			this.rider.s = mark.s
-			this.rider.x = mark.x
-			this.rider.y = mark.y
-			this.forget()
-		}
-		// Until the next mark it goes on sideways, up to as fast as anybody leans.
-		this.drive.steer({aim: mark.vx / 24, hold: mark.hold})
-		this.rider.air = mark.air
-		this.rider.vs = mark.vs
-		this.rider.vx = mark.vx
-		this.rider.vy = mark.vy
-		this.rider.along = mark.speed
-		if (mark.thrown && this.rider.thrown > 1) {
-			this.rider.thrown = 0
-			this.flip = 1
-		}
-		this.heard.age = 0
-		this.heard.is = true
-		this.heard.s = mark.s
-		this.heard.x = mark.x
-		this.heard.y = mark.y
-		this.heard.vs = mark.vs
-		this.heard.vx = mark.vx
-		this.heard.vy = mark.vy
+	// Rides on from there. The scarf stays: only a jump starts it anew.
+	take(mark: Mark) {
+		if (mark.thrown < 0.4 && this.rider.thrown > 0.5) this.flip = 1
+		this.rider.take(mark)
+		this.drive.isThumb = mark.rode > 0
+		this.silent = 0
+		this.rode = mark.rode
+		this.slow = mark.slow
 	}
 
 	private inAir() {

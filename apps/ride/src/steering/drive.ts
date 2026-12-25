@@ -15,7 +15,7 @@ export type Steering = Variant & {readonly drive: (rider: Rider, land: Ground) =
 export class Drive {
 	protected readonly rider: Rider
 	protected readonly land: Ground
-	// Whether a thumb steers it. The computer's riders, and friends on other phones, lean the way below whatever the thumbs do.
+	// Whether a thumb steers it, here or on a friend's phone. The computer's riders lean the way below whatever the thumbs do.
 	isThumb = false
 	// Whether a thumb can steer without diving.
 	readonly isFree: boolean = false
@@ -43,10 +43,11 @@ export class Drive {
 
 	// Every frame without a thumb: the ride brings you back in front of the next heart by itself, `away` metres to the side.
 	rest(away: number) {
+		this.isThumb = true
 		this.rider.aim = clamp(away / 16, -0.6, 0.6)
 	}
 
-	// The computer rides, or a friend's phone: whether it would hold the thumb down, and how far to a side it would lean, -1 to 1.
+	// The computer rides: whether it would hold the thumb down, and how far to a side it would lean, -1 to 1.
 	steer(wish: {readonly aim: number; readonly hold: boolean}) {
 		this.isThumb = false
 		this.rider.aim = wish.aim
