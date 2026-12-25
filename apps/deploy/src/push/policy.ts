@@ -12,6 +12,7 @@ import {
 	Struct,
 	pipe
 } from 'effect'
+import type {Effect} from 'effect'
 
 import {capacityOf, memoryOf, percentOf, spanOf, timesOf, windowOf} from '@deslop/components/format'
 import {Tile} from '@deslop/components/wall'
@@ -20,14 +21,13 @@ import {Notice, NoticeId} from '@deslop/runtime/server/notifications'
 import {MACHINE} from '#inventory/contract.ts'
 import type {InventoryItem, ItemId} from '#inventory/contract.ts'
 import {OUT_OF_MEMORY, STOPPED_CLEAN, deslopApp, itemOwner, workloadTitle} from '#inventory/shared.ts'
-import type {AppStarts, Disk} from '#metrics/contract.ts'
+import type {AppStarts} from '#metrics/contract.ts'
+import type {Metrics} from '#metrics/server.ts'
 
 // A crash loop: three starts within ten minutes. It holds until thirty minutes pass without a start.
 export const LOOP = {starts: 3, steady: Duration.minutes(30), window: Duration.minutes(10)} as const
 // RAM above this share for this long, or a disk that fills within a day, is the machine running out.
 export const PRESSURE = {disk: Duration.hours(24), ram: 90, sustained: Duration.minutes(10)} as const
-// A disk outlook needs at least an hour of growth, and reads no more than a day back.
-const GROWTH = {least: Duration.hours(1), most: Duration.hours(24)} as const
 
 // How many of the sorted starts up to and including this one fall in the ten minutes before it.
 function restartsAt(sorted: readonly DateTime.Utc[], index: number) {
@@ -75,43 +75,30 @@ export function ramSince(
 	)
 }
 
-export type DiskReading = {readonly at: DateTime.Utc; readonly used: number}
-
-// When the disks fill at the pace they grew over the last day, if that is within a day; from at least an hour of readings.
-export function diskOutlook(history: readonly DiskReading[], disks: readonly Disk[], now: DateTime.Utc) {
-	const total = pipe(disks, Array.map(Struct.get('total')), Number.sumAll)
-	const used = pipe(disks, Array.map(Struct.get('used')), Number.sumAll)
-	return pipe(
-		history,
-		Array.findFirst(reading =>
-			DateTime.isGreaterThanOrEqualTo(reading.at, DateTime.subtractDuration(now, GROWTH.most))
-		),
-		Option.filter(
-			oldest => total > 0 && pipe(oldest.at, DateTime.distance(now), Duration.isGreaterThanOrEqualTo(GROWTH.least))
-		),
-		Option.flatMap(oldest => {
-			const grew = used - oldest.used
-			const rate = grew / pipe(oldest.at, DateTime.distance(now), Duration.toMillis)
-			const left = Duration.millis((total - used) / rate)
-			return rate > 0 && Duration.isLessThanOrEqualTo(left, PRESSURE.disk)
-				? Option.some({grew, left, share: (used * 100) / total})
-				: Option.none()
-		})
-	)
-}
-
-// Keeps a reading every five minutes for a day, so a restart forgets the growth and a new outlook waits an hour.
-export function keepUsage(history: readonly DiskReading[], reading: DiskReading) {
-	const fresh = Array.filter(history, kept =>
-		DateTime.isGreaterThanOrEqualTo(kept.at, DateTime.subtractDuration(reading.at, GROWTH.most))
-	)
-	return pipe(
-		fresh,
-		Array.last,
-		Option.exists(last => pipe(last.at, DateTime.distance(reading.at), Duration.isLessThan(Duration.minutes(5))))
-	)
-		? fresh
-		: Array.append(fresh, reading)
+// When the disks fill, if within a day: at the last day's growth or its last quarter's, the slower of the two, so growth given back or over with doesn't count. Hours nobody read add none, so a short history says nothing. The last hundredth always counts as a day's growth, or full disks, which grow no more, would fall silent.
+export function diskOutlook(storage: Effect.Success<Metrics['Service']['storage']>, now: DateTime.Utc) {
+	const total = pipe(storage.disks, Array.map(Struct.get('total')), Number.sumAll)
+	const used = pipe(storage.disks, Array.map(Struct.get('used')), Number.sumAll)
+	function grownOver(span: Duration.Duration) {
+		return pipe(
+			storage.day,
+			Array.findFirst(reading =>
+				DateTime.isGreaterThanOrEqualTo(reading.time, DateTime.subtractDuration(now, span))
+					? reading.storageUsed
+					: Option.none()
+			),
+			Option.match({onNone: Function.constant(0), onSome: before => used - before})
+		)
+	}
+	const grew = grownOver(PRESSURE.disk)
+	const pace = pipe(grownOver(Duration.divideUnsafe(PRESSURE.disk, 4)) * 4, Number.min(grew), Number.max(total / 100))
+	return total - used < pace
+		? Option.some({
+				grew: Number.max(grew, 0),
+				left: Duration.times(PRESSURE.disk, (total - used) / pace),
+				share: (used * 100) / total
+			})
+		: Option.none()
 }
 
 // The newest run something went wrong in.

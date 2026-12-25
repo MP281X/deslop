@@ -23,7 +23,7 @@ export const machineSampler = Effect.fn('MachineSampler.machineSampler')(functio
 		'df',
 		[
 			'-B1',
-			'--output=size,used',
+			'--output=used,avail',
 			'--exclude-type=tmpfs',
 			'--exclude-type=devtmpfs',
 			'--exclude-type=overlay',

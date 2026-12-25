@@ -1,10 +1,10 @@
 import {assert, it} from '@effect/vitest'
 
-import {Array, DateTime, Duration, Option, Predicate, Struct} from 'effect'
+import {Array, DateTime, Duration, Number, Option, Predicate} from 'effect'
 
 import {NoticeId, noticePayload} from '@deslop/runtime/server/notifications'
 
-import {crashLoop, deployNotices, diskOutlook, keepUsage, ramSince} from './policy.ts'
+import {crashLoop, deployNotices, diskOutlook, ramSince} from './policy.ts'
 
 import {ItemId} from '#inventory/contract.ts'
 import {OUT_OF_MEMORY} from '#inventory/shared.ts'
@@ -36,27 +36,43 @@ it('times RAM from the first reading above 90 % and ends the run at or below it'
 	assert.deepStrictEqual(ramSince(start, Option.none()), Option.none())
 })
 
-it('projects the disks full within a day only from at least an hour of growth', () => {
-	const disks = [Disk.make({total: 1000e9, used: 920e9})]
-	const grown = [{at: DateTime.subtract(NOW, {hours: 10}), used: 900e9}]
-	// 2 GB an hour leaves 40 hours: not yet. 8 GB an hour leaves two and a half.
-	assert.deepStrictEqual(diskOutlook(grown, disks, NOW), Option.none())
+// What is said of a disk of 1000 GB, from its use at each hour of the last day, read since `from`.
+function outlook(useAt: (hour: number) => number, from = 0) {
+	const storage = {
+		day: Array.map(Array.range(from * 4, 96), quarter => ({
+			storageUsed: Option.some(useAt(quarter / 4) * 1e9),
+			time: DateTime.subtract(NOW, {minutes: (96 - quarter) * 15})
+		})),
+		disks: [Disk.make({total: 1000e9, used: useAt(24) * 1e9})]
+	}
+	return Option.map(diskOutlook(storage, NOW), found => [Duration.toHours(found.left), found.grew / 1e9])
+}
+
+it('says when the disks fill only for growth that lasts', () => {
 	assert.deepStrictEqual(
-		Option.map(diskOutlook(grown, [Disk.make({total: 1000e9, used: 980e9})], NOW), found =>
-			Duration.toHours(found.left)
-		),
-		Option.some(2.5)
+		[
+			// Steady growth, with six hours left and with a hundred.
+			outlook(hour => 400 + hour * 20),
+			outlook(hour => 752 + hour * 2),
+			// Made at noon and dropped an hour ago; grown until six hours ago and still since.
+			outlook(hour => (hour > 12 && hour < 23 ? 900 : 500)),
+			outlook(hour => Number.min(200 + hour * 40, 920)),
+			// Read for two hours only: too little growth to tell, then more than what is left.
+			outlook(hour => 500 + (hour - 22) * 40, 22),
+			outlook(hour => 600 + (hour - 22) * 150, 22),
+			// All but full, and no longer growing.
+			outlook(hour => 1019 - hour)
+		],
+		[
+			Option.some([6, 480]),
+			Option.none(),
+			Option.none(),
+			Option.none(),
+			Option.none(),
+			Option.some([8, 300]),
+			Option.some([12, 0])
+		]
 	)
-	assert.deepStrictEqual(
-		diskOutlook([{at: DateTime.subtract(NOW, {minutes: 50}), used: 100e9}], disks, NOW),
-		Option.none()
-	)
-	assert.deepStrictEqual(
-		diskOutlook([{at: DateTime.subtract(NOW, {hours: 2}), used: 950e9}], disks, NOW),
-		Option.none()
-	)
-	const kept = keepUsage(keepUsage([], {at: NOW, used: 1}), {at: DateTime.add(NOW, {minutes: 2}), used: 2})
-	assert.deepStrictEqual(Array.map(kept, Struct.get('used')), [1])
 })
 
 it('words a crash loop as time-sensitive, and its all-clear as a passive replacement', () => {
