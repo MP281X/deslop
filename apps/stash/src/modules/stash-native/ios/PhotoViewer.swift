@@ -196,9 +196,9 @@ private struct PastEnd: UIViewRepresentable {
       // One picture alone hands its swipe on by itself.
       guard gesture == past, let own = past.view as? UIScrollView, own.isScrollEnabled, own.contentSize.width > own.bounds.width else { return false }
       pages = around.dropFirst().first { $0.contentSize.width > $0.bounds.width }
-      let speed = past.velocity(in: own)
-      guard abs(speed.x) > abs(speed.y) else { return false }
-      return speed.x > 0 ? own.contentOffset.x < 1 : own.contentOffset.x > own.contentSize.width - own.bounds.width - 1
+      let way = past.translation(in: own)
+      guard abs(way.x) > abs(way.y) else { return false }
+      return way.x > 0 ? own.contentOffset.x < 1 : own.contentOffset.x > own.contentSize.width - own.bounds.width - 1
     }
 
     @objc private func moved() {
