@@ -84,10 +84,10 @@ vec3 shadowed(vec3 c, float s) {
 	sun: [0.72, 0.62, -0.31],
 	words: {
 		blade: `
-	float k = b.l.x * 1.6 + 3.3;
+	float light = -b.l.z * 1.25 - b.l.w * 0.35, k = light * 1.6 + 3.3;
 	vec3 c = mix(card(b.o, k), card(b.o, k + (b.r.y - 0.5) * 2.0), calm(0.0));
 	c = mix(c, tone[b.o + 6].rgb, step(0.965, b.r.w));
-	return shadowed(c * (b.a.x > 0.0 ? 1.06 : mix(0.95, 0.80, calm(0.0))), 0.8 * b.shade) + vec3(0.5, 0.4, 0.2) * b.lit;`,
+	return shadowed(c * (b.a.x > 0.0 ? 1.06 : mix(0.95, 0.80, calm(0.0))), max(0.8 * b.shade, 0.6 * smoothstep(0.35, 0.95, light - b.l.x))) + vec3(0.5, 0.4, 0.2) * b.lit;`,
 		cloth: `
 	vec3 c = burn(s, vec3(1.0, 0.55, 0.16), vec3(1.0, 0.84, 0.42));
 	return vec4(c * mix(0.80, 1.0, crisp(0.25, abs(fract(s.along * 1.6) - 0.5))) * (dot(s.n, SUN) > 0.0 ? 1.05 : 0.85), 1.0);`,
@@ -131,9 +131,7 @@ vec3 shadowed(vec3 c, float s) {
 	float light = -g.l.z * 1.25 - g.l.w * 0.35, k = light * 1.5 + 2.0, soft = clamp(fwidth(k), 0.001, 0.9);
 	vec3 c = sheet(g.o, i, k, soft);
 	if (fract(f) > 1.0 - a) c = mix(c, sheet(g.o, i + 1.0, k, soft), smoothstep(1.0 - a, 1.0, fract(f)));
-	float rock = g.rock;
-	if (abs(rock - 0.5) < 0.3) rock += 0.5 * (textureLod(paint, p / 16.0, 3.0).r - 0.5);
-	c = mix(c, tone[g.o + 10].rgb * mix(0.85, 1.1, fract(i * 0.37)), crisp(0.5, rock));
+	c = mix(c, tone[g.o + 10].rgb * mix(0.85, 1.1, mix(fract(i * 0.37), fract(i * 0.37 + 0.37), smoothstep(1.0 - a, 1.0, fract(f)))), crisp(0.5, g.rock + 0.5 * (textureLod(paint, p / 16.0, 3.0).r - 0.5)));
 	c = shadowed(c, 0.6 * smoothstep(0.35, 0.95, light - g.l.x));
 	vec3 pale = mix(c, CREAM, 0.6) * (dot(down, vec2(0.918, 0.395)) > 0.0 ? 1.0 : 0.88);
 	c = shadowed(c, 0.8 * e.x);
@@ -165,7 +163,7 @@ vec3 shadowed(vec3 c, float s) {
 			if (e.x > -fine) c = mix(c, mix(heaven(n), CREAM, 0.7 * (1.0 - smoothstep(0.004 - fine, 0.004 + fine, e.x))), smoothstep(-fine, fine, e.x));
 		}
 	}
-	int low = min(int(floor((0.168 - m.y) / 0.043)), 4);
+	int low = min(int(floor((0.163 - m.y) / 0.043)), 4);
 	if (low >= 0) c = bank(low);
 	for (int n = max(low + 1, 0); n < min(int(floor((0.348 - m.y) / 0.043)), 5); n++) {
 		float x = float(n), e = 0.20 - 0.043 * x + 0.02 * sin(m.x * 3.0 + x * 2.0) + (n > 2 ? 0.012 * sin(m.x * 9.0 + x * 4.0) : abs(sin(m.x * (6.0 + x) + x)) * 0.05) - m.y;
@@ -178,7 +176,10 @@ vec3 shadowed(vec3 c, float s) {
 		// The ground itself in the shade, and round your own shadow a ring in the colour of your scarf.
 		spot: `
 	float r = length(q), mine = 1.0 - step(0.01, distance(riders[who].xz, org.yz));
-	vec3 c = shadowed(g.vein.z - hh(g.p) > 0.3 ? water(1) : ground(g), 1.25 * (1.0 - smoothstep(0.68, 0.80, r)));
+	g.w.y = hh(g.p);
+	vec3 c = ground(g);
+	if (g.vein.z - g.w.y > 0.3) c = water(1);
+	c = haze(shadowed(c, 1.25 * (1.0 - smoothstep(0.68, 0.80, r))), g.w, g.d);
 	return vec4(mix(c, mix(crew[who].rgb, CREAM, 0.35), mine * crisp(0.75, r) * (1.0 - crisp(0.85, r))), 1.0);`,
 		stand: `
 	float t = b.a.y, H = min(b.high, mix(0.14, 0.42, b.r.z * b.r.z) * b.grow);
