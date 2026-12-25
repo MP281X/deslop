@@ -32,6 +32,15 @@ struct TripsPage: Decodable, Equatable {
   var ticket: Ticket?
 
   var opened: LineRide? { lines.lazy.flatMap(\.rides).first { $0.open != nil } }
+
+  // The lines up to the open ride's day, and the days after it. Two bookings of one day stand together, under its date.
+  func parted() -> (here: [TripLine], next: [[TripLine]]) {
+    let open = lines.firstIndex { $0.rides.contains { $0.open != nil } } ?? lines.endIndex
+    let after = lines[open...].dropFirst().firstIndex { $0.date != nil } ?? lines.endIndex
+    return (Array(lines[..<after]), lines[after...].reduce(into: []) { days, line in
+      if line.date == nil { days[days.count - 1].append(line) } else { days.append([line]) }
+    })
+  }
 }
 
 final class TripsHomeProps: ExpoSwiftUI.ViewProps {
@@ -175,6 +184,14 @@ extension GeometryProxy {
   }
 }
 
+extension VerticalAlignment {
+  private enum OpenRide: AlignmentID {
+    static func defaultValue(in ride: ViewDimensions) -> CGFloat { ride[.top] }
+  }
+  // Where the open ride starts on its page.
+  static let openRide = VerticalAlignment(OpenRide.self)
+}
+
 extension Transaction {
   // How the page goes from one ride to another: at once for whoever asked for less motion.
   static func change(still: Bool) -> Transaction {
@@ -192,7 +209,7 @@ struct RideActions {
   var board: () -> Void
 }
 
-// Every day's line, one under another, starting at the ride that stands open. Open and wide, its codes stand beside it.
+// Every day's line, one under another, starting at the ride that stands open. Open and wide, its codes stand beside it, or with nothing to be boarded with the days after it.
 private struct LinesPage: View {
   let page: TripsPage
   let pose: PagePose
@@ -212,37 +229,68 @@ private struct LinesPage: View {
     GeometryReader { bounds in
       let beside = pose.wide && page.opened?.open.map { $0.reading || !$0.codes.isEmpty } == true
       // Open upright no strip stands at the side, so the button under the thumb has a margin of its own.
-      let width = min(beside ? bounds.size.width * 0.58 : bounds.size.width - (pose.open && !pose.wide ? 84 : 0), 620)
+      let room = min(beside ? bounds.size.width * 0.58 : bounds.size.width - (pose.open && !pose.wide ? 84 : 0), 620)
+      let apart = pose.wide && page.opened?.open?.bare == true
+      let (here, next) = apart ? page.parted() : (page.lines, [])
+      // A day that bends has the room of two.
+      let columns = type.isAccessibilitySize || here.contains { $0.rides.count > 1 && $0.rides.contains { $0.open != nil } } ? 2 : max(2, Int(bounds.size.width / 250))
+      let width = apart ? bounds.size.width / CGFloat(columns) : room
+      let foot = 96 + SharedTray.over(bookings.shares.count, row: row, pose: pose)
       HStack(spacing: 0) {
         ScrollView {
-          VStack(spacing: 0) { ForEach(page.lines) { day($0, width) } }
-            .frame(width: width)
-            .scrollTargetLayout()
-            .frame(maxWidth: .infinity, alignment: .leading)
+          ZStack(alignment: Alignment(horizontal: .leading, vertical: .openRide)) {
+            VStack(spacing: 0) { days(here, width, level: apart) }
+              .frame(width: width)
+              .scrollTargetLayout()
+            // The open ride can stand at the top whatever comes after it, and nothing scrolls further than that.
+            Color.clear.frame(width: 0, height: apart ? bounds.size.height - foot : 0)
+          }
+          .frame(maxWidth: .infinity, alignment: .leading)
         }
+        .frame(width: apart ? width : nil)
         .scrollPosition($place, anchor: .top)
         .onScrollTargetVisibilityChange(idType: String.self) { seen = $0 }
-        .scrollIndicators(.hidden)
-        .scrollBounceBehavior(.always)
-        // Clear of what lies over its foot.
-        .contentMargins(.bottom, 96 + SharedTray.over(bookings.shares.count, row: row, pose: pose), for: .scrollContent)
-        .refreshable { await reload() }
-        if beside, let ride = page.opened, let open = ride.open {
-          VStack(spacing: 16) {
-            RideCodes(open: open, zoom: zoom, scan: actions.board)
-            // Whose they are, wherever the line has been scrolled to.
-            Text(ride.number).font(.headline).foregroundStyle(.secondary).accessibilityHidden(true)
+        // Days that join or leave this side do it at once: while they grow, the way to one of them leads nowhere.
+        .transaction(value: apart) { $0.animation = nil }
+        .transaction(value: page.opened?.id) { if apart { $0.animation = nil } }
+        // One takes the other's place.
+        if apart || beside {
+          ZStack {
+            if let first = next.first?.first {
+              ScrollView {
+                LazyVGrid(columns: Array(repeating: GridItem(spacing: 0, alignment: .top), count: columns - 1), spacing: 40) {
+                  // One day after another, not the row across.
+                  ForEach(next, id: \.first?.id) { day in VStack(spacing: 0) { days(day, width) }.accessibilityElement(children: .contain) }
+                }
+              }
+              // After another ride they start anew.
+              .id(first.id)
+            }
+            if beside, let ride = page.opened, let open = ride.open {
+              VStack(spacing: 16) {
+                RideCodes(open: open, zoom: zoom, scan: actions.board)
+                // Whose they are, wherever the line has been scrolled to.
+                Text(ride.number).font(.headline).foregroundStyle(.secondary).accessibilityHidden(true)
+              }
+              .padding(24)
+            }
           }
-          .padding(24)
           .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
       }
-      // What lies above takes more or fewer rows at another width, so a turn or a fold goes back to the open ride, or to the one at the top when that is out of sight.
+      .scrollIndicators(.hidden)
+      .scrollBounceBehavior(.always)
+      // Clear of what lies over its foot.
+      .contentMargins(.bottom, foot, for: .scrollContent)
+      .refreshable { await reload() }
+      // What lies above takes more or fewer rows at another width, so a turn or a fold goes back to the open ride, or to the one at the top when that is out of sight and stands on this side.
       .onChange(of: bounds.size.width) {
-        if let ride = page.opened.map(\.id).flatMap({ seen.contains($0) ? $0 : nil }) ?? place.viewID(type: String.self) { place.scrollTo(id: ride, anchor: .top) }
+        let open = page.opened?.id
+        let top = place.viewID(type: String.self).flatMap { top in here.contains { $0.rides.contains { $0.id == top } } ? top : nil }
+        if let ride = open.map(seen.contains) == true ? open : top ?? open { place.scrollTo(id: ride, anchor: .top) }
       }
       .overlay(alignment: .bottomTrailing) {
-        if !beside, let open = page.opened?.open, open.reading || open.opens != nil || !open.codes.isEmpty {
+        if !beside, let open = page.opened?.open, !open.bare {
           BoardButton(open: open, zoom: zoom, board: actions.board).offset(thumb(bounds)).padding(.bottom, 12)
         }
       }
@@ -258,23 +306,27 @@ private struct LinesPage: View {
     }
   }
 
-  @ViewBuilder
-  private func day(_ line: TripLine, _ width: CGFloat) -> some View {
-    let lanes = LineLanes(changes: line.rides.count - 1, width: width, large: type.isAccessibilitySize)
-    ForEach(Array(line.rides.enumerated()), id: \.element.id) { at, ride in
-      VStack(spacing: 0) {
-        if at == 0, let date = line.date {
-          Text(date).font(.title3.weight(.semibold)).foregroundStyle(.secondary)
-            .accessibilityAddTraits(.isHeader)
-            .padding(.leading, 24)
-            .padding(.top, 8)
-            .padding(.bottom, 16)
-            .frame(maxWidth: .infinity, alignment: .leading)
+  // Lines one under another. The gap between two goes with the later one; `level`, with the one before, so a date at the top stands level with the days beside it.
+  private func days(_ lines: [TripLine], _ width: CGFloat, level: Bool = false) -> some View {
+    ForEach(lines) { line in
+      let lanes = LineLanes(changes: line.rides.count - 1, width: width, large: type.isAccessibilitySize)
+      ForEach(Array(line.rides.enumerated()), id: \.element.id) { at, ride in
+        VStack(spacing: 0) {
+          if at == 0, let date = line.date {
+            Text(date).font(.title3.weight(.semibold)).foregroundStyle(.secondary)
+              .accessibilityAddTraits(.isHeader)
+              .padding(.leading, 24)
+              .padding(.top, 8)
+              .padding(.bottom, 16)
+              .frame(maxWidth: .infinity, alignment: .leading)
+          }
+          stretch(ride, RideStretch(ride: ride, before: at == 0 ? nil : line.rides[at - 1], last: at == line.rides.count - 1, leg: at, lanes: lanes))
         }
-        stretch(ride, RideStretch(ride: ride, before: at == 0 ? nil : line.rides[at - 1], last: at == line.rides.count - 1, leg: at, lanes: lanes))
+        .padding(.top, !level && at == 0 && line.id != lines.first?.id ? 40 : 0)
+        .padding(.bottom, level && at == line.rides.count - 1 && line.id != lines.last?.id ? 40 : 0)
+        .alignmentGuide(ride.open == nil ? .top : .openRide) { $0[.top] }
+        .id(ride.id)
       }
-      .padding(.top, at == 0 && line.id != page.lines.first?.id ? 40 : 0)
-      .id(ride.id)
     }
   }
 

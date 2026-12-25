@@ -246,6 +246,14 @@ export function tripLines(board: Itinerary, now: DateTime.Utc, options: {readonl
 	})
 }
 
+// The lines by travel day: two bookings of one day stand together, under its date.
+export function dayLines(lines: readonly TripLine[]) {
+	return Array.chop(lines, left => {
+		const [same, later] = Array.span(Array.tailNonEmpty(left), line => Option.isNone(line.date))
+		return [Array.prepend(same, Array.headNonEmpty(left)), later]
+	})
+}
+
 // What a chat is answered with: the ride the page opens and its day's, after those that will not run and it leaves in place of. None once every ride is travelled.
 export function nextRides(board: Itinerary, now: DateTime.Utc) {
 	const next = nextRide(board)

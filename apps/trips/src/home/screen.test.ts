@@ -2,7 +2,7 @@ import {assert, it} from '@effect/vitest'
 
 import {Array, DateTime, Function, Option, Schema, String, Struct, pipe} from 'effect'
 
-import {nextRides, tripLines} from './screen.ts'
+import {dayLines, nextRides, tripLines} from './screen.ts'
 import type {LineRide} from './screen.ts'
 
 import {itinerary, nextRide} from '#itinerary/screen.ts'
@@ -229,14 +229,17 @@ it('draws the days to come soonest first and the ones travelled newest first, ea
 	assert.deepStrictEqual(Array.map(lines([ON_BOARD], at('12:00'), {past: true}), Struct.get('date')), [
 		Option.some('Mon 23 Nov')
 	])
-	// Two bookings of one service are a line each, under one date.
-	assert.deepStrictEqual(
-		Array.map(
-			lines([LATER, Ride.make({...Struct.pick(LATER, Struct.keys(Ride.fields)), id: ON_BOARD.id})], now),
-			Struct.get('date')
-		),
-		[Option.some('Wed 25 Nov'), Option.none()]
+	// Two bookings of one service are a line each, under one date, and stand together as one day.
+	const twins = lines(
+		[first(), LATER, Ride.make({...Struct.pick(LATER, Struct.keys(Ride.fields)), id: ON_BOARD.id})],
+		now
 	)
+	assert.deepStrictEqual(Array.map(twins, Struct.get('date')), [
+		Option.none(),
+		Option.some('Wed 25 Nov'),
+		Option.none()
+	])
+	assert.deepStrictEqual(Array.map(dayLines(twins), Array.length), [1, 2])
 	// Travelled or not, one that did not run still says so.
 	const dropped = train('6', {
 		arrives: at('11:00', 18),
