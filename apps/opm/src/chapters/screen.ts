@@ -247,7 +247,13 @@ export function repaired<Model extends ChaptersModel>(model: Model, result: Chap
 			ReadingState.make(
 				Struct.assign(reader, {
 					page: Option.map(reader.page, page => Number.min(page - start, last)),
-					pending: Array.filter(reader.pending, turn => !Equal.equals(turn.key, revision.key)),
+					// The turn that waits for its art waits for the new one.
+					pending: Array.map(reader.pending, turn => {
+						if (!Equal.equals(turn.key, revision.key)) return turn
+						const end = Number.decrement(revision.chapter.pages.length)
+						const page = turn.finish ? end : Number.min(turn.page, end)
+						return PlannedTurn.make(Struct.assign(turn, {page, pages: Number.increment(end)}))
+					}),
 					strip
 				})
 			)

@@ -213,6 +213,18 @@ export class Chapter extends Model.Class<Chapter>('Chapter')({
 	static readonly table = 'chapters'
 }
 
+// The two kinds of sites: the readers have a chapter first, the community indexes follow days or months behind.
+export type SourceKind = typeof SourceKind.Type
+export const SourceKind = Schema.Literals(['readers', 'indexes'])
+
+// Until when a kind of site is left alone.
+export class SourceRest extends Model.Class<SourceRest>('SourceRest')({
+	kind: SourceKind,
+	until: Schema.DateTimeUtcFromMillis
+}) {
+	static readonly table = 'source_rests'
+}
+
 // A community index as cubari answers it.
 export class CubariSeries extends Schema.Class<CubariSeries, {readonly brand: unique symbol}>('opm/CubariSeries')({
 	chapters: Schema.Record(
