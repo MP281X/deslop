@@ -51,7 +51,7 @@ Public TestFlight and App Store releases are separate outward actions.
 
 ## Simulator builds
 
-For screens, run `.github/simulator.sh <app>` from the worktree: reuses cached Mac base (or downloads matching), swaps worktree JS/assets (including uncommitted edits) on `SIMULATOR_MAC`, and prints `.app` path for device tools. Pushes never build bases. If missing, dispatch from a pushed branch with native changes, then rerun (bases expire after 15 days):
+For screens, run `.github/simulator.sh <app>` from the worktree: reuses cached Mac base (or downloads matching), swaps worktree JS/assets (including uncommitted edits) on `SIMULATOR_MAC`, and prints `.app` path for device tools. Merges to `main` build its missing bases. For a branch with native changes, push, dispatch, then rerun (bases expire after 15 days):
 
 ```bash
 gh workflow run simulator.yaml --ref "$(git branch --show-current)" -f apps=stash,trips
