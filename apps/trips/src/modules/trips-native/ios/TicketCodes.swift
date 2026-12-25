@@ -17,19 +17,19 @@ struct TicketCodes {
     guard let detector = CIDetector(
       ofType: CIDetectorTypeQRCode, context: nil, options: [CIDetectorAccuracy: CIDetectorAccuracyHigh])
     else { return [] }
-    guard pdf else { return UIImage(data: data).map { codes(on: $0, text: "", detector: detector) } ?? [] }
+    guard pdf else { return CIImage(data: data, options: [.applyOrientationProperty: true]).map { codes(on: $0, text: "", detector: detector) } ?? [] }
     guard let document = PDFDocument(data: data), !document.isLocked else { return [] }
     return (0..<min(document.pageCount, pages)).flatMap { index in
       autoreleasepool {
-        guard let page = document.page(at: index) else { return [Found]() }
-        let image = page.thumbnail(of: CGSize(width: 1800, height: 1800), for: .cropBox)
+        guard let page = document.page(at: index),
+          let image = CIImage(image: page.thumbnail(of: CGSize(width: 1800, height: 1800), for: .cropBox))
+        else { return [Found]() }
         return codes(on: image, text: page.string ?? "", detector: detector)
       }
     }
   }
 
-  private static func codes(on image: UIImage, text: String, detector: CIDetector) -> [Found] {
-    guard let source = CIImage(image: image)?.oriented(CGImagePropertyOrientation(image.imageOrientation)) else { return [] }
+  private static func codes(on source: CIImage, text: String, detector: CIDetector) -> [Found] {
     let context = CIContext()
     let codes = detector.features(in: source).compactMap { $0 as? CIQRCodeFeature }
     // A scan prints its words only as a picture, read here so each code still finds its train.
@@ -67,21 +67,5 @@ struct TicketCodes {
       }
       .compactMap { $0.topCandidates(1).first?.string }
       .joined(separator: "\n")
-  }
-}
-
-private extension CGImagePropertyOrientation {
-  init(_ orientation: UIImage.Orientation) {
-    self = switch orientation {
-    case .up: .up
-    case .down: .down
-    case .left: .left
-    case .right: .right
-    case .upMirrored: .upMirrored
-    case .downMirrored: .downMirrored
-    case .leftMirrored: .leftMirrored
-    case .rightMirrored: .rightMirrored
-    @unknown default: .up
-    }
   }
 }

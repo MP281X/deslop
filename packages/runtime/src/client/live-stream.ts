@@ -154,15 +154,19 @@ export function keepValueThroughOutages<A, E, R>(
 	)
 	return Stream.unwrap(
 		Effect.gen(function* () {
-			// Asked anew, as someone comes back, an outage found earlier has to be found again before it shows.
-			const kept = pipe(
+			// Asked anew, as someone comes back or presses Retry, an outage found earlier has to be found again before it shows.
+			const found = pipe(
 				get.self(),
 				Option.filter(AsyncResult.isFailure),
-				Option.filter(result => Array.every(result.cause.reasons, isDroppedReason)),
-				Option.flatMap(Struct.get('previousSuccess'))
+				Option.filter(result => Array.every(result.cause.reasons, isDroppedReason))
 			)
-			if (Option.isSome(kept)) {
-				get.setSelf(AsyncResult.success(kept.value.value, {timestamp: kept.value.timestamp}))
+			if (Option.isSome(found)) {
+				get.setSelf(
+					Option.match(found.value.previousSuccess, {
+						onNone: () => AsyncResult.initial(true),
+						onSome: kept => AsyncResult.success(kept.value, {timestamp: kept.timestamp})
+					})
+				)
 			}
 			const clock = yield* Clock.Clock
 			const start = clock.currentTimeNanosUnsafe()

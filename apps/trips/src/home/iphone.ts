@@ -3,11 +3,12 @@ import {Array, Option, Schema, String, Struct, pipe} from 'effect'
 import {packageView} from '@deslop/components/native/swift-ui'
 import type {Theme} from '@deslop/components/native/theme'
 import {PaneRead, paneProblem} from '@deslop/components/panes'
+import {STATE_SYMBOLS} from '@deslop/components/sections'
 import {APP_TINTS} from '@deslop/components/tokens'
 
 import type {TripsScreen} from '#app.ts'
 
-import {Ink, TRIPS_WORDS, Told, boarding, noLines} from './screen.ts'
+import {Ink, TRIPS_SYMBOL, TRIPS_WORDS, Told, boarding, noLines} from './screen.ts'
 
 import {LegActionId} from '#pass/screen.ts'
 import {OPENING_TICKET, Preview} from '#previews/screen.ts'
@@ -75,7 +76,7 @@ export const Page = Schema.fromJsonString(
 		past: Schema.Struct({any: Schema.Boolean, shown: Schema.Boolean}),
 		// In the rides' place when there is none to show.
 		problem: Schema.OptionFromOptionalKey(
-			Schema.Struct({cause: Schema.String, retry: Schema.Boolean, title: Schema.String})
+			Schema.Struct({cause: Schema.String, retry: Schema.Boolean, symbol: Schema.String, title: Schema.String})
 		),
 		ticket: Schema.OptionFromOptionalKey(Schema.Struct({error: Told, id: DocumentId, label: Schema.String, uri: Told}))
 	})
@@ -96,6 +97,7 @@ const tripsHome = packageView<TripsHomeEncoded>(
 )
 
 export function homeView(screen: TripsScreen, theme: Theme) {
+	const failed = Option.map(paneProblem(screen.listRead), problem => ({...problem, symbol: STATE_SYMBOLS.failed}))
 	const profile = Option.map(screen.accountSignOut.account, Struct.get('profile'))
 	// oxlint-disable-next-line effecttsgo/schema-sync -- made here from values already decoded, for a view drawn at once
 	const page = Schema.encodeSync(Page)({
@@ -138,14 +140,16 @@ export function homeView(screen: TripsScreen, theme: Theme) {
 			)
 		})),
 		// The page already says it in full.
-		notice: Option.filter(screen.notice, () => Option.isNone(paneProblem(screen.listRead))),
+		notice: Option.filter(screen.notice, () => Option.isNone(failed)),
 		past: Struct.pick(screen.past, ['any', 'shown']),
 		problem: PaneRead.match(screen.listRead, {
-			Failed: () => paneProblem(screen.listRead),
+			Failed: () => failed,
 			Loading: () => Option.none(),
-			Outdated: () => paneProblem(screen.listRead),
+			Outdated: () => failed,
 			Ready: () =>
-				Option.liftPredicate({...noLines(screen.past), retry: false}, () => Array.isReadonlyArrayEmpty(screen.lines))
+				Option.liftPredicate({...noLines(screen.past), retry: false, symbol: TRIPS_SYMBOL}, () =>
+					Array.isReadonlyArrayEmpty(screen.lines)
+				)
 		}),
 		// The ticket opened over the rides: its file once it is here, or why it cannot open.
 		ticket: Option.map(screen.ticket, doc => {

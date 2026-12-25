@@ -205,6 +205,15 @@ it.effect(
 		yield* TestClock.adjust('2 seconds')
 		assert.strictEqual(read()._tag, 'Failure')
 		assert.strictEqual(Option.getOrThrow(AsyncResult.value(read())), 'kept')
+
+		// With nothing kept it waits as the first time, so a Retry shows that it asks.
+		const empty = yield* openRead(
+			[dropped, dropped, dropped],
+			AsyncResult.failure<string, AuthError>(Cause.fail(unavailable))
+		)
+		assert.strictEqual(empty()._tag, 'Initial')
+		yield* TestClock.adjust('2 seconds')
+		assert.strictEqual(empty()._tag, 'Failure')
 	})
 )
 

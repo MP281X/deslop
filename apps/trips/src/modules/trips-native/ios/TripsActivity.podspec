@@ -11,6 +11,6 @@ Pod::Spec.new do |s|
   s.static_framework = true
   s.dependency 'DeslopComponents'
   s.dependency 'ExpoModulesCore'
-  s.frameworks = 'ActivityKit', 'CoreLocation', 'PassKit', 'PDFKit', 'Security', 'UIKit'
+  s.frameworks = 'ActivityKit', 'PassKit', 'PDFKit', 'Security', 'UIKit'
   s.source_files = '*.swift'
 end
