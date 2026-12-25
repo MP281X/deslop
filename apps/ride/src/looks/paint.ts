@@ -1,10 +1,11 @@
 // What the painted look's programs share: the frame, the land, and how paint falls. Strokes are places on things, never on the screen, so nothing swims when the camera moves.
 import {Array} from 'effect'
 
+import {SEAM} from '#land/ground.ts'
 import {LAND} from '#land/list.ts'
 
 // tm: the poses' time (twelve a second), the wind's time, how hot you are, pixels a metre one metre away.
-// org.x: where the land's numbers start, org.yz: where you are. riders: x, height, s and the shadow's width. giants: x, -, s and the shadow's width. fx.x: which shapes of land are on.
+// org.x: where the land's numbers start, org.yz: where you are. riders: x, height, s and the shadow's width. giants: x, -, s and the shadow's width. fx: which shapes of land are on along up to four stretches of the way, more.yzw: where the second, third and fourth begin.
 export const COMMON = `precision highp float;
 precision highp sampler2D;
 layout(std140) uniform Frame { mat4 VP; vec4 eye; vec4 tm; vec4 org; vec4 riders[4]; vec4 giants[2]; vec4 fx; vec4 more; };
@@ -28,11 +29,25 @@ float land${n}(vec2 p, float under) {${shape.glsl}
 #undef profile`
 )
 
-// The shapes that are on, one over the other. With one shape there is nothing to ask.
-const LAID = Array.map(LAND, (_, n) => {
-	const lay = `y = land${n}(p, y);`
-	return LAND.length > 1 ? `if ((int(fx.x) & ${2 ** n}) != 0) ${lay}` : lay
-})
+// The shapes that are on, one over the other.
+const LAID = Array.map(LAND, (_, n) => `if ((on & ${2 ** n}) != 0) y = land${n}(p, y);`)
+
+// With one shape there is nothing to ask.
+const HEIGHT =
+	LAND.length === 1
+		? `float hh(vec2 p) {
+	return land0(p, 0.0);
+}`
+		: `float over(vec2 p, int on) {
+	float y = 0.0;
+	${Array.join(LAID, '\n\t')}
+	return y;
+}
+float hh(vec2 p) {
+	float y = over(p, int(fx.x));
+	for (int i = 1; i < 4; i++) if (p.y > more[i]) y = mix(y, over(p, int(fx[i])), smoothstep(more[i], more[i] + ${SEAM}.0, p.y));
+	return y;
+}`
 
 // lay: how the light falls. Falling slopes are gold, rising ones deep green. x: light, y: how orange, z: slope.
 export const GROUND = `float row(float u, int k) {
@@ -41,11 +56,7 @@ export const GROUND = `float row(float u, int k) {
 	return mix(texelFetch(prof, ivec2(a & 2047, k), 0).r, texelFetch(prof, ivec2((a + 1) & 2047, k), 0).r, i - f);
 }
 ${Array.join(SHAPES, '\n')}
-float hh(vec2 p) {
-	float y = 0.0;
-	${Array.join(LAID, '\n\t')}
-	return y;
-}
+${HEIGHT}
 vec3 lay(vec2 p) {
 	float e = 0.6, y = hh(p), dx = (hh(p + vec2(e, 0)) - hh(p - vec2(e, 0))) / (2.0 * e), ds = (hh(p + vec2(0, e)) - hh(p - vec2(0, e))) / (2.0 * e);
 	float n = textureLod(paint, p / 128.0, 2.0).b - 0.5, k = -ds * 1.25 - dx * 0.35 - 0.02 + n * 1.15;

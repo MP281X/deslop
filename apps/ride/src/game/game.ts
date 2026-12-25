@@ -1,10 +1,11 @@
 // The rules of one game: the land, the giants, four riders and what they do to each other, for the choice it is given. Numbers only: no page, no drawing, no network.
-import {Array, Equal, HashSet, MutableHashSet, Number, Option, pipe} from 'effect'
+import {Array, Equal, HashSet, MutableHashSet, Number, Option, Predicate, pipe} from 'effect'
 
 import {Dice} from './dice.ts'
 import {bumped, landed, shattered, stomped} from './effects.ts'
 import {Figure} from './figure.ts'
 import {Pilot} from './pilot.ts'
+import type {Rider} from './rider.ts'
 import {Strokes} from './strokes.ts'
 import type {Variant} from './variant.ts'
 
@@ -13,13 +14,21 @@ import type {Giant} from '#giants/giant.ts'
 import {GIANTS} from '#giants/list.ts'
 import type {Touch} from '#gifts/gift.ts'
 import {GIFTS} from '#gifts/list.ts'
-import {Ground} from '#land/ground.ts'
+import {Ground, SEAM} from '#land/ground.ts'
 import {LAND} from '#land/list.ts'
-import {PLACES} from '#room/contract.ts'
-import type {Choice, Place, VariantId, Word} from '#room/contract.ts'
+import {clamp} from '#rig/space.ts'
+import {PLACES, GameState, Section, changed} from '#room/contract.ts'
+import type {Changed, Choice, Place, Run, VariantId, Word} from '#room/contract.ts'
 import {STEERINGS} from '#steering/list.ts'
 import {TOGETHER} from '#together/list.ts'
 import type {Rule} from '#together/rule.ts'
+
+// How far behind the last rider the way is forgotten.
+const BEHIND = 500
+// Land and giants change no sooner than so many metres after the last time.
+const APART = 150
+// The longest step of a rider nobody here rides.
+export const STEP = 1 / 60
 
 // Those of a list that are on. A name this version does not know is left out.
 function on<Kind extends Variant>(list: readonly Kind[], ids: readonly VariantId[]) {
@@ -48,30 +57,56 @@ export abstract class Game {
 	choice: Choice
 	readonly dice: Dice
 	readonly land = new Ground([LAND[0]])
-	readonly giants = new Crowd(this.land)
+	readonly giants = new Crowd()
 	readonly pilot = new Pilot(STEERINGS[0], this.land)
 	readonly strokes: Strokes
 	readonly figures: readonly [Figure, ...Figure[]]
-	// Seconds since it began.
+	// The people, by place. The computer rides the others.
+	people: readonly Place[] = [0]
+	// Seconds since it began, the same on every machine.
 	time = 0
 	// How hard the ground shakes.
 	shake = 0
 
+	run: typeof Run.Type
+	// How much news it had.
+	heard = 0
+	// What was agreed on and begins in a moment, the first one first.
+	coming: readonly Changed[] = []
+	protected sections: Array.NonEmptyReadonlyArray<Section>
+	private persons: readonly Rider[] = []
 	protected rules: readonly Played[] = []
 	private gifts: readonly Touch[] = []
 	// The choice that everything above follows.
 	private played = Option.none<Choice>()
 
-	protected constructor(choice: Choice, seed: number) {
+	protected constructor(run: typeof Run.Type, choice: Choice, seed: number) {
+		this.run = run
 		this.choice = choice
+		this.sections = [Section.make({first: 0, from: 0, giants: choice.several.giants, land: choice.several.land})]
 		this.dice = new Dice(seed)
 		this.strokes = new Strokes(this.land, this.dice)
 		this.figures = Array.map(PLACES, place => new Figure(place, STEERINGS[0], this.land))
 		this.choose(choice)
+		this.sit(this.people)
 	}
 
-	// What a rule has to tell a rider on another machine.
-	abstract tell(from: Figure, word: Word): void
+	protected sit(people: readonly Place[]) {
+		this.people = people
+		this.persons = Array.map(people, place => this.figure(place).rider)
+	}
+
+	isPerson(place: Place) {
+		return Array.contains(this.people, place)
+	}
+
+	// Where the last of all four is.
+	private last() {
+		return Array.reduce(this.figures, Infinity, (least, figure) => Number.min(least, figure.rider.s))
+	}
+
+	// What a rule has to say about a rider to every other machine.
+	abstract readonly tell: (from: Figure, word: Word) => void
 
 	others(figure: Figure) {
 		return Array.filter(this.figures, other => other !== figure)
@@ -107,8 +142,33 @@ export abstract class Game {
 		this.give()
 	}
 
-	// Takes another choice, in the middle of a ride. What stays the same is left alone: somebody else's slider never starts your steering anew.
-	choose(choice: Choice) {
+	private lay(sections: Array.NonEmptyReadonlyArray<Section>, kept: number) {
+		this.sections = sections
+		const laid = Array.map(sections, section => ({
+			first: section.first,
+			from: section.from,
+			kinds: some(GIANTS, section.giants),
+			shapes: some(LAND, section.land)
+		}))
+		// Where only the giants change the land has no seam.
+		const [first, ...others] = laid
+		this.land.stretches = [first, ...Array.filter(others, (one, n) => !Equal.equals(one.shapes, laid[n]?.shapes))]
+		this.giants.line(laid, kept)
+	}
+
+	// Other land or giants from so many metres on. What begins shortly before and nobody has reached never comes, so there are few at a time.
+	private build(choice: Choice, from: number) {
+		const [base, ...others] = this.sections
+		const isNew = from > 0
+		const stay = Array.takeWhile(others, section => section.from < from - APART)
+		this.lay([base, ...stay], others[stay.length]?.first ?? Infinity)
+		const first = isNew ? this.giants.next(from).n : 0
+		const section = Section.make({first, from, giants: choice.several.giants, land: choice.several.land})
+		this.lay(isNew ? [base, ...stay, section] : [section], first)
+	}
+
+	// Takes another choice, in the middle of a ride. What stays the same is left alone: somebody else's slider never starts your steering anew. Land and giants are new from so many metres on.
+	choose(choice: Choice, from = 0) {
 		this.choice = choice
 		const isOther = (read: (choice: Choice) => unknown) =>
 			!Option.exists(this.played, was => Equal.equals(read(was), read(choice)))
@@ -117,15 +177,81 @@ export abstract class Game {
 			this.pilot.steer(steering)
 			for (const figure of this.figures) figure.drive = steering.drive(figure.rider, this.land)
 		}
-		if (isOther(next => next.several.land)) this.land.shapes = some(LAND, choice.several.land)
-		if (isOther(next => [next.several.land, next.several.giants])) {
-			this.giants.choose(some(GIANTS, choice.several.giants))
-		}
+		if (isOther(next => [next.several.land, next.several.giants])) this.build(choice, from)
 		if (isOther(next => next.several.together)) {
 			this.follow()
 		}
 		if (isOther(next => next.gifts)) this.give()
 		this.played = Option.some(choice)
+	}
+
+	// What was agreed on begins now, on every machine at the same moment. The way behind everybody is forgotten.
+	protected agree(now: number) {
+		for (const next of this.coming) if (next.at <= now) this.choose(changed(this.choice, next.change), next.from)
+		if (Array.isReadonlyArrayNonEmpty(this.coming)) this.coming = Array.filter(this.coming, next => next.at > now)
+		const [, second, ...others] = this.sections
+		if (Predicate.isUndefined(second)) return
+		if (second.from + SEAM < this.last() - BEHIND) this.lay([second, ...others], Infinity)
+	}
+
+	// Everything another machine needs to go on with it.
+	save() {
+		const behind = this.giants.next(this.last() - BEHIND).n
+		return GameState.make({
+			broke: pipe(
+				Array.fromIterable(this.giants.broke),
+				Array.filter(n => n >= behind),
+				Array.takeRight(64)
+			),
+			choice: this.choice,
+			coming: this.coming,
+			heard: this.heard,
+			run: this.run,
+			seconds: this.time,
+			sections: this.sections
+		})
+	}
+
+	load(ride: GameState) {
+		if (this.run !== ride.run) {
+			this.run = ride.run
+			MutableHashSet.clear(this.giants.broke)
+			this.begin()
+		}
+		for (const n of ride.broke) MutableHashSet.add(this.giants.broke, n)
+		this.heard = ride.heard
+		this.coming = ride.coming
+		this.time = ride.seconds
+		this.choose(ride.choice, 0)
+		if (!Equal.equals(this.sections, ride.sections)) this.lay(ride.sections, 0)
+	}
+
+	// Somebody else's rider goes on by the same rules, and by the computer's thumb when there is no news of it.
+	protected carry(figure: Figure, dt: number) {
+		if (figure.wait(dt)) {
+			figure.drive.steer({
+				aim: clamp((figure.home - figure.rider.x) / 14, -0.6, 0.6),
+				hold: this.pilot.holds(figure.rider, this.giants.next(figure.rider.s + 6))
+			})
+		}
+		const slowed = dt * figure.slow
+		if (slowed > 0) this.ride(figure, slowed)
+		figure.quicken(slowed)
+	}
+
+	// What its machine said was true so many seconds ago.
+	protected catchUp(figure: Figure, seconds: number) {
+		const left = clamp(seconds, 0, 0.6)
+		if (left < 0.0005) return
+		this.carry(figure, Number.min(left, STEP))
+		this.catchUp(figure, left - STEP)
+	}
+
+	// What a rule says somebody did to a rider: every machine does it to its own picture of that rider.
+	protected obey(word: Word, from: Place) {
+		for (const played of this.rules) {
+			if (played.id === word.rule) played.rule.hear(this.figure(word.to), from, word.values)
+		}
 	}
 
 	// One step of any rider: what the sliders say, bent by the gifts.
@@ -156,12 +282,13 @@ export abstract class Game {
 		}
 	}
 
-	// The two giants around this rider move.
+	// The giants around everybody move: a friend's hops on this phone too.
 	protected stir(figure: Figure, dt: number) {
-		const first = this.giants.next(figure.rider.s - 60)
-		for (const giant of [first, this.giants.get(Number.increment(first.n))]) {
+		const first = this.giants.next(figure.rider.s - 60).n
+		for (const n of Array.range(first, first + 3)) {
+			const giant = this.giants.get(n)
 			const isUp = giant.up > 0
-			giant.move(dt, figure.rider, this.time)
+			giant.move(dt, this.persons, this.time)
 			if (isUp && giant.up === 0 && !this.giants.isBroken(giant) && figure.rider.s > giant.s) {
 				const high = figure.rider.y - this.land.height(figure.rider.x, figure.rider.s)
 				if (figure.rider.s - giant.s < 60 && high < 6) figure.rider.stomp()
