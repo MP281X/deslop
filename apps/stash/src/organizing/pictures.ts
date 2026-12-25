@@ -1,4 +1,5 @@
-import {Array, Effect, Function, Number, Option, Ref, Semaphore, Stream, pipe} from 'effect'
+import {Array, Effect, Function, Number, Option, Queue, Ref, Semaphore, Stream} from 'effect'
+import type {Cause} from 'effect'
 
 import {Image} from '#notes/contract.ts'
 import {PictureSource, renumberPictures} from '#sources/document.ts'
@@ -17,7 +18,6 @@ export const pictureReader = Effect.fn('Reader.pictureReader')(function* (source
 		Made: made => () => Effect.succeedSome(Image.make({bytes: made.bytes, type: made.type})),
 		Web: web => (left: number) =>
 			sources.image(web.url, Number.min(left, PICTURE_BYTES)).pipe(
-				Effect.retry({times: 1, while: error => Option.contains(error.reason, 'Unreachable')}),
 				Effect.tapError(error => Effect.logWarning('A picture was not kept', error)),
 				Effect.option,
 				Semaphore.withPermit(downloads)
@@ -30,16 +30,31 @@ export const pictureReader = Effect.fn('Reader.pictureReader')(function* (source
 		yield* Ref.update(left, Number.subtract(size))
 		return image
 	})
-	return Effect.fnUntraced(function* (draft: Draft) {
+	// The pictures of a document, loading from when its reader first shows them, while it reads on; what it shows only grows.
+	return Effect.fnUntraced(function* <D extends Draft, E>(
+		read: (show: (draft: Draft) => Effect.Effect<void>) => Effect.Effect<D, E>
+	) {
 		const left = yield* Ref.make(DOCUMENT_BYTES)
-		const found = yield* pipe(
-			Stream.fromIterable(Array.take(draft.sources, 400)),
-			Stream.mapEffect(source => Effect.flatMap(Ref.get(left), load(source)), {concurrency: DOWNLOADS}),
-			// They arrive in the document's order, so the first ones that fit are kept.
-			Stream.mapEffect(image => keepIn(left, image)),
-			Stream.runCollect
+		const shown = yield* Ref.make(0)
+		const wanted = yield* Queue.unbounded<PictureSource, Cause.Done>()
+		const show = Effect.fnUntraced(function* (draft: Draft) {
+			yield* Queue.offerAll(wanted, Array.drop(draft.sources, yield* Ref.getAndSet(shown, draft.sources.length)))
+		})
+		const [draft, found] = yield* Effect.all(
+			[
+				read(show).pipe(Effect.tap(show), Effect.ensuring(Queue.end(wanted))),
+				Stream.fromQueue(wanted).pipe(
+					Stream.take(400),
+					Stream.mapEffect(source => Effect.flatMap(Ref.get(left), load(source)), {concurrency: DOWNLOADS}),
+					// They arrive in the document's order, so the first ones that fit are kept.
+					Stream.mapEffect(image => keepIn(left, image)),
+					Stream.runCollect
+				)
+			],
+			{concurrency: 2}
 		)
 		return {
+			...draft,
 			markdown: renumberPictures(
 				draft.markdown,
 				Array.mapAccum(found, 0, (count, image) => [

@@ -16,6 +16,7 @@ import {
 	Ref,
 	Scope,
 	Stream,
+	String,
 	pipe
 } from 'effect'
 
@@ -39,11 +40,11 @@ const OTHER = NoteId.make('6f1c9a52-8d0e-4c3b-9a51-2f6d7e8b9c02')
 // The paid steps asked for across both server starts: two rounds of choosing links, then organizing.
 type Asked = {readonly choose: number; readonly organize: number}
 
-// One server start over the same folder and database, with the extractors and the AI stood in; the first start stops while it fetches the post's picture, between choosing links and organizing.
+// One server start over the same folder and database, with the extractors and the AI stood in; the first start stops while the AI files the post, its links chosen.
 const serve = Effect.fnUntraced(function* (
 	folder: string,
 	asked: Ref.Ref<Asked>,
-	picture: Option.Option<Deferred.Deferred<void>>
+	filing: Option.Option<Deferred.Deferred<void>>
 ) {
 	const scope = yield* Scope.make()
 	const context = yield* Layer.buildWithScope(
@@ -67,11 +68,7 @@ const serve = Effect.fnUntraced(function* (
 								video: Option.none()
 							})
 						),
-					image: () =>
-						Option.match(picture, {
-							onNone: () => Effect.succeed(Image.make({bytes: new Uint8Array([7]), type: 'image/png'})),
-							onSome: fetching => Effect.andThen(Deferred.succeed(fetching, undefined), Effect.never)
-						})
+					image: () => Effect.succeed(Image.make({bytes: new Uint8Array([7]), type: 'image/png'}))
 				}),
 				Layer.mock(Organizer, {
 					choose: () =>
@@ -80,20 +77,20 @@ const serve = Effect.fnUntraced(function* (
 							Ref.update(was => ({...was, choose: Number.increment(was.choose)})),
 							Effect.as([])
 						),
-					organize: () =>
-						pipe(
-							asked,
-							Ref.update(was => ({...was, organize: Number.increment(was.organize)})),
-							Effect.as(
-								Organization.make({
-									definitions: [],
-									lessons: [],
-									summary: 'Summary',
-									tags: [TagName.make('interface')],
-									title: 'An article'
-								})
-							)
-						)
+					organize: Effect.fnUntraced(function* (...[given]: Parameters<Organizer['Service']['organize']>) {
+						yield* Ref.update(asked, was => ({...was, organize: Number.increment(was.organize)}))
+						if (Option.isSome(filing) && String.includes(given.document, 'Chart')) {
+							yield* Deferred.succeed(filing.value, undefined)
+							return yield* Effect.never
+						}
+						return Organization.make({
+							definitions: [],
+							lessons: [],
+							summary: 'Summary',
+							tags: [TagName.make('interface')],
+							title: 'An article'
+						})
+					})
 				}),
 				Layer.mock(Media, {view: image => Effect.succeed(new Uint8Array(image.bytes))}),
 				Layer.mock(Transcripts, {})
@@ -123,28 +120,28 @@ it.layer(NodeServices.layer)(test => {
 		Effect.fnUntraced(function* () {
 			const folder = yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped()
 			const asked = yield* Ref.make<Asked>({choose: 0, organize: 0})
-			const fetching = yield* Deferred.make<void>()
-			const first = yield* serve(folder, asked, Option.some(fetching))
+			const filing = yield* Deferred.make<void>()
+			const first = yield* serve(folder, asked, Option.some(filing))
 			yield* first.notes.capture(Capture.make({id: NOTE, text: 'https://example.com/article'}))
-			yield* Deferred.await(fetching)
+			yield* Deferred.await(filing)
 			// Another note saved meanwhile takes only its own answers with it.
 			yield* first.notes.capture(Capture.make({id: OTHER, text: 'Only words'}))
 			assert.strictEqual((yield* first.settled(OTHER)).status, 'ready')
 			yield* Scope.close(first.scope, Exit.void)
-			assert.deepStrictEqual(yield* Ref.get(asked), {choose: 2, organize: 1})
+			assert.deepStrictEqual(yield* Ref.get(asked), {choose: 2, organize: 2})
 
 			const second = yield* serve(folder, asked, Option.none())
 			const note = yield* second.settled(NOTE)
 			yield* Scope.close(second.scope, Exit.void)
 			assert.strictEqual(note.status, 'ready')
-			assert.deepStrictEqual(yield* Ref.get(asked), {choose: 2, organize: 2})
+			assert.deepStrictEqual(yield* Ref.get(asked), {choose: 2, organize: 3})
 			assert.isTrue(Array.isReadonlyArrayNonEmpty(Option.toArray(note.document)))
 			const third = yield* serve(folder, asked, Option.none())
 			assert.deepStrictEqual((yield* third.notes.picture(NOTE, 0)).image.bytes, new Uint8Array([7]))
-			assert.deepStrictEqual(yield* Ref.get(asked), {choose: 2, organize: 2})
+			assert.deepStrictEqual(yield* Ref.get(asked), {choose: 2, organize: 3})
 			// The answers went with the save, so a new read asks for its own.
 			yield* third.reader.readWhole(note)
-			assert.deepStrictEqual(yield* Ref.get(asked), {choose: 4, organize: 3})
+			assert.deepStrictEqual(yield* Ref.get(asked), {choose: 4, organize: 4})
 			yield* Scope.close(third.scope, Exit.void)
 		})
 	)

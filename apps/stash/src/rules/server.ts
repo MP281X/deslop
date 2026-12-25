@@ -10,7 +10,6 @@ import {
 	Predicate,
 	Queue,
 	Record,
-	Ref,
 	Schema,
 	Stream,
 	Struct,
@@ -134,22 +133,21 @@ export class Pages extends Context.Service<Pages>()('@deslop/stash/rules/server/
 
 		const touched = Effect.asVoid(Queue.offer(signals, undefined))
 
-		// The tags in balance, then every page with lessons it has not taken; one the AI fails waits for the next pass and holds back no other.
+		const writeDue = Effect.fnUntraced(
+			function* (tag: TagRow) {
+				const due = Option.exists(tag.newest, newest =>
+					Option.match(tag.writtenAt, {onNone: Function.constTrue, onSome: DateTime.isLessThan(newest)})
+				)
+				if (due) yield* write(tag)
+				return due
+			},
+			Effect.tapError(error => Effect.logWarning('A page was not rewritten', error)),
+			Effect.orElseSucceed(Function.constFalse)
+		)
+
+		// The tags in balance, then every page with lessons it has not taken, a few at once; one the AI fails waits for the next pass and holds back no other.
 		const pass = Effect.gen(function* () {
-			const changed = yield* Ref.make(false)
-			for (const tag of yield* balanceTags()) {
-				if (
-					Option.exists(tag.newest, newest =>
-						Option.match(tag.writtenAt, {onNone: Function.constTrue, onSome: DateTime.isLessThan(newest)})
-					)
-				) {
-					yield* write(tag).pipe(
-						Effect.andThen(Ref.set(changed, true)),
-						Effect.ignore({log: 'Warn', message: 'A page was not rewritten'})
-					)
-				}
-			}
-			return yield* Ref.get(changed)
+			return Array.some(yield* Effect.forEach(yield* balanceTags(), writeDue, {concurrency: 6}), Function.identity)
 		})
 
 		yield* everySoOften(

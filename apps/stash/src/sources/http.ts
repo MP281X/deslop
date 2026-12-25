@@ -11,6 +11,7 @@ import {
 	Option,
 	Predicate,
 	Random,
+	RcMap,
 	Redacted,
 	Schema,
 	Stream,
@@ -34,9 +35,37 @@ import {NotesError} from '#notes/contract.ts'
 
 const UNREACHABLE = 'The link could not be loaded.'
 
-export const Exit = Context.Reference<Option.Option<Redacted.Redacted>>('@deslop/stash/sources/server/Exit', {
-	defaultValue: Option.none
-})
+// The connections of each site read through the proxy, open while pages and pictures of it are wanted, all from one exit address.
+export function siteExits(proxy: Redacted.Redacted) {
+	return RcMap.make({
+		idleTimeToLive: '30 seconds',
+		lookup: Effect.fnUntraced(function* (_site: string) {
+			const session = `${yield* Random.nextIntBetween(10_000_000, 99_999_999)}`
+			const exit = Redacted.value(sticky(session)(proxy))
+			return yield* NodeHttpClient.makeAgent({
+				keepAlive: true,
+				// Expo's types make NODE_ENV required in every environment object.
+				proxyEnv: {HTTP_PROXY: exit, HTTPS_PROXY: exit, NODE_ENV: 'production'}
+			})
+		})
+	})
+}
+
+export const Exits = Context.Reference<Option.Option<Effect.Success<ReturnType<typeof siteExits>>>>(
+	'@deslop/stash/sources/http/Exits',
+	{defaultValue: Option.none}
+)
+
+// Asked twice more while it fails for this reason, each time from another address, which whatever is asked of the site from then on leaves from.
+export function retryElsewhere(hostname: string, reason: Option.Option.Value<NotesError['reason']>) {
+	const leave = Effect.fnUntraced(function* (error: NotesError) {
+		const exits = yield* Exits
+		if (Option.isNone(exits) || !Option.contains(error.reason, reason)) return false
+		yield* RcMap.invalidate(exits.value, hostname)
+		return true
+	})
+	return <A, R>(attempt: Effect.Effect<A, NotesError, R>) => Effect.retry(attempt, {times: 2, while: leave})
+}
 
 export function timeLimit(duration: Duration.Input, message: string, reason: NotesError['reason']) {
 	return Effect.timeoutOrElse({duration, orElse: () => Effect.fail(NotesError.make({message, reason}))})
@@ -75,8 +104,7 @@ const readSource = Effect.fnUntraced(function* <A, E>(
 	read: (response: HttpClientResponse.HttpClientResponse) => Effect.Effect<A, E>
 ) {
 	const address = NetAddress.formatIp(target.address)
-	const session = `${yield* Random.nextIntBetween(10_000_000, 99_999_999)}`
-	const proxy = Option.map(yield* Exit, sticky(session))
+	const exits = yield* Exits
 	return yield* fetchDecoded(
 		HttpClientRequest.get(target.url, {
 			headers: {
@@ -97,25 +125,20 @@ const readSource = Effect.fnUntraced(function* <A, E>(
 			),
 		'15 seconds'
 	).pipe(
-		// Each request owns an agent pinned to its checked address or its proxy.
 		Effect.provideServiceEffect(
 			HttpClient.HttpClient,
 			Effect.provideServiceEffect(
 				NodeHttpClient.makeNodeHttp,
 				NodeHttpClient.HttpAgent,
-				NodeHttpClient.makeAgent(
-					Option.match(proxy, {
-						onNone: () => ({
+				Option.match(exits, {
+					onNone: () =>
+						NodeHttpClient.makeAgent({
 							autoSelectFamily: false,
 							// oxlint-disable-next-line unicorn/no-null -- Node's lookup callback takes null as its success.
 							lookup: (_hostname, _options, callback) => callback(null, address, 4)
 						}),
-						// Expo's types make NODE_ENV required in every environment object.
-						onSome: exit => ({
-							proxyEnv: {HTTP_PROXY: Redacted.value(exit), HTTPS_PROXY: Redacted.value(exit), NODE_ENV: 'production'}
-						})
-					})
-				)
+					onSome: RcMap.get(target.url.hostname)
+				})
 			)
 		),
 		Effect.provideService(HttpClient.TracerDisabledWhen, Function.constTrue),
@@ -137,22 +160,6 @@ const readSource = Effect.fnUntraced(function* <A, E>(
 	)
 }, Effect.scoped)
 
-export function attempt<A, E>(
-	target: PublicUrl,
-	read: (response: HttpClientResponse.HttpClientResponse) => Effect.Effect<A, E>
-) {
-	return Effect.withSpan(
-		readSource(target, read).pipe(
-			Effect.tap(found => Effect.annotateCurrentSpan('status', found.status)),
-			// The message is Stash's own words; what the site or the network said can hold the address.
-			Effect.tapError(error => Effect.annotateCurrentSpan('failure', error.message)),
-			withOutcome
-		),
-		'Sources.fetch',
-		{attributes: sourceSpanAttributes(target.url)}
-	)
-}
-
 // A status is the link's own answer, except that the proxy asks for its key, or that a service Stash reads links through is busy or down.
 export function refusal(
 	message: string,
@@ -164,6 +171,29 @@ export function refusal(
 	return answered(error)
 }
 
+// What the site answers. A residential exit can be offline or flagged, so a request it refuses is asked again from others.
+export function ask<A, E>(
+	url: URL,
+	read: (response: HttpClientResponse.HttpClientResponse) => Effect.Effect<A, E>,
+	options: {readonly service: boolean}
+) {
+	return Effect.flatMap(publicUrl(url), target =>
+		readSource(target, read).pipe(
+			Effect.tap(found => Effect.annotateCurrentSpan('status', found.status)),
+			// The message is Stash's own words; what the site or the network said can hold the address.
+			Effect.tapError(error => Effect.annotateCurrentSpan('failure', error.message)),
+			withOutcome,
+			Effect.withSpan('Sources.fetch', {attributes: sourceSpanAttributes(url)}),
+			Effect.filterOrFail(
+				found => !Array.contains([403, 429, 500, 502, 503], found.status),
+				found => refusal(UNREACHABLE, Option.some('Unreachable'), {...options, status: found.status})
+			),
+			timeLimit('15 seconds', UNREACHABLE, Option.some('Unreachable')),
+			retryElsewhere(url.hostname, 'Unreachable')
+		)
+	)
+}
+
 export const follow = Effect.fn('Http.follow')(function* <A, E>(
 	url: URL,
 	read: (response: HttpClientResponse.HttpClientResponse) => Effect.Effect<A, E>,
@@ -172,16 +202,7 @@ export const follow = Effect.fn('Http.follow')(function* <A, E>(
 ): Effect.fn.Return<{body: A; type: string; url: URL}, NotesError, Dns.Dns> {
 	if (Predicate.isNotUndefined(options.visit)) yield* options.visit(url)
 	const service = options.service === true
-	const proxied = Option.isSome(yield* Exit)
-	const answer = yield* attempt(yield* publicUrl(url), read).pipe(
-		Effect.filterOrFail(
-			// A residential exit can be offline or flagged; each new try gets another exit address.
-			found => !proxied || !Array.contains([403, 429, 500, 502, 503], found.status),
-			found => refusal(UNREACHABLE, Option.some('Unreachable'), {service, status: found.status})
-		),
-		timeLimit('15 seconds', UNREACHABLE, Option.some('Unreachable')),
-		Effect.retry({times: proxied ? 2 : 0, while: error => Option.contains(error.reason, 'Unreachable')})
-	)
+	const answer = yield* ask(url, read, {service})
 	if (answer.status >= 300 && answer.status < 400 && Option.isSome(answer.location)) {
 		if (hops === 5) {
 			return yield* answered(NotesError.make({message: 'The link redirects too often.'}))

@@ -252,25 +252,19 @@ function* makeReader() {
 	})
 
 	// The note's own words and saved photo, or its link read whole with the pages it leads to.
-	const documentOf = Effect.fnUntraced(function* (note: Note, step: Step) {
+	const documentOf = Effect.fnUntraced(function* (note: Note, step: Step, show: (draft: Draft) => Effect.Effect<void>) {
 		const comment = String.trim(note.text)
 		if (Option.isSome(note.file)) {
 			const photo = yield* Effect.mapError(notes.picture(note.id, 0), cause => unreadablePhoto(Option.some(cause)))
 			return {
 				author: Option.none<string>(),
-				draft: {
-					markdown: pipe(
-						[comment, '![The saved photo](picture:0)'],
-						Array.filter(String.isNonEmpty),
-						Array.join('\n\n')
-					),
-					sources: [PictureSource.cases.Made.make({bytes: photo.image.bytes, type: 'image/jpeg'})]
-				}
+				markdown: pipe([comment, '![The saved photo](picture:0)'], Array.filter(String.isNonEmpty), Array.join('\n\n')),
+				sources: [PictureSource.cases.Made.make({bytes: photo.image.bytes, type: 'image/jpeg'})]
 			}
 		}
 		const link = Option.getOrUndefined(note.url)
 		if (Predicate.isUndefined(link)) {
-			return {author: Option.none<string>(), draft: appended({markdown: '', sources: []}, comment)}
+			return {author: Option.none<string>(), ...appended({markdown: '', sources: []}, comment)}
 		}
 		const main = yield* readLink(
 			link,
@@ -283,6 +277,7 @@ function* makeReader() {
 			main,
 			{top: true}
 		)
+		yield* show(start)
 		// Two rounds: the links of the post, then the links of the pages it led to.
 		const first = yield* round(
 			main.extraction.title,
@@ -294,8 +289,9 @@ function* makeReader() {
 			},
 			{name: 'choose links', step}
 		)
+		yield* show(first.draft)
 		const followed = yield* round(main.extraction.title, first, {name: 'choose further links', step})
-		return {author: main.extraction.author, draft: followed.draft}
+		return {author: main.extraction.author, ...followed.draft}
 	})
 
 	// A link read for an agent, who waits at most 40 seconds from asking for the stills, a queue included: 35 for them to come and 5 for a download that has to be killed. The words are worth more.
@@ -313,11 +309,13 @@ function* makeReader() {
 		})
 		// Said first, so a long answer's first piece says it.
 		const missing = Option.exists(found.video, video => Array.isReadonlyArrayEmpty(video.stills))
-		return yield* fetchPictures(
-			section(
-				{markdown: missing ? '_The stills of this video are missing: they could not be fetched._' : '', sources: []},
-				found,
-				{top: true}
+		return yield* fetchPictures(() =>
+			Effect.succeed(
+				section(
+					{markdown: missing ? '_The stills of this video are missing: they could not be fetched._' : '', sources: []},
+					found,
+					{top: true}
+				)
 			)
 		)
 	}, Semaphore.withPermit(linksInFlight))
@@ -354,8 +352,7 @@ function* makeReader() {
 				)
 				return given
 			})
-			const found = yield* documentOf(note, step)
-			const document = yield* fetchPictures(found.draft)
+			const document = yield* fetchPictures(show => documentOf(note, step, show))
 			const tags = yield* Effect.mapError(notes.tagEntries(), cause =>
 				NotesError.make({cause: Option.some(cause), message: 'The tags in use could not be read.'})
 			)
@@ -373,7 +370,7 @@ function* makeReader() {
 				organizer.organize({document: document.markdown, pictures, tags})
 			)
 			yield* notes.read(note.id, {
-				author: found.author,
+				author: document.author,
 				document: document.markdown,
 				offered: Array.map(tags, Struct.get('name')),
 				organization,

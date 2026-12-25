@@ -50,9 +50,11 @@ export class SiteIcons extends Context.Service<SiteIcons>()('@deslop/stash/notes
 		const pass = Effect.gen(function* () {
 			const now = yield* DateTime.now
 			const sites = yield* due({day: DateTime.subtract(now, {days: 1}), month: DateTime.subtract(now, {days: 30})})
-			for (const row of sites) {
-				yield* Effect.catch(refresh(row.site), error => Effect.logWarning('A site’s icon could not be kept', error))
-			}
+			yield* Effect.forEach(
+				sites,
+				row => Effect.ignore(refresh(row.site), {log: 'Warn', message: 'A site’s icon could not be kept'}),
+				{concurrency: 6, discard: true}
+			)
 			return Array.isReadonlyArrayNonEmpty(sites)
 		})
 		yield* everySoOften(
