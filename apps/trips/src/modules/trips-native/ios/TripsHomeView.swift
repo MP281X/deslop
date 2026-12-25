@@ -213,6 +213,8 @@ private struct LinesPage: View {
   @State private var place = ScrollPosition(idType: String.self)
   // The rides in sight.
   @State private var seen: [String] = []
+  // Whether the following days last stood on their own side.
+  @State private var parted = false
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @Environment(\.dynamicTypeSize) private var type
   @ScaledMetric private var row = SharedTray.row
@@ -238,6 +240,9 @@ private struct LinesPage: View {
         .frame(width: apart ? width : nil)
         .scrollPosition($place, anchor: .top)
         .onScrollTargetVisibilityChange(idType: String.self) { seen = $0 }
+        // Days that join or leave this side do it at once: while they grow, the way to one of them leads nowhere.
+        .transaction(value: page.opened?.id) { if apart || parted { $0.animation = nil } }
+        .onChange(of: apart, initial: true) { parted = apart }
         if let first = next.first?.first {
           ScrollView {
             LazyVGrid(columns: Array(repeating: GridItem(spacing: 0, alignment: .top), count: columns - 1), spacing: 40) {
@@ -280,9 +285,7 @@ private struct LinesPage: View {
     .onChange(of: page.opened?.id, initial: true) { before, opened in
       guard let opened else { return }
       // The first place is where it starts, not a way there.
-      if before == opened { return place.scrollTo(id: opened, anchor: .top) }
-      // One of the following days joins this side only with this change, and a place not laid out yet is lost.
-      Task { withTransaction(.change(still: reduceMotion)) { place.scrollTo(id: opened, anchor: .top) } }
+      withTransaction(.change(still: reduceMotion || before == opened)) { place.scrollTo(id: opened, anchor: .top) }
     }
     // It may stand open already, out of sight.
     .onChange(of: bookings.sought) { _, sought in
