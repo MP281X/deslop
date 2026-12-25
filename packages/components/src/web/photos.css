@@ -87,30 +87,32 @@
 	display: none;
 }
 
-/* Zoomed, a picture takes the whole page over the buttons, at its own size or larger, and scrolls under the pointer or finger. */
+/* Zoomed, a picture takes the whole page over the buttons, at its own size or larger, and scrolls under the pointer or finger. Its place in the page stays, so the rest does not move. */
 .ui-lightbox-picture:has([data-zoomed]) {
-	position: fixed;
-	inset: 0 0 var(--foot);
 	z-index: 1;
-	width: auto;
-	height: auto;
-	aspect-ratio: auto;
-	background: var(--canvas);
 
+	> .ui-lightbox-strip {
+		position: fixed;
+		inset: 0 0 var(--foot);
+		height: auto;
+		/* Past the picture's edge the next one stays out. */
+		overflow: hidden;
+		background: var(--canvas);
+	}
 	> .ui-lightbox-turns {
 		display: none;
 	}
 }
 .ui-lightbox-slide[data-zoomed] {
 	position: relative;
-	grid-template: auto / auto;
+	/* Never smaller than the page is wide. */
+	grid-template: auto / minmax(100%, auto);
 	place-content: safe center;
 	place-items: start;
 	overflow: auto;
 }
 
 .ui-lightbox-slide[data-zoomed] > img {
-	/* Never smaller than it already stands. */
 	min-width: 100%;
 	width: auto;
 	height: auto;
@@ -256,7 +258,7 @@
 	.ui-lightbox:not([data-wide]) .ui-lightbox-page:has(.ui-lightbox-slide) {
 		grid-template: auto 1fr / auto minmax(0, 1fr);
 
-		> .ui-lightbox-picture:not(:has([data-zoomed])) {
+		> .ui-lightbox-picture {
 			position: sticky;
 			top: 0;
 			height: min(0.52 * var(--wide) / var(--shape), 72dvh);
@@ -277,7 +279,7 @@
 		> .ui-lightbox-page {
 			grid-template: auto 1fr / minmax(0, 1fr) var(--side);
 
-			> .ui-lightbox-picture:not(:has([data-zoomed])) {
+			> .ui-lightbox-picture {
 				position: sticky;
 				top: 0;
 				grid-row: 1 / -1;
