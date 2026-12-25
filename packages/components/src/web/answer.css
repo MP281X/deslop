@@ -33,12 +33,6 @@ summary.ui-answer-line::-webkit-details-marker {
 	display: none;
 }
 
-summary.ui-answer-line:focus-visible {
-	outline: 1px solid var(--frame);
-	outline-offset: -1px;
-	border-radius: calc(var(--mcp-radius, 8px) / 2);
-}
-
 @media (hover: hover) {
 	summary.ui-answer-line:hover .ui-answer-headline:not([data-tone]),
 	summary.ui-answer-line:hover > .ui-icon {
@@ -92,6 +86,8 @@ summary.ui-answer-line:focus-visible {
 }
 
 .ui-answer-headline {
+	/* A heavier face with other measures never makes the line taller. */
+	vertical-align: top;
 	margin-inline-end: 4px;
 	font-weight: 500;
 }

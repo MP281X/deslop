@@ -1,7 +1,7 @@
 import type {DateTime} from 'effect'
 import {Array, Option, String, Struct, pipe} from 'effect'
 
-import {STATUS, ageOf, countOf, noneFor, noneYetOf} from '@deslop/components/format'
+import {STATUS, ageOf, countOf, noneFor, noneOf} from '@deslop/components/format'
 import {AnswerCard, AnswerRows} from '@deslop/components/web/answer'
 import type {WebHost} from '@deslop/components/web/page'
 import {Mark, Picture} from '@deslop/components/web/status'
@@ -31,7 +31,7 @@ function lineOf(note: NoteItem, site: string) {
 	)
 }
 
-// The notes search_notes found as one grey line (naming any failed notes in colour, or the count and top save beside any thumbnails); a tap opens the list.
+// The notes search_notes found: how many, or in colour how many failed or wait for another try; one alone by its title.
 export function notesAnswer(
 	h: WebHost,
 	notes: readonly {readonly note: NoteItem; readonly picture: Option.Option<string>}[],
@@ -39,7 +39,7 @@ export function notesAnswer(
 ) {
 	if (!Array.isReadonlyArrayNonEmpty(notes)) {
 		return AnswerCard(h, {
-			headline: Option.match(options.query, {onNone: () => noneYetOf('notes'), onSome: text => noneFor('notes', text)}),
+			headline: Option.match(options.query, {onNone: () => noneOf('notes'), onSome: text => noneFor('notes', text)}),
 			marks: [Mark(h, appIcon('stash'))]
 		})
 	}
@@ -71,22 +71,34 @@ export function notesAnswer(
 			Array.map(picture => Mark(h, {picture}))
 		)
 	]
-	const failed = Array.filter(notes, found => found.note.status === 'failed')
-	if (Array.isReadonlyArrayNonEmpty(failed)) {
-		const tone = Array.some(failed, found => Option.isNone(found.note.retryAt)) ? 'error' : 'warning'
+	const states = pipe(
+		notes,
+		Array.filter(found => found.note.status === 'failed'),
+		Array.map(found => (Option.isSome(found.note.retryAt) ? STATUS.waiting : STATUS.failed))
+	)
+	if (Array.isReadonlyArrayNonEmpty(states)) {
+		const tone = Array.contains(states, STATUS.failed) ? 'error' : 'warning'
 		if (notes.length === 1) {
+			const only = notes[0].note
 			return AnswerCard(h, {
 				body,
-				detail: Option.getOrUndefined(reasonOf(failed[0].note)),
-				headline: `${titleOf(failed[0].note)} failed`,
+				detail: Array.join([titleOf(only), ...Option.toArray(reasonOf(only))], ' · '),
+				headline: states[0],
 				marks,
 				tone
 			})
 		}
+		const shown = options.total > notes.length ? `${notes.length} of ` : ''
 		return AnswerCard(h, {
 			body,
-			detail: countOf(options.total, 'note', 'notes'),
-			headline: `${failed.length} failed`,
+			detail: `${shown}${countOf(options.total, 'note', 'notes')}`,
+			headline: pipe(
+				[STATUS.failed, STATUS.waiting],
+				Array.map(word => ({count: Array.countBy(states, state => state === word), word})),
+				Array.filter(state => state.count > 0),
+				Array.map(state => `${state.count} ${String.toLowerCase(state.word)}`),
+				Array.join(', ')
+			),
 			marks,
 			tone
 		})

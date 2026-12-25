@@ -39,7 +39,6 @@ const app = (() => {
     '--mcp-mono': ['--font-mono'],
     '--mcp-radius': ['--border-radius-md']
   }
-  const hostFonts = document.getElementById('host-fonts')
   // The host's theme, colours, fonts and radius replace our defaults wherever given, and fall back to tokens.css wherever omitted. A change carries only what changed.
   function follow(context) {
     const root = document.documentElement.style
@@ -51,8 +50,6 @@ const app = (() => {
         if (value) root.setProperty(token, value)
         else root.removeProperty(token)
       }
-      const fonts = context.styles.css?.fonts ?? ''
-      if (hostFonts && fonts !== hostFonts.textContent) hostFonts.textContent = fonts
     }
     own = context?.toolInfo?.tool?.name ?? own
     if (own) named()
@@ -234,7 +231,6 @@ async function receive(result) {
     failed(error instanceof SyntaxError || error instanceof TypeError || !error?.message ? 'The tool returned an incomplete result.' : error.message)
   }
 }
-out.addEventListener('toggle', () => app.resize(false), true)
 out.addEventListener('click', event => {
   const link = event.target.closest('a[href]')
   if (!link || !/^https?:/.test(link.href)) return
@@ -249,13 +245,13 @@ export function viewPage(tool: string, title: string, styles: string) {
 <style>
 ${styles}
 ${MCP_STYLE}
-</style><style id="host-fonts"></style></head>
+</style></head>
 <body class="ui-mcp"><div id="problem" role="alert"></div><main id="out" aria-busy="true" tabindex="-1"></main>
 <script>const TOOL = '${tool}'
 ${BRIDGE}
 const out = document.getElementById('out'), problemBox = document.getElementById('problem')
 function failed(message) {
-  problemBox.textContent = message
+  problemBox.textContent = document.title + ': ' + message
   out.setAttribute('aria-busy', 'false')
   app.resize(false)
 }

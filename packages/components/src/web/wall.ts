@@ -50,7 +50,7 @@ import type {Health, Timeline, WallScreenOptions} from '#src/shared/wall.ts'
 // How high an hour's usual stands over one with nothing in it.
 const USUAL = 0.25
 // How many marks fit comfortably on one collapsed chat line without crowding a phone.
-const LINE_MARKS = 6
+export const LINE_MARKS = 6
 
 const icons: Record.ReadonlyRecord<string, string> = appMarks
 
@@ -100,7 +100,7 @@ function momentOf(at: DateTime.Utc, now: DateTime.Utc) {
 	return isSameDay(at, now) ? inZone(at, 'minute') : dayOf(at, now)
 }
 
-function standing(tile: Tile) {
+export function standing(tile: Tile) {
 	return `${tile.figure} ${tile.words}`
 }
 
@@ -477,25 +477,20 @@ export function WallCard<M>(
 	const body = plainRows(h, tiles)
 	const [lead, ...more] = Array.filter(tiles, tile => tile.health !== 'fine')
 	if (Predicate.isNotUndefined(lead)) {
-		const counts = pipe(
-			['broken', 'odd'] as const,
-			Array.map(health => ({count: Array.countBy(tiles, tile => tile.health === health), health})),
-			Array.filter(found => found.count > 0),
-			Array.map(found => `${found.count} ${found.health}`),
-			Array.join(', ')
-		)
 		return AnswerCard(h, {
 			body,
-			detail: Array.isReadonlyArrayEmpty(more) ? standing(lead) : counts,
+			detail: standing(lead),
 			headline: Array.isReadonlyArrayEmpty(more) ? lead.name : `${lead.name} +${more.length}`,
 			marks: lineMarks(h, [lead, ...more]),
 			tone: TONES[lead.health]
 		})
 	}
-	const allFine = options.count > 1 ? `All ${options.count} fine` : 'All fine'
+	if (Array.every(tiles, Struct.get('dimmed'))) {
+		return AnswerCard(h, {body, headline: noneOf(options.noun), marks: [Mark(h, appIcon(options.app))]})
+	}
 	return AnswerCard(h, {
 		body,
-		headline: Array.every(tiles, Struct.get('dimmed')) ? noneOf(options.noun) : allFine,
+		headline: options.count > 1 ? `All ${options.count} fine` : 'All fine',
 		marks: lineMarks(h, tiles)
 	})
 }

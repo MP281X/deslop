@@ -1,6 +1,5 @@
-import {Array, Number, Option, Struct, pipe} from 'effect'
+import {Array, Function, Number, Option, Struct, pipe} from 'effect'
 
-import type {Tone} from '@deslop/components/tokens'
 import {AnswerCard, AnswerRows, Told} from '@deslop/components/web/answer'
 import {Button, MoreMenu} from '@deslop/components/web/controls'
 import {Empty} from '@deslop/components/web/feedback'
@@ -176,49 +175,67 @@ export function linesPage(h: WebHost, screen: TripsScreen) {
 	})
 }
 
-// Only trouble has a colour in a chat, not that there is time.
-function troubleOf(tone: Option.Option<Tone>) {
-	return Option.filter(tone, found => found !== 'healthy')
-}
-
-// The answer to "when is my train" in a chat: one grey line with the time left, what the day lost, the time, the platform and where it goes; a tap opens every ride of its day in two lines.
+// The answer to "when is my train" in a chat: one grey line with the time left, what is wrong with the day, the time, the platform and where it goes; a tap opens every ride of its day in two lines.
 export function tripAnswer(h: WebHost, next: ReturnType<typeof nextRides>) {
 	return Option.match(next, {
 		onNone: () => AnswerCard(h, {headline: TRIPS_WORDS.noTrips.title, marks: [Mark(h, appIcon('trips'))]}),
 		onSome: found => {
 			const ride = found.ride
 			const onwards = Array.dropWhile(found.rides, each => each.id !== ride.id)
-			const lost = Array.some(
-				onwards,
-				each =>
-					Option.isSome(each.failed) || Option.exists(each.change, change => Option.contains(change.tone, 'error'))
-			)
 			// Where the day ends, unless a ride on the way there will not run or is not caught.
-			const destination = pipe(
+			const then = pipe(
 				Array.last(onwards),
-				Option.filter(last => last.id !== ride.id && !lost),
-				Option.map(last => last.to.name),
-				Option.getOrElse(() => ride.to.name)
-			)
-			const late = Option.isSome(ride.from.was) ? ' late' : ''
-			const leaves = `${Array.join([...Option.toArray(ride.date), ride.from.time], ' ')}${late}`
-			// What the day lost and what changed come before where it goes, so a phone still shows them.
-			const facts = [
-				...pipe(
-					found.rides,
-					Array.filter(each => each.id !== ride.id),
-					Array.flatMap(each =>
-						Option.toArray(
-							Option.map(each.failed, text => ({text: `${each.number} ${text}`, tone: Option.some('error' as const)}))
-						)
+				Option.filter(last => last.id !== ride.id),
+				Option.filter(() =>
+					Array.every(
+						onwards,
+						each =>
+							Option.isNone(each.failed) && !Option.exists(each.change, change => Option.contains(change.tone, 'error'))
 					)
 				),
-				{text: ride.aboard ? `at ${ride.to.time}` : leaves, tone: Option.none()},
-				...Array.take(ride.stand, 1),
+				Option.match({onNone: Function.constant(''), onSome: last => `, then ${last.to.name}`})
+			)
+			const [route, time, was] = ride.aboard
+				? [`to ${ride.to.name}${then}`, ride.to.time, ride.to.was]
+				: [`from ${ride.from.name} to ${ride.to.name}${then}`, ride.from.time, ride.from.was]
+			// Beside one that will not run, the ride the time counts to is named first.
+			const replaces = Array.some(found.rides, each => each !== ride && Option.isSome(each.failed))
+			const facts = [
 				...Array.flatMap(onwards, each =>
-					Array.filter(Option.toArray(each.change), change => Option.isSome(troubleOf(change.tone)))
+					Array.map(each.stand, part => (each === ride ? part : {...part, text: `${each.number} ${part.text}`}))
 				),
-				{text: `${ride.number}${ride.aboard ? '' : ` from ${ride.from.name}`} to ${destination}`, tone: Option.none()}
+				...Array.flatMap(found.rides, each => [
+					// The ride it opens on says so as its time left.
+					...pipe(
+						each.failed,
+						Option.filter(() => each !== ride),
+						Option.map(text => ({text: `${each.number} ${text}`, tone: Option.some('error' as const)})),
+						Option.toArray
+					),
+					...Option.toArray(each.change)
+				])
+			]
+			// The worst first, so a phone that cuts the line still shows it.
+			const told = [
+				...(replaces ? [{text: ride.number, tone: Option.none()}] : []),
+				...Array.filter(facts, fact => Option.contains(fact.tone, 'error')),
+				...Array.filter(facts, fact => Option.contains(fact.tone, 'warning')),
+				{
+					text: Array.join(
+						[
+							...Option.toArray(ride.aboard ? Option.none() : ride.date),
+							Array.join([...Option.toArray(was), time], ' → ')
+						],
+						' '
+					),
+					tone: Option.none()
+				},
+				...pipe(
+					ride.stand,
+					Array.take(1),
+					Array.filter(part => Option.isNone(part.tone))
+				),
+				{text: replaces ? route : `${ride.number} ${route}`, tone: Option.none()}
 			]
 			return AnswerCard(h, {
 				// Its number and times, then where to stand and sit, and at the end that it will not run or the time there is to change.
@@ -247,13 +264,14 @@ export function tripAnswer(h: WebHost, next: ReturnType<typeof nextRides>) {
 					})
 				),
 				detail: pipe(
-					facts,
-					Array.map(fact => Told(h, {...fact, tone: troubleOf(fact.tone)})),
+					told,
+					Array.map(fact => Told(h, fact)),
 					Array.intersperse(' · ')
 				),
 				headline: found.left.spoken,
 				marks: [Mark(h, appIcon('trips'))],
-				tone: Option.getOrUndefined(troubleOf(found.left.tone))
+				// Only trouble has a colour in a chat, not that there is time.
+				tone: Option.getOrUndefined(Option.filter(found.left.tone, tone => tone !== 'healthy'))
 			})
 		}
 	})
