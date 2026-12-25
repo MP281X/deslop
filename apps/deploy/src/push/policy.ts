@@ -117,6 +117,8 @@ function gigabytes(bytes: number) {
 export function deployNotices(state: {
 	readonly crashes: ReturnType<typeof crashesOf>
 	readonly disk: ReturnType<typeof diskOutlook>
+	// False until the disks were read once since Deploy started.
+	readonly disksRead: boolean
 	readonly ram: ReturnType<typeof ramShortage>
 }) {
 	return [
@@ -161,18 +163,24 @@ export function deployNotices(state: {
 				})
 			)
 		),
-		...Option.toArray(
-			Option.map(state.disk, disk =>
+		...pipe(
+			state.disk,
+			Option.map(disk => `${fullIn(disk.left)} · ${percentOf(disk.share)} used · grew ${gigabytes(disk.grew)} today`),
+			// Disks nobody has read yet open no alert, and leave one that stands as it is.
+			Option.orElse(() => (state.disksRead ? Option.none() : Option.some(''))),
+			Option.map(body =>
 				Notice.make({
-					body: `${fullIn(disk.left)} · ${percentOf(disk.share)} used · grew ${gigabytes(disk.grew)} today`,
+					body,
 					id: NoticeId.make('machine:disk'),
 					path: Option.some(Tile.address(MACHINE)),
 					reopen: Option.some(Duration.days(1)),
+					replaces: !state.disksRead,
 					thread: 'machine',
 					// The hours left count down in the body, which never sounds again.
 					title: 'Disk filling up'
 				})
-			)
+			),
+			Option.toArray
 		)
 	]
 }
