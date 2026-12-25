@@ -103,7 +103,7 @@ export function deviceTiles(
 					hours: [],
 					id: BROWSERS,
 					kind: Option.some('browsers'),
-					mark: Option.some(TileMark.cases.Symbol.make({symbol: 'laptopcomputer.and.iphone'})),
+					mark: Option.some(TileMark.cases.Symbol.make({symbol: 'laptopcomputer'})),
 					name: 'Browsers',
 					words: nounOf(rows.length, 'browser', 'browsers')
 				}),

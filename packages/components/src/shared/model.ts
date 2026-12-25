@@ -78,7 +78,6 @@ export const SymbolName = Schema.Literals([
 	'iphone',
 	'key',
 	'laptopcomputer',
-	'laptopcomputer.and.iphone',
 	'link',
 	'location',
 	'lock',

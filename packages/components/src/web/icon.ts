@@ -23,7 +23,6 @@ import cubeSvg from '@phosphor-icons/core/regular/cube.svg'
 import cursorSvg from '@phosphor-icons/core/regular/cursor.svg'
 import desktopSvg from '@phosphor-icons/core/regular/desktop.svg'
 import deviceMobileSvg from '@phosphor-icons/core/regular/device-mobile.svg'
-import devicesSvg from '@phosphor-icons/core/regular/devices.svg'
 import dotsThreeSvg from '@phosphor-icons/core/regular/dots-three.svg'
 import envelopeSvg from '@phosphor-icons/core/regular/envelope.svg'
 import exportSvg from '@phosphor-icons/core/regular/export.svg'
@@ -94,7 +93,6 @@ const images = {
 	iphone: embedded(deviceMobileSvg),
 	key: embedded(keySvg),
 	laptopcomputer: embedded(laptopSvg),
-	'laptopcomputer.and.iphone': embedded(devicesSvg),
 	link: embedded(linkSvg),
 	location: embedded(navigationArrowSvg),
 	lock: embedded(lockSvg),
