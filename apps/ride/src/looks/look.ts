@@ -323,22 +323,29 @@ export class Look {
 		}
 	}
 
+	private isHoleOpen() {
+		return (this.assets.hole[3] ?? 0) > 0.02
+	}
+
 	private drawStaticCourt() {
 		this.stage.gl.enable(this.stage.gl.CULL_FACE)
 		this.stage.gl.cullFace(this.stage.gl.BACK)
-		this.stage.gl.colorMask(false, false, false, false)
-		this.assets.depthSolid.use()
-		this.assets.depthSolid.uMat4('uViewProj', this.assets.viewProj)
-		this.court.solid.draw()
-
-		this.stage.gl.colorMask(true, true, true, true)
-		this.stage.gl.depthFunc(this.stage.gl.EQUAL)
-		this.stage.gl.depthMask(false)
+		// The depth drawn first knows no hole, so with a hole open the stone is drawn alone.
+		if (!this.isHoleOpen()) {
+			this.stage.gl.colorMask(false, false, false, false)
+			this.assets.depthSolid.use()
+			this.assets.depthSolid.uMat4('uViewProj', this.assets.viewProj)
+			this.court.solid.draw()
+			this.stage.gl.colorMask(true, true, true, true)
+			this.stage.gl.depthFunc(this.stage.gl.EQUAL)
+			this.stage.gl.depthMask(false)
+		}
 		this.stage.gl.disable(this.stage.gl.CULL_FACE)
-		this.assets.stone.use()
-		this.assets.bindCommon(this.assets.stone, this.stage)
-		this.assets.stone.uTex('uBrush', 6, this.assets.brush)
-		this.assets.stone.uTex('uPal', 7, this.assets.palette)
+		const stone = this.isHoleOpen() ? this.assets.stoneTorn : this.assets.stone
+		stone.use()
+		this.assets.bindCommon(stone, this.stage)
+		stone.uTex('uBrush', 6, this.assets.brush)
+		stone.uTex('uPal', 7, this.assets.palette)
 		this.court.solid.draw()
 	}
 
@@ -361,8 +368,9 @@ export class Look {
 
 		this.stage.gl.enable(this.stage.gl.BLEND)
 		this.stage.gl.blendFunc(this.stage.gl.SRC_ALPHA, this.stage.gl.ONE_MINUS_SRC_ALPHA)
-		this.assets.stroke.use()
-		this.assets.bindCommon(this.assets.stroke, this.stage)
+		const stroke = this.isHoleOpen() ? this.assets.strokeTorn : this.assets.stroke
+		stroke.use()
+		this.assets.bindCommon(stroke, this.stage)
 		this.court.lines.draw()
 
 		this.assets.strokeTorn.use()

@@ -11,6 +11,7 @@ import {holdZoom} from './zoom.ts'
 
 import {Look} from '#looks/look.ts'
 import {K} from '#looks/parts.ts'
+import {HALF} from '#places/place.ts'
 import type {Stub} from '#places/place.ts'
 import {Cast, drawWeapon} from '#rig/cast.ts'
 import type {FigureAssets} from '#rig/figures.ts'
@@ -599,6 +600,8 @@ export class Play {
 			this.lastFrame = now
 			const began = performance.now()
 			const clamped = clamp(dt, 0.0005, 0.05)
+			// Before drawing: a new size wipes the picture.
+			if (Math.abs(this.desiredDpr() - this.lastScale) > 0.08) this.resize()
 			this.step(clamped)
 			this.draw(clamped)
 			const scriptMs = performance.now() - began
@@ -606,7 +609,6 @@ export class Play {
 				this.openedAt = performance.now()
 				this.body.classList.add('on')
 			}
-			if (Math.abs(this.desiredDpr() - this.lastScale) > 0.08) this.resize()
 			Option.map(this.pulse.beat(dt * 1000, scriptMs, this.room.world.people.length, this.openedAt), feeling => {
 				this.room.feel(feeling)
 			})
@@ -1286,6 +1288,14 @@ export class Play {
 		}
 	}
 
+	private isStoneAt(x: number, y: number, z: number) {
+		if (Math.abs(x) < HALF && Math.abs(z) < HALF) return this.groundAt(x, z) > y
+		return Array.some(
+			this.room.world.sim.o.place.site,
+			p => p.use === 'rail' && Math.abs(x - p.x) < p.w && Math.abs(y - p.y) < p.h && Math.abs(z - p.z) < p.d
+		)
+	}
+
 	private isCameraOccluded() {
 		if (Option.isSome(this.viewOverride)) return false
 		const me = this.room.world.sim.me
@@ -1294,7 +1304,7 @@ export class Play {
 				const f = i / 20
 				const x = lerp(me.x, this.cam.x, f)
 				const z = lerp(me.z, this.cam.z, f)
-				return Math.abs(x) < 15 && Math.abs(z) < 15 && this.groundAt(x, z) > lerp(me.y + heightOffset, this.cam.y, f)
+				return this.isStoneAt(x, lerp(me.y + heightOffset, this.cam.y, f), z)
 			})
 		)
 	}
