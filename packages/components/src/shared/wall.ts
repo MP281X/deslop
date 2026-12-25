@@ -7,6 +7,7 @@ import {
 	HashSet,
 	Number,
 	Option,
+	Order,
 	Record,
 	Schema,
 	String,
@@ -481,7 +482,14 @@ function columnsOf(count: number, options: Stand) {
 	if (options.health === 'broken') {
 		return {columns: 4, lead: {across: 3, down: Number.clamp(Number.decrement(count), {maximum: 3, minimum: 1})}}
 	}
-	if (options.wide) return {columns: Number.min(count, 4), lead: ONE}
+	if (options.wide) {
+		// Of the columns an open Duo has room for, those that leave the last tile the least to fill.
+		const evenest = Array.min(
+			[4, 5, 3],
+			Order.mapInput(Order.Number, (columns: number) => Math.ceil(count / columns) * columns - count)
+		)
+		return {columns: count > 4 ? evenest : count, lead: ONE}
+	}
 	return {columns: count > 8 ? 3 : 2, lead: ONE}
 }
 

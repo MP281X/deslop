@@ -38,9 +38,12 @@ public struct HingeStage<Stage: View, Rest: View, Regular: View>: View {
   @ViewBuilder let stage: () -> Stage
   @ViewBuilder let rest: () -> Rest
   @ViewBuilder let regular: () -> Regular
+  // Where a page that may stand beside the screen is divided, as it could not tell itself.
+  private let given: Crease??
   @Environment(\.horizontalSizeClass) private var width
 
   public init(
+    at crease: Crease?? = nil,
     @ViewBuilder stage: @escaping () -> Stage,
     @ViewBuilder rest: @escaping () -> Rest,
     @ViewBuilder regular: @escaping () -> Regular
@@ -48,11 +51,12 @@ public struct HingeStage<Stage: View, Rest: View, Regular: View>: View {
     self.stage = stage
     self.rest = rest
     self.regular = regular
+    given = crease
   }
 
   public var body: some View {
     GeometryReader { room in
-      if let crease = Crease.horizontal(in: room, open: width == .regular) {
+      if let crease = given ?? Crease.horizontal(in: room, open: width == .regular) {
         VStack(spacing: 0) {
           stage()
             .frame(width: room.size.width, height: crease.top)
@@ -88,7 +92,9 @@ public final class HingeMotion {
   private static let deadband: Double = 0.5
 
   @ObservationIgnored private var lastDegrees: Double?
-  @ObservationIgnored private weak var watched: UIWindow?
+  @ObservationIgnored private(set) weak var watched: UIWindow?
+  // Told every degree, wherever the hinge stands.
+  @ObservationIgnored var turned: ((Double) -> Void)?
   @ObservationIgnored private var interaction: UIHingeInteraction?
 
   // The key window hears the hinge under pushed pages and full-screen covers too.
@@ -112,11 +118,12 @@ public final class HingeMotion {
   }
 
   private func update(_ hinge: UIHinge?) {
-    guard let hinge, hinge.status == .partiallyOpen else {
+    let degrees = hinge.map { $0.angle * 180 / .pi }
+    if let degrees { turned?(degrees) }
+    guard let degrees, hinge?.status == .partiallyOpen else {
       lastDegrees = nil
       return stand(1)
     }
-    let degrees = hinge.angle * 180 / .pi
     let open = min(max(CGFloat((degrees - Self.start) / (Self.end - Self.start)), 0), 1)
     if open > 0, open < 1, let last = lastDegrees, abs(degrees - last) < Self.deadband { return }
     lastDegrees = degrees

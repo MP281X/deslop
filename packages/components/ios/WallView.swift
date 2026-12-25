@@ -274,6 +274,8 @@ struct WallView: ExpoSwiftUI.View {
         .padding(12)
         .transition(.opacity)
         .hingeSlide(active: wide)
+        // Over the hours that leave.
+        .zIndex(1)
       }
     }
   }
@@ -875,7 +877,8 @@ private struct WidePaste: UIViewRepresentable {
 // An opened tile's question and failure. In the sheet they stand on the cards, as further out they would take the sheet down; in place they stand on the whole page, as a fold moves the cards to another half and closes what stands on them. Once for all cards, for the one that asked.
 private struct TileAlerts: ViewModifier {
   let tile: WallTile?
-  let props: WallProps
+  // Watched, or a failure that comes while nothing else changes is never shown.
+  @ObservedObject var props: WallProps
   @Binding var asking: String?
   let shows: Bool
 
@@ -1005,7 +1008,8 @@ private struct PagerScroll: View {
       }
     }
     .onAppear { anchor(current.id) }
-    .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { _, width in
+    // Once the cards have their new width, else the last one would stop short of its place.
+    .onScrollGeometryChange(for: CGFloat.self) { $0.contentSize.width } action: { _, width in
       if width > 0, !swiping { anchor(current.id) }
     }
     .onChange(of: current.id) { _, now in

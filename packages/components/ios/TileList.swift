@@ -143,6 +143,7 @@ struct TileListView: ExpoSwiftUI.View {
   @State private var base: CGFloat = 0
   @Environment(\.pagePose) private var pose
   @Environment(\.pageReturns) private var returns
+  @Environment(\.tileShown) private var shown
   @Environment(\.colorScheme) private var scheme
 
   init(props: TileListProps) {
@@ -163,7 +164,7 @@ struct TileListView: ExpoSwiftUI.View {
     if begins { reading.begin() }
     let after = grid(of: next, in: nextShape)
     reading.place = reading.place.flatMap { place in
-      if !begins, !tabletop, let grid, let after { grid.held(place, to: next, in: after) } else { kept(place, in: next) }
+      if !begins, !stands(place), let grid, let after { grid.held(place, to: listed(next), in: after) } else { kept(place, in: next) }
     }
     // The others close up where the person deleted one.
     let deleted = !begins && tiles.contains { tile in tile.pending == true && !next.contains { $0.id == tile.id } }
@@ -185,6 +186,7 @@ struct TileListView: ExpoSwiftUI.View {
   private func kept(_ place: TileGrid.Place, in tiles: [TileContent]) -> TileGrid.Place {
     tabletop && place.id == tiles.first?.id ? place : place.kept(in: listed(tiles))
   }
+  private func stands(_ place: TileGrid.Place) -> Bool { tabletop && place.id == tiles.first?.id }
   private func top(_ grid: TileGrid) -> CGFloat {
     reading.place.map { tabletop && $0.id == tiles.first?.id ? 0 : grid.top($0) } ?? 0
   }
@@ -215,6 +217,17 @@ struct TileListView: ExpoSwiftUI.View {
     base = top
     step = Int(top / Self.stride)
     if reading.place == nil { position.scrollTo(edge: .top) } else { position.scrollTo(y: top) }
+  }
+
+  // Brings the tile of the item shown over the list into sight.
+  private func reveal() {
+    guard let grid, let at = listed(tiles).firstIndex(where: { $0.id == shown }), at < grid.frames.count else { return }
+    let tile = grid.frames[at]
+    let screen = (pose?.height ?? 0) / (tabletop ? 2 : 1)
+    let from = min(top(grid), max(grid.height - screen, 0))
+    guard tile.maxY < from || tile.minY > from + screen else { return }
+    reading.place = grid.place(max(tile.minY - 20, 0), in: listed(tiles))
+    hold()
   }
 
   private struct Drawn: Identifiable {
@@ -294,6 +307,7 @@ struct TileListView: ExpoSwiftUI.View {
       reading.phase = .idle
       reading.place = reading.place.map { kept($0, in: tiles) }
       hold()
+      reveal()
       if reading.late { take() }
     }
     .onScrollPhaseChange { before, phase in
@@ -317,8 +331,10 @@ struct TileListView: ExpoSwiftUI.View {
       if reading.held { return }
       reading.phase = .idle
       hold()
+      reveal()
       if reading.late { take() }
     }
+    .onChange(of: shown, reveal)
     .onChange(of: returns) {
       reading.place = nil
       // From far down it glides over the first lines alone, or it would rush past tiles whose pictures are not there yet.
@@ -384,6 +400,8 @@ private struct ActButtons: View {
 extension EnvironmentValues {
   // Where the page around a list opens an item out of its tile, by the item's id.
   @Entry public var tileZoom: Namespace.ID? = nil
+  // The item it shows, whose tile the list keeps in sight for the way back.
+  @Entry public var tileShown = ""
 }
 
 private struct TileView: View, Equatable {

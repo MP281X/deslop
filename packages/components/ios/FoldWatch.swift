@@ -1,12 +1,10 @@
 import QuartzCore
 import UIKit
 
-// How a fold went, told once the hinge rested half a second: when, its frames, how many came later than they were due, and the longest wait for one. It watches the window, so any page is seen. Nothing runs between folds, and a hinge that moved without taking the app to the other screen says nothing.
+// How a fold went, told once the hinge rested half a second: when, its frames, how many came later than they were due, and the longest wait for one. Nothing runs between folds, and a hinge that moved without taking the app to the other screen says nothing.
 @MainActor
 final class FoldWatch: NSObject {
   private let tell: ([String: Any]) -> Void
-  private let window: UIWindow
-  private var hinge: UIHingeInteraction?
   private var link: CADisplayLink?
   // The hinge's angle in degrees when it last moved, or rested before that.
   private var angle: Double?
@@ -21,19 +19,15 @@ final class FoldWatch: NSObject {
   private var longest: CFTimeInterval = 0
   private var open = false
 
-  init(_ window: UIWindow, tell: @escaping ([String: Any]) -> Void) {
-    (self.window, self.tell) = (window, tell)
+  init(tell: @escaping ([String: Any]) -> Void) {
+    self.tell = tell
     super.init()
-    let hinge = UIHingeInteraction { [weak self] _, update in
-      if let hinge = update.hinge { self?.turned(hinge.angle * 180 / .pi) }
-    }
-    window.addInteraction(hinge)
-    self.hinge = hinge
+    HingeMotion.shared.turned = { [weak self] in self?.turned($0) }
   }
 
   func end() {
     stop()
-    if let hinge { window.removeInteraction(hinge) }
+    HingeMotion.shared.turned = nil
   }
 
   // Away from the app no frame is drawn, so none is missed, and the hinge may move unheard.
@@ -43,7 +37,7 @@ final class FoldWatch: NSObject {
     link = nil
   }
 
-  private var isOpen: Bool { window.traitCollection.horizontalSizeClass == .regular }
+  private var isOpen: Bool { HingeMotion.shared.watched?.traitCollection.horizontalSizeClass == .regular }
 
   private func turned(_ now: Double) {
     guard UIApplication.shared.applicationState != .background else { return }

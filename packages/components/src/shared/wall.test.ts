@@ -52,6 +52,25 @@ it('stands fine tiles evenly across a wide wall, also one that holds none yet', 
 	}
 })
 
+it('stands more fine tiles on an open Duo in as even rows as it has room for', () => {
+	assert.deepStrictEqual(
+		Array.map([5, 6, 7, 8, 9, 10, 11, 12], count => {
+			const plan = planOf(count, {health: 'fine', opened: false, wide: true})
+			return [plan.columns, plan.last]
+		}),
+		[
+			[5, 1],
+			[3, 1],
+			[4, 2],
+			[4, 1],
+			[3, 1],
+			[5, 1],
+			[4, 2],
+			[4, 1]
+		]
+	)
+})
+
 it('keeps a broken tile no taller than the tiles beside it', () => {
 	assert.strictEqual(planOf(3, {health: 'broken', opened: false, wide: false}).lead.down, 2)
 	assert.strictEqual(planOf(12, {health: 'broken', opened: false, wide: false}).lead.down, 3)

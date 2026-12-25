@@ -78,6 +78,7 @@ struct TileGrid: Equatable {
 
   // The same view among other tiles. Pictures in their own shapes stand from the foot up, so each older than a change keeps its distance to there. A manga page stays where it is: reading a chapter moves it to the top, and the page must not follow.
   func held(_ place: Place, to next: [TileContent], in after: TileGrid) -> Place? {
+    guard !next.isEmpty else { return place }
     if !panels.isEmpty {
       // Never found anew from where the page is, as each time could settle on a panel a little higher.
       let at = min(place.at, next.count - 1)

@@ -372,8 +372,8 @@ private struct LinesPage: View {
         .contentMargins(.bottom, foot, for: .scrollContent)
         .refreshable { await reload() }
         .overlay(alignment: .bottomTrailing) {
-          if let open = page.opened?.open, !open.shows, !open.bare {
-            BoardButton(open: open, zoom: zoom, board: actions.board).offset(thumb(bounds)).padding(.bottom, 12)
+          if let ride = page.opened, let open = ride.open, !open.shows, !open.bare {
+            BoardButton(ride: ride, open: open, away: false, zoom: zoom, board: actions.board).offset(thumb(bounds)).padding(.bottom, 12)
           }
         }
     }
@@ -390,7 +390,7 @@ private struct LinesPage: View {
       let least: CGFloat = (here + beside.joined()).contains { $0.rides.count > 1 } ? 400 : 250
       let columns = type.isAccessibilitySize ? 2 : max(2, Int(size.width / least))
       // As wide while its ticket is read as after, whether it holds a code or not. Open upright no strip stands at the side, so the button under the thumb has a margin of its own.
-      let width = codes || apart && open?.bare == false ? min(size.width * 0.58, 620)
+      let width = codes || pose.wide && open?.bare == false ? min(size.width * 0.58, 620)
         : apart ? (open == nil ? 0 : size.width / CGFloat(columns))
         : pose.wide ? size.width : min(size.width - (pose.open ? 84 : 0), 620)
       let foot = 96 + SharedTray.over(bookings.shares.count, row: row, pose: pose)
@@ -443,8 +443,8 @@ private struct LinesPage: View {
       .onAppear { settle(here, beside) }
       .onChange(of: "\(size.width) \(width) \(here.first?.id ?? "")") { settle(here, beside) }
       .overlay(alignment: .bottomTrailing) {
-        if !codes, let open, !open.bare {
-          BoardButton(open: open, zoom: zoom, board: actions.board).offset(thumb(bounds)).padding(.bottom, 12)
+        if !codes, let ride = page.opened, let open, !open.bare {
+          BoardButton(ride: ride, open: open, away: !seen.isEmpty && !seen.contains(ride.id), zoom: zoom, board: actions.board).offset(thumb(bounds)).padding(.bottom, 12)
         }
       }
       // Days that change sides do it at once: while they grow, the way to one of them leads nowhere.
@@ -509,10 +509,19 @@ private struct LinesPage: View {
 
   private func held(_ date: some View, _ holds: Bool) -> some View {
     date
-      .background { if holds { Self.ground.padding(.top, -40) } }
       .visualEffect { drawn, place in
         let above = -place.frame(in: .scrollView(axis: .vertical)).minY
         return drawn.offset(y: holds ? max(0, above) : 0)
+      }
+      // From the gap over its day down to where it stands now, or what passed under it would show again above it.
+      .background {
+        if holds {
+          Self.ground.visualEffect { drawn, place in
+            let above = -place.frame(in: .scrollView(axis: .vertical)).minY - 40
+            return drawn.scaleEffect(y: 1 + max(0, above) / place.size.height, anchor: .top)
+          }
+          .padding(.top, -40)
+        }
       }
   }
 
@@ -573,7 +582,10 @@ private struct LinesPage: View {
 private struct BoardButton: View {
   static let size: CGFloat = 64
 
+  let ride: LineRide
   let open: LineRide.Open
+  // Out of sight, where its number says whose this is.
+  let away: Bool
   let zoom: Namespace.ID
   let board: () -> Void
 
@@ -581,8 +593,12 @@ private struct BoardButton: View {
     Button(action: board) {
       VStack(spacing: 2) {
         Image(systemName: open.opens == nil ? "qrcode" : "ticket").font(.system(size: 22, weight: .semibold))
-        Text(open.opens == nil ? "Code" : "Ticket").font(.system(size: 11, weight: .semibold))
+        let words = away ? ride.number : open.opens == nil ? "Code" : "Ticket"
+        Text(words).font(.system(size: 11, weight: .semibold)).lineLimit(1).minimumScaleFactor(0.6)
+          .frame(maxWidth: BoardButton.size - 12)
+          .id(words).transition(.opacity)
       }
+      .animation(Motion.swap, value: away)
       .opacity(open.reading ? 0 : 1)
       .overlay { if open.reading { ProgressView() } }
       .accessibilityHidden(true)
@@ -592,7 +608,7 @@ private struct BoardButton: View {
     .buttonStyle(.plain)
     .disabled(open.reading)
     .glassEffect(.regular.interactive(), in: .circle)
-    .accessibilityLabel(open.reading ? "Reading ticket" : open.opens?.label ?? "Code")
+    .accessibilityLabel("\(open.reading ? "Reading ticket" : open.opens?.label ?? "Code"), \(ride.number)")
     .accessibilityShowsLargeContentViewer()
     .matchedTransitionSource(id: "codes", in: zoom)
   }

@@ -24,6 +24,8 @@ struct OpenedSave: Decodable, Equatable, Identifiable {
   // Each by its key, and which of them is the tile's own.
   let pictures: [String]
   let opens: Int
+  // Width over height of that one.
+  var shape: Double?
   // The post itself.
   var link: String?
   // Why it is stuck, and whether trying again is up to the person.
@@ -40,8 +42,14 @@ final class SavesProps: UIBaseViewProps {
   @Field var accent = ""
   // The save opened, as JSON, or nothing.
   @Field var opened = ""
+  // Every save on the wall by its id, and those about the opened one, as JSON.
+  @Field var order = ""
+  @Field var near = ""
+  // Why a write failed, while a save is open.
+  @Field var failure = ""
   var onAct = EventDispatcher()
   var onChoose = EventDispatcher()
+  var onDismiss = EventDispatcher()
 }
 
 // Whether the wall is moving, asked by each picture as it comes on screen; nothing is drawn from it.
@@ -54,33 +62,72 @@ private final class Motion {
 struct SavesView: ExpoSwiftUI.View {
   @ObservedObject var props: SavesProps
   @Namespace private var zoom
-  @State private var opened: OpenedSave?
+  // The save shown, and those the pages about it stand for.
+  @State private var opened = ""
+  @State private var saves: [String: OpenedSave] = [:]
+  // Those turned to, until the app says each back, so that a late answer never turns a page.
+  @State private var asked: [String] = []
   @State private var motion = Motion()
 
   init(props: SavesProps) {
     self.props = props
   }
 
-  private var shown: Binding<OpenedSave?> {
-    Binding(get: { opened }, set: { if $0 == nil { close() } })
+  // One cover for whichever save it shows.
+  private struct Cover: Identifiable { let id = 0 }
+
+  private var cover: Binding<Cover?> {
+    Binding(get: { opened.isEmpty ? nil : Cover() }, set: { if $0 == nil { close() } })
+  }
+
+  private struct Feed: Equatable {
+    let opened: String
+    let near: String
   }
 
   var body: some View {
     Children()
       .environment(\.tileZoom, zoom)
+      .environment(\.tileShown, opened)
       .onScrollPhaseChange { motion.scrolls = $1.isScrolling }
       .environment(\.pictureData) { [motion] in try await Thumbnails.data($0, rest: motion.scrolls ? .milliseconds(120) : .zero) }
-      .fullScreenCover(item: shown) { save in
-        PhotoViewer(save: save, accent: Color(token: props.accent) ?? .white, zoom: zoom, act: { props.onAct(["act": $0, "id": save.id]) }, close: close)
-          .reopens()
+      .fullScreenCover(item: cover) { _ in
+        SavePager(
+          shown: opened, order: [String](prop: props.order) ?? [], saves: saves, accent: Color(token: props.accent) ?? .white, zoom: zoom,
+          turn: turn, act: { props.onAct(["act": $0, "id": $1]) }, close: close
+        )
+        .alert(props.failure, isPresented: Binding(get: { !props.failure.isEmpty }, set: { if !$0 { props.onDismiss([:]) } })) {
+          Button("OK") {}
+        }
+        .reopens()
       }
-      .onChange(of: props.opened, initial: true) {
-        withTransaction(.seen()) { opened = OpenedSave(prop: props.opened) }
+      // An app that never said one back would have a link to it taken for the answer.
+      .task(id: asked) {
+        try? await Task.sleep(for: .seconds(1))
+        if !Task.isCancelled { asked = [] }
       }
+      .onChange(of: Feed(opened: props.opened, near: props.near), initial: true) { before, now in take(before, now) }
   }
 
-  private func close() {
-    opened = nil
-    props.onChoose(["selection": [String]()])
+  private func take(_ before: Feed, _ now: Feed) {
+    let save = OpenedSave(prop: now.opened)
+    for one in ([OpenedSave](prop: now.near) ?? []) + [save].compactMap(\.self) { saves[one.id] = one }
+    let id = save?.id ?? ""
+    // Said again, only what it holds is new.
+    guard before == now || id != OpenedSave(prop: before.opened)?.id ?? "" else { return }
+    if let at = asked.firstIndex(of: id) {
+      asked.removeSubrange(...at)
+    } else {
+      asked = []
+      withTransaction(.seen()) { opened = id }
+    }
   }
+
+  private func turn(_ id: String) {
+    asked.append(id)
+    opened = id
+    props.onChoose(["selection": id.isEmpty ? [] : [id]])
+  }
+
+  private func close() { turn("") }
 }
