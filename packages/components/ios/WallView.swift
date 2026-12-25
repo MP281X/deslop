@@ -229,9 +229,7 @@ struct WallView: ExpoSwiftUI.View {
       } else {
         Button {
           // It only takes another identity, so nothing may show.
-          var unseen = Transaction()
-          unseen.disablesAnimations = true
-          withTransaction(unseen) { tapped = tile.id }
+          withTransaction(.still) { tapped = tile.id }
           props.onChoose(["selection": [tile.id]])
         } label: { TileFace(tile: tile, leads: leads && beside.isEmpty) }
           .buttonStyle(TilePress())
