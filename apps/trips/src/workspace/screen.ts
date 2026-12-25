@@ -3,13 +3,13 @@ import {Array, Cause, DateTime, Duration, Equal, Number, Option, Schema, Struct,
 import {AsyncResult} from 'effect/reactivity'
 import {Command, Component, Router, UiSchema} from 'effect/ui'
 
+import {isLive} from '@deslop/runtime/client/live-stream'
+import {AccountRead} from '@deslop/runtime/client/shell'
 import {isSavedRead} from '@deslop/runtime/client/snapshot'
 import {NOWHERE, leadsNowhere} from '@deslop/runtime/client/workspace'
-import {AuthError} from '@deslop/runtime/shared/auth'
-import {Account} from '@deslop/runtime/shared/schema'
 import {DateTimeUtcFromFiniteMillis} from '@deslop/runtime/shared/time'
 
-import {Delete, RidesReadFailure, OpenDocument, Reload, WriteCause, writeProblem} from '#reads.ts'
+import {Delete, RidesReadFailure, OpenDocument, WriteCause, writeProblem} from '#reads.ts'
 
 import {TripsRoute, dayRoute, hasRide, home, navigateTo, past, targetOf, ticketLinkOf} from '#itinerary/contract.ts'
 import {dayOf, itinerary, nextRide, travelled} from '#itinerary/screen.ts'
@@ -20,7 +20,8 @@ import {placeAndDay} from '#rides/shared.ts'
 // Away for longer than this, the next ride is wanted again, not the one last looked at.
 const GLANCED = Duration.minutes(10)
 
-export const AccountRead = AsyncResult.Schema({error: AuthError, success: Account})
+// How long after coming back the board's answer may still choose the ride that stands open.
+const RETURNING = Duration.seconds(5)
 
 type BoardRead = typeof BoardRead.Type
 export const BoardRead = AsyncResult.Schema({error: RidesReadFailure, success: Board})
@@ -68,8 +69,8 @@ export const Model = Schema.Struct({
 	left: Schema.OptionFromUndefinedOr(DateTimeUtcFromFiniteMillis),
 	// Whether the latest attempt to reach the server got an answer.
 	reachable: Schema.Boolean,
-	// The person is back and the board has not answered since.
-	returned: Schema.Boolean,
+	// When the person came back, until the board answers.
+	returned: Schema.OptionFromUndefinedOr(DateTimeUtcFromFiniteMillis),
 	route: TripsRoute,
 	// The tickets this device holds, so trips show which open with no connection.
 	savedDocuments: Schema.Array(DocumentId),
@@ -170,7 +171,12 @@ function backTo($: Component.Step<Model, Message, never>, page: TripsRoute) {
 
 // When the board last answered. A live board waits for its next change all the time, so only a new moment tells a new answer.
 function answeredAt(board: Model['board']) {
-	return pipe(board, Option.liftPredicate(AsyncResult.isSuccess), Option.map(Struct.get('timestamp')))
+	return pipe(
+		board,
+		Option.liftPredicate(AsyncResult.isSuccess),
+		Option.filter(isLive),
+		Option.map(Struct.get('timestamp'))
+	)
 }
 
 function newlyAnswered(before: Model, after: Model) {
@@ -207,7 +213,12 @@ function withBoard($: Step, board: BoardRead) {
 		),
 		board
 	})
-	const answered = next.model.returned && newlyAnswered($.model, next.model)
+	// A connection that lived on has no answer to give, and what changes later moves nothing under the finger.
+	const answered =
+		newlyAnswered($.model, next.model) &&
+		Option.exists(next.model.returned, at =>
+			pipe(at, DateTime.addDuration(RETURNING), DateTime.isGreaterThan(DateTime.nowUnsafe()))
+		)
 	const same = Option.exists(
 		Option.all({after: shownRides(next.model), before: shownRides($.model)}),
 		found =>
@@ -217,7 +228,7 @@ function withBoard($: Step, board: BoardRead) {
 	if (same && live && !answered) return next
 	const settled = next.evolve({
 		...holding(next.model, heldRide(next.model, $.props)),
-		returned: next.model.returned && !answered
+		returned: Option.filter(next.model.returned, () => !answered)
 	})
 	// The first rides simply stand there, and so do the same ones.
 	return Option.isNone(shownRides($.model)) || (same && Equal.equals(settled.model.held, $.model.held))
@@ -341,15 +352,14 @@ export const update = {
 		const now = DateTime.nowUnsafe()
 		const step = $.evolve({woke: Option.some(now)})
 		if (!message.foreground) return step
-		const asked = step.run(Command.asNoop(Reload.make({})))
 		return Option.match($.model.left, {
 			// Control Centre or a call came over the screen: nobody left it.
-			onNone: () => asked,
+			onNone: () => step,
 			onSome: left => {
-				const settled = asked.evolve({
-					...holding(asked.model, heldRide(asked.model, $.props)),
+				const settled = step.evolve({
+					...holding(step.model, heldRide(step.model, $.props)),
 					left: Option.none(),
-					returned: true
+					returned: Option.some(now)
 				})
 				const back = Equal.equals(settled.model.held, $.model.held) ? settled : settled.viewTransition(['design-page'])
 				// The Live Activity's link may be what brought them back.

@@ -126,6 +126,7 @@ export class World extends Game {
 		if (seat !== this.mine) {
 			if (isBack) {
 				seat.rider.copy(this.mine.rider)
+				seat.forget()
 				seat.drive.isThumb = this.mine.drive.isThumb
 			}
 			seat.rode = this.mine.rode
@@ -191,6 +192,7 @@ export class World extends Game {
 	private place(friend: Figure, mark: Mark, ago: number) {
 		const isNew = friend.isLost()
 		const drawn = friend.rider.spot()
+		if (isNew) friend.forget()
 		friend.take(mark)
 		this.catchUp(friend, ago)
 		friend.settle(isNew ? friend.rider.spot() : drawn)

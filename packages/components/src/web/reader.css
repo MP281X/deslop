@@ -102,6 +102,11 @@ html:active-view-transition-type(design-detail-in):has(.ui-reader) {
 	outline: none;
 }
 
+/* A click may leave the focus on what scrolls, which draws no ring either. */
+.ui-strip:focus-visible {
+	outline: none;
+}
+
 /* The strip scrolls right to left and snaps, a slot to a page or spread. */
 .ui-strip {
 	display: flex;

@@ -14,10 +14,12 @@ it.effect(
 	'a Keychain that cannot be written keeps the session, and a sign-out it and Gateway both refuse never claims to have worked',
 	Effect.fnUntraced(function* () {
 		const finish = yield* FiberSet.makeRuntimePromise()
-		const locked = Effect.fail(AuthError.make({message: 'Keychain is locked', reason: 'Unavailable'}))
 		const session = iphoneSession(
 			ORIGINS,
-			{clear: locked, read: Effect.succeedSome(SECRET), write: () => locked},
+			{
+				readSession: () => SECRET,
+				writeSession: () => finish(Effect.fail(AuthError.make({message: 'Keychain is locked', reason: 'Unavailable'})))
+			},
 			(_start, callback) => finish(Effect.succeed({type: 'success' as const, url: `${callback}?session=${SECRET}`})),
 			class extends WebSocket {
 				constructor(url: string, protocols: readonly string[]) {

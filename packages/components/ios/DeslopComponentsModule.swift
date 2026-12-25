@@ -7,7 +7,10 @@ import UIKit
 
 public class DeslopComponentsModule: Module {
   private var monitor: NWPathMonitor?
-  private var offline = false
+  // The interface the network is reached through, beneath any VPN; none while there is no network.
+  private var way: NWInterface?
+  private var started = false
+  private var folds: FoldWatch?
 
   public func definition() -> ModuleDefinition {
     Name("DeslopComponents")
@@ -28,22 +31,40 @@ public class DeslopComponentsModule: Module {
       await mayRestart()
     }
 
-    Events("reconnected")
+    Events("reconnected", "folded")
+    OnStartObserving("folded") {
+      DispatchQueue.main.async {
+        let window = UIApplication.shared.connectedScenes.lazy.compactMap { ($0 as? UIWindowScene)?.windows.first }.first
+        self.folds = window.map { FoldWatch($0) { [weak self] in self?.sendEvent("folded", $0) } }
+      }
+    }
+    OnStopObserving("folded") {
+      DispatchQueue.main.async {
+        self.folds?.end()
+        self.folds = nil
+      }
+    }
+    OnAppEntersBackground { DispatchQueue.main.async { self.folds?.stop() } }
     OnStartObserving("reconnected") {
       let monitor = NWPathMonitor()
       self.monitor = monitor
       monitor.pathUpdateHandler = { [weak self, weak monitor] path in
         guard let self, let monitor, monitor === self.monitor else { return }
-        let unavailable = path.status != .satisfied
-        if self.offline && !unavailable { self.sendEvent("reconnected") }
-        self.offline = unavailable
+        // Best first, so one that only stands by behind it changes nothing.
+        let ways = path.status == .satisfied ? path.availableInterfaces : []
+        let way = ways.first { $0.type != .other } ?? ways.first
+        // Back from no network, or on another one, as from Wi-Fi to mobile data. The first answer is only where it starts.
+        if self.started, self.way != way, way != nil { self.sendEvent("reconnected") }
+        self.started = true
+        self.way = way
       }
       monitor.start(queue: .main)
     }
     OnStopObserving("reconnected") {
       self.monitor?.cancel()
       self.monitor = nil
-      self.offline = false
+      self.started = false
+      self.way = nil
     }
 
     ExpoUIView(RemoteImageView.self)
@@ -94,6 +115,12 @@ public extension View {
   func reopens() -> some View { background(Reopens().accessibilityHidden(true)) }
 }
 
+// What stands over the app's pages, such as a ticket or an alert, also while it closes.
+@MainActor func presented() -> [UIViewController] {
+  UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.flatMap(\.windows).compactMap(\.rootViewController)
+    .flatMap { sequence(first: $0) { $0.presentedViewController }.dropFirst() }
+}
+
 // Two seconds after leaving the screen, whether the app may start again: still out of sight, with nothing open over it that the start would close for good, such as a ticket, a question, a picker or a sign-in.
 @MainActor private func mayRestart() async -> Bool {
   let app = UIApplication.shared
@@ -104,10 +131,7 @@ public extension View {
     app.endBackgroundTask(awake)
   }
   try? await Task.sleep(for: .seconds(2))
-  let pages = app.connectedScenes.compactMap { $0 as? UIWindowScene }.flatMap(\.windows).compactMap(\.rootViewController)
-  guard app.applicationState == .background, pages.allSatisfy({ page in
-    sequence(first: page) { $0.presentedViewController }.dropFirst().allSatisfy { $0.view.viewWithTag(Reopens.tag) != nil }
-  }) else { return false }
+  guard app.applicationState == .background, presented().allSatisfy({ $0.view.viewWithTag(Reopens.tag) != nil }) else { return false }
   ReadingPosition.leave()
   return true
 }

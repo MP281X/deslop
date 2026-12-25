@@ -175,9 +175,11 @@ export abstract class Game {
 
 	// As long as giants too tall for one stand on the way, there is somebody to throw you.
 	private follow() {
-		for (const figure of this.figures) figure.rider.stand(Option.none())
 		const more = Array.some(this.sections, section => section.land.hasTall) ? [TALL] : []
 		const kinds = on(TOGETHER, [...this.choice.several.together, ...more])
+		// While the same rules go on, whoever stands on somebody stays there.
+		if (kinds.length === this.rules.length && Array.every(kinds, (kind, n) => kind.id === this.rules[n]?.id)) return
+		for (const figure of this.figures) figure.rider.stand(Option.none())
 		this.rules = Array.map(kinds, kind => ({id: kind.id, rule: kind.rule(this)}))
 	}
 
@@ -194,6 +196,7 @@ export abstract class Game {
 
 	// Rules and gifts remember nothing of the game before.
 	protected begin() {
+		this.rules = []
 		this.follow()
 		this.give()
 	}

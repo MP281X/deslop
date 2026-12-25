@@ -2,6 +2,7 @@ import {
 	Array,
 	Cause,
 	Clock,
+	Duration,
 	Effect,
 	Exit,
 	MutableRef,
@@ -20,6 +21,7 @@ import {HttpClientError} from 'effect/http'
 import {AsyncResult} from 'effect/reactivity'
 import {RpcClientError} from 'effect/rpc'
 
+import {trackOutage} from '#client/outage.ts'
 import {AuthError, isDenied} from '#shared/auth.ts'
 import {NoteCall} from '#shared/rpc.ts'
 import type {ReadCall} from '#shared/rpc.ts'
@@ -28,8 +30,14 @@ import {FirstValueSink} from '#shared/telemetry.ts'
 // How the server words a method it does not know or a question it cannot read, the only ones it answers with these words.
 const UNREAD_QUESTION = /^(?:Unknown request tag|Expected |Missing key|Unexpected key)/u
 
+// Whether a failure is a refusal, which only a sign-in or a grant mends.
+// oxlint-disable-next-line @deslop/lint/no-unknown-parameter -- every read fails with its own union; this narrows each to AuthError before reading it.
+function isRefusal(error: unknown) {
+	return Schema.is(AuthError)(error) && isDenied(error)
+}
+
 function isDeniedReason(reason: Cause.Reason<unknown>) {
-	return Cause.isFailReason(reason) && Schema.is(AuthError)(reason.error) && isDenied(reason.error)
+	return Cause.isFailReason(reason) && isRefusal(reason.error)
 }
 
 function denials<E>(cause: Cause.Cause<E>) {
@@ -54,20 +62,27 @@ export function isDeniedCause(cause: Cause.Cause<unknown>) {
 	return Option.isSome(denials(cause))
 }
 
-// Whether a failure holds the server asking for a sign-in, as opposed to refusing the account.
-export function needsSignInCause(cause: Cause.Cause<unknown>) {
+// Every reason is asked: a saved copy's comes before the live refusal behind it.
+function hasAuthError(cause: Cause.Cause<unknown>, test: (error: AuthError) => boolean) {
 	return Array.some(
 		cause.reasons,
-		reason => Cause.isFailReason(reason) && Schema.is(AuthError)(reason.error) && reason.error.reason === 'SignIn'
+		reason => Cause.isFailReason(reason) && Schema.is(AuthError)(reason.error) && test(reason.error)
 	)
+}
+
+// Whether a failure holds the server asking for a sign-in, as opposed to refusing the account.
+export function needsSignInCause(cause: Cause.Cause<unknown>) {
+	return hasAuthError(cause, error => error.reason === 'SignIn')
 }
 
 // Whether a failure says the caller's access changed, so they are to be let in anew rather than refused for good.
 export function isReadmittedCause(cause: Cause.Cause<unknown>) {
-	return Array.some(
-		cause.reasons,
-		reason => Cause.isFailReason(reason) && Schema.is(AuthError)(reason.error) && Option.isSome(reason.error.readmit)
-	)
+	return hasAuthError(cause, error => Option.isSome(error.readmit))
+}
+
+// Whether a read's stream answered and runs on: one asked anew after an outage shows what it kept, and has not answered yet.
+export function isLive(read: AsyncResult.AsyncResult<unknown, unknown>) {
+	return AsyncResult.isSuccess(read) && read.waiting
 }
 
 // The failure a screen shows in place of a read's content: any refusal, or an outage with nothing kept.
@@ -75,12 +90,6 @@ export function blockingFailure<A, E>(result: AsyncResult.AsyncResult<A, E>) {
 	if (!AsyncResult.isFailure(result)) return Option.none<Cause.Cause<E>>()
 	if (!isDeniedCause(result.cause) && Option.isSome(result.previousSuccess)) return Option.none<Cause.Cause<E>>()
 	return Option.some(result.cause)
-}
-
-// Whether a failure is a refusal, which only a sign-in or a grant mends.
-// oxlint-disable-next-line @deslop/lint/no-unknown-parameter -- every read fails with its own union; this narrows each to AuthError before reading it.
-function isRefusal(error: unknown) {
-	return Schema.is(AuthError)(error) && isDenied(error)
 }
 
 // An atom's live read keeps its last value through an outage, reopens by itself and clears it on a refusal, which only a real emission lifts.
@@ -105,16 +114,32 @@ export function keepValueThroughOutages<A, E, R>(
 				Cause.fromReasons([...refusal.reasons, ...Array.filter(cause.reasons, reason => !isDeniedReason(reason))])
 		})
 	}
-	// A dropped socket, as after a hidden tab or a suspended app, usually heals on the first retry; only a second miss in a row is an outage worth showing.
-	const misses = MutableRef.make(0)
+	const misses = trackOutage()
 	// Whether the server was last found out of reach, with no answer since.
 	const outage = MutableRef.make(false)
-	// The first call made since the last miss, and whether an answer came since.
-	const first = MutableRef.make(Option.none<ReadCall>())
+	// The first call made since the last miss with when it was made, and whether an answer came since.
+	const first = MutableRef.make(Option.none<ReadCall & {readonly start: bigint}>())
 	const answered = MutableRef.make(false)
+	const reopened = MutableRef.make<Effect.Effect<void>>(Effect.never)
+	// How long the read last waited to be asked again, which is no sleep of the app.
+	const waits = MutableRef.make(0n)
+	// A read waiting to be asked again is asked at once when its connection opens.
+	function untilReopened<Output, Input, Failure, Env>(schedule: Schedule.Schedule<Output, Input, Failure, Env>) {
+		return Schedule.modifyDelay(schedule, step =>
+			pipe(
+				Effect.suspend(() => {
+					MutableRef.set(waits, Duration.toNanosUnsafe(step.duration))
+					return MutableRef.get(reopened)
+				}),
+				Effect.timeoutOption(step.duration),
+				Effect.as(Duration.zero)
+			)
+		)
+	}
 	const observed = Stream.tapCause(source, cause =>
-		Effect.sync(() => {
-			MutableRef.set(first, Option.none())
+		Effect.gen(function* () {
+			const now = yield* Clock.currentTimeNanos
+			const call = MutableRef.getAndSet(first, Option.none())
 			MutableRef.set(answered, false)
 			MutableRef.set(outage, Array.every(cause.reasons, isDroppedReason))
 			const refusals = denials(cause)
@@ -124,13 +149,25 @@ export function keepValueThroughOutages<A, E, R>(
 				get.setSelf(AsyncResult.failure(failure))
 				return
 			}
-			if (MutableRef.incrementAndGet(misses) < 2) return
+			const start = Option.match(call, {onNone: () => now, onSome: Struct.get('start')})
+			if (!misses.missed(start - MutableRef.get(waits), now)) return
 			get.setSelf(AsyncResult.failureWithPrevious(failure, {previous: get.self()}))
 		})
 	)
 	return Stream.unwrap(
 		Effect.gen(function* () {
-			const start = yield* Clock.currentTimeNanos
+			// Asked anew, as someone comes back, an outage found earlier has to be found again before it shows.
+			const kept = pipe(
+				get.self(),
+				Option.filter(AsyncResult.isFailure),
+				Option.filter(result => Array.every(result.cause.reasons, isDroppedReason)),
+				Option.flatMap(Struct.get('previousSuccess'))
+			)
+			if (Option.isSome(kept)) {
+				get.setSelf(AsyncResult.success(kept.value.value, {timestamp: kept.value.timestamp}))
+			}
+			const clock = yield* Clock.Clock
+			const start = clock.currentTimeNanosUnsafe()
 			const sink = yield* FirstValueSink
 			const parent = yield* Effect.option(Effect.currentParentSpan)
 			const sampled = (yield* References.TracerEnabled) && !Option.exists(parent, span => !span.sampled)
@@ -146,7 +183,8 @@ export function keepValueThroughOutages<A, E, R>(
 								end: yield* Clock.currentTimeNanos,
 								method: Option.map(call, Struct.get('method')),
 								name: 'Read.firstValue',
-								start
+								// Reconnecting is no part of what the server took.
+								start: Option.match(call, {onNone: () => start, onSome: Struct.get('start')})
 							})
 						}
 					})
@@ -169,26 +207,31 @@ export function keepValueThroughOutages<A, E, R>(
 								end(at, exit)
 							}
 						}
+						MutableRef.set(reopened, call.reopened)
 						MutableRef.update(
 							first,
-							Option.orElse(() => Option.some(call))
+							Option.orElse(() => Option.some({...call, start: clock.currentTimeNanosUnsafe()}))
 						)
 					})
 				),
 				// Each second after a dropped transport or an authorization outage, and after any other failure but a refusal from 2 seconds, doubling up to a minute: a read comes back by itself, never by a Retry.
 				// oxlint-disable-next-line @deslop/lint/retry-policy -- a live subscription reopens for the page's whole life, so its cadence is its bound.
-				Stream.retry($ => Schedule.while($(Schedule.spaced('1 second')), metadata => isDropped(metadata.input))),
+				Stream.retry($ =>
+					untilReopened(Schedule.while($(Schedule.spaced('1 second')), metadata => isDropped(metadata.input)))
+				),
 				// oxlint-disable-next-line @deslop/lint/retry-policy -- a live subscription reopens for the page's whole life; the backoff caps at a minute.
 				Stream.retry($ =>
-					Schedule.while(
-						$(Schedule.min([Schedule.exponential('2 seconds'), Schedule.spaced('1 minute')])),
-						metadata => !isRefusal(metadata.input)
+					untilReopened(
+						Schedule.while(
+							$(Schedule.min([Schedule.exponential('2 seconds'), Schedule.spaced('1 minute')])),
+							metadata => !isRefusal(metadata.input)
+						)
 					)
 				),
 				Stream.tap(() =>
 					Effect.sync(() => {
 						MutableRef.set(denied, Option.none())
-						MutableRef.set(misses, 0)
+						misses.answered()
 						MutableRef.set(outage, false)
 					})
 				),

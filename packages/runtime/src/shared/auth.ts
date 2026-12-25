@@ -1,4 +1,4 @@
-import {Array, Context, Duration, Effect, Match, Option, Predicate, Schedule, Schema, String, pipe} from 'effect'
+import {Array, Context, Duration, Effect, Option, Predicate, Schedule, Schema, String, pipe} from 'effect'
 import type {Record} from 'effect'
 
 import {HttpClient} from 'effect/http'
@@ -41,8 +41,6 @@ export const SessionId = Schema.String.pipe(Schema.brand('SessionId'))
 // Which of the asked sessions still stand, answered by Gateway to the apps on its machine.
 export const ACTIVE_SESSIONS_PATH = '/api/sessions/active'
 export const SessionIds = Schema.Array(SessionId)
-
-export const GitHubId = pipe(Schema.Int, Schema.brand('GitHubId'))
 
 export class User extends Schema.Class<User, {readonly brand: unique symbol}>('runtime/User')({
 	id: UserId,
@@ -147,19 +145,18 @@ export function outageUnlessRefused(message: string) {
 
 // An outage keeps clients retrying instead of looking like a permanent refusal.
 export function failureOptions(error: AuthError) {
-	return Match.value(error.reason).pipe(
-		Match.when('Invalid', () => ({status: 400})),
-		Match.when('Refused', () => ({status: 403})),
-		Match.when('SignIn', () => ({status: 401})),
-		Match.when('Unavailable', () => ({headers: {'retry-after': '5'}, status: 503})),
-		Match.exhaustive
-	)
+	return {
+		Invalid: {status: 400},
+		Refused: {status: 403},
+		SignIn: {status: 401},
+		Unavailable: {headers: {'retry-after': '5'}, status: 503}
+	}[error.reason]
 }
 
-export const IDENTITY_RECHECK = Duration.minutes(5)
+const IDENTITY_RECHECK = Duration.minutes(5)
 
 // Ends what a caller has open once their access changed; whoever they are now is let in anew.
-export const accountChanged = AuthError.make({
+const accountChanged = AuthError.make({
 	message: 'The account changed; reconnect the socket',
 	readmit: Option.some(true),
 	reason: 'Refused'

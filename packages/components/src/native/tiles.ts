@@ -48,8 +48,6 @@ export function tileData(tile: Tile) {
 	}
 }
 
-export type TileData = ReturnType<typeof tileData>
-
 // A logo stands whole over the title, a picture fills the tile.
 export type ItemMarkKind = typeof ItemMarkKind.Type
 export const ItemMarkKind = Schema.Literals(['logo', 'picture'])
@@ -89,8 +87,8 @@ export type TileOptions = {
 	// Before its `value`.
 	readonly symbol?: SFSymbol | undefined
 	readonly title: string
-	// Its trouble in the place of its picture, made with `tileData`.
-	readonly trouble?: TileData | undefined
+	// Its `value` stands on red, such as how long a save is stuck.
+	readonly tone?: 'error' | undefined
 	// A few letters small on its corner.
 	readonly value?: string | undefined
 }
@@ -105,12 +103,10 @@ export type TileShapeOptions = {
 	readonly wide: number
 }
 
-const tileListView = packageView<{
-	readonly accent: string
-	readonly shape: string
-	readonly tiles: string
-	readonly title: string
-}>('TileListView', ['act', 'lost', 'open'])
+const tileListView = packageView<{readonly accent: string; readonly shape: string; readonly tiles: string}>(
+	'TileListView',
+	['act', 'lost', 'open']
+)
 
 export const PlainData = Schema.fromJsonString(Schema.Unknown)
 
@@ -148,16 +144,13 @@ export function tileList<M>(options: {
 	readonly open: Press
 	readonly shape: TileShapeOptions
 	readonly tiles: readonly TileOptions[]
-	// Over the tiles, such as why they may be out of date.
-	readonly title?: string | undefined
 }) {
 	const opens = options.open(
 		tileListView<M>()
 			.key(options.key)
 			.prop('accent', options.accent)
 			.prop('tiles', encodeJson(options.tiles))
-			.prop('shape', encodeJson(options.shape))
-			.prop('title', options.title ?? ''),
+			.prop('shape', encodeJson(options.shape)),
 		'open'
 	)
 	const lost = Predicate.isUndefined(options.lost) ? opens : options.lost(opens, 'lost')

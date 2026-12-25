@@ -47,7 +47,7 @@ import {iphoneUpdateRoutes} from '#server/iphone-update.ts'
 import {Origins} from '#server/origins.ts'
 import {packageMetadata} from '#server/package.ts'
 import {layerRounds} from '#server/rounds.ts'
-import {AppRouter, isUnrecorded} from '#server/router.ts'
+import {AppRouter, OTLP_PATHS, isUnrecorded, pathOf} from '#server/router.ts'
 import {Strangers, layerWithoutCallers} from '#server/strangers.ts'
 import {
 	FRAME_HEADERS,
@@ -78,8 +78,7 @@ import {layerAnswers} from '#shared/spans.ts'
 
 const LOOPBACK = /^(?:localhost|\d{1,3}(?:\.\d{1,3}){3}|\[[\da-f:.]+\])$/iu
 
-// The router, out of an app's reach: an app serves only through `layerHttp`, `layerRpc` and `layerMcp`, each of which names who may call.
-
+// An app serves only through `layerHttp`, `layerRpc` and `layerMcp`, each of which names who may call.
 export function layerHttp<const Routes extends readonly AccessRoute<unknown, unknown>[], EX = never, RX = never>(
 	routes: Routes | Effect.Effect<Routes, EX, RX>
 ): Layer.Layer<
@@ -130,7 +129,7 @@ const crossSiteGuard = HttpMiddleware.make(app =>
 			Predicate.isNotUndefined(origin) &&
 			!Option.contains(Option.liftThrowable(() => new URL(origin).host)(), host) &&
 			request.headers['sec-fetch-site'] !== 'same-origin' &&
-			!Array.contains(['/v1/traces', '/v1/logs'], Array.headNonEmpty(String.split(request.url, '?')))
+			!Array.contains(OTLP_PATHS, pathOf(request))
 		) {
 			return HttpServerResponse.empty({status: 403})
 		}
@@ -309,6 +308,27 @@ const compressedFiles = HttpRouter.middleware(
 	)
 ).layer
 
+// Whether an address asks for a page other than the home, which answers in its place. Read as typed: as a URL, `//` is none.
+export function isStray(url: string) {
+	return Option.isNone(String.match(url, /^\/+(?:index\.html)?(?:\?|$)/u))
+}
+
+// Where strangers come, such an address says that nothing is there, so no search engine lists it; people still land on the page.
+const strayAddresses = HttpRouter.middleware(
+	Effect.map(
+		Strangers,
+		strangers => app =>
+			Effect.zipWith(HttpServerRequest.HttpServerRequest, app, (request, response) =>
+				strangers &&
+				response.status === 200 &&
+				String.startsWith(response.headers['content-type'] ?? '', 'text/html') &&
+				isStray(request.url)
+					? HttpServerResponse.setStatus(response, 404)
+					: response
+			)
+	)
+).layer
+
 export const layerWeb = Layer.unwrap(
 	Effect.gen(function* () {
 		const path = yield* Path.Path
@@ -350,7 +370,7 @@ export const layerWeb = Layer.unwrap(
 					}),
 					HttpStaticServer.layer({cacheControl: 'no-cache', index: 'index.html', root: client, spa: true})
 				),
-				compressedFiles
+				Layer.mergeAll(compressedFiles, strayAddresses)
 			)
 		)
 	})
@@ -411,7 +431,8 @@ export function layerRpc<Rpcs extends Rpc.Any, E, R>(options: {
 		RpcServer.layer(
 			// Marked for every server before its handler or auth check runs, so a subscription is never read as a failed call.
 			options.group.middleware(RpcStream),
-			{disableTracing: options.disableTracing}
+			// One call that crashes ends itself, never the other reads of its connection.
+			{disableFatalDefects: true, disableTracing: options.disableTracing}
 		),
 		layerRpcProtocol
 	).pipe(Layer.provide(options.handlers), Layer.provide(layerRpcStream))

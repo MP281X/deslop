@@ -2,12 +2,10 @@ import {assert, it} from '@effect/vitest'
 
 import {Array, DateTime, Duration, Function, Number, Option, Order, String, Struct, pipe} from 'effect'
 
-import {AppName} from '@deslop/runtime/shared/activity'
-
 import {verdictOf} from './mcp.ts'
 import {groupedSteps} from './shared.ts'
 
-import {ServiceName, SpanId, SpanLocator, TraceId, TraceSpan, TraceTree} from '#telemetry/contract.ts'
+import {AppName, ServiceName, SpanId, SpanLocator, TraceId, TraceSpan, TraceTree} from '#telemetry/contract.ts'
 import type {SpanSaid} from '#telemetry/diagnostics.ts'
 import {spanFailureText} from '#telemetry/failure.ts'
 

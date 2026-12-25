@@ -27,11 +27,11 @@ struct TileContent: Decodable, Equatable, Identifiable {
   var acts: [Act]?
   // New to the person: its value in the app's tint.
   var fresh: Bool?
+  // `error` puts its value on red.
+  var tone: String?
   var dimmed: Bool?
   // A write on it is in flight.
   var pending: Bool?
-  // Its trouble in the place of its picture.
-  var trouble: WallTile?
 }
 
 // How the tiles stand.
@@ -48,7 +48,6 @@ struct TileShape: Decodable, Equatable {
 final class TileListProps: UIBaseViewProps {
   @Field var tiles = ""
   @Field var shape = ""
-  @Field var title = ""
   @Field var accent = ""
   var onOpen = EventDispatcher()
   var onAct = EventDispatcher()
@@ -60,7 +59,6 @@ struct TileListView: ExpoSwiftUI.View {
   @ObservedObject var props: TileListProps
   @State private var tiles: [TileContent] = []
   @State private var shape: TileShape?
-  @State private var title = ""
   @State private var position = ReadingPosition()
   @Environment(\.pagePose) private var pose
   @Environment(\.pageReturns) private var returns
@@ -75,7 +73,6 @@ struct TileListView: ExpoSwiftUI.View {
   private struct Feed: Equatable {
     let tiles: String
     let shape: String
-    let title: String
   }
 
   private func take(_ feed: Feed) {
@@ -88,7 +85,6 @@ struct TileListView: ExpoSwiftUI.View {
     withAnimation(few && !reduceMotion ? .smooth(duration: 0.3) : nil) {
       tiles = next
       shape = nextShape
-      title = feed.title
     }
     noteLines()
     position.keep(held)
@@ -127,8 +123,6 @@ struct TileListView: ExpoSwiftUI.View {
               .padding(.bottom, TileLineView.gap).bareRow()
           }
           TilesEdge()
-        } header: {
-          if !title.isEmpty { Text(title) }
         }
       }
     }
@@ -138,7 +132,10 @@ struct TileListView: ExpoSwiftUI.View {
     .contentMargins(.top, 0, for: .scrollContent)
     // Clear of the screen's foot.
     .contentMargins(.bottom, 20, for: .scrollContent)
-    .contentMargins(.horizontal, 10, for: .scrollContent)
+    // iOS adds the strip beside the page twice to a list that still moves as the Duo folds, and keeps it so: the list takes it as a margin of its own instead.
+    .contentMargins(.leading, max(10, pose?.insets.leading ?? 0), for: .scrollContent)
+    .contentMargins(.trailing, max(10, pose?.insets.trailing ?? 0), for: .scrollContent)
+    .ignoresSafeArea(.container, edges: .horizontal)
     .scrollIndicators(.hidden)
     .onChange(of: returns) { position.start(animated: !reduceMotion) }
     .background { ListPlace(position: position, leads: pose?.across != false) }
@@ -147,7 +144,7 @@ struct TileListView: ExpoSwiftUI.View {
       noteLines()
     }
     .environment(\.itemLost, ItemLost { [props] in props.onLost(["id": $0, "picture": $1]) })
-    .onChange(of: Feed(tiles: props.tiles, shape: props.shape, title: props.title), initial: true) { take($1) }
+    .onChange(of: Feed(tiles: props.tiles, shape: props.shape), initial: true) { take($1) }
   }
 
   private var accent: Color { Color(token: props.accent) ?? .primary }
@@ -223,7 +220,7 @@ private struct TileLineView: View, Equatable {
   var body: some View {
     TileLayout(columns: line.columns, leads: line.leads, shape: shape, gap: Self.gap) {
       ForEach(line.tiles) { tile in
-        TileView(tile: tile, leads: line.leads && tile.id == line.tiles.first?.id, accent: accent, send: send).environment(\.itemId, tile.id)
+        TileView(tile: tile, accent: accent, send: send).environment(\.itemId, tile.id)
       }
     }
   }
@@ -275,7 +272,6 @@ extension EnvironmentValues {
 
 private struct TileView: View {
   let tile: TileContent
-  let leads: Bool
   let accent: Color
   let send: TileSend
   @State private var pressed = false
@@ -292,7 +288,7 @@ private struct TileView: View {
   // Its acts are a menu of its own: a list gives a whole line of tiles one context menu, the first tile's. A menu grows out of its label, so the label is clear and the tile stays in sight under it.
   @ViewBuilder
   private func press(_ content: TileContent) -> some View {
-    let label = face(content).clipShape(Self.shape).contentShape([.interaction, .accessibility], Self.shape)
+    let label = PictureFace(content: content, tint: accent).clipShape(Self.shape).contentShape([.interaction, .accessibility], Self.shape)
     if let acts = content.acts, !acts.isEmpty {
       label.accessibilityHidden(true).modifier(TilePressed(pressed: pressed)).overlay {
         Menu { ActButtons(acts: acts, send: send.act) } label: {
@@ -305,17 +301,6 @@ private struct TileView: View {
       }
     } else {
       Button { send.open(tile.id) } label: { label }.accessibilityLabel(content.label ?? content.title)
-    }
-  }
-
-  @ViewBuilder
-  private func face(_ content: TileContent) -> some View {
-    if let trouble = content.trouble {
-      TileFace(tile: trouble, leads: leads, picture: content.mark)
-        .opacity(content.pending == true ? 0.3 : 1)
-        .background(trouble.tone)
-    } else {
-      PictureFace(content: content, tint: accent)
     }
   }
 }
@@ -349,6 +334,11 @@ private struct PictureFace: View {
 
   private var faded: Bool { content.dimmed == true || content.pending == true }
 
+  private var badge: (ink: Color, ground: Color) {
+    if content.tone == "error" { return (.white, .broken) }
+    return content.fresh == true ? (Color(uiColor: .systemBackground), tint) : (.primary, Self.ground)
+  }
+
   var body: some View {
     picture
       .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -363,8 +353,8 @@ private struct PictureFace: View {
           // Past this size a symbol and three digits no longer fit a tile.
           .dynamicTypeSize(...DynamicTypeSize.accessibility2)
           .padding(.horizontal, 7).padding(.vertical, 2)
-          .foregroundStyle(content.fresh == true ? Color(uiColor: .systemBackground) : .primary)
-          .background(content.fresh == true ? tint : Self.ground, in: .capsule)
+          .foregroundStyle(badge.ink)
+          .background(badge.ground, in: .capsule)
           .padding(8)
         }
       }

@@ -1,7 +1,9 @@
 // The giants, whatever their body, and the pieces they break into.
-import {Array, Number, Option, Predicate, pipe} from 'effect'
+import {Array, Function, Number, Option, Predicate, pipe} from 'effect'
 
-import {Bones, Clay, blankClay, clayProgram, layClay} from './clay.ts'
+import {Bones, Clay, bent, blankClay, clayProgram, layClay} from './clay.ts'
+import {Coat} from './coat.ts'
+import type {CoatOptions} from './coat.ts'
 import type {Drawn, Look, Thing} from './look.ts'
 import type {Skin} from './skin.ts'
 import type {Mesh, Program, Stage} from './stage.ts'
@@ -19,12 +21,40 @@ const PIECES = 64
 // Bytes of a figure that go to the chip in one picture.
 const BYTES = 131_072
 
+// A whole giant's clay, and that of its pieces: see coat.ts.
+const WHOLE = `${bent(BONES)}
+uniform vec3 pal[16];
+vec3 dye(int part) {
+	return pal[part];
+}`
+const BROKEN = `layout(location = 0) in vec3 a;
+layout(location = 1) in vec4 n;
+layout(location = 2) in uvec2 b;
+uniform vec4 Q[${PIECES * 2}];
+uniform float ember[${PIECES}];
+uniform vec3 pal[16];
+vec3 into(vec4 p) {
+	vec4 at = Q[b.x * 2u], q = Q[b.x * 2u + 1u];
+	p.xyz *= p.w > 0.0 ? at.w : 1.0;
+	return p.xyz + 2.0 * cross(q.xyz, cross(q.xyz, p.xyz) + q.w * p.xyz) + at.xyz * p.w;
+}
+vec3 dye(int part) {
+	return part == INSIDE ? mix(pal[0], pal[INSIDE], 0.55) : pal[part];
+}`
+
+// One of a look's programs, and what it draws of a body.
+type Tool = {readonly draw: (cast: Cast) => void; readonly program: Program}
+// `sew` makes ready what it draws of one body, and says whether anything was left to do.
+type Brush = Tool & {readonly sew: (cast: Cast) => boolean}
+// The clay itself, and what a coat on it needs.
+type BrushesOptions = Tool & {readonly coat: CoatOptions; readonly mesh: (cast: Cast) => Option.Option<Mesh>}
+
 // One kind of body on the chip, whole and in pieces.
 class Cast {
 	private readonly stage: Stage
 	private readonly body: Body
-	private whole = Option.none<Clay>()
-	private pieces = Option.none<{readonly layout: WebGLVertexArrayObject; readonly mesh: Mesh}>()
+	whole = Option.none<Clay>()
+	pieces = Option.none<{readonly layout: WebGLVertexArrayObject; readonly mesh: Mesh}>()
 
 	constructor(stage: Stage, body: Body) {
 		this.stage = stage
@@ -88,6 +118,25 @@ class Moving {
 	}
 }
 
+// The clay, and over it a coat if the look has one.
+function brushesOf(skin: Skin, options: BrushesOptions) {
+	return [
+		{draw: options.draw, program: options.program, sew: Function.constFalse},
+		...Array.map(Option.toArray(skin.look.coat), tufts => {
+			const coat = new Coat(skin, tufts, options.coat)
+			return {
+				draw: (cast: Cast) => {
+					Option.map(options.mesh(cast), mesh => {
+						coat.draw(mesh)
+					})
+				},
+				program: coat.program,
+				sew: (cast: Cast) => Option.exists(options.mesh(cast), mesh => coat.sew(mesh))
+			}
+		})
+	] satisfies readonly Brush[]
+}
+
 export class Giants implements Thing {
 	private readonly casts: readonly Cast[]
 	// One for each giant in sight.
@@ -100,26 +149,30 @@ export class Giants implements Thing {
 		this.casts = Array.map(GIANTS, kind => new Cast(stage, kind.body))
 	}
 
-	private drawOne(program: Program, giant: Giant, origin: number, look: Look) {
+	private drawOne(brushes: readonly Brush[], giant: Giant, origin: number) {
 		const size = giant.body.size * giant.size
 		this.whole.set(0, [size, 0, 0, 0, size, 0, 0, 0, size, giant.x, giant.foot + giant.rise(), origin - giant.s])
-		program.one('size', size)
-		program.one('who', giant.n)
-		program.one('clear', 1 - giant.body.haze)
-		program.one('open', 1.9 * Math.sqrt(giant.size))
 		const moving = this.moving[giant.n % this.moving.length]
-		if (Predicate.isNotUndefined(moving)) program.fours('B', moving.rows(giant))
-		program.fours('M', this.whole.rows)
-		program.threes('pal', giant.body.colours(giant.n))
-		for (const cast of this.casts) if (cast.is(giant)) cast.draw(program, look)
+		if (Predicate.isUndefined(moving)) return
+		const rows = moving.rows(giant)
+		for (const brush of brushes) {
+			brush.program.use()
+			brush.program.one('size', size)
+			brush.program.one('who', giant.n)
+			brush.program.one('clear', 1 - giant.body.haze)
+			brush.program.one('open', 1.9 * Math.sqrt(giant.size))
+			brush.program.fours('B', rows)
+			brush.program.fours('M', this.whole.rows)
+			brush.program.threes('pal', giant.body.colours(giant.n))
+			for (const cast of this.casts) if (cast.is(giant)) brush.draw(cast)
+		}
 	}
 
 	private drawPieces(
-		program: Program,
+		brushes: readonly Brush[],
 		pieces: Pieces,
 		origin: number,
-		look: Look,
-		[eye, you]: readonly [eye: Vector, you: Vector]
+		[eye, you, ahead]: readonly [eye: Vector, you: Vector, ahead: number]
 	) {
 		const size = pieces.giant.body.size * pieces.giant.size
 		const line = sub(you, eye)
@@ -135,50 +188,43 @@ export class Giants implements Thing {
 					return
 				}
 				const z = origin - piece.s
-				// How far it is from the line between the eye and you: what stands there makes itself small, so you never lose sight of yourself. The rubble of one larger than life does so from further off.
+				// How far it is from the line between the eye and you: what stands there makes itself small, so you never lose sight of yourself. In some looks the line goes on ahead of you. The rubble of one larger than life does so from further off.
 				const from = sub([piece.x, piece.y, z], eye)
-				const away = sub(from, scale(line, clamp(dot(from, line) / dot(line, line), 0, 1)))
+				const away = sub(from, scale(line, clamp(dot(from, line) / dot(line, line), 0, ahead)))
 				const near = smooth(piece.big * 0.8 + 0.5, (piece.big * 1.5 + 5) * large, Math.hypot(...away))
 				this.places.set([piece.x, piece.y, z, size * near * piece.size(), ...piece.turned], n * 8)
 				this.hot[n] = piece.hot
 			})
 		)
-		program.use()
-		program.one('size', size)
-		program.one('who', pieces.giant.n)
-		program.fours('Q', this.places)
-		program.threes('pal', pieces.giant.body.colours(pieces.giant.n))
-		program.ones('ember', this.hot)
-		program.one('clear', 1 - pieces.giant.body.haze)
-		for (const cast of this.casts) if (cast.is(pieces.giant)) cast.drawPieces(program, look)
+		for (const brush of brushes) {
+			brush.program.use()
+			brush.program.one('size', size)
+			brush.program.one('who', pieces.giant.n)
+			brush.program.one('clear', 1 - pieces.giant.body.haze)
+			brush.program.fours('Q', this.places)
+			brush.program.threes('pal', pieces.giant.body.colours(pieces.giant.n))
+			brush.program.ones('ember', this.hot)
+			for (const cast of this.casts) if (cast.is(pieces.giant)) brush.draw(cast)
+		}
 	}
 
 	dress(skin: Skin) {
 		const program = clayProgram(skin, 'GIANT', BONES)
-		const broken = skin.program(
-			`layout(location = 0) in vec3 a;
-layout(location = 1) in vec4 n;
-layout(location = 2) in uvec2 b;
-uniform vec4 Q[${PIECES * 2}];
-uniform float ember[${PIECES}];
-uniform vec3 pal[16];
+		const rubble = skin.program(
+			`${BROKEN}
 uniform float k;
 out vec3 v, nn, r, w;
 flat out vec3 c;
 flat out int part;
 flat out float hot;
 out float d;
-vec3 turn(vec4 q, vec3 p) {
-	return p + 2.0 * cross(q.xyz, cross(q.xyz, p) + q.w * p);
-}
 void main() {
-	vec4 p = Q[b.x * 2u], q = Q[b.x * 2u + 1u];
 	v = a * k;
 	r = n.xyz;
-	nn = turn(q, n.xyz);
-	w = turn(q, v * p.w) + p.xyz;
+	nn = into(vec4(n.xyz, 0.0));
+	w = into(vec4(v, 1.0));
 	part = int(n.w * 127.0 + 0.5);
-	c = part == INSIDE ? mix(pal[0], pal[INSIDE], 0.55) : pal[part];
+	c = dye(part);
 	hot = ember[b.x];
 	d = distance(w, eye.xyz);
 	gl_Position = VP * vec4(w, 1.0);
@@ -196,6 +242,23 @@ void main() {
 }`,
 			{layout: layClay(skin.stage, blankClay(skin.stage), Option.none())}
 		)
+		const whole = brushesOf(skin, {
+			coat: {big: 'size', clay: WHOLE, hot: 'glow', kind: 'GIANT'},
+			draw: cast => {
+				cast.draw(program, skin.look)
+			},
+			mesh: cast => Option.map(cast.whole, clay => clay.mesh),
+			program
+		})
+		const broken = brushesOf(skin, {
+			coat: {big: 'Q[b.x * 2u].w', clay: BROKEN, hot: 'ember[b.x]', kind: 'RUBBLE'},
+			draw: cast => {
+				cast.drawPieces(rubble, skin.look)
+			},
+			mesh: cast => Option.map(cast.pieces, pieces => pieces.mesh),
+			program: rubble
+		})
+		const all = [...whole, ...broken]
 		return {
 			draw: (world, camera) => {
 				// Pieces are needed in the very picture somebody hits: the chip has drawn them once before, as large as nothing.
@@ -203,19 +266,26 @@ void main() {
 					this.casts,
 					Array.findFirst(cast => cast.fetch()),
 					Option.map(cast => {
-						broken.use()
-						broken.fours('Q', new Float32Array(PIECES * 8))
-						cast.drawPieces(broken, skin.look)
+						for (const brush of broken) {
+							brush.program.use()
+							brush.program.fours('Q', new Float32Array(PIECES * 8))
+							brush.draw(cast)
+						}
 					})
 				)
 				const at: Vector = [world.mine.rider.x, world.mine.rider.y + 1.5, camera.origin - world.mine.rider.s]
-				program.use()
-				// Whoever sees the heart glow is fast enough.
-				program.one('glow', world.mine.rider.heat)
-				program.threes('you', Float32Array.from(at))
-				for (const giant of world.sight) this.drawOne(program, giant, camera.origin, skin.look)
+				const you = Float32Array.from(at)
+				// One coat a picture, long before one sees the giant that wears it.
+				Array.some(all, brush => Array.some(this.casts, brush.sew))
+				for (const brush of whole) {
+					brush.program.use()
+					// Whoever sees the heart glow is fast enough.
+					brush.program.one('glow', world.mine.rider.heat)
+					brush.program.threes('you', you)
+				}
+				for (const giant of world.sight) this.drawOne(whole, giant, camera.origin)
 				for (const pieces of world.pieces) {
-					this.drawPieces(broken, pieces, camera.origin, skin.look, [camera.eye, at])
+					this.drawPieces(broken, pieces, camera.origin, [camera.eye, at, skin.look.ahead])
 				}
 			},
 			isClear: false

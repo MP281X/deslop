@@ -1,5 +1,6 @@
 import {
 	Array,
+	Cause,
 	Context,
 	Effect,
 	Exit,
@@ -9,18 +10,21 @@ import {
 	MutableRef,
 	Option,
 	Predicate,
+	Schedule,
 	Schema,
 	Struct,
 	Tracer,
 	pipe
 } from 'effect'
-import type {Cause} from 'effect'
 
-import {HttpClientRequest, UrlParams} from 'effect/http'
+import {HttpClient, HttpClientRequest, UrlParams} from 'effect/http'
 
 import {fetchDecoded, okJson} from '#shared/fetch.ts'
 import type {layerOtlp, otlpDrain} from '#shared/otlp.ts'
 import {RuntimeConfig} from '#shared/schema.ts'
+
+// A page or app opened without a network may stay open long after it is back, so it asks for about a day of being awake.
+const WAITS = Schedule.min([Schedule.exponential('1 second'), Schedule.spaced('1 minute')])
 
 export type Runtime = typeof Runtime.Type
 export const Runtime = Schema.Literals(['web', 'mobile', 'server'])
@@ -86,11 +90,6 @@ export const layerTelemetryRedaction = Layer.effectContext(
 	})
 )
 
-// Loads an app's runtime config (including its Scope OTLP URL and release version) within one shared deadline.
-export function readRuntimeConfig(url: string) {
-	return fetchDecoded(HttpClientRequest.get(url), okJson(RuntimeConfig), '3 seconds')
-}
-
 const flushOnLeave = Effect.fnUntraced(function* (
 	subscribe: (flush: () => void) => () => void,
 	drain: Effect.Effect<void>
@@ -120,7 +119,7 @@ export const clientTelemetry = Effect.fnUntraced(function* (options: {
 	>
 	readonly layerFetch: Layer.Layer<never>
 	// Calls back when the page or app is left, so what is buffered leaves with it.
-	readonly onLeave: Option.Option<(flush: () => void) => () => void>
+	readonly onLeave: (flush: () => void) => () => void
 	readonly runtime: Exclude<Runtime, 'server'>
 	readonly service: string
 }) {
@@ -131,7 +130,14 @@ export const clientTelemetry = Effect.fnUntraced(function* (options: {
 	const waiting = MutableRef.make(Option.some<readonly FirstValue[]>([]))
 
 	yield* Effect.all(
-		{config: readRuntimeConfig(options.config), exporter: options.exporter},
+		{
+			config: Effect.retry(fetchDecoded(HttpClientRequest.get(options.config), okJson(RuntimeConfig), '3 seconds'), {
+				schedule: WAITS,
+				times: 1440,
+				while: HttpClient.isTransientError
+			}),
+			exporter: Effect.retry(options.exporter, {schedule: WAITS, times: 1440, while: Cause.isUnknownError})
+		},
 		{concurrency: 'unbounded'}
 	).pipe(
 		Effect.flatMap(
@@ -156,9 +162,7 @@ export const clientTelemetry = Effect.fnUntraced(function* (options: {
 					emitFirstValue(tracer, value)
 				}
 				const drain = Option.getOrUndefined(loaded.exporter.otlpDrain(exported))
-				const subscribe = Option.getOrUndefined(options.onLeave)
-				if (Predicate.isUndefined(drain) || Predicate.isUndefined(subscribe)) return
-				yield* flushOnLeave(subscribe, drain)
+				if (Predicate.isNotUndefined(drain)) yield* flushOnLeave(options.onLeave, drain)
 			})
 		),
 		Effect.ignore({log: 'Warn', message: 'Telemetry is off: the runtime config or the exporter did not load'}),

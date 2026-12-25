@@ -11,7 +11,7 @@ import type {Variant} from '#game/variant.ts'
 import type {World} from '#game/world.ts'
 import type {Vector} from '#rig/space.ts'
 
-const BLADE: Blade = {
+const BLADE: Many = {
 	corners: [-1, 0, 1, 0, -0.72, 0.5, 0.72, 0.5, 0, 1],
 	count: 72_000,
 	triangles: [0, 1, 2, 2, 1, 3, 2, 3, 4]
@@ -35,8 +35,8 @@ export type Thing = {readonly dress: (skin: Skin) => Drawn}
 // A shape: its corners, some numbers each, and the triangles between them.
 export type Cut = {readonly corners: readonly number[]; readonly triangles: readonly number[]}
 
-// And how many blades there are, 72,000 at most.
-export type Blade = Cut & {readonly count: number}
+// A shape, and how many of it there are.
+export type Many = Cut & {readonly count: number}
 
 export type Turf = {
 	readonly far: number
@@ -47,10 +47,14 @@ export type Turf = {
 }
 
 export type LookOptions = Variant & {
+	// How far a broken giant's pieces make room for your sight, in times the way from the eye to you. Usually 1: up to you.
+	readonly ahead?: number
 	// Behind everything. Without it the land's own sky.
 	readonly back?: Vector
-	// Another shape for a blade of grass, two numbers a corner.
-	readonly blade?: Blade
+	// Another shape for a blade of grass, two numbers a corner, and 72,000 blades at most.
+	readonly blade?: Many
+	// What every giant wears, and every giant's pieces: single feathers, three numbers a corner, spread over its clay. `grow` leaves out where none belongs.
+	readonly coat?: Many
 	// Next to the painted grass, 1 for the same: how far one sees it (no more than 1), how it sways, how tall and wide it is, and how much more it leans.
 	readonly grass?: Partial<Turf>
 	// Shadows and strokes in the air let what is behind them through.
@@ -74,8 +78,10 @@ export type LookOptions = Variant & {
 }
 
 export type Look = Variant & {
+	readonly ahead: number
 	readonly back: Option.Option<Vector>
-	readonly blade: Blade
+	readonly blade: Many
+	readonly coat: Option.Option<Many>
 	readonly grass: Turf
 	readonly hasSky: boolean
 	readonly isClear: boolean
@@ -93,6 +99,7 @@ export type Look = Variant & {
 // A look, with everything it leaves as it is.
 export function makeLook(options: LookOptions) {
 	return {
+		ahead: 1,
 		blade: BLADE,
 		hasSky: Predicate.isNotUndefined(options.words.sky),
 		isClear: false,
@@ -106,6 +113,7 @@ export function makeLook(options: LookOptions) {
 		},
 		...options,
 		back: Option.fromUndefinedOr(options.back),
+		coat: Option.fromUndefinedOr(options.coat),
 		grass: {far: 1, lean: 0, sway: 1, tall: 1, wide: 1, ...options.grass},
 		tile: Option.fromUndefinedOr(options.tile),
 		words: {...USUAL, ...options.words}

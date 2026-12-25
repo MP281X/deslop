@@ -114,7 +114,8 @@ export class Play {
 	private step(wall: number) {
 		const world: World = this.room.world
 		this.room.step(wall)
-		if (this.draw(world.stop > 0 ? 0 : wall * Number.max(world.slow, 0.3)) && this.opened === 0) {
+		const dt = world.stop > 0 ? 0 : wall * Number.max(world.slow, 0.3)
+		if (this.draw(dt) && this.opened === 0 && this.room.isReady()) {
 			this.opened = performance.now()
 			this.page.body.classList.add('on')
 		}

@@ -43,7 +43,7 @@ function layKind(stage: Stage, corners: WebGLBuffer, places: WebGLBuffer, triang
 	)
 }
 
-// One kind of thing, and where all of its copies stand: x, y, s, size, turn, tint, and whether it floats.
+// One kind of thing, and where all of its copies stand: x, y, s, size, turn, tint, whether it floats, and whether it is a soft cap.
 class Kind {
 	private readonly list = new Float32Array(MOST * 8)
 	private readonly places: WebGLBuffer
@@ -156,7 +156,7 @@ export class Scenery implements Thing {
 			for (const things of land.sight(s)) {
 				for (const cap of things.caps) {
 					const size = cap.r * 0.95
-					cushions.put([cap.x, cap.y - 0.95 * size, cap.s - origin, size, cap.s, 0.5, 0, 0])
+					cushions.put([cap.x, cap.y - 0.95 * size, cap.s - origin, size, cap.s, 0.5, 0, 1])
 				}
 			}
 			cushions.send()
@@ -191,6 +191,7 @@ uniform vec3 pal[8];
 out vec3 v, nn, r, c, w;
 out float d;
 flat out int part;
+flat out float soft;
 void main() {
 	float s = sin(how.x), q = cos(how.x);
 	vec3 p = a.xyz * k * at.w;
@@ -207,6 +208,7 @@ void main() {
 	w = p + vec3(at.xy, -at.z);
 	v = a.xyz * k;
 	part = int(n.w * 127.0 + 0.5);
+	soft = how.w;
 	c = pal[part + (at.z < rim.x ? 0 : 4)] * mix(0.90, 1.10, how.y);
 	d = distance(w, eye.xyz);
 	gl_Position = VP * vec4(w, 1.0);
@@ -214,9 +216,10 @@ void main() {
 			`in vec3 v, nn, r, c, w;
 in float d;
 flat in int part;
+flat in float soft;
 out vec4 o;
 void main() {
-	o = vec4(seen(figure(Body(c, normalize(nn), normalize(r), v, w, d, 0.0, ${SIZE.toFixed(1)}, TREE, part, 0)), w, d), 1.0);
+	o = vec4(seen(figure(Body(c, normalize(nn), normalize(r), v, w, d, soft, ${SIZE.toFixed(1)}, TREE, part, 0)), w, d), 1.0);
 }`,
 			{layout: layKind(skin.stage, blankClay(skin.stage), places)}
 		)

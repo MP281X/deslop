@@ -32,10 +32,11 @@ const page = packageView<{
 	readonly accent: string
 	readonly account: string
 	readonly items: string
+	readonly notice: string
 	readonly selected: string
 	readonly writeCount: number
 	readonly writeFeedback: string
-}>('SidebarPageView', ['open', 'signOut'])
+}>('SidebarPageView', ['open', 'retry', 'signOut'])
 
 // The page itself, or what stands over it, such as an alert.
 const pagePart = packageView<{readonly over: boolean}>('PagePartView', [])
@@ -53,14 +54,19 @@ export function sidebarPage<M>(options: {
 	readonly accent: string
 	readonly account: AccountOptions
 	readonly main: Leaf<M>
+	// Why the page may be out of date, such as the server out of reach: a warning in the sidebar, whose menu says it and offers Retry.
+	readonly notice: Option.Option<string>
 	// Over everything, such as an alert.
 	readonly over?: Leaf<M> | undefined
+	// Asks again for what the notice is about.
+	readonly retry: Press
 	readonly sidebar?: SidebarItemsOptions | undefined
 	readonly writes?: Writes | undefined
 }) {
 	const view = page<M>()
 		.prop('accent', options.accent)
 		.prop('items', encodeJson(options.sidebar?.items ?? []))
+		.prop('notice', Option.getOrElse(options.notice, Function.constant('')))
 		.prop('selected', options.sidebar?.selected ?? '')
 		.prop(
 			'account',
@@ -83,5 +89,6 @@ export function sidebarPage<M>(options: {
 			Predicate.isNotUndefined(options.over) && pagePart<M>().key('over').prop('over', true).children(options.over)
 		)
 	const opens = Predicate.isUndefined(options.sidebar) ? view : options.sidebar.open(view, 'open')
-	return system.Host<M>().key('page').style({flex: 1}).children(options.account.press(opens, 'signOut'))
+	const asks = options.retry(options.account.press(opens, 'signOut'), 'retry')
+	return system.Host<M>().key('page').style({flex: 1}).children(asks)
 }

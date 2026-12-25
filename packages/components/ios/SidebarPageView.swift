@@ -10,13 +10,22 @@ final class PagePartProps: UIBaseViewProps {
 // One part of the page, drawn by the page that holds it.
 struct PagePartView: ExpoSwiftUI.View {
   @ObservedObject var props: PagePartProps
+  @State private var waits = true
 
   init(props: PagePartProps) {
     self.props = props
   }
 
   var body: some View {
-    Children()
+    // iOS drops an alert asked for while something else stands there or still closes, such as the save it is about.
+    if props.over, waits {
+      Color.clear.task {
+        while !presented().isEmpty, (try? await Task.sleep(for: .milliseconds(50))) != nil {}
+        waits = Task.isCancelled
+      }
+    } else {
+      Children()
+    }
   }
 }
 
@@ -24,11 +33,13 @@ final class SidebarPageProps: UIBaseViewProps {
   @Field var items = ""
   @Field var selected = ""
   @Field var account = ""
+  @Field var notice = ""
   @Field var accent = ""
   // Each completed write as one haptic: the count grows by one per write, the feedback says how the last one ended.
   @Field var writeCount = 0
   @Field var writeFeedback = "success"
   var onOpen = EventDispatcher()
+  var onRetry = EventDispatcher()
   var onSignOut = EventDispatcher()
 }
 
@@ -49,8 +60,8 @@ struct SidebarPageView: ExpoSwiftUI.View {
 
   var body: some View {
     SidebarPage(
-      account: account, items: items, selected: props.selected, accent: Color(token: props.accent) ?? .primary,
-      open: open, signOut: { props.onSignOut([:]) }
+      account: account, notice: props.notice.isEmpty ? nil : props.notice, items: items, selected: props.selected,
+      accent: Color(token: props.accent) ?? .primary, open: open, retry: { props.onRetry([:]) }, signOut: { props.onSignOut([:]) }
     ) { _ in
       parts.first { !$0.props.over }
         .frame(maxWidth: .infinity, maxHeight: .infinity)

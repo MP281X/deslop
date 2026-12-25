@@ -1,6 +1,5 @@
 import {Array, Option, Predicate} from 'effect'
 
-import {listTitle} from '@deslop/components/format'
 import {LOADING, READY} from '@deslop/components/panes'
 import {shellProblem} from '@deslop/components/shell'
 import {TagLink, TagRail} from '@deslop/components/web/article'
@@ -29,7 +28,7 @@ export function OpmPage(h: WebHost, screen: OpmScreen) {
 					content: () => chapterList(h, screen),
 					// A search spans both series whatever the bar has chosen.
 					filters:
-						Option.isNone(screen.shelf.found) &&
+						!screen.shelf.searched &&
 						TagRail(h, 'Series').children(
 							Array.map(FILTERS, filter =>
 								screen
@@ -47,12 +46,12 @@ export function OpmPage(h: WebHost, screen: OpmScreen) {
 						),
 					// What the chapters' read stands at: failed and why, waiting or ready.
 					read: Option.getOrElse(screen.failure, () => (screen.waiting ? LOADING : READY)),
-					title: listTitle(CHAPTERS.label, screen.query),
+					title: screen.shelf.searched ? 'Results' : CHAPTERS.label,
 					// Covers stand where they will land, the one being read first and large.
 					waiting: {leads: true, rows: 180, shape: COVER_SHAPE}
 				},
 				// Remember the scroll position for each filter; what a search found starts at its top.
-				listKey: Option.isSome(screen.shelf.found) ? undefined : screen.section,
+				listKey: screen.shelf.searched ? undefined : screen.section,
 				name: 'OPM',
 				// Said only while the chapters are not current: why, or since when.
 				notice: screen.notice,

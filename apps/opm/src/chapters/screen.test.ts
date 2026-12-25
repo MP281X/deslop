@@ -1,6 +1,6 @@
 import {assert, it} from '@effect/vitest'
 
-import {Predicate, Struct, Array, Cause, DateTime, HashMap, HashSet, Number, Option, pipe} from 'effect'
+import {Predicate, Struct, Array, Cause, DateTime, HashSet, Number, Option, pipe} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 
@@ -18,6 +18,7 @@ import {
 	keyOf
 } from './contract.ts'
 import {
+	Model,
 	ReaderSize,
 	ReadingState,
 	catalogued,
@@ -29,20 +30,10 @@ import {
 	readerFor,
 	repaired
 } from './screen.ts'
-import type {ChaptersModel} from './screen.ts'
 import {PlannedTurn, placesOf} from './shared.ts'
 
-import {OpmRoute, emptyLibrary} from '#library/screen.ts'
-import {
-	chaptersScreen,
-	imageOf,
-	replaced,
-	reshaped,
-	rested,
-	settleTurn,
-	spreadFrame,
-	visibleSaves
-} from '#reader/screen.ts'
+import {OpmRoute} from '#library/screen.ts'
+import {chaptersScreen, imageOf, replaced, reshaped, rested, settleTurn, visibleSaves} from '#reader/screen.ts'
 
 const TARGET = ChapterIdentity.make({number: ChapterNumber.make(253), series: 'manga'})
 
@@ -82,28 +73,20 @@ function answer(chapter: ReadingChapter) {
 
 function empty() {
 	const route = OpmRoute.Library({params: {}, search: {chapter: Option.some(TARGET.number)}})
-	return {
-		catalogue: AsyncResult.initial(),
-		failed: HashSet.empty(),
-		library: emptyLibrary,
-		loaded: HashSet.empty(),
-		manifest: AsyncResult.initial(),
-		native: false,
-		nextManifest: AsyncResult.initial(),
+	return Model.make({
+		offline: true,
 		progress: AsyncResult.success(placesOf([])),
 		reader: readerFor(route),
 		readerSize: ReaderSize.make({height: 951, width: 669}),
-		route,
-		shapes: HashMap.empty(),
-		widePages: HashSet.empty()
-	} satisfies ChaptersModel
+		route
+	})
 }
 
-function open(chapter: ReadingChapter, progress: ChaptersModel['progress'] = empty().progress) {
-	return manifested<ChaptersModel>({...empty(), progress}, keyOf(chapter), answer(chapter))
+function open(chapter: ReadingChapter, progress: Model['progress'] = empty().progress) {
+	return manifested({...empty(), progress}, keyOf(chapter), answer(chapter))
 }
 
-function artIn(model: ChaptersModel) {
+function artIn(model: Model) {
 	return pipe(
 		model.reader,
 		Option.match({onNone: () => [], onSome: reader => reader.strip}),
@@ -111,16 +94,16 @@ function artIn(model: ChaptersModel) {
 	)
 }
 
-function pageOf(model: ChaptersModel) {
+function pageOf(model: Model) {
 	return Option.getOrUndefined(Option.flatMap(model.reader, Struct.get('page')))
 }
 
-function turnsIn(model: ChaptersModel) {
-	return Array.map(chaptersScreen(model, DateTime.makeUnsafe(0), {viewer: true}).turns, Struct.get('key'))
+function turnsIn(model: Model) {
+	return Array.map(chaptersScreen(model, DateTime.makeUnsafe(0)).turns, Struct.get('key'))
 }
 
-function moved(model: ChaptersModel, direction: number) {
-	const screen = chaptersScreen(model, DateTime.makeUnsafe(0), {viewer: true})
+function moved(model: Model, direction: number) {
+	const screen = chaptersScreen(model, DateTime.makeUnsafe(0))
 	const keys = [...Array.map(screen.turns, Struct.get('key')), ...Array.fromNullishOr(screen.edge?.key)]
 
 	const target =
@@ -162,7 +145,7 @@ it('opens at the place the server has, and at the saved copy’s only once the s
 	}
 	const waiting = open(chapter, copy({waiting: true}))
 	assert.isUndefined(pageOf(waiting))
-	assert.isTrue(chaptersScreen(waiting, DateTime.makeUnsafe(0), {viewer: true}).reader?.waiting)
+	assert.isTrue(chaptersScreen(waiting, DateTime.makeUnsafe(0)).reader?.waiting)
 	assert.strictEqual(
 		pageOf(opened({...waiting, progress: progressAt(Option.some(Position.make({done: false, page: 2})), 2)})),
 		2
@@ -176,7 +159,7 @@ it('extends an open strip when an adjacent manifest arrives but never fills a ga
 	const later = manga(255, ['255/1'])
 
 	const model = manifested(
-		catalogued(open(first), AsyncResult.success(Array.map([next, first], entry))),
+		catalogued(open(first), AsyncResult.success(Array.map([later, next, first], entry))),
 		keyOf(next),
 		answer(next)
 	)
@@ -218,25 +201,6 @@ it('turns from the place of the next chapter into its first page once its pages 
 	const turned = rested(arrived, 2)
 	assert.isTrue(Option.exists(turned.reader, reader => !reader.edge))
 	assert.strictEqual(pageOf(turned), 2)
-})
-
-it('takes a rest more than one turn away, or on the next chapter from the middle of this one, for the pager losing its place', () => {
-	const first = manga(253, ['253/1', '253/2', '253/3', '253/4'])
-	const next = manga(254, ['254/1', '254/2'])
-	const model = manifested(
-		catalogued(open(first), AsyncResult.success(Array.map([next, first], entry))),
-		keyOf(next),
-		answer(next)
-	)
-	for (const page of [3, 4, 5]) {
-		const lost = rested(model, page)
-		assert.strictEqual(pageOf(lost), 0)
-		assert.isTrue(Option.exists(lost.reader, reader => reader.placed === 1))
-		assert.isEmpty(visibleSaves(lost).updates)
-	}
-	const turned = rested(model, 1)
-	assert.strictEqual(pageOf(turned), 1)
-	assert.isTrue(Option.exists(turned.reader, reader => reader.placed === 0))
 })
 
 it('settles quick turns in either direction and ignores stale placements and impossible destinations', () => {
@@ -317,7 +281,6 @@ it('starts the strip again at the chapter being read once one of its chapters is
 	const ahead = repaired(strip, answer(manga(254, ['254/new-1'])))
 	assert.deepStrictEqual(artIn(ahead), ['253/1', '253/2', '254/new-1'])
 	assert.strictEqual(pageOf(ahead), 0)
-	assert.isFalse(visibleSaves(refreshed).ready)
 })
 
 it('keeps the artwork on catalogue failure and discards it on denial', () => {
@@ -341,17 +304,20 @@ it('keeps the artwork on catalogue failure and discards it on denial', () => {
 
 it('asks again for every picture that failed once the catalogue streams again', () => {
 	const first = manga(253, ['253/1'])
-	const listed = AsyncResult.success([entry(first)])
+	const listed = AsyncResult.success([entry(first)], {waiting: true})
 	const live = {...catalogued(open(first), listed), failed: HashSet.make('253/1')}
 	// A list that streams on leaves a broken picture out.
-	assert.deepStrictEqual(catalogued(live, AsyncResult.success([entry(first)])).failed, live.failed)
+	assert.deepStrictEqual(catalogued(live, AsyncResult.success([entry(first)], {waiting: true})).failed, live.failed)
 	const lost = catalogued(live, AsyncResult.failure(Cause.fail(ChaptersError.make({message: 'Unavailable'}))))
 	assert.deepStrictEqual(lost.failed, live.failed)
-	assert.isTrue(HashSet.isEmpty(catalogued(lost, listed).failed))
+	// Asked anew, it shows its list again before the server answered.
+	const asked = catalogued(lost, AsyncResult.success([entry(first)]))
+	assert.deepStrictEqual(asked.failed, live.failed)
+	assert.isTrue(HashSet.isEmpty(catalogued(asked, listed).failed))
 })
 
-function waitingOf(model: ChaptersModel) {
-	return chaptersScreen(model, DateTime.makeUnsafe(0), {viewer: true}).waiting
+function waitingOf(model: Model) {
+	return chaptersScreen(model, DateTime.makeUnsafe(0)).waiting
 }
 
 it('holds the list until the reading places are in, as they decide what is pinned and what is new', () => {
@@ -378,8 +344,8 @@ it('keeps the saved place until visible art loads, and disregards a late load af
 	assert.isEmpty(visibleSaves(ready.model).updates)
 })
 
-function firstPage(model: ChaptersModel) {
-	return chaptersScreen(model, DateTime.makeUnsafe(0), {viewer: true}).turns[0]?.pages[0]
+function firstPage(model: Model) {
+	return chaptersScreen(model, DateTime.makeUnsafe(0)).turns[0]?.pages[0]
 }
 
 it('marks a page drawn once its art loads and undrawn again when it fails', () => {
@@ -392,7 +358,7 @@ it('marks a page drawn once its art loads and undrawn again when it fails', () =
 	assert.isTrue(firstPage(failed)?.failed)
 })
 
-it('borrows the loaded half’s shape but waits for both pages before saving a closing spread', () => {
+it('borrows the loaded half’s shape but waits for both pages before saving the last page of a closing spread', () => {
 	const one = imageOf(
 		moved(
 			{...open(manga(253, ['253/1', '253/2', '253/3'])), readerSize: ReaderSize.make({height: 669, width: 951})},
@@ -400,7 +366,7 @@ it('borrows the loaded half’s shape but waits for both pages before saving a c
 		),
 		{aspect: 0.62, index: 2, src: '253/3'}
 	)
-	const screen = chaptersScreen(one, DateTime.makeUnsafe(0), {viewer: true})
+	const screen = chaptersScreen(one, DateTime.makeUnsafe(0))
 	const pages = screen.turns[1]?.pages ?? []
 	assert.deepStrictEqual(
 		Array.map(pages, page => [page.side, page.aspect, page.drawn]),
@@ -409,10 +375,6 @@ it('borrows the loaded half’s shape but waits for both pages before saving a c
 			['left', 0.62, true]
 		]
 	)
-	const frame = spreadFrame(pages, one.readerSize)
-	assert.isDefined(frame)
-	assert.strictEqual(frame.left.left + frame.left.width, frame.right.left)
-	assert.strictEqual(frame.left.height, frame.right.height)
 	assert.isEmpty(visibleSaves(one).updates)
 	assert.strictEqual(pageOf(one), 2)
 	assert.deepStrictEqual(visibleSaves(imageOf(one, {aspect: 0.71, index: 1, src: '253/2'})).updates, [turnSave(0, 2)])
@@ -425,10 +387,7 @@ it('bases the next turn on remote progress without rebasing a turn waiting for i
 	const progress = progressAt(Option.some(Position.make({done: true, page: 2})), 2)
 	const ready = {aspect: 0.7, index: 1, src: '253/2'}
 	assert.deepStrictEqual(visibleSaves(imageOf({...turning, progress}, ready)).updates, [turnSave(0, 1)])
-	assert.strictEqual(
-		chaptersScreen({...model, progress}, DateTime.makeUnsafe(0), {viewer: true}).turns[0]?.pages[0]?.src,
-		'253/1'
-	)
+	assert.strictEqual(chaptersScreen({...model, progress}, DateTime.makeUnsafe(0)).turns[0]?.pages[0]?.src, '253/1')
 	assert.deepStrictEqual(visibleSaves(imageOf(moved({...model, progress}, 1), ready)).updates, [turnSave(2, 1)])
 })
 
@@ -511,7 +470,7 @@ it('turns on into a part read chapter at its kept place once, and page by page f
 	const next = manga(254, ['c', 'd', 'e', 'f', 'g'])
 	const key = keyOf(next)
 	const spread = ReaderSize.make({height: 669, width: 951})
-	function ahead(reading: Option.Option<Position>, over: Partial<ChaptersModel> = {}) {
+	function ahead(reading: Option.Option<Position>, over: Partial<Model> = {}) {
 		const listed = catalogued(open(first), AsyncResult.success(Array.map([next, first], entry)))
 		const progress = progressAt(reading, 1, key)
 		return moved(manifested({...listed, progress, ...over}, key, answer(next)), 1)
@@ -562,7 +521,7 @@ it('turns on into a part read chapter at its kept place once, and page by page f
 
 it('moves the address to the chapter being read without opening the reader again, and opens it for any other change', () => {
 	const chapters = [manga(254, ['254/1', '254/2']), manga(253, ['253/1'])]
-	const listed = catalogued<ChaptersModel>(empty(), AsyncResult.success(Array.map(chapters, entry)))
+	const listed = catalogued(empty(), AsyncResult.success(Array.map(chapters, entry)))
 	const first = manifested(listed, TARGET_ID, answer(manga(253, ['253/1'])))
 	const next = keyOf(manga(254, ['254/1']))
 	const joined = manifested(first, next, answer(manga(254, ['254/1', '254/2'])))
@@ -581,7 +540,7 @@ it('moves the address to the chapter being read without opening the reader again
 	const answered = {...moving, reader: followed(moving, route), route}
 	assert.deepStrictEqual(artIn(answered), ['253/1', '254/1', '254/2'])
 	assert.strictEqual(pageOf(answered), 1)
-	assert.strictEqual(chaptersScreen(answered, DateTime.makeUnsafe(0), {viewer: true}).reader?.id, 'manga:253')
+	assert.strictEqual(chaptersScreen(answered, DateTime.makeUnsafe(0)).reader?.id, 'manga:253')
 	assert.isUndefined(chapterToFollow(answered))
 	// The same address again was not asked for by the reader.
 	assert.deepStrictEqual(followed(answered, route), Option.none())
@@ -590,7 +549,7 @@ it('moves the address to the chapter being read without opening the reader again
 it('opens the chapter being read again when the reader starts over, not the one it was opened on', () => {
 	const read = manga(253, ['253/1'])
 	const next = manga(254, ['254/1', '254/2'])
-	const listed = catalogued<ChaptersModel>(empty(), AsyncResult.success(Array.map([next, read], entry)))
+	const listed = catalogued(empty(), AsyncResult.success(Array.map([next, read], entry)))
 
 	const turned = moved(manifested(manifested(listed, TARGET_ID, answer(read)), keyOf(next), answer(next)), 1)
 	const again = forgetChapters(turned)

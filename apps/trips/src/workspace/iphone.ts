@@ -2,7 +2,7 @@ import {Function, Option} from 'effect'
 
 import {nativeComponents} from '@deslop/components/native/components'
 import {accountAlert, systemFailure, systemQuestion} from '@deslop/components/native/confirmation'
-import type {PhoneHost} from '@deslop/components/native/grouped'
+import type {PhoneHost} from '@deslop/components/native/pane'
 import {system} from '@deslop/components/native/swift-ui'
 import {NativeTheme, frame} from '@deslop/components/native/theme'
 import {shellProblem} from '@deslop/components/shell'
