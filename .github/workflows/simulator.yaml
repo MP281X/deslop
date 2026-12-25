@@ -64,7 +64,8 @@ jobs:
     env:
       GH_TOKEN: ${{ github.token }}
       APP: ${{ matrix.app }}
-      NATIVE: ${{ matrix.native }}
+      # The app that comes out must carry the key Linux planned it under.
+      DESLOP_RUNTIME_VERSION: ${{ matrix.native }}
     steps:
       - uses: actions/checkout@v7
       - uses: voidzero-dev/setup-vp@v1.23.2
@@ -87,7 +88,7 @@ jobs:
           source .github/iphone.sh
           source .github/simulator.sh
           cd "apps/$APP"
-          stage_simulator_app "$APP" "$NATIVE" "$JAVASCRIPT" "$RUNNER_TEMP/base.tar.gz"
+          stage_simulator_app "$APP" "$DESLOP_RUNTIME_VERSION" "$JAVASCRIPT" "$RUNNER_TEMP/base.tar.gz"
       - name: Upload the base
         id: upload
         if: steps.base.outputs.built == 'true'

@@ -16,7 +16,9 @@ Every app installs with `npm install --global @deslop/<app>` and runs as `<app> 
 
 ## iPhone builds
 
-On the Mac, in the app: `vp exec deslop-iphone prepare`, `pod install` in the generated `ios/`, then build its Release scheme in Xcode; the build embeds the JavaScript, so every change reaches a phone only as a new signed build. `vp exec deslop-iphone` bundles that JavaScript and writes `.expo/iphone-fingerprint`, which Release compares with the last TestFlight upload.
+On the Mac, in the app: `vp exec deslop-iphone prepare`, `pod install` in the generated `ios/`, then build its Release scheme in Xcode, which embeds the JavaScript.
+
+A phone runs the newest JavaScript its own native part can run. `vp exec deslop-iphone` writes it to `dist/iphone` under the native key: a hash of the native modules, the Swift, the Expo config and `.github/iphone`. The app's server offers it at `/api/iphone-update` to phones with that key, and Release uploads a build to TestFlight only when the key changes. The app fetches it on every return and starts it two seconds after it leaves the screen, at the same address, unless something is open over it: a ticket, a question, a sign-in. Scroll and what a screen keeps in its model start over. A version that fails before its first frame gives way to the one before it. Simulator copies never update.
 
 ## APNs
 

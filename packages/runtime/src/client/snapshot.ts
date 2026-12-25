@@ -36,7 +36,7 @@ export class SnapshotError extends Schema.TaggedError<SnapshotError, {readonly b
 ) {}
 
 export type SnapshotEntry = typeof SnapshotEntry.Type
-export const SnapshotEntry = Schema.Literals(['copy', 'epoch'])
+export const SnapshotEntry = Schema.Literals(['copy', 'epoch', 'place'])
 
 export type SnapshotStorage = {
 	readonly read: (entry: SnapshotEntry) => Effect.Effect<Option.Option<string>, SnapshotError>

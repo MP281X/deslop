@@ -24,6 +24,10 @@ public class DeslopComponentsModule: Module {
       try Snapshot(app, entry).write(value)
     }.runOnQueue(Snapshot.queue)
 
+    AsyncFunction("mayRestart") { () async -> Bool in
+      await mayRestart()
+    }
+
     Events("reconnected")
     OnStartObserving("reconnected") {
       let monitor = NWPathMonitor()
@@ -61,6 +65,21 @@ public class DeslopComponentsModule: Module {
         try ReaderChrome(from: params, appContext: appContext, eventDispatcher: eventDispatcher)
       }
     }
+  }
+}
+
+// Two seconds after leaving the screen, whether the app may start again: still out of sight, with nothing open over it that the start would close, such as a ticket, a question, a picker or a sign-in.
+@MainActor private func mayRestart() async -> Bool {
+  let app = UIApplication.shared
+  // iOS would suspend the app halfway through the start.
+  let awake = app.beginBackgroundTask()
+  Task {
+    try? await Task.sleep(for: .seconds(15))
+    app.endBackgroundTask(awake)
+  }
+  try? await Task.sleep(for: .seconds(2))
+  return app.applicationState == .background && app.connectedScenes.allSatisfy { scene in
+    (scene as? UIWindowScene)?.windows.allSatisfy { $0.rootViewController?.presentedViewController == nil } ?? true
   }
 }
 
