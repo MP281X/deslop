@@ -137,23 +137,23 @@ export class World extends Game {
 		this.mine.forget()
 	}
 
-	// The thumb is here: from now on it is you who rides.
-	press() {
+	// The thumb is here, with so many pixels of glass to its left and right: from now on it is you who rides.
+	press(left = 190, right = 190) {
 		this.isDemo = false
 		this.idle = 0
 		this.isDown = true
-		this.mine.drive.press()
+		this.mine.drive.press(left, right)
 		this.mine.wake()
 	}
 
-	// How far it slid from where it came down, right and down.
-	slide(right: number, down: number) {
-		if (this.isDown && !this.isDemo) this.mine.drive.slide(right, down)
+	// How far it slid from where it came down, right and down, and when, in seconds.
+	slide(right: number, down: number, at: number) {
+		if (this.isDown && !this.isDemo) this.mine.drive.slide(right, down, at)
 	}
 
-	lift() {
+	lift(at = 0) {
+		if (this.isDown && !this.isDemo) this.mine.drive.lift(at)
 		this.isDown = false
-		if (!this.isDemo) this.mine.drive.lift()
 	}
 
 	protected override lands(figure: Figure) {
@@ -186,10 +186,10 @@ export class World extends Game {
 		this.idle = this.isDown && !this.isDemo ? 0 : this.idle + dt
 		this.mine.rode = this.isDemo ? 0 : this.mine.rode + dt
 		if (this.isDemo) {
-			this.mine.drive.steer({
-				aim: clamp(away / 9, -1, 1),
-				hold: this.pilot.holds(this.mine.rider, this.giants.next(this.mine.rider.s + 6))
-			})
+			const giant = this.giants.next(this.mine.rider.s + 6)
+			// It swings from side to side, to show that one can, until the next heart is near.
+			const swing = giant.s - this.mine.rider.s > 170 ? Math.sin(this.time * 1.6) * 11 : 0
+			this.mine.drive.steer({aim: clamp((away + swing) / 9, -1, 1), hold: this.pilot.holds(this.mine.rider, giant)})
 		} else if (!this.isDown) {
 			this.mine.drive.rest(away)
 			this.isDemo = this.idle > 14

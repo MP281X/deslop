@@ -184,7 +184,8 @@ export class Figure {
 			this.rider.y = mark.y
 			this.forget()
 		}
-		this.rider.hold = mark.hold
+		// Until the next mark it goes on sideways as fast as it did.
+		this.drive.steer({aim: mark.vx / 24, hold: mark.hold})
 		this.rider.air = mark.air
 		this.rider.vs = mark.vs
 		this.rider.vx = mark.vx

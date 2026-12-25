@@ -25,6 +25,8 @@ export class Rider {
 	// The thumb: down or up, and how far to a side, -1 to 1.
 	hold = false
 	aim = 0
+	// How hard gifts and giants pushed it across since its last step, for a thumb that has to give way to them.
+	pushed = 0
 	// Fast enough for a heart. Once fast in a flight, the hit counts until the landing.
 	sure = false
 	// How hot the cape shows it, 0 to 1.
@@ -86,6 +88,7 @@ export class Rider {
 	nudge(along: number, across: number, up: number) {
 		this.vs += along
 		this.vx += across
+		this.pushed += across
 		this.vy += up
 		if (!this.air) this.along += along
 		if (up > 0) this.air = true

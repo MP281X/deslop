@@ -8,7 +8,7 @@ import {Change, NO_GIFT, News, TODAY, VariantId, changed} from './contract.ts'
 const ANTLERS = VariantId.make('antlers')
 const SPRING = VariantId.make('spring')
 const TALL = VariantId.make('tall')
-const direct = Change.cases.Picked.make({axis: 'steering', variant: VariantId.make('direct')})
+const leaning = Change.cases.Picked.make({axis: 'steering', variant: VariantId.make('leash')})
 const heavy = Change.cases.Slid.make({slider: 'gravity', value: 40})
 const heavier = Change.cases.Slid.make({slider: 'gravity', value: 50})
 
@@ -21,8 +21,8 @@ function joined() {
 
 describe('what a game plays with', () => {
 	it('keeps what two people changed at the same time', () => {
-		const choice = changed(changed(TODAY, direct), heavy)
-		assert.strictEqual(choice.one.steering, 'direct')
+		const choice = changed(changed(TODAY, leaning), heavy)
+		assert.strictEqual(choice.one.steering, 'leash')
 		assert.strictEqual(choice.sliders.gravity, 40)
 		assert.strictEqual(choice.one.look, TODAY.one.look)
 	})
@@ -75,8 +75,8 @@ describe('what one phone plays with', () => {
 	it('takes what a friend changes, under what is still on its way', () => {
 		const agreed = joined()
 		agreed.touch(heavy)
-		agreed.hear(News.cases.Chosen.make({choice: changed(TODAY, direct), count: 0}))
-		assert.strictEqual(agreed.choice().one.steering, 'direct')
+		agreed.hear(News.cases.Chosen.make({choice: changed(TODAY, leaning), count: 0}))
+		assert.strictEqual(agreed.choice().one.steering, 'leash')
 		assert.strictEqual(agreed.choice().sliders.gravity, 40)
 	})
 
@@ -84,9 +84,9 @@ describe('what one phone plays with', () => {
 		const agreed = joined()
 		agreed.touch(heavy)
 		agreed.part()
-		agreed.touch(direct)
+		agreed.touch(leaning)
 		assert.strictEqual(agreed.choice().sliders.gravity, 40)
-		assert.strictEqual(agreed.choice().one.steering, 'direct')
+		assert.strictEqual(agreed.choice().one.steering, 'leash')
 		agreed.hear(News.cases.Welcome.make({broke: [], choice: TODAY, near: Option.none(), place: 0, seconds: 0}))
 		assert.deepStrictEqual(agreed.choice(), TODAY)
 	})
