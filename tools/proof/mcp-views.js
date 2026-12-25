@@ -1,4 +1,4 @@
-// Serves every app's MCP views from its built server on scratch data and captures each in T3's place: light and dark at a narrow and a wide host width, plus one still of a view that followed the host from dark and wide to light and narrow.
+// Serves every app's MCP views from its built server on scratch data and captures each in T3's place, in a thread that has stopped: light and dark at a narrow and a wide host width, plus one still of a view that followed the host from dark and wide to light and narrow, and one of each result without a picture.
 // Usage, after `vp run build`: node tools/proof/mcp-views.js <out-dir> [app ...]
 import {randomBytes} from 'node:crypto'
 import {mkdirSync, writeFileSync} from 'node:fs'
@@ -140,7 +140,7 @@ const NOTES = [
 ]
 const quoted = value => (value === null || value === undefined ? 'NULL' : `'${String(value).replaceAll("'", "''")}'`)
 
-// Each view draws the model's result through its served `<tool>_view`, which mounts the page's own region: `args` calls the real tool on the scratch server, `result` stands in for what the model received, and `scratch` writes the app's scratch database for the captures with the rows the view reads.
+// `args` calls the real tool on the scratch server, whose result carries its picture; `scratch` writes the app's scratch database first with the rows both read.
 const VIEWS = [
 	{
 		app: 'gateway',
@@ -161,8 +161,7 @@ const VIEWS = [
 	},
 	{
 		app: 'stash',
-		// The first page of a longer list, so the view says how many of how many.
-		result: {notes: NOTES, total: 42},
+		args: {},
 		scratch: [
 			`INSERT INTO notes (id, createdAt, source, status, title, summary, text, url, issue) VALUES ${NOTES.map(
 				note =>
@@ -173,6 +172,8 @@ const VIEWS = [
 		].join(';\n'),
 		tool: 'search_notes'
 	},
+	// The first page of a longer list.
+	{app: 'stash', args: {limit: 2}, name: 'search_notes-page', tool: 'search_notes'},
 	{
 		app: 'gateway',
 		args: {range: '30d'},
@@ -204,7 +205,14 @@ function contentSecurityPolicy(csp = {}) {
 
 const sleep = ms => new Promise(done => setTimeout(done, ms))
 
-// The page T3 would embed the view in: it answers the bridge, proxies the view's tool calls to its server and draws the host's theme and width, in a frame of 320 px until the view says its height and never under 80 px, as T3's. `bare=1` simulates a host that hands over no theme or style variables.
+// What T3 hands over when a result has no picture: a call that failed, as Claude flattens it; a result from before its picture came with it; and none at all, as in a compacted chat.
+const WITHOUT = {
+	failed: {content: [{text: 'Storage failed.', type: 'text'}]},
+	gone: undefined,
+	plain: {content: [{text: '{}', type: 'text'}], structuredContent: {}}
+}
+
+// The page T3 would embed the view in: it answers the bridge, refuses every call as it does once a thread has stopped, and draws the host's theme and width, in a frame of 320 px until the view says its height and never under 80 px, nor over 420 on the phone, as T3's. `bare=1` simulates a host that hands over no theme or style variables.
 const HOST_PAGE = `<!doctype html><html><head><meta charset="utf-8"><style>
 html{color-scheme:light;background:#fcfcfc}html[data-theme=dark]{color-scheme:dark;background:#0a0a0a}
 body{margin:0;padding:16px}iframe{display:block;border:0;height:320px}
@@ -216,7 +224,7 @@ const bare = query.get('bare') === '1'
 const host = {theme: query.get('theme'), width: Number(query.get('width'))}
 const VARIABLES = ${JSON.stringify(HOST)}
 window.heights = []
-const context = () => bare ? {toolInfo: {tool: {name: data.app + '__' + data.tool}}} : ({
+const context = () => bare ? {} : ({
   theme: host.theme,
   styles: {variables: VARIABLES[host.theme]},
   displayMode: 'inline',
@@ -226,8 +234,7 @@ const context = () => bare ? {toolInfo: {tool: {name: data.app + '__' + data.too
   locale: 'en-US',
   timeZone: 'Europe/Rome',
   deviceCapabilities: {touch: false, hover: true},
-  safeAreaInsets: {top: 0, right: 0, bottom: 0, left: 0},
-  toolInfo: {tool: {name: data.app + '__' + data.tool}}
+  safeAreaInsets: {top: 0, right: 0, bottom: 0, left: 0}
 })
 let sent
 const draw = () => {
@@ -244,29 +251,25 @@ window.setHost = next => {
   sent = now
   if (Object.keys(changed).length > 0) post({method: 'ui/notifications/host-context-changed', params: changed})
 }
-addEventListener('message', async event => {
+addEventListener('message', event => {
   if (event.source !== frame.contentWindow) return
   const message = event.data
   if (message?.jsonrpc !== '2.0') return
   if (message.method === 'ui/initialize') {
     sent = context()
-    return post({id: message.id, result: {protocolVersion: message.params.protocolVersion, hostInfo: {name: 'mcp-views', version: '1'}, hostCapabilities: {openLinks: {}, serverTools: {}}, hostContext: sent}})
+    return post({id: message.id, result: {protocolVersion: message.params.protocolVersion, hostInfo: {name: 'mcp-views', version: '1'}, hostCapabilities: {openLinks: {}}, hostContext: sent}})
   }
   if (message.method === 'ui/notifications/initialized') {
     post({method: 'ui/notifications/tool-input', params: {arguments: data.arguments}})
-    return post({method: 'ui/notifications/tool-result', params: data.result})
+    if (data.result) post({method: 'ui/notifications/tool-result', params: data.result})
+    return
   }
   if (message.method === 'ui/notifications/size-changed') {
     window.heights.push(message.params.height)
-    frame.style.height = Math.max(80, message.params.height) + 'px'
+    frame.style.height = Math.min(host.width === ${WIDTHS.narrow} ? 420 : 2000, Math.max(80, message.params.height)) + 'px'
     return
   }
-  if (message.method === 'tools/call') {
-    const name = message.params.name.replace(data.app + '__', '')
-    const answer = await fetch('/call', {method: 'POST', body: JSON.stringify({app: data.app, name, arguments: message.params.arguments})}).then(response => response.json())
-    return post(answer.error ? {id: message.id, error: answer.error} : {id: message.id, result: answer.result})
-  }
-  if (message.id !== undefined) post({id: message.id, result: {}})
+  if (message.id !== undefined) post({id: message.id, error: {code: -32000, message: "The app's thread is not running."}})
 })
 draw()
 const policy = '<meta http-equiv="Content-Security-Policy" content="' + data.policy + '">'
@@ -288,10 +291,10 @@ async function settled(browser, timeout = 60_000) {
 					awaitPromise: true,
 					contextId: world.executionContextId,
 					expression: `(async () => {
-  const out = document.getElementById('out'), problem = document.getElementById('problem')
-  if (!out || (out.getAttribute('aria-busy') !== 'false' && !problem.textContent)) return null
+  const out = document.getElementById('out')
+  if (out?.getAttribute('aria-busy') !== 'false') return null
   await document.fonts.ready
-  return JSON.stringify({problem: problem.textContent || (out.textContent.trim() || out.querySelector('img, svg') ? '' : 'The view drew nothing.'), height: Math.ceil(document.documentElement.getBoundingClientRect().height), fonts: [...document.fonts].filter(face => face.status === 'loaded').map(face => face.family)})
+  return JSON.stringify({problem: out.querySelector('.ui-mcp-told')?.textContent ?? (out.textContent.trim() || out.querySelector('img, svg') ? '' : 'The view drew nothing.'), height: Math.ceil(document.documentElement.getBoundingClientRect().height), fonts: [...document.fonts].filter(face => face.status === 'loaded').map(face => face.family)})
 })()`,
 					returnByValue: true
 				})
@@ -327,7 +330,7 @@ async function load(browser, base, view, theme, width, options = {}) {
 		features: [{name: 'prefers-color-scheme', value: options.bare ? theme : theme === 'dark' ? 'light' : 'dark'}]
 	})
 	await browser.page('Page.navigate', {
-		url: `${base}/host?view=${encodeURIComponent(viewName(view))}&theme=${theme}&width=${width}${options.bare ? '&bare=1' : ''}`
+		url: `${base}/host?view=${encodeURIComponent(viewName(view))}&theme=${theme}&width=${width}${options.bare ? '&bare=1' : ''}${options.without ? `&without=${options.without}` : ''}`
 	})
 	return settled(browser)
 }
@@ -399,32 +402,24 @@ async function main() {
 		const uri = listed._meta.ui.resourceUri
 		const resource = (await server.rpc('resources/read', {uri})).result.contents[0]
 		const input = view.args ?? {}
-		const result = view.result
-			? {content: [{text: JSON.stringify(view.result), type: 'text'}], isError: false, structuredContent: view.result}
-			: (await server.rpc('tools/call', {arguments: input, name: view.tool})).result
+		const {result} = await server.rpc('tools/call', {arguments: input, name: view.tool})
 		scenarios.set(viewName(view), {
-			app: view.app,
 			arguments: input,
 			html: resource.text,
 			policy: contentSecurityPolicy(resource._meta?.ui?.csp),
-			result,
-			tool: view.tool
+			result
 		})
 	}
-	const http = createServer(async (request, response) => {
+	const http = createServer((request, response) => {
 		const url = new URL(request.url, 'http://localhost')
 		if (url.pathname === '/host') return response.writeHead(200, {'content-type': 'text/html'}).end(HOST_PAGE)
 		if (url.pathname === '/scenario') {
+			const without = url.searchParams.get('without')
 			return response
 				.writeHead(200, {'content-type': 'application/json'})
-				.end(JSON.stringify(scenarios.get(url.searchParams.get('view'))))
-		}
-		if (url.pathname === '/call') {
-			let body = ''
-			for await (const chunk of request) body += chunk
-			const call = JSON.parse(body)
-			const answer = await servers.get(call.app).rpc('tools/call', {arguments: call.arguments, name: call.name})
-			return response.writeHead(200, {'content-type': 'application/json'}).end(JSON.stringify(answer))
+				.end(
+					JSON.stringify({...scenarios.get(url.searchParams.get('view')), ...(without && {result: WITHOUT[without]})})
+				)
 		}
 		response.writeHead(404).end()
 	})
@@ -483,6 +478,12 @@ async function main() {
 	await toggleOpen(browser, bareState.world)
 	await capture(browser, bareFile, WIDTHS.wide, await hostHeight(browser))
 	console.log(bareFile)
+	for (const without of Object.keys(WITHOUT)) {
+		const told = await load(browser, base, views[0], 'dark', WIDTHS.narrow, {without})
+		const file = join(out, `${viewName(views[0])}-${without}.png`)
+		await capture(browser, file, WIDTHS.narrow, await hostHeight(browser))
+		console.log(`${file}  ${told.problem}`)
+	}
 	writeFileSync(join(out, 'report.json'), JSON.stringify(report, null, '\t'))
 	process.exit(report.some(shot => shot.problem) ? 1 : 0)
 }
