@@ -50,7 +50,7 @@ struct TabletopLead: View {
       }
       .frame(maxWidth: .infinity, maxHeight: .infinity)
       .background(red ? tile.tone : Color(uiColor: .secondarySystemGroupedBackground))
-      .clipShape(.rect(cornerRadius: 28, style: .continuous))
+      .clipShape(.stage)
     }
     .buttonStyle(TilePress())
     .disabled(tile.waits || tile.cells != nil && tile.dimmed)
@@ -76,7 +76,7 @@ struct TabletopLead: View {
       Spacer(minLength: 0)
       if !tile.figure.isEmpty {
         VStack(spacing: 2) {
-          Text(tile.figure).font(.system(size: size, weight: .semibold)).tracking(-size * 0.02)
+          Text(tile.figure).font(.figure(size)).tracking(-size * 0.02)
             .foregroundStyle(red ? .white : tile.tone)
           if !tile.words.isEmpty {
             Text(tile.words).font(.title3.weight(.medium)).foregroundStyle(red ? .white.opacity(0.9) : .secondary)

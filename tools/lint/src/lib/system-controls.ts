@@ -2,6 +2,7 @@ import {Array, Function, HashSet, Number, Option, Predicate, String, pipe} from 
 
 const OWN_CURVE =
 	/\.(?:bouncy|easeIn|easeInOut|easeOut|interactiveSpring|interpolatingSpring|linear|numericText|smooth|snappy|spring|timingCurve)\(|\bwithAnimation\b|\bUIView\.animate\b|\.animation\((?!Motion\.)/u
+const OWN_CORNER = /\b(?:cornerRadius|cornerSize): [^,)]*\d/u
 // Swift source as tokens: comments drop out, a string is one token, interpolations and the strings inside them included.
 const SWIFT_TOKEN =
 	/(?<skip>\/\/[^\n]*|\/\*[\s\S]*?\*\/)|(?<string>"""[\s\S]*?"""|"(?:\\\((?:[^()"]|"(?:\\.|[^"\\\n])*"|\([^()]*\))*\)|\\.|[^"\\\n])*")|(?<word>[A-Za-z_]\w*)|(?<mark>\S)/gu
@@ -279,6 +280,20 @@ export function swiftScenePhase(file: string, text: string) {
 		Array.map(
 			found =>
 				`${file}:${found.at}: Hear UIApplication's didBecomeActiveNotification and willResignActiveNotification: in a view Expo hosts, scenePhase never says active.`
+		)
+	)
+}
+
+// Every corner on the iPhone is one of `Shape.swift`'s, so a tile is as round in each app.
+export function swiftCorner(file: string, text: string) {
+	if (String.endsWith(file, '/Shape.swift')) return []
+	return pipe(
+		String.split(text, '\n'),
+		Array.map((line, at) => ({at: Number.increment(at), line})),
+		Array.filter(found => OWN_CORNER.test(String.replace(found.line, /\/\/.*/u, ''))),
+		Array.map(
+			found =>
+				`${file}:${found.at}: Round with a shape from \`Shape.swift\`, such as \`.tile\` or \`.icon(side)\`, never a number of its own.`
 		)
 	)
 }

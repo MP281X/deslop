@@ -35,7 +35,7 @@ struct ItemMarkView: View {
   var body: some View {
     Group {
       if mark.source != nil {
-        MarkPicture(mark: mark, fill: false) { _ in symbol }.clipShape(.rect(cornerRadius: size * 0.22))
+        MarkPicture(mark: mark, fill: false) { _ in symbol }.clipShape(.icon(size))
       } else {
         symbol
       }
@@ -45,7 +45,7 @@ struct ItemMarkView: View {
   }
 
   private var symbol: some View {
-    Image(systemName: mark.symbol ?? "app").font(.system(size: size * 0.68, weight: .medium))
+    Image(systemName: mark.symbol ?? "app").font(.beside(size * 0.68))
   }
 }
 

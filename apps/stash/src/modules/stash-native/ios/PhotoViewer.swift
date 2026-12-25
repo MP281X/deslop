@@ -420,7 +420,7 @@ struct PhotoViewer: View {
           Image(systemName: save.symbol).font(.footnote)
         }
         .frame(width: 20, height: 20)
-        .clipShape(.rect(cornerRadius: 5))
+        .clipShape(.icon(20))
         Text(origin).font(.subheadline).foregroundStyle(.secondary)
       }
       .accessibilityElement(children: .ignore)
@@ -462,8 +462,8 @@ struct PhotoViewer: View {
           SmallPicture(address: "\(picture)&size=wall", fill: true) { Color.clear }
             .aspectRatio((shape ?? 1) > 1.2 ? 4 / 3 : 3 / 4, contentMode: .fit)
             .background(Color(uiColor: .secondarySystemBackground))
-            .clipShape(.rect(cornerRadius: 6))
-            .overlay { RoundedRectangle(cornerRadius: 6).strokeBorder(accent, lineWidth: picture == shown ? 2 : 0) }
+            .clipShape(.small)
+            .overlay { RoundedRectangle.small.strokeBorder(accent, lineWidth: picture == shown ? 2 : 0) }
         }
         .buttonStyle(.plain)
       }

@@ -242,7 +242,7 @@ struct RideStretch: View {
   }
 
   private func timeLeft(_ left: LineRide.Said, bottom: CGFloat) -> some View {
-    Text(left.text).font(.system(size: time, weight: .bold)).monospacedDigit().foregroundStyle(Ink.of(left.tone))
+    Text(left.text).font(.figure(time)).monospacedDigit().foregroundStyle(Ink.of(left.tone))
       .lineLimit(1).minimumScaleFactor(0.5)
     .padding(.bottom, bottom)
     .padding(.leading, lanes.words(leg))
@@ -271,14 +271,14 @@ struct RideStretch: View {
     let size = leaves ? station : station * 0.86
     let ink = lit ? Color.primary : Ink.rest
     let clock = HStack(alignment: .firstTextBaseline, spacing: 6) {
-      if let was = stop.was { Text(was).font(.system(size: size * 0.6, weight: .medium)).strikethrough().foregroundStyle(Ink.rest) }
+      if let was = stop.was { Text(was).font(.beside(size * 0.6)).strikethrough().foregroundStyle(Ink.rest) }
       Text(stop.time).foregroundStyle(stop.was == nil ? ink : Ink.of("error"))
     }
     .monospacedDigit()
     .fixedSize()
     return VStack(alignment: .leading, spacing: 0) {
       timed(stop.name, clock)
-      .font(.system(size: size, weight: .bold))
+      .font(.figure(size))
       .foregroundStyle(ink)
       .contentTransition(.identity)
       if let change { Text(change.text).font(.subheadline.weight(.medium)).foregroundStyle(Ink.of(change.tone, else: Ink.rest)) }
@@ -302,7 +302,7 @@ struct RideStretch: View {
   // The open ride itself: its number, where to board it and where to sit.
   private var opened: some View {
     VStack(alignment: .leading, spacing: 10) {
-      Text(ride.number).font(.system(size: number, weight: .bold)).lineLimit(1).minimumScaleFactor(0.5)
+      Text(ride.number).font(.figure(number)).lineLimit(1).minimumScaleFactor(0.5)
       if !ride.facts.isEmpty {
         let row = type.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8)) : AnyLayout(HStackLayout(alignment: .top, spacing: 12))
         row {
@@ -311,7 +311,7 @@ struct RideStretch: View {
               Text(fact.label).font(.subheadline.weight(.medium)).foregroundStyle(Ink.rest).lineLimit(1).minimumScaleFactor(0.6)
                 // All in one size, however far the lane.
                 .fixedSize(horizontal: !fact.seen && type <= .large, vertical: false)
-              Text(fact.value).font(.system(size: figure, weight: .bold)).lineLimit(2).minimumScaleFactor(0.5)
+              Text(fact.value).font(.figure(figure)).lineLimit(2).minimumScaleFactor(0.5)
                 .foregroundStyle(fact.quiet ? Ink.rest : Ink.of(fact.tone))
             }
             .frame(maxWidth: type.isAccessibilitySize ? .infinity : fact.seen ? 128 : 104, alignment: .leading)
@@ -333,7 +333,7 @@ struct RideStretch: View {
         // Its own station already says it.
         if !stands { Text(ride.from.time).monospacedDigit().foregroundStyle(ride.from.was == nil ? Ink.rest : Ink.of("error")).fixedSize() }
       })
-      .font(.system(size: next, weight: .bold))
+      .font(.figure(next))
       if let note = ride.note { Text(note.text).font(.subheadline.weight(.medium)).foregroundStyle(Ink.of(note.tone, else: Ink.rest)) }
     }
     .foregroundStyle(Ink.rest)

@@ -232,8 +232,8 @@ struct WallView: ExpoSwiftUI.View {
         pick: pick, swipe: swipeTo
       )
       .scrollEdgeEffectStyle(.soft, for: .bottom)
-      .background(Color(uiColor: .secondarySystemGroupedBackground), in: .rect(cornerRadius: 28, style: .continuous))
-      .clipShape(.rect(cornerRadius: 28, style: .continuous))
+      .background(Color(uiColor: .secondarySystemGroupedBackground), in: .stage)
+      .clipShape(.stage)
       .padding(.horizontal, 10)
       .padding(.vertical, 8)
     } else if let lead = tiles.first {
@@ -272,7 +272,7 @@ struct WallView: ExpoSwiftUI.View {
           peers: peers(for: root), root: root, opened: opened, props: props, asking: $asking, close: close,
           pick: pick, swipe: swipeTo
         )
-        .background(Color(uiColor: .secondarySystemGroupedBackground), in: .rect(cornerRadius: 32, style: .continuous))
+        .background(Color(uiColor: .secondarySystemGroupedBackground), in: .opened)
         .padding(12)
         .transition(.opacity)
         .hingeSlide(active: wide)
@@ -394,7 +394,7 @@ struct WallView: ExpoSwiftUI.View {
     // What comes travels with its tile instead of waiting at its end.
     .geometryGroup()
     .background(tile.health == .broken && !open ? tile.tone : Color(uiColor: .secondarySystemGroupedBackground))
-    .clipShape(.rect(cornerRadius: open ? 32 : leads ? 26 : 20, style: .continuous))
+    .clipShape(open ? .opened : leads ? .lead : .tile)
     .modifier(Late(waits: tile.waits))
   }
 
@@ -550,7 +550,7 @@ struct TileIcon: View {
           .padding(bare ? side * 0.14 : 0)
           .background(bare ? Color(white: 0.05) : .clear)
       } else if let symbol = icon.symbol {
-        Image(systemName: symbol).font(.system(size: side * 0.46, weight: .medium))
+        Image(systemName: symbol).font(.beside(side * 0.46))
           .foregroundStyle(icon.tint.flatMap(Color.init(token:)) ?? .white)
           .frame(width: side, height: side)
           .background(Color(white: 0.05))
@@ -559,9 +559,9 @@ struct TileIcon: View {
       }
     }
     .frame(width: side, height: side)
-    .clipShape(.rect(cornerRadius: side * 0.235, style: .continuous))
+    .clipShape(.icon(side))
     // A white logo keeps its square on a white tile.
-    .overlay { RoundedRectangle(cornerRadius: side * 0.235, style: .continuous).strokeBorder(.primary.opacity(0.08)) }
+    .overlay { RoundedRectangle.icon(side).strokeBorder(.primary.opacity(0.08)) }
     .accessibilityHidden(true)
   }
 }
@@ -579,7 +579,7 @@ private struct TileFigure: View {
   var body: some View {
     layout {
       // Any tighter and the last digit loses its edge.
-      Text(tile.figure).font(.system(size: height, weight: .semibold)).tracking(-height * 0.02)
+      Text(tile.figure).font(.figure(height)).tracking(-height * 0.02)
       if words {
         Text(tile.words).font(.title2.weight(.semibold)).foregroundStyle(tile.health == .broken ? .white : .primary)
       }
@@ -1083,8 +1083,8 @@ private struct OpenedTile: View {
             TileDay(hours: held.hours, color: held.color, bins: 12, onRed: false).frame(height: 16)
           }
           .padding(12)
-          .background(Color(uiColor: .tertiarySystemGroupedBackground), in: .rect(cornerRadius: 20, style: .continuous))
-          .contentShape(.rect(cornerRadius: 20, style: .continuous))
+          .background(Color(uiColor: .tertiarySystemGroupedBackground), in: .tile)
+          .contentShape(.tile)
         }
         .buttonStyle(TilePress())
         .accessibilityLabel(held.spoken)
@@ -1174,7 +1174,7 @@ private struct OpenedTile: View {
 
   private func number(_ figure: String, _ words: String, height: CGFloat) -> some View {
     HStack(alignment: .firstTextBaseline, spacing: 10) {
-      Text(figure).font(.system(size: height, weight: .semibold)).tracking(-height * 0.036)
+      Text(figure).font(.figure(height)).tracking(-height * 0.036)
       Text(words).font(.title2.weight(.semibold)).foregroundStyle(Color.primary)
     }
     .lineLimit(1)

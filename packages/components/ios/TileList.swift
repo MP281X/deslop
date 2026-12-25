@@ -485,7 +485,7 @@ private struct PictureFace: View {
           .dynamicTypeSize(...DynamicTypeSize.accessibility2)
           .padding(.horizontal, 7).padding(.vertical, 2)
           .foregroundStyle(badge.ink)
-          .background(badge.ground, in: .rect(cornerRadius: outline.isSlanted ? 0 : 100))
+          .background(badge.ground, in: outline.isSlanted ? AnyShape(.rect) : AnyShape(.capsule))
           .padding(.top, mark.y).padding(outline.isSlanted ? .trailing : .leading, mark.x)
         }
       }
