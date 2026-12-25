@@ -1,7 +1,8 @@
 import {Schema, pipe} from 'effect'
 
 import {SIGN_IN_APPS} from '@deslop/components/apps'
-import {GitHubId} from '@deslop/runtime/shared/auth'
+
+export const GitHubId = pipe(Schema.Int, Schema.brand('GitHubId'))
 
 export type GitHubOAuthState = typeof GitHubOAuthState.Type
 export const GitHubOAuthState = pipe(Schema.NonEmptyString, Schema.brand('OAuthState'))

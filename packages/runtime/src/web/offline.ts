@@ -1,6 +1,6 @@
 import {Schema} from 'effect'
 
-export const AssetList = Schema.fromJsonString(Schema.Array(Schema.String))
+const AssetList = Schema.fromJsonString(Schema.Array(Schema.String))
 
 // The generated worker precaches only build artifacts, without credentials, and never stores a navigation response.
 export function offlineWorker(version: string, assets: readonly string[]) {

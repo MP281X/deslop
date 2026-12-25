@@ -5,7 +5,7 @@ import {Array, Effect, MutableRef, Option, Predicate, Result, String} from 'effe
 // oxlint-disable-next-line @deslop/lint/test-boundaries -- which header names the caller is decided on the request itself, before any service answers.
 import {Cookies, HttpClient, HttpClientResponse, HttpServerRequest, HttpServerResponse} from 'effect/http'
 
-import {accountAnswer, serverMiddleware, signOutAtGateway, namesTrace} from './http.ts'
+import {accountAnswer, isStray, namesTrace, serverMiddleware, signOutAtGateway} from './http.ts'
 import {Origins, originsOn} from './origins.ts'
 import {Strangers} from './strangers.ts'
 
@@ -200,4 +200,9 @@ it('takes the trace a caller names only by real ids', () => {
 	assert.isFalse(namesTrace({...real, traceId: String.repeat('a', 1_000_000)}))
 	assert.isFalse(namesTrace({...real, spanId: '1'}))
 	assert.isFalse(namesTrace({}))
+})
+
+it('takes every address but the home for a stray, also one that is no URL', () => {
+	const strays = ['/nope', '/nope/', '/nope?next=/', '//nope', '/.env']
+	assert.deepStrictEqual(Array.filter(['/', '//', '/?from=a.link', '/index.html', ...strays], isStray), strays)
 })

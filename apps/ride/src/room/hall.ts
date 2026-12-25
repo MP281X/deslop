@@ -1,7 +1,7 @@
 // One game on the server: the same rules as on the phones, for four riders. People say where they are, the computer rides the empty places here, and what counts for everybody gets its order here. It rides on only when a phone asks, up to the moment it asks for.
-import {Array, Function, Number, Option, Order, Predicate, Queue, pipe} from 'effect'
+import {Array, Deferred, Effect, Equal, Function, Number, Option, Order, Predicate, Queue, pipe} from 'effect'
 
-import {AHEAD, Deed, Moved, News, TODAY, Welcome} from './contract.ts'
+import {AHEAD, Deed, Moved, News, RideError, TODAY, Welcome} from './contract.ts'
 import type {Change, GameState, Join, Key, Mark, Move, Word} from './contract.ts'
 
 import type {Figure} from '#game/figure.ts'
@@ -16,14 +16,21 @@ const PAUSE = 10
 const STALE = 1
 // A change begins so many seconds after it was made, when every phone has heard of it.
 const SOON = 0.6
+// So many of a phone's moves wait for their answer, so there is always one left for what nobody foresees.
+const WAITING = 3
+// But whoever said nothing for so long is answered at once, or a phone with few pictures takes its line for dead.
+const PATIENT = 0.3
 // How much news a phone may miss and still hear.
 const LOG = 64
 
 const AHEADMOST = Order.mapInput(Order.Number, (figure: Figure) => figure.rider.s)
 const LONGEST = Order.mapInput(Order.Number, (seat: Seat) => seat.figure.silent)
 
-// What one phone hears.
-export type Line = Queue.Queue<News | Welcome>
+// What one phone hears when it comes in, or when somebody brings a newer game along.
+export type Line = Queue.Queue<Welcome>
+// A phone's move that waits for its answer, and how much it knew then.
+export type Asked = {readonly answer: Deferred.Deferred<Moved, RideError>; readonly move: Move}
+type Waiting = Asked & {readonly since: number}
 
 // Somebody has it until they are lost, and a line while they are connected. Who comes back with the key gets it again, unless somebody else sat down meanwhile.
 class Seat {
@@ -31,6 +38,12 @@ class Seat {
 	isTaken = false
 	private key = Option.none<typeof Key.Type>()
 	line = Option.none<Line>()
+	private asked: readonly Waiting[] = []
+	// When the last one came.
+	private last = 0
+	// How much news this phone was sent, and how much its last welcome held.
+	told = 0
+	welcomed = 0
 	// The last of their deeds that counted.
 	count = 0
 
@@ -38,24 +51,50 @@ class Seat {
 		this.figure = figure
 	}
 
+	has(key: typeof Key.Type) {
+		return Option.contains(this.key, key)
+	}
+
 	isOf(join: Join) {
-		return Option.contains(this.key, join.key)
+		return Option.exists(this.key, key => Array.contains(join.keys, key))
 	}
 
 	// Whoever has no key counts from the start.
 	give(join: Join, line: Line) {
 		this.count = this.isOf(join) ? Number.min(this.count, join.count) : 0
 		this.isTaken = true
-		this.key = Option.some(join.key)
+		this.asked = []
+		this.key = Option.some(Array.headNonEmpty(join.keys))
 		this.line = Option.some(line)
-	}
-
-	say(news: News | Welcome) {
-		Option.map(this.line, line => Queue.offerUnsafe(line, news))
 	}
 
 	leave(line: Line) {
 		this.line = Option.filter(this.line, own => own !== line)
+	}
+
+	welcome(welcome: Welcome) {
+		this.tell(welcome.ride.heard)
+		this.welcomed = welcome.ride.heard
+		Option.map(this.line, line => Queue.offerUnsafe(line, welcome))
+	}
+
+	tell(heard: number) {
+		this.told = heard
+	}
+
+	// Says whether it said nothing for long.
+	wait(asked: Waiting) {
+		const isLate = asked.since - this.last > PATIENT
+		this.last = asked.since
+		this.asked = [...this.asked, asked]
+		return isLate
+	}
+
+	// The first move that waits, if so many others do too.
+	next(others: number) {
+		const first = this.asked.length > others ? Array.head(this.asked) : Option.none()
+		if (Option.isSome(first)) this.asked = Array.drop(this.asked, 1)
+		return first
 	}
 
 	free() {
@@ -117,8 +156,8 @@ export class Hall extends Game {
 		const open = Array.filter(this.seats, seat => !seat.isTaken)
 		const left = Array.filter(this.seats, seat => Option.isNone(seat.line))
 		return pipe(
-			this.seats,
-			Array.findFirst(seat => seat.isOf(join)),
+			join.keys,
+			Array.findFirst(key => Array.findFirst(this.seats, seat => seat.has(key))),
 			Option.orElse(() => Array.findFirst(open, seat => seat.figure.place === join.place)),
 			Option.orElse(() => Array.head(open)),
 			Option.orElse(() => (Array.isArrayNonEmpty(left) ? Option.some(Array.max(left, LONGEST)) : Option.none()))
@@ -156,15 +195,14 @@ export class Hall extends Game {
 			Array.filter(News.isAnyOf(['Said'])),
 			Array.filter(said => said.word.to === seat.figure.place && said.place !== seat.figure.place)
 		)
-		seat.say(
-			Welcome.make({
-				marks: Array.map(this.figures, figure => figure.mark()),
-				missed,
-				people: this.people,
-				place: seat.figure.place,
-				ride: this.save()
-			})
-		)
+		const welcome = Welcome.make({
+			marks: Array.map(this.figures, figure => figure.mark()),
+			missed,
+			people: this.people,
+			place: seat.figure.place,
+			ride: this.save()
+		})
+		seat.welcome(welcome)
 	}
 
 	// The line is gone. The seat stays theirs until they are lost.
@@ -172,31 +210,70 @@ export class Hall extends Game {
 		for (const seat of this.seats) seat.leave(line)
 	}
 
-	// Where this phone's rider is and what it did. The answer is where everybody is.
-	answer(line: Line, move: Move, now: number) {
-		this.until(now)
-		return pipe(
+	// A phone's move. One without a seat hears so.
+	hear(line: Line, asked: Asked, now: number) {
+		pipe(
 			this.seats,
 			Array.findFirst(seat => Option.contains(seat.line, line)),
-			Option.map(seat => {
-				const late = this.time - move.seconds
-				if (late < STALE) this.put(seat.figure, move.mark, late)
-				else seat.figure.hear()
-				for (const told of move.deeds) if (seat.counts(told.count)) this.judge(told.deed, seat.figure)
-				return Moved.make({
-					count: seat.count,
-					heard: this.heard,
-					marks: Array.map(this.others(seat.figure), other => other.mark()),
-					people: this.people,
-					seconds: this.time
-				})
+			Option.match({
+				onNone: () => {
+					Deferred.doneUnsafe(asked.answer, Effect.fail(RideError.make({message: 'Join a game first'})))
+				},
+				onSome: seat => {
+					this.follows(seat, asked, now)
+				}
 			})
 		)
 	}
 
+	// Where this phone's rider is and what it did. The first of its moves that wait is answered now, and that of a friend who could not know.
+	private follows(seat: Seat, asked: Asked, now: number) {
+		const heard = this.heard
+		this.until(now)
+		const late = this.time - asked.move.seconds
+		const isTurned = late < STALE && this.put(seat.figure, asked.move.mark, late)
+		seat.figure.hear()
+		for (const told of asked.move.deeds) if (seat.counts(told.count)) this.judge(told.deed, seat.figure)
+		const isLate = seat.wait({...asked, since: now})
+		const isNews = this.heard > heard
+		if (isTurned || isNews) this.wake(seat, isNews ? 0 : 1, now)
+		this.answer(seat, isLate || seat.told < this.heard ? 0 : WAITING, now)
+	}
+
+	private wake(by: Seat, spare: number, now: number) {
+		for (const seat of this.seats) if (seat !== by) this.answer(seat, spare, now)
+	}
+
+	// Where everybody is, and what happened since it asked: to its first move, if so many others still wait.
+	private answer(seat: Seat, others: number, now: number) {
+		Option.map(seat.next(others), asked => {
+			const missing = this.heard - Number.max(asked.move.heard, seat.welcomed)
+			// More than is kept: it gets the whole game.
+			if (missing > this.log.length) this.welcome(seat, missing)
+			seat.tell(this.heard)
+			const moved = Moved.make({
+				count: seat.count,
+				heard: this.heard,
+				marks: Array.map(this.others(seat.figure), other => other.mark()),
+				news: Array.takeRight(this.log, missing),
+				people: this.people,
+				seconds: this.time,
+				waited: now - asked.since
+			})
+			Deferred.doneUnsafe(asked.answer, Effect.succeed(moved))
+		})
+	}
+
+	// Says whether its thumb did something else than everybody works out.
 	private put(figure: Figure, mark: Mark, late: number) {
+		const was = {aim: figure.rider.aim, hold: figure.rider.hold, on: figure.rider.on}
 		figure.take(mark)
 		this.catchUp(figure, late)
+		return (
+			was.hold !== figure.rider.hold ||
+			!Equal.equals(was.on, figure.rider.on) ||
+			Math.abs(was.aim - figure.rider.aim) > 0.04
+		)
 	}
 
 	private count() {
@@ -206,7 +283,6 @@ export class Hall extends Game {
 	private announce(news: News) {
 		this.heard = Number.increment(this.heard)
 		this.log = Array.takeRight([...this.log, news], LOG)
-		for (const seat of this.seats) seat.say(news)
 	}
 
 	// The first one counts.

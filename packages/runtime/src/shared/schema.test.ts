@@ -11,7 +11,7 @@ it.each(['0', '65536', '+80', '80.0'])('rejects %s as a port', value => {
 })
 
 it.each([
-	'ftp://example.test/',
+	'ftp://example.test',
 	'https://user:pw@example.test/',
 	'https://example.test/#fragment',
 	'https://example.test/path',

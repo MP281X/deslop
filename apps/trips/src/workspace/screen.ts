@@ -4,10 +4,9 @@ import {AsyncResult} from 'effect/reactivity'
 import {Command, Component, Router, UiSchema} from 'effect/ui'
 
 import {isLive} from '@deslop/runtime/client/live-stream'
+import {AccountRead} from '@deslop/runtime/client/shell'
 import {isSavedRead} from '@deslop/runtime/client/snapshot'
 import {NOWHERE, leadsNowhere} from '@deslop/runtime/client/workspace'
-import {AuthError} from '@deslop/runtime/shared/auth'
-import {Account} from '@deslop/runtime/shared/schema'
 import {DateTimeUtcFromFiniteMillis} from '@deslop/runtime/shared/time'
 
 import {Delete, RidesReadFailure, OpenDocument, WriteCause, writeProblem} from '#reads.ts'
@@ -23,8 +22,6 @@ const GLANCED = Duration.minutes(10)
 
 // How long after coming back the board's answer may still choose the ride that stands open.
 const RETURNING = Duration.seconds(5)
-
-export const AccountRead = AsyncResult.Schema({error: AuthError, success: Account})
 
 type BoardRead = typeof BoardRead.Type
 export const BoardRead = AsyncResult.Schema({error: RidesReadFailure, success: Board})

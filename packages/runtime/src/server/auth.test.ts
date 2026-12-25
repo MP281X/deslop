@@ -25,7 +25,7 @@ import type {HttpRouter} from 'effect/http'
 import type {Rpc, RpcGroup, RpcMiddleware} from 'effect/rpc'
 import {TestClock} from 'effect/testing'
 
-import {Auth, gate, optionalUser, refusedText} from './auth.ts'
+import {Auth, gate, optional, refusedText} from './auth.ts'
 import type {AccessRoute} from './auth.ts'
 import type {Routes} from './cli.ts'
 import type {layerHttp, layerRpc} from './http.ts'
@@ -248,9 +248,9 @@ const gateAuth = Context.get(
 it.effect(
 	'optional identity leaves an outage to the app and never admits an anonymous caller',
 	Effect.fnUntraced(function* () {
-		assert.isTrue(Option.isNone(yield* optionalUser(gateAuth, Headers.empty)))
-		assert.isTrue(Option.isSome(yield* optionalUser(gateAuth, Headers.fromInput({'x-caller': 'owner'}))))
-		const outage = yield* Effect.flip(optionalUser(gateAuth, Headers.fromInput({'x-caller': 'outage'})))
+		assert.isTrue(Option.isNone(yield* optional(gateAuth.user(Headers.empty))))
+		assert.isTrue(Option.isSome(yield* optional(gateAuth.user(Headers.fromInput({'x-caller': 'owner'})))))
+		const outage = yield* Effect.flip(optional(gateAuth.user(Headers.fromInput({'x-caller': 'outage'}))))
 		assert.strictEqual(outage.reason, 'Unavailable')
 	})
 )

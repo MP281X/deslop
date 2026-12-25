@@ -22,18 +22,12 @@ const WINDOW_STEPS: Array.NonEmptyReadonlyArray<{readonly minutes: number; reado
 const NUMBERS = 'en'
 
 const DATE_KINDS = {
-	date: {day: 'numeric', month: 'long', weekday: 'long'},
 	day: {day: 'numeric', month: 'short'},
 	dayWithYear: {day: 'numeric', month: 'short', year: 'numeric'},
-	millisecond: {fractionalSecondDigits: 3, hour: '2-digit', hourCycle: 'h23', minute: '2-digit', second: '2-digit'},
 	minute: {hour: '2-digit', hourCycle: 'h23', minute: '2-digit'},
-	month: {month: 'short', year: 'numeric'},
-	second: {hour: '2-digit', hourCycle: 'h23', minute: '2-digit', second: '2-digit'},
 	weekday: {day: 'numeric', month: 'short', weekday: 'short'},
 	year: {year: 'numeric'}
 } satisfies Record<DateKind, Intl.DateTimeFormatOptions>
-// The kinds that write a month short, which reads as its first three letters.
-const SHORT_MONTHS: readonly DateKind[] = ['day', 'dayWithYear', 'month', 'weekday']
 // Keyed by zone and kind as one string, so a redraw's hundreds of dates look their format up without hashing a structure each.
 const dateFormats = MutableHashMap.empty<`${string} ${DateKind}`, Intl.DateTimeFormat>()
 // This device's zone, read at most once a second: reading it builds an Intl format, which costs more than the date it writes, and a redraw writes hundreds. A zone changed by travel shows on the next redraw after it.
@@ -41,13 +35,8 @@ const localZone = MutableRef.make({at: -Infinity, zone: ''})
 // How long a zone read stands: a second, longer than any redraw on a slow phone, so one redraw reads it once, never once per frame it spans.
 const ZONE_HOLD_MS = 1000
 
-export type ClockUnit = typeof ClockUnit.Type
-export const ClockUnit = Schema.Literals(['millisecond', 'minute', 'second'])
 export type DateKind = typeof DateKind.Type
-export const DateKind = Schema.Union([
-	ClockUnit,
-	Schema.Literals(['date', 'day', 'dayWithYear', 'month', 'weekday', 'year'])
-])
+export const DateKind = Schema.Literals(['day', 'dayWithYear', 'minute', 'weekday', 'year'])
 
 export const countFormat = new Intl.NumberFormat(NUMBERS, {maximumFractionDigits: 0})
 
@@ -112,20 +101,18 @@ function dateFormat(at: DateTime.DateTime, kind: DateKind) {
 	)
 }
 
-// The date or time of day in the instant's zone: "15:28" (to the second or millisecond where a trace needs it), "Nov 2026", "Fri 4 Dec" for a feed title, "Monday 23 November" for a date in full.
+// The date or time of day in the instant's zone: "15:28", "21 Oct", "Fri 4 Dec" for a feed title.
 export function inZone(at: DateTime.DateTime, kind: DateKind) {
 	// A short month is its first three letters on every engine: V8's British English writes September `Sept` where the iPhone writes `Sep`.
 	return pipe(
 		dateFormat(at, kind).formatToParts(DateTime.toEpochMillis(at)),
-		Array.map(part =>
-			Array.contains(SHORT_MONTHS, kind) && part.type === 'month' ? String.slice(part.value, 0, 3) : part.value
-		),
+		Array.map(part => (part.type === 'month' ? String.slice(part.value, 0, 3) : part.value)),
 		Array.join('')
 	)
 }
 
 // A number and its unit, joined by a no-break space so a line never splits them: `5 min`.
-function withUnit(value: number | string, unit: string) {
+export function withUnit(value: number | string, unit: string) {
 	return `${value}${UNIT_SPACE}${unit}`
 }
 
@@ -194,8 +181,8 @@ export function usdOf(value: number) {
 }
 
 // The time of day at a place, by its IANA zone: "15:28" at a station.
-export function clockIn(at: DateTime.Utc, timeZone: string, unit: ClockUnit = 'minute') {
-	return inZone(DateTime.makeZonedUnsafe(at, {timeZone}), unit)
+export function clockIn(at: DateTime.Utc, timeZone: string) {
+	return inZone(DateTime.makeZonedUnsafe(at, {timeZone}), 'minute')
 }
 
 // Whether both fall on one calendar day, in the first one's zone: this device's for a UTC instant, its own for a zoned one.
@@ -219,7 +206,6 @@ export const STATUS = {
 	failed: 'Failed',
 	new: 'New',
 	reading: 'Reading',
-	stopped: 'Stopped',
 	waiting: 'Waiting'
 } as const
 
@@ -249,14 +235,6 @@ export function noneOf(plural: string) {
 // A list that fills over time and has nothing in it yet: "No people yet".
 export function noneYetOf(plural: string) {
 	return `No ${plural} yet`
-}
-
-// What a list is titled while the search holds a query, in every app.
-export const RESULTS = 'Results'
-
-// A list's title: its own name, or Results while the search holds a query.
-export function listTitle(name: string, query: string) {
-	return String.isNonEmpty(String.trim(query)) ? RESULTS : name
 }
 
 // A search that found nothing for the words searched for: "No logs for “timeout”".

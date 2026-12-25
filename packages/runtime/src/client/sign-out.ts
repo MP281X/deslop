@@ -26,12 +26,10 @@ export function endSession(request: HttpClientRequest.HttpClientRequest, notEnde
 	).pipe(outageUnlessRefused(notEnded))
 }
 
-// An account as its menu draws it: its name, and its GitHub picture where it has one.
-export function profileOf(account: {readonly id: UserId; readonly name: string}) {
-	return Profile.make({avatar: avatarOf(account.id), name: account.name})
-}
-
 // Who the account menu draws: the account read, with its picture, and Sign out where its session can end.
 export function signedIn(account: {readonly id: UserId; readonly name: string; readonly signOut: boolean}) {
-	return SignedIn.make({profile: profileOf(account), signOut: account.signOut})
+	return SignedIn.make({
+		profile: Profile.make({avatar: avatarOf(account.id), name: account.name}),
+		signOut: account.signOut
+	})
 }

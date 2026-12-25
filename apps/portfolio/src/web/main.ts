@@ -17,10 +17,12 @@ import {
 } from 'effect'
 
 import {SecureRandom} from 'effect/crypto'
+import {Atom} from 'effect/reactivity'
 import type {Renderer} from 'effect/ui'
 
 import {showPublicWeb} from '@deslop/components/web/page'
-import {addPageTelemetry, enableOfflineShell} from '@deslop/runtime/web/client'
+import {enableOfflineShell} from '@deslop/runtime/web/client'
+import {layerWebTelemetry} from '@deslop/runtime/web/telemetry'
 
 import {Commits} from '#commits/shared.ts'
 import {GUEST_COOKIE} from '#presence/contract.ts'
@@ -174,7 +176,9 @@ function pageIn(root: HTMLElement, route: PortfolioRoute, state: Option.Option<R
 	return Effect.map(
 		Effect.promise(() => import('#presence/view.ts')),
 		profile => {
-			if (!MutableRef.getAndSet(telemetryAdded, true)) addPageTelemetry('@deslop/portfolio')
+			if (!MutableRef.getAndSet(telemetryAdded, true)) {
+				Atom.runtime.addGlobalLayer(layerWebTelemetry('@deslop/portfolio'))
+			}
 			return showPublicWeb(
 				elements => profile.ProfilePage(elements, {commits, motion, pointer, resizes, viewport: readViewport}),
 				root,
@@ -184,12 +188,18 @@ function pageIn(root: HTMLElement, route: PortfolioRoute, state: Option.Option<R
 	)
 }
 
+function focusPage(root: HTMLElement) {
+	root.querySelector('main')?.focus({focusVisible: false, preventScroll: true})
+}
+
 // Takes over the page the server drew, or draws the next one out of sight in a root of its own and only then drops the one before, so no blank frame shows between them.
 const turnTo = Effect.fnUntraced(function* (shown: Shown, route: PortfolioRoute) {
 	const scope = yield* Scope.make()
 	const state = MutableRef.getAndSet(served, Option.none())
 	if (Option.isSome(state) || !shown.root.hasChildNodes()) {
 		yield* Layer.buildWithScope(yield* pageIn(shown.root, route, state), scope)
+		// The page scrolls inside the window, which the keys do only once it has the focus.
+		if (document.activeElement === document.body) focusPage(shown.root)
 		return {root: shown.root, scope: Option.some(scope)}
 	}
 	const root = document.createElement('div')
@@ -205,7 +215,7 @@ const turnTo = Effect.fnUntraced(function* (shown: Shown, route: PortfolioRoute)
 	root.removeAttribute('style')
 	// The keyboard and a screen reader go on in the new page, and Back finds it where it was left.
 	const main = root.querySelector('main')
-	main?.focus({focusVisible: false, preventScroll: true})
+	focusPage(root)
 	main?.scrollTo(0, Predicate.isNumber(history.state) ? history.state : 0)
 	if (Option.isSome(shown.scope)) yield* Scope.close(shown.scope.value, Exit.void)
 	return {root, scope: Option.some(scope)}

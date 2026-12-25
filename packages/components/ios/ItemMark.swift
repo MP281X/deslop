@@ -27,49 +27,25 @@ struct ItemLost {
   init(_ tell: @escaping (String, String) -> Void) { self.tell = tell }
 }
 
-// A mark drawn in a square of `size`. Its tile names it for VoiceOver.
+// A logo drawn whole in a square of `size`, or its symbol while there is none. Its tile names it for VoiceOver.
 struct ItemMarkView: View {
   let mark: ItemMark
   let size: CGFloat
-  // A picture's own corners, or a logo's; a picture fills its square and is cropped, a logo stands whole.
-  var radius: CGFloat?
 
   var body: some View {
-    content.accessibilityHidden(true)
-  }
-
-  @ViewBuilder
-  private var content: some View {
-    switch mark.kind {
-    case .logo:
+    Group {
       if mark.source != nil {
-        MarkPicture(mark: mark, fill: false) { _ in symbol(mark.symbol ?? "app", share: 0.68) }
-          .frame(width: size, height: size)
-          .clipShape(.rect(cornerRadius: radius ?? size * 0.22))
+        MarkPicture(mark: mark, fill: false) { _ in symbol }.clipShape(.rect(cornerRadius: size * 0.22))
       } else {
-        symbol(mark.symbol ?? "app", share: 0.68)
+        symbol
       }
-    case .picture:
-      ZStack {
-        Color(uiColor: .tertiarySystemFill)
-        if mark.source != nil {
-          MarkPicture(mark: mark, fill: true) { _ in standIn }
-        } else {
-          standIn
-        }
-      }
-      .frame(width: size, height: size)
-      .clipShape(.rect(cornerRadius: radius ?? 7))
     }
+    .frame(width: size, height: size)
+    .accessibilityHidden(true)
   }
 
-  private func symbol(_ name: String, share: CGFloat) -> some View {
-    Image(systemName: name).font(.system(size: size * share, weight: .medium)).frame(width: size, height: size)
-  }
-
-  @ViewBuilder
-  private var standIn: some View {
-    if let name = mark.symbol { symbol(name, share: 0.5) }
+  private var symbol: some View {
+    Image(systemName: mark.symbol ?? "app").font(.system(size: size * 0.68, weight: .medium))
   }
 }
 
@@ -84,22 +60,18 @@ struct MarkPicture<Rest: View>: View {
   @Environment(\.pictureData) private var fetch
   @Environment(\.itemLost) private var lost
   @Environment(\.itemId) private var id
-  @State private var loaded: (source: String, image: UIImage)?
+  @State private var loaded: (source: String, picture: Decoded)?
   // The address that would not load.
   @State private var missing: String?
-  @State private var size: CGSize = .zero
+  @State private var frame: PictureFrame?
   @Environment(\.displayScale) private var scale
 
   private var source: String { mark.source ?? "" }
 
-  private var known: UIImage? {
-    if let loaded, loaded.source == source { return loaded.image }
-    return URL(string: source).flatMap { DecodedImages.serving($0, frame: frame)?.image }
-  }
-
-  private var frame: PictureFrame {
-    PictureFrame(
-      width: Int((size.width * scale).rounded(.up)), height: Int((size.height * scale).rounded(.up)), fill: fill, scan: false)
+  // Any size of it, until the one for its frame is there.
+  private var known: Decoded? {
+    if let loaded, loaded.source == source { return loaded.picture }
+    return URL(string: source).flatMap { DecodedImages.serving($0, frame: PictureFrame(width: 0, height: 0, fill: fill)) }
   }
 
   var body: some View {
@@ -107,7 +79,7 @@ struct MarkPicture<Rest: View>: View {
       .overlay {
         if let known {
           // A picture that fills reaches past its frame; only its frame takes a tap or is read out.
-          Image(uiImage: known).resizable().aspectRatio(contentMode: fill ? .fill : .fit).opacity(strength)
+          Image(uiImage: known.image).resizable().aspectRatio(contentMode: fill ? .fill : .fit).opacity(strength)
             .allowsHitTesting(false)
             .accessibilityHidden(true)
         } else {
@@ -115,17 +87,17 @@ struct MarkPicture<Rest: View>: View {
         }
       }
       .clipped()
-      .onGeometryChange(for: CGSize.self) { $0.size } action: { size = $0 }
-      .task(id: "\(source) \(frame.width)") {
-        guard frame.width > 0, let url = URL(string: source) else { return }
+      .onGeometryChange(for: PictureFrame.self) { [scale, fill] in PictureFrame($0.size, scale: scale, fill: fill) } action: { frame = $0 }
+      .task(id: "\(source) \(frame?.width ?? 0) \(frame?.height ?? 0)") {
+        guard let frame, frame.width > 0, let url = URL(string: source) else { return }
         // Held from here on: the shared store may let go of it.
-        if let ready = DecodedImages.serving(url, frame: frame) {
-          loaded = (source, ready.image)
+        if let known, known.serves(frame) {
+          loaded = (source, known)
           return
         }
         while !Task.isCancelled {
           if let decoded = try? await RemoteImageView.picture(url, frame: frame, scale: scale, fetch: fetch) {
-            if !Task.isCancelled { loaded = (source, decoded.image) }
+            if !Task.isCancelled { loaded = (source, decoded) }
             return
           }
           if Task.isCancelled || known != nil { return }

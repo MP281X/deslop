@@ -3,8 +3,7 @@ import {Effect, Predicate, Struct, Array, Equal, HashMap, HashSet, Number, Optio
 import {AsyncResult} from 'effect/reactivity'
 
 import {isLive} from '@deslop/runtime/client/live-stream'
-import {AuthError} from '@deslop/runtime/shared/auth'
-import {Account} from '@deslop/runtime/shared/schema'
+import {AccountRead} from '@deslop/runtime/client/shell'
 
 import {CatalogueRead, ManifestRead, ProgressRead} from '#reads.ts'
 
@@ -37,7 +36,6 @@ export class ReaderSize extends Schema.Class<ReaderSize, {readonly brand: unique
 	width: Schema.Finite.pipe(Schema.withConstructorDefault(Effect.succeed(0)))
 }) {}
 
-export const AccountRead = AsyncResult.Schema({error: AuthError, success: Account})
 // The screen's model. The shell owns the clock and the sign-in.
 export type Model = typeof Model.Type
 // oxlint-disable-next-line @deslop/lint/schema-class -- UiStruct.evolve rebuilds changed models as plain objects without a prototype
