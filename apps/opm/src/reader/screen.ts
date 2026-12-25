@@ -232,10 +232,16 @@ export function rested(model: Model, page: number) {
 	const edge = page === reading.pages.length
 	if (edge && Predicate.isUndefined(nextTargetOf(model))) return model
 	// However far a run of turns went into the next chapter, it is entered where opening it would, so none of its pages goes by unseen.
+	const chapter = reading.pages[reading.turns[reading.turn]?.[0] ?? -1]?.chapter.number ?? 0
+	const entered = pipe(
+		reading.pages,
+		Array.findFirstIndex(at => at.chapter.number > chapter),
+		Option.match({onNone: Function.constant(page), onSome: first => Number.min(page, first)})
+	)
 	const shown = pipe(
 		reading.landing,
-		Option.filter(found => page >= found.first),
-		Option.match({onNone: Function.constant(page), onSome: Struct.get('page')})
+		Option.filter(found => entered >= found.first),
+		Option.match({onNone: Function.constant(entered), onSome: Struct.get('page')})
 	)
 	const index = edge ? reading.turn : turnWith(reading.turns, shown)
 	if (index !== reading.turn) return turnTo(model, index)
@@ -297,7 +303,10 @@ export function visibleSaves(model: Model) {
 	if (!reader.settled && pageLoaded(model) && !unsettled(model)) {
 		return visibleSaves(settled(model))
 	}
-	const drawn = Array.every(reading.turns[reading.turn] ?? [-1], index => HashSet.has(loaded, index))
+	// A chapter read to its end is finished whether or not the next one has drawn.
+	const drawn =
+		Array.every(reader.pending, Struct.get('finish')) ||
+		Array.every(reading.turns[reading.turn] ?? [-1], index => HashSet.has(loaded, index))
 	if (reader.edge || !drawn || Array.isReadonlyArrayEmpty(reader.pending)) return {model: kept, updates: []}
 	return {model: withReader(kept, Struct.assign(reader, {pending: []})), updates: reader.pending}
 }

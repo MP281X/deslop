@@ -492,6 +492,9 @@ it('settles swipes across chapters and discards stale rests after folding or reo
 		Array.map(visibleSaves(begun).updates, turn => [turn.key, turn.page]),
 		[[keyOf(next), 1]]
 	)
+	// Back over the border, a run of turns enters it at its first page again.
+	const returned = settleTurn(crossed, {...forward, from: '2', page: 1})
+	assert.strictEqual(pageOf(settleTurn(returned, {...forward, from: '1', page: 3})), 2)
 	const folded = replaced({...crossed, readerSize: ReaderSize.make({height: 678, width: 466})})
 	const back = {...forward, from: '2'}
 	assert.strictEqual(settleTurn(folded, back), folded)
@@ -505,10 +508,7 @@ it('finishes a chapter of one page by turning on from it', () => {
 	const listed = catalogued(open(first), AsyncResult.success(Array.map([next, first], entry)))
 	const loaded = imageOf(manifested(listed, keyOf(next), answer(next)), {aspect: 0.7, index: 0, src: 'a'})
 	assert.deepStrictEqual(
-		Array.map(visibleSaves(imageOf(moved(loaded, 1), {aspect: 0.7, index: 1, src: 'c'})).updates, turn => [
-			turn.key,
-			turn.finish
-		]),
+		Array.map(visibleSaves(moved(loaded, 1)).updates, turn => [turn.key, turn.finish]),
 		[[keyOf(first), true]]
 	)
 })

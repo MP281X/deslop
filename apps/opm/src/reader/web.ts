@@ -233,7 +233,7 @@ function navigation(node: HTMLElement, slot: Element, moves: StripMoves) {
 	return watch<{from: string; page: number}>(out => {
 		// Pages read right to left, so a step of 1, to the left, is the next slot and -1, to the right, the one before.
 		// Scroll animation can outlast several key presses, and the page shown follows it a moment later, so each goes on from the last requested slot.
-		function turn(step: number) {
+		function turn(step: number, event: KeyboardEvent) {
 			const current = pipe(
 				MutableRef.get(moves.requested),
 				Option.filter(Struct.get('isConnected')),
@@ -242,8 +242,10 @@ function navigation(node: HTMLElement, slot: Element, moves: StripMoves) {
 			const next = step > 0 ? current.nextElementSibling : current.previousElementSibling
 			if (Predicate.isNull(next)) return
 			const chapter = slot.getAttribute('data-of')
-			// Another chapter is entered before its pages turn on, or a quick run of keys would pass them unseen.
-			if (Array.every([current, next], place => place.getAttribute('data-of') !== chapter)) return
+			// Another chapter is entered before its pages turn on, or a quick run of keys would pass them unseen. A key held down stops at the chapter's end.
+			if (next.getAttribute('data-of') !== chapter && (event.repeat || current.getAttribute('data-of') !== chapter)) {
+				return
+			}
 			MutableRef.set(moves.requested, Option.some(next))
 			slideTo(next)
 			// Within its chapter a page counts from the key on, so leaving while the strip still moves keeps it. Entering another one can bring its earlier pages in between, which would cut the slide, so that counts once it rests.
@@ -260,12 +262,12 @@ function navigation(node: HTMLElement, slot: Element, moves: StripMoves) {
 			if (event.altKey || event.metaKey || event.ctrlKey) return
 			if (Array.contains([' ', 'PageDown', 'PageUp'], event.key)) {
 				event.preventDefault()
-				turn(event.key === 'PageUp' || (event.key === ' ' && event.shiftKey) ? -1 : 1)
+				turn(event.key === 'PageUp' || (event.key === ' ' && event.shiftKey) ? -1 : 1, event)
 				return
 			}
 			if (event.shiftKey || (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight')) return
 			event.preventDefault()
-			turn(event.key === 'ArrowLeft' ? 1 : -1)
+			turn(event.key === 'ArrowLeft' ? 1 : -1, event)
 		}
 		parent.addEventListener('keydown', keydown)
 		node.addEventListener('pointercancel', reset)
