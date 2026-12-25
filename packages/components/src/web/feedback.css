@@ -14,10 +14,8 @@
 }
 
 .ui-empty > .ui-mark {
-	width: 32px;
-	height: 32px;
 	margin-block-end: 8px;
-	color: var(--muted);
+	background: var(--fill);
 }
 
 .ui-empty[data-tone='error'] > .ui-mark {
@@ -75,6 +73,12 @@
 	margin-block-end: 16px;
 	background: var(--press);
 	color: var(--muted);
+}
+
+/* Each of its pixels twice as large. */
+.ui-sign-in-mark > img[data-pixel] {
+	width: 64px;
+	height: 64px;
 }
 
 .ui-sign-in-mark > .ui-icon {

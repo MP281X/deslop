@@ -78,7 +78,7 @@
 	flex-wrap: wrap;
 	align-content: start;
 	gap: 0 8px;
-	min-width: 20px;
+	min-width: 32px;
 	height: var(--touch);
 	padding: 0 8px;
 	overflow: clip;
@@ -319,7 +319,14 @@
 	/* The opened page takes the place of the app's name, and the icon alone, as wide as a thumb needs, leads back. */
 	.ui-home {
 		margin-inline-start: -4px;
-		padding-inline: 12px;
+		padding-inline: 12px 4px;
+	}
+	.ui-home[href] {
+		padding-inline-end: 0;
+	}
+	.ui-crumb {
+		gap: 4px;
+		padding-inline-end: 4px;
 	}
 	.ui-home[href] > :last-child {
 		display: none;

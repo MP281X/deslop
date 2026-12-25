@@ -134,16 +134,7 @@ export function crumbs<M>(
 		Option.match(back, {onNone: () => home, onSome: found => found.press(home, ROW_OPEN)}).children(
 			h.span
 				.class('ui-mark')
-				.attr('data-plain', '')
-				.children(
-					h.img.attrs({
-						alt: '',
-						'data-pixel': '',
-						height: '20',
-						src: appIcons[options.app] ?? '/apple-touch-icon.png',
-						width: '20'
-					})
-				),
+				.children(h.img.attrs({alt: '', 'data-pixel': '', src: appIcons[options.app] ?? '/apple-touch-icon.png'})),
 			app.children(Option.match(back, {onNone: () => options.name, onSome: Struct.get('label')}))
 		),
 		...Option.toArray(

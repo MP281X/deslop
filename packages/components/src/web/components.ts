@@ -23,7 +23,7 @@ function signInView<M>(h: Html.H<M>, options: SignInOptions) {
 			.children(
 				Option.match(appMarkOf(options.app), {
 					onNone: () => Icon(h, 'person.crop.circle'),
-					onSome: source => h.img.attrs({alt: '', 'data-pixel': '', height: '40', src: source, width: '40'})
+					onSome: source => h.img.attrs({alt: '', 'data-pixel': '', src: source})
 				})
 			),
 		h.h2.children(options.app),
