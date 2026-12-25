@@ -6,9 +6,8 @@ import {appTitle} from '@deslop/components/components'
 import {countFormat, countOf, spanOf} from '@deslop/components/format'
 import {Tile} from '@deslop/components/wall'
 import {Notice, NoticeId, layerNotifications} from '@deslop/runtime/server/notifications'
-import {Runtime} from '@deslop/runtime/shared/activity'
 
-import {ReleaseVersion, ServiceName, TraceId, appName} from './contract.ts'
+import {ReleaseVersion, Runtime, ServiceName, TraceId, appName} from './contract.ts'
 import {causeOf} from './shared.ts'
 
 // A route fails with three failures across two minutes of ten, goes on failing while failures follow each other within ten minutes, and recovers after ten minutes without one.

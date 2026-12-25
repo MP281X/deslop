@@ -15,6 +15,8 @@ import {
 } from 'effect'
 import type {Tracer} from 'effect'
 
+import {Digest} from 'effect/crypto'
+import {Base64Url} from 'effect/encoding'
 import {
 	Cookies,
 	Headers,
@@ -45,6 +47,7 @@ import {
 	RpcMember,
 	RpcPublic,
 	SESSION_COOKIE,
+	SessionId,
 	User
 } from '#shared/auth.ts'
 import type {IdentifyPurpose} from '#shared/auth.ts'
@@ -212,8 +215,11 @@ export function optional(caller: Effect.Effect<Account | User, AuthError>) {
 	)
 }
 
-export function optionalUser(auth: Auth['Service'], headers: Headers.Headers) {
-	return optional(auth.user(headers))
+// How Gateway and an app that sends pushes know a session: a hash of its secret, never the secret.
+export function sessionIdOf(digest: Digest.Digest['Service'], secret: string) {
+	return Effect.map(digest.digest(Digest.sha256, new TextEncoder().encode(secret)), bytes =>
+		SessionId.make(Base64Url.encode(bytes))
+	)
 }
 
 // How a refused or unverifiable caller is answered: plain text with Gateway's status unless the route speaks another protocol.

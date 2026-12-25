@@ -1,8 +1,7 @@
 import {Array, Effect, Option, Random, Redacted, Result, String, pipe} from 'effect'
 
-import {Dns, NetAddress} from 'effect/net'
+import {Dns, IpNetwork, NetAddress} from 'effect/net'
 
-import {isPublicIp} from '@deslop/runtime/shared/net'
 import {answered} from '@deslop/runtime/shared/spans'
 
 import {NotesError} from './contract.ts'
@@ -72,6 +71,56 @@ export function fitPictures(images: readonly Picture[]) {
 export function exitOf(proxy: Redacted.Redacted) {
 	return Effect.map(Random.nextIntBetween(10_000_000, 99_999_999), session =>
 		String.replaceAll(Redacted.value(proxy), '{session}', `${session}`)
+	)
+}
+
+// The special-use ranges the internet never routes to; Effect names the common ones.
+const BLOCKED = Array.map(
+	[
+		// IPv4: carrier-grade NAT, documentation, benchmarking, anycast and reserved.
+		'0.0.0.0/8',
+		'100.64.0.0/10',
+		'192.0.0.0/24',
+		'192.0.2.0/24',
+		'192.31.196.0/24',
+		'192.52.193.0/24',
+		'192.88.99.0/24',
+		'192.175.48.0/24',
+		'198.18.0.0/15',
+		'198.51.100.0/24',
+		'203.0.113.0/24',
+		'240.0.0.0/4',
+		// IPv6: transition, documentation, anycast, segment routing and reserved.
+		'100::/64',
+		'2001::/23',
+		'2001:db8::/32',
+		'2002::/16',
+		'2620:4f:8000::/48',
+		'3fff::/20',
+		'5f00::/16',
+		'64:ff9b::/96',
+		'64:ff9b:1::/48',
+		'fec0::/10'
+	],
+	IpNetwork.fromStringUnsafe
+)
+
+// An address the internet routes to, with an IPv4-mapped IPv6 address, such as `::ffff:127.0.0.1`, read as that IPv4 address.
+export function isPublicIp(address: NetAddress.IpAddress) {
+	const ip = NetAddress.isIpv6Address(address)
+		? Option.getOrElse(NetAddress.fromIpv4Mapped(address), () => address)
+		: address
+	if (NetAddress.isIpv4Address(ip)) {
+		if (NetAddress.isPrivate(ip) || NetAddress.isBroadcast(ip)) return false
+	} else if (NetAddress.isUniqueLocal(ip)) {
+		return false
+	}
+	return (
+		!NetAddress.isUnspecified(ip) &&
+		!NetAddress.isLoopback(ip) &&
+		!NetAddress.isLinkLocal(ip) &&
+		!NetAddress.isMulticast(ip) &&
+		!Array.some(BLOCKED, network => IpNetwork.contains(network, ip))
 	)
 }
 

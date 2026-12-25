@@ -44,17 +44,6 @@ export class ApnsError extends Schema.TaggedError<ApnsError, {readonly brand: un
 	message: Schema.String
 }) {}
 
-// Apple's notification body limit is 4096 bytes; a larger one is answered without asking Apple.
-export function tooLargeAnswer(bytes: number) {
-	return pipe(
-		bytes,
-		Option.liftPredicate(size => size > 4096),
-		Option.map(() =>
-			ApnsAnswer.cases.TooLarge.make({channel: Option.none(), reason: Option.some('PayloadTooLarge'), status: 413})
-		)
-	)
-}
-
 export function apnsAnswer(answer: {channel: Option.Option<string>; reason: Option.Option<string>; status: number}) {
 	if (answer.status >= 200 && answer.status < 300) return ApnsAnswer.cases.Accepted.make(answer)
 	if (answer.status === 413 || Option.contains(answer.reason, 'PayloadTooLarge')) {

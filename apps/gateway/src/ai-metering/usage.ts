@@ -1,10 +1,16 @@
 import {Array, Effect, Function, Option, Schema, String, Struct, pipe} from 'effect'
 
-import {AiModelId, CLAUDE_INPUT_USD, SNAPSHOT_DATE} from '@deslop/runtime/shared/ai'
+import type {ClaudeModel} from '@deslop/runtime/shared/ai'
 
+import {AiModelId, SNAPSHOT_DATE} from './contract.ts'
 import type {AiUse} from './contract.ts'
 
 import type {AiProvider} from '#ai-proxy/contract.ts'
+
+// What each costs to read, in USD per million tokens, `long` for a prompt past 100,000 tokens; its other rates follow from this one (platform.claude.com/docs/en/about-claude/pricing). A model without its price does not compile.
+const CLAUDE_INPUT_USD: Record<ClaudeModel, {readonly base: number; readonly long: number}> = {
+	'claude-haiku-5-5': {base: 0.1, long: 0.5}
+}
 
 const Count = Schema.Finite.pipe(Schema.withDecodingDefaultKey(Effect.succeed(0)))
 

@@ -65,8 +65,6 @@ export function accountState(host: AccountHost, registry: AtomRegistry.AtomRegis
 		})
 	}
 
-	const keptAccount = Effect.sync(() => AsyncResult.value(registry.get(currentAtom)))
-
 	// A read does not hold the permit while waiting on the network. A write which already started must finish before the wipe.
 	function commit<A, E, R>(expected: number, write: Effect.Effect<A, E, R>) {
 		return commits.withPermit(
@@ -92,7 +90,6 @@ export function accountState(host: AccountHost, registry: AtomRegistry.AtomRegis
 		credentialsAtom,
 		currentAtom,
 		isCurrent: (expected: number) => registry.get(credentialsAtom) === expected && !registry.get(changingAtom),
-		keptAccount,
 		measured,
 		reachableAtom,
 		// The device copy of a view, which only the account that saved it may reopen.
