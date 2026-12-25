@@ -1,6 +1,6 @@
 import './system.css'
 
-import {Array, Function, MutableRef, Number, Option, Predicate, Schema, pipe} from 'effect'
+import {Array, Function, MutableRef, Number, Option, Predicate, Schema, String, pipe} from 'effect'
 
 import {Mount} from 'effect/ui'
 import type {View} from 'effect/ui'
@@ -15,9 +15,31 @@ import type {Press, SymbolName} from '#src/shared/model.ts'
 // How long after the viewer opens a second click still belongs to the double click that opened it.
 const DOUBLE_CLICK_MS = 500
 
+// The shape of most pictures, until the one it opens on is known.
+const SHAPE = 3 / 4
+
 // Where the viewer stands: the slot that fills its strip, counted from 1.
 function shown(strip: HTMLElement) {
 	return strip.clientWidth <= 0 ? 1 : Number.increment(Number.round(strip.scrollLeft / strip.clientWidth, 0))
+}
+
+// Where a picture is drawn inside its own box, which it fills but for the black at two of its sides.
+function drawn(image: HTMLImageElement) {
+	const box = image.getBoundingClientRect()
+	const scale = Number.min(box.width / image.naturalWidth, box.height / image.naturalHeight)
+	const width = image.naturalWidth * scale
+	const height = image.naturalHeight * scale
+	return {height, left: box.left + (box.width - width) / 2, top: box.top + (box.height - height) / 2, width}
+}
+
+// Whether a press on a slide missed its picture.
+function isBeside(target: Element, event: MouseEvent) {
+	if (!(target instanceof HTMLImageElement) || target.naturalWidth === 0) return target.hasAttribute('data-slide')
+	const box = drawn(target)
+	return (
+		Math.abs(event.clientX - box.left - box.width / 2) > box.width / 2 ||
+		Math.abs(event.clientY - box.top - box.height / 2) > box.height / 2
+	)
 }
 
 // A double tap or click zooms a picture to its own size around that spot, and back. One not there yet stays as it is.
@@ -26,7 +48,7 @@ function zoom(event: MouseEvent) {
 	const slide = event.target.closest<HTMLElement>('[data-slide]')
 	const whole = slide?.querySelector<HTMLImageElement>('img:not([data-small])')
 	if (Predicate.isNullish(slide) || Predicate.isNullish(whole) || whole.naturalWidth === 0) return
-	const box = event.target.getBoundingClientRect()
+	const box = drawn(event.target)
 	const across = (event.clientX - box.left) / box.width
 	const down = (event.clientY - box.top) / box.height
 	slide.toggleAttribute('data-zoomed')
@@ -36,17 +58,27 @@ function zoom(event: MouseEvent) {
 	})
 }
 
-// The viewer opens on the picture tapped; ← and → or its buttons turn the pictures, a double tap or click zooms one to its full size and back, and a click on the black around a picture closes it as Escape does.
+// The viewer opens on the picture tapped; ← and →, its buttons or a tap on a small picture turn the pictures, a double tap or click zooms one to its full size and back, and a click on the black around a picture closes it as Escape does.
 const LightboxPlace = Mount.makeStream('PhotoLightboxPlace', {args: {index: Schema.Int}}, (node, initial) =>
 	watch<never>(() => {
 		if (!(node instanceof HTMLDialogElement)) throw new TypeError('The photo viewer needs a dialog element')
 		const dialog = node
 		const found = dialog.querySelector<HTMLElement>('[data-strip]')
 		const place = dialog.querySelector<HTMLElement>('[data-place]')
-		if (Predicate.isNull(found)) return Function.constVoid
+		const page = dialog.querySelector<HTMLElement>('[data-page]')
+		if (Predicate.isNull(found) || Predicate.isNull(page)) return Function.constVoid
 		// Every handler below turns this strip, found once as the viewer opens.
 		const strip = found
 		const openedAt = performance.now()
+		// The page takes the shape of the picture it opens on, which its tile has drawn already, and keeps it, so that no other picture moves the page.
+		const small = strip.querySelector<HTMLImageElement>('img[data-small]')?.src
+		const shape = pipe(
+			Array.fromIterable(document.images),
+			Array.findFirst(image => image.src === small && image.naturalHeight > 0),
+			Option.match({onNone: Function.constant(SHAPE), onSome: image => image.naturalWidth / image.naturalHeight})
+		)
+		dialog.style.setProperty('--shape', `${Number.clamp(shape, {maximum: 2.2, minimum: 0.46})}`)
+		dialog.toggleAttribute('data-wide', shape > 1.2)
 		// The picture tapped takes focus back once the viewer closes, so a keyboard carries on from it.
 		const opener = dialog.ownerDocument.activeElement
 		// The picture it is headed for: where a key or button sends it, and where a swipe settles, so a resize mid-turn lands on a whole picture.
@@ -70,10 +102,10 @@ const LightboxPlace = Mount.makeStream('PhotoLightboxPlace', {args: {index: Sche
 		function mark() {
 			const slides = Array.fromIterable(strip.children)
 			const at = Number.decrement(shown(strip))
-			// Nothing stands before the first picture or after the last. A button that goes quiet under the keyboard hands its focus to the strip, whose arrows still turn.
+			// Nothing stands before the first picture or after the last. A button that goes quiet under the keyboard hands its focus to the page, where the arrows still turn.
 			for (const button of dialog.querySelectorAll<HTMLButtonElement>('[data-turn]')) {
 				const ends = button.dataset['turn'] === '-1' ? at <= 0 : at >= Number.decrement(slides.length)
-				if (ends && button === document.activeElement) strip.focus({preventScroll: true})
+				if (ends && button === document.activeElement) page?.focus({preventScroll: true})
 				button.disabled = ends
 			}
 			if (Predicate.isNotNull(place) && slides.length > 1) {
@@ -82,6 +114,10 @@ const LightboxPlace = Mount.makeStream('PhotoLightboxPlace', {args: {index: Sche
 			Array.forEach(slides, (slide, index) => {
 				if (index === at) slide.removeAttribute('aria-hidden')
 				else slide.setAttribute('aria-hidden', 'true')
+			})
+			Array.forEach(Array.fromIterable(dialog.querySelectorAll('[data-frame]')), (frame, index) => {
+				if (index === at) frame.setAttribute('aria-current', 'true')
+				else frame.removeAttribute('aria-current')
 			})
 		}
 		function keydown(event: KeyboardEvent) {
@@ -97,9 +133,17 @@ const LightboxPlace = Mount.makeStream('PhotoLightboxPlace', {args: {index: Sche
 				turn(Option.getOrElse(Number.parse(step.dataset['turn'] ?? ''), Function.constant(0)))
 				return
 			}
-			// The black around a picture closes the viewer, as Escape does; the bar's controls do their own work.
+			const frame = event.target.closest<HTMLElement>('[data-frame]')
+			if (Predicate.isNotNull(frame)) {
+				// It shows large at once, also where the page had scrolled past the large one.
+				MutableRef.set(aim, Option.getOrElse(Number.parse(frame.dataset['frame'] ?? ''), Function.constant(0)))
+				settle('instant')
+				page?.scrollTo({behavior: 'instant', top: 0})
+				return
+			}
+			// The black around a picture closes the viewer, as Escape does; the page's controls do their own work.
 			if (event.timeStamp - openedAt < DOUBLE_CLICK_MS) return
-			if (event.target === strip || event.target.hasAttribute('data-slide')) {
+			if (event.target === strip || (strip.contains(event.target) && isBeside(event.target, event))) {
 				dialog.dispatchEvent(new Event('cancel', {cancelable: true}))
 			}
 		}
@@ -145,23 +189,15 @@ const LightboxPlace = Mount.makeStream('PhotoLightboxPlace', {args: {index: Sche
 	})
 )
 
-export type LightboxLinkOptions = {
-	readonly href: string
-	readonly label: string
-	// The one filled button; any other shows its symbol alone.
-	readonly leads: boolean
-	readonly symbol: SymbolName
-}
-
 // A way out of the viewer at its foot, in a new tab, such as to the post a picture is from.
-export function LightboxLink<M>(h: Html.H<M>, options: LightboxLinkOptions) {
-	const link = h.a.attrs({href: options.href, rel: 'noreferrer', target: '_blank'})
-	return options.leads
-		? link.class('ui-lightbox-action').children(Icon(h, options.symbol), options.label)
-		: link
-				.class('ui-icon-button')
-				.attrs({'aria-label': options.label, title: options.label})
-				.children(Icon(h, options.symbol))
+export function LightboxLink<M>(
+	h: Html.H<M>,
+	options: {readonly href: string; readonly label: string; readonly symbol: SymbolName}
+) {
+	return h.a
+		.class('ui-icon-button')
+		.attrs({'aria-label': options.label, href: options.href, rel: 'noreferrer', target: '_blank', title: options.label})
+		.children(Icon(h, options.symbol))
 }
 
 // The one filled button at the viewer's foot, such as Try again.
@@ -172,28 +208,72 @@ export function LightboxButton<M>(h: Html.H<M>, options: {readonly disabled: boo
 		.children(options.label)
 }
 
-// A save opened over everything, as a photos app shows it: black, one picture at a time at its whole shape, a swipe or ← → turning to the next, a pinch zooming in, or its name where it has none. Where it stands, as `2 of 4`, and ✕ sit along its top, and what it offers at its foot; Escape, ✕ or a click on the black closes it.
-export function Lightbox<M>(
-	h: Html.H<M>,
-	options: {
-		// At its foot: a `LightboxButton` or a `LightboxLink` first, then icon buttons.
-		readonly actions: View.Input<M>
-		// The app's name in the catalog, whose colour the filled button takes.
-		readonly app: string
-		readonly dismiss: Press
-		readonly index: number
-		readonly label: string
-		// In the picture's place where there is none.
-		readonly mark: View.Input<M>
-		// Over the actions, such as why a save is stuck.
-		readonly note?: string | undefined
-		readonly pictures: readonly string[]
-		// The one it opens on, small, as this device already has it: under the whole one until that comes, or in its place offline.
-		readonly small?: Option.Option<string>
-	}
-) {
+export type LightboxOptions<M> = {
+	// At its foot, before ✕: a `LightboxButton` first where there is one, then icon buttons and links.
+	readonly actions: View.Input<M>
+	// The app's name in the catalog, whose colour marks the picture shown.
+	readonly app: string
+	readonly dismiss: Press
+	readonly index: number
+	readonly label: string
+	// The rules it taught, each under a short heading.
+	readonly lessons: readonly {readonly heading: string; readonly rule: string}[]
+	// Before `origin`.
+	readonly mark: View.Input<M>
+	// Over the summary, such as why a save is stuck.
+	readonly note?: string | undefined
+	// Where it is from and since when.
+	readonly origin: string
+	readonly pictures: readonly string[]
+	// The one it opens on, small, as this device already has it: under the whole one until that comes, or in its place offline.
+	readonly small: Option.Option<string>
+	readonly summary: string
+	readonly tags: readonly string[]
+	// A picture's small copy.
+	readonly thumbnail: (picture: string) => string
+}
+
+function facts<M>(h: Html.H<M>, options: LightboxOptions<M>) {
+	return h.div.class('ui-lightbox-facts').children(
+		h.p.class('ui-lightbox-origin').children(options.mark, h.span.children(options.origin)),
+		h.h2.children(options.label),
+		Predicate.isNotUndefined(options.note) && h.p.class('ui-lightbox-note').children(options.note),
+		String.isNonEmpty(options.summary) && h.p.children(options.summary),
+		Array.isReadonlyArrayNonEmpty(options.tags) &&
+			h.ul.class('ui-lightbox-tags').children(Array.map(options.tags, tag => h.li.key(tag).children(tag))),
+		options.pictures.length > 1 &&
+			h.div
+				.class('ui-lightbox-frames')
+				.attr('data-many', options.pictures.length > 12 ? '' : undefined)
+				.children(
+					Array.map(options.pictures, (picture, at) =>
+						h.button
+							.key(picture)
+							.attrs({
+								'aria-label': `Picture ${Number.increment(at)} of ${options.pictures.length}`,
+								'data-frame': `${at}`,
+								type: 'button'
+							})
+							.children(
+								h.img.attrs({
+									alt: '',
+									decoding: 'async',
+									draggable: 'false',
+									// After the large one.
+									fetchpriority: 'low',
+									loading: 'lazy',
+									referrerpolicy: 'no-referrer',
+									src: options.thumbnail(picture)
+								})
+							)
+					)
+				)
+	)
+}
+
+// A save opened over everything: black, its pictures one at a time at their whole shape, a swipe or ← → turning to the next and a pinch zooming in, and beside or under them what it is, every picture small with the shown one marked, and its rules. What it offers and ✕ sit at its foot; Escape, ✕ or a click on the black around a picture closes it.
+export function Lightbox<M>(h: Html.H<M>, options: LightboxOptions<M>) {
 	const several = options.pictures.length > 1
-	const small = options.small ?? Option.none()
 	return options
 		.dismiss(
 			h.dialog
@@ -206,66 +286,70 @@ export function Lightbox<M>(
 		.class('ui-lightbox')
 		.attrs({'aria-label': options.label, 'data-app': options.app})
 		.children(
-			h.header.class('ui-lightbox-bar').children(
-				h.span
-					.class('ui-lightbox-place')
-					.attrs({'aria-live': 'polite', 'data-place': ''})
-					.children(several ? `${Number.increment(options.index)} of ${options.pictures.length}` : ''),
-				options.dismiss(IconButton(h, {label: 'Close', symbol: 'xmark'}), 'click')
-			),
 			h.div
-				.class('ui-lightbox-strip')
-				// The strip takes focus as the viewer opens, so ← and → turn at once and no ring lands on ✕.
-				.attrs({autofocus: '', 'data-strip': '', tabindex: '-1'})
+				.class('ui-lightbox-page')
+				// It takes focus as the viewer opens, so ← and → turn at once and no ring lands on a button.
+				.attrs({autofocus: '', 'data-page': '', tabindex: '-1'})
 				.children(
-					Array.isReadonlyArrayEmpty(options.pictures) &&
+					h.div.class('ui-lightbox-picture').children(
+						several && h.span.class('ui-hidden').attrs({'aria-live': 'polite', 'data-place': ''}),
 						h.div
-							.class('ui-lightbox-slide')
-							.attr('data-slide', '')
-							.children(h.div.class('ui-tile-words').children(options.mark, h.span.children(options.label))),
-					...Array.map(options.pictures, (src, at) =>
-						h.figure
-							.key(src)
-							.class('ui-lightbox-slide')
-							.attr('data-slide', '')
+							.class('ui-lightbox-strip')
+							.attr('data-strip', '')
 							.children(
-								...Option.toArray(
-									pipe(
-										small,
-										Option.filter(() => at === options.index),
-										Option.map(picture =>
+								Array.map(options.pictures, (src, at) =>
+									h.figure
+										.key(src)
+										.class('ui-lightbox-slide')
+										.attr('data-slide', '')
+										.children(
+											...Option.toArray(
+												pipe(
+													options.small,
+													Option.filter(() => at === options.index),
+													Option.map(picture =>
+														h.img.attrs({
+															alt: options.label,
+															'data-small': '',
+															draggable: 'false',
+															referrerpolicy: 'no-referrer',
+															src: picture
+														})
+													)
+												)
+											),
 											h.img.attrs({
-												alt: options.label,
-												'data-small': '',
+												// Without a word of its own, one that never comes leaves the small one alone.
+												alt: at === options.index && Option.isSome(options.small) ? '' : options.label,
+												decoding: 'async',
 												draggable: 'false',
+												// The neighbours load with the one shown, so a turn never waits on its picture.
+												loading: Math.abs(at - options.index) <= 1 ? 'eager' : 'lazy',
 												referrerpolicy: 'no-referrer',
-												src: picture
+												src
 											})
 										)
-									)
-								),
-								h.img.attrs({
-									// Without a word of its own, one that never comes leaves the small one alone.
-									alt: at === options.index && Option.isSome(small) ? '' : options.label,
-									decoding: 'async',
-									draggable: 'false',
-									// The neighbours load with the one shown, so a turn never waits on its picture.
-									loading: Math.abs(at - options.index) <= 1 ? 'eager' : 'lazy',
-									referrerpolicy: 'no-referrer',
-									src
-								})
-							)
-					)
-				),
-			several &&
-				h.div
-					.class('ui-lightbox-turns')
-					.children(
-						IconButton(h, {label: 'Previous picture', symbol: 'chevron.left'}).attr('data-turn', '-1'),
-						IconButton(h, {label: 'Next picture', symbol: 'chevron.right'}).attr('data-turn', '1')
+								)
+							),
+						several &&
+							h.div
+								.class('ui-lightbox-turns')
+								.children(
+									IconButton(h, {label: 'Previous picture', symbol: 'chevron.left'}).attr('data-turn', '-1'),
+									IconButton(h, {label: 'Next picture', symbol: 'chevron.right'}).attr('data-turn', '1')
+								)
 					),
+					facts(h, options),
+					h.dl
+						.class('ui-lightbox-rules')
+						.children(
+							Array.map(options.lessons, lesson =>
+								h.div.key(lesson.rule).children(h.dt.children(lesson.heading), h.dd.children(lesson.rule))
+							)
+						)
+				),
 			h.footer
 				.class('ui-lightbox-foot')
-				.children(Predicate.isNotUndefined(options.note) && h.p.children(options.note), h.div.children(options.actions))
+				.children(options.actions, options.dismiss(IconButton(h, {label: 'Close', symbol: 'xmark'}), 'click'))
 		)
 }

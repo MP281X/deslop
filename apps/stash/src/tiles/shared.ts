@@ -1,7 +1,7 @@
-import {Option, Schema, String, pipe} from 'effect'
+import {Array, Option, Schema, String, pipe} from 'effect'
 
 import {NoteTile} from '#notes/contract.ts'
-import type {NoteItem} from '#notes/contract.ts'
+import type {Lesson, NoteItem} from '#notes/contract.ts'
 import {openTarget, siteOf, sourceOf} from '#notes/shared.ts'
 
 // Why a failed note could not be read, for its owner and for agents alike; any other note has no reason.
@@ -54,6 +54,7 @@ export function tileOf(note: NoteItem) {
 		createdAt: note.createdAt,
 		icon: note.icon,
 		id: note.id,
+		lessons: Option.getOrElse(note.lessons, Array.empty<Lesson>),
 		link: openTarget(note),
 		photo: Option.isSome(note.file),
 		picture: note.picture,
@@ -61,6 +62,8 @@ export function tileOf(note: NoteItem) {
 		reason: reasonOf(note),
 		retryAt: note.retryAt,
 		status: note.status,
+		summary: note.summary,
+		tags: note.tags,
 		title: titleOf(note)
 	})
 }

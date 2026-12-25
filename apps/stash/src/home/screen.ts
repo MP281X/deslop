@@ -22,7 +22,7 @@ import {UiSchema} from 'effect/ui'
 import type {Component} from 'effect/ui'
 
 import {DELETE} from '@deslop/components/components'
-import {STATUS} from '@deslop/components/format'
+import {STATUS, agoOf} from '@deslop/components/format'
 import {HOURS, Hour, Tile, TileId} from '@deslop/components/wall'
 import {isDeniedCause} from '@deslop/runtime/client/live-stream'
 import {AuthError} from '@deslop/runtime/shared/auth'
@@ -33,6 +33,7 @@ import {Action, Refused} from '#reads.ts'
 import type {Run} from '#reads.ts'
 
 import {NoteId, NoteTile, NotesError} from '#notes/contract.ts'
+import type {Lesson} from '#notes/contract.ts'
 import {captureTarget} from '#notes/shared.ts'
 import {sourceMark, titleOf} from '#tiles/shared.ts'
 import type {SourceMark} from '#tiles/shared.ts'
@@ -205,6 +206,8 @@ export type SaveInput = {
 	// Its site's own icon, by its key.
 	readonly icon: Option.Option<string>
 	readonly id: TileId
+	// The rules it taught its tags.
+	readonly lessons: readonly Lesson[]
 	// The post itself, where it was shared from.
 	readonly link: Option.Option<string>
 	readonly mark: SourceMark
@@ -214,8 +217,11 @@ export type SaveInput = {
 	readonly reason: Option.Option<string>
 	// Reads it again, where only its owner can ask.
 	readonly retries: Option.Option<Action>
+	readonly savedAt: DateTime.Utc
 	// What is under way with it, small on its tile.
 	readonly state: Option.Option<string>
+	readonly summary: string
+	readonly tags: readonly string[]
 	readonly title: string
 	readonly trouble: Option.Option<Tile>
 }
@@ -235,6 +241,11 @@ export function askedAction(saves: readonly Save[], asked: Asked) {
 		Array.findFirst(save => save.id === asked.id),
 		Option.flatMap(save => (asked.act === 'delete' ? save.deletes : save.retries))
 	)
+}
+
+// Where an opened save is from and how long ago it was saved, and what is under way with it.
+export function originOf(save: Save, now: DateTime.Utc) {
+	return Array.join([save.mark.label, agoOf(save.savedAt, now), ...Option.toArray(save.state)], ' · ')
 }
 
 function saveOf(input: SaveInput) {
@@ -300,13 +311,17 @@ export function savesOf(model: Model, now: DateTime.Utc) {
 							),
 							icon: Option.none(),
 							id,
+							lessons: [],
 							link,
 							mark: sourceMark(link, {photo: share.text === 'Photo'}),
 							picture: Option.none(),
 							pictures: [],
 							reason: share.refusal,
 							retries: Option.none(),
+							savedAt: share.queuedAt,
 							state: Option.liftPredicate(Option.isSome(share.sending) ? 'Sending' : 'Not sent', () => !refused),
+							summary: '',
+							tags: [],
 							title,
 							trouble: Option.liftPredicate(troubleOf({id, title}, share.queuedAt, now), () => refused)
 						})
@@ -321,6 +336,7 @@ export function savesOf(model: Model, now: DateTime.Utc) {
 						deletes: Option.some(Action.cases.Delete.make({id: note.id})),
 						icon: note.icon,
 						id,
+						lessons: note.lessons,
 						link: note.link,
 						mark: sourceMark(note.link, {photo: note.photo}),
 						picture: note.picture,
@@ -334,11 +350,14 @@ export function savesOf(model: Model, now: DateTime.Utc) {
 						}),
 						reason: note.reason,
 						retries: Option.liftPredicate(Action.cases.Retry.make({id: note.id}), () => failed),
+						savedAt: note.createdAt,
 						// One with a reason waits for something, such as an AI key.
 						state: Option.liftPredicate(
 							Option.isSome(note.reason) ? STATUS.waiting : STATUS.reading,
 							() => note.status !== 'ready' && !failed
 						),
+						summary: note.summary,
+						tags: note.tags,
 						title: note.title,
 						trouble: Option.liftPredicate(troubleOf({id, title: note.title}, note.createdAt, now), () => failed)
 					})
