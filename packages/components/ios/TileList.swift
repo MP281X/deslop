@@ -107,6 +107,8 @@ struct TileListView: ExpoSwiftUI.View {
   @State private var reading = Reading()
   // How far it is scrolled, in steps: only the tiles about there are drawn.
   @State private var step = 0
+  // Where it was last put back to, which the tiles stand from: what a tap moves then moves on the screen, however far the page jumps under it.
+  @State private var base: CGFloat = 0
   @Environment(\.pagePose) private var pose
   @Environment(\.pageReturns) private var returns
 
@@ -124,12 +126,16 @@ struct TileListView: ExpoSwiftUI.View {
       let next = try? JSONDecoder().decode([TileContent].self, from: Data(feed.tiles.utf8))
     else { return }
     if shape == nil { reading.begin() }
-    reading.place = reading.place?.kept(in: next)
+    let after = grid(of: next, in: nextShape)
+    reading.place = reading.place.flatMap { place in
+      if nextShape.walls != nil, let grid, let after { grid.held(place, screen: pose?.height ?? 0, from: tiles, to: next, in: after) } else { place.kept(in: next) }
+    }
     // The others close up where the person deleted one.
     let deleted = tiles.contains { tile in tile.pending == true && !next.contains { $0.id == tile.id } }
     Motion.change(moves: deleted) {
       tiles = next
       shape = nextShape
+      if reading.phase == .idle { base = after.flatMap { reading.place.map($0.top) } ?? 0 }
     }
     if reading.phase == .idle { hold() }
   }
@@ -142,8 +148,10 @@ struct TileListView: ExpoSwiftUI.View {
     return EdgeInsets(top: 0, leading: max(least, pose?.insets.leading ?? 0), bottom: 20, trailing: max(least, pose?.insets.trailing ?? 0))
   }
 
-  private var grid: TileGrid? {
-    guard let shape, let pose, !tiles.isEmpty else { return nil }
+  private var grid: TileGrid? { shape.flatMap { grid(of: tiles, in: $0) } }
+
+  private func grid(of tiles: [TileContent], in shape: TileShape) -> TileGrid? {
+    guard let pose, !tiles.isEmpty else { return nil }
     return TileGrid(shape, tiles: tiles.count, wide: pose.wide, width: pose.width - margins.leading - margins.trailing)
   }
 
@@ -151,6 +159,7 @@ struct TileListView: ExpoSwiftUI.View {
   private func hold() {
     guard let grid else { return }
     let top = reading.place.map(grid.top) ?? 0
+    base = top
     step = Int(top / Self.stride)
     if reading.place == nil { position.scrollTo(edge: .top) } else { position.scrollTo(y: top) }
   }
@@ -176,11 +185,11 @@ struct TileListView: ExpoSwiftUI.View {
     ScrollView {
       if let grid {
         ZStack(alignment: .topLeading) {
-          Color.clear.frame(height: grid.height)
+          Color.clear.frame(height: grid.height).transaction { $0.animation = nil }
           // Each keeps its place in the page as it goes on and off screen, and as a fold moves it.
           ForEach(drawn(grid)) { item in
-            view(item.tile, first: item.at == 0).frame(width: item.frame.width, height: item.frame.height)
-              .offset(x: item.frame.minX, y: item.frame.minY)
+            view(item.tile, first: item.at == 0)
+              .modifier(TileStand(frame: item.frame.offsetBy(dx: 0, dy: -base), base: base))
               .accessibilitySortPriority(-Double(item.at))
           }
         }
@@ -235,6 +244,23 @@ struct TileListView: ExpoSwiftUI.View {
 
   private var send: TileSend {
     TileSend(open: { [props] in props.onOpen(["selection": [$0]]) }, act: { [props] in props.onAct(["act": $0]) })
+  }
+}
+
+// Puts a tile at its place, and moves it there from where it stood on the screen.
+private struct TileStand: ViewModifier, Animatable {
+  var frame: CGRect
+  let base: CGFloat
+
+  var animatableData: CGRect.AnimatableData {
+    get { frame.animatableData }
+    set { frame.animatableData = newValue }
+  }
+
+  func body(content: Content) -> some View {
+    content.frame(width: frame.width, height: frame.height)
+      .offset(x: frame.minX, y: base + frame.minY)
+      .transaction { $0.animation = nil }
   }
 }
 

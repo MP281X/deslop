@@ -61,6 +61,17 @@ struct TileGrid: Equatable {
     return Place(id: tiles[at].id, at: at, fraction: (y - frames[at].minY) / max(frames[at].height, 1))
   }
 
+  // The same view among other tiles. Those newer than a change are dealt anew, so the oldest in view stays where it is.
+  func held(_ place: Place, screen: CGFloat, from tiles: [TileContent], to next: [TileContent], in after: TileGrid) -> Place? {
+    let kept = place.kept(in: next)
+    guard after != self, frames.count == tiles.count, after.frames.count == next.count else { return kept }
+    let y = top(place)
+    let stands = Dictionary(uniqueKeysWithValues: next.enumerated().map { ($1.id, $0) })
+    guard let old = tiles.indices.last(where: { frames[$0].minY < y + screen && stands[tiles[$0].id] != nil }), let new = stands[tiles[old].id]
+    else { return kept }
+    return after.place(y + after.frames[new].minY - frames[old].minY, in: next)
+  }
+
   func top(_ place: Place) -> CGFloat {
     guard place.at < frames.count else { return 0 }
     return frames[place.at].minY + place.fraction * frames[place.at].height
