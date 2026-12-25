@@ -184,6 +184,14 @@ extension GeometryProxy {
   }
 }
 
+extension VerticalAlignment {
+  private enum OpenRide: AlignmentID {
+    static func defaultValue(in ride: ViewDimensions) -> CGFloat { ride[.top] }
+  }
+  // Where the open ride starts on its page.
+  static let openRide = VerticalAlignment(OpenRide.self)
+}
+
 extension Transaction {
   // How the page goes from one ride to another: at once for whoever asked for less motion.
   static func change(still: Bool) -> Transaction {
@@ -232,10 +240,14 @@ private struct LinesPage: View {
       let foot = 96 + SharedTray.over(bookings.shares.count, row: row, pose: pose)
       HStack(spacing: 0) {
         ScrollView {
-          VStack(spacing: 0) { days(here, width, height: apart ? bounds.size.height - foot : 0) }
-            .frame(width: width)
-            .scrollTargetLayout()
-            .frame(maxWidth: .infinity, alignment: .leading)
+          ZStack(alignment: Alignment(horizontal: .leading, vertical: .openRide)) {
+            VStack(spacing: 0) { days(here, width) }
+              .frame(width: width)
+              .scrollTargetLayout()
+            // The open ride can stand at the top whatever comes after it, and nothing scrolls further than that.
+            Color.clear.frame(width: 0, height: apart ? bounds.size.height - foot : 0)
+          }
+          .frame(maxWidth: .infinity, alignment: .leading)
         }
         .frame(width: apart ? width : nil)
         .scrollPosition($place, anchor: .top)
@@ -293,8 +305,8 @@ private struct LinesPage: View {
     }
   }
 
-  // Lines one under another, the last ride with as much height as it needs to stand at the top.
-  private func days(_ lines: [TripLine], _ width: CGFloat, height: CGFloat = 0) -> some View {
+  // Lines one under another.
+  private func days(_ lines: [TripLine], _ width: CGFloat) -> some View {
     ForEach(lines) { line in
       let lanes = LineLanes(changes: line.rides.count - 1, width: width, large: type.isAccessibilitySize)
       ForEach(Array(line.rides.enumerated()), id: \.element.id) { at, ride in
@@ -310,7 +322,7 @@ private struct LinesPage: View {
           stretch(ride, RideStretch(ride: ride, before: at == 0 ? nil : line.rides[at - 1], last: at == line.rides.count - 1, leg: at, lanes: lanes))
         }
         .padding(.top, at == 0 && line.id != lines.first?.id ? 40 : 0)
-        .frame(minHeight: ride.id == lines.last?.rides.last?.id ? height : 0, alignment: .top)
+        .alignmentGuide(ride.open == nil ? .top : .openRide) { $0[.top] }
         .id(ride.id)
       }
     }
