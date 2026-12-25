@@ -158,7 +158,8 @@ export const units = Effect.fn('Sources.units')(function* (
 				app: Option.filter(appOf(unit), () => scope === 'user'),
 				// A unit waiting out its restart after a crash is in trouble, not stopped: it stays listed between its runs.
 				failed: isFailing(row),
-				failure: failureOf(unit),
+				// The system's units are described after they were listed: one that failed in between says so at the next look.
+				failure: Option.filter(failureOf(unit), () => isFailing(row)),
 				id: ItemId.make(`${scope}:${row.unit}`),
 				kind: 'service',
 				name: row.unit,
