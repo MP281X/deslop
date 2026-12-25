@@ -7,7 +7,7 @@ import type {Change, GameState, Join, Key, Mark, Move, Word} from './contract.ts
 import type {Figure} from '#game/figure.ts'
 import {Friends} from '#game/friends.ts'
 import {Game, STEP} from '#game/game.ts'
-import type {Loose} from '#game/game.ts'
+import type {Burst} from '#game/game.ts'
 import {PARTS} from '#giants/crowd.ts'
 
 // Longer than this nobody asked, so nobody rode.
@@ -299,10 +299,10 @@ export class Hall extends Game {
 	}
 
 	// The computer's riders knock parts out here too.
-	protected override shatter(loose: Loose, by: Figure) {
-		if (!super.shatter(loose, by)) return false
-		const giant = loose.giant.n * PARTS + loose.part
-		this.announce(News.cases.Broke.make({at: loose.at, giant, place: by.place}))
+	protected override shatter(burst: Burst, by: Figure) {
+		if (!super.shatter(burst, by)) return false
+		const giant = burst.giant.n * PARTS + burst.part
+		this.announce(News.cases.Broke.make({at: burst.at, giant, place: by.place}))
 		return true
 	}
 

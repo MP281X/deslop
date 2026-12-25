@@ -74,7 +74,7 @@ function sectionOf(
 }
 
 // A giant, or a part of it, that breaks, and when.
-export type Loose = {readonly at: number; readonly giant: Giant; readonly part: number}
+export type Burst = {readonly at: number; readonly giant: Giant; readonly part: number}
 
 export type Played = {readonly id: VariantId; readonly rule: Rule}
 
@@ -458,18 +458,18 @@ export abstract class Game {
 	}
 
 	// A giant, or a part of it, breaks once. Says whether it was this time.
-	protected shatter(loose: Loose, by: Figure) {
-		if (this.giants.isBroken(loose.giant, loose.part)) return false
-		this.giants.take(loose.giant.n * PARTS + loose.part)
-		if (loose.part > 0) {
-			splintered(this, loose.giant, by.rider)
+	protected shatter(burst: Burst, by: Figure) {
+		if (this.giants.isBroken(burst.giant, burst.part)) return false
+		this.giants.take(burst.giant.n * PARTS + burst.part)
+		if (burst.part > 0) {
+			splintered(this, burst.giant, by.rider)
 			return true
 		}
-		if (Option.isNone(this.heart(loose.giant.n))) {
-			this.win(Won.make({at: loose.at, giant: loose.giant.n, place: by.place}))
+		if (Option.isNone(this.heart(burst.giant.n))) {
+			this.win(Won.make({at: burst.at, giant: burst.giant.n, place: by.place}))
 		}
-		shattered(this, loose.giant, by.rider)
-		for (const played of this.rules) played.rule.broke(loose.giant, by)
+		shattered(this, burst.giant, by.rider)
+		for (const played of this.rules) played.rule.broke(burst.giant, by)
 		return true
 	}
 }
