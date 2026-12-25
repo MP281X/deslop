@@ -1,4 +1,4 @@
-import {Config, Context, DateTime, Duration, Effect, Function, Layer, Option, Redacted, pipe} from 'effect'
+import {Config, Context, DateTime, Duration, Effect, Function, Layer, Option, Predicate, Redacted, pipe} from 'effect'
 
 import {HttpClient, HttpClientError, HttpClientRequest} from 'effect/http'
 
@@ -13,7 +13,8 @@ import {HORIZON} from '#rides/shared.ts'
 // Why an operator's answer could not be read, without its address or its words, which name the ride.
 export function asLookupError<A, E extends {readonly _tag: string}, R>(self: Effect.Effect<A, E, R>) {
 	return Effect.mapError(self, error => {
-		const reason = HttpClientError.isHttpClientError(error) ? (error.response?.status ?? error.reason._tag) : error._tag
+		const cause = HttpClientError.isHttpClientError(error) ? error.reason : error
+		const reason = Predicate.isTagged(cause, 'StatusCodeError') ? cause.response.status : cause._tag
 		return RidesError.make({message: `The operator’s answer could not be read: ${reason}`})
 	})
 }

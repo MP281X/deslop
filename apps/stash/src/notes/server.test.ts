@@ -13,6 +13,7 @@ import {
 	Layer,
 	Number,
 	Option,
+	Queue,
 	Ref,
 	Stream,
 	String,
@@ -23,9 +24,11 @@ import {
 import {Reactivity} from 'effect/reactivity'
 // oxlint-disable-next-line @deslop/lint/test-boundaries -- only the database can refuse a picture's row after its files are written.
 import {SqlClient} from 'effect/sql'
+import {TestClock} from 'effect/testing'
 
 import {Capture, Image, NoteId, NotesError, Organization, TagName} from './contract.ts'
 import {WHOLE} from './pictures.ts'
+import type {Asked} from './pictures.ts'
 import {Runs} from './runs.ts'
 import {Notes} from './server.ts'
 
@@ -46,20 +49,18 @@ const folders = Effect.gen(function* () {
 })
 
 // The notes and their listing on a fresh database and folder; no worker reads them.
-const notesLayer = Layer.provideMerge(
-	Layer.unwrap(
-		Effect.gen(function* () {
-			const directory = yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped()
-			return Listing.layer.pipe(
-				Layer.provideMerge(Notes.layer(directory)),
-				Layer.provideMerge(Layer.succeed(Directory, directory)),
-				Layer.provideMerge(Layer.merge(SqliteClient.layer({filename: ':memory:'}), Reactivity.layer)),
-				Layer.provideMerge(Runs.layer)
-			)
-		})
-	),
-	NodeServices.layer
+const notesOnFiles = Layer.unwrap(
+	Effect.gen(function* () {
+		const directory = yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped()
+		return Listing.layer.pipe(
+			Layer.provideMerge(Notes.layer(directory)),
+			Layer.provideMerge(Layer.succeed(Directory, directory)),
+			Layer.provideMerge(Layer.merge(SqliteClient.layer({filename: ':memory:'}), Reactivity.layer)),
+			Layer.provideMerge(Runs.layer)
+		)
+	})
 )
+const notesLayer = Layer.provideMerge(notesOnFiles, NodeServices.layer)
 
 const found = Effect.fnUntraced(function* (query: string) {
 	return Array.map(
@@ -303,6 +304,49 @@ it.layer(notesLayer)(test =>
 			assert.deepStrictEqual(yield* folders, [])
 		})
 	)
+)
+
+it.effect(
+	'removes a note’s pictures only once those being read or kept are done',
+	Effect.fnUntraced(function* () {
+		const reached = yield* Queue.unbounded<void>()
+		// Long enough for a removal that did not wait to delete the folder first.
+		const pause = Queue.offer(reached, undefined).pipe(
+			// oxlint-disable-next-line @deslop/lint/test-synchronization -- Nothing says that a removal is still waiting; only a broken lock would need the time.
+			Effect.andThen(Effect.sleep('100 millis')),
+			TestClock.withLive
+		)
+		const slowFiles = Layer.effect(
+			FileSystem.FileSystem,
+			Effect.map(FileSystem.FileSystem, fs => ({
+				...fs,
+				readFile: (file: string) =>
+					pause.pipe(
+						Effect.when(Effect.succeed(String.endsWith(file, '/0'))),
+						// oxlint-disable-next-line @deslop/lint/test-boundaries -- The real file, read late.
+						Effect.andThen(fs.readFile(file))
+					),
+				rename: (from: string, to: string) => Effect.andThen(pause, fs.rename(from, to))
+			}))
+		)
+		const notes = Context.get(
+			yield* Layer.build(notesOnFiles.pipe(Layer.provideMerge(slowFiles), Layer.provideMerge(NodeServices.layer))),
+			Notes
+		)
+		const small: Asked = {...WHOLE, draw: Option.some({as: 'wall', make: () => Effect.succeed(new Uint8Array([9]))})}
+		// A whole picture pauses at its read, and a small one again as it is kept.
+		for (const step of [
+			{asked: WHOLE, bytes: [1], id: FIRST, pauses: 1},
+			{asked: small, bytes: [9], id: SECOND, pauses: 2}
+		]) {
+			yield* notes.capture(Capture.make({id: step.id, text: `https://example.com/${step.id}`}))
+			yield* readWith(notes, [new Uint8Array([1])], 'interface', step.id)
+			const picture = yield* Effect.forkChild(notes.picture(step.id, 0, step.asked))
+			yield* Queue.takeN(reached, step.pauses)
+			yield* notes.remove(step.id)
+			assert.deepStrictEqual((yield* Fiber.join(picture)).image.bytes, new Uint8Array(step.bytes))
+		}
+	}, Effect.scoped)
 )
 
 it.layer(notesLayer)(test =>
