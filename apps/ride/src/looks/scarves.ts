@@ -152,10 +152,14 @@ void main() {
 		return this.points[clamp(node, 0, SEGMENTS)] ?? [0, 0, 0]
 	}
 
+	private along(node: number) {
+		return normal(sub(this.point(Number.increment(node)), this.point(Number.decrement(node))))
+	}
+
 	// Two corners: one piece of cloth across, reaching `side` to both sides of its point.
-	private put(strip: number, node: number, side: Vector, long: number) {
+	private put(strip: number, node: number, along: Vector, side: Vector, long: number) {
 		const [x, y, z] = this.point(node)
-		const [nx, ny, nz] = normal(cross(this.along(node), side))
+		const [nx, ny, nz] = normal(cross(along, side))
 		const at = (strip * NODES.length + node) * 2 * SIZE
 		for (const edge of TAILS) {
 			const w = edge === 1 ? 1 : -1
@@ -166,20 +170,18 @@ void main() {
 		}
 	}
 
-	private along(node: number) {
-		return normal(sub(this.point(Number.increment(node)), this.point(Number.decrement(node))))
-	}
-
-	// A scarf's piece turns about its own length.
-	private weave(figure: Figure, tail: number, node: number, tick: number) {
+	// A scarf's piece turns about its own length. As a wing it lies flat along the rider.
+	private weave(figure: Figure, tail: number, node: number, tick: number, along: Vector) {
 		const u = node / SEGMENTS
-		const along = this.along(node)
 		const turned = 0.35 + Math.sin(u * 4.6 - tick * 0.42 + tail * 2 + figure.seed) * 1.05
 		const flat = normal(cross(along, [0.05, 1, 0.1]))
 		const up = cross(flat, along)
 		const end = u > 0.72 ? 1 - (u - 0.72) * 2.3 : 1
 		const wide = figure.near * (tail === 1 ? 0.24 : 0.34) * (0.45 + 0.75 * Number.min(1, u * 3)) * end
-		return scale(normal(add(scale(flat, Math.cos(turned)), up, Math.sin(turned))), wide)
+		const c = Math.cos(turned) * wide
+		const s = Math.sin(turned) * wide
+		const side = [flat[0] * c + up[0] * s, flat[1] * c + up[1] * s, flat[2] * c + up[2] * s] satisfies Vector
+		return figure.wing > 0.01 ? mixed(side, this.sides[node] ?? side, figure.wing) : side
 	}
 
 	// The cape of a rider who glides: each tail is a wing from the neck outwards, held in front and blown up behind.
@@ -188,6 +190,7 @@ void main() {
 		const right = normal([figure.matrix[0], figure.matrix[1], figure.matrix[2]])
 		const back = normal([figure.matrix[6], figure.matrix[7], figure.matrix[8]])
 		const up = cross(back, right)
+		const lying = add(back, up, 0.35)
 		for (const node of NODES) {
 			const u = node / SEGMENTS
 			const deep = figure.near * (0.95 - 0.6 * u * u)
@@ -195,7 +198,7 @@ void main() {
 			const out = (tail === 1 ? u : -u) * SPAN * figure.near
 			const at = add(add([neck.x, neck.y, origin - neck.s], right, out), up, Math.sin(u * 2.4) * 0.75 + beat)
 			this.points[node] = mixed(this.point(node), add(at, back, deep + u * u * 1.3), figure.wing)
-			this.sides[node] = mixed(this.sides[node] ?? back, scale(add(back, up, 0.35), deep), figure.wing)
+			this.sides[node] = scale(lying, deep)
 		}
 	}
 
@@ -207,17 +210,18 @@ void main() {
 		for (const node of NODES) {
 			const u = node / SEGMENTS
 			const loose = Math.sin(u * Math.PI)
-			this.points[node] = add(add(start, reach, u * figure.hang), [
-				Math.sin(u * 9 - tick * 0.8) * 0.3 * loose,
-				Math.sin(u * 7 - tick * 0.6) * 0.35 * loose,
-				0
-			])
+			this.points[node] = [
+				start[0] + reach[0] * u * figure.hang + Math.sin(u * 9 - tick * 0.8) * 0.3 * loose,
+				start[1] + reach[1] * u * figure.hang + Math.sin(u * 7 - tick * 0.6) * 0.35 * loose,
+				start[2] + reach[2] * u * figure.hang
+			]
 		}
 		for (const node of NODES) {
 			const seen = sub(camera.eye, this.point(node))
 			const away = Math.hypot(...seen)
+			const along = this.along(node)
 			const wide = Number.max(0.06, away * 0.0022) * clamp((away - 3) / 5, 0, 1)
-			this.put(strip, node, scale(normal(cross(this.along(node), seen)), wide), long)
+			this.put(strip, node, along, scale(normal(cross(along, seen)), wide), long)
 		}
 	}
 
@@ -227,9 +231,11 @@ void main() {
 			this.heat[figure.place] = figure.rider.heat
 			for (const tail of TAILS) {
 				const long = this.hang(figure, tail, tick, camera.origin)
-				for (const node of NODES) this.sides[node] = this.weave(figure, tail, node, tick)
 				if (figure.wing > 0.01) this.spread(figure, tail, tick, camera.origin)
-				for (const node of NODES) this.put(figure.place * 2 + tail, node, this.sides[node] ?? [0, 0, 0], long)
+				for (const node of NODES) {
+					const along = this.along(node)
+					this.put(figure.place * 2 + tail, node, along, this.weave(figure, tail, node, tick, along), long)
+				}
 			}
 			if (figure.hang > 0) {
 				this.tie(figure, drawn.strips, tick, camera)

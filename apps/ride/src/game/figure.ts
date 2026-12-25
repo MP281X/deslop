@@ -211,8 +211,9 @@ export class Figure {
 		this.smash = blow
 	}
 
+	// One at a time: what a late word repeats turns on as it was.
 	somersault() {
-		this.flip = 1
+		if (this.flip === 0) this.flip = 1
 	}
 
 	// The game's clock jumps by so many seconds.
@@ -258,7 +259,7 @@ export class Figure {
 
 	// Rides on from there. The scarf stays: only a jump starts it anew.
 	take(mark: Mark) {
-		if (mark.thrown < 0.4 && this.rider.thrown > 0.5) this.flip = 1
+		if (mark.thrown < 0.4 && this.rider.thrown > 0.5) this.somersault()
 		this.rider.take(mark)
 		this.silent = 0
 		this.rode = mark.rode

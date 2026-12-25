@@ -24,7 +24,7 @@ export const hit: Gift = {
 				if (carrier.rider.landed < HARD || far < PACE) return
 				wave.began = game.time
 				wave.up = clamp(HARD + (carrier.rider.landed - HARD) * 0.55, HARD, 44)
-				ringed(game, carrier.rider, PACE)
+				if (game.isNear(carrier)) ringed(game, carrier.rider, PACE)
 				return
 			}
 			if (!Number.between(far, {maximum: REACH, minimum: figure.rider.apart(carrier.rider)})) return

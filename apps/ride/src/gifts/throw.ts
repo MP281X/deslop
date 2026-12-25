@@ -10,11 +10,12 @@ const JUMPS = {lift: 1.5, spring: 1.3}
 export const toss: Gift = {
 	body: {board: 1.5, hands: 1, size: 1},
 	give: (carrier, game) => {
-		const jump = {isOn: false}
+		const jump = {at: -1}
 		return figure => {
 			if (figure === carrier) {
-				if (carrier.rider.leaps() && !jump.isOn) tossed(game, carrier.rider)
-				jump.isOn = carrier.rider.air
+				if (!carrier.rider.leaps()) return
+				if (game.time - jump.at > 0.4 && game.isNear(carrier)) tossed(game, carrier.rider)
+				jump.at = game.time
 				return
 			}
 			if (figure.rider.apart(carrier.rider) > 11) return

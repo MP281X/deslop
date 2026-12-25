@@ -159,12 +159,17 @@ export function tossed(game: Game, rider: Rider) {
 
 // A wave runs out through the ground from under a rider and along with it, so fast outwards.
 export function ringed(game: Game, rider: Rider, out: number) {
+	// Behind the rider is the eye: there it stays low.
 	for (const n of Array.range(1, 56)) {
 		const around = (n / 56) * 6.283
 		const speed = out * game.dice.between(0.85, 1)
 		game.strokes.put({
 			at: [rider.s + Math.cos(around) * 2, rider.x + Math.sin(around) * 2, rider.y + 0.4],
-			by: [rider.vs + Math.cos(around) * speed, Math.sin(around) * speed, game.dice.between(5, 10)],
+			by: [
+				rider.vs + Math.cos(around) * speed,
+				Math.sin(around) * speed,
+				Math.cos(around) < 0 ? game.dice.between(0, 2) : game.dice.between(5, 10)
+			],
 			colour: n % 2 === 0 ? PALE : oneOf(game, RED),
 			life: game.dice.between(0.35, 0.55),
 			long: game.dice.between(1.2, 2.6),
@@ -176,7 +181,7 @@ export function ringed(game: Game, rider: Rider, out: number) {
 // Flames from the whole body, or what is left of them behind a dive.
 export function burned(game: Game, figure: Figure, dt: number) {
 	// Not into the eye.
-	if (figure.near < 1 || game.dice.next() >= dt * 46) return
+	if (game.isLate || figure.near < 1 || !game.isNear(figure) || game.dice.next() >= dt * 46) return
 	game.strokes.put({
 		at: [
 			figure.rider.s + game.dice.between(-0.5, 0.5),
@@ -194,10 +199,10 @@ export function burned(game: Game, figure: Figure, dt: number) {
 }
 
 // A flower opens somewhere around, and stands there until the ride is past.
-export function bloomed(game: Game, rider: Rider, dt: number) {
-	if (game.dice.next() >= dt * 40) return
-	const s = rider.s + game.dice.between(10, 44)
-	const x = rider.x + game.dice.between(-6, 6)
+export function bloomed(game: Game, figure: Figure, dt: number) {
+	if (game.isLate || !game.isNear(figure) || game.dice.next() >= dt * 15) return
+	const s = figure.rider.s + game.dice.between(10, 44)
+	const x = figure.rider.x + game.dice.between(-6, 6)
 	const y = game.land.height(x, s)
 	const life = game.dice.between(1.2, 1.8)
 	const colour = oneOf(game, PETALS)

@@ -54,6 +54,8 @@ export class World extends Game {
 		if (from === this.mine) this.outbox(Deed.cases.Said.make({word}))
 	}
 
+	override readonly isNear = (figure: Figure) => Math.abs(figure.rider.s - this.mine.rider.s) <= 60
+
 	// Whom this phone rides as the computer: everybody it hears nothing of. Without a server these are all three.
 	private lost() {
 		return Array.filter(this.figures, figure => figure !== this.mine && figure.isLost())
@@ -180,7 +182,7 @@ export class World extends Game {
 	}
 
 	protected override lands(figure: Figure) {
-		if (Math.abs(figure.rider.s - this.mine.rider.s) > 60) return
+		if (!this.isNear(figure)) return
 		super.lands(figure)
 		if (figure === this.mine && figure.rider.landed > 18) this.jolt(clamp(figure.rider.landed / 130, 0, 0.35))
 	}

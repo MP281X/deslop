@@ -8,6 +8,8 @@ import type {Ground} from '#land/ground.ts'
 import type {Drive, Steering} from '#steering/drive.ts'
 
 const STEP = 1 / 30
+// The longest flight it thinks through, in steps.
+const LONGEST = 240
 // The ways up it tries, in thirtieths.
 const UPS = [30, 34, 26, 38, 22]
 
@@ -76,7 +78,7 @@ export class Pilot {
 			const up = ((high * share) / 30) * rider.feel.spring
 			rider.launch(up)
 			this.imagine(rider).hold = false
-			this.fall(90)
+			this.fall(LONGEST)
 			const slope = this.ends()
 			if (slope < best.slope - 0.02) {
 				best.slope = slope

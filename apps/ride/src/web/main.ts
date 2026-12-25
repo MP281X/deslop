@@ -10,8 +10,8 @@ import {Menu} from '#menu/view.ts'
 import {loadFigures} from '#rig/figures.ts'
 import {RideClient, Room} from '#room/client.ts'
 
-// Where the page keeps its ride while it is opened anew.
-const KEPT = 'ride'
+// Where the page keeps its ride while it is opened anew. Another name when what is played today changes: a kept ride would go on with the old choice for everybody.
+const KEPT = 'ride with gifts'
 
 // The server may be another version by now, with another page: then this one opens anew and goes on with its ride.
 const renew = fetchDecoded(HttpClientRequest.get('/'), okText, '3 seconds').pipe(

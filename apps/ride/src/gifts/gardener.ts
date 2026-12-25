@@ -12,7 +12,7 @@ const WARM = {gravity: 0.65}
 export const gardener: Gift = {
 	...NOTHING,
 	give: (carrier, game) => (figure, dt) => {
-		if (figure === carrier) bloomed(game, carrier.rider, dt)
+		if (figure === carrier) bloomed(game, carrier, dt)
 		if (!Number.between(figure.rider.s - carrier.rider.s, {maximum: 40, minimum: -60})) return
 		if (Math.abs(figure.rider.x - carrier.rider.x) > 7) return
 		if (!figure.rider.air) figure.rider.nudge(12 * dt, 0, 0)

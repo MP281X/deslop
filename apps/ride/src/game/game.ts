@@ -71,6 +71,8 @@ export abstract class Game {
 	time = 0
 	// How hard the ground shakes.
 	shake = 0
+	// It works out what somebody did a moment ago: that is not seen again.
+	isLate = false
 
 	run: typeof Run.Type
 	// How much news it had.
@@ -111,6 +113,8 @@ export abstract class Game {
 
 	// What a rule has to say about a rider to every other machine.
 	abstract readonly tell: (from: Figure, word: Word) => void
+	// Whether anybody here sees what happens around this rider.
+	abstract readonly isNear: (figure: Figure) => boolean
 
 	others(figure: Figure) {
 		return Array.filter(this.figures, other => other !== figure)
@@ -245,7 +249,8 @@ export abstract class Game {
 	// What its machine said was true so many seconds ago.
 	protected catchUp(figure: Figure, seconds: number) {
 		const left = clamp(seconds, 0, 0.6)
-		if (left < 0.0005) return
+		this.isLate = left >= 0.0005
+		if (!this.isLate) return
 		this.carry(figure, Number.min(left, STEP))
 		this.catchUp(figure, left - STEP)
 	}
@@ -269,10 +274,12 @@ export abstract class Game {
 	// Up into the air by a friend's gift: never past the heart just ahead, and the computer's rider who runs to catch somebody stays below.
 	private toss(figure: Figure) {
 		if (figure.under.until > this.time || this.giants.next(figure.rider.s - 7).s < figure.rider.s + CLEAR) return
+		// It has to leave the ground behind, which may rise faster than that.
+		if (figure.rider.tossed.up < this.land.slope(figure.rider.x, figure.rider.s) * figure.rider.vs + 5) return
 		figure.rider.nudge(Number.max(0, figure.rider.tossed.along - figure.rider.vs), 0, 0)
 		this.pilot.launch(figure.rider, figure.rider.tossed.up)
 		figure.somersault()
-		tossed(this, figure.rider)
+		if (this.isNear(figure)) tossed(this, figure.rider)
 	}
 
 	protected lands(figure: Figure) {
