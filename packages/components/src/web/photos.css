@@ -35,6 +35,9 @@
 	grid-template: auto auto 1fr / minmax(0, 1fr);
 	overflow: hidden auto;
 	overscroll-behavior: contain;
+}
+/* Neither takes focus by itself but for the arrows. */
+:is(.ui-lightbox-page, .ui-lightbox-strip):focus-visible {
 	outline: none;
 }
 

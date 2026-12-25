@@ -129,7 +129,7 @@ const LightboxPlace = Mount.makeStream('PhotoLightboxPlace', {args: {index: Sche
 				frame.setAttribute('tabindex', index === at ? '0' : '-1')
 				if (index === at) frame.setAttribute('aria-current', 'true')
 				else frame.removeAttribute('aria-current')
-				if (index === at && within) frame.focus()
+				if (index === at && within) frame.focus({preventScroll: true})
 			})
 		}
 		function keydown(event: KeyboardEvent) {
@@ -306,7 +306,8 @@ export function Lightbox<M>(h: Html.H<M>, options: LightboxOptions<M>) {
 						h.span.class('ui-hidden').attrs({'aria-live': 'polite', 'data-place': ''}),
 						h.div
 							.class('ui-lightbox-strip')
-							.attr('data-strip', '')
+							// ← and → turn it from anywhere, so it is no stop of its own.
+							.attrs({'data-strip': '', tabindex: '-1'})
 							.children(
 								Array.map(options.pictures, (src, at) =>
 									h.figure
