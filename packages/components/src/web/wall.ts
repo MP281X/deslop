@@ -4,7 +4,6 @@ import {
 	Array,
 	Cause,
 	Effect,
-	Equal,
 	FiberSet,
 	Function,
 	Number,
@@ -285,7 +284,7 @@ function openedParts<M>(h: Html.H<M>, tile: Tile, screen: Option.Option<WallScre
 			)
 		),
 		Array.isReadonlyArrayNonEmpty(tile.hours) &&
-			!Array.some(tile.measures, measure => Equal.equals(measure.hours, tile.hours)) &&
+			!Array.some(tile.measures, measure => Tile.counts(tile, measure)) &&
 			chart(h, {
 				from: '24 h ago',
 				label: Option.match(tile.counted, {onNone: Function.constant('Last 24 hours'), onSome: Struct.get('label')}),
@@ -312,7 +311,7 @@ function openedParts<M>(h: Html.H<M>, tile: Tile, screen: Option.Option<WallScre
 						...Option.toArray(
 							pipe(
 								tile.counted,
-								Option.filter(() => Equal.equals(measure.hours, tile.hours)),
+								Option.filter(() => Tile.counts(tile, measure)),
 								Option.flatMap(Struct.get('peak')),
 								Option.map(peakText)
 							)

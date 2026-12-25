@@ -3,6 +3,7 @@ import {assert, it} from '@effect/vitest'
 import {Array, DateTime, Duration, HashMap, Option, String, Struct, pipe} from 'effect'
 
 import {inZone} from '@deslop/components/format'
+import {Tile} from '@deslop/components/wall'
 
 import {familyOf, pastOf, standsOf} from './tiles.ts'
 import type {Reads} from './tiles.ts'
@@ -160,6 +161,12 @@ it('gives the machine its levels as bars, then who uses the most memory, each ag
 		]
 	)
 	assert.deepStrictEqual(trips?.measures[1]?.hours, trips?.hours)
+	assert.deepStrictEqual(
+		Array.flatMap(Option.toArray(Option.fromUndefinedOr(trips)), tile =>
+			Array.map(tile.measures, measure => Tile.counts(tile, measure))
+		),
+		[false, true]
+	)
 })
 
 it('reddens a broken app from the hour it went down, marks its release, and takes a broken helper out of its tile', () => {

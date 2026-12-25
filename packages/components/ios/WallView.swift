@@ -69,6 +69,8 @@ struct WallTile: Decodable, Equatable, Identifiable {
 
   let cause: String?
   let color: String?
+  // One of its further numbers draws its own hours. None from an app whose own part is older than this view.
+  let counted: Bool?
   let dimmed: Bool
   let facts: [Fact]
   let figure: String
@@ -603,8 +605,7 @@ private struct OpenedTile: View {
         }
       }
     }
-    // A number that names the tile's own hours draws them.
-    if !tile.measures.contains(where: { $0.hours == tile.hours }) { day(tile.hours, height: 48) }
+    if tile.counted != true { day(tile.hours, height: 48) }
     ForEach(tile.measures, id: \.words) { measure in
       HStack(spacing: 8) {
         if let symbol = measure.symbol { Image(systemName: symbol).foregroundStyle(.secondary).accessibilityHidden(true) }

@@ -134,7 +134,7 @@ export class Tile extends Schema.Class<Tile, {readonly brand: unique symbol}>('c
 	// Its address, and its mark when it names an app of the catalog, such as `stash`.
 	id: TileId,
 	mark: Schema.OptionFromOptionalKey(TileMark).pipe(Schema.withConstructorDefault(Effect.succeedNone)),
-	// Its further numbers, each drawn under the first with its own 24 hours. One whose hours are the tile's own names them, so they are drawn there alone.
+	// Its further numbers, each drawn under the first with its own 24 hours. One named as what the tile counts has the tile's own hours, so they are drawn there alone.
 	measures: Schema.Array(
 		Schema.Struct({
 			figure: Schema.String,
@@ -170,6 +170,11 @@ export class Tile extends Schema.Class<Tile, {readonly brand: unique symbol}>('c
 	// What stands for it: its own mark, else the icon of the app it names.
 	static face(tile: Tile) {
 		return Option.getOrElse(tile.mark, () => TileMark.cases.App.make({app: tile.id}))
+	}
+
+	// Whether this further number is what its own hours count.
+	static counts(tile: Tile, measure: Tile['measures'][number]) {
+		return Option.exists(tile.counted, counted => counted.label === measure.words)
 	}
 
 	// What VoiceOver reads of a tile on the wall.

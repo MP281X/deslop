@@ -33,6 +33,7 @@ export function tileData(tile: Tile) {
 	return {
 		...Struct.pick(tile, ['dimmed', 'facts', 'figure', 'health', 'id', 'name', 'takes', 'words']),
 		cause: Option.getOrUndefined(tile.cause),
+		counted: Array.some(tile.measures, measure => Tile.counts(tile, measure)),
 		held: [],
 		hours: dayOf(tile.hours),
 		icon: iconOf(Tile.face(tile)),
