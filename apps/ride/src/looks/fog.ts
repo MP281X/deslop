@@ -83,7 +83,7 @@ vec3 soil(int o, int i) {
 	vec3 q = mix(eye.xyz, w, clamp((a - TOP) / max(a - b, 0.1), 0.0, 1.0));
 	vec2 at = vec2(q.x + tm.y * 0.7, org.x - q.z) / 128.0;
 	float far = distance(q, eye.xyz), lod = log2(max(1.0, far * far * 4.0 / (max(a - TOP, 4.0) * tm.w))), n = textureLod(paint, at, lod).b, sun = n - textureLod(paint, at + vec2(0.012, 0.035), lod).b;
-	float line = smoothstep(0.55, 0.75, abs(fract(b / 5.0) - 0.5) * 2.0);
+	float line = smoothstep(0.15, 0.85, abs(fract((b + (0.5 - n) * 7.0) / 8.0) - 0.5) * 2.0);
 	b += (0.5 - n) * 9.0 * above;
 	b = mix(b, floor(b / 2.5 + 0.5) * 2.5, 0.7);
 	float k = 1.0 - exp(-d * under(a, b) * mix(0.006, 0.11, above) * smoothstep(20.0, 95.0, d)), away = (1.0 - exp(-max(0.0, d - 60.0) * 0.0030)) * 0.8;
@@ -91,7 +91,7 @@ vec3 soil(int o, int i) {
 	vec3 pale = over(4, vec3(0.99, 0.87, 0.74), vec3(0.97, 0.88, 0.72)), cool = over(3, vec3(0.56, 0.75, 0.98), vec3(0.50, 0.70, 0.68));
 	vec3 cloud = mix(mix(cool, pale, 0.6), mix(cool, vec3(1.0, 0.97, 0.88), 0.75), smoothstep(-0.02, 0.05, sun));
 	cloud = mix(cloud, pale, smoothstep(140.0, 480.0, far));
-	cloud = mix(cloud, cool, 0.4 * line * (1.0 - smoothstep(160.0, 260.0, d)));
+	cloud = mix(cloud, cool, 0.32 * line * (1.0 - smoothstep(160.0, 260.0, d)));
 	c = mix(mix(c, mix(cool, pale, away), away), cloud, k);
 	return mix(c, vec3(1.0, 0.52, 0.26), clamp(halo(w, d) * (0.25 + k), 0.0, 0.8));`,
 		sky: `
@@ -106,7 +106,7 @@ vec3 soil(int o, int i) {
 	float deep = TOP + level(-eye.z).y - eye.y;
 	return mix(c, over(4, low, vec3(0.97, 0.88, 0.72)), 1.0 - exp(-max(deep, 0.0) * 0.010 / max(r.y, 0.08)));`,
 		speck:
-			'return s.made == 0 ? vec4(s.c, 1.0) : s.made == WIND ? vec4(vec3(0.8, 0.95, 0.9) * 0.35, 0.0) : s.made == EARTH ? vec4(vec3(0.75, 0.88, 0.8) * 0.5, 0.6) : vec4(s.c, 1.0);',
+			'return s.made == WIND ? vec4(vec3(0.8, 0.95, 0.9) * 0.35, 0.0) : s.made == EARTH ? vec4(vec3(0.75, 0.88, 0.8) * 0.5, 0.6) : vec4(s.c, 1.0);',
 		spot: `
 	float r = length(q), ring = crisp(0.76, r) * (1.0 - crisp(0.85, r));
 	return mix(vec4(vec3(0.01, 0.05, 0.09) * 0.8, 0.8), vec4(1.0, 0.93, 0.74, 1.0), ring);`,
