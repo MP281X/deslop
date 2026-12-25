@@ -160,6 +160,8 @@ export class Media extends Context.Service<Media>()('@deslop/stash/media/server/
 					'-v',
 					'error',
 					...LOCAL_ONLY,
+					// Past 12 stills they stand 15 seconds or more apart, and whole frames come more often than that: decoding those alone takes a quarter of the time.
+					...(count > 12 ? ['-skip_frame', 'nokey'] : []),
 					'-i',
 					video,
 					'-vf',
@@ -395,11 +397,11 @@ export class Media extends Context.Service<Media>()('@deslop/stash/media/server/
 				(picture: Image) => shrink(picture, "scale='if(gt(iw,ih),-2,min(640,iw))':'if(gt(iw,ih),min(640,ih),-2)'"),
 				Semaphore.withPermit(drawing)
 			),
-			// A picture as the AI sees it: whole and upright, each side at most the 1568 pixels it looks at.
-			view: Effect.fn('Media.view')(
-				(picture: Image) => shrink(picture, "scale='min(1568,iw)':'min(1568,ih)':force_original_aspect_ratio=decrease"),
-				Semaphore.withPermit(viewing)
-			),
+			// A picture as the AI sees it: whole and upright, each side at most the 1568 pixels it looks at, and no more pixels in all than asked.
+			view: Effect.fn('Media.view')((picture: Image, pixels: number = 1568 * 1568) => {
+				const share = `min(1,min(1568/max(iw,ih),sqrt(${pixels}/(iw*ih))))`
+				return shrink(picture, `scale='max(1,trunc(iw*${share}))':'max(1,trunc(ih*${share}))'`)
+			}, Semaphore.withPermit(viewing)),
 			withProcesses,
 			workspace
 		}

@@ -1,6 +1,6 @@
 import {Schema, pipe} from 'effect'
 
-import {DateTimeUtcFromFiniteSeconds} from '@deslop/runtime/shared/time'
+import {DateTimeUtcFromFiniteSeconds, DurationFromSeconds} from '@deslop/runtime/shared/time'
 
 export const PostId = pipe(Schema.String, Schema.brand('PostId'))
 export const PostAuthorId = pipe(Schema.String, Schema.brand('PostAuthorId'))
@@ -35,25 +35,24 @@ export class FxArticle extends Schema.Class<FxArticle, {readonly brand: unique s
 	title: Schema.String
 }) {}
 
+export class PostMedia extends Schema.Class<PostMedia, {readonly brand: unique symbol}>('stash/PostMedia')({
+	duration: Schema.OptionFromOptionalNullOr(DurationFromSeconds),
+	// A video in each size X keeps it in; its stream list has no bitrate.
+	formats: Schema.OptionFromOptionalNullOr(
+		Schema.Array(Schema.Struct({bitrate: Schema.OptionFromOptionalNullOr(Schema.Finite), url: Schema.String}))
+	),
+	thumbnail_url: Schema.OptionFromOptionalKey(Schema.String),
+	type: Schema.String,
+	url: Schema.String
+}) {}
+
 export class FxPost extends Schema.Class<FxPost, {readonly brand: unique symbol}>('stash/FxPost')({
 	article: Schema.OptionFromOptionalKey(FxArticle),
 	author: Schema.Struct({id: PostAuthorId, name: Schema.String, screen_name: Schema.String}),
 	created_timestamp: DateTimeUtcFromFiniteSeconds,
 	id: PostId,
 	likes: Schema.OptionFromOptionalKey(Schema.Finite),
-	media: Schema.OptionFromOptionalKey(
-		Schema.Struct({
-			all: Schema.OptionFromOptionalKey(
-				Schema.Array(
-					Schema.Struct({
-						thumbnail_url: Schema.OptionFromOptionalKey(Schema.String),
-						type: Schema.String,
-						url: Schema.String
-					})
-				)
-			)
-		})
-	),
+	media: Schema.OptionFromOptionalKey(Schema.Struct({all: Schema.OptionFromOptionalKey(Schema.Array(PostMedia))})),
 	raw_text: Schema.OptionFromOptionalKey(
 		Schema.Struct({facets: Schema.Array(Schema.Struct({replacement: Schema.OptionFromOptionalKey(Schema.String)}))})
 	),
