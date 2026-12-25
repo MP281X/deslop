@@ -55,11 +55,8 @@ export type LineRideOptions = {
 
 // Whether this page stands where another day's lines just stood, as the trips travelled do for the ones to come.
 const TURNED = MutableRef.make(false)
-// How far down each side last stood, by which lines, with the ride open then and the window's width: other lines may take their place and give it back.
-const LEFT = MutableHashMap.empty<
-	string,
-	{readonly ride: string; readonly tops: readonly number[]; readonly width: number}
->()
+// How far down each side last stood, by which lines, and what stood there then: other lines may take their place and give it back.
+const LEFT = MutableHashMap.empty<string, {readonly shape: string; readonly tops: readonly number[]}>()
 
 // What had the focus went with the ride that opened or closed, or with the page before, so the ride in its place takes it.
 function hold(ride: Option.Option<HTMLElement>) {
@@ -99,11 +96,17 @@ const HoldOpenRide = Mount.make('DeslopHoldOpenRide', {args: {days: Schema.Strin
 	function scrollTo(tops: readonly number[]) {
 		Array.forEach(sides(), (side, at) => side.scrollTo({top: tops[at] ?? 0}))
 	}
+	// The window's width, the ride open, and every ride with the side it stands on: with any other, a place kept says nothing.
+	function shapeOf() {
+		const rides = Array.map(Array.fromIterable(page.querySelectorAll<HTMLElement>('[data-ride]')), ride =>
+			lines.contains(ride) ? `${ride.dataset['ride']}` : `beside ${ride.dataset['ride']}`
+		)
+		return Array.join([`${innerWidth}`, idOf(opened()), ...rides], ' ')
+	}
 	function keep() {
-		const ride = idOf(opened())
 		const tops = Array.map(sides(), Struct.get('scrollTop'))
-		MutableHashMap.set(places, ride, tops)
-		MutableHashMap.set(LEFT, args.days, {ride, tops, width: innerWidth})
+		MutableHashMap.set(places, idOf(opened()), tops)
+		MutableHashMap.set(LEFT, args.days, {shape: shapeOf(), tops})
 	}
 	function press(event: Event) {
 		keep()
@@ -123,9 +126,7 @@ const HoldOpenRide = Mount.make('DeslopHoldOpenRide', {args: {days: Schema.Strin
 		start?.scrollIntoView({behavior: 'instant', block: 'start'})
 		MutableRef.set(looked, Option.some(ride))
 	}
-	function scrolled() {
-		if (MutableRef.get(width) !== innerWidth) return
-		keep()
+	function look() {
 		const box = scrollerOf(lines).getBoundingClientRect()
 		function seen(ride: HTMLElement) {
 			const place = ride.getBoundingClientRect()
@@ -142,6 +143,11 @@ const HoldOpenRide = Mount.make('DeslopHoldOpenRide', {args: {days: Schema.Strin
 				)
 			)
 		)
+	}
+	function scrolled() {
+		if (MutableRef.get(width) !== innerWidth) return
+		keep()
+		look()
 	}
 	const changes = new MutationObserver(() => {
 		const found = opened()
@@ -180,6 +186,7 @@ const HoldOpenRide = Mount.make('DeslopHoldOpenRide', {args: {days: Schema.Strin
 	const folds = new ResizeObserver(() => {
 		if (MutableRef.getAndSet(width, innerWidth) === innerWidth) return
 		MutableHashMap.clear(places)
+		MutableHashMap.clear(LEFT)
 		const kept = MutableRef.get(looked)
 		// The one looked at may stand beside it, on the side that scrolls by itself.
 		Option.map(opened(), show)
@@ -208,22 +215,27 @@ const HoldOpenRide = Mount.make('DeslopHoldOpenRide', {args: {days: Schema.Strin
 	return Effect.as(
 		Effect.acquireUseRelease(
 			Effect.sync(() => {
-				const ride = MutableRef.get(shown)
 				pipe(
 					LEFT,
 					MutableHashMap.get(args.days),
-					Option.filter(left => left.ride === idOf(ride) && left.width === innerWidth),
+					Option.filter(left => left.shape === shapeOf()),
 					Option.match({
 						onNone: () => {
-							Option.match(ride, {onNone: () => scrollerOf(lines).scrollTo({top: 0}), onSome: show})
+							Option.match(MutableRef.get(shown), {onNone: () => scrollerOf(lines).scrollTo({top: 0}), onSome: show})
 						},
 						onSome: left => {
 							scrollTo(left.tops)
+							look()
 						}
 					})
 				)
 				if (MutableRef.getAndSet(TURNED, false)) {
-					hold(Option.orElse(opened(), () => Option.fromNullishOr(lines.querySelector<HTMLElement>('[data-ride]'))))
+					hold(
+						Option.firstSomeOf([
+							MutableRef.get(looked),
+							Option.fromNullishOr(lines.querySelector<HTMLElement>('[data-ride]'))
+						])
+					)
 				}
 				changes.observe(page, {childList: true, subtree: true})
 				folds.observe(lines)
