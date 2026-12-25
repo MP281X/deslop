@@ -94,8 +94,11 @@ const Screen = definition.make({
 				Option.orElse(() => rideIn(found, nextRide(found)))
 			)
 		)
-		// The one that stands open on the page shown: among the trips travelled only one that was chosen.
-		const opened = Option.filter(open, () => !past || Option.isSome(id))
+		// The one that stands open on the page shown: among the trips travelled only one that was chosen, and none of them among the ones ahead.
+		const opened = Option.filter(
+			open,
+			shown => Option.isSome(id) || !(past || Option.exists(board, found => travelled(found, shown.id)))
+		)
 		const kept = HashSet.fromIterable(model.savedDocuments)
 		const tickets = pipe(
 			documents,
@@ -143,7 +146,7 @@ const Screen = definition.make({
 		const overdue = Option.flatMap(board, Struct.get('notice'))
 		const previewIds = pipe(
 			readable,
-			Array.filter(doc => Option.exists(open, shown => shown.id === doc.rideId)),
+			Array.filter(doc => Option.exists(opened, shown => shown.id === doc.rideId)),
 			Array.map(Struct.get('id'))
 		)
 		const dismissed = p.part((el, event: string) => el.on(event, Message.ClosedFailure()))
