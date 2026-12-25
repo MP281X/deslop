@@ -36,10 +36,8 @@ struct TripsPage: Decodable, Equatable {
 
 final class TripsHomeProps: ExpoSwiftUI.ViewProps {
   @Field var page = ""
-  // The app's inks as `#rrggbb`, from its tokens.
+  // The app's tint as `#rrggbb`, from its tokens.
   @Field var accent = ""
-  @Field var warning = ""
-  @Field var error = ""
   // Each completed write as one haptic: the count grows by one per write, the feedback says how the last one ended.
   @Field var writeCount = 0
   @Field var writeFeedback = "success"
@@ -66,14 +64,8 @@ struct TripsHomeView: ExpoSwiftUI.View {
     self.props = props
   }
 
-  private var inks: AppInks {
-    AppInks(
-      accent: Color(token: props.accent) ?? .primary, error: Color(token: props.error) ?? .red,
-      warning: Color(token: props.warning) ?? .orange)
-  }
-
   var body: some View {
-    SidebarPage(account: page?.account, accent: inks.accent, signOut: { props.onSignOut([:]) }, content: content)
+    SidebarPage(account: page?.account, accent: Color(token: props.accent) ?? .primary, signOut: { props.onSignOut([:]) }, content: content)
     .onChange(of: props.page, initial: true) { _, value in
       guard let next = try? JSONDecoder().decode(TripsPage.self, from: Data(value.utf8)) else { return }
       if next.opened?.id != page?.opened?.id || next.opened?.open?.codes.isEmpty != false { scanning = false }
@@ -103,13 +95,13 @@ struct TripsHomeView: ExpoSwiftUI.View {
   private func content(_ pose: PagePose) -> some View {
     Group {
       if let page, !page.lines.isEmpty {
-        LinesPage(page: page, pose: pose, inks: inks, zoom: zoom, bookings: bookings, actions: actions, reload: reload)
+        LinesPage(page: page, pose: pose, zoom: zoom, bookings: bookings, actions: actions, reload: reload)
           // The two pages keep their own places.
           .id(page.past.shown)
           .transition(.opacity)
       } else if let page, let problem = page.problem {
         // As wide as the page even without a card, or the scroll view shrinks to nothing and squeezes the words over it.
-        ScrollView { ToldCards(page: page, inks: inks, bookings: bookings).padding(.horizontal, 16).frame(maxWidth: .infinity) }
+        ScrollView { ToldCards(page: page, bookings: bookings).padding(.horizontal, 16).frame(maxWidth: .infinity) }
           .refreshable { await reload() }
           .overlay {
             ContentUnavailableView {
@@ -177,7 +169,6 @@ struct RideActions {
 private struct LinesPage: View {
   let page: TripsPage
   let pose: PagePose
-  let inks: AppInks
   let zoom: Namespace.ID
   let bookings: SharedBookings
   let actions: RideActions
@@ -241,7 +232,7 @@ private struct LinesPage: View {
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         if ride.id == (page.opened ?? page.lines.first?.rides.first)?.id {
-          ToldCards(page: page, inks: inks, bookings: bookings).padding([.horizontal, .bottom], 16)
+          ToldCards(page: page, bookings: bookings).padding([.horizontal, .bottom], 16)
         }
         stretch(ride, RideStretch(ride: ride, before: at == 0 ? nil : line.rides[at - 1], last: at == line.rides.count - 1, leg: at, lanes: lanes, notice: page.notice))
       }
@@ -370,7 +361,6 @@ private struct LineBones: View {
 // Bookings shared from other apps: how many are being read, then each that did not simply land, with why and its way out. Then what is wrong with the whole board, where no time left says it.
 private struct ToldCards: View {
   let page: TripsPage
-  let inks: AppInks
   let bookings: SharedBookings
 
   var body: some View {
@@ -387,7 +377,7 @@ private struct ToldCards: View {
         ForEach(look.shares) { share in
           HStack(alignment: .firstTextBaseline, spacing: 8) {
             Image(systemName: "exclamationmark.triangle.fill").symbolRenderingMode(.hierarchical)
-              .foregroundStyle(inks.style(share.retry ? "error" : "warning"))
+              .foregroundStyle(share.retry ? Color.broken : .odd)
               .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
               Text(share.title).font(.headline)

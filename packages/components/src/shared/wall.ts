@@ -42,6 +42,8 @@ export type TileId = typeof TileId.Type
 export const TileId = Schema.String.pipe(Schema.brand('TileId'))
 
 export const TileActionId = Schema.String.pipe(Schema.brand('TileActionId'))
+// What the button of a tile that `takes` presses.
+export const PASTE = TileActionId.make('paste')
 
 // What stands for a tile that is no app of the catalog: a company's logo, another picture's data, or a symbol in the screen's own colour.
 export type TileMark = typeof TileMark.Type
@@ -50,13 +52,6 @@ export const TileMark = Schema.TaggedUnion({
 	Logo: {source: Schema.String},
 	Symbol: {symbol: SymbolName}
 })
-
-// What a tile offers once opened, the one filled button under it. One that pastes sends what the clipboard holds.
-export class TileAction extends Schema.Class<TileAction, {readonly brand: unique symbol}>('components/TileAction')({
-	id: TileActionId,
-	label: Schema.String,
-	paste: Schema.Boolean.pipe(Schema.withConstructorDefault(Effect.succeed(false)))
-}) {}
 
 // What ends for good once its question is answered: a delete, or a sign-out.
 export class TileRemoval extends Schema.Class<TileRemoval, {readonly brand: unique symbol}>('components/TileRemoval')({
@@ -91,7 +86,6 @@ export class Timeline extends Schema.Class<Timeline, {readonly brand: unique sym
 
 // One thing a screen watches. Its mark alone names it on the wall; its name is what VoiceOver reads and the opened tile's title.
 export class Tile extends Schema.Class<Tile, {readonly brand: unique symbol}>('components/Tile')({
-	action: Schema.OptionFromOptionalKey(TileAction).pipe(Schema.withConstructorDefault(Effect.succeedNone)),
 	// What its row in a list ends with while it is fine, where that is not its figure and words, such as 110 MB. The iPhone draws none.
 	brief: Schema.OptionFromOptionalKey(Schema.String).pipe(Schema.withConstructorDefault(Effect.succeedNone)),
 	// Why it is odd or broken, in one line of its own words.
@@ -117,6 +111,8 @@ export class Tile extends Schema.Class<Tile, {readonly brand: unique symbol}>('c
 	),
 	name: Schema.String,
 	removal: Schema.OptionFromOptionalKey(TileRemoval).pipe(Schema.withConstructorDefault(Effect.succeedNone)),
+	// Opened, it takes what the clipboard holds, such as a key, by its one filled button.
+	takes: Schema.Boolean.pipe(Schema.withConstructorDefault(Effect.succeed(false))),
 	// Only where a page asked for a range, which the iPhone never does.
 	timeline: Schema.OptionFromOptionalKey(Timeline).pipe(Schema.withConstructorDefault(Effect.succeedNone)),
 	// Where its opened tile leads, such as an app's own address.
@@ -183,7 +179,7 @@ export class Wall extends Schema.Class<Wall, {readonly brand: unique symbol}>('c
 	static kept(wall: Wall) {
 		return Wall.make({
 			tiles: Array.map(wall.tiles, tile =>
-				Tile.make({...Struct.omit(tile, ['action', 'cause', 'facts', 'removal', 'url']), facts: []})
+				Tile.make({...Struct.omit(tile, ['cause', 'facts', 'removal', 'takes', 'url']), facts: []})
 			)
 		})
 	}

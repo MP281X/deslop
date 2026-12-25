@@ -21,13 +21,12 @@ import {
 import {FetchHttpClient} from 'effect/http'
 import {TestClock} from 'effect/testing'
 
-import {TileActionId} from '@deslop/components/wall'
+import {PASTE, TileActionId} from '@deslop/components/wall'
 import {Origins, originsOn} from '@deslop/runtime/server/origins'
 import {layerMemoryStore} from '@deslop/runtime/server/store'
 import {UserId} from '@deslop/runtime/shared/auth'
 import {WallError} from '@deslop/runtime/shared/wall'
 
-import {PASTE} from './keys.ts'
 import {GatewayWall} from './server.ts'
 
 import {AiMetering} from '#ai-metering/server.ts'

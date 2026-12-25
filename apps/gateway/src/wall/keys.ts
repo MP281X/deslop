@@ -2,7 +2,7 @@ import {Array, Number, Option, String, Struct, pipe} from 'effect'
 import type {DateTime} from 'effect'
 
 import {countFormat, nounOf} from '@deslop/components/format'
-import {Tile, TileAction, TileActionId, TileMark, TileRemoval} from '@deslop/components/wall'
+import {Tile, TileActionId, TileMark, TileRemoval} from '@deslop/components/wall'
 
 import {hoursOf, hoursSince, isToday, peakOf, spendText} from './shared.ts'
 
@@ -11,10 +11,6 @@ import type {AiHour} from '#ai-metering/contract.ts'
 import {keyTile, providerKeys} from '#ai-proxy/contract.ts'
 import type {AiKeyEntry} from '#ai-proxy/contract.ts'
 
-export const PASTE = TileActionId.make('paste')
-
-const paste = Option.some(TileAction.make({id: PASTE, label: 'Paste', paste: true}))
-
 // A tile for each provider, saved or not, under its company's logo.
 export function keyTiles(keys: readonly AiKeyEntry[], calls: readonly AiHour[], now: DateTime.Utc) {
 	return Array.map(providerKeys(keys), row => {
@@ -22,7 +18,6 @@ export function keyTiles(keys: readonly AiKeyEntry[], calls: readonly AiHour[], 
 		// The hour its provider started refusing it in.
 		const refusing = Option.flatMap(row.key, Struct.get('refusedSince'))
 		const shared = {
-			action: paste,
 			counted: Option.some({
 				label: 'Calls',
 				peak: peakOf(made, Struct.get('calls'), hour =>
@@ -34,7 +29,8 @@ export function keyTiles(keys: readonly AiKeyEntry[], calls: readonly AiHour[], 
 			),
 			id: keyTile(row.provider),
 			mark: Option.some(TileMark.cases.Brand.make({brand: row.provider})),
-			name: row.name
+			name: row.name,
+			takes: true
 		}
 		return Option.match(row.key, {
 			onNone: () =>

@@ -21,7 +21,7 @@ runApp({
 				group: WallRpcs,
 				handlers: WallRpcs.toLayer(
 					Effect.map(Items, items =>
-						WallRpcs.of({'wall.act': input => items.count(input.tile), 'wall.watch': () => items.watch})
+						WallRpcs.of({'wall.act': input => items.remove(input.tile), 'wall.watch': () => items.watch})
 					)
 				)
 			}),

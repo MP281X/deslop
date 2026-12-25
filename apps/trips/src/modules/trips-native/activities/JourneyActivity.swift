@@ -121,7 +121,7 @@ private struct Day {
         switch tone {
         case "error": .broken
         case "warning": .odd
-        case "healthy": AppInks.trips.healthy
+        case "healthy": .healthy
         default: .secondary
         }
     }

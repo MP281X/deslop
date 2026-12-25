@@ -9,7 +9,7 @@ function targetConfig(config) {
 			'keychain-access-groups': [`99K7MQUK7F.group.${config.ios.bundleIdentifier}`]
 		},
 		frameworks: ['SwiftUI', 'UIKit', 'UniformTypeIdentifiers', 'ImageIO', 'Security'],
-		icon: '../../../src/iphone/app.icon/Assets/icon.png',
+		icon: '../../../src/iphone/icon.png',
 		name: 'TripsShare',
 		type: 'share'
 	}

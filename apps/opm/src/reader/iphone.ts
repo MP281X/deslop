@@ -46,10 +46,10 @@ function pageView(screen: OpmScreen, page: Page) {
 			return screen
 				.shape(
 					screen.shape(
-						system.sourceImage<never>(file, [Modifier.cases.accessibilityHidden.make({hidden: !page.visible}), label], {
-							progress: true,
-							scan: true
-						}),
+						system
+							.Page<never>()
+							.prop('url', file)
+							.prop('modifiers', [Modifier.cases.accessibilityHidden.make({hidden: !page.visible}), label]),
 						'error',
 						...location
 					),

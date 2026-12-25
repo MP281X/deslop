@@ -3,7 +3,7 @@ import {Array, Option, Schema, String, Struct, pipe} from 'effect'
 import {packageView} from '@deslop/components/native/swift-ui'
 import type {Theme} from '@deslop/components/native/theme'
 import {PaneRead, paneProblem} from '@deslop/components/panes'
-import {APP_TINTS, iphonePalettes} from '@deslop/components/tokens'
+import {APP_TINTS} from '@deslop/components/tokens'
 
 import type {TripsScreen} from '#app.ts'
 
@@ -83,9 +83,7 @@ export const Page = Schema.fromJsonString(
 
 type TripsHomeEncoded = {
 	readonly accent: string
-	readonly error: string
 	readonly page: string
-	readonly warning: string
 	readonly writeCount: number
 	readonly writeFeedback: string
 }
@@ -98,7 +96,6 @@ const tripsHome = packageView<TripsHomeEncoded>(
 )
 
 export function homeView(screen: TripsScreen, theme: Theme) {
-	const palette = iphonePalettes[theme.scheme]
 	const profile = Option.map(screen.accountSignOut.account, Struct.get('profile'))
 	// oxlint-disable-next-line effecttsgo/schema-sync -- made here from values already decoded, for a view drawn at once
 	const page = Schema.encodeSync(Page)({
@@ -163,8 +160,6 @@ export function homeView(screen: TripsScreen, theme: Theme) {
 	const base = tripsHome<never>()
 		.key('trips')
 		.prop('accent', APP_TINTS.trips[theme.scheme])
-		.prop('warning', palette.warning)
-		.prop('error', palette.error)
 		.prop('page', page)
 		.prop('writeCount', screen.writes.count)
 		.prop('writeFeedback', screen.writes.feedback)

@@ -5,7 +5,7 @@ import {Array, Function, Number, Option, Predicate, String, pipe} from 'effect'
 import type {View} from 'effect/ui'
 import type {Html} from 'effect/ui/html'
 
-import type {TextTone, Tone} from '#src/shared/tokens.ts'
+import type {Tone} from '#src/shared/tokens.ts'
 
 // One step of a graph: how high it reaches, from 0 to 1, none where nothing was read, and whether it stood out.
 export type StepOptions = {readonly reach: Option.Option<number>; readonly tone?: Tone | undefined}
@@ -55,7 +55,7 @@ export type RowOptions<M> = {
 	readonly lead?: View.Input<M>
 	readonly line?: View.Input<M>
 	// What its line reports, such as a read that failed.
-	readonly lineTone?: TextTone | undefined
+	readonly lineTone?: Tone | undefined
 	readonly note?: string | undefined
 	readonly title: string
 }

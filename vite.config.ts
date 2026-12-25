@@ -159,8 +159,7 @@ export default defineConfig({
 	fmt: {
 		arrowParens: 'avoid',
 		bracketSpacing: false,
-		// Icon Composer writes and reads its own JSON layout.
-		ignorePatterns: ['**/*.gen.ts', '**/*.icon/**'],
+		ignorePatterns: ['**/*.gen.ts'],
 		objectWrap: 'collapse',
 		printWidth: 120,
 		semi: false,
