@@ -1,4 +1,4 @@
-/* Geist Pixel Square 1.000, its Latin letters: the one large number of a page, and what an empty or lost page says. One that comes late waits for the next page instead of moving this one. */
+/* Geist Pixel Square 1.000, its Latin letters: the one large number of a page, and what an empty or lost page says. Each page asks for it behind what it draws first, and one that still comes late waits for the next visit instead of moving this one. */
 @font-face {
 	font-family: 'Geist Pixel Square';
 	font-style: normal;
