@@ -130,13 +130,13 @@ export function renderMcp(view: (h: WebHost) => View.Input<never>) {
 	)
 }
 
-// The view inside a chat frame follows the host's type, colours and radius, and keeps the same single-line height from loading to loaded.
+// The page stands on the surface of the host's cards and fills the least height it gives one, which it keeps from loading to loaded.
 const MCP_STYLE = `
-html,body{margin:0;padding:0;background:transparent;height:auto}
-#out{display:flow-root;container:pane/inline-size;color:var(--fg);font:400 0.8125rem/1.25rem var(--font);font-variant-numeric:tabular-nums}
-.ui-mcp-told{margin:0;display:flex;align-items:center;min-height:var(--mcp-line);color:var(--muted);overflow-wrap:anywhere}
-#out[aria-busy=true]:empty{display:flex;align-items:center;min-height:var(--mcp-line);color:var(--faint)}
-#out[aria-busy=true]:empty::before{content:'Loading…'}
+html,body{margin:0;background:var(--raised)}
+#out,.ui-mcp{display:flex;flex:1}
+#out{min-height:80px}
+.ui-mcp-told,#out:empty::before{margin:0;padding:12px;align-self:center;color:var(--muted);font:400 0.8125rem/1.25rem var(--font);overflow-wrap:anywhere}
+#out:empty::before{content:'Loading…'}
 `
 
 // The built web styles as every view's page carries them. The sandbox uses the host's own fonts and never reaches relative font files, so @font-face rules are dropped.
@@ -197,7 +197,7 @@ post({id: 'start', method: 'ui/initialize', params: {appCapabilities: {}, appInf
 </script></body></html>`
 	return McpApps.resource({
 		content: Effect.succeed(document),
-		meta: {csp: {resourceDomains: []}, prefersBorder: false},
+		meta: {csp: {resourceDomains: []}, prefersBorder: true},
 		name: title,
 		uri: viewUri(tool)
 	})
