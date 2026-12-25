@@ -163,7 +163,7 @@ export function tossed(game: Game, rider: Rider) {
 
 // A wave runs out through the ground from under a rider and along with it, so fast outwards.
 export function ringed(game: Game, rider: Rider, out: number) {
-	// Behind the rider is the eye: there it stays low.
+	// Behind the rider is the eye: there it stays low and ends soon.
 	for (const n of Array.range(1, 56)) {
 		const around = (n / 56) * 6.283
 		const speed = out * game.dice.between(0.85, 1)
@@ -175,7 +175,7 @@ export function ringed(game: Game, rider: Rider, out: number) {
 				Math.cos(around) < 0 ? game.dice.between(0, 2) : game.dice.between(5, 10)
 			],
 			colour: n % 2 === 0 ? PALE : oneOf(game, RED),
-			life: game.dice.between(0.35, 0.55),
+			life: game.dice.between(0.35, 0.55) * Number.min(1, 1 + Math.cos(around) * 0.7),
 			long: game.dice.between(1.2, 2.6),
 			wide: 0.3
 		})
