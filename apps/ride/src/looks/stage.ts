@@ -13,7 +13,7 @@ import type {Figures, Skin} from '#rig/figures.ts'
 import {clamp, mix, smooth} from '#rig/space.ts'
 
 // How many numbers every program can read, see COMMON in paint.ts.
-const FRAME = 280
+const FRAME = 288
 const CHANNELS = [0, 1, 2]
 // The land as the chip knows it: a ring of rows, one every metre along the way, from a little behind you to as far as one can see. GROUND in paint.ts reads it.
 const ROWS = 1024
@@ -521,7 +521,10 @@ export class Stage {
 			this.frame.set([figure.rider.x, high, figure.rider.s - camera.origin, wide], 28 + figure.place * 4)
 			this.frame.set(scarfOf(figure.place, figure.person), 72 + figure.place * 4)
 			this.frame[75 + figure.place * 4] = figure.rider.heat
+			this.frame[284 + figure.place] = figure.person
 		}
+		const pace = world.mine.slow / 60
+		this.frame.set([world.mine.rider.vx * pace, world.mine.rider.vy * pace, -world.mine.rider.vs * pace], 280)
 		// Two giants at most darken the ground.
 		this.frame.set([0, 0, 1e5, 0, 0, 0, 1e5, 0], 44)
 		this.frame.set([0, 0, 1e5, 99, 0, 0, 1e5, -1, 0, 0, 1e5, -1], 60)

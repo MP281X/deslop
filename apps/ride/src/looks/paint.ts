@@ -3,9 +3,10 @@
 // org.x: where the land's numbers start, org.yz: where you are. riders: x, height, s and the shadow's width. giants: x, -, s and the shadow's width.
 // org.w: how fast you are, 0 to 1. last: where a heart broke and how many seconds ago. hearts: where the next two are and how they glow, -1 for none. crew: each rider's scarf, stone for the computer's, and heat.
 // rim.x: where the next land begins, rim.y: how much of the sky is its, rim.z: whether the ground goes on at the sides, rim.w: how high water stands under the eye. air: the haze over the land, air.w: `level` under the eye. tone and high: the colours of the ground and of the sky, see `paint` and `sky` in land/land.ts, first of the land behind and then of the one ahead; the fourth numbers of the first three tones are how high its grass is, how much of it and how much gold.
+// went: how far you ride in a sixtieth of a second. folk: how much each rider is a person, 0 for the computer's.
 export const COMMON = `precision highp float;
 precision highp sampler2D;
-layout(std140) uniform Frame { mat4 VP; vec4 eye; vec4 tm; vec4 org; vec4 riders[4]; vec4 giants[2]; vec4 rim; vec4 air; vec4 last; vec4 hearts[2]; vec4 crew[4]; vec4 tone[22]; vec4 high[26]; };
+layout(std140) uniform Frame { mat4 VP; vec4 eye; vec4 tm; vec4 org; vec4 riders[4]; vec4 giants[2]; vec4 rim; vec4 air; vec4 last; vec4 hearts[2]; vec4 crew[4]; vec4 tone[22]; vec4 high[26]; vec4 went; vec4 folk; };
 uniform sampler2D paint, ring, tile;
 #define TURN 0.0245436926
 float h1(float n) {
