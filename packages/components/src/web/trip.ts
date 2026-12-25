@@ -1,6 +1,6 @@
 import './system.css'
 
-import {Array, Effect, Function, MutableRef, Number, Option, String, Struct, pipe} from 'effect'
+import {Array, Effect, Function, MutableHashMap, MutableRef, Number, Option, String, Struct, pipe} from 'effect'
 
 import {Component, Mount} from 'effect/ui'
 import type {View} from 'effect/ui'
@@ -60,8 +60,12 @@ function hold(ride: Option.Option<HTMLElement>) {
 	if (document.activeElement === document.body) Option.map(ride, found => found.focus({preventScroll: true}))
 }
 
-function rideOf(shown: Option.Option<HTMLElement>) {
-	return Option.flatMapNullishOr(shown, ride => ride.dataset['ride'])
+function idOf(shown: Option.Option<HTMLElement>) {
+	return pipe(
+		shown,
+		Option.flatMapNullishOr(ride => ride.dataset['ride']),
+		Option.getOrElse(Function.constant(''))
+	)
 }
 
 // Keeps the open ride at the top and the keyboard on it, and opens its menu by a right click.
@@ -77,6 +81,20 @@ const HoldOpenRide = Mount.make('DeslopHoldOpenRide', {}, (lines: HTMLElement) =
 	const looked = MutableRef.make(opened())
 	const focused = MutableRef.make(Option.none<HTMLElement>())
 	const frame = MutableRef.make(0)
+	// How far down each side stood with a ride open, by that ride, and the one just pressed: any other that opens is gone back to.
+	const places = MutableHashMap.empty<string, readonly number[]>()
+	const pressed = MutableRef.make('')
+	function sides() {
+		return [scrollerOf(lines), ...page.querySelectorAll('nav')]
+	}
+	function keep() {
+		MutableHashMap.set(places, idOf(opened()), Array.map(sides(), Struct.get('scrollTop')))
+	}
+	function press(event: Event) {
+		if (!(event.target instanceof Element)) return
+		keep()
+		MutableRef.set(pressed, idOf(Option.fromNullishOr(event.target.closest<HTMLElement>('[data-ride]'))))
+	}
 	// The first of its day under the day's date.
 	function show(ride: HTMLElement) {
 		const start = ride.matches('h2 + *') ? ride.parentElement : ride
@@ -85,6 +103,7 @@ const HoldOpenRide = Mount.make('DeslopHoldOpenRide', {}, (lines: HTMLElement) =
 	}
 	function scrolled() {
 		if (MutableRef.get(width) !== innerWidth) return
+		keep()
 		const box = scrollerOf(lines).getBoundingClientRect()
 		function seen(ride: HTMLElement) {
 			const place = ride.getBoundingClientRect()
@@ -106,26 +125,37 @@ const HoldOpenRide = Mount.make('DeslopHoldOpenRide', {}, (lines: HTMLElement) =
 		const found = opened()
 		const before = MutableRef.getAndSet(shown, found)
 		// The same ride may be drawn anew as others of its day come and go, and the list stays where it is read.
-		const same = Option.getOrUndefined(rideOf(before)) === Option.getOrUndefined(rideOf(found))
+		const same = idOf(before) === idOf(found)
 		// Such as a deleted ride's row.
 		const lost = Option.exists(MutableRef.get(focused), kept => !kept.isConnected)
 		if (same && !lost) return
-		if (!same) Option.map(found, show)
+		const left = pipe(
+			places,
+			MutableHashMap.get(idOf(found)),
+			Option.filter(() => !same && MutableRef.get(pressed) !== idOf(found))
+		)
+		// Gone back to, the page stands as it was left, and the keyboard on the ride that closed.
+		const closed = Option.fromNullishOr(page.querySelector<HTMLElement>(`[data-ride="${idOf(before)}"]`))
+		Option.match(left, {
+			onNone: () => {
+				if (!same) Option.map(found, show)
+			},
+			onSome: tops => {
+				Array.forEach(sides(), (side, at) => side.scrollTo({top: tops[at] ?? 0}))
+			}
+		})
 		hold(
-			pipe(
+			Option.firstSomeOf([
+				Option.filter(closed, () => Option.isSome(left)),
 				found,
-				// A closed ride's own row, or the first where it is gone.
-				Option.orElse(() =>
-					Option.flatMapNullishOr(before, ride =>
-						page.querySelector<HTMLElement>(`[data-ride="${ride.dataset['ride'] ?? ''}"]`)
-					)
-				),
-				Option.orElse(() => Option.fromNullishOr(lines.querySelector<HTMLElement>('[data-ride]')))
-			)
+				closed,
+				Option.fromNullishOr(lines.querySelector<HTMLElement>('[data-ride]'))
+			])
 		)
 	})
 	const folds = new ResizeObserver(() => {
 		if (MutableRef.getAndSet(width, innerWidth) === innerWidth) return
+		MutableHashMap.clear(places)
 		const kept = MutableRef.get(looked)
 		// The one looked at may stand beside it, on the side that scrolls by itself.
 		Option.map(opened(), show)
@@ -161,6 +191,7 @@ const HoldOpenRide = Mount.make('DeslopHoldOpenRide', {}, (lines: HTMLElement) =
 				changes.observe(page, {childList: true, subtree: true})
 				folds.observe(lines)
 				lines.addEventListener('contextmenu', menu)
+				page.addEventListener('click', press, true)
 				page.addEventListener('focusin', focusIn)
 				// Whichever of them scrolls in the page's present shape.
 				page.addEventListener('scroll', scrolled, {capture: true, passive: true})
@@ -173,6 +204,7 @@ const HoldOpenRide = Mount.make('DeslopHoldOpenRide', {}, (lines: HTMLElement) =
 					folds.disconnect()
 					cancelAnimationFrame(MutableRef.get(frame))
 					lines.removeEventListener('contextmenu', menu)
+					page.removeEventListener('click', press, true)
 					page.removeEventListener('focusin', focusIn)
 					page.removeEventListener('scroll', scrolled, true)
 				})
@@ -186,11 +218,15 @@ export function Lines<M>(h: Html.H<M>) {
 	return h.div.class('ui-lines').onMount(HoldOpenRide({}))
 }
 
-// The days after the open ride's, beside it in as many columns as fit, and on a phone under it, as one page.
-export function NextDays<M>(h: Html.H<M>, days: readonly (readonly View.Input<M>[])[]) {
+// The days after the open ride's, or before it, beside it in as many columns as fit, and on a phone as one page with it.
+export function NextDays<M>(
+	h: Html.H<M>,
+	days: readonly (readonly View.Input<M>[])[],
+	options: {readonly before: boolean}
+) {
 	return h.nav
 		.class('ui-lines ui-next-days')
-		.attr('aria-label', 'Other days')
+		.attrs({'aria-label': 'Other days', 'data-before': options.before ? '' : undefined})
 		.children(...Array.map(days, (lines, at) => h.div.key(`${at}`).children(...lines)))
 }
 
