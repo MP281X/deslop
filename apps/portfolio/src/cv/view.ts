@@ -8,7 +8,7 @@ import type {View} from 'effect/ui'
 import {Icon} from '@deslop/components/web'
 import type {WebHost, WebVocabulary} from '@deslop/components/web/page'
 
-import {PortfolioRoute, ProfileScreen, SECTION_TITLES} from '#profile/shared.ts'
+import {PortfolioRoute, ProfileScreen} from '#profile/shared.ts'
 
 // A link the CV prints as its text.
 function link<M>(h: WebHost<M>, target: {readonly href: string; readonly value: string}) {
@@ -54,24 +54,14 @@ function Sheet<M>(h: WebHost<M>) {
 				.el('svg')
 				.attrs({'aria-hidden': 'true', class: 'cv-grid'})
 				.children(
-					Array.makeBy(31, column =>
-						h
-							.el('line')
-							.key(`column-${column}`)
-							.attrs({
-								stroke: 'currentColor',
-								x1: `${column * 26 + 0.5}`,
-								x2: `${column * 26 + 0.5}`,
-								y1: '0',
-								y2: '100%'
-							})
-					),
-					Array.makeBy(11, line =>
-						h
-							.el('line')
-							.key(`row-${line}`)
-							.attrs({stroke: 'currentColor', x1: '0', x2: '100%', y1: `${line * 26 + 0.5}`, y2: `${line * 26 + 0.5}`})
-					)
+					h.el('path').attrs({
+						d: pipe(
+							Array.range(0, 30),
+							Array.map(step => `M${step * 26}.5 0V999M0 ${step * 26}.5H999`),
+							Array.join('')
+						),
+						stroke: 'currentColor'
+					})
 				),
 			h.h1.children(`${ProfileScreen.profile.firstName} `, h.span.children(ProfileScreen.profile.lastName)),
 			h.div
@@ -100,7 +90,7 @@ function Sheet<M>(h: WebHost<M>) {
 		),
 		section(
 			h,
-			SECTION_TITLES.skills,
+			'Skills',
 			h.dl.children(
 				Array.map(ProfileScreen.skills, skill =>
 					h.div.key(skill.area).children(h.dt.children(`${skill.area}:`), h.dd.children(skill.items))
@@ -109,7 +99,7 @@ function Sheet<M>(h: WebHost<M>) {
 		),
 		section(
 			h,
-			SECTION_TITLES.experience,
+			'Experience',
 			h.div
 				.class('cv-entries')
 				.children(
@@ -126,7 +116,7 @@ function Sheet<M>(h: WebHost<M>) {
 		),
 		section(
 			h,
-			SECTION_TITLES.projects,
+			'Projects',
 			h.div
 				.class('cv-entries')
 				.children(
@@ -141,9 +131,9 @@ function Sheet<M>(h: WebHost<M>) {
 				)
 		),
 		// The languages close the education, so the page keeps its one A4 sheet.
-		section(h, SECTION_TITLES.education, [
+		section(h, 'Education', [
 			...Array.map(ProfileScreen.education, study => entry(h, {...study, aside: study.period, period: true})),
-			h.p.children(h.strong.children(`${SECTION_TITLES.languages}:`), ' ', ProfileScreen.languageSummary)
+			h.p.children(h.strong.children('Languages:'), ' ', ProfileScreen.languageSummary)
 		])
 	)
 }

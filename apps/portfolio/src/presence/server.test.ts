@@ -41,8 +41,8 @@ function guest(id: string) {
 const OBSERVER = guest('observer')
 const GUEST = guest('a3b4c5d6e7')
 const OWNER = Effect.succeed({id: VisitorId.make('owner-device'), isOwner: true})
-const join = JoinVisitor.make({at: Option.none(), color: '#da702c', page: 'profile'})
-const onCv = JoinVisitor.make({at: Option.none(), color: '#da702c', page: 'cv'})
+const join = JoinVisitor.make({at: Option.none(), color: '#da702c', onProfile: true})
+const onCv = JoinVisitor.make({at: Option.none(), color: '#da702c', onProfile: false})
 
 // One room per test: the room's state never carries from one test to the next.
 const room = Presence.layer.pipe(
@@ -103,7 +103,7 @@ it.effect(
 		const point = MoveVisitor.make({x: 0.72, y: 0.4})
 		const joined = yield* Effect.forkScoped(
 			Stream.runHead(
-				presence.join(JoinVisitor.make({at: Option.some(point), color: '#da702c', page: 'profile'}), 7, GUEST)
+				presence.join(JoinVisitor.make({at: Option.some(point), color: '#da702c', onProfile: true}), 7, GUEST)
 			)
 		)
 		yield* publish
@@ -282,7 +282,7 @@ it.effect(
 			color: '#da702c',
 			key: 'a3b4c5d6e7',
 			name: 'public-login',
-			page: 'profile'
+			onProfile: true
 		})
 		const scene = Option.getOrThrow(yield* Stream.runHead(presence.join(spoofed, 1, GUEST)))
 		assert.deepStrictEqual(Array.map(scene.visitors, Struct.pick(['name'])), [{name: 'Guest-a3b4c5'}])
@@ -293,10 +293,10 @@ it.effect(
 	'assigns unique colours across visitors and reclaims freed colours',
 	Effect.fnUntraced(function* () {
 		const presence = yield* room
-		const sharedPreference = JoinVisitor.make({at: Option.none(), color: PREFERRED[0], page: 'profile'})
-		const first = yield* tab(presence, guest('visitor-1'), 1, sharedPreference)
+		const sharedPreference = JoinVisitor.make({at: Option.none(), color: PREFERRED[0], onProfile: true})
+		yield* tab(presence, guest('visitor-1'), 1, sharedPreference)
 		const second = yield* tab(presence, guest('visitor-2'), 2, sharedPreference)
-		const third = yield* tab(presence, guest('visitor-3'), 3, sharedPreference)
+		yield* tab(presence, guest('visitor-3'), 3, sharedPreference)
 		const fourth = yield* tab(presence, guest('visitor-4'), 4, sharedPreference)
 		yield* publish
 
@@ -329,10 +329,5 @@ it.effect(
 			pipe(overflowScene.visitors, Array.map(Struct.get('color')), HashSet.fromIterable, HashSet.size),
 			5
 		)
-		yield* Fiber.interrupt(first.fiber)
-		yield* Fiber.interrupt(third.fiber)
-		yield* Fiber.interrupt(fourth.fiber)
-		yield* Fiber.interrupt(replacement.fiber)
-		yield* Fiber.interrupt(overflow.fiber)
 	})
 )

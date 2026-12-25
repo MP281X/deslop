@@ -5,7 +5,6 @@ import {
 	Duration,
 	Effect,
 	Function,
-	HashSet,
 	Layer,
 	MutableHashMap,
 	Option,
@@ -27,7 +26,7 @@ import {sharedRead} from '@deslop/runtime/server/shared-read'
 import {answered} from '@deslop/runtime/shared/spans'
 
 import {GUEST_COOKIE, ROOM_SIZE, Color, PresenceError, Scene, Visitor, VisitorId} from '#presence/contract.ts'
-import type {JoinVisitor, MoveVisitor, Page, Visitors} from '#presence/contract.ts'
+import type {JoinVisitor, MoveVisitor, Visitors} from '#presence/contract.ts'
 
 // A socket's moves average one per 50 ms, 20 a second; one may arrive a whole spacing early, since the network bunches the browser's evenly throttled moves.
 const MOVE_SPACING = Duration.millis(50)
@@ -35,25 +34,14 @@ const MOVE_SPACING = Duration.millis(50)
 type Guest = {readonly id: VisitorId; readonly isOwner: boolean}
 
 // Who holds a socket, the page it shows and when its next move is due.
-type Socket = {due: DateTime.Utc; readonly guest: Guest; readonly page: Page}
-
-function availableColor(visitors: Visitors, preferred: Color) {
-	const used = HashSet.fromIterable(Array.map(visitors, Struct.get('color')))
-	if (!HashSet.has(used, preferred)) return preferred
-	// The palette covers the whole room, and capacity is checked before joining.
-	return pipe(
-		Color.literals,
-		Array.findFirst(candidate => !HashSet.has(used, candidate)),
-		Option.getOrElse(Function.constant(preferred))
-	)
-}
+type Socket = {due: DateTime.Utc; readonly guest: Guest; readonly onProfile: boolean}
 
 // The room as this visitor's open tabs leave it: drawn on the profile while one shows it, and gone with the last. The owner's tabs count for nobody.
 function settled(sockets: MutableHashMap.MutableHashMap<number, Socket>, id: VisitorId) {
 	return (visitors: Visitors) => {
 		const tabs = Array.filter(MutableHashMap.values(sockets), tab => tab.guest.id === id && !tab.guest.isOwner)
 		if (Array.isArrayEmpty(tabs)) return Array.filter(visitors, Predicate.not(Visitor.withId(id)))
-		const onProfile = Array.some(tabs, tab => tab.page === 'profile')
+		const onProfile = Array.some(tabs, Struct.get('onProfile'))
 		return Array.map(visitors, visitor =>
 			visitor.id === id ? Visitor.make(Struct.assign(visitor, {onProfile})) : visitor
 		)
@@ -110,17 +98,23 @@ export class Presence extends Context.Service<Presence>()('@deslop/portfolio/pre
 							answered(PresenceError.make({message: 'Room capacity reached or connection already joined'}))
 						)
 					}
-					MutableHashMap.set(sockets, connection, {due: DateTime.makeUnsafe(0), guest, page: payload.page})
+					MutableHashMap.set(sockets, connection, {due: DateTime.makeUnsafe(0), guest, onProfile: payload.onProfile})
 					if (!isNew) return Effect.succeed(settled(sockets, guest.id)(visitors))
 					return Effect.succeed(
 						Array.append(
 							visitors,
 							Visitor.make({
 								...pipe(payload.at, Option.getOrElse(Function.constant({x: 0.5, y: 0.5})), Struct.pick(['x', 'y'])),
-								color: availableColor(visitors, payload.color),
+								// The palette covers the whole room, and capacity is checked above.
+								color: pipe(
+									[payload.color, ...Color.literals],
+									Array.difference(Array.map(visitors, Struct.get('color'))),
+									Array.head,
+									Option.getOrElse(Function.constant(payload.color))
+								),
 								id: guest.id,
 								name: `Guest-${String.slice(guest.id, 0, 6)}`,
-								onProfile: payload.page === 'profile'
+								onProfile: payload.onProfile
 							})
 						)
 					)
@@ -153,7 +147,9 @@ export class Presence extends Context.Service<Presence>()('@deslop/portfolio/pre
 				if (socket.guest.isOwner) return
 				yield* SubscriptionRef.update(
 					room,
-					Array.map(visitor => (visitor.id === socket.guest.id ? Visitor.moved(visitor, to) : visitor))
+					Array.map(visitor =>
+						visitor.id === socket.guest.id ? Visitor.make(Struct.assign(visitor, {x: to.x, y: to.y})) : visitor
+					)
 				)
 			})
 		}

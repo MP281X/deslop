@@ -37,43 +37,39 @@ function readViewport() {
 	return {height: innerHeight, width: innerWidth}
 }
 
-// A mouse or pen moves the cursor by hovering. The browser cancels a touch's pointer once it pans, so a finger is read from touches instead.
-const hovers = Stream.fromEventListener<PointerEvent>(document, 'pointermove', {passive: true}).pipe(
-	Stream.filter(event => event.pointerType !== 'touch'),
-	Stream.map(event => ({points: [{clientX: event.clientX, clientY: event.clientY}], target: event.target}))
-)
-
-// A finger moves the cursor while it touches the page, through the scroll it starts: passive touch events keep arriving without holding the scroll back.
-const touches = Stream.fromEventListener<TouchEvent>(document, 'touchstart', {passive: true}).pipe(
-	Stream.merge(Stream.fromEventListener<TouchEvent>(document, 'touchmove', {passive: true})),
-	Stream.map(event => ({
-		points: Array.map(Array.fromIterable(event.touches), touch => ({clientX: touch.clientX, clientY: touch.clientY})),
-		target: event.target
-	}))
-)
+// Where the cursor stands: nowhere beside the page, as in an iPhone's safe area.
+function positionOf(event: Event, points: Parameters<typeof roomPosition>[0]) {
+	if (!(event.target instanceof Element) || Predicate.isNull(event.target.closest('#portfolio-page'))) {
+		return Option.none()
+	}
+	return roomPosition(points, readViewport())
+}
 
 const resizes = Stream.fromEventListener(window, 'resize')
 
-const pointerEnds = Stream.mergeAll(
+// The browser cancels a touch's pointer once it pans, so a finger is read from touches instead, through the scroll it starts. A new contact starts a fresh trail instead of drawing across the gap between taps.
+const pointer = Stream.mergeAll(
 	[
-		Stream.fromEventListener(document, 'touchend'),
-		Stream.fromEventListener(document, 'touchcancel'),
-		Stream.fromEventListener(document.documentElement, 'pointerleave'),
-		Stream.fromEventListener(window, 'blur'),
-		resizes
+		Stream.fromEventListener<PointerEvent>(document, 'pointermove').pipe(
+			Stream.filter(event => event.pointerType !== 'touch'),
+			Stream.map(event => positionOf(event, [event]))
+		),
+		Stream.fromEventListener<TouchEvent>(document, 'touchstart').pipe(
+			Stream.merge(Stream.fromEventListener<TouchEvent>(document, 'touchmove')),
+			Stream.map(event => positionOf(event, Array.fromIterable(event.touches)))
+		),
+		...Array.map(
+			[
+				Stream.fromEventListener(document, 'touchend'),
+				Stream.fromEventListener(document, 'touchcancel'),
+				Stream.fromEventListener(document.documentElement, 'pointerleave'),
+				Stream.fromEventListener(window, 'blur'),
+				resizes
+			],
+			Stream.map(() => Option.none())
+		)
 	],
 	{concurrency: 'unbounded'}
-)
-
-// A new contact starts a fresh trail instead of drawing across the gap between taps.
-const pointerPositions = hovers.pipe(
-	Stream.merge(touches),
-	Stream.map(input =>
-		input.target instanceof Element && Predicate.isNotNull(input.target.closest('#portfolio-page'))
-			? roomPosition(input.points, readViewport())
-			: Option.none()
-	),
-	Stream.merge(Stream.map(pointerEnds, () => Option.none()))
 )
 
 const motion = Stream.suspend(() => {
@@ -180,8 +176,7 @@ function pageIn(root: HTMLElement, route: PortfolioRoute, state: Option.Option<R
 		profile => {
 			if (!MutableRef.getAndSet(telemetryAdded, true)) addPageTelemetry('@deslop/portfolio')
 			return showPublicWeb(
-				elements =>
-					profile.ProfilePage(elements, {commits, motion, pointer: pointerPositions, resizes, viewport: readViewport}),
+				elements => profile.ProfilePage(elements, {commits, motion, pointer, resizes, viewport: readViewport}),
 				root,
 				state
 			)
