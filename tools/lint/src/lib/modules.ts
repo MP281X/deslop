@@ -1,6 +1,7 @@
 // oxlint-disable-next-line import/no-namespace -- The rules look an operation up by the name a file writes.
 import * as effect from 'effect'
-import {Array, Function, Number, Predicate, String, Struct, type Record} from 'effect'
+import {Array, Function, Number, Predicate, String, Struct} from 'effect'
+import type {Record} from 'effect'
 
 import {Command} from 'effect/cli'
 // oxlint-disable-next-line import/no-namespace -- The rules look an operation up by the name a file writes.

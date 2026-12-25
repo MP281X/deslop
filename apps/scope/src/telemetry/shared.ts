@@ -166,7 +166,7 @@ export function failureSummary(raw: string) {
 	const lines = pipe(
 		raw,
 		// oxlint-disable-next-line no-control-regex -- Strip the ANSI colour sequences emitted by command-line tools.
-		String.replaceAll(/\u001b\[[\d;]*m/gu, ''),
+		String.replaceAll(/\u001B\[[\d;]*m/gu, ''),
 		diagnosticText,
 		String.split(/[\r\n]+/u),
 		Array.map(String.trim),

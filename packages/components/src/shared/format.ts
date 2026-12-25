@@ -1,7 +1,7 @@
 import {Array, DateTime, Duration, MutableHashMap, MutableRef, Number, Option, Schema, String, pipe} from 'effect'
 
 // The space between a number and its unit, such as `2 h 03 min` or `25 %`: a line wraps around a figure, never inside it, on every surface.
-const UNIT_SPACE = '\u00a0'
+const UNIT_SPACE = '\u00A0'
 
 // Each step of a compact count, the largest first.
 const COMPACT_STEPS = [

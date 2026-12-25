@@ -89,7 +89,7 @@ it('words a crash loop as time-sensitive, and its all-clear as a passive replace
 	if (Predicate.isUndefined(loop)) return assert.fail('Expected a notice')
 	assert.deepStrictEqual(noticePayload(loop), {
 		aps: {
-			alert: {body: '4 times this hour, killed at 390\u00a0MB', title: 'Trips keeps restarting'},
+			alert: {body: '4 times this hour, killed at 390\u00A0MB', title: 'Trips keeps restarting'},
 			'interruption-level': 'time-sensitive',
 			sound: 'default',
 			'thread-id': 'crashes'
@@ -110,8 +110,8 @@ it('words a crash loop as time-sensitive, and its all-clear as a passive replace
 	assert.deepStrictEqual(
 		Array.map(machine, notice => [notice.id, notice.level, notice.title, notice.body]),
 		[
-			['machine:ram', 'active', 'RAM above 90\u00a0%', '93\u00a0% of 16.0\u00a0GB in use for 10\u00a0min.'],
-			['machine:disk', 'active', 'Disk filling up', 'Full in about 9h · 92\u00a0% used · grew 18.0\u00a0GB today']
+			['machine:ram', 'active', 'RAM above 90\u00A0%', '93\u00A0% of 16.0\u00A0GB in use for 10\u00A0min.'],
+			['machine:disk', 'active', 'Disk filling up', 'Full in about 9h · 92\u00A0% used · grew 18.0\u00A0GB today']
 		]
 	)
 })

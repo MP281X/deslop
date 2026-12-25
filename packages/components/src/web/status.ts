@@ -7,7 +7,8 @@ import type {Html} from 'effect/ui/html'
 
 import {Icon} from './icon.ts'
 
-import {brandMarks, type MarkOptions} from '#src/shared/marks.ts'
+import {brandMarks} from '#src/shared/marks.ts'
+import type {MarkOptions} from '#src/shared/marks.ts'
 import type {SymbolName} from '#src/shared/model.ts'
 
 export type MarkTileOptions = MarkOptions & {

@@ -259,7 +259,7 @@ function told(now: DateTime.Utc, fields: Partial<typeof RideTracking.Encoded>) {
 it('tells each leg what the phone turns to on its own clock: the minutes late, when to go, both colours and the change', () => {
 	const next = [undefined, undefined, undefined, at('13:10'), 'healthy, warning', undefined]
 	assert.deepStrictEqual(told(at('08:50'), {...LATE, ...LANDS}), [
-		['10:30', '11:35', 50, at('09:50'), 'error, error', '1\u00a0h\u00a015\u00a0min to change'],
+		['10:30', '11:35', 50, at('09:50'), 'error, error', '1\u00A0h\u00A015\u00A0min to change'],
 		next
 	])
 	// Back on time, nothing says it was late; leaving earlier strikes nothing either.
@@ -269,7 +269,7 @@ it('tells each leg what the phone turns to on its own clock: the minutes late, w
 		undefined,
 		at('09:00'),
 		'healthy, warning',
-		'2\u00a0h\u00a005\u00a0min to change'
+		'2\u00A0h\u00A005\u00A0min to change'
 	]
 	assert.deepStrictEqual(told(at('08:50'), {}), [punctual, next])
 	assert.deepStrictEqual(told(at('08:50'), {departureEstimated: DateTime.toEpochMillis(at('09:25'))}), [punctual, next])

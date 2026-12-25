@@ -93,7 +93,7 @@ it('keeps an overnight flight and coach as one travel day, past ones whole', () 
 	assert.strictEqual(list.days.length, 1)
 	const day = Option.getOrThrow(Array.head(list.days))
 	assert.strictEqual(day.legs.length, 2)
-	assert.deepStrictEqual(day.legs[0].onward, Option.some({state: 'fine' as const, text: '55\u00a0min to change'}))
+	assert.deepStrictEqual(day.legs[0].onward, Option.some({state: 'fine' as const, text: '55\u00A0min to change'}))
 	const later = itinerary([inbound, coach], DateTime.addDuration(at('10:00'), Duration.days(1)))
 	assert.deepStrictEqual(
 		Array.map(later.behind, found => Array.map(found.legs, Struct.get('id'))),
@@ -287,7 +287,7 @@ it('groups the trains of a travel day, with the next departure in progress and t
 				'14:50',
 				Option.none(),
 				Option.none(),
-				Option.some({state: 'fine', text: '23\u00a0min to change'})
+				Option.some({state: 'fine', text: '23\u00A0min to change'})
 			],
 			[
 				'RV 9741',
@@ -296,7 +296,7 @@ it('groups the trains of a travel day, with the next departure in progress and t
 				'16:19',
 				Option.some('9'),
 				Option.none(),
-				Option.some({state: 'fine', text: '54\u00a0min to change'})
+				Option.some({state: 'fine', text: '54\u00A0min to change'})
 			],
 			['RV 3414', 'Verona Porta Nuova', 'Bolzano', '19:16', Option.none(), Option.none(), Option.none()]
 		]

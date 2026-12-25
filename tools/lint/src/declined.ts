@@ -10,13 +10,11 @@ export const DECLINED = {
 			'eslint/max-statements',
 			'eslint/no-magic-numbers',
 			'eslint/sort-imports',
-			'import/consistent-type-specifier-style',
 			'import/exports-last',
 			'import/group-exports',
 			'import/max-dependencies',
 			'import/no-named-export',
 			'import/prefer-default-export',
-			'unicorn/escape-case',
 			'unicorn/max-nested-calls',
 			'unicorn/number-literal-case'
 		],

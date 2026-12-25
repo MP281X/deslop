@@ -1,4 +1,5 @@
-import {Array, Option, Predicate, String, pipe, type Record} from 'effect'
+import {Array, Option, Predicate, String, pipe} from 'effect'
+import type {Record} from 'effect'
 
 import type {Context, ESTree} from 'vite-plus/lint/plugins'
 

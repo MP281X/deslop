@@ -47,7 +47,7 @@ it('tells a leg by route, times, gate or platform, lateness and what changed, an
 			changes: [],
 			date: 'Mon 23 Nov',
 			departs: '10:20',
-			late: Option.some('20\u00a0min late'),
+			late: Option.some('20\u00A0min late'),
 			mode: 'flight',
 			platform: Option.some('Gate A3 → B12'),
 			route: 'Milan → London'
@@ -65,6 +65,6 @@ it('still tells that a ride left late once `late` is how it lands', () => {
 	const legs = legsOf([Ride.make({...BOOKED, live: Option.some(departed)})], at('10:00'))
 	assert.deepStrictEqual(
 		Array.map(legs, leg => [leg.changes, leg.late]),
-		[[['Leaves 20\u00a0min late'], Option.some('8\u00a0min late')]]
+		[[['Leaves 20\u00A0min late'], Option.some('8\u00A0min late')]]
 	)
 })

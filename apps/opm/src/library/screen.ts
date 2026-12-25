@@ -24,7 +24,6 @@ import {dayOf, noneYetOf, readingOf} from '@deslop/components/format'
 
 import {
 	ChapterNumberFromString,
-	type ChapterNumber,
 	Series,
 	ChapterEntry,
 	ChapterKey,
@@ -32,12 +31,12 @@ import {
 	lastFinished,
 	lastRead,
 	keyOf,
-	type ProgressPoint,
 	Position,
 	ChapterIdentity,
 	SERIES_NAMES,
 	chapterTitle
 } from '#chapters/contract.ts'
+import type {ChapterNumber, ProgressPoint} from '#chapters/contract.ts'
 import {CHAPTER_STATES, pageLine} from '#chapters/shared.ts'
 import type {Places} from '#chapters/shared.ts'
 
