@@ -319,6 +319,7 @@ class Phone {
 	#game
 	#person
 	#seen
+	#wake
 
 	constructor(game, line, kept = Option.none()) {
 		this.#game = game
@@ -355,7 +356,13 @@ class Phone {
 		this.room = this.#make(Room.make(CLAY, 1 + Math.floor(this.#game.roll() * 1e6), this.kept))
 		this.#seen = this.#make(Queue.unbounded())
 		const socket = Layer.effect(Socket.Socket, Socket.fromWebSocket(Effect.sync(() => this.#game.network.open(this))))
-		const client = Layer.provide(RideClient.layerWithoutProtocol, layerSocketProtocol(socket))
+		const client = Layer.provide(
+			RideClient.layerWithoutProtocol,
+			layerSocketProtocol(socket, wake => {
+				this.#wake = wake
+				return () => {}
+			})
+		)
 		// Asking for the page takes long on a new line.
 		const renew = Effect.andThen(
 			Effect.sync(() => (this.renews += 1)),
@@ -412,6 +419,7 @@ class Phone {
 		if (!isSeen) this.kept = this.room.keep()
 		this.isSeen = isSeen
 		this.#run(Queue.offer(this.#seen, isSeen))
+		if (isSeen) this.#wake()
 	}
 
 	// The phone sleeps without a word.

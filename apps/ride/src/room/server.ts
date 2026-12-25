@@ -67,7 +67,7 @@ export class Rooms extends Context.Service<Rooms>()('@deslop/ride/room/server/Ro
 					Effect.map(seat => Stream.fromQueue(seat.line)),
 					Stream.unwrap
 				),
-			// Fifteen times a second from each phone, so its span stays unsampled.
+			// Twenty times a second from each phone, so its span stays unsampled.
 			move: Effect.fn('Rooms.move', {sampled: false})(function* (move: Move, connection: number) {
 				const seat = yield* pipe(
 					MutableHashMap.get(seats, connection),

@@ -217,7 +217,7 @@ export class Welcome extends Schema.Class<Welcome, {readonly brand: unique symbo
 	ride: GameState
 }) {}
 
-// Fifteen times a second: where this phone's rider is at that moment of the game, and every deed the server has not counted yet.
+// Twenty times a second: where this phone's rider is at that moment of the game, and every deed the server has not counted yet.
 export class Move extends Schema.Class<Move, {readonly brand: unique symbol}>('ride/Move')({
 	deeds: Schema.Array(Schema.Struct({count: Schema.Int, deed: Deed})),
 	// How much news it had.
