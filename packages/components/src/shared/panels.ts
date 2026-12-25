@@ -193,7 +193,8 @@ function bandOf(left: number, band: number, slabs: number) {
 // The large panel with the slabs beside it.
 function firstBand(count: number, slabs: number) {
 	const rest = Number.decrement(count)
-	const beside = Number.min(Number.decrement(slabs), Math.ceil(rest / 3))
+	// As many as there are panels for, so a few still fill the page's width.
+	const beside = Number.min(Number.decrement(slabs), rest)
 	return {
 		cuts: [
 			PANEL,
