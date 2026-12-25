@@ -97,6 +97,7 @@
 .ui-tile[data-dimmed] .ui-tile-words {
 	color: var(--muted);
 }
+
 /* What stands on a picture brings its own ground, as the picture may be of any colour. */
 .ui-tile-cover > b {
 	position: absolute;

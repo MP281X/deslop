@@ -87,7 +87,7 @@ export type TileOptions = {
 	// Before its `value`.
 	readonly symbol?: SFSymbol | undefined
 	readonly title: string
-	// Its `value` stands in red, such as how long a save is stuck.
+	// Its `value` stands on red, such as how long a save is stuck.
 	readonly tone?: 'error' | undefined
 	// A few letters small on its corner.
 	readonly value?: string | undefined
