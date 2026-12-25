@@ -516,10 +516,11 @@ private struct LinesPage: View {
       // From the gap over its day down to where it stands now, or what passed under it would show again above it.
       .background {
         if holds {
-          Self.ground.padding(.top, -40).visualEffect { drawn, place in
+          Self.ground.visualEffect { drawn, place in
             let above = -place.frame(in: .scrollView(axis: .vertical)).minY - 40
             return drawn.scaleEffect(y: 1 + max(0, above) / place.size.height, anchor: .top)
           }
+          .padding(.top, -40)
         }
       }
   }
