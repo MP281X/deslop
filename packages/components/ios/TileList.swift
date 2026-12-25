@@ -237,7 +237,7 @@ struct TileListView: ExpoSwiftUI.View {
       // From far down it glides over the first lines alone, or it would rush past tiles whose pictures are not there yet.
       let near = pose?.height ?? 0
       if reading.stand.y > near { position.scrollTo(y: near) }
-      DispatchQueue.main.async { withAnimation(Motion.still ? nil : .default) { position.scrollTo(edge: .top) } }
+      DispatchQueue.main.async { Motion.change(moves: true) { position.scrollTo(edge: .top) } }
     }
     .environment(\.itemLost, ItemLost { [props] in props.onLost(["id": $0, "picture": $1]) })
     .onChange(of: Feed(tiles: props.tiles, shape: props.shape), initial: true) { take() }

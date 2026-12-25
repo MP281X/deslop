@@ -24,6 +24,7 @@ import {Icon} from './icon.ts'
 import {holdPlace, observeByFrame, scrollerOf, standingOf, watch} from './layout.ts'
 import type {Standing} from './layout.ts'
 import {RowLink} from './menu.ts'
+import {onTheirWay} from './place.ts'
 
 import {MASONRY_BONES, MASONRY_GAP, masonry, masonryFoot} from '#src/shared/masonry.ts'
 import type {MasonryBox} from '#src/shared/masonry.ts'
@@ -103,7 +104,7 @@ export function tileBeside(
 	)
 }
 
-type Edges = {readonly bottom: number; readonly left: number; readonly right: number; readonly top: number}
+export type Edges = {readonly bottom: number; readonly left: number; readonly right: number; readonly top: number}
 
 // How far an arrow goes from one tile to another, none where it does not lead there.
 function wayTo(key: string, from: Edges, to: Edges) {
@@ -363,8 +364,11 @@ const TilesInput = Mount.makeStream('DeslopTilesInput', {args: {}}, (node: HTMLE
 		}
 		function settle() {
 			remember({moved: false})
-			// Deleted, it leaves its focus to the tile that took its place.
-			if (document.activeElement === document.body) {
+			const on = Option.fromNullishOr(document.activeElement?.closest<HTMLElement>('[data-tile]'))
+			if (Option.exists(on, tile => node.contains(tile))) {
+				MutableRef.set(last, Option.map(on, knownOf))
+			} else if (document.activeElement === document.body) {
+				// Deleted, it leaves its focus to the tile that took its place.
 				pipe(
 					MutableRef.get(last),
 					Option.filter(tile => Option.isNone(linkIn(tile.selector))),
@@ -409,10 +413,6 @@ const TilesInput = Mount.makeStream('DeslopTilesInput', {args: {}}, (node: HTMLE
 				MutableRef.set(own, Option.none())
 				return
 			}
-			MutableRef.set(
-				last,
-				Option.map(Option.fromNullishOr(document.activeElement?.closest<HTMLElement>('[data-tile]')), knownOf)
-			)
 			settle()
 			// Focus that comes back while the page takes its new shape, such as with Back, shows its tile whole.
 			if (Option.isSome(MutableRef.get(focused))) return
@@ -669,29 +669,23 @@ export function Masonry<M, A extends {readonly id: string}>(
 
 // The same wall while its pictures are on their way.
 export function MasonryBones<M>(h: Html.H<M>) {
-	return h.div
-		.key('bones')
-		.class('ui-bones')
-		.attrs({role: 'status'})
-		.children(
-			h.span.key('label').class('ui-hidden').children('Loading'),
-			TileColumns(h, {
-				key: 'tiles',
-				props: {},
-				view: tiles => {
-					const wall = masonryGrid(h, tiles.columns, MASONRY_BONES, 0)
-					return tiles
-						.root(h.div)
-						.class('ui-tiles')
-						.attrs({'aria-hidden': 'true', 'data-masonry': ''})
-						.children(
-							wall.grid.children(
-								Array.map(wall.boxes, (box, index) =>
-									h.span.key(`${index}`).class('ui-tile-cover').style(boxStyle(box))
-								)
-							)
+	return onTheirWay(
+		h,
+		TileColumns(h, {
+			key: 'tiles',
+			props: {},
+			view: tiles => {
+				const wall = masonryGrid(h, tiles.columns, MASONRY_BONES, 0)
+				return tiles
+					.root(h.div)
+					.class('ui-tiles')
+					.attrs({'aria-hidden': 'true', 'data-masonry': ''})
+					.children(
+						wall.grid.children(
+							Array.map(wall.boxes, (box, index) => h.span.key(`${index}`).class('ui-tile-cover').style(boxStyle(box)))
 						)
-				}
-			})
-		)
+					)
+			}
+		})
+	)
 }
