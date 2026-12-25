@@ -39,6 +39,11 @@ import {BASELINE_DAYS, BASELINE_MIN_SAMPLES} from './shared.ts'
 
 export const asTelemetryError = Effect.mapError(toTelemetryError)
 
+// How long the settled part of a range is kept; one that could not be read is read again.
+function keptAWhile(exit: Exit.Exit<unknown, unknown>) {
+	return Exit.isSuccess(exit) ? '10 minutes' : 0
+}
+
 // The tables and the reads the screen and the tools build on.
 export class Telemetry extends Context.Service<Telemetry>()('@deslop/scope/telemetry/server/Telemetry', {
 	make: Effect.gen(function* () {
@@ -174,7 +179,7 @@ export class Telemetry extends Context.Service<Telemetry>()('@deslop/scope/telem
 				})
 				return {runs, until}
 			}),
-			'10 minutes'
+			keptAWhile
 		)
 		// A range as every release lived it, or these senders alone.
 		const readRange = Effect.fnUntraced(function* (
@@ -287,7 +292,7 @@ export class Telemetry extends Context.Service<Telemetry>()('@deslop/scope/telem
 				const until = last - 2 * HOUR_QUARTERS
 				return {runs: yield* listQuarterRuns({first: weekFrom(last), last: until}), until}
 			}),
-			'10 minutes'
+			keptAWhile
 		)
 		// How often each app ran in every quarter of an hour of the last week, and the quarters Scope was there to hear in, this one among them.
 		const readWeek = Effect.gen(function* () {

@@ -14,7 +14,6 @@ import {failureAlert} from '#src/shared/components.ts'
 import {appMarks} from '#src/shared/marks.ts'
 import {PaneRead, READY} from '#src/shared/panes.ts'
 import {shellProblem} from '#src/shared/shell.ts'
-import {DAY_HOURS} from '#src/shared/squares.ts'
 import {APP_TINTS, iphonePalettes} from '#src/shared/tokens.ts'
 import {TilePress, Wall, partColor, plansOf, tileColor} from '#src/shared/wall.ts'
 import type {Tile, WallScreenOptions} from '#src/shared/wall.ts'
@@ -91,7 +90,7 @@ function wallTiles(options: WallPageOptions, wall: Wall, theme: Theme) {
 			cells: Option.getOrUndefined(Wall.cells(wall, tile)),
 			// On the bare screen an icon stands without its dark square.
 			mark: Option.getOrUndefined(Record.get(marks, tile.id)),
-			spoken: Wall.spoken(wall, tile, DAY_HOURS)
+			spoken: Wall.spoken(wall, tile)
 		}),
 		held: Array.map(Wall.held(wall, tile.id), held => tileOf(held, options, theme))
 	}))

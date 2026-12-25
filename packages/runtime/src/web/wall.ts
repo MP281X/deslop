@@ -9,15 +9,13 @@ import {layerWall, wallApp} from '#client/wall.ts'
 import {WallRoute} from '#shared/wall.ts'
 import {layerWebShell} from '#web/shell.ts'
 
-// Mounts an app whose screen is a wall. `tiles` is about how many it has, for the shapes before its first answer.
+// Mounts an app whose screen is a wall. `tiles` is about how many it has, or the ids of its rows of squares, for the shapes before its first answer.
 export function mountWall(options: {
 	readonly app: string
 	readonly name: string
 	readonly ranges?: true
-	// The ids of its rows, where it draws rows of squares.
-	readonly squares?: readonly string[]
 	readonly telemetry?: false
-	readonly tiles: number
+	readonly tiles: number | readonly string[]
 }) {
 	const looks = {ranges: options.ranges === true}
 	const App = wallApp(options.name, looks)

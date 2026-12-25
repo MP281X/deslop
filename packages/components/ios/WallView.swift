@@ -150,6 +150,8 @@ struct WallView: ExpoSwiftUI.View {
     self.props = props
   }
 
+  // Before its first answer.
+  private var waits: Bool { tiles.allSatisfy(\.dimmed) }
   private var wide: Bool { pose?.wide == true }
   private var plan: WallPlan { inPlace ? plans.wide : plans.narrow }
   // The tile on the wall that is opened, or that holds the opened one.
@@ -233,7 +235,7 @@ struct WallView: ExpoSwiftUI.View {
         .presentationDragIndicator(.visible)
     }
     .sensoryFeedback(.impact, trigger: opened) { _, now in !now.isEmpty }
-    .sensoryFeedback(trigger: tiles.first?.health, feel)
+    .sensoryFeedback(trigger: waits ? nil : tiles.first?.health, feel)
     .onChange(of: [wide, asks], initial: true) { if !asks { inPlace = wide } }
     // The question ends with what it is about, so its answer never removes what took its place.
     .onChange(of: [root?.opened(opened).id, root?.opened(opened).removal?.id]) { asking = false }
@@ -272,7 +274,7 @@ struct WallView: ExpoSwiftUI.View {
   // Everything the wall is comes in one step, so its tiles and their places move together.
   private func read() {
     let next: (tiles: [WallTile]?, narrow: WallPlan?, wide: WallPlan?) = (decoded(props.tiles), decoded(props.narrow), decoded(props.wide))
-    let first = tiles.isEmpty
+    let first = waits
     withTransaction(.seen(first ? nil : still ? .easeOut(duration: 0.2) : .spring(duration: 0.55, bounce: 0.12))) {
       tiles = next.tiles ?? tiles
       plans = (narrow: next.narrow ?? plans.narrow, wide: next.wide ?? plans.wide)

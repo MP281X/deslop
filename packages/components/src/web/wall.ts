@@ -44,7 +44,7 @@ import {appMarks} from '#src/shared/marks.ts'
 import type {Press, Selection} from '#src/shared/model.ts'
 import {WallRange} from '#src/shared/range.ts'
 import {shellProblem} from '#src/shared/shell.ts'
-import {FAILED, HOUR_QUARTERS, UNMEASURED, WEEK_HOURS, squareOpacity} from '#src/shared/squares.ts'
+import {FAILED, HOUR_QUARTERS, QUIET_WEEK, UNMEASURED, squareOpacity} from '#src/shared/squares.ts'
 import {Hour, PASTE, Tile, TileMark, TilePress, TileRemoval, Wall, partColor, tileColor} from '#src/shared/wall.ts'
 import type {Health, Timeline, WallScreenOptions} from '#src/shared/wall.ts'
 
@@ -196,7 +196,7 @@ function links<M>(
 			.class('ui-row')
 			.attrs({
 				'aria-current': options.chosen && Option.contains(options.shown, tile) ? 'true' : undefined,
-				'aria-label': Option.isSome(cells) ? Wall.spoken(options.wall, tile, WEEK_HOURS) : `${named}, ${endOf(tile)}`,
+				'aria-label': Option.isSome(cells) ? Wall.spoken(options.wall, tile) : `${named}, ${endOf(tile)}`,
 				'data-apart': pipe(
 					Array.get(tiles, Number.decrement(at)),
 					Option.filter(above => !Equal.equals(above.kind, tile.kind)),
@@ -515,23 +515,22 @@ export function WallCard<M>(
 // The list before its first answer: the lines of as many rows as it will likely hold, or its rows of squares, quiet.
 function WallBones<M>(
 	h: Html.H<M>,
-	options: {readonly app: string; readonly squares?: readonly string[] | undefined; readonly tiles: number}
+	options: {readonly app: string; readonly opening: boolean; readonly tiles: number | readonly string[]}
 ) {
-	const wall = Wall.waiting(options.squares ?? [])
 	return h.div
 		.key('wall')
 		.class('ui-split')
-		.attrs({'aria-label': 'Loading', role: 'status'})
+		.attrs({'aria-label': 'Loading', 'data-opening': options.opening ? '' : undefined, role: 'status'})
 		.children(
 			h.div.class('ui-split-list ui-rows').children(
-				...(Predicate.isUndefined(options.squares)
+				...(Predicate.isNumber(options.tiles)
 					? Array.makeBy(options.tiles, at => h.div.key(`${at}`).class('ui-row'))
-					: Array.map(wall.tiles, tile =>
+					: Array.map(Wall.waiting(options.tiles).tiles, tile =>
 							h.div
 								.key(tile.id)
 								.class('ui-row')
 								.style(ink(tileColor(tile, options.app)))
-								.children(...squareRow(h, tile, Option.getOrElse(Wall.cells(wall, tile), Function.constant(''))))
+								.children(...squareRow(h, tile, QUIET_WEEK))
 						))
 			)
 		)
@@ -544,10 +543,8 @@ export function WallPage(
 		readonly app: string
 		readonly name: string
 		readonly screen: WallScreenOptions
-		// The ids of its rows, where it draws rows of squares.
-		readonly squares?: readonly string[] | undefined
-		// About how many tiles it has, for the shapes before its first answer.
-		readonly tiles: number
+		// About how many tiles it has, or the ids of its rows of squares, for the shapes before its first answer.
+		readonly tiles: number | readonly string[]
 	}
 ): View.Content<never> {
 	const screen = options.screen
@@ -619,7 +616,7 @@ export function WallPage(
 					),
 					read: screen.read,
 					title: options.name,
-					waiting: () => WallBones(h, options)
+					waiting: () => WallBones(h, {...options, opening: Option.isSome(screen.opened)})
 				},
 				name: options.name,
 				notice: Option.getOrUndefined(screen.notice),

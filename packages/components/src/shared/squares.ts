@@ -3,14 +3,15 @@ import {Array, Boolean, Function, Number, Option, Order, Record, Schema, String,
 // One square is a quarter of an hour, four under each other to a column.
 export const QUARTER_MS = 15 * 60_000
 export const HOUR_QUARTERS = 4
-export const DAY_HOURS = 24
-export const DAY_QUARTERS = DAY_HOURS * HOUR_QUARTERS
-export const WEEK_HOURS = 7 * DAY_HOURS
-const WEEK_QUARTERS = WEEK_HOURS * HOUR_QUARTERS
+export const DAY_QUARTERS = 24 * HOUR_QUARTERS
+const WEEK_QUARTERS = 7 * DAY_QUARTERS
 
 // One square as it is sent: nobody measured then, something failed, or how busy it was, from 0 for nothing at all to 8.
 export const UNMEASURED = '.'
 export const FAILED = '!'
+
+// A week with nothing in it, which stands until the first answer.
+export const QUIET_WEEK = String.repeat('0', WEEK_QUARTERS)
 
 // How bright a quarter of an hour is that ran this much, against how much one with anything in it usually runs: the brightest at six times that.
 export function levelOf(runs: number, usual: number) {
@@ -41,10 +42,7 @@ export class Squares extends Schema.Class<Squares, {readonly brand: unique symbo
 	rows: Schema.Record(Schema.String, Schema.String)
 }) {
 	static waiting(ids: readonly string[]) {
-		return Squares.make({
-			from: 0,
-			rows: Record.fromIterableWith(ids, id => [id, String.repeat(levelOf(0, 1), WEEK_QUARTERS)])
-		})
+		return Squares.make({from: 0, rows: Record.fromIterableWith(ids, id => [id, QUIET_WEEK])})
 	}
 
 	// The squares from the oldest one on that is not as it was sent; the whole week when nothing was. What a screen watches stays the same while its server runs.
@@ -86,11 +84,6 @@ export class Squares extends Schema.Class<Squares, {readonly brand: unique symbo
 			}
 		})
 	}
-}
-
-// Whether something failed in the last so many hours of a row.
-export function failedWithin(cells: string, hours: number) {
-	return pipe(cells, String.takeRight(hours * HOUR_QUARTERS), String.includes(FAILED))
 }
 
 // How much a quarter of an hour with anything in it usually runs. Told by whole days alone where they have any, so a new quarter dims none of those before it.

@@ -30,7 +30,7 @@
 		}
 	}
 }
-.ui-split:not([data-open]):has(.ui-squares-week) {
+.ui-split:not([data-open], [data-opening]):has(.ui-squares-week) {
 	grid-template-columns: minmax(0, 1fr);
 
 	> .ui-split-list {

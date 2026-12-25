@@ -1,4 +1,4 @@
-import {Array, Effect, Function, Number, Option, Record, Schema, Struct, pipe} from 'effect'
+import {Array, Effect, Function, Number, Option, Record, Schema, String, Struct, pipe} from 'effect'
 
 import type {View} from 'effect/ui'
 
@@ -8,7 +8,7 @@ import {SymbolName} from './model.ts'
 import type {AccountSignOut, Press, QuestionOptions, Selection} from './model.ts'
 import type {PaneRead} from './panes.ts'
 import type {WallRange} from './range.ts'
-import {Squares, failedWithin} from './squares.ts'
+import {FAILED, Squares} from './squares.ts'
 import {APP_TINTS} from './tokens.ts'
 import type {Scheme} from './tokens.ts'
 
@@ -235,12 +235,13 @@ export class Wall extends Schema.Class<Wall, {readonly brand: unique symbol}>('c
 		return Option.flatMap(wall.squares, squares => Record.get(squares.rows, tile.id))
 	}
 
-	// What is read of a row of squares in place of them: how it stands, its number, and whether anything failed in the hours drawn.
-	static spoken(wall: Wall, tile: Tile, hours: number) {
+	// What is read of a row of squares in place of them: how it stands, its number, and whether anything failed in its week, however much of that is drawn.
+	static spoken(wall: Wall, tile: Tile) {
+		if (tile.dimmed) return tile.name
 		const standing = `${tile.figure} ${tile.words}`
 		if (tile.health !== 'fine') return `${tile.name}, ${standing}`
-		const failed = Option.exists(Wall.cells(wall, tile), cells => failedWithin(cells, hours))
-		return `${tile.name}, ${failed ? 'fine again' : 'fine'}, ${standing}`
+		const failed = Option.exists(Wall.cells(wall, tile), String.includes(FAILED))
+		return `${tile.name}, fine, ${standing}${failed ? ', failed this week' : ''}`
 	}
 
 	// The tiles another one holds.
