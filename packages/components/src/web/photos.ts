@@ -225,11 +225,19 @@ export function LightboxLink<M>(
 }
 
 // The one filled button at the viewer's foot, such as Try again.
-export function LightboxButton<M>(h: Html.H<M>, options: {readonly disabled: boolean; readonly label: string}) {
+export function LightboxButton<M>(
+	h: Html.H<M>,
+	options: {readonly disabled: boolean; readonly label: string; readonly symbol: SymbolName}
+) {
 	return h.button
 		.class('ui-lightbox-action')
-		.attrs({disabled: options.disabled ? '' : undefined, type: 'button'})
-		.children(options.label)
+		.attrs({
+			'aria-label': options.label,
+			disabled: options.disabled ? '' : undefined,
+			title: options.label,
+			type: 'button'
+		})
+		.children(Icon(h, options.symbol))
 }
 
 export type LightboxOptions<M> = {

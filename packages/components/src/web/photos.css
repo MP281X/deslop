@@ -324,19 +324,22 @@
 		background: var(--raised);
 		color: var(--fg);
 	}
+	/* As much at its other end, so that the filled one moves none of the rest. */
+	&:has(> .ui-lightbox-action)::after {
+		width: 48px;
+		content: '';
+	}
 }
 
 .ui-lightbox-action {
-	display: flex;
-	align-items: center;
-	justify-content: center;
-	box-sizing: border-box;
+	display: grid;
+	place-items: center;
+	width: 48px;
 	height: 48px;
-	padding: 0 24px;
+	padding: 0;
 	border: 0;
 	background: var(--accent);
 	color: var(--panel);
-	font: 600 1rem/1.5rem var(--font);
 	cursor: pointer;
 }
 .ui-lightbox-action:disabled {

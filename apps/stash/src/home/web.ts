@@ -110,7 +110,8 @@ export function Stash(h: WebHost, screen: StashScreen) {
 										.run(
 											LightboxButton(h, {
 												disabled: !screen.canWrite || screen.isWaiting(save.id),
-												label: SAVE_WORDS.retry
+												label: SAVE_WORDS.retry,
+												symbol: 'arrow.clockwise'
 											}),
 											'click',
 											action

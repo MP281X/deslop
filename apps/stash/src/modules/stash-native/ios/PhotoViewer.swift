@@ -22,9 +22,9 @@ struct PhotoViewer: View {
   @State private var turning = false
   @State private var zoomed = false
   @State private var asking = false
-  // How far the page is scrolled past the start of its facts, which a fold keeps.
+  // How far the page is scrolled from the start of its facts, which a fold keeps; at its top, not at all.
   @State private var page = ScrollPosition(edge: .top)
-  @State private var read: CGFloat = 0
+  @State private var read = -CGFloat.infinity
   // How high the facts and the whole page are, along which a picture beside them stays in sight.
   @State private var high = (facts: CGFloat.zero, page: CGFloat.zero)
   @Environment(\.dynamicTypeSize) private var text
@@ -75,12 +75,16 @@ struct PhotoViewer: View {
         }
         // Folded or turned, once the page has its new size.
         .onScrollGeometryChange(for: CGFloat.self) { $0.contentSize.width } action: { _, _ in
-          page.scrollTo(y: read > 0 ? stand.start + read : 0)
+          page.scrollTo(y: max(stand.start + read, 0))
         }
-        .animation(still ? nil : .smooth(duration: 0.35), value: stand.kind)
         if !stand.strip {
           Divider()
-          HStack(spacing: 12) { buttons }.frame(maxWidth: .infinity).frame(height: SaveStand.foot)
+          HStack(spacing: 12) {
+            buttons
+            // As much at its other end, so that another try moves none of the rest.
+            again.hidden()
+          }
+          .frame(maxWidth: .infinity).frame(height: SaveStand.foot)
         }
       }
       .overlay { if stand.strip { SideStrip(insets: room.safeAreaInsets) { buttons } } }
@@ -127,6 +131,8 @@ struct PhotoViewer: View {
     }
     .scrollTargetBehavior(.paging)
     .scrollPosition($place)
+    // As the page changes its size, the picture shown stays in it.
+    .defaultScrollAnchor(UnitPoint(x: CGFloat(at) / CGFloat(max(pictures.count - 1, 1)), y: 0), for: .sizeChanges)
     .scrollIndicators(.hidden)
     .scrollClipDisabled()
     // A zoomed picture pans under the finger; the strip waits until it is whole again.
@@ -141,10 +147,8 @@ struct PhotoViewer: View {
       show(pictures[at])
     }
     // A page of another size fits its picture whole again.
-    .onChange(of: stand.picture) {
-      zoomed = false
-      stay()
-    }
+    .onChange(of: stand.picture) { zoomed = false }
+    .onScrollGeometryChange(for: CGFloat.self) { $0.contentSize.width } action: { _, _ in stay() }
     .clipShape(PictureEdge(radius: stand.kind == .under ? 0 : 14, open: zoomed))
     // Beside facts longer than itself it stays in sight as they pass.
     .visualEffect { [slack = max((stand.kind == .across ? high.facts : high.page) - stand.picture.height, 0), kind = stand.kind] picture, here in
@@ -206,7 +210,7 @@ struct PhotoViewer: View {
           stay()
           // Beside the facts the large one is in sight already.
           guard stand.kind == .under else { return }
-          read = 0
+          read = -.infinity
           withAnimation(still ? nil : .smooth(duration: 0.3)) { page.scrollTo(edge: .top) }
         } label: {
           SmallPicture(address: "\(picture)&size=wall", fill: true) { Color.clear }
@@ -250,10 +254,7 @@ struct PhotoViewer: View {
   @ViewBuilder
   private var buttons: some View {
     Group {
-      if save.retries {
-        Button { act("retry") } label: { round("arrow.clockwise").foregroundStyle(.black) }
-          .buttonStyle(.glassProminent).disabled(save.waits).accessibilityLabel("Try again")
-      }
+      again
       if let link = save.link.flatMap(URL.init(string:)) {
         Link(destination: link) { round("arrow.up.right") }.accessibilityLabel("Open post")
       }
@@ -265,6 +266,14 @@ struct PhotoViewer: View {
     .buttonStyle(.glass)
     .buttonBorderShape(.circle)
     .foregroundStyle(.white)
+  }
+
+  @ViewBuilder
+  private var again: some View {
+    if save.retries {
+      Button { act("retry") } label: { round("arrow.clockwise").foregroundStyle(.black) }
+        .buttonStyle(.glassProminent).buttonBorderShape(.circle).disabled(save.waits).accessibilityLabel("Try again")
+    }
   }
 
   private func round(_ symbol: String) -> some View {
@@ -529,16 +538,21 @@ private struct ZoomScroll: UIViewRepresentable {
       center(scroll)
     }
 
-    // As it grows, a picture moves from its place on the page to fill the screen, and pans no further than the screen's edges.
+    // As it grows, a picture moves from its place on the page to the middle of the screen, and pans no further than the screen's edges.
     private func center(_ scroll: UIScrollView) {
       guard let image, let screen = scroll.window?.bounds else { return }
       let place = scroll.convert(scroll.bounds, to: nil)
-      func share(_ grown: CGFloat, _ room: CGFloat) -> CGFloat { room > 0 ? min(max(grown / room, 0), 1) : 0 }
-      let across = share(image.frame.width - place.width, screen.width - place.width)
-      let down = share(image.frame.height - place.height, screen.height - place.height)
-      scroll.contentInset = UIEdgeInsets(
-        top: (screen.minY - place.minY) * down, left: (screen.minX - place.minX) * across,
-        bottom: (place.maxY - screen.maxY) * down, right: (place.maxX - screen.maxX) * across)
+      // What the edges of one side give way: all of it once the picture fills the screen or is twice its size.
+      func edges(_ grown: CGFloat, _ from: ClosedRange<CGFloat>, _ to: CGFloat) -> (CGFloat, CGFloat) {
+        let size = from.upperBound - from.lowerBound
+        let way = min(to - size, size)
+        let share = way > 0 ? min(max((grown - size) / way, 0), 1) : 0
+        let spare = max(to - grown, 0) / 2
+        return ((spare - from.lowerBound) * share, (from.upperBound - to + spare) * share)
+      }
+      let across = edges(image.frame.width, place.minX...place.maxX, screen.width)
+      let down = edges(image.frame.height, place.minY...place.maxY, screen.height)
+      scroll.contentInset = UIEdgeInsets(top: down.0, left: across.0, bottom: down.1, right: across.1)
     }
 
     func viewForZooming(in scrollView: UIScrollView) -> UIView? { image }
