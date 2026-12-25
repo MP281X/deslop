@@ -2,7 +2,7 @@
 import {Array, Option, Predicate, pipe} from 'effect'
 
 import {Bones, Clay, clayProgram} from './clay.ts'
-import type {Drawn, Thing} from './look.ts'
+import type {Drawn, Look, Thing} from './look.ts'
 import type {Skin} from './skin.ts'
 import type {Program, Stage} from './stage.ts'
 
@@ -89,7 +89,7 @@ export class Riders implements Thing {
 		}))
 	}
 
-	private drawOne(program: Program, figure: Figure, origin: number, line: number) {
+	private drawOne(program: Program, figure: Figure, origin: number, look: Look) {
 		const [xx, xy, xz, yx, yy, yz, zx, zy, zz, x, y, z] = figure.matrix
 		const dressed = this.dressed[figure.place]
 		if (Predicate.isUndefined(dressed)) return
@@ -98,7 +98,7 @@ export class Riders implements Thing {
 		program.fours('B', dressed.body.rows(figure))
 		program.fours('M', this.whole.rows)
 		program.threes('pal', dressed.clothes)
-		for (const clay of dressed.clay) clay.draw(program, line)
+		for (const clay of dressed.clay) clay.draw(program, look.lines.rider, look)
 	}
 
 	dress(skin: Skin) {
@@ -108,7 +108,7 @@ export class Riders implements Thing {
 				program.use()
 				program.one('glow', 0)
 				program.one('size', GROWN)
-				for (const figure of world.figures) this.drawOne(program, figure, camera.origin, skin.look.lines.rider)
+				for (const figure of world.figures) this.drawOne(program, figure, camera.origin, skin.look)
 			},
 			isClear: false
 		} satisfies Drawn

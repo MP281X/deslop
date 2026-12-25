@@ -1,6 +1,7 @@
 import {eclipse} from './eclipse.ts'
 import type {Look} from './look.ts'
 import {painted} from './painted.ts'
+import {quilt} from './quilt.ts'
 
 // One at a time, the first is today's.
-export const LOOKS: readonly [Look, ...Look[]] = [painted, eclipse]
+export const LOOKS: readonly [Look, ...Look[]] = [painted, eclipse, quilt]

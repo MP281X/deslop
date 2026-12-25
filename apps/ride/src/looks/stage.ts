@@ -1,6 +1,8 @@
 // The graphics chip, and the little of WebGL a look needs. One for the page: every look shares it, the land's numbers and the clay.
 import {Array, Function, HashSet, MutableHashMap, Number, Option, Predicate, String, pipe} from 'effect'
 
+import type {Look} from './look.ts'
+
 import type {Camera} from '#game/camera.ts'
 import {TOP} from '#game/rider.ts'
 import {TICKS} from '#game/world.ts'
@@ -158,6 +160,7 @@ export type Mesh = {
 	readonly corners: WebGLBuffer
 	readonly count: number
 	readonly grain: number
+	readonly marks: number
 	readonly outside: number
 	readonly triangles: WebGLBuffer
 }
@@ -313,6 +316,7 @@ export class Stage {
 						corners: this.buffer(shape.corners),
 						count: shape.count,
 						grain: shape.grain,
+						marks: shape.marks,
 						outside: shape.outside,
 						triangles: this.triangles(shape.triangles)
 					} satisfies Mesh
@@ -320,6 +324,25 @@ export class Stage {
 					return mesh
 				})
 			)
+		)
+	}
+
+	// Copies of a figure whose layout is open. `isSmooth` leaves out the loose strokes between its skin and the marks painted on it.
+	trace(mesh: Mesh, look: Pick<Look, 'isSmooth'>, copies = 1) {
+		this.gl.drawElementsInstanced(
+			this.gl.TRIANGLES,
+			look.isSmooth ? mesh.outside : mesh.count,
+			this.gl.UNSIGNED_SHORT,
+			0,
+			copies
+		)
+		if (!look.isSmooth || mesh.marks === mesh.count) return
+		this.gl.drawElementsInstanced(
+			this.gl.TRIANGLES,
+			mesh.count - mesh.marks,
+			this.gl.UNSIGNED_SHORT,
+			mesh.marks * 2,
+			copies
 		)
 	}
 

@@ -55,6 +55,8 @@ export type LookOptions = Variant & {
 	readonly grass?: Partial<Turf>
 	// Shadows and strokes in the air let what is behind them through.
 	readonly isClear?: boolean
+	// Clay without the loose strokes that lie on it.
+	readonly isSmooth?: boolean
 	// How thick the line around them is, 0 for none.
 	readonly lines: {readonly giant: number; readonly rider: number}
 	// Functions of its own, in GLSL, for its words.
@@ -77,6 +79,7 @@ export type Look = Variant & {
 	readonly grass: Turf
 	readonly hasSky: boolean
 	readonly isClear: boolean
+	readonly isSmooth: boolean
 	readonly lines: {readonly giant: number; readonly rider: number}
 	readonly own: string
 	readonly paint: string
@@ -93,6 +96,7 @@ export function makeLook(options: LookOptions) {
 		blade: BLADE,
 		hasSky: Predicate.isNotUndefined(options.words.sky),
 		isClear: false,
+		isSmooth: false,
 		own: '',
 		paint: STROKES,
 		stroke: STROKE,

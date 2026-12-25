@@ -1,6 +1,7 @@
 // Clay figures with bones in them: riders and giants.
 import {Option} from 'effect'
 
+import type {Look} from './look.ts'
 import type {Skin} from './skin.ts'
 import type {Mesh, Program, Stage} from './stage.ts'
 
@@ -52,7 +53,7 @@ uniform vec4 B[${bones * 3}];
 uniform vec4 M[3];
 uniform vec3 pal[16];
 uniform float k, hull, size, glow, who;
-out vec3 v, nn, c, w;
+out vec3 v, nn, r, c, w;
 out float d;
 flat out int part;
 vec3 go(vec4 p) {
@@ -65,22 +66,23 @@ vec3 go(vec4 p) {
 }
 void main() {
 	v = a * k;
+	r = n.xyz;
 	vec4 p = vec4(go(vec4(v, 1.0)), 1.0), q = vec4(go(vec4(n.xyz, 0.0)), 0.0);
 	w = vec3(dot(M[0], p), dot(M[1], p), dot(M[2], p));
 	nn = normalize(vec3(dot(M[0], q), dot(M[1], q), dot(M[2], q)));
 	d = distance(w, eye.xyz);
 	part = int(n.w * 127.0 + 0.5);
 	c = pal[part];
-	if (hull > 0.0) w += nn * hull * line(Body(c, nn, v, w, d, glow, size, ${kind}, part, int(who)));
+	if (hull > 0.0) w += nn * hull * line(Body(c, nn, r, v, w, d, glow, size, ${kind}, part, int(who)));
 	gl_Position = VP * vec4(w, 1.0);
 }`,
-		`in vec3 v, nn, c, w;
+		`in vec3 v, nn, r, c, w;
 in float d;
 flat in int part;
 uniform float size, hull, glow, who;
 out vec4 o;
 void main() {
-	Body b = Body(c, normalize(nn), v, w, d, glow, size, ${kind}, part, int(who));
+	Body b = Body(c, normalize(nn), normalize(r), v, w, d, glow, size, ${kind}, part, int(who));
 	if (hull > 0.0) {
 		o = vec4(haze(edge(b), w, d), 1.0);
 		return;
@@ -93,21 +95,23 @@ void main() {
 
 export class Clay {
 	private readonly gl: WebGL2RenderingContext
+	private readonly stage: Stage
 	private readonly layout: WebGLVertexArrayObject
 	private readonly mesh: Mesh
 
 	constructor(stage: Stage, mesh: Mesh) {
 		this.gl = stage.gl
+		this.stage = stage
 		this.mesh = mesh
 		this.layout = layClay(stage, mesh.corners, Option.some(mesh.triangles))
 	}
 
 	// The figure, and once more a little larger and inside out: its outline, `line` thick.
-	draw(program: Program, line: number) {
+	draw(program: Program, line: number, look: Look) {
 		this.gl.bindVertexArray(this.layout)
 		program.one('k', this.mesh.grain)
 		program.one('hull', 0)
-		this.gl.drawElements(this.gl.TRIANGLES, this.mesh.count, this.gl.UNSIGNED_SHORT, 0)
+		this.stage.trace(this.mesh, look)
 		if (line === 0) return
 		program.one('hull', line)
 		this.gl.enable(this.gl.CULL_FACE)
