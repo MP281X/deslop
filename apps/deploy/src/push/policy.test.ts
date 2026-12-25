@@ -48,12 +48,14 @@ function shortage(...shares: readonly number[]) {
 	return Option.map(ramShortage(Array.reverse(minutes), NOW), Struct.get('share'))
 }
 
-it('says RAM is short once each of the last ten minutes was above 90 %, one of them unread or not', () => {
-	assert.deepStrictEqual(shortage(40, 50, ...Array.replicate(91, 10), 95), Option.some(95))
-	assert.deepStrictEqual(shortage(...Array.replicate(91, 9)), Option.some(91))
-	assert.deepStrictEqual(shortage(...Array.replicate(91, 8)), Option.none())
-	assert.deepStrictEqual(shortage(...Array.replicate(91, 5), 90, ...Array.replicate(91, 5)), Option.none())
-	assert.deepStrictEqual(shortage(...Array.replicate(91, 10), 90), Option.none())
+it('says RAM is short once ten of the last eleven minutes were above 90 %, whatever a clock set back left ahead', () => {
+	assert.deepStrictEqual(shortage(40, 50, ...Array.replicate(91, 9), 95), Option.some(95))
+	assert.deepStrictEqual(shortage(...Array.replicate(91, 9)), Option.none())
+	assert.deepStrictEqual(shortage(...Array.replicate(91, 5), 60, ...Array.replicate(91, 5)), Option.some(91))
+	assert.deepStrictEqual(shortage(...Array.replicate(91, 9), 90, 90), Option.none())
+	const ahead = point(DateTime.add(NOW, {hours: 2}), {memoryUsed: 8e9})
+	const full = Array.makeBy(10, ago => point(DateTime.subtract(NOW, {minutes: 9 - ago}), {memoryUsed: 15e9}))
+	assert.isTrue(Option.isSome(ramShortage([...full, ahead], NOW)))
 })
 
 it('names a crash loop from the journal alone, with its newest crash', () => {

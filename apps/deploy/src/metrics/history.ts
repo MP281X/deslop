@@ -1,7 +1,7 @@
 import {Array, DateTime, Duration, Function, Number, Option, Record, Struct, pipe} from 'effect'
 
 import {AppSample, HistoryMinutes, Sample} from './contract.ts'
-import type {Point} from './contract.ts'
+import type {MachineSample, Point} from './contract.ts'
 import {appMeans, chartWindow, mean} from './shared.ts'
 
 // Each range's series spacing, so its 60 slots hold a few points each. Ten days read the week's hourly series, which keeps its points for them.
@@ -86,6 +86,19 @@ export function rollup(point: Point, stored: readonly Sample[]) {
 	})
 }
 
+// A series as it stands: its stored points and those still held, each in place of the one stored for its bucket. A save that fails keeps ever more of them here alone.
+export function withHeld<Row extends MachineSample>(
+	stored: readonly Row[],
+	held: readonly Sample[],
+	step: Duration.Duration
+) {
+	return pipe(
+		[...stored, ...Array.filter(held, row => Duration.equals(row.step, step))],
+		Record.fromIterableBy(row => `${DateTime.toEpochMillis(row.since)}`),
+		Record.values
+	)
+}
+
 // The samples of a range in its 60 slots, oldest first; an empty slot is a gap, not a zero. One that is not over yet is left out where the wall clock moved backwards.
 export function slotsOf(samples: readonly Sample[], range: Duration.Duration, now: DateTime.Utc) {
 	const slot = Duration.divideUnsafe(range, 60)
@@ -96,9 +109,6 @@ export function slotsOf(samples: readonly Sample[], range: Duration.Duration, no
 			row =>
 				DateTime.isGreaterThan(row.time, chartWindow(range, now).start) && DateTime.isLessThanOrEqualTo(row.time, now)
 		),
-		// A sample both saved and still held is the one held.
-		Record.fromIterableBy(row => `${DateTime.toEpochMillis(row.since)}`),
-		Record.values,
 		Array.sortWith(Struct.get('since'), DateTime.Order),
 		// The fraction of a slot at the left of the rolling window belongs in its first slot.
 		Array.groupBy(row => `${Number.max(first, slotAt(slot, row.time))}`)

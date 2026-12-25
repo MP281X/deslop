@@ -13,7 +13,6 @@ import {
 	Layer,
 	Option,
 	Order,
-	Predicate,
 	Ref,
 	Schedule,
 	Schema,
@@ -32,7 +31,7 @@ import {detached, withOutcome} from '@deslop/runtime/shared/spans'
 
 import {HistoryQuery, HistoryRead} from './contract.ts'
 import type {AppSample, Disk, MetricSource, Sample, Counters} from './contract.ts'
-import {SERIES, expired, rollup, slotsOf} from './history.ts'
+import {SERIES, expired, rollup, slotsOf, withHeld} from './history.ts'
 import {machineSampler} from './machine-sampler.ts'
 import {migrations} from './migrations.ts'
 import {chartWindow} from './shared.ts'
@@ -199,19 +198,27 @@ export class Metrics extends Context.Service<Metrics>()('@deslop/deploy/metrics/
 			capacity: Effect.gen(function* () {
 				yield* Deferred.await(asked)
 				const now = yield* DateTime.now
-				return yield* Effect.all(
-					{
-						day: asHistoryError(store.listMachine({after: DateTime.subtract(now, {days: 1}), step: SERIES[1440]})),
-						disks: Ref.get(sampler.storage),
-						minutes: asHistoryError(store.listMachine({after: DateTime.subtract(now, {hours: 1}), step: SERIES[60]}))
-					},
-					{concurrency: 1}
+				function listed(step: Duration.Duration, span: Duration.Duration) {
+					return Effect.zipWith(
+						asHistoryError(store.listMachine({after: DateTime.subtractDuration(now, span), step})),
+						Ref.get(pending),
+						(stored, held) => withHeld(stored, held, step)
+					)
+				}
+				return yield* writes.withPermits(1)(
+					Effect.all(
+						{
+							day: listed(SERIES[1440], Duration.days(1)),
+							disks: Ref.get(sampler.storage),
+							minutes: listed(SERIES[60], Duration.hours(1))
+						},
+						{concurrency: 1}
+					)
 				)
 			}),
 			// Of every app, or of the ones named: most of those a long range holds ran once, for seconds.
 			read: Effect.fn('Metrics.read')(function* (query: HistoryQuery, of: {readonly apps?: readonly AppId[]} = {}) {
 				const minutes = yield* asHistoryError(Schema.encodeEffect(HistoryQuery.fields.minutes)(query.minutes))
-				const inSeries = Predicate.mapInput(Duration.equals(SERIES[minutes]), (row: Sample) => row.step)
 				// Nothing is saved between the two, so no point is missed or read twice.
 				const [time, samples] = yield* writes.withPermits(1)(
 					Effect.gen(function* () {
@@ -223,7 +230,7 @@ export class Metrics extends Context.Service<Metrics>()('@deslop/deploy/metrics/
 								step: SERIES[minutes]
 							})
 						)
-						return Tuple.make(now, [...stored, ...Array.filter(yield* Ref.get(pending), inSeries)])
+						return Tuple.make(now, withHeld(stored, yield* Ref.get(pending), SERIES[minutes]))
 					})
 				)
 				yield* Effect.annotateCurrentSpan({minutes, samples: samples.length})

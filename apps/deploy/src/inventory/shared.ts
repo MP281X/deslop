@@ -130,7 +130,7 @@ export function workloadTitle(item: InventoryItem) {
 	return Option.getOrUndefined(Record.get<string, string>(APP_TITLES, name)) ?? name
 }
 
-// Every word an agent may ask for it by: its name, its unit or container, its id and what its tile is called.
+// Every word an agent may ask for it by: its name, its unit or container and what its tile is called. Its id is none, or every service would answer to "user".
 export function wordsOf(item: InventoryItem) {
-	return Array.map([workloadName(item), item.name, itemOwner(item), workloadTitle(item)], String.toLowerCase)
+	return Array.map([workloadName(item), item.name, workloadTitle(item)], String.toLowerCase)
 }

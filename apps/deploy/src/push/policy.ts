@@ -7,7 +7,7 @@ import {Notice, NoticeId} from '@deslop/runtime/server/notifications'
 
 import {MACHINE} from '#inventory/contract.ts'
 import {OUT_OF_MEMORY, STOPPED_CLEAN} from '#inventory/shared.ts'
-import type {AppStarts, Disk, MachineSample} from '#metrics/contract.ts'
+import type {AppStarts, Disk, MachineSample, Sample} from '#metrics/contract.ts'
 
 // A crash loop: three starts within ten minutes. It holds until thirty minutes pass without a start.
 export const LOOP = {starts: 3, steady: Duration.minutes(30), window: Duration.minutes(10)} as const
@@ -48,26 +48,21 @@ export function crashLoop(starts: readonly DateTime.Utc[], now: DateTime.Utc) {
 	)
 }
 
-// How full RAM is, if it was above its limit in every one of the last ten minutes. A restart of Deploy may cost one of them, never the run.
-export function ramShortage(minutes: readonly MachineSample[], now: DateTime.Utc) {
-	const read = pipe(
+// How full RAM is, if it was above its limit for ten of the last eleven minutes: a restart of Deploy or a short dip may cost one, never the run.
+export function ramShortage(minutes: readonly (MachineSample | Sample)[], now: DateTime.Utc) {
+	const window = {maximum: now, minimum: DateTime.subtract(now, {minutes: 11})}
+	const short = pipe(
 		minutes,
-		Array.filter(minute =>
-			DateTime.isGreaterThanOrEqualTo(minute.since, DateTime.subtractDuration(now, PRESSURE.sustained))
-		),
-		Array.map(minute => ({share: (minute.memoryUsed * 100) / minute.memoryTotal, total: minute.memoryTotal}))
+		Array.filter(minute => DateTime.between(minute.since, window)),
+		Array.map(minute => ({share: (minute.memoryUsed * 100) / minute.memoryTotal, total: minute.memoryTotal})),
+		Array.filter(minute => minute.share > PRESSURE.ram)
 	)
-	return Option.filter(
-		Array.last(read),
-		() =>
-			read.length >= Number.decrement(Duration.toMinutes(PRESSURE.sustained)) &&
-			Array.every(read, minute => minute.share > PRESSURE.ram)
-	)
+	return Option.filter(Array.last(short), () => short.length >= Duration.toMinutes(PRESSURE.sustained))
 }
 
 // When the disks fill, if within a day: at the last day's growth or its last quarter's, the slower of the two, so growth given back or over with doesn't count. Hours nobody read add none, so a short history says nothing. The last hundredth always counts as a day's growth, or full disks, which grow no more, would fall silent.
 export function diskOutlook(
-	storage: {readonly day: readonly MachineSample[]; readonly disks: readonly Disk[]},
+	storage: {readonly day: readonly (MachineSample | Sample)[]; readonly disks: readonly Disk[]},
 	now: DateTime.Utc
 ) {
 	const total = pipe(storage.disks, Array.map(Struct.get('total')), Number.sumAll)
