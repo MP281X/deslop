@@ -42,6 +42,10 @@ vec3 dyed(vec3 c) {
 	float l = luma(c);
 	return mix(clamp(mix(vec3(l), c, 1.9) * 1.2, 0.02, 1.0), vec3(1.0, 0.93, 0.80) * (0.25 + l), smoothstep(0.02, 0.2, c.g - c.b));
 }
+// Just after a giant broke its pieces are pale behind you, so you stand out from them.
+vec3 parted(Body b, vec3 c) {
+	return mix(burst(b, c, c * 1.3, c * 1.5 + vec3(0.30, 0.10, 0.04)), vec3(0.80, 0.88, 0.96), b.kind == RUBBLE ? 0.5 * smoothstep(10.0, 40.0, b.d) * smoothstep(2.0, 0.5, last.w) : 0.0);
+}
 `,
 	// Overlapping feathers, tips along +y. r: which one, g: how far to its tip, b: slow clouds, a: how far from its shaft.
 	paint: `vec4 pic(vec2 u) {
@@ -63,7 +67,7 @@ vec3 dyed(vec3 c) {
 	sun: [0.72, 0.62, -0.31],
 	words: {
 		blade: `
-	float r = b.l.x * 2.0 + 3.1 + (b.r.y - 0.5) * 1.2 * calm(0.4);
+	float r = max(b.l.x * 2.0 + 3.1, 1.0) + (b.r.y - 0.5) * 1.2 * calm(0.4);
 	return mix(mix(quill(r) * 0.55, quill(r + 0.6) * 1.05, smoothstep(0.05, 0.7, b.a.y)), vec3(0.05, 0.07, 0.20), smoothstep(0.1, 0.5, b.shade));`,
 		cloth: 'return vec4(burn(s, vec3(1.0, 0.55, 0.16), vec3(1.0, 0.96, 0.80)), 1.0);',
 		edge: 'return vec3(0.07, 0.05, 0.13);',
@@ -73,22 +77,22 @@ vec3 dyed(vec3 c) {
 	vec3 c = b.kind == GIANT || b.kind == RUBBLE ? dyed(b.c) : b.kind == TREE ? b.c * vec3(0.55, 1.0, 1.5) : b.c, q = mix(dim(c) * 0.62, dim(c) * 1.15, crisp(-0.45, k));
 	q = mix(mix(q, c, crisp(0.08, k)), mix(c, vec3(1.0, 0.95, 0.8), 0.42), crisp(0.8, k)) * mix(0.72, 1.08, smoothstep(0.1, 0.7, t.g));
 	if (isHeart(b)) q = mix(vec3(0.42, 0.05, 0.12), vec3(0.95, 0.22, 0.12), b.hot);
-	return vec4(b.kind == GIANT ? warm(b, q) : burst(b, q, q * 1.3, q * 1.5 + vec3(0.30, 0.10, 0.04)), 0.0);`,
+	return vec4(b.kind == GIANT ? warm(b, q) : parted(b, q), 0.0);`,
 		ground: `
 	float rest = mix(1.0, 0.45, smoothstep(45.0, 150.0, g.d));
 	vec2 u = g.p * vec2(12.0, 6.0) / 256.0, f = vec2(1.0, g.l.z > 0.0 ? -1.0 : 1.0);
 	vec4 t = textureGrad(paint, u * f, dFdx(u) * f, dFdy(u) * f);
-	float r = g.l.x * 2.0 + 3.2 + (t.r - 0.5) * 1.7 + (texture(paint, g.p / 128.0).b - 0.5) * 2.4;
+	float r = max(g.l.x * 2.0 + 3.2, 1.0) + (t.r - 0.5) * 1.7 + (texture(paint, g.p / 128.0).b - 0.5) * 2.4;
 	vec3 c = mix(quill(r), quill(r + 1.0), smoothstep(0.72, 0.8, t.g) * calm(0.4) * rest) * mix(0.80, mix(0.42, 1.1, smoothstep(0.05, 0.75, t.g)), calm(0.4) * rest);
 	c = mix(c, c * 1.25 + 0.03, 1.0 - smoothstep(0.03, 0.12, t.a)) * (0.82 + 0.3 * dot(facing(g.l), SUN)) * mix(0.88, 1.28, crest(g.p));
 	return c + (c * 0.3 + 0.03) * rush(g.p, g.d);`,
-		// On the cloak, what is dark, the mane and the heart. Hands, face, horns and what only this giant has are bare, and round the heart there is room, so one sees it.
+		// On the cloak, what is dark, the mane and the heart. Hands, face, horns and what only this giant has are bare, and round the heart there is room, so one sees it. Close to the eye they are short, or one would hide you.
 		grow: `
 	Body b = t.b;
 	bool heart = isHeart(b), whole = b.kind == GIANT;
 	vec3 to = b.w - (distance(b.w, hearts[0].xyz) < distance(b.w, hearts[1].xyz) ? hearts[0] : hearts[1]).xyz;
 	if (b.part == HAND || b.part == BONE || b.part > 5 && b.part != INSIDE || b.part == GOLD && (t.r.x > 0.8 || whole && to.y > 0.8 * b.size) || whole && heart != length(to) < 0.36 * b.size) return b.w;
-	float l = b.size * (heart ? 0.067 : b.part == GOLD ? 0.11 : 0.133) * mix(0.7, 1.3, t.r.x) * (b.kind == RUBBLE ? 0.9 : 1.0);
+	float l = b.size * (heart ? 0.067 : b.part == GOLD ? 0.11 : 0.133) * mix(0.7, 1.3, t.r.x) * (b.kind == RUBBLE ? 0.9 : 1.0) * smoothstep(3.0, 12.0, b.d);
 	return b.w + t.down * t.a.y * l + normalize(cross(b.n, t.down)) * t.a.x * l * 0.21 + b.n * (0.002 * b.size + t.a.y * (1.25 - t.a.y * 0.7) * l * 0.26);`,
 		haze: 'return mix(c, vec3(0.58, 0.80, 0.86), (1.0 - exp(-max(0.0, d - 70.0) * 0.0034)) * 0.86);',
 		// Feathers in a spiral round one point: a turn round it is three tiles each way, so it closes.
@@ -105,9 +109,10 @@ vec3 dyed(vec3 c) {
 	vec4 f = texture(paint, vec2(z * 2.0, 4.0 * r.y));
 	return mix(m, mix(vec3(0.42, 0.70, 0.72), vec3(0.52, 0.78, 0.76), f.r) * mix(0.9, 1.05, f.g), crisp(0.0, h + (f.r - 0.5) * 0.03 - r.y));`,
 		speck: 'return vec4(s.c, 1.0);',
+		// Only yours has a pale ring.
 		spot: `
 	float r = length(q);
-	return vec4(mix(vec3(0.05, 0.07, 0.20), vec3(1.0, 0.95, 0.82), crisp(0.84, r) * (1.0 - crisp(0.93, r))), 1.0);`,
+	return vec4(mix(vec3(0.05, 0.07, 0.20), vec3(1.0, 0.95, 0.82), distance(riders[who].xz, org.yz) < 0.01 ? crisp(0.84, r) * (1.0 - crisp(0.93, r)) : 0.0), 1.0);`,
 		stand: `
 	float h = mix(0.55, 1.15, b.r.z) * b.grow, lift = min(clamp(0.30 + 0.25 * b.r.y + b.wind * 0.10 + length(b.push) * 0.35, 0.12, 0.9), b.high / max(h, 0.01));
 	vec3 t = normalize(vec3((b.r.w - 0.5) * 0.8 + b.push.x * 0.4 - clamp(b.l.w * 3.0, -0.8, 0.8), 0.0, clamp(b.l.z * 8.0, -1.0, 1.0))), w = b.foot + t * b.a.y * h;
@@ -119,6 +124,6 @@ vec3 dyed(vec3 c) {
 	vec3 c = dyed(b.c);
 	if (isHeart(b) || b.kind == RUBBLE && b.part == INSIDE && b.hot > 0.35) return mix(mix(vec3(0.45, 0.06, 0.14), vec3(0.66, 0.14, 0.18), t.r.y), t.r.y > 0.7 ? vec3(1.0, 0.78, 0.34) : vec3(1.0, 0.25, 0.14), b.hot) * mix(mix(0.42, 0.86, b.hot), 1.08, smoothstep(-0.45, 0.55, k)) * mix(0.8, 1.1, t.a.y);
 	c *= mix(vec3(0.44, 0.38, 0.58), vec3(1.08), smoothstep(-0.45, 0.55, k)) * mix(0.55, 1.1, t.a.y) * (t.a.z > 0.0 ? 1.07 : 0.88);
-	return b.kind == GIANT ? warm(b, c) : burst(b, c, c * 1.3, c * 1.5 + vec3(0.30, 0.10, 0.04));`
+	return b.kind == GIANT ? warm(b, c) : parted(b, c);`
 	}
 })
