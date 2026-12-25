@@ -175,6 +175,8 @@ private struct LinesPage: View {
   let reload: () async -> Void
   // Where it stands: the ride at the top, which a fold keeps there.
   @State private var place = ScrollPosition(idType: String.self)
+  // The rides in sight.
+  @State private var seen: [String] = []
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @Environment(\.dynamicTypeSize) private var type
 
@@ -191,6 +193,7 @@ private struct LinesPage: View {
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .scrollPosition($place, anchor: .top)
+        .onScrollTargetVisibilityChange(idType: String.self) { seen = $0 }
         .scrollIndicators(.hidden)
         .scrollBounceBehavior(.always)
         .contentMargins(.bottom, 96, for: .scrollContent)
@@ -204,6 +207,10 @@ private struct LinesPage: View {
           .padding(24)
           .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
+      }
+      // What lies above takes more or fewer rows at another width, so a turn or a fold goes back to the open ride, or to the one at the top when that is out of sight.
+      .onChange(of: bounds.size.width) {
+        if let ride = page.opened.map(\.id).flatMap({ seen.contains($0) ? $0 : nil }) ?? place.viewID(type: String.self) { place.scrollTo(id: ride, anchor: .top) }
       }
       .overlay(alignment: .bottomTrailing) {
         if !beside, let open = page.opened?.open, open.reading || open.opens != nil || !open.codes.isEmpty {
