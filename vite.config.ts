@@ -6,6 +6,11 @@ import {lint} from './tools/lint/src/lint.ts'
 const REPOSITORY_SYNTAX = [
 	{
 		message:
+			'Share a stream through sharedRead of @deslop/runtime/server/shared-read: a shared read that fails otherwise stays ended for as long as one sleeping watcher holds it.',
+		selector: 'MemberExpression[object.name="Stream"][property.name="share"]'
+	},
+	{
+		message:
 			"Read this app's address and Gateway's and Scope's from the runtime's Origins; runApp derives them from --domain and nothing configures them.",
 		selector: 'CallExpression[callee.object.name="Config"] > Literal[value=/^(?:APP|GATEWAY|OTEL)_URL$/]'
 	},
@@ -102,11 +107,6 @@ const WORDING_SYNTAX = [
 		message:
 			"Draw an empty or failed state with unavailable from @deslop/components/native/states, which fills the pane and offers Retry, never the system's Unavailable view directly.",
 		selector: 'CallExpression[callee.property.name="Unavailable"]'
-	},
-	{
-		message:
-			'Share a stream through sharedRead of @deslop/runtime/server/shared-read: a shared read that fails otherwise stays ended for as long as one sleeping watcher holds it.',
-		selector: 'MemberExpression[object.name="Stream"][property.name="share"]'
 	},
 	{
 		message: 'Write a count with its noun through countOf or nounOf from @deslop/components/format.',
