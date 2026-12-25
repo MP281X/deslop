@@ -24,6 +24,8 @@ struct OpenedSave: Decodable, Equatable, Identifiable {
   // Each by its key, and which of them is the tile's own.
   let pictures: [String]
   let opens: Int
+  // Width over height of that one.
+  var shape: Double?
   // The post itself.
   var link: String?
   // Why it is stuck, and whether trying again is up to the person.
@@ -92,12 +94,17 @@ struct SavesView: ExpoSwiftUI.View {
       .fullScreenCover(item: cover) { _ in
         SavePager(
           shown: opened, order: [String](prop: props.order) ?? [], saves: saves, accent: Color(token: props.accent) ?? .white, zoom: zoom,
-          turn: turn, act: { props.onAct(["act": $0, "id": opened]) }, close: close
+          turn: turn, act: { props.onAct(["act": $0, "id": $1]) }, close: close
         )
         .alert(props.failure, isPresented: Binding(get: { !props.failure.isEmpty }, set: { if !$0 { props.onDismiss([:]) } })) {
           Button("OK") {}
         }
         .reopens()
+      }
+      // An app that never said one back would have a link to it taken for the answer.
+      .task(id: asked) {
+        try? await Task.sleep(for: .seconds(1))
+        if !Task.isCancelled { asked = [] }
       }
       .onChange(of: Feed(opened: props.opened, near: props.near), initial: true) { before, now in take(before, now) }
   }

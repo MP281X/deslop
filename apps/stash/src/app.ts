@@ -235,7 +235,7 @@ const Screen = Component.define({
 				hasListBehind: isTileOpen(input.route) && ($.model.hasListBehind || !isTileOpen($.model.route)),
 				route: input.route
 			}),
-		// The save's viewer stays, and says itself what becomes of it, unless the write fails.
+		// The save's viewer stays, and says itself what becomes of it.
 		Run: ($, input) => start($, input.action),
 		Settled: ($, input) => {
 			const next = $.set(settle($.model, input.action, input.problem))
@@ -245,14 +245,7 @@ const Screen = Component.define({
 			return pipe(
 				input.saved,
 				Option.filter(id => Action.isAnyOf(['Capture'])(input.action) && id !== input.action.id),
-				Option.match({
-					// The iPhone says why a write failed over the wall, which its save covers.
-					onNone: () =>
-						Option.isSome(input.problem) && Equal.equals($.model.route.search.tile, actedTile(input.action))
-							? close(next)
-							: next,
-					onSome: id => open(next, TileId.make(id))
-				})
+				Option.match({onNone: () => next, onSome: id => open(next, TileId.make(id))})
 			)
 		},
 		Wake: $ => settleShares($.evolve({lost: []}))

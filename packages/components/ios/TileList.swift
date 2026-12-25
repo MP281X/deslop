@@ -219,6 +219,17 @@ struct TileListView: ExpoSwiftUI.View {
     if reading.place == nil { position.scrollTo(edge: .top) } else { position.scrollTo(y: top) }
   }
 
+  // Brings the tile of the item shown over the list into sight.
+  private func reveal() {
+    guard let grid, let at = listed(tiles).firstIndex(where: { $0.id == shown }), at < grid.frames.count else { return }
+    let tile = grid.frames[at]
+    let screen = (pose?.height ?? 0) / (tabletop ? 2 : 1)
+    let from = min(top(grid), max(grid.height - screen, 0))
+    guard tile.maxY < from || tile.minY > from + screen else { return }
+    reading.place = grid.place(max(tile.minY - 20, 0), in: listed(tiles))
+    hold()
+  }
+
   private struct Drawn: Identifiable {
     let tile: TileContent
     let frame: CGRect
@@ -296,6 +307,7 @@ struct TileListView: ExpoSwiftUI.View {
       reading.phase = .idle
       reading.place = reading.place.map { kept($0, in: tiles) }
       hold()
+      reveal()
       if reading.late { take() }
     }
     .onScrollPhaseChange { before, phase in
@@ -319,16 +331,10 @@ struct TileListView: ExpoSwiftUI.View {
       if reading.held { return }
       reading.phase = .idle
       hold()
+      reveal()
       if reading.late { take() }
     }
-    .onChange(of: shown) {
-      guard let grid, let at = listed(tiles).firstIndex(where: { $0.id == shown }), at < grid.frames.count else { return }
-      let tile = grid.frames[at]
-      let screen = pose?.height ?? 0
-      guard tile.maxY < reading.stand.y || tile.minY > reading.stand.y + screen / (tabletop ? 2 : 1) else { return }
-      reading.place = grid.place(max(tile.minY - 20, 0), in: listed(tiles))
-      hold()
-    }
+    .onChange(of: shown, reveal)
     .onChange(of: returns) {
       reading.place = nil
       // From far down it glides over the first lines alone, or it would rush past tiles whose pictures are not there yet.

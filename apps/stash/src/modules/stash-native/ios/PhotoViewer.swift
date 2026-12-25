@@ -15,10 +15,12 @@ struct SavePager: View {
   let accent: Color
   let zoom: Namespace.ID
   let turn: (String) -> Void
-  let act: (String) -> Void
+  let act: (_ act: String, _ save: String) -> Void
   let close: () -> Void
   @State private var zoomed = false
   @State private var asking = false
+  // The one asked about, whichever is shown by the time of the answer.
+  @State private var asked: OpenedSave?
   @Environment(\.horizontalSizeClass) private var width
 
   private var save: OpenedSave? { saves[shown] }
@@ -33,7 +35,7 @@ struct SavePager: View {
       Pages(ids: pages, shown: shown, size: screen, turn: show) { id in
         if let save = saves[id] {
           PhotoViewer(
-            save: save, accent: accent, crease: crease,
+            save: save, isShown: id == shown, accent: accent, crease: crease,
             zoomed: Binding(get: { id == shown && zoomed }, set: { if id == shown { zoomed = $0 } })
           )
           .safeAreaPadding(insets)
@@ -56,9 +58,9 @@ struct SavePager: View {
       if at > 0 { Button("Previous save") { show(pages[at - 1]) } }
       if at + 1 < pages.count { Button("Next save") { show(pages[at + 1]) } }
     }
-    .alert(save?.question ?? "", isPresented: $asking) {
+    .alert(asked?.question ?? "", isPresented: $asking, presenting: asked) { save in
       Button("Cancel", role: .cancel) {}
-      Button("Delete", role: .destructive) { act("delete") }
+      Button("Delete", role: .destructive) { act("delete", save.id) }
     }
     // The question too stands on the dark page, where the page's own tint is unreadable by day.
     .tint(accent)
@@ -76,7 +78,7 @@ struct SavePager: View {
         Link(destination: link) { Self.round("arrow.up.right") }.accessibilityLabel("Open post")
       }
       if let save, save.deletes {
-        Button { asking = true } label: { Self.round("trash").opacity(save.waits ? 0.35 : 1) }.disabled(save.waits).accessibilityLabel("Delete")
+        Button { (asked, asking) = (save, true) } label: { Self.round("trash").opacity(save.waits ? 0.35 : 1) }.disabled(save.waits).accessibilityLabel("Delete")
       }
       Button(action: close) { Self.round("xmark") }.accessibilityLabel("Close")
     }
@@ -88,7 +90,7 @@ struct SavePager: View {
   @ViewBuilder
   private var again: some View {
     if let save, save.retries {
-      Button { act("retry") } label: { Self.round("arrow.clockwise").foregroundStyle(.black) }
+      Button { act("retry", save.id) } label: { Self.round("arrow.clockwise").foregroundStyle(.black) }
         .buttonStyle(.glassProminent).buttonBorderShape(.circle).disabled(save.waits).accessibilityLabel("Try again")
     }
   }
@@ -105,6 +107,8 @@ private struct Pages<Page: View>: View {
   let ids: [String]
   let shown: String
   let size: CGSize
+  // How many on each side are there already.
+  var ready = 1
   // Whether they lie within other pages, which a swipe past the last of these turns.
   var within = false
   let turn: (String) -> Void
@@ -121,7 +125,7 @@ private struct Pages<Page: View>: View {
     ScrollView(.horizontal) {
       HStack(spacing: 0) {
         ForEach(Array(ids.enumerated()), id: \.element) { index, id in
-          ZStack { if id == shown || abs(index - (passing ?? at)) < 2 { page(id) } }
+          ZStack { if id == shown || abs(index - (passing ?? at)) <= ready { page(id) } }
             .frame(width: size.width, height: size.height)
             .accessibilityHidden(id != shown)
         }
@@ -212,6 +216,8 @@ private struct SaveBar<Buttons: View, Again: View>: View {
 // or under them and every picture small, the shown one marked.
 struct PhotoViewer: View {
   let save: OpenedSave
+  // One beside the shown one has only the picture it opens on.
+  let isShown: Bool
   let accent: Color
   // Where the hinge divides the page, which one beside the screen could not tell.
   let crease: Crease?
@@ -231,21 +237,24 @@ struct PhotoViewer: View {
   @Environment(\.dynamicTypeSize) private var text
   @Environment(\.horizontalSizeClass) private var widthClass
 
-  init(save: OpenedSave, accent: Color, crease: Crease?, zoomed: Binding<Bool>) {
+  init(save: OpenedSave, isShown: Bool, accent: Color, crease: Crease?, zoomed: Binding<Bool>) {
     self.save = save
+    self.isShown = isShown
     self.accent = accent
     self.crease = crease
     _zoomed = zoomed
     let first = save.pictures.indices.contains(save.opens) ? save.pictures[save.opens] : ""
-    _shape = State(initialValue: Self.shape(first))
+    _shape = State(initialValue: first.isEmpty ? nil : save.shape.map { Self.within($0) } ?? Self.shape(first))
     _shown = State(initialValue: first)
   }
 
   // Its tile has drawn the picture already; one opened by an alert may come later, and takes the shape of most.
   private static func shape(_ picture: String) -> CGFloat? {
     let size = Thumbnails.kept(picture)?.size ?? CGSize(width: 3, height: 4)
-    return picture.isEmpty ? nil : min(max(size.width / max(size.height, 1), 0.46), 2.2)
+    return picture.isEmpty ? nil : within(size.width / max(size.height, 1))
   }
+
+  private static func within(_ shape: CGFloat) -> CGFloat { min(max(shape, 0.46), 2.2) }
 
   private var pictures: [String] { save.pictures }
   private var at: Int { pictures.firstIndex(of: shown) ?? 0 }
@@ -332,7 +341,7 @@ struct PhotoViewer: View {
   }
 
   private func strip(_ stand: SaveStand, tabletop: Bool = false) -> some View {
-    Pages(ids: pictures, shown: shown, size: stand.picture, within: true, turn: show) { picture in
+    Pages(ids: pictures, shown: shown, size: stand.picture, ready: isShown ? 1 : 0, within: true, turn: show) { picture in
       ZoomablePicture(
         picture: picture, name: save.title, tabletop: tabletop,
         zoomed: Binding(get: { picture == shown && zoomed }, set: { if picture == shown { zoomed = $0 } })
