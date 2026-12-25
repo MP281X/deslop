@@ -102,7 +102,7 @@ html[data-design='house'] #root {
 	pointer-events: none;
 }
 
-/* What a tap swapped for something else cross-fades. Data that arrives fades nothing. */
+/* What a tap swapped for something else cross-fades, and so does a saved copy the first answer rearranges. No other data moves anything. */
 :active-view-transition {
 	&::view-transition-group(*),
 	&::view-transition-old(*),
