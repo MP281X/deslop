@@ -1157,7 +1157,7 @@ private struct OpenedTile: View {
   @ViewBuilder
   private var reading: some View {
     number(tile.figure, tile.words, height: 84).foregroundStyle(tile.tone)
-    if let cause = tile.cause { Text(cause).font(.body.weight(.medium)).lineLimit(4) }
+    if let cause = tile.cause { Text(cause.isEmpty ? " " : cause).font(.body.weight(.medium)).lineLimit(4) }
     if !tile.facts.isEmpty {
       VStack(spacing: 8) {
         ForEach(tile.facts, id: \.label) { fact in

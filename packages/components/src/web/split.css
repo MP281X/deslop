@@ -108,6 +108,8 @@
 	}
 	> small {
 		flex: 1 0 100%;
+		/* Held empty until the words come. */
+		min-height: 1lh;
 		margin-top: 4px;
 		font: 500 0.875rem/1.25rem var(--font);
 		overflow-wrap: anywhere;

@@ -1,28 +1,14 @@
 import './system.css'
 import './tiles.css'
 
-import {
-	Array,
-	Function,
-	MutableRef,
-	Number,
-	Option,
-	Order,
-	Predicate,
-	Queue,
-	Record,
-	Schema,
-	String,
-	Struct,
-	pipe
-} from 'effect'
+import {Array, Function, MutableRef, Number, Option, Predicate, Queue, Record, Schema, String, pipe} from 'effect'
 
 import {Mount} from 'effect/ui'
 import type {View} from 'effect/ui'
 import {Html} from 'effect/ui/html'
 
 import {Icon} from './icon.ts'
-import {holdPlace, observeByFrame, scrollerOf, standingOf, watch} from './layout.ts'
+import {holdPlace, observeByFrame, scrollerOf, standingOf, tileToward, watch} from './layout.ts'
 import type {Standing} from './layout.ts'
 import {RowLink} from './menu.ts'
 
@@ -59,43 +45,6 @@ export type TileOptions<M> = {
 	readonly src: Option.Option<string>
 	// What it is, where there is no picture to say so.
 	readonly title: string
-}
-
-export type Edges = {readonly bottom: number; readonly left: number; readonly right: number; readonly top: number}
-
-// How far an arrow goes from one tile to another, none where it does not lead there.
-function wayTo(key: string, from: Edges, to: Edges) {
-	const isBeside = to.top < from.bottom && to.bottom > from.top
-	const isInColumn = to.left < from.right && to.right > from.left
-	return pipe(
-		{
-			ArrowDown: isInColumn && to.top - from.bottom,
-			ArrowLeft: isBeside && from.left - to.right,
-			ArrowRight: isBeside && to.left - from.right,
-			ArrowUp: isInColumn && from.top - to.bottom
-		}[key],
-		Option.liftPredicate(Predicate.isNumber),
-		Option.filter(Number.isGreaterThanOrEqualTo(0)),
-		Option.map(Number.round(0))
-	)
-}
-
-const byWay = Order.mapInput(Order.Number, (way: {readonly away: number}) => way.away)
-
-// Where an arrow leads from tile `at` where each has its own height: the nearest that way, and of those as near the first.
-export function tileToward(key: string, at: number, tiles: readonly Edges[]) {
-	if (key === 'Home') return Option.some(0)
-	if (key === 'End') return Option.some(Number.decrement(tiles.length))
-	return pipe(
-		Array.get(tiles, at),
-		Option.flatMap(from => {
-			const ways = Array.getSomes(
-				Array.map(tiles, (to, index) => Option.map(wayTo(key, from, to), away => ({away, index})))
-			)
-			return Array.isReadonlyArrayNonEmpty(ways) ? Option.some(Array.min(ways, byWay)) : Option.none()
-		}),
-		Option.map(Struct.get('index'))
-	)
 }
 
 function numberIn(attribute: Option.Option<string>) {
@@ -216,18 +165,7 @@ const TilesInput = Mount.makeStream('DeslopTilesInput', {args: {}}, (node: HTMLE
 		pipe(
 			Option.liftPredicate(event.target, target => target instanceof HTMLElement),
 			Option.flatMapNullishOr(target => target.closest<HTMLElement>('[data-tile]')),
-			Option.flatMap(tile =>
-				tileToward(
-					event.key,
-					tileAt(tile),
-					// The middle of each, which no slanted neighbour's box reaches into.
-					Array.map(tiles, other => {
-						const box = other.getBoundingClientRect()
-						const [x, y] = [box.width / 6, box.height / 6]
-						return {bottom: box.bottom - y, left: box.left + x, right: box.right - x, top: box.top + y}
-					})
-				)
-			),
+			Option.flatMap(tile => tileToward(event.key, tileAt(tile), tiles)),
 			Option.flatMapNullishOr(at => tiles[at]?.querySelector<HTMLElement>('[data-row-link]')),
 			Option.map(link => {
 				event.preventDefault()

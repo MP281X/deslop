@@ -33,6 +33,8 @@ private struct Page: View {
         }
         let box = panel.boundingRect
         PictureView(picture: shown.0, data: shown.0.path.flatMap { data[$0] })
+          // The paper is white in dark mode too.
+          .foregroundStyle(mode == .fullColor ? Color.black : .primary)
           .frame(width: box.width, height: box.height)
           .clipShape(panel.offsetBy(dx: -box.minX, dy: -box.minY))
           .overlay { if mode == .fullColor { panel.offsetBy(dx: -box.minX, dy: -box.minY).stroke(.black, lineWidth: 2) } }
