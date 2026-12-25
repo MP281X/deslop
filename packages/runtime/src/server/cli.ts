@@ -77,7 +77,7 @@ const SETTINGS = {
 } satisfies Record<string, Setting>
 
 // A stopped Tailscale still tells its last name, so only a running one names this machine.
-export const TailnetName = Schema.fromJsonString(
+const TailnetName = Schema.fromJsonString(
 	Schema.Struct({
 		BackendState: Schema.Literal('Running'),
 		Self: Schema.Struct({

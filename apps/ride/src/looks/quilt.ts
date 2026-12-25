@@ -12,7 +12,7 @@ export const quilt = makeLook({
 	isSmooth: true,
 	lines: {giant: 0, rider: 0.021},
 	name: 'Quilt',
-	// piece: one of the seven cloths, in the colours of the place that begin at o. over: a colour of the sky. dye: the cloth for so much light k. dyed: the same without borders, for where squares are too small to see. prints: how much of a print lies here, `which` picks dots, stripes, checks or none. stitch: a dashed thread, `off` from it and `run` along it. bend: the rows wander as the bends in land/hills.ts do.
+	// piece: one of the seven cloths, in the colours of the place that begin at o. dye: the cloth for so much light k. dyed: the same without borders, for where squares are too small to see. prints: how much of a print lies here, `which` picks dots, stripes, checks or none. stitch: a dashed thread, `off` from it and `run` along it. bend: the rows wander as the bends in land/hills.ts do.
 	own: `
 const vec3 CLOTH[7] = vec3[7](vec3(0.10, 0.26, 0.33), vec3(0.16, 0.42, 0.42), vec3(0.28, 0.55, 0.38), vec3(0.53, 0.69, 0.35), vec3(0.86, 0.80, 0.42), vec3(0.95, 0.64, 0.36), vec3(0.90, 0.42, 0.34));
 // What a meadow's own ground has instead of each cloth, and where that stands in \`tone\`.
@@ -21,9 +21,6 @@ const int TONE[7] = int[7](0, 1, 2, 3, 5, 6, 6);
 const vec3 CREAM = vec3(1.0, 0.95, 0.84);
 vec3 piece(int o, int i) {
 	return tinted(tone[o + TONE[i]].rgb, GRASS[i], CLOTH[i]);
-}
-vec3 over(int i, vec3 meadow, vec3 c) {
-	return tinted(mix(high[i].rgb, high[i + 13].rgb, rim.y), meadow, c);
 }
 vec3 dye(int o, float k) {
 	return piece(o, int(clamp(k * 1.45 + 2.8, 0.0, 6.0)));
@@ -111,13 +108,7 @@ vec4 pic(vec2 u) {
 	if (b.kind == GIANT) q = warm(b, q);
 	if (b.kind == RUBBLE) q += (q + 0.2) * vec3(0.8, 0.34, 0.08) * max(b.part == INSIDE ? b.hot : 0.0, max(0.0, dot(b.n, normalize(last.xyz - b.w))) * max(0.0, 1.0 - last.w));
 	return vec4(q, 0.0);`,
-		// Scraps turn over as they fly, wind is a straight thread, a line is a stitch.
-		fly: `
-	vec3 e = normalize(eye.xyz - s.at), t = normalize(s.by), y = normalize(cross(t, e));
-	float turn = s.seed * 6.28 + tm.y * (3.0 + 5.0 * s.seed), over = cos(s.seed * 40.0 + tm.y * (4.0 + 4.0 * s.seed)), wide = max(s.wide * 1.4, s.d * 1.1 / tm.w);
-	vec2 lies = s.a.xy * vec2(s.along, wide) * (s.made == LINE ? vec2(0.9, 0.5) : vec2(0.5, 0.7));
-	if (s.made >= WIND) return s.at + t * lies.x + y * lies.y;
-	return s.at + (t * cos(turn) + y * sin(turn)) * s.a.x * min(s.along * 0.5, wide * 1.2) + ((y * cos(turn) - t * sin(turn)) * mix(0.25, 1.0, abs(over)) + e * 0.6 * over) * s.a.y * wide;`,
+		fly: 'return scrap(s);',
 		// The camera's own blur along the way, `org.w`, keeps rows of stitches from strobing at top speed.
 		ground: `
 	vec2 p = g.p, q = vec2(p.x, p.y + bend(p)) / 6.4, i = floor(q), m = min(fract(q), 1.0 - fract(q)), fw = fwidth(q), mid = (i + 0.5) * 6.4, u = q * 0.5;

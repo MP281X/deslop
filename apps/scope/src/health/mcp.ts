@@ -4,13 +4,12 @@ import {Tool} from 'effect/ai'
 
 import {Tile} from '@deslop/components/wall'
 import {renderMcp, viewed} from '@deslop/runtime/server/mcp-app'
-import {TelemetryError} from '@deslop/runtime/shared/activity'
 
 import {AppChoice} from './contract.ts'
 import {Health} from './server.ts'
 import {appsView} from './web.ts'
 
-import {ReleaseVersion, TraceId} from '#telemetry/contract.ts'
+import {ReleaseVersion, TelemetryError, TraceId} from '#telemetry/contract.ts'
 
 // One app as the model reads it.
 class AppAnswer extends Schema.Class<AppAnswer, {readonly brand: unique symbol}>('scope/AppAnswer')({

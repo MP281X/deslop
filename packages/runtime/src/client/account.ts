@@ -93,8 +93,7 @@ export function accountLifecycle(host: AccountHost, registry: AtomRegistry.AtomR
 		timing: FirstValue
 	) {
 		if (!state.isCurrent(expected)) return
-		const kept = yield* state.keptAccount
-		if (!state.isCurrent(expected)) return
+		const kept = AsyncResult.value(registry.get(state.currentAtom))
 		yield* Result.match(answer, {
 			onFailure: error => refuse(error, kept),
 			onSuccess: account => approve(account, kept, timing)

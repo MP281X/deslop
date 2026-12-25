@@ -2,14 +2,14 @@ import {assert, it} from '@effect/vitest'
 
 import {Array, DateTime, Option, Struct} from 'effect'
 
-import {AiModelId} from '@deslop/runtime/shared/ai'
 import {SessionId, UserId} from '@deslop/runtime/shared/auth'
 
 import {appTiles} from './apps.ts'
 import {deviceTiles} from './devices.ts'
 import {keyTiles} from './keys.ts'
+import {aiModelName} from './shared.ts'
 
-import {AiHour} from '#ai-metering/contract.ts'
+import {AiHour, AiModelId} from '#ai-metering/contract.ts'
 import {AiKeyEntry, AiKeyId} from '#ai-proxy/contract.ts'
 import {CookieSession} from '#sessions/contract.ts'
 
@@ -166,4 +166,13 @@ it('a device shows the hours it was used in, and only another one can be signed 
 	)
 	// It says that a browser is outside, never its address.
 	assert.deepStrictEqual(Array.map(tiles[2]?.facts ?? [], Struct.get('value')), ['2d ago', 'Outside the tailnet'])
+})
+
+it('names a model as people do, from the id a provider reports', () => {
+	assert.deepStrictEqual(
+		Array.map(['claude-haiku-5-5', 'anthropic/claude-opus-4-1-20250805', 'gemini-3.5-flash-lite'], id =>
+			aiModelName(AiModelId.make(id))
+		),
+		['Claude Haiku 5.5', 'Claude Opus 4.1', 'Gemini 3.5 Flash Lite']
+	)
 })

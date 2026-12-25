@@ -17,10 +17,12 @@ import {
 } from 'effect'
 
 import {SecureRandom} from 'effect/crypto'
+import {Atom} from 'effect/reactivity'
 import type {Renderer} from 'effect/ui'
 
 import {showPublicWeb} from '@deslop/components/web/page'
-import {addPageTelemetry, enableOfflineShell} from '@deslop/runtime/web/client'
+import {enableOfflineShell} from '@deslop/runtime/web/client'
+import {layerWebTelemetry} from '@deslop/runtime/web/telemetry'
 
 import {Commits} from '#commits/shared.ts'
 import {GUEST_COOKIE} from '#presence/contract.ts'
@@ -174,7 +176,9 @@ function pageIn(root: HTMLElement, route: PortfolioRoute, state: Option.Option<R
 	return Effect.map(
 		Effect.promise(() => import('#presence/view.ts')),
 		profile => {
-			if (!MutableRef.getAndSet(telemetryAdded, true)) addPageTelemetry('@deslop/portfolio')
+			if (!MutableRef.getAndSet(telemetryAdded, true)) {
+				Atom.runtime.addGlobalLayer(layerWebTelemetry('@deslop/portfolio'))
+			}
 			return showPublicWeb(
 				elements => profile.ProfilePage(elements, {commits, motion, pointer, resizes, viewport: readViewport}),
 				root,
