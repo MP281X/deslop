@@ -238,7 +238,7 @@ const HoldOpenRide = Mount.make('DeslopHoldOpenRide', {args: {days: Schema.Strin
 					)
 				}
 				changes.observe(page, {childList: true, subtree: true})
-				folds.observe(lines)
+				folds.observe(document.documentElement)
 				lines.addEventListener('contextmenu', menu)
 				page.addEventListener('click', press, true)
 				addEventListener('popstate', wentBack)
