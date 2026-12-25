@@ -41,7 +41,7 @@ const readAiUse = Tool.make('read_ai_use', {
 
 export const gatewayTools = Toolkit.merge(
 	viewed(listAiKeys, {dependencies: [CurrentUser], title: 'AI keys'}),
-	viewed(readAiUse, {title: 'AI use'})
+	viewed(readAiUse, {dependencies: [CurrentUser], title: 'AI use'})
 )
 
 export const gatewayToolHandlers = gatewayTools.toLayer(
@@ -49,6 +49,9 @@ export const gatewayToolHandlers = gatewayTools.toLayer(
 		const ai = yield* AiProxy
 		const metering = yield* AiMetering
 		const wall = yield* GatewayWall
+		const callsOver = Effect.fnUntraced(function* (range: UseRange) {
+			return yield* metering.hours((yield* CurrentUser).id, Duration.toHours(RANGE_DURATIONS[range]))
+		})
 		return gatewayTools.of({
 			list_ai_keys: Effect.fnUntraced(function* () {
 				return {
@@ -64,14 +67,17 @@ export const gatewayToolHandlers = gatewayTools.toLayer(
 			read_ai_use: Effect.fnUntraced(function* (input) {
 				return {
 					apps: pipe(
-						yield* metering.hours((yield* CurrentUser).id, Duration.toHours(RANGE_DURATIONS[input.range])),
+						yield* callsOver(input.range),
 						byApp,
 						Array.map(app => AppSpend.make({...app, app: app.name, models: byModel(app.calls)}))
 					),
 					range: input.range
 				}
 			}),
-			read_ai_use_view: input => renderMcp(h => useView(h, input.result.apps, input.result.range))
+			read_ai_use_view: Effect.fnUntraced(function* (input) {
+				const calls = yield* callsOver(input.result.range)
+				return yield* renderMcp(h => useView(h, {...input.result, calls}))
+			})
 		})
 	})
 )

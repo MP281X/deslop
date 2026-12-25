@@ -201,7 +201,24 @@ const VIEWS = [
 	{
 		app: 'gateway',
 		args: {range: '30d'},
-		scratch: `INSERT INTO ai_calls (owner, at, app, model, provider, costUsd, costUncertain, tokens, tokensUncertain) VALUES ('github:0', ${hoursAhead(-1)}, 'stash', 'claude-haiku-5-5', 'anthropic', 3.9, 1, 1240000, 0), ('github:0', ${hoursAhead(-30)}, 'stash', 'gemini-4-neon', 'opencode', 0.8, 0, 210000, 0), ('github:0', ${hoursAhead(-9)}, 'trips', 'claude-haiku-5-5', 'anthropic', 0.03, 1, 8000, 0)`,
+		// One app a month long, one that rests between, and a call that named neither its app nor its price.
+		scratch: `INSERT INTO ai_calls (owner, at, app, model, provider, costUsd, costUncertain, tokens, tokensUncertain) VALUES ${[
+			...Array.from({length: 30}, (_, day) => [
+				day,
+				"'stash'",
+				"'claude-haiku-5-5'",
+				day === 9 ? 3.9 : 0.05 + (day % 4) / 20,
+				1
+			]),
+			[0, "'stash'", "'gemini-4-neon'", 0.8, 0],
+			...[0, 3, 17, 18].map(day => [day, "'trips'", "'claude-haiku-5-5'", 0.01, 1]),
+			[2, 'NULL', 'NULL', 0, 1]
+		]
+			.map(
+				([day, app, model, cost, unsure]) =>
+					`('github:0', ${hoursAhead(-24 * day)}, ${app}, ${model}, 'anthropic', ${cost}, ${unsure}, 41000, 0)`
+			)
+			.join(', ')}`,
 		tool: 'read_ai_use'
 	}
 ]
