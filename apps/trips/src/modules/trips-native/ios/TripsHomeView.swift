@@ -262,9 +262,6 @@ private struct LinesPage: View {
         .frame(width: apart ? width : nil)
         .scrollPosition($place, anchor: .top)
         .onScrollTargetVisibilityChange(idType: String.self) { seen = $0 }
-        // Days that join or leave this side do it at once: while they grow, the way to one of them leads nowhere.
-        .transaction(value: apart) { $0.animation = nil }
-        .transaction(value: page.opened?.id) { if apart { $0.animation = nil } }
         // One takes the other's place.
         if apart || beside {
           ZStack {
@@ -290,6 +287,9 @@ private struct LinesPage: View {
           .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
       }
+      // Days that change sides do it at once: while they grow, the way to one of them leads nowhere.
+      .transaction(value: apart) { $0.animation = nil }
+      .transaction(value: page.opened?.id) { if apart { $0.animation = nil } }
       .scrollIndicators(.hidden)
       .scrollBounceBehavior(.always)
       // Clear of what lies over its foot.
@@ -307,10 +307,12 @@ private struct LinesPage: View {
         }
       }
     }
-    .onChange(of: page.opened?.id, initial: true) { before, opened in
-      guard let opened else { return }
+    .onChange(of: page.opened, initial: true) { before, opened in
       // The first place is where it starts, not a way there.
-      Motion.change(moves: answers && before != opened) { place.scrollTo(id: opened, anchor: .top) }
+      let first = before == opened
+      guard let opened, first || before?.id != opened.id else { return }
+      let apart = pose.wide && (before?.open?.bare == true || opened.open?.bare == true)
+      Motion.change(moves: answers && !first && !apart) { place.scrollTo(id: opened.id, anchor: .top) }
     }
     // It may stand open already, out of sight.
     .onChange(of: bookings.sought) { _, sought in

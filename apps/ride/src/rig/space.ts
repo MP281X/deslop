@@ -26,6 +26,11 @@ export function hash(n: number) {
 export function clamp(value: number, low: number, high: number) {
 	return value > low ? Number.min(high, value) : low
 }
+// How long an arrow is. Math.hypot takes far longer and leaves its numbers to be cleaned up.
+export function length(x: number, y: number, z = 0) {
+	const square = x * x + y * y + z * z
+	return Math.sqrt(square)
+}
 export function mix(from: number, to: number, share: number) {
 	return from + (to - from) * share
 }
@@ -50,7 +55,7 @@ export function cross(a: Vector, b: Vector): Vector {
 	return [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]
 }
 export function normal(a: Vector): Vector {
-	const l = Number.max(Math.hypot(a[0], a[1], a[2]), 1e-12)
+	const l = Number.max(length(a[0], a[1], a[2]), 1e-12)
 	return [a[0] / l, a[1] / l, a[2] / l]
 }
 function framed(x: Vector, y: Vector, z: Vector, origin: Vector) {
@@ -153,7 +158,7 @@ export function put(origin: Vector, yaw = 0, pitch = 0, roll = 0): Frame {
 }
 
 // How something is turned, as a quaternion.
-export type Turned = readonly [x: number, y: number, z: number, w: number]
+export type Turned = [x: number, y: number, z: number, w: number]
 
 // How a frame turns, without what it makes larger.
 export function turnedBy(f: Frame) {

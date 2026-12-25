@@ -35,14 +35,15 @@ struct TileGrid: Equatable {
     }
     // Each picture in its own shape, about as many columns as make a tile 150 points wide.
     let wall = shape.walls?.min { abs(width / CGFloat($0.columns) - 150) < abs(width / CGFloat($1.columns) - 150) }
-    let gap: CGFloat = 3
     let columns = CGFloat(wall?.columns ?? 1)
-    let side = max((width - gap * (columns - 1)) / columns, 0)
+    let share = CGFloat(wall?.gap ?? 0)
+    let side = max(width / (columns + (columns - 1) * share), 0)
+    let gap = side * share
     self.gap = gap
     panels = []
     frames = (wall?.boxes ?? []).prefix(tiles).map {
       CGRect(
-        x: CGFloat($0.column) * (side + gap), y: $0.top * side + CGFloat($0.gaps) * gap,
+        x: CGFloat($0.column) * (side + gap), y: $0.top * side,
         width: CGFloat($0.span) * (side + gap) - gap, height: $0.height * side)
     }
   }
@@ -54,6 +55,11 @@ struct TileGrid: Equatable {
     return Place(id: tiles[at].id, at: at, fraction: (y - frames[at].minY) / max(frames[at].height, 1))
   }
 
+  // The same view among other tiles. Pictures in their own shapes stand from the foot up, so each older than a change keeps its distance to there.
+  func held(_ place: Place, to next: [TileContent], in after: TileGrid) -> Place? {
+    after == self ? place.kept(in: next) : after.place(top(place) + after.height - height, in: next)
+  }
+
   func top(_ place: Place) -> CGFloat {
     guard place.at < frames.count else { return 0 }
     return frames[place.at].minY + place.fraction * frames[place.at].height
@@ -62,6 +68,7 @@ struct TileGrid: Equatable {
 
 // A tile's outline: the whole of its frame, or the slanted panel it is. A fold turns one into the other's shape.
 struct TileOutline: Shape, Equatable {
+  let isSlanted: Bool
   typealias Corner = AnimatablePair<CGFloat, CGFloat>
 
   // Clockwise from the top left, as shares of the frame.
@@ -72,6 +79,7 @@ struct TileOutline: Shape, Equatable {
   }
 
   init(_ panel: TileShape.Panel?) {
+    isSlanted = panel != nil
     let points = panel?.corners.map { Corner($0.x, $0.y) } ?? []
     let all = points.count == 4 ? points : [Corner(0, 0), Corner(1, 0), Corner(1, 1), Corner(0, 1)]
     corners = AnimatablePair(AnimatablePair(all[0], all[1]), AnimatablePair(all[2], all[3]))

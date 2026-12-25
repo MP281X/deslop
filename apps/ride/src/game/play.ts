@@ -28,6 +28,7 @@ export class Play {
 	private readonly pulse = new Pulse(devicePixelRatio)
 	private thumb = Option.none<Thumb>()
 	private isResized = true
+	private spared = 0
 	private last = 0
 	private opened = 0
 
@@ -95,8 +96,9 @@ export class Play {
 	// A new size is taken just before the next picture, so nothing flashes.
 	private resize() {
 		this.isResized = false
-		const width = Number.round(innerWidth * this.pulse.scale, 0)
-		const height = Number.round(innerHeight * this.pulse.scale, 0)
+		this.spared = this.pulse.ease.share
+		const width = Number.round(innerWidth * this.pulse.scale(), 0)
+		const height = Number.round(innerHeight * this.pulse.scale(), 0)
 		if (this.page.canvas.width !== width) this.page.canvas.width = width
 		if (this.page.canvas.height !== height) this.page.canvas.height = height
 		this.camera.resize(width, height, innerWidth / innerHeight)
@@ -104,7 +106,7 @@ export class Play {
 
 	// The picture of this moment. Says whether there is one yet.
 	draw(dt: number) {
-		if (this.isResized) this.resize()
+		if (this.isResized || this.spared !== this.pulse.ease.share) this.resize()
 		this.camera.step(this.room.world, dt)
 		this.room.world.show(this.camera.eye, this.camera.origin, dt)
 		return this.easel.draw(this.room.world, this.camera)
@@ -133,9 +135,9 @@ export class Play {
 		const began = performance.now()
 		const people = this.room.world.people.length
 		this.last = now
+		this.camera.spare(this.pulse.ease.share, wall / 1000)
 		this.step(Number.clamp(wall / 1000, {maximum: 0.05, minimum: 0}))
 		Option.map(this.pulse.beat(wall, performance.now() - began, people, Number.round(this.opened, 0)), feeling => {
-			this.isResized = true
 			this.room.feel(feeling)
 		})
 	}

@@ -209,7 +209,7 @@ function firstBand(count: number, slabs: number) {
 
 // The page for so many panels, `slabs` wide. The first is the largest.
 export function panelPage(count: number, slabs: number) {
-	if (count === 0) return {height: 0, panels: [], slabs}
+	if (count === 0 || slabs === 0) return {height: 0, panels: [], slabs}
 	const first = firstBand(count, slabs)
 	const rest = Array.unfold({band: 1, left: count - panelsIn({beside: true, parts: first.cuts})}, state => {
 		if (state.left <= 0) return Option.none()

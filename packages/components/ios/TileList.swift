@@ -69,13 +69,14 @@ struct TileShape: Decodable, Equatable {
 
   struct Wall: Decodable, Equatable {
     let columns: Int
+    // Between two tiles, in column widths as its boxes are.
+    let gap: Double
     let boxes: [Box]
   }
 
-  // In columns across and column widths down, with the gaps over it.
+  // In columns across and column widths down.
   struct Box: Decodable, Equatable {
     let column: Int
-    let gaps: Int
     let height: Double
     let span: Int
     let top: Double
@@ -99,6 +100,8 @@ final class Reading {
   private static var left: TileGrid.Place?
 
   var place: TileGrid.Place?
+  // Data came while the grid moved, and waits until it stands.
+  var late = false
   // How far it is scrolled, and how far it could be.
   var stand = Stand()
   var phase = ScrollPhase.idle
@@ -128,6 +131,8 @@ struct TileListView: ExpoSwiftUI.View {
   @State private var reading = Reading()
   // How far it is scrolled, in steps: only the tiles about there are drawn.
   @State private var step = 0
+  // Where it was last put back to, which the tiles stand from: what a tap moves then moves on the screen, however far the page jumps under it.
+  @State private var base: CGFloat = 0
   @Environment(\.pagePose) private var pose
   @Environment(\.pageReturns) private var returns
   @Environment(\.colorScheme) private var scheme
@@ -141,30 +146,40 @@ struct TileListView: ExpoSwiftUI.View {
     let shape: String
   }
 
-  private func take(_ feed: Feed) {
-    guard let nextShape = try? JSONDecoder().decode(TileShape.self, from: Data(feed.shape.utf8)),
-      let next = try? JSONDecoder().decode([TileContent].self, from: Data(feed.tiles.utf8))
+  private func take() {
+    // Tiles that come or go would move the page under a finger.
+    reading.late = reading.phase != .idle
+    guard !reading.late, let nextShape = try? JSONDecoder().decode(TileShape.self, from: Data(props.shape.utf8)),
+      let next = try? JSONDecoder().decode([TileContent].self, from: Data(props.tiles.utf8))
     else { return }
-    if shape == nil { reading.begin() }
-    reading.place = reading.place?.kept(in: next)
+    // Tiles with no title only stand for those on their way: where they stood says nothing.
+    let begins = tiles.first?.title.isEmpty != false && next.first?.title.isEmpty == false
+    if begins { reading.begin() }
+    let after = grid(of: next, in: nextShape)
+    reading.place = reading.place.flatMap { place in
+      if !begins, nextShape.walls != nil, let grid, let after { grid.held(place, to: next, in: after) } else { place.kept(in: next) }
+    }
     // The others close up where the person deleted one.
-    let deleted = tiles.contains { tile in tile.pending == true && !next.contains { $0.id == tile.id } }
+    let deleted = !begins && tiles.contains { tile in tile.pending == true && !next.contains { $0.id == tile.id } }
     Motion.change(moves: deleted) {
       tiles = next
       shape = nextShape
+      base = after.flatMap { reading.place.map($0.top) } ?? 0
     }
-    if reading.phase == .idle { hold() }
+    hold()
   }
 
   private static let stride: CGFloat = 200
 
-  // From edge to edge, but for the strip beside the page.
+  // From edge to edge but for the strip beside the page, and to the very top where the bar is beside it.
   private var margins: EdgeInsets {
     EdgeInsets(top: 0, leading: pose?.insets.leading ?? 0, bottom: 20, trailing: pose?.insets.trailing ?? 0)
   }
 
-  private var grid: TileGrid? {
-    guard let shape, let pose, !tiles.isEmpty else { return nil }
+  private var grid: TileGrid? { shape.flatMap { grid(of: tiles, in: $0) } }
+
+  private func grid(of tiles: [TileContent], in shape: TileShape) -> TileGrid? {
+    guard let pose, !tiles.isEmpty else { return nil }
     return TileGrid(shape, tiles: tiles.count, width: pose.width - margins.leading - margins.trailing)
   }
 
@@ -172,6 +187,7 @@ struct TileListView: ExpoSwiftUI.View {
   private func hold() {
     guard let grid else { return }
     let top = reading.place.map(grid.top) ?? 0
+    base = top
     step = Int(top / Self.stride)
     if reading.place == nil { position.scrollTo(edge: .top) } else { position.scrollTo(y: top) }
   }
@@ -198,11 +214,11 @@ struct TileListView: ExpoSwiftUI.View {
     ScrollView {
       if let grid {
         ZStack(alignment: .topLeading) {
-          (grid.panels.isEmpty ? Color.clear : Color.black).frame(height: grid.height)
+          (grid.panels.isEmpty ? Color.clear : Color.black).frame(height: grid.height).transaction { $0.animation = nil }
           // Each keeps its place in the page as it goes on and off screen, and as a fold moves it.
           ForEach(drawn(grid)) { item in
-            view(item).frame(width: item.frame.width, height: item.frame.height)
-              .offset(x: item.frame.minX, y: item.frame.minY)
+            view(item)
+              .modifier(TileStand(frame: item.frame.offsetBy(dx: 0, dy: -base), base: base))
               .accessibilitySortPriority(-Double(item.at))
           }
         }
@@ -214,12 +230,13 @@ struct TileListView: ExpoSwiftUI.View {
       }
     }
     .contentMargins(.all, margins, for: .scrollContent)
-    .ignoresSafeArea(.container, edges: .horizontal)
+    .ignoresSafeArea(.container, edges: pose?.across == false ? [.horizontal, .top] : .horizontal)
     // Among hundreds of numbers its handle finds one quickly.
     .scrollIndicators(shape?.pages == nil ? .hidden : .automatic)
     .scrollPosition($position)
     .onScrollPhaseChange { before, phase in
       reading.phase = phase
+      defer { if phase == .idle, reading.late { take() } }
       // Something else than a finger moved it, such as a tap on the clock. One too short to reach its place still has it.
       guard before == .animating, phase == .idle, let grid else { return }
       let kept = min(reading.place.map(grid.top) ?? 0, max(reading.stand.end, 0))
@@ -238,6 +255,7 @@ struct TileListView: ExpoSwiftUI.View {
       if reading.held { return }
       reading.phase = .idle
       hold()
+      if reading.late { take() }
     }
     .onChange(of: returns) {
       reading.place = nil
@@ -247,11 +265,16 @@ struct TileListView: ExpoSwiftUI.View {
       DispatchQueue.main.async { withAnimation(Motion.still ? nil : .default) { position.scrollTo(edge: .top) } }
     }
     .environment(\.itemLost, ItemLost { [props] in props.onLost(["id": $0, "picture": $1]) })
-    .onChange(of: Feed(tiles: props.tiles, shape: props.shape), initial: true) { take($1) }
+    .onChange(of: Feed(tiles: props.tiles, shape: props.shape), initial: true) { take() }
   }
 
   private func view(_ item: Drawn) -> some View {
-    TileView(tile: item.tile, accent: accent, outline: TileOutline(item.panel), mark: item.panel.map { CGPoint(x: $0.mark.x * item.frame.width, y: $0.mark.y * item.frame.height) }, send: send)
+    // The first stands in the round corner of the screen.
+    let inset: CGFloat = item.at == 0 ? 16 : 8
+    let mark = item.panel.map {
+      CGPoint(x: max($0.mark.x * item.frame.width, item.at == 0 ? inset : 0), y: max($0.mark.y * item.frame.height, item.at == 0 ? inset : 0))
+    }
+    return TileView(tile: item.tile, accent: accent, outline: TileOutline(item.panel), mark: mark ?? CGPoint(x: inset, y: inset), send: send)
       .equatable().environment(\.itemId, item.id)
   }
 
@@ -259,6 +282,23 @@ struct TileListView: ExpoSwiftUI.View {
 
   private var send: TileSend {
     TileSend(open: { [props] in props.onOpen(["selection": [$0]]) }, act: { [props] in props.onAct(["act": $0]) })
+  }
+}
+
+// Puts a tile at its place, and moves it there from where it stood on the screen.
+private struct TileStand: ViewModifier, Animatable {
+  var frame: CGRect
+  let base: CGFloat
+
+  var animatableData: CGRect.AnimatableData {
+    get { frame.animatableData }
+    set { frame.animatableData = newValue }
+  }
+
+  func body(content: Content) -> some View {
+    content.frame(width: frame.width, height: frame.height)
+      .offset(x: frame.minX, y: base + frame.minY)
+      .transaction { $0.animation = nil }
   }
 }
 
@@ -290,8 +330,8 @@ private struct TileView: View, Equatable {
   let tile: TileContent
   let accent: Color
   let outline: TileOutline
-  // Where its value stands from the right and the top of a slanted one.
-  let mark: CGPoint?
+  // Where what stands in its top corner is, from the side and the top.
+  let mark: CGPoint
   let send: TileSend
 
   var body: some View {
@@ -300,8 +340,7 @@ private struct TileView: View, Equatable {
       .contentShape([.interaction, .accessibility, .contextMenuPreview], outline)
       .contextMenu { ActButtons(acts: tile.acts ?? [], send: send.act) }
       .accessibilityLabel(tile.label ?? tile.title)
-      // One with no title stands for a picture on its way.
-      .disabled(tile.pending == true || tile.title.isEmpty)
+      .disabled(tile.pending == true)
       .accessibilityHidden(tile.title.isEmpty && tile.label == nil)
       .modifier(TileSource(id: tile.id))
   }
@@ -323,7 +362,7 @@ private struct PictureFace: View {
   let content: TileContent
   let tint: Color
   let outline: TileOutline
-  let mark: CGPoint?
+  let mark: CGPoint
 
   // What stands on a picture brings its own ground, as the picture may be of any colour.
   private static let ground = Color(uiColor: .systemBackground).opacity(0.92)
@@ -339,21 +378,19 @@ private struct PictureFace: View {
     picture
       .frame(maxWidth: .infinity, maxHeight: .infinity)
       .background(Color(uiColor: .secondarySystemGroupedBackground))
-      .overlay(alignment: mark == nil ? .topLeading : .topTrailing) {
+      .overlay(alignment: outline.isSlanted ? .topTrailing : .topLeading) {
         if let value = content.value {
           HStack(spacing: 4) {
             if let symbol = content.symbol { Image(systemName: symbol) }
             Text(value).monospacedDigit().lineLimit(1).minimumScaleFactor(0.5)
           }
-          .font(mark == nil ? .caption.weight(.semibold) : .subheadline.weight(.bold))
+          .font(outline.isSlanted ? .subheadline.weight(.bold) : .caption.weight(.semibold))
           // Past this size a symbol and three digits no longer fit a tile.
           .dynamicTypeSize(...DynamicTypeSize.accessibility2)
           .padding(.horizontal, 7).padding(.vertical, 2)
           .foregroundStyle(badge.ink)
-          .background(badge.ground, in: .rect(cornerRadius: mark == nil ? 100 : 0))
-          .padding(.top, mark?.y ?? 8).padding(.trailing, mark?.x ?? 8)
-          // A narrow panel leaves its number all the room up to its left side.
-          .padding(.leading, mark == nil ? 8 : 0)
+          .background(badge.ground, in: .rect(cornerRadius: outline.isSlanted ? 0 : 100))
+          .padding(.top, mark.y).padding(outline.isSlanted ? .trailing : .leading, mark.x)
         }
       }
       .overlay {
@@ -373,7 +410,7 @@ private struct PictureFace: View {
         words
       } else {
         // Plain while its picture is on its way, so only one without a picture says its title.
-        MarkPicture(mark: mark, fill: true, upright: self.mark != nil, strength: faded ? 0.3 : 1) { if $0 { words } }
+        MarkPicture(mark: mark, fill: true, upright: outline.isSlanted, strength: faded ? 0.3 : 1) { if $0 { words } }
       }
     } else {
       words
@@ -396,7 +433,7 @@ private struct PictureFace: View {
     .multilineTextAlignment(.center)
     .padding(10)
     // Under what stands in the corner.
-    .padding(.top, content.value == nil ? 0 : 20 + (self.mark?.y ?? 0) / 2)
+    .padding(.top, content.value == nil ? 0 : 20 + (outline.isSlanted ? self.mark.y / 2 : 0))
     .frame(maxWidth: .infinity, maxHeight: .infinity)
   }
 }

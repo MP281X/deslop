@@ -25,7 +25,7 @@ import {holdPlace, observeByFrame, scrollerOf, standingOf, watch} from './layout
 import type {Standing} from './layout.ts'
 import {RowLink} from './menu.ts'
 
-import {masonry, masonryFoot} from '#src/shared/masonry.ts'
+import {MASONRY_GAP, masonry, masonryFoot} from '#src/shared/masonry.ts'
 import type {Press, TileBadgeOptions} from '#src/shared/model.ts'
 import {panelPage} from '#src/shared/panels.ts'
 
@@ -92,6 +92,10 @@ export function tileToward(key: string, at: number, tiles: readonly Edges[]) {
 		}),
 		Option.map(Struct.get('index'))
 	)
+}
+
+function footOf(foot: Option.Option<string>) {
+	return pipe(foot, Option.flatMap(Number.parse), Option.getOrElse(Function.constant(0)))
 }
 
 function tileAt(tile: HTMLElement) {
@@ -224,7 +228,7 @@ const TilesInput = Mount.makeStream('DeslopTilesInput', {args: {}}, (node: HTMLE
 	}
 	return watch<Drawn>(out => {
 		// Tiles at their top stay there when the large one comes or goes, or new ones arrive: the list itself would follow the tile that was first, out of view. Its own scroll is heard only later, so this still tells where they stood.
-		const atTop = MutableRef.make(scrollerOf(node).scrollTop <= 0)
+		const stood = MutableRef.make(scrollerOf(node).scrollTop)
 		const columns = MutableRef.make(0)
 		// Four times as many tiles as stand there now, so all of them are there a few frames after the first screens.
 		function draw() {
@@ -235,7 +239,7 @@ const TilesInput = Mount.makeStream('DeslopTilesInput', {args: {}}, (node: HTMLE
 		}
 		function scrolled(event: Event) {
 			if (!(event.target instanceof Node) || !event.target.contains(node)) return
-			MutableRef.set(atTop, scrollerOf(node).scrollTop <= 0)
+			MutableRef.set(stood, scrollerOf(node).scrollTop)
 			remember({moved: false})
 		}
 		function settle() {
@@ -244,11 +248,23 @@ const TilesInput = Mount.makeStream('DeslopTilesInput', {args: {}}, (node: HTMLE
 			stopAtOne(links)
 			if (MutableRef.get(columns) > 0 && `${links.length}` !== node.dataset['count']) draw()
 		}
-		const changed = new MutationObserver(() => {
-			if (MutableRef.get(atTop)) scrollerOf(node).scrollTop = 0
+		const changed = new MutationObserver(changes => {
+			const from = MutableRef.get(stood)
+			const foot = footOf(Option.fromUndefinedOr(node.dataset['foot']))
+			if (from <= 0) {
+				scrollerOf(node).scrollTop = 0
+			} else if (foot > 0 && !holding() && node.clientWidth === MutableRef.get(drawnAt)) {
+				// Tiles that stand from the foot up keep their distance to there.
+				const grown = Array.map(changes, change =>
+					change.attributeName === 'data-foot' ? foot - footOf(Option.fromNullOr(change.oldValue)) : 0
+				)
+				// From where it stood, as the browser has already cut it to a shorter page.
+				scrollerOf(node).scrollTop = from + (Number.sumAll(grown) * node.offsetHeight) / foot
+				MutableRef.set(stood, scrollerOf(node).scrollTop)
+			}
 			settle()
 		})
-		changed.observe(node, {attributeFilter: ['data-count']})
+		changed.observe(node, {attributeFilter: ['data-count', 'data-foot'], attributeOldValue: true})
 		function focusIn(event: FocusEvent) {
 			// Focus that left stays where it went, also once that is gone.
 			if (!(event.target instanceof HTMLElement && node.contains(event.target))) {
@@ -319,7 +335,7 @@ const TileColumns = Html.component({
 	model: Schema.Struct({columns: Schema.Int, tiles: Schema.Int}),
 	name: 'DeslopTiles'
 }).make({
-	init: () => ({columns: 1, tiles: 0}),
+	init: () => ({columns: 0, tiles: 0}),
 	parts: (p, drawn) => ({drawn, root: p.part(['div'], el => el.onMount(TilesInput({})))}),
 	update: ($, drawn) => $.set(drawn)
 })
@@ -366,6 +382,8 @@ function drawTile<M>(h: Html.H<M>, tile: TileOptions<M>, place: {readonly id: st
 
 // Where each tile stands in so many columns, by the styles that place it, and the class that reads them.
 export type TileLayout = (columns: number) => {
+	// How far down the page goes where its tiles stand from there up, in column widths; else 0.
+	readonly foot: number
 	readonly name: string
 	readonly page: Readonly<Record<string, string>>
 	readonly tiles: readonly Readonly<Record<string, string>>[]
@@ -377,11 +395,11 @@ export function masonryLayout(shapes: readonly Option.Option<number>[]): TileLay
 		const boxes = masonry(shapes, columns)
 		const foot = masonryFoot(boxes)
 		return {
+			foot,
 			name: 'ui-masonry',
-			page: {'--columns': `${columns}`, '--gaps': `${foot.gaps}`, '--top': `${foot.top}`},
+			page: {'--columns': `${columns}`, '--foot': `${foot}`, '--gap': `${MASONRY_GAP}`},
 			tiles: Array.map(boxes, box => ({
 				'--column': `${box.column}`,
-				'--gaps': `${box.gaps}`,
 				'--height': `${box.height}`,
 				'--span': `${box.span}`,
 				'--top': `${box.top}`
@@ -395,6 +413,7 @@ export function panelLayout(count: number): TileLayout {
 	return columns => {
 		const page = panelPage(count, columns)
 		return {
+			foot: 0,
 			name: 'ui-panels',
 			page: {'--height': `${page.height}`},
 			tiles: Array.map(page.panels, panel => ({
@@ -418,6 +437,7 @@ export function panelLayout(count: number): TileLayout {
 function pageOf<M>(h: Html.H<M>, drawn: Drawn, layout: TileLayout) {
 	const page = layout(drawn.columns)
 	return {
+		foot: page.foot,
 		grid: h.div.class(page.name).attr('data-tiles', '').style(page.page),
 		tiles: pipe(
 			page.tiles,
@@ -447,7 +467,12 @@ export function Tiles<M, A extends {readonly id: string}>(
 			return tiles
 				.root(h.div)
 				.class('ui-tiles')
-				.attrs({'aria-label': options.label, 'data-count': `${options.rows.length}`, role: 'list'})
+				.attrs({
+					'aria-label': options.label,
+					'data-count': `${options.rows.length}`,
+					'data-foot': `${page.foot}`,
+					role: 'list'
+				})
 				.children(
 					page.grid.children(
 						Array.zipWith(options.rows, page.tiles, (row, tile) =>

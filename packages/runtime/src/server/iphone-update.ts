@@ -14,7 +14,8 @@ const First = Schema.fromJsonString(Schema.Struct({at: Schema.String, hash: Sche
 
 // A phone keeps the newest version it knows, so an update is dated by when this server first had it: a server's own release sends nothing again, and a change taken back is newer than the change.
 // It counts as a day newer, because Xcode dates the version inside an app by its build, which may end after a later change reached this server.
-export const firstServed = Effect.fn('IphoneUpdate.firstServed')(function* (file: string, hash: string) {
+// oxlint-disable-next-line @deslop/lint/service-method-span -- It runs once as the server starts, where a span would be a trace of its own.
+export const firstServed = Effect.fnUntraced(function* (file: string, hash: string) {
 	const fs = yield* FileSystem.FileSystem
 	const known = Option.filter(
 		yield* Effect.option(Effect.flatMap(fs.readFileString(file), Schema.decodeEffect(First))),

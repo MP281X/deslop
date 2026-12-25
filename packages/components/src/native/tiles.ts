@@ -4,7 +4,7 @@ import {packageView} from './swift-ui.ts'
 
 import {appIcons} from '#src/shared/icons.ts'
 import {brandMarks} from '#src/shared/marks.ts'
-import {masonry} from '#src/shared/masonry.ts'
+import {MASONRY_GAP, masonry} from '#src/shared/masonry.ts'
 import type {Press, SFSymbol, ToolbarOptions} from '#src/shared/model.ts'
 import {panelPage} from '#src/shared/panels.ts'
 import {Hour, Tile, TileMark, TileRemoval} from '#src/shared/wall.ts'
@@ -112,12 +112,17 @@ export function pagesOf(count: number) {
 
 // In as many columns as the Duo may fit: folded, open upright and open lying.
 export function wallsOf(shapes: readonly Option.Option<number>[]) {
-	return Array.map([3, 4, 5, 6], columns => ({boxes: masonry(shapes, columns), columns}))
+	return Array.map([3, 4, 5, 6], columns => ({boxes: masonry(shapes, columns), columns, gap: MASONRY_GAP}))
 }
 
 // What a wall or a page holds while its pictures are on their way.
 export function tileBones(count: number) {
-	return Array.makeBy(count, index => ({id: `${index}`, label: index === 0 ? 'Loading' : undefined, title: ''}))
+	return Array.makeBy(count, index => ({
+		id: `${index}`,
+		label: index === 0 ? 'Loading' : undefined,
+		pending: true,
+		title: ''
+	}))
 }
 
 const tileListView = packageView<{readonly accent: string; readonly shape: string; readonly tiles: string}>(

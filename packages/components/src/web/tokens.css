@@ -36,10 +36,7 @@
 	--warning-text: light-dark(color-mix(in srgb, var(--warning), var(--ink) 35%), var(--warning));
 	--error-text: light-dark(color-mix(in srgb, var(--error), var(--ink) 35%), var(--error));
 
-	/* The dark square an app's icon stands on in a card in a chat, in both appearances; what is drawn on it is in the paper's white. */
-	--app-icon: oklch(0.16 0 0);
-
-	/* Geist Mono for everything on a page; a card in a chat takes Geist for its words, as the chat around it does. 14 px rows, 13 px body, 12 px meta and controls, 11 px axes and keys. */
+	/* Geist Mono for everything on a page; a card in a chat takes the chat's own type. 14 px rows, 13 px body, 12 px meta and controls, 11 px axes and keys. */
 	--font: var(--mono);
 	--mono: 'Geist Mono Variable', ui-monospace, monospace;
 

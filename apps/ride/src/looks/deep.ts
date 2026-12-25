@@ -175,9 +175,13 @@ float thread(float v) {
 	vec2 o = drift(g.p / 32.0);
 	float r = laid(g.p).x - 0.5, k = -g.l.z * 1.5 + r * 0.6, low = crisp(-0.42, k), x = min(crisp(-0.80, k) + low + crisp(-0.05, k) + crisp(0.38, k) + crisp(0.85, k), 4.999);
 	int i = int(x);
-	vec3 c = mix(here(g.o, i, GROUND[i]), here(g.o, i + 1, GROUND[i + 1]), fract(x));
-	c = mix(c, streak(k), runs(g.p, k, g.d) * 0.8 * (1.0 - low));
-	c = mix(c, tone[g.o + 10].rgb * mix(vec3(0.30, 0.50, 0.62), vec3(0.80, 0.95, 0.92), crisp(-0.3, g.l.x + r)), crisp(0.5, g.rock + r * 0.5)) * strata(g, r + 0.5);
+	// Most dots lie within one colour, without a stroke and not on rock.
+	float run = runs(g.p, k, g.d), sunny = crisp(-0.3, g.l.x + r), bare = crisp(0.5, g.rock + r * 0.5);
+	vec3 c = here(g.o, i, GROUND[i]);
+	if (fract(x) > 0.0) c = mix(c, here(g.o, i + 1, GROUND[i + 1]), fract(x));
+	if (run > 0.0) c = mix(c, streak(k), run * 0.8 * (1.0 - low));
+	if (bare > 0.0) c = mix(c, tone[g.o + 10].rgb * mix(vec3(0.30, 0.50, 0.62), vec3(0.80, 0.95, 0.92), sunny), bare);
+	c *= strata(g, r + 0.5);
 	c = sunk(g, c, vec3(0.95, 0.90, 0.66), r + 0.5);
 	// The light on a crest is stronger than the water before it, so every hill keeps its line.
 	float wet = smoothstep(0.0, 1.0, g.vein.z - g.w.y), threads = mix(thread(texture(tile, g.p / 32.0 + o).r), thread(texture(tile, g.p / 128.0 + o * 0.25).r), smoothstep(45.0, 90.0, g.d)) * mix(0.15, 1.0, smoothstep(-0.6, 0.4, k)) * (1.0 - 0.6 * wet), line = (1.0 - smoothstep(0.06, 0.34, dot(facing(g.l), normalize(eye.xyz - g.w)) + r * 0.4)) * smoothstep(25.0, 95.0, g.d) * 0.5 * (1.0 - wet);

@@ -1,13 +1,23 @@
-import {Config, Context, DateTime, Duration, Effect, Layer, Option, Redacted, pipe} from 'effect'
+import {Config, Context, DateTime, Duration, Effect, Function, Layer, Option, Predicate, Redacted, pipe} from 'effect'
 
-import {HttpClient, HttpClientRequest} from 'effect/http'
+import {HttpClient, HttpClientError, HttpClientRequest} from 'effect/http'
 
 import {fetchDecoded, okJson} from '@deslop/runtime/shared/fetch'
 import {withOutcome} from '@deslop/runtime/shared/spans'
 
 import {FaFlights} from './contract.ts'
 
+import {RidesError} from '#rides/contract.ts'
 import {HORIZON} from '#rides/shared.ts'
+
+// Why an operator's answer could not be read, without its address or its words, which name the ride.
+export function asLookupError<A, E extends {readonly _tag: string}, R>(self: Effect.Effect<A, E, R>) {
+	return Effect.mapError(self, error => {
+		const cause = HttpClientError.isHttpClientError(error) ? error.reason : error
+		const reason = Predicate.isTagged(cause, 'StatusCodeError') ? cause.response.status : cause._tag
+		return RidesError.make({message: `The operator’s answer could not be read: ${reason}`})
+	})
+}
 
 export class FlightAware extends Context.Service<FlightAware>()('@deslop/trips/tracking/flightaware', {
 	make: Effect.gen(function* () {
@@ -41,8 +51,12 @@ export class FlightAware extends Context.Service<FlightAware>()('@deslop/trips/t
 							),
 							okJson(FaFlights),
 							'20 seconds'
-						)
-					).pipe(Effect.provideService(HttpClient.TracerPropagationEnabled, false), Effect.provideContext(client))
+						).pipe(asLookupError)
+					).pipe(
+						// The address names the flight and its day.
+						Effect.provideService(HttpClient.TracerDisabledWhen, Function.constTrue),
+						Effect.provideContext(client)
+					)
 				})
 			)
 		}

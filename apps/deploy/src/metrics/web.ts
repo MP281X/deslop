@@ -1,20 +1,17 @@
-import {Array, Function, Option, Predicate, String, Struct, pipe} from 'effect'
+import {Array, Function, Number, Option, Predicate, String, Struct, pipe} from 'effect'
 
 import {noneFor, percentOf, windowOf} from '@deslop/components/format'
-import {Tile, Timeline} from '@deslop/components/wall'
+import {Tile, Timeline, Wall} from '@deslop/components/wall'
 import type {Chart} from '@deslop/components/wall'
-import {AnswerLead, AnswerRows} from '@deslop/components/web/answer'
-import {Empty} from '@deslop/components/web/feedback'
+import {AnswerCard, AnswerRows, Told} from '@deslop/components/web/answer'
 import type {WebHost} from '@deslop/components/web/page'
 import {Graph} from '@deslop/components/web/row'
 import {Mark} from '@deslop/components/web/status'
-import {TONES, TileIcon} from '@deslop/components/web/wall'
+import {LINE_MARKS, TONES, TileCardBody, TileIcon, appIcon, standing} from '@deslop/components/web/wall'
 
 import {AppResourceUsage} from './contract.ts'
 import type {ResourceSort, ResourceSummary} from './contract.ts'
 import {bytesLabel} from './shared.ts'
-
-import {appsView} from '#health/web.ts'
 
 // The chart of a tile that shows each measure.
 const CHARTS = {cpu: 'CPU', memory: 'Memory'} as const satisfies Record<ResourceSort, string>
@@ -30,44 +27,41 @@ function chartsOf(tile: Tile, sort: ResourceSort) {
 	)
 }
 
-// An app's average over the window in the measure asked for, its line beside it, and under its name what is wrong with it.
-function rowOf(h: WebHost, sort: ResourceSort, app: AppResourceUsage, tile: Option.Option<Tile>) {
-	const troubled = Option.filter(tile, found => found.health !== 'fine')
-	return {
-		end: Option.getOrElse(
-			sort === 'cpu' ? Option.map(app.cpu, percentOf) : Option.some(bytesLabel(app.mib * 1024 ** 2)),
-			Function.constant('–')
-		),
-		graph: pipe(
-			tile,
-			Option.flatMap(found => Array.head(chartsOf(found, sort))),
-			Option.map(chart =>
-				Graph(
-					h,
-					Array.map(chart.steps, step => ({reach: Option.map(step, share => share / 100)}))
-				)
-			),
-			Option.getOrUndefined
-		),
-		lead: Option.match(tile, {
-			onNone: () => Mark(h, {symbol: 'server.rack'}),
-			onSome: found => TileIcon(h, Tile.face(found))
-		}),
-		line: Option.getOrUndefined(Option.map(troubled, found => `${found.figure} ${found.words}`)),
-		lineTone: Option.getOrUndefined(Option.map(troubled, found => TONES[found.health])),
-		title: Option.match(tile, {onNone: () => app.name, onSome: Struct.get('name')})
-	}
+function measureEnd(sort: ResourceSort, app: AppResourceUsage) {
+	return Option.getOrElse(
+		sort === 'cpu' ? Option.map(app.cpu, percentOf) : Option.some(bytesLabel(app.mib * 1024 ** 2)),
+		Function.constant('–')
+	)
+}
+
+function rowMark(h: WebHost, tile: Option.Option<Tile>) {
+	return Option.match(tile, {
+		onNone: () => Mark(h, {symbol: 'server.rack'}),
+		onSome: found => TileIcon(h, Tile.face(found))
+	})
+}
+
+function rowTitle(app: AppResourceUsage, tile: Option.Option<Tile>) {
+	return Option.match(tile, {onNone: () => app.name, onSome: Struct.get('name')})
+}
+
+// The worst app's name, and how many more are in trouble.
+function namedOf(tile: Tile, more: number) {
+	return more > 0 ? `${tile.name} +${more}` : tile.name
+}
+
+// How much of the machine was used over the window, on average.
+function shareOf(answer: ResourceSummary) {
+	const [mean, words] =
+		answer.sort === 'cpu' ? ([answer.cpuPct.mean, 'CPU'] as const) : ([answer.memoryPct.mean, 'memory'] as const)
+	return {figure: Option.match(mean, {onNone: Function.constant('–'), onSome: percentOf}), words}
 }
 
 // The machine over the window in the measure asked for alone; what is wrong with it stays its headline.
 function machineOver(tile: Tile, answer: ResourceSummary) {
-	const [mean, words] =
-		answer.sort === 'cpu' ? ([answer.cpuPct.mean, 'CPU'] as const) : ([answer.memoryPct.mean, 'memory'] as const)
 	return Tile.make(
 		Struct.assign(tile, {
-			...(tile.health === 'fine'
-				? {figure: Option.match(mean, {onNone: Function.constant('–'), onSome: percentOf}), words}
-				: Struct.pick(tile, ['figure', 'words'])),
+			...(tile.health === 'fine' ? shareOf(answer) : Struct.pick(tile, ['figure', 'words'])),
 			timeline: Option.map(tile.timeline, timeline =>
 				Timeline.make(Struct.assign(timeline, {charts: chartsOf(tile, answer.sort)}))
 			)
@@ -75,7 +69,7 @@ function machineOver(tile: Tile, answer: ResourceSummary) {
 	)
 }
 
-// What read_resource_history answered: the one app asked for as the page opens it, or the apps found, the heaviest first, under the machine when no app was asked for.
+// What read_resource_history answered: one grey line with the machine's share or what the app asked for used, and in colour what is wrong; a tap opens the chart and ranked list.
 export function resourcesAnswer(
 	h: WebHost,
 	answer: ResourceSummary,
@@ -107,31 +101,71 @@ export function resourcesAnswer(
 	// Two apps can share a name.
 	const rows = AnswerRows(
 		h,
-		Array.map(found, (row, at) => ({...rowOf(h, answer.sort, row.app, row.tile), key: `${at}`}))
+		Array.map(found, (row, at) => {
+			const troubled = Option.filter(row.tile, tile => tile.health !== 'fine')
+			return {
+				end: measureEnd(answer.sort, row.app),
+				graph: pipe(
+					row.tile,
+					Option.flatMap(tile => Array.head(chartsOf(tile, answer.sort))),
+					Option.map(chart =>
+						Graph(
+							h,
+							Array.map(chart.steps, step => ({reach: Option.map(step, Number.multiply(0.01))}))
+						)
+					),
+					Option.getOrUndefined
+				),
+				key: `${at}`,
+				lead: rowMark(h, row.tile),
+				line: Option.getOrUndefined(Option.map(troubled, tile => standing(tile))),
+				lineTone: Option.getOrUndefined(Option.map(troubled, tile => TONES[tile.health])),
+				title: rowTitle(row.app, row.tile)
+			}
+		})
 	)
-	return Option.match(answer.app, {
-		onNone: () => [
-			...Array.flatMap(Option.toArray(tiles.machine), tile => appsView(h, [machineOver(tile, answer)], {alone: true})),
-			rows
-		],
-		onSome: name => {
-			const [first, ...others] = found
-			if (Predicate.isUndefined(first)) return Empty(h, {title: noneFor('apps', name)})
-			return pipe(
-				first.tile,
-				Option.filter(() => Array.isReadonlyArrayEmpty(others)),
-				Option.match({
-					onNone: () => [
-						AnswerLead(h, {
-							named: true,
-							note: {text: `${windowOf(answer.minutes)} average`, tone: Option.none()},
-							value: {text: CHARTS[answer.sort], tone: Option.none()}
-						}),
-						rows
-					],
-					onSome: tile => appsView(h, [tile], {alone: true})
-				})
-			)
-		}
+	const [first, ...others] = found
+	const heaviest = Predicate.isUndefined(first)
+		? undefined
+		: `${rowTitle(first.app, first.tile)} ${measureEnd(answer.sort, first.app)}`
+	// The app in the worst state, said on the line with how many more there are.
+	const known = Array.getSomes(Array.map(found, Struct.get('tile')))
+	const lead = Wall.lead(Wall.make({tiles: known}))
+	const more = Number.decrement(Array.countBy(known, tile => tile.health !== 'fine'))
+	const ill = Option.filter(tiles.machine, tile => tile.health !== 'fine')
+	const over = windowOf(answer.minutes)
+	const asks = Option.getOrUndefined(answer.app)
+	if (Predicate.isUndefined(asks)) {
+		const machine = Option.map(tiles.machine, tile => machineOver(tile, answer))
+		const share = shareOf(answer)
+		return AnswerCard(h, {
+			body: [...Array.map(Option.toArray(machine), tile => TileCardBody(h, tile, {app: 'deploy', held: []})), rows],
+			detail: Option.match(lead, {
+				onNone: () => heaviest,
+				onSome: tile =>
+					Told(h, {text: `${namedOf(tile, more)} ${standing(tile)}`, tone: Option.fromUndefinedOr(TONES[tile.health])})
+			}),
+			headline: Option.match(ill, {
+				onNone: () => `${share.figure} ${share.words} over ${over}`,
+				onSome: tile => `${tile.name} ${standing(tile)}`
+			}),
+			marks: [Mark(h, appIcon('deploy'))],
+			tone: Option.getOrUndefined(Option.map(ill, tile => TONES[tile.health]))
+		})
+	}
+	if (Predicate.isUndefined(first) || Predicate.isUndefined(heaviest)) {
+		return AnswerCard(h, {headline: noneFor('apps', asks), marks: [Mark(h, appIcon('deploy'))]})
+	}
+	const alone = Option.filter(first.tile, () => Array.isReadonlyArrayEmpty(others))
+	return AnswerCard(h, {
+		body: Option.match(alone, {onNone: () => rows, onSome: tile => TileCardBody(h, tile, {app: 'deploy', held: []})}),
+		detail: Option.match(lead, {onNone: () => `${over} average`, onSome: standing}),
+		headline: Option.match(lead, {onNone: () => heaviest, onSome: tile => namedOf(tile, more)}),
+		marks: pipe(
+			found,
+			Array.take(LINE_MARKS),
+			Array.map(row => rowMark(h, row.tile))
+		),
+		tone: Option.getOrUndefined(Option.map(lead, tile => TONES[tile.health]))
 	})
 }
