@@ -11,6 +11,7 @@ import icon from './icon.svg'
 import {chapterNotifications} from '#chapters/notifications.ts'
 import {Chapters} from '#chapters/server.ts'
 import {opmWidget} from '#chapters/widget.ts'
+import {covers} from '#library/server.ts'
 import {scans} from '#reader/server.ts'
 
 const handlers = RpcContracts.toLayer(
@@ -41,6 +42,7 @@ runApp({
 	icon,
 	routes: layerRpc({group: RpcContracts, handlers}).pipe(
 		Layer.merge(scans),
+		Layer.merge(covers),
 		Layer.merge(widget),
 		Layer.merge(chapterNotifications),
 		Layer.provide(Layer.provideMerge(Chapters.layer, Chapters.migrations))
