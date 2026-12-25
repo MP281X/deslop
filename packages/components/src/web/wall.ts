@@ -137,29 +137,25 @@ function squareBox<M>(h: Html.H<M>, tile: Tile, week: {readonly cells: string; r
 				h.span.children(tile.name),
 				h.span.attr('data-tone', TONES[tile.health]).children(tile.health === 'fine' ? tile.figure : standing(tile))
 			),
-		h.span
-			.class('ui-squares-week')
-			.style({'--days': `${week.days}`})
+		h
+			.el('svg')
+			.attrs({
+				'aria-hidden': 'true',
+				class: 'ui-squares-week',
+				preserveAspectRatio: 'xMidYMax slice',
+				viewBox: `0 ${36 * (WEEK_DAYS - week.days)} 191 ${36 * week.days - 5}`
+			})
 			.children(
-				h
-					.el('svg')
-					.attrs({
-						'aria-hidden': 'true',
-						preserveAspectRatio: 'xMidYMax slice',
-						viewBox: `0 ${36 * (WEEK_DAYS - week.days)} 191 ${36 * week.days - 5}`
-					})
-					.children(
-						...Array.map(outlines, found =>
-							h
-								.el('path')
-								.key(found[0])
-								.attrs({
-									d: pipe(found[1], Array.map(Struct.get('outline')), Array.join('')),
-									'data-tone': found[0] === FAILED ? 'error' : undefined,
-									opacity: found[0] === FAILED ? undefined : `${squareOpacity(found[0])}`
-								})
-						)
-					)
+				...Array.map(outlines, found =>
+					h
+						.el('path')
+						.key(found[0])
+						.attrs({
+							d: pipe(found[1], Array.map(Struct.get('outline')), Array.join('')),
+							'data-tone': found[0] === FAILED ? 'error' : undefined,
+							opacity: found[0] === FAILED ? undefined : `${squareOpacity(found[0])}`
+						})
+				)
 			)
 	]
 }
@@ -239,7 +235,7 @@ function links<M>(
 				'data-row-link': '',
 				'data-shown': !options.chosen && Option.contains(options.shown, tile) ? '' : undefined
 			})
-			.style(ink(tileColor(tile, options.app)))
+			.style({...ink(tileColor(tile, options.app)), '--days': `${days}`, '--tiles': `${tiles.length}`})
 			.children(
 				...Option.match(cells, {
 					onNone: () => tileRow(h, tile),
@@ -587,19 +583,20 @@ function WallBones<M>(
 	h: Html.H<M>,
 	options: {readonly app: string; readonly opening: boolean; readonly tiles: number | readonly string[]}
 ) {
+	const tiles = options.tiles
 	return h.div
 		.key('wall')
 		.class('ui-split')
 		.attrs({'aria-label': 'Loading', 'data-opening': options.opening ? '' : undefined, role: 'status'})
 		.children(
 			h.div.class('ui-split-list ui-rows').children(
-				...(Predicate.isNumber(options.tiles)
-					? Array.makeBy(options.tiles, at => h.div.key(`${at}`).class('ui-row'))
-					: Array.map(Wall.waiting(options.tiles).tiles, tile =>
+				...(Predicate.isNumber(tiles)
+					? Array.makeBy(tiles, at => h.div.key(`${at}`).class('ui-row'))
+					: Array.map(Wall.waiting(tiles).tiles, tile =>
 							h.div
 								.key(tile.id)
 								.class('ui-row')
-								.style(ink(tileColor(tile, options.app)))
+								.style({...ink(tileColor(tile, options.app)), '--days': `${WEEK_DAYS}`, '--tiles': `${tiles.length}`})
 								.children(...squareBox(h, tile, {cells: QUIET_WEEK, days: WEEK_DAYS}))
 						))
 			)
