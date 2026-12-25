@@ -13,7 +13,7 @@ import type {OpmScreen} from '#app.ts'
 import {CHAPTERS, FILTERS, NO_CHAPTERS, newIn} from './screen.ts'
 import type {ChapterRow} from './screen.ts'
 
-const FILTER_SYMBOLS = {chapters: 'books.vertical.fill', manga: 'book.closed.fill', webcomic: 'scroll.fill'} as const
+const FILTER_SYMBOLS = {chapters: 'books.vertical', manga: 'book.closed', webcomic: 'scroll'} as const
 
 // A cover, dimmed once read and its number in the app's colour while new; the ones begun show how far.
 const tile = tilesOf((chapter: ChapterRow) => ({

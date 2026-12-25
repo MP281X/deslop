@@ -492,7 +492,8 @@ private struct SidebarRail: View {
   }
 
   private func face(_ item: SidebarItem) -> some View {
-    Image(systemName: item.symbol).font(.beside(26 * 0.68)).frame(width: 26, height: 26)
+    // A bar draws its symbols larger, so the size is said here for both places.
+    Image(systemName: item.symbol).font(.system(size: 26 * 0.68, weight: .regular)).imageScale(.medium).frame(width: 26, height: 26)
       .foregroundStyle(item.id == lit ? AnyShapeStyle(accent) : AnyShapeStyle(.primary))
       .overlay(alignment: .topTrailing) {
         if item.count > 0 {
