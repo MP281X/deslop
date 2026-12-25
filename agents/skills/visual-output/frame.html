@@ -285,7 +285,7 @@
 		addEventListener(
 			'click',
 			event => {
-				if (!finger || !inside(event, '.card')) return
+				if (!finger || !event.isTrusted || !inside(event, '.card')) return
 				event.preventDefault()
 				event.stopImmediatePropagation()
 			},
