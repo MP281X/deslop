@@ -18,6 +18,8 @@ const STALE = 1
 const SOON = 0.6
 // So many of a phone's moves wait for their answer, so there is always one left for what nobody foresees.
 const WAITING = 3
+// But whoever said nothing for so long is answered at once, or a phone with few pictures takes its line for dead.
+const PATIENT = 0.3
 // How much news a phone may miss and still hear.
 const LOG = 64
 
@@ -37,6 +39,8 @@ class Seat {
 	private key = Option.none<typeof Key.Type>()
 	line = Option.none<Line>()
 	private asked: readonly Waiting[] = []
+	// When the last one came.
+	private last = 0
 	// How much news this phone was sent, and how much its last welcome held.
 	told = 0
 	welcomed = 0
@@ -74,8 +78,12 @@ class Seat {
 		this.told = heard
 	}
 
+	// Says whether it said nothing for long.
 	wait(asked: Waiting) {
+		const isLate = asked.since - this.last > PATIENT
+		this.last = asked.since
 		this.asked = [...this.asked, asked]
+		return isLate
 	}
 
 	// The first move that waits, if so many others do too.
@@ -215,10 +223,10 @@ export class Hall extends Game {
 		const isTurned = late < STALE && this.put(seat.figure, asked.move.mark, late)
 		seat.figure.hear()
 		for (const told of asked.move.deeds) if (seat.counts(told.count)) this.judge(told.deed, seat.figure)
-		seat.wait({...asked, since: now})
+		const isLate = seat.wait({...asked, since: now})
 		const spare = this.heard > heard ? 0 : 1
 		if (isTurned || spare === 0) for (const other of this.seats) if (other !== seat) this.answer(other, spare, now)
-		this.answer(seat, seat.told < this.heard ? 0 : WAITING, now)
+		this.answer(seat, isLate || seat.told < this.heard ? 0 : WAITING, now)
 	}
 
 	// Where everybody is, and what happened since it asked: to its first move, if so many others still wait.

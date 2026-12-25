@@ -721,6 +721,12 @@ const CHECKS = {
 			`${friend.heardThrows.length} heard, ${round(late, 0)} ms later`
 		]
 	},
+	'a phone with one picture a second keeps its line': game => {
+		const phone = game.phones[1]
+		phone.pause = 1000
+		game.ride(20)
+		return [phone.sockets.length === 1, `${phone.sockets.length - 1} lines lost`]
+	},
 	'who opens the page sees themselves only where they stay': game => {
 		game.phones[3].leave()
 		game.ride(6)
