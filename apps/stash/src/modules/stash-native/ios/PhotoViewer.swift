@@ -44,8 +44,8 @@ struct SavePager: View {
       .scrollDisabled(zoomed || asking)
       .ignoresSafeArea()
       .frame(width: room.size.width, height: room.size.height)
-      .overlay(alignment: .bottom) { if crease != nil || !SaveStand.strips(insets) { SaveBar(buttons: buttons, again: again) } }
-      .overlay { if crease == nil, SaveStand.strips(insets) { SideStrip(insets: insets, buttons: buttons, again: again) } }
+      .overlay(alignment: .bottom) { if crease != nil || insets.strip == nil { SaveBar(buttons: buttons, again: again) } }
+      .overlay { if crease == nil, insets.strip != nil { SideStrip(insets: insets, buttons: buttons, again: again) } }
     }
     .background(Color.black.ignoresSafeArea())
     .preferredColorScheme(.dark)
@@ -397,7 +397,7 @@ struct PhotoViewer: View {
     .scrollDisabled(zoomed)
     // A page of another size fits its picture whole again.
     .onChange(of: stand.picture) { zoomed = false }
-    .clipShape(PictureEdge(radius: stand.kind == .under ? 0 : 14, open: zoomed))
+    .clipShape(PictureEdge(rounds: stand.kind != .under, open: zoomed))
     // Beside facts longer than itself it stays in sight as they pass.
     .visualEffect { [slack = max((stand.kind == .across ? high.facts : high.page) - stand.picture.height, 0), kind = stand.kind] picture, here in
       picture.offset(y: kind == .under ? 0 : min(max(-here.frame(in: .scrollView(axis: .vertical)).minY, 0), slack))
@@ -420,7 +420,7 @@ struct PhotoViewer: View {
           Image(systemName: save.symbol).font(.footnote)
         }
         .frame(width: 20, height: 20)
-        .clipShape(.rect(cornerRadius: 5))
+        .clipShape(.icon(20))
         Text(origin).font(.subheadline).foregroundStyle(.secondary)
       }
       .accessibilityElement(children: .ignore)
@@ -462,8 +462,8 @@ struct PhotoViewer: View {
           SmallPicture(address: "\(picture)&size=wall", fill: true) { Color.clear }
             .aspectRatio((shape ?? 1) > 1.2 ? 4 / 3 : 3 / 4, contentMode: .fit)
             .background(Color(uiColor: .secondarySystemBackground))
-            .clipShape(.rect(cornerRadius: 6))
-            .overlay { RoundedRectangle(cornerRadius: 6).strokeBorder(accent, lineWidth: picture == shown ? 2 : 0) }
+            .clipShape(.small)
+            .overlay { RoundedRectangle.small.strokeBorder(accent, lineWidth: picture == shown ? 2 : 0) }
         }
         .buttonStyle(.plain)
       }
@@ -513,10 +513,8 @@ private struct SaveStand: Equatable {
   // How wide the facts are.
   let column: CGFloat
 
-  static func strips(_ insets: EdgeInsets) -> Bool { max(insets.leading, insets.trailing) >= 40 }
-
   init(_ page: GeometryProxy, shape: CGFloat?, large: Bool) {
-    strip = Self.strips(page.safeAreaInsets)
+    strip = page.safeAreaInsets.strip != nil
     let room = CGSize(width: page.size.width, height: page.size.height - (strip ? 0 : Self.foot))
     let inner = room.width - 2 * Self.margin
     guard let shape else {
@@ -611,11 +609,11 @@ private struct SideStrip<Buttons: View, Again: View>: View {
 
 // A picture's own corners, or none while it is zoomed over the whole page.
 private struct PictureEdge: Shape {
-  let radius: CGFloat
+  let rounds: Bool
   let open: Bool
 
   func path(in rect: CGRect) -> Path {
-    open ? Path(rect.insetBy(dx: -4000, dy: -4000)) : Path(roundedRect: rect, cornerRadius: radius)
+    open ? Path(rect.insetBy(dx: -4000, dy: -4000)) : rounds ? RoundedRectangle.picture.path(in: rect) : Path(rect)
   }
 }
 

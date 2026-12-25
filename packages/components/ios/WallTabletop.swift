@@ -46,15 +46,16 @@ struct TabletopLead: View {
   var body: some View {
     Button(action: open) {
       Group {
-        if tile.held.isEmpty { GeometryReader { face($0.size) } } else { TileFace(tile: tile, leads: true) }
+        if tile.held.isEmpty, !tile.waits { GeometryReader { face($0.size) } } else { TileFace(tile: tile, leads: true) }
       }
       .frame(maxWidth: .infinity, maxHeight: .infinity)
       .background(red ? tile.tone : Color(uiColor: .secondarySystemGroupedBackground))
-      .clipShape(.rect(cornerRadius: 28, style: .continuous))
+      .clipShape(.stage)
     }
     .buttonStyle(TilePress())
-    .disabled(tile.cells != nil && tile.dimmed)
-    .accessibilityLabel(tile.spoken)
+    .disabled(tile.waits || tile.cells != nil && tile.dimmed)
+    .accessibilityLabel(tile.waits ? "Loading" : tile.spoken)
+    .modifier(Late(waits: tile.waits))
     .padding(.horizontal, 10)
     .padding(.vertical, 8)
   }
@@ -75,7 +76,7 @@ struct TabletopLead: View {
       Spacer(minLength: 0)
       if !tile.figure.isEmpty {
         VStack(spacing: 2) {
-          Text(tile.figure).font(.system(size: size, weight: .semibold)).tracking(-size * 0.02)
+          Text(tile.figure).font(.figure(size)).tracking(-size * 0.02)
             .foregroundStyle(red ? .white : tile.tone)
           if !tile.words.isEmpty {
             Text(tile.words).font(.title3.weight(.medium)).foregroundStyle(red ? .white.opacity(0.9) : .secondary)

@@ -65,7 +65,7 @@ struct SquareRows: View {
     .padding(.vertical, 4)
     .frame(maxWidth: .infinity, maxHeight: .infinity)
     .background {
-      RoundedRectangle(cornerRadius: 20, style: .continuous).fill(ground(tile)).padding(.horizontal, 4)
+      RoundedRectangle.tile.fill(ground(tile)).padding(.horizontal, 4)
     }
     .contentShape(.rect)
   }

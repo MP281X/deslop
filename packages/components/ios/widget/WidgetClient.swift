@@ -124,11 +124,7 @@ struct WidgetKept<Scene: WidgetScene>: Codable, Sendable {
 
   private static func save(_ kept: Self) {
     try? FileManager.default.createDirectory(at: .applicationSupportDirectory, withIntermediateDirectories: true)
-    try? JSONEncoder().encode(kept).write(to: file, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
-    var file = file
-    var values = URLResourceValues()
-    values.isExcludedFromBackup = true
-    try? file.setResourceValues(values)
+    try? JSONEncoder().encode(kept).keep(at: file)
   }
 
   private static func load(_ path: String, _ secret: String?) async -> (Data, Int)? {

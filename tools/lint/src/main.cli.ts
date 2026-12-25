@@ -11,7 +11,7 @@ import {checkAgentText} from '#agent-text.ts'
 import {checkManifests} from '#manifests.ts'
 
 import {colourFindings, sheetFindings} from '#lib/design-scale.ts'
-import {swiftMotion, swiftScenePhase, swiftSymbolOnly} from '#lib/system-controls.ts'
+import {swiftCorner, swiftMotion, swiftScenePhase, swiftSymbolOnly} from '#lib/system-controls.ts'
 
 // The Markdown an agent or a reader loads by name. A third-party binary's notice sits beside it.
 const DOCUMENT =
@@ -169,7 +169,12 @@ const checkStyles = Effect.gen(function* () {
 					...colourFindings(file, text),
 					// A Swift control shows its word beside its symbol, as `action-symbol` asks of the TypeScript ones.
 					...(String.endsWith(file, '.swift')
-						? [...swiftSymbolOnly(file, text), ...swiftScenePhase(file, text), ...swiftMotion(file, text)]
+						? [
+								...swiftSymbolOnly(file, text),
+								...swiftScenePhase(file, text),
+								...swiftMotion(file, text),
+								...swiftCorner(file, text)
+							]
 						: [])
 				]
 			}),

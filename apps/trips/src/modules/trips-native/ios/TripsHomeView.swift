@@ -175,7 +175,7 @@ struct TripsHomeView: ExpoSwiftUI.View {
             HingeStage { message } rest: { Color.clear } regular: { message }
           }
       } else {
-        HingeStage { LineBones() } rest: { Color.clear } regular: { LineBones() }
+        HingeStage { LineBones() } rest: { Color.clear } regular: { LineBones() }.modifier(Late(waits: true))
       }
     }
     // Over the line, which never moves for it, beside the button under the thumb.
@@ -183,7 +183,7 @@ struct TripsHomeView: ExpoSwiftUI.View {
       GeometryReader { bounds in
         SharedTray(bookings: bookings, pose: pose, open: actions.open)
           .padding(.leading, 16)
-          .padding(.trailing, bounds.strip(pose) == nil ? BoardButton.size + 28 : 16)
+          .padding(.trailing, pose.strip == nil ? BoardButton.size + 28 : 16)
           .padding(.bottom, 12)
           .offset(y: bounds.safeAreaInsets.bottom / 2)
           .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
@@ -226,14 +226,6 @@ struct TripsHomeView: ExpoSwiftUI.View {
   private func reload() async {
     props.onReload([:])
     try? await Task.sleep(for: .milliseconds(600))
-  }
-}
-
-extension GeometryProxy {
-  // How wide the strip beside the page is, where there is one for the button under the thumb.
-  fileprivate func strip(_ pose: PagePose) -> CGFloat? {
-    let strip = max(safeAreaInsets.leading, safeAreaInsets.trailing)
-    return strip < 40 || (pose.open && !pose.wide) ? nil : strip
   }
 }
 
@@ -553,7 +545,7 @@ private struct LinesPage: View {
 
   // From the page's foot at its trailing side to the button's place under the thumb: onto the strip where there is one, on either side, else clear of the edge.
   private func thumb(_ bounds: GeometryProxy) -> CGSize {
-    guard let strip = bounds.strip(pose) else { return CGSize(width: -16, height: 0) }
+    guard let strip = pose.strip else { return CGSize(width: -16, height: 0) }
     let insets = bounds.safeAreaInsets
     let center = strip - 36
     return CGSize(
@@ -592,9 +584,9 @@ private struct BoardButton: View {
   var body: some View {
     Button(action: board) {
       VStack(spacing: 2) {
-        Image(systemName: open.opens == nil ? "qrcode" : "ticket").font(.system(size: 22, weight: .semibold))
+        Image(systemName: open.opens == nil ? "qrcode" : "ticket").font(.figure(22))
         let words = away ? ride.number : open.opens == nil ? "Code" : "Ticket"
-        Text(words).font(.system(size: 11, weight: .semibold)).lineLimit(1).minimumScaleFactor(0.6)
+        Text(words).font(.figure(11)).lineLimit(1).minimumScaleFactor(0.6)
           .frame(maxWidth: BoardButton.size - 12)
           .id(words).transition(.opacity)
       }
@@ -654,14 +646,14 @@ private struct RideCode: View {
       }
     }
     .aspectRatio(1, contentMode: .fit)
-    .clipShape(.rect(cornerRadius: 20, style: .continuous))
+    .clipShape(.tile)
   }
 }
 
 // The line before the first answer.
 private struct LineBones: View {
   var body: some View {
-    let bone = RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color(uiColor: .secondarySystemGroupedBackground))
+    let bone = RoundedRectangle.small.fill(Color(uiColor: .secondarySystemGroupedBackground))
     HStack(alignment: .top, spacing: 26) {
       bone.frame(width: LineLanes.thick)
       VStack(alignment: .leading, spacing: 20) {
@@ -716,8 +708,8 @@ private struct SharedTray: View {
       .scrollIndicatorsFlash(trigger: shares.count)
       .frame(maxWidth: 420, maxHeight: row * CGFloat(min(shares.count, Self.most(pose))))
       // The line runs behind it, as bright as its words.
-      .glassEffect(.regular.tint(Color(uiColor: .secondarySystemBackground).opacity(0.6)), in: .rect(cornerRadius: 32, style: .continuous))
-      .clipShape(.rect(cornerRadius: 32, style: .continuous))
+      .glassEffect(.regular.tint(Color(uiColor: .secondarySystemBackground).opacity(0.6)), in: .opened)
+      .clipShape(.opened)
       .transition(.opacity)
     }
   }

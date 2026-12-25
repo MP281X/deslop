@@ -421,9 +421,28 @@ private struct TileView: View, Equatable {
       .disabled(tile.pending == true)
       .accessibilityHidden(tile.title.isEmpty && tile.label == nil)
       .modifier(TileSource(id: tile.id))
+      .modifier(Late(waits: tile.title.isEmpty))
   }
 
   static func == (one: TileView, other: TileView) -> Bool { one.tile == other.tile && one.accent == other.accent && one.outline == other.outline && one.mark == other.mark }
+}
+
+// What stands for something on its way shows after a moment, as on the web, so an answer already here comes without it.
+public struct Late: ViewModifier {
+  let waits: Bool
+  @State private var due = false
+
+  public init(waits: Bool) {
+    self.waits = waits
+  }
+
+  public func body(content: Content) -> some View {
+    content.opacity(waits && !due ? 0 : 1).task(id: waits) {
+      guard waits else { return }
+      try? await Task.sleep(for: .milliseconds(150))
+      due = true
+    }
+  }
 }
 
 private struct TileSource: ViewModifier {
@@ -467,7 +486,7 @@ private struct PictureFace: View {
           .dynamicTypeSize(...DynamicTypeSize.accessibility2)
           .padding(.horizontal, 7).padding(.vertical, 2)
           .foregroundStyle(badge.ink)
-          .background(badge.ground, in: .rect(cornerRadius: outline.isSlanted ? 0 : 100))
+          .background(badge.ground, in: outline.isSlanted ? AnyShape(.rect) : AnyShape(.capsule))
           .padding(.top, mark.y).padding(outline.isSlanted ? .trailing : .leading, mark.x)
         }
       }
