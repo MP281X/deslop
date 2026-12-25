@@ -172,7 +172,8 @@ class Tortoise extends Beast {
 			rider.put({s: rider.s, x: rider.x, y: top})
 			return 'misses'
 		}
-		return rider.vy < -SLAM && Math.hypot(ahead, across) < MOUTH * this.size ? 'breaks' : 'bounces'
+		// A thumb that never lifts slams nothing.
+		return rider.eased && rider.vy < -SLAM && Math.hypot(ahead, across) < MOUTH * this.size ? 'breaks' : 'bounces'
 	}
 
 	protected touch(rider: Rider, dt: number) {
@@ -185,7 +186,9 @@ class Tortoise extends Beast {
 			if (this.isAt(rider, BALL * this.clay() + 2)) return 'breaks'
 			this.draw(rider, dt)
 		}
-		if (rider.hold && rider.thrown > 0.4 && Number.between(ahead, {maximum: 24, minimum: -6})) this.guide(rider, dt, 34)
+		if (rider.hold && rider.eased && rider.thrown > 0.4 && Number.between(ahead, {maximum: 24, minimum: -6})) {
+			this.guide(rider, dt, 34)
+		}
 		return this.landed(rider)
 	}
 

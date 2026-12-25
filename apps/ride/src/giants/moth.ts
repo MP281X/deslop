@@ -157,7 +157,8 @@ class Moth extends Beast {
 		const ahead = this.ahead(rider)
 		if (!rider.air || !Number.between(ahead, {maximum: BEFORE, minimum: -5.2})) return 'misses'
 		if (this.isAt(rider, 8.4)) return goes(rider)
-		if (!rider.hold && ahead > 0 && Math.abs(this.across(rider)) < BESIDE) {
+		// Not whoever bounced off and flies back.
+		if (!rider.hold && rider.vs > 0 && ahead > 0 && Math.abs(this.across(rider)) < BESIDE) {
 			rider.nudge((Number.min(rider.vs, 40) - rider.vs) * dt * 2.4, 0, 0)
 			this.pull(rider, dt * 0.9, rider.sure ? 0 : SHORT)
 		}

@@ -945,7 +945,7 @@ const CHECKS = {
 		high.room.world.press()
 		high.rider.stand(Option.some(low.place))
 		// They may be sixty metres apart, and nobody jumps.
-		game.ride(2.5)
+		game.ride(4)
 		const seen = () => game.phones.map(phone => phone.room.world.figure(high.place).rider)
 		const isUp = seen().every(rider => rider.on.value === low.place)
 		const gaps = game.phones.map(({room}) =>

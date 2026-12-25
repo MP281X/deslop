@@ -41,6 +41,8 @@ export class Rider {
 	air = false
 	// The thumb: down or up, and where to at the side, -1 to 1, as its way to steer means it.
 	hold = false
+	// Whether the thumb was up since a giant threw this rider.
+	eased = true
 	aim = 0
 	// How hard gifts and giants pushed it across since its last step, for a thumb that has to give way to them.
 	pushed = 0
@@ -90,6 +92,7 @@ export class Rider {
 		this.along = other.along
 		this.air = other.air
 		this.hold = other.hold
+		this.eased = other.eased
 		this.aim = other.aim
 		this.sure = other.sure
 		this.heat = other.heat
@@ -155,6 +158,7 @@ export class Rider {
 		this.open = false
 		this.tossed.along = 0
 		this.tossed.up = 0
+		if (!this.hold) this.eased = true
 		this.knack(this, dt)
 	}
 
@@ -272,6 +276,7 @@ export class Rider {
 		this.vy = up
 		this.thrown = 0
 		this.squash = 1
+		this.eased = false
 	}
 
 	// The same, off something soft: the thumb counts at once.
