@@ -247,6 +247,23 @@ function scratchId(index) {
 	return (index + 1).toString(16).padStart(12, 'c')
 }
 
+// The same invented containers, as Docker answers at its socket.
+function scratchDocker(path) {
+	if (path.includes('/containers/json')) {
+		return SCRATCH_HELPERS.map((name, index) => ({
+			Id: scratchId(index),
+			Names: [`/${name}`],
+			Ports: [],
+			State: 'running',
+			Status: 'Up 6 days'
+		}))
+	}
+	return {
+		Id: path.split('/').at(-2),
+		State: {FinishedAt: '0001-01-01T00:00:00Z', StartedAt: new Date(Date.now() - 6 * DAY).toISOString()}
+	}
+}
+
 function deployTools(now) {
 	const seconds = Math.floor(now / 1000)
 	const systemctl = `
@@ -259,27 +276,21 @@ const units = user
 			{unit: 'deslop-deploy-caddy.service', active: 'active', sub: 'running', description: 'Scratch proxy'}
 		]
 	: ['cron', 'ssh', 'systemd-journald'].map(name => ({unit: name + '.service', active: 'active', sub: 'running', description: name}))
-const names = args.slice(args.indexOf('--') + 1)
-const show = fields => names.map(id => fields(id).join('\\n')).join('\\n\\n') + '\\n'
+const about = id => [
+	'Id=' + id,
+	'LoadState=loaded',
+	'Slice=deslop.slice',
+	'TriggeredBy=',
+	'Type=simple',
+	'FragmentPath=/scratch/' + id,
+	'ActiveEnterTimestamp=@${seconds - 3 * 86_400}',
+	...(id === 'deslop-trips.service' ? ['ActiveState=failed', 'SubState=failed', 'Result=exit-code', 'ExecMainCode=1', 'ExecMainStatus=1', 'StateChangeTimestamp=@${seconds - 2.2 * 3600}'] : ['ActiveState=active', 'SubState=running'])
+]
 if (args.includes('list-units')) process.stdout.write(JSON.stringify(units))
 else if (args.includes('list-timers')) process.stdout.write('[]')
-else if (args.some(arg => arg.includes('LoadState')))
-	process.stdout.write(show(id => ['Id=' + id, 'LoadState=loaded', 'Slice=deslop.slice', 'TriggeredBy=', 'Type=simple']))
-else if (args.some(arg => arg.includes('ExecMainStatus')))
-	process.stdout.write(show(id => ['Id=' + id, 'ActiveState=failed', 'SubState=failed', 'Result=exit-code', 'ExecMainCode=1', 'ExecMainStatus=1', 'StateChangeTimestamp=@${seconds - 2.2 * 3600}']))
-else if (args.some(arg => arg.includes('FragmentPath')))
-	process.stdout.write(show(id => ['Id=' + id, 'FragmentPath=/scratch/' + id, 'ActiveEnterTimestamp=@${seconds - 3 * 86_400}']))
-`
-	const docker = `
-const names = ${JSON.stringify(SCRATCH_HELPERS)}
-const ids = ${JSON.stringify(SCRATCH_HELPERS.map((_, index) => scratchId(index)))}
-if (process.argv.includes('inspect'))
-	process.stdout.write(ids.map(id => id + ' ${new Date(now - 6 * DAY).toISOString()} 0001-01-01T00:00:00Z').join('\\n'))
-else
-	process.stdout.write(names.map((name, index) => JSON.stringify({ID: ids[index], Labels: '', Names: name, Ports: '', State: 'running', Status: 'Up 6 days'})).join('\\n'))
+else if (args.includes('show')) process.stdout.write(units.map(row => about(row.unit).join('\\n')).join('\\n\\n') + '\\n')
 `
 	return {
-		docker,
 		journalctl: `if (process.argv.includes('--user-unit=deslop-trips.service')) process.stdout.write('Error: unable to open database file')`,
 		ss: '',
 		systemctl,
@@ -425,7 +436,7 @@ const CONFIRM = 'dialog[open] [data-variant="danger"]'
 export const journeys = {
 	deploy: {
 		name: 'Open the app that is down, then a helper',
-		servers: [{app: 'deploy', seed: seedDeploy, tools: deployTools}],
+		servers: [{app: 'deploy', docker: scratchDocker, seed: seedDeploy, tools: deployTools}],
 		steps: [
 			{label: 'list', wait: 'a[href="/?tile=trips"] [data-tone="error"]'},
 			{

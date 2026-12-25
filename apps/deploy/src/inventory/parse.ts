@@ -20,7 +20,7 @@ import {countOf} from '@deslop/components/format'
 
 import {AppId, ItemId, ProcessIdFromString, UnitId} from './contract.ts'
 import type {AppLifecycleEvent} from './contract.ts'
-import {RESTART_SCHEDULED, STARTED, entryTime, failureReason, lifecycleOf, stopsOf, within} from './runs.ts'
+import {RESTART_SCHEDULED, STARTED, entryTime, failureReason, stopsOf, within} from './runs.ts'
 import type {HourSpan} from './runs.ts'
 import {CADDY_UNIT, ipv4Reachable} from './shared.ts'
 
@@ -81,34 +81,21 @@ export function unitProperties(text: string) {
 
 // The installer puts apps, not update jobs or helper services, in this slice.
 export function ownedUnits(text: string) {
-	const rows = Array.filter(
+	return pipe(
 		unitProperties(text),
-		fields =>
-			String.isNonEmpty(fields['Id'] ?? '') &&
-			String.isNonEmpty(fields['LoadState'] ?? '') &&
-			(fields['LoadState'] !== 'loaded' ||
-				(Predicate.isNotUndefined(fields['Slice']) &&
-					Predicate.isNotUndefined(fields['TriggeredBy']) &&
-					Predicate.isNotUndefined(fields['Type'])))
+		Array.filter(
+			fields =>
+				appUnitName(fields['Id'] ?? '') &&
+				fields['Id'] !== CADDY_UNIT &&
+				fields['LoadState'] === 'loaded' &&
+				fields['Slice'] === 'deslop.slice' &&
+				pipe(fields, Record.get('TriggeredBy'), Option.contains('')) &&
+				String.isNonEmpty(fields['Type'] ?? '') &&
+				fields['Type'] !== 'oneshot'
+		),
+		Array.map(fields => UnitId.make(fields['Id'] ?? '')),
+		HashSet.fromIterable
 	)
-	return {
-		checked: HashSet.fromIterable(Array.map(rows, fields => UnitId.make(fields['Id'] ?? ''))),
-		owned: pipe(
-			rows,
-			Array.filter(
-				fields =>
-					appUnitName(fields['Id'] ?? '') &&
-					fields['Id'] !== CADDY_UNIT &&
-					fields['LoadState'] === 'loaded' &&
-					fields['Slice'] === 'deslop.slice' &&
-					pipe(fields, Record.get('TriggeredBy'), Option.contains('')) &&
-					String.isNonEmpty(fields['Type'] ?? '') &&
-					fields['Type'] !== 'oneshot'
-			),
-			Array.map(fields => UnitId.make(fields['Id'] ?? '')),
-			HashSet.fromIterable
-		)
-	}
 }
 
 // The units whose unit file a system package installed under /usr, from `systemctl show -p Id,FragmentPath,ActiveEnterTimestamp`.
@@ -219,16 +206,6 @@ export function serviceOf(cgroup: string) {
 	)
 }
 
-export function appUnit(id: AppId) {
-	return pipe(
-		id,
-		String.match(/^service:user:(?<unit>.+)$/u),
-		Option.flatMap(match => Option.fromUndefinedOr(match.groups?.['unit'])),
-		Option.filter(name => appUnitName(name) && name !== CADDY_UNIT),
-		Option.map(name => UnitId.make(name))
-	)
-}
-
 // A completed start needs evidence of an earlier run in this boot. A stop or scheduled restart can supply it after the earlier start has rotated away.
 export function restartTimes(entries: readonly AppLifecycleEvent[], span: HourSpan) {
 	return pipe(
@@ -252,30 +229,30 @@ export function restartTimes(entries: readonly AppLifecycleEvent[], span: HourSp
 	)
 }
 
-// Which user unit a lifecycle entry is about, so one read of every app's entries splits into each app's.
-export const LifecycleUnit = Schema.fromJsonString(Schema.Struct({USER_UNIT: Schema.NonEmptyString}))
-
-// The starts and ends of every owned app in one journal read, as `restartTimes` counts starts for one; an app with neither is absent.
-export function startsByApp(text: string, span: HourSpan) {
+// What the hours to come still need of the journal: the entries since then, and the few before them that tell a restart from a first start and when a run that ended began.
+export function keepRecent(entries: readonly AppLifecycleEvent[], after: DateTime.Utc) {
 	return pipe(
-		String.split(text, '\n'),
-		Array.filterMap(
-			Filter.fromPredicateOption(line =>
-				pipe(
-					Schema.decodeOption(LifecycleUnit)(line),
-					Option.flatMap(entry => appUnit(AppId.make(`service:user:${entry.USER_UNIT}`))),
-					Option.map(unit => ({line, unit}))
-				)
-			)
-		),
-		Array.groupBy(Struct.get('unit')),
+		entries,
+		Array.groupBy(Struct.get('USER_UNIT')),
+		Record.values,
+		Array.flatMap(unit => {
+			const [before, since] = Array.span(unit, entry => DateTime.isLessThanOrEqualTo(entryTime(entry), after))
+			return [...Array.takeRight(before, 12), ...since]
+		})
+	)
+}
+
+// The starts and ends of every app, as `restartTimes` counts starts for one; an app with neither is absent.
+export function startsByApp(journal: readonly AppLifecycleEvent[], span: HourSpan) {
+	return pipe(
+		journal,
+		Array.groupBy(Struct.get('USER_UNIT')),
 		Record.toEntries,
-		Array.flatMap(group => {
-			const entries = lifecycleOf(pipe(group[1], Array.map(Struct.get('line')), Array.join('\n')))
-			const at = restartTimes(entries, span)
-			const stops = stopsOf(entries, span)
+		Array.flatMap(unit => {
+			const at = restartTimes(unit[1], span)
+			const stops = stopsOf(unit[1], span)
 			if (Array.isArrayEmpty(at) && Array.isArrayEmpty(stops)) return []
-			return [{at, id: AppId.make(`service:user:${group[0]}`), stops}]
+			return [{at, id: AppId.make(`service:user:${unit[0]}`), stops}]
 		})
 	)
 }

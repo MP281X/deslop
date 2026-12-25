@@ -6,11 +6,11 @@ import {
 	Context,
 	Data,
 	DateTime,
-	Duration,
 	Effect,
 	FileSystem,
 	Function,
 	Layer,
+	Number,
 	Option,
 	Predicate,
 	Ref,
@@ -25,21 +25,23 @@ import {
 import {ChildProcess, ChildProcessSpawner} from 'effect/process'
 import {TestClock} from 'effect/testing'
 
+import {Docker} from './docker.ts'
 import {Inventory} from './server.ts'
 
 const APP = 'deslop-example.service'
 const HELPER = 'deslop-deploy-caddy.service'
 const OPM = 'deslop-opm.service'
-const SCOPE = 'deslop-scope.service'
 const JOB = 'fixture-job.service'
 
-function listing(units: readonly string[]) {
-	return Schema.encodeSync(Schema.fromJsonString(Schema.Unknown))(
-		Array.map(units, unit => ({active: 'active', description: unit, sub: unit === APP ? 'running' : 'exited', unit}))
-	)
-}
-const LISTING = listing([APP, HELPER, OPM, 'foreign.service', JOB])
-const MALFORMED_LISTING = String.replace(LISTING, '"sub":"exited"', '"sub":7')
+// What systemd says of the user's services.
+const SERVICES = pipe(
+	[APP, HELPER, OPM, 'foreign.service', JOB],
+	Array.map(
+		name =>
+			`Id=${name}\nLoadState=loaded\nSlice=deslop.slice\nTriggeredBy=\nType=simple\nActiveState=active\nSubState=${name === APP ? 'running' : 'exited'}`
+	),
+	Array.join('\n\n')
+)
 const TIMERS = `[{"activates":"${JOB}","next":3000000},{"activates":48,"next":null},{"activates":"${JOB}","next":1000000},
 	{"activates":"${JOB}","next":18446744073709551615},{"activates":"${OPM}","next":null}]`
 
@@ -58,43 +60,38 @@ function startEntry(minute: number) {
 
 const fixtureHost = Effect.fnUntraced(function* () {
 	const failed = yield* Ref.make(false)
-	const listed = yield* Ref.make(LISTING)
 	const malformed = yield* Ref.make(false)
 	const asked = yield* Ref.make(Array.empty<string>())
-	const journal = yield* Ref.make({cursor: '', failed: false, starts: Array.empty<string>()})
+	const journal = yield* Ref.make({failed: false, starts: Array.empty<string>()})
 	const spawner = ChildProcessSpawner.make(
 		Effect.fnUntraced(function* (command) {
 			if (!ChildProcess.isStandardCommand(command)) return yield* Effect.die('Unexpected pipeline')
 			const args = Array.filter(command.args, Predicate.isString)
 			yield* Ref.update(asked, Array.append(Array.join([command.command, ...args], ' ')))
 			const told = yield* Ref.get(journal)
+			// How many entries came before the one the cursor names.
+			const before = pipe(
+				args,
+				Array.findFirst(String.startsWith('--after-cursor=')),
+				Option.flatMap(flag => Number.parse(String.replace(flag, '--after-cursor=', ''))),
+				Option.getOrElse(Function.constant(0))
+			)
 			const code = (yield* Ref.get(failed)) ? 1 : 0
 			const broken = yield* Ref.get(malformed)
-			const units = yield* Ref.get(listed)
 			const user = Array.contains(args, '--user')
-			const properties = pipe(
-				args,
-				Array.filter(name => Array.contains([APP, HELPER, OPM, SCOPE], name)),
-				Array.map(name => `Id=${name}\nLoadState=loaded\nSlice=deslop.slice\nTriggeredBy=\nType=simple`),
-				Array.join('\n\n')
-			)
 			const reply = pipe(
 				Match.value(args),
-				Match.when(Array.contains('list-units'), () => {
-					if (!user) return {code: 0, stdout: '[]'}
-					return {code, stdout: broken ? MALFORMED_LISTING : units}
-				}),
+				Match.when(Array.contains('list-units'), Function.constant({code: 0, stdout: '[]'})),
 				Match.when(Array.contains('list-timers'), () => ({code: 0, stdout: user ? TIMERS : '[]'})),
-				Match.when(Array.contains('show'), () => ({code, stdout: properties})),
-				Match.when(Array.contains('--show-cursor'), () => ({
-					code: 0,
-					stdout: `${String.repeat(`${APP}\n`, told.starts.length)}-- cursor: ${told.cursor}`
+				Match.when(Array.contains('show'), () => ({
+					code,
+					// The first that is not running loses its state.
+					stdout: broken ? String.replace(SERVICES, 'SubState=exited', '') : SERVICES
 				})),
-				// The entries before the hour, of which there are none, then those within it.
-				Match.when(Array.contains('--lines=12'), Function.constant({code: 0, stdout: ''})),
-				Match.when(Array.contains('--output=json'), () => ({
+				// The entries after the one the cursor names, which is how many came before.
+				Match.when(Array.contains('--show-cursor'), () => ({
 					code: told.failed ? 1 : 0,
-					stdout: Array.join(told.starts, '\n')
+					stdout: `${pipe(told.starts, Array.drop(before), Array.takeRight(Array.contains(args, '--lines=1') ? 1 : 6000), Array.join('\n'))}\n-- cursor: ${told.starts.length}\n`
 				})),
 				Match.when(Array.contains('status'), Function.constant({code: 0, stdout: '{}'})),
 				Match.orElse(Function.constant({code: 0, stdout: ''}))
@@ -123,17 +120,17 @@ const fixtureHost = Effect.fnUntraced(function* () {
 		inventory: Context.get(
 			yield* Layer.build(
 				Layer.provide(
-					Inventory.layer,
+					Layer.effect(Inventory, Inventory.make),
 					Layer.mergeAll(
 						Layer.succeed(ChildProcessSpawner.ChildProcessSpawner, spawner),
-						Layer.succeed(FileSystem.FileSystem, FileSystem.makeNoop({}))
+						Layer.succeed(FileSystem.FileSystem, FileSystem.makeNoop({})),
+						Layer.succeed(Docker, {containers: Effect.succeed([]), run: Function.constant(Effect.never)})
 					)
 				)
 			),
 			Inventory
 		),
 		journal,
-		listed,
 		malformed
 	}
 })
@@ -185,49 +182,38 @@ it.effect(
 )
 
 it.effect(
-	'reads the hour’s restarts again only once an entry comes or leaves, and never keeps a read that failed',
+	'reads the journal on from where it stopped, one command each time, and loses nothing to a read that failed',
 	Effect.fnUntraced(function* () {
 		const minute = 60_000
 		yield* TestClock.setTime(120 * minute)
 		const fixture = yield* fixtureHost()
 		const read = Effect.gen(function* () {
 			yield* Ref.set(fixture.asked, [])
-			const starts = yield* Effect.flatMap(DateTime.now, fixture.inventory.starts)
+			// The alerts and the wall may ask at the same time.
+			const [starts] = yield* Effect.all(
+				[
+					Effect.flatMap(DateTime.now, fixture.inventory.starts),
+					Effect.flatMap(DateTime.now, fixture.inventory.starts)
+				],
+				{concurrency: 'unbounded'}
+			)
 			return {
 				commands: (yield* Ref.get(fixture.asked)).length,
 				restarts: Array.flatMap(starts, app => Array.map(app.at, DateTime.toEpochMillis))
 			}
 		})
-		assert.deepStrictEqual((yield* read).restarts, [])
-		yield* Ref.set(fixture.journal, {cursor: 'a', failed: false, starts: [startEntry(100), startEntry(110)]})
-		assert.deepStrictEqual(yield* read, {commands: 3, restarts: [110 * minute]})
-		yield* TestClock.adjust('30 seconds')
-		assert.deepStrictEqual(yield* read, {commands: 1, restarts: [110 * minute]})
-		// One start leaves the hour as another comes, whose first read fails.
-		const starts = [startEntry(110), startEntry(115)]
-		yield* Ref.set(fixture.journal, {cursor: 'b', failed: true, starts})
+		const starts = [startEntry(100), startEntry(110)]
+		yield* Ref.set(fixture.journal, {failed: false, starts})
+		// At first each app is asked alone, and an entry read more than once is one start.
+		assert.deepStrictEqual((yield* read).restarts, [110 * minute])
+		assert.deepStrictEqual(yield* read, {commands: 2, restarts: [110 * minute]})
+		assert.deepStrictEqual(yield* read, {commands: 2, restarts: [110 * minute]})
+		yield* Ref.set(fixture.journal, {failed: true, starts: [...starts, startEntry(115)]})
 		assert.isTrue(yield* Effect.isFailure(read))
-		yield* Ref.set(fixture.journal, {cursor: 'b', failed: false, starts})
-		assert.deepStrictEqual(yield* read, {commands: 3, restarts: [115 * minute]})
-	}, Effect.scoped)
-)
-
-it.effect(
-	'hears of an app installed since the last look within five minutes',
-	Effect.fnUntraced(function* () {
-		const fixture = yield* fixtureHost()
-		yield* TestClock.setTime(120 * 60_000)
-		// The apps heard of a while after these units were listed.
-		const heard = Effect.fnUntraced(function* (units: readonly string[], seconds: number) {
-			yield* Ref.set(fixture.listed, listing(units))
-			yield* TestClock.adjust(Duration.seconds(seconds))
-			yield* Ref.set(fixture.journal, {cursor: `${seconds}`, failed: false, starts: [startEntry(100), startEntry(110)]})
-			return Array.map(yield* Effect.flatMap(DateTime.now, fixture.inventory.starts), Struct.get('id'))
-		})
-		// An answer without any app is not kept, so the five minutes count from the next one.
-		assert.deepStrictEqual(yield* heard([], 0), [])
-		assert.deepStrictEqual(yield* heard([SCOPE], 30), [])
-		assert.deepStrictEqual(yield* heard([SCOPE, APP], 290), [])
-		assert.deepStrictEqual(yield* heard([SCOPE, APP], 10), [`service:user:${APP}`])
+		yield* Ref.set(fixture.journal, {failed: false, starts: [...starts, startEntry(115)]})
+		assert.deepStrictEqual((yield* read).restarts, [110 * minute, 115 * minute])
+		// The oldest leaves the hour, and stays the run before the next.
+		yield* TestClock.adjust('52 minutes')
+		assert.deepStrictEqual((yield* read).restarts, [115 * minute])
 	}, Effect.scoped)
 )

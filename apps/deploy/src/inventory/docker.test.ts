@@ -1,22 +1,45 @@
 import {assert, it} from '@effect/vitest'
 
-import {Array, DateTime, Effect, Option, String, Struct, pipe} from 'effect'
+import {Array, DateTime, Effect, Option, Record, Struct, pipe} from 'effect'
 
-import {containerRuns, dockerSource, inspected} from './docker.ts'
+import {Run, dockerSource} from './docker.ts'
 
-// `docker ps --all --format '{{json .}}'`, one container per line, as Docker wrote it for a running, healthy, restarting, exited and paused container.
-const LISTING = `{"ID":"a","Names":"web","Ports":"","State":"running","Status":"Up 4 minutes"}
-{"ID":"b","Names":"db","Ports":"","State":"running","Status":"Up 3 days (healthy)"}
-{"ID":"c","Names":"flaky","Ports":"","State":"restarting","Status":"Restarting (1) 2 seconds ago"}
-{"ID":"d","Names":"old","Ports":"","State":"exited","Status":"Exited (0) 2 days ago"}
-{"ID":"e","Names":"held","Ports":"","State":"paused","Status":"Up 1 hour (Paused)"}`
+import {DeployError} from '#machine/contract.ts'
+
+// A container as Docker lists it.
+function container(id: string, name: string, state: string, status: string) {
+	return {Id: id, Names: [`/${name}`], Ports: Array.empty<unknown>(), State: state, Status: status}
+}
+
+const LISTING = [
+	container('a', 'web', 'running', 'Up 4 minutes'),
+	container('b', 'db', 'running', 'Up 3 days (healthy)'),
+	container('c', 'flaky', 'restarting', 'Restarting (1) 2 seconds ago'),
+	container('d', 'old', 'exited', 'Exited (137) 2 days ago'),
+	container('e', 'held', 'paused', 'Up 1 hour (Paused)')
+]
+
+// Docker listing these containers and saying when each ran: one not given is gone, and of the restarting one it can’t say.
+function read(listing: readonly unknown[], runs: Record<string, Run['State']> = {}) {
+	return dockerSource({
+		containers: Effect.succeed(listing),
+		run: id =>
+			id === 'c'
+				? DeployError.make({message: 'Docker did not answer'})
+				: pipe(
+						runs,
+						Record.get(id),
+						Option.map(state => Run.make({State: state})),
+						Effect.succeed
+					)
+	})
+}
 
 it.effect(
 	'says a container runs while Docker runs or restarts it',
 	Effect.fnUntraced(function* () {
-		const read = yield* dockerSource(() => Effect.succeed(LISTING))
 		assert.deepStrictEqual(
-			Array.map(read.rows, item => [item.name, item.kind === 'container' && item.running]),
+			Array.map((yield* read(LISTING)).rows, item => [item.name, item.kind === 'container' && item.running]),
 			[
 				['web', true],
 				['db', true],
@@ -29,70 +52,51 @@ it.effect(
 )
 
 it.effect(
-	'says when each running container started and each failed one ended, by the ID the listing shows, and none when Docker can’t say',
+	'says when each running container started and each failed one ended, and none when it is gone or Docker can’t say',
 	Effect.fnUntraced(function* () {
-		const runs =
-			'a0f1 2026-12-14T10:00:00.123456789Z 0001-01-01T00:00:00Z\nb0e2 0001-01-01T00:00:00Z 0001-01-01T00:00:00Z\nd3c4 2026-12-14T10:00:00Z 2026-12-15T10:00:00Z'
-		const read = yield* dockerSource((_, args) =>
-			Effect.succeed(
-				args[0] === 'inspect'
-					? runs
-					: pipe(
-							LISTING,
-							String.replace('"ID":"a"', '"ID":"a0"'),
-							String.replace('"ID":"b"', '"ID":"b0"'),
-							String.replace('Exited (0)', 'Exited (137)')
-						)
-			)
+		const found = yield* read(LISTING, {
+			a: {FinishedAt: '0001-01-01T00:00:00Z', StartedAt: '2026-12-14T10:00:00.123456789Z'},
+			b: {FinishedAt: '0001-01-01T00:00:00Z', StartedAt: '0001-01-01T00:00:00Z'},
+			d: {FinishedAt: '2026-12-15T10:00:00Z', StartedAt: '2026-12-14T10:00:00Z'}
+		})
+		assert.deepStrictEqual(
+			Array.map(found.rows, item => Option.map(item.started, DateTime.formatIso)),
+			[Option.some('2026-12-14T10:00:00.123Z'), Option.none(), Option.none(), Option.none(), Option.none()]
 		)
 		assert.deepStrictEqual(
-			Array.map(read.rows, item => [item.name, Option.map(item.started, DateTime.formatIso)]),
-			[
-				['web', Option.some('2026-12-14T10:00:00.123Z')],
-				['db', Option.none()],
-				['flaky', Option.none()],
-				['old', Option.none()],
-				['held', Option.none()]
-			]
-		)
-		assert.deepStrictEqual(
-			Array.map(Array.getSomes(Array.map(read.rows, Struct.get('failure'))), failure => [
+			Array.map(Array.getSomes(Array.map(found.rows, Struct.get('failure'))), failure => [
 				failure.reason,
 				Option.map(failure.at, DateTime.formatIso)
 			]),
 			[['Exited with code 137 (SIGKILL)', Option.some('2026-12-15T10:00:00.000Z')]]
 		)
-		assert.deepStrictEqual(containerRuns('garbage\n', ['a0']), {})
 	})
 )
 
 it.effect(
-	'reads the TCP ports a container publishes to this machine, a range on each of its ports',
+	'reads the TCP ports a container publishes to this machine',
 	Effect.fnUntraced(function* () {
-		const ports = '0.0.0.0:8000-8001->80-81/tcp, 127.0.0.1:81->81/tcp, [::]:8080->80/tcp, 443/tcp, 0.0.0.0:7->7/udp'
-		const read = yield* dockerSource(() =>
-			Effect.succeed(`{"ID":"a","Names":"web","Ports":"${ports}","State":"exited","Status":"Exited (0) 2 days ago"}`)
-		)
-		assert.deepStrictEqual(Array.flatMap(read.rows, Struct.get('ports')), [8000, 8001, 81])
+		const found = yield* read([
+			{
+				...container('a', 'web', 'exited', 'Exited (0) 2 days ago'),
+				Ports: [
+					{IP: '0.0.0.0', PublicPort: 8000, Type: 'tcp'},
+					{IP: '127.0.0.1', PublicPort: 81, Type: 'tcp'},
+					{IP: '::', PublicPort: 8080, Type: 'tcp'},
+					{Type: 'tcp'},
+					{IP: '0.0.0.0', PublicPort: 7, Type: 'udp'}
+				]
+			}
+		])
+		assert.deepStrictEqual(Array.flatMap(found.rows, Struct.get('ports')), [8000, 81])
 	})
 )
 
 it.effect(
 	'keeps the containers it can read beside one it cannot, and counts that one',
 	Effect.fnUntraced(function* () {
-		const read = yield* dockerSource(() => Effect.succeed(`{"ID":7}\n${LISTING}`))
-		assert.deepStrictEqual([read.rows.length, read.unreadable], [5, 1])
-		assert.isTrue(yield* Effect.isFailure(dockerSource(() => Effect.succeed('{"ID":7}'))))
+		const found = yield* read([{Id: 7}, ...LISTING])
+		assert.deepStrictEqual([found.rows.length, found.unreadable], [5, 1])
+		assert.isTrue(yield* Effect.isFailure(read([{Id: 7}])))
 	})
 )
-
-it('keeps what Docker says of the other containers when some went meanwhile, and nothing when it failed', () => {
-	const stdout = 'a0f1 2026-12-14T10:00:00Z 0001-01-01T00:00:00Z\n'
-	const gone = 'error: no such object: b0\nError: No such object: c0\n'
-	assert.deepStrictEqual(inspected({code: 1, stderr: gone, stdout}), Option.some(stdout))
-	assert.deepStrictEqual(
-		inspected({code: 1, stderr: `${gone}Cannot connect to the Docker daemon\n`, stdout}),
-		Option.none()
-	)
-	assert.deepStrictEqual(inspected({code: 1, stderr: '', stdout}), Option.none())
-})

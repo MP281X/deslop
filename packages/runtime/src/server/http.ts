@@ -14,6 +14,7 @@ import {
 	Option,
 	Path,
 	Predicate,
+	Ref,
 	Result,
 	String,
 	Struct,
@@ -81,6 +82,15 @@ export function layerHttp<const Routes extends readonly AccessRoute<unknown, unk
 		Effect.gen(function* () {
 			const registered = yield* Effect.isEffect(routes) ? routes : Effect.succeed(routes)
 			yield* (yield* AppRouter).router.addAll(registered)
+		})
+	)
+}
+
+// What an app gets ready once someone who may use it opens it: a page asks for its account several round trips before its socket first asks for anything.
+export function layerOpened<E, R>(ready: Effect.Effect<Effect.Effect<void>, E, R>) {
+	return Layer.effectDiscard(
+		Effect.gen(function* () {
+			yield* Ref.set((yield* AppRouter).opened, yield* ready)
 		})
 	)
 }
@@ -181,6 +191,7 @@ export const signOutAtGateway = Effect.fn('Http.signOutAtGateway')(function* (ga
 export const layerRoutes = layerHttp(
 	Effect.gen(function* () {
 		const auth = yield* Auth
+		const opened = (yield* AppRouter).opened
 		const origins = yield* Origins
 		const issuer = Option.map(origins.domain, domain => domain.gateway.origin)
 		const traces = Option.map(origins.domain, domain => domain.traces.origin)
@@ -228,6 +239,7 @@ export const layerRoutes = layerHttp(
 				Effect.gen(function* () {
 					const account = yield* Effect.result(auth.recheck((yield* HttpServerRequest.HttpServerRequest).headers))
 					if (Result.isFailure(account)) return HttpServerResponse.empty(failureOptions(account.failure))
+					yield* opened.pipe(Ref.get, Effect.flatten, Effect.forkDetach)
 					return yield* HttpServerResponse.schemaJson(Account)(account.success, {
 						headers: {'cache-control': 'no-store'}
 					})

@@ -6,6 +6,7 @@
 // `--keep` copies this checkout's builds, <app>/{dist,bin,package.json}, into dir, where they aren't yet; `--before dir` compares those with the checkout's (or `--builds dir`) run by run, alternating.
 // Build first (`vp run build`, or `deslop-server` in each app). Every run starts from its own copy of the seeded app, drives a fresh headless Chromium with trusted input and reads the page's own PerformanceObserver entries. A journey that fails is in the results, and the command fails.
 import {cpSync, existsSync, mkdirSync, rmSync, writeFileSync} from 'node:fs'
+import {createServer} from 'node:http'
 import {dirname, join} from 'node:path'
 import {DatabaseSync} from 'node:sqlite'
 import {setTimeout as sleep} from 'node:timers/promises'
@@ -139,7 +140,7 @@ function percentile(values, p) {
 	return sorted[Math.min(sorted.length - 1, Math.ceil((p / 100) * sorted.length) - 1)]
 }
 
-// A journey's stand-ins for host commands, such as Deploy's systemctl: Node scripts on the server's PATH ahead of the host's own.
+// A journey's stand-ins for the host: its commands, such as Deploy's systemctl, as Node scripts on the server's PATH ahead of the host's own, and Docker at a socket of its own.
 function toolsEnv(home, server) {
 	if (!server.tools) return undefined
 	const dir = join(home, `${server.app}-tools`)
@@ -147,7 +148,11 @@ function toolsEnv(home, server) {
 	for (const [name, script] of Object.entries(server.tools(Date.now()))) {
 		writeFileSync(join(dir, name), `#!${process.execPath}\n${script}\n`, {mode: 0o755})
 	}
-	return {PATH: `${dir}:${process.env.PATH}`}
+	const socket = join(scratchFolder('docker'), 'docker.sock')
+	createServer((request, response) => response.end(JSON.stringify(server.docker(request.url))))
+		.listen(socket)
+		.unref()
+	return {DOCKER_HOST: `unix://${socket}`, PATH: `${dir}:${process.env.PATH}`}
 }
 
 // A journey's servers, all up and fed; the last is the one the page opens.

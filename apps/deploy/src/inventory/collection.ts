@@ -1,8 +1,9 @@
-import {Clock, Duration, Effect, FiberHandle, Number, Option, Ref, pipe} from 'effect'
+import {Clock, Duration, Effect, FiberHandle, HashSet, Number, Option, Ref, pipe} from 'effect'
 
 import {SourceRead} from './contract.ts'
-import type {InventoryItem} from './contract.ts'
+import type {InventoryItem, UnitId} from './contract.ts'
 import {dockerSource} from './docker.ts'
+import type {Docker} from './docker.ts'
 import {unreadRows} from './parse.ts'
 import type {Read} from './parse.ts'
 import {units} from './sources.ts'
@@ -59,9 +60,12 @@ const makeSource = Effect.fnUntraced(function* <E extends {readonly message: str
 	}
 })
 
-export const inventorySources = Effect.fnUntraced(function* (command: Command) {
-	const docker = yield* makeSource('Docker', dockerSource(command))
-	const user = yield* makeSource('User services', units(command, 'user'))
-	const system = yield* makeSource('System services', units(command, 'system'))
-	return {docker: docker.scan, services: Effect.all([user.scan, system.scan], {concurrency: 'unbounded'})}
+export const inventorySources = Effect.fnUntraced(function* (command: Command, docker: Docker['Service']) {
+	const containers = yield* makeSource('Docker', dockerSource(docker))
+	const user = yield* makeSource('User services', units(command, 'user', yield* Ref.make(HashSet.empty<UnitId>())))
+	const system = yield* makeSource(
+		'System services',
+		units(command, 'system', yield* Ref.make(HashSet.empty<UnitId>()))
+	)
+	return {docker: containers.scan, services: Effect.all([user.scan, system.scan], {concurrency: 'unbounded'})}
 })

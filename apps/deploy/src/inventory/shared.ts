@@ -18,10 +18,15 @@ export function ipv4Reachable(address: string) {
 	return Option.isSome(String.match(address, /^\[?(?:::ffff:)?(?:127\.0\.0\.1|0\.0\.0\.0|\*)(?:%[^\]:]+)?\]?:/u))
 }
 
+// A service that is always listed, whatever it does.
+export function alwaysListed(name: string) {
+	return Option.isSome(String.match(name, /^(?:deslop-|t3code)/u))
+}
+
 export function important(item: InventoryItem) {
 	if (item.health === 'error') return true
 	if (item.kind === 'container') return item.active
-	if (Option.isSome(String.match(item.name, /^(?:deslop-|t3code)/u))) return true
+	if (alwaysListed(item.name)) return true
 	// An idle timer target stays in Jobs between runs. Hide routine packaged services.
 	return (
 		Option.contains(item.scope, 'user') &&

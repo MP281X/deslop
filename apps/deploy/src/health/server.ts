@@ -6,6 +6,7 @@ import {
 	DateTime,
 	Duration,
 	Effect,
+	Exit,
 	HashMap,
 	Layer,
 	Option,
@@ -20,6 +21,7 @@ import {
 import {windowOf} from '@deslop/components/format'
 import {RANGE_DURATIONS} from '@deslop/components/range'
 import type {WallRange} from '@deslop/components/range'
+import {detached} from '@deslop/runtime/shared/spans'
 import {watchTiles} from '@deslop/runtime/shared/wall'
 
 import {readReleases} from './releases.ts'
@@ -113,19 +115,30 @@ export class MachineHealth extends Context.Service<MachineHealth>()('@deslop/dep
 			)
 		)
 
-		const day = Effect.gen(function* () {
-			const history = yield* metrics.read(HistoryQuery.make({minutes: Duration.days(1)}))
-			const releases = yield* readReleases(home)
-			const short = yield* pressure
-			return {
-				history,
-				pressure: {
-					disk: Option.map(short.disk, disk => `Full in about ${windowOf(Duration.max(disk.left, Duration.hours(1)))}`),
-					memory: Option.as(short.ram, 'Nearly full for ten minutes or more')
-				},
-				releases
-			}
-		})
+		// Never more than a minute old where it is shown; without its disks, which come a moment after Deploy starts, it is not kept.
+		const day = yield* Effect.cachedWithTTL(
+			Effect.gen(function* () {
+				const [history, releases, short] = yield* Effect.all(
+					[metrics.read(HistoryQuery.make({minutes: Duration.days(1)})), readReleases(home), pressure],
+					{concurrency: 'unbounded'}
+				)
+				return {
+					history,
+					pressure: {
+						disk: Option.map(
+							short.disk,
+							disk => `Full in about ${windowOf(Duration.max(disk.left, Duration.hours(1)))}`
+						),
+						memory: Option.as(short.ram, 'Nearly full for ten minutes or more')
+					},
+					releases
+				}
+			}),
+			exit =>
+				Exit.isSuccess(exit) && Array.isReadonlyArrayNonEmpty(exit.value.history.disks)
+					? Duration.seconds(50)
+					: Duration.zero
+		)
 		const look = Effect.fnUntraced(function* (read: {
 			readonly day: Effect.Success<typeof day>
 			readonly snapshot: Snapshot
@@ -139,12 +152,7 @@ export class MachineHealth extends Context.Service<MachineHealth>()('@deslop/dep
 			Stream.zipLatestAll(
 				Stream.mapEffect(Stream.tick('5 seconds'), () => machine.snapshot),
 				Stream.mapEffect(Stream.tick('1 minute'), () => starts),
-				pipe(
-					Stream.tick('1 minute'),
-					// The disks are first read a moment after Deploy starts.
-					Stream.merge(Stream.fromEffect(Effect.sleep('10 seconds'))),
-					Stream.mapEffect(() => day)
-				)
+				Stream.mapEffect(Stream.tick('10 seconds'), () => day)
 			),
 			Stream.mapEffect(live => look({day: live[2], snapshot: live[0], starts: live[1]})),
 			// Held only while someone watches: kept any longer, a read that failed would replay to whoever asks again.
@@ -167,6 +175,16 @@ export class MachineHealth extends Context.Service<MachineHealth>()('@deslop/dep
 			// Each helper on its own tile, since an agent asks for one by name.
 			newestOver: Effect.fn('MachineHealth.newestOver')((range: Duration.Duration) =>
 				newestOf(over(range, Struct.get('id')))
+			),
+			// The first look, started before it is asked for and held until it is. What it reads serves every later viewer too, so it is a stream of its own and no part of the request that opened the app.
+			opened: detached(
+				'MachineHealth.opened',
+				reads.pipe(
+					Stream.runDrain,
+					Effect.timeoutOption('4 seconds'),
+					Effect.ignore({log: 'Warn', message: 'The first look was not started early'})
+				),
+				{attributes: {'rpc.stream': true}}
 			),
 			pressure,
 			watch: (asked: Option.Option<WallRange>) =>
