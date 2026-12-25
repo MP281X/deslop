@@ -221,18 +221,19 @@ extension VerticalAlignment {
   static let openFoot = VerticalAlignment(OpenFoot.self)
 }
 
-// The lines, and over them the place the page stands at for the open ride: its day's date while the ride ends in sight under it, else the ride itself.
+// The lines, and over them the place the page stands at for the open ride: its day's date while the ride ends in sight under it, else the ride itself, clear of the date held over it.
 private struct OpenStand: Layout {
   static let id = "stand"
 
-  // How much of the page is in sight.
+  // How much of the page is in sight, and how much of it a date takes.
   let room: CGFloat
+  let date: CGFloat
   // The ride can stand at the top whatever comes after it, and nothing scrolls further than that.
   let fill: Bool
 
   private func stand(_ lines: ViewDimensions) -> CGFloat {
-    if let day = lines[explicit: .openDay], lines[.openFoot] - day <= room { return day }
-    return lines[.openRide]
+    guard let day = lines[explicit: .openDay] else { return lines[.openRide] }
+    return lines[.openFoot] - day <= room ? day : max(day, lines[.openRide] - date)
   }
 
   func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
@@ -270,6 +271,7 @@ private struct LinesPage: View {
   @State private var seen: [String] = []
   @Environment(\.dynamicTypeSize) private var type
   @ScaledMetric private var row = SharedTray.row
+  @ScaledMetric(relativeTo: .title3) private var strip: CGFloat = 49
 
   var body: some View {
     GeometryReader { bounds in
@@ -279,8 +281,8 @@ private struct LinesPage: View {
       let apart = !beside.isEmpty
       let size = bounds.size
       // A day that bends has the room of two.
-      let bends = here.contains { $0.rides.count > 1 && $0.rides.contains { $0.open != nil } }
-      let columns = type.isAccessibilitySize || bends ? 2 : max(2, Int(size.width / 250))
+      let least: CGFloat = (here + beside.joined()).contains { $0.rides.count > 1 } ? 400 : 250
+      let columns = type.isAccessibilitySize ? 2 : max(2, Int(size.width / least))
       // As wide while its ticket is read as after, whether it holds a code or not. Open upright no strip stands at the side, so the button under the thumb has a margin of its own.
       let width = codes || apart && open?.bare == false ? min(size.width * 0.58, 620)
         : apart ? (open == nil ? 0 : size.width / CGFloat(columns))
@@ -289,7 +291,7 @@ private struct LinesPage: View {
       HStack(spacing: 0) {
         if !here.isEmpty {
           ScrollView {
-            OpenStand(room: size.height - foot, fill: pose.wide) {
+            OpenStand(room: size.height - foot, date: strip, fill: pose.wide) {
               VStack(spacing: 0) { days(here, width, level: pose.wide) }
                 .scrollTargetLayout()
               Color.clear.id(OpenStand.id)
@@ -300,12 +302,19 @@ private struct LinesPage: View {
           .frame(width: apart ? width : nil)
           .scrollPosition($place, anchor: .top)
           .onScrollTargetVisibilityChange(idType: String.self) { seen = $0 }
+          .overlay(alignment: .top) {
+            // Held at the top while the open ride is in sight and the start of its day is not.
+            if let day = Self.openDay(here), let date = day.date, let first = day.rides.first, !seen.contains(first.id), let open = page.opened, seen.contains(open.id) {
+              dated(date).frame(width: width).background(Color(light: "#ffffff", dark: "#000000"), ignoresSafeAreaEdges: .top)
+                .frame(maxWidth: .infinity, alignment: .leading).accessibilityHidden(true)
+            }
+          }
         }
         // One takes the other's place.
         if apart || codes {
           ZStack {
             if let first = beside.first?.first {
-              grid(beside, size.width - width)
+              grid(beside, size.width - width, least)
                 // After another ride they start anew.
                 .id(first.id)
             }
@@ -355,33 +364,47 @@ private struct LinesPage: View {
   }
 
   // The days side by side, as many as fit.
-  private func grid(_ days: [[TripLine]], _ width: CGFloat) -> some View {
-    let columns = type.isAccessibilitySize ? 1 : min(max(1, Int(width / 250)), days.count)
+  private func grid(_ days: [[TripLine]], _ width: CGFloat, _ least: CGFloat) -> some View {
+    let columns = type.isAccessibilitySize ? 1 : min(max(1, Int(width / least)), days.count)
     return ScrollView {
       LazyVGrid(columns: Array(repeating: GridItem(spacing: 0, alignment: .top), count: columns), spacing: 40) {
         // One day after another, not the row across.
         ForEach(days, id: \.first?.id) { day in
-          VStack(spacing: 0) { self.days(day, width / CGFloat(columns)) }.accessibilityElement(children: .contain)
+          VStack(spacing: 0) {
+            // Only today has no date, and beside other days it says so.
+            if day.first?.date == nil { dated("Today") }
+            self.days(day, width / CGFloat(columns))
+          }
+          .accessibilityElement(children: .contain)
         }
       }
     }
   }
 
+  // The line that says the open ride's date: its own, or that of another booking of the same day.
+  private static func openDay(_ lines: [TripLine]) -> TripLine? {
+    let open = lines.firstIndex { $0.rides.contains { $0.open != nil } }
+    return open.flatMap { lines[...$0].last { $0.date != nil } }
+  }
+
+  private func dated(_ day: String) -> some View {
+    Text(day).font(.title3.weight(.semibold)).foregroundStyle(.secondary)
+      .accessibilityAddTraits(.isHeader)
+      .padding(.leading, 24)
+      .padding(.top, 8)
+      .padding(.bottom, 16)
+      .frame(maxWidth: .infinity, alignment: .leading)
+  }
+
   // Lines one under another. The gap between two goes with the later one; `level`, with the one before, so a date at the top stands level with the days beside it.
   private func days(_ lines: [TripLine], _ width: CGFloat, level: Bool = false) -> some View {
-    let open = lines.lastIndex { $0.rides.contains { $0.open != nil } }
-    let dated = open.flatMap { lines[...$0].last { $0.date != nil }?.id }
+    let openDay = Self.openDay(lines)?.id
     return ForEach(lines) { line in
       let lanes = LineLanes(changes: line.rides.count - 1, width: width, large: type.isAccessibilitySize)
       ForEach(Array(line.rides.enumerated()), id: \.element.id) { at, ride in
         VStack(spacing: 0) {
           if at == 0, let date = line.date {
-            Text(date).font(.title3.weight(.semibold)).foregroundStyle(.secondary)
-              .accessibilityAddTraits(.isHeader)
-              .padding(.leading, 24)
-              .padding(.top, 8)
-              .padding(.bottom, 16)
-              .frame(maxWidth: .infinity, alignment: .leading)
+            dated(date)
           }
           stretch(ride, RideStretch(ride: ride, before: at == 0 ? nil : line.rides[at - 1], last: at == line.rides.count - 1, leg: at, lanes: lanes), width)
         }
@@ -389,7 +412,7 @@ private struct LinesPage: View {
         .padding(.bottom, level && at == line.rides.count - 1 && line.id != lines.last?.id ? 40 : 0)
         .alignmentGuide(ride.open == nil ? .top : .openRide) { $0[.top] }
         .alignmentGuide(ride.open == nil ? .bottom : .openFoot) { $0[.bottom] }
-        .alignmentGuide(at == 0 && line.id == dated ? .openDay : .top) { $0[.top] }
+        .alignmentGuide(at == 0 && line.id == openDay ? .openDay : .top) { $0[.top] }
         .id(ride.id)
       }
     }
