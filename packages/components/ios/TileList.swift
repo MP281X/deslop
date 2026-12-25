@@ -136,7 +136,7 @@ struct TileListView: ExpoSwiftUI.View {
 
   private static let stride: CGFloat = 200
 
-  // The strip beside the page is margin enough. Pictures in their own shapes run from edge to edge.
+  // The strip beside the page is margin enough. Pictures in their own shapes run from edge to edge, to the very top where the bar is beside them.
   private var margins: EdgeInsets {
     let least: CGFloat = shape?.walls == nil ? 10 : 0
     return EdgeInsets(top: 0, leading: max(least, pose?.insets.leading ?? 0), bottom: 20, trailing: max(least, pose?.insets.trailing ?? 0))
@@ -179,7 +179,7 @@ struct TileListView: ExpoSwiftUI.View {
           Color.clear.frame(height: grid.height)
           // Each keeps its place in the page as it goes on and off screen, and as a fold moves it.
           ForEach(drawn(grid)) { item in
-            view(item.tile).frame(width: item.frame.width, height: item.frame.height)
+            view(item.tile, first: item.at == 0).frame(width: item.frame.width, height: item.frame.height)
               .offset(x: item.frame.minX, y: item.frame.minY)
               .accessibilitySortPriority(-Double(item.at))
           }
@@ -190,7 +190,7 @@ struct TileListView: ExpoSwiftUI.View {
       }
     }
     .contentMargins(.all, margins, for: .scrollContent)
-    .ignoresSafeArea(.container, edges: .horizontal)
+    .ignoresSafeArea(.container, edges: shape?.walls != nil && pose?.across == false ? [.horizontal, .top] : .horizontal)
     .scrollIndicators(.hidden)
     .scrollPosition($position)
     .onScrollPhaseChange { before, phase in
@@ -225,8 +225,10 @@ struct TileListView: ExpoSwiftUI.View {
     .onChange(of: Feed(tiles: props.tiles, shape: props.shape), initial: true) { take($1) }
   }
 
-  private func view(_ tile: TileContent) -> some View {
-    TileView(tile: tile, accent: accent, radius: shape?.walls == nil ? 20 : 0, send: send).equatable().environment(\.itemId, tile.id)
+  private func view(_ tile: TileContent, first: Bool) -> some View {
+    let walls = shape?.walls != nil
+    // The first stands in the round corner of the screen.
+    return TileView(tile: tile, accent: accent, radius: walls ? 0 : 20, inset: walls && first ? 16 : 8, send: send).equatable().environment(\.itemId, tile.id)
   }
 
   private var accent: Color { Color(token: props.accent) ?? .primary }
@@ -264,12 +266,14 @@ private struct TileView: View, Equatable {
   let tile: TileContent
   let accent: Color
   let radius: CGFloat
+  // Of what stands in its top corner.
+  let inset: CGFloat
   let send: TileSend
 
   private var shape: RoundedRectangle { RoundedRectangle(cornerRadius: radius, style: .continuous) }
 
   var body: some View {
-    Button { send.open(tile.id) } label: { PictureFace(content: tile, tint: accent).clipShape(shape) }
+    Button { send.open(tile.id) } label: { PictureFace(content: tile, tint: accent, inset: inset).clipShape(shape) }
       .buttonStyle(TilePress())
       .contentShape([.interaction, .accessibility, .contextMenuPreview], shape)
       .contextMenu { ActButtons(acts: tile.acts ?? [], send: send.act) }
@@ -280,7 +284,7 @@ private struct TileView: View, Equatable {
       .modifier(TileSource(id: tile.id, shape: shape))
   }
 
-  static func == (one: TileView, other: TileView) -> Bool { one.tile == other.tile && one.accent == other.accent && one.radius == other.radius }
+  static func == (one: TileView, other: TileView) -> Bool { one.tile == other.tile && one.accent == other.accent && one.radius == other.radius && one.inset == other.inset }
 }
 
 private struct TileSource: ViewModifier {
@@ -297,6 +301,7 @@ private struct TileSource: ViewModifier {
 private struct PictureFace: View {
   let content: TileContent
   let tint: Color
+  let inset: CGFloat
 
   // What stands on a picture brings its own ground, as the picture may be of any colour.
   private static let ground = Color(uiColor: .systemBackground).opacity(0.92)
@@ -324,7 +329,7 @@ private struct PictureFace: View {
           .padding(.horizontal, 7).padding(.vertical, 2)
           .foregroundStyle(badge.ink)
           .background(badge.ground, in: .capsule)
-          .padding(8)
+          .padding(inset)
         }
       }
       .overlay(alignment: .bottom) {
