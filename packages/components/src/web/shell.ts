@@ -140,7 +140,7 @@ export function crumbs<M>(
 	]
 }
 
-// The app's one bar, the same in every app: its icon and name, the page opened in it and a failed refresh's notice and what narrows that; at its end search and the account's picture.
+// The app's one bar, the same in every app: its icon and name, the page opened in it, a failed refresh's notice and what narrows the page; at its end search and the account's picture.
 function appBar<M>(
 	h: Html.H<M>,
 	options: {
