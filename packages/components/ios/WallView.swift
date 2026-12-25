@@ -142,7 +142,7 @@ struct WallView: ExpoSwiftUI.View {
   }
 
   private var wide: Bool { pose?.wide == true }
-  private var plan: WallPlan { !inPlace ? plans.narrow : wide ? plans.wide : .one }
+  private var plan: WallPlan { inPlace && wide ? plans.wide : beside.isEmpty ? plans.narrow : .one }
   // The tile on the wall that is opened, or that holds the opened one.
   private var root: WallTile? { tiles.first { tile in tile.id == opened || tile.held.contains { $0.id == opened } } }
   private var beside: String { inPlace ? root?.id ?? "" : "" }
