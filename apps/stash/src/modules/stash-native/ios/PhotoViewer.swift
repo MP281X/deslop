@@ -174,6 +174,7 @@ private struct PastEnd: UIViewRepresentable {
     // The pages around, and where they stood.
     private weak var pages: UIScrollView?
     private var from: CGFloat = 0
+    private var room = CGSize.zero
 
     private var around: [UIScrollView] { sequence(first: self as UIView, next: \.superview).compactMap { $0 as? UIScrollView } }
 
@@ -183,6 +184,12 @@ private struct PastEnd: UIViewRepresentable {
       past.delegate = self
       own.addGestureRecognizer(past)
       own.panGestureRecognizer.require(toFail: past)
+    }
+
+    // A fold may take these pictures away under the finger.
+    override func willMove(toWindow window: UIWindow?) {
+      super.willMove(toWindow: window)
+      if window == nil, [.began, .changed].contains(past.state) { pages?.contentOffset.x = from }
     }
 
     override func gestureRecognizerShouldBegin(_ gesture: UIGestureRecognizer) -> Bool {
@@ -197,8 +204,17 @@ private struct PastEnd: UIViewRepresentable {
     @objc private func moved() {
       guard let pages else { return }
       let width = pages.bounds.width
+      let now = CGSize(width: width, height: pages.contentSize.width)
+      if past.state == .began { (from, room) = (pages.contentOffset.x, now) }
+      // Folded or with other pages, they went back to the one shown, and this swipe is over.
+      guard now == room else {
+        if past.state == .changed {
+          past.isEnabled = false
+          past.isEnabled = true
+        }
+        return
+      }
       let end = pages.contentSize.width - width
-      if past.state == .began { from = pages.contentOffset.x }
       let to = from - past.translation(in: pages).x
       switch past.state {
       case .began, .changed:
@@ -206,9 +222,10 @@ private struct PastEnd: UIViewRepresentable {
         let kept = min(max(to, 0), end)
         pages.contentOffset.x = kept + (to - kept) / 3
       default:
-        let speed = past.state == .ended ? past.velocity(in: pages).x : 0
-        let page = abs(speed) > 300 ? (from / width).rounded() - (speed > 0 ? 1 : -1) : (to / width).rounded()
-        pages.setContentOffset(CGPoint(x: min(max(page * width, 0), end), y: 0), animated: true)
+        let speed = past.velocity(in: pages).x
+        let page = (past.state == .ended ? to : from) / width
+        let next = page.rounded(abs(speed) < 300 ? .toNearestOrAwayFromZero : speed > 0 ? .down : .up)
+        pages.setContentOffset(CGPoint(x: min(max(next * width, 0), end), y: 0), animated: true)
       }
     }
   }
