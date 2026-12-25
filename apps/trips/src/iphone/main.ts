@@ -1,4 +1,4 @@
-import {Array, Effect, Layer, Option, Queue, Schema, Stream, pipe} from 'effect'
+import {Array, Effect, Layer, Option, Queue, Result, Schema, Stream, pipe} from 'effect'
 
 import {Router} from 'effect/ui'
 import {requireNativeModule} from 'expo'
@@ -91,7 +91,8 @@ const session = secureSession(
 
 // A phone let in by the tailnet alone is refused each time it leaves it, and still needs its Live Activity and the alerts on it.
 const endActivities = Effect.gen(function* () {
-	if (Option.isNone(yield* session.read)) return
+	const held = yield* Effect.result(session.read)
+	if (Result.isSuccess(held) && Option.isNone(held.success)) return
 	yield* nativeCall(() => trips.restoreActivities([]), 'iOS kept the Live Activity.')
 })
 

@@ -14,7 +14,6 @@ import {
 	departureOf,
 	gateAt,
 	labelled,
-	landed,
 	line,
 	postOf,
 	routeOf,
@@ -143,11 +142,11 @@ export function alertsOf(ride: Ride, now: DateTime.Utc, context: AlertContext) {
 			pipe(
 				feederOf(ride, context.rides),
 				Option.filter(
-					// A diverted flight lands elsewhere, so it gives no time to change; one that landed leaves nothing to warn of.
+					// A diverted flight lands elsewhere, so it gives no time to change; one that arrived leaves nothing to warn of.
 					feeder =>
 						(Option.isSome(feeder.live) || Option.isSome(ride.live)) &&
 						DateTime.isLessThan(now, departureOf(ride)) &&
-						!landed(feeder)
+						!Option.exists(feeder.live, live => live.state === 'arrived')
 				),
 				Option.flatMap(feeder =>
 					Option.flatMap(changeOf(feeder, ride), time => {
