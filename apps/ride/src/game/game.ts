@@ -88,6 +88,8 @@ export abstract class Game {
 	readonly pilot = new Pilot(STEERINGS[0], this.land)
 	readonly strokes: Strokes
 	readonly figures: readonly [Figure, ...Figure[]]
+	// By place, the other three.
+	private readonly rest: readonly (readonly Figure[])[]
 	// The people, by place. The computer rides the others.
 	people: readonly Place[] = [0]
 	// Seconds since it began, the same on every machine.
@@ -120,6 +122,7 @@ export abstract class Game {
 		this.strokes = new Strokes(this.land, this.dice)
 		this.figures = Array.map(PLACES, place => new Figure(place, STEERINGS[0], this.land))
 		this.around = {all: Array.map(this.figures, figure => figure.rider), now: 0, people: []}
+		this.rest = Array.map(this.figures, figure => Array.filter(this.figures, other => other !== figure))
 		this.choose(choice)
 		this.sit(this.people)
 	}
@@ -161,7 +164,7 @@ export abstract class Game {
 	abstract readonly isNear: (figure: Figure) => boolean
 
 	others(figure: Figure) {
-		return Array.filter(this.figures, other => other !== figure)
+		return this.rest[figure.place] ?? []
 	}
 
 	// Whose shoulders this rider can land on: before a giant one has to come down on, only those of people.

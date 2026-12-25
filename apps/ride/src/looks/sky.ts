@@ -1,12 +1,12 @@
 // The painted sky: clouds round a great swirl, over far mountains.
 import {Array, Number} from 'effect'
 
-import {Dome, WIDE} from './dome.ts'
+import {Dome, HIGH, LOW, WIDE} from './dome.ts'
 import type {SkyPlace} from './dome.ts'
 import type {Stage} from './stage.ts'
 
 import {Dice} from '#game/dice.ts'
-import {mix, smooth} from '#rig/space.ts'
+import {length, mix, smooth} from '#rig/space.ts'
 
 // The clouds are laid three times: size of a stroke, and how near a cloud's edge it must be.
 const LAYERS: readonly Layer[] = [
@@ -14,8 +14,6 @@ const LAYERS: readonly Layer[] = [
 	{edge: 0.2, layer: 1, size: 0.034},
 	{edge: 0.09, layer: 2, size: 0.0175}
 ]
-// Its lowest stroke; the highest is at 1.5.
-const LOW = -0.12
 // The middle of the great swirl.
 const SWIRL_X = 0.1
 const SWIRL_Y = 0.52
@@ -64,7 +62,7 @@ function ragged(x: number, y: number) {
 function cloud(x: number, y: number) {
 	const dx = x - SWIRL_X
 	const dy = (y - SWIRL_Y) * 1.25
-	const away = Math.hypot(dx, dy)
+	const away = length(dx, dy)
 	const angle = Math.atan2(dy, dx)
 	const turned = angle + 3.1 * Math.exp(-away * 1.5)
 	const u = Math.cos(turned) * away
@@ -124,7 +122,8 @@ class Laying {
 		const angle = mix(round, (this.dice.next() - 0.5) * 0.3, smooth(0.3, 0.05, py))
 		const long = step.size * (0.8 + this.dice.next() * 0.5)
 		this.put(
-			{angle, layer: step.layer, long, wide: step.size * 0.36, x: px, y: py},
+			// Every row lies on the one below it, whichever tile it is in.
+			{angle, layer: step.layer + (y - LOW) / 2, long, wide: step.size * 0.36, x: px, y: py},
 			colourOf(px, py, inside, this.dice.next())
 		)
 	}
@@ -143,7 +142,7 @@ class Laying {
 			const py = down.y + (this.dice.next() - 0.5) * 0.008
 			const angle = steep + (this.dice.next() - 0.5) * 0.35
 			const long = 0.026 + this.dice.next() * 0.016
-			this.put({angle, layer: 3, long, wide: 0.0085, x: px, y: py}, this.hillColour(down.y - top))
+			this.put({angle, layer: 3 + (x + WIDE) / 3, long, wide: 0.0085, x: px, y: py}, this.hillColour(down.y - top))
 			down.y -= 0.017
 		}
 	}
@@ -152,7 +151,7 @@ class Laying {
 	*lay() {
 		for (const step of LAYERS) {
 			const at = {x: -WIDE, y: LOW}
-			while (at.y < 1.5) {
+			while (at.y < HIGH) {
 				at.x = -WIDE
 				while (at.x < WIDE) {
 					this.sky(step, at.x, at.y)

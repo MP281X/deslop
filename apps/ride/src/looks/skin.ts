@@ -113,7 +113,6 @@ export function* wear(
 	options: {readonly isRiding: boolean; readonly things: readonly Thing[]}
 ) {
 	const skin = new Skin(stage, look)
-	const own = yield* look.things(stage)
 	const tiles = [
 		new Tile(stage, 0, look.paint),
 		...pipe(
@@ -122,9 +121,14 @@ export function* wear(
 			Option.toArray
 		)
 	]
-	const drawn: readonly Drawn[] = Array.map([...options.things, ...own], thing => thing.dress(skin))
+	const shared: readonly Drawn[] = Array.map(options.things, thing => thing.dress(skin))
+	// With nobody riding yet, the browser builds these while the look paints its own.
+	const programs = stage.take()
+	if (!options.isRiding) for (const program of programs) program.build()
+	const own = yield* look.things(stage)
+	const drawn = [...shared, ...Array.map(own, thing => thing.dress(skin))]
 	const picture = new Worn(skin, tiles, look.hasSky ? [...drawn, new Behind(skin)] : drawn)
-	yield* stage.ready(options)
+	yield* stage.ready([...programs, ...stage.take()], options)
 	for (const tile of tiles) {
 		tile.lay()
 		yield true

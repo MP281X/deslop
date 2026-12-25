@@ -137,7 +137,7 @@ export function tilesOf<Item extends object, Look>(draw: (item: Item, look: Look
 
 // A grid of pictures fed with data: Swift draws only the tiles on screen and redraws only those whose data changed, so thousands open at once. A tile opens through `open`, made with `chooseRow`, and its acts reach `choose` by their id.
 export function tileList<M>(options: {
-	// The app's muted tint, such as `APP_TINTS.stash.dark`.
+	// The app's own colour, such as `APP_TINTS.stash.dark`.
 	readonly accent: string
 	readonly choose?: ToolbarOptions['choose'] | undefined
 	readonly key: string

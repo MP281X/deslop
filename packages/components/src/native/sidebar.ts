@@ -50,7 +50,7 @@ export type SidebarItemsOptions = {
 
 // One page under the Duo's sidebar: the account at its top and any items under it, or along the top on the open Duo in portrait. A tap opens an item, and a slide opens each it passes at once, so `open` may come several times in quick succession.
 export function sidebarPage<M>(options: {
-	// The app's muted tint, such as `APP_TINTS.stash.dark`.
+	// The app's own colour, such as `APP_TINTS.stash.dark`.
 	readonly accent: string
 	readonly account: AccountOptions
 	readonly main: Leaf<M>
