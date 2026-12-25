@@ -175,6 +175,7 @@ private struct PastEnd: UIViewRepresentable {
     private weak var pages: UIScrollView?
     private var from: CGFloat = 0
     private var room = CGSize.zero
+    private var forward = false
 
     private var around: [UIScrollView] { sequence(first: self as UIView, next: \.superview).compactMap { $0 as? UIScrollView } }
 
@@ -198,6 +199,7 @@ private struct PastEnd: UIViewRepresentable {
       pages = around.dropFirst().first { $0.contentSize.width > $0.bounds.width }
       let way = past.translation(in: own)
       guard abs(way.x) > abs(way.y) else { return false }
+      forward = way.x < 0
       return way.x > 0 ? own.contentOffset.x < 1 : own.contentOffset.x > own.contentSize.width - own.bounds.width - 1
     }
 
@@ -215,7 +217,9 @@ private struct PastEnd: UIViewRepresentable {
         return
       }
       let end = pages.contentSize.width - width
-      let to = from - past.translation(in: pages).x
+      // Taken back past its start it stays here, where the pictures go on.
+      let way = past.translation(in: pages).x
+      let to = from - (forward ? min(way, 0) : max(way, 0))
       switch past.state {
       case .began, .changed:
         // Past the first and the last page it gives a little.
