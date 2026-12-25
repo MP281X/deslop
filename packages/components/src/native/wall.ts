@@ -2,7 +2,7 @@ import {Array, Function, Option, Predicate, Record, Schema, Struct, pipe} from '
 
 import {nativeComponents} from './components.ts'
 import {accountAlert, systemFailure} from './confirmation.ts'
-import type {PhoneHost} from './grouped.ts'
+import type {PhoneHost} from './pane.ts'
 import {sidebarPage} from './sidebar.ts'
 import {partView} from './states.ts'
 import {packageView, system} from './swift-ui.ts'

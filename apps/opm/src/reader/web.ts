@@ -21,7 +21,7 @@ import {Component, Mount} from 'effect/ui'
 import {couldNotLoad, readingOf} from '@deslop/components/format'
 import {STATE_SYMBOLS} from '@deslop/components/sections'
 import {Empty, Spinner} from '@deslop/components/web/feedback'
-import {WatchLayout, watch} from '@deslop/components/web/layout'
+import {watch} from '@deslop/components/web/layout'
 import type {WebHost} from '@deslop/components/web/page'
 import {Leaf, PageStatus, Paper, Reader, ReaderPage, Scan, Strip, Turn} from '@deslop/components/web/reader'
 
@@ -253,12 +253,12 @@ function navigation(node: HTMLElement, slot: Element, moves: StripMoves, options
 				Queue.offerUnsafe(out, {from: current.getAttribute('data-turn') ?? '', page})
 			}
 		}
-		// ← turns to the next page and → back, as the pages read; Space turns to the next and Shift+Space back, as a book reader's does.
+		// ← turns to the next page and → back, as the pages read; Space and Page Down turn to the next, Shift+Space and Page Up back, as a book reader's do.
 		function keydown(event: KeyboardEvent) {
 			if (event.altKey || event.metaKey || event.ctrlKey) return
-			if (event.key === ' ') {
+			if (Array.contains([' ', 'PageDown', 'PageUp'], event.key)) {
 				event.preventDefault()
-				turn(event.shiftKey ? -1 : 1)
+				turn(event.key === 'PageUp' || (event.key === ' ' && event.shiftKey) ? -1 : 1)
 				return
 			}
 			if (event.shiftKey || (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight')) return
@@ -342,6 +342,19 @@ const Pager = Mount.makeStream(
 			)
 		)
 	}
+)
+
+// The reader's size, as the page gives it.
+const WatchLayout = Mount.makeStream('Opm/WatchLayout', {args: {}}, node =>
+	watch<{readonly height: number; readonly width: number}>(out => {
+		if (!(node instanceof HTMLElement)) throw new TypeError('The design layout mount needs an HTML element')
+		const observer = new ResizeObserver(() => {
+			const bounds = node.getBoundingClientRect()
+			Queue.offerUnsafe(out, {height: bounds.height, width: bounds.width})
+		})
+		observer.observe(node)
+		return () => observer.disconnect()
+	})
 )
 
 // The reader takes focus as it opens, so the arrow keys and Space turn pages without a click; a field being typed in keeps it. Focus it was handed draws no ring over the pages, even as keys turn them, and focus that arrives by Tab draws it at once.

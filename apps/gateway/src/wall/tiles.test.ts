@@ -112,7 +112,6 @@ it('an app shows what each model took of its thirty days, ~ where any is estimat
 it('thirty days reach from the oldest one still read to the last 24 hours, the dearest at full height', () => {
 	const month = monthOf([used(719, 1), used(24, 2), used(23, 1), used(0, 3), used(50, 0)], NOW)
 	assert.strictEqual(month.hours.length, 30)
-	assert.deepStrictEqual(month.from, Option.some('24 Nov'))
 	assert.deepStrictEqual(
 		Array.flatMap(month.hours, (day, at) => (day.much > 0 ? [[at, Number.round(Hour.reach(day), 2)]] : [])),
 		[
@@ -123,6 +122,11 @@ it('thirty days reach from the oldest one still read to the last 24 hours, the d
 			[29, 1]
 		]
 	)
+	// Half an hour before midnight, wherever this runs, the oldest hour still read is a day later.
+	const late = DateTime.toUtc(
+		DateTime.makeZonedUnsafe('2026-12-24T23:30:00', {adjustForTimeZone: true, timeZone: DateTime.zoneMakeLocal()})
+	)
+	assert.deepStrictEqual(monthOf([], late).from, Option.some('25 Nov'))
 })
 
 // Every amount on each tile.

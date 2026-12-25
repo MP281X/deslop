@@ -30,6 +30,8 @@ export function Reader<M>(
 		.class('ui-reader')
 		.attrs({'data-app': options.app, 'data-reader': ''})
 		.children(
+			// First, as it opens with the focus: the next Tab reaches Back, in the bar over it.
+			options.page,
 			h.header.class('ui-bar').children(
 				h.div
 					.class('ui-bar-start')
@@ -45,8 +47,7 @@ export function Reader<M>(
 							.children(line.text)
 					)
 				)
-			),
-			options.page
+			)
 		)
 }
 
@@ -54,12 +55,16 @@ export function Reader<M>(
 export function ReaderPage<M>(h: Html.H<M>, label: string) {
 	return h.div
 		.class('ui-reader-page')
-		.attrs({'aria-keyshortcuts': 'ArrowLeft ArrowRight Space Shift+Space', 'aria-label': label, tabindex: '0'})
+		.attrs({
+			'aria-keyshortcuts': 'ArrowLeft ArrowRight Space Shift+Space PageDown PageUp',
+			'aria-label': label,
+			tabindex: '0'
+		})
 }
 
-// The pages right to left, a slot to a page or a spread, each slot a child with its `data-turn`.
+// The pages right to left, a slot to a page or a spread, each slot a child with its `data-turn`. The page around it takes the focus, so what scrolls is no stop of its own.
 export function Strip<M>(h: Html.H<M>) {
-	return h.div.class('ui-strip').attr('aria-label', 'Pages')
+	return h.div.class('ui-strip').attrs({'aria-label': 'Pages', tabindex: '-1'})
 }
 
 // One slot of the strip, a page or a spread `of` its chapter, keyed by its `data-turn`; VoiceOver reads only the current one.
