@@ -14,11 +14,9 @@ import {
 	pipe
 } from 'effect'
 
-import {Runtime} from '@deslop/runtime/shared/activity'
-
 import type {Attribute, LogsRequest, Resource, TracesRequest} from './contract.ts'
 
-import {ArrivingLog, ReleaseVersion, ServiceName, Span, SpanLink, SpanLocator} from '#telemetry/contract.ts'
+import {ArrivingLog, ReleaseVersion, Runtime, ServiceName, Span, SpanLink, SpanLocator} from '#telemetry/contract.ts'
 import type {Attributes} from '#telemetry/contract.ts'
 import {publicText, wordsIn} from '#telemetry/shared.ts'
 

@@ -1,5 +1,5 @@
 // Puts the built Ride behind its user unit, and keeps the version before. `node tools/proof/ride.js` from a checkout with `apps/ride` built:
-// it copies the build, starts it on a scratch port and opens it like a phone does. Only when somebody rides there does it swap the folders, restart `ride.service` and ask it for the page. `--back` returns to the version before.
+// it copies the build, starts it on a scratch port and opens it like a phone does, then once in every look. Only when somebody rides there and every look can be put on does it swap the folders, restart `ride.service` and ask it for the page. `--back` returns to the version before.
 // `--home <folder>` and `--unit none` try all of it without touching the live one.
 import {execFileSync} from 'node:child_process'
 import {cpSync, existsSync, renameSync, rmSync, writeFileSync} from 'node:fs'
@@ -7,6 +7,8 @@ import {homedir} from 'node:os'
 import {join, resolve} from 'node:path'
 import {setTimeout as sleep} from 'node:timers/promises'
 import {parseArgs} from 'node:util'
+
+import {LOOKS} from '../../apps/ride/src/looks/list.ts'
 
 import {openBrowser} from './browser.js'
 import {freePort} from './ports.js'
@@ -81,9 +83,19 @@ async function prove(folder) {
 	await until('The choice from before', 20, () => read(`${changed} || (${panel} ? false : ${gear})`))
 	// What only fails after a while of riding.
 	await sleep(3000)
+	if (faults.length > 0) throw new Error(`The page threw:\n${faults.join('\n')}`)
+	// A look that does not compile leaves the game in today's look, so only the page's faults tell. Small, or a machine without a graphics chip takes long.
+	await browser.page('Emulation.setDeviceMetricsOverride', {deviceScaleFactor: 1, height: 170, mobile: true, width: 96})
+	for (const {id, name} of LOOKS) {
+		await browser.page('Page.navigate', {url: `${url}?still`})
+		await until('The still page', 20, () => read(`location.search === '?still' && window.ride !== undefined`))
+		await read(`ride.room.touch({_tag: 'Picked', axis: 'look', variant: '${id}'})`)
+		await until(name, 60, () => read('ride.draw()'))
+		await until('A giant', 20, () => read(`ride.run(1), ride.draw() && ride.room.world.sight.length > 0`))
+		if (faults.length > 0) throw new Error(`${name} cannot be put on:\n${faults.join('\n')}`)
+	}
 	await browser.close()
 	server.kill()
-	if (faults.length > 0) throw new Error(`The page threw:\n${faults.join('\n')}`)
 }
 
 async function restart() {

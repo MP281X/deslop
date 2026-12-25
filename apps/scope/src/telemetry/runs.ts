@@ -1,8 +1,6 @@
 import {Array, Duration, MutableHashMap, Number, Option, Schema, Struct, pipe} from 'effect'
 
-import {AppName, Runtime} from '@deslop/runtime/shared/activity'
-
-import {CountedOperation, OperationKey} from './contract.ts'
+import {AppName, CountedOperation, OperationKey, Runtime} from './contract.ts'
 
 const Column = Schema.fromJsonString(Schema.Array(Schema.Finite))
 
