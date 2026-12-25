@@ -39,7 +39,7 @@ The first page takes under 2 minutes, 4 in 3D, or they leave; a crude drawing is
 
    ```bash
    cd <scratch>/<round>
-   until set -- $(grep -ls '</choice>' [1-4].html) && [ $# -ge 3 ] || [ $((n += 1)) -gt 240 ]; do sleep 1; done
+   until set -- $(grep -ls '</choice' [1-4].html) && [ $# -ge 3 ] || [ $((n += 1)) -gt 240 ]; do sleep 1; done
    { cat ~/.claude/skills/visual-output/frame.html; echo '<h2>12 Title</h2>'; cat "$@"; } > page.html
    ```
 
