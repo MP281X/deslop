@@ -185,35 +185,36 @@ const downloadRelease = Effect.fnUntraced(function* (
 	release: {readonly name: string; readonly published: Option.Option<DateTime.Utc>; readonly version: AppVersion}
 ) {
 	const hourAgo = DateTime.subtractDuration(yield* DateTime.now, Duration.hours(1))
-	yield* executeProcess(
-		execPath,
-		[
-			yield* updaterNpm,
-			'install',
-			'--prefix',
-			folder,
-			'--ignore-scripts',
-			'--no-audit',
-			'--no-fund',
-			'--omit=dev',
-			// npm's own cached list can predate the release just found, which fails as "No matching version".
-			'--prefer-online',
-			'--registry=https://registry.npmjs.org',
-			`@deslop/${release.name}@${release.version}`
-		],
-		{
-			answer: ended =>
-				pipe(
-					ended.stderr,
-					String.match(/npm error code (?:E404|ETARGET)$/mu),
-					Option.filter(() => Option.exists(release.published, DateTime.isGreaterThan(hourAgo))),
-					Option.as('')
-				),
-			timeout: '5 minutes'
-		}
+	return yield* Effect.map(
+		executeProcess(
+			execPath,
+			[
+				yield* updaterNpm,
+				'install',
+				'--prefix',
+				folder,
+				'--ignore-scripts',
+				'--no-audit',
+				'--no-fund',
+				'--omit=dev',
+				// npm's own cached list can predate the release just found, which fails as "No matching version".
+				'--prefer-online',
+				'--registry=https://registry.npmjs.org',
+				`@deslop/${release.name}@${release.version}`
+			],
+			{
+				answer: ended =>
+					pipe(
+						ended.stderr,
+						String.match(/npm error code (?:E404|ETARGET)$/mu),
+						Option.filter(() => Option.exists(release.published, DateTime.isGreaterThan(hourAgo))),
+						Option.as('missing')
+					),
+				timeout: '5 minutes'
+			}
+		),
+		said => said !== 'missing'
 	)
-	const path = yield* Path.Path
-	return yield* (yield* FileSystem.FileSystem).exists(path.join(folder, 'node_modules', '@deslop', release.name))
 })
 
 // `releases` holds the release that runs and at most one more: the one before it, or a newer one that did not serve. The link `trial` names a release from before its folder exists until it has answered or given way, so an update killed at any step leaves the next one knowing what was proven. Never two processes: the service manager stops the old one before starting the new. Callers hold the lifecycle lock.
@@ -264,7 +265,7 @@ export const updateRelease = Effect.fn('Update.updateRelease')(function* (name: 
 		if (Exit.isSuccess(serving)) return `${name} ${why}\n`
 		return yield* AppError.make({
 			cause: Option.some(serving.cause),
-			message: `${name} ${running} does not serve and there is no newer release to try: ${excerpt(Cause.pretty(serving.cause))}`
+			message: `${name} ${running} does not serve, and no newer release can be tried (${why}): ${excerpt(Cause.pretty(serving.cause))}`
 		})
 	})
 	if (Array.contains(others, latest) && !Option.contains(tried, latest)) {

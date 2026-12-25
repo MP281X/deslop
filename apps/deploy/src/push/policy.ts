@@ -176,7 +176,7 @@ export function deployNotices(state: {
 					reopen: Option.some(Duration.days(1)),
 					replaces: !state.disksRead,
 					thread: 'machine',
-					// The hours left count down in the body, which never sounds again.
+					// The hours left count down in the body, which never sounds again. The receipt of an alert that stands holds this title, so the one for disks not read yet has the same.
 					title: 'Disk filling up'
 				})
 			),
