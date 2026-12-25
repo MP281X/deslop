@@ -8,7 +8,7 @@ import type {Feat, Rider} from './rider.ts'
 import {MADE} from './strokes.ts'
 
 import type {Giant} from '#giants/giant.ts'
-import {SCARVES} from '#rig/colours.ts'
+import {SCARVES, scarfOf} from '#rig/colours.ts'
 import {clamp} from '#rig/space.ts'
 import type {Vector} from '#rig/space.ts'
 
@@ -193,35 +193,38 @@ export function hopped(game: Game, rider: Rider) {
 	}
 }
 
-// Up by a friend's gift.
-export function tossed(game: Game, rider: Rider) {
-	for (const n of Array.range(1, 9)) {
+// Up by a friend's gift: a jet in the colour of whoever did it.
+export function tossed(game: Game, rider: Rider, by: Figure) {
+	const own = scarfOf(by.place, by.person)
+	for (const n of Array.range(1, 16)) {
 		game.strokes.put({
 			at: [rider.s + game.dice.between(-1, 1), rider.x + game.dice.between(-1, 1), rider.y],
-			by: [rider.vs * 0.7, game.dice.between(-4, 4), game.dice.between(6, 18)],
-			colour: n % 2 === 0 ? PALE : HONEY,
+			by: [rider.vs * 0.8, game.dice.between(-3, 3), game.dice.between(4, 20)],
+			colour: n % 4 === 0 ? PALE : own,
 			falls: 8,
-			life: 0.4,
-			long: game.dice.between(0.8, 1.7),
-			wide: 0.11
+			life: game.dice.between(0.4, 0.7),
+			long: game.dice.between(1.2, 2.6),
+			made: MADE.line,
+			wide: 0.18
 		})
 	}
 }
 
-// A wave runs out through the ground from under a rider and along with it, so fast outwards.
-export function ringed(game: Game, rider: Rider, out: number) {
+// A wave runs out through the ground from under a rider and along with it, so fast outwards, in its own colour.
+export function ringed(game: Game, figure: Figure, out: number) {
+	const own = scarfOf(figure.place, figure.person)
 	// Behind the rider is the eye: there it stays low and ends soon.
 	for (const n of Array.range(1, 56)) {
 		const around = (n / 56) * 6.283
 		const speed = out * game.dice.between(0.85, 1)
 		game.strokes.put({
-			at: [rider.s + Math.cos(around) * 2, rider.x + Math.sin(around) * 2, rider.y + 0.4],
+			at: [figure.rider.s + Math.cos(around) * 2, figure.rider.x + Math.sin(around) * 2, figure.rider.y + 0.4],
 			by: [
-				rider.vs + Math.cos(around) * speed,
+				figure.rider.vs + Math.cos(around) * speed,
 				Math.sin(around) * speed,
 				Math.cos(around) < 0 ? game.dice.between(0, 2) : game.dice.between(5, 10)
 			],
-			colour: n % 2 === 0 ? PALE : oneOf(game, RED),
+			colour: n % 3 === 0 ? PALE : own,
 			life: game.dice.between(0.35, 0.55) * Number.min(1, 1 + Math.cos(around) * 0.7),
 			long: game.dice.between(1.2, 2.6),
 			wide: 0.3
@@ -453,5 +456,35 @@ export function gusted(game: Game, rider: Rider) {
 		long: game.dice.between(1.6, 3.4),
 		made: MADE.line,
 		wide: 0.08
+	})
+}
+
+// Drawn along on a friend's ribbon: streaks in the friend's colour shoot past towards them.
+export function hauled(game: Game, figure: Figure, pull: {readonly by: Figure; readonly force: number}, dt: number) {
+	if (
+		pull.force <= 6 ||
+		game.isLate ||
+		!game.isNear(figure) ||
+		game.dice.next() >= dt * 24 ||
+		!game.strokes.isRoomy()
+	) {
+		return
+	}
+	const ahead = Number.max(4, pull.by.rider.apart(figure.rider))
+	const from = [game.dice.between(-1, 1), game.dice.between(0, 2.4)] as const
+	game.strokes.put({
+		at: [figure.rider.s, figure.rider.x + from[0], figure.rider.y + from[1]],
+		by: [
+			pull.by.rider.vs + 34,
+			((pull.by.rider.x - figure.rider.x - from[0]) * 34) / ahead + pull.by.rider.vx,
+			((pull.by.rider.y + 1.6 - figure.rider.y - from[1]) * 34) / ahead + pull.by.rider.vy
+		],
+		colour: scarfOf(pull.by.place, pull.by.person),
+		drag: 0,
+		falls: 0,
+		life: Number.min(0.7, ahead / 34),
+		long: game.dice.between(1.2, 2.4),
+		made: MADE.line,
+		wide: 0.1
 	})
 }

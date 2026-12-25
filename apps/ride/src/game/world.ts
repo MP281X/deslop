@@ -5,6 +5,7 @@ import {rushed, sparked} from './effects.ts'
 import type {Figure} from './figure.ts'
 import {Friends} from './friends.ts'
 import {Game} from './game.ts'
+import type {Burst} from './game.ts'
 import {quicker} from './rider.ts'
 import type {Feat} from './rider.ts'
 
@@ -14,7 +15,7 @@ import {Pieces} from '#giants/pieces.ts'
 import type {Figures} from '#rig/figures.ts'
 import {clamp, smooth} from '#rig/space.ts'
 import type {Vector} from '#rig/space.ts'
-import {AHEAD, Deed, News, PLACES, TODAY, changed} from '#room/contract.ts'
+import {AHEAD, Deed, News, PLACES, TODAY, Won, changed} from '#room/contract.ts'
 import type {Change, Join, Mark, Place, Run, Welcome, Word} from '#room/contract.ts'
 import type {Drive} from '#steering/drive.ts'
 
@@ -81,8 +82,9 @@ export class World extends Game {
 		this.heard = Number.increment(this.heard)
 		News.match(news, {
 			Broke: broke => {
-				const loose = this.giants.read(broke.giant)
-				this.shatter(loose.giant, this.figure(broke.place), loose.part)
+				const burst = this.giants.read(broke.giant)
+				if (burst.part === 0) this.win(Won.make({at: broke.at, giant: burst.giant.n, place: broke.place}))
+				this.shatter({...burst, at: broke.at}, this.figure(broke.place))
 			},
 			Changed: change => {
 				this.coming = [...this.coming, change]
@@ -231,37 +233,40 @@ export class World extends Game {
 	}
 
 	// Its pieces leave the body as it is now.
-	private scatter(giant: Giant, by: Figure, part: number) {
-		const others = Array.filter(this.pieces, old => old.giant !== giant)
+	private scatter(burst: Burst, by: Figure) {
+		const others = Array.filter(this.pieces, old => old.giant !== burst.giant)
 		this.pieces = pipe(
 			this.pieces,
-			Array.findFirst(old => old.giant === giant),
+			Array.findFirst(old => old.giant === burst.giant),
 			Option.orElse(() =>
-				Option.map(this.clay.shape(giant.body.figure, giant.body.pieces), shape => new Pieces(giant, shape))
+				Option.map(
+					this.clay.shape(burst.giant.body.figure, burst.giant.body.pieces),
+					shape => new Pieces(burst.giant, shape)
+				)
 			),
 			Option.match({
 				onNone: () => others,
 				onSome: pieces => {
-					pieces.free(by.rider, part)
+					pieces.free(by.rider, burst.part)
 					return [...Array.takeRight(others, 1), pieces]
 				}
 			})
 		)
 	}
 
-	protected override shatter(giant: Giant, by: Figure, part = 0) {
-		if (!this.giants.isBroken(giant, part)) this.scatter(giant, by, part)
-		if (!super.shatter(giant, by, part)) return false
-		if (by === this.mine) this.outbox(Deed.cases.Broke.make({giant: giant.n * PARTS + part}))
-		if (Math.abs(this.mine.rider.s - giant.s) >= 260) return true
-		if (part > 0) {
-			this.crack(giant, by)
+	protected override shatter(burst: Burst, by: Figure) {
+		if (!this.giants.isBroken(burst.giant, burst.part)) this.scatter(burst, by)
+		if (!super.shatter(burst, by)) return false
+		if (by === this.mine) this.outbox(Deed.cases.Broke.make({giant: burst.giant.n * PARTS + burst.part}))
+		if (Math.abs(this.mine.rider.s - burst.giant.s) >= 260) return true
+		if (burst.part > 0) {
+			this.crack(burst.giant, by)
 			return true
 		}
 		this.jolt(1)
 		for (const figure of this.figures) figure.celebrate(this.time + 0.35, figure === by ? 0.3 : 0)
 		// Whoever threw feels it as whoever flew.
-		if (by === this.mine || by.isThrownBy(this.mine.place, giant.n)) {
+		if (by === this.mine || by.isThrownBy(this.mine.place, burst.giant.n)) {
 			this.stop = 0.1
 			this.slow = by.rider.speed() > 66 ? 0.1 : 0.17
 		} else {

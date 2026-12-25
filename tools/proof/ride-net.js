@@ -904,6 +904,53 @@ const CHECKS = {
 			`${round(spread([...began.values()]), 0)} ms apart, ${round(ahead, 0)} m ahead, a giant walks ${round(walks)} m apart`
 		]
 	},
+	'the rainbow is the same for all, also for who comes in the middle': game => {
+		for (const phone of game.phones) phone.line = {jitter: 25, loss: 0.05, rtt: 200}
+		game.ride(40)
+		game.phones[0].leave()
+		game.ride(6)
+		game.join(HOME)
+		game.ride(2)
+		// A heart that has just burst is still on its way to somebody: what all know has to be alike, also in its order.
+		const phones = game.phones.slice(1)
+		const wrong = []
+		const colours = new Set()
+		const flown = new Set()
+		const gaps = []
+		const look = () => {
+			const lists = phones.map(({room}) => room.world.won)
+			const newest = Math.min(...lists.map(won => won.at(-1).giant))
+			for (const place of new Set(lists.flatMap(won => won.map(one => one.place)))) colours.add(place)
+			const known = lists.map(won =>
+				won
+					.filter(one => one.giant < newest)
+					.slice(-4)
+					.map(one => `${one.giant} ${one.place}`)
+			)
+			wrong.push(!isSame(known))
+			const {giants, land, time} = phones[0].room.world
+			// Hand in hand, each phone's own rider where that phone has it.
+			const last = lists[0].findLast(({giant}) => giants.get(giant).isTall)
+			if (!(time - last?.at > 2 && time - last?.at < 3)) return
+			for (const {rider} of phones) if (rider.y > land.base(rider.s) + 20) flown.add(rider)
+			gaps.push(spread(phones.map(({rider}) => rider.s)))
+		}
+		game.ride(60, look)
+		// These thumbs seldom break one that is too tall: the first at the next one just does.
+		const {world} = phones[0].room
+		const next = () => world.giants.next(phones[0].rider.s)
+		while (!next().isTall || next().s - phones[0].rider.s > 30) game.ride(0.1, look)
+		world.shatter({at: world.time, giant: next(), part: 0}, world.mine)
+		game.ride(5, look)
+		return [
+			wrong.filter(Boolean).length / wrong.length < 0.02 &&
+				colours.size > 1 &&
+				flown.size === phones.length &&
+				gaps.length > 0 &&
+				share(gaps, 0.5) < 4,
+			`other bands ${round((100 * wrong.filter(Boolean).length) / wrong.length)} % of the time, ${colours.size} colours, ${flown.size} flew in ${gaps.length} pictures, ${round(share(gaps, 0.5))} m apart`
+		]
+	},
 	'who joins late, lands later, rides the same way': game => {
 		game.ride(90)
 		game.phones[0].leave()
@@ -1119,7 +1166,9 @@ const CHECKS = {
 		// What is still on its way counts for nobody.
 		const last = Math.min(...game.phones.map(({rider, room}) => room.world.giants.next(rider.s).n))
 		const sure = knows.map(throws => throws.filter(one => Number(one.split(' ').at(-1)) < last).toSorted())
-		const broken = game.phones[0].told.filter(n => game.phones[0].room.world.giants.get(n).isTall)
+		const broken = game.phones[0].told.filter(
+			n => n % PARTS === 0 && game.phones[0].room.world.giants.get(n / PARTS).isTall
+		)
 		return [
 			isSame(sure) && sure[0].length > 1 && broken.length > 0,
 			`${sure.map(throws => throws.length).join(' ')} throws known, ${broken.length} broken`
@@ -1171,7 +1220,13 @@ const CHECKS = {
 // Only throws, so that nothing but the line moves a rider away from where the case put them.
 function check(name) {
 	if (!name.startsWith('who stands on'))
-		TOGETHER.splice(0, TOGETHER.length, ...TOGETHER.filter(({id: kind}) => ['push', 'tall', 'throw'].includes(kind)))
+		TOGETHER.splice(
+			0,
+			TOGETHER.length,
+			...TOGETHER.filter(({id: kind}) =>
+				['push', 'tall', 'throw', name.startsWith('the rainbow') && 'bow'].includes(kind)
+			)
+		)
 	const game = new Game(14, four())
 	game.ride(8)
 	const [isRight, saw] = CHECKS[name](game)

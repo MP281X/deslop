@@ -14,7 +14,7 @@ export const toss: Gift = {
 		return figure => {
 			if (figure === carrier) {
 				if (!carrier.rider.leaps()) return
-				if (game.time - jump.at > 0.4 && game.isNear(carrier)) tossed(game, carrier.rider)
+				if (game.time - jump.at > 0.4 && game.isNear(carrier)) tossed(game, carrier.rider, carrier)
 				jump.at = game.time
 				return
 			}

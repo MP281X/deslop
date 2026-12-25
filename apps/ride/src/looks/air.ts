@@ -5,6 +5,7 @@ import {GUSTS, Gusts} from './gusts.ts'
 import type {Drawn, Thing} from './look.ts'
 import type {Skin} from './skin.ts'
 import type {Stage} from './stage.ts'
+import {WISPS, Wisps} from './wisps.ts'
 
 import {STROKES} from '#game/strokes.ts'
 import type {Stroke} from '#game/strokes.ts'
@@ -15,9 +16,10 @@ const SIZE = 13
 export class Air implements Thing {
 	private readonly gl: WebGL2RenderingContext
 	private readonly stage: Stage
-	private readonly list = new Float32Array((STROKES + GUSTS) * SIZE)
+	private readonly list = new Float32Array((STROKES + GUSTS + WISPS) * SIZE)
 	private readonly places: WebGLBuffer
 	private readonly gusts = new Gusts()
+	private readonly wisps = new Wisps()
 
 	constructor(stage: Stage) {
 		this.gl = stage.gl
@@ -102,7 +104,8 @@ void main() {
 		return {
 			draw: (world, camera) => {
 				this.gusts.blow(world, camera.eye, camera.origin)
-				const count = this.write([world.strokes.all, this.gusts.all], camera.origin)
+				this.wisps.point(world, camera)
+				const count = this.write([world.strokes.all, this.gusts.all, this.wisps.all], camera.origin)
 				if (count === 0) return
 				program.use()
 				this.gl.bindVertexArray(layout)

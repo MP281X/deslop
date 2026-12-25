@@ -91,7 +91,7 @@ describe('the ride', () => {
 	it('can be won with every way to steer', () => {
 		for (const steering of STEERINGS) {
 			const pick = Change.cases.Picked.make({axis: 'steering', variant: steering.id})
-			const ridden = ride(60, {choice: changed(TODAY, pick)})
+			const ridden = ride(90, {choice: changed(TODAY, pick)})
 			assert.isAtLeast(ridden.broke * 2, ridden.passed, steering.name)
 		}
 	})
@@ -148,7 +148,7 @@ describe('friends', () => {
 	it('keep what came off a giant from growing back for whoever comes later', () => {
 		const world = together(1, 0)
 		const giant = world.giants.get(5)
-		world.hear(News.cases.Broke.make({giant: giant.n * PARTS + 2, place: 1}))
+		world.hear(News.cases.Broke.make({at: 1, giant: giant.n * PARTS + 2, place: 1}))
 		const late = alone()
 		late.load(world.save())
 		assert.isFalse(late.giants.isBroken(late.giants.get(giant.n)))

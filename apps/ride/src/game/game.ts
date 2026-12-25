@@ -1,5 +1,5 @@
 // The rules of one game: the land, the giants, four riders and what they do to each other, for the choice it is given. Numbers only: no page, no drawing, no network.
-import {Array, Equal, HashSet, Number, Option, Predicate, pipe} from 'effect'
+import {Array, Equal, HashSet, Number, Option, Order, Predicate, Struct, pipe} from 'effect'
 
 import {Dice} from './dice.ts'
 import {bumped, done, landed, shattered, splintered, stomped, tossed} from './effects.ts'
@@ -19,7 +19,7 @@ import {GIFTS} from '#gifts/list.ts'
 import {Ground, SEAM} from '#land/ground.ts'
 import {LAND} from '#land/list.ts'
 import {clamp} from '#rig/space.ts'
-import {PLACES, GameState, Section, changed} from '#room/contract.ts'
+import {HEARTS, PLACES, GameState, Section, Won, changed} from '#room/contract.ts'
 import type {Changed, Choice, Place, Run, VariantId, Word} from '#room/contract.ts'
 import {STEERINGS} from '#steering/list.ts'
 import {TOGETHER} from '#together/list.ts'
@@ -73,6 +73,9 @@ function sectionOf(
 	return Section.make({first: start.first, from: start.from, giants: choice.several.giants, land})
 }
 
+// A giant, or a part of it, that breaks, and when.
+export type Burst = {readonly at: number; readonly giant: Giant; readonly part: number}
+
 export type Played = {readonly id: VariantId; readonly rule: Rule}
 
 export abstract class Game {
@@ -97,11 +100,13 @@ export abstract class Game {
 	heard = 0
 	// What was agreed on and begins in a moment, the first one first.
 	coming: readonly Changed[] = []
+	// The last hearts and whose they were, the newest at the end.
+	won: readonly Won[] = []
 	protected sections: Array.NonEmptyReadonlyArray<Section>
 	// Who the giants see.
 	private readonly around: Around
 	protected rules: readonly Played[] = []
-	private gifts: readonly Touch[] = []
+	private gifts: readonly {readonly carrier: Figure; readonly touch: Touch}[] = []
 	// The choice that everything above follows.
 	private played = Option.none<Choice>()
 
@@ -187,7 +192,7 @@ export abstract class Game {
 			carrier.wear(NOTHING.body, NOTHING.knack)
 			return Array.map(given, gift => {
 				carrier.wear(gift.body, gift.knack)
-				return gift.give(carrier, this)
+				return {carrier, touch: gift.give(carrier, this)}
 			})
 		})
 	}
@@ -281,7 +286,8 @@ export abstract class Game {
 			heard: this.heard,
 			run: this.run,
 			seconds: this.time,
-			sections: this.sections
+			sections: this.sections,
+			won: this.won
 		})
 	}
 
@@ -294,6 +300,8 @@ export abstract class Game {
 		for (const broken of ride.broke) this.giants.take(broken)
 		this.heard = ride.heard
 		this.coming = ride.coming
+		// None broke later than now, whatever a phone says.
+		this.won = Array.map(ride.won, won => Won.make(Struct.assign(won, {at: Number.min(won.at, ride.seconds)})))
 		this.time = ride.seconds
 		this.choose(ride.choice, 0)
 		if (Equal.equals(this.sections, ride.sections)) return
@@ -334,8 +342,16 @@ export abstract class Game {
 	ride(figure: Figure, dt: number) {
 		figure.begin(dt, this.choice.sliders)
 		if (Option.isSome(figure.rider.on)) return
-		for (const touch of this.gifts) touch(figure, dt)
-		if (figure.rider.tossed.up > 0) this.toss(figure)
+		// Whose gift throws it the highest.
+		const thrown = {by: figure, up: 0}
+		for (const gift of this.gifts) {
+			gift.touch(figure, dt)
+			if (figure.rider.tossed.up > thrown.up) {
+				thrown.by = gift.carrier
+				thrown.up = figure.rider.tossed.up
+			}
+		}
+		if (thrown.up > 0) this.toss(figure, thrown.by)
 		for (const played of this.rules) played.rule.pull(figure, dt)
 		figure.drive.step(dt)
 		if (figure.rider.landed > 0) this.lands(figure)
@@ -345,7 +361,7 @@ export abstract class Game {
 	}
 
 	// Up into the air by a friend's gift: never past the heart just ahead, never out of a friend's hands, and the computer's rider who runs to catch somebody stays below.
-	private toss(figure: Figure) {
+	private toss(figure: Figure, by: Figure) {
 		if (figure.under.until > this.time || figure.isStruck(this.time)) return
 		const giant = this.giants.next(figure.rider.s - 7)
 		if (giant.s - Number.max(giant.grown * CLEAR, giant.low) < figure.rider.s) return
@@ -357,7 +373,10 @@ export abstract class Game {
 			return
 		}
 		// Seen once, also when a late word repeats it.
-		if (figure.flip === 0 && this.isNear(figure)) tossed(this, figure.rider)
+		if (figure.flip === 0 && this.isNear(figure)) {
+			tossed(this, figure.rider, by)
+			by.greet(this.time)
+		}
 		figure.somersault()
 	}
 
@@ -396,8 +415,8 @@ export abstract class Game {
 		)
 		if (met === 'misses' || isLeft) return
 		giant.answer(figure.rider, met, this.time)
-		if (met === 'breaks') this.shatter(giant, figure)
-		else if (Predicate.isNumber(met)) this.shatter(giant, figure, met)
+		if (met === 'breaks') this.shatter({at: this.time, giant, part: 0}, figure)
+		else if (Predicate.isNumber(met)) this.shatter({at: this.time, giant, part: met}, figure)
 		else this.baffle(giant, figure)
 	}
 
@@ -422,16 +441,35 @@ export abstract class Game {
 		}
 	}
 
+	// Whose heart it was, as far as this machine knows.
+	protected heart(giant: number) {
+		return Array.findFirst(this.won, won => won.giant === giant)
+	}
+
+	// Whose heart it is. The server knows best, if two broke it at once.
+	protected win(heart: Won) {
+		this.won = pipe(
+			this.won,
+			Array.filter(won => won.giant !== heart.giant),
+			Array.append(heart),
+			Array.sortWith(Struct.get('at'), Order.Number),
+			Array.takeRight(HEARTS)
+		)
+	}
+
 	// A giant, or a part of it, breaks once. Says whether it was this time.
-	protected shatter(giant: Giant, by: Figure, part = 0) {
-		if (this.giants.isBroken(giant, part)) return false
-		this.giants.take(giant.n * PARTS + part)
-		if (part > 0) {
-			splintered(this, giant, by.rider)
+	protected shatter(burst: Burst, by: Figure) {
+		if (this.giants.isBroken(burst.giant, burst.part)) return false
+		this.giants.take(burst.giant.n * PARTS + burst.part)
+		if (burst.part > 0) {
+			splintered(this, burst.giant, by.rider)
 			return true
 		}
-		shattered(this, giant, by.rider)
-		for (const played of this.rules) played.rule.broke(giant, by)
+		if (Option.isNone(this.heart(burst.giant.n))) {
+			this.win(Won.make({at: burst.at, giant: burst.giant.n, place: by.place}))
+		}
+		shattered(this, burst.giant, by.rider)
+		for (const played of this.rules) played.rule.broke(burst.giant, by)
 		return true
 	}
 }

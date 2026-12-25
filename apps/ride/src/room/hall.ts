@@ -1,14 +1,14 @@
 // One game on the server: the same rules as on the phones, for four riders. People say where they are, the computer rides the empty places here, and what counts for everybody gets its order here. It rides on only when a phone asks, up to the moment it asks for.
-import {Array, Deferred, Effect, Equal, Function, Number, Option, Order, Predicate, Queue, pipe} from 'effect'
+import {Array, Deferred, Effect, Equal, Function, Number, Option, Order, Predicate, Queue, Struct, pipe} from 'effect'
 
-import {AHEAD, Deed, Moved, News, RideError, TODAY, Welcome} from './contract.ts'
+import {AHEAD, Deed, Moved, News, RideError, TODAY, Welcome, Won} from './contract.ts'
 import type {Change, GameState, Join, Key, Mark, Move, Word} from './contract.ts'
 
 import type {Figure} from '#game/figure.ts'
 import {Friends} from '#game/friends.ts'
 import {Game, STEP} from '#game/game.ts'
+import type {Burst} from '#game/game.ts'
 import {PARTS} from '#giants/crowd.ts'
-import type {Giant} from '#giants/giant.ts'
 
 // Longer than this nobody asked, so nobody rode.
 const PAUSE = 10
@@ -178,8 +178,16 @@ export class Hall extends Game {
 			const isBack = isSame && join.isLive && seat.isOf(join)
 			seat.give(join, line)
 			this.count()
-			// What it broke while the line was gone.
-			if (isSame) for (const giant of join.ride.broke) this.smash(giant, seat.figure)
+			// What it broke while the line was gone, and when.
+			if (isSame) {
+				for (const heart of Array.filter(join.ride.won, won => Option.isNone(this.heart(won.giant)))) {
+					const at = Number.min(heart.at, this.time)
+					this.win(Won.make(Struct.assign(heart, {at})))
+					this.smash(heart.giant * PARTS, this.figure(heart.place), at)
+				}
+				// Whose heart is not told any more is too old to count.
+				for (const giant of join.ride.broke) this.smash(giant, seat.figure, 0)
+			}
 			// The computer's riders come along at once.
 			this.tick(STEP)
 			for (const one of isNewer ? this.seats : [seat]) {
@@ -286,15 +294,15 @@ export class Hall extends Game {
 	}
 
 	// The first one counts.
-	private smash(broken: number, by: Figure) {
-		const loose = this.giants.read(broken)
-		this.shatter(loose.giant, by, loose.part)
+	private smash(broken: number, by: Figure, at = this.time) {
+		this.shatter({...this.giants.read(broken), at}, by)
 	}
 
 	// The computer's riders knock parts out here too.
-	protected override shatter(giant: Giant, by: Figure, part = 0) {
-		if (!super.shatter(giant, by, part)) return false
-		this.announce(News.cases.Broke.make({giant: giant.n * PARTS + part, place: by.place}))
+	protected override shatter(burst: Burst, by: Figure) {
+		if (!super.shatter(burst, by)) return false
+		const giant = burst.giant.n * PARTS + burst.part
+		this.announce(News.cases.Broke.make({at: burst.at, giant, place: by.place}))
 		return true
 	}
 
