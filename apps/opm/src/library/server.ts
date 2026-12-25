@@ -1,6 +1,21 @@
-import {Array, Context, Effect, FileSystem, HashSet, Layer, Option, Path, Schema, Stream, Struct, pipe} from 'effect'
+import {
+	Array,
+	ByteSize,
+	Context,
+	Effect,
+	FileSystem,
+	HashSet,
+	Layer,
+	Option,
+	Path,
+	Schema,
+	Stream,
+	Struct,
+	pipe
+} from 'effect'
 
 import {Digest} from 'effect/crypto'
+import type {HttpClientError} from 'effect/http'
 import {
 	FetchHttpClient,
 	HttpClient,
@@ -58,8 +73,9 @@ class Covers extends Context.Service<Covers>()('@deslop/opm/library/server/Cover
 		const directory = path.join(yield* dataDirectory, 'covers')
 		yield* fs.makeDirectory(directory, {recursive: true})
 
+		// Drawn another way, a cover is another one.
 		const nameOf = Effect.fnUntraced(function* (source: string) {
-			return yield* digest.digestHex(Digest.sha256, new TextEncoder().encode(source))
+			return yield* digest.digestHex(Digest.sha256, new TextEncoder().encode(Array.join([...drawing, source], ' ')))
 		})
 		const listed = Effect.map(
 			SqlSchema.findAll({
@@ -74,7 +90,14 @@ class Covers extends Context.Service<Covers>()('@deslop/opm/library/server/Cover
 		)
 
 		const fetched = Effect.fnUntraced(function* (response: HttpClientResponse.HttpClientResponse) {
-			return new Uint8Array(yield* (yield* HttpClientResponse.filterStatusOk(response)).arrayBuffer)
+			// The largest today is 40 MB.
+			return yield* pipe(
+				(yield* HttpClientResponse.filterStatusOk(response)).stream,
+				Stream.limitBytes<HttpClientError.HttpClientError | AppError, never>(ByteSize.mebibytes(80), () =>
+					Stream.fail(AppError.make({message: 'A cover was larger than any page'}))
+				),
+				Stream.mkUint8Array
+			)
 		})
 		const draw = Effect.fnUntraced(
 			function* (source: string, name: string) {
@@ -87,7 +110,8 @@ class Covers extends Context.Service<Covers>()('@deslop/opm/library/server/Cover
 					cwd: folder,
 					forceKillAfter: '5 seconds',
 					stderr: 'pipe',
-					stdin: Stream.make(page)
+					stdin: Stream.make(page),
+					stdout: 'ignore'
 				})
 				const said = yield* Stream.mkString(Stream.decodeText(child.stderr))
 				if ((yield* child.exitCode) !== 0) return yield* AppError.make({message: `A cover could not be drawn: ${said}`})
@@ -129,15 +153,16 @@ class Covers extends Context.Service<Covers>()('@deslop/opm/library/server/Cover
 		return {
 			// The picture, or where it is whole while there is none; nothing for one that no chapter has.
 			find: Effect.fn('Covers.find')(function* (source: string, width: number) {
-				if (!Array.contains(yield* listed, source)) return HttpServerResponse.empty({status: 404})
-				const file = path.join(directory, yield* nameOf(source), `${width}.webp`)
-				if (!(yield* fs.exists(file))) {
-					return HttpServerResponse.redirect(source, {headers: {'cache-control': 'no-store'}})
+				const found = yield* Effect.option(fs.readFile(path.join(directory, yield* nameOf(source), `${width}.webp`)))
+				if (Option.isSome(found)) {
+					return HttpServerResponse.uint8Array(found.value, {
+						contentType: 'image/webp',
+						headers: {'cache-control': 'private, max-age=31536000, immutable'}
+					})
 				}
-				return HttpServerResponse.uint8Array(yield* fs.readFile(file), {
-					contentType: 'image/webp',
-					headers: {'cache-control': 'private, max-age=31536000, immutable'}
-				})
+				return Array.contains(yield* listed, source)
+					? HttpServerResponse.redirect(source, {headers: {'cache-control': 'no-store'}})
+					: HttpServerResponse.empty({status: 404})
 			})
 		}
 	})

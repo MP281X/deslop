@@ -53,10 +53,14 @@ export function coverOf(library: Library, id: ChapterKey) {
 	)
 }
 
+// Each a step of a half wider than the one before, and past them the whole page. A browser goes on to the next only halfway there, so each says it is half a step narrower than it is, and none is ever drawn larger than it is.
 export function coverSizes(cover: string) {
 	return pipe(
-		COVER_WIDTHS,
-		Array.map(width => `/api/covers/${width}?${new URLSearchParams({of: cover})} ${width}w`),
+		[
+			...Array.map(COVER_WIDTHS, width => ({src: `/api/covers/${width}?${new URLSearchParams({of: cover})}`, width})),
+			{src: cover, width: 2400}
+		],
+		Array.map(size => `${size.src} ${Number.round(size.width / Math.sqrt(1.5), 0)}w`),
 		Array.join(', ')
 	)
 }
