@@ -56,14 +56,15 @@ A look is made ready while the old one goes on: `Stage.ready` builds its program
 
 Every phone rides its own rider and works out the others by the same rules, on one clock. The server plays the same game in numbers (`src/room/hall.ts`), only when a phone asks, and is right about what counts for everybody.
 
-- **Places.** Fifteen times a second with friends, and half as often without, a phone calls `room.move` with where its rider is, and the answer says where the server has the others at that moment (`src/room/client.ts`). Between answers they ride on by the rules, and what was wrong glides away. The answers keep the clock too (`src/room/watch.ts`).
-- **What happens once.** A broken giant, a word between riders and a touch in the menu are said again with every move until the server has counted them. Everybody hears them in the server's order through `room.join`.
+- **Places.** Twenty times a second with friends, and seven times without, a phone calls `room.move` with where its rider is, and the answer says where the server has the others (`src/room/client.ts`). Between answers they ride on by the rules, and what was wrong glides away. The answers keep the clock too (`src/room/watch.ts`).
+- **At once.** The server keeps the last three moves of a phone unanswered (`src/room/hall.ts`). When a friend's thumb does something nobody could work out, one of them is answered right then, so it comes one way there and back after it happened and costs no message more.
+- **What happens once.** A broken giant, a word between riders and a touch in the menu are said again with every move until the server has counted them. Everybody hears them in the server's order, again with every answer until their phone has them. Never send them as a stream: that waits for a way there and back after each one.
 - **The menu.** A change begins 0.6 seconds later at the same moment of the game for everybody. Other land and giants begin 300 metres ahead of the first rider.
 - **Coming back.** A phone keeps its game, its seat's key and its rider, brings them along on every new line, and the page keeps them while it is away. A server that began anew goes on with what the phones bring.
 
 A variant needs nothing of this: its rules run on every machine. A `Rule` hears `game.tell` on every machine, for the figure it is about. What it changes has to be the rider itself: a memory of its own that lasts, like whose turn it is, would differ between phones and be empty for whoever comes later. A giant that moves by itself takes its place from the game's clock that `move` hands it, never from chance. What it adds up in between, like how far the moth has come down, has to settle within a second or two, for whoever comes later.
 
-`node tools/proof/ride-net.js` rides the app's own phones and server over bad lines, twenty ways, in a quarter of a minute; with a part of a case's name, only that.
+`node tools/proof/ride-net.js` rides the app's own phones and server over bad lines, twenty-one ways, in under half a minute; with a part of a case's name, only that.
 
 ## Putting it live
 

@@ -1,5 +1,5 @@
 // One game on the server: the same rules as on the phones, for four riders. People say where they are, the computer rides the empty places here, and what counts for everybody gets its order here. It rides on only when a phone asks, up to the moment it asks for.
-import {Array, Function, Number, Option, Order, Predicate, Queue, pipe} from 'effect'
+import {Array, Deferred, Effect, Equal, Function, Number, Option, Order, Predicate, Queue, pipe} from 'effect'
 
 import {AHEAD, Deed, Moved, News, TODAY, Welcome} from './contract.ts'
 import type {Change, GameState, Join, Key, Mark, Move, Word} from './contract.ts'
@@ -16,14 +16,19 @@ const PAUSE = 10
 const STALE = 1
 // A change begins so many seconds after it was made, when every phone has heard of it.
 const SOON = 0.6
+// So many of a phone's moves wait for their answer, so there is always one left for what nobody foresees.
+const WAITING = 3
 // How much news a phone may miss and still hear.
 const LOG = 64
 
 const AHEADMOST = Order.mapInput(Order.Number, (figure: Figure) => figure.rider.s)
 const LONGEST = Order.mapInput(Order.Number, (seat: Seat) => seat.figure.silent)
 
-// What one phone hears.
-export type Line = Queue.Queue<News | Welcome>
+// What one phone hears when it comes in, or when somebody brings a newer game along.
+export type Line = Queue.Queue<Welcome>
+// A phone's move that waits for its answer, and how much it knew then.
+export type Asked = {readonly answer: Deferred.Deferred<Moved>; readonly move: Move}
+type Waiting = Asked & {readonly since: number}
 
 // Somebody has it until they are lost, and a line while they are connected. Who comes back with the key gets it again, unless somebody else sat down meanwhile.
 class Seat {
@@ -31,6 +36,7 @@ class Seat {
 	isTaken = false
 	private key = Option.none<typeof Key.Type>()
 	line = Option.none<Line>()
+	private asked: readonly Waiting[] = []
 	// The last of their deeds that counted.
 	count = 0
 
@@ -38,24 +44,34 @@ class Seat {
 		this.figure = figure
 	}
 
+	// A page opened anew has the seat it kept, but a copy of one that still rides there has not.
 	isOf(join: Join) {
-		return Option.contains(this.key, join.key)
+		if (!join.isLive && Option.isSome(this.line) && this.figure.silent <= STALE) return false
+		return this.figure.place === join.place && Option.contains(this.key, join.key)
 	}
 
 	// Whoever has no key counts from the start.
 	give(join: Join, line: Line) {
 		this.count = this.isOf(join) ? Number.min(this.count, join.count) : 0
 		this.isTaken = true
+		this.asked = []
 		this.key = Option.some(join.key)
 		this.line = Option.some(line)
 	}
 
-	say(news: News | Welcome) {
-		Option.map(this.line, line => Queue.offerUnsafe(line, news))
-	}
-
 	leave(line: Line) {
 		this.line = Option.filter(this.line, own => own !== line)
+	}
+
+	wait(asked: Waiting) {
+		this.asked = [...this.asked, asked]
+	}
+
+	// The first move that waits, if so many others do too.
+	next(others: number) {
+		const first = this.asked.length > others ? Array.head(this.asked) : Option.none()
+		if (Option.isSome(first)) this.asked = Array.drop(this.asked, 1)
+		return first
 	}
 
 	free() {
@@ -156,15 +172,14 @@ export class Hall extends Game {
 			Array.filter(News.isAnyOf(['Said'])),
 			Array.filter(said => said.word.to === seat.figure.place && said.place !== seat.figure.place)
 		)
-		seat.say(
-			Welcome.make({
-				marks: Array.map(this.figures, figure => figure.mark()),
-				missed,
-				people: this.people,
-				place: seat.figure.place,
-				ride: this.save()
-			})
-		)
+		const welcome = Welcome.make({
+			marks: Array.map(this.figures, figure => figure.mark()),
+			missed,
+			people: this.people,
+			place: seat.figure.place,
+			ride: this.save()
+		})
+		Option.map(seat.line, line => Queue.offerUnsafe(line, welcome))
 	}
 
 	// The line is gone. The seat stays theirs until they are lost.
@@ -172,31 +187,52 @@ export class Hall extends Game {
 		for (const seat of this.seats) seat.leave(line)
 	}
 
-	// Where this phone's rider is and what it did. The answer is where everybody is.
-	answer(line: Line, move: Move, now: number) {
+	// Where this phone's rider is and what it did. Its move before is answered now, and those of its friends if they could not know.
+	hear(line: Line, asked: Asked, now: number) {
+		const heard = this.heard
 		this.until(now)
-		return pipe(
+		pipe(
 			this.seats,
 			Array.findFirst(seat => Option.contains(seat.line, line)),
 			Option.map(seat => {
-				const late = this.time - move.seconds
-				if (late < STALE) this.put(seat.figure, move.mark, late)
-				else seat.figure.hear()
-				for (const told of move.deeds) if (seat.counts(told.count)) this.judge(told.deed, seat.figure)
-				return Moved.make({
-					count: seat.count,
-					heard: this.heard,
-					marks: Array.map(this.others(seat.figure), other => other.mark()),
-					people: this.people,
-					seconds: this.time
-				})
+				const late = this.time - asked.move.seconds
+				const isTurned = late < STALE && this.put(seat.figure, asked.move.mark, late)
+				seat.figure.hear()
+				for (const told of asked.move.deeds) if (seat.counts(told.count)) this.judge(told.deed, seat.figure)
+				seat.wait({...asked, since: this.time})
+				const spare = this.heard > heard ? 0 : 1
+				if (isTurned || spare === 0) for (const other of this.seats) if (other !== seat) this.answer(other, spare)
+				this.answer(seat, WAITING)
 			})
 		)
 	}
 
+	// Where everybody is, and what happened since it asked: to its first move, if so many others still wait.
+	private answer(seat: Seat, others: number) {
+		Option.map(seat.next(others), asked => {
+			const moved = Moved.make({
+				count: seat.count,
+				heard: this.heard,
+				marks: Array.map(this.others(seat.figure), other => other.mark()),
+				news: Array.takeRight(this.log, this.heard - asked.move.heard),
+				people: this.people,
+				seconds: this.time,
+				waited: this.time - asked.since
+			})
+			Deferred.doneUnsafe(asked.answer, Effect.succeed(moved))
+		})
+	}
+
+	// Says whether its thumb did something else than everybody works out.
 	private put(figure: Figure, mark: Mark, late: number) {
+		const was = {aim: figure.rider.aim, hold: figure.rider.hold, on: figure.rider.on}
 		figure.take(mark)
 		this.catchUp(figure, late)
+		return (
+			was.hold !== figure.rider.hold ||
+			!Equal.equals(was.on, figure.rider.on) ||
+			Math.abs(was.aim - figure.rider.aim) > 0.04
+		)
 	}
 
 	private count() {
@@ -206,7 +242,6 @@ export class Hall extends Game {
 	private announce(news: News) {
 		this.heard = Number.increment(this.heard)
 		this.log = Array.takeRight([...this.log, news], LOG)
-		for (const seat of this.seats) seat.say(news)
 	}
 
 	// The first one counts.

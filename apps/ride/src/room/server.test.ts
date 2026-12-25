@@ -10,7 +10,6 @@ import {
 	MutableRef,
 	Number,
 	Predicate,
-	Schema,
 	Stream,
 	Struct,
 	pipe
@@ -18,22 +17,8 @@ import {
 
 import {TestClock} from 'effect/testing'
 
-import {
-	Change,
-	Deed,
-	Join,
-	Key,
-	Move,
-	GameState,
-	News,
-	Run,
-	TODAY,
-	VariantId,
-	Welcome,
-	Word,
-	changed
-} from './contract.ts'
-import type {Place} from './contract.ts'
+import {Change, Deed, Join, Key, Move, GameState, News, Run, TODAY, VariantId, Word, changed} from './contract.ts'
+import type {Moved, Place, Welcome} from './contract.ts'
 import {Rooms} from './server.ts'
 
 import {World} from '#game/world.ts'
@@ -63,27 +48,39 @@ function opened(key: number, place: Place = 0) {
 
 // It comes in, and says what it did.
 const phone = Effect.fnUntraced(function* (server: typeof Rooms.Service, connection: number, join: Join) {
-	const heard = MutableRef.make<readonly (News | Welcome)[]>([])
+	const welcomes = MutableRef.make<readonly Welcome[]>([])
+	const answers = MutableRef.make<readonly Moved[]>([])
 	const fiber = yield* server.join(join, connection).pipe(
-		Stream.runForEach(news => Effect.sync(() => MutableRef.set(heard, [...MutableRef.get(heard), news]))),
+		Stream.runForEach(welcome => Effect.sync(() => MutableRef.set(welcomes, [...MutableRef.get(welcomes), welcome]))),
 		Effect.forkScoped
 	)
 	yield* TestClock.adjust('10 millis')
-	const welcome = yield* pipe(MutableRef.get(heard), Array.findFirst(Schema.is(Welcome)), Effect.fromOption)
+	const welcome = yield* pipe(MutableRef.get(welcomes), Array.head, Effect.fromOption)
+	// The answer comes later.
+	const does = Effect.fnUntraced(function* (...deeds: readonly Deed[]) {
+		const move = Move.make({
+			deeds: Array.map(deeds, (deed, n) => ({count: Number.increment(n), deed})),
+			heard: welcome.ride.heard,
+			mark: join.mark,
+			seconds: welcome.ride.seconds
+		})
+		yield* server.move(move, connection).pipe(
+			Effect.map(moved => MutableRef.set(answers, [...MutableRef.get(answers), moved])),
+			Effect.forkScoped
+		)
+		yield* TestClock.adjust('1 millis')
+	})
 	return {
-		does: (...deeds: readonly Deed[]) =>
-			server.move(
-				Move.make({
-					deeds: Array.map(deeds, (deed, n) => ({count: Number.increment(n), deed})),
-					mark: join.mark,
-					seconds: welcome.ride.seconds
-				}),
-				connection
-			),
+		answers: Effect.sync(() => MutableRef.get(answers)),
+		does,
 		fiber,
-		news: Effect.sync(() => Array.filter(MutableRef.get(heard), Schema.is(News))),
+		// Everything since it came in, with as many moves as may wait.
+		news: Effect.gen(function* () {
+			yield* Effect.replicateEffect(does(), 4)
+			return pipe(MutableRef.get(answers), Array.takeRight(1), Array.flatMap(Struct.get('news')))
+		}),
 		welcome,
-		welcomes: Effect.sync(() => Array.filter(MutableRef.get(heard), Schema.is(Welcome)))
+		welcomes: Effect.sync(() => MutableRef.get(welcomes))
 	}
 })
 
@@ -131,6 +128,23 @@ it.effect(
 )
 
 it.effect(
+	'answers a friend at once when somebody did something, and else with a later move',
+	Effect.fnUntraced(function* () {
+		const server = yield* rooms
+		const first = yield* phone(server, 1, opened(1))
+		const second = yield* phone(server, 2, opened(2))
+		yield* first.does()
+		yield* second.does()
+		assert.lengthOf(yield* first.answers, 0)
+		yield* second.does(Deed.cases.Broke.make({giant: 0}))
+		assert.deepStrictEqual(Array.flatMap(yield* first.answers, Struct.get('news')), [
+			News.cases.Broke.make({giant: 0, place: 1})
+		])
+		assert.lengthOf(yield* second.answers, 0)
+	})
+)
+
+it.effect(
 	'gives a giant to the first who broke it',
 	Effect.fnUntraced(function* () {
 		const server = yield* rooms
@@ -153,6 +167,11 @@ it.effect(
 		yield* Fiber.interrupt(first.fiber)
 		yield* TestClock.adjust('2 seconds')
 		assert.strictEqual((yield* phone(server, 3, opened(3))).welcome.place, 2)
+		const again = yield* phone(server, 4, opened(1))
+		assert.strictEqual(again.welcome.place, 0)
+		// A page opened from what another one kept has a seat of its own while that one rides.
+		const copy = Join.make(Struct.assign(opened(1), {isLive: false}))
+		assert.strictEqual((yield* phone(server, 6, copy)).welcome.place, 3)
 		const back = yield* phone(server, 4, opened(1))
 		assert.strictEqual(back.welcome.place, 0)
 		yield* Fiber.interrupt(back.fiber)

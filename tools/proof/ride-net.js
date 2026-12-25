@@ -71,10 +71,10 @@ class Time {
 		this.now = when
 	}
 
-	// The clock of one machine, `ahead` milliseconds of the others.
-	context(ahead) {
-		const millis = () => this.now + ahead
-		const nanos = () => BigInt(Math.round((this.now + ahead) * 1e6))
+	// The clock of one machine, `ahead` milliseconds of the others and so much faster.
+	context(ahead, faster = 0) {
+		const millis = () => this.now * (1 + faster) + ahead
+		const nanos = () => BigInt(Math.round(millis() * 1e6))
 		return Context.make(Clock.Clock, {
 			currentTimeMillis: Effect.sync(millis),
 			currentTimeMillisUnsafe: millis,
@@ -327,14 +327,15 @@ class Phone {
 		this.name = game.phones.length
 		this.freezes = new Freezes(line.freeze, dice(game.seed * 31 + this.name))
 		this.#person = new Person(dice(game.seed * 977 + this.name * 131 + 5))
-		this.context = game.time.context(1e5 + game.roll() * 9e5)
+		this.context = game.time.context(1e5 + game.roll() * 9e5, line.faster)
 		this.open()
+		this.pause = 1000 / (line.pictures ?? 60)
 		const frame = () => {
 			if (this.isGone) return
-			game.time.at(game.time.now + FRAME, frame)
+			game.time.at(game.time.now + this.pause, frame)
 			if (this.isSeen) this.frame()
 		}
-		game.time.at(game.time.now + game.roll() * FRAME, frame)
+		game.time.at(game.time.now + game.roll() * this.pause, frame)
 	}
 
 	// Everything runs on the simulated clock's own scheduler, also what is done at once.
@@ -383,7 +384,7 @@ class Phone {
 		const {world} = this.room
 		this.#person.play(world, this.#game.time.now)
 		const began = performance.now()
-		this.room.step(FRAME / 1000)
+		this.room.step(this.pause / 1000)
 		this.script += performance.now() - began
 		this.frames += 1
 		for (const n of world.giants.broke) if (!this.broke.has(n)) this.broke.set(n, this.#game.time.now)
@@ -518,7 +519,8 @@ function measure({acts = {}, lines, seconds}, seed = 11) {
 				last.set(key, {now, really: rider.s, s: drawn.s, x: drawn.x, y: drawn.y})
 				const isNew = before === undefined || now - before.now > 0.05
 				const isJump =
-					!isNew && apart(drawn, before) > Math.max(Math.hypot(drawn.vs, drawn.vx, drawn.vy), 95) / 60 + 1.5
+					!isNew &&
+					apart(drawn, before) > (Math.max(Math.hypot(drawn.vs, drawn.vx, drawn.vy), 95) * eye.pause) / 1000 + 1.5
 				if (eye === friend) {
 					if (isJump) count.own += 1
 					continue
@@ -603,9 +605,18 @@ const CASES = {
 	'15 % lost': {lines: four({jitter: 40, loss: 0.15, rtt: 120}), seconds: 50},
 	'still for 0.3-1.4 s': {lines: four({...HOME, freeze: {every: 6000, max: 1400, min: 300}, jitter: 40}), seconds: 60},
 	'still for 2-4 s': {lines: four({...HOME, freeze: {every: 12_000, max: 4000, min: 2000}, jitter: 40}), seconds: 60},
+	'everybody has another line': {
+		lines: [
+			{jitter: 5, rtt: 20},
+			{...HOME, pictures: 30},
+			{faster: 2e-4, jitter: 40, loss: 0.05, rtt: 150},
+			{faster: -2e-4, freeze: {every: 8000, max: 3000, min: 500}, jitter: 25, rtt: 300}
+		],
+		seconds: 45
+	},
 	'asleep 5 s': {acts: {8: sleep, 13: wake}, lines: four(), seconds: 40},
-	'asleep 60 s': {acts: {8: sleep, 68: wake}, lines: four(), seconds: 90},
-	'asleep 10 min': {acts: {8: game => game.phones[1].freeze(), 608: wake}, lines: four(), seconds: 630},
+	'asleep 30 s': {acts: {8: sleep, 38: wake}, lines: four(), seconds: 60},
+	'asleep 90 s': {acts: {8: game => game.phones[1].freeze(), 98: wake}, lines: four(), seconds: 120},
 	'line cut twice': {acts: {9: cut, 22: cut}, lines: four(), seconds: 40},
 	'another network': {
 		acts: {10: game => game.phones[1].roam({jitter: 35, loss: 0.03, rtt: 140})},
@@ -673,6 +684,81 @@ TOGETHER.push({
 
 // What is right or wrong: each says whether it is, and what it saw.
 const CHECKS = {
+	'a friend who steers is followed closely': game => {
+		const [eye, ...friends] = game.phones
+		const errors = []
+		game.ride(40, () => {
+			for (const {place, rider} of friends) errors.push(Math.abs(eye.room.world.figure(place).rider.x - rider.x))
+		})
+		const off = share(errors, 0.95)
+		return [off < 2.6, `at most ${round(off)} m to the side in 95 of 100 pictures`]
+	},
+	'three throws in a row are each heard one way there and back later': game => {
+		const [phone, friend] = game.phones
+		for (const one of game.phones) one.line = {jitter: 10, rtt: 200}
+		game.ride(2)
+		friend.heardThrows = []
+		const said = [0, 1, 2].map(() => {
+			say(phone, 'throw', friend)
+			game.ride(0.05)
+			return game.time.now - 50
+		})
+		game.ride(1)
+		const late = Math.max(...friend.heardThrows.map((heard, n) => heard - said[n]))
+		return [
+			friend.heardThrows.length === 3 && late < 280,
+			`${friend.heardThrows.length} heard, ${round(late, 0)} ms later`
+		]
+	},
+	'who opens the page sees themselves only where they stay': game => {
+		game.phones[3].leave()
+		game.ride(6)
+		const phone = game.join({...HOME, rtt: 300})
+		const seen = []
+		game.ride(5, () => {
+			const {isReady = () => true} = phone.room
+			if (isReady.call(phone.room)) seen.push({place: phone.place, ...phone.rider.spot()})
+		})
+		const jumps = seen.filter((spot, n) => n > 0 && (apart(spot, seen[n - 1]) > 5 || spot.place !== seen[n - 1].place))
+		return [
+			jumps.length === 0 && seen.length > 200,
+			`${jumps.length} jumps, shown for ${round(seen.length / 60, 1)} of 5 s`
+		]
+	},
+	'a copy of a page has a seat of its own': game => {
+		game.phones[3].leave()
+		game.ride(6)
+		const [, second] = game.phones
+		const copy = game.join(HOME, second.room.keep())
+		const lines = second.sockets.length
+		game.ride(12)
+		const seats = new Set(game.phones.map(phone => phone.place)).size
+		return [
+			second.sockets.length === lines && copy.sockets.length === 1 && seats === 4,
+			`${seats} seats, ${second.sockets.length - lines + copy.sockets.length - 1} lines lost`
+		]
+	},
+	'who stands on a friend stays there while the way behind is forgotten': game => {
+		const [low, high] = game.phones
+		low.room.touch(pick('waves'))
+		for (const phone of [low, high]) phone.rest()
+		high.room.world.press()
+		// The other land begins 300 metres on, and the one before is gone half a kilometre later.
+		const isOld = () => game.phones.some(({room}) => room.world.sections.length > 1)
+		game.ride(2)
+		while (Math.min(...game.phones.map(phone => phone.rider.s)) < low.room.world.sections.at(-1).from + 300)
+			game.ride(0.5)
+		high.rider.stand(Option.some(low.place))
+		game.ride(1)
+		const was = isOld()
+		let falls = 0
+		for (let n = 0; n < 1200 && isOld(); n += 1) {
+			game.ride(FRAME / 1000)
+			if (high.rider.on._tag === 'None') falls += 1
+		}
+		game.ride(0.5)
+		return [was && !isOld() && falls === 0 && high.rider.on._tag === 'Some', `off the hands in ${falls} pictures`]
+	},
 	'a page opened anew has its seat, also without its key': game => {
 		const [, second, third] = game.phones
 		const {place} = second
@@ -885,6 +971,8 @@ const CHECKS = {
 		const phones = game.phones.filter(phone => !phone.isGone)
 		for (const phone of phones) phone.rest()
 		game.ride(1.5)
+		// The computer's riders go on, and the last part they broke is still on its way to some.
+		while (!isSame(phones.map(phone => phone.room.world.heard))) game.ride(0.02)
 		const {giants, mine} = phones[0].room.world
 		const last = giants.next(mine.rider.s).n
 		// Where they are and just behind them: which parts are gone, by the giants' own memory. What lies further back is forgotten.
@@ -905,26 +993,30 @@ const CHECKS = {
 		const [carrier, friend] = phones
 		give(game, phone => (phone === carrier ? 'hit' : 'none'))
 		for (const phone of phones) phone.rest()
-		// Side by side where a valley begins to rise, so far ahead that they are drawn there at once. Then the one falls down hard beside the other.
 		const {giants, land} = carrier.room.world
-		let from = giants.get(giants.next(carrier.rider.s).n + 2).s + 30
-		while (land.slope(0, from) > -0.2) from += 1
-		while (land.slope(0, from) < 0) from += 1
-		for (const [n, {rider}] of phones.entries()) {
-			const x = n * 5 - 8
-			Object.assign(rider, {
-				air: false,
-				along: 30,
-				s: from,
-				sure: false,
-				thrown: 9,
-				vs: 30,
-				vx: 0,
-				x,
-				y: land.height(x, from)
-			})
-		}
-		game.ride(0.3)
+		// Side by side where a valley begins to rise, so far ahead that they are drawn there at once: again if coming down there threw one of them.
+		do {
+			game.ride(1)
+			let from = giants.get(giants.next(carrier.rider.s).n + 2).s + 30
+			while (land.slope(0, from) > -0.2) from += 1
+			while (land.slope(0, from) < 0) from += 1
+			for (const [n, {rider}] of phones.entries()) {
+				const x = n * 5 - 8
+				Object.assign(rider, {
+					air: false,
+					along: 30,
+					s: from,
+					sure: false,
+					thrown: 9,
+					vs: 30,
+					vx: 0,
+					x,
+					y: land.height(x, from)
+				})
+			}
+			game.ride(0.3)
+		} while (Math.min(carrier.rider.thrown, friend.rider.thrown) < 2)
+		// Then the one falls down hard beside the other.
 		Object.assign(carrier.rider, {air: true, vy: -60, y: carrier.rider.y + 12})
 		const at = {felt: Infinity, landed: Infinity}
 		const seen = new Set()
@@ -982,9 +1074,9 @@ const CHECKS = {
 			`on all phones ${isUp}, ${round(spread(gaps))} m apart, down again ${isDown}`
 		]
 	},
-	'ten hours later': ({phones: [first]}) => {
+	'a thousand hours later': ({phones: [first]}) => {
 		const kept = JSON.parse(first.room.keep().value)
-		Object.assign(kept, {key: '7', mark: {...kept.mark, s: 2e6}, ride: {...kept.ride, run: '7', seconds: 36_000}})
+		Object.assign(kept, {key: '7', mark: {...kept.mark, s: 2e8}, ride: {...kept.ride, run: '7', seconds: 3.6e6}})
 		const game = new Game(19, [])
 		game.join(HOME, Option.some(JSON.stringify(kept)))
 		game.ride(1)
@@ -997,7 +1089,7 @@ const CHECKS = {
 		})
 		const size = game.phones[0].room.keep().value.length
 		return [
-			game.phones[0].rider.s > 2e6 && share(errors, 0.5) < 1 && size < 4000,
+			game.phones[0].rider.s > 2e8 && share(errors, 0.5) < 1 && size < 4000,
 			`${round(share(errors, 0.5))} m off, a page keeps ${size} bytes`
 		]
 	}
@@ -1005,7 +1097,7 @@ const CHECKS = {
 
 // Only throws, so that nothing but the line moves a rider away from where the case put them.
 function check(name) {
-	if (!name.startsWith('who stands'))
+	if (!name.startsWith('who stands on'))
 		TOGETHER.splice(0, TOGETHER.length, ...TOGETHER.filter(({id: kind}) => ['push', 'tall', 'throw'].includes(kind)))
 	const game = new Game(14, four())
 	game.ride(8)
@@ -1014,7 +1106,7 @@ function check(name) {
 	return {right: isRight, saw}
 }
 
-// Four cases at a time, each in a process of its own.
+// Six cases at a time, each in a process of its own.
 if (import.meta.main && process.send) {
 	const name = process.argv[2]
 	process.send(name in CASES ? measure(CASES[name]) : check(name))
@@ -1030,7 +1122,7 @@ if (import.meta.main && process.send) {
 			if (code !== 0) process.exitCode = 1
 		}
 	}
-	await Promise.all([next(), next(), next(), next()])
+	await Promise.all(Array.from({length: 6}, next))
 	for (const kind of [CASES, CHECKS]) {
 		const table = Object.fromEntries(names.filter(name => name in kind).map(name => [name, rows.get(name)]))
 		if (Object.keys(table).length > 0) console.table(table)

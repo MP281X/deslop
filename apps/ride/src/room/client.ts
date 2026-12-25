@@ -1,4 +1,4 @@
-// This phone's end of the game: fifteen times a second it says where its rider is and hears where everybody is. Without a server one rides alone.
+// This phone's end of the game: twenty times a second it says where its rider is and hears where everybody is. Without a server one rides alone.
 import {
 	Array,
 	Clock,
@@ -20,8 +20,8 @@ import {RpcClient} from 'effect/rpc'
 import {RpcStream} from '@deslop/runtime/shared/rpc'
 import {layerPageProtocol} from '@deslop/runtime/web/client'
 
-import {Deed, Join, Key, Move, RideRpcs, Run, Welcome, changed, digits} from './contract.ts'
-import type {Choice, Feeling, Moved, Change, News} from './contract.ts'
+import {Deed, Join, Key, Move, RideRpcs, Run, changed, digits} from './contract.ts'
+import type {Change, Choice, Feeling, Moved, Welcome} from './contract.ts'
 import {Watch} from './watch.ts'
 
 import {World} from '#game/world.ts'
@@ -35,9 +35,11 @@ export class RideClient extends Context.Service<RideClient>()('@deslop/ride/room
 }
 
 // Seconds between two moves with friends.
-const OFTEN = 0.062
+const OFTEN = 0.045
 // And without.
 const SELDOM = 0.15
+// So long the picture waits for the game, or you would see yourself begin somewhere else.
+const PATIENCE = 2
 // So long without an answer a line is dead.
 const SILENT = 1.6
 // A new one has to be opened first.
@@ -70,6 +72,7 @@ export class Room {
 	readonly world: World
 	private readonly tools: Tools
 	private readonly watch = new Watch()
+	private readonly opened: number
 	private key: typeof Key.Type
 
 	// Whether the server listens, and whether somebody rode here without a break since it last did.
@@ -91,6 +94,7 @@ export class Room {
 	) {
 		this.tools = tools
 		this.key = seed.key
+		this.opened = this.now()
 		this.world = new World(
 			clay,
 			deed => {
@@ -180,33 +184,41 @@ export class Room {
 		)
 	}
 
-	private hear(news: News | Welcome) {
+	private hear(welcome: Welcome) {
 		this.heard = this.now()
-		if (Schema.is(Welcome)(news)) {
-			// What happened in another game is nothing to this one.
-			if (news.ride.run !== this.world.run) this.deeds = []
-			this.watch.set(this.heard, news.ride.seconds)
-			this.world.join(news, {isLive: this.isLive})
-			this.isIn = true
-			this.isLive = true
-			this.settle()
-			return
-		}
-		this.world.hear(news)
-		if (isChange(news)) this.settle()
+		// What happened in another game is nothing to this one.
+		if (welcome.ride.run !== this.world.run) this.deeds = []
+		this.moved = Option.none()
+		this.watch.set(this.heard, welcome.ride.seconds)
+		this.world.join(welcome, {isLive: this.isLive})
+		this.isIn = true
+		this.isLive = true
+		this.settle()
+	}
+
+	// What happened comes with every answer until this phone has said that it knows.
+	private take(moved: Moved, seconds: number) {
+		const news = Array.takeRight(moved.news, moved.heard - this.world.heard)
+		for (const one of news) this.world.hear(one)
+		this.world.move(moved.marks, moved.people, seconds - moved.seconds)
+		this.deeds = Array.filter(this.deeds, sent => sent.count > moved.count)
+		if (Array.some(news, isChange)) this.settle()
+	}
+
+	// Whether the rider is where it stays.
+	isReady() {
+		return this.isIn || this.now() - this.opened > PATIENCE
 	}
 
 	// One frame of the ride. `wall` are seconds of the clock on the wall.
 	step(wall: number) {
 		const now = this.now()
 		const seconds = this.watch.read(now)
-		this.world.step(wall, this.world.isAlone() ? Option.none() : Option.some(seconds))
 		Option.map(this.moved, moved => {
-			this.world.move(moved.marks, moved.people, seconds - moved.seconds)
-			// Its news may still be on the way.
-			if (this.world.heard >= moved.heard) this.deeds = Array.filter(this.deeds, sent => sent.count > moved.count)
+			this.take(moved, seconds - wall)
 		})
 		this.moved = Option.none()
+		this.world.step(wall, this.world.isAlone() ? Option.none() : Option.some(seconds))
 		if (this.isIn) this.say(now, seconds)
 	}
 
@@ -219,7 +231,7 @@ export class Room {
 		this.isUrgent = false
 		Queue.offerUnsafe(this.tools.moves, {
 			at: now,
-			move: Move.make({deeds: this.deeds, mark: this.world.mine.mark(), seconds})
+			move: Move.make({deeds: this.deeds, heard: this.world.heard, mark: this.world.mine.mark(), seconds})
 		})
 	}
 
@@ -227,7 +239,7 @@ export class Room {
 	private ask(client: typeof RideClient.Service, asked: Asked) {
 		return Effect.map(client('room.move', asked.move), moved => {
 			this.heard = this.now()
-			this.watch.hear(asked.at, this.heard, moved.seconds)
+			this.watch.hear(asked.at + moved.waited, this.heard, moved.seconds)
 			this.moved = Option.some(moved)
 		})
 	}
@@ -241,8 +253,8 @@ export class Room {
 			{concurrency: 'unbounded'}
 		)
 		return client('room.join', this.join({isLive: this.isLive})).pipe(
-			Stream.map(news => {
-				this.hear(news)
+			Stream.map(welcome => {
+				this.hear(welcome)
 			}),
 			Stream.merge(told),
 			Stream.merge(Stream.mapEffect(Stream.fromQueue(this.tools.feelings), feeling => client('room.feel', {feeling}))),
