@@ -72,10 +72,16 @@ export function deviceTiles(
 			],
 			health: 'fine',
 			hours: Array.makeBy(HOURS, hour => {
+				const ago = Number.decrement(HOURS) - hour
 				// Hours before its last activity's own, a bit each.
-				const before = Number.decrement(HOURS) - hour - idle
+				const before = ago - idle
 				const used = before >= 0 && Number.remainder(Math.floor(row.session.activeHours / 2 ** before), 2) === 1
-				return Hour.make({health: 'fine', much: used ? 1.8 : 0})
+				return Hour.make({
+					at: Option.some(Hour.clockAt(now, ago)),
+					health: 'fine',
+					much: used ? 1.8 : 0,
+					value: used ? Option.some('Used') : Option.none()
+				})
 			}),
 			id: TileId.make(row.session.id),
 			mark: Option.some(

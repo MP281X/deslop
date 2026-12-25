@@ -220,6 +220,10 @@ it('draws an app’s hours against its own usual one and leaves an hour nobody m
 		pipe(tiles[1]?.hours ?? [], Array.takeRight(6), Array.map(Struct.get('much'))),
 		[1, 1, 1, 1, 0, 2.9]
 	)
+	assert.deepStrictEqual(
+		[tiles[1]?.hours[23]?.peak, tiles[1]?.hours[23]?.value, tiles[1]?.measures[0]?.hours[23]?.value],
+		[true, Option.some('3\u00A0%'), Option.some('50\u00A0MB')]
+	)
 })
 
 it('puts what the machine runs out of before the rest, with why', () => {
