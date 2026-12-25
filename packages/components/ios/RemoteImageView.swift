@@ -23,12 +23,8 @@ enum DecodedImages {
     "\(frame.scan ? "scan" : frame.fill ? "fill" : "fit")#\(url.absoluteString)" as NSString
   }
 
-  // A picture decoded whole, or for a frame at least this large, serves it, so a fitted picture that shrinks its frame to its own shape is not decoded again.
   static func serving(_ url: URL, frame: PictureFrame) -> Decoded? {
-    guard let found = cache.object(forKey: key(url, frame: frame)),
-          found.whole || (found.frame.width >= frame.width && found.frame.height >= frame.height)
-    else { return nil }
-    return found
+    cache.object(forKey: key(url, frame: frame)).flatMap { $0.serves(frame) ? $0 : nil }
   }
 }
 
@@ -37,13 +33,16 @@ final class Decoded: @unchecked Sendable {
   let image: UIImage
   // The source's own size in pixels, upright, which the screen lays a page out by.
   let source: CGSize
-  // At its own size, which no larger frame improves.
-  var whole: Bool { image.size.width * image.scale >= source.width }
 
   init(frame: PictureFrame, image: UIImage, source: CGSize) {
     self.frame = frame
     self.image = image
     self.source = source
+  }
+
+  // At its own size, which no larger frame improves, or decoded for one at least this large, so a fitted picture that shrinks its frame to its own shape is not decoded again.
+  func serves(_ frame: PictureFrame) -> Bool {
+    image.size.width * image.scale >= source.width || (self.frame.width >= frame.width && self.frame.height >= frame.height)
   }
 }
 

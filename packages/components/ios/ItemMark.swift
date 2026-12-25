@@ -60,7 +60,7 @@ struct MarkPicture<Rest: View>: View {
   @Environment(\.pictureData) private var fetch
   @Environment(\.itemLost) private var lost
   @Environment(\.itemId) private var id
-  @State private var loaded: (source: String, image: UIImage)?
+  @State private var loaded: (source: String, picture: Decoded)?
   // The address that would not load.
   @State private var missing: String?
   @State private var frame: PictureFrame?
@@ -68,10 +68,10 @@ struct MarkPicture<Rest: View>: View {
 
   private var source: String { mark.source ?? "" }
 
-  private var known: UIImage? {
-    if let loaded, loaded.source == source { return loaded.image }
-    // Not measured yet, it takes any.
-    return URL(string: source).flatMap { DecodedImages.serving($0, frame: frame ?? PictureFrame(width: 0, height: 0, fill: fill))?.image }
+  // Any size of it, until the one for its frame is there.
+  private var known: Decoded? {
+    if let loaded, loaded.source == source { return loaded.picture }
+    return URL(string: source).flatMap { DecodedImages.serving($0, frame: PictureFrame(width: 0, height: 0, fill: fill)) }
   }
 
   var body: some View {
@@ -79,7 +79,7 @@ struct MarkPicture<Rest: View>: View {
       .overlay {
         if let known {
           // A picture that fills reaches past its frame; only its frame takes a tap or is read out.
-          Image(uiImage: known).resizable().aspectRatio(contentMode: fill ? .fill : .fit).opacity(strength)
+          Image(uiImage: known.image).resizable().aspectRatio(contentMode: fill ? .fill : .fit).opacity(strength)
             .allowsHitTesting(false)
             .accessibilityHidden(true)
         } else {
@@ -91,13 +91,13 @@ struct MarkPicture<Rest: View>: View {
       .task(id: "\(source) \(frame?.width ?? 0) \(frame?.height ?? 0)") {
         guard let frame, frame.width > 0, let url = URL(string: source) else { return }
         // Held from here on: the shared store may let go of it.
-        if let ready = DecodedImages.serving(url, frame: frame) {
-          loaded = (source, ready.image)
+        if let known, known.serves(frame) {
+          loaded = (source, known)
           return
         }
         while !Task.isCancelled {
           if let decoded = try? await RemoteImageView.picture(url, frame: frame, scale: scale, fetch: fetch) {
-            if !Task.isCancelled { loaded = (source, decoded.image) }
+            if !Task.isCancelled { loaded = (source, decoded) }
             return
           }
           if Task.isCancelled || known != nil { return }
