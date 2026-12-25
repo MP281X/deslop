@@ -3,7 +3,7 @@ import {Array, Cause, Context, Effect, Equivalence, Filter, Function, Layer, Opt
 
 import {AsyncResult, Atom, AtomRegistry, AtomRpc} from 'effect/reactivity'
 
-import {isDropped} from '@deslop/runtime/client/live-stream'
+import {isDropped, isLive} from '@deslop/runtime/client/live-stream'
 import {unsent} from '@deslop/runtime/client/protocol'
 import {Shell} from '@deslop/runtime/client/shell'
 import {deviceView} from '@deslop/runtime/client/snapshot'
@@ -93,7 +93,7 @@ export class TripsReads extends Context.Service<TripsReads>()('@deslop/trips/boa
 				Stream.scan(
 					() => ({dropped: false, recovered: false}),
 					(previous, board) => {
-						if (AsyncResult.isSuccess(board)) return {dropped: false, recovered: previous.dropped}
+						if (isLive(board)) return {dropped: false, recovered: previous.dropped}
 						const dropped = AsyncResult.isFailure(board) && Option.exists(Cause.findErrorOption(board.cause), isDropped)
 						return {dropped: previous.dropped || dropped, recovered: false}
 					}
@@ -157,7 +157,6 @@ export class TripsReads extends Context.Service<TripsReads>()('@deslop/trips/boa
 			document,
 			owner: ownerAtom,
 			reachable: shell.reachable,
-			refresh: (registry: AtomRegistry.AtomRegistry) => registry.refresh(live),
 			register: Stream.merge(restore, downloads),
 			remove: Effect.fn('TripsReads.remove')((id: RideId) =>
 				// Offline it is refused at once, never held to run later unseen.

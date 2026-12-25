@@ -162,8 +162,6 @@ struct RideStretch: View {
   let last: Bool
   let leg: Int
   let lanes: LineLanes
-  // What is wrong with the whole board.
-  let notice: String?
   @ScaledMetric(relativeTo: .largeTitle) private var time: CGFloat = 50
   @ScaledMetric(relativeTo: .largeTitle) private var number: CGFloat = 44
   @ScaledMetric(relativeTo: .title) private var station: CGFloat = 28
@@ -239,11 +237,8 @@ struct RideStretch: View {
   }
 
   private func timeLeft(_ left: LineRide.Said, bottom: CGFloat) -> some View {
-    VStack(alignment: .leading, spacing: 0) {
-      Text(left.text).font(.system(size: time, weight: .bold)).monospacedDigit().foregroundStyle(Ink.of(left.tone))
-        .lineLimit(1).minimumScaleFactor(0.5).contentTransition(.numericText())
-      if let notice { Text(notice).font(.footnote).foregroundStyle(Ink.rest) }
-    }
+    Text(left.text).font(.system(size: time, weight: .bold)).monospacedDigit().foregroundStyle(Ink.of(left.tone))
+      .lineLimit(1).minimumScaleFactor(0.5).contentTransition(.numericText())
     .padding(.bottom, bottom)
     .padding(.leading, lanes.words(leg))
     .padding(.trailing, LineLanes.edge)

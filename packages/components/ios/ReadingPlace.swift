@@ -80,7 +80,7 @@ final class ReadingPosition {
     return place(of: list).map { $0.index == stands ? ($0.index, $0.fraction, read?.row) : $0 }
   }
 
-  // Rows came or went, or a line of words above them: the row that was held stays where it was. A fold's own place comes first.
+  // Rows came or went: the row that was held stays where it was. A fold's own place comes first.
   func keep(_ place: Place?) {
     guard var place, top == nil, list != nil else { return }
     // A row that went leaves its place to the one now there.

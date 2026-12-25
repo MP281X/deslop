@@ -31,7 +31,7 @@ import {chapterTitle} from '#chapters/contract.ts'
 import {pageAspect, pageImage} from '#downloads/screen.ts'
 import {loadingChapter, sectionPath} from '#library/screen.ts'
 import {imaged, readerSized, Message} from '#navigation/screen.ts'
-import {spreadFrame, LOADING_PAGE, PAGE_WORDS} from '#reader/screen.ts'
+import {LOADING_PAGE, PAGE_WORDS, spreadColumns} from '#reader/screen.ts'
 import {scanPath, scanBounds} from '#reader/shared.ts'
 
 type ImageEvent = typeof ImageEvent.Type
@@ -389,14 +389,7 @@ function strip<M>(h: WebHost<M>, screen: OpmScreen, reader: NonNullable<OpmScree
 								// A slot whose pages are not mounted yet, as after a run of quick turns, waits visibly.
 								Array.isReadonlyArrayEmpty(turn.pages) && Spinner(h, LOADING_PAGE).key('wait'),
 								Array.isReadonlyArrayNonEmpty(turn.pages) &&
-									Paper(
-										h,
-										Option.map(Option.fromUndefinedOr(spreadFrame(turn.pages, screen.readerSize)), found => {
-											const width = found.left.width + found.right.width
-											const available = `min(calc(100% - var(--reader-seam)), ${width}px)`
-											return `calc(${available} * ${found.left.width / width}) calc(${available} * ${found.right.width / width})`
-										})
-									)
+									Paper(h, spreadColumns(turn.pages, screen.readerSize))
 										.key('paper')
 										.children(
 											Array.map(turn.pages, page =>

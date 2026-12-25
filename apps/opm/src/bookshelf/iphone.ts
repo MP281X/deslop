@@ -33,6 +33,9 @@ export function OpmDirectory(h: PhoneHost, screen: OpmScreen) {
 				accent: APP_TINTS.opm[theme.scheme],
 				account: screen.accountSignOut,
 				main: chapterGrid(screen, theme),
+				// The page already says it in full.
+				notice: Option.filter(Option.fromUndefinedOr(screen.notice), () => Option.isNone(screen.failure)),
+				retry: screen.retry,
 				sidebar: {items: seriesItems(screen), open: screen.chooseSeries, selected: screen.section}
 			})
 			// The same stack stands with and without a chapter, so the grid behind it is never built again and keeps its place.

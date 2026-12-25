@@ -11,9 +11,9 @@ import {DateTimeUtcFromFiniteMillis} from '@deslop/runtime/shared/time'
 import {RepairChapter, saveProgress} from '#reads.ts'
 import type {Save} from '#reads.ts'
 
-import {keyOf} from '#chapters/contract.ts'
+import type {ChapterKey} from '#chapters/contract.ts'
 import {
-	ReadingState,
+	Model,
 	catalogued,
 	chapterToFollow,
 	followed,
@@ -21,15 +21,17 @@ import {
 	isChapter,
 	live,
 	manifested,
+	newRenderer,
 	opened,
 	readerFor,
-	repaired
+	repaired,
+	withReader
 } from '#chapters/screen.ts'
 import {bookOf} from '#chapters/shared.ts'
-import {DropPage, nativeFile, newRenderer} from '#downloads/screen.ts'
+import {DropPage, WaitToRetry, nativeFile} from '#downloads/screen.ts'
 import {OpmRoute, coverOf, libraryOf, sectionOf, targetOf} from '#library/screen.ts'
 import type {SectionId} from '#library/screen.ts'
-import {Model, Message, chapterParts, chapterSubscriptions} from '#navigation/screen.ts'
+import {Message, chapterParts, chapterSubscriptions} from '#navigation/screen.ts'
 import {denied} from '#offline/screen.ts'
 import {
 	chapterView,
@@ -53,9 +55,7 @@ function follow(step: Step) {
 	const reader = Option.getOrUndefined(step.model.reader)
 	if (Predicate.isUndefined(chapter) || Predicate.isUndefined(reader)) return step
 	return step
-		.evolve({
-			reader: Option.some(ReadingState.make(Struct.assign(reader, {following: [...reader.following, chapter.number]})))
-		})
+		.set(withReader(step.model, Struct.assign(reader, {following: [...reader.following, chapter.number]})))
 		.run(
 			Command.asNoop(
 				Router.patchSearch(
@@ -83,14 +83,19 @@ function chooseSection($: Step, id: SectionId) {
 	)
 }
 
+// A dead picture is told once, however often it is drawn again.
+function report($: Step, chapter: ChapterKey, src: string) {
+	if (HashSet.has($.model.reported, src)) return $
+	return $.evolve({reported: HashSet.add($.model.reported, src)}).run(
+		Command.asNoop(RepairChapter.make({chapter, src}))
+	)
+}
+
 function reportPage($: Step, image: {index: number; src: string}) {
-	if (!live($.model.catalogue) || $.model.offline || HashSet.has($.model.reported, image.src)) return $
+	if (!live($.model.catalogue) || $.model.offline) return $
 	const page = chapterView($.model)?.pages[image.index]
 	if (page?.src !== image.src) return $
-	if (!HashMap.has($.model.library.entries, page.chapter)) return $
-	return $.evolve({reported: HashSet.add($.model.reported, image.src)}).run(
-		Command.asNoop(RepairChapter.make({chapter: page.chapter, src: image.src}))
-	)
+	return report($, page.chapter, image.src)
 }
 
 function recordPage($: Step, model: Model) {
@@ -123,14 +128,14 @@ const Screen = Component.define({
 				native: next.native,
 				offline: next.offline
 			}
-			if (denied(next.result)) return $.set(newRenderer(forgetChapters(model)))
+			if (denied(next.result)) return $.set(forgetChapters(model))
 			return $.set(model)
 		},
 		// Back closes the chapter onto the section it was opened from, where the chapter shown before stays shown.
 		Back: $ => $.run(goBack($.model, HOME, {chapter: Option.none(), series: Option.none()})),
 		Catalogue: ($, next) => {
 			const model = catalogued($.model, next.catalogue)
-			const step = $.set(denied(next.catalogue) ? newRenderer(model) : model)
+			const step = $.set(model)
 			// Chapters that arrive in a list already drawn slide in, on the web, as the browser does a layout change.
 			if (
 				$.model.native ||
@@ -145,13 +150,20 @@ const Screen = Component.define({
 		Chosen: ($, next) => chooseSection($, next.id),
 		CoverFailed: ($, next) => {
 			// Only the cover the row shows now is repaired; a late error from a replaced source is not.
-			if (!Option.contains(coverOf($.model, next.id), next.src)) return $.model
+			if (!Option.contains(coverOf($.model.library, next.id), next.src)) return $.model
 			const failed = $.evolve({failed: HashSet.add($.model.failed, next.src)})
 			// Out of reach, every cover not kept fails, and none of them is broken.
 			if (!live($.model.catalogue)) return failed
-			const entry = Option.getOrUndefined(HashMap.get($.model.library.entries, next.id))
-			if (Predicate.isUndefined(entry)) return failed
-			return failed.run(Command.asNoop(RepairChapter.make({chapter: keyOf(entry), src: next.src})))
+			const attempt = pipe(
+				HashMap.get($.model.coverRetries, next.src),
+				Option.getOrElse(Function.constant(0)),
+				Number.increment
+			)
+			return report(
+				failed.evolve({coverRetries: HashMap.set($.model.coverRetries, next.src, attempt)}),
+				next.id,
+				next.src
+			).run(Command.map(WaitToRetry.make({attempt}), () => Message.PictureRetry({src: next.src})))
 		},
 		Image: ($, message) => {
 			const file = Option.flatMap(nativeFile($.model, message.index, message.src), Struct.get('uri'))
@@ -180,9 +192,8 @@ const Screen = Component.define({
 		},
 		Manifest: ($, next) => {
 			const model = manifested($.model, next.key, next.result)
-			if (denied(next.result)) return $.set(newRenderer(forgetChapters(model)))
 			const fresh = repaired(model, next.result)
-			if (fresh !== model) return $.set(newRenderer(fresh))
+			if (fresh !== model) return $.set(fresh)
 			// A pager waiting at the edge turns into the chapter's first page once its pages come.
 			const before = Option.match($.model.reader, {onNone: Array.empty, onSome: reader => reader.strip})
 			if (Option.exists(model.reader, reader => reader.edge && reader.strip.length > before.length)) {
@@ -199,14 +210,14 @@ const Screen = Component.define({
 			})
 			return next.refused ? reportPage(step, next) : step
 		},
-		// A web page that failed draws again from a fresh request.
-		PageRetry: ($, next) => {
+		// A cover or web page that failed draws again from a fresh request.
+		PictureRetry: ($, next) => {
 			if (!HashSet.has($.model.failed, next.src)) return $.model
 			return $.evolve({failed: HashSet.remove($.model.failed, next.src)})
 		},
 		Progress: ($, next) => {
 			const model = {...$.model, progress: next.progress}
-			if (denied(next.progress)) return $.set(newRenderer(forgetChapters(model)))
+			if (denied(next.progress)) return $.set(forgetChapters(model))
 			return $.set(opened(model))
 		},
 		ReaderLayout: ($, next) => {
@@ -228,16 +239,13 @@ const Screen = Component.define({
 			if (previous?.number === target?.number && previous?.series === target?.series) {
 				return $.evolve({route: next.route})
 			}
-			const result = $.evolve({
-				attempts: HashMap.empty(),
+			const result = $.set({
+				...newRenderer($.model),
 				hasListBehind: Predicate.isNotUndefined(target) && (Predicate.isUndefined(previous) || $.model.hasListBehind),
-				loaded: HashSet.empty(),
 				manifest: AsyncResult.initial(),
-				nativeFiles: HashMap.empty(),
 				nextManifest: AsyncResult.initial(),
 				query: Predicate.isNotUndefined(target) ? '' : $.model.query,
 				reader: readerFor(next.route),
-				renderer: Number.increment($.model.renderer),
 				reported: HashSet.empty(),
 				route: next.route
 			})
@@ -248,21 +256,12 @@ const Screen = Component.define({
 		},
 		Searched: ($, next) => ($.model.query === next.query ? $.model : $.evolve({query: next.query})),
 		Select: ($, next) => {
-			if (!OpmRoute.isAnyOf(['Library'])($.model.route)) return $.model
-			return pipe(
-				next.chapter,
-				Option.flatMap(key => HashMap.get($.model.library.entries, key)),
-				Option.match({
-					onNone: () => $.model,
-					onSome: chapter =>
-						$.run(
-							openItem($.model.route, isChapter, {
-								chapter: Option.some(chapter.number),
-								series: Option.some(chapter.series)
-							})
-						)
-				})
-			)
+			const route = libraryOf($.model.route)
+			return Option.match(next.chapter, {
+				onNone: () => $.model,
+				onSome: chapter =>
+					$.run(openItem(route, isChapter, {chapter: Option.some(chapter.number), series: Option.some(chapter.series)}))
+			})
 		},
 		Turned: ($, next) => {
 			const model = settleTurn($.model, next)

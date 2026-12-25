@@ -79,12 +79,13 @@ struct ShareStore: Sendable {
   let uploads: ShareUploads
   private let server: StashServer
 
-  init(app: Bundle) throws {
-    uploads = try ShareUploads(app: app, folder: "uploads") { body, data, response, _ in
+  init?(app: Bundle) throws {
+    guard let uploads = ShareUploads(app: app, folder: "uploads", answered: { body, data, response, _ in
       let answer = ShareAnswer(data: data, response: response)
       try? answer.record(for: body)
       answer.tell(of: body)
-    }
+    }) else { return nil }
+    self.uploads = uploads
     server = try StashServer(app: app)
   }
 
