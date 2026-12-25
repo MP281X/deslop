@@ -1,6 +1,7 @@
 // Fullscreen toggle (button or Enter) and Esc handling while pointer-locked.
 import {Function, Option, Predicate, String} from 'effect'
 
+import {isInMenu} from './input.ts'
 import type {Input} from './input.ts'
 
 declare global {
@@ -22,7 +23,8 @@ export function attachFullscreen(doc: Document, button: Option.Option<HTMLButton
 	const standalone =
 		navigator.standalone === true || matchMedia('(display-mode: standalone), (display-mode: fullscreen)').matches
 	const iphone = Option.isSome(String.match(navigator.userAgent, /iPhone|iPod/u))
-	if (standalone && iphone) {
+	// Already the whole screen, or a phone that never gives it.
+	if ((standalone && iphone) || !Predicate.hasProperty(doc.documentElement, 'requestFullscreen')) {
 		Option.map(button, el => {
 			el.remove()
 		})
@@ -45,7 +47,8 @@ export function attachFullscreen(doc: Document, button: Option.Option<HTMLButton
 					?.lock?.(['Escape', 'KeyW', 'KeyQ', 'KeyS', 'KeyD', 'KeyA', 'KeyF', 'KeyE', 'Space', 'Tab'])
 					.catch(Function.constUndefined)
 				if (held && Predicate.isNull(doc.pointerLockElement)) input.grab()
-				// oxlint-disable-next-line @deslop/lint/no-native-method-call -- Screen Orientation lock() returns a DOM Promise ignored when unsupported.
+				if (!Predicate.hasProperty(screen.orientation, 'lock')) return
+				// oxlint-disable-next-line @deslop/lint/no-native-method-call -- Screen Orientation lock() returns a DOM Promise ignored when refused.
 				screen.orientation.lock('landscape').catch(Function.constUndefined)
 			})
 			.catch(Function.constUndefined)
@@ -68,6 +71,7 @@ export function attachFullscreen(doc: Document, button: Option.Option<HTMLButton
 	}
 
 	function onKey(ev: KeyboardEvent) {
+		if (isInMenu(ev)) return
 		if (ev.code === 'Enter' && !ev.repeat && !ev.metaKey && !ev.ctrlKey && !ev.altKey) {
 			ev.preventDefault()
 			toggle()

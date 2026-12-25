@@ -8,6 +8,7 @@ import {
 	FightState,
 	FighterMark,
 	FoeMark,
+	HandMark,
 	ItemMark,
 	PLACES,
 	RopeMark,
@@ -53,6 +54,10 @@ export function packFighter(p: Fighter): FighterMark {
 		yaw: p.yaw,
 		z: p.z
 	})
+}
+
+export function packHand(p: Fighter) {
+	return HandMark.make({calm: p.calm, clear: p.clear, force: p.force, pace: p.pace, thumb: p.thumb, tired: p.tired})
 }
 
 // Applies a FighterMark onto a Fighter. When `soft` is set, blends smoothly instead of snapping.

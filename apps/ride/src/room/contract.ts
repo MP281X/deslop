@@ -33,7 +33,11 @@ export const One = Schema.Literals(['boss', 'place', 'look'])
 
 export class Choice extends Schema.Class<Choice, {readonly brand: unique symbol}>('ride/Choice')({
 	one: Schema.Struct({boss: VariantId, look: VariantId, place: VariantId}),
-	sliders: Schema.Struct({camera: Schema.Finite, friends: Schema.Finite, scale: Schema.Finite})
+	sliders: Schema.Struct({
+		camera: Schema.Finite.check(Schema.isBetween({maximum: SLIDERS.camera.high, minimum: SLIDERS.camera.low})),
+		friends: Schema.Finite.check(Schema.isBetween({maximum: SLIDERS.friends.high, minimum: SLIDERS.friends.low})),
+		scale: Schema.Finite.check(Schema.isBetween({maximum: SLIDERS.scale.high, minimum: SLIDERS.scale.low}))
+	})
 }) {}
 
 export const TODAY = Choice.make({
@@ -62,6 +66,8 @@ export function changed(choice: Choice, change: Change): Choice {
 	})
 }
 
+// What a chain remembers and a blade touches.
+const Name = Schema.String.check(Schema.isMaxLength(24))
 const Vec3Schema = Schema.Tuple([Schema.Finite, Schema.Finite, Schema.Finite])
 const BossStateSchema = Schema.Literals(['wait', 'idle', 'blow', 'stuck', 'spent', 'reel', 'turn', 'dead'])
 const TrickKindSchema = Schema.Literals(['late', 'quick', 'side'])
@@ -102,6 +108,16 @@ export class FighterMark extends Schema.Class<FighterMark, {readonly brand: uniq
 	y: Schema.Finite,
 	yaw: Schema.Finite,
 	z: Schema.Finite
+}) {}
+
+// How somebody plays, which only their own machine knows and his rules ask for.
+export class HandMark extends Schema.Class<HandMark, {readonly brand: unique symbol}>('ride/HandMark')({
+	calm: Schema.Finite,
+	clear: Schema.Finite,
+	force: Schema.Finite,
+	pace: Schema.Finite,
+	thumb: Schema.Boolean,
+	tired: Schema.Boolean
 }) {}
 
 export class BossMark extends Schema.Class<BossMark, {readonly brand: unique symbol}>('ride/BossMark')({
@@ -168,7 +184,7 @@ export class ItemMark extends Schema.Class<ItemMark, {readonly brand: unique sym
 
 export class ChainMark extends Schema.Class<ChainMark, {readonly brand: unique symbol}>('ride/ChainMark')({
 	cuts: Schema.Int,
-	has: Schema.Array(Schema.String).check(Schema.isMaxLength(64)),
+	has: Schema.Array(Schema.String.check(Schema.isMaxLength(32))).check(Schema.isMaxLength(64)),
 	hold: Schema.Finite,
 	n: Schema.Int,
 	t: Schema.Finite,
@@ -212,7 +228,7 @@ export const Deed = Schema.TaggedUnion({
 		stickZ: Schema.Finite,
 		time: Schema.Finite
 	},
-	Bounce: {at: Vec3Schema, k: Schema.String, time: Schema.Finite},
+	Bounce: {at: Vec3Schema, k: Name, time: Schema.Finite},
 	Cash: {time: Schema.Finite},
 	Changed: {change: Change},
 	Cut: {
@@ -221,7 +237,7 @@ export const Deed = Schema.TaggedUnion({
 		isAir: Schema.Boolean,
 		k: MoveKind,
 		moveN: Schema.Int,
-		part: Schema.String,
+		part: Name,
 		target: Schema.Literals(['boss', 'down', 'foe', 'friend']),
 		targetId: Schema.Int,
 		time: Schema.Finite,
@@ -319,6 +335,7 @@ export const UNTOLD = 32
 
 export class Move extends Schema.Class<Move, {readonly brand: unique symbol}>('ride/Move')({
 	deeds: Schema.Array(Schema.Struct({count: Schema.Int, deed: Deed})).check(Schema.isMaxLength(UNTOLD)),
+	hand: HandMark,
 	heard: Schema.Int,
 	mark: FighterMark,
 	seconds: Schema.Finite

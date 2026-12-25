@@ -77,6 +77,11 @@ function isUiEvent(ev: Event) {
 	return ev.target instanceof Element && Predicate.isNotNull(ev.target.closest('.menu, button, a'))
 }
 
+// Keys pressed in the open menu are the menu's.
+export function isInMenu(ev: Event) {
+	return ev.target instanceof Element && Predicate.isNotNull(ev.target.closest('.menu-panel'))
+}
+
 // A phone may have no motor to ask for.
 function buzz(ms: number) {
 	if (Predicate.hasProperty(navigator, 'vibrate')) navigator.vibrate(Number.round(ms, 0))
@@ -151,6 +156,7 @@ export class Input {
 	}
 
 	private onKeyDown(ev: KeyboardEvent) {
+		if (isInMenu(ev)) return
 		if (ev.metaKey || (ev.altKey && ev.code !== 'AltLeft')) return
 		if (Option.isSome(String.match(ev.code, /^(?:Space|Arrow|Tab|Quote|Slash)/u))) ev.preventDefault()
 		if (ev.repeat) return
@@ -176,13 +182,14 @@ export class Input {
 		if (isUiEvent(ev) || this.touch.isBusy) return
 		ev.preventDefault()
 		this.use('keys')
+		this.on.any()
 		if (document.pointerLockElement !== this.el) this.grab()
 		const button = MOUSE[ev.button]
 		if (Predicate.isNotUndefined(button)) this.pressButton(button, `m${ev.button}`)
 	}
 
 	private onMouseMove(ev: MouseEvent) {
-		if (this.touch.isBusy || (this.device === 'touch' && ev.movementX === 0)) return
+		if (isUiEvent(ev) || this.touch.isBusy || (this.device === 'touch' && ev.movementX === 0)) return
 		if (Math.abs(ev.movementX) > 400 || Math.abs(ev.movementY) > 400) return
 		if (hyp2(ev.movementX, ev.movementY) > 3) this.use('keys')
 		this.lx += ev.movementX * 0.0023
@@ -259,12 +266,25 @@ export class Input {
 		})
 		for (const name of ['pointerup', 'pointercancel'] as const) {
 			this.onWindow(name, ev => {
-				if (ev.pointerType === 'touch') this.touch.up(ev.pointerId, when(ev))
+				if (ev.pointerType !== 'touch') return
+				this.touch.up(ev.pointerId, when(ev))
+				// An iPhone lets sound begin when the finger lifts.
+				this.on.any()
 			})
 		}
 		this.onWindow('blur', () => {
 			this.clear()
 		})
+		const onHidden = () => {
+			if (document.hidden) this.clear()
+		}
+		document.addEventListener('visibilitychange', onHidden)
+		this.cleanups = [
+			...this.cleanups,
+			() => {
+				document.removeEventListener('visibilitychange', onHidden)
+			}
+		]
 	}
 
 	private use(d: InputDevice) {
@@ -374,7 +394,10 @@ export class Input {
 			const btn = pad.buttons[idx]
 			const on = Predicate.isNotUndefined(btn) && (btn.pressed || btn.value > 0.35)
 			const was = pipe(this.padPrev, MutableHashMap.get(idx), Option.getOrElse(Function.constFalse))
-			if (on && !was) this.pressButton(button, `p${idx}`)
+			if (on && !was) {
+				this.on.any()
+				this.pressButton(button, `p${idx}`)
+			}
 			if (!on && was) this.freeButton(button, `p${idx}`)
 			MutableHashMap.set(this.padPrev, idx, on)
 		}

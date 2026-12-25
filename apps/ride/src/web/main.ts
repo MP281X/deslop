@@ -31,6 +31,26 @@ function keptUnder(key: string) {
 	}
 }
 
+function takeKept() {
+	try {
+		const kept = Option.fromNullishOr(sessionStorage.getItem(KEPT))
+		sessionStorage.removeItem(KEPT)
+		return kept
+	} catch {
+		return Option.none()
+	}
+}
+
+function keep(room: Room) {
+	Option.map(room.keep(), fight => {
+		try {
+			sessionStorage.setItem(KEPT, fight)
+		} catch {
+			// A private window keeps nothing.
+		}
+	})
+}
+
 // The server may be another version by now, with another page: then this one opens anew and goes on with its fight.
 const renew = fetchDecoded(HttpClientRequest.get('/'), okText, '3 seconds').pipe(
 	Effect.map(page => {
@@ -67,8 +87,7 @@ Effect.gen(function* () {
 
 	const figures = yield* loadFigures
 	// Taken, so a copy of this tab does not fight on the same seat.
-	const kept = isStill ? Option.none<string>() : Option.fromNullishOr(sessionStorage.getItem(KEPT))
-	if (!isStill) sessionStorage.removeItem(KEPT)
+	const kept = isStill ? Option.none<string>() : takeKept()
 	const seed = yield* Option.match(parsedSeed, {
 		onNone: () => (isStill ? Effect.succeed(3) : Random.nextInt),
 		onSome: Effect.succeed
@@ -76,11 +95,8 @@ Effect.gen(function* () {
 	const room = yield* Room.make(seed, kept, {learn})
 	if (!isStill) {
 		document.addEventListener('visibilitychange', () => {
-			sessionStorage.removeItem(KEPT)
-			if (!document.hidden) return
-			Option.map(room.keep(), fight => {
-				sessionStorage.setItem(KEPT, fight)
-			})
+			takeKept()
+			if (document.hidden) keep(room)
 		})
 	}
 	const play = new Play(
@@ -139,11 +155,13 @@ Effect.gen(function* () {
 	// Another app may take the graphics chip away. Soon after opening it would only happen again; later the page opens anew once it is looked at.
 	const early = performance.now() + 8000
 	canvas.addEventListener('webglcontextlost', () => {
+		play.stop()
 		if (performance.now() < early) {
 			document.body.classList.add('failed')
 			return
 		}
 		if (!document.hidden) {
+			keep(room)
 			location.reload()
 			return
 		}

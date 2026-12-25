@@ -14,6 +14,8 @@ const DIRS: readonly (readonly [number, number])[] = [
 export const SIDE = 5
 export const N = 6
 export const HALF = 15
+// Nobody stands further out than this, whatever their machine says.
+export const EDGE = 60
 export const DEEP = -2.6
 export const LIFT = 2.6
 
@@ -123,6 +125,10 @@ function scoreTiltDirection(tiles: readonly Tile[], tile: Tile, dir: readonly [n
 		return Option.some({dir, score: 2 + (dir[0] === 0 ? 0 : 1) - awayPenalty})
 	}
 	return Option.some({dir, score: 2 + (dir[1] === 0 ? 0 : 1) - awayPenalty})
+}
+
+function beganAt(now: number, to: number, way: number) {
+	return way < 0.99 ? (now - to * way) / (1 - way) : now
 }
 
 function snapshotDiffers(tile: Tile, snap: TileSnapshot) {
@@ -265,7 +271,13 @@ export class Ground {
 				t.gz = snap.gz
 				t.moving = snap.moving
 				t.to = {gx: snap.toGx, gz: snap.toGz, y: snap.toY}
-				t.from = {gx: snap.gx, gz: snap.gz, y: snap.y}
+				// Where it began, so it falls on as it fell there.
+				const way = snap.moving > 0 ? clamp(1 - snap.moving / 0.4) ** 2 : 0
+				t.from = {
+					gx: beganAt(snap.gx, snap.toGx, way),
+					gz: beganAt(snap.gz, snap.toGz, way),
+					y: beganAt(snap.y, snap.toY, way)
+				}
 			}
 		}
 		if (MutableRef.get(changed)) this.v += 1

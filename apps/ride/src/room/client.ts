@@ -199,8 +199,11 @@ export class Room {
 		if (missing > moved.news.length) return
 		const news = Array.takeRight(moved.news, Number.max(0, missing))
 		for (const one of news) this.world.hear(one)
-		this.world.applyMoved(moved, seconds - moved.seconds)
 		this.deeds = Array.filter(this.deeds, sent => sent.count > moved.count)
+		this.world.applyMoved(moved, {
+			hasUntold: !Array.every(this.deeds, sent => isChange(sent.deed)),
+			late: seconds - moved.seconds
+		})
 		if (Array.some(news, isChange)) this.settle()
 	}
 
@@ -227,7 +230,13 @@ export class Room {
 		this.isUrgent = false
 		Queue.offerUnsafe(this.tools.moves, {
 			at: now,
-			move: Move.make({deeds: this.deeds, heard: this.world.heard, mark: this.world.mark(), seconds})
+			move: Move.make({
+				deeds: this.deeds,
+				hand: this.world.hand(),
+				heard: this.world.heard,
+				mark: this.world.mark(),
+				seconds
+			})
 		})
 	}
 

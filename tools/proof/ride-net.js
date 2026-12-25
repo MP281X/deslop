@@ -231,7 +231,14 @@ class Phone {
 	frames = 0
 	isGone = false
 	isSeen = true
+	hits = []
+	downSince = Infinity
+	lay = []
+	nudges = 0
+	opens = 0
 	ownJumps = 0
+	parries = 0
+	undone = 0
 	script = 0
 	sockets = []
 	#brain
@@ -283,13 +290,13 @@ class Phone {
 		this.#fiber = this.#run(
 			this.room.play(client, Stream.concat(Stream.succeed(true), Stream.fromQueue(this.#seen)), Effect.void)
 		)
-		this.#brain = new Brain(this.room.world.sim, this.room.world.mine, SKILL.reader)
+		this.#brain = new Brain(this.room.world.sim, this.room.world.mine, SKILL[this.line.plays ?? 'reader'])
 	}
 
 	frame() {
 		const {world} = this.room
 		const me = world.mine
-		if (this.#brain.me !== me) this.#brain = new Brain(world.sim, me, SKILL.reader)
+		if (this.#brain.me !== me) this.#brain = new Brain(world.sim, me, SKILL[this.line.plays ?? 'reader'])
 		const input = this.#brain.think(this.pause / 1000)
 		const began = performance.now()
 		this.room.step(this.pause / 1000, input)
@@ -306,7 +313,33 @@ class Phone {
 			if (moved > 2.2) this.ownJumps += 1
 		}
 		this.#lastPos = {x: drawnX, y: drawnY, z: drawnZ}
+		this.#watch(world)
 		world.events.length = 0
+	}
+
+	// A piece lost here has to stay lost once the server has answered, and nobody may lie down and jump up again.
+	#watch(world) {
+		const {mine} = world
+		for (const event of world.events) {
+			if (event.t === 'nudge' && event.who === mine) this.nudges += 1
+			if (event.t === 'open' && event.v === 'parry') this.opens += 1
+			if (event.who !== mine) continue
+			if (event.t === 'parry') this.parries += 1
+			if (event.t === 'hurt' || event.t === 'down') {
+				this.hits.push({at: this.#game.time.now, falls: mine.falls, left: mine.pieces, t: event.t})
+			}
+		}
+		const now = this.#game.time.now
+		if (mine.s === 'down') this.downSince = Math.min(this.downSince, now)
+		else if (this.downSince < Infinity) {
+			this.lay.push(now - this.downSince)
+			this.downSince = Infinity
+		}
+		for (const hit of this.hits) {
+			if (hit.isSeen || now - hit.at < 700) continue
+			hit.isSeen = true
+			if (this.room.isIn && mine.falls === hit.falls && mine.pieces > hit.left && mine.s !== 'rise') this.undone += 1
+		}
 	}
 
 	get place() {
@@ -390,6 +423,10 @@ const CASES = {
 	'4 players, 120 ms, 3% loss': {lines: players(4, {jitter: 20, loss: 0.03, rtt: 120}), seconds: 28},
 	'8 players, 150 ms, 3% loss': {lines: players(8, {jitter: 22, loss: 0.03, rtt: 150}), seconds: 28},
 	'4 players, 200 ms, 3% loss': {lines: players(4, {jitter: 25, loss: 0.03, rtt: 200}), seconds: 28},
+	'mashers fall and return, 150 ms': {
+		lines: players(4, {jitter: 20, loss: 0.03, plays: 'masher', rtt: 150}),
+		seconds: 60
+	},
 	'server restart mid-fight': {
 		acts: {12: game => game.restart()},
 		lines: players(4, {jitter: 15, loss: 0.03, rtt: 80}),
@@ -412,11 +449,23 @@ const CASES = {
 	}
 }
 
+function disagreement(live) {
+	const dmgs = live.map(p => p.sim.boss.dmg)
+	const floors = live.map(p => p.sim.ground.list.map(t => t.state))
+	return {
+		dmgSpread: Math.max(...dmgs) - Math.min(...dmgs),
+		maxDmg: Math.max(...dmgs),
+		tileDiffs: (floors[0] ?? []).filter((state, i) => floors.some(floor => floor[i] !== state)).length
+	}
+}
+
 function runCase(name, spec, seed = 11) {
 	const game = new Game(seed, spec.lines)
 	const waiting = Object.entries(spec.acts ?? {}).toSorted(([a], [b]) => Number(a) - Number(b))
 	const peerErrors = []
 	const bossErrors = []
+	// News is always on its way to somebody: what counts is that they all agree at some moment of the last second.
+	let calm = {dmgSpread: Infinity, maxDmg: 0, tileDiffs: Infinity}
 	game.fight(spec.seconds, now => {
 		while (waiting.length > 0 && Number(waiting[0][0]) <= now) waiting.shift()[1](game)
 		if (now < 3) return
@@ -431,38 +480,45 @@ function runCase(name, spec, seed = 11) {
 				bossErrors.push(Math.hypot(eye.sim.boss.x - other.sim.boss.x, eye.sim.boss.z - other.sim.boss.z))
 			}
 		}
+		if (now < spec.seconds - 1) return
+		const seen = disagreement(live)
+		if (seen.dmgSpread + seen.tileDiffs * FULL <= calm.dmgSpread + calm.tileDiffs * FULL) calm = seen
 	})
 	const live = game.phones.filter(p => p.isSeen && !p.isGone)
 	const sameRoom = live.every(p => p.isWith(live[0]))
 	const seats = new Set(live.map(p => p.place)).size
-	const dmgs = live.map(p => p.sim.boss.dmg)
-	const dmgSpread = dmgs.length > 0 ? Math.max(...dmgs) - Math.min(...dmgs) : 0
-	const maxDmg = dmgs.length > 0 ? Math.max(...dmgs) : 0
-	const brokenSets = live.map(p =>
-		p.sim.ground.list
-			.filter(t => t.state !== 'whole')
-			.map(t => `${t.id}:${t.state}`)
-			.join(',')
-	)
-	const tileMaps = live.map(p => new Map(p.sim.ground.list.filter(t => t.state !== 'whole').map(t => [t.id, t.state])))
-	const allIds = new Set(tileMaps.flatMap(m => [...m.keys()]))
-	let tileDiffs = 0
-	for (const id of allIds) {
-		const states = new Set(tileMaps.map(m => m.get(id) ?? 'whole'))
-		if (states.size > 1) tileDiffs += 1
-	}
-	// At the exact cutoff tick, at most one tile may be mid-flight over RTT; reconnected and late-joining phones must match all settled breaks.
-	const floorMatch = brokenSets.every(s => s === brokenSets[0]) || (tileDiffs <= 1 && brokenSets[0] === brokenSets[1])
+	const {dmgSpread, maxDmg, tileDiffs} = calm
+	const floorMatch = tileDiffs === 0
 	const ownJumps = live.reduce((s, p) => s + p.ownJumps, 0)
+	const sum = read => live.reduce((all, p) => all + read(p), 0)
+	const hits = sum(p => p.hits.length)
+	const undone = sum(p => p.undone)
+	const parries = sum(p => p.parries)
+	const opens = Math.max(0, ...live.map(p => p.opens))
+	// Blows count: pieces stay lost, and one parry opens him once.
+	const blowsCount = undone <= Math.ceil(hits * 0.1) && opens <= parries + 1
+	// Down for real, not for the blink a message takes, and not for ever.
+	const lay = live.flatMap(p => p.lay)
+	const returnsOk = !name.startsWith('mashers') || (lay.length > 0 && lay.every(ms => ms > 1000 && ms < 25_000))
 	const menuOk = name !== 'menu change synced to all' || live.every(p => p.room.world.choice.sliders.camera === 1.2)
 	game.stop()
 	const each = spec.seconds * game.phones.length
-	const ok = sameRoom && seats === live.length && dmgSpread <= FULL * 0.04 && floorMatch && menuOk && maxDmg > 0
+	const ok =
+		sameRoom &&
+		seats === live.length &&
+		dmgSpread <= FULL * 0.04 &&
+		floorMatch &&
+		blowsCount &&
+		returnsOk &&
+		menuOk &&
+		maxDmg > 0
 	return {
 		ok,
 		row: {
 			'boss dmg': `${Math.round(maxDmg)} (±${Math.round(dmgSpread)})`,
 			'boss err m': `${round(share(bossErrors, 0.5), 2)} / ${round(share(bossErrors, 0.95), 2)}`,
+			'blows: nudged, hit, undone, parried, opened': `${sum(p => p.nudges)}, ${hits}, ${undone}, ${parries}, ${opens}`,
+			'down s': lay.map(ms => round(ms / 1000)).join(' '),
 			floor: floorMatch ? 'synced' : 'MISMATCH',
 			'msg, KB/s': `${round(game.network.count / each, 0)}, ${round(game.network.bytes / 1024 / each, 1)}`,
 			ok: ok ? 'pass' : 'FAIL',
@@ -486,7 +542,7 @@ const rows = {}
 let failures = 0
 for (const [name, spec] of Object.entries(CASES)) {
 	if (filter && !name.toLowerCase().includes(filter)) continue
-	const result = runCase(name, spec)
+	const result = runCase(name, spec, Number(process.argv[3] ?? 11))
 	rows[name] = result.row
 	if (!result.ok) failures += 1
 }

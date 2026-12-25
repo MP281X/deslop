@@ -203,7 +203,9 @@ export class Camera {
 			const d = hyp2(T.x - me.x, T.z - me.z)
 			const runningAway = me.sprint && fx(me.yaw) * (T.x - me.x) + fz(me.yaw) * (T.z - me.z) < -0.5 * d && d > 9
 			this.away = runningAway ? this.away + dt : 0
-			const gone = T === B ? !B.alive : T.s !== 'down'
+			const isFoe = Array.some(sim.foes, f => f === T)
+			const isUp = T.s !== 'down'
+			const gone = T === B ? !B.alive : isUp !== isFoe
 			if (gone && T !== B && B.alive) {
 				this.lock = Option.some(B)
 			} else if (gone || d > 32 || (this.away > 1.6 && th === 0)) {

@@ -8,6 +8,7 @@ import {
 	Layer,
 	MutableHashMap,
 	MutableRef,
+	Option,
 	Order,
 	Queue,
 	Stream,
@@ -22,13 +23,15 @@ import type {Line} from './hall.ts'
 // How many seconds a game without phones is kept. One that comes back later brings it along.
 const WAITS = 60
 
+type Seated = {readonly hall: Hall; readonly line: Line}
+
 const seconds = Effect.map(Clock.monotonicTimeNanos, now => Duration.toSeconds(Duration.nanos(now)))
 
 export class Rooms extends Context.Service<Rooms>()('@deslop/ride/room/server/Rooms', {
 	// Games live in memory: after a restart the phones bring them back.
 	make: Effect.sync(() => {
 		const halls = MutableRef.make<readonly Hall[]>([])
-		const seats = MutableHashMap.empty<number, {readonly hall: Hall; readonly line: Line}>()
+		const seats = MutableHashMap.empty<number, Seated>()
 
 		const enter = Effect.fnUntraced(function* (join: Join, connection: number) {
 			const now = yield* seconds
@@ -41,11 +44,21 @@ export class Rooms extends Context.Service<Rooms>()('@deslop/ride/room/server/Ro
 				: join
 			const best = Order.mapInput(Order.Number, (one: Hall) => one.suits(join))
 			const hall = Array.isArrayNonEmpty(open) ? Array.max(open, best) : new Hall(own, now)
-			const line = yield* Queue.unbounded<Welcome>()
+			const line = yield* Queue.sliding<Welcome>(4)
 			MutableRef.set(halls, Array.contains(kept, hall) ? kept : [...kept, hall])
-			MutableHashMap.set(seats, connection, {hall, line})
+			const seat: Seated = {hall, line}
+			MutableHashMap.set(seats, connection, seat)
 			hall.enter(join, now, line)
-			return {hall, line}
+			return seat
+		})
+
+		const leave = Effect.fnUntraced(function* (seat: Seated, connection: number) {
+			const newest = MutableHashMap.get(seats, connection)
+			yield* Effect.sync(() => {
+				seat.hall.leave(seat.line)
+				// A line that joined again meanwhile keeps its newer seat.
+				if (Option.getOrUndefined(newest) === seat) MutableHashMap.remove(seats, connection)
+			})
 		})
 
 		return {
@@ -53,12 +66,7 @@ export class Rooms extends Context.Service<Rooms>()('@deslop/ride/room/server/Ro
 				yield* Effect.logInfo('A device fought for ten seconds', feeling)
 			}),
 			join: (join: Join, connection: number) =>
-				Effect.acquireRelease(enter(join, connection), seat =>
-					Effect.sync(() => {
-						seat.hall.leave(seat.line)
-						MutableHashMap.remove(seats, connection)
-					})
-				).pipe(
+				Effect.acquireRelease(enter(join, connection), seat => leave(seat, connection)).pipe(
 					Effect.map(seat => Stream.fromQueue(seat.line)),
 					Stream.unwrap
 				),

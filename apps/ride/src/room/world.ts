@@ -4,7 +4,7 @@ import {Array, Function, MutableRef, Number, Option, Predicate} from 'effect'
 
 import {BASE_FIGHTERS, Deed, News, TODAY, changed} from './contract.ts'
 import type {Change, ChangedNews, Choice, Join, Moved, Place, Run, Welcome} from './contract.ts'
-import {applyFight, applyFighter, asPlace, packFight, packFighter} from './sync.ts'
+import {applyFight, applyFighter, asPlace, packFight, packFighter, packHand} from './sync.ts'
 
 import {bossById} from '#bosses/list.ts'
 import {placeById} from '#places/list.ts'
@@ -39,6 +39,7 @@ export class World {
 	private left = 0
 	private lastInput: FighterInput = IDLE_INPUT
 	private sentBlowId = -1
+	private cashed = -9
 
 	constructor(tell: Tell, seed: {readonly dice: number; readonly learn?: boolean; readonly run: typeof Run.Type}) {
 		this.tell = tell
@@ -67,6 +68,13 @@ export class World {
 		this.brains = syncFriendBrains(this.sim, this.brains, p => p === this.sim.me)
 	}
 
+	// Whose blades are told by somebody else's machine.
+	private syncAway() {
+		for (const p of this.sim.people) {
+			p.setAway({isAway: this.isOnline && p !== this.sim.me && Array.contains(this.people, asPlace(p.id))})
+		}
+	}
+
 	save() {
 		return packFight(this.sim, {
 			choice: this.choice,
@@ -79,6 +87,10 @@ export class World {
 
 	mark() {
 		return packFighter(this.sim.me)
+	}
+
+	hand() {
+		return packHand(this.sim.me)
 	}
 
 	restore(join: Join) {
@@ -104,6 +116,7 @@ export class World {
 		const oldY: number = this.sim.me.y
 		const oldZ: number = this.sim.me.z
 		this.isOnline = true
+		this.sentBlowId = -1
 		this.sim.authority = 'client'
 		this.run = welcome.fight.run
 		this.seed = welcome.fight.seed
@@ -125,12 +138,14 @@ export class World {
 			this.errY = isSame && options.isLive ? oldY - mine.y : 0
 			this.errZ = isSame && options.isLive ? oldZ - mine.z : 0
 		}
+		this.syncAway()
 		this.syncBrains()
 	}
 
 	disconnect() {
 		this.isOnline = false
 		this.sim.authority = 'local'
+		this.syncAway()
 		this.syncBrains()
 	}
 
@@ -156,8 +171,12 @@ export class World {
 		News.match(news, {
 			BossEvent: ev => {
 				this.pushEvent(ev.event, {v: ev.how, who: this.sim.boss})
+				if (ev.event === 'rises') this.sim.boss.pushUp(this.sim.me)
+				if (ev.event === 'second') this.sim.boss.pushTurn(this.sim.me)
 			},
 			Cash: ev => {
+				// Seen here already, unless the last cut cashed it there.
+				if (ev.place === this.place && this.sim.time - this.cashed < 1) return
 				this.pushEvent('cash', {v: {at: ev.at, marks: [], n: ev.n, sum: ev.sum}, who: this.sim.people[ev.place]})
 			},
 			Changed: ev => {
@@ -184,27 +203,31 @@ export class World {
 				this.hearHurt(ev)
 			},
 			Parry: ev => {
-				this.pushEvent(ev.n > 1 ? 'pass' : 'parry', {v: {at: ev.at, n: ev.n}, who: this.sim.people[ev.place]})
+				if (ev.place !== this.place) {
+					this.pushEvent(ev.n > 1 ? 'pass' : 'parry', {v: {at: ev.at, n: ev.n}, who: this.sim.people[ev.place]})
+				}
 			},
 			Pull: ev => {
 				const target = this.sim.people[ev.target]
-				if (Predicate.isNotUndefined(target)) {
+				if (Predicate.isNotUndefined(target) && ev.by !== this.place) {
 					this.pushEvent('pull', {v: {who: target}, who: this.sim.people[ev.by]})
 				}
 			},
 			Raised: ev => {
 				const who = this.sim.people[ev.place]
-				if (Predicate.isNotUndefined(who) && ev.place === this.place && who.s === 'down') {
-					if (ev.returned) who.returnFromAbove()
-					else who.stand()
+				if (Predicate.isUndefined(who) || ev.place !== this.place || who.s !== 'down') {
+					this.pushEvent(ev.returned ? 'return' : 'raised', {who})
+				} else if (ev.returned) {
+					who.returnFromAbove()
+				} else {
+					who.stand()
 				}
-				this.pushEvent(ev.returned ? 'return' : 'raised', {who})
 			},
 			Restart: ev => {
 				this.seed = ev.seed
+				this.sentBlowId = -1
 				this.sim.start()
 				this.syncBrains()
-				this.pushEvent('again')
 			},
 			StubBroke: ev => {
 				const stub = this.sim.stubs[ev.i]
@@ -216,7 +239,7 @@ export class World {
 			Take: ev => {
 				const who = this.sim.people[ev.place]
 				if (Predicate.isNotUndefined(who)) who.hold(ev.weapon)
-				this.pushEvent('take', {v: ev.weapon, who})
+				if (ev.place !== this.place) this.pushEvent('take', {v: ev.weapon, who})
 			}
 		})
 	}
@@ -225,23 +248,30 @@ export class World {
 		const who = this.sim.people[ev.place]
 		if (Predicate.isUndefined(who)) return
 		if (ev.place === this.place) {
+			// Felt here already.
+			if (!ev.nudge && who.inv > 0) return
+			const notices: readonly SimNotice[] = this.sim.notices
 			const oldX: number = who.x
 			const oldY: number = who.y
 			const oldZ: number = who.z
 			if (ev.nudge) {
 				who.nudge(who, Math.atan2(who.x - ev.fromX, who.z - ev.fromZ), ev.at, ev.k)
-			} else if (who.inv <= 0) {
+			} else {
 				who.hit({x: ev.fromX, z: ev.fromZ}, ev.k, ev.at)
 			}
+			// The server told this one: it needs no answer.
+			this.sim.notices = [...notices]
 			this.errX += oldX - who.x
 			this.errY += oldY - who.y
 			this.errZ += oldZ - who.z
+			return
 		}
 		const hurtTag = ev.nudge ? 'nudge' : 'hurt'
 		this.pushEvent(ev.down ? 'down' : hurtTag, {v: {at: ev.at}, who})
 	}
 
-	applyMoved(moved: Moved, late: number) {
+	// What you did just now and the server has not answered yet stays as you see it.
+	applyMoved(moved: Moved, how: {readonly hasUntold: boolean; readonly late: number}) {
 		this.people = moved.people
 		this.sim.won = moved.won
 		this.sim.lost = moved.lost
@@ -249,16 +279,20 @@ export class World {
 		this.sim.ground.apply(moved.tiles)
 		this.sim.applyStubs(moved.stubs)
 		this.sim.applyItems(moved.items)
-		this.sim.boss.applySyncMark(moved.boss, late, {soft: true})
-		this.sim.applyChain(moved.chain)
-		this.sim.applyBall(moved.ball)
+		this.sim.boss.applySyncMark(moved.boss, how.late, {soft: true})
+		if (!how.hasUntold) {
+			this.sim.applyChain(moved.chain)
+			this.sim.applyBall(moved.ball)
+		}
 		this.sim.applyFoes(moved.foes)
 		for (const mark of moved.fighters) {
 			const fighter = this.sim.people[mark.place]
-			if (Predicate.isNotUndefined(fighter)) {
-				applyFighter(fighter, mark, mark.place === this.place ? {isSelf: true} : {soft: 0.45})
+			const isMine = mark.place === this.place
+			if (Predicate.isNotUndefined(fighter) && !(isMine && how.hasUntold)) {
+				applyFighter(fighter, mark, isMine ? {isSelf: true} : {soft: 0.45})
 			}
 		}
+		this.syncAway()
 		this.syncBrains()
 	}
 
@@ -326,7 +360,9 @@ export class World {
 			Again: Function.constVoid,
 			BossEvent: Function.constVoid,
 			Cash: ev => {
-				if (ev.fighterId === me.id) this.tell(Deed.cases.Cash.make({time: this.sim.time}))
+				if (ev.fighterId !== me.id) return
+				this.cashed = this.sim.time
+				this.tell(Deed.cases.Cash.make({time: this.sim.time}))
 			},
 			Clang: ev => {
 				if (ev.fighterId !== me.id) return
@@ -350,6 +386,23 @@ export class World {
 				this.sentBlowId = boss.blowId
 				this.tellAnswer(ev.over ? 'over' : 'dodge', [me.x, me.y + 0.5, me.z])
 			},
+			Friend: ev => {
+				if (ev.fighterId !== me.id) return
+				this.tell(
+					Deed.cases.Cut.make({
+						at: ev.at,
+						dir: [0, 1, 0],
+						isAir: !me.ground,
+						k: Option.getOrElse(me.k, Function.constant('l1' as const)),
+						moveN: me.n,
+						part: 'friend',
+						target: 'friend',
+						targetId: ev.targetId,
+						time: this.sim.time,
+						weight: 0.2
+					})
+				)
+			},
 			Ground: Function.constVoid,
 			Hit: ev => {
 				if (ev.fighterId !== me.id) return
@@ -362,7 +415,7 @@ export class World {
 						moveN: me.n,
 						part: ev.part,
 						target: ev.foe ? 'foe' : 'boss',
-						targetId: 0,
+						targetId: ev.targetId,
 						time: this.sim.time,
 						weight: ev.w
 					})
@@ -384,7 +437,7 @@ export class World {
 			},
 			Knock: ev => {
 				const downed = this.sim.people[ev.downedId]
-				if (Predicate.isUndefined(downed) || downed === me) return
+				if (ev.fighterId !== me.id || Predicate.isUndefined(downed)) return
 				this.tell(
 					Deed.cases.Cut.make({
 						at: [downed.x, downed.y + 0.4, downed.z],

@@ -483,7 +483,6 @@ export class Play {
 
 	private useDevice(device: InputDevice) {
 		const isTouch = device === 'touch'
-		this.room.world.mine.thumb = isTouch
 		this.cam.thumb = isTouch
 	}
 
@@ -1030,6 +1029,8 @@ export class Play {
 	}
 
 	onAgainEvent() {
+		// All the paint runs out of the world again.
+		if (this.openedAt > 0) this.look.tears.flood(this.room.world.sim.boss.x, this.room.world.sim.boss.z)
 		this.cam.reset(Math.PI)
 		this.cracks = []
 		this.bits = []
@@ -1224,12 +1225,12 @@ export class Play {
 	}
 
 	private maybeRestartFight(pressedCount: number) {
-		const sim = this.room.world.sim
-		if (this.room.world.isOnline || sim.endT <= 0) return
-		if (sim.endT <= (sim.won ? 6 : 2) && (sim.endT <= (sim.won ? 3 : 1.1) || pressedCount === 0)) return
-		this.look.tears.flood(sim.boss.x, sim.boss.z)
-		sim.start()
-		if (this.learnedSaved) sim.lesson = 3
+		const endT: number = this.room.world.sim.endT
+		const won: boolean = this.room.world.sim.won
+		if (this.room.world.isOnline || endT <= 0) return
+		if (endT <= (won ? 6 : 2) && (endT <= (won ? 3 : 1.1) || pressedCount === 0)) return
+		this.room.world.sim.start()
+		if (this.learnedSaved) this.room.world.sim.lesson = 3
 	}
 
 	step(dt: number) {
@@ -1243,6 +1244,8 @@ export class Play {
 			}
 		})
 		this.room.world.sim.me.eye = Option.some(this.cam.yaw)
+		// Joining a game may give you another place.
+		for (const p of this.room.world.sim.people) p.setThumb({thumb: this.cam.thumb && p === this.room.world.sim.me})
 		const d = this.advanceFrameDt(dt, inputState.pressedCount)
 		this.maybeRestartFight(inputState.pressedCount)
 		if (d > 0) this.room.step(d, inputState.fighterInput)

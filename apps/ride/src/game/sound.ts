@@ -1,5 +1,7 @@
 // Procedural Web Audio synthesis: two ingredients (a puff of noise and a tone) plus battle drums.
-import {Array, Function, Number, Option, Predicate, Tuple, pipe} from 'effect'
+import {Array, Function, Number, Option, Predicate} from 'effect'
+
+import {forRange} from '#rig/figures.ts'
 
 export type PuffOptions = {
 	readonly dry?: boolean
@@ -12,15 +14,15 @@ export type ToneOptions = {readonly dry?: boolean; readonly in?: number; readonl
 
 type SoundCue = (s: Sound, k: number) => void
 
-function generateImpulse(length: number, sampleRate: number, initialSeed: number) {
-	return pipe(
-		Array.makeBy(length, Function.identity),
-		Array.mapAccum(initialSeed, (seed, i) => {
-			const next = (seed * 16_807) % 2_147_483_647
-			return [next, Number.decrement(next / 1_073_741_823) * Math.exp((-i / sampleRate) * 3.4)]
-		}),
-		result => Tuple.make(result[0], new Float32Array(result[1]))
-	)
+// Straight into the buffer: made at the first touch, where the picture must not wait.
+function fillNoise(samples: Float32Array, seed: number, fade: number) {
+	const out = samples
+	const state = {seed}
+	forRange(0, samples.length, 1, i => {
+		state.seed = (state.seed * 16_807) % 2_147_483_647
+		out[i] = Number.decrement(state.seed / 1_073_741_823) * Math.exp(-i * fade)
+	})
+	return state.seed
 }
 
 const CUES: Readonly<Record<string, SoundCue>> = {
@@ -277,21 +279,14 @@ export class Sound {
 		limiter.attack.value = 0.002
 		out.connect(limiter).connect(A.destination)
 		const buf = A.createBuffer(1, A.sampleRate * 2, A.sampleRate)
-		const [seedAfterNoise, noiseSamples] = pipe(
-			Array.makeBy(A.sampleRate * 2, Function.identity),
-			Array.mapAccum(7, seed => {
-				const next = (seed * 16_807) % 2_147_483_647
-				return [next, Number.decrement(next / 1_073_741_823)]
-			}),
-			result => Tuple.make(result[0], new Float32Array(result[1]))
-		)
-		buf.copyToChannel(noiseSamples, 0)
+		const seedAfterNoise = fillNoise(buf.getChannelData(0), 7, 0)
 		const irLength = Math.floor(A.sampleRate * 1.7)
 		const ir = A.createBuffer(2, irLength, A.sampleRate)
-		const [seedAfterLeft, leftImpulse] = generateImpulse(irLength, A.sampleRate, seedAfterNoise)
-		const [, rightImpulse] = generateImpulse(irLength, A.sampleRate, seedAfterLeft)
-		ir.copyToChannel(leftImpulse, 0)
-		ir.copyToChannel(rightImpulse, 1)
+		fillNoise(
+			ir.getChannelData(1),
+			fillNoise(ir.getChannelData(0), seedAfterNoise, 3.4 / A.sampleRate),
+			3.4 / A.sampleRate
+		)
 		const conv = A.createConvolver()
 		conv.buffer = ir
 		const room = A.createGain()

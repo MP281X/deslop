@@ -407,6 +407,15 @@ export class Cast implements FigureRenderHook {
 	}
 
 	private ensureActors(sim: Sim) {
+		// Whoever left is not drawn any more.
+		forRange(sim.people.length, this.heroes.length, 1, i => {
+			this.heroes[i]?.dispose()
+		})
+		forRange(sim.foes.length, this.shades.length, 1, i => {
+			this.shades[i]?.dispose()
+		})
+		this.heroes.length = Number.min(this.heroes.length, sim.people.length)
+		this.shades.length = Number.min(this.shades.length, sim.foes.length)
 		while (this.heroes.length < sim.people.length) {
 			this.heroes[this.heroes.length] = new HeroActor(this.stage, this.motion, this.heroes.length, {isFoe: false})
 		}

@@ -55,6 +55,18 @@ const MAX_LOOKBACK = 0.35
 const HIT_GRACE = 0.28
 // A menu change begins so many seconds after it was made.
 const SOON = 0.35
+// A blow is still answered this long after it landed: its trace is as long as what is kept of him.
+const KEPT = 32
+// How long after a blow somebody's machine must have looked before its silence means it missed.
+const LOOKED = 0.1
+// A game that begins again after a restart takes over from whoever saw most of it, for so long.
+const RECOVERS = 8
+// Further apart than this nobody cuts anybody, however late the news.
+const REACH = 8
+// How many links a chain remembers.
+const LINKS = 64
+// How many cuts of a seat are remembered, so none counts twice.
+const CUTS = 32
 // How many moves wait unanswered so urgent events (boss wind-up, parries, breaks) wake everybody at once.
 const WAITING = 2
 // Answer at once if a client has been quiet this long.
@@ -80,6 +92,7 @@ type BossHistoryEntry = {
 
 type PendingHit = {
 	readonly at: Vec3
+	readonly began: number
 	readonly blowId: number
 	readonly deadline: number
 	readonly fromX: number
@@ -89,6 +102,10 @@ type PendingHit = {
 }
 
 const LONGEST_SILENT = Order.mapInput(Order.Number, (seat: Seat) => seat.silent)
+
+function isNear(by: Fighter, other: Fighter) {
+	return hyp2(by.x - other.x, by.z - other.z) < REACH
+}
 
 class Seat {
 	readonly place: Place
@@ -102,6 +119,9 @@ class Seat {
 	welcomed = 0
 	count = 0
 	lastClientSeconds = 0
+	// The newest blow this seat has answered.
+	answered = 0
+	private cuts: readonly string[] = []
 
 	constructor(place: Place) {
 		this.place = place
@@ -118,14 +138,44 @@ class Seat {
 	give(join: Join, line: Line) {
 		this.count = this.isOf(join) ? Number.min(this.count, join.count) : 0
 		this.isTaken = true
-		this.asked = []
+		this.dismiss()
+		this.forget()
 		this.silent = 0
 		this.key = Option.some(Array.headNonEmpty(join.keys))
 		this.line = Option.some(line)
 	}
 
 	leave(line: Line) {
+		if (Option.contains(this.line, line)) this.dismiss()
 		this.line = Option.filter(this.line, own => own !== line)
+	}
+
+	// Nobody will answer these any more.
+	private dismiss() {
+		for (const one of this.asked) {
+			Deferred.doneUnsafe(one.answer, Effect.fail(RideError.make({message: 'This seat is somebody else’s now'})))
+		}
+		this.asked = []
+	}
+
+	// Another fight counts its blows and cuts from the start.
+	forget() {
+		this.answered = 0
+		this.cuts = []
+	}
+
+	answers(blowId: number) {
+		if (blowId <= this.answered) return false
+		this.answered = blowId
+		return true
+	}
+
+	// One swing cuts each of them once.
+	cutsFirst(deed: typeof Deed.cases.Cut.Type) {
+		const cut = `${deed.moveN} ${deed.target} ${deed.targetId}`
+		if (Array.contains(this.cuts, cut)) return false
+		this.cuts = Array.takeRight([...this.cuts, cut], CUTS)
+		return true
 	}
 
 	welcome(welcome: Welcome) {
@@ -167,7 +217,7 @@ class Seat {
 	free() {
 		this.isTaken = false
 		this.line = Option.none()
-		this.asked = []
+		this.dismiss()
 		this.silent = 0
 	}
 
@@ -193,10 +243,11 @@ export class Hall {
 	private history: readonly BossHistoryEntry[] = []
 	private historyAcc = 0
 	private pendingHits: readonly PendingHit[] = []
-	private answeredBlows = MutableHashSet.empty<string>()
 	private urgent = false
+	private readonly born: number
 
 	constructor(join: Join, now: number) {
+		this.born = now
 		this.run = join.fight.run
 		this.seed = join.fight.seed
 		this.choice = join.fight.choice
@@ -218,7 +269,7 @@ export class Hall {
 		const place = asPlace(person.id)
 		const seat = this.seats[place]
 		if (Predicate.isUndefined(seat) || !seat.isTaken) return false
-		if (MutableHashSet.has(this.answeredBlows, `${place}:${boss.blowId}`)) return true
+		if (boss.blowId <= seat.answered) return true
 		const hasArc = Option.exists(boss.b, spec => Predicate.isNotUndefined(spec.arc))
 		const k = Option.getOrElse(boss.k, Function.constant('slam' as const))
 		const fromX = options.isRing || hasArc ? boss.x : boss.x - fx(boss.yaw) * 2
@@ -226,7 +277,16 @@ export class Hall {
 		if (!Array.some(this.pendingHits, hit => hit.place === place && hit.blowId === boss.blowId)) {
 			this.pendingHits = [
 				...this.pendingHits,
-				{at, blowId: boss.blowId, deadline: this.sim.time + HIT_GRACE, fromX, fromZ, k: k === 'slide' ? 1.3 : 1, place}
+				{
+					at,
+					began: this.sim.time,
+					blowId: boss.blowId,
+					deadline: this.sim.time + HIT_GRACE,
+					fromX,
+					fromZ,
+					k: k === 'slide' ? 1.3 : 1,
+					place
+				}
 			]
 		}
 		return true
@@ -240,9 +300,13 @@ export class Hall {
 		applyFight(this.sim, fight)
 		this.began = now - this.sim.time
 		this.log = []
+		this.forget()
+	}
+
+	private forget() {
 		this.history = []
 		this.pendingHits = []
-		this.answeredBlows = MutableHashSet.empty<string>()
+		for (const seat of this.seats) seat.forget()
 	}
 
 	private get peoplePlaces() {
@@ -255,7 +319,10 @@ export class Hall {
 		const minCount = Number.max(Number.increment(Number.round(this.choice.sliders.friends, 0)), BASE_FIGHTERS)
 		this.sim.ensureCount(humans.length >= minCount ? highest : Number.max(minCount, highest))
 		for (const p of this.sim.people) {
-			p.setPower(this.seats[p.id]?.isTaken === true ? 1 : 0.2)
+			const isAway = this.seats[p.id]?.isTaken === true
+			p.setPower(isAway ? 1 : 0.2)
+			p.setAway({isAway})
+			if (!isAway) p.setThumb({thumb: false})
 		}
 		this.brains = syncFriendBrains(this.sim, this.brains, p => this.seats[p.id]?.isTaken === true)
 		const firstHuman = humans[0]
@@ -296,7 +363,9 @@ export class Hall {
 	enter(join: Join, now: number, line: Line) {
 		this.until(now)
 		const isSame = join.fight.run === this.run
-		const isNewer = isSame && !this.isChanged && join.fight.heard > this.heard
+		const isRecovering =
+			now - this.born < RECOVERS || Array.every(this.seats, seat => Option.isNone(seat.line) || seat.isOf(join))
+		const isNewer = isSame && !this.isChanged && isRecovering && join.fight.heard > this.heard
 		if (isNewer) this.resume(join.fight, now)
 		return Option.map(this.free(join), seat => {
 			seat.give(join, line)
@@ -359,11 +428,13 @@ export class Hall {
 		seat.heardMove(asked.move.seconds)
 		const fighter = this.sim.people[seat.place]
 		const movedUrgently = Predicate.isNotUndefined(fighter) && fighter.applyHumanMark(asked.move.mark)
+		fighter?.applyHand(asked.move.hand)
 		for (const told of asked.move.deeds) {
 			if (seat.counts(told.count) && Predicate.isNotUndefined(fighter)) {
-				this.judge(told.deed, fighter, seat.place)
+				this.judge(told.deed, fighter, seat)
 			}
 		}
+		this.flushEvents()
 		const isLate = seat.wait({...asked, since: now})
 		const isNews = this.heard > heardBefore || this.urgent
 		this.urgent = false
@@ -420,13 +491,14 @@ export class Hall {
 		}).best
 	}
 
-	private judge(deed: Deed, by: Fighter, place: Place) {
+	private judge(deed: Deed, by: Fighter, seat: Seat) {
+		const place = seat.place
 		Deed.match(deed, {
 			Answer: answer => {
-				this.handleAnswer(by, place, answer)
+				this.handleAnswer(by, seat, answer)
 			},
 			Bounce: bounce => {
-				by.link(bounce.k, bounce.at)
+				if (MutableHashSet.size(this.sim.chain.has) < LINKS) by.link(bounce.k, bounce.at)
 			},
 			Cash: () => {
 				if (this.sim.chain.cuts > 0) this.sim.cash(by)
@@ -435,7 +507,7 @@ export class Hall {
 				this.planChange(change.change)
 			},
 			Cut: cutDeed => {
-				this.handleCut(by, place, cutDeed)
+				if (seat.cutsFirst(cutDeed)) this.handleCut(by, place, cutDeed)
 			},
 			Pass: pass => {
 				this.handlePass(by, place, pass)
@@ -471,11 +543,8 @@ export class Hall {
 
 	private handleCutDown(by: Fighter, deed: typeof Deed.cases.Cut.Type) {
 		const target = this.sim.people[deed.targetId]
-		if (Predicate.isUndefined(target) || target === by || target.s !== 'down') return
-		if (target.addRaise()) {
-			target.stand()
-			this.announce(News.cases.Raised.make({place: asPlace(target.id), returned: false}))
-		}
+		if (Predicate.isUndefined(target) || target === by || target.s !== 'down' || !isNear(by, target)) return
+		if (target.addRaise()) target.stand()
 	}
 
 	private handleCutFoe(by: Fighter, place: Place, deed: typeof Deed.cases.Cut.Type) {
@@ -483,7 +552,7 @@ export class Hall {
 			this.sim.foes,
 			Array.findFirst(f => f.id === deed.targetId),
 			Option.map(f => {
-				if (f.s === 'down') return
+				if (f.s === 'down' || !isNear(by, f)) return
 				f.struck(by, deed.at)
 				if (deed.isAir) by.link(`foe${f.id}`, deed.at)
 				this.announce(
@@ -507,19 +576,9 @@ export class Hall {
 	private handleCutFriend(by: Fighter, deed: typeof Deed.cases.Cut.Type) {
 		const other = this.sim.people[deed.targetId]
 		if (Predicate.isUndefined(other) || other === by || other.s === 'down' || other.inv > 0 || other.bump > 0) return
+		if (!isNear(by, other)) return
 		const a = Math.atan2(other.x - by.x, other.z - by.z)
-		other.nudge(by, a, deed.at, clamp(MOVES[deed.k].dmg / 40, 0.8, 1.5))
-		this.announce(
-			News.cases.Hurt.make({
-				at: deed.at,
-				down: other.pieces <= 0,
-				fromX: by.x,
-				fromZ: by.z,
-				k: 1,
-				nudge: true,
-				place: asPlace(other.id)
-			})
-		)
+		other.nudge(by, a, deed.at, clamp(MOVES[deed.k].dmg / 40, 0.8, 1.5) * by.force)
 	}
 
 	// Boss cut with lookback validation: anything not covered by the door is cuttable anytime, and knee finishes stay valid within MAX_LOOKBACK.
@@ -575,7 +634,13 @@ export class Hall {
 		options: {readonly back: boolean}
 	) {
 		this.sim.boss.react(deed.part, deed.dir, 0.35 + deed.weight * 0.6)
-		const raw = MOVES[deed.k].dmg * by.aimed * by.w.dmg * (this.sim.boss.open > 0 ? 1.5 : 1) * (options.back ? 1.25 : 1)
+		const raw =
+			MOVES[deed.k].dmg *
+			by.aimed *
+			by.w.dmg *
+			by.force *
+			(this.sim.boss.open > 0 ? 1.5 : 1) *
+			(options.back ? 1.25 : 1)
 		this.sim.boss.wear((deed.k === 'l3' ? GUARD.big : GUARD.light) * by.aimed * Math.sqrt(by.power), deed.at)
 		this.sim.boss.take(raw * by.power, by)
 		this.announceBossHit(place, deed, {back: options.back, isAir: false, n: Number.round(raw, 0), weight: deed.weight})
@@ -587,7 +652,7 @@ export class Hall {
 		deed: typeof Deed.cases.Cut.Type,
 		options: {readonly back: boolean}
 	) {
-		this.sim.recordChainCut(deed.dir, deed.part)
+		this.sim.recordChainCut(by, deed.dir, deed.part)
 		this.sim.boss.react(deed.part, deed.dir, 0.5 + deed.weight * 0.6)
 		by.link(`cut ${deed.part}`, deed.at, {two: options.back})
 		this.sim.boss.wear((deed.k === 'rise' ? GUARD.big : GUARD.air) * by.aimed * Math.sqrt(by.power), deed.at)
@@ -620,14 +685,22 @@ export class Hall {
 		)
 	}
 
-	private handleAnswer(by: Fighter, place: Place, deed: typeof Deed.cases.Answer.Type) {
-		MutableHashSet.add(this.answeredBlows, `${place}:${deed.blowId}`)
-		this.pendingHits = Array.filter(this.pendingHits, hit => !(hit.place === place && hit.blowId === deed.blowId))
-		if (this.sim.boss.blowId !== deed.blowId && this.sim.time - deed.time > MAX_LOOKBACK) return
+	private isRecentBlow(blowId: number) {
+		if (this.sim.boss.s === 'blow' && this.sim.boss.blowId === blowId) return true
+		return Array.some(this.history, entry => entry.s === 'blow' && entry.blowId === blowId)
+	}
+
+	private handleAnswer(by: Fighter, seat: Seat, deed: typeof Deed.cases.Answer.Type) {
+		if (deed.kind === 'rope') {
+			this.sim.boss.hooked(by)
+			return
+		}
+		// Every blow is answered once, and only while it is fresh.
+		if (!this.isRecentBlow(deed.blowId) || !seat.answers(deed.blowId)) return
 		if (deed.kind === 'hurt') {
-			this.handleAnswerHurt(by, place, deed)
+			this.handleAnswerHurt(by, deed)
 		} else if (deed.kind === 'parry') {
-			this.handleAnswerParry(by, place, deed)
+			this.handleAnswerParry(by, seat.place, deed)
 		} else {
 			this.handleAnswerCounter(by, deed.kind)
 		}
@@ -636,8 +709,6 @@ export class Hall {
 	private handleAnswerCounter(by: Fighter, kind: (typeof Deed.cases.Answer.Type)['kind']) {
 		if (kind === 'spring') {
 			this.sim.boss.opened('spring', {by})
-		} else if (kind === 'rope') {
-			this.sim.boss.hooked(by)
 		} else if (kind === 'over') {
 			this.sim.boss.setOver(by)
 			if (this.sim.boss.s === 'spent' && !this.sim.boss.touched) this.sim.boss.opened('spin', {by})
@@ -649,26 +720,21 @@ export class Hall {
 		}
 	}
 
-	private handleAnswerHurt(by: Fighter, place: Place, deed: typeof Deed.cases.Answer.Type) {
-		if (by.inv > 0 || by.s === 'down') return
+	private handleAnswerHurt(by: Fighter, deed: typeof Deed.cases.Answer.Type) {
+		// Nobody says this for nothing: what keeps them safe here may not have reached them yet.
+		if (by.s === 'down') return
 		const k = Option.contains(this.sim.boss.k, 'slide') ? 1.3 : 1
 		by.hit({x: this.sim.boss.x, z: this.sim.boss.z}, k, deed.at)
 		this.sim.boss.markTouched()
-		this.announce(
-			News.cases.Hurt.make({
-				at: deed.at,
-				down: by.pieces <= 0,
-				fromX: this.sim.boss.x,
-				fromZ: this.sim.boss.z,
-				k,
-				nudge: false,
-				place
-			})
-		)
 	}
 
 	private handleAnswerParry(by: Fighter, place: Place, deed: typeof Deed.cases.Answer.Type) {
 		by.setStick(deed.stickX, deed.stickZ)
+		// Somebody else turned the same blow first: he falls over once.
+		if (this.sim.boss.s === 'reel' || this.sim.boss.s === 'turn' || this.sim.boss.s === 'dead') {
+			by.applyParryState()
+			return
+		}
 		this.sim.parry(by, deed.at)
 		const to = Option.flatMap(this.sim.ball, b => Option.map(b.to, p => asPlace(p.id)))
 		this.announce(News.cases.Parry.make({at: deed.at, n: 1, place, to}))
@@ -685,16 +751,14 @@ export class Hall {
 
 	private restartFight() {
 		this.seed = Number.increment(this.seed)
-		this.sim.start()
+		this.sim.restart()
 		this.syncRoster()
-		this.pendingHits = []
-		this.answeredBlows = MutableHashSet.empty<string>()
+		this.forget()
 	}
 
 	private planChange(change: Change) {
 		if (Predicate.isTagged(change, 'Restart')) {
 			this.restartFight()
-			this.announce(News.cases.Restart.make({seed: this.seed}))
 			return
 		}
 		const news = News.cases.Changed.make({at: this.sim.time + SOON, change})
@@ -725,12 +789,25 @@ export class Hall {
 				},
 				Clang: Function.constVoid,
 				Clean: Function.constVoid,
+				Friend: Function.constVoid,
 				Ground: ev => {
 					this.announce(News.cases.Ground.make({id: ev.id, state: ev.state}))
 				},
 				Hit: Function.constVoid,
 				Hop: Function.constVoid,
-				Hurt: Function.constVoid,
+				Hurt: ev => {
+					this.announce(
+						News.cases.Hurt.make({
+							at: ev.at,
+							down: ev.down,
+							fromX: ev.fromX,
+							fromZ: ev.fromZ,
+							k: ev.k,
+							nudge: ev.nudge,
+							place: asPlace(ev.fighterId)
+						})
+					)
+				},
 				Knock: Function.constVoid,
 				Parry: Function.constVoid,
 				Pass: Function.constVoid,
@@ -783,9 +860,12 @@ export class Hall {
 	}
 
 	private resolveDuePendingHits() {
-		const activePending = Array.filter(
-			this.pendingHits,
-			hit => !MutableHashSet.has(this.answeredBlows, `${hit.place}:${hit.blowId}`)
+		// Whoever saw the blow go by and said nothing was not there.
+		const activePending = Array.filter(this.pendingHits, hit =>
+			Array.some(
+				this.seats,
+				seat => seat.place === hit.place && hit.blowId > seat.answered && seat.lastClientSeconds < hit.began + LOOKED
+			)
 		)
 		const dueHits = Array.filter(activePending, hit => this.sim.time >= hit.deadline)
 		this.pendingHits = Array.filter(activePending, hit => this.sim.time < hit.deadline)
@@ -794,17 +874,7 @@ export class Hall {
 			if (Predicate.isNotUndefined(fighter) && fighter.s !== 'down' && !fighter.safe && fighter.inv <= 0) {
 				fighter.hit({x: hit.fromX, z: hit.fromZ}, hit.k, hit.at)
 				this.sim.boss.markTouched()
-				this.announce(
-					News.cases.Hurt.make({
-						at: hit.at,
-						down: fighter.pieces <= 0,
-						fromX: hit.fromX,
-						fromZ: hit.fromZ,
-						k: hit.k,
-						nudge: false,
-						place: hit.place
-					})
-				)
+				this.seats[hit.place]?.answers(hit.blowId)
 			}
 		}
 	}
@@ -838,7 +908,7 @@ export class Hall {
 					z: this.sim.boss.z
 				}
 			],
-			32
+			KEPT
 		)
 	}
 }
