@@ -37,7 +37,7 @@ export const Message = UiSchema.TaggedEnum({
 	Image: {...PageLocation, aspect: Schema.Finite, uri: Schema.OptionFromOptionalKey(Schema.String)},
 	Manifest: {key: ChapterKey, result: ManifestRead},
 	PageFile: {...PageLocation, refused: Schema.Boolean, uri: Schema.OptionFromUndefinedOr(Schema.String)},
-	PageRetry: {src: Schema.String},
+	PictureRetry: {src: Schema.String},
 	Progress: {progress: ProgressRead},
 	ReaderLayout: {size: ReaderSize},
 	Route: {route: OpmRoute},
@@ -109,7 +109,7 @@ export function chapterSubscriptions(model: Model) {
 			if (!model.native) {
 				return (
 					!HashSet.has(model.loaded, page.index) &&
-					Subscription.make(`retry:${page.index}`, page.src, src => Stream.as(pageRetries, Message.PageRetry({src})))
+					Subscription.make(`retry:${page.index}`, page.src, src => Stream.as(pageRetries, Message.PictureRetry({src})))
 				)
 			}
 			const attempt = pipe(model.attempts, HashMap.get(page.index), Option.getOrElse(Function.constant(0)))

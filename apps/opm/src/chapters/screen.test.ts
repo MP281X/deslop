@@ -304,13 +304,16 @@ it('keeps the artwork on catalogue failure and discards it on denial', () => {
 
 it('asks again for every picture that failed once the catalogue streams again', () => {
 	const first = manga(253, ['253/1'])
-	const listed = AsyncResult.success([entry(first)])
+	const listed = AsyncResult.success([entry(first)], {waiting: true})
 	const live = {...catalogued(open(first), listed), failed: HashSet.make('253/1')}
 	// A list that streams on leaves a broken picture out.
-	assert.deepStrictEqual(catalogued(live, AsyncResult.success([entry(first)])).failed, live.failed)
+	assert.deepStrictEqual(catalogued(live, AsyncResult.success([entry(first)], {waiting: true})).failed, live.failed)
 	const lost = catalogued(live, AsyncResult.failure(Cause.fail(ChaptersError.make({message: 'Unavailable'}))))
 	assert.deepStrictEqual(lost.failed, live.failed)
-	assert.isTrue(HashSet.isEmpty(catalogued(lost, listed).failed))
+	// Asked anew, it shows its list again before the server answered.
+	const asked = catalogued(lost, AsyncResult.success([entry(first)]))
+	assert.deepStrictEqual(asked.failed, live.failed)
+	assert.isTrue(HashSet.isEmpty(catalogued(asked, listed).failed))
 })
 
 function waitingOf(model: Model) {

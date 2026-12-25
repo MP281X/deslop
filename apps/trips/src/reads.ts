@@ -49,17 +49,6 @@ export class Delete extends Command.Service<Delete>()('Trips/Delete', {args: {id
 	)
 }
 
-// Reloads the board once the person is back.
-export class Reload extends Command.Service<Reload>()('Trips/Reload', {args: {}}) {
-	static readonly layer = this.toLayer(
-		Effect.gen(function* () {
-			const reads = yield* TripsReads
-			const registry = yield* AtomRegistry.AtomRegistry
-			return () => Effect.sync(() => reads.refresh(registry))
-		})
-	)
-}
-
 // Opens a Wallet pass on the iPhone or downloads it on the web.
 export class OpenDocument extends Command.Service<OpenDocument>()('Trips/OpenDocument', {
 	args: {id: DocumentId},
@@ -74,7 +63,4 @@ export class OpenDocument extends Command.Service<OpenDocument>()('Trips/OpenDoc
 	)
 }
 
-export const layerTrips = Layer.provideMerge(
-	Layer.mergeAll(Delete.layer, Reload.layer, OpenDocument.layer),
-	TripsReads.layer
-)
+export const layerTrips = Layer.provideMerge(Layer.merge(Delete.layer, OpenDocument.layer), TripsReads.layer)
