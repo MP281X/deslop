@@ -92,11 +92,12 @@ export function Opened<M>(
 		readonly chosen: boolean
 		// The address of its row.
 		readonly href: string
+		readonly id: string
 		readonly label: string
 	}
 ) {
 	const section = h.section
-		.key(`${options.chosen ? 'opened' : 'shown'}:${options.href}`)
+		.key(`${options.chosen ? 'opened' : 'shown'}:${options.id}`)
 		.class('ui-opened')
 		.attrs({'aria-label': options.label, 'data-opened': options.href, tabindex: '-1'})
 	return options.chosen ? section.onMount(HoldOpened({})) : section

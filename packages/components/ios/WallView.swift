@@ -239,8 +239,8 @@ struct WallView: ExpoSwiftUI.View {
     .onChange(of: [root?.opened(opened).id, root?.opened(opened).removal?.id]) { asking = false }
     .onChange(of: Feed(tiles: props.tiles, opened: props.opened, narrow: props.narrow, wide: props.wide), initial: true) { before, now in
       Motion.change(moves: before.opened != now.opened) {
-        tiles = decoded(now.tiles) ?? tiles
-        plans = (narrow: decoded(now.narrow) ?? plans.narrow, wide: decoded(now.wide) ?? plans.wide)
+        tiles = [WallTile](prop: now.tiles) ?? tiles
+        plans = (narrow: WallPlan(prop: now.narrow) ?? plans.narrow, wide: WallPlan(prop: now.wide) ?? plans.wide)
         opened = now.opened
       }
     }
@@ -279,10 +279,6 @@ struct WallView: ExpoSwiftUI.View {
   }
 
   private func close() { props.onChoose(["selection": [String]()]) }
-
-  private func decoded<Value: Decodable>(_ text: String) -> Value? {
-    try? JSONDecoder().decode(Value.self, from: Data(text.utf8))
-  }
 }
 
 // The tiles fill the screen whatever its size: the lead takes its piece at the start, the rest the free cells after it, and the last one what is left.
