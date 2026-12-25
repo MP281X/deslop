@@ -13,7 +13,7 @@ import type {SymbolName, ToolbarOptions} from '#src/shared/model.ts'
 
 const MORE = 'ui-more-menu'
 
-// A button's weight: the primary action in the ink, or a destructive one in the failure colour; any other keeps the quiet fill.
+// A button's weight: the primary action in the app's accent, or a destructive one in the failure colour; any other keeps the quiet fill.
 export type ButtonVariant = typeof ButtonVariant.Type
 export const ButtonVariant = Schema.Literals(['primary', 'danger'])
 

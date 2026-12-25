@@ -11,7 +11,7 @@
 	/* A code's paper and print: white and black in both appearances, so a scanner reads it in the dark as in the light. */
 	--paper: oklch(1 0 0);
 	--print: oklch(0.145 0 0);
-	/* The text colour, which also fills the primary action. */
+	/* The text colour. */
 	--ink: light-dark(oklch(0.145 0 0), oklch(0.96 0 0));
 
 	/* Text at 92, 66 and 57 % of the ink: quiet meta still reads at 4.5:1 on the light canvas, where 56 % falls just short. */
@@ -60,7 +60,7 @@
 	}
 }
 
-/* The app's one muted tint, on the control that is active and, where an app asks, on its reading progress and what is new to it; the label colour until an app names its own. Without specificity, so a page's own accent, such as Portfolio's orange, wins whatever order the sheets load in. */
+/* The app's one muted tint, on the choice shown, the one filled button and, where an app asks, on its reading progress and what is new to it; the label colour until an app names its own. Without specificity, so a page's own accent, such as Portfolio's orange, wins whatever order the sheets load in. */
 :where(:root) {
 	--accent: var(--ink);
 }
