@@ -30,7 +30,7 @@ Project `DOS`, board 1053, through DualOS.
 - **What to propose:** the user's own and the unassigned ones in To Do and Backlog. With few big things open, a big one to plan; with many, small ones that need little or no planning. P1 first.
 - **Before proposing one,** reproduce it on the current code and look for a fix already made, in the code, the open MRs and production. Say whether it still makes sense: old ones may be useless or replaced.
 - **On `proceed`:** assign it to the user, move it to Doing (transition 21) and link it to its thread. Small tickets share one MR, one commit each.
-- **After that** it follows its MR, whatever the repository's own rule says: marked ready is PR Review, merged is To deploy, in production is Done. The orchestrator checks production before it sends a page and moves those that got there. No comments, no new tickets.
+- **After that** it follows its MR, whatever the repository's own rule says: marked ready is PR Review, merged is To deploy, in production is Done. The orchestrator checks production before it sends a page and moves those that got there. No comments.
 
 ## Production data
 

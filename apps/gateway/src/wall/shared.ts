@@ -114,13 +114,19 @@ export function monthOf(calls: readonly AiHour[], now: DateTime.Utc) {
 		from: Option.some(dateOf(DateTime.subtract(now, {hours: Number.decrement(MONTH_HOURS)}), now)),
 		hours: Array.map(days, (day, at) => {
 			const cost = costs[at] ?? 0
+			const isPeak = Option.contains(peakAt, at)
+			// These 24 hours touch two dates: the peak names the one of its dearest hour, any other that of its middle.
+			const dearest = Array.last(Array.sortWith(isPeak ? day : [], Struct.get('costUsd'), Order.Number))
+			const middle = (Number.decrement(days.length) - at) * HOURS + 12
 			return Hour.make({
-				// The midpoint of this 24-hour bucket, floored to the clock hour so idle walls stay equal and early-morning peaks name yesterday.
-				at: Option.some(Hour.clockAt(now, (Number.decrement(days.length) - at) * HOURS + 12)),
+				// Floored to the clock hour so idle walls stay equal.
+				at: Option.some(
+					Hour.clockAt(now, Option.match(dearest, {onNone: Function.constant(middle), onSome: Struct.get('ago')}))
+				),
 				health: 'fine',
 				// A day whose calls cost nothing still stands out from one without any.
 				much: Array.isReadonlyArrayEmpty(day) ? 0 : Hour.full(shareOf(cost, most)),
-				peak: Option.contains(peakAt, at),
+				peak: isPeak,
 				value: Array.isReadonlyArrayEmpty(day) ? Option.none() : Option.some(spendText(UseSum.combineAll(day)))
 			})
 		}),

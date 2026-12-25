@@ -4,11 +4,11 @@ import {Array, DateTime, Duration, Function, Option, String, Struct} from 'effec
 
 import {AppName, TraceId} from './contract.ts'
 import {foundOperations} from './range.ts'
-import {countedRuns, talliesOf, usesOf} from './runs.ts'
+import {countedRuns, hourlyUses, talliesOf, usesOf} from './runs.ts'
 import type {RunColumns} from './runs.ts'
 
 // The whole range has settled.
-const SETTLED = {cutoff: 0, settledBefore: 1_000_000}
+const SETTLED = {cutoff: 0, settledBefore: 1_000_000, until: Infinity}
 
 function passed(id: number, start: number, ms: number) {
 	return {failed: 0, id, ms, start}
@@ -78,8 +78,8 @@ it('answers a tool with each operation’s slowest run and its newest failure in
 
 it('leaves out a run whose root may still arrive, until its minute is up', () => {
 	const slots = [{...columnsOf('stash', 'read', [passed(1, 10, 5)]), rooted: [0]}]
-	assert.deepStrictEqual(usesOf(slots, {cutoff: 0, settledBefore: 10}), [])
-	assert.lengthOf(usesOf(slots, {cutoff: 0, settledBefore: 11}), 1)
+	assert.deepStrictEqual(usesOf(slots, {...SETTLED, settledBefore: 10}), [])
+	assert.lengthOf(usesOf(slots, {...SETTLED, settledBefore: 11}), 1)
 })
 
 it('counts what ran since the moment asked, wherever that falls in a slot, by the middle run of all', () => {
@@ -90,5 +90,24 @@ it('counts what ran since the moment asked, wherever that falls in a slot, by th
 	assert.deepStrictEqual(
 		Array.map(usesOf(slots, {...SETTLED, cutoff: 20}), use => [use.runs, Duration.toMillis(use.typicalMs)]),
 		[[5, 10_000]]
+	)
+	assert.deepStrictEqual(Array.map(usesOf(slots, {...SETTLED, cutoff: 20, until: 50}), Struct.get('runs')), [3])
+})
+
+it('counts a run of the last day in one hour alone, wherever the day begins in a slot', () => {
+	const minute = 60_000
+	const slot = 20 * minute
+	const day = {cutoff: 5 * minute, settledBefore: Infinity, until: Infinity}
+	const runs = Array.map([10, 65, 1390, 1500], (start, id) => ({
+		...columnsOf('stash', 'read', [passed(id, start * minute, 1)]),
+		at: Math.floor((start * minute) / slot)
+	}))
+	assert.deepStrictEqual(
+		Array.map(hourlyUses(runs, day, slot), use => [use.at, use.runs]),
+		[
+			[0, 1],
+			[1, 1],
+			[23, 2]
+		]
 	)
 })

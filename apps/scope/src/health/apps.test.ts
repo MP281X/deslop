@@ -9,33 +9,30 @@ import {appsOf} from './apps.ts'
 import {AppName, CountedOperation, OperationKey, ServiceName, TraceId} from '#telemetry/contract.ts'
 import {Incident, RouteIncident} from '#telemetry/notifications.ts'
 import type {RangeFrame} from '#telemetry/range.ts'
-import type {SlotUse} from '#telemetry/runs.ts'
+import type {HourUse} from '#telemetry/runs.ts'
 
 const SLOT = 20 * 60_000
 const NOW = DateTime.makeUnsafe(72 * SLOT)
 
-// Runs of one route of Stash in one slot of the day, `times` its usual tenth of a second.
+// Runs of one route of Stash in the hour of one slot of the day, `times` its usual tenth of a second.
 function use(name: string, at: number, runs: number, times: number) {
 	return {
-		at,
+		at: Math.floor(at / 3),
 		key: OperationKey.make({app: AppName.make('stash'), name, runtime: 'server'}),
 		runs,
 		typicalMs: Duration.millis(100 * times)
-	} satisfies SlotUse
+	} satisfies HourUse
 }
 
-// Stash after these runs, those in the day's last three slots being its last hour unless told.
+// Stash after these runs.
 function stash(
-	uses: readonly SlotUse[],
+	uses: readonly HourUse[],
 	told: Partial<Parameters<typeof appsOf>[1]> = {},
-	runs: RangeFrame['counted'] = [],
-	hour: RangeFrame['hour'] = Array.filter(uses, found => found.at >= 69)
+	runs: RangeFrame['counted'] = []
 ) {
 	const frame = {
 		counted: runs,
-		first: 0,
-		hour,
-		slot: SLOT,
+		cutoff: DateTime.makeUnsafe(0),
 		uses,
 		usual: Record.fromIterableWith(uses, found => [OperationKey.id(found.key), Duration.millis(100)])
 	} satisfies RangeFrame
@@ -149,15 +146,7 @@ it('draws the runs of each hour, names the busiest first and leaves out what eve
 	)
 })
 
-it('draws even traffic level to its last hour, few runs apart from none, and a slow hour as high as it was slow', () => {
-	// The last step has only begun, and the last hour reaches back past the ones in it.
-	const level = stash(
-		Array.makeBy(72, at => use('read', at, at === 71 ? 1 : 20, 1)),
-		{},
-		[],
-		[use('read', 70, 60, 1)]
-	).tile
-	assert.deepStrictEqual(Array.dedupe(Array.map(level.hours, Struct.get('much'))), [1])
+it('draws few runs apart from none, and a slow hour as high as it was slow', () => {
 	const uneven = stash([
 		use('read', 0, 1, 1),
 		use('read', 36, 300, 1),
@@ -198,9 +187,7 @@ it('keeps the hours of a failure red once it is over', () => {
 it('keeps idle walls equal across ticks within the same hour', () => {
 	const frame = {
 		counted: [],
-		first: 0,
-		hour: [],
-		slot: SLOT,
+		cutoff: DateTime.makeUnsafe(0),
 		uses: [use('read', 12, 20, 1)],
 		usual: {}
 	} satisfies RangeFrame

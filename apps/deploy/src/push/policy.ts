@@ -84,9 +84,9 @@ export function diskOutlook(
 		: Option.none()
 }
 
-// The newest run something went wrong in.
+// The runs something went wrong in, newest first.
 function crashed(app: AppStarts[number]) {
-	return Array.findFirst(app.stops, stop => stop.reason !== STOPPED_CLEAN)
+	return Array.filter(app.stops, stop => stop.reason !== STOPPED_CLEAN)
 }
 
 // Each app in a crash loop, with how often it started this hour, why its last run crashed and the most memory that run held. The journal alone says it: a slow look at the services would withdraw an alert that stands.
@@ -95,10 +95,19 @@ export function crashesOf(starts: AppStarts, now: DateTime.Utc) {
 		Option.toArray(
 			Option.map(crashLoop(app.at, now), loop => ({
 				app: app.app,
-				memory: Option.flatMap(crashed(app), Struct.get('memory')),
-				reason: Option.map(crashed(app), Struct.get('reason')),
+				// Updates in a row restart an app too, and nothing went wrong in them, nor in one crash among them.
+				crashing: pipe(
+					crashed(app),
+					Array.zipWith(Array.drop(crashed(app), 1), (newer, older) => DateTime.distance(older.at, newer.at)),
+					Array.some(Duration.isLessThan(LOOP.window))
+				),
+				memory: Option.flatMap(Array.head(crashed(app)), Struct.get('memory')),
+				reason: Option.map(Array.head(crashed(app)), Struct.get('reason')),
 				restarts: app.at.length,
-				steady: loop.steady
+				// One whose newest run ended with none begun since is down, not steady.
+				steady:
+					loop.steady &&
+					!Option.exists(Array.head(app.stops), stop => !Array.some(app.at, DateTime.isGreaterThanOrEqualTo(stop.at)))
 			}))
 		)
 	)
@@ -147,6 +156,8 @@ export function deployNotices(state: {
 				id,
 				level: 'time-sensitive',
 				path,
+				// Runs that ended as asked open no alert, and they leave one that stands as it is.
+				replaces: !crash.crashing,
 				thread: 'crashes',
 				title: `${appTitle(crash.app)} keeps restarting`
 			})

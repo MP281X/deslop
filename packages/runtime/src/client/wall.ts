@@ -2,6 +2,7 @@ import {
 	Array,
 	Cause,
 	Context,
+	DateTime,
 	Duration,
 	Effect,
 	Equal,
@@ -22,7 +23,7 @@ import {RpcClientError} from 'effect/rpc'
 import {Command, Component, Router, Subscription, UiSchema} from 'effect/ui'
 
 import {chooseRow} from '@deslop/components/model'
-import {WALL_RANGE, WallRange} from '@deslop/components/range'
+import {RANGE_DURATIONS, WALL_RANGE, WallRange} from '@deslop/components/range'
 import {TileActionId, TileId, TilePress, TileRemoval, Wall} from '@deslop/components/wall'
 
 import {shellApp} from '#client/app-shell.ts'
@@ -49,7 +50,7 @@ const SETTLES = Duration.seconds(3)
 
 const PRESS = {press: TilePress, tile: TileId}
 
-type WallRead = typeof WallRead.Type
+export type WallRead = typeof WallRead.Type
 const WallRead = AsyncResult.Schema({
 	error: Schema.Union([
 		AuthError,
@@ -157,6 +158,21 @@ export function isTileOpen(route: WallRoute) {
 // A native wall's choice: a tile opens, and none closes the one opened.
 export function chooseTile<M>(choice: {readonly close: M; readonly open: (tile: TileId) => M}) {
 	return chooseRow<M>({back: choice.close, open: tile => Option.some(choice.open(TileId.make(tile)))})
+}
+
+// The range to light: the one asked for, or that of the wall still drawn while its server does not answer.
+export function rangeShown(read: WallRead, asked: WallRange) {
+	return pipe(
+		AsyncResult.value(read),
+		Option.filter(() => !isLive(read)),
+		Option.flatMap(wall => Array.findFirst(wall.tiles, Struct.get('timeline'))),
+		Option.flatMap(drawn =>
+			Array.findFirst(WallRange.literals, id =>
+				pipe(drawn.from, DateTime.distance(drawn.to), Duration.equals(RANGE_DURATIONS[id]))
+			)
+		),
+		Option.getOrElse(Function.constant(asked))
+	)
 }
 
 // A page of the history up to this one: its place there, and the tile it had open, none for the wall.
@@ -298,7 +314,7 @@ export function wallApp(name: string, options: WallOptions) {
 						dismiss: p.part((el, event: string) => el.on(event, Message.Ask({tile: Option.none()}))),
 						title: asked.removal.question
 					})),
-					range: Option.map(model.range, shown => ({choose: chooseRange, shown})),
+					range: Option.map(model.range, asked => ({choose: chooseRange, shown: rangeShown(model.wall, asked)})),
 					read: paneRead([model.wall], {app: name, noun: name}),
 					reads: [model.account, model.wall],
 					remove: p.part((el, event: string, actionOf: (payload: unknown) => Option.Option<string>) =>

@@ -1,41 +1,56 @@
 ---
 name: orchestrator
-description: 'Load in the long thread where the user plans a project: before starting building threads, when one ends or asks something, after a merge or a compaction.'
+description: 'Load at the first message of every thread the user opens, when an implementation thread returns, on `merge` and after a compaction. Not in an implementation thread, a subagent or a scheduled run.'
 ---
 
 # Orchestrator
 
-One long thread per project, where you and the user agree on objectives. Building threads find the way there alone.
+You turn the user's rough ideas and symptoms, which change often, into objectives for threads as able as you. You never build what ends in a PR; other approved work you do yourself.
+
+## Settle
+
+- Looks, movement, feel: a prototype at once. The rest: a page, opening with the intent you infer, or both if there are two.
+- A symptom: subagents reproduce it, measure it and find the cause.
+- Big architecture choices: 2–3 different variants.
+- Nothing open: show the brief and wait for `proceed`.
 
 ## Brief
 
-Everything a building thread needs to reach a green draft PR without asking. Give the objective, never the steps, in the form that leaves least to guess: approved pictures, a table, a short list. Not the user's messages.
+One card per PR that can ship alone, for someone who saw nothing else, in few, precise, technical words, never the user's:
 
-- **Objective:** what is true when it is done, and how to prove it.
-- **Settled:** what the user chose, what they turned down, what is out of scope.
-- **Facts:** what you already found out: causes, numbers, links, tickets.
-- **Allowed:** the user's `proceed`, for exactly this, and any `approve N`. Nothing else counts as permission.
+- **Goal:** the outcome.
+- **Aim:** numbers or facts one can check, extremely ambitious but possible. Falling short is a win if the PR says what stopped it. Ambition is every case of what they meant solved by one simple rule, not more scope.
+- **Known:** numbers and causes found, unproven ones as hypotheses.
+- **Look, movement, logic:** pictures of the prototypes liked and turned down, a strip of frames, a small flow.
+- **Must stay true**
+- **Don't:** what was turned down or is out of scope, and why.
 
-Read it as someone who saw nothing else, and answer what they would ask.
+No steps, file paths or code, the prototype's included: they cap the solution.
+
+"Trips feels slow and kinda dead" → Goal: opening Trips answers "what's next?" before the user can ask. Aim: next trip on screen in 100 ms, from 2 s, with no tap.
 
 ## Start
 
-- One thread per PR: `t3_thread_launch` with its own worktree from the default branch on the remote and `notifyOnCompletion`. If the machine is busy, start the rest later.
-- This thread is called `Orchestrator`, the group after the project, each building thread after what changes, in plain words.
-- Work found on the way that isn't part of a thread's objective is a proposal in your next page. Once the user types `proceed`, it gets its own thread.
+Per brief, `t3_thread_launch` with its own worktree, `notifyOnCompletion`, the `html_preview` picture of that card alone attached (or the page's path, if you get no file), an `outputSchema` of `pr`, `missing` and `blocked` (what stopped it, or questions with its pick), and:
 
-## Questions
+```text
+Implementation thread. The brief is the attached image; its pictures are rough examples, not to be copied.
+Orchestrator: <this thread's id>
+Links: <tickets, PRs>
+Allowed: `proceed` for exactly this, <any `approve N`>. Not `merge`.
+Submit the output when the PR is merge-ready or nothing more can be done. After your first turn, also send it to the orchestrator.
+```
 
-- Answer what the plan already settles, and let an advisor settle the small ones.
-- For the rest, send one page with every question still open, the old ones included.
-- A thread that ends without a question gets no page: name it in the next one, or in one page when all are done.
-- Before sending a page, look at all your threads once and restart what is stuck. Otherwise don't check on them.
+Name this thread and its group after the objective.
 
-## When the objective changes
+## When one returns
 
-Update the names and the briefs not sent yet. Write once to the running threads it affects, and stop those no longer needed.
+- **Nothing missing:** read the PR. If it is green, without conflicts and tested on its last commit, 🟢 with its link; if not, send it back.
+- **Missing or blocked:** settle what the brief or an advisor can and send it back once; the user gets the rest.
+- **No output:** let it wait, or if it stopped, 🔴 and why.
 
-## After a merge or a compaction
+If the objective changes, tell running threads once or stop them. After a compaction, read your group, its PRs and the user's messages again.
 
-- Never write to a thread whose PR is merged. Settle yourself a thread that ended without a PR, if it left no question and nothing in it runs.
-- After a compaction, read your group, the open PRs and the user's own messages again. Don't trust the summary.
+## Merge
+
+Compare each diff with its brief: every point met, or an aim's shortfall explained, and nothing unrelated. Send back what differs, conflicts or is red and wait for it; leave out and name those with an open question. Then merge all in one batch and move this checkout to the latest default branch. A message to a merged thread reopens it.

@@ -77,7 +77,7 @@ function screen(
 				history: {
 					disks: [{total: 1000, used: 720}],
 					error: Option.none(),
-					latestCpu: Option.none(),
+					latest: Array.last(samples),
 					load: [],
 					slots: Array.map(samples, Option.some),
 					stale: false,
@@ -240,7 +240,7 @@ it('puts what the machine runs out of before the rest, with why', () => {
 function fourHours(time: DateTime.Utc, slots: HistoryRead['slots']) {
 	return Option.some(
 		pastOf(
-			{disks: [], error: Option.none(), latestCpu: Option.none(), load: [], slots, stale: false, time},
+			{disks: [], error: Option.none(), latest: Option.none(), load: [], slots, stale: false, time},
 			Duration.hours(4)
 		)
 	)
@@ -322,4 +322,26 @@ it('keeps what happened at the edges of a range on its first and last step, and 
 	assert.deepStrictEqual(marksOf(DateTime.subtract(read, {minutes: 239})), Option.some([[0], Option.some(0)]))
 	assert.deepStrictEqual(marksOf(DateTime.add(read, {seconds: 1})), Option.some([[3], Option.some(3)]))
 	assert.deepStrictEqual(marksOf(DateTime.subtract(read, {minutes: 241})), Option.some([[], Option.some(0)]))
+})
+
+it('says memory as last read, its peak in this clock hour when that is now, and the last average where the apps were missed', () => {
+	function memoryOf(apps: ReturnType<typeof hour>['apps']) {
+		const read = Sample.make(Struct.assign(hour(0, 10, 1), {apps}))
+		const [, trips] = screen([service('deslop-trips')], {
+			history: {
+				disks: [],
+				error: Option.none(),
+				latest: Option.some(read),
+				load: [],
+				slots: [Option.some(hour(0, 10, 1))],
+				stale: false,
+				time: NOW
+			}
+		})
+		const memory = trips?.measures[0]
+		return [memory?.figure, Option.flatMap(Option.fromUndefinedOr(memory?.hours[23]), Struct.get('at'))]
+	}
+	const app = AppSample.make({cpu: Option.none(), id: AppId.make('service:user:deslop-trips.service'), memory: 300e6})
+	assert.deepStrictEqual(memoryOf(Option.some([app])), ['300\u00A0MB', Option.some(NOW)])
+	assert.strictEqual(memoryOf(Option.none())[0], '50\u00A0MB')
 })

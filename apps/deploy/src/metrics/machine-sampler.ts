@@ -4,7 +4,7 @@ import {Array, Duration, Effect, Option, Ref, Schema, String, pipe} from 'effect
 import {executeProcess} from '@deslop/runtime/server/process'
 
 import {readAppCgroups} from './cgroups.ts'
-import type {Counters, Disk, MetricSource} from './contract.ts'
+import type {Counters, Disk, MetricSource, Point} from './contract.ts'
 import {appShares, counters, linuxDisks, sample} from './sampling.ts'
 import type {AppReading} from './sampling.ts'
 
@@ -17,8 +17,8 @@ export const machineSampler = Effect.fnUntraced(function* (
 	const apps = readAppCgroups(fs)
 	const lastCounters = yield* Ref.make(Option.none<Counters>())
 	// The newest reading, apart from range buckets, whose latest point is an average.
-	const newest = yield* Ref.make<{readonly latestCpu: Option.Option<number>; readonly load: readonly number[]}>({
-		latestCpu: Option.none(),
+	const newest = yield* Ref.make<{readonly latest: Option.Option<Point>; readonly load: readonly number[]}>({
+		latest: Option.none(),
 		load: []
 	})
 	const lastApps = yield* Ref.make(Option.none<AppReading>())
@@ -96,7 +96,7 @@ export const machineSampler = Effect.fnUntraced(function* (
 				),
 				cause => DeployError.make({cause: Option.some(cause), message: 'The machine sample is unreadable.'})
 			)
-			yield* Ref.set(newest, {latestCpu: read.point.cpu, load: read.load})
+			yield* Ref.set(newest, {latest: Option.some(read.point), load: read.load})
 			return read.point
 		}),
 		newest,

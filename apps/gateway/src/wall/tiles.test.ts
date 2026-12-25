@@ -124,6 +124,11 @@ it('thirty days reach from the oldest one still read to the last 24 hours, the d
 		]
 	)
 	assert.deepStrictEqual(month.hours[29]?.value, Option.some('$4.00'))
+	// What was spent today is not yesterday's, though most of these 24 hours are.
+	assert.deepStrictEqual(
+		Option.flatMap(Option.fromUndefinedOr(month.hours[29]), Struct.get('at')),
+		Option.some(Hour.clockAt(NOW, 0))
+	)
 	// Half an hour before midnight, wherever this runs, the oldest hour still read is a day later, and its first bar names the same day.
 	const late = DateTime.toUtc(
 		DateTime.makeZonedUnsafe('2026-12-24T23:30:00', {adjustForTimeZone: true, timeZone: DateTime.zoneMakeLocal()})

@@ -3,7 +3,6 @@ import './system.css'
 import {
 	Array,
 	Cause,
-	DateTime,
 	Effect,
 	Equal,
 	FiberSet,
@@ -18,6 +17,7 @@ import {
 	Struct,
 	pipe
 } from 'effect'
+import type {DateTime} from 'effect'
 
 import {Component, Mount} from 'effect/ui'
 import type {View} from 'effect/ui'
@@ -302,16 +302,6 @@ function peakText(peak: string) {
 	return `peak ${peak}`
 }
 
-// When the highest step of a timeline stood, none when every step was empty or zero.
-function peakStepAt(timeline: Timeline, steps: readonly Option.Option<number>[]) {
-	if (Array.isReadonlyArrayEmpty(steps)) return Option.none<DateTime.Utc>()
-	const from = DateTime.toEpochMillis(timeline.from)
-	const to = DateTime.toEpochMillis(timeline.to)
-	return Option.map(Hour.peakIndex(steps), at =>
-		DateTime.makeUnsafe(from + Number.round(((at + 0.5) / steps.length) * (to - from), 0))
-	)
-}
-
 // When a chart's peak hour or day stood, in this device's clock.
 function peakWhen(hours: readonly Hour[], options: {readonly days: boolean}) {
 	return Option.flatMap(Hour.peakOf(hours), hour =>
@@ -382,13 +372,7 @@ function openedParts<M>(h: Html.H<M>, tile: Tile, screen: WallScreenOptions) {
 						[
 							...Option.toArray(found.now),
 							peakText(found.peak),
-							// When it was, unless that is now.
-							...pipe(
-								peakStepAt(timeline, found.steps),
-								Option.filter(() => !Option.contains(found.now, found.peak)),
-								Option.map(at => endIn(timeline, at)),
-								Option.toArray
-							)
+							...Option.toArray(Option.map(found.peakAt, at => endIn(timeline, at)))
 						],
 						' · '
 					)
