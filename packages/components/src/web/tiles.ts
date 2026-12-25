@@ -103,6 +103,11 @@ function tileAt(tile: HTMLElement) {
 	return pipe(tile.dataset['tile'] ?? '', Number.parse, Option.getOrElse(Function.constant(0)))
 }
 
+// How many tiles stand there, or shapes of those on their way.
+function drawnIn(node: HTMLElement) {
+	return node.querySelectorAll('[data-tiles] > *').length
+}
+
 // A tile by what it shows, wherever new ones move it, and its place among them.
 type Known = {readonly at: number; readonly selector: string}
 
@@ -237,7 +242,7 @@ const TilesInput = Mount.makeStream('DeslopTilesInput', {args: {}}, (node: HTMLE
 		function draw() {
 			Queue.offerUnsafe(out, {
 				columns: MutableRef.get(columns),
-				tiles: Number.max(FIRST_TILES * MutableRef.get(columns), node.querySelectorAll('[data-tile]').length * 4)
+				tiles: Number.max(FIRST_TILES * MutableRef.get(columns), drawnIn(node) * 4)
 			})
 		}
 		function scrolled(event: Event) {
@@ -264,7 +269,7 @@ const TilesInput = Mount.makeStream('DeslopTilesInput', {args: {}}, (node: HTMLE
 			}
 			stopAtOne(links)
 			const count = numberIn(Option.fromUndefinedOr(node.dataset['count']))
-			if (MutableRef.get(columns) > 0 && links.length < count) draw()
+			if (MutableRef.get(columns) > 0 && drawnIn(node) < count) draw()
 		}
 		const changed = new MutationObserver(changes => {
 			const from = MutableRef.get(stood)
@@ -356,7 +361,7 @@ const TilesInput = Mount.makeStream('DeslopTilesInput', {args: {}}, (node: HTMLE
 	})
 })
 
-// No tile is drawn until the pane is measured. Until then the page is one column, taller than it will be, so one opened far down is not cut short.
+// No tile is drawn until the pane is measured. Until then the page is as many widths tall as there are tiles, more than it will be, so one opened far down is not cut short.
 const TileColumns = Html.component({
 	message: Schema.Struct({columns: Schema.Int, tiles: Schema.Int}),
 	model: Schema.Struct({columns: Schema.Int, tiles: Schema.Int}),
@@ -409,6 +414,7 @@ function drawTile<M>(h: Html.H<M>, tile: TileOptions<M>, place: {readonly id: st
 
 // Where each tile stands in so many columns, by the styles that place it, and the class that reads them.
 export type TileLayout = (drawn: Drawn) => {
+	readonly count: number
 	// How far down the page goes where its tiles stand from there up, in column widths; else 0.
 	readonly foot: number
 	readonly name: string
@@ -419,9 +425,10 @@ export type TileLayout = (drawn: Drawn) => {
 // Every picture whole in its own shape, its width over its height, the first one large.
 export function masonryLayout(shapes: readonly Option.Option<number>[]): TileLayout {
 	return drawn => {
-		const boxes = masonry(shapes, drawn.columns)
-		const foot = masonryFoot(boxes)
+		const boxes = drawn.tiles === 0 ? [] : masonry(shapes, drawn.columns)
+		const foot = drawn.tiles === 0 ? shapes.length : masonryFoot(boxes)
 		return {
+			count: shapes.length,
 			foot,
 			name: 'ui-masonry',
 			page: {'--columns': `${drawn.columns}`, '--foot': `${foot}`, '--gap': `${MASONRY_GAP}`},
@@ -442,8 +449,9 @@ export function masonryLayout(shapes: readonly Option.Option<number>[]): TileLay
 // A manga page of slanted panels, read from the right, the first one large.
 export function panelLayout(count: number): TileLayout {
 	return drawn => {
-		const page = panelPage(count, drawn.columns)
+		const page = drawn.tiles === 0 ? {height: count, panels: []} : panelPage(count, drawn.columns)
 		return {
+			count,
 			foot: 0,
 			name: 'ui-panels',
 			page: {'--height': `${page.height}`},
@@ -472,6 +480,7 @@ export function panelLayout(count: number): TileLayout {
 function pageOf<M>(h: Html.H<M>, drawn: Drawn, layout: TileLayout) {
 	const page = layout(drawn)
 	return {
+		count: `${page.count}`,
 		foot: drawn.tiles === 0 ? '' : `${page.foot}`,
 		grid: h.div.class(page.name).attr('data-tiles', '').style(page.page),
 		tiles: Array.map(page.tiles, (style, index) => ({index, style}))
@@ -498,12 +507,7 @@ export function Tiles<M, A extends {readonly id: string}>(
 			return tiles
 				.root(h.div)
 				.class('ui-tiles')
-				.attrs({
-					'aria-label': options.label,
-					'data-count': `${options.rows.length}`,
-					'data-foot': page.foot,
-					role: 'list'
-				})
+				.attrs({'aria-label': options.label, 'data-count': page.count, 'data-foot': page.foot, role: 'list'})
 				.children(
 					page.grid.children(
 						Array.zipWith(options.rows, page.tiles, (row, tile) =>
@@ -527,12 +531,11 @@ export function TileBones<M>(h: Html.H<M>, layout: TileLayout) {
 				key: 'tiles',
 				props: {},
 				view: tiles => {
-					// All of them, as the page may be opened far down.
-					const page = pageOf(h, tiles.drawn.tiles === 0 ? tiles.drawn : {...tiles.drawn, tiles: Infinity}, layout)
+					const page = pageOf(h, tiles.drawn, layout)
 					return tiles
 						.root(h.div)
 						.class('ui-tiles')
-						.attrs({'aria-hidden': 'true'})
+						.attrs({'aria-hidden': 'true', 'data-count': page.count})
 						.children(
 							page.grid.children(
 								Array.map(page.tiles, tile => h.span.key(`${tile.index}`).class('ui-tile-cover').style(tile.style))
