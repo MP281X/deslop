@@ -45,6 +45,11 @@ function rowTitle(app: AppResourceUsage, tile: Option.Option<Tile>) {
 	return Option.match(tile, {onNone: () => app.name, onSome: Struct.get('name')})
 }
 
+// The worst app's name, and how many more are in trouble.
+function namedOf(tile: Tile, more: number) {
+	return more > 0 ? `${tile.name} +${more}` : tile.name
+}
+
 // How much of the machine was used over the window, on average.
 function shareOf(answer: ResourceSummary) {
 	const [mean, words] =
@@ -123,8 +128,10 @@ export function resourcesAnswer(
 	const heaviest = Predicate.isUndefined(first)
 		? undefined
 		: `${rowTitle(first.app, first.tile)} ${measureEnd(answer.sort, first.app)}`
-	// The app in the worst state, said on the line.
-	const lead = Wall.lead(Wall.make({tiles: Array.getSomes(Array.map(found, Struct.get('tile')))}))
+	// The app in the worst state, said on the line with how many more there are.
+	const known = Array.getSomes(Array.map(found, Struct.get('tile')))
+	const lead = Wall.lead(Wall.make({tiles: known}))
+	const more = Number.decrement(Array.countBy(known, tile => tile.health !== 'fine'))
 	const ill = Option.filter(tiles.machine, tile => tile.health !== 'fine')
 	const over = windowOf(answer.minutes)
 	const asks = Option.getOrUndefined(answer.app)
@@ -136,7 +143,7 @@ export function resourcesAnswer(
 			detail: Option.match(lead, {
 				onNone: () => heaviest,
 				onSome: tile =>
-					Told(h, {text: `${tile.name} ${standing(tile)}`, tone: Option.fromUndefinedOr(TONES[tile.health])})
+					Told(h, {text: `${namedOf(tile, more)} ${standing(tile)}`, tone: Option.fromUndefinedOr(TONES[tile.health])})
 			}),
 			headline: Option.match(ill, {
 				onNone: () => `${share.figure} ${share.words} over ${over}`,
@@ -153,7 +160,7 @@ export function resourcesAnswer(
 	return AnswerCard(h, {
 		body: Option.match(alone, {onNone: () => rows, onSome: tile => TileCardBody(h, tile, {app: 'deploy', held: []})}),
 		detail: Option.match(lead, {onNone: () => `${over} average`, onSome: standing}),
-		headline: Option.match(lead, {onNone: () => heaviest, onSome: Struct.get('name')}),
+		headline: Option.match(lead, {onNone: () => heaviest, onSome: tile => namedOf(tile, more)}),
 		marks: pipe(
 			found,
 			Array.take(LINE_MARKS),
