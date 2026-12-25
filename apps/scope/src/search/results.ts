@@ -1,46 +1,33 @@
-import {Array, Duration, Number, Option, Order, Predicate, Record, String, Struct, pipe} from 'effect'
+import {Array, Duration, Number, Option, Order, Predicate, Record, Schema, String, Struct, pipe} from 'effect'
 
-import {CompactLog, LogRow, RouteRow, RoutesAnswer, TraceRow} from './contract.ts'
+import {CompactLog, LogRow, RouteRow, RoutesAnswer, ToolAttribute, TraceRow} from './contract.ts'
 import type {FoundTrace, ListRoutesParams} from './contract.ts'
 
 import {SpanLocator, appName, sideOf} from '#telemetry/contract.ts'
 import type {Attributes, CountedOperation, DiagnosticLog, Log, TraceId} from '#telemetry/contract.ts'
 import {diagnosticText, failureMessage, isPrivateAttribute, logLevelOf} from '#telemetry/shared.ts'
 
+// A duration as the tools answer it, to a tenth of a millisecond.
+export function tenth(duration: Duration.Duration) {
+	return duration.pipe(Duration.toMillis, Number.round(1), Duration.millis)
+}
+
 // One flat object of primitive attribute values, without keys that only repeat the span or carry no diagnosis.
 export function attributesFlat(attributes: Attributes, name: string) {
-	const entries = pipe(
-		Record.toEntries(attributes),
-		Array.flatMap(entry => {
-			const value = entry[1]
-			if (entry[0] === 'url.full' || isPrivateAttribute(entry[0])) {
-				return []
-			}
-			if (Predicate.isString(value)) return [[entry[0], diagnosticText(value)] as const]
-			if (Predicate.isNumber(value) || Predicate.isBoolean(value)) {
-				return [[entry[0], value] as const]
-			}
-			return []
-		}),
-		Array.filter(entry => {
-			const key = entry[0]
-			const value = entry[1]
-			if (
-				Array.contains(
-					// HTTP target details are supplied independently of the raw request URL.
-					['service.name', 'rpc.system.name', 'url.scheme', 'server.port', 'url.path', 'server.address'],
-					key
-				) ||
-				String.startsWith(key, 'code.')
-			) {
-				return false
-			}
-			if (key === 'http.request.method' && String.startsWith(name, `${value}`)) return false
-			if (key === 'rpc.method' && value === name) return false
-			return value !== name
-		})
+	return pipe(
+		attributes,
+		Record.filter(Schema.is(ToolAttribute)),
+		Record.filter(
+			(value, key) =>
+				!isPrivateAttribute(key) &&
+				// The timeline says where a request went, without what its address carries.
+				key !== 'url.full' &&
+				value !== name &&
+				!(key === 'http.request.method' && String.startsWith(name, `${value}`))
+		),
+		Record.map(value => (Predicate.isString(value) ? diagnosticText(value) : value)),
+		Option.liftPredicate(flat => !Record.isEmptyRecord(flat))
 	)
-	return Option.liftPredicate(Record.fromEntries(entries), () => Array.isReadonlyArrayNonEmpty(entries))
 }
 
 // One phrase whose last word may be a prefix, so a word still being typed matches.
@@ -49,7 +36,6 @@ export function phrase(text: string) {
 }
 
 export function traceRow(row: FoundTrace) {
-	const side = sideOf(row.service, row.runtime)
 	const error = Option.map(failureMessage(row), diagnosticText)
 	return TraceRow.make({
 		app: appName(row.service),
@@ -59,9 +45,9 @@ export function traceRow(row: FoundTrace) {
 			return Option.match(error, {onNone: () => span, onSome: message => `${span}: ${message}`})
 		}),
 		id: row.id,
-		ms: row.duration.pipe(Duration.toMillis, Number.round(1), Duration.millis),
+		ms: tenth(row.duration),
 		route: diagnosticText(row.name),
-		side,
+		side: sideOf(row.runtime),
 		spans: row.spans
 	})
 }
@@ -92,7 +78,7 @@ export function logRow(log: Log, limit: number) {
 		),
 		level: logLevelOf(log.severity),
 		message: cutText(message, limit),
-		side: sideOf(log.service, log.runtime),
+		side: sideOf(log.runtime),
 		span: log.spanId,
 		trace: log.traceId
 	})
@@ -130,11 +116,6 @@ export function pickRoutes(input: ListRoutesParams) {
 		)
 }
 
-// A duration as the tools answer it, to a tenth of a millisecond.
-export function tenth(duration: Duration.Duration) {
-	return duration.pipe(Duration.toMillis, Number.round(1), Duration.millis)
-}
-
 // A page of routes as the tool answers it, in the page's order.
 export function routePage(page: {
 	readonly nextOffset: Option.Option<number>
@@ -155,7 +136,7 @@ export function routePage(page: {
 				p50Ms: tenth(row.operation.p50Ms),
 				p95Ms: tenth(row.operation.p95Ms),
 				runs: row.operation.count,
-				side: sideOf(row.operation.app, row.operation.runtime),
+				side: sideOf(row.operation.runtime),
 				slowest: row.slowest,
 				totalMs: tenth(row.operation.totalMs),
 				usualMs: Option.map(row.operation.usualMs, tenth)

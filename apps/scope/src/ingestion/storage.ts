@@ -8,6 +8,7 @@ import {APP_NAMES} from '@deslop/components/apps'
 import {
 	ArrivingLog,
 	DroppedTrace,
+	RowIds,
 	Span,
 	SpanLink,
 	StoredLog,
@@ -15,8 +16,7 @@ import {
 	StoredSpan,
 	StoredSpanLink,
 	StoredStatement,
-	StoredTrace,
-	Trace
+	StoredTrace
 } from '#telemetry/contract.ts'
 import {appOf, arrivingSender} from '#telemetry/senders.ts'
 
@@ -24,12 +24,10 @@ import {appOf, arrivingSender} from '#telemetry/senders.ts'
 export const REMOVED_SPANS = 512
 
 // oxlint-disable-next-line @deslop/lint/schema-class -- A SQL row read once in place.
-export const TraceChange = Schema.Struct({trace: Schema.Int})
-
-export const IdList = Schema.fromJsonString(Schema.Array(Schema.Int))
+const TraceChange = Schema.Struct({trace: Schema.Int})
 
 function encodeIds(rows: readonly number[]) {
-	return Schema.encodeEffect(IdList)(rows)
+	return Schema.encodeEffect(RowIds)(rows)
 }
 
 export function ingestionStore(sql: SqlClient.SqlClient) {
@@ -60,7 +58,7 @@ export function ingestionStore(sql: SqlClient.SqlClient) {
 			Schema.Struct({
 				identified: Schema.Boolean,
 				links: Schema.Array(SpanLink),
-				receivedAt: Trace.fields.receivedAt,
+				receivedAt: StoredTrace.fields.receivedAt,
 				spans: Schema.Array(Span)
 			})
 		),
@@ -184,20 +182,13 @@ export function ingestionStore(sql: SqlClient.SqlClient) {
 						AND (trace, span) IN (SELECT id, root FROM traces WHERE waits AND id IN (SELECT value FROM json_each(${ids})))
 					`
 			}
-			// Replace only the differences between the accepted span's old and incoming links.
+			// An accepted span's links replace those it had.
 			yield* sql`
 					DELETE FROM ${sql(StoredSpanLink.table)} WHERE (trace, span) IN (
 						SELECT traces.id, spans.span FROM json_each(${batch}, '$.spans') AS arriving
 						JOIN traces ON traces.traceId = unhex(arriving.value ->> 'traceId')
 						JOIN spans ON spans.trace = traces.id AND spans.span = unhex(arriving.value ->> 'spanId')
 						WHERE ${batch} ->> 'identified' OR NOT spans.identified
-					)
-					AND NOT EXISTS (
-						SELECT 1 FROM json_each(${batch}, '$.links') AS arriving
-						JOIN traces ON traces.traceId = unhex(arriving.value ->> 'traceId')
-						WHERE traces.id = span_links.trace AND unhex(arriving.value ->> 'spanId') = span_links.span
-						AND unhex(arriving.value ->> 'linkedTraceId') = span_links.linkedTrace
-						AND unhex(arriving.value ->> 'linkedSpanId') = span_links.linkedSpan
 					)
 				`
 			yield* sql`
@@ -214,7 +205,9 @@ export function ingestionStore(sql: SqlClient.SqlClient) {
 		})
 	})
 	const saveLogs = SqlSchema.void({
-		Request: Schema.fromJsonString(Schema.Struct({logs: Schema.Array(ArrivingLog)})),
+		Request: Schema.fromJsonString(
+			Schema.Struct({logs: Schema.Array(ArrivingLog), receivedAt: StoredTrace.fields.receivedAt})
+		),
 		execute: Effect.fnUntraced(function* (batch) {
 			yield* saveResources(batch, '$.logs')
 			// A log starts the trace it names when no span of it has arrived; the logs that name none share one trace for their export.
@@ -222,7 +215,7 @@ export function ingestionStore(sql: SqlClient.SqlClient) {
 					INSERT INTO traces (traceId, resource, name, start, duration, spans, rooted, waits, receivedAt)
 					SELECT
 						unhex(arriving.value ->> 'traceId'), min(resources.id), '', min(arriving.value ->> 'time'), 0, 0, 0, 1,
-						min(arriving.value ->> 'receivedAt')
+						${batch} ->> 'receivedAt'
 					FROM json_each(${batch}, '$.logs') AS arriving JOIN resources ON ${sender}
 					WHERE true
 					GROUP BY arriving.value ->> 'traceId'
@@ -244,7 +237,7 @@ export function ingestionStore(sql: SqlClient.SqlClient) {
 	})
 	// The oldest traces, before a cutoff if one is given, that one batch can go through: as many as hold its number of spans together, or the first one when it holds more. The newest trace, while it holds more, stays until another comes: a new one takes the id after the last, which must not be one whose spans are still going.
 	const findVictims = SqlSchema.findAll({
-		Request: Schema.OptionFromNullOr(Trace.fields.receivedAt),
+		Request: Schema.OptionFromNullOr(StoredTrace.fields.receivedAt),
 		Result: TraceChange,
 		execute: cutoff =>
 			sql`SELECT id AS trace FROM (
@@ -273,7 +266,7 @@ export function ingestionStore(sql: SqlClient.SqlClient) {
 
 	return {
 		// Deletes the oldest traces with their logs and links, then the first of their spans. Whatever spans are left belong to no trace: no page shows them, no late span joins them, and `dropSpans` goes on with them; whether there were any.
-		deleteTraces: Effect.fnUntraced(function* (cutoff: Option.Option<Trace['receivedAt']>) {
+		deleteTraces: Effect.fnUntraced(function* (cutoff: Option.Option<StoredTrace['receivedAt']>) {
 			const rows = yield* findVictims(cutoff)
 			if (Array.isReadonlyArrayEmpty(rows)) return false
 			const victims = sql`(SELECT value FROM json_each(${yield* encodeIds(Array.map(rows, Struct.get('trace')))}))`
