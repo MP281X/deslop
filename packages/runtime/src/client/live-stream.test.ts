@@ -7,7 +7,7 @@ import {AsyncResult} from 'effect/reactivity'
 import {RpcClientError} from 'effect/rpc'
 import {TestClock} from 'effect/testing'
 
-import {blockingFailure, isDeniedCause, isOutdated, keepValueThroughOutages} from './live-stream.ts'
+import {blockingFailure, isDeniedCause, isLive, isOutdated, keepValueThroughOutages} from './live-stream.ts'
 
 import {AuthError} from '#shared/auth.ts'
 import {NoteCall} from '#shared/rpc.ts'
@@ -46,15 +46,18 @@ const openRead = Effect.fnUntraced(function* (
 })
 
 it.effect(
-	'keeps the last value through two misses, showing an outage only on the second, and starts over after an answer',
+	'keeps the last value through an outage, saying so only after two seconds, and starts over after an answer',
 	Effect.fnUntraced(function* () {
 		const read = yield* openRead([
 			Stream.concat(Stream.make('kept'), unavailable.pipe(Effect.fail, Effect.delay('1 second'), Stream.fromEffect)),
 			dropped,
-			Stream.concat(Stream.make('fresh'), dropped)
+			dropped,
+			Stream.concat(Stream.make('fresh'), dropped),
+			dropped,
+			Stream.concat(Stream.make('again'), Stream.never)
 		])
 
-		yield* TestClock.adjust('1 second')
+		yield* TestClock.adjust('2 seconds')
 		assert.strictEqual(read()._tag, 'Success')
 		assert.strictEqual(Option.getOrThrow(AsyncResult.value(read())), 'kept')
 
@@ -67,16 +70,18 @@ it.effect(
 		yield* TestClock.adjust('1 second')
 		assert.strictEqual(read()._tag, 'Success')
 		assert.strictEqual(Option.getOrThrow(AsyncResult.value(read())), 'fresh')
+		yield* TestClock.adjust('1 second')
+		assert.strictEqual(read()._tag, 'Success')
 	})
 )
 
 it.effect(
-	'times the first source value once across reconnects and again for a new subscription',
+	'times the first source value once across reconnects, from the call that brought it, and again for a new subscription',
 	Effect.fnUntraced(function* () {
 		const samples = yield* Ref.make<readonly FirstValue[]>([])
 		const answer = Stream.unwrap(
 			Effect.gen(function* () {
-				Option.map(yield* NoteCall, note => note({method: 'items.watch', span: Option.none()}))
+				Option.map(yield* NoteCall, note => note({method: 'items.watch', reopened: Effect.never, span: Option.none()}))
 				yield* Effect.sleep('100 millis')
 				return Stream.make('first', 'update')
 			})
@@ -94,7 +99,7 @@ it.effect(
 						end: 1_100_000_000n,
 						method: Option.some('items.watch'),
 						name: 'Read.firstValue',
-						start: 0n
+						start: 1_000_000_000n
 					}
 				])
 
@@ -110,7 +115,7 @@ it.effect(
 						end: 1_100_000_000n,
 						method: Option.some('items.watch'),
 						name: 'Read.firstValue',
-						start: 0n
+						start: 1_000_000_000n
 					},
 					{
 						call: Option.none(),
@@ -138,7 +143,7 @@ it.effect(
 				Effect.gen(function* () {
 					const span = yield* Effect.makeSpanScoped(name)
 					MutableRef.update(spans, Array.append(span))
-					Option.map(yield* NoteCall, note => note({method: name, span: Option.some(span)}))
+					Option.map(yield* NoteCall, note => note({method: name, reopened: Effect.never, span: Option.some(span)}))
 					return answer
 				})
 			)
@@ -185,6 +190,21 @@ it.effect(
 		yield* TestClock.adjust('1 second')
 		assert.strictEqual(read()._tag, 'Success')
 		assert.strictEqual(Option.getOrThrow(AsyncResult.value(read())), 'fresh')
+	})
+)
+
+it.effect(
+	'asked anew, an outage found earlier shows again only once it lasts',
+	Effect.fnUntraced(function* () {
+		const outage = AsyncResult.failure<string, AuthError>(Cause.fail(unavailable), {
+			previousSuccess: Option.some(AsyncResult.success('kept'))
+		})
+		const read = yield* openRead([dropped, dropped, dropped], outage)
+		assert.strictEqual(read()._tag, 'Success')
+		assert.isFalse(isLive(read()))
+		yield* TestClock.adjust('2 seconds')
+		assert.strictEqual(read()._tag, 'Failure')
+		assert.strictEqual(Option.getOrThrow(AsyncResult.value(read())), 'kept')
 	})
 )
 

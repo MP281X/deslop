@@ -18,6 +18,7 @@ import {Base64Url} from 'effect/encoding'
 import {Reactivity} from 'effect/reactivity'
 import {SqlClient, SqlSchema} from 'effect/sql'
 
+import {sessionIdOf} from '@deslop/runtime/server/auth'
 import {hearing} from '@deslop/runtime/server/changes'
 import {everySoOften} from '@deslop/runtime/server/rounds'
 import {AuthError, ENDED, IDLE_DAYS, SessionId, asAuthError} from '@deslop/runtime/shared/auth'
@@ -56,11 +57,6 @@ export class Sessions extends Context.Service<Sessions>()('@deslop/gateway/sessi
 		const digest = yield* Digest.Digest
 		const random = yield* SecureRandom.SecureRandom
 		const owner = yield* ownerId
-		function hash(secret: string) {
-			return Effect.map(digest.digest(Digest.sha256, new TextEncoder().encode(secret)), bytes =>
-				SessionId.make(Base64Url.encode(bytes))
-			)
-		}
 		const table = sql(CookieSession.table)
 		const changed = sql.afterCommit(Effect.sync(() => reactivity.invalidateUnsafe(['sessions'])))
 		const ended = yield* PubSub.sliding<void>(1)
@@ -120,7 +116,7 @@ export class Sessions extends Context.Service<Sessions>()('@deslop/gateway/sessi
 					...Struct.omit(signed, ['unclaimed']),
 					activeHours: 1,
 					createdAt: now,
-					id: yield* hash(secret),
+					id: yield* sessionIdOf(digest, secret),
 					lastActivityAt: Option.some(now),
 					lastSeenAt: signed.unclaimed ? DateTime.add(now, {days: -IDLE_DAYS, minutes: 1}) : now,
 					userId: owner
@@ -130,7 +126,7 @@ export class Sessions extends Context.Service<Sessions>()('@deslop/gateway/sessi
 			}, asAuthError('Cannot create the session')),
 			// The session a secret opens, whoever it is of; its lease starts over, and a use counts as its latest activity.
 			current: Effect.fn('Sessions.current')(function* (secret: string, purpose: IdentifyPurpose) {
-				const id = yield* hash(secret)
+				const id = yield* sessionIdOf(digest, secret)
 				const at = yield* DateTime.now
 				const now = DateTime.toEpochMillis(at)
 				const passed = sql`(${Math.floor(now / HOUR)} - coalesce(lastActivityAt, 0) / ${sql.literal(`${HOUR}`)})`
@@ -155,7 +151,7 @@ export class Sessions extends Context.Service<Sessions>()('@deslop/gateway/sessi
 			ended: hearing(ended),
 			forget: Effect.fn('Sessions.forget')(
 				function* (secret: string) {
-					const id = yield* hash(secret)
+					const id = yield* sessionIdOf(digest, secret)
 					if (Array.isReadonlyArrayEmpty(yield* sql`DELETE FROM ${table} WHERE id = ${id} RETURNING id`)) return
 					yield* tell
 				},
@@ -165,7 +161,7 @@ export class Sessions extends Context.Service<Sessions>()('@deslop/gateway/sessi
 			// The browsers signed in now, the newest first; `secret` is the asking one's own.
 			list: Effect.fn('Sessions.list')(function* (secret: Option.Option<string>) {
 				const since = cutoff(yield* DateTime.now)
-				const own = yield* Effect.transposeOption(Option.map(secret, hash))
+				const own = yield* Effect.transposeOption(Option.map(secret, value => sessionIdOf(digest, value)))
 				return Array.map(
 					yield* SqlSchema.findAll({
 						Request: Schema.Void,

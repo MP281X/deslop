@@ -3,7 +3,6 @@ import type {Types} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 import {Command, Router} from 'effect/ui'
-import type {View, Component} from 'effect/ui'
 
 // What an address says whose page or item is not there.
 export const NOWHERE = 'Nothing is at this link.'
@@ -54,33 +53,4 @@ export function openItem<Route extends RouteValue>(
 			scroll: false
 		})
 	)
-}
-
-// The detail slides in as an item opens and out as it closes.
-export function slide<Route extends RouteValue, Step extends {viewTransition: (types: readonly string[]) => Step}>(
-	step: Step,
-	isOpen: (route: Route) => boolean,
-	from: Route,
-	to: Route
-) {
-	if (isOpen(to) && !isOpen(from)) return step.viewTransition(['design-detail-in'])
-	if (!isOpen(to) && isOpen(from)) return step.viewTransition(['design-detail-out'])
-	return step
-}
-
-// The parts that select an item in a list and go back from it; a row's link sends the app's own id for the item.
-export function selection<Msg, Props, V extends View.Elements, Id extends string>(
-	p: Component.PartsHelper<Msg, Props, V>,
-	input: {
-		readonly back: Msg
-		readonly id: Option.Option<string>
-		readonly open: boolean
-		readonly select: (id: Id) => Msg
-	}
-) {
-	return {
-		back: p.part((el, event: string) => el.on(event, input.back)),
-		id: Option.filter(input.id, () => input.open),
-		select: p.part((el, event: string, id: Id) => el.on(event, input.select(id)))
-	}
 }

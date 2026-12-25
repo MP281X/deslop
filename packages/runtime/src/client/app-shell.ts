@@ -32,15 +32,14 @@ class SessionView extends Schema.Class<SessionView, {readonly brand: unique symb
 	static readonly initial = SessionView.make({access: 'asking', account: Option.none(), generation: 0})
 }
 
-export const ShellMessage = UiSchema.TaggedEnum({
+const ShellMessage = UiSchema.TaggedEnum({
 	AcknowledgeSignOutProblem: {},
 	Clock: {now: DateTimeUtcFromFiniteMillis},
+	Failed: {text: Schema.String},
 	Retry: {},
 	Session: {session: SessionView},
 	SignIn: {},
-	SignInFailed: {text: Schema.String},
-	SignOut: {},
-	SignOutFailed: {text: Schema.String}
+	SignOut: {}
 })
 
 // The part of every app's screen that is not its own: the clock, the sign-in, the retry and the refusals. `view` draws the app and gets the parts to put in its screen.
@@ -121,6 +120,7 @@ function appShell(options: {readonly name: string}) {
 		update: {
 			AcknowledgeSignOutProblem: $ => $.evolve({failure: Option.none()}),
 			Clock: ($, message) => $.evolve({now: message.now}),
+			Failed: ($, message) => $.evolve({failure: Option.some(message.text)}),
 			Retry: $ => $.run(Command.asNoop(Refresh.make({}))),
 			// Signing in or out swaps the whole page for the problem or back, so the page fades through it.
 			Session: ($, message) => {
@@ -143,20 +143,18 @@ function appShell(options: {readonly name: string}) {
 					pipe(
 						Authenticate.make({}),
 						Command.match({
-							onFailure: error => ShellMessage.SignInFailed({text: error.message}),
+							onFailure: error => ShellMessage.Failed({text: error.message}),
 							onSuccess: Function.constant(Component.noop)
 						})
 					)
 				),
-			SignInFailed: ($, message) => $.evolve({failure: Option.some(message.text)}),
 			SignOut: $ =>
 				$.evolve({failure: Option.none()}).run(
 					Command.match(SignOut.make({}), {
-						onFailure: error => ShellMessage.SignOutFailed({text: error.message}),
+						onFailure: error => ShellMessage.Failed({text: error.message}),
 						onSuccess: Function.constant(Component.noop)
 					})
-				),
-			SignOutFailed: ($, message) => $.evolve({failure: Option.some(message.text)})
+				)
 		}
 	})
 }

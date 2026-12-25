@@ -7,6 +7,7 @@ import type {AtomRegistry} from 'effect/reactivity'
 
 import {accountState} from '#client/account-state.ts'
 import {isOutOfReach} from '#client/live-stream.ts'
+import {trackOutage} from '#client/outage.ts'
 import type {SnapshotHostOptions} from '#client/snapshot.ts'
 import {AuthError, isDenied, outageUnlessRefused} from '#shared/auth.ts'
 import {fetchDecoded, okJson} from '#shared/fetch.ts'
@@ -92,13 +93,14 @@ export function accountLifecycle(host: AccountHost, registry: AtomRegistry.AtomR
 		timing: FirstValue
 	) {
 		if (!state.isCurrent(expected)) return
-		const kept = yield* state.keptAccount
-		if (!state.isCurrent(expected)) return
+		const kept = AsyncResult.value(registry.get(state.currentAtom))
 		yield* Result.match(answer, {
 			onFailure: error => refuse(error, kept),
 			onSuccess: account => approve(account, kept, timing)
 		})
 	})
+
+	const misses = trackOutage()
 
 	// Only its waits can be cut short, by a newer check: an answer that arrived is always settled, or a refusal would be lost with it.
 	const checkAccount = Effect.fnUntraced(function* (expected: number) {
@@ -106,7 +108,12 @@ export function accountLifecycle(host: AccountHost, registry: AtomRegistry.AtomR
 		const answer = yield* Effect.result(Effect.interruptible(host.read))
 		const end = yield* Clock.currentTimeNanos
 		if (state.isCurrent(expected)) {
-			registry.set(state.reachableAtom, !(Result.isFailure(answer) && isOutOfReach(answer.failure)))
+			const out = Result.isFailure(answer) && isOutOfReach(answer.failure)
+			if (!out) misses.answered()
+			const lasts = out && misses.missed(start, end)
+			// Someone let in reads on, so a miss as the network comes back is no outage yet, nor the end of one. Nobody known has a saved copy to wait for.
+			const known = AsyncResult.isSuccess(registry.get(state.currentAtom))
+			if (!out || !known || lasts) registry.set(state.reachableAtom, !out)
 		}
 		yield* state.commits.withPermit(
 			settle(expected, answer, {

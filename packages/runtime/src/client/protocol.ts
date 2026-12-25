@@ -17,16 +17,16 @@ import {RpcClient, RpcClientError, RpcSerialization} from 'effect/rpc'
 import type {RpcMessage} from 'effect/rpc'
 import {Socket} from 'effect/socket'
 
+import {layerConnection} from '#client/connection.ts'
+import type {Wakes} from '#client/connection.ts'
 import {layerRpcStreamClient} from '#shared/rpc.ts'
 
 // The two frames this protocol makes itself, shaped as Effect's RPC client encodes them.
-export const ClientProtocolErrorFrame = Schema.TaggedStruct('ClientProtocolError', {
+const ClientProtocolErrorFrame = Schema.TaggedStruct('ClientProtocolError', {
 	error: Schema.instanceOf(RpcClientError.RpcClientError),
 	requestIds: Schema.Array(Schema.Union([Schema.String, Schema.Finite]))
 })
-export const InterruptFrame = Schema.TaggedStruct('Interrupt', {
-	requestId: Schema.Union([Schema.String, Schema.Finite])
-})
+const InterruptFrame = Schema.TaggedStruct('Interrupt', {requestId: Schema.Union([Schema.String, Schema.Finite])})
 
 // Far past the slowest answer Scope has measured, a Trips booking read at under 9 seconds; a stream's first value is its answer, so a subscription that answered once has no deadline.
 const ANSWER_WITHIN = Duration.minutes(1)
@@ -144,13 +144,11 @@ export const layerAnswerDeadline = Layer.effect(
 )
 
 // The one RPC transport of the web and iOS clients: binary frames over a socket that reopens after a drop; iOS supplies its guarded session handshake. A socket that cannot open fails every waiting request and read, so a cold start without a network says so instead of waiting for one.
-export function layerSocketProtocol(socket: Layer.Layer<Socket.Socket>) {
-	return layerAnswerDeadline.pipe(
-		// Effect's default ping timeout equals the 5-second ping interval, so any pong delay would close the socket; a pong gets 15 seconds.
-		Layer.provide(RpcClient.layerProtocolSocket({pingTimeout: '15 seconds'})),
+export function layerSocketProtocol(socket: Layer.Layer<Socket.Socket>, wakes: Wakes) {
+	return Layer.merge(layerAnswerDeadline, layerRpcStreamClient).pipe(
+		Layer.provide(layerConnection(wakes)),
 		Layer.provide(socket),
-		Layer.provideMerge(RpcSerialization.layerSchemaBinary()),
-		Layer.provideMerge(layerRpcStreamClient)
+		Layer.provideMerge(RpcSerialization.layerSchemaBinary())
 	)
 }
 
@@ -174,7 +172,7 @@ export function writeOutcome<A, E, R>(write: Effect.Effect<A, E, R>) {
 				? unsent(error)
 				: WriteError.make({
 						cause: error,
-						message: 'The server did not answer. Check whether the change was made before trying again.'
+						message: 'The server did not answer. Check if the change was made before trying again.'
 					})
 	)
 }

@@ -1,10 +1,7 @@
 import {DateTime, Effect, Layer, Option, Predicate, Ref, Schema} from 'effect'
 
 import {Cookies, FetchHttpClient, Headers, HttpClientRequest} from 'effect/http'
-import {Atom} from 'effect/reactivity'
 import {Socket} from 'effect/socket'
-
-import {layerWebTelemetry} from './telemetry.ts'
 
 import {readAccount} from '#client/account.ts'
 import {layerSocketProtocol} from '#client/protocol.ts'
@@ -17,6 +14,11 @@ import {RPC_PATH, SIGN_OUT_PATH} from '#shared/schema.ts'
 // Read each time: another app's page, a server's answer or the browser itself may have changed it.
 const signedIn = Effect.sync(() => isSignedIn(Cookies.parseHeader(document.cookie)))
 
+// What the browser keeps, asked at once.
+function asked<A>(ask: () => A) {
+	return Effect.try({catch: cause => SnapshotError.make({cause}), try: ask})
+}
+
 const signInFirst = AuthError.make({message: 'Sign in first', reason: 'SignIn'})
 
 // Without an issuer the account is the developer, who cannot sign out.
@@ -28,33 +30,36 @@ const endPageSession = Effect.provideService(
 	{credentials: 'same-origin', redirect: 'error'}
 )
 
+// A page wakes when it is looked at again or its network returns; one in a hidden tab waits its turn until then.
+export function pageWakes(wake: () => void) {
+	function look() {
+		if (document.visibilityState === 'visible') wake()
+	}
+	addEventListener('online', look)
+	document.addEventListener('visibilitychange', look)
+	return () => {
+		removeEventListener('online', look)
+		document.removeEventListener('visibilitychange', look)
+	}
+}
+
 function layerProtocolAfter(ready: Effect.Effect<void>) {
-	return Socket.layerWebSocket(Effect.map(ready, () => `${location.origin}${RPC_PATH}`)).pipe(
-		Layer.provide(Socket.layerWebSocketConstructorGlobal),
-		layerSocketProtocol
-	)
+	const socket = Socket.layerWebSocket(Effect.map(ready, () => `${location.origin}${RPC_PATH}`))
+	return layerSocketProtocol(Layer.provide(socket, Socket.layerWebSocketConstructorGlobal), pageWakes)
 }
 
 export const layerPageProtocol = layerProtocolAfter(Effect.void)
 
-// Scope's page skips telemetry so it never traces itself.
-export function addPageTelemetry(applicationName: string) {
-	Atom.runtime.addGlobalLayer(Layer.provide(layerWebTelemetry(applicationName), FetchHttpClient.layer))
-}
-
 // Told to every app of this browser at once, the closed ones and those out of reach included. Safari forgets after a week what a page wrote, so the sign-in goes as well.
 const signOutHere = Effect.ignore(
-	Effect.try({
-		catch: cause => SnapshotError.make({cause}),
-		try: () => {
-			const options = signedCookie(location.origin)
-			for (const cookie of [
-				Cookies.makeCookieUnsafe(SIGNED_OUT_COOKIE, '1', options),
-				Cookies.makeCookieUnsafe(SIGNED_IN_COOKIE, '', {...options, maxAge: 0})
-			]) {
-				// oxlint-disable-next-line unicorn/no-document-cookie -- written before the page can be left, which the Cookie Store's promise is not.
-				document.cookie = Cookies.serializeCookie(cookie)
-			}
+	asked(() => {
+		const options = signedCookie(location.origin)
+		for (const cookie of [
+			Cookies.makeCookieUnsafe(SIGNED_OUT_COOKIE, '1', options),
+			Cookies.makeCookieUnsafe(SIGNED_IN_COOKIE, '', {...options, maxAge: 0})
+		]) {
+			// oxlint-disable-next-line unicorn/no-document-cookie -- written before the page can be left, which the Cookie Store's promise is not.
+			document.cookie = Cookies.serializeCookie(cookie)
 		}
 	}),
 	{log: 'Warn', message: 'The other apps could not be told of the sign-out'}
@@ -71,16 +76,9 @@ export const pageSession = Effect.fnUntraced(function* (name: string) {
 	}
 	const storage = {
 		read: (entry: PageEntry) =>
-			Effect.map(
-				Effect.option(
-					Effect.try({catch: cause => SnapshotError.make({cause}), try: () => localStorage.getItem(key(entry))})
-				),
-				Option.flatMap(Option.fromNullishOr)
-			),
-		remove: (entry: PageEntry) =>
-			Effect.try({catch: cause => SnapshotError.make({cause}), try: () => localStorage.removeItem(key(entry))}),
-		write: (entry: PageEntry, text: string) =>
-			Effect.try({catch: cause => SnapshotError.make({cause}), try: () => localStorage.setItem(key(entry), text)})
+			Effect.map(Effect.option(asked(() => localStorage.getItem(key(entry)))), Option.flatMap(Option.fromNullishOr)),
+		remove: (entry: PageEntry) => asked(() => localStorage.removeItem(key(entry))),
+		write: (entry: PageEntry, text: string) => asked(() => localStorage.setItem(key(entry), text))
 	}
 	const unsaved = yield* Ref.make(false)
 	// Whether this page shows what a sign-in opened: out of reach later, the browser still knows when that is over.

@@ -7,7 +7,10 @@ import UIKit
 
 public class DeslopComponentsModule: Module {
   private var monitor: NWPathMonitor?
-  private var offline = false
+  // The interface the network is reached through, beneath any VPN; none while there is no network.
+  private var way: NWInterface?
+  private var started = false
+  private var folds: FoldWatch?
 
   public func definition() -> ModuleDefinition {
     Name("DeslopComponents")
@@ -28,22 +31,40 @@ public class DeslopComponentsModule: Module {
       await mayRestart()
     }
 
-    Events("reconnected")
+    Events("reconnected", "folded")
+    OnStartObserving("folded") {
+      DispatchQueue.main.async {
+        let window = UIApplication.shared.connectedScenes.lazy.compactMap { ($0 as? UIWindowScene)?.windows.first }.first
+        self.folds = window.map { FoldWatch($0) { [weak self] in self?.sendEvent("folded", $0) } }
+      }
+    }
+    OnStopObserving("folded") {
+      DispatchQueue.main.async {
+        self.folds?.end()
+        self.folds = nil
+      }
+    }
+    OnAppEntersBackground { DispatchQueue.main.async { self.folds?.stop() } }
     OnStartObserving("reconnected") {
       let monitor = NWPathMonitor()
       self.monitor = monitor
       monitor.pathUpdateHandler = { [weak self, weak monitor] path in
         guard let self, let monitor, monitor === self.monitor else { return }
-        let unavailable = path.status != .satisfied
-        if self.offline && !unavailable { self.sendEvent("reconnected") }
-        self.offline = unavailable
+        // Best first, so one that only stands by behind it changes nothing.
+        let ways = path.status == .satisfied ? path.availableInterfaces : []
+        let way = ways.first { $0.type != .other } ?? ways.first
+        // Back from no network, or on another one, as from Wi-Fi to mobile data. The first answer is only where it starts.
+        if self.started, self.way != way, way != nil { self.sendEvent("reconnected") }
+        self.started = true
+        self.way = way
       }
       monitor.start(queue: .main)
     }
     OnStopObserving("reconnected") {
       self.monitor?.cancel()
       self.monitor = nil
-      self.offline = false
+      self.started = false
+      self.way = nil
     }
 
     ExpoUIView(RemoteImageView.self)

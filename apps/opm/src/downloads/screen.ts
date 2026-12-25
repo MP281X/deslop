@@ -2,6 +2,7 @@ import {Duration, Effect, Function, HashMap, Number, Option, Predicate, Schema, 
 
 import {Command, Component} from 'effect/ui'
 
+import type {Model} from '#chapters/screen.ts'
 import {PageDevice} from '#chapters/shared.ts'
 
 export const PageLocation = {index: Schema.Natural, renderer: Schema.Natural, src: Schema.String}
@@ -14,6 +15,10 @@ const LONGEST_RETRY = Duration.minutes(1)
 function retryDelay(attempt: number) {
 	return FIRST_RETRY.pipe(Duration.times(2 ** Number.decrement(attempt)), Duration.min(LONGEST_RETRY))
 }
+
+export const WaitToRetry = Command.make('Opm/WaitToRetry', {args: {attempt: Schema.Finite}}, request =>
+	Effect.sleep(retryDelay(request.attempt))
+)
 
 export const pageRetries = Stream.iterate(1, Number.increment).pipe(
 	Stream.map(retryDelay),
@@ -58,26 +63,7 @@ export const DropPage = Command.make('Opm/DropPage', {args: {uri: Schema.String}
 	)
 )
 
-export type NativeArt = Schema.Struct.Type<typeof nativeArtFields>
-export const nativeArtFields = {
-	// How often each page's file failed to decode, so its next download waits longer.
-	attempts: Schema.HashMap(Schema.Natural, Schema.Natural).pipe(
-		Schema.withConstructorDefault(Effect.succeed(HashMap.empty()))
-	),
-	native: Schema.Boolean.pipe(Schema.withConstructorDefault(Effect.succeed(false))),
-	nativeFiles: Schema.HashMap(
-		Schema.Natural,
-		Schema.Struct({src: Schema.String, uri: Schema.OptionFromUndefinedOr(Schema.String)})
-	).pipe(Schema.withConstructorDefault(Effect.succeed(HashMap.empty()))),
-
-	renderer: Schema.Natural.pipe(Schema.withConstructorDefault(Effect.succeed(0)))
-}
-
-export function newRenderer<Model extends NativeArt>(model: Model) {
-	return {...model, attempts: HashMap.empty(), nativeFiles: HashMap.empty(), renderer: Number.increment(model.renderer)}
-}
-
-export function nativeFile(model: NativeArt, index: number, src: string) {
+export function nativeFile(model: Pick<Model, 'nativeFiles'>, index: number, src: string) {
 	return pipe(
 		model.nativeFiles,
 		HashMap.get(index),

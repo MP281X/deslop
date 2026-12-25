@@ -1,10 +1,10 @@
 import {Array, Effect, Schema, Struct, pipe} from 'effect'
 
 import {Range} from '@deslop/components/range'
-import {AppName} from '@deslop/runtime/shared/activity'
 import {DateTimeUtcFromFiniteMillis, DurationFromFiniteMillis} from '@deslop/runtime/shared/time'
 
 import {
+	AppName,
 	Log,
 	LogLevel,
 	Release,
@@ -14,8 +14,8 @@ import {
 	SpanLocator,
 	SpanMetadata,
 	StoredTrace,
-	traceDetailFields,
-	TraceId
+	TraceId,
+	traceDetailFields
 } from '#telemetry/contract.ts'
 
 // A trace as search_traces answers it, with its span count.

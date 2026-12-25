@@ -1,12 +1,13 @@
-import {Context, Effect, FiberSet, Function, Layer} from 'effect'
+import {Context, Effect, FiberSet, Layer} from 'effect'
 
 import {FetchHttpClient} from 'effect/http'
 import {Atom} from 'effect/reactivity'
 import type {AtomRegistry} from 'effect/reactivity'
 
+import {onWake} from '#client/connection.ts'
 import {Shell, layerShell} from '#client/shell.ts'
 import {FirstValueSink} from '#shared/telemetry.ts'
-import {enableOfflineShell, pageSession} from '#web/client.ts'
+import {enableOfflineShell, pageSession, pageWakes} from '#web/client.ts'
 import {layerWebTelemetry} from '#web/telemetry.ts'
 
 const reload = Effect.sync(() => location.reload())
@@ -20,7 +21,7 @@ export function layerWebShell(
 		Effect.gen(function* () {
 			const telemetry = yield* options.telemetry === false
 				? Effect.succeed(Context.empty())
-				: Layer.build(Layer.provide(layerWebTelemetry(`@deslop/${name}`), FetchHttpClient.layer))
+				: Layer.build(layerWebTelemetry(`@deslop/${name}`))
 			// The account belongs to the shell, while RPC reads run in atoms. Share the one exporter across both.
 			if (options.telemetry !== false) Atom.runtime.addGlobalLayer(Layer.succeedContext(telemetry))
 			const session = yield* pageSession(name)
@@ -40,36 +41,26 @@ export function layerWebShell(
 					yield* Effect.forkScoped(enableOfflineShell(options.snapshots))
 					const askAnew = Effect.flatMap(Atom.get(account.credentials), account.readmit)
 					const run = yield* FiberSet.makeRuntime<AtomRegistry.AtomRegistry>()
+					const signal = yield* Effect.abortSignal
 					// The browser kept this page whole, and who may see it can have changed since: emptied first, or it stays readable until the reload answers. The copy goes too and no late save brings it back, or the reload would open it while nobody can be asked.
-					function returned(event: PageTransitionEvent) {
-						if (!event.persisted) return
-						document.body.replaceChildren()
-						run(Effect.andThen(askAnew, reload))
-					}
-					function marked(event: StorageEvent) {
-						if (session.isMarked(event)) run(askAnew)
-					}
-					function visible() {
-						if (document.visibilityState === 'visible') account.recheck()
-					}
-					yield* Effect.acquireRelease(
-						Effect.sync(() => {
-							addEventListener('pageshow', returned)
-							addEventListener('storage', marked)
-							addEventListener('online', account.recheck)
-							addEventListener('offline', account.recheck)
-							document.addEventListener('visibilitychange', visible)
-						}),
-						Function.constant(
-							Effect.sync(() => {
-								removeEventListener('pageshow', returned)
-								removeEventListener('storage', marked)
-								removeEventListener('online', account.recheck)
-								removeEventListener('offline', account.recheck)
-								document.removeEventListener('visibilitychange', visible)
-							})
-						)
+					addEventListener(
+						'pageshow',
+						event => {
+							if (!event.persisted) return
+							document.body.replaceChildren()
+							run(Effect.andThen(askAnew, reload))
+						},
+						{signal}
 					)
+					addEventListener(
+						'storage',
+						event => {
+							if (session.isMarked(event)) run(askAnew)
+						},
+						{signal}
+					)
+					addEventListener('offline', account.recheck, {signal})
+					yield* onWake(pageWakes, account.retry)
 				})
 			).pipe(Layer.provideMerge(shell), Layer.provide(FetchHttpClient.layer))
 		})

@@ -7,6 +7,7 @@ import {canonical, sourceOf} from '#notes/shared.ts'
 
 const IMAGE = /!\[(?<alt>[^\]]*)\]\((?<target>[^)\s]+)\)/gu
 const LINK = /(?<!!)\[(?<text>[^\]]*)\]\((?<url>https?:\/\/[^)\s]+)\)/gu
+const ESCAPE = /%[\dA-F]{2}/giu
 // The start of a picture at the end of a text, wherever it was cut. Its words end at the next `![`, so a stray one hides no picture and costs no time.
 const HALF_PICTURE = /!(?:\[(?:(?!!\[)[^\]])*(?:\](?:\([^)]*)?)?)?$/u
 const PLACED = /!\[(?<label>[^\]]*)\]\(picture:(?<position>\d+)\)/gu
@@ -128,10 +129,20 @@ export function picturesIn(document: string) {
 	)
 }
 
-// A piece of a document from an offset, of at most so many bytes and whole characters. A picture cut in half is left to the next piece, unless the piece starts with it: every piece moves on, so nothing after it is lost.
-export function pieceOf(document: string, at: {readonly bytes: number; readonly offset: number}) {
+// The most tokens a text takes: one for every 2 bytes, and 3 for an escape such as %E0, for which 3 characters of 2 bytes stand in.
+export function tokensOf(text: string) {
+	return Math.ceil(new TextEncoder().encode(String.replaceAll(text, ESCAPE, '\u0080\u0080\u0080')).byteLength / 2)
+}
+
+// A piece of a document from an offset, of at most so many tokens and whole characters. A picture cut in half is left to the next piece, unless the piece starts with it: every piece moves on, so nothing after it is lost.
+export function pieceOf(document: string, at: {readonly offset: number; readonly tokens: number}) {
 	const rest = String.slice(document, at.offset)
-	const cut = String.slice(rest, 0, new TextEncoder().encodeInto(rest, new Uint8Array(at.bytes)).read)
+	const cut = String.slice(
+		rest,
+		0,
+		new TextEncoder().encodeInto(String.replaceAll(rest, ESCAPE, '\u0080\u0080\u0080'), new Uint8Array(at.tokens * 2))
+			.read
+	)
 	if (cut.length === rest.length) return cut
 	return pipe(
 		String.search(cut, HALF_PICTURE),
