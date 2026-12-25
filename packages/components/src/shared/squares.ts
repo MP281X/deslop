@@ -38,8 +38,9 @@ export const lastDay = String.slice(WEEK_QUARTERS - DAY_QUARTERS)
 export function daySquares(cells: string) {
 	return pipe(
 		Array.fromIterable(cells),
-		Array.takeRight(DAY_QUARTERS),
+		// A week starts on a whole hour, and the one under way may still be short.
 		Array.chunksOf(HOUR_QUARTERS),
+		Array.takeRight(DAY_QUARTERS / HOUR_QUARTERS),
 		Array.map(hour => {
 			if (Array.contains(hour, FAILED)) return FAILED
 			const levels = Array.getSomes(Array.map(hour, Number.parse))

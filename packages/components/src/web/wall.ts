@@ -14,6 +14,7 @@ import {
 	Record,
 	Redacted,
 	Schema,
+	String,
 	Struct,
 	pipe
 } from 'effect'
@@ -333,7 +334,18 @@ function chart<M>(
 		.key(options.label)
 		.class('ui-chart')
 		.children(
-			BlockLabel(h, Struct.pick(options, ['label', 'trailing'])),
+			BlockLabel(h, {
+				label: options.label,
+				trailing:
+					Predicate.isNotUndefined(options.trailing) &&
+					h.span.class('ui-chart-said').children(
+						...pipe(
+							options.trailing,
+							String.split(' · '),
+							Array.map((part, at) => h.span.key(`${at}`).children(at === 0 ? part : ` · ${part}`))
+						)
+					)
+			}),
 			Graph(h, options.steps),
 			h.div.class('ui-chart-foot').children(
 				h.span.children(options.from),

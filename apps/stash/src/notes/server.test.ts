@@ -201,10 +201,14 @@ it.layer(notesLayer)(test =>
 			}
 			const broken = Effect.fail(MediaError.make({message: 'No picture.'}))
 			const small = {image: Image.make({bytes: new Uint8Array([9]), type: 'image/webp'}), small: true}
+			const waiting = Effect.map(notes.undrawn, Array.map(Struct.pick(['noteId', 'position'])))
 			assert.deepStrictEqual((yield* drawn(broken)).image.bytes, new Uint8Array([1]))
+			assert.deepStrictEqual(yield* waiting, [{noteId: FIRST, position: 0}])
 			assert.deepStrictEqual(yield* drawn(Effect.succeed(small.image.bytes)), small)
+			assert.deepStrictEqual(yield* waiting, [])
 			assert.deepStrictEqual(yield* drawn(broken), small)
 			yield* readWith(notes, [new Uint8Array([2])], 'interface')
+			assert.lengthOf(yield* waiting, 1)
 			assert.deepStrictEqual((yield* drawn(broken)).image.bytes, new Uint8Array([2]))
 		})
 	)

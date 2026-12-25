@@ -199,7 +199,8 @@ export class Notes extends Context.Service<Notes>()('@deslop/stash/notes/server/
 				if (!counted) yield* get(id)
 				yield* pipe(writes.retry(id, {counted}), sql.withTransaction, asNotesError)
 			}, withReactivity),
-			tagEntries: writes.listTagEntries
+			tagEntries: writes.listTagEntries,
+			undrawn: asNotesError(files.undrawn)
 		}
 	})
 }) {

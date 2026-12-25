@@ -350,6 +350,8 @@
 	.ui-split:has(> .ui-next-days[data-before]) {
 		display: flex;
 		flex-direction: column;
+		/* Tab and a screen reader follow, where the browser can. */
+		reading-flow: flex-visual;
 
 		> * {
 			flex: none;

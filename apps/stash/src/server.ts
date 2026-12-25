@@ -20,6 +20,7 @@ import {SiteIcons} from '#notes/icons.ts'
 import {notesToolHandlers, notesTools} from '#notes/mcp.ts'
 import {Runs} from '#notes/runs.ts'
 import {layerNotes} from '#notes/server.ts'
+import {layerDrawnTiles} from '#notes/tiles.ts'
 import {failedNotifications} from '#organizing/notifications.ts'
 import {Reader} from '#organizing/read.ts'
 import {layerOrganizing} from '#organizing/server.ts'
@@ -53,6 +54,7 @@ runApp({
 			)
 		),
 		failedNotifications,
+		layerDrawnTiles,
 		notesHttp,
 		layerMcp({
 			handlers: notesToolHandlers,

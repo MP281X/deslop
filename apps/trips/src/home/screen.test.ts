@@ -275,6 +275,8 @@ function timesLeft(rides: readonly Ride[], now: DateTime.Utc) {
 it('counts the time left to leave, then to arrive, and in days once it is far off', () => {
 	assert.deepStrictEqual(timesLeft([first(), LATER], at('22:05')), ['17\u00A0min, error', '2 days'])
 	assert.deepStrictEqual(timesLeft([LATER], at('17:00', 24)), ['Tomorrow'])
+	// The second of a connection comes after the minutes to change, so it says its day.
+	assert.deepStrictEqual(timesLeft([first(), second()], at('09:00', 20)), ['3 days', 'Mon 23 Nov'])
 	assert.deepStrictEqual(timesLeft([LATER], at('02:00', 25)), ['15\u00A0h\u00A005\u00A0min'])
 	assert.deepStrictEqual(timesLeft([LATER], at('16:00', 25)), ['1\u00A0h\u00A005\u00A0min, healthy'])
 	assert.deepStrictEqual(timesLeft([LATER], at('16:55', 25)), ['10\u00A0min, warning'])
