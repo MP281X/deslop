@@ -693,7 +693,6 @@ private struct OpenedDay: View {
     VStack(alignment: .leading, spacing: 6) {
       ZStack {
         TileDay(hours: hours, color: color, bins: max(hours.count, 30), onRed: false, picked: picked)
-          .frame(height: height)
         if readable {
           ChartHold(count: hours.count) { at in
             if let at {
@@ -708,7 +707,7 @@ private struct OpenedDay: View {
           }
         }
       }
-      .frame(height: max(height, 44))
+      .frame(height: height)
       .overlay {
         if let picked, let active, !readout(active).isEmpty {
           GeometryReader { room in
@@ -807,6 +806,7 @@ private struct WidePaste: UIViewRepresentable {
     look.displayMode = .labelOnly
     let control = UIPasteControl(configuration: look)
     control.target = target
+    control.maximumContentSizeCategory = .accessibilityLarge
     control.autoresizingMask = [.flexibleWidth, .flexibleHeight]
     target.addSubview(control)
     return target
@@ -841,7 +841,7 @@ private struct OpenedPager: View {
     // Switching between the wall and a tile's held cards starts a fresh pager on the target card, so scroll offsets and sibling layouts never bleed across levels.
     ZStack {
       PagerScroll(
-        peers: peers, back: back, current: current, opened: opened, props: props, asking: $asking,
+        peers: peers, back: back, current: current, props: props, asking: $asking,
         strip: strip, close: close, pick: pick, swipe: swipe
       )
       .id(back?.id ?? "")
@@ -871,7 +871,6 @@ private struct PagerScroll: View {
   let peers: [WallTile]
   let back: WallTile?
   let current: WallTile
-  let opened: String
   @ObservedObject var props: WallProps
   @Binding var asking: String?
   let strip: EdgeInsets
@@ -880,18 +879,17 @@ private struct PagerScroll: View {
   let swipe: (String) -> Void
   @State private var position: ScrollPosition
   @State private var holding = false
-  // Only user drags report a new card at rest; initial layout, detent changes and folds re-anchor on `opened`.
+  // Only user drags report a new card at rest; initial layout, detent changes and folds re-anchor on `current`.
   @State private var swiping = false
 
   init(
-    peers: [WallTile], back: WallTile?, current: WallTile, opened: String, props: WallProps,
+    peers: [WallTile], back: WallTile?, current: WallTile, props: WallProps,
     asking: Binding<String?>, strip: EdgeInsets, close: (() -> Void)?,
     pick: @escaping (String) -> Void, swipe: @escaping (String) -> Void
   ) {
     self.peers = peers
     self.back = back
     self.current = current
-    self.opened = opened
     self.props = props
     self._asking = asking
     self.strip = strip
@@ -933,7 +931,7 @@ private struct PagerScroll: View {
         let landed = position.viewID(type: String.self)
         let wasSwiping = swiping
         swiping = false
-        if wasSwiping, let landed, landed != opened, peers.contains(where: { $0.id == landed }) {
+        if wasSwiping, let landed, landed != current.id, peers.contains(where: { $0.id == landed }) {
           swipe(landed)
         } else {
           anchor(current.id)
@@ -946,7 +944,7 @@ private struct PagerScroll: View {
     .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { _, width in
       if width > 0, !swiping { anchor(current.id) }
     }
-    .onChange(of: opened) { _, now in
+    .onChange(of: current.id) { _, now in
       holding = false
       if !swiping { anchor(now) }
     }
@@ -977,7 +975,8 @@ private struct OpenedTile: View {
   }
 
   private var page: some View {
-    VStack(alignment: .leading, spacing: 16) {
+    // In place the largest card, with both its peaks and its buttons, just fits.
+    VStack(alignment: .leading, spacing: close == nil ? 16 : 12) {
       HStack(spacing: 12) {
         if let back {
           Button { pick(back.id) } label: { Label(back.name, systemImage: "chevron.backward") }
@@ -993,8 +992,8 @@ private struct OpenedTile: View {
       if tile.held.isEmpty { reading } else { grid }
     }
     .frame(maxWidth: .infinity, alignment: .topLeading)
-    .padding(.top, close == nil ? 20 : 24)
-    .padding(.bottom, close == nil ? 36 : 24)
+    .padding(.top, 20)
+    .padding(.bottom, close == nil ? 36 : 20)
     .padding(.leading, (close == nil ? 20 : 24) + strip.leading)
     .padding(.trailing, (close == nil ? 20 : 24) + strip.trailing)
   }
@@ -1114,7 +1113,8 @@ private struct OpenedTile: View {
       props.onAct(["action": "paste", "pasted": text, "tile": tile.id])
     }
     .frame(maxWidth: .infinity)
-    .frame(height: 50)
+    // A label that does not fit leaves it blank and off.
+    .frame(height: text.isAccessibilitySize ? 84 : 50)
     // Its colours are given once.
     .id("\(props.accent) \(tile.id)")
   }
