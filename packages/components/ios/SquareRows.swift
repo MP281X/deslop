@@ -60,8 +60,8 @@ struct SquareRows: View {
   }
 
   private func ground(_ tile: WallTile) -> Color {
-    if tile.health == .broken { return tile.tone.opacity(0.16) }
-    return tile.id == opened ? Color(uiColor: .secondarySystemGroupedBackground) : .clear
+    if tile.id == opened { return Color(uiColor: .secondarySystemGroupedBackground) }
+    return tile.health == .broken ? tile.tone.opacity(0.16) : .clear
   }
 }
 
