@@ -210,8 +210,8 @@ const turnTo = Effect.fnUntraced(function* (shown: Shown, route: PortfolioRoute)
 	root.removeAttribute('style')
 	// The keyboard and a screen reader go on in the new page, and Back finds it where it was left.
 	const main = root.querySelector('main')
-	main?.focus({preventScroll: true})
-	main?.scrollTo(0, Option.getOrElse(Schema.decodeUnknownOption(Schema.Finite)(history.state), Function.constant(0)))
+	main?.focus({focusVisible: false, preventScroll: true})
+	main?.scrollTo(0, Predicate.isNumber(history.state) ? history.state : 0)
 	if (Option.isSome(shown.scope)) yield* Scope.close(shown.scope.value, Exit.void)
 	return {root, scope: Option.some(scope)}
 })
