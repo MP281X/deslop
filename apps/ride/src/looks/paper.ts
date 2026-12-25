@@ -15,7 +15,7 @@ export const paper = makeLook({
 	isSmooth: true,
 	lines: {giant: 0, rider: 0.024},
 	name: 'Cut paper',
-	// card: one of the seven sheets, in the colours of the place that begin at o. over: a colour of the sky. fire: the rings of a heart from the outermost, 0, in.
+	// card: one of the seven sheets, in the colours of the place that begin at o. aloft: a colour of the sky, dyed as they are. fire: the rings of a heart from the outermost, 0, in.
 	// cut: how a stack looks at `f`, its whole numbers the edges between two sheets, each one's low edge the one that shows. metre: how much of f is one metre, far: metres the shadow falls, thick: metres of the edge one sees. x: shadow, y: edge.
 	own: `
 const vec3 CARD[7] = vec3[7](vec3(0.05, 0.28, 0.40), vec3(0.05, 0.40, 0.46), vec3(0.09, 0.53, 0.45), vec3(0.33, 0.67, 0.36), vec3(0.72, 0.80, 0.30), vec3(0.97, 0.80, 0.33), vec3(0.98, 0.62, 0.28));
@@ -30,7 +30,7 @@ vec3 card(int o, float k) {
 	int i = int(clamp(k, 0.0, 6.0));
 	return dyed(tone[o + i].rgb, GRASS[i], CARD[i]);
 }
-vec3 over(int i, vec3 meadow, vec3 c) {
+vec3 aloft(int i, vec3 meadow, vec3 c) {
 	return dyed(mix(high[i].rgb, high[i + 13].rgb, rim.y), meadow, c);
 }
 // The sheets of the sky, from the light out, and a meadow's own sky from the top down.
@@ -38,11 +38,11 @@ const vec3 HOLES[7] = vec3[7](vec3(1.0, 0.90, 0.68), vec3(0.86, 0.92, 0.84), vec
 const vec3 HIGH[5] = vec3[5](vec3(0.17, 0.34, 0.74), vec3(0.25, 0.45, 0.85), vec3(0.34, 0.56, 0.94), vec3(0.56, 0.75, 0.98), vec3(0.99, 0.87, 0.74));
 vec3 heaven(int n) {
 	int i = clamp(5 - n, 0, 4);
-	return over(i, HIGH[i], HOLES[n]);
+	return aloft(i, HIGH[i], HOLES[n]);
 }
 // Banks of cloud, then two far hills, the last one nearest.
 vec3 bank(int n) {
-	return n == 4 ? over(11, vec3(0.28, 0.49, 0.50), vec3(0.32, 0.63, 0.68)) : n == 3 ? over(12, vec3(0.45, 0.66, 0.66), vec3(0.50, 0.77, 0.80)) : mix(over(7 - n, vec3(0.9), vec3(0.9)), vec3(0.93, 0.92, 0.90), 0.4);
+	return n == 4 ? aloft(11, vec3(0.28, 0.49, 0.50), vec3(0.32, 0.63, 0.68)) : n == 3 ? aloft(12, vec3(0.45, 0.66, 0.66), vec3(0.50, 0.77, 0.80)) : mix(aloft(7 - n, vec3(0.9), vec3(0.9)), vec3(0.93, 0.92, 0.90), 0.4);
 }
 // Sheet i of the ground where the light is k, whose colour changes within \`soft\`.
 vec3 sheet(int o, float i, float k, float soft) {
@@ -99,7 +99,7 @@ vec3 shadowed(vec3 c, float s) {
 	if (isHeart(b)) {
 		// The rings lie round the line from the eye to its middle, so from wherever you come it is a target. The way the clay faces makes them a little uneven, as if cut by hand.
 		vec3 z = b.w - (distance(hearts[0].xyz, b.w) < distance(hearts[1].xyz, b.w) ? hearts[0].xyz : hearts[1].xyz), u = b.kind == GIANT && length(z) < b.size * 0.5 ? normalize(normalize(z) + b.n * 0.3) : b.n;
-		float x = max(0.0, dot(u, normalize(eye.xyz - b.w))), f = 5.0 - 5.0 * sqrt(max(0.0, 1.0 - x * x)), e = fract(f);
+		float x = abs(dot(u, normalize(eye.xyz - b.w))), f = 5.0 - 5.0 * sqrt(max(0.0, 1.0 - x * x)), e = fract(f);
 		return vec4(mix(fire(floor(f) - 1.0, b.hot), fire(floor(f), b.hot) * mix(0.5, 1.0, smoothstep(0.0, 0.45, e)), smoothstep(0.0, max(fwidth(f), 0.001), e)), 0.5 * b.hot);
 	}
 	vec3 q = c;
