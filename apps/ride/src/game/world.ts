@@ -31,7 +31,14 @@ export class World extends Game {
 	// Nobody touches the screen: the computer shows how it goes.
 	isDemo = true
 
+	// While nobody plays it swings so many metres to a side, to show that one can.
+	swing = 0
+
 	private isDown = false
+	// The glass to the left and right of where the thumb came down, how far it slid, and how much of that another drive already had.
+	private glass: readonly [left: number, right: number] = [190, 190]
+	private slid = 0
+	private had = 0
 	private idle = 0
 	private places: readonly Place[] = [0]
 	private owner: Place = 0
@@ -142,13 +149,17 @@ export class World extends Game {
 		this.isDemo = false
 		this.idle = 0
 		this.isDown = true
+		this.glass = [left, right]
+		this.slid = 0
+		this.had = 0
 		this.mine.drive.press(left, right)
 		this.mine.wake()
 	}
 
 	// How far it slid from where it came down, right and down, and when, in seconds.
 	slide(right: number, down: number, at: number) {
-		if (this.isDown && !this.isDemo) this.mine.drive.slide(right, down, at)
+		this.slid = right
+		if (this.isDown && !this.isDemo && this.mine.drive.isThumb) this.mine.drive.slide(right - this.had, down, at)
 	}
 
 	lift(at = 0) {
@@ -187,12 +198,19 @@ export class World extends Game {
 		this.mine.rode = this.isDemo ? 0 : this.mine.rode + dt
 		if (this.isDemo) {
 			const giant = this.giants.next(this.mine.rider.s + 6)
-			// It swings from side to side, to show that one can, until the next heart is near.
-			const swing = giant.s - this.mine.rider.s > 170 ? Math.sin(this.time * 1.6) * 11 : 0
-			this.mine.drive.steer({aim: clamp((away + swing) / 9, -1, 1), hold: this.pilot.holds(this.mine.rider, giant)})
+			const isOpen = this.mine.drive.isFree && giant.s - this.mine.rider.s > 170
+			this.swing = isOpen ? Math.sin(this.time * 1.6) * 11 : 0
+			this.mine.drive.steer({
+				aim: clamp((away + this.swing) / 9, -1, 1),
+				hold: this.pilot.holds(this.mine.rider, giant)
+			})
 		} else if (!this.isDown) {
 			this.mine.drive.rest(away)
 			this.isDemo = this.idle > 14
+		} else if (!this.mine.drive.isThumb) {
+			// Another way to steer, or another place, under a thumb that never left.
+			this.had = this.slid
+			this.mine.drive.press(this.glass[0] + this.slid, this.glass[1] - this.slid)
 		}
 	}
 

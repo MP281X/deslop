@@ -49,6 +49,18 @@ describe('a thumb in the air', () => {
 		assert.isBelow(flown(brush, 0.1, 100).after, 2)
 	})
 
+	it('comes back with the thumb, also beside the edge of the glass', () => {
+		const rider = new Rider(0, 0, 400)
+		const drive = brush.drive(rider, new Ground([LAND[0]]))
+		rider.air = true
+		drive.press(330, 50)
+		for (const frame of Array.range(1, FRAMES * 2)) {
+			drive.slide(frame > FRAMES ? 0 : 30 * Math.sin((frame / FRAMES) * Math.PI), 0, frame / FRAMES)
+			drive.step(1 / FRAMES)
+		}
+		assert.closeTo(rider.x, 0, 0.1)
+	})
+
 	it('never leaves the valley', () => {
 		for (const pace of [-900, 900]) assert.isBelow(Math.abs(flown(brush, 0.4, pace).after), 20)
 	})

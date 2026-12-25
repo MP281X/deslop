@@ -1,4 +1,4 @@
-// How a rider moves, and today's one thumb: hold pulls you down, letting go lets you fly, sliding the held thumb leans you to a side.
+// How a rider moves, and the first one thumb: hold pulls you down, letting go lets you fly, sliding the held thumb leans you to a side.
 import {Number} from 'effect'
 
 import {FAST, SLOWEST, TOP} from '#game/rider.ts'
@@ -15,8 +15,10 @@ export type Steering = Variant & {readonly drive: (rider: Rider, land: Ground) =
 export class Drive {
 	protected readonly rider: Rider
 	protected readonly land: Ground
-	// The computer's riders, and friends on other phones, lean today's way whatever the thumbs do.
-	protected isThumb = false
+	// Whether a thumb steers it. The computer's riders, and friends on other phones, lean the way below whatever the thumbs do.
+	isThumb = false
+	// Whether a thumb can steer without diving.
+	readonly isFree: boolean = false
 
 	constructor(rider: Rider, land: Ground) {
 		this.rider = rider
@@ -44,7 +46,7 @@ export class Drive {
 		this.rider.aim = clamp(away / 16, -0.6, 0.6)
 	}
 
-	// The computer rides, or a friend's phone: whether it would hold today's thumb down, and how far to a side it would lean, -1 to 1.
+	// The computer rides, or a friend's phone: whether it would hold the thumb down, and how far to a side it would lean, -1 to 1.
 	steer(wish: {readonly aim: number; readonly hold: boolean}) {
 		this.isThumb = false
 		this.rider.aim = wish.aim
@@ -74,7 +76,7 @@ export class Drive {
 		this.follow(dt)
 	}
 
-	// Today's: the thumb leans you, the valley brings you back.
+	// The thumb leans you, the valley brings you back.
 	private follow(dt: number) {
 		this.across(clamp(this.rider.aim, -1, 1) * 24, 7, dt)
 		this.bank(dt)

@@ -10,7 +10,7 @@ import {GIFTS} from '#gifts/list.ts'
 import {LAND} from '#land/list.ts'
 import {LOOKS} from '#looks/list.ts'
 import {Figures} from '#rig/figures.ts'
-import {Change, Mark, News, TODAY, Word, changed} from '#room/contract.ts'
+import {Change, Mark, News, TODAY, VariantId, Word, changed} from '#room/contract.ts'
 import type {Place} from '#room/contract.ts'
 import {STEERINGS} from '#steering/list.ts'
 import {TOGETHER} from '#together/list.ts'
@@ -62,6 +62,18 @@ describe('the ride', () => {
 			const ridden = ride(60, perfect, changed(TODAY, pick))
 			assert.isAtLeast(ridden.broke * 2, ridden.passed, steering.name)
 		}
+	})
+
+	it('goes on steering under a thumb that never left when somebody picks another way', () => {
+		const world = new World(new Figures(), {say: Function.constVoid, shatter: Function.constVoid}, 4711)
+		world.press()
+		world.slide(30, 0, 0.1)
+		world.step(1 / FRAMES)
+		world.choose(changed(TODAY, Change.cases.Picked.make({axis: 'steering', variant: VariantId.make('drag')})))
+		world.step(1 / FRAMES)
+		world.slide(-30, 0, 0.2)
+		for (const _ of Array.range(1, FRAMES)) world.step(1 / FRAMES)
+		assert.isBelow(world.mine.rider.x, -5)
 	})
 })
 

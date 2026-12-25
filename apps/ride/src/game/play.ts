@@ -120,8 +120,8 @@ export class Play {
 		}
 		this.page.body.classList.toggle('demo', world.isDemo)
 		if (world.isDemo) {
-			this.page.thumb.classList.toggle('down', world.mine.rider.hold || Math.abs(world.mine.rider.aim) > 0.3)
-			this.page.thumb.style.translate = `${world.mine.rider.aim * 60}px`
+			this.page.thumb.classList.toggle('down', world.mine.rider.hold || world.swing !== 0)
+			this.page.thumb.style.translate = `${world.swing * 6}px`
 		}
 	}
 

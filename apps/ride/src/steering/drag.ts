@@ -21,35 +21,42 @@ export class Drag extends Drive {
 	protected speed = 0
 	private slid = 0
 	private at = 0
-	private left = 0
-	private right = 0
+	// What the last flick added to it.
+	private flick = 0
+	// Metres for each pixel to the left and to the right. With little glass left on a side it counts more there, so either hand reaches the whole valley from anywhere.
+	private left = LANE
+	private right = LANE
 
 	override press(left: number, right: number) {
 		super.press(left, right)
-		this.go = clamp(this.go, -3, 3)
+		// The thumb is back: it catches what is left of its flick, not where it dragged you.
+		if (this.go * this.flick > 0) this.go -= Math.sign(this.go) * Number.min(Math.abs(this.go), Math.abs(this.flick))
+		this.flick = 0
 		this.speed = 0
 		this.slid = 0
-		this.left = left
-		this.right = right
+		const place = this.rider.x + this.go
+		this.left = clamp((EDGE + place) / Number.max(12, left - 10), LANE, 0.6)
+		this.right = clamp((EDGE - place) / Number.max(12, right - 10), LANE, 0.6)
+	}
+
+	// How far a slide takes you. What may only be a roll counts the same everywhere.
+	private reach(slid: number) {
+		const roll = clamp(slid, -ROLL, ROLL)
+		return roll * LANE + (slid - roll) * (slid > 0 ? this.right : this.left)
 	}
 
 	override slide(right: number, _down: number, at: number) {
-		if (!this.isThumb) return
-		const by = right - this.slid
 		const seconds = Number.max(1 / 240, at - this.at)
-		// Near the edge of the glass the thumb counts more, so either hand reaches the whole valley from anywhere.
-		const side = by > 0 ? 1 : -1
-		const glass = (by > 0 ? this.right : this.left) - side * this.slid - 10
-		const way = EDGE - side * (this.rider.x + this.go)
-		this.go += by * clamp(way / Number.max(12, glass), LANE, 0.6)
-		this.speed += (by / seconds - this.speed) * clamp(seconds * 22, 0, 1)
+		this.go += this.reach(right) - this.reach(this.slid)
+		this.speed += ((right - this.slid) / seconds - this.speed) * clamp(seconds * 22, 0, 1)
 		this.slid = right
 		this.at = at
 	}
 
 	override lift(at: number) {
 		super.lift(at)
-		if (at - this.at < 0.06 && Math.abs(this.slid) > ROLL) this.go += clamp(this.speed * 0.11 * LANE, -11, 11)
+		if (at - this.at < 0.06 && Math.abs(this.slid) > ROLL) this.flick = clamp(this.speed * 0.11 * LANE, -11, 11)
+		this.go += this.flick
 		this.speed = 0
 	}
 
