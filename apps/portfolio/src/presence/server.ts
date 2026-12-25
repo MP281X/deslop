@@ -23,6 +23,7 @@ import type {Headers} from 'effect/http'
 import {Cookies} from 'effect/http'
 
 import {Auth, optional} from '@deslop/runtime/server/auth'
+import {sharedRead} from '@deslop/runtime/server/shared-read'
 import {answered} from '@deslop/runtime/shared/spans'
 
 import {GUEST_COOKIE, ROOM_SIZE, Color, PresenceError, Scene, Visitor, VisitorId} from '#presence/contract.ts'
@@ -93,7 +94,7 @@ export class Presence extends Context.Service<Presence>()('@deslop/portfolio/pre
 		const changed = yield* SubscriptionRef.changes(room).pipe(
 			Stream.buffer({capacity: 1, strategy: 'sliding'}),
 			Stream.throttle({cost: Function.constant(1), duration: '50 millis', units: 1}),
-			Stream.share({capacity: 1, replay: 1, strategy: 'sliding'})
+			sharedRead
 		)
 
 		const enter = Effect.fnUntraced(function* (payload: JoinVisitor, connection: number, guest: Guest) {

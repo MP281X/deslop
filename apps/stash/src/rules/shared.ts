@@ -79,14 +79,3 @@ export function tagLabel(tag: string) {
 		String.replaceAll(/\s+/gu, '-')
 	)
 }
-
-// A tag's name as the AI may spell it, made a tag: lowercase words joined by hyphens.
-export function tagSpelling(name: string) {
-	return pipe(
-		name,
-		String.toLowerCase,
-		String.trim,
-		String.replaceAll(/[^\p{L}\p{N}]+/gu, '-'),
-		String.replaceAll(/^-|-$/gu, '')
-	)
-}

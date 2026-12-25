@@ -22,9 +22,6 @@ const TRACKING_PARAMETERS = [
 // A post's address, under its author's handle or without one.
 const X_POST = /^\/(?:i\/web|i|\w+)\/status\/(?<id>\d+)(?:\/|$)/u
 
-export const ORGANIZER_DENIED = 'The organizer was denied access.'
-export const ORGANIZER_FAILED = 'Stash could not organize this note.'
-
 export const URL_PATTERN = /https?:\/\/[^\s<>"]+/iu
 // The address of one photo or video of an X post, naming the post. X names it among the post's links, though the post shows the photo or video itself.
 export const X_MEDIA_LINK =

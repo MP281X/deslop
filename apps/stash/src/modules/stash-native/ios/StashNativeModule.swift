@@ -133,7 +133,7 @@ private actor PendingShares {
       if answer.accepted {
         Self.remove(body)
       } else if answer.final {
-        refused.append(Self.waiting(body, refusal: answer.message))
+        refused.append(Self.waiting(body, refusal: answer.refusal))
       } else {
         refused.append(Self.waiting(body))
       }
@@ -188,10 +188,7 @@ private actor PendingShares {
     let queued = (try? body.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate ?? Date()
     var share = ["id": body.deletingPathExtension().lastPathComponent, "queuedAt": queued.ISO8601Format(), "text": text]
     if sending { share["sending"] = "true" }
-    if let refusal {
-      let reason = refusal.trimmingCharacters(in: .whitespacesAndNewlines)
-      share["refusal"] = reason.isEmpty ? "Stash refused it." : reason
-    }
+    share["refusal"] = refusal
     return share
   }
 

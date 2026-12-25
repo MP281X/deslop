@@ -164,16 +164,15 @@ export class Pages extends Context.Service<Pages>()('@deslop/stash/rules/server/
 		return {
 			// The page as an agent reads it. A tag no note carries has none.
 			markdown: Effect.fn('Pages.markdown')(function* (tag: TagName) {
-				const row = yield* asNotesError(definitionOf(tag))
-				const definition = Option.flatMap(row, Struct.get('definition'))
-				const page = yield* Option.isNone(row) ? Effect.succeedNone : asNotesError(written(tag))
-				if (Option.isNone(page) && Option.isNone(definition)) {
+				const row = Option.getOrUndefined(yield* asNotesError(definitionOf(tag)))
+				if (Predicate.isUndefined(row)) {
 					return yield* answered(
 						NotesError.make({message: 'No tag has this name; search_notes lists the tags notes carry.'})
 					)
 				}
+				const page = yield* asNotesError(written(tag))
 				const shown = yield* live(Option.match(page, {onNone: () => [], onSome: Struct.get('rules')}))
-				return pageMarkdown({definition, rules: shown.rules, tag}, shown.titles)
+				return pageMarkdown({definition: row.definition, rules: shown.rules, tag}, shown.titles)
 			}),
 			// A note was read whole, so its tags' pages have lessons to take.
 			touched

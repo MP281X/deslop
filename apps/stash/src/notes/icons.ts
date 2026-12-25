@@ -45,7 +45,8 @@ export class SiteIcons extends Context.Service<SiteIcons>()('@deslop/stash/notes
 			)
 			const hash = yield* Effect.transposeOption(Option.map(icon, bytes => digest.digestHex(Digest.sha256, bytes)))
 			yield* keep(SiteIcon.make({checkedAt: yield* DateTime.now, hash, icon, site}))
-			yield* reactivity.invalidate(['notes'])
+			// Only an icon changes the list.
+			if (Option.isSome(icon)) yield* reactivity.invalidate(['notes'])
 		})
 		const pass = Effect.gen(function* () {
 			const now = yield* DateTime.now
