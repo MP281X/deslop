@@ -29,7 +29,7 @@ import type {OpmScreen} from '#app.ts'
 
 import {chapterTitle} from '#chapters/contract.ts'
 import {pageAspect, pageImage} from '#downloads/screen.ts'
-import {CHAPTERS, loadingChapter, sectionPath} from '#library/screen.ts'
+import {loadingChapter, sectionPath} from '#library/screen.ts'
 import {imaged, readerSized, Message} from '#navigation/screen.ts'
 import {spreadFrame, LOADING_PAGE, PAGE_WORDS} from '#reader/screen.ts'
 import {scanPath, scanBounds} from '#reader/shared.ts'
@@ -437,18 +437,19 @@ function strip<M>(h: WebHost<M>, screen: OpmScreen, reader: NonNullable<OpmScree
 		)
 }
 
-// On phones a tap brings back the chapter title and Back without a page counter.
+// On phones a tap brings back the chapter title and the way back without a page counter.
 export function ChapterReader<M>(h: WebHost<M>, screen: OpmScreen, reader: NonNullable<OpmScreen['reader']>) {
-	const line = screen.notice ?? ''
+	const notice = screen.notice ?? ''
+	const alert = String.isNonEmpty(notice)
 	const showCount =
 		screen.readerSize.width >= 640 && matchMedia('(hover: hover)').matches && String.isNonEmpty(screen.place)
 	return Reader(h, {
+		app: 'opm',
 		// Back to the section the chapter was opened from.
-		back: {href: sectionPath(screen.section), label: CHAPTERS.label, press: screen.selection.back},
-		line: Option.liftPredicate({alert: true, text: line}, found => String.isNonEmpty(found.text)),
+		back: {href: sectionPath(screen.section), label: 'OPM', press: screen.selection.back},
+		line: Option.liftPredicate({alert, text: alert ? notice : screen.place}, () => alert || showCount),
+		name: 'OPM',
 		page: strip(h, screen, reader),
-		title: showCount ? screen.place : reader.title
-	})
-		.attr('data-app', 'opm')
-		.onMount(ReaderChrome({}))
+		title: reader.title
+	}).onMount(ReaderChrome({}))
 }

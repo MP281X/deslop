@@ -78,33 +78,11 @@
 	outline: none;
 }
 
-.ui-opened > header {
-	display: flex;
-	flex-wrap: wrap;
-	align-items: center;
-	gap: 4px 12px;
-	min-height: 64px;
-	box-sizing: border-box;
-	padding-block: 12px;
-	border-bottom: 1px solid var(--line);
-	color: var(--muted);
-	font: 500 0.875rem/1.25rem var(--font);
-
-	> h2 {
-		flex: 1 1 0;
-		min-width: min-content;
-		margin: 0;
-		color: var(--fg);
-		font: 500 1.25rem/1.75rem var(--font);
-	}
-	> [data-back] {
-		margin-inline-start: -8px;
-	}
-}
-
-.ui-opened-cause {
+/* How it stands and why, on the line of the first row beside it. */
+.ui-opened-state {
 	margin: 0;
-	padding-block: 16px 0;
+	padding-top: calc((var(--row) - 1lh) / 2);
+	color: var(--muted);
 	font: 500 0.875rem/1.25rem var(--font);
 	overflow-wrap: anywhere;
 }
@@ -115,7 +93,8 @@
 }
 /* What it holds, as rows from edge to edge. */
 .ui-opened-held {
-	margin-inline: calc(-1 * var(--gutter));
+	margin: calc((var(--row) - 1lh) / 2) calc(-1 * var(--gutter)) 0;
+	border-top: 1px solid var(--line);
 }
 
 /* One number over a day: its name and figure, its line in the app's colour, and when it was. */
@@ -160,20 +139,33 @@
 	}
 }
 
-/* A card opens on its name, at its own edge. */
+/* A card has no bar, so it opens on its name, at its own edge. */
 .ui-mcp > .ui-opened {
 	--gutter: 0px;
 
 	> header {
-		min-height: 0;
-		padding-top: 0;
-	}
-}
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: 4px 12px;
+		padding-bottom: 12px;
+		border-bottom: 1px solid var(--line);
+		color: var(--muted);
+		font: 500 0.875rem/1.25rem var(--font);
 
-/* Beside the list there is nowhere to go back to, except from what another item holds. */
-@media (width >= 640px) {
-	.ui-split .ui-opened:not([data-within]) > header > [data-back] {
-		display: none;
+		> h2 {
+			flex: 1 1 0;
+			min-width: min-content;
+			margin: 0;
+			color: var(--fg);
+			font: 500 1.25rem/1.75rem var(--font);
+		}
+	}
+	> p {
+		margin: 0;
+		padding-top: 16px;
+		font: 500 0.875rem/1.25rem var(--font);
+		overflow-wrap: anywhere;
 	}
 }
 

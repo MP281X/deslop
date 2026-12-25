@@ -129,9 +129,7 @@ export function linesPage(h: WebHost, screen: TripsScreen) {
 		opened: pipe(
 			opened,
 			Option.map(ride =>
-				Opened(h, {chosen: false, href: hrefOf(ride), label: ride.number, within: false}).children(
-					codesOf(h, ride, screen)
-				)
+				Opened(h, {chosen: false, href: hrefOf(ride), label: ride.number}).children(codesOf(h, ride, screen))
 			),
 			Option.getOrUndefined
 		),

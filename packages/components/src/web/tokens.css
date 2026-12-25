@@ -52,6 +52,13 @@
 	--list: clamp(350px, 30vw, 440px);
 }
 
+/* Under a finger a row is as tall as its target. */
+@media (pointer: coarse) {
+	:root {
+		--row: var(--touch);
+	}
+}
+
 /* The app's one muted tint, on the control that is active and, where an app asks, on its reading progress and what is new to it; the label colour until an app names its own. Without specificity, so a page's own accent, such as Portfolio's orange, wins whatever order the sheets load in. */
 :where(:root) {
 	--accent: var(--ink);

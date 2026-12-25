@@ -9,6 +9,7 @@ import {Button, Search} from './controls.ts'
 import {Empty} from './feedback.ts'
 import {NavigateMenu} from './focus.ts'
 import {Icon} from './icon.ts'
+import {ROW_OPEN, RowLink} from './menu.ts'
 import {KeepPlace, ListPlace, bones} from './place.ts'
 import type {BonesOptions} from './place.ts'
 import {Avatar} from './status.ts'
@@ -35,6 +36,14 @@ export type PaneOptions<M> = {
 	readonly title: string
 	// What stands where its first read will land: tiles of a shape, or the page's own drawing.
 	readonly waiting: BonesOptions | (() => View.Input<M>)
+}
+
+// The page opened in an app, as its bar names it.
+export type CrumbOptions<M> = {
+	// Where the app's icon leads back to, none while nobody opened it, such as the first of a list beside it.
+	readonly back: Option.Option<{readonly href: string; readonly label: string; readonly press: Press}>
+	readonly lead?: View.Input<M>
+	readonly title: string
 }
 
 // The signed-in account as the shell's account menu draws it, and its way out: the screen's `accountSignOut`.
@@ -109,7 +118,43 @@ function accountMenu<M>(h: Html.H<M>, account: AccountOptions) {
 		)
 }
 
-// The app's one bar, the same in every app: its mark and name and what narrows its page; at its end a failed refresh's notice, search and the account's picture.
+// How a bar starts: the app's icon and name, then the page opened in it, as in Deploy / Machine. The icon leads back, and what stands beside it says where: the app, or what holds the page, as in Helpers / Proxy.
+export function crumbs<M>(
+	h: Html.H<M>,
+	options: {readonly app: string; readonly name: string; readonly opened: Option.Option<CrumbOptions<M>>}
+) {
+	const back = Option.flatMap(options.opened, Struct.get('back'))
+	const label = Option.getOrUndefined(Option.map(back, found => `Back to ${found.label}`))
+	const [app, title] = Option.isSome(back) ? [h.span, h.h1] : [h.h1, h.h2]
+	const home = RowLink(h, Option.map(back, Struct.get('href')))
+		.key('home')
+		.class('ui-home')
+		.attrs({'aria-label': label, 'data-back': present({on: Option.isSome(back)}), 'data-home': '', title: label})
+	return [
+		Option.match(back, {onNone: () => home, onSome: found => found.press(home, ROW_OPEN)}).children(
+			h.span
+				.class('ui-mark')
+				.attr('data-plain', '')
+				.children(
+					h.img.attrs({
+						alt: '',
+						'data-pixel': '',
+						height: '20',
+						src: appIcons[options.app] ?? '/apple-touch-icon.png',
+						width: '20'
+					})
+				),
+			app.children(Option.match(back, {onNone: () => options.name, onSome: Struct.get('label')}))
+		),
+		...Option.toArray(
+			Option.map(options.opened, page =>
+				title.key('crumb').class('ui-crumb').attr('title', page.title).children(page.lead, h.span.children(page.title))
+			)
+		)
+	]
+}
+
+// The app's one bar, the same in every app: its icon and name, the page opened in it and what narrows that; at its end a failed refresh's notice, search and the account's picture.
 function appBar<M>(
 	h: Html.H<M>,
 	options: {
@@ -119,22 +164,11 @@ function appBar<M>(
 		readonly filters: View.Input<M>
 		readonly name: string
 		readonly notice: Option.Option<string>
+		readonly opened: Option.Option<CrumbOptions<M>>
 		readonly retry: Press
 		readonly search: View.Input<M>
 	}
 ) {
-	const mark = h.span
-		.class('ui-mark')
-		.attr('data-plain', '')
-		.children(
-			h.img.attrs({
-				alt: '',
-				'data-pixel': '',
-				height: '20',
-				src: appIcons[options.app] ?? '/apple-touch-icon.png',
-				width: '20'
-			})
-		)
 	return h.header
 		.key('bar')
 		.class('ui-bar')
@@ -142,7 +176,7 @@ function appBar<M>(
 			h.div
 				.class('ui-bar-start')
 				.children(
-					h.h1.class('ui-home').children(mark, h.span.children(options.name)),
+					...crumbs(h, options),
 					Predicate.isNotUndefined(options.filters) && h.div.class('ui-bar-filters').children(options.filters)
 				),
 			h.div.class('ui-bar-end').children(
@@ -227,6 +261,8 @@ export function Shell<M>(
 		// The app's name in its bar, such as Deploy.
 		readonly name: string
 		readonly notice?: string | undefined
+		// The page opened in it, which its bar names.
+		readonly opened?: Option.Option<CrumbOptions<M>>
 		readonly retry: Press
 		// The app's search field, from `SearchInput`, wired to its query.
 		readonly search?: View.Input<M> | undefined
@@ -247,6 +283,7 @@ export function Shell<M>(
 				notice: Option.filter(Option.fromUndefinedOr(options.notice), () =>
 					Option.isNone(paneProblem(options.list.read))
 				),
+				opened: options.opened ?? Option.none(),
 				retry: options.retry,
 				search: options.search
 			}),

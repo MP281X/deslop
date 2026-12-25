@@ -42,41 +42,18 @@
 	grid-row: 2;
 }
 
-/* The line over a page with no bar and over the reader: the title, then its facts. */
+/* The line over a page with no bar: its title. */
 .ui-head {
-	display: flex;
 	flex: none;
-	align-items: center;
-	gap: 8px;
-	box-sizing: border-box;
-	height: var(--bar);
-	padding: 0 8px 0 var(--gutter);
-	white-space: nowrap;
-}
+	padding-inline: var(--gutter);
 
-.ui-head > h1 {
-	/* The title gives way last: the facts beside it narrow first. Its factor is a whole one: below 1, flex hands it only that fraction of the overflow once it is the last to give, and a long name runs out of the line uncut instead of ending in an ellipsis. */
-	flex: 0 1 auto;
-	min-width: 0;
-	margin: 0;
-	overflow: hidden;
-	color: var(--fg);
-	font: 600 0.8125rem/1.25rem var(--font);
-	text-overflow: ellipsis;
-}
-
-.ui-head > h1:focus-visible {
-	outline-offset: 2px;
-}
-
-/* Its weight is large enough that the title's share of the overflow rounds to nothing, so a title that fits is never cut by a fraction of a pixel. */
-.ui-head > .ui-subtitle {
-	flex: 0 100000 auto;
-	min-width: 0;
-	overflow: hidden;
-	color: var(--faint);
-	font: 400 0.75rem/1rem var(--font);
-	text-overflow: ellipsis;
+	> h1 {
+		margin: 0;
+		overflow: hidden;
+		font: 600 0.8125rem/var(--bar) var(--font);
+		text-overflow: ellipsis;
+		white-space: nowrap;
+	}
 }
 
 /* Its scrollbar's room is kept while the page fits, so what comes to overflow it never narrows it. It is a layer of its own, so nothing in it covers the scrollbar: a Mac paints one over the rows, and what sticks or is raised in the page's layer would hide it. */
@@ -94,40 +71,64 @@
 	padding-bottom: env(safe-area-inset-bottom);
 }
 
-/* The app's mark and name: plain words in the bar, the name cut before the mark ever is. */
+/* The app's icon and name, as tall as a finger's target; over an opened page it leads back. Before anything else in the bar is cut the name goes: it wraps out of a line that holds the icon alone. */
 .ui-home {
 	display: flex;
-	flex: 0 0 auto;
+	flex: 0 10000000000 auto;
+	flex-wrap: wrap;
+	align-content: start;
+	gap: 0 8px;
+	min-width: 20px;
+	height: var(--touch);
+	padding: 0 8px;
+	overflow: clip;
+	color: var(--fg);
+	text-decoration: none;
+	white-space: nowrap;
+	-webkit-tap-highlight-color: transparent;
+
+	> .ui-mark {
+		height: var(--touch);
+	}
+	> :last-child {
+		margin: 0;
+		font: 600 0.875rem/var(--touch) var(--font);
+	}
+	&[href]:active {
+		background: var(--press);
+	}
+}
+@media (width >= 640px) {
+	/* Beside the opened page's name the app's stays whole and quiet. */
+	.ui-home:has(+ .ui-crumb) {
+		flex: none;
+
+		&:not([href]:hover) > :last-child {
+			color: var(--muted);
+		}
+	}
+}
+
+/* The page opened in the app, after a slash. A long name is cut before what narrows the page moves; its weight is small enough beside the app's that one that fits never loses a fraction of a pixel. */
+.ui-crumb {
+	display: flex;
+	flex: 0 100000 auto;
 	align-items: center;
 	gap: 8px;
 	min-width: 0;
-	height: var(--control);
 	margin: 0;
-	padding: 0 8px;
-	color: var(--fg);
-}
-
-.ui-home > span:not(.ui-mark) {
-	min-width: 0;
-	overflow: hidden;
+	padding-inline-end: 8px;
 	font: 600 0.875rem/1.25rem var(--font);
-	text-overflow: ellipsis;
 	white-space: nowrap;
-}
 
-/* Before what narrows the page is cut, the name goes: it wraps out of a line that holds the mark alone. */
-.ui-home:has(+ .ui-bar-filters) {
-	flex-shrink: 100000;
-	flex-wrap: wrap;
-	align-content: start;
-	min-width: 20px;
-	overflow: clip;
-
-	> span {
-		line-height: var(--control);
+	&::before {
+		content: '/' / '';
+		color: var(--faint);
 	}
-	> .ui-mark {
-		height: var(--control);
+	> span:not(.ui-mark) {
+		min-width: 0;
+		overflow: hidden;
+		text-overflow: ellipsis;
 	}
 }
 
@@ -315,18 +316,17 @@
 	.ui-bar:has(.ui-search:focus-within) .ui-bar-filters {
 		display: none;
 	}
-	/* Narrow, the reader's facts take their own line under its title, as the iPhone's subtitle does. */
-	.ui-head:has(> .ui-subtitle) {
-		position: relative;
-		height: calc(var(--bar) + 16px);
-		padding-bottom: 16px;
+	/* The opened page takes the place of the app's name, and the icon alone, as wide as a thumb needs, leads back. */
+	.ui-home {
+		margin-inline-start: -4px;
+		padding-inline: 12px;
 	}
-	.ui-head > .ui-subtitle {
-		position: absolute;
-		inset: auto 8px calc((var(--bar) - var(--control)) / 2) var(--gutter);
+	.ui-home[href] > :last-child {
+		display: none;
 	}
-	.ui-head > h1 {
-		line-height: var(--control);
+	/* The first of a list is only named where it stands beside it. */
+	.ui-home:not([href]) + .ui-crumb {
+		display: none;
 	}
 	/* Folded, the app's mark keeps its room, as do one or two filters. */
 	.ui-shell > .ui-bar {
