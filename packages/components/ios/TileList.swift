@@ -114,7 +114,7 @@ struct TileListView: ExpoSwiftUI.View {
       tiles = next
       shape = nextShape
     }
-    if !reading.moves { hold() }
+    if reading.phase == .idle { hold() }
   }
 
   // The strip beside the page is margin enough.
