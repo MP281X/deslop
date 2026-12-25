@@ -265,8 +265,6 @@
 		grid-template: auto 1fr / auto minmax(0, 1fr);
 
 		> .ui-lightbox-picture {
-			position: sticky;
-			top: 0;
 			height: min(0.52 * var(--wide) / var(--shape), 72dvh);
 			aspect-ratio: var(--shape);
 		}

@@ -247,6 +247,8 @@ export type LightboxOptions<M> = {
 	// Where it is from and since when.
 	readonly origin: string
 	readonly pictures: readonly string[]
+	// The site name when the logo stands in for it visually, read out by screen readers.
+	readonly site?: string | undefined
 	// The one it opens on, small, as this device already has it: under the whole one until that comes, or in its place offline.
 	readonly small: Option.Option<string>
 	readonly summary: string
@@ -257,7 +259,13 @@ export type LightboxOptions<M> = {
 
 function facts<M>(h: Html.H<M>, options: LightboxOptions<M>) {
 	return h.div.class('ui-lightbox-facts').children(
-		h.p.class('ui-lightbox-origin').children(options.mark, h.span.children(options.origin)),
+		h.p
+			.class('ui-lightbox-origin')
+			.children(
+				options.mark,
+				Predicate.isNotUndefined(options.site) && h.span.class('ui-hidden').children(`${options.site}, `),
+				h.span.children(options.origin)
+			),
 		h.h2.children(options.label),
 		Predicate.isNotUndefined(options.note) && h.p.class('ui-lightbox-note').children(options.note),
 		String.isNonEmpty(options.summary) && h.p.children(options.summary),
