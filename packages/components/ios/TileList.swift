@@ -130,6 +130,7 @@ struct TileListView: ExpoSwiftUI.View {
   @State private var step = 0
   @Environment(\.pagePose) private var pose
   @Environment(\.pageReturns) private var returns
+  @Environment(\.colorScheme) private var scheme
 
   init(props: TileListProps) {
     self.props = props
@@ -197,7 +198,6 @@ struct TileListView: ExpoSwiftUI.View {
     ScrollView {
       if let grid {
         ZStack(alignment: .topLeading) {
-          // What stands between a manga's panels is black in both appearances, as its reader is.
           (grid.panels.isEmpty ? Color.clear : Color.black).frame(height: grid.height)
           // Each keeps its place in the page as it goes on and off screen, and as a fold moves it.
           ForEach(drawn(grid)) { item in
@@ -206,6 +206,8 @@ struct TileListView: ExpoSwiftUI.View {
               .accessibilitySortPriority(-Double(item.at))
           }
         }
+        // A manga's page is dark in both appearances, as its reader is.
+        .environment(\.colorScheme, grid.panels.isEmpty ? scheme : .dark)
         .background { TopTap(leads: pose?.across != false).allowsHitTesting(false) }
         // It takes the width it is given: asking for its own would push the page aside.
         .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
@@ -349,7 +351,9 @@ private struct PictureFace: View {
           .padding(.horizontal, 7).padding(.vertical, 2)
           .foregroundStyle(badge.ink)
           .background(badge.ground, in: .rect(cornerRadius: mark == nil ? 100 : 0))
-          .padding(.top, mark?.y ?? 8).padding(.horizontal, mark?.x ?? 8)
+          .padding(.top, mark?.y ?? 8).padding(.trailing, mark?.x ?? 8)
+          // A narrow panel leaves its number all the room up to its left side.
+          .padding(.leading, mark == nil ? 8 : 0)
         }
       }
       .overlay {

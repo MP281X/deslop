@@ -130,6 +130,8 @@
 
 /* A manga page: `panelPage` says where each slanted panel stands, in shares of the page's width. What stands between them is black in both appearances, as the reader is. */
 .ui-panels {
+	/* Dark in both appearances, as its reader is. */
+	color-scheme: dark;
 	position: relative;
 	display: grid;
 	/* Not a column each: how many phones wide the page is. */
