@@ -24,9 +24,8 @@ export const checkoutRoot = Effect.gen(function* () {
 export const dataPath = Effect.gen(function* () {
 	const path = yield* Path.Path
 	const name = yield* appName
-	const root = yield* checkoutRoot
-	if (Option.isNone(root)) return yield* Effect.map(Config.String('HOME'), home => path.join(home, '.deslop', name))
-	return yield* Effect.succeed(path.join(root.value, '.deslop', name))
+	const root = yield* Option.match(yield* checkoutRoot, {onNone: () => Config.String('HOME'), onSome: Effect.succeed})
+	return path.join(root, '.deslop', name)
 })
 
 export const dataDirectory = Effect.gen(function* () {

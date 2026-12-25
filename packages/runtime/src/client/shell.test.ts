@@ -303,7 +303,7 @@ it.effect(
 		const unsent = yield* Effect.flip(shell.write(Answering, () => Effect.fail(unopened)))
 		const unanswered = yield* Effect.flip(shell.write(Answering, () => Effect.fail(CLOSED)))
 		assert.isTrue(Schema.is(WriteError)(unsent) && String.includes(unsent.message, 'nothing was changed'))
-		assert.isTrue(Schema.is(WriteError)(unanswered) && String.includes(unanswered.message, 'Check whether'))
+		assert.isTrue(Schema.is(WriteError)(unanswered) && String.includes(unanswered.message, 'Check if'))
 	})
 )
 

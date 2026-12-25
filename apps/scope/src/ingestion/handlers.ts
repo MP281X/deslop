@@ -3,14 +3,15 @@ import {ByteSize, Cache, Duration, Effect, Number, Option, Ref, Result, Tuple} f
 
 import {HttpIncomingMessage, HttpMiddleware, HttpServerError, HttpServerRequest, HttpServerResponse} from 'effect/http'
 
-import {Auth, optionalUser, route} from '@deslop/runtime/server/auth'
+import {Auth, optional, route} from '@deslop/runtime/server/auth'
 import {layerHttp} from '@deslop/runtime/server/http'
-import type {TelemetryError} from '@deslop/runtime/shared/activity'
 import {CLIENT_HEADER} from '@deslop/runtime/shared/auth'
 
 import {LogsRequest, TracesRequest} from './contract.ts'
 import type {Origin} from './contract.ts'
 import {Ingestion} from './server.ts'
+
+import type {TelemetryError} from '#telemetry/contract.ts'
 
 // Any page, server or phone may export without signing in, as OTLP receivers take it.
 const cors = HttpMiddleware.cors({allowedHeaders: ['content-type'], allowedMethods: ['POST']})
@@ -36,7 +37,7 @@ export const ingestionHttp = layerHttp(
 			save: (payload: A, origin: Origin) => Effect.Effect<void, TelemetryError>
 		) {
 			const request = yield* HttpServerRequest.HttpServerRequest
-			const person = yield* Effect.result(optionalUser(auth, request.headers))
+			const person = yield* Effect.result(optional(auth.user(request.headers)))
 			if (Result.isFailure(person)) {
 				return yield* refused(503)
 			}
