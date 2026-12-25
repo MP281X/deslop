@@ -131,11 +131,11 @@ function rowsOf(wall: Wall) {
 	return [...(found.broken ?? []), ...(found.odd ?? []), ...(found.fine ?? [])]
 }
 
-// The colour a tile's line or a share's bar is drawn in: its app's, deep enough to read as a thin line on white.
+// The colour a tile's line or a share's bar is drawn in: its app's, light and dark.
 function ink(color: ReturnType<typeof tileColor>) {
 	return Option.match(color, {
 		onNone: () => ({}),
-		onSome: found => ({'--tile': `light-dark(color-mix(in srgb, ${found.light}, var(--ink) 25%), ${found.dark})`})
+		onSome: found => ({'--tile': `light-dark(${found.light}, ${found.dark})`})
 	})
 }
 
