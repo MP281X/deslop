@@ -26,6 +26,18 @@ it('keeps color-scheme on the root, except the dark scheme the reader pins', () 
 	)
 })
 
+it('keeps the pixels of an app’s icon whole', () => {
+	assert.deepStrictEqual(
+		Array.map(
+			stylesheetFindings(
+				'.ui-mark {\n\t> img[data-pixel] {\n\t\twidth: 20px;\n\t\theight: 64px;\n\t}\n\t> img:not([data-pixel]) {\n\t\twidth: 20px;\n\t}\n}\n'
+			),
+			Struct.get('line')
+		),
+		[3]
+	)
+})
+
 it('keeps every corner square', () => {
 	assert.deepStrictEqual(
 		Array.map(stylesheetFindings('.ui-menu {\n\tborder-radius: 10px;\n}\n'), Struct.get('line')),

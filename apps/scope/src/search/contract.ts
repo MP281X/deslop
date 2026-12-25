@@ -185,7 +185,7 @@ export class SearchLogsParams extends Schema.Class<SearchLogsParams, {readonly b
 	trace: pipe(
 		TraceId,
 		Schema.OptionFromOptionalKey,
-		Schema.annotateEncoded({description: 'Only logs correlated with this 32-hex trace id.'})
+		Schema.annotateEncoded({description: 'Only logs correlated with this 32-hex trace id, whenever they were written.'})
 	)
 }) {}
 

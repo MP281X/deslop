@@ -33,14 +33,14 @@ import type {Since, Trouble} from './trouble.ts'
 
 import type {InventoryItem, ItemId, Snapshot} from '#inventory/contract.ts'
 import {Inventory} from '#inventory/server.ts'
-import {OUT_OF_MEMORY, deslopApp, itemOwner, workloads} from '#inventory/shared.ts'
+import {OUT_OF_MEMORY, STOPPED_CLEAN, deslopApp, itemOwner, workloads} from '#inventory/shared.ts'
 import {Machine} from '#machine/server.ts'
 import {HistoryQuery} from '#metrics/contract.ts'
 import type {AppStarts} from '#metrics/contract.ts'
 import {Metrics} from '#metrics/server.ts'
-import {PRESSURE, diskOutlook, ramSince} from '#push/policy.ts'
+import {diskOutlook, ramShortage} from '#push/policy.ts'
 
-// Why each broken app stopped, where its last words say more than systemd does.
+// Why each broken app stopped, where its last words say more than systemd does. One that ended as asked said nothing of it.
 const readCauses = Effect.fnUntraced(function* (
 	log: Inventory['Service']['log'],
 	snapshot: Snapshot,
@@ -54,7 +54,7 @@ const readCauses = Effect.fnUntraced(function* (
 				pipe(
 					troubles,
 					HashMap.get(item.id),
-					Option.exists(trouble => trouble.reason !== OUT_OF_MEMORY)
+					Option.exists(trouble => trouble.reason !== OUT_OF_MEMORY && trouble.reason !== STOPPED_CLEAN)
 				)
 		),
 		Effect.partition(
@@ -86,19 +86,11 @@ export class MachineHealth extends Context.Service<MachineHealth>()('@deslop/dep
 		const inventory = yield* Inventory
 		const machine = yield* Machine
 		const metrics = yield* Metrics
-		const ram = yield* Ref.make(Option.none<DateTime.Utc>())
-		// What the machine runs out of. Since when RAM is short is kept in memory, so a restart starts it over.
+		// What the machine runs out of, from its stored history alone, so a restart changes nothing.
 		const pressure = Effect.gen(function* () {
 			const now = yield* DateTime.now
-			const reading = Option.map(yield* metrics.recent, point => ({
-				at: point.time,
-				share: point.memoryTotal > 0 ? (point.memoryUsed * 100) / point.memoryTotal : 0,
-				total: point.memoryTotal
-			}))
-			const lasting = Option.filter(yield* Ref.updateAndGet(ram, previous => ramSince(previous, reading)), start =>
-				pipe(start, DateTime.distance(now), Duration.isGreaterThanOrEqualTo(PRESSURE.sustained))
-			)
-			return {disk: diskOutlook(yield* metrics.storage, now), ram: Option.andThen(lasting, reading)}
+			const capacity = yield* metrics.capacity
+			return {disk: diskOutlook(capacity, now), ram: ramShortage(capacity.minutes, now)}
 		})
 		const since = yield* Ref.make<Since>(HashMap.empty())
 

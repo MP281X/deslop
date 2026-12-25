@@ -95,10 +95,11 @@ export const traceAppTools = Toolkit.make(showTrace)
 // What the model reads of a run: a single chronological timeline with errors and logs attached to the relevant spans.
 export function verdictOf(
 	tree: TraceTree,
-	failureLogs: readonly DiagnosticLog[],
-	diagnostics: Readonly<Record<string, {attributes: Attributes; message: Option.Option<string>}>> = {}
+	plan: ReturnType<typeof groupedSteps>,
+	failureLogs: readonly DiagnosticLog[] = [],
+	diagnostics: Readonly<Record<string, {attributes: Attributes; message: Option.Option<string>}>> = {},
+	opened: Option.Option<SpanDetail> = Option.none()
 ) {
-	const plan = groupedSteps(tree)
 	const traceApp = Option.map(plan.outcome.root, span => appName(span.service))
 	const traceSide = Option.flatMap(plan.outcome.root, span => sideOf(span.service, span.runtime))
 	return TraceVerdict.make({
@@ -109,7 +110,7 @@ export function verdictOf(
 		ms: tenth(plan.outcome.duration),
 		omitted: Option.liftPredicate(plan.omitted, count => count > 0),
 		route: Option.map(plan.outcome.root, span => diagnosticText(span.name)),
-		span: Option.none(),
+		span: opened,
 		spans: plan.spans,
 		startedBy: Option.map(plan.startedBy, span => ({name: diagnosticText(span.name), traceId: span.traceId})),
 		timeline: Array.map(plan.rows, step => {
@@ -157,45 +158,25 @@ export const traceAppHandlers = traceAppTools.toLayer(
 				Option.map(row => Tuple.make(SpanLocator.key(span), {attributes: row.attributes, message: failureMessage(row)}))
 			)
 		})
-		const verdict = Effect.fnUntraced(function* (id: TraceId) {
-			const read = yield* telemetry.readTimeline(id)
-			const logs = yield* Option.match(read.tree.failure, {
-				onNone: () => Effect.succeed(Array.empty<DiagnosticLog>()),
-				onSome: span => Effect.map(telemetry.readLogs(span, FAILURE_LOGS), Struct.get('logs'))
-			})
-			// Only the failures and refusals shown need their full messages beyond the live timeline's frame limit.
-			const [attributeRows, attributeErrors] = yield* pipe(
-				groupedSteps(read.tree).rows,
-				Array.map(Struct.get('broken')),
-				Array.getSomes,
-				Effect.partition(span => failureAttributes(read.ids, SpanLocator.of(span)), {concurrency: 4})
-			)
-			if (Array.isArrayNonEmpty(attributeErrors)) {
-				yield* Effect.logWarning('Failed to read timeline span attributes', attributeErrors)
-			}
-			return verdictOf(read.tree, logs, Record.fromEntries(Array.getSomes(attributeRows)))
-		}, asTelemetryError)
-		const spanDetail = Effect.fnUntraced(function* (id: TraceId, spanId: SpanId) {
-			const read = yield* telemetry.readTimeline(id, Option.some(spanId))
-			const found = Array.findFirst(read.tree.spans, span => span.spanId === spanId && span.traceId === id)
+		const spanDetail = Effect.fnUntraced(function* (tree: TraceTree, from: Duration.Duration, spanId: SpanId) {
+			const found = Array.findFirst(tree.spans, span => span.spanId === spanId && span.traceId === tree.id)
 			if (Option.isNone(found)) {
 				return yield* answered(
-					TelemetryError.make({message: `Trace ${id} has no span ${spanId}; take one from its timeline.`})
+					TelemetryError.make({message: `Trace ${tree.id} has no span ${spanId}; take one from its timeline.`})
 				)
 			}
 			const span = SpanLocator.of(found.value)
-			const kept = yield* telemetry.readAttributes(read.ids, span)
+			const kept = yield* telemetry.readAttributes([tree.id], span)
 			if (Option.isNone(kept)) {
 				return yield* answered(
 					TelemetryError.make({message: `Span ${spanId} is no longer kept; show_trace the trace again.`})
 				)
 			}
 			const page = yield* telemetry.readLogs(span, SPAN_LOGS)
-			const broken = brokenSetOf(read.tree)
 			// A subscription whose connection dropped passed, and still says so.
 			const said =
 				found.value.status !== 'ok' ||
-				HashSet.has(broken, SpanLocator.key(found.value)) ||
+				HashSet.has(brokenSetOf(tree), SpanLocator.key(found.value)) ||
 				(found.value.streamed && Option.isSome(kept.value.error))
 			return SpanDetail.make({
 				app: appName(found.value.service),
@@ -210,19 +191,34 @@ export const traceAppHandlers = traceAppTools.toLayer(
 				more: page.more,
 				ms: Duration.toMillis(found.value.durationMs),
 				name: diagnosticText(found.value.name),
-				offsetMs: Duration.toMillis(Duration.subtract(found.value.offsetMs, groupedSteps(read.tree).from)),
+				offsetMs: Duration.toMillis(Duration.subtract(found.value.offsetMs, from)),
 				spanId,
-				traceId: id
+				traceId: tree.id
 			})
-		}, asTelemetryError)
+		})
 		return traceAppTools.of({
-			show_trace: input =>
-				Effect.zipWith(
-					verdict(input.id),
-					Effect.forEach(Option.toArray(input.spanId), spanId => spanDetail(input.id, spanId), {concurrency: 1}),
-					(answer, spans) => TraceVerdict.make(Struct.evolve(answer, {span: () => Array.head(spans)})),
-					{concurrent: true}
+			show_trace: Effect.fnUntraced(function* (input) {
+				const read = yield* telemetry.readTimeline(input.id, input.spanId)
+				const plan = groupedSteps(read.tree)
+				const opened = yield* Effect.transposeOption(
+					Option.map(input.spanId, spanId => spanDetail(read.tree, plan.from, spanId))
 				)
+				const logs = yield* Option.match(read.tree.failure, {
+					onNone: () => Effect.succeed(Array.empty<DiagnosticLog>()),
+					onSome: span => Effect.map(telemetry.readLogs(span, FAILURE_LOGS), Struct.get('logs'))
+				})
+				// Only the failures and refusals shown need their full messages beyond the live timeline's frame limit.
+				const [attributeRows, attributeErrors] = yield* pipe(
+					plan.rows,
+					Array.map(Struct.get('broken')),
+					Array.getSomes,
+					Effect.partition(span => failureAttributes(read.ids, SpanLocator.of(span)), {concurrency: 4})
+				)
+				if (Array.isArrayNonEmpty(attributeErrors)) {
+					yield* Effect.logWarning('Failed to read timeline span attributes', attributeErrors)
+				}
+				return verdictOf(read.tree, plan, logs, Record.fromEntries(Array.getSomes(attributeRows)), opened)
+			}, asTelemetryError)
 		})
 	})
 )

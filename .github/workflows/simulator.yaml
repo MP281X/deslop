@@ -1,6 +1,9 @@
 name: Simulator bases
 
+# A merge that changes an app's native key builds its base; a branch asks for its own.
 on:
+  push:
+    branches: [main]
   workflow_dispatch:
     inputs:
       apps:
@@ -11,6 +14,10 @@ on:
 permissions:
   actions: read
   contents: read
+
+# Of the merges made while main's bases build, only the last builds next.
+concurrency:
+  group: simulator-${{ github.event_name == 'push' && 'main' || github.run_id }}
 
 defaults:
   run:
@@ -23,14 +30,13 @@ jobs:
     timeout-minutes: 20
     outputs:
       builds: ${{ steps.plan.outputs.builds }}
-      minutes: ${{ steps.plan.outputs.minutes }}
     steps:
       - uses: actions/checkout@v7
       - uses: voidzero-dev/setup-vp@v1.23.2
         with:
           node-version: '26'
           run-install: true
-      - name: Export only requested apps without a base
+      - name: Export only the apps without a base
         id: plan
         env:
           GH_TOKEN: ${{ github.token }}
@@ -40,15 +46,25 @@ jobs:
           plan_simulator_builds
 
   simulator:
-    name: Simulator
+    name: Simulator ${{ matrix.app }}
     needs: plan
     if: needs.plan.outputs.builds != '[]'
-    # Recheck on the Mac after earlier batches have uploaded their bases.
+    strategy:
+      fail-fast: false
+      # GitHub gives the account five Macs: one run leaves the uploads their MAC_RUNNERS of tools/build/src/release-steps.ts.
+      max-parallel: 3
+      matrix:
+        include: ${{ fromJSON(needs.plan.outputs.builds) }}
+    # Two runs never build one key: the second waits here, then finds the first one's base.
     concurrency:
-      group: simulator-mac
+      group: simulator-${{ matrix.native }}
       queue: max
     runs-on: xcode-27
-    timeout-minutes: ${{ fromJSON(needs.plan.outputs.minutes) }}
+    timeout-minutes: 45
+    env:
+      GH_TOKEN: ${{ github.token }}
+      APP: ${{ matrix.app }}
+      NATIVE: ${{ matrix.native }}
     steps:
       - uses: actions/checkout@v7
       - uses: voidzero-dev/setup-vp@v1.23.2
@@ -57,52 +73,48 @@ jobs:
           run-install: false
       - name: Install dependencies and restore the native cache
         timeout-minutes: 15
-        env:
-          GH_TOKEN: ${{ github.token }}
         run: |
           source .github/iphone.sh
-          install_and_restore iphonesimulator
-      - name: Build and verify the bases
+          install_and_restore iphonesimulator "$APP"
+      - name: Build and verify the base
+        id: base
+        timeout-minutes: 30
         env:
           APPLE_TEAM_ID: 99K7MQUK7F
-          GH_TOKEN: ${{ github.token }}
-          BUILDS: ${{ needs.plan.outputs.builds }}
-        run: node tools/build/src/release.ts simulator
-      # Keep completed bases even when a sibling failed. One archive per attempt, no redistribution.
-      - name: Index completed bases
-        id: bases
-        if: always()
+          DESLOP_ROOT: ${{ github.workspace }}
+          JAVASCRIPT: ${{ matrix.javascript }}
         run: |
+          source .github/iphone.sh
           source .github/simulator.sh
-          index_simulator_bases
-      - name: Upload the bases
+          cd "apps/$APP"
+          stage_simulator_app "$APP" "$NATIVE" "$JAVASCRIPT" "$RUNNER_TEMP/base.tar.gz"
+      - name: Upload the base
         id: upload
-        if: always() && steps.bases.outputs.name != ''
+        if: steps.base.outputs.built == 'true'
         continue-on-error: true
         timeout-minutes: 5
         uses: actions/upload-artifact@v7
-        with: &bases
-          name: ${{ steps.bases.outputs.name }}
-          path: ${{ runner.temp }}/builds/*.tar.gz
+        with: &base
+          name: simulator-base-${{ matrix.native }}
+          path: ${{ runner.temp }}/base.tar.gz
           compression-level: 0
           overwrite: true
           if-no-files-found: error
       - name: Retry the upload
-        if: always() && steps.upload.outcome == 'failure'
+        if: steps.upload.outcome == 'failure'
         timeout-minutes: 5
         uses: actions/upload-artifact@v7
-        with: *bases
-      # Not after a cancellation, which can stop a compile mid-write.
+        with: *base
       - name: Pack the native cache
         id: cache
-        if: success() || failure()
+        if: steps.base.outputs.built == 'true'
         continue-on-error: true
         run: |
           source .github/iphone.sh
-          pack_native_cache iphonesimulator
-      # Only the newest is read. A lost cache only costs the next batch its compile time.
+          pack_native_cache iphonesimulator "$APP"
+      # Only the app's newest is read. A lost cache only costs its next base the compile time.
       - name: Save the native cache
-        if: always() && steps.cache.outputs.name != ''
+        if: steps.cache.outputs.name != ''
         continue-on-error: true
         timeout-minutes: 5
         uses: actions/upload-artifact@v7
@@ -110,5 +122,5 @@ jobs:
           name: ${{ steps.cache.outputs.name }}
           path: ${{ runner.temp }}/native-cache.tar.zst
           compression-level: 0
-          retention-days: 7
+          retention-days: 30
           if-no-files-found: error

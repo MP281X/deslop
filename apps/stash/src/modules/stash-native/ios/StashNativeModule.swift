@@ -17,6 +17,8 @@ public final class StashNativeModule: Module {
 
     Function("writeSession") { (secret: String?) in
       try StashServer(app: .main).writeSecret(secret)
+      // Again, for a picture asked for between the first clearing and this: from here on Stash sends none.
+      if secret == nil { try? KeptPictures.clear() }
     }
 
     AsyncFunction("settleShares") { [pending] in
@@ -36,31 +38,29 @@ enum Thumbnails {
   // The viewer's longer side: a full screen at 3x, zoomed in.
   private static let viewer = 2880
 
-  private static func file(_ address: String) -> URL {
-    let name = SHA256.hash(data: Data(address.utf8)).map { String(format: "%02x", $0) }.joined()
-    return FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("pictures/\(name)")
+  private static func name(_ address: String) -> String {
+    SHA256.hash(data: Data(address.utf8)).map { String(format: "%02x", $0) }.joined()
   }
 
   // `rest` is how long one not kept yet waits, so that one a scroll only passes is never fetched.
   static func data(_ address: String, rest: Duration = .zero) async throws -> Data {
-    let file = file(address)
-    if let kept = try? Data(contentsOf: file) { return kept }
+    let name = name(address)
+    if let kept = try? Data(contentsOf: KeptPictures.file(name)) { return kept }
     guard address.hasPrefix("/api/"), let parts = URLComponents(string: address) else { throw URLError(.badURL) }
     try await Task.sleep(for: rest)
+    let asked = KeptPictures.cleared
     var request = try StashServer(app: .main).request(String(parts.path.dropFirst()), method: "GET")
     request.url?.append(queryItems: parts.queryItems ?? [])
     let (data, response) = try await StashServer.foreground.data(for: request)
     guard let answer = response as? HTTPURLResponse, answer.statusCode == 200, UIImage(data: data) != nil else { throw URLError(.badServerResponse) }
     guard answer.value(forHTTPHeaderField: "cache-control")?.contains("immutable") == true else { return data }
-    // A full phone still draws what came.
-    try? FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
-    try? data.write(to: file, options: .atomic)
+    KeptPictures.keep(data, as: name, asked: asked)
     return data
   }
 
   // The small one a tile drew, read at once so the viewer grows out of it.
   static func kept(_ key: String) -> UIImage? {
-    UIImage(contentsOfFile: file("\(key)&size=wall").path)
+    UIImage(contentsOfFile: KeptPictures.file(name("\(key)&size=wall")).path)
   }
 
   // A picture for the viewer, decoded away from the screen's own thread.

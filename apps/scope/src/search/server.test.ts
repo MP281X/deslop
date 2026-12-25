@@ -4,11 +4,12 @@ import {assert, it} from '@effect/vitest'
 import {Array, Effect, Layer, Option, Schema, String, Struct, pipe} from 'effect'
 
 import {Reactivity} from 'effect/reactivity'
+import {TestClock} from 'effect/testing'
 
-import {ListRoutesParams, MeasureLatencyParams} from './contract.ts'
+import {ListRoutesParams, MeasureLatencyParams, SearchLogsParams} from './contract.ts'
 import {Search} from './server.ts'
 
-import {TracesRequest} from '#ingestion/contract.ts'
+import {LogsRequest, TracesRequest} from '#ingestion/contract.ts'
 import {Ingestion} from '#ingestion/server.ts'
 import {TraceId} from '#telemetry/contract.ts'
 import type {Release} from '#telemetry/contract.ts'
@@ -173,6 +174,29 @@ it.layer(layer)(test =>
 			}
 			assert.deepStrictEqual(yield* runsOf('current'), [{failedTraces: Option.some(1), runs: 1}])
 			assert.deepStrictEqual(yield* runsOf('previous'), [{failedTraces: Option.none(), runs: 2}])
+		})
+	)
+)
+
+it.layer(layer)(test =>
+	test.effect(
+		'finds the logs of a trace however long ago it ran, and others only in the time asked for',
+		Effect.fnUntraced(function* () {
+			const search = yield* Search
+			const id = '00000000000000000000000000000007'
+			const resource = {attributes: [{key: 'service.name', value: {stringValue: 'trips'}}]}
+			const line = {body: {stringValue: 'late'}, severityNumber: 9, timeUnixNano: '0', traceId: id}
+			yield* (yield* Ingestion).ingestLogs(
+				yield* Schema.decodeEffect(LogsRequest)({resourceLogs: [{resource, scopeLogs: [{logRecords: [line]}]}]})
+			)
+			yield* TestClock.adjust('2 hours')
+			function found(args: typeof SearchLogsParams.Encoded) {
+				return Schema.decodeEffect(SearchLogsParams)(args).pipe(
+					Effect.flatMap(search.searchLogs),
+					Effect.map(answer => answer.logs.length)
+				)
+			}
+			assert.deepStrictEqual([yield* found({trace: id}), yield* found({text: 'late'})], [1, 0])
 		})
 	)
 )

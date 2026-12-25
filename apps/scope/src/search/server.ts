@@ -88,10 +88,13 @@ export class Search extends Context.Service<Search>()('@deslop/scope/search/serv
 			execute: query => sql`
 					SELECT ${telemetry.fragments.logColumns} ${telemetry.fragments.logFrom}
 					WHERE ${sql.and([
-						sql`logs.time >= ${query.cutoff}`,
+						// A trace is asked for whole, whenever it ran.
+						Option.match(Option.fromNullOr(query.traceId), {
+							onNone: () => sql`logs.time >= ${query.cutoff}`,
+							onSome: traceId => sql`traces.traceId = unhex(${traceId})`
+						}),
 						...Array.getSomes([
 							Option.map(Option.fromNullOr(query.services), services => sql`resources.service IN ${sql.in(services)}`),
-							Option.map(Option.fromNullOr(query.traceId), traceId => sql`traces.traceId = unhex(${traceId})`),
 							Option.map(
 								Option.fromNullOr(query.text),
 								text => sql`logs.id IN (SELECT rowid FROM log_search WHERE log_search MATCH ${phrase(text)})`

@@ -81,8 +81,8 @@ export class AppStop extends Schema.Class<AppStop, {readonly brand: unique symbo
 
 // The starts recorded in the last hour of every app Deploy owns, and how its runs ended, the newest first, read together so the list marks each at first glance. An app with neither is absent.
 export type AppStarts = readonly {
+	readonly app: string
 	readonly at: readonly DateTime.Utc[]
-	readonly id: AppId
 	readonly stops: readonly AppStop[]
 }[]
 

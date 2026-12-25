@@ -68,7 +68,10 @@ it.effect(
 				failure.reason,
 				Option.map(failure.at, DateTime.formatIso)
 			]),
-			[['Exited with code 137 (SIGKILL)', Option.some('2026-12-15T10:00:00.000Z')]]
+			[
+				['Exited with code 1', Option.none()],
+				['Exited with code 137 (SIGKILL)', Option.some('2026-12-15T10:00:00.000Z')]
+			]
 		)
 	})
 )

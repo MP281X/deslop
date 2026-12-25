@@ -101,10 +101,10 @@ export function httpStatusLabel(code: string) {
 	return Predicate.isUndefined(reason) ? `HTTP ${code}` : `HTTP ${code} · ${reason}`
 }
 
-// Whether an attribute's key says it holds a credential, what an address carries or who a visitor is. How many tokens a model used is none of them.
+// Whether an attribute's key says it holds a credential, what an address carries or who a visitor is. How many tokens a model used or may use is none of them.
 export function isPrivateAttribute(key: string) {
 	return (
-		Option.isNone(String.match(key, /^gen_ai\.usage\.\w+_tokens$/u)) &&
+		Option.isNone(String.match(key, /^(?:gen_ai\.(?:usage|request)\.[\w.]+_tokens|(?:input|output|max)Tokens)$/u)) &&
 		Option.isSome(
 			String.match(
 				key,

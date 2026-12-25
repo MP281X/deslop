@@ -1,6 +1,6 @@
 import {DateTime, Effect, Layer, Option, Predicate, Ref, Schema} from 'effect'
 
-import {FetchHttpClient, Headers, HttpClientRequest} from 'effect/http'
+import {Cookies, FetchHttpClient, Headers, HttpClientRequest} from 'effect/http'
 import {Atom} from 'effect/reactivity'
 import {Socket} from 'effect/socket'
 
@@ -11,8 +11,13 @@ import {layerSocketProtocol} from '#client/protocol.ts'
 import {endSession, unconfirmed} from '#client/sign-out.ts'
 import {SnapshotEntry, SnapshotError} from '#client/snapshot.ts'
 import type {SnapshotHostOptions} from '#client/snapshot.ts'
-import {signInUrl} from '#shared/auth.ts'
+import {AuthError, SIGNED_IN_COOKIE, SIGNED_OUT_COOKIE, isSignedIn, signInUrl, signedCookie} from '#shared/auth.ts'
 import {RPC_PATH, SIGN_OUT_PATH} from '#shared/schema.ts'
+
+// Read each time: another app's page, a server's answer or the browser itself may have changed it.
+const signedIn = Effect.sync(() => isSignedIn(Cookies.parseHeader(document.cookie)))
+
+const signInFirst = AuthError.make({message: 'Sign in first', reason: 'SignIn'})
 
 // Without an issuer the account is the developer, who cannot sign out.
 const readPageAccount = readAccount('', Headers.empty)
@@ -37,6 +42,24 @@ export function addPageTelemetry(applicationName: string) {
 	Atom.runtime.addGlobalLayer(Layer.provide(layerWebTelemetry(applicationName), FetchHttpClient.layer))
 }
 
+// Told to every app of this browser at once, the closed ones and those out of reach included. Safari forgets after a week what a page wrote, so the sign-in goes as well.
+const signOutHere = Effect.ignore(
+	Effect.try({
+		catch: cause => SnapshotError.make({cause}),
+		try: () => {
+			const options = signedCookie(location.origin)
+			for (const cookie of [
+				Cookies.makeCookieUnsafe(SIGNED_OUT_COOKIE, '1', options),
+				Cookies.makeCookieUnsafe(SIGNED_IN_COOKIE, '', {...options, maxAge: 0})
+			]) {
+				// oxlint-disable-next-line unicorn/no-document-cookie -- written before the page can be left, which the Cookie Store's promise is not.
+				document.cookie = Cookies.serializeCookie(cookie)
+			}
+		}
+	}),
+	{log: 'Warn', message: 'The other apps could not be told of the sign-out'}
+)
+
 // What this browser keeps for an app: its copy, and the mark of a sign-out Gateway did not confirm.
 type PageEntry = typeof PageEntry.Type
 const PageEntry = Schema.Literals([...SnapshotEntry.literals, 'held'])
@@ -60,6 +83,19 @@ export const pageSession = Effect.fnUntraced(function* (name: string) {
 			Effect.try({catch: cause => SnapshotError.make({cause}), try: () => localStorage.setItem(key(entry), text)})
 	}
 	const unsaved = yield* Ref.make(false)
+	// Whether this page shows what a sign-in opened: out of reach later, the browser still knows when that is over.
+	const opened = yield* Ref.make(yield* signedIn)
+	const read = readPageAccount.pipe(
+		Effect.tap(account => Ref.set(opened, account.signOut)),
+		Effect.catchIf(
+			error => error.reason === 'Unavailable',
+			error =>
+				Ref.get(opened).pipe(
+					Effect.zipWith(signedIn, (was, is) => was && !is),
+					Effect.flatMap(over => Effect.fail(over ? signInFirst : error))
+				)
+		)
+	)
 	const mark = storage.read('held')
 	const forget = Effect.ignore(storage.remove('held'), {log: 'Warn', message: 'The sign-out mark could not be removed'})
 	if (Option.exists(yield* mark, id => location.hash === `#${id}`)) {
@@ -70,6 +106,7 @@ export const pageSession = Effect.fnUntraced(function* (name: string) {
 	return {
 		end: Effect.gen(function* () {
 			const id = `${DateTime.toEpochMillis(yield* DateTime.now)}`
+			yield* signOutHere
 			yield* storage.write('held', id).pipe(
 				Effect.tapError(cause => Effect.logWarning('The sign-out mark could not be saved', cause)),
 				Effect.catch(() => Ref.set(unsaved, true))
@@ -88,13 +125,8 @@ export const pageSession = Effect.fnUntraced(function* (name: string) {
 			location.assign(signInUrl(Option.getOrElse(next, () => location.href)))
 		}),
 		protocol: layerProtocolAfter(Effect.flatMap(held, is => (is ? Effect.never : Effect.void))),
-		read: Effect.flatMap(held, is => (is ? unconfirmed : readPageAccount)),
-		snapshot: {
-			app: name,
-			hasSession: Effect.succeed(true),
-			origin: location.origin,
-			storage
-		} satisfies SnapshotHostOptions
+		read: Effect.flatMap(held, is => (is ? unconfirmed : read)),
+		snapshot: {app: name, hasSession: signedIn, origin: location.origin, storage} satisfies SnapshotHostOptions
 	}
 })
 

@@ -5,7 +5,7 @@ import {Array, DateTime, Duration, HashMap, Option, String, Struct, pipe} from '
 import {causeOf, troublesOf} from './trouble.ts'
 import type {Since} from './trouble.ts'
 
-import {AppId, InventoryItem, ItemId, UnitId} from '#inventory/contract.ts'
+import {InventoryItem, ItemId, UnitId} from '#inventory/contract.ts'
 import {STOPPED_CLEAN} from '#inventory/shared.ts'
 import {AppStop} from '#metrics/contract.ts'
 import type {AppStarts} from '#metrics/contract.ts'
@@ -36,8 +36,8 @@ function service(name: string, state: string, started = ago(0.1)) {
 function runs(reason: string, ...ended: readonly (readonly [ago: number, ran: number])[]) {
 	return [
 		{
+			app: 'trips',
 			at: Array.map(Array.reverse(ended), run => ago(run[0] - 0.05)),
-			id: AppId.make('service:user:deslop-trips.service'),
 			stops: Array.map(ended, run =>
 				AppStop.make({at: ago(run[0]), memory: Option.none(), ran: Option.some(Duration.minutes(run[1])), reason})
 			)

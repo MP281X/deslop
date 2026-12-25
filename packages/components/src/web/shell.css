@@ -78,7 +78,7 @@
 	flex-wrap: wrap;
 	align-content: start;
 	gap: 0 8px;
-	min-width: 20px;
+	min-width: 32px;
 	height: var(--touch);
 	padding: 0 8px;
 	overflow: clip;
@@ -319,7 +319,14 @@
 	/* The opened page takes the place of the app's name, and the icon alone, as wide as a thumb needs, leads back. */
 	.ui-home {
 		margin-inline-start: -4px;
-		padding-inline: 12px;
+		padding-inline: 12px 4px;
+	}
+	.ui-home[href] {
+		padding-inline-end: 0;
+	}
+	.ui-crumb {
+		gap: 4px;
+		padding-inline-end: 4px;
 	}
 	.ui-home[href] > :last-child {
 		display: none;
@@ -332,7 +339,7 @@
 	.ui-shell > .ui-bar {
 		grid-template-columns: minmax(72px, 1fr) minmax(0, max-content);
 	}
-	.ui-shell > .ui-bar:has(.ui-bar-filters) {
+	.ui-shell > .ui-bar:has(.ui-bar-filters > *):not(:has(.ui-search:focus-within)) {
 		grid-template-columns: minmax(136px, 1fr) minmax(0, max-content);
 	}
 	/* A failed refresh keeps its warning, which opens its words. */

@@ -11,6 +11,9 @@ public class DeslopComponentsModule: Module {
 
   public func definition() -> ModuleDefinition {
     Name("DeslopComponents")
+    AsyncFunction("clearKeptPictures") {
+      try KeptPictures.clear()
+    }.runOnQueue(Snapshot.queue)
     AsyncFunction("prepareOfflineFiles") { (folder: String) throws in
       try Snapshot.prepare(folder)
     }.runOnQueue(Snapshot.queue)
