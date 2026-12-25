@@ -2,7 +2,8 @@ import {deep} from './deep.ts'
 import {eclipse} from './eclipse.ts'
 import type {Look} from './look.ts'
 import {painted} from './painted.ts'
+import {plumage} from './plumage.ts'
 import {quilt} from './quilt.ts'
 
 // One at a time, the first is today's.
-export const LOOKS: readonly [Look, ...Look[]] = [painted, eclipse, quilt, deep]
+export const LOOKS: readonly [Look, ...Look[]] = [painted, eclipse, quilt, deep, plumage]
