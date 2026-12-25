@@ -3,6 +3,7 @@ import {
 	Clock,
 	Context,
 	DateTime,
+	Deferred,
 	Duration,
 	Effect,
 	Exit,
@@ -181,10 +182,12 @@ export class Metrics extends Context.Service<Metrics>()('@deslop/deploy/metrics/
 			turn => Effect.andThen(Effect.sleep(Duration.seconds(10)), flush({everything: turn === 6})),
 			{concurrency: 1, discard: true}
 		).pipe(Effect.forever, Effect.forkScoped)
+		// Done once df answered or failed for the first time.
+		const asked = yield* Deferred.make<void>()
 		yield* everySoOften(
 			'Metrics.refreshStorage',
 			{every: '30 seconds', failed: 'The disk sizes were not read'},
-			Effect.as(sampler.refreshStorage, false)
+			pipe(sampler.refreshStorage, Effect.ensuring(Deferred.succeed(asked, undefined)), Effect.as(false))
 		)
 		// Expired points go every minute.
 		yield* everySoOften(
@@ -237,11 +240,9 @@ export class Metrics extends Context.Service<Metrics>()('@deslop/deploy/metrics/
 						DateTime.isGreaterThan(sample.time, DateTime.subtract(now, {seconds: 15}))
 				)
 			}),
-			// The disks as last read, and how full they were over the last day. Right after a start it reads them itself: no disks would look like no pressure, and withdraw an alert that stands.
+			// The disks as last read, and how full they were over the last day. Right after a start it waits for that first read: no disks would look like no pressure, and withdraw an alert that stands.
 			storage: Effect.gen(function* () {
-				if (Array.isReadonlyArrayEmpty(yield* Ref.get(sampler.storage))) {
-					yield* Effect.ignore(sampler.refreshStorage, {log: 'Warn', message: 'The disk sizes were not read'})
-				}
+				yield* Deferred.await(asked)
 				const after = DateTime.subtract(yield* DateTime.now, {days: 1})
 				const day = yield* asHistoryError(store.listStorage({after, step: SERIES[1440]}))
 				return {day, disks: yield* Ref.get(sampler.storage)}

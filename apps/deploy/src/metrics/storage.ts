@@ -72,10 +72,10 @@ export function makeStore(sql: SqlClient.SqlClient) {
 	})
 	// How full the disks were, without the apps beside it.
 	const listStorage = SqlSchema.findAll({
-		Request: Schema.Struct({after: Sample.fields.since, step: Sample.fields.step}),
+		Request: Schema.Struct({after: Sample.fields.time, step: Sample.fields.step}),
 		Result: Schema.Struct(Struct.pick(MachineSample.fields, ['storageUsed', 'time'])),
 		execute: query =>
-			sql`SELECT storageUsed, time FROM ${sql(MachineSample.table)} WHERE step = ${query.step} AND since > ${query.after} ORDER BY since`
+			sql`SELECT storageUsed, time FROM ${sql(MachineSample.table)} WHERE step = ${query.step} AND time >= ${query.after} ORDER BY since`
 	})
 	// Each series keeps its range, and a bucket goes once all of it has aged out.
 	return {
