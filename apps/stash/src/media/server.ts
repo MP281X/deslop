@@ -14,8 +14,6 @@ import {
 	Option,
 	Order,
 	Path,
-	Random,
-	Redacted,
 	Schema,
 	Semaphore,
 	String,
@@ -31,11 +29,10 @@ import {dataDirectory} from '@deslop/runtime/server/store'
 
 import {mediaCommand} from './command.ts'
 import {MediaError, MediaMetadata, Probe, Still} from './contract.ts'
-import {LOCAL_ONLY, isBlocked, withoutProxy, ytDlpRun} from './media-text.ts'
+import {isBlocked, withoutProxy, ytDlpRun} from './media-text.ts'
 import {sourceProxy} from './proxy.ts'
 
-import {publicUrl, sticky} from '#notes/content.ts'
-import {NotesError} from '#notes/contract.ts'
+import {exitOf, publicUrl, webUrl} from '#notes/content.ts'
 import type {Image} from '#notes/contract.ts'
 import {sourceOf} from '#notes/shared.ts'
 import {plateOf} from '#sources/icons.ts'
@@ -65,6 +62,20 @@ export class Media extends Context.Service<Media>()('@deslop/stash/media/server/
 		yield* fs.makeDirectory(scratch, {mode: 0o700, recursive: true})
 
 		const run = mediaCommand(fs, path, locate, scratch)
+		// What ffmpeg or ffprobe wrote of a file already here. It opens only files, so a crafted container or playlist cannot make it fetch.
+		const local = Effect.fnUntraced(function* (
+			tool: string,
+			work: string,
+			args: readonly string[],
+			output: ByteSize.ByteSize = ByteSize.mebibytes(4)
+		) {
+			const result = yield* run(tool, ['-v', 'error', '-protocol_whitelist', 'file', ...args], {
+				output,
+				stdin: Option.none()
+			})
+			if (result.exitCode === 0) return result.stdout
+			return yield* MediaError.make({message: `${tool} cannot ${work}: ${result.stderr}`})
+		})
 		// Each call works in its own folder.
 		const workspace = fs.makeTempDirectoryScoped({directory: scratch})
 		const ytDlpArgs = [
@@ -80,10 +91,7 @@ export class Media extends Context.Service<Media>()('@deslop/stash/media/server/
 
 		// yt-dlp fetches only a link the page reader would read itself; where it connects after that is up to it and the proxy.
 		const publicLink = Effect.fnUntraced(function* (link: string) {
-			return yield* Effect.try({
-				catch: cause => NotesError.make({cause: Option.some(cause), message: 'The media link is invalid.'}),
-				try: () => new URL(link)
-			}).pipe(
+			return yield* webUrl(link).pipe(
 				Effect.flatMap(publicUrl),
 				Effect.provideService(Dns.Dns, dns),
 				Effect.mapError(cause =>
@@ -101,8 +109,7 @@ export class Media extends Context.Service<Media>()('@deslop/stash/media/server/
 			const target = yield* publicLink(link)
 			return yield* Effect.repeat(
 				Effect.gen(function* () {
-					const session = `${yield* Random.nextIntBetween(10_000_000, 99_999_999)}`
-					const proxy = pipe(exit, Option.map(sticky(session)), Option.map(Redacted.value))
+					const proxy = yield* Effect.transposeOption(Option.map(exit, exitOf))
 					const command = ytDlpRun([...ytDlpArgs, ...args, target.url.href], proxy)
 					const result = yield* run('yt-dlp', command.args, {output: limit, stdin: command.stdin})
 					return {
@@ -132,15 +139,14 @@ export class Media extends Context.Service<Media>()('@deslop/stash/media/server/
 		}
 
 		const probe = Effect.fnUntraced(function* (file: string) {
-			const result = yield* run(
-				'ffprobe',
-				['-v', 'error', ...LOCAL_ONLY, '-show_entries', 'format=duration:stream=codec_type', '-of', 'json', file],
-				{output: ByteSize.mebibytes(4), stdin: Option.none()}
-			)
-			if (result.exitCode !== 0) {
-				return yield* MediaError.make({message: `ffprobe cannot inspect the media: ${result.stderr}`})
-			}
-			return yield* Schema.decodeEffect(Schema.fromJsonString(Probe))(new TextDecoder().decode(result.stdout))
+			const found = yield* local('ffprobe', 'inspect the media', [
+				'-show_entries',
+				'format=duration:stream=codec_type',
+				'-of',
+				'json',
+				file
+			])
+			return yield* Schema.decodeEffect(Schema.fromJsonString(Probe))(new TextDecoder().decode(found))
 		})
 
 		const lengthOf = Effect.fnUntraced(function* (file: string) {
@@ -155,28 +161,18 @@ export class Media extends Context.Service<Media>()('@deslop/stash/media/server/
 			// A still every 15 seconds, 12 to 48 of them, so a short clip shows its captions and a long talk its slides.
 			const count = Number.clamp(Math.ceil(seconds / 15), {maximum: 48, minimum: 12})
 			const decode = Effect.fnUntraced(function* (frames: readonly string[]) {
-				const sampled = yield* run(
-					'ffmpeg',
-					[
-						'-v',
-						'error',
-						...LOCAL_ONLY,
-						...frames,
-						'-i',
-						video,
-						'-vf',
-						`fps=${count}/${seconds},scale='min(1024,iw)':-2`,
-						'-frames:v',
-						`${count}`,
-						'-q:v',
-						'5',
-						path.join(work, 'frame-%02d.jpg')
-					],
-					{output: ByteSize.mebibytes(4), stdin: Option.none()}
-				)
-				if (sampled.exitCode !== 0) {
-					return yield* MediaError.make({message: `ffmpeg cannot sample the video: ${sampled.stderr}`})
-				}
+				yield* local('ffmpeg', 'sample the video', [
+					...frames,
+					'-i',
+					video,
+					'-vf',
+					`fps=${count}/${seconds},scale='min(1024,iw)':-2`,
+					'-frames:v',
+					`${count}`,
+					'-q:v',
+					'5',
+					path.join(work, 'frame-%02d.jpg')
+				])
 				return Array.filter(yield* fs.readDirectory(work), String.startsWith('frame-'))
 			})
 			// Past 12 stills they stand 15 seconds or more apart, and most videos have whole frames more often than that: decoding those alone takes a quarter of the time. A video with too few is decoded in full.
@@ -210,32 +206,21 @@ export class Media extends Context.Service<Media>()('@deslop/stash/media/server/
 			function* (picture: Image, graph: string) {
 				const input = path.join(yield* workspace, 'picture')
 				yield* fs.writeFile(input, picture.bytes)
-				const result = yield* run(
-					'ffmpeg',
-					[
-						'-v',
-						'error',
-						...LOCAL_ONLY,
-						// Over any iPhone's photo, and little enough to decode a few at once.
-						'-max_pixels',
-						`${8192 * 8192}`,
-						'-i',
-						input,
-						'-vf',
-						graph,
-						'-frames:v',
-						'1',
-						'-f',
-						'image2pipe',
-						...SMALL,
-						'pipe:1'
-					],
-					{output: ByteSize.mebibytes(4), stdin: Option.none()}
-				)
-				if (result.exitCode !== 0) {
-					return yield* MediaError.make({message: `ffmpeg cannot shrink the picture: ${result.stderr}`})
-				}
-				return result.stdout
+				return yield* local('ffmpeg', 'shrink the picture', [
+					// Over any iPhone's photo, and little enough to decode a few at once.
+					'-max_pixels',
+					`${8192 * 8192}`,
+					'-i',
+					input,
+					'-vf',
+					graph,
+					'-frames:v',
+					'1',
+					'-f',
+					'image2pipe',
+					...SMALL,
+					'pipe:1'
+				])
 			},
 			Effect.scoped,
 			Effect.timeoutOrElse({
@@ -293,13 +278,11 @@ export class Media extends Context.Service<Media>()('@deslop/stash/media/server/
 					const work = yield* workspace
 					const input = path.join(work, 'icon')
 					yield* fs.writeFile(input, found.bytes)
-					const draw = Effect.fnUntraced(function* (graph: string, output: readonly string[]) {
-						const result = yield* run(
+					function draw(graph: string, output: readonly string[]) {
+						return local(
 							'ffmpeg',
+							'draw the icon',
 							[
-								'-v',
-								'error',
-								...LOCAL_ONLY,
 								'-max_pixels',
 								`${2048 * 2048}`,
 								'-f',
@@ -313,13 +296,9 @@ export class Media extends Context.Service<Media>()('@deslop/stash/media/server/
 								...output,
 								'pipe:1'
 							],
-							{output: ByteSize.kibibytes(256), stdin: Option.none()}
+							ByteSize.kibibytes(256)
 						)
-						if (result.exitCode !== 0) {
-							return yield* MediaError.make({message: `ffmpeg cannot draw the icon: ${result.stderr}`})
-						}
-						return result.stdout
-					})
+					}
 					const plate = plateOf(yield* draw(iconDrawing(ICON_SIDE), ['-f', 'rawvideo', '-pix_fmt', 'rgba']))
 					return yield* draw(
 						Option.match(plate, {
@@ -391,8 +370,8 @@ export class Media extends Context.Service<Media>()('@deslop/stash/media/server/
 			),
 			// What the transcripts reuse: the tools the media work runs with.
 			lengthOf,
+			local,
 			probe,
-			run,
 			// A picture small enough to send inside a page that loads nothing itself: 72 × 72 for a 36 × 36 mark on a dense screen, cropped near its top, where a post's face or headline sits.
 			thumbnail: Effect.fn('Media.thumbnail')(
 				(picture: Image) =>

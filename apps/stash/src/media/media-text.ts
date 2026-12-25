@@ -237,6 +237,3 @@ export function captionTranscript(input: {authored: boolean; vtt: string}) {
 		Array.join('')
 	)
 }
-
-// A local input opens only files, so a crafted container or playlist cannot make ffmpeg or ffprobe fetch.
-export const LOCAL_ONLY = ['-protocol_whitelist', 'file']

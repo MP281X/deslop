@@ -1,6 +1,6 @@
 import {Array, Function, Option, pipe} from 'effect'
 
-import {failureAlert} from '@deslop/components/components'
+import {failureAlert, DELETE} from '@deslop/components/components'
 import {noneYetOf} from '@deslop/components/format'
 import type {Press} from '@deslop/components/model'
 import {shellProblem} from '@deslop/components/shell'
@@ -17,7 +17,7 @@ import {TroubleFace} from '@deslop/components/web/wall'
 
 import type {StashScreen} from '#app.ts'
 
-import {SAVES, SAVE_WORDS, TILE_SHAPE, wallPicture} from './screen.ts'
+import {SAVES, TILE_SHAPE, wallPicture} from './screen.ts'
 import type {Save} from './screen.ts'
 
 const components = webComponents<never>()
@@ -110,7 +110,7 @@ export function Stash(h: WebHost, screen: StashScreen) {
 										.run(
 											LightboxButton(h, {
 												disabled: !screen.canWrite || screen.isWaiting(save.id),
-												label: SAVE_WORDS.retry,
+												label: 'Try again',
 												symbol: 'arrow.clockwise'
 											}),
 											'click',
@@ -121,19 +121,14 @@ export function Stash(h: WebHost, screen: StashScreen) {
 							),
 							...Option.toArray(
 								Option.map(save.link, href =>
-									LightboxLink(h, {href, label: SAVE_WORDS.open, symbol: 'arrow.up.right'}).key('open')
+									LightboxLink(h, {href, label: 'Open post', symbol: 'arrow.up.right'}).key('open')
 								)
 							),
 							...Option.toArray(
 								Option.map(save.deletes, action =>
 									screen
 										.ask(
-											IconButton(h, {
-												danger: true,
-												disabled: !screen.canWrite,
-												label: SAVE_WORDS.delete,
-												symbol: 'trash'
-											}),
+											IconButton(h, {danger: true, disabled: !screen.canWrite, label: DELETE.label, symbol: 'trash'}),
 											'click',
 											action
 										)

@@ -7,16 +7,12 @@ import {SqlSchema} from 'effect/sql'
 
 import {answered} from '@deslop/runtime/shared/spans'
 
-import {Image, ImageType, NoteId, NotePicture, NotesError} from './contract.ts'
+import {Folder, Image, ImageType, NoteId, NotePicture, NotesError} from './contract.ts'
 import type {Note} from './contract.ts'
 
 import type {MediaError} from '#media/contract.ts'
 
-// Old documents own their note id's directory. New ones own a fresh directory per read.
-export type Folder = typeof Folder.Type
-export const Folder = Schema.String.check(Schema.isPattern(/^(?:[a-fA-F0-9-]+|\.read-[a-zA-Z0-9]+)$/u))
 export class Stored extends Schema.Class<Stored, {readonly brand: unique symbol}>('stash/Stored')({
-	fingerprint: Schema.OptionFromNullOr(Schema.String),
 	folder: Folder,
 	type: ImageType
 }) {}
@@ -31,24 +27,16 @@ export function pictureRows(sql: SqlClient.SqlClient) {
 	const picture = SqlSchema.findOneOption({
 		Request: Schema.Struct({noteId: NoteId, position: Schema.Int}),
 		Result: Stored,
-		execute: key => sql`SELECT coalesce(folder, noteId) AS folder, fingerprint, type FROM note_pictures
+		execute: key => sql`SELECT coalesce(folder, noteId) AS folder, type FROM note_pictures
 			WHERE noteId = ${key.noteId} AND position = ${key.position}`
 	})
-	// Every picture of a note, each by its place in the document.
-	const pictures = SqlSchema.findAll({
-		Request: NoteId,
-		Result: Schema.Struct({...Stored.fields, position: Schema.Int}),
-		execute: noteId => sql`SELECT coalesce(folder, noteId) AS folder, fingerprint, type, position FROM note_pictures
-			WHERE noteId = ${noteId}`
-	})
 	const insert = SqlSchema.void({
-		Request: Schema.NonEmptyArray(Schema.Struct({...Stored.fields, noteId: NoteId, position: Schema.Int})),
+		Request: Schema.NonEmptyArray(NotePicture.insert),
 		execute: rows => sql`INSERT INTO ${sql(NotePicture.table)} ${sql.insert(rows)}`
 	})
 
 	return {
 		picture,
-		pictures,
 		replace: Effect.fnUntraced(function* (
 			note: {readonly id: NoteId; readonly source: Note['source']},
 			input: Option.Option<Staged>
@@ -64,7 +52,7 @@ export function pictureRows(sql: SqlClient.SqlClient) {
 				yield* insert(
 					Array.map(staged.types, (type, position) => ({
 						fingerprint: position === 0 ? next : Option.none(),
-						folder: staged.folder,
+						folder: Option.some(staged.folder),
 						noteId: note.id,
 						position,
 						type

@@ -22,7 +22,6 @@ import {RpcClientError} from 'effect/rpc'
 import {UiSchema} from 'effect/ui'
 import type {Component} from 'effect/ui'
 
-import {DELETE} from '@deslop/components/components'
 import {STATUS, agoOf} from '@deslop/components/format'
 import {HOURS, Hour, Tile, TileId} from '@deslop/components/wall'
 import {isDeniedCause} from '@deslop/runtime/client/live-stream'
@@ -399,6 +398,3 @@ export function wallPicture(key: string) {
 // What the page holds, and a tile's width over its height.
 export const SAVES = {label: 'Saves', symbol: 'photo'} as const
 export const TILE_SHAPE = 0.91
-
-// What the viewer offers under a save, in the words of every surface.
-export const SAVE_WORDS = {delete: DELETE.label, open: 'Open post', retry: 'Try again'} as const

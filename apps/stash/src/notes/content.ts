@@ -1,4 +1,4 @@
-import {Array, Effect, Option, Redacted, Result, String, pipe} from 'effect'
+import {Array, Effect, Option, Random, Redacted, Result, String, pipe} from 'effect'
 
 import {Dns, NetAddress} from 'effect/net'
 
@@ -68,9 +68,11 @@ export function fitPictures(images: readonly Picture[]) {
 	)
 }
 
-export function sticky(session: string) {
-	return (proxy: Redacted.Redacted) =>
-		proxy.pipe(Redacted.value, String.replaceAll('{session}', session), Redacted.make)
+// The proxy's address with a session of its own, which keeps one exit address.
+export function exitOf(proxy: Redacted.Redacted) {
+	return Effect.map(Random.nextIntBetween(10_000_000, 99_999_999), session =>
+		String.replaceAll(Redacted.value(proxy), '{session}', `${session}`)
+	)
 }
 
 const Checked = Symbol('@deslop/stash/notes/content/PublicUrl')
@@ -80,11 +82,7 @@ export type PublicUrl = {readonly address: NetAddress.IpAddress; readonly url: U
 
 // A source is read only from a public link; the media tools fetch only links that pass it too.
 export const publicUrl = Effect.fn('Content.publicUrl')(function* (url: URL) {
-	if (!isWebHost(url)) {
-		return yield* answered(
-			NotesError.make({message: 'Only public web links can be read.', reason: Option.some('Invalid')})
-		)
-	}
+	yield* webUrl(url.href)
 	const addresses = yield* Effect.mapError((yield* Dns.Dns).lookup(url.hostname, {family: 'IPv4'}), cause =>
 		NotesError.make({cause: Option.some(cause), message: 'The link host could not be found.'})
 	)

@@ -136,13 +136,12 @@ export class Transcripts extends Context.Service<Transcripts>()('@deslop/stash/t
 			return path.join(
 				work,
 				yield* pipe(
+					yield* fs.readDirectory(work),
 					Array.findFirst(
-						yield* fs.readDirectory(work),
 						file =>
 							String.startsWith(file, 'audio.') && !String.endsWith(file, '.part') && !String.endsWith(file, '.ytdl')
 					),
-					Effect.fromOption,
-					Effect.mapError(cause => MediaError.make({cause: Option.some(cause), message: 'yt-dlp downloaded no audio'}))
+					Effect.fromOption(() => MediaError.make({message: 'yt-dlp downloaded no audio'}))
 				)
 			)
 		})

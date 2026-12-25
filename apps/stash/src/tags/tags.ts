@@ -1,4 +1,4 @@
-import {Array, HashSet, Option, Record, Schema, String, Struct, Tuple, pipe} from 'effect'
+import {Array, HashSet, Option, Record, Schema, String, Struct, pipe} from 'effect'
 
 import {NamedTag, Organization, Rule} from '#notes/contract.ts'
 import type {NoteId, TagName} from '#notes/contract.ts'
@@ -56,17 +56,16 @@ export function reconcileOrganization(organization: Organization, inUse: readonl
 		Array.filter(tag => String.isNonEmpty(tagKey(tag))),
 		Array.groupBy(tag => tagKey(tag))
 	)
-	// Read from the last, so the first definition of a tag is the one kept.
-	const definitions = Record.fromEntries(
-		Array.reverse(Array.map(organization.definitions, item => Tuple.make(spelled(byKey, item.tag), Option.some(item))))
-	)
-	return {
-		organization: Struct.omit(organization, ['definitions', 'tags']),
-		tags: Array.map(Array.dedupe(Array.map(organization.tags, tag => spelled(byKey, tag))), name => {
-			const found = Option.flatten(Record.get(definitions, name))
-			return NamedTag.make({definition: Option.map(found, Struct.get('definition')), name})
+	return Array.map(Array.dedupe(Array.map(organization.tags, tag => spelled(byKey, tag))), name =>
+		NamedTag.make({
+			definition: pipe(
+				organization.definitions,
+				Array.findFirst(item => spelled(byKey, item.tag) === name),
+				Option.map(Struct.get('definition'))
+			),
+			name
 		})
-	}
+	)
 }
 
 // The rules a page answer gave, each citing only the notes the page knows, in their order; a rule left citing none is dropped.

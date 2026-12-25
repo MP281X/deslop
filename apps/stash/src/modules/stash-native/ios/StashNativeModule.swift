@@ -114,7 +114,7 @@ private actor PendingShares {
         continue
       }
       let recorded = try? JSONDecoder().decode(ShareAnswer.self, from: Data(contentsOf: ShareAnswer.file(for: body)))
-      let answer: ShareAnswer
+      let answer: ShareAnswer?
       if let recorded, recorded.accepted || recorded.final {
         answer = recorded
       } else {
@@ -123,19 +123,12 @@ private actor PendingShares {
           refused.append(Self.waiting(body, sending: true))
           continue
         }
-        do {
-          answer = try await Self.send(body, route: route, store: store)
-        } catch {
-          refused.append(Self.waiting(body))
-          continue
-        }
+        answer = try? await Self.send(body, route: route, store: store)
       }
-      if answer.accepted {
+      if answer?.accepted == true {
         Self.remove(body)
-      } else if answer.final {
-        refused.append(Self.waiting(body, refusal: answer.refusal))
       } else {
-        refused.append(Self.waiting(body))
+        refused.append(Self.waiting(body, refusal: answer.flatMap { $0.final ? $0.refusal : nil }))
       }
     }
     // One the person deleted while another was being sent is not listed again.

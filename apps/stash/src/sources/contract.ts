@@ -21,8 +21,7 @@ export class FxArticle extends Schema.Class<FxArticle, {readonly brand: unique s
 					data: Schema.Struct({
 						markdown: Schema.OptionFromOptionalKey(Schema.String),
 						url: Schema.OptionFromOptionalKey(Schema.String)
-					}),
-					type: Schema.String
+					})
 				})
 			})
 		)
