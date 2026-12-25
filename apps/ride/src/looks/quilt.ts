@@ -94,8 +94,6 @@ vec4 pic(vec2 u) {
 		c = mix(c, CREAM, prints(t, fract(which * 7.0)) * 0.3);
 		c *= mix(0.45, 1.0, min(1.0, min(sewn, smoothstep(0.0, 0.12, join))));
 		c = mix(c, CREAM, smoothstep(1.1, 1.6, sewn) * step(min(m.x, m.y), 0.075) * step(0.1, join));
-	} else if (b.kind != RIDER) {
-		c *= 1.0 + 0.09 * sin((b.v.y + b.v.x * 0.4) * b.size * 9.0) * (1.0 - smoothstep(0.3, 1.2, fwidth(b.v.y * b.size) * 9.0));
 	}
 	float k = dot(b.n, SUN) + (felt.r - 0.5) * 0.3;
 	vec3 q = mix(dim(c) * 0.95, c, smoothstep(-0.4, 0.4, k));
