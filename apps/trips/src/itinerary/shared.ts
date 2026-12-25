@@ -1,7 +1,8 @@
 import type {DateTime} from 'effect'
-import {Array, Duration, Number, Option, Schema, Struct, pipe} from 'effect'
+import {Array, Duration, Number, Option, pipe} from 'effect'
 
 import {STATUS, clockIn, spanOf} from '@deslop/components/format'
+import type {Tone} from '@deslop/components/tokens'
 
 import {MODE_GLYPHS} from '#day/shared.ts'
 import {
@@ -25,9 +26,7 @@ import {
 	destinationOf,
 	departureOf,
 	gateAt,
-	lastKnownGate,
 	mapsLink,
-	moved,
 	postOf,
 	reported,
 	titleOf
@@ -69,11 +68,6 @@ export function troubleOf(ride: Ride, now: DateTime.Utc) {
 	)
 }
 
-// A move between two gates or platforms, such as "platform 4 → 7"; one that stays put names its post once, "platform 4".
-export function postMove(label: string, from: string, to: string) {
-	return from === to ? `${label} ${to}` : `${label} ${from} → ${to}`
-}
-
 export const ON_TIME = 'On time'
 
 // How late a leg runs, in the words every surface uses: `12 min late`, or `On time` while its report says so.
@@ -97,21 +91,12 @@ function lateOf(step: Step, now: DateTime.Utc) {
 
 export type UpdateOptions = {readonly current?: boolean}
 
-// What a change between two legs asks of the traveller: enough time, a tight one, or one that no longer works.
-export type ChangeState = typeof ChangeState.Type
-export const ChangeState = Schema.Literals(['broken', 'fine', 'tight'])
-
-type Change = {readonly state: ChangeState; readonly text: string}
-
+// The change to the next leg, in the colour of whether it still works: none with enough time.
 function changeTo(ride: Ride, next: Ride) {
-	if (cancelledOf(next)) {
-		return {state: 'broken', text: 'Connection cancelled'} satisfies Change
-	}
+	if (cancelledOf(next)) return {text: 'Connection cancelled', tone: Option.some<Tone>('error')}
 	const words = changeWords(ride, next)
-	if (!Option.exists(changeOf(ride, next), change => Duration.isPositive(change.now))) {
-		return {state: 'broken', text: words.label} satisfies Change
-	}
-	return {state: words.tight ? 'tight' : 'fine', text: words.label} satisfies Change
+	const works = Option.exists(changeOf(ride, next), change => Duration.isPositive(change.now))
+	return {text: words.label, tone: Option.liftPredicate<Tone>(works ? 'warning' : 'error', () => words.tight)}
 }
 
 export function legOf(day: Journey, index: number, now: DateTime.Utc, options: UpdateOptions) {
@@ -127,19 +112,12 @@ export function legOf(day: Journey, index: number, now: DateTime.Utc, options: U
 	const gate = pipe(
 		ride.mode === 'bus' || current ? step.gate.current : Option.none<string>(),
 		Option.filter(() => boards),
-		Option.map(value => {
-			const previous = pipe(
-				ride.live,
-				Option.flatMap(Struct.get('previousGate')),
-				Option.filter(old => old !== value)
-			)
-			return {label: postOf(ride), previous, value}
-		})
+		Option.map(value => ({previous: step.gate.previous, value}))
 	)
 	const seen = pipe(
-		lastKnownGate(ride, now, {current}),
+		Option.all({checkedAt: step.gate.checkedAt, value: step.gate.lastKnown}),
 		Option.filter(() => boards && Option.isNone(gate)),
-		Option.map(last => ({at: last.checked, label: postOf(ride), value: last.value}))
+		Option.map(last => ({at: clockIn(last.checkedAt, ride.from.timeZone), value: last.value}))
 	)
 	const late = lateOf(step, now)
 	const overdue = Option.filter(step.gate.checkedAt, () => going && step.gate.stale)
@@ -164,10 +142,10 @@ export function legOf(day: Journey, index: number, now: DateTime.Utc, options: U
 	return {
 		arrives,
 		arrivesAt: arrivalOf(ride),
-		// The booked arrival, struck beside the late one where it moved.
+		// The booked arrival, struck beside a later one.
 		arrivesWas: Option.liftPredicate(
 			clockIn(ride.arrives, ride.to.timeZone),
-			() => !cancelled && step.phase !== 'diverted' && moved(ride.arrives, arrivalOf(ride))
+			() => !cancelled && step.phase !== 'diverted' && landingDelayOf(ride) >= 1
 		),
 		boarding: pipe(
 			ride.boardingAt,
@@ -179,10 +157,7 @@ export function legOf(day: Journey, index: number, now: DateTime.Utc, options: U
 		coach: ride.reservation.coach,
 		departs,
 		departsAt: departureOf(ride),
-		departsWas: Option.liftPredicate(
-			clockIn(ride.departs, ride.from.timeZone),
-			() => !cancelled && moved(ride.departs, departureOf(ride))
-		),
+		departsWas: Option.liftPredicate(clockIn(ride.departs, ride.from.timeZone), () => !cancelled && delayOf(ride) >= 1),
 		failed,
 		from: ride.from.name,
 		fromMapUrl: mapsLink(ride.from),
@@ -197,6 +172,7 @@ export function legOf(day: Journey, index: number, now: DateTime.Utc, options: U
 		past: step.phase === 'landed',
 		// Where it is boarded, as a train's platform or a flight's gate.
 		post: postOf(ride),
+		ride,
 		seat: ride.reservation.seat,
 		// The platform last reported and when, once nobody can say it still holds.
 		seen,

@@ -33,7 +33,7 @@ function timeAt(segment: number) {
 	return (field: string, time: LocalTime, place: Place) =>
 		pipe(
 			DateTime.zoneMakeNamed(place.timeZone),
-			Option.flatMap(() => instantOf(time, Option.some(place.timeZone))),
+			Option.flatMap(() => instantOf(time, place.timeZone)),
 			Effect.fromOption(() => refuse(segment, `The ${field} time could not be read.`))
 		)
 }
@@ -134,8 +134,7 @@ const resolveGround = Effect.fnUntraced(function* (item: ExtractedTrain | Extrac
 			...Struct.pick(item, ['confirmation', 'seat', 'status']),
 			boardingPass: false,
 			// A coach printed without a seat stays a coach, never read as a seat.
-			coach: Predicate.hasProperty(item, 'operator') ? item.coach : Option.none(),
-			seatOnPass: Option.none()
+			coach: Predicate.hasProperty(item, 'operator') ? item.coach : Option.none()
 		})
 	})
 })

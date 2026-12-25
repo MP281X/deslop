@@ -10,7 +10,6 @@ import {
 	Predicate,
 	Record,
 	Redacted,
-	Result,
 	Schema,
 	Stream,
 	String,
@@ -67,13 +66,9 @@ export class Places extends Context.Service<Places>()('@deslop/trips/rides/serve
 				Effect.map(
 					flow(
 						Record.values,
-						Array.filterMap(entry =>
-							Option.match(Schema.decodeUnknownOption(Airport)(entry), {
-								onNone: () => Result.failVoid,
-								onSome: airport => Result.succeed([airport.iata, airport] as const)
-							})
-						),
-						Record.fromEntries
+						Array.map(entry => Schema.decodeUnknownOption(Airport)(entry)),
+						Array.getSomes,
+						Record.fromIterableBy(Struct.get('iata'))
 					)
 				)
 			),

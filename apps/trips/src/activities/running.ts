@@ -16,7 +16,6 @@ export const contentState = Effect.fn('Running.contentState')(function* (channel
 	return {channel, name: ACTIVITY_NAME, props: yield* Schema.encodeEffect(ActivityPropsJson)(props)}
 })
 
-// The day's link: the phone opens the ride the day is at.
 // The Live Activity's tap opens the day at the leg underway or next, with that leg's document open.
 export function dayUrl(bundle: string, id: RideId) {
 	return `${schemeOf(bundle)}:///day/${id}?ticket=open`

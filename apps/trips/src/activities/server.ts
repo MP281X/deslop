@@ -44,7 +44,7 @@ import {RideId} from '#rides/contract.ts'
 import type {Ride, RideList} from '#rides/contract.ts'
 
 // The day an activity shows, and the ride it is at.
-type Showing = {journey: Journey; leg: ActivityLeg; now: DateTime.Utc; props: ActivityProps; ride: Ride; window: Span}
+type Showing = {journey: Journey; leg: ActivityLeg; now: DateTime.Utc; props: ActivityProps; ride: Ride}
 // The change an activity tells as its own alert, and its phone once Apple took it.
 type Riding = Option.Option<{notice: Notice; told: Registered}>
 type RoundState = {activities: readonly Activity[]; starters: readonly Starter[]}
@@ -339,8 +339,7 @@ export class Activities extends Context.Service<Activities>()('@deslop/trips/act
 					leg: window.leg,
 					now,
 					props: projection(journey, current, now),
-					ride: current.ride,
-					window
+					ride: current.ride
 				} satisfies Showing
 				const id = Array.headNonEmpty(journey).id
 				// An activity that cannot cover the window ends, and the window starts afresh.

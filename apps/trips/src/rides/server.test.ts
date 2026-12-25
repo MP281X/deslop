@@ -131,15 +131,7 @@ const ridesLayer = Rides.layer.pipe(
 				if (code === 'SLOW') return yield* Effect.never
 				if (code === 'DOWN') return yield* ImportError.make({message: 'The airport list could not be read.'})
 				if (code === 'NONE') return yield* RidesError.make({message: 'Unknown code'})
-				return Place.make({
-					bay: Option.none(),
-					city: Option.none(),
-					code: Option.some(PlaceCode.make(code)),
-					latitude: Option.none(),
-					longitude: Option.none(),
-					name: code,
-					timeZone: 'UTC'
-				})
+				return Place.make({code: Option.some(PlaceCode.make(code)), name: code, timeZone: 'UTC'})
 			})
 		})
 	),
@@ -423,32 +415,6 @@ it.layer(ridesLayer)(test =>
 			yield* rides.replace(before, report('B13'))
 			assert.deepStrictEqual(yield* rides.list, [after])
 			assert.strictEqual(MutableRef.get(refreshes), 1)
-		})
-	)
-)
-
-it.layer(ridesLayer)(test =>
-	test.effect(
-		'a reissued pass changes the seat for the same reservation without needing the original text',
-		Effect.fnUntraced(function* () {
-			const rides = yield* Rides
-			function save(text: string, seat: string) {
-				MutableRef.set(next, Effect.succeed([pass('SAM123', seat)]))
-				return rides.save(
-					USER,
-					newShare(),
-					Effect.succeed(
-						BookingSource.cases.read.make({source: TicketSource.cases.text.make({text}), walletPass: false})
-					)
-				)
-			}
-			yield* save('Boarding pass SAM123 for Sam Example, seat 12A', '12A')
-			yield* save('Sam Example · reissued boarding pass SAM123 · seat 14C', '14C')
-			const saved = yield* rides.list
-			assert.deepStrictEqual(
-				Array.map(saved, leg => leg.reservation.seat),
-				[Option.some('14C')]
-			)
 		})
 	)
 )

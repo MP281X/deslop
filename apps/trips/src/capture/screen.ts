@@ -1,4 +1,4 @@
-import {Effect, Option, Schema} from 'effect'
+import {Effect, Option} from 'effect'
 
 import type {RunningActivities} from '#activities/contract.ts'
 import {RidesError} from '#rides/contract.ts'
@@ -14,10 +14,3 @@ export type ActivityModule = {
 export const nativeCall = Effect.fn('Capture.nativeCall')(<A>(read: () => PromiseLike<A>, message: string) =>
 	Effect.tryPromise({catch: cause => RidesError.make({cause: Option.some(cause), message}), try: read})
 )
-
-export function decodeReply<S extends Schema.ConstraintDecoder<unknown>>(schema: S, message: string) {
-	return (reply: unknown) =>
-		Effect.mapError(Schema.decodeUnknownEffect(schema)(reply), cause =>
-			RidesError.make({cause: Option.some(cause), message})
-		)
-}
