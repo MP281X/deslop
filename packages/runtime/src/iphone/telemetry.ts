@@ -1,8 +1,9 @@
-import {Clock, Effect, FiberSet, Layer, MutableRef, Option} from 'effect'
+import {Clock, Context, Effect, Exit, FiberSet, Layer, MutableRef, Number, Option, Record} from 'effect'
 
 import {FetchHttpClient} from 'effect/http'
 import {Atom} from 'effect/reactivity'
 import {Renderer} from 'effect/ui'
+import {requireNativeModule} from 'expo'
 import {AppState} from 'react-native'
 
 import {layerOtlp, otlpDrain} from '#shared/otlp.ts'
@@ -33,6 +34,43 @@ const layerFirstFrame = Layer.unwrap(
 	})
 )
 
+declare type Fold = {readonly attributes: Record.ReadonlyRecord<string, boolean | number>; readonly lasted: number}
+
+declare type FoldEvents = {addListener: (event: 'folded', listener: (fold: Fold) => void) => {remove: () => void}}
+
+// Each fold as Swift watched it, from the hinge's first degree until it rests: its frames, how many were late and the longest wait for one, in milliseconds.
+const layerFolds = Layer.effectDiscard(
+	Effect.gen(function* () {
+		const run = yield* FiberSet.makeRuntime()
+		const tell = Effect.fnUntraced(function* (fold: Fold) {
+			const tracer = yield* Effect.tracer
+			const end = yield* Clock.currentTimeNanos
+			const span = tracer.span({
+				annotations: Context.empty(),
+				kind: 'internal',
+				links: [],
+				name: 'Motion.fold',
+				parent: Option.none(),
+				root: true,
+				sampled: true,
+				startTime: end - BigInt(Number.round(fold.lasted * 1e6, 0))
+			})
+			Record.map(fold.attributes, (value, name) => {
+				span.attribute(name, value)
+			})
+			span.end(end, Exit.void)
+		})
+		yield* Effect.acquireRelease(
+			Effect.sync(() =>
+				requireNativeModule<FoldEvents>('DeslopComponents').addListener('folded', fold => {
+					run(tell(fold))
+				})
+			),
+			subscription => Effect.sync(subscription.remove.bind(subscription))
+		)
+	})
+)
+
 // The same telemetry as the web's, sent when the app leaves the foreground.
 export function layerIPhoneTelemetry(app: string, appOrigin: string) {
 	return Effect.gen(function* () {
@@ -51,6 +89,6 @@ export function layerIPhoneTelemetry(app: string, appOrigin: string) {
 		})
 		// The atoms' RPC reads run in a runtime of their own, which takes global layers.
 		yield* Effect.sync(() => Atom.runtime.addGlobalLayer(telemetry))
-		return Layer.provideMerge(layerFirstFrame, telemetry)
+		return Layer.provideMerge(Layer.mergeAll(layerFirstFrame, layerFolds), telemetry)
 	}).pipe(Layer.unwrap, Layer.provide(FetchHttpClient.layer))
 }

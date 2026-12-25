@@ -30,7 +30,13 @@ public class DeslopComponentsModule: Module {
       await mayRestart()
     }
 
-    Events("reconnected")
+    Events("reconnected", "folded")
+    OnStartObserving("folded") {
+      DispatchQueue.main.async { FoldWatch.tell = { [weak self] in self?.sendEvent("folded", $0) } }
+    }
+    OnStopObserving("folded") {
+      DispatchQueue.main.async { FoldWatch.tell = nil }
+    }
     OnStartObserving("reconnected") {
       let monitor = NWPathMonitor()
       self.monitor = monitor

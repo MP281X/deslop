@@ -59,6 +59,7 @@ public struct SidebarPage<Content: View>: View {
   // The items asked of the app for it and not answered yet. A slide passes several faster than they open, and one asked for before the last has answered would be dropped.
   @State private var asked: [String] = []
   @State private var top = TopRail()
+  @State private var fold = FoldWatch()
 
   // A page with nothing to choose beside it but the account.
   public init(
@@ -142,7 +143,9 @@ public struct SidebarPage<Content: View>: View {
           }
         }
       }
+      .onChange(of: pose.open) { fold.landed(open: $1) }
     }
+    .onHingeChange { _, _ in fold.turned() }
     .tint(accent)
     .task(id: account?.avatar) { await face.load(account?.avatar) }
     // An answer leads on to the last item chosen; any other page shown meanwhile, such as by Back or a link, is newer than the choice.
