@@ -237,9 +237,16 @@ export function askedAction(saves: readonly Save[], asked: Asked) {
 	)
 }
 
-// Where an opened save is from and how long ago it was saved, and what is under way with it.
+// Where an opened save is from and how long ago it was saved, and what is under way with it. A site with its own logo needs no name beside it.
 export function originOf(save: Save, now: DateTime.Utc) {
-	return Array.join([save.mark.label, agoOf(save.savedAt, now), ...Option.toArray(save.state)], ' · ')
+	return Array.join(
+		[
+			...Option.toArray(Option.liftPredicate(save.mark.label, () => Option.isNone(save.icon))),
+			agoOf(save.savedAt, now),
+			...Option.toArray(save.state)
+		],
+		' · '
+	)
 }
 
 function saveOf(input: SaveInput) {

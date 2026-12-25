@@ -9,11 +9,13 @@ import {Icon} from './icon.ts'
 
 import {brandMarks} from '#src/shared/marks.ts'
 import type {MarkOptions} from '#src/shared/marks.ts'
-import type {SymbolName} from '#src/shared/model.ts'
+import type {Press, SymbolName} from '#src/shared/model.ts'
 
 export type MarkTileOptions = MarkOptions & {
 	// As large as a row's picture, to stand in the same column where an item has none.
 	readonly large?: boolean | undefined
+	// A picture that failed answers here, so the caller can fall back to the symbol or text.
+	readonly lost?: Press | undefined
 	// A picture that fills the square, such as a cover.
 	readonly picture?: string
 	// A shared symbol, when there is no logo.
@@ -35,9 +37,9 @@ export function Mark<M>(h: Html.H<M>, options: MarkTileOptions) {
 		.children(
 			Option.match(source, {
 				onNone: () => Icon(h, options.symbol ?? 'app', 20),
-				onSome: src =>
+				onSome: src => {
 					// A long list loads only the marks in view, as a picture does.
-					h.img
+					const image = h.img
 						.key(src)
 						.attrs({
 							alt: '',
@@ -47,6 +49,8 @@ export function Mark<M>(h: Html.H<M>, options: MarkTileOptions) {
 							referrerpolicy: 'no-referrer',
 							src
 						})
+					return Predicate.isUndefined(options.lost) ? image : options.lost(image, 'error')
+				}
 			})
 		)
 }

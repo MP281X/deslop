@@ -114,6 +114,7 @@ export function StashPhone(h: PhoneHost, screen: StashScreen) {
 													'opens',
 													'origin',
 													'pictures',
+													'site',
 													'summary',
 													'tags',
 													'title'

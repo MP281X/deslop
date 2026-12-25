@@ -14,8 +14,15 @@ public enum Motion {
 
   // Changes what is on screen. Only what a tap asked for moves there; data that arrived and a fold stand there at once.
   public static func change(moves: Bool, _ change: () -> Void) {
-    var transaction = Transaction.seen(moves ? move : nil)
-    if !moves { transaction.disablesAnimations = true }
-    withTransaction(transaction, change)
+    withTransaction(moves ? .seen(move) : .still, change)
+  }
+}
+
+public extension Transaction {
+  // At once, whatever a view inside would do by itself.
+  static var still: Transaction {
+    var change = Transaction(animation: nil)
+    change.disablesAnimations = true
+    return change
   }
 }

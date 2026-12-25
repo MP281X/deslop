@@ -20,6 +20,7 @@
 		"./range": "./src/shared/range.ts",
 		"./sections": "./src/shared/sections.ts",
 		"./shell": "./src/shared/shell.ts",
+		"./squares": "./src/shared/squares.ts",
 		"./tokens": "./src/shared/tokens.ts",
 		"./wall": "./src/shared/wall.ts",
 		"./web": "./src/web/icon.ts",

@@ -105,7 +105,15 @@ const Screen = Component.define({
 				Option.map(why => (p.isRunning(Run) ? `${why} Your change waits.` : why)),
 				Option.getOrUndefined
 			),
-			opened: Option.map(opened, save => ({...save, origin: originOf(save, p.props.now)})),
+			opened: Option.map(opened, save => {
+				const icon = Option.filter(save.icon, key => !Array.contains(model.lost, key))
+				return {
+					...save,
+					icon,
+					origin: originOf({...save, icon}, p.props.now),
+					site: Option.isSome(icon) ? save.mark.label : undefined
+				}
+			}),
 			pictureFailed: p.part((el, event: string, key: string) => el.on(event, Message.PictureFailed({key}))),
 			problemText: model.problem,
 			// What is asked before a save is deleted, while it is still there to delete.
