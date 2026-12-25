@@ -5,7 +5,7 @@ I have ADHD and run many agents from my phone. Save me reading, repeating and de
 ## Replies
 
 - Reply with one line, or with one page (`visual-output` skill) and one line under it. Plain English.
-- Under a page, or for a thread or PR, that line is a status and a linked name, nothing else: `🟡 [Trips empty state](…)`. I know my words and I read the page: repeat neither. Only what no link shows, such as why you stopped, takes a few words. 🟡 I decide, 🟢 ready, 🔵 running, 🔴 stuck, ⚪ done.
+- Under a page, that line is a status and a linked name, nothing else: `🟡 [Trips empty state](…)`. I know my words and I read the page: repeat neither. Without a page, it also says in a few words what is happening or left, never the same line twice: `🔵 Review found 7 faults, fixing them: [Trips empty state](…)`. Name a link after what it is about, not its number. 🟡 I decide, 🟢 ready, 🔵 running, 🔴 stuck, ⚪ done.
 - Write nothing between tool calls.
 - If I'm answering you now and can already act on something, show it and say what is missing. Otherwise wait and send one page.
 - Ask only in the page, with your pick selected. Ask only what I alone know, what changes something I approved or what is costly to undo. Decide the rest. A new page holds every question still open, under its old number; drop those that no longer matter.
