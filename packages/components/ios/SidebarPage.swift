@@ -205,6 +205,11 @@ public struct SidebarPage<Content: View>: View {
     let window: String
   }
 
+  private struct Warning: Hashable {
+    let notice: String
+    let signsIn: Bool
+  }
+
   // An image alone, so on the Duo iOS stands it in the sidebar with the system's own buttons.
   private func profile(_ window: String) -> some ToolbarContent {
     ForEach((hasAccount ? [account].compactMap(\.self) : []).map { Drawn(shown: $0, ink: accent, window: window) }, id: \.self) { drawn in
@@ -222,21 +227,21 @@ public struct SidebarPage<Content: View>: View {
 
   // Why the page may be out of date stands among the bar's items, after all others where there is a strip and across from it along the top, so neither the page nor another item moves as it comes and goes.
   private func warning(_ pose: PagePose) -> some ToolbarContent {
-    ForEach([notice].compactMap(\.self).map { Drawn(shown: $0, ink: accent, window: pose.window) }, id: \.self) { drawn in
+    ForEach([notice].compactMap(\.self).map { Drawn(shown: Warning(notice: $0, signsIn: account?.signsIn == true), ink: accent, window: pose.window) }, id: \.self) { drawn in
       ToolbarItem(placement: pose.across ? .topBarLeading : .topBarTrailing) { told(drawn.shown) }.axisBehavior(.verticalPreferred)
     }
   }
 
-  private func told(_ notice: String, size: CGFloat? = nil) -> some View {
+  private func told(_ warning: Warning, size: CGFloat? = nil) -> some View {
     Menu {
-      Section(notice) {
+      Section(warning.notice) {
         Button("Retry", systemImage: "arrow.clockwise", action: retry)
-        if account?.signsIn == true { signInButton }
+        if warning.signsIn { signInButton }
       }
     } label: {
       warningSign.frame(width: size, height: size).contentShape(.rect)
     }
-    .accessibilityLabel(notice)
+    .accessibilityLabel(warning.notice)
   }
 
   private var signInButton: some View { Button("Sign In", systemImage: "person.crop.circle", action: signIn) }
