@@ -4,6 +4,7 @@ import {packageView} from './swift-ui.ts'
 
 import {appIcons} from '#src/shared/icons.ts'
 import {brandMarks} from '#src/shared/marks.ts'
+import {MASONRY_BONES, masonry} from '#src/shared/masonry.ts'
 import type {Press, SFSymbol, ToolbarOptions} from '#src/shared/model.ts'
 import {Hour, Tile, TileMark, TileRemoval} from '#src/shared/wall.ts'
 
@@ -102,7 +103,24 @@ export type TileShapeOptions = {
 	readonly narrow: number
 	// Width over height.
 	readonly shape: number
+	// Each picture in its own shape instead, from `wallsOf`: the phone takes the one that fits its width.
+	readonly walls?: ReturnType<typeof wallsOf> | undefined
 	readonly wide: number
+}
+
+// In as many columns as the Duo may fit: folded, open upright and open lying.
+export function wallsOf(shapes: readonly Option.Option<number>[]) {
+	return Array.map([3, 4, 5, 6], columns => ({boxes: masonry(shapes, columns), columns}))
+}
+
+// What such a wall holds while its pictures are on their way.
+export const WALL_BONES = {
+	tiles: Array.map(MASONRY_BONES, (_, index) => ({
+		id: `${index}`,
+		label: index === 0 ? 'Loading' : undefined,
+		title: ''
+	})),
+	walls: wallsOf(MASONRY_BONES)
 }
 
 const tileListView = packageView<{readonly accent: string; readonly shape: string; readonly tiles: string}>(

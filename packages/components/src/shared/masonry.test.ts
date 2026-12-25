@@ -1,50 +1,40 @@
 import {assert, it} from '@effect/vitest'
 
-import {Array, Option} from 'effect'
+import {Array, Number, Option, Record} from 'effect'
 
-import {clampShape, layoutMasonry, masonryBeside, masonryColumns, masonryPlace, masonryTop} from './masonry.ts'
+import {masonry} from './masonry.ts'
 
-it('clamps extreme aspect ratios and defaults missing ones to a square', () => {
-	assert.strictEqual(clampShape(undefined), 1)
-	assert.strictEqual(clampShape(0.16), 0.56)
-	assert.strictEqual(clampShape(0.16, {leads: true}), 0.65)
-	assert.strictEqual(clampShape(10.15), 1.8)
-	assert.strictEqual(clampShape(0.75), 0.75)
-})
+const SHAPES = Array.makeBy(60, at => Option.some([0.6, 0.8, 1, 1.33, 1.7][at % 5] ?? 1))
 
-it('picks 3 columns on a phone and 7 at 1512 px', () => {
-	assert.strictEqual(masonryColumns(382, 3), 3)
-	assert.strictEqual(masonryColumns(1512, 3), 7)
-})
-
-it('gives the newest save two columns and keeps older saves in their columns when a new save arrives', () => {
-	const shapes = Array.makeBy(60, index => [0.6, 0.8, 1.0, 1.33, 1.7][index % 5])
-	const before = layoutMasonry(shapes, {columns: 3, gap: 3, leads: true, width: 382})
-	assert.strictEqual(before.items[0]?.column, 0)
-	assert.isTrue((before.items[0]?.width ?? 0) > (before.items[1]?.width ?? 0) * 1.9)
-	assert.strictEqual(before.items[1]?.column, 2)
-	assert.strictEqual(before.items[1]?.y, 0)
-	// Prepending one save keeps the body's columns unchanged.
-	const after = layoutMasonry([0.75, ...shapes], {columns: 3, gap: 3, leads: true, width: 382})
-	const moved = Array.countBy(
-		Array.range(6, shapes.length - 1),
-		index => before.items[index]?.column !== after.items[index + 1]?.column
+it.each([3, 4, 5, 6, 7])('leaves every older tile of %s columns where it was when a new one comes', count => {
+	const before = masonry(SHAPES, count)
+	const after = masonry([Option.some(0.75), ...SHAPES], count)
+	// Past those that may stand beside the large one.
+	const older = Array.range(count * 3, 59)
+	assert.deepStrictEqual(
+		Array.map(older, at => after[Number.increment(at)]?.column),
+		Array.map(older, at => before[at]?.column)
 	)
-	assert.strictEqual(moved, 0)
 })
 
-it('restores the same tile across a fold and navigates geometrically with arrow keys', () => {
-	const shapes = Array.makeBy(24, index => [0.7, 1.0, 1.4][index % 3])
-	const ids = Array.makeBy(24, index => `save-${index}`)
-	const narrow = layoutMasonry(shapes, {columns: 3, gap: 3, leads: true, width: 382})
-	const wide = layoutMasonry(shapes, {columns: 6, gap: 3, leads: true, width: 760})
-	const place = Option.getOrThrow(masonryPlace(narrow, ids, 500))
-	const restored = masonryTop(wide, ids, place)
-	const target = wide.items[place.at]
-	assert.isDefined(target)
-	assert.isTrue(restored >= (target?.y ?? 0) && restored <= (target?.y ?? 0) + (target?.height ?? 0))
-	assert.deepStrictEqual(masonryBeside(narrow, 'ArrowRight', 0), Option.some(1))
-	assert.deepStrictEqual(masonryBeside(narrow, 'ArrowLeft', 1), Option.some(0))
-	assert.deepStrictEqual(masonryBeside(narrow, 'Home', 10), Option.some(0))
-	assert.deepStrictEqual(masonryBeside(narrow, 'End', 0), Option.some(23))
+it('stands the first tile over two columns and fills each one down from its top', () => {
+	const boxes = masonry(SHAPES, 6)
+	assert.strictEqual(boxes.length, 60)
+	assert.strictEqual(boxes[0]?.span, 2)
+	// Under the large one, which stands in the first column too.
+	assert.strictEqual(Option.getOrThrow(Array.findFirst(boxes, box => box.column === 1)).top, boxes[0]?.height)
+	for (const tiles of Record.values(Array.groupBy(boxes, box => `${box.column}`))) {
+		assert.deepStrictEqual(
+			Array.map(Array.tailNonEmpty(tiles), box => [box.gaps, box.top]),
+			Array.map(Array.initNonEmpty(tiles), box => [Number.increment(box.gaps), box.top + box.height])
+		)
+	}
+})
+
+it('cuts a banner and a long page, and gives one without a picture a place', () => {
+	const boxes = masonry([Option.none(), Option.some(12), Option.some(0.1), Option.none()], 7)
+	assert.deepStrictEqual(
+		Array.map(boxes, box => Number.round(box.height, 3)),
+		[1.333, 0.5, 1.778, 1]
+	)
 })

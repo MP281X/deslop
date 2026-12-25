@@ -1,5 +1,5 @@
 import type {PlatformError} from 'effect'
-import {Array, Effect, FileSystem, HashSet, Number, Option, Path, Schema, Struct, pipe} from 'effect'
+import {Array, Effect, FileSystem, HashSet, Option, Path, Schema, Struct, pipe} from 'effect'
 
 import {Digest} from 'effect/crypto'
 import type {SqlClient} from 'effect/sql'
@@ -9,119 +9,9 @@ import {answered} from '@deslop/runtime/shared/spans'
 
 import {Folder, Image, ImageType, NoteId, NotePicture, NotesError} from './contract.ts'
 import type {Note} from './contract.ts'
+import {shapeOf} from './shape.ts'
 
 import type {MediaError} from '#media/contract.ts'
-
-export type Dimensions = {readonly height: number; readonly width: number}
-
-function u16(view: DataView, offset: number, little: boolean) {
-	return offset + 2 <= view.byteLength ? view.getUint16(offset, little) : 0
-}
-
-function u32(view: DataView, offset: number, little: boolean) {
-	return offset + 4 <= view.byteLength ? view.getUint32(offset, little) : 0
-}
-
-// EXIF orientation tags 5..8 turn a JPEG by a quarter turn, swapping width and height.
-function jpegRotated(view: DataView, start: number, end: number) {
-	if (start + 14 > end) return false
-	if (u32(view, start, false) !== 0x45786966 || u16(view, start + 4, false) !== 0) return false
-	const tiff = start + 6
-	const order = u16(view, tiff, false)
-	if (order !== 0x4949 && order !== 0x4d4d) return false
-	const little = order === 0x4949
-	const ifd = tiff + u32(view, tiff + 4, little)
-	if (ifd + 2 > end) return false
-	const count = u16(view, ifd, little)
-	for (let index = 0; index < count; index++) {
-		const entry = ifd + 2 + index * 12
-		if (entry + 12 > end) return false
-		if (u16(view, entry, little) === 0x0112) {
-			const orientation = u16(view, entry + 8, little)
-			return orientation >= 5 && orientation <= 8
-		}
-	}
-	return false
-}
-
-function jpegSize(bytes: Uint8Array, view: DataView): Option.Option<Dimensions> {
-	if (bytes.byteLength < 4 || bytes[0] !== 0xff || bytes[1] !== 0xd8) return Option.none()
-	let rotated = false
-	let offset = 2
-	while (offset + 4 <= bytes.byteLength) {
-		if (bytes[offset] !== 0xff) {
-			offset += 1
-			continue
-		}
-		while (offset < bytes.byteLength && bytes[offset] === 0xff) offset += 1
-		if (offset >= bytes.byteLength) return Option.none()
-		const marker = bytes[offset] ?? 0
-		offset += 1
-		if (marker === 0xd8 || marker === 0xd9 || marker === 0x01 || (marker >= 0xd0 && marker <= 0xd7)) continue
-		if (offset + 2 > bytes.byteLength) return Option.none()
-		const length = view.getUint16(offset, false)
-		if (length < 2 || offset + length > bytes.byteLength) return Option.none()
-		if (marker === 0xe1 && jpegRotated(view, offset + 2, offset + length)) rotated = true
-		if (marker >= 0xc0 && marker <= 0xcf && marker !== 0xc4 && marker !== 0xc8 && marker !== 0xcc) {
-			if (length < 7) return Option.none()
-			const height = view.getUint16(offset + 3, false)
-			const width = view.getUint16(offset + 5, false)
-			if (width <= 0 || height <= 0) return Option.none()
-			return Option.some(rotated ? {height: width, width: height} : {height, width})
-		}
-		offset += length
-	}
-	return Option.none()
-}
-
-function webpSize(bytes: Uint8Array, view: DataView): Option.Option<Dimensions> {
-	if (
-		bytes.byteLength < 30 ||
-		u32(view, 0, false) !== 0x52494646 ||
-		u32(view, 8, false) !== 0x57454250
-	) {
-		return Option.none()
-	}
-	const chunk = u32(view, 12, false)
-	if (chunk === 0x56503820) {
-		const width = view.getUint16(26, true) & 0x3fff
-		const height = view.getUint16(28, true) & 0x3fff
-		return width > 0 && height > 0 ? Option.some({height, width}) : Option.none()
-	}
-	if (chunk === 0x5650384c) {
-		const b0 = bytes[21] ?? 0
-		const b1 = bytes[22] ?? 0
-		const b2 = bytes[23] ?? 0
-		const b3 = bytes[24] ?? 0
-		const width = Number.increment(b0 | ((b1 & 0x3f) << 8))
-		const height = Number.increment(((b1 & 0xc0) >> 6) | (b2 << 2) | ((b3 & 0x0f) << 10))
-		return Option.some({height, width})
-	}
-	if (chunk === 0x56503858) {
-		const width = Number.increment((bytes[24] ?? 0) | ((bytes[25] ?? 0) << 8) | ((bytes[26] ?? 0) << 16))
-		const height = Number.increment((bytes[27] ?? 0) | ((bytes[28] ?? 0) << 8) | ((bytes[29] ?? 0) << 16))
-		return Option.some({height, width})
-	}
-	return Option.none()
-}
-
-// Upright pixel dimensions read straight from a picture's bytes, sniffing its header rather than trusting the stored MIME type.
-export function imageSize(bytes: Uint8Array): Option.Option<Dimensions> {
-	if (bytes.byteLength < 10) return Option.none()
-	const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength)
-	if (bytes.byteLength >= 24 && u32(view, 0, false) === 0x89504e47 && u32(view, 4, false) === 0x0d0a1a0a) {
-		const width = view.getUint32(16, false)
-		const height = view.getUint32(20, false)
-		return width > 0 && height > 0 ? Option.some({height, width}) : Option.none()
-	}
-	if (u32(view, 0, false) === 0x47494638) {
-		const width = view.getUint16(6, true)
-		const height = view.getUint16(8, true)
-		return width > 0 && height > 0 ? Option.some({height, width}) : Option.none()
-	}
-	if (u32(view, 0, false) === 0x52494646 && u32(view, 8, false) === 0x57454250) return webpSize(bytes, view)
-	return jpegSize(bytes, view)
-}
 
 export class Stored extends Schema.Class<Stored, {readonly brand: unique symbol}>('stash/Stored')({
 	folder: Folder,
@@ -129,9 +19,9 @@ export class Stored extends Schema.Class<Stored, {readonly brand: unique symbol}
 }) {}
 
 export type Staged = {
-	readonly dimensions: readonly Option.Option<Dimensions>[]
 	readonly fingerprint: string
 	readonly folder: string
+	readonly shapes: readonly Option.Option<number>[]
 	readonly types: Array.NonEmptyReadonlyArray<ImageType>
 }
 
@@ -162,18 +52,14 @@ export function pictureRows(sql: SqlClient.SqlClient) {
 			yield* sql`DELETE FROM note_pictures WHERE noteId = ${note.id}`
 			for (const staged of Option.toArray(input)) {
 				yield* insert(
-					Array.map(staged.types, (type, position) => {
-						const size = Option.flatten(Array.get(staged.dimensions, position))
-						return {
-							fingerprint: position === 0 ? next : Option.none(),
-							folder: Option.some(staged.folder),
-							height: Option.map(size, Struct.get('height')),
-							noteId: note.id,
-							position,
-							type,
-							width: Option.map(size, Struct.get('width'))
-						}
-					})
+					Array.map(staged.types, (type, position) => ({
+						fingerprint: position === 0 ? next : Option.none(),
+						folder: Option.some(staged.folder),
+						noteId: note.id,
+						position,
+						shape: Option.flatten(Array.get(staged.shapes, position)),
+						type
+					}))
 				)
 			}
 			return Option.map(previous, Struct.get('folder'))
@@ -217,43 +103,27 @@ export const pictureFiles = Effect.fnUntraced(function* (sql: SqlClient.SqlClien
 		})
 	)
 
-	// Older saves had no stored dimensions: fill them once from the files already on disk.
-	const unmeasured = yield* SqlSchema.findAll({
+	// The pictures a tile may show that were saved before their shape was kept.
+	const plain = yield* SqlSchema.findAll({
 		Request: Schema.Void,
-		Result: Schema.Struct({folder: Schema.String, noteId: Schema.String, position: Schema.Int}),
+		Result: Schema.Struct({folder: Folder, noteId: NoteId, position: Schema.Int}),
 		execute: () =>
-			sql`SELECT noteId, position, coalesce(folder, noteId) AS folder FROM note_pictures WHERE width IS NULL OR height IS NULL`
+			sql`SELECT noteId, position, coalesce(folder, noteId) AS folder FROM note_pictures WHERE shape IS NULL AND position < 2`
 	})()
-	if (Array.isReadonlyArrayNonEmpty(unmeasured)) {
-		const measured = yield* Effect.forEach(
-			unmeasured,
-			row =>
-				fs.readFile(path.join(directory, row.folder, `${row.position}`)).pipe(
-					Effect.map(bytes =>
-						Option.map(imageSize(bytes), size => ({...size, noteId: row.noteId, position: row.position}))
-					),
-					Effect.catch(error =>
-						Effect.as(
-							Effect.logWarning('A stored picture could not be measured', {error, noteId: row.noteId}),
-							Option.none()
-						)
-					)
-				),
-			{concurrency: 8}
-		)
-		const updates = Array.getSomes(measured)
-		if (Array.isReadonlyArrayNonEmpty(updates)) {
-			yield* sql.withTransaction(
-				Effect.forEach(
-					updates,
-					row =>
-						sql`UPDATE note_pictures SET width = ${row.width}, height = ${row.height}
-							WHERE noteId = ${row.noteId} AND position = ${row.position}`,
-					{concurrency: 1, discard: true}
+	yield* Effect.forEach(
+		plain,
+		Effect.fnUntraced(
+			function* (row) {
+				const bytes = yield* fs.readFile(path.join(directory, row.folder, `${row.position}`))
+				const shape = yield* Effect.fromOption(shapeOf(bytes), () =>
+					NotesError.make({message: 'Its header says no size.'})
 				)
-			)
-		}
-	}
+				yield* sql`UPDATE note_pictures SET shape = ${shape} WHERE noteId = ${row.noteId} AND position = ${row.position}`
+			},
+			Effect.ignore({log: 'Warn', message: 'A picture without a shape stands square'})
+		),
+		{concurrency: 4, discard: true}
+	).pipe(sql.withTransaction, Effect.withSpan('Pictures.measure', {attributes: {'pictures.count': plain.length}}))
 
 	function discard(folder: string) {
 		return Effect.ignore(fs.remove(path.join(directory, folder), {force: true, recursive: true}), {
@@ -317,9 +187,9 @@ export const pictureFiles = Effect.fnUntraced(function* (sql: SqlClient.SqlClien
 				{concurrency: 4, discard: true}
 			)
 			return Option.some<Staged>({
-				dimensions: Array.map(input, image => imageSize(image.bytes)),
 				fingerprint: yield* digest.digestHex(Digest.sha256, Array.headNonEmpty(input).bytes),
 				folder,
+				shapes: Array.map(input, image => shapeOf(image.bytes)),
 				types: Array.map(input, Struct.get('type'))
 			})
 		})

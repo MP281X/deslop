@@ -164,22 +164,38 @@
 	}
 }
 
-/* Variable-shape masonry wall: every picture keeps its own aspect ratio, separated by a tight gap over the ground. */
+/* Every picture in its own shape: `masonry` says where each stands in columns, and the styles alone how wide those are. */
+.ui-tiles[data-masonry] {
+	container-type: inline-size;
+}
+
 .ui-masonry {
+	--gap: 4px;
+	--across: calc((100cqw - (var(--columns) - 1) * var(--gap)) / var(--columns));
 	position: relative;
-	overflow: clip;
+	display: grid;
+	grid-template-columns: repeat(auto-fill, minmax(min(200px, 100% / 3 - 4px), 1fr));
+	column-gap: var(--gap);
+	height: calc(var(--top) * var(--across) + var(--gaps) * var(--gap));
+
+	> .ui-tile,
+	> .ui-tile-cover {
+		position: absolute;
+		top: calc(var(--top) * var(--across) + var(--gaps) * var(--gap));
+		left: calc(var(--column) * (var(--across) + var(--gap)));
+		width: calc(var(--span) * (var(--across) + var(--gap)) - var(--gap));
+		height: calc(var(--height) * var(--across));
+		aspect-ratio: auto;
+	}
+
+	> .ui-tile > a,
+	> .ui-tile > a > .ui-tile-cover {
+		height: 100%;
+		aspect-ratio: auto;
+	}
 }
-.ui-masonry:focus {
-	outline: none;
-}
-.ui-masonry > .ui-tile,
-.ui-masonry > .ui-tile-cover {
-	position: absolute;
-}
-.ui-masonry > .ui-tile > a {
-	height: 100%;
-}
-.ui-masonry > .ui-tile > a > .ui-tile-cover {
-	height: 100%;
-	aspect-ratio: auto;
+@container pane (width < 480px) {
+	.ui-masonry {
+		--gap: 3px;
+	}
 }

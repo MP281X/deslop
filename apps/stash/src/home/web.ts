@@ -1,4 +1,4 @@
-import {Array, Function, Option, pipe} from 'effect'
+import {Array, Function, Option, Struct, pipe} from 'effect'
 
 import {failureAlert, DELETE} from '@deslop/components/components'
 import {noneYetOf} from '@deslop/components/format'
@@ -6,12 +6,12 @@ import {shellProblem} from '@deslop/components/shell'
 import {accountNotice, failureToast, webComponents} from '@deslop/components/web/components'
 import {IconButton} from '@deslop/components/web/controls'
 import {Empty, Question} from '@deslop/components/web/feedback'
-import {MasonryBones, MasonryTiles} from '@deslop/components/web/masonry'
 import {ROW_OPEN} from '@deslop/components/web/menu'
 import type {WebHost} from '@deslop/components/web/page'
 import {Lightbox, LightboxLink} from '@deslop/components/web/photos'
 import {Screen, Shell} from '@deslop/components/web/shell'
 import {Mark} from '@deslop/components/web/status'
+import {Masonry, MasonryBones} from '@deslop/components/web/tiles'
 
 import type {StashScreen} from '#app.ts'
 
@@ -45,13 +45,11 @@ function wall(h: WebHost, screen: StashScreen) {
 			title: noneYetOf('saves')
 		})
 	}
-	return MasonryTiles(h, {
+	return Masonry(h, {
 		key: 'saves',
 		label: SAVES.label,
-		leads: true,
-		narrow: 3,
 		rows: screen.saves,
-		shape: save => Option.getOrUndefined(save.shape),
+		shape: Struct.get('shape'),
 		tile: save => ({
 			badge: Option.getOrUndefined(save.badge),
 			dimmed: screen.isWaiting(save.id),
@@ -75,12 +73,7 @@ export function Stash(h: WebHost, screen: StashScreen) {
 			Shell(h, {
 				account: screen.accountSignOut,
 				app: 'stash',
-				list: {
-					content: () => wall(h, screen),
-					read: screen.read,
-					title: 'Stash',
-					waiting: () => MasonryBones(h, {leads: true, narrow: 3})
-				},
+				list: {content: () => wall(h, screen), read: screen.read, title: 'Stash', waiting: () => MasonryBones(h)},
 				listKey: 'saves',
 				name: 'Stash',
 				notice: screen.notice,
