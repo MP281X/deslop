@@ -71,7 +71,9 @@ struct PhotoViewer: View {
         .scrollDisabled(zoomed)
         // Only a finger says how far it is read: a page folded shorter shows less of it, and has it back when it is long again.
         .onScrollPhaseChange { before, _, context in
-          if before == .interacting || before == .decelerating { read = context.geometry.contentOffset.y - stand.start }
+          guard before == .interacting || before == .decelerating else { return }
+          let y = context.geometry.contentOffset.y
+          read = y > 0 ? y - stand.start : -.infinity
         }
         // Folded or turned, once the page has its new size.
         .onScrollGeometryChange(for: CGFloat.self) { $0.contentSize.width } action: { _, _ in
@@ -80,6 +82,7 @@ struct PhotoViewer: View {
         if !stand.strip {
           Divider()
           HStack(spacing: 12) {
+            again
             buttons
             // As much at its other end, so that another try moves none of the rest.
             again.hidden()
@@ -87,7 +90,7 @@ struct PhotoViewer: View {
           .frame(maxWidth: .infinity).frame(height: SaveStand.foot)
         }
       }
-      .overlay { if stand.strip { SideStrip(insets: room.safeAreaInsets) { buttons } } }
+      .overlay { if stand.strip { SideStrip(insets: room.safeAreaInsets, buttons: buttons, again: again) } }
     }
     .background(Color.black.ignoresSafeArea())
     .animation(.easeOut(duration: 0.2), value: zoomed)
@@ -254,7 +257,6 @@ struct PhotoViewer: View {
   @ViewBuilder
   private var buttons: some View {
     Group {
-      again
       if let link = save.link.flatMap(URL.init(string:)) {
         Link(destination: link) { round("arrow.up.right") }.accessibilityLabel("Open post")
       }
@@ -359,20 +361,26 @@ private struct SaveLayout: Layout {
   }
 }
 
-// The buttons one over the other in the strip the screen keeps for its clock, at whichever end the clock leaves free.
-private struct SideStrip<Buttons: View>: View {
+// The buttons one over the other in the strip the screen keeps for its clock, at whichever end the clock leaves free; another try stands
+// furthest from that end, where it moves none of the rest.
+private struct SideStrip<Buttons: View, Again: View>: View {
   let insets: EdgeInsets
-  @ViewBuilder let buttons: Buttons
+  let buttons: Buttons
+  let again: Again
 
   var body: some View {
     let leading = insets.leading > insets.trailing
     // Only a view that reaches under the clock is told where it is.
     GeometryReader { screen in
       let low = screen.reservedRegions(kind: .occlusion).contains { $0.frame.midY > screen.size.height / 2 }
-      VStack(spacing: 12) { buttons }
-        .frame(width: leading ? insets.leading : insets.trailing)
-        .padding(.vertical, 20)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: Alignment(horizontal: leading ? .leading : .trailing, vertical: low ? .top : .bottom))
+      VStack(spacing: 12) {
+        if !low { again }
+        buttons
+        if low { again }
+      }
+      .frame(width: leading ? insets.leading : insets.trailing)
+      .padding(.vertical, 20)
+      .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: Alignment(horizontal: leading ? .leading : .trailing, vertical: low ? .top : .bottom))
     }
     .ignoresSafeArea()
   }
