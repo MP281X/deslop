@@ -145,7 +145,7 @@ export function layerIPhoneShell<Routes extends Router.Routes>(options: {
 									Stream.changes,
 									Stream.switchMap(value =>
 										Option.isSome(value)
-											? Stream.fromEffect(registerNotifications(origins.appOrigin, session.sessionHeaders, activities))
+											? registerNotifications(origins.appOrigin, session.sessionHeaders, activities)
 											: Stream.empty
 									),
 									Stream.runDrain,

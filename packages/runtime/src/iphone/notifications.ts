@@ -70,12 +70,12 @@ const firstFrame = Effect.callback<void>(resume => {
 })
 
 // A fresh account or foreground activation reads the current Keychain headers again, and a changed account cancels it.
-export const registerNotifications = Effect.fn('Notifications.registerNotifications')(function* <E>(
+export function registerNotifications<E>(
 	origin: string,
 	sessionHeaders: Effect.Effect<Headers.Headers, E>,
 	activities: Option.Option<ActivityTokens>
 ) {
-	if (!String.startsWith(origin, 'https://')) return
+	if (!String.startsWith(origin, 'https://')) return Stream.empty
 	const url = `${origin}${NOTIFICATIONS_PATH}`
 	const tokens = Option.match(activities, {onNone: () => alertTokens(), onSome: Struct.get('tokens')})
 	const register = Effect.fnUntraced(function* (headers: Headers.Headers, token: ApnsToken) {
@@ -97,12 +97,11 @@ export const registerNotifications = Effect.fn('Notifications.registerNotificati
 		if (!(yield* untilAnswered(asAuthError('Notifications could not be asked about')(asked)))) return Stream.empty
 		return registerTokens(tokens, token => register(headers, token))
 	})
-	yield* activation.pipe(
+	return activation.pipe(
 		Stream.switchMap(() =>
 			Stream.unwrap(Effect.match(connect, {onFailure: () => Stream.empty, onSuccess: Function.identity}))
 		),
-		Stream.runDrain,
-		Effect.provideService(FetchHttpClient.Fetch, fetch),
-		Effect.provideService(FetchHttpClient.RequestInit, {credentials: 'omit', redirect: 'error'})
+		Stream.provideService(FetchHttpClient.Fetch, fetch),
+		Stream.provideService(FetchHttpClient.RequestInit, {credentials: 'omit', redirect: 'error'})
 	)
-})
+}
