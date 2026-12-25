@@ -2,7 +2,7 @@
 
 Every app installs with `npm install --global @deslop/<app>` and runs as `<app> service install --domain mp281x.xyz`; `<app> --help` lists the rest.
 
-- **Secrets** go in `~/.deslop/<app>.env`, never in flags.
+- **Secrets** go in `~/.deslop/<app>.env`, never in flags. An app's `preview` script reads the same names from the untracked `.env` in its own folder.
 - **Node** comes from Vite+: the updater runs the npm beside it.
 
 ## Server

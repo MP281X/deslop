@@ -8,7 +8,7 @@ description: 'Load before building or checking anything the user can see in a we
 ## Run it
 
 - **Web:** the project's `preview` script, in Deslop with `APP=<app>`. `preview stop` ends it. To open it on the phone: `tailscale serve --bg --https=<port> http://127.0.0.1:<port>`, then `https://<host>.tailnet-8c4c.ts.net:<port>`, and `tailscale serve --https=<port> off` when done.
-- **iPhone:** the Duo Simulator on `matteopaludgnach@macbook-pro`. Builds are in Deslop's `.github/releasing.md`.
+- **iPhone:** a Duo Simulator on `macbook-pro` that no other thread is using, through T3's device tools. Builds are in Deslop's `.github/releasing.md`.
 
 ## Try it
 
@@ -19,4 +19,4 @@ description: 'Load before building or checking anything the user can see in a we
 ## Show it
 
 - One Before and After per change, with the same data, size and crop: a clip if it moves, a picture if it doesn't.
-- In a PR, put them in one `| Before | After |` table. Attach with `gh pr edit N --attach FILE` or `glab mr update N --attach FILE`, nothing private in them.
+- In a PR, fill in the project's template, leaving out a line with nothing to say, and put them in its one `| Before | After |` table. Attach with `gh pr edit N --attach FILE` or `glab mr update N --attach FILE`, nothing private in them.

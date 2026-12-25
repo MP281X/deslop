@@ -7,9 +7,3 @@
 - **Actions.** Never retry or repeat a mutation that may have taken effect.
 - **Paste.** Paste a key on its tile to save immediately, no second confirmation.
 - **Excluded.** Device codes, app grants, OAuth servers, client registrations, launchers.
-
-Untracked `.env`:
-
-```dotenv
-GITHUB_CLIENT_SECRET=
-```

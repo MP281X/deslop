@@ -29,8 +29,7 @@ Read it as someone who saw nothing else, and answer what they would ask.
 
 ## Questions
 
-- Answer what the plan already settles, and let an advisor settle the small ones.
-- For the rest, send one page with every question still open, the old ones included.
+- Answer what the plan already settles, let an advisor settle the small ones, and send the user the rest.
 - When the user writes, look at all your threads once, restart what is stuck and name in the next page what ended. Otherwise don't check on them.
 
 ## When the objective changes
@@ -39,5 +38,5 @@ Update the names and the briefs not sent yet. Write once to the running threads 
 
 ## After a merge or a compaction
 
-- Never write to a thread whose PR is merged. Settle yourself a thread that ended without a PR, if it left no question and nothing in it runs.
+- Settle yourself a thread that ended without a PR, if it left no question and nothing in it runs.
 - After a compaction, read your group, the open PRs and the user's own messages again. Don't trust the summary.

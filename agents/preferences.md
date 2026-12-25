@@ -54,7 +54,7 @@ Never open or offer a ticket, issue or feedback report.
 
 ## Agents
 
-- Before starting one, except Fireworks and those that draw a prototype, run `quota` and use the subscription it names. If all are used up, wait for the next reset.
+- Before starting one, or several together, run `quota` once and use the subscription it names. Fireworks needs no check. If all are used up, wait for the next reset.
 - Advisors and hard work: Claude Opus 5.6, Gemini 4 Neon or GPT-6.3 Astra, all equally good. An advisor is a fresh agent, from another family than yours if there is quota.
 - What must be fast and may be partly wrong (finding, counting, running commands): Fireworks Nexus (`fireworks-nexus`, `auto[1m]`). It never reasons, judges or reviews.
 - Long repetitive work and small clear tasks that must be right: Claude Sonnet. What must notice a mistake goes to an advisor.
