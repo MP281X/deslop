@@ -1,4 +1,5 @@
 import {Array, Context, Duration, Effect, Match, Option, Predicate, Schedule, Schema, String, pipe} from 'effect'
+import type {Record} from 'effect'
 
 import {HttpClient} from 'effect/http'
 import {RpcMiddleware} from 'effect/rpc'
@@ -50,6 +51,33 @@ export class User extends Schema.Class<User, {readonly brand: unique symbol}>('r
 
 // The browser sign-in every `*.<domain>` app reads; tailnet callers need none.
 export const SESSION_COOKIE = '__Secure-deslop-session'
+
+// A session ends this many days after its last accepted request.
+export const IDLE_DAYS = 30
+
+// What every page on the domain may read of the browser's sign-in, also offline, as the session's own cookie is out of its reach. Two, as an answer on its way when someone signs out would undo one: a server says the browser is signed in, for as long as the session would last unused, and a sign-out in any app overrules it until Gateway signs someone in. Neither opens anything at a server.
+export const SIGNED_IN_COOKIE = '__Secure-deslop-signed-in'
+export const SIGNED_OUT_COOKIE = '__Secure-deslop-signed-out'
+
+export function isSignedIn(cookies: Record.ReadonlyRecord<string, string>) {
+	return cookies[SIGNED_IN_COOKIE] === '1' && cookies[SIGNED_OUT_COOKIE] !== '1'
+}
+
+// The domain whose cookies every app beside this one reads.
+export function parentDomain(origin: string) {
+	return pipe(new URL(origin).hostname, String.split('.'), Array.drop(1), Array.join('.'))
+}
+
+// How both are set, which is what lets a page overwrite a server's.
+export function signedCookie(origin: string) {
+	return {
+		domain: parentDomain(origin),
+		maxAge: Duration.days(IDLE_DAYS),
+		path: '/',
+		sameSite: 'lax',
+		secure: true
+	} as const
+}
 
 // The client address the runtime derived from its proxy, replacing any value a caller sent.
 export const CLIENT_HEADER = 'x-deslop-client'

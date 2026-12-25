@@ -14,6 +14,7 @@ import {
 	Option,
 	Path,
 	Predicate,
+	Record,
 	Ref,
 	Result,
 	String,
@@ -47,8 +48,18 @@ import {packageMetadata} from '#server/package.ts'
 import {layerRounds} from '#server/rounds.ts'
 import {AppRouter, isUnrecorded} from '#server/router.ts'
 import {Strangers, layerWithoutCallers} from '#server/strangers.ts'
-import {FRAME_HEADERS, SESSION_COOKIE, failureOptions, isSignOutConfirmed, upgradeOnlyHeaders} from '#shared/auth.ts'
-import type {RpcMember, RpcPublic} from '#shared/auth.ts'
+import {
+	FRAME_HEADERS,
+	SESSION_COOKIE,
+	SIGNED_IN_COOKIE,
+	SIGNED_OUT_COOKIE,
+	failureOptions,
+	isDenied,
+	isSignOutConfirmed,
+	signedCookie,
+	upgradeOnlyHeaders
+} from '#shared/auth.ts'
+import type {AuthError, RpcMember, RpcPublic} from '#shared/auth.ts'
 import {fetchDecoded} from '#shared/fetch.ts'
 import {layerOtlp} from '#shared/otlp.ts'
 import {RpcStream, layerRpcStream} from '#shared/rpc.ts'
@@ -188,6 +199,29 @@ export const signOutAtGateway = Effect.fn('Http.signOutAtGateway')(function* (ga
 	)
 })
 
+// The caller's account or why there is none, and with it whether the browser's pages may show offline what they saved: for as long again while its session stands, and no longer once Gateway doesn't know it. What a sign-out said is said again, as Safari forgets after a week what a page wrote, except on a device let in without a session, where nobody is signed in or out.
+export const accountAnswer = Effect.fn('Http.accountAnswer')(function* (
+	answer: Result.Result<Account, AuthError>,
+	cookies: Record.ReadonlyRecord<string, string>,
+	origins: Origins['Service']
+) {
+	const base = yield* Result.match(answer, {
+		onFailure: error => pipe(failureOptions(error), HttpServerResponse.empty, Effect.succeed),
+		onSuccess: account => HttpServerResponse.schemaJson(Account)(account, {headers: {'cache-control': 'no-store'}})
+	})
+	if (Option.isNone(origins.domain) || (Result.isFailure(answer) && !isDenied(answer.failure))) return base
+	const options = signedCookie(origins.app.origin)
+	if (Result.isSuccess(answer) && answer.success.signOut) {
+		const name = Record.has(cookies, SIGNED_OUT_COOKIE) ? SIGNED_OUT_COOKIE : SIGNED_IN_COOKIE
+		return HttpServerResponse.setCookieUnsafe(base, name, '1', options)
+	}
+	return pipe(
+		Result.isSuccess(answer) ? [SIGNED_IN_COOKIE, SIGNED_OUT_COOKIE] : [SIGNED_IN_COOKIE],
+		Array.filter(name => Record.has(cookies, name)),
+		Array.reduce(base, (response, name) => HttpServerResponse.expireCookieUnsafe(response, name, options))
+	)
+})
+
 export const layerRoutes = layerHttp(
 	Effect.gen(function* () {
 		const auth = yield* Auth
@@ -237,12 +271,10 @@ export const layerRoutes = layerHttp(
 				'GET',
 				ACCOUNT_PATH,
 				Effect.gen(function* () {
-					const account = yield* Effect.result(auth.recheck((yield* HttpServerRequest.HttpServerRequest).headers))
-					if (Result.isFailure(account)) return HttpServerResponse.empty(failureOptions(account.failure))
-					yield* opened.pipe(Ref.get, Effect.flatten, Effect.forkDetach)
-					return yield* HttpServerResponse.schemaJson(Account)(account.success, {
-						headers: {'cache-control': 'no-store'}
-					})
+					const request = yield* HttpServerRequest.HttpServerRequest
+					const account = yield* Effect.result(auth.recheck(request.headers))
+					if (Result.isSuccess(account)) yield* opened.pipe(Ref.get, Effect.flatten, Effect.forkDetach)
+					return yield* accountAnswer(account, request.cookies, origins)
 				})
 			)
 		]

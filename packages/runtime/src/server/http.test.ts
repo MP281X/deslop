@@ -1,16 +1,27 @@
 import {assert, it} from '@effect/vitest'
 
-import {Array, Effect, MutableRef, Option, String} from 'effect'
+import {Array, Effect, MutableRef, Option, Predicate, Result, String} from 'effect'
 
 // oxlint-disable-next-line @deslop/lint/test-boundaries -- which header names the caller is decided on the request itself, before any service answers.
 import {Cookies, HttpClient, HttpClientResponse, HttpServerRequest, HttpServerResponse} from 'effect/http'
 
-import {serverMiddleware, signOutAtGateway, namesTrace} from './http.ts'
+import {accountAnswer, serverMiddleware, signOutAtGateway, namesTrace} from './http.ts'
 import {Origins, originsOn} from './origins.ts'
 import {Strangers} from './strangers.ts'
 
-import {CLIENT_HEADER, SESSION_COOKIE} from '#shared/auth.ts'
+import {
+	AuthError,
+	CLIENT_HEADER,
+	SESSION_COOKIE,
+	SIGNED_IN_COOKIE,
+	SIGNED_OUT_COOKIE,
+	UserId,
+	isSignedIn
+} from '#shared/auth.ts'
+import {Account} from '#shared/schema.ts'
 
+const KEPT = 'Max-Age=2592000; Domain=example.test; Path=/; Secure; SameSite=Lax'
+const GONE = 'Max-Age=0; Domain=example.test; Path=/; Expires=Thu, 01 Jan 1970 00:00:00 GMT; Secure; SameSite=Lax'
 const app = new URL('https://app.example.test')
 const PUBLIC = originsOn('example.test', 'app')
 const LOCAL = Origins.of({app: new URL('http://localhost:5101'), domain: Option.none()})
@@ -134,6 +145,54 @@ it.effect(
 		assert.strictEqual((yield* signOut({origin: app.origin})).status, 503)
 	})
 )
+
+// What every app of this browser may show offline follows these cookies, so a wrong answer leaves a private page readable after a sign-out or takes reading away from someone signed in.
+const BOTH = {[SIGNED_IN_COOKIE]: '1', [SIGNED_OUT_COOKIE]: '1'}
+
+it.effect.each([
+	[
+		'a signed-in browser keeps its pages for as long as its session lasts unused',
+		true,
+		{},
+		[`${SIGNED_IN_COOKIE}=1; ${KEPT}`]
+	],
+	[
+		'a sign-out Gateway never heard stays one, though the session still opens the app',
+		true,
+		BOTH,
+		[`${SIGNED_OUT_COOKIE}=1; ${KEPT}`]
+	],
+	[
+		'a device let in without a session is neither',
+		false,
+		BOTH,
+		[`${SIGNED_IN_COOKIE}=; ${GONE}`, `${SIGNED_OUT_COOKIE}=; ${GONE}`]
+	],
+	['nor told anything it never had', false, {}, []],
+	['a session that ended leaves only the sign-out', 'SignIn', BOTH, [`${SIGNED_IN_COOKIE}=; ${GONE}`]],
+	['a refusal too', 'Refused', BOTH, [`${SIGNED_IN_COOKIE}=; ${GONE}`]],
+	['an outage changes nothing', 'Unavailable', BOTH, []]
+] as const)(
+	'%s',
+	Effect.fnUntraced(function* (row) {
+		const [, caller, cookies, expected] = row
+		const answer = Predicate.isBoolean(caller)
+			? Result.succeed(Account.make({id: UserId.make('github:1'), name: 'owner', signOut: caller}))
+			: Result.fail(AuthError.make({message: 'No', reason: caller}))
+		assert.deepStrictEqual(Cookies.toSetCookieHeaders((yield* accountAnswer(answer, cookies, PUBLIC)).cookies), [
+			...expected
+		])
+		// Nobody signs in on a local install, whose address has no domain to share a cookie on.
+		assert.deepStrictEqual(Cookies.toSetCookieHeaders((yield* accountAnswer(answer, cookies, LOCAL)).cookies), [])
+	})
+)
+
+it('a saved page opens only while a server says someone is signed in and nobody signed out since', () => {
+	assert.isTrue(isSignedIn({[SIGNED_IN_COOKIE]: '1'}))
+	assert.isFalse(isSignedIn(BOTH))
+	assert.isFalse(isSignedIn({}))
+	assert.isFalse(isSignedIn({[SIGNED_IN_COOKIE]: ''}))
+})
 
 it('takes the trace a caller names only by real ids', () => {
 	const real = {spanId: String.repeat('1', 16), traceId: String.repeat('a', 32)}
