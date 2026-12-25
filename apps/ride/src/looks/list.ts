@@ -1,12 +1,17 @@
-import {deep} from './deep.ts'
-import {eclipse} from './eclipse.ts'
-import {fog} from './fog.ts'
-import type {Look} from './look.ts'
-import {painted} from './painted.ts'
-import {paper} from './paper.ts'
-import {plumage} from './plumage.ts'
-import {quilt} from './quilt.ts'
-import {trails} from './trails.ts'
+// How the picture looks: the sky above it, and whether it is painted or only drawn. Another sky is one line here and its colours in weather.ts.
+import {VariantId} from '#room/contract.ts'
 
-// One at a time, the first is today's.
-export const LOOKS: readonly [Look, ...Look[]] = [painted, eclipse, quilt, deep, plumage, trails, fog, paper]
+export type LookVariant = {readonly id: VariantId; readonly name: string}
+
+export const INK = VariantId.make('ink')
+
+export const LOOKS: readonly LookVariant[] = [
+	{id: VariantId.make('colour'), name: 'Colour'},
+	{id: INK, name: 'Ink'}
+]
+
+export const SKIES: readonly LookVariant[] = [
+	{id: VariantId.make('sun'), name: 'Sun'},
+	{id: VariantId.make('rain'), name: 'Rain'},
+	{id: VariantId.make('night'), name: 'Night'}
+]

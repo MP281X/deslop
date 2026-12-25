@@ -1,506 +1,520 @@
-// What the air is full of when something happens. The one place that throws strokes about.
-import {Array, Number} from 'effect'
+// What an event of the fight does to eye, ear and hand: its sound, ink and drawn marks, a held picture, a push of the camera, a buzz.
+import {Function, Number, Option, Predicate, Record, Schema} from 'effect'
 
-import type {Figure} from './figure.ts'
-import type {Game} from './game.ts'
-import {FAST} from './rider.ts'
-import type {Feat, Rider} from './rider.ts'
-import {MADE} from './strokes.ts'
+import type {Input} from './input.ts'
 
-import type {Giant} from '#giants/giant.ts'
-import {SCARVES, scarfOf} from '#rig/colours.ts'
-import {clamp} from '#rig/space.ts'
-import type {Vector} from '#rig/space.ts'
+import type {Cast} from '#rig/cast.ts'
+import type {Camera} from '#rules/camera.ts'
+import {clamp, fx, fz, hyp2, rx, rz} from '#rules/math.ts'
+import type {Vec3} from '#rules/math.ts'
+import {Fighter, heldFor} from '#rules/sim.ts'
+import type {Sim, SimEvent} from '#rules/sim.ts'
 
-const PETALS: readonly Vector[] = [
-	[1, 0.96, 0.92],
-	[0.98, 0.42, 0.56],
-	[0.74, 0.5, 0.95],
-	[1, 0.8, 0.3]
-]
-// Of a land's paint: three tones of its ground and one of its warm patches.
-const EARTH = [3, 2, 4, 6]
-const RED: readonly Vector[] = [
-	[1, 0.27, 0.15],
-	[1, 0.52, 0.2],
-	[1, 0.85, 0.5],
-	[0.75, 0.13, 0.12]
-]
-const CLOTH: Vector = [0.42, 0.4, 0.72]
-const PALE: Vector = [1, 0.96, 0.86]
-const HONEY: Vector = [1, 0.76, 0.3]
-// From the outside in.
-const FIRE: readonly Vector[] = [
-	[0.75, 0.13, 0.12],
-	[1, 0.3, 0.15],
-	[1, 0.58, 0.2],
-	[1, 0.87, 0.5]
-]
-const WIND: Vector = [0.93, 0.97, 1]
+const Spot = Schema.Tuple([Schema.Finite, Schema.Finite, Schema.Finite])
+const Harm = Schema.Literals(['down', 'hurt'])
+const Hook = Schema.Literals(['pull', 'throw'])
 
-const SPRAY: readonly Vector[] = [
-	[1, 0.97, 0.88],
-	[0.62, 0.86, 0.92],
-	[0.27, 0.62, 0.8],
-	[1, 1, 0.96]
-]
+export type Where = {readonly x: number; readonly z: number}
 
-function oneOf(game: Game, list: readonly Vector[]) {
-	return list[Math.floor(game.dice.next() * list.length)] ?? PALE
+export type Hall = {
+	readonly cam: Camera
+	readonly cast: Cast
+	readonly input: Input
+	readonly play: (name: string, gain: number, where: Option.Option<Where>) => void
+	readonly sim: () => Sim
+	// How many cuts the chain has, which the next note is made of.
+	readonly step: (n: number) => void
 }
 
-// One of the colours of the ground under this place.
-function earth(game: Game, s: number, nth = Math.floor(game.dice.next() * EARTH.length)) {
-	const paint = game.land.here(s).paint
-	const at = (EARTH[nth] ?? 0) * 3
-	return [paint[at] ?? 0, paint[Number.increment(at)] ?? 0, paint[at + 2] ?? 0] satisfies Vector
+type Handler = (effects: Effects, value: unknown, who: unknown) => void
+
+function isFighter(who: unknown): who is Fighter {
+	return who instanceof Fighter
 }
 
-// Earth and grass at a landing; a clean one on a falling slope also leaves gold.
-export function landed(game: Game, rider: Rider) {
-	for (const _ of Array.range(1, Math.ceil(clamp(rider.landed * 0.5, 2, 16)))) {
-		game.strokes.put({
-			at: [rider.s + game.dice.between(-1, 1), rider.x + game.dice.between(-1, 1), rider.y + 0.3],
-			by: [
-				rider.vs * game.dice.between(0.3, 0.75),
-				game.dice.between(-7, 7),
-				game.dice.between(4, 9) + rider.landed * 0.16
-			],
-			colour: earth(game, rider.s),
-			life: game.dice.between(0.35, 0.6),
-			long: game.dice.between(0.35, 0.8),
-			made: MADE.earth,
-			wide: 0.1
-		})
-	}
-	if (!rider.clean || rider.along <= 44) return
-	for (const _ of Array.range(1, 8)) {
-		game.strokes.put({
-			at: [rider.s, rider.x + game.dice.between(-0.8, 0.8), rider.y + 0.2],
-			by: [rider.vs * game.dice.between(0.5, 0.9), game.dice.between(-3, 3), game.dice.between(3, 8)],
-			colour: earth(game, rider.s, 3),
-			falls: 12,
-			life: 0.45,
-			long: game.dice.between(0.8, 1.6),
-			made: MADE.earth,
-			wide: 0.09
-		})
-	}
+// Where an event says it happened.
+function markedAt(value: unknown) {
+	return Schema.decodeUnknownOption(Schema.Struct({at: Spot}))(value)
 }
 
-// The heart's splinters.
-export function shattered(game: Game, giant: Giant, rider: Rider) {
-	// A bigger heart bursts wider.
-	const wide = giant.size ** 0.5
-	for (const _ of Array.range(1, 70)) {
-		const along = Math.cos(game.dice.next() * 6.28)
-		const around = game.dice.next() * 6.28
-		const speed = game.dice.between(12, 46) * wide
-		game.strokes.put({
-			at: [giant.s - giant.front, giant.x + giant.aside, giant.y + giant.heart],
-			by: [
-				rider.vs * game.dice.between(0.2, 1.05) + along * speed * 0.4,
-				Math.cos(around) * speed,
-				Math.sin(around) * speed + 9
-			],
-			colour: oneOf(game, RED),
-			drag: 1.1,
-			falls: 24,
-			life: game.dice.between(0.6, 1.5),
-			long: game.dice.between(0.9, 2.6) * wide,
-			wide: game.dice.between(0.18, 0.42) * wide
-		})
-	}
+// Where whoever it happened to stands.
+function placeOf(who: unknown) {
+	return Schema.decodeUnknownOption(Schema.Struct({x: Schema.Finite, y: Schema.Finite, z: Schema.Finite}))(who)
 }
 
-// One of a giant's own colours.
-function paintOf(giant: Giant, nth: number) {
-	const [red = 1, green = 1, blue = 1] = giant.body.colours(giant.n).subarray(nth * 3, nth * 3 + 3)
-	return [red, green, blue] satisfies Vector
-}
-
-// A part of it is gone.
-export function splintered(game: Game, giant: Giant, rider: Rider) {
-	for (const n of Array.range(1, 12)) {
-		const around = game.dice.next() * 6.28
-		const speed = game.dice.between(8, 26)
-		game.strokes.put({
-			at: [rider.s + 2, rider.x, rider.y + 1.4],
-			by: [rider.vs * game.dice.between(0.4, 1), Math.cos(around) * speed, Math.sin(around) * speed + 5],
-			colour: paintOf(giant, [0, 3, 4, 9][n % 4] ?? 0),
-			falls: 24,
-			life: game.dice.between(0.4, 0.9),
-			long: game.dice.between(0.8, 2),
-			wide: game.dice.between(0.12, 0.3)
-		})
-	}
-}
-
-// Off a giant, or flicked away by it.
-export function bumped(game: Game, rider: Rider, giant: Giant) {
-	// In the colour of what they flew into: only a heart that breaks bursts red.
-	const colour = giant.isTrial ? paintOf(giant, 0) : CLOTH
-	game.jolt(0.5)
-	for (const _ of Array.range(1, 14)) {
-		game.strokes.put({
-			at: [rider.s + 2, rider.x, Number.increment(rider.y)],
-			by: [game.dice.between(-14, 2), game.dice.between(-12, 12), game.dice.between(-4, 14)],
-			colour,
-			life: 0.5,
-			long: game.dice.between(0.6, 1.3),
-			wide: 0.16
-		})
-	}
-}
-
-// A pale ring around a heart somebody is about to miss.
-export function passed(game: Game, giant: Giant) {
-	for (const n of Array.range(1, 34)) {
-		game.strokes.put({
-			at: [giant.s - giant.front, giant.x + giant.aside, giant.y + giant.heart],
-			by: [0, 0, 0],
-			colour: n % 3 === 0 ? HONEY : PALE,
-			life: game.dice.between(0.22, 0.3),
-			long: giant.reach * game.dice.between(0.3, 0.4),
-			made: MADE.line,
-			round: {angle: (n / 34) * 6.28, away: giant.reach * 1.5, turns: 0.6},
-			wide: 0.4
-		})
+// One line an event; what has none only sounds, if there is a sound of its name.
+const HANDLERS: Readonly<Record<string, Handler>> = {
+	again: effects => {
+		effects.again()
+	},
+	back: (effects, value) => {
+		effects.returned(value)
+	},
+	begin: effects => {
+		effects.roars(0.7, 16)
+	},
+	bent: (effects, value) => {
+		effects.bent(value)
+	},
+	blades: (effects, value, who) => {
+		effects.clash(value, who)
+	},
+	blow: (effects, value) => {
+		effects.blow(value)
+	},
+	break: (effects, _value, who) => {
+		effects.falls(who, 26)
+	},
+	broken: effects => {
+		effects.broken()
+	},
+	cash: (effects, value, who) => {
+		effects.cash(value, who)
+	},
+	clang: (effects, value, who) => {
+		effects.clang(value, who)
+	},
+	comes: (effects, _value, who) => {
+		effects.comes(who)
+	},
+	dead: effects => {
+		effects.dead()
+	},
+	down: (effects, value, who) => {
+		effects.hurt('down', value, who)
+	},
+	finish: (effects, value, who) => {
+		effects.finish(value, who)
+	},
+	flat: (effects, _value, who) => {
+		effects.floored(who)
+	},
+	gone: (effects, value) => {
+		effects.gone(value)
+	},
+	ground: (effects, value, who) => {
+		effects.falls(who, value === 'cracked' ? 8 : 30)
+	},
+	hit: (effects, value, who) => {
+		effects.hit(value, who)
+	},
+	hop: (effects, value, who) => {
+		effects.hop(value, who)
+	},
+	hurt: (effects, value, who) => {
+		effects.hurt('hurt', value, who)
+	},
+	jump: (effects, value, who) => {
+		effects.jump(value, who)
+	},
+	land: (effects, value, who) => {
+		effects.land(value, who)
+	},
+	leap: (effects, _value, who) => {
+		effects.sounds('swing', who, 0.8)
+	},
+	link: (effects, value) => {
+		effects.link(value)
+	},
+	nudge: (effects, value, who) => {
+		effects.nudge(value, who)
+	},
+	open: effects => {
+		effects.opens()
+	},
+	parry: (effects, value, who) => {
+		effects.parry(value, who)
+	},
+	pass: (effects, value, who) => {
+		effects.parry(value, who)
+	},
+	pull: (effects, _value, who) => {
+		effects.hook('pull', who)
+	},
+	rises: effects => {
+		effects.rises()
+	},
+	second: effects => {
+		effects.roars(1, 60)
+	},
+	shield: (effects, value, who) => {
+		effects.clash(value, who)
+	},
+	swing: (effects, value, who) => {
+		effects.swing(value, who)
+	},
+	throw: (effects, _value, who) => {
+		effects.hook('throw', who)
+	},
+	thud: effects => {
+		effects.thud()
+	},
+	turning: effects => {
+		effects.turning()
 	}
 }
 
-// A giant comes down again.
-export function stomped(game: Game, giant: Giant) {
-	game.jolt(0.8)
-	for (const _ of Array.range(1, 40)) {
-		const around = game.dice.next() * 6.28
-		game.strokes.put({
-			at: [
-				giant.s + Math.cos(around) * 9 * giant.size,
-				giant.x + Math.sin(around) * 11 * giant.size,
-				Number.increment(giant.y)
-			],
-			by: [
-				Math.cos(around) * game.dice.between(6, 26) + 8,
-				Math.sin(around) * game.dice.between(8, 26),
-				game.dice.between(5, 20)
-			],
-			colour: earth(game, giant.s),
-			life: game.dice.between(0.5, 1),
-			long: game.dice.between(0.8, 2.2),
-			made: MADE.earth,
-			wide: 0.2
-		})
-	}
-}
+export class Effects {
+	// So long the fight stands still, for a blow to be felt.
+	hold = 0
+	slowmo = 0
+	private readonly hall: Hall
 
-// Up from a friend.
-export function hopped(game: Game, rider: Rider) {
-	for (const n of Array.range(1, 16)) {
-		game.strokes.put({
-			at: [rider.s, rider.x, rider.y + 0.5],
-			by: [rider.vs * game.dice.between(0.6, 1), game.dice.between(-13, 13), game.dice.between(-3, 9)],
-			colour: n % 2 === 0 ? PALE : HONEY,
-			falls: 8,
-			life: 0.42,
-			long: game.dice.between(0.8, 1.7),
-			wide: 0.13
-		})
+	constructor(hall: Hall) {
+		this.hall = hall
 	}
-}
 
-// Up by a friend's gift: a jet in the colour of whoever did it.
-export function tossed(game: Game, rider: Rider, by: Figure) {
-	const own = scarfOf(by)
-	for (const n of Array.range(1, 16)) {
-		game.strokes.put({
-			at: [rider.s + game.dice.between(-1, 1), rider.x + game.dice.between(-1, 1), rider.y],
-			by: [rider.vs * 0.8, game.dice.between(-3, 3), game.dice.between(4, 20)],
-			colour: n % 4 === 0 ? PALE : own,
-			falls: 8,
-			life: game.dice.between(0.4, 0.7),
-			long: game.dice.between(1.2, 2.6),
-			made: MADE.line,
-			wide: 0.18
-		})
-	}
-}
-
-// A wave runs out through the ground from under a rider and along with it, so fast outwards, in its own colour.
-export function ringed(game: Game, figure: Figure, out: number) {
-	const own = scarfOf(figure)
-	// Behind the rider is the eye: there it stays low and ends soon.
-	for (const n of Array.range(1, 56)) {
-		const around = (n / 56) * 6.283
-		const speed = out * game.dice.between(0.85, 1)
-		game.strokes.put({
-			at: [figure.rider.s + Math.cos(around) * 2, figure.rider.x + Math.sin(around) * 2, figure.rider.y + 0.4],
-			by: [
-				figure.rider.vs + Math.cos(around) * speed,
-				Math.sin(around) * speed,
-				Math.cos(around) < 0 ? game.dice.between(0, 2) : game.dice.between(5, 10)
-			],
-			colour: n % 3 === 0 ? PALE : own,
-			life: game.dice.between(0.35, 0.55) * Number.min(1, 1 + Math.cos(around) * 0.7),
-			long: game.dice.between(1.2, 2.6),
-			wide: 0.3
-		})
-	}
-}
-
-// Flames from the whole body, or what is left of them behind a dive.
-export function burned(game: Game, figure: Figure, dt: number) {
-	// Not into the eye.
-	if (
-		game.isLate ||
-		figure.near < 1 ||
-		!game.isNear(figure) ||
-		game.dice.next() >= dt * 46 ||
-		!game.strokes.isRoomy()
-	) {
-		return
-	}
-	game.strokes.put({
-		at: [
-			figure.rider.s + game.dice.between(-0.5, 0.5),
-			figure.rider.x + game.dice.between(-0.6, 0.6),
-			figure.rider.y + game.dice.between(0.4, 2.8)
-		],
-		by: [figure.rider.vs * 0.76, game.dice.between(-2, 2), figure.rider.vy * 0.7 + game.dice.between(0, 4)],
-		colour: oneOf(game, RED),
-		drag: 0,
-		falls: 0,
-		life: game.dice.between(0.25, 0.42),
-		long: game.dice.between(0.8, 2),
-		wide: 0.2
-	})
-}
-
-// A flower opens somewhere around, and stands there until the ride is past.
-export function bloomed(game: Game, figure: Figure, dt: number) {
-	if (game.isLate || !game.isNear(figure) || game.dice.next() >= dt * 15 || !game.strokes.isRoomy()) return
-	const s = figure.rider.s + game.dice.between(10, 44)
-	const x = figure.rider.x + game.dice.between(-6, 6)
-	const y = game.land.height(x, s)
-	const life = game.dice.between(1.2, 1.8)
-	const colour = oneOf(game, PETALS)
-	for (const side of [-0.35, 0, 0.35]) {
-		game.strokes.put({
-			at: [s, x + side, y + 1.1 - Math.abs(side) * 0.4],
-			by: [0, side, 0.5],
-			colour,
-			drag: 0,
-			falls: 0,
-			life,
-			long: 0.7,
-			wide: 0.24
-		})
-	}
-}
-
-// Thrown at a heart: a ring of pale strokes bursts from the friend's arms.
-export function flung(game: Game, rider: Rider, friend: Rider) {
-	for (const n of Array.range(1, 26)) {
-		const around = game.dice.next() * 6.28
-		const speed = game.dice.between(6, 16)
-		game.strokes.put({
-			at: [friend.s + Math.cos(around), friend.x + Math.sin(around), rider.y - 0.5],
-			by: [friend.vs * 0.8 + Math.cos(around) * speed, Math.sin(around) * speed, game.dice.between(1, 9)],
-			colour: n % 2 === 0 ? PALE : HONEY,
-			falls: 8,
-			life: 0.45,
-			long: game.dice.between(0.8, 1.8),
-			wide: 0.14
-		})
-	}
-}
-
-// Water where they go in, come out or skip.
-function crown(game: Game, rider: Rider) {
-	const hard = 0.12 * Number.min(40, Math.abs(rider.vy))
-	for (const _ of Array.range(1, 18)) {
-		const around = game.dice.next() * 6.28
-		const out = game.dice.between(4, 10) + hard
-		game.strokes.put({
-			at: [rider.s + Math.cos(around), rider.x + Math.sin(around), game.land.water(rider.s) + 0.2],
-			by: [
-				rider.vs * game.dice.between(0.3, 0.7) + Math.cos(around) * out * 0.6,
-				Math.sin(around) * out,
-				game.dice.between(4, 11) + hard * 1.6
-			],
-			colour: oneOf(game, SPRAY),
-			falls: 30,
-			life: game.dice.between(0.4, 0.75),
-			long: game.dice.between(0.6, 1.5),
-			wide: game.dice.between(0.1, 0.22)
-		})
-	}
-}
-
-// What the land does with a rider: water around them, dust off a soft cap, light off the bright band.
-export function done(game: Game, rider: Rider, feat: Feat) {
-	if (feat === 'dive' || feat === 'leap' || feat === 'skip') crown(game, rider)
-	if (feat !== 'seam' && feat !== 'cap') return
-	for (const n of Array.range(1, 13)) {
-		const around = game.dice.next() * 6.28
-		const out = game.dice.between(4, 10)
-		game.strokes.put({
-			at: [rider.s + Math.cos(around), rider.x + Math.sin(around), rider.y + 0.2],
-			by: [
-				rider.vs * game.dice.between(0.3, feat === 'seam' ? 1.05 : 0.7) + Math.cos(around) * out * 0.6,
-				Math.sin(around) * out,
-				game.dice.between(4, 11)
-			],
-			colour: n % 2 === 0 ? PALE : HONEY,
-			falls: 15,
-			life: game.dice.between(0.4, 0.75),
-			long: game.dice.between(0.6, 1.5),
-			wide: 0.12
-		})
-	}
-}
-
-// Speed shows: grass flies up behind the board, long pale strokes hang in the air.
-export function rushed(game: Game, rider: Rider, dt: number) {
-	const speed = rider.speed()
-	const under = game.land.water(rider.s) - rider.y
-	if (rider.wet && under > 1.5 && game.dice.next() < dt * 60) {
-		// Bubbles.
-		game.strokes.put({
-			at: [
-				rider.s - game.dice.between(0, 3),
-				rider.x + game.dice.between(-1.2, 1.2),
-				rider.y + game.dice.between(0, 1.6)
-			],
-			by: [rider.vs * 0.55, game.dice.between(-1.5, 1.5), game.dice.between(3, 7)],
-			colour: WIND,
-			falls: -14,
-			life: game.dice.between(0.4, 0.8),
-			long: game.dice.between(0.15, 0.35),
-			wide: game.dice.between(0.08, 0.2)
-		})
-	}
-	if (rider.isLit && !rider.air && game.dice.next() < dt * 70) {
-		// The bright band sprays light to both sides.
-		const side = game.dice.next() < 0.5 ? -1 : 1
-		game.strokes.put({
-			at: [rider.s - 0.6, rider.x + side * 0.5, rider.y + 0.15],
-			by: [rider.vs * 0.75, side * game.dice.between(3, 9), game.dice.between(2, 7)],
-			colour: PALE,
-			falls: 14,
-			life: 0.35,
-			long: game.dice.between(0.9, 1.8),
-			wide: 0.09
-		})
-	}
-	if (!rider.air && speed > 34 && game.dice.next() < dt * speed * 0.5) {
-		game.strokes.put({
-			at: [Number.decrement(rider.s), rider.x + game.dice.between(-0.5, 0.5), rider.y + 0.2],
-			by: [rider.vs * 0.45, game.dice.between(-4, 4), game.dice.between(3, 8)],
-			colour: earth(game, rider.s),
-			life: 0.4,
-			long: game.dice.between(0.3, 0.7),
-			made: MADE.earth,
-			wide: 0.085
-		})
-	}
-	if (speed <= FAST || game.dice.next() >= dt * 26) return
-	const around = game.dice.between(-2.6, 2.6)
-	const high = Number.max(
-		rider.y + 2 + Math.cos(around) * game.dice.between(3, 13),
-		game.land.height(rider.x, rider.s + 40) + 2
-	)
-	game.strokes.put({
-		at: [rider.s + game.dice.between(26, 52), rider.x + Math.sin(around) * game.dice.between(5, 15), high],
-		by: [rider.vs * 0.12, 0, rider.vy * 0.12],
-		colour: WIND,
-		drag: 0,
-		falls: 0,
-		life: 0.8,
-		long: game.dice.between(3, 7),
-		made: MADE.wind,
-		wide: 0.045
-	})
-}
-
-// Something between friends: a star in this rider's colour.
-export function sparked(game: Game, figure: Figure, fast: number) {
-	for (const n of Array.range(1, 6 + fast)) {
-		const around = game.dice.next() * 6.28
-		const speed = game.dice.between(0.5, 1) * fast
-		game.strokes.put({
-			at: [Number.increment(figure.rider.s), figure.rider.x, figure.rider.y + 1.6],
-			by: [figure.rider.vs * game.dice.between(0.8, 1.05), Math.cos(around) * speed, Math.sin(around) * speed + 2],
-			colour: n % 3 === 0 ? PALE : (SCARVES[figure.place] ?? PALE),
-			falls: 6,
-			life: game.dice.between(0.35, 0.6),
-			long: game.dice.between(0.7, 1.7),
-			wide: 0.14
-		})
-	}
-}
-
-// A burning ring, `away` metres from its middle, that stands so many seconds; inside it a band in the colour of who flew through.
-export function hooped(game: Game, at: Vector, by: Figure, ring: {readonly away: number; readonly life: number}) {
-	Array.forEach([...FIRE, SCARVES[by.place] ?? PALE], (colour, band) => {
-		for (const n of Array.range(1, 26)) {
-			game.strokes.put({
-				at,
-				by: [0, 0, 0],
-				colour,
-				life: ring.life * game.dice.between(0.85, 1),
-				long: ring.away * game.dice.between(0.2, 0.32),
-				made: MADE.line,
-				round: {angle: (n / 26) * 6.28, away: ring.away + 1.2 - band * 0.42 + game.dice.between(-0.2, 0.2), turns: 1.1},
-				wide: 0.42
-			})
+	drain(events: readonly SimEvent[]) {
+		for (const event of events) {
+			const handler = Record.get(HANDLERS, event.t)
+			if (Option.isNone(handler)) this.sounds(event.t, event.who)
+			else handler.value(this, event.v, event.who)
 		}
-	})
-}
-
-// The wind that fetches somebody: it shoots past them from where they are, so it never lies before them.
-export function gusted(game: Game, rider: Rider) {
-	const around = game.dice.next() * 6.28
-	const away = game.dice.between(2, 3.8)
-	game.strokes.put({
-		at: [rider.s + game.dice.between(0, 5), rider.x + Math.cos(around) * away, rider.y + 1.6 + Math.sin(around) * away],
-		by: [rider.vs + game.dice.between(16, 30), -Math.cos(around) * 3, rider.vy - Math.sin(around) * 3],
-		colour: WIND,
-		drag: 0,
-		falls: 0,
-		life: 0.6,
-		long: game.dice.between(1.6, 3.4),
-		made: MADE.line,
-		wide: 0.08
-	})
-}
-
-// Drawn along on a friend's ribbon: streaks in the friend's colour shoot past towards them.
-export function hauled(game: Game, figure: Figure, pull: {readonly by: Figure; readonly force: number}, dt: number) {
-	if (
-		pull.force <= 6 ||
-		game.isLate ||
-		!game.isNear(figure) ||
-		game.dice.next() >= dt * 24 ||
-		!game.strokes.isRoomy()
-	) {
-		return
 	}
-	const ahead = Number.max(4, pull.by.rider.apart(figure.rider))
-	const from = [game.dice.between(-1, 1), game.dice.between(0, 2.4)] as const
-	game.strokes.put({
-		at: [figure.rider.s, figure.rider.x + from[0], figure.rider.y + from[1]],
-		by: [
-			pull.by.rider.vs + 34,
-			((pull.by.rider.x - figure.rider.x - from[0]) * 34) / ahead + pull.by.rider.vx,
-			((pull.by.rider.y + 1.6 - figure.rider.y - from[1]) * 34) / ahead + pull.by.rider.vy
-		],
-		colour: scarfOf(pull.by),
-		drag: 0,
-		falls: 0,
-		life: Number.min(0.7, ahead / 34),
-		long: game.dice.between(1.2, 2.4),
-		made: MADE.line,
-		wide: 0.1
-	})
+
+	private get boss() {
+		return this.hall.sim().boss
+	}
+
+	private get bossAt() {
+		return [this.boss.x, this.boss.base + 1.6, this.boss.z] satisfies Vec3
+	}
+
+	private isMe(who: unknown) {
+		return who === this.hall.sim().me
+	}
+
+	// Oneself is loud, the others are in the background.
+	sounds(name: string, who: unknown, gain = 1) {
+		this.hall.play(name, gain * (isFighter(who) && !this.isMe(who) ? 0.4 : 1), placeOf(who))
+	}
+
+	private roar(name: string, gain = 1) {
+		this.hall.play(name, gain, Option.some(this.boss))
+	}
+
+	private stops(seconds: number) {
+		this.hold = Number.max(this.hold, seconds)
+	}
+
+	// How much of a blow of his reaches you through the ground.
+	private get near() {
+		const sim = this.hall.sim()
+		return clamp(1.3 - hyp2(sim.me.x - sim.boss.x, sim.me.z - sim.boss.z) / 14)
+	}
+
+	private floorAt(x: number, z: number) {
+		// oxlint-disable-next-line @deslop/lint/no-native-method-call -- Ground.at samples the square's height, not Array.prototype.at.
+		return this.hall.sim().ground.at(x, z)
+	}
+
+	private ink(
+		at: Vec3,
+		n: number,
+		how: {readonly isRed?: boolean; readonly power?: number; readonly size?: number; readonly to?: Vec3} = {}
+	) {
+		const to = how.to ?? [0, 0, 0]
+		this.hall.cast.splashes.ink({
+			at,
+			floor: this.floorAt(at[0], at[2]),
+			isRed: how.isRed === true,
+			n,
+			power: how.power ?? 1.3,
+			size: how.size ?? 1,
+			to: [to[0], to[2]]
+		})
+	}
+
+	private dust(at: Where, size: number) {
+		this.hall.cast.splashes.mark('dust', [at.x, this.floorAt(at.x, at.z) + 0.05, at.z], size)
+	}
+
+	again() {
+		this.hall.cam.reset(Math.PI)
+		this.hall.cast.clear()
+	}
+
+	swing(value: unknown, who: unknown) {
+		this.sounds(value === 'l3' || value === 'rise' || value === 'plunge' ? 'heave' : 'swing', who)
+		if (value !== 'dull' || !isFighter(who)) return
+		this.hall.cast.splashes.mark('dull', [who.x + fx(who.yaw) * 0.8, who.y + 1.2, who.z + fz(who.yaw) * 0.8], 0.45)
+	}
+
+	hit(value: unknown, who: unknown) {
+		Option.map(Schema.decodeUnknownOption(Schema.Struct({at: Spot, dir: Spot, w: Schema.Finite}))(value), hit => {
+			const isBig = hit.w > 0.5
+			this.sounds(isBig ? 'chop' : 'cut', who)
+			this.ink(hit.at, isBig ? 44 : 20, {power: isBig ? 1.6 : 1.15, to: hit.dir})
+			this.hall.cast.splashes.mark(isBig ? 'heavy' : 'cut', hit.at, isBig ? 1.35 : 0.8)
+			if (!this.isMe(who)) return
+			this.stops(heldFor(hit.w))
+			this.hall.cam.kick(hit.dir[0] * (1 + hit.w * 2), hit.dir[1] * (0.6 + hit.w), hit.dir[2] * (1 + hit.w * 2))
+			this.hall.input.rumble(hit.w, 0.4 + hit.w * 0.5, 60 + hit.w * 120)
+		})
+	}
+
+	nudge(value: unknown, who: unknown) {
+		Option.map(markedAt(value), read => {
+			this.sounds('cut', who, 0.8)
+			this.ink(read.at, 8, {isRed: true, power: 0.9})
+			if (!isFighter(who) || !this.touchesMe(value, who)) return
+			this.stops(0.05)
+			this.hall.cam.kick(who.vx * 0.12, 0.3, who.vz * 0.12)
+			this.hall.input.rumble(0.4, 0.4, 90)
+		})
+	}
+
+	private touchesMe(value: unknown, who: unknown) {
+		return (
+			this.isMe(who) ||
+			Option.exists(Schema.decodeUnknownOption(Schema.Struct({by: Schema.instanceOf(Fighter)}))(value), read =>
+				this.isMe(read.by)
+			)
+		)
+	}
+
+	clash(value: unknown, who: unknown) {
+		Option.map(markedAt(value), read => {
+			this.sounds('parry', who, 0.8)
+			this.hall.cast.splashes.mark('shut', read.at, 0.8)
+			if (!this.touchesMe(value, who)) return
+			this.stops(0.07)
+			this.hall.input.rumble(0.3, 0.9, 110)
+		})
+	}
+
+	clang(value: unknown, who: unknown) {
+		Option.map(Schema.decodeUnknownOption(Schema.Struct({at: Spot, dir: Spot, part: Schema.String}))(value), clang => {
+			this.sounds(clang.part === 'door' ? 'wood' : 'stone', who)
+			this.sounds('clang', who)
+			this.hall.cast.splashes.mark('shut', clang.at, 0.6)
+			if (!this.isMe(who)) return
+			this.stops(0.09)
+			this.hall.cam.kick(clang.dir[0] * -2.4, 0.4, clang.dir[2] * -2.4)
+			this.hall.input.rumble(0.9, 1, 160)
+		})
+	}
+
+	cash(value: unknown, who: unknown) {
+		Option.map(Schema.decodeUnknownOption(Schema.Struct({at: Spot, n: Schema.Finite}))(value), cash => {
+			this.hall.step(cash.n)
+			this.roar('cash')
+			this.roar('finish', 0.5 + cash.n * 0.1)
+			this.stops(0.1 + 0.006 * cash.n)
+			this.hall.cam.kick(0, -2.4 - cash.n * 0.4, 0)
+			this.hall.input.rumble(1, 1, 200 + cash.n * 40)
+			this.hall.cast.splashes.mark('heavy', cash.at, 1.6 + Number.min(cash.n, 8) * 0.15)
+			this.ink(cash.at, 30 + Number.min(cash.n, 8) * 6, {power: 2.1})
+			Option.map(placeOf(who), at => {
+				this.dust(at, 1.3)
+			})
+		})
+	}
+
+	finish(value: unknown, who: unknown) {
+		Option.map(markedAt(value), read => {
+			this.roar('finish')
+			this.sounds('chop', who)
+			this.hall.cast.splashes.mark('heavy', read.at, 2.6)
+			this.ink(read.at, 70, {power: 2.1})
+			this.stops(0.14)
+			this.hall.cam.kick(0, -2.5, 0)
+			this.hall.input.rumble(1, 1, 260)
+		})
+	}
+
+	parry(value: unknown, who: unknown) {
+		Option.map(markedAt(value), read => {
+			const isMine = this.isMe(who)
+			this.hall.play('parry', isMine ? 1 : 0.8, placeOf(who))
+			if (isFighter(who)) this.hall.cast.moment(who, 'parry', who.yaw)
+			this.stops(isMine ? 0.12 : 0.05)
+			this.hall.cast.splashes.mark('back', read.at, 1.7)
+			this.ink(read.at, 26, {power: 1.5})
+			this.hall.input.rumble(0.4, 1, 160)
+		})
+	}
+
+	blow(kind: unknown) {
+		const boss = this.boss
+		const near = this.near
+		const isWide = Option.exists(boss.b, blow => Predicate.isNotUndefined(blow.arc))
+		if (isWide) this.roar('sweep')
+		else if (kind === 'jab' || kind === 'hook' || kind === 'shove') this.roar('jab')
+		if (isWide || kind === 'shove') {
+			this.hall.cam.kick(rx(boss.yaw) * -1.5 * near, 0, rz(boss.yaw) * -1.5 * near)
+			return
+		}
+		const far = Option.match(boss.b, {
+			onNone: Function.constant(3),
+			onSome: blow => (blow.ring ? 0 : Number.min(blow.len, 4.2))
+		})
+		const at = {x: boss.x + fx(boss.yaw) * far, z: boss.z + fz(boss.yaw) * far}
+		this.roar('slam', kind === 'jab' ? 0.6 : 1)
+		this.dust(at, 2.6)
+		this.ink([at.x, this.floorAt(at.x, at.z) + 0.1, at.z], 34, {power: 1.7})
+		this.stops(0.03)
+		this.hall.cam.kick(0, -3.6 * near, 0)
+		this.hall.input.rumble(0.8 * near, 0.3, 160)
+	}
+
+	bent(value: unknown) {
+		const k = Option.match(Schema.decodeUnknownOption(Schema.Struct({k: Schema.Finite}))(value), {
+			onNone: Function.constant(0.5),
+			onSome: read => read.k
+		})
+		this.roar('stone', 0.5 + k * 0.5)
+		this.ink(this.bossAt, 10)
+	}
+
+	broken() {
+		this.roar('plate')
+		this.hall.play('dead', 0.5, Option.none())
+		this.ink(this.bossAt, 60, {power: 2.2})
+		this.dust(this.boss, 2.2)
+		this.stops(0.12)
+		this.hall.cam.kick(0, -3, 0)
+		this.hall.input.rumble(0.7, 0.3, 220)
+	}
+
+	rises() {
+		this.roar('heave')
+		this.roar('roar', 0.6)
+		this.dust(this.boss, 2.2)
+		this.ink(this.bossAt, 16)
+		this.hall.cam.kick(0, 2, 0)
+	}
+
+	opens() {
+		this.roar('kneel', 0.6)
+		this.stops(0.06)
+	}
+
+	thud() {
+		this.roar('slam', 0.7)
+		this.dust(this.boss, 2)
+		this.hall.cam.kick(0, -2.5, 0)
+	}
+
+	returned(value: unknown) {
+		Option.map(markedAt(value), read => {
+			this.roar('slam')
+			this.roar('chop')
+			this.stops(0.12)
+			this.ink(read.at, 40, {power: 1.8})
+			this.hall.cast.splashes.mark('heavy', read.at, 2)
+			this.hall.cam.kick(0, -3, 0)
+		})
+	}
+
+	dead() {
+		this.roar('finish')
+		this.hall.play('dead', 1, Option.none())
+		this.hold = 0.5
+		this.slowmo = 1.6
+		this.ink(this.bossAt, 80, {power: 2.6, size: 1.4})
+		this.hall.cast.splashes.mark('heavy', this.bossAt, 1.8)
+		this.hall.input.rumble(1, 1, 700)
+	}
+
+	turning() {
+		this.roar('plate')
+		this.hold = 0.2
+	}
+
+	roars(gain: number, drops: number) {
+		this.roar('roar', gain)
+		this.dust(this.boss, 1.6 + gain)
+		this.ink(this.bossAt, drops, {power: 1 + gain})
+		this.hall.cam.kick(0, 3 * gain, 0)
+		if (gain >= 1) this.hall.input.rumble(1, 0.4, 600)
+	}
+
+	comes(who: unknown) {
+		this.sounds('kneel', who, 0.5)
+		Option.map(placeOf(who), at => {
+			this.ink([at.x, at.y + 0.4, at.z], 16)
+		})
+	}
+
+	gone(value: unknown) {
+		Option.map(markedAt(value), read => {
+			this.hall.play('chop', 0.7, Option.some({x: read.at[0], z: read.at[2]}))
+			this.ink(read.at, 40, {power: 1.6})
+		})
+	}
+
+	floored(who: unknown) {
+		Option.map(placeOf(who), at => {
+			this.hall.play('land', 0.8, Option.some(at))
+			this.dust(at, 1.3)
+			this.ink([at.x, at.y + 0.1, at.z], 18)
+		})
+	}
+
+	hop(value: unknown, who: unknown) {
+		Option.map(markedAt(value), read => {
+			this.sounds('hop', who)
+			this.hall.cast.splashes.mark('up', read.at, 1.2)
+			this.ink(read.at, 14)
+		})
+	}
+
+	jump(value: unknown, who: unknown) {
+		this.sounds('jump', who)
+		if (value !== 'jump3' && value !== 'long' && value !== 'high' && value !== 'back') return
+		this.sounds('swing', who, 0.6)
+		Option.map(placeOf(who), at => {
+			this.hall.cast.splashes.mark('up', [at.x, at.y + 0.05, at.z], 1)
+		})
+	}
+
+	land(value: unknown, who: unknown) {
+		const strength = Option.getOrElse(Schema.decodeUnknownOption(Schema.Finite)(value), Function.constant(0.4))
+		this.sounds('land', who, clamp(strength + 0.3))
+		if (strength < 0.6) return
+		Option.map(placeOf(who), at => {
+			this.dust(at, 1)
+		})
+	}
+
+	hurt(name: typeof Harm.Type, value: unknown, who: unknown) {
+		if (!isFighter(who)) return
+		const isDown = name === 'down'
+		const middle: Vec3 = [who.x, who.y + 1.1, who.z]
+		const from = Option.match(markedAt(value), {onNone: () => middle, onSome: read => read.at})
+		this.sounds(name, who)
+		this.ink(middle, isDown ? 40 : 22, {isRed: true, power: 1.4})
+		this.hall.cast.splashes.mark('cut', middle, 0.9)
+		this.hall.cast.moment(who, 'hurt', Math.atan2(from[0] - who.x, from[2] - who.z))
+		if (!this.isMe(who)) return
+		this.stops(0.12)
+		this.hall.cam.kick(who.vx * 0.3, 1.6, who.vz * 0.3)
+		this.hall.input.rumble(1, 1, isDown ? 420 : 260)
+	}
+
+	hook(name: typeof Hook.Type, who: unknown) {
+		this.sounds('pull', who)
+		if (isFighter(who)) this.hall.cast.moment(who, name, who.yaw)
+	}
+
+	link(value: unknown) {
+		Option.map(Schema.decodeUnknownOption(Schema.Struct({n: Schema.Finite}))(value), read => {
+			this.hall.step(read.n)
+			this.hall.play('link', 1, Option.none())
+		})
+	}
+
+	// A slab or a post gives way.
+	falls(what: unknown, drops: number) {
+		Option.map(placeOf(what), at => {
+			this.hall.play('slam', 0.8, Option.some(at))
+			this.hall.play('plate', 1, Option.some(at))
+			this.dust(at, 2.4)
+			this.ink([at.x, at.y + 0.4, at.z], drops, {power: 1.8})
+			if (drops < 10) return
+			this.hall.cam.kick(0, -4, 0)
+			this.stops(0.08)
+		})
+	}
 }

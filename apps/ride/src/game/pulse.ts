@@ -4,6 +4,7 @@ import {Array, Number, Option} from 'effect'
 import {Ease} from './ease.ts'
 
 import {Feeling} from '#room/contract.ts'
+import {lerp} from '#rules/math.ts'
 
 const MANY = 1300
 // How many sizes the canvas has below the finest: each new one costs memory and a moment.
@@ -18,27 +19,22 @@ function at(sorted: Float32Array, share: number) {
 export class Pulse {
 	readonly ease = new Ease()
 
-	private readonly finest: number
 	private readonly frames = new Float32Array(MANY)
 	private readonly scripts = new Float32Array(MANY)
 	private count = 0
 	private time = 0
 
-	constructor(ratio: number) {
-		this.finest = Number.min(3, ratio)
-	}
-
-	// How many of the canvas' pixels a point of the page gets.
-	scale() {
-		return this.finest * (1 - (Number.round(this.ease.share * STEPS, 0) / STEPS) * 0.4)
+	// How many of the canvas' pixels a point of the page gets, between these two.
+	scale(finest: number, least: number) {
+		return lerp(finest, Number.min(finest, least), Number.round(this.ease.share * STEPS, 0) / STEPS)
 	}
 
 	// One frame: how long it took, and how much of that was ours. Every ten seconds there is something to say.
-	beat(frame: number, script: number, people: number, opened: number) {
+	beat(frame: number, script: number, people: number, now: {readonly opened: number; readonly scale: number}) {
 		// Longer than that, nobody was looking.
 		if (frame > 240) return Option.none<Feeling>()
 		// Until there is a picture the page works as hard as it can, and it still catches up then.
-		if (opened > 0 && performance.now() > opened + EARLY) this.ease.beat(frame)
+		if (now.opened > 0 && performance.now() > now.opened + EARLY) this.ease.beat(frame)
 		if (this.count < MANY) {
 			this.frames[this.count] = frame
 			this.scripts[this.count] = script
@@ -53,10 +49,10 @@ export class Pulse {
 			height: innerHeight,
 			late: Array.countBy(Array.fromIterable(frames), ms => ms > 25),
 			middle: at(frames, 0.5),
-			opened,
+			opened: now.opened,
 			people,
 			ratio: devicePixelRatio,
-			scale: Number.round(this.scale(), 2),
+			scale: Number.round(now.scale, 2),
 			script: at(scripts, 0.5),
 			slowest: at(frames, 1),
 			width: innerWidth

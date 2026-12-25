@@ -1,7 +1,7 @@
 // The game's clock on this phone: what the server's says now, as far as its answers tell. The one that came back quickest was held up least, so it knows best.
 import {Array, Number, Order, pipe} from 'effect'
 
-import {clamp} from '#rig/space.ts'
+import {clamp} from '#rules/math.ts'
 
 type Answer = {readonly ahead: number; readonly at: number; readonly took: number}
 
