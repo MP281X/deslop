@@ -107,9 +107,13 @@ function linkedRoute(event: MouseEvent) {
 	)
 }
 
+function addressedRoute() {
+	return Option.getOrElse(PortfolioRoute.parse(location.pathname), () => PortfolioRoute.Home())
+}
+
 // The routes the page shows: the first from the address, then each link to the other page, pushed in place, and each Back or Forward.
 const routes = Stream.concat(
-	Stream.sync(() => Option.getOrElse(PortfolioRoute.parse(location.pathname), () => PortfolioRoute.Home())),
+	Stream.sync(addressedRoute),
 	pipe(
 		// The listener reads the press as it dispatches, so its preventDefault keeps the browser from loading the page.
 		Stream.callback<PortfolioRoute>(queue => {
@@ -130,11 +134,7 @@ const routes = Stream.concat(
 				history.pushState(undefined, '', path)
 			})
 		),
-		Stream.merge(
-			Stream.map(Stream.fromEventListener(window, 'popstate'), () =>
-				Option.getOrElse(PortfolioRoute.parse(location.pathname), () => PortfolioRoute.Home())
-			)
-		)
+		Stream.merge(Stream.map(Stream.fromEventListener(window, 'popstate'), addressedRoute))
 	)
 )
 
