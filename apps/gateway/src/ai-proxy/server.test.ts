@@ -29,6 +29,8 @@ import {
 	HttpServerRequest,
 	HttpServerResponse
 } from 'effect/http'
+// oxlint-disable-next-line @deslop/lint/test-boundaries -- a store that cannot be read is made by taking its table away.
+import {SqlClient} from 'effect/sql'
 import {TestClock} from 'effect/testing'
 
 import {layerMemoryStore} from '@deslop/runtime/server/store'
@@ -109,36 +111,35 @@ function outgoing(request: HttpClientRequest.HttpClientRequest, context: Context
 // The proxy, and all it sent for a call.
 const forwarding = Effect.gen(function* () {
 	const sent = MutableRef.make(Array.empty<ReturnType<typeof outgoing>>())
-	const ai = Context.get(
-		yield* Layer.build(
-			AiProxy.layer.pipe(
-				Layer.provideMerge(layerMemoryStore),
-				Layer.provide(
-					Layer.merge(
-						NodeCrypto.layer,
-						Layer.succeed(
-							HttpClient.HttpClient,
-							HttpClient.make((request, _url, _signal, fiber) => {
-								MutableRef.update(sent, Array.append(outgoing(request, fiber.context)))
-								return Effect.succeed(
-									HttpClientResponse.fromWeb(
-										request,
-										HttpServerResponse.toWeb(HttpServerResponse.jsonUnsafe({}, {headers: {'set-cookie': 'a=b'}}))
-									)
+	const built = yield* Layer.build(
+		AiProxy.layer.pipe(
+			Layer.provideMerge(layerMemoryStore),
+			Layer.provide(
+				Layer.merge(
+					NodeCrypto.layer,
+					Layer.succeed(
+						HttpClient.HttpClient,
+						HttpClient.make((request, _url, _signal, fiber) => {
+							MutableRef.update(sent, Array.append(outgoing(request, fiber.context)))
+							return Effect.succeed(
+								HttpClientResponse.fromWeb(
+									request,
+									HttpServerResponse.toWeb(HttpServerResponse.jsonUnsafe({}, {headers: {'set-cookie': 'a=b'}}))
 								)
-							})
-						)
+							)
+						})
 					)
 				)
 			)
-		),
-		AiProxy
+		)
 	)
+	const ai = Context.get(built, AiProxy)
 	for (const secret of ['sk-ant-own-00000000', 'oc_sk_own_00000000']) {
 		yield* ai.setKey(DEVELOPER.id, Redacted.make(secret))
 	}
 	return {
 		ai,
+		breakStore: Context.get(built, SqlClient.SqlClient)`DROP TABLE ai_keys`,
 		call: Effect.fnUntraced(function* (
 			rest: string,
 			options: {
@@ -177,7 +178,8 @@ const forwarding = Effect.gen(function* () {
 				HttpServerRequest.fromWeb(request)
 			)
 			return {headers: answer.headers, sent: MutableRef.get(sent), status: answer.status}
-		})
+		}),
+		sent
 	}
 })
 
@@ -249,5 +251,15 @@ it.effect(
 			uploading: forwarded.ai.removeKey(DEVELOPER.id, key.id)
 		})
 		assert.deepStrictEqual([revoked.status, revoked.sent.length], [402, 0])
+	}, Effect.scoped)
+)
+
+it.effect(
+	'keys that cannot be read send nothing and fail as an outage',
+	Effect.fnUntraced(function* () {
+		const forwarded = yield* forwarding
+		yield* forwarded.breakStore
+		const failed = yield* Effect.flip(forwarded.call('anthropic/v1/messages', {body: TO_CLAUDE}))
+		assert.deepStrictEqual([failed.reason, MutableRef.get(forwarded.sent)], ['Unavailable', []])
 	}, Effect.scoped)
 )
