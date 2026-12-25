@@ -102,14 +102,14 @@ const OFFERS: Readonly<Record<Axis, (h: WebHost<MenuMessage>, choice: Choice) =>
 	}
 
 export function Menu(elements: WebVocabulary, host: MenuHost) {
-	const Touch = Command.make('Ride/Touch', {args: {change: Change}}, request =>
+	const Touch = Command.make('Signal/Touch', {args: {change: Change}}, request =>
 		Effect.sync(() => {
 			host.touch(request.change)
 			return Component.noop
 		})
 	)
-	return Component.withElements(elements)({message: MenuMessage, model: MENU_MODEL, name: 'Ride'}).make({
-		head: () => [Head.title('Doorman')],
+	return Component.withElements(elements)({message: MenuMessage, model: MENU_MODEL, name: 'Signal'}).make({
+		head: () => [Head.title('Signal')],
 		init: () => ({axis: 'feel' as const, choice: TODAY, isOpen: false}),
 		subscriptions: () => [
 			Subscription.make(

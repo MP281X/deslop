@@ -5,7 +5,7 @@ import {layerRpc} from '@deslop/runtime/server/http'
 
 import icon from './icon.svg'
 
-import {RideRpcs} from '#room/contract.ts'
+import {SignalRpcs} from '#room/contract.ts'
 import {Rooms} from '#room/server.ts'
 
 runApp({
@@ -14,10 +14,10 @@ runApp({
 	routes: Layer.provide(
 		layerRpc({
 			disableTracing: true,
-			group: RideRpcs,
-			handlers: RideRpcs.toLayer(
+			group: SignalRpcs,
+			handlers: SignalRpcs.toLayer(
 				Effect.map(Rooms, rooms =>
-					RideRpcs.of({
+					SignalRpcs.of({
 						'room.feel': payload => rooms.feel(payload.feeling),
 						'room.join': (payload, options) => rooms.join(payload, options.client.id),
 						'room.move': (payload, options) => rooms.move(payload, options.client.id)

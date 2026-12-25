@@ -9,11 +9,11 @@ import {Lesson} from '#game/hands.ts'
 import {Play} from '#game/play.ts'
 import {Menu} from '#menu/view.ts'
 import {loadFigures} from '#rig/figures.ts'
-import {RideClient, Room} from '#room/client.ts'
+import {SignalClient, Room} from '#room/client.ts'
 import type {SkillName} from '#rules/brain.ts'
 
 // Where the page keeps its fight while it is opened anew.
-const KEPT = 'ride-doorman'
+const KEPT = 'signal-fight'
 
 const BOT_NAMES: Readonly<Record<string, SkillName>> = {
 	beginner: 'beginner',
@@ -72,7 +72,7 @@ Effect.gen(function* () {
 		!(hands instanceof HTMLCanvasElement) ||
 		Predicate.isNull(root)
 	) {
-		return yield* Effect.die('Ride has no page to play on')
+		return yield* Effect.die('Signal has no page to play on')
 	}
 	const params = new URLSearchParams(location.search)
 	const isStill = params.has('still')
@@ -82,7 +82,7 @@ Effect.gen(function* () {
 		Option.flatMapNullishOr(key => BOT_NAMES[key])
 	)
 	const parsedSeed = pipe(params.get('seed'), Option.fromNullishOr, Option.flatMap(Number.parse))
-	const seenBefore = Option.isSome(keptUnder('doorman'))
+	const seenBefore = Option.isSome(keptUnder('signal'))
 	const learn = params.has('learn') || (!isStill && Option.isNone(bot) && !seenBefore)
 
 	const figures = yield* loadFigures
@@ -111,7 +111,7 @@ Effect.gen(function* () {
 				isStill || Option.isSome(bot)
 					? Lesson.literals
 					: pipe(
-							keptUnder('ride-hands'),
+							keptUnder('signal-hands'),
 							Option.filter(() => !params.has('learn')),
 							Option.match({onNone: Array.empty<string>, onSome: String.split(' ')})
 						)
@@ -182,11 +182,11 @@ Effect.gen(function* () {
 		Stream.map(() => !document.hidden),
 		Stream.changes
 	)
-	yield* room.play(RideClient.layer, isSeen, renew)
+	yield* room.play(SignalClient.layer, isSeen, renew)
 }).pipe(
 	Effect.tapCause(cause =>
 		Effect.andThen(
-			Effect.logError('Ride startup failed', cause),
+			Effect.logError('Signal startup failed', cause),
 			Effect.sync(() => {
 				document.body.classList.add('failed')
 			})

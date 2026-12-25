@@ -32,8 +32,8 @@
 					"tools/build/src/widget/expo-target.config.js",
 					"apps/*/src/push/iphone-config.ts",
 					"apps/*/src/web/document.ts",
-					// Makes Ride's figures, by hand.
-					"apps/ride/src/sculpt/**"
+					// Makes Signal's figures, by hand.
+					"apps/signal/src/sculpt/**"
 				]
 			},
 			// Web and MCP render the same views. Services still cannot import views, or views any service.
@@ -55,20 +55,20 @@
 					"packages/components/src/native/**",
 					"packages/runtime/src/iphone/**",
 					"packages/*/src/{client,web}/**",
-					// Ride draws on a canvas instead of in views.
-					"apps/ride/src/looks/**",
-					"apps/ride/src/rig/**",
-					"apps/ride/src/game/{effects,hands,hud,ink,input,music,play,pulse,screen,sheet,sound,still,zoom}.ts",
-					"apps/ride/src/menu/icons.ts",
-					"apps/ride/src/room/client.ts"
+					// Signal draws on a canvas instead of in views.
+					"apps/signal/src/looks/**",
+					"apps/signal/src/rig/**",
+					"apps/signal/src/game/{effects,hands,hud,ink,input,music,play,pulse,screen,sheet,sound,still,zoom}.ts",
+					"apps/signal/src/menu/icons.ts",
+					"apps/signal/src/room/client.ts"
 				]
 			},
-			// Ride's rules run on the client and server alike: pure numbers, no page and no service.
+			// Signal's rules run on the client and server alike: pure numbers, no page and no service.
 			{
 				"name": "game",
 				"patterns": [
-					"apps/ride/src/{bosses,enemies,game,places,rules,shape,weapons}/**",
-					"apps/ride/src/room/{sync,watch,world}.ts"
+					"apps/signal/src/{bosses,enemies,game,places,rules,shape,weapons}/**",
+					"apps/signal/src/room/{sync,watch,world}.ts"
 				]
 			},
 			// Server layers point one way: the entry composes transports, transports call services, services build on shared code.
@@ -162,8 +162,8 @@
 	],
 	"overrides": [
 		{
-			// Ride is made of classes, and fallow does not see a call on a member or a list item, whose type is inferred.
-			"files": ["apps/ride/src/{game,looks,rig,room,rules,shape}/**"],
+			// Signal is made of classes, and fallow does not see a call on a member or a list item, whose type is inferred.
+			"files": ["apps/signal/src/{game,looks,rig,room,rules,shape}/**"],
 			"rules": {"unused-class-member": "off"}
 		}
 	],

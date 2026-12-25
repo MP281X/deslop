@@ -20,15 +20,15 @@ import {RpcClient} from 'effect/rpc'
 import {RpcStream} from '@deslop/runtime/shared/rpc'
 import {layerPageProtocol} from '@deslop/runtime/web/client'
 
-import {Deed, Join, Key, Move, RideRpcs, Run, UNTOLD, changed, digits} from './contract.ts'
+import {Deed, Join, Key, Move, SignalRpcs, Run, UNTOLD, changed, digits} from './contract.ts'
 import type {Change, Choice, Feeling, Moved, Welcome} from './contract.ts'
 import {Watch} from './watch.ts'
 import {World} from './world.ts'
 
 import type {FighterInput} from '#rules/sim.ts'
 
-export class RideClient extends Context.Service<RideClient>()('@deslop/ride/room/client/RideClient', {
-	make: RpcClient.make(RideRpcs.middleware(RpcStream), {disableTracing: true, flatten: true})
+export class SignalClient extends Context.Service<SignalClient>()('@deslop/signal/room/client/SignalClient', {
+	make: RpcClient.make(SignalRpcs.middleware(RpcStream), {disableTracing: true, flatten: true})
 }) {
 	static readonly layerWithoutProtocol = Layer.effect(this, this.make)
 	static readonly layer = Layer.provide(this.layerWithoutProtocol, layerPageProtocol)
@@ -240,7 +240,7 @@ export class Room {
 		})
 	}
 
-	private ask(client: typeof RideClient.Service, asked: Asked) {
+	private ask(client: typeof SignalClient.Service, asked: Asked) {
 		return Effect.map(client('room.move', asked.move), moved => {
 			this.heard = this.now()
 			this.watch.hear(asked.at + moved.waited, this.heard, moved.seconds)
@@ -248,7 +248,7 @@ export class Room {
 		})
 	}
 
-	private stay(client: typeof RideClient.Service) {
+	private stay(client: typeof SignalClient.Service) {
 		this.heard = this.now()
 		const told = Stream.mapEffect(
 			Stream.fromQueue(this.tools.moves),
@@ -278,10 +278,14 @@ export class Room {
 		)
 	}
 
-	play<Needs>(line: Layer.Layer<RideClient>, isSeen: Stream.Stream<boolean>, again: Effect.Effect<void, never, Needs>) {
+	play<Needs>(
+		line: Layer.Layer<SignalClient>,
+		isSeen: Stream.Stream<boolean>,
+		again: Effect.Effect<void, never, Needs>
+	) {
 		const fight = Layer.fresh(line).pipe(
 			Layer.build,
-			Effect.flatMap(services => this.stay(Context.get(services, RideClient))),
+			Effect.flatMap(services => this.stay(Context.get(services, SignalClient))),
 			Effect.scoped,
 			Effect.ignoreCause({log: 'Debug', message: 'The fight goes on alone'}),
 			Effect.andThen(() => {

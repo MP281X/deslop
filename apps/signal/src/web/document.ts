@@ -4,7 +4,7 @@ import type {Plugin} from 'vite-plus'
 
 const plugins = [
 	{
-		name: 'ride-document',
+		name: 'signal-document',
 		// Preload the forged figures alongside the script.
 		transformIndexHtml: (_html, context) =>
 			pipe(
@@ -30,7 +30,7 @@ export const document = {
 		<meta name="color-scheme" content="only dark" />
 		<meta name="theme-color" content="#0b0b0b" />
 		<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-		<title>Doorman</title>
+		<title>Signal</title>
 		<link rel="icon" href="/src/icon.svg" />
 		<link rel="stylesheet" href="/src/menu/view.css" />
 		<link rel="apple-touch-icon" href="/apple-touch-icon.png" />
