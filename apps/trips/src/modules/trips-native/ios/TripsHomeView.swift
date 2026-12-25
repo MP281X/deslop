@@ -56,6 +56,7 @@ final class TripsHomeProps: ExpoSwiftUI.ViewProps {
   var onOpenRide = EventDispatcher()
   var onCloseTicket = EventDispatcher()
   var onReload = EventDispatcher()
+  var onSignIn = EventDispatcher()
   var onSignOut = EventDispatcher()
 }
 
@@ -83,7 +84,7 @@ struct TripsHomeView: ExpoSwiftUI.View {
   var body: some View {
     SidebarPage(
       account: page?.account, notice: page?.notice, tool: page.flatMap(look), accent: Color(token: props.accent) ?? .primary,
-      retry: { props.onReload([:]) }, signOut: { props.onSignOut([:]) }, content: content
+      retry: { props.onReload([:]) }, signIn: { props.onSignIn([:]) }, signOut: { props.onSignOut([:]) }, content: content
     )
     .onChange(of: props.page, initial: true) { _, value in
       guard let next = TripsPage(prop: value) else { return }

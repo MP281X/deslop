@@ -21,7 +21,6 @@ import {AsyncResult, Atom, AtomRegistry, AtomRpc} from 'effect/reactivity'
 import {RpcClientError} from 'effect/rpc'
 import {Command, Subscription} from 'effect/ui'
 
-import {isDeniedCause} from '@deslop/runtime/client/live-stream'
 import {Shell, observeRead} from '@deslop/runtime/client/shell'
 import {AuthError} from '@deslop/runtime/shared/auth'
 import {RpcStream} from '@deslop/runtime/shared/rpc'
@@ -82,22 +81,21 @@ const makeReads = Effect.fnUntraced(function* () {
 		open: (call: Client['Service']) => Stream.Stream<A, E>,
 		remember: (generation: number, value: A) => Effect.Effect<void>
 	) {
-		return shell.stream(Client, (call, get, generation) =>
-			Stream.suspend(() => open(call)).pipe(
+		return shell.stream(
+			Client,
+			(call, _, generation) =>
 				// Shown at once, and saved once it is known whose it is.
-				Stream.tap(value => admitted.pipe(Effect.andThen(remember(generation, value)), Effect.forkChild)),
-				Stream.tapCause(cause => {
-					if (generation !== get.once(shell.credentials) || !isDeniedCause(cause)) return Effect.void
-					get.set(keptAtom, HashMap.empty())
-					get.set(snapshot.refusedAtom, Option.some(generation))
-					MutableRef.set(snapshot.remembered, {
-						...MutableRef.get(snapshot.remembered),
-						generation,
-						value: NOTHING_SAVED
-					})
-					return shell.refuseSnapshot(generation)
-				})
-			)
+				Stream.tap(
+					Stream.suspend(() => open(call)),
+					value => admitted.pipe(Effect.andThen(remember(generation, value)), Effect.forkChild)
+				),
+			(get, generation) => {
+				if (generation !== get.once(shell.credentials)) return Effect.void
+				get.set(keptAtom, HashMap.empty())
+				get.set(snapshot.refusedAtom, Option.some(generation))
+				MutableRef.set(snapshot.remembered, {...MutableRef.get(snapshot.remembered), generation, value: NOTHING_SAVED})
+				return shell.refuseSnapshot(generation)
+			}
 		)
 	}
 

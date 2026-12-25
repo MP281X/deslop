@@ -22,6 +22,8 @@ public struct SidebarAccount: Decodable, Hashable {
   let initial: String?
   public let name: String?
   let signingOut: Bool
+  // Whether the page stands on what this iPhone kept until someone signs in.
+  let signsIn: Bool
   let signsOut: Bool
 }
 
@@ -49,6 +51,7 @@ public struct SidebarPage<Content: View>: View {
   let accent: Color
   let open: (String) -> Void
   let retry: () -> Void
+  let signIn: () -> Void
   let signOut: () -> Void
   let content: (PagePose) -> Content
   @Environment(\.horizontalSizeClass) private var width
@@ -63,16 +66,17 @@ public struct SidebarPage<Content: View>: View {
   // A page with nothing to choose beside it but the account.
   public init(
     account: SidebarAccount?, notice: String?, tool: SidebarTool?, accent: Color, retry: @escaping () -> Void,
-    signOut: @escaping () -> Void, @ViewBuilder content: @escaping (PagePose) -> Content
+    signIn: @escaping () -> Void, signOut: @escaping () -> Void, @ViewBuilder content: @escaping (PagePose) -> Content
   ) {
     self.init(
       account: account, notice: notice, tool: tool, items: [], selected: nil, accent: accent, open: { _ in }, retry: retry,
-      signOut: signOut, content: content)
+      signIn: signIn, signOut: signOut, content: content)
   }
 
   init(
     account: SidebarAccount?, notice: String?, tool: SidebarTool? = nil, items: [SidebarItem], selected: String?, accent: Color,
-    open: @escaping (String) -> Void, retry: @escaping () -> Void, signOut: @escaping () -> Void, @ViewBuilder content: @escaping (PagePose) -> Content
+    open: @escaping (String) -> Void, retry: @escaping () -> Void, signIn: @escaping () -> Void, signOut: @escaping () -> Void,
+    @ViewBuilder content: @escaping (PagePose) -> Content
   ) {
     self.account = account
     self.notice = notice
@@ -82,11 +86,12 @@ public struct SidebarPage<Content: View>: View {
     self.accent = accent
     self.open = open
     self.retry = retry
+    self.signIn = signIn
     self.signOut = signOut
     self.content = content
   }
 
-  private var hasAccount: Bool { account.map { $0.name != nil || $0.signsOut } ?? false }
+  private var hasAccount: Bool { account.map { $0.name != nil || $0.signsIn || $0.signsOut } ?? false }
 
   public var body: some View {
     GeometryReader { bounds in
@@ -237,7 +242,9 @@ public struct SidebarPage<Content: View>: View {
   // All of `size` takes the tap; in a bar iOS sees to that.
   private func menu(_ account: SidebarAccount, size: CGFloat? = nil) -> some View {
     Menu {
-      if account.signsOut {
+      if account.signsIn {
+        Section(account.name.map { "@\($0)" } ?? "") { Button("Sign In", systemImage: "person.crop.circle", action: signIn) }
+      } else if account.signsOut {
         Section(account.name.map { "@\($0)" } ?? "") {
           Button("Sign Out", systemImage: "rectangle.portrait.and.arrow.right", role: .destructive, action: signOut)
             .disabled(account.signingOut)

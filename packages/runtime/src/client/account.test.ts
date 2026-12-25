@@ -563,3 +563,114 @@ it.effect(
 		assert.isFalse(app.registry.get(app.lifecycle.blocked))
 	})
 )
+
+const signInAsked = AuthError.make({message: 'Sign in first', reason: 'SignIn'})
+
+// A device that was let in as `owner` and saved a copy, then opened again to `answers`.
+const refusedLater = Effect.fnUntraced(function* (owner: Account, options: {readonly leavesForSignIn: boolean}) {
+	const fixture = snapshotFixture()
+	const answers = yield* Queue.unbounded<Effect.Effect<Account, AuthError>>()
+	const host = {
+		acceptSignIn: Effect.succeedNone,
+		endSession: Effect.void,
+		leavesForSignIn: options.leavesForSignIn,
+		read: Effect.succeed(owner),
+		recordFirstValue: Function.constant(Effect.void),
+		snapshot: fixture.host
+	} satisfies AccountHost
+	const before = yield* mount(Layer.succeed(Host, host))
+	yield* AtomRegistry.getResult(before.registry, before.lifecycle.account)
+	yield* before.lifecycle.snapshot(Schema.String).save(0, 'Own flight')
+	const app = yield* mount(Layer.succeed(Host, {...host, read: Effect.flatten(Queue.take(answers))}))
+	return {
+		answer: Effect.fnUntraced(function* (next: Effect.Effect<Account, AuthError>) {
+			app.lifecycle.check()
+			yield* Queue.offer(answers, next)
+			yield* Effect.forEach(Array.range(1, 20), () => Effect.yieldNow, {concurrency: 1, discard: true})
+		}),
+		app,
+		copy: app.lifecycle.snapshot(Schema.String),
+		entries: fixture.entries
+	}
+})
+
+it.effect(
+	'an iPhone the tailnet let in keeps its copy while it is outside, and goes on by itself once it is back',
+	Effect.fnUntraced(function* () {
+		for (const first of ['answer', 'copy'] as const) {
+			const phone = yield* refusedLater(tailnet, {leavesForSignIn: false})
+			if (first === 'copy') yield* phone.copy.load
+			yield* phone.answer(Effect.fail(signInAsked))
+			assert.strictEqual(Option.getOrThrow(yield* phone.copy.load).value, 'Own flight')
+			yield* phone.answer(Effect.fail(signInAsked))
+			assert.isTrue(phone.app.registry.get(phone.app.lifecycle.outside))
+			assert.isTrue(phone.app.registry.get(phone.app.lifecycle.canReopen))
+			assert.isFalse(phone.app.registry.get(phone.app.lifecycle.reachable))
+			assert.isTrue(MutableHashMap.has(phone.entries, 'copy'))
+
+			yield* phone.answer(Effect.succeed(tailnet))
+			assert.deepStrictEqual(
+				AsyncResult.value(phone.app.registry.get(phone.app.lifecycle.account)),
+				Option.some(tailnet)
+			)
+			assert.isFalse(phone.app.registry.get(phone.app.lifecycle.outside))
+			assert.isTrue(phone.app.registry.get(phone.app.lifecycle.reachable))
+			// Nothing started over, so no screen came between.
+			assert.strictEqual(phone.app.registry.get(phone.app.lifecycle.credentials), 0)
+			assert.isTrue(MutableHashMap.has(phone.entries, 'copy'))
+
+			yield* phone.answer(Effect.fail(signInAsked))
+			assert.isTrue(phone.app.registry.get(phone.app.lifecycle.outside))
+			assert.deepStrictEqual(
+				AsyncResult.value(phone.app.registry.get(phone.app.lifecycle.account)),
+				Option.some(tailnet)
+			)
+			yield* phone.app.lifecycle.signOut
+			assert.strictEqual(MutableHashMap.size(phone.entries), 0)
+			yield* phone.answer(Effect.fail(signInAsked))
+			assert.isFalse(phone.app.registry.get(phone.app.lifecycle.outside))
+			assert.deepStrictEqual(
+				AsyncResult.error(phone.app.registry.get(phone.app.lifecycle.account)),
+				Option.some(signInAsked)
+			)
+		}
+	})
+)
+
+it.effect(
+	'a refusal clears the copy of a session, of a browser, of someone else and of an account that is refused by name',
+	Effect.fnUntraced(function* () {
+		const refusedByName = AuthError.make({message: 'No access', reason: 'Refused'})
+		const bob = Account.make(Struct.assign(tailnet, {id: UserId.make('github:2')}))
+		for (const refusal of [
+			{answer: Effect.fail(signInAsked), leavesForSignIn: false, owner: github},
+			{answer: Effect.fail(signInAsked), leavesForSignIn: true, owner: tailnet},
+			{answer: Effect.fail(refusedByName), leavesForSignIn: false, owner: tailnet},
+			{answer: Effect.succeed(bob), leavesForSignIn: false, owner: tailnet}
+		] as const) {
+			// Also after a while outside, where the device keeps it at first.
+			for (const outside of refusal.owner.signOut || refusal.leavesForSignIn ? [false] : [false, true]) {
+				const device = yield* refusedLater(refusal.owner, refusal)
+				yield* device.copy.load
+				if (outside) yield* device.answer(Effect.fail(signInAsked))
+				yield* device.answer(refusal.answer)
+				assert.isFalse(device.app.registry.get(device.app.lifecycle.outside))
+				assert.strictEqual(MutableHashMap.size(device.entries), 0)
+				assert.deepStrictEqual(yield* device.copy.load, Option.none())
+			}
+		}
+	})
+)
+
+it.effect(
+	'a copy this version cannot read is nothing saved, so the iPhone is asked to sign in',
+	Effect.fnUntraced(function* () {
+		const phone = yield* refusedLater(tailnet, {leavesForSignIn: false})
+		assert.deepStrictEqual(yield* phone.app.lifecycle.snapshot(Schema.Finite).load, Option.none())
+		yield* phone.answer(Effect.fail(signInAsked))
+		assert.deepStrictEqual(
+			AsyncResult.error(phone.app.registry.get(phone.app.lifecycle.account)),
+			Option.some(signInAsked)
+		)
+	})
+)

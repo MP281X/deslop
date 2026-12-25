@@ -83,8 +83,9 @@ export function deleteQuestion(name: string, presses: QuestionPresses) {
 	return {...presses, act: DELETE, title: deleteTitle(name)} satisfies QuestionOptions
 }
 
-// What a sign-out the server did not confirm is titled, on every surface.
+// What a sign-out the server did not confirm and a failed sign-in are titled, on every surface.
 export const SIGN_OUT_FAILED = 'Couldn’t finish signing out'
+export const SIGN_IN_FAILED = 'Couldn’t sign in'
 
 // A failed action as the iPhone's system alert, and on the web as `failureToast`: `title` names what failed, such as “Couldn’t delete FR 206”, with the cause under it, or without one the cause stands alone; OK closes it.
 export function failureAlert(options: {cause: string; dismiss: Press; title?: string | undefined}) {

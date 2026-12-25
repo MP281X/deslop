@@ -25,8 +25,9 @@ import type {AccountHost} from '#client/account.ts'
 import {isDeniedCause, isDropped, isOutdated, isReadmittedCause, keepValueThroughOutages} from '#client/live-stream.ts'
 import {writeOutcome} from '#client/protocol.ts'
 import type {layerSocketProtocol} from '#client/protocol.ts'
+import {outsideTailnet} from '#client/sign-out.ts'
 import {isSavedRead} from '#client/snapshot.ts'
-import {AuthError} from '#shared/auth.ts'
+import {AuthError, isSignInAsked} from '#shared/auth.ts'
 import {Account} from '#shared/schema.ts'
 
 // A retired socket cannot deliver a late reply or accept another request, even if its client is still held by a command.
@@ -91,7 +92,11 @@ function makeShell(
 		if (registry.get(lifecycle.blocked) || generation !== registry.get(lifecycle.credentials)) {
 			return yield* AuthError.make({message: 'The account changed. Try again.', reason: 'Refused'})
 		}
-		return yield* Effect.provideContext(Effect.flatten(client.useSync(request)), context)
+		return yield* client.useSync(request).pipe(
+			Effect.flatten,
+			Effect.catchIf(isSignInAsked, error => lifecycle.taken(error)),
+			Effect.provideContext(context)
+		)
 	})
 
 	return {
@@ -133,23 +138,28 @@ function makeShell(
 			lifecycle.check()
 			reads.refresh()
 		},
-		// A live read of the account signed in now. `open` runs once and its stream again for each connection. Isolate each atom's previous success even when a saved view wraps the stream.
+		// A live read of the account signed in now. `open` runs once and its stream again for each connection. Isolate each atom's previous success even when a saved view wraps the stream. `refused` lets go of what a refusal takes along.
 		stream<Self, Call, A, E>(
 			client: Client<Self, Call>,
-			open: (call: Call, get: Atom.AtomContext, generation: number) => Stream.Stream<A, E, Self>
+			open: (call: Call, get: Atom.AtomContext, generation: number) => Stream.Stream<A, E, Self>,
+			refused: (get: Atom.AtomContext, generation: number) => Effect.Effect<void> = () => Effect.void
 		) {
 			const generationAtoms = Atom.family((generation: number) =>
 				client.runtime.atom(get => {
 					// Nothing is asked while the account changes: refused then, it would read as a server out of reach.
 					if (generation !== get(lifecycle.credentials) || get(lifecycle.blocked)) return Stream.never
+					if (get(lifecycle.outside)) return Stream.fail(outsideTailnet)
 					return pipe(
-						client.useSync(call => keepValueThroughOutages(get, open(call, get, generation))),
+						client.useSync(call => keepValueThroughOutages(get, lifecycle.waited(open(call, get, generation)))),
 						Stream.unwrap,
-						Stream.tapCause(cause => {
-							if (isReadmittedCause(cause)) return lifecycle.readmit(generation)
-							// An answer this app cannot read may be a refusal; the account over HTTP always can be read. A check already on its way may have asked before the refusal, so this one starts anew.
-							return isOutdated(cause) ? Effect.sync(lifecycle.check) : Effect.void
-						})
+						Stream.tapCause(
+							Effect.fnUntraced(function* (cause) {
+								if (isDeniedCause(cause)) yield* refused(get, generation)
+								if (isReadmittedCause(cause)) yield* lifecycle.readmit(generation)
+								// An answer this app cannot read may be a refusal; the account over HTTP always can be read. A check already on its way may have asked before the refusal, so this one starts anew.
+								else if (isOutdated(cause)) lifecycle.check()
+							})
+						)
 					)
 				})
 			)

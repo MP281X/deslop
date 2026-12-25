@@ -68,6 +68,9 @@ class Binding extends Schema.Class<Binding, {readonly brand: unique symbol}>('ru
 	}
 }
 
+// Whose a copy is, whatever it holds.
+const Kept = Schema.fromJsonString(Schema.Struct({key: Binding}))
+
 // The key on disk is a local revocation marker, not a credential and not evidence of admission.
 export function deviceSnapshots(host: SnapshotHostOptions) {
 	const storage = host.storage
@@ -81,6 +84,15 @@ export function deviceSnapshots(host: SnapshotHostOptions) {
 	)
 	return {
 		clear,
+		// Whether the copy here is of someone the tailnet let in, who has no session to end.
+		fromTailnet: Effect.gen(function* () {
+			const epoch = yield* storage.read('epoch')
+			const copy = Option.flatMap(yield* storage.read('copy'), Schema.decodeOption(Kept))
+			return Option.exists(
+				Option.all({copy, epoch}),
+				found => Binding.belongsTo(found.copy.key, host, found.epoch) && !found.copy.key.signOut
+			)
+		}),
 		snapshot: <A>(schema: Schema.Codec<A, unknown>) => {
 			const Text = Schema.fromJsonString(Schema.Struct({key: Binding, value: schema}))
 
