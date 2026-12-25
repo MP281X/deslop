@@ -17,4 +17,6 @@ Pod::Spec.new do |s|
     'DEFINES_MODULE' => 'YES',
   }
   s.source_files = '**/*.swift'
+  # Compiled into each app's widget extension instead.
+  s.exclude_files = 'widget/**'
 end

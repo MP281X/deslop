@@ -17,11 +17,12 @@ async function status(url) {
 	return (await fetch(url, {signal: AbortSignal.timeout(10_000)})).status
 }
 
-// The page, and the socket the page and the iPhone app read.
+// The page, the widget snapshot and the socket the page and the iPhone app read.
 async function screenFaults(url, parts) {
-	const [page, socket] = await Promise.all([status(url), socketOpens(url)])
+	const [page, widget, socket] = await Promise.all([status(url), status(`${url}/api/widget`), socketOpens(url)])
 	return [
 		page !== (parts.has('web') ? 200 : 404) && `its page answers ${page}`,
+		widget !== (parts.has('iphone') ? 200 : 404) && `its widget answers ${widget}`,
 		socket !== (parts.has('web') || parts.has('iphone')) && `its socket ${socket ? 'opens' : 'does not open'}`
 	]
 }

@@ -1,0 +1,37 @@
+import type {DateTime} from 'effect'
+import {Array, Function, HashMap, HashSet, Option, String, Tuple, pipe} from 'effect'
+
+import {noneOf} from '@deslop/components/format'
+import type {PicturesWidget} from '@deslop/runtime/server/widget'
+
+import type {ChapterEntry, ProgressPoint} from './contract.ts'
+
+import {indexLibrary, libraryRows, shelfOf} from '#library/screen.ts'
+import {scanPath} from '#reader/shared.ts'
+
+// The first covers of the shelf the app opens on, which is where a tap leads, as a small widget opens one address.
+export function opmWidget(
+	entries: readonly ChapterEntry[],
+	progress: readonly ProgressPoint[],
+	now: DateTime.Utc
+): typeof PicturesWidget.Type {
+	const places = HashMap.fromIterable(Array.map(progress, point => Tuple.make(point.key, point)))
+	const library = indexLibrary(entries)
+	const shelves = {manga: libraryRows(library.manga, now, places), webcomic: libraryRows(library.webcomic, now, places)}
+	const rows = shelfOf(shelves, 'chapters', '', HashSet.empty()).rows
+	return {
+		link: '/',
+		scene: {
+			pictures: pipe(
+				rows,
+				Array.take(4),
+				Array.map(row => ({
+					name: row.badge.label,
+					// Only a scan this server hands out.
+					path: pipe(Option.fromUndefinedOr(row.cover), Option.map(scanPath), Option.filter(String.startsWith('/')))
+				}))
+			)
+		},
+		spoken: Option.match(Array.head(rows), {onNone: Function.constant(noneOf('chapters')), onSome: row => row.title})
+	}
+}

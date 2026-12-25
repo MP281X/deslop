@@ -124,7 +124,7 @@ export class Sessions extends Context.Service<Sessions>()('@deslop/gateway/sessi
 				yield* changed
 				return secret
 			}, asAuthError('Cannot create the session')),
-			// The session a secret opens, whoever it is of; its lease starts over, and a use counts as its latest activity.
+			// The session a secret opens, whoever it is of. Its lease starts over unless this is a glance, and a use counts as its latest activity.
 			current: Effect.fn('Sessions.current')(function* (secret: string, purpose: IdentifyPurpose) {
 				const id = yield* sessionIdOf(digest, secret)
 				const at = yield* DateTime.now
@@ -135,12 +135,13 @@ export class Sessions extends Context.Service<Sessions>()('@deslop/gateway/sessi
 						? sql`, lastActivityAt = max(coalesce(lastActivityAt, 0), ${now}),
 									activeHours = iif(${passed} >= 24, 1, ((activeHours << max(${passed}, 0)) | 1) & ${DAY_BITS})`
 						: sql``
+				// Someone else's, from before, runs out however often it asks.
+				const seen =
+					purpose === 'glance' ? sql`lastSeenAt` : sql`iif(userId = ${owner}, max(lastSeenAt, ${now}), lastSeenAt)`
 				const found = yield* SqlSchema.findOneOption({
 					Request: Schema.Void,
 					Result: CookieSession,
-					// Someone else's, from before, runs out however often it asks.
-					execute:
-						() => sql`UPDATE ${table} SET lastSeenAt = iif(userId = ${owner}, max(lastSeenAt, ${now}), lastSeenAt)${active}
+					execute: () => sql`UPDATE ${table} SET lastSeenAt = ${seen}${active}
 								WHERE id = ${id} AND lastSeenAt > ${cutoff(at)} RETURNING *`
 				})()
 				// A check changes nothing the wall shows, and every open page makes one.

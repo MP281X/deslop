@@ -4,6 +4,7 @@ import Network
 internal import React
 import SwiftUI
 import UIKit
+import WidgetKit
 
 public class DeslopComponentsModule: Module {
   private var monitor: NWPathMonitor?
@@ -27,6 +28,8 @@ public class DeslopComponentsModule: Module {
       try Snapshot(app, entry).write(value)
     }.runOnQueue(Snapshot.queue)
 
+    AsyncFunction("reloadWidgets") { WidgetCenter.shared.reloadAllTimelines() }
+
     AsyncFunction("mayRestart") { () async -> Bool in
       await mayRestart()
     }
@@ -44,7 +47,11 @@ public class DeslopComponentsModule: Module {
         self.folds = nil
       }
     }
-    OnAppEntersBackground { DispatchQueue.main.async { self.folds?.stop() } }
+    OnAppEntersBackground {
+      DispatchQueue.main.async { self.folds?.stop() }
+      // What was just seen or changed in the app stands on the Home Screen too.
+      WidgetCenter.shared.reloadAllTimelines()
+    }
     OnStartObserving("reconnected") {
       let monitor = NWPathMonitor()
       self.monitor = monitor

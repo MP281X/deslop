@@ -1,10 +1,12 @@
-import {Effect, Function, Layer} from 'effect'
+import {Array, Effect, Function, Layer, Number, Struct} from 'effect'
 
 import {Toolkit} from 'effect/ai'
 
+import {compactCountFormat, nounOf} from '@deslop/components/format'
 import {runApp} from '@deslop/runtime/server/cli'
 import {layerRpc} from '@deslop/runtime/server/http'
 import {layerMcp} from '@deslop/runtime/server/mcp'
+import {FigureWidget, figureWidget, layerWidget} from '@deslop/runtime/server/widget'
 import {WallRpcs} from '@deslop/runtime/shared/wall'
 
 import icon from './icon.svg'
@@ -41,6 +43,18 @@ runApp({
 		Layer.mergeAll(
 			scopeNotifications,
 			ingestionHttp,
+			layerWidget(
+				FigureWidget,
+				Effect.map(Health, health =>
+					Effect.map(health.newest, apps => {
+						const runs = Number.sumAll(Array.map(apps, Struct.get('runs')))
+						return figureWidget(Array.map(apps, Struct.get('tile')), {
+							figure: compactCountFormat.format(runs),
+							words: nounOf(runs, 'run', 'runs')
+						})
+					})
+				)
+			),
 			layerRpc({group: WallRpcs, handlers}),
 			layerMcp({
 				handlers: Layer.mergeAll(healthToolHandlers, searchToolHandlers, traceAppHandlers),

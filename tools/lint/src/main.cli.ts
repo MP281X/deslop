@@ -33,9 +33,14 @@ function nativePlacement(relative: string, name: string) {
 	if (
 		String.endsWith(relative, '.swift') &&
 		(!String.startsWith(relative, module) ||
-			pipe(relative, String.slice(String.length(module)), String.match(/^(?:ios|activities|share)\//u), Option.isNone))
+			pipe(
+				relative,
+				String.slice(String.length(module)),
+				String.match(/^(?:ios|activities|share|widget)\//u),
+				Option.isNone
+			))
 	) {
-		return `Put Swift sources in ${module} under ios, activities or share according to which target compiles them.`
+		return `Put Swift sources in ${module} under ios, activities, share or widget according to which target compiles them.`
 	}
 	if (
 		String.startsWith(relative, 'modules/') ||

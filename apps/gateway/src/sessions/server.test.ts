@@ -165,6 +165,8 @@ it.layer(layer)(test =>
 			])
 
 			yield* TestClock.adjust('1 second')
+			const glanced = yield* Effect.flatMap(sessions.current(first, 'glance'), Effect.fromOption)
+			assert.deepStrictEqual(glanced.lastSeenAt, DateTime.makeUnsafe(0))
 			const verified = yield* Effect.flatMap(sessions.current(first, 'verify'), Effect.fromOption)
 			assert.deepStrictEqual(verified.lastActivityAt, Option.some(DateTime.makeUnsafe(0)))
 			assert.deepStrictEqual(verified.lastSeenAt, DateTime.makeUnsafe(1001))
