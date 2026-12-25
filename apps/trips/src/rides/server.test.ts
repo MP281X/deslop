@@ -370,6 +370,7 @@ it.layer(ridesLayer)(test =>
 			// Another ticket is shared while the phone still shows the first.
 			const second = yield* file(ride('554', 'LHR', 'FCO', '2026-11-19T20:00', 'TWO'), new Uint8Array([...PDF, 1]))
 			const before = yield* rides.document(second.id)
+			assert.deepStrictEqual(before.data, new Uint8Array([...PDF, 1]))
 			yield* rides.remove(first.rideId)
 			yield* Effect.flip(rides.remove(first.rideId))
 			assert.deepStrictEqual(Array.map(yield* rides.list, Struct.get('number')), ['554'])
