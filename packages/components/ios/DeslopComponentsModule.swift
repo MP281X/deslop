@@ -105,9 +105,11 @@ public extension View {
   }
   try? await Task.sleep(for: .seconds(2))
   let pages = app.connectedScenes.compactMap { $0 as? UIWindowScene }.flatMap(\.windows).compactMap(\.rootViewController)
-  return app.applicationState == .background && pages.allSatisfy { page in
+  guard app.applicationState == .background, pages.allSatisfy({ page in
     sequence(first: page) { $0.presentedViewController }.dropFirst().allSatisfy { $0.view.viewWithTag(Reopens.tag) != nil }
-  }
+  }) else { return false }
+  ReadingPosition.leave()
+  return true
 }
 
 struct ReaderChrome: ViewModifier, Record {
