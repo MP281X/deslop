@@ -238,7 +238,7 @@ export const restrictedSyntax = [
 		message:
 			'Nest the later Stream.switchMap in the stream the first one returns, so a switch to an empty or waiting stream also ends the work started downstream.',
 		selector:
-			'CallExpression > CallExpression.arguments[callee.object.name="Stream"][callee.property.name="switchMap"] ~ CallExpression.arguments[callee.object.name="Stream"][callee.property.name="switchMap"]'
+			':matches(CallExpression[callee.name=/^(?:flow|pipe)$/], CallExpression[callee.property.name="pipe"]) > CallExpression.arguments[callee.object.name="Stream"][callee.property.name="switchMap"] ~ CallExpression.arguments[callee.object.name="Stream"][callee.property.name="switchMap"]'
 	},
 	{
 		// Providing a client, as a stand-in or a shell does, is not fetching with it.

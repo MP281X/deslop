@@ -83,3 +83,5 @@ export const nested = pipe(
 	Stream.switchMap(Option.match({onNone: () => Stream.empty, onSome: () => pipe(activation, Stream.switchMap(() => Stream.fromEffect(once)))})),
 	Stream.drain
 )
+export const composed = flow(Stream.switchMap(open), Stream.switchMap(read)) // reported
+export const apart = Stream.merge(Stream.switchMap(first, open), Stream.switchMap(second, open))

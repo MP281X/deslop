@@ -208,7 +208,7 @@ const turnTo = Effect.fnUntraced(function* (shown: Shown, route: PortfolioRoute)
 
 // The page owns this app for its whole life: a link between the profile and the CV swaps the page in place, without loading the site again.
 Effect.gen(function* () {
-	const root = document.querySelector<HTMLElement>('#root')
+	const root = document.getElementById('root')
 	if (Predicate.isNull(root)) return yield* Effect.die('Portfolio has no mount element')
 
 	// Every tab of a browser is one guest until it closes. The word opens nothing, and one that blocks cookies is a guest per connection.

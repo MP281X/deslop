@@ -37,6 +37,7 @@ export const DECLINED = {
 			'typescript/consistent-return',
 			'typescript/consistent-type-definitions',
 			'typescript/prefer-includes',
+			'typescript/prefer-string-starts-ends-with',
 			'typescript/require-await',
 			'unicorn/no-negated-condition',
 			'unicorn/no-nested-ternary',
@@ -77,13 +78,15 @@ export const DECLINED = {
 			'unicorn/no-array-sort',
 			'unicorn/prefer-string-raw'
 		],
-	'It targets scripts and other runtimes; every file is a module on Node, and Effect wraps its callbacks.': [
-		'import/no-nodejs-modules',
-		'import/unambiguous',
-		'node/no-sync'
-	],
-	'Its automatic fix changes what runs, as calls move or merge or a value made on each call is made once, or writes what another rule forbids, such as `delete node.dataset.x`. Our own sort-keys only reports.':
-		['eslint/sort-keys', 'unicorn/prefer-dom-node-dataset', 'unicorn/prefer-single-call'],
+	'It targets scripts and other runtimes; every file here is a module, a server runs on Node, and Effect wraps its callbacks.':
+		['import/no-nodejs-modules', 'import/unambiguous', 'node/no-sync'],
+	'Its automatic fix changes what runs, as calls move or merge or a value made on each call is made once, or an id with a dot becomes another selector, or writes what another rule forbids, such as `delete node.dataset.x`. Our own sort-keys only reports.':
+		[
+			'eslint/sort-keys',
+			'unicorn/prefer-dom-node-dataset',
+			'unicorn/prefer-query-selector',
+			'unicorn/prefer-single-call'
+		],
 	'Tests import it and assert from @effect/vitest, and keep fixtures and conditions in Effect.': [
 		'vitest/no-conditional-in-test',
 		'vitest/no-importing-vitest-globals',

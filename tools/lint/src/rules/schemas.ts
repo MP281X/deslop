@@ -252,20 +252,27 @@ export const noUnvalidatedJsonDecode = rule([
 ])
 
 const DECODES = matches(
-	/(?:^|\.)(?:decode|decodeTo|encodeTo|fromJsonString|withDecodingDefault\w*|[A-Z]\w*From[A-Z]\w*)$/u
+	/(?:^|\.)(?:Trim|decode|decodeTo|encodeKeys|encodeTo|fromJsonString|withDecodingDefault\w*|[A-Z]\w*From[A-Z]\w*)$/u
 )
 
-// Whether a schema's decoded value differs from what a caller sends, by the names it is built with.
-function decodes(context: Context, node: ESTree.Node): boolean {
-	const schema = resolve(context, node)
-	const piped = pipeline(schema)
-	return (
-		Array.some(piped, part => DECODES(nameOf(part)) || (part === piped[0] && decodes(context, part))) ||
-		DECODES(nameOf(schema)) ||
-		(schema.type === 'CallExpression' &&
-			schema.callee.type === 'MemberExpression' &&
-			matches(/^(?:annotate|check)$/u)(propertyName(schema.callee)) &&
-			decodes(context, schema.callee.object))
+// Whether a schema's decoded value still differs from what a caller sends after these steps, by the names it is built with; taking one side of it ends that.
+function decodes(context: Context, applied: readonly ESTree.Node[]): boolean {
+	return pipe(
+		applied,
+		Array.reverse,
+		Array.takeWhile(step => !matches(/^Schema\.to(?:Encoded|Type)$/u)(nameOf(step))),
+		Array.map(step => resolve(context, step)),
+		Array.some(schema => {
+			const piped = pipeline(schema)
+			if (Array.isArrayNonEmpty(piped)) return decodes(context, piped)
+			if (DECODES(nameOf(schema))) return true
+			if (schema.type !== 'CallExpression' || schema.callee.type !== 'MemberExpression') return false
+			if (matches(/^Schema\.optionalKey$/u)(nameOf(schema))) return decodes(context, schema.arguments)
+			return (
+				matches(/^(?:annotate|annotateKey|check)$/u)(propertyName(schema.callee)) &&
+				decodes(context, [schema.callee.object])
+			)
+		})
 	)
 }
 
@@ -274,15 +281,15 @@ export const encodedDescription = rule([
 		message:
 			'Describe what a caller sends with Schema.annotateEncoded({description: …}): a JSON Schema is made from the encoded side, so the models and agents that read it never see this one.',
 		selector:
-			'CallExpression[callee.property.name="annotate"]:has(> ObjectExpression:has(> Property[key.name=/^(?:description|examples|title)$/]))',
+			'CallExpression[callee.property.name=/^annotate(?:Key)?$/]:has(> ObjectExpression:has(> Property[key.name=/^(?:description|examples|title)$/]))',
 		when: (node, context) =>
 			node.type === 'CallExpression' &&
 			node.callee.type === 'MemberExpression' &&
-			Array.some(
-				called(node) === 'Schema.annotate'
+			decodes(
+				context,
+				matches(/^Schema\.annotate(?:Key)?$/u)(called(node))
 					? Array.takeWhile(pipeline(node.parent), step => step !== node)
-					: [node.callee.object],
-				part => decodes(context, part)
+					: [node.callee.object]
 			)
 	}
 ])

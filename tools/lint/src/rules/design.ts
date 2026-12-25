@@ -96,7 +96,10 @@ export const nativeFirst = rule([
 		message:
 			"Set a button's word and its SF Symbol together, `.prop('label', …).prop('systemImage', …)`: neither stands alone.",
 		selector:
-			'CallExpression[callee.property.name="prop"]:matches([arguments.0.value="systemName"], [arguments.0.value="label"]:not(CallExpression[callee.property.name="prop"][arguments.0.value="systemImage"] > MemberExpression > *))'
+			'CallExpression[callee.property.name="prop"]:matches([arguments.0.value="systemName"], [arguments.0.value="label"]:not(CallExpression[callee.property.name="prop"][arguments.0.value="systemImage"] > MemberExpression > *))',
+		when: (node, context) =>
+			matches(/\.Button\b/u)(context.sourceCode.getText(node)) ||
+			Array.some(ancestors(node), around => matches(/\.Button\b/u)(called(around)))
 	}
 ])
 

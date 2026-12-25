@@ -44,6 +44,7 @@ import {AtomRpc} from 'effect/reactivity'
 export function reads(snapshot) {
 	class Client extends AtomRpc.Service<Client>()('Notes/Rpc', {group: Contracts, protocol: snapshot.shell.protocol}) {}
 	type Open = (call: Client['Service']) => void
+	type Call = typeof Client.Service
 	return {
 		list: snapshot.shell.stream(Client, call => call('notes.watch', undefined)),
 		read: snapshot.shell.ask(Client, call => call('notes.read', {id})),
@@ -55,3 +56,12 @@ import {AtomRpc} from 'effect/reactivity'
 
 class Guest extends AtomRpc.Service<Guest>()('Guest/Rpc', {group: Contracts, protocol: layerPageProtocol}) {}
 export const mounted = Guest.runtime
+// file: apps/notes/src/reads.ts
+import {Effect} from 'effect'
+import {AtomRpc} from 'effect/reactivity'
+
+export function reads(shell) {
+	const protocol = shell.protocol
+	class Client extends AtomRpc.Service<Client>()('Notes/Rpc', {group: Contracts, protocol}) {} // reported
+	return Effect.flatMap(Client, call => call('notes.remove', {id}))
+}

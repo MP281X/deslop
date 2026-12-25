@@ -1,7 +1,7 @@
 import {Array, Option, Predicate, Schema, String, Struct, pipe} from 'effect'
 
 import {defineRule} from 'vite-plus/lint/plugins'
-import type {ESTree} from 'vite-plus/lint/plugins'
+import type {Context, ESTree} from 'vite-plus/lint/plugins'
 
 import {
 	ancestors,
@@ -77,10 +77,16 @@ export const topicFileName = rule([
 	}
 ])
 
+// The protocol a client is made with, through the const that may hold it.
+function protocolOf(context: Context, client: ESTree.CallExpression) {
+	const protocol = optionOf(context, client.arguments[1], 'protocol')
+	return Predicate.isUndefined(protocol) ? protocol : resolve(context, protocol)
+}
+
 // Whether a read of a client is its type, or hands it to one of the shell's own calls.
 function asksShell(read: ESTree.Node) {
 	return (
-		matches(/^TS/u)(read.parent?.type ?? '') ||
+		matches(/^TS(?:QualifiedName|TypeQuery|TypeReference)$/u)(read.parent?.type ?? '') ||
 		(read.parent?.type === 'CallExpression' &&
 			read.parent.arguments[0] === read &&
 			matches(/\.(?:ask|stream|write)$/u)(nameOf(read.parent.callee)))
@@ -108,7 +114,7 @@ export const featureRpc = rule([
 			node.type === 'ClassDeclaration' &&
 			node.superClass?.type === 'CallExpression' &&
 			called(node.superClass) === 'AtomRpc.Service' &&
-			matches(/\.protocol$/u)(nameOf(optionOf(context, node.superClass.arguments[1], 'protocol'))) &&
+			matches(/\.protocol$/u)(nameOf(protocolOf(context, node.superClass))) &&
 			Array.some(readsOf(variableOf(context, node.parent, nameOf(node.id))), read => !asksShell(read))
 	}
 ])

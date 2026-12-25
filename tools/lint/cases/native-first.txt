@@ -6,6 +6,8 @@ export const late = ui.Button().prop('label', 'Retry').prop('buttonRole', 'cance
 export const symbol = ui.Button().children(ui.Image().prop('systemName', 'arrow.clockwise')) // reported
 export const both = ui.Button().prop('buttonRole', 'cancel').prop('label', 'Cancel').prop('systemImage', 'xmark')
 export const picture = ui.Image().prop('uiImage', 'file:///cover.jpg')
+export const mark = ui.Image().prop('systemName', 'tram.fill')
+export const chart = ui.Chart().prop('label', 'CPU')
 // file: apps/opm/src/reader/iphone.ts
 declare const iphonePalettes: Record<string, {ink: string}>
 export const page = iphonePalettes['dark']?.ink // reported
