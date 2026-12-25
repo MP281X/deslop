@@ -9,6 +9,11 @@ import type {Stand} from '#land/ground.ts'
 import {clamp, smooth} from '#rig/space.ts'
 import type {Frame} from '#rig/space.ts'
 
+// Metres from the feet of one that is life-size to its heart.
+const CHEST = 25
+// Seconds after a friend's throw in which a rider still gets up to a heart too high for one.
+const THROWN = 3
+
 // How a giant looks, as plain names and numbers: what a look on the page draws. The figures file is written by src/sculpt.
 export type Body = {
 	// Sixteen colours of giant n, by the number the clay was given.
@@ -24,24 +29,22 @@ export type Body = {
 
 export type GiantKind = Variant & {readonly body: Body; readonly giant: (n: number, stand: Stand) => Giant}
 
-// Seconds after a friend's throw in which a rider still gets up to a heart too high for one.
-const THROWN = 3
-
 // Another giant extends this and overrides what it does differently: how it moves, where its heart is, how it stands.
 export abstract class Giant {
 	readonly body: Body
 	readonly n: number
-	// Along the way, across it, and its feet.
+	// Along the way, across it, and the ground it stands on. One larger than life stands deep in it, so its heart hangs where everybody gets to, unless it is too tall for one.
 	s: number
-	x = 0
+	x: number
 	y: number
-	// How far the heart hangs in front of its middle and above its feet, and how close you have to come.
-	front = 9
-	heart = 25
-	reach = 5.2
-	// How many times bigger than its clay, and whether its heart hangs too high for one rider alone.
-	size = 1
-	isTall = false
+	readonly foot: number
+	// How many times life-size it is.
+	readonly size: number
+	readonly isTall: boolean
+	// How far the heart hangs in front of its middle and above the ground, and how close you have to come.
+	front: number
+	heart: number
+	reach: number
 	// 0 on the ground, 1 at the top of its hop.
 	up = 0
 	// When somebody last bounced off.
@@ -56,22 +59,16 @@ export abstract class Giant {
 	constructor(n: number, stand: Stand, body: Body) {
 		this.n = n
 		this.s = stand.s
+		this.x = stand.x
 		this.y = stand.y
+		this.isTall = stand.isTall
+		this.size = stand.isTall ? Number.max(TALL_SIZE, stand.size) : stand.size
+		this.front = 9 * this.size
+		this.heart = CHEST * (stand.isTall ? this.size : 1)
+		this.reach = 5.2 * this.size ** 0.85
+		this.foot = stand.y + this.heart - CHEST * this.size
 		this.body = body
 		this.frames = body.rest
-	}
-
-	grow(by: number) {
-		this.size *= by
-		this.front *= by
-		this.heart *= by
-		this.reach *= by ** 0.85
-	}
-
-	// Its heart hangs too high for one.
-	raise() {
-		this.isTall = true
-		this.grow(Number.max(1, TALL_SIZE / this.size))
 	}
 
 	// A friend throws somebody at it: it stands still until that moment of the game.
@@ -136,10 +133,10 @@ export abstract class Giant {
 			return rider.hurt > 1 ? 'bounces' : 'misses'
 		}
 		this.draw(rider, dt)
-		const high = (rider.y - this.y) / this.size
+		const high = (rider.y - this.y - this.heart) / this.size
 		// Chest and shoulders are solid, below them the cloak is open.
 		return ahead < 1 &&
-			Number.between(high, {maximum: 38, minimum: 14}) &&
+			Number.between(high, {maximum: 13, minimum: -11}) &&
 			Math.abs(across) < 15 * this.size &&
 			rider.hurt > 1
 			? 'bounces'

@@ -216,11 +216,11 @@ export class Rider {
 		this.hurt = 9
 	}
 
-	// Through the heart: faster, and up again.
-	through() {
+	// Through the heart: faster, and up again, the higher the bigger the giant was. From the top one sees what comes next.
+	through(grown = 1) {
 		const speed = this.speed()
 		this.vs = Number.max(this.vs, speed * 0.93) + 4
-		this.vy = Number.max(this.vy, 0) + clamp(10 + (speed - 50) * 0.5, 10, 28)
+		this.vy = Number.max(this.vy, 0) + clamp(10 + (speed - 50) * 0.5, 10, 28) * Number.max(1, grown) ** 0.4
 		this.thrown = 9
 	}
 

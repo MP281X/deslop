@@ -5,20 +5,22 @@ import {painting} from './sky.ts'
 import {VariantId} from '#room/contract.ts'
 
 export const painted = makeLook({
-	back: [0.25, 0.45, 0.85],
 	id: VariantId.make('painted'),
 	lines: {giant: 0.024, rider: 0.026},
 	name: 'Painted',
-	// turf: flat tones of grass from deep shade to full light. tones: the same for any colour, with a ragged border.
+	// turf: flat tones of the ground from deep shade to full light. heaven: a colour of the sky; under the next land every stroke changes once, the ones at the horizon first. tones: the same for any colour, with a ragged border.
 	own: `
-vec3 turf(vec4 l, float r, float aa) {
+vec3 turf(int o, vec4 l, float r, float aa) {
 	float k = l.x + (r - 0.5) * 0.74;
-	vec3 c = mix(vec3(0.10, 0.31, 0.21), vec3(0.14, 0.385, 0.205), smoothstep(-0.86 - aa, -0.86 + aa, k));
-	c = mix(c, vec3(0.21, 0.48, 0.19), smoothstep(-0.44 - aa, -0.44 + aa, k));
-	c = mix(c, vec3(0.37, 0.62, 0.18), smoothstep(-0.10 - aa, -0.10 + aa, k));
-	c = mix(c, vec3(0.62, 0.77, 0.20), smoothstep(0.24 - aa, 0.24 + aa, k));
-	c = mix(c, vec3(0.84, 0.83, 0.27), smoothstep(0.76 - aa, 0.76 + aa, k));
+	vec3 c = mix(tone[o].rgb, tone[o + 1].rgb, smoothstep(-0.86 - aa, -0.86 + aa, k));
+	c = mix(c, tone[o + 2].rgb, smoothstep(-0.44 - aa, -0.44 + aa, k));
+	c = mix(c, tone[o + 3].rgb, smoothstep(-0.10 - aa, -0.10 + aa, k));
+	c = mix(c, tone[o + 4].rgb, smoothstep(0.24 - aa, 0.24 + aa, k));
+	c = mix(c, tone[o + 5].rgb, smoothstep(0.76 - aa, 0.76 + aa, k));
 	return c;
+}
+vec3 heaven(int i, float r, float y) {
+	return high[rim.y * 1.7 > r * 0.55 + clamp(y, 0.0, 1.5) * 0.75 ? i + 13 : i].rgb;
 }
 vec3 tones(vec3 b, float k) {
 	float a = clamp(fwidth(k) * 0.7, 0.004, 0.25);
@@ -36,8 +38,8 @@ float fine(int kind) {
 	words: {
 		blade: `
 	float t = b.a.y;
-	vec3 c = turf(b.l, b.r.y, 0.08) * mix(vec3(0.50, 0.60, 0.62), vec3(1.12), smoothstep(-0.1, 0.85, t));
-	if (b.r.w > 0.86 && b.l.y + b.r.z * 0.6 > 0.62) c = mix(vec3(0.72, 0.34, 0.13), vec3(1.0, 0.72, 0.28), smoothstep(-0.1, 0.8, t));
+	vec3 c = turf(b.o, b.l, b.r.y, 0.08) * mix(vec3(0.50, 0.60, 0.62), vec3(1.12), smoothstep(-0.1, 0.85, t));
+	if (b.r.w > 0.86 && b.l.y + b.r.z * 0.6 > 0.62) c = mix(tone[b.o + 8].rgb, tone[b.o + 9].rgb, smoothstep(-0.1, 0.8, t));
 	return mix(c, c * vec3(0.46, 0.55, 0.66), b.shade);`,
 		cloth: `
 	vec4 t = texture(paint, vec2(s.across * 0.30, s.along * 0.13 + float(s.who) * 0.3));
@@ -69,18 +71,18 @@ float fine(int kind) {
 	vec2 p = g.p;
 	vec4 a = texture(paint, vec2(2.0 * p.y - p.x, 2.0 * p.x + p.y) / 64.0), b = texture(paint, vec2(2.0 * p.y + p.x, 2.0 * p.x - p.y).yx / 256.0);
 	float r = a.r * 0.55 + b.r * 0.45;
-	vec3 c = turf(g.l, r, clamp(fwidth(g.l.x + r * 0.74) * 0.7, 0.004, 0.2));
+	vec3 c = turf(g.o, g.l, r, clamp(fwidth(g.l.x + r * 0.74) * 0.7, 0.004, 0.2));
 	float t = a.g + g.l.y * 0.34;
-	c = mix(c, mix(vec3(0.96, 0.60, 0.20), vec3(0.99, 0.76, 0.30), b.g), smoothstep(1.10, 1.13, t));
+	c = mix(c, mix(tone[g.o + 6].rgb, tone[g.o + 7].rgb, b.g), smoothstep(1.10, 1.13, t));
 	c *= 1.0 - 0.16 * smoothstep(0.93, 0.95, b.g);
 	return c * mix(vec3(0.62, 0.70, 0.72), vec3(1.0), smoothstep(4.0, 30.0, g.d));`,
-		haze: 'return mix(c, vec3(0.60, 0.75, 0.95), (1.0 - exp(-max(0.0, d - 70.0) * 0.0032)) * 0.86);',
+		haze: 'return mix(c, air.rgb, (1.0 - exp(-max(0.0, d - 70.0) * 0.0032)) * 0.86);',
 		line: `
 	vec2 u = b.v.xy * 2.3 + b.v.z * 1.7;
 	return smoothstep(0.36, 0.62, textureLod(paint, u * 0.21 * fine(b.kind), 3.0).b) * clamp(b.d * 0.12, 0.7, b.kind == RIDER ? 2.4 : 20.0);`,
 		speck: 'return vec4(s.c, 1.0);',
 		spot: `
 	vec4 a = texture(paint, vec2(2.0 * g.p.y - g.p.x, 2.0 * g.p.x + g.p.y) / 64.0);
-	return vec4(turf(g.l - vec4(0.35, 0.0, 0.0, 0.0), a.r, 0.02) * vec3(0.46, 0.55, 0.66), 1.0);`
+	return vec4(turf(g.o, g.l - vec4(0.35, 0.0, 0.0, 0.0), a.r, 0.02) * vec3(0.46, 0.55, 0.66), 1.0);`
 	}
 })

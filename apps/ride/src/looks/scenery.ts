@@ -12,7 +12,9 @@ import {hash, mix} from '#rig/space.ts'
 const MOST = 64
 // How large a middling one is.
 const SIZE = 3.5
-const PALETTE = new Float32Array([0.5, 0.28, 0.19, 0.36, 0.61, 0.2, 0.63, 0.4, 0.29, 0.45, 0.69, 0.22])
+// Where the four colours of trees and isles begin in a land's paint, and how many numbers they are.
+const PAINT = 30
+const COLOURS = 12
 
 // Its corners, and `places` where all of its copies stand.
 function layKind(stage: Stage, corners: WebGLBuffer, places: WebGLBuffer, triangles = Option.none<WebGLBuffer>()) {
@@ -88,6 +90,8 @@ export class Scenery implements Thing {
 	private readonly trees: readonly Kind[]
 	private readonly stones: readonly Kind[]
 	private placed = ''
+	private laid = Option.none<Ground['stretches']>()
+	private readonly palette = new Float32Array(COLOURS * 2)
 
 	constructor(stage: Stage) {
 		this.trees = kindsOf(stage, ['tree0', 'tree1', 'tree2'])
@@ -132,9 +136,10 @@ export class Scenery implements Thing {
 	// `land` is what stands on the ground now: with another land the trees stand elsewhere.
 	private place(s: number, land: Ground, origin: number) {
 		const cell = Math.floor(s / 16)
-		const placed = `${cell} ${origin} ${land.name()}`
-		if (this.placed === placed) return
+		const placed = `${cell} ${origin}`
+		if (this.placed === placed && Option.contains(this.laid, land.stretches)) return
 		this.placed = placed
+		this.laid = Option.some(land.stretches)
 		const kinds = [...this.trees, ...this.stones]
 		for (const kind of kinds) kind.clear()
 		for (const next of Array.range(cell - 3, cell + 33)) {
@@ -152,7 +157,7 @@ layout(location = 1) in vec4 n;
 layout(location = 4) in vec4 at;
 layout(location = 5) in vec4 how;
 uniform float k;
-uniform vec3 pal[4];
+uniform vec3 pal[8];
 out vec3 v, nn, r, c, w;
 out float d;
 flat out int part;
@@ -168,7 +173,7 @@ void main() {
 	w = p + vec3(at.xy, -at.z);
 	v = a.xyz * k;
 	part = int(n.w * 127.0 + 0.5);
-	c = pal[part] * mix(0.90, 1.10, how.y);
+	c = pal[part + (at.z < rim.x ? 0 : 4)] * mix(0.90, 1.10, how.y);
 	d = distance(w, eye.xyz);
 	gl_Position = VP * vec4(w, 1.0);
 }`,
@@ -184,8 +189,11 @@ void main() {
 		return {
 			draw: (world, camera) => {
 				this.place(world.mine.rider.s, world.land, camera.origin)
+				const view = world.land.view(world.mine.rider.s)
+				this.palette.set(view.behind.paint.subarray(PAINT, PAINT + COLOURS))
+				this.palette.set(view.ahead.paint.subarray(PAINT, PAINT + COLOURS), COLOURS)
 				program.use()
-				program.threes('pal', PALETTE)
+				program.threes('pal', this.palette)
 				for (const kind of this.trees) kind.draw(program, skin.look)
 				for (const kind of this.stones) kind.draw(program, skin.look)
 			},

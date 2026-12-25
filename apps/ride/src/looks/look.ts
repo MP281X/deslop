@@ -47,8 +47,8 @@ export type Turf = {
 }
 
 export type LookOptions = Variant & {
-	// Behind everything.
-	readonly back: Vector
+	// Behind everything. Without it the land's own sky.
+	readonly back?: Vector
 	// Another shape for a blade of grass, two numbers a corner.
 	readonly blade?: Blade
 	// Next to the painted grass, 1 for the same: how far one sees it (no more than 1), how it sways, how tall and wide it is, and how much more it leans.
@@ -74,7 +74,7 @@ export type LookOptions = Variant & {
 }
 
 export type Look = Variant & {
-	readonly back: Vector
+	readonly back: Option.Option<Vector>
 	readonly blade: Blade
 	readonly grass: Turf
 	readonly hasSky: boolean
@@ -105,6 +105,7 @@ export function makeLook(options: LookOptions) {
 			return []
 		},
 		...options,
+		back: Option.fromUndefinedOr(options.back),
 		grass: {far: 1, lean: 0, sway: 1, tall: 1, wide: 1, ...options.grass},
 		tile: Option.fromUndefinedOr(options.tile),
 		words: {...USUAL, ...options.words}

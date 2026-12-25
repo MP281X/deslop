@@ -12,25 +12,20 @@ import {SCARVES} from '#rig/colours.ts'
 import {clamp} from '#rig/space.ts'
 import type {Vector} from '#rig/space.ts'
 
-const GREEN: readonly Vector[] = [
-	[0.37, 0.62, 0.18],
-	[0.2, 0.46, 0.19],
-	[0.62, 0.77, 0.2],
-	[0.93, 0.6, 0.2]
-]
 const PETALS: readonly Vector[] = [
 	[1, 0.96, 0.92],
 	[0.98, 0.42, 0.56],
 	[0.74, 0.5, 0.95],
 	[1, 0.8, 0.3]
 ]
+// Of a land's paint: three tones of its ground and one of its warm patches.
+const EARTH = [3, 2, 4, 6]
 const RED: readonly Vector[] = [
 	[1, 0.27, 0.15],
 	[1, 0.52, 0.2],
 	[1, 0.85, 0.5],
 	[0.75, 0.13, 0.12]
 ]
-const GOLD: Vector = [0.93, 0.6, 0.2]
 const CLOTH: Vector = [0.42, 0.4, 0.72]
 const PALE: Vector = [1, 0.96, 0.86]
 const HONEY: Vector = [1, 0.76, 0.3]
@@ -47,6 +42,13 @@ function oneOf(game: Game, list: readonly Vector[]) {
 	return list[Math.floor(game.dice.next() * list.length)] ?? PALE
 }
 
+// One of the colours of the ground under this place.
+function earth(game: Game, s: number, nth = Math.floor(game.dice.next() * EARTH.length)) {
+	const paint = game.land.here(s).paint
+	const at = (EARTH[nth] ?? 0) * 3
+	return [paint[at] ?? 0, paint[Number.increment(at)] ?? 0, paint[at + 2] ?? 0] satisfies Vector
+}
+
 // Earth and grass at a landing; a clean one on a falling slope also leaves gold.
 export function landed(game: Game, rider: Rider) {
 	for (const _ of Array.range(1, Math.ceil(clamp(rider.landed * 0.5, 2, 16)))) {
@@ -57,7 +59,7 @@ export function landed(game: Game, rider: Rider) {
 				game.dice.between(-7, 7),
 				game.dice.between(4, 9) + rider.landed * 0.16
 			],
-			colour: oneOf(game, GREEN),
+			colour: earth(game, rider.s),
 			life: game.dice.between(0.35, 0.6),
 			long: game.dice.between(0.35, 0.8),
 			made: MADE.earth,
@@ -69,7 +71,7 @@ export function landed(game: Game, rider: Rider) {
 		game.strokes.put({
 			at: [rider.s, rider.x + game.dice.between(-0.8, 0.8), rider.y + 0.2],
 			by: [rider.vs * game.dice.between(0.5, 0.9), game.dice.between(-3, 3), game.dice.between(3, 8)],
-			colour: GOLD,
+			colour: earth(game, rider.s, 3),
 			falls: 12,
 			life: 0.45,
 			long: game.dice.between(0.8, 1.6),
@@ -81,10 +83,12 @@ export function landed(game: Game, rider: Rider) {
 
 // The heart's splinters.
 export function shattered(game: Game, giant: Giant, rider: Rider) {
+	// A bigger heart bursts wider.
+	const wide = giant.size ** 0.5
 	for (const _ of Array.range(1, 70)) {
 		const along = Math.cos(game.dice.next() * 6.28)
 		const around = game.dice.next() * 6.28
-		const speed = game.dice.between(12, 46)
+		const speed = game.dice.between(12, 46) * wide
 		game.strokes.put({
 			at: [giant.s - giant.front, giant.x, giant.y + giant.heart],
 			by: [
@@ -96,8 +100,8 @@ export function shattered(game: Game, giant: Giant, rider: Rider) {
 			drag: 1.1,
 			falls: 24,
 			life: game.dice.between(0.6, 1.5),
-			long: game.dice.between(0.9, 2.6),
-			wide: game.dice.between(0.18, 0.42)
+			long: game.dice.between(0.9, 2.6) * wide,
+			wide: game.dice.between(0.18, 0.42) * wide
 		})
 	}
 }
@@ -123,13 +127,17 @@ export function stomped(game: Game, giant: Giant) {
 	for (const _ of Array.range(1, 40)) {
 		const around = game.dice.next() * 6.28
 		game.strokes.put({
-			at: [giant.s + Math.cos(around) * 9, giant.x + Math.sin(around) * 11, Number.increment(giant.y)],
+			at: [
+				giant.s + Math.cos(around) * 9 * giant.size,
+				giant.x + Math.sin(around) * 11 * giant.size,
+				Number.increment(giant.y)
+			],
 			by: [
 				Math.cos(around) * game.dice.between(6, 26) + 8,
 				Math.sin(around) * game.dice.between(8, 26),
 				game.dice.between(5, 20)
 			],
-			colour: oneOf(game, GREEN),
+			colour: earth(game, giant.s),
 			life: game.dice.between(0.5, 1),
 			long: game.dice.between(0.8, 2.2),
 			made: MADE.earth,
@@ -263,7 +271,7 @@ export function rushed(game: Game, rider: Rider, dt: number) {
 		game.strokes.put({
 			at: [Number.decrement(rider.s), rider.x + game.dice.between(-0.5, 0.5), rider.y + 0.2],
 			by: [rider.vs * 0.45, game.dice.between(-4, 4), game.dice.between(3, 8)],
-			colour: oneOf(game, GREEN),
+			colour: earth(game, rider.s),
 			life: 0.4,
 			long: game.dice.between(0.3, 0.7),
 			made: MADE.earth,

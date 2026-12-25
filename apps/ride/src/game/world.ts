@@ -240,7 +240,7 @@ export class World extends Game {
 	}
 
 	private steer(dt: number) {
-		const away = this.mine.home - this.mine.rider.x
+		const away = this.giants.next(this.mine.rider.s + 6).x + this.mine.home - this.mine.rider.x
 		if (!this.isDemo) this.mine.idle = this.isDown ? 0 : this.mine.idle + dt
 		this.mine.rode = this.isDemo ? 0 : this.mine.rode + dt
 		if (this.isDemo) {

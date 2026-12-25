@@ -1,5 +1,5 @@
 // The giants, whatever their body, and the pieces they break into.
-import {Array, Option, pipe} from 'effect'
+import {Array, Number, Option, pipe} from 'effect'
 
 import {Bones, Clay, blankClay, clayProgram, layClay} from './clay.ts'
 import type {Drawn, Look, Thing} from './look.ts'
@@ -72,7 +72,7 @@ export class Giants implements Thing {
 				this.bones.set(n, times(bone[0], bone[1]))
 			})
 		)
-		this.whole.set(0, [size, 0, 0, 0, size, 0, 0, 0, size, giant.x, giant.y + giant.rise(), origin - giant.s])
+		this.whole.set(0, [size, 0, 0, 0, size, 0, 0, 0, size, giant.x, giant.foot + giant.rise(), origin - giant.s])
 		program.one('size', size)
 		program.one('who', giant.n)
 		program.fours('B', this.bones.rows)
@@ -91,15 +91,16 @@ export class Giants implements Thing {
 		const size = pieces.giant.body.size * pieces.giant.size
 		const whole = size * pieces.size()
 		const line = sub(you, eye)
+		const large = Number.max(1, pieces.giant.size)
 		pipe(
 			pieces.all,
 			Array.take(PIECES),
 			Array.forEach((piece, n) => {
 				const z = origin - piece.s
-				// How far it is from the line between the eye and you: what stands there makes itself small, so you never lose sight of yourself.
+				// How far it is from the line between the eye and you: what stands there makes itself small, so you never lose sight of yourself. The rubble of one larger than life does so from further off.
 				const from = sub([piece.x, piece.y, z], eye)
 				const away = sub(from, scale(line, clamp(dot(from, line) / dot(line, line), 0, 1)))
-				const near = smooth(piece.big * 0.8 + 0.5, piece.big * 1.5 + 5, Math.hypot(...away))
+				const near = smooth(piece.big * 0.8 + 0.5, (piece.big * 1.5 + 5) * large, Math.hypot(...away))
 				this.places.set([piece.x, piece.y, z, whole * near, ...piece.turned], n * 8)
 				this.hot[n] = piece.hot
 			})
