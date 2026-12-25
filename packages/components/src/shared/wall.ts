@@ -220,7 +220,7 @@ export class Tile extends Schema.Class<Tile, {readonly brand: unique symbol}>('c
 	hours: Schema.Array(Hour),
 	// Its address, and its mark when it names an app of the catalog, such as `stash`.
 	id: TileId,
-	// What it is where a wall holds more than one kind, such as a key: the web leaves a gap between two.
+	// What it is where a wall holds more than one kind, such as a key: the web draws a brighter line between two.
 	kind: Schema.OptionFromOptionalKey(Schema.String).pipe(Schema.withConstructorDefault(Effect.succeedNone)),
 	mark: Schema.OptionFromOptionalKey(TileMark).pipe(Schema.withConstructorDefault(Effect.succeedNone)),
 	// Its further numbers, each drawn under the first with its own 24 hours. One named as what the tile counts has the tile's own hours, so they are drawn there alone.
