@@ -108,8 +108,8 @@ struct WidgetKept<Scene: WidgetScene>: Codable, Sendable {
     let before = try read()
     let owner = owner(secret)
     guard let (data, status) = await load("/api/widget", secret) else { return }
-    // Any other refusal says nothing about who is signed in.
-    if status == 401 { return forget() }
+    // As in the app: without a session it is only outside the tailnet, and the last answer stays.
+    if status == 403 || (status == 401 && owner != nil) { return forget() }
     guard status == 200, let answer = try? JSONDecoder().decode(WidgetAnswer<Scene>.self, from: data) else { return }
     // A picture's address changes with it.
     var pictures = before?.pictures.filter { answer.scene.paths.contains($0.key) } ?? [:]

@@ -33,16 +33,16 @@ import {commandRunner} from './sources.ts'
 
 import {Exposures} from '#exposures/server.ts'
 
+const MAX_LINES = 6000
+
 // The starts and ends systemd wrote down of the runs of every app.
 const LIFECYCLE = [
 	'--quiet',
 	'--no-pager',
-	'--boot',
+	'--user',
 	'--output=json',
 	'--output-fields=MESSAGE_ID,USER_INVOCATION_ID,USER_UNIT,UNIT_RESULT,EXIT_STATUS,MEMORY_PEAK',
 	'--show-cursor',
-	// More than an hour of one app that keeps crashing, and well inside what a command may answer.
-	'--lines=6000',
 	'_SYSTEMD_USER_UNIT=init.scope',
 	...Array.map(APP_LIFECYCLE_MESSAGES, id => `MESSAGE_ID=${id}`)
 ]
@@ -78,15 +78,34 @@ export class Inventory extends Context.Service<Inventory>()('@deslop/deploy/inve
 		const journal = yield* SynchronizedRef.make<Journal>({cursor: Option.none(), entries: []})
 		const readOn = Effect.fnUntraced(function* (held: Journal, after: DateTime.Utc) {
 			if (Option.isNone(held.cursor)) {
-				// At first each app is read alone, or one that keeps crashing would leave no room for the others. The place to read on from is taken before them: an entry read twice counts once.
-				const cursor = cursorOf(yield* readJournal(...APP_UNITS, '--lines=1'))
-				const texts = yield* Effect.all(
-					Array.map(APP_UNITS, unit => readJournal(unit)),
-					{concurrency: 4}
+				const since = `@${Math.floor(DateTime.toEpochMillis(after) / 1000)}`
+				// The place to read on from is taken before the hour from the active journal: an entry read twice counts once.
+				const cursor = cursorOf(
+					yield* command('journalctl', ['--quiet', '--no-pager', '--user', '--lines=0', '--show-cursor'])
 				)
-				return {cursor, entries: keepRecent(Array.flatMap(texts, lifecycleOf), after)}
+				const whole = yield* readJournal('--boot', `--since=${since}`, `--lines=${MAX_LINES}`, ...APP_UNITS)
+				// When one crashing app fills the cap, read each app alone so it leaves room for the others.
+				const hour =
+					String.split(whole, '\n').length < MAX_LINES
+						? lifecycleOf(whole)
+						: Array.flatMap(
+								yield* Effect.all(
+									Array.map(APP_UNITS, unit => readJournal('--boot', `--since=${since}`, `--lines=${MAX_LINES}`, unit)),
+									{concurrency: 4}
+								),
+								lifecycleOf
+							)
+				// Every app needs the few entries before the hour that tell a restart from a first start and when a run that stops later began.
+				const before = Array.flatMap(
+					yield* Effect.all(
+						Array.map(APP_UNITS, unit => readJournal('--boot', `--until=${since}`, '--lines=12', unit)),
+						{concurrency: 4}
+					),
+					lifecycleOf
+				)
+				return {cursor, entries: keepRecent([...before, ...hour], after)}
 			}
-			const text = yield* readJournal(...APP_UNITS, `--after-cursor=${held.cursor.value}`)
+			const text = yield* readJournal(`--lines=+${MAX_LINES}`, ...APP_UNITS, `--after-cursor=${held.cursor.value}`)
 			return {
 				cursor: Option.orElse(cursorOf(text), () => held.cursor),
 				entries: keepRecent([...held.entries, ...lifecycleOf(text)], after)

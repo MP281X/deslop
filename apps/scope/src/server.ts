@@ -6,6 +6,7 @@ import {compactCountFormat, nounOf} from '@deslop/components/format'
 import {runApp} from '@deslop/runtime/server/cli'
 import {layerRpc} from '@deslop/runtime/server/http'
 import {layerMcp} from '@deslop/runtime/server/mcp'
+import {layerNotifications} from '@deslop/runtime/server/notifications'
 import {FigureWidget, figureWidget, layerWidget} from '@deslop/runtime/server/widget'
 import {WallRpcs} from '@deslop/runtime/shared/wall'
 
@@ -17,7 +18,7 @@ import {ingestionHttp} from '#ingestion/handlers.ts'
 import {Ingestion} from '#ingestion/server.ts'
 import {searchToolHandlers, searchTools} from '#search/mcp.ts'
 import {Search} from '#search/server.ts'
-import {scopeNotifications} from '#telemetry/notifications.ts'
+import {scopeNotices} from '#telemetry/notifications.ts'
 import {Telemetry} from '#telemetry/server.ts'
 import {traceAppHandlers, traceAppTools} from '#traces/mcp.ts'
 
@@ -41,12 +42,20 @@ runApp({
 	receiver: true,
 	routes: Layer.provide(
 		Layer.mergeAll(
-			scopeNotifications,
+			Layer.unwrap(
+				Effect.map(Health, health =>
+					layerNotifications({
+						cooldown: '30 minutes',
+						every: '1 minute',
+						read: () => Effect.map(health.routes, scopeNotices)
+					})
+				)
+			),
 			ingestionHttp,
 			layerWidget(
 				FigureWidget,
 				Effect.map(Health, health =>
-					Effect.map(health.newest, apps => {
+					Effect.map(health.apps, apps => {
 						const runs = Number.sumAll(Array.map(apps, Struct.get('runs')))
 						return figureWidget(Array.map(apps, Struct.get('tile')), {
 							figure: compactCountFormat.format(runs),

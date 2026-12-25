@@ -1,5 +1,5 @@
 import type {Context, Record} from 'effect'
-import {Number, Effect, Layer, Option, Predicate, Schema, String} from 'effect'
+import {Equal, Number, Effect, Layer, Option, Predicate, Schema, String} from 'effect'
 
 import {FetchHttpClient, Headers, HttpClientRequest} from 'effect/http'
 import {Socket} from 'effect/socket'
@@ -114,11 +114,16 @@ export function iphoneSession(
 		hasSession,
 		layerIPhoneSocket,
 		readIPhoneAccount: Effect.fnUntraced(function* (fetch: Context.Service.Shape<typeof FetchHttpClient.Fetch>) {
-			return yield* sessionHeaders.pipe(
-				Effect.flatMap(headers => readAccount(origins.appOrigin, headers)),
+			const headers = yield* sessionHeaders
+			const account = yield* readAccount(origins.appOrigin, headers).pipe(
 				Effect.provideService(FetchHttpClient.Fetch, fetch),
 				Effect.provideService(FetchHttpClient.RequestInit, {credentials: 'omit', redirect: 'error'})
 			)
+			// Let in by the tailnet, over a session that has ended: its key would only have the widget refused outside.
+			if (!account.signOut && Headers.has(headers, 'cookie') && Equal.equals(yield* sessionHeaders, headers)) {
+				yield* Effect.ignore(clear, {log: 'Warn', message: 'The key of an ended session is still here'})
+			}
+			return account
 		}),
 		sessionHeaders,
 		// The key leaves this iPhone first, so it opens nothing from here on even when Gateway cannot be told.

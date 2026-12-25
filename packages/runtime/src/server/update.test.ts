@@ -81,6 +81,7 @@ const machine = Effect.fnUntraced(function* (options: {
 					)
 				)
 			}
+			assert.isUndefined(request.headers['traceparent'])
 			const running = yield* Ref.get(started)
 			if (
 				Option.isNone(running) ||

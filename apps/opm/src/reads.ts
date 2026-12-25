@@ -185,10 +185,16 @@ const makeReads = Effect.fnUntraced(function* () {
 			unsent: get(keptAtom)
 		}))
 	).pipe(
-		Stream.mapAccum(() => ({generation: 0, owner: snapshot.owner, unsent: HashMap.empty()}), givenBack),
+		Stream.mapAccum(() => ({generation: 0, owner: snapshot.owner, unsent: Option.none()}), givenBack),
 		Stream.runForEach(unsent => {
+			const generation = owner.get(shell.credentials)
+			snapshot.carry(generation)
 			owner.update(keptAtom, kept => HashMap.union(unsent, kept))
-			return Queue.offer(rounds, undefined)
+			// Before the first live read is saved over the copy that holds them.
+			return Effect.andThen(
+				snapshot.remember(generation, {unsent: Array.fromIterable(HashMap.values(owner.get(unsentAtom)))}),
+				Queue.offer(rounds, undefined)
+			)
 		}),
 		Effect.forkScoped
 	)
