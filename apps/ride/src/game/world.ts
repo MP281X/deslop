@@ -14,7 +14,7 @@ import {PARTS} from '#giants/crowd.ts'
 import type {Giant} from '#giants/giant.ts'
 import {Pieces} from '#giants/pieces.ts'
 import type {Figures} from '#rig/figures.ts'
-import {clamp, smooth} from '#rig/space.ts'
+import {clamp, length, smooth} from '#rig/space.ts'
 import type {Vector} from '#rig/space.ts'
 import {AHEAD, Deed, GameState, News, PLACES, TODAY, Won, changed} from '#room/contract.ts'
 import type {Change, Join, Mark, Place, Run, Welcome, Word} from '#room/contract.ts'
@@ -497,7 +497,7 @@ export class World extends Game {
 			const isPerson = this.isPerson(figure.place)
 			if (dt > 0 && figure.person === (isPerson ? 0 : 1)) sparked(this, figure, 26)
 			figure.person = clamp(figure.person + (isPerson ? dt : -dt) * 2.5, 0, 1)
-			const away = Math.hypot(figure.rider.x - eye[0], figure.rider.y + 1.5 - eye[1], origin - figure.rider.s - eye[2])
+			const away = length(figure.rider.x - eye[0], figure.rider.y + 1.5 - eye[1], origin - figure.rider.s - eye[2])
 			figure.near = figure === this.mine ? 1 : smooth(3, 7, away)
 			figure.show(tick, this.time)
 			figure.stand(dt)
@@ -508,7 +508,11 @@ export class World extends Game {
 			Array.map(n => this.giants.get(n)),
 			Array.filter(giant => giant.s < this.mine.rider.s + 560 && !this.giants.isBroken(giant))
 		)
-		for (const n of Array.range(first, first + 4)) this.clay.want(this.giants.get(n).body.figure)
+		for (const n of Array.range(first, first + 3)) {
+			// It comes into sight long after this.
+			const giant = this.giants.get(n)
+			if (giant.s < this.mine.rider.s + 1100) this.clay.want(giant.body.figure)
+		}
 		for (const giant of this.sight) giant.show(tick, this.mine.rider, this.time)
 	}
 
@@ -520,7 +524,7 @@ export class World extends Game {
 		}
 		rushed(this, this.mine.rider, dt)
 		this.strokes.step(dt)
-		for (const pieces of this.pieces) pieces.step(dt, this.land)
+		for (const pieces of this.pieces) pieces.step(dt, this.land, this.mine.rider.s - 60)
 		this.pieces = Array.filter(this.pieces, pieces => !pieces.isGone())
 		this.shake *= Math.exp(-dt * 6)
 		this.slow = quicker(this.slow, dt)

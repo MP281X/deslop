@@ -4,23 +4,31 @@ import {Array, HashMap, Number, Option, Tuple, pipe} from 'effect'
 import {blankClay} from './clay.ts'
 import type {Drawn, Look, Thing} from './look.ts'
 import type {Skin} from './skin.ts'
-import type {Mesh, Program, Stage} from './stage.ts'
+import type {InputOptions, Mesh, Program, Stage} from './stage.ts'
 
+import type {Camera} from '#game/camera.ts'
 import type {Ground} from '#land/ground.ts'
 import {WIDE} from '#land/land.ts'
 import {colours} from '#rig/colours.ts'
 import {hash, mix} from '#rig/space.ts'
 
 const MOST = 90
-// Everything that may stand beside the way or float above it.
-const NAMES = ['tree0', 'tree1', 'tree2', 'pine', 'stone0', 'stone1', 'isle0', 'isle1']
 // How large a middling one is.
 const SIZE = 3.5
 // Where the four colours of trees and isles begin in a land's paint, and how many numbers they are.
 const PAINT = 30
 const COLOURS = 12
+// Everything that may stand beside the way or float above it.
+const NAMES = ['tree0', 'tree1', 'tree2', 'pine', 'stone0', 'stone1', 'isle0', 'isle1']
+// What each copy hands over: where and how large it is, then how it is turned and coloured.
+const PLACES: readonly InputOptions[] = [
+	{at: 4, each: true, size: 4, stride: 32},
+	{at: 5, each: true, offset: 16, size: 4, stride: 32}
+]
+const COPIES = Array.range(0, Number.decrement(MOST))
+const EIGHT = Array.range(0, 7)
 
-// Its corners, and `places` where all of its copies stand.
+// Its corners, and `places` where its copies stand.
 function layKind(stage: Stage, corners: WebGLBuffer, places: WebGLBuffer, triangles = Option.none<WebGLBuffer>()) {
 	return stage.layout(
 		[
@@ -31,13 +39,7 @@ function layKind(stage: Stage, corners: WebGLBuffer, places: WebGLBuffer, triang
 					{at: 1, isUnit: true, offset: 8, size: 4, stride: 16, type: stage.gl.BYTE}
 				]
 			],
-			[
-				places,
-				[
-					{at: 4, each: true, size: 4, stride: 32},
-					{at: 5, each: true, offset: 16, size: 4, stride: 32}
-				]
-			]
+			[places, PLACES]
 		],
 		triangles
 	)
@@ -45,7 +47,14 @@ function layKind(stage: Stage, corners: WebGLBuffer, places: WebGLBuffer, triang
 
 // One kind of thing, and where all of its copies stand: x, y, s, size, turn, tint, whether it floats, and whether it is a soft cap.
 class Kind {
+	private readonly all = new Float32Array(MOST * 8)
+	// Those one sees, the ones that share a list of triangles together.
 	private readonly list = new Float32Array(MOST * 8)
+	// Which list each copy is drawn with, -1 for out of sight.
+	private readonly picks = new Int8Array(MOST)
+	private readonly counts: Uint8Array
+	private readonly steps: readonly number[]
+	private isNew = false
 	private readonly places: WebGLBuffer
 	private readonly layout: WebGLVertexArrayObject
 	private readonly mesh: Mesh
@@ -55,29 +64,77 @@ class Kind {
 	constructor(stage: Stage, mesh: Mesh) {
 		this.stage = stage
 		this.mesh = mesh
+		this.steps = Array.range(0, Number.decrement(mesh.lists.lists.length))
+		this.counts = new Uint8Array(this.steps.length)
 		this.places = stage.slate(this.list)
 		this.layout = layKind(stage, mesh.corners, this.places, Option.some(mesh.triangles))
 	}
 
 	clear() {
 		this.count = 0
+		this.isNew = true
 	}
 
 	put(numbers: readonly number[]) {
 		if (this.count >= MOST) return
-		this.list.set(numbers, this.count * 8)
+		this.all.set(numbers, this.count * 8)
 		this.count += 1
 	}
 
-	send() {
-		if (this.count > 0) this.stage.rewrite(this.places, this.list, this.count * 8)
+	private pick(camera: Camera, n: number) {
+		const o = n * 8
+		const size = this.all[o + 3] ?? 0
+		const x = this.all[o] ?? 0
+		const y = (this.all[Number.increment(o)] ?? 0) + this.mesh.lists.middle * size
+		const z = -(this.all[o + 2] ?? 0)
+		// They sway a little.
+		const reach = Number.increment(this.mesh.lists.reach * size * 1.1)
+		return camera.holds(x, y, z, reach)
+			? this.mesh.lists.allowed(camera.rough / (size * camera.dots(x, y, z, reach)))
+			: -1
 	}
 
-	draw(program: Program, look: Look) {
+	// The copies drawn with one list, next to each other from `at` on. Says how many.
+	private line(list: number, at: number) {
+		const drawn = {count: 0}
+		for (const copy of COPIES) {
+			if (this.picks[copy] === list) {
+				for (const n of EIGHT) this.list[(at + drawn.count) * 8 + n] = this.all[copy * 8 + n] ?? 0
+				drawn.count += 1
+			}
+		}
+		this.counts[list] = drawn.count
+		return drawn.count
+	}
+
+	// Most pictures show the same copies as the one before.
+	private arrange(camera: Camera) {
+		for (const n of COPIES) {
+			const pick = n < this.count ? this.pick(camera, n) : -1
+			this.isNew ||= pick !== this.picks[n]
+			this.picks[n] = pick
+		}
+		if (!this.isNew) return
+		this.isNew = false
+		const drawn = {count: 0}
+		for (const list of this.steps) drawn.count += this.line(list, drawn.count)
+		this.stage.rewrite(this.places, this.list, drawn.count * 8)
+	}
+
+	draw(program: Program, camera: Camera, look: Look) {
 		if (this.count === 0) return
+		this.arrange(camera)
 		program.one('k', this.mesh.grain)
 		this.stage.gl.bindVertexArray(this.layout)
-		this.stage.trace(this.mesh, look, this.count)
+		const from = {copy: 0}
+		for (const n of this.steps) {
+			const count = this.counts[n] ?? 0
+			if (count > 0) {
+				this.stage.skip(this.places, PLACES, from.copy)
+				this.stage.trace(this.mesh, this.mesh.lists.list(n), look, count)
+				from.copy += count
+			}
+		}
 	}
 }
 
@@ -159,7 +216,6 @@ export class Scenery implements Thing {
 					cushions.put([cap.x, cap.y - 0.95 * size, cap.s - origin, size, cap.s, 0.5, 0, 1])
 				}
 			}
-			cushions.send()
 		})
 	}
 
@@ -175,7 +231,6 @@ export class Scenery implements Thing {
 			for (const side of [-1, 1]) for (const far of [0, 1]) this.plant(next, side, far, land, origin)
 			this.hang(next, land, origin)
 		}
-		for (const kind of HashMap.values(this.kinds)) kind.send()
 		this.lay(s, land, origin)
 	}
 
@@ -231,10 +286,10 @@ void main() {
 				this.palette.set(view.ahead.paint.subarray(PAINT, PAINT + COLOURS), COLOURS)
 				program.use()
 				program.threes('pal', this.palette)
-				for (const kind of HashMap.values(this.kinds)) kind.draw(program, skin.look)
+				for (const kind of HashMap.values(this.kinds)) kind.draw(program, camera, skin.look)
 				program.threes('pal', cushion)
 				Option.map(this.cushions, cushions => {
-					cushions.draw(program, skin.look)
+					cushions.draw(program, camera, skin.look)
 				})
 			},
 			isClear: false

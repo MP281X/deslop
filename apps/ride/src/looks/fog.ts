@@ -70,7 +70,9 @@ vec3 soil(int o, int i) {
 	vec3 dark = soil(g.o, 0), light = soil(g.o, 2), c = dark * mix(0.85, 1.0, crisp(-0.75, k));
 	c = mix(c, mix(dark * 1.7, light, smoothstep(-1.5, -0.5, k)), runs(g.p, k, g.d) * 0.6 * calm(0.7));
 	c = mix(c, dark * 1.45, crisp(-0.15, k));
-	c = mix(mix(c, light, crisp(0.36, k)), soil(g.o, 3), crisp(0.92, k));
+	c = mix(c, light, crisp(0.36, k));
+	float gold = crisp(0.92, k);
+	if (gold > 0.0) c = mix(c, soil(g.o, 3), gold);
 	c = sunk(g, c * strata(g, r), vec3(0.42, 0.60, 0.52), r);
 	vec2 v = band(g, r);
 	c = mix(c, mix(vec3(0.95, 0.66, 0.40), vec3(1.0, 0.93, 0.72), v.x), v.y);

@@ -8,6 +8,7 @@ import zlib from 'node:zlib'
 import {Array, ByteSize, Cause, Console, Effect, Option, Record, Schema, String, Struct, Tuple, pipe} from 'effect'
 
 import {SculptError} from './clay.ts'
+import {STEPS} from './lighter.ts'
 import {SCULPTURES} from './list.ts'
 
 import {CORNERS, TRIANGLES, packed} from '#rig/pack.ts'
@@ -22,6 +23,7 @@ const ContainerHeader = Schema.fromJsonString(
 			k: Schema.Finite,
 			n: Schema.Finite,
 			skin: Schema.Finite,
+			steps: Schema.Array(Schema.Finite),
 			v: Schema.Finite
 		})
 	)
@@ -86,6 +88,7 @@ Effect.runSync(
 									k: item.k,
 									n: item.count,
 									skin: item.skin,
+									steps: STEPS,
 									v: cursor
 								},
 								name: item.name
