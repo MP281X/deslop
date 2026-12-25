@@ -2,9 +2,7 @@ import {NodeHttpClient} from '@effect/platform-node'
 
 import {Effect, Layer, Option, Redacted, Schema, Stream} from 'effect'
 
-import {McpServer} from 'effect/ai'
 import {FetchHttpClient} from 'effect/http'
-import type {Headers} from 'effect/http'
 
 import {Auth, identifyRequestOf} from '@deslop/runtime/server/auth'
 import {runApp} from '@deslop/runtime/server/cli'
@@ -12,7 +10,6 @@ import {layerRpc} from '@deslop/runtime/server/http'
 import {layerMcp} from '@deslop/runtime/server/mcp'
 import {Origins} from '@deslop/runtime/server/origins'
 import {CurrentUser} from '@deslop/runtime/shared/auth'
-import type {IdentifyPurpose} from '@deslop/runtime/shared/auth'
 import {WallRpcs} from '@deslop/runtime/shared/wall'
 
 import icon from './icon.svg'
@@ -66,11 +63,8 @@ const handlers = WallRpcs.toLayer(
 runApp({
 	auth: Effect.gen(function* () {
 		const identity = yield* Identity
-		function identify(headers: Headers.Headers, purpose: IdentifyPurpose) {
-			return Effect.withSpan(identity.caller(headers, purpose), 'Identity.account')
-		}
 		// What the apps hear over their connection, Gateway's own pages hear here.
-		return Auth.makeContext(identify, identify, (yield* Sessions).ended)
+		return Auth.makeContext(identity.caller, identity.caller, (yield* Sessions).ended)
 	}).pipe(Layer.effectContext, Layer.provide(layerIdentity)),
 	icon,
 	routes: Layer.provide(
@@ -82,9 +76,10 @@ runApp({
 			signIns,
 			layerRpc({group: WallRpcs, handlers}),
 			layerMcp({
+				handlers: gatewayToolHandlers,
 				instructions:
 					'Use list_ai_keys to see which AI provider keys the user saved and whether each still works, and read_ai_use for what each app and model cost and how many tokens they used.',
-				registrations: Layer.provide(McpServer.toolkit(gatewayTools), gatewayToolHandlers)
+				toolkit: gatewayTools
 			})
 		),
 		Layer.provideMerge(

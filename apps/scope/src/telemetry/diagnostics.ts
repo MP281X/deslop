@@ -5,6 +5,7 @@ import type {SqlClient, SqlError} from 'effect/sql'
 import {SqlSchema} from 'effect/sql'
 
 import {TelemetryError} from '@deslop/runtime/shared/activity'
+import {answered} from '@deslop/runtime/shared/spans'
 
 import {
 	DiagnosticLog,
@@ -257,7 +258,7 @@ export function diagnosticReads(sql: SqlClient.SqlClient) {
 		readTimeline: Effect.fnUntraced(function* (id: TraceId, spanId: Option.Option<SpanId> = Option.none()) {
 			const ids = yield* linkedIds(id)
 			const tree = yield* timelineOf(id, ids, spanId)
-			if (Option.isNone(tree)) return yield* TelemetryError.make({message: MISSING})
+			if (Option.isNone(tree)) return yield* answered(TelemetryError.make({message: MISSING}))
 			return {ids, tree: tree.value}
 		})
 	}

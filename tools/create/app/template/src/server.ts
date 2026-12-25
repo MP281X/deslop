@@ -1,7 +1,5 @@
 import {Effect, Layer} from 'effect'
 
-import {McpServer} from 'effect/ai'
-
 import {runApp} from '@deslop/runtime/server/cli'
 import {layerRpc} from '@deslop/runtime/server/http'
 import {layerMcp} from '@deslop/runtime/server/mcp'
@@ -28,8 +26,9 @@ runApp({
 			// end part
 			// part: mcp
 			layerMcp({
+				handlers: itemToolHandlers,
 				instructions: 'Use list_items to see the current items.',
-				registrations: Layer.provide(McpServer.toolkit(itemTools), itemToolHandlers)
+				toolkit: itemTools
 			})
 			// end part
 		),

@@ -16,9 +16,9 @@ import {
 } from 'effect'
 import type {Cause} from 'effect'
 
-import {HttpClientRequest, HttpClientResponse, UrlParams} from 'effect/http'
+import {HttpClientRequest, UrlParams} from 'effect/http'
 
-import {fetchDecoded} from '#shared/fetch.ts'
+import {fetchDecoded, okJson} from '#shared/fetch.ts'
 import type {layerOtlp, otlpDrain} from '#shared/otlp.ts'
 import {RuntimeConfig} from '#shared/schema.ts'
 
@@ -88,12 +88,7 @@ export const layerTelemetryRedaction = Layer.effectContext(
 
 // Loads an app's runtime config (including its Scope OTLP URL and release version) within one shared deadline.
 export function readRuntimeConfig(url: string) {
-	return fetchDecoded(
-		HttpClientRequest.get(url),
-		response =>
-			Effect.flatMap(HttpClientResponse.filterStatusOk(response), HttpClientResponse.schemaBodyJson(RuntimeConfig)),
-		'3 seconds'
-	)
+	return fetchDecoded(HttpClientRequest.get(url), okJson(RuntimeConfig), '3 seconds')
 }
 
 const flushOnLeave = Effect.fnUntraced(function* (
@@ -117,7 +112,7 @@ const flushOnLeave = Effect.fnUntraced(function* (
 })
 
 // What a page or an iPhone app tells Scope: spans, logs and first reads. All of it works at once; it is sent once `/api/runtime` says where to, and the first 64 first reads wait for that.
-export const clientTelemetry = Effect.fn('Telemetry.clientTelemetry')(function* (options: {
+export const clientTelemetry = Effect.fnUntraced(function* (options: {
 	readonly config: string
 	readonly exporter: Effect.Effect<
 		{readonly layerOtlp: typeof layerOtlp; readonly otlpDrain: typeof otlpDrain},

@@ -1,10 +1,12 @@
-import {Duration, Effect, Predicate, Result, Schedule} from 'effect'
+import {Duration, Effect, Predicate, Result, Schedule, Tracer} from 'effect'
 import type {Schema} from 'effect'
 
 import {Headers, HttpClient, HttpClientError, HttpClientResponse} from 'effect/http'
 import type {HttpClientRequest} from 'effect/http'
 
-// The one way to fetch: the request, its status and its body sit inside one deadline whose end releases the body, so a response carried out of it has nothing left to stall on.
+import {scopedSpans} from '#shared/spans.ts'
+
+// The one way to fetch: the request, its status and its body sit inside one deadline whose end releases the body, so a response carried out of it has nothing left to stall on. The client's span ends with the read, not at the headers.
 export function fetchDecoded<A, E, R>(
 	request: HttpClientRequest.HttpClientRequest,
 	read: (response: HttpClientResponse.HttpClientResponse) => Effect.Effect<A, E, R>,
@@ -13,6 +15,7 @@ export function fetchDecoded<A, E, R>(
 	// oxlint-disable-next-line @deslop/lint/no-restricted-syntax -- the one fetch every other reaches the client through
 	return HttpClient.HttpClient.pipe(
 		Effect.flatMap(client => HttpClient.withScope(client).execute(request)),
+		Effect.provideServiceEffect(Tracer.Tracer, scopedSpans),
 		Effect.flatMap(read),
 		Effect.scoped,
 		Effect.timeout(deadline)

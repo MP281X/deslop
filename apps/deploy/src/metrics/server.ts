@@ -23,9 +23,10 @@ import {
 	pipe
 } from 'effect'
 
-import {Migrator, SqlClient} from 'effect/sql'
+import {SqlClient} from 'effect/sql'
 import type {SqlError} from 'effect/sql'
 
+import {layerMigrations} from '@deslop/runtime/server/migrations'
 import {everySoOften} from '@deslop/runtime/server/rounds'
 import {detached, withOutcome} from '@deslop/runtime/shared/spans'
 
@@ -213,6 +214,7 @@ export class Metrics extends Context.Service<Metrics>()('@deslop/deploy/metrics/
 						return Tuple.make(now, [...stored, ...Array.filter(yield* Ref.get(pending), inSeries)])
 					})
 				)
+				yield* Effect.annotateCurrentSpan({minutes, samples: samples.length})
 				const slots = slotsOf(samples, query.minutes, time)
 				const newestReading = yield* Ref.get(latest)
 				const failed = yield* Ref.get(problems)
@@ -250,10 +252,7 @@ export class Metrics extends Context.Service<Metrics>()('@deslop/deploy/metrics/
 		}
 	})
 }) {
-	// The tables this service owns, made and changed at start in one transaction; one statement per `sql` call, since SQLite runs only the first statement of a string.
-	static readonly migrations = Layer.effectDiscard(
-		Migrator.make({})({loader: Migrator.fromRecord(migrations), table: 'metrics_migrations'})
-	)
+	static readonly migrations = layerMigrations('metrics_migrations', migrations)
 
 	static readonly layer = Layer.provide(Layer.effect(this, this.make), this.migrations)
 }

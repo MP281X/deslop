@@ -1,5 +1,5 @@
 import type {Cause, PlatformError, SchemaIssue} from 'effect'
-import {Array, Clock, DateTime, Effect, Option, Queue, Schema, Struct, pipe} from 'effect'
+import {Array, Clock, DateTime, Effect, Option, Queue, Schema, Struct, flow, pipe} from 'effect'
 
 import {Reactivity} from 'effect/reactivity'
 import type {SqlClient, SqlError} from 'effect/sql'
@@ -35,7 +35,7 @@ export function asStorageNotesError(
 export const asNotesError = Effect.mapError(asStorageNotesError)
 
 // The notes' rows and files, and what keeps them in step: the writes of a capture, an upload, a removal and each step of organizing, and the queue of notes to read.
-export const noteWrites = Effect.fn('Writes.noteWrites')(function* (sql: SqlClient.SqlClient, runs: Runs['Service']) {
+export const noteWrites = Effect.fnUntraced(function* (sql: SqlClient.SqlClient, runs: Runs['Service']) {
 	function reindex(id: NoteId) {
 		return indexNotes(sql, sql`id = ${id}`)
 	}
@@ -114,9 +114,14 @@ export const noteWrites = Effect.fn('Writes.noteWrites')(function* (sql: SqlClie
 		execute: () => sql`SELECT name FROM ${sql(Tag.table)}`
 	})
 
-	function findNote(id: NoteId) {
-		return notes.findById(id).pipe(Effect.catchNoSuchElement, asNotesError)
-	}
+	const findNote = flow(
+		SqlSchema.findOneOption({
+			Request: NoteId,
+			Result: Note,
+			execute: id => sql`SELECT * FROM ${sql(Note.table)} WHERE id = ${id}`
+		}),
+		asNotesError
+	)
 	// Read from the start again: the scheduler's try is counted, any other counts anew.
 	function restart(id: NoteId, options: {readonly counted: boolean}) {
 		return sql`UPDATE notes SET status = 'organizing', issue = NULL, failure = NULL, retryAt = NULL,

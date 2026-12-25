@@ -81,7 +81,7 @@ it.layer(
 			if (Predicate.isUndefined(third)) return assert.fail('Expected the third key')
 			const answers = Effect.fnUntraced(function* (id: AiKeyId, statuses: readonly number[]) {
 				for (const status of statuses) {
-					yield* ai.answered({keyId: id, owner, provider: 'anthropic'}, yield* DateTime.now, keyVerdict(status))
+					yield* ai.mark({keyId: id, owner, provider: 'anthropic'}, yield* DateTime.now, keyVerdict(status))
 					yield* TestClock.adjust('1 hour')
 				}
 				const [key] = yield* ai.keys(owner)

@@ -276,11 +276,9 @@ export class Media extends Context.Service<Media>()('@deslop/stash/media/server/
 						path.join(
 							work,
 							yield* pipe(
-								Array.findFirst(yield* fs.readDirectory(work), String.startsWith('video.')),
-								Effect.fromOption,
-								Effect.mapError(cause =>
-									MediaError.make({cause: Option.some(cause), message: 'yt-dlp downloaded no video'})
-								)
+								yield* fs.readDirectory(work),
+								Array.findFirst(String.startsWith('video.')),
+								Effect.fromOption(() => MediaError.make({message: 'yt-dlp downloaded no video'}))
 							)
 						),
 						work

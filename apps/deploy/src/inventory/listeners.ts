@@ -8,12 +8,8 @@ import {DeployError} from '#machine/contract.ts'
 
 // The listeners 127.0.0.1 reaches, all of them or a failure.
 export function readSockets(command: Command, timeout: Duration.Input) {
-	return Effect.flatMap(command('ss', ['-H', '-lntup'], timeout), text =>
-		pipe(
-			loopbackSockets(text),
-			Effect.fromOption,
-			Effect.mapError(() => DeployError.make({message: 'A listening port could not be read'}))
-		)
+	return Effect.flatMap(command('ss', ['-H', '-lntup'], {timeout}), text =>
+		Effect.fromOption(loopbackSockets(text), () => DeployError.make({message: 'A listening port could not be read'}))
 	)
 }
 

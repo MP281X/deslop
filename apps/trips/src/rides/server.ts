@@ -20,15 +20,16 @@ import {
 } from 'effect'
 
 import {SecureRandom} from 'effect/crypto'
-import {HttpClient, HttpClientRequest, HttpClientResponse} from 'effect/http'
+import {HttpClient, HttpClientRequest} from 'effect/http'
 import {Reactivity} from 'effect/reactivity'
 import type {SqlError} from 'effect/sql'
-import {Migrator, SqlClient, SqlModel, SqlSchema} from 'effect/sql'
+import {SqlClient, SqlModel, SqlSchema} from 'effect/sql'
 
+import {layerMigrations} from '@deslop/runtime/server/migrations'
 import type {UserId} from '@deslop/runtime/shared/auth'
-import {fetchDecoded, retryRead} from '@deslop/runtime/shared/fetch'
+import {fetchDecoded, okJson, retryRead} from '@deslop/runtime/shared/fetch'
 import {keyedLock} from '@deslop/runtime/shared/keyed-lock'
-import {withOutcome} from '@deslop/runtime/shared/spans'
+import {withOutcome, answered} from '@deslop/runtime/shared/spans'
 
 import {mergeBooking} from './bookings.ts'
 import {Ride, Board, RideId, RidesError, ImportError, ImportId, Place, PlaceCode, SavedImport} from './contract.ts'
@@ -57,11 +58,7 @@ export class Places extends Context.Service<Places>()('@deslop/trips/rides/serve
 		const index = yield* Effect.cachedWithTTL(
 			fetchDecoded(
 				HttpClientRequest.get('https://raw.githubusercontent.com/mwgg/Airports/master/airports.json'),
-				response =>
-					Effect.flatMap(
-						HttpClientResponse.filterStatusOk(response),
-						HttpClientResponse.schemaBodyJson(Schema.Record(Schema.String, Schema.Unknown))
-					),
+				okJson(Schema.Record(Schema.String, Schema.Unknown)),
 				'60 seconds'
 			).pipe(
 				Effect.provideService(HttpClient.TracerPropagationEnabled, false),
@@ -91,8 +88,7 @@ export class Places extends Context.Service<Places>()('@deslop/trips/rides/serve
 						ImportError.make({cause: Option.some(cause), message: 'The airport list could not be read.'})
 					),
 					Record.get(PlaceCode.make(String.toUpperCase(String.trim(code)))),
-					Effect.fromOption,
-					Effect.mapError(() => RidesError.make({message: `Unknown airport code ${code}.`}))
+					Effect.fromOption(() => answered(RidesError.make({message: `Unknown airport code ${code}.`})))
 				)
 				return Place.make({
 					city: Option.some(airport.city),
@@ -181,7 +177,7 @@ export class Rides extends Context.Service<Rides>()('@deslop/trips/rides/server/
 			const stored = Record.fromIterableBy(current, Struct.get('id'))
 			const merged = mergeBooking(current, incoming)
 			if (Array.isReadonlyArrayEmpty(merged.touched)) {
-				return yield* RidesError.make({message: 'No reservation in Trips matches this cancellation.'})
+				return yield* answered(RidesError.make({message: 'No reservation in Trips matches this cancellation.'}))
 			}
 			const kept = Record.fromIterableBy(merged.rides, Struct.get('id'))
 			const removed = Array.filter(current, ride => !Record.has(kept, ride.id))
@@ -228,7 +224,7 @@ export class Rides extends Context.Service<Rides>()('@deslop/trips/rides/server/
 				yield* Effect.annotateCurrentSpan('documentId', id)
 				const found = yield* asRidesError(documents.find(id))
 				if (Option.isNone(found)) {
-					return yield* RidesError.make({message: 'The booking file was not found.'})
+					return yield* answered(RidesError.make({message: 'The booking file was not found.'}))
 				}
 				return found.value
 			}),
@@ -249,7 +245,7 @@ export class Rides extends Context.Service<Rides>()('@deslop/trips/rides/server/
 						asRidesError
 					))
 				) {
-					return yield* RidesError.make({message: 'It was already gone.'})
+					return yield* answered(RidesError.make({message: 'It was already gone.'}))
 				}
 			}),
 			// A status check owns only the live fields. Save it onto the current ticket unless the ride or report changed.
@@ -295,9 +291,7 @@ export class Rides extends Context.Service<Rides>()('@deslop/trips/rides/server/
 	})
 }) {
 	// The tables this service owns, made and changed at start in one transaction, under the migration table's name from when Trips kept other bookings; one statement per `sql` call, since SQLite runs only the first statement of a string.
-	static readonly migrations = Layer.effectDiscard(
-		Migrator.make({})({loader: Migrator.fromRecord(migrations), table: 'bookings_migrations'})
-	)
+	static readonly migrations = layerMigrations('bookings_migrations', migrations)
 
 	static readonly layer = Layer.provide(Layer.effect(this, this.make), this.migrations)
 }

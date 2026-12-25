@@ -23,6 +23,7 @@ import type {Headers} from 'effect/http'
 import {Cookies} from 'effect/http'
 
 import {Auth, optional} from '@deslop/runtime/server/auth'
+import {answered} from '@deslop/runtime/shared/spans'
 
 import {GUEST_COOKIE, ROOM_SIZE, Color, PresenceError, Scene, Visitor, VisitorId} from '#presence/contract.ts'
 import type {JoinVisitor, MoveVisitor, Page, Visitors} from '#presence/contract.ts'
@@ -104,7 +105,9 @@ export class Presence extends Context.Service<Presence>()('@deslop/portfolio/pre
 						MutableHashMap.size(sockets) >= 256 ||
 						(isNew && visitors.length >= ROOM_SIZE)
 					) {
-						return Effect.fail(PresenceError.make({message: 'Room capacity reached or connection already joined'}))
+						return Effect.fail(
+							answered(PresenceError.make({message: 'Room capacity reached or connection already joined'}))
+						)
 					}
 					MutableHashMap.set(sockets, connection, {due: DateTime.makeUnsafe(0), guest, page: payload.page})
 					if (!isNew) return Effect.succeed(settled(sockets, guest.id)(visitors))
@@ -139,10 +142,10 @@ export class Presence extends Context.Service<Presence>()('@deslop/portfolio/pre
 			// Anyone may send 20 moves a second per socket, so the span stays unsampled.
 			move: Effect.fn('Presence.move', {sampled: false})(function* (to: MoveVisitor, connection: number) {
 				const socket = Option.getOrUndefined(MutableHashMap.get(sockets, connection))
-				if (Predicate.isUndefined(socket)) return yield* PresenceError.make({message: 'Join the room first'})
+				if (Predicate.isUndefined(socket)) return yield* answered(PresenceError.make({message: 'Join the room first'}))
 				const now = yield* DateTime.now
 				if (DateTime.isLessThan(now, DateTime.subtractDuration(socket.due, MOVE_SPACING))) {
-					return yield* PresenceError.make({message: 'Cursor changes are arriving too fast'})
+					return yield* answered(PresenceError.make({message: 'Cursor changes are arriving too fast'}))
 				}
 				socket.due = pipe(socket.due, DateTime.max(now), DateTime.addDuration(MOVE_SPACING))
 				// Nobody sees the owner's cursor, so its moves change nothing anyone reads.

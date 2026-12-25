@@ -12,7 +12,7 @@ const DOCUMENT_BYTES = 40 * 1024 * 1024
 const PICTURE_BYTES = 12 * 1024 * 1024
 const DOWNLOADS = 6
 
-export const pictureReader = Effect.fn('Reader.pictureReader')(function* (sources: Sources['Service']) {
+export const pictureReader = Effect.fnUntraced(function* (sources: Sources['Service']) {
 	const downloads = yield* Semaphore.make(DOWNLOADS)
 	const load = PictureSource.match({
 		Made: made => () => Effect.succeedSome(Image.make({bytes: made.bytes, type: made.type})),

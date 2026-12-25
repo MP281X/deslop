@@ -9,6 +9,7 @@ import {
 	Exit,
 	FileSystem,
 	Filter,
+	Function,
 	Layer,
 	Option,
 	Ref,
@@ -18,6 +19,8 @@ import {
 } from 'effect'
 
 import {ChildProcessSpawner} from 'effect/process'
+
+import {round} from '@deslop/runtime/server/rounds'
 
 import {inventorySources} from './collection.ts'
 import {APP_LIFECYCLE_MESSAGES, Snapshot} from './contract.ts'
@@ -66,7 +69,7 @@ export class Inventory extends Context.Service<Inventory>()('@deslop/deploy/inve
 			return Snapshot.make({host, items, sources: Array.map(sources, Struct.get('source')), time: yield* DateTime.now})
 		}).pipe(
 			// Every viewer shares it, so it is no part of the request that happened to ask first.
-			Effect.withSpan('Inventory.snapshot', {root: true}),
+			look => round('Inventory.snapshot', {changed: Function.constFalse}, look),
 			Effect.cachedWithTTL(Duration.seconds(5))
 		)
 		const serviceItems = Effect.map(services, Array.flatMap(Struct.get('items')))
@@ -91,7 +94,7 @@ export class Inventory extends Context.Service<Inventory>()('@deslop/deploy/inve
 						`--invocation=${of.previous ? -1 : 0}`,
 						`--user-unit=${of.unit}`
 					],
-					'3 seconds'
+					{timeout: '3 seconds'}
 				)
 			),
 			// The ports each service holds, which only an agent's list shows.
@@ -101,6 +104,7 @@ export class Inventory extends Context.Service<Inventory>()('@deslop/deploy/inve
 			// The starts and ends of the last hour. Which apps had one is asked first, then each of those is read alone: its restarts stand at least three seconds apart, so its hour fits what a command may answer, which every app's together or a whole boot may not. While the first answer stays the same, so does the hour: a line more or less is an entry that came or left, and the cursor names the last one.
 			starts: Effect.fn('Inventory.starts')(function* (time: DateTime.Utc) {
 				const units = yield* appUnits
+				yield* Effect.annotateCurrentSpan('units', units.length)
 				if (Array.isArrayEmpty(units)) return []
 				const after = DateTime.subtractDuration(time, Duration.hours(1))
 				const since = `@${DateTime.toEpochMillis(after) / 1000}`

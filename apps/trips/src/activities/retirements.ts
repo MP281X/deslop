@@ -34,9 +34,7 @@ type RetryKey = typeof RetryKey.Type
 export const RetryKey = Schema.Tuple([Schema.Literals(['refresh', 'retire']), ChannelId])
 
 // `signedIn` lets go of the phones that signed out, which leaves their channels nothing to say.
-export const retirements = Effect.fn('Retirements.retirements')(function* (
-	signedIn: Effect.Effect<unknown, PushError>
-) {
+export const retirements = Effect.fnUntraced(function* (signedIn: Effect.Effect<unknown, PushError>) {
 	const apns = yield* Apns
 	const sql = yield* SqlClient.SqlClient
 	// Push rounds can wake repeatedly for the same ride. A failed target waits from the answer, not the round's start.

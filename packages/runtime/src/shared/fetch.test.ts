@@ -1,6 +1,6 @@
 import {assert, it} from '@effect/vitest'
 
-import {Array, Cause, Effect, Fiber, Ref, Stream, Struct} from 'effect'
+import {Array, Cause, Effect, Exit, Fiber, MutableList, Predicate, Ref, Stream, Struct, Tracer} from 'effect'
 
 import {HttpClient, HttpClientRequest, HttpClientResponse, HttpServerResponse} from 'effect/http'
 import {TestClock} from 'effect/testing'
@@ -29,5 +29,45 @@ it.effect(
 		yield* TestClock.adjust('1 second')
 		assert.isTrue(Cause.isTimeoutError(yield* Fiber.join(read)))
 		assert.deepStrictEqual(Array.map(yield* Ref.get(signals), Struct.get('aborted')), [true])
+	})
+)
+
+it.effect(
+	'records an answer the caller could use as no failure, whatever its status, and one it could not as failed',
+	Effect.fnUntraced(function* () {
+		const spans = MutableList.make<Tracer.NativeSpan>()
+		const gone = HttpClient.make(request =>
+			Effect.succeed(
+				HttpClientResponse.fromWeb(request, HttpServerResponse.toWeb(HttpServerResponse.empty({status: 404})))
+			)
+		)
+		const request = HttpClientRequest.get('https://example.test/')
+		yield* Effect.all(
+			[
+				fetchDecoded(request, response => Effect.succeed(response.status === 404), '1 second'),
+				// Passed over by whoever asked, it still failed.
+				Effect.option(fetchDecoded(request, HttpClientResponse.filterStatusOk, '1 second'))
+			],
+			{concurrency: 1}
+		).pipe(
+			Effect.provideService(HttpClient.HttpClient, gone),
+			Effect.provideService(
+				Tracer.Tracer,
+				Tracer.make({
+					span: options => {
+						const span = new Tracer.NativeSpan(options)
+						MutableList.append(spans, span)
+						return span
+					}
+				})
+			)
+		)
+		assert.deepStrictEqual(
+			Array.map(
+				MutableList.toArray(spans),
+				span => Predicate.isTagged(span.status, 'Ended') && Exit.isSuccess(span.status.exit)
+			),
+			[true, false]
+		)
 	})
 )

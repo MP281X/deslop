@@ -493,6 +493,50 @@ function spanNames(context: Context, value: ESTree.Node): readonly ESTree.Node[]
 	return called(traced) === 'Effect.fn' && traced.type === 'CallExpression' ? Array.take(traced.arguments, 1) : []
 }
 
+function mentions(context: Context, node: ESTree.Node, name: RegExp) {
+	return Array.some(within(context, node), part => part.type === 'MemberExpression' && name.test(nameOf(part)))
+}
+
+// Whether an exported generator only prepares: it returns functions, Effects or routes for later, or nothing after it started work that goes on. One that does some of it may be either.
+function setup(context: Context, node: Slot) {
+	if (node?.type !== 'FunctionExpression') return {only: false, some: false}
+	const parts = Array.flatMap(returnedValues(context, node), found => {
+		const value = resolve(context, found)
+		if (value.type === 'ArrayExpression') return Array.filter(value.elements, Predicate.isNotNull)
+		if (value.type !== 'ObjectExpression') return [value]
+		return Array.map(value.properties, part => (part.type === 'Property' ? resolve(context, part.value) : part))
+	})
+	const later = Array.filter(
+		parts,
+		part =>
+			isFunction(part) ||
+			(part.type === 'CallExpression' &&
+				Array.some([part, part.callee], call => matches(/^(?:Effect|SqlSchema|route)\./u)(called(call))))
+	)
+	const some =
+		Array.isArrayNonEmpty(later) ||
+		Array.some(within(context, node), part => matches(/^(?:Effect\.fork(?:In|Scoped)|everySoOften)$/u)(nameOf(part)))
+	return {only: some && parts.length === later.length, some}
+}
+
+// What an app exports carries a span, save what it does once, as it starts.
+function exportedSpan(context: Context, made: ESTree.CallExpression, id: ESTree.BindingIdentifier) {
+	const prepares = setup(context, made.arguments[0])
+	if (called(made.callee) === 'Effect.fn' && prepares.only) {
+		context.report({
+			message:
+				'Write what an app does once, as it starts, with Effect.fnUntraced: its span waits for nothing, and what it starts would log under it for good.',
+			node: id
+		})
+	}
+	if (untraced(made) && !prepares.some) {
+		context.report({
+			message: `Trace this exported function with Effect.fn('<Module>.${id.name}'), the module named for its file or its folder.`,
+			node: id
+		})
+	}
+}
+
 export const serviceMethodSpan = visitRule(context => ({
 	'ClassDeclaration Property': (node: ESTree.Node) => {
 		const name = serviceMethod(node)
@@ -537,12 +581,7 @@ export const serviceMethodSpan = visitRule(context => ({
 			node.parent.parent?.type === 'ExportNamedDeclaration' ||
 			Array.some(reads, read => read.type === 'ExportSpecifier' || read.type === 'ExportDefaultDeclaration')
 		) {
-			if (untraced(node.init)) {
-				context.report({
-					message: `Trace this exported function with Effect.fn('<Module>.${node.id.name}'), the module named for its file or its folder.`,
-					node: node.id
-				})
-			}
+			exportedSpan(context, node.init, node.id)
 			return
 		}
 		// A binding a public service property reads is that method.
@@ -573,10 +612,6 @@ export const optionEarlyReturn = rule([
 			nameOf(returned(optionOf(context, node.arguments[1], 'onNone'))) === 'Effect.void'
 	}
 ])
-
-function mentions(context: Context, node: ESTree.Node, name: RegExp) {
-	return Array.some(within(context, node), part => part.type === 'MemberExpression' && name.test(nameOf(part)))
-}
 
 // Whether a call repeats for good: a bare schedule does, and one in options stops at its `while`, `until` or `times`.
 function repeats(context: Context, node: ESTree.Node) {

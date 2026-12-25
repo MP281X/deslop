@@ -1,6 +1,6 @@
 import {Effect, Function, Layer} from 'effect'
 
-import {McpServer, Toolkit} from 'effect/ai'
+import {Toolkit} from 'effect/ai'
 
 import {runApp} from '@deslop/runtime/server/cli'
 import {layerRpc} from '@deslop/runtime/server/http'
@@ -53,12 +53,10 @@ runApp({
 			deployNotifications,
 			layerRpc({group: WallRpcs, handlers}),
 			layerMcp({
+				handlers: Layer.mergeAll(inventoryToolHandlers, metricsToolHandlers, exposuresToolHandlers),
 				instructions:
 					'list_apps says what runs on the machine, what is down and why; read_resource_history says what used its CPU and RAM over a window and how full its disk was. create_exposure opens an app to the internet and remove_exposure closes it again.',
-				registrations: Layer.provide(
-					McpServer.toolkit(toolkit),
-					Layer.mergeAll(inventoryToolHandlers, metricsToolHandlers, exposuresToolHandlers)
-				)
+				toolkit
 			})
 		),
 		layerServices

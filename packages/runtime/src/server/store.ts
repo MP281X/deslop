@@ -1,7 +1,6 @@
 import {SqliteClient} from '@effect/sql-sqlite-node'
 
-import {Config, Effect, FileSystem, Layer, Option, Path} from 'effect'
-import type {PlatformError} from 'effect'
+import {Array, Config, Effect, FileSystem, Layer, Option, Path, Tuple} from 'effect'
 
 import {Reactivity} from 'effect/reactivity'
 import {SqlClient} from 'effect/sql'
@@ -10,22 +9,22 @@ import {appName, packageRoot} from '#server/package.ts'
 import {everySoOften} from '#server/rounds.ts'
 
 // A checkout holds `pnpm-workspace.yaml` at its root; an npm installation has none above it.
-export const checkoutRoot = Effect.fn('Store.checkoutRoot')(function* (
-	directory: string
-): Effect.fn.Return<Option.Option<string>, PlatformError.PlatformError, FileSystem.FileSystem | Path.Path> {
+export const checkoutRoot = Effect.gen(function* () {
+	const fs = yield* FileSystem.FileSystem
 	const path = yield* Path.Path
-	if (yield* (yield* FileSystem.FileSystem).exists(path.join(directory, 'pnpm-workspace.yaml'))) {
-		return Option.some(directory)
-	}
-	if (path.dirname(directory) === directory) return Option.none()
-	return yield* checkoutRoot(path.dirname(directory))
+	return yield* Effect.findFirst(
+		Array.unfold(packageRoot, directory =>
+			Option.liftPredicate(Tuple.make(directory, path.dirname(directory)), step => step[0] !== step[1])
+		),
+		directory => fs.exists(path.join(directory, 'pnpm-workspace.yaml'))
+	)
 })
 
 // Where this app keeps its data; naming it creates and changes nothing.
 export const dataPath = Effect.gen(function* () {
 	const path = yield* Path.Path
 	const name = yield* appName
-	const root = yield* checkoutRoot(packageRoot)
+	const root = yield* checkoutRoot
 	if (Option.isNone(root)) return yield* Effect.map(Config.String('HOME'), home => path.join(home, '.deslop', name))
 	return yield* Effect.succeed(path.join(root.value, '.deslop', name))
 })

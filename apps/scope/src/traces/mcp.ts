@@ -3,6 +3,7 @@ import {Array, DateTime, Duration, Effect, HashSet, Option, Record, Schema, Stru
 import {Tool, Toolkit} from 'effect/ai'
 
 import {AppName, TelemetryError} from '@deslop/runtime/shared/activity'
+import {answered} from '@deslop/runtime/shared/spans'
 import {DurationFromFiniteMillis} from '@deslop/runtime/shared/time'
 
 import {brokenSetOf, groupedSteps} from './shared.ts'
@@ -178,12 +179,16 @@ export const traceAppHandlers = traceAppTools.toLayer(
 			const read = yield* telemetry.readTimeline(id, Option.some(spanId))
 			const found = Array.findFirst(read.tree.spans, span => span.spanId === spanId && span.traceId === id)
 			if (Option.isNone(found)) {
-				return yield* TelemetryError.make({message: `Trace ${id} has no span ${spanId}; take one from its timeline.`})
+				return yield* answered(
+					TelemetryError.make({message: `Trace ${id} has no span ${spanId}; take one from its timeline.`})
+				)
 			}
 			const span = SpanLocator.of(found.value)
 			const kept = yield* telemetry.readAttributes(read.ids, span)
 			if (Option.isNone(kept)) {
-				return yield* TelemetryError.make({message: `Span ${spanId} is no longer kept; show_trace the trace again.`})
+				return yield* answered(
+					TelemetryError.make({message: `Span ${spanId} is no longer kept; show_trace the trace again.`})
+				)
 			}
 			const page = yield* telemetry.readLogs(span, SPAN_LOGS)
 			const broken = brokenSetOf(read.tree)

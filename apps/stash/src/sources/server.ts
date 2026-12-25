@@ -196,8 +196,7 @@ const xPlan = Effect.fnUntraced(function* (url: URL) {
 	const id = yield* pipe(
 		String.match(url.pathname, /\/status\/(?<id>\d+)/u),
 		Option.flatMap(match => Option.fromUndefinedOr(match.groups?.['id'])),
-		Effect.fromOption,
-		Effect.mapError(() => answered(NotesError.make({message: 'The link names no post.'})))
+		Effect.fromOption(() => answered(NotesError.make({message: 'The link names no post.'})))
 	)
 	const conversation = yield* fx(FxConversation, `conversation/${id}`)
 	const status = yield* whole(conversation.status)
@@ -223,10 +222,8 @@ const xThread = Effect.fnUntraced(function* (url: URL) {
 
 const fetchIcon = Effect.fnUntraced(function* (url: URL) {
 	const bytes = (yield* follow(url, bytesWithin(ICON_BYTES), 0)).body
-	const format = yield* pipe(
-		iconFormat(bytes),
-		Effect.fromOption,
-		Effect.mapError(() => answered(NotesError.make({message: 'The icon is no picture.'})))
+	const format = yield* Effect.fromOption(iconFormat(bytes), () =>
+		answered(NotesError.make({message: 'The icon is no picture.'}))
 	)
 	return {bytes, format}
 })
@@ -307,8 +304,7 @@ export class Sources extends Context.Service<
 							Array.head,
 							Option.map(String.trim),
 							Option.filter(Schema.is(ImageType)),
-							Effect.fromOption,
-							Effect.mapError(() =>
+							Effect.fromOption(() =>
 								answered(NotesError.make({message: 'The picture is not a JPEG, PNG, WebP or GIF image.'}))
 							)
 						)

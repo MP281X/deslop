@@ -1,6 +1,6 @@
 import {Effect, Function, Layer} from 'effect'
 
-import {McpServer, Toolkit} from 'effect/ai'
+import {Toolkit} from 'effect/ai'
 
 import {runApp} from '@deslop/runtime/server/cli'
 import {layerRpc} from '@deslop/runtime/server/http'
@@ -43,12 +43,10 @@ runApp({
 			ingestionHttp,
 			layerRpc({group: WallRpcs, handlers}),
 			layerMcp({
+				handlers: Layer.mergeAll(healthToolHandlers, searchToolHandlers, traceAppHandlers),
 				instructions:
 					'check_apps says which apps are fine, odd or broken, as Scope’s own screen does; list_operations has every route and show_trace opens one run by its trace id. measure_latency counts one step and how it ended, search_traces finds single requests and search_logs log lines, also those outside a trace. Counts are of what is kept: a round an app runs for itself and a handshake between apps are sent only when they changed something, warned, failed, or were slow or large, as is everything Scope’s server does.',
-				registrations: Layer.provide(
-					McpServer.toolkit(toolkit),
-					Layer.mergeAll(healthToolHandlers, searchToolHandlers, traceAppHandlers)
-				)
+				toolkit
 			})
 		),
 		layerServices

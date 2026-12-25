@@ -2,6 +2,7 @@ import {Array, Equal, Function, Number, Option, Record, Result, Schema, String, 
 
 import {RUNTIME_PATH} from '@deslop/runtime/shared/schema'
 import type {RuntimeConfig} from '@deslop/runtime/shared/schema'
+import {answered} from '@deslop/runtime/shared/spans'
 
 import {Exposure} from './contract.ts'
 import type {ExposeInput} from './contract.ts'
@@ -10,6 +11,8 @@ import {ExposureName, ProcessIdFromString} from '#inventory/contract.ts'
 import type {ProcessId} from '#inventory/contract.ts'
 import type {loopbackSockets, unitProperties} from '#inventory/parse.ts'
 import {DeployError} from '#machine/contract.ts'
+
+const UNVERIFIED = 'Could not verify what answers on the local port'
 
 // One site as the Caddyfile holds it. Caddy serves the port only while the app of this name answers there. It looks every five seconds and holds a request for ten, so a restart is a wait. A closed port or another name counts at once and only silence gets the long wait: a busy app was once quiet for 42 seconds. The header keeps looks that go well out of Scope.
 export function siteOf(row: Exposure) {
@@ -153,7 +156,7 @@ export function admit(app: ExposeInput, seen: Seen) {
 		Result.fromOption(() =>
 			Array.isReadonlyArrayEmpty(seen.listeners) && !seen.connects
 				? `Nothing listens on 127.0.0.1:${app.port}; start it before publishing it`
-				: 'Could not verify what answers on the local port'
+				: UNVERIFIED
 		),
 		Result.filterOrFail(
 			runtime => runtime.name === app.name,
@@ -175,6 +178,10 @@ export function admit(app: ExposeInput, seen: Seen) {
 			() => !isForeign(seen),
 			() => `Port ${app.port} is not held by ${unitOf(app)} alone, and only an installed app can be public`
 		),
-		Result.mapError(message => DeployError.make({message}))
+		// An app that hangs or answers wrongly is a fault, unlike one that may not be published.
+		Result.mapError(message => {
+			const error = DeployError.make({message})
+			return message === UNVERIFIED ? error : answered(error)
+		})
 	)
 }

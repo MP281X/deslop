@@ -22,7 +22,9 @@ const discoveryRound = Effect.fnUntraced(function* (
 	const gone = HashSet.fromIterable(Array.map(confirmed, entry => entry[1]))
 	// A saved chapter is read again only for a repair.
 	const settled = HashSet.difference(known, HashSet.fromIterable(Array.map(confirmed, entry => entry[0])))
-	const releases = yield* sources.releases
+	const [releases, indexed] = yield* Effect.all([sources.releases, sources.indexed(saved, now)], {
+		concurrency: 'unbounded'
+	})
 	const [found, failed] = Array.separate(
 		yield* Effect.forEach(
 			pipe(
@@ -38,7 +40,7 @@ const discoveryRound = Effect.fnUntraced(function* (
 	const covered = HashSet.union(settled, HashSet.fromIterable(Array.map(found, keyOf)))
 	// What only a community lists fills a gap or stands in for a dead page.
 	const spare = Array.filter(
-		yield* sources.indexed(saved, now),
+		indexed,
 		chapter => !HashSet.has(covered, keyOf(chapter)) && !Array.some(chapter.pages, page => HashSet.has(gone, page))
 	)
 	const filled = HashSet.fromIterable(Array.map(spare, keyOf))

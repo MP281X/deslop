@@ -16,10 +16,11 @@ import {
 } from 'effect'
 
 import type {Statement} from 'effect/sql'
-import {Migrator, SqlClient, SqlSchema} from 'effect/sql'
+import {SqlClient, SqlSchema} from 'effect/sql'
 
 import {RANGE_DURATIONS} from '@deslop/components/range'
 import type {Range} from '@deslop/components/range'
+import {layerMigrations} from '@deslop/runtime/server/migrations'
 import {AppName} from '@deslop/runtime/shared/activity'
 import {DurationFromFiniteMillis} from '@deslop/runtime/shared/time'
 
@@ -284,9 +285,7 @@ export class Telemetry extends Context.Service<Telemetry>()('@deslop/scope/telem
 		}
 	})
 }) {
-	static readonly migrations = Layer.effectDiscard(
-		Migrator.make({})({loader: Migrator.fromRecord(migrations), table: 'telemetry_migrations'})
-	)
+	static readonly migrations = layerMigrations('telemetry_migrations', migrations)
 
 	static readonly layer = Layer.provide(Layer.effect(this, this.make), this.migrations)
 }

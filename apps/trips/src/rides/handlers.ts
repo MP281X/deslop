@@ -6,6 +6,7 @@ import {HttpIncomingMessage, HttpServerRequest, HttpServerResponse} from 'effect
 import {route} from '@deslop/runtime/server/auth'
 import {layerHttp} from '@deslop/runtime/server/http'
 import {CurrentUser} from '@deslop/runtime/shared/auth'
+import {answered} from '@deslop/runtime/shared/spans'
 
 import {RidesError, RidesRpcs, IMAGE_BYTES, ImportId, TicketSource} from './contract.ts'
 import {BookingSource} from './import.ts'
@@ -25,7 +26,8 @@ export const ridesHandlers = RidesRpcs.toLayer(
 
 function ticket(made: Effect.Effect<TicketSource, SchemaIssue.Issue>) {
 	return Effect.mapBoth(made, {
-		onFailure: cause => RidesError.make({cause: Option.some(cause), message: 'The ticket is empty or too large.'}),
+		onFailure: cause =>
+			answered(RidesError.make({cause: Option.some(cause), message: 'The ticket is empty or too large.'})),
 		onSuccess: source => BookingSource.cases.read.make({source, walletPass: false})
 	})
 }

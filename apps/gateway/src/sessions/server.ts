@@ -22,6 +22,7 @@ import {hearing} from '@deslop/runtime/server/changes'
 import {everySoOften} from '@deslop/runtime/server/rounds'
 import {AuthError, ENDED, SessionId, asAuthError} from '@deslop/runtime/shared/auth'
 import type {IdentifyPurpose} from '@deslop/runtime/shared/auth'
+import {answered} from '@deslop/runtime/shared/spans'
 
 import {CookieSession, IDLE_DAYS} from './contract.ts'
 import {sessionsMigrations} from './migrations.ts'
@@ -181,7 +182,7 @@ export class Sessions extends Context.Service<Sessions>()('@deslop/gateway/sessi
 							yield* sql`DELETE FROM ${table} WHERE id = ${id} AND userId = ${owner} RETURNING id`
 						)
 					) {
-						return yield* AuthError.make({message: 'This browser was already signed out.', reason: 'Invalid'})
+						return yield* answered(AuthError.make({message: 'This browser was already signed out.', reason: 'Invalid'}))
 					}
 					yield* tell
 				},

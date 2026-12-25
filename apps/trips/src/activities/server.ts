@@ -17,9 +17,10 @@ import {
 	pipe
 } from 'effect'
 
-import {Migrator, SqlClient, SqlModel, SqlSchema} from 'effect/sql'
+import {SqlClient, SqlModel, SqlSchema} from 'effect/sql'
 
 import {Apns} from '@deslop/runtime/server/apns'
+import {layerMigrations} from '@deslop/runtime/server/migrations'
 import {NotificationDevices} from '@deslop/runtime/server/notifications'
 import type {Notice, Registered} from '@deslop/runtime/server/notifications'
 import {ApnsAnswer} from '@deslop/runtime/shared/apns'
@@ -392,9 +393,7 @@ export class Activities extends Context.Service<Activities>()('@deslop/trips/act
 		}
 	})
 }) {
-	static readonly migrations = Layer.effectDiscard(
-		Migrator.make({})({loader: Migrator.fromRecord(migrations), table: 'push_migrations'})
-	)
+	static readonly migrations = layerMigrations('push_migrations', migrations)
 
 	static readonly layer = Layer.provide(Layer.effect(this, this.make), this.migrations)
 }

@@ -36,10 +36,25 @@ it.layer(NodeServices.layer)(test =>
 			const failure = yield* Fiber.join(run)
 			assert.isTrue(Schema.is(AppError)(failure))
 			if (!Schema.is(AppError)(failure)) return
-			// A timeout, not an exit: the command that ran is named, and nothing it was given past its subcommand.
-			assert.isTrue(Option.isNone(failure.exitCode))
+			// The command that ran is named, and nothing it was given past its subcommand.
 			assert.isTrue(String.startsWith(failure.message, 'sh -c '))
 			assert.isFalse(String.includes(failure.message, 'secret-spec'))
+		})
+	)
+)
+
+function ended(code: number) {
+	return executeProcess('/bin/sh', ['-c', `echo kept; echo gone >&2; exit ${code}`], {
+		answer: found => Option.liftPredicate(found.stdout, () => found.code === 3 && found.stderr === 'gone\n')
+	})
+}
+
+it.layer(NodeServices.layer)(test =>
+	test.effect(
+		'answers for an exit its caller reads as an answer, and fails for any other',
+		Effect.fnUntraced(function* () {
+			assert.strictEqual(yield* ended(3), 'kept\n')
+			assert.isTrue(Schema.is(AppError)(yield* Effect.flip(ended(4))))
 		})
 	)
 )

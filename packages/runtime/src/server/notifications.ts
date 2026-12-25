@@ -332,7 +332,7 @@ export class NotificationDevices extends Context.Service<NotificationDevices>()(
 }
 
 // Where every phone registers, for alerts or to have Live Activities started. `told` is the news a phone new here counts as told already.
-export const registrationRoutes = Effect.fn('Notifications.registrationRoutes')(function* <E, E2, R2>(options: {
+export const registrationRoutes = Effect.fnUntraced(function* <E, E2, R2>(options: {
 	readonly registered: (device: Registered) => Effect.Effect<void, E>
 	readonly told: Effect.Effect<readonly Receipt[], E2, R2>
 }) {

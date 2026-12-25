@@ -27,6 +27,14 @@ const REPOSITORY_SYNTAX = [
 			':matches(NewExpression, CallExpression[callee.property.name="make"]) > ObjectExpression > Property[key.name="cause"] > CallExpression.value[callee.object.name="Option"][callee.property.name="none"]'
 	},
 	{
+		message: 'Make and change tables with layerMigrations from @deslop/runtime/server/migrations.',
+		selector: 'MemberExpression[object.name="Migrator"][property.name="make"]'
+	},
+	{
+		message: 'Read a row by its id with SqlSchema.findOneOption: findById records one that is gone as a failure.',
+		selector: 'MemberExpression[property.name="findById"]'
+	},
+	{
 		message: 'Lock per key with keyedLock from @deslop/runtime/shared/keyed-lock.',
 		selector:
 			'CallExpression[callee.object.name="RcMap"][callee.property.name="make"] > ObjectExpression > Property[key.name="lookup"] > ArrowFunctionExpression > CallExpression.body[callee.object.name="Semaphore"][callee.property.name="make"][arguments.0.value=1]'

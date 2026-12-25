@@ -2,7 +2,7 @@ import {assert, it} from '@effect/vitest'
 
 import {Array, DateTime, Effect, Option, String, Struct, pipe} from 'effect'
 
-import {containerRuns, dockerSource} from './docker.ts'
+import {containerRuns, dockerSource, inspected} from './docker.ts'
 
 // `docker ps --all --format '{{json .}}'`, one container per line, as Docker wrote it for a running, healthy, restarting, exited and paused container.
 const LISTING = `{"ID":"a","Names":"web","Ports":"","State":"running","Status":"Up 4 minutes"}
@@ -31,12 +31,12 @@ it.effect(
 it.effect(
 	'says when each running container started and each failed one ended, by the ID the listing shows, and none when Docker can’t say',
 	Effect.fnUntraced(function* () {
-		const inspected =
+		const runs =
 			'a0f1 2026-12-14T10:00:00.123456789Z 0001-01-01T00:00:00Z\nb0e2 0001-01-01T00:00:00Z 0001-01-01T00:00:00Z\nd3c4 2026-12-14T10:00:00Z 2026-12-15T10:00:00Z'
 		const read = yield* dockerSource((_, args) =>
 			Effect.succeed(
 				args[0] === 'inspect'
-					? inspected
+					? runs
 					: pipe(
 							LISTING,
 							String.replace('"ID":"a"', '"ID":"a0"'),
@@ -85,3 +85,14 @@ it.effect(
 		assert.isTrue(yield* Effect.isFailure(dockerSource(() => Effect.succeed('{"ID":7}'))))
 	})
 )
+
+it('keeps what Docker says of the other containers when some went meanwhile, and nothing when it failed', () => {
+	const stdout = 'a0f1 2026-12-14T10:00:00Z 0001-01-01T00:00:00Z\n'
+	const gone = 'error: no such object: b0\nError: No such object: c0\n'
+	assert.deepStrictEqual(inspected({code: 1, stderr: gone, stdout}), Option.some(stdout))
+	assert.deepStrictEqual(
+		inspected({code: 1, stderr: `${gone}Cannot connect to the Docker daemon\n`, stdout}),
+		Option.none()
+	)
+	assert.deepStrictEqual(inspected({code: 1, stderr: '', stdout}), Option.none())
+})
