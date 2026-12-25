@@ -42,6 +42,16 @@ it('gives a tile alone the whole wall', () => {
 	}
 })
 
+it('stands fine tiles evenly across a wide wall, also one that holds none yet', () => {
+	for (const count of [0, 1, 2, 3, 4]) {
+		assert.deepStrictEqual(planOf(count, {health: 'fine', opened: false, wide: true}), {
+			columns: Number.max(count, 1),
+			last: 1,
+			lead: {across: 1, down: 1}
+		})
+	}
+})
+
 it('keeps a broken tile no taller than the tiles beside it', () => {
 	assert.strictEqual(planOf(3, {health: 'broken', opened: false, wide: false}).lead.down, 2)
 	assert.strictEqual(planOf(12, {health: 'broken', opened: false, wide: false}).lead.down, 3)

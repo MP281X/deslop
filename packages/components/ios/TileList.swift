@@ -102,9 +102,7 @@ struct TileListView: ExpoSwiftUI.View {
   }
 
   private func take(_ feed: Feed) {
-    guard let nextShape = try? JSONDecoder().decode(TileShape.self, from: Data(feed.shape.utf8)),
-      let next = try? JSONDecoder().decode([TileContent].self, from: Data(feed.tiles.utf8))
-    else { return }
+    guard let nextShape = TileShape(prop: feed.shape), let next = [TileContent](prop: feed.tiles) else { return }
     if shape == nil { reading.begin() }
     reading.place = reading.place?.kept(in: next)
     // The others close up where the person deleted one.

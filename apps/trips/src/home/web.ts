@@ -142,7 +142,7 @@ export function linesPage(h: WebHost, screen: TripsScreen) {
 				).key(next[0][0].id)
 			: Option.getOrUndefined(
 					Option.map(opened, found =>
-						Opened(h, {chosen: false, href: hrefOf(found.ride), label: found.ride.number}).children(
+						Opened(h, {chosen: false, href: hrefOf(found.ride), id: found.ride.id, label: found.ride.number}).children(
 							codesOf(h, found.ride, screen, found.ticket)
 						)
 					)

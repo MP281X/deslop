@@ -426,12 +426,17 @@ private struct SmallPicture<Rest: View>: View {
         missing = false
         onMissing?(false)
         guard let address else { return }
-        // After the large picture, which was asked for first.
-        let loaded = await Thumbnails.image(address, longest: 320, rest: .milliseconds(200))
-        guard !Task.isCancelled else { return }
-        image = loaded
-        missing = loaded == nil
-        onMissing?(missing)
+        while !Task.isCancelled {
+          // After the large picture, which was asked for first.
+          let loaded = await Thumbnails.image(address, longest: 320, rest: .milliseconds(200))
+          guard !Task.isCancelled else { return }
+          image = loaded
+          missing = loaded == nil
+          onMissing?(missing)
+          if loaded != nil { return }
+          // One missing is asked for again for as long as it is on screen.
+          try? await Task.sleep(for: .seconds(10))
+        }
       }
   }
 }
