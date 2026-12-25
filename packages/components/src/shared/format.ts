@@ -177,7 +177,7 @@ export function durationOf(duration: Duration.Duration) {
 
 // Dollars to the cent; a cost too small to round still reads as more than nothing.
 export function usdOf(value: number) {
-	return value > 0 && value < 0.01 ? '<$0.01' : `$${value.toFixed(2)}`
+	return value > 0 && value < 0.01 ? '<1¢' : `$${value.toFixed(2)}`
 }
 
 // The time of day at a place, by its IANA zone: "15:28" at a station.

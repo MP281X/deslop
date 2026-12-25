@@ -1,4 +1,4 @@
-import {Array, Function, Option, Record, Schema, Struct, pipe} from 'effect'
+import {Array, Function, HashSet, Option, Record, Schema, Struct, pipe} from 'effect'
 
 import {nativeComponents} from './components.ts'
 import {accountAlert, systemFailure} from './confirmation.ts'
@@ -80,11 +80,22 @@ function tileOf(tile: Tile, options: WallPageOptions, theme: Theme) {
 }
 
 // The wall as its Swift view reads it.
-function wallTiles(options: WallPageOptions, wall: Wall, theme: Theme) {
+function wallTiles(options: WallPageOptions, found: Wall, theme: Theme) {
+	// The tiles fill the screen, so one more would move them all: what comes back while somebody looks waits until they look again, unless it needs a look or is opened.
+	const wall = Wall.make({
+		squares: found.squares,
+		tiles: Array.filter(
+			found.tiles,
+			tile =>
+				tile.health !== 'fine' ||
+				Option.contains(options.screen.opened, tile.id) ||
+				!HashSet.has(options.screen.resting, tile.id)
+		)
+	})
 	const opened = standing(options.screen)
-	const plans = plansOf(wall, {opened: Option.isSome(opened)})
+	const plans = plansOf(wall, opened)
 	const squared = Option.isSome(wall.squares)
-	const tiles = Array.map(squared ? Wall.ranked(wall) : Wall.drawn(wall), tile => ({
+	const tiles = Array.map(squared ? Wall.ranked(wall, opened) : Wall.drawn(wall, opened), tile => ({
 		...tileOf(tile, options, theme),
 		...(squared && {
 			cells: Option.getOrUndefined(Wall.cells(wall, tile)),

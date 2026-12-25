@@ -13,7 +13,6 @@ import {
 	Record,
 	Redacted,
 	Schema,
-	String,
 	Struct,
 	pipe
 } from 'effect'
@@ -306,15 +305,6 @@ function endIn(timeline: Timeline, at: DateTime.Utc) {
 	return isSameDay(timeline.from, timeline.to) ? time : `${dayOf(at, timeline.to)} ${time}`
 }
 
-// How an opened tile stands: since when it runs over the range asked for, else its figure.
-function stateOf(tile: Tile) {
-	return pipe(
-		tile.timeline,
-		Option.flatMap(timeline => Option.map(timeline.up, at => `up since ${momentOf(at, timeline.to)}`)),
-		Option.getOrElse(() => standing(tile))
-	)
-}
-
 // What an opened tile says under how it stands and why: its numbers over time, who took how much, its facts, and the one thing to do about it.
 function openedParts<M>(h: Html.H<M>, tile: Tile, screen: Option.Option<WallScreenOptions>) {
 	return [
@@ -422,7 +412,21 @@ function openedTile<M>(
 		h.p
 			.class('ui-opened-state')
 			.attr('data-tone', TONES[tile.health])
-			.children(Array.join([String.capitalize(stateOf(tile)), ...Option.toArray(tile.cause)], ' · ')),
+			.children(
+				h.strong.children(tile.figure),
+				// What it counts, and since when it runs over the range asked for.
+				h.span.children(
+					pipe(
+						tile.timeline,
+						Option.flatMap(timeline => Option.map(timeline.up, at => `since ${momentOf(at, timeline.to)}`)),
+						Option.match({
+							onNone: () => tile.words,
+							onSome: since => `${tile.words} ${tile.health === 'fine' ? since : `· up ${since}`}`
+						})
+					)
+				),
+				...Option.toArray(Option.map(tile.cause, cause => h.small.children(cause)))
+			),
 		...(Array.isReadonlyArrayNonEmpty(options.held)
 			? [
 					h.div
@@ -484,7 +488,13 @@ export function TileCardBody<M>(
 // One tile alone: its name in colour with what is wrong, else that it is fine and how it stands.
 function aloneCard<M>(h: Html.H<M>, tile: Tile, options: {readonly app: string; readonly held: readonly Tile[]}) {
 	const fine = tile.health === 'fine'
-	const state = tile.dimmed ? endOf(tile) : stateOf(tile)
+	const state = tile.dimmed
+		? endOf(tile)
+		: pipe(
+				tile.timeline,
+				Option.flatMap(timeline => Option.map(timeline.up, at => `up since ${momentOf(at, timeline.to)}`)),
+				Option.getOrElse(() => standing(tile))
+			)
 	return AnswerCard(h, {
 		body: TileCardBody(h, tile, options),
 		detail: fine ? state : standing(tile),
@@ -606,7 +616,7 @@ export function WallPage(
 											})
 										)
 									),
-									rows: links(h, Wall.ranked(wall), {
+									rows: links(h, Wall.ranked(wall, screen.opened), {
 										app: options.app,
 										chosen: Option.isSome(chosen),
 										open: screen.selection.select,
