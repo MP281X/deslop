@@ -31,11 +31,14 @@ public struct SidebarAccount: Decodable, Hashable {
 public struct SidebarTool {
   let title: String
   let symbol: String
+  // The page shows what it turned on.
+  let lit: Bool
   let act: () -> Void
 
-  public init(title: String, symbol: String, act: @escaping () -> Void) {
+  public init(title: String, symbol: String, lit: Bool = false, act: @escaping () -> Void) {
     self.title = title
     self.symbol = symbol
+    self.lit = lit
     self.act = act
   }
 }
@@ -239,8 +242,15 @@ public struct SidebarPage<Content: View>: View {
   // The way there and the way back are two, as the bar keeps an item as it first drew it.
   private func button(_ window: String) -> some ToolbarContent {
     ForEach([tool].compactMap(\.self).map { (tool: $0, key: Drawn(shown: $0.title, ink: accent, window: window)) }, id: \.key) { drawn in
-      ToolbarItem(placement: .topBarTrailing) { Button(drawn.tool.title, systemImage: drawn.tool.symbol, action: drawn.tool.act).tint(.primary) }
-        .axisBehavior(.verticalPreferred)
+      ToolbarItem(placement: .topBarTrailing) {
+        let button = Button(drawn.tool.title, systemImage: drawn.tool.symbol, action: drawn.tool.act)
+        if drawn.tool.lit {
+          button.foregroundStyle(accent).buttonStyle(.glassProminent).tint(accent.opacity(0.24))
+        } else {
+          button.tint(.primary)
+        }
+      }
+      .axisBehavior(.verticalPreferred)
     }
   }
 

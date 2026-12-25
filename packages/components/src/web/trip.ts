@@ -548,11 +548,13 @@ export function CodeTile<M>(h: Html.H<M>, options: {readonly label: string; read
 		)
 }
 
-// The way to the trips travelled, and back.
+// The way to the trips travelled, lit while they show, when it leads back.
 export function PastButton<M>(h: Html.H<M>, options: {readonly shown: boolean}) {
-	return options.shown
-		? IconButton(h, {label: 'Coming trips', symbol: 'chevron.left'})
-		: IconButton(h, {label: 'Past trips', symbol: 'clock.arrow.circlepath'})
+	return IconButton(h, {
+		label: options.shown ? 'Coming trips' : 'Past trips',
+		lit: options.shown,
+		symbol: 'clock.arrow.circlepath'
+	})
 }
 
 // The way to the code on a phone, under the thumb.
