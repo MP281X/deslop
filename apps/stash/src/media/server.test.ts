@@ -44,6 +44,7 @@ const fixture = Effect.fnUntraced(function* (
 		FileSystem.layerNoop({
 			makeDirectory: () => Effect.void,
 			makeTempDirectoryScoped: () => Effect.succeed('/stash/media/note-0/stills'),
+			readDirectory: () => Effect.succeed([]),
 			remove: () => Effect.void
 		}),
 		Path.layer,
@@ -135,5 +136,13 @@ it.effect(
 			yield* Fiber.join(download),
 			MediaError.make({message: 'yt-dlp took too long to download the video for stills.'})
 		)
+	})
+)
+
+it.effect(
+	'returns no stills when yt-dlp succeeds without writing a video file',
+	Effect.fnUntraced(function* () {
+		const run = yield* fixture(() => Effect.succeed(''))
+		assert.deepStrictEqual(yield* run.frames, [])
 	})
 )

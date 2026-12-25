@@ -2,7 +2,23 @@ import {NodeServices} from '@effect/platform-node'
 import {SqliteClient} from '@effect/sql-sqlite-node'
 import {assert, it} from '@effect/vitest'
 
-import {Array, Context, Effect, FileSystem, HashSet, Layer, Option, Stream, String, Struct, pipe} from 'effect'
+import {
+	Array,
+	Context,
+	Deferred,
+	Effect,
+	Fiber,
+	FileSystem,
+	HashSet,
+	Layer,
+	Number,
+	Option,
+	Ref,
+	Stream,
+	String,
+	Struct,
+	pipe
+} from 'effect'
 
 import {Reactivity} from 'effect/reactivity'
 // oxlint-disable-next-line @deslop/lint/test-boundaries -- only the database can refuse a picture's row after its files are written.
@@ -189,6 +205,102 @@ it.layer(notesLayer)(test =>
 			assert.deepStrictEqual(yield* drawn(broken), small)
 			yield* readWith(notes, [new Uint8Array([2])], 'interface')
 			assert.deepStrictEqual((yield* drawn(broken)).image.bytes, new Uint8Array([2]))
+		})
+	)
+)
+
+it.layer(notesLayer)(test =>
+	test.effect(
+		'draws distinct pictures of one note in parallel without blocking whole reads, and deduplicates one tile',
+		Effect.fnUntraced(function* () {
+			const notes = yield* Notes
+			yield* notes.capture(Capture.make({id: FIRST, text: 'https://example.com/post'}))
+			yield* readWith(notes, [new Uint8Array([1]), new Uint8Array([2])], 'interface')
+			const entered0 = yield* Deferred.make<void>()
+			const entered1 = yield* Deferred.make<void>()
+			const release = yield* Deferred.make<void>()
+			const calls = yield* Ref.make(0)
+			function draw(position: number, entered: Deferred.Deferred<void>, out: number) {
+				return notes.picture(FIRST, position, {
+					...WHOLE,
+					draw: Option.some({
+						as: 'wall',
+						make: Effect.fnUntraced(function* () {
+							yield* Ref.update(calls, Number.increment)
+							yield* Deferred.succeed(entered, undefined)
+							yield* Deferred.await(release)
+							return new Uint8Array([out])
+						})
+					})
+				})
+			}
+			const first = yield* Effect.forkChild(draw(0, entered0, 10))
+			const duplicate = yield* Effect.forkChild(draw(0, entered0, 10))
+			const second = yield* Effect.forkChild(draw(1, entered1, 20))
+			// Both distinct positions enter `make` concurrently; a whole read also completes while they are paused.
+			yield* Deferred.await(entered0)
+			yield* Deferred.await(entered1)
+			assert.deepStrictEqual((yield* notes.picture(FIRST, 0)).image.bytes, new Uint8Array([1]))
+			yield* Deferred.succeed(release, undefined)
+			assert.deepStrictEqual((yield* Fiber.join(first)).image.bytes, new Uint8Array([10]))
+			assert.deepStrictEqual((yield* Fiber.join(duplicate)).image.bytes, new Uint8Array([10]))
+			assert.deepStrictEqual((yield* Fiber.join(second)).image.bytes, new Uint8Array([20]))
+			assert.strictEqual(yield* Ref.get(calls), 2)
+		})
+	)
+)
+
+it.layer(notesLayer)(test =>
+	test.effect(
+		'writes no cached tile to a discarded folder when a note is read again or deleted mid-draw',
+		Effect.fnUntraced(function* () {
+			const notes = yield* Notes
+			yield* notes.capture(Capture.make({id: FIRST, text: 'https://example.com/post'}))
+			yield* readWith(notes, [new Uint8Array([1])], 'interface')
+			const [original] = yield* folders
+			const started = yield* Deferred.make<void>()
+			const release = yield* Deferred.make<void>()
+			const inflight = yield* Effect.forkChild(
+				notes.picture(FIRST, 0, {
+					...WHOLE,
+					draw: Option.some({
+						as: 'wall',
+						make: Effect.fnUntraced(function* () {
+							yield* Deferred.succeed(started, undefined)
+							yield* Deferred.await(release)
+							return new Uint8Array([9])
+						})
+					})
+				})
+			)
+			yield* Deferred.await(started)
+			yield* readWith(notes, [new Uint8Array([2])], 'interface')
+			yield* Deferred.succeed(release, undefined)
+			assert.deepStrictEqual((yield* Fiber.join(inflight)).image.bytes, new Uint8Array([9]))
+			const afterReread = yield* folders
+			assert.lengthOf(afterReread, 1)
+			assert.notStrictEqual(afterReread[0], original)
+			// Same race against deletion: the deleted folder must stay gone.
+			const startedDelete = yield* Deferred.make<void>()
+			const releaseDelete = yield* Deferred.make<void>()
+			const deleting = yield* Effect.forkChild(
+				notes.picture(FIRST, 0, {
+					...WHOLE,
+					draw: Option.some({
+						as: 'wall',
+						make: Effect.fnUntraced(function* () {
+							yield* Deferred.succeed(startedDelete, undefined)
+							yield* Deferred.await(releaseDelete)
+							return new Uint8Array([8])
+						})
+					})
+				})
+			)
+			yield* Deferred.await(startedDelete)
+			yield* notes.remove(FIRST)
+			yield* Deferred.succeed(releaseDelete, undefined)
+			assert.deepStrictEqual((yield* Fiber.join(deleting)).image.bytes, new Uint8Array([8]))
+			assert.deepStrictEqual(yield* folders, [])
 		})
 	)
 )
