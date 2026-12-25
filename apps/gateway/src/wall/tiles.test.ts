@@ -140,8 +140,8 @@ it('a refused key is broken since its first refusal, and one never saved still t
 	)
 })
 
-it('one tile holds the browsers, each with the hours it was used in, and only another one can be signed out', () => {
-	const [holder, ...tiles] = deviceTiles(
+it('a device shows the hours it was used in, and only another one can be signed out', () => {
+	const tiles = deviceTiles(
 		[
 			{...session('mine', {lastActivityAt: Option.some(NOW)}), current: true},
 			// Used in the hour of its last activity and three hours before it.
@@ -149,24 +149,21 @@ it('one tile holds the browsers, each with the hours it was used in, and only an
 		],
 		NOW
 	)
-	assert.deepStrictEqual([holder?.figure, holder?.words], ['2', 'browsers'])
-	assert.deepStrictEqual(Array.map(tiles, Struct.get('within')), [
-		Option.fromUndefinedOr(holder?.id),
-		Option.fromUndefinedOr(holder?.id)
-	])
 	assert.deepStrictEqual(
 		Array.map(tiles, tile => [
 			tile.name,
 			tile.figure,
 			tile.words,
 			Option.isSome(tile.removal),
+			Option.getOrUndefined(tile.within),
 			Array.flatMap(tile.hours, (hour, at) => (hour.much > 0 ? [at] : []))
 		]),
 		[
-			['This Mac', 'Now', '', false, [23]],
-			['Safari on Mac', '2', 'hours ago', true, [18, 21]]
+			['Browsers', '2', 'browsers', false, undefined, []],
+			['This Mac', 'Now', '', false, 'browsers', [23]],
+			['Safari on Mac', '2', 'hours ago', true, 'browsers', [18, 21]]
 		]
 	)
 	// It says that a browser is outside, never its address.
-	assert.deepStrictEqual(Array.map(tiles[1]?.facts ?? [], Struct.get('value')), ['2d ago', 'Outside the tailnet'])
+	assert.deepStrictEqual(Array.map(tiles[2]?.facts ?? [], Struct.get('value')), ['2d ago', 'Outside the tailnet'])
 })
