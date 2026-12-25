@@ -20,7 +20,7 @@ import {everySoOften} from '@deslop/runtime/server/rounds'
 import {dataDirectory} from '@deslop/runtime/server/store'
 import {fetchDecoded} from '@deslop/runtime/shared/fetch'
 
-import {COVER_WIDTHS} from './screen.ts'
+import {COVER_WIDTHS} from './shared.ts'
 
 import {Chapters} from '#chapters/server.ts'
 

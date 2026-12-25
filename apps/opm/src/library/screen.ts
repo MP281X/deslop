@@ -22,6 +22,8 @@ import {Route} from 'effect/ui'
 
 import {dayOf, noneYetOf, readingOf} from '@deslop/components/format'
 
+import {COVER_WIDTHS} from './shared.ts'
+
 import {
 	ChapterNumberFromString,
 	Series,
@@ -50,9 +52,6 @@ export function coverOf(library: Library, id: ChapterKey) {
 		Option.flatMap(Struct.get('cover'))
 	)
 }
-
-// The widths the server draws a cover in, up to the large panel on a dense screen.
-export const COVER_WIDTHS = [480, 720, 1080, 1600] as const
 
 export function coverSizes(cover: string) {
 	return pipe(
