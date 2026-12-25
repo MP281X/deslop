@@ -108,6 +108,38 @@ export function windowPages(model: Model, ahead = model.native ? 5 : 2) {
 	)
 }
 
+function pageFailed(model: Model, index: number, src: string) {
+	return HashSet.has(model.failed, src) || Option.exists(nativeFile(model, index, src), file => Option.isNone(file.uri))
+}
+
+// Whether the turn the reader opened on can still change: a double page in it or before it, unknown until it loads, pairs the pages after it anew. Until each has loaded or failed, or is late, that turn waits, so no page is drawn where it won't stay.
+function unsettled(model: Model) {
+	const reading = chapterView(model)
+	if (Predicate.isUndefined(reading) || !reading.spread) return false
+	if (Option.exists(model.reader, Struct.get('settled'))) return false
+	return Array.some(
+		windowPages(model, 0),
+		page => !HashMap.has(model.shapes, page.src) && !pageFailed(model, page.index, page.src)
+	)
+}
+
+// The turn shown stays as it stands from here on.
+export function settled(model: Model) {
+	return Option.match(model.reader, {
+		onNone: Function.constant(model),
+		onSome: reader => withReader(model, Struct.assign(reader, {settled: true}))
+	})
+}
+
+function pageLoaded(model: Model) {
+	return Option.exists(model.reader, reader => Option.exists(reader.page, page => HashSet.has(model.loaded, page)))
+}
+
+// Whether only other pages keep the kept one out of sight, which one slow download may not do for long.
+export function overdue(model: Model) {
+	return unsettled(model) && pageLoaded(model)
+}
+
 // The widths of a spread's two pages. Two original scans share a scale; the whole spread fits even when its pages have different proportions.
 export function spreadColumns(pages: readonly {readonly aspect: number}[], size: Model['readerSize']) {
 	const [right, left] = pages
@@ -173,6 +205,7 @@ function turnTo(model: Model, index: number) {
 				!model.native && Option.exists(landing, found => found.page > found.first)
 					? Number.increment(reader.placed)
 					: reader.placed,
+			settled: true,
 			strip: left ? Array.filter(reader.strip, chapter => chapter.number <= (from?.chapter.number ?? 0)) : reader.strip
 		})
 	)
@@ -251,6 +284,10 @@ export function visibleSaves(model: Model) {
 	const near = HashSet.fromIterable(Array.map(windowPages(model, 2), Struct.get('index')))
 	const loaded = HashSet.intersection(model.loaded, near)
 	const kept = HashSet.size(loaded) === HashSet.size(model.loaded) ? model : {...model, loaded}
+	// Once drawn, a page that comes late or again, even the one beside it, may not hide it.
+	if (!reader.settled && pageLoaded(model) && !unsettled(model)) {
+		return visibleSaves(settled(model))
+	}
 	const drawn = Array.every(reading.turns[reading.turn] ?? [-1], index => HashSet.has(loaded, index))
 	if (reader.edge || !drawn || Array.isReadonlyArrayEmpty(reader.pending)) return {model: kept, updates: []}
 	return {model: withReader(kept, Struct.assign(reader, {pending: []})), updates: reader.pending}
@@ -291,6 +328,8 @@ export function chaptersScreen(model: Model, now: DateTime.Utc) {
 	}
 	const section = sectionOf(model.route)
 	const turn = reading?.turn ?? -1
+	// Its own size decides how the pages stand, so none is drawn before it is measured.
+	const ready = turn >= 0 && model.readerSize.width > 0
 	// The chapter after the last one in the strip, while its pages have not come into it.
 	const edge = Option.getOrUndefined(
 		Option.map(Option.fromUndefinedOr(nextTargetOf(model)), chapter => ({
@@ -314,14 +353,16 @@ export function chaptersScreen(model: Model, now: DateTime.Utc) {
 		place: atEdge || Predicate.isUndefined(shown[0]) ? '' : `${Array.join(numbers, '–')} / ${shown[0].count}`,
 		reader: Option.getOrUndefined(
 			Option.map(model.reader, reader => ({
+				// The turn shown can still pair up anew, so its pages load out of sight.
+				held: unsettled(model),
 				id: ChapterIdentity.format(reader.opened),
 				placed: reader.placed,
-				ready: turn >= 0,
+				ready,
 				// The place the pager rests on: the turn's first page, or the next chapter's.
 				selection: atEdge ? edge.key : `${reading?.turns[turn]?.[0] ?? 0}`,
 				title: chapterTitle(readingOf(reader).number),
 				waiting:
-					turn < 0 &&
+					!ready &&
 					(!viewer ||
 						// The pages can be there before the place to open them at.
 						!AsyncResult.isFailure(model.manifest) ||
@@ -352,7 +393,7 @@ export function chaptersScreen(model: Model, now: DateTime.Utc) {
 						...page,
 						aspect: pipe(model.shapes, HashMap.get(page.src), Option.getOrElse(Function.constant(guess))),
 						drawn: HashSet.has(model.loaded, page.index),
-						failed: HashSet.has(model.failed, page.src) || Option.exists(file, found => Option.isNone(found.uri)),
+						failed: pageFailed(model, page.index, page.src),
 						// Where it was downloaded to.
 						file: Option.flatMap(file, Struct.get('uri')),
 						// Where it lies in a spread.
