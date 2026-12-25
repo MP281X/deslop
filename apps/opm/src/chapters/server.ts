@@ -22,8 +22,8 @@ declare module 'effect/reactivity/Reactivity' {
 	}
 }
 
-// How long each kind of source is left alone after it was read: a chapter only a community lists is still found the same day.
-const RESTS = {indexes: Duration.hours(6), readers: Duration.hours(1)}
+// How long each kind of source is left alone from the start of a read, which takes up to two minutes when a site hangs: the readers for an hour after it ended, and a chapter only a community lists is still found the same day.
+const RESTS = {indexes: Duration.hours(6), readers: Duration.minutes(63)}
 
 function asStorageChaptersError(cause: SqlError.SqlError | Schema.SchemaError) {
 	return ChaptersError.make({cause: Option.some(cause), message: 'The chapter storage failed.'})
@@ -75,12 +75,12 @@ export class Chapters extends Context.Service<Chapters>()('@deslop/opm/chapters/
 
 		const sync = Effect.gen(function* () {
 			const now = yield* DateTime.now
+			const rested = Array.map(yield* Effect.mapError(resting(now), asStorageChaptersError), Struct.get('kind'))
 			// A page that a round replaced meanwhile is no news.
 			const dead = yield* Effect.mapError(
 				discovery.dead(page => Effect.map(reportedPage(page), Option.isSome)),
 				asStorageChaptersError
 			)
-			const rested = Array.map(yield* Effect.mapError(resting(now), asStorageChaptersError), Struct.get('kind'))
 			if (Array.contains(rested, 'readers') && Array.isReadonlyArrayEmpty(dead)) return false
 			// A dead page has the readers read early, which counts as their hour's read. The indexes only fill what they lack, so they are read with them, never alone.
 			const due = Array.difference(SourceKind.literals, Array.difference(rested, ['readers']))
