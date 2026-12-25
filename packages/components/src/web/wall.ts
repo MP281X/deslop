@@ -127,8 +127,8 @@ function tileRow<M>(h: Html.H<M>, tile: Tile) {
 }
 
 // A wall's tiles as rows, what needs a look first.
-function rowsOf(wall: Wall) {
-	const found = Array.groupBy(Wall.drawn(wall), Struct.get('health'))
+function rowsOf(wall: Wall, opened: Option.Option<string> = Option.none()) {
+	const found = Array.groupBy(Wall.drawn(wall, opened), Struct.get('health'))
 	return [...(found.broken ?? []), ...(found.odd ?? []), ...(found.fine ?? [])]
 }
 
@@ -560,7 +560,7 @@ export function WallPage(
 											})
 										)
 									),
-									rows: links(h, rowsOf(wall), {
+									rows: links(h, rowsOf(wall, screen.opened), {
 										app: options.app,
 										chosen: Option.isSome(chosen),
 										open: screen.selection.select,
