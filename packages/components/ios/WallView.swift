@@ -44,11 +44,14 @@ struct WallTile: Decodable, Equatable, Identifiable {
   struct Measure: Decodable, Equatable {
     let figure: String
     let hours: [Hour]
+    let symbol: String?
     let words: String
   }
 
   // One of those who share what it counts, in its own colour where it is an app. `share` is from 0 to 1.
   struct Part: Decodable, Equatable {
+    // It begins the shares of another whole.
+    let apart: Bool?
     let color: String?
     let icon: Icon?
     let name: String
@@ -66,6 +69,8 @@ struct WallTile: Decodable, Equatable, Identifiable {
 
   let cause: String?
   let color: String?
+  // One of its further numbers draws its own hours. None from an app whose own part is older than this view.
+  let counted: Bool?
   let dimmed: Bool
   let facts: [Fact]
   let figure: String
@@ -104,6 +109,7 @@ struct WallPlan: Decodable, Equatable {
   let lead: Lead
 
   static let none = WallPlan(columns: 2, last: 1, lead: Lead(across: 1, down: 1))
+  static let one = WallPlan(columns: 2, last: 1, lead: Lead(across: 2, down: 1))
 }
 
 final class WallProps: UIBaseViewProps {
@@ -125,7 +131,6 @@ final class WallProps: UIBaseViewProps {
 struct WallView: ExpoSwiftUI.View {
   @ObservedObject var props: WallProps
   @Environment(\.pagePose) private var pose
-  @Environment(\.accessibilityReduceMotion) private var still
   @State private var tiles: [WallTile] = []
   @State private var plans = (narrow: WallPlan.none, wide: WallPlan.none)
   @State private var opened = ""
@@ -142,20 +147,17 @@ struct WallView: ExpoSwiftUI.View {
   }
 
   private var wide: Bool { pose?.wide == true }
-  private var plan: WallPlan { inPlace ? plans.wide : plans.narrow }
+  private var plan: WallPlan { inPlace && wide ? plans.wide : beside.isEmpty ? plans.narrow : .one }
   // The tile on the wall that is opened, or that holds the opened one.
   private var root: WallTile? { tiles.first { tile in tile.id == opened || tile.held.contains { $0.id == opened } } }
   private var beside: String { inPlace ? root?.id ?? "" : "" }
   private var asks: Bool { root != nil && (asking || !props.failure.isEmpty) }
 
-  // The opened tile stands first where it opens in place.
+  // The opened tile stands first where it opens in place, and alone while its question keeps it there on a folded phone.
   private var drawn: [WallTile] {
     guard let first = tiles.first(where: { $0.id == beside }) else { return tiles }
-    return [first] + tiles.filter { $0.id != beside }
+    return wide ? [first] + tiles.filter { $0.id != beside } : [first]
   }
-
-  // The leading and the tapped tile keep their view, and so does one that keeps its size and place; any other dissolves to its new place, so none ever slides over another.
-  private let dissolve = AnyTransition.opacity.animation(.easeInOut(duration: 0.2))
 
   // Unfolding takes the sheet away but keeps its tile open, now in place. The sheet says it is gone half a second later, through the binding it was shown with, so only state knows the pose by then.
   private var sheet: Binding<WallTile?> {
@@ -163,15 +165,14 @@ struct WallView: ExpoSwiftUI.View {
   }
 
   private var page: some View {
-    let place = "\(plan.columns) \(plan.lead.across)x\(plan.lead.down)"
-    return WallLayout(plan: plan) {
+    WallLayout(plan: plan) {
       ForEach(Array(drawn.enumerated()), id: \.element.id) { at, tile in
         let leads = at == 0 && (tile.health != .fine || plan.lead != WallPlan.none.lead)
-        let stays = leads || tile.id == tapped
         tileView(tile, leads: leads)
-          .id(stays ? tile.id : "\(tile.id) \(place) \(at)")
+          // As one opens in place or closes, it and the leading one keep their view and any other dissolves to its new place, so none ever slides over another.
+          .id(leads || tile.id == tapped ? tile.id : "\(tile.id) \(beside)")
           .zIndex(tile.id == tapped ? 2 : leads ? 1 : 0)
-          .transition(dissolve)
+          .transition(.opacity)
       }
     }
     .padding(.horizontal, 10)
@@ -210,10 +211,13 @@ struct WallView: ExpoSwiftUI.View {
     .onChange(of: [wide, asks], initial: true) { if !asks { inPlace = wide } }
     // The question ends with what it is about, so its answer never removes what took its place.
     .onChange(of: [root?.opened(opened).id, root?.opened(opened).removal?.id]) { asking = false }
-    .onChange(of: props.tiles, initial: true) { read() }
-    .onChange(of: props.narrow) { read() }
-    .onChange(of: props.wide) { read() }
-    .onChange(of: props.opened) { read() }
+    .onChange(of: Feed(tiles: props.tiles, opened: props.opened, narrow: props.narrow, wide: props.wide), initial: true) { before, now in
+      Motion.change(moves: before.opened != now.opened) {
+        tiles = decoded(now.tiles) ?? tiles
+        plans = (narrow: decoded(now.narrow) ?? plans.narrow, wide: decoded(now.wide) ?? plans.wide)
+        opened = now.opened
+      }
+    }
   }
 
   // One ground under both, so it grows and changes colour while what stands on it goes and comes.
@@ -221,7 +225,7 @@ struct WallView: ExpoSwiftUI.View {
     let open = tile.id == beside
     return ZStack {
       if open {
-        OpenedTile(root: tile, opened: opened, props: props, asking: $asking, close: close).transition(dissolve)
+        OpenedTile(root: tile, opened: opened, props: props, asking: $asking, close: close).transition(.opacity)
       } else {
         Button {
           // It only takes another identity, so nothing may show.
@@ -232,7 +236,7 @@ struct WallView: ExpoSwiftUI.View {
         } label: { TileFace(tile: tile, leads: leads && beside.isEmpty) }
           .buttonStyle(TilePress())
           .accessibilityLabel(tile.spoken)
-          .transition(dissolve)
+          .transition(.opacity)
       }
     }
     .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -243,14 +247,11 @@ struct WallView: ExpoSwiftUI.View {
   }
 
   // Everything the wall is comes in one step, so its tiles and their places move together.
-  private func read() {
-    let next: (tiles: [WallTile]?, narrow: WallPlan?, wide: WallPlan?) = (decoded(props.tiles), decoded(props.narrow), decoded(props.wide))
-    let first = tiles.isEmpty
-    withTransaction(.seen(first ? nil : still ? .easeOut(duration: 0.2) : .spring(duration: 0.55, bounce: 0.12))) {
-      tiles = next.tiles ?? tiles
-      plans = (narrow: next.narrow ?? plans.narrow, wide: next.wide ?? plans.wide)
-      opened = props.opened
-    }
+  private struct Feed: Equatable {
+    let tiles: String
+    let opened: String
+    let narrow: String
+    let wide: String
   }
 
   private func close() { props.onChoose(["selection": [String]()]) }
@@ -303,7 +304,7 @@ struct TilePressed: ViewModifier {
   let pressed: Bool
 
   func body(content: Content) -> some View {
-    content.scaleEffect(pressed ? 0.965 : 1).animation(.spring(duration: 0.25, bounce: 0.3), value: pressed)
+    content.scaleEffect(pressed && !Motion.still ? 0.965 : 1).opacity(pressed && Motion.still ? 0.6 : 1).animation(Motion.press, value: pressed)
   }
 }
 
@@ -415,7 +416,6 @@ private struct TileFigure: View {
     layout {
       // Any tighter and the last digit loses its edge.
       Text(tile.figure).font(.system(size: height, weight: .semibold)).tracking(-height * 0.02)
-        .contentTransition(.numericText())
       if words {
         Text(tile.words).font(.title2.weight(.semibold)).foregroundStyle(tile.health == .broken ? .white : .primary)
       }
@@ -604,11 +604,14 @@ private struct OpenedTile: View {
         }
       }
     }
-    TileDay(hours: tile.hours, color: tile.color, bins: 24, onRed: false).frame(minHeight: 48)
-    if tile.hours.contains(where: { $0.label != nil }) { TileLabels(hours: tile.hours) }
+    if tile.counted != true { day(tile.hours, height: 48) }
     ForEach(tile.measures, id: \.words) { measure in
-      valued(measure.words, measure.figure).font(.headline)
-      TileDay(hours: measure.hours, color: tile.color, bins: measure.hours.count, onRed: false).frame(minHeight: 32)
+      HStack(spacing: 8) {
+        if let symbol = measure.symbol { Image(systemName: symbol).foregroundStyle(.secondary).accessibilityHidden(true) }
+        valued(measure.words, measure.figure)
+      }
+      .font(.headline)
+      day(measure.hours, height: 32)
     }
     if let parts = tile.parts, !parts.isEmpty { shares(parts) }
     if tile.takes || tile.url != nil || tile.removal != nil {
@@ -640,7 +643,8 @@ private struct OpenedTile: View {
   // Who took how much: a line each, its bar under its name.
   private func shares(_ parts: [WallTile.Part]) -> some View {
     VStack(spacing: 14) {
-      ForEach(parts, id: \.name) { part in
+      // Two of them can share a name.
+      ForEach(Array(parts.enumerated()), id: \.offset) { _, part in
         HStack(spacing: 12) {
           if let icon = part.icon { TileIcon(icon: icon, side: 28) }
           VStack(spacing: 4) {
@@ -654,9 +658,16 @@ private struct OpenedTile: View {
               }
           }
         }
+        .padding(.top, part.apart == true ? 10 : 0)
         .accessibilityElement(children: .combine)
       }
     }
+  }
+
+  @ViewBuilder
+  private func day(_ hours: [WallTile.Hour], height: CGFloat) -> some View {
+    TileDay(hours: hours, color: tile.color, bins: 30, onRed: false).frame(minHeight: height)
+    if hours.contains(where: { $0.label != nil }) { TileLabels(hours: hours) }
   }
 
   private func filled(_ label: some View) -> some View {

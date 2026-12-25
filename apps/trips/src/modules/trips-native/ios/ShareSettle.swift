@@ -217,11 +217,11 @@ final class SharedBookings {
     } else if next.contains(where: { $0.cause != nil && known[$0.id]?.cause == nil }) {
       failed += 1
     }
-    show(next)
+    show(next, moves: false)
   }
 
-  private func show(_ next: [Share]) {
-    withTransaction(.change(still: UIAccessibility.isReduceMotionEnabled)) { shares = next }
+  private func show(_ next: [Share], moves: Bool = true) {
+    Motion.change(moves: moves) { shares = next }
   }
 
   func retry(_ share: Share) async {
