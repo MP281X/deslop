@@ -11,6 +11,7 @@ import {holdZoom} from './zoom.ts'
 
 import {Look} from '#looks/look.ts'
 import {K} from '#looks/parts.ts'
+import type {Stub} from '#places/place.ts'
 import {Cast, drawWeapon} from '#rig/cast.ts'
 import type {FigureAssets} from '#rig/figures.ts'
 import type {Room} from '#room/client.ts'
@@ -83,13 +84,13 @@ export type PlayPage = {
 	readonly full: Option.Option<HTMLButtonElement>
 	readonly hands: HTMLCanvasElement
 	readonly hud: HTMLCanvasElement
-	readonly isTaught: boolean
+	readonly known: readonly string[]
 }
 
 // A page without storage only teaches again.
-function remember(key: string) {
+function remember(key: string, value = '1') {
 	try {
-		localStorage.setItem(key, '1')
+		localStorage.setItem(key, value)
 	} catch {
 		// Nothing to keep it in.
 	}
@@ -462,8 +463,8 @@ export class Play {
 					if (code === 'KeyM') this.sound.toggleMute()
 					if (code === 'KeyH' || code === 'Slash') this.hands.again()
 				},
-				learned: () => {
-					remember('ride-hands')
+				learned: lessons => {
+					remember('ride-hands', Array.join(lessons, ' '))
 				},
 				likely: () => {
 					const side = room.world.sim.boss.open > 0 ? 0.4 : 0
@@ -473,7 +474,7 @@ export class Play {
 				},
 				tap: (x, y) => this.chooseAt(x, y)
 			},
-			isTaught: page.isTaught
+			known: page.known
 		})
 		this.input = this.hands.input
 		if (Predicate.isNotUndefined(options.bot)) {
@@ -1298,7 +1299,10 @@ export class Play {
 		)
 	}
 
-	private stubLowTarget(sx: number, sz: number) {
+	private stubLowTarget(s: Stub) {
+		const me: Fighter = this.room.world.sim.me
+		const sx: number = s.x
+		const sz: number = s.z
 		const ex = sx - this.cam.x
 		const ez = sz - this.cam.z
 		const px = this.room.world.sim.me.x - this.cam.x
@@ -1306,7 +1310,8 @@ export class Play {
 		const pl = positiveOr(hyp2(px, pz), 1)
 		const al = (ex * px + ez * pz) / pl
 		const sd = Math.abs(ex * pz - ez * px) / pl
-		if (this.room.world.sim.me.y < 2 && ((al > -1.5 && al < pl - 0.6 && sd < 1.9) || hyp2(ex, ez) < 3.4)) return 0.09
+		if (me.y > s.h - 0.4 && Math.abs(me.x - sx) < s.w + 0.5 && Math.abs(me.z - sz) < s.w + 0.5) return 1
+		if ((me.y < s.h + 0.5 && al > -1.5 && al < pl - 0.6 && sd < 1.9) || hyp2(ex, ez) < 3.8) return 0.09
 		const bx = this.room.world.sim.boss.x - this.cam.x
 		const bz = this.room.world.sim.boss.z - this.cam.z
 		const bl = positiveOr(hyp2(bx, bz), 1)
@@ -1322,14 +1327,13 @@ export class Play {
 
 	private drawStubs(dt: number) {
 		const stepDt = dt > 0 ? dt : 0.016
-		const meY = this.room.world.sim.me.y
 		for (const s of this.room.world.sim.stubs) {
-			const low = this.stubLowTarget(s.x, s.z)
+			const low = this.stubLowTarget(s)
 			s.keep = Number.max(0, s.keep - dt)
 			if (low < 1) {
 				s.keep = 1.2
 				s.low = Number.min(low, s.low)
-			} else if (s.keep <= 0 || meY > 2) {
+			} else if (s.keep <= 0) {
 				s.low = 1
 			}
 			s.show = damp(s.show, s.low, 14, stepDt)

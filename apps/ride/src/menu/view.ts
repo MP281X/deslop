@@ -27,13 +27,19 @@ const MenuMessage = UiSchema.TaggedEnum({
 	AxisChosen: {axis: Axis},
 	ChoiceChanged: {choice: Choice},
 	GearPressed: {},
+	Left: {},
 	Touched: {change: Change}
 })
 
 // oxlint-disable-next-line @deslop/lint/schema-class -- an Effect UI model is a plain struct that $.evolve copies field by field.
 const MENU_MODEL = Schema.Struct({axis: Axis, choice: Choice, isOpen: Schema.Boolean})
 
-export type MenuHost = {readonly changes: () => Stream.Stream<Choice>; readonly touch: (change: Change) => void}
+export type MenuHost = {
+	readonly changes: () => Stream.Stream<Choice>
+	// Something else on the page was touched, or Escape.
+	readonly leaves: () => Stream.Stream<unknown>
+	readonly touch: (change: Change) => void
+}
 
 function icon(h: WebHost<MenuMessage>, path: string) {
 	return h
@@ -112,12 +118,20 @@ export function Menu(elements: WebVocabulary, host: MenuHost) {
 					Stream.suspend(() => host.changes()),
 					choice => MenuMessage.ChoiceChanged({choice})
 				)
+			),
+			Subscription.make(
+				'left',
+				Stream.map(
+					Stream.suspend(() => host.leaves()),
+					() => MenuMessage.Left()
+				)
 			)
 		],
 		update: {
 			AxisChosen: ($, message) => $.evolve({axis: message.axis}),
 			ChoiceChanged: ($, message) => $.evolve({choice: message.choice}),
 			GearPressed: $ => $.evolve({isOpen: !$.model.isOpen}),
+			Left: $ => $.evolve({isOpen: false}),
 			Touched: ($, message) => $.run(Touch.make({change: message.change}))
 		},
 		view: (h, model) =>

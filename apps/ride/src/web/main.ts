@@ -1,10 +1,11 @@
-import {Effect, Layer, Number, Option, Predicate, Random, Stream, String, pipe} from 'effect'
+import {Array, Effect, Layer, Number, Option, Predicate, Random, Stream, String, pipe} from 'effect'
 
 import {FetchHttpClient, HttpClientRequest} from 'effect/http'
 
 import {showPublicWeb} from '@deslop/components/web/page'
 import {fetchDecoded, okText} from '@deslop/runtime/shared/fetch'
 
+import {Lesson} from '#game/hands.ts'
 import {Play} from '#game/play.ts'
 import {Menu} from '#menu/view.ts'
 import {loadFigures} from '#rig/figures.ts'
@@ -22,11 +23,11 @@ const BOT_NAMES: Readonly<Record<string, SkillName>> = {
 	reader: 'reader'
 }
 
-function isKept(key: string) {
+function keptUnder(key: string) {
 	try {
-		return Predicate.isNotNull(localStorage.getItem(key))
+		return Option.fromNullishOr(localStorage.getItem(key))
 	} catch {
-		return false
+		return Option.none()
 	}
 }
 
@@ -61,7 +62,7 @@ Effect.gen(function* () {
 		Option.flatMapNullishOr(key => BOT_NAMES[key])
 	)
 	const parsedSeed = pipe(params.get('seed'), Option.fromNullishOr, Option.flatMap(Number.parse))
-	const seenBefore = isKept('doorman')
+	const seenBefore = Option.isSome(keptUnder('doorman'))
 	const learn = params.has('learn') || (!isStill && Option.isNone(bot) && !seenBefore)
 
 	const figures = yield* loadFigures
@@ -90,7 +91,14 @@ Effect.gen(function* () {
 			full: full instanceof HTMLButtonElement ? Option.some(full) : Option.none(),
 			hands,
 			hud,
-			isTaught: isStill || Option.isSome(bot) || (isKept('ride-hands') && !params.has('learn'))
+			known:
+				isStill || Option.isSome(bot)
+					? Lesson.literals
+					: pipe(
+							keptUnder('ride-hands'),
+							Option.filter(() => !params.has('learn')),
+							Option.match({onNone: Array.empty<string>, onSome: String.split(' ')})
+						)
 		},
 		figures,
 		Option.match(bot, {onNone: () => ({still: isStill}), onSome: name => ({bot: name, still: isStill})})
@@ -100,6 +108,17 @@ Effect.gen(function* () {
 			elements =>
 				Menu(elements, {
 					changes: () => room.changes(),
+					leaves: () =>
+						pipe(
+							Stream.fromEventListener<KeyboardEvent>(document, 'keydown'),
+							Stream.filter(ev => ev.code === 'Escape'),
+							Stream.merge(
+								Stream.filter(
+									Stream.fromEventListener<PointerEvent>(document, 'pointerdown'),
+									ev => !(ev.target instanceof Node && root.contains(ev.target))
+								)
+							)
+						),
 					touch: change => {
 						room.touch(change)
 					}

@@ -10,7 +10,7 @@ import type {Finger, Touch} from './touch.ts'
 import {clamp, hyp2} from '#rules/math.ts'
 
 const THUMB_WORDS: Readonly<Record<Lesson, string>> = {
-	across: 'Flick sideways to cut across',
+	across: 'Flick fast sideways to cut',
 	dodge: 'Tap to dodge',
 	down: 'Flick down to strike hard',
 	hit: 'Tap to hit',
@@ -63,7 +63,7 @@ const PAD_CAPS: Readonly<Record<Lesson, readonly DrawnKey[]>> = {
 }
 
 export type Lesson = typeof Lesson.Type
-const Lesson = Schema.Literals(['run', 'look', 'hit', 'dodge', 'jump', 'down', 'hold', 'across'])
+export const Lesson = Schema.Literals(['run', 'look', 'hit', 'dodge', 'jump', 'down', 'hold', 'across'])
 
 type Trail = {age: number; readonly f: Finger}
 type DrawnKey = readonly [cap: Cap, x: number, y: number, wide: number]
@@ -83,8 +83,7 @@ function lessonOf(press: Press, side: number) {
 export type HandsHost = InputHost & {
 	// May this lesson be shown now?
 	readonly fits: (lesson: Lesson) => boolean
-	// Every lesson was done once.
-	readonly learned: () => void
+	readonly learned: (lessons: readonly Lesson[]) => void
 }
 
 export class Hands {
@@ -106,7 +105,7 @@ export class Hands {
 	constructor(
 		canvas: HTMLElement,
 		ink: HTMLCanvasElement,
-		options: {readonly host: HandsHost; readonly isTaught: boolean}
+		options: {readonly host: HandsHost; readonly known: readonly string[]}
 	) {
 		this.host = options.host
 		this.ink = new Ink(ink)
@@ -117,7 +116,7 @@ export class Hands {
 				options.host.device(device)
 			}
 		})
-		if (options.isTaught) for (const lesson of Lesson.literals) MutableHashSet.add(this.done, lesson)
+		for (const lesson of Array.intersection(Lesson.literals, options.known)) MutableHashSet.add(this.done, lesson)
 	}
 
 	size(w: number, h: number, options: {readonly d: number; readonly low: number}) {
@@ -143,7 +142,7 @@ export class Hands {
 			this.shown = Option.none()
 			this.shownFor = -0.4
 		}
-		if (MutableHashSet.size(this.done) === Lesson.literals.length) this.host.learned()
+		this.host.learned(Array.fromIterable(this.done))
 	}
 
 	// Once a picture; your own body first, for in the air a hand that holds means the rope.
@@ -345,7 +344,8 @@ export class Hands {
 	private showKeys(lesson: Lesson) {
 		const isPad = this.input.device === 'pad'
 		const caps = isPad ? PAD_CAPS[lesson] : KEY_CAPS[lesson]
-		const x = this.ink.w / 2
+		// Beside the hero, who stands in the middle.
+		const x = this.ink.w * 0.78
 		const y = this.ink.h - 44 - this.low
 		const top = y - (lesson === 'run' && !isPad ? 92 : 62)
 		const p = (this.shownFor % 1.4) / 1.4
