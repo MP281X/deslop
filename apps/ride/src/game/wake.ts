@@ -5,16 +5,16 @@ import type {Spot} from './rider.ts'
 
 // The numbers of a place: x, y, s and when.
 export const SIZE = 4
-export const PLACES = 96
+export const KEPT = 96
 // Seconds it goes back.
 export const LONG = 3
-const EACH = Array.range(0, Number.decrement(PLACES))
+const EACH = Array.range(0, Number.decrement(KEPT))
 // Further than this from one picture to the next is no ride but a jump.
 const APART = 12
 
 export class Wake {
 	// The newest first. The first two are where the board is now, the others stay where they are.
-	readonly places = new Float64Array(PLACES * SIZE)
+	readonly places = new Float64Array(KEPT * SIZE)
 	private isNew = true
 
 	forget() {
@@ -37,7 +37,7 @@ export class Wake {
 			this.isNew = false
 			return
 		}
-		if (last - stays >= LONG / (PLACES - 4)) this.places.copyWithin(2 * SIZE, SIZE)
+		if (last - stays >= LONG / (KEPT - 4)) this.places.copyWithin(2 * SIZE, SIZE)
 		this.put(0, spot, time)
 		this.put(1, spot, time)
 	}
