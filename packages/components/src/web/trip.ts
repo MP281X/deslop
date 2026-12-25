@@ -19,6 +19,8 @@ const REST = {ink: 'rest'}
 const WALK = {dashed: true, ink: 'rest'}
 // How much of a ride may show and still not be the one looked at.
 const RIM = 44
+// How long after going back the ride that opens is the one gone back to, not one that opens by itself.
+const RETURN_MS = 1000
 
 // What a line says, in the colour of what needs a look.
 export type RideWords = Option.Option<{readonly text: string; readonly tone: Option.Option<Tone>}>
@@ -81,19 +83,17 @@ const HoldOpenRide = Mount.make('DeslopHoldOpenRide', {}, (lines: HTMLElement) =
 	const looked = MutableRef.make(opened())
 	const focused = MutableRef.make(Option.none<HTMLElement>())
 	const frame = MutableRef.make(0)
-	// How far down each side stood with a ride open, by that ride, and the one just pressed: any other that opens is gone back to.
+	// How far down each side stood with a ride open, by that ride, and when the browser last went back or forward, which returns there.
 	const places = MutableHashMap.empty<string, readonly number[]>()
-	const pressed = MutableRef.make('')
+	const returned = MutableRef.make(-RETURN_MS)
 	function sides() {
 		return [scrollerOf(lines), ...page.querySelectorAll('nav')]
 	}
 	function keep() {
 		MutableHashMap.set(places, idOf(opened()), Array.map(sides(), Struct.get('scrollTop')))
 	}
-	function press(event: Event) {
-		if (!(event.target instanceof Element)) return
-		keep()
-		MutableRef.set(pressed, idOf(Option.fromNullishOr(event.target.closest<HTMLElement>('[data-ride]'))))
+	function wentBack() {
+		MutableRef.set(returned, performance.now())
 	}
 	// The first of its day under the day's date.
 	function show(ride: HTMLElement) {
@@ -132,7 +132,7 @@ const HoldOpenRide = Mount.make('DeslopHoldOpenRide', {}, (lines: HTMLElement) =
 		const left = pipe(
 			places,
 			MutableHashMap.get(idOf(found)),
-			Option.filter(() => !same && MutableRef.get(pressed) !== idOf(found))
+			Option.filter(() => !same && performance.now() - MutableRef.get(returned) < RETURN_MS)
 		)
 		// Gone back to, the page stands as it was left, and the keyboard on the ride that closed.
 		const closed = Option.fromNullishOr(page.querySelector<HTMLElement>(`[data-ride="${idOf(before)}"]`))
@@ -191,7 +191,8 @@ const HoldOpenRide = Mount.make('DeslopHoldOpenRide', {}, (lines: HTMLElement) =
 				changes.observe(page, {childList: true, subtree: true})
 				folds.observe(lines)
 				lines.addEventListener('contextmenu', menu)
-				page.addEventListener('click', press, true)
+				page.addEventListener('click', keep, true)
+				addEventListener('popstate', wentBack)
 				page.addEventListener('focusin', focusIn)
 				// Whichever of them scrolls in the page's present shape.
 				page.addEventListener('scroll', scrolled, {capture: true, passive: true})
@@ -204,7 +205,8 @@ const HoldOpenRide = Mount.make('DeslopHoldOpenRide', {}, (lines: HTMLElement) =
 					folds.disconnect()
 					cancelAnimationFrame(MutableRef.get(frame))
 					lines.removeEventListener('contextmenu', menu)
-					page.removeEventListener('click', press, true)
+					page.removeEventListener('click', keep, true)
+					removeEventListener('popstate', wentBack)
 					page.removeEventListener('focusin', focusIn)
 					page.removeEventListener('scroll', scrolled, true)
 				})
