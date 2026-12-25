@@ -8,7 +8,8 @@ import {familyOf, pastOf, standsOf} from './tiles.ts'
 import type {Reads} from './tiles.ts'
 
 import {AppId, InventoryItem, ItemId} from '#inventory/contract.ts'
-import {AppSample, Disk, HistoryRead, Sample} from '#metrics/contract.ts'
+import {AppSample, Sample} from '#metrics/contract.ts'
+import type {HistoryRead} from '#metrics/contract.ts'
 
 const NOW = DateTime.makeUnsafe('2026-12-22T12:00:00Z')
 const SECOND = Duration.seconds(1)
@@ -71,15 +72,15 @@ function screen(
 		standsOf(
 			{
 				causes: {},
-				history: HistoryRead.make({
-					disks: [Disk.make({total: 1000, used: 720})],
+				history: {
+					disks: [{total: 1000, used: 720}],
 					error: Option.none(),
 					latestCpu: Option.none(),
 					load: [],
 					slots: Array.map(samples, Option.some),
 					stale: false,
 					time: NOW
-				}),
+				},
 				past: Option.none(),
 				pressure: {disk: Option.none(), memory: Option.none()},
 				releases: {},
@@ -202,15 +203,7 @@ it('puts what the machine runs out of before the rest, with why', () => {
 function fourHours(time: DateTime.Utc, slots: HistoryRead['slots']) {
 	return Option.some(
 		pastOf(
-			HistoryRead.make({
-				disks: [],
-				error: Option.none(),
-				latestCpu: Option.none(),
-				load: [],
-				slots,
-				stale: false,
-				time
-			}),
+			{disks: [], error: Option.none(), latestCpu: Option.none(), load: [], slots, stale: false, time},
 			Duration.hours(4)
 		)
 	)

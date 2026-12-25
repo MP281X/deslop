@@ -1,7 +1,6 @@
 import type {FileSystem, PlatformError} from 'effect'
 import {Array, Effect, Option, Predicate, Record, Result, String, pipe} from 'effect'
 
-import {CgroupPath} from './contract.ts'
 import {cgroupUsage} from './sampling.ts'
 
 import {AppId} from '#inventory/contract.ts'
@@ -102,7 +101,7 @@ export function readAppCgroups(fs: FileSystem.FileSystem) {
 					if (Predicate.isUndefined(usage)) {
 						return yield* DeployError.make({message: `The cgroup counters for ${cgroup.path} are missing or invalid.`})
 					}
-					return Option.some([CgroupPath.make(cgroup.path), {id: cgroup.app, ...usage}] as const)
+					return Option.some([cgroup.path, {id: cgroup.app, ...usage}] as const)
 				}),
 				{concurrency: 8}
 			)

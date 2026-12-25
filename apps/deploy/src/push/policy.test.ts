@@ -6,9 +6,8 @@ import {NoticeId, noticePayload} from '@deslop/runtime/server/notifications'
 
 import {crashLoop, crashesOf, deployNotices, diskOutlook, ramShortage} from './policy.ts'
 
-import {AppStop} from '#inventory/contract.ts'
 import {OUT_OF_MEMORY, STOPPED_CLEAN} from '#inventory/shared.ts'
-import {Disk, MachineSample} from '#metrics/contract.ts'
+import {MachineSample} from '#metrics/contract.ts'
 
 const NOW = DateTime.makeUnsafe('2026-12-18T17:40:00Z')
 
@@ -67,8 +66,8 @@ it('names a crash loop from the journal alone, with its newest crash', () => {
 				app: 'purcit-in-ostarie',
 				at: minutesAgo(1, 4, 9),
 				stops: [
-					AppStop.make({...stop, at: NOW, reason: STOPPED_CLEAN}),
-					AppStop.make({...stop, at: NOW, reason: 'Timed out'})
+					{...stop, at: NOW, reason: STOPPED_CLEAN},
+					{...stop, at: NOW, reason: 'Timed out'}
 				]
 			},
 			{app: 'trips', at: minutesAgo(30), stops: []}
@@ -87,7 +86,7 @@ function outlook(useAt: (hour: number) => number, from = 0) {
 		day: Array.map(Array.range(from * 4, 96), quarter =>
 			point(DateTime.subtract(NOW, {minutes: (96 - quarter) * 15}), {storageUsed: useAt(quarter / 4) * 1e9})
 		),
-		disks: [Disk.make({total: 1000e9, used: useAt(24) * 1e9})]
+		disks: [{total: 1000e9, used: useAt(24) * 1e9}]
 	}
 	return Option.map(diskOutlook(storage, NOW), found => [Duration.toHours(found.left), found.grew / 1e9])
 }

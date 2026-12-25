@@ -1,8 +1,6 @@
 import type {DateTime} from 'effect'
 import {Duration, Effect, Number, Option, Schema, pipe} from 'effect'
 
-import {DateTimeUtcFromFiniteMillis, DurationFromFiniteMillis} from '@deslop/runtime/shared/time'
-
 export type ItemId = typeof ItemId.Type
 export const ItemId = Schema.brand('DeployItemId')(Schema.String)
 // The machine itself, chosen like any item of the list.
@@ -61,12 +59,12 @@ export class InventoryQuery extends Schema.Class<InventoryQuery, {readonly brand
 }) {}
 
 // A run that ended: when, why, the most memory it held and how long it ran, as far as systemd recorded them.
-export class AppStop extends Schema.Class<AppStop, {readonly brand: unique symbol}>('deploy/AppStop')({
-	at: DateTimeUtcFromFiniteMillis,
-	memory: Schema.OptionFromOptionalKey(Schema.Finite),
-	ran: Schema.OptionFromOptionalKey(DurationFromFiniteMillis),
-	reason: Schema.String
-}) {}
+export type AppStop = {
+	readonly at: DateTime.Utc
+	readonly memory: Option.Option<number>
+	readonly ran: Option.Option<Duration.Duration>
+	readonly reason: string
+}
 
 // The starts recorded in the last hour of every app Deploy owns, and how its runs ended, the newest first, read together so the list marks each at first glance. An app with neither is absent.
 export type AppStarts = readonly {

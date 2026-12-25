@@ -14,8 +14,8 @@ import {
 	pipe
 } from 'effect'
 
-import {AppSample, Counters, CpuCounters, Disk, Point} from './contract.ts'
-import type {CgroupPath} from './contract.ts'
+import {AppSample, CpuCounters, Point} from './contract.ts'
+import type {Counters, Disk} from './contract.ts'
 
 import type {AppId} from '#inventory/contract.ts'
 import {DeployError} from '#machine/contract.ts'
@@ -35,12 +35,12 @@ export const counters = Effect.fn('Sampling.counters')(function* (stat: string, 
 		)
 	)
 	const seconds = yield* Schema.decodeEffect(Schema.FiniteFromString)(String.split(uptime, ' ')[0])
-	return Counters.make({
+	return {
 		cpuIdle: Duration.millis((values[3] + values[4]) * 10),
 		cpuTotal: Duration.millis(Number.sumAll(values) * 10),
 		time,
 		uptime: Duration.seconds(seconds)
-	})
+	}
 })
 
 // Disks from `df -B1 --output=used,avail`, each nonempty row after its header, without the space only root may fill, as df's own percentage; a row without its two numbers fails the whole reading.
@@ -56,7 +56,7 @@ export const linuxDisks = Effect.fn('Sampling.linuxDisks')(function* (text: stri
 			const row = yield* Schema.decodeUnknownEffect(
 				Schema.Struct({left: Schema.FiniteFromString, used: Schema.FiniteFromString})
 			)(fields.groups)
-			return Disk.make({total: row.used + row.left, used: row.used})
+			return {total: row.used + row.left, used: row.used}
 		}),
 		{concurrency: 1}
 	)
@@ -141,7 +141,7 @@ export function cgroupUsage(cpuStat: string, memoryStat: string) {
 }
 
 export type AppReading = {
-	cgroups: Record<CgroupPath, {id: AppId; memory: number; usage: Duration.Duration}>
+	cgroups: Record<string, {id: AppId; memory: number; usage: Duration.Duration}>
 	time: DateTime.Utc
 	total: Duration.Duration
 }

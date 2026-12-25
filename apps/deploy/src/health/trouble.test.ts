@@ -5,7 +5,7 @@ import {Array, DateTime, Duration, HashMap, Option, String, Struct, pipe} from '
 import {causeOf, troublesOf} from './trouble.ts'
 import type {Since} from './trouble.ts'
 
-import {AppStop, InventoryItem, ItemId} from '#inventory/contract.ts'
+import {InventoryItem, ItemId} from '#inventory/contract.ts'
 import type {AppStarts} from '#inventory/contract.ts'
 import {STOPPED_CLEAN} from '#inventory/shared.ts'
 
@@ -39,9 +39,12 @@ function runs(reason: string, ...ended: readonly (readonly [ago: number, ran: nu
 		{
 			app: 'trips',
 			at: Array.map(Array.reverse(ended), run => ago(run[0] - 0.05)),
-			stops: Array.map(ended, run =>
-				AppStop.make({at: ago(run[0]), memory: Option.none(), ran: Option.some(Duration.minutes(run[1])), reason})
-			)
+			stops: Array.map(ended, run => ({
+				at: ago(run[0]),
+				memory: Option.none(),
+				ran: Option.some(Duration.minutes(run[1])),
+				reason
+			}))
 		}
 	] satisfies AppStarts
 }

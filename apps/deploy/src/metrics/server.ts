@@ -27,7 +27,6 @@ import {layerMigrations} from '@deslop/runtime/server/migrations'
 import {everySoOften} from '@deslop/runtime/server/rounds'
 import {detached, withOutcome} from '@deslop/runtime/shared/spans'
 
-import {HistoryRead} from './contract.ts'
 import type {MetricSource, Sample} from './contract.ts'
 import {SERIES, expired, rollup, slotsOf, stepOf, withHeld} from './history.ts'
 import {machineSampler} from './machine-sampler.ts'
@@ -234,9 +233,8 @@ export class Metrics extends Context.Service<Metrics>()('@deslop/deploy/metrics/
 				const slots = slotsOf(samples, range, time)
 				const failed = yield* Ref.get(problems)
 				const disks = yield* Ref.get(sampler.storage)
-				const newest = yield* Ref.get(sampler.newest)
-				return HistoryRead.make({
-					...newest,
+				return {
+					...(yield* Ref.get(sampler.newest)),
 					disks,
 					error: pipe(
 						failed,
@@ -249,7 +247,7 @@ export class Metrics extends Context.Service<Metrics>()('@deslop/deploy/metrics/
 						pipe(sample.time, DateTime.distance(time), Duration.isLessThanOrEqualTo(Duration.seconds(90)))
 					),
 					time
-				})
+				}
 			})
 		}
 	})

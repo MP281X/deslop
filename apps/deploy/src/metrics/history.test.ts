@@ -3,7 +3,7 @@ import {assert, it} from '@effect/vitest'
 import {Array, DateTime, Duration, Effect, Number, Option, Predicate, Struct, pipe} from 'effect'
 
 import {ownerOf} from './cgroups.ts'
-import {AppSample, CgroupPath, Counters, Disk, Point, Sample} from './contract.ts'
+import {AppSample, Point, Sample} from './contract.ts'
 import {expired, rollup, slotsOf, withHeld} from './history.ts'
 import {appShares, cgroupUsage, counters, linuxDisks, sample} from './sampling.ts'
 
@@ -28,12 +28,12 @@ it.effect(
 	'measures CPU deltas and leaves resets and gaps unmeasured',
 	Effect.fnUntraced(function* () {
 		const previous = yield* counters('cpu 100 0 100 600 0 0 0 0', '100 0', DateTime.makeUnsafe(30_000))
-		const current = Counters.make({
+		const current = {
 			cpuIdle: Duration.millis(7000),
 			cpuTotal: Duration.millis(10_000),
 			time: DateTime.makeUnsafe(60_000),
 			uptime: Duration.seconds(130)
-		})
+		}
 		const read = {apps: Option.none(), disks: [], previous: Option.some(previous)}
 		assert.deepStrictEqual(
 			(yield* sample(current, 'MemTotal: 1024 kB\nMemAvailable: 256 kB', read)).cpu,
@@ -41,7 +41,7 @@ it.effect(
 		)
 		assert.deepStrictEqual(
 			(yield* sample(
-				Counters.make(Struct.assign(current, {uptime: Duration.seconds(1)})),
+				Struct.assign(current, {uptime: Duration.seconds(1)}),
 				'MemTotal: 1024 kB\nMemAvailable: 256 kB',
 				read
 			)).cpu,
@@ -49,7 +49,7 @@ it.effect(
 		)
 		assert.deepStrictEqual(
 			(yield* sample(
-				Counters.make(Struct.assign(current, {time: DateTime.makeUnsafe(150_001)})),
+				Struct.assign(current, {time: DateTime.makeUnsafe(150_001)}),
 				'MemTotal: 1024 kB\nMemAvailable: 256 kB',
 				read
 			)).cpu,
@@ -144,8 +144,8 @@ it('excludes reclaimable cache from reported cgroup memory', () => {
 })
 
 it('combines CPU deltas of an app across its service and child slice', () => {
-	const service = CgroupPath.make('/app.slice/a.service')
-	const slice = CgroupPath.make('/app.slice/app-a.slice')
+	const service = '/app.slice/a.service'
+	const slice = '/app.slice/app-a.slice'
 	const previous = {
 		cgroups: {
 			[service]: {id: APP, memory: 1_048_576, usage: Duration.millis(1000)},
@@ -200,8 +200,8 @@ it.effect(
 	'reads every disk of df and refuses a row without its numbers',
 	Effect.fnUntraced(function* () {
 		assert.deepStrictEqual(yield* linuxDisks('Used Avail\n     1024 1024\n      512  3584\n'), [
-			Disk.make({total: 2048, used: 1024}),
-			Disk.make({total: 4096, used: 512})
+			{total: 2048, used: 1024},
+			{total: 4096, used: 512}
 		])
 		const error = yield* Effect.flip(linuxDisks('Used Avail\n-\n'))
 		assert.strictEqual(error._tag, 'DeployError')

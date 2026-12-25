@@ -1,8 +1,9 @@
+import type {DateTime, Option} from 'effect'
 import {Duration, Schema, SchemaGetter, SchemaParser, Struct, pipe} from 'effect'
 
 import {Model} from 'effect/schema'
 
-import {DateTimeUtcFromFiniteMillis, DurationFromFiniteMillis, DurationFromSeconds} from '@deslop/runtime/shared/time'
+import {DateTimeUtcFromFiniteMillis, DurationFromFiniteMillis} from '@deslop/runtime/shared/time'
 
 import {AppId} from '#inventory/contract.ts'
 
@@ -50,22 +51,19 @@ export class Sample extends Model.Class<Sample>('Sample')({
 	apps: AppSample.pipe(Schema.Array, Model.JsonFromString, Model.FieldOption)
 }) {}
 
-export class Disk extends Schema.Class<Disk, {readonly brand: unique symbol}>('deploy/Disk')({
-	total: Schema.Finite,
-	used: Schema.Finite
-}) {}
+export type Disk = {readonly total: number; readonly used: number}
 
 // A history read once: the averages of the range's 60 slots with how long each was measured, none where nothing was read.
-export class HistoryRead extends Schema.Class<HistoryRead, {readonly brand: unique symbol}>('deploy/HistoryRead')({
-	disks: Schema.Array(Disk),
-	error: Schema.Option(Schema.String),
+export type HistoryRead = {
+	readonly disks: readonly Disk[]
+	readonly error: Option.Option<string>
 	// The newest measurement, independent of the range's accumulated samples.
-	latestCpu: Schema.OptionFromOptionalKey(Schema.Finite),
-	load: Schema.Array(Schema.Finite),
-	slots: Schema.Array(Schema.Option(Sample.json)),
-	stale: Schema.Boolean,
-	time: DateTimeUtcFromFiniteMillis
-}) {}
+	readonly latestCpu: Option.Option<number>
+	readonly load: readonly number[]
+	readonly slots: readonly Option.Option<Sample>[]
+	readonly stale: boolean
+	readonly time: DateTime.Utc
+}
 
 export const CpuCounters = Schema.TupleWithRest(
 	Schema.Tuple([
@@ -77,9 +75,6 @@ export const CpuCounters = Schema.TupleWithRest(
 	]),
 	[Schema.FiniteFromString]
 )
-
-export type CgroupPath = typeof CgroupPath.Type
-export const CgroupPath = Schema.brand('DeployCgroupPath')(Schema.String)
 
 export type ResourceSort = typeof ResourceSort.Type
 export const ResourceSort = Schema.Literals(['cpu', 'memory'])
@@ -132,12 +127,12 @@ export class ResourceSummary extends Schema.Class<ResourceSummary, {readonly bra
 	stale: Schema.OptionFromOptionalKey(Schema.Literal(true))
 }) {}
 
-export class Counters extends Schema.Class<Counters, {readonly brand: unique symbol}>('deploy/Counters')({
-	cpuIdle: DurationFromFiniteMillis,
-	cpuTotal: DurationFromFiniteMillis,
-	time: DateTimeUtcFromFiniteMillis,
-	uptime: DurationFromSeconds
-}) {}
+export type Counters = {
+	readonly cpuIdle: Duration.Duration
+	readonly cpuTotal: Duration.Duration
+	readonly time: DateTime.Utc
+	readonly uptime: Duration.Duration
+}
 
 export class AppHistory extends Model.Class<AppHistory>('AppHistory')({
 	app: AppId,

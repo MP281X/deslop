@@ -16,7 +16,7 @@ import {
 
 import {STATUS} from '@deslop/components/format'
 
-import {APP_LIFECYCLE_MESSAGES, AppLifecycleEvent, AppStop} from './contract.ts'
+import {APP_LIFECYCLE_MESSAGES, AppLifecycleEvent} from './contract.ts'
 import {OUT_OF_MEMORY, STOPPED_CLEAN} from './shared.ts'
 
 const SIGNALS: Record<number, string> = {
@@ -96,26 +96,24 @@ export function stopsOf(entries: readonly AppLifecycleEvent[], span: HourSpan) {
 				Option.orElse(() => entryOf(STOPPED)),
 				Option.map(entryTime),
 				Option.filter(at => within(at, span)),
-				Option.map(at =>
-					AppStop.make({
-						at,
-						memory: Array.findFirst(run, Struct.get('MEMORY_PEAK')),
-						ran: Option.map(entryOf(STARTED), entry => DateTime.distance(entryTime(entry), at)),
-						reason: pipe(
-							failed,
-							Option.filter(() => !asked),
-							Option.match({
-								onNone: Function.constant(STOPPED_CLEAN),
-								onSome: entry =>
-									Option.match(entry.UNIT_RESULT, {
-										onNone: Function.constant(STATUS.failed),
-										onSome: result =>
-											failureReason(result, status, {ran: Option.isSome(status) || Option.isSome(entryOf(STARTED))})
-									})
-							})
-						)
-					})
-				),
+				Option.map(at => ({
+					at,
+					memory: Array.findFirst(run, Struct.get('MEMORY_PEAK')),
+					ran: Option.map(entryOf(STARTED), entry => DateTime.distance(entryTime(entry), at)),
+					reason: pipe(
+						failed,
+						Option.filter(() => !asked),
+						Option.match({
+							onNone: Function.constant(STOPPED_CLEAN),
+							onSome: entry =>
+								Option.match(entry.UNIT_RESULT, {
+									onNone: Function.constant(STATUS.failed),
+									onSome: result =>
+										failureReason(result, status, {ran: Option.isSome(status) || Option.isSome(entryOf(STARTED))})
+								})
+						})
+					)
+				})),
 				Option.toArray
 			)
 		}),
