@@ -1,7 +1,7 @@
 // How a rider moves, and today's one thumb: hold pulls you down, letting go lets you fly, sliding the held thumb leans you to a side.
 import {Number} from 'effect'
 
-import {SLOWEST, TOP} from '#game/rider.ts'
+import {RISES, SLOWEST, TOP} from '#game/rider.ts'
 import type {Rider} from '#game/rider.ts'
 import type {Variant} from '#game/variant.ts'
 import type {Ground} from '#land/ground.ts'
@@ -49,7 +49,7 @@ export class Drive {
 	// One step of a hundred-and-twentieth of a second or so.
 	step(dt: number) {
 		// A throw gets to rise first, also under a thumb that is still down.
-		const weight = this.rider.feel.gravity * (this.rider.hold && this.rider.thrown > 0.4 ? this.rider.feel.dive : 1)
+		const weight = this.rider.feel.gravity * (this.rider.hold && this.rider.thrown > RISES ? this.rider.feel.dive : 1)
 		this.rider.sinceLand += dt
 		this.rider.thrown += dt
 		this.rider.hurt += dt

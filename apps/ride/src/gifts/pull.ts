@@ -20,7 +20,7 @@ export const pull: Gift = {
 		if (figure === carrier) {
 			// Everybody on a ribbon makes the one in front faster.
 			for (const friend of game.figures) {
-				if (friend !== carrier && !carrier.rider.air && reaches(carrier, friend)) carrier.rider.nudge(7 * dt, 0, 0)
+				if (friend !== carrier && !carrier.rider.air && reaches(carrier, friend)) carrier.rider.nudge(10 * dt, 0, 0)
 			}
 			return
 		}

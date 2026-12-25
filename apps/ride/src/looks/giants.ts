@@ -112,7 +112,7 @@ void main() {
 		this.program.use()
 		this.program.one('glow', heat)
 		for (const giant of giants) {
-			const size: number = giant.body.size
+			const size = giant.body.size * giant.size
 			pipe(
 				giant.frames,
 				Array.zip(giant.body.rest),
@@ -129,7 +129,7 @@ void main() {
 	}
 
 	drawPieces(pieces: Pieces, origin: number, eye: Vector, you: Vector) {
-		const whole = pieces.giant.body.size * pieces.size()
+		const whole = pieces.giant.body.size * pieces.giant.size * pieces.size()
 		const line = sub(you, eye)
 		pipe(
 			pieces.all,
