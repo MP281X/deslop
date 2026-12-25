@@ -1,8 +1,9 @@
-// The giants in paint, whatever their body, and the pieces they break into.
+// The giants, whatever their body, and the pieces they break into.
 import {Array, Option, pipe} from 'effect'
 
-import {Bones, Clay, clayProgram, layClay} from './clay.ts'
-import {COMMON, TONES} from './paint.ts'
+import {Bones, Clay, blankClay, clayProgram, layClay} from './clay.ts'
+import type {Drawn, Thing} from './look.ts'
+import type {Skin} from './skin.ts'
 import type {Mesh, Program, Stage} from './stage.ts'
 
 import type {Body, Giant} from '#giants/giant.ts'
@@ -22,20 +23,23 @@ class Cast {
 	private readonly whole: Option.Option<Clay>
 	private readonly pieces: Option.Option<{readonly layout: WebGLVertexArrayObject; readonly mesh: Mesh}>
 
-	constructor(stage: Stage, body: Body, program: Program) {
+	constructor(stage: Stage, body: Body) {
 		this.gl = stage.gl
 		this.body = body
-		this.whole = Option.map(stage.mesh(body.figure, body.shape), mesh => new Clay(stage, program, mesh, 0.024))
-		this.pieces = Option.map(stage.mesh(body.figure, body.pieces), mesh => ({layout: layClay(stage, mesh), mesh}))
+		this.whole = Option.map(stage.mesh(body.figure, body.shape), mesh => new Clay(stage, mesh))
+		this.pieces = Option.map(stage.mesh(body.figure, body.pieces), mesh => ({
+			layout: layClay(stage, mesh.corners, Option.some(mesh.triangles)),
+			mesh
+		}))
 	}
 
 	is(giant: Giant) {
 		return this.body === giant.body
 	}
 
-	draw() {
+	draw(program: Program, line: number) {
 		Option.map(this.whole, clay => {
-			clay.draw()
+			clay.draw(program, line)
 		})
 	}
 
@@ -48,9 +52,7 @@ class Cast {
 	}
 }
 
-export class Giants {
-	private readonly program: Program
-	private readonly broken: Program
+export class Giants implements Thing {
 	private readonly casts: readonly Cast[]
 	private readonly bones = new Bones(BONES)
 	private readonly whole = new Bones(1)
@@ -58,78 +60,35 @@ export class Giants {
 	private readonly hot = new Float32Array(PIECES)
 
 	constructor(stage: Stage) {
-		this.program = clayProgram(stage, BONES, '0.42', '20.0')
-		this.broken = stage.program(
-			`${COMMON}
-layout(location = 0) in vec3 a;
-layout(location = 1) in vec4 n;
-layout(location = 2) in uvec2 b;
-uniform vec4 Q[${PIECES * 2}];
-uniform float ember[${PIECES}];
-uniform vec3 pal[16];
-uniform float k;
-out vec3 v, nn;
-flat out vec3 c, inn;
-flat out float hot;
-out float d;
-vec3 turn(vec4 q, vec3 p) {
-	return p + 2.0 * cross(q.xyz, cross(q.xyz, p) + q.w * p);
-}
-void main() {
-	vec4 p = Q[b.x * 2u], q = Q[b.x * 2u + 1u];
-	v = a * k;
-	nn = turn(q, n.xyz);
-	vec3 o = turn(q, v * p.w) + p.xyz;
-	c = pal[int(n.w * 127.0 + 0.5)];
-	inn = pal[0] * vec3(0.86, 0.78, 0.98);
-	hot = ember[b.x];
-	d = distance(o, eye.xyz);
-	gl_Position = VP * vec4(o, 1.0);
-}`,
-			`${COMMON}${TONES}
-in vec3 v, nn;
-flat in vec3 c, inn;
-flat in float hot;
-in float d;
-out vec4 o;
-void main() {
-	float b = bristle(v, 0.62);
-	vec3 q = tones(c, dot(normalize(nn), SUN) + b);
-	if (c.r > 0.9 && c.g > 0.4 && c.g < 0.55) {
-		q = tones(mix(inn, vec3(0.72, 0.17, 0.18), hot), dot(normalize(nn), SUN) * 0.7 + 0.2 + b);
-		float e = b + hot * 0.09;
-		q = mix(q, vec3(1.0, 0.38, 0.16), smoothstep(0.125, 0.14, e));
-		q = mix(q, vec3(1.0, 0.82, 0.42), smoothstep(0.20, 0.215, e));
+		this.casts = Array.map(GIANTS, kind => new Cast(stage, kind.body))
 	}
-	o = vec4(haze(q, d), 1.0);
-}`
+
+	private drawOne(program: Program, giant: Giant, origin: number, line: number) {
+		const size = giant.body.size * giant.size
+		pipe(
+			giant.frames,
+			Array.zip(giant.body.rest),
+			Array.forEach((bone, n) => {
+				this.bones.set(n, times(bone[0], bone[1]))
+			})
 		)
-		this.casts = Array.map(GIANTS, kind => new Cast(stage, kind.body, this.program))
+		this.whole.set(0, [size, 0, 0, 0, size, 0, 0, 0, size, giant.x, giant.y + giant.rise(), origin - giant.s])
+		program.one('size', size)
+		program.one('who', giant.n)
+		program.fours('B', this.bones.rows)
+		program.fours('M', this.whole.rows)
+		program.threes('pal', giant.body.colours(giant.n))
+		for (const cast of this.casts) if (cast.is(giant)) cast.draw(program, line)
 	}
 
-	// `heat` lights the heart: whoever sees it glow is fast enough.
-	draw(giants: readonly Giant[], origin: number, heat: number) {
-		this.program.use()
-		this.program.one('glow', heat)
-		for (const giant of giants) {
-			const size = giant.body.size * giant.size
-			pipe(
-				giant.frames,
-				Array.zip(giant.body.rest),
-				Array.forEach((bone, n) => {
-					this.bones.set(n, times(bone[0], bone[1]))
-				})
-			)
-			this.whole.set(0, [size, 0, 0, 0, size, 0, 0, 0, size, giant.x, giant.y + giant.rise(), origin - giant.s])
-			this.program.fours('B', this.bones.rows)
-			this.program.fours('M', this.whole.rows)
-			this.program.threes('pal', giant.body.colours(giant.n))
-			for (const cast of this.casts) if (cast.is(giant)) cast.draw()
-		}
-	}
-
-	drawPieces(pieces: Pieces, origin: number, eye: Vector, you: Vector) {
-		const whole = pieces.giant.body.size * pieces.giant.size * pieces.size()
+	private drawPieces(
+		program: Program,
+		pieces: Pieces,
+		origin: number,
+		[eye, you]: readonly [eye: Vector, you: Vector]
+	) {
+		const size = pieces.giant.body.size * pieces.giant.size
+		const whole = size * pieces.size()
 		const line = sub(you, eye)
 		pipe(
 			pieces.all,
@@ -144,10 +103,68 @@ void main() {
 				this.hot[n] = piece.hot
 			})
 		)
-		this.broken.use()
-		this.broken.fours('Q', this.places)
-		this.broken.threes('pal', pieces.giant.body.colours(pieces.giant.n))
-		this.broken.ones('ember', this.hot)
-		for (const cast of this.casts) if (cast.is(pieces.giant)) cast.drawPieces(this.broken)
+		program.use()
+		program.one('size', size)
+		program.one('who', pieces.giant.n)
+		program.fours('Q', this.places)
+		program.threes('pal', pieces.giant.body.colours(pieces.giant.n))
+		program.ones('ember', this.hot)
+		for (const cast of this.casts) if (cast.is(pieces.giant)) cast.drawPieces(program)
+	}
+
+	dress(skin: Skin) {
+		const program = clayProgram(skin, 'GIANT', BONES)
+		const broken = skin.program(
+			`layout(location = 0) in vec3 a;
+layout(location = 1) in vec4 n;
+layout(location = 2) in uvec2 b;
+uniform vec4 Q[${PIECES * 2}];
+uniform float ember[${PIECES}];
+uniform vec3 pal[16];
+uniform float k;
+out vec3 v, nn, w;
+flat out vec3 c;
+flat out int part;
+flat out float hot;
+out float d;
+vec3 turn(vec4 q, vec3 p) {
+	return p + 2.0 * cross(q.xyz, cross(q.xyz, p) + q.w * p);
+}
+void main() {
+	vec4 p = Q[b.x * 2u], q = Q[b.x * 2u + 1u];
+	v = a * k;
+	nn = turn(q, n.xyz);
+	w = turn(q, v * p.w) + p.xyz;
+	part = int(n.w * 127.0 + 0.5);
+	c = part == INSIDE ? pal[0] * vec3(0.86, 0.78, 0.98) : pal[part];
+	hot = ember[b.x];
+	d = distance(w, eye.xyz);
+	gl_Position = VP * vec4(w, 1.0);
+}`,
+			`in vec3 v, nn, w;
+flat in vec3 c;
+flat in int part;
+flat in float hot;
+in float d;
+uniform float size, who;
+out vec4 o;
+void main() {
+	o = vec4(seen(figure(Body(c, normalize(nn), v, w, d, hot, size, RUBBLE, part, int(who))), w, d), 1.0);
+}`,
+			{layout: layClay(skin.stage, blankClay(skin.stage), Option.none())}
+		)
+		return {
+			draw: (world, camera) => {
+				const at: Vector = [world.mine.rider.x, world.mine.rider.y + 1.5, camera.origin - world.mine.rider.s]
+				program.use()
+				// Whoever sees the heart glow is fast enough.
+				program.one('glow', world.mine.rider.heat)
+				for (const giant of world.sight) this.drawOne(program, giant, camera.origin, skin.look.lines.giant)
+				for (const pieces of world.pieces) {
+					this.drawPieces(broken, pieces, camera.origin, [camera.eye, at])
+				}
+			},
+			isClear: false
+		} satisfies Drawn
 	}
 }

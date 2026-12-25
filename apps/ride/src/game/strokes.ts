@@ -6,6 +6,9 @@ import type {Dice} from './dice.ts'
 import type {Ground} from '#land/ground.ts'
 import type {Vector} from '#rig/space.ts'
 
+// What a look has colours of its own for, by the numbers its programs know.
+export const MADE = {earth: 1, wind: 2}
+
 // Positions and speeds are along the way, across it and up.
 export type ThrownOptions = {
 	readonly at: Vector
@@ -16,6 +19,8 @@ export type ThrownOptions = {
 	readonly falls?: number
 	readonly life: number
 	readonly long: number
+	// One of MADE, or its colour says what it is.
+	readonly made?: number
 	readonly wide: number
 }
 
@@ -33,6 +38,7 @@ export class Stroke {
 	falls = 0
 	drag = 0
 	seed = 0
+	made = 0
 	colour: Vector = [1, 1, 1]
 
 	begin(thrown: ThrownOptions, seed: number) {
@@ -49,6 +55,7 @@ export class Stroke {
 		this.falls = thrown.falls ?? 26
 		this.drag = thrown.drag ?? 0.6
 		this.colour = thrown.colour
+		this.made = thrown.made ?? 0
 		this.seed = seed
 	}
 

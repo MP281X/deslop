@@ -1,11 +1,13 @@
 // Scarves: two tails of cloth for each rider, lying along the way their neck flew. Written every frame.
 import {Array, Number, Option, pipe} from 'effect'
 
-import {COMMON, TONES} from './paint.ts'
-import {CLOTHES} from './riders.ts'
-import type {Program, Stage} from './stage.ts'
+import type {Drawn, Thing} from './look.ts'
+import type {Skin} from './skin.ts'
+import type {Stage} from './stage.ts'
 
 import type {Figure} from '#game/figure.ts'
+import {TICKS} from '#game/world.ts'
+import {CLOTHES} from '#rig/colours.ts'
 import {clamp, cross, normal, sub} from '#rig/space.ts'
 import type {Vector} from '#rig/space.ts'
 
@@ -26,10 +28,9 @@ function when(figure: Figure, from: number, time: number) {
 	return step.neck
 }
 
-export class Scarves {
+export class Scarves implements Thing {
 	private readonly gl: WebGL2RenderingContext
 	private readonly stage: Stage
-	private readonly program: Program
 	private readonly cloth = new Float32Array(CLOTHES.length * 2 * NODES.length * 2 * SIZE)
 	private readonly corners: WebGLBuffer
 	private readonly layout: WebGLVertexArrayObject
@@ -63,40 +64,6 @@ export class Scarves {
 				]
 			],
 			Option.some(stage.triangles(new Uint16Array(triangles)))
-		)
-		this.program = stage.program(
-			`${COMMON}
-layout(location = 0) in vec3 a;
-layout(location = 1) in vec3 n;
-layout(location = 2) in vec2 t;
-out vec3 nn;
-out vec2 u;
-flat out int who;
-void main() {
-	nn = n;
-	u = t;
-	who = gl_VertexID / ${NODES.length * 4};
-	gl_Position = VP * vec4(a, 1.0);
-}`,
-			`${COMMON}${TONES}
-in vec3 nn;
-in vec2 u;
-flat in int who;
-uniform vec3 pal[4];
-uniform float heat[4];
-out vec4 o;
-void main() {
-	vec4 t = texture(paint, vec2(u.y * 0.30, u.x * 0.13 + float(who) * 0.3));
-	float s = gl_FrontFacing ? 1.0 : -1.0, k = dot(normalize(nn) * s, SUN) + (t.r - 0.5) * 0.34;
-	float a = clamp(fwidth(k) * 0.7, 0.004, 0.2), h = heat[who], f = u.x * 0.17 + (t.r - 0.5) * 0.42;
-	vec3 c = pal[who];
-	c = mix(c, vec3(1.0, 0.55, 0.16), h * step(0.34, f));
-	c = mix(c, vec3(1.0, 0.82, 0.36), h * step(0.66, f));
-	c = mix(c, vec3(1.0, 0.96, 0.80), h * step(0.94, f));
-	vec3 inner = mix(c * vec3(0.66, 0.36, 0.42), c * vec3(0.93, 0.70, 0.55), h * step(0.34, f));
-	k -= gl_FrontFacing ? 0.0 : 0.45;
-	o = vec4(mix(inner, c, smoothstep(0.05 - a, 0.05 + a, k)), 1.0);
-}`
 		)
 	}
 
@@ -158,7 +125,7 @@ void main() {
 		}
 	}
 
-	draw(figures: readonly Figure[], tick: number, origin: number) {
+	private weaveAll(figures: readonly Figure[], tick: number, origin: number) {
 		for (const figure of figures) {
 			this.heat[figure.place] = figure.rider.heat
 			for (const tail of TAILS) {
@@ -166,11 +133,48 @@ void main() {
 				for (const node of NODES) this.weave(figure, tail, node, tick, long)
 			}
 		}
-		this.program.use()
-		this.stage.rewrite(this.corners, this.cloth, this.cloth.length)
-		this.program.threes('pal', this.scarves)
-		this.program.ones('heat', this.heat)
-		this.gl.bindVertexArray(this.layout)
-		this.gl.drawElements(this.gl.TRIANGLES, figures.length * 2 * SEGMENTS * 6, this.gl.UNSIGNED_SHORT, 0)
+	}
+
+	dress(skin: Skin) {
+		const program = skin.program(
+			`layout(location = 0) in vec3 a;
+layout(location = 1) in vec3 n;
+layout(location = 2) in vec2 t;
+out vec3 nn, w;
+out vec2 u;
+out float d;
+flat out int who;
+void main() {
+	nn = n;
+	w = a;
+	u = t;
+	d = distance(a, eye.xyz);
+	who = gl_VertexID / ${NODES.length * 4};
+	gl_Position = VP * vec4(a, 1.0);
+}`,
+			`in vec3 nn, w;
+in vec2 u;
+in float d;
+flat in int who;
+uniform vec3 pal[4];
+uniform float heat[4];
+out vec4 o;
+void main() {
+	o = vec4(seen(cloth(Cloth(pal[who], normalize(nn) * (gl_FrontFacing ? 1.0 : -1.0), w, u.x, u.y, heat[who], d, who, gl_FrontFacing)), w, d), 1.0);
+}`,
+			{layout: this.layout}
+		)
+		return {
+			draw: (world, camera) => {
+				this.weaveAll(world.figures, Math.floor(world.time * TICKS), camera.origin)
+				program.use()
+				this.stage.rewrite(this.corners, this.cloth, this.cloth.length)
+				program.threes('pal', this.scarves)
+				program.ones('heat', this.heat)
+				this.gl.bindVertexArray(this.layout)
+				this.gl.drawElements(this.gl.TRIANGLES, world.figures.length * 2 * SEGMENTS * 6, this.gl.UNSIGNED_SHORT, 0)
+			},
+			isClear: false
+		} satisfies Drawn
 	}
 }

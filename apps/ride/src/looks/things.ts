@@ -1,0 +1,24 @@
+import {Air} from './air.ts'
+import {Giants} from './giants.ts'
+import {Grass} from './grass.ts'
+import {GroundPicture} from './ground.ts'
+import type {Thing} from './look.ts'
+import {Riders} from './riders.ts'
+import {Scarves} from './scarves.ts'
+import {Scenery} from './scenery.ts'
+import {Shade} from './shade.ts'
+import type {Stage} from './stage.ts'
+
+// Everything there is in the world, in every look: what is near and hides the most comes first. A new thing is one file and its line here.
+export function makeThings(stage: Stage): readonly Thing[] {
+	return [
+		new Riders(stage),
+		new Scarves(stage),
+		new Giants(stage),
+		new Shade(stage),
+		new Air(stage),
+		new Grass(stage),
+		new Scenery(stage),
+		new GroundPicture(stage)
+	]
+}
