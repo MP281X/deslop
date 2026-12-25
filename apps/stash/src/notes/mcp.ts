@@ -373,7 +373,7 @@ export const notesToolHandlers = notesTools.toLayer(
 					yield* Effect.forEach(items, inlined, {concurrency: 4}),
 					(note, picture) => ({note, picture})
 				)
-				return yield* renderMcp(h => notesAnswer(h, found, {now, query: input.result.query}))
+				return yield* renderMcp(h => notesAnswer(h, found, {now, query: input.result.query, total: input.result.total}))
 			})
 		})
 	})

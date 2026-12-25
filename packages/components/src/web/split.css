@@ -218,33 +218,18 @@
 	}
 }
 
-/* A card has no bar, so it opens on its name, at its own edge. */
-.ui-mcp > .ui-opened {
-	--gutter: 0px;
+/* A card's opened detail sits inside the host-framed body with quiet padding and type. */
+.ui-mcp .ui-opened {
+	--gutter: 12px;
 
-	> header {
-		display: flex;
-		flex-wrap: wrap;
-		align-items: center;
-		gap: 4px 12px;
-		padding-bottom: 12px;
-		border-bottom: 1px solid var(--line);
-		color: var(--muted);
-		font: 500 0.875rem/1.25rem var(--font);
-
-		> h2 {
-			flex: 1 1 0;
-			min-width: min-content;
-			margin: 0;
-			color: var(--fg);
-			font: 500 1.25rem/1.75rem var(--font);
-		}
-	}
 	> p {
 		margin: 0;
-		padding-top: 16px;
-		font: 500 0.875rem/1.25rem var(--font);
+		padding-top: 12px;
+		font: 400 0.8125rem/1.25rem var(--font);
 		overflow-wrap: anywhere;
+	}
+	> .ui-rows {
+		margin-inline: calc(-1 * var(--gutter));
 	}
 }
 
