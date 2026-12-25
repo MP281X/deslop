@@ -8,11 +8,11 @@ import {User} from '@deslop/runtime/shared/auth'
 import {AiProvider} from '#ai-proxy/contract.ts'
 
 // What some calls spent and counted. A figure is uncertain when any call's own is estimated or missing, which `~` marks.
-const useFields = {
-	costUncertain: Schema.Boolean,
+export const useFields = {
+	costUncertain: Schema.Boolean.annotate({description: 'Some of the cost is estimated or missing.'}),
 	costUsd: Schema.Finite,
 	tokens: Schema.Finite,
-	tokensUncertain: Schema.Boolean
+	tokensUncertain: Schema.Boolean.annotate({description: 'Some of the tokens were not reported.'})
 }
 export type AiUse = Schema.Struct.Type<typeof useFields>
 export const UseSum = Struct.makeReducer<AiUse>({

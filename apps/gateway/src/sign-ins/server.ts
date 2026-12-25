@@ -1,4 +1,4 @@
-import {Context, Effect, Layer, Option, Record, Redacted, Schema, String} from 'effect'
+import {Context, Effect, Layer, Option, Redacted, Result, Schema, String, pipe} from 'effect'
 
 import {Cookies} from 'effect/http'
 import type {Headers} from 'effect/http'
@@ -8,7 +8,7 @@ import {asAuthError, AuthError, CLIENT_HEADER, SESSION_COOKIE, UserId} from '@de
 
 import {signInTarget} from './shared.ts'
 
-import {AppSignIn, CallbackParams, GitHubOAuthState, SignInParams} from '#github/contract.ts'
+import {GitHubOAuthState, SignInApp, SignInParams} from '#github/contract.ts'
 import {GitHub, noAccess, ownerId} from '#github/server.ts'
 import {Sessions} from '#sessions/server.ts'
 
@@ -29,9 +29,6 @@ export class SignIns extends Context.Service<SignIns>()('@deslop/gateway/sign-in
 		const sessions = yield* Sessions
 		const owner = yield* ownerId
 		const canonical = (yield* Origins).app.origin
-		function nativeCallback(app: AppSignIn['app'], answer: URLSearchParams) {
-			return new URL(`/signed-in/${app}?${answer}`, canonical).href
-		}
 		function nextOf(query: URLSearchParams) {
 			return Effect.fromOption(signInTarget(query.get('next') ?? canonical, canonical), () =>
 				AuthError.make({message: 'Invalid return URL', reason: 'Refused'})
@@ -43,48 +40,38 @@ export class SignIns extends Context.Service<SignIns>()('@deslop/gateway/sign-in
 				const state = yield* Effect.mapError(Schema.decodeUnknownEffect(GitHubOAuthState)(query.get('state')), invalid)
 				const pending = yield* github.resume(state, sealedBy(headers, state))
 				// Only a flow this browser started hears why GitHub ended it; a callback that matches none is refused above.
-				return yield* Effect.gen(function* () {
-					if (query.has('error')) {
-						return yield* AuthError.make({message: 'GitHub sign-in was cancelled', reason: 'Refused'})
-					}
-					const params = yield* Effect.mapError(
-						Schema.decodeUnknownEffect(CallbackParams)(Record.fromEntries(query)),
-						invalid
-					)
-					return yield* github.finish(params.code, pending)
-				}).pipe(
-					Effect.flatMap(
-						Effect.fnUntraced(function* (profile) {
-							if (UserId.make(`github:${profile.id}`) !== owner) return yield* noAccess
-							const secret = yield* sessions.create({
-								address: Option.fromNullishOr(headers[CLIENT_HEADER]),
-								browser: headers['user-agent'] ?? 'Browser',
-								name: profile.login,
-								unclaimed: Option.isSome(pending.app)
-							})
-							if (Option.isNone(pending.app)) {
-								return {session: Option.some(Redacted.make(secret)), state, target: pending.next}
-							}
-							return {
-								session: Option.none(),
-								state,
-								target: nativeCallback(pending.app.value.app, new URLSearchParams({session: secret}))
-							}
+				const signed = yield* pipe(
+					Effect.gen(function* () {
+						if (query.has('error')) {
+							return yield* AuthError.make({message: 'GitHub sign-in was cancelled', reason: 'Refused'})
+						}
+						const code = yield* Effect.mapError(
+							Schema.decodeUnknownEffect(Schema.NonEmptyString)(query.get('code')),
+							invalid
+						)
+						const profile = yield* github.finish(code, pending)
+						if (UserId.make(`github:${profile.id}`) !== owner) return yield* noAccess
+						return yield* sessions.create({
+							address: Option.fromNullishOr(headers[CLIENT_HEADER]),
+							browser: headers['user-agent'] ?? 'Browser',
+							name: profile.login,
+							unclaimed: Option.isSome(pending.app)
 						})
-					),
+					}),
 					asAuthError('Cannot finish the sign-in'),
-					// GitHub has spent the code by now, so the person lands where a new sign-in starts, told why this one failed.
-					Effect.catchTag('AuthError', error =>
-						Effect.succeed({
-							session: Option.none(),
-							state,
-							target: Option.match(pending.app, {
-								onNone: () => `${canonical}/?${new URLSearchParams({error: error.message, next: pending.next})}`,
-								onSome: app => nativeCallback(app.app, new URLSearchParams({error: error.message}))
-							})
-						})
-					)
+					Effect.result
 				)
+				if (Option.isSome(pending.app)) {
+					const answer = Result.isSuccess(signed) ? {session: signed.success} : {error: signed.failure.message}
+					const target = `${canonical}/signed-in/${pending.app.value}?${new URLSearchParams(answer)}`
+					return {session: Option.none(), state, target}
+				}
+				if (Result.isSuccess(signed)) {
+					return {session: Option.some(Redacted.make(signed.success)), state, target: pending.next}
+				}
+				// GitHub has spent the code by now, so the person lands where a new sign-in starts, told why this one failed.
+				const failed = new URLSearchParams({error: signed.failure.message, next: pending.next})
+				return {session: Option.none(), state, target: `${canonical}/?${failed}`}
 			}),
 			signOut: Effect.fn('SignIns.signOut')(function* (query: URLSearchParams, headers: Headers.Headers) {
 				if (headers['origin'] !== canonical) {
@@ -101,14 +88,14 @@ export class SignIns extends Context.Service<SignIns>()('@deslop/gateway/sign-in
 				if (!String.isEmpty(secret)) yield* sessions.forget(secret)
 			}),
 			start: Effect.fn('SignIns.start')(function* (query: URLSearchParams) {
-				const app = yield* query.has('app')
-					? Schema.decodeUnknownEffect(AppSignIn)(Record.fromEntries(query)).pipe(
-							Effect.asSome,
-							Effect.mapError(cause =>
-								AuthError.make({cause: Option.some(cause), message: 'Invalid app sign-in', reason: 'Refused'})
-							)
-						)
-					: Effect.succeedNone
+				const app = yield* pipe(
+					Option.fromNullOr(query.get('app')),
+					Option.map(Schema.decodeUnknownEffect(SignInApp)),
+					Effect.transposeOption,
+					Effect.mapError(cause =>
+						AuthError.make({cause: Option.some(cause), message: 'Invalid app sign-in', reason: 'Refused'})
+					)
+				)
 				return yield* github.start(
 					SignInParams.make({
 						app,

@@ -37,7 +37,6 @@ import {layerMemoryStore} from '@deslop/runtime/server/store'
 import {DEVELOPER, SESSION_COOKIE, User, UserId} from '@deslop/runtime/shared/auth'
 import type {AuthError} from '@deslop/runtime/shared/auth'
 
-import {keyVerdict} from './contract.ts'
 import type {AiKeyId} from './contract.ts'
 import {AiProxy} from './server.ts'
 
@@ -65,16 +64,16 @@ it.layer(
 			yield* save('sk-ant-first-000000001111')
 			const [first] = yield* ai.keys(owner)
 			if (Predicate.isUndefined(first)) return assert.fail('Expected a key')
-			yield* Effect.flip(ai.removeKey(UserId.make('github:2'), first.id))
+			yield* Effect.flip(ai.removeKey(UserId.make('github:2'), first.keyId))
 			assert.deepStrictEqual(yield* ai.keys(owner), [first])
 
 			yield* save('sk-ant-second-00000002222')
-			yield* Effect.flip(ai.removeKey(owner, first.id))
+			yield* Effect.flip(ai.removeKey(owner, first.keyId))
 			const [second] = yield* ai.keys(owner)
 			if (Predicate.isUndefined(second)) return assert.fail('Expected the key saved since')
 			assert.strictEqual(second.last4, '2222')
 			yield* save('oc_sk_other_00000004444')
-			yield* ai.removeKey(owner, second.id)
+			yield* ai.removeKey(owner, second.keyId)
 			assert.deepStrictEqual(Array.map(yield* ai.keys(owner), Struct.get('last4')), ['4444'])
 
 			// Refused calls add up from the first until one is accepted, never on a key saved since; a 403 is about what was asked.
@@ -83,18 +82,18 @@ it.layer(
 			if (Predicate.isUndefined(third)) return assert.fail('Expected the third key')
 			const answers = Effect.fnUntraced(function* (id: AiKeyId, statuses: readonly number[]) {
 				for (const status of statuses) {
-					yield* ai.mark({keyId: id, owner, provider: 'anthropic'}, yield* DateTime.now, keyVerdict(status))
+					yield* ai.mark({at: yield* DateTime.now, keyId: id, owner, provider: 'anthropic', status})
 					yield* TestClock.adjust('1 hour')
 				}
 				const [key] = yield* ai.keys(owner)
 				return [key?.refusedCalls, key?.refusedSince]
 			})
-			assert.deepStrictEqual(yield* answers(second.id, [401]), [0, Option.none()])
-			assert.deepStrictEqual(yield* answers(third.id, [401, 500, 403, 401]), [
+			assert.deepStrictEqual(yield* answers(second.keyId, [401]), [0, Option.none()])
+			assert.deepStrictEqual(yield* answers(third.keyId, [401, 500, 403, 401]), [
 				2,
 				Option.some(DateTime.makeUnsafe(3_600_000))
 			])
-			assert.deepStrictEqual(yield* answers(third.id, [200]), [0, Option.none()])
+			assert.deepStrictEqual(yield* answers(third.keyId, [200]), [0, Option.none()])
 		})
 	)
 )
@@ -248,7 +247,7 @@ it.effect(
 		if (Predicate.isUndefined(key)) return assert.fail('Expected a key')
 		const revoked = yield* forwarded.call('anthropic/v1/messages', {
 			body: TO_CLAUDE,
-			uploading: forwarded.ai.removeKey(DEVELOPER.id, key.id)
+			uploading: forwarded.ai.removeKey(DEVELOPER.id, key.keyId)
 		})
 		assert.deepStrictEqual([revoked.status, revoked.sent.length], [402, 0])
 	}, Effect.scoped)

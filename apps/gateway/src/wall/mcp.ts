@@ -12,7 +12,7 @@ import {byApp, byModel} from './shared.ts'
 import {keysView, useView} from './web.ts'
 
 import {AiMetering} from '#ai-metering/server.ts'
-import {AiKeyState, providerKeys} from '#ai-proxy/contract.ts'
+import {AiProvider, KeyState, providerKeys} from '#ai-proxy/contract.ts'
 import {AiProxy} from '#ai-proxy/server.ts'
 
 const listAiKeys = Tool.make('list_ai_keys', {
@@ -21,7 +21,9 @@ const listAiKeys = Tool.make('list_ai_keys', {
 		'Use when the user asks which AI provider keys they saved in Gateway or why their AI calls are refused; lists Anthropic and OpenCode, each Not set, Untested until a call uses it, Accepted or Refused.',
 	failure: AuthError,
 	parameters: Tool.EmptyParams,
-	success: Schema.Struct({keys: Schema.Array(AiKeyState)})
+	success: Schema.Struct({
+		keys: Schema.Array(Schema.Struct({name: Schema.String, provider: AiProvider, state: KeyState}))
+	})
 })
 	.annotate(Tool.Readonly, true)
 	.annotate(Tool.Strict, true)
@@ -51,7 +53,7 @@ export const gatewayToolHandlers = gatewayTools.toLayer(
 			list_ai_keys: Effect.fnUntraced(function* () {
 				return {
 					keys: Array.map(providerKeys(yield* ai.keys((yield* CurrentUser).id)), row =>
-						AiKeyState.make(Struct.pick(row, ['name', 'provider', 'state']))
+						Struct.pick(row, ['name', 'provider', 'state'])
 					)
 				}
 			}),
@@ -64,7 +66,7 @@ export const gatewayToolHandlers = gatewayTools.toLayer(
 					apps: pipe(
 						yield* metering.hours((yield* CurrentUser).id, Duration.toHours(RANGE_DURATIONS[input.range])),
 						byApp,
-						Array.map(app => AppSpend.make({...app.use, app: app.name, models: byModel(app.calls)}))
+						Array.map(app => AppSpend.make({...app, app: app.name, models: byModel(app.calls)}))
 					),
 					range: input.range
 				}
