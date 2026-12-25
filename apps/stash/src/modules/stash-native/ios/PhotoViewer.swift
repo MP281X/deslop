@@ -41,6 +41,7 @@ struct SavePager: View {
       }
       .scrollDisabled(zoomed || asking)
       .ignoresSafeArea()
+      .frame(width: room.size.width, height: room.size.height)
       .overlay(alignment: .bottom) { if crease != nil || !SaveStand.strips(insets) { SaveBar(buttons: buttons, again: again) } }
       .overlay { if crease == nil, SaveStand.strips(insets) { SideStrip(insets: insets, buttons: buttons, again: again) } }
     }
