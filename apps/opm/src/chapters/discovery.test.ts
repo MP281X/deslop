@@ -18,7 +18,7 @@ import {
 import {HttpClient, HttpClientResponse, HttpServerResponse} from 'effect/http'
 import {TestClock} from 'effect/testing'
 
-import {ChapterIdentity, ChapterNumber, CubariSeries, keyOf} from './contract.ts'
+import {ChapterIdentity, ChapterNumber, ChapterRepair, CubariSeries, keyOf} from './contract.ts'
 import type {Series} from './contract.ts'
 import {SourceKind, makeDiscovery} from './discovery.ts'
 
@@ -72,8 +72,8 @@ function providers(replies: Readonly<Record<string, (signal: AbortSignal) => Res
 			due: readonly SourceKind[] = SourceKind.literals
 		) {
 			const discovery = yield* fresh
-			for (const report of reported) yield* discovery.report(report[0], report[1])
-			return yield* discovery.round(current, due, yield* discovery.dead)
+			for (const report of reported) yield* discovery.report(ChapterRepair.make({chapter: report[0], src: report[1]}))
+			return yield* discovery.round(current, due, yield* discovery.dead(() => Effect.succeed(true)))
 		})
 	}
 }
@@ -116,14 +116,14 @@ it.effect(
 	Effect.fnUntraced(function* () {
 		const page = 'https://example.com/ok.png'
 		const fixture = providers({[page]: () => response('ok')})
-		const saved = chapter('manga', 243)
+		const repair = ChapterRepair.make({chapter: chapter('manga', 243), src: page})
 		const discovery = yield* fixture.discovery
-		assert.isTrue(yield* discovery.report(saved, page))
-		assert.isEmpty(yield* discovery.dead)
-		assert.isFalse(yield* discovery.report(saved, page))
+		assert.isTrue(yield* discovery.report(repair))
+		assert.isEmpty(yield* discovery.dead(() => Effect.succeed(true)))
+		assert.isFalse(yield* discovery.report(repair))
 		yield* TestClock.adjust('10 minutes')
-		assert.isTrue(yield* discovery.report(saved, page))
-		assert.isEmpty(yield* discovery.dead)
+		assert.isTrue(yield* discovery.report(repair))
+		assert.isEmpty(yield* discovery.dead(() => Effect.succeed(true)))
 		assert.strictEqual(fixture.callsTo(page), 2)
 	})
 )
@@ -393,6 +393,22 @@ it('keeps scan order across markup changes and split reader payloads and rejects
 		Option.some(['https://example.com/a.png', 'https://example.com/b.png'])
 	)
 })
+
+it.effect(
+	'leaves the index alone while it is not due and the reader has the new pages',
+	Effect.fnUntraced(function* () {
+		const gone = 'https://example.com/gone.png'
+		const saved = chapter('manga', 213)
+		const fixture = providers({
+			[MANGA]: () => response(release(213)),
+			[PAGES]: () => response('<img data-page-image src="https://example.com/new.png">'),
+			[gone]: () => response('', 410)
+		})
+		const found = yield* fixture.round([saved], [[saved, gone]], [])
+		assert.deepStrictEqual(Array.map(found.revisions, keyOf), [saved])
+		assert.strictEqual(fixture.callsTo(MANGA_INDEX), 0)
+	})
+)
 
 it.effect(
 	'repairs from the reader, or from the index if the reader still lists the missing page',

@@ -80,9 +80,23 @@ export class Chapters extends Context.Service<Chapters>()('@deslop/opm/chapters/
 
 		const sync = Effect.gen(function* () {
 			const now = yield* DateTime.now
-			const rested = yield* Effect.mapError(resting(now), asStorageChaptersError)
-			const due = Array.difference(SourceKind.literals, Array.map(rested, Struct.get('kind')))
-			const dead = yield* discovery.dead
+			const rested = Array.map(yield* Effect.mapError(resting(now), asStorageChaptersError), Struct.get('kind'))
+			// The indexes only fill what the readers lack, so they are read with them, never alone.
+			const due = Array.contains(rested, 'readers') ? [] : Array.difference(SourceKind.literals, rested)
+			// Noted before a site is asked, so storage that fails asks none again. Also a site that does not answer rests, as it is asked three times.
+			yield* pipe(
+				due,
+				Effect.forEach(kind => rest(SourceRest.make({kind, until: DateTime.addDuration(now, RESTS[kind])})), {
+					concurrency: 1,
+					discard: true
+				}),
+				Effect.mapError(asStorageChaptersError)
+			)
+			// A page that a round replaced meanwhile is no news.
+			const dead = yield* Effect.mapError(
+				discovery.dead(page => Effect.map(reportedPage(page), Option.isSome)),
+				asStorageChaptersError
+			)
 			if (Array.isReadonlyArrayEmpty(due) && Array.isReadonlyArrayEmpty(dead)) return false
 			const current = yield* saved
 			const round = yield* discovery.round(current, due, dead)
@@ -115,15 +129,6 @@ export class Chapters extends Context.Service<Chapters>()('@deslop/opm/chapters/
 				}),
 				'Chapters.catalogue'
 			)
-			// Also a site that did not answer rests, as it was asked three times.
-			yield* pipe(
-				due,
-				Effect.forEach(kind => rest(SourceRest.make({kind, until: DateTime.addDuration(now, RESTS[kind])})), {
-					concurrency: 1,
-					discard: true
-				}),
-				Effect.mapError(asStorageChaptersError)
-			)
 			if (Array.isReadonlyArrayNonEmpty(round.unreadable)) {
 				yield* Effect.logWarning('No readable source for chapters', round.unreadable)
 			}
@@ -135,9 +140,7 @@ export class Chapters extends Context.Service<Chapters>()('@deslop/opm/chapters/
 
 		// A failed page names a chapter to read again, and wakes the next round now.
 		const repair = Effect.fn('Chapters.repair')(function* (request: ChapterRepair) {
-			const current = yield* Effect.mapError(reportedPage(request), asStorageChaptersError)
-			if (Option.isNone(current)) return
-			if (yield* discovery.report(current.value, request.src)) yield* Queue.offer(repairs, undefined)
+			if (yield* discovery.report(request)) yield* Queue.offer(repairs, undefined)
 		})
 		// Each minute looks whether a site is due. The pages of a broken chapter are reported one after another, and one round takes them together.
 		yield* everySoOften(
