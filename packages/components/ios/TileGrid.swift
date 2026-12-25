@@ -11,6 +11,13 @@ struct TileGrid: Equatable {
     // Where it stood, for the one that takes its place once it went.
     let at: Int
     let fraction: CGFloat
+
+    // The same place among other tiles.
+    func kept(in tiles: [TileContent]) -> Place {
+      guard !tiles.isEmpty else { return self }
+      let stands = tiles.firstIndex { $0.id == id } ?? min(at, tiles.count - 1)
+      return Place(id: tiles[stands].id, at: stands, fraction: fraction)
+    }
   }
 
   // One of the grid's cells: a tile, or the room the leading one takes.
@@ -55,8 +62,8 @@ struct TileGrid: Equatable {
     return Place(id: tiles[at].id, at: at, fraction: leading ? y / (step * CGFloat(Self.leadLines)) : y / step - CGFloat(line))
   }
 
-  func top(_ place: Place, in tiles: [TileContent]) -> CGFloat {
-    let at = tiles.firstIndex { $0.id == place.id } ?? place.at
+  func top(_ place: Place) -> CGFloat {
+    let at = place.at
     let step = tile.height + Self.gap
     if lead != nil, at < 1 + (columns - 2) * Self.leadLines { return at == 0 ? place.fraction * step * CGFloat(Self.leadLines) : (CGFloat((at - 1) / (columns - 2)) + place.fraction) * step }
     return (CGFloat((at + taken) / columns) + place.fraction) * step
@@ -68,14 +75,10 @@ struct TopTap: UIViewRepresentable {
   let leads: Bool
 
   final class Probe: UIView {
-    var leads = true { didSet { tell() } }
+    var leads = true { didSet { setNeedsLayout() } }
 
-    override func didMoveToWindow() {
-      super.didMoveToWindow()
-      tell()
-    }
-
-    private func tell() {
+    override func layoutSubviews() {
+      super.layoutSubviews()
       var around = superview
       while let view = around, !(view is UIScrollView) { around = view.superview }
       (around as? UIScrollView)?.scrollsToTop = leads
