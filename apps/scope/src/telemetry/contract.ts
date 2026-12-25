@@ -5,8 +5,8 @@ import {Model} from 'effect/schema'
 import {LocalCause} from '@deslop/runtime/shared/cause'
 import {DateTimeUtcFromFiniteMillis, DurationFromFiniteMillis} from '@deslop/runtime/shared/time'
 
-// Every range is counted in this many slots, the newest last.
-export const SLOTS = 60
+// Every range is counted in this many slots, the newest last: three to each hour of a day.
+export const SLOTS = 72
 
 export class TelemetryError extends Schema.TaggedError<TelemetryError, {readonly brand: unique symbol}>()(
 	'TelemetryError',
