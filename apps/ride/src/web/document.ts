@@ -5,11 +5,11 @@ import type {Plugin} from 'vite-plus'
 const plugins = [
 	{
 		name: 'ride-document',
-		// The clay everybody sees first, fetched alongside the script: it is larger than everything else together.
+		// The clay everybody sees first, fetched alongside the script: it is larger than everything else together. The first giant waits for it, or both come later.
 		transformIndexHtml: (_html, context) =>
 			pipe(
 				Record.keys({...context.bundle}),
-				Array.filter(name => pipe(name, String.match(/(?:rider|scenery|antlers)[^/]*\.bin$/u), Option.isSome)),
+				Array.filter(name => pipe(name, String.match(/(?:rider|scenery)[^/]*\.bin$/u), Option.isSome)),
 				Array.map(name => ({
 					attrs: {as: 'fetch', crossorigin: '', href: `/${name}`, rel: 'preload'},
 					injectTo: 'head' as const,

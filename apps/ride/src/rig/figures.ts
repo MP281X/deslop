@@ -16,9 +16,10 @@ import {HttpClient, HttpClientRequest, HttpClientResponse} from 'effect/http'
 
 import {fetchDecoded} from '@deslop/runtime/shared/fetch'
 
+import {Lists} from './far.ts'
 import {CORNERS, TRIANGLES, Unpacking} from './pack.ts'
 
-// Where a shape's corners (`v`) and triangles (`i`) begin, how many triangle corners it has (`n`, the first `skin` of them on the outside), and how large one step of its numbers is (`k`).
+// Where a shape's corners (`v`) and triangles (`i`) begin, how many triangle corners it has (`n`, the first `skin` of them on the outside), and how large one step of its numbers is (`k`). `steps`: how much of it may be off, in its own units, for each time it gets lighter; its corners say how.
 class Entry extends Schema.Class<Entry, {readonly brand: unique symbol}>('ride/Figures/Entry')({
 	bones: Schema.Array(Schema.Int).pipe(Schema.withDecodingDefaultKey(Effect.succeed([]))),
 	centres: Schema.Array(Schema.Finite).pipe(Schema.withDecodingDefaultKey(Effect.succeed([]))),
@@ -26,6 +27,7 @@ class Entry extends Schema.Class<Entry, {readonly brand: unique symbol}>('ride/F
 	k: Schema.Finite,
 	n: Schema.Int,
 	skin: Schema.Int,
+	steps: Schema.Array(Schema.Finite),
 	v: Schema.Int
 }) {}
 
@@ -38,11 +40,8 @@ export type Skin = {
 	readonly bones: readonly number[]
 	readonly centres: readonly number[]
 	readonly corners: Uint8Array<ArrayBuffer>
-	readonly count: number
 	readonly grain: number
-	readonly marks: number
-	readonly outside: number
-	readonly triangles: Uint8Array<ArrayBuffer>
+	readonly lists: Lists
 }
 
 export class Figures {
@@ -88,21 +87,15 @@ const laid = Effect.fnUntraced(function* (unpacking: Unpacking) {
 const skinOf = Effect.fnUntraced(function* (bytes: ArrayBuffer, start: number, entry: Entry) {
 	const corners = yield* laid(new Unpacking(new Uint8Array(bytes, start + entry.v, entry.i - entry.v), CORNERS))
 	const triangles = yield* laid(new Unpacking(new Uint8Array(bytes, start + entry.i, entry.n * 2), TRIANGLES))
-	return {
-		bones: entry.bones,
-		centres: entry.centres,
-		corners,
-		count: entry.n,
+	const lists = new Lists({
+		corners: new Uint16Array(corners.buffer),
 		grain: entry.k,
-		// The marks painted on a skin come last, after its loose strokes. They are fans: every triangle begins at the same corner as one beside it.
-		marks:
-			3 +
-			new Uint16Array(triangles.buffer).findLastIndex(
-				(corner, n, all) => n % 3 === 0 && (n < entry.skin || (corner !== all[n + 3] && corner !== all[n - 3]))
-			),
 		outside: entry.skin,
-		triangles
-	} satisfies Skin
+		steps: entry.steps,
+		triangles: new Uint16Array(triangles.buffer)
+	})
+	while (lists.step()) yield* Effect.yieldNow
+	return {bones: entry.bones, centres: entry.centres, corners, grain: entry.k, lists} satisfies Skin
 })
 
 const read = Effect.fnUntraced(function* (response: HttpClientResponse.HttpClientResponse) {
