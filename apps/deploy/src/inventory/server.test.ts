@@ -53,7 +53,7 @@ const Status = Data.taggedEnum<ChildProcessSpawner.ExitStatus>()
 // What systemd writes when a run of the app starts or stops, each run its own.
 function startEntry(
 	minute: number,
-	unit = APP,
+	unit = 'deslop-deploy.service',
 	invocation = `${minute}`,
 	messageId = '39f53479d3a045ac8e11786248231fbf'
 ) {
@@ -97,16 +97,14 @@ function journalReply(
 	}
 	const since = flagSeconds(args, '--since=@')
 	const until = flagSeconds(args, '--until=@')
-	const unit = pipe(args, Array.filter(String.startsWith('USER_UNIT=')), units =>
-		units.length === 1 ? Option.some(String.replace(units[0] ?? '', 'USER_UNIT=', '')) : Option.none()
-	)
+	const units = pipe(args, Array.filter(String.startsWith('USER_UNIT=')), Array.map(String.replace('USER_UNIT=', '')))
 	const matching = pipe(
 		told.starts,
 		Array.drop(before),
 		Array.filter(
 			line =>
 				withinWindow(line, since, until) &&
-				Option.match(unit, {onNone: Function.constTrue, onSome: name => String.includes(line, `"USER_UNIT":"${name}"`)})
+				(Array.isArrayEmpty(units) || Array.some(units, name => String.includes(line, `"USER_UNIT":"${name}"`)))
 		)
 	)
 	return {code: told.failed ? 1 : 0, stdout: `${Array.join(matching, '\n')}\n-- cursor: ${told.starts.length}\n`}
