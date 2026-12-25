@@ -33,7 +33,8 @@ export function OpmDirectory(h: PhoneHost, screen: OpmScreen) {
 				accent: APP_TINTS.opm[theme.scheme],
 				account: screen.accountSignOut,
 				main: chapterGrid(screen, theme),
-				notice: Option.fromUndefinedOr(screen.notice),
+				// The page already says it in full.
+				notice: Option.filter(Option.fromUndefinedOr(screen.notice), () => Option.isNone(screen.failure)),
 				retry: screen.retry,
 				sidebar: {items: seriesItems(screen), open: screen.chooseSeries, selected: screen.section}
 			})

@@ -90,13 +90,13 @@ public struct SidebarPage<Content: View>: View {
             .toolbar {
               along(pose)
               if !apart { profile(pose.window) }
-              if !apart { warning(pose) }
               // With nothing in it the bar goes and the page moves up, to jump down when the account arrives. The space stands where the account will, at the side where there is a strip, or the page would move as well.
               if !hasAccount, !apart {
                 ToolbarItem(placement: .topBarTrailing) { Color.clear.frame(width: 44, height: 44).accessibilityHidden(true) }
                   .axisBehavior(.verticalPreferred)
                   .sharedBackgroundVisibility(.hidden)
               }
+              if !apart { warning(pose) }
             }
         }
         if items.count > 1 {
@@ -110,7 +110,7 @@ public struct SidebarPage<Content: View>: View {
           } else {
             // The items alone measure from the screen's edges; the page keeps its safe area, which a stack that pushes over it would not give back.
             GeometryReader { screen in
-              let strip = pose.strip(screen, account: hasAccount)
+              let strip = pose.strip(screen, account: hasAccount || apart)
               rail(pose, open: choose)
                 .frame(width: strip.width, height: strip.height, alignment: .bottom)
                 .position(x: strip.midX, y: strip.midY)
@@ -193,7 +193,7 @@ public struct SidebarPage<Content: View>: View {
 
   // Why the page may be out of date stands among the bar's items, after the account where there is a strip and across from it along the top, so neither the page nor another item moves as it comes and goes.
   private func warning(_ pose: PagePose) -> some ToolbarContent {
-    ForEach([notice].compactMap(\.self).map { Drawn(shown: $0, ink: .odd, window: pose.window) }, id: \.self) { drawn in
+    ForEach([notice].compactMap(\.self).map { Drawn(shown: $0, ink: accent, window: pose.window) }, id: \.self) { drawn in
       ToolbarItem(placement: pose.across ? .topBarLeading : .topBarTrailing) { told(drawn.shown) }.axisBehavior(.verticalPreferred)
     }
   }
@@ -434,7 +434,7 @@ private struct SidebarRail: View {
             .background(AnyShapeStyle(Color(uiColor: .systemRed)), in: .capsule)
             .fixedSize()
             // Three signs would cover half of the symbol, so they stand over it.
-            .offset(x: many ? 8 : 7, y: many ? -9 : -5)
+            .offset(x: many ? 6 : 7, y: many ? -7 : -5)
         }
       }
   }
