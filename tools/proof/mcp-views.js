@@ -273,7 +273,7 @@ const bare = query.get('bare') === '1'
 const mode = query.get('mode') || ''
 const mobile = query.get('mobile') === '1'
 const initialWidth = Number(query.get('width'))
-const host = {theme: query.get('theme'), width: initialWidth, displayMode: 'inline'}
+const host = {theme: query.get('theme'), width: initialWidth, displayMode: 'inline', named: mode !== 'stopped-session' && mode !== 'late-name'}
 const VARIABLES = ${JSON.stringify(HOST)}
 const MAX_BYTES = ${MAX_MESSAGE_BYTES}
 const MIN_H = ${MCP_APP_MIN_HEIGHT}
@@ -299,7 +299,7 @@ const context = () => bare ? {toolInfo: {tool: {name: data.app + '__' + data.too
   timeZone: 'Europe/Rome',
   deviceCapabilities: {touch: mobile, hover: !mobile},
   safeAreaInsets: {top: 0, right: 0, bottom: 0, left: 0},
-  ...(mode === 'stopped-session' ? {} : {toolInfo: {tool: {name: data.app + '__' + data.tool}}})
+  ...(host.named ? {toolInfo: {tool: {name: data.app + '__' + data.tool}}} : {})
 })
 const draw = () => {
   document.documentElement.dataset.theme = host.theme
@@ -373,11 +373,14 @@ async function deliverFromFrame(message) {
     if (mode === 'stopped-session') {
       return post({id: message.id, error: {code: -32000, message: "The app's thread is not running. Send a message in the thread that created it to use the app again."}})
     }
+    if (mode === 'late-name' && !message.params.name.startsWith(data.app + '__')) {
+      return post({id: message.id, error: {code: -32000, message: 'This app cannot call that tool.'}})
+    }
     if (mode === 'schema-drift') {
-      return post({id: message.id, error: {code: -32602, message: 'Invalid params: missing required field'}})
+      return post({id: message.id, error: {code: -32000, message: "The app's MCP server request failed."}})
     }
     if (mode === 'server-restart' && window.callCount === 1) {
-      return post({id: message.id, error: {code: -32000, message: '503 Service Unavailable'}})
+      return post({id: message.id, error: {code: -32000, message: "The app's MCP server request failed."}})
     }
     const name = message.params.name.replace(data.app + '__', '')
     const answer = await fetch('/call', {method: 'POST', body: JSON.stringify({app: data.app, name, arguments: message.params.arguments})}).then(response => response.json())
@@ -453,7 +456,7 @@ async function settled(browser, base, timeout = 60_000) {
   const out = document.getElementById('out'), problem = document.getElementById('problem')
   if (!out || (out.getAttribute('aria-busy') !== 'false' && !problem.textContent)) return null
   await document.fonts.ready
-  return JSON.stringify({problem: problem.textContent || (out.textContent.trim() || out.querySelector('img, svg') ? '' : 'The view drew nothing.'), text: out.textContent.trim(), height: Math.ceil(document.body.getBoundingClientRect().height), fonts: [...document.fonts].filter(face => face.status === 'loaded').map(face => face.family)})
+  return JSON.stringify({fallback: Boolean(out.querySelector('.ui-mcp-fallback')), problem: problem.textContent || (out.textContent.trim() || out.querySelector('img, svg') ? '' : 'The view drew nothing.'), text: out.textContent.trim(), height: Math.ceil(document.body.getBoundingClientRect().height), fonts: [...document.fonts].filter(face => face.status === 'loaded').map(face => face.family)})
 })()`,
 					returnByValue: true
 				})
@@ -625,7 +628,9 @@ async function main() {
 				const file = join(out, `${viewName(view)}-${size}-${theme}.png`)
 				await capture(browser, file, width, closedHeight)
 				const problem =
-					state.problem || (events.length > 0 ? `Host reported relay events: ${events.join(', ')}` : undefined)
+					state.problem ||
+					(state.fallback ? 'Fell back to local view instead of server view.' : undefined) ||
+					(events.length > 0 ? `Host reported relay events: ${events.join(', ')}` : undefined)
 				report.push({
 					file,
 					fonts: [...new Set(state.fonts)],
@@ -690,23 +695,27 @@ async function proveReliability(browser, base, views, out, report) {
 		}
 		check(
 			`stopped-session:${viewName(view)}`,
-			!stopped.problem && stopped.text.length > 0 && stopped.elapsed < 2500,
-			`problem=${stopped.problem || 'none'} elapsed=${stopped.elapsed}ms text=${stopped.text.slice(0, 60)}`
+			!stopped.problem && stopped.fallback && stopped.text.length > 0 && stopped.elapsed < 2500,
+			`problem=${stopped.problem || 'none'} fallback=${stopped.fallback} elapsed=${stopped.elapsed}ms text=${stopped.text.slice(0, 60)}`
 		)
 	}
 
-	// 2. Transient server restart (503 on first call, success on retry): retries and draws full server view.
+	// 2. Transient server restart (T3's real failure message on first call, success on retry): retries and draws full server view (not fallback).
 	const restarted = await load(browser, base, sample, 'dark', WIDTHS.narrow, {mobile: true, mode: 'server-restart'})
 	const callsAfterRestart = await evaluate(browser, `window.callCount`)
 	check(
 		'server-restart-retry',
-		!restarted.problem && callsAfterRestart === 2 && restarted.text.length > 0,
-		`problem=${restarted.problem || 'none'} calls=${callsAfterRestart}`
+		!restarted.problem && !restarted.fallback && callsAfterRestart === 2 && restarted.text.length > 0,
+		`problem=${restarted.problem || 'none'} fallback=${restarted.fallback} calls=${callsAfterRestart}`
 	)
 
-	// 3. Schema drift on reopened old chat: InvalidParams from <tool>_view falls back cleanly.
+	// 3. Schema drift on reopened old chat: repeated failure from <tool>_view falls back cleanly.
 	const drifted = await load(browser, base, sample, 'dark', WIDTHS.narrow, {mobile: true, mode: 'schema-drift'})
-	check('schema-drift', !drifted.problem && drifted.text.length > 0, `problem=${drifted.problem || 'none'}`)
+	check(
+		'schema-drift',
+		!drifted.problem && drifted.fallback && drifted.text.length > 0,
+		`problem=${drifted.problem || 'none'} fallback=${drifted.fallback}`
+	)
 
 	// 4. Oversized result (>256 KiB): skips doomed tools/call past T3's MAX_MESSAGE_BYTES and draws locally.
 	const oversized = await load(browser, base, stashView, 'dark', WIDTHS.narrow, {
@@ -716,11 +725,23 @@ async function proveReliability(browser, base, views, out, report) {
 	const rejected = await evaluate(browser, `window.oversizedRejected`)
 	check(
 		'oversized-result',
-		!oversized.problem && !rejected && oversized.text.includes('Note 0'),
-		`problem=${oversized.problem || 'none'} rejected=${rejected}`
+		!oversized.problem && oversized.fallback && !rejected && oversized.text.includes('Note 0'),
+		`problem=${oversized.problem || 'none'} fallback=${oversized.fallback} rejected=${rejected}`
 	)
 
-	// 5. Tool error with JSON payload: shows one quiet line, never raw JSON or Loading….
+	// 5. Late toolInfo on a prefixed host: falls back immediately, then upgrades to full server view once the prefix arrives.
+	const lateName = await load(browser, base, sample, 'dark', WIDTHS.narrow, {mobile: true, mode: 'late-name'})
+	await sleep(300)
+	await evaluate(browser, `setHost({named: true})`)
+	await sleep(400)
+	const upgraded = await settled(browser, base, 10_000)
+	check(
+		'late-name-upgrade',
+		lateName.fallback && !upgraded.problem && !upgraded.fallback && upgraded.text.length > 0,
+		`beforeFallback=${lateName.fallback} afterFallback=${upgraded.fallback} problem=${upgraded.problem || 'none'}`
+	)
+
+	// 6. Tool error with JSON payload: shows one quiet line, never raw JSON or Loading….
 	const errored = await load(browser, base, stashView, 'dark', WIDTHS.narrow, {mobile: true, mode: 'tool-error'})
 	const errFile = join(out, 'reliability-tool-error.png')
 	await capture(browser, errFile, WIDTHS.narrow, await hostHeight(browser))
@@ -730,7 +751,7 @@ async function proveReliability(browser, base, views, out, report) {
 		`problem=${errored.problem}`
 	)
 
-	// 6. Missing/expired result (e.g. after compaction): times out to quiet line, then recovers if late result arrives.
+	// 7. Missing/expired result (e.g. after compaction): times out to neutral quiet line, then recovers to server view if late result arrives.
 	const missing = await load(browser, base, sample, 'dark', WIDTHS.narrow, {
 		mobile: true,
 		mode: 'missing-result',
@@ -738,18 +759,19 @@ async function proveReliability(browser, base, views, out, report) {
 	})
 	check(
 		'missing-result-timeout',
-		missing.problem.includes('no longer available'),
-		`problem=${missing.problem} elapsed=${missing.elapsed}ms`
+		!missing.problem && missing.text.includes('no result available'),
+		`problem=${missing.problem || 'none'} text=${missing.text} elapsed=${missing.elapsed}ms`
 	)
 	await evaluate(browser, `deliverResult()`)
+	await sleep(300)
 	const recovered = await settled(browser, base, 10_000)
 	check(
 		'late-result-recovery',
-		!recovered.problem && recovered.text.length > 0,
-		`problem=${recovered.problem || 'none'}`
+		!recovered.problem && !recovered.fallback && recovered.text.length > 0,
+		`problem=${recovered.problem || 'none'} fallback=${recovered.fallback}`
 	)
 
-	// 7. Hidden / 0-wide frame: reports no bogus height while width is 0, then reports once visible.
+	// 8. Hidden / 0-wide frame: reports no bogus height while width is 0, then reports once visible.
 	await load(browser, base, sample, 'dark', 0, {mobile: true, wait: false})
 	await sleep(600)
 	const zeroHeights = JSON.parse(await evaluate(browser, `JSON.stringify(window.heights)`))
@@ -758,11 +780,11 @@ async function proveReliability(browser, base, views, out, report) {
 	const afterVisibleHeights = JSON.parse(await evaluate(browser, `JSON.stringify(window.heights)`))
 	check(
 		'zero-width-hidden',
-		zeroHeights.length === 0 && afterVisibleHeights.length > 0 && !visible.problem,
-		`zeroHeights=${JSON.stringify(zeroHeights)} after=${JSON.stringify(afterVisibleHeights)}`
+		zeroHeights.length === 0 && afterVisibleHeights.length > 0 && !visible.problem && !visible.fallback,
+		`zeroHeights=${JSON.stringify(zeroHeights)} after=${JSON.stringify(afterVisibleHeights)} fallback=${visible.fallback}`
 	)
 
-	// 8. Fullscreen -> inline height recovery: height changes while fullscreen are re-reported on returning inline.
+	// 9. Fullscreen -> inline height recovery: height changes while fullscreen are re-reported on returning inline.
 	const fsState = await load(browser, base, sample, 'dark', WIDTHS.wide)
 	const beforeFs = await hostHeight(browser)
 	await evaluate(browser, `setHost({displayMode: 'fullscreen'})`)
@@ -777,7 +799,7 @@ async function proveReliability(browser, base, views, out, report) {
 		`openedInFs=${openedInFs} beforeFs=${beforeFs} afterFs=${afterFs}`
 	)
 
-	// 9. Fast teardown: answers ui/resource-teardown immediately instead of blocking T3 for 2000 ms.
+	// 10. Fast teardown: answers ui/resource-teardown immediately instead of blocking T3 for 2000 ms.
 	const teardown = await evaluate(browser, `teardownFrame()`)
 	check(
 		'teardown-fast',
@@ -785,17 +807,17 @@ async function proveReliability(browser, base, views, out, report) {
 		`answered=${teardown.answered} elapsed=${Math.round(teardown.elapsed)}ms`
 	)
 
-	// 10. Reload (scroll out and back in mobile list): new document proof + same stored result draws cleanly.
+	// 11. Reload (scroll out and back in mobile list): new document proof + same stored result draws full server view cleanly.
 	await evaluate(browser, `mountFrame()`)
 	const reloaded = await settled(browser, base, 10_000)
 	const reloadEvents = JSON.parse(await evaluate(browser, `JSON.stringify(window.hostEvents)`))
 	check(
 		'reload-same-result',
-		!reloaded.problem && reloaded.text.length > 0 && reloadEvents.length === 0,
-		`problem=${reloaded.problem || 'none'} events=${JSON.stringify(reloadEvents)}`
+		!reloaded.problem && !reloaded.fallback && reloaded.text.length > 0 && reloadEvents.length === 0,
+		`problem=${reloaded.problem || 'none'} fallback=${reloaded.fallback} events=${JSON.stringify(reloadEvents)}`
 	)
 
-	// 11. Declined link open on mobile confirmation dialog: shows no error banner.
+	// 12. Declined link open on mobile confirmation dialog: shows no error banner.
 	const declineMode = await load(browser, base, stashView, 'dark', WIDTHS.narrow, {mobile: true, mode: 'decline-link'})
 	await evaluate(
 		browser,

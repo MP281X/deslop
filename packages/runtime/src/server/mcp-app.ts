@@ -9,7 +9,7 @@ import type {WebHost} from '@deslop/components/web/page'
 // The page's half of the host bridge, as `app`: the scheme, tokens, type and height follow the host, and `app.call` reaches a sibling tool under whatever prefix the host lists it, such as `scope__`.
 const BRIDGE = `
 const app = (() => {
-  let next = 1, own, named, generation = 0, reported = 0, ready = false, displayMode = 'inline', gotResult = false, resultTimer
+  let next = 1, own, named, generation = 0, reported = 0, ready = false, displayMode = 'inline', gotResult = false, resultTimer, onLateName
   const pending = new Map()
   const encoder = new TextEncoder()
   // T3 Code rejects app-to-host messages over 256 KiB; skip a doomed round-trip past 240 KiB.
@@ -17,10 +17,10 @@ const app = (() => {
   // The host may name the opening tool after initialize; wait briefly so a stopped session never stalls the card.
   const naming = new Promise(resolve => { named = resolve })
   const post = message => parent.postMessage({jsonrpc: '2.0', ...message}, '*')
-  // A host that never answers fails the request after 30 s instead of leaving the page loading.
-  const request = (method, params) => new Promise((resolve, reject) => {
+  // Timeout 0 omits the deadline (used for ui/open-link, which waits on a user confirmation dialog).
+  const request = (method, params, timeoutMs = 30000) => new Promise((resolve, reject) => {
     const id = next++
-    const timer = setTimeout(() => { pending.delete(id); reject(new Error('The host did not answer ' + method + ' in time')) }, 30000)
+    const timer = timeoutMs > 0 ? setTimeout(() => { pending.delete(id); reject(new Error('The host did not answer ' + method + ' in time')) }, timeoutMs) : 0
     pending.set(id, {reject: error => { clearTimeout(timer); reject(error) }, resolve: value => { clearTimeout(timer); resolve(value) }})
     post({id, method, params})
   })
@@ -44,7 +44,7 @@ const app = (() => {
   }
   function armResultWait() {
     clearTimeout(resultTimer)
-    resultTimer = setTimeout(() => { if (!gotResult && !problemBox.textContent) failed('The saved result is no longer available.') }, 8000)
+    resultTimer = setTimeout(() => { if (!gotResult && !problemBox.textContent) noResult() }, 8000)
   }
   // The host's theme, colours, fonts and radius replace our defaults wherever given, and fall back to tokens.css wherever omitted. A change carries only what changed.
   function follow(context) {
@@ -58,11 +58,16 @@ const app = (() => {
         else root.removeProperty(token)
       }
     }
+    const wasMode = displayMode
     if (context?.displayMode) displayMode = context.displayMode
+    const hadOwn = own
     own = context?.toolInfo?.tool?.name ?? own
-    if (own) named()
-    // Leaving fullscreen or changing container width can leave the host with a stale inline height.
-    if (ready && displayMode === 'inline' && (context?.displayMode === 'inline' || context?.containerDimensions)) resize(true)
+    if (own) {
+      named()
+      if (!hadOwn && onLateName) onLateName()
+    }
+    // Leaving fullscreen can leave the host with a stale inline height because it ignores size-changed while fullscreen.
+    if (ready && wasMode !== 'inline' && displayMode === 'inline') resize(true)
   }
   function resize(force) {
     if (!ready || displayMode !== 'inline') return
@@ -125,11 +130,11 @@ const app = (() => {
       resize(true)
       if (!gotResult) armResultWait()
     })
-  const PERMANENT_ERROR = /not running|cannot call|declined|too large|invalid|method not found|tool not found|unsupported|closed|unauthorized|forbidden/i
+  const PERMANENT_ERROR = /not running|cannot call|cannot run|too large|did not answer/i
   async function invoke(name, args) {
     const params = {name, arguments: args}
     if (encoder.encode(JSON.stringify(params)).byteLength > MAX_CALL_BYTES) throw new Error('Message too large.')
-    const result = await request('tools/call', params)
+    const result = await request('tools/call', params, 10000)
     if (result?.isError) throw new Error(messageOf(textOf(result)) || name + ' failed')
     if (result?.structuredContent !== undefined) return result.structuredContent
     const text = textOf(result)
@@ -138,6 +143,7 @@ const app = (() => {
   return {
     generation: () => generation,
     messageOf,
+    onLateName: fn => { onLateName = fn },
     resize,
     started,
     textOf,
@@ -158,8 +164,8 @@ const app = (() => {
         return await invoke(target, args)
       }
     },
-    // The host opens a link the user tapped, since the sandboxed page cannot navigate.
-    open: url => request('ui/open-link', {url})
+    // The host opens a link the user tapped, since the sandboxed page cannot navigate; no timeout since the host may prompt the user.
+    open: url => request('ui/open-link', {url}, 0)
   }
 })()
 `
@@ -265,10 +271,18 @@ export const viewStyles = Effect.gen(function* () {
 
 // The page draws the tool's result as it arrives: its `<tool>_view` draws the page's own region on the server, and if the host or server cannot answer (stopped thread, restart, schema change, size limit), the stored result draws locally instead of failing.
 const INLINE_RESULT = `
+let lastData, fellBack = false
 function reset() {
+  lastData = undefined
+  fellBack = false
   out.replaceChildren()
   problemBox.textContent = ''
   out.setAttribute('aria-busy', 'true')
+  app.resize(false)
+}
+function noResult() {
+  out.replaceChildren(el('p', 'ui-mcp-empty', document.title + ': no result available'))
+  out.setAttribute('aria-busy', 'false')
   app.resize(false)
 }
 function el(tag, name, text) {
@@ -278,23 +292,18 @@ function el(tag, name, text) {
   return node
 }
 function itemTone(item) {
-  if (item.health === 'broken' || (item.status === 'failed' && !item.retryAt) || item.failure || item.state === 'Refused' || item.state === 'failed' || item.state === 'dead') return 'error'
-  if (item.health === 'odd' || (item.status === 'failed' && item.retryAt) || item.late || (typeof item.platform === 'string' && item.platform.includes('→'))) return 'warning'
-}
-function costText(item) {
-  const prefix = item.costUncertain ? '~' : ''
-  return prefix + (item.costUsd > 0 && item.costUsd < 0.01 ? '<1¢' : '$' + Number(item.costUsd).toFixed(2))
+  if (item.health === 'broken' || (item.status === 'failed' && !item.retryAt) || item.failure || item.state === 'Refused' || item.state === 'failed' || item.state === 'dead' || (Array.isArray(item.changes) && item.changes.some(c => /cancel|divert|miss/i.test(c)))) return 'error'
+  if (item.health === 'odd' || (item.status === 'failed' && item.retryAt) || (typeof item.late === 'string' && /late/i.test(item.late)) || (typeof item.platform === 'string' && item.platform.includes('→'))) return 'warning'
 }
 function itemEnd(item, root) {
   if (item.figure !== undefined) return [item.figure, item.words].filter(Boolean).join(' ')
-  if (typeof item.costUsd === 'number') return costText(item)
+  if (typeof item.costUsd === 'number') return (item.costUncertain ? '~' : '') + (item.costUsd > 0 && item.costUsd < 0.01 ? '<1¢' : '$' + Number(item.costUsd).toFixed(2))
   if (typeof item.platform === 'string') return item.platform
   if (typeof item.mib === 'number') return root.sort === 'cpu' && item.cpu != null ? item.cpu + '%' : item.mib + ' MiB'
   if (typeof item.state === 'string') return item.state
   if (typeof item.status === 'string' && item.status !== 'ready') return item.status
   if (typeof item.running === 'boolean') return item.running ? 'running' : ''
   if (typeof item.port === 'number') return ':' + item.port
-  if (typeof item.ms === 'number') return Math.round(item.ms) + ' ms'
   return ''
 }
 function itemSub(item) {
@@ -303,67 +312,71 @@ function itemSub(item) {
   if (item.reason) return [item.reason, item.saved].filter(Boolean).join(' · ')
   if (item.departs) return [item.date, item.departs, item.late, ...(Array.isArray(item.changes) ? item.changes : [])].filter(Boolean).join(' · ')
   if (typeof item.tokens === 'number') return (item.tokensUncertain ? '~' : '') + item.tokens.toLocaleString() + ' tokens'
-  return item.saved ?? item.route ?? item.operation ?? ''
+  return item.saved ?? ''
 }
 function fallback(data) {
   if (!data || typeof data !== 'object') return null
-  let list
-  if (Array.isArray(data.apps)) {
-    list = [...data.apps, ...(Array.isArray(data.jobs) ? data.jobs : []), ...(Array.isArray(data.exposures) ? data.exposures : [])]
-  } else {
-    const key = Object.keys(data).find(k => Array.isArray(data[k]))
-    if (key) list = data[key]
-  }
+  const list = Array.isArray(data.apps)
+    ? [...data.apps, ...(Array.isArray(data.jobs) ? data.jobs : []), ...(Array.isArray(data.exposures) ? data.exposures : [])]
+    : data[Object.keys(data).find(k => Array.isArray(data[k]))]
+  if (!Array.isArray(list)) return null
   const wrap = el('div', 'ui-mcp-fallback')
-  if (Array.isArray(list)) {
-    if (list.length === 0) {
-      wrap.append(el('p', 'ui-mcp-empty', document.title + ': nothing to show'))
-      return wrap
-    }
-    const rank = item => { const t = itemTone(item); return t === 'error' ? 0 : t === 'warning' ? 1 : 2 }
-    const ordered = list.filter(x => x && typeof x === 'object').sort((a, b) => rank(a) - rank(b))
-    if (ordered.length === 0) return null
-    const ul = el('ul', 'ui-rows')
-    for (const item of ordered) {
-      const label = item.title ?? item.name ?? item.route ?? item.app ?? item.id ?? Object.values(item).find(v => typeof v === 'string' || typeof v === 'number') ?? ''
-      const sub = itemSub(item)
-      const end = itemEnd(item, data)
-      if (!label && !sub && !end) continue
-      const li = el('li', 'ui-row')
-      const name = el('span', 'ui-row-name')
-      const titleEl = typeof item.url === 'string' && /^https?:\\/\\//i.test(item.url)
-        ? Object.assign(el('a', '', label), {href: item.url})
-        : el('span', '', label)
-      const tone = itemTone(item)
-      name.append(titleEl)
-      if (sub) {
-        const subEl = el('span', '', sub)
-        if (tone && !end) subEl.setAttribute('data-tone', tone)
-        name.append(subEl)
-      }
-      li.append(name)
-      if (end) {
-        const endEl = el('span', 'ui-row-end', end)
-        if (tone) endEl.setAttribute('data-tone', tone)
-        li.append(endEl)
-      }
-      ul.append(li)
-    }
-    if (ul.childElementCount === 0) return null
-    wrap.append(ul)
+  if (list.length === 0) {
+    wrap.append(el('p', 'ui-mcp-empty', document.title + ': nothing to show'))
     return wrap
   }
-  const pairs = Object.entries(data).filter(([, v]) => typeof v === 'string' || typeof v === 'number' || typeof v === 'boolean')
-  if (pairs.length === 0) return null
   const ul = el('ul', 'ui-rows')
-  for (const [k, v] of pairs) {
+  for (const item of list) {
+    if (!item || typeof item !== 'object') continue
+    const label = item.title ?? item.name ?? item.route ?? item.app ?? item.id ?? Object.values(item).find(v => typeof v === 'string' || typeof v === 'number') ?? ''
+    const sub = itemSub(item)
+    const end = itemEnd(item, data)
+    if (!label && !sub && !end) continue
     const li = el('li', 'ui-row')
-    li.append(el('span', 'ui-row-name', k), el('span', 'ui-row-end', v))
+    const name = el('span', 'ui-row-name')
+    const titleEl = typeof item.url === 'string' && /^https?:\\/\\//i.test(item.url)
+      ? Object.assign(el('a', '', label), {href: item.url})
+      : el('span', '', label)
+    const tone = itemTone(item)
+    name.append(titleEl)
+    if (sub) {
+      const subEl = el('span', '', sub)
+      if (tone && !end) subEl.setAttribute('data-tone', tone)
+      name.append(subEl)
+    }
+    li.append(name)
+    if (end) {
+      const endEl = el('span', 'ui-row-end', end)
+      if (tone) endEl.setAttribute('data-tone', tone)
+      li.append(endEl)
+    }
     ul.append(li)
   }
+  if (ul.childElementCount === 0) return null
   wrap.append(ul)
   return wrap
 }
+async function drawView(data, at) {
+  try {
+    const html = await render(data)
+    if (app.generation() !== at) return
+    if (typeof html !== 'string' || !html.trim()) throw new Error('Empty view')
+    fellBack = false
+    out.innerHTML = html
+  } catch (error) {
+    if (app.generation() !== at) return
+    const local = fallback(data)
+    if (!local) {
+      return failed(error instanceof SyntaxError || error instanceof TypeError || !error?.message ? 'The tool returned an incomplete result.' : app.messageOf(error.message))
+    }
+    fellBack = true
+    out.replaceChildren(local)
+  }
+  out.setAttribute('aria-busy', 'false')
+  app.resize(false)
+}
+// If the host names a prefixed tool after we already fell back, upgrade to the server view.
+app.onLateName(() => { if (fellBack && lastData !== undefined) void drawView(lastData, app.generation()) })
 async function receive(result) {
   const at = app.generation()
   reset()
@@ -375,21 +388,8 @@ async function receive(result) {
     return failed('The tool returned an incomplete result.')
   }
   if (!data || typeof data !== 'object') return failed('The tool returned an incomplete result.')
-  try {
-    const html = await render(data)
-    if (app.generation() !== at) return
-    if (typeof html !== 'string' || !html.trim()) throw new Error('Empty view')
-    out.innerHTML = html
-  } catch (error) {
-    if (app.generation() !== at) return
-    const local = fallback(data)
-    if (!local) {
-      return failed(error instanceof SyntaxError || error instanceof TypeError || !error?.message ? 'The tool returned an incomplete result.' : app.messageOf(error.message))
-    }
-    out.replaceChildren(local)
-  }
-  out.setAttribute('aria-busy', 'false')
-  app.resize(false)
+  lastData = data
+  await drawView(data, at)
 }
 out.addEventListener('click', event => {
   const link = event.target.closest('a[href]')
