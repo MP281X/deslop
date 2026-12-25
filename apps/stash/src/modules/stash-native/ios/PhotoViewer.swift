@@ -43,7 +43,8 @@ struct SavePager: View {
       }
       .scrollDisabled(zoomed || asking)
       .ignoresSafeArea()
-      .frame(width: room.size.width, height: room.size.height)
+      // From the corner: centred, a page with more room kept free below it than above would hang half of that too high.
+      .frame(width: room.size.width, height: room.size.height, alignment: .topLeading)
       .overlay(alignment: .bottom) { if crease != nil || insets.strip == nil { SaveBar(buttons: buttons, again: again) } }
       .overlay { if crease == nil, insets.strip != nil { SideStrip(insets: insets, buttons: buttons, again: again) } }
     }
@@ -51,6 +52,8 @@ struct SavePager: View {
     .preferredColorScheme(.dark)
     // Pinched in, a drag pans the picture; whole, it is the system's own way back.
     .interactiveDismissDisabled(zoomed)
+    .closes(onFlick: !zoomed, close)
+    .onChange(of: shown) { zoomed = false }
     .navigationTransition(.zoom(sourceID: shown, in: zoom))
     .accessibilityAction(.escape, close)
     .accessibilityActions {
@@ -67,7 +70,6 @@ struct SavePager: View {
   }
 
   private func show(_ id: String) {
-    zoomed = false
     turn(id)
     AccessibilityNotification.PageScrolled(saves[id]?.title ?? "").post()
   }
@@ -265,6 +267,8 @@ struct PhotoViewer: View {
   // Where the hinge divides the page, which one beside the screen could not tell.
   let crease: Crease?
   @Binding var zoomed: Bool
+  // What a fold keeps of the zoom, also where the hinge makes the picture's view anew.
+  @State private var look = Look()
   // Width over height of the picture it opens on, which its place on the page keeps, so that no other picture moves the page.
   @State private var shape: CGFloat?
   // The key of the picture shown. Only a swipe that settles or a tap on a small one changes it; when the phone folds or turns, or
@@ -305,14 +309,16 @@ struct PhotoViewer: View {
   var body: some View {
     HingeStage(at: crease) {
       GeometryReader { room in
-        if pictures.isEmpty { Color.clear } else { strip(SaveStand(table: room.size, pictured: true), tabletop: true) }
+        if !pictures.isEmpty {
+          strip(SaveStand(table: room.size, shape: shape ?? 1), above: room.frame(in: .global).maxY)
+            .frame(width: room.size.width, height: room.size.height)
+        }
       }
-      .onAppear { zoomed = false }
     } rest: {
       GeometryReader { room in
         ScrollView {
           VStack(alignment: .leading, spacing: SaveStand.margin) {
-            facts(SaveStand(table: room.size, pictured: false))
+            facts(SaveStand(table: room.size, shape: nil))
             lessons
           }
           .padding(SaveStand.margin)
@@ -326,13 +332,14 @@ struct PhotoViewer: View {
         .safeAreaInset(edge: .bottom, spacing: 0) { foot }
       }
     } regular: {
-      regularBody.onAppear { zoomed = false }
+      regularBody
     }
     .animation(Motion.swap, value: zoomed)
     // Read again while it is open, a save has its pictures under new keys: the one in the same place shows.
     .onChange(of: pictures) { before, now in
-      if !now.contains(shown), !now.isEmpty {
-        zoomed = false
+      guard !now.contains(shown) else { return }
+      zoomed = false
+      if !now.isEmpty {
         shown = now[min(before.firstIndex(of: shown) ?? save.opens, now.count - 1)]
         if before.isEmpty { shape = Self.shape(shown) }
       }
@@ -383,24 +390,23 @@ struct PhotoViewer: View {
     Button {} label: { SavePager.round("xmark") }.buttonStyle(.glass).buttonBorderShape(.circle).padding(.vertical, 8).hidden()
   }
 
-  private func strip(_ stand: SaveStand, tabletop: Bool = false) -> some View {
+  private func strip(_ stand: SaveStand, above hinge: CGFloat? = nil) -> some View {
     Pages(ids: pictures, shown: shown, size: stand.picture, ready: isShown ? 1 : 0, within: true, turn: show) { picture in
       ZoomablePicture(
-        picture: picture, name: save.title, tabletop: tabletop,
+        picture: picture, name: save.title, hinge: hinge, look: look,
         zoomed: Binding(get: { picture == shown && zoomed }, set: { if picture == shown { zoomed = $0 } })
       )
       // Zoomed, a picture reaches over the whole page, where those beside it would show.
       .opacity(zoomed && picture != shown ? 0 : 1)
     }
+    .frame(width: stand.picture.width, height: stand.picture.height)
     .scrollClipDisabled()
     // A zoomed picture pans under the finger; the strip waits until it is whole again.
     .scrollDisabled(zoomed)
-    // A page of another size fits its picture whole again.
-    .onChange(of: stand.picture) { zoomed = false }
-    .clipShape(PictureEdge(rounds: stand.kind != .under, open: zoomed))
+    .clipShape(PictureEdge(open: zoomed))
     // Beside facts longer than itself it stays in sight as they pass.
-    .visualEffect { [slack = max((stand.kind == .across ? high.facts : high.page) - stand.picture.height, 0), kind = stand.kind] picture, here in
-      picture.offset(y: kind == .under ? 0 : min(max(-here.frame(in: .scrollView(axis: .vertical)).minY, 0), slack))
+    .visualEffect { [slack = max((stand.kind == .across ? high.facts : high.page - SaveStand.margin) - stand.picture.height, 0), kind = stand.kind] picture, here in
+      picture.offset(y: kind == .under ? 0 : min(max(SaveStand.margin - here.frame(in: .scrollView(axis: .vertical)).minY, 0), slack))
     }
     .zIndex(1)
   }
@@ -526,27 +532,31 @@ private struct SaveStand: Equatable {
     let sideways = room.width > room.height
     guard !large, sideways || (room.width > 560 && shape < 1.2) else {
       kind = .under
-      picture = CGSize(width: room.width, height: min(room.width / shape, room.height * 0.62).rounded())
+      picture = Self.whole(shape, in: CGSize(width: inner, height: room.height * 0.55))
       column = inner
       return
     }
     kind = sideways ? .beside : .across
-    let height = min(inner * 0.53 / shape, sideways ? room.height - Self.margin : room.height * 0.72)
-    // In whole points, as the strip is laid out, whose turns are counted in pages of this width.
-    picture = CGSize(width: (height * shape).rounded(), height: height.rounded())
+    picture = Self.whole(shape, in: CGSize(width: inner * 0.53, height: sideways ? room.height - Self.margin : room.height * 0.72))
     column = inner - picture.width - Self.margin
   }
 
   // Half open on a table: the picture takes the half above the hinge, the facts the one below.
-  init(table half: CGSize, pictured: Bool) {
-    kind = pictured ? .under : .beside
+  init(table half: CGSize, shape: CGFloat?) {
+    kind = shape == nil ? .beside : .under
     strip = false
-    picture = pictured ? CGSize(width: half.width.rounded(), height: half.height.rounded()) : .zero
     column = half.width - 2 * Self.margin
+    picture = shape.map { Self.whole($0, in: CGSize(width: half.width - 2 * Self.margin, height: half.height - 2 * Self.margin)) } ?? .zero
+  }
+
+  // As large as fits, in whole points, as the strip is laid out, whose turns are counted in pages of this width.
+  private static func whole(_ shape: CGFloat, in room: CGSize) -> CGSize {
+    let height = min(room.width / shape, room.height)
+    return CGSize(width: (height * shape).rounded(), height: height.rounded())
   }
 
   // Where the facts start.
-  var start: CGFloat { kind == .under ? picture.height : 0 }
+  var start: CGFloat { kind == .under && picture != .zero ? picture.height + Self.margin : 0 }
 }
 
 // The picture, the facts and the rules, in this order.
@@ -556,9 +566,10 @@ private struct SaveLayout: Layout {
   private func frames(_ width: CGFloat, _ parts: Subviews) -> [CGRect] {
     let gap = SaveStand.margin
     func height(_ part: Int, _ width: CGFloat) -> CGFloat { parts[part].sizeThatFits(ProposedViewSize(width: width, height: nil)).height }
-    let picture = CGRect(origin: CGPoint(x: stand.kind == .under ? 0 : gap, y: stand.kind == .under ? 0 : gap), size: stand.picture)
-    let x = stand.kind == .under ? (width - stand.column) / 2 : picture.maxX + gap
-    let y = stand.kind == .under ? picture.maxY + gap : gap
+    let under = stand.kind == .under
+    let picture = CGRect(origin: CGPoint(x: under ? (width - stand.picture.width) / 2 : gap, y: gap), size: stand.picture)
+    let x = under ? (width - stand.column) / 2 : picture.maxX + gap
+    let y = under && stand.picture != .zero ? picture.maxY + gap : gap
     let facts = CGRect(x: x, y: y, width: stand.column, height: height(1, stand.column))
     let across = stand.kind == .across
     let rules = across ? width - 2 * gap : stand.column
@@ -609,11 +620,10 @@ private struct SideStrip<Buttons: View, Again: View>: View {
 
 // A picture's own corners, or none while it is zoomed over the whole page.
 private struct PictureEdge: Shape {
-  let rounds: Bool
   let open: Bool
 
   func path(in rect: CGRect) -> Path {
-    open ? Path(rect.insetBy(dx: -4000, dy: -4000)) : rounds ? RoundedRectangle.picture.path(in: rect) : Path(rect)
+    open ? Path(rect.insetBy(dx: -4000, dy: -4000)) : RoundedRectangle.picture.path(in: rect)
   }
 }
 
@@ -661,27 +671,37 @@ private struct SmallPicture<Rest: View>: View {
 private struct ZoomablePicture: View {
   let picture: String
   let name: String
-  let tabletop: Bool
+  // How far down the screen the hinge is, on a half-open table.
+  let hinge: CGFloat?
+  let look: Look
   @Binding var zoomed: Bool
   @State private var missing = false
 
   var body: some View {
-    ZoomScroll(picture: picture, name: name, tabletop: tabletop, zoomed: $zoomed, missing: $missing)
+    ZoomScroll(picture: picture, name: name, hinge: hinge, look: look, zoomed: $zoomed, missing: $missing)
       .overlay {
         if missing { Text("Picture unavailable").foregroundStyle(.white.opacity(0.7)).accessibilityHidden(true) }
       }
   }
 }
 
+// How far the picture shown is zoomed, and the point of it, in shares of its page, in the middle of the screen.
+@MainActor
+private final class Look {
+  var scale: CGFloat = 1
+  var middle = CGPoint(x: 0.5, y: 0.5)
+}
+
 private struct ZoomScroll: UIViewRepresentable {
   let picture: String
   let name: String
-  let tabletop: Bool
+  let hinge: CGFloat?
+  let look: Look
   @Binding var zoomed: Bool
   @Binding var missing: Bool
 
   func makeCoordinator() -> Coordinator {
-    Coordinator(zoomed: $zoomed, missing: $missing)
+    Coordinator(look: look, zoomed: $zoomed, missing: $missing)
   }
 
   func makeUIView(context: Context) -> PictureScroll {
@@ -706,6 +726,7 @@ private struct ZoomScroll: UIViewRepresentable {
     context.coordinator.image = image
     let doubleTap = UITapGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.toggle(_:)))
     doubleTap.numberOfTapsRequired = 2
+    doubleTap.delegate = scroll
     scroll.addGestureRecognizer(doubleTap)
     scroll.touches = [scroll.panGestureRecognizer, scroll.pinchGestureRecognizer, doubleTap].compactMap(\.self)
     return scroll
@@ -715,7 +736,7 @@ private struct ZoomScroll: UIViewRepresentable {
     let coordinator = context.coordinator
     coordinator.zoomed = $zoomed
     coordinator.missing = $missing
-    coordinator.tabletop = tabletop
+    scroll.hinge = hinge
     coordinator.image?.accessibilityLabel = missing ? "\(name), picture unavailable" : name
     coordinator.show(picture, in: scroll)
     // A page turned away from is shown whole again.
@@ -728,21 +749,24 @@ private struct ZoomScroll: UIViewRepresentable {
   final class Coordinator: NSObject, UIScrollViewDelegate {
     var zoomed: Binding<Bool>
     var missing: Binding<Bool>
-    var tabletop = false
+    private let look: Look
     weak var image: UIImageView?
     private var picture: String?
     private var fitted = CGSize.zero
+    // Whether the page puts the picture back to where it was looked at, which is no new place.
+    private var placing = false
     private var task: Task<Void, Never>?
 
-    init(zoomed: Binding<Bool>, missing: Binding<Bool>) {
+    init(look: Look, zoomed: Binding<Bool>, missing: Binding<Bool>) {
+      self.look = look
       self.zoomed = zoomed
       self.missing = missing
     }
 
     deinit { task?.cancel() }
 
-    func show(_ picture: String, in scroll: UIScrollView) {
-      layout(scroll)
+    func show(_ picture: String, in scroll: PictureScroll) {
+      defer { layout(scroll) }
       guard picture != self.picture else { return }
       self.picture = picture
       task?.cancel()
@@ -765,28 +789,78 @@ private struct ZoomScroll: UIViewRepresentable {
     }
 
     // The picture fills the page, fitted; zoomed, it stays centred while smaller than the page.
-    func layout(_ scroll: UIScrollView) {
+    func layout(_ scroll: PictureScroll) {
       guard let image, scroll.bounds.size != .zero else { return }
-      if scroll.bounds.size != fitted, scroll.zoomScale > 1 { scroll.setZoomScale(1, animated: false) }
-      if scroll.zoomScale == 1, scroll.bounds.size != fitted || image.frame.size != scroll.bounds.size {
+      if scroll.bounds.size != fitted {
+        fitted = .zero
+        scroll.zoomScale = 1
         fitted = scroll.bounds.size
-        image.frame = CGRect(origin: .zero, size: scroll.bounds.size)
-        scroll.contentSize = scroll.bounds.size
+        image.frame = CGRect(origin: .zero, size: fitted)
+        scroll.contentSize = fitted
+        if zoomed.wrappedValue {
+          placing = true
+          look(again: scroll)
+          // The page around it takes its place on the screen only after.
+          DispatchQueue.main.async { [weak self, weak scroll] in
+            guard let self, let scroll else { return }
+            if self.zoomed.wrappedValue { self.look(again: scroll) }
+            self.placing = false
+            // Turned as it only began to grow, it stays whole.
+            if self.look.scale == 1 { self.zoomed.wrappedValue = false }
+          }
+        }
       }
       center(scroll)
+      image.layer.mask = zoomed.wrappedValue ? nil : corners(image)
+    }
+
+    // One of another shape than the page keeps is smaller than its view, and has its corners where it ends itself.
+    private func corners(_ view: UIImageView) -> CALayer? {
+      guard let size = view.image?.size, size.width > 0, size.height > 0 else { return nil }
+      let scale = min(view.bounds.width / size.width, view.bounds.height / size.height)
+      let whole = view.bounds.insetBy(dx: (view.bounds.width - size.width * scale) / 2, dy: (view.bounds.height - size.height * scale) / 2)
+      let mask = CAShapeLayer()
+      mask.path = RoundedRectangle.picture.path(in: whole).cgPath
+      return mask
+    }
+
+    // On a page of another size it shows as large as it was, about the same point.
+    private func look(again scroll: PictureScroll) {
+      guard let image else { return }
+      scroll.zoomScale = look.scale
+      scroll.reach(true)
+      center(scroll)
+      let (now, room) = (middle(of: scroll), scroll.contentInset)
+      func stand(_ at: CGFloat, _ low: CGFloat, _ high: CGFloat) -> CGFloat { max(min(at, high), low) }
+      scroll.contentOffset = CGPoint(
+        x: stand(scroll.contentOffset.x + look.middle.x * image.frame.width - now.x, -room.left, image.frame.width + room.right - scroll.bounds.width),
+        y: stand(scroll.contentOffset.y + look.middle.y * image.frame.height - now.y, -room.top, image.frame.height + room.bottom - scroll.bounds.height))
+    }
+
+    // What shows the zoomed picture: the screen, or the half above the hinge.
+    private func screen(_ scroll: UIScrollView) -> CGSize? {
+      scroll.window.map { CGSize(width: $0.bounds.width, height: (scroll as? PictureScroll)?.hinge ?? $0.bounds.height) }
+    }
+
+    // Where on the zoomed picture the middle of that is.
+    private func middle(of scroll: UIScrollView) -> CGPoint {
+      screen(scroll).map { scroll.convert(CGPoint(x: $0.width / 2, y: $0.height / 2), from: nil) } ?? .zero
+    }
+
+    private func keep(_ scroll: UIScrollView) {
+      guard let image, !placing, scroll.window != nil, scroll.bounds.size == fitted, scroll.zoomScale > 1 else { return }
+      let middle = middle(of: scroll)
+      look.scale = scroll.zoomScale
+      look.middle = CGPoint(x: middle.x / image.frame.width, y: middle.y / image.frame.height)
+    }
+
+    func scrollViewDidScroll(_ scroll: UIScrollView) {
+      if scroll.isTracking || scroll.isDecelerating { keep(scroll) }
     }
 
     // As it grows, a picture moves from its place on the page to the middle of the screen, and pans no further than the screen's edges.
-    // On a half-open table it stays centred in its own upper half so it never drifts into the crease or steals touches from the facts below.
     private func center(_ scroll: UIScrollView) {
-      guard let image else { return }
-      if tabletop {
-        let spareX = max(scroll.bounds.width - image.frame.width, 0) / 2
-        let spareY = max(scroll.bounds.height - image.frame.height, 0) / 2
-        scroll.contentInset = UIEdgeInsets(top: spareY, left: spareX, bottom: spareY, right: spareX)
-        return
-      }
-      guard let screen = scroll.window?.bounds else { return }
+      guard let image, let screen = screen(scroll) else { return }
       let place = scroll.convert(scroll.bounds, to: nil)
       // What the edges of one side give way: all of it once the picture fills the screen or is twice its size.
       func edges(_ grown: CGFloat, _ from: ClosedRange<CGFloat>, _ to: CGFloat) -> (CGFloat, CGFloat) {
@@ -810,13 +884,19 @@ private struct ZoomScroll: UIViewRepresentable {
 
     func scrollViewDidEndZooming(_ scroll: UIScrollView, with view: UIView?, atScale scale: CGFloat) {
       // Whole again only once it has come to rest, so that it shrinks back uncut under the same fingers.
-      if scale <= 1.01 { zoomed.wrappedValue = false }
-      (scroll as? PictureScroll)?.reach(!tabletop && scale > 1.01)
+      if scale <= 1.01 { (look.scale, zoomed.wrappedValue) = (1, false) }
+      (scroll as? PictureScroll)?.reach(scale > 1.01)
+      // Once it is back within its edges.
+      DispatchQueue.main.async { [weak self, weak scroll] in
+        if let scroll { self?.keep(scroll) }
+      }
     }
 
     // A double tap zooms to where it landed, or back to the whole picture.
     @objc func toggle(_ gesture: UITapGestureRecognizer) {
       guard let image, let scroll = image.superview as? UIScrollView else { return }
+      // Without an animation iOS never says that it ended.
+      defer { if Motion.still { scrollViewDidEndZooming(scroll, with: image, atScale: scroll.zoomScale) } }
       if scroll.zoomScale > 1 {
         scroll.setZoomScale(1, animated: !Motion.still)
         return
@@ -830,9 +910,15 @@ private struct ZoomScroll: UIViewRepresentable {
 }
 
 // A picture's scroll view, which says when it is laid out, so that the picture fits a page that only now has its size.
-private final class PictureScroll: UIScrollView {
-  var laidOut: ((UIScrollView) -> Void)?
+private final class PictureScroll: UIScrollView, UIGestureRecognizerDelegate {
+  // How far down the screen the hinge is, on a half-open table; what is below it keeps its own touches.
+  var hinge: CGFloat?
+  var laidOut: ((PictureScroll) -> Void)?
   var touches: [UIGestureRecognizer] = []
+
+  override func gestureRecognizerShouldBegin(_ gesture: UIGestureRecognizer) -> Bool {
+    gesture.location(in: nil).y < hinge ?? .infinity && super.gestureRecognizerShouldBegin(gesture)
+  }
 
   // Zoomed over the whole screen, it is touched anywhere on it.
   func reach(_ whole: Bool) {
