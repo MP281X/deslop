@@ -30,12 +30,12 @@ it('reads a page as Markdown with its links, without its menus and scripts, and 
 
 it('names an address whole, its parentheses too, and a late picture by its own', () => {
 	const extraction = pageText(
-		'<main><a href="/wiki/Rust_(language)">Rust</a><img src="data:image/gif;base64,R0" data-src="/diagram_(1).png"></main>',
+		'<main><a href="/wiki/Rust_(language)">Rust</a><img src="/blank.gif" data-src="/diagram_(1).png"></main>',
 		new URL('https://example.com/soup')
 	)
 	assert.strictEqual(
 		extraction.text,
-		'[Rust](https://example.com/wiki/Rust_%28language%29)\n\n![](https://example.com/diagram_%281%29.png)'
+		'[Rust](https://example.com/wiki/Rust_(language))\n\n![](https://example.com/diagram_(1).png)'
 	)
 })
 

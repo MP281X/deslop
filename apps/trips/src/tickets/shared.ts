@@ -1,4 +1,4 @@
-import {Array, Option, Schema, String, Struct, pipe} from 'effect'
+import {Array, Option, Order, Schema, String, Struct, pipe} from 'effect'
 
 import type {Ride} from '#rides/contract.ts'
 import {isBooked} from '#rides/shared.ts'
@@ -35,6 +35,8 @@ function legCodes(ticket: ScannedTicket, ride: Ride) {
 	function only(code: TicketCode, leg: Ride) {
 		return names(code, leg) && !Array.some(ticket.served, other => other.id !== leg.id && names(code, other))
 	}
+	// One left alone on its ticket shows every code, those of its own pages first: a page without a number can be its second passenger's, or a deleted train's.
+	if (ticket.served.length === 1) return Array.sortWith(ticket.codes, code => !only(code, ride), Order.Boolean)
 	const own = Array.filter(ticket.codes, code => only(code, ride))
 	return Array.isReadonlyArrayNonEmpty(own)
 		? own

@@ -5,8 +5,9 @@ import {clock} from '#media/media-text.ts'
 import type {Extraction} from '#notes/contract.ts'
 import {canonical, sourceOf} from '#notes/shared.ts'
 
-const IMAGE = /!\[(?<alt>[^\]]*)\]\((?<target>[^)\s]+)\)/gu
-const LINK = /(?<!!)\[(?<text>[^\]]*)\]\((?<url>https?:\/\/[^)\s]+)\)/gu
+// An address can hold parentheses of its own, in pairs.
+const IMAGE = /!\[(?<alt>[^\]]*)\]\((?<target>(?:\([^()\s]*\)|[^)\s])+)\)/gu
+const LINK = /(?<!!)\[(?<text>[^\]]*)\]\((?<url>https?:\/\/(?:\([^()\s]*\)|[^)\s])+)\)/gu
 const ESCAPE = /%[\dA-F]{2}/giu
 // The start of a picture at the end of a text, wherever it was cut. Its words end at the next `![`, so a stray one hides no picture and costs no time.
 const HALF_PICTURE = /!(?:\[(?:(?!!\[)[^\]])*(?:\](?:\([^)]*)?)?)?$/u
@@ -20,11 +21,6 @@ export const PictureSource = Schema.TaggedUnion({
 	Made: {bytes: Schema.Uint8Array, type: Schema.Literal('image/jpeg')},
 	Web: {url: Schema.String}
 })
-
-// An address as Markdown names it, its own parentheses escaped so it reads whole.
-export function addressed(url: string) {
-	return pipe(url, String.replaceAll('(', '%28'), String.replaceAll(')', '%29'))
-}
 
 // A link the Markdown names, with the words it is named by.
 export class Linked extends Schema.Class<Linked, {readonly brand: unique symbol}>('stash/Linked')({
@@ -192,7 +188,7 @@ export function section(draft: Draft, found: Found, options: {top: boolean}) {
 				pipe(
 					found.extraction.image,
 					Option.filter(() => Option.isNone(String.match(found.extraction.text, /!\[[^\]]*\]\(https?:\/\//u))),
-					Option.match({onNone: Function.constant(''), onSome: image => `![Cover](${addressed(image)})`})
+					Option.match({onNone: Function.constant(''), onSome: image => `![Cover](${image})`})
 				),
 				found.extraction.text
 			],

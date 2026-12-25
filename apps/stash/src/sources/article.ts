@@ -3,7 +3,6 @@ import {Array, DateTime, Function, Match, Number, Option, String, pipe} from 'ef
 import {defaultTreeAdapter} from 'parse5'
 import type {DefaultTreeAdapterTypes} from 'parse5'
 
-import {addressed} from './document.ts'
 import {ancestors, attribute, childrenOf, elements, isElement, isText, parsePage, textOf} from './html.ts'
 
 import {Extraction} from '#notes/contract.ts'
@@ -79,8 +78,8 @@ function markdown(node: DefaultTreeAdapterTypes.Node, base: URL): string {
 				Match.when('img', () => {
 					const alt = Option.getOrElse(attribute(node, 'alt'), Function.constant(''))
 					return pipe(
-						// A picture that loads late has a stand-in for its address until then.
-						['src', 'data-src'],
+						// A picture that loads late has a stand-in for its address.
+						['data-src', 'src'],
 						Array.findFirst(name => webAddress(attribute(node, name), base)),
 						Option.filter(
 							link =>
@@ -90,7 +89,7 @@ function markdown(node: DefaultTreeAdapterTypes.Node, base: URL): string {
 						),
 						Option.match({
 							onNone: Function.constant(''),
-							onSome: link => `\n\n![${plainText(String.replaceAll(alt, /[[\]]/gu, ''))}](${addressed(link.href)})\n\n`
+							onSome: link => `\n\n![${plainText(String.replaceAll(alt, /[[\]]/gu, ''))}](${link.href})\n\n`
 						})
 					)
 				}),
@@ -103,7 +102,7 @@ function markdown(node: DefaultTreeAdapterTypes.Node, base: URL): string {
 					pipe(
 						webAddress(attribute(node, 'href'), base),
 						Option.filter(() => String.isNonEmpty(text)),
-						Option.match({onNone: () => inner, onSome: link => `[${text}](${addressed(link.href)})`})
+						Option.match({onNone: () => inner, onSome: link => `[${text}](${link.href})`})
 					)
 				),
 				Match.when(

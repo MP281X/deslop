@@ -157,26 +157,20 @@ it('refreshes a covering activity or launches a new one per app while an ended l
 	])
 })
 
-it('ends only running activities whose day or window is gone', () => {
+it('ends only running activities whose day is gone, or handed over to a second one', () => {
 	const removed = Activity.make({
 		...ACTIVITY,
 		channel: ChannelId.make('removed'),
 		rideId: RideId.make('aaaaaaaa-0d0a-4a5e-9d8f-5b2a1c3d4e5f')
 	})
-	// A second one that ends before the day does.
-	const wrongLeg = Activity.make({
-		...ACTIVITY,
-		channel: ChannelId.make('wrong-leg'),
-		leg: 'arrival',
-		startedAt: DateTime.subtractDuration(DEPARTS, Duration.hours(8))
-	})
+	const second = Activity.make({...ACTIVITY, channel: ChannelId.make('second'), leg: 'arrival'})
 	const ended = Activity.make({...ACTIVITY, channel: ChannelId.make('ended'), endedAt: Option.some(DEPARTS)})
 	assert.deepStrictEqual(
 		Array.map(
-			expiredActivities([Activity.make(ACTIVITY), removed, wrongLeg, ended], [[RIDE]], DEPARTS),
+			expiredActivities([Activity.make(ACTIVITY), removed, second, ended], [[RIDE]], DEPARTS),
 			Struct.get('channel')
 		),
-		['removed', 'wrong-leg']
+		['current', 'removed']
 	)
 })
 

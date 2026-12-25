@@ -163,9 +163,9 @@ function atMinute(found: Option.Option<DateTime.Utc>, booked: DateTime.Utc) {
 	return Option.exists(found, time => Math.abs(DateTime.toEpochMillis(time) - DateTime.toEpochMillis(booked)) < 60_000)
 }
 
-// Where a train stands from what it did: it arrived once it got in or left from there, and left once it departed or was seen at a later stop, since an operator can miss a departure.
-function stateOf(arrived: Option.Option<DateTime.Utc>, options: {readonly left: boolean}) {
-	if (Option.isSome(arrived)) return 'arrived'
+// Where a train stands from what it did: it arrived once it got in, or was seen leaving there or further on, and left once it departed or was seen at a later stop, since an operator can miss a departure.
+function stateOf(options: {readonly left: boolean; readonly over: boolean}) {
+	if (options.over) return 'arrived'
 	if (options.left) return 'airborne'
 	return 'scheduled'
 }
@@ -197,19 +197,24 @@ function previousPlatform(train: Ride, current: Option.Option<string>, planned: 
 // Only the operator's own word cancels a train: the whole run, or its stop at the boarding station. One that drops the booked destination still runs, but not to there.
 function trenitaliaState(
 	run: TrenitaliaRun,
-	leg: {readonly board: TrenitaliaCall; readonly left: boolean; readonly off: TrenitaliaCall}
+	leg: {readonly board: TrenitaliaCall; readonly left: boolean; readonly off: TrenitaliaCall; readonly over: boolean}
 ) {
 	if (TrenitaliaRun.cancelled(run) || TrenitaliaCall.cancelled(leg.board)) return 'cancelled'
 	if (TrenitaliaCall.cancelled(leg.off)) return 'diverted'
-	return stateOf(
-		Option.orElse(leg.off.arrived, () => leg.off.departed),
-		{left: leg.left}
-	)
+	return stateOf(leg)
 }
 
 // The booked leg in one dated run, when the run calls at the booked departure and later at the booked arrival: its boarding and alighting calls.
 export function trenitaliaTracking(run: TrenitaliaRun, train: Ride, now: DateTime.Utc) {
 	const late = Option.getOrElse(run.late, Function.constant(Duration.zero))
+	// Whether it was seen at this call or a later one.
+	function seenFrom(index: number) {
+		return pipe(
+			run.calls,
+			Array.drop(index),
+			Array.some(call => Option.isSome(call.arrived) || Option.isSome(call.departed))
+		)
+	}
 	return pipe(
 		Array.findFirstIndex(run.calls, call => atMinute(call.departure, train.departs)),
 		Option.flatMap(from =>
@@ -223,14 +228,8 @@ export function trenitaliaTracking(run: TrenitaliaRun, train: Ride, now: DateTim
 			Option.all({
 				board: Array.get(run.calls, ends.from),
 				off: Array.get(run.calls, ends.to),
-				// Seen at a stop after the boarding one.
-				seen: Option.some(
-					pipe(
-						run.calls,
-						Array.drop(Number.increment(ends.from)),
-						Array.some(call => Option.isSome(call.arrived) || Option.isSome(call.departed))
-					)
-				)
+				over: Option.some(seenFrom(ends.to)),
+				seen: Option.some(seenFrom(Number.increment(ends.from)))
 			})
 		),
 		Option.map(leg => {
@@ -319,9 +318,17 @@ export function italoTracking(answer: Italo, train: Ride, now: DateTime.Utc) {
 			if (Option.isNone(board) && Option.isNone(off)) return Option.none<RideTracking>()
 			const departureGate = platform(Option.flatMap(board, Struct.get('platform')))
 			const departed = Option.flatMap(board, call => italoAt(call.departed, train))
-			const stop = Option.filter(off, call => Array.contains(passed, call))
-			const arrived = Option.flatMap(stop, call => italoAt(call.arrived, train))
-			const gone = Option.flatMap(stop, call => italoAt(call.departed, train))
+			const arrived = pipe(
+				off,
+				Option.filter(call => Array.contains(passed, call)),
+				Option.flatMap(call => italoAt(call.arrived, train))
+			)
+			// When it was seen at the booked stop, or further on.
+			const ended = pipe(
+				passed,
+				Array.dropWhile(call => !Option.contains(off, call)),
+				Array.flatMap(call => [italoAt(call.arrived, train), italoAt(call.departed, train)])
+			)
 			// When it reached the stops after the boarding one.
 			const reached = Option.match(from, {
 				onNone: () => [],
@@ -334,7 +341,7 @@ export function italoTracking(answer: Italo, train: Ride, now: DateTime.Utc) {
 			})
 			// Italo names no day: a run that did something later than now is another day's, with that day's platform and delay. Its clocks leave the seconds out.
 			const latest = DateTime.addDuration(now, Duration.minutes(1))
-			if (Array.some(Array.getSomes([departed, arrived, gone, ...reached]), DateTime.isGreaterThan(latest))) {
+			if (Array.some(Array.getSomes([departed, ...ended, ...reached]), DateTime.isGreaterThan(latest))) {
 				return Option.none<RideTracking>()
 			}
 			return Option.some(
@@ -354,10 +361,10 @@ export function italoTracking(answer: Italo, train: Ride, now: DateTime.Utc) {
 					),
 					departureGate,
 					previousGate: previousPlatform(train, departureGate, Option.none()),
-					state: stateOf(
-						Option.orElse(arrived, () => gone),
-						{left: Array.some([departed, ...reached], Option.isSome)}
-					)
+					state: stateOf({
+						left: Array.some([departed, ...reached], Option.isSome),
+						over: Array.some(ended, Option.isSome)
+					})
 				})
 			)
 		})

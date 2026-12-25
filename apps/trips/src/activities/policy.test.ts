@@ -157,6 +157,14 @@ it('keeps the day on one activity across the landing, cut only while in the air 
 		),
 		[Option.some('arrival'), Option.some('departure')]
 	)
+	// One that moves later again keeps it too, before the new cut.
+	assert.deepStrictEqual(
+		Option.map(activeWindow(day(Option.none()), at('10:00'), [second]), window => [
+			window.leg,
+			DateTime.formatIso(window.end)
+		]),
+		Option.some(['arrival', '2026-11-23T10:15:00.000Z'])
+	)
 	// A single ride's day fits one activity: from three hours before departure to a quarter of an hour after landing.
 	assert.deepStrictEqual(
 		Option.map(activeWindow([FIRST], at('09:00'), []), window => [

@@ -69,7 +69,7 @@ export function ridingOf(device: Registered, notices: readonly Notice[], now: Da
 
 export type ActivityWindow = {end: DateTime.Utc; leg: ActivityLeg; start: DateTime.Utc}
 
-// The day's activity, from its start to a quarter of an hour after the last landing, or an hour after a cancellation was read. A day longer than ActivityKit's eight hours hands over to a second activity at a moment both can cover: the last takeoff then, or else midway, so neither runs out on a late start. Longer journeys keep alternating slots at the same cadence. A second activity that can last to the end keeps the day, as an estimate that moved back does not bring the first one back.
+// The day's activity, from its start to a quarter of an hour after the last landing, or an hour after a cancellation was read. A day longer than ActivityKit's eight hours hands over to a second activity at a moment both can cover: the last takeoff then, or else midway, so neither runs out on a late start. Longer journeys keep alternating slots at the same cadence. Once handed over, the second one keeps the day however the estimates move, as the first cannot come back.
 export function activeWindow(journey: Journey, now: DateTime.Utc, activities: readonly Activity[]) {
 	function covers(window: ActivityWindow) {
 		return DateTime.isLessThanOrEqualTo(window.start, now) && DateTime.isLessThan(now, window.end)
@@ -82,16 +82,17 @@ export function activeWindow(journey: Journey, now: DateTime.Utc, activities: re
 		Option.map(live => pipe(live.checkedAt, DateTime.addDuration(HOUR), DateTime.min(landed))),
 		Option.getOrElse(() => landed)
 	)
-	const handedOver = Array.some(
+	const leg = Array.some(
 		activities,
 		activity =>
 			activity.rideId === Array.headNonEmpty(journey).id &&
 			activity.leg === 'arrival' &&
-			Option.isNone(activity.endedAt) &&
-			holds(activity, {end, start})
+			Option.isNone(activity.endedAt)
 	)
-	if (handedOver || pipe(start, DateTime.distance(end), Duration.isLessThanOrEqualTo(ACTIVITY_LIFETIME))) {
-		return Array.findFirst([{end, leg: handedOver ? 'arrival' : 'departure', start}] satisfies ActivityWindow[], covers)
+		? 'arrival'
+		: 'departure'
+	if (pipe(start, DateTime.distance(end), Duration.isLessThanOrEqualTo(ACTIVITY_LIFETIME))) {
+		return Array.findFirst([{end, leg, start}] satisfies ActivityWindow[], covers)
 	}
 	const latest = DateTime.addDuration(start, ACTIVITY_LIFETIME)
 	const earliest = DateTime.subtractDuration(end, ACTIVITY_LIFETIME)
@@ -116,7 +117,7 @@ export function activeWindow(journey: Journey, now: DateTime.Utc, activities: re
 	)
 	return Array.findFirst(
 		[
-			{end: cut, leg: 'departure', start},
+			{end: cut, leg, start},
 			{end, leg: 'arrival', start: cut}
 		] satisfies ActivityWindow[],
 		covers

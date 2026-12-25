@@ -182,8 +182,12 @@ function turnTo(model: Model, index: number) {
 		// A chapter entered at its kept place keeps that very page, also as half of a spread.
 		Option.map(Struct.get('page')),
 		Option.filter(kept => Array.contains(turn, kept)),
-		// A spread keeps its first page, which stays in view when a wide page splits it.
-		Option.getOrElse(() => Array.headNonEmpty(turn))
+		// A spread keeps its first page, which stays in view when a wide page splits it; one turned back to from the next chapter keeps its last.
+		Option.getOrElse(() =>
+			index < reading.turn && reading.pages[last]?.page === Number.decrement(reading.pages[last]?.count ?? 0)
+				? last
+				: Array.headNonEmpty(turn)
+		)
 	)
 	const shown = reading.pages[page]
 	if (Predicate.isUndefined(shown)) return model

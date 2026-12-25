@@ -18,7 +18,6 @@ import {
 
 import {PostId} from './contract.ts'
 import type {FxConversation, FxAnyPost, TikTokPage} from './contract.ts'
-import {addressed} from './document.ts'
 
 import {Extraction} from '#notes/contract.ts'
 import {X_MEDIA_LINK, canonical, plainText} from '#notes/shared.ts'
@@ -125,7 +124,8 @@ function pictured(post: FxAnyPost) {
 			...pipe(
 				facetLinks(post),
 				Array.filter(link => followed(post, link)),
-				Array.map(link => `[${link}](${addressed(link)})`)
+				// Written as Markdown, its own parentheses escaped so the address reads whole.
+				Array.map(link => `[${link}](${pipe(link, String.replaceAll('(', '%28'), String.replaceAll(')', '%29'))})`)
 			)
 		],
 		'\n'
@@ -255,14 +255,20 @@ export function conversationExtraction(
 	const media = Array.flatMap(plan.shown, post =>
 		pipe(post.media, Option.flatMap(Struct.get('all')), Option.getOrElse(Array.empty))
 	)
-	const photos = Array.dedupe(Array.flatMap([...plan.context, ...posts], photosOf))
+	const photos = Array.flatMap([...plan.earlier, ...posts], photosOf)
+	const own = Array.head(Array.flatMap(plan.shown, photosOf))
+	// A video with no photo beside it stands before the pictures of the posts around it.
+	const cover = pipe(
+		Array.head(media),
+		Option.filter(() => Option.isNone(own)),
+		Option.map(item => Option.getOrElse(item.thumbnail_url, () => item.url))
+	)
 	return Extraction.make({
 		author: Option.some(plan.status.author.name),
-		image: Option.orElse(Array.head(photos), () =>
-			Option.map(Array.head(media), item => Option.getOrElse(item.thumbnail_url, () => item.url))
-		),
+		image: Option.firstSomeOf([own, cover, Array.head(photos)]),
 		text: pipe(
 			[
+				Option.match(cover, {onNone: Function.constant(''), onSome: src => `![Cover](${src})`}),
 				said(plan.status),
 				...Array.map(plan.followUps, written),
 				Option.match(plan.quote, {onNone: Function.constant(''), onSome: post => `Quoting ${said(post)}`}),

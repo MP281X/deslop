@@ -38,7 +38,7 @@ it('splits one ticket for two trains by the number each page prints, and shows i
 	const pages = [{codes: [code('a', 'FR 9737'), code('b', 'RV 3522')], served: [FIRST, SECOND]}]
 	assert.deepStrictEqual([boardingCodes(pages, FIRST), boardingCodes(pages, SECOND)], [['a'], ['b']])
 	// The first train was deleted, and its page stays in the file.
-	assert.deepStrictEqual(boardingCodes([{codes: pages[0]?.codes ?? [], served: [SECOND]}], SECOND), ['b'])
+	assert.deepStrictEqual(boardingCodes([{codes: pages[0]?.codes ?? [], served: [SECOND]}], SECOND), ['b', 'a'])
 	const attached = [{codes: [code('a', 'FR 9737'), code('b', 'FR3522'), code('c', 'FR13522')], served: [FIRST, SECOND]}]
 	assert.deepStrictEqual(boardingCodes(attached, SECOND), ['b'])
 	// A train with no page of its own shows those that belong to no other.
