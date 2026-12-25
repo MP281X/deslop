@@ -167,23 +167,24 @@
 /* Every picture in its own shape: `masonry` says where each stands in columns, and the styles alone how wide those are. */
 .ui-tiles[data-masonry] {
 	container-type: inline-size;
+	/* What stands still when others come is worked out, so the browser keeps no place of its own. */
+	overflow-anchor: none;
 }
 
 .ui-masonry {
-	--gap: 4px;
-	--across: calc((100cqw - (var(--columns) - 1) * var(--gap)) / var(--columns));
+	--across: calc(100cqw / (var(--columns) + (var(--columns) - 1) * var(--gap)));
 	position: relative;
 	display: grid;
 	grid-template-columns: repeat(auto-fill, minmax(min(200px, 100% / 3 - 4px), 1fr));
-	column-gap: var(--gap);
-	height: calc(var(--top) * var(--across) + var(--gaps) * var(--gap));
+	column-gap: 4px;
+	height: calc(var(--foot) * var(--across));
 
 	> .ui-tile,
 	> .ui-tile-cover {
 		position: absolute;
-		top: calc(var(--top) * var(--across) + var(--gaps) * var(--gap));
-		left: calc(var(--column) * (var(--across) + var(--gap)));
-		width: calc(var(--span) * (var(--across) + var(--gap)) - var(--gap));
+		top: calc(var(--top) * var(--across));
+		left: calc(var(--column) * (1 + var(--gap)) * var(--across));
+		width: calc((var(--span) * (1 + var(--gap)) - var(--gap)) * var(--across));
 		height: calc(var(--height) * var(--across));
 		aspect-ratio: auto;
 	}

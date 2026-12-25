@@ -25,12 +25,12 @@ struct TileGrid: Equatable {
   init(_ shape: TileShape, tiles: Int, wide: Bool, width: CGFloat) {
     // Each picture in its own shape, about as many columns as make a tile 150 points wide.
     if let wall = shape.walls?.min(by: { abs(width / CGFloat($0.columns) - 150) < abs(width / CGFloat($1.columns) - 150) }) {
-      let gap: CGFloat = 3
-      let side = max((width - gap * CGFloat(wall.columns - 1)) / CGFloat(wall.columns), 0)
+      let side = max(width / (CGFloat(wall.columns) + CGFloat(wall.columns - 1) * wall.gap), 0)
+      let gap = side * wall.gap
       self.gap = gap
       frames = wall.boxes.prefix(tiles).map {
         CGRect(
-          x: CGFloat($0.column) * (side + gap), y: $0.top * side + CGFloat($0.gaps) * gap,
+          x: CGFloat($0.column) * (side + gap), y: $0.top * side,
           width: CGFloat($0.span) * (side + gap) - gap, height: $0.height * side)
       }
       return
@@ -61,15 +61,9 @@ struct TileGrid: Equatable {
     return Place(id: tiles[at].id, at: at, fraction: (y - frames[at].minY) / max(frames[at].height, 1))
   }
 
-  // The same view among other tiles. Those newer than a change are dealt anew, so the oldest in view stays where it is.
-  func held(_ place: Place, screen: CGFloat, from tiles: [TileContent], to next: [TileContent], in after: TileGrid) -> Place? {
-    let kept = place.kept(in: next)
-    guard after != self, frames.count == tiles.count, after.frames.count == next.count else { return kept }
-    let y = top(place)
-    let stands = Dictionary(uniqueKeysWithValues: next.enumerated().map { ($1.id, $0) })
-    guard let old = tiles.indices.last(where: { frames[$0].minY < y + screen && stands[tiles[$0].id] != nil }), let new = stands[tiles[old].id]
-    else { return kept }
-    return after.place(y + after.frames[new].minY - frames[old].minY, in: next)
+  // The same view among other tiles. Pictures in their own shapes stand from the foot up, so each older than a change keeps its distance to there.
+  func held(_ place: Place, to next: [TileContent], in after: TileGrid) -> Place? {
+    after == self ? place.kept(in: next) : after.place(top(place) + after.height - height, in: next)
   }
 
   func top(_ place: Place) -> CGFloat {

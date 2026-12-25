@@ -25,7 +25,7 @@ import {holdPlace, observeByFrame, scrollerOf, standingOf, watch} from './layout
 import type {Standing} from './layout.ts'
 import {RowLink} from './menu.ts'
 
-import {MASONRY_BONES, masonry, masonryFoot} from '#src/shared/masonry.ts'
+import {MASONRY_BONES, MASONRY_GAP, masonry, masonryFoot} from '#src/shared/masonry.ts'
 import type {MasonryBox} from '#src/shared/masonry.ts'
 import type {Press, TileBadgeOptions} from '#src/shared/model.ts'
 
@@ -147,6 +147,10 @@ function columnsOf(node: HTMLElement) {
 		Option.map(grid => String.split(getComputedStyle(grid).gridTemplateColumns, ' ').length),
 		Option.getOrElse(Function.constant(1))
 	)
+}
+
+function footOf(foot: Option.Option<string>) {
+	return pipe(foot, Option.flatMap(Number.parse), Option.getOrElse(Function.constant(0)))
 }
 
 function countOf(node: HTMLElement) {
@@ -328,10 +332,19 @@ const TilesInput = Mount.makeStream('DeslopTilesInput', {args: {}}, (node: HTMLE
 	return watch<number>(out => {
 		// Tiles at their top stay there when the large one comes or goes, or new ones arrive: the list itself would follow the tile that was first, out of view. Its own scroll is heard only later, so this still tells where they stood.
 		const atTop = MutableRef.make(scrollerOf(node).scrollTop <= 0)
-		const changed = new MutationObserver(() => {
-			if (MutableRef.get(atTop)) scrollerOf(node).scrollTop = 0
+		const changed = new MutationObserver(changes => {
+			if (MutableRef.get(atTop)) {
+				scrollerOf(node).scrollTop = 0
+			} else if (!holding() && node.clientWidth === MutableRef.get(drawnAt).width) {
+				// Each in its own shape stands from the foot up, so the page keeps its distance to there.
+				const foot = footOf(Option.fromUndefinedOr(node.dataset['masonry']))
+				const grown = Array.map(changes, change =>
+					change.attributeName === 'data-masonry' ? foot - footOf(Option.fromNullOr(change.oldValue)) : 0
+				)
+				if (foot > 0) scrollerOf(node).scrollTop += (Number.sumAll(grown) * node.offsetHeight) / foot
+			}
 		})
-		changed.observe(node, {attributeFilter: ['data-count', 'data-leads']})
+		changed.observe(node, {attributeFilter: ['data-count', 'data-leads', 'data-masonry'], attributeOldValue: true})
 		function scrolled(event: Event) {
 			if (!(event.target instanceof Node) || !event.target.contains(node)) return
 			MutableRef.set(atTop, scrollerOf(node).scrollTop <= 0)
@@ -565,13 +578,7 @@ export function Tiles<M, A extends {readonly id: string}>(
 }
 
 function boxStyle(box: MasonryBox) {
-	return {
-		'--column': `${box.column}`,
-		'--gaps': `${box.gaps}`,
-		'--height': `${box.height}`,
-		'--span': `${box.span}`,
-		'--top': `${box.top}`
-	}
+	return {'--column': `${box.column}`, '--height': `${box.height}`, '--span': `${box.span}`, '--top': `${box.top}`}
 }
 
 // Where such tiles stand, none before the browser has measured the pane.
@@ -581,10 +588,11 @@ function masonryGrid<M>(h: Html.H<M>, columns: Option.Option<number>, shapes: re
 	const foot = masonryFoot(boxes)
 	return {
 		boxes: Array.map(boxes, (box, index) => ({...box, index})),
+		foot,
 		grid: h.div
 			.class('ui-masonry')
 			.attr('data-tiles', '')
-			.style({'--columns': `${count}`, '--gaps': `${foot.gaps}`, '--top': `${foot.top}`})
+			.style({'--columns': `${count}`, '--foot': `${foot}`, '--gap': `${MASONRY_GAP}`})
 	}
 }
 
@@ -608,7 +616,12 @@ export function Masonry<M, A extends {readonly id: string}>(
 			return tiles
 				.root(h.div)
 				.class('ui-tiles')
-				.attrs({'aria-label': options.label, 'data-count': `${options.rows.length}`, 'data-masonry': '', role: 'list'})
+				.attrs({
+					'aria-label': options.label,
+					'data-count': `${options.rows.length}`,
+					'data-masonry': `${wall.foot}`,
+					role: 'list'
+				})
 				.children(
 					wall.grid.children(
 						Array.zipWith(options.rows, wall.boxes, (row, box) =>

@@ -48,13 +48,14 @@ struct TileShape: Decodable, Equatable {
 
   struct Wall: Decodable, Equatable {
     let columns: Int
+    // Between two tiles, in column widths as its boxes are.
+    let gap: Double
     let boxes: [Box]
   }
 
-  // In columns across and column widths down, with the gaps over it.
+  // In columns across and column widths down.
   struct Box: Decodable, Equatable {
     let column: Int
-    let gaps: Int
     let height: Double
     let span: Int
     let top: Double
@@ -128,7 +129,7 @@ struct TileListView: ExpoSwiftUI.View {
     if shape == nil { reading.begin() }
     let after = grid(of: next, in: nextShape)
     reading.place = reading.place.flatMap { place in
-      if nextShape.walls != nil, let grid, let after { grid.held(place, screen: pose?.height ?? 0, from: tiles, to: next, in: after) } else { place.kept(in: next) }
+      if nextShape.walls != nil, let grid, let after { grid.held(place, to: next, in: after) } else { place.kept(in: next) }
     }
     // The others close up where the person deleted one.
     let deleted = tiles.contains { tile in tile.pending == true && !next.contains { $0.id == tile.id } }
