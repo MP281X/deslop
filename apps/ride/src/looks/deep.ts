@@ -27,16 +27,20 @@ export const deep = makeLook({
 	isClear: true,
 	lines: {giant: 0, rider: 0},
 	name: 'Under water',
-	// All colours are a meadow's, and every other land changes them. here: a colour of the ground, by its place in `tone`. wash: any other; what is dark goes with the land and its sky, what is bright with the light in its air.
+	// All colours are a meadow's, and every other land changes them. turned: such a colour c, more by the land's own hue than `tinted`. here: a colour of the ground, by its place in `tone`. wash: any other; what is dark goes with the land and its sky, what is bright with the light in its air.
 	// open: the water that way. top: how high the ground is, or the lake on it. net: the light that waves gather, 1 on its threads, `drift` moves it. thread: only those.
 	own: `
 const vec3 GROUND[6] = vec3[6](vec3(0.035, 0.27, 0.42), vec3(0.04, 0.33, 0.46), vec3(0.07, 0.44, 0.50), vec3(0.20, 0.58, 0.50), vec3(0.64, 0.77, 0.47), vec3(0.97, 0.88, 0.56));
 const vec3 MEADOW[6] = vec3[6](vec3(0.102, 0.310, 0.212), vec3(0.141, 0.384, 0.204), vec3(0.212, 0.478, 0.188), vec3(0.369, 0.620, 0.180), vec3(0.620, 0.769, 0.200), vec3(0.839, 0.831, 0.271));
+vec3 turned(vec3 own, vec3 meadow, vec3 c) {
+	vec3 k = own / luma(own);
+	return mix(c, k * luma(c), min(0.9, 2.5 * distance(k, meadow / luma(meadow)))) * clamp(luma(own) / luma(meadow), 0.85, 1.7);
+}
 vec3 here(int o, int i, vec3 c) {
-	return tinted(tone[o + i].rgb, MEADOW[i], c);
+	return turned(tone[o + i].rgb, MEADOW[i], c);
 }
 vec3 wash(vec3 c) {
-	return mix(tinted(mix(high[1].rgb + tone[2].rgb, high[14].rgb + tone[13].rgb, rim.y), vec3(0.463, 0.929, 1.039), c), tinted(air.rgb, vec3(0.60, 0.75, 0.95), c), smoothstep(0.35, 0.8, luma(c)));
+	return mix(turned(mix(high[1].rgb + tone[2].rgb * 0.25, high[14].rgb + tone[13].rgb * 0.25, rim.y), vec3(0.304, 0.571, 0.898), c), turned(air.rgb, vec3(0.60, 0.75, 0.95), c), smoothstep(0.35, 0.8, luma(c)));
 }
 float top(vec2 p) {
 	return max(hh(p), vein(p).z);
@@ -138,7 +142,7 @@ float thread(float v) {
 		blade: `
 	float k = -b.l.z * 1.3 + (b.r.y - 0.5) * 0.7;
 	vec3 c = k > 0.55 ? here(b.o, 4, vec3(0.76, 0.80, 0.34)) : k > 0.15 ? here(b.o, 3, vec3(0.42, 0.66, 0.30)) : k > -0.3 ? here(b.o, 2, vec3(0.10, 0.48, 0.40)) : here(b.o, 1, vec3(0.05, 0.32, 0.42));
-	if (b.r.w > 0.94) c = k > 0.0 ? tinted(tone[b.o + 9].rgb, vec3(1.0, 0.722, 0.278), vec3(0.95, 0.50, 0.36)) : wash(vec3(0.20, 0.34, 0.54));
+	if (b.r.w > 0.94) c = k > 0.0 ? turned(tone[b.o + 9].rgb, vec3(1.0, 0.722, 0.278), vec3(0.95, 0.50, 0.36)) : wash(vec3(0.20, 0.34, 0.54));
 	c = mix(c, streak(k), runs(b.p, k, b.d));
 	c += vec3(0.32, 0.36, 0.20) * smoothstep(0.78, 0.92, net(b.p / 32.0)) * mix(0.35, 1.0, smoothstep(-0.6, 0.4, k));
 	c = mix(c, mix(tone[b.o + 7].rgb, vec3(1.0, 1.0, 0.86), step(0.45, b.r.w)), b.lit * step(0.25, b.r.z + b.lit * 0.3));
@@ -150,7 +154,7 @@ float thread(float v) {
 	float r = bristle(b.v, b.kind == RIDER ? 1.0 : 0.42), k = dot(b.n, SUN) + r, s = dot(b.n, normalize(eye.xyz - b.w)) + r;
 	vec4 heart = vec4(mix(mix(vec3(0.62, 0.10, 0.26), vec3(0.94, 0.26, 0.32), crisp(0.72, s)), mix(vec3(1.0, 0.35, 0.25), vec3(1.0, 0.90, 0.60), crisp(0.72, s)), b.hot), 0.5 * b.hot + 0.45);
 	vec3 c = b.c;
-	if (b.kind == TREE && b.part == 1) c = tinted(b.c, vec3(0.361, 0.612, 0.200), vec3(0.86, 0.34, 0.42));
+	if (b.kind == TREE && b.part == 1) c = turned(b.c, vec3(0.361, 0.612, 0.200), vec3(0.86, 0.34, 0.42));
 	vec3 low = c * vec3(0.25, 0.45, 0.58) + vec3(0.0, 0.05, 0.09), middle = c * vec3(0.75, 0.92, 0.90);
 	if (b.kind == RIDER) k += 0.28;
 	if (b.kind == GIANT) low *= mix(1.0, 0.45, smoothstep(20.0, 90.0, b.d));
@@ -175,7 +179,7 @@ float thread(float v) {
 	vec2 v = band(g, r + 0.5);
 	c = mix(c, mix(tone[g.o + 7].rgb, vec3(1.0, 1.0, 0.86), v.x), v.y);
 	return mix(c, vec3(0.95, 1.0, 0.62), smoothstep(0.35, 0.6, wave(g.w, 75.0, 16.0) + r * 0.6) * 0.8);`,
-		haze: 'return mix(c * mix(vec3(1.0), vec3(0.55, 0.95, 0.95), clamp(d * 0.012, 0.0, 1.0)), open((w - eye.xyz) / max(d, 0.1)), (1.0 - exp(-max(0.0, d - 10.0) * 0.0045)) * 0.96);',
+		haze: 'return mix(c * mix(vec3(1.0), wash(vec3(0.55, 0.95, 0.95)), clamp(d * 0.012, 0.0, 1.0)), open((w - eye.xyz) / max(d, 0.1)), (1.0 - exp(-max(0.0, d - 10.0) * 0.0045)) * 0.96);',
 		// A round window of light about the sun, a dark mirror all round it, and waves run through both.
 		sky: `
 	vec2 q = r.xz / max(r.y, 0.06);
@@ -194,6 +198,6 @@ float thread(float v) {
 	return mix(vec4(haze(vec3(0.01, 0.12, 0.22), g.w, g.d) * 0.8, 0.8), vec4(haze(wash(vec3(0.45, 0.90, 0.78)), g.w, g.d), 1.0), ring * smoothstep(0.5, 5.0, up));`,
 		// A lake down here is heavy water that lies in the hollows, as brine does.
 		water:
-			'return n == 0 ? vec3(0.13, 0.08, 0.27) : n == 1 ? vec3(0.26, 0.17, 0.44) : n == 2 ? vec3(0.56, 0.36, 0.62) : n == 3 ? vec3(0.96, 0.68, 0.70) : vec3(1.0, 0.95, 0.85);'
+			'return n == 0 ? vec3(0.13, 0.08, 0.27) : n == 1 ? vec3(0.26, 0.17, 0.44) : n == 2 ? vec3(0.44, 0.29, 0.56) : n == 3 ? vec3(0.96, 0.68, 0.70) : vec3(1.0, 0.95, 0.85);'
 	}
 })
