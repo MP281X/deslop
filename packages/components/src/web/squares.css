@@ -82,6 +82,7 @@
 	/* All of them on a folded phone, without a scroll. */
 	.ui-split-list > .ui-row:has(> .ui-squares-week) {
 		row-gap: 0;
+		line-height: 0.9375rem;
 	}
 	.ui-squares-week {
 		--hours: 24;
