@@ -20,11 +20,11 @@ import {SqlClient, SqlSchema} from 'effect/sql'
 
 import {hearing} from '@deslop/runtime/server/changes'
 import {everySoOften} from '@deslop/runtime/server/rounds'
-import {AuthError, ENDED, SessionId, asAuthError} from '@deslop/runtime/shared/auth'
+import {AuthError, ENDED, IDLE_DAYS, SessionId, asAuthError} from '@deslop/runtime/shared/auth'
 import type {IdentifyPurpose} from '@deslop/runtime/shared/auth'
 import {answered} from '@deslop/runtime/shared/spans'
 
-import {CookieSession, IDLE_DAYS} from './contract.ts'
+import {CookieSession} from './contract.ts'
 import {sessionsMigrations} from './migrations.ts'
 
 import {ownerId} from '#github/server.ts'
@@ -111,16 +111,18 @@ export class Sessions extends Context.Service<Sessions>()('@deslop/gateway/sessi
 				readonly address: Option.Option<string>
 				readonly browser: string
 				readonly name: string
+				// Handed over in an address, so it lasts a minute unless the app it was made for uses it.
+				readonly unclaimed: boolean
 			}) {
 				const secret = Base64Url.encode(yield* random.randomBytes(32))
 				const now = yield* DateTime.now
 				yield* insert({
-					...signed,
+					...Struct.omit(signed, ['unclaimed']),
 					activeHours: 1,
 					createdAt: now,
 					id: yield* hash(secret),
 					lastActivityAt: Option.some(now),
-					lastSeenAt: now,
+					lastSeenAt: signed.unclaimed ? DateTime.add(now, {days: -IDLE_DAYS, minutes: 1}) : now,
 					userId: owner
 				})
 				yield* changed

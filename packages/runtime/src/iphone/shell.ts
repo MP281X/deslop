@@ -25,6 +25,7 @@ import {FirstValueSink} from '#shared/telemetry.ts'
 
 declare type DeviceModule = {
 	addListener: (event: 'reconnected', listener: () => void) => {remove: () => void}
+	clearKeptPictures: () => PromiseLike<void>
 	prepareOfflineFiles: (folder: string) => PromiseLike<void>
 	readSnapshot: (app: string, entry: SnapshotEntry) => PromiseLike<string | null>
 	writeSnapshot: (app: string, entry: SnapshotEntry, text?: string) => PromiseLike<void>
@@ -96,7 +97,10 @@ export function layerIPhoneShell<Routes extends Router.Routes>(options: {
 				recordFirstValue: Context.get(telemetry, FirstValueSink),
 				snapshot: {
 					app: options.name,
-					clearFiles: options.files?.clear ?? Effect.void,
+					clearFiles: [
+						Effect.tryPromise({catch: cause => SnapshotError.make({cause}), try: () => device.clearKeptPictures()}),
+						...Option.match(Option.fromUndefinedOr(options.files), {onNone: () => [], onSome: files => [files.clear]})
+					],
 					hasSession: session.hasSession,
 					origin: `${origins.appOrigin}\n${origins.gatewayOrigin}`,
 					storage

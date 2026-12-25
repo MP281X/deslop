@@ -129,7 +129,7 @@ it.effect(
 		const cleared = yield* Ref.make(0)
 		const host = {
 			app: 'trips',
-			clearFiles: Ref.update(cleared, Number.increment),
+			clearFiles: [Ref.update(cleared, Number.increment)],
 			hasSession: Effect.succeed(true),
 			origin: 'https://one.example',
 			storage

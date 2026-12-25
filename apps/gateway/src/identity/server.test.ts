@@ -83,7 +83,7 @@ function layerIdentity(status: Effect.Effect<Status, AuthError>) {
 
 const store = Layer.merge(layerMemoryStore, NodeCrypto.layer)
 const machine = machineCaller(Headers.fromInput({[CLIENT_HEADER]: '127.0.0.1'}), 'Only this machine')
-const browser = {address: Option.none(), browser: 'Safari', name: 'owner-login'}
+const browser = {address: Option.none(), browser: 'Safari', name: 'owner-login', unclaimed: false}
 
 // The Gateway that let someone else in, on the same database.
 const before = layerSessions('2').pipe(Layer.fresh, Layer.build, Effect.map(Context.get(Sessions)))

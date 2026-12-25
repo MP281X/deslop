@@ -13,8 +13,8 @@ import {AppSignIn, GitHubOAuthState, GitHubUser, PendingSignIn, SignInParams} fr
 import {GitHub} from '#github/server.ts'
 import {Sessions} from '#sessions/server.ts'
 
-// Every browser signed in, by the name it was signed in with.
-const created = MutableRef.make(Array.empty<string>())
+// Every browser signed in, by the name it was signed in with and whether its session still waits to be used.
+const created = MutableRef.make(Array.empty<readonly [string, boolean]>())
 const forgotten = MutableRef.make(Array.empty<string>())
 
 // A sealed login cookie stands in as its own state. The code says who comes back from GitHub: the owner, somebody else or nobody.
@@ -51,7 +51,7 @@ const layer = SignIns.layer.pipe(
 		Layer.mock(Sessions, {
 			create: browser =>
 				Effect.sync(() => {
-					MutableRef.update(created, Array.append(browser.name))
+					MutableRef.update(created, Array.append([browser.name, browser.unclaimed] as const))
 					return 'secret'
 				}),
 			forget: secret =>
@@ -73,6 +73,8 @@ it.layer(layer)(test => {
 			const result = yield* signIns.finish(new URLSearchParams({code: 'code', state: app}), cookie)
 			assert.equal(result.target, `https://gateway.example.test/signed-in/${app}?session=secret`)
 			assert.isTrue(Option.isNone(result.session))
+			// It left in an address, so it must not outlive a minute there.
+			assert.deepStrictEqual(Array.last(MutableRef.get(created)), Option.some(['person', true] as const))
 			assert.equal(
 				(yield* signIns.finish(new URLSearchParams({code: 'refused', state: app}), cookie)).target,
 				`https://gateway.example.test/signed-in/${app}?${new URLSearchParams({error: 'The sign-in expired; sign in again'})}`
@@ -94,6 +96,7 @@ it.layer(layer)(test => {
 				[signed.target, Option.map(signed.session, Redacted.value)],
 				['https://stash.example.test/', Option.some('secret')]
 			)
+			assert.deepStrictEqual(Array.last(MutableRef.get(created)), Option.some(['person', false] as const))
 			const refused = yield* signIns.finish(new URLSearchParams({code: 'refused', state: 'state'}), cookie)
 			assert.deepStrictEqual(
 				[refused.target, refused.session],
@@ -130,6 +133,10 @@ it.layer(layer)(test => {
 			assert.deepStrictEqual(MutableRef.get(forgotten), [])
 			yield* signIns.signOut(new URLSearchParams(), Headers.fromInput({cookie: `${SESSION_COOKIE}=secret`, origin}))
 			assert.deepStrictEqual(MutableRef.get(forgotten), ['secret'])
+			// A link of an app's sign-in that a browser opened, and one that brought only a refusal.
+			yield* signIns.spend(new URLSearchParams({session: 'link'}))
+			yield* signIns.spend(new URLSearchParams({error: 'GitHub sign-in was cancelled'}))
+			assert.deepStrictEqual(MutableRef.get(forgotten), ['secret', 'link'])
 		})
 	)
 

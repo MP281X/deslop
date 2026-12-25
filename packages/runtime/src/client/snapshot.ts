@@ -46,7 +46,7 @@ export type SnapshotStorage = {
 
 export type SnapshotHostOptions = {
 	readonly app: string
-	readonly clearFiles?: Effect.Effect<void, SnapshotError>
+	readonly clearFiles?: readonly Effect.Effect<void, SnapshotError>[]
 	readonly hasSession: Effect.Effect<boolean, AuthError>
 	readonly origin: string
 	readonly storage: SnapshotStorage
@@ -72,7 +72,7 @@ export function deviceSnapshots(host: SnapshotHostOptions) {
 	const storage = host.storage
 
 	const clear = Effect.map(
-		Effect.all([storage.remove('epoch'), storage.remove('copy'), host.clearFiles ?? Effect.void], {
+		Effect.all([storage.remove('epoch'), storage.remove('copy'), ...(host.clearFiles ?? [])], {
 			concurrency: 1,
 			mode: 'result'
 		}),
