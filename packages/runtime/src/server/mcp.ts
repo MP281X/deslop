@@ -1,4 +1,3 @@
-import type {FileSystem, Path} from 'effect'
 import {Array, Context, Effect, Layer, MutableHashMap, Option, Record, Schema, Struct, flow, pipe} from 'effect'
 
 import {McpProtocol, McpSchema, McpServer} from 'effect/ai'
@@ -7,7 +6,7 @@ import {HttpBody, HttpRouter, HttpServerRequest, HttpServerResponse} from 'effec
 
 import {HttpAuth} from '#server/auth.ts'
 import {untilStop} from '#server/held-open.ts'
-import {McpFragment, VIEW_META, ViewOf, ViewTitle, viewPage, viewStyles} from '#server/mcp-app.ts'
+import {McpFragment, VIEW_META, ViewOf, ViewTitle, viewPage} from '#server/mcp-app.ts'
 import {Origins} from '#server/origins.ts'
 import {appName, packageMetadata} from '#server/package.ts'
 import {keepHandshake} from '#server/rounds.ts'
@@ -42,14 +41,6 @@ export const layerStructuredTools = Layer.effect(
 	McpServer.McpServer,
 	Effect.gen(function* () {
 		const registry = yield* McpServer.McpServer
-		// Read by the first viewed tool: a server of plain tools ships no styles.
-		const styles = yield* pipe(
-			viewStyles,
-			Effect.provideContext(yield* Effect.context<FileSystem.FileSystem | Path.Path>()),
-			// oxlint-disable-next-line @deslop/lint/recover-named-failures -- addTool has no error channel, and a view without its own build's styles stops the start.
-			Effect.orDie,
-			Effect.cached
-		)
 		const drawings = MutableHashMap.empty<string, Parameters<typeof registry.addTool>[0]['handle']>()
 		return McpServer.McpServer.of({
 			...registry,
@@ -92,7 +83,7 @@ export const layerStructuredTools = Layer.effect(
 				})
 				const title = Context.getOption(options.annotations, ViewTitle)
 				if (Option.isSome(title)) {
-					yield* viewPage(options.tool.name, title.value, yield* styles).pipe(
+					yield* viewPage(options.tool.name, title.value).pipe(
 						Layer.build,
 						Effect.scoped,
 						Effect.provideService(McpServer.McpServer, registry)
