@@ -1,13 +1,25 @@
-import {Effect, Layer, Option, Predicate, Random, String} from 'effect'
+import {Effect, Layer, Option, Predicate, Random, Stream, String} from 'effect'
 
-import {FetchHttpClient} from 'effect/http'
+import {FetchHttpClient, HttpClientRequest} from 'effect/http'
 
 import {showPublicWeb} from '@deslop/components/web/page'
+import {fetchDecoded, okText} from '@deslop/runtime/shared/fetch'
 
 import {Play} from '#game/play.ts'
 import {Menu} from '#menu/view.ts'
 import {loadFigures} from '#rig/figures.ts'
 import {RideClient, Room} from '#room/client.ts'
+
+// Where the page keeps its ride while it is opened anew.
+const KEPT = 'ride'
+
+// The server may be another version by now, with another page: then this one opens anew and goes on with its ride.
+const renew = fetchDecoded(HttpClientRequest.get('/'), okText, '3 seconds').pipe(
+	Effect.map(page => {
+		if (!String.includes(page, new URL(import.meta.url).pathname)) location.reload()
+	}),
+	Effect.ignore({log: 'Debug', message: 'The server is not back yet'})
+)
 
 Effect.gen(function* () {
 	const canvas = document.querySelector('canvas')
@@ -18,7 +30,18 @@ Effect.gen(function* () {
 	}
 	const isStill = String.includes(location.search, 'still')
 	const clay = yield* loadFigures()
-	const room = yield* Room.make(clay, yield* isStill ? Effect.succeed(4711) : Random.nextInt)
+	// Taken, so a copy of this tab does not ride on the same seat.
+	const kept = Option.fromNullishOr(sessionStorage.getItem(KEPT))
+	sessionStorage.removeItem(KEPT)
+	const room = yield* Room.make(clay, yield* isStill ? Effect.succeed(4711) : Random.nextInt, kept)
+	document.addEventListener('visibilitychange', () => {
+		sessionStorage.removeItem(KEPT)
+		if (document.hidden) {
+			Option.map(room.keep(), ride => {
+				sessionStorage.setItem(KEPT, ride)
+			})
+		}
+	})
 	const play = new Play(room, {body: document.body, canvas, thumb}, clay)
 	yield* Layer.build(
 		showPublicWeb(
@@ -58,7 +81,12 @@ Effect.gen(function* () {
 	})
 	play.listen()
 	play.start()
-	yield* room.play()
+	const isSeen = Stream.fromEventListener(document, 'visibilitychange').pipe(
+		Stream.prepend([undefined]),
+		Stream.map(() => !document.hidden),
+		Stream.changes
+	)
+	yield* room.play(RideClient.layer, isSeen, renew)
 }).pipe(
 	Effect.tapCause(() =>
 		Effect.sync(() => {
@@ -66,7 +94,7 @@ Effect.gen(function* () {
 		})
 	),
 	Layer.effectDiscard,
-	Layer.provide(Layer.mergeAll(RideClient.layer, FetchHttpClient.layer)),
+	Layer.provide(FetchHttpClient.layer),
 	Layer.launch,
 	Effect.runFork
 )

@@ -65,7 +65,7 @@
 			// Ride's rules ride on the phone and on the server alike: numbers only, no page and no service.
 			{
 				"name": "game",
-				"patterns": ["apps/ride/src/{game,giants,gifts,land,rig,steering,together}/**", "apps/ride/src/room/agreed.ts"]
+				"patterns": ["apps/ride/src/{game,giants,gifts,land,rig,steering,together}/**", "apps/ride/src/room/watch.ts"]
 			},
 			// Server layers point one way: the entry composes transports, transports call services, services build on shared code.
 			{"name": "entry", "patterns": ["apps/*/src/server.ts"]},
