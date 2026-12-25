@@ -10,7 +10,7 @@
 	> .ui-row {
 		align-content: center;
 		row-gap: 4px;
-		padding-block: 6px;
+		padding-block: 4px;
 		border: 0;
 
 		/* What is broken leads, on its own ground, so it stands apart from what failed days ago. */
@@ -81,8 +81,7 @@
 @container (width < 440px) {
 	/* All of them on a folded phone, without a scroll. */
 	.ui-split-list > .ui-row:has(> .ui-squares-week) {
-		row-gap: 2px;
-		padding-block: 3px;
+		row-gap: 0;
 	}
 	.ui-squares-week {
 		--hours: 24;
