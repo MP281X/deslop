@@ -4,8 +4,8 @@ import type {Leaf} from './pane.ts'
 import {pagePart} from './sidebar.ts'
 import type {SwiftUI} from './swift-ui.ts'
 
-import {SIGN_OUT_FAILED, failureAlert} from '#src/shared/components.ts'
-import type {FailureAlertOptions, Press, QuestionOptions} from '#src/shared/model.ts'
+import {failureAlert} from '#src/shared/components.ts'
+import type {AccountSignOut, FailureAlertOptions, Press, QuestionOptions} from '#src/shared/model.ts'
 
 // The system's alert over the whole screen, in Liquid Glass, once what stands there has closed, the alert before it too: iOS drops one asked for sooner.
 function systemAlert<M>(
@@ -49,14 +49,14 @@ export function systemFailure<M>(ui: SwiftUI, alert: FailureAlertOptions) {
 	})
 }
 
-// A sign-out Gateway did not confirm can leave an admitted account usable: the system's alert says so, until he presses OK.
+// A sign-in over what the iPhone kept can fail, and a sign-out Gateway did not confirm can leave an admitted account usable: the system's alert says so, until he presses OK.
 export function accountAlert<M>(
 	ui: SwiftUI,
-	account: {readonly acknowledge: Press; readonly problem: Option.Option<string>}
+	account: {readonly acknowledge: Press; readonly problem: AccountSignOut['problem']}
 ) {
 	return Option.getOrUndefined(
-		Option.map(account.problem, cause =>
-			systemFailure<M>(ui, failureAlert({cause, dismiss: account.acknowledge, title: SIGN_OUT_FAILED}))
+		Option.map(account.problem, problem =>
+			systemFailure<M>(ui, failureAlert({cause: problem.text, dismiss: account.acknowledge, title: problem.title}))
 		)
 	)
 }

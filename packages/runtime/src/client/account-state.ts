@@ -1,4 +1,4 @@
-import {Number, Clock, Effect, Equal, MutableRef, Option, Predicate, Semaphore, pipe} from 'effect'
+import {Number, Clock, Effect, Equal, MutableRef, Option, Predicate, Semaphore, Struct, pipe} from 'effect'
 import type {Schema} from 'effect'
 
 import {AsyncResult, Atom} from 'effect/reactivity'
@@ -27,6 +27,8 @@ export function accountState(host: AccountHost, registry: AtomRegistry.AtomRegis
 	const changingAtom = Atom.keepAlive(Atom.make(false))
 	// Whether the latest attempt to reach the origin got an answer, of whatever kind: only a request that never connected or never heard back is out of reach.
 	const reachableAtom = Atom.keepAlive(Atom.make(true))
+	// Whether Gateway refuses this iPhone only for want of the tailnet, so it shows what it holds and asks for nothing new.
+	const outsideAtom = Atom.keepAlive(Atom.make(false))
 	const blockedAtom = Atom.readable(get => get(changingAtom) || get(verifyingAtom))
 	const commits = Semaphore.makeUnsafe(1)
 	const snapshots = deviceSnapshots(host.snapshot)
@@ -51,6 +53,21 @@ export function accountState(host: AccountHost, registry: AtomRegistry.AtomRegis
 		const epoch = yield* host.snapshot.storage.read('epoch')
 		return MutableRef.get(copyAllowed) && Option.contains(epoch, kept.epoch) ? Option.some(kept.owner) : Option.none()
 	})
+	// Whether the copy could be looked for since the launch.
+	const looked = MutableRef.make(false)
+	// Whether a caller asked to sign in keeps what this device holds: an iPhone the tailnet let in without a session, refused each time it leaves it. A session refused has ended, and a browser may be shared. What cannot be read now, such as on a locked phone, is not lost.
+	const keeps = Effect.gen(function* () {
+		if (host.leavesForSignIn) return false
+		const known = Option.orElse(MutableRef.get(confirmed), () =>
+			Option.map(MutableRef.get(reopened), Struct.get('owner'))
+		)
+		// The answer can come before the copy is read.
+		if (Option.isNone(known)) return !MutableRef.get(looked) && (yield* snapshots.fromTailnet)
+		return !known.value.signOut && Option.isSome(yield* host.snapshot.storage.read('epoch'))
+	}).pipe(
+		Effect.tapError(error => Effect.logWarning('What this device saved could not be read', error)),
+		Effect.catchTag('SnapshotError', () => Effect.succeed(true))
+	)
 	const checking = MutableRef.make(Option.none<number>())
 	const measured = MutableRef.make(Option.none<number>())
 	function advance() {
@@ -61,6 +78,7 @@ export function accountState(host: AccountHost, registry: AtomRegistry.AtomRegis
 			// Emptied before the credentials move on, which opens them again: emptied after, a read in the middle of an answer would count as read.
 			forgetReads()
 			registry.set(currentAtom, AsyncResult.initial(true))
+			registry.set(outsideAtom, false)
 			registry.update(credentialsAtom, version => Number.increment(version))
 		})
 	}
@@ -90,7 +108,9 @@ export function accountState(host: AccountHost, registry: AtomRegistry.AtomRegis
 		credentialsAtom,
 		currentAtom,
 		isCurrent: (expected: number) => registry.get(credentialsAtom) === expected && !registry.get(changingAtom),
+		keeps,
 		measured,
+		outsideAtom,
 		reachableAtom,
 		// The device copy of a view, which only the account that saved it may reopen.
 		snapshot: <A>(schema: Schema.Codec<A, unknown>) => {
@@ -100,7 +120,9 @@ export function accountState(host: AccountHost, registry: AtomRegistry.AtomRegis
 				load: Effect.gen(function* () {
 					if (registry.get(credentialsAtom) !== 0 || !MutableRef.get(copyAllowed)) return Option.none()
 					const start = yield* Clock.currentTimeNanos
-					const found = yield* Effect.map(commits.withPermit(cache.load), Option.getOrUndefined)
+					const read = yield* Effect.option(commits.withPermit(cache.load))
+					if (Option.isSome(read)) MutableRef.set(looked, true)
+					const found = Option.getOrUndefined(Option.flatten(read))
 					if (registry.get(credentialsAtom) !== 0 || !MutableRef.get(copyAllowed) || Predicate.isUndefined(found)) {
 						return Option.none()
 					}
@@ -125,7 +147,7 @@ export function accountState(host: AccountHost, registry: AtomRegistry.AtomRegis
 						name: 'Read.firstValue',
 						start
 					})
-					return Option.some({savedAt: found.key.savedAt, value: found.value})
+					return Option.some({owner: found.key.owner, savedAt: found.key.savedAt, value: found.value})
 				}),
 				// Answers whether the value is on disk now, so a caller asks again for one that is not.
 				save(expected: number, value: A) {

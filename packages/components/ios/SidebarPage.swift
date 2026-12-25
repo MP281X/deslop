@@ -22,6 +22,8 @@ public struct SidebarAccount: Decodable, Hashable {
   let initial: String?
   public let name: String?
   let signingOut: Bool
+  // Whether the page stands on what this iPhone kept until someone signs in.
+  let signsIn: Bool
   let signsOut: Bool
 }
 
@@ -49,6 +51,7 @@ public struct SidebarPage<Content: View>: View {
   let accent: Color
   let open: (String) -> Void
   let retry: () -> Void
+  let signIn: () -> Void
   let signOut: () -> Void
   let content: (PagePose) -> Content
   @Environment(\.horizontalSizeClass) private var width
@@ -63,16 +66,17 @@ public struct SidebarPage<Content: View>: View {
   // A page with nothing to choose beside it but the account.
   public init(
     account: SidebarAccount?, notice: String?, tool: SidebarTool?, accent: Color, retry: @escaping () -> Void,
-    signOut: @escaping () -> Void, @ViewBuilder content: @escaping (PagePose) -> Content
+    signIn: @escaping () -> Void, signOut: @escaping () -> Void, @ViewBuilder content: @escaping (PagePose) -> Content
   ) {
     self.init(
       account: account, notice: notice, tool: tool, items: [], selected: nil, accent: accent, open: { _ in }, retry: retry,
-      signOut: signOut, content: content)
+      signIn: signIn, signOut: signOut, content: content)
   }
 
   init(
     account: SidebarAccount?, notice: String?, tool: SidebarTool? = nil, items: [SidebarItem], selected: String?, accent: Color,
-    open: @escaping (String) -> Void, retry: @escaping () -> Void, signOut: @escaping () -> Void, @ViewBuilder content: @escaping (PagePose) -> Content
+    open: @escaping (String) -> Void, retry: @escaping () -> Void, signIn: @escaping () -> Void, signOut: @escaping () -> Void,
+    @ViewBuilder content: @escaping (PagePose) -> Content
   ) {
     self.account = account
     self.notice = notice
@@ -82,11 +86,12 @@ public struct SidebarPage<Content: View>: View {
     self.accent = accent
     self.open = open
     self.retry = retry
+    self.signIn = signIn
     self.signOut = signOut
     self.content = content
   }
 
-  private var hasAccount: Bool { account.map { $0.name != nil || $0.signsOut } ?? false }
+  private var hasAccount: Bool { account.map { $0.name != nil || $0.signsIn || $0.signsOut } ?? false }
 
   public var body: some View {
     GeometryReader { bounds in
@@ -132,8 +137,8 @@ public struct SidebarPage<Content: View>: View {
                 menu(account, size: 48).glassEffect(.regular.interactive(), in: .circle)
                   .position(x: strip.midX, y: strip.minY - 40)
               }
-              if apart, let notice {
-                told(notice, size: 48).glassEffect(.regular.interactive(), in: .circle).position(x: strip.midX, y: strip.minY + 16)
+              if apart, let warned {
+                told(warned, size: 48).glassEffect(.regular.interactive(), in: .circle).position(x: strip.midX, y: strip.minY + 16)
               }
             }
             .ignoresSafeArea()
@@ -198,6 +203,13 @@ public struct SidebarPage<Content: View>: View {
     let window: String
   }
 
+  private struct Warning: Hashable {
+    let notice: String
+    let signsIn: Bool
+  }
+
+  private var warned: Warning? { notice.map { Warning(notice: $0, signsIn: account?.signsIn == true) } }
+
   private var space: some ToolbarContent {
     ToolbarItem(placement: .topBarTrailing) { Color.clear.frame(width: 32, height: 32).accessibilityHidden(true) }
       .axisBehavior(.verticalPreferred)
@@ -220,19 +232,24 @@ public struct SidebarPage<Content: View>: View {
 
   // Why the page may be out of date stands among the bar's items, after all others where there is a strip and across from it along the top, so neither the page nor another item moves as it comes and goes.
   private func warning(_ pose: PagePose) -> some ToolbarContent {
-    ForEach([notice].compactMap(\.self).map { Drawn(shown: $0, ink: accent, window: pose.window) }, id: \.self) { drawn in
+    ForEach([warned].compactMap(\.self).map { Drawn(shown: $0, ink: accent, window: pose.window) }, id: \.self) { drawn in
       ToolbarItem(placement: pose.across ? .topBarLeading : .topBarTrailing) { told(drawn.shown) }.axisBehavior(.verticalPreferred)
     }
   }
 
-  private func told(_ notice: String, size: CGFloat? = nil) -> some View {
+  private func told(_ warning: Warning, size: CGFloat? = nil) -> some View {
     Menu {
-      Section(notice) { Button("Retry", systemImage: "arrow.clockwise", action: retry) }
+      Section(warning.notice) {
+        Button("Retry", systemImage: "arrow.clockwise", action: retry)
+        if warning.signsIn { signInButton }
+      }
     } label: {
       warningSign.frame(width: size, height: size).contentShape(.rect)
     }
-    .accessibilityLabel(notice)
+    .accessibilityLabel(warning.notice)
   }
+
+  private var signInButton: some View { Button("Sign In", systemImage: "person.crop.circle", action: signIn) }
 
   // Its words are the menu's title, as on the web's bar.
   private var warningSign: some View { Image(systemName: "exclamationmark.triangle").foregroundStyle(Color.odd) }
@@ -240,7 +257,9 @@ public struct SidebarPage<Content: View>: View {
   // All of `size` takes the tap; in a bar iOS sees to that.
   private func menu(_ account: SidebarAccount, size: CGFloat? = nil) -> some View {
     Menu {
-      if account.signsOut {
+      if account.signsIn {
+        Section(account.name.map { "@\($0)" } ?? "") { signInButton }
+      } else if account.signsOut {
         Section(account.name.map { "@\($0)" } ?? "") {
           Button("Sign Out", systemImage: "rectangle.portrait.and.arrow.right", role: .destructive, action: signOut)
             .disabled(account.signingOut)

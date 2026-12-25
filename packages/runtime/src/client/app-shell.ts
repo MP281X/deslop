@@ -1,9 +1,10 @@
-import {Array, DateTime, Effect, Equal, Function, Match, Option, Predicate, Schema, Stream, pipe} from 'effect'
+import {Array, DateTime, Effect, Equal, Function, Match, Option, Predicate, Schema, Stream, Struct, pipe} from 'effect'
 
 import {AsyncResult, Atom} from 'effect/reactivity'
 import {Command, Component, Subscription, UiSchema} from 'effect/ui'
 import type {View} from 'effect/ui'
 
+import {SIGN_IN_FAILED, SIGN_OUT_FAILED} from '@deslop/components/components'
 import {SignedIn} from '@deslop/components/model'
 
 import {isDeniedCause, needsSignInCause} from '#client/live-stream.ts'
@@ -27,15 +28,20 @@ function accessOf(account: AsyncResult.AsyncResult<unknown, AuthError>) {
 class SessionView extends Schema.Class<SessionView, {readonly brand: unique symbol}>('runtime/SessionView')({
 	access: Access,
 	account: Schema.OptionFromUndefinedOr(SignedIn),
-	generation: Schema.Int
+	generation: Schema.Int,
+	// Whether the page stands on what this device kept, for want of the tailnet or a sign-in.
+	outside: Schema.Boolean
 }) {
-	static readonly initial = SessionView.make({access: 'asking', account: Option.none(), generation: 0})
+	static readonly initial = SessionView.make({access: 'asking', account: Option.none(), generation: 0, outside: false})
 }
+
+// What failed, as its alert is titled, and why.
+const Failure = {text: Schema.String, title: Schema.String}
 
 const ShellMessage = UiSchema.TaggedEnum({
 	AcknowledgeSignOutProblem: {},
 	Clock: {now: DateTimeUtcFromFiniteMillis},
-	Failed: {text: Schema.String},
+	Failed: Failure,
 	Retry: {},
 	Session: {session: SessionView},
 	SignIn: {},
@@ -48,7 +54,7 @@ function appShell(options: {readonly name: string}) {
 		message: ShellMessage,
 		model: Schema.Struct({
 			// Why the last sign-in or sign-out failed, until the next one or until someone is let in.
-			failure: Schema.Option(Schema.String),
+			failure: Schema.Option(Schema.Struct(Failure)),
 			now: DateTimeUtcFromFiniteMillis,
 			session: SessionView,
 			// Whether the sign-in screen stood last, which an outage does not change.
@@ -65,7 +71,9 @@ function appShell(options: {readonly name: string}) {
 				pending: p.isRunning(SignOut),
 				press: p.part((el, event: string) => el.on(event, ShellMessage.SignOut())),
 				// Said once it is known whether it goes over the app or on the sign-in screen.
-				problem: Option.filter(model.failure, () => !model.signedOut && model.session.access !== 'asking')
+				problem: Option.filter(model.failure, () => !model.signedOut && model.session.access !== 'asking'),
+				signIn: p.part((el, event: string) => el.on(event, ShellMessage.SignIn())),
+				signsIn: model.session.outside
 			},
 			appName: options.name,
 			authenticate: p.part((el, event: string) => el.on(event, ShellMessage.SignIn())),
@@ -78,7 +86,11 @@ function appShell(options: {readonly name: string}) {
 					model.session.access === 'signIn' ||
 					Array.some(reads, read => AsyncResult.isFailure(read) && needsSignInCause(read.cause))
 				) {
-					const failure = Option.orElse(model.failure, Function.constant(held))
+					const failure = pipe(
+						model.failure,
+						Option.map(Struct.get('text')),
+						Option.orElse(() => held)
+					)
 					return Option.some({
 						signIn: true,
 						signInFailed: Option.isSome(failure),
@@ -107,7 +119,8 @@ function appShell(options: {readonly name: string}) {
 								SessionView.make({
 									access: accessOf(get(shell.account)),
 									account: Option.map(AsyncResult.value(get(shell.account)), signedIn),
-									generation: get(shell.credentials)
+									generation: get(shell.credentials),
+									outside: get(shell.outside)
 								})
 							),
 							Atom.toStream,
@@ -120,7 +133,7 @@ function appShell(options: {readonly name: string}) {
 		update: {
 			AcknowledgeSignOutProblem: $ => $.evolve({failure: Option.none()}),
 			Clock: ($, message) => $.evolve({now: message.now}),
-			Failed: ($, message) => $.evolve({failure: Option.some(message.text)}),
+			Failed: ($, message) => $.evolve({failure: Option.some(Struct.pick(message, ['text', 'title']))}),
 			Retry: $ => $.run(Command.asNoop(Refresh.make({}))),
 			// Signing in or out swaps the whole page for the problem or back, so the page fades through it.
 			Session: ($, message) => {
@@ -143,7 +156,7 @@ function appShell(options: {readonly name: string}) {
 					pipe(
 						Authenticate.make({}),
 						Command.match({
-							onFailure: error => ShellMessage.Failed({text: error.message}),
+							onFailure: error => ShellMessage.Failed({text: error.message, title: SIGN_IN_FAILED}),
 							onSuccess: Function.constant(Component.noop)
 						})
 					)
@@ -151,7 +164,7 @@ function appShell(options: {readonly name: string}) {
 			SignOut: $ =>
 				$.evolve({failure: Option.none()}).run(
 					Command.match(SignOut.make({}), {
-						onFailure: error => ShellMessage.Failed({text: error.message}),
+						onFailure: error => ShellMessage.Failed({text: error.message, title: SIGN_OUT_FAILED}),
 						onSuccess: Function.constant(Component.noop)
 					})
 				)

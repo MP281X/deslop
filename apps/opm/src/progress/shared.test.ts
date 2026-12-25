@@ -22,9 +22,10 @@ import {Atom, AtomRegistry} from 'effect/reactivity'
 import {SqlClient} from 'effect/sql'
 
 import {layerMemoryStore} from '@deslop/runtime/server/store'
+import {UserId} from '@deslop/runtime/shared/auth'
 
 import {unsentWrites} from './screen.ts'
-import {recorded, stillUnsent, turnedAt, withUnsent} from './shared.ts'
+import {givenBack, recorded, stillUnsent, turnedAt, withUnsent} from './shared.ts'
 import type {Unsent} from './shared.ts'
 
 import {makeCatalogue} from '#chapters/catalogue.ts'
@@ -283,4 +284,20 @@ it.layer(layer)(test => {
 			assert.deepStrictEqual(MutableRef.get(sent), [1, 2, 0])
 		})
 	)
+})
+
+function letIn(reader: UserId, generation: number) {
+	return {generation, outside: false, reader: Option.some(reader), unsent: HashMap.empty()}
+}
+
+it('places read off the tailnet go back to the person who read them, and to nobody else', () => {
+	const unsent = read(HashMap.empty(), LAST_SEEN, [5])
+	const reader = UserId.make('github:1')
+	const start = {generation: 0, owner: Option.some(reader), unsent: HashMap.empty()}
+	const [left] = givenBack(start, {generation: 0, outside: true, reader: Option.none(), unsent})
+	const [signingIn] = givenBack(left, {generation: 1, outside: false, reader: Option.none(), unsent: HashMap.empty()})
+	assert.deepStrictEqual(givenBack(signingIn, letIn(reader, 1))[1], [unsent])
+	assert.deepStrictEqual(givenBack(signingIn, letIn(UserId.make('github:2'), 1))[1], [])
+	// Back on the tailnet the sign-in never changed, so they are still there.
+	assert.deepStrictEqual(givenBack(left, letIn(reader, 0))[1], [])
 })

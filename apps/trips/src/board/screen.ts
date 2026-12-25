@@ -74,7 +74,7 @@ export class TripsReads extends Context.Service<TripsReads>()('@deslop/trips/boa
 
 		const sessionAtom = Atom.readable(get => {
 			const account = get(shell.account)
-			if (get(shell.blocked) || !AsyncResult.isSuccess(account)) {
+			if (get(shell.blocked) || get(shell.outside) || !AsyncResult.isSuccess(account)) {
 				return Option.none<{account: Account; generation: number}>()
 			}
 			return Option.some({account: account.value, generation: get(shell.credentials)})

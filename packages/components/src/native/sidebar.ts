@@ -23,6 +23,8 @@ export type AccountOptions = {
 	readonly account: Option.Option<SignedIn>
 	readonly pending: boolean
 	readonly press: Press
+	readonly signIn: Press
+	readonly signsIn: boolean
 }
 
 // Each completed write as one haptic: `count` grows by one per write, `feedback` says how the last one ended.
@@ -36,7 +38,7 @@ const page = packageView<{
 	readonly selected: string
 	readonly writeCount: number
 	readonly writeFeedback: string
-}>('SidebarPageView', ['open', 'retry', 'signOut'])
+}>('SidebarPageView', ['open', 'retry', 'signIn', 'signOut'])
 
 // The page itself, or what stands over it once nothing else does, such as an alert.
 export const pagePart = packageView<{readonly over: boolean}>('PagePartView', [])
@@ -72,20 +74,22 @@ export function sidebarPage<M>(options: {
 			'account',
 			pipe(
 				options.account.account,
-				Option.map(signedIn => ({
-					avatar: Option.getOrUndefined(signedIn.profile.avatar),
-					initial: Profile.initial(signedIn.profile),
-					name: signedIn.profile.name,
-					signingOut: options.account.pending,
-					signsOut: signedIn.signOut
-				})),
-				Option.match({onNone: Function.constant(''), onSome: encodeJson})
+				Option.match({
+					onNone: () => ({signsOut: false}),
+					onSome: signedIn => ({
+						avatar: Option.getOrUndefined(signedIn.profile.avatar),
+						initial: Profile.initial(signedIn.profile),
+						name: signedIn.profile.name,
+						signsOut: signedIn.signOut
+					})
+				}),
+				shown => encodeJson({...shown, signingOut: options.account.pending, signsIn: options.account.signsIn})
 			)
 		)
 		.prop('writeCount', options.writes?.count ?? 0)
 		.prop('writeFeedback', options.writes?.feedback ?? 'success')
 		.children(pagePart<M>().key('main').children(options.main), options.over)
 	const opens = Predicate.isUndefined(options.sidebar) ? view : options.sidebar.open(view, 'open')
-	const asks = options.retry(options.account.press(opens, 'signOut'), 'retry')
+	const asks = options.retry(options.account.signIn(options.account.press(opens, 'signOut'), 'signIn'), 'retry')
 	return system.Host<M>().key('page').style({flex: 1}).children(asks)
 }

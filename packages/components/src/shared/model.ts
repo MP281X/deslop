@@ -29,13 +29,16 @@ export type ButtonOptions = {
 // A failure the iPhone shows as the system's alert, titled by `label`, never as a sheet.
 export type FailureAlertOptions = {cause?: string | undefined; dismiss: Press; label: string}
 
-// The shell's account as every screen draws it: who is signed in, how to sign out and why the last one failed.
+// The shell's account as every screen draws it: who is signed in, how to sign out or in and why the last one failed.
 export type AccountSignOut = {
 	readonly account: Option.Option<SignedIn>
 	readonly acknowledge: Press
 	readonly pending: boolean
 	readonly press: Press
-	readonly problem: Option.Option<string>
+	readonly problem: Option.Option<{readonly text: string; readonly title: string}>
+	readonly signIn: Press
+	// Whether the page stands on what the device kept until someone signs in.
+	readonly signsIn: boolean
 }
 
 // What is asked before something goes for good, as the iPhone's system alert and the web's dialog: the question, the word that does it, and the presses that do it or leave it.

@@ -139,7 +139,7 @@ it.effect(
 		yield* board.save(OWNER, 'B12')
 		const locked = AuthError.make({message: 'Locked', reason: 'Unavailable'})
 		assert.isTrue(
-			Option.isNone(yield* deviceSnapshots({...host, hasSession: Effect.fail(locked)}).snapshot(Schema.String).load)
+			yield* Effect.isFailure(deviceSnapshots({...host, hasSession: Effect.fail(locked)}).snapshot(Schema.String).load)
 		)
 		const unavailable = deviceSnapshots({
 			...host,
@@ -148,7 +148,7 @@ it.effect(
 				read: entry => (entry === 'epoch' ? Effect.fail(SnapshotError.make({cause: 'locked'})) : storage.read(entry))
 			}
 		}).snapshot(Schema.String)
-		assert.isTrue(Option.isNone(yield* unavailable.load))
+		assert.isTrue(yield* Effect.isFailure(unavailable.load))
 		assert.isTrue(yield* Effect.isFailure(unavailable.save(OWNER, 'C4')))
 		assert.strictEqual(Option.getOrThrow(yield* board.load).value, 'B12')
 		const large = String.repeat('x', 1_500_001)
