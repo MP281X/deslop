@@ -265,24 +265,7 @@ export class HeroActor {
 	}
 
 	private drawEquipment(parts: Parts, p: Fighter, h: Vec3, d: Vec3, side: Vec3) {
-		Option.match(p.mv.blade, {
-			onNone: () => {
-				if (p.weapon !== 'blade' && p.weapon !== 'bare') {
-					drawHeldWeapon(parts, p.weapon, h, d, side, p.long)
-				}
-			},
-			onSome: q => {
-				const w = q.t * 22
-				drawWeapon(
-					parts,
-					p.weapon,
-					[q.x - Math.sin(w) * p.long * 0.5, q.y, q.z - Math.cos(w) * p.long * 0.5],
-					[Math.sin(w), 0, Math.cos(w)],
-					[Math.cos(w), 0, -Math.sin(w)],
-					p.long
-				)
-			}
-		})
+		if (p.weapon !== 'blade' && p.weapon !== 'bare') drawHeldWeapon(parts, p.weapon, h, d, side, p.long)
 		if (p.weapon !== 'shield') return
 		const top = p.s === 'brace'
 		const q: Vec3 = [this.fig.pt.left[0], this.fig.pt.left[1], this.fig.pt.left[2]]
@@ -316,7 +299,7 @@ export class HeroActor {
 		if (facing.back) this.fig.gait = prevGait - (this.fig.gait - prevGait)
 		if (picked.name === 'run' && Math.floor(this.fig.gait * 2) !== Math.floor(prevGait * 2)) fighter.foot = 1
 
-		this.fig.hideSword = fighter.weapon !== 'blade' || Option.isSome(fighter.mv.blade)
+		this.fig.hideSword = fighter.weapon !== 'blade'
 		this.fig.lit = fighter.pieces < 2 || fighter.s === 'move' ? 0.9 : 0
 
 		const h: Vec3 = [

@@ -1,28 +1,32 @@
 // The rules, without a picture. He is closed until a blow of his gets its answer; then he is open, and the air is where it counts.
-import {
-	Array,
-	Function,
-	MutableHashSet,
-	MutableRef,
-	Number,
-	Option,
-	Predicate,
-	Schema,
-	String,
-	Struct,
-	pipe
-} from 'effect'
+import {Array, Function, MutableHashSet, MutableRef, Number, Option, Predicate, Schema, Struct, pipe} from 'effect'
 
 import {boxPoint, cut, push, segBox, segSeg, whip} from './hits.ts'
 import type {BladeEdge, Capsule, OrientedBox} from './hits.ts'
 import {add, clamp, damp, fx, fz, hyp2, len, lerp, mul, rng, rx, rz, sub, unit, wrap} from './math.ts'
 import type {Vec3} from './math.ts'
-import {MOVE, dive, flyBlade, force, fresh, jump, landed, steer, throwBlade, tick, touch, wallJump} from './move.ts'
+import {MOVE, dive, force, fresh, jump, landed, lay, rise, steer, tick, touch, wallJump} from './move.ts'
 import type {MoveBody, MoveState} from './move.ts'
 import {MOVES} from './moves.ts'
 import type {ActionKind, MoveSpec} from './moves.ts'
-import {HL, HT, HW, LIT, blade, bonesBoss, capsule, partAt, poseBoss, posePerson, reachArm, shapes} from './pose.ts'
+import {
+	HL,
+	HT,
+	HW,
+	LIT,
+	blade,
+	bonesBoss,
+	capsule,
+	partAt,
+	poseBoss,
+	posePerson,
+	reachArm,
+	shapes,
+	shieldBox
+} from './pose.ts'
 import type {BossBones, BossPose, PersonPose, PosedBoss, PosedPerson} from './pose.ts'
+import {depth, escape, solid} from './solid.ts'
+import type {Things} from './solid.ts'
 
 import type {BlowKind, BlowSpec, BossSpec, BossState, BossTrick} from '#bosses/boss.ts'
 import {DOORMAN} from '#bosses/doorman.ts'
@@ -473,6 +477,8 @@ export class Fighter implements PosedPerson, MoveBody {
 	graze = false
 	home2 = false
 	hop = 0
+	hx = 0
+	hz = 0
 	idle = 0
 	inChain = false
 	inv = 0
@@ -1010,7 +1016,6 @@ export class Fighter implements PosedPerson, MoveBody {
 		this.sinceDodge += dt
 		this.sinceJump += dt
 		tick(this, dt, this.ground)
-		if (!this.foe) this.steps(dt)
 		this.rest += dt
 		this.any += dt
 		this.mx = input.mx
@@ -1145,9 +1150,10 @@ export class Fighter implements PosedPerson, MoveBody {
 		const y0: number = this.y
 		const x0: number = this.x
 		const z0: number = this.z
-		this.x += this.vx * dt
+		const across = this.incline() * dt
+		this.x += this.vx * across
 		this.y += this.vy * dt
-		this.z += this.vz * dt
+		this.z += this.vz * across
 		this.edge(x0, z0, {wasGround})
 		if (this.s !== 'down' && this.s !== 'hurt') this.feet(y0)
 		this.resolveFloor({wasGround})
@@ -1163,6 +1169,14 @@ export class Fighter implements PosedPerson, MoveBody {
 		this.pushFromPeople(dt)
 		this.x = clamp(this.x, -HALF + 0.4, HALF - 0.4)
 		this.z = clamp(this.z, -HALF + 0.4, HALF - 0.4)
+	}
+
+	// How the ground rises under the feet, and what a metre of it is on the map.
+	private incline() {
+		const tile = this.ground && this.vy <= 0 ? Option.some(this.sim.ground.tile(this.x, this.z)) : Option.none()
+		this.hx = Option.match(tile, {onNone: Function.constant(0), onSome: Struct.get('gx')})
+		this.hz = Option.match(tile, {onNone: Function.constant(0), onSome: Struct.get('gz')})
+		return lay(rise(this))
 	}
 
 	private gravityRate() {
@@ -1223,6 +1237,20 @@ export class Fighter implements PosedPerson, MoveBody {
 		}
 	}
 
+	// Out of something solid; the speed into it is gone, unless a blow of yours is still on its way.
+	shove(way: Vec3) {
+		this.x = clamp(this.x + way[0], -HALF + 0.4, HALF - 0.4)
+		this.z = clamp(this.z + way[2], -HALF + 0.4, HALF - 0.4)
+		this.y = Number.max(this.y, this.sim.groundAt(this.x, this.z)) + way[1]
+		if (way[1] > 0 && this.vy < 0) this.vy = 0
+		const l = hyp2(way[0], way[2])
+		if (l < 1e-4 || (this.s === 'move' && !this.done)) return
+		const into = (this.vx * way[0] + this.vz * way[2]) / l
+		if (into >= 0) return
+		this.vx -= (way[0] / l) * into
+		this.vz -= (way[2] / l) * into
+	}
+
 	private pushFromPeople(dt: number) {
 		if (this === this.sim.me || this.s === 'down') return
 		for (const p of this.sim.people) {
@@ -1279,114 +1307,6 @@ export class Fighter implements PosedPerson, MoveBody {
 
 	private overGround(x: number, z: number) {
 		return this.sim.groundAt(x, z) - this.y
-	}
-
-	// The thrown weapon: a step for whoever's feet meet it, an edge for whatever it meets on the way out.
-	private steps(dt: number) {
-		Option.map(this.mv.blade, bladeState => {
-			const prevPos: Vec3 = [bladeState.x, bladeState.y, bladeState.z]
-			const result = flyBlade(this, dt)
-			if (result === 'step') {
-				this.hopFromBlade('blade')
-				return
-			}
-			if (String.isNonEmpty(result)) {
-				this.sim.say('home', {who: this})
-				return
-			}
-			for (const p of this.sim.people) {
-				if (p !== this && p.s !== 'down' && !p.ground && flyBlade(this, 0, p) === 'step') {
-					p.hopFromBlade(`blade${this.id}`)
-				}
-			}
-			if (bladeState.cut || bladeState.t > 0.2) return
-			const nowPos: Vec3 = [bladeState.x, bladeState.y, bladeState.z]
-			if (len(sub(nowPos, prevPos)) < 1e-4) return
-			if (this.checkBladeBossHit(prevPos, nowPos)) this.stopThrownBlade()
-			this.checkBladeBodyHits(nowPos)
-		})
-	}
-
-	hopFromBlade(k: string) {
-		this.hop = 0.24
-		this.airDodge = false
-		this.slip = false
-		if (this.s === 'dodge' || this.s === 'move') this.go('free')
-		const at: Vec3 = [this.x, this.y, this.z]
-		this.link(k, at)
-		this.sim.emitHop(this, at, k, {again: false})
-	}
-
-	private stopThrownBlade() {
-		this.mv.blade = Option.map(this.mv.blade, b => ({
-			...b,
-			X: b.x,
-			Y: b.y,
-			Z: b.z,
-			cut: true,
-			x0: b.x,
-			y0: b.y,
-			z0: b.z
-		}))
-	}
-
-	private markThrownBladeCut() {
-		this.mv.blade = Option.map(this.mv.blade, b => ({...b, cut: true}))
-	}
-
-	private checkBladeBossHit(prevPos: Vec3, nowPos: Vec3) {
-		const boss = this.sim.boss
-		if (!boss.alive || boss.s === 'turn' || hyp2(boss.x - nowPos[0], boss.z - nowPos[2]) >= 9) return false
-		const expanded = Array.map(shapes(boss.bones), s => ({...s, r: s.r + 0.25}))
-		const hit = cut({h: prevPos, t: prevPos}, {h: nowPos, t: nowPos}, expanded, Option.some(boss.bones.door), HAND)[0]
-		if (Predicate.isUndefined(hit)) return false
-		const dir = unit(sub(nowPos, prevPos))
-		const hitForce = force(this)
-		if (boss.soft(hit.part)) {
-			boss.react(hit.part, dir, 0.4)
-			this.sim.emitHit(this, {
-				air: false,
-				at: hit.at,
-				dir,
-				foe: false,
-				n: Number.round(24 * hitForce, 0),
-				part: hit.part,
-				w: 0.4
-			})
-			if (this.sim.authority !== 'client') boss.take(24 * hitForce * this.power, this)
-			this.link('thrown', hit.at)
-		} else {
-			this.sim.emitClang(this, hit.at, dir, hit.part)
-		}
-		return true
-	}
-
-	private checkBladeBodyHits(nowPos: Vec3) {
-		for (const other of [...this.sim.people, ...this.sim.foes]) {
-			Option.map(this.mv.blade, bladeState => {
-				if (
-					other !== this &&
-					!bladeState.cut &&
-					other.s !== 'down' &&
-					other.s !== 'rise' &&
-					hyp2(other.x - bladeState.x, other.z - bladeState.z) < 0.6 &&
-					bladeState.y > other.y &&
-					bladeState.y < other.y + 1.6
-				) {
-					this.markThrownBladeCut()
-					this.applyBladeBodyHit(other, nowPos, Math.atan2(bladeState.X - bladeState.x0, bladeState.Z - bladeState.z0))
-				}
-			})
-		}
-	}
-
-	private applyBladeBodyHit(other: Fighter, nowPos: Vec3, awayYaw: number) {
-		if (other.foe) {
-			if (this.sim.authority !== 'client') other.struck(this, nowPos)
-		} else if (!other.safe && other.inv <= 0 && other.bump <= 0) {
-			this.sim.stats.friend = Number.increment(this.sim.stats.friend)
-			if (this.sim.authority !== 'client') other.nudge(this, awayYaw, nowPos, 0.8)
-		}
 	}
 
 	stand() {
@@ -1580,7 +1500,6 @@ export class Fighter implements PosedPerson, MoveBody {
 			return
 		}
 		if (this.slip && !this.ground) return
-		if (Option.isSome(this.mv.blade) && a !== 'rope') return
 		if (a === 'rope') {
 			this.throwRope(stick, want)
 			return
@@ -1593,14 +1512,7 @@ export class Fighter implements PosedPerson, MoveBody {
 	}
 
 	private doTake(stick: number, want: number) {
-		if (!this.ground && this.weapon !== 'bare') {
-			if (throwBlade(this)) {
-				this.mv.blade = Option.map(this.mv.blade, b => ({...b, cut: false}))
-				this.sim.say('toss', {who: this})
-			}
-			return
-		}
-		this.sim.take(this, stick, want)
+		if (this.ground) this.sim.take(this, stick, want)
 	}
 
 	private doDodge(stick: number, want: number, input: FighterInput) {
@@ -3485,6 +3397,9 @@ export class Sim {
 	won = false
 	onBlowCheck: Option.Option<BlowCheckFn> = Option.none()
 
+	// His body in this step, for everybody who may bump into it.
+	private himself: readonly Capsule[] = []
+
 	constructor(options: SimOptions = {}) {
 		this.o = buildSimConfig(options)
 		const count = clamp(Number.increment(this.o.friends), 1, MAX_PLAYERS)
@@ -3887,10 +3802,75 @@ export class Sim {
 		if (this.authority !== 'client') {
 			for (const f of this.foes) f.live(dt)
 		}
+		this.apart()
 		this.fly(dt)
 		this.thrown(dt)
 		this.checkAllDown()
 		if (this.won || this.lost) this.endT += dt
+	}
+
+	// Everybody out of everything, whatever they are doing. Again if a step up or somebody else's elbow put them back in.
+	private apart() {
+		const own = Array.filter([...this.people, ...this.foes], p => this.moves(p))
+		this.himself = this.boss.s === 'dead' ? [] : shapes(this.boss.bones)
+		const rounds = MutableRef.make(0)
+		while (MutableRef.get(rounds) < 3 && Array.reduce(own, false, (any, p) => this.free(p) || any)) {
+			MutableRef.set(rounds, Number.increment(MutableRef.get(rounds)))
+		}
+	}
+
+	// A person belongs to the machine they play on, everybody else to the server.
+	private moves(p: Fighter) {
+		if (p.s === 'down' || p.onRamp) return false
+		if (this.authority === 'client') return p === this.me
+		return this.authority === 'local' || p.foe || p.power < 1
+	}
+
+	// What somebody can bump into, as it stands now: him, his door, the others and their shields.
+	private things(me: Fighter) {
+		const reach = Option.isSome(this.boss.bones.long) ? 14 : 6
+		const isNear = this.boss.s !== 'dead' && hyp2(this.boss.x - me.x, this.boss.z - me.z) < reach
+		const others = Array.filter(
+			[...this.people, ...this.foes],
+			q => q !== me && q.s !== 'down' && Math.abs(q.x - me.x) < 3 && Math.abs(q.z - me.z) < 3
+		)
+		const shields = pipe(
+			others,
+			Array.filter(q => q.weapon === 'shield'),
+			Array.map(shieldBox)
+		)
+		return {
+			boxes: isNear ? [this.boss.bones.door, ...shields] : shields,
+			capsules: [...(isNear ? this.himself : []), ...Array.map(others, q => ({...capsule(q), r: 0.2}))]
+		} satisfies Things
+	}
+
+	private free(p: Fighter) {
+		const things = this.things(p)
+		const body: Capsule = {...capsule(p), r: 0.24}
+		return Option.match(solid(body, things), {
+			onNone: Function.constFalse,
+			onSome: way => {
+				const up = this.stepUp(p, way[0], way[2])
+				const lifted: Vec3 = [way[0], way[1] + up, way[2]]
+				const isFree = up < 0.5 && depth({a: add(body.a, lifted), b: add(body.b, lifted), r: body.r}, things) <= 0.03
+				p.shove(
+					isFree
+						? way
+						: Option.getOrElse(
+								escape(body, things, (x, z) => this.stepUp(p, x, z) < 0.5),
+								Function.constant(way)
+							)
+				)
+				return true
+			}
+		})
+	}
+
+	// How far up it is to where somebody is pushed; nobody is pushed over the edge.
+	private stepUp(p: Fighter, x: number, z: number) {
+		if (Math.abs(p.x + x) > HALF - 0.4 || Math.abs(p.z + z) > HALF - 0.4) return 9
+		return Number.max(0, this.groundAt(p.x + x, p.z + z) - p.y)
 	}
 
 	private isPlayerBusy() {

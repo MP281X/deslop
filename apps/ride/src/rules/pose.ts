@@ -758,6 +758,15 @@ export function capsule(p: {readonly s: string; readonly x: number; readonly y: 
 		: {a: [p.x, p.y + 0.3, p.z], b: [p.x, p.y + 1.3, p.z], r: 0.3}
 }
 
+// The shield as it is drawn: before the left hand, or overhead for a friend to jump from.
+export function shieldBox(p: PosedPerson): OrientedBox {
+	const f: Vec3 = [fx(p.yaw), 0, fz(p.yaw)]
+	const isTop = p.s === 'brace'
+	const N: Vec3 = isTop ? [0, 1, 0] : unit(add(f, [rx(p.yaw), 0, rz(p.yaw)], -0.5))
+	const A: Vec3 = isTop ? f : [0, 1, 0]
+	return {A, N, W: unit(cross(A, N)), c: add(bonesPerson(p).arms[1][2], N, 0.1), l: 0.46, t: 0.04, w: 0.4}
+}
+
 // ---- the Doorman poses
 const D0: BossPose = {
 	L: [0.06, 1, 0.06],
