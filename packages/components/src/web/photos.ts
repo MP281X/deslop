@@ -55,7 +55,7 @@ function zoom(event: MouseEvent) {
 	})
 }
 
-// The viewer opens on the picture tapped; ← and →, its buttons or a tap on a small picture turn the pictures, a double tap or click zooms one to its full size and back, and a click on the black around a picture closes it as Escape does.
+// The viewer opens on the picture tapped; ← and →, its buttons or a tap on a small picture turn the pictures, a double tap or click zooms one to its full size over the page and back, and a click on the black around a picture closes it as Escape does.
 const LightboxPlace = Mount.makeStream('PhotoLightboxPlace', {args: {index: Schema.Int}}, (node, initial) =>
 	watch<never>(() => {
 		if (!(node instanceof HTMLDialogElement)) throw new TypeError('The photo viewer needs a dialog element')
@@ -86,17 +86,24 @@ const LightboxPlace = Mount.makeStream('PhotoLightboxPlace', {args: {index: Sche
 		const opener = dialog.ownerDocument.activeElement
 		// The picture it is headed for: where a key or button sends it, and where a swipe settles, so a resize mid-turn lands on a whole picture.
 		const aim = MutableRef.make(initial.index)
+		// Whether a picture stood zoomed over the page, which it then stops.
+		function rest() {
+			const zoomed = strip.querySelector('[data-zoomed]')
+			zoomed?.removeAttribute('data-zoomed')
+			return Predicate.isNotNull(zoomed)
+		}
 		function settle(behavior: ScrollBehavior) {
 			strip.scrollTo({behavior, left: MutableRef.get(aim) * strip.clientWidth})
 		}
 		// A turn to the picture beside the one it is headed for: the slot itself, so a swipe, a key and a button move one way.
 		function turn(step: number) {
 			if (strip.clientWidth <= 0) return
+			const zoomed = rest()
 			MutableRef.set(
 				aim,
 				Number.clamp(MutableRef.get(aim) + step, {maximum: Number.decrement(strip.children.length), minimum: 0})
 			)
-			settle(matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth')
+			settle(zoomed || matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth')
 		}
 		function settled() {
 			MutableRef.set(aim, Number.decrement(shown(strip)))
@@ -133,6 +140,8 @@ const LightboxPlace = Mount.makeStream('PhotoLightboxPlace', {args: {index: Sche
 			})
 		}
 		function keydown(event: KeyboardEvent) {
+			// Escape takes a zoomed picture back to its place first.
+			if (event.key === 'Escape' && rest()) event.preventDefault()
 			if (event.altKey || event.metaKey || event.ctrlKey || event.shiftKey) return
 			if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return
 			event.preventDefault()

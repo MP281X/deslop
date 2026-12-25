@@ -87,7 +87,20 @@
 	display: none;
 }
 
-/* Zoomed, a picture shows at its own size, in the middle where that is smaller than the slide, which scrolls under the pointer or finger. */
+/* Zoomed, a picture takes the whole page over the buttons, at its own size or larger, and scrolls under the pointer or finger. */
+.ui-lightbox-picture:has([data-zoomed]) {
+	position: fixed;
+	inset: 0 0 var(--foot);
+	z-index: 1;
+	width: auto;
+	height: auto;
+	aspect-ratio: auto;
+	background: var(--canvas);
+
+	> .ui-lightbox-turns {
+		display: none;
+	}
+}
 .ui-lightbox-slide[data-zoomed] {
 	position: relative;
 	grid-template: auto / auto;
@@ -197,6 +210,10 @@
 		background: var(--fill);
 		cursor: pointer;
 	}
+	/* Around the line that marks the one shown. */
+	> button:focus-visible {
+		outline-offset: 0;
+	}
 	> button[aria-current]::after {
 		position: absolute;
 		inset: 0;
@@ -239,7 +256,7 @@
 	.ui-lightbox:not([data-wide]) .ui-lightbox-page:has(.ui-lightbox-slide) {
 		grid-template: auto 1fr / auto minmax(0, 1fr);
 
-		> .ui-lightbox-picture {
+		> .ui-lightbox-picture:not(:has([data-zoomed])) {
 			position: sticky;
 			top: 0;
 			height: min(0.52 * var(--wide) / var(--shape), 72dvh);
@@ -260,7 +277,7 @@
 		> .ui-lightbox-page {
 			grid-template: auto 1fr / minmax(0, 1fr) var(--side);
 
-			> .ui-lightbox-picture {
+			> .ui-lightbox-picture:not(:has([data-zoomed])) {
 				position: sticky;
 				top: 0;
 				grid-row: 1 / -1;
