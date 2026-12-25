@@ -408,26 +408,36 @@ private struct LinesPage: View {
       .frame(maxWidth: .infinity, alignment: .leading)
   }
 
+  private func held(_ date: some View, _ holds: Bool) -> some View {
+    date
+      .background { if holds { Self.ground.padding(.top, -40) } }
+      .visualEffect { drawn, place in
+        let above = -place.frame(in: .scrollView(axis: .vertical)).minY
+        return drawn.offset(y: holds ? max(0, above) : 0)
+      }
+  }
+
   // Lines one under another. The gap between two goes with the later one; `level`, with the one before, so a date at the top stands level with the days beside it. One that `holds` stays at the top until the next one covers it.
   private func days(_ lines: [TripLine], _ width: CGFloat, level: Bool = false, holds: Bool = false) -> some View {
     let openDay = Self.openDay(lines)?.id
     return ForEach(lines) { line in
       let lanes = LineLanes(changes: line.rides.count - 1, width: width, large: type.isAccessibilitySize)
+      let gapAbove: CGFloat = level || line.id == lines.first?.id ? 0 : 40
+      let gapBelow: CGFloat = level && line.id != lines.last?.id ? 40 : 0
       ForEach(Array(line.rides.enumerated()), id: \.element.id) { at, ride in
         if at == 0, let date = line.date {
-          dated(date)
-            .background { if holds { Self.ground.padding(.top, -40) } }
-            .visualEffect { date, _ in date.offset(y: holds ? max(0, -date.frame(in: .scrollView(axis: .vertical)).minY) : 0) }
-            .padding(.top, level || line.id == lines.first?.id ? 0 : 40)
+          held(dated(date), holds)
+            .padding(.top, gapAbove)
             .alignmentGuide(line.id == openDay ? .openDay : .top) { $0[.top] }
             .zIndex(1)
             .id(Self.date(line))
         }
-        stretch(ride, RideStretch(ride: ride, before: at == 0 ? nil : line.rides[at - 1], last: at == line.rides.count - 1, leg: at, lanes: lanes), width)
+        let drawn = RideStretch(ride: ride, before: at == 0 ? nil : line.rides[at - 1], last: at == line.rides.count - 1, leg: at, lanes: lanes)
+        stretch(ride, drawn, width)
         .alignmentGuide(ride.open == nil ? .top : .openRide) { $0[.top] }
         .alignmentGuide(ride.open == nil ? .bottom : .openFoot) { $0[.bottom] }
-        .padding(.top, !level && at == 0 && line.date == nil && line.id != lines.first?.id ? 40 : 0)
-        .padding(.bottom, level && at == line.rides.count - 1 && line.id != lines.last?.id ? 40 : 0)
+        .padding(.top, at == 0 && line.date == nil ? gapAbove : 0)
+        .padding(.bottom, drawn.last ? gapBelow : 0)
         .id(ride.id)
       }
     }
