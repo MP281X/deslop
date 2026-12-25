@@ -9,15 +9,19 @@ import {Query} from '#notes/shared.ts'
 // What the person reads of the notes: the list, a note's text, and the pictures its post shows.
 export function listingQueries(sql: SqlClient.SqlClient) {
 	// Repeated TikTok title slides use the next image when available. Documents keep their original order.
-	const itemColumns = sql`${sql.csv(Struct.keys(Struct.omit(NoteItem.insert.fields, ['icon', 'picture', 'pictures'])))},
+	const chosenPosition = sql`CASE WHEN first.fingerprint IS NOT NULL AND EXISTS (
+			SELECT 1 FROM note_pictures peer
+			WHERE peer.fingerprint = first.fingerprint AND peer.noteId != first.noteId
+		) AND EXISTS (SELECT 1 FROM note_pictures WHERE noteId = notes.id AND position = 1)
+		THEN 1 ELSE 0 END`
+	const itemColumns = sql`${sql.csv(Struct.keys(Struct.omit(NoteItem.insert.fields, ['icon', 'picture', 'pictures', 'shape'])))},
 			(SELECT '/api/icons/' || site || '?v=' || hash FROM site_icons WHERE site = notes.site AND hash IS NOT NULL) AS icon,
-			(SELECT '/api/notes/' || id || '/pictures/' ||
-				CASE WHEN first.fingerprint IS NOT NULL AND EXISTS (
-					SELECT 1 FROM note_pictures peer
-					WHERE peer.fingerprint = first.fingerprint AND peer.noteId != first.noteId
-				) AND EXISTS (SELECT 1 FROM note_pictures WHERE noteId = notes.id AND position = 1)
-				THEN '1' ELSE '0' END || '?v=' || coalesce(first.folder, first.noteId)
+			(SELECT '/api/notes/' || id || '/pictures/' || (${chosenPosition}) || '?v=' || coalesce(first.folder, first.noteId)
 			 FROM note_pictures first WHERE first.noteId = notes.id AND first.position = 0) AS picture,
+			(SELECT round(CAST(shown.width AS REAL) / shown.height, 3)
+			 FROM note_pictures first
+			 JOIN note_pictures shown ON shown.noteId = notes.id AND shown.position = (${chosenPosition})
+			 WHERE first.noteId = notes.id AND first.position = 0 AND shown.width > 0 AND shown.height > 0) AS shape,
 			(SELECT count(*) FROM note_pictures WHERE noteId = notes.id) AS pictures,
 			(SELECT json_group_array(tag) FROM (SELECT tag FROM note_tags WHERE noteId = notes.id ORDER BY position)
 		) AS tags`

@@ -108,6 +108,8 @@ export class NoteItem extends Model.Class<NoteItem>('NoteItem')({
 	pictures: Schema.Int,
 	// The scheduler alone decides whether another attempt is due.
 	retryAt: Model.FieldOption(Schema.DateTimeUtcFromMillis),
+	// Width over height of the tile's own picture, upright.
+	shape: Model.FieldOption(Schema.Number),
 	tags: Model.Field({json: Schema.Array(TagName), select: Schema.fromJsonString(Schema.Array(TagName))})
 }) {}
 
@@ -120,6 +122,7 @@ export class NoteTile extends Schema.Class<NoteTile, {readonly brand: unique sym
 		'picture',
 		'pictures',
 		'retryAt',
+		'shape',
 		'status',
 		'summary',
 		'tags',
@@ -212,9 +215,11 @@ export const Folder = Schema.String.check(Schema.isPattern(/^(?:[a-fA-F0-9-]+|\.
 export class NotePicture extends Model.Class<NotePicture>('NotePicture')({
 	fingerprint: Model.FieldOption(Schema.String),
 	folder: Model.FieldOption(Folder),
+	height: Model.FieldOption(Schema.Int),
 	noteId: NoteId,
 	position: Schema.Int,
-	type: ImageType
+	type: ImageType,
+	width: Model.FieldOption(Schema.Int)
 }) {
 	static readonly table = 'note_pictures'
 }
