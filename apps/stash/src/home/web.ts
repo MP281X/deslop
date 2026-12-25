@@ -131,6 +131,7 @@ export function Stash(h: WebHost, screen: StashScreen) {
 						note: Option.getOrUndefined(save.reason),
 						origin: save.origin,
 						pictures: save.pictures,
+						site: Option.isSome(save.icon) ? save.mark.label : undefined,
 						small: pictureOf(screen, save),
 						summary: save.summary,
 						tags: save.tags,

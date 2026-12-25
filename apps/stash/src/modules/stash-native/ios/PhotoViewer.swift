@@ -54,40 +54,41 @@ struct PhotoViewer: View {
   var body: some View {
     GeometryReader { room in
       let stand = SaveStand(room, shape: shape, large: text.isAccessibilitySize)
-      VStack(spacing: 0) {
-        ScrollView {
-          SaveLayout(stand: stand) {
-            if pictures.isEmpty { Color.clear } else { strip(stand) }
-            facts(stand).onGeometryChange(for: CGFloat.self) { $0.size.height } action: { high.facts = $0 }
-              .opacity(zoomed ? 0 : 1).allowsHitTesting(!zoomed)
-            lessons.opacity(zoomed ? 0 : 1)
-          }
-          .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { high.page = $0 }
+      ScrollView {
+        SaveLayout(stand: stand) {
+          if pictures.isEmpty { Color.clear } else { strip(stand) }
+          facts(stand).onGeometryChange(for: CGFloat.self) { $0.size.height } action: { high.facts = $0 }
+            .opacity(zoomed ? 0 : 1).allowsHitTesting(!zoomed)
+          lessons.opacity(zoomed ? 0 : 1)
         }
-        .scrollPosition($page)
-        .scrollIndicators(.hidden)
-        .scrollBounceBehavior(.basedOnSize)
-        .scrollClipDisabled(zoomed)
-        .scrollDisabled(zoomed)
-        // Only a finger says how far it is read: a page folded shorter shows less of it, and has it back when it is long again.
-        .onScrollPhaseChange { before, _, context in
-          guard before == .interacting || before == .decelerating else { return }
-          let y = context.geometry.contentOffset.y
-          read = y > 0 ? y - stand.start : -.infinity
-        }
-        // Folded or turned, once the page has its new size.
-        .onScrollGeometryChange(for: CGFloat.self) { $0.contentSize.width } action: { _, _ in
-          page.scrollTo(y: max(stand.start + read, 0))
-        }
+        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { high.page = $0 }
+      }
+      .scrollPosition($page)
+      .scrollIndicators(.hidden)
+      .scrollBounceBehavior(.basedOnSize)
+      .scrollClipDisabled(zoomed)
+      .scrollDisabled(zoomed)
+      .scrollEdgeEffectStyle(.soft, for: .bottom)
+      // Only a finger says how far it is read: a page folded shorter shows less of it, and has it back when it is long again.
+      .onScrollPhaseChange { before, _, context in
+        guard before == .interacting || before == .decelerating else { return }
+        let y = context.geometry.contentOffset.y
+        read = y > 0 ? y - stand.start : -.infinity
+      }
+      // Folded or turned, once the page has its new size.
+      .onScrollGeometryChange(for: CGFloat.self) { $0.contentSize.width } action: { _, _ in
+        page.scrollTo(y: max(stand.start + read, 0))
+      }
+      // The buttons float over a page that runs to the edge; the inset lets its last line scroll clear of them at every text size.
+      .safeAreaInset(edge: .bottom, spacing: 0) {
         if !stand.strip {
-          Divider()
           HStack(spacing: 12) {
             again
             buttons
             // As much at its other end, so that another try moves none of the rest.
             again.hidden()
           }
-          .frame(maxWidth: .infinity).frame(height: SaveStand.foot)
+          .padding(.vertical, 8)
         }
       }
       .overlay { if stand.strip { SideStrip(insets: room.safeAreaInsets, buttons: buttons, again: again) } }
@@ -181,6 +182,7 @@ struct PhotoViewer: View {
         Text(save.origin).font(.subheadline).foregroundStyle(.secondary)
       }
       .accessibilityElement(children: .combine)
+      .accessibilityLabel(save.site.map { "\($0), \(save.origin)" } ?? save.origin)
       Text(save.title).font(.title3.weight(.semibold)).accessibilityAddTraits(.isHeader)
       if let reason = save.reason { Text(reason).font(.subheadline.weight(.medium)) }
       if !save.summary.isEmpty { Text(save.summary).font(.subheadline).foregroundStyle(.secondary) }
@@ -290,8 +292,6 @@ private struct SaveStand: Equatable {
   enum Kind { case across, beside, under }
 
   static let margin: CGFloat = 16
-  // How high the buttons stand where they are at the foot.
-  static let foot: CGFloat = 64
 
   let kind: Kind
   // Whether the screen keeps a strip beside the page for its clock, which then takes the buttons too.
@@ -302,7 +302,7 @@ private struct SaveStand: Equatable {
 
   init(_ page: GeometryProxy, shape: CGFloat?, large: Bool) {
     strip = max(page.safeAreaInsets.leading, page.safeAreaInsets.trailing) >= 40
-    let room = CGSize(width: page.size.width, height: page.size.height - (strip ? 0 : Self.foot + 1))
+    let room = page.size
     let inner = room.width - 2 * Self.margin
     guard let shape else {
       kind = .under

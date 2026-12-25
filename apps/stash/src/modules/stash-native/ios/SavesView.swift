@@ -13,8 +13,9 @@ struct OpenedSave: Decodable, Equatable, Identifiable {
 
   let id: String
   let title: String
-  // Where it is from and since when it is saved, with its site's icon or the symbol of what it is.
+  // Where it is from and since when it is saved, with its site's icon or the symbol of what it is; `site` names the logo for VoiceOver.
   let origin: String
+  var site: String?
   var icon: String?
   let symbol: String
   let summary: String
