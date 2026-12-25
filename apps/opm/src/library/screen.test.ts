@@ -158,7 +158,6 @@ it('pins the chapter to pick up, then lists what is new, then the rest, each cha
 		{done: true, number: 159, page: 9, series: 'webcomic'}
 	])
 	const shelf = shelfIn(shelves, 'chapters')
-	assert.isTrue(shelf.leads)
 	assert.isFalse(shelf.searched)
 	assert.deepStrictEqual(idsOf(shelf.rows), ['manga:244', 'manga:245', 'webcomic:160', 'webcomic:159', 'manga:243'])
 	// A cover that failed is left out, so its chapter's name stands there.
@@ -169,7 +168,6 @@ it('pins the chapter to pick up, then lists what is new, then the rest, each cha
 	assert.strictEqual(newIn(shelvesOf([]).manga), 0)
 	// Nothing part read in a series pins nothing: what is new leads.
 	const webcomic = shelfIn(shelves, 'webcomic')
-	assert.isFalse(webcomic.leads)
 	assert.deepStrictEqual(idsOf(webcomic.rows), ['webcomic:160', 'webcomic:159'])
 })
 
@@ -192,7 +190,6 @@ it('lists what a search finds across both series, with none leading', () => {
 	const shelf = shelfIn(shelvesOf([]), 'manga', 'webcomic')
 	assert.deepStrictEqual(idsOf(shelf.rows), ['webcomic:160', 'webcomic:159'])
 	assert.isTrue(shelf.searched)
-	assert.isFalse(shelf.leads)
 	assert.deepStrictEqual(idsOf(shelfIn(shelvesOf([]), 'chapters', 'kites').rows), ['webcomic:160'])
 })
 
@@ -216,10 +213,9 @@ it('finds chapters by number, written alone or as the title', () => {
 
 // The chapter that leads the list to be picked up.
 function numberOf(rows: ReturnType<typeof libraryRows>) {
-	const shelf = shelfIn({manga: rows, webcomic: []}, 'manga')
 	return pipe(
-		Array.head(shelf.rows),
-		Option.filter(() => shelf.leads),
+		Array.head(shelfIn({manga: rows, webcomic: []}, 'manga').rows),
+		Option.filter(row => row.state === 'reading'),
 		Option.map(row => row.badge.label)
 	)
 }

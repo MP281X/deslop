@@ -12,7 +12,7 @@ import {Empty, Spinner} from './feedback.ts'
 import {Shell} from './shell.ts'
 import type {AccountOptions} from './shell.ts'
 import {Mark} from './status.ts'
-import {Tiles} from './tiles.ts'
+import {TileBones, Tiles, panelLayout} from './tiles.ts'
 import {WallCard} from './wall.ts'
 
 import {Profile, SignedIn} from '#src/shared/model.ts'
@@ -72,9 +72,8 @@ export function Gallery<M>(h: Html.H<M>, scheme: Scheme, still: Press) {
 						Tiles(h, {
 							key: `tiles:${scheme}`,
 							label: 'Chapters',
-							leads: true,
+							layout: panelLayout(12),
 							rows: Array.makeBy(12, at => ({id: `${at}`})),
-							shape: 0.9,
 							tile: note => ({
 								badge: {
 									label: '211',
@@ -112,7 +111,7 @@ export function Gallery<M>(h: Html.H<M>, scheme: Scheme, still: Press) {
 					content: Function.constUndefined,
 					read: LOADING,
 					title: 'Loading',
-					waiting: {leads: false, rows: 12, shape: 0.8}
+					waiting: () => TileBones(h, panelLayout(12))
 				},
 				name: 'Stash',
 				retry: still
