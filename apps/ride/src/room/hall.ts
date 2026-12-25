@@ -210,27 +210,38 @@ export class Hall extends Game {
 		for (const seat of this.seats) seat.leave(line)
 	}
 
-	// Where this phone's rider is and what it did. The first of its moves that wait is answered now, and that of a friend who could not know.
+	// A phone's move. One without a seat hears so.
 	hear(line: Line, asked: Asked, now: number) {
+		pipe(
+			this.seats,
+			Array.findFirst(seat => Option.contains(seat.line, line)),
+			Option.match({
+				onNone: () => {
+					Deferred.doneUnsafe(asked.answer, Effect.fail(RideError.make({message: 'Join a game first'})))
+				},
+				onSome: seat => {
+					this.follows(seat, asked, now)
+				}
+			})
+		)
+	}
+
+	// Where this phone's rider is and what it did. The first of its moves that wait is answered now, and that of a friend who could not know.
+	private follows(seat: Seat, asked: Asked, now: number) {
 		const heard = this.heard
 		this.until(now)
-		const seat = pipe(
-			this.seats,
-			Array.findFirst(one => Option.contains(one.line, line)),
-			Option.getOrUndefined
-		)
-		if (Predicate.isUndefined(seat)) {
-			Deferred.doneUnsafe(asked.answer, Effect.fail(RideError.make({message: 'Join a game first'})))
-			return
-		}
 		const late = this.time - asked.move.seconds
 		const isTurned = late < STALE && this.put(seat.figure, asked.move.mark, late)
 		seat.figure.hear()
 		for (const told of asked.move.deeds) if (seat.counts(told.count)) this.judge(told.deed, seat.figure)
 		const isLate = seat.wait({...asked, since: now})
-		const spare = this.heard > heard ? 0 : 1
-		if (isTurned || spare === 0) for (const other of this.seats) if (other !== seat) this.answer(other, spare, now)
+		const isNews = this.heard > heard
+		if (isTurned || isNews) this.wake(seat, isNews ? 0 : 1, now)
 		this.answer(seat, isLate || seat.told < this.heard ? 0 : WAITING, now)
+	}
+
+	private wake(by: Seat, spare: number, now: number) {
+		for (const seat of this.seats) if (seat !== by) this.answer(seat, spare, now)
 	}
 
 	// Where everybody is, and what happened since it asked: to its first move, if so many others still wait.
