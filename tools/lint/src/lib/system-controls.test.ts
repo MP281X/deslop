@@ -67,7 +67,7 @@ it('refuses a Swift view that moves with a curve of its own', () => {
 
 it('takes every corner from the one file of shapes', () => {
 	const own =
-		'.clipShape(.rect(cornerRadius: open ? 32 : 20))\n.clipShape(.tile) // cornerRadius: 20\nPath(roundedRect: rect, cornerRadius: radius)'
-	assert.lengthOf(swiftCorner('ios/View.swift', own), 1)
+		'.clipShape(.rect(cornerRadius: open ? 32 : 20))\n.clipShape(.tile) // cornerRadius: 20\nPath(roundedRect: rect, cornerRadius: radius)\nlayer.cornerRadius = 12\n.rect(topLeadingRadius: 8)'
+	assert.lengthOf(swiftCorner('ios/View.swift', own), 3)
 	assert.deepStrictEqual(swiftCorner('ios/Shape.swift', own), [])
 })

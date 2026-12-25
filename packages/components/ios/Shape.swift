@@ -9,6 +9,8 @@ public extension Shape where Self == RoundedRectangle {
   static var stage: Self { rounded(28) }
   // A tile opened, or a card over the page.
   static var opened: Self { rounded(32) }
+  // A picture shown whole on its page.
+  static var picture: Self { rounded(14) }
   // A small picture, or the line of words that will come.
   static var small: Self { rounded(6) }
   // As iOS rounds an app's icon, by its side.

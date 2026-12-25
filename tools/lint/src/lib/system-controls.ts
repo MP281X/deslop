@@ -2,7 +2,7 @@ import {Array, Function, HashSet, Number, Option, Predicate, String, pipe} from 
 
 const OWN_CURVE =
 	/\.(?:bouncy|easeIn|easeInOut|easeOut|interactiveSpring|interpolatingSpring|linear|numericText|smooth|snappy|spring|timingCurve)\(|\bwithAnimation\b|\bUIView\.animate\b|\.animation\((?!Motion\.)/u
-const OWN_CORNER = /\b(?:cornerRadius|cornerSize): [^,)]*\d/u
+const OWN_CORNER = /\b(?:cornerRadius|cornerSize|[a-z]+(?:Leading|Trailing)Radius)\s*[:=(]\s*[^,)]*\d/u
 // Swift source as tokens: comments drop out, a string is one token, interpolations and the strings inside them included.
 const SWIFT_TOKEN =
 	/(?<skip>\/\/[^\n]*|\/\*[\s\S]*?\*\/)|(?<string>"""[\s\S]*?"""|"(?:\\\((?:[^()"]|"(?:\\.|[^"\\\n])*"|\([^()]*\))*\)|\\.|[^"\\\n])*")|(?<word>[A-Za-z_]\w*)|(?<mark>\S)/gu

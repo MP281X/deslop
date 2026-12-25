@@ -397,7 +397,7 @@ struct PhotoViewer: View {
     .scrollDisabled(zoomed)
     // A page of another size fits its picture whole again.
     .onChange(of: stand.picture) { zoomed = false }
-    .clipShape(PictureEdge(radius: stand.kind == .under ? 0 : 14, open: zoomed))
+    .clipShape(PictureEdge(rounds: stand.kind != .under, open: zoomed))
     // Beside facts longer than itself it stays in sight as they pass.
     .visualEffect { [slack = max((stand.kind == .across ? high.facts : high.page) - stand.picture.height, 0), kind = stand.kind] picture, here in
       picture.offset(y: kind == .under ? 0 : min(max(-here.frame(in: .scrollView(axis: .vertical)).minY, 0), slack))
@@ -609,11 +609,11 @@ private struct SideStrip<Buttons: View, Again: View>: View {
 
 // A picture's own corners, or none while it is zoomed over the whole page.
 private struct PictureEdge: Shape {
-  let radius: CGFloat
+  let rounds: Bool
   let open: Bool
 
   func path(in rect: CGRect) -> Path {
-    open ? Path(rect.insetBy(dx: -4000, dy: -4000)) : Path(roundedRect: rect, cornerRadius: radius)
+    open ? Path(rect.insetBy(dx: -4000, dy: -4000)) : rounds ? RoundedRectangle.picture.path(in: rect) : Path(rect)
   }
 }
 
