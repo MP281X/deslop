@@ -21,7 +21,7 @@ import {Component, Mount} from 'effect/ui'
 import {couldNotLoad, readingOf} from '@deslop/components/format'
 import {STATE_SYMBOLS} from '@deslop/components/sections'
 import {Empty, Spinner} from '@deslop/components/web/feedback'
-import {WatchLayout, watch} from '@deslop/components/web/layout'
+import {watch} from '@deslop/components/web/layout'
 import type {WebHost} from '@deslop/components/web/page'
 import {Leaf, PageStatus, Paper, Reader, ReaderPage, Scan, Strip, Turn} from '@deslop/components/web/reader'
 
@@ -342,6 +342,19 @@ const Pager = Mount.makeStream(
 			)
 		)
 	}
+)
+
+// The reader's size, as the page gives it.
+const WatchLayout = Mount.makeStream('WatchDesignLayout', {args: {}}, node =>
+	watch<{readonly height: number; readonly width: number}>(out => {
+		if (!(node instanceof HTMLElement)) throw new TypeError('The design layout mount needs an HTML element')
+		const observer = new ResizeObserver(() => {
+			const bounds = node.getBoundingClientRect()
+			Queue.offerUnsafe(out, {height: bounds.height, width: bounds.width})
+		})
+		observer.observe(node)
+		return () => observer.disconnect()
+	})
 )
 
 // The reader takes focus as it opens, so the arrow keys and Space turn pages without a click; a field being typed in keeps it. Focus it was handed draws no ring over the pages, even as keys turn them, and focus that arrives by Tab draws it at once.

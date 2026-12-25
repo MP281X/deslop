@@ -14,6 +14,7 @@ import {KeepPlace, ListPlace, bones} from './place.ts'
 import type {BonesOptions} from './place.ts'
 import {Avatar} from './status.ts'
 
+import {SIGN_OUT} from '#src/shared/components.ts'
 import {appMarks} from '#src/shared/marks.ts'
 import {Profile, accountLabel} from '#src/shared/model.ts'
 import type {Press, SignedIn} from '#src/shared/model.ts'
@@ -53,16 +54,10 @@ export type AccountOptions = {
 	readonly press: Press
 }
 
-// An attribute that is there or not.
-function present(options: {readonly on: boolean}) {
-	return options.on ? '' : undefined
-}
-
 // The account's door, the bar's last control: its picture, or a person until the server says who it is, opening its name and Sign out. Signed out, the sign-in stands in place of the whole shell.
 function accountMenu<M>(h: Html.H<M>, account: AccountOptions) {
 	const profile = Option.map(account.account, Struct.get('profile'))
 	const signsOut = Option.exists(account.account, Struct.get('signOut'))
-	const pendingFlag = account.pending ? '' : undefined
 	return h.div
 		.key('account')
 		.class('ui-account')
@@ -76,12 +71,12 @@ function accountMenu<M>(h: Html.H<M>, account: AccountOptions) {
 						onNone: Function.constant('Account'),
 						onSome: found => `Account, ${accountLabel(found.name)}`
 					}),
-					// Nobody to name yet.
-					disabled: present({on: Option.isNone(account.account)}),
 					popovertarget: 'ui-account-menu',
 					title: 'Account',
 					type: 'button'
 				})
+				// Nobody to name yet.
+				.disabled(Option.isNone(account.account))
 				.children(
 					Option.match(profile, {
 						onNone: () => Icon(h, 'person.crop.circle'),
@@ -110,10 +105,11 @@ function accountMenu<M>(h: Html.H<M>, account: AccountOptions) {
 								h.button
 									.key('sign-out')
 									.class('ui-menu-item')
-									.attrs({'data-menu-item': '', disabled: pendingFlag, type: 'button'}),
+									.attrs({'data-menu-item': '', type: 'button'})
+									.disabled(account.pending),
 								'click'
 							)
-							.children(Icon(h, 'rectangle.portrait.and.arrow.right'), h.span.children('Sign out'))
+							.children(Icon(h, SIGN_OUT.symbol), h.span.children(SIGN_OUT.label))
 				)
 		)
 }
@@ -129,7 +125,7 @@ export function crumbs<M>(
 	const home = RowLink(h, Option.map(back, Struct.get('href')))
 		.key('home')
 		.class('ui-home')
-		.attrs({'aria-label': label, 'data-back': present({on: Option.isSome(back)}), 'data-home': '', title: label})
+		.attrs({'aria-label': label, 'data-back': Option.isSome(back) ? '' : undefined, 'data-home': '', title: label})
 	return [
 		Option.match(back, {onNone: () => home, onSome: found => found.press(home, ROW_OPEN)}).children(
 			h.span
@@ -262,7 +258,7 @@ export function Shell<M>(
 	return h.main
 		.class('ui-shell')
 		.onMount(KeepPlace({}))
-		.attrs({'data-app': options.app, hidden: present({on: options.hidden === true})})
+		.attrs({'data-app': options.app, hidden: options.hidden === true ? '' : undefined})
 		.children(
 			appBar(h, {
 				account: options.account,
