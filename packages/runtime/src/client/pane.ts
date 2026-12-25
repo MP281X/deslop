@@ -34,15 +34,10 @@ export function readCause(cause: Cause.Cause<unknown>, app: string) {
 
 // How one part of a page stands on the reads it needs: failed with nothing to show, waiting for its first answer, or ready. The part that draws it says why and offers Retry, after which an outage has to be found again before it shows.
 export function paneRead(reads: readonly Read[], part: {readonly app: string; readonly noun: string}) {
-	const failures = pipe(
-		reads,
-		Array.filter(read => Option.isSome(blockingFailure(read))),
-		Array.filter(AsyncResult.isFailure)
-	)
-	const asked = Array.some(failures, read => read.waiting && isOutage(read.cause))
+	const failures = Array.getSomes(Array.map(reads, read => blockingFailure(read)))
+	const asked = Array.some(reads, read => read.waiting && Option.exists(blockingFailure(read), isOutage))
 	return pipe(
 		failures,
-		Array.map(Struct.get('cause')),
 		Array.findFirst(cause => !asked || !isOutage(cause)),
 		Option.match({
 			onNone: () => (Array.some(reads, read => Option.isNone(AsyncResult.value(read))) ? LOADING : READY),

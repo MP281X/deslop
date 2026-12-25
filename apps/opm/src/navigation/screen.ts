@@ -160,14 +160,10 @@ function rowPartsOf(p: Parts, library: Library) {
 export function chapterParts(p: Parts, model: Model) {
 	const target = targetOf(model.route)
 	const reads = [model.account, model.catalogue, model.manifest, model.nextManifest, model.progress]
-	const failure = Option.liftPredicate(
-		paneRead([...(model.offline ? [] : [model.account]), ...(Predicate.isUndefined(target) ? [model.catalogue] : [])], {
-			app: 'OPM',
-			noun: 'chapters'
-		}),
-		PaneRead.isAnyOf(['Failed', 'Outdated'])
+	const read = paneRead(
+		[...(model.offline ? [] : [model.account]), ...(Predicate.isUndefined(target) ? [model.catalogue] : [])],
+		{app: 'OPM', noun: 'chapters'}
 	)
-	const failed = Option.isSome(failure)
 	const notice = Option.getOrUndefined(paneNotice([model.catalogue, model.manifest, model.progress], 'OPM'))
 	return {
 		...chaptersScreen(model, p.props.now),
@@ -178,7 +174,7 @@ export function chapterParts(p: Parts, model: Model) {
 				open: id => Option.map(Schema.decodeUnknownOption(SectionId)(id), series => Message.Chosen({id: series}))
 			})
 		),
-		failure,
+		failure: Option.liftPredicate(read, PaneRead.isAnyOf(['Failed', 'Outdated'])),
 		// What the saved copy on screen says about its age, once the live read stopped waiting.
 		notice,
 		// The chapters on screen are the copy saved on this device, as the account is not admitted.
@@ -205,8 +201,8 @@ export function chapterParts(p: Parts, model: Model) {
 		readerSize: model.readerSize,
 		reads,
 		renderer: model.renderer,
-		// A chapters read that failed is what the page shows, before a route it does not answer.
-		routeMissing: (OpmRoute.isAnyOf(['NotFound'])(model.route) || isUnknown(model)) && !failed,
+		// A chapters read that failed or is still asked for is what the page shows, before a route it does not answer.
+		routeMissing: PaneRead.is('Ready')(read) && (OpmRoute.isAnyOf(['NotFound'])(model.route) || isUnknown(model)),
 		// What a list row answers to: its cover failing, and a press that opens it.
 		row: rowPartsOf(p, model.library),
 		// Each edit of the search.
