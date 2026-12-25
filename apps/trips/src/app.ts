@@ -1,6 +1,6 @@
 import {Array, Function, HashMap, HashSet, Option, Record, Schema, Stream, String, Struct, Tuple, pipe} from 'effect'
 
-import {AsyncResult} from 'effect/reactivity'
+import {AsyncResult, Atom} from 'effect/reactivity'
 import {Head, Router, Subscription} from 'effect/ui'
 import type {Component, View} from 'effect/ui'
 
@@ -9,7 +9,6 @@ import type {ToolbarOptions} from '@deslop/components/model'
 import {READY} from '@deslop/components/panes'
 import {shellApp} from '@deslop/runtime/client/app-shell'
 import type {AppScreen} from '@deslop/runtime/client/app-shell'
-import {observe} from '@deslop/runtime/client/atom'
 import {paneRead} from '@deslop/runtime/client/pane'
 import {observeRead} from '@deslop/runtime/client/shell'
 
@@ -250,11 +249,17 @@ const Screen = definition.make({
 		),
 		Subscription.make(
 			'reachable',
-			Stream.unwrap(TripsReads.useSync(reads => observe(reads.reachable, reachable => Message.Reachable({reachable}))))
+			Stream.unwrap(
+				TripsReads.useSync(reads =>
+					Stream.map(Atom.toStream(reads.reachable), reachable => Message.Reachable({reachable}))
+				)
+			)
 		),
 		Subscription.make(
 			'blocked',
-			Stream.unwrap(TripsReads.useSync(reads => observe(reads.blocked, blocked => Message.Blocked({blocked}))))
+			Stream.unwrap(
+				TripsReads.useSync(reads => Stream.map(Atom.toStream(reads.blocked), blocked => Message.Blocked({blocked})))
+			)
 		),
 		Subscription.make('push', registering),
 		Subscription.make(

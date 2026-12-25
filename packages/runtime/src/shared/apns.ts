@@ -17,7 +17,7 @@ export function deviceHeaders(
 	type: ApnsPushType,
 	priority: ApnsPriority,
 	collapseId: Option.Option<string>
-): Record<string, string> {
+) {
 	return {
 		'apns-priority': `${priority}`,
 		'apns-push-type': type,

@@ -4,7 +4,7 @@ import {FetchHttpClient} from 'effect/http'
 import {Atom} from 'effect/reactivity'
 import type {AtomRegistry} from 'effect/reactivity'
 
-import {OpenUrl, Shell, layerShell} from '#client/shell.ts'
+import {Shell, layerShell} from '#client/shell.ts'
 import {FirstValueSink} from '#shared/telemetry.ts'
 import {enableOfflineShell, pageSession} from '#web/client.ts'
 import {layerWebTelemetry} from '#web/telemetry.ts'
@@ -71,11 +71,7 @@ export function layerWebShell(
 						)
 					)
 				})
-			).pipe(
-				Layer.provideMerge(shell),
-				Layer.provide(FetchHttpClient.layer),
-				Layer.merge(OpenUrl.toLayer(() => Effect.void))
-			)
+			).pipe(Layer.provideMerge(shell), Layer.provide(FetchHttpClient.layer))
 		})
 	)
 }

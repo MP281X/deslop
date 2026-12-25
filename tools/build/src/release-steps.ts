@@ -52,10 +52,14 @@ const capture = Effect.fnUntraced(function* (command: string, args: string[], cw
 }, Effect.scoped)
 
 // Builds and packs write their progress to the job log; a pack's file list is noise.
-const run = Effect.fnUntraced(function* (command: string, args: string[], cwd: string) {
+export const run = Effect.fn('ReleaseSteps.run')(function* (
+	command: string,
+	args: string[],
+	options: ChildProcess.CommandOptions
+) {
 	const code = yield* ChildProcessSpawner.ChildProcessSpawner.use(spawner =>
 		spawner.exitCode(
-			ChildProcess.make(command, args, {cwd, forceKillAfter: '5 seconds', stderr: 'inherit', stdout: 'ignore'})
+			ChildProcess.make(command, args, {forceKillAfter: '5 seconds', stderr: 'inherit', stdout: 'ignore', ...options})
 		)
 	)
 	if (code !== 0) {
@@ -120,7 +124,7 @@ export const readRegistry = Effect.fn('ReleaseSteps.readRegistry')(function* (ro
 const pack = Effect.fnUntraced(function* (folder: string) {
 	const fs = yield* FileSystem.FileSystem
 	const destination = yield* fs.makeTempDirectoryScoped()
-	yield* run('vp', ['pm', 'pack', '--pack-destination', destination], folder)
+	yield* run('vp', ['pm', 'pack', '--pack-destination', destination], {cwd: folder})
 	const tarballs = Array.filter(yield* fs.readDirectory(destination), file => String.endsWith(file, '.tgz'))
 	if (!Array.isArrayNonEmpty(tarballs) || tarballs.length > 1) {
 		return yield* ReleaseError.make({message: `Packing ${folder} wrote ${tarballs.length} tarballs`})
@@ -154,7 +158,9 @@ export const publishTarball = Effect.fn('ReleaseSteps.publishTarball')(function*
 const shipServer = Effect.fnUntraced(function* (root: string, folder: string) {
 	const path = yield* Path.Path
 	const directory = path.join(root, folder)
-	yield* run('npm', ['pkg', 'delete', 'dependencies', 'devDependencies', 'imports', 'main', 'scripts'], directory)
+	yield* run('npm', ['pkg', 'delete', 'dependencies', 'devDependencies', 'imports', 'main', 'scripts'], {
+		cwd: directory
+	})
 	yield* run(
 		'npm',
 		[
@@ -170,7 +176,7 @@ const shipServer = Effect.fnUntraced(function* (root: string, folder: string) {
 			'repository.url=git+https://github.com/MP281X/deslop.git',
 			`repository.directory=${folder}`
 		],
-		directory
+		{cwd: directory}
 	)
 })
 
@@ -182,10 +188,10 @@ export const packApp = Effect.fn('ReleaseSteps.packApp')(function* (app: string)
 	const directory = path.join(root, 'apps', app)
 	const file = path.join(directory, 'package.json')
 	const manifest = yield* fs.readFileString(file)
-	yield* run('vp', ['run', 'build'], directory)
+	yield* run('vp', ['run', 'build'], {cwd: directory})
 	const destination = yield* fs.makeTempDirectory()
 	yield* shipServer(root, `apps/${app}`).pipe(
-		Effect.andThen(run('vp', ['pm', 'pack', '--pack-destination', destination], directory)),
+		Effect.andThen(run('vp', ['pm', 'pack', '--pack-destination', destination], {cwd: directory})),
 		Effect.onExit(() => fs.writeFileString(file, manifest))
 	)
 	yield* Console.log(path.join(destination, Array.join(yield* fs.readDirectory(destination), '')))
@@ -203,9 +209,9 @@ const publishChanged = Effect.fnUntraced(function* (
 	if (Option.contains(fingerprint, packed.fingerprint)) {
 		return yield* appendTo('GITHUB_STEP_SUMMARY', `- ${registry.name} unchanged`)
 	}
-	yield* run('npm', ['pkg', 'set', `version=${version}`, `fingerprint=${packed.fingerprint}`], directory)
+	yield* run('npm', ['pkg', 'set', `version=${version}`, `fingerprint=${packed.fingerprint}`], {cwd: directory})
 	// The lint CLI embeds its version.
-	if (String.startsWith(registry.folder, 'tools/')) yield* run('vp', ['run', 'build'], directory)
+	if (String.startsWith(registry.folder, 'tools/')) yield* run('vp', ['run', 'build'], {cwd: directory})
 	const stamped = yield* pack(directory)
 	yield* publishTarball({directory, name: registry.name, version}, stamped.tarball)
 	yield* appendTo('GITHUB_STEP_SUMMARY', `- ${registry.name} ${version}`)

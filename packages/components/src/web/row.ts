@@ -61,7 +61,7 @@ export type RowOptions<M> = {
 }
 
 // The one line everything is listed in, on a page and in a card: its mark, its name with a quiet word after it and what is under it, a small graph, and its figure. It stands in any element of the class `ui-row`.
-export function rowParts<M>(h: Html.H<M>, row: RowOptions<M>): readonly View.Input<M>[] {
+export function rowParts<M>(h: Html.H<M>, row: RowOptions<M>) {
 	return [
 		row.lead,
 		h.span

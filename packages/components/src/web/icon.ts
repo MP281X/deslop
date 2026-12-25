@@ -9,7 +9,6 @@ import arrowClockwiseSvg from '@phosphor-icons/core/regular/arrow-clockwise.svg'
 import arrowUpRightSvg from '@phosphor-icons/core/regular/arrow-up-right.svg'
 import bookSvg from '@phosphor-icons/core/regular/book.svg'
 import busSvg from '@phosphor-icons/core/regular/bus.svg'
-import calendarSvg from '@phosphor-icons/core/regular/calendar.svg'
 import caretDownSvg from '@phosphor-icons/core/regular/caret-down.svg'
 import caretLeftSvg from '@phosphor-icons/core/regular/caret-left.svg'
 import caretRightSvg from '@phosphor-icons/core/regular/caret-right.svg'
@@ -18,7 +17,6 @@ import checkCircleSvg from '@phosphor-icons/core/regular/check-circle.svg'
 import checkSvg from '@phosphor-icons/core/regular/check.svg'
 import clockCounterClockwiseSvg from '@phosphor-icons/core/regular/clock-counter-clockwise.svg'
 import clockSvg from '@phosphor-icons/core/regular/clock.svg'
-import copySvg from '@phosphor-icons/core/regular/copy.svg'
 import cpuSvg from '@phosphor-icons/core/regular/cpu.svg'
 import cubeSvg from '@phosphor-icons/core/regular/cube.svg'
 import cursorSvg from '@phosphor-icons/core/regular/cursor.svg'
@@ -48,7 +46,6 @@ import sparkleSvg from '@phosphor-icons/core/regular/sparkle.svg'
 import stackSvg from '@phosphor-icons/core/regular/stack.svg'
 import stopSvg from '@phosphor-icons/core/regular/stop.svg'
 import tagSvg from '@phosphor-icons/core/regular/tag.svg'
-import terminalWindowSvg from '@phosphor-icons/core/regular/terminal-window.svg'
 import ticketSvg from '@phosphor-icons/core/regular/ticket.svg'
 import trainSvg from '@phosphor-icons/core/regular/train.svg'
 import trashSvg from '@phosphor-icons/core/regular/trash.svg'
@@ -74,7 +71,6 @@ const images = {
 	'arrow.up.right': embedded(arrowUpRightSvg),
 	'book.closed.fill': embedded(bookSvg),
 	bus: embedded(busSvg),
-	calendar: embedded(calendarSvg),
 	checkmark: embedded(checkSvg),
 	'checkmark.circle': embedded(checkCircleSvg),
 	'chevron.down': embedded(caretDownSvg),
@@ -105,7 +101,6 @@ const images = {
 	photo: embedded(imageSvg),
 	printer: embedded(printerSvg),
 	'questionmark.folder': embedded(folderSimpleDashedSvg),
-	'rectangle.on.rectangle': embedded(copySvg),
 	'rectangle.portrait.and.arrow.right': embedded(signOutSvg),
 	scroll: embedded(scrollSvg),
 	'server.rack': embedded(hardDrivesSvg),
@@ -114,7 +109,6 @@ const images = {
 	'square.stack.3d.up': embedded(stackSvg),
 	stop: embedded(stopSvg),
 	tag: embedded(tagSvg),
-	terminal: embedded(terminalWindowSvg),
 	ticket: embedded(ticketSvg),
 	'tram.fill': embedded(trainSvg),
 	trash: embedded(trashSvg),

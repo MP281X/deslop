@@ -20,12 +20,10 @@ import {RpcClientError} from 'effect/rpc'
 import {Command, Component, Router, Subscription, UiSchema} from 'effect/ui'
 
 import {chooseRow} from '@deslop/components/model'
-import {trackHistory} from '@deslop/components/navigation'
 import {WallRange} from '@deslop/components/range'
 import {TileActionId, TileId, TilePress, TileRemoval, Wall} from '@deslop/components/wall'
 
 import {shellApp} from '#client/app-shell.ts'
-import {observe} from '#client/atom.ts'
 import {paneNotice, paneRead, readCause} from '#client/pane.ts'
 import {Shell, observeRead} from '#client/shell.ts'
 import {deviceView} from '#client/snapshot.ts'
@@ -130,7 +128,7 @@ export function chooseTile<M>(choice: {readonly close: M; readonly open: (tile: 
 	return chooseRow<M>({back: choice.close, open: tile => Option.some(choice.open(TileId.make(tile)))})
 }
 
-// A page behind this one: its place in the history, and the tile it had open, none for the wall.
+// A page of the history up to this one: its place there, and the tile it had open, none for the wall.
 class PageBehind extends Schema.Class<PageBehind, {readonly brand: unique symbol}>(
 	'@deslop/runtime/client/wall/PageBehind'
 )({index: Schema.Int, tile: Schema.Option(TileId)}) {}
@@ -287,7 +285,7 @@ export function wallApp(name: string, options: WallOptions) {
 					'range',
 					Stream.unwrap(
 						WallReads.useSync(reads =>
-							observe(reads.rangeAtom, range => Message.Shown({range: Option.fromUndefinedOr(range)}))
+							Stream.map(Atom.toStream(reads.rangeAtom), range => Message.Shown({range: Option.fromUndefinedOr(range)}))
 						)
 					)
 				),
@@ -295,21 +293,21 @@ export function wallApp(name: string, options: WallOptions) {
 				Subscription.make(
 					'history',
 					Stream.unwrap(
-						Effect.map(
-							trackHistory,
-							Stream.map(history =>
-								Message.Behind({
-									behind: pipe(
-										history.entries,
-										Array.take(history.index),
-										Array.map((url, at) =>
+						Router.Router.useSync(router =>
+							router.changes.pipe(
+								Stream.scan(Array.empty<PageBehind>, (pages, location) =>
+									pipe(
+										pages,
+										Array.filter(page => page.index < location.index),
+										Array.append(
 											PageBehind.make({
-												index: history.base + at,
-												tile: Option.flatMap(WallRoute.parse(url), route => route.search.tile)
+												index: location.index,
+												tile: Option.flatMap(WallRoute.parse(location.url), route => route.search.tile)
 											})
 										)
 									)
-								})
+								),
+								Stream.map(pages => Message.Behind({behind: Array.dropRight(pages, 1)}))
 							)
 						)
 					)

@@ -57,10 +57,10 @@ export const layerStructuredTools = Layer.effect(
 				yield* registry.addTool(options)
 				const title = Context.getOption(options.annotations, ViewTitle)
 				if (Option.isSome(title)) {
-					yield* Effect.provideService(
-						viewPage(options.tool.name, title.value, yield* styles),
-						McpServer.McpServer,
-						registry
+					yield* viewPage(options.tool.name, title.value, yield* styles).pipe(
+						Layer.build,
+						Effect.scoped,
+						Effect.provideService(McpServer.McpServer, registry)
 					)
 				}
 			})
