@@ -200,6 +200,10 @@ void main() {
 	nn = n.xyz;
 	r = nn;
 	nn.xz = mat2(q, s, -s, q) * nn.xz;
+	// What stands between the eye and you ducks, so you never lose sight of yourself.
+	vec2 e = vec2(eye.x, -eye.z), you = org.yz - e, from = at.xz - e;
+	float off = length(from - you * clamp(dot(from, you) / dot(you, you), 0.0, 1.0)) / at.w;
+	if (how.z < 0.5 && eye.y - at.y < 3.0 * at.w) p *= smoothstep(0.6, 1.5, off);
 	w = p + vec3(at.xy, -at.z);
 	v = a.xyz * k;
 	part = int(n.w * 127.0 + 0.5);

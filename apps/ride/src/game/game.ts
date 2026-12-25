@@ -399,7 +399,7 @@ export abstract class Game {
 		giant.answer(figure.rider, met, this.time)
 		if (met === 'breaks') this.shatter(giant, figure)
 		else if (Predicate.isNumber(met)) this.shatter(giant, figure, met)
-		else this.baffle(giant, figure)
+		else if (met === 'bounces') this.baffle(giant, figure)
 	}
 
 	// The heart is still there, and somebody feels it.

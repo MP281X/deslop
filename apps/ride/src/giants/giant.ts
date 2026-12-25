@@ -209,14 +209,25 @@ export abstract class Giant {
 		rider.nudge(
 			0,
 			clamp((this.across(rider) / left - rider.vx) * 4, -40, 40) * dt,
-			clamp(((this.above(rider) - short) / left + 16 * left - rider.vy) * 7, -70, 95) * dt
+			clamp(((this.above(rider) - short) / left + 16 * left - rider.vy) * 7, -70, rider.hold ? 170 : 95) * dt
 		)
 	}
 
-	// Thumb up and the heart lit: it draws you in, also when you come a little short. Holding still dives under it.
+	// A thumb that comes down right before the heart means the heart, not the grass below it. One that never left still dives under it.
+	protected grabs(rider: Rider) {
+		return (
+			!rider.hold ||
+			(rider.eased &&
+				Number.between(this.ahead(rider), {maximum: 42, minimum: 0}) &&
+				Math.abs(this.above(rider)) < 13 &&
+				Math.abs(this.across(rider)) < 16)
+		)
+	}
+
+	// Thumb up and the heart lit: it draws you in, also when you come a little short.
 	draw(rider: Rider, dt: number) {
 		const isNear = Number.between(this.ahead(rider), {maximum: 58, minimum: 0}) && Math.abs(this.above(rider)) <= 24
-		if (rider.sure && !rider.hold && rider.air && isNear) this.pull(rider, dt)
+		if (rider.sure && this.grabs(rider) && rider.air && isNear) this.pull(rider, dt)
 	}
 
 	// One step of a rider near it.

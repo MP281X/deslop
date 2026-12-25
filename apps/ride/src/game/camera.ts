@@ -137,6 +137,11 @@ export class Camera {
 			this.tilt
 		this.low = y
 		this.pitch = pitch + this.tilt
+		// Whatever it looks at, your head stays in the picture.
+		const front = Number.max(
+			pitch,
+			Math.atan2(world.mine.rider.y + 2.4 - y, Math.hypot(dx, ds)) - Math.atan(open * 0.84)
+		)
 		this.yaw = yaw
 		this.half = Math.atan(open * Number.max(1, this.aspect)) + 0.35
 		this.pixels = this.height / 2 / open
@@ -144,7 +149,7 @@ export class Camera {
 		this.aim(
 			world,
 			[x, y, this.origin - s],
-			[Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), -Math.cos(yaw) * Math.cos(pitch)],
+			[Math.sin(yaw) * Math.cos(front), Math.sin(front), -Math.cos(yaw) * Math.cos(front)],
 			open
 		)
 	}
