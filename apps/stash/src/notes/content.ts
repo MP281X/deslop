@@ -24,15 +24,11 @@ export function parseUrl(link: string, options: {base?: URL} = {}) {
 	return Option.filter(Option.fromNullishOr(URL.parse(link, options.base)), isWebHost)
 }
 
-export const webUrl = Effect.fn('Content.webUrl')((link: string, options: {base?: URL} = {}) =>
-	pipe(
-		parseUrl(link, options),
-		Effect.fromOption,
-		Effect.mapError(() =>
-			answered(NotesError.make({message: 'Only public web links can be read.', reason: Option.some('Invalid')}))
-		)
+export function webUrl(link: string, options: {base?: URL} = {}) {
+	return Effect.fromOption(parseUrl(link, options), () =>
+		answered(NotesError.make({message: 'Only public web links can be read.', reason: Option.some('Invalid')}))
 	)
-)
+}
 
 export function hasVideo(url: string) {
 	return Option.exists(parseUrl(url), link => {

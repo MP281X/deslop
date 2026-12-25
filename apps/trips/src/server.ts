@@ -1,6 +1,6 @@
 import {ByteSize, Effect, Layer} from 'effect'
 
-import {McpServer} from 'effect/ai'
+import {Toolkit} from 'effect/ai'
 import {Digest} from 'effect/crypto'
 
 import {AiGateway} from '@deslop/runtime/server/ai'
@@ -59,12 +59,10 @@ runApp({
 		ridesHttp,
 		layerRegistration,
 		layerMcp({
+			handlers: Layer.merge(itineraryToolHandlers, Layer.provide(factsToolHandlers, Facts.layer)),
 			instructions:
 				'Before looking for a flight, train, bus or stay, comparing prices or planning a trip, call read_travel_facts: it says how the user travels, so ask only what it leaves out. show_itinerary shows the coming trains and what changed on them; it never names booking codes, tickets or documents.',
-			registrations: Layer.mergeAll(
-				Layer.provide(McpServer.toolkit(itineraryTools), itineraryToolHandlers),
-				Layer.provide(McpServer.toolkit(factsTools), Layer.provide(factsToolHandlers, Facts.layer))
-			)
+			toolkit: Toolkit.merge(itineraryTools, factsTools)
 		})
 	).pipe(
 		Layer.provide(

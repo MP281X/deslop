@@ -30,7 +30,6 @@ import {dataDirectory} from '#server/store.ts'
 
 export class AppError extends Schema.TaggedError<AppError, {readonly brand: unique symbol}>()('AppError', {
 	cause: Schema.OptionFromOptional(Schema.Defect()).pipe(Schema.withConstructorDefault(Effect.succeedNone)),
-	exitCode: Schema.OptionFromOptional(Schema.Int),
 	message: Schema.String
 }) {}
 
@@ -49,11 +48,14 @@ export function verbOf(args: readonly string[]) {
 	)
 }
 
-// A command that never returns or floods its pipes is killed with its scope; a caller that expects a longer run names its own timeout. What is recorded names the program, not the folder it is in.
+// How a command ended by itself.
+export type Ended = {readonly code: number; readonly stderr: string; readonly stdout: string}
+
+// A command that never returns or floods its pipes is killed with its scope; a caller that expects a longer run names its own timeout. What is recorded names the program, not the folder it is in. Any exit but 0 is a failure, save one that `answer` reads as an answer, such as a container that is gone.
 export const executeProcess = Effect.fn('Process.execute')(function* (
 	command: string,
 	args: string[],
-	options: {readonly timeout?: Duration.Input} = {}
+	options: {readonly answer?: (ended: Ended) => Option.Option<string>; readonly timeout?: Duration.Input} = {}
 ) {
 	const program = pipe(command, String.split('/'), Array.lastNonEmpty)
 	yield* Effect.annotateCurrentSpan({
@@ -65,7 +67,7 @@ export const executeProcess = Effect.fn('Process.execute')(function* (
 	function text(stream: Stream.Stream<Uint8Array, PlatformError.PlatformError>, name: string) {
 		return stream.pipe(
 			Stream.limitBytes<PlatformError.PlatformError | AppError, never>(ByteSize.mebibytes(4), () =>
-				Stream.fail(AppError.make({exitCode: Option.none(), message: `${program} wrote more than 4 MiB of ${name}`}))
+				Stream.fail(AppError.make({message: `${program} wrote more than 4 MiB of ${name}`}))
 			),
 			Stream.decodeText,
 			Stream.mkString
@@ -82,18 +84,15 @@ export const executeProcess = Effect.fn('Process.execute')(function* (
 			// Named by the command and its subcommand only: later arguments can carry paths, tokens or package specs.
 			orElse: () =>
 				AppError.make({
-					exitCode: Option.none(),
 					message: `${program} ${args[0] ?? ''} did not finish within ${Duration.format(Duration.fromInputUnsafe(timeout))}`
 				})
 		}
 	)
-	if (result.code !== 0) {
-		return yield* AppError.make({
-			exitCode: Option.some(result.code),
-			message: `${program} failed: ${excerpt(String.trim(result.stderr))}`
-		})
-	}
-	return result.stdout
+	if (result.code === 0) return result.stdout
+	yield* Effect.annotateCurrentSpan('command.exit', result.code)
+	return yield* Effect.fromOption((options.answer ?? Option.none)(result), () =>
+		AppError.make({message: `${program} failed: ${excerpt(String.trim(result.stderr))}`})
+	)
 }, Effect.scoped)
 
 // The app's native tools ship zstd-compressed in its `bin/`; the first use in a release unpacks one into the data directory. It replaces the earlier release's at the same path, so a service installed from there always finds one to start.

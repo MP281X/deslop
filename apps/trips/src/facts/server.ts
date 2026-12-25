@@ -1,7 +1,9 @@
 import {Context, Effect, Layer, Option, Schema} from 'effect'
 
 import type {SqlError} from 'effect/sql'
-import {Migrator, SqlClient, SqlSchema} from 'effect/sql'
+import {SqlClient, SqlSchema} from 'effect/sql'
+
+import {layerMigrations} from '@deslop/runtime/server/migrations'
 
 import {TravelFact} from './contract.ts'
 import {migrations} from './migrations.ts'
@@ -46,10 +48,7 @@ export class Facts extends Context.Service<Facts>()('@deslop/trips/facts/server/
 		}
 	})
 }) {
-	// The table this service owns, made and changed at start in one transaction.
-	static readonly migrations = Layer.effectDiscard(
-		Migrator.make({})({loader: Migrator.fromRecord(migrations), table: 'facts_migrations'})
-	)
+	static readonly migrations = layerMigrations('facts_migrations', migrations)
 
 	static readonly layer = Layer.provide(Layer.effect(this, this.make), this.migrations)
 }

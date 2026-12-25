@@ -64,6 +64,14 @@ import {Effect} from 'effect'
 export const install = Effect.fnUntraced(function* (id: string) { yield* Effect.logDebug(id); return id }) // reported
 export const named = Effect.fn('Services.named')(function* (id: string) { yield* Effect.logDebug(id); return id })
 export const bare = Effect.fn(function* (id: string) { yield* Effect.logDebug(id); return id }) // reported
+export const timer = Effect.fn('Services.timer')(function* (work: Effect.Effect<void>) { yield* Effect.forkScoped(work) }) // reported
+export const quietTimer = Effect.fnUntraced(function* (work: Effect.Effect<void>) { yield* Effect.forkScoped(work) })
+export const keeper = Effect.fn('Services.keeper')(function* () { const read = () => Effect.void; yield* Effect.void; return {read} }) // reported
+export const quietKeeper = Effect.fnUntraced(function* () { yield* Effect.void; return {read: Effect.fn('Services.read')(function* () { yield* Effect.void })} })
+export const counted = Effect.fn('Services.counted')(function* (id: string) { yield* Effect.logDebug(id); return {id, size: id.length} })
+export const pumped = Effect.fn('Services.pumped')(function* (work: Effect.Effect<void>) { yield* Effect.forkScoped(work); const first = yield* Effect.succeed(1); return first })
+export const held = Effect.fn('Services.held')(function* (id: string) { const row = yield* Effect.succeed(id); return {release: () => Effect.void, row} })
+export const spread = Effect.fn('Services.spread')(function* (id: string) { const row = yield* Effect.succeed({id}); return {...row, release: () => Effect.void} })
 const helper = Effect.fn('Services.helper')(function* (id: string) { yield* Effect.logDebug(id); return id }) // reported
 const plain = Effect.fn('Services.plain')((id: string) => Effect.succeed(id)) // reported
 const quiet = Effect.fnUntraced(function* (id: string) { yield* Effect.logDebug(id); return id })

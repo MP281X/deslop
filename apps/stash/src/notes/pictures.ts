@@ -5,6 +5,8 @@ import {Digest} from 'effect/crypto'
 import type {SqlClient} from 'effect/sql'
 import {SqlSchema} from 'effect/sql'
 
+import {answered} from '@deslop/runtime/shared/spans'
+
 import {Image, ImageType, NoteId, NotePicture, NotesError} from './contract.ts'
 import type {Note} from './contract.ts'
 
@@ -90,7 +92,7 @@ export type Asked = {
 // The picture as it was kept, whichever read it is from.
 export const WHOLE: Asked = {draw: Option.none(), revision: Option.none()}
 
-export const pictureFiles = Effect.fn('Notes.pictureFiles')(function* (sql: SqlClient.SqlClient, directory: string) {
+export const pictureFiles = Effect.fnUntraced(function* (sql: SqlClient.SqlClient, directory: string) {
 	const fs = yield* FileSystem.FileSystem
 	const path = yield* Path.Path
 	const digest = yield* Digest.Digest
@@ -141,7 +143,7 @@ export const pictureFiles = Effect.fn('Notes.pictureFiles')(function* (sql: SqlC
 			const kept = yield* pipe(
 				row,
 				Option.filter(found => Option.isNone(asked.revision) || Option.contains(asked.revision, found.folder)),
-				Effect.fromOption(() => NotesError.make({message: 'This note has no such picture.'}))
+				Effect.fromOption(() => answered(NotesError.make({message: 'This note has no such picture.'})))
 			)
 			const file = path.join(directory, kept.folder, `${position}`)
 			const whole = Effect.map(fs.readFile(file), bytes => Image.make({bytes, type: kept.type}))

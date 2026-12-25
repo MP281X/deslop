@@ -4,6 +4,7 @@ import {
 	DateTime,
 	Duration,
 	Effect,
+	Function,
 	Layer,
 	Option,
 	Predicate,
@@ -19,12 +20,13 @@ import {SecureRandom} from 'effect/crypto'
 import {FetchHttpClient, HttpClient, HttpClientRequest, HttpServerRequest, HttpServerResponse} from 'effect/http'
 import {Reactivity} from 'effect/reactivity'
 import type {SqlError} from 'effect/sql'
-import {Migrator, SqlClient, SqlSchema} from 'effect/sql'
+import {SqlClient, SqlSchema} from 'effect/sql'
 
+import {layerMigrations} from '@deslop/runtime/server/migrations'
 import {AI_APP_HEADER, AiApp} from '@deslop/runtime/shared/ai'
 import {AuthError} from '@deslop/runtime/shared/auth'
 import type {User, UserId} from '@deslop/runtime/shared/auth'
-import {withOutcome} from '@deslop/runtime/shared/spans'
+import {answered, withOutcome} from '@deslop/runtime/shared/spans'
 
 import {AiKey, AiKeyEntry, AiKeyId, AiProvider, PROVIDERS, REFUSED, keyProvider, keyVerdict} from './contract.ts'
 import type {AiKeyIdentity} from './contract.ts'
@@ -71,13 +73,13 @@ export class AiProxy extends Context.Service<AiProxy>()('@deslop/gateway/ai-prox
 		const sql = yield* SqlClient.SqlClient
 		const withReactivity = Effect.provideService(Reactivity.Reactivity, yield* Reactivity.Reactivity)
 		const random = yield* SecureRandom.SecureRandom
-		// Each exchange belongs to its request's scope, so a caller that leaves aborts it too; a redirect is never followed past the provider, and Gateway's trace ids stay here.
+		// Each exchange belongs to its request's scope, so a caller that leaves aborts it too; a redirect is never followed past the provider. Untraced, so Gateway's trace ids stay here and the caller alone says whether what the provider refused is a failure.
 		const client = pipe(
 			// oxlint-disable-next-line @deslop/lint/no-restricted-syntax -- an abandoned call must abort its exchange, which the caller's request bounds
 			yield* HttpClient.HttpClient,
 			HttpClient.withScope,
 			HttpClient.transformResponse(Effect.provideService(FetchHttpClient.RequestInit, {redirect: 'error'})),
-			HttpClient.transformResponse(Effect.provideService(HttpClient.TracerPropagationEnabled, false))
+			HttpClient.transformResponse(Effect.provideService(HttpClient.TracerDisabledWhen, Function.constTrue))
 		)
 		const metering = yield* AiMetering
 		const listKeys = SqlSchema.findAll({
@@ -127,7 +129,7 @@ export class AiProxy extends Context.Service<AiProxy>()('@deslop/gateway/ai-prox
 			`
 		})
 		// What the provider's answer says of its key. Key bookkeeping cannot turn an upstream action that committed into a failed forwarding request.
-		const answered = Effect.fn('AiProxy.answered')(function* (
+		const mark = Effect.fn('AiProxy.mark')(function* (
 			key: AiKeyIdentity,
 			at: DateTime.Utc,
 			verdict: Option.Option<number>
@@ -171,13 +173,15 @@ export class AiProxy extends Context.Service<AiProxy>()('@deslop/gateway/ai-prox
 			yield* metering.record({...use.value, app, at, owner: key.owner, provider: Option.some(key.provider)})
 		})
 		return {
-			answered,
 			// One read of the person's keys.
 			keys: Effect.fn('AiProxy.keys')((id: UserId) => asAuthError(listKeys(id))),
+			mark,
 			proxy: Effect.fn('AiProxy.proxy')(
 				function* (person: User, rest: string) {
 					const request = yield* HttpServerRequest.HttpServerRequest
 					const at = yield* DateTime.now
+					const app = Schema.decodeUnknownOption(AiApp)(request.headers[AI_APP_HEADER])
+					yield* Effect.annotateCurrentSpan({app: Option.getOrElse(app, Function.constant('unknown'))})
 					const call = Option.getOrUndefined(
 						Array.findFirst(CALLS, known => Option.isSome(String.match(rest, known.path)))
 					)
@@ -207,13 +211,13 @@ export class AiProxy extends Context.Service<AiProxy>()('@deslop/gateway/ai-prox
 						withOutcome,
 						Effect.withSpan('AiProxy.headers', {attributes: {provider: call.provider}})
 					)
-					yield* answered(key, at, keyVerdict(answer.status))
+					yield* mark(key, at, keyVerdict(answer.status))
 					const text = yield* pipe(
 						answer.text,
 						Effect.timeout(ANSWER_DEADLINE),
 						Effect.onExit(exit => {
 							if (answer.status < 200 || answer.status >= 300) return Effect.void
-							return count(key, Schema.decodeUnknownOption(AiApp)(request.headers[AI_APP_HEADER]), at, exit)
+							return count(key, app, at, exit)
 						})
 					)
 					return HttpServerResponse.text(text, {headers: Struct.pick(answer.headers, HEARD), status: answer.status})
@@ -236,7 +240,9 @@ export class AiProxy extends Context.Service<AiProxy>()('@deslop/gateway/ai-prox
 					asAuthError
 				)
 				if (Array.isReadonlyArrayEmpty(gone)) {
-					return yield* AuthError.make({message: 'This key was already deleted or replaced.', reason: 'Invalid'})
+					return yield* answered(
+						AuthError.make({message: 'This key was already deleted or replaced.', reason: 'Invalid'})
+					)
 				}
 			}),
 			// Whether it is another key than the one saved.
@@ -262,10 +268,7 @@ export class AiProxy extends Context.Service<AiProxy>()('@deslop/gateway/ai-prox
 		}
 	})
 }) {
-	// The tables this service owns, made and changed at start in one transaction; one statement per `sql` call, since SQLite runs only the first statement of a string.
-	static readonly migrations = Layer.effectDiscard(
-		Migrator.make({})({loader: Migrator.fromRecord(migrations), table: 'ai_migrations'})
-	)
+	static readonly migrations = layerMigrations('ai_migrations', migrations)
 	static readonly layer = Layer.effect(AiProxy, AiProxy.make).pipe(
 		Layer.provideMerge(AiMetering.layer),
 		Layer.provide(AiProxy.migrations)

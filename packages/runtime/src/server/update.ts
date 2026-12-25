@@ -19,13 +19,13 @@ import {
 	pipe
 } from 'effect'
 
-import {HttpClientRequest, HttpClientResponse} from 'effect/http'
+import {HttpClientRequest} from 'effect/http'
 import {Reactivity} from 'effect/reactivity'
 import {SqlError} from 'effect/sql'
 
 import {AppError, excerpt, executeProcess} from '#server/process.ts'
 import {restartService} from '#server/services.ts'
-import {fetchDecoded} from '#shared/fetch.ts'
+import {fetchDecoded, okJson} from '#shared/fetch.ts'
 import {AppVersion, RUNTIME_PATH, RuntimeConfig} from '#shared/schema.ts'
 
 // Compare the numeric components of stable versions, including when a registry mirror lags.
@@ -52,7 +52,6 @@ export function withLifecycleLock(name: string) {
 				Effect.mapError(sql`BEGIN IMMEDIATE`, cause =>
 					AppError.make({
 						cause: Option.some(cause),
-						exitCode: Option.none(),
 						message: Schema.is(SqlError.LockTimeoutError)(cause.reason)
 							? `Another install, update or uninstall of ${name} is running; try again when it ends`
 							: `The ${name} lifecycle lock could not be taken`
@@ -69,10 +68,7 @@ export const updaterNpm = Effect.gen(function* () {
 	const path = yield* Path.Path
 	const npm = path.resolve(path.dirname(execPath), '../lib/node_modules/npm/bin/npm-cli.js')
 	if (!(yield* (yield* FileSystem.FileSystem).exists(npm))) {
-		return yield* AppError.make({
-			exitCode: Option.none(),
-			message: `${execPath} does not include npm; install Node with Vite+`
-		})
+		return yield* AppError.make({message: `${execPath} does not include npm; install Node with Vite+`})
 	}
 	return npm
 })
@@ -148,14 +144,9 @@ export const confirmRelease = Effect.fn('Update.confirmRelease')(function* (
 	version: AppVersion
 ) {
 	return yield* Effect.filterOrFail(
-		fetchDecoded(
-			HttpClientRequest.get(`http://127.0.0.1:${port}${RUNTIME_PATH}`),
-			response =>
-				Effect.flatMap(HttpClientResponse.filterStatusOk(response), HttpClientResponse.schemaBodyJson(RuntimeConfig)),
-			'30 seconds'
-		),
+		fetchDecoded(HttpClientRequest.get(`http://127.0.0.1:${port}${RUNTIME_PATH}`), okJson(RuntimeConfig), '30 seconds'),
 		release => release.name === name && release.version === version,
-		() => AppError.make({exitCode: Option.none(), message: `${name} ${version} is not serving yet`})
+		() => AppError.make({message: `${name} ${version} is not serving yet`})
 	).pipe(
 		// A request is never cut short: a slow answer gets the whole window a restarted service gets, and only a refused or wrong one is asked for again.
 		Effect.retry({
@@ -182,7 +173,6 @@ const tryRelease = Effect.fnUntraced(function* (name: string, port: string, vers
 	if (Exit.isSuccess(restored)) yield* fs.remove(trial)
 	return yield* AppError.make({
 		cause: Option.some(started.cause),
-		exitCode: Option.none(),
 		message: `${name} ${version} did not start serving: ${excerpt(Cause.pretty(started.cause))}. ${name} ${before} ${Exit.isSuccess(restored) ? 'is serving again' : `did not start again either; the service is down: ${excerpt(Cause.pretty(restored.cause))}`}`
 	})
 }, Effect.uninterruptible)
@@ -218,11 +208,7 @@ export const updateRelease = Effect.fn('Update.updateRelease')(function* (name: 
 	const latest = pipe(
 		yield* fetchDecoded(
 			HttpClientRequest.get(`https://registry.npmjs.org/@deslop%2f${name}`, {acceptJson: true}),
-			response =>
-				Effect.flatMap(
-					HttpClientResponse.filterStatusOk(response),
-					HttpClientResponse.schemaBodyJson(Schema.Struct({versions: Schema.Record(Schema.String, Schema.Unknown)}))
-				),
+			okJson(Schema.Struct({versions: Schema.Record(Schema.String, Schema.Unknown)})),
 			'15 seconds'
 		),
 		list => Record.keys(list.versions),
@@ -234,7 +220,6 @@ export const updateRelease = Effect.fn('Update.updateRelease')(function* (name: 
 		if (Exit.isFailure(serving)) {
 			return yield* AppError.make({
 				cause: Option.some(serving.cause),
-				exitCode: Option.none(),
 				message: `${name} ${running} does not serve and there is no newer release to try: ${excerpt(Cause.pretty(serving.cause))}`
 			})
 		}

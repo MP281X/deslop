@@ -148,9 +148,7 @@ export class Auth extends Context.Service<
 			// Without a domain there is no sign-in: every request is this trusted developer.
 			if (Option.isNone(domain)) {
 				return Layer.succeedContext(
-					Auth.makeContext(() =>
-						Effect.withSpan(Effect.succeed(Account.make(Struct.assign(DEVELOPER, {signOut: false}))), 'Auth.account')
-					)
+					Auth.makeContext(() => Effect.succeed(Account.make(Struct.assign(DEVELOPER, {signOut: false}))))
 				)
 			}
 			const issuer = domain.value.gateway
@@ -160,10 +158,7 @@ export class Auth extends Context.Service<
 					const read = Effect.fnUntraced(function* (response: HttpClientResponse.HttpClientResponse) {
 						if (response.status === 401 || response.status === 403) {
 							const message = Option.getOrElse(yield* Effect.option(response.text), Function.constant('Sign in first'))
-							if (response.status === 403) {
-								return yield* AuthError.make({message, reason: 'Refused'})
-							}
-							return yield* AuthError.make({message, reason: 'SignIn'})
+							return yield* AuthError.make({message, reason: response.status === 403 ? 'Refused' : 'SignIn'})
 						}
 						return yield* HttpClientResponse.schemaBodyJson(Account)(yield* HttpClientResponse.filterStatusOk(response))
 					})
@@ -188,7 +183,7 @@ export class Auth extends Context.Service<
 						timeToLive: Exit.match({onFailure: Function.constant(0), onSuccess: Function.constant('30 seconds')})
 					})
 					function lookup(options: {readonly refresh: boolean}) {
-						return Effect.fn('Auth.account')(function* (headers: Headers.Headers, purpose: IdentifyPurpose) {
+						return Effect.fnUntraced(function* (headers: Headers.Headers, purpose: IdentifyPurpose) {
 							const request = identifyRequestOf(headers, purpose)
 							if (purpose === 'use' && Option.isSome(request.session)) return yield* identify(request)
 							if (options.refresh) yield* Cache.invalidate(answers, request)

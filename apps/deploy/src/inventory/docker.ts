@@ -1,5 +1,7 @@
 import {Array, DateTime, Effect, Function, Number, Option, Record, Schema, String, Struct, pipe} from 'effect'
 
+import type {Ended} from '@deslop/runtime/server/process'
+
 import {InventoryItem, ItemId} from './contract.ts'
 import {readRows} from './parse.ts'
 import {failureReason} from './runs.ts'
@@ -57,6 +59,11 @@ export function containerRuns(text: string, ids: readonly string[]) {
 	)
 }
 
+// Docker exits with 1 when a container went since the listing, and still says when the others ran.
+export function inspected(ended: Ended) {
+	return pipe(ended.stderr, String.match(/^(?:.*no such object.*(?:\n|$))+$/iu), Option.as(ended.stdout))
+}
+
 // One JSON container per line of `docker ps --format '{{json .}}'`, then when each running one started and each failed one ended; unread, neither is known.
 export function dockerSource(command: Command) {
 	return command('docker', ['ps', '--all', '--format', '{{json .}}']).pipe(
@@ -80,11 +87,10 @@ export function dockerSource(command: Command) {
 				{
 					onEmpty: () => Effect.succeed({containers, runs: containerRuns('', [])}),
 					onNonEmpty: ids =>
-						command(
-							'docker',
-							['inspect', '--format', '{{.Id}} {{.State.StartedAt}} {{.State.FinishedAt}}', ...ids],
-							'3 seconds'
-						).pipe(
+						command('docker', ['inspect', '--format', '{{.Id}} {{.State.StartedAt}} {{.State.FinishedAt}}', ...ids], {
+							answer: inspected,
+							timeout: '3 seconds'
+						}).pipe(
 							Effect.option,
 							Effect.map(text => ({
 								containers,

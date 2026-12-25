@@ -1,4 +1,17 @@
-import {Array, Cause, Effect, Exit, Function, Layer, Option, Predicate, References, Tracer} from 'effect'
+import {
+	Array,
+	Cause,
+	Clock,
+	Effect,
+	Exit,
+	Function,
+	Layer,
+	MutableList,
+	Option,
+	Predicate,
+	References,
+	Tracer
+} from 'effect'
 import type {Context} from 'effect'
 
 // What work ended as: ok, the failure's own tag, interrupted, or defect for a crash.
@@ -57,7 +70,14 @@ export function answered<E extends object>(error: E, cause: Option.Option<object
 	return error
 }
 
-// A tracer over the one in use that makes its spans another way.
+// Marks the span under way as answered where `error` is, for one a library ends with an error of its own making.
+export function answersHere(error: object) {
+	return Effect.map(
+		Effect.option(Effect.currentSpan),
+		Option.map(span => answered(span, Option.some(error)))
+	)
+}
+
 export function layerSpans(
 	wrap: (make: (options: Parameters<Tracer.Tracer['span']>[0]) => Tracer.Span) => Tracer.Tracer['span']
 ) {
@@ -68,6 +88,28 @@ export function layerSpans(
 		)
 	)
 }
+
+// For a library that ends its span as failed before anyone judged the answer, as the HTTP client does at the headers of a 4xx or 5xx: a tracer whose spans stay open until the scope closes. Work that succeeded could use the answer, such as a 404 that says a page is gone, so it is no failure; any other ends as the library had it.
+export const scopedSpans = Effect.gen(function* () {
+	const ends = MutableList.make<(at: bigint, whole: Exit.Exit<unknown, unknown>) => void>()
+	yield* Effect.addFinalizer(whole =>
+		Effect.map(Clock.currentTimeNanos, at => {
+			for (const end of MutableList.takeAll(ends)) end(at, whole)
+		})
+	)
+	const inner = yield* Effect.tracer
+	return Tracer.make({
+		context: inner.context,
+		span: options => {
+			const span = inner.span(options)
+			const end = span.end.bind(span)
+			span.end = (_, exit) => {
+				MutableList.append(ends, (at, whole) => end(at, Exit.isSuccess(whole) ? Exit.void : exit))
+			}
+			return span
+		}
+	})
+})
 
 // The spans an answer passes through say why and end without failing, so Scope counts only the app's own failures.
 export const layerAnswers = layerSpans(make => options => {
@@ -83,7 +125,8 @@ export const layerAnswers = layerSpans(make => options => {
 					exit.cause.reasons,
 					reason =>
 						Cause.isInterruptReason(reason) ||
-						(Cause.isFailReason(reason) && Predicate.isObject(reason.error) && answers.has(reason.error))
+						(Cause.isFailReason(reason) &&
+							(answers.has(span) || (Predicate.isObject(reason.error) && answers.has(reason.error))))
 				)
 		)
 		Option.map(answer, error => {

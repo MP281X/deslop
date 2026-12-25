@@ -171,7 +171,7 @@ export function liveCause(read: AsyncResult.Failure<unknown, unknown>) {
 type LiveRead = Atom.Atom<AsyncResult.AsyncResult<unknown, unknown>>
 
 // One typed, presentation-only copy per app, shown while refreshing. The RPC atoms are authoritative and only their successful values earn a write.
-export const deviceView = Effect.fn('Snapshot.deviceView')(function* <A, R extends {readonly _tag: string}>(
+export const deviceView = Effect.fnUntraced(function* <A, R extends {readonly _tag: string}>(
 	shell: Context.Service.Shape<typeof Shell>,
 	schema: Schema.Codec<A, unknown>,
 	routes: {readonly parse: (path: string) => Option.Option<R>},

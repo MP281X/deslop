@@ -59,7 +59,7 @@ const makeSource = Effect.fnUntraced(function* <E extends {readonly message: str
 	}
 })
 
-export const inventorySources = Effect.fn('Collection.inventorySources')(function* (command: Command) {
+export const inventorySources = Effect.fnUntraced(function* (command: Command) {
 	const docker = yield* makeSource('Docker', dockerSource(command))
 	const user = yield* makeSource('User services', units(command, 'user'))
 	const system = yield* makeSource('System services', units(command, 'system'))

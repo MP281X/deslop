@@ -22,6 +22,7 @@ import {PASTE, Wall} from '@deslop/components/wall'
 import type {TilePress} from '@deslop/components/wall'
 import type {AuthError, UserId} from '@deslop/runtime/shared/auth'
 import {liveRead} from '@deslop/runtime/shared/live-read'
+import {answered} from '@deslop/runtime/shared/spans'
 import {WallError} from '@deslop/runtime/shared/wall'
 
 import {appTiles} from './apps.ts'
@@ -37,7 +38,9 @@ import {Sessions} from '#sessions/server.ts'
 import {Tailnet, isTailnetAddress} from '#tailnet/server.ts'
 
 function asWallError(message: string) {
-	return Effect.mapError((cause: AuthError) => WallError.make({cause: Option.some(cause), message}))
+	return Effect.mapError((cause: AuthError) =>
+		answered(WallError.make({cause: Option.some(cause), message}), Option.some(cause))
+	)
 }
 
 // Who and what uses the AI, how much, and whether keys and sign-ins are fine: the whole screen, and what its tiles do.
@@ -107,16 +110,18 @@ export class GatewayWall extends Context.Service<GatewayWall>()('@deslop/gateway
 				// The words never repeat what was pasted.
 				const secret = String.trim(Option.match(input.pasted, {onNone: Function.constant(''), onSome: Redacted.value}))
 				if (!Schema.is(AiKeySecret)(secret)) {
-					return yield* WallError.make({
-						message: `That is not an ${name} key. One starts with ${PROVIDERS[provider].prefix}`
-					})
+					return yield* answered(
+						WallError.make({message: `That is not an ${name} key. One starts with ${PROVIDERS[provider].prefix}`})
+					)
 				}
 				const pasted = keyProvider(secret)
 				if (pasted !== provider) {
-					return yield* WallError.make({message: `That is an ${PROVIDERS[pasted].name} key, not an ${name} one.`})
+					return yield* answered(
+						WallError.make({message: `That is an ${PROVIDERS[pasted].name} key, not an ${name} one.`})
+					)
 				}
 				if (!(yield* pipe(ai.setKey(id, Redacted.make(secret)), asWallError(`Couldn’t save the ${name} key.`)))) {
-					return yield* WallError.make({message: 'That is the key already saved here.'})
+					return yield* answered(WallError.make({message: 'That is the key already saved here.'}))
 				}
 			}),
 			// Each provider's key as its tile shows it.

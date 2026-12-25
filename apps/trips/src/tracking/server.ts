@@ -1,8 +1,9 @@
 import {Array, Context, DateTime, Effect, Layer, MutableHashMap, Option, Schema, String, Struct} from 'effect'
 
 import {HttpClient, HttpClientRequest} from 'effect/http'
-import {Migrator, SqlClient, SqlSchema} from 'effect/sql'
+import {SqlClient, SqlSchema} from 'effect/sql'
 
+import {layerMigrations} from '@deslop/runtime/server/migrations'
 import {everySoOften} from '@deslop/runtime/server/rounds'
 import {fetchDecoded, okJson, okText} from '@deslop/runtime/shared/fetch'
 import {withOutcome} from '@deslop/runtime/shared/spans'
@@ -115,10 +116,7 @@ export class Tracking extends Context.Service<Tracking>()('@deslop/trips/trackin
 		)
 	})
 }) {
-	// The table this service owns, made and changed at start in one transaction.
-	static readonly migrations = Layer.effectDiscard(
-		Migrator.make({})({loader: Migrator.fromRecord(migrations), table: 'tracking_migrations'})
-	)
+	static readonly migrations = layerMigrations('tracking_migrations', migrations)
 
 	static readonly layer = Layer.provide(Layer.effect(this, this.make), this.migrations)
 }

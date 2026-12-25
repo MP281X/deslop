@@ -4,8 +4,9 @@ import {Array, Context, Effect, Layer, Option, Queue, Stream, Struct, pipe} from
 import {Digest} from 'effect/crypto'
 import {Reactivity} from 'effect/reactivity'
 import type {SqlError} from 'effect/sql'
-import {Migrator, SqlClient, SqlSchema} from 'effect/sql'
+import {SqlClient, SqlSchema} from 'effect/sql'
 
+import {layerMigrations} from '@deslop/runtime/server/migrations'
 import {everySoOften} from '@deslop/runtime/server/rounds'
 
 import {makeCatalogue, readable} from './catalogue.ts'
@@ -118,10 +119,8 @@ export class Chapters extends Context.Service<Chapters>()('@deslop/opm/chapters/
 }) {
 	// The reading ledger points at the chapters, so it runs after theirs.
 	static readonly migrations = Layer.provide(
-		Layer.effectDiscard(
-			Migrator.make({})({loader: Migrator.fromRecord(readingMigrations), table: 'reading_migrations'})
-		),
-		Layer.effectDiscard(Migrator.make({})({loader: Migrator.fromRecord(migrations), table: 'chapters_migrations'}))
+		layerMigrations('reading_migrations', readingMigrations),
+		layerMigrations('chapters_migrations', migrations)
 	)
 
 	static readonly layer = Layer.provide(Layer.effect(this, this.make), Digest.layerWebCrypto)

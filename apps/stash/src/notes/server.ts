@@ -16,10 +16,12 @@ import {
 
 import {Digest} from 'effect/crypto'
 import {Reactivity} from 'effect/reactivity'
-import {Migrator, SqlClient} from 'effect/sql'
+import {SqlClient} from 'effect/sql'
 
+import {layerMigrations} from '@deslop/runtime/server/migrations'
 import {dataDirectory} from '@deslop/runtime/server/store'
 import {keyedLock} from '@deslop/runtime/shared/keyed-lock'
+import {answered} from '@deslop/runtime/shared/spans'
 
 import {newNote} from './changes.ts'
 import {Capture, Image, Note, NotesError} from './contract.ts'
@@ -37,12 +39,14 @@ declare module 'effect/reactivity/Reactivity' {
 	}
 }
 
-export const missing = NotesError.make({message: 'No note has this id; find its id with search_notes.'})
+export const missing = answered(NotesError.make({message: 'No note has this id; find its id with search_notes.'}))
 
 // oxlint-disable-next-line @deslop/lint/no-restricted-syntax -- a sentence the server answers, not a figure a page draws
-const tooLarge = NotesError.make({message: 'The photo is larger than 20 MB.', reason: Option.some('Invalid')})
+const tooLarge = answered(NotesError.make({message: 'The photo is larger than 20 MB.', reason: Option.some('Invalid')}))
 
-const removed = NotesError.make({message: 'This note was deleted after it was saved.', reason: Option.some('Removed')})
+const removed = answered(
+	NotesError.make({message: 'This note was deleted after it was saved.', reason: Option.some('Removed')})
+)
 
 export class Notes extends Context.Service<Notes>()('@deslop/stash/notes/server/Notes', {
 	make: Effect.fnUntraced(function* (directory: string) {
@@ -77,7 +81,9 @@ export class Notes extends Context.Service<Notes>()('@deslop/stash/notes/server/
 			type: FileType
 		}) {
 			const bytes = yield* input.body.pipe(
-				Stream.mapError(cause => NotesError.make({cause: Option.some(cause), message: 'The upload broke off.'})),
+				Stream.mapError(cause =>
+					answered(NotesError.make({cause: Option.some(cause), message: 'The upload broke off.'}))
+				),
 				Stream.limitBytes(ByteSize.bytes(20_000_000), () => Stream.fail(tooLarge)),
 				Stream.mkUint8Array,
 				Effect.withSpan('Notes.receiveUpload')
@@ -111,12 +117,9 @@ export class Notes extends Context.Service<Notes>()('@deslop/stash/notes/server/
 
 		// The note, or the failure of an id no note has.
 		function get(id: NoteId) {
-			return Effect.flatMap(
-				writes.findNote(id),
-				Option.match({
-					onNone: () => Effect.fail(missing),
-					onSome: note => Effect.succeed(Note.make(Struct.pick(note, Struct.keys(Note.fields))))
-				})
+			return writes.findNote(id).pipe(
+				Effect.flatMap(Effect.fromOption(() => missing)),
+				Effect.map(note => Note.make(Struct.pick(note, Struct.keys(Note.fields))))
 			)
 		}
 
@@ -124,7 +127,7 @@ export class Notes extends Context.Service<Notes>()('@deslop/stash/notes/server/
 			capture: Effect.fn('Notes.capture')(function* (input: Capture) {
 				const text = String.trim(input.text)
 				if (String.isEmpty(text)) {
-					return yield* NotesError.make({message: 'Nothing to save.', reason: Option.some('Invalid')})
+					return yield* answered(NotesError.make({message: 'Nothing to save.', reason: Option.some('Invalid')}))
 				}
 				const capture = Capture.make({id: input.id, text})
 				const url = Option.fromUndefinedOr(captureUrl(text))
@@ -188,7 +191,7 @@ export class Notes extends Context.Service<Notes>()('@deslop/stash/notes/server/
 					const gone = yield* pipe(
 						Effect.gen(function* () {
 							if (Option.isNone(yield* writes.findNote(id))) {
-								return yield* NotesError.make({message: 'It was already gone.'})
+								return yield* answered(NotesError.make({message: 'It was already gone.'}))
 							}
 							const first = yield* writes.pictures.picture({noteId: id, position: 0})
 							yield* writes.remove(id)
@@ -217,9 +220,7 @@ export class Notes extends Context.Service<Notes>()('@deslop/stash/notes/server/
 		}
 	})
 }) {
-	static readonly migrations = Layer.effectDiscard(
-		Migrator.make({})({loader: Migrator.fromRecord(migrations), table: 'notes_migrations'})
-	)
+	static readonly migrations = layerMigrations('notes_migrations', migrations)
 
 	static readonly layer = (directory: string) =>
 		Layer.provide(Layer.effect(this, this.make(directory)), [this.migrations, Digest.layerWebCrypto])

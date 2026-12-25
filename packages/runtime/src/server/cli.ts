@@ -253,9 +253,8 @@ export function runApp<A, E>(app: AppOptions<A, E>) {
 							const path = yield* Path.Path
 							const flags = yield* given
 							// Its data would be the checkout's, and the installed app speaks to phones and controls the machine.
-							if (Option.isSome(yield* checkoutRoot(packageRoot))) {
+							if (Option.isSome(yield* checkoutRoot)) {
 								return yield* AppError.make({
-									exitCode: Option.none(),
 									message: `A checkout cannot be the installed ${name}; install @deslop/${name} from npm`
 								})
 							}

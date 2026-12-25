@@ -36,10 +36,7 @@ export function scratchPort(port: number) {
 }
 
 function refused(message: string) {
-	return AppError.make({
-		exitCode: Option.none(),
-		message: `This is not the installed app, so it does not start: ${message}`
-	})
+	return AppError.make({message: `This is not the installed app, so it does not start: ${message}`})
 }
 
 // Where a place really is once every link on the way is followed, whether or not it exists yet.

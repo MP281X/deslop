@@ -44,16 +44,13 @@ export function aiFailure(cause: AiError.AiError | AiUnavailableError | Cause.Ti
 export class AiGateway extends Context.Service<AiGateway>()('@deslop/runtime/server/ai/AiGateway', {
 	make: Effect.gen(function* () {
 		const app = Schema.decodeOption(AiApp)(yield* appName)
-		const apiUrl = pipe(
-			(yield* Origins).domain,
-			Option.match({
-				onNone: () => Effect.fail(AiUnavailableError.make({message: 'AI processing is unavailable.'})),
-				onSome: domain => Effect.succeed(new URL('/ai', domain.gateway).href)
-			}),
-			Effect.withSpan('AiGateway.apiUrl')
-		)
+		const domain = (yield* Origins).domain
 		return {
-			apiUrl,
+			apiUrl: pipe(
+				domain,
+				Effect.fromOption(() => AiUnavailableError.make({message: 'AI processing is unavailable.'})),
+				Effect.map(found => new URL('/ai', found.gateway).href)
+			),
 			// Gateway knows an app on its own machine by its address, and charges the owner's own key.
 			authorize: (client: HttpClient.HttpClient) =>
 				Option.match(app, {
@@ -63,11 +60,10 @@ export class AiGateway extends Context.Service<AiGateway>()('@deslop/runtime/ser
 		}
 	})
 }) {
-	static readonly languageModel = Effect.fn('AiGateway.languageModel')(function* (options: {
+	static readonly languageModel = Effect.fnUntraced(function* (options: {
 		maxTokens: number
 		structuredOutputs?: boolean
 	}) {
-		yield* Effect.annotateCurrentSpan('maxTokens', options.maxTokens)
 		const gateway = yield* AiGateway
 		// Gateway sends Messages to Anthropic with the person's saved API key; callers never receive it.
 		const apiUrl = `${yield* gateway.apiUrl}/anthropic`

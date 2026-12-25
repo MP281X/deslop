@@ -36,8 +36,7 @@ function timeAt(segment: number) {
 		pipe(
 			DateTime.zoneMakeNamed(place.timeZone),
 			Option.flatMap(() => instantOf(time, Option.some(place.timeZone))),
-			Effect.fromOption,
-			Effect.mapError(() => refuse(segment, `The ${field} time could not be read.`))
+			Effect.fromOption(() => refuse(segment, `The ${field} time could not be read.`))
 		)
 }
 

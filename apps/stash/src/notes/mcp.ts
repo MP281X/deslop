@@ -4,6 +4,7 @@ import {Prompt, Tool, Toolkit} from 'effect/ai'
 import {Base64} from 'effect/encoding'
 
 import {renderMcp, viewed} from '@deslop/runtime/server/mcp-app'
+import {answered} from '@deslop/runtime/shared/spans'
 
 import {NoteId, NoteStatus, NotesError, TagName} from './contract.ts'
 import type {Image, NoteItem} from './contract.ts'
@@ -157,7 +158,7 @@ export const notesTools = Toolkit.merge(
 	)
 )
 
-const noPicture = NotesError.make({message: 'No such picture.'})
+const noPicture = answered(NotesError.make({message: 'No such picture.'}))
 
 function tokensOf(text: string) {
 	return Math.ceil(new TextEncoder().encode(text).byteLength / TOKEN_BYTES)
@@ -273,7 +274,7 @@ const answer = Effect.fnUntraced(function* (
 	})
 })
 
-const noMatch = NotesError.make({message: 'No note matches, or the latest match cannot be read.'})
+const noMatch = answered(NotesError.make({message: 'No note matches, or the latest match cannot be read.'}))
 
 export const notesToolHandlers = notesTools.toLayer(
 	Effect.gen(function* () {
@@ -303,11 +304,10 @@ export const notesToolHandlers = notesTools.toLayer(
 				const latest = listing.list({limit: 1, offset: 0, query: input.query, status: Option.none()})
 				const note = yield* Option.match(input.id, {
 					onNone: () =>
-						Effect.flatMap(latest, page =>
-							Option.match(Array.head(page.items), {
-								onNone: () => Effect.fail(noMatch),
-								onSome: found => notes.get(found.id)
-							})
+						latest.pipe(
+							Effect.map(page => Array.head(page.items)),
+							Effect.flatMap(Effect.fromOption(Function.constant(noMatch))),
+							Effect.flatMap(found => notes.get(found.id))
 						),
 					onSome: notes.get
 				})
@@ -344,8 +344,7 @@ export const notesToolHandlers = notesTools.toLayer(
 				return yield* answer(
 					read.markdown,
 					input,
-					position =>
-						pipe(read.pictures, Array.get(position), Effect.fromOption, Effect.mapError(Function.constant(noPicture))),
+					position => pipe(read.pictures, Array.get(position), Effect.fromOption(Function.constant(noPicture))),
 					media,
 					context.modelOutput,
 					Option.none()

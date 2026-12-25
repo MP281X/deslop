@@ -1,4 +1,4 @@
-import {Context, Effect, Layer, Option, Record, Redacted, Schema, String, pipe} from 'effect'
+import {Context, Effect, Layer, Option, Record, Redacted, Schema, String} from 'effect'
 
 import {Cookies} from 'effect/http'
 import type {Headers} from 'effect/http'
@@ -33,10 +33,8 @@ export class SignIns extends Context.Service<SignIns>()('@deslop/gateway/sign-in
 			return new URL(`/signed-in/${app}?${answer}`, canonical).href
 		}
 		function nextOf(query: URLSearchParams) {
-			return pipe(
-				signInTarget(query.get('next') ?? canonical, canonical),
-				Effect.fromOption,
-				Effect.mapError(() => AuthError.make({message: 'Invalid return URL', reason: 'Refused'}))
+			return Effect.fromOption(signInTarget(query.get('next') ?? canonical, canonical), () =>
+				AuthError.make({message: 'Invalid return URL', reason: 'Refused'})
 			)
 		}
 		return {

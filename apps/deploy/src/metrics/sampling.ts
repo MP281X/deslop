@@ -51,8 +51,7 @@ export const linuxDisks = Effect.fn('Sampling.linuxDisks')(function* (text: stri
 			const fields = yield* pipe(
 				line,
 				String.match(/^\s*(?<used>[0-9]+)\s+(?<left>[0-9]+)\s*$/u),
-				Effect.fromOption,
-				Effect.mapError(() => DeployError.make({message: `df wrote a row without its use and what is left: ${line}`}))
+				Effect.fromOption(() => DeployError.make({message: `df wrote a row without its use and what is left: ${line}`}))
 			)
 			const row = yield* Schema.decodeUnknownEffect(
 				Schema.Struct({left: Schema.FiniteFromString, used: Schema.FiniteFromString})

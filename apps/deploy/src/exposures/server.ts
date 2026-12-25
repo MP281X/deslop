@@ -26,14 +26,16 @@ import {
 import {FetchHttpClient, HttpClient, HttpClientRequest} from 'effect/http'
 import type {HttpClientResponse} from 'effect/http'
 import {ChildProcessSpawner} from 'effect/process'
-import {Migrator, SqlClient, SqlSchema} from 'effect/sql'
+import {SqlClient, SqlSchema} from 'effect/sql'
 import type {SqlError} from 'effect/sql'
 
+import {layerMigrations} from '@deslop/runtime/server/migrations'
 import {AppError, ToolPath, executeProcess} from '@deslop/runtime/server/process'
 import {everySoOften} from '@deslop/runtime/server/rounds'
 import {installService} from '@deslop/runtime/server/services'
 import {fetchDecoded, okJson, okText} from '@deslop/runtime/shared/fetch'
 import {RUNTIME_PATH, RuntimeConfig} from '@deslop/runtime/shared/schema'
+import {answered} from '@deslop/runtime/shared/spans'
 
 import {Exposure} from './contract.ts'
 import type {ExposeInput} from './contract.ts'
@@ -68,7 +70,7 @@ const asDeployError = Effect.mapError((cause: DeployError | Schema.SchemaError |
 		: DeployError.make({cause: Option.some(cause), message: 'The owned exposures could not be read or written.'})
 )
 
-const SCRATCH_REFUSAL = Effect.fail(DeployError.make({message: 'Scratch Deploy cannot change host controls'}))
+const SCRATCH_REFUSAL = Effect.fail(answered(DeployError.make({message: 'Scratch Deploy cannot change host controls'})))
 
 function readSaved(sql: SqlClient.SqlClient) {
 	return asDeployError(
@@ -190,11 +192,10 @@ export class Exposures extends Context.Service<Exposures>()('@deslop/deploy/expo
 			// A reload keeps Caddy's process, and every release of Deploy unpacks Caddy again. Only a build known to differ restarts it: `cmp` exits 1 for that and 2 when it could not compare, as with no process, which the start below covers.
 			const pid = yield* executeProcess('systemctl', ['--user', 'show', '--property=MainPID', '--value', CADDY_UNIT])
 			const outdated = yield* Effect.match(
-				executeProcess('cmp', ['--silent', `/proc/${String.trim(pid)}/exe`, binary]),
-				{
-					onFailure: cause => Schema.is(AppError)(cause) && Option.contains(cause.exitCode, 1),
-					onSuccess: Function.constFalse
-				}
+				executeProcess('cmp', ['--silent', `/proc/${String.trim(pid)}/exe`, binary], {
+					answer: ended => Option.liftPredicate('differs', () => ended.code === 1)
+				}),
+				{onFailure: Function.constFalse, onSuccess: String.isNonEmpty}
 			)
 			yield* installService(
 				'deploy-caddy',
@@ -356,7 +357,7 @@ export class Exposures extends Context.Service<Exposures>()('@deslop/deploy/expo
 				yield* Effect.annotateCurrentSpan({exposure: input.name, port: input.port})
 				const row = yield* Effect.fromResult(admit(input, Array.headNonEmpty(yield* look([input]))))
 				if (Array.some(yield* saved, current => current.name === row.name)) {
-					return yield* DeployError.make({message: 'Remove the existing owned exposure before changing it'})
+					return yield* answered(DeployError.make({message: 'Remove the existing owned exposure before changing it'}))
 				}
 				yield* sql`INSERT INTO ${sql(Exposure.table)} ${sql.insert(yield* Schema.encodeEffect(Exposure.insert)(row))}`
 				yield* Ref.update(closed, HashSet.remove(siteOf(row)))
@@ -373,7 +374,7 @@ export class Exposures extends Context.Service<Exposures>()('@deslop/deploy/expo
 				const removed = yield* sql`DELETE FROM ${sql(Exposure.table)} WHERE name = ${name} RETURNING name`
 				// One that Caddy has not let go of yet is asked for again.
 				if (Array.isReadonlyArrayEmpty(removed) && !Array.some(yield* Ref.get(served), row => row.name === name)) {
-					return yield* DeployError.make({message: 'Deploy does not own this exposure'})
+					return yield* answered(DeployError.make({message: 'Deploy does not own this exposure'}))
 				}
 				yield* Effect.mapError(settled, cause =>
 					DeployError.make({
@@ -382,21 +383,17 @@ export class Exposures extends Context.Service<Exposures>()('@deslop/deploy/expo
 					})
 				)
 			}, asDeployError),
-			items: pipe(
+			items: Effect.map(
 				Effect.all(
 					{refused: Ref.get(refused), rows: saved, served: Ref.get(served), why: Ref.get(problems)},
 					{concurrency: 1}
 				),
-				Effect.map(read => itemsOf(read.rows, read)),
-				Effect.withSpan('Exposures.items')
+				read => itemsOf(read.rows, read)
 			)
 		}
 	})
 }) {
-	// The table this service owns, made and changed at start in one transaction; one statement per `sql` call, since SQLite runs only the first statement of a string.
-	static readonly migrations = Layer.effectDiscard(
-		Migrator.make({})({loader: Migrator.fromRecord(migrations), table: 'exposures_migrations'})
-	)
+	static readonly migrations = layerMigrations('exposures_migrations', migrations)
 
 	static readonly layer = (directory: string) =>
 		Layer.provide(Layer.effect(this, this.make(directory)), this.migrations)

@@ -1,4 +1,4 @@
-import {Cause, Effect, Function, Option, Schema} from 'effect'
+import {Cause, Context, Effect, Function, Option, Schema} from 'effect'
 
 import {HttpClient, HttpClientError, HttpClientRequest, HttpClientResponse} from 'effect/http'
 
@@ -29,7 +29,12 @@ function pageRequest(url: string) {
 }
 
 export const makeProviderRead = Effect.gen(function* () {
-	const http = yield* Effect.context<HttpClient.HttpClient>()
+	// The spans here say what a page was read for, which a site's address does not; its host is no caller of ours and is sent no trace.
+	const http = Context.add(
+		yield* Effect.context<HttpClient.HttpClient>(),
+		HttpClient.TracerDisabledWhen,
+		Function.constTrue
+	)
 	// Each try's deadline covers its body and releases it; rate limits and body timeouts use the same retry budget.
 	return {
 		// A saved page is dead only when its host says the file is gone; any other answer, error or timeout keeps it.
@@ -37,23 +42,17 @@ export const makeProviderRead = Effect.gen(function* () {
 			// Only a remote page can report that its host removed it.
 			const protocol = URL.parse(url)?.protocol
 			if (protocol !== 'https:' && protocol !== 'http:') return false
-			return yield* Effect.withSpan(
-				withOutcome(
-					fetchDecoded(
-						pageRequest(url),
-						response => Effect.succeed(response.status === 404 || response.status === 410),
-						'10 seconds'
-					).pipe(
-						Effect.provideContext(http),
-						// The community sites are not callers of ours: their requests carry no trace context.
-						Effect.provideService(HttpClient.TracerPropagationEnabled, false)
-					)
-				).pipe(
-					Effect.option,
-					Effect.map(Option.getOrElse(Function.constFalse)),
-					Effect.tap(dead => Effect.annotateCurrentSpan('dead', dead))
-				),
-				'Chapters.pageProbe'
+			return yield* fetchDecoded(
+				pageRequest(url),
+				response => Effect.succeed(response.status === 404 || response.status === 410),
+				'10 seconds'
+			).pipe(
+				Effect.provideContext(http),
+				withOutcome,
+				Effect.option,
+				Effect.map(Option.getOrElse(Function.constFalse)),
+				Effect.tap(dead => Effect.annotateCurrentSpan('dead', dead)),
+				Effect.withSpan('Chapters.pageProbe')
 			)
 		}),
 		read: Effect.fnUntraced(function* <A>(
@@ -65,22 +64,17 @@ export const makeProviderRead = Effect.gen(function* () {
 			) => Effect.Effect<A, HttpClientError.HttpClientError | Schema.SchemaError>,
 			empty: (answer: A) => boolean
 		) {
-			return yield* Effect.withSpan(
-				withOutcome(
-					fetchDecoded(
-						pageRequest(url),
-						response => Effect.flatMap(HttpClientResponse.filterStatusOk(response), decode),
-						'20 seconds'
-					).pipe(
-						Effect.provideContext(http),
-						Effect.provideService(HttpClient.TracerPropagationEnabled, false),
-						Effect.tap(answer => Effect.annotateCurrentSpan('empty', empty(answer))),
-						retryRead('1 second'),
-						Effect.mapError(cause => ProviderReadError.make({cause, url}))
-					)
-				),
-				'Chapters.providerAttempt',
-				{attributes: {provider, stage}}
+			return yield* fetchDecoded(
+				pageRequest(url),
+				response => Effect.flatMap(HttpClientResponse.filterStatusOk(response), decode),
+				'20 seconds'
+			).pipe(
+				Effect.provideContext(http),
+				Effect.tap(answer => Effect.annotateCurrentSpan('empty', empty(answer))),
+				retryRead('1 second'),
+				Effect.mapError(cause => ProviderReadError.make({cause, url})),
+				withOutcome,
+				Effect.withSpan('Chapters.providerAttempt', {attributes: {provider, stage}})
 			)
 		})
 	}

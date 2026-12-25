@@ -1,6 +1,6 @@
 import {assert, it} from '@effect/vitest'
 
-import {Array, Effect, Fiber, MutableRef, Option, Predicate, PubSub, Queue, Stream} from 'effect'
+import {Array, Effect, Fiber, Layer, Logger, MutableRef, Option, Predicate, PubSub, Queue, Stream} from 'effect'
 
 import {TestClock} from 'effect/testing'
 
@@ -113,5 +113,29 @@ it.effect(
 		assert.isBelow(MutableRef.get(opened), 18)
 		// A session may have ended before each opening, so each counts as one; a sign of life does not.
 		assert.strictEqual(MutableRef.get(told), MutableRef.get(opened))
+	})
+)
+
+it.effect(
+	'a restart of Gateway goes unsaid, and one that stays away or a connection gone dead is warned of',
+	Effect.fnUntraced(function* () {
+		const warnings = Effect.fnUntraced(function* (connection: Stream.Stream<string>) {
+			const warned = MutableRef.make(0)
+			const counting = yield* Layer.build(Logger.layer([Logger.make(() => MutableRef.increment(warned))]))
+			yield* followGateway(Effect.void, connection).pipe(
+				Effect.provideContext(counting),
+				Effect.forkChild({startImmediately: true})
+			)
+			return warned
+		})
+		const away = yield* warnings(Stream.empty)
+		const dead = yield* warnings(Stream.never)
+		yield* TestClock.adjust('6 seconds')
+		assert.strictEqual(MutableRef.get(away), 0)
+		yield* TestClock.adjust('4 seconds')
+		assert.strictEqual(MutableRef.get(away), 1)
+		assert.strictEqual(MutableRef.get(dead), 0)
+		yield* TestClock.adjust('40 seconds')
+		assert.strictEqual(MutableRef.get(dead), 1)
 	})
 )

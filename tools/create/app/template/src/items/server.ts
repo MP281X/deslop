@@ -2,11 +2,12 @@ import {Array, Context, Effect, Layer, Option, Schema, Struct} from 'effect'
 
 import {Reactivity} from 'effect/reactivity'
 import {Model} from 'effect/schema'
-import {Migrator, SqlClient, SqlSchema} from 'effect/sql'
+import {SqlClient, SqlSchema} from 'effect/sql'
 
 import {deleteTitle} from '@deslop/components/components'
 import {SymbolName} from '@deslop/components/model'
 import {Tile, TileActionId, TileId, TileMark, TileRemoval, Wall} from '@deslop/components/wall'
+import {layerMigrations} from '@deslop/runtime/server/migrations'
 import {WallError} from '@deslop/runtime/shared/wall'
 
 import {migrations} from './migrations.ts'
@@ -61,9 +62,7 @@ export class Items extends Context.Service<Items>()('@deslop/template-app/items/
 		}
 	})
 }) {
-	static readonly migrations = Layer.effectDiscard(
-		Migrator.make({})({loader: Migrator.fromRecord(migrations), table: 'items_migrations'})
-	)
+	static readonly migrations = layerMigrations('items_migrations', migrations)
 
 	static readonly layer = Layer.provide(Layer.effect(this, this.make), this.migrations)
 }

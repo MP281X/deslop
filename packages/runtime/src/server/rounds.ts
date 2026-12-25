@@ -177,7 +177,7 @@ export function round<A, E, R>(
 }
 
 // The one way a server does something every so often: at start, then `every` after the last round ended, and at once when `when` says so, however often it did meanwhile. `work` answers whether it changed something. A round that fails is logged, and the next still comes.
-export const everySoOften = Effect.fn('Rounds.everySoOften')(function* <E, R, R2 = never>(
+export const everySoOften = Effect.fnUntraced(function* <E, R, R2 = never>(
 	name: string,
 	options: {
 		readonly every: Duration.Input

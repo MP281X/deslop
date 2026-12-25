@@ -1,4 +1,3 @@
-import type {Duration} from 'effect'
 import {Array, DateTime, Effect, Function, HashMap, HashSet, Number, Option, Record, Schema, Struct, pipe} from 'effect'
 
 import {ChildProcessSpawner} from 'effect/process'
@@ -14,8 +13,8 @@ import {DeployError} from '#machine/contract.ts'
 
 // A command that hangs is killed within its source's ten seconds; optional metadata names a shorter wait so a stall drops only itself.
 export function commandRunner(spawner: ChildProcessSpawner.ChildProcessSpawner['Service']) {
-	return function command(name: string, args: string[], timeout: Duration.Input = '10 seconds') {
-		return executeProcess(name, args, {timeout}).pipe(
+	return function command(name: string, args: string[], options: Parameters<typeof executeProcess>[2] = {}) {
+		return executeProcess(name, args, {timeout: '10 seconds', ...options}).pipe(
 			Effect.mapError(cause =>
 				DeployError.make({cause: Option.some(cause), message: `Could not run ${name}; inspect Deploy's process logs.`})
 			),
@@ -38,7 +37,7 @@ export function appDetails(command: Command, names: readonly UnitId[]) {
 	return command(
 		'systemctl',
 		['--user', 'show', '--all', '--property=Id,LoadState,Slice,TriggeredBy,Type', '--', ...names],
-		'3 seconds'
+		{timeout: '3 seconds'}
 	).pipe(
 		Effect.map(ownedUnits),
 		Effect.flatMap(report => {
@@ -52,6 +51,7 @@ export const TimerMicros = Schema.Finite.check(Schema.isBetween({maximum: Number
 
 export const units = Effect.fn('Sources.units')(function* (command: Command, scope: ServiceScope) {
 	const scopeFlags = scope === 'system' ? Array.empty<string>() : ['--user']
+	yield* Effect.annotateCurrentSpan({scope})
 	// Each systemctl call costs a few hundred milliseconds, so the timers and units are read side by side.
 	const listed = yield* Effect.all(
 		{
@@ -101,6 +101,7 @@ export const units = Effect.fn('Sources.units')(function* (command: Command, sco
 		},
 		{concurrency: 'unbounded'}
 	)
+	yield* Effect.annotateCurrentSpan('count', listed.units.rows.length)
 	// A unit waiting out its restart after a crash says why it stopped, as a failed one does.
 	const failed = pipe(
 		listed.units.rows,
@@ -129,7 +130,7 @@ export const units = Effect.fn('Sources.units')(function* (command: Command, sco
 							'--',
 							...failedNames
 						],
-						'3 seconds'
+						{timeout: '3 seconds'}
 					).pipe(
 						Effect.option,
 						Effect.map(reason => unitFailures(Option.getOrElse(reason, Function.constant(''))))
@@ -149,7 +150,7 @@ export const units = Effect.fn('Sources.units')(function* (command: Command, sco
 							'--',
 							...Array.map(listed.units.rows, Struct.get('unit'))
 						],
-						'3 seconds'
+						{timeout: '3 seconds'}
 					),
 					text => ({packaged: packagedUnits(text), starts: unitStarts(text)})
 				)

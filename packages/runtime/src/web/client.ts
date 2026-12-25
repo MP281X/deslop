@@ -42,7 +42,7 @@ type PageEntry = typeof PageEntry.Type
 const PageEntry = Schema.Literals([...SnapshotEntry.literals, 'held'])
 
 // A page's session, its cookie shared by every app. Once a sign-out begins the page draws nothing and opens no connection until Gateway confirms it or someone signs in: the mark outlives a reload, and only an address back from a sign-in names it.
-export const pageSession = Effect.fn('Client.pageSession')(function* (name: string) {
+export const pageSession = Effect.fnUntraced(function* (name: string) {
 	function key(entry: PageEntry) {
 		return `deslop.${name}.snapshot.${entry}`
 	}
