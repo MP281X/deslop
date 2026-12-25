@@ -167,28 +167,49 @@ private struct Pages<Page: View>: View {
   }
 }
 
-// A scroll view keeps a swipe past its end to itself. This takes that one first, and lets the pages around have it.
+// A scroll view keeps a swipe past its end from the pages it lies in, where another scroll view stands between them. This takes that one first, and turns the pages with it.
 private struct PastEnd: UIViewRepresentable {
   final class Probe: UIView, UIGestureRecognizerDelegate {
-    private let past = UIPanGestureRecognizer()
+    private lazy var past = UIPanGestureRecognizer(target: self, action: #selector(moved))
+    // The pages around, and where they stood.
+    private weak var pages: UIScrollView?
+    private var from: CGFloat = 0
+
+    private var around: [UIScrollView] { sequence(first: self as UIView, next: \.superview).compactMap { $0 as? UIScrollView } }
 
     override func didMoveToWindow() {
       super.didMoveToWindow()
-      let around = sequence(first: self as UIView, next: \.superview).lazy.compactMap { $0 as? UIScrollView }.first
-      guard past.view == nil, let around else { return }
+      guard past.view == nil, let own = around.first else { return }
       past.delegate = self
-      around.addGestureRecognizer(past)
-      around.panGestureRecognizer.require(toFail: past)
+      own.addGestureRecognizer(past)
+      own.panGestureRecognizer.require(toFail: past)
     }
 
     override func gestureRecognizerShouldBegin(_ gesture: UIGestureRecognizer) -> Bool {
-      guard gesture == past, let scroll = past.view as? UIScrollView, scroll.isScrollEnabled else { return false }
-      let speed = past.velocity(in: scroll)
+      guard gesture == past, let own = past.view as? UIScrollView, own.isScrollEnabled else { return false }
+      pages = around.dropFirst().first { $0.contentSize.width > $0.bounds.width }
+      let speed = past.velocity(in: own)
       guard abs(speed.x) > abs(speed.y) else { return false }
-      return speed.x > 0 ? scroll.contentOffset.x < 1 : scroll.contentOffset.x > scroll.contentSize.width - scroll.bounds.width - 1
+      return speed.x > 0 ? own.contentOffset.x < 1 : own.contentOffset.x > own.contentSize.width - own.bounds.width - 1
     }
 
-    func gestureRecognizer(_ gesture: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool { true }
+    @objc private func moved() {
+      guard let pages else { return }
+      let width = pages.bounds.width
+      let end = pages.contentSize.width - width
+      if past.state == .began { from = pages.contentOffset.x }
+      let to = from - past.translation(in: pages).x
+      switch past.state {
+      case .began, .changed:
+        // Past the first and the last page it gives a little.
+        let kept = min(max(to, 0), end)
+        pages.contentOffset.x = kept + (to - kept) / 3
+      default:
+        let speed = past.state == .ended ? past.velocity(in: pages).x : 0
+        let page = abs(speed) > 300 ? (from / width).rounded() - (speed > 0 ? 1 : -1) : (to / width).rounded()
+        pages.setContentOffset(CGPoint(x: min(max(page * width, 0), end), y: 0), animated: true)
+      }
+    }
   }
 
   func makeUIView(context: Context) -> Probe { Probe() }
