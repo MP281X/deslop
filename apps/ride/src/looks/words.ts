@@ -209,6 +209,14 @@ vec3 burn(Cloth s, vec3 flame, vec3 tip) {
 	hot /= max(max(hot.r, hot.g), hot.b);
 	return mix(mix(own, hot, s.heat * step(0.34, f)), mix(hot, tip, 0.72), s.heat * step(0.68, f));
 }
+// Where the corner of a flat scrap is: it turns over as it flies, wind is a straight thread and a line lies the way it flies.
+vec3 scrap(Speck s) {
+	vec3 e = normalize(eye.xyz - s.at), t = normalize(s.by), y = normalize(cross(t, e));
+	float turn = s.seed * 6.28 + tm.y * (3.0 + 5.0 * s.seed), over = cos(s.seed * 40.0 + tm.y * (4.0 + 4.0 * s.seed)), wide = max(s.wide * 1.4, s.d * 1.1 / tm.w);
+	vec2 lies = s.a.xy * vec2(s.along, wide) * (s.made == LINE ? vec2(0.9, 0.5) : vec2(0.5, 0.7));
+	if (s.made >= WIND) return s.at + t * lies.x + y * lies.y;
+	return s.at + (t * cos(turn) + y * sin(turn)) * s.a.x * min(s.along * 0.5, wide * 1.2) + ((y * cos(turn) - t * sin(turn)) * mix(0.25, 1.0, abs(over)) + e * 0.6 * over) * s.a.y * wide;
+}
 // How far one way of looking is from another on the screen: what is round stays round at its edge too.
 float disc(vec3 r, vec3 to) {
 	vec3 f = vec3(VP[0].w, VP[1].w, VP[2].w);
