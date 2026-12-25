@@ -9,7 +9,7 @@ import {feederOf} from '#connections/shared.ts'
 import {nextRides} from '#home/screen.ts'
 import {tripAnswer} from '#home/web.ts'
 import {itinerary} from '#itinerary/screen.ts'
-import {changeWords, postMove, troubleOf} from '#itinerary/shared.ts'
+import {changeWords, troubleOf} from '#itinerary/shared.ts'
 import {delayOf, divertedOf, landingDelayOf} from '#journey/shared.ts'
 import {RidesError, Mode} from '#rides/contract.ts'
 import type {RideList} from '#rides/contract.ts'
@@ -51,45 +51,51 @@ export const itineraryTools = viewed(showItinerary, {title: 'Itinerary'})
 export function legsOf(rides: RideList, now: DateTime.Utc) {
 	return pipe(
 		itinerary(rides, now).ahead,
-		Array.flatMap(day => Array.zipWith(day.legs, day.journey, (leg, ride) => ({leg, ride}))),
-		Array.filter(found => !arrived(found.ride, now) && !afterArrival(found.ride, now)),
-		Array.map(found => {
-			const delay = delayOf(found.ride)
-			const landing = landingDelayOf(found.ride)
+		Array.flatMap(Struct.get('legs')),
+		Array.filter(leg => !arrived(leg.ride, now) && !afterArrival(leg.ride, now)),
+		Array.map(leg => {
+			const ride = leg.ride
+			const delay = delayOf(ride)
+			const landing = landingDelayOf(ride)
 			return {
 				changes: Array.getSomes([
-					troubleOf(found.ride, now),
+					troubleOf(ride, now),
 					// Until it leaves, a fresh report's delay is told as `late`; after, `late` is how it lands.
 					Option.liftPredicate(
 						`Leaves ${spanOf(Duration.minutes(delay))} late`,
-						() => !cancelledOf(found.ride) && delay >= 5 && !Option.contains(found.leg.late, delay)
+						() => !cancelledOf(ride) && delay >= 5 && !Option.contains(leg.late, delay)
 					),
-					Option.liftPredicate(`Leaves ${spanOf(Duration.minutes(-delay))} early`, () => delay <= -5),
+					Option.liftPredicate(
+						`Leaves ${spanOf(Duration.minutes(-delay))} early`,
+						() => !cancelledOf(ride) && delay <= -5
+					),
 					Option.liftPredicate(
 						`Arrives ${spanOf(Duration.minutes(landing))} late`,
-						() => !cancelledOf(found.ride) && !divertedOf(found.ride) && landing >= 15 && delay < 5
+						() =>
+							!cancelledOf(ride) &&
+							!divertedOf(ride) &&
+							landing >= 15 &&
+							delay < 5 &&
+							!Option.contains(leg.late, landing)
 					),
 					pipe(
-						feederOf(found.ride, rides),
-						Option.map(feeder => changeWords(feeder, found.ride)),
+						feederOf(ride, rides),
+						Option.map(feeder => changeWords(feeder, ride)),
 						Option.filter(Struct.get('tight')),
 						Option.map(words => Array.join(Array.getSomes([Option.some(words.label), words.was]), ', '))
 					)
 				]),
-				date: inZone(
-					DateTime.makeZonedUnsafe(departureOf(found.ride), {timeZone: found.ride.from.timeZone}),
-					'weekday'
-				),
-				departs: clockIn(departureOf(found.ride), found.ride.from.timeZone),
-				late: found.leg.lateText,
-				mode: found.ride.mode,
-				platform: Option.map(found.leg.gate, post =>
+				date: inZone(DateTime.makeZonedUnsafe(departureOf(ride), {timeZone: ride.from.timeZone}), 'weekday'),
+				departs: clockIn(departureOf(ride), ride.from.timeZone),
+				late: leg.lateText,
+				mode: ride.mode,
+				platform: Option.map(leg.gate, post =>
 					Option.match(post.previous, {
-						onNone: () => `${post.label} ${post.value}`,
-						onSome: previous => postMove(post.label, previous, post.value)
+						onNone: () => `${leg.post} ${post.value}`,
+						onSome: previous => `${leg.post} ${previous} → ${post.value}`
 					})
 				),
-				route: routeOf(found.ride)
+				route: routeOf(ride)
 			}
 		})
 	)

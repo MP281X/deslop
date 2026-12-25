@@ -1,10 +1,7 @@
 import {Array, DateTime, Duration, Function, HashMap, Option, String, Struct, Tuple, pipe} from 'effect'
 
-import {STATUS} from '@deslop/components/format'
-
-import type {InventoryItem, ItemId} from '#inventory/contract.ts'
-import {CADDY_UNIT, STOPPED_CLEAN, deslopApp} from '#inventory/shared.ts'
-import type {AppStarts} from '#metrics/contract.ts'
+import type {AppStarts, InventoryItem, ItemId} from '#inventory/contract.ts'
+import {CADDY_UNIT, STOPPED_CLEAN} from '#inventory/shared.ts'
 import {crashLoop} from '#push/policy.ts'
 
 // What an app's own last words say went wrong, never the words themselves, which may hold private data.
@@ -47,7 +44,7 @@ function troubleOf(
 	item: InventoryItem,
 	read: {readonly now: DateTime.Utc; readonly since: Since; readonly starts: AppStarts}
 ) {
-	const run = Array.findFirst(read.starts, app => Option.contains(deslopApp(item), app.app))
+	const run = Array.findFirst(read.starts, app => Option.contains(item.app, app.app))
 	const stops = Array.flatMap(Option.toArray(run), Struct.get('stops'))
 	const last = Array.head(stops)
 	// Updates in a row restart an app too, and nothing went wrong in them, nor in one crash among them.
@@ -66,15 +63,14 @@ function troubleOf(
 	const known = HashMap.get(read.since, item.id)
 	// The journal's hour knows the apps alone. Anything else that comes up again long after it first went down keeps restarting.
 	const wavering =
-		Option.isNone(deslopApp(item)) &&
+		Option.isNone(item.app) &&
 		isFresh(item, read.now) &&
 		Option.exists(Option.all({down: known, up: item.started}), at =>
 			pipe(at.down, DateTime.distance(at.up), Duration.isGreaterThan(PASSING))
 		)
-	const failed = item.health === 'error'
 	// An app of ours always runs, and so does the proxy before them; anything else may rest.
-	const stopped = !item.running && (item.name === CADDY_UNIT || Option.isSome(deslopApp(item)))
-	if (!failed && !stopped && !looping && !wavering) return Option.none()
+	const stopped = !item.running && (item.name === CADDY_UNIT || Option.isSome(item.app))
+	if (!item.failed && !stopped && !looping && !wavering) return Option.none()
 	const failedAt = Option.flatMap(item.failure, Struct.get('at'))
 	// It went down with the end of its last run that lasted.
 	const ended = pipe(
@@ -82,7 +78,7 @@ function troubleOf(
 		// The journal is read once a minute, so the run that just ended may not have its end in it yet.
 		Option.flatMap(found => Array.last(found.at)),
 		Option.filter(
-			at => (failed || stopped) && !Option.exists(last, stop => DateTime.isGreaterThanOrEqualTo(stop.at, at))
+			at => (item.failed || stopped) && !Option.exists(last, stop => DateTime.isGreaterThanOrEqualTo(stop.at, at))
 		),
 		Option.map(started => {
 			const at = Option.getOrElse(failedAt, Function.constant(read.now))
@@ -105,7 +101,7 @@ function troubleOf(
 	return Option.some({
 		// It may still come back by itself.
 		passing:
-			(!failed || String.endsWith(item.state, 'auto-restart') || item.state === 'restarting') &&
+			(!item.failed || String.endsWith(item.state, 'auto-restart') || item.state === 'restarting') &&
 			!looping &&
 			pipe(since, DateTime.distance(read.now), Duration.isLessThan(PASSING)),
 		reason: pipe(
@@ -114,18 +110,18 @@ function troubleOf(
 			Option.orElse(() =>
 				pipe(
 					last,
-					Option.filter(stop => (failed || looping) && stop.reason !== STOPPED_CLEAN),
+					Option.filter(stop => (item.failed || looping) && stop.reason !== STOPPED_CLEAN),
 					Option.map(Struct.get('reason'))
 				)
 			),
 			Option.getOrElse(() => {
-				if (failed) return 'Not answering'
-				return wavering ? 'Keeps restarting' : STATUS.stopped
+				if (item.failed) return 'Not answering'
+				return wavering ? 'Keeps restarting' : STOPPED_CLEAN
 			})
 		),
 		restarts: pipe(
 			run,
-			Option.filter(() => item.running && !failed && !isFresh(item, read.now)),
+			Option.filter(() => item.running && !item.failed && !isFresh(item, read.now)),
 			Option.map(found => found.at.length)
 		),
 		since
@@ -139,7 +135,6 @@ export function troublesOf(
 ) {
 	const found = pipe(
 		items,
-		Array.filter(item => item.kind === 'service' || item.kind === 'container'),
 		Array.map(item => Option.map(troubleOf(item, read), trouble => Tuple.make(item.id, trouble))),
 		Array.getSomes
 	)

@@ -19,7 +19,12 @@ export const migrations = {
 			) STRICT
 		`
 	}),
-	'0009_no_revision': Effect.flatMap(SqlClient.SqlClient, sql => sql`ALTER TABLE chapters DROP COLUMN revisedAt`)
+	'0009_no_revision': Effect.flatMap(SqlClient.SqlClient, sql => sql`ALTER TABLE chapters DROP COLUMN revisedAt`),
+	// Until when each kind of source is left alone, so a restart does not ask the sites again.
+	'0010_source_rests': Effect.flatMap(
+		SqlClient.SqlClient,
+		sql => sql`CREATE TABLE source_rests (kind TEXT PRIMARY KEY NOT NULL, until INTEGER NOT NULL) STRICT, WITHOUT ROWID`
+	)
 }
 
 export const readingMigrations = {

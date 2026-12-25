@@ -40,7 +40,6 @@ it('cuts a long log line and its long attributes, never in the middle of a chara
 			attributes: {count: 12_345, note: 'abcd'},
 			id: LogId.make(1),
 			message: 'ab😀',
-			receivedAt: DateTime.makeUnsafe(0),
 			runtime: 'server',
 			service: ServiceName.make('trips'),
 			severity: 9,

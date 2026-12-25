@@ -1,22 +1,25 @@
 // The giants, whatever their body, and the pieces they break into.
-import {Array, Option, pipe} from 'effect'
+import {Array, Number, Option, Predicate, pipe} from 'effect'
 
 import {Bones, Clay, bent, blankClay, clayProgram, layClay} from './clay.ts'
 import {Coat} from './coat.ts'
 import type {CoatOptions} from './coat.ts'
-import type {Drawn, Thing} from './look.ts'
+import type {Drawn, Look, Thing} from './look.ts'
 import type {Skin} from './skin.ts'
 import type {Mesh, Program, Stage} from './stage.ts'
 
 import type {Body, Giant} from '#giants/giant.ts'
 import {GIANTS} from '#giants/list.ts'
 import type {Pieces} from '#giants/pieces.ts'
-import {clamp, dot, scale, smooth, sub, times} from '#rig/space.ts'
+import {clamp, dot, mix, scale, smooth, sub} from '#rig/space.ts'
 import type {Vector} from '#rig/space.ts'
 
 // The most bones a giant has, and the most pieces it breaks into.
 const BONES = 24
 const PIECES = 64
+
+// Bytes of a figure that go to the chip in one picture.
+const BYTES = 131_072
 
 // A whole giant's clay, and that of its pieces: see coat.ts.
 const WHOLE = `${bent(BONES)}
@@ -36,7 +39,7 @@ vec3 into(vec4 p) {
 	return p.xyz + 2.0 * cross(q.xyz, cross(q.xyz, p.xyz) + q.w * p.xyz) + at.xyz * p.w;
 }
 vec3 dye(int part) {
-	return part == INSIDE ? pal[0] * vec3(0.86, 0.78, 0.98) : pal[part];
+	return part == INSIDE ? mix(pal[0], pal[INSIDE], 0.55) : pal[part];
 }`
 
 // One of a look's programs, and what it draws of a body.
@@ -46,43 +49,77 @@ type BrushesOptions = Brush & {readonly coat: CoatOptions; readonly mesh: (cast:
 
 // One kind of body on the chip, whole and in pieces.
 class Cast {
-	private readonly gl: WebGL2RenderingContext
+	private readonly stage: Stage
 	private readonly body: Body
-	readonly whole: Option.Option<Clay>
-	readonly pieces: Option.Option<{readonly layout: WebGLVertexArrayObject; readonly mesh: Mesh}>
+	whole = Option.none<Clay>()
+	pieces = Option.none<{readonly layout: WebGLVertexArrayObject; readonly mesh: Mesh}>()
 
 	constructor(stage: Stage, body: Body) {
-		this.gl = stage.gl
+		this.stage = stage
 		this.body = body
-		this.whole = Option.map(stage.mesh(body.figure, body.shape), mesh => new Clay(stage, mesh))
-		this.pieces = Option.map(stage.mesh(body.figure, body.pieces), mesh => ({
-			layout: layClay(stage, mesh.corners, Option.some(mesh.triangles)),
+	}
+
+	// Its figure comes to the chip once it is on this phone. Says whether that ended now.
+	fetch() {
+		if (Option.isSome(this.pieces)) return false
+		if (Option.isNone(this.whole)) {
+			this.whole = Option.map(
+				this.stage.mesh(this.body.figure, this.body.shape, BYTES),
+				mesh => new Clay(this.stage, mesh)
+			)
+			return false
+		}
+		this.pieces = Option.map(this.stage.mesh(this.body.figure, this.body.pieces, BYTES), mesh => ({
+			layout: layClay(this.stage, mesh.corners, Option.some(mesh.triangles)),
 			mesh
 		}))
+		return Option.isSome(this.pieces)
 	}
 
 	is(giant: Giant) {
 		return this.body === giant.body
 	}
 
-	draw(program: Program, line: number) {
+	draw(program: Program, look: Look) {
 		Option.map(this.whole, clay => {
-			clay.draw(program, line)
+			clay.draw(program, look.lines.giant, look)
 		})
 	}
 
-	drawPieces(program: Program) {
+	drawPieces(program: Program, look: Look) {
 		Option.map(this.pieces, pieces => {
 			program.one('k', pieces.mesh.grain)
-			this.gl.bindVertexArray(pieces.layout)
-			this.gl.drawElements(this.gl.TRIANGLES, pieces.mesh.count, this.gl.UNSIGNED_SHORT, 0)
+			this.stage.gl.bindVertexArray(pieces.layout)
+			this.stage.trace(pieces.mesh, look)
 		})
+	}
+}
+
+// A giant's bones as the chip takes them, on the way from one twelfth of a second to the next.
+class Moving {
+	private readonly from = new Bones(BONES)
+	private readonly to = new Bones(BONES)
+	private readonly now = new Float32Array(BONES * 12)
+	private frames = Option.none<Giant['frames']>()
+
+	rows(giant: Giant) {
+		if (!Option.contains(this.frames, giant.frames)) {
+			this.frames = Option.some(giant.frames)
+			this.from.lay(giant.before, giant.body.rest)
+			this.to.lay(giant.frames, giant.body.rest)
+		}
+		if (giant.share >= 1) return this.to.rows
+		this.now.forEach((_, n) => {
+			this.now[n] = mix(this.from.rows[n] ?? 0, this.to.rows[n] ?? 0, giant.share)
+		})
+		return this.now
 	}
 }
 
 export class Giants implements Thing {
 	private readonly casts: readonly Cast[]
-	private readonly bones = new Bones(BONES)
+	// One for each giant in sight.
+	private readonly moving = [new Moving(), new Moving(), new Moving(), new Moving()]
 	private readonly whole = new Bones(1)
 	private readonly places = new Float32Array(PIECES * 8)
 	private readonly hot = new Float32Array(PIECES)
@@ -93,19 +130,16 @@ export class Giants implements Thing {
 
 	private drawOne(brushes: readonly Brush[], giant: Giant, origin: number) {
 		const size = giant.body.size * giant.size
-		pipe(
-			giant.frames,
-			Array.zip(giant.body.rest),
-			Array.forEach((bone, n) => {
-				this.bones.set(n, times(bone[0], bone[1]))
-			})
-		)
-		this.whole.set(0, [size, 0, 0, 0, size, 0, 0, 0, size, giant.x, giant.y + giant.rise(), origin - giant.s])
+		this.whole.set(0, [size, 0, 0, 0, size, 0, 0, 0, size, giant.x, giant.foot + giant.rise(), origin - giant.s])
+		const moving = this.moving[giant.n % this.moving.length]
+		if (Predicate.isUndefined(moving)) return
 		for (const brush of brushes) {
 			brush.program.use()
 			brush.program.one('size', size)
 			brush.program.one('who', giant.n)
-			brush.program.fours('B', this.bones.rows)
+			brush.program.one('clear', 1 - giant.body.haze)
+			brush.program.one('open', giant.isTrial ? 1.9 : 0)
+			brush.program.fours('B', moving.rows(giant))
 			brush.program.fours('M', this.whole.rows)
 			brush.program.threes('pal', giant.body.colours(giant.n))
 			for (const cast of this.casts) if (cast.is(giant)) brush.draw(cast)
@@ -116,21 +150,27 @@ export class Giants implements Thing {
 		brushes: readonly Brush[],
 		pieces: Pieces,
 		origin: number,
-		[eye, you]: readonly [eye: Vector, you: Vector]
+		[eye, you, ahead]: readonly [eye: Vector, you: Vector, ahead: number]
 	) {
 		const size = pieces.giant.body.size * pieces.giant.size
-		const whole = size * pieces.size()
 		const line = sub(you, eye)
+		const large = Number.max(1, pieces.giant.size)
 		pipe(
 			pieces.all,
 			Array.take(PIECES),
-			Array.forEach((piece, n) => {
+			Array.forEach((loose, n) => {
+				const piece = Option.getOrUndefined(loose)
+				if (Predicate.isUndefined(piece)) {
+					// Still on the body.
+					this.places[n * 8 + 3] = 0
+					return
+				}
 				const z = origin - piece.s
-				// How far it is from the line between the eye and you: what stands there makes itself small, so you never lose sight of yourself.
+				// How far it is from the line between the eye and you: what stands there makes itself small, so you never lose sight of yourself. In some looks the line goes on ahead of you. The rubble of one larger than life does so from further off.
 				const from = sub([piece.x, piece.y, z], eye)
-				const away = sub(from, scale(line, clamp(dot(from, line) / dot(line, line), 0, 1)))
-				const near = smooth(piece.big * 0.8 + 0.5, piece.big * 1.5 + 5, Math.hypot(...away))
-				this.places.set([piece.x, piece.y, z, whole * near, ...piece.turned], n * 8)
+				const away = sub(from, scale(line, clamp(dot(from, line) / dot(line, line), 0, ahead)))
+				const near = smooth(piece.big * 0.8 + 0.5, (piece.big * 1.5 + 5) * large, Math.hypot(...away))
+				this.places.set([piece.x, piece.y, z, size * near * piece.size(), ...piece.turned], n * 8)
 				this.hot[n] = piece.hot
 			})
 		)
@@ -138,6 +178,7 @@ export class Giants implements Thing {
 			brush.program.use()
 			brush.program.one('size', size)
 			brush.program.one('who', pieces.giant.n)
+			brush.program.one('clear', 1 - pieces.giant.body.haze)
 			brush.program.fours('Q', this.places)
 			brush.program.threes('pal', pieces.giant.body.colours(pieces.giant.n))
 			brush.program.ones('ember', this.hot)
@@ -145,7 +186,7 @@ export class Giants implements Thing {
 		}
 	}
 
-	// The clay, and over it a coat if the look has one. It is sewn here, not in the picture in which a giant breaks.
+	// The clay, and over it a coat if the look has one. It is sewn as soon as the figure is here, not in the picture in which a giant breaks.
 	private brushes(skin: Skin, options: BrushesOptions) {
 		return [
 			options,
@@ -169,13 +210,14 @@ export class Giants implements Thing {
 		const rubble = skin.program(
 			`${BROKEN}
 uniform float k;
-out vec3 v, nn, w;
+out vec3 v, nn, r, w;
 flat out vec3 c;
 flat out int part;
 flat out float hot;
 out float d;
 void main() {
 	v = a * k;
+	r = n.xyz;
 	nn = into(vec4(n.xyz, 0.0));
 	w = into(vec4(v, 1.0));
 	part = int(n.w * 127.0 + 0.5);
@@ -184,22 +226,23 @@ void main() {
 	d = distance(w, eye.xyz);
 	gl_Position = VP * vec4(w, 1.0);
 }`,
-			`in vec3 v, nn, w;
+			`in vec3 v, nn, r, w;
 flat in vec3 c;
 flat in int part;
 flat in float hot;
 in float d;
-uniform float size, who;
+uniform float size, who, clear;
 out vec4 o;
 void main() {
-	o = vec4(seen(figure(Body(c, normalize(nn), v, w, d, hot, size, RUBBLE, part, int(who))), w, d), 1.0);
+	vec4 q = figure(Body(c, normalize(nn), normalize(r), v, w, d, hot, size, RUBBLE, part, int(who)));
+	o = vec4(mix(seen(q, w, d), q.rgb, clear), 1.0);
 }`,
 			{layout: layClay(skin.stage, blankClay(skin.stage), Option.none())}
 		)
 		const whole = this.brushes(skin, {
 			coat: {big: 'size', clay: WHOLE, hot: 'glow', kind: 'GIANT'},
 			draw: cast => {
-				cast.draw(program, skin.look.lines.giant)
+				cast.draw(program, skin.look)
 			},
 			mesh: cast => Option.map(cast.whole, clay => clay.mesh),
 			program
@@ -207,21 +250,35 @@ void main() {
 		const broken = this.brushes(skin, {
 			coat: {big: 'Q[b.x * 2u].w', clay: BROKEN, hot: 'ember[b.x]', kind: 'RUBBLE'},
 			draw: cast => {
-				cast.drawPieces(rubble)
+				cast.drawPieces(rubble, skin.look)
 			},
 			mesh: cast => Option.map(cast.pieces, pieces => pieces.mesh),
 			program: rubble
 		})
 		return {
 			draw: (world, camera) => {
+				// Pieces are needed in the very picture somebody hits: the chip has drawn them once before, as large as nothing.
+				pipe(
+					this.casts,
+					Array.findFirst(cast => cast.fetch()),
+					Option.map(cast => {
+						for (const brush of broken) {
+							brush.program.use()
+							brush.program.fours('Q', new Float32Array(PIECES * 8))
+							brush.draw(cast)
+						}
+					})
+				)
 				const at: Vector = [world.mine.rider.x, world.mine.rider.y + 1.5, camera.origin - world.mine.rider.s]
 				for (const brush of whole) {
 					brush.program.use()
 					// Whoever sees the heart glow is fast enough.
 					brush.program.one('glow', world.mine.rider.heat)
+					brush.program.threes('you', Float32Array.from(at))
 				}
 				for (const giant of world.sight) this.drawOne(whole, giant, camera.origin)
-				for (const pieces of world.pieces) this.drawPieces(broken, pieces, camera.origin, [camera.eye, at])
+				for (const pieces of world.pieces)
+					this.drawPieces(broken, pieces, camera.origin, [camera.eye, at, skin.look.ahead])
 			},
 			isClear: false
 		} satisfies Drawn

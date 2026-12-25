@@ -28,7 +28,7 @@ import type {Trouble} from './trouble.ts'
 
 import {MACHINE} from '#inventory/contract.ts'
 import type {AppId, InventoryItem, ItemId, Snapshot} from '#inventory/contract.ts'
-import {CADDY_UNIT, deslopApp, itemOwner, workloadTitle, workloads} from '#inventory/shared.ts'
+import {CADDY_UNIT, itemOwner, workloadTitle, workloads} from '#inventory/shared.ts'
 import type {Row} from '#inventory/shared.ts'
 import type {HistoryRead, Sample} from '#metrics/contract.ts'
 import {slotAt} from '#metrics/history.ts'
@@ -364,11 +364,11 @@ function machineTile(day: ReturnType<typeof dayReadings>, reads: Reads) {
 
 // An address that does not work as it should, though what serves it does.
 function brokenSite(row: Row) {
-	return Array.findFirst(row.exposures, site => row.item.running && site.health !== 'quiet')
-}
-
-function siteOf(row: Row) {
-	return pipe(row.exposures, Array.map(Struct.get('url')), Option.firstSomeOf)
+	return pipe(
+		row.site,
+		Option.filter(() => row.item.running),
+		Option.flatMap(Struct.get('failure'))
+	)
 }
 
 // What stands on a tile of one service or container, whoever it belongs to.
@@ -404,13 +404,7 @@ function workloadTile(
 					})
 				}
 			}),
-			Option.orElse(() =>
-				Option.map(site, found => ({
-					cause: Option.map(found.failure, Struct.get('reason')),
-					figure: '1',
-					words: 'address down'
-				}))
-			),
+			Option.orElse(() => Option.map(site, found => ({cause: Option.some(found), figure: '1', words: 'address down'}))),
 			Option.getOrElse(() => ({cause: Option.none<string>(), ...upWords(row.item, day.time)}))
 		),
 		brief: Option.map(usage.memory, bytesLabel),
@@ -430,14 +424,14 @@ function workloadTile(
 					up: Option.filter(row.item.started, () => health === 'fine')
 				})
 		}),
-		url: siteOf(row)
+		url: Option.map(row.site, Struct.get('url'))
 	}
 }
 
 // What stands for a helper: the logo of what it runs, or a symbol of what it is for.
 function markOf(name: string, item: InventoryItem) {
 	if (item.name === CADDY_UNIT) return symbol('globe')
-	if (Option.contains(item.scheduled, true)) return symbol('clock')
+	if (item.scheduled) return symbol('clock')
 	return pipe(
 		BRANDS,
 		Array.findFirst(brand =>
@@ -474,7 +468,7 @@ function helperStand(
 	const day = reads.day
 	const first = rows[0]
 	const ids = Array.map(rows, row => itemOwner(row.item))
-	const isJob = Option.contains(first.item.scheduled, true)
+	const isJob = first.item.scheduled
 	const alone = isJob ? nextWords(rows, day.time) : upWords(first.item, day.time)
 	return {
 		items: Array.map(rows, row => row.item.id),
@@ -486,7 +480,7 @@ function helperStand(
 			id: TileId.make(rows.length > 1 ? `kind:${name}` : first.item.id),
 			mark: Option.some(markOf(name, first.item)),
 			name,
-			url: rows.length > 1 ? Option.none() : siteOf(first),
+			url: rows.length > 1 ? Option.none() : Option.map(first.site, Struct.get('url')),
 			within: Option.some(HELPERS),
 			...Option.match(reads.past, {
 				onNone: () => loadHours(day, ids, {health: 'fine', release: Option.none(), since: Option.none()}),
@@ -503,11 +497,11 @@ function helperStand(
 // The whole screen: the machine, each app, and the helpers. A helper in trouble leaves their tile and stands beside the apps, red only when the proxy is down, since no app is reached without it. Working helpers of one kind share a tile.
 export function standsOf(reads: Reads, kindOf: (item: InventoryItem) => string) {
 	const day = dayReadings(reads.history)
-	const rows = workloads(reads.snapshot.items)
+	const rows = workloads(reads.snapshot)
 	const byApp = pipe(
 		rows,
-		Array.filter(row => Option.isSome(deslopApp(row.item))),
-		Record.fromIterableWith(row => Tuple.make(Option.getOrElse(deslopApp(row.item), Function.constant('')), row))
+		Array.flatMap(row => Option.toArray(Option.map(row.item.app, app => Tuple.make(app, row)))),
+		Record.fromEntries
 	)
 	const apps = Array.flatMap(APP_NAMES, app =>
 		Option.toArray(
@@ -517,7 +511,7 @@ export function standsOf(reads: Reads, kindOf: (item: InventoryItem) => string) 
 				Option.map(
 					row =>
 						({
-							items: [row.item.id, ...Array.map(row.exposures, Struct.get('id'))],
+							items: [row.item.id, ...Option.toArray(Option.map(row.site, Struct.get('id')))],
 							tile: Tile.make({
 								...workloadTile(row, day, reads, {down: 'broken', release: Record.get(reads.releases, app)}),
 								id: TileId.make(app),

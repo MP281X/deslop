@@ -1,4 +1,4 @@
-import {Cause, DateTime, Effect, Option, Schema} from 'effect'
+import {Cause, DateTime, Effect, Option, Schema, Struct} from 'effect'
 import type {Redacted} from 'effect'
 
 import {Aead, SecureRandom} from 'effect/crypto'
@@ -28,7 +28,7 @@ export const pendingSignIns = Effect.gen(function* () {
 					nonce: bytes.subarray(0, NONCE)
 				})
 				const pending = yield* Schema.decodeEffect(PendingSignInJson)(decode.decode(plain))
-				if (PendingSignIn.isOpen(pending, yield* DateTime.now)) return pending
+				if (DateTime.isGreaterThan(pending.expires, yield* DateTime.now)) return pending
 				return yield* new Cause.NoSuchElementError('The sign-in expired')
 			},
 			Effect.mapError(cause =>
@@ -40,7 +40,8 @@ export const pendingSignIns = Effect.gen(function* () {
 			)
 		),
 		seal: Effect.fnUntraced(function* (state: GitHubOAuthState, flow: SignInParams, verifier: Redacted.Redacted) {
-			const pending = PendingSignIn.start(flow, verifier, yield* DateTime.now)
+			const expires = DateTime.add(yield* DateTime.now, {minutes: 10})
+			const pending = PendingSignIn.make({...Struct.pick(flow, ['app', 'next']), expires, verifier})
 			const plain = encode.encode(yield* Schema.encodeEffect(PendingSignInJson)(pending))
 			const nonce = yield* random.randomBytes(NONCE)
 			return Base64Url.encode(

@@ -1,3 +1,4 @@
+import type {Schema} from 'effect'
 import {
 	Array,
 	Clock,
@@ -12,12 +13,9 @@ import {
 	HashMap,
 	Layer,
 	Option,
-	Order,
 	Ref,
 	Schedule,
-	Schema,
 	Semaphore,
-	Struct,
 	Tuple,
 	pipe
 } from 'effect'
@@ -29,12 +27,10 @@ import {layerMigrations} from '@deslop/runtime/server/migrations'
 import {everySoOften} from '@deslop/runtime/server/rounds'
 import {detached, withOutcome} from '@deslop/runtime/shared/spans'
 
-import {HistoryQuery, HistoryRead} from './contract.ts'
-import type {AppSample, Disk, MetricSource, Sample, Counters} from './contract.ts'
-import {SERIES, expired, rollup, slotsOf, withHeld} from './history.ts'
+import type {MetricSource, Sample} from './contract.ts'
+import {SERIES, expired, rollup, slotsOf, stepOf, withHeld} from './history.ts'
 import {machineSampler} from './machine-sampler.ts'
 import {migrations} from './migrations.ts'
-import {chartWindow} from './shared.ts'
 import {makeStore} from './storage.ts'
 
 import type {AppId} from '#inventory/contract.ts'
@@ -56,11 +52,6 @@ export class Metrics extends Context.Service<Metrics>()('@deslop/deploy/metrics/
 		const store = makeStore(sql)
 
 		const writes = yield* Semaphore.make(1)
-		const lastCounters = yield* Ref.make(Option.none<Counters>())
-		// Keep the raw reading apart from range buckets, whose latest point is an average.
-		const latest = yield* Ref.make<{disks: readonly Disk[]; latestCpu: Option.Option<number>; load: readonly number[]}>(
-			{disks: [], latestCpu: Option.none(), load: []}
-		)
 		// Each source's last failure, cleared only by that source's next success, so a good sample never hides a failed save.
 		const problems = yield* Ref.make(HashMap.empty<MetricSource, string>())
 		function report(source: MetricSource, problem: Option.Option<string>) {
@@ -72,27 +63,30 @@ export class Metrics extends Context.Service<Metrics>()('@deslop/deploy/metrics/
 			)
 		}
 		const sampler = yield* machineSampler(fs, report)
-		const pending = yield* Ref.make<readonly Sample[]>(yield* asHistoryError(store.listBuckets(yield* DateTime.now)))
-		const sortApps = Option.map(Array.sort(Order.mapInput(Order.String, (app: AppSample) => app.id)))
+		const opened = yield* DateTime.now
+		// The stored point of each series that the next measurement joins.
+		const pending = yield* pipe(
+			SERIES,
+			Effect.forEach(
+				series =>
+					store.listSeries({
+						after: DateTime.subtractDuration(opened, series.step),
+						apps: Option.none(),
+						step: series.step
+					}),
+				{concurrency: 1}
+			),
+			asHistoryError,
+			Effect.flatMap(found => Ref.make(Array.filter(Array.flatten(found), row => sameBucket(row, opened))))
+		)
 		const collect = Effect.gen(function* () {
 			const time = yield* DateTime.now
 			const inBucket = Filter.fromPredicate((row: Sample) => sameBucket(row, time))
-			const measurement = yield* sampler.measure(time, yield* Ref.get(sampler.storage), yield* Ref.get(lastCounters))
-			yield* Ref.set(lastCounters, Option.some(measurement.current))
+			const point = yield* sampler.measure(time)
 			yield* Ref.update(pending, rows => {
 				const [current, completed] = Array.partition(rows, inBucket)
-				return [...completed, ...Array.map(rollup(measurement.value.point, current), Struct.evolve({apps: sortApps}))]
-			}).pipe(
-				Effect.tap(
-					Ref.set(latest, {
-						disks: measurement.value.disks,
-						latestCpu: measurement.value.point.cpu,
-						load: measurement.value.load
-					})
-				),
-				Effect.uninterruptible,
-				writes.withPermits(1)
-			)
+				return [...completed, ...rollup(point, current)]
+			}).pipe(writes.withPermits(1))
 			yield* report('sample', Option.none())
 		}).pipe(
 			Effect.tapError(cause => Effect.logWarning('Metrics could not be sampled', cause)),
@@ -110,7 +104,10 @@ export class Metrics extends Context.Service<Metrics>()('@deslop/deploy/metrics/
 							const [rows, held] = Array.partition(
 								yield* Ref.get(pending),
 								Filter.fromPredicate(
-									row => options.everything || Duration.isLessThan(row.step, SERIES[1440]) || !sameBucket(row, started)
+									row =>
+										options.everything ||
+										Duration.isLessThan(row.step, Duration.minutes(15)) ||
+										!sameBucket(row, started)
 								)
 							)
 							const saved = yield* Effect.exit(
@@ -156,8 +153,7 @@ export class Metrics extends Context.Service<Metrics>()('@deslop/deploy/metrics/
 				yield* Effect.logDebug('The wall clock moved recently; history is kept until it holds')
 				return false
 			}
-			const now = yield* DateTime.now
-			yield* store.deleteExpired(now).pipe(sql.withTransaction, asHistoryError)
+			yield* store.deleteExpired(current.wall).pipe(sql.withTransaction, asHistoryError)
 			// Some point expires every minute, which is no news.
 			return false
 		})
@@ -198,7 +194,8 @@ export class Metrics extends Context.Service<Metrics>()('@deslop/deploy/metrics/
 			capacity: Effect.gen(function* () {
 				yield* Deferred.await(asked)
 				const now = yield* DateTime.now
-				function listed(step: Duration.Duration, span: Duration.Duration) {
+				function listed(span: Duration.Duration) {
+					const step = stepOf(span)
 					return Effect.zipWith(
 						asHistoryError(store.listMachine({after: DateTime.subtractDuration(now, span), step})),
 						Ref.get(pending),
@@ -207,38 +204,38 @@ export class Metrics extends Context.Service<Metrics>()('@deslop/deploy/metrics/
 				}
 				return yield* writes.withPermits(1)(
 					Effect.all(
-						{
-							day: listed(SERIES[1440], Duration.days(1)),
-							disks: Ref.get(sampler.storage),
-							minutes: listed(SERIES[60], Duration.hours(1))
-						},
+						{day: listed(Duration.days(1)), disks: Ref.get(sampler.storage), minutes: listed(Duration.hours(1))},
 						{concurrency: 1}
 					)
 				)
 			}),
 			// Of every app, or of the ones named: most of those a long range holds ran once, for seconds.
-			read: Effect.fn('Metrics.read')(function* (query: HistoryQuery, of: {readonly apps?: readonly AppId[]} = {}) {
-				const minutes = yield* asHistoryError(Schema.encodeEffect(HistoryQuery.fields.minutes)(query.minutes))
+			read: Effect.fn('Metrics.read')(function* (
+				range: Duration.Duration,
+				of: {readonly apps?: readonly AppId[]} = {}
+			) {
+				const step = stepOf(range)
 				// Nothing is saved between the two, so no point is missed or read twice.
 				const [time, samples] = yield* writes.withPermits(1)(
 					Effect.gen(function* () {
 						const now = yield* DateTime.now
 						const stored = yield* asHistoryError(
 							store.listSeries({
-								after: DateTime.subtractDuration(chartWindow(query.minutes, now).start, SERIES[minutes]),
+								after: DateTime.subtractDuration(now, Duration.sum(range, step)),
 								apps: Option.fromUndefinedOr(of.apps),
-								step: SERIES[minutes]
+								step
 							})
 						)
-						return Tuple.make(now, withHeld(stored, yield* Ref.get(pending), SERIES[minutes]))
+						return Tuple.make(now, withHeld(stored, yield* Ref.get(pending), step))
 					})
 				)
-				yield* Effect.annotateCurrentSpan({minutes, samples: samples.length})
-				const slots = slotsOf(samples, query.minutes, time)
-				const newestReading = yield* Ref.get(latest)
+				yield* Effect.annotateCurrentSpan({minutes: Duration.toMinutes(range), samples: samples.length})
+				const slots = slotsOf(samples, range, time)
 				const failed = yield* Ref.get(problems)
-				return HistoryRead.make({
-					...newestReading,
+				const disks = yield* Ref.get(sampler.storage)
+				return {
+					...(yield* Ref.get(sampler.newest)),
+					disks,
 					error: pipe(
 						failed,
 						HashMap.toValues,
@@ -250,7 +247,7 @@ export class Metrics extends Context.Service<Metrics>()('@deslop/deploy/metrics/
 						pipe(sample.time, DateTime.distance(time), Duration.isLessThanOrEqualTo(Duration.seconds(90)))
 					),
 					time
-				})
+				}
 			})
 		}
 	})

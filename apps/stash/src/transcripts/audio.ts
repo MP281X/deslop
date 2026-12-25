@@ -1,18 +1,5 @@
 import type {Context, FileSystem, Path, Semaphore} from 'effect'
-import {
-	Array,
-	ByteSize,
-	Duration,
-	Effect,
-	Function,
-	Option,
-	Redacted,
-	Result,
-	Schema,
-	String,
-	Struct,
-	pipe
-} from 'effect'
+import {Array, Duration, Effect, Function, Option, Redacted, Result, Schema, String, Struct, pipe} from 'effect'
 
 import {Base64} from 'effect/encoding'
 import {HttpClient, HttpClientRequest, HttpClientResponse} from 'effect/http'
@@ -24,7 +11,6 @@ import {withOutcome} from '@deslop/runtime/shared/spans'
 import {filterSpeech, recoverSpeech} from './speech.ts'
 
 import {MediaError, Refusal, Transcript, TranscriptionResponse} from '#media/contract.ts'
-import {LOCAL_ONLY} from '#media/media-text.ts'
 import type {Media} from '#media/server.ts'
 
 export const MAX_TRANSCRIPTION_DURATION = Duration.hours(2)
@@ -107,47 +93,37 @@ export function audioReader(
 		)
 		const work = yield* tools.workspace
 		// Two-minute s16 mono chunks stay below 4 MiB of FLAC and 5.34 MiB after base64, inside Gateway's 10 MiB body limit.
-		const extracted = yield* tools.run(
-			'ffmpeg',
-			[
-				'-v',
-				'error',
-				...LOCAL_ONLY,
-				'-i',
-				input.file,
-				// A TikTok audio track may be the whole song behind a short clip.
-				'-t',
-				`${Duration.toSeconds(Duration.sum(input.seconds, Duration.seconds(1)))}`,
-				'-vn',
-				'-map_metadata',
-				'-1',
-				'-map',
-				'0:a:0',
-				'-ac',
-				'1',
-				'-ar',
-				'16000',
-				'-sample_fmt',
-				's16',
-				'-c:a',
-				'flac',
-				'-f',
-				'segment',
-				'-segment_time',
-				'120',
-				'-segment_list',
-				path.join(work, 'chunks.csv'),
-				'-segment_list_type',
-				'csv',
-				'-reset_timestamps',
-				'1',
-				path.join(work, 'part-%03d.flac')
-			],
-			{output: ByteSize.mebibytes(4), stdin: Option.none()}
-		)
-		if (extracted.exitCode !== 0) {
-			return yield* MediaError.make({message: `ffmpeg cannot decode the audio: ${extracted.stderr}`})
-		}
+		yield* tools.local('ffmpeg', 'decode the audio', [
+			'-i',
+			input.file,
+			// A TikTok audio track may be the whole song behind a short clip.
+			'-t',
+			`${Duration.toSeconds(Duration.sum(input.seconds, Duration.seconds(1)))}`,
+			'-vn',
+			'-map_metadata',
+			'-1',
+			'-map',
+			'0:a:0',
+			'-ac',
+			'1',
+			'-ar',
+			'16000',
+			'-sample_fmt',
+			's16',
+			'-c:a',
+			'flac',
+			'-f',
+			'segment',
+			'-segment_time',
+			'120',
+			'-segment_list',
+			path.join(work, 'chunks.csv'),
+			'-segment_list_type',
+			'csv',
+			'-reset_timestamps',
+			'1',
+			path.join(work, 'part-%03d.flac')
+		])
 		yield* transcription.takeScoped(1)
 
 		// Raw FLAC segment headers may omit duration or retain the whole file's duration; the muxer's CSV has the actual boundaries.

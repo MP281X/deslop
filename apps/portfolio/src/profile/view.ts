@@ -5,7 +5,7 @@ import type {View} from 'effect/ui'
 import {Icon} from '@deslop/components/web'
 import type {WebHost} from '@deslop/components/web/page'
 
-import {ProfileScreen, SECTION_TITLES} from './shared.ts'
+import {ProfileScreen} from './shared.ts'
 
 // A link out of the page opens in a new tab; mail, phone and the CV open in place.
 function outward(href: string) {
@@ -20,11 +20,10 @@ function section<M>(h: WebHost<M>, title: string, body: View.Input<M>) {
 // A job or a project, always whole: its name and line as one third-level heading, then what it holds.
 function entry<M>(
 	h: WebHost<M>,
-	options: {readonly body: View.Input<M>; readonly kind: string; readonly line: string; readonly name: string}
+	options: {readonly body: View.Input<M>; readonly line: string; readonly name: string}
 ) {
 	return h.article
 		.key(options.name)
-		.class(`portfolio-${options.kind}`)
 		.children(h.h3.children(options.name, ' ', h.span.children(options.line)), h.div.children(options.body))
 }
 
@@ -51,14 +50,13 @@ export function ReadingSections<M>(h: WebHost<M>) {
 		// Each job names the company and role over its period and what was done there.
 		section(
 			h,
-			SECTION_TITLES.experience,
+			'Experience',
 			Array.map(ProfileScreen.experience, job =>
 				entry(h, {
 					body: [
 						h.p.class('portfolio-period').children(job.period),
 						h.ul.children(Array.map(job.highlights, line => h.li.key(line).children(line)))
 					],
-					kind: 'job',
 					line: Array.join(job.details, ' · '),
 					name: job.company
 				})
@@ -67,7 +65,7 @@ export function ReadingSections<M>(h: WebHost<M>) {
 		// Each project names itself and what it is over its description, its stack and its source, whose label says whose it is to assistive technology.
 		section(
 			h,
-			SECTION_TITLES.projects,
+			'Projects',
 			Array.map(ProfileScreen.projects, project =>
 				entry(h, {
 					body: [
@@ -75,14 +73,9 @@ export function ReadingSections<M>(h: WebHost<M>) {
 						h.p.class('portfolio-period').children(project.stack),
 						h.a
 							.class('portfolio-source')
-							.attrs({
-								'aria-label': `${ProfileScreen.sourceLabel}: ${project.name}`,
-								href: project.href,
-								...outward(project.href)
-							})
-							.children(Icon(h, 'github'), ProfileScreen.sourceLabel, Icon(h, 'arrow.up.right'))
+							.attrs({'aria-label': `Source on GitHub: ${project.name}`, href: project.href, ...outward(project.href)})
+							.children(Icon(h, 'github'), 'Source on GitHub', Icon(h, 'arrow.up.right'))
 					],
-					kind: 'project',
 					line: project.role,
 					name: project.name
 				})
@@ -90,7 +83,7 @@ export function ReadingSections<M>(h: WebHost<M>) {
 		),
 		section(
 			h,
-			SECTION_TITLES.skills,
+			'Skills',
 			Array.map(ProfileScreen.skills, skill =>
 				h.div
 					.key(skill.area)
@@ -100,7 +93,7 @@ export function ReadingSections<M>(h: WebHost<M>) {
 		),
 		section(
 			h,
-			SECTION_TITLES.education,
+			'Education',
 			Array.map(ProfileScreen.education, study =>
 				h.div
 					.key(study.title)
@@ -113,7 +106,7 @@ export function ReadingSections<M>(h: WebHost<M>) {
 		),
 		section(
 			h,
-			SECTION_TITLES.languages,
+			'Languages',
 			h.ul
 				.class('portfolio-languages')
 				.children(

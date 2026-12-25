@@ -5,10 +5,21 @@ import SwiftUI
 
 // The save opened from the wall, as `home/iphone.ts` sends it.
 struct OpenedSave: Decodable, Equatable, Identifiable {
+  // A rule it taught, under its short heading.
+  struct Lesson: Decodable, Hashable {
+    let heading: String
+    let rule: String
+  }
+
   let id: String
   let title: String
-  // What stands in for its pictures where it has none.
+  // Where it is from and since when it is saved, with its site's icon or the symbol of what it is.
+  let origin: String
+  var icon: String?
   let symbol: String
+  let summary: String
+  let tags: [String]
+  let lessons: [Lesson]
   // Each by its key, and which of them is the tile's own.
   let pictures: [String]
   let opens: Int
@@ -32,11 +43,18 @@ final class SavesProps: UIBaseViewProps {
   var onChoose = EventDispatcher()
 }
 
+// Whether the wall is moving, asked by each picture as it comes on screen; nothing is drawn from it.
+@MainActor
+private final class Motion {
+  var scrolls = false
+}
+
 // The wall of saves, and the one opened from it over the whole screen, grown out of its tile.
 struct SavesView: ExpoSwiftUI.View {
   @ObservedObject var props: SavesProps
   @Namespace private var zoom
   @State private var opened: OpenedSave?
+  @State private var motion = Motion()
 
   init(props: SavesProps) {
     self.props = props
@@ -49,12 +67,14 @@ struct SavesView: ExpoSwiftUI.View {
   var body: some View {
     Children()
       .environment(\.tileZoom, zoom)
-      .environment(\.pictureData) { try await Thumbnails.data($0, rest: .milliseconds(120)) }
+      .onScrollPhaseChange { motion.scrolls = $1.isScrolling }
+      .environment(\.pictureData) { [motion] in try await Thumbnails.data($0, rest: motion.scrolls ? .milliseconds(120) : .zero) }
       .fullScreenCover(item: shown) { save in
         PhotoViewer(save: save, accent: Color(token: props.accent) ?? .white, zoom: zoom, act: { props.onAct(["act": $0, "id": save.id]) }, close: close)
+          .reopens()
       }
       .onChange(of: props.opened, initial: true) {
-        opened = try? JSONDecoder().decode(OpenedSave.self, from: Data(props.opened.utf8))
+        withTransaction(.seen()) { opened = try? JSONDecoder().decode(OpenedSave.self, from: Data(props.opened.utf8)) }
       }
   }
 

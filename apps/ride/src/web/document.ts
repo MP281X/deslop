@@ -1,15 +1,15 @@
-import {Array, Effect, Record, String, pipe} from 'effect'
+import {Array, Effect, Option, Record, String, pipe} from 'effect'
 
 import type {Plugin} from 'vite-plus'
 
 const plugins = [
 	{
 		name: 'ride-document',
-		// The clay, fetched alongside the script: it is larger than everything else together.
+		// The clay everybody sees first, fetched alongside the script: it is larger than everything else together.
 		transformIndexHtml: (_html, context) =>
 			pipe(
 				Record.keys({...context.bundle}),
-				Array.filter(String.endsWith('.bin')),
+				Array.filter(name => pipe(name, String.match(/(?:rider|scenery|stilts)[^/]*\.bin$/u), Option.isSome)),
 				Array.map(name => ({
 					attrs: {as: 'fetch', crossorigin: '', href: `/${name}`, rel: 'preload'},
 					injectTo: 'head' as const,

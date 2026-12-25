@@ -47,8 +47,10 @@ export type Turf = {
 }
 
 export type LookOptions = Variant & {
-	// Behind everything.
-	readonly back: Vector
+	// How far a broken giant's pieces make room for your sight, in times the way from the eye to you. Usually 1: up to you.
+	readonly ahead?: number
+	// Behind everything. Without it the land's own sky.
+	readonly back?: Vector
 	// Another shape for a blade of grass, two numbers a corner, and 72,000 blades at most.
 	readonly blade?: Many
 	// What every giant wears, and every giant's pieces: single feathers, three numbers a corner, spread over its clay. `grow` leaves out where none belongs.
@@ -57,6 +59,8 @@ export type LookOptions = Variant & {
 	readonly grass?: Partial<Turf>
 	// Shadows and strokes in the air let what is behind them through.
 	readonly isClear?: boolean
+	// Clay without the loose strokes that lie on it.
+	readonly isSmooth?: boolean
 	// How thick the line around them is, 0 for none.
 	readonly lines: {readonly giant: number; readonly rider: number}
 	// Functions of its own, in GLSL, for its words.
@@ -74,12 +78,14 @@ export type LookOptions = Variant & {
 }
 
 export type Look = Variant & {
-	readonly back: Vector
+	readonly ahead: number
+	readonly back: Option.Option<Vector>
 	readonly blade: Many
 	readonly coat: Option.Option<Many>
 	readonly grass: Turf
 	readonly hasSky: boolean
 	readonly isClear: boolean
+	readonly isSmooth: boolean
 	readonly lines: {readonly giant: number; readonly rider: number}
 	readonly own: string
 	readonly paint: string
@@ -93,9 +99,11 @@ export type Look = Variant & {
 // A look, with everything it leaves as it is.
 export function makeLook(options: LookOptions) {
 	return {
+		ahead: 1,
 		blade: BLADE,
 		hasSky: Predicate.isNotUndefined(options.words.sky),
 		isClear: false,
+		isSmooth: false,
 		own: '',
 		paint: STROKES,
 		stroke: STROKE,
@@ -104,6 +112,7 @@ export function makeLook(options: LookOptions) {
 			return []
 		},
 		...options,
+		back: Option.fromUndefinedOr(options.back),
 		coat: Option.fromUndefinedOr(options.coat),
 		grass: {far: 1, lean: 0, sway: 1, tall: 1, wide: 1, ...options.grass},
 		tile: Option.fromUndefinedOr(options.tile),

@@ -26,15 +26,21 @@ export class Coat {
 		this.program = skin.program(
 			`${options.clay}
 layout(location = 4) in vec3 corner;
-uniform float k, size, glow, who;
+uniform float k, size, glow, who, clear, open;
+uniform vec3 you;
 out vec3 c;
 void main() {
 	vec3 v = a * k, w = into(vec4(v, 1.0)), nn = normalize(into(vec4(n.xyz, 0.0))), down = into(vec4(v.x * 0.5, -1.0, v.z * 0.5, 0.0));
 	float d = distance(w, eye.xyz), r = float(gl_InstanceID % 1021);
 	int part = int(n.w * 127.0 + 0.5);
-	Tuft t = Tuft(corner, normalize(down - nn * dot(down, nn)), vec2(h1(r), h1(r + 0.5)), Body(dye(part), nn, v, w, d, ${options.hot}, ${options.big}, ${options.kind}, part, int(who)));
-	c = haze(tuft(t), w, d);
-	gl_Position = VP * vec4(grow(t), 1.0);
+	Tuft t = Tuft(corner, normalize(down - nn * dot(down, nn)), vec2(h1(r), h1(r + 0.5)), Body(dye(part), nn, n.xyz, v, w, d, ${options.hot}, ${options.big}, ${options.kind}, part, int(who)));
+	c = tuft(t);
+	c = mix(haze(c, w, d), c, clear);
+	vec3 way = you - eye.xyz, to = w - eye.xyz;
+	float s = dot(to, way) / dot(way, way);
+	// None grows where the brush leaves a hole between the eye and you.
+	if (s >= 0.96 || length(to - way * s) >= open * 1.4) w = grow(t);
+	gl_Position = VP * vec4(w, 1.0);
 }`,
 			`in mediump vec3 c;
 out mediump vec4 o;

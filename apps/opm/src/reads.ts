@@ -22,7 +22,7 @@ import {RpcClientError} from 'effect/rpc'
 import {Command, Subscription} from 'effect/ui'
 
 import {isDeniedCause} from '@deslop/runtime/client/live-stream'
-import {observeRead} from '@deslop/runtime/client/shell'
+import {Shell, observeRead} from '@deslop/runtime/client/shell'
 import {AuthError} from '@deslop/runtime/shared/auth'
 import {RpcStream} from '@deslop/runtime/shared/rpc'
 
@@ -50,44 +50,44 @@ export const ProgressRead = AsyncResult.Schema({error: ReadError, success: Place
 const NO_CATALOGUE = Catalogue.make({entries: [], revision: ''})
 
 const makeReads = Effect.fnUntraced(function* () {
-	const snapshot = yield* chapterSnapshot
+	const shell = yield* Shell
 	const owner = yield* AtomRegistry.AtomRegistry
 
 	class Client extends AtomRpc.Service<Client>()('Opm/Rpc', {
 		group: RpcContracts.middleware(RpcStream),
-		protocol: snapshot.shell.protocol
+		protocol: shell.protocol
 	}) {}
+	yield* shell.connect(Client)
+	const snapshot = yield* chapterSnapshot
 
 	// What was read here and the server has not shown yet, from the copy reopened at launch on, for as long as the sign-in lasts.
 	const keptAtom = Atom.keepAlive(
 		Atom.writable<Unsent, Unsent>(
 			get => {
-				get(snapshot.shell.credentials)
+				get(shell.credentials)
 				return HashMap.fromIterable(Array.map(snapshot.held().unsent, save => Tuple.make(save.key, save)))
 			},
 			(ctx, next) => ctx.setSelf(next)
 		)
 	)
 	const signedInAtom = Atom.readable(get =>
-		Option.liftPredicate(
-			get(snapshot.shell.credentials),
-			() => !get(snapshot.shell.blocked) && AsyncResult.isSuccess(get(snapshot.shell.account))
-		)
+		Option.liftPredicate(get(shell.credentials), () => !get(shell.blocked) && AsyncResult.isSuccess(get(shell.account)))
 	)
 
 	// Asks for another round of sending what was kept here: a page was read, or the server answers again.
 	const rounds = yield* Queue.sliding<void>(1)
 
+	const admitted = AtomRegistry.toStream(owner, signedInAtom).pipe(Stream.filter(Option.isSome), Stream.runHead)
 	function liveRead<A, E>(
 		open: (call: Client['Service']) => Stream.Stream<A, E>,
 		remember: (generation: number, value: A) => Effect.Effect<void>
 	) {
-		return snapshot.shell.stream(Client, (call, get, generation) => {
-			if (snapshot.native && Option.isNone(get(signedInAtom))) return Stream.never
-			return Stream.suspend(() => open(call)).pipe(
-				Stream.tap(value => remember(generation, value)),
+		return shell.stream(Client, (call, get, generation) =>
+			Stream.suspend(() => open(call)).pipe(
+				// Shown at once, and saved once it is known whose it is.
+				Stream.tap(value => admitted.pipe(Effect.andThen(remember(generation, value)), Effect.forkChild)),
 				Stream.tapCause(cause => {
-					if (generation !== get.once(snapshot.shell.credentials) || !isDeniedCause(cause)) return Effect.void
+					if (generation !== get.once(shell.credentials) || !isDeniedCause(cause)) return Effect.void
 					get.set(keptAtom, HashMap.empty())
 					get.set(snapshot.refusedAtom, Option.some(generation))
 					MutableRef.set(snapshot.remembered, {
@@ -95,10 +95,10 @@ const makeReads = Effect.fnUntraced(function* () {
 						generation,
 						value: NOTHING_SAVED
 					})
-					return snapshot.shell.refuseSnapshot(generation)
+					return shell.refuseSnapshot(generation)
 				})
 			)
-		})
+		)
 	}
 
 	// Each connection opens from what this device already holds, so the server only sends what changed since.
@@ -144,7 +144,9 @@ const makeReads = Effect.fnUntraced(function* () {
 		AsyncResult.map(placesOf)
 	)
 	const unsentAtom = Atom.writable<Unsent, Unsent>(
-		get => stillUnsent(get(keptAtom), AsyncResult.value(get(placesAtom))),
+		// The server's places are saved only once the account is known, so until then none kept here gives way to them.
+		get =>
+			Option.isSome(get(signedInAtom)) ? stillUnsent(get(keptAtom), AsyncResult.value(get(placesAtom))) : get(keptAtom),
 		(ctx, next) => ctx.set(keptAtom, next)
 	)
 	const progressViewAtom = Atom.make(get =>
@@ -154,15 +156,15 @@ const makeReads = Effect.fnUntraced(function* () {
 	const access = {
 		// Writes need an admitted account that is in reach; nothing is written offline.
 		active: (generation: number) =>
-			generation === owner.get(snapshot.shell.credentials) &&
-			!owner.get(snapshot.shell.blocked) &&
-			owner.get(snapshot.shell.reachable) &&
-			AsyncResult.isSuccess(owner.get(snapshot.shell.account)),
-		recheck: snapshot.shell.recheck
+			generation === owner.get(shell.credentials) &&
+			!owner.get(shell.blocked) &&
+			owner.get(shell.reachable) &&
+			AsyncResult.isSuccess(owner.get(shell.account)),
+		recheck: shell.recheck
 	}
 	// Every page is kept first and sent after, so being out of reach loses none.
 	const save = Effect.fnUntraced(function* (request: {generation: number; updates: readonly PlannedTurn[]}) {
-		if (request.generation !== owner.get(snapshot.shell.credentials) || owner.get(snapshot.shell.blocked)) return
+		if (request.generation !== owner.get(shell.credentials) || owner.get(shell.blocked)) return
 		if (Option.contains(owner.get(snapshot.refusedAtom), request.generation)) return
 		const shown = Option.getOrElse(AsyncResult.value(owner.get(progressViewAtom)), () => HashMap.empty())
 		const readAt = turnedAt(shown, yield* DateTime.now)
@@ -173,16 +175,16 @@ const makeReads = Effect.fnUntraced(function* () {
 		yield* Queue.offer(rounds, undefined)
 	})
 	const send = unsentWrites(owner, access, unsentAtom, (update, active) =>
-		snapshot.shell.ask(Client, call =>
+		shell.ask(Client, call =>
 			active() ? call('chapters.write', update) : AuthError.make({message: 'The account changed', reason: 'Refused'})
 		)
 	)
-	const reached = Atom.toStream(Atom.readable(get => get(snapshot.shell.reachable) && Option.isSome(get(signedInAtom))))
+	const reached = Atom.toStream(Atom.readable(get => get(shell.reachable) && Option.isSome(get(signedInAtom))))
 	yield* Stream.merge(Stream.fromQueue(rounds), Stream.changes(reached)).pipe(
 		// A new round waits for the write on its way, never for the pause before a retry.
 		Stream.switchMap(() =>
 			Stream.fromEffectDrain(
-				Effect.repeat(Effect.uninterruptible(Effect.suspend(() => send(owner.get(snapshot.shell.credentials)))), {
+				Effect.repeat(Effect.uninterruptible(Effect.suspend(() => send(owner.get(shell.credentials)))), {
 					schedule: Schedule.min([Schedule.exponential('2 seconds'), Schedule.spaced('1 minute')]),
 					until: done => done
 				})
@@ -195,7 +197,9 @@ const makeReads = Effect.fnUntraced(function* () {
 	yield* Atom.toStream(
 		// Read together, so a place is only ever saved for the sign-in it was read under.
 		Atom.readable(get => ({
-			generation: get(snapshot.shell.credentials),
+			// Saved again once let in: without a copy, nothing was before.
+			admitted: get(signedInAtom),
+			generation: get(shell.credentials),
 			unsent: Array.fromIterable(HashMap.values(get(unsentAtom)))
 		}))
 	).pipe(
@@ -205,7 +209,7 @@ const makeReads = Effect.fnUntraced(function* () {
 			Stream.fromEffectDrain(
 				Effect.delay(
 					snapshot.remember(kept.generation, {unsent: kept.unsent}),
-					owner.get(snapshot.shell.reachable) ? '300 millis' : 0
+					owner.get(shell.reachable) ? '300 millis' : 0
 				)
 			)
 		),
@@ -214,9 +218,9 @@ const makeReads = Effect.fnUntraced(function* () {
 	)
 
 	return {
-		account: snapshot.shell.account,
+		account: shell.account,
 		chaptersAtom: chaptersViewAtom,
-		credentials: snapshot.shell.credentials,
+		credentials: shell.credentials,
 		manifestAtom: (chapter: ChapterIdentity) => manifestAtoms(ChapterIdentity.make(chapter)),
 		native: snapshot.native,
 		offline: snapshot.offlineAtom,
@@ -224,7 +228,7 @@ const makeReads = Effect.fnUntraced(function* () {
 		progressViewAtom,
 		repair: (chapter: ChapterIdentity, src: string) =>
 			Effect.ignore(
-				snapshot.shell.ask(Client, call => call('chapters.repair', {chapter, src})),
+				shell.ask(Client, call => call('chapters.repair', {chapter, src})),
 				{log: 'Warn', message: 'The dead page report was not sent'}
 			),
 		save,

@@ -3,76 +3,83 @@ import {Array, MutableHashSet, Number, Option, pipe} from 'effect'
 
 import type {Giant, GiantKind} from './giant.ts'
 import {GIANTS} from './list.ts'
-import {isTall} from './tall.ts'
 
-import {standOn} from '#land/ground.ts'
-import type {Stand, Stretch} from '#land/ground.ts'
-import {LAND} from '#land/list.ts'
-import {hash} from '#rig/space.ts'
+import type {Ground} from '#land/ground.ts'
 
-// From the giant with this number on, these kinds on these shapes of land. `skip` are how many places that land has before its first.
-export type Row = Stretch & {readonly first: number; readonly kinds: readonly GiantKind[]; readonly skip: number}
+// What is gone of the giants, one number each: the giant's times this, and which part of it. Part 0 is the heart, and with it the whole giant.
+export const PARTS = 16
+
+// From the giant with this number on, these kinds take turns, counted from the first giant of the land.
+export type Row = {readonly first: number; readonly from: number; readonly kinds: readonly GiantKind[]}
+
+// Giants kept standing: more than all riders together have around them.
+const KEPT = 32
 
 export class Crowd {
 	readonly broke = MutableHashSet.empty<number>()
-	private all: Giant[] = []
-	private stands: Stand[] = []
-	private rows: readonly [Row, ...Row[]] = [
-		{first: 0, from: 0, hasTall: false, kinds: [GIANTS[0]], shapes: [LAND[0]], skip: 0}
-	]
-	private ahead = 0
+	private all: readonly Giant[] = []
+	private rows: readonly Row[] = []
+	private readonly land: Ground
 
-	// Other giants or another land, `from` so many metres on. The giants before number `kept` stay as they are.
-	line(rows: Array.NonEmptyReadonlyArray<Omit<Row, 'skip'>>, kept: number) {
-		this.rows = Array.map(rows, row => ({
-			...row,
-			skip: Array.length(
-				Array.unfold(0, n => (standOn(row, n).s < row.from ? Option.some([n, Number.increment(n)]) : Option.none()))
-			)
-		}))
-		this.all = Array.take(this.all, kept)
-		this.stands = Array.take(this.stands, kept)
+	constructor(land: Ground) {
+		this.land = land
 	}
 
-	private row(n: number) {
-		return pipe(
-			this.rows,
-			Array.findLast(row => row.first <= n),
-			Option.getOrElse(() => this.rows[0])
-		)
-	}
-
-	private place(n: number) {
-		const row = this.row(n)
-		return standOn(row, n - row.first + row.skip)
-	}
-
-	private stand(n: number) {
-		return (this.stands[n] ??= this.place(n))
+	// Other giants or another land. The giants before number `kept` stay as they are.
+	line(rows: readonly Row[], kept: number) {
+		this.rows = rows
+		this.all = Array.filter(this.all, giant => giant.n < kept)
 	}
 
 	private raise(n: number) {
-		const row = this.row(n)
-		const giant = (row.kinds[Math.floor(hash(n * 11 + 5) * row.kinds.length)] ?? GIANTS[0]).giant(n, this.stand(n))
-		if (row.hasTall && isTall(n - row.first + row.skip)) giant.raise()
+		const giant = pipe(
+			this.rows,
+			Array.findLast(row => row.first <= n),
+			Option.flatMap(row => Array.get(row.kinds, (n - row.from) % row.kinds.length)),
+			Option.getOrElse(() => GIANTS[0])
+		).giant(n, this.land.stand(n), this.land)
+		for (const part of Array.range(1, Number.decrement(PARTS))) {
+			if (MutableHashSet.has(this.broke, n * PARTS + part)) giant.lose(part)
+		}
 		return giant
 	}
 
 	get(n: number) {
-		return (this.all[n] ??= this.raise(n))
+		for (const giant of this.all) if (giant.n === n) return giant
+		const raised = this.raise(n)
+		this.all = Array.takeRight([...this.all, raised], KEPT)
+		return raised
 	}
 
 	next(s: number) {
-		while (this.ahead > 0 && this.stand(Number.decrement(this.ahead)).s >= s) this.ahead -= 1
-		while (this.stand(this.ahead).s < s) this.ahead += 1
+		const ahead = this.land.next(s)
 		// One that walks may be on the other side of this place than where it stood.
-		const before = this.ahead > 0 ? this.get(Number.decrement(this.ahead)) : this.get(this.ahead)
+		const before = this.get(Number.max(0, Number.decrement(ahead)))
 		if (before.s >= s) return before
-		const here = this.get(this.ahead)
-		return here.s < s ? this.get(Number.increment(this.ahead)) : here
+		const here = this.get(ahead)
+		return here.s < s ? this.get(Number.increment(ahead)) : here
 	}
 
-	isBroken(giant: Giant) {
-		return MutableHashSet.has(this.broke, giant.n)
+	// Which giant and which part of it a number means.
+	read(broken: number) {
+		return {giant: this.get(Math.floor(broken / PARTS)), part: broken % PARTS}
+	}
+
+	isBroken(giant: Giant, part = 0) {
+		return MutableHashSet.has(this.broke, giant.n * PARTS) || MutableHashSet.has(this.broke, giant.n * PARTS + part)
+	}
+
+	// That is gone now, whether somebody sees it or not.
+	take(broken: number) {
+		MutableHashSet.add(this.broke, broken)
+		for (const giant of this.all) {
+			if (giant.n === Math.floor(broken / PARTS) && broken % PARTS > 0) giant.lose(broken % PARTS)
+		}
+	}
+
+	// Another game: every giant is whole.
+	heal() {
+		MutableHashSet.clear(this.broke)
+		this.all = []
 	}
 }

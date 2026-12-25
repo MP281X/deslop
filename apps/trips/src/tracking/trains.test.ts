@@ -50,7 +50,7 @@ function train(airline: string, from: string, departs: number, arrives: number) 
 const NOW = DateTime.makeUnsafe(rome(3, 0))
 
 it('finds a booked leg at its booked minutes however the ticket spells its stations', () => {
-	const live = trenitaliaTracking(RUN, train('Trenitalia', 'Rogoredo', rome(5, 20), rome(6, 24)), 'key', NOW)
+	const live = trenitaliaTracking(RUN, train('Trenitalia', 'Rogoredo', rome(5, 20), rome(6, 24)), NOW)
 	assert.deepStrictEqual(
 		Option.map(live, found => [found.departureGate, found.arrivalEstimated]),
 		Option.some([Option.some('8'), Option.some(DateTime.makeUnsafe(rome(6, 24)))])
@@ -64,7 +64,7 @@ it('cancels a leg whose boarding call the operator dropped, diverts one whose de
 			at === index ? TrenitaliaCall.make(Struct.assign(found, {kind: 3})) : found
 		)
 		return Option.map(
-			trenitaliaTracking(TrenitaliaRun.make(Struct.assign(RUN, {calls})), booked, 'key', NOW),
+			trenitaliaTracking(TrenitaliaRun.make(Struct.assign(RUN, {calls})), booked, NOW),
 			Struct.get('state')
 		)
 	})
@@ -79,7 +79,7 @@ it('takes a train seen further on as gone at its due time when the operator miss
 	)
 	const run = TrenitaliaRun.make(Struct.assign(RUN, {calls}))
 	function liveFrom(station: string, departs: number) {
-		return trenitaliaTracking(run, train('Trenitalia', station, departs, rome(6, 24)), 'key', NOW)
+		return trenitaliaTracking(run, train('Trenitalia', station, departs, rome(6, 24)), NOW)
 	}
 	assert.deepStrictEqual(
 		Option.map(liveFrom('Rogoredo', rome(5, 20)), found => [
@@ -97,7 +97,7 @@ it('takes a train seen further on as gone at its due time when the operator miss
 })
 
 it('says nothing of a run that does not call at the booked minutes', () => {
-	const live = trenitaliaTracking(RUN, train('Trenitalia', 'Milano Centrale', rome(5, 11), rome(6, 24)), 'key', NOW)
+	const live = trenitaliaTracking(RUN, train('Trenitalia', 'Milano Centrale', rome(5, 11), rome(6, 24)), NOW)
 	assert.isTrue(Option.isNone(live))
 })
 
@@ -181,7 +181,7 @@ function previous(before: string, after: string) {
 		})
 	)
 	return Option.map(
-		trenitaliaTracking(run, train('Trenitalia', 'Milano Centrale', rome(5, 10), rome(6, 24)), 'key', NOW),
+		trenitaliaTracking(run, train('Trenitalia', 'Milano Centrale', rome(5, 10), rome(6, 24)), NOW),
 		Struct.get('previousGate')
 	)
 }
@@ -222,10 +222,10 @@ it('reads a blank platform as none and an early run as on time', () => {
 		)}],"provvedimento":0,"ritardo":-3}`
 	)
 	assert.deepStrictEqual(
-		Option.map(
-			trenitaliaTracking(run, train('Trenitalia', 'Rogoredo', rome(5, 20), rome(6, 24)), 'key', NOW),
-			found => [found.departureGate, found.arrivalEstimated]
-		),
+		Option.map(trenitaliaTracking(run, train('Trenitalia', 'Rogoredo', rome(5, 20), rome(6, 24)), NOW), found => [
+			found.departureGate,
+			found.arrivalEstimated
+		]),
 		Option.some([Option.none(), Option.some(DateTime.makeUnsafe(rome(6, 24)))])
 	)
 })

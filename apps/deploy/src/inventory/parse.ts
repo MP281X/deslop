@@ -18,15 +18,13 @@ import {
 
 import {countOf} from '@deslop/components/format'
 
-import {ItemId, ProcessIdFromString, UnitId} from './contract.ts'
+import {ItemId, ProcessIdFromString} from './contract.ts'
 import type {AppLifecycleEvent} from './contract.ts'
 import {RESTART_SCHEDULED, STARTED, entryTime, failureReason, stopsOf, within} from './runs.ts'
 import type {HourSpan} from './runs.ts'
 import {CADDY_UNIT, ipv4Reachable} from './shared.ts'
 
 import {DeployError} from '#machine/contract.ts'
-
-const APP_UNIT = /^deslop-[a-z0-9-]+\.service$/u
 
 // What a source answered: the rows read, and how many could not be, so one damaged row neither hides the others nor passes for gone.
 export type Read<A> = {readonly rows: readonly A[]; readonly unreadable: number}
@@ -42,17 +40,6 @@ export function readRows<A>(answers: readonly Result.Result<A, unknown>[]) {
 
 export function unreadRows(count: number) {
 	return `${countOf(count, 'row', 'rows')} could not be read`
-}
-
-export function appUnitName(name: string) {
-	return !String.endsWith(name, '-update.service') && Option.isSome(String.match(name, APP_UNIT))
-}
-
-// Exact service names only. A timer listing is not authority to expand a glob, template or option.
-export function jobUnit(name: string) {
-	return (
-		!String.endsWith(name, '@.service') && Option.isSome(String.match(name, /^(?:[\w:.@-]|\\x[0-9a-f]{2})+\.service$/u))
-	)
 }
 
 export function unitProperties(text: string) {
@@ -79,84 +66,50 @@ export function unitProperties(text: string) {
 	)
 }
 
-// The installer puts apps, not update jobs or helper services, in this slice.
-export function ownedUnits(text: string) {
+// What systemd says of a unit, by property.
+export type Properties = Array.ReadonlyArray.Infer<ReturnType<typeof unitProperties>>
+
+// The app a unit runs. The installer puts apps, not update jobs or helper services, in this slice.
+export function appOf(unit: Properties) {
 	return pipe(
-		unitProperties(text),
-		Array.filter(
-			fields =>
-				appUnitName(fields['Id'] ?? '') &&
-				fields['Id'] !== CADDY_UNIT &&
-				fields['LoadState'] === 'loaded' &&
-				fields['Slice'] === 'deslop.slice' &&
-				pipe(fields, Record.get('TriggeredBy'), Option.contains('')) &&
-				String.isNonEmpty(fields['Type'] ?? '') &&
-				fields['Type'] !== 'oneshot'
+		String.match(unit['Id'] ?? '', /^deslop-(?<app>[a-z0-9-]+)\.service$/u),
+		Option.flatMap(match => Option.fromUndefinedOr(match.groups?.['app'])),
+		Option.filter(
+			app =>
+				!String.endsWith(app, '-update') &&
+				unit['Id'] !== CADDY_UNIT &&
+				unit['LoadState'] === 'loaded' &&
+				unit['Slice'] === 'deslop.slice' &&
+				String.isEmpty(unit['TriggeredBy'] ?? '') &&
+				!Array.contains(['', 'oneshot'], unit['Type'] ?? '')
+		)
+	)
+}
+
+// A time as `--timestamp=unix` writes it: `@<seconds>`, empty or `@0` for one that never came.
+export function momentOf(text: string) {
+	return pipe(
+		Number.parse(String.replace(text, /^@/u, '')),
+		Option.filter(Number.isGreaterThan(0)),
+		Option.map(seconds => DateTime.makeUnsafe(seconds * 1000))
+	)
+}
+
+// Why a failed unit stopped and when. One that recovered between its listing and this read is no longer failed, so it has no reason.
+export function failureOf(unit: Properties) {
+	const result = unit['Result'] ?? ''
+	return pipe(
+		Number.parse(unit['ExecMainStatus'] ?? ''),
+		Option.filter(
+			() =>
+				(unit['ActiveState'] === 'failed' || unit['SubState'] === 'auto-restart') &&
+				!Array.contains(['', 'success'], result)
 		),
-		Array.map(fields => UnitId.make(fields['Id'] ?? '')),
-		HashSet.fromIterable
-	)
-}
-
-// The units whose unit file a system package installed under /usr, from `systemctl show -p Id,FragmentPath,ActiveEnterTimestamp`.
-export function packagedUnits(text: string) {
-	return pipe(
-		unitProperties(text),
-		Array.filter(fields => String.startsWith(fields['FragmentPath'] ?? '', '/usr/')),
-		Array.map(fields => UnitId.make(fields['Id'] ?? '')),
-		HashSet.fromIterable
-	)
-}
-
-// When each unit's current run began, by unit, from `systemctl show -p Id,ActiveEnterTimestamp --timestamp=unix`: `@<seconds>`, empty or `@0` for a unit that never entered its active state.
-export function unitStarts(text: string) {
-	return pipe(
-		unitProperties(text),
-		Array.flatMap(fields =>
-			pipe(
-				Number.parse(String.replace(fields['ActiveEnterTimestamp'] ?? '', /^@/u, '')),
-				Option.filter(seconds => seconds > 0),
-				Option.filter(() => String.isNonEmpty(fields['Id'] ?? '')),
-				Option.map(seconds => Tuple.make(UnitId.make(fields['Id'] ?? ''), DateTime.makeUnsafe(seconds * 1000))),
-				Option.toArray
-			)
-		),
-		Record.fromEntries
-	)
-}
-
-// Why each failed unit stopped and when, by unit, from `systemctl show -p Id,ActiveState,Result,ExecMainCode,ExecMainStatus,StateChangeTimestamp --timestamp=unix`. A unit that recovered between its listing and this read is no longer failed, so it has no reason.
-export function unitFailures(text: string) {
-	return pipe(
-		unitProperties(text),
-		Array.flatMap(fields => {
-			const id = fields['Id'] ?? ''
-			const result = fields['Result'] ?? ''
-			const status = Number.parse(fields['ExecMainStatus'] ?? '')
-			if (
-				!String.isNonEmpty(id) ||
-				!String.isNonEmpty(fields['ExecMainCode'] ?? '') ||
-				(fields['ActiveState'] !== 'failed' && fields['SubState'] !== 'auto-restart') ||
-				!String.isNonEmpty(result) ||
-				result === 'success'
-			) {
-				return []
-			}
-			if (Option.isNone(status)) return []
-			return [
-				[
-					UnitId.make(id),
-					{
-						at: Option.map(Number.parse(String.replace(fields['StateChangeTimestamp'] ?? '', /^@/u, '')), seconds =>
-							DateTime.mapEpochMillis(DateTime.makeUnsafe(0), () => seconds * 1000)
-						),
-						// A main process that never ran leaves its code 0.
-						reason: failureReason(result, status, {ran: fields['ExecMainCode'] !== '0'})
-					}
-				] as const
-			]
-		}),
-		Record.fromEntries
+		Option.map(status => ({
+			at: momentOf(unit['StateChangeTimestamp'] ?? ''),
+			// A main process that never ran leaves its code 0.
+			reason: failureReason(result, Option.some(status), {ran: unit['ExecMainCode'] !== '0'})
+		}))
 	)
 }
 

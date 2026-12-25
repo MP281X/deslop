@@ -13,7 +13,7 @@ import {
 	Struct
 } from 'effect'
 
-import {AtomRpc} from 'effect/reactivity'
+import {AsyncResult, Atom, AtomRpc} from 'effect/reactivity'
 import {Command} from 'effect/ui'
 
 import {Shell} from '@deslop/runtime/client/shell'
@@ -41,6 +41,12 @@ export class Refused extends Schema.Class<Refused, {readonly brand: unique symbo
 	text: Schema.String
 }) {}
 
+// The notes and the revision that names them.
+class List extends Schema.Class<List, {readonly brand: unique symbol}>('stash/List')({
+	notes: Schema.Array(NoteTile),
+	revision: Schema.String
+}) {}
+
 const makeReads = Effect.fnUntraced(function* () {
 	const shell = yield* Shell
 
@@ -49,28 +55,40 @@ const makeReads = Effect.fnUntraced(function* () {
 		protocol: shell.protocol
 	}) {}
 
-	// The list outlives a dropped connection: opened again, it says which one it holds. Another account starts over.
-	const notes = shell.stream(Client, call => {
-		const held = MutableRef.make(Option.none<{readonly notes: readonly NoteTile[]; readonly revision: string}>())
+	// What this launch reopened, while it is a whole list.
+	const reopened = MutableRef.make(Option.none<List>())
+	// The list outlives a dropped connection and the app: opened again, it says which one it holds. Another account starts over.
+	const list = shell.stream(Client, (call, _, generation) => {
+		const held = MutableRef.make(generation === 0 ? MutableRef.get(reopened) : Option.none())
 		return Stream.map(
 			Stream.suspend(() => call('notes.events', {held: Option.map(MutableRef.get(held), Struct.get('revision'))})),
 			event => {
 				const before = Option.match(MutableRef.get(held), {onNone: Array.empty<NoteTile>, onSome: Struct.get('notes')})
-				const after = Option.getOrElse(event.notes, Function.constant(before))
-				MutableRef.set(held, Option.some({notes: after, revision: event.revision}))
+				const after = List.make({
+					notes: Option.getOrElse(event.notes, Function.constant(before)),
+					revision: event.revision
+				})
+				MutableRef.set(held, Option.some(after))
 				return after
 			}
 		)
 	})
+	yield* shell.connect(Client)
 	// What this device shows offline: the newest notes, their pictures kept apart from them.
-	const saved = yield* deviceView(shell, Schema.Array(NoteTile), WallRoute, read =>
-		Option.map(read(notes), Array.take(OFFLINE_NOTES))
+	const saved = yield* deviceView(shell, List, WallRoute, read =>
+		Option.map(read(list), whole =>
+			List.make({notes: Array.take(whole.notes, OFFLINE_NOTES), revision: whole.revision})
+		)
+	)
+	MutableRef.set(
+		reopened,
+		Option.filter(saved.reopened, found => found.notes.length < OFFLINE_NOTES)
 	)
 
 	return {
 		account: shell.account,
 		capture: (id: NoteId, text: string) => shell.write(Client, call => call('notes.capture', {id, text})),
-		notes: saved.read(notes, Option.some),
+		notes: Atom.map(saved.read(list, Option.some), AsyncResult.map(Struct.get('notes'))),
 		remove: (id: NoteId) => shell.write(Client, call => call('notes.remove', {id})),
 		retry: (id: NoteId) => shell.write(Client, call => call('notes.retry', {id}))
 	}
@@ -87,7 +105,7 @@ export class Device extends Context.Service<
 		readonly activation: Stream.Stream<void>
 		// Lets go of a queued save Stash has not taken, so it is never sent again.
 		readonly discardShare: (id: ShareId) => Effect.Effect<void, NotesError>
-		readonly drop: Option.Option<(available: boolean) => Stream.Stream<string>>
+		readonly drop: (available: boolean) => Stream.Stream<string>
 		// The saves Stash refused or couldn’t take, after the ones it took are let go.
 		readonly settleShares: Effect.Effect<readonly Refused[], NotesError>
 	}
@@ -96,11 +114,7 @@ export class Device extends Context.Service<
 export const activated = Stream.unwrap(Effect.map(Device, Struct.get('activation')))
 
 export function dropped(options: {available: boolean}) {
-	return Stream.unwrap(
-		Effect.map(Device, device =>
-			Option.match(device.drop, {onNone: () => Stream.empty, onSome: drop => drop(options.available)})
-		)
-	)
+	return Stream.unwrap(Effect.map(Device, device => device.drop(options.available)))
 }
 
 export type Action = typeof Action.Type

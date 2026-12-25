@@ -54,7 +54,16 @@ const UNIT_RANGE = {maximum: 1, minimum: 0} as const
 export const IDENTITY_FRAME: Frame = [1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0]
 
 export type SculptureName = typeof SculptureName.Type
-export const SculptureName = Schema.Literals(['antlers', 'rider', 'scenery'])
+export const SculptureName = Schema.Literals([
+	'antlers',
+	'moth',
+	'rider',
+	'scenery',
+	'serpent',
+	'stilts',
+	'tortoise',
+	'totem'
+])
 
 export type Box = readonly [lo: Vector, hi: Vector]
 export type BoneWeight = readonly [bone: number, weight: number]
@@ -633,6 +642,8 @@ function middle(mesh: {readonly I: readonly number[]; readonly P: readonly Vecto
 
 // ---- a shape is a list of corners and triangles, sixteen bytes a corner
 export class Shape {
+	// Which bone each piece of it hangs on, and four numbers a piece: its place and its size.
+	bones: Option.Option<readonly number[]> = Option.none()
 	centres: Option.Option<readonly number[]> = Option.none()
 	readonly name: string
 	readonly rnd: () => number
@@ -773,7 +784,7 @@ export class Shape {
 		}
 	}
 
-	// A flat painted shape laid on a skin: points are u, v on a plane, `cast` finds the skin.
+	// After every skin, so that a look without loose strokes finds it. A flat painted shape laid on a skin: points are u, v on a plane, `cast` finds the skin.
 	paint(
 		points: readonly PlanePoint[],
 		colour: number,

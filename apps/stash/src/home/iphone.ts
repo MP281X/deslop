@@ -98,8 +98,18 @@ export function StashPhone(h: PhoneHost, screen: StashScreen) {
 										// As its Swift viewer reads it.
 										onSome: save =>
 											encodeJson({
-												...Struct.pick(save, ['id', 'opens', 'pictures', 'title']),
+												...Struct.pick(save, [
+													'id',
+													'lessons',
+													'opens',
+													'origin',
+													'pictures',
+													'summary',
+													'tags',
+													'title'
+												]),
 												deletes: Option.isSome(save.deletes),
+												icon: Option.getOrUndefined(save.icon),
 												link: Option.getOrUndefined(save.link),
 												question: deleteTitle(save.title),
 												reason: Option.getOrUndefined(save.reason),

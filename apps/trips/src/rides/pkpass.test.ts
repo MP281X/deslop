@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 
 import {it} from '@effect/vitest'
 
-import {Effect, Option, Stream, String} from 'effect'
+import {Array, Effect, Option, Stream, String} from 'effect'
 
 import {Zip} from 'effect/encoding'
 
@@ -47,5 +47,31 @@ it.effect(
 			stored.subarray(0, 40)
 		]
 		yield* Effect.forEach(invalid, bytes => Effect.flip(passBooking(bytes)), {concurrency: 1})
+	})
+)
+
+it.effect(
+	'takes a field a typed pass leaves blank as one it does not print',
+	Effect.fnUntraced(function* () {
+		const pass = yield* archive(
+			Zip.file(
+				'pass.json',
+				`{
+					"boardingPass": {"transitType": "PKTransitTypeAir"},
+					"organizationName": "Example Air",
+					"semantics": {
+						"airlineCode": "EX", "boardingGroup": "", "confirmationNumber": " ", "departureAirportCode": "MXP",
+						"destinationAirportCode": "STN", "duration": 7200, "flightNumber": 12,
+						"originalDepartureDate": "2026-11-23T15:30+01:00", "seats": [{"seatNumber": ""}]
+					}
+				}`
+			)
+		)
+		const booking = yield* passBooking(pass)
+		if (!BookingSource.isAnyOf(['typed'])(booking)) return assert.fail('Expected a typed pass')
+		assert.deepStrictEqual(
+			Array.map(booking.extraction.flights, flight => [flight.boardingGroup, flight.confirmation, flight.seat]),
+			[[Option.none(), Option.none(), Option.none()]]
+		)
 	})
 )

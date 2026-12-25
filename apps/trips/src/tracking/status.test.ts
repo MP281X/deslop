@@ -209,26 +209,16 @@ it('calls the platform of a train old after two of its own missed checks, two mi
 })
 
 it('keeps the flight it identified before while it is still near the booked time', () => {
-	const booked = Ride.make({
-		airline: 'British Airways',
-		airlineCode: 'BA',
-		arrives: DateTime.makeUnsafe('2026-10-28T18:10:00Z'),
-		boardingAt: Option.none(),
-		departs: DateTime.makeUnsafe('2026-10-28T15:40:00Z'),
-		from: Schema.decodeSync(Place)({code: 'FCO', name: 'Fiumicino', timeZone: 'Europe/Rome'}),
-		id: RideId.make('7f0c8f8e-0d0a-4a5e-9d8f-5b2a1c3d4e5f'),
-		live: Option.some(
+	const booked = rideAt(
+		DateTime.makeUnsafe('2026-10-28T15:40:00Z'),
+		Option.some(
 			flightTracking(
 				FaFlight.make(Struct.assign(ANSWER, {id: ProviderFlightId.make('previous')})),
 				DateTime.makeUnsafe(1),
 				Option.none()
 			)
-		),
-		mode: 'flight',
-		number: '553',
-		reservation: Reservation.make({boardingPass: false, status: 'confirmed'}),
-		to: Schema.decodeSync(Place)({code: 'LHR', name: 'Heathrow', timeZone: 'Europe/London'})
-	})
+		)
+	)
 	const origin = Option.some(FaAirport.make({iata: Option.some('FCO')}))
 	const flights = [
 		FaFlight.make(

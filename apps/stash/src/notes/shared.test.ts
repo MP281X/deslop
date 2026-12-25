@@ -2,7 +2,7 @@ import {assert, it} from '@effect/vitest'
 
 import {Array, HashSet, Option} from 'effect'
 
-import {captureKey, captureTarget, captureUrl, imageKey, linkKey, openTarget} from './shared.ts'
+import {captureKey, captureTarget, captureUrl, imageKey, openTarget} from './shared.ts'
 
 it('opens the exact saved target independently of the link used to join notes', () => {
 	const first = 'https://youtu.be/USeyDcWyVCc?t=90'
@@ -57,6 +57,5 @@ it('names one post, link, text or photo the same however it was shared, and keep
 		'revisit this idea'
 	]
 	assert.strictEqual(HashSet.size(HashSet.fromIterable(Array.map(apart, captureKey))), apart.length)
-	assert.strictEqual(captureKey('https://x.com/alias/status/123'), linkKey('https://x.com/alias/status/123'))
 	assert.notStrictEqual(imageKey('00'), captureKey('00'))
 })

@@ -11,7 +11,7 @@ import {Failure, Note, NoteId, Source} from '#notes/contract.ts'
 const FAILURE_WORDS = {
 	Permanent: 'it cannot be read',
 	Transient: 'reading it failed',
-	Unavailable: 'the page didn’t load'
+	Unavailable: 'your AI key in Gateway didn’t work'
 } as const satisfies Record<Failure, string>
 
 const SOURCE_WORDS = {

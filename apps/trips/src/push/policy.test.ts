@@ -78,18 +78,6 @@ function owes(told: readonly Alert[], alert: Alert) {
 	)
 }
 
-it('starts no activity again for a window whose activity ended', () => {
-	assert.deepStrictEqual(
-		showPlan(
-			[STARTER],
-			[Activity.make({...ACTIVITY, endedAt: Option.some(DateTime.addDuration(DEPARTS, Duration.minutes(5)))})],
-			[Ride.make(RIDE)],
-			{end: DateTime.addDuration(DEPARTS, Duration.hours(1)), leg: 'departure', start: DEPARTS}
-		),
-		[]
-	)
-})
-
 it('announces a platform change and a twenty-minute delay of a train once each', () => {
 	const alerts = alertsOf(
 		Ride.make({

@@ -18,7 +18,6 @@ const NOW = DateTime.makeUnsafe(60 * SLOT)
 function use(name: string, at: number, runs: number, times: number) {
 	return {
 		at,
-		failures: 0,
 		key: OperationKey.make({app: AppName.make('stash'), name, runtime: 'server'}),
 		runs,
 		typicalMs: Duration.millis(100 * times)
@@ -31,7 +30,6 @@ function stash(uses: readonly SlotUse[], told: Partial<Parameters<typeof appsOf>
 		counted: [],
 		first: 0,
 		hour: Array.filter(uses, found => found.at >= 58),
-		settled: {cutoff: 0, settledBefore: 60 * SLOT},
 		slot: SLOT,
 		uses,
 		usual: Record.fromIterableWith(uses, found => [OperationKey.id(found.key), Duration.millis(100)])
@@ -98,16 +96,14 @@ it('calls an app broken while a route keeps failing, with its cause and the hour
 	assert.deepStrictEqual([broken.tile.hours[22]?.health, broken.tile.hours[23]?.health], ['fine', 'broken'])
 })
 
-it('keeps the hours of a failure red once it is over, by its alert’s rule and not by how many failed', () => {
-	function redHours(uses: readonly SlotUse[], incidents: readonly Incident[]) {
-		const tile = stash([use('read', 58, 30, 1), ...uses], {incidents}).tile
-		return [tile.health, Array.flatMap(tile.hours, (hour, at) => (hour.health === 'broken' ? [at] : []))]
-	}
-	// Across the turn of an hour, with one failure on either side, then a later one within its own.
-	assert.deepStrictEqual(redHours([], [incident(12.4, 12.6, {newest: false}), incident(20.2, 20.4)]), [
-		'fine',
+it('keeps the hours of a failure red once it is over', () => {
+	const tile = stash([use('read', 58, 30, 1)], {
+		// Across the turn of an hour, with one failure on either side, then a later one within its own.
+		incidents: [incident(12.4, 12.6, {newest: false}), incident(20.2, 20.4)]
+	}).tile
+	assert.strictEqual(tile.health, 'fine')
+	assert.deepStrictEqual(
+		Array.flatMap(tile.hours, (hour, at) => (hour.health === 'broken' ? [at] : [])),
 		[4, 5, 8]
-	])
-	// Many failures in a moment are no incident, so no alert told of them.
-	assert.deepStrictEqual(redHours([{...use('read', 10, 9, 1), failures: 9}], []), ['fine', []])
+	)
 })

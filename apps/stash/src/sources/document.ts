@@ -83,22 +83,18 @@ export function linksOf(markdown: string): readonly Linked[] {
 		Array.map(match =>
 			Linked.make({text: String.trim(match.groups?.['text'] ?? ''), url: match.groups?.['url'] ?? ''})
 		),
-		Array.filter(link => String.isNonEmpty(link.url)),
 		Array.dedupeWith((left, right) => left.url === right.url)
 	)
 }
 
-type StillMark = {readonly label: string; readonly position: number; readonly seconds: Duration.Duration}
+export type StillMark = {readonly label: string; readonly position: number; readonly seconds: Duration.Duration}
 
 function placed(still: StillMark) {
 	return `![${still.label}](picture:${still.position})`
 }
 
 // A transcript with each still before the first line said at or after its time; stills after the last line close it.
-export function withStills(
-	transcript: string,
-	stills: readonly {readonly label: string; readonly position: number; readonly seconds: Duration.Duration}[]
-) {
+export function withStills(transcript: string, stills: readonly StillMark[]) {
 	const [left, lines] = Array.mapAccum(
 		pipe(transcript, String.split('\n'), Array.filter(String.isNonEmpty)),
 		Array.sortWith(stills, still => Duration.toSeconds(still.seconds), Order.Number),

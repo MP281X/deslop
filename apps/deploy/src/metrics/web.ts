@@ -1,5 +1,4 @@
 import {Array, Function, Option, Predicate, String, Struct, pipe} from 'effect'
-import type {Duration} from 'effect'
 
 import {noneFor, percentOf, windowOf} from '@deslop/components/format'
 import {Tile, Timeline} from '@deslop/components/wall'
@@ -12,23 +11,13 @@ import {Mark} from '@deslop/components/web/status'
 import {TONES, TileIcon} from '@deslop/components/web/wall'
 
 import {AppResourceUsage} from './contract.ts'
-import type {ResourceSort} from './contract.ts'
+import type {ResourceSort, ResourceSummary} from './contract.ts'
 import {bytesLabel} from './shared.ts'
 
 import {appsView} from '#health/web.ts'
 
 // The chart of a tile that shows each measure.
 const CHARTS = {cpu: 'CPU', memory: 'Memory'} as const satisfies Record<ResourceSort, string>
-
-// What read_resource_history answered, as far as its card reads it.
-export type ResourceAnswer = {
-	readonly app: Option.Option<string>
-	readonly apps: readonly AppResourceUsage[]
-	readonly cpuPct: {readonly mean: Option.Option<number>}
-	readonly memoryPct: {readonly mean: Option.Option<number>}
-	readonly minutes: Duration.Duration
-	readonly sort: ResourceSort
-}
 
 // An app of the machine now: its name in an answer, the words it is found by, and its tile over the window if it has one.
 export type AppTile = {readonly name: string; readonly tile: Option.Option<Tile>; readonly words: readonly string[]}
@@ -68,7 +57,7 @@ function rowOf(h: WebHost, sort: ResourceSort, app: AppResourceUsage, tile: Opti
 }
 
 // The machine over the window in the measure asked for alone; what is wrong with it stays its headline.
-function machineOver(tile: Tile, answer: ResourceAnswer) {
+function machineOver(tile: Tile, answer: ResourceSummary) {
 	const [mean, words] =
 		answer.sort === 'cpu' ? ([answer.cpuPct.mean, 'CPU'] as const) : ([answer.memoryPct.mean, 'memory'] as const)
 	return Tile.make(
@@ -86,7 +75,7 @@ function machineOver(tile: Tile, answer: ResourceAnswer) {
 // What read_resource_history answered: the one app asked for as the page opens it, or the apps found, the heaviest first, under the machine when no app was asked for.
 export function resourcesAnswer(
 	h: WebHost,
-	answer: ResourceAnswer,
+	answer: ResourceSummary,
 	tiles: {readonly apps: readonly AppTile[]; readonly machine: Option.Option<Tile>}
 ) {
 	const asked = Option.map(answer.app, String.toLowerCase)

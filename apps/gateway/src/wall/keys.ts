@@ -1,10 +1,10 @@
 import {Array, Number, Option, String, Struct, pipe} from 'effect'
 import type {DateTime} from 'effect'
 
-import {countFormat, nounOf} from '@deslop/components/format'
+import {countFormat, countOf, nounOf} from '@deslop/components/format'
 import {Tile, TileActionId, TileMark, TileRemoval} from '@deslop/components/wall'
 
-import {hoursOf, hoursSince, isToday, peakOf, spendText} from './shared.ts'
+import {dayOf, hoursSince, isToday, spendText} from './shared.ts'
 
 import {UseSum} from '#ai-metering/contract.ts'
 import type {AiHour} from '#ai-metering/contract.ts'
@@ -18,15 +18,12 @@ export function keyTiles(keys: readonly AiKeyEntry[], calls: readonly AiHour[], 
 		// The hour its provider started refusing it in.
 		const refusing = Option.flatMap(row.key, Struct.get('refusedSince'))
 		const shared = {
-			counted: Option.some({
+			...dayOf(made, {
+				amount: Struct.get('calls'),
+				health: hour => (Option.exists(refusing, since => hour.ago <= hoursSince(since, now)) ? 'broken' : 'fine'),
 				label: 'Calls',
-				peak: peakOf(made, Struct.get('calls'), hour =>
-					countFormat.format(Number.sumAll(Array.map(hour, Struct.get('calls'))))
-				)
+				text: hour => countFormat.format(Number.sumAll(Array.map(hour, Struct.get('calls'))))
 			}),
-			hours: hoursOf(made, Struct.get('calls'), hour =>
-				Option.exists(refusing, since => hour.ago <= hoursSince(since, now)) ? 'broken' : 'fine'
-			),
 			id: keyTile(row.provider),
 			mark: Option.some(TileMark.cases.Brand.make({brand: row.provider})),
 			name: row.name,
@@ -55,7 +52,7 @@ export function keyTiles(keys: readonly AiKeyEntry[], calls: readonly AiHour[], 
 					// It names the key, so it never deletes one saved in its place.
 					removal: Option.some(
 						TileRemoval.make({
-							id: TileActionId.make(found.id),
+							id: TileActionId.make(found.keyId),
 							kind: 'delete',
 							question: `Delete the ${shared.name} key?`
 						})
@@ -71,7 +68,7 @@ export function keyTiles(keys: readonly AiKeyEntry[], calls: readonly AiHour[], 
 						})
 					: Tile.make({
 							...kept,
-							brief: Option.some(`${countFormat.format(today)} ${nounOf(today, 'call', 'calls')}`),
+							brief: Option.some(countOf(today, 'call', 'calls')),
 							figure: countFormat.format(today),
 							health: 'fine',
 							words: `${nounOf(today, 'call', 'calls')} today`

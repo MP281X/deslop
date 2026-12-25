@@ -10,7 +10,6 @@ import {
 	Number,
 	Option,
 	Predicate,
-	Random,
 	RcMap,
 	Redacted,
 	Schema,
@@ -29,7 +28,7 @@ import {answered, withOutcome} from '@deslop/runtime/shared/spans'
 
 import {sourceSpanAttributes} from './telemetry.ts'
 
-import {publicUrl, sticky, webUrl} from '#notes/content.ts'
+import {exitOf, publicUrl, webUrl} from '#notes/content.ts'
 import type {PublicUrl} from '#notes/content.ts'
 import {NotesError} from '#notes/contract.ts'
 
@@ -40,8 +39,7 @@ export function siteExits(proxy: Redacted.Redacted) {
 	return RcMap.make({
 		idleTimeToLive: '30 seconds',
 		lookup: Effect.fnUntraced(function* (_site: string) {
-			const session = `${yield* Random.nextIntBetween(10_000_000, 99_999_999)}`
-			const exit = Redacted.value(sticky(session)(proxy))
+			const exit = yield* exitOf(proxy)
 			return yield* NodeHttpClient.makeAgent({
 				keepAlive: true,
 				// Expo's types make NODE_ENV required in every environment object.
@@ -215,7 +213,7 @@ export const follow = Effect.fn('Http.follow')(function* <A, E>(
 			status: answer.status
 		})
 	}
-	return yield* Effect.succeed({body: answer.body.value, type: answer.type, url})
+	return {body: answer.body.value, type: answer.type, url}
 })
 
 export const decode = Effect.fn('Http.decode')(function* <S extends Schema.Constraint>(schema: S, url: URL) {

@@ -86,7 +86,7 @@ function aim(rider: Rider, giant: Giant, gravity: number) {
 	rider.fling({
 		rise: seconds * 0.6,
 		vs: along / seconds,
-		vx: (giant.x - rider.x) / seconds,
+		vx: (giant.x + giant.aside - rider.x) / seconds,
 		vy: up / seconds + (gravity * seconds) / 2
 	})
 	return true
@@ -182,7 +182,7 @@ class Tall extends Rule {
 	override readonly throws = (figure: Figure, friend: Figure) =>
 		pipe(
 			ahead(this.game, figure.rider),
-			Option.filter(giant => aim(figure.rider, giant, this.game.choice.sliders.gravity)),
+			Option.filter(giant => !isAway(figure) && aim(figure.rider, giant, this.game.choice.sliders.gravity)),
 			Option.map(giant => {
 				figure.somersault()
 				this.thrown(figure, friend, giant)
@@ -204,9 +204,10 @@ class Tall extends Rule {
 
 	// Flicked off in this very frame: high, head over heels, and the giant waits for the next try.
 	private flick(figure: Figure) {
+		const giant = this.game.giants.next(figure.rider.s)
+		if (!giant.canRetry()) return
 		figure.rider.fling({rise: 0.8, vs: -17, vx: figure.rider.vx, vy: 23})
 		figure.somersault()
-		const giant = this.game.giants.next(figure.rider.s)
 		giant.wait(this.game.time + AGAIN)
 		this.game.tell(figure, Word.make({rule: TALL, to: figure.place, values: [giant.n]}))
 	}

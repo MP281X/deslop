@@ -9,7 +9,7 @@ import {AuthError, GitHubId, SESSION_COOKIE} from '@deslop/runtime/shared/auth'
 
 import {SignIns, loginCookie} from './server.ts'
 
-import {AppSignIn, GitHubOAuthState, GitHubUser, PendingSignIn, SignInParams} from '#github/contract.ts'
+import {GitHubOAuthState, GitHubUser, PendingSignIn, SignInApp} from '#github/contract.ts'
 import {GitHub} from '#github/server.ts'
 import {Sessions} from '#sessions/server.ts'
 
@@ -32,15 +32,13 @@ const layer = SignIns.layer.pipe(
 				if (sealed !== state) {
 					return Effect.fail(AuthError.make({message: 'The sign-in expired', reason: 'Invalid'}))
 				}
-				return Effect.map(DateTime.now, now =>
-					PendingSignIn.start(
-						SignInParams.make({
-							app: Schema.decodeUnknownOption(AppSignIn)({app: state}),
-							next: 'https://stash.example.test/'
-						}),
-						Redacted.make('verifier'),
-						now
-					)
+				return Effect.succeed(
+					PendingSignIn.make({
+						app: Schema.decodeUnknownOption(SignInApp)(state),
+						expires: DateTime.makeUnsafe(0),
+						next: 'https://stash.example.test/',
+						verifier: Redacted.make('verifier')
+					})
 				)
 			},
 			start: () =>
@@ -65,7 +63,7 @@ const layer = SignIns.layer.pipe(
 )
 
 it.layer(layer)(test => {
-	test.effect.each(AppSignIn.fields.app.literals)(
+	test.effect.each(SignInApp.literals)(
 		'hands %s only to Gateway HTTPS, never a browser cookie, and a refusal or cancel there too',
 		Effect.fnUntraced(function* (app) {
 			const signIns = yield* SignIns
@@ -97,22 +95,21 @@ it.layer(layer)(test => {
 				['https://stash.example.test/', Option.some('secret')]
 			)
 			assert.deepStrictEqual(Array.last(MutableRef.get(created)), Option.some(['person', false] as const))
-			const refused = yield* signIns.finish(new URLSearchParams({code: 'refused', state: 'state'}), cookie)
-			assert.deepStrictEqual(
-				[refused.target, refused.session],
-				[
-					`https://gateway.example.test/?${new URLSearchParams({error: 'The sign-in expired; sign in again', next: 'https://stash.example.test/'})}`,
-					Option.none()
-				]
-			)
-			const cancelled = yield* signIns.finish(new URLSearchParams({error: 'access_denied', state: 'state'}), cookie)
-			assert.deepStrictEqual(
-				[cancelled.target, cancelled.session],
-				[
-					`https://gateway.example.test/?${new URLSearchParams({error: 'GitHub sign-in was cancelled', next: 'https://stash.example.test/'})}`,
-					Option.none()
-				]
-			)
+			for (const failure of [
+				{error: 'The sign-in expired; sign in again', query: 'code=refused'},
+				// Of one sent twice, the first counts.
+				{error: 'The sign-in expired; sign in again', query: 'code=refused&code=code'},
+				{error: 'GitHub sign-in was cancelled', query: 'error=access_denied'}
+			]) {
+				const failed = yield* signIns.finish(new URLSearchParams(`${failure.query}&state=state`), cookie)
+				assert.deepStrictEqual(
+					[failed.target, failed.session],
+					[
+						`https://gateway.example.test/?${new URLSearchParams({error: failure.error, next: 'https://stash.example.test/'})}`,
+						Option.none()
+					]
+				)
+			}
 			for (const query of ['error=access_denied', 'error=access_denied&state=other', 'code=code&state=other']) {
 				const result = yield* Effect.result(signIns.finish(new URLSearchParams(query), cookie))
 				assert.isTrue(Result.isFailure(result))

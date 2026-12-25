@@ -1,6 +1,6 @@
 import {assert, it} from '@effect/vitest'
 
-import {Function, Predicate, Struct, Array, Cause, DateTime, HashMap, HashSet, Number, Option, pipe} from 'effect'
+import {Predicate, Struct, Array, Cause, DateTime, HashMap, HashSet, Number, Option, pipe} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 
@@ -293,10 +293,6 @@ it('preserves a swipe when other turns reflow and resets it when the visible spr
 	assert.strictEqual(settleTurn(split, {...swipe, from: '3', page: 5}), split)
 })
 
-function waitingTurns(model: ChaptersModel) {
-	return Option.match(model.reader, {onNone: Function.constant(0), onSome: reader => reader.pending.length})
-}
-
 it('starts the strip again at the chapter being read once one of its chapters is repaired', () => {
 	const first = manga(253, ['253/1', '253/2'])
 	const next = manga(254, ['254/1', '254/2'])
@@ -314,9 +310,10 @@ it('starts the strip again at the chapter being read once one of its chapters is
 	const shorter = repaired(onNext, answer(manga(254, ['254/new-1'])))
 	assert.deepStrictEqual(artIn(shorter), ['254/new-1'])
 	assert.strictEqual(pageOf(shorter), 0)
-	// A turn that waited for the replaced pages is never saved.
-	assert.isAbove(waitingTurns(onNext), 0)
-	assert.strictEqual(waitingTurns(shorter), 0)
+	// The page being read is saved once its new art is there, and what was only finished on the way stays so.
+	const drawn = visibleSaves(imageOf(shorter, {aspect: 0.7, index: 0, src: '254/new-1'}))
+	assert.deepInclude(drawn.updates, turnSave(0, 0, keyOf(next), 1))
+	assert.isEmpty(visibleSaves(shorter).updates)
 	const ahead = repaired(strip, answer(manga(254, ['254/new-1'])))
 	assert.deepStrictEqual(artIn(ahead), ['253/1', '253/2', '254/new-1'])
 	assert.strictEqual(pageOf(ahead), 0)

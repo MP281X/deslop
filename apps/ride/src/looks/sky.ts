@@ -7,7 +7,6 @@ import type {Stage} from './stage.ts'
 
 import {Dice} from '#game/dice.ts'
 import {mix, smooth} from '#rig/space.ts'
-import type {Vector} from '#rig/space.ts'
 
 // The clouds are laid three times: size of a stroke, and how near a cloud's edge it must be.
 const LAYERS: readonly Layer[] = [
@@ -21,21 +20,6 @@ const LOW = -0.12
 const SWIRL_X = 0.1
 const SWIRL_Y = 0.52
 const OCTAVES = [0.5, 0.25, 0.125, 0.0625, 0.03125]
-const COLOURS: readonly Vector[] = [
-	[0.17, 0.34, 0.74],
-	[0.25, 0.45, 0.85],
-	[0.34, 0.56, 0.94],
-	[0.56, 0.75, 0.98],
-	[0.99, 0.87, 0.74],
-	[1, 0.95, 0.84],
-	[1, 0.81, 0.68],
-	[0.8, 0.72, 0.87],
-	[0.58, 0.58, 0.81],
-	[0.41, 0.45, 0.71],
-	[0.36, 0.58, 0.62],
-	[0.28, 0.49, 0.5],
-	[0.45, 0.66, 0.66]
-]
 type Layer = {readonly edge: number; readonly layer: number; readonly size: number}
 
 function part(n: number) {
@@ -115,11 +99,13 @@ class Laying {
 	private readonly dome: Dome
 
 	constructor(stage: Stage) {
-		this.dome = new Dome(stage)
+		// Which of the sky's colours a stroke has, and when it changes.
+		this.dome = new Dome(stage, 'heaven(int(c.r * 255.0 + 0.5), c.g, a.y)')
 	}
 
 	private put(stroke: SkyPlace, colour: number) {
-		this.dome.put({...stroke, chance: this.dice.next(), colour: COLOURS[colour] ?? [0, 0, 0]})
+		const chance = this.dice.next()
+		this.dome.put({...stroke, chance, colour: [colour / 255, chance, 0]})
 	}
 
 	private keeps(inside: number, step: Layer) {

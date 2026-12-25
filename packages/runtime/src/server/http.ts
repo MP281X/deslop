@@ -43,6 +43,7 @@ import type {Rpc, RpcGroup, RpcMessage} from 'effect/rpc'
 
 import {Auth, clientAddress, route} from '#server/auth.ts'
 import type {AccessRoute} from '#server/auth.ts'
+import {iphoneUpdateRoutes} from '#server/iphone-update.ts'
 import {Origins} from '#server/origins.ts'
 import {packageMetadata} from '#server/package.ts'
 import {layerRounds} from '#server/rounds.ts'
@@ -232,6 +233,7 @@ export const layerRoutes = layerHttp(
 		const metadata = yield* Effect.cached(packageMetadata)
 		const client = Context.get(yield* Effect.context<HttpClient.HttpClient>(), HttpClient.HttpClient)
 		return [
+			...(yield* iphoneUpdateRoutes(origins.app.origin)),
 			// Sign-in and sign-out happen at Gateway, whose cookie every app on its domain reads.
 			...Array.flatMap(Option.toArray(issuer), origin => [
 				route.public(

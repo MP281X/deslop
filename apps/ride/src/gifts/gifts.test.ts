@@ -10,7 +10,7 @@ import {Change, NO_GIFT, PLACES, Run, TODAY, changed} from '#room/contract.ts'
 import type {Place, VariantId} from '#room/contract.ts'
 
 // Far from any giant.
-const START = 560
+const START = 700
 
 // You ride at the first place, and only this friend has a gift.
 function besides(carrier: Place, gift: VariantId) {

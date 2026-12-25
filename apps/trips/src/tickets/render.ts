@@ -1,4 +1,4 @@
-import {Array, Effect, Option, FileSystem, Path, Stream, String, pipe} from 'effect'
+import {Array, Effect, FileSystem, Path, Stream, String, pipe} from 'effect'
 
 import {ChildProcess, ChildProcessSpawner} from 'effect/process'
 
@@ -41,8 +41,7 @@ export const boardingPages = Effect.fn('Trips.boardingPages')(
 			),
 			Effect.map(String.split('\f')),
 			Effect.tapError(() => Effect.logWarning('Ticket text unavailable')),
-			Effect.option,
-			Effect.map(Option.getOrElse(Array.empty<string>))
+			Effect.orElseSucceed(Array.empty<string>)
 		)
 		return yield* pipe(
 			yield* fs.readDirectory(directory),
@@ -59,6 +58,5 @@ export const boardingPages = Effect.fn('Trips.boardingPages')(
 	Effect.scoped,
 	Effect.timeout('12 seconds'),
 	Effect.tapError(() => Effect.logWarning('PDF preview unavailable')),
-	Effect.option,
-	Effect.map(Option.getOrElse(() => []))
+	Effect.orElseSucceed(Array.empty<TicketPage>)
 )

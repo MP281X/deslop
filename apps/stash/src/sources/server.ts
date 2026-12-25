@@ -143,7 +143,7 @@ const reader = Effect.fnUntraced(function* (url: URL, captured: URL) {
 	})
 })
 
-const readPage = Effect.fnUntraced(function* (url: URL, captured: URL = url) {
+const readPage = Effect.fnUntraced(function* (url: URL, captured: URL) {
 	const last = yield* Ref.make(url)
 	const loaded = yield* follow(url, page, 0, {visit: target => Ref.set(last, target)}).pipe(
 		Effect.filterOrFail(

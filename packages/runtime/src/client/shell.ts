@@ -90,6 +90,8 @@ function makeShell(
 	return {
 		...lifecycle,
 		ask,
+		// Opens the connection ahead of the first read, so that it is not kept waiting by the device's own copy.
+		connect: <Self, Call>(client: Client<Self, Call>) => AtomRegistry.mount(registry, client.runtime),
 		protocol: (get: Atom.AtomContext) => {
 			const generation = get(lifecycle.credentials)
 			const blocked = get(lifecycle.blocked)

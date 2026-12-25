@@ -8,6 +8,7 @@ import {speech} from './words.ts'
 
 import type {Camera} from '#game/camera.ts'
 import type {World} from '#game/world.ts'
+import type {Vector} from '#rig/space.ts'
 
 // Corners have no neighbours on the screen, so nothing there can ask how fast a number changes.
 const CORNER = `#define fwidth(x) ((x) * 0.0 + 0.1)
@@ -88,7 +89,8 @@ class Worn implements Picture {
 	}
 
 	draw(world: World, camera: Camera) {
-		const [r, g, b] = this.look.back
+		const sky = world.land.view(world.mine.rider.s).behind.sky
+		const [r, g, b] = Option.getOrElse(this.look.back, () => [sky[3] ?? 0, sky[4] ?? 0, sky[5] ?? 0] satisfies Vector)
 		for (const tile of this.tiles) tile.use()
 		this.stage.share(world, camera)
 		// Also after a look that broke off halfway.

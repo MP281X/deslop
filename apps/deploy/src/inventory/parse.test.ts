@@ -1,18 +1,18 @@
 import {assert, it} from '@effect/vitest'
 
-import {Array, DateTime, Duration, HashSet, Option, Record, Schema, Struct} from 'effect'
+import {Array, DateTime, Duration, Option, Schema, Struct} from 'effect'
 
-import {APP_LIFECYCLE_MESSAGES, AppLifecycleEvent, UnitId} from './contract.ts'
+import {APP_LIFECYCLE_MESSAGES, AppLifecycleEvent} from './contract.ts'
 import {
+	appOf,
+	failureOf,
 	keepRecent,
 	loopbackSockets,
-	serviceOf,
-	ownedUnits,
-	packagedUnits,
+	momentOf,
 	restartTimes,
+	serviceOf,
 	startsByApp,
-	unitFailures,
-	unitStarts
+	unitProperties
 } from './parse.ts'
 import {FAILED, STARTED, lifecycleOf, stopsOf} from './runs.ts'
 import {OUT_OF_MEMORY} from './shared.ts'
@@ -56,19 +56,7 @@ it('accepts canonical apps in the managed user slice, but not helpers or jobs', 
 		unit('deslop-deploy-caddy', 'deslop'),
 		unit('foreign', 'deslop')
 	]
-	assert.deepStrictEqual(ownedUnits(Array.join(properties, '\n\n')), HashSet.make(UnitId.make('deslop-scope.service')))
-})
-
-it('tells a unit a system package installed from his own and transient ones by its unit file', () => {
-	const properties = [
-		'Id=at-spi-dbus-bus.service\nFragmentPath=/usr/lib/systemd/user/at-spi-dbus-bus.service',
-		'Id=minecraft.service\nFragmentPath=/home/me/.config/systemd/user/minecraft.service',
-		'Id=preview-one.service\nFragmentPath=/run/user/1000/systemd/transient/preview-one.service'
-	]
-	assert.deepStrictEqual(
-		packagedUnits(Array.join(properties, '\n\n')),
-		HashSet.make(UnitId.make('at-spi-dbus-bus.service'))
-	)
+	assert.deepStrictEqual(Array.getSomes(Array.map(unitProperties(Array.join(properties, '\n\n')), appOf)), ['scope'])
 })
 
 it('marks a new invocation at the journalled start, not when the restart was queued', () => {
@@ -161,54 +149,46 @@ it('says no more of an ended run than the journal holds', () => {
 	)
 })
 
+// Why each unit of an answer failed.
+function failuresOf(...answers: readonly string[]) {
+	return Array.map(unitProperties(Array.join(answers, '\n \n')), failureOf)
+}
+
 it('distinguishes a failed start from a process exit and retains when it failed', () => {
-	const failures = unitFailures(
-		'Id=app.service\nActiveState=failed\nResult=exit-code\nExecMainCode=0\nExecMainStatus=203\nStateChangeTimestamp=@123\n\nId=worker.service\nActiveState=failed\nResult=exit-code\nExecMainCode=1\nExecMainStatus=137\nStateChangeTimestamp=@124\n'
-	)
 	assert.deepStrictEqual(
-		Record.get(failures, UnitId.make('app.service')),
-		Option.some({at: Option.some(DateTime.makeUnsafe(123_000)), reason: 'Failed before starting'})
-	)
-	assert.strictEqual(
-		Option.getOrThrow(Record.get(failures, UnitId.make('worker.service'))).reason,
-		'Exited with code 137 (SIGKILL)'
+		failuresOf(
+			'Id=app.service\nActiveState=failed\nResult=exit-code\nExecMainCode=0\nExecMainStatus=203\nStateChangeTimestamp=@123',
+			'Id=worker.service\nActiveState=failed\nResult=exit-code\nExecMainCode=1\nExecMainStatus=137\nStateChangeTimestamp='
+		),
+		[
+			Option.some({at: Option.some(DateTime.makeUnsafe(123_000)), reason: 'Failed before starting'}),
+			Option.some({at: Option.none(), reason: 'Exited with code 137 (SIGKILL)'})
+		]
 	)
 })
 
-it('reads why a unit waiting out its restart stopped, but not a running one', () => {
-	const failures = unitFailures(
-		'Id=sync.service\nActiveState=activating\nSubState=auto-restart\nResult=exit-code\nExecMainCode=1\nExecMainStatus=1\n\nId=web.service\nActiveState=activating\nSubState=start\nResult=exit-code\nExecMainCode=1\nExecMainStatus=1\n'
+it('reads why a unit waiting out its restart stopped, but not a running one or one that recovered', () => {
+	const failures = failuresOf(
+		'ActiveState=activating\nSubState=auto-restart\nResult=exit-code\nExecMainCode=1\nExecMainStatus=1',
+		'ActiveState=activating\nSubState=start\nResult=exit-code\nExecMainCode=1\nExecMainStatus=1',
+		'ActiveState=active\nResult=success\nExecMainCode=0\nExecMainStatus=0'
 	)
-	assert.strictEqual(Option.getOrThrow(Record.get(failures, UnitId.make('sync.service'))).reason, 'Exited with code 1')
-	assert.isTrue(Option.isNone(Record.get(failures, UnitId.make('web.service'))))
+	assert.deepStrictEqual(Array.map(failures, Option.map(Struct.get('reason'))), [
+		Option.some('Exited with code 1'),
+		Option.none(),
+		Option.none()
+	])
 })
 
 it('keeps embedded equals in failure results and skips empty required values', () => {
-	const failures = unitFailures(
-		Array.join(
-			[
-				'Id=app.service\nActiveState=failed\nResult=timeout\nExecMainCode=1\nExecMainStatus=1',
-				'Id=app.service\nActiveState=failed\nResult=custom=a=b\nResult\nExecMainCode=1\nExecMainStatus=1',
-				'Id=worker.service\nActiveState=failed\nResult=\nExecMainCode=1\nExecMainStatus=1'
-			],
-			'\n \n'
-		)
+	const failures = failuresOf(
+		'ActiveState=failed\nResult=custom=a=b\nResult\nExecMainCode=1\nExecMainStatus=1',
+		'ActiveState=failed\nResult=\nExecMainCode=1\nExecMainStatus=1'
 	)
-	assert.deepStrictEqual(
-		Record.get(failures, UnitId.make('app.service')),
-		Option.some({at: Option.none(), reason: 'Failed: custom=a=b'})
-	)
-	assert.deepStrictEqual(Record.get(failures, UnitId.make('worker.service')), Option.none())
-})
-
-it('gives no reason for a unit that recovered after it was listed', () => {
-	assert.isTrue(
-		Record.isEmptyRecord(
-			unitFailures(
-				'Id=systemd-journald.service\nActiveState=active\nResult=success\nExecMainCode=0\nExecMainStatus=0\nStateChangeTimestamp=@125\n'
-			)
-		)
-	)
+	assert.deepStrictEqual(Array.map(failures, Option.map(Struct.get('reason'))), [
+		Option.some('Failed: custom=a=b'),
+		Option.none()
+	])
 })
 
 it('reads what 127.0.0.1 reaches and the processes behind it, a forged name hiding none, or nothing when a line is no socket', () => {
@@ -248,20 +228,10 @@ it('names the service a process runs in, the user’s apart from the machine’s
 	)
 })
 
-it('reads when each unit’s current run began, skipping units that never entered their active state', () => {
-	const starts = unitStarts(
-		Array.join(
-			[
-				'Id=scope.service\nFragmentPath=/home/me/scope.service\nActiveEnterTimestamp=@1765900800',
-				'Id=idle.service\nFragmentPath=/home/me/idle.service\nActiveEnterTimestamp=',
-				'Id=never.service\nActiveEnterTimestamp=@0'
-			],
-			'\n\n'
-		)
-	)
-	assert.deepStrictEqual(Record.keys(starts), ['scope.service'])
-	assert.strictEqual(
-		DateTime.toEpochMillis(starts[UnitId.make('scope.service')] ?? DateTime.makeUnsafe(0)),
-		1_765_900_800_000
-	)
+it('reads a time systemd writes, and none for one that never came', () => {
+	assert.deepStrictEqual(Array.map(['@1765900800', '@0', ''], momentOf), [
+		Option.some(DateTime.makeUnsafe('2025-12-16T16:00:00Z')),
+		Option.none(),
+		Option.none()
+	])
 })

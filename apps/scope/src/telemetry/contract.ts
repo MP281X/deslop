@@ -1,17 +1,12 @@
-import {Array, Effect, Option, Schema, SchemaTransformation, String, Struct, pipe} from 'effect'
+import {Effect, Option, Schema, SchemaTransformation, String, Struct, pipe} from 'effect'
 
 import {Model} from 'effect/schema'
 
-import {APP_NAMES} from '@deslop/components/apps'
 import {AppName, Runtime} from '@deslop/runtime/shared/activity'
 import {DateTimeUtcFromFiniteMillis, DurationFromFiniteMillis} from '@deslop/runtime/shared/time'
 
 // Every range is counted in this many slots, the newest last.
 export const SLOTS = 60
-
-// What a read of a trace the store keeps nothing of says.
-export const MISSING =
-	'No kept telemetry has this trace id: check the id, or reproduce it: a trace is kept for thirty days.'
 
 // OTLP, URLs and agents may spell hex ids in either case; decoding lowercases them once, so every id in memory compares as stored.
 export type TraceId = typeof TraceId.Type
@@ -38,10 +33,6 @@ export class SpanLocator extends Schema.Class<SpanLocator, {readonly brand: uniq
 	// The locator of any record that names a span.
 	static readonly of = (span: {readonly spanId: SpanId; readonly traceId: TraceId}) =>
 		SpanLocator.make({spanId: span.spanId, traceId: span.traceId})
-
-	// The locator of a span's parent in the same trace.
-	static readonly parentOf = (span: {readonly parentSpanId: Option.Option<SpanId>; readonly traceId: TraceId}) =>
-		Option.map(span.parentSpanId, spanId => SpanLocator.make({spanId, traceId: span.traceId}))
 
 	// Whether two records name the same span.
 	static readonly same = (
@@ -174,8 +165,7 @@ export class StoredSpanLink extends Model.Class<StoredSpanLink>('StoredSpanLink'
 // Timings and failure messages, without attributes or log bodies.
 export class SpanMetadata extends Schema.Class<SpanMetadata, {readonly brand: unique symbol}>('scope/SpanMetadata')({
 	...Struct.pick(StoredResource.fields, ['runtime', 'service']),
-	// None while the span is still open.
-	duration: StoredSpan.fields.duration,
+	duration: Schema.DurationFromMillis,
 	// The status message of a failed or denied span.
 	error: StoredSpan.fields.error,
 	// The message of its first exception, which a failure's diagnosis prefers.
@@ -202,8 +192,6 @@ export class Log extends Schema.Class<Log, {readonly brand: unique symbol}>('sco
 	attributes: StoredAttributes,
 	id: StoredLog.fields.id,
 	message: StoredLog.fields.message,
-	// When its export arrived; a log that names no stored trace starts one then.
-	receivedAt: StoredTrace.fields.receivedAt,
 	// OTLP's severity number: 17 and above is an error.
 	severity: StoredLog.fields.severity,
 	spanId: Schema.OptionFromNullOr(SpanId),
@@ -217,9 +205,8 @@ export class ArrivingLog extends Schema.Class<ArrivingLog, {readonly brand: uniq
 ) {}
 
 export class TraceSpan extends Schema.Class<TraceSpan, {readonly brand: unique symbol}>('scope/TraceSpan')({
-	...Struct.omit(SpanMetadata.fields, ['parentSpanId']),
+	...Struct.omit(SpanMetadata.fields, ['parentSpanId', 'start']),
 	depth: Schema.Natural,
-	durationMs: DurationFromFiniteMillis,
 	// A propagated failure stays one even when the child that failed is outside this read.
 	failedChildOmitted: Schema.Boolean.pipe(Schema.withConstructorDefault(Effect.succeed(false))),
 	offsetMs: DurationFromFiniteMillis,
@@ -246,13 +233,8 @@ export function appName(service: ServiceName) {
 	return AppName.make(pipe(service, String.replace(/^@deslop\//u, ''), String.replace(/-(?:server|client|ios)$/u, '')))
 }
 
-// The apps under apps/: telemetry from any other program is neither stored nor shown.
-export function ourService(service: ServiceName) {
-	const name: string = appName(service)
-	return Array.some(APP_NAMES, app => app === name)
-}
-
-// Trace ids as one JSON parameter, however many a query names.
+// Ids as one JSON parameter, however many a query names.
+export const RowIds = Schema.fromJsonString(Schema.Array(Schema.Int))
 export const TraceIds = Schema.fromJsonString(Schema.Array(TraceId))
 
 // A span's link into another trace: the work it started reads as part of the trace that linked it.
@@ -267,29 +249,9 @@ export class SpanLink extends Schema.Class<SpanLink, {readonly brand: unique sym
 		SpanLocator.make({spanId: link.linkedSpanId, traceId: link.linkedTraceId})
 }
 
-// What every list reads of a trace, judged again whenever one of its spans arrives; the sender and name are its root's.
-export class Trace extends Schema.Class<Trace, {readonly brand: unique symbol}>('scope/Trace')({
-	...Struct.pick(Span.fields, ['runtime', 'service', 'version']),
-	// Where the failure broke: the earliest failed span without a failed child.
-	broken: Schema.OptionFromNullOr(SpanId),
-	duration: Schema.DurationFromMillis,
-	id: TraceId,
-	name: Schema.String,
-	// When its first span or log arrived; retention drops the whole trace from then.
-	receivedAt: Schema.DateTimeUtcFromMillis,
-	// The span it starts from: one whose parent the trace doesn't hold, the earliest if a skewed clock leaves several.
-	root: SpanId,
-	// Whether a span without a parent has arrived; children export first, so until then the trace may still be growing.
-	rooted: Schema.Boolean,
-	spans: Schema.Int,
-	start: DateTimeUtcFromFiniteMillis,
-	// A subscription: its lifetime is a wait, not an operation's latency.
-	waits: Schema.Boolean
-}) {}
-
 // What a trace's row shows beyond its numbers: the name and messages of the span where it broke.
 export const traceDetailFields = {
-	id: Trace.fields.id,
+	id: TraceId,
 	...Struct.pick(Span.fields, ['error', 'exception']),
 	broken: Schema.OptionFromNullOr(Span.fields.name)
 }
@@ -310,34 +272,24 @@ export class CountedOperation extends Schema.Class<CountedOperation, {readonly b
 	usualMs: Schema.OptionFromOptionalKey(DurationFromFiniteMillis)
 }) {}
 
-// One operation as one side of one app started it. Data equality keys in-memory maps of operations directly.
+// One operation as one side of one app started it.
 export class OperationKey extends Schema.Class<OperationKey, {readonly brand: unique symbol}>('scope/OperationKey')(
 	Struct.pick(CountedOperation.fields, ['app', 'name', 'runtime'])
 ) {
-	static readonly of = (row: {readonly app: AppName; readonly name: string; readonly runtime: Runtime}) =>
-		OperationKey.make({app: row.app, name: row.name, runtime: row.runtime})
-
 	// The operation as one text, to key records.
 	static readonly id = (key: {readonly app: AppName; readonly name: string; readonly runtime: Runtime}) =>
-		`operation:${key.app}:${key.runtime}:${key.name}` as const
+		`${key.app}:${key.runtime}:${key.name}`
 }
 
 // A release an app runs now, or the one it ran before.
 export type Release = typeof Release.Type
 export const Release = Schema.Literals(['current', 'previous'])
 
-// The side the tools name instead of a package suffix; a resource without one falls back to its service name.
+// The side the tools name; a sender of unknown runtime has none.
 export type Side = typeof Side.Type
 export const Side = Schema.Literals(['web', 'mobile', 'server'])
 
-// The tool's side: the resource's runtime, else the suffix its service name already carries; unknown names omit it.
-export function sideOf(service: ServiceName | AppName, value: Runtime) {
-	if (Schema.is(Side)(value)) return Option.some(value)
-	if (String.endsWith(service, '-server')) return Option.some('server' as const)
-	if (String.endsWith(service, '-client')) return Option.some('web' as const)
-	if (String.endsWith(service, '-ios')) return Option.some('mobile' as const)
-	return Option.none<Side>()
-}
+export const sideOf: (runtime: Runtime) => Option.Option<Side> = Option.liftPredicate(Schema.is(Side))
 
 export type LogLevel = typeof LogLevel.Type
 export const LogLevel = Schema.Literals(['debug', 'error', 'info', 'trace', 'warn'])

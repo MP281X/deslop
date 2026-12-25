@@ -1,19 +1,4 @@
-import {
-	Array,
-	Cache,
-	DateTime,
-	Duration,
-	Effect,
-	HashSet,
-	Option,
-	Predicate,
-	Queue,
-	Ref,
-	Schema,
-	Stream,
-	Struct,
-	Tuple
-} from 'effect'
+import {Array, Cache, DateTime, Duration, Effect, HashSet, Option, Queue, Ref, Schema, Stream, Tuple} from 'effect'
 
 import {SqlClient, SqlSchema} from 'effect/sql'
 
@@ -21,8 +6,7 @@ import {Apns} from '@deslop/runtime/server/apns'
 import {everySoOften} from '@deslop/runtime/server/rounds'
 import {ApnsAnswer} from '@deslop/runtime/shared/apns'
 
-import {ChannelId, Retirement} from './contract.ts'
-import {contentState} from './running.ts'
+import {ACTIVITY_NAME, ChannelId, Retirement} from './contract.ts'
 
 import {PushError} from '#push/contract.ts'
 import {asPushError, asPushReadError, asPushSaveError} from '#push/server.ts'
@@ -33,8 +17,7 @@ export const UNSTARTED = DateTime.makeUnsafe(0)
 type RetryKey = typeof RetryKey.Type
 export const RetryKey = Schema.Tuple([Schema.Literals(['refresh', 'retire']), ChannelId])
 
-// `signedIn` lets go of the phones that signed out, which leaves their channels nothing to say.
-export const retirements = Effect.fnUntraced(function* (signedIn: Effect.Effect<unknown, PushError>) {
+export const retirements = Effect.gen(function* () {
 	const apns = yield* Apns
 	const sql = yield* SqlClient.SqlClient
 	// Push rounds can wake repeatedly for the same ride. A failed target waits from the answer, not the round's start.
@@ -78,18 +61,20 @@ export const retirements = Effect.fnUntraced(function* (signedIn: Effect.Effect<
 	const starting = yield* Ref.make(HashSet.empty<ChannelId>())
 	// The end goes first; the retirement is forgotten only after Apple deleted the channel or answered that it never will, so a throttled answer or a restart leaves it for the next pass, and an end Apple accepted is sent again when Trips stops before it saved that it was sent.
 	const retire = Effect.fnUntraced(
-		function* (retirement: Retirement, now: DateTime.Utc) {
-			if (yield* Cache.has(retries, Tuple.make('retire', retirement.channel))) return false
-			if (Option.isSome(retirement.props)) yield* signedIn
-			const props = Option.getOrUndefined(
-				Option.flatMap(yield* asPushReadError(findRetirement(retirement.channel)), Struct.get('props'))
-			)
-			if (Predicate.isNotUndefined(props)) {
+		function* (listed: Retirement, now: DateTime.Utc) {
+			// A channel whose start is in flight is that start's until it saves the activity or fails.
+			if (HashSet.has(yield* Ref.get(starting), listed.channel)) return false
+			if (yield* Cache.has(retries, Tuple.make('retire', listed.channel))) return false
+			// Read again, since the start may have saved the channel as an activity after the list was read.
+			const current = yield* asPushReadError(findRetirement(listed.channel))
+			if (Option.isNone(current)) return false
+			if (Option.isSome(current.value.props)) {
 				const answer = yield* apns.broadcast(
-					retirement.bundle,
-					retirement.channel,
+					current.value.bundle,
+					current.value.channel,
 					{
-						'content-state': yield* contentState(retirement.channel, props),
+						// It takes the activity off the phone at once, so it says nothing of the day, least of all to a phone that signed out.
+						'content-state': {channel: current.value.channel, name: ACTIVITY_NAME},
 						'dismissal-date': DateTime.toEpochSeconds(DateTime.subtractDuration(now, Duration.seconds(1))),
 						event: 'end',
 						timestamp: DateTime.toEpochSeconds(now)
@@ -103,11 +88,11 @@ export const retirements = Effect.fnUntraced(function* (signedIn: Effect.Effect<
 						message: 'Apple did not accept the Live Activity end.'
 					})
 				}
-				if (ApnsAnswer.isAnyOf(['Accepted'])(answer)) yield* asPushSaveError(endSent(retirement.channel))
+				if (ApnsAnswer.isAnyOf(['Accepted'])(answer)) yield* asPushSaveError(endSent(current.value.channel))
 				// A dead channel or permanently invalid end has no end still to send; try its delete.
 			}
 			const deleted = yield* asPushError('Apple was not asked to delete the Live Activity channel.')(
-				apns.deleteChannel(retirement.bundle, retirement.channel)
+				apns.deleteChannel(current.value.bundle, current.value.channel)
 			)
 			if (ApnsAnswer.isAnyOf(['Refused', 'Retry'])(deleted)) {
 				return yield* PushError.make({
@@ -115,21 +100,11 @@ export const retirements = Effect.fnUntraced(function* (signedIn: Effect.Effect<
 					message: 'Apple did not delete the Live Activity channel.'
 				})
 			}
-			yield* asPushSaveError(forgetRetirement(retirement.channel))
+			yield* asPushSaveError(forgetRetirement(current.value.channel))
 			return true
 		},
-		(effect, retirement) =>
-			Effect.tapError(effect, () => Cache.set(retries, Tuple.make('retire', retirement.channel), undefined))
-	)
-
-	// A channel whose start is in flight is that start's until it saves the activity or fails.
-	const retireUnlessStarting = Effect.fnUntraced(
-		function* (listed: Retirement, now: DateTime.Utc) {
-			if (HashSet.has(yield* Ref.get(starting), listed.channel)) return false
-			// Read again, since the start may have saved the channel as an activity after the list was read.
-			const current = yield* asPushReadError(findRetirement(listed.channel))
-			return Option.isSome(current) && (yield* retire(current.value, now))
-		},
+		(effect, listed) =>
+			Effect.tapError(effect, () => Cache.set(retries, Tuple.make('retire', listed.channel), undefined)),
 		Effect.catch(error => Effect.as(Effect.logWarning('A Live Activity channel was not retired', error), false))
 	)
 
@@ -141,11 +116,9 @@ export const retirements = Effect.fnUntraced(function* (signedIn: Effect.Effect<
 			if (!apns.enabled) return false
 			const now = yield* DateTime.now
 			return Array.contains(
-				yield* Effect.forEach(
-					yield* asPushReadError(listRetirements()),
-					retirement => retireUnlessStarting(retirement, now),
-					{concurrency: 1}
-				),
+				yield* Effect.forEach(yield* asPushReadError(listRetirements()), retirement => retire(retirement, now), {
+					concurrency: 1
+				}),
 				true
 			)
 		})

@@ -24,6 +24,10 @@ public class DeslopComponentsModule: Module {
       try Snapshot(app, entry).write(value)
     }.runOnQueue(Snapshot.queue)
 
+    AsyncFunction("mayRestart") { () async -> Bool in
+      await mayRestart()
+    }
+
     Events("reconnected")
     OnStartObserving("reconnected") {
       let monitor = NWPathMonitor()
@@ -62,6 +66,50 @@ public class DeslopComponentsModule: Module {
       }
     }
   }
+}
+
+// What the app's address opens stands there again after a restart.
+private struct Reopens: UIViewRepresentable {
+  static let tag = 0xDE5
+
+  func makeUIView(context: Context) -> UIView {
+    let view = UIView()
+    view.tag = Self.tag
+    return view
+  }
+
+  func updateUIView(_ view: UIView, context: Context) {}
+}
+
+public extension Transaction {
+  // What opens while nobody looks, as after a restart, already stands there when they come back.
+  @MainActor static func seen(_ animation: Animation? = nil) -> Transaction {
+    var change = Transaction(animation: animation)
+    change.disablesAnimations = UIApplication.shared.applicationState == .background
+    return change
+  }
+}
+
+public extension View {
+  func reopens() -> some View { background(Reopens().accessibilityHidden(true)) }
+}
+
+// Two seconds after leaving the screen, whether the app may start again: still out of sight, with nothing open over it that the start would close for good, such as a ticket, a question, a picker or a sign-in.
+@MainActor private func mayRestart() async -> Bool {
+  let app = UIApplication.shared
+  // iOS would suspend the app halfway through the start.
+  let awake = app.beginBackgroundTask()
+  Task {
+    try? await Task.sleep(for: .seconds(15))
+    app.endBackgroundTask(awake)
+  }
+  try? await Task.sleep(for: .seconds(2))
+  let pages = app.connectedScenes.compactMap { $0 as? UIWindowScene }.flatMap(\.windows).compactMap(\.rootViewController)
+  guard app.applicationState == .background, pages.allSatisfy({ page in
+    sequence(first: page) { $0.presentedViewController }.dropFirst().allSatisfy { $0.view.viewWithTag(Reopens.tag) != nil }
+  }) else { return false }
+  ReadingPosition.leave()
+  return true
 }
 
 struct ReaderChrome: ViewModifier, Record {
