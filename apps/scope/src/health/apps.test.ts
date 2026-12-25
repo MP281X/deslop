@@ -6,7 +6,7 @@ import {AppName} from '@deslop/runtime/shared/activity'
 
 import {appsOf} from './apps.ts'
 
-import {OperationKey, ServiceName, TraceId} from '#telemetry/contract.ts'
+import {CountedOperation, OperationKey, ServiceName, TraceId} from '#telemetry/contract.ts'
 import {Incident, RouteIncident} from '#telemetry/notifications.ts'
 import type {RangeFrame} from '#telemetry/range.ts'
 import type {SlotUse} from '#telemetry/runs.ts'
@@ -25,9 +25,13 @@ function use(name: string, at: number, runs: number, times: number) {
 }
 
 // Stash after these runs, those in the day's last two slots being its last hour.
-function stash(uses: readonly SlotUse[], told: Partial<Parameters<typeof appsOf>[1]> = {}) {
+function stash(
+	uses: readonly SlotUse[],
+	told: Partial<Parameters<typeof appsOf>[1]> = {},
+	runs: RangeFrame['counted'] = []
+) {
 	const frame = {
-		counted: [],
+		counted: runs,
 		first: 0,
 		hour: Array.filter(uses, found => found.at >= 58),
 		slot: SLOT,
@@ -94,6 +98,50 @@ it('calls an app broken while a route keeps failing, with its cause and the hour
 		words: 'runs failed'
 	})
 	assert.deepStrictEqual([broken.tile.hours[22]?.health, broken.tile.hours[23]?.health], ['fine', 'broken'])
+})
+
+// What an app ran of one route over the whole day.
+function counted(app: string, name: string, count: number) {
+	return {
+		newestFailure: Option.none(),
+		operation: CountedOperation.make({
+			app: AppName.make(app),
+			count,
+			failures: 0,
+			name,
+			p50Ms: Duration.millis(100),
+			p95Ms: Duration.millis(100),
+			runtime: 'server',
+			totalMs: Duration.millis(100 * count),
+			usualMs: Option.none()
+		}),
+		slowest: {duration: 100, id: 1, start: 0}
+	}
+}
+
+it('draws the runs of each hour, names the busiest first and leaves out what every app runs', () => {
+	const tile = stash([use('read', 10, 20, 1), use('read', 30, 20, 1), use('read', 50, 40, 1)], {}, [
+		counted('stash', 'read', 80),
+		counted('stash', 'save', 20),
+		...Array.map(['stash', 'trips', 'opm'], app => counted(app, 'GET /api/runtime', 900))
+	]).tile
+	assert.deepStrictEqual(
+		Array.flatMap(tile.hours, (hour, at) => (hour.much > 0 ? [[at, hour.much]] : [])),
+		[
+			[4, 1],
+			[12, 1],
+			[20, 2]
+		]
+	)
+	assert.deepStrictEqual(tile.counted, Option.some({label: 'Runs', peak: Option.some('40 an hour')}))
+	assert.deepStrictEqual(tile.figure, '1,000')
+	assert.deepStrictEqual(
+		Array.map(tile.parts, part => [part.name, part.share, part.value]),
+		[
+			['read', 1, '80'],
+			['save', 0.25, '20']
+		]
+	)
 })
 
 it('keeps the hours of a failure red once it is over', () => {

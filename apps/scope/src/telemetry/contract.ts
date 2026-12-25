@@ -5,8 +5,8 @@ import {Model} from 'effect/schema'
 import {AppName, Runtime} from '@deslop/runtime/shared/activity'
 import {DateTimeUtcFromFiniteMillis, DurationFromFiniteMillis} from '@deslop/runtime/shared/time'
 
-// Every range is counted in this many slots, the newest last.
-export const SLOTS = 60
+// Every range is counted in this many slots, the newest last: three to each hour of a day.
+export const SLOTS = 72
 
 // OTLP, URLs and agents may spell hex ids in either case; decoding lowercases them once, so every id in memory compares as stored.
 export type TraceId = typeof TraceId.Type
