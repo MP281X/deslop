@@ -21,6 +21,8 @@ export type ThrownOptions = {
 	readonly long: number
 	// One of MADE, or its colour says what it is.
 	readonly made?: number
+	// It turns about `at`, so many metres away and so many times round in six seconds, instead of flying.
+	readonly round?: {readonly angle: number; readonly away: number; readonly turns: number}
 	readonly wide: number
 }
 
@@ -40,6 +42,10 @@ export class Stroke {
 	seed = 0
 	made = 0
 	colour: Vector = [1, 1, 1]
+	private middle: Vector = [0, 0, 0]
+	private angle = 0
+	private away = 0
+	private turns = 0
 
 	begin(thrown: ThrownOptions, seed: number) {
 		this.age = 0
@@ -57,12 +63,31 @@ export class Stroke {
 		this.colour = thrown.colour
 		this.made = thrown.made ?? 0
 		this.seed = seed
+		this.middle = thrown.at
+		this.angle = thrown.round?.angle ?? 0
+		this.away = thrown.round?.away ?? 0
+		this.turns = thrown.round?.turns ?? 0
+		if (this.away > 0) this.turn(0)
+	}
+
+	private turn(dt: number) {
+		this.angle += this.turns * dt
+		const across = Math.cos(this.angle)
+		const up = Math.sin(this.angle)
+		this.x = this.middle[1] + across * this.away
+		this.y = this.middle[2] + up * this.away
+		this.vx = -up * this.turns * this.away
+		this.vy = across * this.turns * this.away
 	}
 
 	step(dt: number, land: Ground) {
 		if (this.age >= this.life) return
-		const kept = Math.exp(-dt * this.drag)
 		this.age += dt
+		if (this.away > 0) {
+			this.turn(dt)
+			return
+		}
+		const kept = Math.exp(-dt * this.drag)
 		this.vs *= kept
 		this.vx *= kept
 		this.vy = this.vy * kept - this.falls * dt
@@ -74,7 +99,7 @@ export class Stroke {
 }
 
 // A fixed number, made once. When all are in the air, a new one is left out.
-export const STROKES = 260
+export const STROKES = 480
 
 export class Strokes {
 	readonly all = Array.makeBy(STROKES, () => new Stroke())
@@ -94,6 +119,11 @@ export class Strokes {
 				stroke.begin(thrown, this.dice.next())
 			})
 		)
+	}
+
+	// Whether there is room for what one can do without.
+	isRoomy() {
+		return Array.countBy(this.all, stroke => stroke.age < stroke.life) < STROKES / 2
 	}
 
 	step(dt: number) {

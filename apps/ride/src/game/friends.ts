@@ -26,6 +26,8 @@ export class Friends {
 			this.look(people, riders)
 		}
 		for (const friend of riders) {
+			// Whoever left while they stood on somebody gets off.
+			friend.rider.stand(Option.none())
 			friend.follow(people[0], this.game.time, dt)
 			const giant = this.game.giants.next(friend.rider.s + 6)
 			if (!this.game.giants.isBroken(giant)) giant.duck(friend.rider, dt)

@@ -9,21 +9,21 @@ import {GIFTS} from '#gifts/list.ts'
 import {LAND} from '#land/list.ts'
 import {LOOKS} from '#looks/list.ts'
 import {Figures} from '#rig/figures.ts'
-import {Change, Deed, News, Run, TODAY, VariantId, Welcome, Word, changed} from '#room/contract.ts'
+import {Change, Deed, NO_GIFT, News, PLACES, Run, TODAY, VariantId, Welcome, Word, changed} from '#room/contract.ts'
 import type {Choice, Place} from '#room/contract.ts'
 import {STEERINGS} from '#steering/list.ts'
+import {hands} from '#together/hands.ts'
 import {TOGETHER} from '#together/list.ts'
-import type {RuleKind} from '#together/rule.ts'
 import {tall} from '#together/tall.ts'
 import {throwUp} from '#together/throw.ts'
 
 const FRAMES = 60
+// Nobody has a gift.
+const PLAIN = Array.reduce(PLACES, TODAY, (choice, place) =>
+	changed(choice, Change.cases.Gave.make({gift: NO_GIFT, place}))
+)
 
 type Thumb = (seconds: number) => boolean
-
-function without(choice: Choice, rule: RuleKind) {
-	return changed(choice, Change.cases.Turned.make({axis: 'together', isOn: false, variant: rule.id}))
-}
 
 function alone() {
 	return new World(new Figures(), Function.constVoid, {dice: 4711, run: Run.make('1')})
@@ -48,14 +48,20 @@ function ride(seconds: number, options: {readonly choice?: Choice; readonly thum
 
 describe('the ride', () => {
 	it('breaks all hearts but one for a perfect thumb', () => {
-		const ridden = ride(120)
+		const ridden = ride(120, {choice: PLAIN})
 		assert.isAbove(ridden.passed, 5)
 		assert.isAtLeast(Number.increment(ridden.broke), ridden.passed)
+		// A friend who throws you up may cost one more.
+		const given = ride(120)
+		assert.isAbove(given.passed, 5)
+		assert.isAtLeast(given.broke, given.passed * 0.9)
 	})
 
 	it('pays for timing, not for tapping or holding', () => {
 		// Without friends, who would help.
-		const lonely = without(without(TODAY, throwUp), tall)
+		const lonely = Array.reduce(TOGETHER, TODAY, (choice, rule) =>
+			changed(choice, Change.cases.Turned.make({axis: 'together', isOn: false, variant: rule.id}))
+		)
 		const thumbs: readonly Thumb[] = [
 			seconds => (seconds * 3) % 1 < 0.5,
 			seconds => seconds % 1 < 0.5,
@@ -129,6 +135,8 @@ describe('friends', () => {
 
 	it('at your old seat ride without your thumb, and what it dragged comes along to the new one', () => {
 		const world = alone()
+		// So close in the air they would take each other's hands.
+		world.choose(changed(TODAY, Change.cases.Turned.make({axis: 'together', isOn: false, variant: hands.id})))
 		world.press()
 		world.step(1 / FRAMES)
 		for (const n of Array.range(1, 6)) world.slide(n * 13, 0, n / FRAMES)

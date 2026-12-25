@@ -1,9 +1,11 @@
 // Landing on a friend throws you up, and gives them a push.
 import {Array, Number, Option, pipe} from 'effect'
 
+import {Rule} from './rule.ts'
 import type {RuleKind} from './rule.ts'
 
 import {hopped} from '#game/effects.ts'
+import type {Figure} from '#game/figure.ts'
 import type {Rider} from '#game/rider.ts'
 import {VariantId, Word} from '#room/contract.ts'
 
@@ -21,27 +23,27 @@ export function lands(rider: Rider, friend: Rider, reach = 1) {
 	)
 }
 
-export const throwUp: RuleKind = {
-	id,
-	name: 'Throw',
-	rule: game => ({
-		computer: Option.none(),
-		hear: figure => {
-			figure.carried(game.time)
-		},
-		step: figure => {
-			if (figure.rode <= 5) return
-			pipe(
-				game.others(figure),
-				Array.findFirst(friend => lands(figure.rider, friend.rider)),
-				Option.map(friend => {
-					game.pilot.launch(figure.rider)
-					figure.somersault()
-					friend.carried(game.time)
-					hopped(game, figure.rider)
-					game.tell(figure, Word.make({rule: id, to: friend.place, values: []}))
-				})
-			)
-		}
-	})
+class Throw extends Rule {
+	override readonly hear = (figure: Figure) => {
+		figure.carried(this.game.time)
+	}
+
+	override readonly step = (figure: Figure) => {
+		if (figure.rode <= 5 || Option.isSome(figure.rider.on) || figure.isStruck(this.game.time)) return
+		pipe(
+			this.game.others(figure),
+			Array.findFirst(friend => lands(figure.rider, friend.rider)),
+			Option.map(friend => {
+				figure.rider.hurry()
+				this.game.pilot.launch(figure.rider, 30)
+				figure.somersault()
+				friend.carried(this.game.time)
+				hopped(this.game, figure.rider)
+				this.game.jolt(0.25)
+				this.game.tell(figure, Word.make({rule: id, to: friend.place, values: []}))
+			})
+		)
+	}
 }
+
+export const throwUp: RuleKind = {id, name: 'Throw', rule: game => new Throw(game)}
