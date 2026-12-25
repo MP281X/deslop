@@ -1,5 +1,5 @@
 // One rider with a body: what it shows, twelve times a second, and where it is, every frame. A look draws exactly this.
-import {Array, Number, Option} from 'effect'
+import {Array, Number, Option, Schema} from 'effect'
 
 import {Rider, SLOWEST, quicker} from './rider.ts'
 import type {Knack, Sliders, Spot} from './rider.ts'
@@ -27,6 +27,10 @@ export const PLAIN: Build = {board: 1, hands: 1, size: 1}
 
 // How large a gift makes the rider, its board and its hands.
 export type Build = {readonly board: number; readonly hands: number; readonly size: number}
+
+// What a rule between riders can have a body do.
+export type Struck = typeof Struck.Type
+const Struck = Schema.Literals(['carry', 'hands', 'stand'])
 
 // Where the neck was, and when: the scarf lies along the way it flew.
 type Neck = {readonly s: number; readonly time: number; readonly x: number; readonly y: number}
@@ -70,6 +74,10 @@ export class Figure {
 	cheerAt = 0
 	flip = 0
 	waveUntil = -1
+	// What a rule between riders has the body do, and until when.
+	private struck: {readonly pose: Struck; readonly until: number} = {pose: 'stand', until: -1}
+	// 1 for a person, 0 for the computer: what wakes a rider out of stone, or puts it back.
+	person = 0
 
 	// For drawing. The matrix runs along x, y and -s. Near is 0 for somebody the eye is about to pass through.
 	frames: readonly Frame[]
@@ -145,6 +153,7 @@ export class Figure {
 			if (this.under.isSure) this.rider.s += (pace - this.rider.vs) * dt
 			return
 		}
+		if (Option.contains(leader.rider.on, this.place)) return
 		const away = leader.rider.s + this.behind - this.rider.s
 		const hurry = clamp(away * 0.55, -26, 34) * dt
 		if (this.rider.air) this.rider.vs += hurry
@@ -254,6 +263,7 @@ export class Figure {
 		this.cheerAt += seconds
 		this.waveUntil += seconds
 		this.under.until += seconds
+		this.struck = {pose: this.struck.pose, until: this.struck.until + seconds}
 	}
 
 	// Somebody jumped off these shoulders.
@@ -277,6 +287,7 @@ export class Figure {
 			hold: this.rider.hold,
 			hurt: within(this.rider.hurt, 9),
 			idle: within(this.idle, 9),
+			on: this.rider.on,
 			rode: within(this.rode, 9),
 			s: within(this.rider.s, REACH.along),
 			slow: within(this.slow, 1),
@@ -302,12 +313,22 @@ export class Figure {
 		this.slow = mark.slow
 	}
 
+	strike(pose: Struck, until: number) {
+		this.struck = {pose, until}
+	}
+
+	// Stands on somebody, carries them or holds their hand.
+	isStruck(now: number) {
+		return this.struck.until > now
+	}
+
 	private inAir() {
 		if (this.rider.hold) return 'dive'
 		return this.rider.vy > 3 ? 'fly' : 'soar'
 	}
 
 	private showing(now: number) {
+		if (this.isStruck(now)) return this.struck.pose
 		if (this.rider.hurt < 0.8) return 'hurt'
 		if (this.rider.air && this.rider.hold && this.rider.thrown > 0.4) return 'dive'
 		if (this.smash > 0) return 'hit'

@@ -14,6 +14,11 @@ function reaches(from: Figure, to: Figure) {
 	return from.rider.apart(to.rider) < LONG && Math.abs(from.rider.y - to.rider.y) < LONG
 }
 
+// On another ribbon, off to catch somebody, or at a friend's hands, who needs none then.
+function isTaken(figure: Figure, now: number) {
+	return figure.isTied() || figure.under.until > now || figure.isStruck(now)
+}
+
 export const pull: Gift = {
 	...NOTHING,
 	give: (carrier, game) => (figure, dt) => {
@@ -25,7 +30,7 @@ export const pull: Gift = {
 			return
 		}
 		const behind = carrier.rider.s - figure.rider.s
-		if (figure.isTied() || figure.under.until > game.time || !reaches(carrier, figure)) return
+		if (isTaken(figure, game.time) || !reaches(carrier, figure)) return
 		figure.tie(carrier)
 		if (!figure.rider.air && carrier.rider.leaps()) {
 			figure.rider.toss(carrier.rider.vy * 0.92, carrier.rider.vs * 0.96)

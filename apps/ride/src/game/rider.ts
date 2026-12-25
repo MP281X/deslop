@@ -1,8 +1,8 @@
 // One rider as numbers: metres and seconds, along the way, across it and up. The same rules move you, your friends, the computer's riders and the tests.
-import {Function, Number} from 'effect'
+import {Function, Number, Option} from 'effect'
 
 import {clamp} from '#rig/space.ts'
-import type {Mark} from '#room/contract.ts'
+import type {Mark, Place} from '#room/contract.ts'
 
 // Above this the cape burns and the heart breaks.
 export const FAST = 50
@@ -56,6 +56,8 @@ export class Rider {
 	sinceLand = 9
 	thrown = 9
 	hurt = 9
+	// On whose hands this rider stands.
+	on = Option.none<Place>()
 	readonly feel: Feel = {dive: 4, fast: FAST, gravity: 32, lift: 1, spring: 1}
 	// What its own gift changes about it.
 	knack: Knack = Function.constVoid
@@ -72,6 +74,10 @@ export class Rider {
 
 	speed() {
 		return Math.hypot(this.vs, this.vy)
+	}
+
+	away(other: Rider) {
+		return Math.hypot(this.s - other.s, this.x - other.x, this.y - other.y)
 	}
 
 	copy(other: Rider) {
@@ -91,6 +97,7 @@ export class Rider {
 		this.sinceLand = other.sinceLand
 		this.thrown = other.thrown
 		this.hurt = other.hurt
+		this.on = other.on
 		this.sliders = other.sliders
 	}
 
@@ -117,6 +124,24 @@ export class Rider {
 		this.sure = mark.sure
 		this.thrown = mark.thrown
 		this.hurt = mark.hurt
+		this.on = mark.on
+	}
+
+	// Onto somebody's hands, or off them. Where the thumb slid up there led nowhere, and leads nowhere now.
+	stand(on: Option.Option<Place>) {
+		this.on = on
+		this.aim = 0
+	}
+
+	// Moves as this one does, a little beside or above it.
+	board(other: Rider, at: Spot) {
+		this.put(at)
+		this.vs = other.vs
+		this.vx = other.vx
+		this.vy = other.vy
+		this.along = other.along
+		this.air = true
+		this.sure = other.sure
 	}
 
 	// A step begins: what the sliders say, bent by its own gift.
