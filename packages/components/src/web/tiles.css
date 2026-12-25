@@ -146,15 +146,20 @@
 		height: calc(var(--height) * 100cqw);
 	}
 
-	/* Its own shape also takes the click. */
-	> .ui-tile-cover,
-	> .ui-tile > a {
+	/* A click lands on the panel under it, not on a box that reaches past. */
+	> .ui-tile,
+	> .ui-tile-cover {
 		clip-path: polygon(var(--x0) var(--y0), var(--x1) var(--y1), var(--x2) var(--y2), var(--x3) var(--y3));
 	}
 
 	/* A face is mostly in a cover's upper half. */
 	.ui-tile-cover > img {
 		object-position: 50% 25%;
+	}
+
+	/* Clear of the slants. */
+	.ui-tile-words {
+		padding-inline: 18%;
 	}
 
 	.ui-tile-cover > b {
