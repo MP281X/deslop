@@ -13,7 +13,6 @@ import {
 	Record,
 	Redacted,
 	Schema,
-	String,
 	Struct,
 	pipe
 } from 'effect'
