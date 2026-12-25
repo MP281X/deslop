@@ -117,68 +117,71 @@ export function layerIPhoneShell<Routes extends Router.Routes>(options: {
 				}
 			})
 
-			return Layer.mergeAll(
-				Layer.effectDiscard(prepare),
-				Layer.effectDiscard(
-					Effect.gen(function* () {
-						const account = yield* Shell
-						yield* activation.pipe(
-							Stream.drop(1),
-							Stream.runForEach(() => Effect.sync(account.recheck)),
-							Effect.forkScoped
-						)
-						yield* Effect.acquireRelease(
-							Effect.sync(() => device.addListener('reconnected', account.retry)),
-							subscription => Effect.sync(subscription.remove.bind(subscription))
-						)
-						const activities = Option.fromUndefinedOr(options.liveActivities)
-						if (options.notifications === true || Option.isSome(activities)) {
-							yield* Atom.toStream(
-								Atom.readable(get =>
-									!get(account.blocked) && AsyncResult.isSuccess(get(account.account))
-										? Option.some(get(account.credentials))
-										: Option.none()
-								)
-							).pipe(
-								Stream.changes,
-								Stream.switchMap(value =>
-									Option.isSome(value)
-										? Stream.fromEffect(registerNotifications(origins.appOrigin, session.sessionHeaders, activities))
-										: Stream.empty
-								),
-								Stream.runDrain,
+			// Under all of it, so what each part waits for is told too.
+			return Layer.provideMerge(
+				Layer.mergeAll(
+					Layer.effectDiscard(prepare),
+					Layer.effectDiscard(
+						Effect.gen(function* () {
+							const account = yield* Shell
+							yield* activation.pipe(
+								Stream.drop(1),
+								Stream.runForEach(() => Effect.sync(account.recheck)),
 								Effect.forkScoped
 							)
-						}
-					})
-				).pipe(Layer.provideMerge(shell), Layer.provide(FetchHttpClient.layer)),
-				Layer.succeedContext(telemetry),
-				Layer.provideMerge(
-					updates,
-					iphoneRouter(options.route, origins.appOrigin, options.linkScheme ?? origins.scheme, {
-						// Where a restart into a newer version left off, read once.
-						place: storage.read('place').pipe(
-							Effect.tap(() => storage.remove('place')),
-							Effect.option,
-							Effect.map(Option.flatten)
-						),
-						// A tapped notification opens the screen it names.
-						...(options.notifications === true
-							? {
-									subscribe: go =>
-										requireNativeModule<NotificationEvents>('DeslopNotificationDevice').addListener('open', event =>
-											go(event.path)
-										)
-								}
-							: {}),
-						...Option.match(Option.fromUndefinedOr(options.replace), {
-							onNone: () => ({}),
-							onSome: replace => ({
-								replace: (location: Router.Location) => Option.exists(options.route.parse(location.url), replace)
+							yield* Effect.acquireRelease(
+								Effect.sync(() => device.addListener('reconnected', account.retry)),
+								subscription => Effect.sync(subscription.remove.bind(subscription))
+							)
+							const activities = Option.fromUndefinedOr(options.liveActivities)
+							if (options.notifications === true || Option.isSome(activities)) {
+								yield* Atom.toStream(
+									Atom.readable(get =>
+										!get(account.blocked) && AsyncResult.isSuccess(get(account.account))
+											? Option.some(get(account.credentials))
+											: Option.none()
+									)
+								).pipe(
+									Stream.changes,
+									Stream.switchMap(value =>
+										Option.isSome(value)
+											? Stream.fromEffect(registerNotifications(origins.appOrigin, session.sessionHeaders, activities))
+											: Stream.empty
+									),
+									Stream.runDrain,
+									Effect.forkScoped
+								)
+							}
+						})
+					).pipe(Layer.provideMerge(shell), Layer.provide(FetchHttpClient.layer)),
+					Layer.provideMerge(
+						updates,
+						iphoneRouter(options.route, origins.appOrigin, options.linkScheme ?? origins.scheme, {
+							// Where a restart into a newer version left off, read once.
+							place: storage.read('place').pipe(
+								Effect.tap(() => storage.remove('place')),
+								Effect.option,
+								Effect.map(Option.flatten)
+							),
+							// A tapped notification opens the screen it names.
+							...(options.notifications === true
+								? {
+										subscribe: go =>
+											requireNativeModule<NotificationEvents>('DeslopNotificationDevice').addListener('open', event =>
+												go(event.path)
+											)
+									}
+								: {}),
+							...Option.match(Option.fromUndefinedOr(options.replace), {
+								onNone: () => ({}),
+								onSome: replace => ({
+									replace: (location: Router.Location) => Option.exists(options.route.parse(location.url), replace)
+								})
 							})
 						})
-					})
-				)
+					)
+				),
+				Layer.succeedContext(telemetry)
 			)
 		})
 	)
