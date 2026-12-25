@@ -418,6 +418,8 @@ private struct LinesPage: View {
               } else {
                 // After another ride they start anew.
                 grid(beside, size.width - width, least).id(first.id)
+                  // Boarding codes stand still; only the other days slide in with the hinge.
+                  .hingeSlide(active: pose.wide)
               }
             }
             if codes, let ride = page.opened, let open = ride.open {

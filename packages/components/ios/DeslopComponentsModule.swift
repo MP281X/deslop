@@ -88,6 +88,7 @@ public class DeslopComponentsModule: Module {
         for case let scene as UIWindowScene in UIApplication.shared.connectedScenes {
           for window in scene.windows { window.tintColor = .label }
         }
+        HingeMotion.shared.attach(afresh: false)
       }
       ViewModifierRegistry.register("readerChrome") { params, appContext, eventDispatcher in
         try ReaderChrome(from: params, appContext: appContext, eventDispatcher: eventDispatcher)

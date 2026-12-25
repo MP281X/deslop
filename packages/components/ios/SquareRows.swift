@@ -66,6 +66,7 @@ struct SquareRows: View {
 }
 
 // The newest hours of a week, a character to a square as `shared/squares.ts` writes them.
+// Drawn as two static halves when wide so the second day slides in as a GPU layer without redrawing squares per hinge degree.
 struct Squares: View {
   let cells: String
   let hours: Int
@@ -73,13 +74,31 @@ struct Squares: View {
   // What failed stands back once it is over, so an app failing now is seen first; less so in light, where it would turn as pink as Gateway's own squares.
   let failing: Bool
   @Environment(\.colorScheme) private var scheme
+  @Environment(\.pagePose) private var pose
 
   var body: some View {
     let drawn = Array(cells.utf8).dropFirst((168 - hours) * 4)
-    Canvas { context, size in
-      let pitch = size.width / (CGFloat(hours) - 0.12)
-      for (at, cell) in drawn.enumerated() {
-        let square = CGRect(x: CGFloat(at / 4) * pitch, y: CGFloat(at % 4) * pitch, width: pitch * 0.88, height: pitch * 0.88)
+    let split = hours / 2
+    let sliding = pose?.wide == true && hours > 24
+    HStack(spacing: 0) {
+      band(drawn, columns: 0..<split)
+      band(drawn, columns: split..<hours)
+        .hingeSlide(active: sliding)
+    }
+    .aspectRatio((CGFloat(hours) - 0.12) / 3.88, contentMode: .fit)
+  }
+
+  private func band(_ drawn: ArraySlice<UInt8>, columns: Range<Int>) -> some View {
+    let count = columns.count
+    return Canvas { context, size in
+      let pitch = size.width / CGFloat(max(count, 1))
+      let start = columns.lowerBound * 4
+      let end = min(columns.upperBound * 4, drawn.count)
+      guard start < end else { return }
+      for at in start..<end {
+        let cell = drawn[drawn.startIndex + at]
+        let col = at / 4 - columns.lowerBound
+        let square = CGRect(x: CGFloat(col) * pitch, y: CGFloat(at % 4) * pitch, width: pitch * 0.88, height: pitch * 0.88)
         switch cell {
         // Nobody measured then.
         case UInt8(ascii: "."): continue
@@ -88,6 +107,5 @@ struct Squares: View {
         }
       }
     }
-    .aspectRatio((CGFloat(hours) - 0.12) / 3.88, contentMode: .fit)
   }
 }

@@ -31,6 +31,7 @@ struct PhotoViewer: View {
   // Whether the site's logo failed to load, so its name returns beside the age.
   @State private var iconMissing = false
   @Environment(\.dynamicTypeSize) private var text
+  @Environment(\.horizontalSizeClass) private var widthClass
 
   init(save: OpenedSave, accent: Color, zoom: Namespace.ID, act: @escaping (String) -> Void, close: @escaping () -> Void) {
     self.save = save
@@ -115,9 +116,12 @@ struct PhotoViewer: View {
       ScrollView {
         SaveLayout(stand: stand) {
           if pictures.isEmpty { Color.clear } else { strip(stand) }
+          let sliding = widthClass == .regular && stand.kind == .beside
           facts(stand).onGeometryChange(for: CGFloat.self) { $0.size.height } action: { high.facts = $0 }
             .opacity(zoomed ? 0 : 1).allowsHitTesting(!zoomed)
+            .hingeSlide(active: sliding)
           lessons.opacity(zoomed ? 0 : 1)
+            .hingeSlide(active: sliding)
         }
         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { high.page = $0 }
       }

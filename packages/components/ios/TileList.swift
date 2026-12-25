@@ -265,13 +265,15 @@ struct TileListView: ExpoSwiftUI.View {
   }
 
   private var list: some View {
-    ScrollView {
+    let sliding = pose?.wide == true
+    return ScrollView {
       if let grid {
         ZStack(alignment: .topLeading) {
           (manga ? Color.black : .clear).frame(height: grid.height).transaction { $0.animation = nil }
           // Each keeps its place in the page as it goes on and off screen, and as a fold moves it.
           ForEach(drawn(grid)) { item in
             view(item)
+              .hingeSecondHalf(active: sliding, byMiddle: true)
               .modifier(TileStand(frame: item.frame.offsetBy(dx: 0, dy: -base), base: base))
               .accessibilitySortPriority(-Double(item.at))
           }
@@ -281,6 +283,7 @@ struct TileListView: ExpoSwiftUI.View {
         .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
       }
     }
+    .hingePage(active: sliding, leading: margins.leading, trailing: margins.trailing)
     .contentMargins(.all, margins, for: .scrollContent)
     .ignoresSafeArea(.container, edges: pose?.across == false ? [.horizontal, .top] : .horizontal)
     // Among hundreds of numbers its handle finds one quickly.

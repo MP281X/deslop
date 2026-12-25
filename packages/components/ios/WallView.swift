@@ -273,6 +273,7 @@ struct WallView: ExpoSwiftUI.View {
         .background(Color(uiColor: .secondarySystemGroupedBackground), in: .rect(cornerRadius: 32, style: .continuous))
         .padding(12)
         .transition(.opacity)
+        .hingeSlide(active: wide)
       }
     }
   }
@@ -287,10 +288,12 @@ struct WallView: ExpoSwiftUI.View {
         tileView(entry.tile, leads: entry.leads)
           .zIndex(entry.tile.id == beside || entry.tile.id == tapped ? 2 : entry.leads ? 1 : 0)
           .transition(.opacity)
+          .hingeSecondHalf(active: wide)
       }
     }
     .padding(.horizontal, 10)
     .padding(.vertical, 12)
+    .hingePage(active: wide)
   }
 
   // What the hand feels as the wall turns to trouble or comes back from it.
