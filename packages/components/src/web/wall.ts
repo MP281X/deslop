@@ -22,7 +22,7 @@ import {Component, Mount} from 'effect/ui'
 import type {View} from 'effect/ui'
 import type {Html} from 'effect/ui/html'
 
-import {AnswerCard} from './answer.ts'
+import {Answer} from './answer.ts'
 import {TagLink, TagRail} from './article.ts'
 import {accountNotice, failureToast, webComponents} from './components.ts'
 import {Button, LinkButton} from './controls.ts'
@@ -42,14 +42,12 @@ import {dayOf, inZone, isSameDay, noneOf} from '#src/shared/format.ts'
 import type {Press, Selection} from '#src/shared/model.ts'
 import {WALL_RANGE, WallRange} from '#src/shared/range.ts'
 import {shellProblem} from '#src/shared/shell.ts'
-import {FAILED, HOUR_QUARTERS, QUIET_WEEK, UNMEASURED, squareOpacity} from '#src/shared/squares.ts'
+import {FAILED, HOUR_QUARTERS, QUIET_WEEK, UNMEASURED, daySquares, squareOpacity} from '#src/shared/squares.ts'
 import {Hour, PASTE, Tile, TileMark, TilePress, TileRemoval, Wall, partColor, tileColor} from '#src/shared/wall.ts'
 import type {Health, Timeline, WallScreenOptions} from '#src/shared/wall.ts'
 
 // How high an hour's usual stands over one with nothing in it.
 const USUAL = 0.25
-// How many marks fit comfortably on one collapsed chat line without crowding a phone.
-export const LINE_MARKS = 6
 
 export const TONES = {broken: 'error', fine: undefined, odd: 'warning'} as const satisfies Record<Health, unknown>
 
@@ -463,103 +461,55 @@ function openedTile<M>(
 	)
 }
 
-// The rows of a list where nothing is pressed.
-function plainRows<M>(h: Html.H<M>, tiles: readonly Tile[]) {
-	return h.ul.class('ui-rows').children(
-		...Array.map(tiles, tile =>
-			h.li
-				.key(tile.id)
-				.class('ui-row')
-				.attr('data-dimmed', tile.dimmed ? '' : undefined)
-				.children(...tileRow(h, tile))
-		)
-	)
-}
-
-function lineMarks<M>(h: Html.H<M>, tiles: readonly Tile[]) {
-	return pipe(
-		tiles,
-		Array.take(LINE_MARKS),
-		Array.map(tile => TileIcon(h, Tile.face(tile)))
-	)
-}
-
-// What a card opens on for one tile: why it stands so, then what it holds or its numbers. Nothing when it has neither.
-export function TileCardBody<M>(
-	h: Html.H<M>,
-	tile: Tile,
-	options: {readonly app: string; readonly held: readonly Tile[]}
-) {
-	const content = [
-		...Option.toArray(Option.map(tile.cause, cause => h.p.children(cause))),
-		...(Array.isReadonlyArrayNonEmpty(options.held)
-			? [plainRows(h, options.held)]
-			: openedParts(h, tile, Option.none()))
-	]
-	if (!Array.some(content, Predicate.isTruthy)) return undefined
-	return h.section
-		.class('ui-opened')
-		.style(ink(tileColor(tile, options.app)))
-		.children(...content)
-}
-
-// One tile alone: its name in colour with what is wrong, else that it is fine and how it stands.
-function aloneCard<M>(h: Html.H<M>, tile: Tile, options: {readonly app: string; readonly held: readonly Tile[]}) {
-	const fine = tile.health === 'fine'
-	const state = tile.dimmed
-		? endOf(tile)
-		: pipe(
-				tile.timeline,
-				Option.flatMap(timeline => Option.map(timeline.up, at => `up since ${momentOf(at, timeline.to)}`)),
-				Option.getOrElse(() => standing(tile))
-			)
-	return AnswerCard(h, {
-		body: TileCardBody(h, tile, options),
-		detail: fine ? state : standing(tile),
-		headline: fine && !tile.dimmed ? `${tile.name} fine` : tile.name,
-		marks: lineMarks(h, [tile]),
-		tone: TONES[tile.health]
-	})
-}
-
-// The same list as a card in a chat: "All 8 fine", or in colour who is not. One tile alone opens on its own numbers.
-export function WallCard<M>(
-	h: Html.H<M>,
-	options: {
-		readonly app: string
-		// How many of its rows are what it counts, such as apps.
-		readonly count: number
-		readonly noun: string
-		readonly tiles: readonly Tile[]
-	}
-) {
-	const wall = Wall.make({tiles: options.tiles})
-	const tiles = options.tiles.length === 1 ? options.tiles : Wall.ranked(wall)
-	const [first, ...others] = tiles
-	if (Predicate.isUndefined(first)) {
-		return AnswerCard(h, {headline: noneOf(options.noun), marks: [Mark(h, appIcon(options.app))]})
-	}
-	if (Array.isReadonlyArrayEmpty(others)) {
-		return aloneCard(h, first, {app: options.app, held: Wall.held(wall, first.id)})
-	}
-	const body = plainRows(h, tiles)
-	const [lead, ...more] = Array.filter(tiles, tile => tile.health !== 'fine')
-	if (Predicate.isNotUndefined(lead)) {
-		return AnswerCard(h, {
-			body,
-			detail: standing(lead),
-			headline: Array.isReadonlyArrayEmpty(more) ? lead.name : `${lead.name} +${more.length}`,
-			marks: lineMarks(h, [lead, ...more]),
-			tone: TONES[lead.health]
+// The same wall as a card in a chat, what needs a look first; one tile alone says why.
+export function WallCard<M>(h: Html.H<M>, options: {readonly app: string; readonly noun: string; readonly wall: Wall}) {
+	// What a tile holds stands on no wall, but may be all that was asked for.
+	const tiles = options.wall.tiles.length === 1 ? options.wall.tiles : Wall.ranked(options.wall)
+	const alone = tiles.length === 1
+	if (Array.every(tiles, Struct.get('dimmed'))) {
+		return Answer(h, {
+			form: 'rows',
+			items: [{key: options.noun, lead: Mark(h, appIcon(options.app)), title: noneOf(options.noun)}]
 		})
 	}
-	if (Array.every(tiles, Struct.get('dimmed'))) {
-		return AnswerCard(h, {body, headline: noneOf(options.noun), marks: [Mark(h, appIcon(options.app))]})
-	}
-	return AnswerCard(h, {
-		body,
-		headline: options.count > 1 ? `All ${options.count} fine` : 'All fine',
-		marks: lineMarks(h, tiles)
+	return Answer(h, {
+		form: 'grid',
+		items: Array.map(tiles, tile => ({
+			graph: Option.match(Wall.cells(options.wall, tile), {
+				onNone: () => Graph(h, daySteps(tile.hours)),
+				// Three rows of eight squares, the oldest hour at the top left.
+				onSome: cells =>
+					h
+						.el('svg')
+						.attrs({'aria-hidden': 'true', class: 'ui-answer-squares', viewBox: '0 0 48 18'})
+						.children(
+							...Array.map(daySquares(cells), (cell, at) =>
+								h
+									.el('path')
+									.key(`${at}`)
+									.attrs({
+										d: `M${(at % 8) * 6} ${Math.floor(at / 8) * 6}h5v5h-5z`,
+										'data-tone': cell === FAILED ? 'error' : undefined,
+										opacity: cell === FAILED ? undefined : `${squareOpacity(cell)}`
+									})
+							)
+						)
+			}),
+			key: tile.id,
+			label: Wall.spoken(options.wall, tile),
+			lead: TileIcon(h, Tile.face(tile)),
+			line: pipe(
+				Wall.cells(options.wall, tile),
+				Option.filter(() => tile.health === 'fine' && !alone),
+				Option.match({onNone: () => endOf(tile), onSome: () => tile.figure}),
+				line => ({
+					text: Array.join([line, ...Option.toArray(Option.filter(tile.cause, () => alone))], ' · '),
+					tone: TONES[tile.health]
+				})
+			),
+			style: ink(tileColor(tile, options.app)),
+			title: tile.name
+		}))
 	})
 }
 

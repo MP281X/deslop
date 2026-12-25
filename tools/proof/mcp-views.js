@@ -1,4 +1,4 @@
-// Serves every app's MCP views from its built server on scratch data and captures each in T3's place, in a thread that has stopped: light and dark at a narrow and a wide host width, plus one still of a view that followed the host from dark and wide to light and narrow, and one of each result without a picture.
+// Serves every app's MCP views from its built server on scratch data and captures each in T3's place, in a thread that has stopped: light and dark on the phone, folded and open, and on the web, plus one still of a view that followed the host from dark and wide to light and narrow, and one of each result without a picture.
 // Usage, after `vp run build`: node tools/proof/mcp-views.js <out-dir> [app ...]
 import {randomBytes} from 'node:crypto'
 import {mkdirSync, writeFileSync} from 'node:fs'
@@ -7,9 +7,10 @@ import {join} from 'node:path'
 import {DatabaseSync} from 'node:sqlite'
 
 import {openBrowser} from './browser.js'
-import {openTools, startServer} from './servers.js'
+import {openTools, serve, startServer} from './servers.js'
 
-const WIDTHS = {narrow: 380, wide: 760}
+// The user's phone folded and open, and T3's web.
+const WIDTHS = {narrow: 390, open: 630, wide: 760}
 const THEMES = ['light', 'dark']
 // T3 Code's real host style variables (from ReadOnlyThreadTimeline W2 + ownerWindow default palettes).
 const HOST = {
@@ -92,9 +93,24 @@ function scopeTraces() {
 		span(failed, hex(8), failedRoot, 'airline.fetch', 2, 1200),
 		span(failed, hex(8), failedRoot, 'airline.retry', 2, 1100, {status: {code: 2, message: 'Upstream answered 502'}})
 	]
-	const resource = {attributes: [{key: 'service.name', value: {stringValue: 'trips'}}]}
-	const scope = {name: 'mcp-views'}
-	return {body: {resourceSpans: [{resource, scopeSpans: [{scope, spans}]}]}, failed}
+	// The other apps, each busy in its own way over the day.
+	const busy = ['deploy', 'gateway', 'opm', 'portfolio', 'purcit-in-ostarie', 'scope', 'stash'].map((app, at) => ({
+		app,
+		spans: Array.from({length: 24}, (_, hour) =>
+			Array.from({length: (hour * (at + 3) + at) % 9}, (_run, run) =>
+				span(hex(16), hex(8), '', 'GET /', hour * 60 + 5 + run, 40)
+			)
+		).flat()
+	}))
+	return {
+		body: {
+			resourceSpans: [{app: 'trips', spans}, ...busy].map(each => ({
+				resource: {attributes: [{key: 'service.name', value: {stringValue: each.app}}]},
+				scopeSpans: [{scope: {name: 'mcp-views'}, spans: each.spans}]
+			}))
+		},
+		failed
+	}
 }
 
 const uuid = n => `0193f0c2-7a3b-7c1d-8e2f-${String(n).padStart(12, '0')}`
@@ -215,8 +231,9 @@ const WITHOUT = {
 // The page T3 would embed the view in: it answers the bridge, refuses every call as it does once a thread has stopped, and draws the host's theme and width, in a frame of 320 px until the view says its height and never under 80 px, nor over 420 on the phone, as T3's. `bare=1` simulates a host that hands over no theme or style variables.
 const HOST_PAGE = `<!doctype html><html><head><meta charset="utf-8"><style>
 html{color-scheme:light;background:#fcfcfc}html[data-theme=dark]{color-scheme:dark;background:#0a0a0a}
-body{margin:0;padding:16px}iframe{display:block;border:0;height:320px}
-</style></head><body><iframe id="view" sandbox="allow-scripts"></iframe><script type="module">
+body{margin:0;padding:16px}iframe{display:block;border:0;width:100%;height:320px}
+#frame{overflow:hidden;box-sizing:border-box;border:1px solid #e4e4e7;border-radius:8px}html[data-theme=dark] #frame{border-color:#191919}
+</style></head><body><div id="frame"><iframe id="view" sandbox="allow-scripts"></iframe></div><script type="module">
 const query = new URLSearchParams(location.search)
 const frame = document.getElementById('view')
 const data = await fetch('/scenario?' + query).then(response => response.json())
@@ -229,7 +246,7 @@ const context = () => bare ? {} : ({
   styles: {variables: VARIABLES[host.theme]},
   displayMode: 'inline',
   availableDisplayModes: ['inline'],
-  containerDimensions: {width: host.width, maxHeight: 8000},
+  containerDimensions: {width: host.width - 2, maxHeight: 8000},
   platform: 'web',
   locale: 'en-US',
   timeZone: 'Europe/Rome',
@@ -239,7 +256,7 @@ const context = () => bare ? {} : ({
 let sent
 const draw = () => {
   document.documentElement.dataset.theme = host.theme
-  frame.style.width = host.width + 'px'
+  frame.parentElement.style.width = host.width + 'px'
 }
 const post = message => frame.contentWindow.postMessage({jsonrpc: '2.0', ...message}, '*')
 // T3 sends only what changed.
@@ -266,7 +283,7 @@ addEventListener('message', event => {
   }
   if (message.method === 'ui/notifications/size-changed') {
     window.heights.push(message.params.height)
-    frame.style.height = Math.min(host.width === ${WIDTHS.narrow} ? 420 : 2000, Math.max(80, message.params.height)) + 'px'
+    frame.style.height = Math.min(host.width === ${WIDTHS.wide} ? 2000 : 420, Math.max(80, message.params.height)) + 'px'
     return
   }
   if (message.id !== undefined) post({id: message.id, error: {code: -32000, message: "The app's thread is not running."}})
@@ -323,8 +340,8 @@ async function load(browser, base, view, theme, width, options = {}) {
 		mobile: false,
 		width: width + 32
 	})
-	// The narrow one is a phone, held in a hand.
-	await browser.page('Emulation.setTouchEmulationEnabled', {enabled: width === WIDTHS.narrow})
+	// The others are a phone, held in a hand.
+	await browser.page('Emulation.setTouchEmulationEnabled', {enabled: width !== WIDTHS.wide})
 	// The machine prefers the other scheme, so only the host's theme can make the view match it.
 	await browser.page('Emulation.setEmulatedMedia', {
 		features: [{name: 'prefers-color-scheme', value: options.bare ? theme : theme === 'dark' ? 'light' : 'dark'}]
@@ -333,19 +350,6 @@ async function load(browser, base, view, theme, width, options = {}) {
 		url: `${base}/host?view=${encodeURIComponent(viewName(view))}&theme=${theme}&width=${width}${options.bare ? '&bare=1' : ''}${options.without ? `&without=${options.without}` : ''}`
 	})
 	return settled(browser)
-}
-
-async function toggleOpen(browser, world) {
-	return evaluate(
-		browser,
-		`(() => {
-  const summary = document.querySelector('summary.ui-answer-line')
-  if (!summary) return false
-  summary.click()
-  return true
-})()`,
-		world
-	)
 }
 
 async function capture(browser, file, width, height) {
@@ -387,6 +391,11 @@ async function main() {
 			if (!answer.result?.isError) break
 			await sleep(500)
 		}
+		// It keeps how the day stood when it started.
+		const {home, stop} = servers.get('scope')
+		await stop()
+		const server = await serve(home, 'scope')
+		servers.set('scope', {...server, rpc: await openTools(server)})
 	}
 	// Each view's scratch rows land before any tool reads them, so a real tool's answer and its view agree.
 	for (const view of views.filter(each => each.scratch)) {
@@ -431,51 +440,30 @@ async function main() {
 		for (const theme of THEMES) {
 			for (const [size, width] of Object.entries(WIDTHS)) {
 				const state = await load(browser, base, view, theme, width)
-				const closedHeight = await hostHeight(browser)
 				const heights = await evaluate(browser, `JSON.stringify(window.heights)`)
 				const file = join(out, `${viewName(view)}-${size}-${theme}.png`)
-				await capture(browser, file, width, closedHeight)
+				await capture(browser, file, width, await hostHeight(browser))
 				report.push({
 					file,
 					fonts: [...new Set(state.fonts)],
 					height: state.height,
 					heights: JSON.parse(heights),
-					problem: state.problem || undefined
+					problem:
+						state.problem || (width !== WIDTHS.wide && state.height > 420 ? 'It scrolls inside the chat.' : undefined)
 				})
 				console.log(`${file} (${state.height}px)${state.problem ? `  PROBLEM: ${state.problem}` : ''}`)
-				// Also capture the expanded card once tapped, and verify closing restores the exact collapsed height.
-				if (await toggleOpen(browser, state.world)) {
-					const openHeight = await hostHeight(browser)
-					const openFile = join(out, `${viewName(view)}-${size}-${theme}-open.png`)
-					await capture(browser, openFile, width, openHeight)
-					console.log(`${openFile} (${openHeight}px)`)
-					await toggleOpen(browser, state.world)
-					const restoredHeight = await hostHeight(browser)
-					if (restoredHeight !== closedHeight) {
-						report.push({
-							file: openFile,
-							problem: `Height after closing (${restoredHeight}px) did not return to collapsed height (${closedHeight}px).`
-						})
-					}
-				}
 			}
 		}
 	}
 	// It shows the same as its `-narrow-light` still, or the view no longer follows T3.
 	const file = join(out, `${viewName(views[0])}-followed.png`)
-	const followedState = await load(browser, base, views[0], 'dark', WIDTHS.wide)
+	await load(browser, base, views[0], 'dark', WIDTHS.wide)
 	await evaluate(browser, `setHost({theme: 'light', width: ${WIDTHS.narrow}})`)
 	await capture(browser, file, WIDTHS.narrow, await hostHeight(browser))
 	console.log(file)
-	if (await toggleOpen(browser, followedState.world)) {
-		const openFile = join(out, `${viewName(views[0])}-followed-open.png`)
-		await capture(browser, openFile, WIDTHS.narrow, await hostHeight(browser))
-		console.log(openFile)
-	}
 	// A bare host that hands over no theme or style variables still draws sensibly.
 	const bareFile = join(out, `${viewName(views[0])}-bare-dark.png`)
-	const bareState = await load(browser, base, views[0], 'dark', WIDTHS.wide, {bare: true})
-	await toggleOpen(browser, bareState.world)
+	await load(browser, base, views[0], 'dark', WIDTHS.wide, {bare: true})
 	await capture(browser, bareFile, WIDTHS.wide, await hostHeight(browser))
 	console.log(bareFile)
 	for (const without of Object.keys(WITHOUT)) {

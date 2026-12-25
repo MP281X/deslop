@@ -2,7 +2,7 @@ import {Array, Effect, HashSet, Schema, Struct} from 'effect'
 
 import {Tool} from 'effect/ai'
 
-import {Tile} from '@deslop/components/wall'
+import {Tile, Wall} from '@deslop/components/wall'
 import {WallCard} from '@deslop/components/web/wall'
 import {renderMcp, viewed} from '@deslop/runtime/server/mcp-app'
 import {WallError} from '@deslop/runtime/shared/wall'
@@ -34,7 +34,7 @@ export const itemToolHandlers = itemTools.toLayer(
 				Effect.flatMap(items.wall, wall => {
 					const told = HashSet.fromIterable(Array.map(input.result.items, Struct.get('id')))
 					const tiles = Array.filter(wall.tiles, tile => HashSet.has(told, tile.id))
-					return renderMcp(h => WallCard(h, {app: 'template-app', count: tiles.length, noun: 'items', tiles}))
+					return renderMcp(h => WallCard(h, {app: 'template-app', noun: 'items', wall: Wall.make({tiles})}))
 				})
 		})
 	)
