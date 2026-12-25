@@ -14,6 +14,7 @@ import {clamp, smooth} from '#rig/space.ts'
 import type {Vector} from '#rig/space.ts'
 import {AHEAD, Deed, News, PLACES, TODAY, changed} from '#room/contract.ts'
 import type {Change, Join, Mark, Place, Run, Welcome, Word} from '#room/contract.ts'
+import type {Drive} from '#steering/drive.ts'
 
 // How many poses a second bodies take.
 export const TICKS = 12
@@ -32,7 +33,16 @@ export class World extends Game {
 	// Nobody touches the screen: the computer shows how it goes.
 	isDemo = true
 
+	// While nobody plays it swings so many metres to a side, to show that one can. And for how many seconds it has shown.
+	swing = 0
+	private shown = 0
+
 	private isDown = false
+	// The drive that has the thumb, the glass to the left and right of where it came down, how far it slid, and how much of that another drive already had.
+	private held = Option.none<Drive>()
+	private glass: readonly [left: number, right: number] = [190, 190]
+	private slid = 0
+	private had = 0
 	private think = 0
 	private readonly clay: Figures
 	private readonly friends: Friends
@@ -93,9 +103,14 @@ export class World extends Game {
 		for (const figure of this.figures) figure.retime(this.time - before)
 		for (const giant of this.sight) giant.retime(this.time - before)
 		if (seat !== this.mine) {
-			if (isBack) seat.rider.copy(this.mine.rider)
+			if (isBack) {
+				seat.rider.copy(this.mine.rider)
+				seat.drive.isThumb = this.mine.drive.isThumb
+			}
 			seat.rode = this.mine.rode
 			seat.idle = this.mine.idle
+			// Whoever sits there now has a thumb of their own.
+			this.mine.drive.lift(0)
 			this.mine.lose()
 			this.mine = seat
 		}
@@ -130,8 +145,8 @@ export class World extends Game {
 		this.mine.take(mark)
 		this.mine.idle = idle
 		this.mine.forget()
-		if (this.isDown) this.mine.drive.press()
-		else this.mine.drive.lift()
+		if (this.isDown) this.grab()
+		else this.mine.drive.lift(0)
 	}
 
 	// Where the server had the others so many seconds ago, in the order of their places.
@@ -162,23 +177,37 @@ export class World extends Game {
 		this.mine.forget()
 	}
 
-	// The thumb is here: from now on it is you who rides.
-	press() {
+	// The thumb is here, with so many pixels of glass to its left and right: from now on it is you who rides.
+	press(left = 190, right = 190) {
 		this.isDemo = false
+		this.swing = 0
+		this.shown = 0
 		this.mine.idle = 0
 		this.isDown = true
-		this.mine.drive.press()
+		this.glass = [left, right]
+		this.slid = 0
+		this.grab()
 		this.mine.wake()
 	}
 
-	// How far it slid from where it came down, right and down.
-	slide(right: number, down: number) {
-		if (this.isDown && !this.isDemo) this.mine.drive.slide(right, down)
+	// The thumb comes down where it is, or never left while the drive under it changed: another way to steer, another place, a new game.
+	private grab() {
+		this.had = this.slid
+		this.held = Option.some(this.mine.drive)
+		this.mine.drive.press(this.glass[0] + this.slid, this.glass[1] - this.slid)
 	}
 
-	lift() {
+	// How far it slid from where it came down, right and down, and when, in seconds.
+	slide(right: number, down: number, at: number) {
+		this.slid = right
+		if (this.isDown && !this.isDemo && Option.contains(this.held, this.mine.drive)) {
+			this.mine.drive.slide(right - this.had, down, at)
+		}
+	}
+
+	lift(at = 0) {
+		if (this.isDown && !this.isDemo) this.mine.drive.lift(at)
 		this.isDown = false
-		if (!this.isDemo) this.mine.drive.lift()
 	}
 
 	protected override lands(figure: Figure) {
@@ -212,10 +241,17 @@ export class World extends Game {
 		if (!this.isDemo) this.mine.idle = this.isDown ? 0 : this.mine.idle + dt
 		this.mine.rode = this.isDemo ? 0 : this.mine.rode + dt
 		if (this.isDemo) {
-			this.mine.drive.steer({aim: clamp(away / 9, -1, 1), hold: this.holds(this.mine)})
+			const giant = this.giants.next(this.mine.rider.s + 6)
+			// The first thing it shows, and then wherever no giant is near.
+			const isOpen = this.mine.drive.isFree && (this.shown < 0.6 || giant.s - this.mine.rider.s > 170)
+			this.swing += ((isOpen ? Math.sin(this.shown * 1.6) * 11 : 0) - this.swing) * clamp(dt * 6, 0, 1)
+			this.shown += dt
+			this.mine.drive.steer({aim: clamp((away + this.swing) / 9, -1, 1), hold: this.holds(this.mine)})
 		} else if (!this.isDown) {
 			this.mine.drive.rest(away)
 			this.isDemo = this.mine.idle > 14
+		} else if (!Option.contains(this.held, this.mine.drive)) {
+			this.grab()
 		}
 	}
 

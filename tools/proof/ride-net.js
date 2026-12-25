@@ -250,6 +250,7 @@ const CLAY = {shape: () => Option.none()}
 class Person {
 	#aim = 0
 	#hold = false
+	#isDown = false
 	#last = false
 	#queue = []
 	#roll
@@ -288,13 +289,15 @@ class Person {
 			this.#want = Math.max(-1, Math.min(1, (to - rider.x) / 5))
 		}
 		if (!isDown) {
-			if (rider.hold || world.isDemo) world.lift()
+			if (this.#isDown) world.lift(now / 1000)
+			this.#isDown = false
 			this.#aim = 0
 			return
 		}
-		if (!rider.hold || world.isDemo) world.press()
+		if (!this.#isDown || world.isDemo) world.press()
+		this.#isDown = true
 		this.#aim += Math.max(-0.2, Math.min(0.2, this.#want - this.#aim))
-		world.slide(this.#aim * 64, 0)
+		world.slide(this.#aim * 64, 0, now / 1000)
 	}
 }
 
@@ -808,23 +811,28 @@ const CHECKS = {
 			`${friend.heardThrows.length} heard, ${round(phone.rider.y, 0)} m up, ${round(off)} m off`
 		]
 	},
-	'a giant hops for all, and one breaks it': game => {
-		const [{told}, low] = game.phones
+	'a giant hops for all, and one breaks it': first => {
 		const ups = []
-		// Whoever rides below makes it hop.
-		low.rest()
-		game.ride(50, () => {
-			for (const {rider, room} of game.phones) {
-				const {giants} = room.world
-				const giant = giants.next(rider.s - 5)
-				if (giant.up > 0.9 && !giants.isBroken(giant))
-					ups.push(...game.phones.map(other => (other.room.world.giants.get(giant.n).up > 0.3 ? 1 : 0)))
-			}
-		})
+		const broken = []
+		// Some rides see no hop at all: more of them, until it hopped for a few seconds.
+		for (let seed = 15, game = first; ups.length < 1000 && seed < 30; seed += 1, game = new Game(seed, four())) {
+			const [{told}, low] = game.phones
+			// Whoever rides below makes it hop.
+			low.rest()
+			game.ride(50, () => {
+				for (const {rider, room} of game.phones) {
+					const {giants} = room.world
+					const giant = giants.next(rider.s - 5)
+					if (giant.up > 0.9 && !giants.isBroken(giant))
+						ups.push(...game.phones.map(other => (other.room.world.giants.get(giant.n).up > 0.3 ? 1 : 0)))
+				}
+			})
+			broken.push(told)
+		}
 		const all = ups.reduce((sum, up) => sum + up, 0) / ups.length
 		return [
-			all > 0.9 && new Set(told).size === told.length && told.length > 3,
-			`up on ${round(all * 100, 0)} % of the phones, ${told.length} broken`
+			all > 0.9 && broken.every(told => new Set(told).size === told.length && told.length > 3),
+			`up on ${round(all * 100, 0)} % of the phones, ${broken.flat().length} broken in ${broken.length} rides`
 		]
 	},
 	'thrown at a giant too tall for one': game => {
