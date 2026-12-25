@@ -253,12 +253,12 @@ function navigation(node: HTMLElement, slot: Element, moves: StripMoves, options
 				Queue.offerUnsafe(out, {from: current.getAttribute('data-turn') ?? '', page})
 			}
 		}
-		// ← turns to the next page and → back, as the pages read; Space turns to the next and Shift+Space back, as a book reader's does.
+		// ← turns to the next page and → back, as the pages read; Space and Page Down turn to the next, Shift+Space and Page Up back, as a book reader's do.
 		function keydown(event: KeyboardEvent) {
 			if (event.altKey || event.metaKey || event.ctrlKey) return
-			if (event.key === ' ') {
+			if (Array.contains([' ', 'PageDown', 'PageUp'], event.key)) {
 				event.preventDefault()
-				turn(event.shiftKey ? -1 : 1)
+				turn(event.key === 'PageUp' || (event.key === ' ' && event.shiftKey) ? -1 : 1)
 				return
 			}
 			if (event.shiftKey || (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight')) return
