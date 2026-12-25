@@ -4,7 +4,7 @@ import {Array, DateTime, Filter, Function, Option, Order, String, Struct, pipe, 
 import {AppList, EndedRun, ExposureName, HttpsExposure, Job, JobName, ManagedApp} from './contract.ts'
 import type {InventoryItem, InventoryQuery, Snapshot} from './contract.ts'
 import type {HeldPort} from './listeners.ts'
-import {healthRank, itemOwner, rowOrder, workloadName, workloads} from './shared.ts'
+import {deslopApp, healthRank, rowOrder, wordsOf, workloadName, workloads} from './shared.ts'
 
 import type {DeployError} from '#machine/contract.ts'
 import type {AppStarts} from '#metrics/contract.ts'
@@ -38,19 +38,17 @@ export function inventoryPage(
 	const held = Result.getOrElse(read.ports, Array.empty<HeldPort>)
 	const starts = Result.getOrElse(read.starts, Array.empty<AppStarts[number]>)
 	const query = String.toLowerCase(Option.getOrElse(input.app, Function.constant('')))
-	function named(...names: readonly string[]) {
-		return Array.some(names, name => String.includes(String.toLowerCase(name), query))
+	function named(item: InventoryItem) {
+		return Array.some(wordsOf(item), String.includes(query))
 	}
 	const onlyFailing = Option.contains(input.failing, true)
-	const rows = workloads(snapshot.items)
+	const [scheduled, running] = pipe(
+		workloads(snapshot.items),
+		Array.filter(row => named(row.item) && (!onlyFailing || row.item.health !== 'quiet')),
+		Array.partition(Filter.fromPredicate(row => Option.contains(row.item.scheduled, true)))
+	)
 	const apps = pipe(
-		Array.filter(
-			rows,
-			row =>
-				!Option.contains(row.item.scheduled, true) &&
-				named(workloadName(row.item), row.item.name) &&
-				(!onlyFailing || row.item.health !== 'quiet')
-		),
+		running,
 		Array.sort(rowOrder),
 		Array.map(row => {
 			const reachable = pipe(
@@ -68,7 +66,7 @@ export function inventoryPage(
 				...failureOf(row.item),
 				ended: pipe(
 					starts,
-					Array.findFirst(found => found.id === itemOwner(row.item)),
+					Array.findFirst(found => Option.contains(deslopApp(row.item), found.app)),
 					Option.filter(found => Array.isReadonlyArrayNonEmpty(found.stops)),
 					Option.map(found =>
 						pipe(
@@ -87,13 +85,7 @@ export function inventoryPage(
 		})
 	)
 	const jobs = pipe(
-		Array.filter(
-			rows,
-			row =>
-				Option.contains(row.item.scheduled, true) &&
-				named(workloadName(row.item)) &&
-				(!onlyFailing || row.item.health !== 'quiet')
-		),
+		scheduled,
 		Array.sort(jobOrder),
 		Array.map(row =>
 			Job.make({
@@ -109,7 +101,7 @@ export function inventoryPage(
 	const exposures = pipe(
 		snapshot.items,
 		Array.flatMap(item => {
-			if (item.kind !== 'exposure' || !named(item.name) || (onlyFailing && item.health === 'quiet')) return []
+			if (item.kind !== 'exposure' || !named(item) || (onlyFailing && item.health === 'quiet')) return []
 			return Option.toArray(
 				Option.map(item.url, url =>
 					HttpsExposure.make({

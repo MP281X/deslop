@@ -3,7 +3,7 @@ import {Array, DateTime, Duration, Function, HashMap, Option, String, Struct, Tu
 import {STATUS} from '@deslop/components/format'
 
 import type {InventoryItem, ItemId} from '#inventory/contract.ts'
-import {CADDY_UNIT, STOPPED_CLEAN, deslopApp, itemOwner} from '#inventory/shared.ts'
+import {CADDY_UNIT, STOPPED_CLEAN, deslopApp} from '#inventory/shared.ts'
 import type {AppStarts} from '#metrics/contract.ts'
 import {crashLoop} from '#push/policy.ts'
 
@@ -47,7 +47,7 @@ function troubleOf(
 	item: InventoryItem,
 	read: {readonly now: DateTime.Utc; readonly since: Since; readonly starts: AppStarts}
 ) {
-	const run = Array.findFirst(read.starts, app => app.id === itemOwner(item))
+	const run = Array.findFirst(read.starts, app => Option.contains(deslopApp(item), app.app))
 	const stops = Array.flatMap(Option.toArray(run), Struct.get('stops'))
 	const last = Array.head(stops)
 	// Updates in a row restart an app too, and nothing went wrong in them, nor in one crash among them.

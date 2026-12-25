@@ -24,7 +24,7 @@ import {TestClock} from 'effect/testing'
 import {PASTE, TileActionId} from '@deslop/components/wall'
 import {Origins, originsOn} from '@deslop/runtime/server/origins'
 import {layerMemoryStore} from '@deslop/runtime/server/store'
-import {UserId} from '@deslop/runtime/shared/auth'
+import {IDLE_DAYS, UserId} from '@deslop/runtime/shared/auth'
 import {WallError} from '@deslop/runtime/shared/wall'
 
 import {GatewayWall} from './server.ts'
@@ -32,7 +32,6 @@ import {GatewayWall} from './server.ts'
 import {AiMetering} from '#ai-metering/server.ts'
 import {keyTile} from '#ai-proxy/contract.ts'
 import {AiProxy} from '#ai-proxy/server.ts'
-import {IDLE_DAYS} from '#sessions/contract.ts'
 import {Sessions} from '#sessions/server.ts'
 import {Tailnet} from '#tailnet/server.ts'
 
@@ -124,7 +123,7 @@ it.layer(
 		Effect.fnUntraced(function* () {
 			const wall = yield* GatewayWall
 			const sessions = yield* Sessions
-			const browser = {address: Option.none(), browser: 'Safari', name: 'owner-login'}
+			const browser = {address: Option.none(), browser: 'Safari', name: 'owner-login', unclaimed: false}
 			const browsers = yield* Queue.unbounded<number>()
 			// Opened a minute before the only browser runs out.
 			yield* TestClock.setTime(Duration.toMillis(Duration.minutes(1)) - Duration.toMillis(Duration.days(IDLE_DAYS)))

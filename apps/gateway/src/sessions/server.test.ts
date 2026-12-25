@@ -47,7 +47,7 @@ function order(rows: Effect.Success<typeof list>) {
 
 // A browser of the owner's, by the name it goes by.
 function browser(name: string) {
-	return {address: Option.none(), browser: name, name: 'owner-login'}
+	return {address: Option.none(), browser: name, name: 'owner-login', unclaimed: false}
 }
 
 const layer = Sessions.layer.pipe(
@@ -107,6 +107,24 @@ it.layer(layer)(test =>
 			yield* TestClock.setTime(daysAgo(29))
 			assert.isTrue(Option.isNone(yield* sessions.current(expired, 'verify')))
 			assert.isTrue(Option.isSome(yield* sessions.current(live, 'verify')))
+		})
+	)
+)
+
+it.layer(layer)(test =>
+	test.effect(
+		'a session handed over in an address opens nothing after a minute, unless its app used it',
+		Effect.fnUntraced(function* () {
+			const sessions = yield* Sessions
+			yield* TestClock.setTime(daysAgo(29))
+			const used = yield* sessions.create({...browser('Stash'), unclaimed: true})
+			const left = yield* sessions.create({...browser('Safari'), unclaimed: true})
+			yield* TestClock.adjust('59 seconds')
+			assert.isTrue(Option.isSome(yield* sessions.current(used, 'verify')))
+			yield* TestClock.adjust('1 second')
+			assert.isTrue(Option.isNone(yield* sessions.current(left, 'use')))
+			yield* TestClock.setTime(0)
+			assert.isTrue(Option.isSome(yield* sessions.current(used, 'verify')))
 		})
 	)
 )

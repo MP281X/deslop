@@ -18,12 +18,9 @@ runApp({
 			handlers: RideRpcs.toLayer(
 				Effect.map(Rooms, rooms =>
 					RideRpcs.of({
-						'room.choose': (payload, options) => rooms.choose(payload.change, payload.count, options.client.id),
 						'room.feel': payload => rooms.feel(payload.feeling),
-						'room.join': (_, options) => rooms.join(options.client.id),
-						'room.move': (payload, options) => rooms.move(payload.marks, options.client.id),
-						'room.say': (payload, options) => rooms.say(payload.word, options.client.id),
-						'room.shatter': (payload, options) => rooms.shatter(payload.giant, options.client.id)
+						'room.join': (payload, options) => rooms.join(payload, options.client.id),
+						'room.move': (payload, options) => rooms.move(payload, options.client.id)
 					})
 				)
 			)

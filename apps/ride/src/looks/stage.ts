@@ -386,8 +386,22 @@ export class Stage {
 				60
 			)
 		}
-		const on = HashSet.fromIterable(world.land.shapes)
-		this.frame[52] = Array.reduce(LAND, 0, (mask, shape, n) => (HashSet.has(on, shape) ? mask + 2 ** n : mask))
+		this.frame.set([0, 0, 0, 0, 0, 1e6, 1e6, 1e6], 52)
+		pipe(
+			world.land.stretches,
+			// What the next one has replaced behind the camera makes room.
+			Array.dropWhile(
+				(_, n) => (world.land.stretches[Number.increment(n)]?.from ?? Infinity) < world.mine.rider.s - 140
+			),
+			Array.take(4),
+			Array.forEach((stretch, n) => {
+				const on = HashSet.fromIterable(stretch.shapes)
+				this.frame[52 + n] = Array.reduce(LAND, 0, (mask, shape, bit) =>
+					HashSet.has(on, shape) ? mask + 2 ** bit : mask
+				)
+				this.frame[56 + n] = stretch.from - camera.origin
+			})
+		)
 		this.gl.bindBuffer(this.gl.UNIFORM_BUFFER, this.shared)
 		this.gl.bufferSubData(this.gl.UNIFORM_BUFFER, 0, this.frame)
 		this.gl.viewport(0, 0, camera.width, camera.height)
