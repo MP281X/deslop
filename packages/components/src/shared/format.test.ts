@@ -96,7 +96,7 @@ it('writes ages and spans in the units a duration reads in', () => {
 
 it('writes a short month in three letters on every engine, as the iPhone does', () => {
 	const september = DateTime.makeZonedUnsafe(DateTime.makeUnsafe('2026-09-25T12:00:00Z'), {timeZone: 'Europe/Rome'})
-	assert.deepStrictEqual([inZone(september, 'day'), inZone(september, 'month')], ['25 Sep', 'Sep 2026'])
+	assert.deepStrictEqual([inZone(september, 'day'), inZone(september, 'dayWithYear')], ['25 Sep', '25 Sep 2026'])
 })
 
 it('words an empty list one way for every kind of empty', () => {

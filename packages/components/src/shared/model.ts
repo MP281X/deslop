@@ -125,18 +125,6 @@ export function accountLabel(name: string) {
 	return `@${name}`
 }
 
-// Each edit of the bottom search as the screen's message, made from the text the field holds.
-export function searchEdit<M>(message: (text: string) => NoInfer<M>) {
-	return (el: View.ContainerBuilder<M>, event: string) =>
-		el.on(event, payload =>
-			pipe(
-				Schema.decodeUnknownOption(Schema.Struct({value: Schema.String}))(payload),
-				Option.map(edit => message(edit.value)),
-				Option.getOrUndefined
-			)
-		)
-}
-
 // A native list's selection as the screen's message: a tap on a row sends what `open` makes of its id, and Back, or a second tap that leaves none, sends `back`.
 export function chooseRow<M>(choice: {readonly back?: M; readonly open: (id: string) => Option.Option<M>}) {
 	return (el: View.ContainerBuilder<M>, event: string) =>

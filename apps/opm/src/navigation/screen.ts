@@ -4,7 +4,7 @@ import {Atom, AtomRegistry} from 'effect/reactivity'
 import {Router, Subscription, UiSchema} from 'effect/ui'
 import type {Mount, View, Component} from 'effect/ui'
 
-import {chooseRow, lostPicture, searchEdit} from '@deslop/components/model'
+import {chooseRow, lostPicture} from '@deslop/components/model'
 import {PaneRead} from '@deslop/components/panes'
 import {paneNotice, paneRead} from '@deslop/runtime/client/pane'
 import {AccountRead, observeRead} from '@deslop/runtime/client/shell'
@@ -210,7 +210,12 @@ export function chapterParts(p: Parts, model: Model) {
 		// What a list row answers to: its cover failing, and a press that opens it.
 		row: rowPartsOf(p, model.library),
 		// Each edit of the search.
-		searchInput: p.part(searchEdit(query => Message.Searched({query}))),
+		searchInput: p.part((el, event: string) =>
+			el.on(
+				event,
+				heard(Schema.Struct({value: Schema.String}), edit => Message.Searched({query: edit.value}))
+			)
+		),
 		selection: {back: p.part((el, event: string) => el.on(event, Message.Back()))},
 		shape: p.part((el, event: string, index: number, src: string, renderer: number, uri: string) =>
 			event === 'error'
