@@ -14,7 +14,7 @@ PR edits never trigger Verify. After changing base branch, push a commit or reop
 ## A new app
 
 1. iPhone apps only: before first upload, group ID registrations, capability changes, app/group creation and access grants for [approval](../agents/preferences.md#commands). Use T3 browser. Match app/extension IDs to entitlements. At [App Store Connect](https://appstoreconnect.apple.com/apps), **+**, **New App**: iOS, free name, English (U.S.), bundle `xyz.mp281x.<name>`, SKU `<name>`, full access. In TestFlight tab, add an internal group with access to all builds and existing testers.
-2. First npm publish (packed like Release):
+2. First npm publish (packed like Release). If the app has `"private": true` in `apps/<name>/package.json`, remove it first or npm refuses the tarball.
 
 ```bash
 PACK=$(node tools/build/src/release.ts pack <name>)

@@ -1,0 +1,100 @@
+// The computer's thumb, and what it takes to look ahead: a rider in its head that tries things out.
+import {Number} from 'effect'
+
+import {Rider} from './rider.ts'
+
+import type {Giant} from '#giants/giant.ts'
+import type {Ground} from '#land/ground.ts'
+import type {Drive, Steering} from '#steering/drive.ts'
+
+const STEP = 1 / 30
+
+export class Pilot {
+	// The rider in its head, left where the last try ended.
+	public readonly ghost = new Rider(0, 0, 0)
+	private near = 99
+	private drive: Drive
+	private readonly land: Ground
+
+	public constructor(steering: Steering, land: Ground) {
+		this.land = land
+		this.drive = steering.drive(this.ghost, land)
+	}
+
+	public steer(steering: Steering) {
+		this.drive = steering.drive(this.ghost, this.land)
+	}
+
+	private imagine(rider: Rider) {
+		this.ghost.copy(rider)
+		return this.ghost
+	}
+
+	// The rider in its head rides on until it lands, or the time is up; says how many steps that took. The giants in sight pull at it.
+	private fall(most: number, giants: readonly Giant[] = []) {
+		const flight = {steps: 0}
+		this.near = 99
+		while (this.ghost.air && flight.steps < most) {
+			this.drive.step(STEP)
+			flight.steps += 1
+			for (const giant of giants) {
+				giant.draw(this.ghost, STEP)
+				this.near = Number.min(this.near, giant.away(this.ghost))
+			}
+		}
+		return flight.steps
+	}
+
+	// How steep it is where it came down.
+	private ends() {
+		return this.ghost.air ? 0 : this.land.slope(this.ghost.x, this.ghost.s)
+	}
+
+	// Whether to hold: it tries both and takes the one that comes down on a falling slope, or meets the heart.
+	public holds(rider: Rider, next: Giant) {
+		if (!rider.air) return this.land.slope(rider.x, rider.s + rider.vs * 0.05) < -0.04
+		const giants = next.s - rider.s < 95 && rider.sure ? [next] : []
+		this.imagine(rider).hold = true
+		this.fall(90, giants)
+		const heldNear = this.near
+		const held = this.ends()
+		this.imagine(rider).hold = false
+		this.fall(90, giants)
+		const free = this.ends()
+		if (Number.min(heldNear, this.near) < 14) return this.near > 6 && heldNear < this.near
+		return held < -0.2 && (free > -0.15 || held < -0.35)
+	}
+
+	// Up from a friend's shoulders, and always so that you come down on a falling slope.
+	public launch(rider: Rider) {
+		const best = {slope: 9, up: 30}
+		rider.nudge(Number.max(rider.vs, 45) + 7 - rider.vs, 0, 0)
+		for (const up of [30, 34, 26, 38, 22]) {
+			rider.launch(up)
+			this.imagine(rider).hold = false
+			this.fall(90)
+			const slope = this.ends()
+			if (slope < best.slope - 0.02) {
+				best.slope = slope
+				best.up = up
+			}
+			if (slope < -0.3) break
+		}
+		rider.launch(best.up)
+	}
+
+	// Seconds until this rider lands; the ghost shows where.
+	public landing(rider: Rider) {
+		this.imagine(rider)
+		return this.fall(60) * STEP
+	}
+
+	// Where you would come down if you pressed now.
+	public below(rider: Rider) {
+		const ghost = this.imagine(rider)
+		ghost.hold = true
+		ghost.thrown = 9
+		this.fall(40)
+		return ghost
+	}
+}

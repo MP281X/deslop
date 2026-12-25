@@ -1,0 +1,5 @@
+import type {Look} from './look.ts'
+import {painted} from './painted.ts'
+
+// One at a time, the first is today's.
+export const LOOKS: readonly [Look, ...Look[]] = [painted]

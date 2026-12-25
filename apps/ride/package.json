@@ -1,0 +1,24 @@
+{
+	"name": "@deslop/ride",
+	"version": "0.1.0",
+	"private": true,
+	"type": "module",
+	"sideEffects": false,
+	"imports": {
+		"#*": "./src/*"
+	},
+	"scripts": {
+		"build": "deslop-server",
+		"preview": "deslop-server && NODE_ENV=development node --env-file-if-exists=.env ./dist/server.js"
+	},
+	"devDependencies": {
+		"@deslop/build": "workspace:*",
+		"@deslop/components": "workspace:*",
+		"@deslop/runtime": "workspace:*",
+		"effect": "latest"
+	},
+	"config": {
+		"port": 5111,
+		"title": "Ride"
+	}
+}

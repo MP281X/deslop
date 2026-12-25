@@ -5,7 +5,11 @@ export const APP_CATALOG = 'packages/components/src/shared/apps.gen.ts'
 export const Port = Schema.Int.check(Schema.isBetween({maximum: 65_535, minimum: 1024}))
 
 export const AppManifest = Schema.fromJsonString(
-	Schema.Struct({config: Schema.Struct({port: Port, title: Schema.String}), name: Schema.String})
+	Schema.Struct({
+		config: Schema.Struct({port: Port, title: Schema.String}),
+		name: Schema.String,
+		private: Schema.Boolean.pipe(Schema.withDecodingDefaultKey(Effect.succeed(false)))
+	})
 )
 
 // An app folder without a manifest holds nothing but leftovers; a manifest that does not decode, or names another app, fails.
@@ -29,7 +33,7 @@ const appManifest = Effect.fnUntraced(function* (apps: string, app: string) {
 		return yield* Effect.fail(`${file}: name it @deslop/${app}, after its folder.`)
 	}
 	const iphone = yield* fs.exists(path.join(apps, app, 'src/iphone'))
-	return Option.some({app, iphone, port: manifest.config.port, title: manifest.config.title})
+	return Option.some({app, iphone, port: manifest.config.port, private: manifest.private, title: manifest.config.title})
 })
 
 // Every top-level apps/*/package.json, in name order.
@@ -55,7 +59,7 @@ function tuple(names: readonly string[]) {
 
 // The catalog's text, from the app manifests.
 export const appCatalog = Effect.fn('AppCatalog.appCatalog')(function* (root: string) {
-	const entries = yield* appManifests(root)
+	const entries = Array.filter(yield* appManifests(root), entry => !entry.private)
 	return `// Written from apps/*/package.json by tools/create/src/app-catalog.ts; \`vp create app\` and \`deslop-lint manifests --fix\` rewrite it.
 
 // Every app: each has a server.
