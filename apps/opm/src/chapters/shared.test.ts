@@ -103,6 +103,13 @@ it('shows and opens the last page when a revision removes the saved page', () =>
 	assert.include(singleRow.spoken, 'Page 1 of 1')
 })
 
+it('opens a read chapter on its first page, wherever it was left since', () => {
+	const chapter = item(240, 20)
+	const reading = Position.make({done: true, page: 7})
+	const places = placesOf([ProgressPoint.make({key: keyOf(chapter), readAt: DateTime.makeUnsafe(1), reading})])
+	assert.strictEqual(savedPage(chapter, places), 0)
+})
+
 it('pairs only portrait interior pages within each chapter and finds the same page when it folds', () => {
 	const first = item(240, 6)
 	const second = item(241, 3)
