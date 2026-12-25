@@ -14,6 +14,7 @@ const SEGMENTS = 18
 // The numbers a corner has: place, side, how far along the cloth and across it.
 const SIZE = 8
 const TAILS = [0, 1]
+const AXES = [0, 1, 2]
 const NODES = Array.range(0, SEGMENTS)
 // Two for each rider, then a ribbon for each.
 const STRIPS = Array.range(0, 11)
@@ -158,15 +159,16 @@ void main() {
 
 	// Two corners: one piece of cloth across, reaching `side` to both sides of its point.
 	private put(strip: number, node: number, along: Vector, side: Vector, long: number) {
-		const [x, y, z] = this.point(node)
-		const [nx, ny, nz] = normal(cross(along, side))
-		const at = (strip * NODES.length + node) * 2 * SIZE
+		const point = this.point(node)
+		const face = normal(cross(along, side))
 		for (const edge of TAILS) {
-			const w = edge === 1 ? 1 : -1
-			this.cloth.set(
-				[x + side[0] * w, y + side[1] * w, z + side[2] * w, nx, ny, nz, (node / SEGMENTS) * long, edge],
-				at + edge * SIZE
-			)
+			const at = ((strip * NODES.length + node) * 2 + edge) * SIZE
+			for (const n of AXES) {
+				this.cloth[at + n] = (point[n] ?? 0) + (side[n] ?? 0) * (edge === 1 ? 1 : -1)
+				this.cloth[at + 3 + n] = face[n] ?? 0
+			}
+			this.cloth[at + 6] = (node / SEGMENTS) * long
+			this.cloth[at + 7] = edge
 		}
 	}
 
