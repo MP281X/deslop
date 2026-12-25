@@ -129,7 +129,7 @@ function squareRow<M>(h: Html.H<M>, tile: Tile, cells: string) {
 		h.span
 			.class('ui-row-name')
 			.children(
-				tile.name,
+				h.span.children(tile.name),
 				h.span.attr('data-tone', TONES[tile.health]).children(tile.health === 'fine' ? tile.figure : standing(tile))
 			),
 		h.span.class('ui-squares-week').children(

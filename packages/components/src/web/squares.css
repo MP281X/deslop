@@ -4,15 +4,22 @@
 	grid-auto-rows: minmax(max-content, 1fr);
 	align-content: stretch;
 	column-gap: 12px;
-	padding-block: 8px;
+	padding-block: 4px;
 	container-type: inline-size;
 
 	> .ui-row {
-		padding-block: 8px;
+		align-content: center;
+		row-gap: 4px;
+		padding-block: 6px;
 		border: 0;
+
+		/* What is broken leads, on its own ground, so it stands apart from what failed days ago. */
+		&:not([aria-current='true']):has(> .ui-row-name > [data-tone='error']) {
+			background: color-mix(in srgb, var(--error) 14%, transparent);
+		}
 	}
 	/* What it ends with stands under the name. */
-	.ui-row-name > span {
+	.ui-row-name > span + span {
 		font-variant-numeric: tabular-nums;
 
 		&[data-tone='error'] {
@@ -56,17 +63,27 @@
 }
 /* Beside an opened one, and on a phone, the squares stand under the name. */
 @container (width < 640px) {
-	.ui-split-list > .ui-row > .ui-row-name {
+	.ui-split-list > .ui-row > :is(.ui-row-name, .ui-squares-week) {
 		grid-column: name / -1;
 	}
-	.ui-split-list > .ui-row > .ui-squares-week {
-		grid-column: name / -1;
+	/* Its number at the end of its name's line, or under it where that has no room. */
+	.ui-split-list > .ui-row > .ui-row-name {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: baseline;
+		justify-content: space-between;
+		column-gap: 8px;
 	}
 	.ui-split-list > .ui-row > .ui-mark {
 		grid-row: 1 / 3;
 	}
 }
 @container (width < 440px) {
+	/* All of them on a folded phone, without a scroll. */
+	.ui-split-list > .ui-row:has(> .ui-squares-week) {
+		row-gap: 2px;
+		padding-block: 3px;
+	}
 	.ui-squares-week {
 		--hours: 24;
 	}
