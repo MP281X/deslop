@@ -26,32 +26,30 @@ import {
 	ChapterNumberFromString,
 	Series,
 	ChapterEntry,
-	ChapterKey,
-	isNewRelease,
-	lastFinished,
-	lastRead,
 	keyOf,
-	Position,
 	ChapterIdentity,
 	SERIES_NAMES,
 	chapterTitle
 } from '#chapters/contract.ts'
-import type {ChapterNumber, ProgressPoint} from '#chapters/contract.ts'
+import type {ChapterKey, ChapterNumber, ProgressPoint} from '#chapters/contract.ts'
 import {CHAPTER_STATES, pageLine} from '#chapters/shared.ts'
 import type {Places} from '#chapters/shared.ts'
 
+// Each series' chapters, newest first.
 export class Library extends Schema.Class<Library, {readonly brand: unique symbol}>('opm/Library')({
-	adjacent: Schema.HashMap(ChapterKey, ChapterEntry),
-	entries: Schema.HashMap(ChapterKey, ChapterEntry),
 	manga: Schema.Array(ChapterEntry),
 	webcomic: Schema.Array(ChapterEntry)
 }) {}
 
-export function coverOf(model: {library: Library}, id: ChapterKey) {
-	return pipe(model.library.entries, HashMap.get(id), Option.flatMap(Struct.get('cover')))
-}
+export const emptyLibrary = Library.make({manga: [], webcomic: []})
 
-export const emptyLibrary = Library.make({adjacent: HashMap.empty(), entries: HashMap.empty(), manga: [], webcomic: []})
+export function coverOf(library: Library, id: ChapterKey) {
+	return pipe(
+		library[id.series],
+		Array.findFirst(chapter => chapter.number === id.number),
+		Option.flatMap(Struct.get('cover'))
+	)
+}
 
 // What the chapters' pane says, as the web says it.
 export const NO_CHAPTERS = noneYetOf('chapters')
@@ -75,20 +73,10 @@ export const FILTERS = [
 	{id: 'webcomic', label: SERIES_NAMES.webcomic}
 ] as const satisfies readonly {id: SectionId; label: string}[]
 
-function neighbours(items: readonly ChapterEntry[]) {
-	return pipe(items, Array.drop(1), Array.zip(items))
-}
-
 export function indexLibrary(entries: readonly ChapterEntry[]) {
-	const manga = Array.filter(entries, chapter => chapter.series === 'manga')
-	const webcomic = Array.filter(entries, chapter => chapter.series === 'webcomic')
 	return Library.make({
-		adjacent: HashMap.fromIterable(
-			Array.map([...neighbours(manga), ...neighbours(webcomic)], pair => Tuple.make(keyOf(pair[0]), pair[1]))
-		),
-		entries: HashMap.fromIterable(Array.map(entries, chapter => Tuple.make(keyOf(chapter), chapter))),
-		manga,
-		webcomic
+		manga: Array.filter(entries, chapter => chapter.series === 'manga'),
+		webcomic: Array.filter(entries, chapter => chapter.series === 'webcomic')
 	})
 }
 
@@ -102,16 +90,17 @@ function stateOf(options: {readonly done: boolean; readonly fresh: boolean; read
 function rowOf(
 	entry: ChapterEntry,
 	now: DateTime.Utc,
-	reading: Option.Option<Position>,
-	options: {readonly fresh: boolean; readonly readAt: Option.Option<DateTime.Utc>}
+	point: Option.Option<ProgressPoint>,
+	options: {readonly fresh: boolean}
 ) {
+	const reading = Option.map(point, Struct.get('reading'))
 	const done = Option.exists(reading, Struct.get('done'))
 	const progress = pipe(
 		reading,
 		Option.filter(position => entry.pageCount !== 0 && !position.done),
 		Option.map(position => {
 			const page = Number.min(Number.increment(position.page), entry.pageCount)
-			return {line: pageLine(page, entry.pageCount), page}
+			return {line: pageLine(page, entry.pageCount), ratio: page / entry.pageCount}
 		}),
 		Option.getOrUndefined
 	)
@@ -123,52 +112,29 @@ function rowOf(
 	// The state word leads the line, as "Page 7 of 15" while part read; then the chapter's own name, its series and the day it came out.
 	const word = progress?.line ?? CHAPTER_STATES[state]
 	const facts = Array.filter([named ? name : '', SERIES_NAMES[entry.series], date], String.isNonEmpty)
-	const progressRatio =
-		Predicate.isNotUndefined(progress) && entry.pageCount > 0
-			? Number.clamp(progress.page / entry.pageCount, {maximum: 1, minimum: 0})
-			: undefined
 	return {
 		// On its cover, which may show neither: its number, after a scroll for the webcomic.
 		badge: {label: `${entry.number}`, symbol: entry.series === 'webcomic' ? ('scroll' as const) : undefined},
 		cover: Option.getOrUndefined(entry.cover),
-		data: {id: ChapterIdentity.format(entry), number: entry.number, title},
 		// Unread and after the last chapter finished in its series.
 		fresh: options.fresh,
+		id: ChapterIdentity.format(entry),
 		identity: keyOf(entry),
-		muted: done,
 		// The chapter's own name, or its number alone where the source gives none.
 		name: named ? name : title,
 		// When it came out, which orders the two series in one list.
 		posted: entry.postedAt,
-		progressRatio,
+		progressRatio: progress?.ratio,
 		// When it was last read, which chooses the chapter to pick up.
-		readAt: options.readAt,
-		series: entry.series,
+		readAt: Option.map(point, Struct.get('readAt')),
 		// What VoiceOver and the web's link say for the row: the chapter once, then its line.
 		spoken: Array.join([title, word, ...facts], ', '),
-		state
+		state,
+		title
 	}
 }
 
 export type ChapterRow = ReturnType<typeof rowOf>
-
-// The chapters a search names: by number, as `214` or `Chapter 214`, or by a word of their name, the very number asked for first, the open section's before the other's; every chapter for an empty search.
-export function matchingChapters(rows: readonly ChapterRow[], query: string, section: SectionId = 'chapters') {
-	const words = String.toLowerCase(String.trim(query))
-	if (String.isEmpty(words)) return rows
-	const [exact, others] = pipe(
-		rows,
-		Array.filter(row =>
-			Array.some([row.data.title, row.name, row.badge.label, SERIES_NAMES[row.series]], text =>
-				String.includes(String.toLowerCase(text), words)
-			)
-		),
-		Array.partition(
-			Filter.fromPredicate(row => row.badge.label === words || String.toLowerCase(row.data.title) === words)
-		)
-	)
-	return [...Array.sortWith(exact, row => row.series !== section, Order.Boolean), ...others]
-}
 
 // When each chapter came out, for ordering newest first: an undated one sits with the dated chapter before it in its series, so a new chapter without a date never sinks below the other series; an archive older than any date sorts last.
 function postedTimes(rows: readonly ChapterRow[]) {
@@ -180,91 +146,82 @@ function postedTimes(rows: readonly ChapterRow[]) {
 }
 
 export type Shelves = Record<Series, readonly ChapterRow[]>
-const cachedHome = new WeakMap<Shelves['manga'], {rows: readonly ChapterRow[]; webcomic: Shelves['webcomic']}>()
 
-// The rows a section lists, newest first: both series together on the home, by the day each came out; a series' own chapters keep their order on the same day. The same rows are the same list.
-export function sectionRows(shelves: Shelves, section: SectionId) {
+// The rows a section lists, newest first: both series together on the home, by the day each came out; a series' own chapters keep their order on the same day.
+function sectionRows(shelves: Shelves, section: SectionId) {
 	if (section !== 'chapters') return shelves[section]
-	const cached = cachedHome.get(shelves.manga)
-	if (cached?.webcomic === shelves.webcomic) return cached.rows
-	const rows = pipe(
+	return pipe(
 		[...postedTimes(shelves.manga), ...postedTimes(shelves.webcomic)],
 		Array.sortWith(Struct.get('at'), Order.flip(Order.Number)),
 		Array.map(Struct.get('row'))
 	)
-	cachedHome.set(shelves.manga, {rows, webcomic: shelves.webcomic})
-	return rows
 }
 
-// The chapter to pick up: the part read one read last, the newest of those whose time nobody noted. None while nothing is part read, as what is new already leads.
-export function resumeOf(rows: readonly ChapterRow[]) {
-	return pipe(
-		rows,
-		Array.filter(row => row.state === 'reading'),
-		lastRead(Struct.get('readAt'))
-	)
-}
+type Shelf = {readonly leads: boolean; readonly rows: readonly ChapterRow[]; readonly searched: boolean}
 
-export type Shelf = {
-	readonly earlier: readonly ChapterRow[]
-	readonly found: Option.Option<readonly ChapterRow[]>
-	readonly fresh: readonly ChapterRow[]
-	readonly pinned: Option.Option<ChapterRow>
-}
-const cachedShelves = new WeakMap<readonly ChapterRow[], {query: string; section: SectionId; shelf: Shelf}>()
-
-function shelve(rows: readonly ChapterRow[], query: string, section: SectionId) {
-	if (String.isNonEmpty(query)) {
+function shelve(shelves: Shelves, section: SectionId, query: string) {
+	const words = String.toLowerCase(query)
+	if (String.isNonEmpty(words)) {
+		// By number, as `214` or `Chapter 214`, or by a word of their name: the very number asked for first, the open section's before the other's.
+		const [exact, others] = pipe(
+			sectionRows(shelves, 'chapters'),
+			Array.filter(row =>
+				Array.some([row.title, row.name, row.badge.label, SERIES_NAMES[row.identity.series]], text =>
+					String.includes(String.toLowerCase(text), words)
+				)
+			),
+			Array.partition(Filter.fromPredicate(row => row.badge.label === words || String.toLowerCase(row.title) === words))
+		)
 		return {
-			earlier: [],
-			found: Option.some(matchingChapters(rows, query, section)),
-			fresh: [],
-			pinned: Option.none()
+			leads: false,
+			rows: [...Array.sortWith(exact, row => row.identity.series !== section, Order.Boolean), ...others],
+			searched: true
 		} satisfies Shelf
 	}
-	const pinned = resumeOf(rows)
+	const rows = sectionRows(shelves, section)
+	const resumed = pipe(
+		rows,
+		Array.filter(row => row.state === 'reading'),
+		Array.match({
+			onEmpty: Option.none,
+			onNonEmpty: found =>
+				Option.some(Array.max(found, Order.mapInput(Option.makeOrder(DateTime.Order), Struct.get('readAt'))))
+		})
+	)
 	const [fresh, earlier] = pipe(
 		rows,
-		Array.filter(row => !Option.exists(pinned, found => found === row)),
+		Array.filter(row => !Option.exists(resumed, found => found === row)),
 		Array.partition(Filter.fromPredicate(Struct.get('fresh')))
 	)
-	return {earlier, found: Option.none(), fresh, pinned} satisfies Shelf
+	return {leads: Option.isSome(resumed), rows: [...Option.toArray(resumed), ...fresh, ...earlier], searched: false}
 }
-
-// A section's list: the chapter part read pinned on top, then what is new, then the rest; each chapter once. A search lists what it matches across both series instead. The same rows and search are the same shelf, so a list drawn from it is not drawn again.
-export function shelfOf(shelves: Shelves, section: SectionId, query: string) {
-	const searched = String.trim(query)
-	const rows = sectionRows(shelves, String.isNonEmpty(searched) ? 'chapters' : section)
-	const cached = cachedShelves.get(rows)
-	if (cached?.query === searched && cached.section === section) return cached.shelf
-	const shelf: Shelf = shelve(rows, searched, section)
-	cachedShelves.set(rows, {query: searched, section, shelf})
-	return shelf
-}
-
-const cachedGrids = new WeakMap<
-	Shelf,
-	{readonly failedArt: HashSet.HashSet<string>; readonly rows: readonly ChapterRow[]}
->()
 
 // A cover's width over its height on every surface: a little less than a page, so more of them fit and the one being read stands nearly whole.
 export const COVER_SHAPE = 0.9
 
-// A shelf as one run of covers, in the order it lists them or what a search found, without the art that failed. The same shelf and failures are the same run, so a page turned over the grid does not gather thousands of covers again.
-export function gridOf(shelf: Shelf, failedArt: HashSet.HashSet<string>) {
-	const cached = cachedGrids.get(shelf)
-	if (cached?.failedArt === failedArt) return cached.rows
+const cachedShelves = new WeakMap<Shelves['manga'], {readonly asked: readonly unknown[]; readonly shelf: Shelf}>()
+
+// A section's covers: the part read chapter read last leads, then what is new, then the rest; each chapter once. A search lists what it matches across both series instead. Art that failed is left out. The same rows, search and failures are the same shelf, so a page turned over the list does not draw it again.
+export function shelfOf(shelves: Shelves, section: SectionId, search: string, failed: HashSet.HashSet<string>) {
+	const query = String.trim(search)
+	const both = section === 'chapters' || String.isNonEmpty(query)
+	const listed = both ? shelves.manga : shelves[section]
+	const asked = [both && shelves.webcomic, section, query, failed]
+	const cached = cachedShelves.get(listed)
+	if (Predicate.isNotUndefined(cached) && Array.every(asked, (part, at) => part === cached.asked[at])) {
+		return cached.shelf
+	}
+	const found = shelve(shelves, section, query)
 	// By name in a record, as hashing the address of every cover is slow on a phone.
-	const failed = Record.fromIterableBy(failedArt, Function.identity)
-	const rows = pipe(
-		shelf.found,
-		Option.getOrElse(() => [...Option.toArray(shelf.pinned), ...shelf.fresh, ...shelf.earlier]),
-		Array.map(row =>
-			Predicate.isNotUndefined(row.cover) && Record.has(failed, row.cover) ? {...row, cover: undefined} : row
+	const lost = Record.fromIterableBy(failed, Function.identity)
+	const shelf = {
+		...found,
+		rows: Array.map(found.rows, row =>
+			Predicate.isNotUndefined(row.cover) && Record.has(lost, row.cover) ? {...row, cover: undefined} : row
 		)
-	)
-	cachedGrids.set(shelf, {failedArt, rows})
-	return rows
+	}
+	cachedShelves.set(listed, {asked, shelf})
+	return shelf
 }
 
 // How many of a series' chapters are new.
@@ -272,50 +229,36 @@ export function newIn(rows: readonly ChapterRow[]) {
 	return Array.countBy(rows, Struct.get('fresh'))
 }
 
-// Where one chapter stands, with what it was read from.
-type Mark = {readonly point: Option.Option<ProgressPoint>; readonly reading: Option.Option<Position>}
-type Rows = {
-	readonly finished: Option.Option<ChapterNumber>
-	readonly marks: readonly Mark[]
-	readonly places: Places
-	readonly rows: readonly ChapterRow[]
-	readonly today: string
-}
+type Drawn = {readonly point: Option.Option<ProgressPoint>; readonly row: ChapterRow; readonly today: string}
+const drawnRows = new WeakMap<ChapterEntry, Drawn>()
+type Rows = {readonly places: Places; readonly rows: readonly ChapterRow[]; readonly today: string}
 const cachedRows = new WeakMap<readonly ChapterEntry[], Rows>()
 
 // Image, gesture and layout messages don't derive the catalogue again. Progress only reshapes rows whose position changed, and the clock only on a new day. A save that moves no row leaves the same list, so nothing drawn from it is drawn again.
-export function libraryRows(library: Library, series: Series, now: DateTime.Utc, places: Places) {
-	const entries = library[series]
+export function libraryRows(entries: readonly ChapterEntry[], now: DateTime.Utc, places: Places) {
 	const today = dayOf(now, now)
-	const previous = cachedRows.get(entries)
-	const kept = previous?.today === today ? previous : undefined
-	if (kept?.places === places) return kept.rows
-	const marks = Array.map(entries, (chapter, index) => {
-		// A row keeps its key, whose hash is worked out once.
-		const key = previous?.rows[index]?.identity ?? keyOf(chapter)
-		const was = previous?.marks[index]
-		const point = HashMap.get(places, key)
-		if (Predicate.isNotUndefined(was) && Option.getOrUndefined(was.point) === Option.getOrUndefined(point)) return was
-		const reading = Option.map(point, Struct.get('reading'))
-		return {
-			point,
-			reading: Predicate.isNotUndefined(was) && Equal.equals(was.reading, reading) ? was.reading : reading
-		} satisfies Mark
-	})
-	const finished = lastFinished(entries, (_, index) => Position.reading(marks[index]?.reading ?? Option.none()))
-	const lasts = Equal.equals(kept?.finished, finished)
-	const drawn = Array.map(entries, (chapter, index) => {
-		const reading = marks[index]?.reading ?? Option.none()
-		const cached = kept?.rows[index]
-		const readAt = Option.map(marks[index]?.point ?? Option.none(), Struct.get('readAt'))
-		const moved = kept?.marks[index]?.reading !== reading || !Equal.equals(cached?.readAt, readAt)
-		if (Predicate.isNotUndefined(cached) && lasts && !moved) return cached
-		const fresh = isNewRelease(Position.reading(reading), chapter.number, finished)
-		if (cached?.fresh === fresh && !moved) return cached
-		return rowOf(chapter, now, reading, {fresh, readAt})
+	const kept = cachedRows.get(entries)
+	if (kept?.today === today && kept.places === places) return kept.rows
+	// A row keeps its key, whose hash is worked out once.
+	const points = Array.map(entries, chapter =>
+		HashMap.get(places, drawnRows.get(chapter)?.row.identity ?? keyOf(chapter))
+	)
+	const finished = Array.findFirstIndex(
+		points,
+		Option.exists(point => point.reading.done)
+	)
+	const drawn = Array.map(entries, (chapter, at) => {
+		const point = points[at] ?? Option.none()
+		// New while unread and after the last one finished in its series; before any is finished, none is.
+		const fresh = Option.isNone(point) && Option.exists(finished, last => at < last)
+		const was = drawnRows.get(chapter)
+		if (was?.today === today && was.row.fresh === fresh && Equal.equals(was.point, point)) return was.row
+		const row = rowOf(chapter, now, point, {fresh})
+		drawnRows.set(chapter, {point, row, today})
+		return row
 	})
 	const rows = Array.every(drawn, (row, index) => row === kept?.rows[index]) ? (kept?.rows ?? drawn) : drawn
-	cachedRows.set(entries, {finished, marks, places, rows, today})
+	cachedRows.set(entries, {places, rows, today})
 	return rows
 }
 
@@ -364,13 +307,8 @@ export function chapterPath(chapter: {readonly number: ChapterNumber; readonly s
 	)
 }
 
-export function seriesOf(route: OpmRoute) {
-	return Option.getOrElse(libraryOf(route).search.series, Function.constant<Series>('manga'))
-}
-
 export function targetOf(route: OpmRoute) {
 	if (!OpmRoute.isAnyOf(['Library'])(route)) return undefined
-	return Option.getOrUndefined(
-		Option.map(route.search.chapter, number => ChapterIdentity.make({number, series: seriesOf(route)}))
-	)
+	const series = Option.getOrElse(route.search.series, Function.constant<Series>('manga'))
+	return Option.getOrUndefined(Option.map(route.search.chapter, number => ChapterIdentity.make({number, series})))
 }
