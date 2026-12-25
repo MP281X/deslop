@@ -233,11 +233,15 @@ it.layer(database)(test => {
 				for (const device of yield* store.list) yield* store.deliver(device, notices, SETTINGS)
 			})
 			yield* round([FAILING])
+			// Apple refuses the key, not the push.
+			yield* Ref.set(status, 403)
+			yield* round([FAILING])
 			yield* Ref.set(status, 200)
 			yield* round([FAILING])
 			yield* round([FAILING])
 			yield* round([])
 			assert.deepStrictEqual(yield* Ref.get(sent), [
+				{collapse: Option.some(FAILING.id), kind: 'alert', priority: 10},
 				{collapse: Option.some(FAILING.id), kind: 'alert', priority: 10},
 				{collapse: Option.some(FAILING.id), kind: 'alert', priority: 10},
 				{collapse: Option.none(), kind: 'background', priority: 5}

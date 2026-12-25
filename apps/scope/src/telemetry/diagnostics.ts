@@ -4,10 +4,20 @@ import {Array, Effect, Number, Option, Predicate, Schema, Struct} from 'effect'
 import type {SqlClient, SqlError} from 'effect/sql'
 import {SqlSchema} from 'effect/sql'
 
-import {TelemetryError} from '@deslop/runtime/shared/activity'
 import {answered} from '@deslop/runtime/shared/spans'
 
-import {DiagnosticLog, Log, Span, SpanId, SpanLink, SpanLocator, SpanMetadata, TraceId, TraceIds} from './contract.ts'
+import {
+	DiagnosticLog,
+	Log,
+	Span,
+	SpanId,
+	SpanLink,
+	SpanLocator,
+	SpanMetadata,
+	TelemetryError,
+	TraceId,
+	TraceIds
+} from './contract.ts'
 import {traceTree} from './tree.ts'
 
 // The whole connected component shares one budget, including its roots, failures and the selected span.

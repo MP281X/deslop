@@ -2,11 +2,26 @@ import {Effect, Option, Schema, SchemaTransformation, String, Struct, pipe} from
 
 import {Model} from 'effect/schema'
 
-import {AppName, Runtime} from '@deslop/runtime/shared/activity'
+import {LocalCause} from '@deslop/runtime/shared/cause'
 import {DateTimeUtcFromFiniteMillis, DurationFromFiniteMillis} from '@deslop/runtime/shared/time'
 
 // Every range is counted in this many slots, the newest last.
 export const SLOTS = 60
+
+export class TelemetryError extends Schema.TaggedError<TelemetryError, {readonly brand: unique symbol}>()(
+	'TelemetryError',
+	{
+		// Neither RPC nor MCP encodes the diagnostic.
+		cause: LocalCause,
+		message: Schema.String
+	}
+) {}
+
+export type AppName = typeof AppName.Type
+export const AppName = pipe(Schema.String, Schema.brand('ScopeAppName'))
+
+export type Runtime = typeof Runtime.Type
+export const Runtime = Schema.Literals(['web', 'mobile', 'server', 'unknown'])
 
 // OTLP, URLs and agents may spell hex ids in either case; decoding lowercases them once, so every id in memory compares as stored.
 export type TraceId = typeof TraceId.Type

@@ -12,7 +12,7 @@ export const quilt = makeLook({
 	isSmooth: true,
 	lines: {giant: 0, rider: 0.021},
 	name: 'Quilt',
-	// piece: one of the seven cloths, in the colours of the place that begin at o. over: a colour of the sky. dye: the cloth for so much light k. dyed: the same without borders, for where squares are too small to see. prints: how much of a print lies here, `which` picks dots, stripes, checks or none. stitch: a dashed thread, `off` from it and `run` along it. bend: the rows wander as the bends in land/hills.ts do.
+	// piece: one of the seven cloths, in the colours of the place that begin at o. dye: the cloth for so much light k. dyed: the same without borders, for where squares are too small to see. prints: how much of a print lies here, `which` picks dots, stripes, checks or none. stitch: a dashed thread, `off` from it and `run` along it. bend: the rows wander as the bends in land/hills.ts do.
 	own: `
 const vec3 CLOTH[7] = vec3[7](vec3(0.10, 0.26, 0.33), vec3(0.16, 0.42, 0.42), vec3(0.28, 0.55, 0.38), vec3(0.53, 0.69, 0.35), vec3(0.86, 0.80, 0.42), vec3(0.95, 0.64, 0.36), vec3(0.90, 0.42, 0.34));
 // What a meadow's own ground has instead of each cloth, and where that stands in \`tone\`.
@@ -21,9 +21,6 @@ const int TONE[7] = int[7](0, 1, 2, 3, 5, 6, 6);
 const vec3 CREAM = vec3(1.0, 0.95, 0.84);
 vec3 piece(int o, int i) {
 	return tinted(tone[o + TONE[i]].rgb, GRASS[i], CLOTH[i]);
-}
-vec3 over(int i, vec3 meadow, vec3 c) {
-	return tinted(mix(high[i].rgb, high[i + 13].rgb, rim.y), meadow, c);
 }
 vec3 dye(int o, float k) {
 	return piece(o, int(clamp(k * 1.45 + 2.8, 0.0, 6.0)));

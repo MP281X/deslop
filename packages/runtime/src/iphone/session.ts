@@ -11,10 +11,10 @@ import {RPC_PATH} from '#shared/schema.ts'
 
 export const Session = Schema.String.check(Schema.isPattern(/^[\w-]{43}$/u))
 
-export type IPhoneSessionStore = {
-	clear: Effect.Effect<void, AuthError>
-	read: Effect.Effect<Option.Option<string>, AuthError>
-	write: (secret: string) => Effect.Effect<void, AuthError>
+// Where an iPhone keeps the session, in this app's Keychain or its native module's; writing none removes it.
+export declare type IPhoneSessionStore = {
+	readonly readSession: () => PromiseLike<string | null> | string | null
+	readonly writeSession: (secret?: string) => PromiseLike<void> | void
 }
 
 export type IPhoneOrigins = {appOrigin: string; gatewayOrigin: string; scheme: string}
@@ -37,60 +37,18 @@ export type IPhoneWebSocket = new (
 	options: {headers: Record.ReadonlyRecord<string, string>}
 ) => Socket.WebSocketLike
 
-function clearFailure(cause: unknown) {
-	return AuthError.make({cause: Option.some(cause), message: 'Could not clear the session', reason: 'Unavailable'})
+function failure(message: string) {
+	return (cause: unknown) => AuthError.make({cause: Option.some(cause), message, reason: 'Unavailable'})
 }
 
-// The Keychain keys of expo-secure-store's options.
-export declare type SecureSessionIdentity = {accessGroup?: string; keychainService?: string}
-export type SecureSessionOptions = SecureSessionIdentity & {keychainAccessible: number}
+const signInFailure = failure('GitHub sign-in could not finish')
 
-function readFailure(cause: unknown) {
-	return AuthError.make({cause: Option.some(cause), message: 'Could not read the session', reason: 'Unavailable'})
-}
-
-function signInFailure(cause: unknown) {
-	return AuthError.make({cause: Option.some(cause), message: 'GitHub sign-in could not finish', reason: 'Unavailable'})
-}
-
-// expo-secure-store's functions, as its own declarations type them.
-export declare type SecureStore = {
-	deleteItemAsync: (key: string, options: SecureSessionOptions) => PromiseLike<void>
-	getItemAsync: (key: string, options: SecureSessionOptions) => PromiseLike<string | null>
-	setItemAsync: (key: string, secret: string, options: SecureSessionOptions) => PromiseLike<void>
-}
-
-export function secureSession(
-	store: SecureStore,
-	keychainAccessible: number,
-	key = 'auth.session',
-	identity: SecureSessionIdentity = {}
-) {
-	const options = {...identity, keychainAccessible}
-	return {
-		clear: Effect.tryPromise({catch: clearFailure, try: () => store.deleteItemAsync(key, options)}),
-		read: Effect.map(
-			Effect.tryPromise({catch: readFailure, try: () => store.getItemAsync(key, options)}),
-			Option.fromNullOr
-		),
-		write: Effect.fnUntraced(function* (secret: string) {
-			yield* Effect.tryPromise({catch: signInFailure, try: () => store.setItemAsync(key, secret, options)})
-		})
-	}
-}
-
-// The app's native module that holds the session, as Swift exposes it.
-export declare type NativeSessionStore = {readSession: () => string | null; writeSession: (secret?: string) => void}
-
-export function nativeSession(store: NativeSessionStore) {
-	return {
-		clear: Effect.try({catch: clearFailure, try: () => store.writeSession()}),
-		read: Effect.try({catch: readFailure, try: () => Option.fromNullOr(store.readSession())}),
-		write: Effect.fnUntraced(function* (secret: string) {
-			yield* Effect.try({catch: signInFailure, try: () => store.writeSession(secret)})
-		})
-	}
-}
+// expo-secure-store answers by promise, a native module of ours at once.
+const answerOf = Effect.fnUntraced(function* <A>(failed: typeof signInFailure, ask: () => A | PromiseLike<A>) {
+	const answer = yield* Effect.try({catch: failed, try: ask})
+	if (!Predicate.isPromiseLike(answer)) return answer
+	return yield* Effect.tryPromise({catch: failed, try: () => answer})
+})
 
 export function iphoneSession(
 	origins: IPhoneOrigins,
@@ -98,8 +56,12 @@ export function iphoneSession(
 	openAuthSession: OpenAuthSession,
 	WebSocket: IPhoneWebSocket
 ) {
-	const storedSession = Effect.map(store.read, Option.flatMap(Schema.decodeUnknownOption(Session)))
+	const storedSession = Effect.map(
+		answerOf(failure('Could not read the session'), () => store.readSession()),
+		Schema.decodeUnknownOption(Session)
+	)
 	const hasSession = Effect.map(storedSession, Option.isSome)
+	const clear = answerOf(failure('Could not clear the session'), () => store.writeSession())
 
 	// Local HTTP previews send no credentials, so they must not depend on access to the release Keychain.
 	const sessionHeaders = String.startsWith(origins.appOrigin, 'https://')
@@ -147,7 +109,7 @@ export function iphoneSession(
 			}
 			const secret = query.get('session')
 			if (!Schema.is(Session)(secret)) return yield* signInFailure('Gateway did not return a session')
-			return Option.some(store.write(secret))
+			return Option.some(answerOf(signInFailure, () => store.writeSession(secret)))
 		}),
 		hasSession,
 		layerIPhoneSocket,
@@ -163,7 +125,7 @@ export function iphoneSession(
 		signOut: Effect.fnUntraced(function* (fetch: Context.Service.Shape<typeof FetchHttpClient.Fetch>) {
 			const headers = yield* Effect.result(sessionHeaders)
 			const unheard = (yield* Effect.isSuccess(
-				Effect.tapError(store.clear, error => Effect.logWarning('Could not clear the session', error))
+				Effect.tapError(clear, error => Effect.logWarning('Could not clear the session', error))
 			))
 				? 'Signed out on this iPhone, but Gateway did not hear it. Sign this iPhone out in Gateway too.'
 				: 'Could not sign out: this iPhone kept its session and Gateway did not hear it.'

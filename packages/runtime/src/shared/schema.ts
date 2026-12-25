@@ -1,4 +1,4 @@
-import {String, Array, Effect, Number, Option, Result, Schema} from 'effect'
+import {Array, Effect, Number, Option, Result, Schema} from 'effect'
 
 import {Url} from 'effect/http'
 
@@ -9,21 +9,9 @@ export const Origin = Schema.String.check(
 		value =>
 			Option.exists(
 				Result.getSuccess(Url.fromString(value)),
-				url =>
-					Array.contains(['http:', 'https:'], url.protocol) &&
-					String.isEmpty(url.username) &&
-					String.isEmpty(url.password) &&
-					String.isEmpty(url.hash)
+				url => Array.contains(['http:', 'https:'], url.protocol) && url.origin === value
 			),
-		{expected: 'an HTTP(S) URL without credentials or a fragment'}
-	),
-	Schema.makeFilter(
-		value =>
-			Option.exists(
-				Result.getSuccess(Url.fromString(value)),
-				url => url.pathname === '/' && String.isEmpty(url.search)
-			),
-		{expected: 'an HTTP(S) origin without a path or query'}
+		{expected: 'an HTTP(S) origin, without credentials, a path, a query or a fragment'}
 	)
 )
 
