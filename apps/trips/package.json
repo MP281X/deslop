@@ -42,7 +42,6 @@
 			],
 			"sharedSwift": {
 				"activities": [
-					"@deslop/components/ios/AppInks.swift",
 					"LiveActivityAttributes.swift"
 				],
 				"share": [

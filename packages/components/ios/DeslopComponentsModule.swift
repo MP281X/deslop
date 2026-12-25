@@ -4,6 +4,7 @@ import Network
 internal import React
 import SwiftUI
 import UIKit
+import WidgetKit
 
 public class DeslopComponentsModule: Module {
   private var monitor: NWPathMonitor?
@@ -15,6 +16,8 @@ public class DeslopComponentsModule: Module {
   public func definition() -> ModuleDefinition {
     Name("DeslopComponents")
     AsyncFunction("clearKeptPictures") {
+      // A sign-out also empties the Home Screen widget.
+      defer { WidgetCenter.shared.reloadAllTimelines() }
       try KeptPictures.clear()
     }.runOnQueue(Snapshot.queue)
     AsyncFunction("prepareOfflineFiles") { (folder: String) throws in
@@ -44,7 +47,11 @@ public class DeslopComponentsModule: Module {
         self.folds = nil
       }
     }
-    OnAppEntersBackground { DispatchQueue.main.async { self.folds?.stop() } }
+    OnAppEntersBackground {
+      DispatchQueue.main.async { self.folds?.stop() }
+      // What was just seen or changed in the app stands on the Home Screen too, outside iOS's daily count.
+      WidgetCenter.shared.reloadAllTimelines()
+    }
     OnStartObserving("reconnected") {
       let monitor = NWPathMonitor()
       self.monitor = monitor

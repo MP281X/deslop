@@ -11,7 +11,7 @@ const PART_LINES =
 	/^[\t ]*(?:\/\/|<!--) part: (?<parts>[a-z, ]+?)(?: -->)?\n(?<lines>[\s\S]*?)^[\t ]*(?:\/\/|<!--) end part(?: -->)?\n/gmu
 const NAMED_IMPORT = /^import (?:type )?\{(?<names>[^}]+)\} from '[^']+'\n/gmu
 // What only an iPhone app installs.
-const IPHONE_PACKAGE = /^(?:@effect\/ui-native|expo(?:-.+)?|react(?:-native)?)$/u
+const IPHONE_PACKAGE = /^(?:@bacons\/apple-targets|@effect\/ui-native|expo(?:-.+)?|react(?:-native)?)$/u
 
 // What an app may have beside its server. The template holds them all, and a generated app keeps those asked for.
 export type Part = typeof Part.Type

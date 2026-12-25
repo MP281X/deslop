@@ -1,4 +1,4 @@
-import {ByteSize, Effect, Layer} from 'effect'
+import {ByteSize, DateTime, Effect, Layer} from 'effect'
 
 import {Toolkit} from 'effect/ai'
 import {Digest} from 'effect/crypto'
@@ -9,6 +9,7 @@ import {runApp} from '@deslop/runtime/server/cli'
 import {layerHttp, layerRpc} from '@deslop/runtime/server/http'
 import {layerMcp} from '@deslop/runtime/server/mcp'
 import {NotificationDevices, registrationRoutes} from '@deslop/runtime/server/notifications'
+import {layerWidget} from '@deslop/runtime/server/widget'
 
 import {RpcContracts} from '#contracts.ts'
 
@@ -19,6 +20,7 @@ import {Activities} from '#activities/server.ts'
 import {factsToolHandlers, factsTools} from '#facts/mcp.ts'
 import {Facts} from '#facts/server.ts'
 import {itineraryToolHandlers, itineraryTools} from '#itinerary/mcp.ts'
+import {TripsWidget, tripsWidget} from '#itinerary/widget.ts'
 import {Extractor} from '#rides/extractor.ts'
 import {ridesHandlers, ridesHttp} from '#rides/handlers.ts'
 import {Rides, Places} from '#rides/server.ts'
@@ -57,6 +59,10 @@ runApp({
 			)
 		}),
 		ridesHttp,
+		layerWidget(
+			TripsWidget,
+			Effect.map(Rides, rides => Effect.zipWith(rides.list, DateTime.now, tripsWidget))
+		),
 		layerRegistration,
 		layerMcp({
 			handlers: Layer.merge(itineraryToolHandlers, Layer.provide(factsToolHandlers, Facts.layer)),

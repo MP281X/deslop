@@ -32,7 +32,7 @@ const LAYOUT = [
 	[/^(?:(?:app|metro)\.config\.ts|fingerprint\.config\.js)$|^(?:\.expo|bin|dist|ios|node_modules)\//u, ''],
 	[/^[^/]*$/u, "Keep the app's root to its configuration; code lives in src."],
 	[
-		/^src\/(?:(?:app|contracts|reads|server)(?:\.test)?\.ts|(?:iphone\/main|web\/(?:document|main))\.ts|modules\/[^/]+-native\/plugins\.ts|targets\/(?:activities|share)\/expo-target\.config\.js)$/u,
+		/^src\/(?:(?:app|contracts|reads|server)(?:\.test)?\.ts|(?:iphone\/main|web\/(?:document|main))\.ts|targets\/(?:activities|share)\/expo-target\.config\.js)$/u,
 		''
 	],
 	[

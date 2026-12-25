@@ -246,6 +246,9 @@ importers:
 
   apps/deploy:
     devDependencies:
+      '@bacons/apple-targets':
+        specifier: latest
+        version: 5.0.0(expo@58.1.5(@babel/core@7.29.21(supports-color@8.1.1))(react-native@0.88.2(@babel/core@7.29.21(supports-color@8.1.1))(react@19.3.1)(supports-color@8.1.1))(react@19.3.1)(supports-color@8.1.1))(supports-color@8.1.1)
       '@deslop/build':
         specifier: workspace:*
         version: link:../../tools/build
@@ -288,6 +291,9 @@ importers:
 
   apps/gateway:
     devDependencies:
+      '@bacons/apple-targets':
+        specifier: latest
+        version: 5.0.0(expo@58.1.5(@babel/core@7.29.21(supports-color@8.1.1))(react-native@0.88.2(@babel/core@7.29.21(supports-color@8.1.1))(react@19.3.1)(supports-color@8.1.1))(react@19.3.1)(supports-color@8.1.1))(supports-color@8.1.1)
       '@deslop/build':
         specifier: workspace:*
         version: link:../../tools/build
@@ -330,6 +336,9 @@ importers:
 
   apps/opm:
     devDependencies:
+      '@bacons/apple-targets':
+        specifier: latest
+        version: 5.0.0(expo@58.1.5(@babel/core@7.29.21(supports-color@8.1.1))(react-native@0.88.2(@babel/core@7.29.21(supports-color@8.1.1))(react@19.3.1)(supports-color@8.1.1))(react@19.3.1)(supports-color@8.1.1))(supports-color@8.1.1)
       '@deslop/build':
         specifier: workspace:*
         version: link:../../tools/build
@@ -420,6 +429,9 @@ importers:
 
   apps/scope:
     devDependencies:
+      '@bacons/apple-targets':
+        specifier: latest
+        version: 5.0.0(expo@58.1.5(@babel/core@7.29.21(supports-color@8.1.1))(react-native@0.88.2(@babel/core@7.29.21(supports-color@8.1.1))(react@19.3.1)(supports-color@8.1.1))(react@19.3.1)(supports-color@8.1.1))(supports-color@8.1.1)
       '@deslop/build':
         specifier: workspace:*
         version: link:../../tools/build
@@ -612,6 +624,9 @@ importers:
 
   tools/build:
     dependencies:
+      '@deslop/components':
+        specifier: workspace:*
+        version: link:../../packages/components
       '@deslop/runtime':
         specifier: workspace:*
         version: link:../../packages/runtime

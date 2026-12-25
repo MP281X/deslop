@@ -3,6 +3,7 @@ import {Effect, Layer} from 'effect'
 import {runApp} from '@deslop/runtime/server/cli'
 import {layerRpc} from '@deslop/runtime/server/http'
 import {layerMcp} from '@deslop/runtime/server/mcp'
+import {FigureWidget, figureWidget, layerWidget} from '@deslop/runtime/server/widget'
 import {WallRpcs} from '@deslop/runtime/shared/wall'
 
 import icon from './icon.svg'
@@ -23,6 +24,14 @@ runApp({
 					)
 				)
 			}),
+			// end part
+			// part: iphone
+			layerWidget(
+				FigureWidget,
+				Effect.map(Items, items =>
+					Effect.map(items.wall, wall => figureWidget(wall.tiles, {figure: `${wall.tiles.length}`, words: 'items'}))
+				)
+			),
 			// end part
 			// part: mcp
 			layerMcp({
