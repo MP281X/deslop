@@ -4,6 +4,7 @@ import {
 	Array,
 	Cause,
 	Effect,
+	Equal,
 	FiberSet,
 	Function,
 	Number,
@@ -145,7 +146,7 @@ function links<M>(
 		readonly shown: Option.Option<Tile>
 	}
 ) {
-	return Array.map(tiles, tile =>
+	return Array.map(tiles, (tile, at) =>
 		options
 			.open(RowLink(h, Option.some(Tile.address(tile.id))), ROW_OPEN, tile.id)
 			.key(tile.id)
@@ -153,6 +154,12 @@ function links<M>(
 			.attrs({
 				'aria-current': options.chosen && Option.contains(options.shown, tile) ? 'true' : undefined,
 				'aria-label': `${tile.health === 'fine' && !tile.dimmed ? `${tile.name}, fine` : tile.name}, ${endOf(tile)}`,
+				'data-apart': pipe(
+					Array.get(tiles, Number.decrement(at)),
+					Option.filter(above => !Equal.equals(above.kind, tile.kind)),
+					Option.as(''),
+					Option.getOrUndefined
+				),
 				'data-dimmed': tile.dimmed ? '' : undefined,
 				'data-row-link': '',
 				'data-shown': !options.chosen && Option.contains(options.shown, tile) ? '' : undefined
