@@ -172,8 +172,10 @@ class Tortoise extends Beast {
 			rider.put({s: rider.s, x: rider.x, y: top})
 			return 'misses'
 		}
-		// A thumb that never lifts slams nothing.
-		return rider.eased && rider.vy < -SLAM && Math.hypot(ahead, across) < MOUTH * this.size ? 'breaks' : 'bounces'
+		// A slam is a press: neither a thumb that rests nor one that never lifts.
+		return rider.hold && rider.eased && rider.vy < -SLAM && Math.hypot(ahead, across) < MOUTH * this.size
+			? 'breaks'
+			: 'bounces'
 	}
 
 	protected touch(rider: Rider, dt: number) {
@@ -181,8 +183,8 @@ class Tortoise extends Beast {
 		if (this.isAtNose(rider, 0.9) && (!rider.air || (rider.thrown > 0.3 && rider.vy < 20))) return 'bounces'
 		const ahead = this.ahead(rider)
 		if (!rider.air || !Number.between(ahead, {maximum: 48, minimum: -0.8 * this.clay()})) return 'misses'
-		// A friend holds it down. Whoever it threw off its own nose is not that friend.
-		if (this.tip > 0.5 && rider.sure && rider.thrown > 2.5) {
+		// A friend holds it down. Whoever it threw off its own nose is not that friend: the larger it is, the longer they fly.
+		if (this.tip > 0.5 && rider.sure && rider.eased && rider.thrown > 2.5 * this.size) {
 			if (this.isAt(rider, BALL * this.clay() + 2)) return 'breaks'
 			this.draw(rider, dt)
 		}
