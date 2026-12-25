@@ -1,7 +1,7 @@
-// Clay figures with bones in them, painted: riders and giants.
+// Clay figures with bones in them: riders and giants.
 import {Option} from 'effect'
 
-import {COMMON, TONES} from './paint.ts'
+import type {Skin} from './skin.ts'
 import type {Mesh, Program, Stage} from './stage.ts'
 
 import type {Frame} from '#rig/space.ts'
@@ -20,11 +20,11 @@ export class Bones {
 }
 
 // How a figure's corners lie in its buffer: place, side and colour, bones, and how much each bone pulls.
-export function layClay(stage: Stage, mesh: Mesh) {
+export function layClay(stage: Stage, corners: WebGLBuffer, triangles: Option.Option<WebGLBuffer>) {
 	return stage.layout(
 		[
 			[
-				mesh.corners,
+				corners,
 				[
 					{at: 0, size: 3, stride: 16, type: stage.gl.SHORT},
 					{at: 1, isUnit: true, offset: 8, size: 4, stride: 16, type: stage.gl.BYTE},
@@ -33,91 +33,83 @@ export function layClay(stage: Stage, mesh: Mesh) {
 				]
 			]
 		],
-		Option.some(mesh.triangles)
+		triangles
 	)
 }
 
-// `noise` is how fine the brush is on this figure, `far` how thick its outline grows with the distance.
-export function clayProgram(stage: Stage, bones: number, noise: string, far: string) {
-	return stage.program(
-		`${COMMON}
-layout(location = 0) in vec3 a;
+// Three corners of no figure, for a program's first drawing.
+export function blankClay(stage: Stage) {
+	return stage.buffer(new Uint8Array(48))
+}
+
+export function clayProgram(skin: Skin, kind: string, bones: number) {
+	return skin.program(
+		`layout(location = 0) in vec3 a;
 layout(location = 1) in vec4 n;
 layout(location = 2) in uvec2 b;
-layout(location = 3) in vec2 w;
+layout(location = 3) in vec2 pull;
 uniform vec4 B[${bones * 3}];
 uniform vec4 M[3];
 uniform vec3 pal[16];
-uniform float k, hull;
-out vec3 v, nn, c;
+uniform float k, hull, size, glow, who;
+out vec3 v, nn, c, w;
 out float d;
+flat out int part;
 vec3 go(vec4 p) {
 	vec3 r = vec3(0.0);
 	for (int i = 0; i < 2; i++) {
 		int j = int(i == 0 ? b.x : b.y) * 3;
-		r += (i == 0 ? w.x : w.y) * vec3(dot(B[j], p), dot(B[j + 1], p), dot(B[j + 2], p));
+		r += (i == 0 ? pull.x : pull.y) * vec3(dot(B[j], p), dot(B[j + 1], p), dot(B[j + 2], p));
 	}
 	return r;
 }
 void main() {
 	v = a * k;
 	vec4 p = vec4(go(vec4(v, 1.0)), 1.0), q = vec4(go(vec4(n.xyz, 0.0)), 0.0);
-	vec3 o = vec3(dot(M[0], p), dot(M[1], p), dot(M[2], p));
+	w = vec3(dot(M[0], p), dot(M[1], p), dot(M[2], p));
 	nn = normalize(vec3(dot(M[0], q), dot(M[1], q), dot(M[2], q)));
-	d = distance(o, eye.xyz);
-	if (hull > 0.0) {
-		vec2 u = v.xy * 2.3 + v.z * 1.7;
-		float t = textureLod(paint, u * 0.21 * ${noise}, 3.0).b;
-		o += nn * hull * smoothstep(0.36, 0.62, t) * clamp(d * 0.12, 0.7, ${far});
-	}
-	c = pal[int(n.w * 127.0 + 0.5)];
-	gl_Position = VP * vec4(o, 1.0);
+	d = distance(w, eye.xyz);
+	part = int(n.w * 127.0 + 0.5);
+	c = pal[part];
+	if (hull > 0.0) w += nn * hull * line(Body(c, nn, v, w, d, glow, size, ${kind}, part, int(who)));
+	gl_Position = VP * vec4(w, 1.0);
 }`,
-		`${COMMON}${TONES}
-in vec3 v, nn, c;
+		`in vec3 v, nn, c, w;
 in float d;
-uniform float hull;
-uniform float glow;
+flat in int part;
+uniform float size, hull, glow, who;
 out vec4 o;
 void main() {
+	Body b = Body(c, normalize(nn), v, w, d, glow, size, ${kind}, part, int(who));
 	if (hull > 0.0) {
-		o = vec4(haze(vec3(0.075, 0.06, 0.115), d), 1.0);
+		o = vec4(haze(edge(b), w, d), 1.0);
 		return;
 	}
-	float k = dot(normalize(nn), SUN) + bristle(v, ${noise});
-	vec3 q = tones(c, k);
-	if (glow > 0.0 && c.r > 0.98 && c.g < 0.6) {
-		float s = dot(normalize(nn), SUN) * 0.8 + bristle(v, 1.9) * 2.0;
-		q = mix(q, mix(mix(mix(vec3(0.80, 0.13, 0.13), vec3(1.0, 0.30, 0.16), step(-0.10, s)), vec3(1.0, 0.55, 0.22), step(0.34, s)), vec3(1.0, 0.86, 0.50), step(0.66, s)), glow);
-	}
-	o = vec4(haze(q, d), 1.0);
-}`
+	o = vec4(seen(figure(b), w, d), 1.0);
+}`,
+		{layout: layClay(skin.stage, blankClay(skin.stage), Option.none())}
 	)
 }
 
 export class Clay {
 	private readonly gl: WebGL2RenderingContext
-	private readonly program: Program
 	private readonly layout: WebGLVertexArrayObject
 	private readonly mesh: Mesh
-	// How thick the ink line around it is.
-	private readonly line: number
 
-	constructor(stage: Stage, program: Program, mesh: Mesh, line: number) {
+	constructor(stage: Stage, mesh: Mesh) {
 		this.gl = stage.gl
-		this.program = program
 		this.mesh = mesh
-		this.line = line
-		this.layout = layClay(stage, mesh)
+		this.layout = layClay(stage, mesh.corners, Option.some(mesh.triangles))
 	}
 
-	// The figure, and once more a little larger and inside out: its outline.
-	draw() {
+	// The figure, and once more a little larger and inside out: its outline, `line` thick.
+	draw(program: Program, line: number) {
 		this.gl.bindVertexArray(this.layout)
-		this.program.one('k', this.mesh.grain)
-		this.program.one('hull', 0)
+		program.one('k', this.mesh.grain)
+		program.one('hull', 0)
 		this.gl.drawElements(this.gl.TRIANGLES, this.mesh.count, this.gl.UNSIGNED_SHORT, 0)
-		this.program.one('hull', this.line)
+		if (line === 0) return
+		program.one('hull', line)
 		this.gl.enable(this.gl.CULL_FACE)
 		this.gl.cullFace(this.gl.FRONT)
 		this.gl.drawElements(this.gl.TRIANGLES, this.mesh.outside, this.gl.UNSIGNED_SHORT, 0)

@@ -1,0 +1,207 @@
+// What a look says, in GLSL. Every word is a function whose head stands here; a look writes the inside. Places are in metres: x across, y up, z towards the eye, and p is x and how far along.
+import {Array, Record, String, pipe} from 'effect'
+
+import type {Look} from './look.ts'
+import {COMMON, GROUND} from './paint.ts'
+
+// Body: anything of clay. c its colour, n which way it faces, v where on the clay, w where in the world, d how far away, size metres for one of v.
+// hot: how much its heart glows, or how near the heart this piece was. part: which clay, INSIDE where a giant broke open and in patches of its heart, trunk and leaves of a TREE and from 2 on the stones that float. who: which rider or giant. A kind a look does not know looks like the rest.
+// Land: l is how the light falls, see lay in paint.ts.
+// Blade: a is this corner, x across, y 0 at the root and 1 at the tip. foot where it stands, r four numbers of its own, grow how much of it one sees so far away, high how tall it may be before it is in the way, shade a rider's shadow, push how riders bend it, wind how the wind does.
+// Cloth: along metres from the neck, across 0 to 1, front the outer side.
+// Speck: a is this corner of the stroke, at its middle, by the way it flies. made is EARTH, WIND, or 0 when its colour says what it is.
+const THINGS = `
+#define RIDER 0
+#define GIANT 1
+#define TREE 2
+#define RUBBLE 3
+#define INSIDE 8
+#define EARTH 1
+#define WIND 2
+struct Body { vec3 c, n, v, w; float d, hot, size; int kind, part, who; };
+struct Land { vec2 p; vec3 w; vec4 l; float d; };
+struct Blade { vec2 a, p, push; vec3 foot; vec4 l, r; float d, grow, high, shade, wind; };
+struct Cloth { vec3 c, n, w; float along, across, heat, d; int who; bool front; };
+struct Speck { vec3 a, c, at, by; float wide, along, seed, d; int made; };
+`
+
+// cloth and figure: the last number is how much it shines by itself, 1 goes through the haze as it is. speck and spot: how much it covers, 0 only adds light, and the colour is already times that; what covers less than all calls haze itself.
+// sky: r is the way one looks, one long, -z ahead.
+// line: how many times as thick the line around a figure is here. stand and fly: where this corner is. spot: q from -1 to 1, up metres above the ground.
+const HEADS = {
+	blade: 'vec3 blade(Blade b)',
+	cloth: 'vec4 cloth(Cloth s)',
+	edge: 'vec3 edge(Body b)',
+	figure: 'vec4 figure(Body b)',
+	fly: 'vec3 fly(Speck s)',
+	ground: 'vec3 ground(Land g)',
+	haze: 'vec3 haze(vec3 c, vec3 w, float d)',
+	line: 'float line(Body b)',
+	sky: 'vec3 sky(vec3 r)',
+	speck: 'vec4 speck(Speck s)',
+	spot: 'vec4 spot(Land g, int who, vec2 q, float up)',
+	stand: 'vec3 stand(Blade b)'
+}
+
+// What most looks leave as it is.
+export const USUAL = {
+	edge: 'return vec3(0.0);',
+	// Three hairs, as a brush leaves them.
+	fly: `
+	float r = s.seed * 31.0, x = s.a.z > 0.5 ? 0.45 + 0.55 * h1(r + s.a.x) - 0.22 * s.a.y : -0.35 - 0.65 * h1(r + s.a.x + 9.0) + 0.3 * s.a.y, y = (s.a.x + s.a.y) / 3.0 * 2.0 - 1.0;
+	y *= s.a.z > 0.5 ? 1.0 : 0.45;
+	y += x * x * 0.5 * (h1(r + 3.0) - 0.5);
+	vec3 t = normalize(s.by), side = normalize(cross(t, eye.xyz - s.at));
+	return s.at + t * x * s.along + side * y * max(s.wide, s.d * 1.1 / tm.w) * (1.0 - 0.45 * abs(x));`,
+	line: 'return clamp(b.d * 0.12, 0.7, 3.0);',
+	sky: 'return vec3(0.0);',
+	stand: `
+	float t = b.a.y, s2 = b.r.z, s3 = b.r.w, H = min(mix(0.42, 1.15, s2 * s2) * (s3 > 0.95 ? 1.45 : 1.0) * b.grow * TALL, b.high), wv = b.wind * SWAY;
+	vec3 w = vec3(b.p.x + ((s3 - 0.5) * 0.8 + wv * 0.55 + b.push.x * 0.8) * t * t * H, b.foot.y - 0.05 + t * H * (1.0 - 0.35 * min(1.0, length(b.push))), -b.p.y - ((s2 - 0.4) * 0.7 - b.push.y * 0.8 + 0.25 + LEAN) * t * t * H);
+	float wide = max(mix(0.030, 0.060, s2) * WIDE, b.d * 1.15 / tm.w) * (1.0 + step(0.95, s3) * 0.5);
+	return w + normalize(vec3(eye.z - w.z, 0.0, w.x - eye.x)) * b.a.x * wide;`
+}
+
+// The words a look writes; what it leaves out is as usual.
+export type WordsOptions = {
+	readonly blade: string
+	readonly cloth: string
+	readonly edge?: string
+	readonly figure: string
+	readonly fly?: string
+	readonly ground: string
+	readonly haze: string
+	readonly line?: string
+	readonly sky?: string
+	readonly speck: string
+	readonly spot: string
+	readonly stand?: string
+}
+
+export type Words = WordsOptions & Readonly<typeof USUAL>
+
+// What more than one look says the same way. None of it moves on the screen: strokes are places on things.
+const SHARED = `
+float h2(vec2 p) {
+	vec3 q = fract(vec3(p.xyx) * 0.1031);
+	q += dot(q, q.yzx + 33.33);
+	return fract((q.x + q.y) * q.z);
+}
+// A thing's colour through the air: what shines by itself comes through.
+vec3 seen(vec4 q, vec3 w, float d) {
+	return q.a >= 1.0 ? q.rgb : mix(haze(q.rgb, w, d), q.rgb, q.a);
+}
+float luma(vec3 c) {
+	return dot(c, vec3(0.3, 0.59, 0.11));
+}
+// A border as sharp as the screen can show.
+float crisp(float e, float v) {
+	float a = clamp(fwidth(v) * 0.7, 0.0004, 0.3);
+	return smoothstep(e - a, e + a, v);
+}
+// The heart of a giant, whatever the giant.
+bool isHeart(Body b) {
+	return (b.kind == GIANT || b.kind == RUBBLE) && b.c.r > 0.98 && b.c.g < 0.6;
+}
+// How strokes lie on a body, s how fine, and on the ground: x which stroke, y a finer layer.
+float bristle(vec3 p, float s) {
+	vec4 t = texture(paint, vec2(p.x + p.z * 0.83, p.y * 0.62 + (p.x - p.z) * 0.21) * s);
+	return (t.r - 0.5) * 0.40 + (t.g - 0.5) * 0.16;
+}
+vec2 laid(vec2 p) {
+	vec4 a = texture(paint, vec2(2.0 * p.y - p.x, 2.0 * p.x + p.y) / 64.0), b = texture(paint, vec2(2.0 * p.y + p.x, 2.0 * p.x - p.y).yx / 256.0);
+	return vec2(a.r * 0.55 + b.r * 0.45, a.g);
+}
+// Long strokes that run down a hill, k how much light falls on it: they say how steep it is.
+float runs(vec2 p, float k, float d) {
+	float g = p.x / 2.0, i = mod(floor(g), 128.0), y = p.y / 16.0 + h1(i) * 7.0, r = h2(vec2(i, mod(floor(y), 16.0))), e = abs(fract(y) - 0.5) * 2.0, a = max(fwidth(g), 0.01);
+	float w = (0.07 + 0.13 * r) * (1.0 - e * e) * (0.4 + 1.2 * texture(paint, vec2(p.x / 4.0, p.y / 32.0)).r), f = abs(fract(g) - 0.5 + (r - 0.5) * 0.5);
+	return (1.0 - smoothstep(w - a, w + a, f)) * step(r, 0.68) * smoothstep(-0.25, -0.55, k) * (1.0 - smoothstep(90.0, 190.0, d));
+}
+// The light that runs out over the land from a heart that broke: 1 in the middle of the ring.
+float wave(vec3 w, float fast, float wide) {
+	return last.w > 2.0 ? 0.0 : max(0.0, 1.0 - abs(distance(w, last.xyz) - last.w * fast) / wide) * (1.0 - last.w * 0.5);
+}
+// What that light does to the pieces: q their own colour, far and near the light's, and what was inside glows.
+vec3 burst(Body b, vec3 q, vec3 far, vec3 near) {
+	if (b.kind != RUBBLE) return q;
+	float g = bristle(b.v, 0.62);
+	if (b.part == INSIDE) {
+		q = mix(q, vec3(1.0, 0.36, 0.14), smoothstep(0.125, 0.14, g + b.hot * 0.09));
+		q = mix(q, vec3(1.0, 0.84, 0.46), smoothstep(0.20, 0.215, g + b.hot * 0.09));
+	}
+	vec3 z = last.xyz - b.w;
+	float l = length(z), e = last.w > 1.6 ? -1.0 : dot(b.n, z / l) * (1.0 - l / 45.0) * (1.0 - last.w / 1.6) + g * 0.7 + 0.3 * smoothstep(0.25, 0.0, last.w);
+	return mix(mix(q, far, crisp(0.34, e)), near, crisp(0.62, e));
+}
+// The heart that glows throws its light on the giant round it.
+vec3 warm(Body b, vec3 q) {
+	vec4 fire = distance(hearts[0].xyz, b.w) < distance(hearts[1].xyz, b.w) ? hearts[0] : hearts[1];
+	return q + (q * 2.2 + vec3(0.16, 0.05, 0.01)) * vec3(1.0, 0.40, 0.12) * max(fire.w, 0.0) * exp(-max(0.0, distance(fire.xyz, b.w) - 3.6) * 0.42);
+}
+// A colour in the shade: cold for cold ones, red brown for yellow ones, never olive.
+vec3 dim(vec3 c) {
+	return c * mix(vec3(0.50, 0.47, 0.72), vec3(0.68, 0.43, 0.31), clamp((min(c.r, c.g) - c.b) * 2.0, 0.0, 1.0));
+}
+// The painted tile laid round a body from the side it is seen from, s how fine.
+vec4 wrap(Body b, float s) {
+	vec3 v = b.v * s, x = dFdx(v), y = dFdy(v), a = abs(b.n);
+	if (a.y > a.x && a.y > a.z) return textureGrad(paint, v.xz, x.xz, y.xz);
+	return a.x > a.z ? textureGrad(paint, v.zy + 0.31, x.zy, y.zy) : textureGrad(paint, v.xy + 0.57, x.xy, y.xy);
+}
+// Which way the ground faces.
+vec3 facing(vec4 l) {
+	return normalize(vec3(-l.w, 1.0, l.z));
+}
+// 0 at the foot of a hill, 1 on its crest.
+float crest(vec2 p) {
+	return smoothstep(-6.0, 5.0, hh(p) - 0.5 * (hh(p + vec2(0.0, 14.0)) + hh(p - vec2(0.0, 14.0))));
+}
+// Rows of small things soften the faster you are, or they would seem to jump: 1 when slow, the least when fast.
+float calm(float least) {
+	return mix(1.0, least, smoothstep(0.1, 0.75, org.w));
+}
+// Long pale marks down the hill, there only when you are fast.
+float rush(vec2 p, float d) {
+	vec2 g = vec2(p.x / 0.8, p.y / 25.6);
+	float c = floor(g.x), o = h1(mod(c, 97.0) + 7.0), z = g.y + o * 9.0, r = h1(mod(c * 7.0 + mod(floor(z), 10.0) * 13.0, 97.0) + 31.0), a = max(fwidth(g.x), 0.02);
+	return step(0.72, r) * sin(3.1416 * fract(z)) * (1.0 - smoothstep(0.16, 0.16 + a * 1.5, abs(fract(g.x) - 0.5))) * (1.0 - smoothstep(0.25, 0.6, a)) * smoothstep(0.25, 0.8, org.w) * smoothstep(4.0, 9.0, d) * (1.0 - smoothstep(55.0, 95.0, d));
+}
+// A scarf that burns: its own colour, then a flame of that colour, then nearly white, so it always says whose it is.
+vec3 burn(Cloth s, vec3 flame, vec3 tip) {
+	float r = texture(paint, vec2(s.across * 0.30, s.along * 0.13 + float(s.who) * 0.3)).r, f = s.along * 0.17 + (r - 0.5) * 0.42;
+	vec3 own = mix(s.c, s.c * 0.62, crisp(0.6, r)), hot = mix(max(own, vec3(0.12)), flame, 0.45);
+	hot /= max(max(hot.r, hot.g), hot.b);
+	return mix(mix(own, hot, s.heat * step(0.34, f)), mix(hot, tip, 0.72), s.heat * step(0.68, f));
+}
+// How far one way of looking is from another on the screen: what is round stays round at its edge too.
+float disc(vec3 r, vec3 to) {
+	vec3 f = vec3(VP[0].w, VP[1].w, VP[2].w);
+	return dot(f, to) <= 0.0 ? 9.0 : distance(r / dot(f, r), to / dot(f, to));
+}
+`
+
+// Everything a look's programs begin with. What a program does not use the browser leaves out.
+export function speech(look: Look) {
+	return Array.join(
+		[
+			COMMON,
+			`#define SUN vec3(${pipe(
+				look.sun,
+				Array.map(value => value.toFixed(5)),
+				Array.join(', ')
+			)})`,
+			...Array.map(
+				Record.toEntries(look.grass),
+				pair => `#define ${String.toUpperCase(pair[0])} ${pair[1].toFixed(4)}`
+			),
+			GROUND,
+			THINGS,
+			...Array.map(Record.values(HEADS), head => `${head};`),
+			SHARED,
+			look.own,
+			...Array.map(Record.toEntries(HEADS), pair => `${pair[1]} {${look.words[pair[0]]}\n}`)
+		],
+		'\n'
+	)
+}
