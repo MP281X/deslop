@@ -1,25 +1,11 @@
-import {
-	Number,
-	Array,
-	Context,
-	Effect,
-	Function,
-	Layer,
-	Option,
-	Predicate,
-	Redacted,
-	Result,
-	Schema,
-	Struct,
-	pipe
-} from 'effect'
+import {Number, Array, Context, Effect, Function, Layer, Option, Redacted, Result, Schema, Struct, pipe} from 'effect'
 import type {Cause} from 'effect'
 
 import type {AiError, Prompt} from 'effect/ai'
 import type {HttpClient} from 'effect/http'
 
 import type {AiUnavailableError} from '@deslop/runtime/server/ai'
-import {AiGateway, aiFailure} from '@deslop/runtime/server/ai'
+import {AiGateway, aiFailure, isAccountFailure} from '@deslop/runtime/server/ai'
 import {withOutcome} from '@deslop/runtime/shared/spans'
 
 import {ProviderOrganization, cited, normalizeOrganization} from './tags.ts'
@@ -27,7 +13,6 @@ import {ProviderOrganization, cited, normalizeOrganization} from './tags.ts'
 import {fitText} from '#notes/content.ts'
 import {NoteId, NotesError, Rule} from '#notes/contract.ts'
 import type {Lesson, Picture, TagEntry} from '#notes/contract.ts'
-import {ORGANIZER_DENIED, ORGANIZER_FAILED} from '#notes/shared.ts'
 import type {Linked} from '#sources/document.ts'
 
 // oxlint-disable-next-line @deslop/lint/schema-class -- a provider answer: a class root makes structured output repeat the schema under $defs in every request
@@ -59,18 +44,12 @@ export const Lessons = Schema.fromJsonString(
 )
 
 // A provider response can contain headers and URLs. Keep it in the redacted cause.
-function failure(cause: AiError.AiError | AiUnavailableError | Cause.TimeoutError | NotesError | Schema.SchemaError) {
-	if (Predicate.isTagged(cause, 'NotesError')) return cause
-	const message =
-		Predicate.isTagged(cause, 'AiError') && Predicate.isTagged(cause.reason, 'AuthenticationError')
-			? ORGANIZER_DENIED
-			: ORGANIZER_FAILED
+function failure(cause: AiError.AiError | AiUnavailableError | Cause.TimeoutError | Schema.SchemaError) {
+	const said = Schema.isSchemaError(cause) ? Option.none<string>() : aiFailure(cause)
 	return NotesError.make({
 		cause: Option.some(Redacted.make(cause)),
-		message: Predicate.isTagged(cause, 'AiUnavailableError')
-			? Option.getOrElse(aiFailure(cause), Function.constant('AI processing is unavailable.'))
-			: message,
-		reason: Option.liftPredicate('Unavailable' as const, () => Predicate.isTagged(cause, 'AiUnavailableError'))
+		message: Option.getOrElse(said, Function.constant('Stash could not organize this note.')),
+		reason: Option.liftPredicate('Unavailable' as const, () => isAccountFailure(cause))
 	})
 }
 

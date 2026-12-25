@@ -69,7 +69,7 @@ actor PendingShares {
 
   // The newest first, where it is seen to arrive.
   func look() async throws -> [SharedBookings.Share] {
-    let queue = try ShareQueue(app: .main)
+    guard let queue = try ShareQueue(app: .main) else { return [] }
     var shares: [SharedBookings.Share] = []
     let now = Date()
     for (body, queued) in try queue.waiting(now: now).reversed() {
@@ -112,8 +112,7 @@ actor PendingShares {
   private func send(_ id: String) async throws {
     resent[id] = Date()
     defer { retrying.remove(id) }
-    let queue = try ShareQueue(app: .main)
-    guard let body = try Self.body(id, in: queue), let request = queue.request(for: body) else { return }
+    guard let queue = try ShareQueue(app: .main), let body = try Self.body(id, in: queue), let request = queue.request(for: body) else { return }
     // One that fails at once is still seen to have been tried.
     async let seen: ()? = try? Task.sleep(for: .milliseconds(600))
     let answer: ShareAnswer
@@ -128,7 +127,7 @@ actor PendingShares {
   }
 
   func drop(_ id: String) throws {
-    guard let body = try Self.body(id, in: ShareQueue(app: .main)) else { return }
+    guard let queue = try ShareQueue(app: .main), let body = try Self.body(id, in: queue) else { return }
     try FileManager.default.removeItem(at: body)
     try? FileManager.default.removeItem(at: ShareAnswer.file(for: body))
     ShareFailure.settled(id)
@@ -185,7 +184,7 @@ final class SharedBookings {
   // Looks at once, whenever the queue changes, such as a booking shared from beside Trips or an answer that came, and every few seconds while one is on its way.
   func watch() async {
     ShareFailure.ask()
-    guard let folder = try? ShareQueue(app: .main).folder else { return }
+    guard let folder = try? ShareQueue(app: .main)?.folder else { return }
     try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
     let (changes, change) = AsyncStream.makeStream(of: Void.self, bufferingPolicy: .bufferingNewest(1))
     let watched = DispatchSource.makeFileSystemObjectSource(fileDescriptor: open(folder.path, O_EVTONLY), eventMask: .write)

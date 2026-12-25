@@ -8,7 +8,7 @@ import {TestClock} from 'effect/testing'
 
 import type {Range} from '@deslop/components/range'
 
-import {ServiceName, SpanId, SpanLocator, TraceId, ourService} from './contract.ts'
+import {SpanId, SpanLocator, TraceId} from './contract.ts'
 import {readIncidents, scopeNotices} from './notifications.ts'
 import {Telemetry} from './server.ts'
 
@@ -126,16 +126,16 @@ it.layer(layer)(test =>
 			)
 			const timeline = yield* telemetry.readTimeline(id)
 			const failure = SpanLocator.make({spanId: SpanId.make(failed), traceId: id})
-			assert.deepStrictEqual(timeline.tree.failure, Option.some(failure))
-			assert.deepStrictEqual(Array.map(timeline.tree.spans, Struct.get('name')), ['root', 'failed', 'linked', 'child'])
+			assert.deepStrictEqual(timeline.failure, Option.some(failure))
+			assert.deepStrictEqual(Array.map(timeline.spans, Struct.get('name')), ['root', 'failed', 'linked', 'child'])
 			assert.deepStrictEqual(
-				Option.getOrThrow(Array.findFirst(timeline.tree.spans, span => span.name === 'linked')).parent,
+				Option.getOrThrow(Array.findFirst(timeline.spans, span => span.name === 'linked')).parent,
 				Option.some(failure)
 			)
 
 			const selected = SpanLocator.make({spanId: SpanId.make(root), traceId: linked})
-			const attrs = yield* telemetry.readAttributes(timeline.ids, selected)
-			assert.strictEqual(Option.getOrThrow(attrs).attributes['db.query.text'], 'SELECT 42')
+			const attrs = yield* telemetry.readAttributes(selected)
+			assert.strictEqual(attrs.attributes['db.query.text'], 'SELECT 42')
 			const logs = yield* telemetry.readLogs(selected, 20)
 			assert.lengthOf(logs.logs, 20)
 			assert.isTrue(logs.more)
@@ -143,8 +143,8 @@ it.layer(layer)(test =>
 			assert.deepStrictEqual(Array.map(local.logs, Struct.get('message')), ['root log'])
 			assert.isFalse(local.more)
 			const logsOnly = yield* telemetry.readTimeline(logOnly)
-			assert.strictEqual(DateTime.toEpochMillis(logsOnly.tree.start), 0.5)
-			assert.deepStrictEqual(logsOnly.tree.spans, [])
+			assert.strictEqual(DateTime.toEpochMillis(logsOnly.start), 0.5)
+			assert.deepStrictEqual(logsOnly.spans, [])
 		})
 	)
 )
@@ -190,17 +190,39 @@ it.layer(layer)(test =>
 	)
 )
 
-it.layer(layer)(test => {
+// A run that starts at a minute and lasts ten seconds.
+function minuteRun(minute: number, name: string, status: number, id: number) {
+	return {
+		endTimeUnixNano: `${minute * 60_000_000_000 + 10_000_000_000}`,
+		name,
+		spanId: '1111111111111111',
+		startTimeUnixNano: `${minute * 60_000_000_000}`,
+		status: {code: status},
+		traceId: String.padStart(id.toString(16), 32, '0')
+	}
+}
+
+it.layer(layer)(test =>
 	test.effect(
-		'names only the apps under apps from a sender, and no other program',
+		'keeps what the apps under apps send, and nothing of another program',
 		Effect.fnUntraced(function* () {
-			const ours = yield* Effect.succeed(['@deslop/trips-ios', 'gateway-ios', 'stash-server'])
-			for (const name of ours) assert.isTrue(ourService(ServiceName.make(name)))
-			const other = yield* Effect.succeed(['dualos-api', '@deslop/trips-offline-ios', 'fixture-ios'])
-			for (const name of other) assert.isFalse(ourService(ServiceName.make(name)))
+			const services = ['@deslop/trips-ios', 'gateway-ios', 'stash-server', 'dualos-api', '@deslop/trips-offline-ios']
+			yield* (yield* Ingestion).ingestTraces(
+				yield* Schema.decodeEffect(TracesRequest)({
+					resourceSpans: Array.map(services, (service, index) => ({
+						resource: {attributes: [{key: 'service.name', value: {stringValue: service}}]},
+						scopeSpans: [{spans: [minuteRun(0, 'Read', 0, index)]}]
+					}))
+				}),
+				'identified'
+			)
+			assert.deepStrictEqual(
+				Array.map(yield* everyOperation('1h'), found => found.operation.app),
+				['gateway', 'stash', 'trips']
+			)
 		})
 	)
-})
+)
 
 const slowFailures = Effect.fnUntraced(function* (minute: number, offset: number) {
 	const start = minute * 60_000
@@ -263,18 +285,6 @@ it.layer(layer)(test =>
 		})
 	)
 )
-
-// A run that starts at a minute and lasts ten seconds.
-function minuteRun(minute: number, name: string, status: number, id: number) {
-	return {
-		endTimeUnixNano: `${minute * 60_000_000_000 + 10_000_000_000}`,
-		name,
-		spanId: '1111111111111111',
-		startTimeUnixNano: `${minute * 60_000_000_000}`,
-		status: {code: status},
-		traceId: String.padStart(id.toString(16), 32, '0')
-	}
-}
 
 // Failed runs of one route of Stash, each starting at its millisecond.
 const failuresAt = Effect.fnUntraced(function* (name: string, starts: readonly number[]) {

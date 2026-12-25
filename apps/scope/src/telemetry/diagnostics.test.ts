@@ -78,7 +78,7 @@ it.layer(layer)(test =>
 				yield* Schema.decodeEffect(TracesRequest)({resourceSpans: [{resource: RESOURCE, scopeSpans: [{spans: rows}]}]}),
 				'identified'
 			)
-			const trace = (yield* telemetry.readTimeline(ID, Option.some(pick.spanId))).tree
+			const trace = yield* telemetry.readTimeline(ID, Option.some(pick.spanId))
 			assert.strictEqual(trace.spans.length, TIMELINE_SPANS)
 			assert.strictEqual(trace.omitted, rows.length - TIMELINE_SPANS)
 			// The trace's own failure comes first; the one joined to it still shows.
@@ -87,7 +87,7 @@ it.layer(layer)(test =>
 			assert.isTrue(Array.some(trace.spans, span => SpanLocator.same(span, pick)))
 			assert.isTrue(Array.some(trace.spans, span => span.name === 'linked' && span.depth === 1))
 			const summary = yield* telemetry.readTimeline(ID)
-			assert.isTrue(Array.some(summary.tree.spans, span => span.name === 'slow' && span.depth === 1))
+			assert.isTrue(Array.some(summary.spans, span => span.name === 'slow' && span.depth === 1))
 		})
 	)
 )

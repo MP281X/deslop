@@ -22,9 +22,6 @@ const TRACKING_PARAMETERS = [
 // A post's address, under its author's handle or without one.
 const X_POST = /^\/(?:i\/web|i|\w+)\/status\/(?<id>\d+)(?:\/|$)/u
 
-export const ORGANIZER_DENIED = 'The organizer was denied access.'
-export const ORGANIZER_FAILED = 'Stash could not organize this note.'
-
 export const URL_PATTERN = /https?:\/\/[^\s<>"]+/iu
 // The address of one photo or video of an X post, naming the post. X names it among the post's links, though the post shows the photo or video itself.
 export const X_MEDIA_LINK =
@@ -42,10 +39,7 @@ function isWebLink(url: string) {
 	if (Option.isNone(String.match(url, /^https?:\/\//iu))) return false
 	return Option.exists(
 		Option.liftThrowable((value: string) => new URL(value))(url),
-		found =>
-			(found.protocol === 'https:' || found.protocol === 'http:') &&
-			String.isEmpty(found.username) &&
-			String.isEmpty(found.password)
+		found => String.isEmpty(found.username) && String.isEmpty(found.password)
 	)
 }
 
@@ -135,20 +129,16 @@ export function captureUrl(text: string) {
 	)
 }
 
-export function linkKey(url: string) {
+// What makes two captures one note: a post by its id under any handle, a link by its canonical form, words as written apart from line endings and surrounding space, and a photo by its exact bytes.
+export function captureKey(text: string) {
+	const url = captureUrl(text)
+	if (Predicate.isUndefined(url)) return `text:${String.trim(String.replaceAll(text, /\r\n?/gu, '\n'))}`
 	const found = new URL(url)
 	return pipe(
 		String.match(found.pathname, X_POST),
 		Option.filter(() => found.hostname === 'x.com'),
 		Option.match({onNone: () => `link:${url}`, onSome: post => `post:x:${post[1]}`})
 	)
-}
-
-// What makes two captures one note: a post by its id under any handle, a link by its canonical form, words as written apart from line endings and surrounding space, and a photo by its exact bytes.
-export function captureKey(text: string) {
-	const url = captureUrl(text)
-	if (Predicate.isUndefined(url)) return `text:${String.trim(String.replaceAll(text, /\r\n?/gu, '\n'))}`
-	return linkKey(url)
 }
 
 export function imageKey(sha256: string) {

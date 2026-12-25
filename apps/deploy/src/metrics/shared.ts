@@ -1,29 +1,8 @@
-import {Array, DateTime, Duration, Number, Option, Record, String, Struct, Tuple, pipe} from 'effect'
+import {Array, Duration, Number, Option, Record, Struct, Tuple, pipe} from 'effect'
 
 import {memoryOf} from '@deslop/components/format'
 
 import type {AppSample, Sample} from './contract.ts'
-
-import type {AppId} from '#inventory/contract.ts'
-
-export function chartWindow(range: Duration.Duration, now: DateTime.Utc) {
-	return {end: now, start: DateTime.subtractDuration(now, range)}
-}
-
-// A band's label: the page's name for the app when it has a row, else the unit or container the id names.
-export function bandName(id: AppId, labels: Record<AppId, string>) {
-	return pipe(
-		labels,
-		Record.get(id),
-		Option.getOrElse(() =>
-			pipe(
-				id,
-				String.replace(/^container:/u, 'container '),
-				String.replaceAll(/^service:[a-z]+:(?:deslop-)?|\.service$/gu, '')
-			)
-		)
-	)
-}
 
 // Keep sub-tenth readings instead of rounding true activity to zero.
 export function roundedPercent(value: number) {
@@ -87,7 +66,7 @@ export function meansOf(samples: readonly Sample[]) {
 		apps: Record.fromEntries(appMeans(samples)),
 		machine: {
 			cpu: mean(samples, Struct.get('cpu')),
-			memory: mean(samples, sample => Option.liftPredicate(sample.memoryUsed, () => sample.memoryTotal > 0))
+			memory: mean(samples, sample => Option.some(sample.memoryUsed))
 		} satisfies Usage
 	}
 }

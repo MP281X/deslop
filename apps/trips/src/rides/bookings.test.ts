@@ -27,31 +27,29 @@ const RIDE = Struct.pick(
 )
 
 it('reads local ticket times in the place zone and explicit offsets as given', () => {
-	assert.deepStrictEqual(instantOf('2026-10-28T16:40', Option.some('Europe/Rome')), Option.some(DEPARTS))
-	assert.deepStrictEqual(instantOf('2026-10-28T17:40+02:00', Option.some('Europe/London')), Option.some(DEPARTS))
-	assert.deepStrictEqual(instantOf('2026-10-28T17:40+02:00', Option.none()), Option.some(DEPARTS))
-	assert.deepStrictEqual(instantOf('2026-10-28T15:40Z', Option.none()), Option.some(DEPARTS))
-	assert.deepStrictEqual(instantOf('2026-10-28T16:40', Option.none()), Option.none())
+	assert.deepStrictEqual(instantOf('2026-10-28T16:40', 'Europe/Rome'), Option.some(DEPARTS))
+	assert.deepStrictEqual(instantOf('2026-10-28T17:40+02:00', 'Europe/London'), Option.some(DEPARTS))
+	assert.deepStrictEqual(instantOf('2026-10-28T15:40Z', 'Europe/Rome'), Option.some(DEPARTS))
 })
 
 it('reads no moment from a date or clock the place never shows', () => {
 	assert.deepStrictEqual(
 		[
-			instantOf('2026-02-30T12:00', Option.some('Europe/Rome')),
-			instantOf('2026-02-30T12:00+01:00', Option.none()),
-			instantOf('2026-03-29T02:30', Option.some('Europe/Rome')),
-			instantOf('2026-10-28T25:10', Option.some('Europe/Rome'))
+			instantOf('2026-02-30T12:00', 'Europe/Rome'),
+			instantOf('2026-02-30T12:00+01:00', 'Europe/Rome'),
+			instantOf('2026-03-29T02:30', 'Europe/Rome'),
+			instantOf('2026-10-28T25:10', 'Europe/Rome')
 		],
 		[Option.none(), Option.none(), Option.none(), Option.none()]
 	)
 	// The hour repeated as summer time ends names two moments, so it reads as neither; the same clock with its offset names one.
-	assert.deepStrictEqual(instantOf('2026-10-25T02:30', Option.some('Europe/Rome')), Option.none())
+	assert.deepStrictEqual(instantOf('2026-10-25T02:30', 'Europe/Rome'), Option.none())
 	assert.deepStrictEqual(
-		instantOf('2026-10-25T02:30+01:00', Option.none()),
+		instantOf('2026-10-25T02:30+01:00', 'Europe/Rome'),
 		Option.some(DateTime.makeUnsafe('2026-10-25T01:30:00Z'))
 	)
 	assert.deepStrictEqual(
-		instantOf('2026-10-25T03:30', Option.some('Europe/Rome')),
+		instantOf('2026-10-25T03:30', 'Europe/Rome'),
 		Option.some(DateTime.makeUnsafe('2026-10-25T02:30:00Z'))
 	)
 })
@@ -188,6 +186,7 @@ it('keeps the seat printed on the pass over the seat in the confirmation, in any
 	const seatless = ticket(pass('N1', NOWHERE))
 	const reissued = ticket(pass('N1', Option.some('14C')))
 	for (const order of [
+		[ticket(pass('N1', Option.some('12A'))), reissued],
 		[pdf, reissued],
 		[reissued, pdf],
 		[pdf, seatless, reissued],

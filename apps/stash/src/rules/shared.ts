@@ -4,8 +4,6 @@ import {noneYetOf} from '@deslop/components/format'
 
 import {Rule, TagEntry} from '#notes/contract.ts'
 
-// A tag's page that has nothing to show, as the web titles it.
-export const NO_RULES = noneYetOf('rules')
 // Past this many notes a tag splits in two, neither half with fewer than the other.
 export const SPLIT_ABOVE = 60
 export const HALF_OF_A_SPLIT = 5
@@ -62,7 +60,7 @@ export function pageMarkdown(
 					)
 				)
 			),
-			...Array.match(page.rules, {onEmpty: () => [`${NO_RULES}.`], onNonEmpty: () => []})
+			...Array.match(page.rules, {onEmpty: () => [`${noneYetOf('rules')}.`], onNonEmpty: () => []})
 		],
 		'\n\n'
 	)
@@ -77,16 +75,5 @@ export function tagLabel(tag: string) {
 		String.trim,
 		String.replace(/^#+/u, ''),
 		String.replaceAll(/\s+/gu, '-')
-	)
-}
-
-// A tag's name as the AI may spell it, made a tag: lowercase words joined by hyphens.
-export function tagSpelling(name: string) {
-	return pipe(
-		name,
-		String.toLowerCase,
-		String.trim,
-		String.replaceAll(/[^\p{L}\p{N}]+/gu, '-'),
-		String.replaceAll(/^-|-$/gu, '')
 	)
 }

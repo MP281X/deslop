@@ -2,10 +2,10 @@ import {assert, it} from '@effect/vitest'
 
 import {Array, DateTime, Duration, Option, Schema, Struct} from 'effect'
 
-import {AppSample, Disk, HistoryRead, Sample} from './contract.ts'
-import {MetricSummary, ResourceHistoryInput, focusedResourceHistory} from './mcp.ts'
+import {AppSample, MetricSummary, Sample} from './contract.ts'
+import {ResourceHistoryInput, focusedResourceHistory} from './mcp.ts'
 
-import {AppId, ItemId, Snapshot, UnitId} from '#inventory/contract.ts'
+import {AppId, InventoryItem, ItemId} from '#inventory/contract.ts'
 
 const GIB = 1024 ** 3
 const MIB = 1024 ** 2
@@ -18,53 +18,21 @@ const SCOPE = AppId.make('service:user:deslop-scope.service')
 const T3 = AppId.make('service:user:t3code.service')
 const STASH = AppId.make('service:user:deslop-stash.service')
 
-const snapshot = Snapshot.make({
+const snapshot = {
+	errors: [],
+	exposures: [],
 	host: 'worker',
-	items: [
-		{
+	items: Array.map(['deslop-gateway', 'deslop-scope', 't3code', 'deslop-stash'], name =>
+		InventoryItem.make({
 			active: true,
-			id: ItemId.make('user:deslop-gateway.service'),
+			id: ItemId.make(`user:${name}.service`),
 			kind: 'service',
-			name: UnitId.make('deslop-gateway.service'),
+			name: `${name}.service`,
 			running: true,
-			scope: Option.some('user'),
-			state: 'running',
-			url: Option.none()
-		},
-		{
-			active: true,
-			id: ItemId.make('user:deslop-scope.service'),
-			kind: 'service',
-			name: UnitId.make('deslop-scope.service'),
-			running: true,
-			scope: Option.some('user'),
-			state: 'running',
-			url: Option.none()
-		},
-		{
-			active: true,
-			id: ItemId.make('user:t3code.service'),
-			kind: 'service',
-			name: UnitId.make('t3code.service'),
-			running: true,
-			scope: Option.some('user'),
-			state: 'running',
-			url: Option.none()
-		},
-		{
-			active: true,
-			id: ItemId.make('user:deslop-stash.service'),
-			kind: 'service',
-			name: UnitId.make('deslop-stash.service'),
-			running: true,
-			scope: Option.some('user'),
-			state: 'running',
-			url: Option.none()
-		}
-	],
-	sources: [],
-	time: NOW
-})
+			state: 'running'
+		})
+	)
+}
 
 function sampleAt(
 	minutesAgo: number,
@@ -120,15 +88,15 @@ const slots: readonly Option.Option<Sample>[] = [
 	Option.some(latest)
 ]
 
-const history = HistoryRead.make({
-	disks: [Disk.make({total: 100 * GIB, used: 50 * GIB})],
+const history = {
+	disks: [{total: 100 * GIB, used: 50 * GIB}],
 	error: Option.none(),
 	latestCpu: Option.some(20),
 	load: [1.2, 0.8, 0.5],
 	slots,
 	stale: false,
 	time: NOW
-})
+}
 
 it('aggregates apps across the whole window rather than only the latest sample and respects cpu sort and limit without a synthetic other row', () => {
 	const input = Schema.decodeSync(ResourceHistoryInput)({limit: 3, minutes: 60, sort: 'cpu'})
@@ -183,7 +151,7 @@ it('keeps unread CPU below zero CPU when sorting by cpu', () => {
 		memoryUsed: 2 * GIB,
 		storageUsed: Option.none()
 	})
-	const read = HistoryRead.make({
+	const read = {
 		disks: [],
 		error: Option.some('Partial sample'),
 		latestCpu: Option.some(1),
@@ -191,7 +159,7 @@ it('keeps unread CPU below zero CPU when sorting by cpu', () => {
 		slots: [...Array.makeBy(59, () => Option.none<Sample>()), Option.some(zeroCpuSample)],
 		stale: true,
 		time: NOW
-	})
+	}
 	const result = focusedResourceHistory(
 		{history: read, snapshot},
 		Schema.decodeSync(ResourceHistoryInput)({minutes: 60, sort: 'cpu'})
@@ -204,9 +172,7 @@ it('keeps unread CPU below zero CPU when sorting by cpu', () => {
 it('weights partial machine slots by measured time and keeps current CPU separate', () => {
 	const full = Sample.make(Struct.assign(earlier, {cpu: Option.some(1)}))
 	const partial = Sample.make(Struct.assign(latest, {cpu: Option.some(61), measured: Duration.seconds(1)}))
-	const read = HistoryRead.make(
-		Struct.assign(history, {latestCpu: Option.some(90), slots: [Option.some(full), Option.some(partial)]})
-	)
+	const read = Struct.assign(history, {latestCpu: Option.some(90), slots: [Option.some(full), Option.some(partial)]})
 	const result = focusedResourceHistory({history: read, snapshot}, Schema.decodeSync(ResourceHistoryInput)({}))
 	assert.deepEqual(result.cpuPct.mean, Option.some(2))
 	assert.deepEqual(Option.flatMap(result.now, Struct.get('cpuPct')), Option.some(90))
@@ -221,7 +187,10 @@ it('breaks apparent ties on unrounded readings before limiting the result', () =
 			])
 		})
 	)
-	const window = HistoryRead.make(Struct.assign(history, {slots: [Option.some(close)]}))
 	const input = Schema.decodeSync(ResourceHistoryInput)({limit: 1, minutes: 60, sort: 'cpu'})
-	assert.strictEqual(focusedResourceHistory({history: window, snapshot}, input).apps[0]?.name, 'gateway')
+	assert.strictEqual(
+		focusedResourceHistory({history: Struct.assign(history, {slots: [Option.some(close)]}), snapshot}, input).apps[0]
+			?.name,
+		'gateway'
+	)
 })

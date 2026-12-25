@@ -17,7 +17,6 @@ import {Exposures} from '#exposures/server.ts'
 import {MachineHealth} from '#health/server.ts'
 import {inventoryToolHandlers, inventoryTools} from '#inventory/mcp.ts'
 import {Inventory} from '#inventory/server.ts'
-import {Machine} from '#machine/server.ts'
 import {metricsToolHandlers, metricsTools} from '#metrics/mcp.ts'
 import {Metrics} from '#metrics/server.ts'
 import {deployNotifications} from '#push/notifications.ts'
@@ -28,9 +27,8 @@ const layerServices = Layer.unwrap(
 	Effect.gen(function* () {
 		const directory = yield* dataDirectory
 		return MachineHealth.layer.pipe(
-			Layer.provideMerge(Machine.layer),
-			Layer.provideMerge((yield* Installed) ? Exposures.layer(directory) : Exposures.scratch),
 			Layer.provideMerge(Layer.mergeAll(Metrics.layer, Inventory.layer)),
+			Layer.provideMerge((yield* Installed) ? Exposures.layer(directory) : Exposures.scratch),
 			Layer.provide(ToolPath.layer)
 		)
 	})

@@ -2,14 +2,14 @@ import {Config, Context, Effect, Layer, Option, Redacted, Schema, pipe} from 'ef
 
 import {Digest, SecureRandom} from 'effect/crypto'
 import {Base64Url} from 'effect/encoding'
-import {HttpClientRequest, UrlParams} from 'effect/http'
+import {HttpClientRequest} from 'effect/http'
 import type {HttpClient} from 'effect/http'
 
 import {Origins} from '@deslop/runtime/server/origins'
-import {asAuthError, AuthError, DEVELOPER, UserId} from '@deslop/runtime/shared/auth'
+import {asAuthError, AuthError, DEVELOPER, outageUnlessRefused, UserId} from '@deslop/runtime/shared/auth'
 import {fetchDecoded, okJson} from '@deslop/runtime/shared/fetch'
 
-import {GitHubClientId, GitHubOAuthState, GitHubToken, GitHubUser} from './contract.ts'
+import {GitHubOAuthState, GitHubToken, GitHubUser} from './contract.ts'
 import type {PendingSignIn, SignInParams} from './contract.ts'
 import {pendingSignIns} from './pending.ts'
 import {accessTokenOf} from './token.ts'
@@ -29,10 +29,6 @@ export const ownerId = Effect.gen(function* () {
 
 export const noAccess = AuthError.make({message: 'This account has no access', reason: 'Refused'})
 
-function unavailable(message: string) {
-	return Effect.mapError(cause => AuthError.make({cause: Option.some(cause), message, reason: 'Unavailable'}))
-}
-
 // A sign-in's pending step travels sealed in the browser's own login cookie for ten minutes, so no sign-in can push out another; a Gateway restart drops the key and cancels it.
 export class GitHub extends Context.Service<GitHub>()('@deslop/gateway/github/server/GitHub', {
 	make: Effect.gen(function* () {
@@ -44,14 +40,8 @@ export class GitHub extends Context.Service<GitHub>()('@deslop/gateway/github/se
 		const client = yield* Effect.context<HttpClient.HttpClient>()
 		const digest = yield* Digest.Digest
 		const provider = yield* Config.all({
-			clientId: Config.schema(GitHubClientId, 'GITHUB_CLIENT_ID'),
+			clientId: Config.String('GITHUB_CLIENT_ID'),
 			secret: Config.Redacted('GITHUB_CLIENT_SECRET')
-		})
-		const user = Effect.fnUntraced(function* (request: HttpClientRequest.HttpClientRequest) {
-			return yield* Effect.provideContext(
-				fetchDecoded(HttpClientRequest.setHeaders(request, HEADERS), okJson(GitHubUser), '10 seconds'),
-				client
-			)
 		})
 		return {
 			finish: Effect.fn('GitHub.finish')(function* (code: string, pending: PendingSignIn) {
@@ -69,32 +59,35 @@ export class GitHub extends Context.Service<GitHub>()('@deslop/gateway/github/se
 					),
 					okJson(GitHubToken),
 					'10 seconds'
-				).pipe(
-					Effect.provideContext(client),
-					unavailable('GitHub could not finish the sign-in'),
-					Effect.flatMap(accessTokenOf)
+				).pipe(outageUnlessRefused('GitHub could not finish the sign-in'), Effect.flatMap(accessTokenOf))
+				return yield* outageUnlessRefused('GitHub could not read the account')(
+					fetchDecoded(
+						HttpClientRequest.bearerToken(
+							HttpClientRequest.get('https://api.github.com/user', {headers: HEADERS}),
+							token
+						),
+						okJson(GitHubUser),
+						'10 seconds'
+					)
 				)
-				return yield* pipe(
-					user(HttpClientRequest.bearerToken(HttpClientRequest.get('https://api.github.com/user'), token)),
-					unavailable('GitHub could not read the account')
-				)
-			}),
+			}, Effect.provideContext(client)),
 			resume: sealing.open,
 			start: Effect.fn('GitHub.start')(function* (flow: SignInParams) {
 				const state = GitHubOAuthState.make(yield* nonce)
 				const verifier = yield* nonce
 				const hash = yield* digest.digest(Digest.sha256, new TextEncoder().encode(verifier))
-				const url = new URL('https://github.com/login/oauth/authorize')
-				url.search = UrlParams.toString(
-					UrlParams.fromInput({
-						client_id: provider.clientId,
-						code_challenge: Base64Url.encode(hash),
-						code_challenge_method: 'S256',
-						redirect_uri: CALLBACK,
-						state
-					})
-				)
-				return {sealed: yield* sealing.seal(state, flow, Redacted.make(verifier)), state, url: url.href}
+				const query = new URLSearchParams({
+					client_id: provider.clientId,
+					code_challenge: Base64Url.encode(hash),
+					code_challenge_method: 'S256',
+					redirect_uri: CALLBACK,
+					state
+				})
+				return {
+					sealed: yield* sealing.seal(state, flow, Redacted.make(verifier)),
+					state,
+					url: `https://github.com/login/oauth/authorize?${query}`
+				}
 			}, asAuthError('Cannot start GitHub sign-in'))
 		}
 	})

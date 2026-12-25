@@ -95,9 +95,8 @@ private actor PendingShares {
   // refusal is listed with the server's reason until the person deletes it; any other failure is sent again, and is
   // listed as waiting while it still fails.
   private func scan() async throws -> [[String: String]] {
-    let store = try ShareStore(app: .main)
     let manager = FileManager.default
-    guard manager.fileExists(atPath: store.folder.path) else { return [] }
+    guard let store = try ShareStore(app: .main), manager.fileExists(atPath: store.folder.path) else { return [] }
     let now = Date()
     let bodies = try manager.contentsOfDirectory(at: store.folder, includingPropertiesForKeys: [.contentModificationDateKey])
     let names = Set(bodies.map(\.lastPathComponent))
@@ -114,7 +113,7 @@ private actor PendingShares {
         continue
       }
       let recorded = try? JSONDecoder().decode(ShareAnswer.self, from: Data(contentsOf: ShareAnswer.file(for: body)))
-      let answer: ShareAnswer
+      let answer: ShareAnswer?
       if let recorded, recorded.accepted || recorded.final {
         answer = recorded
       } else {
@@ -123,19 +122,12 @@ private actor PendingShares {
           refused.append(Self.waiting(body, sending: true))
           continue
         }
-        do {
-          answer = try await Self.send(body, route: route, store: store)
-        } catch {
-          refused.append(Self.waiting(body))
-          continue
-        }
+        answer = try? await Self.send(body, route: route, store: store)
       }
-      if answer.accepted {
+      if answer?.accepted == true {
         Self.remove(body)
-      } else if answer.final {
-        refused.append(Self.waiting(body, refusal: answer.message))
       } else {
-        refused.append(Self.waiting(body))
+        refused.append(Self.waiting(body, refusal: answer.flatMap { $0.final ? $0.refusal : nil }))
       }
     }
     // One the person deleted while another was being sent is not listed again.
@@ -156,7 +148,7 @@ private actor PendingShares {
   // A share the person deleted is never sent again, whatever its answer so far; a file already gone is deleted.
   func discard(id: String) throws {
     guard UUID(uuidString: id) != nil else { throw URLError(.badURL) }
-    let store = try ShareStore(app: .main)
+    guard let store = try ShareStore(app: .main) else { return }
     defer { ShareFailure.settled(id) }
     for kind in ["json", "jpg"] {
       let body = store.folder.appendingPathComponent(id).appendingPathExtension(kind)
@@ -188,10 +180,7 @@ private actor PendingShares {
     let queued = (try? body.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate ?? Date()
     var share = ["id": body.deletingPathExtension().lastPathComponent, "queuedAt": queued.ISO8601Format(), "text": text]
     if sending { share["sending"] = "true" }
-    if let refusal {
-      let reason = refusal.trimmingCharacters(in: .whitespacesAndNewlines)
-      share["refusal"] = reason.isEmpty ? "Stash refused it." : reason
-    }
+    share["refusal"] = refusal
     return share
   }
 

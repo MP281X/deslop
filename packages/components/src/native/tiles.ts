@@ -105,12 +105,10 @@ export type TileShapeOptions = {
 	readonly wide: number
 }
 
-const tileListView = packageView<{
-	readonly accent: string
-	readonly shape: string
-	readonly tiles: string
-	readonly title: string
-}>('TileListView', ['act', 'lost', 'open'])
+const tileListView = packageView<{readonly accent: string; readonly shape: string; readonly tiles: string}>(
+	'TileListView',
+	['act', 'lost', 'open']
+)
 
 export const PlainData = Schema.fromJsonString(Schema.Unknown)
 
@@ -148,16 +146,13 @@ export function tileList<M>(options: {
 	readonly open: Press
 	readonly shape: TileShapeOptions
 	readonly tiles: readonly TileOptions[]
-	// Over the tiles, such as why they may be out of date.
-	readonly title?: string | undefined
 }) {
 	const opens = options.open(
 		tileListView<M>()
 			.key(options.key)
 			.prop('accent', options.accent)
 			.prop('tiles', encodeJson(options.tiles))
-			.prop('shape', encodeJson(options.shape))
-			.prop('title', options.title ?? ''),
+			.prop('shape', encodeJson(options.shape)),
 		'open'
 	)
 	const lost = Predicate.isUndefined(options.lost) ? opens : options.lost(opens, 'lost')

@@ -1,4 +1,4 @@
-// The wind fetches whoever fell behind: it gathers around them and throws them over everybody's heads, or through the heart that stands in between.
+// The wind fetches whoever fell behind: it gathers around them and throws them over everybody's heads, or through the heart that stands in between, if that asks for nothing but speed.
 import {Array, Number, Option, Schema} from 'effect'
 
 import {Rule} from './rule.ts'
@@ -61,10 +61,10 @@ class Gust extends Rule {
 		const along = Number.min(105, (behind + 9) / FLIGHT + figure.rider.vs * 0.92)
 		const giant = this.game.giants.next(figure.rider.s + 6)
 		const heart = giant.s - giant.front - figure.rider.s
-		const isFree = this.game.giants.isBroken(giant) || heart > along * FLIGHT
+		const isFree = this.game.giants.isBroken(giant) || (heart > along * FLIGHT && !giant.isLow(figure.rider))
 		if (
 			!Number.between(behind, {maximum: 300, minimum: 46}) ||
-			!(isFree || (!giant.isTall && Number.between(heart, {maximum: 170, minimum: 58})))
+			!(isFree || (!giant.isTall && !giant.isTrial && Number.between(heart, {maximum: 170, minimum: 58})))
 		) {
 			this.gathered = 0
 			return

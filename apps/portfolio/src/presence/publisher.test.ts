@@ -1,6 +1,6 @@
 import {assert, it} from '@effect/vitest'
 
-import {Context, Deferred, Effect, Layer, Option, Queue, Stream, SubscriptionRef} from 'effect'
+import {Deferred, Effect, Option, Queue, Stream, SubscriptionRef} from 'effect'
 
 import {TestClock} from 'effect/testing'
 
@@ -8,25 +8,17 @@ import {withMoves} from './screen.ts'
 
 import {MoveVisitor} from '#presence/contract.ts'
 
-class CursorSink extends Context.Service<CursorSink, {readonly send: (move: MoveVisitor) => Effect.Effect<void>}>()(
-	'@deslop/portfolio/presence/publisher.test/CursorSink'
-) {}
-
 it.effect(
 	'publishes a pending move on join and never jitter around the last one',
 	Effect.fnUntraced(function* () {
 		const moves = yield* SubscriptionRef.make(Option.none<MoveVisitor>())
 		const sent = yield* Queue.unbounded<MoveVisitor>()
 		const scenes = yield* Queue.unbounded<void>()
-		const sink = Context.get(
-			yield* Layer.build(Layer.mock(CursorSink, {send: move => Effect.asVoid(Queue.offer(sent, move))})),
-			CursorSink
-		)
 		const first = yield* Deferred.make<void>()
 		yield* withMoves(
 			first.pipe(Deferred.await, Stream.fromEffect, Stream.concat(Stream.never)),
 			SubscriptionRef.changes(moves),
-			sink.send
+			move => Effect.asVoid(Queue.offer(sent, move))
 		).pipe(
 			Stream.runForEach(() => Queue.offer(scenes, undefined)),
 			Effect.forkScoped

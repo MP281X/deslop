@@ -62,18 +62,15 @@ export class GatewayWall extends Context.Service<GatewayWall>()('@deslop/gateway
 
 		// The name of the tailnet device a browser signed in from.
 		const hostOf = Effect.fnUntraced(function* (from: CookieSession['address']) {
-			const address = Option.getOrUndefined(Option.filter(from, isTailnetAddress))
-			if (Predicate.isUndefined(address)) return Option.none()
-			const found = Option.getOrUndefined(yield* Effect.option(tailnet.whois(address)))
-			if (Predicate.isUndefined(found)) return Option.none()
-			const name = Option.map(found.Node.Name, dns => String.split(dns, '.')[0])
-			return pipe(
-				found.Node.ComputedName,
-				Option.filter(String.isNonEmpty),
-				Option.orElse(() => name),
-				Option.filter(String.isNonEmpty)
+			const address = yield* pipe(from, Option.filter(isTailnetAddress), Effect.fromOption)
+			const node = (yield* tailnet.whois(address)).Node
+			return yield* pipe(
+				[node.ComputedName, Option.map(node.Name, dns => String.split(dns, '.')[0])],
+				Array.getSomes,
+				Array.findFirst(String.isNonEmpty),
+				Effect.fromOption
 			)
-		})
+		}, Effect.option)
 		const devices = Effect.fnUntraced(function* (secret: Option.Option<string>) {
 			const rows = yield* sessions.list(secret)
 			const hosts = yield* Effect.all(
@@ -86,12 +83,12 @@ export class GatewayWall extends Context.Service<GatewayWall>()('@deslop/gateway
 			)
 		})
 
-		const use = Effect.fnUntraced(function* (id: UserId) {
-			return yield* Effect.all(
+		function use(id: UserId) {
+			return Effect.all(
 				{calls: metering.hours(id, MONTH_HOURS), keys: ai.keys(id), now: DateTime.now},
 				{concurrency: 'unbounded'}
 			)
-		})
+		}
 
 		return {
 			// Saves the key pasted on a provider's tile, deletes the one named, or signs a browser out.

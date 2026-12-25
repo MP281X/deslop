@@ -113,7 +113,7 @@ it('a refused key is broken since its first refusal, and one never saved still t
 	const tiles = keyTiles(
 		[
 			AiKeyEntry.make({
-				id: AiKeyId.make('kept'),
+				keyId: AiKeyId.make('kept'),
 				last4: '1234',
 				lastStatus: Option.some(401),
 				provider: 'anthropic',

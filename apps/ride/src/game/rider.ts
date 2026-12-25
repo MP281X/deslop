@@ -50,6 +50,8 @@ export class Rider {
 	isLit = false
 	// The thumb: down or up, and where to at the side, -1 to 1, as its way to steer means it.
 	hold = false
+	// Whether the thumb was up since a giant threw this rider.
+	eased = true
 	aim = 0
 	// How hard gifts and giants pushed it across since its last step, for a thumb that has to give way to them.
 	pushed = 0
@@ -104,6 +106,7 @@ export class Rider {
 		this.beside = other.beside
 		this.isLit = other.isLit
 		this.hold = other.hold
+		this.eased = other.eased
 		this.aim = other.aim
 		this.sure = other.sure
 		this.heat = other.heat
@@ -176,6 +179,7 @@ export class Rider {
 		this.open = false
 		this.tossed.along = 0
 		this.tossed.up = 0
+		if (!this.hold) this.eased = true
 		this.knack(this, dt)
 	}
 
@@ -252,6 +256,65 @@ export class Rider {
 		this.hurt = 0
 		this.air = true
 		this.sure = false
+	}
+
+	// Missed the heart: the giant flicks you to where it was, and on.
+	flick(across: number, up: number) {
+		this.leave()
+		this.vs = Number.max(this.vs, 40) + 6
+		this.vx += across
+		this.vy = up
+		this.hurt = 0.1
+		this.squash = 0.6
+	}
+
+	// Through something hard that gives way: on, a little slower.
+	batter() {
+		const speed = Number.max(this.speed() * 0.9, 40)
+		this.hurt = 0.05
+		this.vs = speed
+		if (this.air) this.vy = Number.max(this.vy, 6)
+		else this.along = speed
+	}
+
+	// Off something soft, too slow to break it: on, but slower.
+	bump(kept: number) {
+		this.along *= kept
+		this.vs *= kept
+		this.hurt = 0
+	}
+
+	// Through something low: on along the grass, faster.
+	spur(least: number, more: number) {
+		this.along = Number.max(this.along, this.speed()) + more
+		this.vs = Number.max(this.vs, least) + more
+	}
+
+	// A giant throws you: so fast along the way and up.
+	hurl(along: number, up: number) {
+		this.leave()
+		this.vs = along
+		this.vy = up
+		this.thrown = 0
+		this.squash = 1
+		this.eased = false
+	}
+
+	// The same, off something soft: the thumb counts at once.
+	boing(along: number, up: number) {
+		this.hurl(along, up)
+		this.thrown = RISES
+	}
+
+	light() {
+		this.sure = true
+	}
+
+	// So much faster, whichever way it goes.
+	hasten(more: number) {
+		this.along += more
+		this.vs += more
+		this.sure ||= this.speed() > FAST - 4
 	}
 
 	// Where a giant comes down again, the ground throws you on.

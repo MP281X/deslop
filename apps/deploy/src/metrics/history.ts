@@ -1,43 +1,41 @@
 import {Array, DateTime, Duration, Function, Number, Option, Record, Struct, pipe} from 'effect'
 
-import {AppSample, HistoryMinutes, Sample} from './contract.ts'
+import {AppSample, Sample} from './contract.ts'
 import type {MachineSample, Point} from './contract.ts'
-import {appMeans, chartWindow, mean} from './shared.ts'
+import {appMeans, mean} from './shared.ts'
 
-// Each range's series spacing, so its 60 slots hold a few points each. Ten days read the week's hourly series, which keeps its points for them.
-export const SERIES = {
-	10: Duration.seconds(10),
-	60: Duration.minutes(1),
-	1440: Duration.minutes(15),
-	10_080: Duration.hours(1),
-	14_400: Duration.hours(1),
-	43_200: Duration.hours(6)
-} satisfies Record<HistoryMinutes, Duration.Duration>
+// The series stored: the longest range each is read for, and its spacing, so a range's 60 slots hold a few points each.
+export const SERIES = [
+	{range: Duration.minutes(10), step: Duration.seconds(10)},
+	{range: Duration.hours(1), step: Duration.minutes(1)},
+	{range: Duration.days(1), step: Duration.minutes(15)},
+	{range: Duration.days(10), step: Duration.hours(1)},
+	{range: Duration.days(30), step: Duration.hours(6)}
+] as const
 
-// Every series stored, once each.
-export const STEPS = pipe(
-	HistoryMinutes.literals,
-	Array.map(minutes => SERIES[minutes]),
-	Array.dedupeWith(Duration.equals)
-)
-
-// How long a series keeps a point: the longest range that reads it, and one bucket.
-export function retention(step: Duration.Duration) {
+// The spacing of the series a range reads.
+export function stepOf(range: Duration.Duration) {
 	return pipe(
-		HistoryMinutes.literals,
-		Array.filter(minutes => Duration.equals(SERIES[minutes], step)),
-		Array.reduce(Duration.zero, (longest, minutes) => Duration.max(longest, Duration.minutes(minutes))),
-		Duration.sum(step)
+		SERIES,
+		Array.findFirst(series => Duration.isGreaterThanOrEqualTo(series.range, range)),
+		Option.getOrElse(() => SERIES[4]),
+		Struct.get('step')
 	)
+}
+
+// Where a series begins: its range ago, and one bucket.
+export function beginningOf(
+	series: {readonly range: Duration.Duration; readonly step: Duration.Duration},
+	now: DateTime.Utc
+) {
+	return DateTime.subtractDuration(now, Duration.sum(series.range, series.step))
 }
 
 // A point every range of its series has stopped showing, as the prune deletes it.
 export function expired(row: Sample, now: DateTime.Utc) {
 	return Array.some(
-		STEPS,
-		step =>
-			Duration.equals(step, row.step) &&
-			DateTime.toEpochMillis(row.since) < DateTime.toEpochMillis(now) - Duration.toMillis(retention(step))
+		SERIES,
+		series => Duration.equals(series.step, row.step) && DateTime.isLessThan(row.since, beginningOf(series, now))
 	)
 }
 
@@ -76,11 +74,11 @@ function merge(bucket: Array.NonEmptyReadonlyArray<Sample>) {
 
 // What a measurement changes in each series: the stored point of the bucket it falls in, merged with it, or a new point.
 export function rollup(point: Point, stored: readonly Sample[]) {
-	return Array.map(STEPS, step => {
-		const fresh = Sample.make(Struct.assign(point, {since: point.time, step}))
+	return Array.map(SERIES, series => {
+		const fresh = Sample.make(Struct.assign(point, {since: point.time, step: series.step}))
 		return pipe(
 			stored,
-			Array.findFirst(row => Duration.equals(row.step, step)),
+			Array.findFirst(row => Duration.equals(row.step, series.step)),
 			Option.match({onNone: () => fresh, onSome: row => merge([row, fresh])})
 		)
 	})
@@ -108,7 +106,8 @@ export function slotsOf(samples: readonly Sample[], range: Duration.Duration, no
 		samples,
 		Array.filter(
 			row =>
-				DateTime.isGreaterThan(row.time, chartWindow(range, now).start) && DateTime.isLessThanOrEqualTo(row.time, now)
+				DateTime.isGreaterThan(row.time, DateTime.subtractDuration(now, range)) &&
+				DateTime.isLessThanOrEqualTo(row.time, now)
 		),
 		// The fraction of a slot at the left of the rolling window belongs in its first slot.
 		Array.groupBy(row => `${Number.max(first, slotAt(slot, row.time))}`)

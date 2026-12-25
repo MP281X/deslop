@@ -2,15 +2,9 @@ import {Array, DateTime, Duration, Function, Number, Option, Order, Result, Stri
 
 import type {Journey} from '#journey/shared.ts'
 import type {Ride, RideList} from '#rides/contract.ts'
-import {byDeparture, cancelledOf, cityOf, daysBetween, samePlace} from '#rides/shared.ts'
+import {byBooked, byDeparture, cancelledOf, cityOf, daysBetween, samePlace} from '#rides/shared.ts'
 
 const CONNECTION_LIMIT = Duration.hours(12)
-
-const BY_BOOKED = pipe(
-	DateTime.Order,
-	Order.mapInput((ride: Ride) => ride.departs),
-	Order.combine(Order.mapInput(String.Order, ride => ride.id))
-)
 
 // A ride goes on from the one before it when it leaves within twelve hours of that arrival, from the same place or city, or elsewhere on the same local day, the ground between them crossed on the way.
 function goesOn(last: Ride, next: Ride) {
@@ -42,7 +36,7 @@ function besides(ride: Ride, rides: RideList) {
 export const journeysOf = Function.memoize((rides: RideList) => {
 	const [apart, run] = pipe(
 		rides,
-		Array.sort(BY_BOOKED),
+		Array.sort(byBooked),
 		Array.partition(ride => (besides(ride, rides) ? Result.succeed(ride) : Result.fail(ride)))
 	)
 	const alone: readonly Journey[] = Array.map(apart, Array.of)
@@ -59,7 +53,7 @@ export const journeysOf = Function.memoize((rides: RideList) => {
 			)
 		),
 		Array.appendAll(alone),
-		Array.sortWith(day => day[0], Order.combine(byDeparture, BY_BOOKED))
+		Array.sortWith(day => day[0], Order.combine(byDeparture, byBooked))
 	)
 })
 
@@ -68,6 +62,6 @@ export function feederOf(ride: Ride, rides: RideList) {
 	return pipe(
 		journeysOf(rides),
 		Array.findFirst(day => Array.some(day, leg => leg.id === ride.id)),
-		Option.flatMap(day => Array.findLast(day, leg => BY_BOOKED(leg, ride) < 0))
+		Option.flatMap(day => Array.findLast(day, leg => byBooked(leg, ride) < 0))
 	)
 }

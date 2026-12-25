@@ -13,13 +13,18 @@ export type Attribute = typeof Attribute.Type
 // oxlint-disable-next-line @deslop/lint/schema-class -- OTLP wire record: the ingest path reads each record once without wrapping it.
 export const Attribute = Schema.Struct({key: Schema.String, value: Schema.JsonObject})
 
+// Absent is empty.
+function list<S extends Schema.Top>(item: S) {
+	return pipe(Schema.Array(item), Schema.withDecodingDefaultTypeKey(Effect.succeed([])))
+}
+
 export type Resource = typeof Resource.Type
 // oxlint-disable-next-line @deslop/lint/schema-class -- OTLP wire record: the ingest path reads each record once without wrapping it.
-export const Resource = Schema.Struct({attributes: Schema.OptionFromOptionalKey(Schema.Array(Attribute))})
+export const Resource = Schema.Struct({attributes: list(Attribute)})
 
 // oxlint-disable-next-line @deslop/lint/schema-class -- OTLP wire record: the ingest path reads each record once without wrapping it.
-export const ExportedLog = Schema.Struct({
-	attributes: Schema.OptionFromOptionalKey(Schema.Array(Attribute)),
+const ExportedLog = Schema.Struct({
+	attributes: list(Attribute),
 	body: Schema.OptionFromOptionalKey(Schema.JsonObject),
 	severityNumber: Schema.Int.check(Schema.isBetween({maximum: 24, minimum: 0})),
 	spanId: Schema.OptionFromOptionalKey(SpanId),
@@ -37,21 +42,15 @@ function record<A, I>(schema: Schema.Codec<A, I>) {
 
 // Each resource carries groups of records under a signal-specific scope key.
 function resources<F extends Schema.Struct.Fields>(fields: F) {
-	return Schema.OptionFromOptionalKey(
-		Schema.Array(Schema.Struct({resource: Schema.OptionFromOptionalKey(Resource), ...fields}))
-	)
+	return list(Schema.Struct({resource: Schema.OptionFromOptionalKey(Resource), ...fields}))
 }
 
-export const ExportedSpans = Schema.Struct({
-	attributes: Schema.OptionFromOptionalKey(Schema.Array(Attribute)),
+const ExportedSpans = Schema.Struct({
+	attributes: list(Attribute),
 	endTimeUnixNano: Nano,
-	events: Schema.OptionFromOptionalKey(
-		Schema.Array(
-			Schema.Struct({attributes: Schema.OptionFromOptionalKey(Schema.Array(Attribute)), name: Schema.String})
-		)
-	),
+	events: list(Schema.Struct({attributes: list(Attribute), name: Schema.String})),
 	kind: Schema.OptionFromOptionalKey(Schema.Int),
-	links: Schema.OptionFromOptionalKey(Schema.Array(Schema.Struct({spanId: SpanId, traceId: TraceId}))),
+	links: list(Schema.Struct({spanId: SpanId, traceId: TraceId})),
 	name: Schema.String,
 	parentSpanId: Schema.OptionFromOptionalKey(SpanId),
 	spanId: SpanId,
@@ -60,24 +59,18 @@ export const ExportedSpans = Schema.Struct({
 		Schema.Struct({code: Schema.OptionFromOptionalKey(Schema.Int), message: Schema.OptionFromOptionalKey(Schema.Json)})
 	),
 	traceId: TraceId
-}).pipe(record, Schema.Array, Schema.OptionFromOptionalKey)
+}).pipe(record, list)
 
 export type TracesRequest = typeof TracesRequest.Type
 // oxlint-disable-next-line @deslop/lint/schema-class -- OTLP wire record: the ingest path reads each record once without wrapping it.
 export const TracesRequest = Schema.Struct({
-	resourceSpans: resources({
-		scopeSpans: Schema.OptionFromOptionalKey(Schema.Array(Schema.Struct({spans: ExportedSpans})))
-	})
+	resourceSpans: resources({scopeSpans: list(Schema.Struct({spans: ExportedSpans}))})
 })
 
 export type LogsRequest = typeof LogsRequest.Type
 // oxlint-disable-next-line @deslop/lint/schema-class -- OTLP wire record: the ingest path reads each record once without wrapping it.
 export const LogsRequest = Schema.Struct({
-	resourceLogs: resources({
-		scopeLogs: Schema.OptionFromOptionalKey(
-			Schema.Array(Schema.Struct({logRecords: ExportedLog.pipe(record, Schema.Array, Schema.OptionFromOptionalKey)}))
-		)
-	})
+	resourceLogs: resources({scopeLogs: list(Schema.Struct({logRecords: ExportedLog.pipe(record, list)}))})
 })
 
 // Who wrote an export: a caller Gateway identified by tailnet device or sign-in, or an anonymous OTLP exporter.

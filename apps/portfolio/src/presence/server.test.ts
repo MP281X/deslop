@@ -294,9 +294,9 @@ it.effect(
 	Effect.fnUntraced(function* () {
 		const presence = yield* room
 		const sharedPreference = JoinVisitor.make({at: Option.none(), color: PREFERRED[0], page: 'profile'})
-		const first = yield* tab(presence, guest('visitor-1'), 1, sharedPreference)
+		yield* tab(presence, guest('visitor-1'), 1, sharedPreference)
 		const second = yield* tab(presence, guest('visitor-2'), 2, sharedPreference)
-		const third = yield* tab(presence, guest('visitor-3'), 3, sharedPreference)
+		yield* tab(presence, guest('visitor-3'), 3, sharedPreference)
 		const fourth = yield* tab(presence, guest('visitor-4'), 4, sharedPreference)
 		yield* publish
 
@@ -329,10 +329,5 @@ it.effect(
 			pipe(overflowScene.visitors, Array.map(Struct.get('color')), HashSet.fromIterable, HashSet.size),
 			5
 		)
-		yield* Fiber.interrupt(first.fiber)
-		yield* Fiber.interrupt(third.fiber)
-		yield* Fiber.interrupt(fourth.fiber)
-		yield* Fiber.interrupt(replacement.fiber)
-		yield* Fiber.interrupt(overflow.fiber)
 	})
 )

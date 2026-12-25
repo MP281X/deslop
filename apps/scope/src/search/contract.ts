@@ -12,30 +12,31 @@ import {
 	Span,
 	SpanId,
 	SpanLocator,
-	Trace,
+	SpanMetadata,
+	StoredTrace,
 	traceDetailFields,
 	TraceId
 } from '#telemetry/contract.ts'
 
 // A trace as search_traces answers it, with its span count.
 export class FoundTrace extends Schema.Class<FoundTrace, {readonly brand: unique symbol}>('scope/FoundTrace')({
-	...Struct.pick(Trace.fields, ['duration', 'id', 'name', 'runtime', 'service', 'start']),
-	...traceDetailFields,
-	spans: Schema.Int
+	...Struct.pick(SpanMetadata.fields, ['runtime', 'service']),
+	...Struct.pick(StoredTrace.fields, ['duration', 'name', 'spans', 'start']),
+	...traceDetailFields
 }) {}
 
 // oxlint-disable-next-line @deslop/lint/schema-class -- SQL parameters built from tool input; encoding validates them once, a class would check them twice.
 export const LatencyQuery = Schema.Struct({
+	// None for every app.
+	app: Schema.OptionFromNullOr(AppName),
 	cutoff: DateTimeUtcFromFiniteMillis,
-	name: Span.fields.name,
-	// The services of the app asked for; none for every app.
-	services: Schema.OptionFromNullOr(Schema.Array(Span.fields.service))
+	name: Span.fields.name
 })
 
-export const ATTRIBUTE_VALUE = Schema.Union([Schema.String, Schema.Finite, Schema.Boolean])
+export const ToolAttribute = Schema.Union([Schema.String, Schema.Finite, Schema.Boolean])
 
 // The tools' attributes: primitive values only, without what only repeats the row.
-export const ToolAttributes = Schema.Record(Schema.String, ATTRIBUTE_VALUE)
+export const ToolAttributes = Schema.Record(Schema.String, ToolAttribute)
 
 export class CompactLog extends Schema.Class<CompactLog, {readonly brand: unique symbol}>('scope/CompactLog')({
 	at: Schema.DateTimeUtcFromString,
@@ -45,11 +46,11 @@ export class CompactLog extends Schema.Class<CompactLog, {readonly brand: unique
 }) {}
 
 // The tools' inputs: every field optional except where a tool cannot answer without it.
-export const AppFilter = Schema.annotateEncoded<typeof AppName>({
+const AppFilter = Schema.annotateEncoded<typeof AppName>({
 	description: 'App name as list_operations shows it, such as "trips"; omit for every app.'
 })(AppName)
 
-export const Since = pipe(
+const Since = pipe(
 	Range,
 	Schema.withDecodingDefaultTypeKey(Effect.succeed('1h' as const)),
 	Schema.annotateEncoded({description: `Time window: ${Array.join(Range.literals, ', ')}; default '1h'.`})
@@ -63,14 +64,25 @@ const Offset = pipe(
 )
 const NextOffset = Schema.OptionFromOptionalKey(Schema.Natural)
 
+// How many a tool answers when it isn't told, and at most.
+function countOf(standard: number, maximum: number, description: string) {
+	return pipe(
+		Schema.Int,
+		Schema.check(Schema.isBetween({maximum, minimum: 1})),
+		Schema.withDecodingDefaultTypeKey(Effect.succeed(standard)),
+		Schema.annotateEncoded({description})
+	)
+}
+
+function textOf(description: string) {
+	return pipe(Schema.String, Schema.OptionFromOptionalKey, Schema.annotateEncoded({description}))
+}
+
 export class ListRoutesParams extends Schema.Class<ListRoutesParams, {readonly brand: unique symbol}>(
 	'scope/ListRoutesParams'
 )({
 	app: Schema.OptionFromOptionalKey(AppFilter),
-	limit: pipe(
-		Schema.Int.check(Schema.isBetween({maximum: 100, minimum: 1})),
-		Schema.withDecodingDefaultTypeKey(Effect.succeed(30))
-	),
+	limit: countOf(30, 100, 'Rows to return, 1 to 100; default 30.'),
 	offset: Offset,
 	release: pipe(
 		Release,
@@ -93,7 +105,7 @@ export class ListRoutesParams extends Schema.Class<ListRoutesParams, {readonly b
 // One page of search_traces as the database answers it.
 // oxlint-disable-next-line @deslop/lint/schema-class -- SQL parameters built from tool input; encoding validates them once, a class would check them twice.
 export const TraceQuery = Schema.Struct({
-	...Struct.pick(LatencyQuery.fields, ['cutoff', 'services']),
+	...Struct.pick(LatencyQuery.fields, ['app', 'cutoff']),
 	errors: Schema.Boolean,
 	limit: Schema.Int,
 	offset: Schema.Int,
@@ -112,40 +124,23 @@ export class FindTracesParams extends Schema.Class<FindTracesParams, {readonly b
 		Schema.withDecodingDefaultTypeKey(Effect.succeed(false)),
 		Schema.annotateEncoded({description: 'Only traces with a failed span; denied sign-ins are not failures.'})
 	),
-	limit: pipe(
-		Schema.Int,
-		Schema.check(Schema.isBetween({maximum: 50, minimum: 1})),
-		Schema.withDecodingDefaultTypeKey(Effect.succeed(10)),
-		Schema.annotateEncoded({description: 'Rows to return, 1 to 50; default 10.'})
-	),
+	limit: countOf(10, 50, 'Rows to return, 1 to 50; default 10.'),
 	offset: Offset,
-	route: pipe(
-		Schema.String,
-		Schema.OptionFromOptionalKey,
-		Schema.annotateEncoded({description: 'Route name, exactly as list_operations shows it.'})
-	),
+	route: textOf('Route name, exactly as list_operations shows it.'),
 	since: Since,
 	sort: pipe(
 		Schema.Literals(['recent', 'slowest']),
 		Schema.withDecodingDefaultTypeKey(Effect.succeed('recent' as const)),
 		Schema.annotateEncoded({description: "'recent' newest first, 'slowest' longest first; default 'recent'."})
 	),
-	span: pipe(
-		Schema.String,
-		Schema.OptionFromOptionalKey,
-		Schema.annotateEncoded({description: 'Only traces holding a span with this exact name.'})
-	),
-	text: pipe(
-		Schema.String,
-		Schema.OptionFromOptionalKey,
-		Schema.annotateEncoded({description: 'Case-insensitive text in span names, attributes, errors or log lines.'})
-	)
+	span: textOf('Only traces holding a span with this exact name.'),
+	text: textOf('Case-insensitive text in span names, attributes, errors or log lines.')
 }) {}
 
 // One page of search_logs as the database answers it.
 // oxlint-disable-next-line @deslop/lint/schema-class -- SQL parameters built from tool input; encoding validates them once, a class would check them twice.
 export const LogQuery = Schema.Struct({
-	...Struct.pick(LatencyQuery.fields, ['cutoff', 'services']),
+	...Struct.pick(LatencyQuery.fields, ['app', 'cutoff']),
 	limit: Schema.Int,
 	minimum: Schema.OptionFromNullOr(Log.fields.severity),
 	offset: Schema.Int,
@@ -162,25 +157,14 @@ export class SearchLogsParams extends Schema.Class<SearchLogsParams, {readonly b
 		Schema.OptionFromOptionalKey,
 		Schema.annotateEncoded({description: 'Minimum severity; omit for every level.'})
 	),
-	limit: pipe(
-		Schema.Int,
-		Schema.check(Schema.isBetween({maximum: 100, minimum: 1})),
-		Schema.withDecodingDefaultTypeKey(Effect.succeed(20)),
-		Schema.annotateEncoded({description: 'Rows to return, 1 to 100; default 20.'})
-	),
+	limit: countOf(20, 100, 'Rows to return, 1 to 100; default 20.'),
 	offset: Offset,
 	since: Since,
-	text: pipe(
-		Schema.String,
-		Schema.OptionFromOptionalKey,
-		Schema.annotateEncoded({description: 'Case-insensitive text in the message or its attributes.'})
-	),
-	textLimit: pipe(
-		Schema.Int.check(Schema.isBetween({maximum: 8000, minimum: 1})),
-		Schema.withDecodingDefaultTypeKey(Effect.succeed(2000)),
-		Schema.annotateEncoded({
-			description: 'Characters to read of each message and attribute, up to 8000; default 2000. A longer one ends in ….'
-		})
+	text: textOf('Case-insensitive text in the message or its attributes.'),
+	textLimit: countOf(
+		2000,
+		8000,
+		'Characters to read of each message and attribute, up to 8000; default 2000. A longer one ends in ….'
 	),
 	trace: pipe(
 		TraceId,

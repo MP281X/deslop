@@ -56,13 +56,13 @@ export const runBatch = Effect.fn('MacBatch.runBatch')(function* <B extends {rea
 
 // A function from .github/iphone.sh, run from the app's folder; a log sends its output to a file.
 const shell = Effect.fnUntraced(function* (
-	app: string,
+	build: Build,
 	command: readonly [string, ...string[]],
 	minutes: number,
 	log: Option.Option<string>
 ) {
 	const root = yield* repositoryRoot
-	const cwd = (yield* Path.Path).join(root, 'apps', app)
+	const cwd = (yield* Path.Path).join(root, 'apps', build.app)
 	const code = yield* Effect.timeoutOrElse(
 		ChildProcessSpawner.ChildProcessSpawner.use(spawner =>
 			spawner.exitCode(
@@ -78,7 +78,11 @@ const shell = Effect.fnUntraced(function* (
 					],
 					{
 						cwd,
-						env: {DESLOP_LOG: Option.getOrElse(log, Function.constant('')), DESLOP_ROOT: root},
+						env: {
+							DESLOP_LOG: Option.getOrElse(log, Function.constant('')),
+							DESLOP_ROOT: root,
+							DESLOP_RUNTIME_VERSION: build.fingerprint
+						},
 						extendEnv: true,
 						forceKillAfter: '10 seconds',
 						stderr: 'inherit',
@@ -109,13 +113,12 @@ export const testflight = Effect.gen(function* () {
 		Schema.decodeEffect(Schema.fromJsonString(Schema.Array(Build)))
 	)
 	yield* runBatch(builds, {
-		build: build =>
-			shell(build.app, ['archive_iphone', path.join(runner, `${build.app}.xcarchive`)], 25, Option.none()),
+		build: build => shell(build, ['archive_iphone', path.join(runner, `${build.app}.xcarchive`)], 25, Option.none()),
 		done: 'in TestFlight',
 		finish: build => {
 			const log = path.join(runner, `${build.app}-export.log`)
 			return shell(
-				build.app,
+				build,
 				['export_iphone', path.join(runner, `${build.app}.xcarchive`), path.join(runner, `${build.app}-export`)],
 				20,
 				Option.some(log)

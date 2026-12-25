@@ -1,77 +1,9 @@
-import {Array, Effect, Option, Predicate, Record, Schema, String, pipe} from 'effect'
+import {Effect, Schema, String} from 'effect'
 
 import {ChildProcess, ChildProcessSpawner} from 'effect/process'
-import type {Plugin} from 'vite-plus'
 
 import {Commit, CommitApp, Commits} from '#commits/shared.ts'
-import {ProfileScreen} from '#profile/shared.ts'
-
-function escaped(text: string) {
-	return pipe(
-		text,
-		String.replaceAll('&', '&amp;'),
-		String.replaceAll('<', '&lt;'),
-		String.replaceAll('>', '&gt;'),
-		String.replaceAll('"', '&quot;')
-	)
-}
-
-// What a page's head says of it, to a search engine and wherever its address is shared.
-function headOf(page: {
-	readonly path: string
-	readonly shared: string
-	readonly summary: string
-	readonly title: string
-}) {
-	return `<title>${escaped(page.title)}</title>
-		<meta name="author" content="${escaped(ProfileScreen.name)}" />
-		<meta name="description" content="${escaped(page.summary)}" />
-		<meta property="og:type" content="profile" />
-		<meta property="og:title" content="${escaped(page.shared)}" />
-		<meta property="og:description" content="${escaped(page.summary)}" />
-		<meta property="og:url" content="https://${ProfileScreen.profile.portfolio}${page.path}" />`
-}
-
-const PROFILE_HEAD = headOf({
-	path: '/',
-	shared: ProfileScreen.name,
-	summary: `${ProfileScreen.profile.title}. ${ProfileScreen.summary}`,
-	title: ProfileScreen.documentTitle
-})
-const CV_HEAD = headOf({
-	path: ProfileScreen.cvPath,
-	shared: ProfileScreen.cvTitle,
-	summary: `${ProfileScreen.cvTitle}: ${ProfileScreen.profile.title}. ${ProfileScreen.summary}`,
-	title: ProfileScreen.cvTitle
-})
-
-const plugins = [
-	{
-		// Vite builds one HTML entry: the CV route gets a copy whose head names the CV.
-		generateBundle: {
-			handler(_options, bundle) {
-				const index = bundle['index.html']
-				if (index?.type !== 'asset' || !Predicate.isString(index.source)) return
-				this.emitFile({fileName: 'cv.html', source: String.replace(index.source, PROFILE_HEAD, CV_HEAD), type: 'asset'})
-			},
-			order: 'post'
-		},
-		name: 'portfolio-document',
-		// The Latin faces the page draws in, fetched alongside the script so the first drawing already has them.
-		transformIndexHtml: (_html, context) =>
-			pipe(
-				Record.keys({...context.bundle}),
-				Array.filter(name =>
-					Option.isSome(String.match(name, /^assets\/geist(?:-mono)?-latin-wght-normal-[\w-]+\.woff2$/u))
-				),
-				Array.map(name => ({
-					attrs: {as: 'font', crossorigin: '', href: `/${name}`, rel: 'preload', type: 'font/woff2'},
-					injectTo: 'head' as const,
-					tag: 'link'
-				}))
-			)
-	}
-] satisfies Plugin[]
+import {PROFILE_HEAD} from '#profile/head.ts'
 
 export const document = {
 	// A release builds from the whole history, so each app's newest commit is the one GitHub shows.
@@ -102,6 +34,8 @@ export const document = {
 		<meta name="theme-color" content="#0d0c0c" media="(prefers-color-scheme: dark)" />
 		<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
 		<link rel="icon" href="/src/icon.svg" />
+		<link rel="preload" as="font" type="font/woff2" href="../../packages/components/src/web/fonts/geist-latin-wght-normal.woff2" crossorigin />
+		<link rel="preload" as="font" type="font/woff2" href="../../packages/components/src/web/fonts/geist-mono-latin-wght-normal.woff2" crossorigin />
 		<link rel="stylesheet" href="@deslop/components/web/tokens.css" />
 		<link rel="stylesheet" href="@deslop/components/web/fonts.css" />
 		<link rel="stylesheet" href="@deslop/components/web/icon.css" />
@@ -119,5 +53,5 @@ export const document = {
 </html>
 `
 	}),
-	plugins
+	plugins: []
 }

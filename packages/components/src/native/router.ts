@@ -8,6 +8,8 @@ export function iphoneRouter(
 	appOrigin: string,
 	scheme: string,
 	options: {
+		// Opened before any link the app was launched by.
+		place?: Effect.Effect<Option.Option<string>>
 		replace?: (location: Router.Location) => boolean
 		subscribe?: (go: (path: string) => void) => {remove: () => void}
 	} = {}
@@ -50,7 +52,10 @@ export function iphoneRouter(
 	)
 	return Layer.unwrap(
 		Effect.gen(function* () {
-			const initial = Option.flatMap(Option.fromNullishOr(yield* Effect.promise(() => Linking.getInitialURL())), pathOf)
+			const left = Option.filter(yield* options.place ?? Effect.succeedNone, path => Option.isSome(routes.parse(path)))
+			const initial = Option.isSome(left)
+				? left
+				: Option.flatMap(Option.fromNullishOr(yield* Effect.promise(() => Linking.getInitialURL())), pathOf)
 			return Layer.provideMerge(follow, Router.memory({routes, url: Option.getOrElse(initial, Function.constant('/'))}))
 		})
 	)

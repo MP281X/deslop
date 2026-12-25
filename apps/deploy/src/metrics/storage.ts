@@ -1,35 +1,13 @@
-import {Number, Array, Duration, Effect, Option, Schema, Struct, pipe} from 'effect'
+import {Array, DateTime, Duration, Effect, Option, Schema, Struct, pipe} from 'effect'
 
 import {SqlSchema} from 'effect/sql'
 import type {SqlClient} from 'effect/sql'
 
 import {AppHistory, MachineSample, Sample} from './contract.ts'
-import {STEPS, retention} from './history.ts'
+import {SERIES, beginningOf} from './history.ts'
 
 // The history's tables, as the sampler writes them and the charts read them.
 export function makeStore(sql: SqlClient.SqlClient) {
-	// Each point with its apps, or with those named alone.
-	function joined(apps: Option.Option<readonly string[]>) {
-		return sql`SELECT s.*,
-		CASE WHEN COUNT(a.app) > 0 THEN
-			json_group_array(json_patch('{}', json_object('id', a.app, 'cpu', a.cpu, 'memory', a.memory)))
-		END AS apps
-		FROM ${sql(MachineSample.table)} s
-		LEFT JOIN ${sql(AppHistory.table)} a ON a.step = s.step AND a.since = s.since
-		${Option.match(apps, {onNone: () => sql``, onSome: names => sql`AND ${sql.in('a.app', names)}`})}`
-	}
-	// The stored point of each series that a measurement at this time joins.
-	const listBuckets = SqlSchema.findAll({
-		Request: Sample.fields.time,
-		Result: Sample,
-		execute: time =>
-			sql`${joined(Option.none())} WHERE ${sql.or(
-				Array.map(STEPS, spacing => {
-					const step = Duration.toMillis(spacing)
-					return sql`(s.step = ${step} AND s.since >= ${Math.floor(time / step) * step} AND s.since < ${Number.increment(Math.floor(time / step)) * step})`
-				})
-			)} GROUP BY s.step, s.since`
-	})
 	const saveMachineSamples = SqlSchema.void({
 		Request: Schema.NonEmptyArray(MachineSample.insert),
 		execute: rows => sql`INSERT OR REPLACE INTO ${sql(MachineSample.table)} ${sql.insert(rows)}`
@@ -67,7 +45,7 @@ export function makeStore(sql: SqlClient.SqlClient) {
 			Effect.forEach(saveAppSamples, {concurrency: 1})
 		)
 	})
-	// One series from a bucket before the range's start: a point covers at most its step, so none that ends inside the range is missed.
+	// One series, each point with its apps or with those named alone, from a bucket before the range's start: a point covers at most its step, so none that ends inside the range is missed.
 	const listSeries = SqlSchema.findAll({
 		Request: Schema.Struct({
 			after: Sample.fields.since,
@@ -76,7 +54,14 @@ export function makeStore(sql: SqlClient.SqlClient) {
 		}),
 		Result: Sample,
 		execute: query =>
-			sql`${joined(query.apps)} WHERE s.step = ${query.step} AND s.since > ${query.after} GROUP BY s.step, s.since ORDER BY s.since`
+			sql`SELECT s.*,
+			CASE WHEN COUNT(a.app) > 0 THEN
+				json_group_array(json_patch('{}', json_object('id', a.app, 'cpu', a.cpu, 'memory', a.memory)))
+			END AS apps
+			FROM ${sql(MachineSample.table)} s
+			LEFT JOIN ${sql(AppHistory.table)} a ON a.step = s.step AND a.since = s.since
+			${Option.match(query.apps, {onNone: () => sql``, onSome: names => sql`AND ${sql.in('a.app', names)}`})}
+			WHERE s.step = ${query.step} AND s.since > ${query.after} GROUP BY s.step, s.since ORDER BY s.since`
 	})
 	// The machine alone, without the apps beside it.
 	const listMachine = SqlSchema.findAll({
@@ -87,22 +72,19 @@ export function makeStore(sql: SqlClient.SqlClient) {
 	})
 	// Each series keeps its range, and a bucket goes once all of it has aged out.
 	return {
-		deleteExpired: SqlSchema.void({
-			Request: Sample.fields.time,
-			execute: now =>
-				Effect.forEach(
-					[AppHistory.table, MachineSample.table],
-					table =>
-						sql`DELETE FROM ${sql(table)} WHERE ${sql.or(
-							Array.map(
-								STEPS,
-								step => sql`(step = ${Duration.toMillis(step)} AND since < ${now - Duration.toMillis(retention(step))})`
-							)
-						)}`,
-					{concurrency: 1}
-				)
-		}),
-		listBuckets,
+		deleteExpired: (now: DateTime.Utc) =>
+			Effect.forEach(
+				[AppHistory.table, MachineSample.table],
+				table =>
+					sql`DELETE FROM ${sql(table)} WHERE ${sql.or(
+						Array.map(
+							SERIES,
+							series =>
+								sql`(step = ${Duration.toMillis(series.step)} AND since < ${DateTime.toEpochMillis(beginningOf(series, now))})`
+						)
+					)}`,
+				{concurrency: 1, discard: true}
+			),
 		listMachine,
 		listSeries,
 		saveSamples

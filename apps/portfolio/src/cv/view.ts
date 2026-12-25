@@ -8,7 +8,7 @@ import type {View} from 'effect/ui'
 import {Icon} from '@deslop/components/web'
 import type {WebHost, WebVocabulary} from '@deslop/components/web/page'
 
-import {PortfolioRoute, ProfileScreen, SECTION_TITLES} from '#profile/shared.ts'
+import {PortfolioRoute, ProfileScreen} from '#profile/shared.ts'
 
 // A link the CV prints as its text.
 function link<M>(h: WebHost<M>, target: {readonly href: string; readonly value: string}) {
@@ -100,7 +100,7 @@ function Sheet<M>(h: WebHost<M>) {
 		),
 		section(
 			h,
-			SECTION_TITLES.skills,
+			'Skills',
 			h.dl.children(
 				Array.map(ProfileScreen.skills, skill =>
 					h.div.key(skill.area).children(h.dt.children(`${skill.area}:`), h.dd.children(skill.items))
@@ -109,7 +109,7 @@ function Sheet<M>(h: WebHost<M>) {
 		),
 		section(
 			h,
-			SECTION_TITLES.experience,
+			'Experience',
 			h.div
 				.class('cv-entries')
 				.children(
@@ -126,7 +126,7 @@ function Sheet<M>(h: WebHost<M>) {
 		),
 		section(
 			h,
-			SECTION_TITLES.projects,
+			'Projects',
 			h.div
 				.class('cv-entries')
 				.children(
@@ -141,9 +141,9 @@ function Sheet<M>(h: WebHost<M>) {
 				)
 		),
 		// The languages close the education, so the page keeps its one A4 sheet.
-		section(h, SECTION_TITLES.education, [
+		section(h, 'Education', [
 			...Array.map(ProfileScreen.education, study => entry(h, {...study, aside: study.period, period: true})),
-			h.p.children(h.strong.children(`${SECTION_TITLES.languages}:`), ' ', ProfileScreen.languageSummary)
+			h.p.children(h.strong.children('Languages:'), ' ', ProfileScreen.languageSummary)
 		])
 	)
 }

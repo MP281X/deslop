@@ -1,13 +1,13 @@
-import {Array, Function, Option, String, Struct, pipe} from 'effect'
+import {Array, Function, Option, String, pipe} from 'effect'
 
 // An Android agent also names Linux, so the order decides.
 const DEVICES = [
-	{name: 'iPhone', token: 'iPhone'},
-	{name: 'iPad', token: 'iPad'},
-	{name: 'Android', token: 'Android'},
-	{name: 'Mac', token: 'Macintosh'},
-	{name: 'Windows', token: 'Windows'},
-	{name: 'Linux', token: 'Linux'}
+	{name: 'iPhone', symbol: 'iphone', token: 'iPhone'},
+	{name: 'iPad', symbol: 'iphone', token: 'iPad'},
+	{name: 'Android', symbol: 'iphone', token: 'Android'},
+	{name: 'Mac', symbol: 'laptopcomputer', token: 'Macintosh'},
+	{name: 'Windows', symbol: 'desktopcomputer', token: 'Windows'},
+	{name: 'Linux', symbol: 'desktopcomputer', token: 'Linux'}
 ] as const
 
 // Edge and Opera keep Chrome's token, and Chrome and Firefox on iOS keep Safari's, so the first match wins.
@@ -23,11 +23,7 @@ const BROWSERS = [
 export const UNKNOWN_BROWSER = 'Browser'
 
 export function deviceOf(userAgent: string) {
-	return pipe(
-		DEVICES,
-		Array.findFirst(device => String.includes(userAgent, device.token)),
-		Option.map(Struct.get('name'))
-	)
+	return Array.findFirst(DEVICES, device => String.includes(userAgent, device.token))
 }
 
 export function browserOf(userAgent: string) {

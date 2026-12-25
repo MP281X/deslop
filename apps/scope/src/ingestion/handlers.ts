@@ -1,7 +1,7 @@
 import type {Schema} from 'effect'
-import {Number, Cache, Duration, Effect, Option, Ref, Result, Tuple} from 'effect'
+import {ByteSize, Cache, Duration, Effect, Number, Option, Ref, Result, Tuple} from 'effect'
 
-import {HttpMiddleware, HttpServerRequest, HttpServerResponse} from 'effect/http'
+import {HttpIncomingMessage, HttpMiddleware, HttpServerError, HttpServerRequest, HttpServerResponse} from 'effect/http'
 
 import {Auth, optionalUser, route} from '@deslop/runtime/server/auth'
 import {layerHttp} from '@deslop/runtime/server/http'
@@ -10,11 +10,15 @@ import {CLIENT_HEADER} from '@deslop/runtime/shared/auth'
 
 import {LogsRequest, TracesRequest} from './contract.ts'
 import type {Origin} from './contract.ts'
-import {reply} from './otlp-http.ts'
 import {Ingestion} from './server.ts'
 
 // Any page, server or phone may export without signing in, as OTLP receivers take it.
 const cors = HttpMiddleware.cors({allowedHeaders: ['content-type'], allowedMethods: ['POST']})
+
+// An exporter reads the status alone.
+function refused(status: number) {
+	return Effect.succeed(HttpServerResponse.empty({status}))
+}
 
 // OTLP is intentionally public: absent or refused identity uses the anonymous budget; identity outages return 503.
 export const ingestionHttp = layerHttp(
@@ -34,7 +38,7 @@ export const ingestionHttp = layerHttp(
 			const request = yield* HttpServerRequest.HttpServerRequest
 			const person = yield* Effect.result(optionalUser(auth, request.headers))
 			if (Result.isFailure(person)) {
-				return HttpServerResponse.empty({status: 503})
+				return yield* refused(503)
 			}
 			// Exports per sender and minute. A missing or refused identity is still an admitted public sender, budgeted by its address, which several apps on one machine share; a request without one comes from this machine.
 			const [sender, budget] = Option.match(person.success, {
@@ -46,7 +50,21 @@ export const ingestionHttp = layerHttp(
 				used < budget,
 				Number.increment(used)
 			]))
-				? reply(schema, payload => save(payload, origin))
+				? HttpServerRequest.schemaBodyJson(schema).pipe(
+						Effect.provideService(HttpIncomingMessage.MaxBodySize, ByteSize.mebibytes(1)),
+						Effect.flatMap(payload => save(payload, origin)),
+						Effect.as(HttpServerResponse.jsonUnsafe({})),
+						Effect.catchTags({
+							HttpServerError: cause =>
+								refused(
+									cause.reason instanceof HttpServerError.RequestParseError && cause.reason.reason === 'BodyTooLarge'
+										? 413
+										: 400
+								),
+							SchemaError: () => refused(400),
+							TelemetryError: () => refused(503)
+						})
+					)
 				: Effect.succeed(HttpServerResponse.empty({headers: {'retry-after': '60'}, status: 429}))
 			// One of ours: a stranger's refused export is no news.
 			if (response.status >= 400 && origin === 'identified') {

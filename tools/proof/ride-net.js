@@ -17,6 +17,7 @@ import {
 } from '../../apps/ride/node_modules/effect/dist/index.js'
 import {Rpc, RpcGroup, RpcServer, RpcSerialization} from '../../apps/ride/node_modules/effect/dist/rpc/index.js'
 import {Socket, SocketServer} from '../../apps/ride/node_modules/effect/dist/socket/index.js'
+import {PARTS} from '../../apps/ride/src/giants/crowd.ts'
 import {Giant} from '../../apps/ride/src/giants/giant.ts'
 import {GIANTS} from '../../apps/ride/src/giants/list.ts'
 import {LAND} from '../../apps/ride/src/land/list.ts'
@@ -396,6 +397,12 @@ class Phone {
 		return this.room.world.mine.rider
 	}
 
+	// A part that came off on another phone after the whole giant broke here is gone too.
+	has(broken) {
+		const {giants} = this.room.world
+		return giants.isBroken(giants.get(Math.floor(broken / PARTS)), broken % PARTS)
+	}
+
 	isWith(other) {
 		return this.room.world.run === other.room.world.run
 	}
@@ -533,14 +540,13 @@ function measure({acts = {}, lines, seconds}, seed = 11) {
 	const end = game.time.now - 2000
 	const late = []
 	let missing = 0
-	for (const giant of new Set(phones.flatMap(phone => [...phone.broke.keys()]))) {
-		const times = phones.flatMap(phone => phone.broke.get(giant) ?? [])
+	for (const broken of new Set(phones.flatMap(phone => [...phone.broke.keys()]))) {
+		const times = phones.flatMap(phone => phone.broke.get(broken) ?? [])
+		const giant = Math.floor(broken / PARTS)
 		const first = Math.min(...times)
 		if (first > end) continue
 		const here = phones.filter(phone => giant >= phone.room.world.giants.next(phone.rider.s - 350).n)
-		if (
-			here.some(phone => !phone.broke.has(giant) && here.some(other => other.isWith(phone) && other.broke.has(giant)))
-		)
+		if (here.some(phone => !phone.has(broken) && here.some(other => other.isWith(phone) && other.broke.has(broken))))
 			missing += 1
 		late.push(...times.map(at => at - first).filter(ms => ms > 0 && ms < 5000))
 	}
@@ -623,6 +629,7 @@ const CASES = {
 
 const id = name => VariantId.make(name)
 const turn = (axis, name, isOn = true) => Change.cases.Turned.make({axis, isOn, variant: id(name)})
+const line = (...names) => Change.cases.Lined.make({axis: 'giants', variants: names.map(id)})
 const pick = land => Change.cases.Picked.make({axis: 'land', variant: id(land)})
 const slide = value => Change.cases.Slid.make({slider: 'gravity', value})
 const say = (phone, rule, friend, values = []) => {
@@ -641,9 +648,9 @@ class Walker extends Giant {
 	heart = 60
 	pose = () => []
 
-	move(dt, people, now) {
-		super.move(dt, people, now)
-		this.x = Math.sin(now * 0.7 + this.n) * 12
+	move(dt, around) {
+		super.move(dt, around)
+		this.x = Math.sin(around.now * 0.7 + this.n) * 12
 	}
 }
 const {body} = GIANTS[0]
@@ -712,8 +719,7 @@ const CHECKS = {
 		const [first, second, third] = game.phones
 		const front = Math.max(...game.phones.map(phone => phone.rider.s))
 		first.room.touch(pick('waves'))
-		second.room.touch(turn('giants', 'walker'))
-		second.room.touch(turn('giants', 'antlers', false))
+		second.room.touch(line('walker'))
 		third.room.touch(turn('together', 'push'))
 		third.room.touch(slide(40))
 		const began = new Map()
@@ -732,7 +738,8 @@ const CHECKS = {
 		const ways = worlds.map(({giants, land}) =>
 			[0, 90, 400, 900].map(more => [land.height(3, front + more), giants.next(front + more).s])
 		)
-		const walks = spread(worlds.map(world => world.giants.next(worlds[0].mine.rider.s).x))
+		const next = worlds[0].giants.next(front).n
+		const walks = spread(worlds.map(({giants}) => giants.get(next).x))
 		say(second, 'push', phones[2], [60])
 		game.ride(0.5)
 		const isPushed = worlds.every(world => world.figure(phones[2].place).rider.air)
@@ -845,10 +852,13 @@ const CHECKS = {
 		const broken = []
 		// Some rides see no hop at all: more of them, until it hopped for a few seconds.
 		for (let seed = 15, game = first; ups.length < 1000 && seed < 30; seed += 1, game = new Game(seed, four())) {
-			const [{told}, low] = game.phones
+			const [{room, told}, ...low] = game.phones
 			give(game, () => 'none')
-			// Whoever rides below makes it hop.
-			low.rest()
+			room.touch(line('antlers'))
+			game.ride(12)
+			told.length = 0
+			// Whoever rides below makes it hop, as long as nobody was there before them.
+			for (const phone of low) phone.rest()
 			game.ride(50, () => {
 				for (const {rider, room} of game.phones) {
 					const {giants} = room.world
@@ -863,6 +873,31 @@ const CHECKS = {
 		return [
 			all > 0.9 && broken.every(told => new Set(told).size === told.length && told.length > 1),
 			`up on ${round(all * 100, 0)} % of the phones, ${broken.flat().length} broken in ${broken.length} rides`
+		]
+	},
+	'a head or a rib is gone for all, also for who comes later': game => {
+		game.phones[0].room.touch(line('totem', 'serpent'))
+		game.ride(30)
+		game.phones[2].leave()
+		game.ride(6)
+		game.join({...HOME, rtt: 200})
+		game.ride(2)
+		const phones = game.phones.filter(phone => !phone.isGone)
+		for (const phone of phones) phone.rest()
+		game.ride(1.5)
+		const {giants, mine} = phones[0].room.world
+		const last = giants.next(mine.rider.s).n
+		// Where they are and just behind them: which parts are gone, by the giants' own memory. What lies further back is forgotten.
+		const gone = phones.map(({room}) =>
+			[-1, 0].map(back => {
+				const giant = room.world.giants.get(last + back)
+				return room.world.giants.isBroken(giant) ? 'all' : [...giant.lost].toSorted((a, b) => a - b).join(' ')
+			})
+		)
+		const parts = phones[0].told.filter(broken => broken % PARTS > 0)
+		return [
+			isSame(gone) && parts.length > 10 && new Set(phones[0].told).size === phones[0].told.length,
+			`${parts.length} parts, ${JSON.stringify(gone[0])}`
 		]
 	},
 	"a friend's gift is felt at once, and seen by all": game => {
@@ -932,7 +967,7 @@ const CHECKS = {
 		high.room.world.press()
 		high.rider.stand(Option.some(low.place))
 		// They may have been a hundred metres apart, and glide there.
-		game.ride(3)
+		game.ride(4)
 		const seen = () => game.phones.map(phone => phone.room.world.figure(high.place).rider)
 		const isUp = seen().every(rider => rider.on.value === low.place)
 		const gaps = game.phones.map(({room}) =>

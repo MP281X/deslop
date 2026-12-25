@@ -23,6 +23,7 @@
 		"cheerio": "latest",
 		"effect": "latest",
 		"expo": "latest",
+		"expo-updates": "latest",
 		"expo-web-browser": "latest",
 		"react": "latest",
 		"react-native": "catalog:"

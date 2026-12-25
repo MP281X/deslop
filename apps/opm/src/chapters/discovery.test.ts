@@ -18,7 +18,7 @@ import {
 import {HttpClient, HttpClientResponse, HttpServerResponse} from 'effect/http'
 import {TestClock} from 'effect/testing'
 
-import {ChapterIdentity, ChapterNumber, CubariSeries, keyOf} from './contract.ts'
+import {ChapterIdentity, ChapterNumber, ChapterRepair, CubariSeries, SourceKind, keyOf} from './contract.ts'
 import type {Series} from './contract.ts'
 import {makeDiscovery} from './discovery.ts'
 
@@ -62,15 +62,18 @@ function providers(replies: Readonly<Record<string, (signal: AbortSignal) => Res
 			return HttpClientResponse.fromWeb(request, reply(signal))
 		})
 	)
+	const fresh = Effect.provideService(makeDiscovery, HttpClient.HttpClient, client)
 	return {
 		callsTo: (url: string) => Array.countBy(MutableRef.get(calls), called => called === url),
+		discovery: fresh,
 		round: Effect.fnUntraced(function* (
 			current: readonly ChapterIdentity[] = [],
-			reported: readonly (readonly [ChapterIdentity, string])[] = []
+			reported: readonly (readonly [ChapterIdentity, string])[] = [],
+			due: readonly SourceKind[] = SourceKind.literals
 		) {
-			const discovery = yield* Effect.provideService(makeDiscovery, HttpClient.HttpClient, client)
-			for (const report of reported) yield* discovery.report(report[0], report[1])
-			return yield* discovery.round(current)
+			const discovery = yield* fresh
+			for (const report of reported) yield* discovery.report(ChapterRepair.make({chapter: report[0], src: report[1]}))
+			return yield* discovery.round(current, due, yield* discovery.dead(() => Effect.succeed(true)))
 		})
 	}
 }
@@ -90,6 +93,53 @@ it.effect(
 		assert.deepStrictEqual(round.revisions, [])
 		assert.strictEqual(fixture.callsTo(cover), 1)
 		assert.strictEqual(fixture.callsTo(PAGES), 0)
+	})
+)
+
+it.effect(
+	'reads an index that is not due only for the series of a dead page',
+	Effect.fnUntraced(function* () {
+		const healthy = 'https://example.com/ok.png'
+		const gone = 'https://example.com/gone.png'
+		const fixture = providers({[gone]: () => response('', 410), [healthy]: () => response('ok')})
+		const saved = chapter('manga', 243)
+		const indexes = [MANGA_INDEX, WEBCOMIC_INDEX]
+		yield* fixture.round([saved], [[saved, healthy]], ['readers'])
+		assert.deepStrictEqual(Array.map(indexes, fixture.callsTo), [0, 0])
+		yield* fixture.round([saved], [[saved, gone]], ['readers'])
+		assert.deepStrictEqual(Array.map(indexes, fixture.callsTo), [1, 0])
+	})
+)
+
+it.effect(
+	'asks a host about one page once in ten minutes, however many readers report it',
+	Effect.fnUntraced(function* () {
+		const page = 'https://example.com/ok.png'
+		const fixture = providers({[page]: () => response('ok')})
+		const repair = ChapterRepair.make({chapter: chapter('manga', 243), src: page})
+		const discovery = yield* fixture.discovery
+		assert.isTrue(yield* discovery.report(repair))
+		assert.isEmpty(yield* discovery.dead(() => Effect.succeed(true)))
+		assert.isFalse(yield* discovery.report(repair))
+		yield* TestClock.adjust('10 minutes')
+		assert.isTrue(yield* discovery.report(repair))
+		assert.isEmpty(yield* discovery.dead(() => Effect.succeed(true)))
+		assert.strictEqual(fixture.callsTo(page), 2)
+	})
+)
+
+it.effect(
+	'keeps a report through storage that fails, and takes another at once for a page that is gone',
+	Effect.fnUntraced(function* () {
+		const gone = 'https://example.com/gone.png'
+		const fixture = providers({[gone]: () => response('', 410)})
+		const repair = ChapterRepair.make({chapter: chapter('manga', 243), src: gone})
+		const discovery = yield* fixture.discovery
+		yield* discovery.report(repair)
+		yield* Effect.flip(discovery.dead(() => Effect.fail('full')))
+		assert.deepStrictEqual(yield* discovery.dead(() => Effect.succeed(true)), [repair])
+		assert.isEmpty(yield* discovery.dead(() => Effect.succeed(true)))
+		assert.isTrue(yield* discovery.report(repair))
 	})
 )
 
@@ -358,6 +408,22 @@ it('keeps scan order across markup changes and split reader payloads and rejects
 		Option.some(['https://example.com/a.png', 'https://example.com/b.png'])
 	)
 })
+
+it.effect(
+	'leaves the index alone while it is not due and the reader has the new pages',
+	Effect.fnUntraced(function* () {
+		const gone = 'https://example.com/gone.png'
+		const saved = chapter('manga', 213)
+		const fixture = providers({
+			[MANGA]: () => response(release(213)),
+			[PAGES]: () => response('<img data-page-image src="https://example.com/new.png">'),
+			[gone]: () => response('', 410)
+		})
+		const found = yield* fixture.round([saved], [[saved, gone]], ['readers'])
+		assert.deepStrictEqual(Array.map(found.revisions, keyOf), [saved])
+		assert.strictEqual(fixture.callsTo(MANGA_INDEX), 0)
+	})
+)
 
 it.effect(
 	'repairs from the reader, or from the index if the reader still lists the missing page',

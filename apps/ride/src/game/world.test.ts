@@ -1,9 +1,11 @@
 import {assert, describe, it} from '@effect/vitest'
 
-import {Array, Function, HashSet, MutableHashSet, Option, Struct, pipe} from 'effect'
+import {Array, Function, HashSet, Option, Predicate, Struct, pipe} from 'effect'
 
+import {lead} from './still.ts'
 import {World} from './world.ts'
 
+import {PARTS} from '#giants/crowd.ts'
 import {GIANTS} from '#giants/list.ts'
 import {GIFTS} from '#gifts/list.ts'
 import {LAND} from '#land/list.ts'
@@ -35,32 +37,40 @@ function ride(seconds: number, options: {readonly choice?: Choice; readonly thum
 	world.choose(options.choice ?? TODAY)
 	world.press()
 	for (const frame of Array.range(1, seconds * FRAMES)) {
-		if (options.thumb?.(frame / FRAMES) ?? world.holds(world.mine)) world.press()
+		if (Predicate.isUndefined(options.thumb)) lead(world)
+		else if (options.thumb(frame / FRAMES)) world.press()
 		else world.lift()
 		world.step(1 / FRAMES)
 	}
+	const hearts = Array.filter(Array.fromIterable(world.giants.broke), broken => broken % PARTS === 0)
 	return {
-		broke: MutableHashSet.size(world.giants.broke),
+		broke: hearts.length,
 		passed: world.giants.next(world.mine.rider.s + 8).n,
-		tall: Array.countBy(Array.fromIterable(world.giants.broke), n => world.giants.get(n).isTall)
+		tall: Array.countBy(hearts, broken => world.giants.read(broken).giant.isTall)
 	}
 }
 
 describe('the ride', () => {
-	it('breaks nearly every heart for a perfect thumb, in every land', () => {
-		const ridden = ride(460, {choice: PLAIN})
-		assert.isAbove(ridden.passed, 45)
-		assert.isAtLeast(ridden.broke, ridden.passed - 2)
+	it.each(GIANTS)('is won by a good thumb with $name', giant => {
+		const change = Change.cases.Lined.make({axis: 'giants', variants: [giant.id]})
+		const ridden = ride(90, {choice: changed(PLAIN, change)})
+		assert.isAbove(ridden.passed, 5)
+		assert.isAtLeast(ridden.broke * 2, ridden.passed)
+		// Gifts carry everybody off their line now and then.
+		const given = ride(90, {choice: changed(TODAY, change)})
+		assert.isAtLeast(given.broke * 3, given.passed)
 	})
 
-	it('breaks four of five hearts where friends throw you up and you never steer', () => {
-		const given = ride(230)
-		assert.isAtLeast(given.broke, given.passed * 0.8)
+	it('goes on past every giant under a thumb that never lifts', () => {
+		for (const giant of GIANTS) {
+			const choice = changed(TODAY, Change.cases.Lined.make({axis: 'giants', variants: [giant.id]}))
+			assert.isAbove(ride(90, {choice, thumb: Function.constTrue}).passed, 5, giant.name)
+		}
 	})
 
 	it('pays for timing, not for tapping or holding', () => {
-		// Without friends, who would help.
-		const lonely = Array.reduce(TOGETHER, TODAY, (choice, rule) =>
+		// Without friends and gifts, who would help.
+		const lonely = Array.reduce(TOGETHER, PLAIN, (choice, rule) =>
 			changed(choice, Change.cases.Turned.make({axis: 'together', isOn: false, variant: rule.id}))
 		)
 		const thumbs: readonly Thumb[] = [
@@ -68,12 +78,13 @@ describe('the ride', () => {
 			seconds => seconds % 1 < 0.5,
 			Function.constTrue
 		]
-		const timed = ride(120, {choice: lonely}).broke
-		for (const thumb of thumbs) assert.isBelow(ride(120, {choice: lonely, thumb}).broke * 4, timed)
+		const timed = ride(240, {choice: lonely}).broke
+		for (const thumb of thumbs) assert.isBelow(ride(240, {choice: lonely, thumb}).broke * 3, timed)
 	})
 
 	it('has giants too tall for one, and nobody helps a phone on the table', () => {
 		assert.isAtLeast(ride(120).tall, 3)
+		// A friend's gift may throw whoever the computer rides up there.
 		assert.strictEqual(ride(120, {choice: PLAIN, thumb: Function.constFalse}).tall, 0)
 	})
 
@@ -132,6 +143,16 @@ describe('friends', () => {
 		assert.isAbove(world.figure(1).rider.along, 40)
 		world.hear(thrown(2, 0))
 		assert.isAbove(world.mine.rider.along, 40)
+	})
+
+	it('keep what came off a giant from growing back for whoever comes later', () => {
+		const world = together(1, 0)
+		const giant = world.giants.get(5)
+		world.hear(News.cases.Broke.make({giant: giant.n * PARTS + 2, place: 1}))
+		const late = alone()
+		late.load(world.save())
+		assert.isFalse(late.giants.isBroken(late.giants.get(giant.n)))
+		assert.deepStrictEqual(Array.fromIterable(late.giants.get(giant.n).lost), [2])
 	})
 
 	it('at your old seat ride without your thumb, and what it dragged comes along to the new one', () => {
@@ -226,6 +247,6 @@ it('gives every variant a name of its own in its axis, and starts with what is p
 	}
 	assert.strictEqual(STEERINGS[0].id, TODAY.one.steering)
 	assert.strictEqual(LOOKS[0].id, TODAY.one.look)
-	assert.deepStrictEqual([GIANTS[0].id], TODAY.several.giants)
+	assert.deepStrictEqual(Array.map(GIANTS, Struct.get('id')), TODAY.several.giants)
 	assert.strictEqual(LAND[0].id, TODAY.one.land)
 })

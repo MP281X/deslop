@@ -72,6 +72,15 @@ export function at(f: Frame, x: number, y: number, z: number): Vector {
 export function turn(f: Frame, x: number, y: number, z: number): Vector {
 	return [f[0] * x + f[3] * y + f[6] * z, f[1] * x + f[4] * y + f[7] * z, f[2] * x + f[5] * y + f[8] * z]
 }
+// Larger along its own axes.
+export function scaled(f: Frame, x: number, y = x, z = x): Frame {
+	return [f[0] * x, f[1] * x, f[2] * x, f[3] * y, f[4] * y, f[5] * y, f[6] * z, f[7] * z, f[8] * z, f[9], f[10], f[11]]
+}
+// A bone from here to there, as long as it must be; it was `rest` long in the clay.
+export function strut(from: Vector, to: Vector, rest: number): Frame {
+	const along = sub(to, from)
+	return scaled(frame(from, along, [1, 0, 0]), 1, Math.hypot(...along) / rest, 1)
+}
 export function times(a: Frame, b: Frame): Frame {
 	return framed(
 		turn(a, b[0], b[1], b[2]),
@@ -136,4 +145,25 @@ export function spin(yaw: number, pitch: number, roll: number): Frame {
 		0,
 		0
 	]
+}
+// Moved there and turned.
+export function put(origin: Vector, yaw = 0, pitch = 0, roll = 0): Frame {
+	const f = spin(yaw, pitch, roll)
+	return [f[0], f[1], f[2], f[3], f[4], f[5], f[6], f[7], f[8], ...origin]
+}
+
+// How something is turned, as a quaternion.
+export type Turned = readonly [x: number, y: number, z: number, w: number]
+
+// How a frame turns, without what it makes larger.
+export function turnedBy(f: Frame) {
+	const [a, b, c] = normal([f[0], f[1], f[2]])
+	const [d, e, g] = normal([f[3], f[4], f[5]])
+	const [h, i, j] = cross([a, b, c], [d, e, g])
+	return [
+		(Math.sqrt(Number.max(0, 1 + a - e - j)) / 2) * (g < i ? -1 : 1),
+		(Math.sqrt(Number.max(0, 1 - a + e - j)) / 2) * (h < c ? -1 : 1),
+		(Math.sqrt(Number.max(0, 1 - a - e + j)) / 2) * (b < d ? -1 : 1),
+		Math.sqrt(Number.max(0, 1 + a + e + j)) / 2
+	] satisfies Turned
 }

@@ -137,6 +137,8 @@ swap_simulator_app() {
   # Removing the whole folder drops assets the new bundle no longer references.
   rm -rf "$out/assets"
   if [[ -d $embed/assets ]]; then ditto "$embed/assets" "$out/assets"; fi
+  # Its own server would replace the JavaScript under test.
+  plutil -replace EXUpdatesEnabled -bool false "$out/Expo.plist"
   [[ $(lipo -archs "$(simulator_executable "$out")") == arm64 ]] || { echo "The base app is not arm64 only" >&2; return 1; }
   if [[ $scratch != 1 ]]; then
     codesign --force --sign - --preserve-metadata=identifier,entitlements,flags "$out"

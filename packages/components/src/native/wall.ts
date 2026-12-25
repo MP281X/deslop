@@ -24,14 +24,13 @@ type WallViewEncoded = {
 	readonly failure: string
 	readonly ink: string
 	readonly narrow: string
-	readonly notice: string
 	readonly opened: string
 	readonly running: boolean
 	readonly tiles: string
 	readonly wide: string
 }
 
-const wallView = packageView<WallViewEncoded>('WallView', ['act', 'choose', 'dismiss', 'remove', 'retry'])
+const wallView = packageView<WallViewEncoded>('WallView', ['act', 'choose', 'dismiss', 'remove'])
 
 function accentOf(app: string, theme: Theme) {
 	return pipe(
@@ -81,7 +80,6 @@ function wallTiles(options: WallPageOptions, theme: Theme) {
 		.prop('failure', Option.getOrElse(options.screen.failure, Function.constant('')))
 		.prop('ink', ACTION_INK[theme.scheme])
 		.prop('narrow', encodeJson(plans.narrow))
-		.prop('notice', Option.getOrElse(options.screen.notice, Function.constant('')))
 		.prop('opened', Option.getOrElse(opened, Function.constant('')))
 		.prop('running', options.screen.running)
 		.prop('tiles', encodeJson(tiles))
@@ -91,10 +89,7 @@ function wallTiles(options: WallPageOptions, theme: Theme) {
 		'remove',
 		chosenAct
 	)
-	return options.screen.failureDismiss(
-		options.screen.retry(options.screen.chosen(pressed, 'choose'), 'retry'),
-		'dismiss'
-	)
+	return options.screen.failureDismiss(options.screen.chosen(pressed, 'choose'), 'dismiss')
 }
 
 // The whole screen of an iPhone app that is a wall: the account in the Duo's strip and the wall, or what its read stands at.
@@ -110,6 +105,7 @@ export function wallPage(h: PhoneHost, options: WallPageOptions) {
 						read: options.screen.read,
 						retry: options.screen.retry
 					}),
+					notice: options.screen.notice,
 					over:
 						// An opened tile says its own, over the sheet it stands in.
 						Option.getOrUndefined(
@@ -120,7 +116,8 @@ export function wallPage(h: PhoneHost, options: WallPageOptions) {
 									systemFailure<never>(system, failureAlert({cause, dismiss: options.screen.failureDismiss}))
 								)
 							)
-						) ?? accountAlert<never>(system, options.screen.accountSignOut)
+						) ?? accountAlert<never>(system, options.screen.accountSignOut),
+					retry: options.screen.retry
 				})
 			)
 		)

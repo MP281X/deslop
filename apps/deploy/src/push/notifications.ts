@@ -1,8 +1,8 @@
-import {Array, DateTime, Effect, Layer, Option} from 'effect'
+import {Array, DateTime, Effect, Layer} from 'effect'
 
 import {layerNotifications} from '@deslop/runtime/server/notifications'
 
-import {crashLoop, crashesOf, deployNotices} from './policy.ts'
+import {crashesOf, deployNotices} from './policy.ts'
 
 import {MachineHealth} from '#health/server.ts'
 import {Inventory} from '#inventory/server.ts'
@@ -19,12 +19,11 @@ export const deployNotifications = Layer.unwrap(
 				const now = yield* DateTime.now
 				const pressure = yield* health.pressure
 				const starts = yield* inventory.starts(now)
+				const crashes = crashesOf(starts, now)
 				// Only a loop needs the services: to know since when its app has been down even while no screen is open.
-				const items = yield* Array.some(starts, app => Option.isSome(crashLoop(app.at, now)))
-					? inventory.serviceItems
-					: Effect.succeed([])
+				const items = yield* Array.isArrayNonEmpty(crashes) ? inventory.serviceItems : Effect.succeed([])
 				yield* health.check(items, starts, now)
-				return deployNotices({...pressure, crashes: crashesOf(starts, now)})
+				return deployNotices({...pressure, crashes})
 			})
 		})
 	})

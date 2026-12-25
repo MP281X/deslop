@@ -1,7 +1,7 @@
 import {Array, Option, Struct, pipe} from 'effect'
 
 import {appTitle} from '@deslop/components/components'
-import {noneWithin} from '@deslop/components/format'
+import {compactCountFormat, noneWithin} from '@deslop/components/format'
 import {Tile} from '@deslop/components/wall'
 import {AnswerRows, Told} from '@deslop/components/web/answer'
 import {Empty} from '@deslop/components/web/feedback'
@@ -10,7 +10,7 @@ import {Mark} from '@deslop/components/web/status'
 import {WallCard, appIcon} from '@deslop/components/web/wall'
 
 import type {AppSpend, UseRange} from './contract.ts'
-import {spendText, tokensText} from './shared.ts'
+import {spendText} from './shared.ts'
 
 // The list_ai_keys card: the screen's own keys, without a character of any key.
 export function keysView(h: WebHost, tiles: readonly Tile[]) {
@@ -36,7 +36,7 @@ export function useView(h: WebHost, apps: readonly AppSpend[], range: UseRange) 
 				Array.map(model => `${model.name} ${spendText(model)}`),
 				Array.join(' · ')
 			),
-			note: `${tokensText(app)} tokens`,
+			note: `${app.tokensUncertain ? '~' : ''}${compactCountFormat.format(app.tokens)} tokens`,
 			title: appTitle(app.app)
 		}))
 	)

@@ -1,5 +1,4 @@
 import {
-	Predicate,
 	Struct,
 	Array,
 	Effect,
@@ -18,6 +17,8 @@ import {Digest} from 'effect/crypto'
 import {Reactivity} from 'effect/reactivity'
 import type {SqlError} from 'effect/sql'
 import {SqlClient, SqlSchema} from 'effect/sql'
+
+import {sharedRead} from '@deslop/runtime/server/shared-read'
 
 import {
 	Chapter,
@@ -48,11 +49,8 @@ export const EntryRow = Schema.Struct({
 )
 
 export class ManifestRow extends Schema.Class<ManifestRow, {readonly brand: unique symbol}>('opm/ManifestRow')({
-	...ChapterIdentity.fields,
-	pages: Schema.String
+	pages: Schema.fromJsonString(ReadingChapter.fields.pages)
 }) {}
-
-export const ManifestPages = Schema.fromJsonString(ReadingChapter.fields.pages)
 
 export const EntriesJson = Schema.fromJsonString(Schema.Array(ChapterEntry))
 
@@ -75,7 +73,7 @@ export function readable<Row extends Schema.ConstraintDecoder<{readonly number: 
 	})
 }
 
-function readError(cause: SqlError.SqlError | Schema.SchemaError) {
+function storageError(cause: SqlError.SqlError | Schema.SchemaError) {
 	return ChaptersError.make({cause: Option.some(cause), message: 'The chapter storage failed.'})
 }
 
@@ -102,9 +100,9 @@ export const makeCatalogue = Effect.gen(function* () {
 				return {entries, revision: yield* digest.digestHex(Digest.sha256, new TextEncoder().encode(text))}
 			})
 		),
-		Stream.mapError(readError),
+		Stream.mapError(storageError),
 		Stream.changesWith((before, after) => before.revision === after.revision),
-		Stream.share({capacity: 1, replay: 1, strategy: 'sliding'})
+		sharedRead
 	)
 	// One reader stays on the list, so a connection finds it read. A failed read lets it go, and the next one reads it afresh.
 	// oxlint-disable-next-line @deslop/lint/every-so-often -- One reader that never ends, started again only when a read fails.
@@ -114,18 +112,10 @@ export const makeCatalogue = Effect.gen(function* () {
 		Effect.forkScoped
 	)
 
-	const readManifest = SqlSchema.findOneOption({
-		Request: ChapterIdentity,
-		Result: ManifestRow,
-		execute: chapter => sql`
-			SELECT series, number, pages FROM chapters
-			WHERE series = ${chapter.series} AND number = ${chapter.number}
-		`
-	})
 	const places = sql`SELECT * FROM ${sql(ReadingPosition.table)}`.pipe(
 		Effect.flatMap(readable(ReadingPosition.select)),
 		Effect.mapBoth({
-			onFailure: readError,
+			onFailure: storageError,
 			onSuccess: Array.map(row =>
 				ProgressPoint.make({
 					key: keyOf(row),
@@ -136,14 +126,14 @@ export const makeCatalogue = Effect.gen(function* () {
 		})
 	)
 
-	// Taken where the chapter still has the page and stands at a place this one was read over, or at this very one, whose answer was lost.
+	// Taken where the chapter stands at a place this one was read over, or at this very one, whose answer was lost. A chapter repaired with fewer pages is at its last.
 	const take = SqlSchema.findOneOption({
 		Request: Schema.Struct({...ReadingPosition.insert.fields, over: Schema.Array(ReadingPosition.fields.readAt)}),
 		Result: ChapterIdentity,
 		execute: row => sql`
 			INSERT INTO reading (series, number, done, page, readAt)
-			SELECT series, number, ${row.done}, ${row.page}, ${row.readAt} FROM chapters
-			WHERE series = ${row.series} AND number = ${row.number} AND json_array_length(pages) > ${row.page}
+			SELECT series, number, ${row.done}, min(${row.page}, json_array_length(pages) - 1), ${row.readAt} FROM chapters
+			WHERE series = ${row.series} AND number = ${row.number} AND json_array_length(pages) > 0
 			ON CONFLICT (series, number) DO UPDATE SET done = excluded.done, page = excluded.page, readAt = excluded.readAt
 			WHERE reading.readAt IN ${sql.in(row.over)}
 			RETURNING series, number
@@ -167,18 +157,20 @@ export const makeCatalogue = Effect.gen(function* () {
 			),
 		manifest: (chapter: ChapterIdentity) => {
 			const key = keyOf(chapter)
-			return sql.reactive([ChapterIdentity.format(chapter)], readManifest(chapter)).pipe(
-				Stream.mapError(readError),
-				Stream.map(row => {
-					const found = Option.getOrUndefined(row)
-					if (Predicate.isUndefined(found)) return Manifest.cases.Missing.make({key})
-					const pages = Option.getOrUndefined(Schema.decodeOption(ManifestPages)(found.pages))
-					if (Predicate.isUndefined(pages)) return Manifest.cases.Missing.make({key})
-					return Manifest.cases.Selected.make({
-						chapter: ReadingChapter.make({number: found.number, pages, series: found.series}),
-						key
+			const row = sql`SELECT pages FROM chapters WHERE series = ${chapter.series} AND number = ${chapter.number}`
+			return sql.reactive([ChapterIdentity.format(chapter)], row).pipe(
+				Stream.mapError(storageError),
+				Stream.map(rows =>
+					// A chapter whose stored pages are broken is as good as missing.
+					Option.match(Schema.decodeUnknownOption(ManifestRow)(rows[0]), {
+						onNone: () => Manifest.cases.Missing.make({key}),
+						onSome: found =>
+							Manifest.cases.Selected.make({
+								chapter: ReadingChapter.make(Struct.assign(found, Struct.pick(chapter, ['number', 'series']))),
+								key
+							})
 					})
-				}),
+				),
 				Stream.changes
 			)
 		},

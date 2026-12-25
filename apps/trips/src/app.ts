@@ -1,18 +1,4 @@
-import {
-	Array,
-	Function,
-	HashMap,
-	HashSet,
-	Number,
-	Option,
-	Record,
-	Schema,
-	Stream,
-	String,
-	Struct,
-	Tuple,
-	pipe
-} from 'effect'
+import {Array, Function, HashSet, Number, Option, Record, Schema, Stream, String, Struct, Tuple, pipe} from 'effect'
 
 import {AsyncResult, Atom} from 'effect/reactivity'
 import {Head, Router, Subscription} from 'effect/ui'
@@ -73,7 +59,7 @@ const Screen = definition.make({
 		index: 0,
 		left: Option.none(),
 		reachable: true,
-		returned: false,
+		returned: Option.none(),
 		route: $.props.route,
 		savedDocuments: [],
 		woke: Option.none(),
@@ -90,10 +76,9 @@ const Screen = definition.make({
 		)
 		const id = targetOf(model.route)
 		const notFound = TripsRoute.isAnyOf(['NotFound'])(model.route)
-		const loaded = Option.isSome(rides) && !notFound
 		const board = pipe(
 			rides,
-			Option.filter(() => loaded),
+			Option.filter(() => !notFound),
 			Option.map(rows => itinerary(rows, now, {current: !read.local && !read.stale}))
 		)
 		const linked = Option.isSome(ticketLinkOf(model.route))
@@ -147,26 +132,19 @@ const Screen = definition.make({
 			documents,
 			doc => doc.mime !== 'application/vnd.apple.pkpass' && (!read.local || HashSet.has(kept, doc.id))
 		)
-		const byId = HashMap.fromIterable(
-			pipe(
-				rides,
-				Option.getOrElse(Array.empty<Ride>),
-				Array.map(ride => Tuple.make(ride.id, ride))
-			)
-		)
+		const byId = pipe(rides, Option.getOrElse(Array.empty<Ride>), Record.fromIterableBy(Struct.get('id')))
 		// The trains each ticket is for, wherever in the board they are.
 		const served = pipe(
 			documents,
 			Array.groupBy(Struct.get('id')),
-			Record.map(links => Array.getSomes(Array.map(links, link => HashMap.get(byId, link.rideId))))
+			Record.map(links => Array.getSomes(Array.map(links, link => Record.get(byId, link.rideId))))
 		)
 		// The oldest report of a ride still to come that no newer one followed.
 		const overdue = Option.flatMap(board, Struct.get('notice'))
 		const previewIds = pipe(
 			readable,
 			Array.filter(doc => Option.exists(open, shown => shown.id === doc.rideId)),
-			Array.map(Struct.get('id')),
-			Array.dedupe
+			Array.map(Struct.get('id'))
 		)
 		const dismissed = p.part((el, event: string) => el.on(event, Message.ClosedFailure()))
 		return {
@@ -184,7 +162,7 @@ const Screen = definition.make({
 			actions,
 			// The soonest ride that came in, by its name, and how many more did; one that stands open says so itself.
 			arrived: pipe(
-				Array.getSomes(Array.map(model.arrived, arrival => HashMap.get(byId, arrival))),
+				Array.getSomes(Array.map(model.arrived, arrival => Record.get(byId, arrival))),
 				Array.filter(ride => !Option.exists(opened, shown => shown.id === ride.id)),
 				Array.sort(byDeparture),
 				found =>
@@ -199,7 +177,7 @@ const Screen = definition.make({
 			codes: (leg: RideId, scanned: (doc: DocumentId) => Option.Option<readonly TicketCode[]>) =>
 				pipe(
 					byId,
-					HashMap.get(leg),
+					Record.get(leg),
 					Option.flatMap(ride =>
 						Option.map(
 							pipe(

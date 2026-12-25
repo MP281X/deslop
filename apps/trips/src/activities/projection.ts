@@ -1,12 +1,10 @@
 import {Array, DateTime, Number, Option, Schema, Struct, pipe} from 'effect'
 
-import type {Tone} from '@deslop/components/tokens'
-
 import {ActivityProps, ActivityPropsJson} from './contract.ts'
 
 import {dayDoneOf} from '#day/shared.ts'
 import {legOf} from '#itinerary/shared.ts'
-import {CHECK_DEPARTURE, delayOf, divertedOf, goAt, landingDelayOf, paceOf, stillBoarding} from '#journey/shared.ts'
+import {CHECK_DEPARTURE, delayOf, divertedOf, goAt, paceOf, stillBoarding} from '#journey/shared.ts'
 import type {Journey, Step} from '#journey/shared.ts'
 import type {Ride} from '#rides/contract.ts'
 import {arrivalOf, cancelledOf, nextGateExpiry, originOf} from '#rides/shared.ts'
@@ -53,12 +51,6 @@ function ending(journey: Journey, last: Ride, current: Step, options: {held: boo
 	return {glyph: 'figure.walk' as const, verb: 'Check next connection'}
 }
 
-const CHANGE_TONES = {
-	broken: Option.some<Tone>('error'),
-	fine: Option.none<Tone>(),
-	tight: Option.some<Tone>('warning')
-}
-
 // Reserve 1,296 bytes for the APNs envelope (including both channel fields on a start), attributes and alert.
 export function projection(journey: Journey, current: Step, now: DateTime.Utc) {
 	// A live report can contradict the clock in either direction. A landing ends this leg even before its estimate.
@@ -93,16 +85,16 @@ export function projection(journey: Journey, current: Step, now: DateTime.Utc) {
 					return {
 						arrives: leg.arrives,
 						arrivesAt: leg.arrivesAt,
-						arrivesWas: Option.filter(leg.arrivesWas, () => landingDelayOf(ride) >= 1),
+						arrivesWas: leg.arrivesWas,
 						coach: cut(leg.coach),
 						departs: leg.departs,
 						departsAt: leg.departsAt,
-						departsWas: Option.filter(leg.departsWas, () => delayOf(ride) >= 1),
+						departsWas: leg.departsWas,
 						from: brief(originOf(ride), limit),
 						glyph: leg.symbol,
 						goAt: goes,
 						late: Option.liftPredicate(delayOf(ride), minutes => minutes >= 1),
-						onward: Option.map(leg.onward, onward => ({text: onward.text, tone: CHANGE_TONES[onward.state]})),
+						onward: leg.onward,
 						paces: {going: paceOf(ride, goes), waiting: paceOf(ride, DateTime.subtractDuration(goes, '1 millis'))},
 						post: Option.liftPredicate(
 							{
