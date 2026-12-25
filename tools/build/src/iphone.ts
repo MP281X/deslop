@@ -47,12 +47,11 @@ const nativeFingerprint = Effect.gen(function* () {
 	const fingerprint = yield* Schema.decodeEffect(NativeFingerprint)(output)
 	// Blind to native code, it would send JavaScript to phones that cannot run it.
 	if (
-		!Array.some(
-			fingerprint.sources,
-			source => source.type === 'package' && Array.contains(source.reasons, 'expoAutolinkingIos')
+		!Array.every(['expoAutolinkingIos', 'rncoreAutolinkingIos'], reason =>
+			Array.some(fingerprint.sources, source => source.type === 'package' && Array.contains(source.reasons, reason))
 		)
 	) {
-		return yield* ReleaseError.make({message: 'The native fingerprint sees no Expo modules'})
+		return yield* ReleaseError.make({message: 'The native fingerprint misses the native modules'})
 	}
 	return fingerprint.hash
 })

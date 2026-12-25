@@ -1,7 +1,6 @@
 import {Array, DateTime, Effect, FileSystem, Option, Path, Record, Schema, String, Struct, pipe} from 'effect'
 
 import {Digest} from 'effect/crypto'
-import type {Headers} from 'effect/http'
 import {HttpMiddleware, HttpRouter, HttpServerRequest, HttpServerResponse} from 'effect/http'
 
 import {route} from '#server/auth.ts'
@@ -26,14 +25,6 @@ export const firstServed = Effect.fn('IphoneUpdate.firstServed')(function* (file
 	yield* fs.writeFileString(file, yield* Schema.encodeEffect(First)({at, hash}), {mode: 0o600})
 	return at
 })
-
-// A phone takes only its own native version's update, and never the one it runs.
-export function offered(headers: Headers.Headers, update: {readonly id: string; readonly runtimeVersion: string}) {
-	return (
-		headers['expo-runtime-version'] === update.runtimeVersion &&
-		String.toLowerCase(headers['expo-current-update-id'] ?? '') !== update.id
-	)
-}
 
 // Expo's update protocol, for the person Gateway lets in: a phone on the tailnet needs no sign-in. An app without an iPhone part has no route.
 export const iphoneUpdateRoutes = Effect.fn('IphoneUpdate.iphoneUpdateRoutes')(function* (origin: string) {
@@ -78,7 +69,8 @@ export const iphoneUpdateRoutes = Effect.fn('IphoneUpdate.iphoneUpdateRoutes')(f
 			'GET',
 			IPHONE_UPDATE_PATH,
 			Effect.map(HttpServerRequest.HttpServerRequest, request =>
-				offered(request.headers, {id, runtimeVersion: built.runtimeVersion})
+				// JavaScript that needs Swift the phone lacks would stop the app from opening.
+				request.headers['expo-runtime-version'] === built.runtimeVersion
 					? update
 					: HttpServerResponse.empty({headers, status: 204})
 			)

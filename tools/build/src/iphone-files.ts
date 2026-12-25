@@ -93,8 +93,8 @@ export default {
 	runtimeVersion: process.env.DESLOP_RUNTIME_VERSION ?? 'unprepared',
 	scheme: variant.scheme ?? origins.scheme,
 	slug: ${encode(slug)},
-	// The app looks for updates itself; iOS code does only when a new version cannot start.
-	updates: { checkAutomatically: 'ON_ERROR_RECOVERY', fallbackToCacheTimeout: 0, url: new URL(IPHONE_UPDATE_PATH, origins.appOrigin).href },
+	// Opening never waits for an update. Expo looks for one behind it, so a version that hangs is replaced at the next start.
+	updates: { checkAutomatically: 'ON_LOAD', fallbackToCacheTimeout: 0, url: new URL(IPHONE_UPDATE_PATH, origins.appOrigin).href },
 	userInterfaceStyle: 'automatic'
 } satisfies ExpoConfig
 `

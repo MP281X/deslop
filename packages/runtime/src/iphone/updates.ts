@@ -24,10 +24,11 @@ export function layerUpdates<E>(unseen: Effect.Effect<boolean, E>, keepPlace: Ef
 	return Layer.effectDiscard(
 		Effect.gen(function* () {
 			const fetched = yield* Ref.make(false)
-			const look = fetchNewer.pipe(
-				Effect.withSpan('Updates.fetchNewer'),
-				Effect.flatMap(isNew => Ref.update(fetched, waits => waits || isNew))
-			)
+			const look = Effect.gen(function* () {
+				// Expo works in turn: a check that hangs without a network would hold the restart until somebody looks.
+				if (yield* Ref.get(fetched)) return
+				yield* Ref.set(fetched, yield* Effect.withSpan(fetchNewer, 'Updates.fetchNewer'))
+			})
 			const restart = Effect.gen(function* () {
 				if (!(yield* Ref.get(fetched)) || !(yield* unseen)) return
 				yield* keepPlace
