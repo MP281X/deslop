@@ -75,9 +75,15 @@ export class Chapters extends Context.Service<Chapters>()('@deslop/opm/chapters/
 
 		const sync = Effect.gen(function* () {
 			const now = yield* DateTime.now
+			// A page that a round replaced meanwhile is no news.
+			const dead = yield* Effect.mapError(
+				discovery.dead(page => Effect.map(reportedPage(page), Option.isSome)),
+				asStorageChaptersError
+			)
 			const rested = Array.map(yield* Effect.mapError(resting(now), asStorageChaptersError), Struct.get('kind'))
-			// The indexes only fill what the readers lack, so they are read with them, never alone.
-			const due = Array.contains(rested, 'readers') ? [] : Array.difference(SourceKind.literals, rested)
+			if (Array.contains(rested, 'readers') && Array.isReadonlyArrayEmpty(dead)) return false
+			// A dead page has the readers read early, which counts as their hour's read. The indexes only fill what they lack, so they are read with them, never alone.
+			const due = Array.difference(SourceKind.literals, Array.difference(rested, ['readers']))
 			// Noted before a site is asked, so storage that fails asks none again. Also a site that does not answer rests, as it is asked three times.
 			yield* pipe(
 				due,
@@ -87,12 +93,6 @@ export class Chapters extends Context.Service<Chapters>()('@deslop/opm/chapters/
 				}),
 				Effect.mapError(asStorageChaptersError)
 			)
-			// A page that a round replaced meanwhile is no news.
-			const dead = yield* Effect.mapError(
-				discovery.dead(page => Effect.map(reportedPage(page), Option.isSome)),
-				asStorageChaptersError
-			)
-			if (Array.isReadonlyArrayEmpty(due) && Array.isReadonlyArrayEmpty(dead)) return false
 			const current = yield* saved
 			const round = yield* discovery.round(current, due, dead)
 			const changed = Array.isReadonlyArrayNonEmpty(round.fresh) || Array.isReadonlyArrayNonEmpty(round.revisions)

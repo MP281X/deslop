@@ -97,17 +97,17 @@ it.effect(
 )
 
 it.effect(
-	'leaves the sites alone while none is due and a reported page still loads, and asks only its series about a dead one',
+	'reads an index that is not due only for the series of a dead page',
 	Effect.fnUntraced(function* () {
 		const healthy = 'https://example.com/ok.png'
 		const gone = 'https://example.com/gone.png'
 		const fixture = providers({[gone]: () => response('', 410), [healthy]: () => response('ok')})
 		const saved = chapter('manga', 243)
-		yield* fixture.round([saved], [[saved, healthy]], [])
-		const sites = [MANGA, WEBCOMIC, MANGA_INDEX, WEBCOMIC_INDEX]
-		assert.deepStrictEqual(Array.map(sites, fixture.callsTo), [0, 0, 0, 0])
-		yield* fixture.round([saved], [[saved, gone]], [])
-		assert.deepStrictEqual(Array.map(sites, fixture.callsTo), [1, 0, 1, 0])
+		const indexes = [MANGA_INDEX, WEBCOMIC_INDEX]
+		yield* fixture.round([saved], [[saved, healthy]], ['readers'])
+		assert.deepStrictEqual(Array.map(indexes, fixture.callsTo), [0, 0])
+		yield* fixture.round([saved], [[saved, gone]], ['readers'])
+		assert.deepStrictEqual(Array.map(indexes, fixture.callsTo), [1, 0])
 	})
 )
 
@@ -125,6 +125,21 @@ it.effect(
 		assert.isTrue(yield* discovery.report(repair))
 		assert.isEmpty(yield* discovery.dead(() => Effect.succeed(true)))
 		assert.strictEqual(fixture.callsTo(page), 2)
+	})
+)
+
+it.effect(
+	'keeps a report through storage that fails, and takes another at once for a page that is gone',
+	Effect.fnUntraced(function* () {
+		const gone = 'https://example.com/gone.png'
+		const fixture = providers({[gone]: () => response('', 410)})
+		const repair = ChapterRepair.make({chapter: chapter('manga', 243), src: gone})
+		const discovery = yield* fixture.discovery
+		yield* discovery.report(repair)
+		yield* Effect.flip(discovery.dead(() => Effect.fail('full')))
+		assert.deepStrictEqual(yield* discovery.dead(() => Effect.succeed(true)), [repair])
+		assert.isEmpty(yield* discovery.dead(() => Effect.succeed(true)))
+		assert.isTrue(yield* discovery.report(repair))
 	})
 )
 
@@ -404,7 +419,7 @@ it.effect(
 			[PAGES]: () => response('<img data-page-image src="https://example.com/new.png">'),
 			[gone]: () => response('', 410)
 		})
-		const found = yield* fixture.round([saved], [[saved, gone]], [])
+		const found = yield* fixture.round([saved], [[saved, gone]], ['readers'])
 		assert.deepStrictEqual(Array.map(found.revisions, keyOf), [saved])
 		assert.strictEqual(fixture.callsTo(MANGA_INDEX), 0)
 	})
