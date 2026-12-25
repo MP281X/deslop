@@ -298,6 +298,8 @@ it('places read off the tailnet go back to the person who read them, and to nobo
 	const [signingIn] = givenBack(left, {generation: 1, outside: false, reader: Option.none(), unsent: HashMap.empty()})
 	assert.deepStrictEqual(givenBack(signingIn, letIn(reader, 1))[1], [unsent])
 	assert.deepStrictEqual(givenBack(signingIn, letIn(UserId.make('github:2'), 1))[1], [])
-	// Back on the tailnet the sign-in never changed, so they are still there.
-	assert.deepStrictEqual(givenBack(left, letIn(reader, 0))[1], [])
+	// Back on the tailnet the sign-in never changed, so they are still there, until one that was under way starts anew.
+	const [back, none] = givenBack(left, {...letIn(reader, 0), unsent})
+	assert.deepStrictEqual(none, [])
+	assert.deepStrictEqual(givenBack(back, letIn(reader, 1))[1], [unsent])
 })

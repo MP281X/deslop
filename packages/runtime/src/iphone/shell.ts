@@ -115,7 +115,7 @@ export function layerIPhoneShell<Routes extends Router.Routes>(options: {
 	// Never after a refusal or a sign-out, which leave nothing here.
 	function keepPlace(url: string) {
 		return Effect.flatMap(storage.read('epoch'), epoch =>
-			Option.isSome(epoch) ? storage.write('place', url) : Effect.void
+			Option.exists(epoch, String.isNonEmpty) ? storage.write('place', url) : Effect.void
 		)
 	}
 	const updates = Layer.unwrap(

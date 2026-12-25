@@ -77,7 +77,7 @@ export function deviceSnapshots(host: SnapshotHostOptions) {
 
 	const clear = Effect.gen(function* () {
 		// Under nobody's name first: what a clear cut short leaves is cleared again before anyone is let in or saves beside it.
-		const marked = yield* Effect.result(storage.write('epoch', 'clearing'))
+		const marked = yield* Effect.result(storage.write('epoch', ''))
 		const cleared = yield* Effect.all([storage.remove('copy'), storage.remove('place'), ...(host.clearFiles ?? [])], {
 			concurrency: 1,
 			mode: 'result'

@@ -107,6 +107,7 @@ export function accountState(host: AccountHost, registry: AtomRegistry.AtomRegis
 		changingAtom,
 		checking,
 		clearCopy,
+		clearLeft: snapshots.clear,
 		clears,
 		commit,
 		commits,

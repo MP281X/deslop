@@ -75,11 +75,9 @@ export function accountLifecycle(host: AccountHost, registry: AtomRegistry.AtomR
 			)
 			return
 		}
-		// Asked again while the sign-in screen waits, and told the same with nothing left to clear.
-		if (
-			Option.exists(before, old => Equal.equals(old, error)) &&
-			Option.contains(yield* Effect.option(state.kept), Option.none())
-		) {
+		// Asked again while the sign-in screen waits, and told the same: only what a clear left goes, and a sign-in under way still counts.
+		if (Option.exists(before, old => Equal.equals(old, error))) {
+			if (!Option.contains(yield* Effect.option(state.kept), Option.none())) yield* state.clearLeft
 			return
 		}
 		if (Option.isSome(kept) || MutableRef.get(state.copyAllowed)) state.verify()

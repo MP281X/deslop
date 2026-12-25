@@ -70,8 +70,12 @@ export function givenBack(
 ): readonly [Left, readonly Unsent[]] {
 	if (now.outside) return [{generation: now.generation, owner: left.owner, unsent: Option.some(now.unsent)}, []]
 	if (Option.isNone(now.reader)) return [left, []]
+	// Back on the tailnet the sign-in never changed, so they are still there, and wait for one that is under way.
+	if (left.generation === now.generation) {
+		return [{...left, owner: now.reader, unsent: Option.map(left.unsent, () => now.unsent)}, []]
+	}
 	return [
 		{generation: now.generation, owner: now.reader, unsent: Option.none()},
-		left.generation !== now.generation && Equal.equals(left.owner, now.reader) ? Option.toArray(left.unsent) : []
+		Equal.equals(left.owner, now.reader) ? Option.toArray(left.unsent) : []
 	]
 }
