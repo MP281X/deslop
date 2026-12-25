@@ -5,7 +5,6 @@ import {
 	Duration,
 	Effect,
 	Function,
-	HashSet,
 	Layer,
 	MutableHashMap,
 	Option,
@@ -36,17 +35,6 @@ type Guest = {readonly id: VisitorId; readonly isOwner: boolean}
 
 // Who holds a socket, the page it shows and when its next move is due.
 type Socket = {due: DateTime.Utc; readonly guest: Guest; readonly page: Page}
-
-function availableColor(visitors: Visitors, preferred: Color) {
-	const used = HashSet.fromIterable(Array.map(visitors, Struct.get('color')))
-	if (!HashSet.has(used, preferred)) return preferred
-	// The palette covers the whole room, and capacity is checked before joining.
-	return pipe(
-		Color.literals,
-		Array.findFirst(candidate => !HashSet.has(used, candidate)),
-		Option.getOrElse(Function.constant(preferred))
-	)
-}
 
 // The room as this visitor's open tabs leave it: drawn on the profile while one shows it, and gone with the last. The owner's tabs count for nobody.
 function settled(sockets: MutableHashMap.MutableHashMap<number, Socket>, id: VisitorId) {
@@ -117,7 +105,13 @@ export class Presence extends Context.Service<Presence>()('@deslop/portfolio/pre
 							visitors,
 							Visitor.make({
 								...pipe(payload.at, Option.getOrElse(Function.constant({x: 0.5, y: 0.5})), Struct.pick(['x', 'y'])),
-								color: availableColor(visitors, payload.color),
+								// The palette covers the whole room, and capacity is checked above.
+								color: pipe(
+									[payload.color, ...Color.literals],
+									Array.difference(Array.map(visitors, Struct.get('color'))),
+									Array.head,
+									Option.getOrElse(Function.constant(payload.color))
+								),
 								id: guest.id,
 								name: `Guest-${String.slice(guest.id, 0, 6)}`,
 								onProfile: payload.page === 'profile'
@@ -153,7 +147,9 @@ export class Presence extends Context.Service<Presence>()('@deslop/portfolio/pre
 				if (socket.guest.isOwner) return
 				yield* SubscriptionRef.update(
 					room,
-					Array.map(visitor => (visitor.id === socket.guest.id ? Visitor.moved(visitor, to) : visitor))
+					Array.map(visitor =>
+						visitor.id === socket.guest.id ? Visitor.make(Struct.assign(visitor, {x: to.x, y: to.y})) : visitor
+					)
 				)
 			})
 		}

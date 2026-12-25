@@ -1,6 +1,6 @@
-import {Array, DateTime, Effect, Number, Option, Predicate, Schema, Stream, pipe} from 'effect'
+import {Array, DateTime, Effect, Number, Option, Schema, Stream, pipe} from 'effect'
 
-import {AsyncResult, AtomRegistry} from 'effect/reactivity'
+import {AtomRegistry} from 'effect/reactivity'
 import {Component, Head, Mount, Subscription} from 'effect/ui'
 
 import {countFormat} from '@deslop/components/format'
@@ -11,46 +11,42 @@ import {PresenceMessage, PresenceModel, initialPresence, presenceSubscriptions} 
 import type {PresenceHost} from './screen.ts'
 import {cursorLayout} from './shared.ts'
 
-import {COMMIT_PLACES, COMMITS_TITLE, commitTrailChanges} from '#commits/screen.ts'
+import {COMMIT_PLACES, commitTrailChanges} from '#commits/screen.ts'
 import {PrintedCv} from '#cv/view.ts'
 import {ProfileScreen} from '#profile/shared.ts'
 import {ReadingSections} from '#profile/view.ts'
 
 // Position the arrow in the input event itself. Until a pointer arrives the browser keeps its native cursor.
-const Pointer = Mount.make('Portfolio/Pointer', {}, (cursor: HTMLElement) =>
-	Effect.as(
-		Effect.scoped(
-			Effect.gen(function* () {
-				const page = cursor.closest('main')
-				if (Predicate.isNull(page)) return
-				const options = {signal: yield* Effect.abortSignal}
-				function hide() {
-					cursor.removeAttribute('data-pointing')
-					cursor.style.removeProperty('--pointer-x')
-					cursor.style.removeProperty('--pointer-y')
-				}
-				function follow(event: PointerEvent) {
-					if (event.pointerType === 'touch') {
-						hide()
-						return
-					}
-					cursor.style.setProperty('--pointer-x', `${event.clientX}px`)
-					cursor.style.setProperty('--pointer-y', `${event.clientY}px`)
-					cursor.toggleAttribute('data-left', event.clientX > innerWidth - 14)
-					cursor.toggleAttribute('data-up', event.clientY > innerHeight - 14)
-					cursor.toggleAttribute('data-pointing', true)
-				}
-				page.addEventListener('pointermove', follow, options)
-				page.addEventListener('pointerdown', follow, options)
-				page.addEventListener('pointerleave', hide, options)
-				page.addEventListener('pointercancel', hide, options)
-				addEventListener('blur', hide, options)
-				addEventListener('resize', hide, options)
-				return yield* Effect.never
-			})
-		),
-		Component.noop
-	)
+const Pointer = Mount.make(
+	'Portfolio/Pointer',
+	{},
+	Effect.fnUntraced(function* (cursor: HTMLElement) {
+		const options = {signal: yield* Effect.abortSignal}
+		const page = cursor.closest('main')
+		function hide() {
+			cursor.removeAttribute('data-pointing')
+			cursor.style.removeProperty('--pointer-x')
+			cursor.style.removeProperty('--pointer-y')
+		}
+		function follow(event: PointerEvent) {
+			if (event.pointerType === 'touch') {
+				hide()
+				return
+			}
+			cursor.style.setProperty('--pointer-x', `${event.clientX}px`)
+			cursor.style.setProperty('--pointer-y', `${event.clientY}px`)
+			cursor.toggleAttribute('data-left', event.clientX > innerWidth - 14)
+			cursor.toggleAttribute('data-up', event.clientY > innerHeight - 14)
+			cursor.toggleAttribute('data-pointing', true)
+		}
+		page?.addEventListener('pointermove', follow, options)
+		page?.addEventListener('pointerdown', follow, options)
+		page?.addEventListener('pointercancel', hide, options)
+		page?.addEventListener('pointerleave', hide, options)
+		addEventListener('blur', hide, options)
+		addEventListener('resize', hide, options)
+		return Component.noop
+	})
 )
 
 type RosterMode = typeof RosterMode.Type
@@ -58,78 +54,51 @@ type RosterMode = typeof RosterMode.Type
 export const RosterMode = Schema.Literals(['closed', 'peek', 'pinned'])
 
 // Hover and keyboard focus preview the list of who is looking; a press keeps it open while the pointer moves away; Escape or a press outside closes it.
-const Roster = Mount.make('Portfolio/Roster', {}, (root: HTMLElement) =>
-	Effect.as(
-		Effect.scoped(
-			Effect.gen(function* () {
-				const button = root.querySelector('button')
-				const list = root.querySelector('ul')
-				if (Predicate.isNull(button) || Predicate.isNull(list)) return
-				const options = {signal: yield* Effect.abortSignal}
-				function reveal(mode: RosterMode) {
-					root.toggleAttribute('data-pinned', mode === 'pinned')
-					button?.setAttribute('aria-expanded', mode === 'closed' ? 'false' : 'true')
-					list?.toggleAttribute('hidden', mode === 'closed')
-				}
-				root.addEventListener(
-					'pointerenter',
-					event => {
-						if (event.pointerType === 'mouse' && !root.hasAttribute('data-pinned')) reveal('peek')
-					},
-					options
-				)
-				root.addEventListener(
-					'pointerleave',
-					event => {
-						if (event.pointerType === 'mouse' && !root.hasAttribute('data-pinned') && !root.matches(':focus-within')) {
-							reveal('closed')
-						}
-					},
-					options
-				)
-				button.addEventListener(
-					'focus',
-					() => {
-						if (button.matches(':focus-visible')) reveal('peek')
-					},
-					options
-				)
-				button.addEventListener(
-					'click',
-					() => {
-						reveal(root.hasAttribute('data-pinned') ? 'closed' : 'pinned')
-					},
-					options
-				)
-				root.addEventListener(
-					'focusout',
-					event => {
-						if (!(event.relatedTarget instanceof Node && root.contains(event.relatedTarget))) reveal('closed')
-					},
-					options
-				)
-				root.ownerDocument.addEventListener(
-					'pointerdown',
-					event => {
-						if (event.target instanceof Node && !root.contains(event.target)) reveal('closed')
-					},
-					options
-				)
-				root.ownerDocument.addEventListener(
-					'keydown',
-					event => {
-						if (event.key === 'Escape') {
-							if (list.contains(root.ownerDocument.activeElement)) button.focus()
-							reveal('closed')
-						}
-					},
-					options
-				)
-				return yield* Effect.never
-			})
-		),
-		Component.noop
-	)
+const Roster = Mount.make(
+	'Portfolio/Roster',
+	{},
+	Effect.fnUntraced(function* (root: HTMLElement) {
+		const options = {signal: yield* Effect.abortSignal}
+		const button = root.querySelector('button')
+		const list = root.querySelector('ul')
+		function reveal(mode: RosterMode) {
+			root.toggleAttribute('data-pinned', mode === 'pinned')
+			button?.setAttribute('aria-expanded', `${mode !== 'closed'}`)
+			list?.toggleAttribute('hidden', mode === 'closed')
+		}
+		root.addEventListener('pointerenter', event => {
+			if (event.pointerType === 'mouse' && !root.hasAttribute('data-pinned')) reveal('peek')
+		})
+		root.addEventListener('pointerleave', event => {
+			if (event.pointerType === 'mouse' && !root.matches('[data-pinned], :focus-within')) reveal('closed')
+		})
+		button?.addEventListener('focus', () => {
+			if (button.matches(':focus-visible')) reveal('peek')
+		})
+		button?.addEventListener('click', () => {
+			reveal(root.hasAttribute('data-pinned') ? 'closed' : 'pinned')
+		})
+		root.addEventListener('focusout', event => {
+			if (!(event.relatedTarget instanceof Node && root.contains(event.relatedTarget))) reveal('closed')
+		})
+		root.ownerDocument.addEventListener(
+			'pointerdown',
+			event => {
+				if (event.target instanceof Node && !root.contains(event.target)) reveal('closed')
+			},
+			options
+		)
+		root.ownerDocument.addEventListener(
+			'keydown',
+			event => {
+				if (event.key !== 'Escape') return
+				if (list?.contains(root.ownerDocument.activeElement) === true) button?.focus()
+				reveal('closed')
+			},
+			options
+		)
+		return Component.noop
+	})
 )
 
 function nameTag<M>(h: WebHost<M>, name: string) {
@@ -150,7 +119,7 @@ function Footer<M>(h: WebHost<M>, color: PresenceModel['color'], roster: Presenc
 			h.span
 				.class('portfolio-legal')
 				.children(`© ${year}`, h.span.children(` ${ProfileScreen.name}`), ` · VAT ${ProfileScreen.profile.vat}`),
-			AsyncResult.isSuccess(roster) &&
+			Array.map(Option.toArray(roster), people =>
 				h.div
 					.class('portfolio-presence')
 					.onMount(Roster({}))
@@ -158,12 +127,12 @@ function Footer<M>(h: WebHost<M>, color: PresenceModel['color'], roster: Presenc
 						h.button
 							.attrs({'aria-controls': 'portfolio-roster', 'aria-expanded': 'false', type: 'button'})
 							.style({'--identity-color': color})
-							.children(h.span.children(countFormat.format(roster.value.length)), ' looking'),
+							.children(h.span.children(countFormat.format(people.length)), ' looking'),
 						h.ul
 							.id('portfolio-roster')
 							.attrs({'aria-label': 'Looking now', hidden: '', tabindex: '0'})
 							.children(
-								Array.map(roster.value, person =>
+								Array.map(people, person =>
 									h.li
 										.key(person.id)
 										.style({'--cursor-color': person.color})
@@ -171,6 +140,7 @@ function Footer<M>(h: WebHost<M>, color: PresenceModel['color'], roster: Presenc
 								)
 							)
 					)
+			)
 		)
 	)
 }
@@ -179,7 +149,7 @@ function Footer<M>(h: WebHost<M>, color: PresenceModel['color'], roster: Presenc
 function Commits<M>(h: WebHost<M>, commits: PresenceModel['commits']) {
 	return h.ul
 		.class('portfolio-commits')
-		.attr('aria-label', COMMITS_TITLE)
+		.attr('aria-label', 'Recent commits')
 		.children(
 			Array.map(commits, trail => {
 				const place = COMMIT_PLACES[trail.app]
@@ -189,7 +159,7 @@ function Commits<M>(h: WebHost<M>, commits: PresenceModel['commits']) {
 					.style({'--from': `${place.from}`, '--strength': `${trail.strength}`, '--top': `${place.top}`})
 					.children(
 						Array.makeBy(place.cells, cell =>
-							h.i.key(`${cell}`).style({'--step': `${cell / Number.max(1, Number.decrement(place.cells))}`})
+							h.i.key(`${cell}`).style({'--step': `${cell / Number.decrement(place.cells)}`})
 						),
 						nameTag(h, `${trail.app} · ${trail.age}`)
 					)
