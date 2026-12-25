@@ -72,7 +72,7 @@ export function deviceSnapshots(host: SnapshotHostOptions) {
 	const storage = host.storage
 
 	const clear = Effect.map(
-		Effect.all([storage.remove('epoch'), storage.remove('copy'), ...(host.clearFiles ?? [])], {
+		Effect.all([storage.remove('epoch'), storage.remove('copy'), storage.remove('place'), ...(host.clearFiles ?? [])], {
 			concurrency: 1,
 			mode: 'result'
 		}),

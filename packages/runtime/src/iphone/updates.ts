@@ -9,13 +9,13 @@ class UpdateError extends Schema.TaggedError<UpdateError, {readonly brand: uniqu
 	message: Schema.String
 }) {}
 
-function asked<A>(message: string, ask: () => PromiseLike<A>) {
-	return Effect.tryPromise({catch: cause => UpdateError.make({cause, message}), try: ask})
+function asked<A>(span: string, message: string, ask: () => PromiseLike<A>) {
+	return Effect.withSpan(Effect.tryPromise({catch: cause => UpdateError.make({cause, message}), try: ask}), span)
 }
 
 const fetchNewer = Effect.gen(function* () {
-	if (!(yield* asked('Could not ask for a new version', checkForUpdateAsync)).isAvailable) return false
-	return (yield* asked('Could not download the new version', fetchUpdateAsync)).isNew
+	if (!(yield* asked('Updates.check', 'Could not ask for a new version', checkForUpdateAsync)).isAvailable) return false
+	return (yield* asked('Updates.download', 'Could not download the new version', fetchUpdateAsync)).isNew
 })
 
 // A return to the app looks for a newer version, which starts once nobody sees the app: `unseen` waits and answers whether it still may, and `keepPlace` has the restart open where this left off.
@@ -27,12 +27,12 @@ export function layerUpdates<E>(unseen: Effect.Effect<boolean, E>, keepPlace: Ef
 			const look = Effect.gen(function* () {
 				// Expo works in turn: a check that hangs without a network would hold the restart until somebody looks.
 				if (yield* Ref.get(fetched)) return
-				yield* Ref.set(fetched, yield* Effect.withSpan(fetchNewer, 'Updates.fetchNewer'))
+				yield* Ref.set(fetched, yield* fetchNewer)
 			})
 			const restart = Effect.gen(function* () {
 				if (!(yield* Ref.get(fetched)) || !(yield* unseen)) return
 				yield* keepPlace
-				yield* asked('Could not start the new version', reloadAsync)
+				yield* asked('Updates.restart', 'Could not start the new version', reloadAsync)
 			})
 			yield* Stream.mapEffect(activation, () => Effect.ignore(look, {log: 'Warn', message: 'No new version'})).pipe(
 				Stream.merge(turned('background')),
