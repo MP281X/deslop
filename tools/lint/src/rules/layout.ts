@@ -89,7 +89,7 @@ function asksShell(read: ESTree.Node) {
 		matches(/^TS(?:QualifiedName|TypeQuery|TypeReference)$/u)(read.parent?.type ?? '') ||
 		(read.parent?.type === 'CallExpression' &&
 			read.parent.arguments[0] === read &&
-			matches(/\.(?:ask|stream|write)$/u)(nameOf(read.parent.callee)))
+			matches(/\.(?:ask|connect|stream|write)$/u)(nameOf(read.parent.callee)))
 	)
 }
 
