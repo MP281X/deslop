@@ -290,9 +290,9 @@ it('waits for a double page before the kept one, so the spread it opens on stays
 	}
 	assert.deepStrictEqual(heldAt(drawn(model, [4])), [3, 4])
 	assert.deepStrictEqual(heldAt(drawn(model, [4, 3])), [4, 5])
-	// Only earlier pages are missing: it waits for them a moment, no longer.
-	assert.isFalse(overdue(drawn(model, [4, 3])))
-	const late = drawn(model, [4, 3, 5])
+	// Once it is there itself, it waits for the others a moment, no longer.
+	assert.isFalse(overdue(drawn(model, [0, 1, 2, 3])))
+	const late = drawn(model, [4])
 	assert.isTrue(overdue(late))
 	assert.isEmpty(heldAt(settled(late)))
 	const known = drawn(model, [4, 3, 0, 1, 2, 5])
@@ -301,6 +301,10 @@ it('waits for a double page before the kept one, so the spread it opens on stays
 	const failed = visibleSaves(imageOf(drawn(model, [4, 3, 0, 1, 5]), {aspect: 0, index: 2, src: 'c'})).model
 	assert.isEmpty(heldAt(failed))
 	assert.isEmpty(heldAt(drawn(failed, [2])))
+	// Nor does the one beside it, while it is asked for again.
+	const alone = visibleSaves(imageOf(drawn(model, [4, 0, 1, 2]), {aspect: 0, index: 3, src: 'd'})).model
+	assert.isEmpty(heldAt(alone))
+	assert.isEmpty(heldAt({...alone, failed: HashSet.empty()}))
 	// Turned to later, a page still on its way shows as it loads.
 	assert.isEmpty(heldAt(moved(known, 1)))
 	assert.isEmpty(heldAt({...model, readerSize: ReaderSize.make({height: 678, width: 466})}))

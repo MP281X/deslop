@@ -131,10 +131,13 @@ export function settled(model: Model) {
 	})
 }
 
-// Whether only pages before the turn shown keep it out of sight, which one slow download may not do for long.
+function pageLoaded(model: Model) {
+	return Option.exists(model.reader, reader => Option.exists(reader.page, page => HashSet.has(model.loaded, page)))
+}
+
+// Whether only other pages keep the kept one out of sight, which one slow download may not do for long.
 export function overdue(model: Model) {
-	const reading = chapterView(model)
-	return unsettled(model) && Array.every(reading?.turns[reading.turn] ?? [], index => HashSet.has(model.loaded, index))
+	return unsettled(model) && pageLoaded(model)
 }
 
 // The widths of a spread's two pages. Two original scans share a scale; the whole spread fits even when its pages have different proportions.
@@ -281,10 +284,11 @@ export function visibleSaves(model: Model) {
 	const near = HashSet.fromIterable(Array.map(windowPages(model, 2), Struct.get('index')))
 	const loaded = HashSet.intersection(model.loaded, near)
 	const kept = HashSet.size(loaded) === HashSet.size(model.loaded) ? model : {...model, loaded}
-	const drawn = Array.every(reading.turns[reading.turn] ?? [-1], index => HashSet.has(loaded, index))
-	if (drawn && !reader.settled && !unsettled(model)) {
+	// Once drawn, a page that comes late or again, even the one beside it, may not hide it.
+	if (!reader.settled && pageLoaded(model) && !unsettled(model)) {
 		return visibleSaves(settled(model))
 	}
+	const drawn = Array.every(reading.turns[reading.turn] ?? [-1], index => HashSet.has(loaded, index))
 	if (reader.edge || !drawn || Array.isReadonlyArrayEmpty(reader.pending)) return {model: kept, updates: []}
 	return {model: withReader(kept, Struct.assign(reader, {pending: []})), updates: reader.pending}
 }
