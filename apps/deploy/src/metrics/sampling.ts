@@ -43,24 +43,21 @@ export const counters = Effect.fn('Sampling.counters')(function* (stat: string, 
 	})
 })
 
-// A row of `df -B1`, in bytes.
-export const DfDisk = pipe(
-	Schema.Struct({total: Schema.FiniteFromString, used: Schema.FiniteFromString}),
-	Schema.decodeTo(Disk)
-)
-
-// Disks from `df -B1 --output=size,used`, each nonempty row after its header; a row without its two numbers fails the whole reading.
+// Disks from `df -B1 --output=used,avail`, each nonempty row after its header, without the space only root may fill, as df's own percentage; a row without its two numbers fails the whole reading.
 export const linuxDisks = Effect.fn('Sampling.linuxDisks')(function* (text: string) {
 	return yield* Effect.forEach(
 		pipe(text, String.trim, String.split('\n'), Array.drop(1), Array.filter(String.isNonEmpty)),
 		Effect.fnUntraced(function* (line) {
 			const fields = yield* pipe(
 				line,
-				String.match(/^\s*(?<total>[0-9]+)\s+(?<used>[0-9]+)\s*$/u),
+				String.match(/^\s*(?<used>[0-9]+)\s+(?<left>[0-9]+)\s*$/u),
 				Effect.fromOption,
-				Effect.mapError(() => DeployError.make({message: `df wrote a row without a size and use: ${line}`}))
+				Effect.mapError(() => DeployError.make({message: `df wrote a row without its use and what is left: ${line}`}))
 			)
-			return yield* Schema.decodeUnknownEffect(DfDisk)(fields.groups)
+			const row = yield* Schema.decodeUnknownEffect(
+				Schema.Struct({left: Schema.FiniteFromString, used: Schema.FiniteFromString})
+			)(fields.groups)
+			return Disk.make({total: row.used + row.left, used: row.used})
 		}),
 		{concurrency: 1}
 	)

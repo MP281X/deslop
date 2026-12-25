@@ -192,11 +192,11 @@ it('averages an app’s CPU over the readings it has, not the time between them'
 it.effect(
 	'reads every disk of df and refuses a row without its numbers',
 	Effect.fnUntraced(function* () {
-		assert.deepStrictEqual(yield* linuxDisks('1B-blocks Used\n     2048 1024\n     4096  512\n'), [
+		assert.deepStrictEqual(yield* linuxDisks('Used Avail\n     1024 1024\n      512  3584\n'), [
 			Disk.make({total: 2048, used: 1024}),
 			Disk.make({total: 4096, used: 512})
 		])
-		const error = yield* Effect.flip(linuxDisks('1B-blocks Used\n-\n'))
+		const error = yield* Effect.flip(linuxDisks('Used Avail\n-\n'))
 		assert.strictEqual(error._tag, 'DeployError')
 	})
 )

@@ -8,7 +8,6 @@ import {
 	Effect,
 	HashMap,
 	Layer,
-	Number,
 	Option,
 	Record,
 	Ref,
@@ -36,35 +35,7 @@ import {Machine} from '#machine/server.ts'
 import {HistoryQuery} from '#metrics/contract.ts'
 import type {AppStarts} from '#metrics/contract.ts'
 import {Metrics} from '#metrics/server.ts'
-import {PRESSURE, diskOutlook, keepUsage, ramSince} from '#push/policy.ts'
-import type {DiskReading} from '#push/policy.ts'
-
-// What the machine runs out of, from readings kept in memory, so a restart starts them over.
-const readPressure = Effect.fnUntraced(function* (held: {
-	readonly ram: Ref.Ref<Option.Option<DateTime.Utc>>
-	readonly usage: Ref.Ref<readonly DiskReading[]>
-}) {
-	const now = yield* DateTime.now
-	const recent = yield* (yield* Metrics).recent
-	const reading = Option.map(recent.point, point => ({
-		at: point.time,
-		share: point.memoryTotal > 0 ? (point.memoryUsed * 100) / point.memoryTotal : 0,
-		total: point.memoryTotal
-	}))
-	const since = yield* Ref.updateAndGet(held.ram, previous => ramSince(previous, reading))
-	const used = pipe(recent.disks, Array.map(Struct.get('used')), Number.sumAll)
-	const history = yield* Array.isReadonlyArrayEmpty(recent.disks)
-		? Ref.get(held.usage)
-		: Ref.updateAndGet(held.usage, kept => keepUsage(kept, {at: now, used}))
-	return {
-		disk: diskOutlook(history, recent.disks, now),
-		ram: Option.filter(reading, () =>
-			Option.exists(since, start =>
-				pipe(start, DateTime.distance(now), Duration.isGreaterThanOrEqualTo(PRESSURE.sustained))
-			)
-		)
-	}
-})
+import {PRESSURE, diskOutlook, ramSince} from '#push/policy.ts'
 
 // Why each broken app stopped, where its last words say more than systemd does.
 const readCauses = Effect.fnUntraced(function* (
@@ -109,8 +80,20 @@ export class MachineHealth extends Context.Service<MachineHealth>()('@deslop/dep
 		const machine = yield* Machine
 		const metrics = yield* Metrics
 		const ram = yield* Ref.make(Option.none<DateTime.Utc>())
-		const usage = yield* Ref.make<readonly DiskReading[]>([])
-		const pressure = Effect.provideService(readPressure({ram, usage}), Metrics, metrics)
+		// What the machine runs out of, and the day that says so. Since when RAM is short is kept in memory, so a restart starts it over.
+		const pressure = Effect.gen(function* () {
+			const now = yield* DateTime.now
+			const history = yield* metrics.read(HistoryQuery.make({minutes: Duration.days(1)}))
+			const reading = Option.map(yield* metrics.recent, point => ({
+				at: point.time,
+				share: point.memoryTotal > 0 ? (point.memoryUsed * 100) / point.memoryTotal : 0,
+				total: point.memoryTotal
+			}))
+			const lasting = Option.filter(yield* Ref.updateAndGet(ram, previous => ramSince(previous, reading)), start =>
+				pipe(start, DateTime.distance(now), Duration.isGreaterThanOrEqualTo(PRESSURE.sustained))
+			)
+			return {disk: diskOutlook(history), history, ram: Option.andThen(lasting, reading)}
+		})
 		const since = yield* Ref.make<Since>(HashMap.empty())
 
 		// What is in trouble, remembering since when.
@@ -132,11 +115,10 @@ export class MachineHealth extends Context.Service<MachineHealth>()('@deslop/dep
 		)
 
 		const day = Effect.gen(function* () {
-			const history = yield* metrics.read(HistoryQuery.make({minutes: Duration.days(1)}))
 			const releases = yield* readReleases(home)
 			const short = yield* pressure
 			return {
-				history,
+				history: short.history,
 				pressure: {
 					disk: Option.map(short.disk, disk => `Full in about ${windowOf(Duration.max(disk.left, Duration.hours(1)))}`),
 					memory: Option.as(short.ram, 'Nearly full for ten minutes or more')

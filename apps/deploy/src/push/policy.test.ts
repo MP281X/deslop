@@ -1,14 +1,14 @@
 import {assert, it} from '@effect/vitest'
 
-import {Array, DateTime, Duration, Option, Predicate, Struct} from 'effect'
+import {Array, DateTime, Duration, Function, Number, Option, Predicate, pipe} from 'effect'
 
 import {NoticeId, noticePayload} from '@deslop/runtime/server/notifications'
 
-import {crashLoop, deployNotices, diskOutlook, keepUsage, ramSince} from './policy.ts'
+import {crashLoop, deployNotices, diskOutlook, ramSince} from './policy.ts'
 
 import {ItemId} from '#inventory/contract.ts'
 import {OUT_OF_MEMORY} from '#inventory/shared.ts'
-import {Disk} from '#metrics/contract.ts'
+import {Disk, HistoryRead, Sample} from '#metrics/contract.ts'
 
 const NOW = DateTime.makeUnsafe('2026-12-18T17:40:00Z')
 
@@ -36,27 +36,55 @@ it('times RAM from the first reading above 90 % and ends the run at or below it'
 	assert.deepStrictEqual(ramSince(start, Option.none()), Option.none())
 })
 
-it('projects the disks full within a day only from at least an hour of growth', () => {
-	const disks = [Disk.make({total: 1000e9, used: 920e9})]
-	const grown = [{at: DateTime.subtract(NOW, {hours: 10}), used: 900e9}]
-	// 2 GB an hour leaves 40 hours: not yet. 8 GB an hour leaves two and a half.
-	assert.deepStrictEqual(diskOutlook(grown, disks, NOW), Option.none())
-	assert.deepStrictEqual(
-		Option.map(diskOutlook(grown, [Disk.make({total: 1000e9, used: 980e9})], NOW), found =>
-			Duration.toHours(found.left)
+// The hours until a disk of 1000 GB is full, from its use at each hour of the last day; below zero is an hour nobody read.
+function hoursLeft(useAt: (hour: number) => number) {
+	const history = HistoryRead.make({
+		disks: [Disk.make({total: 1000e9, used: useAt(24) * 1e9})],
+		error: Option.none(),
+		latestCpu: Option.none(),
+		load: [],
+		slots: Array.makeBy(60, slot =>
+			pipe(
+				useAt((slot * 24) / 59),
+				Option.liftPredicate(Number.isGreaterThanOrEqualTo(0)),
+				Option.map(used =>
+					Sample.make({
+						apps: Option.none(),
+						cpu: Option.none(),
+						measured: Duration.minutes(24),
+						memoryTotal: 1,
+						memoryUsed: 1,
+						since: NOW,
+						step: Duration.minutes(15),
+						storageUsed: Option.some(used * 1e9),
+						time: NOW
+					})
+				)
+			)
 		),
-		Option.some(2.5)
-	)
+		stale: false,
+		time: NOW
+	})
+	return Option.map(diskOutlook(history), found => pipe(found.left, Duration.toHours, Number.round(0)))
+}
+
+it('says when the disks fill only for growth that lasts', () => {
 	assert.deepStrictEqual(
-		diskOutlook([{at: DateTime.subtract(NOW, {minutes: 50}), used: 100e9}], disks, NOW),
-		Option.none()
+		[
+			// Steady growth, with six hours left and with a hundred.
+			hoursLeft(hour => 400 + hour * 20),
+			hoursLeft(hour => 750 + hour * 2),
+			// Made at noon and dropped an hour ago; grown until ten and still since.
+			hoursLeft(hour => (hour > 12 && hour < 23 ? 900 : 500)),
+			hoursLeft(hour => Number.min(400 + hour * 40, 800)),
+			// Read for two hours only: too little growth to tell, then more than what is left.
+			hoursLeft(hour => (hour < 22 ? -1 : 500 + (hour - 22) * 40)),
+			hoursLeft(hour => (hour < 22 ? -1 : 500 + (hour - 22) * 160)),
+			// Full, so it grows no more.
+			hoursLeft(Function.constant(1000))
+		],
+		[Option.some(6), Option.none(), Option.none(), Option.none(), Option.none(), Option.some(17), Option.some(0)]
 	)
-	assert.deepStrictEqual(
-		diskOutlook([{at: DateTime.subtract(NOW, {hours: 2}), used: 950e9}], disks, NOW),
-		Option.none()
-	)
-	const kept = keepUsage(keepUsage([], {at: NOW, used: 1}), {at: DateTime.add(NOW, {minutes: 2}), used: 2})
-	assert.deepStrictEqual(Array.map(kept, Struct.get('used')), [1])
 })
 
 it('words a crash loop as time-sensitive, and its all-clear as a passive replacement', () => {

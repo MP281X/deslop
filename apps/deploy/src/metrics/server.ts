@@ -230,16 +230,12 @@ export class Metrics extends Context.Service<Metrics>()('@deslop/deploy/metrics/
 			}),
 			recent: Effect.gen(function* () {
 				const now = yield* DateTime.now
-				const disks = yield* HashMap.has(yield* Ref.get(problems), 'disks')
-					? Effect.succeed([])
-					: Ref.get(sampler.storage)
-				const point = Option.filter(
+				return Option.filter(
 					yield* Ref.get(recent),
 					sample =>
 						DateTime.isLessThanOrEqualTo(sample.time, now) &&
 						DateTime.isGreaterThan(sample.time, DateTime.subtract(now, {seconds: 15}))
 				)
-				return {disks, point}
 			})
 		}
 	})
