@@ -1,5 +1,5 @@
 // One rider with a body: what it shows, twelve times a second, and where it is, every frame. A look draws exactly this.
-import {Array, Number, Option, pipe} from 'effect'
+import {Array, Number} from 'effect'
 
 import {Rider} from './rider.ts'
 
@@ -55,7 +55,7 @@ export class Figure {
 	public eyes = 1
 	public near = 1
 	public clock = 0
-	public trail: readonly Neck[] = []
+	private trail: Neck[] = []
 	public readonly seed: number
 
 	private readonly land: Ground
@@ -282,21 +282,23 @@ export class Figure {
 		this.drape(dt)
 	}
 
+	// Where the neck was, so many pictures ago.
+	public neck(ago: number) {
+		return this.trail[Number.decrement(this.trail.length) - ago]
+	}
+
+	public necks() {
+		return this.trail.length
+	}
+
 	private drape(dt: number) {
 		const chest = this.frames[RIDER_BONES.chest] ?? this.matrix
 		const [x, y, z] = at(this.matrix, ...at(chest, -0.09, 0.27, 0))
 		this.clock += dt
 		// After a jump the scarf starts anew.
-		const trail = pipe(
-			Array.head(this.trail),
-			Option.filter(last => Math.abs(last.s + z) <= 40),
-			Option.match({onNone: () => [], onSome: () => this.trail})
-		)
-		if (dt === 0 && Array.isReadonlyArrayNonEmpty(trail)) return
-		const oldest = this.clock - 1.1
-		this.trail = [
-			{s: -z, time: this.clock, x, y},
-			...Array.filter(trail, (neck, index) => index < 89 && (index < 2 || neck.time >= oldest))
-		]
+		if (Math.abs((this.neck(0)?.s ?? -z) + z) > 40) this.trail = []
+		if (dt === 0 && Array.isArrayNonEmpty(this.trail)) return
+		if (this.trail.length >= 240) this.trail = Array.takeRight(this.trail, 90)
+		this.trail[this.trail.length] = {s: -z, time: this.clock, x, y}
 	}
 }

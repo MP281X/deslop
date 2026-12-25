@@ -20,7 +20,7 @@ const STRIPS = Array.range(0, 7)
 // Where in its trail the neck was at this time, no earlier than `from`.
 function when(figure: Figure, from: number, time: number) {
 	const step = {neck: from}
-	while (step.neck < figure.trail.length - 2 && (figure.trail[Number.increment(step.neck)]?.time ?? 0) > time) {
+	while (step.neck < figure.necks() - 2 && (figure.neck(Number.increment(step.neck))?.time ?? 0) > time) {
 		step.neck += 1
 	}
 	return step.neck
@@ -105,15 +105,15 @@ void main() {
 		const speed = figure.rider.speed()
 		const long = (1.6 + speed * 0.062) * (tail === 1 ? 0.74 : 1)
 		const lag = long / Number.max(speed, 14)
-		const isNew = figure.trail.length < 3
+		const isNew = figure.necks() < 3
 		const beat = tick * 0.95 + figure.seed + tail * 2.3
 		const step = {neck: 0}
 		for (const node of NODES) {
 			const u = node / SEGMENTS
 			const time = figure.clock - u * lag
 			step.neck = when(figure, step.neck, time)
-			const near = figure.trail[step.neck] ?? {s: 0, time: 0, x: 0, y: 0}
-			const far = figure.trail[Number.increment(step.neck)] ?? near
+			const near = figure.neck(step.neck) ?? {s: 0, time: 0, x: 0, y: 0}
+			const far = figure.neck(Number.increment(step.neck)) ?? near
 			const share = near.time > far.time ? clamp((near.time - time) / (near.time - far.time), 0, 3) : 0
 			const along = u * long
 			const wave = Number.min(0.62, along * 0.13) * (0.55 + 14 / (speed + 14))

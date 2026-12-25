@@ -1,5 +1,5 @@
 // The land under everybody: one or more shapes, each laid over the ones before it. Pure numbers, the same on every phone.
-import {Array, Option, pipe} from 'effect'
+import {Array, Number, Option, Predicate, pipe} from 'effect'
 
 import type {Variant} from '#game/variant.ts'
 
@@ -33,8 +33,14 @@ export class Ground {
 		)
 	}
 
+	// Asked a hundred times a frame, so it goes from shape to shape without leaving anything to clean up.
+	private over(n: number, x: number, s: number, under: number): number {
+		const shape = this.shapes[n]
+		return Predicate.isUndefined(shape) ? under : this.over(Number.increment(n), x, s, shape.height(x, s, under))
+	}
+
 	public height(x: number, s: number) {
-		return Array.reduce(this.shapes, 0, (under, shape) => shape.height(x, s, under))
+		return this.over(0, x, s, 0)
 	}
 
 	// How steep it is along the way, and across it.
