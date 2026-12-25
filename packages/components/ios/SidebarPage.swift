@@ -105,11 +105,9 @@ public struct SidebarPage<Content: View>: View {
             .toolbar {
               along(pose)
               if !apart { profile(pose.window) }
-              // With nothing in it the bar goes and the page moves up, to jump down when the account arrives. The space stands where the account will, at the side where there is a strip, or the page would move as well. It is as much smaller than the account as the bar holds the two further apart, so the button after it never moves.
+              // With nothing in it the bar goes and the page moves up, to jump down when the account arrives. The space stands where the account will, at the side where there is a strip, or the page would move as well, and on one ground with the button after it, which moves otherwise.
               if !hasAccount, !apart {
-                ToolbarItem(placement: .topBarTrailing) { Color.clear.frame(width: 30, height: 30).accessibilityHidden(true) }
-                  .axisBehavior(.verticalPreferred)
-                  .sharedBackgroundVisibility(.hidden)
+                if tool == nil { space.sharedBackgroundVisibility(.hidden) } else { space }
               }
               button(pose.window)
               if !apart { warning(pose) }
@@ -198,6 +196,11 @@ public struct SidebarPage<Content: View>: View {
     let shown: Shown
     let ink: Color
     let window: String
+  }
+
+  private var space: some ToolbarContent {
+    ToolbarItem(placement: .topBarTrailing) { Color.clear.frame(width: 32, height: 32).accessibilityHidden(true) }
+      .axisBehavior(.verticalPreferred)
   }
 
   // An image alone, so on the Duo iOS stands it in the sidebar with the system's own buttons.

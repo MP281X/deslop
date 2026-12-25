@@ -459,9 +459,9 @@ private struct LinesPage: View {
       .contextMenu {
         if let open = ride.open { RideMenu(open: open, act: actions.act) }
       } preview: {
-        // Held, it stands alone, from one station to the other.
+        // Held, it stands alone, from one station to the other, as wide as iOS lets it be beside its menu: anything wider it cuts.
         RideStretch(ride: ride, before: nil, last: true, leg: 0, lanes: LineLanes(changes: 0, width: width, large: type.isAccessibilitySize))
-          .frame(width: min(width, 420)).padding(.vertical, 12)
+          .frame(width: min(width, 340)).padding(.vertical, 12).background(Self.ground)
       }
       .accessibilityLabel(ride.label)
       .accessibilityAddTraits(ride.open == nil ? [] : .isHeader)
