@@ -105,9 +105,9 @@ public struct SidebarPage<Content: View>: View {
             .toolbar {
               along(pose)
               if !apart { profile(pose.window) }
-              // With nothing in it the bar goes and the page moves up, to jump down when the account arrives. The space stands where the account will, at the side where there is a strip, or the page would move as well.
+              // With nothing in it the bar goes and the page moves up, to jump down when the account arrives. The space stands where the account will, at the side where there is a strip, or the page would move as well. It is as much smaller than the account as the bar holds the two further apart, so the button after it never moves.
               if !hasAccount, !apart {
-                ToolbarItem(placement: .topBarTrailing) { Color.clear.frame(width: 44, height: 44).accessibilityHidden(true) }
+                ToolbarItem(placement: .topBarTrailing) { Color.clear.frame(width: 30, height: 30).accessibilityHidden(true) }
                   .axisBehavior(.verticalPreferred)
                   .sharedBackgroundVisibility(.hidden)
               }

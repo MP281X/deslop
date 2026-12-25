@@ -290,7 +290,7 @@ private struct LinesPage: View {
         if !here.isEmpty {
           ScrollView {
             OpenStand(room: size.height - foot, fill: pose.wide) {
-              VStack(spacing: 0) { days(here, width, level: apart) }
+              VStack(spacing: 0) { days(here, width, level: pose.wide) }
                 .scrollTargetLayout()
               Color.clear.id(OpenStand.id)
             }
@@ -312,8 +312,8 @@ private struct LinesPage: View {
             if codes, let ride = page.opened, let open = ride.open {
               VStack(spacing: 16) {
                 RideCodes(open: open, zoom: zoom, scan: actions.board)
-                // Whose they are, wherever the line has been scrolled to.
-                Text(ride.number).font(.headline).foregroundStyle(.secondary).accessibilityHidden(true)
+                // Whose they are, wherever the line has been scrolled to. How many codes come moves it, so it waits for them.
+                Text(ride.number).font(.headline).foregroundStyle(.secondary).opacity(open.reading ? 0 : 1).accessibilityHidden(true)
               }
               .padding(24)
             }
@@ -383,7 +383,7 @@ private struct LinesPage: View {
               .padding(.bottom, 16)
               .frame(maxWidth: .infinity, alignment: .leading)
           }
-          stretch(ride, RideStretch(ride: ride, before: at == 0 ? nil : line.rides[at - 1], last: at == line.rides.count - 1, leg: at, lanes: lanes))
+          stretch(ride, RideStretch(ride: ride, before: at == 0 ? nil : line.rides[at - 1], last: at == line.rides.count - 1, leg: at, lanes: lanes), width)
         }
         .padding(.top, !level && at == 0 && line.id != lines.first?.id ? 40 : 0)
         .padding(.bottom, level && at == line.rides.count - 1 && line.id != lines.last?.id ? 40 : 0)
@@ -405,11 +405,16 @@ private struct LinesPage: View {
       height: insets.bottom / 2)
   }
 
-  private func stretch(_ ride: LineRide, _ drawn: RideStretch) -> some View {
+  private func stretch(_ ride: LineRide, _ drawn: RideStretch, _ width: CGFloat) -> some View {
     Button { ride.open == nil ? actions.open(ride.id) : actions.board() } label: { drawn.contentShape(.rect) }
       .buttonStyle(.plain)
-      .contentShape(.contextMenuPreview, .rect(cornerRadius: 26, style: .continuous))
-      .contextMenu { if let open = ride.open { RideMenu(open: open, act: actions.act) } }
+      .contextMenu {
+        if let open = ride.open { RideMenu(open: open, act: actions.act) }
+      } preview: {
+        // Held, it stands alone, from one station to the other.
+        RideStretch(ride: ride, before: nil, last: true, leg: 0, lanes: LineLanes(changes: 0, width: width, large: type.isAccessibilitySize))
+          .frame(width: min(width, 420)).padding(.vertical, 12)
+      }
       .accessibilityLabel(ride.label)
       .accessibilityAddTraits(ride.open == nil ? [] : .isHeader)
       .accessibilityRemoveTraits(ride.open.map { $0.opens == nil && $0.codes.isEmpty } == true ? .isButton : [])
