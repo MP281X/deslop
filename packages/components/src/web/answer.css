@@ -94,8 +94,12 @@
 		fill: currentColor;
 
 		> [data-tone='error'] {
-			fill: var(--error);
+			fill: var(--error-past);
 		}
+	}
+
+	li:has(p[data-tone='error']) .ui-answer-squares > [data-tone='error'] {
+		fill: var(--error);
 	}
 }
 

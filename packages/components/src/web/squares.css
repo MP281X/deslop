@@ -59,12 +59,8 @@
 	[data-tone='error'] {
 		fill: var(--error);
 	}
-	/* What failed stands back once it is over, so an app failing now is seen first; less so in light, where it would turn as pink as Gateway's own squares. */
 	.ui-row-name:not(:has([data-tone='error'])) + & [data-tone='error'] {
-		fill: light-dark(
-			color-mix(in srgb, var(--error) 75%, transparent),
-			color-mix(in srgb, var(--error) 55%, transparent)
-		);
+		fill: var(--error-past);
 	}
 }
 @container (width < 1160px) {
