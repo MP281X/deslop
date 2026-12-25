@@ -22,6 +22,14 @@ const BOT_NAMES: Readonly<Record<string, SkillName>> = {
 	reader: 'reader'
 }
 
+function isKept(key: string) {
+	try {
+		return Predicate.isNotNull(localStorage.getItem(key))
+	} catch {
+		return false
+	}
+}
+
 // The server may be another version by now, with another page: then this one opens anew and goes on with its fight.
 const renew = fetchDecoded(HttpClientRequest.get('/'), okText, '3 seconds').pipe(
 	Effect.map(page => {
@@ -35,7 +43,14 @@ Effect.gen(function* () {
 	const hud = document.getElementById('hud')
 	const root = document.getElementById('root')
 	const full = document.getElementById('full')
-	if (!(canvas instanceof HTMLCanvasElement) || !(hud instanceof HTMLCanvasElement) || Predicate.isNull(root)) {
+	const hands = document.getElementById('hands')
+	const again = document.getElementById('again')
+	if (
+		!(canvas instanceof HTMLCanvasElement) ||
+		!(hud instanceof HTMLCanvasElement) ||
+		!(hands instanceof HTMLCanvasElement) ||
+		Predicate.isNull(root)
+	) {
 		return yield* Effect.die('Ride has no page to play on')
 	}
 	const params = new URLSearchParams(location.search)
@@ -46,13 +61,7 @@ Effect.gen(function* () {
 		Option.flatMapNullishOr(key => BOT_NAMES[key])
 	)
 	const parsedSeed = pipe(params.get('seed'), Option.fromNullishOr, Option.flatMap(Number.parse))
-	const seenBefore = yield* Effect.sync(() => {
-		try {
-			return Predicate.isNotNull(localStorage.getItem('doorman'))
-		} catch {
-			return false
-		}
-	})
+	const seenBefore = isKept('doorman')
 	const learn = params.has('learn') || (!isStill && Option.isNone(bot) && !seenBefore)
 
 	const figures = yield* loadFigures
@@ -75,7 +84,14 @@ Effect.gen(function* () {
 	}
 	const play = new Play(
 		room,
-		{body: document.body, canvas, full: full instanceof HTMLButtonElement ? Option.some(full) : Option.none(), hud},
+		{
+			body: document.body,
+			canvas,
+			full: full instanceof HTMLButtonElement ? Option.some(full) : Option.none(),
+			hands,
+			hud,
+			isTaught: isStill || Option.isSome(bot) || (isKept('ride-hands') && !params.has('learn'))
+		},
 		figures,
 		Option.match(bot, {onNone: () => ({still: isStill}), onSome: name => ({bot: name, still: isStill})})
 	)
@@ -115,6 +131,10 @@ Effect.gen(function* () {
 		document.addEventListener('visibilitychange', () => {
 			location.reload()
 		})
+	})
+	again?.addEventListener('click', () => {
+		again.blur()
+		play.hands.again()
 	})
 	play.listen()
 	play.start()

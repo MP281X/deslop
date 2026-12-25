@@ -69,12 +69,14 @@ async function prove(folder) {
 	})
 	await browser.page('Page.navigate', {url})
 	await picture()
-	// The server remembers a menu choice across reload: picking the second touch chip shows the reset button.
+	// The server remembers a menu choice across reload: one more friend shows the reset button.
 	const changed = `document.querySelector('.menu-start') !== null`
 	const panel = `document.querySelector('.menu-panel')`
 	const gear = `document.querySelector('.menu-corner').click()`
 	await until('The other option', 10, () =>
-		read(`${changed} || (${panel} ? document.querySelector('.menu-chip:nth-child(2)').click() : ${gear})`)
+		read(
+			`${changed} || (${panel} ? ((slider) => { slider.value = '3'; slider.dispatchEvent(new Event('input', {bubbles: true})) })(document.querySelectorAll('.menu-slider input')[1]) : ${gear})`
+		)
 	)
 	await sleep(1000)
 	await browser.page('Page.reload')

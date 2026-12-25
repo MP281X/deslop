@@ -6,6 +6,5 @@ export const ICONS = {
 	look: 'M12 3a9 9 0 1 0 0 18zM12 3a9 9 0 0 1 0 18',
 	place: 'M4 20h16M6 20V8l6-4l6 4v12M10 20v-5h4v5',
 	restart: 'M4 12a8 8 0 1 0 2.3-5.7L4 8.5M4 4v4.5h4.5',
-	start: 'M4 5v5h5M4.5 10A8.3 8.3 0 1 1 4 14',
-	touch: 'M7 8l-4 4l4 4M17 8l4 4l-4 4M9.5 12a2.5 2.5 0 1 0 5 0a2.5 2.5 0 1 0-5 0'
+	start: 'M4 5v5h5M4.5 10A8.3 8.3 0 1 1 4 14'
 } as const

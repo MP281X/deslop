@@ -16,16 +16,11 @@ import type {One} from '#room/contract.ts'
 
 type Variant = {readonly id: VariantId; readonly name: string}
 
-const TOUCHES: readonly Variant[] = [
-	{id: VariantId.make('b'), name: 'Stick & 3 Buttons'},
-	{id: VariantId.make('a'), name: 'Classic'}
-]
-
 const BOSS_VARIANTS: readonly Variant[] = Array.map(BOSSES, b => ({id: VariantId.make(b.id), name: b.name}))
 const PLACE_VARIANTS: readonly Variant[] = Array.map(PLACES_LIST, p => ({id: VariantId.make(p.id), name: p.name}))
 
 type Axis = typeof Axis.Type
-const Axis = Schema.Literals(['boss', 'place', 'look', 'touch', 'feel'])
+const Axis = Schema.Literals(['boss', 'place', 'look', 'feel'])
 
 type MenuMessage = typeof MenuMessage.Type
 const MenuMessage = UiSchema.TaggedEnum({
@@ -97,8 +92,7 @@ const OFFERS: Readonly<Record<Axis, (h: WebHost<MenuMessage>, choice: Choice) =>
 				.children('Restart fight')
 		],
 		look: (h, choice) => one(h, choice, 'look', LOOKS),
-		place: (h, choice) => one(h, choice, 'place', PLACE_VARIANTS),
-		touch: (h, choice) => one(h, choice, 'touch', TOUCHES)
+		place: (h, choice) => one(h, choice, 'place', PLACE_VARIANTS)
 	}
 
 export function Menu(elements: WebVocabulary, host: MenuHost) {
@@ -110,7 +104,7 @@ export function Menu(elements: WebVocabulary, host: MenuHost) {
 	)
 	return Component.withElements(elements)({message: MenuMessage, model: MENU_MODEL, name: 'Ride'}).make({
 		head: () => [Head.title('Doorman')],
-		init: () => ({axis: 'touch' as const, choice: TODAY, isOpen: false}),
+		init: () => ({axis: 'feel' as const, choice: TODAY, isOpen: false}),
 		subscriptions: () => [
 			Subscription.make(
 				'choice',

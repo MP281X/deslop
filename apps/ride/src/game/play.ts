@@ -1,11 +1,13 @@
 // Ties the room, rules, ink-and-paint WebGL2 look, skinned figures, HUD, sound, camera, input, and dynamic resolution together.
-import {Array, Function, MutableRef, Number, Option, Predicate, Result, Tuple, pipe} from 'effect'
+import {Array, Function, MutableRef, Number, Option, Predicate, Result, String, Tuple, pipe} from 'effect'
 
+import {Hands} from './hands.ts'
 import {Hud} from './hud.ts'
-import {Input} from './input.ts'
+import type {Input, InputDevice, Press} from './input.ts'
 import {Pulse} from './pulse.ts'
 import {attachFullscreen} from './screen.ts'
 import {Sound} from './sound.ts'
+import {holdZoom} from './zoom.ts'
 
 import {Look} from '#looks/look.ts'
 import {K} from '#looks/parts.ts'
@@ -15,8 +17,10 @@ import type {Room} from '#room/client.ts'
 import {Brain, SKILL} from '#rules/brain.ts'
 import type {SkillName} from '#rules/brain.ts'
 import {Camera} from '#rules/camera.ts'
+import type {CameraTarget} from '#rules/camera.ts'
 import {add, clamp, cross, damp, dot, fx, fz, hyp2, len, lerp, mix, mul, rng, rx, rz, sub, unit} from '#rules/math.ts'
 import type {Vec3} from '#rules/math.ts'
+import {meaning, threat} from '#rules/meaning.ts'
 import {partAt, shapes} from '#rules/pose.ts'
 import {Fighter, STEP, heldFor} from '#rules/sim.ts'
 import type {ActionKind, CutMark, FighterInput, SimEvent} from '#rules/sim.ts'
@@ -77,7 +81,18 @@ export type PlayPage = {
 	readonly body: HTMLElement
 	readonly canvas: HTMLCanvasElement
 	readonly full: Option.Option<HTMLButtonElement>
+	readonly hands: HTMLCanvasElement
 	readonly hud: HTMLCanvasElement
+	readonly isTaught: boolean
+}
+
+// A page without storage only teaches again.
+function remember(key: string) {
+	try {
+		localStorage.setItem(key, '1')
+	} catch {
+		// Nothing to keep it in.
+	}
 }
 
 function positiveOr(value: number, fallback: number) {
@@ -367,6 +382,7 @@ const EVENT_HANDLERS: Readonly<Record<string, EventHandler>> = {
 
 export class Play {
 	readonly cam = new Camera()
+	readonly hands: Hands
 	readonly hud: Hud
 	readonly input: Input
 	readonly look: Look
@@ -429,28 +445,82 @@ export class Play {
 			preserve: this.isStill
 		})
 		this.cast = new Cast(this.look.stage, assets)
-		this.input = new Input(page.canvas, {
-			any: () => {
-				this.sound.wake()
+		this.hands = new Hands(page.canvas, page.hands, {
+			host: {
+				any: () => {
+					this.sound.wake()
+				},
+				device: device => {
+					this.useDevice(device)
+				},
+				fits: lesson => {
+					if (lesson === 'dodge') return Option.exists(this.threat(), blow => blow.left < 0.8)
+					return (lesson !== 'across' && lesson !== 'down') || room.world.sim.boss.s !== 'wait'
+				},
+				isLast: () => Option.exists(this.threat(), blow => blow.left < 0.36),
+				key: code => {
+					if (code === 'KeyM') this.sound.toggleMute()
+					if (code === 'KeyH' || code === 'Slash') this.hands.again()
+				},
+				learned: () => {
+					remember('ride-hands')
+				},
+				likely: () => {
+					const side = room.world.sim.boss.open > 0 ? 0.4 : 0
+					const isLow = Option.exists(this.threat(), blow => blow.isLow && blow.left < 0.6)
+					const isGround: boolean = room.world.mine.ground
+					return {down: isGround ? -0.9 : 0.35, left: side, right: side, up: (isLow ? 0.9 : 0) + (isGround ? 0.25 : 0)}
+				},
+				tap: (x, y) => this.chooseAt(x, y)
 			},
-			device: dev => {
-				this.body.dataset['d'] = dev
-				const isTouch = dev === 'touch'
-				this.room.world.mine.thumb = isTouch
-				this.cam.thumb = isTouch
-			},
-			key: code => {
-				if (code === 'KeyM') this.sound.toggleMute()
-			}
+			isTaught: page.isTaught
 		})
+		this.input = this.hands.input
 		if (Predicate.isNotUndefined(options.bot)) {
 			this.bot = Option.some(new Brain(room.world.sim, room.world.mine, SKILL[options.bot]))
 			this.input.nograb = true
 		}
-		this.body.dataset['d'] = this.input.device
-		this.room.world.mine.thumb = this.input.device === 'touch'
-		this.cam.thumb = this.input.device === 'touch'
+		this.useDevice(this.input.device)
 		this.resize()
+	}
+
+	private useDevice(device: InputDevice) {
+		const isTouch = device === 'touch'
+		this.room.world.mine.thumb = isTouch
+		this.cam.thumb = isTouch
+	}
+
+	private threat() {
+		return threat(this.room.world.sim, this.room.world.sim.me)
+	}
+
+	private seen(at: Vec3) {
+		const [w, height] = this.viewportSize()
+		const p = this.cam.see(at[0], at[1], at[2], w / height)
+		return p.f > 0.2
+			? Option.some({f: p.f, x: (Number.increment(p.x) / 2) * w, y: ((1 - p.y) / 2) * height})
+			: Option.none()
+	}
+
+	private lockAt(target: CameraTarget) {
+		if (target !== this.room.world.sim.boss) return Tuple.make(target.x, target.y + 0.7, target.z)
+		return this.room.world.sim.boss.bones[this.room.world.sim.boss.face === 2 ? 'eye' : 'heart']
+	}
+
+	// A finger on somebody else than the one you hold takes them.
+	private chooseAt(x: number, y: number) {
+		const sim = this.room.world.sim
+		const chosen = Array.findFirst(
+			sim.targets(sim.me),
+			target =>
+				!Option.contains(this.cam.lock, target) &&
+				Option.exists(this.seen(this.lockAt(target)), at => hyp2(at.x - x, at.y - y) < 46)
+		)
+		Option.map(chosen, target => {
+			this.cam.choose(sim, target)
+			this.playAudio('clean', Option.none(), 0.5)
+		})
+		return Option.isSome(chosen)
 	}
 
 	setView(pos: Vec3, aim: Vec3) {
@@ -463,6 +533,7 @@ export class Play {
 
 	listen() {
 		this.input.attach()
+		holdZoom(this.body.ownerDocument)
 		this.detachFull = attachFullscreen(this.body.ownerDocument, this.fullButton, this.input)
 		addEventListener('resize', this.onResize)
 	}
@@ -491,13 +562,25 @@ export class Play {
 		return pipe(autoScale, Number.min(sliderCap), Number.min(coarseCap), Number.clamp({maximum: 2.5, minimum: 0.5}))
 	}
 
+	// How much of the lower edge the phone keeps for itself.
+	private lowEdge() {
+		return pipe(
+			getComputedStyle(this.body).paddingBlockEnd,
+			String.replace('px', ''),
+			Number.parse,
+			Option.getOrElse(Function.constant(0))
+		)
+	}
+
 	resize() {
 		const [w, height] = this.viewportSize()
 		const dpr = this.desiredDpr()
 		this.lastScale = dpr
 		this.look.resize(w, height, dpr)
 		this.tall = clamp((height / w - 0.8) / 0.9)
-		this.hud.size(w, height, Number.min(positiveOr(devicePixelRatio, 1), 2))
+		const d = Number.min(positiveOr(devicePixelRatio, 1), 2)
+		this.hud.size(w, height, d)
+		this.hands.size(w, height, {d, low: this.lowEdge()})
 	}
 
 	start() {
@@ -1060,11 +1143,7 @@ export class Play {
 	private drainEvents() {
 		if (this.room.world.sim.lesson === 3 && this.room.world.sim.o.learn && !this.isStill && !this.learnedSaved) {
 			this.learnedSaved = true
-			try {
-				localStorage.setItem('doorman', '1')
-			} catch {
-				// Ignore storage errors in restricted contexts.
-			}
+			remember('doorman')
 		}
 		for (const ev of this.room.world.events) {
 			const fighter = ev.who instanceof Fighter ? Option.some(ev.who) : Option.none<Fighter>()
@@ -1099,44 +1178,48 @@ export class Play {
 		if (p === 0) this.sound.play('low', 0.8)
 	}
 
-	private resolveTouchAction(action: ActionKind) {
-		if (this.input.device !== 'touch' || action !== 'light') return action
-		const sim = this.room.world.sim
-		if (
-			sim.me.ground &&
-			sim.boss.s !== 'blow' &&
-			sim.boss.open <= 0 &&
-			sim.me.weapon === 'bare' &&
-			Array.some(sim.items, it => hyp2(it.x - sim.me.x, it.z - sim.me.z) < 1.5)
-		) {
-			return 'take' as const
+	// Said to the fighter at once: a press between two steps of the rules, or while the picture holds still, is not lost.
+	private act(press: Press, stick: {readonly mx: number; readonly mz: number}) {
+		const me = this.room.world.sim.me
+		if (press.button === 'lock') {
+			this.playAudio(this.cam.toggle(this.room.world.sim, me) === 'on' ? 'clean' : 'dry', Option.none(), 0.5)
+			return
 		}
-		const bossTell = Option.contains(sim.boss.k, 'late') || Option.contains(sim.boss.k, 'hook')
-		if (sim.boss.s === 'blow' && bossTell && sim.me.ropeWait <= 0) return 'rope' as const
-		return action
+		const side = Option.match(press.stroke, {
+			onNone: Function.constant(0),
+			onSome: way => (way === 'right' ? 1 : 0) - (way === 'left' ? 1 : 0)
+		})
+		const isHeld = press.isHeld || Option.contains(press.stroke, 'down')
+		const jump = press.isHeld ? ('rope' as const) : ('jump' as const)
+		const other = press.button === 'dodge' ? ('dodge' as const) : jump
+		const action: ActionKind = press.button === 'hit' ? meaning(this.room.world.sim, me, {...stick, isHeld}) : other
+		me[press.amend ? 'amend' : 'press'](
+			action,
+			side === 0 ? {} : {aim: [side * rx(this.cam.yaw), side * rz(this.cam.yaw)]}
+		)
 	}
 
 	private readPlayerInput(dt: number) {
 		const sim = this.room.world.sim
-		const frame = this.input.read(dt)
-		const actions = Array.filter(frame.press, (p): p is ActionKind => p !== 'lock')
-		if (Array.some(frame.press, p => p === 'lock')) {
-			this.playAudio(this.cam.toggle(sim, sim.me) === 'on' ? 'clean' : 'dry', Option.none(), 0.5)
+		const frame = this.hands.read(dt, sim.me)
+		const stick = {
+			mx: frame.x * rx(this.cam.yaw) + frame.y * fx(this.cam.yaw),
+			mz: frame.x * rz(this.cam.yaw) + frame.y * fz(this.cam.yaw)
 		}
+		for (const press of frame.press) this.act(press, stick)
 		for (const flick of frame.flick) {
 			if (this.cam.flick(sim, sim.me, flick)) this.playAudio('clean', Option.none(), 0.5)
 		}
 		return {
 			fighterInput: {
+				...stick,
 				brace: false,
-				hold: frame.hold,
-				mx: frame.x * rx(this.cam.yaw) + frame.y * fx(this.cam.yaw),
-				mz: frame.x * rz(this.cam.yaw) + frame.y * fz(this.cam.yaw),
-				press: Array.map(actions, a => this.resolveTouchAction(a)),
-				run: frame.run
+				hold: frame.isHitHeld,
+				press: [],
+				run: frame.isDodgeHeld
 			} satisfies FighterInput,
 			look: frame.look,
-			pressedCount: actions.length
+			pressedCount: Array.countBy(frame.press, press => press.button !== 'lock')
 		}
 	}
 
@@ -1164,7 +1247,8 @@ export class Play {
 			onNone: () => this.readPlayerInput(dt),
 			onSome: brain => {
 				const fighterInput = brain.think(dt)
-				return {fighterInput, look: {x: 0, y: 0}, pressedCount: fighterInput.press.length}
+				for (const action of fighterInput.press) this.room.world.sim.me.press(action)
+				return {fighterInput: {...fighterInput, press: []}, look: {x: 0, y: 0}, pressedCount: fighterInput.press.length}
 			}
 		})
 		this.room.world.sim.me.eye = Option.some(this.cam.yaw)
@@ -1532,26 +1616,15 @@ export class Play {
 		})
 	}
 
-	private drawHudOverlay(dt: number) {
-		const sim = this.room.world.sim
-		const [w, height] = this.viewportSize()
-		const aspect = w / height
-		function project(cam: Camera, at: Vec3) {
-			const p = cam.see(at[0], at[1], at[2], aspect)
-			return p.f > 0.2
-				? Option.some(Tuple.make((Number.increment(p.x) / 2) * w, ((1 - p.y) / 2) * height))
-				: Option.none<readonly [number, number]>()
-		}
-		const lockDot =
-			this.input.device !== 'touch' && Option.isNone(this.viewOverride)
-				? Option.flatMap(this.cam.lock, locked => {
-						const bossAt = sim.boss.face === 2 ? sim.boss.bones.eye : sim.boss.bones.heart
-						const at: Vec3 = locked === sim.boss ? bossAt : [locked.x, locked.y + 0.7, locked.z]
-						return project(this.cam, at)
-					})
-				: Option.none<readonly [number, number]>()
-		const touchOverlay = this.input.device === 'touch' ? Option.some(this.input.touchOverlay) : Option.none()
-		this.hud.draw(dt > 0 ? dt : 0.004, sim, at => project(this.cam, at), lockDot, touchOverlay)
+	private drawHudOverlay(dt: number, realDt: number) {
+		this.hud.draw(dt > 0 ? dt : 0.004, this.room.world.sim, at => this.seen(at))
+		const lock = Option.isSome(this.viewOverride) ? Option.none<CameraTarget>() : this.cam.lock
+		this.hands.draw(
+			realDt,
+			Option.flatMap(lock, target =>
+				Option.map(this.seen(this.lockAt(target)), at => ({size: clamp(130 / at.f, 13, 26), x: at.x, y: at.y}))
+			)
+		)
 	}
 
 	draw(realDt = 1 / 60) {
@@ -1607,7 +1680,7 @@ export class Play {
 			onSome: v => ({aimX: v.aim[0], aimY: v.aim[1], aimZ: v.aim[2], fov: 50, x: v.pos[0], y: v.pos[1], z: v.pos[2]})
 		})
 		this.look.render(view, this.cast)
-		this.drawHudOverlay(dt)
+		this.drawHudOverlay(dt, realDt)
 		return true
 	}
 

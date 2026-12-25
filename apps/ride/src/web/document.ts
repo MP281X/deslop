@@ -20,10 +20,11 @@ const plugins = [
 ] satisfies Plugin[]
 
 export const document = {
+	// oxlint-disable-next-line @deslop/lint/no-restricted-syntax -- A game under two thumbs: a pinch in a fight is never meant, and the owner asked for no zoom of any kind.
 	html: Effect.succeed(`<!doctype html>
 <html lang="en">
 	<head>
-		<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+		<meta name="viewport" content="width=device-width, initial-scale=1, minimum-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
 		<meta name="apple-mobile-web-app-capable" content="yes" />
 		<meta charset="UTF-8" />
 		<meta name="color-scheme" content="only dark" />
@@ -38,6 +39,10 @@ export const document = {
 	<body>
 		<canvas id="c"></canvas>
 		<canvas id="hud"></canvas>
+		<canvas id="hands"></canvas>
+		<button id="again" type="button" aria-label="Show the controls again">
+			<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8.5 9a3.5 3.5 0 1 1 5 3.2c-1 .5-1.5 1-1.5 2.3M12 18.4v.1" /></svg>
+		</button>
 		<button id="full" type="button" aria-label="Full screen">
 			<svg viewBox="0 0 24 24" aria-hidden="true">
 				<path class="in" d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5" />

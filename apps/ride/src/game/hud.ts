@@ -1,8 +1,6 @@
 // What the sky cannot say: your three health pieces, your friends' small ones, the shared chain, and hit numbers. Cut from paper by hand.
 import {Array, Function, Number, Option, Predicate, Tuple, pipe} from 'effect'
 
-import type {TouchOverlayState} from './input.ts'
-
 import {clamp, rng} from '#rules/math.ts'
 import type {Vec3} from '#rules/math.ts'
 import type {Fighter, Sim} from '#rules/sim.ts'
@@ -55,14 +53,6 @@ type TextOptions = {
 	readonly ink: string
 	readonly x: number
 	readonly y: number
-}
-
-type RingOptions = {
-	readonly accent: boolean
-	readonly cx: number
-	readonly cy: number
-	readonly pressed: boolean
-	readonly r: number
 }
 
 type BurstHalfParams = {
@@ -193,20 +183,6 @@ export class Hud {
 		c.fillStyle = fill
 		// oxlint-disable-next-line @deslop/lint/no-native-method-call -- CanvasRenderingContext2D.fill is the 2D canvas API, not Array.prototype.fill.
 		c.fill()
-	}
-
-	private drawTouchRing(opts: RingOptions) {
-		const c = Option.getOrUndefined(this.ctx)
-		if (Predicate.isUndefined(c)) return
-		const activeFill = opts.accent ? RED : BONE
-		c.beginPath()
-		c.arc(opts.cx, opts.cy, opts.r, 0, Math.PI * 2)
-		c.fillStyle = opts.pressed ? activeFill : 'rgba(11,11,11,0.34)'
-		// oxlint-disable-next-line @deslop/lint/no-native-method-call -- CanvasRenderingContext2D.fill is the 2D canvas API, not Array.prototype.fill.
-		c.fill()
-		c.lineWidth = 2.5
-		c.strokeStyle = opts.pressed ? INK : 'rgba(239,233,218,0.68)'
-		c.stroke()
 	}
 
 	private drawBurstHalf(params: BurstHalfParams) {
@@ -354,18 +330,18 @@ export class Hud {
 		c.restore()
 	}
 
-	private drawBurst(see: (at: Vec3) => Option.Option<readonly [number, number]>) {
+	private drawBurst(see: (at: Vec3) => Option.Option<{readonly x: number; readonly y: number}>) {
 		const c = Option.getOrUndefined(this.ctx)
 		if (Predicate.isUndefined(c)) return
 		const tall = this.h > this.w
 		Option.map(this.burst, b => {
-			const p = Option.getOrElse(see(b.at), () => Tuple.make(this.w / 2, this.h * 0.4))
+			const p = Option.getOrElse(see(b.at), () => ({x: this.w / 2, y: this.h * 0.4}))
 			const label = `${b.sum}`
 			const height = Number.min((tall ? 34 : 50) + b.n * (tall ? 4 : 8), this.w / label.length / 0.85)
 			const k = b.t < 0.09 ? 1.5 - (b.t / 0.09) * 0.5 : 1
 			const width = label.length * height * 0.66
-			const x = clamp(p[0], width / 2 + 16, this.w - width / 2 - 16)
-			const y = clamp(p[1] - height * 1.1, height, this.h - height)
+			const x = clamp(p.x, width / 2 + 16, this.w - width / 2 - 16)
+			const y = clamp(p.y - height * 1.1, height, this.h - height)
 			const cutT = Number.max(0, b.t - 0.85)
 			const r = rng(b.n * 5 + 2)
 			c.globalAlpha = clamp((1.25 - b.t) * 6)
@@ -375,35 +351,7 @@ export class Hud {
 		})
 	}
 
-	private drawTouch(touch: Option.Option<TouchOverlayState>) {
-		const c = Option.getOrUndefined(this.ctx)
-		if (Predicate.isUndefined(c)) return
-		Option.map(touch, state => {
-			this.drawTouchRing({accent: true, cx: this.w - 64, cy: this.h - 78, pressed: state.hitPressed, r: 30})
-			this.drawTouchRing({accent: false, cx: this.w - 134, cy: this.h - 54, pressed: state.dodgePressed, r: 24})
-			this.drawTouchRing({accent: false, cx: this.w - 92, cy: this.h - 148, pressed: state.jumpPressed, r: 24})
-			if (state.active) {
-				c.beginPath()
-				c.arc(state.stickX, state.stickY, 44, 0, Math.PI * 2)
-				c.strokeStyle = 'rgba(239,233,218,0.45)'
-				c.lineWidth = 2
-				c.stroke()
-				c.beginPath()
-				c.arc(state.stickX + state.stickDx * 36, state.stickY - state.stickDy * 36, 16, 0, Math.PI * 2)
-				c.fillStyle = 'rgba(239,233,218,0.75)'
-				// oxlint-disable-next-line @deslop/lint/no-native-method-call -- CanvasRenderingContext2D.fill is the 2D canvas API, not Array.prototype.fill.
-				c.fill()
-			}
-		})
-	}
-
-	draw(
-		dt: number,
-		sim: Sim,
-		see: (at: Vec3) => Option.Option<readonly [number, number]>,
-		lockScreen: Option.Option<readonly [number, number]>,
-		touch: Option.Option<TouchOverlayState>
-	) {
+	draw(dt: number, sim: Sim, see: (at: Vec3) => Option.Option<{readonly x: number; readonly y: number}>) {
 		const c = Option.getOrUndefined(this.ctx)
 		if (Predicate.isUndefined(c)) return
 		this.advanceTimers(dt, sim)
@@ -412,9 +360,7 @@ export class Hud {
 			this.gone > 0 ||
 			Option.isSome(this.burst) ||
 			Array.isReadonlyArrayNonEmpty(this.small) ||
-			Array.isReadonlyArrayNonEmpty(this.fell) ||
-			Option.isSome(lockScreen) ||
-			Option.isSome(touch)
+			Array.isReadonlyArrayNonEmpty(this.fell)
 		const pieceKey = pipe(
 			sim.people,
 			Array.map(p => `${p.pieces}:${Number.round(p.bruise * 4, 0)}`),
@@ -434,24 +380,11 @@ export class Hud {
 		for (const s of this.small) {
 			Option.map(see(s.at), p => {
 				c.globalAlpha = clamp((0.55 - s.t) * 6)
-				this.drawGlyphText(`${s.n}`, {fill: BONE, h: tall ? 22 : 28, ink: INK, x: p[0], y: p[1] - 24 - s.t * 40})
+				this.drawGlyphText(`${s.n}`, {fill: BONE, h: tall ? 22 : 28, ink: INK, x: p.x, y: p.y - 24 - s.t * 40})
 				c.globalAlpha = 1
 			})
 		}
 
 		this.drawBurst(see)
-
-		Option.map(lockScreen, pos => {
-			c.beginPath()
-			c.arc(pos[0], pos[1], 4.5, 0, Math.PI * 2)
-			c.fillStyle = BONE
-			// oxlint-disable-next-line @deslop/lint/no-native-method-call -- CanvasRenderingContext2D.fill is the 2D canvas API, not Array.prototype.fill.
-			c.fill()
-			c.lineWidth = 2.5
-			c.strokeStyle = INK
-			c.stroke()
-		})
-
-		this.drawTouch(touch)
 	}
 }

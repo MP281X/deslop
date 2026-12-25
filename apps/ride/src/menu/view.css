@@ -1,4 +1,10 @@
 /* design-scale: off -- the game paints its own dark-first canvas: ink, bone, and crimson. */
+/* Everything here is fixed; the game reads this to keep its marks off the home bar. */
+body {
+	box-sizing: border-box;
+	padding-block-end: env(safe-area-inset-bottom);
+}
+
 html,
 body {
 	background: #0b0b0b;
@@ -27,6 +33,7 @@ canvas {
 	position: fixed;
 }
 
+#hands,
 #hud {
 	pointer-events: none;
 	z-index: 2;
@@ -36,6 +43,7 @@ canvas {
 	opacity: 1;
 }
 
+#again,
 #full {
 	-webkit-appearance: none;
 	appearance: none;
@@ -53,10 +61,11 @@ canvas {
 	padding: 11px;
 	place-items: center;
 	position: fixed;
-	touch-action: manipulation;
+	touch-action: none;
 	z-index: 4;
 }
 
+#again svg,
 #full svg {
 	block-size: 20px;
 	fill: none;
@@ -65,6 +74,10 @@ canvas {
 	stroke-linecap: round;
 	stroke-linejoin: round;
 	stroke-width: 2.2;
+}
+
+#again {
+	inset-inline-end: 106px;
 }
 
 #full .out {
@@ -123,10 +136,11 @@ canvas {
 	font: inherit;
 	margin: 0;
 	padding: 0;
-	touch-action: manipulation;
+	touch-action: none;
 }
 
 .menu :focus-visible,
+#again:focus-visible,
 #full:focus-visible {
 	outline: 2px solid #d8210f;
 	outline-offset: -2px;
@@ -155,7 +169,7 @@ canvas {
 }
 
 .menu .menu-start {
-	inset-inline-end: 106px;
+	inset-inline-end: 154px;
 }
 
 .menu-panel {
@@ -231,7 +245,7 @@ canvas {
 
 .menu-axes {
 	display: grid;
-	grid-template-columns: repeat(5, 1fr);
+	grid-template-columns: repeat(4, 1fr);
 	margin-block-start: 8px;
 }
 

@@ -1,10 +1,9 @@
-// Mouse + keyboard, controller, and minimal 3-button touch (hit, jump, dodge) reading the shared move/button table.
+// Three ways in at once: keys and mouse, a controller, thumbs. Whichever was touched last counts. Three words come out, hit, jump and dodge, and where you run and look; nothing here knows the fight.
 import {
 	Array,
 	Function,
 	MutableHashMap,
 	MutableHashSet,
-	MutableRef,
 	Number,
 	Option,
 	Predicate,
@@ -14,95 +13,78 @@ import {
 	pipe
 } from 'effect'
 
-import {clamp, hyp2} from '#rules/math.ts'
-import {ActionKind, THREE_BUTTONS} from '#rules/moves.ts'
+import {Touch} from './touch.ts'
+import type {Likely, Said, Stroke} from './touch.ts'
 
-const KEY_ACTIONS: Readonly<Record<string, InputPress>> = {
-	KeyE: 'rope',
-	KeyF: 'heavy',
-	KeyJ: 'light',
-	KeyK: 'heavy',
-	KeyL: 'rope',
+import {clamp, hyp2} from '#rules/math.ts'
+
+const KEYS: Readonly<Record<string, Button>> = {
+	KeyJ: 'hit',
+	KeyK: 'dodge',
 	KeyQ: 'lock',
-	KeyR: 'take',
 	ShiftLeft: 'dodge',
 	ShiftRight: 'dodge',
 	Space: 'jump'
 }
-
-const PAD_ACTIONS: readonly (readonly [number, InputPress])[] = [
+const MOUSE: Readonly<Record<number, Button>> = {0: 'hit', 1: 'lock', 2: 'dodge'}
+const PAD: readonly (readonly [number, Button])[] = [
 	[0, 'jump'],
 	[1, 'dodge'],
-	[2, 'light'],
-	[3, 'take'],
-	[4, 'rope'],
-	[5, 'light'],
-	[6, 'rope'],
-	[7, 'heavy'],
+	[2, 'hit'],
+	[3, 'hit'],
+	[4, 'dodge'],
+	[5, 'hit'],
+	[6, 'dodge'],
+	[7, 'hit'],
 	[11, 'lock']
 ]
 
-const InputDeviceSchema = Schema.Literals(['keys', 'pad', 'touch'])
-export type InputDevice = typeof InputDeviceSchema.Type
+export type InputDevice = typeof InputDevice.Type
+const InputDevice = Schema.Literals(['keys', 'pad', 'touch'])
 
-const InputPressSchema = Schema.Union([ActionKind, Schema.Literal('lock')])
-type InputPress = typeof InputPressSchema.Type
+type Button = typeof Button.Type
+const Button = Schema.Literals(['dodge', 'hit', 'jump', 'lock'])
 
-const TouchZoneSchema = Schema.Literals(['dodge', 'hit', 'jump', 'stick'])
-type TouchZone = typeof TouchZoneSchema.Type
-
-export type TouchOverlayState = {
-	readonly active: boolean
-	readonly dodgePressed: boolean
-	readonly hitPressed: boolean
-	readonly jumpPressed: boolean
-	readonly stickDx: number
-	readonly stickDy: number
-	readonly stickX: number
-	readonly stickY: number
+// What a hand said: a button, its hold, or the way of a stroke.
+export type Press = {
+	readonly amend: boolean
+	readonly button: Button
+	readonly isHeld: boolean
+	readonly stroke: Option.Option<Stroke>
 }
 
 type InputFrame = {
 	readonly flick: readonly number[]
-	readonly hold: boolean
+	readonly isDodgeHeld: boolean
+	readonly isHitHeld: boolean
 	readonly look: {readonly x: number; readonly y: number}
-	readonly press: readonly InputPress[]
-	readonly run: boolean
+	readonly press: readonly Press[]
 	readonly x: number
 	readonly y: number
 }
 
-export type InputOptions = {
-	readonly any?: () => void
-	readonly device?: (device: InputDevice) => void
-	readonly key?: (code: string) => void
-	readonly out?: () => void
-}
-
-type TouchPointer = {
-	readonly button: TouchZone
-	readonly downAt: number
-	heldSent: boolean
-	readonly startX: number
-	readonly startY: number
-	x: number
-	y: number
+export type InputHost = {
+	readonly any: () => void
+	readonly device: (device: InputDevice) => void
+	readonly isLast: () => boolean
+	readonly key: (code: string) => void
+	readonly likely: () => Likely
+	// True when this finger chose somebody.
+	readonly tap: (x: number, y: number) => boolean
 }
 
 function isUiEvent(ev: Event) {
-	return ev.target instanceof Element && Predicate.isNotNull(ev.target.closest('.menu, #full, .ui'))
+	return ev.target instanceof Element && Predicate.isNotNull(ev.target.closest('.menu, button, a'))
 }
 
-function mouseButtonAction(ev: MouseEvent) {
-	if (ev.button === 0) return Option.some<InputPress>(ev.ctrlKey ? 'heavy' : 'light')
-	if (ev.button === 2) return Option.some<InputPress>('heavy')
-	if (ev.button === 1) return Option.some<InputPress>('lock')
-	return Option.none<InputPress>()
+// A phone may have no motor to ask for.
+function buzz(ms: number) {
+	if (Predicate.hasProperty(navigator, 'vibrate')) navigator.vibrate(Number.round(ms, 0))
 }
 
-function pickTouchButton(rx: number, ry: number) {
-	if (ry < -38) return 'jump' as const
-	return rx < -28 ? ('dodge' as const) : ('hit' as const)
+// When the finger did it, not when a busy phone got round to it.
+function when(ev: PointerEvent) {
+	return ev.timeStamp > 0 ? ev.timeStamp : performance.now()
 }
 
 function readStickAxis(pad: Gamepad, index: number) {
@@ -116,24 +98,14 @@ function readStickAxis(pad: Gamepad, index: number) {
 export class Input {
 	device: InputDevice
 	nograb = false
-	touchOverlay: TouchOverlayState = {
-		active: false,
-		dodgePressed: false,
-		hitPressed: false,
-		jumpPressed: false,
-		stickDx: 0,
-		stickDy: 0,
-		stickX: 0,
-		stickY: 0
-	}
+	readonly touch: Touch
 
 	private readonly el: HTMLElement
-	private readonly on: InputOptions
+	private readonly on: InputHost
 	private readonly keys = MutableHashSet.empty<string>()
-	private readonly held = MutableHashMap.empty<InputPress, string>()
+	private readonly held = MutableHashMap.empty<Button, {readonly at: number; readonly by: string; isSpent: boolean}>()
 	private readonly padPrev = MutableHashMap.empty<number, boolean>()
-	private readonly touches = MutableHashMap.empty<number, TouchPointer>()
-	private list: readonly InputPress[] = []
+	private list: readonly Press[] = []
 	private flicks: readonly number[] = []
 	private lx = 0
 	private ly = 0
@@ -142,13 +114,24 @@ export class Input {
 	private padFlick = false
 	private hadLock = false
 	private activePad: Option.Option<Gamepad> = Option.none()
-	private touchSx = 0
-	private touchSy = 0
 	private cleanups: readonly (() => void)[] = []
 
-	constructor(el: HTMLElement, on: InputOptions = {}) {
+	constructor(el: HTMLElement, on: InputHost) {
 		this.el = el
 		this.on = on
+		this.touch = new Touch({
+			free: by => {
+				for (const button of Button.literals) this.freeButton(button, by)
+			},
+			isLast: on.isLast,
+			likely: on.likely,
+			rope: () => {
+				this.tell('jump', {isHeld: true})
+			},
+			say: said => {
+				this.stroke(said)
+			}
+		})
 		this.device = matchMedia('(pointer: coarse)').matches ? 'touch' : 'keys'
 	}
 
@@ -172,13 +155,10 @@ export class Input {
 		if (ev.repeat) return
 		this.use('keys')
 		MutableHashSet.add(this.keys, ev.code)
-		const action = KEY_ACTIONS[ev.code]
-		if (Predicate.isNotUndefined(action)) {
-			this.pressAction(action, ev.code)
-		} else if (Option.isSome(String.match(ev.code, /^(?:Key[WASD]|Arrow)/u))) {
-			this.on.any?.()
-		}
-		this.on.key?.(ev.code)
+		const button = KEYS[ev.code]
+		if (Predicate.isNotUndefined(button)) this.pressButton(button, ev.code)
+		this.on.any()
+		this.on.key(ev.code)
 	}
 
 	private onKeyUp(ev: KeyboardEvent) {
@@ -187,22 +167,21 @@ export class Input {
 			return
 		}
 		MutableHashSet.remove(this.keys, ev.code)
-		const action = KEY_ACTIONS[ev.code]
-		if (Predicate.isNotUndefined(action)) this.freeAction(action, ev.code)
+		const button = KEYS[ev.code]
+		if (Predicate.isNotUndefined(button)) this.freeButton(button, ev.code)
 	}
 
 	private onMouseDown(ev: MouseEvent) {
-		if (isUiEvent(ev) || MutableHashMap.size(this.touches) > 0) return
+		if (isUiEvent(ev) || this.touch.isBusy) return
 		ev.preventDefault()
 		this.use('keys')
 		if (document.pointerLockElement !== this.el) this.grab()
-		Option.map(mouseButtonAction(ev), action => {
-			this.pressAction(action, `m${ev.button}`)
-		})
+		const button = MOUSE[ev.button]
+		if (Predicate.isNotUndefined(button)) this.pressButton(button, `m${ev.button}`)
 	}
 
 	private onMouseMove(ev: MouseEvent) {
-		if (MutableHashMap.size(this.touches) > 0 || (this.device === 'touch' && ev.movementX === 0)) return
+		if (this.touch.isBusy || (this.device === 'touch' && ev.movementX === 0)) return
 		if (Math.abs(ev.movementX) > 400 || Math.abs(ev.movementY) > 400) return
 		if (hyp2(ev.movementX, ev.movementY) > 3) this.use('keys')
 		this.lx += ev.movementX * 0.0023
@@ -214,56 +193,8 @@ export class Input {
 		if (ev.pointerType !== 'touch' || isUiEvent(ev)) return
 		ev.preventDefault()
 		this.use('touch')
-		this.on.any?.()
-		const w = innerWidth > 0 ? innerWidth : 1
-		const h = innerHeight > 0 ? innerHeight : 1
-		if (ev.clientX < w * 0.48) {
-			MutableHashMap.set(this.touches, ev.pointerId, {
-				button: 'stick',
-				downAt: performance.now(),
-				heldSent: false,
-				startX: ev.clientX,
-				startY: ev.clientY,
-				x: ev.clientX,
-				y: ev.clientY
-			})
-			this.updateTouchState()
-			return
-		}
-		const btn = pickTouchButton(ev.clientX - (w - 110), ev.clientY - (h - 110))
-		MutableHashMap.set(this.touches, ev.pointerId, {
-			button: btn,
-			downAt: performance.now(),
-			heldSent: false,
-			startX: ev.clientX,
-			startY: ev.clientY,
-			x: ev.clientX,
-			y: ev.clientY
-		})
-		this.pressAction(THREE_BUTTONS[btn].tap, `t${ev.pointerId}`)
-		this.updateTouchState()
-	}
-
-	private onPointerMove(ev: PointerEvent) {
-		if (ev.pointerType !== 'touch') return
-		const ptr = Option.getOrUndefined(MutableHashMap.get(this.touches, ev.pointerId))
-		if (Predicate.isNotUndefined(ptr)) {
-			ptr.x = ev.clientX
-			ptr.y = ev.clientY
-			this.updateTouchState()
-		}
-	}
-
-	private onPointerEnd(ev: PointerEvent) {
-		if (ev.pointerType !== 'touch') return
-		if (Option.isNone(MutableHashMap.get(this.touches, ev.pointerId))) return
-		MutableHashMap.remove(this.touches, ev.pointerId)
-		const by = `t${ev.pointerId}`
-		this.freeAction('light', by)
-		this.freeAction('heavy', by)
-		this.freeAction('dodge', by)
-		this.freeAction('jump', by)
-		this.updateTouchState()
+		this.on.any()
+		if (!this.on.tap(ev.clientX, ev.clientY)) this.touch.down(ev.pointerId, ev.clientX, ev.clientY, when(ev))
 	}
 
 	attach() {
@@ -279,7 +210,6 @@ export class Input {
 			} else if (this.hadLock) {
 				this.hadLock = false
 				this.clear()
-				this.on.out?.()
 			}
 		}
 		document.addEventListener('pointerlockchange', onLockChange)
@@ -293,8 +223,7 @@ export class Input {
 			this.onMouseDown(ev)
 		})
 		this.onWindow('mouseup', ev => {
-			this.freeAction('light', 'm0')
-			this.freeAction('heavy', `m${ev.button}`)
+			for (const button of Button.literals) this.freeButton(button, `m${ev.button}`)
 		})
 		this.onWindow('mousemove', ev => {
 			this.onMouseMove(ev)
@@ -302,7 +231,7 @@ export class Input {
 		this.onWindow(
 			'wheel',
 			ev => {
-				ev.preventDefault()
+				if (isUiEvent(ev)) return
 				const t = performance.now()
 				if (Math.abs(ev.deltaY) > 8 && t - this.lastWheel > 350) {
 					this.lastWheel = t
@@ -311,7 +240,7 @@ export class Input {
 			},
 			{passive: false}
 		)
-		for (const name of ['contextmenu', 'selectstart', 'dblclick'] as const) {
+		for (const name of ['contextmenu', 'selectstart'] as const) {
 			this.onWindow(name, ev => {
 				if (!isUiEvent(ev)) ev.preventDefault()
 			})
@@ -324,88 +253,76 @@ export class Input {
 			{passive: false}
 		)
 		this.onWindow('pointermove', ev => {
-			this.onPointerMove(ev)
+			if (ev.pointerType === 'touch') this.touch.move(ev.pointerId, ev.clientX, ev.clientY, when(ev))
 		})
-		this.onWindow('pointerup', ev => {
-			this.onPointerEnd(ev)
-		})
-		this.onWindow('pointercancel', ev => {
-			this.onPointerEnd(ev)
-		})
+		for (const name of ['pointerup', 'pointercancel'] as const) {
+			this.onWindow(name, ev => {
+				if (ev.pointerType === 'touch') this.touch.up(ev.pointerId, when(ev))
+			})
+		}
 		this.onWindow('blur', () => {
 			this.clear()
 		})
 	}
 
-	private updateTouchState() {
-		const sx = MutableRef.make(0)
-		const sy = MutableRef.make(0)
-		const stickX = MutableRef.make(0)
-		const stickY = MutableRef.make(0)
-		const active = MutableRef.make(false)
-		const hitPressed = MutableRef.make(false)
-		const jumpPressed = MutableRef.make(false)
-		const dodgePressed = MutableRef.make(false)
-		for (const entry of this.touches) {
-			const ptr = entry[1]
-			if (ptr.button === 'stick') {
-				MutableRef.set(active, true)
-				MutableRef.set(stickX, ptr.startX)
-				MutableRef.set(stickY, ptr.startY)
-				const dx = ptr.x - ptr.startX
-				const dy = ptr.y - ptr.startY
-				const d = hyp2(dx, dy)
-				const mag = clamp((d - 6) / 56)
-				if (d > 6) {
-					MutableRef.set(sx, (dx / d) * mag)
-					MutableRef.set(sy, (-dy / d) * mag)
-				}
-			} else if (ptr.button === 'hit') {
-				MutableRef.set(hitPressed, true)
-			} else if (ptr.button === 'jump') {
-				MutableRef.set(jumpPressed, true)
-			} else {
-				MutableRef.set(dodgePressed, true)
-			}
-		}
-		this.touchSx = MutableRef.get(sx)
-		this.touchSy = MutableRef.get(sy)
-		this.touchOverlay = {
-			active: MutableRef.get(active),
-			dodgePressed: MutableRef.get(dodgePressed),
-			hitPressed: MutableRef.get(hitPressed),
-			jumpPressed: MutableRef.get(jumpPressed),
-			stickDx: this.touchSx,
-			stickDy: this.touchSy,
-			stickX: MutableRef.get(stickX),
-			stickY: MutableRef.get(stickY)
-		}
-	}
-
 	private use(d: InputDevice) {
 		if (this.device !== d) {
 			this.device = d
-			this.on.device?.(d)
+			this.on.device(d)
 		}
 	}
 
-	private pressAction(a: InputPress, by: string) {
-		MutableHashMap.set(this.held, a, by)
-		this.list = [...this.list, a]
-		this.on.any?.()
+	private tell(button: Button, how: Partial<Omit<Press, 'button'>> = {}) {
+		this.list = [...this.list, {amend: false, button, isHeld: false, stroke: Option.none(), ...how}]
 	}
 
-	private freeAction(a: InputPress, by: string) {
-		if (pipe(this.held, MutableHashMap.get(a), Option.contains(by))) {
-			MutableHashMap.remove(this.held, a)
+	private hold(button: Button, by: string) {
+		MutableHashMap.set(this.held, button, {at: performance.now(), by, isSpent: false})
+	}
+
+	private pressButton(button: Button, by: string) {
+		this.hold(button, by)
+		this.tell(button)
+	}
+
+	private freeButton(button: Button, by: string) {
+		if (
+			pipe(
+				this.held,
+				MutableHashMap.get(button),
+				Option.exists(held => held.by === by)
+			)
+		) {
+			MutableHashMap.remove(this.held, button)
+		}
+	}
+
+	private stroke(said: Said) {
+		this.hold(said.word, said.by)
+		this.tell(said.word, {amend: said.amend, stroke: Option.some(said.what)})
+		buzz(6)
+	}
+
+	// A key that stays down says so once: hit is the heavy blow, jump in the air the rope. Thumbs have their own way.
+	private pollHeld(now: number) {
+		if (this.device === 'touch') return
+		for (const button of ['hit', 'jump'] as const) {
+			const held = Option.getOrUndefined(MutableHashMap.get(this.held, button))
+			if (
+				held?.isSpent === false &&
+				(button === 'hit' || this.touch.air) &&
+				now - held.at >= (button === 'jump' ? 280 : 220)
+			) {
+				held.isSpent = true
+				this.tell(button, {isHeld: true})
+			}
 		}
 	}
 
 	clear() {
 		MutableHashSet.clear(this.keys)
-		MutableHashMap.clear(this.touches)
+		this.touch.clear()
 		MutableHashMap.clear(this.held)
-		this.updateTouchState()
 	}
 
 	grab() {
@@ -419,6 +336,7 @@ export class Input {
 	}
 
 	rumble(strong: number, weak: number, ms: number) {
+		if (this.device === 'touch') buzz(ms * 0.12)
 		if (this.device !== 'pad') return
 		Option.map(this.activePad, pad => {
 			try {
@@ -430,17 +348,6 @@ export class Input {
 				// Rumble unsupported.
 			}
 		})
-	}
-
-	private pollTouchHold(now: number) {
-		for (const entry of this.touches) {
-			const pid = entry[0]
-			const ptr = entry[1]
-			if (ptr.button === 'hit' && !ptr.heldSent && now - ptr.downAt > 220) {
-				ptr.heldSent = true
-				this.pressAction(THREE_BUTTONS.hit.hold, `t${pid}`)
-			}
-		}
 	}
 
 	private pollPadLook(cx: number, cy: number, dt: number) {
@@ -456,14 +363,14 @@ export class Input {
 	}
 
 	private pollPadButtons(pad: Gamepad) {
-		for (const mapping of PAD_ACTIONS) {
-			const idx = mapping[0]
-			const action = mapping[1]
+		for (const entry of PAD) {
+			const idx = entry[0]
+			const button = entry[1]
 			const btn = pad.buttons[idx]
 			const on = Predicate.isNotUndefined(btn) && (btn.pressed || btn.value > 0.35)
 			const was = pipe(this.padPrev, MutableHashMap.get(idx), Option.getOrElse(Function.constFalse))
-			if (on && !was) this.pressAction(action, `p${idx}`)
-			if (!on && was) this.freeAction(action, `p${idx}`)
+			if (on && !was) this.pressButton(button, `p${idx}`)
+			if (!on && was) this.freeButton(button, `p${idx}`)
 			MutableHashMap.set(this.padPrev, idx, on)
 		}
 	}
@@ -493,12 +400,12 @@ export class Input {
 
 	read(dt: number) {
 		const now = performance.now()
+		this.touch.tick(now)
 		const kx = this.hasKey('KeyD', 'ArrowRight') - this.hasKey('KeyA', 'ArrowLeft')
 		const ky = this.hasKey('KeyW', 'ArrowUp') - this.hasKey('KeyS', 'ArrowDown')
 		const l = hyp2(kx, ky)
-		const fallback = l === 0 ? {x: this.touchSx, y: this.touchSy} : {x: kx, y: ky}
+		const fallback = l === 0 ? this.touch.stick : {x: kx, y: ky}
 		const baseMove = l > 1 ? {x: kx / l, y: ky / l} : fallback
-		this.pollTouchHold(now)
 		const move = this.pollPad(dt, baseMove)
 		if (Math.abs(this.fl) > 230 && now - this.lastWheel > 450) {
 			this.lastWheel = now
@@ -506,12 +413,14 @@ export class Input {
 			this.fl = 0
 		}
 		this.fl *= 0.5 ** (dt / 0.05)
+		this.pollHeld(now)
+		const turned = this.touch.takeLook()
 		const out = {
 			flick: this.flicks,
-			hold: MutableHashMap.has(this.held, 'heavy'),
-			look: {x: this.lx, y: this.ly},
+			isDodgeHeld: MutableHashMap.has(this.held, 'dodge'),
+			isHitHeld: MutableHashMap.has(this.held, 'hit'),
+			look: {x: this.lx + turned.x, y: this.ly + turned.y},
 			press: this.list,
-			run: MutableHashMap.has(this.held, 'dodge'),
 			x: move.x,
 			y: move.y
 		} satisfies InputFrame

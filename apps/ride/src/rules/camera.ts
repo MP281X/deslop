@@ -173,11 +173,15 @@ export class Camera {
 		return Option.match(this.pick(sim, me, side), {
 			onNone: Function.constFalse,
 			onSome: target => {
-				this.back = target === sim.boss ? Option.none() : Option.some(sim.boss)
-				this.lock = Option.some(target)
+				this.choose(sim, target)
 				return true
 			}
 		})
+	}
+
+	choose(sim: Sim, target: CameraTarget) {
+		this.back = target === sim.boss ? Option.none() : Option.some(sim.boss)
+		this.lock = Option.some(target)
 	}
 
 	private updateLock(dt: number, sim: Sim, me: Fighter, th: number) {

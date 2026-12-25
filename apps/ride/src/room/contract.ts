@@ -29,20 +29,15 @@ export const SLIDERS = {
 export const Slider = Schema.Literals(['camera', 'friends', 'scale'])
 
 export type One = typeof One.Type
-export const One = Schema.Literals(['boss', 'place', 'look', 'touch'])
+export const One = Schema.Literals(['boss', 'place', 'look'])
 
 export class Choice extends Schema.Class<Choice, {readonly brand: unique symbol}>('ride/Choice')({
-	one: Schema.Struct({boss: VariantId, look: VariantId, place: VariantId, touch: VariantId}),
+	one: Schema.Struct({boss: VariantId, look: VariantId, place: VariantId}),
 	sliders: Schema.Struct({camera: Schema.Finite, friends: Schema.Finite, scale: Schema.Finite})
 }) {}
 
 export const TODAY = Choice.make({
-	one: {
-		boss: VariantId.make('doorman'),
-		look: VariantId.make('ink-paint'),
-		place: VariantId.make('tower'),
-		touch: VariantId.make('b')
-	},
+	one: {boss: VariantId.make('doorman'), look: VariantId.make('ink-paint'), place: VariantId.make('tower')},
 	sliders: {camera: SLIDERS.camera.start, friends: SLIDERS.friends.start, scale: SLIDERS.scale.start}
 })
 

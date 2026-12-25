@@ -40,7 +40,7 @@ const rooms = Rooms.layer.pipe(
 	Effect.map(services => Context.get(services, Rooms))
 )
 
-const touchA = Change.cases.Picked.make({axis: 'touch', variant: VariantId.make('a')})
+const otherLook = Change.cases.Picked.make({axis: 'look', variant: VariantId.make('a')})
 const fourFriends = Change.cases.Slid.make({slider: 'friends', value: 4})
 
 function opened(key: number, place: Place = 0) {
@@ -128,18 +128,18 @@ it.effect(
 		const first = yield* phone(server, 1, opened(1))
 		const second = yield* phone(server, 2, opened(2))
 		yield* first.does(Deed.cases.Changed.make({change: fourFriends}))
-		yield* second.does(Deed.cases.Changed.make({change: touchA}))
+		yield* second.does(Deed.cases.Changed.make({change: otherLook}))
 		yield* first.resend(1, Deed.cases.Changed.make({change: fourFriends}))
 		yield* TestClock.adjust('10 millis')
 		const news = yield* first.news
 		assert.deepStrictEqual(
 			Array.flatMap(news, one => (Predicate.isTagged(one, 'Changed') ? [one.change] : [])),
-			[fourFriends, touchA]
+			[fourFriends, otherLook]
 		)
 		yield* TestClock.adjust('1 second')
 		const choice = (yield* phone(server, 4, opened(4))).welcome.fight.choice
 		assert.strictEqual(choice.sliders.friends, 4)
-		assert.strictEqual(choice.one.touch, 'a')
+		assert.strictEqual(choice.one.look, 'a')
 	})
 )
 
@@ -171,12 +171,14 @@ it.effect(
 		const world = new World(Function.constVoid, {dice: 1, run: join.fight.run})
 		world.sim.crack(0, 0)
 		world.sim.boss.dmg = 900
-		const saved = FightState.make(Struct.assign(world.save(), {choice: changed(TODAY, touchA), heard: 5, seconds: 42}))
+		const saved = FightState.make(
+			Struct.assign(world.save(), {choice: changed(TODAY, otherLook), heard: 5, seconds: 42})
+		)
 		const welcome = (yield* phone(server, 1, Join.make(Struct.assign(join, {fight: saved})))).welcome
 		assert.strictEqual(welcome.place, 2)
 		assert.strictEqual(welcome.fight.run, join.fight.run)
 		assert.strictEqual(welcome.fight.boss.dmg, 900)
-		assert.strictEqual(welcome.fight.choice.one.touch, 'a')
+		assert.strictEqual(welcome.fight.choice.one.look, 'a')
 		assert.isTrue(Array.some(welcome.fight.tiles, t => t.state !== 'whole'))
 		// A late joiner receives the exact same broken slabs and boss damage.
 		const late = (yield* phone(server, 2, opened(2))).welcome

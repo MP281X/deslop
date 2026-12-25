@@ -15,7 +15,7 @@ import {
 import {RpcServer, RpcSerialization} from '../../apps/ride/node_modules/effect/dist/rpc/index.js'
 import {Socket, SocketServer} from '../../apps/ride/node_modules/effect/dist/socket/index.js'
 import {RideClient, Room} from '../../apps/ride/src/room/client.ts'
-import {Change, RideRpcs, VariantId} from '../../apps/ride/src/room/contract.ts'
+import {Change, RideRpcs} from '../../apps/ride/src/room/contract.ts'
 import {Rooms} from '../../apps/ride/src/room/server.ts'
 import {Brain, SKILL} from '../../apps/ride/src/rules/brain.ts'
 import {FULL} from '../../apps/ride/src/rules/sim.ts'
@@ -406,9 +406,7 @@ const CASES = {
 		seconds: 28
 	},
 	'menu change synced to all': {
-		acts: {
-			6: game => game.phones[0].room.touch(Change.cases.Picked.make({axis: 'touch', variant: VariantId.make('a')}))
-		},
+		acts: {6: game => game.phones[0].room.touch(Change.cases.Slid.make({slider: 'camera', value: 1.2}))},
 		lines: players(4, {jitter: 15, loss: 0.03, rtt: 100}),
 		seconds: 18
 	}
@@ -456,7 +454,7 @@ function runCase(name, spec, seed = 11) {
 	// At the exact cutoff tick, at most one tile may be mid-flight over RTT; reconnected and late-joining phones must match all settled breaks.
 	const floorMatch = brokenSets.every(s => s === brokenSets[0]) || (tileDiffs <= 1 && brokenSets[0] === brokenSets[1])
 	const ownJumps = live.reduce((s, p) => s + p.ownJumps, 0)
-	const menuOk = name !== 'menu change synced to all' || live.every(p => p.room.world.choice.one.touch === 'a')
+	const menuOk = name !== 'menu change synced to all' || live.every(p => p.room.world.choice.sliders.camera === 1.2)
 	game.stop()
 	const each = spec.seconds * game.phones.length
 	const ok = sameRoom && seats === live.length && dmgSpread <= FULL * 0.04 && floorMatch && menuOk && maxDmg > 0

@@ -1,4 +1,4 @@
-// Single table of player move timings and three-button context actions (easy to swap when feel prototypes settle).
+// Single table of player move timings.
 import {Schema} from 'effect'
 
 import {MoveKind} from '#room/shared.ts'
@@ -84,13 +84,3 @@ export const MOVES: Readonly<Record<MoveKind, MoveSpec>> = {
 	plunge: {air: true, dmg: 30, end: 9, next: 9, on: [0.1, 9], w: 0.6},
 	rise: {air: false, dmg: 30, end: 0.42, next: 0.26, on: [0.09, 0.24], w: 0.8}
 }
-
-// Three-button context table used across keyboard/mouse, controller, and touch.
-type ButtonBinding = {readonly tap: ActionKind}
-type HoldButtonBinding = {readonly hold: ActionKind; readonly tap: ActionKind}
-
-export const THREE_BUTTONS: {
-	readonly dodge: ButtonBinding
-	readonly hit: HoldButtonBinding
-	readonly jump: ButtonBinding
-} = {dodge: {tap: 'dodge'}, hit: {hold: 'heavy', tap: 'light'}, jump: {tap: 'jump'}}
