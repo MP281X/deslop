@@ -25,17 +25,16 @@ import {Jwk, Jws} from 'effect/jose'
 
 import {Origins} from '#server/origins.ts'
 import {Installed} from '#server/scratch.ts'
-import {ApnsError, apnsAnswer, deviceHeaders, tooLargeAnswer} from '#shared/apns.ts'
+import {ApnsAnswer, ApnsError, apnsAnswer, deviceHeaders} from '#shared/apns.ts'
 import type {ApnsPriority, ApnsPushType, ApnsToken} from '#shared/apns.ts'
 import {DateTimeUtcFromSeconds} from '#shared/time.ts'
 
-export const JwtClaims = Schema.fromJsonString(Schema.Struct({iat: DateTimeUtcFromSeconds, iss: Schema.String}))
+const JwtClaims = Schema.fromJsonString(Schema.Struct({iat: DateTimeUtcFromSeconds, iss: Schema.String}))
 
 type Target = {bundle: string; token: Redacted.Redacted<ApnsToken>}
-type Payload = {aps: Record<string, unknown>; [key: string]: unknown}
 type Alert = string | {body: string; title: string}
 type BroadcastEvent = typeof BroadcastEvent.Type
-export const BroadcastEvent = Schema.Literals(['update', 'end'])
+const BroadcastEvent = Schema.Literals(['update', 'end'])
 type AlertOptions = {alert: Alert; event?: never; [key: string]: unknown}
 type AlertPayload = {aps: AlertOptions; [key: string]: unknown}
 type BackgroundPayload = {aps: {'content-available': 1}; [key: string]: unknown}
@@ -128,14 +127,6 @@ export class Apns extends Context.Service<Apns>()('@deslop/runtime/server/apns',
 				Exit.match(exit, {onFailure: Function.constant(0), onSuccess: Function.constant('40 minutes')})
 			)
 		)
-		const oversized = Effect.fnUntraced(function* (request: HttpClientRequest.HttpClientRequest) {
-			if (!Predicate.isTagged(request.body, 'Uint8Array')) return Option.none()
-			const answer = tooLargeAnswer(request.body.contentLength)
-			if (Option.isSome(answer)) {
-				yield* Effect.logWarning(`An APNs payload of ${request.body.contentLength} bytes was not sent`)
-			}
-			return answer
-		})
 		const exchange = Effect.fnUntraced(
 			function* (request: HttpClientRequest.HttpClientRequest, token: string) {
 				const response = yield* client
@@ -165,8 +156,15 @@ export class Apns extends Context.Service<Apns>()('@deslop/runtime/server/apns',
 			asApnsError('APNs did not answer.')
 		)
 		const send = Effect.fnUntraced(function* (request: HttpClientRequest.HttpClientRequest) {
-			const tooLarge = Option.getOrUndefined(yield* oversized(request))
-			if (Predicate.isNotUndefined(tooLarge)) return tooLarge
+			// Apple's limit for a notification's body: a larger one is answered without asking Apple.
+			if (Predicate.isTagged(request.body, 'Uint8Array') && request.body.contentLength > 4096) {
+				yield* Effect.logWarning(`An APNs payload of ${request.body.contentLength} bytes was not sent`)
+				return ApnsAnswer.cases.TooLarge.make({
+					channel: Option.none(),
+					reason: Option.some('PayloadTooLarge'),
+					status: 413
+				})
+			}
 			const reply = yield* exchange(request, Redacted.value(yield* providerToken))
 			if (reply.status >= 300) {
 				yield* Effect.logWarning(
@@ -195,7 +193,7 @@ export class Apns extends Context.Service<Apns>()('@deslop/runtime/server/apns',
 		function deviceRequest(
 			target: Target,
 			type: ApnsPushType,
-			body: Payload,
+			body: Record<string, unknown>,
 			priority: ApnsPriority,
 			collapseId: Option.Option<string>
 		) {
@@ -251,15 +249,7 @@ export class Apns extends Context.Service<Apns>()('@deslop/runtime/server/apns',
 					yield* deviceRequest(
 						target,
 						'liveactivity',
-						{
-							...body,
-							aps: {
-								...Struct.omit(body.aps, ['relevance-score', 'timestamp']),
-								'input-push-channel': channel,
-								'relevance-score': body.aps['relevance-score'],
-								timestamp: body.aps.timestamp
-							}
-						},
+						{aps: {...body.aps, 'input-push-channel': channel}},
 						10,
 						Option.none()
 					)

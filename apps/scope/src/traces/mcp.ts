@@ -2,7 +2,6 @@ import {Array, DateTime, Duration, Effect, HashSet, Option, Record, Schema, Stru
 
 import {Tool, Toolkit} from 'effect/ai'
 
-import {AppName, TelemetryError} from '@deslop/runtime/shared/activity'
 import {answered} from '@deslop/runtime/shared/spans'
 import {DurationFromFiniteMillis} from '@deslop/runtime/shared/time'
 
@@ -10,7 +9,7 @@ import {brokenSetOf, groupedSteps} from './shared.ts'
 
 import {CompactLog, ToolAttributes} from '#search/contract.ts'
 import {attributesFlat, compactLog, tenth} from '#search/results.ts'
-import {Side, SpanId, SpanLocator, TraceId, appName, sideOf} from '#telemetry/contract.ts'
+import {AppName, Side, SpanId, SpanLocator, TelemetryError, TraceId, appName, sideOf} from '#telemetry/contract.ts'
 import type {TraceTree} from '#telemetry/contract.ts'
 import type {SpanSaid} from '#telemetry/diagnostics.ts'
 import {spanFailureText} from '#telemetry/failure.ts'

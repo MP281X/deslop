@@ -5,7 +5,7 @@ import {Command, Component, Router} from 'effect/ui'
 
 import {shellApp} from '@deslop/runtime/client/app-shell'
 import type {AppScreen} from '@deslop/runtime/client/app-shell'
-import {goBack, openItem, slide} from '@deslop/runtime/client/workspace'
+import {goBack, openItem} from '@deslop/runtime/client/workspace'
 import {DateTimeUtcFromFiniteMillis} from '@deslop/runtime/shared/time'
 
 import {RepairChapter, saveProgress} from '#reads.ts'
@@ -252,7 +252,8 @@ const Screen = Component.define({
 			if (Predicate.isNotUndefined(previous) && Predicate.isNotUndefined(target)) {
 				return result.viewTransition(['design-layout'])
 			}
-			return slide(result, isChapter, $.model.route, next.route)
+			// The reader slides in as a chapter opens and out as it closes.
+			return result.viewTransition([Predicate.isUndefined(target) ? 'design-detail-out' : 'design-detail-in'])
 		},
 		Searched: ($, next) => ($.model.query === next.query ? $.model : $.evolve({query: next.query})),
 		Select: ($, next) => {

@@ -10,6 +10,7 @@ import {
 	Option,
 	Schema,
 	Stream,
+	flow,
 	pipe
 } from 'effect'
 
@@ -26,11 +27,15 @@ import {writeOutcome} from '#client/protocol.ts'
 import type {layerSocketProtocol} from '#client/protocol.ts'
 import {isSavedRead} from '#client/snapshot.ts'
 import {AuthError} from '#shared/auth.ts'
+import {Account} from '#shared/schema.ts'
 
 // A retired socket cannot deliver a late reply or accept another request, even if its client is still held by a command.
 const retired = RpcClientError.RpcClientError.make({
 	reason: Socket.SocketOpenError.make({cause: 'The account changed', kind: 'Unknown'})
 })
+
+// The account as a screen keeps it.
+export const AccountRead = AsyncResult.Schema({error: AuthError, success: Account})
 
 type LiveRead = Atom.Atom<AsyncResult.AsyncResult<unknown, unknown>>
 
@@ -63,11 +68,11 @@ function makeShell(
 				),
 				() =>
 					Effect.sync(() =>
-						MutableHashMap.modifyAt(observers, read, count => {
-							const remaining = Number.decrement(Option.getOrElse(count, Function.constant(0)))
-							if (remaining <= 0) return Option.none()
-							return Option.some(remaining)
-						})
+						MutableHashMap.modifyAt(
+							observers,
+							read,
+							flow(Option.map(Number.decrement), Option.filter(Number.isGreaterThan(0)))
+						)
 					)
 			)
 	}
