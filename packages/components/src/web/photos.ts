@@ -122,9 +122,9 @@ const LightboxPlace = Mount.makeStream('PhotoLightboxPlace', {args: {index: Sche
 				if (ends && button === document.activeElement) page?.focus({preventScroll: true})
 				button.disabled = ends
 			}
-			if (Predicate.isNotNull(place) && slides.length > 1) {
-				place.textContent = `${Number.increment(at)} of ${slides.length}`
-			}
+			const words = `${Number.increment(at)} of ${slides.length}`
+			// Read out as it changes, so the same words are not written again.
+			if (Predicate.isNotNull(place) && slides.length > 1 && place.textContent !== words) place.textContent = words
 			Array.forEach(slides, (slide, index) => {
 				if (index === at) slide.removeAttribute('aria-hidden')
 				else slide.setAttribute('aria-hidden', 'true')
