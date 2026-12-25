@@ -57,17 +57,18 @@
 					"packages/*/src/{client,web}/**",
 					// Ride draws on a canvas instead of in views.
 					"apps/ride/src/looks/**",
-					"apps/ride/src/game/{camera,play,pulse,still}.ts",
+					"apps/ride/src/rig/**",
+					"apps/ride/src/game/{hud,input,play,pulse,screen,sound,still}.ts",
 					"apps/ride/src/menu/icons.ts",
 					"apps/ride/src/room/client.ts"
 				]
 			},
-			// Ride's rules ride on the phone and on the server alike: numbers only, no page and no service.
+			// Ride's rules run on the client and server alike: pure numbers, no page and no service.
 			{
 				"name": "game",
 				"patterns": [
-					"apps/ride/src/{game,giants,gifts,land,moves,rig,steering,together}/**",
-					"apps/ride/src/room/watch.ts"
+					"apps/ride/src/{bosses,enemies,game,places,rules,weapons}/**",
+					"apps/ride/src/room/{sync,watch,world}.ts"
 				]
 			},
 			// Server layers point one way: the entry composes transports, transports call services, services build on shared code.
@@ -160,7 +161,7 @@
 	"overrides": [
 		{
 			// Ride is made of classes, and fallow does not see a call on a member or a list item, whose type is inferred.
-			"files": ["apps/ride/src/{game,giants,looks,room,sculpt}/**"],
+			"files": ["apps/ride/src/{game,looks,rig,room,rules}/**"],
 			"rules": {"unused-class-member": "off"}
 		}
 	],

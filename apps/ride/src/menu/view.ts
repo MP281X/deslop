@@ -1,5 +1,5 @@
-// The menu everybody in the game shares: what is touched here plays on every phone a moment later. It stays low and short, so the ride goes on above it and the same thumb reaches both.
-import {Array, Effect, Equal, HashSet, Number, Option, Schema, Stream, String, Struct, pipe} from 'effect'
+// The dev menu everybody in the room shares: what one person changes plays for all.
+import {Array, Effect, Equal, Number, Option, Schema, Stream, String, pipe} from 'effect'
 
 import {Command, Component, Head, Subscription, UiSchema} from 'effect/ui'
 import type {View} from 'effect/ui'
@@ -8,46 +8,37 @@ import type {WebHost, WebVocabulary} from '@deslop/components/web/page'
 
 import {ICONS} from './icons.ts'
 
-import type {Variant} from '#game/variant.ts'
-import {GIANTS} from '#giants/list.ts'
-import {GIFTS} from '#gifts/list.ts'
-import {LAND} from '#land/list.ts'
+import {BOSSES} from '#bosses/list.ts'
 import {LOOKS} from '#looks/list.ts'
-import {SCARVES} from '#rig/colours.ts'
-import {Change, Choice, NO_GIFT, PLACES, Place, SLIDERS, Slider, TODAY, VariantId} from '#room/contract.ts'
-import type {One, Several} from '#room/contract.ts'
-import {STEERINGS} from '#steering/list.ts'
-import {TOGETHER} from '#together/list.ts'
+import {PLACES_LIST} from '#places/list.ts'
+import {Change, Choice, SLIDERS, Slider, TODAY, VariantId} from '#room/contract.ts'
+import type {One} from '#room/contract.ts'
 
-const ALL: Variant = {id: VariantId.make('all'), name: 'All in turn'}
+type Variant = {readonly id: VariantId; readonly name: string}
 
-// The axes along the foot, the most changed first.
+const TOUCHES: readonly Variant[] = [
+	{id: VariantId.make('b'), name: 'Stick & 3 Buttons'},
+	{id: VariantId.make('a'), name: 'Classic'}
+]
+
+const BOSS_VARIANTS: readonly Variant[] = Array.map(BOSSES, b => ({id: VariantId.make(b.id), name: b.name}))
+const PLACE_VARIANTS: readonly Variant[] = Array.map(PLACES_LIST, p => ({id: VariantId.make(p.id), name: p.name}))
+
 type Axis = typeof Axis.Type
-const Axis = Schema.Literals(['steering', 'giants', 'gifts', 'land', 'together', 'look', 'feel'])
+const Axis = Schema.Literals(['boss', 'place', 'look', 'touch', 'feel'])
 
 type MenuMessage = typeof MenuMessage.Type
 const MenuMessage = UiSchema.TaggedEnum({
 	AxisChosen: {axis: Axis},
 	ChoiceChanged: {choice: Choice},
 	GearPressed: {},
-	RiderChosen: {rider: Place},
 	Touched: {change: Change}
 })
 
 // oxlint-disable-next-line @deslop/lint/schema-class -- an Effect UI model is a plain struct that $.evolve copies field by field.
-const MENU_MODEL = Schema.Struct({axis: Axis, choice: Choice, isOpen: Schema.Boolean, rider: Place})
+const MENU_MODEL = Schema.Struct({axis: Axis, choice: Choice, isOpen: Schema.Boolean})
 
-export type MenuHost = {
-	readonly changes: () => Stream.Stream<Choice>
-	readonly touch: (change: Change) => void
-	readonly you: () => Place
-}
-
-// The colour of a rider's scarf.
-function scarf(place: Place) {
-	const [red, green, blue] = Array.map(SCARVES[place] ?? [1, 1, 1], share => Number.round(share * 255, 0))
-	return `rgb(${red} ${green} ${blue})`
-}
+export type MenuHost = {readonly changes: () => Stream.Stream<Choice>; readonly touch: (change: Change) => void}
 
 function icon(h: WebHost<MenuMessage>, path: string) {
 	return h
@@ -56,7 +47,6 @@ function icon(h: WebHost<MenuMessage>, path: string) {
 		.children(h.el('path').attrs({d: path}))
 }
 
-// One variant of an axis: pressed while it is on.
 function chip(h: WebHost<MenuMessage>, variant: Variant, state: {readonly change: Change; readonly isOn: boolean}) {
 	return h.button
 		.key(variant.id)
@@ -75,88 +65,41 @@ function one(h: WebHost<MenuMessage>, choice: Choice, axis: One, list: readonly 
 	)
 }
 
-function several(h: WebHost<MenuMessage>, choice: Choice, axis: Several, list: readonly Variant[]) {
-	const on = HashSet.fromIterable(choice.several[axis])
-	return Array.map(list, variant => {
-		const isOn = HashSet.has(on, variant.id)
-		return chip(h, variant, {change: Change.cases.Turned.make({axis, isOn: !isOn, variant: variant.id}), isOn})
-	})
-}
-
-// What an axis offers. A variant shows up here by standing in its axis' list.
-const OFFERS: Readonly<
-	Record<Axis, (h: WebHost<MenuMessage>, choice: Choice, rider: Place) => readonly View.Input<MenuMessage>[]>
-> = {
-	feel: (h, choice) =>
-		Array.map(Slider.literals, slider => {
-			const range = SLIDERS[slider]
-			return h.label
-				.key(slider)
-				.class('menu-slider')
-				.children(
-					h.span.children(range.name),
-					h.span.class('menu-value').children(`${Number.round(choice.sliders[slider], 2)}`),
-					h.input
-						.attrs({max: `${range.high}`, min: `${range.low}`, step: `${range.step}`, type: 'range'})
-						.value(`${choice.sliders[slider]}`)
-						.on('input', input =>
-							pipe(
-								Number.parse(input.value),
-								Option.map(value => MenuMessage.Touched({change: Change.cases.Slid.make({slider, value})})),
-								Option.getOrUndefined
-							)
-						)
-				)
-		}),
-	// All in turn, or those you pick: the first one you touch comes alone.
-	giants: (h, choice) => {
-		const all = Array.map(GIANTS, Struct.get('id'))
-		const isAll = Array.isReadonlyArrayEmpty(Array.difference(all, choice.several.giants))
-		return [
-			chip(h, ALL, {change: Change.cases.Lined.make({axis: 'giants', variants: all}), isOn: isAll}),
-			...(isAll
-				? Array.map(GIANTS, kind =>
-						chip(h, kind, {change: Change.cases.Lined.make({axis: 'giants', variants: [kind.id]}), isOn: false})
-					)
-				: several(h, choice, 'giants', GIANTS))
-		]
-	},
-	// First whose, then which.
-	gifts: (h, choice, rider) => {
-		const none: Variant = {id: NO_GIFT, name: 'None'}
-		return [
-			// Nobody to pick while there is nothing to give.
-			Array.isReadonlyArrayNonEmpty(GIFTS) &&
-				h.div
-					.key('riders')
-					.class('menu-riders')
+const OFFERS: Readonly<Record<Axis, (h: WebHost<MenuMessage>, choice: Choice) => readonly View.Input<MenuMessage>[]>> =
+	{
+		boss: (h, choice) => one(h, choice, 'boss', BOSS_VARIANTS),
+		feel: (h, choice) => [
+			...Array.map(Slider.literals, slider => {
+				const range = SLIDERS[slider]
+				return h.label
+					.key(slider)
+					.class('menu-slider')
 					.children(
-						Array.map(PLACES, place =>
-							h.button
-								.key(`${place}`)
-								.class('menu-rider')
-								.style({'--scarf': scarf(place)})
-								.attrs({
-									'aria-label': `Rider ${Number.increment(place)}`,
-									'aria-pressed': place === rider ? 'true' : 'false',
-									type: 'button'
-								})
-								.on('click', () => MenuMessage.RiderChosen({rider: place}))
-						)
-					),
-			...Array.map([none, ...GIFTS], gift =>
-				chip(h, gift, {
-					change: Change.cases.Gave.make({gift: gift.id, place: rider}),
-					isOn: choice.gifts[rider] === gift.id
-				})
-			)
-		]
-	},
-	land: (h, choice) => one(h, choice, 'land', LAND),
-	look: (h, choice) => one(h, choice, 'look', LOOKS),
-	steering: (h, choice) => one(h, choice, 'steering', STEERINGS),
-	together: (h, choice) => several(h, choice, 'together', TOGETHER)
-}
+						h.span.children(range.name),
+						h.span.class('menu-value').children(`${Number.round(choice.sliders[slider], 2)}`),
+						h.input
+							.attrs({max: `${range.high}`, min: `${range.low}`, step: `${range.step}`, type: 'range'})
+							.value(`${choice.sliders[slider]}`)
+							.on('input', input =>
+								pipe(
+									Number.parse(input.value),
+									Option.map(value => MenuMessage.Touched({change: Change.cases.Slid.make({slider, value})})),
+									Option.getOrUndefined
+								)
+							)
+					)
+			}),
+			h.button
+				.key('restart')
+				.class('menu-chip')
+				.attrs({'aria-pressed': 'false', type: 'button'})
+				.on('click', () => MenuMessage.Touched({change: Change.cases.Restart.make({})}))
+				.children('Restart fight')
+		],
+		look: (h, choice) => one(h, choice, 'look', LOOKS),
+		place: (h, choice) => one(h, choice, 'place', PLACE_VARIANTS),
+		touch: (h, choice) => one(h, choice, 'touch', TOUCHES)
+	}
 
 export function Menu(elements: WebVocabulary, host: MenuHost) {
 	const Touch = Command.make('Ride/Touch', {args: {change: Change}}, request =>
@@ -166,8 +109,8 @@ export function Menu(elements: WebVocabulary, host: MenuHost) {
 		})
 	)
 	return Component.withElements(elements)({message: MenuMessage, model: MENU_MODEL, name: 'Ride'}).make({
-		head: () => [Head.title('Ride')],
-		init: () => ({axis: 'steering' as const, choice: TODAY, isOpen: false, rider: PLACES[0]}),
+		head: () => [Head.title('Doorman')],
+		init: () => ({axis: 'touch' as const, choice: TODAY, isOpen: false}),
 		subscriptions: () => [
 			Subscription.make(
 				'choice',
@@ -180,9 +123,7 @@ export function Menu(elements: WebVocabulary, host: MenuHost) {
 		update: {
 			AxisChosen: ($, message) => $.evolve({axis: message.axis}),
 			ChoiceChanged: ($, message) => $.evolve({choice: message.choice}),
-			// It opens on your own rider.
-			GearPressed: $ => $.evolve({isOpen: !$.model.isOpen, rider: host.you()}),
-			RiderChosen: ($, message) => $.evolve({rider: message.rider}),
+			GearPressed: $ => $.evolve({isOpen: !$.model.isOpen}),
 			Touched: ($, message) => $.run(Touch.make({change: message.change}))
 		},
 		view: (h, model) =>
@@ -192,7 +133,7 @@ export function Menu(elements: WebVocabulary, host: MenuHost) {
 					h.button
 						.key('start')
 						.class('menu-corner', 'menu-start')
-						.attrs({'aria-label': 'Everything back to today', type: 'button'})
+						.attrs({'aria-label': 'Reset defaults', type: 'button'})
 						.on('click', () => MenuMessage.Touched({change: Change.cases.Reset.make({})}))
 						.children(icon(h, ICONS.start)),
 				h.button
@@ -201,7 +142,7 @@ export function Menu(elements: WebVocabulary, host: MenuHost) {
 					.attrs({
 						'aria-controls': 'menu-panel',
 						'aria-expanded': model.isOpen ? 'true' : 'false',
-						'aria-label': 'Ways to play',
+						'aria-label': 'Game menu',
 						type: 'button'
 					})
 					.on('click', () => MenuMessage.GearPressed())
@@ -211,13 +152,13 @@ export function Menu(elements: WebVocabulary, host: MenuHost) {
 						.key('panel')
 						.id('menu-panel')
 						.class('menu-panel')
-						.attrs({'aria-label': 'Ways to play', role: 'group'})
+						.attrs({'aria-label': 'Game menu', role: 'group'})
 						.children(
 							h.div
 								.key(model.axis)
 								.class('menu-variants')
 								.attr('data-axis', model.axis)
-								.children(...OFFERS[model.axis](h, model.choice, model.rider)),
+								.children(...OFFERS[model.axis](h, model.choice)),
 							h.div.class('menu-axes').children(
 								Array.map(Axis.literals, axis =>
 									h.button

@@ -1,575 +1,489 @@
-// The graphics chip, and the little of WebGL a look needs. One for the page: every look shares it, the land's numbers and the clay.
-import {Array, Function, MutableHashMap, Number, Option, Predicate, String, pipe} from 'effect'
+// Minimal WebGL2 layer: programs, VAOs, dynamic buffers, shadow and half-float FBOs, and zero-allocation 4x4 matrices.
+import {MutableHashMap, Number, Option, Predicate} from 'effect'
 
-import {Fours} from './fours.ts'
-import type {Look} from './look.ts'
+export type Mat4 = Float32Array<ArrayBuffer>
 
-import type {Camera} from '#game/camera.ts'
-import {TOP} from '#game/rider.ts'
-import type {Rider} from '#game/rider.ts'
-import {TICKS} from '#game/world.ts'
-import type {World} from '#game/world.ts'
-import type {Ground} from '#land/ground.ts'
-import {dyeOf} from '#rig/colours.ts'
-import type {List, Lists} from '#rig/far.ts'
-import type {Figures, Skin} from '#rig/figures.ts'
-import {clamp, length, mix, smooth} from '#rig/space.ts'
-
-// How many numbers every program can read, see COMMON in paint.ts.
-const FRAME = 288
-const CHANNELS = [0, 1, 2]
-// The textures every program may read, each in its own slot.
-const TEXTURES = ['paint', 'ring', 'tile']
-// The land as the chip knows it: a ring of rows, one every metre along the way, from a little behind you to as far as one can see. GROUND in paint.ts reads it.
-const ROWS = 1024
-// Rows of another land measured for one picture.
-const PACE = 40
-// Of a land's paint: the ground, its warm patches, the tall blades and the rock.
-const TONES = [...Array.range(0, 9), 12]
-const HEAVENS = Array.range(0, 12)
-// Its columns: a metre apart where one rides, further apart outside.
-const ACROSS = Array.makeBy(143, n => {
-	const out = Number.max(0, Math.abs(n - 71) - 32)
-	return Math.sign(n - 71) * (Number.min(Math.abs(n - 71), 32) + out + 0.05 * out * out)
-})
-
-// One list of numbers of a corner: input `at` takes `size` of them, every `stride` bytes from `offset`. `each` is for one a copy instead of one a corner, `isUnit` for 0 to 1, `isWhole` for whole numbers.
-export type InputOptions = {
-	readonly at: number
-	readonly each?: boolean
-	readonly isUnit?: boolean
-	readonly isWhole?: boolean
-	readonly offset?: number
-	readonly size: number
-	readonly stride?: number
-	readonly type?: number
+export type OrthoBounds = {
+	readonly bottom: number
+	readonly far: number
+	readonly left: number
+	readonly near: number
+	readonly right: number
+	readonly top: number
 }
 
-export type ProgramOptions = {
-	// It draws over what is there without hiding it, see `clear` in the stage.
-	readonly isClear?: boolean
-	// It never draws on the screen, so there is nothing to try out there.
-	readonly isHidden?: boolean
-	// What it reads: the chip finishes a program only when it first draws with one.
-	readonly layout: WebGLVertexArrayObject
+export type LookAtView = {
+	readonly aimX: number
+	readonly aimY: number
+	readonly aimZ: number
+	readonly x: number
+	readonly y: number
+	readonly z: number
+}
+
+export type TextureSamplingOptions = {
+	readonly aniso?: number
+	readonly clamp?: boolean
+	readonly linear?: boolean
+	readonly mipmap?: boolean
+}
+
+export type DataTextureOptions = TextureSamplingOptions & {
+	readonly format: number
+	readonly internalFormat: number
+	readonly type: number
+}
+
+const zeroMat = new Float32Array(16)
+const matScratch = new Float32Array(16)
+
+function cell(m: Mat4, index: number) {
+	return m[index] ?? 0
+}
+
+function mulColumn(a: Mat4, b: Mat4, offset: number) {
+	const b0 = cell(b, offset)
+	const b1 = cell(b, Number.increment(offset))
+	const b2 = cell(b, offset + 2)
+	const b3 = cell(b, offset + 3)
+	matScratch[offset] = b0 * cell(a, 0) + b1 * cell(a, 4) + b2 * cell(a, 8) + b3 * cell(a, 12)
+	matScratch[Number.increment(offset)] = b0 * cell(a, 1) + b1 * cell(a, 5) + b2 * cell(a, 9) + b3 * cell(a, 13)
+	matScratch[offset + 2] = b0 * cell(a, 2) + b1 * cell(a, 6) + b2 * cell(a, 10) + b3 * cell(a, 14)
+	matScratch[offset + 3] = b0 * cell(a, 3) + b1 * cell(a, 7) + b2 * cell(a, 11) + b3 * cell(a, 15)
+}
+
+export function mat4(): Mat4 {
+	const m = new Float32Array(16)
+	m[0] = 1
+	m[5] = 1
+	m[10] = 1
+	m[15] = 1
+	return m
+}
+
+export function mat4Perspective(out: Mat4, fovDeg: number, aspect: number, near: number, far: number): Mat4 {
+	const f = 1 / Math.tan((fovDeg * Math.PI) / 360)
+	const nf = 1 / (near - far)
+	matScratch.set(zeroMat)
+	matScratch[0] = f / aspect
+	matScratch[5] = f
+	matScratch[10] = (far + near) * nf
+	matScratch[11] = -1
+	matScratch[14] = 2 * far * near * nf
+	out.set(matScratch)
+	return out
+}
+
+export function mat4Ortho(out: Mat4, bounds: OrthoBounds): Mat4 {
+	const lr = 1 / (bounds.left - bounds.right)
+	const bt = 1 / (bounds.bottom - bounds.top)
+	const nf = 1 / (bounds.near - bounds.far)
+	matScratch.set(zeroMat)
+	matScratch[0] = -2 * lr
+	matScratch[5] = -2 * bt
+	matScratch[10] = 2 * nf
+	matScratch[12] = (bounds.left + bounds.right) * lr
+	matScratch[13] = (bounds.top + bounds.bottom) * bt
+	matScratch[14] = (bounds.far + bounds.near) * nf
+	matScratch[15] = 1
+	out.set(matScratch)
+	return out
+}
+
+export function mat4LookAt(out: Mat4, view: LookAtView, up: readonly [number, number, number]): Mat4 {
+	const zdx = view.x - view.aimX
+	const zdy = view.y - view.aimY
+	const zdz = view.z - view.aimZ
+	const zlRaw = Math.hypot(zdx, zdy, zdz)
+	const zl = zlRaw === 0 ? 1 : zlRaw
+	const zx = zdx / zl
+	const zy = zdy / zl
+	const zz = zdz / zl
+	const xdx = up[1] * zz - up[2] * zy
+	const xdy = up[2] * zx - up[0] * zz
+	const xdz = up[0] * zy - up[1] * zx
+	const xlRaw = Math.hypot(xdx, xdy, xdz)
+	const xl = xlRaw === 0 ? 1 : xlRaw
+	const xx = xdx / xl
+	const xy = xdy / xl
+	const xz = xdz / xl
+	const yx = zy * xz - zz * xy
+	const yy = zz * xx - zx * xz
+	const yz = zx * xy - zy * xx
+	matScratch[0] = xx
+	matScratch[1] = yx
+	matScratch[2] = zx
+	matScratch[3] = 0
+	matScratch[4] = xy
+	matScratch[5] = yy
+	matScratch[6] = zy
+	matScratch[7] = 0
+	matScratch[8] = xz
+	matScratch[9] = yz
+	matScratch[10] = zz
+	matScratch[11] = 0
+	matScratch[12] = -(xx * view.x + xy * view.y + xz * view.z)
+	matScratch[13] = -(yx * view.x + yy * view.y + yz * view.z)
+	matScratch[14] = -(zx * view.x + zy * view.y + zz * view.z)
+	matScratch[15] = 1
+	out.set(matScratch)
+	return out
+}
+
+export function mat4Mul(out: Mat4, a: Mat4, b: Mat4): Mat4 {
+	mulColumn(a, b, 0)
+	mulColumn(a, b, 4)
+	mulColumn(a, b, 8)
+	mulColumn(a, b, 12)
+	out.set(matScratch)
+	return out
+}
+
+export function mat4Invert(out: Mat4, a: Mat4): Mat4 {
+	const a00 = cell(a, 0)
+	const a01 = cell(a, 1)
+	const a02 = cell(a, 2)
+	const a03 = cell(a, 3)
+	const a10 = cell(a, 4)
+	const a11 = cell(a, 5)
+	const a12 = cell(a, 6)
+	const a13 = cell(a, 7)
+	const a20 = cell(a, 8)
+	const a21 = cell(a, 9)
+	const a22 = cell(a, 10)
+	const a23 = cell(a, 11)
+	const a30 = cell(a, 12)
+	const a31 = cell(a, 13)
+	const a32 = cell(a, 14)
+	const a33 = cell(a, 15)
+	const b00 = a00 * a11 - a01 * a10
+	const b01 = a00 * a12 - a02 * a10
+	const b02 = a00 * a13 - a03 * a10
+	const b03 = a01 * a12 - a02 * a11
+	const b04 = a01 * a13 - a03 * a11
+	const b05 = a02 * a13 - a03 * a12
+	const b06 = a20 * a31 - a21 * a30
+	const b07 = a20 * a32 - a22 * a30
+	const b08 = a20 * a33 - a23 * a30
+	const b09 = a21 * a32 - a22 * a31
+	const b10 = a21 * a33 - a23 * a31
+	const b11 = a22 * a33 - a23 * a32
+	const det = b00 * b11 - b01 * b10 + b02 * b09 + b03 * b08 - b04 * b07 + b05 * b06
+	if (Math.abs(det) < 1e-12) return out
+	const inv = 1 / det
+	matScratch[0] = (a11 * b11 - a12 * b10 + a13 * b09) * inv
+	matScratch[1] = (a02 * b10 - a01 * b11 - a03 * b09) * inv
+	matScratch[2] = (a31 * b05 - a32 * b04 + a33 * b03) * inv
+	matScratch[3] = (a22 * b04 - a21 * b05 - a23 * b03) * inv
+	matScratch[4] = (a12 * b08 - a10 * b11 - a13 * b07) * inv
+	matScratch[5] = (a00 * b11 - a02 * b08 + a03 * b07) * inv
+	matScratch[6] = (a32 * b02 - a30 * b05 - a33 * b01) * inv
+	matScratch[7] = (a20 * b05 - a22 * b02 + a23 * b01) * inv
+	matScratch[8] = (a10 * b10 - a11 * b08 + a13 * b06) * inv
+	matScratch[9] = (a01 * b08 - a00 * b10 - a03 * b06) * inv
+	matScratch[10] = (a30 * b04 - a31 * b02 + a33 * b00) * inv
+	matScratch[11] = (a21 * b02 - a20 * b04 - a23 * b00) * inv
+	matScratch[12] = (a11 * b07 - a10 * b09 - a12 * b06) * inv
+	matScratch[13] = (a00 * b09 - a01 * b07 + a02 * b06) * inv
+	matScratch[14] = (a31 * b01 - a30 * b03 - a32 * b00) * inv
+	matScratch[15] = (a20 * b03 - a21 * b01 + a22 * b00) * inv
+	out.set(matScratch)
+	return out
+}
+
+function compileShader(gl: WebGL2RenderingContext, type: number, source: string, label: string) {
+	const shader = gl.createShader(type)
+	if (Predicate.isNull(shader)) throw new RangeError(`Failed to create shader ${label}`)
+	gl.shaderSource(shader, source)
+	gl.compileShader(shader)
+	if (gl.getShaderParameter(shader, gl.COMPILE_STATUS) !== true) {
+		const log = gl.getShaderInfoLog(shader) ?? 'compile failed'
+		gl.deleteShader(shader)
+		throw new RangeError(`Shader compile error (${label}): ${log}`)
+	}
+	return shader
 }
 
 export class Program {
-	readonly isClear: boolean
-	private readonly gl: WebGL2RenderingContext
-	private readonly program: WebGLProgram
-	private readonly isHidden: boolean
-	private readonly layout: WebGLVertexArrayObject
-	private readonly sources: readonly [corner: string, dot: string]
-	private shaders: readonly WebGLShader[] = []
-	// Where each of its numbers goes, by name.
-	private readonly places: Record<string, WebGLUniformLocation> = {}
+	readonly gl: WebGL2RenderingContext
+	readonly handle: WebGLProgram
+	private readonly uniforms = MutableHashMap.empty<string, Option.Option<WebGLUniformLocation>>()
 
-	constructor(gl: WebGL2RenderingContext, sources: readonly [corner: string, dot: string], options: ProgramOptions) {
+	constructor(gl: WebGL2RenderingContext, vertexSource: string, fragmentSource: string, label: string) {
 		this.gl = gl
-		this.program = gl.createProgram()
-		this.sources = sources
-		this.isClear = options.isClear ?? false
-		this.isHidden = options.isHidden ?? false
-		this.layout = options.layout
-	}
-
-	// The browser builds it meanwhile.
-	build() {
-		if (Array.isReadonlyArrayNonEmpty(this.shaders)) return
-		const [corner, dot] = this.sources
-		this.shaders = [this.shade(this.gl.VERTEX_SHADER, corner), this.shade(this.gl.FRAGMENT_SHADER, dot)]
-		this.gl.linkProgram(this.program)
-	}
-
-	private shade(kind: number, source: string) {
-		const shader = this.gl.createShader(kind)
-		if (Predicate.isNull(shader)) throw new TypeError('The graphics chip is gone')
-		this.gl.shaderSource(shader, `#version 300 es\n${source}`)
-		this.gl.compileShader(shader)
-		this.gl.attachShader(this.program, shader)
-		return shader
-	}
-
-	// Asking earlier would make the page wait for the chip.
-	isReady() {
-		const parallel = this.gl.getExtension('KHR_parallel_shader_compile')
-		return (
-			Predicate.isNull(parallel) || this.gl.getProgramParameter(this.program, parallel.COMPLETION_STATUS_KHR) === true
-		)
-	}
-
-	link() {
-		if (this.gl.getProgramParameter(this.program, this.gl.LINK_STATUS) !== true) {
-			throw new TypeError(
-				pipe(
-					this.shaders,
-					Array.map(shader => this.gl.getShaderInfoLog(shader) ?? ''),
-					Array.join('\n')
-				)
-			)
+		const vs = compileShader(gl, gl.VERTEX_SHADER, vertexSource, `${label}:vs`)
+		const fs = compileShader(gl, gl.FRAGMENT_SHADER, fragmentSource, `${label}:fs`)
+		const program = gl.createProgram()
+		gl.attachShader(program, vs)
+		gl.attachShader(program, fs)
+		gl.linkProgram(program)
+		gl.deleteShader(vs)
+		gl.deleteShader(fs)
+		if (gl.getProgramParameter(program, gl.LINK_STATUS) !== true) {
+			const log = gl.getProgramInfoLog(program) ?? 'link failed'
+			gl.deleteProgram(program)
+			throw new RangeError(`Shader link error (${label}): ${log}`)
 		}
-		this.gl.uniformBlockBinding(this.program, this.gl.getUniformBlockIndex(this.program, 'Frame'), 0)
-		const count: unknown = this.gl.getProgramParameter(this.program, this.gl.ACTIVE_UNIFORMS)
-		for (const n of Array.makeBy(Predicate.isNumber(count) ? count : 0, Function.identity)) {
-			const name = String.replace(this.gl.getActiveUniform(this.program, n)?.name ?? '', '[0]', '')
-			const place = this.gl.getUniformLocation(this.program, name)
-			if (Predicate.isNotNull(place)) this.places[name] = place
-		}
-		this.gl.useProgram(this.program)
-		Array.forEach(TEXTURES, (name, n) => {
-			this.gl.uniform1i(this.gl.getUniformLocation(this.program, name), n)
-		})
-	}
-
-	// One corner of the screen, soon painted over: it takes long the first time.
-	first() {
-		if (this.isHidden) return
-		this.use()
-		this.gl.bindVertexArray(this.layout)
-		this.gl.drawArraysInstanced(this.gl.TRIANGLES, 0, 3, 1)
+		this.handle = program
 	}
 
 	use() {
-		this.gl.useProgram(this.program)
+		this.gl.useProgram(this.handle)
 	}
 
-	// Give a program its numbers: one, or a list of ones, threes or fours. A name it does not read is left out.
-	one(name: string, value: number) {
-		const place = this.places[name]
-		if (Predicate.isNotUndefined(place)) this.gl.uniform1f(place, value)
+	loc(name: string) {
+		const cached = Option.getOrUndefined(MutableHashMap.get(this.uniforms, name))
+		if (Predicate.isNotUndefined(cached)) return cached
+		const found = Option.fromNullishOr(this.gl.getUniformLocation(this.handle, name))
+		MutableHashMap.set(this.uniforms, name, found)
+		return found
 	}
 
-	ones(name: string, list: Float32Array) {
-		const place = this.places[name]
-		if (Predicate.isNotUndefined(place)) this.gl.uniform1fv(place, list)
+	u1f(name: string, x: number) {
+		const loc = Option.getOrUndefined(this.loc(name))
+		if (Predicate.isNotUndefined(loc)) this.gl.uniform1f(loc, x)
 	}
 
-	threes(name: string, list: Float32Array) {
-		const place = this.places[name]
-		if (Predicate.isNotUndefined(place)) this.gl.uniform3fv(place, list)
+	u1i(name: string, x: number) {
+		const loc = Option.getOrUndefined(this.loc(name))
+		if (Predicate.isNotUndefined(loc)) this.gl.uniform1i(loc, x)
 	}
 
-	fours(name: string, list: Float32Array) {
-		const place = this.places[name]
-		if (Predicate.isNotUndefined(place)) this.gl.uniform4fv(place, list)
+	u2f(name: string, x: number, y: number) {
+		const loc = Option.getOrUndefined(this.loc(name))
+		if (Predicate.isNotUndefined(loc)) this.gl.uniform2f(loc, x, y)
+	}
+
+	u3f(name: string, x: number, y: number, z: number) {
+		const loc = Option.getOrUndefined(this.loc(name))
+		if (Predicate.isNotUndefined(loc)) this.gl.uniform3f(loc, x, y, z)
+	}
+
+	u4f(name: string, x: number, y: number, z: number, w: number) {
+		const loc = Option.getOrUndefined(this.loc(name))
+		if (Predicate.isNotUndefined(loc)) this.gl.uniform4f(loc, x, y, z, w)
+	}
+
+	u1fv(name: string, values: Float32Array) {
+		const loc = Option.getOrUndefined(this.loc(name))
+		if (Predicate.isNotUndefined(loc)) this.gl.uniform1fv(loc, values)
+	}
+
+	u3fv(name: string, values: Float32Array) {
+		const loc = Option.getOrUndefined(this.loc(name))
+		if (Predicate.isNotUndefined(loc)) this.gl.uniform3fv(loc, values)
+	}
+
+	uMat4(name: string, matrix: Float32Array) {
+		const loc = Option.getOrUndefined(this.loc(name))
+		if (Predicate.isNotUndefined(loc)) this.gl.uniformMatrix4fv(loc, false, matrix)
+	}
+
+	uTex(name: string, unit: number, texture: WebGLTexture) {
+		this.gl.activeTexture(this.gl.TEXTURE0 + unit)
+		this.gl.bindTexture(this.gl.TEXTURE_2D, texture)
+		const loc = Option.getOrUndefined(this.loc(name))
+		if (Predicate.isNotUndefined(loc)) this.gl.uniform1i(loc, unit)
+	}
+
+	dispose() {
+		this.gl.deleteProgram(this.handle)
 	}
 }
 
-export type Mesh = {
-	readonly corners: WebGLBuffer
-	readonly grain: number
-	readonly lists: Lists
-	// Its corners as they came, for who grows something on them.
-	readonly skin: Uint8Array
-	readonly triangles: WebGLBuffer
-}
-
-// A shape on its way to the chip.
-class Shipment {
-	readonly mesh: Mesh
-	private readonly gl: WebGL2RenderingContext
-	private readonly corners: Uint8Array
-	private triangles: Uint8Array
-	private bytes = 0
-	private isSent = false
-
-	constructor(gl: WebGL2RenderingContext, shape: Skin) {
-		this.gl = gl
-		this.corners = shape.corners
-		this.triangles = new Uint8Array(shape.lists.triangles.buffer)
-		this.mesh = {
-			corners: gl.createBuffer(),
-			grain: shape.grain,
-			lists: shape.lists,
-			skin: shape.corners,
-			triangles: gl.createBuffer()
-		}
-	}
-
-	// Its list `bytes` from byte `from` on, or what is left of the most this picture takes.
-	private pour(
-		target: number,
-		buffer: WebGLBuffer,
-		bytes: Uint8Array,
-		some: {readonly from: number; readonly most: number}
-	) {
-		const count = Number.min(some.most, bytes.length - some.from)
-		if (some.from < 0 || count <= 0) return 0
-		this.gl.bindBuffer(target, buffer)
-		if (some.from === 0) this.gl.bufferData(target, bytes.length, this.gl.STATIC_DRAW)
-		this.gl.bufferSubData(target, some.from, bytes, some.from, count)
-		return count
-	}
-
-	// So many more bytes. Says whether all of it is there.
-	send(most: number) {
-		if (this.isSent) return true
-		const long = this.corners.length
-		// Or the triangles would land in the layout drawn last.
-		// oxlint-disable-next-line unicorn/no-null -- WebGL closes a layout with null
-		this.gl.bindVertexArray(null)
-		const corners = this.pour(this.gl.ARRAY_BUFFER, this.mesh.corners, this.corners, {from: this.bytes, most})
-		this.bytes += corners
-		this.bytes += this.pour(this.gl.ELEMENT_ARRAY_BUFFER, this.mesh.triangles, this.triangles, {
-			from: this.bytes - long,
-			most: most - corners
-		})
-		this.isSent = this.bytes === long + this.triangles.length
-		if (this.isSent) {
-			this.triangles = new Uint8Array()
-			this.mesh.lists.sent()
-		}
-		return this.isSent
-	}
+export type RenderTarget = {
+	readonly fbo: WebGLFramebuffer
+	readonly height: number
+	readonly texture: WebGLTexture
+	readonly width: number
 }
 
 export class Stage {
+	readonly canvas: HTMLCanvasElement
 	readonly gl: WebGL2RenderingContext
-	// What every program reads in this picture.
-	private readonly frame = new Fours(FRAME / 4)
+	readonly quadVao: WebGLVertexArrayObject
+	readonly hasFloatRender: boolean
+	readonly hasHalfFloatRender: boolean
+	readonly hasAniso: Option.Option<{readonly ext: EXT_texture_filter_anisotropic; readonly max: number}>
+	readonly hasTimer: Option.Option<unknown>
+	width = 1
+	height = 1
+	dpr = 1
 
-	private readonly figures: Figures
-	private readonly shared: WebGLBuffer
-	private readonly ring: WebGLTexture
-	// Three rows of heights, and one as it goes to the chip: height, and how steep it is across and along.
-	private rows = [
-		new Float64Array(ACROSS.length),
-		new Float64Array(ACROSS.length),
-		new Float64Array(ACROSS.length)
-	] as const
-	private readonly row = new Float32Array(Number.increment(ACROSS.length) * 4)
-	private known = 0
-	// Up to here the texture still has the land from before the last change.
-	private old = 0
-	private laid: Ground['stretches'] | readonly [] = []
-	private programs: readonly Program[] = []
-	private readonly meshes = MutableHashMap.empty<string, Shipment>()
+	private readonly quadBuf: WebGLBuffer
 
-	constructor(canvas: HTMLCanvasElement, figures: Figures) {
-		const gl = canvas.getContext('webgl2', {alpha: false, antialias: true, powerPreference: 'high-performance'})
-		if (Predicate.isNull(gl)) throw new TypeError('This browser has no WebGL 2')
+	constructor(canvas: HTMLCanvasElement, options: {readonly antialias?: boolean; readonly preserve?: boolean} = {}) {
+		this.canvas = canvas
+		const gl = canvas.getContext('webgl2', {
+			alpha: false,
+			antialias: options.antialias ?? false,
+			depth: true,
+			powerPreference: 'high-performance',
+			preserveDrawingBuffer: options.preserve ?? false,
+			stencil: false
+		})
+		if (Predicate.isNull(gl)) throw new RangeError('WebGL2 unavailable')
 		this.gl = gl
-		this.figures = figures
-		this.shared = gl.createBuffer()
-		gl.bindBuffer(gl.UNIFORM_BUFFER, this.shared)
-		gl.bufferData(gl.UNIFORM_BUFFER, FRAME * 4, gl.DYNAMIC_DRAW)
-		gl.bindBufferBase(gl.UNIFORM_BUFFER, 0, this.shared)
-		this.ring = gl.createTexture()
-		gl.activeTexture(gl.TEXTURE1)
-		gl.bindTexture(gl.TEXTURE_2D, this.ring)
-		gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA32F, Number.increment(ACROSS.length), ROWS)
-		gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST)
-		gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST)
-		gl.enable(gl.DEPTH_TEST)
-		gl.depthFunc(gl.LEQUAL)
+		this.hasFloatRender = Predicate.isNotNull(gl.getExtension('EXT_color_buffer_float'))
+		this.hasHalfFloatRender = this.hasFloatRender || Predicate.isNotNull(gl.getExtension('EXT_color_buffer_half_float'))
+		gl.getExtension('OES_texture_float_linear')
+		gl.getExtension('OES_texture_half_float_linear')
+		const aniso = gl.getExtension('EXT_texture_filter_anisotropic')
+		const rawAniso: unknown = Predicate.isNull(aniso) ? 1 : gl.getParameter(aniso.MAX_TEXTURE_MAX_ANISOTROPY_EXT)
+		const maxAniso = Predicate.isNumber(rawAniso) ? rawAniso : 1
+		this.hasAniso = Predicate.isNull(aniso) ? Option.none() : Option.some({ext: aniso, max: maxAniso})
+		this.hasTimer = Option.fromNullishOr(gl.getExtension('EXT_disjoint_timer_query_webgl2'))
+
+		const vao = gl.createVertexArray()
+		const buf = gl.createBuffer()
+		this.quadVao = vao
+		this.quadBuf = buf
+		gl.bindVertexArray(vao)
+		gl.bindBuffer(gl.ARRAY_BUFFER, buf)
+		gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW)
+		gl.enableVertexAttribArray(0)
+		gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0)
+		// oxlint-disable-next-line unicorn/no-null -- WebGL unbind requires null
+		gl.bindVertexArray(null)
 	}
 
-	// A program is handed over here, and works once `ready` has gone through all of them.
-	program(corner: string, dot: string, options: ProgramOptions) {
-		const program = new Program(this.gl, [corner, dot], options)
-		this.programs = [...this.programs, program]
-		return program
+	resize(cssWidth: number, cssHeight: number, dpr: number) {
+		this.dpr = dpr
+		this.width = Number.max(1, Number.round(cssWidth * dpr, 0))
+		this.height = Number.max(1, Number.round(cssHeight * dpr, 0))
+		if (this.canvas.width !== this.width) this.canvas.width = this.width
+		if (this.canvas.height !== this.height) this.canvas.height = this.height
 	}
 
-	// The programs handed over since the last time.
-	take() {
-		const programs = this.programs
-		this.programs = []
-		return programs
+	program(vs: string, fs: string, label: string) {
+		return new Program(this.gl, vs, fs, label)
 	}
 
-	// All side by side, or while somebody rides one ahead, so the picture on the screen never waits for them. `true` hands over to the next frame.
-	*ready(programs: readonly Program[], options: {readonly isRiding: boolean}) {
-		if (!options.isRiding) for (const program of programs) program.build()
-		const steps = Array.map(programs, (program, n) => ({next: programs[Number.increment(n)], program}))
-		for (const step of steps) {
-			const program: Program = step.program
-			program.build()
-			step.next?.build()
-			while (!program.isReady()) yield true
-			program.link()
-			yield true
-			this.gl.enable(this.gl.SCISSOR_TEST)
-			this.gl.scissor(0, 0, 1, 1)
-			this.clear(program)
-			program.first()
-			this.clear({isClear: false})
-			this.gl.disable(this.gl.SCISSOR_TEST)
-			yield true
+	bindScreen() {
+		// oxlint-disable-next-line unicorn/no-null -- WebGL default framebuffer is null
+		this.gl.bindFramebuffer(this.gl.FRAMEBUFFER, null)
+		this.gl.viewport(0, 0, this.width, this.height)
+	}
+
+	bindTarget(target: RenderTarget) {
+		this.gl.bindFramebuffer(this.gl.FRAMEBUFFER, target.fbo)
+		this.gl.viewport(0, 0, target.width, target.height)
+	}
+
+	drawQuad() {
+		this.gl.bindVertexArray(this.quadVao)
+		this.gl.drawArrays(this.gl.TRIANGLES, 0, 3)
+	}
+
+	private configureTexture(options: TextureSamplingOptions) {
+		const wrapMode = options.clamp === true ? this.gl.CLAMP_TO_EDGE : this.gl.REPEAT
+		this.gl.texParameteri(this.gl.TEXTURE_2D, this.gl.TEXTURE_WRAP_S, wrapMode)
+		this.gl.texParameteri(this.gl.TEXTURE_2D, this.gl.TEXTURE_WRAP_T, wrapMode)
+		const mag = options.linear === false ? this.gl.NEAREST : this.gl.LINEAR
+		const min = options.mipmap === true ? this.gl.LINEAR_MIPMAP_LINEAR : mag
+		this.gl.texParameteri(this.gl.TEXTURE_2D, this.gl.TEXTURE_MAG_FILTER, mag)
+		this.gl.texParameteri(this.gl.TEXTURE_2D, this.gl.TEXTURE_MIN_FILTER, min)
+		if (options.mipmap === true) this.gl.generateMipmap(this.gl.TEXTURE_2D)
+		if (Predicate.isNotUndefined(options.aniso)) {
+			const aniso = options.aniso
+			Option.map(this.hasAniso, anisoExt => {
+				this.gl.texParameterf(
+					this.gl.TEXTURE_2D,
+					anisoExt.ext.TEXTURE_MAX_ANISOTROPY_EXT,
+					Number.min(aniso, anisoExt.max)
+				)
+			})
 		}
 	}
 
-	// What is drawn now covers only as much as it says, and hides nothing drawn after it.
-	clear(options: {readonly isClear: boolean}) {
-		if (options.isClear) this.gl.enable(this.gl.BLEND)
-		else this.gl.disable(this.gl.BLEND)
-		this.gl.blendFuncSeparate(this.gl.ONE, this.gl.ONE_MINUS_SRC_ALPHA, this.gl.ZERO, this.gl.ONE)
-		this.gl.depthMask(!options.isClear)
-	}
-
-	// One triangle over the whole screen.
-	sheet() {
-		return this.layout([[this.buffer(new Float32Array([-1, -1, 3, -1, -1, 3])), [{at: 0, size: 2}]]], Option.none())
-	}
-
-	buffer(numbers: AllowSharedBufferSource) {
-		const buffer = this.gl.createBuffer()
-		this.gl.bindBuffer(this.gl.ARRAY_BUFFER, buffer)
-		this.gl.bufferData(this.gl.ARRAY_BUFFER, numbers, this.gl.STATIC_DRAW)
-		return buffer
-	}
-
-	// A list that is written again and again.
-	slate(numbers: AllowSharedBufferSource) {
-		const buffer = this.gl.createBuffer()
-		this.gl.bindBuffer(this.gl.ARRAY_BUFFER, buffer)
-		this.gl.bufferData(this.gl.ARRAY_BUFFER, numbers, this.gl.DYNAMIC_DRAW)
-		return buffer
-	}
-
-	rewrite(buffer: WebGLBuffer, numbers: Float32Array, count: number) {
-		this.gl.bindBuffer(this.gl.ARRAY_BUFFER, buffer)
-		this.gl.bufferSubData(this.gl.ARRAY_BUFFER, 0, numbers, 0, count)
-	}
-
-	triangles(corners: AllowSharedBufferSource) {
-		// Triangles belong to the layout that is open, and in the middle of a ride one is.
-		// oxlint-disable-next-line unicorn/no-null -- WebGL closes a layout with null
-		this.gl.bindVertexArray(null)
-		const buffer = this.gl.createBuffer()
-		this.gl.bindBuffer(this.gl.ELEMENT_ARRAY_BUFFER, buffer)
-		this.gl.bufferData(this.gl.ELEMENT_ARRAY_BUFFER, corners, this.gl.STATIC_DRAW)
-		return buffer
-	}
-
-	// How a program reads its corners: which buffers, and in which triangles.
-	layout(
-		lists: readonly (readonly [buffer: WebGLBuffer, inputs: readonly InputOptions[]])[],
-		triangles: Option.Option<WebGLBuffer>
+	private uploadTexture2D(
+		width: number,
+		height: number,
+		pixels: Option.Option<ArrayBufferView>,
+		options: DataTextureOptions
 	) {
-		const layout = this.gl.createVertexArray()
-		this.gl.bindVertexArray(layout)
-		for (const list of lists) {
-			this.gl.bindBuffer(this.gl.ARRAY_BUFFER, list[0])
-			for (const input of list[1]) this.read(input)
-		}
-		Option.map(triangles, buffer => {
-			this.gl.bindBuffer(this.gl.ELEMENT_ARRAY_BUFFER, buffer)
-		})
-		// oxlint-disable-next-line unicorn/no-null -- WebGL closes a layout with null, or the next buffer would land in it
-		this.gl.bindVertexArray(null)
-		return layout
-	}
-
-	private point(input: InputOptions, copy: number) {
-		const type = input.type ?? this.gl.FLOAT
-		const stride = input.stride ?? 0
-		const offset = (input.offset ?? 0) + copy * stride
-		if (input.isWhole === true) this.gl.vertexAttribIPointer(input.at, input.size, type, stride, offset)
-		else this.gl.vertexAttribPointer(input.at, input.size, type, input.isUnit ?? false, stride, offset)
-	}
-
-	// The open layout reads its copies from this one on. WebGL cannot begin at a later one by itself.
-	skip(buffer: WebGLBuffer, inputs: readonly InputOptions[], copy: number) {
-		this.gl.bindBuffer(this.gl.ARRAY_BUFFER, buffer)
-		for (const input of inputs) this.point(input, copy)
-	}
-
-	private read(input: InputOptions) {
-		this.gl.enableVertexAttribArray(input.at)
-		this.point(input, 0)
-		if (input.each === true) this.gl.vertexAttribDivisor(input.at, 1)
-	}
-
-	// A figure's shape on the chip, once it is there. With `most` it goes there by so many bytes each time one asks, so that no picture waits for it.
-	// Whether a figure is on this phone.
-	has(figure: string, name: string) {
-		return Option.isSome(this.figures.shape(figure, name))
-	}
-
-	mesh(figure: string, name: string, most = Infinity) {
-		const key = `${figure} ${name}`
-		return pipe(
-			this.meshes,
-			MutableHashMap.get(key),
-			Option.orElse(() =>
-				Option.map(this.figures.shape(figure, name), shape => {
-					const shipment = new Shipment(this.gl, shape)
-					MutableHashMap.set(this.meshes, key, shipment)
-					return shipment
-				})
-			),
-			Option.filter(shipment => shipment.send(most)),
-			Option.map(shipment => shipment.mesh)
-		)
-	}
-
-	// Copies of a figure whose layout is open, with one of its lists of triangles. `isSmooth` leaves out the loose strokes between its skin and the marks painted on it.
-	trace(mesh: Mesh, list: List, look: Pick<Look, 'isSmooth'>, copies = 1) {
-		this.gl.drawElementsInstanced(
-			this.gl.TRIANGLES,
-			look.isSmooth ? list.outside : list.count,
-			this.gl.UNSIGNED_SHORT,
-			list.at * 2,
-			copies
-		)
-		if (!look.isSmooth || mesh.lists.marks === 0) return
-		this.gl.drawElementsInstanced(
-			this.gl.TRIANGLES,
-			mesh.lists.marks,
-			this.gl.UNSIGNED_SHORT,
-			(list.at + list.count - mesh.lists.marks) * 2,
-			copies
-		)
-	}
-
-	private measure(land: Ground, s: number) {
-		const [oldest, before, here] = this.rows
-		Array.forEach(ACROSS, (x, n) => {
-			oldest[n] = land.height(x, s)
-		})
-		this.rows = [before, here, oldest]
-	}
-
-	// The heights that came into sight since the last picture. Another land ahead is measured anew, a little in each picture: until then one sees the old one there. What is near comes at once.
-	private learn(land: Ground, s: number) {
-		const from = Math.floor(s) - 90
-		const to = Math.floor(s) + 640
-		const kept =
-			this.laid === land.stretches ? this.known : Number.min(this.known, Math.floor(land.since(this.laid)) - 2)
-		this.laid = land.stretches
-		if (!Number.between(kept, {maximum: to + 200, minimum: from})) {
-			this.old = -Infinity
-			this.begin(land, Number.decrement(from))
-		} else if (kept < this.known) {
-			this.old = Number.max(this.old, this.known)
-			this.begin(land, kept)
-		}
-		const until = this.known < this.old ? clamp(this.known + PACE, Math.floor(s) + 200, to) : to
-		if (this.known >= until) return
-		this.gl.activeTexture(this.gl.TEXTURE1)
-		this.gl.bindTexture(this.gl.TEXTURE_2D, this.ring)
-		while (this.known < until) {
-			this.known += 1
-			this.measure(land, Number.increment(this.known))
-			this.send(land, this.known)
-		}
-	}
-
-	private begin(land: Ground, known: number) {
-		this.known = known
-		this.measure(land, known)
-		this.measure(land, Number.increment(known))
-	}
-
-	private send(land: Ground, s: number) {
-		const [before, here, after] = this.rows
-		const steep = land.here(s).steep
-		const last = Number.decrement(ACROSS.length)
-		Array.forEach(ACROSS, (_, n) => {
-			const left = Number.max(0, Number.decrement(n))
-			const right = Number.min(last, Number.increment(n))
-			this.row[n * 4] = here[n] ?? 0
-			this.row[Number.increment(n * 4)] =
-				((here[right] ?? 0) - (here[left] ?? 0)) / ((ACROSS[right] ?? 0) - (ACROSS[left] ?? 0))
-			this.row[n * 4 + 2] = ((after[n] ?? 0) - (before[n] ?? 0)) / 2
-			const slope = length(this.row[Number.increment(n * 4)] ?? 0, this.row[n * 4 + 2] ?? 0)
-			this.row[n * 4 + 3] = land.hasWalls(s) ? smooth(steep[0], steep[1], slope) : 0
-		})
-		// The last column is for what is the same all across.
-		this.row.set([land.seam(s), land.glow(s), land.water(s), land.base(s)], ACROSS.length * 4)
-		this.gl.texSubImage2D(
+		const tex = this.gl.createTexture()
+		this.gl.bindTexture(this.gl.TEXTURE_2D, tex)
+		this.gl.pixelStorei(this.gl.UNPACK_ALIGNMENT, 1)
+		const raw = Option.getOrUndefined(pixels)
+		this.gl.texImage2D(
 			this.gl.TEXTURE_2D,
 			0,
+			options.internalFormat,
+			width,
+			height,
 			0,
-			((s % ROWS) + ROWS) % ROWS,
-			Number.increment(ACROSS.length),
-			1,
-			this.gl.RGBA,
-			this.gl.FLOAT,
-			this.row
+			options.format,
+			options.type,
+			// oxlint-disable-next-line unicorn/no-null -- WebGL texImage2D accepts null for uninitialized storage
+			Predicate.isUndefined(raw) ? null : raw
 		)
+		this.configureTexture(options)
+		return tex
 	}
 
-	// The colours of the land behind and the one ahead, and how much of the sky is the next one's by now.
-	private colour(world: World, origin: number) {
-		const view = world.land.view(world.mine.rider.s)
-		const turned = world.land.turned(world.mine.rider.s)
-		this.frame.list[52] = view.border - origin
-		this.frame.list[53] = turned
-		// The way without end has no edge at its sides.
-		this.frame.list[54] = world.land.hasWalls(world.mine.rider.s) ? 1 : 0
-		for (const n of CHANNELS) {
-			this.frame.list[56 + n] = mix(view.behind.sky[39 + n] ?? 0, view.ahead.sky[39 + n] ?? 0, turned)
-			this.frame.list[91 + n * 4] = view.behind.grass[n] ?? 0
-			this.frame.list[135 + n * 4] = view.ahead.grass[n] ?? 0
-			Array.forEach(TONES, (tone, slot) => {
-				this.frame.list[88 + slot * 4 + n] = view.behind.paint[tone * 3 + n] ?? 0
-				this.frame.list[132 + slot * 4 + n] = view.ahead.paint[tone * 3 + n] ?? 0
-			})
-			for (const tone of HEAVENS) {
-				this.frame.list[176 + tone * 4 + n] = view.behind.sky[tone * 3 + n] ?? 0
-				this.frame.list[228 + tone * 4 + n] = view.ahead.sky[tone * 3 + n] ?? 0
-			}
-		}
+	createDataTexture(width: number, height: number, pixels: ArrayBufferView, options: DataTextureOptions) {
+		return this.uploadTexture2D(width, height, Option.some(pixels), options)
 	}
 
-	// One of the next giants, for the ground under it and the glow of its heart.
-	private near(n: number, world: World, camera: Camera) {
-		const giant = world.sight[n]
-		if (Predicate.isUndefined(giant)) {
-			this.frame.put(44 + n * 4, 0, 0, 1e5, 0)
-			this.frame.put(64 + n * 4, 0, 0, 1e5, -1)
-			return
-		}
-		const x = giant.x + giant.aside
-		const z = camera.origin - giant.s
-		this.frame.put(44 + n * 4, x, 0, -z, giant.shadow())
-		this.frame.put(64 + n * 4, x, giant.y + giant.heart + giant.rise(), z + giant.front, world.mine.rider.heat)
+	createCanvasTexture(canvas: HTMLCanvasElement, options: {readonly aniso?: number; readonly mipmap?: boolean} = {}) {
+		const tex = this.gl.createTexture()
+		this.gl.bindTexture(this.gl.TEXTURE_2D, tex)
+		this.gl.pixelStorei(this.gl.UNPACK_FLIP_Y_WEBGL, 0)
+		this.gl.texImage2D(this.gl.TEXTURE_2D, 0, this.gl.RGBA8, this.gl.RGBA, this.gl.UNSIGNED_BYTE, canvas)
+		this.configureTexture({...options, clamp: true, linear: true})
+		return tex
 	}
 
-	// The first thing of every picture: what all programs read, in the order of COMMON's Frame, the land's numbers and the picture's size.
-	share(world: World, camera: Camera) {
-		const mine: Rider = world.mine.rider
-		this.learn(world.land, mine.s)
-		this.frame.list.set(camera.clip, 0)
-		this.frame.put(16, camera.eye[0], camera.eye[1], camera.eye[2], camera.reach)
-		this.frame.put(20, Math.floor(world.time * TICKS) / TICKS, world.time, mine.heat, camera.pixels)
-		this.frame.put(24, (camera.origin + 1024) % 1024, mine.x, mine.s - camera.origin, clamp(mine.speed() / TOP, 0, 1))
-		for (const figure of world.figures) {
-			const ground = Number.max(world.land.height(figure.rider.x, figure.rider.s), world.land.water(figure.rider.s))
-			const high = figure.rider.y - ground
-			// Yours lies where you would come down if you pressed now, and larger from further away: high up you see where you go.
-			const isMine = figure === world.mine
-			const wide = 1.35 * (isMine ? Number.min(2.2, 1 + high * 0.04) : clamp(1 - high * 0.018, 0.45, 1))
-			const s = isMine ? camera.below.s : figure.rider.s
-			this.frame.put(28 + figure.place * 4, figure.rider.x, high, s - camera.origin, wide)
-			this.frame.put(72 + figure.place * 4, dyeOf(figure, 0), dyeOf(figure, 1), dyeOf(figure, 2), figure.rider.heat)
-			this.frame.list[284 + figure.place] = figure.person
-		}
-		const pace = world.mine.slow / 60
-		this.frame.put(280, mine.vx * pace, mine.vy * pace, -mine.vs * pace, 0)
-		// Two giants at most darken the ground.
-		for (const n of [0, 1]) this.near(n, world, camera)
-		this.frame.put(60, 0, 0, 1e5, 99)
-		for (const pieces of world.pieces) {
-			if (pieces.isBurst()) {
-				this.frame.put(
-					60,
-					pieces.giant.x + pieces.giant.aside,
-					pieces.giant.y + pieces.giant.heart,
-					camera.origin - pieces.giant.s + pieces.giant.front,
-					pieces.age
-				)
-			}
-		}
-		this.colour(world, camera.origin)
-		const eye = camera.origin - camera.eye[2]
-		this.frame.list[55] = world.land.water(eye)
-		this.frame.list[59] = world.land.base(eye)
-		this.gl.bindBuffer(this.gl.UNIFORM_BUFFER, this.shared)
-		this.gl.bufferSubData(this.gl.UNIFORM_BUFFER, 0, this.frame.list)
-		this.gl.viewport(0, 0, camera.width, camera.height)
+	createColorTarget(
+		width: number,
+		height: number,
+		options: {readonly halfFloatRG?: boolean; readonly linear?: boolean} = {}
+	) {
+		const useRG16F = options.halfFloatRG === true && this.hasFloatRender
+		const useRGBA16F = options.halfFloatRG === true && !useRG16F && this.hasHalfFloatRender
+		const fallbackFormat = useRGBA16F ? this.gl.RGBA16F : this.gl.RGBA8
+		const internalFormat = useRG16F ? this.gl.RG16F : fallbackFormat
+		const format = useRG16F ? this.gl.RG : this.gl.RGBA
+		const type = useRG16F || useRGBA16F ? this.gl.HALF_FLOAT : this.gl.UNSIGNED_BYTE
+		const texture = this.uploadTexture2D(width, height, Option.none(), {
+			clamp: true,
+			format,
+			internalFormat,
+			linear: options.linear ?? true,
+			type
+		})
+		const fbo = this.gl.createFramebuffer()
+		this.gl.bindFramebuffer(this.gl.FRAMEBUFFER, fbo)
+		this.gl.framebufferTexture2D(this.gl.FRAMEBUFFER, this.gl.COLOR_ATTACHMENT0, this.gl.TEXTURE_2D, texture, 0)
+		// oxlint-disable-next-line unicorn/no-null -- WebGL unbind requires null
+		this.gl.bindFramebuffer(this.gl.FRAMEBUFFER, null)
+		return {fbo, height, texture, width} satisfies RenderTarget
+	}
+
+	createShadowTarget(size: number) {
+		const texture = this.uploadTexture2D(size, size, Option.none(), {
+			clamp: true,
+			format: this.gl.DEPTH_COMPONENT,
+			internalFormat: this.gl.DEPTH_COMPONENT24,
+			linear: true,
+			type: this.gl.UNSIGNED_INT
+		})
+		this.gl.bindTexture(this.gl.TEXTURE_2D, texture)
+		this.gl.texParameteri(this.gl.TEXTURE_2D, this.gl.TEXTURE_COMPARE_MODE, this.gl.COMPARE_REF_TO_TEXTURE)
+		this.gl.texParameteri(this.gl.TEXTURE_2D, this.gl.TEXTURE_COMPARE_FUNC, this.gl.LEQUAL)
+		const fbo = this.gl.createFramebuffer()
+		this.gl.bindFramebuffer(this.gl.FRAMEBUFFER, fbo)
+		this.gl.framebufferTexture2D(this.gl.FRAMEBUFFER, this.gl.DEPTH_ATTACHMENT, this.gl.TEXTURE_2D, texture, 0)
+		this.gl.drawBuffers([this.gl.NONE])
+		this.gl.readBuffer(this.gl.NONE)
+		// oxlint-disable-next-line unicorn/no-null -- WebGL unbind requires null
+		this.gl.bindFramebuffer(this.gl.FRAMEBUFFER, null)
+		return {fbo, height: size, texture, width: size} satisfies RenderTarget
+	}
+
+	dispose() {
+		this.gl.deleteVertexArray(this.quadVao)
+		this.gl.deleteBuffer(this.quadBuf)
 	}
 }

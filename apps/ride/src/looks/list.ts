@@ -1,12 +1,6 @@
-import {deep} from './deep.ts'
-import {eclipse} from './eclipse.ts'
-import {fog} from './fog.ts'
-import type {Look} from './look.ts'
-import {painted} from './painted.ts'
-import {paper} from './paper.ts'
-import {plumage} from './plumage.ts'
-import {quilt} from './quilt.ts'
-import {trails} from './trails.ts'
+// Available looks. Adding a look is one file and one line here.
+import {VariantId} from '#room/contract.ts'
 
-// One at a time, the first is today's.
-export const LOOKS: readonly [Look, ...Look[]] = [painted, eclipse, quilt, deep, plumage, trails, fog, paper]
+export type LookVariant = {readonly id: VariantId; readonly name: string}
+
+export const LOOKS: readonly LookVariant[] = [{id: VariantId.make('ink-paint'), name: 'Ink & Paint'}]
