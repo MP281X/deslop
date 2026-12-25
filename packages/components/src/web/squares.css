@@ -63,17 +63,20 @@
 		justify-content: space-between;
 		column-gap: 8px;
 
-		/* On a folded phone the number stands under the name, set tight. */
+		/* Where boxes are narrow the number stands under the name, set tight, its line held while it waits. */
 		@container (width < 520px) {
 			flex-direction: column;
 			font: 500 0.75rem/1rem var(--font);
 			letter-spacing: -0.03em;
+
+			> span {
+				min-height: 1lh;
+			}
 		}
 	}
-	/* Each keeps to one line, held while it waits, so the squares of every box start at one height. The name gives way to the number. */
+	/* Each keeps to one line, so the squares of every box start at one height. The name gives way to the number. */
 	.ui-row-name > span {
 		overflow: hidden;
-		min-height: 1lh;
 		max-width: 100%;
 		text-overflow: ellipsis;
 		white-space: nowrap;
