@@ -25,6 +25,7 @@ type AppHealth = {
 	readonly app: AppChoice
 	// Where to look at what broke it.
 	readonly release: Option.Option<ReleaseVersion>
+	readonly runs: number
 	readonly tile: Tile
 	readonly trace: Option.Option<TraceId>
 }
@@ -160,6 +161,7 @@ function appOf(
 		return {
 			app,
 			release: worst.version,
+			runs: read.runs,
 			tile: Tile.make({
 				...shared,
 				cause: Option.some(
@@ -213,7 +215,7 @@ function appOf(
 				words: 'slower'
 			})
 	})
-	return {app, release: Option.none(), tile, trace: Option.none()} satisfies AppHealth
+	return {app, release: Option.none(), runs: read.runs, tile, trace: Option.none()} satisfies AppHealth
 }
 
 // Every app of ours over the last day: broken while a route of its keeps failing, as its alert says, odd while it runs slower than its own usual, else fine.
