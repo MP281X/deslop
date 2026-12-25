@@ -1,10 +1,10 @@
-import type {PlatformError} from 'effect'
 import {Array, Effect, FileSystem, HashSet, Option, Path, Schema, Struct, pipe} from 'effect'
 
 import {Digest} from 'effect/crypto'
 import type {SqlClient} from 'effect/sql'
 import {SqlSchema} from 'effect/sql'
 
+import {keyedLock} from '@deslop/runtime/shared/keyed-lock'
 import {answered} from '@deslop/runtime/shared/spans'
 
 import {Folder, Image, ImageType, NoteId, NotePicture, NotesError} from './contract.ts'
@@ -68,14 +68,13 @@ export function pictureRows(sql: SqlClient.SqlClient) {
 export type Drawing = typeof Drawing.Type
 export const Drawing = Schema.Literals(['row', 'wall'])
 
+export type Draw = {readonly as: Drawing; readonly make: (picture: Image) => Effect.Effect<Uint8Array, MediaError>}
+
 // How a picture is asked for: the read it should be from, and how to draw it small where a tile or a row asks.
-export type Asked = {
-	readonly draw: Option.Option<{
-		readonly as: Drawing
-		readonly make: (picture: Image) => Effect.Effect<Uint8Array, MediaError>
-	}>
-	readonly revision: Option.Option<string>
-}
+export type Asked = {readonly draw: Option.Option<Draw>; readonly revision: Option.Option<string>}
+
+export type PictureKey = {readonly noteId: NoteId; readonly position: number}
+export type Hold = <A, E, R>(effect: Effect.Effect<A, E, R>) => Effect.Effect<A, E, R>
 
 // The picture as it was kept, whichever read it is from.
 export const WHOLE: Asked = {draw: Option.none(), revision: Option.none()}
@@ -111,37 +110,54 @@ export const pictureFiles = Effect.fnUntraced(function* (sql: SqlClient.SqlClien
 		Result: Schema.Struct({noteId: NoteId}),
 		execute: folder => sql`SELECT noteId FROM note_pictures WHERE folder = ${folder} LIMIT 1`
 	})
-	// The small copy a tile or a row draws, made once beside its picture and gone with it.
-	const small = Effect.fnUntraced(function* (
-		file: string,
-		make: Effect.Effect<Uint8Array, MediaError | PlatformError.PlatformError>
-	) {
-		const drawn = yield* Effect.option(fs.readFile(file))
-		if (Option.isSome(drawn)) return drawn.value
-		const bytes = yield* make
-		yield* fs.writeFile(`${file}-part`, bytes, {mode: 0o600})
-		yield* fs.rename(`${file}-part`, file)
-		return bytes
+	const rows = pictureRows(sql)
+	const drawing = yield* keyedLock<string>()
+	function fileOf(stored: Stored, key: PictureKey) {
+		return path.join(directory, stored.folder, `${key.position}`)
+	}
+	// The picture as it was kept, or its small copy where one is asked for and drawn already.
+	const find = Effect.fnUntraced(function* (key: PictureKey, asked: Asked) {
+		const kept = yield* pipe(
+			yield* rows.picture(key),
+			Option.filter(found => Option.isNone(asked.revision) || Option.contains(asked.revision, found.folder)),
+			Effect.fromOption(() => answered(NotesError.make({message: 'This note has no such picture.'})))
+		)
+		const file = fileOf(kept, key)
+		const drawn = yield* asked.draw.pipe(
+			Effect.fromOption,
+			Effect.flatMap(draw => fs.readFile(`${file}-${draw.as}`)),
+			Effect.option
+		)
+		const image = Option.isSome(drawn)
+			? Image.make({bytes: drawn.value, type: 'image/webp'})
+			: Image.make({bytes: yield* fs.readFile(file), type: kept.type})
+		return {file, shown: {image, small: Option.isSome(drawn)}}
+	})
+	// Keeps a small copy beside its picture, to go with it, unless the note was read again or deleted while it was drawn.
+	const keep = Effect.fnUntraced(function* (key: PictureKey, file: string, as: Drawing, bytes: Uint8Array) {
+		if (!Option.exists(yield* rows.picture(key), now => fileOf(now, key) === file)) return
+		yield* fs.writeFile(`${file}-${as}-part`, bytes, {mode: 0o600})
+		yield* fs.rename(`${file}-${as}-part`, `${file}-${as}`)
+	})
+	const drawSmall = Effect.fnUntraced(function* (key: PictureKey, asked: Asked, draw: Draw, hold: Hold) {
+		const found = yield* hold(find(key, asked))
+		if (found.shown.small) return found.shown
+		return yield* draw.make(found.shown.image).pipe(
+			Effect.tap(bytes => hold(keep(key, found.file, draw.as, bytes))),
+			Effect.map(bytes => ({image: Image.make({bytes, type: 'image/webp'}), small: true})),
+			// One that cannot be drawn small is shown whole.
+			Effect.catch(error => Effect.as(Effect.logWarning('A picture could not be drawn small', error), found.shown))
+		)
 	})
 
 	return {
 		discard,
-		// A late request must never cache new bytes under the discarded read's revision.
-		read: Effect.fnUntraced(function* (row: Option.Option<Stored>, position: number, asked: Asked) {
-			const kept = yield* pipe(
-				row,
-				Option.filter(found => Option.isNone(asked.revision) || Option.contains(asked.revision, found.folder)),
-				Effect.fromOption(() => answered(NotesError.make({message: 'This note has no such picture.'})))
-			)
-			const file = path.join(directory, kept.folder, `${position}`)
-			const whole = Effect.map(fs.readFile(file), bytes => Image.make({bytes, type: kept.type}))
-			const shown = Effect.map(whole, image => ({image, small: false}))
-			if (Option.isNone(asked.draw)) return yield* shown
-			return yield* pipe(
-				small(`${file}-${asked.draw.value.as}`, Effect.flatMap(whole, asked.draw.value.make)),
-				Effect.map(bytes => ({image: Image.make({bytes, type: 'image/webp'}), small: true})),
-				// One that cannot be drawn small is shown whole.
-				Effect.catch(error => Effect.andThen(Effect.logWarning('A picture could not be drawn small', error), shown))
+		// `hold` keeps the note's folder from being replaced or removed while it is read or written, never while a small copy is drawn, which one request does for all that ask.
+		read: Effect.fnUntraced(function* (key: PictureKey, asked: Asked, hold: Hold) {
+			if (Option.isNone(asked.draw)) return (yield* hold(find(key, asked))).shown
+			return yield* drawing(
+				`${key.noteId}/${key.position}-${asked.draw.value.as}`,
+				drawSmall(key, asked, asked.draw.value, hold)
 			)
 		}),
 		// The pictures of a read not saved yet. Their folder goes with the scope unless a note's committed row names it by then.

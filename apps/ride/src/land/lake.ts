@@ -1,5 +1,5 @@
 // A long lake between the hills. Dive under and it throws you out again; small islands on one side are ramps, white springs on the other throw you higher.
-import {Array, Function, Number, Option, Result, pipe} from 'effect'
+import {Array, Function, Option, Result, pipe} from 'effect'
 
 import {BARE, TURN} from './land.ts'
 import type {Land} from './land.ts'
@@ -22,6 +22,20 @@ const SPRINGS = [
 ] as const
 // Nothing stands so near the far shore.
 const SHORE = 130
+
+type Isle = {readonly u: number; readonly x: number}
+
+// How much of an island is here: a ramp on the way along, and a steep end.
+function raised(isles: readonly Isle[], x: number, u: number) {
+	const sum = {high: 0}
+	for (const isle of isles) {
+		const d = u - isle.u
+		if (d > -46 && d < 24) {
+			sum.high += (1 - smooth(5, 15, Math.abs(x - isle.x))) * smooth(-46, 0, d) * (1 - smooth(1, 24, d))
+		}
+	}
+	return sum.high
+}
 
 export const lake: Land = {
 	brief: 270,
@@ -56,16 +70,10 @@ export const lake: Land = {
 				const away = Math.abs(x)
 				const shore = 46 + 9 * Math.sin(u * 0.021 + (x > 0 ? 1 : 3) + phase) + 5 * Math.sin(u * 0.05 + (x > 0 ? 2 : 0))
 				const bank = smooth(shore - 26, shore + 34, away) * (38 + 9 * Math.sin(s * TURN * 3 + (x > 0 ? 1 : 4)))
-				// A ramp on the way along, and a steep end.
-				const isle = Array.reduce(isles, 0, (high, island) => {
-					const d = u - island.u
-					if (!Number.between(d, {maximum: 24, minimum: -46})) return high
-					return high + (1 - smooth(5, 15, Math.abs(x - island.x))) * smooth(-46, 0, d) * (1 - smooth(1, 24, d))
-				})
 				// From one shore down to the bed, and up the other.
 				const end = long - 90
 				const rise = mix(DEEP, 13, smooth(end, end + 70, u)) - 10 * smooth(end + 70, long + 2, u)
-				return (u > end ? rise : mix(16, DEEP, smooth(0, 58, u))) + bank + isle * (7.5 - DEEP)
+				return (u > end ? rise : mix(16, DEEP, smooth(0, 58, u))) + bank + raised(isles, x, u) * (7.5 - DEEP)
 			},
 			springs
 		}

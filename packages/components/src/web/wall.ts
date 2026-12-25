@@ -23,12 +23,12 @@ import {Component, Mount} from 'effect/ui'
 import type {View} from 'effect/ui'
 import type {Html} from 'effect/ui/html'
 
-import {AnswerLead} from './answer.ts'
+import {AnswerCard} from './answer.ts'
 import {TagLink, TagRail} from './article.ts'
 import {accountNotice, failureToast, webComponents} from './components.ts'
 import {Button, LinkButton} from './controls.ts'
 import {BlockLabel, Facts} from './detail.ts'
-import {Empty, Question} from './feedback.ts'
+import {Question} from './feedback.ts'
 import {Icon} from './icon.ts'
 import {ROW_OPEN, RowLink} from './menu.ts'
 import type {WebHost} from './page.ts'
@@ -49,6 +49,8 @@ import type {Health, Timeline, WallScreenOptions} from '#src/shared/wall.ts'
 
 // How high an hour's usual stands over one with nothing in it.
 const USUAL = 0.25
+// How many marks fit comfortably on one collapsed chat line without crowding a phone.
+export const LINE_MARKS = 6
 
 const icons: Record.ReadonlyRecord<string, string> = appMarks
 
@@ -98,7 +100,7 @@ function momentOf(at: DateTime.Utc, now: DateTime.Utc) {
 	return isSameDay(at, now) ? inZone(at, 'minute') : dayOf(at, now)
 }
 
-function standing(tile: Tile) {
+export function standing(tile: Tile) {
 	return `${tile.figure} ${tile.words}`
 }
 
@@ -399,22 +401,6 @@ function openedTile<M>(
 	)
 }
 
-// How many are wrong, or that none is.
-function verdict(tiles: readonly Tile[], options: {readonly count: number; readonly noun: string}) {
-	const found = Array.groupBy(tiles, Struct.get('health'))
-	const wrong = pipe(
-		[
-			{health: 'broken', tiles: found.broken},
-			{health: 'odd', tiles: found.odd}
-		],
-		Array.flatMap(some => (Predicate.isUndefined(some.tiles) ? [] : [`${some.tiles.length} ${some.health}`])),
-		Array.join(', ')
-	)
-	if (!String.isEmpty(wrong)) return wrong
-	if (Array.every(tiles, Struct.get('dimmed'))) return noneOf(options.noun)
-	return options.count > 1 ? `All ${options.count} ${options.noun} fine` : 'All fine'
-}
-
 // The rows of a list where nothing is pressed.
 function plainRows<M>(h: Html.H<M>, tiles: readonly Tile[]) {
 	return h.ul.class('ui-rows').children(
@@ -428,7 +414,47 @@ function plainRows<M>(h: Html.H<M>, tiles: readonly Tile[]) {
 	)
 }
 
-// The same list as a card in a chat, under the one thing to know; one tile alone is opened.
+function lineMarks<M>(h: Html.H<M>, tiles: readonly Tile[]) {
+	return pipe(
+		tiles,
+		Array.take(LINE_MARKS),
+		Array.map(tile => TileIcon(h, Tile.face(tile)))
+	)
+}
+
+// What a card opens on for one tile: why it stands so, then what it holds or its numbers. Nothing when it has neither.
+export function TileCardBody<M>(
+	h: Html.H<M>,
+	tile: Tile,
+	options: {readonly app: string; readonly held: readonly Tile[]}
+) {
+	const content = [
+		...Option.toArray(Option.map(tile.cause, cause => h.p.children(cause))),
+		...(Array.isReadonlyArrayNonEmpty(options.held)
+			? [plainRows(h, options.held)]
+			: openedParts(h, tile, Option.none()))
+	]
+	if (!Array.some(content, Predicate.isTruthy)) return undefined
+	return h.section
+		.class('ui-opened')
+		.style(ink(tileColor(tile, options.app)))
+		.children(...content)
+}
+
+// One tile alone: its name in colour with what is wrong, else that it is fine and how it stands.
+function aloneCard<M>(h: Html.H<M>, tile: Tile, options: {readonly app: string; readonly held: readonly Tile[]}) {
+	const fine = tile.health === 'fine'
+	const state = tile.dimmed ? endOf(tile) : stateOf(tile)
+	return AnswerCard(h, {
+		body: TileCardBody(h, tile, options),
+		detail: fine ? state : standing(tile),
+		headline: fine && !tile.dimmed ? `${tile.name} fine` : tile.name,
+		marks: lineMarks(h, [tile]),
+		tone: TONES[tile.health]
+	})
+}
+
+// The same list as a card in a chat: "All 8 fine", or in colour who is not. One tile alone opens on its own numbers.
 export function WallCard<M>(
 	h: Html.H<M>,
 	options: {
@@ -436,40 +462,37 @@ export function WallCard<M>(
 		// How many of its rows are what it counts, such as apps.
 		readonly count: number
 		readonly noun: string
-		// What the verdict holds for, such as today.
-		readonly span?: string | undefined
 		readonly tiles: readonly Tile[]
 	}
-): View.Children<M, never> {
+) {
 	const wall = Wall.make({tiles: options.tiles})
-	const [first, ...others] = options.tiles.length === 1 ? options.tiles : rowsOf(wall)
-	if (Predicate.isUndefined(first)) return [Empty(h, {title: noneOf(options.noun)})]
-	if (Array.isReadonlyArrayNonEmpty(others)) {
-		const tiles = [first, ...others]
-		return [
-			AnswerLead(h, {
-				named: true,
-				note: {text: options.span ?? '', tone: Option.none()},
-				value: {text: verdict(tiles, options), tone: Option.none()}
-			}),
-			plainRows(h, tiles)
-		]
+	const tiles = options.tiles.length === 1 ? options.tiles : rowsOf(wall)
+	const [first, ...others] = tiles
+	if (Predicate.isUndefined(first)) {
+		return AnswerCard(h, {headline: noneOf(options.noun), marks: [Mark(h, appIcon(options.app))]})
 	}
-	const held = Wall.held(wall, first.id)
-	return [
-		h.section
-			.class('ui-opened')
-			.style(ink(tileColor(first, options.app)))
-			.children(
-				h.header.children(
-					TileIcon(h, Tile.face(first)),
-					h.h2.children(first.name),
-					h.span.attr('data-tone', TONES[first.health]).children(stateOf(first))
-				),
-				...Option.toArray(Option.map(first.cause, cause => h.p.children(cause))),
-				...(Array.isReadonlyArrayNonEmpty(held) ? [plainRows(h, held)] : openedParts(h, first, Option.none()))
-			)
-	]
+	if (Array.isReadonlyArrayEmpty(others)) {
+		return aloneCard(h, first, {app: options.app, held: Wall.held(wall, first.id)})
+	}
+	const body = plainRows(h, tiles)
+	const [lead, ...more] = Array.filter(tiles, tile => tile.health !== 'fine')
+	if (Predicate.isNotUndefined(lead)) {
+		return AnswerCard(h, {
+			body,
+			detail: standing(lead),
+			headline: Array.isReadonlyArrayEmpty(more) ? lead.name : `${lead.name} +${more.length}`,
+			marks: lineMarks(h, [lead, ...more]),
+			tone: TONES[lead.health]
+		})
+	}
+	if (Array.every(tiles, Struct.get('dimmed'))) {
+		return AnswerCard(h, {body, headline: noneOf(options.noun), marks: [Mark(h, appIcon(options.app))]})
+	}
+	return AnswerCard(h, {
+		body,
+		headline: options.count > 1 ? `All ${options.count} fine` : 'All fine',
+		marks: lineMarks(h, tiles)
+	})
 }
 
 // The list before its first answer: the lines of as many rows as it will likely hold.

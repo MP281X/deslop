@@ -1,8 +1,26 @@
 import {assert, it} from '@effect/vitest'
 
-import {DateTime, Duration, Effect, Layer, Option, Queue, Schema, Stream} from 'effect'
+import {
+	Array,
+	Cause,
+	DateTime,
+	Duration,
+	Effect,
+	Exit,
+	Layer,
+	MutableList,
+	Option,
+	Predicate,
+	Queue,
+	Schema,
+	Stream,
+	String,
+	Struct,
+	Tracer,
+	pipe
+} from 'effect'
 
-import {FetchHttpClient} from 'effect/http'
+import {FetchHttpClient, HttpClient, HttpClientResponse, HttpServerResponse} from 'effect/http'
 // oxlint-disable-next-line @deslop/lint/test-boundaries -- the test sets the month's count.
 import {SqlClient} from 'effect/sql'
 import {TestClock} from 'effect/testing'
@@ -89,5 +107,60 @@ it.effect(
 				['1970-02', 2]
 			]
 		)
+	}, Effect.scoped)
+)
+
+it.effect(
+	'says which operator failed and why, and never which train',
+	Effect.fnUntraced(function* () {
+		const spans = MutableList.make<Tracer.NativeSpan>()
+		const tracer = Tracer.make({
+			span: options => {
+				const span = new Tracer.NativeSpan(options)
+				MutableList.append(spans, span)
+				return span
+			}
+		})
+		const refusing = HttpClient.make(request =>
+			Effect.succeed(
+				HttpClientResponse.fromWeb(request, HttpServerResponse.toWeb(HttpServerResponse.empty({status: 502})))
+			)
+		)
+		const train = Ride.make({
+			...Struct.pick(
+				ticket(yield* DateTime.now, RideId.make('1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d'), 'ABC123', '9611'),
+				Struct.keys(Ride.fields)
+			),
+			airline: 'Trenitalia',
+			airlineCode: 'FR',
+			mode: 'train'
+		})
+		yield* Effect.provideService(
+			Layer.build(
+				Tracking.layer.pipe(
+					Layer.provide(Layer.mock(Rides, {changed: Stream.never, list: Effect.succeed([train])})),
+					Layer.provide(Layer.mock(FlightAware, {flights: Option.none()})),
+					Layer.provide(Layer.succeed(HttpClient.HttpClient, refusing)),
+					Layer.provide(layerMemoryStore)
+				)
+			),
+			Tracer.Tracer,
+			tracer
+		)
+		yield* TestClock.adjust('1 second')
+		const said = pipe(
+			MutableList.toArray(spans),
+			Array.flatMap(span => [
+				span.name,
+				...Array.filter(Array.flatten(Array.fromIterable(span.attributes)), Predicate.isString),
+				...(Predicate.isTagged(span.status, 'Ended') && Exit.isFailure(span.status.exit)
+					? [Cause.pretty(span.status.exit.cause)]
+					: [])
+			]),
+			Array.join('\n')
+		)
+		assert.include(said, 'trenitalia')
+		assert.include(said, 'The operator’s answer could not be read: 502')
+		assert.isFalse(String.includes(said, '9611'))
 	}, Effect.scoped)
 )

@@ -51,8 +51,8 @@ it.effect(
 	Effect.fnUntraced(function* () {
 		const server = Context.get(yield* Layer.build(registered), McpServer.McpServer)
 		assert.deepStrictEqual(
-			Array.map(server.resources, each => Struct.pick(each.resource, ['name', 'uri'])),
-			[{name: 'Items', uri: 'ui://deslop/list_items'}]
+			Array.map(server.resources, each => Struct.pick(each.resource, ['_meta', 'name', 'uri'])),
+			[{_meta: {ui: {csp: {resourceDomains: []}, prefersBorder: false}}, name: 'Items', uri: 'ui://deslop/list_items'}]
 		)
 		assert.deepStrictEqual(
 			Array.map(server.tools, each => [each.tool.name, each.tool._meta]),

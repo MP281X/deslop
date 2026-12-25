@@ -164,8 +164,8 @@ const buildApp = Effect.gen(function* () {
 				copy: Array.map(manifest.config.tools, from => ({from, to: 'bin'})),
 				deps: {alwaysBundle: [/./u], onlyBundle: false},
 				entry: ['src/server.ts'],
-				// The icon a server serves at /icon, as its SVG markup, and the fonts an MCP view carries inside its sandboxed page.
-				loader: {'.css': 'empty', '.png': 'dataurl', '.svg': 'text', '.woff2': 'dataurl'},
+				// The icon a server serves at /icon, as its SVG markup.
+				loader: {'.css': 'empty', '.png': 'dataurl', '.svg': 'text'},
 				outputOptions: {entryFileNames: 'server.js'}
 			})
 	})

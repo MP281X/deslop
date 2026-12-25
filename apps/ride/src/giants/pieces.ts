@@ -26,7 +26,7 @@ export class Piece {
 	s: number
 	x: number
 	y: number
-	turned: Turned
+	readonly turned: Turned
 	age = 0
 	readonly big: number
 	// How hot it was so near the heart, 0 to 1.
@@ -130,9 +130,10 @@ export class Piece {
 		this.spin = [-this.vs * round, 0, -this.vx * round]
 	}
 
-	step(dt: number, land: Ground) {
+	// Those behind `seen` lie where they are.
+	step(dt: number, land: Ground, seen: number) {
 		this.age += dt
-		if (this.age < this.wait) return
+		if (this.age < this.wait || this.s < seen) return
 		this.vy -= this.falls * dt
 		if (this.drag > 0) {
 			const kept = Math.exp(-dt * this.drag)
@@ -148,15 +149,24 @@ export class Piece {
 			this.y = ground
 			this.roll(dt, land)
 		}
-		const [x, y, z, w] = this.turned
+		const x = this.turned[0]
+		const y = this.turned[1]
+		const z = this.turned[2]
+		const w = this.turned[3]
 		const half = dt / 2
-		const [i, j, k] = this.spin
+		const i = this.spin[0]
+		const j = this.spin[1]
+		const k = this.spin[2]
 		const qx = x + half * (i * w + j * z - k * y)
 		const qy = y + half * (j * w + k * x - i * z)
 		const qz = z + half * (k * w + i * y - j * x)
 		const qw = w - half * (i * x + j * y + k * z)
-		const long = Math.hypot(qx, qy, qz, qw)
-		this.turned = [qx / long, qy / long, qz / long, qw / long]
+		const square = qx * qx + qy * qy + qz * qz + qw * qw
+		const long = Math.sqrt(square)
+		this.turned[0] = qx / long
+		this.turned[1] = qy / long
+		this.turned[2] = qz / long
+		this.turned[3] = qw / long
 	}
 }
 
@@ -206,11 +216,11 @@ export class Pieces {
 		return this.age < 99
 	}
 
-	step(dt: number, land: Ground) {
+	step(dt: number, land: Ground, seen: number) {
 		this.age += dt
 		for (const piece of this.all) {
 			Option.map(piece, loose => {
-				loose.step(dt, land)
+				loose.step(dt, land, seen)
 			})
 		}
 	}

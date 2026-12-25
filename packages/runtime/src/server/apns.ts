@@ -132,13 +132,11 @@ export class Apns extends Context.Service<Apns>()('@deslop/runtime/server/apns',
 				const response = yield* client
 					.execute(HttpClientRequest.setHeader(request, 'authorization', `bearer ${token}`))
 					.pipe(
-						// Apple is not a caller of ours: its request carries no trace context.
-						Effect.provideService(HttpClient.TracerPropagationEnabled, false),
-						Effect.provideService(HttpClient.TracerDisabledWhen, outgoing =>
-							String.includes(outgoing.url, '/3/device/')
-						),
+						// Each `Apns.*` call times this wait, and a device's address is its token.
+						Effect.provideService(HttpClient.TracerDisabledWhen, Function.constTrue),
 						Effect.timeout('20 seconds')
 					)
+				yield* Effect.annotateCurrentSpan('status', response.status)
 				// Only a refusal has a reason, and one that stalls never costs the status.
 				const refusal = yield* response.status < 300
 					? Effect.succeedNone

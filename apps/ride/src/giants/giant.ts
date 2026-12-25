@@ -160,7 +160,7 @@ export abstract class Giant {
 		this.still += seconds
 	}
 
-	// The body at this twelfth of a second. `near` is 0 far away and 1 when you are there.
+	// The body at this twelfth of a second, as a new list: the same one is not drawn anew. It stays in a ball half as large again as the one around its clay. `near` is 0 far away and 1 when you are there.
 	protected abstract pose(tick: number, near: number, rider: Rider, now: number): readonly Frame[]
 
 	show(tick: number, rider: Rider, now: number) {
