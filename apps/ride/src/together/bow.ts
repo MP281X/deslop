@@ -30,7 +30,7 @@ export function bandsOf(game: Game, first: number): readonly Won[] {
 class Bow extends Rule {
 	// Hand in hand, from left to right by their places, as far apart as two hands reach. Nobody dives now: a held thumb only leans, and with it all of them.
 	override readonly pull = (figure: Figure, dt: number) => {
-		if (Option.isSome(figure.rider.on)) return
+		if (Option.isSome(figure.rider.on) || figure.isNew()) return
 		Option.map(this.last(), heart => {
 			// Three seconds for this heart, and more for every other.
 			const long = 3 + Number.decrement(bandsOf(this.game, heart.giant - 3).length) * 0.8

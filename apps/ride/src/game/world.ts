@@ -57,7 +57,7 @@ export class World extends Game {
 	// What the computer broke here until then, to show how it goes. Nobody else hears of it.
 	private staged: readonly number[] = []
 	// Seconds somebody rode here, however often they put the phone down.
-	private rides = 0
+	rides = 0
 
 	private isDown = false
 	// The drive that has the thumb, the glass to the left and right of where it came down, how far it slid, and how much of that another drive already had.
@@ -102,9 +102,11 @@ export class World extends Game {
 		News.match(news, {
 			Broke: broke => {
 				const burst = this.giants.read(broke.giant)
-				if (burst.part === 0) this.win(Won.make({at: broke.at, giant: burst.giant.n, place: broke.place}))
 				this.shatter({...burst, at: broke.at}, this.figure(broke.place))
+				// Also a part of a giant that is broken here only for show.
+				this.giants.take(broke.giant)
 				this.staged = Array.filter(this.staged, broken => broken !== broke.giant)
+				if (burst.part === 0) this.win(Won.make({at: broke.at, giant: burst.giant.n, place: broke.place}))
 			},
 			Changed: change => {
 				this.coming = [...this.coming, change]
@@ -126,8 +128,8 @@ export class World extends Game {
 		const isBack = rode.isLive && !isOther
 		const before = this.time
 		const seat = this.figure(welcome.place)
+		this.mend()
 		this.load(welcome.ride)
-		this.staged = []
 		// The game's clock may be another one: what was meant for a moment from now still is.
 		for (const figure of this.figures) figure.retime(this.time - before)
 		for (const giant of this.sight) giant.retime(this.time - before)
@@ -165,7 +167,7 @@ export class World extends Game {
 
 	// Goes on with the ride this page kept.
 	restore(kept: Join) {
-		this.isNew = false
+		this.isNew = kept.mark.rode === 0
 		this.load(kept.ride)
 		this.mine = this.figure(kept.place)
 		this.sit([kept.place])
@@ -218,9 +220,7 @@ export class World extends Game {
 	// Everybody's first seconds are the same: out of the sky, with room to try the thumb before a giant that is whole. Alone that is the very first one, with friends one ahead of them all.
 	private debut() {
 		this.isNew = false
-		this.giants.mend(this.staged)
-		this.won = this.told()
-		this.staged = []
+		this.mend()
 		const friends = Array.filter(this.others(this.mine), friend => this.isPerson(friend.place) && !friend.isLost())
 		const isAlone = Array.isReadonlyArrayEmpty(friends)
 		const start = this.sections[0].from > 0 ? this.mine.rider.s : START
@@ -229,6 +229,13 @@ export class World extends Game {
 			: Array.reduce(friends, -Infinity, (most, friend) => Number.max(most, friend.rider.s)) + FURTHER
 		const giant = this.giants.whole(this.giants.next(from + LEARNS))
 		this.drop(clamp(giant.s - RUN, from, isAlone ? Infinity : from + CLOSE), 0)
+	}
+
+	// As if the computer had shown nothing.
+	private mend() {
+		this.giants.mend(this.staged)
+		this.won = this.told()
+		this.staged = []
 	}
 
 	// The hearts everybody knows of.
@@ -314,15 +321,20 @@ export class World extends Game {
 		)
 	}
 
-	private report(broken: number) {
-		if (this.isNew) this.staged = Array.append(this.staged, broken)
-		else this.outbox(Deed.cases.Broke.make({giant: broken}))
+	private report(broken: number, by: Figure) {
+		if (this.isNew) {
+			this.staged = Array.append(this.staged, broken)
+			// Friends have a crown and a rainbow of their own.
+			if (!this.isAlone()) this.won = this.told()
+		} else if (by === this.mine) {
+			this.outbox(Deed.cases.Broke.make({giant: broken}))
+		}
 	}
 
 	protected override shatter(burst: Burst, by: Figure) {
 		if (!this.giants.isBroken(burst.giant, burst.part)) this.scatter(burst, by)
 		if (!super.shatter(burst, by)) return false
-		if (by === this.mine) this.report(burst.giant.n * PARTS + burst.part)
+		this.report(burst.giant.n * PARTS + burst.part, by)
 		if (Math.abs(this.mine.rider.s - burst.giant.s) >= 260) return true
 		if (burst.part > 0) {
 			this.crack(burst.giant, by)

@@ -1,6 +1,6 @@
 import {assert, describe, it} from '@effect/vitest'
 
-import {Array, Function, HashSet, Number, Option, Predicate, Struct, pipe} from 'effect'
+import {Array, Function, HashSet, MutableHashSet, Number, Option, Predicate, Struct, pipe} from 'effect'
 
 import {lead} from './still.ts'
 import {World} from './world.ts'
@@ -104,6 +104,19 @@ describe('the ride', () => {
 			for (const _ of Array.range(1, FRAMES)) world.step(1 / FRAMES)
 			assert.strictEqual(world.giants.isBroken(giant), isFresh)
 		}
+	})
+
+	it('takes back what the computer broke for show, but not what friends broke', () => {
+		const world = alone()
+		for (const _ of Array.range(1, 40 * FRAMES)) world.step(1 / FRAMES)
+		assert.isAbove(MutableHashSet.size(world.giants.broke), 0)
+		assert.lengthOf(world.save().broke, 0)
+		// A part of a giant whose heart is gone only here.
+		const [heart = 0] = Array.fromIterable(world.giants.broke)
+		world.hear(News.cases.Broke.make({at: world.time, giant: Number.increment(heart), place: 1}))
+		world.press()
+		assert.deepStrictEqual(Array.fromIterable(world.giants.broke), [Number.increment(heart)])
+		assert.lengthOf(world.won, 0)
 	})
 
 	it('loosens the heart of the tortoise with a soft landing, and the next press breaks it, but no thumb that rests', () => {
