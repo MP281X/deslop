@@ -28,7 +28,6 @@ import {TRIPS_SYMBOL, TRIPS_WORDS, boarding, dayLines, noLines} from './screen.t
 import type {LineRide, TripLine, nextRides} from './screen.ts'
 
 import {TripsRoute, dayRoute} from '#itinerary/contract.ts'
-import {CHECK_DEPARTURE} from '#journey/shared.ts'
 
 function hrefOf(ride: LineRide) {
 	return TripsRoute.print(dayRoute(ride.id))
@@ -194,20 +193,7 @@ export function tripAnswer(h: WebHost, next: ReturnType<typeof nextRides>) {
 				items: Array.map(rides, ride => ({
 					end: saidOf(ride.note),
 					key: ride.id,
-					// What its colours show, in words.
-					label: Array.join(
-						[
-							...Option.toArray(ride.date),
-							ride.label,
-							// The one note it leaves out.
-							...pipe(
-								Option.toArray(ride.note),
-								Array.map(Struct.get('text')),
-								Array.filter(text => text === CHECK_DEPARTURE)
-							)
-						],
-						', '
-					),
+					label: Array.join([...Option.toArray(ride.date), ride.label], ', '),
 					// The time there is to change, where that is short.
 					line: saidOf(Option.filter(ride.change, change => Option.isSome(change.tone))),
 					note: `${Array.join([...Option.toArray(ride.date), Array.join([...Option.toArray(ride.from.was), ride.from.time], ' → ')], ' ')} – ${ride.to.time}`,

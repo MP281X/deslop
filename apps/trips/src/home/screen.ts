@@ -182,7 +182,14 @@ function lineRide(
 		failed: leg.failed,
 		from: {name: leg.from, time: leg.departs, was: leg.departsWas},
 		id: leg.id,
-		label: Array.join([card.label, ...Option.toArray(Option.map(change, Struct.get('text')))], ', '),
+		label: Array.join(
+			[
+				card.label,
+				...Option.toArray(Option.map(change, Struct.get('text'))),
+				...Option.toArray(Option.liftPredicate(CHECK_DEPARTURE, () => leg.still))
+			],
+			', '
+		),
 		// That it will not run stands in its place.
 		left: pipe(
 			leg.failed,

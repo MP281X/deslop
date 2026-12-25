@@ -334,6 +334,8 @@ it('counts nobody on board while a report made since the departure has the train
 	const now = at('22:24')
 	assert.deepStrictEqual(factsOf([waiting], now), ['Platform 9', 'Coach 8', 'Seat 7B'])
 	assert.deepStrictEqual(timesLeft([waiting], now), ['Check departure, error'])
+	// A closed ride shows no time left, so its label says it.
+	assert.match(lines([waiting], now)[0]?.rides[0]?.label ?? '', /Check departure$/u)
 })
 
 it('keeps the place of a platform not posted yet, and drops it once on board', () => {
