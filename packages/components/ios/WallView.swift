@@ -310,8 +310,9 @@ private struct TileFace: View {
 
   private var icons: some View {
     GeometryReader { room in
-      // Four stand as a square, and a second row stands only where the first is full.
-      let wide = room.size.width < 200 ? (tile.held.count == 4 ? 2 : 3) : 6
+      // Few fill a square tile in rows of three, four of them as a square, and a second row stands only where the first is full.
+      let tight = room.size.width < 200 || (tile.held.count <= 6 && room.size.width < room.size.height * 1.4)
+      let wide = tight ? (tile.held.count == 4 ? 2 : 3) : 6
       let across = max(1, min(wide, tile.held.count))
       let rows = tile.held.count > across ? 2 : 1
       let side = min(room.size.width * 0.72 / CGFloat(across), room.size.height * 0.32, 44)
