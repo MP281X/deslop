@@ -1008,7 +1008,8 @@ private struct PagerScroll: View {
       }
     }
     .onAppear { anchor(current.id) }
-    .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { _, width in
+    // Once the cards have their new width, else the last one would stop short of its place.
+    .onScrollGeometryChange(for: CGFloat.self) { $0.contentSize.width } action: { _, width in
       if width > 0, !swiping { anchor(current.id) }
     }
     .onChange(of: current.id) { _, now in
