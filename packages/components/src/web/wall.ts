@@ -173,8 +173,8 @@ function tileRow<M>(h: Html.H<M>, tile: Tile) {
 	]
 }
 
-// The colour a tile's line or a share's bar is drawn in: its app's, light and dark.
-function ink(color: ReturnType<typeof tileColor>) {
+// The colour a line, a square or a share's bar is drawn in: its app's, light and dark.
+export function ink(color: ReturnType<typeof tileColor>) {
 	return Option.match(color, {
 		onNone: () => ({}),
 		onSome: found => ({'--tile': `light-dark(${found.light}, ${found.dark})`})
