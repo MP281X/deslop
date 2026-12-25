@@ -49,8 +49,6 @@ export function tileData(tile: Tile) {
 	}
 }
 
-export type TileData = ReturnType<typeof tileData>
-
 // A logo stands whole over the title, a picture fills the tile.
 export type ItemMarkKind = typeof ItemMarkKind.Type
 export const ItemMarkKind = Schema.Literals(['logo', 'picture'])
@@ -90,8 +88,8 @@ export type TileOptions = {
 	// Before its `value`.
 	readonly symbol?: SFSymbol | undefined
 	readonly title: string
-	// Its trouble in the place of its picture, made with `tileData`.
-	readonly trouble?: TileData | undefined
+	// Its `value` stands on red, such as how long a save is stuck.
+	readonly tone?: 'error' | undefined
 	// A few letters small on its corner.
 	readonly value?: string | undefined
 }

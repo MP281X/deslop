@@ -31,6 +31,10 @@
 		--list: 600px;
 		--graph: 264px;
 	}
+	/* What an open item holds has the rest of the page, and its lines take what the names leave. */
+	.ui-opened-held {
+		--graph: max(264px, 100% - 648px);
+	}
 }
 
 /* The open item's row stands out, and its graph takes the app's colour. */
@@ -68,9 +72,6 @@
 	padding-inline: var(--gutter);
 	container-type: inline-size;
 
-	> * {
-		max-width: 1200px;
-	}
 	> :is(.ui-chart, .ui-shares, .ui-facts, .ui-opened-acts) {
 		padding-block: 16px;
 

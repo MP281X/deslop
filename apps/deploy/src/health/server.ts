@@ -83,7 +83,11 @@ export class MachineHealth extends Context.Service<MachineHealth>()('@deslop/dep
 		const pressure = Effect.gen(function* () {
 			const now = yield* DateTime.now
 			const capacity = yield* metrics.capacity
-			return {disk: diskOutlook(capacity, now), ram: ramShortage(capacity.minutes, now)}
+			return {
+				disk: diskOutlook(capacity, now),
+				disksRead: Array.isReadonlyArrayNonEmpty(capacity.disks),
+				ram: ramShortage(capacity.minutes, now)
+			}
 		})
 		const since = yield* Ref.make<Since>(HashMap.empty())
 

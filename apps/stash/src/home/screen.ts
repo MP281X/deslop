@@ -22,8 +22,9 @@ import {RpcClientError} from 'effect/rpc'
 import {UiSchema} from 'effect/ui'
 import type {Component} from 'effect/ui'
 
-import {STATUS, agoOf} from '@deslop/components/format'
-import {HOURS, Hour, Tile, TileId} from '@deslop/components/wall'
+import {STATUS, agoOf, countOf, withUnit} from '@deslop/components/format'
+import type {TileBadgeOptions} from '@deslop/components/model'
+import {Tile, TileId} from '@deslop/components/wall'
 import {isDeniedCause} from '@deslop/runtime/client/live-stream'
 import {AuthError} from '@deslop/runtime/shared/auth'
 import {Account} from '@deslop/runtime/shared/schema'
@@ -174,30 +175,14 @@ export function settle(model: Model, action: Action, problem: Option.Option<stri
 	}
 }
 
-// How long a save has been stuck, in its largest whole unit.
-function stuckFor(minutes: number) {
-	if (minutes < 60) return {count: minutes, unit: 'minute'}
-	const hours = Math.floor(minutes / 60)
-	return hours < 48 ? {count: hours, unit: 'hour'} : {count: Math.floor(hours / 24), unit: 'day'}
-}
-
-// Why a save is red: how long it has been stuck, as a wall says trouble, its last 24 hours with the stuck ones raised.
-export function troubleOf(save: {readonly id: TileId; readonly title: string}, since: DateTime.Utc, now: DateTime.Utc) {
+// How long a save has been stuck, in its largest whole unit: short on its badge, in words where it is spoken.
+export function stuckFor(since: DateTime.Utc, now: DateTime.Utc) {
 	const minutes = Number.max(1, Math.floor(Duration.toMinutes(DateTime.distance(since, now))))
-	const stuck = stuckFor(minutes)
-	return Tile.make({
-		facts: [],
-		figure: `${stuck.count}`,
-		health: 'broken',
-		hours: Array.makeBy(HOURS, at =>
-			HOURS - at <= Math.ceil(minutes / 60)
-				? Hour.make({health: 'broken', much: 2.6})
-				: Hour.make({health: 'fine', much: 1})
-		),
-		id: save.id,
-		name: save.title,
-		words: `${stuck.unit}${stuck.count === 1 ? '' : 's'} stuck`
-	})
+	const hours = Math.floor(minutes / 60)
+	if (hours < 1) return {label: withUnit(minutes, 'min'), spoken: `${countOf(minutes, 'minute', 'minutes')} stuck`}
+	if (hours < 48) return {label: withUnit(hours, 'h'), spoken: `${countOf(hours, 'hour', 'hours')} stuck`}
+	const days = Math.floor(hours / 24)
+	return {label: withUnit(days, 'd'), spoken: `${countOf(days, 'day', 'days')} stuck`}
 }
 
 export type SaveInput = {
@@ -218,16 +203,23 @@ export type SaveInput = {
 	// Reads it again, where only its owner can ask.
 	readonly retries: Option.Option<Action>
 	readonly savedAt: DateTime.Utc
-	// What is under way with it, small on its tile.
+	// What is under way with it.
 	readonly state: Option.Option<string>
+	// How long it has been stuck, where it is.
+	readonly stuck: Option.Option<ReturnType<typeof stuckFor>>
 	readonly summary: string
 	readonly tags: readonly string[]
 	readonly title: string
-	readonly trouble: Option.Option<Tile>
 }
 
 // A save as each surface draws it: a note, or a share the phone still holds.
-export type Save = SaveInput & {readonly href: string; readonly opens: number; readonly spoken: string}
+export type Save = SaveInput & {
+	// Small on its tile: how long it has been stuck, else what is under way with it.
+	readonly badge: Option.Option<TileBadgeOptions>
+	readonly href: string
+	readonly opens: number
+	readonly spoken: string
+}
 
 // What a native viewer asks, and of which save.
 export class Asked extends Schema.Class<Asked, {readonly brand: unique symbol}>('stash/Asked')({
@@ -251,6 +243,10 @@ export function originOf(save: Save, now: DateTime.Utc) {
 function saveOf(input: SaveInput) {
 	return {
 		...input,
+		badge: Option.match(input.stuck, {
+			onNone: () => Option.map(input.state, label => ({label})),
+			onSome: stuck => Option.some({label: stuck.label, symbol: 'exclamationmark.triangle', tone: 'error'})
+		}),
 		href: Tile.address(input.id),
 		opens: pipe(
 			input.pictures,
@@ -258,10 +254,9 @@ function saveOf(input: SaveInput) {
 			Option.getOrElse(Function.constant(0))
 		),
 		spoken: pipe(
-			input.trouble,
-			Option.map(tile => Tile.spoken(tile)),
-			Option.orElse(() => Option.map(input.state, word => `${input.title}, ${word}`)),
-			Option.getOrElse(Function.constant(input.title))
+			Option.map(input.stuck, Struct.get('spoken')),
+			Option.orElse(() => input.state),
+			Option.match({onNone: () => input.title, onSome: words => `${input.title}, ${words}`})
 		)
 	} satisfies Save
 }
@@ -273,7 +268,7 @@ const isSame = Schema.toEquivalence(Saved)
 function kept(from: Saved, now: DateTime.Utc, make: () => Save) {
 	return pipe(
 		MutableHashMap.get(saves, from.id),
-		Option.filter(known => isSame(known.from, from) && (known.now === now || Option.isNone(known.save.trouble))),
+		Option.filter(known => isSame(known.from, from) && (known.now === now || Option.isNone(known.save.stuck))),
 		Option.map(Struct.get('save')),
 		Option.getOrElse(() => {
 			const save = make()
@@ -325,10 +320,10 @@ export function savesOf(model: Model, now: DateTime.Utc) {
 							retries: Option.none(),
 							savedAt: share.queuedAt,
 							state: Option.liftPredicate(Option.isSome(share.sending) ? 'Sending' : 'Not sent', () => !refused),
+							stuck: Option.liftPredicate(stuckFor(share.queuedAt, now), () => refused),
 							summary: '',
 							tags: [],
-							title,
-							trouble: Option.liftPredicate(troubleOf({id, title}, share.queuedAt, now), () => refused)
+							title
 						})
 					})
 				)
@@ -361,33 +356,17 @@ export function savesOf(model: Model, now: DateTime.Utc) {
 							Option.isSome(note.reason) ? STATUS.waiting : STATUS.reading,
 							() => note.status !== 'ready' && !failed
 						),
+						stuck: Option.liftPredicate(stuckFor(note.createdAt, now), () => failed),
 						summary: note.summary,
 						tags: note.tags,
-						title: note.title,
-						trouble: Option.liftPredicate(troubleOf({id, title: note.title}, note.createdAt, now), () => failed)
+						title: note.title
 					})
 				})
 			)
 		],
-		Filter.fromPredicate(save => Option.isSome(save.trouble))
+		Filter.fromPredicate(save => Option.isSome(save.stuck))
 	)
-	return [
-		...Array.map(stuck, (save, at) =>
-			at === 0
-				? save
-				: {
-						...save,
-						// Beside a larger one it has room for its number alone, so its unit goes with it, as `3h`.
-						trouble: Option.map(save.trouble, tile =>
-							Tile.make({
-								...Struct.pick(tile, Struct.keys(Tile.fields)),
-								figure: `${tile.figure}${String.takeLeft(tile.words, 1)}`
-							})
-						)
-					}
-		),
-		...fine
-	]
+	return [...stuck, ...fine]
 }
 
 // A save's own picture, small as a tile draws it.
