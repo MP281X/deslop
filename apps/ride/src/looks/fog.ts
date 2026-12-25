@@ -11,7 +11,7 @@ export const fog = makeLook({
 	lines: {giant: 0, rider: 0.018},
 	name: 'Sea of fog',
 	// TOP: so many metres above the land's level the cloud ends. dyed: a colour of the meadow in the hue of another land. over: a colour of the sky, or of the cloud, in this land's hue. under: how much of the way from a to b, two heights above the level, lies in the cloud.
-	// halo: the light of the next hearts on the way to w, d metres off.
+	// shine: how near the way r, d metres long, passes a heart. halo: the light of the next two on that way, k of it.
 	own: `
 const float TOP = 13.0;
 vec3 dyed(vec3 own, vec3 meadow, vec3 c) {
@@ -23,21 +23,20 @@ vec3 over(int i, vec3 meadow, vec3 c) {
 	return dyed(mix(high[i].rgb, high[i + 13].rgb, rim.y), meadow, c);
 }
 float filled(float h) {
-	return -1.6 * log(1.0 + exp((TOP - h) / 1.6));
+	float x = TOP - h;
+	return -0.5 * (x + sqrt(x * x + 5.0));
 }
 float under(float a, float b) {
 	float e = abs(a - b) < 0.1 ? 0.1 : a - b;
 	return clamp((filled(b + e) - filled(b)) / e, 0.0, 1.0);
 }
-float halo(vec3 w, float d) {
-	float g = 0.0;
-	for (int i = 0; i < 2; i++) {
-		if (hearts[i].w < 0.0) continue;
-		vec3 to = hearts[i].xyz - eye.xyz, r = w - eye.xyz;
-		float far = distance(to, r * clamp(dot(to, r) / (d * d), 0.0, 1.0));
-		g += (0.35 + 0.65 * hearts[i].w) * exp(-far * 0.11) * smoothstep(25.0, 90.0, length(to));
-	}
-	return g;
+float shine(vec4 heart, vec3 r, float d) {
+	vec3 to = heart.xyz - eye.xyz, q = to - r * clamp(dot(to, r) / (d * d), 0.0, 1.0);
+	float l = length(to), far = 1.0 + dot(q, q) * 0.005;
+	return heart.w < 0.0 ? 0.0 : (0.35 + 0.65 * heart.w) * smoothstep(25.0, 90.0, l) * (1.0 - smoothstep(480.0, 560.0, l)) / (far * far);
+}
+vec3 halo(vec3 c, vec3 r, float d, float k) {
+	return mix(c, vec3(1.0, 0.52, 0.26), min((shine(hearts[0], r, d) + shine(hearts[1], r, d)) * k, 0.8));
 }
 const vec3 TONES[4] = vec3[4](vec3(0.065, 0.225, 0.30), vec3(0.11, 0.34, 0.37), vec3(0.33, 0.52, 0.43), vec3(0.86, 0.80, 0.58));
 const vec3 GRASS[4] = vec3[4](vec3(0.14, 0.38, 0.20), vec3(0.21, 0.48, 0.19), vec3(0.37, 0.62, 0.18), vec3(0.84, 0.83, 0.27));
@@ -70,32 +69,34 @@ vec3 soil(int o, int i) {
 	float r = laid(g.p).x, k = -g.l.z * 1.7 + (r - 0.5) * 0.7;
 	vec3 dark = soil(g.o, 0), light = soil(g.o, 2), c = dark * mix(0.85, 1.0, crisp(-0.75, k));
 	c = mix(c, mix(dark * 1.7, light, smoothstep(-1.5, -0.5, k)), runs(g.p, k, g.d) * 0.6 * calm(0.7));
-	c = mix(c, soil(g.o, 1), crisp(-0.15, k));
+	c = mix(c, dark * 1.45, crisp(-0.15, k));
 	c = mix(mix(c, light, crisp(0.36, k)), soil(g.o, 3), crisp(0.92, k));
-	c = sunk(g, c * strata(g, r), vec3(0.42, 0.60, 0.52), r) + 0.16 * rush(g.p, g.d);
+	c = sunk(g, c * strata(g, r), vec3(0.42, 0.60, 0.52), r);
 	vec2 v = band(g, r);
 	c = mix(c, mix(vec3(0.95, 0.66, 0.40), vec3(1.0, 0.93, 0.72), v.x), v.y);
 	return mix(c, vec3(1.0, 0.90, 0.68), step(0.35, wave(g.w, 75.0, 16.0) + (r - 0.5) * 0.4) * 0.8);`,
 		// First the air, which makes far islands pale, then the cloud before and around them. Its steps and the soft lines in it follow the ground's height, only its waves bend them, so a slope shows also where the cloud is thick.
 		haze: `
 	if (eye.y < rim.w) return mix(c, water(1), 1.0 - exp(-d * 0.012));
-	float a = eye.y - air.w, b = w.y - level(-w.z), above = smoothstep(0.0, 9.0, a - TOP);
-	vec3 q = mix(eye.xyz, w, clamp((a - TOP) / max(a - b, 0.1), 0.0, 1.0));
-	vec2 at = vec2(q.x + tm.y * 0.7, org.x - q.z) / 128.0;
-	float far = distance(q, eye.xyz), lod = log2(max(1.0, far * far * 4.0 / (max(a - TOP, 4.0) * tm.w))), n = textureLod(paint, at, lod).b, sun = n - textureLod(paint, at + vec2(0.012, 0.035), lod).b;
-	float line = smoothstep(0.15, 0.85, abs(fract((b + (0.5 - n) * 7.0 * above) / 8.0) - 0.5) * 2.0);
-	b += (0.5 - n) * 9.0 * above;
+	if (d < 20.0) return c;
+	float a = eye.y - air.w, b = w.y - level(-w.z), above = smoothstep(0.0, 18.0, a - TOP), near = 1.0 - smoothstep(130.0, 260.0, d), start = smoothstep(20.0, 95.0, d);
+	vec3 r = w - eye.xyz, q = r * clamp((a - TOP) / max(a - b, 0.1), 0.0, 1.0), p = eye.xyz + q;
+	vec2 at = vec2(p.x + tm.y * 0.7, org.x - p.z) / 128.0;
+	float lod = log2(max(1.0, dot(q, q) * 4.0 / (max(a - TOP, 4.0) * tm.w))), n = textureLod(paint, at, lod).b, sun = n - textureLod(paint, at + vec2(0.012, 0.035), lod).b;
+	n = (0.5 - n) * above;
+	float line = smoothstep(0.15, 0.85, abs(fract((b + n * 7.0) / 8.0) - 0.5) * 2.0) * near;
+	b += n * 9.0;
 	float z = b / 2.5;
-	b = mix(b, (floor(z) + smoothstep(0.3, 0.7, fract(z))) * 2.5, 0.7 * (1.0 - smoothstep(120.0, 260.0, d)));
-	float k = 1.0 - exp(-d * under(a, b) * mix(0.006, 0.11, above) * smoothstep(20.0, 95.0, d)), away = (1.0 - exp(-max(0.0, d - 60.0) * 0.0030)) * 0.8;
+	b = mix(b, (floor(z) + smoothstep(0.3, 0.7, fract(z))) * 2.5, 0.7 * near);
+	float k = 1.0 - exp(-d * under(a, b) * mix(0.006, 0.11, above) * start), away = 0.8 - 0.8 * exp(-max(0.0, d - 60.0) * 0.0030);
+	k *= mix(0.7, 0.86, above);
 	// A heart that broke blows the cloud away round it, for a moment.
-	k *= mix(0.7, 0.86, above) - 0.65 * smoothstep(0.0, 1.0, (last.w * 46.0 - distance(w, last.xyz)) / 12.0) * (1.0 - smoothstep(1.6, 3.0, last.w));
+	if (last.w < 3.0) k *= 1.0 - 0.75 * smoothstep(0.0, 1.0, (last.w * 46.0 - distance(w, last.xyz)) / 12.0) * (1.0 - smoothstep(1.6, 3.0, last.w));
 	vec3 pale = over(4, vec3(0.99, 0.87, 0.74), vec3(0.97, 0.88, 0.72)), cool = over(3, vec3(0.56, 0.75, 0.98), vec3(0.50, 0.70, 0.68));
 	vec3 cloud = mix(mix(cool, pale, 0.6), mix(cool, vec3(1.0, 0.97, 0.88), 0.75), mix(0.4, smoothstep(-0.02, 0.05, sun), above));
-	cloud = mix(cloud, pale, smoothstep(140.0, 480.0, far));
-	cloud = mix(cloud, cool, 0.45 * line * (1.0 - smoothstep(160.0, 260.0, d)));
+	cloud = mix(mix(cloud, pale, away * (1.0 - near)), cool, 0.45 * line);
 	c = mix(mix(c, mix(cool, pale, away), away), cloud, k);
-	return mix(c, vec3(1.0, 0.52, 0.26), clamp(halo(w, d) * (0.25 + k), 0.0, 0.8));`,
+	return halo(c, r, d, (0.25 + max(k, 0.65 - 0.65 * near)) * start);`,
 		sky: `
 	float n = texture(paint, vec2(atan(r.x, -r.z) * 0.6, r.y * 1.6)).b - 0.5, h = r.y + n * 0.16, l = disc(r, normalize(vec3(0.172, 0.203, -1.0)));
 	vec3 low = vec3(0.99, 0.87, 0.74), c = over(4, low, vec3(0.99, 0.88, 0.70));
@@ -106,7 +107,7 @@ vec3 soil(int o, int i) {
 	c = mix(c, over(0, vec3(0.17, 0.34, 0.74), vec3(0.13, 0.34, 0.43)), crisp(0.66, h));
 	c = mix(mix(c, vec3(1.0, 0.90, 0.70), 0.45 * (1.0 - crisp(0.19, l + n * 0.03))), vec3(1.0, 0.96, 0.82), (1.0 - crisp(0.118, l)) * mix(0.35, 1.0, crisp(0.125, r.y + n * 0.05)));
 	c = mix(c, over(4, low, vec3(0.97, 0.88, 0.72)), 1.0 - exp(-max(TOP + air.w - eye.y, 0.0) * 0.010 / max(r.y, 0.08)));
-	return mix(c, vec3(1.0, 0.52, 0.26), clamp(halo(eye.xyz + r * 600.0, 600.0) * 0.9, 0.0, 0.8));`,
+	return halo(c, r * 600.0, 600.0, 0.9);`,
 		speck:
 			'return s.made == WIND ? vec4(vec3(0.8, 0.95, 0.9) * 0.35, 0.0) : s.made == EARTH ? vec4(vec3(0.75, 0.88, 0.8) * 0.5, 0.6) : vec4(s.c, 1.0);',
 		spot: `
