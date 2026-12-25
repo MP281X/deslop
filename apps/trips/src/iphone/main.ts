@@ -1,5 +1,6 @@
-import {Array, Effect, Layer, Option, Queue, Result, Schema, Stream, pipe} from 'effect'
+import {Array, Effect, Layer, Option, Queue, Schema, Stream, pipe} from 'effect'
 
+import {AsyncResult, Atom} from 'effect/reactivity'
 import {Router} from 'effect/ui'
 import {requireNativeModule} from 'expo'
 import {Directory, File, Paths} from 'expo-file-system'
@@ -8,6 +9,7 @@ import {AppState} from 'react-native'
 import type {AppStateStatus} from 'react-native'
 
 import {registerPhone} from '@deslop/components/native/app'
+import {Shell} from '@deslop/runtime/client/shell'
 import {secureSession} from '@deslop/runtime/iphone/session'
 import {layerIPhoneShell} from '@deslop/runtime/iphone/shell'
 
@@ -81,19 +83,11 @@ const starts = Stream.callback<{value: unknown}>(queue =>
 	)
 )
 
-// The Keychain files the session in the build's first access group, which the share extension shares in a release build.
-const session = secureSession(
-	{deleteItemAsync, getItemAsync, setItemAsync},
-	AFTER_FIRST_UNLOCK_THIS_DEVICE_ONLY,
-	sessionKey,
-	{keychainService: sessionService}
-)
+// There while this iPhone was last let in by a session. One let in by the tailnet alone is refused each time it leaves it, and still needs its Live Activity and the alerts on it; a session left in the Keychain may have ended, so it does not tell the two apart.
+const signedIn = new File(Paths.document, 'signed-in')
 
-// A phone let in by the tailnet alone is refused each time it leaves it, and still needs its Live Activity and the alerts on it.
 const endActivities = Effect.gen(function* () {
-	const held = yield* Effect.result(session.read)
-	if (Result.isSuccess(held) && Option.isNone(held.success)) return
-	yield* nativeCall(() => trips.restoreActivities([]), 'iOS kept the Live Activity.')
+	if (signedIn.exists) yield* nativeCall(() => trips.restoreActivities([]), 'iOS kept the Live Activity.')
 })
 
 const layerShell = layerIPhoneShell({
@@ -110,8 +104,27 @@ const layerShell = layerIPhoneShell({
 	...Option.match(bundle, {onNone: () => ({}), onSome: app => ({liveActivities: {bundle: app, tokens: starts}})}),
 	replace: route => Option.isSome(targetOf(route)),
 	route: TripsRoute,
-	store: session
+	// The Keychain files the session in the build's first access group, which the share extension shares in a release build.
+	store: secureSession({deleteItemAsync, getItemAsync, setItemAsync}, AFTER_FIRST_UNLOCK_THIS_DEVICE_ONLY, sessionKey, {
+		keychainService: sessionService
+	})
 })
+
+const layerSignedIn = Layer.effectDiscard(
+	Effect.gen(function* () {
+		const shell = yield* Shell
+		yield* Atom.toStream(shell.account).pipe(
+			Stream.filter(AsyncResult.isSuccess),
+			Stream.runForEach(account =>
+				Effect.sync(() => {
+					if (account.value.signOut) signedIn.create({overwrite: true})
+					else if (signedIn.exists) signedIn.delete()
+				})
+			),
+			Effect.forkScoped
+		)
+	})
+)
 
 const layerActions = Layer.succeed(Handset, {
 	activation: turned('active'),
@@ -156,7 +169,11 @@ registerPhone(
 			Layer.provideMerge(
 				layerTrips,
 				// The tickets already on the iPhone are known before the board first asks.
-				layerActions.pipe(Layer.merge(Layer.effectDiscard(tickets.scan)), Layer.provideMerge(layerShell))
+				layerActions.pipe(
+					Layer.merge(Layer.effectDiscard(tickets.scan)),
+					Layer.merge(layerSignedIn),
+					Layer.provideMerge(layerShell)
+				)
 			)
 		)
 )

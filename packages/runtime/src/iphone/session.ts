@@ -1,5 +1,5 @@
 import type {Context, Record} from 'effect'
-import {Number, Effect, Equal, Layer, Option, Predicate, Schema, String} from 'effect'
+import {Number, Effect, Layer, Option, Predicate, Schema, String} from 'effect'
 
 import {FetchHttpClient, Headers, HttpClientRequest} from 'effect/http'
 import {Socket} from 'effect/socket'
@@ -152,16 +152,11 @@ export function iphoneSession(
 		hasSession,
 		layerIPhoneSocket,
 		readIPhoneAccount: Effect.fnUntraced(function* (fetch: Context.Service.Shape<typeof FetchHttpClient.Fetch>) {
-			const sent = yield* sessionHeaders
-			const account = yield* readAccount(origins.appOrigin, sent).pipe(
+			return yield* sessionHeaders.pipe(
+				Effect.flatMap(headers => readAccount(origins.appOrigin, headers)),
 				Effect.provideService(FetchHttpClient.Fetch, fetch),
 				Effect.provideService(FetchHttpClient.RequestInit, {credentials: 'omit', redirect: 'error'})
 			)
-			// Gateway takes a session that stands before the tailnet, so one it passed over has ended. It leaves the phone, unless a sign-in put another in its place meanwhile.
-			if (!account.signOut && Headers.has(sent, 'cookie') && Equal.equals(sent, yield* sessionHeaders)) {
-				yield* Effect.ignore(store.clear, {log: 'Warn', message: 'Could not clear the session'})
-			}
-			return account
 		}),
 		sessionHeaders,
 		// The key leaves this iPhone first, so it opens nothing from here on even when Gateway cannot be told.
