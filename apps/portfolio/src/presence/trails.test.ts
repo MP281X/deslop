@@ -101,23 +101,23 @@ it.effect(
 )
 
 it.effect(
-	'draws until a second after the last change, and never while nothing changes',
+	'draws for a second after a change at rest, and never while nothing changes',
 	Effect.fnUntraced(function* () {
 		const changes = yield* SubscriptionRef.make(0)
-		const last = yield* Ref.make(0)
+		const times = yield* Ref.make(Array.empty<number>())
 		yield* SubscriptionRef.changes(changes).pipe(
 			drawingTimes,
-			Stream.runForEach(at => Ref.set(last, at)),
+			Stream.runForEach(at => Ref.update(times, Array.append(at))),
 			Effect.forkScoped({startImmediately: true})
 		)
-		// The clock steps finer than the draws, as a page's does.
-		const second = Effect.repeat(TestClock.adjust('25 millis'), {times: 39})
-		yield* second
+		const rest = Effect.repeat(TestClock.adjust('10 millis'), {times: 300})
+		yield* rest
+		const first = Array.length(yield* Ref.get(times))
+		yield* rest
+		assert.strictEqual(Array.length(yield* Ref.get(times)), first)
 		yield* SubscriptionRef.set(changes, 1)
-		yield* Effect.repeat(second, {times: 4})
-		const rested = yield* Ref.get(last)
-		assert.isAtLeast(rested, 2000)
-		yield* Effect.repeat(second, {times: 4})
-		assert.strictEqual(yield* Ref.get(last), rested)
+		yield* rest
+		const drawn = Array.drop(yield* Ref.get(times), first)
+		assert.isAtLeast(Option.getOrThrow(Array.last(drawn)) - Option.getOrThrow(Array.head(drawn)), 1000)
 	})
 )

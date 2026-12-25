@@ -44,7 +44,13 @@ export const pages = layerHttp(
 					['/', '/index.html'],
 					'index.html',
 					drawPublicWeb(elements =>
-						ProfilePage(elements, {commits: [], motion: Stream.empty, pointer: Stream.empty, viewport: Stream.empty})
+						ProfilePage(elements, {
+							commits: [],
+							motion: Stream.empty,
+							pointer: Stream.empty,
+							resizes: Stream.empty,
+							viewport: () => ({height: 0, width: 0})
+						})
 					)
 				),
 				servedPage(

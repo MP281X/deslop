@@ -1,8 +1,9 @@
 import {
 	Array,
 	Cause,
-	DateTime,
+	Clock,
 	Deferred,
+	Duration,
 	Effect,
 	Filter,
 	Function,
@@ -149,7 +150,8 @@ export type PresenceHost = {
 	readonly commits: typeof Commits.Type
 	readonly motion: Stream.Stream<boolean>
 	readonly pointer: Stream.Stream<Option.Option<typeof MoveVisitor.Encoded>>
-	readonly viewport: Stream.Stream<typeof Viewport.Encoded>
+	readonly resizes: Stream.Stream<unknown>
+	readonly viewport: () => typeof Viewport.Encoded
 }
 
 export function initialPresence(): PresenceModel {
@@ -189,9 +191,10 @@ export function drawingTimes(changes: Stream.Stream<unknown>) {
 	return changes.pipe(
 		// A change while drawing goes on keeps it going for another round.
 		Stream.buffer({capacity: 1, strategy: 'sliding'}),
-		// The round ends between two draws, so the next one starts at a later time than the last draw.
-		Stream.flatMap(() => Stream.interruptWhen(Stream.tick('50 millis'), Effect.sleep('1075 millis'))),
-		Stream.mapEffect(() => Effect.map(DateTime.now, DateTime.toEpochMillis))
+		// A round counts its draws, so however late they come, the last is over a second after the first.
+		Stream.flatMap(() => Stream.take(Stream.tick('50 millis'), 22)),
+		// A trail fades by a clock nobody can set back.
+		Stream.mapEffect(() => Effect.map(Clock.monotonicTimeNanos, nanos => Duration.toMillis(Duration.nanos(nanos))))
 	)
 }
 
@@ -222,21 +225,20 @@ export function presenceSubscriptions(host: PresenceHost) {
 							Stream.map(
 								drawings(
 									host.motion,
-									Stream.switchMap(host.viewport, viewport =>
-										AtomRegistry.toStream(registry, sceneAtom).pipe(
-											Stream.merge(AtomRegistry.toStream(registry, contactAtom)),
-											drawingTimes,
-											Stream.map(at => {
-												const room = registry.get(sceneAtom)
-												return frame(
-													AsyncResult.isSuccess(room) ? Option.some(room.value) : Option.none(),
-													registry.get(contactAtom),
-													registry.get(ownColorAtom),
-													at,
-													Viewport.make(viewport)
-												)
-											})
-										)
+									AtomRegistry.toStream(registry, sceneAtom).pipe(
+										Stream.merge(AtomRegistry.toStream(registry, contactAtom)),
+										Stream.merge(host.resizes),
+										drawingTimes,
+										Stream.map(at => {
+											const room = registry.get(sceneAtom)
+											return frame(
+												AsyncResult.isSuccess(room) ? Option.some(room.value) : Option.none(),
+												registry.get(contactAtom),
+												registry.get(ownColorAtom),
+												at,
+												Viewport.make(host.viewport())
+											)
+										})
 									)
 								),
 								scene => PresenceMessage.SceneChanged({scene})
