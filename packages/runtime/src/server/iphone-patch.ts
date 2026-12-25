@@ -2,6 +2,8 @@ import {Array, Effect, Number, Option, Stream, Tuple} from 'effect'
 
 import {ChildProcess} from 'effect/process'
 
+import {AppError} from '#server/process.ts'
+
 // How many bytes name a place in the old file.
 const WORD = 8
 // How many names there are, a prime.
@@ -74,7 +76,8 @@ export function differences(old: Uint8Array, next: Uint8Array) {
 					const offset = best.from - now.at
 					return Option.some(Tuple.make({offset, start: now.at}, {at: now.at + best.length, offset}))
 				}
-				now.at += same.count === best.length ? Number.max(best.length, 1) : 1
+				// Past what matched as before, so a long run is never searched again from each of its bytes.
+				now.at += Number.max(same.count, 1)
 			}
 			return Option.none()
 		})
@@ -94,12 +97,20 @@ export function differences(old: Uint8Array, next: Uint8Array) {
 	}
 }
 
-const packed = Effect.fnUntraced(function* (bytes: Uint8Array) {
-	return yield* Effect.flatMap(
-		ChildProcess.make('bzip2', ['-9c'], {forceKillAfter: '2 seconds', stderr: 'ignore', stdin: Stream.make(bytes)}),
-		child => Stream.mkUint8Array(child.stdout)
-	)
-}, Effect.scoped)
+const packed = Effect.fnUntraced(
+	function* (bytes: Uint8Array) {
+		const child = yield* ChildProcess.make('bzip2', ['-9c'], {
+			forceKillAfter: '2 seconds',
+			stderr: 'ignore',
+			stdin: Stream.make(bytes)
+		})
+		const made = yield* Effect.all({bytes: Stream.mkUint8Array(child.stdout), code: child.exitCode}, {concurrency: 2})
+		if (made.code !== 0) return yield* AppError.make({message: `bzip2 ended with ${made.code}`})
+		return made.bytes
+	},
+	Effect.scoped,
+	Effect.timeout('20 seconds')
+)
 
 // The new file as a BSDIFF40 patch of the old one, the form Expo's updater reads, packed by the host's bzip2.
 export const patchOf = Effect.fn('IPhoneUpdate.patch')(function* (old: Uint8Array, next: Uint8Array) {

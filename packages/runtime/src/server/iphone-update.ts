@@ -3,13 +3,16 @@ import {
 	Cache,
 	DateTime,
 	Effect,
+	Exit,
 	FileSystem,
+	Function,
 	Option,
 	Order,
 	Path,
 	Predicate,
 	Record,
 	Schema,
+	Semaphore,
 	String,
 	Struct,
 	pipe
@@ -52,7 +55,9 @@ export const keepServed = Effect.fnUntraced(function* (folder: string, id: strin
 	const fs = yield* FileSystem.FileSystem
 	const path = yield* Path.Path
 	yield* fs.makeDirectory(folder, {mode: 0o700, recursive: true})
-	if (!(yield* fs.exists(path.join(folder, id)))) yield* fs.copyFile(file, path.join(folder, id))
+	// Named once it is whole, and the newest of them each time.
+	yield* fs.copyFile(file, path.join(folder, 'next'))
+	yield* fs.rename(path.join(folder, 'next'), path.join(folder, id))
 	const served = yield* Effect.forEach(
 		yield* fs.readDirectory(folder),
 		name => Effect.map(fs.stat(path.join(folder, name)), stat => ({at: stat.mtime, name})),
@@ -62,7 +67,7 @@ export const keepServed = Effect.fnUntraced(function* (folder: string, id: strin
 		served,
 		Array.sortWith(Struct.get('at'), Order.flip(Option.makeOrder(Order.Date))),
 		Array.drop(8),
-		Effect.forEach(old => fs.remove(path.join(folder, old.name)), {concurrency: 1, discard: true})
+		Effect.forEach(old => fs.remove(path.join(folder, old.name), {force: true}), {concurrency: 1, discard: true})
 	)
 })
 
@@ -97,21 +102,34 @@ export const iphoneUpdateRoutes = Effect.fnUntraced(function* (origin: string) {
 	const launch = path.join(folder, built.launchAsset.path)
 	const kept = path.join(directory, 'iphone-updates')
 	yield* keepServed(kept, id, launch)
-	const patches = yield* Cache.make({
-		capacity: 4,
-		lookup: (from: typeof UpdateId.Type) =>
-			Effect.all([fs.readFile(path.join(kept, from)), fs.readFile(launch)], {concurrency: 2}).pipe(
-				Effect.flatMap(versions => patchOf(...versions)),
+	// One at a time, as each holds both versions in memory.
+	const patching = yield* Semaphore.make(1)
+	const patches = yield* Cache.makeWith(
+		(from: typeof UpdateId.Type) =>
+			Effect.gen(function* () {
+				const old = yield* fs.readFile(path.join(kept, from))
+				return yield* patchOf(old, yield* fs.readFile(launch))
+			}).pipe(
 				// The phone then takes the whole file.
 				Effect.tapError(cause => Effect.logDebug('No patch for a phone', cause)),
-				Effect.option
+				Effect.option,
+				Semaphore.withPermit(patching)
 			),
-		requireServicesAt: 'lookup'
-	})
+		{
+			capacity: 8,
+			requireServicesAt: 'lookup',
+			timeToLive: Exit.match({
+				onFailure: Function.constant(0),
+				onSuccess: patch => (Option.isSome(patch) ? 'Infinity' : 0)
+			})
+		}
+	)
 	const files = Record.fromIterableBy([built.launchAsset, ...built.assets], Struct.get('hash'))
 	function described(asset: IPhoneAsset) {
 		return {...Struct.omit(asset, ['path']), url: new URL(`${IPHONE_UPDATE_PATH}/${asset.hash}`, origin).href}
 	}
+	// One address answers with a patch or the whole, so nothing on the way may keep either; the phone's updater keeps its own.
+	const fresh = {'cache-control': 'no-store', vary: 'A-IM, Expo-Current-Update-ID'}
 	const headers = {'cache-control': 'no-store', 'expo-protocol-version': '1', 'expo-sfv-version': '0'}
 	const update = HttpServerResponse.jsonUnsafe(
 		{
@@ -152,12 +170,15 @@ export const iphoneUpdateRoutes = Effect.fnUntraced(function* (origin: string) {
 					const patch = yield* Cache.get(patches, from.value['expo-current-update-id'])
 					if (Option.isSome(patch)) {
 						return HttpServerResponse.uint8Array(patch.value, {
-							headers: {'expo-base-update-id': from.value['expo-current-update-id'], im: 'bsdiff'},
+							headers: {...fresh, 'expo-base-update-id': from.value['expo-current-update-id'], im: 'bsdiff'},
 							status: 226
 						})
 					}
 				}
-				return yield* HttpServerResponse.file(path.join(folder, asset.path), {contentType: asset.contentType})
+				return yield* HttpServerResponse.file(path.join(folder, asset.path), {
+					contentType: asset.contentType,
+					headers: fresh
+				})
 				// The whole of a version is a few megabytes, worth more of the server's time than a page's script.
 			}).pipe(HttpMiddleware.compression({levels: {br: 6}}))
 		)
