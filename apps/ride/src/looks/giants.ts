@@ -2,9 +2,8 @@
 import {Array, Option, pipe} from 'effect'
 
 import {Bones, Clay, bent, blankClay, clayProgram, layClay} from './clay.ts'
-import {Coat, coatProgram} from './coat.ts'
-import type {Worn} from './coat.ts'
-import type {Drawn, Thing, Many} from './look.ts'
+import {Coat} from './coat.ts'
+import type {Drawn, Thing} from './look.ts'
 import type {Skin} from './skin.ts'
 import type {Mesh, Program, Stage} from './stage.ts'
 
@@ -18,7 +17,7 @@ import type {Vector} from '#rig/space.ts'
 const BONES = 24
 const PIECES = 64
 
-// A whole giant's clay, and that of its pieces: see coatProgram.
+// A whole giant's clay, and that of its pieces: see coat.ts.
 const WHOLE = `${bent(BONES)}
 uniform vec3 pal[16];
 vec3 dye(int part) {
@@ -77,12 +76,16 @@ class Cast {
 		})
 	}
 
-	// A look's coat on one of its shapes.
-	coat(stage: Stage, name: (body: Body) => string, tufts: Many) {
-		return Option.map(stage.mesh(this.body.figure, name(this.body)), mesh => ({
-			cast: this,
-			coat: new Coat(stage, mesh, tufts)
-		}))
+	wear(coat: Coat) {
+		Option.map(this.whole, clay => {
+			coat.draw(clay.mesh)
+		})
+	}
+
+	wearPieces(coat: Coat) {
+		Option.map(this.pieces, pieces => {
+			coat.draw(pieces.mesh)
+		})
 	}
 }
 
@@ -151,22 +154,6 @@ export class Giants implements Thing {
 		}
 	}
 
-	// A look's coat, as one more program.
-	private coat(skin: Skin, tufts: Many, on: Worn & {readonly shape: (body: Body) => string}) {
-		const program = coatProgram(skin, tufts, on)
-		const coats = pipe(
-			this.casts,
-			Array.map(cast => cast.coat(skin.stage, on.shape, tufts)),
-			Array.getSomes
-		)
-		return {
-			draw: cast => {
-				for (const one of coats) if (one.cast === cast) one.coat.draw(program)
-			},
-			program
-		} satisfies Brush
-	}
-
 	dress(skin: Skin) {
 		const program = clayProgram(skin, 'GIANT', BONES)
 		const rubble = skin.program(
@@ -207,9 +194,15 @@ void main() {
 				},
 				program
 			},
-			...Array.map(tufts, one =>
-				this.coat(skin, one, {big: 'size', clay: WHOLE, hot: 'glow', kind: 'GIANT', shape: body => body.shape})
-			)
+			...Array.map(tufts, one => {
+				const coat = new Coat(skin, one, {big: 'size', clay: WHOLE, hot: 'glow', kind: 'GIANT'})
+				return {
+					draw: cast => {
+						cast.wear(coat)
+					},
+					program: coat.program
+				} satisfies Brush
+			})
 		]
 		const broken: readonly Brush[] = [
 			{
@@ -218,15 +211,15 @@ void main() {
 				},
 				program: rubble
 			},
-			...Array.map(tufts, one =>
-				this.coat(skin, one, {
-					big: 'Q[b.x * 2u].w',
-					clay: BROKEN,
-					hot: 'ember[b.x]',
-					kind: 'RUBBLE',
-					shape: body => body.pieces
-				})
-			)
+			...Array.map(tufts, one => {
+				const coat = new Coat(skin, one, {big: 'Q[b.x * 2u].w', clay: BROKEN, hot: 'ember[b.x]', kind: 'RUBBLE'})
+				return {
+					draw: cast => {
+						cast.wearPieces(coat)
+					},
+					program: coat.program
+				} satisfies Brush
+			})
 		]
 		return {
 			draw: (world, camera) => {

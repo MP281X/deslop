@@ -96,7 +96,7 @@ void main() {
 export class Clay {
 	private readonly gl: WebGL2RenderingContext
 	private readonly layout: WebGLVertexArrayObject
-	private readonly mesh: Mesh
+	readonly mesh: Mesh
 
 	constructor(stage: Stage, mesh: Mesh) {
 		this.gl = stage.gl
