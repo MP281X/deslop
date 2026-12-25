@@ -16,7 +16,7 @@ import type {Drive, Steering} from '#steering/drive.ts'
 const GROWN = 1.75
 
 // Where the neck was, and when: the scarf lies along the way it flew.
-export type Neck = {readonly s: number; readonly time: number; readonly x: number; readonly y: number}
+type Neck = {readonly s: number; readonly time: number; readonly x: number; readonly y: number}
 
 // Where a friend's phone last said they are, carried on until it says more.
 export type Heard = {age: number; is: boolean; s: number; vs: number; vx: number; vy: number; x: number; y: number}
