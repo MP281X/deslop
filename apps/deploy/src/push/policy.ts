@@ -84,18 +84,6 @@ export function diskOutlook(
 		: Option.none()
 }
 
-// Whether an app crashes over and over: its newest two runs both ended wrong. Updates in a row restart an app too, and nothing went wrong in them, nor in one crash among them.
-export function isCrashing(stops: AppStarts[number]['stops']) {
-	return (
-		stops.length > 1 &&
-		pipe(
-			stops,
-			Array.take(2),
-			Array.every(stop => stop.reason !== STOPPED_CLEAN)
-		)
-	)
-}
-
 // The newest run something went wrong in.
 function crashed(app: AppStarts[number]) {
 	return Array.findFirst(app.stops, stop => stop.reason !== STOPPED_CLEAN)
@@ -107,7 +95,13 @@ export function crashesOf(starts: AppStarts, now: DateTime.Utc) {
 		Option.toArray(
 			Option.map(crashLoop(app.at, now), loop => ({
 				app: app.app,
-				crashing: isCrashing(app.stops),
+				// Updates in a row restart an app too, and nothing went wrong in them, nor in one crash among them.
+				crashing:
+					Array.countBy(
+						app.stops,
+						stop =>
+							stop.reason !== STOPPED_CLEAN && pipe(stop.at, DateTime.distance(now), Duration.isLessThan(LOOP.window))
+					) > 1,
 				memory: Option.flatMap(crashed(app), Struct.get('memory')),
 				reason: Option.map(crashed(app), Struct.get('reason')),
 				restarts: app.at.length,
@@ -163,7 +157,7 @@ export function deployNotices(state: {
 				id,
 				level: 'time-sensitive',
 				path,
-				// Runs that ended as asked open no alert, and leave one that stands as it is.
+				// Runs that ended as asked open no alert, and they leave one that stands as it is.
 				replaces: !crash.crashing,
 				thread: 'crashes',
 				title: `${appTitle(crash.app)} keeps restarting`

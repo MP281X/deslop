@@ -50,7 +50,7 @@ const SETTLES = Duration.seconds(3)
 
 const PRESS = {press: TilePress, tile: TileId}
 
-type WallRead = typeof WallRead.Type
+export type WallRead = typeof WallRead.Type
 const WallRead = AsyncResult.Schema({
 	error: Schema.Union([
 		AuthError,

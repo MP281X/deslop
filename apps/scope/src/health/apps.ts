@@ -105,7 +105,8 @@ function appOf(
 	)
 	const usually = pipe(ran, Array.get(Math.floor(ran.length / 2)), Option.getOrElse(Function.constant(1)))
 	function hourAt(at: DateTime.Utc) {
-		return Math.floor(Duration.toHours(DateTime.distance(read.frame.cutoff, at)))
+		// What began since the day was read belongs to its last hour.
+		return Number.min(Number.decrement(HOURS), Math.floor(Duration.toHours(DateTime.distance(read.frame.cutoff, at))))
 	}
 	// The first and last hour of each incident, one still going up to now.
 	const broken = Array.map(read.incidents, incident => ({

@@ -2,7 +2,7 @@ import {Array, DateTime, Duration, Function, HashMap, Option, String, Struct, Tu
 
 import type {AppStarts, InventoryItem, ItemId} from '#inventory/contract.ts'
 import {CADDY_UNIT, STOPPED_CLEAN} from '#inventory/shared.ts'
-import {crashLoop, isCrashing} from '#push/policy.ts'
+import {crashLoop} from '#push/policy.ts'
 
 // What an app's own last words say went wrong, never the words themselves, which may hold private data.
 const PLAIN = [
@@ -47,8 +47,14 @@ function troubleOf(
 	const run = Array.findFirst(read.starts, app => Option.contains(item.app, app.app))
 	const stops = Array.flatMap(Option.toArray(run), Struct.get('stops'))
 	const last = Array.head(stops)
+	// Updates in a row restart an app too, and nothing went wrong in them, nor in one crash among them.
 	const looping =
-		isCrashing(stops) &&
+		stops.length > 1 &&
+		pipe(
+			stops,
+			Array.take(2),
+			Array.every(stop => stop.reason !== STOPPED_CLEAN)
+		) &&
 		pipe(
 			run,
 			Option.flatMap(found => crashLoop(found.at, read.now)),
