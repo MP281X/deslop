@@ -380,7 +380,17 @@ function machineTile(
 	const figure = pipe(lead, Option.flatMap(Struct.get('now')), Option.map(shareText))
 	return Tile.make({
 		brief: figure,
-		cause: Option.flatMap(lead, Struct.get('cause')),
+		// The first says why under its own figure, any other after its name.
+		cause: Option.liftPredicate(
+			pipe(
+				strange,
+				Array.flatMap((measure, at) =>
+					Array.map(Option.toArray(measure.cause), cause => (at === 0 ? cause : `${measure.label}: ${cause}`))
+				),
+				Array.join(' · ')
+			),
+			String.isNonEmpty
+		),
 		facts: [],
 		figure: Option.getOrElse(figure, Function.constant('–')),
 		health: Array.isArrayEmpty(strange) ? 'fine' : 'odd',
@@ -491,7 +501,8 @@ function workloadTile(
 			onNone: () => dayParts(day, ids, {health, release: options.release, running: row.item.running, since}),
 			onSome: past =>
 				pastParts(past, {
-					charts: loadCharts(ids, usage),
+					// What is down uses nothing, though it did a moment ago.
+					charts: loadCharts(ids, row.item.running ? usage : {cpu: Option.none(), memory: Option.none()}),
 					release: options.release,
 					since,
 					up: Option.filter(row.item.started, () => health === 'fine')

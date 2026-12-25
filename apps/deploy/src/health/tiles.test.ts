@@ -14,7 +14,7 @@ import type {HistoryRead} from '#metrics/contract.ts'
 const NOW = DateTime.makeUnsafe('2026-12-22T12:00:00Z')
 const SECOND = Duration.seconds(1)
 
-function service(name: string, fields: {readonly scheduled?: DateTime.Utc} = {}) {
+function service(name: string, fields: {readonly running?: boolean; readonly scheduled?: DateTime.Utc} = {}) {
 	const isJob = Option.fromUndefinedOr(fields.scheduled)
 	return InventoryItem.make({
 		active: true,
@@ -27,7 +27,7 @@ function service(name: string, fields: {readonly scheduled?: DateTime.Utc} = {})
 		kind: 'service',
 		name: `${name}.service`,
 		next: isJob,
-		running: Option.isNone(isJob),
+		running: fields.running ?? Option.isNone(isJob),
 		scheduled: Option.isSome(isJob),
 		started: Option.some(DateTime.subtract(NOW, {days: 3})),
 		state: 'running'
@@ -222,6 +222,8 @@ it('puts what the machine runs out of before the rest, with why', () => {
 		['odd', 'disk', Option.some('Full in about 5h')]
 	)
 	assert.deepStrictEqual(Array.map(machine?.parts ?? [], Struct.get('name')), ['CPU', 'Memory'])
+	const [both] = screen([], {pressure: {disk: Option.some('Full in about 5h'), memory: Option.some('97 % for 10m')}})
+	assert.deepStrictEqual(both?.cause, Option.some('97 % for 10m · Disk: Full in about 5h'))
 })
 
 function fourHours(time: DateTime.Utc, slots: HistoryRead['slots']) {
@@ -234,7 +236,7 @@ function fourHours(time: DateTime.Utc, slots: HistoryRead['slots']) {
 }
 
 it('draws a range as shares of its peak, with a gap where nobody looked, its release and the steps since it went down', () => {
-	const trips = service('deslop-trips')
+	const trips = service('deslop-trips', {running: false})
 	const past = fourHours(NOW, [
 		Option.some(hour(3, 10, 4)),
 		Option.none(),
@@ -252,6 +254,8 @@ it('draws a range as shares of its peak, with a gap where nobody looked, its rel
 	assert.deepStrictEqual(
 		Option.map(app?.timeline ?? Option.none(), found => [
 			Array.map(found.charts, Struct.get('label')),
+			// It is down, so it uses nothing now.
+			Array.flatMap(found.charts, chart => Option.toArray(chart.now)),
 			found.charts[1]?.peak,
 			found.charts[1]?.steps,
 			found.marks,
@@ -260,6 +264,7 @@ it('draws a range as shares of its peak, with a gap where nobody looked, its rel
 		]),
 		Option.some([
 			['Memory', 'CPU'],
+			[],
 			'4\u00A0%, 1h average',
 			[Option.some(100), Option.none(), Option.some(25), Option.some(0)],
 			[{at: 1, label: 'Release'}],

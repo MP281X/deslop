@@ -648,7 +648,8 @@ private struct OpenedTile: View {
   // Who took how much: a line each, its bar under its name.
   private func shares(_ parts: [WallTile.Part]) -> some View {
     VStack(spacing: 14) {
-      ForEach(parts, id: \.name) { part in
+      // Two of them can share a name.
+      ForEach(Array(parts.enumerated()), id: \.offset) { _, part in
         HStack(spacing: 12) {
           if let icon = part.icon { TileIcon(icon: icon, side: 28) }
           VStack(spacing: 4) {

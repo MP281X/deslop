@@ -306,7 +306,20 @@ function openedParts<M>(h: Html.H<M>, tile: Tile, screen: Option.Option<WallScre
 							reach: Option.some(Number.max(Hour.reach(day), 0.03 * Number.min(1, day.much)))
 						})),
 				to: Option.isNone(measure.from) ? 'Now' : 'Today',
-				trailing: measure.figure
+				trailing: Array.join(
+					[
+						measure.figure,
+						...Option.toArray(
+							pipe(
+								tile.counted,
+								Option.filter(() => Equal.equals(measure.hours, tile.hours)),
+								Option.flatMap(Struct.get('peak')),
+								Option.map(peakText)
+							)
+						)
+					],
+					' · '
+				)
 			})
 		),
 		Array.isReadonlyArrayNonEmpty(tile.parts) &&
@@ -314,9 +327,10 @@ function openedParts<M>(h: Html.H<M>, tile: Tile, screen: Option.Option<WallScre
 				.key('shares')
 				.class('ui-shares')
 				.children(
-					...Array.map(tile.parts, part =>
+					...Array.map(tile.parts, (part, at) =>
 						h.li
-							.key(part.name)
+							// Two of them can share a name.
+							.key(`${at}`)
 							.style({...ink(partColor(part)), '--share': `${part.share}`})
 							.children(
 								...Option.toArray(Option.map(part.mark, mark => TileIcon(h, mark))),
