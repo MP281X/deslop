@@ -4,11 +4,6 @@ import {ChildProcess, ChildProcessSpawner} from 'effect/process'
 
 import {Build, ReleaseError, appendTo, inTestFlight, recordUpload, repositoryRoot} from './release-steps.ts'
 
-// Sourcing sees no arguments, so simulator.sh only defines its functions.
-const SOURCE_SCRIPTS =
-	// oxlint-disable-next-line eslint/no-template-curly-in-string -- bash fills in DESLOP_ROOT, not JavaScript
-	'call=("$@"); set --; source "${DESLOP_ROOT:-.}/.github/iphone.sh"; source "${DESLOP_ROOT:-.}/.github/simulator.sh"'
-
 // Anything that carries a message: the app's line in the summary says it.
 export type Failure = {readonly message: string}
 
@@ -59,7 +54,7 @@ export const runBatch = Effect.fn('MacBatch.runBatch')(function* <B extends {rea
 	}
 })
 
-// A function from .github/iphone.sh or .github/simulator.sh, run from the app's folder; a log sends its output to a file.
+// A function from .github/iphone.sh, run from the app's folder; a log sends its output to a file.
 const shell = Effect.fnUntraced(function* (
 	app: string,
 	command: readonly [string, ...string[]],
@@ -77,7 +72,7 @@ const shell = Effect.fnUntraced(function* (
 						'-eo',
 						'pipefail',
 						'-c',
-						`${SOURCE_SCRIPTS}; "\${call[@]}"${Option.match(log, {onNone: Function.constant(''), onSome: Function.constant(' > "$DESLOP_LOG" 2>&1')})}`,
+						`source "$DESLOP_ROOT/.github/iphone.sh"; "$@"${Option.match(log, {onNone: Function.constant(''), onSome: Function.constant(' > "$DESLOP_LOG" 2>&1')})}`,
 						'bash',
 						...command
 					],
@@ -106,14 +101,14 @@ const showLog = Effect.fnUntraced(function* (title: string, file: string) {
 	yield* Console.log(`::group::${title}\n${Option.getOrElse(text, Function.constant('(no log)'))}\n::endgroup::`)
 })
 
-function buildsFrom<S extends Schema.Top>(schema: S) {
-	return Effect.flatMap(Config.String('BUILDS'), Schema.decodeEffect(Schema.fromJsonString(Schema.Array(schema))))
-}
-
 export const testflight = Effect.gen(function* () {
 	const path = yield* Path.Path
 	const runner = yield* Config.String('RUNNER_TEMP')
-	yield* runBatch(yield* buildsFrom(Build), {
+	const builds = yield* Effect.flatMap(
+		Config.String('BUILDS'),
+		Schema.decodeEffect(Schema.fromJsonString(Schema.Array(Build)))
+	)
+	yield* runBatch(builds, {
 		build: build =>
 			shell(build.app, ['archive_iphone', path.join(runner, `${build.app}.xcarchive`)], 25, Option.none()),
 		done: 'in TestFlight',
@@ -128,21 +123,5 @@ export const testflight = Effect.gen(function* () {
 		},
 		// This run waited on the TestFlight lock, so another may have uploaded this build or a newer one meanwhile.
 		held: inTestFlight
-	})
-})
-
-export class SimulatorBuild extends Schema.Class<SimulatorBuild, {readonly brand: unique symbol}>(
-	'build/SimulatorBuild'
-)({app: Schema.String, javascript: Schema.String, native: Schema.String}) {}
-
-// Only completed and verified bases reach the batch upload.
-export const simulator = Effect.gen(function* () {
-	const staged = (yield* Path.Path).join(yield* Config.String('RUNNER_TEMP'), 'builds')
-	yield* runBatch(yield* buildsFrom(SimulatorBuild), {
-		build: build =>
-			shell(build.app, ['stage_simulator_app', build.app, build.native, build.javascript, staged], 30, Option.none()),
-		done: 'ready for Simulator reuse',
-		finish: () => Effect.void,
-		held: () => Effect.succeed(false)
 	})
 })

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Simulator builds that keep a full build's native app and swap in a commit's JavaScript and assets.
-# simulator.yaml and tools/build/src/mac-batch.ts source it with bash -eo pipefail. The Mac runs it with macOS's bash 3.2.
+# simulator.yaml sources it with bash -eo pipefail. The Mac runs it with macOS's bash 3.2.
 #
 # Local loop, from a worktree on Linux or the Mac:  .github/simulator.sh <app> [--quick] [--origin <url> | --release]
 # It prints the path of a re-signed app on the Mac: a scratch copy, or with --release the app's own ids and entitlements as a full build has them.
@@ -25,29 +25,16 @@ simulator_executable() {
   echo "$1/$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$1/Info.plist")"
 }
 
-# The artifact name indexes the finished bases. A short prefix locates a batch. Extraction requires the full key.
-index_simulator_bases() {
-  local file key name=simulator-bases-$GITHUB_RUN_ATTEMPT
-  for file in "$RUNNER_TEMP"/builds/*.tar.gz; do
-    [[ -f $file ]] || return 0
-    key=${file##*/}
-    name="$name-${key:0:20}"
-  done
-  echo "name=$name" >> "$GITHUB_OUTPUT"
-}
-
-# A batch may have failed siblings. Only accept completed artifacts of this repository's manual Simulator workflow.
+# The newest base for a native key, from this repository's own Simulator workflow.
 find_base() {
   local native=$1 repo=$2 matches run id digest source
   base_id=
-  matches=$(gh api --paginate "repos/$repo/actions/artifacts?per_page=100" |
-    jq -sr --arg key "${native:0:20}" '
-      [.[].artifacts[] | select(.expired == false and (.name | startswith("simulator-bases-") and (split("-") | index($key))))]
-      | sort_by(.created_at) | reverse[] | [.workflow_run.id, .id, .digest] | @tsv')
+  matches=$(gh api "repos/$repo/actions/artifacts?name=simulator-base-$native&per_page=20" |
+    jq -r '[.artifacts[] | select(.expired == false)] | sort_by(.created_at) | reverse[] | [.workflow_run.id, .id, .digest] | @tsv')
   while read -r run id digest; do
     [[ $run =~ ^[0-9]+$ && $id =~ ^[0-9]+$ && $digest =~ ^sha256:[0-9a-f]{64}$ ]] || continue
-    source=$(gh api "repos/$repo/actions/runs/$run" --jq '"\(.path) \(.event) \(.repository.full_name) \(.head_repository.full_name)"')
-    if [[ $source == "$SIMULATOR_WORKFLOW workflow_dispatch $repo $repo" ]]; then
+    source=$(gh api "repos/$repo/actions/runs/$run" --jq '"\(.path) \(.repository.full_name) \(.head_repository.full_name)"')
+    if [[ $source == "$SIMULATOR_WORKFLOW $repo $repo" ]]; then
       base_id=$id
       base_digest=$digest
       return
@@ -57,9 +44,11 @@ find_base() {
 
 # Linux exports Metro only for missing bases, to compare against Xcode before offering a base.
 plan_simulator_builds() {
-  local app apps native javascript builds
-  [[ $APPS =~ ^[a-z][a-z0-9-]*(,[a-z][a-z0-9-]*)*$ ]] || { echo 'Expected comma-separated app names' >&2; return 1; }
-  apps=$(tr ',' '\n' <<< "$APPS" | sort -u)
+  local app apps native javascript
+  # A push names none: every iPhone app.
+  apps=${APPS:-$(printf '%s\n' apps/*/src/iphone | cut -d/ -f2 | paste -sd, -)}
+  [[ $apps =~ ^[a-z][a-z0-9-]*(,[a-z][a-z0-9-]*)*$ ]] || { echo 'Expected comma-separated app names' >&2; return 1; }
+  apps=$(tr ',' '\n' <<< "$apps" | sort -u)
   for app in $apps; do
     [[ -f apps/$app/package.json && -d apps/$app/src/iphone ]] || { echo "Unknown app $app" >&2; return 1; }
   done
@@ -76,13 +65,12 @@ plan_simulator_builds() {
     jq -cn --arg app "$app" --arg native "$native" --arg javascript "$javascript" \
       '{$app, $native, $javascript}'
   done > "$RUNNER_TEMP/simulator-builds.jsonl"
-  builds=$(jq -sc . "$RUNNER_TEMP/simulator-builds.jsonl")
-  { echo "builds=$builds"; echo "minutes=$((15 + 30 * $(jq length <<< "$builds")))"; } >> "$GITHUB_OUTPUT"
+  echo "builds=$(jq -sc . "$RUNNER_TEMP/simulator-builds.jsonl")" >> "$GITHUB_OUTPUT"
 }
 
-# On the CI Mac, stage only verified, complete bases, unless an earlier batch has built this one meanwhile. A failed app leaves its siblings available.
+# On the CI Mac, from the app's folder: write the verified, complete base to $4, unless another run has built this one meanwhile.
 stage_simulator_app() {
-  local app=$1 native=$2 javascript=$3 staged=$4 apps work
+  local app=$1 native=$2 javascript=$3 out=$4 apps work
   find_base "$native" "$GITHUB_REPOSITORY"
   if [[ -n $base_id ]]; then
     echo "- $app gained a base from another run" >> "$GITHUB_STEP_SUMMARY"
@@ -95,12 +83,11 @@ stage_simulator_app() {
   [[ ${#apps[@]} == 1 && -d ${apps[0]} ]] || { echo "Expected one Simulator app" >&2; return 1; }
   work=$(mktemp -d)
   package_base "${apps[0]}" "$native" "$javascript" "$work"
-  mkdir -p "$work/app" "$staged"
+  mkdir "$work/app"
   mv "${apps[0]}" "$work/app/${app}dev.app"
   TIMEFORMAT='Pack Simulator base: %3Rs'
-  time tar -czf "$work/base.tar.gz" -C "$work" app meta
-  mv "$work/base.tar.gz" "$staged/$native.tar.gz"
-  rm -rf "$RUNNER_TEMP/derived-$app" "$work"
+  time tar -czf "$out" -C "$work" app meta
+  echo 'built=true' >> "$GITHUB_OUTPUT"
 }
 
 # From an app's folder after build_simulator_app: offer the build as a base only once a swap reproduces it,
@@ -177,14 +164,14 @@ fetch_base() {
     return 1
   fi
   mkdir -p "$into"
-  zip=$into/batch.zip
+  zip=$into/base.zip
   gh api "repos/$repo/actions/artifacts/$base_id/zip" > "$zip"
   if [[ sha256:$(sha256 < "$zip") != "$base_digest" ]]; then
     rm -f "$zip"
     echo "Artifact $base_id does not match its digest" >&2
     return 1
   fi
-  unzip -p "$zip" "$native.tar.gz" | tar -xzf - -C "$into"
+  unzip -p "$zip" base.tar.gz | tar -xzf - -C "$into"
   rm -f "$zip"
   [[ $(< "$into/meta/native") == "$native" && -s $into/meta/hermesc && -s $into/app/${app}dev.app/main.jsbundle ]] ||
     { echo "Invalid base for $app" >&2; return 1; }
