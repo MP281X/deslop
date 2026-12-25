@@ -48,7 +48,7 @@ export class Ingestion extends Context.Service<Ingestion>()('@deslop/scope/inges
 			Effect.gen(function* () {
 				const now = yield* DateTime.now
 				while (yield* pruneBatch(now)) yield* Effect.sleep(PAUSE)
-			}).pipe(Effect.andThen(store.dropOrphans), Effect.andThen(sql.withTransaction(boundSize)), asTelemetryError)
+			}).pipe(Effect.andThen(sql.withTransaction(boundSize)), asTelemetryError)
 		).pipe(Effect.delay('30 seconds'), Effect.forkScoped)
 
 		return {
