@@ -115,7 +115,7 @@ function recordPage($: Step, model: Model) {
 
 function arrangement(model: Model, now: DateTime.Utc) {
 	const screen = chaptersScreen(model, now)
-	return {ids: Array.map(screen.shelf.rows, Struct.get('id')), leads: screen.shelf.leads, waiting: screen.waiting}
+	return {ids: Array.map(screen.shelf.rows, Struct.get('id')), waiting: screen.waiting}
 }
 
 // A saved copy is drawn before the server answers. What the answer moves in it, such as a new chapter or one read on another device, fades to its place on the web, as the browser does a layout change.

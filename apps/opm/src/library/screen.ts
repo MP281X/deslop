@@ -157,7 +157,7 @@ function sectionRows(shelves: Shelves, section: SectionId) {
 	)
 }
 
-type Shelf = {readonly leads: boolean; readonly rows: readonly ChapterRow[]; readonly searched: boolean}
+type Shelf = {readonly rows: readonly ChapterRow[]; readonly searched: boolean}
 
 function shelve(shelves: Shelves, section: SectionId, query: string) {
 	const words = String.toLowerCase(query)
@@ -173,7 +173,6 @@ function shelve(shelves: Shelves, section: SectionId, query: string) {
 			Array.partition(Filter.fromPredicate(row => row.badge.label === words || String.toLowerCase(row.title) === words))
 		)
 		return {
-			leads: false,
 			rows: [...Array.sortWith(exact, row => row.identity.series !== section, Order.Boolean), ...others],
 			searched: true
 		} satisfies Shelf
@@ -193,11 +192,8 @@ function shelve(shelves: Shelves, section: SectionId, query: string) {
 		Array.filter(row => !Option.exists(resumed, found => found === row)),
 		Array.partition(Filter.fromPredicate(Struct.get('fresh')))
 	)
-	return {leads: Option.isSome(resumed), rows: [...Option.toArray(resumed), ...fresh, ...earlier], searched: false}
+	return {rows: [...Option.toArray(resumed), ...fresh, ...earlier], searched: false}
 }
-
-// A cover's width over its height on every surface: a little less than a page, so more of them fit and the one being read stands nearly whole.
-export const COVER_SHAPE = 0.9
 
 const cachedShelves = new WeakMap<Shelves['manga'], {readonly asked: readonly unknown[]; readonly shelf: Shelf}>()
 

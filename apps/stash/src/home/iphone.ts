@@ -2,6 +2,7 @@ import {Array, Function, Option, Schema, Struct} from 'effect'
 
 import {DELETE, deleteTitle, failureAlert} from '@deslop/components/components'
 import {noneYetOf} from '@deslop/components/format'
+import {MASONRY_BONES} from '@deslop/components/masonry'
 import {nativeComponents} from '@deslop/components/native/components'
 import {accountAlert, systemFailure, systemQuestion} from '@deslop/components/native/confirmation'
 import type {PhoneHost} from '@deslop/components/native/pane'
@@ -10,7 +11,7 @@ import {partView, unavailable} from '@deslop/components/native/states'
 import {packageView, system} from '@deslop/components/native/swift-ui'
 import {NativeTheme, frame} from '@deslop/components/native/theme'
 import type {Theme} from '@deslop/components/native/theme'
-import {encodeJson, tileList, tilesOf, WALL_BONES, wallsOf} from '@deslop/components/native/tiles'
+import {encodeJson, tileList, tileBones, tilesOf, wallsOf} from '@deslop/components/native/tiles'
 import {shellProblem} from '@deslop/components/shell'
 import {APP_TINTS} from '@deslop/components/tokens'
 
@@ -64,7 +65,7 @@ function grid(
 		choose: screen.askNamed,
 		key: 'saves',
 		open: screen.chosen,
-		shape: {leads: true, narrow: 3, shape: 1, walls: held.walls, wide: 6},
+		shape: {walls: held.walls},
 		tiles: held.tiles
 	})
 }
@@ -133,7 +134,8 @@ export function StashPhone(h: PhoneHost, screen: StashScreen) {
 										content: () => wall(screen, theme),
 										read: screen.read,
 										retry: screen.retry,
-										waiting: () => grid(screen, theme, WALL_BONES)
+										waiting: () =>
+											grid(screen, theme, {tiles: tileBones(MASONRY_BONES.length), walls: wallsOf(MASONRY_BONES)})
 									})
 								),
 							'act',
