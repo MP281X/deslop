@@ -46,8 +46,9 @@ html[data-design='house'] #root {
 }
 /* What stands in a list only gets a lighter ground. Forced colours hide it, so the line they draw stays. */
 :is(.ui-row, .ui-menu-item, .ui-stretch:not([aria-current])):focus-visible {
-	/* On it the faintest words would be too faint. */
+	/* On it the faintest words and red ones need more ink. */
 	--faint: var(--muted);
+	--error-text: color-mix(in srgb, var(--error), var(--ink) 35%);
 
 	outline-color: transparent;
 	background: var(--focused);
