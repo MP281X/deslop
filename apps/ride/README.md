@@ -25,7 +25,7 @@ Rules (`game`, `giants`, `gifts`, `land`, `steering`, `together`) are numbers on
 
 What a variant has to remember it keeps to itself, in its class or in the function that starts it. A look that fails on some phone is replaced there by today's.
 
-A new figure is sculpted in `src/sculpt/<name>.ts` and stands in `src/sculpt/list.ts`; `node src/sculpt/main.ts [name ...]` writes it to `src/figures`. A giant's is fetched when it is one of the next five, and goes to the graphics chip a little in every picture.
+A new figure is sculpted in `src/sculpt/<name>.ts` and stands in `src/sculpt/list.ts`; `node src/sculpt/main.ts [name ...]` writes it to `src/figures`. A giant's is fetched when it is 1,100 metres ahead, and goes to the graphics chip a little in every picture.
 
 ## Giants
 
@@ -63,6 +63,16 @@ A look can give every giant a coat of single pieces, as Plumage does with feathe
 Something new in the world is a `Thing` in [things.ts](src/looks/things.ts): it lays its shape on the chip once, and `dress` makes its programs from a look's words with `skin.program`. What only one look has, like the crown of the eclipse, that look hands over in `things`. `Dome` lays strokes on the sky for it, `Ribbons` hangs the way every person came in the air. Many copies of one flat shape, like fish and bubbles, are `makeMany` of [many.ts](src/looks/many.ts).
 
 A look is made ready while the old one goes on: `Stage.ready` builds its programs one ahead and draws each once, a step a frame, so the ride goes on.
+
+## What it may cost
+
+`node tools/proof/ride-speed.js look=eclipse giants=antlers` from the repository, after the build, rides with those variants, folded and open at three dots a point, and says what a frame costs. `--before <apps of another checkout>` puts that one next to it. It fails above 800,000 triangles or 160 calls in the worst frame. Its times depend on how busy the machine is: compare them only with `--before`, in one run.
+
+- A variant may add a tenth to what today's ride takes. Measure on a Mac: graphics time of other chips says little about a phone's.
+- A figure may have up to 65,535 corners. Sculpting it writes down the order in which its corners fold, and `Lists` in [far.ts](src/rig/far.ts) draws no more of them than one sees from there.
+- Whatever stands in many places is drawn where `camera.holds` it, with a program that is told about each place in an instance.
+- Drawing makes nothing new for each frame: no list, no object, no spread, no `Math.hypot`. What a figure or a stroke needs is written into numbers made once, as `Fours` does.
+- A phone that cannot hold sixty gets fewer dots, fewer far blades and fewer triangles, a little at a time ([ease.ts](src/game/ease.ts)). What a look adds that costs much in every dot follows `camera.rough` or `eye.w`.
 
 ## Riding together
 
