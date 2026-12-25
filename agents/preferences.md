@@ -30,6 +30,7 @@ Never open or offer a ticket, issue or feedback report.
 - If I contradict an earlier decision, in git history or a PR, push back.
 - Fix the cause, everywhere it shows.
 - Batch questions, fixes and messages.
+- Install missing tools with `sudo apt-get install --no-install-recommends <package>`; nightly removes unlisted ones.
 
 ## Agents
 

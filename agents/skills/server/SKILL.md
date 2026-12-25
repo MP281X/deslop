@@ -60,4 +60,5 @@ Make the machine match [state.md](references/state.md): install what is missing,
 
 - `df -h`, `df -i`, `systemctl --failed` and `systemctl --user --failed`.
 - `docker info`, `t3 doctor --base-dir ~/.t3 --dry-run`, `t3 connect status`, `git -C ~/dual ls-remote -q origin HEAD`, and T3's MCP servers show their tools.
+- `timeout 5s loginctl list-users >/dev/null`. After a bus restart, `systemd-logind` can stay active but unreachable. If the check fails and the system bus responds, `sudo systemctl restart systemd-logind` and repeat the check.
 - `sudo sshd -T` accepts keys only.
