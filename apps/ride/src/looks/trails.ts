@@ -17,7 +17,7 @@ export const trails = makeLook({
 	// lamps: what the riders' own lights throw on the land.
 	// stars: arcs of one length round the pole, a ring each, n rings from the pole to the far side.
 	own: `
-const vec3 POLE = vec3(0.225, 0.581, -0.782);
+const vec3 POLE = vec3(0.225, 0.581, -0.782), EAST = vec3(0.961, 0.0, 0.277), NORTH = vec3(-0.161, 0.814, 0.558);
 vec3 way(float slope) {
 	vec3 up = mix(vec3(1.0, 0.16, 0.42), vec3(0.62, 0.20, 1.0), smoothstep(-0.02, 0.22, slope));
 	up = mix(up, vec3(0.12, 0.50, 1.0), smoothstep(0.18, 0.55, slope));
@@ -100,12 +100,10 @@ vec3 stars(float away, float round, float n, float seed) {
 	vec3 m = drift(g.w, facing(g.l)), k = lines(g.p, g.d, abs(m.x - m.z * 4.8 * TURN * cos(g.p.y * TURN * 2.0)) / 1.6), c = way(g.l.z + (k.z - 0.5) * 0.16), night = vec3(0.044, 0.048, 0.14);
 	night += c * k.y * 0.22 + (g.d < 70.0 ? lamps(g.p) * 0.35 : vec3(0.0));
 	c = mix(night, c * (0.55 + 0.6 * k.z), k.x);
-	c += vec3(0.6, 0.65, 1.0) * rush(g.p, g.d) * 0.5;
 	return mix(c, vec3(1.0, 0.7, 0.35), step(0.5, wave(g.w, 75.0, 14.0) + k.x * 0.3) * 0.9);`,
 		haze: 'return mix(c, vec3(0.10, 0.08, 0.26), 1.0 - exp(-max(0.0, d - 60.0) * 0.0030));',
 		sky: `
-	vec3 x = normalize(cross(POLE, vec3(0.0, 1.0, 0.0))), y = cross(x, POLE);
-	float away = acos(clamp(dot(r, POLE), -1.0, 1.0)), round = atan(dot(r, y), dot(r, x)) / 6.2832 + 0.5;
+	float away = acos(clamp(dot(r, POLE), -1.0, 1.0)), round = atan(dot(r, NORTH), dot(r, EAST)) / 6.2832 + 0.5;
 	vec3 c = mix(vec3(0.17, 0.10, 0.34), vec3(0.045, 0.042, 0.14), smoothstep(0.0, 0.5, r.y));
 	return c + stars(away, round, 34.0, 1.0) + stars(away, round, 61.0, 5.0) * 0.7;`,
 		speck: `
