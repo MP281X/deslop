@@ -138,16 +138,7 @@ export const restrictedImports = {
 		{importNames: RUNNERS, message: RUN_MESSAGE, name: 'effect/Effect'},
 		{
 			message: "Configure Node's HTTP client through NodeHttpClient, such as NodeHttpClient.makeDispatcherOptions.",
-			name: 'undici'
-		},
-		{
-			message: "Configure Node's HTTP client through NodeHttpClient, such as NodeHttpClient.makeDispatcherOptions.",
 			name: '@effect/platform-node/Undici'
-		},
-		{
-			message:
-				'A phone updates through TestFlight: Release uploads a build when its native fingerprint or JavaScript changes.',
-			name: 'expo-updates'
 		}
 	],
 	patterns: [

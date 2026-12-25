@@ -188,17 +188,6 @@ export const testBoundaries = rule([
 	},
 	{files: TEST, message: OUTSIDE, selector: 'ImportExpression'},
 	{
-		files: TEST,
-		message: OUTSIDE,
-		selector: 'Program',
-		when: (_node, context) =>
-			Array.some(context.sourceCode.getAllComments(), comment =>
-				matches(/@(?:vitest|jest)-environment\s+[\w-]/u)(comment.value)
-			)
-	},
-	{message: OUTSIDE, selector: 'Property[key.name="environment"] > Literal.value[value=/^(?:happy-dom|jsdom)$/]'},
-	{message: OUTSIDE, selector: 'ImportDeclaration[source.value=/(?:^|\\x2F)__mocks__(?:\\x2F|$)/]'},
-	{
 		files: NOT_TEST,
 		message:
 			'Keep test runners in test files. Test helpers export plain logic or Effect layers; tests import assert from @effect/vitest.',

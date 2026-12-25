@@ -83,12 +83,7 @@ export const DECLINED = {
 		'node/no-sync'
 	],
 	'Its automatic fix changes what runs, as calls move or merge or a value made on each call is made once, or writes what another rule forbids, such as `delete node.dataset.x`. Our own sort-keys only reports.':
-		[
-			'eslint/sort-keys',
-			'unicorn/prefer-dom-node-dataset',
-			'unicorn/prefer-single-call',
-			'vitest/prefer-mock-promise-shorthand'
-		],
+		['eslint/sort-keys', 'unicorn/prefer-dom-node-dataset', 'unicorn/prefer-single-call'],
 	'Tests import it and assert from @effect/vitest, and keep fixtures and conditions in Effect.': [
 		'vitest/no-conditional-in-test',
 		'vitest/no-importing-vitest-globals',
