@@ -10,17 +10,15 @@ import type {Finger, Touch} from './touch.ts'
 import {clamp, hyp2} from '#rules/math.ts'
 
 const THUMB_WORDS: Readonly<Record<Lesson, string>> = {
-	across: 'Flick fast sideways to cut',
-	dodge: 'Tap to dodge',
-	down: 'Flick down to strike hard',
+	dodge: 'Flick sideways to dodge',
+	down: 'Hold to strike hard',
 	hit: 'Tap to hit',
 	hold: 'Hold in the air for the rope',
 	jump: 'Flick up to jump',
-	look: 'Slide to look',
+	look: 'Slide here to look',
 	run: 'Drag to run'
 }
 const KEY_WORDS: Readonly<Record<Lesson, string>> = {
-	across: 'Run sideways and hit',
 	dodge: 'Dodge',
 	down: 'Hold to strike hard',
 	hit: 'Hit',
@@ -30,11 +28,6 @@ const KEY_WORDS: Readonly<Record<Lesson, string>> = {
 	run: 'Run'
 }
 const KEY_CAPS: Readonly<Record<Lesson, readonly DrawnKey[]>> = {
-	across: [
-		['A', -1.35, 0, 1],
-		['mouse', 0, 0, 0.72],
-		['D', 1.35, 0, 1]
-	],
 	dodge: [['shift', 0, 0, 1.25]],
 	down: [['mouse', 0, 0, 0.72]],
 	hit: [['mouse', 0, 0, 0.72]],
@@ -49,10 +42,6 @@ const KEY_CAPS: Readonly<Record<Lesson, readonly DrawnKey[]>> = {
 	]
 }
 const PAD_CAPS: Readonly<Record<Lesson, readonly DrawnKey[]>> = {
-	across: [
-		['stick', -0.7, 0, 1],
-		['X', 0.7, 0, 1]
-	],
 	dodge: [['B', 0, 0, 1]],
 	down: [['X', 0, 0, 1]],
 	hit: [['X', 0, 0, 1]],
@@ -63,21 +52,15 @@ const PAD_CAPS: Readonly<Record<Lesson, readonly DrawnKey[]>> = {
 }
 
 export type Lesson = typeof Lesson.Type
-export const Lesson = Schema.Literals(['run', 'look', 'hit', 'dodge', 'jump', 'down', 'hold', 'across'])
+export const Lesson = Schema.Literals(['run', 'look', 'hit', 'dodge', 'jump', 'down', 'hold'])
 
 type Trail = {age: number; readonly f: Finger}
 type DrawnKey = readonly [cap: Cap, x: number, y: number, wide: number]
 
-function lessonOf(press: Press, side: number) {
+function lessonOf(press: Press) {
 	if (press.button === 'lock') return Option.none<Lesson>()
 	if (press.isHeld) return Option.some<Lesson>(press.button === 'jump' ? 'hold' : 'down')
-	if (
-		Option.exists(press.stroke, way => way === 'left' || way === 'right') ||
-		(press.button === 'hit' && Option.isNone(press.stroke) && Math.abs(side) > 0.7)
-	) {
-		return Option.some<Lesson>('across')
-	}
-	return Option.some<Lesson>(Option.contains(press.stroke, 'down') ? 'down' : press.button)
+	return Option.some<Lesson>(press.button)
 }
 
 export type HandsHost = InputHost & {
@@ -98,7 +81,6 @@ export class Hands {
 	private ran = 0
 	private looked = 0
 	private low = 0
-	private side = {x: 0, y: 0}
 	private trails: readonly Trail[] = []
 	private seen: Option.Option<Finger> = Option.none()
 
@@ -150,16 +132,14 @@ export class Hands {
 		this.input.touch.air = !me.ground
 		const frame = this.input.read(dt)
 		for (const press of frame.press) {
-			Option.map(lessonOf(press, frame.x), lesson => {
+			Option.map(lessonOf(press), lesson => {
 				this.did(lesson)
-				if (press.button === 'hit') this.did('hit')
 			})
 		}
 		if (hyp2(frame.x, frame.y) > 0.3) this.ran += dt
 		this.looked += hyp2(frame.look.x, frame.look.y)
 		if (this.ran > 0.5) this.did('run')
 		if (this.looked > 0.25) this.did('look')
-		this.side = {x: frame.x, y: frame.y}
 		return frame
 	}
 
@@ -175,20 +155,29 @@ export class Hands {
 
 	private drawThumbs(dt: number) {
 		const now = performance.now()
-		const mark: Touch['mark'] = this.input.touch.mark
-		const age = (now - mark.hitAt) / 1000
-		const isDown = Array.some(this.input.touch.list, f => f.k === 'mark')
-		this.ink.put('dodge', mark.x, mark.y, mark.r * (isDown ? 0.9 : 1), {
-			ink: isDown ? RED : INK,
-			to: age < 0.34 ? rise(0, 0.3, age) : 1,
-			turn: hyp2(this.side.x, this.side.y) > 0.3 ? Math.atan2(-this.side.y, this.side.x) - 0.35 : 0
-		})
-		if (age < 0.18) this.ink.put('splash', mark.x, mark.y, mark.r * (0.9 + age * 3), {ink: RED, turn: 0.4})
+		this.drawMark(now)
 		if (!Array.some(this.input.touch.list, f => f.k === 'stick')) {
 			this.ink.put('ring', this.input.touch.rest.x, this.input.touch.rest.y, 42)
 		}
 		for (const f of this.input.touch.list) this.drawFinger(f, now)
 		this.drawTrails(dt)
+	}
+
+	// The one mark says what it does now: hit on the ground, the rope in the air; up jumps, the sides dodge.
+	private drawMark(now: number) {
+		const mark: Touch['mark'] = this.input.touch.mark
+		const age = (now - mark.hitAt) / 1000
+		const isDown = Array.some(this.input.touch.list, f => f.isOnMark)
+		const size = mark.r * (isDown ? 0.93 : 1)
+		this.ink.put('ring', mark.x, mark.y, size, {turn: 0.5})
+		this.ink.put('ring', mark.x, mark.y, size, {turn: 2.6})
+		if (!Array.some(this.input.touch.list, f => f.k === 'rope')) {
+			this.ink.put(this.input.touch.air ? 'hold' : 'hit', mark.x, mark.y + 3, mark.r * 0.5, {ink: isDown ? RED : INK})
+		}
+		if (!this.input.touch.air) this.ink.put('jump', mark.x, mark.y - mark.r, 15)
+		this.ink.put('dodge', mark.x - mark.r, mark.y, 15)
+		this.ink.put('dodge', mark.x + mark.r, mark.y, 15, {turn: Math.PI})
+		if (age < 0.18) this.ink.put('splash', mark.x, mark.y, mark.r * (0.7 + age * 2.4), {ink: RED, turn: 0.4})
 	}
 
 	private drawFinger(f: Finger, now: number) {
@@ -201,9 +190,10 @@ export class Hands {
 		} else if (f.k === 'rope') {
 			this.ink.put('ring', f.x, f.y, 40, {turn: this.time * 3})
 			this.ink.put('splash', f.x, f.y, 18)
-		} else if (f.k !== 'mark') {
-			if (f.far > 8) this.ink.trail([f.x0, f.y0], [f.x, f.y], 24)
-			else if (!f.isAgain && now - f.t < 400) this.ink.put('splash', f.x0, f.y0, 26)
+		} else if (f.far > 8) {
+			this.ink.trail([f.x0, f.y0], [f.x, f.y], 24)
+		} else if (!f.isAgain && now - f.t < 400) {
+			this.ink.put('splash', f.x0, f.y0, 26)
 		}
 	}
 
@@ -297,22 +287,19 @@ export class Hands {
 			this.showStroke([rest.x, rest.y], [rest.x + 5, rest.y - 78], {from, p, to})
 			return
 		}
-		if (lesson === 'dodge') {
-			this.ink.say(THUMB_WORDS.dodge, mark.x, mark.y - mark.r - 20)
-			this.ink.put('splash', mark.x, mark.y, mark.r * (0.8 + p * 0.7), {ink: RED, to: 1 - from})
-			return
-		}
-		this.ink.say(THUMB_WORDS[lesson], home.x, home.y - (lesson === 'jump' || lesson === 'down' ? 100 : 62))
+		const at = lesson === 'look' ? home : mark
+		const over = lesson === 'jump' ? 66 : 42
+		this.ink.say(THUMB_WORDS[lesson], at.x, at.y - over - (lesson === 'look' ? 14 : mark.r))
 		if (Array.some(this.input.touch.list, f => f.k !== 'stick')) return
-		const side = Math.floor(this.shownFor / slow) % 2 === 1 ? -80 : 80
-		const strokes = {across: [-side, 6, side, -8], down: [-4, -74, 8, 78], jump: [12, 74, -8, -78]} as const
 		if (lesson === 'look') {
 			this.showLook(home, p)
-		} else if (lesson === 'hit' || lesson === 'hold') {
-			this.showTouch(home, {from, isHold: lesson === 'hold', p})
+		} else if (lesson === 'jump') {
+			this.showStroke([mark.x + 6, mark.y + 14], [mark.x - 6, mark.y - 92], {from, p, to})
+		} else if (lesson === 'dodge') {
+			const side = Math.floor(this.shownFor / slow) % 2 === 1 ? 76 : -92
+			this.showStroke([mark.x, mark.y], [mark.x + side, mark.y - 4], {from, p, to})
 		} else {
-			const way = strokes[lesson]
-			this.showStroke([home.x + way[0], home.y + way[1]], [home.x + way[2], home.y + way[3]], {from, p, to})
+			this.showTouch(mark, {from, isHold: lesson !== 'hit', p})
 		}
 	}
 
@@ -323,7 +310,7 @@ export class Hands {
 		this.tip(x, home.y, {isDown: true})
 	}
 
-	private showTouch(home: Touch['home'], how: {readonly from: number; readonly isHold: boolean; readonly p: number}) {
+	private showTouch(home: Touch['rest'], how: {readonly from: number; readonly isHold: boolean; readonly p: number}) {
 		this.ink.put('ring', home.x, home.y, how.isHold ? 48 : 26 + 34 * rise(0.1, 0.24, how.p), {
 			to: how.isHold ? rise(0.08, 0.3, how.p) : 1 - how.from,
 			turn: how.isHold ? this.time * 3 : 0.6

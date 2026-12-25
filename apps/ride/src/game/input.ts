@@ -14,7 +14,7 @@ import {
 } from 'effect'
 
 import {Touch} from './touch.ts'
-import type {Likely, Said, Stroke} from './touch.ts'
+import type {Said, Stroke} from './touch.ts'
 
 import {clamp, hyp2} from '#rules/math.ts'
 
@@ -68,9 +68,9 @@ export type InputHost = {
 	readonly device: (device: InputDevice) => void
 	readonly isLast: () => boolean
 	readonly key: (code: string) => void
-	readonly likely: () => Likely
 	// True when this finger chose somebody.
 	readonly tap: (x: number, y: number) => boolean
+	readonly wantsUp: () => number
 }
 
 function isUiEvent(ev: Event) {
@@ -112,6 +112,7 @@ export class Input {
 	private fl = 0
 	private lastWheel = 0
 	private padFlick = false
+	private away = {until: 0, x: 0, y: 0}
 	private hadLock = false
 	private activePad: Option.Option<Gamepad> = Option.none()
 	private cleanups: readonly (() => void)[] = []
@@ -124,13 +125,13 @@ export class Input {
 				for (const button of Button.literals) this.freeButton(button, by)
 			},
 			isLast: on.isLast,
-			likely: on.likely,
 			rope: () => {
 				this.tell('jump', {isHeld: true})
 			},
 			say: said => {
 				this.stroke(said)
-			}
+			},
+			wantsUp: on.wantsUp
 		})
 		this.device = matchMedia('(pointer: coarse)').matches ? 'touch' : 'keys'
 	}
@@ -194,7 +195,8 @@ export class Input {
 		ev.preventDefault()
 		this.use('touch')
 		this.on.any()
-		if (!this.on.tap(ev.clientX, ev.clientY)) this.touch.down(ev.pointerId, ev.clientX, ev.clientY, when(ev))
+		if (!this.touch.isOnMark(ev.clientX, ev.clientY) && this.on.tap(ev.clientX, ev.clientY)) return
+		this.touch.down(ev.pointerId, ev.clientX, ev.clientY, when(ev))
 	}
 
 	attach() {
@@ -300,17 +302,20 @@ export class Input {
 	private stroke(said: Said) {
 		this.hold(said.word, said.by)
 		this.tell(said.word, {amend: said.amend, stroke: Option.some(said.what)})
+		if (said.word === 'dodge') {
+			const x = (said.what === 'right' ? 1 : 0) - (said.what === 'left' ? 1 : 0)
+			this.away = {until: performance.now() + 130, x, y: x === 0 ? -1 : 0}
+		}
 		buzz(6)
 	}
 
-	// A key that stays down says so once: hit is the heavy blow, jump in the air the rope. Thumbs have their own way.
+	// A key that stays down says so once: hit is the heavy blow, jump in the air the rope. A thumb tells its rope itself.
 	private pollHeld(now: number) {
-		if (this.device === 'touch') return
 		for (const button of ['hit', 'jump'] as const) {
 			const held = Option.getOrUndefined(MutableHashMap.get(this.held, button))
 			if (
 				held?.isSpent === false &&
-				(button === 'hit' || this.touch.air) &&
+				(button === 'hit' || (this.touch.air && this.device !== 'touch')) &&
 				now - held.at >= (button === 'jump' ? 280 : 220)
 			) {
 				held.isSpent = true
@@ -398,6 +403,11 @@ export class Input {
 		return MutableHashSet.has(this.keys, a) || MutableHashSet.has(this.keys, b) ? 1 : 0
 	}
 
+	// A dodge goes where the stroke went; a stroke down goes where you run, or back.
+	private dodged(move: {readonly x: number; readonly y: number}, now: number) {
+		return now < this.away.until && (this.away.x !== 0 || hyp2(move.x, move.y) < 0.3) ? this.away : move
+	}
+
 	read(dt: number) {
 		const now = performance.now()
 		this.touch.tick(now)
@@ -406,7 +416,7 @@ export class Input {
 		const l = hyp2(kx, ky)
 		const fallback = l === 0 ? this.touch.stick : {x: kx, y: ky}
 		const baseMove = l > 1 ? {x: kx / l, y: ky / l} : fallback
-		const move = this.pollPad(dt, baseMove)
+		const move = this.dodged(this.pollPad(dt, baseMove), now)
 		if (Math.abs(this.fl) > 230 && now - this.lastWheel > 450) {
 			this.lastWheel = now
 			this.flicks = [...this.flicks, Math.sign(this.fl)]

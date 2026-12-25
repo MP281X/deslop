@@ -457,7 +457,7 @@ export class Play {
 				},
 				fits: lesson => {
 					if (lesson === 'dodge') return Option.exists(this.threat(), blow => blow.left < 0.8)
-					return (lesson !== 'across' && lesson !== 'down') || room.world.sim.boss.s !== 'wait'
+					return lesson !== 'down' || room.world.sim.boss.s !== 'wait'
 				},
 				isLast: () => Option.exists(this.threat(), blow => blow.left < 0.36),
 				key: code => {
@@ -467,13 +467,8 @@ export class Play {
 				learned: lessons => {
 					remember('ride-hands', Array.join(lessons, ' '))
 				},
-				likely: () => {
-					const side = room.world.sim.boss.open > 0 ? 0.4 : 0
-					const isLow = Option.exists(this.threat(), blow => blow.isLow && blow.left < 0.6)
-					const isGround: boolean = room.world.mine.ground
-					return {down: isGround ? -0.9 : 0.35, left: side, right: side, up: (isLow ? 0.9 : 0) + (isGround ? 0.25 : 0)}
-				},
-				tap: (x, y) => this.chooseAt(x, y)
+				tap: (x, y) => this.chooseAt(x, y),
+				wantsUp: () => (Option.exists(this.threat(), blow => blow.isLow && blow.left < 0.6) ? 1 : 0)
 			},
 			known: page.known
 		})
@@ -1188,18 +1183,11 @@ export class Play {
 			this.playAudio(this.cam.toggle(this.room.world.sim, me) === 'on' ? 'clean' : 'dry', Option.none(), 0.5)
 			return
 		}
-		const side = Option.match(press.stroke, {
-			onNone: Function.constant(0),
-			onSome: way => (way === 'right' ? 1 : 0) - (way === 'left' ? 1 : 0)
-		})
 		const isHeld = press.isHeld || Option.contains(press.stroke, 'down')
 		const jump = press.isHeld ? ('rope' as const) : ('jump' as const)
 		const other = press.button === 'dodge' ? ('dodge' as const) : jump
 		const action: ActionKind = press.button === 'hit' ? meaning(this.room.world.sim, me, {...stick, isHeld}) : other
-		me[press.amend ? 'amend' : 'press'](
-			action,
-			side === 0 ? {} : {aim: [side * rx(this.cam.yaw), side * rz(this.cam.yaw)]}
-		)
+		me[press.amend ? 'amend' : 'press'](action)
 	}
 
 	private readPlayerInput(dt: number) {
