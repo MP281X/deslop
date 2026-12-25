@@ -15,7 +15,7 @@ const UPS = [30, 34, 26, 38, 22]
 const ANY: Least = {gain: -Infinity, steps: 0}
 
 // How much faster up than before, and how many steps in the air.
-type Least = {readonly gain: number; readonly steps: number}
+export type Least = {readonly gain: number; readonly steps: number}
 
 export class Pilot {
 	// The rider in its head, left where the last try ended.
