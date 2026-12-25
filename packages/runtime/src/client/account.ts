@@ -3,7 +3,6 @@ import {
 	Cause,
 	Clock,
 	Effect,
-	Equal,
 	MutableRef,
 	Option,
 	Predicate,
@@ -102,12 +101,7 @@ export function accountLifecycle(host: AccountHost, registry: AtomRegistry.AtomR
 		}
 	})
 
-	const settle = Effect.fnUntraced(function* (
-		expected: number,
-		answer: Result.Result<Account, AuthError>,
-		timing: FirstValue
-	) {
-		if (!state.isCurrent(expected)) return
+	const settle = Effect.fnUntraced(function* (answer: Result.Result<Account, AuthError>, timing: FirstValue) {
 		const kept = AsyncResult.value(registry.get(state.currentAtom))
 		yield* Result.match(answer, {
 			onFailure: error => refuse(error, kept),
@@ -120,36 +114,35 @@ export function accountLifecycle(host: AccountHost, registry: AtomRegistry.AtomR
 	// Only its waits can be cut short, by a newer check: an answer that arrived is always settled, or a refusal would be lost with it.
 	const checkAccount = Effect.fnUntraced(function* (expected: number) {
 		const start = yield* Clock.currentTimeNanos
-		const answer = yield* host.read.pipe(
-			Effect.interruptible,
-			Effect.catchIf(isSignInAsked, error =>
-				Effect.flatMap(state.keeps, keeps => Effect.fail(keeps ? outsideTailnet : error))
-			),
-			Effect.result
-		)
+		const heard = yield* Effect.result(Effect.interruptible(host.read))
 		const end = yield* Clock.currentTimeNanos
-		if (state.isCurrent(expected)) {
-			const outside = Result.isFailure(answer) && Equal.equals(answer.failure, outsideTailnet)
-			const out = outside || (Result.isFailure(answer) && isOutOfReach(answer.failure))
-			if (!out) misses.answered()
-			const lasts = out && misses.missed(start, end)
-			// Someone let in reads on, so a miss as the network comes back is no outage yet, nor the end of one. Nobody known has a saved copy to wait for.
-			const known = AsyncResult.isSuccess(registry.get(state.currentAtom))
-			Atom.batch(() => {
-				registry.set(state.outsideAtom, outside)
-				if (!out || !known || lasts || outside) registry.set(state.reachableAtom, !out)
-			})
-		}
-		yield* state.commits.withPermit(
-			settle(expected, answer, {
-				call: Option.none(),
-				end,
-				method: Option.some('account.read'),
-				name: 'Read.firstValue',
-				start
+		return yield* state.commits.withPermit(
+			Effect.gen(function* () {
+				const kept = Result.isFailure(heard) && isSignInAsked(heard.failure) && (yield* state.keeps)
+				if (!state.isCurrent(expected)) return false
+				const answer = kept ? Result.fail(outsideTailnet) : heard
+				const denied = Result.isFailure(answer) && isDenied(answer.failure)
+				// Outside until an answer says otherwise: a request that got none tells nothing of it.
+				const outside = kept || (registry.get(state.outsideAtom) && Result.isFailure(answer) && !denied)
+				const out = outside || (Result.isFailure(answer) && isOutOfReach(answer.failure))
+				if (!out) misses.answered()
+				const lasts = out && misses.missed(start, end)
+				// Someone let in reads on, so a miss as the network comes back is no outage yet, nor the end of one. Nobody known has a saved copy to wait for.
+				const known = AsyncResult.isSuccess(registry.get(state.currentAtom))
+				Atom.batch(() => {
+					registry.set(state.outsideAtom, outside)
+					if (!out || !known || lasts || outside) registry.set(state.reachableAtom, !out)
+				})
+				yield* settle(answer, {
+					call: Option.none(),
+					end,
+					method: Option.some('account.read'),
+					name: 'Read.firstValue',
+					start
+				})
+				return state.isCurrent(expected) && Result.isFailure(answer) && !denied
 			})
 		)
-		return state.isCurrent(expected) && Result.isFailure(answer) && !isDenied(answer.failure)
 	}, Effect.uninterruptible)
 
 	// One at a time: a newer check asks only once an answer that arrived before it is settled, so the newest answer is always the last word.

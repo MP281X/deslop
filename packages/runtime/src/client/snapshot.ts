@@ -112,7 +112,7 @@ export function deviceSnapshots(host: SnapshotHostOptions) {
 					if (matches && session) return Option.some(found)
 					yield* clear
 					return Option.none()
-				}).pipe(Effect.option, Effect.map(Option.flatten)),
+				}),
 				save: Effect.fnUntraced(function* (account: Account, value: A) {
 					const epoch = yield* Effect.map(storage.read('epoch'), Option.getOrUndefined)
 					const stamp = epoch ?? `${DateTime.formatIso(yield* DateTime.now)}:${yield* Random.next}`

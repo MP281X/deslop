@@ -340,7 +340,10 @@ it.effect(
 		const read = registry.get(readAtom)
 		assert.deepStrictEqual(AsyncResult.value(read), Option.some('answer'))
 		assert.isTrue(AsyncResult.isFailure(read) && !isDeniedCause(read.cause))
-		assert.strictEqual(yield* Effect.flip(shell.ask(Answering, () => Effect.fail(signInAsked))), outsideTailnet)
+		assert.strictEqual(
+			yield* Effect.flip(shell.ask(Answering, () => Effect.die('Nothing is asked outside'))),
+			outsideTailnet
+		)
 
 		MutableRef.set(outside, false)
 		shell.check()

@@ -1,4 +1,4 @@
-import {Number, Clock, Effect, Equal, MutableRef, Option, Predicate, Semaphore, pipe} from 'effect'
+import {Number, Clock, Effect, Equal, MutableRef, Option, Predicate, Semaphore, Struct, pipe} from 'effect'
 import type {Schema} from 'effect'
 
 import {AsyncResult, Atom} from 'effect/reactivity'
@@ -53,21 +53,20 @@ export function accountState(host: AccountHost, registry: AtomRegistry.AtomRegis
 		const epoch = yield* host.snapshot.storage.read('epoch')
 		return MutableRef.get(copyAllowed) && Option.contains(epoch, kept.epoch) ? Option.some(kept.owner) : Option.none()
 	})
-	// Whether the copy was looked for since the launch.
+	// Whether the copy could be looked for since the launch.
 	const looked = MutableRef.make(false)
 	// Whether a caller asked to sign in keeps what this device holds: an iPhone the tailnet let in without a session, refused each time it leaves it. A session refused has ended, and a browser may be shared. What cannot be read now, such as on a locked phone, is not lost.
-	const keeps = Effect.catchTag(
-		Effect.gen(function* () {
-			if (host.leavesForSignIn) return false
-			const owner = yield* writer
-			// The answer can come before the copy is read.
-			if (Option.isNone(owner) && !MutableRef.get(looked)) return yield* snapshots.fromTailnet
-			return (
-				Option.exists(owner, account => !account.signOut) && Option.isSome(yield* host.snapshot.storage.read('epoch'))
-			)
-		}),
-		'SnapshotError',
-		() => Effect.succeed(true)
+	const keeps = Effect.gen(function* () {
+		if (host.leavesForSignIn) return false
+		const known = Option.orElse(MutableRef.get(confirmed), () =>
+			Option.map(MutableRef.get(reopened), Struct.get('owner'))
+		)
+		// The answer can come before the copy is read.
+		if (Option.isNone(known)) return !MutableRef.get(looked) && (yield* snapshots.fromTailnet)
+		return !known.value.signOut && Option.isSome(yield* host.snapshot.storage.read('epoch'))
+	}).pipe(
+		Effect.tapError(error => Effect.logWarning('What this device saved could not be read', error)),
+		Effect.catchTag('SnapshotError', () => Effect.succeed(true))
 	)
 	const checking = MutableRef.make(Option.none<number>())
 	const measured = MutableRef.make(Option.none<number>())
@@ -121,8 +120,9 @@ export function accountState(host: AccountHost, registry: AtomRegistry.AtomRegis
 				load: Effect.gen(function* () {
 					if (registry.get(credentialsAtom) !== 0 || !MutableRef.get(copyAllowed)) return Option.none()
 					const start = yield* Clock.currentTimeNanos
-					const found = yield* Effect.map(commits.withPermit(cache.load), Option.getOrUndefined)
-					MutableRef.set(looked, true)
+					const read = yield* Effect.option(commits.withPermit(cache.load))
+					if (Option.isSome(read)) MutableRef.set(looked, true)
+					const found = Option.getOrUndefined(Option.flatten(read))
 					if (registry.get(credentialsAtom) !== 0 || !MutableRef.get(copyAllowed) || Predicate.isUndefined(found)) {
 						return Option.none()
 					}

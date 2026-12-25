@@ -26,6 +26,7 @@ import {TestClock} from 'effect/testing'
 
 import {accountLifecycle} from '#client/account.ts'
 import type {AccountHost} from '#client/account.ts'
+import {SnapshotError} from '#client/snapshot.ts'
 import type {SnapshotEntry, SnapshotStorage} from '#client/snapshot.ts'
 import {AuthError, UserId} from '#shared/auth.ts'
 import {Account} from '#shared/schema.ts'
@@ -581,7 +582,17 @@ const refusedLater = Effect.fnUntraced(function* (owner: Account, options: {read
 	const before = yield* mount(Layer.succeed(Host, host))
 	yield* AtomRegistry.getResult(before.registry, before.lifecycle.account)
 	yield* before.lifecycle.snapshot(Schema.String).save(0, 'Own flight')
-	const app = yield* mount(Layer.succeed(Host, {...host, read: Effect.flatten(Queue.take(answers))}))
+	const locked = yield* Ref.make(false)
+	const storage = {
+		...fixture.host.storage,
+		read: Effect.fnUntraced(function* (entry: SnapshotEntry) {
+			if (yield* Ref.get(locked)) return yield* SnapshotError.make({cause: 'The iPhone is locked'})
+			return yield* fixture.host.storage.read(entry)
+		})
+	} satisfies SnapshotStorage
+	const app = yield* mount(
+		Layer.succeed(Host, {...host, read: Effect.flatten(Queue.take(answers)), snapshot: {...fixture.host, storage}})
+	)
 	return {
 		answer: Effect.fnUntraced(function* (next: Effect.Effect<Account, AuthError>) {
 			app.lifecycle.check()
@@ -590,7 +601,8 @@ const refusedLater = Effect.fnUntraced(function* (owner: Account, options: {read
 		}),
 		app,
 		copy: app.lifecycle.snapshot(Schema.String),
-		entries: fixture.entries
+		entries: fixture.entries,
+		locked
 	}
 })
 
@@ -607,6 +619,10 @@ it.effect(
 			assert.isTrue(phone.app.registry.get(phone.app.lifecycle.canReopen))
 			assert.isFalse(phone.app.registry.get(phone.app.lifecycle.reachable))
 			assert.isTrue(MutableHashMap.has(phone.entries, 'copy'))
+			// A server that cannot tell says nothing of where the iPhone is.
+			yield* phone.answer(Effect.fail(AuthError.make({message: 'Away', reason: 'Unavailable'})))
+			assert.isTrue(phone.app.registry.get(phone.app.lifecycle.outside))
+			assert.isFalse(phone.app.registry.get(phone.app.lifecycle.reachable))
 
 			yield* phone.answer(Effect.succeed(tailnet))
 			assert.deepStrictEqual(
@@ -672,5 +688,21 @@ it.effect(
 			AsyncResult.error(phone.app.registry.get(phone.app.lifecycle.account)),
 			Option.some(signInAsked)
 		)
+	})
+)
+
+it.effect(
+	'a refusal while the iPhone is locked loses nothing, before the copy is looked for or after',
+	Effect.fnUntraced(function* () {
+		for (const first of ['answer', 'copy'] as const) {
+			const phone = yield* refusedLater(tailnet, {leavesForSignIn: false})
+			yield* Ref.set(phone.locked, true)
+			if (first === 'copy') assert.deepStrictEqual(yield* phone.copy.load, Option.none())
+			yield* phone.answer(Effect.fail(signInAsked))
+			yield* Ref.set(phone.locked, false)
+			yield* phone.answer(Effect.fail(signInAsked))
+			assert.isTrue(phone.app.registry.get(phone.app.lifecycle.outside))
+			assert.isTrue(MutableHashMap.has(phone.entries, 'copy'))
+		}
 	})
 )

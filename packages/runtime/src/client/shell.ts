@@ -92,6 +92,7 @@ function makeShell(
 		if (registry.get(lifecycle.blocked) || generation !== registry.get(lifecycle.credentials)) {
 			return yield* AuthError.make({message: 'The account changed. Try again.', reason: 'Refused'})
 		}
+		if (registry.get(lifecycle.outside)) return yield* outsideTailnet
 		return yield* client.useSync(request).pipe(
 			Effect.flatten,
 			Effect.catchIf(isSignInAsked, error => lifecycle.taken(error)),
