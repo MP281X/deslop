@@ -175,6 +175,10 @@ html:active-view-transition-type(design-detail-in):has(.ui-reader) {
 	pointer-events: none;
 }
 
+.ui-paper[data-held] {
+	visibility: hidden;
+}
+
 @media (horizontal-viewport-segments: 2) {
 	.ui-paper {
 		--reader-seam: calc(env(viewport-segment-left 1 0) - env(viewport-segment-right 0 0));

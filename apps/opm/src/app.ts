@@ -15,6 +15,7 @@ import type {Save} from '#reads.ts'
 import type {ChapterKey} from '#chapters/contract.ts'
 import {
 	Model,
+	ReaderSize,
 	catalogued,
 	chapterToFollow,
 	followed,
@@ -247,6 +248,8 @@ const Screen = Component.define({
 				manifest: AsyncResult.initial(),
 				nextManifest: AsyncResult.initial(),
 				reader: readerFor(next.route),
+				// The web measures each reader as it opens; the iPhone knows its screen's size at any time.
+				readerSize: $.model.native ? $.model.readerSize : ReaderSize.make({}),
 				reported: HashSet.empty(),
 				route: next.route
 			})

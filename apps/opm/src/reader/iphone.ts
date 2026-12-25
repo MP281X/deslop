@@ -63,6 +63,7 @@ function pageView(screen: OpmScreen, page: Page) {
 
 const pagerView = packageView<{
 	aspects: readonly number[]
+	held: boolean
 	keys: readonly string[]
 	mounted: readonly string[]
 	placed: number
@@ -84,6 +85,7 @@ function pager(screen: OpmScreen, reader: NonNullable<OpmScreen['reader']>) {
 				.prop('renderer', screen.renderer)
 				.prop('selection', reader.selection)
 				.prop('placed', reader.placed)
+				.prop('held', Array.some(screen.turns, Struct.get('held')))
 				.prop('keys', [...Array.map(screen.turns, Struct.get('key')), ...tail])
 				.prop('mounted', [...Array.map(pages, Struct.get('slot')), ...tail])
 				// The edge fills its slot as a page alone does.
@@ -110,7 +112,7 @@ function pager(screen: OpmScreen, reader: NonNullable<OpmScreen['reader']>) {
 
 // The one state of the pane: the system's spinner where the page will stand, Apple's empty-state view, or the pages.
 function body(screen: OpmScreen, reader: NonNullable<OpmScreen['reader']>) {
-	if (reader.waiting || (reader.ready && screen.readerSize.width <= 0)) return waiting(readingOf(reader.title))
+	if (reader.waiting) return waiting(readingOf(reader.title))
 	if (reader.ready) return pager(screen, reader)
 	return unavailable<never>(system, {symbol: STATE_SYMBOLS.failed, title: couldNotLoad(reader.title)})
 }

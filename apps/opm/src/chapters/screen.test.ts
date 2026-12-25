@@ -102,6 +102,14 @@ function turnsIn(model: Model) {
 	return Array.map(chaptersScreen(model, DateTime.makeUnsafe(0)).turns, Struct.get('key'))
 }
 
+function heldAt(from: Model) {
+	return pipe(
+		chaptersScreen(from, DateTime.makeUnsafe(0)).turns,
+		Array.filter(Struct.get('held')),
+		Array.map(turn => Array.map(turn.pages, Struct.get('index')))
+	)
+}
+
 function moved(model: Model, direction: number) {
 	const screen = chaptersScreen(model, DateTime.makeUnsafe(0))
 	const keys = [...Array.map(screen.turns, Struct.get('key')), ...Array.fromNullishOr(screen.edge?.key)]
@@ -255,6 +263,25 @@ it('preserves a swipe when other turns reflow and resets it when the visible spr
 	const split = decoded(spread, 4)
 	assert.isTrue(Option.exists(split.reader, reader => reader.placed === 1))
 	assert.strictEqual(settleTurn(split, {...swipe, from: '3', page: 5}), split)
+})
+
+it('waits for a double page before the kept one, so the spread it opens on stays', () => {
+	const pages = ['a', 'b', 'c', 'd', 'e', 'f', 'g'] as const
+	const kept = progressAt(Option.some(Position.make({done: false, page: 4})), 1)
+	const model = {...open(manga(253, pages), kept), readerSize: ReaderSize.make({height: 669, width: 951})}
+	function drawn(from: Model, indexes: readonly number[]) {
+		return Array.reduce(indexes, from, (at, index) => {
+			const image = {aspect: index === 3 ? 1.4 : 0.7, index, src: pages[index] ?? ''}
+			return visibleSaves(reshaped(at, imageOf(at, image))).model
+		})
+	}
+	assert.deepStrictEqual(heldAt(drawn(model, [4])), [[3, 4]])
+	assert.deepStrictEqual(heldAt(drawn(model, [4, 3])), [[4, 5]])
+	const settled = drawn(model, [4, 3, 0, 1, 2, 5])
+	assert.isEmpty(heldAt(settled))
+	// Turned to later, a page still on its way shows as it loads.
+	assert.isEmpty(heldAt(moved(settled, 1)))
+	assert.isEmpty(heldAt({...model, readerSize: ReaderSize.make({height: 678, width: 466})}))
 })
 
 it('starts the strip again at the chapter being read once one of its chapters is repaired', () => {
