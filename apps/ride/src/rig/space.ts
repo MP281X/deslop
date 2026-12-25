@@ -53,12 +53,14 @@ export function normal(a: Vector): Vector {
 	const l = Number.max(Math.hypot(a[0], a[1], a[2]), 1e-12)
 	return [a[0] / l, a[1] / l, a[2] / l]
 }
+function framed(x: Vector, y: Vector, z: Vector, origin: Vector) {
+	return [x[0], x[1], x[2], y[0], y[1], y[2], z[0], z[1], z[2], origin[0], origin[1], origin[2]] satisfies Frame
+}
 // y points along `up`, x as near to `front` as it can
 export function frame(origin: Vector, up: Vector, front: Vector): Frame {
 	const y = normal(up)
 	const z = normal(cross(front, y))
-	const x = cross(y, z)
-	return [x[0], x[1], x[2], y[0], y[1], y[2], z[0], z[1], z[2], origin[0], origin[1], origin[2]]
+	return framed(cross(y, z), y, z, origin)
 }
 export function at(f: Frame, x: number, y: number, z: number): Vector {
 	return [
@@ -71,11 +73,12 @@ export function turn(f: Frame, x: number, y: number, z: number): Vector {
 	return [f[0] * x + f[3] * y + f[6] * z, f[1] * x + f[4] * y + f[7] * z, f[2] * x + f[5] * y + f[8] * z]
 }
 export function times(a: Frame, b: Frame): Frame {
-	const x = turn(a, b[0], b[1], b[2])
-	const y = turn(a, b[3], b[4], b[5])
-	const z = turn(a, b[6], b[7], b[8])
-	const origin = at(a, b[9], b[10], b[11])
-	return [x[0], x[1], x[2], y[0], y[1], y[2], z[0], z[1], z[2], origin[0], origin[1], origin[2]]
+	return framed(
+		turn(a, b[0], b[1], b[2]),
+		turn(a, b[3], b[4], b[5]),
+		turn(a, b[6], b[7], b[8]),
+		at(a, b[9], b[10], b[11])
+	)
 }
 // Frames only turn and move, so the way back is the transpose.
 export function back(f: Frame): Frame {
