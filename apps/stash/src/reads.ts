@@ -87,7 +87,7 @@ export class Device extends Context.Service<
 		readonly activation: Stream.Stream<void>
 		// Lets go of a queued save Stash has not taken, so it is never sent again.
 		readonly discardShare: (id: ShareId) => Effect.Effect<void, NotesError>
-		readonly drop: Option.Option<(available: boolean) => Stream.Stream<string>>
+		readonly drop: (available: boolean) => Stream.Stream<string>
 		// The saves Stash refused or couldn’t take, after the ones it took are let go.
 		readonly settleShares: Effect.Effect<readonly Refused[], NotesError>
 	}
@@ -96,11 +96,7 @@ export class Device extends Context.Service<
 export const activated = Stream.unwrap(Effect.map(Device, Struct.get('activation')))
 
 export function dropped(options: {available: boolean}) {
-	return Stream.unwrap(
-		Effect.map(Device, device =>
-			Option.match(device.drop, {onNone: () => Stream.empty, onSome: drop => drop(options.available)})
-		)
-	)
+	return Stream.unwrap(Effect.map(Device, device => device.drop(options.available)))
 }
 
 export type Action = typeof Action.Type

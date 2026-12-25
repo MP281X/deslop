@@ -37,7 +37,7 @@ function organizedTags(tags: string[], inUse: string[]) {
 				title: 'Note'
 			}),
 			Array.map(inUse, tag => TagName.make(tag))
-		).tags,
+		),
 		Struct.get('name')
 	)
 }

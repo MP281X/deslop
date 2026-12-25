@@ -70,11 +70,6 @@ export class Notes extends Context.Service<Notes>()('@deslop/stash/notes/server/
 
 		const digest = yield* Digest.Digest
 
-		// A capture or upload that repeats a saved note leaves its id retired into it, so a resend after deletion is refused as deleted.
-		function retireInto(id: NoteId, found: Note) {
-			return writes.retire({id, mergedInto: Option.some(found.id)})
-		}
-
 		const receive = Effect.fnUntraced(function* (input: {
 			body: Stream.Stream<Uint8Array, unknown>
 			id: NoteId
@@ -97,11 +92,11 @@ export class Notes extends Context.Service<Notes>()('@deslop/stash/notes/server/
 					// Removal holds the same permit, so an upload either lands before it or finds its id retired.
 					const prior = Option.getOrUndefined(yield* replay(input.id))
 					if (Predicate.isNotUndefined(prior)) return {id: prior, inserted: false}
-					if (Option.isSome(yield* writes.findNote(input.id))) return {id: input.id, inserted: false}
 					const found = Option.getOrUndefined(yield* writes.findSaved({id: input.id, identity}))
 					// The same photo again brings no words, so the note it repeats has nothing new to read.
 					if (Predicate.isNotUndefined(found)) {
-						yield* retireInto(input.id, found)
+						// Retired into the note it repeats, its id is refused as deleted once that note is.
+						if (found.id !== input.id) yield* writes.retire({id: input.id, mergedInto: Option.some(found.id)})
 						return {id: found.id, inserted: false}
 					}
 					const note = newNote({id: input.id, text: ''}, Option.none(), Option.some(input.type), identity)
@@ -143,7 +138,7 @@ export class Notes extends Context.Service<Notes>()('@deslop/stash/notes/server/
 							return {changed: true, id: input.id}
 						}
 						const changed = yield* writes.share(found, capture)
-						if (found.id !== input.id) yield* retireInto(input.id, found)
+						if (found.id !== input.id) yield* writes.retire({id: input.id, mergedInto: Option.some(found.id)})
 						return {changed, id: found.id}
 					}),
 					sql.withTransaction,
@@ -176,11 +171,8 @@ export class Notes extends Context.Service<Notes>()('@deslop/stash/notes/server/
 					input: Omit<Parameters<typeof writes.read>[1], 'pictures'> & {readonly pictures: readonly Image[]}
 				) {
 					const staged = yield* asNotesError(files.stage(input.pictures))
-					yield* Effect.forEach(
-						Option.toArray(yield* publication(id, writes.read(id, {...input, pictures: staged}))),
-						files.discard,
-						{concurrency: 1, discard: true}
-					)
+					const replaced = yield* publication(id, writes.read(id, {...input, pictures: staged}))
+					yield* Effect.transposeOption(Option.map(replaced, files.discard))
 				},
 				Effect.scoped,
 				withReactivity
@@ -201,11 +193,8 @@ export class Notes extends Context.Service<Notes>()('@deslop/stash/notes/server/
 						asNotesError
 					)
 					// The run writes the note's files, so they go once it ended; the note is gone by then, and a file left behind goes at the next start.
-					yield* Effect.forEach(Option.toArray(gone.run), Fiber.await, {concurrency: 1, discard: true})
-					yield* publication(
-						id,
-						Effect.forEach(Option.toArray(gone.folder), files.discard, {concurrency: 1, discard: true})
-					)
+					yield* Effect.transposeOption(Option.map(gone.run, Fiber.await))
+					yield* publication(id, Effect.transposeOption(Option.map(gone.folder, files.discard)))
 				},
 				withReactivity,
 				Effect.uninterruptible

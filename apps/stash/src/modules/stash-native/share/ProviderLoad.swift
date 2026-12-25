@@ -8,7 +8,6 @@ enum ProviderFailure: LocalizedError {
 
 func loaded<T: Sendable>(
   until deadline: DispatchTime,
-  discard: @escaping @Sendable (T) -> Void = { _ in },
   _ start: (@escaping @Sendable (T?, Error?) -> Void) -> Progress
 ) async throws -> T {
   let load = ProviderLoad<T>(deadline: deadline)
@@ -24,7 +23,7 @@ func loaded<T: Sendable>(
       DispatchQueue.global().asyncAfter(deadline: deadline, execute: timer)
       let progress = start { value, error in
         if let value {
-          if !load.end(.success(value), fromCallback: true) { discard(value) }
+          load.end(.success(value), fromCallback: true)
         } else {
           load.end(.failure(error ?? CocoaError(.fileReadUnknown)), fromCallback: true)
         }
@@ -74,28 +73,26 @@ private final class ProviderLoad<T: Sendable>: @unchecked Sendable {
     if cancel { DispatchQueue.global().async { progress.cancel() } }
   }
 
-  @discardableResult
-  func end(_ answer: Result<T, Error>, cancelLoad: Bool = false, fromCallback: Bool = false) -> Bool {
+  func end(_ answer: Result<T, Error>, cancelLoad: Bool = false, fromCallback: Bool = false) {
     let winner = lock.withLock {
-      () -> (CheckedContinuation<T, Error>?, DispatchWorkItem?, Progress?, Result<T, Error>, Bool)? in
+      () -> (CheckedContinuation<T, Error>?, DispatchWorkItem?, Progress?, Result<T, Error>)? in
       guard !finished else { return nil }
       let late = fromCallback && DispatchTime.now() >= deadline
       let resolved = late ? .failure(ProviderFailure.timedOut) : answer
       finished = true
       if continuation == nil { earlyAnswer = resolved }
       cancelled = cancelLoad || late
-      let handles = (continuation, timer, cancelled ? progress : nil, resolved, late)
+      let handles = (continuation, timer, cancelled ? progress : nil, resolved)
       continuation = nil
       timer = nil
       progress = nil
       return handles
     }
-    guard let (continuation, timer, progress, resolved, late) = winner else { return false }
+    guard let (continuation, timer, progress, resolved) = winner else { return }
     timer?.cancel()
     continuation?.resume(with: resolved)
     // Progress is allowed to call the provider's callback immediately.
     if let progress { DispatchQueue.global().async { progress.cancel() } }
-    return !late
   }
 }
 
