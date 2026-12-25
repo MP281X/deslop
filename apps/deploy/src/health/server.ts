@@ -21,6 +21,7 @@ import {
 
 import {RANGE_DURATIONS} from '@deslop/components/range'
 import type {WallRange} from '@deslop/components/range'
+import {sharedRead} from '@deslop/runtime/server/shared-read'
 import {detached} from '@deslop/runtime/shared/spans'
 import {watchTiles} from '@deslop/runtime/shared/wall'
 
@@ -137,8 +138,7 @@ export class MachineHealth extends Context.Service<MachineHealth>()('@deslop/dep
 				Stream.mapEffect(Stream.tick('10 seconds'), () => day)
 			),
 			Stream.mapEffect(live => look({day: live[2], snapshot: live[0], starts: live[1]})),
-			// Held only while someone watches: kept any longer, a read that failed would replay to whoever asks again.
-			Stream.share({capacity: 1, replay: 1, strategy: 'sliding'})
+			sharedRead
 		)
 		const stands = Stream.map(reads, found => standsOf(found, familyOf))
 		// Over the range a page or an agent asks for, of the apps shown alone: read anew every minute, and when another is shown. That one waits for its history, or it would be drawn as idle.

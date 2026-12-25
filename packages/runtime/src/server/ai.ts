@@ -41,6 +41,22 @@ export function aiFailure(cause: AiError.AiError | AiUnavailableError | Cause.Ti
 	)
 }
 
+// Whether the person's AI account is why, as with no key, one that is refused or no credit: asking again changes nothing until they see to it.
+export function isAccountFailure(
+	cause: AiError.AiError | AiUnavailableError | Cause.TimeoutError | Schema.SchemaError
+) {
+	return (
+		Predicate.isTagged(cause, 'AiUnavailableError') ||
+		Schema.is(
+			Schema.Struct({
+				reason: Schema.Struct({
+					http: Schema.Struct({response: Schema.Struct({status: Schema.Literals([401, 402, 403])})})
+				})
+			})
+		)(cause)
+	)
+}
+
 export class AiGateway extends Context.Service<AiGateway>()('@deslop/runtime/server/ai/AiGateway', {
 	make: Effect.gen(function* () {
 		const app = Schema.decodeOption(AiApp)(yield* appName)

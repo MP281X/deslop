@@ -3,7 +3,7 @@ import {Array, Effect, Number, Option, Predicate, Schema, Struct, pipe} from 'ef
 import {Reactivity} from 'effect/reactivity'
 import {SqlClient, SqlSchema} from 'effect/sql'
 
-import {HALF_OF_A_SPLIT, SPLIT_ABOVE, TagRow, tagSpelling} from './shared.ts'
+import {HALF_OF_A_SPLIT, SPLIT_ABOVE, TagRow, tagLabel} from './shared.ts'
 
 import {NoteId, TagName} from '#notes/contract.ts'
 import {indexTags} from '#notes/migrations.ts'
@@ -48,7 +48,7 @@ export const balanceTags = Effect.fn('Pages.rebalance')(function* () {
 		const known = Array.map(notes, Struct.get('id'))
 		const halves = Array.map(answer.tags, half => ({
 			...half,
-			name: tagSpelling(half.name),
+			name: tagLabel(half.name),
 			notes: Array.dedupe(Array.intersection(half.notes, known))
 		}))
 		const [first, second] = halves

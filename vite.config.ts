@@ -104,6 +104,11 @@ const WORDING_SYNTAX = [
 		selector: 'CallExpression[callee.property.name="Unavailable"]'
 	},
 	{
+		message:
+			'Share a stream through sharedRead of @deslop/runtime/server/shared-read: a shared read that fails otherwise stays ended for as long as one sleeping watcher holds it.',
+		selector: 'MemberExpression[object.name="Stream"][property.name="share"]'
+	},
+	{
 		message: 'Write a count with its noun through countOf or nounOf from @deslop/components/format.',
 		selector:
 			'ConditionalExpression[test.operator="==="][test.right.value=1] > Literal.consequent[value=/^ ?(?:1 )?[a-z]+$/u], ConditionalExpression[test.operator="==="][test.right.value=1] > TemplateLiteral.alternate > TemplateElement:last-child[value.raw=/^ [a-z]+$/u]'

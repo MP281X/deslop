@@ -19,6 +19,8 @@ import {Reactivity} from 'effect/reactivity'
 import type {SqlError} from 'effect/sql'
 import {SqlClient, SqlSchema} from 'effect/sql'
 
+import {sharedRead} from '@deslop/runtime/server/shared-read'
+
 import {
 	Chapter,
 	CatalogueEvent,
@@ -104,7 +106,7 @@ export const makeCatalogue = Effect.gen(function* () {
 		),
 		Stream.mapError(readError),
 		Stream.changesWith((before, after) => before.revision === after.revision),
-		Stream.share({capacity: 1, replay: 1, strategy: 'sliding'})
+		sharedRead
 	)
 	// One reader stays on the list, so a connection finds it read. A failed read lets it go, and the next one reads it afresh.
 	// oxlint-disable-next-line @deslop/lint/every-so-often -- One reader that never ends, started again only when a read fails.

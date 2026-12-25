@@ -6,6 +6,7 @@ import {
 	Equal,
 	Filter,
 	Function,
+	HashSet,
 	MutableHashMap,
 	Number,
 	Option,
@@ -286,8 +287,11 @@ function kept(from: Saved, now: DateTime.Utc, make: () => Save) {
 // Everything saved: what is stuck first, then the shares on their way, then the notes, newest first.
 export function savesOf(model: Model, now: DateTime.Utc) {
 	const notes = notesOf(model.notes)
-	// Signed out, as with nothing saved, no title of the last list stays behind.
-	if (Array.isReadonlyArrayEmpty(notes)) MutableHashMap.clear(saves)
+	// No title stays behind once its save is gone, or all are after a sign-out.
+	const listed = HashSet.fromIterable<string>(Array.map([...model.refused, ...notes], Struct.get('id')))
+	for (const id of Array.fromIterable(MutableHashMap.keys(saves))) {
+		if (!HashSet.has(listed, id)) MutableHashMap.remove(saves, id)
+	}
 	const [stuck, fine] = Array.partition(
 		[
 			...pipe(

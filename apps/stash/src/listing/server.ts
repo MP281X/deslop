@@ -3,6 +3,9 @@ import {Array, Context, Effect, Layer, Option, Schema, Stream, String, Struct, p
 import {Digest} from 'effect/crypto'
 import {SqlClient} from 'effect/sql'
 
+import {sharedRead} from '@deslop/runtime/server/shared-read'
+import {detached} from '@deslop/runtime/shared/spans'
+
 import {listingQueries} from './queries.ts'
 
 import {NoteTile, NotesEvent} from '#notes/contract.ts'
@@ -19,6 +22,15 @@ export class Listing extends Context.Service<Listing>()('@deslop/stash/listing/s
 		const queries = listingQueries(sql)
 
 		const digest = yield* Digest.Digest
+		const readList = Effect.gen(function* () {
+			const notes = Array.map(
+				yield* queries.matching({limit: -1, offset: 0, query: Option.none(), status: Option.none()}),
+				tileOf
+			)
+			yield* Effect.annotateCurrentSpan('count', notes.length)
+			const text = yield* Schema.encodeEffect(TilesJson)(notes)
+			return {notes, revision: yield* digest.digestHex(Digest.sha256, new TextEncoder().encode(text))}
+		})
 		// The whole list each time it changes, read once for every reader.
 		const lists = yield* sql.reactive(['notes'], Effect.void).pipe(
 			Stream.buffer({capacity: 1, strategy: 'sliding'}),
@@ -26,15 +38,10 @@ export class Listing extends Context.Service<Listing>()('@deslop/stash/listing/s
 				Effect.fnUntraced(function* (_, sent) {
 					// The answer to a write goes out first, and writes close together make two lists at most.
 					if (sent > 0) yield* Effect.sleep('20 millis')
-					const notes = Array.map(
-						yield* queries.matching({limit: -1, offset: 0, query: Option.none(), status: Option.none()}),
-						tileOf
-					)
-					const text = yield* Schema.encodeEffect(TilesJson)(notes)
-					return {notes, revision: yield* digest.digestHex(Digest.sha256, new TextEncoder().encode(text))}
+					return yield* detached('Listing.read', readList)
 				})
 			),
-			Stream.share({capacity: 1, replay: 1, strategy: 'sliding'})
+			sharedRead
 		)
 
 		return {
