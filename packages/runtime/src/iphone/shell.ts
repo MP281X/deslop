@@ -11,8 +11,6 @@ import {AppState} from 'react-native'
 import WebSocket from 'react-native/Libraries/WebSocket/WebSocket'
 
 import {iphoneRouter} from '@deslop/components/native/router'
-// By this name Metro keeps it out of the prebundle and fills in a test build's own server.
-import {iphoneOrigins} from '@deslop/runtime/shared/origins'
 
 import {onWake} from '#client/connection.ts'
 import {layerSocketProtocol} from '#client/protocol.ts'
@@ -25,6 +23,7 @@ import {iphoneSession} from '#iphone/session.ts'
 import type {IPhoneSessionStore} from '#iphone/session.ts'
 import {layerIPhoneTelemetry} from '#iphone/telemetry.ts'
 import {layerUpdates} from '#iphone/updates.ts'
+import {iphoneOrigins} from '#shared/origins.ts'
 import {FirstValueSink} from '#shared/telemetry.ts'
 
 declare type DeviceModule = {

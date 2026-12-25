@@ -7,15 +7,10 @@ import type {SwiftUI} from './swift-ui.ts'
 import {SIGN_OUT_FAILED, failureAlert} from '#src/shared/components.ts'
 import type {FailureAlertOptions, Press, QuestionOptions} from '#src/shared/model.ts'
 
-// The system's alert over the whole screen, in Liquid Glass, once what stands there has closed: iOS drops one asked for before.
+// The system's alert over the whole screen, in Liquid Glass, once what stands there has closed, the alert before it too: iOS drops one asked for sooner.
 function systemAlert<M>(
 	ui: SwiftUI,
-	options: {
-		readonly actions: readonly Leaf<M>[]
-		readonly key: string
-		readonly message?: string | undefined
-		readonly title: string
-	}
+	options: {readonly actions: readonly Leaf<M>[]; readonly message?: string | undefined; readonly title: string}
 ) {
 	const alert = ui
 		.Alert<M>()
@@ -30,7 +25,7 @@ function systemAlert<M>(
 			Predicate.isNotUndefined(options.message) &&
 				ui.Slot<M>().prop('name', 'message').children(ui.Text<M>().prop('text', options.message))
 		)
-	return pagePart<M>().key(options.key).prop('over', true).children(alert)
+	return pagePart<M>().key(options.title).prop('over', true).children(alert)
 }
 
 // A failed action: what failed as its title, the cause under it, and OK.
@@ -42,7 +37,6 @@ export function systemFailure<M>(ui: SwiftUI, alert: FailureAlertOptions) {
 				'buttonPress'
 			)
 		],
-		key: 'alert',
 		message: alert.cause,
 		title: alert.label
 	})
@@ -77,7 +71,6 @@ export function systemQuestion<M>(ui: SwiftUI, question: QuestionOptions) {
 				'buttonPress'
 			)
 		],
-		key: 'question',
 		title: question.title
 	})
 }

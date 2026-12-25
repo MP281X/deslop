@@ -68,7 +68,7 @@ struct SidebarPageView: ExpoSwiftUI.View {
         .background(Color(uiColor: .systemGroupedBackground))
         .environment(\.pageReturns, returns)
     }
-    .background { ForEach(Array(parts.filter(\.props.over).enumerated()), id: \.offset) { $1 } }
+    .background { ForEach(Array(parts.filter(\.props.over).enumerated()), id: \.offset) { $1.id(ObjectIdentifier($1.props)) } }
     .onChange(of: props.items, initial: true) { items = Self.decoded($1) ?? [] }
     .onChange(of: props.account, initial: true) { account = Self.decoded($1) }
     .sensoryFeedback(trigger: props.writeCount) { _, _ in props.writeFeedback == "error" ? .error : .success }
