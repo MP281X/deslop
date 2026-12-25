@@ -304,7 +304,7 @@
 	}
 }
 
-/* The days after it, in the place of its codes when it has none: as many side by side as fit. */
+/* The other days, in the place of its codes when it has none: as many side by side as fit. */
 .ui-next-days {
 	display: grid;
 	grid-column: auto;
@@ -344,6 +344,19 @@
 
 		> * + * {
 			margin-top: 32px;
+		}
+	}
+	/* The days before the last stand over it. */
+	.ui-split:has(> .ui-next-days[data-before]) {
+		display: flex;
+		flex-direction: column;
+
+		> * {
+			flex: none;
+		}
+		> .ui-next-days {
+			order: -1;
+			padding-block: 16px;
 		}
 	}
 }

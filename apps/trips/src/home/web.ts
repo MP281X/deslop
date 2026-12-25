@@ -1,4 +1,4 @@
-import {Array, Number, Option, Struct, pipe} from 'effect'
+import {Array, Function, Number, Option, Struct, pipe} from 'effect'
 
 import {Answer} from '@deslop/components/web/answer'
 import {Button, MoreMenu} from '@deslop/components/web/controls'
@@ -114,32 +114,32 @@ export function linesPage(h: WebHost, screen: TripsScreen) {
 		Array.findFirst(ride => Option.contains(screen.opened, ride.id)),
 		Option.map(ride => ({ride, ticket: boarding(ride, screen)}))
 	)
-	// With nothing to board with, the days after the open ride's stand in its place, and under it on a phone.
-	const bare = Option.exists(
+	// With nothing to board with, the days after the open ride's stand in its place, and under it on a phone; after the last, the ones before it.
+	const bare = !Option.exists(
 		opened,
 		found =>
-			!found.ticket.reading && Array.isReadonlyArrayEmpty(found.ticket.codes) && Option.isNone(found.ticket.opens)
+			found.ticket.reading || Array.isReadonlyArrayNonEmpty(found.ticket.codes) || Option.isSome(found.ticket.opens)
 	)
 	const days = dayLines(screen.lines)
-	const [here, next] = Array.splitAt(
+	const at = pipe(
 		days,
-		pipe(
-			days,
-			Array.findFirstIndex(Array.some(line => Array.some(line.rides, ride => Option.contains(screen.opened, ride.id)))),
-			Option.filter(() => bare),
-			Option.match({onNone: () => days.length, onSome: Number.increment})
-		)
+		Array.findFirstIndex(Array.some(line => Array.some(line.rides, ride => Option.contains(screen.opened, ride.id)))),
+		Option.getOrElse(Function.constant(0))
 	)
+	const last = at === Number.decrement(days.length)
+	const [before, after] = Array.splitAt(days, last ? at : Number.increment(at))
+	const [here, others] = last ? [after, before] : [before, after]
 	return Split(h, {
 		key: Option.none(),
 		label: 'Trips',
 		leave: Option.none(),
 		opened: bare
-			? Array.isReadonlyArrayNonEmpty(next) &&
+			? Array.isReadonlyArrayNonEmpty(others) &&
 				NextDays(
 					h,
-					Array.map(next, day => Array.map(day, line => dayLine(h, screen, line)))
-				).key(next[0][0].id)
+					Array.map(others, day => Array.map(day, line => dayLine(h, screen, line))),
+					{before: last}
+				).key(others[0][0].id)
 			: Option.getOrUndefined(
 					Option.map(opened, found =>
 						Opened(h, {chosen: false, href: hrefOf(found.ride), id: found.ride.id, label: found.ride.number}).children(
@@ -152,7 +152,7 @@ export function linesPage(h: WebHost, screen: TripsScreen) {
 				screen,
 				Lines(h)
 					.key(screen.past.shown ? 'past' : 'ahead')
-					.children(...Array.map(Array.flatten(here), line => dayLine(h, screen, line)))
+					.children(...Array.map(Array.flatten(bare ? here : days), line => dayLine(h, screen, line)))
 			),
 			// The same under the thumb on a phone, whose page the line fills.
 			Option.getOrUndefined(
