@@ -59,7 +59,8 @@ export class SignIns extends Context.Service<SignIns>()('@deslop/gateway/sign-in
 							const secret = yield* sessions.create({
 								address: Option.fromNullishOr(headers[CLIENT_HEADER]),
 								browser: headers['user-agent'] ?? 'Browser',
-								name: profile.login
+								name: profile.login,
+								unclaimed: Option.isSome(pending.app)
 							})
 							if (Option.isNone(pending.app)) {
 								return {session: Option.some(Redacted.make(secret)), state, target: pending.next}
@@ -93,6 +94,11 @@ export class SignIns extends Context.Service<SignIns>()('@deslop/gateway/sign-in
 				const secret = Cookies.parseHeader(headers['cookie'] ?? '')[SESSION_COOKIE] ?? ''
 				if (!String.isEmpty(secret)) yield* sessions.forget(secret)
 				return next
+			}),
+			// Ends the session of an app's link that a browser asked for: whoever reads the address later, in the history or on the way, has nothing.
+			spend: Effect.fn('SignIns.spend')(function* (query: URLSearchParams) {
+				const secret = query.get('session') ?? ''
+				if (!String.isEmpty(secret)) yield* sessions.forget(secret)
 			}),
 			start: Effect.fn('SignIns.start')(function* (query: URLSearchParams) {
 				const app = yield* query.has('app')

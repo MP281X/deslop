@@ -2,11 +2,20 @@
 import {Function, Number} from 'effect'
 
 import {clamp} from '#rig/space.ts'
+import type {Mark} from '#room/contract.ts'
 
 // Above this the cape burns and the heart breaks.
 export const FAST = 50
 export const SLOWEST = 26
 export const TOP = 88
+
+// After a broken heart time runs slowly, and quicker and quicker until it is as fast as ever.
+export function quicker(slow: number, dt: number) {
+	return slow + (1 - slow) * (1 - Math.exp(-dt * (slow < 0.5 ? 9 : 5)))
+}
+
+// Along the way, across it and up.
+export type Spot = {readonly s: number; readonly x: number; readonly y: number}
 
 // The menu's sliders.
 export type Sliders = {readonly dive: number; readonly gravity: number; readonly lift: number}
@@ -79,6 +88,31 @@ export class Rider {
 		this.thrown = other.thrown
 		this.hurt = other.hurt
 		this.sliders = other.sliders
+	}
+
+	spot() {
+		return {s: this.s, x: this.x, y: this.y} satisfies Spot
+	}
+
+	put(at: Spot) {
+		this.s = at.s
+		this.x = at.x
+		this.y = at.y
+	}
+
+	// Where another machine says it is and how it moves.
+	take(mark: Mark) {
+		this.put(mark)
+		this.vs = mark.vs
+		this.vx = mark.vx
+		this.vy = mark.vy
+		this.along = mark.speed
+		this.air = mark.air
+		this.hold = mark.hold
+		this.aim = mark.aim
+		this.sure = mark.sure
+		this.thrown = mark.thrown
+		this.hurt = mark.hurt
 	}
 
 	// A step begins: what the sliders say, bent by its own gift.

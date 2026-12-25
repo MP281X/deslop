@@ -1,4 +1,4 @@
-/* What narrows a page, in its bar: one square control of a piece for each choice, the one shown filled in ink. */
+/* What narrows a page, in its bar: one square control of a piece for each choice, the one shown filled in the app's accent. */
 .ui-tag-rail {
 	display: flex;
 	flex: none;
@@ -32,7 +32,7 @@
 }
 
 .ui-tag[aria-current='true'] {
-	background: var(--ink);
+	background: var(--accent);
 	color: var(--panel);
 }
 .ui-tag[aria-current='true']:focus-visible {

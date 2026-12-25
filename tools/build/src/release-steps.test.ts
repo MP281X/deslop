@@ -222,11 +222,8 @@ it.effect(
 it('shares a release round-robin across the Macs, so the busiest archives at most one app more than another', () => {
 	const apps = ['deploy', 'gateway', 'opm', 'portfolio', 'scope', 'stash', 'trips']
 	assert.deepStrictEqual(shareBuilds(apps, MAC_RUNNERS), [
-		['deploy', 'stash'],
-		['gateway', 'trips'],
-		['opm'],
-		['portfolio'],
-		['scope']
+		['deploy', 'opm', 'scope', 'trips'],
+		['gateway', 'portfolio', 'stash']
 	])
 	assert.deepStrictEqual(shareBuilds(['opm', 'stash'], MAC_RUNNERS), [['opm'], ['stash']])
 	assert.deepStrictEqual(shareBuilds([], MAC_RUNNERS), [])

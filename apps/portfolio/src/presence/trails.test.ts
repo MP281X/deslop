@@ -1,10 +1,12 @@
 import {assert, it} from '@effect/vitest'
 
-import {Array, Effect, Option, Queue, Stream, Struct, SubscriptionRef, pipe} from 'effect'
+import {Array, Effect, Option, Queue, Ref, Stream, Struct, SubscriptionRef, pipe} from 'effect'
+
+import {TestClock} from 'effect/testing'
 
 import type {Page} from './contract.ts'
 import {MoveVisitor, Scene, Visitor, VisitorId} from './contract.ts'
-import {drawings} from './screen.ts'
+import {drawingTimes, drawings} from './screen.ts'
 import {Viewport, appendTrails, frame, trailCells} from './shared.ts'
 
 const START = {color: '#da702c', id: 'a', x: 0, y: 0}
@@ -95,5 +97,27 @@ it.effect(
 		yield* SubscriptionRef.set(clock, {at: 1200, x: 0.9})
 		yield* SubscriptionRef.set(motion, true)
 		assert.deepStrictEqual(yield* Queue.take(drawn), Option.some(1))
+	})
+)
+
+it.effect(
+	'draws for a second after a change at rest, and never while nothing changes',
+	Effect.fnUntraced(function* () {
+		const changes = yield* SubscriptionRef.make(0)
+		const times = yield* Ref.make(Array.empty<number>())
+		yield* SubscriptionRef.changes(changes).pipe(
+			drawingTimes,
+			Stream.runForEach(at => Ref.update(times, Array.append(at))),
+			Effect.forkScoped({startImmediately: true})
+		)
+		const rest = Effect.repeat(TestClock.adjust('10 millis'), {times: 300})
+		yield* rest
+		const first = Array.length(yield* Ref.get(times))
+		yield* rest
+		assert.strictEqual(Array.length(yield* Ref.get(times)), first)
+		yield* SubscriptionRef.set(changes, 1)
+		yield* rest
+		const drawn = Array.drop(yield* Ref.get(times), first)
+		assert.isAtLeast(Option.getOrThrow(Array.last(drawn)) - Option.getOrThrow(Array.head(drawn)), 1000)
 	})
 )

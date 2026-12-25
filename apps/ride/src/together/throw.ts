@@ -25,7 +25,7 @@ export const throwUp: RuleKind = {
 	name: 'Throw',
 	rule: game => ({
 		hear: figure => {
-			figure.rider.tread()
+			figure.carried(game.time)
 		},
 		step: figure => {
 			if (figure.rode <= 5) return

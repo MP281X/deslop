@@ -1,28 +1,13 @@
-import {
-	Array,
-	DateTime,
-	Duration,
-	Function,
-	Number,
-	Option,
-	Predicate,
-	Record,
-	Result,
-	String,
-	Struct,
-	pipe
-} from 'effect'
-import type {Effect} from 'effect'
+import {Array, DateTime, Duration, Function, Number, Option, Predicate, String, Struct, pipe} from 'effect'
 
+import {appTitle} from '@deslop/components/components'
 import {capacityOf, memoryOf, percentOf, spanOf, timesOf, windowOf} from '@deslop/components/format'
 import {Tile} from '@deslop/components/wall'
 import {Notice, NoticeId} from '@deslop/runtime/server/notifications'
 
 import {MACHINE} from '#inventory/contract.ts'
-import type {InventoryItem, ItemId} from '#inventory/contract.ts'
-import {OUT_OF_MEMORY, STOPPED_CLEAN, deslopApp, itemOwner, workloadTitle} from '#inventory/shared.ts'
-import type {AppStarts} from '#metrics/contract.ts'
-import type {Metrics} from '#metrics/server.ts'
+import {OUT_OF_MEMORY, STOPPED_CLEAN} from '#inventory/shared.ts'
+import type {AppStarts, Disk, MachineSample, Sample} from '#metrics/contract.ts'
 
 // A crash loop: three starts within ten minutes. It holds until thirty minutes pass without a start.
 export const LOOP = {starts: 3, steady: Duration.minutes(30), window: Duration.minutes(10)} as const
@@ -63,20 +48,23 @@ export function crashLoop(starts: readonly DateTime.Utc[], now: DateTime.Utc) {
 	)
 }
 
-// Since when RAM has stayed above its limit, carried from the last reading; a reading at or below it, or none, ends the run.
-export function ramSince(
-	previous: Option.Option<DateTime.Utc>,
-	point: Option.Option<{at: DateTime.Utc; share: number}>
-) {
-	return pipe(
-		point,
-		Option.filter(reading => reading.share > PRESSURE.ram),
-		Option.map(reading => Option.getOrElse(previous, () => reading.at))
+// How full RAM is, if it was above its limit for ten of the last twelve minutes: a restart of Deploy or a short dip may cost two, never the run.
+export function ramShortage(minutes: readonly (MachineSample | Sample)[], now: DateTime.Utc) {
+	const window = {maximum: now, minimum: DateTime.subtract(now, {minutes: 12})}
+	const short = pipe(
+		minutes,
+		Array.filter(minute => DateTime.between(minute.since, window)),
+		Array.map(minute => ({share: (minute.memoryUsed * 100) / minute.memoryTotal, total: minute.memoryTotal})),
+		Array.filter(minute => minute.share > PRESSURE.ram)
 	)
+	return Option.filter(Array.last(short), () => short.length >= Duration.toMinutes(PRESSURE.sustained))
 }
 
 // When the disks fill, if within a day: at the last day's growth or its last quarter's, the slower of the two, so growth given back or over with doesn't count. Hours nobody read add none, so a short history says nothing. The last hundredth always counts as a day's growth, or full disks, which grow no more, would fall silent.
-export function diskOutlook(storage: Effect.Success<Metrics['Service']['storage']>, now: DateTime.Utc) {
+export function diskOutlook(
+	storage: {readonly day: readonly (MachineSample | Sample)[]; readonly disks: readonly Disk[]},
+	now: DateTime.Utc
+) {
 	const total = pipe(storage.disks, Array.map(Struct.get('total')), Number.sumAll)
 	const used = pipe(storage.disks, Array.map(Struct.get('used')), Number.sumAll)
 	function grownOver(span: Duration.Duration) {
@@ -106,34 +94,19 @@ function crashed(app: AppStarts[number]) {
 	return Array.findFirst(app.stops, stop => stop.reason !== STOPPED_CLEAN)
 }
 
-// Each app in a crash loop, named as its row is, with how often it started this hour, why its last run crashed and the most memory that run held.
-export function crashesOf(starts: AppStarts, items: readonly InventoryItem[], now: DateTime.Utc) {
-	const owners = Record.fromIterableBy(items, itemOwner)
-	return Array.filterMap(starts, app =>
-		Option.all({item: Option.fromUndefinedOr(owners[app.id]), loop: crashLoop(app.at, now)}).pipe(
-			Option.map(found => ({
-				item: found.item.id,
+// Each app in a crash loop, with how often it started this hour, why its last run crashed and the most memory that run held. The journal alone says it: a slow look at the services would withdraw an alert that stands.
+export function crashesOf(starts: AppStarts, now: DateTime.Utc) {
+	return Array.flatMap(starts, app =>
+		Option.toArray(
+			Option.map(crashLoop(app.at, now), loop => ({
+				app: app.app,
 				memory: Option.flatMap(crashed(app), Struct.get('memory')),
-				name: workloadTitle(found.item),
 				reason: Option.map(crashed(app), Struct.get('reason')),
 				restarts: app.at.length,
-				source: deslopApp(found.item),
-				steady: found.loop.steady
-			})),
-			Result.fromOption(Function.constVoid)
+				steady: loop.steady
+			}))
 		)
 	)
-}
-
-export type Crash = {
-	readonly item: ItemId
-	readonly memory: Option.Option<number>
-	readonly name: string
-	readonly reason: Option.Option<string>
-	readonly restarts: number
-	// The app's own name, whose tile a tap opens.
-	readonly source: Option.Option<string>
-	readonly steady: boolean
 }
 
 function gigabytes(bytes: number) {
@@ -142,14 +115,14 @@ function gigabytes(bytes: number) {
 
 // The notices Deploy owes now: one per crashing app, replaced by a passive all-clear once it is steady, and one per resource running out, at most daily.
 export function deployNotices(state: {
-	readonly crashes: readonly Crash[]
+	readonly crashes: ReturnType<typeof crashesOf>
 	readonly disk: Option.Option<{readonly grew: number; readonly left: Duration.Duration; readonly share: number}>
-	readonly ram: Option.Option<{readonly share: number; readonly total: number}>
+	readonly ram: ReturnType<typeof ramShortage>
 }) {
 	return [
 		...Array.map(state.crashes, crash => {
-			const id = NoticeId.make(`crash:${crash.item}`)
-			const path = Option.some(Tile.address(Option.getOrElse(crash.source, () => crash.item)))
+			const id = NoticeId.make(`crash:${crash.app}`)
+			const path = Option.some(Tile.address(crash.app))
 			if (crash.steady) {
 				return Notice.make({
 					body: `No restart for ${spanOf(LOOP.steady)}.`,
@@ -158,11 +131,10 @@ export function deployNotices(state: {
 					path,
 					replaces: true,
 					thread: 'crashes',
-					title: `${crash.name} is stable again`
+					title: `${appTitle(crash.app)} is stable again`
 				})
 			}
 			// Out of memory, how much it held says more than the reason.
-
 			const stopped = pipe(
 				Option.filter(crash.memory, () => Option.contains(crash.reason, OUT_OF_MEMORY)),
 				Option.map(bytes => `killed at ${memoryOf(bytes / 1e6)}`),
@@ -174,7 +146,7 @@ export function deployNotices(state: {
 				level: 'time-sensitive',
 				path,
 				thread: 'crashes',
-				title: `${crash.name} keeps restarting`
+				title: `${appTitle(crash.app)} keeps restarting`
 			})
 		}),
 		...Option.toArray(

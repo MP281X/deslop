@@ -1,9 +1,9 @@
 import {assert, it} from '@effect/vitest'
 
-import {Array, DateTime, Duration, Effect, Number, Option, Struct, pipe} from 'effect'
+import {Array, DateTime, Duration, Effect, Number, Option, Predicate, Struct, pipe} from 'effect'
 
 import {AppSample, CgroupPath, Counters, Disk, Point, Sample} from './contract.ts'
-import {expired, rollup, slotsOf} from './history.ts'
+import {expired, rollup, slotsOf, withHeld} from './history.ts'
 import {appCgroup, appShares, cgroupUsage, counters, linuxDisks, sample} from './sampling.ts'
 
 import {AppId} from '#inventory/contract.ts'
@@ -223,6 +223,22 @@ it('keeps an hourly point for the ten days that read it after the week has passe
 	assert.isFalse(expired(point, DateTime.makeUnsafe(Duration.toMillis(Duration.days(8)))))
 	assert.isFalse(expired(point, DateTime.makeUnsafe(tenDays)))
 	assert.isTrue(expired(point, DateTime.makeUnsafe(Number.increment(tenDays))))
+})
+
+it('takes a point still held over the one stored for its bucket, and those no save has stored', () => {
+	const [first, second, other] = Array.map(
+		[
+			{minutes: 1, since: 0},
+			{minutes: 1, since: 60_000},
+			{minutes: 15, since: 0}
+		],
+		row => Sample.make({...POINT, since: DateTime.makeUnsafe(row.since), step: Duration.minutes(row.minutes)})
+	)
+	if (Predicate.isUndefined(first) || Predicate.isUndefined(second) || Predicate.isUndefined(other)) {
+		return assert.fail('Expected three points')
+	}
+	const newer = Sample.make(Struct.assign(first, {cpu: Option.some(70)}))
+	assert.deepStrictEqual(withHeld([first], [second, newer, other], Duration.minutes(1)), [newer, second])
 })
 
 it('includes the rolling left edge and leaves out what a clock set back has yet to reach', () => {

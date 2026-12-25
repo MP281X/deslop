@@ -1,10 +1,8 @@
-import {Array, Option, Result, String, Struct, pipe} from 'effect'
+import {Option, Result, String, Struct, pipe} from 'effect'
 
 import {Url} from 'effect/http'
 
-export function parentDomain(canonical: string) {
-	return pipe(new URL(canonical).hostname, String.split('.'), Array.drop(1), Array.join('.'))
-}
+import {parentDomain} from '@deslop/runtime/shared/auth'
 
 // The parsed URL, not the string that was checked: parsing drops characters, such as a newline, that no Location header may carry.
 export function returnTarget(next: string, canonical: string) {

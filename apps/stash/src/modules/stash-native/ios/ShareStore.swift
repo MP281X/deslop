@@ -9,6 +9,8 @@ struct StashServer: Sendable {
     let configuration = URLSessionConfiguration.ephemeral
     configuration.httpCookieStorage = nil
     configuration.httpShouldSetCookies = false
+    // KeptPictures keeps what may be kept, and clears it.
+    configuration.urlCache = nil
     configuration.timeoutIntervalForResource = 60
     return URLSession(configuration: configuration, delegate: RedirectGuard(), delegateQueue: nil)
   }()

@@ -5,9 +5,9 @@ import type {Place} from '#room/contract.ts'
 
 // Something riders do to each other, in one game. Rules only, no drawing.
 export type Rule = {
-	// Somebody on another machine told this rider something: `values` are what they sent.
+	// Somebody told this rider something: `values` are what they sent. Every other machine hears it, the server too, so the rider answers the same way everywhere. Only the rider may remember it: a memory of the rule would differ between machines.
 	readonly hear: (figure: Figure, from: Place, values: readonly number[]) => void
-	// Every frame, for the person this machine plays. What it does to a rider somewhere else goes there with `game.tell`.
+	// Every frame, for the person this machine plays. What it does to another rider everybody hears through `game.tell`.
 	readonly step: (figure: Figure, dt: number) => void
 }
 

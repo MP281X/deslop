@@ -2,7 +2,7 @@ import {assert, it} from '@effect/vitest'
 
 import {Array, DateTime, Duration, HashSet, Option, Record, Schema, Struct} from 'effect'
 
-import {APP_LIFECYCLE_MESSAGES, AppId, AppLifecycleEvent, UnitId} from './contract.ts'
+import {APP_LIFECYCLE_MESSAGES, AppLifecycleEvent, UnitId} from './contract.ts'
 import {
 	keepRecent,
 	loopbackSockets,
@@ -100,7 +100,7 @@ it('splits one journal read into each app’s starts, leaving out apps without a
 		'\n'
 	)
 	assert.deepStrictEqual(startsByApp(lifecycleOf(journal), SPAN), [
-		{at: [DateTime.makeUnsafe(432)], id: AppId.make('service:user:deslop-scope.service'), stops: []}
+		{app: 'scope', at: [DateTime.makeUnsafe(432)], stops: []}
 	])
 })
 

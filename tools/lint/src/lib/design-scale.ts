@@ -241,24 +241,23 @@ export function offScale(property: string, value: string): Option.Option<string>
 	return Option.none()
 }
 
-// A colour scheme set below the root, read from the stylesheet before its declaration, resets what the page or the host chose for everything inside it.
-function schemeOffRoot(before: string, value: string) {
+// The selectors of the rule a declaration stands in, read from the stylesheet before it.
+function selectorsOf(before: string) {
 	return pipe(
 		before,
 		String.replaceAll(COMMENT, ''),
 		String.match(RULE_HEAD),
 		Option.flatMapNullishOr(head => head.groups?.['selector']),
-		Option.exists(selector =>
-			pipe(
-				selector,
-				String.split(','),
-				Array.every(
-					part =>
-						DOCUMENT_ROOT.test(String.trim(part)) ||
-						(DARK_SURFACE.test(String.trim(part)) && String.trim(value) === 'dark')
-				)
-			)
-		)
+		Option.map(String.split(',')),
+		Option.map(Array.map(String.trim))
+	)
+}
+
+// A colour scheme set below the root resets what the page or the host chose for everything inside it.
+function schemeOffRoot(before: string, value: string) {
+	return Option.exists(
+		selectorsOf(before),
+		Array.every(part => DOCUMENT_ROOT.test(part) || (DARK_SURFACE.test(part) && String.trim(value) === 'dark'))
 	)
 		? Option.none()
 		: Option.some(
@@ -278,7 +277,17 @@ export function stylesheetFindings(css: string) {
 					Option.fromUndefinedOr(found.groups?.['property']),
 					Option.flatMap(property => {
 						const value = found.groups?.['value'] ?? ''
-						if (property === 'color-scheme') return schemeOffRoot(String.slice(css, 0, found.index), value)
+						const before = String.slice(css, 0, found.index)
+						if (property === 'color-scheme') return schemeOffRoot(before, value)
+						if (
+							Array.contains(['height', 'width'], property) &&
+							!Array.contains(['32px', '64px'], String.trim(value)) &&
+							Option.exists(selectorsOf(before), Array.some(String.endsWith('[data-pixel]')))
+						) {
+							return Option.some(
+								`${property} ${String.trim(value)} cuts a pixel icon's pixels, drawn on 32. Show it at 32px or 64px.`
+							)
+						}
 						if (property === 'content' && SPOKEN_GLYPH.test(String.trim(value))) {
 							return Option.some(
 								`content ${String.trim(value)} is read aloud as part of its element's name. Give the glyph empty alternative text: content: ${String.trim(value)} / ''.`

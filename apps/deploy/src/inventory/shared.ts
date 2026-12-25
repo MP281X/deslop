@@ -123,8 +123,14 @@ export function ownerNames(snapshot: Snapshot) {
 	)
 }
 
-// The name a person knows it by: `Trips` for `deslop-trips`.
+// The name its tile gives it: `Trips` for `deslop-trips`.
 export function workloadTitle(item: InventoryItem) {
+	if (item.name === CADDY_UNIT) return 'Proxy'
 	const name = workloadName(item)
 	return Option.getOrUndefined(Record.get<string, string>(APP_TITLES, name)) ?? name
+}
+
+// Every word an agent may ask for it by: its name, its unit or container and what its tile is called. Its id is none, or every service would answer to "user".
+export function wordsOf(item: InventoryItem) {
+	return Array.map([workloadName(item), item.name, workloadTitle(item)], String.toLowerCase)
 }

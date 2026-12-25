@@ -1,16 +1,28 @@
-// This phone's end of the game: what the server says goes into the world, what happens here goes out. Without a server one rides alone.
-import {Array, Context, Effect, Function, Layer, Number, Queue, Schedule, Stream, Tuple} from 'effect'
+// This phone's end of the game: fifteen times a second it says where its rider is and hears where everybody is. Without a server one rides alone.
+import {
+	Array,
+	Clock,
+	Context,
+	Duration,
+	Effect,
+	Layer,
+	Number,
+	Option,
+	Predicate,
+	Queue,
+	Schema,
+	Stream,
+	pipe
+} from 'effect'
 
 import {RpcClient} from 'effect/rpc'
-import type {RpcClientError} from 'effect/rpc'
 
-import type {AuthError} from '@deslop/runtime/shared/auth'
 import {RpcStream} from '@deslop/runtime/shared/rpc'
 import {layerPageProtocol} from '@deslop/runtime/web/client'
 
-import {Agreed} from './agreed.ts'
-import {News, RideRpcs} from './contract.ts'
-import type {Change, Choice, Feeling, RideError} from './contract.ts'
+import {Deed, Join, Key, Move, RideRpcs, Run, Welcome, changed, digits} from './contract.ts'
+import type {Choice, Feeling, Moved, Change, News} from './contract.ts'
+import {Watch} from './watch.ts'
 
 import {World} from '#game/world.ts'
 import type {Figures} from '#rig/figures.ts'
@@ -18,151 +30,258 @@ import type {Figures} from '#rig/figures.ts'
 export class RideClient extends Context.Service<RideClient>()('@deslop/ride/room/client/RideClient', {
 	make: RpcClient.make(RideRpcs.middleware(RpcStream), {disableTracing: true, flatten: true})
 }) {
-	static readonly layer = Layer.provide(Layer.effect(this, this.make), layerPageProtocol)
+	static readonly layerWithoutProtocol = Layer.effect(this, this.make)
+	static readonly layer = Layer.provide(this.layerWithoutProtocol, layerPageProtocol)
 }
 
-type Client = typeof RideClient.Service
+// Seconds between two moves with friends.
+const OFTEN = 0.062
+// And without.
+const SELDOM = 0.15
+// So long without an answer a line is dead.
+const SILENT = 1.6
+// A new one has to be opened first.
+const DEAF = 3
+// What happened without a line, at most, so it fits into one move.
+const UNTOLD = 32
 
-// Something to tell the server.
-type Call = (client: Client) => Effect.Effect<void, AuthError | RideError | RpcClientError.RpcClientError>
+type Sent = {readonly count: number; readonly deed: Deed}
+type Asked = {readonly at: number; readonly move: Move}
+type Tools = {
+	readonly choices: Queue.Queue<Choice>
+	readonly clock: Clock.Clock
+	readonly feelings: Queue.Queue<Feeling>
+	readonly moves: Queue.Queue<Asked>
+}
+
+// What the page keeps while it is away.
+const Kept = Schema.fromJsonString(Join)
+
+const isChange = Predicate.isTagged('Changed')
+const isSlide = Predicate.isTagged('Slid')
+
+// The same slider, a little further.
+function slidesOn(before: Deed, deed: Deed) {
+	if (!isChange(before) || !isChange(deed)) return false
+	return isSlide(before.change) && isSlide(deed.change) && before.change.slider === deed.change.slider
+}
 
 export class Room {
 	readonly world: World
-	private readonly agreed = new Agreed()
-	private readonly calls: Queue.Queue<Call>
-	private readonly choices: Queue.Queue<Choice>
+	private readonly tools: Tools
+	private readonly watch = new Watch()
+	private key: typeof Key.Type
+
+	// Whether the server listens, and whether somebody rode here without a break since it last did.
+	private isIn = false
+	private isLive = true
+	// What happened here and the server has not counted yet, and how much there ever was.
+	private deeds: readonly Sent[] = []
+	private count = 0
+	private isUrgent = false
+	private said = {at: 0, hold: false}
+	// When the server last answered, and its newest answer until the next frame.
+	private heard = 0
+	private moved = Option.none<Moved>()
 
 	private constructor(
 		clay: Figures,
-		seed: number,
-		queues: {readonly calls: Queue.Queue<Call>; readonly choices: Queue.Queue<Choice>}
+		seed: {readonly dice: number; readonly key: typeof Key.Type; readonly run: typeof Run.Type},
+		tools: Tools
 	) {
-		this.calls = queues.calls
-		this.choices = queues.choices
+		this.tools = tools
+		this.key = seed.key
 		this.world = new World(
 			clay,
-			{
-				say: word => {
-					this.send(client => client('room.say', {word}))
-				},
-				shatter: giant => {
-					this.send(client => client('room.shatter', {giant}))
-				}
+			deed => {
+				this.tell(deed)
 			},
 			seed
 		)
 	}
 
-	static readonly make = Effect.fnUntraced(function* (clay: Figures, seed: number) {
-		const calls = yield* Queue.unbounded<Call>()
+	// `kept` is what this page kept of its last ride.
+	static readonly make = Effect.fnUntraced(function* (clay: Figures, dice: number, kept: Option.Option<string>) {
+		const [key, run] = yield* Effect.all([digits, digits], {concurrency: 1})
+		const clock = yield* Clock.Clock
 		const choices = yield* Queue.sliding<Choice>(1)
-		return new Room(clay, seed, {calls, choices})
+		const feelings = yield* Queue.sliding<Feeling>(1)
+		const moves = yield* Queue.unbounded<Asked>()
+		const seed = {dice, key: Key.make(key), run: Run.make(run)}
+		const room = new Room(clay, seed, {choices, clock, feelings, moves})
+		pipe(
+			kept,
+			Option.flatMap(Schema.decodeOption(Kept)),
+			Option.map(join => {
+				room.isLive = false
+				room.key = join.key
+				room.count = join.count
+				room.world.restore(join)
+			})
+		)
+		return room
 	})
 
-	private send(call: Call) {
-		if (this.agreed.isShared) Queue.offerUnsafe(this.calls, call)
+	private now() {
+		return Duration.toSeconds(Duration.nanos(this.tools.clock.monotonicTimeNanosUnsafe()))
 	}
 
+	private join(rode: {readonly isLive: boolean}) {
+		return Join.make({
+			count: this.count,
+			isLive: rode.isLive,
+			key: this.key,
+			mark: this.world.mine.mark(),
+			place: this.world.mine.place,
+			ride: this.world.save()
+		})
+	}
+
+	// For the page to keep while it is away.
+	keep() {
+		return Schema.encodeOption(Kept)(this.join({isLive: false}))
+	}
+
+	// Without friends only the menu's changes matter to anybody later. A slider that slides on says only the last of it.
+	private tell(deed: Deed) {
+		if (!isChange(deed) && !this.isIn && this.world.isAlone()) return
+		this.count = Number.increment(this.count)
+		this.deeds = pipe(
+			this.deeds,
+			Array.filter(sent => !slidesOn(sent.deed, deed)),
+			Array.append({count: this.count, deed}),
+			Array.takeRight(UNTOLD)
+		)
+		this.isUrgent ||= !isChange(deed)
+	}
+
+	private touched() {
+		return Array.flatMap(this.deeds, sent => (isChange(sent.deed) ? [sent.deed.change] : []))
+	}
+
+	// What was agreed on, and on top what was touched here since, so a slider never jumps back under the thumb.
 	private settle() {
-		this.world.choose(this.agreed.choice())
-		Queue.offerUnsafe(this.choices, this.world.choice)
+		const planned = [...Array.map(this.world.coming, next => next.change), ...this.touched()]
+		Queue.offerUnsafe(this.tools.choices, Array.reduce(planned, this.world.choice, changed))
 	}
 
-	// Somebody touched the menu on this phone: it plays that way at once, and so do the others a moment later.
+	// Somebody touched the menu on this phone. It plays that way a moment later on every phone at once, and here right away while there is no line.
 	touch(change: Change) {
-		const count = this.agreed.touch(change)
+		if (!this.isIn) this.world.change(change)
+		this.tell(Deed.cases.Changed.make({change}))
 		this.settle()
-		this.send(client => client('room.choose', {change, count}))
 	}
 
-	feel(feeling: Feeling) {
-		this.send(client => client('room.feel', {feeling}))
-	}
-
-	// What the game plays with, now and after every change, for the menu.
+	// What the menu shows, now and after every change.
 	changes() {
 		return Stream.concat(
 			Stream.sync(() => this.world.choice),
-			Stream.fromQueue(this.choices)
+			Stream.fromQueue(this.tools.choices)
 		)
 	}
 
-	private hear(news: News) {
-		this.agreed.hear(news)
-		// First the land, then who rides on it.
-		if (News.isAnyOf(['Chosen', 'Welcome'])(news)) this.settle()
+	private hear(news: News | Welcome) {
+		this.heard = this.now()
+		if (Schema.is(Welcome)(news)) {
+			// What happened in another game is nothing to this one.
+			if (news.ride.run !== this.world.run) this.deeds = []
+			this.watch.set(this.heard, news.ride.seconds)
+			this.world.join(news, {isLive: this.isLive})
+			this.isIn = true
+			this.isLive = true
+			this.settle()
+			return
+		}
 		this.world.hear(news)
+		if (isChange(news)) this.settle()
 	}
 
-	private part() {
-		this.agreed.part()
-		this.world.part()
+	// One frame of the ride. `wall` are seconds of the clock on the wall.
+	step(wall: number) {
+		const now = this.now()
+		const seconds = this.watch.read(now)
+		this.world.step(wall, this.world.isAlone() ? Option.none() : Option.some(seconds))
+		Option.map(this.moved, moved => {
+			this.world.move(moved.marks, moved.people, seconds - moved.seconds)
+			// Its news may still be on the way.
+			if (this.world.heard >= moved.heard) this.deeds = Array.filter(this.deeds, sent => sent.count > moved.count)
+		})
+		this.moved = Option.none()
+		if (this.isIn) this.say(now, seconds)
 	}
 
-	// Fifteen times a second where this phone's riders are. Alone, once a second is enough for the next one to find you.
-	private marks(tick: number) {
-		if (!this.agreed.isShared || (this.world.people() < 2 && tick % 15 !== 0)) return []
-		return Array.map(this.world.moved(), figure => figure.mark())
+	// Now and then, and at once when the thumb or a giant leaves no time.
+	private say(now: number, seconds: number) {
+		const isTurned = this.world.mine.rider.hold !== this.said.hold
+		const pause = this.world.people.length > 1 ? OFTEN : SELDOM
+		if (!this.isUrgent && !isTurned && now - this.said.at < pause) return
+		this.said = {at: now, hold: this.world.mine.rider.hold}
+		this.isUrgent = false
+		Queue.offerUnsafe(this.tools.moves, {
+			at: now,
+			move: Move.make({deeds: this.deeds, mark: this.world.mine.mark(), seconds})
+		})
 	}
 
-	// In the game until the connection ends.
-	private ride(client: Client) {
-		// One that fails is not said again: the next position, or the next welcome, says it better.
-		const told = Stream.tick('66 millis').pipe(
-			Stream.mapAccum(Function.constant(0), tick => Tuple.make(Number.increment(tick), [this.marks(tick)])),
-			Stream.filter(Array.isReadonlyArrayNonEmpty),
-			Stream.map(marks => (server: Client) => server('room.move', {marks})),
-			Stream.merge(Stream.fromQueue(this.calls)),
-			Stream.mapEffect(
-				call =>
-					Effect.ignoreCause(
-						Effect.suspend(() => call(client)),
-						{log: 'Debug', message: 'The server did not hear it'}
-					),
-				{concurrency: 16}
-			)
+	// One that gets no answer is nothing: the next is on its way.
+	private ask(client: typeof RideClient.Service, asked: Asked) {
+		return Effect.map(client('room.move', asked.move), moved => {
+			this.heard = this.now()
+			this.watch.hear(asked.at, this.heard, moved.seconds)
+			this.moved = Option.some(moved)
+		})
+	}
+
+	// In the game until the line is dead.
+	private stay(client: typeof RideClient.Service) {
+		this.heard = this.now()
+		const told = Stream.mapEffect(
+			Stream.fromQueue(this.tools.moves),
+			asked => Effect.ignoreCause(this.ask(client, asked), {log: 'Debug', message: 'The server missed a move'}),
+			{concurrency: 'unbounded'}
 		)
-		return client('room.join', undefined).pipe(
-			Stream.tap(news =>
-				Effect.sync(() => {
-					this.hear(news)
-				})
-			),
-			Stream.mergeLeft(told),
+		return client('room.join', this.join({isLive: this.isLive})).pipe(
+			Stream.map(news => {
+				this.hear(news)
+			}),
+			Stream.merge(told),
+			Stream.merge(Stream.mapEffect(Stream.fromQueue(this.tools.feelings), feeling => client('room.feel', {feeling}))),
 			Stream.runDrain,
+			Effect.raceFirst(
+				Effect.repeat(Effect.sleep('200 millis'), {until: () => this.now() - this.heard > (this.isIn ? SILENT : DEAF)})
+			),
 			Effect.ensuring(
-				// What was meant for this game is not said in the next one.
-				Effect.andThen(
-					Effect.sync(() => {
-						this.part()
-					}),
-					Queue.clear(this.calls)
-				)
+				Effect.suspend(() => {
+					// The line is gone, and with it the answer to what was touched last.
+					if (this.isIn) for (const change of this.touched()) this.world.change(change)
+					this.isIn = false
+					return Queue.clear(this.tools.moves)
+				})
 			)
 		)
 	}
 
-	// A phone that shows something else leaves, and is back as soon as it is looked at.
-	play() {
-		const isSeen = Stream.fromEventListener(document, 'visibilitychange').pipe(
-			Stream.prepend([undefined]),
-			Stream.map(() => !document.hidden),
-			Stream.changes
+	// A phone that shows something else leaves, and is back as soon as it is looked at. Every try has a line of its own, and `again` runs beside each but the first. A server that no longer understands this page dies on it, which is as good as no answer.
+	play<Needs>(line: Layer.Layer<RideClient>, isSeen: Stream.Stream<boolean>, again: Effect.Effect<void, never, Needs>) {
+		const ride = Layer.fresh(line).pipe(
+			Layer.build,
+			Effect.flatMap(services => this.stay(Context.get(services, RideClient))),
+			Effect.scoped,
+			Effect.ignoreCause({log: 'Debug', message: 'The ride goes on alone'}),
+			Effect.andThen(Effect.sleep('250 millis')),
+			Effect.andThen(Effect.forkChild(again)),
+			Effect.forever
 		)
-		return Effect.flatMap(RideClient, client =>
-			isSeen.pipe(
-				Stream.switchMap(seen =>
-					seen
-						? Stream.fromEffect(
-								this.ride(client).pipe(
-									Effect.ignore({log: 'Debug', message: 'The ride goes on alone'}),
-									Effect.repeat(Schedule.spaced('1.5 seconds'))
-								)
-							)
-						: Stream.empty
-				),
-				Stream.runDrain
-			)
+		const leave = Effect.sync(() => {
+			this.isLive = false
+		})
+		return isSeen.pipe(
+			Stream.switchMap(seen => Stream.fromEffect(seen ? ride : leave)),
+			Stream.runDrain
 		)
+	}
+
+	feel(feeling: Feeling) {
+		Queue.offerUnsafe(this.tools.feelings, feeling)
 	}
 }

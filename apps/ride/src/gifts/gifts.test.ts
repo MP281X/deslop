@@ -1,26 +1,24 @@
 import {assert, describe, it} from '@effect/vitest'
 
-import {Array, Function, HashSet, Number, Option, Struct} from 'effect'
+import {Array, Function, HashSet, Number, Struct} from 'effect'
 
 import {GIFTS} from './list.ts'
 
 import {World} from '#game/world.ts'
 import {Figures} from '#rig/figures.ts'
-import {Change, NO_GIFT, News, PLACES, TODAY, changed} from '#room/contract.ts'
+import {Change, NO_GIFT, PLACES, Run, TODAY, changed} from '#room/contract.ts'
 import type {Place, VariantId} from '#room/contract.ts'
 
 // Far from any giant.
 const START = 560
 
-// You ride at the last place, among people on phones of their own, and only this one of them has a gift.
+// You ride at the first place, and only this friend has a gift.
 function besides(carrier: Place, gift: VariantId) {
-	const world = new World(new Figures(), {say: Function.constVoid, shatter: Function.constVoid}, 4711)
+	const world = new World(new Figures(), Function.constVoid, {dice: 4711, run: Run.make('1')})
 	const choice = Array.reduce(PLACES, TODAY, (now, place) =>
 		changed(now, Change.cases.Gave.make({gift: place === carrier ? gift : NO_GIFT, place}))
 	)
 	world.choose(choice)
-	world.hear(News.cases.Welcome.make({broke: [], choice, near: Option.none(), place: 3, seconds: 0}))
-	world.hear(News.cases.Crew.make({owner: 0, places: PLACES}))
 	for (const figure of world.figures) figure.rider.start(START, figure.home, world.land.height(figure.home, START))
 	world.mine.rider.y -= 9
 	world.mine.rider.air = false
@@ -33,7 +31,7 @@ function thrown(gift: VariantId, thumb: {readonly isDown: boolean}) {
 	world.figure(1).rider.vy = -60
 	return Array.reduce(Array.range(1, 60), 0, most => {
 		world.mine.rider.hold = thumb.isDown
-		for (const place of [1, 3] as const) world.ride(world.figure(place), 1 / 60)
+		for (const place of [1, 0] as const) world.ride(world.figure(place), 1 / 60)
 		world.time += 1 / 60
 		return Number.max(most, world.mine.rider.y - world.land.height(world.mine.rider.x, world.mine.rider.s))
 	})

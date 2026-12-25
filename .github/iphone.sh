@@ -1,4 +1,4 @@
-# Sourced by tools/build/src/mac-batch.ts and the Mac jobs' install and cache steps with bash -eo pipefail.
+# Sourced by tools/build/src/mac-batch.ts and the Mac jobs' steps with bash -eo pipefail.
 
 # What Xcode is asked to build, each run from an app's folder. tools/build/src/iphone.ts hashes these files whole into the apps' keys,
 # so any byte changed there uploads every app or rebuilds every Simulator base; what needs saying about them is said here.
@@ -43,9 +43,9 @@ keep_jsi_slice() {
   rsync -a --delete "$framework/" "$kept/"
 }
 
-# One cache per platform and Xcode build; another Xcode starts empty.
+# One cache per platform, app if named, and Xcode build; another Xcode starts empty.
 native_cache_name() {
-  echo "native-cache-$1-$(xcodebuild -version | shasum -a 256 | cut -c1-16)"
+  echo "native-cache-$1${2:+-$2}-$(xcodebuild -version | shasum -a 256 | cut -c1-16)"
 }
 
 # An artifact's zip of $2 bytes into $3 over eight connections. The artifact store paces each connection, some to a tenth of others,
@@ -74,7 +74,7 @@ fetch_artifact() {
 # Without one, or when it fails its digest, the batch compiles everything. It extracts beside the store and replaces it only once whole.
 restore_native_cache() {
   local repo=$GITHUB_REPOSITORY name run id size digest source workflow zip=$RUNNER_TEMP/native-cache.zip staging=$RUNNER_TEMP/native-cache.staging
-  name=$(native_cache_name "$1")
+  name=$(native_cache_name "$@")
   case $1 in
     iphonesimulator) workflow=.github/workflows/simulator.yaml ;;
     iphoneos) workflow=.github/workflows/deploy.yaml ;;
@@ -104,8 +104,6 @@ restore_native_cache() {
   done < <(gh api "repos/$repo/actions/artifacts?name=$name&per_page=20" |
     jq -r '[.artifacts[] | select(.expired == false)] | sort_by(.created_at) | reverse[] | [.workflow_run.id, .id, .size_in_bytes, .digest] | @tsv')
   rm -f "$zip"
-  # Packing compares against this to skip a store the batch never wrote to.
-  touch "$RUNNER_TEMP/native-cache.restored"
 }
 
 # The dependency install runs while the native cache for $1 downloads and unpacks beside it.
@@ -113,7 +111,7 @@ restore_native_cache() {
 # The restore has its own deadline: past it, the restore and every download it started stop, and the batch compiles without the cache.
 install_and_restore() {
   local restore started=$SECONDS
-  restore_native_cache "$1" &
+  restore_native_cache "$@" &
   restore=$!
   vp install
   while kill -0 "$restore" 2>/dev/null && ((SECONDS - started < 480)); do sleep 2; done
@@ -122,7 +120,6 @@ install_and_restore() {
     wait "$restore" 2>/dev/null || true
     rm -rf "$RUNNER_TEMP/native-cache.staging" "$RUNNER_TEMP/native-cache.zip"*
     mkdir -p "$RUNNER_TEMP/native-cache"
-    touch "$RUNNER_TEMP/native-cache.restored"
     echo "::warning::The native cache took over 8 minutes to restore; compiling without it"
     return 0
   fi
@@ -136,26 +133,30 @@ stop_tree() {
   kill "$1" 2>/dev/null || true
 }
 
-# After a batch that ran to an end, even a failed one: compilations are stored by their inputs, and JSI slices only after a successful build.
+# After builds that ran to an end: compilations are stored by their inputs, and JSI slices only after a successful build.
+# An app's own changed Swift is a few compilations and never worth a copy; a new React Native or module misses many.
 pack_native_cache() {
-  [[ -d $RUNNER_TEMP/native-cache ]] || return 0
-  if [[ -f $RUNNER_TEMP/native-cache.restored && -z $(find "$RUNNER_TEMP/native-cache" -newer "$RUNNER_TEMP/native-cache.restored" -print -quit) ]]; then
-    echo "Native cache unchanged; not saving another copy"
-    return 0
-  fi
+  local log=$RUNNER_TEMP/xcodebuild.log misses hits
+  [[ -f $log ]] || return 0
+  # Swift and Clang write it with and without a capital.
+  misses=$(grep -ci 'replay cache miss' "$log" || true)
+  hits=$(grep -c 'replayed cache hit' "$log" || true)
+  echo "This Mac: $misses compiled, $hits from the cache"
+  if ((misses * 10 <= hits)); then return 0; fi
   du -sh "$RUNNER_TEMP/native-cache"/*
   # zstd packs the store to a third in the time tar alone takes, so the upload and every Mac's download move a third.
   TIMEFORMAT='Pack native cache: %3Rs'
   time (tar -cf - -C "$RUNNER_TEMP/native-cache" . | zstd -q -T0 -3 -o "$RUNNER_TEMP/native-cache.tar.zst")
   ls -lh "$RUNNER_TEMP/native-cache.tar.zst"
-  echo "name=$(native_cache_name "$1")" >> "$GITHUB_OUTPUT"
+  echo "name=$(native_cache_name "$@")" >> "$GITHUB_OUTPUT"
 }
 
 # After prepare_iphone: xcodebuild with the compile cache. A stored compilation that crashes Xcode does so on every read,
 # so that crash alone builds once more, without the cache. A compile error fails at once.
 xcodebuild_cached() {
+  # Every app this Mac builds adds to one log, which pack_native_cache counts.
   local log=$RUNNER_TEMP/xcodebuild.log status=0
-  xcodebuild "$@" "${cache[@]}" 2>&1 | tee "$log" || status=$?
+  xcodebuild "$@" "${cache[@]}" 2>&1 | tee -a "$log" || status=$?
   if ((status != 0)) && grep -q 'The Xcode build system has crashed' "$log"; then
     echo "::warning::Xcode crashed building $scheme; building it again without the native cache"
     status=0

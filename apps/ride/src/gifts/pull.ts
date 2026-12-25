@@ -2,6 +2,7 @@
 import {NOTHING} from './gift.ts'
 import type {Gift} from './gift.ts'
 
+import type {Figure} from '#game/figure.ts'
 import {clamp} from '#rig/space.ts'
 import {VariantId} from '#room/contract.ts'
 
@@ -9,15 +10,23 @@ import {VariantId} from '#room/contract.ts'
 const LONG = 26
 const KITE = {gravity: 0.45}
 
+function reaches(from: Figure, to: Figure) {
+	return from.rider.apart(to.rider) < LONG && Math.abs(from.rider.y - to.rider.y) < LONG
+}
+
 export const pull: Gift = {
 	...NOTHING,
 	give: (carrier, game) => (figure, dt) => {
+		if (figure === carrier) {
+			// Everybody on a ribbon makes the one in front faster.
+			for (const friend of game.figures) {
+				if (friend !== carrier && !carrier.rider.air && reaches(carrier, friend)) carrier.rider.nudge(7 * dt, 0, 0)
+			}
+			return
+		}
 		const behind = carrier.rider.s - figure.rider.s
-		if (figure === carrier || figure.isTied() || figure.under.until > game.time) return
-		if (figure.rider.apart(carrier.rider) > LONG || Math.abs(figure.rider.y - carrier.rider.y) > LONG) return
+		if (figure.isTied() || figure.under.until > game.time || !reaches(carrier, figure)) return
 		figure.tie(carrier)
-		// Everybody on a ribbon makes the one in front faster.
-		if (!carrier.rider.air) carrier.rider.nudge(3.5 * dt, 0, 0)
 		if (!figure.rider.air && carrier.rider.leaps()) {
 			figure.rider.toss(carrier.rider.vy * 0.92, carrier.rider.vs * 0.96)
 		}

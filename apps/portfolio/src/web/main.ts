@@ -52,13 +52,15 @@ const touches = Stream.fromEventListener<TouchEvent>(document, 'touchstart', {pa
 	}))
 )
 
+const resizes = Stream.fromEventListener(window, 'resize')
+
 const pointerEnds = Stream.mergeAll(
 	[
 		Stream.fromEventListener(document, 'touchend'),
 		Stream.fromEventListener(document, 'touchcancel'),
 		Stream.fromEventListener(document.documentElement, 'pointerleave'),
 		Stream.fromEventListener(window, 'blur'),
-		Stream.fromEventListener(window, 'resize')
+		resizes
 	],
 	{concurrency: 'unbounded'}
 )
@@ -175,7 +177,8 @@ function pageIn(root: HTMLElement, route: PortfolioRoute, state: Option.Option<R
 		profile => {
 			if (!MutableRef.getAndSet(telemetryAdded, true)) addPageTelemetry('@deslop/portfolio')
 			return showPublicWeb(
-				elements => profile.ProfilePage(elements, {commits, motion, pointer: pointerPositions, viewport: readViewport}),
+				elements =>
+					profile.ProfilePage(elements, {commits, motion, pointer: pointerPositions, resizes, viewport: readViewport}),
 				root,
 				state
 			)

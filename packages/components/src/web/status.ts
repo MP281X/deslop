@@ -20,7 +20,7 @@ export type MarkTileOptions = MarkOptions & {
 	readonly symbol?: SymbolName
 }
 
-// An item's mark: its logo, its picture or its symbol in a 20 px square.
+// An item's mark: its logo, its picture or its symbol.
 export function Mark<M>(h: Html.H<M>, options: MarkTileOptions) {
 	const source = Option.fromUndefinedOr(
 		Predicate.isUndefined(options.brand) ? (options.picture ?? options.source) : brandMarks[options.brand]
@@ -34,7 +34,7 @@ export function Mark<M>(h: Html.H<M>, options: MarkTileOptions) {
 		})
 		.children(
 			Option.match(source, {
-				onNone: () => Icon(h, options.symbol ?? 'app', options.large === true ? 20 : 14),
+				onNone: () => Icon(h, options.symbol ?? 'app', 20),
 				onSome: src =>
 					// A long list loads only the marks in view, as a picture does.
 					h.img

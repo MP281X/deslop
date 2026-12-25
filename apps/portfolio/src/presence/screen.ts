@@ -1,8 +1,9 @@
 import {
 	Array,
 	Cause,
-	DateTime,
+	Clock,
 	Deferred,
+	Duration,
 	Effect,
 	Filter,
 	Function,
@@ -149,6 +150,7 @@ export type PresenceHost = {
 	readonly commits: typeof Commits.Type
 	readonly motion: Stream.Stream<boolean>
 	readonly pointer: Stream.Stream<Option.Option<typeof MoveVisitor.Encoded>>
+	readonly resizes: Stream.Stream<unknown>
 	readonly viewport: () => typeof Viewport.Encoded
 }
 
@@ -184,6 +186,20 @@ export function drawings(motion: Stream.Stream<boolean>, frames: Stream.Stream<R
 	)
 }
 
+// When to draw: 20 times a second from a change until its trail has faded, a second later, and never while nothing changes.
+export function drawingTimes(changes: Stream.Stream<unknown>) {
+	return changes.pipe(
+		// A change while drawing goes on keeps it going for another round.
+		Stream.buffer({capacity: 1, strategy: 'sliding'}),
+		// A round counts its draws, so however late they come, the last is over a second after the first. The pause keeps the next round's first draw apart from it.
+		Stream.flatMap(() =>
+			Stream.tick('50 millis').pipe(Stream.take(22), Stream.concat(Stream.fromEffectDrain(Effect.sleep('50 millis'))))
+		),
+		// A trail fades by a clock nobody can set back.
+		Stream.mapEffect(() => Effect.map(Clock.monotonicTimeNanos, nanos => Duration.toMillis(Duration.nanos(nanos))))
+	)
+}
+
 export function presenceSubscriptions(host: PresenceHost) {
 	return [
 		Subscription.make(
@@ -211,15 +227,17 @@ export function presenceSubscriptions(host: PresenceHost) {
 							Stream.map(
 								drawings(
 									host.motion,
-									Stream.tick('50 millis').pipe(
-										Stream.mapEffect(() => DateTime.now),
-										Stream.map(now => {
+									AtomRegistry.toStream(registry, sceneAtom).pipe(
+										Stream.merge(AtomRegistry.toStream(registry, contactAtom)),
+										Stream.merge(host.resizes),
+										drawingTimes,
+										Stream.map(at => {
 											const room = registry.get(sceneAtom)
 											return frame(
 												AsyncResult.isSuccess(room) ? Option.some(room.value) : Option.none(),
 												registry.get(contactAtom),
 												registry.get(ownColorAtom),
-												DateTime.toEpochMillis(now),
+												at,
 												Viewport.make(host.viewport())
 											)
 										})

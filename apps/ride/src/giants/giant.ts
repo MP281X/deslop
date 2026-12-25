@@ -1,5 +1,5 @@
 // What stands in the way: a giant with a heart. Fast enough you go through it, too slow you bounce off, and who rides below makes it hop.
-import {Number} from 'effect'
+import {Array, Number} from 'effect'
 
 import type {Rider} from '#game/rider.ts'
 import type {Variant} from '#game/variant.ts'
@@ -118,11 +118,21 @@ export abstract class Giant {
 		return rider.y < this.y + 11 || (rider.hold && ahead < 34 && there < this.y + 12)
 	}
 
-	// Its own movement, every frame; `now` is the game's clock. It may walk: `s` and `x` are where it is.
-	move(dt: number, rider: Rider, _now: number) {
-		const stays = this.up > 0 && Math.abs(this.s - rider.s) < 40 && !(rider.sure && rider.air)
-		const change = this.hops(rider) || stays ? dt / 0.32 : -dt / 0.3
-		this.up = clamp(this.up + change, 0, 1)
+	private stays(rider: Rider) {
+		return this.up > 0 && Math.abs(this.s - rider.s) < 40 && !(rider.sure && rider.air)
+	}
+
+	// Whoever flies towards the heart keeps it down, also while a friend rides on underneath.
+	private waits(rider: Rider) {
+		return rider.sure && rider.air && Number.between(this.s - rider.s, {maximum: 95, minimum: 0}) && !this.hops(rider)
+	}
+
+	// Its own movement, every frame, for all people alike; `now` is the game's clock, the same on every phone. It may walk: `s` and `x` are where it is.
+	move(dt: number, people: readonly Rider[], _now: number) {
+		const isUp =
+			Array.some(people, rider => this.hops(rider) || this.stays(rider)) &&
+			!Array.some(people, rider => this.waits(rider))
+		this.up = clamp(this.up + (isUp ? dt / 0.32 : -dt / 0.3), 0, 1)
 	}
 
 	// The heart is yours: the computer's riders dive under it.

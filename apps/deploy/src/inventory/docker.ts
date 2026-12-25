@@ -134,7 +134,7 @@ export const dockerSource = Effect.fn('Docker.dockerSource')(function* (docker: 
 				active: Array.contains(['running', 'restarting', 'paused'], row.State),
 				failure: pipe(
 					row.Status,
-					String.match(/^Exited \((?<code>[1-9][0-9]*)\)/u),
+					String.match(/^(?:Exited|Restarting) \((?<code>[1-9][0-9]*)\)/u),
 					Option.map(found => ({
 						at: Option.flatMap(run, Struct.get('ended')),
 						reason: failureReason('exit-code', Number.parse(found.groups?.['code'] ?? ''), {ran: true})
