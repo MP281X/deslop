@@ -6,9 +6,9 @@ import {
 	ConfigProvider,
 	Duration,
 	Effect,
+	Equivalence,
 	Layer,
 	MutableRef,
-	Number,
 	Option,
 	Predicate,
 	Queue,
@@ -124,35 +124,42 @@ it.layer(
 			const wall = yield* GatewayWall
 			const sessions = yield* Sessions
 			const browser = {address: Option.none(), browser: 'Safari', name: 'owner-login', unclaimed: false}
-			const browsers = yield* Queue.unbounded<number>()
+			// How long ago each browser was used.
+			const browsers = yield* Queue.unbounded<readonly string[]>()
 			// Opened a minute before the only browser runs out.
 			yield* TestClock.setTime(Duration.toMillis(Duration.minutes(1)) - Duration.toMillis(Duration.days(IDLE_DAYS)))
 			yield* sessions.create(browser)
 			yield* TestClock.setTime(0)
 			yield* wall.watch(OWNER, Option.none()).pipe(
-				Stream.map(found => Array.getSomes(Array.map(found.tiles, Struct.get('removal'))).length),
-				Stream.changes,
-				Stream.runForEach(count => Queue.offer(browsers, count)),
+				Stream.map(Struct.get('tiles')),
+				Stream.map(Array.filter(tile => Option.isSome(tile.removal))),
+				Stream.map(Array.map(Struct.get('figure'))),
+				Stream.changesWith(Array.makeEquivalence(Equivalence.String)),
+				Stream.runForEach(used => Queue.offer(browsers, used)),
 				Effect.forkScoped
 			)
-			assert.strictEqual(yield* Queue.take(browsers), 1)
+			assert.deepStrictEqual(yield* Queue.take(browsers), ['29'])
 			yield* TestClock.adjust('1 minute')
-			assert.strictEqual(yield* Queue.take(browsers), 0)
+			assert.deepStrictEqual(yield* Queue.take(browsers), [])
 			yield* TestClock.adjust('2 seconds')
 			const secret = yield* sessions.create(browser)
-			assert.strictEqual(yield* Queue.take(browsers), 1)
+			assert.deepStrictEqual(yield* Queue.take(browsers), ['Now'])
+			yield* TestClock.adjust('2 minutes')
+			assert.deepStrictEqual(yield* Queue.take(browsers), ['1'])
 			yield* TestClock.adjust('2 seconds')
 
+			// Neither reads the thirty days of calls again: a check shows nothing new, and a use only when the browser was last used.
 			const before = MutableRef.get(reads)
 			yield* sessions.current(secret, 'verify')
 			yield* TestClock.adjust('2 seconds')
-			assert.strictEqual(MutableRef.get(reads), before)
+			assert.strictEqual(yield* Queue.size(browsers), 0)
 			yield* sessions.current(secret, 'use')
+			assert.deepStrictEqual(yield* Queue.take(browsers), ['Now'])
 			yield* TestClock.adjust('2 seconds')
-			assert.strictEqual(MutableRef.get(reads), Number.increment(before))
+			assert.strictEqual(MutableRef.get(reads), before)
 
 			yield* sessions.forget(secret)
-			assert.strictEqual(yield* Queue.take(browsers), 0)
+			assert.deepStrictEqual(yield* Queue.take(browsers), [])
 		})
 	)
 )

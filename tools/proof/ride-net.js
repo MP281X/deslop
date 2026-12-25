@@ -628,6 +628,12 @@ const say = (phone, rule, friend, values = []) => {
 	world.tell(world.mine, Word.make({rule: id(rule), to: friend.place, values}))
 }
 
+// Who carries what, for everybody.
+const give = (game, gift) => {
+	for (const phone of game.phones) phone.room.touch(Change.cases.Gave.make({gift: id(gift(phone)), place: phone.place}))
+	game.ride(1)
+}
+
 // Variants as somebody will add them: a file and a line in a list each, and nothing in the network knows of them.
 class Walker extends Giant {
 	heart = 60
@@ -802,7 +808,7 @@ const CHECKS = {
 		say(phone, 'throw', friend)
 		game.ride(0.3)
 		say(phone, 'throw', friend)
-		phone.rider.nudge(0, 0, 170)
+		phone.rider.nudge(0, 0, 170 - phone.rider.vy)
 		phone.line = HOME
 		game.ride(3.5)
 		const off = apart(friend.room.world.figure(phone.place).rider, phone.rider)
@@ -817,6 +823,7 @@ const CHECKS = {
 		// Some rides see no hop at all: more of them, until it hopped for a few seconds.
 		for (let seed = 15, game = first; ups.length < 1000 && seed < 30; seed += 1, game = new Game(seed, four())) {
 			const [{told}, low] = game.phones
+			give(game, () => 'none')
 			// Whoever rides below makes it hop.
 			low.rest()
 			game.ride(50, () => {
@@ -834,6 +841,44 @@ const CHECKS = {
 			all > 0.9 && broken.every(told => new Set(told).size === told.length && told.length > 3),
 			`up on ${round(all * 100, 0)} % of the phones, ${broken.flat().length} broken in ${broken.length} rides`
 		]
+	},
+	"a friend's gift is felt at once, and seen by all": game => {
+		const {phones} = game
+		const [carrier, friend] = phones
+		give(game, phone => (phone === carrier ? 'hit' : 'none'))
+		for (const phone of phones) phone.rest()
+		// Side by side where a valley begins to rise, so far ahead that they are drawn there at once. Then the one falls down hard beside the other.
+		const {giants, land} = carrier.room.world
+		let from = giants.get(giants.next(carrier.rider.s).n + 2).s + 30
+		while (land.slope(0, from) > -0.2) from += 1
+		while (land.slope(0, from) < 0) from += 1
+		for (const [n, {rider}] of phones.entries()) {
+			const x = n * 5 - 8
+			Object.assign(rider, {
+				air: false,
+				along: 30,
+				s: from,
+				sure: false,
+				thrown: 9,
+				vs: 30,
+				vx: 0,
+				x,
+				y: land.height(x, from)
+			})
+		}
+		game.ride(0.3)
+		Object.assign(carrier.rider, {air: true, vy: -60, y: carrier.rider.y + 12})
+		const at = {felt: Infinity, landed: Infinity}
+		const seen = new Set()
+		const began = game.time.now
+		game.ride(2, now => {
+			const ms = now * 1000 - began
+			if (carrier.rider.vy > -40) at.landed = Math.min(at.landed, ms)
+			if (friend.rider.thrown < 0.05) at.felt = Math.min(at.felt, ms)
+			for (const phone of phones) if (phone.room.world.figure(friend.place).rider.thrown < 0.5) seen.add(phone)
+		})
+		const late = at.felt - at.landed
+		return [late < 200 && seen.size === 4, `${round(late, 0)} ms after the landing, seen on ${seen.size} phones`]
 	},
 	'thrown at a giant too tall for one': game => {
 		const knows = game.phones.map(({room}) => {

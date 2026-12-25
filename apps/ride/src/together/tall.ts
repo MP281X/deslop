@@ -75,8 +75,8 @@ function wayDown(game: Game, figure: Figure) {
 	return Array.reduce(ways, Array.head(ways), (best, way) => Option.map(best, one => (way.away < one.away ? way : one)))
 }
 
-// Off into the heart, if the thumb stays up. Says whether it is within reach.
-function aim(rider: Rider, giant: Giant) {
+// Off into the heart, if the thumb stays up, whatever a gift does to its weight now. Says whether it is within reach.
+function aim(rider: Rider, giant: Giant, gravity: number) {
 	const along = giant.s - giant.front - rider.s
 	if (!Number.between(along, {maximum: 150, minimum: rider.hurt < AGAIN ? 4 : NEAR})) return false
 	const seconds = clamp(along / 62, 0.95, 2.2)
@@ -85,7 +85,7 @@ function aim(rider: Rider, giant: Giant) {
 		rise: seconds * 0.6,
 		vs: along / seconds,
 		vx: (giant.x - rider.x) / seconds,
-		vy: up / seconds + (rider.feel.gravity * seconds) / 2
+		vy: up / seconds + (gravity * seconds) / 2
 	})
 	return true
 }
@@ -214,7 +214,7 @@ export const tall: RuleKind = {
 						Array.findFirst(friend =>
 							game.isPerson(friend.place) ? lands(rider, friend.rider, GENEROUS) : isDive && lands(rider, friend.rider)
 						),
-						Option.filter(() => aim(rider, giant)),
+						Option.filter(() => aim(rider, giant, game.choice.sliders.gravity)),
 						Option.map(friend => {
 							figure.somersault()
 							thrown(figure, friend, giant)
