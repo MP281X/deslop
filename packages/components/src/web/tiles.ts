@@ -29,10 +29,11 @@ import {MASONRY_GAP, masonry, masonryFoot} from '#src/shared/masonry.ts'
 import type {Press, TileBadgeOptions} from '#src/shared/model.ts'
 import {panelPage} from '#src/shared/panels.ts'
 
-// Drawn at once, a few screens' worth.
-const FIRST_TILES = 24
+// Drawn at once for each column, more than a screen's worth.
+const FIRST_TILES = 20
 
-type Drawn = {readonly columns: number; readonly tiles: number}
+// How many columns the pane fits, and how many tiles are drawn: the first screens at once, the rest right after them.
+export type Drawn = {readonly columns: number; readonly tiles: number}
 
 // One tile: its picture and nothing under it.
 export type TileOptions<M> = {
@@ -94,8 +95,8 @@ export function tileToward(key: string, at: number, tiles: readonly Edges[]) {
 	)
 }
 
-function footOf(foot: Option.Option<string>) {
-	return pipe(foot, Option.flatMap(Number.parse), Option.getOrElse(Function.constant(0)))
+function numberIn(attribute: Option.Option<string>) {
+	return pipe(attribute, Option.flatMap(Number.parse), Option.getOrElse(Function.constant(0)))
 }
 
 function tileAt(tile: HTMLElement) {
@@ -234,7 +235,7 @@ const TilesInput = Mount.makeStream('DeslopTilesInput', {args: {}}, (node: HTMLE
 		function draw() {
 			Queue.offerUnsafe(out, {
 				columns: MutableRef.get(columns),
-				tiles: Number.max(FIRST_TILES, node.querySelectorAll('[data-tile]').length * 4)
+				tiles: Number.max(FIRST_TILES * MutableRef.get(columns), node.querySelectorAll('[data-tile]').length * 4)
 			})
 		}
 		function scrolled(event: Event) {
@@ -246,17 +247,18 @@ const TilesInput = Mount.makeStream('DeslopTilesInput', {args: {}}, (node: HTMLE
 			remember({moved: false})
 			const links = Array.fromIterable(node.querySelectorAll<HTMLElement>('[data-tile] [data-row-link]'))
 			stopAtOne(links)
-			if (MutableRef.get(columns) > 0 && `${links.length}` !== node.dataset['count']) draw()
+			const count = numberIn(Option.fromUndefinedOr(node.dataset['count']))
+			if (MutableRef.get(columns) > 0 && links.length < count) draw()
 		}
 		const changed = new MutationObserver(changes => {
 			const from = MutableRef.get(stood)
-			const foot = footOf(Option.fromUndefinedOr(node.dataset['foot']))
+			const foot = numberIn(Option.fromUndefinedOr(node.dataset['foot']))
 			if (from <= 0) {
 				scrollerOf(node).scrollTop = 0
 			} else if (foot > 0 && !holding() && node.clientWidth === MutableRef.get(drawnAt)) {
 				// Tiles that stand from the foot up keep their distance to there.
 				const grown = Array.map(changes, change =>
-					change.attributeName === 'data-foot' ? foot - footOf(Option.fromNullOr(change.oldValue)) : 0
+					change.attributeName === 'data-foot' ? foot - numberIn(Option.fromNullOr(change.oldValue)) : 0
 				)
 				// From where it stood, as the browser has already cut it to a shorter page.
 				scrollerOf(node).scrollTop = from + (Number.sumAll(grown) * node.offsetHeight) / foot
@@ -285,7 +287,7 @@ const TilesInput = Mount.makeStream('DeslopTilesInput', {args: {}}, (node: HTMLE
 		}
 		const drawn = observeByFrame(settle)
 		drawn.observe(node, {childList: true, subtree: true})
-		const resized = new ResizeObserver(() => {
+		function measure() {
 			// Hidden, such as under an open chapter, it fits nothing and keeps the tiles it had.
 			if (node.clientWidth === 0) return
 			// The columns the styles give the tiles, as drawn.
@@ -309,7 +311,10 @@ const TilesInput = Mount.makeStream('DeslopTilesInput', {args: {}}, (node: HTMLE
 					})
 				)
 			)
-		})
+		}
+		// At once, so the first tiles wait for no other frame.
+		measure()
+		const resized = new ResizeObserver(measure)
 		resized.observe(node)
 		node.addEventListener('keydown', onKeyDown)
 		document.addEventListener('focusin', focusIn)
@@ -381,7 +386,7 @@ function drawTile<M>(h: Html.H<M>, tile: TileOptions<M>, place: {readonly id: st
 }
 
 // Where each tile stands in so many columns, by the styles that place it, and the class that reads them.
-export type TileLayout = (columns: number) => {
+export type TileLayout = (drawn: Drawn) => {
 	// How far down the page goes where its tiles stand from there up, in column widths; else 0.
 	readonly foot: number
 	readonly name: string
@@ -391,59 +396,63 @@ export type TileLayout = (columns: number) => {
 
 // Every picture whole in its own shape, its width over its height, the first one large.
 export function masonryLayout(shapes: readonly Option.Option<number>[]): TileLayout {
-	return columns => {
-		const boxes = masonry(shapes, columns)
+	return drawn => {
+		const boxes = masonry(shapes, drawn.columns)
 		const foot = masonryFoot(boxes)
 		return {
 			foot,
 			name: 'ui-masonry',
-			page: {'--columns': `${columns}`, '--foot': `${foot}`, '--gap': `${MASONRY_GAP}`},
-			tiles: Array.map(boxes, box => ({
-				'--column': `${box.column}`,
-				'--height': `${box.height}`,
-				'--span': `${box.span}`,
-				'--top': `${box.top}`
-			}))
+			page: {'--columns': `${drawn.columns}`, '--foot': `${foot}`, '--gap': `${MASONRY_GAP}`},
+			tiles: pipe(
+				boxes,
+				Array.take(drawn.tiles),
+				Array.map(box => ({
+					'--column': `${box.column}`,
+					'--height': `${box.height}`,
+					'--span': `${box.span}`,
+					'--top': `${box.top}`
+				}))
+			)
 		}
 	}
 }
 
 // A manga page of slanted panels, read from the right, the first one large.
 export function panelLayout(count: number): TileLayout {
-	return columns => {
-		const page = panelPage(count, columns)
+	return drawn => {
+		const page = panelPage(count, drawn.columns)
 		return {
 			foot: 0,
 			name: 'ui-panels',
 			page: {'--height': `${page.height}`},
-			tiles: Array.map(page.panels, panel => ({
-				'--height': `${panel.box.height}`,
-				'--mark-right': `${panel.mark.x * 100}%`,
-				'--mark-top': `${panel.mark.y * 100}%`,
-				'--width': `${panel.box.width}`,
-				'--x': `${panel.box.x}`,
-				'--y': `${panel.box.y}`,
-				...Record.fromEntries(
-					Array.flatMap(panel.corners, (corner, at) => [
-						[`--x${at}`, `${corner.x * 100}%`],
-						[`--y${at}`, `${corner.y * 100}%`]
-					])
-				)
-			}))
+			tiles: pipe(
+				page.panels,
+				Array.take(drawn.tiles),
+				Array.map(panel => ({
+					'--height': `${panel.box.height}`,
+					'--mark-right': `${panel.mark.x * 100}%`,
+					'--mark-top': `${panel.mark.y * 100}%`,
+					'--width': `${panel.box.width}`,
+					'--x': `${panel.box.x}`,
+					'--y': `${panel.box.y}`,
+					...Record.fromEntries(
+						Array.flatMap(panel.corners, (corner, at) => [
+							[`--x${at}`, `${corner.x * 100}%`],
+							[`--y${at}`, `${corner.y * 100}%`]
+						])
+					)
+				}))
+			)
 		}
 	}
 }
 
 function pageOf<M>(h: Html.H<M>, drawn: Drawn, layout: TileLayout) {
-	const page = layout(drawn.columns)
+	const page = layout(drawn)
 	return {
 		foot: page.foot,
 		grid: h.div.class(page.name).attr('data-tiles', '').style(page.page),
-		tiles: pipe(
-			page.tiles,
-			Array.take(drawn.tiles),
-			Array.map((style, index) => ({index, style}))
-		)
+		tiles: Array.map(page.tiles, (style, index) => ({index, style}))
 	}
 }
 
