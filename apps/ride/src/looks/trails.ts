@@ -97,8 +97,8 @@ vec3 stars(float away, float round, float n, float seed) {
 	q = burst(b, warm(b, q), vec3(0.34, 0.10, 0.46), vec3(1.0, 0.40, 0.50));
 	return isHeart(b) ? heart : vec4(q, 0.0);`,
 		ground: `
-	vec3 m = drift(g.w, facing(g.l)), k = lines(g.p, g.d, abs(m.x - m.z * 4.8 * TURN * cos(g.p.y * TURN * 2.0)) / 1.6), c = way(g.l.z + (k.z - 0.5) * 0.16), night = vec3(0.034, 0.036, 0.105) + vec3(0.02, 0.025, 0.07) * laid(g.p).x;
-	night += c * k.y * 0.22 + lamps(g.p) * 0.35;
+	vec3 m = drift(g.w, facing(g.l)), k = lines(g.p, g.d, abs(m.x - m.z * 4.8 * TURN * cos(g.p.y * TURN * 2.0)) / 1.6), c = way(g.l.z + (k.z - 0.5) * 0.16), night = vec3(0.044, 0.048, 0.14);
+	night += c * k.y * 0.22 + (g.d < 70.0 ? lamps(g.p) * 0.35 : vec3(0.0));
 	c = mix(night, c * (0.55 + 0.6 * k.z), k.x);
 	c += vec3(0.6, 0.65, 1.0) * rush(g.p, g.d) * 0.5;
 	return mix(c, vec3(1.0, 0.7, 0.35), step(0.5, wave(g.w, 75.0, 14.0) + k.x * 0.3) * 0.9);`,
