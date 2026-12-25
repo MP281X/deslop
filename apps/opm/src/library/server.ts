@@ -13,6 +13,7 @@ import {
 	Ref,
 	Schema,
 	Stream,
+	String,
 	Struct,
 	pipe
 } from 'effect'
@@ -39,6 +40,8 @@ import {dataDirectory} from '@deslop/runtime/server/store'
 import {fetchDecoded} from '@deslop/runtime/shared/fetch'
 
 import {COVER_WIDTHS} from './shared.ts'
+
+import {scanPath} from '#reader/shared.ts'
 
 // One picture, small in every width a panel may need. A wide one is as much wider as fills a panel of a page's shape, and none is drawn larger than it is.
 const drawing = [
@@ -153,7 +156,8 @@ class Covers extends Context.Service<Covers>()('@deslop/opm/library/server/Cover
 				const refusing = yield* Ref.make(HashSet.empty<string>())
 				const missing = pipe(
 					Array.zip(names, sources),
-					Array.filter(cover => !HashSet.has(known, cover[0])),
+					// Only the sites the reader's pages come from, never an address as a reader's index gives it.
+					Array.filter(cover => !HashSet.has(known, cover[0]) && String.startsWith(scanPath(cover[1]), '/')),
 					Array.take(20)
 				)
 				const drawn = yield* Effect.filter(missing, cover => Effect.isSuccess(ask(cover[1], refusing)), {
