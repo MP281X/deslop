@@ -26,6 +26,8 @@ export const plumage = makeLook({
 		count: 8000,
 		triangles: [0, 1, 2, 0, 2, 3, 0, 3, 4, 5, 6, 7, 5, 7, 8, 5, 8, 9]
 	},
+	// Further off the feathers painted on the ground do: standing ones would only speckle it.
+	grass: {far: 0.3},
 	id: VariantId.make('plumage'),
 	lines: {giant: 0, rider: 0.03},
 	name: 'Plumage',
@@ -61,7 +63,7 @@ vec3 dyed(vec3 c) {
 	sun: [0.72, 0.62, -0.31],
 	words: {
 		blade: `
-	float r = b.l.x * 2.0 + 3.1 + (b.r.y - 0.5) * 1.2;
+	float r = b.l.x * 2.0 + 3.1 + (b.r.y - 0.5) * 1.2 * calm(0.4);
 	return mix(mix(quill(r) * 0.55, quill(r + 0.6) * 1.05, smoothstep(0.05, 0.7, b.a.y)), vec3(0.05, 0.07, 0.20), smoothstep(0.1, 0.5, b.shade));`,
 		cloth: 'return vec4(burn(s, vec3(1.0, 0.55, 0.16), vec3(1.0, 0.96, 0.80)), 1.0);',
 		edge: 'return vec3(0.07, 0.05, 0.13);',
