@@ -19,12 +19,12 @@ export const deployNotifications = Layer.unwrap(
 				const now = yield* DateTime.now
 				const pressure = yield* health.pressure
 				const starts = yield* inventory.starts(now)
-				// Only a loop needs the services: to name its app, and to know since when it has been down even while no screen is open.
+				// Only a loop needs the services: to know since when its app has been down even while no screen is open.
 				const items = yield* Array.some(starts, app => Option.isSome(crashLoop(app.at, now)))
 					? inventory.serviceItems
 					: Effect.succeed([])
 				yield* health.check(items, starts, now)
-				return deployNotices({...pressure, crashes: crashesOf(starts, items, now)})
+				return deployNotices({...pressure, crashes: crashesOf(starts, now)})
 			})
 		})
 	})

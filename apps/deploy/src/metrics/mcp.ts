@@ -25,11 +25,10 @@ import {bandName, chartWindow, mean, meansOf, roundedPercent} from './shared.ts'
 import {resourcesAnswer} from './web.ts'
 
 import {MachineHealth} from '#health/server.ts'
-import {helperName} from '#health/tiles.ts'
 import type {Stand} from '#health/tiles.ts'
 import {MACHINE} from '#inventory/contract.ts'
-import type {AppId, InventoryItem, ItemId, Snapshot} from '#inventory/contract.ts'
-import {itemOwner, ownerNames, workloadName} from '#inventory/shared.ts'
+import type {AppId, ItemId, Snapshot} from '#inventory/contract.ts'
+import {itemOwner, ownerNames, wordsOf, workloadName} from '#inventory/shared.ts'
 import {DeployError} from '#machine/contract.ts'
 import {Machine} from '#machine/server.ts'
 
@@ -129,11 +128,6 @@ const ORDERS = {
 	memory: pipe(memoryOrder, Order.combine(cpuOrder), Order.combine(byName))
 } satisfies Record<ResourceSort, Order.Order<RankedApp>>
 
-// Every word an app is found by: its name, its unit or container, its id and what its tile is called.
-function wordsOf(item: InventoryItem) {
-	return Array.map([workloadName(item), item.name, itemOwner(item), helperName(item)], String.toLowerCase)
-}
-
 // Focused window summary for agents: window-weighted app CPU/RAM means and peaks, optional app filter and explicit ranking and limit.
 export function focusedResourceHistory(
 	value: {readonly history: HistoryRead; readonly snapshot: Snapshot},
@@ -195,8 +189,10 @@ export function focusedResourceHistory(
 					pipe(
 						words,
 						Record.get(entry.id),
-						// One no longer on the machine has its name and id alone.
-						Option.getOrElse(() => Array.map([entry.usage.name, entry.id], String.toLowerCase)),
+						// One no longer on the machine has the unit or container its id names.
+						Option.getOrElse(() =>
+							Array.map([entry.usage.name, String.replace(entry.id, /^.*:/u, '')], String.toLowerCase)
+						),
 						Array.some(String.includes(filter))
 					)
 			})
