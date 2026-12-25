@@ -79,6 +79,7 @@ vec3 dyed(vec3 c) {
 	vec3 c = mix(quill(r), quill(r + 1.0), smoothstep(0.72, 0.8, t.g) * calm(0.25) * rest) * mix(0.80, mix(0.42, 1.1, smoothstep(0.05, 0.75, t.g)), calm(0.3) * rest);
 	c *= (0.82 + 0.3 * dot(facing(g.l), SUN)) * mix(0.88, 1.28, crest(g.p));
 	return c + (c * 0.5 + 0.08) * rush(g.p, g.d);`,
+		// On the cloak, the mane and the heart. Hands, face and horns are bare, and round the heart there is room, so one sees it.
 		grow: `
 	Body b = t.b;
 	bool heart = isHeart(b);
