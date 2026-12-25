@@ -239,7 +239,7 @@ private struct LinesPage: View {
       HStack(spacing: 0) {
         ScrollView {
           ZStack(alignment: Alignment(horizontal: .leading, vertical: .openRide)) {
-            VStack(spacing: 0) { days(here, width) }
+            VStack(spacing: 0) { days(here, width, level: apart) }
               .frame(width: width)
               .scrollTargetLayout()
             // The open ride can stand at the top whatever comes after it, and nothing scrolls further than that.
@@ -306,8 +306,8 @@ private struct LinesPage: View {
     }
   }
 
-  // Lines one under another.
-  private func days(_ lines: [TripLine], _ width: CGFloat) -> some View {
+  // Lines one under another. The gap between two goes with the later one; `level`, with the one before, so a date at the top stands level with the days beside it.
+  private func days(_ lines: [TripLine], _ width: CGFloat, level: Bool = false) -> some View {
     ForEach(lines) { line in
       let lanes = LineLanes(changes: line.rides.count - 1, width: width, large: type.isAccessibilitySize)
       ForEach(Array(line.rides.enumerated()), id: \.element.id) { at, ride in
@@ -322,7 +322,8 @@ private struct LinesPage: View {
           }
           stretch(ride, RideStretch(ride: ride, before: at == 0 ? nil : line.rides[at - 1], last: at == line.rides.count - 1, leg: at, lanes: lanes))
         }
-        .padding(.top, at == 0 && line.id != lines.first?.id ? 40 : 0)
+        .padding(.top, !level && at == 0 && line.id != lines.first?.id ? 40 : 0)
+        .padding(.bottom, level && at == line.rides.count - 1 && line.id != lines.last?.id ? 40 : 0)
         .alignmentGuide(ride.open == nil ? .top : .openRide) { $0[.top] }
         .id(ride.id)
       }
