@@ -226,7 +226,7 @@
 	box-sizing: border-box;
 	width: 100%;
 	min-width: var(--control);
-	max-width: 50ch;
+	max-width: 54ch;
 	height: var(--control);
 	padding: 0 8px;
 	border: 0;
