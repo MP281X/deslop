@@ -10,7 +10,7 @@ import {GIFTS} from '#gifts/list.ts'
 import {LAND} from '#land/list.ts'
 import {LOOKS} from '#looks/list.ts'
 import {Figures} from '#rig/figures.ts'
-import {Change, News, Run, TODAY, VariantId, Word, changed} from '#room/contract.ts'
+import {Change, News, Run, TODAY, VariantId, Welcome, Word, changed} from '#room/contract.ts'
 import type {Place} from '#room/contract.ts'
 import {STEERINGS} from '#steering/list.ts'
 import {TOGETHER} from '#together/list.ts'
@@ -115,6 +115,20 @@ describe('friends', () => {
 		assert.isAbove(world.figure(1).rider.along, 40)
 		world.hear(thrown(2, 0))
 		assert.isAbove(world.mine.rider.along, 40)
+	})
+
+	it('at your old seat ride without your thumb, and what it dragged comes along to the new one', () => {
+		const world = alone()
+		world.press()
+		world.step(1 / FRAMES)
+		for (const n of Array.range(1, 6)) world.slide(n * 13, 0, n / FRAMES)
+		const marks = Array.map(world.figures, figure => figure.mark())
+		world.join(Welcome.make({marks, missed: [], people: [0, 1], place: 1, ride: world.save()}), {isLive: true})
+		world.lift(1)
+		world.move([world.mine.mark()], [0, 1], 0)
+		for (const _ of Array.range(1, 18)) world.step(1 / FRAMES)
+		assert.isFalse(world.figure(0).rider.hold)
+		assert.isAbove(world.mine.rider.x, 5)
 	})
 
 	it('are followed by the wind, the computer is not', () => {

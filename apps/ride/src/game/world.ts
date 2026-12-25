@@ -103,8 +103,13 @@ export class World extends Game {
 		for (const figure of this.figures) figure.retime(this.time - before)
 		for (const giant of this.sight) giant.hit += this.time - before
 		if (seat !== this.mine) {
-			if (isBack) seat.rider.copy(this.mine.rider)
+			if (isBack) {
+				seat.rider.copy(this.mine.rider)
+				seat.drive.isThumb = this.mine.drive.isThumb
+			}
 			seat.rode = this.mine.rode
+			// Whoever sits there now has a thumb of their own.
+			this.mine.drive.lift(0)
 			this.mine.lose()
 			this.mine = seat
 		}
