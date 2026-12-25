@@ -6,13 +6,14 @@ import {VariantId} from '#room/contract.ts'
 
 export const trails = makeLook({
 	back: [0.05, 0.05, 0.15],
-	grass: {tall: 0.95, wide: 0.7},
+	grass: {tall: 0.9, wide: 0.9},
 	id: VariantId.make('trails'),
 	isClear: true,
 	lines: {giant: 0.07, rider: 0.02},
 	name: 'Long exposure',
 	// way: a line's colour, by how steep the land is there: it burns gold where one falls and cools to blue where one climbs.
 	// lines: how much of a line of light lies here, how much of its glow, and which line it is.
+	// drift: how far what a dot shows runs on over a face in one picture, because you ride. drawn: a line w thick, f from its middle, blurred by a: at full speed lines that sweep past melt into one light instead of flickering.
 	// lamps: what the riders' own lights throw on the land.
 	// stars: arcs of one length round the pole, a ring each, n rings from the pole to the far side.
 	own: `
@@ -22,9 +23,17 @@ vec3 way(float slope) {
 	up = mix(up, vec3(0.12, 0.50, 1.0), smoothstep(0.18, 0.55, slope));
 	return mix(up, mix(vec3(1.0, 0.50, 0.12), vec3(1.0, 0.82, 0.38), smoothstep(0.12, 0.6, -slope)), smoothstep(0.0, 0.10, -slope));
 }
-vec3 lines(vec2 p, float d) {
-	float g = (p.x + sin(p.y * TURN * 2.0) * 2.4) / 1.6, i = floor(g), r = h1(i), a = max(fwidth(g), 0.01), f = abs(fract(g) - 0.5 + (r - 0.5) * 0.5), w = 0.04 + 0.07 * r * r + d * 0.0007;
-	float on = step(0.16, h1(i + 0.5)), k = 1.0 - smoothstep(w, w + a, f);
+vec3 drift(vec3 w, vec3 n) {
+	vec3 r = normalize(w - eye.xyz);
+	return (vec3(0.0, 0.0, -1.0) + r * n.z / min(dot(n, r), -0.05)) * org.w;
+}
+float drawn(float f, float w, float a) {
+	a = max(a, 0.01);
+	return mix(1.0 - smoothstep(w - a * 0.5, w + a * 0.5, f), w * 2.0, smoothstep(0.3, 0.9, a));
+}
+vec3 lines(vec2 p, float d, float a) {
+	float g = (p.x + sin(p.y * TURN * 2.0) * 2.4) / 1.6, i = floor(g), r = h1(i), f = abs(fract(g) - 0.5 + (r - 0.5) * 0.5), w = 0.04 + 0.07 * r * r + d * 0.0007;
+	float on = step(0.16, h1(i + 0.5)), k = drawn(f, w, max(fwidth(g), a));
 	return vec3(k * on, on * (0.35 + 0.65 * r) * exp(-f * 5.0), r);
 }
 vec3 lamps(vec2 p) {
@@ -60,10 +69,10 @@ vec3 stars(float away, float round, float n, float seed) {
 	words: {
 		blade: `
 	float t = b.a.y;
-	vec3 k = lines(b.p, b.d), c = way(max(b.l.z, -0.35));
-	c = mix(c * vec3(0.42, 0.20, 0.36) + vec3(0.02, 0.0, 0.05), c, max(b.r.w > 0.7 ? 0.45 * calm(0.3) : 0.0, k.x)) + lamps(b.p) * 0.5;
+	vec3 k = lines(b.p, b.d, 0.1), c = way(max(b.l.z, -0.35));
+	c = mix(c * vec3(0.42, 0.20, 0.36) + vec3(0.02, 0.0, 0.05), c, max(b.r.w > 0.7 ? 0.36 * calm(0.3) : 0.0, k.x)) + lamps(b.p) * 0.5;
 	c = mix(vec3(0.05, 0.04, 0.14), c, max(t * t, k.x * 0.8 + k.y * 0.15));
-	return mix(c, vec3(1.0, 0.8, 0.5), step(0.35, wave(b.foot, 75.0, 16.0)) * t);`,
+	return mix(c, vec3(1.0, 0.62, 0.24), step(0.35, wave(b.foot, 75.0, 16.0)) * t);`,
 		cloth: `
 	vec3 c = burn(s, vec3(1.0, 0.8, 0.4), vec3(1.0, 0.97, 0.85));
 	return vec4(mix(c * 0.78, c * 1.12, step(0.18, abs(fract(s.across * 4.0) - 0.5))), 0.8);`,
@@ -76,7 +85,7 @@ vec3 stars(float away, float round, float n, float seed) {
 		return vec4(mix(q, mix(b.c, max(crew[b.who].rgb, b.c * 0.8), 0.35) + 0.12, crisp(0.55, k)), 0.0);
 	}
 	vec3 v = b.v * b.size;
-	float y = v.y * 0.55 + sin(v.x * 0.9 + v.z * 0.6) * 0.25, a = max(fwidth(y), 0.02), f = abs(fract(y) - 0.5), pale = smoothstep(0.55, 0.75, luma(b.c)), l = (1.0 - smoothstep(0.07, 0.07 + a, f)) * (1.0 - smoothstep(0.35, 0.8, a));
+	float y = v.y * 0.55 + sin(v.x * 0.9 + v.z * 0.6) * 0.25, a = max(fwidth(y), abs(drift(b.w, b.n).y) * 0.55), f = abs(fract(y) - 0.5), pale = smoothstep(0.55, 0.75, luma(b.c)), l = drawn(f, 0.09, a);
 	vec3 q = mix(vec3(0.06, 0.06, 0.17), b.c * 0.42 + vec3(0.03, 0.03, 0.14), crisp(-0.05, k));
 	float near = min(distance(hearts[0].xyz, b.w), distance(hearts[1].xyz, b.w));
 	vec3 c = mix(vec3(0.70, 0.24, 1.0), vec3(0.20, 0.50, 1.0), h1(floor(y)));
@@ -84,11 +93,11 @@ vec3 stars(float away, float round, float n, float seed) {
 	if (b.kind == RUBBLE) c = mix(vec3(1.0, 0.48, 0.16), vec3(0.95, 0.20, 0.62), h1(floor(y)));
 	if (b.kind == TREE && b.part == 1) c = vec3(0.16, 0.78, 0.60);
 	q = mix(q, mix(vec3(0.22, 0.24, 0.62), vec3(0.76, 0.80, 1.0), crisp(0.0, k)), pale);
-	q = mix(q + c * exp(-f * 7.0) * 0.16, c * (0.6 + 0.4 * crisp(0.0, k)), l * (1.0 - pale));
+	q = mix(q + c * exp(-f * 7.0) * 0.16 * (1.0 - smoothstep(0.3, 0.9, a)), c * (0.6 + 0.4 * crisp(0.0, k)), l * (1.0 - pale));
 	q = burst(b, warm(b, q), vec3(0.34, 0.10, 0.46), vec3(1.0, 0.40, 0.50));
 	return isHeart(b) ? heart : vec4(q, 0.0);`,
 		ground: `
-	vec3 k = lines(g.p, g.d), c = way(g.l.z + (k.z - 0.5) * 0.16), night = vec3(0.034, 0.036, 0.105) + vec3(0.02, 0.025, 0.07) * laid(g.p).x;
+	vec3 k = lines(g.p, g.d, abs(drift(g.w, facing(g.l)).x) / 1.6), c = way(g.l.z + (k.z - 0.5) * 0.16), night = vec3(0.034, 0.036, 0.105) + vec3(0.02, 0.025, 0.07) * laid(g.p).x;
 	night += c * k.y * 0.22 + lamps(g.p) * 0.35;
 	c = mix(night, c * (0.55 + 0.6 * k.z), k.x);
 	c += vec3(0.6, 0.65, 1.0) * rush(g.p, g.d) * 0.5;
@@ -101,7 +110,7 @@ vec3 stars(float away, float round, float n, float seed) {
 	return c + stars(away, round, 34.0, 1.0) + stars(away, round, 61.0, 5.0) * 0.7;`,
 		speck: `
 	vec3 c = s.made == EARTH ? mix(vec3(1.0, 0.30, 0.45), vec3(1.0, 0.75, 0.30), s.seed) : s.made == WIND ? vec3(0.45, 0.55, 0.75) : s.c;
-	return vec4(c, 0.0);`,
+	return vec4(c, s.made == 0 ? 0.6 : 0.0);`,
 		spot: `
 	float r = length(q);
 	return vec4(max(crew[who].rgb, 0.34) * (0.16 + 0.8 * crisp(0.74, r) * (1.0 - crisp(0.86, r))), 0.25);`
