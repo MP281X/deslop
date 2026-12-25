@@ -107,13 +107,13 @@ function dayReadings(history: HistoryRead) {
 	const byHour = Array.groupBy(samples, sample => `${hourOf(midOf(sample), history.time)}`)
 	return {
 		hours: Array.makeBy(HOURS, at => readingOf(byHour[`${at}`] ?? [])),
-		// The processor jumps, so what it uses now is its last half hour's average; memory is as last read, or the last average where that reading missed the apps.
+		// The processor jumps, so what it uses now is its last half hour's average; memory is as last read, or the last average that has the apps where that reading missed them.
 		now: {
 			cpu: meansOf(Array.takeRight(samples, 2)),
 			memory: pipe(
 				history.latest,
 				Option.filter(point => Option.isSome(point.apps)),
-				Option.orElse(() => Array.last(samples)),
+				Option.orElse(() => Array.findLast(samples, sample => Option.isSome(sample.apps))),
 				Option.toArray,
 				meansOf
 			)
@@ -472,7 +472,8 @@ function machineTile(
 					const peak = Hour.peakIndex(shares)
 					return Array.map(shares, (filled, at) =>
 						Hour.make({
-							at: timeOf(day, at, filled, measure.now),
+							// The processor's is an average, no reading of this hour.
+							at: timeOf(day, at, filled, measure.label === 'CPU' ? Option.none() : measure.now),
 							health: Option.isSome(measure.cause) && at === Number.decrement(HOURS) ? 'odd' : 'fine',
 							much: Option.match(filled, {onNone: Function.constant(0), onSome: level => Hour.full(level)}),
 							peak: Option.contains(peak, at),

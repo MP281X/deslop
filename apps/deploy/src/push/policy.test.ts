@@ -102,9 +102,12 @@ it('opens no alert for clean restarts, and calls no app that is down stable', ()
 	assert.deepStrictEqual(noticed([1, 4, 7], [end(1, OUT_OF_MEMORY), end(4, STOPPED_CLEAN), end(7, OUT_OF_MEMORY)]), [
 		['Trips keeps restarting', false]
 	])
+	// A loop is still told once the quiet after the last alert ends.
+	const earlier = [end(15, OUT_OF_MEMORY), end(17, OUT_OF_MEMORY), end(19, OUT_OF_MEMORY)]
+	assert.deepStrictEqual(noticed([15, 17, 19], earlier), [['Trips keeps restarting', false]])
 	assert.deepStrictEqual(noticed([31, 35, 39], crashes), [['Trips is stable again', true]])
 	assert.deepStrictEqual(noticed([31, 35, 39], [end(30, STOPPED_CLEAN), ...crashes]), [
-		['Trips keeps restarting', true]
+		['Trips keeps restarting', false]
 	])
 })
 
