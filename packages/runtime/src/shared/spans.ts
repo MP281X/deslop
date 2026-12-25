@@ -28,7 +28,7 @@ export function detached<A, E, R>(
 		readonly sampled?: boolean | undefined
 		readonly trigger?: Tracer.AnySpan | undefined
 	} = {}
-): Effect.Effect<A, E, R> {
+) {
 	return Effect.flatMap(
 		Predicate.isUndefined(options.trigger)
 			? Effect.option(Effect.currentParentSpan)

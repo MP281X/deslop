@@ -21,7 +21,6 @@ import {Command} from 'effect/ui'
 
 import {accountLifecycle} from '#client/account.ts'
 import type {AccountHost} from '#client/account.ts'
-import {refreshFailed} from '#client/atom.ts'
 import {isDeniedCause, isDropped, isOutdated, isReadmittedCause, keepValueThroughOutages} from '#client/live-stream.ts'
 import {writeOutcome} from '#client/protocol.ts'
 import type {layerSocketProtocol} from '#client/protocol.ts'
@@ -51,7 +50,9 @@ function makeShell(
 			)
 		},
 		refresh: () => {
-			Array.forEach(MutableHashMap.keys(observers), read => refreshFailed(registry, read))
+			Array.forEach(MutableHashMap.keys(observers), read => {
+				if (AsyncResult.isFailure(registry.get(read))) registry.refresh(read)
+			})
 		},
 		track: (read: LiveRead) =>
 			Effect.acquireRelease(
@@ -165,8 +166,6 @@ export class Authenticate extends Command.Service<Authenticate>()('Shell/Authent
 
 // Ends this host’s session; only a confirmed end succeeds.
 export class SignOut extends Command.Service<SignOut>()('Shell/SignOut', {args: {}, error: AuthError}) {}
-
-export class OpenUrl extends Command.Service<OpenUrl>()('Shell/OpenUrl', {args: {url: Schema.String}}) {}
 
 // Reads the account again and retries the failed reads; the account lifecycle alone rotates credentials.
 export class Refresh extends Command.Service<Refresh>()('Shell/Refresh', {args: {}}) {

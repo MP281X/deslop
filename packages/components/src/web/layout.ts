@@ -64,10 +64,7 @@ export function scrollerOf(node: Element): Element {
 // Where an item stands: how far under the edge it scrolls beneath, and how far down its list, from 0 to 1, for when it is no longer drawn.
 export type Standing = {readonly guess: number; readonly under: number}
 
-export function standingOf(
-	item: HTMLElement,
-	options: {readonly edge: number; readonly within: HTMLElement}
-): Standing {
+export function standingOf(item: HTMLElement, options: {readonly edge: number; readonly within: HTMLElement}) {
 	const box = item.getBoundingClientRect()
 	return {
 		guess: (box.top - options.within.getBoundingClientRect().top) / Number.max(1, options.within.offsetHeight),

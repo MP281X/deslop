@@ -237,13 +237,6 @@ export type WallScreenOptions = {
 // Where a wall stands and whether one of its tiles is opened.
 export type Stand = {readonly health: Health; readonly opened: boolean; readonly wide: boolean}
 
-// Where the tiles lie: how many columns, the piece the first tile takes, and how many columns the last one runs over so no corner stays empty.
-export type Plan = {
-	readonly columns: number
-	readonly last: number
-	readonly lead: {readonly across: number; readonly down: number}
-}
-
 function columnsOf(count: number, options: Stand) {
 	if (count === 1) return {columns: 1, lead: ONE}
 	if (options.opened) {
@@ -259,7 +252,7 @@ function columnsOf(count: number, options: Stand) {
 }
 
 // Trouble takes the largest piece and the last tile what is left. `wide` is an open Duo or a desktop, where an opened tile stands beside the rest.
-export function planOf(count: number, options: Stand): Plan {
+export function planOf(count: number, options: Stand) {
 	const plan = columnsOf(count, {...options, opened: options.opened && options.wide})
 	const cells = Number.decrement(count) + plan.lead.across * plan.lead.down
 	return {...plan, last: 1 + (Math.ceil(cells / plan.columns) * plan.columns - cells)}

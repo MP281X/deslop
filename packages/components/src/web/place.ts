@@ -40,9 +40,8 @@ export function bones<M>(h: Html.H<M>, options: BonesOptions) {
 const OPENING_FRAMES = 30
 
 // On a list's scroller drawn for one key, such as a section: it opens where that key was last left in this tab, also after another page or a reload, and remembers each scroll.
-export const ListPlace = Mount.makeStream('SplitListPlace', {args: {key: Schema.String}}, (node, args) =>
+export const ListPlace = Mount.makeStream('SplitListPlace', {args: {key: Schema.String}}, (node: HTMLElement, args) =>
 	watch<never>(() => {
-		if (!(node instanceof HTMLElement)) throw new TypeError('The list place needs an HTML element')
 		const place = `deslop.place.${args.key}`
 		const top = pipe(
 			// A browser that refuses storage opens every list at its top.
@@ -54,7 +53,7 @@ export const ListPlace = Mount.makeStream('SplitListPlace', {args: {key: Schema.
 		const opening = {frame: 0, left: 0}
 		// A list far down is short until its rows are measured, so it is taken there as it grows, unless someone scrolls first.
 		function open(frames: number) {
-			if (!(node instanceof HTMLElement) || node.scrollTop !== opening.left) return
+			if (node.scrollTop !== opening.left) return
 			node.scrollTo({top})
 			opening.left = node.scrollTop
 			if (opening.left < top && frames > 0) opening.frame = requestAnimationFrame(() => open(Number.decrement(frames)))
@@ -67,7 +66,7 @@ export const ListPlace = Mount.makeStream('SplitListPlace', {args: {key: Schema.
 		})
 		shown.observe(node)
 		function scrolled() {
-			if (node instanceof HTMLElement && node.checkVisibility()) {
+			if (node.checkVisibility()) {
 				Option.liftThrowable(() => sessionStorage.setItem(place, `${node.scrollTop}`))()
 			}
 		}
@@ -85,9 +84,8 @@ function takesFocus(control: HTMLElement) {
 }
 
 // On the shell: the page comes back as it was left once what covered it, such as a chapter, is gone: how far down it was, and the keyboard on what it was on.
-export const KeepPlace = Mount.makeStream('SplitKeepPlace', {args: {}}, node =>
+export const KeepPlace = Mount.makeStream('SplitKeepPlace', {args: {}}, (node: HTMLElement) =>
 	watch<never>(() => {
-		if (!(node instanceof HTMLElement)) throw new TypeError('The shell needs an HTML element')
 		const pane = node.querySelector<HTMLElement>(':scope > [data-pane]')
 		if (Predicate.isNull(pane)) throw new TypeError('The shell needs its page')
 		const page = pane

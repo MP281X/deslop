@@ -1,4 +1,4 @@
-import {Context, Effect, Layer, Option, Schema, Stream} from 'effect'
+import {Context, Effect, Layer, Option, Stream} from 'effect'
 
 import {FetchHttpClient} from 'effect/http'
 import {AsyncResult, Atom} from 'effect/reactivity'
@@ -7,14 +7,13 @@ import {requireNativeModule} from 'expo'
 import {AFTER_FIRST_UNLOCK_THIS_DEVICE_ONLY, deleteItemAsync, getItemAsync, setItemAsync} from 'expo-secure-store'
 import {openAuthSessionAsync} from 'expo-web-browser'
 import {fetch} from 'expo/fetch'
-import {Linking} from 'react-native'
 import WebSocket from 'react-native/Libraries/WebSocket/WebSocket'
 
 import {iphoneRouter} from '@deslop/components/native/router'
 import {iphoneOrigins} from '@deslop/runtime/shared/origins'
 
 import {layerSocketProtocol} from '#client/protocol.ts'
-import {OpenUrl, Shell, layerShell} from '#client/shell.ts'
+import {Shell, layerShell} from '#client/shell.ts'
 import {SnapshotError} from '#client/snapshot.ts'
 import type {SnapshotEntry, SnapshotStorage} from '#client/snapshot.ts'
 import {activation, registerNotifications} from '#iphone/notifications.ts'
@@ -23,11 +22,6 @@ import {iphoneSession, secureSession} from '#iphone/session.ts'
 import type {IPhoneSessionStore} from '#iphone/session.ts'
 import {layerIPhoneTelemetry} from '#iphone/telemetry.ts'
 import {FirstValueSink} from '#shared/telemetry.ts'
-
-class OpenUrlError extends Schema.TaggedError<OpenUrlError, {readonly brand: unique symbol}>()('OpenUrlError', {
-	cause: Schema.OptionFromOptional(Schema.Defect()),
-	message: Schema.String
-}) {}
 
 declare type DeviceModule = {
 	addListener: (event: 'reconnected', listener: () => void) => {remove: () => void}
@@ -144,15 +138,6 @@ export function layerIPhoneShell<Routes extends Router.Routes>(options: {
 						}
 					})
 				).pipe(Layer.provideMerge(shell), Layer.provide(FetchHttpClient.layer)),
-				OpenUrl.toLayer(request =>
-					Effect.ignore(
-						Effect.tryPromise({
-							catch: cause => OpenUrlError.make({cause: Option.some(cause), message: 'Could not open the URL'}),
-							try: () => Linking.openURL(request.url)
-						}),
-						{log: 'Warn', message: 'Could not open the URL'}
-					)
-				),
 				Layer.succeedContext(telemetry),
 				iphoneRouter(options.route, origins.appOrigin, options.linkScheme ?? origins.scheme, {
 					// A tapped notification opens the screen it names.

@@ -1,12 +1,11 @@
 import {HashSet, Equal, Array, Effect, Function, HashMap, Option, Predicate, Schema, Stream, Struct, pipe} from 'effect'
 
-import {AsyncResult, AtomRegistry} from 'effect/reactivity'
+import {AsyncResult, Atom, AtomRegistry} from 'effect/reactivity'
 import {Router, Subscription, UiSchema} from 'effect/ui'
 import type {Mount, View, Component} from 'effect/ui'
 
 import {chooseRow, lostPicture, searchEdit} from '@deslop/components/model'
 import {PaneRead} from '@deslop/components/panes'
-import {observe} from '@deslop/runtime/client/atom'
 import {paneNotice, paneRead} from '@deslop/runtime/client/pane'
 import {observeRead} from '@deslop/runtime/client/shell'
 import {selection} from '@deslop/runtime/client/workspace'
@@ -116,7 +115,7 @@ export function chapterSubscriptions(model: Model) {
 				Effect.map(OpmReads, reads =>
 					Stream.merge(
 						Stream.drain(observeRead(reads.progressAtom, Function.identity)),
-						observe(reads.progressViewAtom, progress => Message.Progress({progress}))
+						Stream.map(Atom.toStream(reads.progressViewAtom), progress => Message.Progress({progress}))
 					)
 				)
 			)

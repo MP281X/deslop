@@ -15,7 +15,6 @@
 		"./marks": "./src/shared/marks.ts",
 		"./model": "./src/shared/model.ts",
 		"./native/*": "./src/native/*.ts",
-		"./navigation": "./src/shared/navigation.ts",
 		"./panes": "./src/shared/panes.ts",
 		"./range": "./src/shared/range.ts",
 		"./sections": "./src/shared/sections.ts",

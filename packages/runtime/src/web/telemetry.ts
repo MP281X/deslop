@@ -9,27 +9,12 @@ import {clientTelemetry} from '#shared/telemetry.ts'
 const keepaliveWhenHidden = Layer.effect(
 	FetchHttpClient.Fetch,
 	Effect.map(FetchHttpClient.Fetch, current => (input, init) => {
-		if (typeof document !== 'undefined' && document.visibilityState === 'hidden') {
+		if (document.visibilityState === 'hidden') {
 			return current(input, {...init, keepalive: true})
 		}
 		return current(input, init)
 	})
 )
-
-const pageLeave =
-	typeof document !== 'undefined' && typeof addEventListener === 'function'
-		? Option.some((flush: () => void) => {
-				function onLeave(event: Event) {
-					if (event.type === 'pagehide' || document.visibilityState === 'hidden') flush()
-				}
-				addEventListener('pagehide', onLeave)
-				document.addEventListener('visibilitychange', onLeave)
-				return () => {
-					removeEventListener('pagehide', onLeave)
-					document.removeEventListener('visibilitychange', onLeave)
-				}
-			})
-		: Option.none()
 
 export function layerWebTelemetry(applicationName: string) {
 	return Layer.unwrap(
@@ -41,7 +26,17 @@ export function layerWebTelemetry(applicationName: string) {
 				try: () => import('#shared/otlp.ts')
 			}),
 			layerFetch: keepaliveWhenHidden,
-			onLeave: pageLeave,
+			onLeave: Option.some(flush => {
+				function left(event: Event) {
+					if (event.type === 'pagehide' || document.visibilityState === 'hidden') flush()
+				}
+				addEventListener('pagehide', left)
+				document.addEventListener('visibilitychange', left)
+				return () => {
+					removeEventListener('pagehide', left)
+					document.removeEventListener('visibilitychange', left)
+				}
+			}),
 			runtime: 'web',
 			service: `${applicationName}-client`
 		})

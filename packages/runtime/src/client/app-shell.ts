@@ -6,7 +6,6 @@ import type {View} from 'effect/ui'
 
 import {SignedIn} from '@deslop/components/model'
 
-import {observe} from '#client/atom.ts'
 import {isDeniedCause, needsSignInCause} from '#client/live-stream.ts'
 import {Authenticate, Refresh, Shell, SignOut} from '#client/shell.ts'
 import {signedIn, unconfirmed} from '#client/sign-out.ts'
@@ -104,7 +103,7 @@ function appShell(options: {readonly name: string}) {
 				'account-session',
 				Stream.unwrap(
 					Effect.map(Shell, shell =>
-						observe(
+						pipe(
 							Atom.readable(get =>
 								SessionView.make({
 									access: accessOf(get(shell.account)),
@@ -112,7 +111,8 @@ function appShell(options: {readonly name: string}) {
 									generation: get(shell.credentials)
 								})
 							),
-							session => ShellMessage.Session({session})
+							Atom.toStream,
+							Stream.map(session => ShellMessage.Session({session}))
 						)
 					)
 				)

@@ -8,32 +8,20 @@ import {Digest} from 'effect/crypto'
 import {ChildProcess, ChildProcessSpawner} from 'effect/process'
 
 import {configureIPhone} from './iphone-files.ts'
+import {ReleaseError, run} from './release-steps.ts'
 
 // Release reads it to decide which apps need a new TestFlight build.
 const IPHONE_FINGERPRINT = '.expo/iphone-fingerprint'
 const IPHONE_EMBED = '.expo/embed'
 const PREBUILD = ['prebuild', '--platform', 'ios', '--no-install']
 
-class ExpoError extends Schema.TaggedError<ExpoError, {readonly brand: unique symbol}>()('ExpoError', {
-	message: Schema.String
-}) {}
-
 export const NativeFingerprint = Schema.fromJsonString(Schema.Struct({hash: Schema.String}))
-
-const expo = Effect.fnUntraced(function* (args: readonly string[]) {
-	const code = yield* ChildProcessSpawner.ChildProcessSpawner.use(spawner =>
-		spawner.exitCode(
-			ChildProcess.make('expo', args, {forceKillAfter: '5 seconds', stderr: 'inherit', stdout: 'inherit'})
-		)
-	)
-	if (code !== 0) return yield* ExpoError.make({message: `Expo ${args[0]} exited with ${code}`})
-})
 
 const prepare = Effect.gen(function* () {
 	const fs = yield* FileSystem.FileSystem
 	const manifest = yield* fs.readFileString('package.json')
 	// Expo adds its build dependencies to the package the server ships. Keep them as devDependencies.
-	yield* Effect.onExit(expo(PREBUILD), () => fs.writeFileString('package.json', manifest))
+	yield* Effect.onExit(run('expo', PREBUILD, {stdout: 'inherit'}), () => fs.writeFileString('package.json', manifest))
 })
 
 // What Xcode compiles: native modules, generated targets and resolved Expo config.
@@ -99,20 +87,24 @@ const embed = Effect.gen(function* () {
 	yield* fs.makeDirectory(IPHONE_EMBED, {recursive: true})
 	const bundle = path.join(IPHONE_EMBED, 'main.jsbundle')
 	// Xcode's bundle phase passes the same options and its build folder as the assets destination.
-	yield* expo([
-		'export:embed',
-		'--platform',
-		'ios',
-		'--dev',
-		'false',
-		// Xcode bundles unminified for Hermes, so a change the minifier would drop still reaches the phone.
-		'--minify',
-		'false',
-		'--bundle-output',
-		bundle,
-		'--assets-dest',
-		IPHONE_EMBED
-	])
+	yield* run(
+		'expo',
+		[
+			'export:embed',
+			'--platform',
+			'ios',
+			'--dev',
+			'false',
+			// Xcode bundles unminified for Hermes, so a change the minifier would drop still reaches the phone.
+			'--minify',
+			'false',
+			'--bundle-output',
+			bundle,
+			'--assets-dest',
+			IPHONE_EMBED
+		],
+		{stdout: 'inherit'}
+	)
 	yield* fs.access(bundle)
 })
 
@@ -135,7 +127,7 @@ NodeRuntime.runMain(
 		// The Mac compares what Xcode placed in the app it built with the export of the machine that planned it.
 		Match.when('key', () => Effect.flatMap(embedKey(process.argv[3] ?? IPHONE_EMBED), Console.log)),
 		Match.when(undefined, () => Effect.andThen(configureIPhone, build)),
-		Match.orElse(command => ExpoError.make({message: `Unknown iPhone build command: ${command}`})),
+		Match.orElse(command => ReleaseError.make({message: `Unknown iPhone build command: ${command}`})),
 		Effect.provide([NodeServices.layer, Digest.layerWebCrypto])
 	)
 )

@@ -1,6 +1,6 @@
 import {Array, Context, Effect, FileSystem, Function, Option, Path, Schema, String, pipe} from 'effect'
 
-import {McpSchema, McpServer, Tool, Toolkit} from 'effect/ai'
+import {McpApps, Tool, Toolkit} from 'effect/ai'
 import type {View} from 'effect/ui'
 import {Html, HtmlServer} from 'effect/ui/html'
 
@@ -100,7 +100,7 @@ export class ViewTitle extends Context.Service<ViewTitle, string>()('@deslop/run
 
 // The page's address follows from its tool, so nothing else has to name it.
 export function viewUri(tool: string) {
-	return `ui://deslop/${tool}`
+	return `ui://deslop/${tool}` as const
 }
 
 // A tool with its picture: the host draws its result inline from a ui:// page, through a second tool named after it that only the page calls. That one takes the structured result the model received, decoded with the tool's own success schema, which says what the picture shows, and fails as the tool does. The model is never offered it and its markup never reaches the model. A picture whose rows are private to the caller, such as Gateway's keys, names the services it reads them with.
@@ -127,7 +127,7 @@ export function viewed<
 ) {
 	const resourceUri = viewUri(tool.name)
 	return Toolkit.make(
-		tool.annotate(Tool.Meta, {ui: {resourceUri}}).annotate(ViewTitle, options.title),
+		tool.annotate(McpApps.ToolUi, {resourceUri}).annotate(ViewTitle, options.title),
 		Tool.make(`${tool.name}_view` as const, {
 			dependencies: options.dependencies,
 			description: `The ${tool.name} result the model received, drawn for its view.`,
@@ -137,7 +137,7 @@ export function viewed<
 		})
 			.annotate(Tool.Readonly, true)
 			.annotate(Tool.Strict, true)
-			.annotate(Tool.Meta, {ui: {resourceUri, visibility: ['app']}})
+			.annotate(McpApps.ToolUi, {resourceUri, visibility: ['app']})
 	)
 }
 
@@ -236,16 +236,10 @@ async function render(result) {
   return view.html
 }
 </script></body></html>`
-	const page = {mimeType: 'text/html;profile=mcp-app', uri: viewUri(tool)}
-	return McpServer.registerResource({
-		...page,
-		content: Effect.succeed(
-			McpSchema.ReadResourceResult.make({
-				contents: [
-					McpSchema.TextResourceContents.make({...page, _meta: {ui: {csp: {resourceDomains: []}}}, text: document})
-				]
-			})
-		),
-		name: title
+	return McpApps.resource({
+		content: Effect.succeed(document),
+		meta: {csp: {resourceDomains: []}},
+		name: title,
+		uri: viewUri(tool)
 	})
 }
