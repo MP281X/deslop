@@ -381,7 +381,7 @@ const TileColumns = Html.component({message: Schema.Int, model: Schema.Option(Sc
 	update: ($, columns) => $.set(Option.some(columns))
 })
 
-function drawTile<M>(h: Html.H<M>, tile: TileOptions<M>, place: {readonly id: string; readonly index: number}) {
+export function drawTile<M>(h: Html.H<M>, tile: TileOptions<M>, place: {readonly id: string; readonly index: number}) {
 	return h.div
 		.class('ui-tile')
 		.attrs({

@@ -105,28 +105,21 @@ function webpSize(bytes: Uint8Array, view: DataView): Option.Option<Dimensions> 
 	return Option.none()
 }
 
-// Upright pixel dimensions read straight from a picture's header, with no subprocess.
-export function imageSize(bytes: Uint8Array, type: ImageType): Option.Option<Dimensions> {
+// Upright pixel dimensions read straight from a picture's bytes, sniffing its header rather than trusting the stored MIME type.
+export function imageSize(bytes: Uint8Array): Option.Option<Dimensions> {
+	if (bytes.byteLength < 10) return Option.none()
 	const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength)
-	if (type === 'image/png') {
-		if (
-			bytes.byteLength < 24 ||
-			u32(view, 0, false) !== 0x89504e47 ||
-			u32(view, 4, false) !== 0x0d0a1a0a
-		) {
-			return Option.none()
-		}
+	if (bytes.byteLength >= 24 && u32(view, 0, false) === 0x89504e47 && u32(view, 4, false) === 0x0d0a1a0a) {
 		const width = view.getUint32(16, false)
 		const height = view.getUint32(20, false)
 		return width > 0 && height > 0 ? Option.some({height, width}) : Option.none()
 	}
-	if (type === 'image/gif') {
-		if (bytes.byteLength < 10 || u32(view, 0, false) !== 0x47494638) return Option.none()
+	if (u32(view, 0, false) === 0x47494638) {
 		const width = view.getUint16(6, true)
 		const height = view.getUint16(8, true)
 		return width > 0 && height > 0 ? Option.some({height, width}) : Option.none()
 	}
-	if (type === 'image/webp') return webpSize(bytes, view)
+	if (u32(view, 0, false) === 0x52494646 && u32(view, 8, false) === 0x57454250) return webpSize(bytes, view)
 	return jpegSize(bytes, view)
 }
 
@@ -227,9 +220,9 @@ export const pictureFiles = Effect.fnUntraced(function* (sql: SqlClient.SqlClien
 	// Older saves had no stored dimensions: fill them once from the files already on disk.
 	const unmeasured = yield* SqlSchema.findAll({
 		Request: Schema.Void,
-		Result: Schema.Struct({folder: Schema.String, noteId: Schema.String, position: Schema.Int, type: ImageType}),
+		Result: Schema.Struct({folder: Schema.String, noteId: Schema.String, position: Schema.Int}),
 		execute: () =>
-			sql`SELECT noteId, position, coalesce(folder, noteId) AS folder, type FROM note_pictures WHERE width IS NULL OR height IS NULL`
+			sql`SELECT noteId, position, coalesce(folder, noteId) AS folder FROM note_pictures WHERE width IS NULL OR height IS NULL`
 	})()
 	if (Array.isReadonlyArrayNonEmpty(unmeasured)) {
 		const measured = yield* Effect.forEach(
@@ -237,7 +230,7 @@ export const pictureFiles = Effect.fnUntraced(function* (sql: SqlClient.SqlClien
 			row =>
 				fs.readFile(path.join(directory, row.folder, `${row.position}`)).pipe(
 					Effect.map(bytes =>
-						Option.map(imageSize(bytes, row.type), size => ({...size, noteId: row.noteId, position: row.position}))
+						Option.map(imageSize(bytes), size => ({...size, noteId: row.noteId, position: row.position}))
 					),
 					Effect.catch(error =>
 						Effect.as(
@@ -324,7 +317,7 @@ export const pictureFiles = Effect.fnUntraced(function* (sql: SqlClient.SqlClien
 				{concurrency: 4, discard: true}
 			)
 			return Option.some<Staged>({
-				dimensions: Array.map(input, image => imageSize(image.bytes, image.type)),
+				dimensions: Array.map(input, image => imageSize(image.bytes)),
 				fingerprint: yield* digest.digestHex(Digest.sha256, Array.headNonEmpty(input).bytes),
 				folder,
 				types: Array.map(input, Struct.get('type'))

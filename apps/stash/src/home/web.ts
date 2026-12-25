@@ -6,16 +6,16 @@ import {shellProblem} from '@deslop/components/shell'
 import {accountNotice, failureToast, webComponents} from '@deslop/components/web/components'
 import {IconButton} from '@deslop/components/web/controls'
 import {Empty, Question} from '@deslop/components/web/feedback'
+import {MasonryBones, MasonryTiles} from '@deslop/components/web/masonry'
 import {ROW_OPEN} from '@deslop/components/web/menu'
 import type {WebHost} from '@deslop/components/web/page'
 import {Lightbox, LightboxLink} from '@deslop/components/web/photos'
 import {Screen, Shell} from '@deslop/components/web/shell'
 import {Mark} from '@deslop/components/web/status'
-import {Tiles} from '@deslop/components/web/tiles'
 
 import type {StashScreen} from '#app.ts'
 
-import {SAVES, TILE_SHAPE, wallPicture} from './screen.ts'
+import {SAVES, wallPicture} from './screen.ts'
 import type {Save} from './screen.ts'
 
 const components = webComponents<never>()
@@ -45,12 +45,13 @@ function wall(h: WebHost, screen: StashScreen) {
 			title: noneYetOf('saves')
 		})
 	}
-	return Tiles(h, {
+	return MasonryTiles(h, {
 		key: 'saves',
 		label: SAVES.label,
-		narrow: 2,
+		leads: true,
+		narrow: 3,
 		rows: screen.saves,
-		shape: TILE_SHAPE,
+		shape: save => Option.getOrUndefined(save.shape),
 		tile: save => ({
 			badge: Option.getOrUndefined(save.badge),
 			dimmed: screen.isWaiting(save.id),
@@ -78,7 +79,7 @@ export function Stash(h: WebHost, screen: StashScreen) {
 					content: () => wall(h, screen),
 					read: screen.read,
 					title: 'Stash',
-					waiting: {leads: false, narrow: 2, rows: 120, shape: TILE_SHAPE}
+					waiting: () => MasonryBones(h, {leads: true, narrow: 3})
 				},
 				listKey: 'saves',
 				name: 'Stash',

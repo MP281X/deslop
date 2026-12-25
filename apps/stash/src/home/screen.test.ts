@@ -30,6 +30,7 @@ function note(input: Partial<NoteTile> = {}) {
 		pictures: 0,
 		reason: Option.none(),
 		retryAt: Option.none(),
+		shape: Option.none(),
 		status: 'ready',
 		summary: '',
 		tags: [],

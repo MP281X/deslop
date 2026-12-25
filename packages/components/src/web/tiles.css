@@ -157,3 +157,23 @@
 		grid-template-columns: repeat(var(--narrow-columns, 3), minmax(0, 1fr));
 	}
 }
+
+/* Variable-shape masonry wall: every picture keeps its own aspect ratio, separated by a tight gap over the ground. */
+.ui-masonry {
+	position: relative;
+	overflow: clip;
+}
+.ui-masonry:focus {
+	outline: none;
+}
+.ui-masonry > .ui-tile,
+.ui-masonry > .ui-tile-cover {
+	position: absolute;
+}
+.ui-masonry > .ui-tile > a {
+	height: 100%;
+}
+.ui-masonry > .ui-tile > a > .ui-tile-cover {
+	height: 100%;
+	aspect-ratio: auto;
+}
