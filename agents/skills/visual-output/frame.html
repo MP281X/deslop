@@ -290,12 +290,14 @@
 					camera.aspect = clientWidth / clientHeight
 				}
 				camera.updateProjectionMatrix()
-				tick?.(seconds)
+				if (typeof tick === 'function') tick(seconds)
 				renderer.render(scene, camera)
 			}
 			if (moves) return renderer.setAnimationLoop(ms => draw(ms / 1000))
 			draw(5)
 			const picture = new Image(canvas.clientWidth, canvas.clientHeight)
+			picture.className = canvas.className
+			picture.style.cssText = canvas.style.cssText
 			picture.src = canvas.toDataURL('image/webp', 0.85)
 			canvas.replaceWith(picture)
 			renderer.dispose()

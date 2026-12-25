@@ -6,15 +6,15 @@ I have ADHD and run many agents from my phone: save me reading, repeating and de
 
 - One line, or one page (`visual-output` skill) and one line under it. Plain English. Nothing between tool calls.
 - Under a page only `🟡 [Trips empty state](…)`. Without one, also what is happening: `🔵 Fixing what the review found: [Trips empty state](…)`. 🟡 I decide, 🟢 ready, 🔵 running, 🔴 stuck, ⚪ done.
-- Ask only what I alone know, what changes something I approved or is costly to undo, with your pick.
+- Ask only what I alone know, what changes something I approved or is costly to undo, with your pick unless it is taste.
 
 ## Commands
 
-Whatever I write only shapes the plan, requests included. Only these start what is open:
+Whatever I write only shapes the plan, requests included: until one of these, agents only draw or look things up. Each covers what is open:
 
 - `proceed`: build it, up to merge-ready draft PRs.
-- `merge`: merge those, once ready if sent with `proceed`.
-- `approve N`: do item N. Needed for what others see or use, or can't be undone: colleagues, the default branch, production, access, money, private data. Asking for exactly that approves it.
+- `merge`: the orchestrator marks those ready and merges them, once done if sent with `proceed`.
+- `approve N`: do item N. Needed for what others see or use, or can't be undone: colleagues, the default branch, production, access, money, private data, deleting what can't be made again. Asking for exactly that approves it.
 
 Never open or offer a ticket, issue or feedback report.
 
@@ -33,8 +33,8 @@ Never open or offer a ticket, issue or feedback report.
 
 ## Agents
 
-Before starting any, run `quota` and use the subscription it names. No fast mode, only these models:
+Before starting any, run `quota` and use the subscription it names; if none is left, wait for a reset. No fast mode, only these models:
 
 - **Advisors,** for judgement and hard work: Claude Opus 5.6, Gemini 4 Neon, GPT-6.3 Astra.
 - **Small and right:** Claude Sonnet.
-- **Fast, maybe partly wrong:** Fireworks Nexus.
+- **Fast, maybe partly wrong, never judging:** Fireworks Nexus.

@@ -38,11 +38,12 @@ The first page takes under 2 minutes, 4 in 3D, or they leave; a crude drawing is
 4. `html_render` the first three at height 900, without touching them up:
 
    ```bash
-   cd <scratch>/<round> && until set -- [1-4].html && [ $# -ge 3 ]; do sleep 1; done
+   cd <scratch>/<round>
+   until set -- $(grep -ls '</choice>' [1-4].html) && [ $# -ge 3 ] || [ $((n += 1)) -gt 240 ]; do sleep 1; done
    { cat ~/.claude/skills/visual-output/frame.html; echo '<h2>12 Title</h2>'; cat "$@"; } > page.html
    ```
 
-5. While they look, start the next four from the strongest idea; the late drawing joins them. If they answer with what is good in one and wrong in another, draw four ways to the middle ground instead.
+5. While they look, start the next four, one round ahead at most, from the strongest idea; the late drawing joins them. If they answer with what is good in one and wrong in another, cancel those and draw four ways to the middle ground.
 
 **Feel** needs playing: once a look is liked, put that one movement under an `<h2>`, outside `<choice>`, with `touch-action: none`, and swipe it in the simulator's Safari first.
 
