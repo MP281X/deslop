@@ -95,9 +95,8 @@ private actor PendingShares {
   // refusal is listed with the server's reason until the person deletes it; any other failure is sent again, and is
   // listed as waiting while it still fails.
   private func scan() async throws -> [[String: String]] {
-    let store = try ShareStore(app: .main)
     let manager = FileManager.default
-    guard manager.fileExists(atPath: store.folder.path) else { return [] }
+    guard let store = try ShareStore(app: .main), manager.fileExists(atPath: store.folder.path) else { return [] }
     let now = Date()
     let bodies = try manager.contentsOfDirectory(at: store.folder, includingPropertiesForKeys: [.contentModificationDateKey])
     let names = Set(bodies.map(\.lastPathComponent))
@@ -149,7 +148,7 @@ private actor PendingShares {
   // A share the person deleted is never sent again, whatever its answer so far; a file already gone is deleted.
   func discard(id: String) throws {
     guard UUID(uuidString: id) != nil else { throw URLError(.badURL) }
-    let store = try ShareStore(app: .main)
+    guard let store = try ShareStore(app: .main) else { return }
     defer { ShareFailure.settled(id) }
     for kind in ["json", "jpg"] {
       let body = store.folder.appendingPathComponent(id).appendingPathExtension(kind)
