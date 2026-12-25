@@ -2,7 +2,7 @@
 import {Array, Number} from 'effect'
 
 import {Dome, WIDE} from './dome.ts'
-import type {Place} from './dome.ts'
+import type {SkyPlace} from './dome.ts'
 import type {Stage} from './stage.ts'
 
 import {Dice} from '#game/dice.ts'
@@ -118,7 +118,7 @@ class Laying {
 		this.dome = new Dome(stage)
 	}
 
-	private put(stroke: Place, colour: number) {
+	private put(stroke: SkyPlace, colour: number) {
 		this.dome.put({...stroke, chance: this.dice.next(), colour: COLOURS[colour] ?? [0, 0, 0]})
 	}
 

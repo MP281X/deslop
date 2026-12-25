@@ -36,7 +36,7 @@ A new figure is sculpted in `src/sculpt/<name>.ts` and stands in `src/sculpt/lis
 
 Something new in the world is a `Thing` in [things.ts](src/looks/things.ts): it lays its shape on the chip once, and `dress` makes its programs from a look's words with `skin.program`. What only one look has, like the crown of the eclipse, that look hands over in `things`.
 
-A look is made ready while the old one goes on: `Stage.ready` builds its programs one ahead and draws each once, a step a frame, so none is late.
+A look is made ready while the old one goes on: `Stage.ready` builds its programs one ahead and draws each once, a step a frame, so the ride goes on.
 
 ## Riding together
 

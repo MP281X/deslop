@@ -15,7 +15,7 @@ export const WIDE = 2.5
 const HAIRS = Array.range(0, 3)
 
 // Where a stroke lies: x round to the right and y up, in radians, the highest layer of 0 to 3 on top.
-export type Place = {
+export type SkyPlace = {
 	readonly angle: number
 	readonly layer: number
 	readonly long: number
@@ -25,19 +25,19 @@ export type Place = {
 }
 
 // `chance`, 0 to 1, is how it is torn at its ends.
-type Stroke = Place & {readonly chance: number; readonly colour: Vector}
+export type SkyStroke = SkyPlace & {readonly chance: number; readonly colour: Vector}
 
 export class Dome implements Thing {
 	private readonly gl: WebGL2RenderingContext
 	private readonly stage: Stage
-	private readonly sectors: readonly Stroke[][] = Array.makeBy(SECTORS, () => [])
+	private readonly sectors: readonly SkyStroke[][] = Array.makeBy(SECTORS, () => [])
 
 	constructor(stage: Stage) {
 		this.gl = stage.gl
 		this.stage = stage
 	}
 
-	put(stroke: Stroke) {
+	put(stroke: SkyStroke) {
 		const sector =
 			this.sectors[Math.floor(((stroke.x + WIDE) / (2 * WIDE)) * SECTORS)] ??
 			this.sectors[stroke.x < 0 ? 0 : Number.decrement(SECTORS)]

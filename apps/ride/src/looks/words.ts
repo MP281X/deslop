@@ -61,21 +61,6 @@ export const USUAL = {
 	return w + normalize(vec3(eye.z - w.z, 0.0, w.x - eye.x)) * b.a.x * wide;`
 }
 
-export type Words = {
-	readonly blade: string
-	readonly cloth: string
-	readonly edge: string
-	readonly figure: string
-	readonly fly: string
-	readonly ground: string
-	readonly haze: string
-	readonly line: string
-	readonly sky: string
-	readonly speck: string
-	readonly spot: string
-	readonly stand: string
-}
-
 // The words a look writes; what it leaves out is as usual.
 export type WordsOptions = {
 	readonly blade: string
@@ -91,6 +76,8 @@ export type WordsOptions = {
 	readonly spot: string
 	readonly stand?: string
 }
+
+export type Words = WordsOptions & Readonly<typeof USUAL>
 
 // What more than one look says the same way. None of it moves on the screen: strokes are places on things.
 const SHARED = `

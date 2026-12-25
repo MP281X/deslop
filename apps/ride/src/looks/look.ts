@@ -36,7 +36,7 @@ export type Thing = {readonly dress: (skin: Skin) => Drawn}
 // A shape: its corners, some numbers each, the triangles between them, and how many of it there are.
 export type Cut = {readonly corners: readonly number[]; readonly count: number; readonly triangles: readonly number[]}
 
-type Grass = {
+export type Turf = {
 	readonly far: number
 	readonly lean: number
 	readonly sway: number
@@ -50,7 +50,7 @@ export type LookOptions = Variant & {
 	// Another shape for a blade of grass, two numbers a corner.
 	readonly blade?: Cut
 	// Next to the painted grass, 1 for the same: how far one sees it, how it sways, how tall and wide it is, and how much more it leans.
-	readonly grass?: Partial<Grass>
+	readonly grass?: Partial<Turf>
 	// Shadows and strokes in the air let what is behind them through.
 	readonly isClear?: boolean
 	// How thick the line around them is, 0 for none.
@@ -72,7 +72,7 @@ export type LookOptions = Variant & {
 export type Look = Variant & {
 	readonly back: Vector
 	readonly blade: Cut
-	readonly grass: Grass
+	readonly grass: Turf
 	readonly hasSky: boolean
 	readonly isClear: boolean
 	readonly lines: {readonly giant: number; readonly rider: number}
