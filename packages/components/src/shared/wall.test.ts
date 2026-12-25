@@ -62,6 +62,9 @@ it('leaves out what has nothing to say, unless it is opened, and gives it back a
 	const seated = Wall.seated(later, Wall.resting(first))
 	assert.deepStrictEqual(Array.map(Wall.drawn(seated), Struct.get('id')), ['a', 'c', 'b'])
 	assert.deepStrictEqual(Array.map(Wall.drawn(later), Struct.get('id')), ['b', 'c'])
+	// Opened while it still says nothing, it keeps its place.
+	const linked = Wall.seated(first, Wall.resting(first))
+	assert.deepStrictEqual(Array.map(Wall.drawn(linked, Option.some('b')), Struct.get('id')), ['a', 'b', 'c'])
 	// It leads at once when it needs a look.
 	const odd = Wall.make({tiles: [tile('a', 'fine'), tile('b', 'odd'), tile('c', 'fine')]})
 	assert.deepStrictEqual(Array.map(Wall.drawn(Wall.seated(odd, Wall.resting(first))), Struct.get('id')), [

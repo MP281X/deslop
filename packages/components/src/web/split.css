@@ -39,7 +39,7 @@
 
 /* The open item's row stands out, and its graph takes the app's colour. */
 .ui-row:is([aria-current='true'], [data-shown]) {
-	&:not(:focus-visible) {
+	&:where(:not(:focus-visible)) {
 		background: var(--selected);
 	}
 
@@ -51,7 +51,8 @@
 	}
 }
 /* It steps back while the keyboard stands on another. */
-.ui-rows:has(> .ui-row:focus-visible) > .ui-row:is([aria-current='true'], [data-shown]):not(:focus-visible) {
+:where(.ui-rows:has(> .ui-row:focus-visible))
+	> .ui-row:is([aria-current='true'], [data-shown]):where(:not(:focus-visible)) {
 	background: var(--fill);
 }
 .ui-row[data-dimmed] {

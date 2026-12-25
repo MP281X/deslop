@@ -242,15 +242,17 @@ export class Wall extends Schema.Class<Wall, {readonly brand: unique symbol}>('c
 		)
 	}
 
-	// The wall as somebody looking at it keeps seeing it. What was quiet when they came, in `resting`, comes back at the end once it has something to say, and what was not stays where it is, so nothing moves under a finger.
+	// The wall as somebody looking at it keeps seeing it. What was quiet when they came, in `resting`, comes back at the end once it has something to say, and what turns quiet stays, so neither moves the others.
 	static seated(wall: Wall, resting: HashSet.HashSet<TileId>) {
 		const [seated, rested] = Array.partition(
 			wall.tiles,
-			Filter.fromPredicate(tile => HashSet.has(resting, tile.id))
+			Filter.fromPredicate(tile => !tile.quiet && HashSet.has(resting, tile.id))
 		)
 		return Wall.make({
 			tiles: [
-				...Array.map(rested, tile => (tile.quiet ? Tile.make(Struct.assign(tile, {quiet: false})) : tile)),
+				...Array.map(rested, tile =>
+					tile.quiet && !HashSet.has(resting, tile.id) ? Tile.make(Struct.assign(tile, {quiet: false})) : tile
+				),
 				...seated
 			]
 		})

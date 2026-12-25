@@ -45,7 +45,10 @@ html[data-design='house'] #root {
 	outline-offset: -2px;
 }
 /* What stands in a list only gets a lighter ground. Forced colours hide it, so the line they draw stays. */
-:is(.ui-row, .ui-menu-item, .ui-stretch):focus-visible {
+:is(.ui-row, .ui-menu-item, .ui-stretch:not([aria-current])):focus-visible {
+	/* On it the faintest words would be too faint. */
+	--faint: var(--muted);
+
 	outline-color: transparent;
 	background: var(--focused);
 }
