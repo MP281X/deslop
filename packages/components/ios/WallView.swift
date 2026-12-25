@@ -141,7 +141,7 @@ final class WallProps: UIBaseViewProps {
   var onRemove = EventDispatcher()
 }
 
-// A screen's wall of tiles, each an icon over its last 24 hours. What needs a look leads at the size its trouble asks for. A tile opens in the system's half sheet, or in place where the open Duo has room for both.
+// A screen's wall of tiles, each an icon over its last 24 hours. What needs a look leads at the size its trouble asks for. A tile opens in a sheet as tall as its card, or in place where the open Duo has room for both.
 struct WallView: ExpoSwiftUI.View {
   @ObservedObject var props: WallProps
   @Environment(\.pagePose) private var pose
@@ -154,7 +154,10 @@ struct WallView: ExpoSwiftUI.View {
   @State private var asking: String?
   // The tile last tapped, which keeps its view to grow from its place and shrink back to it.
   @State private var tapped = ""
-  @State private var detent: PresentationDetent = .medium
+  // How tall the card in the sheet is, and the sheet with it.
+  @State private var tallness: CGFloat = 0
+  // The height it leaves, kept until it stands at the new one, as a sheet only glides between heights it may rest at.
+  @State private var left: PresentationDetent?
   // Keeps the last card, opened id and peers visible while the sheet slides down after Delete or close.
   @State private var shown: SheetCard?
   // Tile ids sent by a sideways swipe, waiting for JS to echo them back so stale echoes never yank the pager.
@@ -185,6 +188,12 @@ struct WallView: ExpoSwiftUI.View {
   private var sheet: Binding<Bool> {
     Binding(get: { !inPlace && root != nil }, set: { if !$0, !inPlace { close() } })
   }
+
+  // A card longer than the screen takes all of it and scrolls.
+  private var tall: Bool { pose.map { tallness > $0.height - $0.insets.top } ?? false }
+  // The system adds the room its home indicator takes, which the card has already.
+  private var detent: PresentationDetent { tall ? .large : tallness > 0 ? .height(tallness - (pose?.insets.bottom ?? 0)) : .medium }
+  private var detents: Set<PresentationDetent> { left.map { [$0, detent] } ?? [detent] }
 
   private var liveSheet: SheetCard? {
     guard let root else { return nil }
@@ -310,27 +319,33 @@ struct WallView: ExpoSwiftUI.View {
     }
   }
 
-  var body: some View {
-    page.sheet(isPresented: sheet) {
-      if let card = liveSheet ?? shown {
-        let strip = detent == .large || pose?.low == true ? (pose?.insets ?? EdgeInsets()) : EdgeInsets()
-        OpenedPager(
-          peers: card.peers, root: card.root, opened: card.opened, props: props, asking: $asking,
-          strip: strip, close: nil, pick: pick, swipe: swipeTo
-        )
-        .reopens()
-        // Span the full sheet width and bottom so neighboring pages stay off-screen and content scrolls edge-to-edge without a bottom clip band; each page insets its own content clear of the Duo's side strip when expanded.
-        .ignoresSafeArea(.container, edges: [.horizontal, .bottom])
-        .presentationDetents([.medium, .large], selection: $detent)
-        .onDisappear {
-          detent = .medium
-          shown = nil
-        }
-        // Solid, or red would stand on the red tile behind the glass.
-        .presentationBackground(Color(uiColor: .secondarySystemGroupedBackground))
-        .presentationDragIndicator(.visible)
+  @ViewBuilder
+  private var cards: some View {
+    if let card = liveSheet ?? shown {
+      OpenedPager(
+        peers: card.peers, root: card.root, opened: card.opened, props: props, asking: $asking,
+        strip: tall || pose?.low == true ? pose?.insets ?? EdgeInsets() : EdgeInsets(), close: nil, pick: pick, swipe: swipeTo
+      )
+      .reopens()
+      // Span the full sheet width and bottom so neighboring pages stay off-screen and content scrolls edge-to-edge without a bottom clip band; each page insets its own content clear of the Duo's side strip when expanded.
+      .ignoresSafeArea(.container, edges: [.horizontal, .bottom])
+      .onPreferenceChange(CardHeight.self) { height in if let height { tallness = height } }
+      .presentationDetents(detents, selection: .constant(detent))
+      .onChange(of: detent) { before, _ in left = before }
+      .task(id: detent) {
+        try? await Task.sleep(for: .milliseconds(600))
+        if !Task.isCancelled { left = nil }
       }
+      // A fold puts the sheet away and brings the same card back before this is heard.
+      .onDisappear { if liveSheet == nil { (shown, left, tallness) = (nil, nil, 0) } }
+      // Solid, or red would stand on the red tile behind the glass.
+      .presentationBackground(Color(uiColor: .secondarySystemGroupedBackground))
+      .presentationDragIndicator(.visible)
     }
+  }
+
+  var body: some View {
+    page.sheet(isPresented: sheet) { cards }
     .sensoryFeedback(.impact, trigger: opened) { old, now in old.isEmpty && !now.isEmpty }
     .sensoryFeedback(.selection, trigger: opened) { old, now in !old.isEmpty && !now.isEmpty && old != now }
     .sensoryFeedback(trigger: waits ? nil : tiles.first?.health, feel)
@@ -901,6 +916,12 @@ private struct TileAlerts: ViewModifier {
   }
 }
 
+// How tall the card in sight is with all of it shown.
+private struct CardHeight: PreferenceKey {
+  static let defaultValue: CGFloat? = nil
+  static func reduce(value: inout CGFloat?, nextValue: () -> CGFloat?) { value = nextValue() ?? value }
+}
+
 // The opened cards in the order the wall shows, paged sideways with the finger.
 private struct OpenedPager: View {
   let peers: [WallTile]
@@ -951,6 +972,9 @@ private struct PagerScroll: View {
   let swipe: (String) -> Void
   @State private var position: ScrollPosition
   @State private var holding = false
+  @State private var heights: [String: CGFloat] = [:]
+  // The card most of which is in sight, so the sheet takes its height once, while the finger still brings it in.
+  @State private var ahead: String?
   // Only user drags report a new card at rest; initial layout, detent changes and folds re-anchor on `current`.
   @State private var swiping = false
 
@@ -981,7 +1005,7 @@ private struct PagerScroll: View {
         ForEach(peers) { peer in
           OpenedTile(
             tile: peer, back: back, active: peer.id == current.id, props: props, asking: $asking, holding: $holding,
-            strip: strip, close: close, pick: pick
+            strip: strip, close: close, pick: pick, measured: { heights[peer.id] = $0 }
           )
           .containerRelativeFrame(.horizontal)
           .accessibilityHidden(peer.id != current.id)
@@ -995,6 +1019,8 @@ private struct PagerScroll: View {
     .scrollPosition($position)
     .scrollDisabled(holding || asking != nil || peers.count < 2)
     .clipped()
+    .preference(key: CardHeight.self, value: heights[ahead ?? current.id])
+    .onScrollTargetVisibilityChange(idType: String.self, threshold: 0.51) { ids in if swiping, let id = ids.first { ahead = id } }
     .onScrollPhaseChange { _, phase in
       switch phase {
       case .interacting, .decelerating:
@@ -1006,6 +1032,7 @@ private struct PagerScroll: View {
         if wasSwiping, let landed, landed != current.id, peers.contains(where: { $0.id == landed }) {
           swipe(landed)
         } else {
+          ahead = nil
           anchor(current.id)
         }
       default:
@@ -1019,6 +1046,7 @@ private struct PagerScroll: View {
     }
     .onChange(of: current.id) { _, now in
       holding = false
+      ahead = nil
       if !swiping { anchor(now) }
     }
     .onChange(of: peers.map(\.id)) {
@@ -1038,10 +1066,11 @@ private struct OpenedTile: View {
   var strip = EdgeInsets()
   let close: (() -> Void)?
   let pick: (String) -> Void
+  let measured: (CGFloat) -> Void
   @Environment(\.dynamicTypeSize) private var text
 
   var body: some View {
-    ScrollView { page }
+    ScrollView { page.onGeometryChange(for: CGFloat.self) { $0.size.height.rounded(.up) } action: { measured($0) } }
       .scrollIndicators(.hidden)
       .scrollBounceBehavior(.basedOnSize)
       .scrollDisabled(holding)
