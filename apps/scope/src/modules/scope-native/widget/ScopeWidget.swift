@@ -1,10 +1,10 @@
 import SwiftUI
 import WidgetKit
 
-// The day's runs, drawn on the monitor's own screen.
+// The last 24 hours' runs, drawn on the monitor's own screen.
 @main struct ScopeWidget: Widget {
   var body: some WidgetConfiguration {
-    homeWidget("What the apps ran today.") { (scene: FigureScene, _) in
+    homeWidget("What the apps ran in 24 hours.") { (scene: FigureScene, _) in
       FigureView(scene: scene) { WidgetIcon { plot(scene, in: $0, $2) }.scaleEffect(1.2) }
     }
   }

@@ -6,10 +6,10 @@ import type {PicturesWidget} from '@deslop/runtime/server/widget'
 
 import type {ChapterEntry, ProgressPoint} from './contract.ts'
 
-import {chapterPath, indexLibrary, libraryRows, shelfOf} from '#library/screen.ts'
+import {indexLibrary, libraryRows, shelfOf} from '#library/screen.ts'
 import {scanPath} from '#reader/shared.ts'
 
-// The first covers of the shelf the app opens on.
+// The first covers of the shelf the app opens on, which is where a tap leads, as a small widget opens one address.
 export function opmWidget(
 	entries: readonly ChapterEntry[],
 	progress: readonly ProgressPoint[],
@@ -20,10 +20,7 @@ export function opmWidget(
 	const shelves = {manga: libraryRows(library.manga, now, places), webcomic: libraryRows(library.webcomic, now, places)}
 	const rows = shelfOf(shelves, 'chapters', '', HashSet.empty()).rows
 	return {
-		link: Option.match(Array.head(rows), {
-			onNone: Function.constant('/'),
-			onSome: row => chapterPath(row.identity, 'chapters')
-		}),
+		link: '/',
 		scene: {
 			pictures: pipe(
 				rows,
