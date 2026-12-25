@@ -3,6 +3,9 @@
 	--canvas: var(--reader-canvas);
 	/* The room the buttons at the foot take. */
 	--foot: calc(48px + 2 * 12px + env(safe-area-inset-bottom));
+	--wide: calc(100dvw - env(safe-area-inset-left) - env(safe-area-inset-right));
+	/* The shape of most pictures, until the one it opens on is known. */
+	--shape: 0.75;
 	color-scheme: dark;
 	box-sizing: border-box;
 	width: 100dvw;
@@ -10,7 +13,7 @@
 	height: 100dvh;
 	max-height: none;
 	margin: 0;
-	padding: env(safe-area-inset-top) 0 0;
+	padding: env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area-inset-left);
 	overflow: hidden;
 	border: 0;
 	background: var(--canvas);
@@ -38,7 +41,7 @@
 .ui-lightbox-picture {
 	position: relative;
 	/* As high as the picture it opens on, leaving room for its name. */
-	height: min(100dvw / var(--shape), 60dvh);
+	height: min(var(--wide) / var(--shape), 60dvh);
 }
 .ui-lightbox-picture:has(> .ui-lightbox-strip:empty) {
 	display: none;
@@ -91,6 +94,8 @@
 }
 
 .ui-lightbox-slide[data-zoomed] > img {
+	/* Never smaller than it already stands. */
+	min-width: 100%;
 	width: auto;
 	height: auto;
 }
@@ -234,7 +239,7 @@
 		> .ui-lightbox-picture {
 			position: sticky;
 			top: 0;
-			height: min(52dvw / var(--shape), 72dvh);
+			height: min(0.52 * var(--wide) / var(--shape), 72dvh);
 			aspect-ratio: var(--shape);
 		}
 		> .ui-lightbox-rules {
@@ -267,7 +272,7 @@
 		}
 		> .ui-lightbox-foot {
 			position: absolute;
-			inset: auto 0 0 auto;
+			inset: auto env(safe-area-inset-right) 0 auto;
 			width: var(--side);
 			border-inline-start: 1px solid var(--line);
 		}

@@ -15,9 +15,6 @@ import type {Press, SymbolName} from '#src/shared/model.ts'
 // How long after the viewer opens a second click still belongs to the double click that opened it.
 const DOUBLE_CLICK_MS = 500
 
-// The shape of most pictures, until the one it opens on is known.
-const SHAPE = 3 / 4
-
 // Where the viewer stands: the slot that fills its strip, counted from 1.
 function shown(strip: HTMLElement) {
 	return strip.clientWidth <= 0 ? 1 : Number.increment(Number.round(strip.scrollLeft / strip.clientWidth, 0))
@@ -70,15 +67,21 @@ const LightboxPlace = Mount.makeStream('PhotoLightboxPlace', {args: {index: Sche
 		// Every handler below turns this strip, found once as the viewer opens.
 		const strip = found
 		const openedAt = performance.now()
-		// The page takes the shape of the picture it opens on, which its tile has drawn already, and keeps it, so that no other picture moves the page.
-		const small = strip.querySelector<HTMLImageElement>('img[data-small]')?.src
-		const shape = pipe(
-			Array.fromIterable(document.images),
-			Array.findFirst(image => image.src === small && image.naturalHeight > 0),
-			Option.match({onNone: Function.constant(SHAPE), onSome: image => image.naturalWidth / image.naturalHeight})
-		)
-		dialog.style.setProperty('--shape', `${Number.clamp(shape, {maximum: 2.2, minimum: 0.46})}`)
-		dialog.toggleAttribute('data-wide', shape > 1.2)
+		// The page takes the shape of the picture it opens on, which its tile has mostly drawn already, and keeps it, so that no other picture moves the page.
+		function fit() {
+			const small = strip.querySelector<HTMLImageElement>('img[data-small]')
+			if (Predicate.isNull(small) || String.isNonEmpty(dialog.style.getPropertyValue('--shape'))) return
+			for (const image of document.images) {
+				if (image.src === small.src && image.naturalHeight > 0) {
+					const shape = image.naturalWidth / image.naturalHeight
+					dialog.style.setProperty('--shape', `${Number.clamp(shape, {maximum: 2.2, minimum: 0.46})}`)
+					dialog.toggleAttribute('data-wide', shape > 1.2)
+					return
+				}
+			}
+			small.addEventListener('load', fit, {once: true})
+		}
+		fit()
 		// The picture tapped takes focus back once the viewer closes, so a keyboard carries on from it.
 		const opener = dialog.ownerDocument.activeElement
 		// The picture it is headed for: where a key or button sends it, and where a swipe settles, so a resize mid-turn lands on a whole picture.
@@ -98,10 +101,14 @@ const LightboxPlace = Mount.makeStream('PhotoLightboxPlace', {args: {index: Sche
 		function settled() {
 			MutableRef.set(aim, Number.decrement(shown(strip)))
 		}
+		const marked = MutableRef.make('')
 		// Where it stands among the pictures there now; the others stay out of reach of a screen reader.
 		function mark() {
 			const slides = Array.fromIterable(strip.children)
 			const at = Number.decrement(shown(strip))
+			const now = `${at} of ${slides.length}`
+			if (now === MutableRef.get(marked)) return
+			MutableRef.set(marked, now)
 			// Nothing stands before the first picture or after the last. A button that goes quiet under the keyboard hands its focus to the page, where the arrows still turn.
 			for (const button of dialog.querySelectorAll<HTMLButtonElement>('[data-turn]')) {
 				const ends = button.dataset['turn'] === '-1' ? at <= 0 : at >= Number.decrement(slides.length)
@@ -115,9 +122,14 @@ const LightboxPlace = Mount.makeStream('PhotoLightboxPlace', {args: {index: Sche
 				if (index === at) slide.removeAttribute('aria-hidden')
 				else slide.setAttribute('aria-hidden', 'true')
 			})
-			Array.forEach(Array.fromIterable(dialog.querySelectorAll('[data-frame]')), (frame, index) => {
+			// The small pictures are one stop for Tab, at the one shown, which the keyboard's focus follows.
+			const small = Array.fromIterable(dialog.querySelectorAll<HTMLElement>('[data-frame]'))
+			const within = Array.some(small, frame => frame === document.activeElement)
+			Array.forEach(small, (frame, index) => {
+				frame.setAttribute('tabindex', index === at ? '0' : '-1')
 				if (index === at) frame.setAttribute('aria-current', 'true')
 				else frame.removeAttribute('aria-current')
+				if (index === at && within) frame.focus()
 			})
 		}
 		function keydown(event: KeyboardEvent) {
@@ -135,10 +147,10 @@ const LightboxPlace = Mount.makeStream('PhotoLightboxPlace', {args: {index: Sche
 			}
 			const frame = event.target.closest<HTMLElement>('[data-frame]')
 			if (Predicate.isNotNull(frame)) {
-				// It shows large at once, also where the page had scrolled past the large one.
+				// It shows large at once, in sight also where the page had scrolled past it.
 				MutableRef.set(aim, Option.getOrElse(Number.parse(frame.dataset['frame'] ?? ''), Function.constant(0)))
 				settle('instant')
-				page?.scrollTo({behavior: 'instant', top: 0})
+				strip.scrollIntoView({behavior: 'instant', block: 'nearest'})
 				return
 			}
 			// The black around a picture closes the viewer, as Escape does; the page's controls do their own work.
@@ -159,7 +171,10 @@ const LightboxPlace = Mount.makeStream('PhotoLightboxPlace', {args: {index: Sche
 		const resized = new ResizeObserver(() => settle('instant'))
 		resized.observe(strip)
 		// Pictures that land after it opens take their place in the count and out of a screen reader's reach.
-		const arrivals = new MutationObserver(mark)
+		const arrivals = new MutationObserver(() => {
+			fit()
+			mark()
+		})
 		arrivals.observe(strip, {childList: true})
 		// It opens on the picture tapped, already in place, never sliding there.
 		const frame = requestAnimationFrame(() => {
@@ -288,7 +303,7 @@ export function Lightbox<M>(h: Html.H<M>, options: LightboxOptions<M>) {
 				.attrs({autofocus: '', 'data-page': '', tabindex: '-1'})
 				.children(
 					h.div.class('ui-lightbox-picture').children(
-						several && h.span.class('ui-hidden').attrs({'aria-live': 'polite', 'data-place': ''}),
+						h.span.class('ui-hidden').attrs({'aria-live': 'polite', 'data-place': ''}),
 						h.div
 							.class('ui-lightbox-strip')
 							.attr('data-strip', '')

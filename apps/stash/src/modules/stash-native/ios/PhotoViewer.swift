@@ -13,7 +13,7 @@ struct PhotoViewer: View {
   let act: (String) -> Void
   let close: () -> Void
   // Width over height of the picture it opens on, which its place on the page keeps, so that no other picture moves the page.
-  private let shape: CGFloat?
+  @State private var shape: CGFloat?
   // The key of the picture shown. Only a swipe that settles or a tap on a small one changes it; when the phone folds or turns, or
   // the save gains or loses another picture, the strip goes back to it.
   @State private var shown: String
@@ -37,11 +37,15 @@ struct PhotoViewer: View {
     self.act = act
     self.close = close
     let first = save.pictures.indices.contains(save.opens) ? save.pictures[save.opens] : ""
-    // Its tile has drawn it already; one opened by an alert may come later, and takes the shape of most.
-    let size = Thumbnails.kept(first)?.size ?? CGSize(width: 3, height: 4)
-    shape = save.pictures.isEmpty ? nil : min(max(size.width / max(size.height, 1), 0.46), 2.2)
+    _shape = State(initialValue: Self.shape(first))
     _shown = State(initialValue: first)
     _place = State(initialValue: ScrollPosition(id: first))
+  }
+
+  // Its tile has drawn the picture already; one opened by an alert may come later, and takes the shape of most.
+  private static func shape(_ picture: String) -> CGFloat? {
+    let size = Thumbnails.kept(picture)?.size ?? CGSize(width: 3, height: 4)
+    return picture.isEmpty ? nil : min(max(size.width / max(size.height, 1), 0.46), 2.2)
   }
 
   private var pictures: [String] { save.pictures }
@@ -54,7 +58,7 @@ struct PhotoViewer: View {
         ScrollView {
           SaveLayout(stand: stand) {
             if pictures.isEmpty { Color.clear } else { strip(stand) }
-            facts.onGeometryChange(for: CGFloat.self) { $0.size.height } action: { high.facts = $0 }
+            facts(stand).onGeometryChange(for: CGFloat.self) { $0.size.height } action: { high.facts = $0 }
               .opacity(zoomed ? 0 : 1).allowsHitTesting(!zoomed)
             lessons.opacity(zoomed ? 0 : 1)
           }
@@ -88,6 +92,7 @@ struct PhotoViewer: View {
       if !now.contains(shown), !now.isEmpty {
         zoomed = false
         shown = now[min(before.firstIndex(of: shown) ?? save.opens, now.count - 1)]
+        if before.isEmpty { shape = Self.shape(shown) }
       }
       stay()
     }
@@ -160,7 +165,7 @@ struct PhotoViewer: View {
     place.scrollTo(id: shown)
   }
 
-  private var facts: some View {
+  private func facts(_ stand: SaveStand) -> some View {
     VStack(alignment: .leading, spacing: 10) {
       HStack(spacing: 8) {
         SmallPicture(address: save.icon, fill: false) { Image(systemName: save.symbol).font(.footnote) }
@@ -178,7 +183,7 @@ struct PhotoViewer: View {
           VStack(alignment: .leading, spacing: 6) { tags }
         }
       }
-      if pictures.count > 1 { frames.padding(.top, 4) }
+      if pictures.count > 1 { frames(stand).padding(.top, 4) }
     }
     .fixedSize(horizontal: false, vertical: true)
     .frame(maxWidth: .infinity, alignment: .leading)
@@ -193,12 +198,14 @@ struct PhotoViewer: View {
   }
 
   // Every picture small, smaller where there are many.
-  private var frames: some View {
+  private func frames(_ stand: SaveStand) -> some View {
     LazyVGrid(columns: [GridItem(.adaptive(minimum: pictures.count > 12 ? 44 : 60), spacing: 4)], spacing: 4) {
-      ForEach(Array(pictures.enumerated()), id: \.element) { at, picture in
+      ForEach(pictures, id: \.self) { picture in
         Button {
           show(picture)
           stay()
+          // Beside the facts the large one is in sight already.
+          guard stand.kind == .under else { return }
           read = 0
           withAnimation(still ? nil : .smooth(duration: 0.3)) { page.scrollTo(edge: .top) }
         } label: {
@@ -209,9 +216,17 @@ struct PhotoViewer: View {
             .overlay { RoundedRectangle(cornerRadius: 6).strokeBorder(accent, lineWidth: picture == shown ? 2 : 0) }
         }
         .buttonStyle(.plain)
-        .accessibilityLabel("Picture \(at + 1) of \(pictures.count)")
-        .accessibilityAddTraits(picture == shown ? .isSelected : [])
       }
+    }
+    // One stop for VoiceOver, however many there are, where a swipe up or down turns the picture.
+    .accessibilityElement(children: .ignore)
+    .accessibilityLabel("Picture")
+    .accessibilityValue("\(at + 1) of \(pictures.count)")
+    .accessibilityAdjustableAction { way in
+      let next = at + (way == .increment ? 1 : -1)
+      guard pictures.indices.contains(next) else { return }
+      show(pictures[next])
+      stay()
     }
   }
 
@@ -457,8 +472,8 @@ private struct ZoomScroll: UIViewRepresentable {
     coordinator.image?.accessibilityLabel = missing ? "\(name), picture unavailable" : name
     coordinator.show(near ? picture : nil, in: scroll)
     // A page turned away from is shown whole again.
-    if !zoomed, scroll.zoomScale > 1 {
-      scroll.setZoomScale(1, animated: false)
+    if !zoomed, !scroll.isZooming {
+      if scroll.zoomScale > 1 { scroll.setZoomScale(1, animated: false) }
       scroll.reach(false)
     }
   }
@@ -530,11 +545,12 @@ private struct ZoomScroll: UIViewRepresentable {
 
     func scrollViewDidZoom(_ scroll: UIScrollView) {
       center(scroll)
-      let now = scroll.zoomScale > 1.01
-      if zoomed.wrappedValue != now { zoomed.wrappedValue = now }
+      if scroll.zoomScale > 1.01, !zoomed.wrappedValue { zoomed.wrappedValue = true }
     }
 
     func scrollViewDidEndZooming(_ scroll: UIScrollView, with view: UIView?, atScale scale: CGFloat) {
+      // Whole again only once it has come to rest, so that it shrinks back uncut under the same fingers.
+      if scale <= 1.01 { zoomed.wrappedValue = false }
       (scroll as? PictureScroll)?.reach(scale > 1.01)
     }
 
