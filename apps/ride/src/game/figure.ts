@@ -1,13 +1,13 @@
 // One rider with a body: what it shows, twelve times a second, and where it is, every frame. A look draws exactly this.
-import {Array, Number, Option} from 'effect'
+import {Array, Number, Option, Schema} from 'effect'
 
 import {Rider, SLOWEST, quicker} from './rider.ts'
-import type {Spot} from './rider.ts'
+import type {Knack, Sliders, Spot} from './rider.ts'
 
 import type {Ground} from '#land/ground.ts'
 import {RIDER_BONES, RIDER_POSES, blend, riderFrames} from '#rig/poses.ts'
 import type {RiderPose} from '#rig/poses.ts'
-import {at, clamp, mix, spin} from '#rig/space.ts'
+import {at, clamp, grown, mix, spin} from '#rig/space.ts'
 import type {Frame} from '#rig/space.ts'
 import {Mark, REACH} from '#room/contract.ts'
 import type {Place} from '#room/contract.ts'
@@ -22,6 +22,15 @@ const QUIET = 0.35
 const BLINK = 0.05
 // How much larger than life the riders are.
 export const GROWN = 1.75
+// A rider without a gift.
+export const PLAIN: Build = {board: 1, hands: 1, size: 1}
+
+// How large a gift makes the rider, its board and its hands.
+export type Build = {readonly board: number; readonly hands: number; readonly size: number}
+
+// What a rule between riders can have a body do.
+export type Struck = typeof Struck.Type
+const Struck = Schema.Literals(['carry', 'hands', 'stand'])
 
 // Where the neck was, and when: the scarf lies along the way it flew.
 type Neck = {readonly s: number; readonly time: number; readonly x: number; readonly y: number}
@@ -65,6 +74,10 @@ export class Figure {
 	cheerAt = 0
 	flip = 0
 	waveUntil = -1
+	// What a rule between riders has the body do, and until when.
+	private struck: {readonly pose: Struck; readonly until: number} = {pose: 'stand', until: -1}
+	// 1 for a person, 0 for the computer: what wakes a rider out of stone, or puts it back.
+	person = 0
 
 	// For drawing. The matrix runs along x, y and -s. Near is 0 for somebody the eye is about to pass through.
 	frames: readonly Frame[]
@@ -74,6 +87,14 @@ export class Figure {
 	clock = 0
 	private trail: Neck[] = []
 	readonly seed: number
+	// How it differs from others, for its gift.
+	body = PLAIN
+	// The friend whose ribbon holds this one in this step, or itself.
+	private tied: Figure = this
+	// For drawing: how far the cape is spread and how far a ribbon is out, 0 to 1, and whose it is or was.
+	wing = 0
+	hang = 0
+	knot: Figure = this
 
 	private readonly land: Ground
 	private pose: RiderPose = RIDER_POSES.ride
@@ -95,6 +116,26 @@ export class Figure {
 		this.frames = riderFrames(this.pose)
 	}
 
+	// Everything its gift is to itself: how it looks, and what it changes before each step.
+	wear(body: Build, knack: Knack) {
+		this.body = body
+		this.rider.knack = knack
+	}
+
+	// A step begins, still without what gifts do to it.
+	begin(dt: number, sliders: Sliders) {
+		this.tied = this
+		this.rider.begin(dt, sliders)
+	}
+
+	tie(friend: Figure) {
+		this.tied = friend
+	}
+
+	isTied() {
+		return this.tied !== this
+	}
+
 	// The computer's rider, or a friend's, is set down somewhere else: the scarf starts anew there.
 	forget() {
 		this.trail = []
@@ -112,6 +153,7 @@ export class Figure {
 			if (this.under.isSure) this.rider.s += (pace - this.rider.vs) * dt
 			return
 		}
+		if (Option.contains(leader.rider.on, this.place)) return
 		const away = leader.rider.s + this.behind - this.rider.s
 		const hurry = clamp((away + early) * 0.55, -26, 34) * dt
 		if (this.rider.air) this.rider.vs += hurry
@@ -211,8 +253,9 @@ export class Figure {
 		this.waveUntil = until
 	}
 
+	// One at a time: what a late word repeats turns on as it was.
 	somersault() {
-		this.flip = 1
+		if (this.flip === 0) this.flip = 1
 	}
 
 	// The game's clock jumps by so many seconds.
@@ -220,6 +263,7 @@ export class Figure {
 		this.cheerAt += seconds
 		this.waveUntil += seconds
 		this.under.until += seconds
+		this.struck = {pose: this.struck.pose, until: this.struck.until + seconds}
 	}
 
 	// Somebody jumped off these shoulders.
@@ -243,6 +287,7 @@ export class Figure {
 			hold: this.rider.hold,
 			hurt: within(this.rider.hurt, 9),
 			idle: within(this.idle, 9),
+			on: this.rider.on,
 			rode: within(this.rode, 9),
 			s: within(this.rider.s, REACH.along),
 			slow: within(this.slow, 1),
@@ -259,7 +304,7 @@ export class Figure {
 
 	// Rides on from there. The scarf stays: only a jump starts it anew.
 	take(mark: Mark) {
-		if (mark.thrown < 0.4 && this.rider.thrown > 0.5) this.flip = 1
+		if (mark.thrown < 0.4 && this.rider.thrown > 0.5) this.somersault()
 		this.rider.take(mark)
 		this.drive.isThumb = mark.rode > 0
 		this.silent = 0
@@ -268,12 +313,22 @@ export class Figure {
 		this.slow = mark.slow
 	}
 
+	strike(pose: Struck, until: number) {
+		this.struck = {pose, until}
+	}
+
+	// Stands on somebody, carries them or holds their hand.
+	isStruck(now: number) {
+		return this.struck.until > now
+	}
+
 	private inAir() {
 		if (this.rider.hold) return 'dive'
 		return this.rider.vy > 3 ? 'fly' : 'soar'
 	}
 
 	private showing(now: number) {
+		if (this.isStruck(now)) return this.struck.pose
 		if (this.rider.hurt < 0.8) return 'hurt'
 		if (this.rider.air && this.rider.hold && this.rider.thrown > 0.4) return 'dive'
 		if (this.smash > 0) return 'hit'
@@ -308,6 +363,12 @@ export class Figure {
 			right: [rx, ry + wave(1.9, 2) * 0.03, rz],
 			spine: [sx + clamp(this.rider.vx * 0.012, -0.2, 0.2), 0, sz]
 		})
+		if (this.body !== PLAIN) {
+			this.frames = Array.map(this.frames, (frame, bone) => {
+				if (bone === RIDER_BONES.board) return grown(frame, this.body.board)
+				return bone === RIDER_BONES.handL || bone === RIDER_BONES.handR ? grown(frame, this.body.hands) : frame
+			})
+		}
 		const open = showing === 'dive' ? 0.72 : 1
 		this.eyes = tick % 37 === (this.seed * 11) % 37 ? 0.12 : open
 	}
@@ -317,6 +378,9 @@ export class Figure {
 		const pitch = clamp(Math.atan2(this.rider.vy, this.rider.vs), -0.95, 0.9)
 		this.pitch = mix(this.pitch, pitch, clamp(dt * (this.rider.air ? 6 : 18), 0, 1))
 		this.flip = Number.max(0, this.flip - dt / 0.62)
+		this.wing = mix(this.wing, this.rider.open ? 1 : 0, 1 - Math.exp(-dt * 9))
+		if (this.isTied()) this.knot = this.tied
+		this.hang = clamp(this.hang + (this.isTied() ? dt : -dt) * 5, 0, 1)
 		const rest = 1 - this.flip
 		const over = this.flip > 0 ? (1 - rest * rest * (3 - 2 * rest)) * 6.2832 : 0
 		const m = spin(
@@ -327,8 +391,8 @@ export class Figure {
 		// A somersault turns about the belly, not the board.
 		const belly = over > 0 ? 1.35 : 0
 		const squash = this.rider.air ? 0 : this.rider.squash * 0.16
-		const wide = GROWN * this.near * (1 + squash * 0.6)
-		const tall = GROWN * this.near * (1 - squash)
+		const wide = GROWN * this.body.size * this.near * (1 + squash * 0.6)
+		const tall = GROWN * this.body.size * this.near * (1 - squash)
 		this.matrix = [
 			m[0] * wide,
 			m[1] * wide,

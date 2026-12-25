@@ -36,6 +36,10 @@ export class Camera {
 	private side = 0
 	private fast = 0
 	private hit = 0
+	// Friends close by: how much of a crowd they are, and where its middle is from you.
+	private many = 0
+	private beside = 0
+	private above = 0
 	private isReady = false
 
 	resize(width: number, height: number, aspect: number) {
@@ -63,13 +67,30 @@ export class Camera {
 		this.high = mix(this.high, smooth(5, 24, rider.y - world.land.height(rider.x, rider.s)), share(3))
 		this.fast = mix(this.fast, smooth(30, 90, rider.speed()), share(2.5))
 		this.hit = mix(this.hit, smooth(0.95, 0.3, world.slow), share(5))
+		this.gather(world, rider, share(1))
 		this.isReady = true
+	}
+
+	// People this near should be in the picture, whatever they do there.
+	private gather(world: World, rider: Rider, share: number) {
+		const crowd = {many: 0, x: 0, y: 0}
+		for (const place of world.people) {
+			const friend = world.figure(place).rider
+			const near = friend === rider ? 0 : smooth(24, 12, friend.away(rider))
+			crowd.many += near
+			crowd.x += (friend.x - rider.x) * near
+			crowd.y += (friend.y - rider.y) * near
+		}
+		this.many = mix(this.many, Number.min(1, crowd.many), share)
+		this.beside = mix(this.beside, crowd.x / (1 + crowd.many), share)
+		this.above = mix(this.above, crowd.y / (1 + crowd.many), share)
 	}
 
 	step(world: World, dt: number) {
 		const isTall = this.aspect < 0.8
 		this.follow(world, world.mine.rider, dt)
-		const away = (isTall ? 8.7 : 8.4) * world.choice.sliders.camera * (1 + this.fast * 0.22 + this.hit * 0.9)
+		const away =
+			(isTall ? 8.7 : 8.4) * world.choice.sliders.camera * (1 + this.fast * 0.22 + this.hit * 0.9 + this.many * 0.5)
 		const isLeft = pipe(
 			world.pieces,
 			Array.findLast(pieces => pieces.isBurst()),
@@ -84,11 +105,11 @@ export class Camera {
 		const wide = this.aspect > 1.25 ? 0.9 : 1.05
 		const view = (isTall ? 1.2 : wide) + this.fast * 0.16 + this.hit * 0.1
 		const open = Math.tan(view / 2)
-		const dx = this.side - x
+		const dx = this.side + this.beside * 0.6 - x
 		const ds = world.mine.rider.s - s
-		const yaw = Math.atan2(dx, ds) + Math.atan((isTall ? 0.3 : 0.34) * open * this.aspect)
+		const yaw = Math.atan2(dx, ds) + Math.atan((isTall ? 0.3 : 0.34) * (1 - this.many * 0.85) * open * this.aspect)
 		const pitch =
-			Math.atan2(this.y + 1.7 - y, Math.hypot(dx, ds)) +
+			Math.atan2(this.y + this.above + 1.7 - y, Math.hypot(dx, ds)) +
 			Math.atan((0.3 + this.up * 0.42 - this.hit * 0.2 - this.high * 0.2) * open) -
 			this.tilt
 		this.low = y

@@ -11,21 +11,21 @@ import {GIFTS} from '#gifts/list.ts'
 import {LAND} from '#land/list.ts'
 import {LOOKS} from '#looks/list.ts'
 import {Figures} from '#rig/figures.ts'
-import {Change, Deed, News, Run, TODAY, VariantId, Welcome, Word, changed} from '#room/contract.ts'
+import {Change, Deed, NO_GIFT, News, PLACES, Run, TODAY, VariantId, Welcome, Word, changed} from '#room/contract.ts'
 import type {Choice, Place} from '#room/contract.ts'
 import {STEERINGS} from '#steering/list.ts'
+import {hands} from '#together/hands.ts'
 import {TOGETHER} from '#together/list.ts'
-import type {RuleKind} from '#together/rule.ts'
 import {tall} from '#together/tall.ts'
 import {throwUp} from '#together/throw.ts'
 
 const FRAMES = 60
+// Nobody has a gift.
+const PLAIN = Array.reduce(PLACES, TODAY, (choice, place) =>
+	changed(choice, Change.cases.Gave.make({gift: NO_GIFT, place}))
+)
 
 type Thumb = (seconds: number) => boolean
-
-function without(choice: Choice, rule: RuleKind) {
-	return changed(choice, Change.cases.Turned.make({axis: 'together', isOn: false, variant: rule.id}))
-}
 
 function alone() {
 	return new World(new Figures(), Function.constVoid, {dice: 4711, run: Run.make('1')})
@@ -51,12 +51,14 @@ function ride(seconds: number, options: {readonly choice?: Choice; readonly thum
 }
 
 describe('the ride', () => {
-	it('is won by a good thumb with every giant', () => {
-		for (const giant of GIANTS) {
-			const ridden = ride(90, {choice: changed(TODAY, Change.cases.Lined.make({axis: 'giants', variants: [giant.id]}))})
-			assert.isAbove(ridden.passed, 5)
-			assert.isAtLeast(ridden.broke * 2, ridden.passed, giant.name)
-		}
+	it.each(GIANTS)('is won by a good thumb with $name', giant => {
+		const change = Change.cases.Lined.make({axis: 'giants', variants: [giant.id]})
+		const ridden = ride(90, {choice: changed(PLAIN, change)})
+		assert.isAbove(ridden.passed, 5)
+		assert.isAtLeast(ridden.broke * 2, ridden.passed)
+		// Gifts carry everybody off their line now and then.
+		const given = ride(90, {choice: changed(TODAY, change)})
+		assert.isAtLeast(given.broke * 3, given.passed)
 	})
 
 	it('goes on past every giant under a thumb that never lifts', () => {
@@ -67,8 +69,10 @@ describe('the ride', () => {
 	})
 
 	it('pays for timing, not for tapping or holding', () => {
-		// Without friends, who would help.
-		const lonely = without(without(TODAY, throwUp), tall)
+		// Without friends and gifts, who would help.
+		const lonely = Array.reduce(TOGETHER, PLAIN, (choice, rule) =>
+			changed(choice, Change.cases.Turned.make({axis: 'together', isOn: false, variant: rule.id}))
+		)
 		const thumbs: readonly Thumb[] = [
 			seconds => (seconds * 3) % 1 < 0.5,
 			seconds => seconds % 1 < 0.5,
@@ -80,7 +84,8 @@ describe('the ride', () => {
 
 	it('has giants too tall for one, and nobody helps a phone on the table', () => {
 		assert.isAtLeast(ride(120).tall, 4)
-		assert.strictEqual(ride(120, {thumb: Function.constFalse}).tall, 0)
+		// A friend's gift may throw whoever the computer rides up there.
+		assert.strictEqual(ride(120, {choice: PLAIN, thumb: Function.constFalse}).tall, 0)
 	})
 
 	it('can be won with every way to steer', () => {
@@ -152,6 +157,8 @@ describe('friends', () => {
 
 	it('at your old seat ride without your thumb, and what it dragged comes along to the new one', () => {
 		const world = alone()
+		// So close in the air they would take each other's hands.
+		world.choose(changed(TODAY, Change.cases.Turned.make({axis: 'together', isOn: false, variant: hands.id})))
 		world.press()
 		world.step(1 / FRAMES)
 		for (const n of Array.range(1, 6)) world.slide(n * 13, 0, n / FRAMES)

@@ -57,6 +57,16 @@ export type RiderPose = {
 	readonly turn: Vector
 }
 export const RIDER_POSES = {
+	carry: {
+		board: [0, 0, 0],
+		face: [1, 1, -0.2],
+		hip: [-0.03, 0.62, 0.02],
+		left: [0.06, 0.74, -0.2],
+		nod: [0.35, 0, 0],
+		right: [0.06, 0.74, 0.2],
+		spine: [-0.06, 0, 0],
+		turn: [0.3, 0.4, 0.9]
+	},
 	cheer: {
 		board: [0.05, -0.1, 0],
 		face: [1, 1, -0.4],
@@ -86,6 +96,16 @@ export const RIDER_POSES = {
 		right: [-0.1, 0.36, 0.56],
 		spine: [-0.05, 0, 0.02],
 		turn: [0.45, 0.6, 1.15]
+	},
+	hands: {
+		board: [0.08, 0, 0],
+		face: [1, 1, -0.3],
+		hip: [-0.02, 0.74, 0],
+		left: [0.02, 0.26, -0.68],
+		nod: [0.05, 0, 0],
+		right: [0.02, 0.26, 0.68],
+		spine: [-0.04, 0, 0],
+		turn: [1, 1.5, 1.45]
 	},
 	hit: {
 		board: [0.55, 0, 0],
@@ -146,6 +166,16 @@ export const RIDER_POSES = {
 		right: [-0.12, 0.3, 0.6],
 		spine: [0.1, 0, -0.3],
 		turn: [0.5, 0.7, 1.2]
+	},
+	stand: {
+		board: [0, 0, 0],
+		face: [0.8, 1, -0.4],
+		hip: [-0.08, 0.6, 0],
+		left: [0.1, 0.3, -0.62],
+		nod: [0.05, 0, 0],
+		right: [0.05, 0.34, 0.62],
+		spine: [0.05, 0, 0],
+		turn: [0.45, 0.7, 1.2]
 	},
 	throw: {
 		board: [0.2, 0, 0],

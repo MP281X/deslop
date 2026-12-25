@@ -140,7 +140,7 @@ class Moth extends Beast {
 
 	override answer(rider: Rider, met: Met) {
 		super.answer(rider, met)
-		if (met === 'breaks') rider.toss(Number.max(rider.vs, 44) + 8, 16)
+		if (met === 'breaks') rider.hurl(Number.max(rider.vs, 44) + 8, 16)
 	}
 
 	private lifts(rider: Rider) {

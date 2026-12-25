@@ -13,13 +13,12 @@ import {GIANTS} from '#giants/list.ts'
 import {GIFTS} from '#gifts/list.ts'
 import {LAND} from '#land/list.ts'
 import {LOOKS} from '#looks/list.ts'
+import {SCARVES} from '#rig/colours.ts'
 import {Change, Choice, NO_GIFT, PLACES, Place, SLIDERS, Slider, TODAY, VariantId} from '#room/contract.ts'
 import type {One, Several} from '#room/contract.ts'
 import {STEERINGS} from '#steering/list.ts'
 import {TOGETHER} from '#together/list.ts'
 
-// Each rider's scarf, by place.
-const SCARVES = ['#ee3a2a', '#f08a1d', '#1fb7a6', '#f3efe2'] as const
 const ALL: Variant = {id: VariantId.make('all'), name: 'All in turn'}
 
 // The axes along the foot, the most changed first.
@@ -42,6 +41,12 @@ export type MenuHost = {
 	readonly changes: () => Stream.Stream<Choice>
 	readonly touch: (change: Change) => void
 	readonly you: () => Place
+}
+
+// The colour of a rider's scarf.
+function scarf(place: Place) {
+	const [red, green, blue] = Array.map(SCARVES[place] ?? [1, 1, 1], share => Number.round(share * 255, 0))
+	return `rgb(${red} ${green} ${blue})`
 }
 
 function icon(h: WebHost<MenuMessage>, path: string) {
@@ -130,7 +135,7 @@ const OFFERS: Readonly<
 							h.button
 								.key(`${place}`)
 								.class('menu-rider')
-								.style({'--scarf': SCARVES[place]})
+								.style({'--scarf': scarf(place)})
 								.attrs({
 									'aria-label': `Rider ${Number.increment(place)}`,
 									'aria-pressed': place === rider ? 'true' : 'false',

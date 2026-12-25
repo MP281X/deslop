@@ -121,6 +121,8 @@ function wave(time: number, rib: number) {
 class Serpent extends Beast {
 	override readonly bones = BONES
 	override readonly tune: Tune
+	// Nobody lifts you off its ribs.
+	override readonly low = FIRST + 22
 	protected override readonly dark = 0
 	private readonly ribs: readonly Spot[]
 	// Its mouth: 0 shut, 1 wide enough.
@@ -143,7 +145,7 @@ class Serpent extends Beast {
 		const from = this.s - 172
 		const rider = new Rider(from, 0, land.height(0, from))
 		const drive = thumb.drive(rider, land)
-		rider.toss(44, 44)
+		rider.hurl(44, 44)
 		rider.along = 62
 		rider.sure = true
 		return Array.unfold(from, () => {
@@ -206,7 +208,8 @@ class Serpent extends Beast {
 		const heart = this.heartInside()
 		const places = Array.map(this.ribs, rib => this.inside(rib.s, rib.x, rib.y))
 		const snap = Math.exp(Number.min(0, this.missed - mood.time) * 5)
-		const open = 0.05 + 0.5 * this.mouth * (1 - snap) + 0.03 * Math.sin(mood.time * 3)
+		// Never quite shut, so one sees from far what is in it.
+		const open = 0.05 + (0.25 + 0.25 * this.mouth) * (1 - snap) + 0.03 * Math.sin(mood.time * 3)
 		const head = put(
 			[heart[0], heart[1] + wave(mood.time, RIBS) * 0.02, heart[2] - 0.02],
 			mood.yaw * 0.5 + Math.sin(mood.time * 1.1) * 0.07 + mood.laugh * 0.1,

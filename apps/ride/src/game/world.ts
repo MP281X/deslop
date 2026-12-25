@@ -1,7 +1,7 @@
 // One game as one phone plays it: your rider, the others as far as this phone knows, slow motion, and the pieces of what broke.
 import {Array, Equal, Number, Option, pipe} from 'effect'
 
-import {rushed} from './effects.ts'
+import {rushed, sparked} from './effects.ts'
 import type {Figure} from './figure.ts'
 import {Friends} from './friends.ts'
 import {Game} from './game.ts'
@@ -63,6 +63,8 @@ export class World extends Game {
 	override readonly tell = (from: Figure, word: Word) => {
 		if (from === this.mine) this.outbox(Deed.cases.Said.make({word}))
 	}
+
+	override readonly isNear = (figure: Figure) => Math.abs(figure.rider.s - this.mine.rider.s) <= 60
 
 	// Whom this phone rides as the computer: everybody it hears nothing of. Without a server these are all three.
 	private lost() {
@@ -175,6 +177,7 @@ export class World extends Game {
 
 	// You come down here, out of the sky.
 	private drop(s: number, x: number) {
+		this.mine.rider.stand(Option.none())
 		this.mine.rider.start(s, x, this.land.height(x, s))
 		this.mine.forget()
 	}
@@ -213,7 +216,7 @@ export class World extends Game {
 	}
 
 	protected override lands(figure: Figure) {
-		if (Math.abs(figure.rider.s - this.mine.rider.s) > 60) return
+		if (!this.isNear(figure)) return
 		super.lands(figure)
 		if (figure === this.mine && figure.rider.landed > 18) this.jolt(clamp(figure.rider.landed / 130, 0, 0.35))
 	}
@@ -348,6 +351,7 @@ export class World extends Game {
 		this.mine.slow = this.stop > 0 ? 0 : this.slow
 		if (this.stop > 0) {
 			this.stop -= wall
+			this.tie(wall)
 			return
 		}
 		const dt = wall * this.slow
@@ -363,10 +367,11 @@ export class World extends Game {
 			this.ride(this.mine, dt / steps)
 			this.meet(this.mine, dt / steps)
 		}
-		for (const played of this.rules) played.rule.step(this.mine, dt)
+		this.play(this.mine, dt)
 		this.gather(dt)
 		this.greet(dt)
 		this.friends.step(dt, [this.mine], this.lost())
+		this.tie(dt)
 		this.settle(dt)
 	}
 
@@ -374,6 +379,10 @@ export class World extends Game {
 	show(eye: Vector, origin: number, dt: number) {
 		const tick = Math.floor(this.time * TICKS)
 		for (const figure of this.figures) {
+			// Somebody came or went: the rider wakes, or turns to stone again.
+			const isPerson = this.isPerson(figure.place)
+			if (dt > 0 && figure.person === (isPerson ? 0 : 1)) sparked(this, figure, 26)
+			figure.person = clamp(figure.person + (isPerson ? dt : -dt) * 2.5, 0, 1)
 			const away = Math.hypot(figure.rider.x - eye[0], figure.rider.y + 1.5 - eye[1], origin - figure.rider.s - eye[2])
 			figure.near = figure === this.mine ? 1 : smooth(3, 7, away)
 			figure.show(tick, this.time)

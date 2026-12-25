@@ -2,7 +2,7 @@
 import {Array, Equal, HashSet, Number, Option, Predicate, Struct, pipe} from 'effect'
 
 import {Dice} from './dice.ts'
-import {bumped, landed, shattered, splintered, stomped} from './effects.ts'
+import {bumped, landed, shattered, splintered, stomped, tossed} from './effects.ts'
 import {Figure} from './figure.ts'
 import {Pilot} from './pilot.ts'
 import type {Rider} from './rider.ts'
@@ -13,6 +13,7 @@ import {Crowd, PARTS} from '#giants/crowd.ts'
 import type {Around, Giant} from '#giants/giant.ts'
 import {GIANTS} from '#giants/list.ts'
 import {TALL} from '#giants/tall.ts'
+import {NOTHING} from '#gifts/gift.ts'
 import type {Touch} from '#gifts/gift.ts'
 import {GIFTS} from '#gifts/list.ts'
 import {Ground, SEAM} from '#land/ground.ts'
@@ -54,6 +55,9 @@ function some<Kind extends Variant>(list: readonly [Kind, ...Kind[]], ids: reado
 	return Array.isReadonlyArrayNonEmpty(chosen) ? chosen : [list[0]]
 }
 
+// Metres before a giant within which nobody is thrown up by a gift.
+const CLEAR = 100
+
 // The way as this choice has it, from this giant and so many metres on.
 function sectionOf(choice: Choice, first: number, from: number) {
 	return Section.make({
@@ -81,6 +85,8 @@ export abstract class Game {
 	time = 0
 	// How hard the ground shakes.
 	shake = 0
+	// It works out what somebody did a moment ago: that is not seen again.
+	isLate = false
 
 	run: typeof Run.Type
 	// How much news it had.
@@ -125,7 +131,7 @@ export abstract class Game {
 	helps(person: Figure) {
 		return pipe(
 			this.rules,
-			Array.map(played => Option.filter(played.rule.computer, one => one.needs(person))),
+			Array.map((played: Played) => Option.filter(played.rule.computer, one => one.needs(person))),
 			Option.firstSomeOf
 		)
 	}
@@ -140,9 +146,17 @@ export abstract class Game {
 
 	// What a rule has to say about a rider to every other machine.
 	abstract readonly tell: (from: Figure, word: Word) => void
+	// Whether anybody here sees what happens around this rider.
+	abstract readonly isNear: (figure: Figure) => boolean
 
 	others(figure: Figure) {
 		return Array.filter(this.figures, other => other !== figure)
+	}
+
+	// Whose shoulders this rider can land on: before a giant one has to come down on, only those of people.
+	carriers(figure: Figure) {
+		const isLow = this.giants.next(figure.rider.s).isLow(figure.rider)
+		return Array.filter(this.others(figure), other => !isLow || this.isPerson(other.place))
 	}
 
 	figure(place: Place) {
@@ -155,21 +169,21 @@ export abstract class Game {
 
 	// As long as giants too tall for one stand on the way, there is somebody to throw you.
 	private follow() {
+		for (const figure of this.figures) figure.rider.stand(Option.none())
 		const more = Array.some(this.sections, Struct.get('hasTall')) ? [TALL] : []
 		const kinds = on(TOGETHER, [...this.choice.several.together, ...more])
 		this.rules = Array.map(kinds, kind => ({id: kind.id, rule: kind.rule(this)}))
 	}
 
 	private give() {
-		this.gifts = Array.flatMap(this.figures, carrier =>
-			pipe(
-				this.choice.gifts,
-				Array.get(carrier.place),
-				Option.flatMap(id => Array.findFirst(GIFTS, gift => gift.id === id)),
-				Option.map(gift => gift.give(carrier.rider, this)),
-				Option.toArray
-			)
-		)
+		this.gifts = Array.flatMap(this.figures, carrier => {
+			const given = Array.filter(GIFTS, gift => gift.id === this.choice.gifts[carrier.place])
+			carrier.wear(NOTHING.body, NOTHING.knack)
+			return Array.map(given, gift => {
+				carrier.wear(gift.body, gift.knack)
+				return gift.give(carrier, this)
+			})
+		})
 	}
 
 	// Rules and gifts remember nothing of the game before.
@@ -288,7 +302,8 @@ export abstract class Game {
 	// What its machine said was true so many seconds ago.
 	protected catchUp(figure: Figure, seconds: number) {
 		const left = clamp(seconds, 0, 0.6)
-		if (left < 0.0005) return
+		this.isLate = left >= 0.0005
+		if (!this.isLate) return
 		this.carry(figure, Number.min(left, STEP))
 		this.catchUp(figure, left - STEP)
 	}
@@ -300,12 +315,47 @@ export abstract class Game {
 		}
 	}
 
-	// One step of any rider: what the sliders say, bent by the gifts.
+	// One step of any rider: what the sliders say, bent by the gifts and drawn by friends. Who stands on somebody goes where they go.
 	ride(figure: Figure, dt: number) {
-		figure.rider.setFeel(this.choice.sliders)
-		for (const touch of this.gifts) touch(figure.rider, dt)
+		figure.begin(dt, this.choice.sliders)
+		if (Option.isSome(figure.rider.on)) return
+		for (const touch of this.gifts) touch(figure, dt)
+		if (figure.rider.tossed.up > 0) this.toss(figure)
+		for (const played of this.rules) played.rule.pull(figure, dt)
 		figure.drive.step(dt)
 		if (figure.rider.landed > 0) this.lands(figure)
+	}
+
+	// Up into the air by a friend's gift: never past the heart just ahead, never out of a friend's hands, and the computer's rider who runs to catch somebody stays below.
+	private toss(figure: Figure) {
+		if (figure.under.until > this.time || figure.isStruck(this.time)) return
+		const giant = this.giants.next(figure.rider.s - 7)
+		if (giant.s < figure.rider.s + Number.max(CLEAR, giant.low)) return
+		const more = Number.max(0, figure.rider.tossed.along - figure.rider.vs)
+		figure.rider.nudge(more, 0, 0)
+		// Only if it is faster than how you rise already, and gets away from a hill that rises too.
+		if (!this.pilot.launch(figure.rider, figure.rider.tossed.up, {gain: 5, steps: 18})) {
+			figure.rider.nudge(-more, 0, 0)
+			return
+		}
+		// Seen once, also when a late word repeats it.
+		if (figure.flip === 0 && this.isNear(figure)) tossed(this, figure.rider)
+		figure.somersault()
+	}
+
+	// Whether a friend throws this rider somewhere better than up.
+	throws(figure: Figure, friend: Figure) {
+		return Array.some(this.rules, (played: Played) => played.rule.throws(figure, friend))
+	}
+
+	// What the person this machine rides does to the others.
+	protected play(figure: Figure, dt: number) {
+		for (const played of this.rules) played.rule.step(figure, dt)
+	}
+
+	// Everybody has moved: who is tied to somebody comes along.
+	protected tie(dt: number) {
+		for (const played of this.rules) played.rule.tie(dt)
 	}
 
 	protected lands(figure: Figure) {
@@ -315,7 +365,7 @@ export abstract class Game {
 	// What the giant next to this rider does to them. The computer's rider leaves the heart to the people, bumps only into a giant it comes early to, and knocks out only what helps this one.
 	meet(figure: Figure, dt: number, person = Option.none<Rider>()) {
 		const giant = this.giants.next(figure.rider.s - LONG)
-		if (this.giants.isBroken(giant)) return
+		if (this.giants.isBroken(giant) || Option.isSome(figure.rider.on)) return
 		const met = giant.meet(figure.rider, dt)
 		const isLeft = Option.exists(person, rider =>
 			Predicate.isNumber(met) ? !giant.helps(met, rider) : met !== 'bounces' || giant.early === 0
@@ -352,8 +402,12 @@ export abstract class Game {
 	protected shatter(giant: Giant, by: Figure, part = 0) {
 		if (this.giants.isBroken(giant, part)) return false
 		this.giants.take(giant.n * PARTS + part)
-		if (part === 0) shattered(this, giant, by.rider)
-		else splintered(this, giant, by.rider)
+		if (part > 0) {
+			splintered(this, giant, by.rider)
+			return true
+		}
+		shattered(this, giant, by.rider)
+		for (const played of this.rules) played.rule.broke(giant, by)
 		return true
 	}
 }

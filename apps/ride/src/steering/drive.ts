@@ -1,7 +1,7 @@
 // How a rider moves, and the first one thumb: hold pulls you down, letting go lets you fly, sliding the held thumb leans you to a side.
 import {Number} from 'effect'
 
-import {FAST, RISES, SLOWEST, TOP} from '#game/rider.ts'
+import {RISES, SLOWEST, TOP} from '#game/rider.ts'
 import type {Rider} from '#game/rider.ts'
 import type {Variant} from '#game/variant.ts'
 import type {Ground} from '#land/ground.ts'
@@ -69,7 +69,7 @@ export class Drive {
 		this.rider.x = clamp(this.rider.x + this.rider.vx * dt, -26, 26)
 		if (this.rider.air) this.fly(dt, weight)
 		else this.roll(dt, weight)
-		this.rider.sure = this.rider.speed() > FAST || (this.rider.air && this.rider.sure)
+		this.rider.sure = this.rider.speed() > this.rider.feel.fast || (this.rider.air && this.rider.sure)
 	}
 
 	// Sideways, under a thumb.

@@ -191,7 +191,7 @@ class Tortoise extends Beast {
 
 	override answer(rider: Rider, met: Met) {
 		if (met === 'breaks') {
-			rider.toss(Number.max(rider.vs, 52), 44)
+			rider.hurl(Number.max(rider.vs, 52), 44)
 			rider.light()
 		} else if (met === 'bounces') {
 			this.hit = this.now
@@ -207,10 +207,10 @@ class Tortoise extends Beast {
 		if (this.isAtNose(rider, 0.8)) {
 			const along = clamp((ahead - 6) / 0.55, 20, clamp(rider.vs, 38, 62))
 			const seconds = (ahead - 6) / along
-			// Slow, one only just gets over it.
-			const over = mix(2, 14.5, smooth(38, 52, rider.speed()))
-			const high = this.y + this.heart + over * Math.sqrt(this.size) - rider.y
-			rider.toss(along, high / seconds + 16 * seconds)
+			// Slow, one only just gets over it, but never touches it.
+			const over = BALL * this.clay() + mix(1, 9, smooth(38, 52, rider.speed()))
+			const high = this.y + this.heart + over - rider.y
+			rider.hurl(along, high / seconds + 16 * seconds)
 			return
 		}
 		rider.put({s: rider.s, x: rider.x, y: Number.max(rider.y, this.top(ahead, this.across(rider)) + 0.1)})

@@ -8,6 +8,10 @@ import type {Ground} from '#land/ground.ts'
 import type {Drive, Steering} from '#steering/drive.ts'
 
 const STEP = 1 / 30
+// The longest flight it thinks through, in steps.
+const LONGEST = 240
+// The ways up it tries, in thirtieths.
+const UPS = [30, 34, 26, 38, 22]
 // How the thumb goes on from now: up, down, down later, or down and soon up again.
 type Plan = {readonly isDown: boolean; readonly until: number}
 const PLANS: readonly Plan[] = [
@@ -17,6 +21,10 @@ const PLANS: readonly Plan[] = [
 	{isDown: true, until: 0.2},
 	{isDown: true, until: 0.45}
 ]
+const ANY: Least = {gain: -Infinity, steps: 0}
+
+// How much faster up than before, and how many steps in the air.
+export type Least = {readonly gain: number; readonly steps: number}
 
 export class Pilot {
 	// The rider in its head, left where the last try ended.
@@ -36,6 +44,7 @@ export class Pilot {
 
 	private imagine(rider: Rider) {
 		this.ghost.copy(rider)
+		this.ghost.knack = rider.knack
 		return this.ghost
 	}
 
@@ -44,6 +53,7 @@ export class Pilot {
 		const flight = {steps: 0}
 		this.near = 99
 		while (this.ghost.air && flight.steps < most) {
+			this.ghost.begin(STEP)
 			this.drive.step(STEP)
 			flight.steps += 1
 			for (const giant of giants) {
@@ -98,6 +108,7 @@ export class Pilot {
 		const end = {isOver: false, step: 0}
 		while (!end.isOver && end.step < 62) {
 			ghost.hold = plan.isDown !== end.step * STEP >= plan.until
+			ghost.begin(STEP)
 			this.drive.step(STEP)
 			// Which side is another question: it is where the heart is.
 			ghost.x = giant.target(ghost, ghost.x)
@@ -109,22 +120,28 @@ export class Pilot {
 		return false
 	}
 
-	// Up from a friend's shoulders, and always so that you come down on a falling slope.
-	launch(rider: Rider) {
-		const best = {slope: 9, up: 30}
-		rider.nudge(Number.max(rider.vs, 45) + 7 - rider.vs, 0, 0)
-		for (const up of [30, 34, 26, 38, 22]) {
-			rider.launch(up)
-			this.imagine(rider).hold = false
-			this.fall(90)
-			const slope = this.ends()
+	// How steep it is where this rider comes down when thrown up so fast, 9 when less comes of it than `least`.
+	private tries(rider: Rider, up: number, least: Least) {
+		if (up < rider.vy + least.gain) return 9
+		this.imagine(rider).hold = false
+		this.ghost.launch(up)
+		return this.fall(LONGEST) < least.steps ? 9 : this.ends()
+	}
+
+	// Up into the air about so fast, and always so that you come down on a falling slope. What is `least` has to come of it, or nothing happens at all.
+	launch(rider: Rider, high: number, least: Least = ANY) {
+		const best = {slope: 9, up: 0}
+		for (const share of UPS) {
+			const up = ((high * share) / 30) * rider.feel.spring
+			const slope = this.tries(rider, up, least)
 			if (slope < best.slope - 0.02) {
 				best.slope = slope
 				best.up = up
 			}
 			if (slope < -0.3) break
 		}
-		rider.launch(best.up)
+		if (best.up > 0) rider.launch(best.up)
+		return best.up > 0
 	}
 
 	// Seconds until this rider lands; the ghost shows where.
