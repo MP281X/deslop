@@ -6,6 +6,7 @@ import {
 	Context,
 	Data,
 	DateTime,
+	Duration,
 	Effect,
 	FileSystem,
 	Function,
@@ -49,14 +50,19 @@ const TIMERS = `[{"activates":"${JOB}","next":3000000},{"activates":48,"next":nu
 
 const Status = Data.taggedEnum<ChildProcessSpawner.ExitStatus>()
 
-// What systemd writes when a run of the app starts, each run its own.
-function startEntry(minute: number) {
+// What systemd writes when a run of the app starts or stops, each run its own.
+function startEntry(
+	minute: number,
+	unit = APP,
+	invocation = `${minute}`,
+	messageId = '39f53479d3a045ac8e11786248231fbf'
+) {
 	return Schema.encodeSync(Schema.fromJsonString(Schema.Unknown))({
 		__REALTIME_TIMESTAMP: `${minute * 60_000_000}`,
 		_BOOT_ID: 'boot',
-		MESSAGE_ID: '39f53479d3a045ac8e11786248231fbf',
-		USER_INVOCATION_ID: `${minute}`,
-		USER_UNIT: APP
+		MESSAGE_ID: messageId,
+		USER_INVOCATION_ID: invocation,
+		USER_UNIT: unit
 	})
 }
 
@@ -91,10 +97,17 @@ function journalReply(
 	}
 	const since = flagSeconds(args, '--since=@')
 	const until = flagSeconds(args, '--until=@')
+	const unit = pipe(args, Array.filter(String.startsWith('USER_UNIT=')), units =>
+		units.length === 1 ? Option.some(String.replace(units[0] ?? '', 'USER_UNIT=', '')) : Option.none()
+	)
 	const matching = pipe(
 		told.starts,
 		Array.drop(before),
-		Array.filter(line => withinWindow(line, since, until))
+		Array.filter(
+			line =>
+				withinWindow(line, since, until) &&
+				Option.match(unit, {onNone: Function.constTrue, onSome: name => String.includes(line, `"USER_UNIT":"${name}"`)})
+		)
 	)
 	return {code: told.failed ? 1 : 0, stdout: `${Array.join(matching, '\n')}\n-- cursor: ${told.starts.length}\n`}
 }
@@ -231,24 +244,41 @@ it.effect(
 				restarts: Array.flatMap(starts, app => Array.map(app.at, DateTime.toEpochMillis))
 			}
 		})
-		const starts = [startEntry(40), startEntry(110)]
+		const starts = [startEntry(10, OPM, 'quiet-run'), startEntry(40), startEntry(110)]
 		yield* Ref.set(fixture.journal, {failed: false, starts})
-		// At first each app is asked alone with --since and --until (no whole-boot --lines=6000), and an entry read more than once is one start.
+		// Cold read takes cursor with --lines=0, reads the hour with --since and pre-hour context for every app; warm reads use --after-cursor without --boot.
 		assert.deepStrictEqual((yield* read).restarts, [110 * minute])
 		const cold = yield* Ref.get(fixture.asked)
 		assert.isTrue(Array.some(cold, String.includes('--lines=0')))
 		assert.isTrue(Array.some(cold, String.includes('--since=@')))
-		assert.isFalse(Array.some(cold, String.includes('--lines=6000')))
+		assert.isTrue(Array.some(cold, line => String.includes(line, '--until=@') && String.includes(line, OPM)))
 		assert.deepStrictEqual(yield* read, {commands: 2, restarts: [110 * minute]})
 		const warm = yield* Ref.get(fixture.asked)
 		assert.isTrue(
-			Array.every(warm, line => String.includes(line, '--after-cursor=') && !String.includes(line, '--boot'))
+			Array.every(
+				warm,
+				line =>
+					String.includes(line, '--after-cursor=') &&
+					String.includes(line, '--lines=+6000') &&
+					!String.includes(line, '--boot')
+			)
 		)
 		assert.deepStrictEqual(yield* read, {commands: 2, restarts: [110 * minute]})
 		yield* Ref.set(fixture.journal, {failed: true, starts: [...starts, startEntry(115)]})
 		assert.isTrue(yield* Effect.isFailure(read))
-		yield* Ref.set(fixture.journal, {failed: false, starts: [...starts, startEntry(115)]})
+		yield* Ref.set(fixture.journal, {
+			failed: false,
+			starts: [...starts, startEntry(115), startEntry(118, OPM, 'quiet-run', '9d1aaa27d60140bd96365438aad20286')]
+		})
 		assert.deepStrictEqual((yield* read).restarts, [110 * minute, 115 * minute])
+		// An app that was quiet at Deploy's first read still knows when its earlier run began when it stops later.
+		const opmStop = pipe(
+			yield* Effect.flatMap(DateTime.now, fixture.inventory.starts),
+			Array.findFirst(app => app.app === 'opm'),
+			Option.flatMap(app => Array.head(app.stops)),
+			Option.flatMap(Struct.get('ran'))
+		)
+		assert.deepStrictEqual(opmStop, Option.some(Duration.minutes(108)))
 		// The oldest in the hour leaves it, and stays the run before the next.
 		yield* TestClock.adjust('52 minutes')
 		assert.deepStrictEqual((yield* read).restarts, [115 * minute])

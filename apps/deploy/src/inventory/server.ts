@@ -83,29 +83,22 @@ export class Inventory extends Context.Service<Inventory>()('@deslop/deploy/inve
 				const cursor = cursorOf(
 					yield* command('journalctl', ['--quiet', '--no-pager', '--user', '--lines=0', '--show-cursor'])
 				)
-				const whole = yield* readJournal('--boot', `--since=${since}`, `--lines=+${MAX_LINES}`, ...APP_UNITS)
+				const whole = yield* readJournal('--boot', `--since=${since}`, `--lines=${MAX_LINES}`, ...APP_UNITS)
 				// When one crashing app fills the cap, read each app alone so it leaves room for the others.
 				const hour =
 					String.split(whole, '\n').length < MAX_LINES
 						? lifecycleOf(whole)
 						: Array.flatMap(
 								yield* Effect.all(
-									Array.map(APP_UNITS, unit =>
-										readJournal('--boot', `--since=${since}`, `--lines=+${MAX_LINES}`, unit)
-									),
+									Array.map(APP_UNITS, unit => readJournal('--boot', `--since=${since}`, `--lines=${MAX_LINES}`, unit)),
 									{concurrency: 4}
 								),
 								lifecycleOf
 							)
-				// Only units with events in the hour need the few entries before it that tell a restart from a first start and when a stopped run began.
+				// Every app needs the few entries before the hour that tell a restart from a first start and when a run that stops later began.
 				const before = Array.flatMap(
 					yield* Effect.all(
-						pipe(
-							hour,
-							Array.map(entry => `USER_UNIT=${entry.USER_UNIT}`),
-							Array.dedupe,
-							Array.map(unit => readJournal('--boot', `--until=${since}`, '--lines=12', unit))
-						),
+						Array.map(APP_UNITS, unit => readJournal('--boot', `--until=${since}`, '--lines=12', unit)),
 						{concurrency: 4}
 					),
 					lifecycleOf

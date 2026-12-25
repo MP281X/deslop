@@ -20,6 +20,8 @@ import {TestClock} from 'effect/testing'
 
 import {everySoOften, keepHandshake, layerRounds, round, starting} from './rounds.ts'
 
+import {detached} from '#shared/spans.ts'
+
 // The sampled spans an exporter under the rounds would send, in the order they ended.
 function exported(app: Parameters<typeof layerRounds>[0]) {
 	const names = MutableList.make<string>()
@@ -213,6 +215,32 @@ it.effect(
 				const beforeWarn = spans.names().length
 				yield* starting(Effect.withSpan(Effect.logWarning('slow disk'), 'Spec.sqlite'))
 				assert.deepStrictEqual(Array.drop(spans.names(), beforeWarn), ['Spec.sqlite', 'Server.start'])
+
+				// Detached background work begun during a clean start is its own trace, and a plain forked span that outlives a clean start still shows if it fails, warns or is slow.
+				const beforeBg = spans.names().length
+				const release = yield* Deferred.make<void>()
+				const scope = yield* Scope.Scope
+				yield* starting(
+					Effect.gen(function* () {
+						yield* detached('Notes.organize', Effect.andThen(Deferred.await(release), Effect.fail('bad'))).pipe(
+							Effect.exit,
+							Effect.forkIn(scope, {startImmediately: true})
+						)
+						yield* Deferred.await(release).pipe(
+							Effect.andThen(Effect.fail('late')),
+							Effect.withSpan('Spec.lateFail'),
+							Effect.exit,
+							Effect.forkIn(scope, {startImmediately: true})
+						)
+						yield* Deferred.await(release).pipe(
+							Effect.withSpan('Spec.lateQuiet'),
+							Effect.forkIn(scope, {startImmediately: true})
+						)
+					})
+				)
+				yield* Deferred.succeed(release, undefined)
+				yield* Effect.yieldNow
+				assert.deepStrictEqual(Array.drop(spans.names(), beforeBg), ['Notes.organize', 'Spec.lateFail'])
 			})
 		)
 	}

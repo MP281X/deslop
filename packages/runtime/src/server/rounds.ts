@@ -28,8 +28,11 @@ const SLOW = Duration.seconds(1)
 // The requests programs send each other by themselves: which release answers, who a caller is, when sessions end, and an agent connecting.
 export const HANDSHAKES = [`GET ${RUNTIME_PATH}`, `POST ${IDENTIFY_PATH}`, `GET ${CHANGES_PATH}`, `POST ${MCP_PATH}`]
 
-// Marks the span a round starts with.
+// Marks the span a round starts with, and whether it is the server's startup round.
 const Leads = Context.Reference('@deslop/runtime/server/rounds/Leads', {defaultValue: Function.constFalse})
+const StartingLead = Context.Reference('@deslop/runtime/server/rounds/StartingLead', {
+	defaultValue: Function.constFalse
+})
 
 // A trace this long is kept without waiting for its end, so neither memory nor the exporter's queue holds more. A stream, open for days, is judged this many steps at a time instead.
 const HELD = 1000
@@ -43,6 +46,8 @@ type Held = {
 	// Open until it ends, and `worth` whether something in it already says to keep it.
 	readonly kept: MutableRef.MutableRef<Option.Option<boolean>>
 	lead: Option.Option<Tracer.Span>
+	// Whether this trace is `Server.start`, whose late-finishing children must still be judged on their own.
+	readonly startup: boolean
 	// Whether an earlier part of a stream was kept, so the stream itself is too.
 	told: boolean
 	worth: boolean
@@ -79,6 +84,7 @@ export function layerRounds(app: {readonly everything: boolean}) {
 			const started = Option.filter(MutableRef.get(active), trace => !trace.ended)
 			const startingChild =
 				Option.isNone(options.parent) &&
+				!options.root &&
 				options.kind !== 'server' &&
 				!Context.get(options.annotations, Leads) &&
 				options.sampled &&
@@ -110,6 +116,7 @@ export function layerRounds(app: {readonly everything: boolean}) {
 						held: MutableList.make(),
 						kept: MutableRef.make(Option.none()),
 						lead: Option.none(),
+						startup: Context.get(options.annotations, StartingLead),
 						told: false,
 						worth: false
 					})
@@ -126,13 +133,20 @@ export function layerRounds(app: {readonly everything: boolean}) {
 			sampling.sampled = options.kind === 'server' || Option.contains(MutableRef.get(trace.kept), true)
 			const end = span.end.bind(span)
 			const event = span.event.bind(span)
+			const ownWorth = MutableRef.make(false)
 			// A step that failed and was passed over leaves only its warning.
 			span.event = (name, startTime, attributes) => {
-				if (Array.contains(['WARN', 'ERROR', 'FATAL'], attributes?.['effect.logLevel'])) trace.worth = true
+				if (Array.contains(['WARN', 'ERROR', 'FATAL'], attributes?.['effect.logLevel'])) {
+					trace.worth = true
+					MutableRef.set(ownWorth, true)
+				}
 				event(name, startTime, attributes)
 			}
 			span.end = (endTime, exit) => {
-				if (Exit.isFailure(exit) && outcomeOf(exit) !== 'interrupted') trace.worth = true
+				if (Exit.isFailure(exit) && outcomeOf(exit) !== 'interrupted') {
+					trace.worth = true
+					MutableRef.set(ownWorth, true)
+				}
 				// A refused request ends without failing, and says only so. A stream says it whenever its client leaves.
 				const status = span.attributes.get('http.response.status_code')
 				if (
@@ -142,9 +156,9 @@ export function layerRounds(app: {readonly everything: boolean}) {
 				) {
 					trace.worth = true
 				}
+				const slow = !isStream(trace) && Duration.isGreaterThan(Duration.nanos(endTime - options.startTime), SLOW)
 				if (leads) {
 					trace.ended = true
-					const slow = !isStream(trace) && Duration.isGreaterThan(Duration.nanos(endTime - options.startTime), SLOW)
 					const changed = span.attributes.get('changed') === true
 					if (Option.isNone(MutableRef.get(trace.kept))) {
 						decide(trace, {kept: trace.worth || trace.told || slow || changed})
@@ -154,7 +168,7 @@ export function layerRounds(app: {readonly everything: boolean}) {
 					sampling.sampled = true
 					end(endTime, exit)
 				}
-				// What begins under it later, or outlives it, goes the way it went.
+				// What begins under it later, or outlives it, goes the way it went — except a startup child that outlives a clean start and fails, warns or is slow on its own.
 				sampling.sampled = false
 				Option.match(MutableRef.get(trace.kept), {
 					onNone: () => {
@@ -168,7 +182,7 @@ export function layerRounds(app: {readonly everything: boolean}) {
 						trace.worth = false
 					},
 					onSome: kept => {
-						if (kept) release()
+						if (kept || (!leads && trace.startup && (MutableRef.get(ownWorth) || slow))) release()
 					}
 				})
 			}
@@ -187,7 +201,7 @@ export const starting = Effect.fnUntraced(function* <A, E, R>(work: Effect.Effec
 	return yield* Effect.acquireUseRelease(
 		Effect.map(Clock.currentTimeNanos, startTime => {
 			const span = tracer.span({
-				annotations: Context.make(Leads, true),
+				annotations: Context.add(Context.make(Leads, true), StartingLead, true),
 				kind: 'internal',
 				links: [],
 				name: 'Server.start',
