@@ -186,7 +186,7 @@ struct WallView: ExpoSwiftUI.View {
       let whole = !tile.held.isEmpty || !tile.measures.isEmpty || tile.url != nil
       OpenedTile(root: tile, opened: opened, props: props, asking: $asking, close: nil, outgrown: { needed = $0 })
         .reopens()
-        .ignoresSafeArea(.container, edges: whole ? [] : .horizontal)
+        .ignoresSafeArea(.container, edges: whole || pose?.low == true ? [] : .horizontal)
         // Half a screen, or what the tile needs, so its buttons always show.
         .presentationDetents([whole ? .large : needed.map { .height($0) } ?? .medium])
         .onDisappear { needed = nil }

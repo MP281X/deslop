@@ -258,6 +258,8 @@ public struct PagePose {
   public let open: Bool
   // Open and wider than tall.
   public let wide: Bool
+  // Folded on its side, where a sheet reaches up to the camera.
+  let low: Bool
   // The window's shape, and the side its strip is on.
   let window: String
   // How wide the page is beside its strip.
@@ -278,6 +280,7 @@ public struct PagePose {
     self.size = size
     self.insets = insets
     wide = open && bounds.size.width > bounds.size.height
+    low = !open && size.width > size.height
     leading = insets.leading > insets.trailing
     across = max(insets.leading, insets.trailing) < 40 || (open && !wide)
     window = "\(Int(size.width.rounded()))x\(Int(size.height.rounded())) \(leading)"
