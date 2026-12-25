@@ -1,5 +1,4 @@
-import type {DateTime} from 'effect'
-import {Array, Function, Option, Schema, Struct, pipe} from 'effect'
+import {Array, DateTime, Function, Option, Schema, Struct, pipe} from 'effect'
 
 import {dayOf, isSameDay, noneOf} from '@deslop/components/format'
 import {widgetOf} from '@deslop/runtime/server/widget'
@@ -49,7 +48,9 @@ export function tripsWidget(rides: RideList, now: DateTime.Utc): typeof TripsWid
 			onSome: leg => {
 				const from = stopOf(leg.ride.from, leg.departs, leg.departsWas)
 				const to = stopOf(leg.ride.to, leg.arrives, leg.arrivesWas)
-				const day = Option.liftPredicate(dayOf(leg.departsAt, now), () => !isSameDay(leg.departsAt, now))
+				// The day at the station it leaves from, as its time is.
+				const departs = DateTime.makeZonedUnsafe(leg.departsAt, {timeZone: leg.ride.from.timeZone})
+				const day = Option.liftPredicate(dayOf(departs, now), () => !isSameDay(departs, now))
 				return {
 					link: `/day/${leg.id}`,
 					scene: {ride: Option.some({day, failed: Option.isSome(leg.failed), from, to})},

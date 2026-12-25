@@ -38,3 +38,13 @@ it('marks a ride that won’t run, and names its day', () => {
 	).scene.ride
 	assert.isTrue(Option.exists(ride, shown => shown.failed && Option.isSome(shown.day)))
 })
+
+it('takes the day from the station it leaves, not from the server', () => {
+	const tokyo = {
+		arrives: DateTime.makeUnsafe('2026-11-23T03:00:00Z'),
+		departs: DateTime.makeUnsafe('2026-11-22T22:00:00Z'),
+		from: Schema.decodeSync(Place)({city: 'Tokyo', code: 'HND', name: 'Haneda', timeZone: 'Asia/Tokyo'})
+	}
+	const widget = tripsWidget([Ride.make({...BOOKED, ...tokyo})], DateTime.makeUnsafe('2026-11-22T10:00:00Z'))
+	assert.strictEqual(widget.spoken, 'Tokyo 07:00 to London Stansted 03:00, 23 Nov')
+})

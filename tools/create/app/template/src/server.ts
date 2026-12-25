@@ -1,5 +1,6 @@
 import {Effect, Layer} from 'effect'
 
+import {nounOf} from '@deslop/components/format'
 import {runApp} from '@deslop/runtime/server/cli'
 import {layerRpc} from '@deslop/runtime/server/http'
 import {layerMcp} from '@deslop/runtime/server/mcp'
@@ -29,7 +30,12 @@ runApp({
 			layerWidget(
 				FigureWidget,
 				Effect.map(Items, items =>
-					Effect.map(items.wall, wall => figureWidget(wall.tiles, {figure: `${wall.tiles.length}`, words: 'items'}))
+					Effect.map(items.wall, wall =>
+						figureWidget(wall.tiles, {
+							figure: `${wall.tiles.length}`,
+							words: nounOf(wall.tiles.length, 'item', 'items')
+						})
+					)
 				)
 			),
 			// end part

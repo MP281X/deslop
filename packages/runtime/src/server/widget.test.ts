@@ -9,10 +9,10 @@ import {dayBeats, figureWidget} from './widget.ts'
 
 const CALM = {figure: '2', words: 'up'}
 
-function tile(id: string, health: Health, much = 1) {
+function tile(id: string, health: Health, much = 1, figure = '3') {
 	return Tile.make({
 		facts: [],
-		figure: '3',
+		figure,
 		health,
 		hours: Array.makeBy(HOURS, () => Hour.make({health, much})),
 		id: TileId.make(id),
@@ -30,7 +30,14 @@ it('counts an ordinary day, and names what is odd or broken, the broken one firs
 	const fine = tile('Trips', 'fine')
 	const odd = tile('Stash', 'odd')
 	assert.deepStrictEqual(shown([fine]), ['/', '2', 'up', 'fine', '2 up'])
-	assert.deepStrictEqual(shown([fine, odd]), ['/?tile=Stash', '3', 'Stash', 'odd', 'Stash, 3 runs'])
+	assert.deepStrictEqual(shown([fine, odd]), ['/?tile=Stash', 'Stash', '3 runs', 'odd', 'Stash, 3 runs'])
+	assert.deepStrictEqual(shown([tile('Stash', 'odd', 1, '7.6×')]), [
+		'/?tile=Stash',
+		'7.6×',
+		'Stash',
+		'odd',
+		'Stash, 7.6× runs'
+	])
 	assert.deepStrictEqual(shown([fine, odd, tile('El Purcît', 'broken')]), [
 		'/?tile=El%20Purc%C3%AEt',
 		'El Purcît',

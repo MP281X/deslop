@@ -1,4 +1,4 @@
-import {Array, Effect, Function, HashSet, Number, Option, Schema, Struct, pipe} from 'effect'
+import {Array, Effect, Function, HashSet, Number, Option, Schema, String, Struct, pipe} from 'effect'
 
 import {HttpServerResponse} from 'effect/http'
 
@@ -74,13 +74,13 @@ export function figureWidget(
 			onNone: () => ({link: '/', scene: {...calm, beats, health}, spoken: `${calm.figure} ${calm.words}`}),
 			onSome: tile => ({
 				link: Tile.address(tile.id),
-				// What is broken goes by its name, as its number alone says little.
+				// How far from its usual says enough large. Any other number needs its words.
 				scene: {
 					beats,
 					health,
-					...(health === 'broken'
-						? {figure: tile.name, words: `${tile.figure} ${tile.words}`}
-						: {figure: tile.figure, words: tile.name})
+					...(String.endsWith(tile.figure, '×')
+						? {figure: tile.figure, words: tile.name}
+						: {figure: tile.name, words: `${tile.figure} ${tile.words}`})
 				},
 				spoken: Tile.spoken(tile)
 			})
