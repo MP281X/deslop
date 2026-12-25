@@ -384,7 +384,7 @@ export type WallScreenOptions = {
 export type Stand = {readonly health: Health; readonly opened: boolean; readonly wide: boolean}
 
 function columnsOf(count: number, options: Stand) {
-	if (count === 1) return {columns: 1, lead: ONE}
+	if (count <= 1) return {columns: 1, lead: ONE}
 	if (options.opened) {
 		return {columns: 5, lead: {across: 3, down: Number.max(1, Math.ceil(Number.decrement(count) / 2))}}
 	}

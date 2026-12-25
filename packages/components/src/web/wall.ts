@@ -409,6 +409,7 @@ function openedTile<M>(
 	const section = Opened(h, {
 		chosen: options.chosen,
 		href: addressOf(Option.some(tile.id), options.screen.range),
+		id: tile.id,
 		label: tile.name
 	}).style(ink(tileColor(tile, options.app)))
 	// What is pasted here, by its button or by ⌘V, goes to the action that takes it.

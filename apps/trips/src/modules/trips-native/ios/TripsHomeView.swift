@@ -237,9 +237,6 @@ private struct LinesPage: View {
   @Environment(\.dynamicTypeSize) private var type
   @ScaledMetric private var row = SharedTray.row
 
-  // Nothing is in sight before the first drawing.
-  private var inSight: Bool { seen.isEmpty || seen.contains { $0 == page.opened?.id } }
-
   var body: some View {
     GeometryReader { bounds in
       let beside = pose.wide && page.opened?.open.map { $0.reading || !$0.codes.isEmpty } == true
@@ -302,12 +299,9 @@ private struct LinesPage: View {
         if let ride = open.map(seen.contains) == true ? open : top ?? open { place.scrollTo(id: ride, anchor: .top) }
       }
       .overlay(alignment: .bottomTrailing) {
-        ZStack {
-          if !beside, inSight, let open = page.opened?.open, !open.bare {
-            BoardButton(open: open, zoom: zoom, board: actions.board).offset(thumb(bounds)).padding(.bottom, 12).transition(.opacity)
-          }
+        if !beside, let open = page.opened?.open, !open.bare {
+          BoardButton(open: open, zoom: zoom, board: actions.board).offset(thumb(bounds)).padding(.bottom, 12)
         }
-        .animation(Motion.swap, value: inSight)
       }
       // Days that change sides do it at once: while they grow, the way to one of them leads nowhere.
       .transaction(value: apart) { $0 = .still }
@@ -372,7 +366,7 @@ private struct LinesPage: View {
   }
 }
 
-// What the open ride is boarded with, under the thumb while the ride is in sight.
+// What the open ride is boarded with, under the thumb wherever the page stands.
 private struct BoardButton: View {
   static let size: CGFloat = 64
 

@@ -42,10 +42,10 @@ it('gives a tile alone the whole wall', () => {
 	}
 })
 
-it('stands fine tiles evenly across a wide wall', () => {
-	for (const count of [2, 3, 4]) {
+it('stands fine tiles evenly across a wide wall, also one that holds none yet', () => {
+	for (const count of [0, 1, 2, 3, 4]) {
 		assert.deepStrictEqual(planOf(count, {health: 'fine', opened: false, wide: true}), {
-			columns: count,
+			columns: Number.max(count, 1),
 			last: 1,
 			lead: {across: 1, down: 1}
 		})
