@@ -1,29 +1,19 @@
-// The four riders in paint.
-import {Array, Option, pipe} from 'effect'
+// The four riders.
+import {Array, Option, Predicate, pipe} from 'effect'
 
 import {Bones, Clay, clayProgram} from './clay.ts'
+import type {Drawn, Thing} from './look.ts'
+import type {Skin} from './skin.ts'
 import type {Program, Stage} from './stage.ts'
 
+import {GROWN} from '#game/figure.ts'
 import type {Figure} from '#game/figure.ts'
-import {colours} from '#rig/colours.ts'
+import {CLOTHES, STONE} from '#rig/colours.ts'
 import {RIDER_BONES, RIDER_POSES, riderFrames} from '#rig/poses.ts'
-import {at, back, times} from '#rig/space.ts'
+import {at, back, mix, times} from '#rig/space.ts'
 import type {Frame} from '#rig/space.ts'
 
 const BONES = 20
-// By a rider's place: skin, hair, coat, trim, belt, legs, boots, wrap, glove, board, edge, scarf, white, ink, iris, lips.
-export const CLOTHES = Array.map(
-	[
-		// oxlint-disable-next-line @deslop/lint/no-blue -- cloth and hair in a painting, not a colour of the interface
-		'#f3a886 #262842 #f3e8d2 #efd9b0 #a2532b #3a3b62 #a3482b #efdfc0 #a3482b #d9a03a #7d3a26 #ee3a2a #fffaf0 #17141f #c9701f #a8443a',
-		'#c98660 #f3e2b4 #f4b62e #fff0c8 #5b3a2a #544a43 #5a4236 #f1e4c6 #5a4236 #c3ccd0 #5b6a78 #f08a1d #fffaf0 #17141f #3f8f5a #94402f',
-		// oxlint-disable-next-line @deslop/lint/no-blue -- cloth and hair in a painting, not a colour of the interface
-		'#8f5a3c #8a3423 #35a897 #e9d08c #d8b45e #ece0c6 #33525a #e9d08c #33525a #a5683c #4a2f22 #1fb7a6 #fffaf0 #17141f #b98a2b #6e2c26',
-		'#f0b89a #d8543c #5f7d3a #f1e0b8 #7a4a28 #4a3a34 #8c5a34 #f1e0b8 #8c5a34 #efe3c8 #8a5a3a #f3efe2 #fffaf0 #17141f #5a7a35 #a8443a'
-	],
-	colours
-)
-
 // A bone squeezed along its own y axis, the point `y` up it staying where `keep` has it.
 function squeezed(bone: Frame, keep: Frame, y: number, by: number) {
 	const [mx, my, mz] = at(keep, 0, y, 0)
@@ -79,46 +69,68 @@ class Body {
 	}
 }
 
-// A rider's place: its bones, its clothes and what is modelled for it.
-type Dressed = {readonly body: Body; readonly clay: readonly Clay[]; readonly clothes: Float32Array}
+// Between stone and clothes: 0 for the computer, 1 for a person.
+class Suit {
+	private readonly clothes: Float32Array
+	private readonly stone: Float32Array
+	private readonly worn = new Float32Array(48)
+	private share = -1
 
-export class Riders {
-	private readonly program: Program
+	constructor(clothes: Float32Array, stone: Float32Array) {
+		this.clothes = clothes
+		this.stone = stone
+	}
+
+	wear(share: number) {
+		if (this.share === share) return this.worn
+		this.share = share
+		this.worn.set(this.clothes.map((colour, n) => mix(this.stone[n] ?? 0, colour, share)))
+		return this.worn
+	}
+}
+
+// A rider's place: its bones, its clothes and what is modelled for it.
+type Dressed = {readonly body: Body; readonly clay: readonly Clay[]; readonly suit: Suit}
+
+export class Riders implements Thing {
 	private readonly dressed: readonly Dressed[]
 	private readonly whole = new Bones(1)
 
 	constructor(stage: Stage) {
-		this.program = clayProgram(stage, BONES, '1.0', '2.4')
 		this.dressed = Array.map(CLOTHES, (clothes, place) => ({
 			body: new Body(),
 			clay: pipe(
 				['rider', `hair${place}`],
 				Array.map(name => stage.mesh('rider', name)),
 				Array.getSomes,
-				Array.map(mesh => new Clay(stage, this.program, mesh, 0.026))
+				Array.map(mesh => new Clay(stage, mesh))
 			),
-			clothes
+			suit: new Suit(clothes, STONE[place] ?? clothes)
 		}))
 	}
 
-	private drawOne(figure: Figure, dressed: Dressed, origin: number) {
+	private drawOne(program: Program, figure: Figure, origin: number, line: number) {
 		const [xx, xy, xz, yx, yy, yz, zx, zy, zz, x, y, z] = figure.matrix
+		const dressed = this.dressed[figure.place]
+		if (Predicate.isUndefined(dressed)) return
 		this.whole.set(0, [xx, xy, xz, yx, yy, yz, zx, zy, zz, x, y, z + origin])
-		this.program.fours('B', dressed.body.rows(figure))
-		this.program.fours('M', this.whole.rows)
-		this.program.threes('pal', dressed.clothes)
-		for (const clay of dressed.clay) clay.draw()
+		program.one('who', figure.place)
+		program.fours('B', dressed.body.rows(figure))
+		program.fours('M', this.whole.rows)
+		program.threes('pal', dressed.suit.wear(figure.person))
+		for (const clay of dressed.clay) clay.draw(program, line)
 	}
 
-	draw(figures: readonly Figure[], origin: number) {
-		this.program.use()
-		this.program.one('glow', 0)
-		pipe(
-			figures,
-			Array.zip(this.dressed),
-			Array.forEach(pair => {
-				this.drawOne(pair[0], pair[1], origin)
-			})
-		)
+	dress(skin: Skin) {
+		const program = clayProgram(skin, 'RIDER', BONES)
+		return {
+			draw: (world, camera) => {
+				program.use()
+				program.one('glow', 0)
+				program.one('size', GROWN)
+				for (const figure of world.figures) this.drawOne(program, figure, camera.origin, skin.look.lines.rider)
+			},
+			isClear: false
+		} satisfies Drawn
 	}
 }

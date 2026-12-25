@@ -1,5 +1,5 @@
 // The computer's thumbs: its riders keep near one person, wave, and run to where that one comes down.
-import {Array} from 'effect'
+import {Array, HashSet, Option, Order, pipe} from 'effect'
 import type {Array as Arrays} from 'effect'
 
 import type {Figure} from './figure.ts'
@@ -26,6 +26,8 @@ export class Friends {
 			this.look(people, riders)
 		}
 		for (const friend of riders) {
+			// Whoever left while they stood on somebody gets off.
+			friend.rider.stand(Option.none())
 			friend.follow(people[0], this.game.time, dt)
 			const giant = this.game.giants.next(friend.rider.s + 6)
 			if (!this.game.giants.isBroken(giant)) giant.duck(friend.rider, dt)
@@ -34,13 +36,29 @@ export class Friends {
 	}
 
 	private look(people: Arrays.NonEmptyReadonlyArray<Figure>, riders: readonly Figure[]) {
-		for (const person of people) this.rescue(person, riders)
 		for (const friend of riders) {
 			friend.drive.steer({
 				aim: clamp((friend.lane + people[0].home - friend.rider.x) / 9, -0.7, 0.7),
 				hold: this.game.pilot.holds(friend.rider, this.game.giants.next(friend.rider.s + 6))
 			})
 		}
+		// Whoever needs riders has their own share of them, who was flicked off last before everybody else.
+		const helped = pipe(
+			people,
+			Array.flatMap(person =>
+				Option.toArray(Option.map(this.game.helps(person), computer => ({help: computer.help, person})))
+			),
+			Array.sortWith(one => one.person.rider.hurt, Order.Number),
+			Array.take(riders.length)
+		)
+		Array.forEach(helped, (one, share) => {
+			one.help(
+				one.person,
+				Array.filter(riders, (_, n) => n % helped.length === share)
+			)
+		})
+		const places = HashSet.fromIterable(Array.map(helped, one => one.person.place))
+		for (const person of people) if (!HashSet.has(places, person.place)) this.rescue(person, riders)
 	}
 
 	// The friend nearest to where you come down runs there, if there is a chance at all. Only a bad landing needs help.
@@ -58,8 +76,9 @@ export class Friends {
 				pace > 18 &&
 				pace < 92 &&
 				Math.abs(pace - friend.rider.along) < 34 &&
-				!Array.some(riders, other => other !== friend && other.under.until > this.game.time)
+				!Array.some(riders, other => (other !== friend || other.under.isSure) && other.under.until > this.game.time)
 			) {
+				friend.under.isSure = false
 				friend.under.s = s
 				friend.under.x = x
 				friend.under.until = this.game.time + seconds

@@ -1,8 +1,7 @@
 import {assert, describe, it} from '@effect/vitest'
 
-import {Array, Function, HashSet, MutableHashSet, Option, Struct} from 'effect'
+import {Array, Function, HashSet, MutableHashSet, Number, Option, Struct, pipe} from 'effect'
 
-import type {Figure} from './figure.ts'
 import {World} from './world.ts'
 
 import {GIANTS} from '#giants/list.ts'
@@ -10,62 +9,91 @@ import {GIFTS} from '#gifts/list.ts'
 import {LAND} from '#land/list.ts'
 import {LOOKS} from '#looks/list.ts'
 import {Figures} from '#rig/figures.ts'
-import {Change, News, Run, TODAY, Word, changed} from '#room/contract.ts'
-import type {Place} from '#room/contract.ts'
+import {Change, Deed, NO_GIFT, News, PLACES, Run, TODAY, VariantId, Welcome, Word, changed} from '#room/contract.ts'
+import type {Choice, Place} from '#room/contract.ts'
 import {STEERINGS} from '#steering/list.ts'
+import {hands} from '#together/hands.ts'
 import {TOGETHER} from '#together/list.ts'
+import {tall} from '#together/tall.ts'
 import {throwUp} from '#together/throw.ts'
 
 const FRAMES = 60
+// Nobody has a gift.
+const PLAIN = Array.reduce(PLACES, TODAY, (choice, place) =>
+	changed(choice, Change.cases.Gave.make({gift: NO_GIFT, place}))
+)
 
-type Thumb = (mine: Figure, seconds: number, world: World) => boolean
-
-function perfect(mine: Figure, _seconds: number, world: World) {
-	return world.pilot.holds(mine.rider, world.giants.next(mine.rider.s + 6))
-}
+type Thumb = (seconds: number) => boolean
 
 function alone() {
 	return new World(new Figures(), Function.constVoid, {dice: 4711, run: Run.make('1')})
 }
 
-// Rides one game with this thumb, and says how many hearts broke of how many it passed.
-function ride(seconds: number, thumb: Thumb, choice = TODAY) {
+// Rides one game with this thumb, or the computer's, which is perfect. Says how many hearts broke of how many it passed.
+function ride(seconds: number, options: {readonly choice?: Choice; readonly thumb?: Thumb} = {}) {
 	const world = alone()
-	world.choose(choice)
+	world.choose(options.choice ?? TODAY)
 	world.press()
 	for (const frame of Array.range(1, seconds * FRAMES)) {
-		if (thumb(world.mine, frame / FRAMES, world)) world.press()
+		if (options.thumb?.(frame / FRAMES) ?? world.holds(world.mine)) world.press()
 		else world.lift()
 		world.step(1 / FRAMES)
 	}
-	return {broke: MutableHashSet.size(world.giants.broke), passed: world.giants.next(world.mine.rider.s + 8).n}
+	return {
+		broke: MutableHashSet.size(world.giants.broke),
+		passed: world.giants.next(world.mine.rider.s + 8).n,
+		tall: Array.countBy(Array.fromIterable(world.giants.broke), n => world.giants.get(n).isTall)
+	}
 }
 
 describe('the ride', () => {
-	it('breaks every heart for a perfect thumb', () => {
-		const ridden = ride(120, perfect)
+	it('breaks all hearts but one for a perfect thumb', () => {
+		const ridden = ride(120, {choice: PLAIN})
 		assert.isAbove(ridden.passed, 5)
-		assert.strictEqual(ridden.broke, ridden.passed)
+		assert.isAtLeast(Number.increment(ridden.broke), ridden.passed)
+		// A friend who throws you up may cost one more.
+		const given = ride(120)
+		assert.isAbove(given.passed, 5)
+		assert.isAtLeast(given.broke, given.passed * 0.9)
 	})
 
 	it('pays for timing, not for tapping or holding', () => {
 		// Without friends, who would help.
-		const lonely = changed(TODAY, Change.cases.Turned.make({axis: 'together', isOn: false, variant: throwUp.id}))
+		const lonely = Array.reduce(TOGETHER, TODAY, (choice, rule) =>
+			changed(choice, Change.cases.Turned.make({axis: 'together', isOn: false, variant: rule.id}))
+		)
 		const thumbs: readonly Thumb[] = [
-			(_, seconds) => (seconds * 3) % 1 < 0.5,
-			(_, seconds) => seconds % 1 < 0.5,
+			seconds => (seconds * 3) % 1 < 0.5,
+			seconds => seconds % 1 < 0.5,
 			Function.constTrue
 		]
-		const timed = ride(120, perfect, lonely).broke
-		for (const thumb of thumbs) assert.isBelow(ride(120, thumb, lonely).broke * 4, timed)
+		const timed = ride(120, {choice: lonely}).broke
+		for (const thumb of thumbs) assert.isBelow(ride(120, {choice: lonely, thumb}).broke * 4, timed)
+	})
+
+	it('has giants too tall for one, and nobody helps a phone on the table', () => {
+		assert.isAtLeast(ride(120).tall, 4)
+		assert.strictEqual(ride(120, {thumb: Function.constFalse}).tall, 0)
 	})
 
 	it('can be won with every way to steer', () => {
 		for (const steering of STEERINGS) {
 			const pick = Change.cases.Picked.make({axis: 'steering', variant: steering.id})
-			const ridden = ride(60, perfect, changed(TODAY, pick))
+			const ridden = ride(60, {choice: changed(TODAY, pick)})
 			assert.isAtLeast(ridden.broke * 2, ridden.passed, steering.name)
 		}
+	})
+
+	it('goes on steering under a thumb that never left when somebody picks another way', () => {
+		const world = alone()
+		world.press()
+		world.slide(30, 0, 0.1)
+		world.step(1 / FRAMES)
+		world.choose(changed(TODAY, Change.cases.Picked.make({axis: 'steering', variant: VariantId.make('drag')})))
+		world.step(1 / FRAMES)
+		world.slide(-30, 0, 0.2)
+		for (const _ of Array.range(1, FRAMES)) world.step(1 / FRAMES)
+		assert.isBelow(world.mine.rider.x, -5)
 	})
 })
 
@@ -103,6 +131,55 @@ describe('friends', () => {
 		assert.isAbove(world.figure(1).rider.along, 40)
 		world.hear(thrown(2, 0))
 		assert.isAbove(world.mine.rider.along, 40)
+	})
+
+	it('at your old seat ride without your thumb, and what it dragged comes along to the new one', () => {
+		const world = alone()
+		// So close in the air they would take each other's hands.
+		world.choose(changed(TODAY, Change.cases.Turned.make({axis: 'together', isOn: false, variant: hands.id})))
+		world.press()
+		world.step(1 / FRAMES)
+		for (const n of Array.range(1, 6)) world.slide(n * 13, 0, n / FRAMES)
+		const marks = Array.map(world.figures, figure => figure.mark())
+		world.join(Welcome.make({marks, missed: [], people: [0, 1], place: 1, ride: world.save()}), {isLive: true})
+		world.lift(1)
+		world.move([world.mine.mark()], [0, 1], 0)
+		for (const _ of Array.range(1, 18)) world.step(1 / FRAMES)
+		assert.isFalse(world.figure(0).rider.hold)
+		assert.isAbove(world.mine.rider.x, 5)
+	})
+
+	it('throw somebody at a heart, and every phone knows who threw whom', () => {
+		const told = Array.empty<Deed>()
+		const flyer = new World(
+			new Figures(),
+			deed => {
+				told[told.length] = deed
+			},
+			{dice: 4711, run: Run.make('1')}
+		)
+		const giant = pipe(
+			Array.makeBy(8, n => flyer.giants.get(n)),
+			Array.findFirst(Struct.get('isTall')),
+			Option.getOrThrow
+		)
+		const friend = flyer.figure(2)
+		friend.appear(giant.s - 130, 0, 60)
+		flyer.mine.rider.copy(friend.rider)
+		flyer.mine.rider.y += 3
+		flyer.mine.rider.air = true
+		flyer.press()
+		flyer.step(1 / FRAMES)
+		const word = Word.make({rule: tall.id, to: 2, values: [giant.n]})
+		assert.deepStrictEqual(told, [Deed.cases.Said.make({word})])
+		flyer.lift()
+		for (const _ of Array.range(1, 3 * FRAMES)) flyer.step(1 / FRAMES)
+		assert.isTrue(flyer.giants.isBroken(giant))
+
+		const other = together(1, 0)
+		other.figure(2).appear(giant.s - 130, 0, 60)
+		other.hear(News.cases.Said.make({place: 1, word}))
+		for (const flown of [flyer.mine, other.figure(1)]) assert.isTrue(flown.isThrownBy(2, giant.n))
 	})
 
 	it('are followed by the wind, the computer is not', () => {

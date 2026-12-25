@@ -57,5 +57,10 @@ export const migrations = {
 			UPDATE rides SET "from" = json_remove("from", '$.code'), "to" = json_remove("to", '$.code')
 			WHERE mode = 'train'
 		`
+	}),
+	// A share sent again is answered with the rides it is for; one from before names none.
+	'0025_receipt_rides': Effect.gen(function* () {
+		const sql = yield* SqlClient.SqlClient
+		yield* sql`ALTER TABLE import_receipts ADD COLUMN rideIds TEXT NOT NULL DEFAULT '[]'`
 	})
 }

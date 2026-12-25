@@ -74,11 +74,15 @@ struct TripsHomeView: ExpoSwiftUI.View {
     .sensoryFeedback(trigger: props.writeCount) { _, _ in props.writeFeedback == "error" ? .error : .success }
     .sensoryFeedback(.success, trigger: bookings.landed)
     .sensoryFeedback(.error, trigger: bookings.failed)
-    // On opening signed in and on each return.
-    .task(id: page?.account.name == nil ? nil : returns) {
-      if page?.account.name != nil { await bookings.watch() }
+    // On opening signed in and on each return. With no connection the account is unknown, and the saved lines tell of it.
+    .task(id: signedIn ? returns : nil) {
+      if signedIn { await bookings.watch() }
     }
     .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in returns += 1 }
+    .onReceive(NotificationCenter.default.publisher(for: UIApplication.didEnterBackgroundNotification)) { _ in
+      // Under a ticket or a code nobody saw them.
+      if !scanning, page?.ticket == nil { Task { await bookings.left() } }
+    }
     .fullScreenCover(isPresented: $scanning) {
       if let ride = page?.opened, let open = ride.open {
         BrightCodes(codes: open.codes, number: ride.number, place: open.place).navigationTransition(.zoom(sourceID: "codes", in: zoom))
@@ -88,6 +92,8 @@ struct TripsHomeView: ExpoSwiftUI.View {
       if let ticket = page?.ticket { TicketSheet(ticket: ticket) { props.onCloseTicket([:]) }.tint(.primary) }
     }
   }
+
+  private var signedIn: Bool { page.map { $0.account.name != nil || !$0.lines.isEmpty || $0.past.any } ?? false }
 
   // MARK: The page
 
@@ -101,7 +107,7 @@ struct TripsHomeView: ExpoSwiftUI.View {
           .transition(.opacity)
       } else if let page, let problem = page.problem {
         // As wide as the page even without a card, or the scroll view shrinks to nothing and squeezes the words over it.
-        ScrollView { ToldCards(page: page, bookings: bookings).padding(.horizontal, 16).frame(maxWidth: .infinity) }
+        ScrollView { BoardNotice(page: page).padding(.horizontal, 16).frame(maxWidth: .infinity) }
           .refreshable { await reload() }
           .overlay {
             ContentUnavailableView {
@@ -114,6 +120,17 @@ struct TripsHomeView: ExpoSwiftUI.View {
           }
       } else {
         LineBones()
+      }
+    }
+    // Over the line, which never moves for it, beside the button under the thumb.
+    .overlay {
+      GeometryReader { bounds in
+        SharedTray(bookings: bookings, pose: pose) { props.onOpenRide(["id": $0]) }
+          .padding(.leading, 16)
+          .padding(.trailing, bounds.strip(pose) == nil ? BoardButton.size + 28 : 16)
+          .padding(.bottom, 12)
+          .offset(y: bounds.safeAreaInsets.bottom / 2)
+          .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
       }
     }
     .background(Color(light: "#ffffff", dark: "#000000"))
@@ -148,6 +165,14 @@ struct TripsHomeView: ExpoSwiftUI.View {
   }
 }
 
+extension GeometryProxy {
+  // How wide the strip beside the page is, where there is one for the button under the thumb.
+  fileprivate func strip(_ pose: PagePose) -> CGFloat? {
+    let strip = max(safeAreaInsets.leading, safeAreaInsets.trailing)
+    return strip < 40 || (pose.open && !pose.wide) ? nil : strip
+  }
+}
+
 extension Transaction {
   // How the page goes from one ride to another: at once for whoever asked for less motion.
   static func change(still: Bool) -> Transaction {
@@ -175,8 +200,11 @@ private struct LinesPage: View {
   let reload: () async -> Void
   // Where it stands: the ride at the top, which a fold keeps there.
   @State private var place = ScrollPosition(idType: String.self)
+  // The rides in sight.
+  @State private var seen: [String] = []
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @Environment(\.dynamicTypeSize) private var type
+  @ScaledMetric private var row = SharedTray.row
 
   var body: some View {
     GeometryReader { bounds in
@@ -191,9 +219,11 @@ private struct LinesPage: View {
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .scrollPosition($place, anchor: .top)
+        .onScrollTargetVisibilityChange(idType: String.self) { seen = $0 }
         .scrollIndicators(.hidden)
         .scrollBounceBehavior(.always)
-        .contentMargins(.bottom, 96, for: .scrollContent)
+        // Clear of what lies over its foot.
+        .contentMargins(.bottom, 96 + SharedTray.over(bookings.shares.count, row: row, pose: pose), for: .scrollContent)
         .refreshable { await reload() }
         if beside, let ride = page.opened, let open = ride.open {
           VStack(spacing: 16) {
@@ -205,6 +235,10 @@ private struct LinesPage: View {
           .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
       }
+      // What lies above takes more or fewer rows at another width, so a turn or a fold goes back to the open ride, or to the one at the top when that is out of sight.
+      .onChange(of: bounds.size.width) {
+        if let ride = page.opened.map(\.id).flatMap({ seen.contains($0) ? $0 : nil }) ?? place.viewID(type: String.self) { place.scrollTo(id: ride, anchor: .top) }
+      }
       .overlay(alignment: .bottomTrailing) {
         if !beside, let open = page.opened?.open, open.reading || open.opens != nil || !open.codes.isEmpty {
           BoardButton(open: open, zoom: zoom, board: actions.board).offset(thumb(bounds)).padding(.bottom, 12)
@@ -215,6 +249,10 @@ private struct LinesPage: View {
       guard let opened else { return }
       // The first place is where it starts, not a way there.
       withTransaction(.change(still: reduceMotion || before == opened)) { place.scrollTo(id: opened, anchor: .top) }
+    }
+    // It may stand open already, out of sight.
+    .onChange(of: bookings.sought) { _, sought in
+      if let sought { withTransaction(.change(still: reduceMotion)) { place.scrollTo(id: sought.ride, anchor: .top) } }
     }
   }
 
@@ -232,7 +270,7 @@ private struct LinesPage: View {
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         if ride.id == (page.opened ?? page.lines.first?.rides.first)?.id {
-          ToldCards(page: page, bookings: bookings).padding([.horizontal, .bottom], 16)
+          BoardNotice(page: page).padding([.horizontal, .bottom], 16)
         }
         stretch(ride, RideStretch(ride: ride, before: at == 0 ? nil : line.rides[at - 1], last: at == line.rides.count - 1, leg: at, lanes: lanes, notice: page.notice))
       }
@@ -243,9 +281,8 @@ private struct LinesPage: View {
 
   // From the page's foot at its trailing side to the button's place under the thumb: onto the strip where there is one, on either side, else clear of the edge.
   private func thumb(_ bounds: GeometryProxy) -> CGSize {
+    guard let strip = bounds.strip(pose) else { return CGSize(width: -16, height: 0) }
     let insets = bounds.safeAreaInsets
-    let strip = max(insets.leading, insets.trailing)
-    if strip < 40 || (pose.open && !pose.wide) { return CGSize(width: -16, height: 0) }
     let center = strip - 36
     return CGSize(
       width: insets.leading > insets.trailing ? BoardButton.size / 2 - 36 - bounds.size.width : BoardButton.size / 2 + insets.trailing - center,
@@ -358,49 +395,127 @@ private struct LineBones: View {
   }
 }
 
-// Bookings shared from other apps: how many are being read, then each that did not simply land, with why and its way out. Then what is wrong with the whole board, where no time left says it.
-private struct ToldCards: View {
+// What is wrong with the whole board, where no time left says it.
+private struct BoardNotice: View {
   let page: TripsPage
-  let bookings: SharedBookings
 
   var body: some View {
-    let look = bookings.look
-    if look.sending > 0 || !look.shares.isEmpty {
-      VStack(alignment: .leading, spacing: 12) {
-        if look.sending > 0 {
-          HStack(spacing: 10) {
-            ProgressView()
-            Text(look.sending == 1 ? "Adding booking…" : "Adding \(look.sending) bookings…").font(.subheadline.weight(.medium)).contentTransition(.numericText())
-          }
-          .accessibilityElement(children: .combine)
-        }
-        ForEach(look.shares) { share in
-          HStack(alignment: .firstTextBaseline, spacing: 8) {
-            Image(systemName: "exclamationmark.triangle.fill").symbolRenderingMode(.hierarchical)
-              .foregroundStyle(share.retry ? Color.broken : .odd)
-              .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 2) {
-              Text(share.title).font(.headline)
-              Text(share.cause).font(.subheadline).foregroundStyle(.secondary)
-              HStack {
-                if share.retry {
-                  Button("Send Again") { Task { await bookings.settle(share, retry: true) } }.buttonStyle(.borderedProminent).foregroundStyle(.background)
-                }
-                Button(share.retry ? "Discard" : "Dismiss") { Task { await bookings.settle(share, retry: false) } }.buttonStyle(.bordered)
-              }
-              .padding(.top, 8)
-            }
-          }
-        }
-      }
-      .frame(maxWidth: .infinity, alignment: .leading)
-      .padding(16)
-      .background(Color(uiColor: .secondarySystemGroupedBackground), in: .rect(cornerRadius: 26, style: .continuous))
-    }
     if let notice = page.notice, page.opened?.left == nil {
       Text(notice).font(.footnote).foregroundStyle(.secondary).padding(.horizontal, 8).frame(maxWidth: .infinity, alignment: .leading)
     }
   }
+}
+
+// The bookings shared from other apps, over the foot of the page wherever it stands: each keeps its row from its way in to the ride it became.
+private struct SharedTray: View {
+  static let row: CGFloat = 64
+
+  let bookings: SharedBookings
+  let pose: PagePose
+  let open: (String) -> Void
+  @State private var place = ScrollPosition(edge: .top)
+  @ScaledMetric private var row = SharedTray.row
+  @Environment(\.openURL) private var openURL
+
+  // How much more of the page's foot it covers than the button beside it.
+  static func over(_ shares: Int, row: CGFloat, pose: PagePose) -> CGFloat { max(0, CGFloat(min(shares, most(pose))) * row - BoardButton.size) }
+
+  // Folded, the open ride needs the room.
+  private static func most(_ pose: PagePose) -> Int { pose.open ? 3 : 2 }
+
+  var body: some View {
+    let shares = bookings.shares
+    if !shares.isEmpty {
+      ScrollView {
+        VStack(spacing: 0) {
+          ForEach(shares) { share in
+            line(share).frame(minHeight: row)
+              .overlay(alignment: .top) { if share.id != shares.first?.id { Divider().padding(.leading, 56) } }
+          }
+        }
+        .scrollTargetLayout()
+      }
+      .scrollPosition($place)
+      .onChange(of: shares.first?.id) { place.scrollTo(edge: .top) }
+      // Never stands on half a row.
+      .scrollTargetBehavior(.viewAligned)
+      .scrollBounceBehavior(.basedOnSize)
+      .scrollIndicatorsFlash(trigger: shares.count)
+      .frame(maxWidth: 420, maxHeight: row * CGFloat(min(shares.count, Self.most(pose))))
+      // The line runs behind it, as bright as its words.
+      .glassEffect(.regular.tint(Color(uiColor: .secondarySystemBackground).opacity(0.6)), in: .rect(cornerRadius: 32, style: .continuous))
+      .clipShape(.rect(cornerRadius: 32, style: .continuous))
+      .transition(.opacity)
+    }
+  }
+
+  @ViewBuilder
+  private func line(_ share: SharedBookings.Share) -> some View {
+    switch share.state {
+    case .landed(let rides):
+      if let ride = rides.first {
+        Button {
+          open(ride.id)
+          Task { await bookings.lead(to: ride, of: share) }
+        } label: {
+          words(Self.rides[ride.mode] ?? "tram.fill", ride.title, rides.count == 1 ? ride.place : "\(ride.place) +\(rides.count - 1)") {
+            arrived
+          }
+          .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .accessibilityHint("Shows it on the line")
+        .onScrollVisibilityChange { if $0 { bookings.seen.insert(share.id) } }
+      }
+    case .sending, .waiting, .refused:
+      words(Self.kinds[share.kind], share.name, share.cause ?? "Adding…", tone: share.refused ? .broken : .secondary) {
+        if share.cause == nil {
+          ProgressView().frame(width: 44, height: 44).transition(.identity)
+        } else {
+          if share.refused {
+            // Where the booking's email is, to share from there.
+            next("Mail") { if let mail = URL(string: "message://") { openURL(mail) } }
+          } else {
+            next("Retry") { Task { await bookings.retry(share) } }
+          }
+          Button("Discard", systemImage: "xmark") { Task { await bookings.drop(share) } }
+            .labelStyle(.iconOnly).font(.body.weight(.semibold)).buttonStyle(.plain)
+            .frame(width: 44, height: 44)
+            .contentShape(.rect)
+            .transition(.identity)
+        }
+      }
+    }
+  }
+
+  // The same places in every state, so only the words and the end change.
+  private func words(_ symbol: String?, _ name: String, _ said: String, tone: Color = .secondary, @ViewBuilder end: () -> some View) -> some View {
+    HStack(spacing: 0) {
+      Image(systemName: symbol ?? "photo").font(.body.weight(.medium)).foregroundStyle(tone).frame(width: 28).padding(.leading, 16).padding(.trailing, 12)
+        .contentTransition(.symbolEffect(.replace))
+        .accessibilityHidden(true)
+      VStack(alignment: .leading, spacing: 0) {
+        Text(name).font(.subheadline.weight(.semibold)).lineLimit(1).truncationMode(.middle)
+        Text(said).font(.footnote).foregroundStyle(Color(uiColor: .secondaryLabel)).lineLimit(2).minimumScaleFactor(0.8)
+      }
+      .frame(maxWidth: .infinity, alignment: .leading)
+      end()
+    }
+    .padding(.trailing, 8)
+  }
+
+  private var arrived: some View {
+    Image(systemName: "checkmark.circle.fill").font(.title2).foregroundStyle(Color.healthy).frame(width: 44, height: 44)
+  }
+
+  private func next(_ word: String, act: @escaping () -> Void) -> some View {
+    Button(word, action: act).font(.footnote.weight(.semibold)).buttonStyle(.bordered).buttonBorderShape(.capsule).tint(.primary)
+      .fixedSize()
+      .transition(.identity)
+  }
+
+  private static let kinds = ["pdf": "doc.text", "pkpass": "wallet.pass", "txt": "text.alignleft"]
+  private static let rides = ["bus": "bus.fill", "flight": "airplane", "train": "tram.fill"]
 }
 
 // A ride's codes over the whole screen, one at a time so no scanner reads two, at full brightness.

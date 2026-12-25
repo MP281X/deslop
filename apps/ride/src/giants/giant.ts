@@ -1,6 +1,8 @@
 // What stands in the way: a giant with a heart. Fast enough you go through it, too slow you bounce off, and who rides below makes it hop.
 import {Array, Number} from 'effect'
 
+import {TALL_SIZE} from './tall.ts'
+
 import type {Rider} from '#game/rider.ts'
 import type {Variant} from '#game/variant.ts'
 import type {Stand} from '#land/ground.ts'
@@ -22,6 +24,9 @@ export type Body = {
 
 export type GiantKind = Variant & {readonly body: Body; readonly giant: (n: number, stand: Stand) => Giant}
 
+// Seconds after a friend's throw in which a rider still gets up to a heart too high for one.
+const THROWN = 3
+
 // Another giant extends this and overrides what it does differently: how it moves, where its heart is, how it stands.
 export abstract class Giant {
 	readonly body: Body
@@ -34,10 +39,15 @@ export abstract class Giant {
 	front = 9
 	heart = 25
 	reach = 5.2
+	// How many times bigger than its clay, and whether its heart hangs too high for one rider alone.
+	size = 1
+	isTall = false
 	// 0 on the ground, 1 at the top of its hop.
 	up = 0
 	// When somebody last bounced off.
 	hit = -9
+	// Until when it stands still, because a friend throws somebody at it.
+	still = -9
 	// One frame a bone, twelve times a second.
 	frames: readonly Frame[]
 
@@ -51,18 +61,42 @@ export abstract class Giant {
 		this.frames = body.rest
 	}
 
+	grow(by: number) {
+		this.size *= by
+		this.front *= by
+		this.heart *= by
+		this.reach *= by ** 0.85
+	}
+
+	// Its heart hangs too high for one.
+	raise() {
+		this.isTall = true
+		this.grow(Number.max(1, TALL_SIZE / this.size))
+	}
+
+	// A friend throws somebody at it: it stands still until that moment of the game.
+	wait(until: number) {
+		this.still = until
+	}
+
+	// The game's clock jumps by so many seconds.
+	retime(seconds: number) {
+		this.hit += seconds
+		this.still += seconds
+	}
+
 	// The body at this twelfth of a second. `near` is 0 far away and 1 when you are there.
 	protected abstract pose(tick: number, near: number, rider: Rider, now: number): readonly Frame[]
 
 	show(tick: number, rider: Rider, now: number) {
 		if (this.tick === tick) return
 		this.tick = tick
-		this.frames = this.pose(tick, clamp(1 - (this.s - rider.s - 30) / 130, 0, 1), rider, now)
+		this.frames = this.pose(tick, clamp(1 - (this.s - rider.s - 30 * this.size) / (130 * this.size), 0, 1), rider, now)
 	}
 
 	// How far its feet are off the ground.
 	rise() {
-		return smooth(0, 1, this.up) * 34 - 0.5
+		return smooth(0, 1, this.up) * 34 * this.size - 0.5
 	}
 
 	private above(rider: Rider) {
@@ -71,7 +105,7 @@ export abstract class Giant {
 
 	// How wide the dark patch under it is.
 	shadow() {
-		return 19 - 7 * this.up
+		return (19 - 7 * this.up) * this.size
 	}
 
 	away(rider: Rider) {
@@ -80,6 +114,7 @@ export abstract class Giant {
 
 	// Thumb up and the heart lit: it draws you in, also when you come a little short. Holding still dives under it.
 	draw(rider: Rider, dt: number) {
+		if (this.isTall && rider.thrown > THROWN) return
 		const ahead = this.s - this.front - rider.s
 		const above = this.above(rider)
 		if (!rider.sure || rider.hold || !rider.air || ahead < 0 || ahead > 58 || Math.abs(above) > 24) return
@@ -101,9 +136,12 @@ export abstract class Giant {
 			return rider.hurt > 1 ? 'bounces' : 'misses'
 		}
 		this.draw(rider, dt)
-		const high = rider.y - this.y
+		const high = (rider.y - this.y) / this.size
 		// Chest and shoulders are solid, below them the cloak is open.
-		return ahead < 1 && Number.between(high, {maximum: 38, minimum: 14}) && Math.abs(across) < 15 && rider.hurt > 1
+		return ahead < 1 &&
+			Number.between(high, {maximum: 38, minimum: 14}) &&
+			Math.abs(across) < 15 * this.size &&
+			rider.hurt > 1
 			? 'bounces'
 			: 'misses'
 	}
@@ -128,8 +166,9 @@ export abstract class Giant {
 	}
 
 	// Its own movement, every frame, for all people alike; `now` is the game's clock, the same on every phone. It may walk: `s` and `x` are where it is.
-	move(dt: number, people: readonly Rider[], _now: number) {
+	move(dt: number, people: readonly Rider[], now: number) {
 		const isUp =
+			now > this.still &&
 			Array.some(people, rider => this.hops(rider) || this.stays(rider)) &&
 			!Array.some(people, rider => this.waits(rider))
 		this.up = clamp(this.up + (isUp ? dt / 0.32 : -dt / 0.3), 0, 1)

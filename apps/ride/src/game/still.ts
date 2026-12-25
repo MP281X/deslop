@@ -21,7 +21,7 @@ export function holdStill(room: Room, play: Play) {
 		room,
 		run: (seconds: number) => {
 			for (const _ of Array.range(1, seconds * FRAMES)) {
-				const holds = world.pilot.holds(world.mine.rider, world.giants.next(world.mine.rider.s + 6))
+				const holds = world.holds(world.mine)
 				if (world.isDemo || (holds && !world.mine.rider.hold)) world.press()
 				if (!holds) world.lift()
 				world.step(1 / FRAMES)

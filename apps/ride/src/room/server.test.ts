@@ -46,7 +46,7 @@ const rooms = Rooms.layer.pipe(
 )
 
 const heavy = Change.cases.Slid.make({slider: 'gravity', value: 40})
-const direct = Change.cases.Picked.make({axis: 'steering', variant: VariantId.make('direct')})
+const direct = Change.cases.Picked.make({axis: 'steering', variant: VariantId.make('leash')})
 
 // A page that has just been opened.
 function opened(key: number, place: Place = 0) {
@@ -126,7 +126,7 @@ it.effect(
 		yield* TestClock.adjust('1 second')
 		const choice = (yield* phone(server, 4, opened(4))).welcome.ride.choice
 		assert.strictEqual(choice.sliders.gravity, 40)
-		assert.strictEqual(choice.one.steering, 'direct')
+		assert.strictEqual(choice.one.steering, 'leash')
 	})
 )
 

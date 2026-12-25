@@ -183,6 +183,9 @@
 .ui-toast > .ui-icon {
 	color: var(--error);
 }
+.ui-toast[data-tone='healthy'] > .ui-icon {
+	color: var(--healthy);
+}
 
 /* A drop over the whole page: what it would do, inside a dashed edge. */
 .ui-drop:popover-open {

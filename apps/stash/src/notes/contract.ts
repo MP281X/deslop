@@ -103,7 +103,6 @@ export class NoteItem extends Model.Class<NoteItem>('NoteItem')({
 	...Struct.omit(Model.fields(Note), [
 		'document',
 		'identity',
-		'lessons',
 		'readAt',
 		'retries',
 		'retryAt',
@@ -124,7 +123,7 @@ export class NoteItem extends Model.Class<NoteItem>('NoteItem')({
 	tags: Model.Field({json: Schema.Array(TagName), select: Schema.fromJsonString(Schema.Array(TagName))})
 }) {}
 
-// A note as the wall shows it: its picture, or its title where it has none, and why it failed, in Stash's own words.
+// A note as the wall shows it and as it opens: its pictures, what it is and the rules it taught, and why it failed, in Stash's own words.
 export class NoteTile extends Schema.Class<NoteTile, {readonly brand: unique symbol}>('stash/NoteTile')({
 	...Struct.pick(NoteItem.json.fields, [
 		'createdAt',
@@ -134,9 +133,12 @@ export class NoteTile extends Schema.Class<NoteTile, {readonly brand: unique sym
 		'pictures',
 		'retryAt',
 		'status',
+		'summary',
+		'tags',
 		'title'
 	]),
-	// The post as it was shared, which Open post opens.
+	lessons: Schema.Array(Lesson),
+	// The post as it was shared, which its arrow opens.
 	link: Schema.OptionFromOptionalKey(Schema.String),
 	photo: Schema.Boolean,
 	reason: Schema.OptionFromOptionalKey(Schema.String)

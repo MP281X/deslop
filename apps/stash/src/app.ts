@@ -25,6 +25,7 @@ import {
 	admittedToStash,
 	begin,
 	initialModel,
+	originOf,
 	savesOf,
 	settle,
 	actedTile,
@@ -104,7 +105,7 @@ const Screen = Component.define({
 				Option.map(why => (p.isRunning(Run) ? `${why} Your change waits.` : why)),
 				Option.getOrUndefined
 			),
-			opened,
+			opened: Option.map(opened, save => ({...save, origin: originOf(save, p.props.now)})),
 			pictureFailed: p.part((el, event: string, key: string) => el.on(event, Message.PictureFailed({key}))),
 			problemText: model.problem,
 			// What is asked before a save is deleted, while it is still there to delete.

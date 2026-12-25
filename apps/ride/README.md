@@ -1,6 +1,6 @@
 # Ride
 
-A party game for two to four friends who drop in at any moment, each with a phone in one hand. Hold to dive down the hill, let go to fly, slide the held thumb to steer. Fast enough, and you go through the giant's heart. Land on a friend and they throw you up. The computer rides the empty places.
+A party game for two to four friends who drop in at any moment, each with a phone in one hand. Hold to dive down the hill, let go to fly, slide the held thumb to steer. Fast enough, and you go through the giant's heart. Land on a friend and they throw you up. Every fourth giant holds its heart too high for one: dive onto a friend with raised arms and they throw you at it. The computer rides the empty places.
 
 `vp run build` in the app, then `node dist/server.js --port 24300` serves it to everyone who can reach that port. Open it at `/?still` for a page without network or clock: in the console `ride.run(6)` rides on for six seconds and `ride.draw()` shows that moment, the same one every time.
 
@@ -8,22 +8,35 @@ A party game for two to four friends who drop in at any moment, each with a phon
 
 Everything the menu offers is a variant. One is a file of its own and its name in the list of its axis (an import and an entry); taking the two away removes it whole.
 
-| Axis     | List                   | What a variant is                                                                                                                                                     | Example                               |
-| -------- | ---------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------- |
-| Steering | `src/steering/list.ts` | A `Drive`: what press, slide, lift and an idle thumb do, how the computer's riders use it, and one step of a rider                                                    | [direct.ts](src/steering/direct.ts)   |
-| Giants   | `src/giants/list.ts`   | A `Giant`: where it stands or walks, how it moves, where its heart is and what it takes to break it, with a `Body` of clay                                            | [antlers.ts](src/giants/antlers.ts)   |
-| Gifts    | `src/gifts/list.ts`    | `give` hands it to a carrier and returns what happens before each step of each rider: change what pulls at them (`rider.bend`) or move them (`rider.nudge`)           | [gift.ts](src/gifts/gift.ts) says how |
-| Land     | `src/land/list.ts`     | A `Shape`: its height in numbers and the same in GLSL, laid over the shapes before it                                                                                 | [hills.ts](src/land/hills.ts)         |
-| Together | `src/together/list.ts` | `rule` starts a `Rule` between riders for one game: what happens every frame, and what a friend on another phone hears of it                                          | [throw.ts](src/together/throw.ts)     |
-| Look     | `src/looks/list.ts`    | A generator that makes its programs a little at a time, `yield`ing in between so the old look goes on, and returns a `Picture` that draws the whole world its own way | [painted.ts](src/looks/painted.ts)    |
+| Axis     | List                   | What a variant is                                                                                                                                                                                                                                     | Example                             |
+| -------- | ---------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------- |
+| Steering | `src/steering/list.ts` | A `Drive`: what press, slide, lift and an idle thumb do, and where that takes the rider sideways. The computer's riders lean the same with all of them                                                                                                | [leash.ts](src/steering/leash.ts)   |
+| Giants   | `src/giants/list.ts`   | A `Giant`: where it stands or walks, how it moves, where its heart is and what it takes to break it, with a `Body` of clay                                                                                                                            | [antlers.ts](src/giants/antlers.ts) |
+| Gifts    | `src/gifts/list.ts`    | What one rider is given: `body` is how it looks, `knack` changes its own ride, `give` says what happens before each step of every rider near it: change what pulls at them (`bend`), move them (`nudge`), throw them up (`toss`) or hold them (`tie`) | [hit.ts](src/gifts/hit.ts)          |
+| Land     | `src/land/list.ts`     | A `Shape`: its height in numbers, without a ramp before giants too tall for one, and the same in GLSL, laid over the shapes before it                                                                                                                 | [hills.ts](src/land/hills.ts)       |
+| Together | `src/together/list.ts` | A `Rule` between riders for one game: override what happens every frame, what pulls at each rider, who is tied to whom, what every phone hears of it, how the computer's riders help                                                                  | [throw.ts](src/together/throw.ts)   |
+| Look     | `src/looks/list.ts`    | Words in GLSL: what colour the ground, a blade, a figure, a cloth, a stroke in the air and the haze are. Everything in the world is drawn with them                                                                                                   | [eclipse.ts](src/looks/eclipse.ts)  |
 
-The first of each list is what is played today, and what a phone falls back to when it does not know a name.
+The first of each list is what is played today, and what a phone falls back to when it does not know a name. The first four gifts are the ones the four riders begin with: a gift goes with the place, so everybody has one, whoever joins when.
 
 Rules (`game`, `giants`, `gifts`, `land`, `steering`, `together`) are numbers only and get the choice as an argument: they run in the tests and on a server as they do on the phone. Drawing stays in `looks`.
 
 What a variant has to remember it keeps to itself, in its class or in the function that starts it. A look that fails on some phone is replaced there by today's.
 
 A new figure is sculpted in `src/sculpt/<name>.ts` and stands in `src/sculpt/list.ts`; `node src/sculpt/main.ts [name ...]` writes it to `src/figures`.
+
+## A new look
+
+`makeLook` takes the words of [words.ts](src/looks/words.ts), whose heads and structs say what each one is told and hands back. What a look leaves out is as usual: the grass, the shapes of a blade and a stroke, the painted tile, a sky of its own. `SHARED` there has what more than one look says, such as `burst` for a giant that breaks and `burn` for a scarf at full speed.
+
+- A look never asks which land, giant or gift this is, only what the word is told. So a new one appears in every look, and a kind a look does not know looks like the rest.
+- A pattern on the ground repeats within 256 metres, because places start over there. Its cells are a power of two wide.
+- Nothing is placed by the screen's own dots: strokes would swim over the things.
+- Small riders have to stand out from the ground, and scarves tell them apart: `burn` keeps their own colour at the neck.
+
+Something new in the world is a `Thing` in [things.ts](src/looks/things.ts): it lays its shape on the chip once, and `dress` makes its programs from a look's words with `skin.program`. What only one look has, like the crown of the eclipse, that look hands over in `things`.
+
+A look is made ready while the old one goes on: `Stage.ready` builds its programs one ahead and draws each once, a step a frame, so the ride goes on.
 
 ## Riding together
 
@@ -34,7 +47,7 @@ Every phone rides its own rider and works out the others by the same rules, on o
 - **The menu.** A change begins 0.6 seconds later at the same moment of the game for everybody. Other land and giants begin 300 metres ahead of the first rider.
 - **Coming back.** A phone keeps its game, its seat's key and its rider, brings them along on every new line, and the page keeps them while it is away. A server that began anew goes on with what the phones bring.
 
-A variant needs nothing of this: its rules run on every machine. A `Rule` hears `game.tell` on every machine, for the figure it is about. What it changes has to be the rider itself: a memory of its own, like whose turn it is, would differ between phones and be empty for whoever comes later. A giant that moves by itself takes its place from the game's clock that `move` hands it, never from chance or from how often it was called.
+A variant needs nothing of this: its rules run on every machine. A `Rule` hears `game.tell` on every machine, for the figure it is about. What it changes has to be the rider itself: a memory of its own that lasts, like whose turn it is, would differ between phones and be empty for whoever comes later. A giant that moves by itself takes its place from the game's clock that `move` hands it, never from chance or from how often it was called.
 
 `node tools/proof/ride-net.js` rides the app's own phones and server over bad lines, twenty ways, in a quarter of a minute; with a part of a case's name, only that.
 

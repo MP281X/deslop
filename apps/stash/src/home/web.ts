@@ -23,9 +23,9 @@ import type {Save} from './screen.ts'
 const components = webComponents<never>()
 
 // Its site's own icon, or the symbol of what it is.
-function saveMark(h: WebHost, save: Save) {
+function saveMark(h: WebHost, save: Save, options: {readonly large: boolean}) {
 	return Mark(h, {
-		large: true,
+		large: options.large,
 		...Option.match(save.icon, {onNone: () => ({symbol: save.mark.symbol}), onSome: picture => ({picture})})
 	})
 }
@@ -73,7 +73,7 @@ function wall(h: WebHost, screen: StashScreen) {
 			href: save.href,
 			label: save.spoken,
 			lost: lostOf(screen, save),
-			mark: saveMark(h, save),
+			mark: saveMark(h, save, {large: true}),
 			open: link => screen.selection.select(link, ROW_OPEN, save.id),
 			src: pictureOf(screen, save),
 			title: save.title
@@ -99,7 +99,7 @@ export function Stash(h: WebHost, screen: StashScreen) {
 				notice: screen.notice,
 				retry: screen.retry
 			}),
-			// A save opened: its pictures over everything, and at the foot its post, its delete and, while it is stuck, why and another try.
+			// A save opened: its pictures over everything with what it is, and at the foot its post, its delete and, while it is stuck, another try.
 			...Option.toArray(
 				Option.map(screen.opened, save =>
 					Lightbox(h, {
@@ -110,7 +110,8 @@ export function Stash(h: WebHost, screen: StashScreen) {
 										.run(
 											LightboxButton(h, {
 												disabled: !screen.canWrite || screen.isWaiting(save.id),
-												label: SAVE_WORDS.retry
+												label: SAVE_WORDS.retry,
+												symbol: 'arrow.clockwise'
 											}),
 											'click',
 											action
@@ -120,12 +121,7 @@ export function Stash(h: WebHost, screen: StashScreen) {
 							),
 							...Option.toArray(
 								Option.map(save.link, href =>
-									LightboxLink(h, {
-										href,
-										label: SAVE_WORDS.open,
-										leads: Option.isNone(save.retries),
-										symbol: 'arrow.up.right'
-									}).key('open')
+									LightboxLink(h, {href, label: SAVE_WORDS.open, symbol: 'arrow.up.right'}).key('open')
 								)
 							),
 							...Option.toArray(
@@ -149,10 +145,15 @@ export function Stash(h: WebHost, screen: StashScreen) {
 						dismiss: screen.selection.back,
 						index: save.opens,
 						label: save.title,
-						mark: saveMark(h, save),
+						lessons: save.lessons,
+						mark: saveMark(h, save, {large: false}),
 						note: Option.getOrUndefined(save.reason),
+						origin: save.origin,
 						pictures: save.pictures,
-						small: pictureOf(screen, save)
+						small: pictureOf(screen, save),
+						summary: save.summary,
+						tags: save.tags,
+						thumbnail: wallPicture
 					}).key(save.id)
 				)
 			),

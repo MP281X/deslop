@@ -190,31 +190,46 @@ export class Rides extends Context.Service<Rides>()('@deslop/trips/rides/server/
 				ride => (Record.has(stored, ride.id) ? rides.updateVoid(ride) : rides.insertVoid(ride)),
 				{concurrency: 1, discard: true}
 			)
-			yield* documents.save(
-				attachment,
-				Array.filter(Array.dedupe(merged.touched), id => Record.has(kept, id))
-			)
+			const rideIds = Array.filter(Array.dedupe(merged.touched), id => Record.has(kept, id))
+			yield* documents.save(attachment, rideIds)
 			yield* publish
+			return rideIds
 		})
 
 		// The same share can be on its way twice, so the second waits for the first one's answer.
 		const lock = yield* keyedLock<ImportId>()
 		const keep = Effect.fnUntraced(
 			function* (id: ImportId, ticket: Effect.Success<ReturnType<typeof prepare>>) {
-				yield* merge(ticket.rides, ticket.attachment)
-				yield* saveImport({id})
+				const rideIds = yield* merge(ticket.rides, ticket.attachment)
+				yield* saveImport({id, rideIds})
+				return rideIds
 			},
 			sql.withTransaction,
 			Effect.catchTags({SchemaError: unsaved, SqlError: unsaved})
 		)
 
-		const prepareBooking = Effect.fnUntraced(function* <E, R>(source: Effect.Effect<BookingSource, E, R>) {
-			return yield* prepare(source, extractor.read, places.airport).pipe(
+		const importBooking = Effect.fnUntraced(function* <E, R>(id: ImportId, source: Effect.Effect<BookingSource, E, R>) {
+			const ticket = yield* prepare(source, extractor.read, places.airport).pipe(
 				Effect.provideService(SecureRandom.SecureRandom, random),
 				Effect.timeoutOrElse({
 					duration: '210 seconds',
-					orElse: () => ImportError.make({message: 'Reading the booking took too long. No segments were saved.'})
+					orElse: () => ImportError.make({message: 'Reading it took too long.'})
 				})
+			)
+			return yield* keep(id, ticket)
+		})
+		const saveOnce = Effect.fnUntraced(function* <E, R>(id: ImportId, source: Effect.Effect<BookingSource, E, R>) {
+			const saved = yield* Effect.mapError(findImport(id), unsaved)
+			const rideIds = yield* Option.match(saved, {
+				onNone: () => importBooking(id, source),
+				onSome: found => Effect.succeed(found.rideIds)
+			})
+			const stored = Record.fromIterableBy(yield* Effect.mapError(listAll, unsaved), Struct.get('id'))
+			return pipe(
+				rideIds,
+				Array.map(rideId => Record.get(stored, rideId)),
+				Array.getSomes,
+				Array.sort(byDeparture)
 			)
 		})
 		return {
@@ -269,21 +284,14 @@ export class Rides extends Context.Service<Rides>()('@deslop/trips/rides/server/
 					asRidesError
 				)
 			}),
+			// The rides the share is for, soonest first.
 			save: Effect.fn('Rides.save')(function* <E, R>(
 				userId: UserId,
 				id: ImportId,
 				source: Effect.Effect<BookingSource, E, R>
 			) {
 				yield* Effect.annotateCurrentSpan({channel: 'share', userId})
-				return yield* withOutcome(
-					lock(
-						id,
-						Effect.gen(function* () {
-							if (Option.isSome(yield* Effect.mapError(findImport(id), unsaved))) return
-							yield* keep(id, yield* prepareBooking(source))
-						})
-					)
-				)
+				return yield* withOutcome(lock(id, saveOnce(id, source)))
 			}),
 			// The whole board now and after each change; a slow reader skips to the latest.
 			watch

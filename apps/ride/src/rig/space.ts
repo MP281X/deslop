@@ -80,6 +80,23 @@ export function times(a: Frame, b: Frame): Frame {
 		at(a, b[9], b[10], b[11])
 	)
 }
+// The same frame with everything in it so much larger.
+export function grown(f: Frame, by: number): Frame {
+	return [
+		f[0] * by,
+		f[1] * by,
+		f[2] * by,
+		f[3] * by,
+		f[4] * by,
+		f[5] * by,
+		f[6] * by,
+		f[7] * by,
+		f[8] * by,
+		f[9],
+		f[10],
+		f[11]
+	]
+}
 // Frames only turn and move, so the way back is the transpose.
 export function back(f: Frame): Frame {
 	return [

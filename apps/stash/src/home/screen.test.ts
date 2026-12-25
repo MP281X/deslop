@@ -9,7 +9,7 @@ import {WallRoute} from '@deslop/runtime/shared/wall'
 
 import {Action, Refused, ShareId} from '#reads.ts'
 
-import {Asked, askedAction, begin, initialModel, notesOf, savesOf, settle, troubleOf} from './screen.ts'
+import {Asked, askedAction, begin, initialModel, notesOf, originOf, savesOf, settle, troubleOf} from './screen.ts'
 import type {Model} from './screen.ts'
 
 import {NoteId, NoteTile} from '#notes/contract.ts'
@@ -23,6 +23,7 @@ function note(input: Partial<NoteTile> = {}) {
 		createdAt: DateTime.subtract(NOW, {hours: 3}),
 		icon: Option.none(),
 		id: ID,
+		lessons: [],
 		link: Option.some('https://example.com/post'),
 		photo: false,
 		picture: Option.none(),
@@ -30,6 +31,8 @@ function note(input: Partial<NoteTile> = {}) {
 		reason: Option.none(),
 		retryAt: Option.none(),
 		status: 'ready',
+		summary: '',
+		tags: [],
 		title: 'A post',
 		...input
 	})
@@ -176,5 +179,16 @@ it('says a save waits once it knows what for, such as an AI key', () => {
 	assert.deepStrictEqual(
 		Array.map([reading, waiting], one => savesOf(holding([one]), NOW)[0]?.state),
 		[Option.some('Reading'), Option.some('Waiting')]
+	)
+})
+
+it('says where a save is from and how long ago, and what is under way with it', () => {
+	const saves = [
+		note({link: Option.some('https://www.tiktok.com/@a/video/1')}),
+		note({link: Option.some('https://x.com/a/status/1'), status: 'organizing'})
+	]
+	assert.deepStrictEqual(
+		Array.map(savesOf(holding(saves), NOW), save => originOf(save, NOW)),
+		['TikTok · 3h ago', 'X · 3h ago · Reading']
 	)
 })

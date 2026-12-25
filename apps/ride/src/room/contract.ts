@@ -45,9 +45,13 @@ export class Choice extends Schema.Class<Choice, {readonly brand: unique symbol}
 // The place without a gift.
 export const NO_GIFT = VariantId.make('none')
 export const TODAY = Choice.make({
-	gifts: Array.map(PLACES, () => NO_GIFT),
-	one: {look: VariantId.make('painted'), steering: VariantId.make('thumb')},
-	several: {giants: today('antlers'), land: today('hills'), together: today('throw')},
+	gifts: today('glide', 'hit', 'throw', 'pull'),
+	one: {look: VariantId.make('painted'), steering: VariantId.make('brush')},
+	several: {
+		giants: today('antlers'),
+		land: today('hills'),
+		together: today('tall', 'throw', 'tower', 'ring', 'hands', 'gust')
+	},
 	sliders: {
 		camera: SLIDERS.camera.start,
 		dive: SLIDERS.dive.start,
@@ -108,8 +112,11 @@ export class Mark extends Schema.Class<Mark, {readonly brand: unique symbol}>('r
 	aim: within(1),
 	air: Schema.Boolean,
 	hold: Schema.Boolean,
-	// Seconds since the last bump, since the last throw, and since the thumb came down.
+	// Seconds since the last bump, since a thumb last held, since the last throw, and since the thumb came down.
 	hurt: Schema.Finite,
+	idle: Schema.Finite,
+	// On whose hands it stands.
+	on: Schema.OptionFromOptionalKey(Place),
 	rode: Schema.Finite,
 	s: within(REACH.along),
 	// 1, or less while a broken heart slows this rider's time down.
@@ -149,11 +156,12 @@ export const News = Schema.TaggedUnion({
 })
 export type Changed = typeof News.cases.Changed.Type
 
-// From so many metres on, this land with these giants, the first of them with this number.
+// From so many metres on, this land with these giants, the first of them with this number, and whether some are too tall for one.
 export class Section extends Schema.Class<Section, {readonly brand: unique symbol}>('ride/Section')({
 	first: GiantNumber,
 	from: within(REACH.along),
 	giants: Variants,
+	hasTall: Schema.Boolean,
 	land: Variants
 }) {}
 
@@ -186,7 +194,9 @@ export class Join extends Schema.Class<Join, {readonly brand: unique symbol}>('r
 	key: Key,
 	mark: Mark,
 	place: Place,
-	ride: GameState
+	ride: GameState,
+	// Another name whenever TODAY changes: a page from before is not understood then and is opened anew, or it would bring its old choice along for everybody.
+	today: Schema.tag('friends')
 }) {}
 
 export class Welcome extends Schema.Class<Welcome, {readonly brand: unique symbol}>('ride/Welcome')({

@@ -5,7 +5,7 @@ import {Option, Predicate} from 'effect'
 import type {View} from 'effect/ui'
 import type {Html} from 'effect/ui/html'
 
-import {Button} from './controls.ts'
+import {Button, IconButton} from './controls.ts'
 import {Empty} from './feedback.ts'
 import {Icon} from './icon.ts'
 import {Page} from './shell.ts'
@@ -76,6 +76,22 @@ export function failureToast<M>(h: Html.H<M>, alert: FailureAlertOptions) {
 				.attr('role', 'alert')
 				.children(Predicate.isUndefined(alert.cause) ? alert.label : `${alert.label}. ${alert.cause}`),
 			alert.dismiss(Button(h), 'click').children('OK')
+		)
+}
+
+// What came in from elsewhere, such as a booking shared on the iPhone, and the way to it.
+export function arrivedToast<M>(
+	h: Html.H<M>,
+	options: {readonly dismiss: Press; readonly open: Press; readonly text: string}
+) {
+	return h.div
+		.class('ui-toast')
+		.attr('data-tone', 'healthy')
+		.children(
+			Icon(h, 'checkmark.circle', 14),
+			h.p.attr('role', 'status').children(options.text),
+			options.open(Button(h), 'click').children('Show'),
+			options.dismiss(IconButton(h, {label: 'Dismiss', symbol: 'xmark'}), 'click')
 		)
 }
 
