@@ -86,16 +86,6 @@ function urlOf(row: Exposure) {
 	return `https://${row.hostname}`
 }
 
-function siteItem(row: Exposure, failure: Option.Option<string>) {
-	return HttpsExposure.make({
-		failure,
-		id: ItemId.make(`exposure:${row.name}`),
-		name: row.name,
-		port: row.port,
-		url: urlOf(row)
-	})
-}
-
 // The saved apps, then those removed that Caddy still serves.
 function itemsOf(
 	rows: readonly Exposure[],
@@ -105,20 +95,19 @@ function itemsOf(
 		readonly why: Readonly<Record<ExposureName, string>>
 	}
 ) {
-	const names = HashSet.fromIterable(Array.map(rows, Struct.get('name')))
-	return [
-		...Array.map(rows, row =>
-			siteItem(
-				row,
-				Option.orElse(live.refused, () => Record.get(live.why, row.name))
-			)
-		),
-		...pipe(
-			live.served,
-			Array.filter(row => !HashSet.has(names, row.name)),
-			Array.map(row => siteItem(row, live.refused))
+	return pipe(
+		rows,
+		Array.unionWith(live.served, (saved, served) => saved.name === served.name),
+		Array.map(row =>
+			HttpsExposure.make({
+				failure: Option.orElse(live.refused, () => Record.get(live.why, row.name)),
+				id: ItemId.make(`exposure:${row.name}`),
+				name: row.name,
+				port: row.port,
+				url: urlOf(row)
+			})
 		)
-	]
+	)
 }
 
 // This machine's HTTPS front, Caddy, and the apps it opens to the internet.
@@ -155,18 +144,17 @@ export class Exposures extends Context.Service<Exposures>()('@deslop/deploy/expo
 		const lock = yield* Semaphore.make(1)
 
 		// Neither follows a redirect, which attests to nothing local, nor is recorded.
-		const ask = Effect.fnUntraced(
-			function* <A, E>(
-				request: HttpClientRequest.HttpClientRequest,
-				read: (response: HttpClientResponse.HttpClientResponse) => Effect.Effect<A, E>,
-				deadline: Duration.Input
-			) {
-				return yield* fetchDecoded(request, read, deadline)
-			},
-			Effect.provideContext(services),
-			Effect.provideService(FetchHttpClient.RequestInit, {redirect: 'manual'}),
-			Effect.provideService(HttpClient.TracerDisabledWhen, Function.constTrue)
-		)
+		function ask<A, E>(
+			request: HttpClientRequest.HttpClientRequest,
+			read: (response: HttpClientResponse.HttpClientResponse) => Effect.Effect<A, E>,
+			deadline: Duration.Input
+		) {
+			return fetchDecoded(request, read, deadline).pipe(
+				Effect.provideContext(services),
+				Effect.provideService(FetchHttpClient.RequestInit, {redirect: 'manual'}),
+				Effect.provideService(HttpClient.TracerDisabledWhen, Function.constTrue)
+			)
+		}
 
 		// What Caddy really runs, which a load given up on can still change later; none while it does not answer. Caddy takes a fetch for a browser's, so it must name its origin.
 		const running = pipe(
