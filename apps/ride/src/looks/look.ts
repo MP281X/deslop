@@ -136,6 +136,7 @@ export class Look {
 		this.painter.world.set('uPen', [PEN])
 		this.weather = 'sun'
 		this.painter.world.send()
+		this.painter.settle()
 		this.painter.world.bind('noise', this.noise)
 		this.floor.follow(ground, [])
 		this.bake()

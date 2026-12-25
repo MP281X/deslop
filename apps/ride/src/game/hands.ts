@@ -5,7 +5,7 @@ import {INK, Ink, RED, rise} from './ink.ts'
 import type {Cap, Mark} from './ink.ts'
 import {Input} from './input.ts'
 import type {InputHost, Press} from './input.ts'
-import type {Finger, Touch} from './touch.ts'
+import type {Edges, Finger, Touch} from './touch.ts'
 
 import {clamp, hyp2} from '#rules/math.ts'
 
@@ -97,10 +97,10 @@ export class Hands {
 		for (const lesson of Array.intersection(Lesson.literals, options.known)) MutableHashSet.add(this.done, lesson)
 	}
 
-	size(w: number, h: number, options: {readonly d: number; readonly low: number}) {
+	size(w: number, h: number, options: Edges & {readonly d: number}) {
 		this.low = options.low
 		this.ink.size(w, h, options.d)
-		this.input.touch.size(w, h, options.low)
+		this.input.touch.size(w, h, options)
 	}
 
 	// Shows every lesson again, one after another.

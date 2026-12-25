@@ -24,7 +24,6 @@ Pure rules (`src/rules/`, `src/bosses/`, `src/enemies/`, and the numbers in `src
 | ----------------------------------------------------------------------- | -------------------------------------- | --------------------------------------- | ------------------------------- |
 | Hit, or take what lies here                                             | Tap the mark, or anywhere on the right | Left button or J                        | X                               |
 | Heavy, dive in the air, or swap blades with the friend you lean towards | Hold the mark, in the air stroke down  | Hold hit                                | Hold X                          |
-| Cut across                                                              | Run sideways and tap                   | Run sideways and hit                    | Stick and X                     |
 | Jump                                                                    | Stroke up on the mark                  | Space                                   | A                               |
 | Dodge, held to sprint                                                   | Stroke sideways or down on the mark    | Shift, K or right button                | B                               |
 | Look, change target                                                     | Slide beside the mark, tap somebody    | Mouse, wheel or a fast flick, Q lets go | Right stick, press it to let go |

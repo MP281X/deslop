@@ -13,12 +13,12 @@ import {
 	BONED_SHADOW_VS,
 	BONED_VS,
 	HULL_FS,
+	HULL_VS,
 	NOTHING_FS,
 	SHAPE_FS,
 	STILL_SHADOW_VS,
 	STILL_VS,
 	STROKE_FS,
-	hullVs,
 	strokeVs,
 	surfaceFs
 } from './surface.ts'
@@ -35,8 +35,7 @@ const SOURCES = {
 	glow: [STILL_VS, surfaceFs('glow')],
 	glowBoned: [BONED_VS, surfaceFs('glow')],
 	ground: [STILL_VS, surfaceFs('ground')],
-	hull: [hullVs('still'), HULL_FS],
-	hullBoned: [hullVs('boned'), HULL_FS],
+	hull: [HULL_VS, HULL_FS],
 	last: [FLAT_VS, LAST_FS],
 	leaf: [LEAF_VS, LEAF_FS],
 	leafShadow: [LEAF_SHADOW_VS, NOTHING_FS],
@@ -89,6 +88,11 @@ export class Painter {
 		return new Program(this.stage.gl, vertex, fragment, String.takeRight(vertex, 60), linked => {
 			this.world.join(linked)
 		})
+	}
+
+	// Waits for every program before the first picture: one that is first needed in the fight would stop it there.
+	settle() {
+		for (const entry of Record.toEntries(this.programs)) entry[1].use()
 	}
 
 	take(brush: Brush) {

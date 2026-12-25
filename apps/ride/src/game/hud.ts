@@ -46,13 +46,15 @@ export class Hud extends Sheet {
 	private seen = 0
 	private time = 0
 	private last = ''
-	private edge = 0
+	private left = 0
+	private top = 0
 	private lies: readonly number[] = []
 
-	// `edge`: how much of the upper edge the phone keeps for itself.
-	fit(w: number, h: number, how: {readonly d: number; readonly edge: number}) {
+	// `left`, `top`: how much of its edges the phone keeps for itself.
+	fit(w: number, h: number, how: {readonly d: number; readonly left: number; readonly top: number}) {
 		this.size(w, h, how.d)
-		this.edge = how.edge
+		this.left = how.left
+		this.top = how.top
 		this.last = ''
 	}
 
@@ -129,7 +131,7 @@ export class Hud extends Sheet {
 		const beat = me.pieces === 1 && isFull && !this.isCalm ? 1 + 0.06 * (1 - Math.cos(this.time * 9)) : 1
 		const k = (isFull ? 0.94 : 0.71) * beat
 		c.save()
-		c.translate(LEFT + i * 32 + 15, TOP + this.edge + 17)
+		c.translate(this.left + LEFT + i * 32 + 15, TOP + this.top + 17)
 		c.scale(k, k)
 		c.translate(-16, -18)
 		this.shape(new Path2D(path), isFull ? BONE : INK, {colour: isFull ? INK : BONE, wide: isFull ? 3.4 : 1.6})
@@ -150,8 +152,8 @@ export class Hud extends Sheet {
 		const lies = this.lies[i] ?? 0
 		c.save()
 		c.translate(
-			LEFT + (i % ROW) * (FACE + 5) + FACE / 2,
-			TOP + this.edge + 42 + Math.floor(i / ROW) * (FACE + 5) + FACE / 2
+			this.left + LEFT + (i % ROW) * (FACE + 5) + FACE / 2,
+			TOP + this.top + 42 + Math.floor(i / ROW) * (FACE + 5) + FACE / 2
 		)
 		c.scale(FACE / 46, FACE / 46)
 		if (p.s === 'down') {

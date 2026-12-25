@@ -9,6 +9,8 @@ import {clamp, fx, fz, hyp2, wrap} from '#rules/math.ts'
 import type {Fighter, Sim} from '#rules/sim.ts'
 
 const TELL = 0.78
+// Half as wide as whoever it leaps at.
+const BODY = 0.42
 
 class Blot extends Foe {
 	private tries = 0
@@ -29,11 +31,11 @@ class Blot extends Foe {
 			hot: isIn,
 			k: 'lane',
 			long: this.far + 0.75,
-			wide: 0.52,
-			x: this.x - (isIn ? this.vx * this.t : 0),
+			wide: this.r + BODY,
+			x: isIn ? this.from[0] : this.x,
 			y: this.y,
 			yaw: this.yaw,
-			z: this.z - (isIn ? this.vz * this.t : 0)
+			z: isIn ? this.from[1] : this.z
 		})
 	}
 
@@ -131,7 +133,7 @@ class Blot extends Foe {
 			for (const p of this.sim.people) {
 				if (
 					!this.done &&
-					hyp2(p.x - this.x, p.z - this.z) < this.r + 0.42 &&
+					hyp2(p.x - this.x, p.z - this.z) < this.r + BODY &&
 					this.y < p.y + 1.5 &&
 					this.y + this.h > p.y
 				) {

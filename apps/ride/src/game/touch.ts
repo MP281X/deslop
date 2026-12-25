@@ -20,6 +20,9 @@ const FingerKind = Schema.Literals(['ask', 'eye', 'look', 'read', 'stick'])
 
 export type Said = {readonly amend: boolean; readonly by: string; readonly what: Stroke; readonly word: Word}
 
+// How much of its edges the phone keeps for itself.
+export type Edges = {readonly left: number; readonly low: number; readonly right: number}
+
 export type TouchHost = {
 	readonly free: (by: string) => void
 	// The last instant before a blow: a touch acts at once.
@@ -146,12 +149,12 @@ export class Touch {
 		this.host = host
 	}
 
-	size(w: number, h: number, low: number) {
+	size(w: number, h: number, edges: Edges) {
 		const k = w > 520 ? 1.2 : 1
 		this.wide = w
-		this.mark = {hitAt: -9999, r: 62 * k, x: w - 86 * k, y: h - low - 112 * k}
-		this.rest = {x: 78 * k, y: h - low - 116 * k}
-		this.home = {x: w * 0.72, y: Number.max(h * 0.3, h - low - 250 * k - 60)}
+		this.mark = {hitAt: -9999, r: 62 * k, x: w - edges.right - 86 * k, y: h - edges.low - 112 * k}
+		this.rest = {x: edges.left + 78 * k, y: h - edges.low - 116 * k}
+		this.home = {x: w * 0.72, y: Number.max(h * 0.3, h - edges.low - 250 * k - 60)}
 	}
 
 	get isBusy() {
@@ -251,6 +254,8 @@ export class Touch {
 		const f = this.finger(id)
 		if (Predicate.isUndefined(f)) return
 		const before = {t: f.last, x: f.x, y: f.y} as const
+		// A thumb that rests trembles.
+		if (f.k === 'read' && hyp2(x - f.x, y - f.y) < 6) return
 		// It rested since its stroke: the next one begins where it rests.
 		if (f.k === 'read' && t - f.last > 90) this.begin(f, before.x, before.y, before.t)
 		f.goTo(x, y, t)

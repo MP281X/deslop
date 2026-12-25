@@ -244,6 +244,8 @@ export class Hall {
 	private historyAcc = 0
 	private pendingHits: readonly PendingHit[] = []
 	private urgent = false
+	// As many as fought before the server started again: their places wait a moment for them.
+	private crew = {count: 0, until: 0}
 	private readonly born: number
 
 	constructor(join: Join, now: number) {
@@ -298,6 +300,7 @@ export class Hall {
 		this.heard = fight.heard
 		this.seed = fight.seed
 		applyFight(this.sim, fight)
+		this.crew = {count: fight.crew, until: this.sim.time + RECOVERS}
 		this.began = now - this.sim.time
 		this.log = []
 		this.forget()
@@ -317,7 +320,9 @@ export class Hall {
 		const humans = this.peoplePlaces
 		const highest = Array.isReadonlyArrayNonEmpty(humans) ? Number.increment(Array.max(humans, Order.Number)) : 1
 		const minCount = Number.max(Number.increment(Number.round(this.choice.sliders.friends, 0)), BASE_FIGHTERS)
-		this.sim.ensureCount(humans.length >= minCount ? highest : Number.max(minCount, highest))
+		this.sim.ensureCount(
+			Number.max(this.crew.count, humans.length >= minCount ? highest : Number.max(minCount, highest))
+		)
 		for (const p of this.sim.people) {
 			const isAway = this.seats[p.id]?.isTaken === true
 			p.setPower(isAway ? 1 : 0.2)
@@ -368,13 +373,15 @@ export class Hall {
 		const isNewer = isSame && !this.isChanged && isRecovering && join.fight.heard > this.heard
 		if (isNewer) this.resume(join.fight, now)
 		return Option.map(this.free(join), seat => {
+			const isBack = isSame && seat.isOf(join)
 			seat.give(join, line)
 			this.syncRoster()
 			const fighter = this.sim.people[seat.place]
 			if (Predicate.isNotUndefined(fighter)) {
-				if (isSame && join.isLive) {
+				if (isSame && (join.isLive || isNewer)) {
 					applyFighter(fighter, join.mark)
-				} else {
+				} else if (!isBack) {
+					// Whoever only looked away is found as they are.
 					const home = this.sim.o.place.homes[seat.place] ?? [0, 7]
 					fighter.resetAt(home[0], this.sim.groundAt(home[0], home[1]), home[1])
 				}
@@ -838,7 +845,9 @@ export class Hall {
 
 	private tick(dt: number) {
 		this.applyComing()
-		if (this.dropSilentSeats(dt)) this.syncRoster()
+		const isWaited = this.crew.count > 0 && this.sim.time > this.crew.until
+		if (isWaited) this.crew = {count: 0, until: 0}
+		if (this.dropSilentSeats(dt) || isWaited) this.syncRoster()
 		if (Array.isReadonlyArrayEmpty(this.peoplePlaces)) {
 			this.sim.time += dt
 			return

@@ -18,7 +18,7 @@ function thumb(options: {readonly isAir?: boolean; readonly isLast?: boolean} = 
 		},
 		wantsUp: Function.constant(0)
 	})
-	touch.size(382, 678, 0)
+	touch.size(382, 678, {left: 0, low: 0, right: 0})
 	touch.air = options.isAir === true
 	touch.tick(0)
 	return {heard, touch}

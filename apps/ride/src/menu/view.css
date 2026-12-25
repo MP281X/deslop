@@ -3,6 +3,7 @@
 body {
 	box-sizing: border-box;
 	padding-block: env(safe-area-inset-top) env(safe-area-inset-bottom);
+	padding-inline: env(safe-area-inset-left) env(safe-area-inset-right);
 }
 
 html,
@@ -56,7 +57,7 @@ canvas {
 	filter: drop-shadow(0 0 1.5px #0b0b0b) drop-shadow(0 0 1px #0b0b0b);
 	inline-size: 44px;
 	inset-block-start: max(10px, env(safe-area-inset-top));
-	inset-inline-end: 58px;
+	inset-inline-end: calc(58px + env(safe-area-inset-right));
 	margin: 0;
 	padding: 11px;
 	place-items: center;
@@ -77,7 +78,7 @@ canvas {
 }
 
 #again {
-	inset-inline-end: 106px;
+	inset-inline-end: calc(106px + env(safe-area-inset-right));
 }
 
 #full .out {
@@ -163,13 +164,13 @@ canvas {
 	filter: drop-shadow(0 0 1.5px #0b0b0b) drop-shadow(0 0 1px #0b0b0b);
 	inline-size: 44px;
 	inset-block-start: max(10px, env(safe-area-inset-top));
-	inset-inline-end: 10px;
+	inset-inline-end: calc(10px + env(safe-area-inset-right));
 	padding: 11px;
 	position: fixed;
 }
 
 .menu .menu-start {
-	inset-inline-end: 154px;
+	inset-inline-end: calc(154px + env(safe-area-inset-right));
 }
 
 .menu-panel {

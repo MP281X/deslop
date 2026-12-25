@@ -599,11 +599,6 @@ function wishBoss(b: PosedBoss, t: number) {
 		const blowPose = Option.map(b.b, blow => wishBossBlow(b, blow))
 		if (Option.isSome(blowPose)) return Option.getOrElse(blowPose, () => rest)
 	}
-	if (b.s === 'stuck') {
-		const base = UPS[Option.getOrElse(b.k, Function.constant(''))]?.[2] ?? rest
-		const w = Math.sin(b.t * 14) * 0.05
-		return {...base, hx: base.hx - Math.abs(w)}
-	}
 	if (b.s === 'spent') {
 		return blendBoss(spentBasePose(b, rest), rest, smooth(b.back * 0.35, b.back, b.t))
 	}

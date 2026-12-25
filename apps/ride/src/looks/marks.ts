@@ -148,6 +148,13 @@ class Squares {
 		this.isDirty = true
 	}
 
+	// A new fight begins at 0: nothing of the last one is left.
+	clear() {
+		for (const i of Array.range(0, Number.decrement(this.most))) this.values[i * this.size + 3] = NEVER
+		this.last = NEVER
+		this.isDirty = true
+	}
+
 	draw(now: number, lasts: number) {
 		if (now - this.last > lasts) return
 		this.gl.bindVertexArray(this.vao)
@@ -192,6 +199,10 @@ export class Splashes {
 	}
 
 	set time(now: number) {
+		if (now < this.now) {
+			this.drops.clear()
+			this.marks.clear()
+		}
 		this.now = now
 	}
 

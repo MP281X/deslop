@@ -34,7 +34,7 @@ const LEAST = 700
 const THIN = 0.4
 
 // The edges of the page a phone may keep for itself.
-const Side = Schema.Literals(['paddingBlockEnd', 'paddingBlockStart'])
+const Side = Schema.Literals(['paddingBlockEnd', 'paddingBlockStart', 'paddingInlineEnd', 'paddingInlineStart'])
 
 export type PlayPage = {
 	readonly body: HTMLElement
@@ -65,7 +65,7 @@ export class Play {
 	readonly input: Input
 	readonly look: Look
 	readonly cast: Cast
-	readonly pulse: Pulse
+	readonly pulse = new Pulse()
 	readonly room: Room
 	readonly sound = new Sound()
 
@@ -100,7 +100,6 @@ export class Play {
 		this.fullButton = page.full
 		this.isStill = options.still === true
 		this.cam.mode = 2
-		this.pulse = new Pulse(positiveOr(devicePixelRatio, 1))
 		this.hud = new Hud(page.hud)
 		this.look = new Look(page.canvas, room.world.sim.o.place, room.world.sim.ground, {
 			coarse: matchMedia('(pointer: coarse)').matches,
@@ -222,12 +221,9 @@ export class Play {
 
 	private desiredDpr() {
 		const [w] = this.viewportSize()
-		const least = Number.min(positiveOr(devicePixelRatio, 1), LEAST / w)
-		return pipe(
-			this.pulse.scale(),
-			Number.max(least),
-			Number.min(this.room.world.choice.sliders.scale),
-			Number.clamp({maximum: 2.5, minimum: 0.5})
+		return this.pulse.scale(
+			Number.min(positiveOr(devicePixelRatio, 1), this.room.world.choice.sliders.scale),
+			LEAST / w
 		)
 	}
 
@@ -248,8 +244,13 @@ export class Play {
 		this.look.resize(w, height, dpr)
 		this.tall = clamp((height / w - 0.8) / 0.9)
 		const d = Number.min(positiveOr(devicePixelRatio, 1), 2)
-		this.hud.fit(w, height, {d, edge: this.edge('paddingBlockStart')})
-		this.hands.size(w, height, {d, low: this.edge('paddingBlockEnd')})
+		this.hud.fit(w, height, {d, left: this.edge('paddingInlineStart'), top: this.edge('paddingBlockStart')})
+		this.hands.size(w, height, {
+			d,
+			left: this.edge('paddingInlineStart'),
+			low: this.edge('paddingBlockEnd'),
+			right: this.edge('paddingInlineEnd')
+		})
 	}
 
 	start() {
@@ -276,9 +277,15 @@ export class Play {
 				this.openedAt = performance.now()
 				this.body.classList.add('on')
 			}
-			Option.map(this.pulse.beat(dt * 1000, scriptMs, this.room.world.people.length, this.openedAt), feeling => {
-				this.room.feel(feeling)
-			})
+			Option.map(
+				this.pulse.beat(dt * 1000, scriptMs, this.room.world.people.length, {
+					opened: this.openedAt,
+					scale: this.lastScale
+				}),
+				feeling => {
+					this.room.feel(feeling)
+				}
+			)
 		}
 		this.rafId = requestAnimationFrame(loop)
 	}
@@ -324,7 +331,8 @@ export class Play {
 		const isHeld = press.isHeld || Option.contains(press.stroke, 'down')
 		const action: ActionKind =
 			press.button === 'hit' ? meaning(this.room.world.sim, me, {...stick, isHeld}) : press.button
-		me[press.amend ? 'amend' : 'press'](action)
+		if (press.amend) me.amend(action)
+		else me.press(action, {isMore: press.isHeld})
 	}
 
 	private readPlayerInput(dt: number) {

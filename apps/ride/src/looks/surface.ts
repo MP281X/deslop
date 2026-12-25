@@ -124,6 +124,7 @@ const PUDDLES = `
     vec2 pw=vW.xz+(N4(vW.xz*3.).rg-.5)*.10;
     float pz=N4(pw*1.5+31.).r*.92+N4(pw*5.+7.).g*.08+smoothstep(3.0,.2,length(vW.xz-vec2(-1.7,2.6)))*.20+uRain*.055;
     float pf=max(fwidth(pz),.003),pd=smoothstep(.645-pf,.645+pf,pz),wet=max(smoothstep(.54,.645,pz),uRain*.75);
+    if(wet>0.||pz>.62-pf){
     vec2 rp=vec2(N4(vW.xz*7.+uT*2.).r-.5,N4(vW.xz*7.-uT*1.7+40.).g-.5)*.010;
     if(uRain>0.) for(int k=0;k<2;k++){
       vec2 a=vW.xz*2.6+float(k)*.5,id=floor(a);
@@ -148,6 +149,7 @@ const PUDDLES = `
     c=mix(c,wc,pd);
     c=mix(c,uDeep*.8,smoothstep(.628-pf,.634+pf,pz)*(1.-smoothstep(.645-pf,.645+pf,pz))*.65);
     c=mix(c,uSunC,smoothstep(.645,.647+pf,pz)*(1.-smoothstep(.651,.653+pf,pz))*.45);
+    }
   }
 `
 
@@ -253,9 +255,8 @@ in float vS,vD,vH;
 out vec4 o;
 void main(){ ${FADE} o=vec4(mix(uInkC,uFog*.60,fd),clamp(vH-abs(vS)+.5,0.,1.)); }`
 
-export function hullVs(boned: Carried) {
-	// oxlint-disable-next-line @deslop/lint/no-restricted-syntax -- GLSL source: its figures are shader code, not interface text.
-	return `${WORLD_GLSL}${boned === 'boned' ? '#define BONED\n' : ''}${CARRY}${MESH_IN}
+// oxlint-disable-next-line @deslop/lint/no-restricted-syntax -- GLSL source: its figures are shader code, not interface text.
+export const HULL_VS = `${WORLD_GLSL}${CARRY}${MESH_IN}
 uniform sampler2D t_noise;
 out float vD;
 void main(){
@@ -270,7 +271,6 @@ void main(){
   vD=D;
   gl_Position=P;
 }`
-}
 
 export const HULL_FS = `${WORLD_GLSL}
 in float vD;

@@ -166,6 +166,8 @@ Effect.gen(function* () {
 			return
 		}
 		document.addEventListener('visibilitychange', () => {
+			if (document.hidden) return
+			keep(room)
 			location.reload()
 		})
 	})

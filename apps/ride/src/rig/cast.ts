@@ -46,7 +46,7 @@ export type Scene = {
 }
 
 // Before his arm is out there is nothing to warn of any more.
-function dangerOf(boss: Doorman) {
+function dangerOf(sim: Sim, boss: Doorman) {
 	const blow = Option.getOrUndefined(boss.b)
 	const kind = Option.getOrElse(boss.k, Function.constant(''))
 	if (Predicate.isUndefined(blow) || boss.s !== 'blow' || boss.t > blow.tell + blow.dur) return Option.none()
@@ -60,15 +60,27 @@ function dangerOf(boss: Doorman) {
 		yaw: boss.yaw,
 		z: boss.z
 	}
-	if (blow.ring) return Option.some<Danger>({...base, k: 'disc', long: blow.len, wide: 0})
+	if (blow.ring) {
+		const at: Doorman['lands'] = boss.lands
+		return Option.some<Danger>({
+			...base,
+			k: 'disc',
+			long: blow.len,
+			wide: 0,
+			x: at.X,
+			y: sim.groundAt(at.X, at.Z),
+			z: at.Z
+		})
+	}
 	if (Predicate.isNotUndefined(blow.arc)) {
-		return Option.some<Danger>({...base, k: 'wedge', wide: Number.min(blow.arc, 2.4)})
+		// Nearly all the way round is all the way round.
+		return Option.some<Danger>({...base, k: blow.arc > 3 ? 'disc' : 'wedge', wide: blow.arc})
 	}
 	return Option.some<Danger>({
 		...base,
 		from: 0.6,
 		k: 'lane',
-		long: Predicate.isUndefined(blow.speed) ? blow.len + 0.4 : 11,
+		long: Predicate.isUndefined(blow.speed) ? blow.len + 0.4 : boss.slides + 1.2,
 		wide: kind === 'jab' || kind === 'hook' ? 0.55 : 1.05
 	})
 }
@@ -220,7 +232,7 @@ export class Cast implements Drawn {
 	}
 
 	private warn(sim: Sim, dt: number) {
-		Option.map(dangerOf(sim.boss), sign => {
+		Option.map(dangerOf(sim, sim.boss), sign => {
 			this.dangers.put('boss', sign)
 		})
 		if (sim.boss.open > 0 && sim.boss.alive) {

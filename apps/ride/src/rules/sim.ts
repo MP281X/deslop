@@ -442,13 +442,11 @@ export class Fighter implements Bladed, MoveBody {
 	calm = 9
 	clear = 9
 	cutBy: number | string = ''
-	cutBy2: number | string = ''
 	done = false
 	dx = 0
 	dz = 1
 	eye: Option.Option<number> = Option.none()
 	falls = 0
-	firstMove: Option.Option<MoveKind> = Option.none()
 	force = 1
 	goal: Option.Option<string> = Option.none()
 	private got: readonly GotSlot[] = ['weapon']
@@ -565,7 +563,6 @@ export class Fighter implements Bladed, MoveBody {
 		this.calm = 9
 		this.any = 9
 		this.clear = 9
-		this.firstMove = Option.none()
 		this.slip = false
 		this.inChain = false
 		this.onRamp = false
@@ -575,7 +572,6 @@ export class Fighter implements Bladed, MoveBody {
 		this.wall = Option.none()
 		this.wallT = -9
 		this.cutBy = ''
-		this.cutBy2 = ''
 		this.mash = false
 		this.pace = 1
 		this.sinceCut = 9
@@ -729,10 +725,6 @@ export class Fighter implements Bladed, MoveBody {
 
 	setCutBy(key: number | string) {
 		this.cutBy = key
-	}
-
-	setCutBy2(key: number | string) {
-		this.cutBy2 = key
 	}
 
 	recordGraze() {
@@ -913,8 +905,12 @@ export class Fighter implements Bladed, MoveBody {
 		this.t = 0
 	}
 
-	press(a: ActionKind, options: {readonly aim?: readonly [number, number]} = {}) {
+	// `isMore`: the same press, held on or put right. It is no new beat.
+	press(a: ActionKind, options: {readonly aim?: readonly [number, number]; readonly isMore?: boolean} = {}) {
 		this.aim = Option.fromNullishOr(options.aim)
+		this.buf = Option.some(a)
+		this.bufT = BUFFER
+		if (options.isMore === true) return
 		this.clear = this.any
 		this.any = 0
 		this.pace += (Number.min(1, this.clear) - this.pace) * 0.3
@@ -930,8 +926,6 @@ export class Fighter implements Bladed, MoveBody {
 			this.calm = this.rest
 			this.rest = 0
 		}
-		this.buf = Option.some(a)
-		this.bufT = BUFFER
 	}
 
 	// Before the cut on the ground is through.
@@ -954,7 +948,7 @@ export class Fighter implements Bladed, MoveBody {
 	amend(a: ActionKind, options: {readonly aim?: readonly [number, number]} = {}) {
 		if (this.s === 'move' && this.t < 0.16 && !this.done) this.go('free')
 		if (Option.contains(this.buf, 'light')) this.buf = Option.none()
-		this.press(a, options)
+		this.press(a, {...options, isMore: true})
 	}
 
 	can(a: ActionKind) {
@@ -1374,11 +1368,12 @@ export class Fighter implements Bladed, MoveBody {
 	}
 
 	private tryLandingBounce() {
+		if (this.chain.n === 0) return false
 		if (this.onDoor()) {
-			if (this.chain.n > 0 && !this.did('door')) this.bounce('door', 7.5, [this.x, this.y, this.z])
+			if (this.did('door')) return false
+			this.bounce('door', 7.5, [this.x, this.y, this.z])
 			return true
 		}
-		if (this.chain.n === 0) return false
 		return pipe(
 			this.sim.stubs,
 			Array.findFirst(
@@ -1611,9 +1606,8 @@ export class Fighter implements Bladed, MoveBody {
 			Option.flatMap(m =>
 				this.sinceCut < LATE && Predicate.isNotUndefined(m.then) && !m.air ? Option.some(m.then) : Option.none()
 			),
-			Option.getOrElse(() => Option.getOrElse(this.firstMove, Function.constant('l1' as const)))
+			Option.getOrElse(Function.constant('l1' as const))
 		)
-		this.firstMove = Option.none()
 		this.swing(nextGround)
 	}
 
@@ -1809,6 +1803,8 @@ export class Fighter implements Bladed, MoveBody {
 			}
 			if (isPlunge) {
 				if (this.t < 0.1) this.vy = Number.max(this.vy, 1)
+				// The floor came up to him.
+				else if (this.ground) this.go('free')
 				return
 			}
 			this.stepNonPlungeMove(dt, spec)
@@ -1925,6 +1921,11 @@ export class Fighter implements Bladed, MoveBody {
 			this.sim.emitHurt(this, at, {down: false, from, k, nudge: false})
 		}
 	}
+}
+
+// Always past the one he means.
+function slideOf(dist: number) {
+	return clamp(dist + 3.2, 7, 21)
 }
 
 export class Doorman implements PosedBoss {
@@ -2097,7 +2098,15 @@ export class Doorman implements PosedBoss {
 		if (this.blowId !== mark.blowId) this.resetBlowFlags()
 		// A step between two messages would leave a gap in his swing.
 		const time = mark.t + lead
-		this.assignSyncFields(mark, lead, stateChanged || Math.abs(time - this.t) > 0.06 ? time : this.t)
+		const before: number = this.t
+		const bones: BossBones = this.bones
+		this.assignSyncFields(mark, lead, stateChanged || Math.abs(time - before) > 0.06 ? time : before)
+		if (stateChanged || this.s !== 'blow' || this.t <= before) return
+		// Set forward in the middle of a blow: what it swept meanwhile it hits all the same.
+		if (Option.exists(this.b, b => before < b.tell + b.dur && this.t > b.tell)) {
+			this.was = bones
+			this.sim.blow(this)
+		}
 	}
 
 	private resetBlowFlags() {
@@ -2558,7 +2567,7 @@ export class Doorman implements PosedBoss {
 		this.sinceKnee += dt
 		this.sinceHit += dt
 		if (this.s !== 'wait') {
-			this.spare = Number.min(3, this.spare + (SHARE - (this.s === 'reel' || this.s === 'stuck' ? 1 : 0)) * dt)
+			this.spare = Number.min(3, this.spare + (SHARE - (this.s === 'reel' ? 1 : 0)) * dt)
 		}
 		if (this.sinceHit > 2.5) this.guard = Number.max(0, this.guard - dt / 12)
 		if (!this.isClient && this.due && this.s !== 'reel' && this.s !== 'turn' && this.sinceHit < 0.3 && this.alive) {
@@ -2653,7 +2662,7 @@ export class Doorman implements PosedBoss {
 		const slowRate = left > 0.18 ? 1.1 : 0
 		this.turn(toTarget + bend, left > LIT ? 3.6 : slowRate, dt)
 		const stepVel = this.blowTellStepVelocity(b, left, dist)
-		const vel = b.ring && left < 0.55 ? this.stepBlowLeap(left, dist) : stepVel
+		const vel = b.ring && left < 0.55 ? this.stepBlowLeap(left) : stepVel
 		if (left < LIT && !this.said) this.announceLit(k)
 		return vel
 	}
@@ -2666,20 +2675,33 @@ export class Doorman implements PosedBoss {
 		return {vx: fx(this.yaw) * v, vz: fz(this.yaw) * v}
 	}
 
-	private stepBlowLeap(left: number, dist: number) {
-		if (Option.isNone(this.leap)) {
-			Option.map(this.tgt, target => {
-				const a = Math.atan2(target.x - this.x, target.z - this.z)
-				const q = Number.max(0, dist - 2.2)
-				this.leap = Option.some({
-					X: clamp(this.x + fx(a) * q, -13, 13),
-					Z: clamp(this.z + fz(a) * q, -13, 13),
-					x: this.x,
-					y: this.base,
-					z: this.z
-				})
-				this.sim.say('leap', {who: this})
+	// Where his leap goes from and to: just in front of whom he means.
+	get lands() {
+		return Option.getOrElse(this.leap, () => {
+			const from = {x: this.x, y: this.base, z: this.z}
+			return Option.match(this.tgt, {
+				onNone: () => ({...from, X: from.x, Z: from.z}),
+				onSome: target => {
+					const far = Number.max(0, hyp2(target.x - from.x, target.z - from.z) - 2.2)
+					const a = Math.atan2(target.x - from.x, target.z - from.z)
+					return {...from, X: clamp(from.x + fx(a) * far, -13, 13), Z: clamp(from.z + fz(a) * far, -13, 13)}
+				}
 			})
+		})
+	}
+
+	// How far he still slides.
+	get slides() {
+		if (this.landed) return Number.max(0, this.goal - hyp2(this.x - this.sx, this.z - this.sz))
+		return slideOf(
+			Option.match(this.tgt, {onNone: Function.constant(0), onSome: p => hyp2(p.x - this.x, p.z - this.z)})
+		)
+	}
+
+	private stepBlowLeap(left: number) {
+		if (Option.isNone(this.leap) && Option.isSome(this.tgt)) {
+			this.leap = Option.some(this.lands)
+			this.sim.say('leap', {who: this})
 		}
 		Option.map(this.leap, leap => {
 			const ratio = clamp(1 - left / 0.55)
@@ -2718,7 +2740,7 @@ export class Doorman implements PosedBoss {
 		this.landed = true
 		this.sx = this.x
 		this.sz = this.z
-		this.goal = clamp(dist + 3.2, 7, 21)
+		this.goal = slideOf(dist)
 		this.sim.say(k === 'slide' ? 'slide' : 'blow', {v: k, who: this})
 		if (
 			this.isClient ||
@@ -3821,7 +3843,7 @@ export class Sim {
 		const hit = cut(swing.a, swing.now, [{a: body.a, b: body.b, part: 'x', r: body.r}], Option.none(), 0)[0]
 		if (Predicate.isUndefined(hit)) return false
 		o.setCutBy(key)
-		return this.hitFriend(p, o, spec, key, hit.at)
+		return this.hitFriend(p, o, spec, hit.at)
 	}
 
 	private hitFoe(p: Fighter, foe: Foe, spec: MoveSpec, at: Vec3, dir: Vec3) {
@@ -3839,7 +3861,7 @@ export class Sim {
 		})
 	}
 
-	private hitFriend(p: Fighter, o: Fighter, spec: MoveSpec, key: number, at: Vec3) {
+	private hitFriend(p: Fighter, o: Fighter, spec: MoveSpec, at: Vec3) {
 		if (o.s === 'brace') {
 			p.finishSwing()
 			p.bounce(`shield${o.id}`, p.did(`shield${o.id}`) ? 6 : 8.8, at)
@@ -3850,7 +3872,6 @@ export class Sim {
 		if (o.s === 'move' && o.t < 0.16 && !o.done && Math.abs(wrap(Math.atan2(p.x - o.x, p.z - o.z) - o.yaw)) < 1.4) {
 			p.finishSwing()
 			o.finishSwing()
-			o.setCutBy2(key)
 			const lo = Number.min(p.id, o.id)
 			const hi = Number.max(p.id, o.id)
 			p.bounce(`blades${lo}-${hi}${o.id}`, 8.2, at)

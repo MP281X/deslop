@@ -74,7 +74,7 @@ export function changed(choice: Choice, change: Change): Choice {
 // What a chain remembers and a blade touches.
 const Name = Schema.String.check(Schema.isMaxLength(24))
 const Vec3Schema = Schema.Tuple([Schema.Finite, Schema.Finite, Schema.Finite])
-const BossStateSchema = Schema.Literals(['wait', 'idle', 'blow', 'stuck', 'spent', 'reel', 'turn', 'dead'])
+const BossStateSchema = Schema.Literals(['wait', 'idle', 'blow', 'spent', 'reel', 'turn', 'dead'])
 const TrickKindSchema = Schema.Literals(['late', 'side'])
 
 export class FighterMark extends Schema.Class<FighterMark, {readonly brand: unique symbol}>('ride/FighterMark')({
@@ -303,6 +303,7 @@ export class FightState extends Schema.Class<FightState, {readonly brand: unique
 	...WorldSnapshotFields,
 	choice: Choice,
 	coming: Schema.Array(News.cases.Changed).check(Schema.isMaxLength(64)),
+	crew: Schema.Int,
 	run: Run,
 	seed: Schema.Int
 }) {}

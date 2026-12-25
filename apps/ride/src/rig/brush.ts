@@ -82,7 +82,7 @@ export class Trail {
 		})
 		this.marks = pipe(
 			[...this.marks, ...fresh],
-			Array.filter(mark => now - mark.time <= LASTS),
+			Array.filter(mark => now >= mark.time && now - mark.time <= LASTS),
 			Array.takeRight(MOST)
 		)
 		this.count = this.marks.length > 1 ? this.marks.length * 2 : 0

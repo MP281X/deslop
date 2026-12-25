@@ -28,7 +28,7 @@ const BossTrickKind = Schema.Literals(['late', 'side'])
 export type BossTrick = {readonly kind: BossTrickKind; readonly side: number}
 
 export type BossState = typeof BossState.Type
-const BossState = Schema.Literals(['blow', 'dead', 'idle', 'reel', 'spent', 'stuck', 'turn', 'wait'])
+const BossState = Schema.Literals(['blow', 'dead', 'idle', 'reel', 'spent', 'turn', 'wait'])
 
 export type BossSpec = {
 	readonly answers: Readonly<Record<BlowKind, AnswerKind>>

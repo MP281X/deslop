@@ -181,6 +181,7 @@ export function packFight(
 		chain: packChain(sim),
 		choice: meta.choice,
 		coming: Array.takeRight(meta.coming, 64),
+		crew: sim.people.length,
 		foes: packFoes(sim.foes),
 		heard: meta.heard,
 		items: packItems(sim),
@@ -195,6 +196,8 @@ export function packFight(
 }
 
 export function applyFight(sim: Sim, fight: FightState) {
+	// First everybody, so that whom he means and every blot is there.
+	sim.ensureCount(fight.crew)
 	sim.applyFightState(fight)
 	sim.applyStubs(fight.stubs)
 	sim.applyItems(fight.items)

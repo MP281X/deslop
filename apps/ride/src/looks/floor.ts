@@ -121,6 +121,7 @@ export class Floor {
 	readonly stones: Model
 	readonly earth: Model
 	private seen = ''
+	private under: Option.Option<Ground> = Option.none()
 
 	constructor(gl: WebGL2RenderingContext) {
 		this.stones = new Model(gl)
@@ -134,8 +135,10 @@ export class Floor {
 			Array.map(stub => `${stub.tall}`),
 			Array.join(' ')
 		)}`
-		if (now === this.seen) return false
+		// A fight begun anew has a floor of its own.
+		if (now === this.seen && Option.contains(this.under, ground)) return false
 		this.seen = now
+		this.under = Option.some(ground)
 		const chance = new Chance(3)
 		const stones = new Pile(chance)
 		const earth = new Pile(chance)

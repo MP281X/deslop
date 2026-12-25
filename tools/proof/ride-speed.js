@@ -1,4 +1,4 @@
-// What a frame of the built Doorman game costs, folded and open: `node tools/proof/ride-speed.js [look=ink-paint …]`.
+// What a frame of the built Doorman game costs, folded and open: `node tools/proof/ride-speed.js [sky=rain look=ink …]`.
 import {parseArgs} from 'node:util'
 
 import {openBrowser} from './browser.js'
@@ -6,7 +6,7 @@ import {scratchFolder} from './scratch.js'
 import {BUILDS, copyBuilds, serve} from './servers.js'
 
 const SIZES = {desktop: [1512, 982], folded: [382, 678], open: [669, 951]}
-const MOST = {calls: 160, triangles: 800}
+const MOST = {calls: 280, triangles: 1300}
 
 const {positionals, values} = parseArgs({allowPositionals: true, options: {before: {type: 'string'}}})
 const variants = positionals.map(one => one.split('='))

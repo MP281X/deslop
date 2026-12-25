@@ -1,5 +1,5 @@
 // A small enemy: a body that falls, is pushed and stops at walls, and what the ink round it is worth. What one kind does stands in its own file under enemies/.
-import {Array, Function, Number, Option, Schema} from 'effect'
+import {Array, Function, Number, Option, Schema, Tuple, pipe} from 'effect'
 
 import type {Capsule} from './hits.ts'
 import {clamp, damp, fx, fz, hyp2, wrap} from './math.ts'
@@ -52,6 +52,8 @@ export abstract class Foe {
 	back = 0
 	done = false
 	far = 2
+	// Where it began what it does.
+	from: readonly [number, number] = [0, 0]
 	ground = true
 	hp: number
 	s: FoeState = 'away'
@@ -104,6 +106,7 @@ export abstract class Foe {
 
 	protected go(state: FoeState) {
 		this.s = state
+		this.from = [this.x, this.z]
 		this.t = 0
 		this.done = false
 	}
@@ -136,7 +139,14 @@ export abstract class Foe {
 			if (this.back < 0 && this.sim.boss.s !== 'turn') this.comes()
 			return
 		}
-		this.think(dt, this.prey())
+		const prey = this.prey()
+		// It cannot climb out of a hole: it seeps away and drops in anew, where people are.
+		if (this.ground && Option.exists(prey, p => p.y - this.y > 1.5)) {
+			this.leave()
+			this.back = 1.5
+			return
+		}
+		this.think(dt, prey)
 		this.carry(dt)
 		this.springBack(dt)
 	}
@@ -165,6 +175,7 @@ export abstract class Foe {
 		this.s = mark.s
 		this.t = mark.t
 		if (was === mark.s) return
+		this.from = [mark.x - mark.vx * mark.t, mark.z - mark.vz * mark.t]
 		if (mark.s === 'away') this.sim.say('gone', {v: {at: [this.x, this.y + 0.4, this.z]}, who: this})
 		else this.sim.say(was === 'away' ? 'comes' : mark.s, {who: this})
 		this.squash = mark.s === 'leap' || mark.s === 'hop' ? 7 : this.squash
@@ -205,8 +216,22 @@ export abstract class Foe {
 		const alive = Array.filter(this.sim.people, p => p.s !== 'down')
 		Option.map(Option.fromNullishOr(alive[Math.floor(this.sim.R() * alive.length)]), near => {
 			const a = Math.atan2(near.x - this.sim.boss.x, near.z - this.sim.boss.z) + (this.sim.R() < 0.5 ? -1.4 : 1.4)
-			this.x = clamp(near.x + fx(a) * 5, Number.increment(-HALF), Number.decrement(HALF))
-			this.z = clamp(near.z + fz(a) * 5, Number.increment(-HALF), Number.decrement(HALF))
+			const places = Array.makeBy(8, i => {
+				const way = a + (i * Math.PI) / 4
+				return Tuple.make(
+					clamp(near.x + fx(way) * 5, Number.increment(-HALF), Number.decrement(HALF)),
+					clamp(near.z + fz(way) * 5, Number.increment(-HALF), Number.decrement(HALF))
+				)
+			})
+			this.y = 0
+			// Not into a pillar.
+			const at = pipe(
+				places,
+				Array.findFirst(one => !this.isBlocked(one[0], one[1])),
+				Option.getOrElse(() => places[0])
+			)
+			this.x = at[0]
+			this.z = at[1]
 			this.y = this.sim.groundAt(this.x, this.z) + 3
 			this.vx = 0
 			this.vy = 0

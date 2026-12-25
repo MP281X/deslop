@@ -68,10 +68,12 @@ export class World {
 		this.brains = syncFriendBrains(this.sim, this.brains, p => p === this.sim.me)
 	}
 
-	// Whose blades are told by somebody else's machine.
+	// Whose blades are told by somebody else's machine, and who counts for a whole fighter.
 	private syncAway() {
 		for (const p of this.sim.people) {
-			p.setAway({isAway: this.isOnline && p !== this.sim.me && Array.contains(this.people, asPlace(p.id))})
+			const isAway = this.isOnline && p !== this.sim.me && Array.contains(this.people, asPlace(p.id))
+			p.setAway({isAway})
+			p.setPower(isAway || p === this.sim.me ? 1 : 0.2)
 		}
 	}
 
@@ -101,12 +103,13 @@ export class World {
 		this.heard = join.fight.heard
 		this.place = join.place
 		applyFight(this.sim, join.fight)
-		this.sim.ensureCount(Number.max(BASE_FIGHTERS, Number.increment(join.place)))
+		this.sim.ensureCount(Number.max(this.sim.people.length, Number.max(BASE_FIGHTERS, Number.increment(join.place))))
 		const me = this.sim.people[join.place]
 		if (Predicate.isNotUndefined(me)) {
 			this.sim.me = me
 			applyFighter(me, join.mark)
 		}
+		this.syncAway()
 		this.syncBrains()
 	}
 
@@ -125,7 +128,6 @@ export class World {
 		this.heard = welcome.fight.heard
 		this.people = welcome.people
 		this.place = welcome.place
-		this.sim.ensureCount(Number.max(welcome.fighters.length, Number.increment(welcome.place)))
 		applyFight(this.sim, welcome.fight)
 		for (const f of welcome.fighters) {
 			const fighter = this.sim.people[f.place]
@@ -158,6 +160,7 @@ export class World {
 		this.choice = changed(this.choice, change)
 		if (!this.isOnline) {
 			this.sim.ensureCount(Number.increment(Number.round(this.choice.sliders.friends, 0)))
+			this.syncAway()
 			this.syncBrains()
 		}
 	}
@@ -470,7 +473,9 @@ export class World {
 
 			StubBroke: Function.constVoid,
 			Take: ev => {
-				if (ev.fighterId === me.id) this.tell(Deed.cases.Take.make({stickX: me.mx, stickZ: me.mz, want: me.yaw}))
+				if (ev.fighterId === me.id) {
+					this.tell(Deed.cases.Take.make({stickX: me.mx, stickZ: me.mz, want: Math.atan2(me.mx, me.mz)}))
+				}
 			}
 		})
 	}

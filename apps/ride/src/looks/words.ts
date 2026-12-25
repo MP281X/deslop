@@ -73,7 +73,6 @@ float penAt(vec2 p,vec2 dp,float want,float amt,float seed){
   float px=fw/sp;
   return smoothstep(w*.5+px*.6,w*.5-px*.6,abs(f))*smoothstep(.09,.17,w);
 }
-float pen(vec2 p,float want,float amt,float seed){ return penAt(p,fwidth(p),want,amt,seed); }
 `
 
 // Three flat tones from the sun, lamps in steps, and a dark patch under whoever stands there.
@@ -122,11 +121,9 @@ vec3 lit(vec3 w,vec3 n,vec3 al,float shine,float wob){
 // Paper, grey and black by hand, and red that stays red.
 // oxlint-disable-next-line @deslop/lint/no-restricted-syntax -- GLSL source: its figures are shader code, not interface text.
 const INK = `
-vec3 inkOf(vec3 c,vec3 w){
-  float g=dot(c,vec3(.32,.56,.12))*(1.+1.3*uNight+.35*uRain);
-  float red=smoothstep(.16,.30,(c.r-max(c.g*1.05,c.b))*(1.+uNight)-.04),aa=max(fwidth(g),.012);
-  vec2 h=vec2(w.x+w.z*.83,w.y+w.z*.71)*mat2(.8,.6,-.6,.8);
-  float d1=pen(h,5.,clamp((.60-g)*1.5,0.,.50),3.),d2=pen(h.yx,5.,clamp((.34-g)*2.4,0.,.75),8.);
+vec3 inkOf(vec3 c,float g,float aa,vec2 h,vec2 dh){
+  float red=smoothstep(.16,.30,(c.r-max(c.g*1.05,c.b))*(1.+uNight)-.04);
+  float d1=penAt(h,dh,5.,clamp((.60-g)*1.5,0.,.50),3.),d2=penAt(h.yx,dh.yx,5.,clamp((.34-g)*2.4,0.,.75),8.);
   vec3 k=vec3(mix(.66,.955,smoothstep(.60-aa,.60+aa,g)));
   k=mix(k,vec3(.43),smoothstep(.36+aa,.36-aa,g));
   k=mix(k,vec3(.035),max(d1,d2));
@@ -139,8 +136,11 @@ vec3 inkOf(vec3 c,vec3 w){
 vec3 style(vec3 c,vec3 w){
   float g=field(w),rage=red_;
   float f=max(fwidth(g),.004);
-  vec3 inked=inkOf(c,w);
+  float grey=dot(c,vec3(.32,.56,.12))*(1.+1.3*uNight+.35*uRain),aa=max(fwidth(grey),.012);
+  vec2 h=vec2(w.x+w.z*.83,w.y+w.z*.71)*mat2(.8,.6,-.6,.8),dh=fwidth(h);
+  // How things change from pixel to pixel is asked above; most of the picture needs no more than that.
   if(g>.35) return c;
+  vec3 inked=inkOf(c,grey,aa,h,dh);
   vec3 k=mix(g<.2?inked:c,c,smoothstep(-f,f,g));
   if(uStyle<=0.) return k;
   vec3 nt=uStyle>=1.?mix(vec3(1.),vec3(.50,.50,.62),uNight):vec3(1.);
