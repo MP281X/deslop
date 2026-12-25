@@ -5,21 +5,20 @@ import {STATE_SYMBOLS} from '@deslop/components/sections'
 import {Empty} from '@deslop/components/web/feedback'
 import {ROW_OPEN} from '@deslop/components/web/menu'
 import type {WebHost} from '@deslop/components/web/page'
-import {Tiles} from '@deslop/components/web/tiles'
+import {Tiles, panelLayout} from '@deslop/components/web/tiles'
 
 import type {OpmScreen} from '#app.ts'
 
-import {CHAPTERS, COVER_SHAPE, NO_CHAPTERS, chapterPath} from './screen.ts'
+import {CHAPTERS, NO_CHAPTERS, chapterPath} from './screen.ts'
 import type {ChapterRow, SectionId} from './screen.ts'
 
-// Every chapter as its cover: the one being read first and large, with how far; then what is new; then the rest, dimmed once read. The shelf comes first, as `h.lazy` tells its calls apart; the grid stays as drawn while the reader over it turns pages.
+// Every chapter as a panel of a manga page, read from the right: the one being read first and large, with how far, or else the newest; then what is new; then the rest, dimmed once read. The shelf comes first, as `h.lazy` tells its calls apart; the grid stays as drawn while the reader over it turns pages.
 function shelfTiles(h: WebHost, shelf: OpmScreen['shelf'], row: OpmScreen['row'], section: SectionId) {
 	return Tiles(h, {
 		key: shelf.searched ? 'found' : section,
 		label: CHAPTERS.label,
-		leads: shelf.leads,
+		layout: panelLayout(shelf.rows.length),
 		rows: Array.map(shelf.rows, chapter => ({chapter, id: chapter.id})),
-		shape: COVER_SHAPE,
 		tile: (found: {readonly chapter: ChapterRow; readonly id: string}) => ({
 			badge: found.chapter.badge,
 			dimmed: found.chapter.state === 'read',

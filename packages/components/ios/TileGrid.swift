@@ -17,40 +17,34 @@ struct TileGrid: Equatable {
     }
   }
 
+  // Between a tile and the next one down.
   let gap: CGFloat
   let frames: [CGRect]
+  // How each stands in its frame where that is not the whole of it.
+  let panels: [TileShape.Panel]
 
   var height: CGFloat { frames.map(\.maxY).max() ?? 0 }
 
-  init(_ shape: TileShape, tiles: Int, wide: Bool, width: CGFloat) {
-    // Each picture in its own shape, about as many columns as make a tile 150 points wide.
-    if let wall = shape.walls?.min(by: { abs(width / CGFloat($0.columns) - 150) < abs(width / CGFloat($1.columns) - 150) }) {
-      let side = max(width / (CGFloat(wall.columns) + CGFloat(wall.columns - 1) * wall.gap), 0)
-      let gap = side * wall.gap
-      self.gap = gap
-      frames = wall.boxes.prefix(tiles).map {
-        CGRect(
-          x: CGFloat($0.column) * (side + gap), y: $0.top * side,
-          width: CGFloat($0.span) * (side + gap) - gap, height: $0.height * side)
-      }
+  init(_ shape: TileShape, tiles: Int, width: CGFloat) {
+    // A manga page, about a phone wide for each of its slabs.
+    if let page = shape.pages?.min(by: { abs(width / CGFloat($0.slabs) - 440) < abs(width / CGFloat($1.slabs) - 440) }) {
+      gap = 0
+      panels = Array(page.panels.prefix(tiles))
+      frames = panels.map { CGRect(x: $0.box.x * width, y: $0.box.y * width, width: $0.box.width * width, height: $0.box.height * width) }
       return
     }
-    let gap: CGFloat = 8
-    let columns = max(wide ? shape.wide : shape.narrow, 1)
-    let side = max((width - gap * CGFloat(columns - 1)) / CGFloat(columns), 0)
-    let tile = CGSize(width: side, height: side / shape.shape)
-    // The first, two columns wide beside three lines of the others.
-    let lines = 3
-    let beside = shape.leads && tiles > 1 ? max(columns - 2, 0) : 0
+    // Each picture in its own shape, about as many columns as make a tile 150 points wide.
+    let wall = shape.walls?.min { abs(width / CGFloat($0.columns) - 150) < abs(width / CGFloat($1.columns) - 150) }
+    let columns = CGFloat(wall?.columns ?? 1)
+    let share = CGFloat(wall?.gap ?? 0)
+    let side = max(width / (columns + (columns - 1) * share), 0)
+    let gap = side * share
     self.gap = gap
-    frames = (0..<tiles).map { at in
-      if beside > 0, at == 0 {
-        return CGRect(x: 0, y: 0, width: side * 2 + gap, height: (tile.height + gap) * CGFloat(lines) - gap)
-      }
-      let near = beside > 0 && at <= beside * lines
-      let cell = beside > 0 ? at + 2 * lines - 1 : at
-      let (line, column) = near ? ((at - 1) / beside, 2 + (at - 1) % beside) : (cell / columns, cell % columns)
-      return CGRect(origin: CGPoint(x: CGFloat(column) * (side + gap), y: CGFloat(line) * (tile.height + gap)), size: tile)
+    panels = []
+    frames = (wall?.boxes ?? []).prefix(tiles).map {
+      CGRect(
+        x: CGFloat($0.column) * (side + gap), y: $0.top * side,
+        width: CGFloat($0.span) * (side + gap) - gap, height: $0.height * side)
     }
   }
 
@@ -61,14 +55,73 @@ struct TileGrid: Equatable {
     return Place(id: tiles[at].id, at: at, fraction: (y - frames[at].minY) / max(frames[at].height, 1))
   }
 
-  // The same view among other tiles. Pictures in their own shapes stand from the foot up, so each older than a change keeps its distance to there.
+  // The same view among other tiles. Pictures in their own shapes stand from the foot up, so each older than a change keeps its distance to there. A manga page stays where it is: reading a chapter moves it to the top, and the page must not follow.
   func held(_ place: Place, to next: [TileContent], in after: TileGrid) -> Place? {
-    after == self ? place.kept(in: next) : after.place(top(place) + after.height - height, in: next)
+    if !panels.isEmpty {
+      // Never found anew from where the page is, as each time could settle on a panel a little higher.
+      let at = min(place.at, next.count - 1)
+      return Place(id: next[at].id, at: at, fraction: place.fraction)
+    }
+    return after == self ? place.kept(in: next) : after.place(top(place) + after.height - height, in: next)
   }
 
   func top(_ place: Place) -> CGFloat {
     guard place.at < frames.count else { return 0 }
     return frames[place.at].minY + place.fraction * frames[place.at].height
+  }
+}
+
+// A tile's outline: the whole of its frame, or the slanted panel it is. A fold turns one into the other's shape.
+struct TileOutline: Shape, Equatable {
+  let isSlanted: Bool
+  typealias Corner = AnimatablePair<CGFloat, CGFloat>
+
+  // Clockwise from the top left, as shares of the frame.
+  var corners: AnimatablePair<AnimatablePair<Corner, Corner>, AnimatablePair<Corner, Corner>>
+  var animatableData: AnimatablePair<AnimatablePair<Corner, Corner>, AnimatablePair<Corner, Corner>> {
+    get { corners }
+    set { corners = newValue }
+  }
+
+  init(_ panel: TileShape.Panel?) {
+    isSlanted = panel != nil
+    let points = panel?.corners.map { Corner($0.x, $0.y) } ?? []
+    let all = points.count == 4 ? points : [Corner(0, 0), Corner(1, 0), Corner(1, 1), Corner(0, 1)]
+    corners = AnimatablePair(AnimatablePair(all[0], all[1]), AnimatablePair(all[2], all[3]))
+  }
+
+  private func point(_ corner: Corner, in rect: CGRect) -> CGPoint {
+    CGPoint(x: rect.minX + corner.first * rect.width, y: rect.minY + corner.second * rect.height)
+  }
+
+  func path(in rect: CGRect) -> Path {
+    Path {
+      $0.addLines([corners.first.first, corners.first.second, corners.second.first, corners.second.second].map { point($0, in: rect) })
+      $0.closeSubpath()
+    }
+  }
+
+  // A strip along its foot, as long as a share of it, from the right as a manga's pages go.
+  func foot(_ share: CGFloat, height: CGFloat) -> some Shape {
+    Foot(outline: self, share: share, height: height)
+  }
+
+  private struct Foot: Shape {
+    let outline: TileOutline
+    let share: CGFloat
+    let height: CGFloat
+
+    func path(in rect: CGRect) -> Path {
+      let from = outline.point(outline.corners.second.first, in: rect)
+      let end = outline.point(outline.corners.second.second, in: rect)
+      let to = CGPoint(x: from.x + (end.x - from.x) * share, y: from.y + (end.y - from.y) * share)
+      // Past both ends, where the outline cuts it.
+      let start = CGPoint(x: from.x + rect.width, y: from.y + (from.y - end.y) / max(from.x - end.x, 1) * rect.width)
+      return Path {
+        $0.addLines([start, to, CGPoint(x: to.x, y: to.y - height), CGPoint(x: start.x, y: start.y - height)])
+        $0.closeSubpath()
+      }
+    }
   }
 }
 
