@@ -56,7 +56,7 @@ function zoom(event: MouseEvent) {
 	})
 }
 
-// A picture that did not come leaves the small one under it alone, until it is asked for again.
+// A picture that did not come shows no broken mark, only the small one under it, until it is asked for again.
 function lose(event: Event) {
 	if (event.target instanceof HTMLImageElement && String.isEmpty(event.target.alt)) {
 		event.target.toggleAttribute('hidden', true)
