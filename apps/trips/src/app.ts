@@ -146,6 +146,11 @@ const Screen = definition.make({
 			Array.filter(doc => Option.exists(open, shown => shown.id === doc.rideId)),
 			Array.map(Struct.get('id'))
 		)
+		// With no trip ahead the last one's tickets are read only once it is opened.
+		const previewed =
+			Option.isSome(id) ||
+			Option.isSome(ticket) ||
+			!Option.exists(Option.all({board, open}), found => travelled(found.board, found.open.id))
 		const dismissed = p.part((el, event: string) => el.on(event, Message.ClosedFailure()))
 		return {
 			// Hears one of a leg's actions by its id, from its menu, its swipe or its context menu.
@@ -215,6 +220,7 @@ const Screen = definition.make({
 				shown: past
 			},
 			previewIds,
+			previewed,
 			// Asked before a train goes.
 			question: Option.map(askedOf(model), ride =>
 				deleteQuestion(`${titleOf(ride)} to ${placeAndDay(ride)}`, {
@@ -293,7 +299,7 @@ export function TripsApp<V extends View.Elements, R>(
 	return app(elements, (h, screen) =>
 		TicketPreview(h, {
 			key: 'ticket-preview',
-			props: {ids: screen.previewIds, local: screen.local, ride: screen.opened},
+			props: {ids: screen.previewIds, local: screen.local, ride: screen.opened, wanted: screen.previewed},
 			view: preview =>
 				view(h, {...screen, preview, reload: (el, event) => screen.retry(screen.reload(el, event), event)})
 		})
