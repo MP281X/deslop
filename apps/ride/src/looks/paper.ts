@@ -144,7 +144,8 @@ vec3 shadowed(vec3 c, float s) {
 	c = mix(c, mix(vec3(1.0, 0.80, 0.40), CREAM, max(band(g, 0.5).x, crisp(wide - 0.25, beside))), 1.0 - crisp(wide, beside));
 	c *= mix(0.80, 1.12, smoothstep(-6.0, 5.0, g.w.y - 0.5 * (hh(p + vec2(0.0, 14.0)) + hh(p - vec2(0.0, 14.0)))));
 	if (g.d < 45.0) c *= 1.0 + 0.12 * calm(0.0) * (textureLod(paint, p / 3.2, log2(max(1.0, 200.0 * g.d / tm.w))).g - 0.5) * (1.0 - smoothstep(10.0, 45.0, g.d));
-	return sunk(g, c + (c * 0.75 + 0.10) * 0.6 * rush(p, g.d), CREAM * 0.9, 0.5);`,
+	if (g.d < 95.0) c += (c * 0.75 + 0.10) * 0.25 * rush(p, g.d);
+	return sunk(g, c, CREAM * 0.9, 0.5);`,
 		haze: 'return mix(c, tinted(air.rgb, vec3(0.60, 0.75, 0.95), vec3(0.55, 0.78, 0.84)), (1.0 - exp(-max(0.0, d - 70.0) * 0.0032)) * 0.86);',
 		// One sheet behind the other, each with a larger hole, down to the light; then banks of cloud and two far hills. Only those whose edge can be near are asked: `sure` and `low` lie wholly over what is behind them.
 		sky: `
