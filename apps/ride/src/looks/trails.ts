@@ -11,7 +11,7 @@ export const trails = makeLook({
 	isClear: true,
 	lines: {giant: 0.07, rider: 0.02},
 	name: 'Long exposure',
-	// light: a colour c of the meadow's night, in another land that land's own hue burning as bright. way: a line's colour, by how steep the land is there: on a meadow it burns gold where one falls and cools to blue where one climbs. over: a colour of the sky.
+	// light: a colour c of the meadow's night, in another land that land's own hue burning as bright. way: a line's colour, by how steep the land is there: on a meadow it burns gold where one falls and cools to blue where one climbs.
 	// lines: how much of a line of light lies here, how much of its glow, and which line it is.
 	// drift: how far what a dot shows runs on over a face in one picture, because you ride. drawn: a line w thick, f from its middle, blurred by a: at full speed lines that sweep past melt into one light instead of flickering.
 	// lamps: what the riders' own lights throw on the land.
@@ -31,9 +31,6 @@ vec3 way(int o, float slope) {
 	if (slope >= 0.55) return up;
 	up = mix(mix(light(tone[o + 6].rgb, vec3(0.96, 0.60, 0.20), vec3(1.0, 0.16, 0.42)), light(tone[o + 2].rgb, vec3(0.21, 0.48, 0.19), vec3(0.62, 0.20, 1.0)), smoothstep(-0.02, 0.22, slope)), up, smoothstep(0.18, 0.55, slope));
 	return mix(up, fall, smoothstep(0.0, 0.10, -slope));
-}
-vec3 over(int i, vec3 meadow, vec3 c) {
-	return tinted(mix(high[i].rgb, high[i + 13].rgb, rim.y), meadow, c);
 }
 vec3 drift(vec3 w, vec3 n) {
 	vec3 r = normalize(w - eye.xyz);

@@ -171,6 +171,8 @@ export type Mesh = {
 	readonly grain: number
 	readonly marks: number
 	readonly outside: number
+	// Its corners as they came, for who grows something on them.
+	readonly skin: Uint8Array
 	readonly triangles: WebGLBuffer
 }
 
@@ -190,6 +192,7 @@ class Shipment {
 			grain: shape.grain,
 			marks: shape.marks,
 			outside: shape.outside,
+			skin: shape.corners,
 			triangles: gl.createBuffer()
 		}
 	}
