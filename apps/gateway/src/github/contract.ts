@@ -1,19 +1,15 @@
-import {DateTime, Schema, pipe} from 'effect'
-import type {Redacted} from 'effect'
+import {Schema, pipe} from 'effect'
 
 import {SIGN_IN_APPS} from '@deslop/components/apps'
 import {GitHubId} from '@deslop/runtime/shared/auth'
 
 export type GitHubOAuthState = typeof GitHubOAuthState.Type
 export const GitHubOAuthState = pipe(Schema.NonEmptyString, Schema.brand('OAuthState'))
-export const GitHubClientId = pipe(Schema.String, Schema.brand('GitHubClientId'))
 
-export class AppSignIn extends Schema.Class<AppSignIn, {readonly brand: unique symbol}>('gateway/AppSignIn')({
-	app: Schema.Literals(SIGN_IN_APPS)
-}) {}
+export const SignInApp = Schema.Literals(SIGN_IN_APPS)
 
 export class SignInParams extends Schema.Class<SignInParams, {readonly brand: unique symbol}>('gateway/SignInParams')({
-	app: Schema.OptionFromOptionalKey(AppSignIn),
+	app: Schema.OptionFromOptionalKey(SignInApp),
 	next: Schema.NonEmptyString
 }) {}
 
@@ -24,22 +20,9 @@ export class PendingSignIn extends Schema.Class<PendingSignIn, {readonly brand: 
 	...SignInParams.fields,
 	expires: Schema.DateTimeUtcFromMillis,
 	verifier: Schema.RedactedFromValue(Schema.NonEmptyString)
-}) {
-	// A sign-in stays open for ten minutes from its start.
-	static start(flow: SignInParams, verifier: Redacted.Redacted, now: DateTime.Utc) {
-		return PendingSignIn.make({app: flow.app, expires: DateTime.add(now, {minutes: 10}), next: flow.next, verifier})
-	}
-
-	static isOpen(pending: PendingSignIn, now: DateTime.Utc) {
-		return DateTime.isGreaterThan(pending.expires, now)
-	}
-}
+}) {}
 
 export const PendingSignInJson = Schema.fromJsonString(PendingSignIn)
-
-export class CallbackParams extends Schema.Class<CallbackParams, {readonly brand: unique symbol}>(
-	'gateway/CallbackParams'
-)({code: Schema.NonEmptyString, state: GitHubOAuthState}) {}
 
 // GitHub answers a refused exchange with 200 and an error code.
 export class GitHubRefusal extends Schema.Class<GitHubRefusal, {readonly brand: unique symbol}>(
