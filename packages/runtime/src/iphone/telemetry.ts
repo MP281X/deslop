@@ -1,4 +1,4 @@
-import {Clock, Context, Effect, Exit, FiberSet, Layer, MutableRef, Number, Option, Record} from 'effect'
+import {Clock, Context, Duration, Effect, Exit, FiberSet, Layer, MutableRef, Option, Record} from 'effect'
 
 import {FetchHttpClient} from 'effect/http'
 import {Atom} from 'effect/reactivity'
@@ -34,18 +34,20 @@ const layerFirstFrame = Layer.unwrap(
 	})
 )
 
-declare type Fold = {readonly attributes: Record.ReadonlyRecord<string, boolean | number>; readonly lasted: number}
+declare type Fold = {
+	readonly attributes: Record.ReadonlyRecord<string, boolean | number>
+	readonly ended: number
+	readonly lasted: number
+}
 
 declare type FoldEvents = {addListener: (event: 'folded', listener: (fold: Fold) => void) => {remove: () => void}}
 
-// Each fold as Swift watched it, from the hinge's first degree until it rests: its frames, how many were late and the longest wait for one, in milliseconds.
+// Each fold as Swift watched it, from the hinge's first degree to its last: its frames, how many were late and the longest wait for one, in milliseconds.
 const layerFolds = Layer.effectDiscard(
 	Effect.gen(function* () {
 		const run = yield* FiberSet.makeRuntime()
 		const tell = Effect.fnUntraced(function* (fold: Fold) {
-			const tracer = yield* Effect.tracer
-			const end = yield* Clock.currentTimeNanos
-			const span = tracer.span({
+			const span = (yield* Effect.tracer).span({
 				annotations: Context.empty(),
 				kind: 'internal',
 				links: [],
@@ -53,12 +55,12 @@ const layerFolds = Layer.effectDiscard(
 				parent: Option.none(),
 				root: true,
 				sampled: true,
-				startTime: end - BigInt(Number.round(fold.lasted * 1e6, 0))
+				startTime: Duration.toNanosUnsafe(fold.ended - fold.lasted)
 			})
 			Record.map(fold.attributes, (value, name) => {
 				span.attribute(name, value)
 			})
-			span.end(end, Exit.void)
+			span.end(Duration.toNanosUnsafe(fold.ended), Exit.void)
 		})
 		yield* Effect.acquireRelease(
 			Effect.sync(() =>

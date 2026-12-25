@@ -51,7 +51,7 @@ function touch(at) {
 
 const scroll = ['--duration-ms', '120', '--no-post-gesture-stabilization']
 
-// In the order they are made, starting and ending folded, so each one leaves the app where the next begins.
+// In the order they are made. Only those in `fromOpen` begin open.
 const gestures = {
 	unfold: () => hinge([0, 0], [1000, 180]),
 	fold: () => hinge([0, 180], [1000, 0]),
@@ -69,6 +69,8 @@ const gestures = {
 	open: () => touch(values.open),
 	close: () => touch(values.close)
 }
+
+const fromOpen = ['fold', 'folded']
 
 function median(numbers) {
 	return numbers.toSorted((one, other) => one - other)[Math.floor(numbers.length / 2)] ?? 0
@@ -135,16 +137,20 @@ const runs = []
 for (let turn = 0; turn < Number(values.runs); turn++) {
 	for (const app of apps) {
 		await act('open', app, '--no-snapshot')
-		await gestures.folded().catch(() => {})
 		await sleep(turn === 0 ? 3000 : 700)
 		// Look at it: an app that shows an error is quick too.
 		if (turn === 0) console.log((await act('screenshot', join(tmpdir(), `motion-${app}.png`))).stdout.trim())
 		for (const gesture of asked) {
+			await act('fold', fromOpen.includes(gesture) ? 'open' : 'closed')
+			await sleep(500)
 			const from = Number(await mac(`wc -l < ${files}-${app}.csv`))
-			// Under load the device tools sometimes lose a gesture: that run is left out.
+			// Under load the device tools sometimes lose a gesture: that run is left out. Without its item opened or closed, all that follow would measure another page.
 			const made = await gestures[gesture]().then(
 				() => true,
-				() => false
+				problem => {
+					if (gesture in values) throw problem
+					return false
+				}
 			)
 			await sleep(700)
 			const lines = (await mac(`tail -n +${from} ${files}-${app}.csv`)).trim().split('\n').slice(0, -1)
