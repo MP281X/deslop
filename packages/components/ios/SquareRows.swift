@@ -66,7 +66,7 @@ struct SquareRows: View {
 }
 
 // The newest hours of a week, a character to a square as `shared/squares.ts` writes them.
-private struct Squares: View {
+struct Squares: View {
   let cells: String
   let hours: Int
   let color: Color
