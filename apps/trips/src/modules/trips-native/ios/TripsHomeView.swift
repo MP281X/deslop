@@ -287,9 +287,6 @@ private struct LinesPage: View {
           .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
       }
-      // Days that change sides do it at once: while they grow, the way to one of them leads nowhere.
-      .transaction(value: apart) { $0 = .still }
-      .transaction(value: page.opened?.id) { if apart { $0 = .still } }
       .scrollIndicators(.hidden)
       .scrollBounceBehavior(.always)
       // Clear of what lies over its foot.
@@ -306,6 +303,9 @@ private struct LinesPage: View {
           BoardButton(open: open, zoom: zoom, board: actions.board).offset(thumb(bounds)).padding(.bottom, 12)
         }
       }
+      // Days that change sides do it at once: while they grow, the way to one of them leads nowhere.
+      .transaction(value: apart) { $0 = .still }
+      .transaction(value: page.opened?.id) { if apart { $0 = .still } }
     }
     .onChange(of: page.opened, initial: true) { before, opened in
       // The first place is where it starts, not a way there.
