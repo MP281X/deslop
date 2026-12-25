@@ -26,7 +26,9 @@ export const ListPlace = Mount.makeStream('SplitListPlace', {args: {key: Schema.
 			if (node.scrollTop !== opening.left) return
 			node.scrollTo({top})
 			opening.left = node.scrollTop
-			if (opening.left < top && frames > 0) opening.frame = requestAnimationFrame(() => open(Number.decrement(frames)))
+			// Tiles on their way say nothing of how tall it will be.
+			const left = Predicate.isNull(node.querySelector('[aria-busy]')) ? Number.decrement(frames) : frames
+			if (opening.left < top && frames > 0) opening.frame = requestAnimationFrame(() => open(left))
 		}
 		// Drawn under what covers its page, such as a chapter opened from a search, it scrolls only once it shows.
 		const shown = new ResizeObserver(() => {

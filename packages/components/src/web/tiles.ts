@@ -58,7 +58,7 @@ export type TileOptions<M> = {
 	readonly title: string
 }
 
-type Edges = {readonly bottom: number; readonly left: number; readonly right: number; readonly top: number}
+export type Edges = {readonly bottom: number; readonly left: number; readonly right: number; readonly top: number}
 
 // How far an arrow goes from one tile to another, none where it does not lead there.
 function wayTo(key: string, from: Edges, to: Edges) {
@@ -80,11 +80,7 @@ function wayTo(key: string, from: Edges, to: Edges) {
 const byWay = Order.mapInput(Order.Number, (way: {readonly away: number}) => way.away)
 
 // Where an arrow leads from tile `at` where each has its own height: the nearest that way, and of those as near the first.
-export function tileToward(
-	key: string,
-	at: number,
-	tiles: readonly {readonly bottom: number; readonly left: number; readonly right: number; readonly top: number}[]
-) {
+export function tileToward(key: string, at: number, tiles: readonly Edges[]) {
 	if (key === 'Home') return Option.some(0)
 	if (key === 'End') return Option.some(Number.decrement(tiles.length))
 	return pipe(
@@ -252,8 +248,11 @@ const TilesInput = Mount.makeStream('DeslopTilesInput', {args: {}}, (node: HTMLE
 		function settle() {
 			remember({moved: false})
 			const links = Array.fromIterable(node.querySelectorAll<HTMLElement>('[data-tile] [data-row-link]'))
-			// Deleted, it leaves its focus to the tile that took its place.
-			if (document.activeElement === document.body) {
+			const on = Option.fromNullishOr(document.activeElement?.closest<HTMLElement>('[data-tile]'))
+			if (Option.exists(on, tile => node.contains(tile))) {
+				MutableRef.set(last, Option.map(on, knownOf))
+			} else if (document.activeElement === document.body) {
+				// Deleted, it leaves its focus to the tile that took its place.
 				pipe(
 					MutableRef.get(last),
 					Option.filter(tile => Predicate.isNull(node.querySelector(tile.selector))),
@@ -296,7 +295,6 @@ const TilesInput = Mount.makeStream('DeslopTilesInput', {args: {}}, (node: HTMLE
 				return
 			}
 			const tile = Option.fromNullishOr(event.target.closest<HTMLElement>('[data-tile]'))
-			MutableRef.set(last, Option.map(tile, knownOf))
 			settle()
 			// Focus that comes back while the page takes its new shape, such as with Back, shows its tile whole.
 			if (!holding() && node.clientWidth === MutableRef.get(drawnAt)) return
@@ -522,7 +520,7 @@ export function TileBones<M>(h: Html.H<M>, layout: TileLayout) {
 	return h.div
 		.key('bones')
 		.class('ui-bones')
-		.attrs({role: 'status'})
+		.attrs({'aria-busy': 'true', role: 'status'})
 		.children(
 			h.span.key('label').class('ui-hidden').children('Loading'),
 			TileColumns(h, {
