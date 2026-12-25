@@ -90,7 +90,7 @@ vec3 parted(Body b, vec3 c) {
 		figure: `
 	vec4 t = wrap(paint, b, b.kind == RIDER ? 0.9 : 0.6);
 	float k = dot(b.n, SUN) + (t.r - 0.5) * 0.5;
-	vec3 c = b.kind == GIANT || b.kind == RUBBLE ? dyed(b.c) : b.kind == TREE && (b.part & 1) == 1 ? tinted(b.c, vec3(0.36, 0.61, 0.20), vec3(0.20, 0.61, 0.30)) : b.c, q = mix(dim(c) * 0.62, dim(c) * 1.15, crisp(-0.45, k));
+	vec3 c = b.kind == GIANT || b.kind == RUBBLE ? dyed(b.c) : b.kind == TREE && (b.part & 1) == 1 && b.c.g > b.c.r ? tinted(b.c, vec3(0.36, 0.61, 0.20), vec3(0.20, 0.61, 0.30)) : b.c, q = mix(dim(c) * 0.62, dim(c) * 1.15, crisp(-0.45, k));
 	q = mix(mix(q, c, crisp(0.08, k)), mix(c, vec3(1.0, 0.95, 0.8), 0.42), crisp(0.8, k)) * mix(0.72, 1.08, smoothstep(0.1, 0.7, t.g));
 	if (isHeart(b)) q = mix(vec3(0.42, 0.05, 0.12), vec3(0.95, 0.22, 0.12), b.hot);
 	return vec4(b.kind == GIANT ? warm(b, q) : parted(b, q), 0.0);`,

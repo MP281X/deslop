@@ -1,5 +1,5 @@
 // What grows on the skin of a giant, whatever its body: thousands of feathers, each on a corner of the clay and moving with it.
-import {Array, Number, Option, pipe} from 'effect'
+import {Array, Number, Option} from 'effect'
 
 import {CORNER, blankClay, clayInputs} from './clay.ts'
 import type {Many} from './look.ts'
@@ -30,7 +30,7 @@ uniform float k, size, glow, who, clear, open;
 uniform vec3 you;
 out vec3 c;
 void main() {
-	vec3 v = a * k, w = into(vec4(v, 1.0)), nn = normalize(into(vec4(n.xyz, 0.0))), down = into(vec4(v.x * 0.5, -1.0, v.z * 0.5, 0.0));
+	vec3 v = a * k, w = into(vec4(v, 1.0)), up = into(vec4(n.xyz, 0.0)), nn = normalize(up), down = into(vec4(v.x * 0.5, -1.0, v.z * 0.5, 0.0));
 	float d = distance(w, eye.xyz), r = float(gl_InstanceID % 1021);
 	int part = int(n.w * 127.0 + 0.5);
 	Tuft t = Tuft(corner, normalize(down - nn * dot(down, nn)), vec2(h1(r), h1(r + 0.5)), Body(dye(part), nn, n.xyz, v, w, d, ${options.hot}, ${options.big}, ${options.kind}, part, int(who)));
@@ -38,8 +38,8 @@ void main() {
 	c = mix(haze(c, w, d), c, clear);
 	vec3 way = you - eye.xyz, to = w - eye.xyz;
 	float s = dot(to, way) / dot(way, way);
-	// None grows where the brush leaves a hole between the eye and you.
-	if (s >= 0.96 || length(to - way * s) >= open * 1.4) w = grow(t);
+	// None grows on a part that is gone, which has no size, nor where the brush leaves a hole between the eye and you.
+	if (length(cross(up, down)) > 0.0 && (s >= 0.96 || length(to - way * s) >= open * 1.4)) w = grow(t);
 	gl_Position = VP * vec4(w, 1.0);
 }`,
 			`in mediump vec3 c;
@@ -61,36 +61,34 @@ void main() {
 		)
 	}
 
-	// Which corners of a shape carry one, picked evenly and laid on the chip the first time.
+	// Which corners of a shape carry one, picked evenly and laid on the chip once. Says whether that was now.
 	sew(mesh: Mesh) {
-		return pipe(
-			this.on,
-			Array.findFirst(one => one.mesh === mesh),
-			Option.getOrElse(() => {
-				const size = mesh.skin.length / CORNER
-				const count = Number.min(size, this.tufts.count)
-				const corners = new Uint8Array(count * CORNER)
-				Array.forEach(Array.range(0, Number.decrement(count)), n => {
-					const from = Math.floor((n * size) / count) * CORNER
-					corners.set(mesh.skin.subarray(from, from + CORNER), n * CORNER)
-				})
-				const sewn = {count, layout: this.lay(this.stage.buffer(corners)), mesh}
-				this.on = [...this.on, sewn]
-				return sewn
-			})
-		)
+		if (Array.some(this.on, one => one.mesh === mesh)) return false
+		const size = mesh.skin.length / CORNER
+		const count = Number.min(size, this.tufts.count)
+		const corners = new Uint8Array(count * CORNER)
+		Array.forEach(Array.range(0, Number.decrement(count)), n => {
+			const from = Math.floor((n * size) / count) * CORNER
+			corners.set(mesh.skin.subarray(from, from + CORNER), n * CORNER)
+		})
+		this.on = [...this.on, {count, layout: this.lay(this.stage.buffer(corners)), mesh}]
+		return true
 	}
 
 	draw(mesh: Mesh) {
-		const sewn = this.sew(mesh)
+		this.sew(mesh)
 		this.program.one('k', mesh.grain)
-		this.stage.gl.bindVertexArray(sewn.layout)
-		this.stage.gl.drawElementsInstanced(
-			this.stage.gl.TRIANGLES,
-			this.tufts.triangles.length,
-			this.stage.gl.UNSIGNED_SHORT,
-			0,
-			sewn.count
-		)
+		for (const one of this.on) {
+			if (one.mesh === mesh) {
+				this.stage.gl.bindVertexArray(one.layout)
+				this.stage.gl.drawElementsInstanced(
+					this.stage.gl.TRIANGLES,
+					this.tufts.triangles.length,
+					this.stage.gl.UNSIGNED_SHORT,
+					0,
+					one.count
+				)
+			}
+		}
 	}
 }
