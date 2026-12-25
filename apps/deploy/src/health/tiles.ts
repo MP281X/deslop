@@ -31,7 +31,7 @@ import type {AppId, InventoryItem, ItemId, Snapshot} from '#inventory/contract.t
 import {CADDY_UNIT, itemOwner, workloadTitle, workloads} from '#inventory/shared.ts'
 import type {Row} from '#inventory/shared.ts'
 import type {HistoryRead, Sample} from '#metrics/contract.ts'
-import {slotAt} from '#metrics/history.ts'
+import {midOf, slotAt} from '#metrics/history.ts'
 import {bytesLabel, meansOf} from '#metrics/shared.ts'
 import type {Usage} from '#metrics/shared.ts'
 
@@ -91,18 +91,23 @@ function readingOf(samples: readonly Sample[]) {
 	}
 }
 
-// A range a page asks for, its steps worked out once for every tile.
+// A range a page asks for, its steps worked out once for every tile, each with when it stood.
 export function pastOf(history: HistoryRead, range: Duration.Duration) {
-	return {range, readings: Array.map(history.slots, found => readingOf(Option.toArray(found))), time: history.time}
+	return {
+		range,
+		readings: Array.map(history.slots, found => ({...readingOf(Option.toArray(found)), at: Option.map(found, midOf)})),
+		time: history.time
+	}
 }
 
 // The day as its 24 hours.
 function dayReadings(history: HistoryRead) {
 	const samples = Array.getSomes(history.slots)
-	const byHour = Array.groupBy(samples, sample => `${hourOf(sample.time, history.time)}`)
+	const byHour = Array.groupBy(samples, sample => `${hourOf(midOf(sample), history.time)}`)
 	return {
 		hours: Array.makeBy(HOURS, at => readingOf(byHour[`${at}`] ?? [])),
-		now: meansOf(Array.takeRight(samples, 2)),
+		// The processor jumps, so what it uses now is its last half hour's average; memory is as last read.
+		now: {cpu: meansOf(Array.takeRight(samples, 2)), memory: meansOf(Option.toArray(history.latest))},
 		time: history.time
 	}
 }
@@ -114,11 +119,17 @@ function add(values: readonly Option.Option<number>[]) {
 
 // What some workloads use now, together.
 function usageOf(day: ReturnType<typeof dayReadings>, ids: readonly AppId[]) {
-	const uses = Array.getSomes(Array.map(ids, id => Record.get(day.now.apps, id)))
-	return {
-		cpu: add(Array.map(uses, Struct.get('cpu'))),
-		memory: add(Array.map(uses, Struct.get('memory')))
-	} satisfies Usage
+	function used(measure: keyof Usage) {
+		return add(Array.map(ids, id => pipe(day.now[measure].apps, Record.get(id), Option.flatMap(Struct.get(measure)))))
+	}
+	return {cpu: used('cpu'), memory: used('memory')} satisfies Usage
+}
+
+// The hours of a day, the last no lower than what it stands at now.
+function upTo(now: Option.Option<number>, hours: readonly Option.Option<number>[]) {
+	return Array.map(hours, (used, at) =>
+		at === Number.decrement(HOURS) ? Order.max(Option.makeOrder(Order.Number))(used, now) : used
+	)
 }
 
 // What some workloads used together over a reading: nothing while none of them ran, none where nobody looked.
@@ -140,9 +151,15 @@ function usedIn(reading: ReturnType<typeof readingOf>, ids: readonly AppId[], me
 // One number over a range. Its line reaches the top at `whole`, or at its own peak.
 function chartOf(
 	label: string,
-	values: readonly Option.Option<number>[],
-	options: {readonly now: Option.Option<number>; readonly text: (value: number) => string; readonly whole?: number}
+	readings: Past['readings'],
+	options: {
+		readonly now: Option.Option<number>
+		readonly text: (value: number) => string
+		readonly used: (reading: Past['readings'][number]) => Option.Option<number>
+		readonly whole?: number
+	}
 ) {
+	const values = Array.map(readings, options.used)
 	const peak = Array.reduce(Array.getSomes(values), 0, Number.max)
 	const top = options.whole ?? peak
 	return Chart.make({
@@ -150,6 +167,11 @@ function chartOf(
 		now: Option.map(options.now, options.text),
 		// What it stands at now may be higher than any step's average.
 		peak: options.text(Array.reduce(Option.toArray(options.now), peak, Number.max)),
+		peakAt: pipe(
+			Hour.peakIndex(values),
+			Option.flatMap(at => Array.get(readings, at)),
+			Option.flatMap(Struct.get('at'))
+		),
 		steps: Array.map(
 			values,
 			Option.map(value => (top > 0 ? Number.round((100 * value) / top, 0) : 0))
@@ -161,7 +183,7 @@ function chartOf(
 function pastParts(
 	past: Past,
 	options: {
-		readonly charts: (readings: readonly ReturnType<typeof readingOf>[]) => readonly Chart[]
+		readonly charts: (readings: Past['readings']) => readonly Chart[]
 		readonly release?: Option.Option<Release>
 		readonly since?: Option.Option<DateTime.Utc>
 		readonly up?: Option.Option<DateTime.Utc>
@@ -182,12 +204,15 @@ function pastParts(
 		measures: [],
 		timeline: Option.some(
 			Timeline.make({
-				charts: Array.map(options.charts(past.readings), chart =>
-					Chart.make({
+				charts: Array.map(options.charts(past.readings), chart => {
+					const isNow = Option.contains(chart.now, chart.peak)
+					return Chart.make({
 						...Struct.pick(chart, ['label', 'now', 'steps']),
-						peak: Option.contains(chart.now, chart.peak) ? chart.peak : `${chart.peak}${each}`
+						peak: isNow ? chart.peak : `${chart.peak}${each}`,
+						// The first step reaches back past where the range begins.
+						peakAt: isNow ? Option.none() : Option.map(chart.peakAt, DateTime.max(from))
 					})
-				),
+				}),
 				from,
 				marks: pipe(
 					options.release ?? Option.none(),
@@ -205,13 +230,13 @@ function pastParts(
 
 // What some workloads used over a range, and now.
 function loadCharts(ids: readonly AppId[], now: Usage) {
-	return (readings: readonly ReturnType<typeof readingOf>[]) =>
+	return (readings: Past['readings']) =>
 		Array.map(LOADS, load =>
-			chartOf(
-				load.label,
-				Array.map(readings, reading => usedIn(reading, ids, load.measure)),
-				{now: now[load.measure], text: load.text}
-			)
+			chartOf(load.label, readings, {
+				now: now[load.measure],
+				text: load.text,
+				used: reading => usedIn(reading, ids, load.measure)
+			})
 		)
 }
 
@@ -281,7 +306,10 @@ function dayParts(
 							? hours
 							: hoursOf(
 									day,
-									Array.map(day.hours, hour => usedIn(hour, ids, load.measure)),
+									upTo(
+										now[load.measure],
+										Array.map(day.hours, hour => usedIn(hour, ids, load.measure))
+									),
 									// The release is told once.
 									{...marks, release: Option.none(), text: load.text}
 								),
@@ -355,12 +383,12 @@ function machineTile(
 		[
 			{
 				cause: pipe(
-					day.now.machine.cpu,
+					day.now.cpu.machine.cpu,
 					Option.filter(value => value >= BUSY),
 					Option.map(Function.constant('The CPU has no room left'))
 				),
 				label: 'CPU',
-				now: Option.map(day.now.machine.cpu, value => value / 100),
+				now: Option.map(day.now.cpu.machine.cpu, value => value / 100),
 				share: (reading: ReturnType<typeof readingOf>) => Option.map(reading.means.machine.cpu, value => value / 100),
 				symbol: 'cpu',
 				words: 'CPU'
@@ -368,7 +396,7 @@ function machineTile(
 			{
 				cause: reads.pressure.memory,
 				label: 'Memory',
-				now: share(day.now.machine.memory, Option.flatMap(Array.last(day.hours), Struct.get('total'))),
+				now: Option.map(reads.history.latest, point => point.memoryUsed / point.memoryTotal),
 				share: (reading: ReturnType<typeof readingOf>) => share(reading.means.machine.memory, reading.total),
 				symbol: 'memorychip',
 				words: 'memory'
@@ -410,7 +438,10 @@ function machineTile(
 		...Option.match(reads.past, {
 			onNone: () => ({
 				hours: Array.flatMap(Option.toArray(lead), measure => {
-					const shares = Array.map(day.hours, hour => measure.share(hour))
+					const shares = upTo(
+						measure.now,
+						Array.map(day.hours, hour => measure.share(hour))
+					)
 					const peak = Hour.peakIndex(shares)
 					return Array.map(shares, (filled, at) =>
 						Hour.make({
@@ -453,7 +484,7 @@ function machineTile(
 				pastParts(past, {
 					charts: readings =>
 						Array.map(measures, measure =>
-							chartOf(measure.label, Array.map(readings, measure.share), {now: measure.now, text: shareText, whole: 1})
+							chartOf(measure.label, readings, {now: measure.now, text: shareText, used: measure.share, whole: 1})
 						)
 				})
 		})

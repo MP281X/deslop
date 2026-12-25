@@ -81,6 +81,29 @@ it('names a crash loop from the journal alone, with its newest crash', () => {
 	)
 })
 
+// A run that ended so many minutes ago.
+function end(minutes: number, reason: string) {
+	return {at: DateTime.subtract(NOW, {minutes}), memory: Option.none(), ran: Option.none(), reason}
+}
+
+it('opens no alert for clean restarts, and calls no app that is down stable', () => {
+	function noticed(ago: readonly number[], stops: readonly ReturnType<typeof end>[]) {
+		const crashes = crashesOf([{app: 'trips', at: minutesAgo(...ago), stops}], NOW)
+		return Array.map(deployNotices({crashes, disk: Option.none(), disksRead: true, ram: Option.none()}), notice => [
+			notice.title,
+			notice.replaces
+		])
+	}
+	const crashes = [end(31, OUT_OF_MEMORY), end(35, OUT_OF_MEMORY), end(39, OUT_OF_MEMORY)]
+	assert.deepStrictEqual(noticed([1, 5, 9], [end(1, STOPPED_CLEAN), end(5, STOPPED_CLEAN), end(9, STOPPED_CLEAN)]), [
+		['Trips keeps restarting', true]
+	])
+	assert.deepStrictEqual(noticed([31, 35, 39], crashes), [['Trips is stable again', true]])
+	assert.deepStrictEqual(noticed([31, 35, 39], [end(30, STOPPED_CLEAN), ...crashes]), [
+		['Trips keeps restarting', true]
+	])
+})
+
 // What is said of a disk of 1000 GB, from its use at each hour of the last day, read since `from`.
 function outlook(useAt: (hour: number) => number, from = 0) {
 	const storage = {
@@ -122,6 +145,7 @@ it('says when the disks fill only for growth that lasts', () => {
 it('words a crash loop as time-sensitive, and its all-clear as a passive replacement', () => {
 	const crash = {
 		app: 'trips',
+		crashing: true,
 		memory: Option.some(390e6),
 		reason: Option.some(OUT_OF_MEMORY),
 		restarts: 4,

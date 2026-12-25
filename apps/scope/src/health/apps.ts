@@ -12,7 +12,7 @@ import type {ReleaseVersion, TraceId} from '#telemetry/contract.ts'
 import type {Incident, RouteIncident} from '#telemetry/notifications.ts'
 import {usualOf} from '#telemetry/range.ts'
 import type {RangeFrame} from '#telemetry/range.ts'
-import type {SlotUse, Use, Week} from '#telemetry/runs.ts'
+import type {HourUse, Use, Week} from '#telemetry/runs.ts'
 import {causeOf, isReliablySlow} from '#telemetry/shared.ts'
 
 // An app is slower than its own usual when its last hour ran at twice it or more, over enough runs and on enough of them that no single route, however slow, says so alone. One route a hundred times its usual counts as `most`, or it would stand for its whole app.
@@ -73,11 +73,6 @@ function paceOf(uses: readonly Use[], frame: RangeFrame) {
 	}
 }
 
-// The hour of the day a slot fell in, the oldest first.
-function hourOf(at: number, frame: RangeFrame) {
-	return Math.floor(((at - frame.first) * frame.slot) / Duration.toMillis(Duration.hours(1)))
-}
-
 // How long a failure has gone on, in whole days past two.
 function lastingOf(span: Duration.Duration) {
 	return Duration.isLessThan(span, Duration.days(2)) ? spanOf(span) : windowOf(span)
@@ -89,19 +84,17 @@ function appOf(
 	read: {
 		readonly failing: readonly RouteIncident[]
 		readonly frame: RangeFrame
-		readonly hour: readonly Use[]
 		readonly incidents: readonly Incident[]
 		readonly now: DateTime.Utc
 		// What its own routes ran, the busiest first.
 		readonly routes: readonly {readonly name: string; readonly runs: number}[]
 		readonly runs: number
-		readonly uses: readonly SlotUse[]
+		readonly uses: readonly HourUse[]
 	}
 ) {
-	const byHour = Array.groupBy(read.uses, use => `${hourOf(use.at, read.frame)}`)
+	const byHour = Array.groupBy(read.uses, use => `${use.at}`)
 	const paces = Array.makeBy(HOURS, at => {
-		// The last hour is read whole, as its last step is still under way.
-		const uses = at === Number.decrement(HOURS) ? read.hour : (byHour[`${at}`] ?? [])
+		const uses = byHour[`${at}`] ?? []
 		return {...paceOf(uses, read.frame), runs: runsOf(uses)}
 	})
 	const ran = pipe(
@@ -112,7 +105,7 @@ function appOf(
 	)
 	const usually = pipe(ran, Array.get(Math.floor(ran.length / 2)), Option.getOrElse(Function.constant(1)))
 	function hourAt(at: DateTime.Utc) {
-		return hourOf(DateTime.toEpochMillis(at) / read.frame.slot, read.frame)
+		return Math.floor(Duration.toHours(DateTime.distance(read.frame.cutoff, at)))
 	}
 	// The first and last hour of each incident, one still going up to now.
 	const broken = Array.map(read.incidents, incident => ({
@@ -192,7 +185,7 @@ function appOf(
 			trace: worst.trace
 		} satisfies AppHealth
 	}
-	const tile = Option.match(paceOf(read.hour, read.frame).slowed, {
+	const tile = Option.match(paceOf(byHour[`${Number.decrement(HOURS)}`] ?? [], read.frame).slowed, {
 		onNone: () =>
 			Tile.make({
 				...shared,
@@ -254,13 +247,9 @@ export function appsOf(
 	)
 	return Array.map(AppChoice.literals, name => {
 		const app = AppName.make(name)
-		function ofApp(use: Use) {
-			return use.key.app === app
-		}
 		return appOf(name, {
 			failing: failing[app] ?? [],
 			frame,
-			hour: Array.filter(frame.hour, ofApp),
 			incidents: incidents[app] ?? [],
 			now,
 			// The same name from its web page and its server is one route.
@@ -279,7 +268,7 @@ export function appsOf(
 				Array.map(counted => counted.operation.count),
 				Number.sumAll
 			),
-			uses: Array.filter(frame.uses, ofApp)
+			uses: Array.filter(frame.uses, use => use.key.app === app)
 		})
 	})
 }

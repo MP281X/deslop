@@ -73,8 +73,8 @@ const ownCursorAtom = Atom.keepAlive(Atom.make(Option.none<MoveVisitor>()))
 // Lifting a finger ends this trail, but a reconnect still joins at the last position sent to the room.
 const contactAtom = Atom.keepAlive(Atom.make(Option.none<MoveVisitor>()))
 
-// The page this tab shows: the profile, unless the CV's beacon names its own before it joins.
-const pageAtom = Atom.make<Page>('profile')
+// The page this tab shows: the profile, unless the CV's beacon names its own before it joins, which every join after an outage says again.
+const pageAtom = Atom.keepAlive(Atom.make<Page>('profile'))
 
 // The room stays joined regardless of motion preferences or tab visibility: the profile with its cursor, the printable CV without one.
 const sceneAtom = Atom.keepAlive(

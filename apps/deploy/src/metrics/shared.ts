@@ -2,7 +2,7 @@ import {Array, Duration, Number, Option, Record, Struct, Tuple, pipe} from 'effe
 
 import {memoryOf} from '@deslop/components/format'
 
-import type {AppSample, Sample} from './contract.ts'
+import type {AppSample, Reading, Sample} from './contract.ts'
 
 // Keep sub-tenth readings instead of rounding true activity to zero.
 export function roundedPercent(value: number) {
@@ -37,7 +37,7 @@ export function mean<Point extends Pick<Sample, 'measured'>>(
 }
 
 // Every app's mean CPU and memory over the samples that measured apps. One a measured sample doesn't hold used nothing then; one just started has no CPU yet.
-export function appMeans(samples: readonly Sample[]) {
+export function appMeans(samples: readonly Reading[]) {
 	const measured = Array.flatMap(samples, sample =>
 		pipe(
 			sample.apps,
@@ -61,7 +61,7 @@ export function appMeans(samples: readonly Sample[]) {
 }
 
 // The machine's and every app's mean CPU and memory over the samples of a range, which is what the list's columns say.
-export function meansOf(samples: readonly Sample[]) {
+export function meansOf(samples: readonly Reading[]) {
 	return {
 		apps: Record.fromEntries(appMeans(samples)),
 		machine: {

@@ -77,7 +77,7 @@ function screen(
 				history: {
 					disks: [{total: 1000, used: 720}],
 					error: Option.none(),
-					latestCpu: Option.none(),
+					latest: Array.last(samples),
 					load: [],
 					slots: Array.map(samples, Option.some),
 					stale: false,
@@ -240,7 +240,7 @@ it('puts what the machine runs out of before the rest, with why', () => {
 function fourHours(time: DateTime.Utc, slots: HistoryRead['slots']) {
 	return Option.some(
 		pastOf(
-			{disks: [], error: Option.none(), latestCpu: Option.none(), load: [], slots, stale: false, time},
+			{disks: [], error: Option.none(), latest: Option.none(), load: [], slots, stale: false, time},
 			Duration.hours(4)
 		)
 	)

@@ -51,14 +51,17 @@ export class Sample extends Model.Class<Sample>('Sample')({
 	apps: AppSample.pipe(Schema.Array, Model.JsonFromString, Model.FieldOption)
 }) {}
 
+// What a measurement and a point of a series both say.
+export type Reading = Omit<Point, 'brand'>
+
 export type Disk = {readonly total: number; readonly used: number}
 
 // A history read once: the averages of the range's 60 slots with how long each was measured, none where nothing was read.
 export type HistoryRead = {
 	readonly disks: readonly Disk[]
 	readonly error: Option.Option<string>
-	// The newest measurement, independent of the range's accumulated samples.
-	readonly latestCpu: Option.Option<number>
+	// The newest measurement, whatever the range: every slot is an average.
+	readonly latest: Option.Option<Reading>
 	readonly load: readonly number[]
 	readonly slots: readonly Option.Option<Sample>[]
 	readonly stale: boolean
@@ -84,8 +87,10 @@ export class AppResourceUsage extends Schema.Class<AppResourceUsage, {readonly b
 )({
 	cpu: Schema.OptionFromOptionalKey(Schema.Finite),
 	cpuMax: Schema.OptionFromOptionalKey(Schema.Finite),
+	cpuMaxAt: Schema.OptionFromOptionalKey(Schema.DateTimeUtcFromString),
 	mib: Schema.Int,
 	mibMax: Schema.Int,
+	mibMaxAt: Schema.OptionFromOptionalKey(Schema.DateTimeUtcFromString),
 	name: Schema.String
 }) {}
 
@@ -102,6 +107,7 @@ export class MetricSummary extends Schema.Class<MetricSummary, {readonly brand: 
 	{
 		last: Schema.OptionFromOptionalKey(Schema.Finite),
 		max: Schema.OptionFromOptionalKey(Schema.Finite),
+		maxAt: Schema.OptionFromOptionalKey(Schema.DateTimeUtcFromString),
 		mean: Schema.OptionFromOptionalKey(Schema.Finite),
 		min: Schema.OptionFromOptionalKey(Schema.Finite),
 		samples: Schema.Int

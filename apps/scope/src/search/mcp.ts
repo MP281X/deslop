@@ -18,7 +18,7 @@ import {TelemetryError} from '#telemetry/contract.ts'
 
 const searchTraces = Tool.make('search_traces', {
 	description:
-		'Find requests or actions by app, route, span or word-prefix text, newest or slowest first; subscriptions held open are only in list_operations with streams. Continue with nextOffset and the same filters, or show_trace(id) for a selected trace; a run that comes or goes between two pages can make one repeat or be missed, which a larger limit avoids.',
+		'Find requests or actions by app, route, span or word-prefix text, newest or slowest first; subscriptions held open are only in list_operations with streams. The text of database statements, which show_trace gives as db.query.text, is not searched. Continue with nextOffset and the same filters, or show_trace(id) for a selected trace; a run that comes or goes between two pages can make one repeat or be missed, which a larger limit avoids.',
 	failure: TelemetryError,
 	parameters: FindTracesParams,
 	success: TracesAnswer
