@@ -3,6 +3,7 @@ import {
 	Cause,
 	Clock,
 	Effect,
+	Equal,
 	MutableRef,
 	Option,
 	Predicate,
@@ -62,7 +63,10 @@ export function accountLifecycle(host: AccountHost, registry: AtomRegistry.AtomR
 
 	const refuse = Effect.fnUntraced(function* (error: AuthError, kept: Option.Option<Account>) {
 		const failed = AsyncResult.failure<Account, AuthError>(Cause.fail(error))
+		const before = Option.filter(AsyncResult.error(registry.get(state.currentAtom)), isDenied)
 		if (!isDenied(error)) {
+			// Whoever is let in after a refusal starts anew, whatever outage came between.
+			if (Option.isSome(before)) return
 			registry.set(
 				state.currentAtom,
 				registry.get(state.blockedAtom)
@@ -73,7 +77,7 @@ export function accountLifecycle(host: AccountHost, registry: AtomRegistry.AtomR
 		}
 		// Asked again while the sign-in screen waits, and told the same with nothing left to clear.
 		if (
-			Option.exists(AsyncResult.error(registry.get(state.currentAtom)), old => old.reason === error.reason) &&
+			Option.exists(before, old => Equal.equals(old, error)) &&
 			Option.contains(yield* Effect.option(state.kept), Option.none())
 		) {
 			return

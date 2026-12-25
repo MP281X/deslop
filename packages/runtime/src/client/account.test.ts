@@ -722,6 +722,22 @@ it.effect(
 )
 
 it.effect(
+	'an outage while the sign-in screen waits still starts everything anew once the tailnet lets the iPhone in',
+	Effect.fnUntraced(function* () {
+		const phone = yield* refusedLater(github, {leavesForSignIn: false})
+		yield* phone.answer(Effect.fail(signInAsked))
+		const refused = phone.app.registry.get(phone.app.lifecycle.credentials)
+		yield* phone.answer(Effect.fail(AuthError.make({message: 'Away', reason: 'Unavailable'})))
+		assert.deepStrictEqual(
+			AsyncResult.error(phone.app.registry.get(phone.app.lifecycle.account)),
+			Option.some(signInAsked)
+		)
+		yield* phone.answer(Effect.succeed(tailnet))
+		assert.isAbove(phone.app.registry.get(phone.app.lifecycle.credentials), refused)
+	})
+)
+
+it.effect(
 	'a refusal clears the copy of a session, of a browser, of someone else and of an account that is refused by name',
 	Effect.fnUntraced(function* () {
 		const refusedByName = AuthError.make({message: 'No access', reason: 'Refused'})
