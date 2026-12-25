@@ -1,0 +1,53 @@
+<script type="importmap">
+	{
+		"imports": {
+			"three": "https://cdn.jsdelivr.net/npm/three@0/build/three.module.min.js",
+			"three/addons/": "https://cdn.jsdelivr.net/npm/three@0/examples/jsm/"
+		}
+	}
+</script>
+<script type="module">
+	// The light, shadows and camera under one <canvas data-stage>. `still` makes its picture; with `data-moves` it runs, alone on its page.
+	import * as THREE from 'three'
+	import {RoomEnvironment} from 'three/addons/environments/RoomEnvironment.js'
+	window.stage = (name, build) => {
+		const canvas = document.querySelector(`canvas[data-stage="${name}"]`)
+		const moves = 'moves' in canvas.dataset
+		const renderer = new THREE.WebGLRenderer({antialias: true, canvas, preserveDrawingBuffer: !moves})
+		renderer.shadowMap.enabled = true
+		renderer.toneMapping = THREE.ACESFilmicToneMapping
+		const scene = new THREE.Scene()
+		scene.environment = new THREE.PMREMGenerator(renderer).fromScene(new RoomEnvironment(), 0.04).texture
+		scene.environmentIntensity = 0.25
+		const camera = new THREE.PerspectiveCamera(35, 1, 0.1, 500)
+		camera.position.set(0, 1.6, 6)
+		camera.lookAt(0, 1, 0)
+		const turn = new THREE.Group()
+		scene.add(turn)
+		const tick = build({THREE, scene, camera, turn, renderer, canvas})
+		scene.traverse(part => {
+			if (part.isMesh && !part.material.transparent && part.material.side !== THREE.BackSide)
+				part.castShadow = part.receiveShadow = true
+			if (part.isDirectionalLight || part.isSpotLight) {
+				part.castShadow = true
+				part.shadow.mapSize.setScalar(moves ? 1024 : 2048)
+				part.shadow.normalBias = 0.02
+			}
+		})
+		renderer.setPixelRatio(Math.min(devicePixelRatio, moves ? 1.5 : 2))
+		let size
+		const draw = seconds => {
+			const {clientHeight, clientWidth} = canvas
+			if (size !== `${clientWidth} ${clientHeight}`) {
+				size = `${clientWidth} ${clientHeight}`
+				renderer.setSize(clientWidth, clientHeight, false)
+				camera.aspect = clientWidth / clientHeight
+			}
+			camera.updateProjectionMatrix()
+			tick?.(seconds)
+			renderer.render(scene, camera)
+		}
+		if (moves) renderer.setAnimationLoop(ms => draw(ms / 1000))
+		else draw(5)
+	}
+</script>

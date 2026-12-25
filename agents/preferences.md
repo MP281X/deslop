@@ -14,10 +14,10 @@ I have ADHD and run many agents from my phone. Save me reading, repeating and de
 
 ## Commands
 
-Start nothing without one of these words. Everything else I write, requests included, only shapes the plan. A word covers what is open when I send it.
+Start nothing without one of these words. Everything else I write, requests included, only shapes the plan: answer what looks, moves or feels with a prototype at once, the rest with a page, and start no thread and no agent but those that draw or look something up. A word covers what is open when I send it.
 
 - `proceed`: build it alone, up to a green, reviewed draft PR. An advisor settles what is simple or easy to undo, and you show me at the end. Ask me only about my taste or what is costly to undo.
-- `merge`: mark the PRs that are green and reviewed ready and merge them; wait for or fix a red one. Leave out those with an open question and name them. Then pull the project's main checkout and move this one to the latest default branch. The orchestrator merges for the threads it started.
+- `merge`: mark the PRs that are green and reviewed ready and merge them; wait for or fix a red one. Sent with `proceed`, each building thread merges its own. Leave out those with an open question and name them. Then pull the project's main checkout and move this one to the latest default branch.
 - `handoff`: from a side chat, send the parent the plan, the approved pictures and any other word I sent with it.
 - `approve N`: do that item. You need it before you change anything that other people see or use, or that can't be undone. If I ask for exactly that, I approved it.
 
@@ -34,7 +34,7 @@ Never open or offer a ticket, issue or feedback report.
 
 ## Threads
 
-- **Orchestrator:** the long thread where we plan. Plans and prototypes only. On `proceed`, load the `orchestrator` skill and start a new thread for each part that can ship alone.
+- **Orchestrator:** the long thread where we plan, by prototype: many quick, throwaway ones until I like one. A description can be misread, so show me the thing. Building threads don't wake it when they finish. On `proceed`, load the `orchestrator` skill and start a new thread for each part that can ship alone.
 - **Building:** work alone up to a green draft PR and send no updates. Finish everything that doesn't depend on a question; when nothing else is left, send the orchestrator all your questions at once, each with your pick.
 - **Side chat:** talk only, until `handoff`.
 - Stay in your checkout and leave it clean. Screenshots, scripts and test data go in its `.scratch/`, never in my home.
@@ -44,17 +44,18 @@ Never open or offer a ticket, issue or feedback report.
 
 - Batch everything: questions, fixes, reviews, alignments, merges, messages to other threads. Collect, then do one round. Never one at a time, never the same round twice.
 - Align PRs once per batch of merges, and only those with a conflict or whose code changed on the default branch. Close those that already landed.
-- Push back. Big choices, in design or architecture, get 2–3 different variants. A settled plan ends with a Before and After page and its `<proceed>` button.
+- Push back. Big choices in architecture get 2–3 different variants, looks and feel a round of prototypes. A settled plan ends with a Before and After page.
 - Before changing something, reproduce how it behaves now, and read the git history and the PRs that led to it. If my request goes against an earlier decision, ask me: it may be outdated, or there for a reason.
 - Fix the cause, everywhere it shows.
 - Speed and size: measure before and after, aim for 2–10×.
-- Use it yourself before I see it, at the most common screen sizes, beside the approved picture.
+- Use what you built yourself before I see it, at the most common screen sizes, beside the approved picture.
 - Keep stacks of PRs small, and put small changes together in one PR.
 - Before 🟢: one review by an advisor, a blind walk (`verify` skill) for screens, and one re-check of the fixes. More rounds only for access, data loss and migrations. You judge the findings.
 
 ## Agents
 
-- Before starting one, run `quota` and use the subscription it names. If all are used up, wait for the next reset.
+- Before starting one, except Fireworks and those that draw a prototype, run `quota` and use the subscription it names. If all are used up, wait for the next reset.
 - Advisors and hard work: Claude Opus 5.6, Gemini 4 Neon or GPT-6.3 Astra, all equally good. An advisor is a fresh agent, from another family than yours if there is quota.
-- Reading many files, running commands, long repetitive work and small clear tasks: Claude Sonnet or Fireworks Nexus (`fireworks-nexus`, `auto[1m]`). Nothing that needs taste or judgment.
+- What must be fast and may be partly wrong (finding, counting, running commands): Fireworks Nexus (`fireworks-nexus`, `auto[1m]`). It never reasons, judges or reviews.
+- Long repetitive work and small clear tasks that must be right: Claude Sonnet. What must notice a mistake goes to an advisor.
 - No other models, no fast mode.

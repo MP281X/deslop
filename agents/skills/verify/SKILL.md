@@ -1,6 +1,6 @@
 ---
 name: verify
-description: 'Load before touching or checking anything the user can see in a web page or iPhone app: a new screen, a layout, colour, spacing, loading or fold bug, a one-line fix. How to run it, try it as the user would and show Before and After.'
+description: 'Load before building or checking anything the user can see in a web page or iPhone app, but not for a prototype: a new screen, a layout, colour, spacing, loading or fold bug, a one-line fix. How to run it, try it as the user would and show Before and After.'
 ---
 
 # Verify
