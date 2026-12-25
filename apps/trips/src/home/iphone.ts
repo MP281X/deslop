@@ -68,6 +68,7 @@ export const Page = Schema.fromJsonString(
 			initial: Told,
 			name: Told,
 			signingOut: Schema.Boolean,
+			signsIn: Schema.Boolean,
 			signsOut: Schema.Boolean
 		}),
 		// Every travel day on show, a line each.
@@ -92,7 +93,7 @@ type TripsHomeEncoded = {
 // The whole of Trips on the iPhone, drawn by its own Swift view from Apple's scrolling, menus, gestures and transitions: every travel day as a line that bends at each change, and the account in the Duo's sidebar.
 const tripsHome = packageView<TripsHomeEncoded>(
 	'TripsHomeView',
-	['act', 'closeTicket', 'look', 'openRide', 'reload', 'signOut'],
+	['act', 'closeTicket', 'look', 'openRide', 'reload', 'signIn', 'signOut'],
 	'TripsTicket'
 )
 
@@ -106,6 +107,7 @@ export function homeView(screen: TripsScreen, theme: Theme) {
 			initial: Option.map(profile, found => String.toUpperCase(String.slice(found.name, 0, 1))),
 			name: Option.map(profile, Struct.get('name')),
 			signingOut: screen.accountSignOut.pending,
+			signsIn: screen.accountSignOut.signsIn,
 			signsOut: Option.exists(screen.accountSignOut.account, Struct.get('signOut'))
 		},
 		lines: Array.map(screen.lines, line => ({
@@ -121,7 +123,9 @@ export function homeView(screen: TripsScreen, theme: Theme) {
 									pipe(
 										ride.left,
 										Option.filter(() => Option.contains(screen.opened, ride.id)),
-										Option.map(Struct.get('spoken'))
+										Option.map(Struct.get('spoken')),
+										// That it did not run, or needs a check, the ride says itself.
+										Option.filter(spoken => !String.includes(ride.label, spoken))
 									)
 								),
 								ride.label
@@ -176,5 +180,9 @@ export function homeView(screen: TripsScreen, theme: Theme) {
 		Option.map(Schema.decodeUnknownOption(Schema.Struct({id: RideId}))(payload), Struct.get('id'))
 	)
 	const looking = screen.past.look(opening, 'look')
-	return screen.accountSignOut.press(screen.reload(screen.closeTicket(looking, 'closeTicket'), 'reload'), 'signOut')
+	const signing = screen.accountSignOut.signIn(
+		screen.reload(screen.closeTicket(looking, 'closeTicket'), 'reload'),
+		'signIn'
+	)
+	return screen.accountSignOut.press(signing, 'signOut')
 }

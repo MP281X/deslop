@@ -1,16 +1,18 @@
 import {NodeDns} from '@effect/platform-node'
 
-import {Layer} from 'effect'
+import {Effect, Layer, Option, Struct, pipe} from 'effect'
 
 import {AiGateway} from '@deslop/runtime/server/ai'
 import {runApp} from '@deslop/runtime/server/cli'
 import {layerRpc} from '@deslop/runtime/server/http'
 import {layerMcp} from '@deslop/runtime/server/mcp'
 import {ToolPath} from '@deslop/runtime/server/process'
+import {PicturesWidget, layerWidget} from '@deslop/runtime/server/widget'
 
 import icon from './icon.svg'
 
 import {Listing} from '#listing/server.ts'
+import {stashWidget} from '#listing/widget.ts'
 import {layerMedia} from '#media/server.ts'
 import {NotesRpcs} from '#notes/contract.ts'
 import {notesHandlers, notesHttp} from '#notes/handlers.ts'
@@ -18,6 +20,7 @@ import {SiteIcons} from '#notes/icons.ts'
 import {notesToolHandlers, notesTools} from '#notes/mcp.ts'
 import {Runs} from '#notes/runs.ts'
 import {layerNotes} from '#notes/server.ts'
+import {layerDrawnTiles} from '#notes/tiles.ts'
 import {failedNotifications} from '#organizing/notifications.ts'
 import {Reader} from '#organizing/read.ts'
 import {layerOrganizing} from '#organizing/server.ts'
@@ -39,7 +42,19 @@ runApp({
 	icon,
 	routes: Layer.mergeAll(
 		layerRpc({group: NotesRpcs, handlers: notesHandlers}),
+		layerWidget(
+			PicturesWidget,
+			Effect.map(Listing, listing =>
+				pipe(
+					// Enough of the newest that four of them have a picture.
+					listing.list({limit: 24, offset: 0, query: '', status: Option.none()}),
+					Effect.map(Struct.get('items')),
+					Effect.map(stashWidget)
+				)
+			)
+		),
 		failedNotifications,
+		layerDrawnTiles,
 		notesHttp,
 		layerMcp({
 			handlers: notesToolHandlers,

@@ -48,7 +48,8 @@ import {
 	RpcPublic,
 	SESSION_COOKIE,
 	SessionId,
-	User
+	User,
+	WIDGET_HEADER
 } from '#shared/auth.ts'
 import type {IdentifyPurpose} from '#shared/auth.ts'
 import {fetchDecoded} from '#shared/fetch.ts'
@@ -123,7 +124,7 @@ export class Auth extends Context.Service<
 					account: Effect.fn('Auth.account')(headers => identify(headers, 'verify')),
 					recheck: Effect.fn('Auth.recheck')(headers => refresh(headers, 'verify')),
 					user(headers) {
-						return user(headers, 'use')
+						return user(headers, Headers.has(headers, WIDGET_HEADER) ? 'glance' : 'use')
 					}
 				})
 			),

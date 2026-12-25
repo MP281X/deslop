@@ -220,6 +220,10 @@ it('draws an app’s hours against its own usual one and leaves an hour nobody m
 		pipe(tiles[1]?.hours ?? [], Array.takeRight(6), Array.map(Struct.get('much'))),
 		[1, 1, 1, 1, 0, 2.9]
 	)
+	assert.deepStrictEqual(
+		[tiles[1]?.hours[23]?.peak, tiles[1]?.hours[23]?.value, tiles[1]?.measures[0]?.hours[23]?.value],
+		[true, Option.some('3\u00A0%'), Option.some('50\u00A0MB')]
+	)
 })
 
 it('puts what the machine runs out of before the rest, with why', () => {
@@ -284,6 +288,20 @@ it('draws a range as shares of its peak, with a gap where nobody looked, its rel
 	assert.deepStrictEqual(
 		Option.map(machine?.timeline ?? Option.none(), found => found.charts[1]?.steps),
 		Option.some([Option.some(60), Option.none(), Option.some(60), Option.some(60)])
+	)
+})
+
+it('never puts the peak of a range under what it stands at now', () => {
+	const slots = Array.makeBy(4, back => Option.some(hour(3 - back, 10, 1)))
+	const [, app] = screen([service('deslop-trips')], {past: fourHours(NOW, slots)}, [hour(0, 20, 3)])
+	assert.deepStrictEqual(
+		Option.map(app?.timeline ?? Option.none(), found =>
+			Array.map(found.charts, chart => [Option.getOrThrow(chart.now), chart.peak])
+		),
+		Option.some([
+			['50\u00A0MB', '50\u00A0MB'],
+			['3\u00A0%', '3\u00A0%']
+		])
 	)
 })
 

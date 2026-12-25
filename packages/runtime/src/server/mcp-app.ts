@@ -1,9 +1,10 @@
-import {Array, Context, Effect, FileSystem, Function, Option, Path, Schema, String, pipe} from 'effect'
+import {Context, Effect, Function, Schema} from 'effect'
 
 import {McpApps, Tool, Toolkit} from 'effect/ai'
 import type {View} from 'effect/ui'
 import {Html, HtmlServer} from 'effect/ui/html'
 
+import styles from '@deslop/components/web/card.css?inline'
 import type {WebHost} from '@deslop/components/web/page'
 
 // The page's half of the host bridge: the scheme, tokens, type and height follow the host. It asks the host for nothing but its look, so a card draws the same in a thread that has stopped.
@@ -130,35 +131,14 @@ export function renderMcp(view: (h: WebHost) => View.Input<never>) {
 	)
 }
 
-// The view inside a chat frame follows the host's type, colours and radius, and keeps the same single-line height from loading to loaded.
+// The page stands on the surface of the host's cards and fills the least height it gives one, which it keeps from loading to loaded.
 const MCP_STYLE = `
-html,body{margin:0;padding:0;background:transparent;height:auto}
-#out{display:flow-root;container:pane/inline-size;color:var(--fg);font:400 0.8125rem/1.25rem var(--font);font-variant-numeric:tabular-nums}
-.ui-mcp-told{margin:0;display:flex;align-items:center;min-height:var(--mcp-line);color:var(--muted);overflow-wrap:anywhere}
-#out[aria-busy=true]:empty{display:flex;align-items:center;min-height:var(--mcp-line);color:var(--faint)}
-#out[aria-busy=true]:empty::before{content:'Loading…'}
+html,body{margin:0;background:var(--raised)}
+#out,.ui-mcp{display:flex;flex:1}
+#out{min-height:80px}
+.ui-mcp-told,#out:empty::before{margin:0;padding:12px;align-self:center;color:var(--muted);font:400 0.8125rem/1.25rem var(--font);overflow-wrap:anywhere}
+#out:empty::before{content:'Loading…'}
 `
-
-// The built web styles as every view's page carries them. The sandbox uses the host's own fonts and never reaches relative font files, so @font-face rules are dropped.
-export const viewStyles = Effect.gen(function* () {
-	const fs = yield* FileSystem.FileSystem
-	const path = yield* Path.Path
-	const assets = path.join(import.meta.dirname, 'client', 'assets')
-	// A service with no client ships only the styles imported by its MCP views.
-	const files = (yield* fs.exists(assets))
-		? pipe(
-				yield* fs.readDirectory(assets),
-				Array.filter(name => Option.isSome(String.match(name, /^index-.+\.css$/u))),
-				Array.map(name => path.join(assets, name))
-			)
-		: [path.join(import.meta.dirname, 'style.css')]
-	return yield* pipe(
-		files,
-		Effect.forEach(name => fs.readFileString(name), {concurrency: 1}),
-		Effect.map(Array.join('\n')),
-		Effect.map(String.replaceAll(/@font-face\s*\{[^}]*\}/gu, ''))
-	)
-})
 
 // Draws the picture that came with the result. A failed call says why in one line, and so does a result the host no longer keeps: it drops the results of a compacted chat and leaves the card. A link opens through the host, which asks first.
 const DRAW = `
@@ -185,7 +165,7 @@ out.addEventListener('click', event => {
 `
 
 // The page a viewed tool's picture is drawn in. It has no script or stylesheet of its own.
-export function viewPage(tool: string, title: string, styles: string) {
+export function viewPage(tool: string, title: string) {
 	const document = `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>${title}</title>
 <style>
 ${styles}
@@ -197,7 +177,7 @@ post({id: 'start', method: 'ui/initialize', params: {appCapabilities: {}, appInf
 </script></body></html>`
 	return McpApps.resource({
 		content: Effect.succeed(document),
-		meta: {csp: {resourceDomains: []}, prefersBorder: false},
+		meta: {csp: {resourceDomains: []}, prefersBorder: true},
 		name: title,
 		uri: viewUri(tool)
 	})

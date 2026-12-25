@@ -1,12 +1,10 @@
 import {Array, Effect, Layer, Option, Queue, Schema, Stream, pipe} from 'effect'
 
-import {AsyncResult, Atom} from 'effect/reactivity'
 import {Router} from 'effect/ui'
 import {requireNativeModule} from 'expo'
 import {Directory, File, Paths} from 'expo-file-system'
 
 import {registerPhone} from '@deslop/components/native/app'
-import {Shell} from '@deslop/runtime/client/shell'
 import {turned} from '@deslop/runtime/iphone/notifications'
 import {keychainSession, layerIPhoneShell} from '@deslop/runtime/iphone/shell'
 
@@ -69,19 +67,15 @@ const starts = Stream.callback<{value: unknown}>(queue =>
 	)
 )
 
-// There while this iPhone was last let in by a session. One let in by the tailnet alone is refused each time it leaves it, and still needs its Live Activity and the alerts on it; a session left in the Keychain may have ended, so it does not tell the two apart.
-const signedIn = new File(Paths.document, 'signed-in')
-
-const endActivities = Effect.gen(function* () {
-	if (signedIn.exists) yield* nativeCall(() => trips.restoreActivities([]), 'iOS kept the Live Activity.')
-})
-
 const layerShell = layerIPhoneShell({
 	// A sign-out takes the kept tickets and the Live Activities with the saved board.
 	files: {
 		clear: Effect.ensuring(
 			tickets.clear,
-			Effect.ignore(endActivities, {log: 'Warn', message: 'The Live Activities could not be ended'})
+			Effect.ignore(
+				nativeCall(() => trips.restoreActivities([]), 'iOS kept the Live Activity.'),
+				{log: 'Warn', message: 'The Live Activities could not be ended'}
+			)
 		),
 		folder: folder.name
 	},
@@ -93,25 +87,6 @@ const layerShell = layerIPhoneShell({
 	// The Keychain files the session in the build's first access group, which the share extension shares in a release build.
 	store: keychainSession(sessionKey, {keychainService: sessionService})
 })
-
-const layerSignedIn = Layer.effectDiscard(
-	Effect.gen(function* () {
-		const shell = yield* Shell
-		yield* Atom.toStream(shell.account).pipe(
-			Stream.filter(AsyncResult.isSuccess),
-			Stream.runForEach(account =>
-				Effect.ignoreCause(
-					Effect.sync(() => {
-						if (account.value.signOut) signedIn.create({overwrite: true})
-						else if (signedIn.exists) signedIn.delete()
-					}),
-					{log: 'Warn', message: 'Who let this iPhone in could not be noted'}
-				)
-			),
-			Effect.forkScoped
-		)
-	})
-)
 
 const layerActions = Layer.succeed(Handset, {
 	activation: turned('active'),
@@ -155,11 +130,7 @@ registerPhone(
 			Layer.provideMerge(
 				layerTrips,
 				// The tickets already on the iPhone are known before the board first asks.
-				layerActions.pipe(
-					Layer.merge(Layer.effectDiscard(tickets.scan)),
-					Layer.merge(layerSignedIn),
-					Layer.provideMerge(layerShell)
-				)
+				layerActions.pipe(Layer.merge(Layer.effectDiscard(tickets.scan)), Layer.provideMerge(layerShell))
 			)
 		)
 )

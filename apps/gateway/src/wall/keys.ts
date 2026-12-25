@@ -22,7 +22,8 @@ export function keyTiles(keys: readonly AiKeyEntry[], calls: readonly AiHour[], 
 				amount: Struct.get('calls'),
 				health: hour => (Option.exists(refusing, since => hour.ago <= hoursSince(since, now)) ? 'broken' : 'fine'),
 				label: 'Calls',
-				text: hour => countFormat.format(Number.sumAll(Array.map(hour, Struct.get('calls'))))
+				now,
+				text: hour => countOf(Number.sumAll(Array.map(hour, Struct.get('calls'))), 'call', 'calls')
 			}),
 			id: keyTile(row.provider),
 			kind: Option.some('key'),

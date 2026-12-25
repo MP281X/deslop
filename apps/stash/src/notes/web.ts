@@ -1,8 +1,8 @@
 import type {DateTime} from 'effect'
-import {Array, Option, String, Struct, pipe} from 'effect'
+import {Array, Option, String, pipe} from 'effect'
 
-import {STATUS, ageOf, countOf, noneFor, noneOf} from '@deslop/components/format'
-import {AnswerCard, AnswerRows} from '@deslop/components/web/answer'
+import {STATUS, ageOf, noneFor, noneOf} from '@deslop/components/format'
+import {Answer, wrongFirst} from '@deslop/components/web/answer'
 import type {WebHost} from '@deslop/components/web/page'
 import {Mark, Picture} from '@deslop/components/web/status'
 import {appIcon} from '@deslop/components/web/wall'
@@ -31,95 +31,34 @@ function lineOf(note: NoteItem, site: string) {
 	)
 }
 
-// The notes search_notes found: how many, or in colour how many failed or wait for another try; one alone by its title.
+// The notes search_notes found, the newest first after those that failed or wait for another try.
 export function notesAnswer(
 	h: WebHost,
 	notes: readonly {readonly note: NoteItem; readonly picture: Option.Option<string>}[],
 	options: {readonly now: DateTime.Utc; readonly query: Option.Option<string>; readonly total: number}
 ) {
-	if (!Array.isReadonlyArrayNonEmpty(notes)) {
-		return AnswerCard(h, {
-			headline: Option.match(options.query, {onNone: () => noneOf('notes'), onSome: text => noneFor('notes', text)}),
-			marks: [Mark(h, appIcon('stash'))]
-		})
+	if (Array.isReadonlyArrayEmpty(notes)) {
+		const title = Option.match(options.query, {onNone: () => noneOf('notes'), onSome: text => noneFor('notes', text)})
+		return Answer(h, {form: 'rows', items: [{key: 'none', lead: Mark(h, appIcon('stash')), title}]})
 	}
-	const body = AnswerRows(
-		h,
-		Array.map(notes, found => {
-			const failedTone = Option.isSome(found.note.retryAt) ? 'warning' : 'error'
-			const mark = sourceMark(openTarget(found.note), {photo: Option.isSome(found.note.file)})
-			return {
-				end: ageOf(found.note.createdAt, options.now),
-				key: found.note.id,
-				lead: Option.match(found.picture, {
-					onNone: () => Mark(h, {large: true, symbol: mark.symbol}),
-					onSome: src => Picture(h, src, {height: 36, width: 36})
-				}),
-				line: lineOf(found.note, mark.label),
-				lineTone: found.note.status === 'failed' ? failedTone : undefined,
-				title: titleOf(found.note)
-			}
-		})
-	)
-	const marks = [
-		Mark(h, appIcon('stash')),
-		...pipe(
-			notes,
-			Array.map(Struct.get('picture')),
-			Array.getSomes,
-			Array.take(3),
-			Array.map(picture => Mark(h, {picture}))
-		)
-	]
-	const states = pipe(
-		notes,
-		Array.filter(found => found.note.status === 'failed'),
-		Array.map(found => (Option.isSome(found.note.retryAt) ? STATUS.waiting : STATUS.failed))
-	)
-	if (Array.isReadonlyArrayNonEmpty(states)) {
-		const tone = Array.contains(states, STATUS.failed) ? 'error' : 'warning'
-		if (notes.length === 1) {
-			const only = notes[0].note
-			return AnswerCard(h, {
-				body,
-				detail: Array.join([titleOf(only), ...Option.toArray(reasonOf(only))], ' · '),
-				headline: states[0],
-				marks,
-				tone
+	return Answer(h, {
+		form: 'rows',
+		items: wrongFirst(
+			Array.map(notes, found => {
+				const mark = sourceMark(openTarget(found.note), {photo: Option.isSome(found.note.file)})
+				const failed = Option.isSome(found.note.retryAt) ? 'warning' : 'error'
+				return {
+					end: {text: ageOf(found.note.createdAt, options.now)},
+					key: found.note.id,
+					lead: Option.match(found.picture, {
+						onNone: () => Mark(h, {large: true, symbol: mark.symbol}),
+						onSome: src => Picture(h, src, {height: 36, width: 36})
+					}),
+					line: {text: lineOf(found.note, mark.label), tone: found.note.status === 'failed' ? failed : undefined},
+					title: titleOf(found.note)
+				}
 			})
-		}
-		const shown = options.total > notes.length ? `${notes.length} of ` : ''
-		return AnswerCard(h, {
-			body,
-			detail: `${shown}${countOf(options.total, 'note', 'notes')}`,
-			headline: pipe(
-				[STATUS.failed, STATUS.waiting],
-				Array.map(word => ({count: Array.countBy(states, state => state === word), word})),
-				Array.filter(state => state.count > 0),
-				Array.map(state => `${state.count} ${String.toLowerCase(state.word)}`),
-				Array.join(', ')
-			),
-			marks,
-			tone
-		})
-	}
-	if (notes.length === 1) {
-		const only = notes[0]
-		const mark = sourceMark(openTarget(only.note), {photo: Option.isSome(only.note.file)})
-		return AnswerCard(h, {
-			body,
-			detail: `${mark.label} · ${ageOf(only.note.createdAt, options.now)}`,
-			headline: titleOf(only.note),
-			marks
-		})
-	}
-	return AnswerCard(h, {
-		body,
-		detail: Option.match(options.query, {
-			onNone: () => titleOf(notes[0].note),
-			onSome: text => `for “${String.trim(text)}”`
-		}),
-		headline: countOf(options.total, 'note', 'notes'),
-		marks
+		),
+		total: options.total
 	})
 }

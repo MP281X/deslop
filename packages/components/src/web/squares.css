@@ -1,29 +1,88 @@
-/* A row of squares: a mark, its name over its number, and a week of quarters of an hour, an hour to a column. The rows share the page's height, and the whole of its width until one is opened. */
+/* A wall of squares: a box for each app between hairlines, its mark, name and number over a band of squares for each of its days, an hour to a column and the newest day at the bottom. The boxes share the page's height for as many whole days as fit it, and are no higher than the days there are. */
 .ui-split-list:has(> .ui-row > .ui-squares-week) {
-	grid-template-columns: [lead] max-content [name] fit-content(168px) [graph end] minmax(0, 1fr);
-	grid-auto-rows: minmax(max-content, 1fr);
-	align-content: stretch;
-	column-gap: 12px;
-	padding-block: 4px;
-	container-type: inline-size;
+	/* Four across from 1160 px on, else two. */
+	grid-template-columns: repeat(auto-fill, minmax(clamp(25%, (1160px - 100%) * 1000, 50%), 1fr));
+	gap: 0;
+	container-type: size;
 
 	> .ui-row {
-		align-content: center;
-		row-gap: 4px;
-		padding-block: 4px;
-		border: 0;
+		--across: 2;
+		--inset: 12px;
+		/* What a box holds beside its squares. */
+		--head: 53px;
+		/* The squares are drawn 191 of these across, a day 31 high and 36 under the one before it. */
+		--unit: calc((100cqi / var(--across) - 2 * var(--inset) - 1px) / 191);
+		/* Its share of the page's height. */
+		--share: calc(100cqh / round(up, var(--tiles) / var(--across), 1));
+		--week: calc((36 * var(--days) - 5) * var(--unit));
 
+		grid-column: auto;
+		grid-template-columns: max-content minmax(0, 1fr);
+		align-content: start;
+		gap: 8px;
+		min-height: min(var(--share), var(--head) + var(--week));
+		padding: 4px var(--inset) 8px;
+		border-inline-end: 1px solid var(--line);
+
+		&:nth-child(even) {
+			border-inline-end-color: transparent;
+		}
+		@container (width >= 1160px) {
+			--across: 4;
+			--inset: 16px;
+			--head: 57px;
+
+			padding-top: 8px;
+
+			&:nth-child(4n + 2) {
+				border-inline-end-color: var(--line);
+			}
+		}
+		@container (width < 520px) {
+			--inset: 8px;
+
+			column-gap: 12px;
+		}
 		/* What is broken leads, on its own ground, so it stands apart from what failed days ago. */
 		&:not([aria-current='true']):has(> .ui-row-name > [data-tone='error']) {
 			background: color-mix(in srgb, var(--error) 14%, transparent);
 		}
 	}
-	/* On one line, so the rows stand still when the font comes. */
-	.ui-row-name {
+	> .ui-row > .ui-mark {
+		grid-column: 1;
+
+		@container (width < 520px) {
+			width: 24px;
+			overflow: visible;
+		}
+	}
+	> .ui-row > .ui-row-name {
+		display: flex;
+		grid-column: 2;
+		align-items: baseline;
+		justify-content: space-between;
+		column-gap: 8px;
+
+		/* Where boxes are narrow the number stands under the name, set tight, its line held while it waits. */
+		@container (width < 520px) {
+			flex-direction: column;
+			font: 500 0.75rem/1rem var(--font);
+			letter-spacing: -0.03em;
+
+			> span {
+				min-height: 1lh;
+			}
+		}
+	}
+	/* Each keeps to one line, so the squares of every box start at one height. The name gives way to the number. */
+	.ui-row-name > span {
+		overflow: hidden;
+		max-width: 100%;
+		text-overflow: ellipsis;
 		white-space: nowrap;
 	}
-	/* What it ends with stands under the name. */
 	.ui-row-name > span + span {
+		flex: none;
 		font-variant-numeric: tabular-nums;
 
 		&[data-tone='error'] {
@@ -42,54 +101,22 @@
 	}
 }
 
-/* As many of the newest hours as leave a square its size. */
 .ui-squares-week {
-	--hours: 168;
+	display: block;
+	grid-column: 1 / -1;
+	width: 100%;
+	/* As many whole days as fit, one at least, which a page with no room for it scrolls to. Half a pixel makes up for rounding. */
+	height: clamp(
+		31 * var(--unit),
+		round(down, var(--share) - var(--head) + 5 * var(--unit) + 0.5px, 36 * var(--unit)) - 5 * var(--unit),
+		var(--week)
+	);
+	fill: var(--tile, var(--fg));
 
-	display: flex;
-	grid-column: graph;
-	justify-content: flex-end;
-	overflow: hidden;
-
-	> svg {
-		flex: none;
-		width: calc(168 / var(--hours) * 100%);
-		fill: var(--tile, var(--fg));
-	}
-	[data-tone='error'] {
+	> [data-tone='error'] {
 		fill: var(--error);
 	}
-}
-@container (width < 1160px) {
-	.ui-squares-week {
-		--hours: 72;
-	}
-}
-/* Beside an opened one, and on a phone, the squares stand under the name. */
-@container (width < 640px) {
-	.ui-split-list > .ui-row:has(> .ui-squares-week) {
-		> :is(.ui-row-name, .ui-squares-week) {
-			grid-column: name / -1;
-		}
-		/* Its number at the end of its name's line, or under it where that has no room. */
-		> .ui-row-name {
-			display: flex;
-			flex-wrap: wrap;
-			align-items: baseline;
-			justify-content: space-between;
-			column-gap: 8px;
-		}
-		> .ui-mark {
-			grid-row: 1 / 3;
-		}
-	}
-}
-@container (width < 440px) {
-	/* All of them on a folded phone, without a scroll. */
-	.ui-split-list > .ui-row:has(> .ui-squares-week) {
-		line-height: 0.9375rem;
-	}
-	.ui-squares-week {
-		--hours: 24;
+	.ui-row-name:not(:has([data-tone='error'])) + & > [data-tone='error'] {
+		fill: var(--error-past);
 	}
 }

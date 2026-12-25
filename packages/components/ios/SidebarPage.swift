@@ -22,18 +22,22 @@ public struct SidebarAccount: Decodable, Hashable {
   let initial: String?
   public let name: String?
   let signingOut: Bool
+  // Whether the page stands on what this iPhone kept until someone signs in.
+  let signsIn: Bool
   let signsOut: Bool
 }
 
-// One more button in the bar, under the account.
+// One more switch in the bar, under the account.
 public struct SidebarTool {
   let title: String
   let symbol: String
+  let on: Bool
   let act: () -> Void
 
-  public init(title: String, symbol: String, act: @escaping () -> Void) {
+  public init(title: String, symbol: String, on: Bool, act: @escaping () -> Void) {
     self.title = title
     self.symbol = symbol
+    self.on = on
     self.act = act
   }
 }
@@ -49,6 +53,7 @@ public struct SidebarPage<Content: View>: View {
   let accent: Color
   let open: (String) -> Void
   let retry: () -> Void
+  let signIn: () -> Void
   let signOut: () -> Void
   let content: (PagePose) -> Content
   @Environment(\.horizontalSizeClass) private var width
@@ -63,16 +68,17 @@ public struct SidebarPage<Content: View>: View {
   // A page with nothing to choose beside it but the account.
   public init(
     account: SidebarAccount?, notice: String?, tool: SidebarTool?, accent: Color, retry: @escaping () -> Void,
-    signOut: @escaping () -> Void, @ViewBuilder content: @escaping (PagePose) -> Content
+    signIn: @escaping () -> Void, signOut: @escaping () -> Void, @ViewBuilder content: @escaping (PagePose) -> Content
   ) {
     self.init(
       account: account, notice: notice, tool: tool, items: [], selected: nil, accent: accent, open: { _ in }, retry: retry,
-      signOut: signOut, content: content)
+      signIn: signIn, signOut: signOut, content: content)
   }
 
   init(
     account: SidebarAccount?, notice: String?, tool: SidebarTool? = nil, items: [SidebarItem], selected: String?, accent: Color,
-    open: @escaping (String) -> Void, retry: @escaping () -> Void, signOut: @escaping () -> Void, @ViewBuilder content: @escaping (PagePose) -> Content
+    open: @escaping (String) -> Void, retry: @escaping () -> Void, signIn: @escaping () -> Void, signOut: @escaping () -> Void,
+    @ViewBuilder content: @escaping (PagePose) -> Content
   ) {
     self.account = account
     self.notice = notice
@@ -82,17 +88,18 @@ public struct SidebarPage<Content: View>: View {
     self.accent = accent
     self.open = open
     self.retry = retry
+    self.signIn = signIn
     self.signOut = signOut
     self.content = content
   }
 
-  private var hasAccount: Bool { account.map { $0.name != nil || $0.signsOut } ?? false }
+  private var hasAccount: Bool { account.map { $0.name != nil || $0.signsIn || $0.signsOut } ?? false }
 
   public var body: some View {
     GeometryReader { bounds in
-      let pose = PagePose(bounds, open: width == .regular)
-      // With Reduce Transparency iOS lays a solid strip over the items as soon as its bar holds a button there, so the account stands with them.
-      let apart = solid && !pose.across && items.count > 1
+      let pose = PagePose(bounds, open: width == .regular, tabletop: Crease.horizontal(in: bounds, open: width == .regular) != nil)
+      // With Reduce Transparency iOS lays a solid strip over all that stands at the side as soon as its bar holds a button there, so the bar's own stand there by themselves.
+      let apart = solid && !pose.across
       ZStack {
         NavigationStack {
           content(pose)
@@ -105,17 +112,15 @@ public struct SidebarPage<Content: View>: View {
             .toolbar {
               along(pose)
               if !apart { profile(pose.window) }
-              // With nothing in it the bar goes and the page moves up, to jump down when the account arrives. The space stands where the account will, at the side where there is a strip, or the page would move as well.
+              // With nothing in it the bar goes and the page moves up, to jump down when the account arrives. The space stands where the account will, at the side where there is a strip, or the page would move as well, and on one ground with the button after it, which moves otherwise.
               if !hasAccount, !apart {
-                ToolbarItem(placement: .topBarTrailing) { Color.clear.frame(width: 44, height: 44).accessibilityHidden(true) }
-                  .axisBehavior(.verticalPreferred)
-                  .sharedBackgroundVisibility(.hidden)
+                if tool == nil { space.sharedBackgroundVisibility(.hidden) } else { space }
               }
-              button(pose.window)
+              if !apart { button(pose.window) }
               if !apart { warning(pose) }
             }
         }
-        if items.count > 1 {
+        if items.count > 1 || apart {
           if pose.across {
             // They stand in the top bar itself.
             Color.clear.onChange(
@@ -127,15 +132,32 @@ public struct SidebarPage<Content: View>: View {
             // The items alone measure from the screen's edges; the page keeps its safe area, which a stack that pushes over it would not give back.
             GeometryReader { screen in
               let strip = pose.strip(screen, account: hasAccount || apart)
-              rail(pose, open: choose)
-                .frame(width: strip.width, height: strip.height, alignment: .bottom)
-                .position(x: strip.midX, y: strip.midY)
+              if items.count > 1 {
+                rail(pose, open: choose)
+                  .frame(width: strip.width, height: strip.height, alignment: .bottom)
+                  .position(x: strip.midX, y: strip.midY)
+              }
               if apart, hasAccount, let account {
                 menu(account, size: 48).glassEffect(.regular.interactive(), in: .circle)
                   .position(x: strip.midX, y: strip.minY - 40)
               }
-              if apart, let notice {
-                told(notice, size: 48).glassEffect(.regular.interactive(), in: .circle).position(x: strip.midX, y: strip.minY + 16)
+              if apart, let tool {
+                Button(action: tool.act) {
+                  VStack(spacing: 1) {
+                    Image(systemName: tool.symbol).font(.beside(17))
+                    Text(tool.title).font(.figure(10)).multilineTextAlignment(.center).lineLimit(2)
+                  }
+                  .foregroundStyle(tool.on ? Color(.systemBackground) : .primary)
+                  .frame(width: 64, height: 64).contentShape(.circle)
+                }
+                // Lit as iOS lights the switch in its bar.
+                .buttonStyle(.plain).glassEffect(.regular.tint(tool.on ? accent : nil).interactive(), in: .circle)
+                .accessibilityAddTraits(tool.on ? .isSelected : [])
+                .position(x: strip.midX, y: strip.minY + 24)
+              }
+              if apart, let warned {
+                told(warned, size: 48).glassEffect(.regular.interactive(), in: .circle)
+                  .position(x: strip.midX, y: strip.minY + (tool == nil ? 16 : 88))
               }
             }
             .ignoresSafeArea()
@@ -200,6 +222,18 @@ public struct SidebarPage<Content: View>: View {
     let window: String
   }
 
+  private struct Warning: Hashable {
+    let notice: String
+    let signsIn: Bool
+  }
+
+  private var warned: Warning? { notice.map { Warning(notice: $0, signsIn: account?.signsIn == true) } }
+
+  private var space: some ToolbarContent {
+    ToolbarItem(placement: .topBarTrailing) { Color.clear.frame(width: 32, height: 32).accessibilityHidden(true) }
+      .axisBehavior(.verticalPreferred)
+  }
+
   // An image alone, so on the Duo iOS stands it in the sidebar with the system's own buttons.
   private func profile(_ window: String) -> some ToolbarContent {
     ForEach((hasAccount ? [account].compactMap(\.self) : []).map { Drawn(shown: $0, ink: accent, window: window) }, id: \.self) { drawn in
@@ -207,29 +241,37 @@ public struct SidebarPage<Content: View>: View {
     }
   }
 
-  // The way there and the way back are two, as the bar keeps an item as it first drew it.
+  // A switch, which iOS lights in place. On and off are two, as the bar keeps an item as it first drew it.
   private func button(_ window: String) -> some ToolbarContent {
-    ForEach([tool].compactMap(\.self).map { (tool: $0, key: Drawn(shown: $0.title, ink: accent, window: window)) }, id: \.key) { drawn in
-      ToolbarItem(placement: .topBarTrailing) { Button(drawn.tool.title, systemImage: drawn.tool.symbol, action: drawn.tool.act).tint(.primary) }
-        .axisBehavior(.verticalPreferred)
+    ForEach([tool].compactMap(\.self).map { (tool: $0, key: Drawn(shown: $0.on, ink: accent, window: window)) }, id: \.key) { drawn in
+      ToolbarItem(placement: .topBarTrailing) {
+        Toggle(drawn.tool.title, systemImage: drawn.tool.symbol, isOn: Binding(get: { drawn.tool.on }, set: { _ in drawn.tool.act() }))
+          .tint(drawn.tool.on ? accent : .primary)
+      }
+      .axisBehavior(.verticalPreferred)
     }
   }
 
   // Why the page may be out of date stands among the bar's items, after all others where there is a strip and across from it along the top, so neither the page nor another item moves as it comes and goes.
   private func warning(_ pose: PagePose) -> some ToolbarContent {
-    ForEach([notice].compactMap(\.self).map { Drawn(shown: $0, ink: accent, window: pose.window) }, id: \.self) { drawn in
+    ForEach([warned].compactMap(\.self).map { Drawn(shown: $0, ink: accent, window: pose.window) }, id: \.self) { drawn in
       ToolbarItem(placement: pose.across ? .topBarLeading : .topBarTrailing) { told(drawn.shown) }.axisBehavior(.verticalPreferred)
     }
   }
 
-  private func told(_ notice: String, size: CGFloat? = nil) -> some View {
+  private func told(_ warning: Warning, size: CGFloat? = nil) -> some View {
     Menu {
-      Section(notice) { Button("Retry", systemImage: "arrow.clockwise", action: retry) }
+      Section(warning.notice) {
+        Button("Retry", systemImage: "arrow.clockwise", action: retry)
+        if warning.signsIn { signInButton }
+      }
     } label: {
       warningSign.frame(width: size, height: size).contentShape(.rect)
     }
-    .accessibilityLabel(notice)
+    .accessibilityLabel(warning.notice)
   }
+
+  private var signInButton: some View { Button("Sign In", systemImage: "person.crop.circle", action: signIn) }
 
   // Its words are the menu's title, as on the web's bar.
   private var warningSign: some View { Image(systemName: "exclamationmark.triangle").foregroundStyle(Color.odd) }
@@ -237,7 +279,9 @@ public struct SidebarPage<Content: View>: View {
   // All of `size` takes the tap; in a bar iOS sees to that.
   private func menu(_ account: SidebarAccount, size: CGFloat? = nil) -> some View {
     Menu {
-      if account.signsOut {
+      if account.signsIn {
+        Section(account.name.map { "@\($0)" } ?? "") { signInButton }
+      } else if account.signsOut {
         Section(account.name.map { "@\($0)" } ?? "") {
           Button("Sign Out", systemImage: "rectangle.portrait.and.arrow.right", role: .destructive, action: signOut)
             .disabled(account.signingOut)
@@ -253,11 +297,18 @@ public struct SidebarPage<Content: View>: View {
   }
 }
 
+extension EdgeInsets {
+  // The strip a screen keeps beside the page, which a margin is too narrow to be.
+  public var strip: CGFloat? { [leading, trailing].filter { $0 >= 40 }.max() }
+}
+
 // How the window stands: folded, open landscape or open portrait, and where that leaves room for the sidebar.
 public struct PagePose {
   public let open: Bool
   // Open and wider than tall.
   public let wide: Bool
+  // Half open on a table, with the hinge running across the middle.
+  public let tabletop: Bool
   // Folded on its side, where a sheet reaches up to the camera.
   let low: Bool
   // The window's shape, and the side its strip is on.
@@ -265,25 +316,27 @@ public struct PagePose {
   // With its strip.
   var width: CGFloat { size.width }
   var height: CGFloat { size.height }
-  // With no strip at the side, the items lie along the top.
-  let across: Bool
+  // How wide the strip at the side is that the screen keeps for its clock. With none the items lie along the top.
+  public let strip: CGFloat?
+  var across: Bool { strip == nil }
   // The sidebar's strip is on the leading side, such as with the Duo turned over.
   private let leading: Bool
   private let size: CGSize
   let insets: EdgeInsets
 
-  init(_ bounds: GeometryProxy, open: Bool) {
+  init(_ bounds: GeometryProxy, open: Bool, tabletop: Bool = false) {
     let insets = bounds.safeAreaInsets
     // With the safe area added back, a keyboard leaves it as it is.
     let size = CGSize(
       width: bounds.size.width + insets.leading + insets.trailing, height: bounds.size.height + insets.top + insets.bottom)
     self.open = open
+    self.tabletop = tabletop
     self.size = size
     self.insets = insets
     wide = open && bounds.size.width > bounds.size.height
     low = !open && size.width > size.height
     leading = insets.leading > insets.trailing
-    across = max(insets.leading, insets.trailing) < 40 || (open && !wide)
+    strip = open && !wide ? nil : insets.strip
     window = "\(Int(size.width.rounded()))x\(Int(size.height.rounded())) \(leading)"
   }
 
@@ -447,7 +500,8 @@ private struct SidebarRail: View {
   }
 
   private func face(_ item: SidebarItem) -> some View {
-    Image(systemName: item.symbol).font(.system(size: 26 * 0.68, weight: .medium)).frame(width: 26, height: 26)
+    // A bar draws its symbols larger, so the size is said here for both places.
+    Image(systemName: item.symbol).font(.system(size: 26 * 0.68, weight: .regular)).imageScale(.medium).frame(width: 26, height: 26)
       .foregroundStyle(item.id == lit ? AnyShapeStyle(accent) : AnyShapeStyle(.primary))
       .overlay(alignment: .topTrailing) {
         if item.count > 0 {

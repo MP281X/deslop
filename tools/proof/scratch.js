@@ -1,34 +1,39 @@
-// What a proof starts and writes is gone however it ends: done, failed or interrupted.
+// What a proof starts and writes is gone however it ends: done, failed, interrupted or killed.
 import {spawn} from 'node:child_process'
-import {mkdtempSync, rmSync} from 'node:fs'
+import {mkdtempSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 
-const folders = []
-const running = new Set()
+// Its input closes when this process ends, whatever ended it.
+const keeper = spawn(process.execPath, [join(import.meta.dirname, 'keeper.js')], {
+	detached: true,
+	stdio: ['pipe', 'ignore', 'ignore']
+})
+keeper.unref()
+keeper.stdin.unref()
+
+function tell(news) {
+	keeper.stdin.write(`${JSON.stringify(news)}\n`)
+}
 
 export function scratchFolder(name) {
 	const folder = mkdtempSync(join(tmpdir(), `proof-${name}-`))
-	folders.push(folder)
+	tell({add: true, folder})
 	return folder
 }
 
 // Starts a command in a process group of its own, so its helpers end with it.
 export function start(command, args, options) {
 	const child = spawn(command, args, {...options, detached: true})
-	if (child.pid) running.add(child.pid)
-	child.once('exit', () => running.delete(child.pid))
+	if (child.pid) tell({add: true, group: child.pid})
+	child.once('exit', () => {
+		try {
+			// What it left running in its group.
+			process.kill(-child.pid, 'SIGKILL')
+		} catch {
+			// Nothing.
+		}
+		tell({add: false, group: child.pid})
+	})
 	return child
 }
-
-process.once('exit', () => {
-	for (const group of running) {
-		try {
-			process.kill(-group, 'SIGKILL')
-		} catch {
-			// It ended by itself just now.
-		}
-	}
-	for (const folder of folders) rmSync(folder, {force: true, maxRetries: 10, recursive: true, retryDelay: 100})
-})
-for (const signal of ['SIGINT', 'SIGTERM']) process.once(signal, () => process.exit(130))

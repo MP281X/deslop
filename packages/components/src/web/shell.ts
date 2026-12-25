@@ -10,8 +10,7 @@ import {Empty} from './feedback.ts'
 import {NavigateMenu} from './focus.ts'
 import {Icon} from './icon.ts'
 import {ROW_OPEN, RowLink} from './menu.ts'
-import {KeepPlace, ListPlace, bones} from './place.ts'
-import type {BonesOptions} from './place.ts'
+import {KeepPlace, ListPlace} from './place.ts'
 import {Avatar} from './status.ts'
 
 import {SIGN_OUT} from '#src/shared/components.ts'
@@ -35,8 +34,8 @@ export type PaneOptions<M> = {
 	readonly read: PaneRead
 	// What the page is called, to a screen reader.
 	readonly title: string
-	// What stands where its first read will land: tiles of a shape, or the page's own drawing.
-	readonly waiting: BonesOptions | (() => View.Input<M>)
+	// What stands where its first read will land.
+	readonly waiting: () => View.Input<M>
 }
 
 // The page opened in an app, as its bar names it.
@@ -205,12 +204,7 @@ function pageBody<M>(
 		.attr('data-scroll', '')
 	const scroller = Predicate.isUndefined(options.listKey) ? body : body.onMount(ListPlace({key: options.listKey}))
 	return Option.match(paneProblem(pane.read), {
-		onNone: () => {
-			if (PaneRead.is('Ready')(pane.read)) return scroller.children(pane.content())
-			return Predicate.isFunction(pane.waiting)
-				? scroller.children(pane.waiting())
-				: h.div.key('loading').class('ui-pane-body').children(bones(h, pane.waiting))
-		},
+		onNone: () => scroller.children(PaneRead.is('Ready')(pane.read) ? pane.content() : pane.waiting()),
 		onSome: problem =>
 			h.div
 				.key('problem')

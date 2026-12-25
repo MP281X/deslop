@@ -8,6 +8,7 @@ import {
 	Layer,
 	MutableList,
 	MutableRef,
+	Option,
 	Queue,
 	Scope,
 	Stream,
@@ -17,7 +18,9 @@ import {
 
 import {TestClock} from 'effect/testing'
 
-import {everySoOften, keepHandshake, layerRounds, round} from './rounds.ts'
+import {everySoOften, keepHandshake, layerRounds, round, starting} from './rounds.ts'
+
+import {detached} from '#shared/spans.ts'
 
 // The sampled spans an exporter under the rounds would send, in the order they ended.
 function exported(app: Parameters<typeof layerRounds>[0]) {
@@ -151,15 +154,104 @@ it.effect('keeps only the slow and failed work of an app that holds everything, 
 				Effect.map(span => assert.isTrue(span.sampled)),
 				Effect.withSpan('Spec.request', {kind: 'server'})
 			)
+			const after = spans.names().length
+			// Scope keeps its own refused requests and RPC errors, not normal 200s or handled client 4xx.
+			yield* request('POST /mcp', Effect.annotateCurrentSpan('http.response.status_code', 200))
+			yield* Effect.withSpan(Effect.annotateCurrentSpan('http.response.status_code', 404), 'Spec.client', {
+				kind: 'client'
+			})
+			yield* request('POST /mcp', Effect.annotateCurrentSpan('http.response.status_code', 400))
+			yield* request('POST /mcp', request('tools/list', Effect.annotateCurrentSpan('rpc.status_code', '-32602')))
+			assert.deepStrictEqual(Array.drop(spans.names(), after), ['POST /mcp', 'tools/list', 'POST /mcp'])
 		})
 	)
 })
+
+it.effect(
+	'holds startup spans under Server.start, dropping clean starts and keeping failed, warned or slow ones',
+	() => {
+		const spans = exported({everything: false})
+		return spans.watched(
+			Effect.gen(function* () {
+				// A clean, fast start drops its bare startup spans; an incoming request or a changed round stays independent.
+				yield* starting(
+					Effect.gen(function* () {
+						yield* Effect.withSpan(Effect.void, 'Spec.sqlite')
+						yield* Effect.void.pipe(Effect.withSpan('Spec.sqlite'), Effect.withSpan('Notes.indexNotes'))
+						yield* request('GET /api/notes', Effect.void)
+						yield* round('Store.migrate', {changed: Function.constTrue}, step)
+					})
+				)
+				assert.deepStrictEqual(spans.names(), ['GET /api/notes', 'Spec.step', 'Store.migrate'])
+
+				// A span after startup is no longer held by Server.start and has no parent.
+				yield* Effect.currentSpan.pipe(
+					Effect.map(span => assert.isTrue(Option.isNone(span.parent))),
+					Effect.withSpan('Spec.after')
+				)
+				assert.deepStrictEqual(Array.drop(spans.names(), 3), ['Spec.after'])
+
+				// A failed start keeps Server.start and every child span.
+				const beforeFail = spans.names().length
+				yield* Effect.withSpan(Effect.void, 'Spec.sqlite').pipe(
+					Effect.andThen(Effect.fail('boom')),
+					starting,
+					Effect.exit
+				)
+				assert.deepStrictEqual(Array.drop(spans.names(), beforeFail), ['Spec.sqlite', 'Server.start'])
+
+				// A slow start keeps Server.start and every child span.
+				const beforeSlow = spans.names().length
+				yield* Effect.all(
+					[
+						Effect.withSpan(Effect.void, 'Spec.sqlite').pipe(Effect.andThen(Effect.sleep('2 seconds')), starting),
+						TestClock.adjust('2 seconds')
+					],
+					{concurrency: 'unbounded'}
+				)
+				assert.deepStrictEqual(Array.drop(spans.names(), beforeSlow), ['Spec.sqlite', 'Server.start'])
+
+				// A warned start keeps Server.start and every child span.
+				const beforeWarn = spans.names().length
+				yield* starting(Effect.withSpan(Effect.logWarning('slow disk'), 'Spec.sqlite'))
+				assert.deepStrictEqual(Array.drop(spans.names(), beforeWarn), ['Spec.sqlite', 'Server.start'])
+
+				// Detached background work begun during a clean start is its own trace, and a plain forked span that outlives a clean start still shows if it fails, warns or is slow.
+				const beforeBg = spans.names().length
+				const release = yield* Deferred.make<void>()
+				const scope = yield* Scope.Scope
+				yield* starting(
+					Effect.gen(function* () {
+						yield* detached('Notes.organize', Effect.andThen(Deferred.await(release), Effect.fail('bad'))).pipe(
+							Effect.exit,
+							Effect.forkIn(scope, {startImmediately: true})
+						)
+						yield* Deferred.await(release).pipe(
+							Effect.andThen(Effect.fail('late')),
+							Effect.withSpan('Spec.lateFail'),
+							Effect.exit,
+							Effect.forkIn(scope, {startImmediately: true})
+						)
+						yield* Deferred.await(release).pipe(
+							Effect.withSpan('Spec.lateQuiet'),
+							Effect.forkIn(scope, {startImmediately: true})
+						)
+					})
+				)
+				yield* Deferred.succeed(release, undefined)
+				yield* Effect.yieldNow
+				assert.deepStrictEqual(Array.drop(spans.names(), beforeBg), ['Notes.organize', 'Spec.lateFail'])
+			})
+		)
+	}
+)
 
 it.effect('sends a handshake only when it went wrong, and all of one an agent used something through', () => {
 	const spans = exported({everything: false})
 	return spans.watched(
 		Effect.gen(function* () {
 			yield* request('GET /api/runtime', step)
+			yield* request('GET /api/identify/changes', Effect.annotateCurrentSpan('rpc.stream', true))
 			yield* request('POST /mcp', request('tools/list', step))
 			// Asked by an app that lets its own part go.
 			const quiet = Tracer.externalSpan({

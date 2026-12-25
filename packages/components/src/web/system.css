@@ -4,18 +4,16 @@
 @import './pixel.css';
 @import './icon.css';
 @import './controls.css';
+@import './mark.css';
 @import './shell.css';
+@import './graph.css';
 @import './row.css';
 @import './split.css';
 @import './squares.css';
 @import './detail.css';
 @import './feedback.css';
-@import './reader.css';
 @import './article.css';
-@import './photos.css';
-@import './tiles.css';
 @import './answer.css';
-@import './trip.css';
 
 html[data-design='house'] {
 	background: var(--panel);
@@ -131,31 +129,4 @@ html[data-design='house'] #root {
 	to {
 		opacity: 0;
 	}
-}
-
-/* The gallery: the primitives in each scheme, the light beside the dark where they fit, split by hairlines. */
-.ui-galleries {
-	display: grid;
-	grid-template-columns: repeat(auto-fit, minmax(min(100%, 1200px), 1fr));
-}
-
-.ui-gallery {
-	display: grid;
-	align-content: start;
-	border-inline-start: 1px solid var(--line);
-	color: var(--fg);
-}
-
-.ui-gallery > .ui-shell {
-	height: 960px;
-}
-
-.ui-gallery > .ui-mcp {
-	padding: 24px;
-	background: var(--panel);
-}
-
-.ui-gallery > .ui-shell + .ui-shell {
-	height: 240px;
-	border-top: 1px solid var(--line);
 }

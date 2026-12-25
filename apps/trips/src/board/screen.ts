@@ -74,7 +74,7 @@ export class TripsReads extends Context.Service<TripsReads>()('@deslop/trips/boa
 
 		const sessionAtom = Atom.readable(get => {
 			const account = get(shell.account)
-			if (get(shell.blocked) || !AsyncResult.isSuccess(account)) {
+			if (get(shell.blocked) || get(shell.outside) || !AsyncResult.isSuccess(account)) {
 				return Option.none<{account: Account; generation: number}>()
 			}
 			return Option.some({account: account.value, generation: get(shell.credentials)})
@@ -120,7 +120,8 @@ export class TripsReads extends Context.Service<TripsReads>()('@deslop/trips/boa
 		const document = Effect.fn('TripsReads.document')(function* (id: DocumentId) {
 			const generation = sessions.get(shell.credentials)
 			const resume = resumeTicketRead(
-				() => generation === sessions.get(shell.credentials) && !sessions.get(shell.blocked)
+				() =>
+					generation === sessions.get(shell.credentials) && !sessions.get(shell.blocked) && !sessions.get(shell.outside)
 			)
 			return yield* shell.ask(Client, call => resume(call('rides.document', {id})))
 		})

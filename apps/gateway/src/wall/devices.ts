@@ -1,7 +1,7 @@
 import {Array, DateTime, Duration, Function, Number, Option, String, Struct, Tuple, pipe} from 'effect'
 
 import {SIGN_OUT} from '@deslop/components/components'
-import {agoOf, countFormat, nounOf} from '@deslop/components/format'
+import {agoOf, countFormat, nounOf, withUnit} from '@deslop/components/format'
 import {HOURS, Hour, Tile, TileActionId, TileId, TileMark, TileRemoval} from '@deslop/components/wall'
 
 import {hoursSince} from './shared.ts'
@@ -28,7 +28,7 @@ function sinceOf(at: DateTime.Utc, now: DateTime.Utc) {
 	return whole === 0
 		? {figure: 'Now', words: ''}
 		: {
-				brief: Option.some(`${whole} ${String.takeLeft(unit, 1)} ago`),
+				brief: Option.some(withUnit(withUnit(whole, String.takeLeft(unit, 1)), 'ago')),
 				figure: `${whole}`,
 				words: `${nounOf(whole, unit, `${unit}s`)} ago`
 			}
@@ -72,10 +72,16 @@ export function deviceTiles(
 			],
 			health: 'fine',
 			hours: Array.makeBy(HOURS, hour => {
+				const ago = Number.decrement(HOURS) - hour
 				// Hours before its last activity's own, a bit each.
-				const before = Number.decrement(HOURS) - hour - idle
+				const before = ago - idle
 				const used = before >= 0 && Number.remainder(Math.floor(row.session.activeHours / 2 ** before), 2) === 1
-				return Hour.make({health: 'fine', much: used ? 1.8 : 0})
+				return Hour.make({
+					at: Option.some(Hour.clockAt(now, ago)),
+					health: 'fine',
+					much: used ? 1.8 : 0,
+					value: used ? Option.some('Used') : Option.none()
+				})
 			}),
 			id: TileId.make(row.session.id),
 			mark: Option.some(

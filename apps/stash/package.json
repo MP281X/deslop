@@ -31,6 +31,12 @@
 	"config": {
 		"heap": 1024,
 		"iphone": {
+			"ios": {
+				"infoPlist": {
+					"DeslopSessionAccount": "session",
+					"DeslopSessionService": "Deslop"
+				}
+			},
 			"sharedSwift": {
 				"share": [
 					"@deslop/components/ios/ShareAndForget.swift",

@@ -24,6 +24,7 @@ const NUMBERS = 'en'
 const DATE_KINDS = {
 	day: {day: 'numeric', month: 'short'},
 	dayWithYear: {day: 'numeric', month: 'short', year: 'numeric'},
+	hour: {hour: '2-digit', hourCycle: 'h23'},
 	minute: {hour: '2-digit', hourCycle: 'h23', minute: '2-digit'},
 	weekday: {day: 'numeric', month: 'short', weekday: 'short'},
 	year: {year: 'numeric'}
@@ -36,7 +37,7 @@ const localZone = MutableRef.make({at: -Infinity, zone: ''})
 const ZONE_HOLD_MS = 1000
 
 export type DateKind = typeof DateKind.Type
-export const DateKind = Schema.Literals(['day', 'dayWithYear', 'minute', 'weekday', 'year'])
+export const DateKind = Schema.Literals(['day', 'dayWithYear', 'hour', 'minute', 'weekday', 'year'])
 
 export const countFormat = new Intl.NumberFormat(NUMBERS, {maximumFractionDigits: 0})
 
@@ -57,7 +58,7 @@ export function timesOf(count: number) {
 	return countOf(count, 'time', 'times')
 }
 
-export const fractionFormat = new Intl.NumberFormat(NUMBERS, {maximumFractionDigits: 1})
+const fractionFormat = new Intl.NumberFormat(NUMBERS, {maximumFractionDigits: 1})
 // A count that may run large: "980", "1.2K", "3.4M". Hermes has no compact notation, so the step is chosen here; a count that rounds up to the next step takes it, as "1M" for 999,990.
 export const compactCountFormat = {
 	format: (value: number) =>
@@ -178,6 +179,11 @@ export function durationOf(duration: Duration.Duration) {
 // Dollars to the cent; a cost too small to round still reads as more than nothing.
 export function usdOf(value: number) {
 	return value > 0 && value < 0.01 ? '<1¢' : `$${value.toFixed(2)}`
+}
+
+// The hour span of an instant in its zone, on a 24-hour clock: "12–13", "23–00".
+export function hourSpan(at: DateTime.DateTime) {
+	return `${inZone(at, 'hour')}–${inZone(DateTime.add(at, {hours: 1}), 'hour')}`
 }
 
 // The time of day at a place, by its IANA zone: "15:28" at a station.

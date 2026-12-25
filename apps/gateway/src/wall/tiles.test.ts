@@ -1,15 +1,16 @@
 import {assert, it} from '@effect/vitest'
 
-import {Array, DateTime, Number, Option, Struct} from 'effect'
+import {Array, DateTime, Function, Number, Option, Schema, Struct} from 'effect'
 
-import {Hour} from '@deslop/components/wall'
+import {Hour, Wall} from '@deslop/components/wall'
 import type {Tile} from '@deslop/components/wall'
 import {SessionId, UserId} from '@deslop/runtime/shared/auth'
 
 import {appTiles} from './apps.ts'
+import type {UseRange} from './contract.ts'
 import {deviceTiles} from './devices.ts'
 import {keyTiles} from './keys.ts'
-import {aiModelName, monthOf} from './shared.ts'
+import {aiModelName, costSteps, monthOf} from './shared.ts'
 
 import {AiHour, AiModelId} from '#ai-metering/contract.ts'
 import {AiKeyEntry, AiKeyId} from '#ai-proxy/contract.ts'
@@ -113,20 +114,35 @@ it('thirty days reach from the oldest one still read to the last 24 hours, the d
 	const month = monthOf([used(719, 1), used(24, 2), used(23, 1), used(0, 3), used(50, 0)], NOW)
 	assert.strictEqual(month.hours.length, 30)
 	assert.deepStrictEqual(
-		Array.flatMap(month.hours, (day, at) => (day.much > 0 ? [[at, Number.round(Hour.reach(day), 2)]] : [])),
+		Array.flatMap(month.hours, (day, at) => (day.much > 0 ? [[at, Number.round(Hour.reach(day), 2), day.peak]] : [])),
 		[
-			[0, 0.25],
+			[0, 0.25, false],
 			// Its calls cost nothing.
-			[27, 0],
-			[28, 0.5],
-			[29, 1]
+			[27, 0, false],
+			[28, 0.5, false],
+			[29, 1, true]
 		]
 	)
-	// Half an hour before midnight, wherever this runs, the oldest hour still read is a day later.
+	assert.deepStrictEqual(month.hours[29]?.value, Option.some('$4.00'))
+	// Half an hour before midnight, wherever this runs, the oldest hour still read is a day later, and its first bar names the same day.
 	const late = DateTime.toUtc(
 		DateTime.makeZonedUnsafe('2026-12-24T23:30:00', {adjustForTimeZone: true, timeZone: DateTime.zoneMakeLocal()})
 	)
-	assert.deepStrictEqual(monthOf([], late).from, Option.some('25 Nov'))
+	const lateMonth = monthOf([], late)
+	assert.deepStrictEqual(lateMonth.from, Option.some('25 Nov'))
+	assert.deepStrictEqual(
+		Option.flatMap(Option.fromUndefinedOr(lateMonth.hours[0]), first => Hour.when(first, {days: true, now: late})),
+		Option.some('25 Nov')
+	)
+	// Two walls built a minute apart in the same hour stay equal, so live streams resend nothing while idle.
+	const sameWall = Schema.toEquivalence(Wall)
+	const nextMinute = DateTime.add(NOW, {minutes: 1})
+	assert.isTrue(
+		sameWall(
+			Wall.make({tiles: [...appTiles([used(1, 1)], NOW), ...keyTiles([], [used(1, 1)], NOW)]}),
+			Wall.make({tiles: [...appTiles([used(1, 1)], nextMinute), ...keyTiles([], [used(1, 1)], nextMinute)]})
+		)
+	)
 })
 
 // Every amount on each tile.
@@ -233,6 +249,8 @@ it('a device shows the hours it was used in, and only another one can be signed 
 	)
 	// It says that a browser is outside, never its address.
 	assert.deepStrictEqual(Array.map(tiles[2]?.facts ?? [], Struct.get('value')), ['2d ago', 'Outside the tailnet'])
+	assert.deepStrictEqual(tiles[2]?.hours[21]?.value, Option.some('Used'))
+	assert.isFalse(Array.some(tiles[2]?.hours ?? [], Struct.get('peak')))
 })
 
 it('names a model as people do, from the id a provider reports', () => {
@@ -242,4 +260,17 @@ it('names a model as people do, from the id a provider reports', () => {
 		),
 		['Claude Haiku 5.5', 'Claude Opus 4.1', 'Gemini 3.5 Flash Lite']
 	)
+})
+
+function costLine(calls: readonly AiHour[], range: UseRange) {
+	return Array.map(costSteps(calls, range), step => Option.getOrElse(step.reach, Function.constant('unknown')))
+}
+
+it('draws what calls cost over a range, and leaves out what nobody knows the price of', () => {
+	const day = costLine([used(0, 4), used(0, 4), used(1, 0), used(2, 0, {costUncertain: true}), used(23, 0.01)], '24h')
+	assert.deepStrictEqual(day, [0.05, ...Array.replicate(0, 20), 'unknown', 0, 1])
+	const week = costLine([used(5, 1), used(6, 2), used(167, 2)], '7d')
+	assert.deepStrictEqual(week, [1, ...Array.replicate(0, 25), 1, 0.5])
+	assert.deepStrictEqual(costLine([used(23, 1), used(719, 2)], '30d'), [1, ...Array.replicate(0, 28), 0.5])
+	assert.deepStrictEqual(costLine([], '24h'), Array.replicate(0, 24))
 })

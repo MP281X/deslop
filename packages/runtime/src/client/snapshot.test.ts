@@ -139,7 +139,7 @@ it.effect(
 		yield* board.save(OWNER, 'B12')
 		const locked = AuthError.make({message: 'Locked', reason: 'Unavailable'})
 		assert.isTrue(
-			Option.isNone(yield* deviceSnapshots({...host, hasSession: Effect.fail(locked)}).snapshot(Schema.String).load)
+			yield* Effect.isFailure(deviceSnapshots({...host, hasSession: Effect.fail(locked)}).snapshot(Schema.String).load)
 		)
 		const unavailable = deviceSnapshots({
 			...host,
@@ -148,7 +148,7 @@ it.effect(
 				read: entry => (entry === 'epoch' ? Effect.fail(SnapshotError.make({cause: 'locked'})) : storage.read(entry))
 			}
 		}).snapshot(Schema.String)
-		assert.isTrue(Option.isNone(yield* unavailable.load))
+		assert.isTrue(yield* Effect.isFailure(unavailable.load))
 		assert.isTrue(yield* Effect.isFailure(unavailable.save(OWNER, 'C4')))
 		assert.strictEqual(Option.getOrThrow(yield* board.load).value, 'B12')
 		const large = String.repeat('x', 1_500_001)
@@ -157,6 +157,30 @@ it.effect(
 		assert.strictEqual(yield* Ref.get(cleared), 0)
 		assert.isTrue(yield* device.clear)
 		assert.strictEqual(yield* Ref.get(cleared), 1)
+	})
+)
+
+it.effect(
+	'a clear cut short leaves nobody’s copy, until all of it is gone',
+	Effect.fnUntraced(function* () {
+		const stuck = yield* Ref.make(true)
+		const device = deviceSnapshots({
+			app: 'trips',
+			clearFiles: [
+				Effect.flatMap(Ref.get(stuck), fails =>
+					fails ? Effect.fail(SnapshotError.make({cause: 'busy'})) : Effect.void
+				)
+			],
+			hasSession: Effect.succeed(true),
+			origin: 'https://one.example',
+			storage: snapshotFixture()
+		})
+		yield* device.snapshot(Schema.String).save(OWNER, 'B12')
+		assert.isFalse(yield* device.clear)
+		assert.deepStrictEqual(yield* device.kept, Option.some(Option.none()))
+		yield* Ref.set(stuck, false)
+		assert.isTrue(yield* device.clear)
+		assert.deepStrictEqual(yield* device.kept, Option.none())
 	})
 )
 

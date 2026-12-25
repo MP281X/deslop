@@ -1,50 +1,14 @@
-/* Pictures edge to edge, a hairline between them, as many across as fit at 176 px. */
+/* The page's width is what every tile's place is a share of. */
 .ui-tiles {
-	display: grid;
+	container-type: inline-size;
+	/* What stands still when others come is worked out, so the browser keeps no place of its own. */
+	overflow-anchor: none;
 	overflow: clip;
-}
-
-/* Only standing in for a tile out of sight. */
-.ui-tiles:focus {
-	outline: none;
-}
-
-.ui-tiles-grid {
-	display: grid;
-	grid-template-columns: repeat(auto-fill, minmax(min(176px, 100% / 3.01), 1fr));
-	/* Each keeps its own height, which the list measures: one stretched to its line's would count the room left out before it. */
-	align-items: start;
-	/* The last column's line would divide nothing, so it falls outside. */
-	margin-right: calc(1px * -1);
-
-	> .ui-tile,
-	> .ui-tile-cover {
-		border: solid var(--line);
-		border-width: 0 1px 1px 0;
-	}
-}
-
-/* The first, two columns wide beside three lines of the others, whose height it takes. */
-.ui-tiles[data-leads] > .ui-tiles-grid:first-child > :first-child {
-	grid-area: span 3 / span 2;
-	place-self: stretch;
-}
-
-.ui-tiles[data-leads] > .ui-tiles-grid:first-child > .ui-tile:first-child {
-	display: grid;
-
-	.ui-tile-cover {
-		place-self: stretch;
-		aspect-ratio: calc(var(--shape) * 2 / 3);
-	}
-}
-
-.ui-tile {
-	min-width: 0;
 }
 
 .ui-tile > a {
 	display: grid;
+	height: 100%;
 	grid-template-columns: minmax(0, 1fr);
 	color: var(--fg);
 	text-decoration: none;
@@ -65,8 +29,7 @@
 	position: relative;
 	display: grid;
 	place-items: center;
-	aspect-ratio: var(--shape);
-	background: var(--fill);
+	background: color-mix(in srgb, var(--ink) 9%, var(--panel));
 	overflow: hidden;
 }
 
@@ -129,22 +92,6 @@
 	padding-top: calc(1.25rem + 4px);
 }
 
-.ui-tile-cover > i {
-	position: absolute;
-	inset: auto 12px 12px;
-	height: 8px;
-	/* A grey, which shows how far there is to go on a white page and on a black one. */
-	background: color-mix(in srgb, var(--ink) 20%, var(--panel));
-	overflow: hidden;
-}
-.ui-tile-cover > i::before {
-	content: '';
-	display: block;
-	width: var(--amount);
-	height: 100%;
-	background: var(--accent);
-}
-
 /* Where the keyboard stands: a line within the picture's edge, over it, and one of the ground inside that, so it shows on a picture of any colour. */
 .ui-tile > a:focus-visible {
 	outline: none;
@@ -158,19 +105,7 @@
 	outline-offset: -4px;
 }
 
-@container pane (width < 480px) {
-	.ui-tiles-grid {
-		grid-template-columns: repeat(var(--narrow-columns, 3), minmax(0, 1fr));
-	}
-}
-
 /* Every picture in its own shape: `masonry` says where each stands in columns, and the styles alone how wide those are. */
-.ui-tiles[data-masonry] {
-	container-type: inline-size;
-	/* What stands still when others come is worked out, so the browser keeps no place of its own. */
-	overflow-anchor: none;
-}
-
 .ui-masonry {
 	--across: calc(100cqw / (var(--columns) + (var(--columns) - 1) * var(--gap)));
 	position: relative;
@@ -186,12 +121,84 @@
 		left: calc(var(--column) * (1 + var(--gap)) * var(--across));
 		width: calc((var(--span) * (1 + var(--gap)) - var(--gap)) * var(--across));
 		height: calc(var(--height) * var(--across));
-		aspect-ratio: auto;
+	}
+}
+
+/* A manga page: `panelPage` says where each slanted panel stands, in shares of the page's width. What stands between them is black in both appearances, as the reader is. */
+.ui-panels {
+	/* Dark in both appearances, as its reader is. */
+	color-scheme: dark;
+	position: relative;
+	display: grid;
+	/* Not a column each: how many phones wide the page is. */
+	grid-template-columns: repeat(auto-fill, minmax(min(100%, clamp(330px, 28cqw, 440px)), 1fr));
+	height: calc(var(--height) * 100cqw);
+	background: var(--reader-canvas);
+
+	> .ui-tile,
+	> .ui-tile-cover {
+		position: absolute;
+		top: calc(var(--y) * 100cqw);
+		left: calc(var(--x) * 100cqw);
+		width: calc(var(--width) * 100cqw);
+		height: calc(var(--height) * 100cqw);
 	}
 
-	> .ui-tile > a,
-	> .ui-tile > a > .ui-tile-cover {
-		height: 100%;
-		aspect-ratio: auto;
+	/* A click lands on the panel under it, not on a box that reaches past. */
+	> .ui-tile,
+	> .ui-tile-cover {
+		clip-path: polygon(var(--x0) var(--y0), var(--x1) var(--y1), var(--x2) var(--y2), var(--x3) var(--y3));
+	}
+
+	/* A face is mostly in a cover's upper half. */
+	.ui-tile-cover > img {
+		object-position: 50% 25%;
+	}
+
+	/* Clear of the slants. */
+	.ui-tile-words {
+		padding-inline: 18%;
+	}
+
+	.ui-tile-cover > b {
+		inset: var(--mark-top) var(--mark-right) auto auto;
+		font-size: 0.875rem;
+		line-height: 1.5rem;
+	}
+
+	/* How far it was read, along its foot from the right, as its pages go. */
+	.ui-tile-cover > i {
+		position: absolute;
+		inset: 0;
+		/* A grey, which shows how far there is to go on a white page and on a black one. */
+		background: color-mix(in srgb, var(--ink) 20%, var(--panel));
+		clip-path: polygon(var(--x3) calc(var(--y3) - 8px), var(--x2) calc(var(--y2) - 8px), 100% 100%, 0 100%);
+	}
+	.ui-tile-cover > i::before {
+		content: '';
+		position: absolute;
+		inset: 0 calc(100% - var(--x2)) 0 auto;
+		width: calc((var(--x2) - var(--x3)) * var(--amount));
+		background: var(--accent);
+	}
+
+	/* The keyboard's two lines, along the slants. */
+	.ui-tile > a:focus-visible > .ui-tile-cover::after {
+		border: 0;
+		outline: 0;
+		background: var(--ink);
+		clip-path: polygon(
+			evenodd,
+			var(--x0) var(--y0),
+			var(--x1) var(--y1),
+			var(--x2) var(--y2),
+			var(--x3) var(--y3),
+			var(--x0) var(--y0),
+			calc(var(--x0) + 4px) calc(var(--y0) + 4px),
+			calc(var(--x1) - 4px) calc(var(--y1) + 4px),
+			calc(var(--x2) - 4px) calc(var(--y2) - 4px),
+			calc(var(--x3) + 4px) calc(var(--y3) - 4px),
+			calc(var(--x0) + 4px) calc(var(--y0) + 4px)
+		);
 	}
 }

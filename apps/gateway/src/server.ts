@@ -7,6 +7,7 @@ import {runApp} from '@deslop/runtime/server/cli'
 import {layerRpc} from '@deslop/runtime/server/http'
 import {layerMcp} from '@deslop/runtime/server/mcp'
 import {Origins} from '@deslop/runtime/server/origins'
+import {FigureWidget, layerWidget} from '@deslop/runtime/server/widget'
 import {CurrentUser} from '@deslop/runtime/shared/auth'
 import {WallRpcs} from '@deslop/runtime/shared/wall'
 
@@ -70,6 +71,10 @@ runApp({
 			identityHttp,
 			sessionsHttp,
 			signIns,
+			layerWidget(
+				FigureWidget,
+				Effect.map(GatewayWall, wall => Effect.flatMap(CurrentUser, user => wall.widget(user.id)))
+			),
 			layerRpc({group: WallRpcs, handlers}),
 			layerMcp({
 				handlers: gatewayToolHandlers,

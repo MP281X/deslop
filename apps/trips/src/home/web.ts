@@ -1,6 +1,6 @@
 import {Array, Function, Number, Option, Struct, pipe} from 'effect'
 
-import {AnswerCard, AnswerRows, Told} from '@deslop/components/web/answer'
+import {Answer} from '@deslop/components/web/answer'
 import {Button, MoreMenu} from '@deslop/components/web/controls'
 import {Empty} from '@deslop/components/web/feedback'
 import {LEAVE, ROW_OPEN} from '@deslop/components/web/menu'
@@ -114,32 +114,32 @@ export function linesPage(h: WebHost, screen: TripsScreen) {
 		Array.findFirst(ride => Option.contains(screen.opened, ride.id)),
 		Option.map(ride => ({ride, ticket: boarding(ride, screen)}))
 	)
-	// With nothing to board with, the days after the open ride's stand in its place, and under it on a phone.
-	const bare = Option.exists(
+	// With nothing to board with, the days after the open ride's stand in its place, and under it on a phone; after the last, the ones before it.
+	const bare = !Option.exists(
 		opened,
 		found =>
-			!found.ticket.reading && Array.isReadonlyArrayEmpty(found.ticket.codes) && Option.isNone(found.ticket.opens)
+			found.ticket.reading || Array.isReadonlyArrayNonEmpty(found.ticket.codes) || Option.isSome(found.ticket.opens)
 	)
 	const days = dayLines(screen.lines)
-	const [here, next] = Array.splitAt(
+	const at = pipe(
 		days,
-		pipe(
-			days,
-			Array.findFirstIndex(Array.some(line => Array.some(line.rides, ride => Option.contains(screen.opened, ride.id)))),
-			Option.filter(() => bare),
-			Option.match({onNone: () => days.length, onSome: Number.increment})
-		)
+		Array.findFirstIndex(Array.some(line => Array.some(line.rides, ride => Option.contains(screen.opened, ride.id)))),
+		Option.getOrElse(Function.constant(0))
 	)
+	const last = at === Number.decrement(days.length)
+	const [before, after] = Array.splitAt(days, last ? at : Number.increment(at))
+	const [here, others] = last ? [after, before] : [before, after]
 	return Split(h, {
 		key: Option.none(),
 		label: 'Trips',
 		leave: Option.none(),
 		opened: bare
-			? Array.isReadonlyArrayNonEmpty(next) &&
+			? Array.isReadonlyArrayNonEmpty(others) &&
 				NextDays(
 					h,
-					Array.map(next, day => Array.map(day, line => dayLine(h, screen, line)))
-				).key(next[0][0].id)
+					Array.map(others, day => Array.map(day, line => dayLine(h, screen, line))),
+					{before: last}
+				).key(others[0][0].id)
 			: Option.getOrUndefined(
 					Option.map(opened, found =>
 						Opened(h, {chosen: false, href: hrefOf(found.ride), id: found.ride.id, label: found.ride.number}).children(
@@ -150,9 +150,9 @@ export function linesPage(h: WebHost, screen: TripsScreen) {
 		rows: [
 			leaving(
 				screen,
-				Lines(h)
-					.key(screen.past.shown ? 'past' : 'ahead')
-					.children(...Array.map(Array.flatten(here), line => dayLine(h, screen, line)))
+				Lines(h, {days: screen.past.shown ? 'past' : 'ahead'}).children(
+					...Array.map(Array.flatten(bare ? here : days), line => dayLine(h, screen, line))
+				)
 			),
 			// The same under the thumb on a phone, whose page the line fills.
 			Option.getOrUndefined(
@@ -175,104 +175,30 @@ export function linesPage(h: WebHost, screen: TripsScreen) {
 	})
 }
 
-// The answer to "when is my train" in a chat: one grey line with the time left, what is wrong with the day, the time, the platform and where it goes; a tap opens every ride of its day in two lines.
+function saidOf(said: LineRide['note']) {
+	return Option.getOrUndefined(Option.map(said, found => ({text: found.text, tone: Option.getOrUndefined(found.tone)})))
+}
+
+// The answer to "when is my train" in a chat: every ride of its day, its times and where to board it, and in colour what changed or will not run.
 export function tripAnswer(h: WebHost, next: ReturnType<typeof nextRides>) {
 	return Option.match(next, {
-		onNone: () => AnswerCard(h, {headline: TRIPS_WORDS.noTrips.title, marks: [Mark(h, appIcon('trips'))]}),
-		onSome: found => {
-			const ride = found.ride
-			const onwards = Array.dropWhile(found.rides, each => each.id !== ride.id)
-			// Where the day ends, unless a ride on the way there will not run or is not caught.
-			const then = pipe(
-				Array.last(onwards),
-				Option.filter(last => last.id !== ride.id),
-				Option.filter(() =>
-					Array.every(
-						onwards,
-						each =>
-							Option.isNone(each.failed) && !Option.exists(each.change, change => Option.contains(change.tone, 'error'))
-					)
-				),
-				Option.match({onNone: Function.constant(''), onSome: last => `, then ${last.to.name}`})
-			)
-			const [route, time, was] = ride.aboard
-				? [`to ${ride.to.name}${then}`, ride.to.time, ride.to.was]
-				: [`from ${ride.from.name} to ${ride.to.name}${then}`, ride.from.time, ride.from.was]
-			// Beside one that will not run, the ride the time counts to is named first.
-			const replaces = Array.some(found.rides, each => each !== ride && Option.isSome(each.failed))
-			const facts = [
-				...Array.flatMap(onwards, each =>
-					Array.map(each.stand, part => (each === ride ? part : {...part, text: `${each.number} ${part.text}`}))
-				),
-				...Array.flatMap(found.rides, each => [
-					// The ride it opens on says so as its time left.
-					...pipe(
-						each.failed,
-						Option.filter(() => each !== ride),
-						Option.map(text => ({text: `${each.number} ${text}`, tone: Option.some('error' as const)})),
-						Option.toArray
-					),
-					...Option.toArray(each.change)
-				])
-			]
-			// The worst first, so a phone that cuts the line still shows it.
-			const told = [
-				...(replaces ? [{text: ride.number, tone: Option.none()}] : []),
-				...Array.filter(facts, fact => Option.contains(fact.tone, 'error')),
-				...Array.filter(facts, fact => Option.contains(fact.tone, 'warning')),
-				{
-					text: Array.join(
-						[
-							...Option.toArray(ride.aboard ? Option.none() : ride.date),
-							Array.join([...Option.toArray(was), time], ' → ')
-						],
-						' '
-					),
-					tone: Option.none()
-				},
-				...pipe(
-					ride.stand,
-					Array.take(1),
-					Array.filter(part => Option.isNone(part.tone))
-				),
-				{text: replaces ? route : `${ride.number} ${route}`, tone: Option.none()}
-			]
-			return AnswerCard(h, {
-				// Its number and times, then where to stand and sit, and at the end that it will not run or the time there is to change.
-				body: AnswerRows(
-					h,
-					Array.map(found.rides, each => {
-						const said = pipe(
-							each.failed,
-							Option.map(text => ({text, tone: Option.some('error' as const)})),
-							Option.orElse(() => each.change)
-						)
-						return {
-							end: Option.getOrUndefined(Option.map(said, Struct.get('text'))),
-							endTone: Option.getOrUndefined(Option.flatMap(said, Struct.get('tone'))),
-							key: each.id,
-							label: each.label,
-							line: pipe(
-								each.stand,
-								Array.appendAll(Array.fromOption(Option.map(each.place, text => ({text, tone: Option.none()})))),
-								Array.map(part => Told(h, part)),
-								Array.intersperse(', ')
-							),
-							note: `${Array.join([...Option.toArray(each.from.was), each.from.time], ' → ')} – ${each.to.time}`,
-							title: each.number
-						}
-					})
-				),
-				detail: pipe(
-					told,
-					Array.map(fact => Told(h, fact)),
-					Array.intersperse(' · ')
-				),
-				headline: found.left.spoken,
-				marks: [Mark(h, appIcon('trips'))],
-				// Only trouble has a colour in a chat, not that there is time.
-				tone: Option.getOrUndefined(Option.filter(found.left.tone, tone => tone !== 'healthy'))
+		onNone: () =>
+			Answer(h, {
+				form: 'rows',
+				items: [{key: 'none', lead: Mark(h, appIcon('trips')), title: TRIPS_WORDS.noTrips.title}]
+			}),
+		onSome: rides =>
+			Answer(h, {
+				form: 'rows',
+				items: Array.map(rides, ride => ({
+					end: saidOf(ride.note),
+					key: ride.id,
+					label: Array.join([...Option.toArray(ride.date), ride.label], ', '),
+					// The time there is to change, where that is short.
+					line: saidOf(Option.filter(ride.change, change => Option.isSome(change.tone))),
+					note: `${Array.join([...Option.toArray(ride.date), Array.join([...Option.toArray(ride.from.was), ride.from.time], ' → ')], ' ')} – ${ride.to.time}`,
+					title: ride.number
+				}))
 			})
-		}
 	})
 }

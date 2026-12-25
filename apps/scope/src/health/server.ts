@@ -34,26 +34,38 @@ export class Health extends Context.Service<Health>()('@deslop/scope/health/serv
 		const sql = yield* SqlClient.SqlClient
 		const telemetry = yield* Telemetry
 		const incidents = Effect.provideService(readIncidents, SqlClient.SqlClient, sql)
-		const wall = Effect.gen(function* () {
+		const read = Effect.gen(function* () {
 			const told = yield* incidents
 			const now = yield* DateTime.now
 			const week = yield* telemetry.week
 			const day = yield* telemetry.day
-			return Wall.make({
-				squares: Option.some(squaresOf(week, told.incidents, now)),
-				tiles: Array.map(appsOf(day, told, now), Struct.get('tile'))
-			})
+			const apps = appsOf(day, told, now)
+			return {
+				apps,
+				routes: told.routes,
+				wall: Wall.make({
+					squares: Option.some(squaresOf(week, told.incidents, now)),
+					tiles: Array.map(apps, Struct.get('tile'))
+				})
+			}
 		})
-		// How they stood last, renewed whether or not anyone looks, so opening Scope waits for no read.
-		const stands = yield* PubSub.sliding<Exit.Exit<Wall, Effect.Error<typeof wall>>>({capacity: 1, replay: 1})
+		// How they stood last, renewed whether or not anyone looks, so opening Scope and its widget wait for no read.
+		const stands = yield* PubSub.sliding<Exit.Exit<Effect.Success<typeof read>, Effect.Error<typeof read>>>({
+			capacity: 1,
+			replay: 1
+		})
 		yield* everySoOften(
 			'Health.look',
 			{every: '24 seconds', failed: 'How the apps stand could not be read'},
-			Effect.exit(wall).pipe(
+			Effect.exit(read).pipe(
 				Effect.tap(found => PubSub.publish(stands, found)),
 				Effect.flatten,
 				Effect.as(false)
 			)
+		)
+		const latest = Effect.flatMap(
+			Stream.runHead(Stream.fromPubSub(stands)),
+			Option.match({onNone: () => read, onSome: last => (Exit.isSuccess(last) ? last : read)})
 		)
 		// The newest step or log line kept of each app, whichever of its sides sent it.
 		const findLastEvents = SqlSchema.findAll({
@@ -68,6 +80,7 @@ export class Health extends Context.Service<Health>()('@deslop/scope/health/serv
 			`
 		})
 		return {
+			apps: asTelemetryError(Effect.map(latest, Struct.get('apps'))),
 			newest: asTelemetryError(
 				Effect.gen(function* () {
 					const lastEvents = HashMap.fromIterable(
@@ -79,9 +92,13 @@ export class Health extends Context.Service<Health>()('@deslop/scope/health/serv
 					}))
 				})
 			),
+			routes: asTelemetryError(Effect.map(latest, Struct.get('routes'))),
+			wall: asTelemetryError(Effect.map(read, Struct.get('wall'))),
 			watch: watchWall(
 				// Whoever finds the last look failed looks again.
-				Stream.mapEffect(Stream.fromPubSub(stands), last => (Exit.isSuccess(last) ? last : wall)),
+				Stream.mapEffect(Stream.fromPubSub(stands), last =>
+					Effect.map(Exit.isSuccess(last) ? last : read, Struct.get('wall'))
+				),
 				'The telemetry storage could not be read.'
 			)
 		}

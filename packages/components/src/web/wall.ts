@@ -3,6 +3,7 @@ import './system.css'
 import {
 	Array,
 	Cause,
+	DateTime,
 	Effect,
 	Equal,
 	FiberSet,
@@ -13,16 +14,16 @@ import {
 	Record,
 	Redacted,
 	Schema,
+	String,
 	Struct,
 	pipe
 } from 'effect'
-import type {DateTime} from 'effect'
 
 import {Component, Mount} from 'effect/ui'
 import type {View} from 'effect/ui'
 import type {Html} from 'effect/ui/html'
 
-import {AnswerCard} from './answer.ts'
+import {Answer} from './answer.ts'
 import {TagLink, TagRail} from './article.ts'
 import {accountNotice, failureToast, webComponents} from './components.ts'
 import {Button, LinkButton} from './controls.ts'
@@ -31,7 +32,7 @@ import {Question} from './feedback.ts'
 import {Icon} from './icon.ts'
 import {ROW_OPEN, RowLink} from './menu.ts'
 import type {WebHost} from './page.ts'
-import {Graph, rowParts} from './row.ts'
+import {Graph} from './row.ts'
 import type {StepOptions} from './row.ts'
 import {Screen, Shell} from './shell.ts'
 import {Opened, Split} from './split.ts'
@@ -42,14 +43,21 @@ import {dayOf, inZone, isSameDay, noneOf} from '#src/shared/format.ts'
 import type {Press, Selection} from '#src/shared/model.ts'
 import {WALL_RANGE, WallRange} from '#src/shared/range.ts'
 import {shellProblem} from '#src/shared/shell.ts'
-import {FAILED, HOUR_QUARTERS, QUIET_WEEK, UNMEASURED, squareOpacity} from '#src/shared/squares.ts'
+import {
+	FAILED,
+	HOUR_QUARTERS,
+	QUIET_WEEK,
+	Squares,
+	UNMEASURED,
+	WEEK_DAYS,
+	daySquares,
+	squareOpacity
+} from '#src/shared/squares.ts'
 import {Hour, PASTE, Tile, TileMark, TilePress, TileRemoval, Wall, partColor, tileColor} from '#src/shared/wall.ts'
 import type {Health, Timeline, WallScreenOptions} from '#src/shared/wall.ts'
 
 // How high an hour's usual stands over one with nothing in it.
 const USUAL = 0.25
-// How many marks fit comfortably on one collapsed chat line without crowding a phone.
-export const LINE_MARKS = 6
 
 export const TONES = {broken: 'error', fine: undefined, odd: 'warning'} as const satisfies Record<Health, unknown>
 
@@ -110,14 +118,14 @@ function endOf(tile: Tile) {
 	)
 }
 
-// A tile as a row of squares: its mark, its name over its number, and its week, each square as opaque as it was busy then, an hour to a column of eight. What nobody measured is left out.
-function squareRow<M>(h: Html.H<M>, tile: Tile, cells: string) {
+// A tile as a box of squares: its mark, its name and number, and under them a band for each of these days, each square as opaque as it was busy then. The newest day is the last, so a box with less room leaves out the oldest. What nobody measured is left out.
+function squareBox<M>(h: Html.H<M>, tile: Tile, week: {readonly cells: string; readonly days: number}) {
 	const outlines = pipe(
-		Array.fromIterable(cells),
-		Array.map((cell, at) => ({
-			cell,
-			outline: `M${Math.floor(at / HOUR_QUARTERS) * 8} ${(at % HOUR_QUARTERS) * 8}h7v7h-7z`
-		})),
+		Array.fromIterable(week.cells),
+		Array.map((cell, at) => {
+			const hour = Math.floor(at / HOUR_QUARTERS)
+			return {cell, outline: `M${(hour % 24) * 8} ${Math.floor(hour / 24) * 36 + (at % HOUR_QUARTERS) * 8}h7v7h-7z`}
+		}),
 		Array.filter(square => square.cell !== UNMEASURED),
 		Array.groupBy(Struct.get('cell')),
 		Record.toEntries
@@ -130,23 +138,26 @@ function squareRow<M>(h: Html.H<M>, tile: Tile, cells: string) {
 				h.span.children(tile.name),
 				h.span.attr('data-tone', TONES[tile.health]).children(tile.health === 'fine' ? tile.figure : standing(tile))
 			),
-		h.span.class('ui-squares-week').children(
-			h
-				.el('svg')
-				.attrs({'aria-hidden': 'true', viewBox: '0 0 1344 32'})
-				.children(
-					...Array.map(outlines, found =>
-						h
-							.el('path')
-							.key(found[0])
-							.attrs({
-								d: pipe(found[1], Array.map(Struct.get('outline')), Array.join('')),
-								'data-tone': found[0] === FAILED ? 'error' : undefined,
-								opacity: found[0] === FAILED ? undefined : `${squareOpacity(found[0])}`
-							})
-					)
+		h
+			.el('svg')
+			.attrs({
+				'aria-hidden': 'true',
+				class: 'ui-squares-week',
+				preserveAspectRatio: 'xMidYMax slice',
+				viewBox: `0 ${36 * (WEEK_DAYS - week.days)} 191 ${36 * week.days - 5}`
+			})
+			.children(
+				...Array.map(outlines, found =>
+					h
+						.el('path')
+						.key(found[0])
+						.attrs({
+							d: pipe(found[1], Array.map(Struct.get('outline')), Array.join('')),
+							'data-tone': found[0] === FAILED ? 'error' : undefined,
+							opacity: found[0] === FAILED ? undefined : `${squareOpacity(found[0])}`
+						})
 				)
-		)
+			)
 	]
 }
 
@@ -155,17 +166,16 @@ function tileRow<M>(h: Html.H<M>, tile: Tile) {
 		onNone: () => daySteps(tile.hours),
 		onSome: timeline => rangeSteps(tile, timeline, timeline.charts[0]?.steps ?? [])
 	})
-	return rowParts(h, {
-		end: endOf(tile),
-		endTone: TONES[tile.health],
-		graph: Array.isReadonlyArrayNonEmpty(steps) && Graph(h, steps),
-		lead: TileIcon(h, Tile.face(tile)),
-		title: tile.name
-	})
+	return [
+		TileIcon(h, Tile.face(tile)),
+		h.span.class('ui-row-name').children(tile.name),
+		Array.isReadonlyArrayNonEmpty(steps) && Graph(h, steps),
+		h.span.class('ui-row-end').attr('data-tone', TONES[tile.health]).children(endOf(tile))
+	]
 }
 
-// The colour a tile's line or a share's bar is drawn in: its app's, light and dark.
-function ink(color: ReturnType<typeof tileColor>) {
+// The colour a line, a square or a share's bar is drawn in: its app's, light and dark.
+export function ink(color: ReturnType<typeof tileColor>) {
 	return Option.match(color, {
 		onNone: () => ({}),
 		onSome: found => ({'--tile': `light-dark(${found.light}, ${found.dark})`})
@@ -202,6 +212,10 @@ function links<M>(
 		readonly wall: Wall
 	}
 ) {
+	const days = Option.match(options.wall.squares, {
+		onNone: Function.constant(0),
+		onSome: squares => Squares.days(squares)
+	})
 	return Array.map(tiles, (tile, at) => {
 		const cells = Wall.cells(options.wall, tile)
 		const named = tile.health === 'fine' && !tile.dimmed ? `${tile.name}, fine` : tile.name
@@ -222,8 +236,13 @@ function links<M>(
 				'data-row-link': '',
 				'data-shown': !options.chosen && Option.contains(options.shown, tile) ? '' : undefined
 			})
-			.style(ink(tileColor(tile, options.app)))
-			.children(...Option.match(cells, {onNone: () => tileRow(h, tile), onSome: week => squareRow(h, tile, week)}))
+			.style({...ink(tileColor(tile, options.app)), '--days': `${days}`, '--tiles': `${tiles.length}`})
+			.children(
+				...Option.match(cells, {
+					onNone: () => tileRow(h, tile),
+					onSome: week => squareBox(h, tile, {cells: week, days})
+				})
+			)
 	})
 }
 
@@ -282,6 +301,23 @@ function peakText(peak: string) {
 	return `peak ${peak}`
 }
 
+// When the highest step of a timeline stood, none when every step was empty or zero.
+function peakStepAt(timeline: Timeline, steps: readonly Option.Option<number>[]) {
+	if (Array.isReadonlyArrayEmpty(steps)) return Option.none<DateTime.Utc>()
+	const from = DateTime.toEpochMillis(timeline.from)
+	const to = DateTime.toEpochMillis(timeline.to)
+	return Option.map(Hour.peakIndex(steps), at =>
+		DateTime.makeUnsafe(from + Number.round(((at + 0.5) / steps.length) * (to - from), 0))
+	)
+}
+
+// When a chart's peak hour or day stood, in this device's clock.
+function peakWhen(hours: readonly Hour[], options: {readonly days: boolean}) {
+	return Option.flatMap(Hour.peakOf(hours), hour =>
+		Option.flatMap(Hour.end(hours), now => Hour.when(hour, {days: options.days, now}))
+	)
+}
+
 // One of its numbers over time, from one moment to another, what happened in between written under it.
 function chart<M>(
 	h: Html.H<M>,
@@ -298,7 +334,18 @@ function chart<M>(
 		.key(options.label)
 		.class('ui-chart')
 		.children(
-			BlockLabel(h, Struct.pick(options, ['label', 'trailing'])),
+			BlockLabel(h, {
+				label: options.label,
+				trailing:
+					Predicate.isNotUndefined(options.trailing) &&
+					h.span.class('ui-chart-said').children(
+						...pipe(
+							options.trailing,
+							String.split(' · '),
+							Array.map((part, at) => h.span.key(`${at}`).children(at === 0 ? part : ` · ${part}`))
+						)
+					)
+			}),
 			Graph(h, options.steps),
 			h.div.class('ui-chart-foot').children(
 				h.span.children(options.from),
@@ -320,7 +367,7 @@ function endIn(timeline: Timeline, at: DateTime.Utc) {
 }
 
 // What an opened tile says under how it stands and why: its numbers over time, who took how much, its facts, and the one thing to do about it.
-function openedParts<M>(h: Html.H<M>, tile: Tile, screen: Option.Option<WallScreenOptions>) {
+function openedParts<M>(h: Html.H<M>, tile: Tile, screen: WallScreenOptions) {
 	return [
 		...Array.flatMap(Option.toArray(tile.timeline), timeline =>
 			Array.map(timeline.charts, found =>
@@ -330,7 +377,20 @@ function openedParts<M>(h: Html.H<M>, tile: Tile, screen: Option.Option<WallScre
 					marks: timeline.marks,
 					steps: rangeSteps(tile, timeline, found.steps),
 					to: endIn(timeline, timeline.to),
-					trailing: Array.join([...Option.toArray(found.now), peakText(found.peak)], ' · ')
+					trailing: Array.join(
+						[
+							...Option.toArray(found.now),
+							peakText(found.peak),
+							// When it was, unless that is now.
+							...pipe(
+								peakStepAt(timeline, found.steps),
+								Option.filter(() => !Option.contains(found.now, found.peak)),
+								Option.map(at => endIn(timeline, at)),
+								Option.toArray
+							)
+						],
+						' · '
+					)
 				})
 			)
 		),
@@ -342,36 +402,45 @@ function openedParts<M>(h: Html.H<M>, tile: Tile, screen: Option.Option<WallScre
 				marks: labelsOf(tile.hours),
 				steps: daySteps(tile.hours),
 				to: 'Now',
-				trailing: pipe(tile.counted, Option.flatMap(Struct.get('peak')), Option.map(peakText), Option.getOrUndefined)
+				trailing: pipe(
+					tile.counted,
+					Option.flatMap(Struct.get('peak')),
+					Option.match({
+						onNone: () => Hour.peakText(tile.hours, {days: false, prefix: 'peak '}),
+						onSome: peak =>
+							Option.some(Array.join([peakText(peak), ...Option.toArray(peakWhen(tile.hours, {days: false}))], ' · '))
+					}),
+					Option.getOrUndefined
+				)
 			}),
 		// A day with anything in it stands over one with nothing, however little.
-		...Array.map(tile.measures, measure =>
-			chart(h, {
+		...Array.map(tile.measures, measure => {
+			const days = Option.isSome(measure.from)
+			const peak = Option.match(
+				pipe(
+					tile.counted,
+					Option.filter(() => Tile.counts(tile, measure)),
+					Option.flatMap(Struct.get('peak'))
+				),
+				{
+					onNone: () => Hour.peakText(measure.hours, {days, prefix: 'peak ', shown: measure.figure}),
+					onSome: found =>
+						Option.some(Array.join([peakText(found), ...Option.toArray(peakWhen(measure.hours, {days}))], ' · '))
+				}
+			)
+			return chart(h, {
 				from: Option.getOrElse(measure.from, Function.constant('24 h ago')),
 				label: measure.words,
 				marks: labelsOf(measure.hours),
-				steps: Option.isNone(measure.from)
-					? daySteps(measure.hours)
-					: Array.map(measure.hours, day => ({
+				steps: days
+					? Array.map(measure.hours, day => ({
 							reach: Option.some(Number.max(Hour.reach(day), 0.03 * Number.min(1, day.much)))
-						})),
-				to: Option.isNone(measure.from) ? 'Now' : 'Today',
-				trailing: Array.join(
-					[
-						measure.figure,
-						...Option.toArray(
-							pipe(
-								tile.counted,
-								Option.filter(() => Tile.counts(tile, measure)),
-								Option.flatMap(Struct.get('peak')),
-								Option.map(peakText)
-							)
-						)
-					],
-					' · '
-				)
+						}))
+					: daySteps(measure.hours),
+				to: days ? 'Today' : 'Now',
+				trailing: Array.join([measure.figure, ...Option.toArray(peak)], ' · ')
 			})
-		),
+		}),
 		Array.isReadonlyArrayNonEmpty(tile.parts) &&
 			h.ul
 				.key('shares')
@@ -390,7 +459,7 @@ function openedParts<M>(h: Html.H<M>, tile: Tile, screen: Option.Option<WallScre
 					)
 				),
 		Array.isReadonlyArrayNonEmpty(tile.facts) && Facts(h, 'facts', tile.facts),
-		...Option.toArray(Option.map(screen, found => openedActs(h, tile, found)))
+		openedActs(h, tile, screen)
 	]
 }
 
@@ -459,129 +528,88 @@ function openedTile<M>(
 							})
 						)
 				]
-			: openedParts(h, tile, Option.some(options.screen)))
+			: openedParts(h, tile, options.screen))
 	)
 }
 
-// The rows of a list where nothing is pressed.
-function plainRows<M>(h: Html.H<M>, tiles: readonly Tile[]) {
-	return h.ul.class('ui-rows').children(
-		...Array.map(tiles, tile =>
-			h.li
-				.key(tile.id)
-				.class('ui-row')
-				.attr('data-dimmed', tile.dimmed ? '' : undefined)
-				.children(...tileRow(h, tile))
-		)
-	)
-}
-
-function lineMarks<M>(h: Html.H<M>, tiles: readonly Tile[]) {
-	return pipe(
-		tiles,
-		Array.take(LINE_MARKS),
-		Array.map(tile => TileIcon(h, Tile.face(tile)))
-	)
-}
-
-// What a card opens on for one tile: why it stands so, then what it holds or its numbers. Nothing when it has neither.
-export function TileCardBody<M>(
-	h: Html.H<M>,
-	tile: Tile,
-	options: {readonly app: string; readonly held: readonly Tile[]}
-) {
-	const content = [
-		...Option.toArray(Option.map(tile.cause, cause => h.p.children(cause))),
-		...(Array.isReadonlyArrayNonEmpty(options.held)
-			? [plainRows(h, options.held)]
-			: openedParts(h, tile, Option.none()))
-	]
-	if (!Array.some(content, Predicate.isTruthy)) return undefined
-	return h.section
-		.class('ui-opened')
-		.style(ink(tileColor(tile, options.app)))
-		.children(...content)
-}
-
-// One tile alone: its name in colour with what is wrong, else that it is fine and how it stands.
-function aloneCard<M>(h: Html.H<M>, tile: Tile, options: {readonly app: string; readonly held: readonly Tile[]}) {
-	const fine = tile.health === 'fine'
-	const state = tile.dimmed
-		? endOf(tile)
-		: pipe(
-				tile.timeline,
-				Option.flatMap(timeline => Option.map(timeline.up, at => `up since ${momentOf(at, timeline.to)}`)),
-				Option.getOrElse(() => standing(tile))
-			)
-	return AnswerCard(h, {
-		body: TileCardBody(h, tile, options),
-		detail: fine ? state : standing(tile),
-		headline: fine && !tile.dimmed ? `${tile.name} fine` : tile.name,
-		marks: lineMarks(h, [tile]),
-		tone: TONES[tile.health]
-	})
-}
-
-// The same list as a card in a chat: "All 8 fine", or in colour who is not. One tile alone opens on its own numbers.
-export function WallCard<M>(
-	h: Html.H<M>,
-	options: {
-		readonly app: string
-		// How many of its rows are what it counts, such as apps.
-		readonly count: number
-		readonly noun: string
-		readonly tiles: readonly Tile[]
-	}
-) {
-	const wall = Wall.make({tiles: options.tiles})
-	const tiles = options.tiles.length === 1 ? options.tiles : Wall.ranked(wall)
-	const [first, ...others] = tiles
-	if (Predicate.isUndefined(first)) {
-		return AnswerCard(h, {headline: noneOf(options.noun), marks: [Mark(h, appIcon(options.app))]})
-	}
-	if (Array.isReadonlyArrayEmpty(others)) {
-		return aloneCard(h, first, {app: options.app, held: Wall.held(wall, first.id)})
-	}
-	const body = plainRows(h, tiles)
-	const [lead, ...more] = Array.filter(tiles, tile => tile.health !== 'fine')
-	if (Predicate.isNotUndefined(lead)) {
-		return AnswerCard(h, {
-			body,
-			detail: standing(lead),
-			headline: Array.isReadonlyArrayEmpty(more) ? lead.name : `${lead.name} +${more.length}`,
-			marks: lineMarks(h, [lead, ...more]),
-			tone: TONES[lead.health]
+// The same wall as a card in a chat, what needs a look first; one tile alone says why.
+export function WallCard<M>(h: Html.H<M>, options: {readonly app: string; readonly noun: string; readonly wall: Wall}) {
+	// What a tile holds stands on no wall, but may be all that was asked for.
+	const tiles = options.wall.tiles.length === 1 ? options.wall.tiles : Wall.ranked(options.wall)
+	const alone = tiles.length === 1
+	if (Array.every(tiles, Struct.get('dimmed'))) {
+		return Answer(h, {
+			form: 'rows',
+			items: [{key: options.noun, lead: Mark(h, appIcon(options.app)), title: noneOf(options.noun)}]
 		})
 	}
-	if (Array.every(tiles, Struct.get('dimmed'))) {
-		return AnswerCard(h, {body, headline: noneOf(options.noun), marks: [Mark(h, appIcon(options.app))]})
-	}
-	return AnswerCard(h, {
-		body,
-		headline: options.count > 1 ? `All ${options.count} fine` : 'All fine',
-		marks: lineMarks(h, tiles)
+	return Answer(h, {
+		form: 'grid',
+		items: Array.map(tiles, tile => ({
+			graph: Option.match(Wall.cells(options.wall, tile), {
+				onNone: () => Graph(h, daySteps(tile.hours)),
+				// Three rows of eight squares, the oldest hour at the top left.
+				onSome: cells =>
+					h
+						.el('svg')
+						.attrs({'aria-hidden': 'true', class: 'ui-answer-squares', viewBox: '0 0 48 18'})
+						.children(
+							...Array.map(daySquares(cells), (cell, at) =>
+								h
+									.el('path')
+									.key(`${at}`)
+									.attrs({
+										d: `M${(at % 8) * 6} ${Math.floor(at / 8) * 6}h5v5h-5z`,
+										'data-tone': cell === FAILED ? 'error' : undefined,
+										opacity: cell === FAILED ? undefined : `${squareOpacity(cell)}`
+									})
+							)
+						)
+			}),
+			key: tile.id,
+			label: Array.join(
+				[
+					tile.dimmed ? `${tile.name}, ${endOf(tile)}` : Wall.spoken(options.wall, tile),
+					...Option.toArray(Option.filter(tile.cause, () => alone))
+				],
+				', '
+			),
+			lead: TileIcon(h, Tile.face(tile)),
+			line: pipe(
+				Wall.cells(options.wall, tile),
+				Option.filter(() => tile.health === 'fine' && !alone),
+				Option.match({onNone: () => endOf(tile), onSome: () => tile.figure}),
+				line => ({
+					text: Array.join([line, ...Option.toArray(Option.filter(tile.cause, () => alone))], ' · '),
+					tone: TONES[tile.health]
+				})
+			),
+			style: ink(tileColor(tile, options.app)),
+			title: tile.name
+		}))
 	})
 }
 
-// The list before its first answer: the lines of as many rows as it will likely hold, or its rows of squares, quiet.
+// The list before its first answer: the lines of as many rows as it will likely hold, or its boxes of squares, quiet.
 function WallBones<M>(
 	h: Html.H<M>,
 	options: {readonly app: string; readonly opening: boolean; readonly tiles: number | readonly string[]}
 ) {
+	const tiles = options.tiles
 	return h.div
 		.key('wall')
 		.class('ui-split')
 		.attrs({'aria-label': 'Loading', 'data-opening': options.opening ? '' : undefined, role: 'status'})
 		.children(
 			h.div.class('ui-split-list ui-rows').children(
-				...(Predicate.isNumber(options.tiles)
-					? Array.makeBy(options.tiles, at => h.div.key(`${at}`).class('ui-row'))
-					: Array.map(Wall.waiting(options.tiles).tiles, tile =>
+				...(Predicate.isNumber(tiles)
+					? Array.makeBy(tiles, at => h.div.key(`${at}`).class('ui-row'))
+					: Array.map(Wall.waiting(tiles).tiles, tile =>
 							h.div
 								.key(tile.id)
 								.class('ui-row')
-								.style(ink(tileColor(tile, options.app)))
-								.children(...squareRow(h, tile, QUIET_WEEK))
+								.style({...ink(tileColor(tile, options.app)), '--days': `${WEEK_DAYS}`, '--tiles': `${tiles.length}`})
+								.children(...squareBox(h, tile, {cells: QUIET_WEEK, days: WEEK_DAYS}))
 						))
 			)
 		)
@@ -594,13 +622,13 @@ export function WallPage(
 		readonly app: string
 		readonly name: string
 		readonly screen: WallScreenOptions
-		// About how many tiles it has, or the ids of its rows of squares, for the shapes before its first answer.
+		// About how many tiles it has, or the ids of its boxes of squares, for the shapes before its first answer.
 		readonly tiles: number | readonly string[]
 	}
 ): View.Content<never> {
 	const screen = options.screen
 	const chosen = Option.flatMap(screen.wall, wall => Wall.opened(wall, screen.opened))
-	// Rows of squares have the whole page until one is opened; any other list has its first beside it.
+	// Boxes of squares have the whole page until one is opened; any other list has its first beside it.
 	const shown = Option.orElse(chosen, () =>
 		pipe(
 			screen.wall,

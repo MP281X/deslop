@@ -148,7 +148,8 @@ function chartOf(
 	return Chart.make({
 		label,
 		now: Option.map(options.now, options.text),
-		peak: options.text(peak),
+		// What it stands at now may be higher than any step's average.
+		peak: options.text(Array.reduce(Option.toArray(options.now), peak, Number.max)),
 		steps: Array.map(
 			values,
 			Option.map(value => (top > 0 ? Number.round((100 * value) / top, 0) : 0))
@@ -169,7 +170,7 @@ function pastParts(
 	const from = DateTime.subtractDuration(past.time, past.range)
 	const last = Number.decrement(past.readings.length)
 	const slot = Duration.divideUnsafe(past.range, past.readings.length)
-	// A step longer than a reading is the average of it, so its peak says of how long.
+	// A step longer than a reading is the average of it, so its peak says of how long, unless that is what it stands at now.
 	const whole = pipe(slot, Duration.toHours, Number.round(0), Duration.hours, Duration.max(slot))
 	const each = Duration.isGreaterThan(slot, Duration.minutes(1)) ? `, ${windowOf(whole)} average` : ''
 	// The first step reaches back to where the range begins, and what is newer than the last read stands on the last.
@@ -182,7 +183,10 @@ function pastParts(
 		timeline: Option.some(
 			Timeline.make({
 				charts: Array.map(options.charts(past.readings), chart =>
-					Chart.make({...Struct.pick(chart, ['label', 'now', 'steps']), peak: `${chart.peak}${each}`})
+					Chart.make({
+						...Struct.pick(chart, ['label', 'now', 'steps']),
+						peak: Option.contains(chart.now, chart.peak) ? chart.peak : `${chart.peak}${each}`
+					})
 				),
 				from,
 				marks: pipe(
@@ -219,6 +223,7 @@ function hoursOf(
 		readonly health: Health
 		readonly release: Option.Option<Release>
 		readonly since: Option.Option<DateTime.Utc>
+		readonly text: (value: number) => string
 	}
 ) {
 	const usual = pipe(
@@ -230,6 +235,7 @@ function hoursOf(
 	)
 	const from = Option.map(marks.since, at => hourOf(at, day.time))
 	const released = Option.map(marks.release, release => hourOf(release.at, day.time))
+	const peak = Hour.peakIndex(used)
 	return Array.map(used, (load, at) => {
 		const much = Option.match(load, {
 			onNone: Function.constant(0),
@@ -237,13 +243,16 @@ function hoursOf(
 		})
 		const troubled = Option.exists(from, first => at >= first)
 		return Hour.make({
+			at: Option.some(Hour.rollingAt(day.time, at)),
 			health: troubled ? marks.health : 'fine',
 			label: pipe(
 				released,
 				Option.filter(hour => hour === at),
 				Option.as('Release')
 			),
-			much: troubled ? Number.max(LOAD.down, much) : much
+			much: troubled ? Number.max(LOAD.down, much) : much,
+			peak: Option.contains(peak, at),
+			value: Option.map(load, marks.text)
 		})
 	})
 }
@@ -252,11 +261,11 @@ function hoursOf(
 function dayParts(
 	day: ReturnType<typeof dayReadings>,
 	ids: readonly AppId[],
-	marks: Parameters<typeof hoursOf>[2] & {readonly running: boolean}
+	marks: Omit<Parameters<typeof hoursOf>[2], 'text'> & {readonly running: boolean}
 ) {
 	const now = usageOf(day, ids)
 	const used = Array.map(day.hours, hour => usedIn(hour, ids, 'cpu'))
-	const hours = hoursOf(day, used, marks)
+	const hours = hoursOf(day, used, {...marks, text: percentOf})
 	return {
 		counted: Option.some({
 			label: 'CPU',
@@ -274,7 +283,7 @@ function dayParts(
 									day,
 									Array.map(day.hours, hour => usedIn(hour, ids, load.measure)),
 									// The release is told once.
-									{...marks, release: Option.none()}
+									{...marks, release: Option.none(), text: load.text}
 								),
 					symbol: Option.some(load.symbol),
 					words: load.label
@@ -400,17 +409,19 @@ function machineTile(
 		words: Option.match(lead, {onNone: Function.constant(''), onSome: Struct.get('words')}),
 		...Option.match(reads.past, {
 			onNone: () => ({
-				hours: Array.flatMap(Option.toArray(lead), measure =>
-					Array.map(day.hours, (hour, at) =>
+				hours: Array.flatMap(Option.toArray(lead), measure => {
+					const shares = Array.map(day.hours, hour => measure.share(hour))
+					const peak = Hour.peakIndex(shares)
+					return Array.map(shares, (filled, at) =>
 						Hour.make({
+							at: Option.some(Hour.rollingAt(day.time, at)),
 							health: Option.isSome(measure.cause) && at === Number.decrement(HOURS) ? 'odd' : 'fine',
-							much: Option.match(measure.share(hour), {
-								onNone: Function.constant(0),
-								onSome: filled => Hour.full(filled)
-							})
+							much: Option.match(filled, {onNone: Function.constant(0), onSome: level => Hour.full(level)}),
+							peak: Option.contains(peak, at),
+							value: Option.map(filled, shareText)
 						})
 					)
-				),
+				}),
 				parts: [
 					...pipe(
 						Array.drop(measures, 1),

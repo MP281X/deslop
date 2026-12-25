@@ -35,7 +35,7 @@ struct ItemMarkView: View {
   var body: some View {
     Group {
       if mark.source != nil {
-        MarkPicture(mark: mark, fill: false) { _ in symbol }.clipShape(.rect(cornerRadius: size * 0.22))
+        MarkPicture(mark: mark, fill: false) { _ in symbol }.clipShape(.icon(size))
       } else {
         symbol
       }
@@ -45,14 +45,24 @@ struct ItemMarkView: View {
   }
 
   private var symbol: some View {
-    Image(systemName: mark.symbol ?? "app").font(.system(size: size * 0.68, weight: .medium))
+    Image(systemName: mark.symbol ?? "app").font(.beside(size * 0.68))
   }
+}
+
+private extension VerticalAlignment {
+  enum Face: AlignmentID {
+    static func defaultValue(in context: ViewDimensions) -> CGFloat { context.height / 4 }
+  }
+
+  static let face = VerticalAlignment(Face.self)
 }
 
 // A picture decoded once for the size it is drawn at and kept, so a tile scrolled back draws it at once.
 struct MarkPicture<Rest: View>: View {
   let mark: ItemMark
   let fill: Bool
+  // Cut mostly at its foot: a face is in a cover's upper half.
+  var upright = false
   // How strong the picture is; what stands in for it stays readable.
   var strength: Double = 1
   // What stands in for it while it is on its way, and once it would not load.
@@ -76,7 +86,7 @@ struct MarkPicture<Rest: View>: View {
 
   var body: some View {
     Color.clear
-      .overlay {
+      .overlay(alignment: upright ? Alignment(horizontal: .center, vertical: .face) : .center) {
         if let known {
           // A picture that fills reaches past its frame; only its frame takes a tap or is read out.
           Image(uiImage: known.image).resizable().aspectRatio(contentMode: fill ? .fill : .fit).opacity(strength)

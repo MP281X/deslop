@@ -10,9 +10,9 @@ import {Empty} from './feedback.ts'
 import {Icon} from './icon.ts'
 import {Page} from './shell.ts'
 
-import {MESSAGE_SYMBOLS, SIGN_IN, SIGN_OUT_FAILED, appMarkOf, failureAlert} from '#src/shared/components.ts'
+import {MESSAGE_SYMBOLS, SIGN_IN, appMarkOf, failureAlert} from '#src/shared/components.ts'
 import type {Components, SignInOptions} from '#src/shared/components.ts'
-import type {FailureAlertOptions, PaneLeaf, Press} from '#src/shared/model.ts'
+import type {AccountSignOut, FailureAlertOptions, PaneLeaf, Press} from '#src/shared/model.ts'
 
 // The app's sign-in, as the iPhone draws it: its mark on a tile, its name, how one signs in, then one full-width Continue with GitHub that waits while the sign-in runs.
 function signInView<M>(h: Html.H<M>, options: SignInOptions) {
@@ -98,9 +98,9 @@ export function arrivedToast<M>(
 // A sign-out the server did not confirm can leave an admitted account usable: the failed write's toast, where the iPhone shows `accountAlert`.
 export function accountNotice<M>(
 	h: Html.H<M>,
-	account: {readonly acknowledge: Press; readonly problem: Option.Option<string>}
+	account: {readonly acknowledge: Press; readonly problem: AccountSignOut['problem']}
 ) {
-	return Option.map(account.problem, cause =>
-		failureToast(h, failureAlert({cause, dismiss: account.acknowledge, title: SIGN_OUT_FAILED}))
+	return Option.map(account.problem, problem =>
+		failureToast(h, failureAlert({cause: problem.text, dismiss: account.acknowledge, title: problem.title}))
 	)
 }

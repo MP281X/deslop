@@ -12,6 +12,7 @@
 		"preview": "deslop-server && NODE_ENV=development node --env-file-if-exists=.env ./dist/server.js"
 	},
 	"devDependencies": {
+		"@bacons/apple-targets": "latest",
 		"@deslop/build": "workspace:*",
 		"@deslop/components": "workspace:*",
 		"@deslop/runtime": "workspace:*",

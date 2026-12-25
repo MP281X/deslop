@@ -130,10 +130,6 @@ struct ShareAnswer: Codable {
       waits: { FileManager.default.fileExists(atPath: body.path) })
   }
 
-  // Sign-in, a request that timed out, a locked or early request and rate limits pass with time, so only other 4xx
-  // answers are a final refusal.
-  private static let passing: Set<Int> = [401, 403, 408, 423, 425, 429]
-
   var accepted: Bool { (200..<300).contains(status) || status == 410 }
-  var final: Bool { (400..<500).contains(status) && !Self.passing.contains(status) }
+  var final: Bool { ShareUploads.refused(status) }
 }

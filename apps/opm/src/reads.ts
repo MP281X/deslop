@@ -21,7 +21,6 @@ import {AsyncResult, Atom, AtomRegistry, AtomRpc} from 'effect/reactivity'
 import {RpcClientError} from 'effect/rpc'
 import {Command, Subscription} from 'effect/ui'
 
-import {isDeniedCause} from '@deslop/runtime/client/live-stream'
 import {Shell, observeRead} from '@deslop/runtime/client/shell'
 import {AuthError} from '@deslop/runtime/shared/auth'
 import {RpcStream} from '@deslop/runtime/shared/rpc'
@@ -33,7 +32,7 @@ import type {ChapterKey} from '#chapters/contract.ts'
 import {Catalogue, Places, PlannedTurn, placesOf, savedManifest} from '#chapters/shared.ts'
 import {NOTHING_SAVED, chapterSnapshot} from '#offline/screen.ts'
 import {unsentWrites} from '#progress/screen.ts'
-import {recorded, stillUnsent, turnedAt, withUnsent} from '#progress/shared.ts'
+import {givenBack, recorded, stillUnsent, turnedAt, withUnsent} from '#progress/shared.ts'
 import type {Unsent} from '#progress/shared.ts'
 
 export const ReadError = Schema.Union([
@@ -82,22 +81,21 @@ const makeReads = Effect.fnUntraced(function* () {
 		open: (call: Client['Service']) => Stream.Stream<A, E>,
 		remember: (generation: number, value: A) => Effect.Effect<void>
 	) {
-		return shell.stream(Client, (call, get, generation) =>
-			Stream.suspend(() => open(call)).pipe(
+		return shell.stream(
+			Client,
+			(call, _, generation) =>
 				// Shown at once, and saved once it is known whose it is.
-				Stream.tap(value => admitted.pipe(Effect.andThen(remember(generation, value)), Effect.forkChild)),
-				Stream.tapCause(cause => {
-					if (generation !== get.once(shell.credentials) || !isDeniedCause(cause)) return Effect.void
-					get.set(keptAtom, HashMap.empty())
-					get.set(snapshot.refusedAtom, Option.some(generation))
-					MutableRef.set(snapshot.remembered, {
-						...MutableRef.get(snapshot.remembered),
-						generation,
-						value: NOTHING_SAVED
-					})
-					return shell.refuseSnapshot(generation)
-				})
-			)
+				Stream.tap(
+					Stream.suspend(() => open(call)),
+					value => admitted.pipe(Effect.andThen(remember(generation, value)), Effect.forkChild)
+				),
+			(get, generation) => {
+				if (generation !== get.once(shell.credentials)) return Effect.void
+				get.set(keptAtom, HashMap.empty())
+				get.set(snapshot.refusedAtom, Option.some(generation))
+				MutableRef.set(snapshot.remembered, {...MutableRef.get(snapshot.remembered), generation, value: NOTHING_SAVED})
+				return shell.refuseSnapshot(generation)
+			}
 		)
 	}
 
@@ -178,6 +176,27 @@ const makeReads = Effect.fnUntraced(function* () {
 		shell.ask(Client, call =>
 			active() ? call('chapters.write', update) : AuthError.make({message: 'The account changed', reason: 'Refused'})
 		)
+	)
+	yield* Atom.toStream(
+		Atom.readable(get => ({
+			generation: get(shell.credentials),
+			outside: get(shell.outside),
+			reader: Option.map(AsyncResult.value(get(shell.account)), Struct.get('id')),
+			unsent: get(keptAtom)
+		}))
+	).pipe(
+		Stream.mapAccum(() => ({generation: 0, owner: snapshot.owner, unsent: Option.none()}), givenBack),
+		Stream.runForEach(unsent => {
+			const generation = owner.get(shell.credentials)
+			snapshot.carry(generation)
+			owner.update(keptAtom, kept => HashMap.union(unsent, kept))
+			// Before the first live read is saved over the copy that holds them.
+			return Effect.andThen(
+				snapshot.remember(generation, {unsent: Array.fromIterable(HashMap.values(owner.get(unsentAtom)))}),
+				Queue.offer(rounds, undefined)
+			)
+		}),
+		Effect.forkScoped
 	)
 	const reached = Atom.toStream(Atom.readable(get => get(shell.reachable) && Option.isSome(get(signedInAtom))))
 	yield* Stream.merge(Stream.fromQueue(rounds), Stream.changes(reached)).pipe(

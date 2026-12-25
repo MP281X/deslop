@@ -4,6 +4,7 @@ import Network
 internal import React
 import SwiftUI
 import UIKit
+import WidgetKit
 
 public class DeslopComponentsModule: Module {
   private var monitor: NWPathMonitor?
@@ -27,6 +28,8 @@ public class DeslopComponentsModule: Module {
       try Snapshot(app, entry).write(value)
     }.runOnQueue(Snapshot.queue)
 
+    AsyncFunction("reloadWidgets") { WidgetCenter.shared.reloadAllTimelines() }
+
     AsyncFunction("mayRestart") { () async -> Bool in
       await mayRestart()
     }
@@ -34,8 +37,7 @@ public class DeslopComponentsModule: Module {
     Events("reconnected", "folded")
     OnStartObserving("folded") {
       DispatchQueue.main.async {
-        let window = UIApplication.shared.connectedScenes.lazy.compactMap { ($0 as? UIWindowScene)?.windows.first }.first
-        self.folds = window.map { FoldWatch($0) { [weak self] in self?.sendEvent("folded", $0) } }
+        self.folds = FoldWatch { [weak self] in self?.sendEvent("folded", $0) }
       }
     }
     OnStopObserving("folded") {
@@ -44,7 +46,11 @@ public class DeslopComponentsModule: Module {
         self.folds = nil
       }
     }
-    OnAppEntersBackground { DispatchQueue.main.async { self.folds?.stop() } }
+    OnAppEntersBackground {
+      DispatchQueue.main.async { self.folds?.stop() }
+      // What was just seen or changed in the app stands on the Home Screen too.
+      WidgetCenter.shared.reloadAllTimelines()
+    }
     OnStartObserving("reconnected") {
       let monitor = NWPathMonitor()
       self.monitor = monitor
@@ -81,6 +87,7 @@ public class DeslopComponentsModule: Module {
         for case let scene as UIWindowScene in UIApplication.shared.connectedScenes {
           for window in scene.windows { window.tintColor = .label }
         }
+        HingeMotion.shared.attach(afresh: false)
       }
       ViewModifierRegistry.register("readerChrome") { params, appContext, eventDispatcher in
         try ReaderChrome(from: params, appContext: appContext, eventDispatcher: eventDispatcher)

@@ -9,7 +9,7 @@ import {layerWall, wallApp} from '#client/wall.ts'
 import {WallRoute} from '#shared/wall.ts'
 import {layerWebShell} from '#web/shell.ts'
 
-// Mounts an app whose screen is a wall. `tiles` is about how many it has, or the ids of its rows of squares, for the shapes before its first answer.
+// Mounts an app whose screen is a wall. `tiles` is about how many it has, or the ids of its boxes of squares, for the shapes before its first answer.
 export function mountWall(options: {
 	readonly app: string
 	readonly name: string

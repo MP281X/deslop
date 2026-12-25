@@ -30,8 +30,8 @@ export const chapterSnapshot = Effect.gen(function* () {
 	const launched = yield* DateTime.now
 	const remembered = MutableRef.make({
 		generation: 0,
-		// Whether the device's storage holds the value, so one it could not take is written again.
-		kept: true,
+		// Whether the device's storage holds the value under the account let in, so one it could not take, or saved before the answer, is written again: whether that account can sign out decides if a refusal keeps it.
+		kept: Predicate.isUndefined(copy),
 		savedAt: Option.getOrElse(copy?.value.updatedAt ?? Option.none(), () => copy?.savedAt ?? launched),
 		value: copy?.value ?? NOTHING_SAVED
 	})
@@ -57,6 +57,12 @@ export const chapterSnapshot = Effect.gen(function* () {
 	)
 
 	return {
+		// The same person's copy goes on under their new sign-in, unless something was read under it already.
+		carry(generation: number) {
+			MutableRef.update(remembered, found =>
+				found.generation === generation ? found : {...found, generation, kept: false}
+			)
+		},
 		// What this device holds for the credentials in use, which a new connection continues from.
 		held() {
 			const found = MutableRef.get(remembered)
@@ -64,6 +70,7 @@ export const chapterSnapshot = Effect.gen(function* () {
 		},
 		native: Option.isSome(yield* Effect.serviceOption(PageDevice)),
 		offlineAtom,
+		owner: Option.map(Option.fromUndefinedOr(copy), Struct.get('owner')),
 		refusedAtom,
 		remember(generation: number, options: RememberOptions) {
 			return permit.withPermit(
@@ -106,7 +113,8 @@ export const chapterSnapshot = Effect.gen(function* () {
 							? Effect.succeed(before.savedAt)
 							: DateTime.now
 						const next = SavedChapters.make(Struct.assign(value, {updatedAt: Option.some(savedAt)}))
-						const kept = yield* snapshot.save(generation, next)
+						const known = AsyncResult.isSuccess(deviceRegistry.get(shell.account))
+						const kept = (yield* snapshot.save(generation, next)) && known
 						if (!current()) return
 						MutableRef.set(remembered, {generation, kept, savedAt, value: next})
 					}

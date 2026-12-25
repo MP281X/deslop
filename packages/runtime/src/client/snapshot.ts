@@ -68,19 +68,37 @@ class Binding extends Schema.Class<Binding, {readonly brand: unique symbol}>('ru
 	}
 }
 
+// Whose a copy is, whatever it holds.
+const Kept = Schema.fromJsonString(Schema.Struct({key: Binding}))
+
 // The key on disk is a local revocation marker, not a credential and not evidence of admission.
 export function deviceSnapshots(host: SnapshotHostOptions) {
 	const storage = host.storage
 
-	const clear = Effect.map(
-		Effect.all([storage.remove('epoch'), storage.remove('copy'), storage.remove('place'), ...(host.clearFiles ?? [])], {
+	const clear = Effect.gen(function* () {
+		// Under nobody's name first: what a clear cut short leaves is cleared again before anyone is let in or saves beside it.
+		const marked = yield* Effect.result(storage.write('epoch', ''))
+		const cleared = yield* Effect.all([storage.remove('copy'), storage.remove('place'), ...(host.clearFiles ?? [])], {
 			concurrency: 1,
 			mode: 'result'
-		}),
-		Array.every(Result.isSuccess)
-	)
+		})
+		if (Result.isSuccess(marked) && !Array.every(cleared, Result.isSuccess)) return false
+		return Array.every([...cleared, yield* Effect.result(storage.remove('epoch'))], Result.isSuccess)
+	})
 	return {
 		clear,
+		// Whether something is kept here, and under whose key; one that names nobody may be anyone's.
+		kept: Effect.gen(function* () {
+			const epoch = yield* storage.read('epoch')
+			const copy = Option.flatMap(yield* storage.read('copy'), Schema.decodeOption(Kept))
+			return Option.map(epoch, stamp =>
+				pipe(
+					copy,
+					Option.map(Struct.get('key')),
+					Option.filter(key => Binding.belongsTo(key, host, stamp))
+				)
+			)
+		}),
 		snapshot: <A>(schema: Schema.Codec<A, unknown>) => {
 			const Text = Schema.fromJsonString(Schema.Struct({key: Binding, value: schema}))
 
@@ -100,7 +118,7 @@ export function deviceSnapshots(host: SnapshotHostOptions) {
 					if (matches && session) return Option.some(found)
 					yield* clear
 					return Option.none()
-				}).pipe(Effect.option, Effect.map(Option.flatten)),
+				}),
 				save: Effect.fnUntraced(function* (account: Account, value: A) {
 					const epoch = yield* Effect.map(storage.read('epoch'), Option.getOrUndefined)
 					const stamp = epoch ?? `${DateTime.formatIso(yield* DateTime.now)}:${yield* Random.next}`
@@ -114,14 +132,12 @@ export function deviceSnapshots(host: SnapshotHostOptions) {
 						version: 1
 					})
 					const text = yield* Schema.encodeEffect(Text)({key, value})
-					if (String.length(text) > LIMIT) {
-						// A newer list may have withdrawn items. Retire only the view, never its independently kept files.
-						yield* storage.remove('copy')
-						return yield* SnapshotError.make({cause: 'The offline view is too large'})
-					}
+					const fits = String.length(text) <= LIMIT
 					if (Predicate.isUndefined(epoch)) yield* storage.write('epoch', stamp)
 					if (!Option.contains(yield* storage.read('epoch'), stamp)) return false
-					yield* storage.write('copy', text)
+					// A newer list may have withdrawn items. Retire only the view, never its independently kept files, which stay under their owner's key.
+					yield* storage.write('copy', yield* fits ? Effect.succeed(text) : Schema.encodeEffect(Kept)({key}))
+					if (!fits) return yield* SnapshotError.make({cause: 'The offline view is too large'})
 					return true
 				})
 			}
@@ -184,7 +200,9 @@ export const deviceView = Effect.fnUntraced(function* <A, R extends {readonly _t
 	const registry = yield* AtomRegistry.AtomRegistry
 	const snapshot = shell.snapshot(schema)
 	const loaded = yield* snapshot.load
-	const copyAtom = Atom.keepAlive(Atom.make(Option.map(loaded, copy => ({...copy, generation: 0}))))
+	const copyAtom = Atom.keepAlive(
+		Atom.make(Option.map(loaded, copy => ({generation: 0, savedAt: copy.savedAt, value: copy.value})))
+	)
 	// The copy written since the launch, which trails the one shown while a write waits or after it failed. The launch's own is written again by its first answer, even an equal one, so its date is when it last held.
 	const written = MutableRef.make(Option.none<{readonly generation: number; readonly value: A}>())
 	const slowAtom = Atom.make(Effect.delay(Effect.void, '2 seconds'))

@@ -1,7 +1,8 @@
-import {Effect, Layer} from 'effect'
+import {DateTime, Effect, Layer, Option, Stream} from 'effect'
 
 import {runApp} from '@deslop/runtime/server/cli'
 import {layerRpc} from '@deslop/runtime/server/http'
+import {PicturesWidget, layerWidget} from '@deslop/runtime/server/widget'
 
 import {RpcContracts} from '#contracts.ts'
 
@@ -9,6 +10,8 @@ import icon from './icon.svg'
 
 import {chapterNotifications} from '#chapters/notifications.ts'
 import {Chapters} from '#chapters/server.ts'
+import {opmWidget} from '#chapters/widget.ts'
+import {covers} from '#library/server.ts'
 import {scans} from '#reader/server.ts'
 
 const handlers = RpcContracts.toLayer(
@@ -24,10 +27,23 @@ const handlers = RpcContracts.toLayer(
 	})
 )
 
+const widget = layerWidget(
+	PicturesWidget,
+	Effect.map(Chapters, chapters =>
+		Effect.gen(function* () {
+			const shelf = yield* Effect.flatMap(Stream.runHead(chapters.events({held: Option.none()})), Effect.fromOption)
+			const progress = yield* Effect.flatMap(Stream.runHead(chapters.progress), Effect.fromOption)
+			return opmWidget(yield* Effect.fromOption(shelf.entries), progress, yield* DateTime.now)
+		})
+	)
+)
+
 runApp({
 	icon,
 	routes: layerRpc({group: RpcContracts, handlers}).pipe(
 		Layer.merge(scans),
+		Layer.merge(covers),
+		Layer.merge(widget),
 		Layer.merge(chapterNotifications),
 		Layer.provide(Layer.provideMerge(Chapters.layer, Chapters.migrations))
 	)

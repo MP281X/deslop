@@ -3,7 +3,6 @@ import {assert, it} from '@effect/vitest'
 import {Array, DateTime, Function, Option, Schema, String, Struct, pipe} from 'effect'
 
 import {dayLines, nextRides, tripLines} from './screen.ts'
-import type {LineRide} from './screen.ts'
 
 import {itinerary, nextRide} from '#itinerary/screen.ts'
 import {lateWords} from '#itinerary/shared.ts'
@@ -151,7 +150,8 @@ it('opens a flight nobody saw land when it is all there is', () => {
 function placeOf(code: string, reservation = seated()) {
 	const ride = train('9', {arrives: at('12:00'), departs: at('10:00'), number: '1', reservation})
 	return Option.getOrElse(
-		next([Ride.make({...Struct.pick(ride, Struct.keys(Ride.fields)), airlineCode: code})], NOW).ride.place,
+		next([Ride.make({...Struct.pick(ride, Struct.keys(Ride.fields)), airlineCode: code})], NOW)[0]?.place ??
+			Option.none(),
 		Function.constant('')
 	)
 }
@@ -169,16 +169,27 @@ it('says any seat only on a regional train sold without one', () => {
 	)
 })
 
-function standOf(ride: LineRide) {
-	return Array.map(ride.stand, Struct.get('text'))
+function words(said: Option.Option<{readonly text: string; readonly tone: Option.Option<string>}>) {
+	return Option.match(said, {
+		onNone: Function.constant(''),
+		onSome: found => Array.join([found.text, ...Option.toArray(found.tone)], ', ')
+	})
 }
 
-it('gives a chat the ride the page opens with its day, and says where to stand only while it holds', () => {
+it('gives a chat the day the page opens, and says where to stand only while it holds', () => {
 	const today = next([LATER, second(), first()], at('22:05'))
-	assert.deepStrictEqual([today.ride.id, Array.map(today.rides, standOf)], [first().id, [['Platform 9 changed'], []]])
+	assert.deepStrictEqual(
+		Array.map(today, ride => [ride.id, words(ride.note)]),
+		[
+			[first().id, 'Platform 9, warning'],
+			[second().id, '']
+		]
+	)
 	const quiet = first({checkedAt: DateTime.toEpochMillis(at('21:40'))})
-	assert.deepStrictEqual(standOf(next([quiet], at('22:05')).ride), ['Platform 9 at 21:40'])
-	assert.deepStrictEqual(standOf(next([ON_BOARD], NOW).ride), [])
+	assert.deepStrictEqual(
+		Array.map([...next([quiet], at('22:05')), ...next([ON_BOARD], NOW)], ride => words(ride.note)),
+		['Platform 9 at 21:40', '']
+	)
 	// One that arrived within the hour stands on the page, but nothing is to come.
 	for (const time of ['00:20', '03:00']) {
 		assert.deepStrictEqual(nextRides(itinerary([first()], at(time, 24)), at(time, 24)), Option.none())
@@ -190,20 +201,16 @@ it('tells a chat what a day lost, and the day each ride leaves', () => {
 	const replacement = train('5', {arrives: at('23:59'), departs: at('22:40'), from: MILANO, number: '9739', to: VERONA})
 	const instead = next([cancelled, replacement], at('10:00', 21))
 	assert.deepStrictEqual(
-		[instead.ride.id, Array.map(instead.rides, Struct.get('id')), instead.ride.date],
-		[replacement.id, [cancelled.id, replacement.id], Option.some('Mon 23 Nov')]
+		Array.map(instead, ride => [ride.id, ride.date]),
+		[
+			[cancelled.id, Option.some('Mon 23 Nov')],
+			[replacement.id, Option.some('Mon 23 Nov')]
+		]
 	)
 })
 
 function lines(rides: readonly Ride[], now: DateTime.Utc, options: {readonly past?: boolean} = {}) {
 	return tripLines(itinerary(rides, now), now, {past: options.past === true})
-}
-
-function words(said: Option.Option<{readonly text: string; readonly tone: Option.Option<string>}>) {
-	return Option.match(said, {
-		onNone: Function.constant(''),
-		onSome: found => Array.join([found.text, ...Option.toArray(found.tone)], ', ')
-	})
 }
 
 it('draws the days to come soonest first and the ones travelled newest first, each with its date but today', () => {
@@ -240,6 +247,13 @@ it('draws the days to come soonest first and the ones travelled newest first, ea
 		Option.none()
 	])
 	assert.deepStrictEqual(Array.map(dayLines(twins), Array.length), [1, 2])
+	// After a ride under way since yesterday, today says its own.
+	const night = train('6', {arrives: at('08:00'), departs: at('22:00', 22), number: '35'})
+	assert.deepStrictEqual(Array.map(lines([night, first(), LATER], NOW), Struct.get('date')), [
+		Option.some('Sun 22 Nov'),
+		Option.some('Today'),
+		Option.some('Wed 25 Nov')
+	])
 	// Travelled or not, one that did not run still says so.
 	const dropped = train('6', {
 		arrives: at('11:00', 18),
@@ -261,6 +275,8 @@ function timesLeft(rides: readonly Ride[], now: DateTime.Utc) {
 it('counts the time left to leave, then to arrive, and in days once it is far off', () => {
 	assert.deepStrictEqual(timesLeft([first(), LATER], at('22:05')), ['17\u00A0min, error', '2 days'])
 	assert.deepStrictEqual(timesLeft([LATER], at('17:00', 24)), ['Tomorrow'])
+	// The second of a connection comes after the minutes to change, so it says its day.
+	assert.deepStrictEqual(timesLeft([first(), second()], at('09:00', 20)), ['3 days', 'Mon 23 Nov'])
 	assert.deepStrictEqual(timesLeft([LATER], at('02:00', 25)), ['15\u00A0h\u00A005\u00A0min'])
 	assert.deepStrictEqual(timesLeft([LATER], at('16:00', 25)), ['1\u00A0h\u00A005\u00A0min, healthy'])
 	assert.deepStrictEqual(timesLeft([LATER], at('16:55', 25)), ['10\u00A0min, warning'])
@@ -320,6 +336,8 @@ it('counts nobody on board while a report made since the departure has the train
 	const now = at('22:24')
 	assert.deepStrictEqual(factsOf([waiting], now), ['Platform 9', 'Coach 8', 'Seat 7B'])
 	assert.deepStrictEqual(timesLeft([waiting], now), ['Check departure, error'])
+	// A closed ride shows no time left, so its label says it.
+	assert.match(lines([waiting], now)[0]?.rides[0]?.label ?? '', /Check departure$/u)
 })
 
 it('keeps the place of a platform not posted yet, and drops it once on board', () => {

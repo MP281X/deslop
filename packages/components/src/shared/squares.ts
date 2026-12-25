@@ -4,7 +4,8 @@ import {Array, Boolean, Function, Number, Option, Order, Record, Schema, String,
 export const QUARTER_MS = 15 * 60_000
 export const HOUR_QUARTERS = 4
 export const DAY_QUARTERS = 24 * HOUR_QUARTERS
-const WEEK_QUARTERS = 7 * DAY_QUARTERS
+export const WEEK_DAYS = 7
+const WEEK_QUARTERS = WEEK_DAYS * DAY_QUARTERS
 
 // One square as it is sent: nobody measured then, something failed, or how busy it was, from 0 for nothing at all to 8.
 export const UNMEASURED = '.'
@@ -30,6 +31,24 @@ export function squareOpacity(cell: string) {
 	return level === 0 ? 0.13 : Number.round(0.2 + 0.1 * level, 1)
 }
 
+// The last day of a week, from a whole hour on, so its last column may still fill.
+export const lastDay = String.slice(WEEK_QUARTERS - DAY_QUARTERS)
+
+// The last 24 hours of a week of quarters, a square to an hour: failed if any quarter did, else as bright as its brightest.
+export function daySquares(cells: string) {
+	return pipe(
+		Array.fromIterable(cells),
+		// A week starts on a whole hour, and the one under way may still be short.
+		Array.chunksOf(HOUR_QUARTERS),
+		Array.takeRight(DAY_QUARTERS / HOUR_QUARTERS),
+		Array.map(hour => {
+			if (Array.contains(hour, FAILED)) return FAILED
+			const levels = Array.getSomes(Array.map(hour, Number.parse))
+			return Array.isReadonlyArrayNonEmpty(levels) ? `${Array.reduce(levels, 0, Number.max)}` : UNMEASURED
+		})
+	)
+}
+
 // The first quarter of the week that ends with this one, on a whole hour.
 export function weekFrom(last: number) {
 	return last - (last % HOUR_QUARTERS) + HOUR_QUARTERS - WEEK_QUARTERS
@@ -43,6 +62,17 @@ export class Squares extends Schema.Class<Squares, {readonly brand: unique symbo
 }) {
 	static waiting(ids: readonly string[]) {
 		return Squares.make({from: 0, rows: Record.fromIterableWith(ids, id => [id, QUIET_WEEK])})
+	}
+
+	// How many of the last days of 24 hours anything was measured in, back to the oldest.
+	static days(squares: Squares) {
+		return pipe(
+			Record.values(squares.rows),
+			Array.map(cells => Array.findFirstIndex(Array.fromIterable(cells), cell => cell !== UNMEASURED)),
+			Array.getSomes,
+			Array.reduce(Number.decrement(WEEK_QUARTERS), Number.min),
+			oldest => WEEK_DAYS - Math.floor(oldest / DAY_QUARTERS)
+		)
 	}
 
 	// The squares from the oldest one on that is not as it was sent; the whole week when nothing was. What a screen watches stays the same while its server runs.

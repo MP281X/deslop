@@ -1,4 +1,4 @@
-/* Controls: 32 px and square at every pointer. A button carries a hairline edge over a quiet fill, so stacked buttons never fuse into one slab; icon buttons stay bare. The primary action alone is filled, in the app's accent. */
+/* Controls: 32 px and square at every pointer. A button carries a hairline edge over a quiet fill, so stacked buttons never fuse into one slab; icon buttons stay bare. The primary action alone is filled, in the app's accent, and what is switched on lit by it. */
 .ui-button,
 .ui-icon-button {
 	display: inline-flex;
@@ -50,6 +50,14 @@
 	color: var(--error);
 }
 
+.ui-icon-button[data-lit],
+.ui-icon-button[data-lit]:is(:hover, :active):not(:disabled) {
+	--lit: 24%;
+
+	background: color-mix(in srgb, var(--accent) var(--lit), transparent);
+	color: var(--accent);
+}
+
 @media (hover: hover) {
 	.ui-button:hover:not(:disabled) {
 		background: color-mix(in srgb, var(--ink) 14%, transparent);
@@ -60,6 +68,9 @@
 	.ui-icon-button:hover:not(:disabled) {
 		background: var(--fill);
 		color: var(--fg);
+	}
+	.ui-icon-button[data-lit]:hover:not(:disabled) {
+		--lit: 32%;
 	}
 }
 
@@ -73,6 +84,9 @@
 .ui-icon-button:active:not(:disabled) {
 	background: var(--press);
 	color: var(--fg);
+}
+.ui-icon-button[data-lit]:active:not(:disabled) {
+	--lit: 40%;
 }
 
 .ui-button:disabled,
@@ -134,81 +148,6 @@
 .ui-search > input::-webkit-search-cancel-button,
 .ui-search > input:placeholder-shown ~ [data-search-clear] {
 	display: none;
-}
-
-/* An item's mark in the middle of its 32 px column: an app's icon, a logo or a symbol. */
-.ui-mark {
-	display: inline-grid;
-	flex: none;
-	place-items: center;
-	box-sizing: border-box;
-	width: 32px;
-	height: 32px;
-	color: var(--muted);
-	overflow: hidden;
-}
-
-.ui-mark > img {
-	width: 24px;
-	height: 24px;
-	object-fit: contain;
-}
-
-/* An app's own icon, drawn on 32 pixels: each stays whole. */
-img[data-pixel] {
-	width: 32px;
-	height: 32px;
-	image-rendering: pixelated;
-}
-
-.ui-mark[data-picture] > img {
-	width: 100%;
-	height: 100%;
-	object-fit: cover;
-}
-
-/* The size of a row's picture. */
-.ui-mark[data-large] {
-	width: 36px;
-	height: 36px;
-	background: var(--fill);
-}
-
-.ui-mark[data-large]:not([data-picture]) > img {
-	width: 20px;
-	height: 20px;
-}
-
-/* Beside a control's words, square until their picture is in. */
-.ui-mark[data-person] {
-	position: relative;
-	width: 20px;
-	height: 20px;
-	background: var(--fill);
-	font: 500 0.6875rem/1 var(--font);
-}
-
-/* A person's picture covers their initial; one still loading or that failed leaves the initial showing. Once it has loaded, the initial and the square's fill step aside, so a transparent picture never shows a letter through it. */
-.ui-mark[data-person] > img {
-	position: absolute;
-	inset: 0;
-}
-
-.ui-mark[data-person]:has(> img[data-loaded]) {
-	background: none;
-}
-
-.ui-mark[data-person]:has(> img[data-loaded]) > .ui-initial {
-	visibility: hidden;
-}
-
-/* A picture fills exactly the box it is given, cropped to it. */
-.ui-picture {
-	display: block;
-	flex: none;
-	max-width: 100%;
-	background: var(--fill);
-	object-fit: cover;
 }
 
 /* Menus: a raised list over the page, its destructive commands after a separator. */

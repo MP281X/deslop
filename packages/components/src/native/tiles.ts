@@ -1,22 +1,26 @@
-import {Array, Equal, Option, Predicate, Record, Schema, Struct, pipe} from 'effect'
+import {Array, Equal, Function, Option, Predicate, Record, Schema, Struct, pipe} from 'effect'
 
 import {packageView} from './swift-ui.ts'
 
 import {appIcons} from '#src/shared/icons.ts'
 import {brandMarks} from '#src/shared/marks.ts'
-import {MASONRY_BONES, MASONRY_GAP, masonry} from '#src/shared/masonry.ts'
+import {MASONRY_GAP, masonry} from '#src/shared/masonry.ts'
 import type {Press, SFSymbol, ToolbarOptions} from '#src/shared/model.ts'
+import {panelPage} from '#src/shared/panels.ts'
 import {Hour, Tile, TileMark, TileRemoval} from '#src/shared/wall.ts'
 
 const icons: Record.ReadonlyRecord<string, string> = appIcons
 
-// The last 24 hours of a tile or of one of its numbers.
-function dayOf(hours: Tile['hours']) {
+// The last 24 hours of a tile or of one of its numbers, or its last 30 days when `days` is true.
+function dayOf(hours: Tile['hours'], options: {readonly days: boolean}) {
+	const now = Hour.end(hours)
 	return Array.map(hours, hour => ({
 		health: hour.health,
 		label: Option.getOrUndefined(hour.label),
 		none: hour.much === 0,
-		reach: Hour.reach(hour)
+		reach: Hour.reach(hour),
+		time: Option.getOrUndefined(Option.flatMap(now, end => Hour.when(hour, {days: options.days, now: end}))),
+		value: Option.getOrUndefined(hour.value)
 	}))
 }
 
@@ -36,16 +40,22 @@ export function tileData(tile: Tile) {
 		cause: Option.getOrUndefined(tile.cause),
 		counted: Array.some(tile.measures, measure => Tile.counts(tile, measure)),
 		held: [],
-		hours: dayOf(tile.hours),
+		hours: dayOf(tile.hours, {days: false}),
 		icon: iconOf(Tile.face(tile)),
-		measures: Array.map(tile.measures, measure => ({
-			...Struct.pick(measure, ['figure', 'words']),
-			hours: dayOf(measure.hours),
-			symbol: Option.getOrUndefined(measure.symbol)
-		})),
+		measures: Array.map(tile.measures, measure => {
+			const days = Option.isSome(measure.from)
+			return {
+				...Struct.pick(measure, ['figure', 'words']),
+				hours: dayOf(measure.hours, {days}),
+				peak: Option.getOrUndefined(Hour.peakText(measure.hours, {days, prefix: 'Peak ', shown: measure.figure})),
+				symbol: Option.getOrUndefined(measure.symbol)
+			}
+		}),
+		peak: Option.getOrUndefined(Hour.peakText(tile.hours, {days: false, prefix: 'Peak '})),
 		removal: Option.getOrUndefined(
 			Option.map(tile.removal, removal => ({...TileRemoval.act(removal), id: removal.id, question: removal.question}))
 		),
+		small: false,
 		spoken: Tile.spoken(tile),
 		url: Option.getOrUndefined(tile.url)
 	}
@@ -96,32 +106,35 @@ export type TileOptions = {
 	readonly value?: string | undefined
 }
 
-// How many tiles stand to a line.
+// Where the tiles stand, drawn for each width a phone has: Swift takes the one that fits its own.
 export type TileShapeOptions = {
-	// The first stands two columns wide beside three lines of the others, such as the chapter being read.
-	readonly leads: boolean
-	readonly narrow: number
-	// Width over height.
-	readonly shape: number
-	// Each picture in its own shape instead, from `wallsOf`: the phone takes the one that fits its width.
+	// A manga page of slanted panels, from `pagesOf`.
+	readonly pages?: ReturnType<typeof pagesOf> | undefined
+	// Each picture in its own shape, from `wallsOf`.
 	readonly walls?: ReturnType<typeof wallsOf> | undefined
-	readonly wide: number
+}
+
+// Folded a page is one phone wide, open two.
+export function pagesOf(count: number) {
+	return Array.map([1, 2], slabs => panelPage(count, slabs))
 }
 
 // In as many columns as the Duo may fit: folded, open upright and open lying.
 export function wallsOf(shapes: readonly Option.Option<number>[]) {
-	return Array.map([3, 4, 5, 6], columns => ({boxes: masonry(shapes, columns), columns, gap: MASONRY_GAP}))
+	return Array.map([3, 4, 5, 6], columns => {
+		const wall = {columns, gap: MASONRY_GAP.round}
+		return {...wall, boxes: masonry(shapes, wall)}
+	})
 }
 
-// What such a wall holds while its pictures are on their way.
-export const WALL_BONES = {
-	tiles: Array.map(MASONRY_BONES, (_, index) => ({
+// What a wall or a page holds while its pictures are on their way.
+export function tileBones(count: number) {
+	return Array.makeBy(count, index => ({
 		id: `${index}`,
 		label: index === 0 ? 'Loading' : undefined,
 		pending: true,
 		title: ''
-	})),
-	walls: wallsOf(MASONRY_BONES)
+	}))
 }
 
 const tileListView = packageView<{readonly accent: string; readonly shape: string; readonly tiles: string}>(
@@ -154,6 +167,9 @@ export function tilesOf<Item extends object, Look>(draw: (item: Item, look: Look
 	}
 }
 
+// Kept with its value, so a screen drawn again for another reason hands on the same text.
+const encoded = Function.memoize(encodeJson)
+
 // A grid of pictures fed with data: Swift draws only the tiles on screen and redraws only those whose data changed, so thousands open at once. A tile opens through `open`, made with `chooseRow`, and its acts reach `choose` by their id.
 export function tileList<M>(options: {
 	// The app's own colour, such as `APP_TINTS.stash.dark`.
@@ -170,8 +186,8 @@ export function tileList<M>(options: {
 		tileListView<M>()
 			.key(options.key)
 			.prop('accent', options.accent)
-			.prop('tiles', encodeJson(options.tiles))
-			.prop('shape', encodeJson(options.shape)),
+			.prop('tiles', encoded(options.tiles))
+			.prop('shape', encoded(options.shape)),
 		'open'
 	)
 	const lost = Predicate.isUndefined(options.lost) ? opens : options.lost(opens, 'lost')

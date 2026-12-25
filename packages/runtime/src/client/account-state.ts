@@ -1,4 +1,4 @@
-import {Number, Clock, Effect, Equal, MutableRef, Option, Predicate, Semaphore, pipe} from 'effect'
+import {Number, Clock, Effect, Equal, MutableRef, Option, Predicate, Semaphore, Struct, pipe} from 'effect'
 import type {Schema} from 'effect'
 
 import {AsyncResult, Atom} from 'effect/reactivity'
@@ -27,6 +27,8 @@ export function accountState(host: AccountHost, registry: AtomRegistry.AtomRegis
 	const changingAtom = Atom.keepAlive(Atom.make(false))
 	// Whether the latest attempt to reach the origin got an answer, of whatever kind: only a request that never connected or never heard back is out of reach.
 	const reachableAtom = Atom.keepAlive(Atom.make(true))
+	// Whether Gateway refuses this iPhone only for want of the tailnet, so it shows what it holds and asks for nothing new.
+	const outsideAtom = Atom.keepAlive(Atom.make(false))
 	const blockedAtom = Atom.readable(get => get(changingAtom) || get(verifyingAtom))
 	const commits = Semaphore.makeUnsafe(1)
 	const snapshots = deviceSnapshots(host.snapshot)
@@ -51,6 +53,28 @@ export function accountState(host: AccountHost, registry: AtomRegistry.AtomRegis
 		const epoch = yield* host.snapshot.storage.read('epoch')
 		return MutableRef.get(copyAllowed) && Option.contains(epoch, kept.epoch) ? Option.some(kept.owner) : Option.none()
 	})
+	// Whether what this device holds is not `id`'s, read from it where a launch could not or an answer came first.
+	const holdsOthers = Effect.fnUntraced(function* (id: Account['id']) {
+		const from = MutableRef.get(copiedFrom)
+		if (Option.isSome(from)) return from.value !== id
+		return Option.exists(yield* snapshots.kept, key => !Option.exists(key, found => found.owner === id))
+	})
+	// Whether a caller asked to sign in keeps what this device holds: an iPhone the tailnet let in without a session, refused each time it leaves it. A session refused has ended, and a browser may be shared. What cannot be read now, such as on a locked phone, is not lost.
+	const keeps = Effect.gen(function* () {
+		if (host.leavesForSignIn) return false
+		const known = Option.orElse(MutableRef.get(confirmed), () =>
+			Option.map(MutableRef.get(reopened), Struct.get('owner'))
+		)
+		if (Option.exists(known, Struct.get('signOut'))) return false
+		// Nobody is known when the answer comes before the copy is read, or the copy cannot be read at all.
+		if (Option.isNone(known) && !MutableRef.get(copyAllowed)) return false
+		return Option.exists(Option.flatten(yield* snapshots.kept), key =>
+			Option.match(known, {onNone: () => !key.signOut, onSome: account => key.owner === account.id})
+		)
+	}).pipe(
+		Effect.tapError(error => Effect.logWarning('What this device saved could not be read', error)),
+		Effect.catchTag('SnapshotError', () => Effect.succeed(true))
+	)
 	const checking = MutableRef.make(Option.none<number>())
 	const measured = MutableRef.make(Option.none<number>())
 	function advance() {
@@ -61,6 +85,7 @@ export function accountState(host: AccountHost, registry: AtomRegistry.AtomRegis
 			// Emptied before the credentials move on, which opens them again: emptied after, a read in the middle of an answer would count as read.
 			forgetReads()
 			registry.set(currentAtom, AsyncResult.initial(true))
+			registry.set(outsideAtom, false)
 			registry.update(credentialsAtom, version => Number.increment(version))
 		})
 	}
@@ -82,6 +107,8 @@ export function accountState(host: AccountHost, registry: AtomRegistry.AtomRegis
 		changingAtom,
 		checking,
 		clearCopy,
+		clearLeft: snapshots.clear,
+		clears,
 		commit,
 		commits,
 		confirmed,
@@ -89,8 +116,12 @@ export function accountState(host: AccountHost, registry: AtomRegistry.AtomRegis
 		copyAllowed,
 		credentialsAtom,
 		currentAtom,
+		holdsOthers,
 		isCurrent: (expected: number) => registry.get(credentialsAtom) === expected && !registry.get(changingAtom),
+		keeps,
+		kept: snapshots.kept,
 		measured,
+		outsideAtom,
 		reachableAtom,
 		// The device copy of a view, which only the account that saved it may reopen.
 		snapshot: <A>(schema: Schema.Codec<A, unknown>) => {
@@ -100,24 +131,26 @@ export function accountState(host: AccountHost, registry: AtomRegistry.AtomRegis
 				load: Effect.gen(function* () {
 					if (registry.get(credentialsAtom) !== 0 || !MutableRef.get(copyAllowed)) return Option.none()
 					const start = yield* Clock.currentTimeNanos
-					const found = yield* Effect.map(commits.withPermit(cache.load), Option.getOrUndefined)
-					if (registry.get(credentialsAtom) !== 0 || !MutableRef.get(copyAllowed) || Predicate.isUndefined(found)) {
-						return Option.none()
-					}
-					if (Option.exists(MutableRef.get(confirmed), owner => owner.id !== found.key.owner)) {
-						yield* Effect.ignore(commit(0, clearCopy), {
-							log: 'Warn',
-							message: 'The credential epoch changed during reopen'
-						})
-						return Option.none()
-					}
-					MutableRef.set(copiedFrom, Option.some(found.key.owner))
-					// A page must wait for its account; only an iPhone goes on writing the copy it reopened.
-					if (!host.leavesForSignIn) {
-						// A copy names its owner by id alone, and that id and the sign-out are all a save writes back.
-						const owner = Account.make({id: found.key.owner, name: found.key.owner, signOut: found.key.signOut})
-						MutableRef.set(reopened, Option.some({epoch: found.key.epoch, owner}))
-					}
+					const reopen = Effect.gen(function* () {
+						const kept = Option.getOrUndefined(Option.flatten(yield* Effect.option(cache.load)))
+						if (registry.get(credentialsAtom) !== 0 || !MutableRef.get(copyAllowed) || Predicate.isUndefined(kept)) {
+							return Option.none()
+						}
+						if (Option.exists(MutableRef.get(confirmed), owner => owner.id !== kept.key.owner)) {
+							yield* clearCopy
+							return Option.none()
+						}
+						MutableRef.set(copiedFrom, Option.some(kept.key.owner))
+						// A page must wait for its account; only an iPhone goes on writing the copy it reopened.
+						if (!host.leavesForSignIn) {
+							// A copy names its owner by id alone, and that id and the sign-out are all a save writes back.
+							const owner = Account.make({id: kept.key.owner, name: kept.key.owner, signOut: kept.key.signOut})
+							MutableRef.set(reopened, Option.some({epoch: kept.key.epoch, owner}))
+						}
+						return Option.some(kept)
+					})
+					const found = Option.getOrUndefined(yield* commits.withPermit(Effect.uninterruptible(reopen)))
+					if (Predicate.isUndefined(found)) return Option.none()
 					yield* (yield* FirstValueSink)({
 						call: Option.none(),
 						end: yield* Clock.currentTimeNanos,
@@ -125,7 +158,7 @@ export function accountState(host: AccountHost, registry: AtomRegistry.AtomRegis
 						name: 'Read.firstValue',
 						start
 					})
-					return Option.some({savedAt: found.key.savedAt, value: found.value})
+					return Option.some({owner: found.key.owner, savedAt: found.key.savedAt, value: found.value})
 				}),
 				// Answers whether the value is on disk now, so a caller asks again for one that is not.
 				save(expected: number, value: A) {
@@ -137,6 +170,8 @@ export function accountState(host: AccountHost, registry: AtomRegistry.AtomRegis
 								if (MutableRef.get(clears) !== asked) return false
 								const account = Option.getOrUndefined(yield* writer)
 								if (Predicate.isUndefined(account)) return false
+								// A launch that could not read the copy may have let someone else in over it.
+								if ((yield* holdsOthers(account.id)) && Option.isSome(yield* clearCopy)) return false
 								return yield* cache.save(account, value)
 							})
 						),

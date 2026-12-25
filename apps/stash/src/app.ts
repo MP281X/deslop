@@ -25,7 +25,7 @@ import {
 	admittedToStash,
 	begin,
 	initialModel,
-	originOf,
+	nearOf,
 	savesOf,
 	settle,
 	actedTile,
@@ -78,7 +78,7 @@ const Screen = Component.define({
 	init: $ => $.set(initialModel($.props.route)),
 	parts: (p, model) => {
 		const saves = savesOf(model, p.props.now)
-		const opened = Option.flatMap(model.route.search.tile, id => Array.findFirst(saves, save => save.id === id))
+		const near = nearOf(saves, model, p.props.now)
 		return {
 			// Asks before a save is deleted.
 			ask: p.part((el, event: string, action: Action) => el.on(event, Message.Ask({action}))),
@@ -99,21 +99,14 @@ const Screen = Component.define({
 			dismissProblem: p.part(press(Message.DismissProblem())),
 			isLost: (key: string) => Array.contains(model.lost, key),
 			isWaiting: (id: TileId) => Array.some(model.waiting, action => Option.contains(actedTile(action), id)),
+			near,
 			// Why the saves are not current: a saved copy of them, or a connection lost since they last answered. What was asked meanwhile, such as a link dropped, goes once it is back.
 			notice: pipe(
 				paneNotice([model.notes], 'Stash'),
 				Option.map(why => (p.isRunning(Run) ? `${why} Your change waits.` : why)),
 				Option.getOrUndefined
 			),
-			opened: Option.map(opened, save => {
-				const icon = Option.filter(save.icon, key => !Array.contains(model.lost, key))
-				return {
-					...save,
-					icon,
-					origin: originOf({...save, icon}, p.props.now),
-					site: Option.isSome(icon) ? save.mark.label : undefined
-				}
-			}),
+			opened: Array.findFirst(near, save => Option.contains(model.route.search.tile, save.id)),
 			pictureFailed: p.part((el, event: string, key: string) => el.on(event, Message.PictureFailed({key}))),
 			problemText: model.problem,
 			// What is asked before a save is deleted, while it is still there to delete.
@@ -242,8 +235,8 @@ const Screen = Component.define({
 				hasListBehind: isTileOpen(input.route) && ($.model.hasListBehind || !isTileOpen($.model.route)),
 				route: input.route
 			}),
-		// Asked in the save's viewer, which closes: its tile on the wall then says what becomes of it.
-		Run: ($, input) => close(start($, input.action)),
+		// The save's viewer stays, and says itself what becomes of it.
+		Run: ($, input) => start($, input.action),
 		Settled: ($, input) => {
 			const next = $.set(settle($.model, input.action, input.problem))
 			// A share let go leaves the phone's queue, which is read again: also one whose note went before the phone knew it had landed.

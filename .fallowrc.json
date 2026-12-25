@@ -3,8 +3,8 @@
 	"entry": [
 		"**/main.*",
 		"apps/*/src/targets/*/expo-target.config.js",
+		"tools/build/src/widget/expo-target.config.js",
 		"apps/*/src/push/iphone-config.ts",
-		"apps/*/src/modules/*/plugins.ts",
 		"tools/create/src/app.cli.ts",
 		"tools/create/app/template/src/server.ts",
 		"apps/*/src/web/document.ts",
@@ -29,8 +29,8 @@
 					"vite.config.ts",
 					"apps/*/{app,metro}.config.ts",
 					"apps/*/src/targets/*/expo-target.config.js",
+					"tools/build/src/widget/expo-target.config.js",
 					"apps/*/src/push/iphone-config.ts",
-					"apps/*/src/modules/*/plugins.ts",
 					"apps/*/src/web/document.ts",
 					// Makes Ride's figures, by hand.
 					"apps/ride/src/sculpt/**"
@@ -79,7 +79,7 @@
 			},
 			{
 				"name": "transport",
-				"patterns": ["apps/*/src/*/{handlers,mcp}.ts", "packages/runtime/src/server/{mcp,mcp-app}.ts"]
+				"patterns": ["apps/*/src/*/{handlers,mcp,widget}.ts", "packages/runtime/src/server/{mcp,mcp-app}.ts"]
 			},
 			{
 				"name": "server",
@@ -142,6 +142,8 @@
 		"maxCrap": 0
 	},
 	"ignoreDependencies": [
+		// The generated app.config.ts loads apple-targets to build each iPhone app's widget and extensions.
+		"@bacons/apple-targets",
 		// The generated metro.config.ts uses Effect UI to prebundle the iPhone app.
 		"@effect/ui-native",
 		// Expo reads these in native linking and app configuration, not through a JS import.
@@ -153,8 +155,8 @@
 		{"file": "apps/*/src/push/contract.ts", "exports": ["PushError"]},
 		// Expo loads these entries through the generated app and target configs.
 		{"file": "apps/*/src/targets/*/expo-target.config.js", "exports": ["*"]},
+		{"file": "tools/build/src/widget/expo-target.config.js", "exports": ["*"]},
 		{"file": "apps/*/src/push/iphone-config.ts", "exports": ["iphoneVariant"]},
-		{"file": "apps/*/src/modules/*/plugins.ts", "exports": ["appleTargets"]},
 		// The build imports a page's own document by its path.
 		{"file": "apps/*/src/web/document.ts", "exports": ["document"]}
 	],

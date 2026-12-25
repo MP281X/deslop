@@ -40,6 +40,7 @@ final class SidebarPageProps: UIBaseViewProps {
   @Field var writeFeedback = "success"
   var onOpen = EventDispatcher()
   var onRetry = EventDispatcher()
+  var onSignIn = EventDispatcher()
   var onSignOut = EventDispatcher()
 }
 
@@ -61,7 +62,8 @@ struct SidebarPageView: ExpoSwiftUI.View {
   var body: some View {
     SidebarPage(
       account: account, notice: props.notice.isEmpty ? nil : props.notice, items: items, selected: props.selected,
-      accent: Color(token: props.accent) ?? .primary, open: open, retry: { props.onRetry([:]) }, signOut: { props.onSignOut([:]) }
+      accent: Color(token: props.accent) ?? .primary, open: open, retry: { props.onRetry([:]) },
+      signIn: { props.onSignIn([:]) }, signOut: { props.onSignOut([:]) }
     ) { _ in
       parts.first { !$0.props.over }
         .frame(maxWidth: .infinity, maxHeight: .infinity)

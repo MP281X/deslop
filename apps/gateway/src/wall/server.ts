@@ -20,6 +20,7 @@ import {Reactivity} from 'effect/reactivity'
 
 import {PASTE, Wall} from '@deslop/components/wall'
 import type {TilePress} from '@deslop/components/wall'
+import {dayBeats, figureWidget} from '@deslop/runtime/server/widget'
 import type {AuthError, UserId} from '@deslop/runtime/shared/auth'
 import {answered} from '@deslop/runtime/shared/spans'
 import {WallError} from '@deslop/runtime/shared/wall'
@@ -27,8 +28,9 @@ import {WallError} from '@deslop/runtime/shared/wall'
 import {appTiles} from './apps.ts'
 import {deviceTiles} from './devices.ts'
 import {keyTiles} from './keys.ts'
-import {MONTH_HOURS} from './shared.ts'
+import {MONTH_HOURS, isToday, spendText} from './shared.ts'
 
+import {UseSum} from '#ai-metering/contract.ts'
 import {AiMetering} from '#ai-metering/server.ts'
 import {AiKeyId, AiKeySecret, AiProvider, PROVIDERS, keyProvider, keyTile} from '#ai-proxy/contract.ts'
 import {AiProxy} from '#ai-proxy/server.ts'
@@ -151,7 +153,17 @@ export class GatewayWall extends Context.Service<GatewayWall>()('@deslop/gateway
 						WallError.make({cause: Option.some(cause), message: 'Gateway’s storage could not be read.'})
 					),
 					Stream.withSpan('GatewayWall.watch', {attributes: {'rpc.stream': true, userId: id}})
+				),
+			// What a phone's Home Screen shows of the wall.
+			widget: Effect.fn('GatewayWall.widget')(function* (id: UserId) {
+				const found = yield* use(id)
+				const apps = appTiles(found.calls, found.now)
+				return figureWidget(
+					[...apps, ...keyTiles(found.keys, found.calls, found.now)],
+					{figure: spendText(UseSum.combineAll(Array.filter(found.calls, isToday))), words: 'today'},
+					dayBeats(apps)
 				)
+			})
 		}
 	})
 }) {

@@ -96,8 +96,12 @@ export function upgradeOnlyHeaders(headers: readonly [string, string][]) {
 
 export const IDENTIFY_PATH = '/api/identify'
 
+// What a Home Screen widget sends with each request. Nobody asked for it, so it counts as a glance.
+export const WIDGET_HEADER = 'x-deslop-widget'
+
+// A use is a person's own act, and a check keeps what they have open. A glance leaves a session as it was, so one nobody uses still ends.
 export type IdentifyPurpose = typeof IdentifyPurpose.Type
-export const IdentifyPurpose = Schema.Literals(['use', 'verify'])
+export const IdentifyPurpose = Schema.Literals(['glance', 'use', 'verify'])
 
 // What an app forwards for Gateway to name the caller.
 export class IdentifyRequest extends Schema.Class<IdentifyRequest, {readonly brand: unique symbol}>(
@@ -122,6 +126,11 @@ export function signInUrl(next: string) {
 // Gateway will not answer this caller until they sign in again: a sign-in request or a refusal, never an outage or a failed request.
 export function isDenied(error: AuthError) {
 	return error.reason === 'SignIn' || error.reason === 'Refused'
+}
+
+// Whether a read or call, each failing with its own union, was asked to sign in.
+export function isSignInAsked<E>(error: E): error is Extract<E, AuthError> {
+	return Schema.is(AuthError)(error) && error.reason === 'SignIn'
 }
 
 export function asAuthError(message: string) {

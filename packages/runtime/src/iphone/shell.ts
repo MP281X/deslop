@@ -1,4 +1,4 @@
-import {Context, Effect, Layer, MutableRef, Option, Predicate, Stream} from 'effect'
+import {Context, Effect, Layer, MutableRef, Option, Predicate, Stream, String} from 'effect'
 
 import {FetchHttpClient} from 'effect/http'
 import {AsyncResult, Atom} from 'effect/reactivity'
@@ -17,7 +17,7 @@ import {layerSocketProtocol} from '#client/protocol.ts'
 import {Shell, layerShell} from '#client/shell.ts'
 import {SnapshotError} from '#client/snapshot.ts'
 import type {SnapshotEntry, SnapshotStorage} from '#client/snapshot.ts'
-import {registerNotifications} from '#iphone/notifications.ts'
+import {registerNotifications, turned} from '#iphone/notifications.ts'
 import type {ActivityTokens} from '#iphone/notifications.ts'
 import {iphoneSession} from '#iphone/session.ts'
 import type {IPhoneSessionStore} from '#iphone/session.ts'
@@ -26,12 +26,16 @@ import {layerUpdates} from '#iphone/updates.ts'
 import {iphoneOrigins} from '#shared/origins.ts'
 import {FirstValueSink} from '#shared/telemetry.ts'
 
+// Before a place the person left, which any link goes over; a restart's own has none.
+const LEFT = '~'
+
 declare type DeviceModule = {
 	addListener: (event: 'reconnected', listener: () => void) => {remove: () => void}
 	clearKeptPictures: () => PromiseLike<void>
 	mayRestart: () => PromiseLike<boolean>
 	prepareOfflineFiles: (folder: string) => PromiseLike<void>
 	readSnapshot: (app: string, entry: SnapshotEntry) => PromiseLike<string | null>
+	reloadWidgets: () => PromiseLike<void>
 	writeSnapshot: (app: string, entry: SnapshotEntry, text?: string) => PromiseLike<void>
 }
 
@@ -81,6 +85,8 @@ export function layerIPhoneShell<Routes extends Router.Routes>(options: {
 	readonly liveActivities?: ActivityTokens
 	readonly name: string
 	readonly notifications?: true
+	// The routes a relaunch opens again when they were on show as the app was left.
+	readonly reopens?: (route: Routes['Type']) => boolean
 	readonly replace?: (route: Routes['Type']) => boolean
 	readonly route: Routes
 	readonly store?: IPhoneSessionStore
@@ -106,21 +112,52 @@ export function layerIPhoneShell<Routes extends Router.Routes>(options: {
 		remove: entry => write(entry, Option.none()),
 		write: (entry, text) => write(entry, Option.some(text))
 	} satisfies SnapshotStorage
+	// Never after a refusal or a sign-out, which leave nothing here.
+	function keepPlace(url: string) {
+		return Effect.flatMap(storage.read('epoch'), epoch =>
+			Option.exists(epoch, String.isNonEmpty) ? storage.write('place', url) : Effect.void
+		)
+	}
 	const updates = Layer.unwrap(
 		Effect.map(Router.Router, router =>
 			layerUpdates(
 				kept(() => device.mayRestart()),
-				{drop: storage.remove('place'), keep: Effect.suspend(() => storage.write('place', router.location().url))}
+				{drop: storage.remove('place'), keep: Effect.suspend(() => keepPlace(router.location().url))}
 			)
 		)
+	)
+	const leaving = Layer.effectDiscard(
+		Effect.gen(function* () {
+			const reopens = options.reopens
+			if (Predicate.isUndefined(reopens)) return
+			const router = yield* Router.Router
+			const left = Effect.suspend(() => {
+				const url = router.location().url
+				return Option.exists(options.route.parse(url), reopens) ? keepPlace(`${LEFT}${url}`) : storage.remove('place')
+			})
+			// A newer version may start while the app is away, and has just read the place it was left at.
+			yield* Stream.make(AppState.currentState).pipe(
+				Stream.filter(state => state === 'background'),
+				Stream.concat(turned('background')),
+				Stream.map(() => left),
+				Stream.merge(Stream.map(turned('active'), () => storage.remove('place'))),
+				Stream.runForEach(Effect.ignore({log: 'Warn', message: 'Where the app was left could not be kept'})),
+				Effect.forkScoped
+			)
+		})
 	)
 	return Layer.unwrap(
 		Effect.gen(function* () {
 			const session = iphoneSession(origins, options.store ?? keychainSession(), openAuthSessionAsync, WebSocket)
 			const telemetry = yield* Layer.build(layerIPhoneTelemetry(options.name, origins.appOrigin))
+			// The Home Screen widget empties once the key comes or goes.
+			const reload = Effect.ignore(
+				kept(() => device.reloadWidgets()),
+				{log: 'Warn', message: 'The Home Screen widget still shows what it last knew'}
+			)
 			const shell = layerShell(layerSocketProtocol(session.layerIPhoneSocket, phoneWakes), {
-				acceptSignIn: session.acceptSignIn,
-				endSession: session.signOut(fetch),
+				acceptSignIn: Effect.map(session.acceptSignIn, Option.map(Effect.andThen(reload))),
+				endSession: Effect.ensuring(session.signOut(fetch), reload),
 				leavesForSignIn: false,
 				read: session.readIPhoneAccount(fetch),
 				recordFirstValue: Context.get(telemetry, FirstValueSink),
@@ -148,7 +185,7 @@ export function layerIPhoneShell<Routes extends Router.Routes>(options: {
 							if (options.notifications === true || Option.isSome(activities)) {
 								yield* Atom.toStream(
 									Atom.readable(get =>
-										!get(account.blocked) && AsyncResult.isSuccess(get(account.account))
+										!get(account.blocked) && !get(account.outside) && AsyncResult.isSuccess(get(account.account))
 											? Option.some(get(account.credentials))
 											: Option.none()
 									)
@@ -166,13 +203,19 @@ export function layerIPhoneShell<Routes extends Router.Routes>(options: {
 						})
 					).pipe(Layer.provideMerge(shell), Layer.provide(FetchHttpClient.layer)),
 					Layer.provideMerge(
-						updates,
+						Layer.merge(updates, leaving),
 						iphoneRouter(options.route, origins.appOrigin, options.linkScheme ?? origins.scheme, {
-							// Where a restart into a newer version left off, read once.
+							// Where a restart into a newer version, or the person, left off, read once.
 							place: storage.read('place').pipe(
 								Effect.tap(() => storage.remove('place')),
 								Effect.option,
-								Effect.map(Option.flatten)
+								Effect.map(Option.flatten),
+								Effect.map(
+									Option.map(text => ({
+										path: String.replace(text, LEFT, ''),
+										restarted: !String.startsWith(text, LEFT)
+									}))
+								)
 							),
 							// A tapped notification opens the screen it names.
 							...(options.notifications === true

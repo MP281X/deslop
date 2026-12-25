@@ -2,6 +2,7 @@ import {Array, Function, Option, Schema, Struct} from 'effect'
 
 import {DELETE, deleteTitle, failureAlert} from '@deslop/components/components'
 import {noneYetOf} from '@deslop/components/format'
+import {MASONRY_BONES} from '@deslop/components/masonry'
 import {nativeComponents} from '@deslop/components/native/components'
 import {accountAlert, systemFailure, systemQuestion} from '@deslop/components/native/confirmation'
 import type {PhoneHost} from '@deslop/components/native/pane'
@@ -10,7 +11,7 @@ import {partView, unavailable} from '@deslop/components/native/states'
 import {packageView, system} from '@deslop/components/native/swift-ui'
 import {NativeTheme, frame} from '@deslop/components/native/theme'
 import type {Theme} from '@deslop/components/native/theme'
-import {encodeJson, tileList, tilesOf, WALL_BONES, wallsOf} from '@deslop/components/native/tiles'
+import {encodeJson, tileList, tileBones, tilesOf, wallsOf} from '@deslop/components/native/tiles'
 import {shellProblem} from '@deslop/components/shell'
 import {APP_TINTS} from '@deslop/components/tokens'
 
@@ -20,9 +21,15 @@ import {Action} from '#reads.ts'
 import {Asked, SAVES, wallPicture} from './screen.ts'
 import type {Save} from './screen.ts'
 
-type SavesEncoded = {readonly accent: string; readonly opened: string}
+type SavesEncoded = {
+	readonly accent: string
+	readonly failure: string
+	readonly near: string
+	readonly opened: string
+	readonly order: string
+}
 
-const savesView = packageView<SavesEncoded>('SavesView', ['act', 'choose'], 'StashNative')
+const savesView = packageView<SavesEncoded>('SavesView', ['act', 'choose', 'dismiss'], 'StashNative')
 
 type Look = {readonly pending: boolean; readonly waits: boolean}
 
@@ -64,7 +71,7 @@ function grid(
 		choose: screen.askNamed,
 		key: 'saves',
 		open: screen.chosen,
-		shape: {leads: true, narrow: 3, shape: 1, walls: held.walls, wide: 6},
+		shape: {walls: held.walls},
 		tiles: held.tiles
 	})
 }
@@ -87,6 +94,23 @@ function wall(screen: StashScreen, theme: Theme) {
 
 // The whole of Stash on the iPhone: a wall of what was saved, and the save opened over it.
 export function StashPhone(h: PhoneHost, screen: StashScreen) {
+	// An alert of the page would stand under the save open over it, so its own viewer says why a write failed.
+	const isOver = Option.isSome(screen.opened)
+	const failure = isOver ? Option.getOrElse(screen.problemText, Function.constant('')) : ''
+	// As its Swift viewer reads them.
+	const near = Array.map(screen.near, save => ({
+		...Struct.pick(save, ['id', 'lessons', 'opens', 'origin', 'pictures', 'site', 'summary', 'tags', 'title']),
+		deletes: Option.isSome(save.deletes),
+		icon: Option.getOrUndefined(save.icon),
+		link: Option.getOrUndefined(save.link),
+		question: deleteTitle(save.title),
+		reason: Option.getOrUndefined(save.reason),
+		retries: Option.isSome(save.retries),
+		shape: Option.getOrUndefined(save.shape),
+		symbol: save.mark.symbol,
+		waits: waitsFor(screen, save)
+	}))
+	const opened = Array.findFirst(near, save => Option.exists(screen.opened, shown => shown.id === save.id))
 	return NativeTheme(h, theme =>
 		Option.getOrElse(shellProblem(h, nativeComponents(theme.scheme), screen), () =>
 			h.view.style(frame(theme)).children(
@@ -96,47 +120,26 @@ export function StashPhone(h: PhoneHost, screen: StashScreen) {
 					account: {...screen.accountSignOut, pending: screen.writing || screen.accountSignOut.pending},
 					main: screen.chosen(
 						screen.runAsked(
-							savesView<never>()
-								.key('wall')
-								// The viewer is dark in both schemes.
-								.prop('accent', APP_TINTS.stash.dark)
-								.prop(
-									'opened',
-									Option.match(screen.opened, {
-										onNone: Function.constant(''),
-										// As its Swift viewer reads it.
-										onSome: save =>
-											encodeJson({
-												...Struct.pick(save, [
-													'id',
-													'lessons',
-													'opens',
-													'origin',
-													'pictures',
-													'site',
-													'summary',
-													'tags',
-													'title'
-												]),
-												deletes: Option.isSome(save.deletes),
-												icon: Option.getOrUndefined(save.icon),
-												link: Option.getOrUndefined(save.link),
-												question: deleteTitle(save.title),
-												reason: Option.getOrUndefined(save.reason),
-												retries: Option.isSome(save.retries),
-												symbol: save.mark.symbol,
-												waits: waitsFor(screen, save)
-											})
-									})
-								)
-								.children(
-									partView(system, {
-										content: () => wall(screen, theme),
-										read: screen.read,
-										retry: screen.retry,
-										waiting: () => grid(screen, theme, WALL_BONES)
-									})
-								),
+							screen.dismissProblem(
+								savesView<never>()
+									.key('wall')
+									// The viewer is dark in both schemes.
+									.prop('accent', APP_TINTS.stash.dark)
+									.prop('failure', failure)
+									.prop('near', encodeJson(near))
+									.prop('order', isOver ? encodeJson(Array.map(screen.saves, Struct.get('id'))) : '')
+									.prop('opened', Option.match(opened, {onNone: Function.constant(''), onSome: encodeJson}))
+									.children(
+										partView(system, {
+											content: () => wall(screen, theme),
+											read: screen.read,
+											retry: screen.retry,
+											waiting: () =>
+												grid(screen, theme, {tiles: tileBones(MASONRY_BONES.length), walls: wallsOf(MASONRY_BONES)})
+										})
+									),
+								'dismiss'
+							),
 							'act',
 							Schema.decodeUnknownOption(Asked)
 						),
@@ -145,7 +148,7 @@ export function StashPhone(h: PhoneHost, screen: StashScreen) {
 					notice: Option.fromUndefinedOr(screen.notice),
 					over:
 						Option.getOrUndefined(
-							Option.map(screen.problemText, cause =>
+							Option.map(isOver ? Option.none() : screen.problemText, cause =>
 								systemFailure<never>(system, failureAlert({cause, dismiss: screen.dismissProblem}))
 							)
 						) ??

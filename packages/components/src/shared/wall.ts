@@ -1,8 +1,25 @@
-import {Array, Effect, Filter, Function, HashSet, Number, Option, Record, Schema, String, Struct, pipe} from 'effect'
+import {
+	Array,
+	DateTime,
+	Effect,
+	Filter,
+	Function,
+	HashSet,
+	Number,
+	Option,
+	Order,
+	Predicate,
+	Record,
+	Schema,
+	String,
+	Struct,
+	pipe
+} from 'effect'
 
 import type {View} from 'effect/ui'
 
 import {DELETE, SIGN_OUT, appTitle} from './components.ts'
+import {dayOf, hourSpan} from './format.ts'
 import {Brand} from './marks.ts'
 import {SymbolName} from './model.ts'
 import type {AccountSignOut, Press, QuestionOptions, Selection} from './model.ts'
@@ -14,9 +31,10 @@ import type {Scheme} from './tokens.ts'
 
 // What an ordinary tile takes of a wall.
 const ONE = {across: 1, down: 1} as const
+const HOUR_MS = 3_600_000
 
 // Each app's own colour, which its last 24 hours are drawn in, beside its mark.
-const TILE_COLORS: Record.ReadonlyRecord<string, Record.ReadonlyRecord<Scheme, string>> = {
+export const TILE_COLORS: Record.ReadonlyRecord<string, Record.ReadonlyRecord<Scheme, string>> = {
 	...APP_TINTS,
 	portfolio: {dark: '#d8d8dc', light: '#4a4a4f'},
 	'purcit-in-ostarie': {dark: '#ffaf7d', light: '#ae6a48'}
@@ -31,10 +49,21 @@ export const HOURS = 24
 
 // One hour against the usual hour: 1 is the usual, 2 twice it, and 0 nothing at all.
 export class Hour extends Schema.Class<Hour, {readonly brand: unique symbol}>('components/Hour')({
+	// When this hour or day stood, floored to the clock hour in UTC so idle walls stay equal and each device reads it in its own clock.
+	at: Schema.OptionFromOptionalKey(Schema.DateTimeUtcFromMillis).pipe(
+		Schema.withConstructorDefault(Effect.succeedNone)
+	),
 	health: Health,
 	// What happened in it, in a word the opened tile writes under it, such as Release.
 	label: Schema.OptionFromOptionalKey(Schema.String).pipe(Schema.withConstructorDefault(Effect.succeedNone)),
-	much: Schema.Finite
+	much: Schema.Finite,
+	// The highest of its chart's hours or days.
+	peak: Schema.Boolean.pipe(
+		Schema.withConstructorDefault(Effect.succeed(false)),
+		Schema.withDecodingDefaultTypeKey(Effect.succeed(false))
+	),
+	// What happened in it, as a person reads it, such as `$1.42`, `42 calls` or `18 %`.
+	value: Schema.OptionFromOptionalKey(Schema.String).pipe(Schema.withConstructorDefault(Effect.succeedNone))
 }) {
 	// How full something was in an hour, from 0 to 1, for what has a whole, such as a disk.
 	static full(share: number) {
@@ -44,6 +73,67 @@ export class Hour extends Schema.Class<Hour, {readonly brand: unique symbol}>('c
 	// How far its bar reaches from a dot, at 0, to the whole height, at 1 and two and a half times the usual.
 	static reach(hour: Hour) {
 		return Number.clamp(Number.decrement(hour.much) / 1.6, {maximum: 1, minimum: 0})
+	}
+
+	// The clock hour `ago` hours before `now`.
+	static clockAt(now: DateTime.Utc, ago: number) {
+		return DateTime.makeUnsafe((Math.floor(DateTime.toEpochMillis(now) / HOUR_MS) - ago) * HOUR_MS)
+	}
+
+	// The clock hour owning rolling 1-hour bucket `at` (0..HOURS-1, newest last), floored so idle walls compare equal.
+	static rollingAt(now: DateTime.Utc, at: number) {
+		return Hour.clockAt(DateTime.subtract(now, {minutes: 30}), Number.decrement(HOURS) - at)
+	}
+
+	// The latest index with the largest positive value, none when every bucket is empty or zero.
+	static peakIndex(values: readonly Option.Option<number>[]) {
+		return Option.liftPredicate(
+			Array.reduce(values, {at: -1, value: 0}, (best, item, at) =>
+				Option.match(item, {
+					onNone: () => best,
+					onSome: value => (value > 0 && value >= best.value ? {at, value} : best)
+				})
+			).at,
+			at => at >= 0
+		)
+	}
+
+	// When a bar stood, in this device's clock: an hour span (`12–13`), or its day (`19 Dec`) for a chart of days.
+	static when(hour: Hour, options: {readonly days: boolean; readonly now: DateTime.Utc}) {
+		return Option.map(hour.at, at => (options.days ? dayOf(at, options.now) : hourSpan(at)))
+	}
+
+	// The peak bar of a chart, when one is marked.
+	static peakOf(hours: readonly Hour[]) {
+		return Array.findFirst(hours, Struct.get('peak'))
+	}
+
+	// The latest bar's instant, used as the reference year when naming a chart's days.
+	static end(hours: readonly Hour[]) {
+		return pipe(hours, Array.last, Option.flatMap(Struct.get('at')))
+	}
+
+	// When a chart's peak was, and how much unless that is already written in `shown`.
+	static peakText(
+		hours: readonly Hour[],
+		options: {readonly days: boolean; readonly prefix: string; readonly shown?: string}
+	) {
+		return pipe(
+			Hour.peakOf(hours),
+			Option.zipWith(Hour.end(hours), (hour, now) => ({hour, now})),
+			Option.flatMap(found =>
+				Option.map(Hour.when(found.hour, {days: options.days, now: found.now}), when =>
+					pipe(
+						found.hour.value,
+						Option.filter(text => text !== options.shown),
+						Option.match({
+							onNone: () => `${options.prefix}${when}`,
+							onSome: text => `${options.prefix}${text} · ${when}`
+						})
+					)
+				)
+			)
+		)
 	}
 }
 
@@ -130,7 +220,7 @@ export class Tile extends Schema.Class<Tile, {readonly brand: unique symbol}>('c
 	hours: Schema.Array(Hour),
 	// Its address, and its mark when it names an app of the catalog, such as `stash`.
 	id: TileId,
-	// What it is where a wall holds more than one kind, such as a key: the web leaves a gap between two.
+	// What it is where a wall holds more than one kind, such as a key: the web draws a brighter line between two.
 	kind: Schema.OptionFromOptionalKey(Schema.String).pipe(Schema.withConstructorDefault(Effect.succeedNone)),
 	mark: Schema.OptionFromOptionalKey(TileMark).pipe(Schema.withConstructorDefault(Effect.succeedNone)),
 	// Its further numbers, each drawn under the first with its own 24 hours. One named as what the tile counts has the tile's own hours, so they are drawn there alone.
@@ -187,6 +277,13 @@ export class Tile extends Schema.Class<Tile, {readonly brand: unique symbol}>('c
 	}
 }
 
+// The tiles one of them holds, where a screen stands each on its own, small, in its place.
+export type SmallTiles = {
+	readonly holder: TileId
+	// About how many, for the shapes before the first answer.
+	readonly likely: number
+}
+
 // A whole screen, described once: the web, the iPhone and the card in T3 each draw this.
 export class Wall extends Schema.Class<Wall, {readonly brand: unique symbol}>('components/Wall')({
 	// A week of each tile, which the page draws in place of its tiles and lists.
@@ -216,11 +313,14 @@ export class Wall extends Schema.Class<Wall, {readonly brand: unique symbol}>('c
 		return [...(found.broken ?? []), ...(found.odd ?? []), ...(found.fine ?? [])]
 	}
 
-	// Rows of squares before their first answer: the same marks, over quiet squares.
-	static waiting(ids: readonly string[]) {
+	// Before the first answer: about as many empty tiles, or squares by their ids, the same marks over quiet ones.
+	static waiting(tiles: number | readonly string[], small: Option.Option<SmallTiles> = Option.none()) {
+		const bare = Predicate.isNumber(tiles)
+		const likely = Option.match(small, {onNone: Function.constant(0), onSome: Struct.get('likely')})
+		const ids = bare ? Array.makeBy(tiles + likely, at => `${at}`) : tiles
 		return Wall.make({
-			squares: Option.some(Squares.waiting(ids)),
-			tiles: Array.map(ids, id =>
+			squares: bare ? Option.none() : Option.some(Squares.waiting(ids)),
+			tiles: Array.map(ids, (id, at) =>
 				Tile.make({
 					dimmed: true,
 					facts: [],
@@ -228,7 +328,12 @@ export class Wall extends Schema.Class<Wall, {readonly brand: unique symbol}>('c
 					health: 'fine',
 					hours: [],
 					id: TileId.make(id),
-					name: appTitle(id),
+					name: bare ? '' : appTitle(id),
+					within: pipe(
+						small,
+						Option.filter(() => bare && at >= tiles),
+						Option.map(Struct.get('holder'))
+					),
 					words: ''
 				})
 			)
@@ -240,7 +345,7 @@ export class Wall extends Schema.Class<Wall, {readonly brand: unique symbol}>('c
 		return Option.flatMap(wall.squares, squares => Record.get(squares.rows, tile.id))
 	}
 
-	// What is read of a row of squares in place of them: how it stands, its number, and whether anything failed in its week, however much of that is drawn.
+	// What is read of a tile's squares in place of them: how it stands, its number, and whether anything failed in its week, however much of that is drawn.
 	static spoken(wall: Wall, tile: Tile) {
 		if (tile.dimmed) return tile.name
 		const standing = `${tile.figure} ${tile.words}`
@@ -381,37 +486,65 @@ export type WallScreenOptions = {
 }
 
 // Where a wall stands and whether one of its tiles is opened.
+type WallShape = {readonly columns: number; readonly lead: {readonly across: number; readonly down: number}}
+
 export type Stand = {readonly health: Health; readonly opened: boolean; readonly wide: boolean}
+
+// Of the plans there is room for, the one that leaves the last tile the fewest cells to fill beside its own.
+function evenest(count: number, plans: Array.NonEmptyReadonlyArray<WallShape>) {
+	return Array.min(
+		plans,
+		Order.mapInput(Order.Number, (plan: WallShape) => {
+			const cells = Number.decrement(count) + plan.lead.across * plan.lead.down
+			return Math.ceil(cells / plan.columns) * plan.columns - cells
+		})
+	)
+}
 
 function columnsOf(count: number, options: Stand) {
 	if (count <= 1) return {columns: 1, lead: ONE}
 	if (options.opened) {
 		return {columns: 5, lead: {across: 3, down: Number.max(1, Math.ceil(Number.decrement(count) / 2))}}
 	}
-	if (options.health === 'odd') return {columns: 3, lead: {across: 2, down: 1}}
+	if (options.health === 'odd') {
+		return evenest(count, [
+			{columns: 3, lead: {across: 2, down: 1}},
+			{columns: 3, lead: {across: 2, down: 2}}
+		])
+	}
 	// As tall as the tiles beside it, up to three.
 	if (options.health === 'broken') {
-		return {columns: 4, lead: {across: 3, down: Number.clamp(Number.decrement(count), {maximum: 3, minimum: 1})}}
+		const most = Number.decrement(count)
+		return evenest(count, [
+			{columns: 4, lead: {across: 3, down: Number.min(most, 3)}},
+			{columns: 4, lead: {across: 3, down: Number.min(most, 2)}}
+		])
 	}
-	if (options.wide) return {columns: Number.min(count, 4), lead: ONE}
+	if (options.wide) {
+		if (count <= 4) return {columns: count, lead: ONE}
+		return evenest(count, [
+			{columns: 4, lead: ONE},
+			{columns: 5, lead: ONE},
+			{columns: 3, lead: ONE}
+		])
+	}
 	return {columns: count > 8 ? 3 : 2, lead: ONE}
 }
 
-// Trouble takes the largest piece and the last tile what is left. `wide` is an open Duo or a desktop, where an opened tile stands beside the rest.
+// Trouble takes the largest piece; the last tile takes what is left, so none is empty. `wide` is an open Duo or a desktop, where an opened tile stands beside the rest.
 export function planOf(count: number, options: Stand) {
-	const plan = columnsOf(count, {...options, opened: options.opened && options.wide})
-	const cells = Number.decrement(count) + plan.lead.across * plan.lead.down
-	return {...plan, last: 1 + (Math.ceil(cells / plan.columns) * plan.columns - cells)}
+	return columnsOf(count, {...options, opened: options.opened && options.wide})
 }
 
-// The two plans a screen may need: folded or on a phone, and open.
-export function plansOf(wall: Wall, id: Option.Option<string>) {
+// The two plans a screen may need: folded or on a phone, and open, where a small tile opens among the large ones.
+export function plansOf(wall: Wall, id: Option.Option<string>, small: readonly Tile[] = []) {
 	const health = Wall.health(wall)
 	const count = Wall.drawn(wall, id).length
+	const joins = Array.some(small, tile => Option.contains(id, tile.id)) ? 1 : 0
 	const options = {opened: Option.isSome(id)}
 	return {
 		narrow: planOf(count, {...options, health, wide: false}),
-		wide: planOf(count, {...options, health, wide: true})
+		wide: planOf(count + joins, {...options, health, wide: true})
 	}
 }
 

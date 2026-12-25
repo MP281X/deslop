@@ -249,6 +249,24 @@ export function originOf(save: Save, now: DateTime.Utc) {
 	)
 }
 
+// The opened save and those a swipe or two from it, as the viewer shows them.
+export function nearOf(saves: readonly Save[], model: Model, now: DateTime.Utc) {
+	return pipe(
+		model.route.search.tile,
+		Option.flatMap(id => Array.findFirstIndex(saves, save => save.id === id)),
+		Option.match({onNone: Array.empty<Save>, onSome: at => pipe(saves, Array.take(at + 3), Array.drop(at - 2))}),
+		Array.map(save => {
+			const icon = Option.filter(save.icon, key => !Array.contains(model.lost, key))
+			return {
+				...save,
+				icon,
+				origin: originOf({...save, icon}, now),
+				site: Option.isSome(icon) ? save.mark.label : undefined
+			}
+		})
+	)
+}
+
 function saveOf(input: SaveInput) {
 	return {
 		...input,

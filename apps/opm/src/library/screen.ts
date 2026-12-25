@@ -22,6 +22,8 @@ import {Route} from 'effect/ui'
 
 import {dayOf, noneYetOf, readingOf} from '@deslop/components/format'
 
+import {COVER_WIDTHS} from './shared.ts'
+
 import {
 	ChapterNumberFromString,
 	Series,
@@ -48,6 +50,18 @@ export function coverOf(library: Library, id: ChapterKey) {
 		library[id.series],
 		Array.findFirst(chapter => chapter.number === id.number),
 		Option.flatMap(Struct.get('cover'))
+	)
+}
+
+// Each a step of a half wider than the one before, and past them the whole page. A browser goes on to the next only halfway there, so each says it is half a step narrower than it is, and none is ever drawn larger than it is.
+export function coverSizes(cover: string) {
+	return pipe(
+		[
+			...Array.map(COVER_WIDTHS, width => ({src: `/api/covers/${width}?${new URLSearchParams({of: cover})}`, width})),
+			{src: cover, width: 2400}
+		],
+		Array.map(size => `${size.src} ${Number.round(size.width / Math.sqrt(1.5), 0)}w`),
+		Array.join(', ')
 	)
 }
 
@@ -157,7 +171,7 @@ function sectionRows(shelves: Shelves, section: SectionId) {
 	)
 }
 
-type Shelf = {readonly leads: boolean; readonly rows: readonly ChapterRow[]; readonly searched: boolean}
+type Shelf = {readonly rows: readonly ChapterRow[]; readonly searched: boolean}
 
 function shelve(shelves: Shelves, section: SectionId, query: string) {
 	const words = String.toLowerCase(query)
@@ -173,12 +187,14 @@ function shelve(shelves: Shelves, section: SectionId, query: string) {
 			Array.partition(Filter.fromPredicate(row => row.badge.label === words || String.toLowerCase(row.title) === words))
 		)
 		return {
-			leads: false,
 			rows: [...Array.sortWith(exact, row => row.identity.series !== section, Order.Boolean), ...others],
 			searched: true
 		} satisfies Shelf
 	}
-	const rows = sectionRows(shelves, section)
+	// Among webcomics alone, each saying so is no news.
+	const rows = Array.map(sectionRows(shelves, section), row =>
+		section === 'webcomic' ? {...row, badge: {...row.badge, symbol: undefined}} : row
+	)
 	const resumed = pipe(
 		rows,
 		Array.filter(row => row.state === 'reading'),
@@ -193,11 +209,8 @@ function shelve(shelves: Shelves, section: SectionId, query: string) {
 		Array.filter(row => !Option.exists(resumed, found => found === row)),
 		Array.partition(Filter.fromPredicate(Struct.get('fresh')))
 	)
-	return {leads: Option.isSome(resumed), rows: [...Option.toArray(resumed), ...fresh, ...earlier], searched: false}
+	return {rows: [...Option.toArray(resumed), ...fresh, ...earlier], searched: false}
 }
-
-// A cover's width over its height on every surface: a little less than a page, so more of them fit and the one being read stands nearly whole.
-export const COVER_SHAPE = 0.9
 
 const cachedShelves = new WeakMap<Shelves['manga'], {readonly asked: readonly unknown[]; readonly shelf: Shelf}>()
 

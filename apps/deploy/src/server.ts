@@ -1,4 +1,4 @@
-import {Effect, Function, Layer, Struct} from 'effect'
+import {Array, Effect, Function, Layer, Struct} from 'effect'
 
 import {Toolkit} from 'effect/ai'
 
@@ -8,6 +8,7 @@ import {layerMcp} from '@deslop/runtime/server/mcp'
 import {ToolPath} from '@deslop/runtime/server/process'
 import {Installed} from '@deslop/runtime/server/scratch'
 import {dataDirectory} from '@deslop/runtime/server/store'
+import {FigureWidget, layerWidget} from '@deslop/runtime/server/widget'
 import {WallRpcs} from '@deslop/runtime/shared/wall'
 
 import icon from './icon.svg'
@@ -15,6 +16,7 @@ import icon from './icon.svg'
 import {exposuresToolHandlers, exposuresTools} from '#exposures/mcp.ts'
 import {Exposures} from '#exposures/server.ts'
 import {MachineHealth} from '#health/server.ts'
+import {deployWidget} from '#health/widget.ts'
 import {inventoryToolHandlers, inventoryTools} from '#inventory/mcp.ts'
 import {Inventory} from '#inventory/server.ts'
 import {metricsToolHandlers, metricsTools} from '#metrics/mcp.ts'
@@ -50,6 +52,12 @@ runApp({
 		Layer.mergeAll(
 			deployNotifications,
 			layerOpened(Effect.map(MachineHealth, Struct.get('opened'))),
+			layerWidget(
+				FigureWidget,
+				Effect.map(MachineHealth, health =>
+					Effect.map(health.newest, stands => deployWidget(Array.map(stands, Struct.get('tile'))))
+				)
+			),
 			layerRpc({group: WallRpcs, handlers}),
 			layerMcp({
 				handlers: Layer.mergeAll(inventoryToolHandlers, metricsToolHandlers, exposuresToolHandlers),

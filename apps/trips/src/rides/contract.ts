@@ -280,7 +280,9 @@ export class SavedImport extends Model.Class<SavedImport>('SavedImport')({
 
 // One page of a ticket drawn for a browser, and the text it prints.
 export class TicketPage extends Schema.Class<TicketPage, {readonly brand: unique symbol}>('trips/TicketPage')({
-	image: Schema.Uint8ArrayFromBase64,
+	image: Schema.Uint8Array,
+	// A photo, which is the whole ticket.
+	photo: Schema.Boolean,
 	text: Schema.String
 }) {}
 

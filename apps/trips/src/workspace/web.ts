@@ -1,5 +1,6 @@
-import {Option, pipe} from 'effect'
+import {Equal, Option, pipe} from 'effect'
 
+import {LOADING} from '@deslop/components/panes'
 import {shellProblem} from '@deslop/components/shell'
 import {accountNotice, arrivedToast, failureToast, webComponents} from '@deslop/components/web/components'
 import {Question} from '@deslop/components/web/feedback'
@@ -21,7 +22,9 @@ export function TripsPage(h: WebHost, screen: TripsScreen) {
 				account: screen.accountSignOut,
 				app: 'trips',
 				list: {
-					aside: (screen.past.any || screen.past.shown) && pastButton(h, screen),
+					// Its place is kept while nobody knows yet, so the bar never moves.
+					aside:
+						(screen.past.any || screen.past.shown || Equal.equals(screen.listRead, LOADING)) && pastButton(h, screen),
 					content: () => linesPage(h, screen),
 					read: screen.listRead,
 					title: screen.past.shown ? 'Past trips' : 'Trips',
