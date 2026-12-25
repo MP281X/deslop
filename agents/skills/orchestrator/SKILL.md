@@ -27,7 +27,7 @@ Write it in precise, technical words of your own. Never quote or paraphrase the 
 ## Start
 
 - On `proceed`, one implementation thread per brief: `t3_thread_launch` with `notifyOnCompletion` and its own worktree from the default branch on the remote. If the machine is busy, start the rest later.
-- Attach the picture `html_preview` made of the brief, unchanged: `t3_attachment_prepare_upload`, then `curl --data-binary @<file>` to its `uploadUrl`. Claude names the file under the result. If yours doesn't, give the page's path and say to open it with `html_preview`.
+- Each brief is a file of its own, never written over. Attach the picture `html_preview` made of it, unchanged: `t3_attachment_prepare_upload`, then `curl --data-binary @<file>` to its `uploadUrl`. Claude names the file under the result. If yours doesn't, give the file's path and say to open it with `html_preview`.
 - The message has only what a picture can't carry:
 
   ```text
@@ -44,7 +44,7 @@ Write it in precise, technical words of your own. Never quote or paraphrase the 
 
 - A question: answer what the brief already settles, let an advisor settle the small ones, and send the user the rest.
 - A PR link: read its body, checks and conflicts, and pass the link on as 🟢, without a summary. If it isn't merge-ready, send it back instead.
-- Woken without a link or a question: the thread is still working or waiting. Go on as before.
+- Woken without a link or a question: read its last message. If it waits for checks or an agent, go on as before. If it stopped, tell the user why as 🔴.
 - When the user writes, look at all your threads once and restart what is stuck. Otherwise don't check on them.
 - When the objective changes, update the names and the briefs not sent yet, write once to the running threads it affects, and stop those no longer needed.
 

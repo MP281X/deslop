@@ -29,7 +29,7 @@ Then `html_preview` it at width 630, the user's open phone, look, and `html_rend
 
 ## Brief
 
-When nothing is open, the page is only this card, one for each PR. The user and the implementation thread see the same picture of it:
+When nothing is open, the page is only this card. With more PRs, show one page with every card, and `html_preview` each card alone for its thread. The user and the implementation thread see the same picture of it:
 
 ```html
 <brief>

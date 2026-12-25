@@ -19,4 +19,4 @@ description: 'Load before building or checking anything the user can see in a we
 ## Show it
 
 - One Before and After per change, with the same data, size and crop: a clip if it moves, a picture if it doesn't.
-- In a PR, fill in the project's template in short, technical words, leaving out a line with nothing to say, and put them in its one `| Before | After |` table. It is all the user reads. Attach with `gh pr edit N --attach FILE` or `glab mr update N --attach FILE`, nothing private in them.
+- In a PR, put them in the template's one `| Before | After |` table. Attach with `gh pr edit N --attach FILE` or `glab mr update N --attach FILE`, nothing private in them.

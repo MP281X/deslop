@@ -28,7 +28,7 @@ How `worker` stays clean and up to date. The nightly run does every section in o
 
 ## Threads
 
-- Settle the threads T3 missed on merge: a merged PR and none open, a side chat or subagent whose parent is settled, or a thread that ended without a PR in a finished group. Only if nothing in it runs or is scheduled and it doesn't end with a question. Never settle a thread the user opened while it has an open PR, a question or an unsettled thread it started, and never archive or interrupt a thread.
+- Settle the threads T3 missed on merge: a merged PR and none open, a child thread whose parent is settled, or a thread that ended without a PR in a finished group. Only if nothing in it runs or is scheduled and it doesn't end with a question. Never settle a thread the user opened while it has an open PR, an unsettled thread it started, or a page that waits for the user's answer or word, and never archive or interrupt a thread.
 - Rename threads and groups whose name is cryptic, cut off or out of date.
 
 ## Leftovers
