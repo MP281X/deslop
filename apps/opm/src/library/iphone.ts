@@ -1,22 +1,19 @@
-import {Array, Option} from 'effect'
+import {Array, Function, Option} from 'effect'
 
 import type {SidebarItemOptions} from '@deslop/components/native/sidebar'
 import {partView, unavailable} from '@deslop/components/native/states'
 import {system} from '@deslop/components/native/swift-ui'
 import type {Theme} from '@deslop/components/native/theme'
-import {tileList, tilesOf} from '@deslop/components/native/tiles'
+import {pagesOf, tileBones, tileList, tilesOf} from '@deslop/components/native/tiles'
 import {LOADING, READY} from '@deslop/components/panes'
 import {APP_TINTS} from '@deslop/components/tokens'
 
 import type {OpmScreen} from '#app.ts'
 
-import {CHAPTERS, COVER_SHAPE, FILTERS, NO_CHAPTERS, newIn} from './screen.ts'
+import {CHAPTERS, FILTERS, NO_CHAPTERS, newIn} from './screen.ts'
 import type {ChapterRow} from './screen.ts'
 
 const FILTER_SYMBOLS = {chapters: 'books.vertical.fill', manga: 'book.closed.fill', webcomic: 'scroll.fill'} as const
-
-// The open Duo shows more of the same grid.
-const TILES = {narrow: 3, shape: COVER_SHAPE, wide: 5}
 
 // A cover, dimmed once read and its number in the app's colour while new; the ones begun show how far.
 const tile = tilesOf((chapter: ChapterRow) => ({
@@ -41,24 +38,34 @@ export function seriesItems(screen: OpmScreen): readonly SidebarItemOptions[] {
 	}))
 }
 
-// Every chapter as its cover: the one being read first and large, then what is new, then the rest.
+// Drawn once for a shelf, however often the reader over it turns its pages.
+const pageOf = Function.memoize((rows: OpmScreen['shelf']['rows']) => ({
+	shape: {pages: pagesOf(rows.length)},
+	tiles: Array.map(rows, chapter => tile(chapter, undefined))
+}))
+const bones = {shape: {pages: pagesOf(40)}, tiles: tileBones(40)}
+
+// Every chapter as a panel of a manga page, read from the right: the one being read first and large, or else the newest; then what is new; then the rest.
 export function chapterGrid(screen: OpmScreen, theme: Theme) {
+	function page(drawn: ReturnType<typeof pageOf>) {
+		return tileList<never>({
+			accent: APP_TINTS.opm[theme.scheme],
+			// A list of its own for each series starts at its own top, however far down the other was.
+			key: screen.section,
+			lost: screen.row.coverLost,
+			open: screen.row.open,
+			...drawn
+		})
+	}
 	return partView<never>(system, {
 		content: () => {
 			if (Array.isReadonlyArrayEmpty(screen.shelf.rows)) {
 				return unavailable(system, {symbol: CHAPTERS.symbol, title: NO_CHAPTERS})
 			}
-			return tileList({
-				accent: APP_TINTS.opm[theme.scheme],
-				// A list of its own for each series starts at its own top, however far down the other was.
-				key: screen.section,
-				lost: screen.row.coverLost,
-				open: screen.row.open,
-				shape: {...TILES, leads: screen.shelf.leads},
-				tiles: Array.map(screen.shelf.rows, chapter => tile(chapter, undefined))
-			})
+			return page(pageOf(screen.shelf.rows))
 		},
 		read: Option.getOrElse(screen.failure, () => (screen.waiting ? LOADING : READY)),
-		retry: screen.retry
+		retry: screen.retry,
+		waiting: () => page(bones)
 	})
 }

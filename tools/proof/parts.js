@@ -26,14 +26,12 @@ async function screenFaults(url, parts) {
 	]
 }
 
-// The starter tool, and its picture of an answer that leaves the first item out.
+// The starter tool, whose answer carries its picture.
 async function toolFaults(server) {
 	const rpc = await openTools(server)
 	const {result} = await rpc('tools/call', {arguments: {}, name: 'list_items'})
-	const [first, ...items] = result.structuredContent.items
-	const view = await rpc('tools/call', {arguments: {result: {items}}, name: 'list_items_view'})
-	const drawn = JSON.stringify(view)
-	const told = items.every(item => drawn.includes(item.name)) && !drawn.includes(first.name)
+	const drawn = result._meta?.['deslop/view'] ?? ''
+	const told = result.structuredContent.items.every(item => drawn.includes(item.name))
 	return [!told && 'its picture draws other items than the answer']
 }
 

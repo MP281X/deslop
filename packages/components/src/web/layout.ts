@@ -61,12 +61,14 @@ export function standingOf(item: HTMLElement, options: {readonly edge: number; r
 
 // Holds an item where it stood while the page takes a new shape: rows not drawn yet, heights not measured yet and the list's own corrections all move it. `selector` finds it in `within` once drawn, and until then its `standing` says about where it is. It gives way to `shown`, such as the focused item, only when less than its `part` would show, and only as far as it needs. Whoever scrolls, presses or types takes over; `left` says where the hold left the page.
 export function holdPlace(options: {
+	// Its place among the others.
+	readonly at: number
 	readonly edge: () => number
 	// How many frames it must stand still before it is let go, and how many it is held at most.
 	readonly frames: {readonly most: number; readonly rest: number}
 	readonly selector: string
-	readonly shown?: () => Option.Option<{
-		readonly after: boolean
+	readonly shown: () => Option.Option<{
+		readonly at: number
 		readonly guess: number
 		readonly part: number
 		readonly selector: string
@@ -96,7 +98,7 @@ export function holdPlace(options: {
 		// One shorter now than what was cut from it still shows.
 		const back = item.under - (item.drawn ? Number.max(options.standing.under, 8 - item.height) : 0)
 		// How far the page scrolls to show the other one, when bringing the item back would hide it.
-		const giving = Option.flatMap(options.shown?.() ?? Option.none(), shown => {
+		const giving = Option.flatMap(options.shown(), shown => {
 			const other = find(shown.selector, shown.guess)
 			const under = other.under - back
 			const pane = scroller.getBoundingClientRect().bottom - options.edge()
@@ -107,7 +109,7 @@ export function holdPlace(options: {
 			if (!isBoth && !state.gave && Math.abs(back) >= 1) return Option.none()
 			if (!other.drawn) return Option.some(other.under - pane / 2)
 			const room = pane - other.height
-			return Option.some(other.under - (shown.after ? Number.max(0, room) : Number.min(0, room)))
+			return Option.some(other.under - (shown.at > options.at ? Number.max(0, room) : Number.min(0, room)))
 		})
 		const off = Option.getOrElse(giving, () => back)
 		const before = scroller.scrollTop

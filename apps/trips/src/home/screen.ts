@@ -182,7 +182,14 @@ function lineRide(
 		failed: leg.failed,
 		from: {name: leg.from, time: leg.departs, was: leg.departsWas},
 		id: leg.id,
-		label: Array.join([card.label, ...Option.toArray(Option.map(change, Struct.get('text')))], ', '),
+		label: Array.join(
+			[
+				card.label,
+				...Option.toArray(Option.map(change, Struct.get('text'))),
+				...Option.toArray(Option.liftPredicate(CHECK_DEPARTURE, () => leg.still))
+			],
+			', '
+		),
 		// That it will not run stands in its place.
 		left: pipe(
 			leg.failed,
@@ -213,14 +220,6 @@ function lineRide(
 			Option.liftPredicate(Array.isReadonlyArrayNonEmpty),
 			Option.map(Array.join(', '))
 		),
-		// Where to stand, also that it moved, and when it boards, in words.
-		stand: Array.getSomes([
-			Option.map(stand, text => {
-				const tone = Option.flatMap(post, Struct.get('tone'))
-				return {text: Option.isSome(tone) ? `${text} changed` : text, tone} satisfies Said
-			}),
-			Option.map(labelled('Boards', boards), text => ({text, tone: Option.none<Tone>()}) satisfies Said)
-		]),
 		to: {name: leg.to, time: leg.arrives, was: leg.arrivesWas}
 	}
 }
@@ -242,7 +241,9 @@ export function tripLines(board: Itinerary, now: DateTime.Utc, options: {readonl
 	// Two bookings of one day say it once.
 	return Array.map(lines, (line, index) => {
 		const before = pipe(lines, Array.get(Number.decrement(index)), Option.flatMap(Struct.get('date')))
-		return {...line, date: Option.filter(line.date, date => !Option.contains(before, date))}
+		// Today says its name only after another day, which would lend it its date.
+		const date = Option.orElse(line.date, () => Option.as(before, 'Today'))
+		return {...line, date: Option.filter(date, said => !Option.contains(before, said))}
 	})
 }
 
@@ -254,25 +255,23 @@ export function dayLines(lines: readonly TripLine[]) {
 	})
 }
 
-// What a chat is answered with: the ride the page opens and its day's, after those that will not run and it leaves in place of. None once every ride is travelled.
+// What a chat is answered with: the rides of the day the page opens, after those that will not run and it leaves in place of. None once every ride is travelled.
 export function nextRides(board: Itinerary, now: DateTime.Utc) {
 	const next = nextRide(board)
 	const lines = tripLines(board, now, {past: false})
 	return Array.findFirst(lines, (line, at) =>
 		pipe(
 			line.rides,
-			Array.findFirst(ride => Option.contains(next, ride.id)),
-			Option.flatMap(ride => Option.map(ride.left, left => ({left, ride}))),
-			Option.map(found => ({
-				...found,
-				rides: pipe(
+			Option.liftPredicate(Array.some(ride => Option.contains(next, ride.id) && Option.isSome(ride.left))),
+			Option.map(rides => [
+				...pipe(
 					lines,
 					Array.take(at),
 					Array.flatMap(Struct.get('rides')),
-					Array.filter(ride => Option.isSome(ride.failed)),
-					Array.appendAll(line.rides)
-				)
-			}))
+					Array.filter(ride => Option.isSome(ride.failed))
+				),
+				...rides
+			])
 		)
 	)
 }

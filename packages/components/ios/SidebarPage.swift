@@ -110,11 +110,9 @@ public struct SidebarPage<Content: View>: View {
             .toolbar {
               along(pose)
               if !apart { profile(pose.window) }
-              // With nothing in it the bar goes and the page moves up, to jump down when the account arrives. The space stands where the account will, at the side where there is a strip, or the page would move as well.
+              // With nothing in it the bar goes and the page moves up, to jump down when the account arrives. The space stands where the account will, at the side where there is a strip, or the page would move as well, and on one ground with the button after it, which moves otherwise.
               if !hasAccount, !apart {
-                ToolbarItem(placement: .topBarTrailing) { Color.clear.frame(width: 44, height: 44).accessibilityHidden(true) }
-                  .axisBehavior(.verticalPreferred)
-                  .sharedBackgroundVisibility(.hidden)
+                if tool == nil { space.sharedBackgroundVisibility(.hidden) } else { space }
               }
               button(pose.window)
               if !apart { warning(pose) }
@@ -212,6 +210,11 @@ public struct SidebarPage<Content: View>: View {
 
   private var warned: Warning? { notice.map { Warning(notice: $0, signsIn: account?.signsIn == true) } }
 
+  private var space: some ToolbarContent {
+    ToolbarItem(placement: .topBarTrailing) { Color.clear.frame(width: 32, height: 32).accessibilityHidden(true) }
+      .axisBehavior(.verticalPreferred)
+  }
+
   // An image alone, so on the Duo iOS stands it in the sidebar with the system's own buttons.
   private func profile(_ window: String) -> some ToolbarContent {
     ForEach((hasAccount ? [account].compactMap(\.self) : []).map { Drawn(shown: $0, ink: accent, window: window) }, id: \.self) { drawn in
@@ -283,6 +286,7 @@ public struct PagePose {
   let window: String
   // With its strip.
   var width: CGFloat { size.width }
+  var height: CGFloat { size.height }
   // With no strip at the side, the items lie along the top.
   let across: Bool
   // The sidebar's strip is on the leading side, such as with the Duo turned over.

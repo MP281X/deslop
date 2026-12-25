@@ -8,10 +8,11 @@ import {SearchInput} from '@deslop/components/web/controls'
 import {ROW_OPEN} from '@deslop/components/web/menu'
 import type {WebHost} from '@deslop/components/web/page'
 import {Screen, Shell} from '@deslop/components/web/shell'
+import {TileBones, panelLayout} from '@deslop/components/web/tiles'
 
 import type {OpmScreen} from '#app.ts'
 
-import {CHAPTERS, COVER_SHAPE, FILTERS, SEARCH_CHAPTERS, sectionPath} from '#library/screen.ts'
+import {CHAPTERS, FILTERS, SEARCH_CHAPTERS, sectionPath} from '#library/screen.ts'
 import {chapterList} from '#library/web.ts'
 import {ChapterReader} from '#reader/web.ts'
 
@@ -47,8 +48,7 @@ export function OpmPage(h: WebHost, screen: OpmScreen) {
 					// What the chapters' read stands at: failed and why, waiting or ready.
 					read: Option.getOrElse(screen.failure, () => (screen.waiting ? LOADING : READY)),
 					title: screen.shelf.searched ? 'Results' : CHAPTERS.label,
-					// Covers stand where they will land, the one being read first and large.
-					waiting: {leads: true, rows: 180, shape: COVER_SHAPE}
+					waiting: () => TileBones(h, panelLayout(180))
 				},
 				// Remember the scroll position for each filter; what a search found starts at its top.
 				listKey: screen.shelf.searched ? undefined : screen.section,
