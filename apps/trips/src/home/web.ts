@@ -1,4 +1,4 @@
-import {Array, Number, Option, String, Struct, pipe} from 'effect'
+import {Array, Number, Option, Struct, pipe} from 'effect'
 
 import {Answer} from '@deslop/components/web/answer'
 import {Button, MoreMenu} from '@deslop/components/web/controls'
@@ -28,6 +28,7 @@ import {TRIPS_SYMBOL, TRIPS_WORDS, boarding, dayLines, noLines} from './screen.t
 import type {LineRide, TripLine, nextRides} from './screen.ts'
 
 import {TripsRoute, dayRoute} from '#itinerary/contract.ts'
+import {CHECK_DEPARTURE} from '#journey/shared.ts'
 
 function hrefOf(ride: LineRide) {
 	return TripsRoute.print(dayRoute(ride.id))
@@ -198,10 +199,11 @@ export function tripAnswer(h: WebHost, next: ReturnType<typeof nextRides>) {
 						[
 							...Option.toArray(ride.date),
 							ride.label,
+							// The one note it leaves out.
 							...pipe(
 								Option.toArray(ride.note),
 								Array.map(Struct.get('text')),
-								Array.filter(text => !pipe(ride.label, String.split(', '), Array.contains(text)))
+								Array.filter(text => text === CHECK_DEPARTURE)
 							)
 						],
 						', '
