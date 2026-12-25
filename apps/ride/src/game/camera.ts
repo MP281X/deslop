@@ -39,6 +39,8 @@ export class Camera {
 	private fast = 0
 	private over = 0
 	private hit = 0
+	// How much there is to aim at just ahead.
+	private aims = 0
 	// Friends close by: how much of a crowd they are, and where its middle is from you.
 	private many = 0
 	private beside = 0
@@ -73,6 +75,9 @@ export class Camera {
 		this.high = mix(this.high, smooth(5, 24, rider.y - world.land.height(rider.x, rider.s)), share(3))
 		this.fast = mix(this.fast, smooth(30, 90, rider.speed()), share(2.5))
 		this.hit = mix(this.hit, smooth(0.95, 0.3, world.slow), share(5))
+		const giant = world.giants.next(rider.s)
+		const isAiming = !world.giants.isBroken(giant)
+		this.aims = mix(this.aims, isAiming ? smooth(300, 170, giant.s - rider.s) : 0, share(1.6))
 		this.gather(world, rider, share(world.missed.since < 1.4 ? 9 : 1))
 		this.isReady = true
 	}
@@ -117,7 +122,8 @@ export class Camera {
 			Array.findLast(pieces => pieces.isBurst()),
 			Option.exists(pieces => pieces.giant.n % 2 === 1)
 		)
-		const around = (isTall ? 0.27 : 0.4) + this.hit * (isLeft ? -0.95 : 0.5)
+		// Before a giant it looks along your way, not across it: who slides until the heart is over them then flies into it, not past its right side.
+		const around = (isTall ? 0.27 : 0.4) * (1 - this.aims * 0.75) + this.hit * (isLeft ? -0.95 : 0.5)
 		const x = this.side + Math.sin(around) * away
 		const s = world.mine.rider.s - Math.cos(around) * away
 		const low = Number.max(this.y + 2.5 - this.up * 3.4 + this.hit * 2.5, world.land.height(x, s) + 1.5)
@@ -130,7 +136,9 @@ export class Camera {
 		const open = Math.tan(view / 2)
 		const dx = this.side + this.beside * 0.6 - x
 		const ds = world.mine.rider.s - s
-		const yaw = Math.atan2(dx, ds) + Math.atan((isTall ? 0.3 : 0.34) * (1 - this.many * 0.85) * open * this.aspect)
+		const yaw =
+			Math.atan2(dx, ds) +
+			Math.atan((isTall ? 0.3 : 0.34) * (1 - this.many * 0.85) * (1 - this.aims * 0.5) * open * this.aspect)
 		const pitch =
 			Math.atan2(this.y + this.above + 1.7 - y, Math.hypot(dx, ds)) +
 			Math.atan((0.3 + this.up * 0.42 - this.hit * 0.2 - this.high * 0.2) * open) -

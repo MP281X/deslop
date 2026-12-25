@@ -31,6 +31,8 @@ const BEHIND = 500
 const APART = 150
 // How far behind a rider a giant still has to do with them, the largest one too.
 const LONG = 95
+// Somebody who just began breaks a heart at less speed: first they have to learn what it is for.
+const FIRST = {fast: 0.8}
 // The longest step of a rider nobody here rides.
 export const STEP = 1 / 60
 
@@ -335,7 +337,8 @@ export abstract class Game {
 	ride(figure: Figure, dt: number) {
 		if (figure.begin(dt, this.choice.sliders) && !this.isLate && this.isNear(figure)) sparked(this, figure, 18)
 		if (Option.isSome(figure.rider.on)) return
-		if (!figure.isNew()) for (const touch of this.gifts) touch(figure, dt)
+		if (figure.isNew()) figure.rider.bend(FIRST)
+		else for (const touch of this.gifts) touch(figure, dt)
 		if (figure.rider.tossed.up > 0) this.toss(figure)
 		for (const played of this.rules) played.rule.pull(figure, dt)
 		figure.drive.step(dt)

@@ -106,7 +106,7 @@ export class Giants implements Thing {
 		program.one('size', size)
 		program.one('who', giant.n)
 		program.one('clear', 1 - giant.body.haze)
-		program.one('open', giant.isTrial ? 1.9 : 0)
+		program.one('open', 1.9 * Math.sqrt(giant.size))
 		const moving = this.moving[giant.n % this.moving.length]
 		if (Predicate.isNotUndefined(moving)) program.fours('B', moving.rows(giant))
 		program.fours('M', this.whole.rows)

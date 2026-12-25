@@ -218,9 +218,9 @@ export abstract class Giant {
 		return (
 			!rider.hold ||
 			(rider.eased &&
-				Number.between(this.ahead(rider), {maximum: 42, minimum: 0}) &&
-				Math.abs(this.above(rider)) < 13 &&
-				Math.abs(this.across(rider)) < 16)
+				Number.between(this.ahead(rider), {maximum: 48, minimum: 0}) &&
+				Math.abs(this.above(rider)) < 20 &&
+				Math.abs(this.across(rider)) < 22)
 		)
 	}
 
