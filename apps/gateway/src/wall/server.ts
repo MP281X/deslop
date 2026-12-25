@@ -21,7 +21,6 @@ import {Reactivity} from 'effect/reactivity'
 import {PASTE, Wall} from '@deslop/components/wall'
 import type {TilePress} from '@deslop/components/wall'
 import type {AuthError, UserId} from '@deslop/runtime/shared/auth'
-import {liveRead} from '@deslop/runtime/shared/live-read'
 import {answered} from '@deslop/runtime/shared/spans'
 import {WallError} from '@deslop/runtime/shared/wall'
 
@@ -40,6 +39,15 @@ import {Tailnet, isTailnetAddress} from '#tailnet/server.ts'
 function asWallError(message: string) {
 	return Effect.mapError((cause: AuthError) =>
 		answered(WallError.make({cause: Option.some(cause), message}), Option.some(cause))
+	)
+}
+
+// Read again whenever `keys` change, and each minute, as hours pass and sessions run out without a word. What changes during a read or the second after it is read once.
+function live<A>(keys: Parameters<typeof Reactivity.stream>[1], read: Effect.Effect<A, AuthError>) {
+	return Reactivity.stream(Effect.void, keys).pipe(
+		Stream.merge(Stream.drop(Stream.tick(Duration.minutes(1)), 1)),
+		Stream.buffer({capacity: 1, strategy: 'sliding'}),
+		Stream.flatMap(() => Stream.concat(Stream.fromEffect(read), Stream.fromEffectDrain(Effect.sleep('1 second'))))
 	)
 }
 
@@ -68,13 +76,13 @@ export class GatewayWall extends Context.Service<GatewayWall>()('@deslop/gateway
 		})
 		const devices = Effect.fnUntraced(function* (secret: Option.Option<string>) {
 			const rows = yield* sessions.list(secret)
-			return Array.zipWith(
-				rows,
-				yield* Effect.all(
-					Array.map(rows, row => hostOf(row.session.address)),
-					{concurrency: 4}
-				),
-				(row, host) => Struct.assign(row, {host})
+			const hosts = yield* Effect.all(
+				Array.map(rows, row => hostOf(row.session.address)),
+				{concurrency: 4}
+			)
+			return deviceTiles(
+				Array.zipWith(rows, hosts, (row, host) => Struct.assign(row, {host})),
+				yield* DateTime.now
 			)
 		})
 
@@ -132,20 +140,12 @@ export class GatewayWall extends Context.Service<GatewayWall>()('@deslop/gateway
 			// `secret` is the asking browser's own session, whose tile says so.
 			watch: (id: UserId, secret: Option.Option<string>) =>
 				pipe(
-					Reactivity.stream(Effect.void, {aiKeys: [id], aiUsage: [id], sessions: []}),
-					// Hours pass, and sessions run out, without a word.
-					Stream.merge(Stream.drop(Stream.tick(Duration.minutes(1)), 1)),
-					liveRead(Effect.all({devices: devices(secret), use: use(id)}, {concurrency: 'unbounded'})),
-					Stream.provideService(Reactivity.Reactivity, reactivity),
-					Stream.map(read =>
-						Wall.make({
-							tiles: [
-								...appTiles(read.use.calls),
-								...keyTiles(read.use.keys, read.use.calls, read.use.now),
-								...deviceTiles(read.devices, read.use.now)
-							]
-						})
+					live({aiKeys: [id], aiUsage: [id]}, use(id)),
+					// Apart, as every use of a signed-in browser changes this one and none of the thirty days of calls.
+					Stream.zipLatestWith(live({sessions: []}, devices(secret)), (found, browsers) =>
+						Wall.make({tiles: [...appTiles(found.calls), ...keyTiles(found.keys, found.calls, found.now), ...browsers]})
 					),
+					Stream.provideService(Reactivity.Reactivity, reactivity),
 					Stream.changesWith(Schema.toEquivalence(Wall)),
 					Stream.buffer({capacity: 1, strategy: 'sliding'}),
 					Stream.mapError(cause =>
