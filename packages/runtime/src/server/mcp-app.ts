@@ -4,16 +4,12 @@ import {McpApps, Tool, Toolkit} from 'effect/ai'
 import type {View} from 'effect/ui'
 import {Html, HtmlServer} from 'effect/ui/html'
 
-import sansLatinExt from '@deslop/components/web/fonts/geist-latin-ext-wght-normal.woff2'
-import sansLatin from '@deslop/components/web/fonts/geist-latin-wght-normal.woff2'
-import monoLatinExt from '@deslop/components/web/fonts/geist-mono-latin-ext-wght-normal.woff2'
-import monoLatin from '@deslop/components/web/fonts/geist-mono-latin-wght-normal.woff2'
 import type {WebHost} from '@deslop/components/web/page'
 
-// The page's half of the host bridge, as `app`: the scheme, surface and height follow the host, and `app.call` reaches a sibling tool under whatever prefix the host lists it, such as `scope__`.
+// The page's half of the host bridge, as `app`: the scheme, tokens, type and height follow the host, and `app.call` reaches a sibling tool under whatever prefix the host lists it, such as `scope__`.
 const BRIDGE = `
 const app = (() => {
-  let next = 1, own, named, generation = 0
+  let next = 1, own, named, generation = 0, reported = 0
   const pending = new Map()
   // The host may name the opening tool after initialize; a sibling call waits a moment for that name.
   const naming = new Promise(resolve => { named = resolve })
@@ -25,17 +21,51 @@ const app = (() => {
     pending.set(id, {reject: error => { clearTimeout(timer); reject(error) }, resolve: value => { clearTimeout(timer); resolve(value) }})
     post({id, method, params})
   })
-  // The host's theme is the scheme every Signal token resolves in, and its surface is the panel the primitives paint, so the view reads as part of the reply. Ink, fills and state hues stay Signal's, and the frame's own width is the pane every primitive measures. A change carries only what changed.
+  const TOKENS = {
+    '--panel': ['--color-background-primary'],
+    '--raised': ['--color-background-secondary'],
+    '--ink': ['--color-text-primary'],
+    '--fg': ['--color-text-primary'],
+    '--muted': ['--color-text-secondary'],
+    '--faint': ['--color-text-tertiary', '--color-text-secondary'],
+    '--error-text': ['--color-text-danger'],
+    '--error': ['--color-border-danger', '--color-text-danger'],
+    '--warning-text': ['--color-text-warning'],
+    '--warning': ['--color-text-warning'],
+    '--healthy': ['--color-text-success'],
+    '--line': ['--color-border-primary'],
+    '--frame': ['--color-border-secondary', '--color-border-primary'],
+    '--mcp-font': ['--font-sans'],
+    '--mcp-mono': ['--font-mono'],
+    '--mono': ['--font-mono'],
+    '--mcp-radius': ['--border-radius-md'],
+    '--mcp-size': ['--font-text-sm-size'],
+    '--mcp-leading': ['--font-text-sm-line-height']
+  }
+  const hostFonts = document.getElementById('host-fonts')
+  // The host's theme, colours, fonts and radius replace our defaults wherever given, and fall back to tokens.css wherever omitted. A change carries only what changed.
   function follow(context) {
     const root = document.documentElement.style
     if (context?.theme === 'light' || context?.theme === 'dark') root.colorScheme = context.theme
     if (context?.styles) {
-      const surface = context.styles.variables?.['--color-background-primary']
-      if (surface) root.setProperty('--panel', surface)
-      else root.removeProperty('--panel')
+      const vars = context.styles.variables ?? {}
+      for (const [token, names] of Object.entries(TOKENS)) {
+        const value = names.map(name => vars[name]).find(Boolean)
+        if (value) root.setProperty(token, value)
+        else root.removeProperty(token)
+      }
+      const fonts = context.styles.css?.fonts ?? ''
+      if (hostFonts && fonts !== hostFonts.textContent) hostFonts.textContent = fonts
     }
     own = context?.toolInfo?.tool?.name ?? own
     if (own) named()
+  }
+  function resize(force) {
+    const height = Math.ceil(document.body.getBoundingClientRect().height)
+    if (height > 0 && (force || height !== reported)) {
+      reported = height
+      post({method: 'ui/notifications/size-changed', params: {height}})
+    }
   }
   addEventListener('message', event => {
     if (event.source !== parent) return
@@ -61,11 +91,12 @@ const app = (() => {
   addEventListener('error', ({target}) => {
     if (target instanceof HTMLImageElement && target.src !== NO_PICTURE) target.src = NO_PICTURE
   }, true)
-  new ResizeObserver(() => post({method: 'ui/notifications/size-changed', params: {height: Math.ceil(document.documentElement.getBoundingClientRect().height)}})).observe(document.body)
+  new ResizeObserver(() => resize(false)).observe(document.body)
   const textOf = result => (result?.content ?? []).map(part => part.text ?? '').join('')
   const started = request('ui/initialize', {appCapabilities: {availableDisplayModes: ['inline', 'fullscreen']}, appInfo: {name: document.title, version: '1'}, protocolVersion: '2026-01-26'})
-    .then(result => { follow(result?.hostContext); post({method: 'ui/notifications/initialized'}) })
+    .then(result => { follow(result?.hostContext); post({method: 'ui/notifications/initialized'}); resize(true) })
   return {
+    resize,
     started,
     textOf,
     // A sibling of the tool that opened this page, by its own name; a failed result rejects with the tool's message.
@@ -153,18 +184,19 @@ export function renderMcp(view: (h: WebHost) => View.Input<never>) {
 	)
 }
 
-// The view inside T3 Code's frame draws with the web's own tokens and primitives; the host's theme sets the scheme and its surface the panel. A reply is about 728 px wide on a desktop and 360 px on a phone, and every primitive adapts to the frame's width as it does to a column's.
+// The view inside a chat frame follows the host's type, colours and radius, and keeps the same single-line height from loading to loaded.
 const MCP_STYLE = `
-@font-face{font-family:'Geist Variable';font-display:swap;font-weight:100 900;src:url(${sansLatin}) format('woff2-variations')}
-@font-face{font-family:'Geist Variable';font-display:swap;font-weight:100 900;src:url(${sansLatinExt}) format('woff2-variations');unicode-range:U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+0304,U+0308,U+0329,U+1D00-1DBF,U+1E00-1E9F,U+1EF2-1EFF,U+2020,U+20A0-20AB,U+20AD-20C0,U+2113,U+2C60-2C7F,U+A720-A7FF}
-html,body{margin:0;background:transparent;height:auto}
-#out{display:block;container:pane/inline-size;color:var(--fg);font:400 0.8125rem/1.25rem var(--font);font-variant-numeric:tabular-nums}
+html,body{margin:0;padding:0;background:transparent;height:auto}
+#out{display:flow-root;container:pane/inline-size;color:var(--fg);font:400 var(--mcp-size,0.8125rem)/var(--mcp-leading,1.25rem) var(--font);font-variant-numeric:tabular-nums}
 #out:focus{outline:none}
-#problem{color:var(--error);font:400 0.75rem/1rem 'Geist Variable',system-ui,sans-serif;overflow-wrap:anywhere}
-#out[aria-busy=true]:empty::before{content:'Loading…';color:var(--faint)}
+#problem:empty{display:none}
+#problem{display:flex;align-items:center;min-height:var(--mcp-line,32px);color:var(--error-text);font:400 0.75rem/1rem var(--mcp-font,system-ui,-apple-system,sans-serif);overflow-wrap:anywhere}
+#out[aria-busy=true]:empty{display:flex;align-items:center;min-height:var(--mcp-line,32px);color:var(--faint)}
+#out[aria-busy=true]:empty::before{content:'Loading…'}
+@media (pointer:coarse){:root{--mcp-line:44px}}
 `
 
-// The built web styles as every view's page carries them. The sandbox loads fonts only from data: URLs, so Geist, which only a card uses, and Geist Mono for codes travel inside the page and every face it cannot reach is dropped.
+// The built web styles as every view's page carries them. The sandbox uses the host's own fonts and never reaches relative font files, so @font-face rules are dropped.
 export const viewStyles = Effect.gen(function* () {
 	const fs = yield* FileSystem.FileSystem
 	const path = yield* Path.Path
@@ -181,9 +213,7 @@ export const viewStyles = Effect.gen(function* () {
 		files,
 		Effect.forEach(name => fs.readFileString(name), {concurrency: 1}),
 		Effect.map(Array.join('\n')),
-		Effect.map(String.replaceAll(/url\([^)]*geist-mono-latin-wght-normal[^)]*\)/gu, `url(${monoLatin})`)),
-		Effect.map(String.replaceAll(/url\([^)]*geist-mono-latin-ext-wght-normal[^)]*\)/gu, `url(${monoLatinExt})`)),
-		Effect.map(String.replaceAll(/@font-face\s*\{(?:(?!url\(data:)[^}])*\}/gu, ''))
+		Effect.map(String.replaceAll(/@font-face\s*\{[^}]*\}/gu, ''))
 	)
 })
 
@@ -193,6 +223,7 @@ function reset() {
   out.replaceChildren()
   problemBox.textContent = ''
   out.setAttribute('aria-busy', 'true')
+  app.resize(false)
 }
 async function receive(result) {
   reset()
@@ -201,11 +232,13 @@ async function receive(result) {
     const data = result?.structuredContent ?? JSON.parse(app.textOf(result))
     out.innerHTML = await render(data)
     out.setAttribute('aria-busy', 'false')
+    app.resize(false)
   } catch (error) {
     // A view call that failed says why; a result that will not parse or draw says the same fixed line, never a script's own error.
     failed(error instanceof SyntaxError || error instanceof TypeError || !error?.message ? 'The tool returned an incomplete result.' : error.message)
   }
 }
+out.addEventListener('toggle', () => app.resize(false), true)
 out.addEventListener('click', event => {
   const link = event.target.closest('a[href]')
   if (!link || !/^https?:/.test(link.href)) return
@@ -220,7 +253,7 @@ export function viewPage(tool: string, title: string, styles: string) {
 <style>
 ${styles}
 ${MCP_STYLE}
-</style></head>
+</style><style id="host-fonts"></style></head>
 <body><div id="problem" role="alert"></div><main id="out" class="ui-mcp" aria-busy="true" tabindex="-1"></main>
 <script>const TOOL = '${tool}'
 ${BRIDGE}
@@ -228,6 +261,7 @@ const out = document.getElementById('out'), problemBox = document.getElementById
 function failed(message) {
   problemBox.textContent = message
   out.setAttribute('aria-busy', 'false')
+  app.resize(false)
 }
 ${INLINE_RESULT}
 app.started.catch(error => failed(error.message))
@@ -238,7 +272,7 @@ async function render(result) {
 </script></body></html>`
 	return McpApps.resource({
 		content: Effect.succeed(document),
-		meta: {csp: {resourceDomains: []}},
+		meta: {csp: {resourceDomains: []}, prefersBorder: false},
 		name: title,
 		uri: viewUri(tool)
 	})

@@ -1,11 +1,12 @@
-import {Array, Function, Number, Option, Struct, pipe} from 'effect'
+import {Array, Number, Option, Struct, pipe} from 'effect'
 
-import {AnswerLead, AnswerRows, Told} from '@deslop/components/web/answer'
+import {AnswerCard, AnswerRows, Told} from '@deslop/components/web/answer'
 import {Button, MoreMenu} from '@deslop/components/web/controls'
 import {Empty} from '@deslop/components/web/feedback'
 import {LEAVE, ROW_OPEN} from '@deslop/components/web/menu'
 import type {WebHost} from '@deslop/components/web/page'
 import {Opened, Split} from '@deslop/components/web/split'
+import {Mark} from '@deslop/components/web/status'
 import {
 	ClosedRide,
 	CodeTile,
@@ -19,6 +20,7 @@ import {
 	closedStretch,
 	openStretch
 } from '@deslop/components/web/trip'
+import {appIcon} from '@deslop/components/web/wall'
 
 import type {TripsScreen} from '#app.ts'
 
@@ -173,10 +175,25 @@ export function linesPage(h: WebHost, screen: TripsScreen) {
 	})
 }
 
-// The answer to "when is my train" in a chat: the ride the page opens, then every ride of its day in two lines.
+// Only trouble gets colour on the one collapsed chat line: cancelled, tight, late or moved platform.
+function tripTone(found: NonNullable<Option.Option.Value<ReturnType<typeof nextRides>>>) {
+	const tones = [
+		...Option.toArray(found.left.tone),
+		...Array.flatMap(found.rides, each => [
+			...(Option.isSome(each.failed) ? ['error' as const] : []),
+			...Option.toArray(Option.flatMap(each.change, Struct.get('tone'))),
+			...Array.flatMap(each.stand, part => Option.toArray(part.tone))
+		])
+	]
+	if (Array.contains(tones, 'error')) return 'error' as const
+	if (Array.contains(tones, 'warning')) return 'warning' as const
+	return undefined
+}
+
+// The answer to "when is my train" in a chat: one grey line with the time left, train, time, platform and destination; a tap opens every ride of its day in two lines.
 export function tripAnswer(h: WebHost, next: ReturnType<typeof nextRides>) {
 	return Option.match(next, {
-		onNone: () => [Empty(h, {symbol: TRIPS_SYMBOL, title: TRIPS_WORDS.noTrips.title})],
+		onNone: () => AnswerCard(h, {headline: TRIPS_WORDS.noTrips.title, marks: [Mark(h, appIcon('trips'))]}),
 		onSome: found => {
 			const ride = found.ride
 			const onwards = Array.dropWhile(found.rides, each => each.id !== ride.id)
@@ -186,23 +203,24 @@ export function tripAnswer(h: WebHost, next: ReturnType<typeof nextRides>) {
 					Option.isSome(each.failed) || Option.exists(each.change, change => Option.contains(change.tone, 'error'))
 			)
 			// Where the day ends, unless a ride on the way there will not run or is not caught.
-			const end = pipe(
+			const destination = pipe(
 				Array.last(onwards),
 				Option.filter(last => last.id !== ride.id && !lost),
-				Option.map(last => `, then ${last.to.name}`),
-				Option.getOrElse(Function.constant(''))
+				Option.map(last => last.to.name),
+				Option.getOrElse(() => ride.to.name)
 			)
-			// The time beside the time left is the one it counts to.
-			const way = ride.aboard
-				? `to ${ride.to.name}, ${ride.to.time}`
-				: `from ${Array.join([ride.from.name, ...Option.toArray(ride.date), ride.from.time], ', ')}, to ${ride.to.name}`
-			return [
-				AnswerLead(h, {
-					note: {text: `${ride.number} ${way}${end}`, tone: Option.none()},
-					value: {text: found.left.spoken, tone: found.left.tone}
-				}),
+			const detail = Array.join(
+				[
+					ride.number,
+					ride.aboard ? `arrives ${ride.to.time}` : ride.from.time,
+					...Option.toArray(Option.map(Array.head(ride.stand), Struct.get('text'))),
+					`to ${destination}`
+				],
+				' · '
+			)
+			return AnswerCard(h, {
 				// Its number and times, then where to stand and sit, and at the end that it will not run or the time there is to change.
-				AnswerRows(
+				body: AnswerRows(
 					h,
 					Array.map(found.rides, each => {
 						const said = pipe(
@@ -225,8 +243,12 @@ export function tripAnswer(h: WebHost, next: ReturnType<typeof nextRides>) {
 							title: each.number
 						}
 					})
-				)
-			]
+				),
+				detail,
+				headline: found.left.spoken,
+				marks: [Mark(h, appIcon('trips'))],
+				tone: tripTone(found)
+			})
 		}
 	})
 }

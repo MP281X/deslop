@@ -1,12 +1,11 @@
 import type {DateTime} from 'effect'
-import {Array, Option, String, pipe} from 'effect'
+import {Array, Option, String, Struct, pipe} from 'effect'
 
-import {STATUS, ageOf, noneFor, noneYetOf} from '@deslop/components/format'
-import {STATE_SYMBOLS} from '@deslop/components/sections'
-import {AnswerRows} from '@deslop/components/web/answer'
-import {Empty} from '@deslop/components/web/feedback'
+import {STATUS, ageOf, countOf, noneFor, noneYetOf} from '@deslop/components/format'
+import {AnswerCard, AnswerRows} from '@deslop/components/web/answer'
 import type {WebHost} from '@deslop/components/web/page'
 import {Mark, Picture} from '@deslop/components/web/status'
+import {appIcon} from '@deslop/components/web/wall'
 
 import type {NoteItem} from './contract.ts'
 import {openTarget} from './shared.ts'
@@ -32,19 +31,19 @@ function lineOf(note: NoteItem, site: string) {
 	)
 }
 
-// The notes search_notes found, each its picture, title, where it is from or why it failed, and when it was saved. The view loads nothing itself, so each picture arrives inside it; a note without one leads with its kind's symbol.
+// The notes search_notes found as one grey line (naming any failed notes in colour, or the count and top save beside any thumbnails); a tap opens the list.
 export function notesAnswer(
 	h: WebHost,
 	notes: readonly {readonly note: NoteItem; readonly picture: Option.Option<string>}[],
-	options: {readonly now: DateTime.Utc; readonly query: Option.Option<string>}
+	options: {readonly now: DateTime.Utc; readonly query: Option.Option<string>; readonly total?: number | undefined}
 ) {
-	if (Array.isReadonlyArrayEmpty(notes)) {
-		return Option.match(options.query, {
-			onNone: () => Empty(h, {symbol: STATE_SYMBOLS.missing, title: noneYetOf('notes')}),
-			onSome: text => Empty(h, {symbol: STATE_SYMBOLS.search, title: noneFor('notes', text)})
+	if (!Array.isReadonlyArrayNonEmpty(notes)) {
+		return AnswerCard(h, {
+			headline: Option.match(options.query, {onNone: () => noneYetOf('notes'), onSome: text => noneFor('notes', text)}),
+			marks: [Mark(h, appIcon('stash'))]
 		})
 	}
-	return AnswerRows(
+	const body = AnswerRows(
 		h,
 		Array.map(notes, found => {
 			const failedTone = Option.isSome(found.note.retryAt) ? 'warning' : 'error'
@@ -62,4 +61,54 @@ export function notesAnswer(
 			}
 		})
 	)
+	const marks = [
+		Mark(h, appIcon('stash')),
+		...pipe(
+			notes,
+			Array.map(Struct.get('picture')),
+			Array.getSomes,
+			Array.take(3),
+			Array.map(picture => Mark(h, {picture}))
+		)
+	]
+	const total = options.total ?? notes.length
+	const failed = Array.filter(notes, found => found.note.status === 'failed')
+	if (Array.isReadonlyArrayNonEmpty(failed)) {
+		const tone = Array.some(failed, found => Option.isNone(found.note.retryAt)) ? 'error' : 'warning'
+		if (notes.length === 1) {
+			return AnswerCard(h, {
+				body,
+				detail: Option.getOrUndefined(reasonOf(failed[0].note)),
+				headline: `${titleOf(failed[0].note)} failed`,
+				marks,
+				tone
+			})
+		}
+		return AnswerCard(h, {
+			body,
+			detail: countOf(total, 'note', 'notes'),
+			headline: `${failed.length} failed`,
+			marks,
+			tone
+		})
+	}
+	if (notes.length === 1) {
+		const only = notes[0]
+		const mark = sourceMark(openTarget(only.note), {photo: Option.isSome(only.note.file)})
+		return AnswerCard(h, {
+			body,
+			detail: `${mark.label} · ${ageOf(only.note.createdAt, options.now)}`,
+			headline: titleOf(only.note),
+			marks
+		})
+	}
+	return AnswerCard(h, {
+		body,
+		detail: Option.match(options.query, {
+			onNone: () => titleOf(notes[0].note),
+			onSome: text => `for “${String.trim(text)}”`
+		}),
+		headline: countOf(total, 'note', 'notes'),
+		marks
+	})
 }
