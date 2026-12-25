@@ -9,7 +9,7 @@ export const notesPage = Layer.effectDiscard(McpServer.registerResource({content
 // file: apps/gateway/src/keys/mcp.ts
 import {renderMcp, viewPage, viewed} from '@deslop/runtime/server/mcp-app' // reported
 
-export const keysPage = Layer.effectDiscard(viewPage('list_ai_keys', 'AI keys', 'body{display:none}'))
+export const keysPage = Layer.effectDiscard(viewPage('list_ai_keys', 'AI keys'))
 // file: apps/gateway/src/server.ts
 import {McpServer} from 'effect/ai'
 

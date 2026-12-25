@@ -26,6 +26,7 @@
 		"./web": "./src/web/icon.ts",
 		"./web/answer": "./src/web/answer.ts",
 		"./web/article": "./src/web/article.ts",
+		"./web/card.css": "./src/web/card.css",
 		"./web/components": "./src/web/components.ts",
 		"./web/controls": "./src/web/controls.ts",
 		"./web/detail": "./src/web/detail.ts",
