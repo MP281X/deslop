@@ -13,6 +13,7 @@ import {
 	Function,
 	Latch,
 	Layer,
+	MutableHashMap,
 	MutableRef,
 	Option,
 	Queue,
@@ -32,7 +33,7 @@ import {blockingFailure, isDeniedCause, keepValueThroughOutages} from '#client/l
 import {WriteError} from '#client/protocol.ts'
 import {Shell, layerShell, observeRead} from '#client/shell.ts'
 import {outsideTailnet} from '#client/sign-out.ts'
-import type {SnapshotStorage} from '#client/snapshot.ts'
+import type {SnapshotEntry, SnapshotStorage} from '#client/snapshot.ts'
 import {AuthError, DEVELOPER} from '#shared/auth.ts'
 import {layerRpcStreamClient} from '#shared/rpc.ts'
 import {Account} from '#shared/schema.ts'
@@ -302,6 +303,7 @@ it.effect(
 		const outside = MutableRef.make(false)
 		const opened = MutableRef.make(0)
 		const drops = MutableRef.make(0)
+		const disk = MutableHashMap.empty<SnapshotEntry, string>()
 		const ended = yield* Deferred.make<never, AuthError>()
 		const services = yield* Layer.build(
 			testHost(
@@ -310,12 +312,16 @@ it.effect(
 						? Effect.fail(signInAsked)
 						: Effect.succeed(Account.make(Struct.assign(DEVELOPER, {signOut: false})))
 				),
-				{read: () => Effect.succeedSome('saved')}
+				{
+					read: entry => Effect.sync(() => MutableHashMap.get(disk, entry)),
+					write: (entry, text) => Effect.sync(() => MutableHashMap.set(disk, entry, text))
+				}
 			)
 		)
 		const shell = Context.get(services, Shell)
 		const registry = Context.get(services, AtomRegistry.AtomRegistry)
 		yield* AtomRegistry.getResult(registry, shell.account)
+		yield* shell.snapshot(Schema.String).save(0, 'answer')
 		const readAtom = shell.stream(
 			Answering,
 			call =>

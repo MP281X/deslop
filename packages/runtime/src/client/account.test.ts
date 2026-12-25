@@ -682,15 +682,21 @@ it.effect(
 )
 
 it.effect(
-	'a copy this version cannot read is nothing saved, so the iPhone is asked to sign in',
+	'what this version cannot show, or was too large to save, stays with its files for the person the tailnet let in',
 	Effect.fnUntraced(function* () {
-		const phone = yield* refusedLater(tailnet, {leavesForSignIn: false})
-		assert.deepStrictEqual(yield* phone.app.lifecycle.snapshot(Schema.Finite).load, Option.none())
-		yield* phone.answer(Effect.fail(signInAsked))
-		assert.deepStrictEqual(
-			AsyncResult.error(phone.app.registry.get(phone.app.lifecycle.account)),
-			Option.some(signInAsked)
-		)
+		for (const owner of [tailnet, github]) {
+			for (const unshown of ['of another version', 'too large'] as const) {
+				const phone = yield* refusedLater(owner, {leavesForSignIn: false})
+				yield* phone.app.lifecycle.snapshot(Schema.Finite).load
+				if (unshown === 'too large') {
+					yield* phone.answer(Effect.succeed(owner))
+					assert.isFalse(yield* phone.copy.save(0, String.repeat('flight', 300_000)))
+				}
+				yield* phone.answer(Effect.fail(signInAsked))
+				assert.strictEqual(phone.app.registry.get(phone.app.lifecycle.outside), !owner.signOut)
+				assert.strictEqual(MutableHashMap.has(phone.entries, 'epoch'), !owner.signOut)
+			}
+		}
 	})
 )
 
@@ -715,9 +721,10 @@ it.effect(
 	Effect.fnUntraced(function* () {
 		const bob = Account.make(Struct.assign(tailnet, {id: UserId.make('github:2')}))
 		for (const next of [tailnet, bob]) {
-			for (const start of ['locked', 'locked and refused', 'of another version'] as const) {
+			for (const start of ['locked', 'locked and refused', 'of another version', 'too large'] as const) {
 				const phone = yield* refusedLater(tailnet, {leavesForSignIn: false})
-				yield* Ref.set(phone.locked, start !== 'of another version')
+				if (start === 'too large') yield* phone.copy.save(0, String.repeat('flight', 300_000))
+				yield* Ref.set(phone.locked, start === 'locked' || start === 'locked and refused')
 				yield* phone.app.lifecycle.snapshot(Schema.Finite).load
 				if (start === 'locked and refused') yield* phone.answer(Effect.fail(signInAsked))
 				yield* Ref.set(phone.locked, false)
@@ -734,18 +741,35 @@ it.effect(
 )
 
 it.effect(
-	'someone let in while the iPhone is locked never writes over the copy of another',
+	'someone let in while the iPhone is locked is rid of the copy of another once it can be read, by a save or a refusal',
 	Effect.fnUntraced(function* () {
 		const bob = Account.make(Struct.assign(tailnet, {id: UserId.make('github:2')}))
+		for (const next of ['save', 'refusal'] as const) {
+			const phone = yield* refusedLater(tailnet, {leavesForSignIn: false})
+			const epoch = MutableHashMap.get(phone.entries, 'epoch')
+			yield* Ref.set(phone.locked, true)
+			yield* phone.copy.load
+			yield* phone.answer(Effect.succeed(bob))
+			yield* Ref.set(phone.locked, false)
+			if (next === 'save') {
+				assert.isTrue(yield* phone.copy.save(0, 'Their flight'))
+				assert.notDeepEqual(MutableHashMap.get(phone.entries, 'epoch'), epoch)
+			} else {
+				yield* phone.answer(Effect.fail(signInAsked))
+				assert.strictEqual(MutableHashMap.size(phone.entries), 0)
+			}
+		}
+	})
+)
+
+it.effect(
+	'files kept under nobody’s name are cleared before anyone is let in',
+	Effect.fnUntraced(function* () {
 		const phone = yield* refusedLater(tailnet, {leavesForSignIn: false})
-		yield* Ref.set(phone.locked, true)
+		MutableHashMap.remove(phone.entries, 'copy')
 		yield* phone.copy.load
-		yield* phone.answer(Effect.succeed(bob))
-		yield* Ref.set(phone.locked, false)
-		assert.isFalse(yield* phone.copy.save(0, 'Their flight'))
-		yield* phone.answer(Effect.succeed(bob))
+		yield* phone.answer(Effect.succeed(tailnet))
 		assert.strictEqual(MutableHashMap.size(phone.entries), 0)
-		assert.isTrue(yield* phone.copy.save(phone.app.registry.get(phone.app.lifecycle.credentials), 'Their flight'))
 	})
 )
 

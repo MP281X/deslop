@@ -83,17 +83,17 @@ export function accountLifecycle(host: AccountHost, registry: AtomRegistry.AtomR
 
 	const approve = Effect.fnUntraced(function* (answer: Account, kept: Option.Option<Account>, timing: FirstValue) {
 		const replaces = Option.exists(kept, old => old.id !== answer.id || old.signOut !== answer.signOut)
-		const owner = yield* Effect.option(state.copyOwner)
-		const differentCopy = Option.exists(Option.flatten(owner), id => id !== answer.id)
+		const others = yield* Effect.option(state.holdsOthers(answer.id))
+		const differentCopy = Option.contains(others, true)
 		const admitted = Option.exists(AsyncResult.error(registry.get(state.currentAtom)), isDenied)
 		if (replaces || admitted || differentCopy) state.verify()
 		const expected = registry.get(state.credentialsAtom)
-		if (replaces || differentCopy) yield* state.clearCopy
+		const left = yield* replaces || differentCopy ? state.clearCopy : Effect.succeedNone
 		if (!state.isCurrent(expected)) return
 		Atom.batch(() => {
 			MutableRef.set(state.confirmed, Option.some(answer))
-			// A copy that could not be read is asked for its owner again with the next answer.
-			if (Option.isSome(owner)) MutableRef.set(state.copiedFrom, Option.some(answer.id))
+			// A copy that could not be read or cleared is asked for its owner again.
+			if (Option.isSome(others) && Option.isNone(left)) MutableRef.set(state.copiedFrom, Option.some(answer.id))
 			registry.set(state.currentAtom, AsyncResult.success(answer))
 			registry.set(state.verifyingAtom, false)
 		})
