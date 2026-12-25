@@ -17,5 +17,10 @@ catalog:
 overrides:
   # Use Vite+'s core for plugins and peers as well as direct imports.
   vite: 'catalog:'
+  # Expo's and apple-targets' build tools ask for versions with known faults. apple-targets' Xcode reader never loads its uuid.
+  '@bacons/xcode>@expo/plist': ^0.10.3
+  '@bacons/xcode>uuid': '-'
+  glob: ^15.0.12
+  minimatch: ^11.0.23
 strictPeerDependencies: true
 minimumReleaseAge: 0
