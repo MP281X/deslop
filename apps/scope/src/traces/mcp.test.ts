@@ -5,6 +5,7 @@ import {Array, DateTime, Duration, Function, Number, Option, Order, String, Stru
 import {AppName} from '@deslop/runtime/shared/activity'
 
 import {verdictOf} from './mcp.ts'
+import {groupedSteps} from './shared.ts'
 
 import {ServiceName, SpanId, SpanLocator, TraceId, TraceSpan, TraceTree} from '#telemetry/contract.ts'
 import {spanFailureText} from '#telemetry/failure.ts'
@@ -44,6 +45,10 @@ function span(
 	})
 }
 
+function told(read: TraceTree) {
+	return verdictOf(read, groupedSteps(read))
+}
+
 const root = span(1, 0, 900, Option.none())
 const slow = span(2, 10, 600, Option.some(root))
 const broken = span(3, 20, 2, Option.some(slow), {error: Option.some('Could not verify the port\nat stack')})
@@ -56,7 +61,7 @@ const tree = TraceTree.make({
 })
 
 it('gives the model the failing span, its full error and the slow spans below the root, and counts the rest', () => {
-	const verdict = verdictOf(tree, [])
+	const verdict = told(tree)
 	const origin = Array.findFirst(verdict.timeline, row => row.spanId === broken.spanId)
 	assert.deepEqual(Option.flatMap(origin, Struct.get('error')), Option.some('Could not verify the port\nat stack'))
 	assert.strictEqual(verdict.spans, 4)
@@ -75,14 +80,13 @@ it('tells a short step by the long work it set off, and equal failures by the on
 	const earlier = span(24, 10, 300, Option.some(screen), {name: 'Item.read'})
 	const second = span(25, 250, 10, Option.some(later), {error: Option.some('Refused'), name: 'Http.get'})
 	const first = span(26, 50, 10, Option.some(earlier), {error: Option.some('Refused'), name: 'Http.get'})
-	const verdict = verdictOf(
+	const verdict = told(
 		TraceTree.make({
 			failure: Option.some(SpanLocator.of(first)),
 			id: screen.traceId,
 			spans: [screen, offer, fetch, later, second, earlier, first],
 			start: DateTime.makeUnsafe(0)
-		}),
-		[]
+		})
 	)
 	assert.isTrue(Array.some(verdict.timeline, row => row.spanId === fetch.spanId))
 	const failed = Array.findFirst(verdict.timeline, row => Option.isSome(row.error))
@@ -104,13 +108,14 @@ it('keeps multiple failures with HTTP formatting and timing offsets without mark
 		service: gateway
 	})
 	const catalogue = span(14, 1067, 131, Option.some(discover), {name: 'Catalogue', service: gateway})
-	const multiTree = TraceTree.make({
-		failure: Option.some(SpanLocator.of(firstFail)),
-		id: discover.traceId,
-		spans: [discover, firstFail, retry, secondFail, catalogue],
-		start: DateTime.makeUnsafe(0)
-	})
-	const verdict = verdictOf(multiTree, [])
+	const verdict = told(
+		TraceTree.make({
+			failure: Option.some(SpanLocator.of(firstFail)),
+			id: discover.traceId,
+			spans: [discover, firstFail, retry, secondFail, catalogue],
+			start: DateTime.makeUnsafe(0)
+		})
+	)
 	assert.deepEqual(verdict.app, Option.some(AppName.make('gateway')))
 	assert.deepEqual(verdict.route, Option.some('Gateway.discover'))
 	assert.deepEqual(verdict.omitted, Option.none())
@@ -155,14 +160,15 @@ it('bounds large timelines to twelve spans, retains failures and slowest work, a
 			service: '@deslop/gateway-server'
 		})
 	})
-	const largeTree = TraceTree.make({
-		failure: pipe(children, Array.get(3), Option.map(SpanLocator.of)),
-		id: rootSpan.traceId,
-		omitted: 200,
-		spans: [rootSpan, ...children],
-		start: DateTime.makeUnsafe(0)
-	})
-	const verdict = verdictOf(largeTree, [])
+	const verdict = told(
+		TraceTree.make({
+			failure: pipe(children, Array.get(3), Option.map(SpanLocator.of)),
+			id: rootSpan.traceId,
+			omitted: 200,
+			spans: [rootSpan, ...children],
+			start: DateTime.makeUnsafe(0)
+		})
+	)
 	assert.strictEqual(verdict.spans, 225)
 	assert.strictEqual(verdict.timeline.length, 12)
 	// 225 total minus 1 root in header minus 12 shown in timeline = 212 omitted.
@@ -204,22 +210,20 @@ it('keeps a single-span trace visible and handles a log-only trace with no spans
 		name: 'GET /health',
 		service: '@deslop/scope-server'
 	})
-	const soloVerdict = verdictOf(
+	const soloVerdict = told(
 		TraceTree.make({
 			failure: Option.some(SpanLocator.of(solo)),
 			id: solo.traceId,
 			spans: [solo],
 			start: DateTime.makeUnsafe(0)
-		}),
-		[]
+		})
 	)
 	assert.strictEqual(soloVerdict.timeline.length, 1)
 	assert.deepEqual(soloVerdict.timeline[0]?.error, Option.some('HTTP 404 · Not Found'))
 	assert.deepEqual(soloVerdict.omitted, Option.none())
 
-	const logOnly = verdictOf(
-		TraceTree.make({failure: Option.none(), id: solo.traceId, spans: [], start: DateTime.makeUnsafe(0)}),
-		[]
+	const logOnly = told(
+		TraceTree.make({failure: Option.none(), id: solo.traceId, spans: [], start: DateTime.makeUnsafe(0)})
 	)
 	assert.strictEqual(logOnly.timeline.length, 0)
 	assert.deepEqual(logOnly.omitted, Option.none())
@@ -249,14 +253,13 @@ it('tells seven downloads in turn inside three wrappers as one step, and equal c
 		span(40 + index, 22_000 + index * 10, 500, Option.some(run), {name: 'Files.write'})
 	)
 	const watch = span(50, 5, 900_000, Option.some(run), {name: 'Tags.watch', streamed: true})
-	const verdict = verdictOf(
+	const verdict = told(
 		TraceTree.make({
 			failure: Option.none(),
 			id: run.traceId,
 			spans: [run, ...downloads, ...writes, watch],
 			start: DateTime.makeUnsafe(0)
-		}),
-		[]
+		})
 	)
 	assert.strictEqual(Duration.toMillis(verdict.ms), 23_000)
 	assert.deepEqual(verdict.omitted, Option.none())
@@ -286,9 +289,8 @@ it('says when the run asked for started and how it ended by its own spans, not t
 	// A step of its own that outlasts its root.
 	const late = own(span(3, 540, 460, Option.some(run)))
 	function read(spans: readonly TraceSpan[], failure: Option.Option<TraceSpan>) {
-		const verdict = verdictOf(
-			TraceTree.make({failure: Option.map(failure, SpanLocator.of), id, spans, start: DateTime.makeUnsafe(0)}),
-			[]
+		const verdict = told(
+			TraceTree.make({failure: Option.map(failure, SpanLocator.of), id, spans, start: DateTime.makeUnsafe(0)})
 		)
 		return [DateTime.toEpochMillis(verdict.at), Duration.toMillis(verdict.ms), verdict.ended]
 	}
@@ -306,19 +308,18 @@ it('tells a refusal where it began with why, however short, and gives a run refu
 		status: 'denied'
 	})
 	const passed = span(4, 40, 50, Option.some(run), {name: 'Files.read'})
-	function told(spans: readonly TraceSpan[]) {
+	function rowsOf(spans: readonly TraceSpan[]) {
 		return Array.map(
-			verdictOf(TraceTree.make({failure: Option.none(), id: run.traceId, spans, start: DateTime.makeUnsafe(0)}), [])
-				.timeline,
+			told(TraceTree.make({failure: Option.none(), id: run.traceId, spans, start: DateTime.makeUnsafe(0)})).timeline,
 			step => [step.name, Option.isSome(step.denied), step.error, step.spanId]
 		)
 	}
-	assert.deepStrictEqual(told([run, wrapper, refused, passed]), [
+	assert.deepStrictEqual(rowsOf([run, wrapper, refused, passed]), [
 		['Identity.caller', false, Option.none(), wrapper.spanId],
 		['Sessions.find', true, Option.some('Sign in first'), refused.spanId],
 		['Files.read', false, Option.none(), passed.spanId]
 	])
-	assert.deepStrictEqual(told([run, passed]), [
+	assert.deepStrictEqual(rowsOf([run, passed]), [
 		['Span 1', true, Option.some('Failed'), run.spanId],
 		['Files.read', false, Option.none(), passed.spanId]
 	])
@@ -328,7 +329,7 @@ it('tells a refusal where it began with why, however short, and gives a run refu
 		status: 'denied',
 		traceId: '00000000000000000000000000000151'
 	})
-	assert.deepStrictEqual(told([run, started]), [
+	assert.deepStrictEqual(rowsOf([run, started]), [
 		['Span 1', true, Option.some('Failed'), run.spanId],
 		['Span 5', true, Option.some('Gateway is down'), started.spanId]
 	])
@@ -336,7 +337,7 @@ it('tells a refusal where it began with why, however short, and gives a run refu
 	const down = {error: Option.some('Gateway is down'), name: 'Identity.caller'}
 	const denied = span(6, 200, 50, Option.some(run), {...down, status: 'denied'})
 	const failed = span(7, 300, 50, Option.some(run), down)
-	assert.deepStrictEqual(told([run, denied, failed]), [
+	assert.deepStrictEqual(rowsOf([run, denied, failed]), [
 		['Identity.caller', true, down.error, denied.spanId],
 		['Identity.caller', false, down.error, failed.spanId]
 	])

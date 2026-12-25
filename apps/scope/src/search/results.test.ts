@@ -17,13 +17,15 @@ it('keeps safe span metadata without passing along HTTP credentials or query val
 				'http.request.header.x-real-ip': '192.0.2.1',
 				'http.request.header.x-user-name': 'alice',
 				'http.response.status_code': 404,
+				inputTokens: 12,
 				'url.full': url,
 				'url.query': 'token=secret',
 				'user-name': 'alice'
 			},
 			''
 		),
-		Option.some({'error.message': 'GET [URL]', 'http.response.status_code': 404})
+		// How many tokens a model used is a count, not a credential.
+		Option.some({'error.message': 'GET [URL]', 'http.response.status_code': 404, inputTokens: 12})
 	)
 	assert.strictEqual(diagnosticText(`GET ${url} failed with Bearer secret`), 'GET [URL] failed with [private]')
 	assert.strictEqual(
