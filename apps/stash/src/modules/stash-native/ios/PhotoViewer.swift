@@ -4,25 +4,190 @@ import ExpoUI
 import SwiftUI
 import UIKit
 
-// A save over everything: its pictures one at a time on black, a swipe turning to the next and a pinch or double tap zooming in, with
-// what it is beside or under them and every picture small, the shown one marked. At the foot stand its post, its delete and ✕, and,
-// while it is stuck, another try. ✕ or a swipe down closes it back into its tile.
+// The saves over everything, one to a page in the wall's order. A swipe past a save's last picture, or anywhere else on it, turns to the
+// next. At the foot stand the shown one's post, its delete and ✕, and, while it is stuck, another try. ✕ or a swipe down closes it back
+// into its tile.
+struct SavePager: View {
+  let shown: String
+  // Every save on the wall, and those about the one shown by their id.
+  let order: [String]
+  let saves: [String: OpenedSave]
+  let accent: Color
+  let zoom: Namespace.ID
+  let turn: (String) -> Void
+  let act: (String) -> Void
+  let close: () -> Void
+  @State private var zoomed = false
+  @State private var asking = false
+  @Environment(\.horizontalSizeClass) private var width
+
+  private var save: OpenedSave? { saves[shown] }
+  // One opened by an alert may stand on no wall.
+  private var pages: [String] { order.contains(shown) ? order : [shown] }
+
+  var body: some View {
+    GeometryReader { room in
+      let insets = room.safeAreaInsets
+      let crease = Crease.horizontal(in: room, open: width == .regular)
+      let screen = CGSize(width: room.size.width + insets.leading + insets.trailing, height: room.size.height + insets.top + insets.bottom)
+      Pages(ids: pages, shown: shown, size: screen, turn: show) { id in
+        if let save = saves[id] {
+          PhotoViewer(
+            save: save, accent: accent, crease: crease,
+            zoomed: Binding(get: { id == shown && zoomed }, set: { if id == shown { zoomed = $0 } })
+          )
+          .safeAreaPadding(insets)
+        }
+      }
+      .scrollDisabled(zoomed || asking)
+      .ignoresSafeArea()
+      .overlay(alignment: .bottom) { if crease != nil || !SaveStand.strips(insets) { SaveBar(buttons: buttons, again: again) } }
+      .overlay { if crease == nil, SaveStand.strips(insets) { SideStrip(insets: insets, buttons: buttons, again: again) } }
+    }
+    .background(Color.black.ignoresSafeArea())
+    .preferredColorScheme(.dark)
+    // Pinched in, a drag pans the picture; whole, it is the system's own way back.
+    .interactiveDismissDisabled(zoomed)
+    .navigationTransition(.zoom(sourceID: shown, in: zoom))
+    .accessibilityAction(.escape, close)
+    .accessibilityActions {
+      let at = pages.firstIndex(of: shown) ?? 0
+      if at > 0 { Button("Previous save") { show(pages[at - 1]) } }
+      if at + 1 < pages.count { Button("Next save") { show(pages[at + 1]) } }
+    }
+    .alert(save?.question ?? "", isPresented: $asking) {
+      Button("Cancel", role: .cancel) {}
+      Button("Delete", role: .destructive) { act("delete") }
+    }
+    // The question too stands on the dark page, where the page's own tint is unreadable by day.
+    .tint(accent)
+  }
+
+  private func show(_ id: String) {
+    zoomed = false
+    turn(id)
+    AccessibilityNotification.PageScrolled(saves[id]?.title ?? "").post()
+  }
+
+  private var buttons: some View {
+    Group {
+      if let link = save?.link.flatMap(URL.init(string:)) {
+        Link(destination: link) { Self.round("arrow.up.right") }.accessibilityLabel("Open post")
+      }
+      if let save, save.deletes {
+        Button { asking = true } label: { Self.round("trash").opacity(save.waits ? 0.35 : 1) }.disabled(save.waits).accessibilityLabel("Delete")
+      }
+      Button(action: close) { Self.round("xmark") }.accessibilityLabel("Close")
+    }
+    .buttonStyle(.glass)
+    .buttonBorderShape(.circle)
+    .foregroundStyle(.white)
+  }
+
+  @ViewBuilder
+  private var again: some View {
+    if let save, save.retries {
+      Button { act("retry") } label: { Self.round("arrow.clockwise").foregroundStyle(.black) }
+        .buttonStyle(.glassProminent).buttonBorderShape(.circle).disabled(save.waits).accessibilityLabel("Try again")
+    }
+  }
+
+  static func round(_ symbol: String) -> some View {
+    // Any larger and it leaves its circle.
+    Image(systemName: symbol).font(.body.weight(.semibold)).dynamicTypeSize(...DynamicTypeSize.xxxLarge).frame(width: 34, height: 34)
+  }
+}
+
+// Pages side by side, turned by a swipe that comes to rest. While the phone folds or turns, or pages come and go, it goes back to the one
+// shown.
+private struct Pages<Page: View>: View {
+  let ids: [String]
+  let shown: String
+  let size: CGSize
+  let turn: (String) -> Void
+  @ViewBuilder let page: (String) -> Page
+  @State private var place = ScrollPosition(idType: String.self)
+  // Whether the swipe under way may still turn the page: one the fold or a changed list cut short may not.
+  @State private var turning = false
+  // The page passing by: it, those beside it and the one shown are there, one further off lets go of what it holds.
+  @State private var passing: Int?
+
+  private var at: Int { ids.firstIndex(of: shown) ?? 0 }
+
+  var body: some View {
+    ScrollView(.horizontal) {
+      HStack(spacing: 0) {
+        ForEach(Array(ids.enumerated()), id: \.element) { index, id in
+          ZStack { if id == shown || abs(index - (passing ?? at)) < 2 { page(id) } }
+            .frame(width: size.width, height: size.height)
+            .accessibilityHidden(id != shown)
+        }
+      }
+      .scrollTargetLayout()
+    }
+    .scrollTargetBehavior(.paging)
+    .scrollPosition($place)
+    // It starts at the one shown, which stays in it as the page changes its size.
+    .defaultScrollAnchor(UnitPoint(x: CGFloat(at) / CGFloat(max(ids.count - 1, 1)), y: 0), for: .initialOffset)
+    .defaultScrollAnchor(UnitPoint(x: CGFloat(at) / CGFloat(max(ids.count - 1, 1)), y: 0), for: .sizeChanges)
+    .scrollIndicators(.hidden)
+    // One alone hands a swipe on.
+    .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
+    .onScrollPhaseChange { before, phase, context in
+      if before == .idle || phase == .interacting { turning = true }
+      guard phase == .idle else { return }
+      let landed = index(context.geometry)
+      guard turning, context.geometry.containerSize.width == size.width, let landed, ids.indices.contains(landed) else { return stay() }
+      turning = false
+      if ids[landed] != shown { turn(ids[landed]) }
+    }
+    .onScrollGeometryChange(for: Int?.self, of: index) { passing = $1 }
+    .onScrollGeometryChange(for: CGFloat.self) { $0.contentSize.width } action: { _, _ in stay() }
+    .onChange(of: ids, stay)
+    .onChange(of: shown, stay)
+    .onAppear(perform: stay)
+  }
+
+  private func index(_ scroll: ScrollGeometry) -> Int? {
+    let width = scroll.containerSize.width
+    return width > 0 ? Int((scroll.contentOffset.x / width).rounded()) : nil
+  }
+
+  private func stay() {
+    turning = false
+    place.scrollTo(id: shown)
+  }
+}
+
+// The buttons at the foot of the page.
+private struct SaveBar<Buttons: View, Again: View>: View {
+  let buttons: Buttons
+  let again: Again
+
+  var body: some View {
+    HStack(spacing: 12) {
+      again
+      buttons
+      // As much at its other end, so that another try moves none of the rest.
+      again.hidden()
+    }
+    .padding(.vertical, 8)
+  }
+}
+
+// One save: its pictures one at a time on black, a swipe turning to the next and a pinch or double tap zooming in, with what it is beside
+// or under them and every picture small, the shown one marked.
 struct PhotoViewer: View {
   let save: OpenedSave
   let accent: Color
-  let zoom: Namespace.ID
-  let act: (String) -> Void
-  let close: () -> Void
+  // Where the hinge divides the page, which one beside the screen could not tell.
+  let crease: Crease?
+  @Binding var zoomed: Bool
   // Width over height of the picture it opens on, which its place on the page keeps, so that no other picture moves the page.
   @State private var shape: CGFloat?
   // The key of the picture shown. Only a swipe that settles or a tap on a small one changes it; when the phone folds or turns, or
   // the save gains or loses another picture, the strip goes back to it.
   @State private var shown: String
-  @State private var place: ScrollPosition
-  // Whether the swipe under way may still turn the page: one the fold or a changed list cut short may not.
-  @State private var turning = false
-  @State private var zoomed = false
-  @State private var asking = false
   // How far the page is scrolled from the start of its facts, which a fold keeps; at its top, not at all.
   @State private var page = ScrollPosition(edge: .top)
   @State private var read = -CGFloat.infinity
@@ -33,16 +198,14 @@ struct PhotoViewer: View {
   @Environment(\.dynamicTypeSize) private var text
   @Environment(\.horizontalSizeClass) private var widthClass
 
-  init(save: OpenedSave, accent: Color, zoom: Namespace.ID, act: @escaping (String) -> Void, close: @escaping () -> Void) {
+  init(save: OpenedSave, accent: Color, crease: Crease?, zoomed: Binding<Bool>) {
     self.save = save
     self.accent = accent
-    self.zoom = zoom
-    self.act = act
-    self.close = close
+    self.crease = crease
+    _zoomed = zoomed
     let first = save.pictures.indices.contains(save.opens) ? save.pictures[save.opens] : ""
     _shape = State(initialValue: Self.shape(first))
     _shown = State(initialValue: first)
-    _place = State(initialValue: ScrollPosition(id: first))
   }
 
   // Its tile has drawn the picture already; one opened by an alert may come later, and takes the shape of most.
@@ -55,14 +218,11 @@ struct PhotoViewer: View {
   private var at: Int { pictures.firstIndex(of: shown) ?? 0 }
 
   var body: some View {
-    HingeStage {
+    HingeStage(at: crease) {
       GeometryReader { room in
         if pictures.isEmpty { Color.clear } else { strip(SaveStand(table: room.size, pictured: true), tabletop: true) }
       }
-      .onAppear {
-        zoomed = false
-        stay()
-      }
+      .onAppear { zoomed = false }
     } rest: {
       GeometryReader { room in
         ScrollView {
@@ -78,15 +238,11 @@ struct PhotoViewer: View {
         .scrollBounceBehavior(.basedOnSize)
         .onScrollPhaseChange { before, _, context in reads(before, context.geometry.contentOffset.y) }
         .onAppear { page.scrollTo(y: max(read, 0)) }
-        .safeAreaInset(edge: .bottom, spacing: 0) { bar }
+        .safeAreaInset(edge: .bottom, spacing: 0) { foot }
       }
     } regular: {
-      regularBody.onAppear {
-        zoomed = false
-        stay()
-      }
+      regularBody.onAppear { zoomed = false }
     }
-    .background(Color.black.ignoresSafeArea())
     .animation(Motion.swap, value: zoomed)
     // Read again while it is open, a save has its pictures under new keys: the one in the same place shows.
     .onChange(of: pictures) { before, now in
@@ -95,19 +251,7 @@ struct PhotoViewer: View {
         shown = now[min(before.firstIndex(of: shown) ?? save.opens, now.count - 1)]
         if before.isEmpty { shape = Self.shape(shown) }
       }
-      stay()
     }
-    .preferredColorScheme(.dark)
-    // Pinched in, a drag pans the picture; whole, it is the system's own way back.
-    .interactiveDismissDisabled(zoomed)
-    .navigationTransition(.zoom(sourceID: save.id, in: zoom))
-    .accessibilityAction(.escape, close)
-    .alert(save.question, isPresented: $asking) {
-      Button("Cancel", role: .cancel) {}
-      Button("Delete", role: .destructive) { act("delete") }
-    }
-    // The question too stands on the dark page, where the page's own tint is unreadable by day.
-    .tint(accent)
   }
 
   private var regularBody: some View {
@@ -138,9 +282,8 @@ struct PhotoViewer: View {
       }
       // The buttons float over a page that runs to the edge; the inset lets its last line scroll clear of them at every text size.
       .safeAreaInset(edge: .bottom, spacing: 0) {
-        if !stand.strip { bar }
+        if !stand.strip { foot }
       }
-      .overlay { if stand.strip { SideStrip(insets: room.safeAreaInsets, buttons: buttons, again: again) } }
     }
   }
 
@@ -150,53 +293,25 @@ struct PhotoViewer: View {
     read = y > 0 ? y - start : -.infinity
   }
 
-  private var bar: some View {
-    HStack(spacing: 12) {
-      again
-      buttons
-      // As much at its other end, so that another try moves none of the rest.
-      again.hidden()
-    }
-    .padding(.vertical, 8)
+  // As high as the buttons that stand there over every page.
+  private var foot: some View {
+    Button {} label: { SavePager.round("xmark") }.buttonStyle(.glass).buttonBorderShape(.circle).padding(.vertical, 8).hidden()
   }
 
   private func strip(_ stand: SaveStand, tabletop: Bool = false) -> some View {
-    ScrollView(.horizontal) {
-      LazyHStack(spacing: 0) {
-        ForEach(pictures, id: \.self) { picture in
-          ZoomablePicture(
-            picture: picture, name: save.title, near: abs((pictures.firstIndex(of: picture) ?? 0) - at) < 2,
-            tabletop: tabletop,
-            zoomed: Binding(get: { picture == shown && zoomed }, set: { if picture == shown { zoomed = $0 } })
-          )
-          .frame(width: stand.picture.width, height: stand.picture.height)
-          // Zoomed, a picture reaches over the whole page, where those beside it would show.
-          .opacity(zoomed && picture != shown ? 0 : 1)
-          .accessibilityHidden(picture != shown)
-        }
-      }
-      .scrollTargetLayout()
+    Pages(ids: pictures, shown: shown, size: stand.picture, turn: show) { picture in
+      ZoomablePicture(
+        picture: picture, name: save.title, tabletop: tabletop,
+        zoomed: Binding(get: { picture == shown && zoomed }, set: { if picture == shown { zoomed = $0 } })
+      )
+      // Zoomed, a picture reaches over the whole page, where those beside it would show.
+      .opacity(zoomed && picture != shown ? 0 : 1)
     }
-    .scrollTargetBehavior(.paging)
-    .scrollPosition($place)
-    // As the page changes its size, the picture shown stays in it.
-    .defaultScrollAnchor(UnitPoint(x: CGFloat(at) / CGFloat(max(pictures.count - 1, 1)), y: 0), for: .sizeChanges)
-    .scrollIndicators(.hidden)
     .scrollClipDisabled()
     // A zoomed picture pans under the finger; the strip waits until it is whole again.
     .scrollDisabled(zoomed)
-    .onScrollPhaseChange { before, phase, context in
-      if before == .idle || phase == .interacting { turning = true }
-      guard phase == .idle else { return }
-      let page = context.geometry.containerSize.width
-      let at = page > 0 ? Int((context.geometry.contentOffset.x / page).rounded()) : -1
-      guard turning, page == stand.picture.width, pictures.indices.contains(at) else { return stay() }
-      turning = false
-      show(pictures[at])
-    }
     // A page of another size fits its picture whole again.
     .onChange(of: stand.picture) { zoomed = false }
-    .onScrollGeometryChange(for: CGFloat.self) { $0.contentSize.width } action: { _, _ in stay() }
     .clipShape(PictureEdge(radius: stand.kind == .under ? 0 : 14, open: zoomed))
     // Beside facts longer than itself it stays in sight as they pass.
     .visualEffect { [slack = max((stand.kind == .across ? high.facts : high.page) - stand.picture.height, 0), kind = stand.kind] picture, here in
@@ -210,11 +325,6 @@ struct PhotoViewer: View {
     zoomed = false
     shown = key
     AccessibilityNotification.PageScrolled("Picture \(at + 1) of \(pictures.count)").post()
-  }
-
-  private func stay() {
-    turning = false
-    place.scrollTo(id: shown)
   }
 
   private func facts(_ stand: SaveStand) -> some View {
@@ -259,7 +369,6 @@ struct PhotoViewer: View {
       ForEach(pictures, id: \.self) { picture in
         Button {
           show(picture)
-          stay()
           // Beside the facts the large one is in sight already.
           guard stand.kind == .under else { return }
           read = -.infinity
@@ -282,7 +391,6 @@ struct PhotoViewer: View {
       let next = at + (way == .increment ? 1 : -1)
       guard pictures.indices.contains(next) else { return }
       show(pictures[next])
-      stay()
     }
   }
 
@@ -302,35 +410,6 @@ struct PhotoViewer: View {
     .fixedSize(horizontal: false, vertical: true)
     .frame(maxWidth: .infinity, alignment: .leading)
   }
-
-  @ViewBuilder
-  private var buttons: some View {
-    Group {
-      if let link = save.link.flatMap(URL.init(string:)) {
-        Link(destination: link) { round("arrow.up.right") }.accessibilityLabel("Open post")
-      }
-      if save.deletes {
-        Button { asking = true } label: { round("trash").opacity(save.waits ? 0.35 : 1) }.disabled(save.waits).accessibilityLabel("Delete")
-      }
-      Button(action: close) { round("xmark") }.accessibilityLabel("Close")
-    }
-    .buttonStyle(.glass)
-    .buttonBorderShape(.circle)
-    .foregroundStyle(.white)
-  }
-
-  @ViewBuilder
-  private var again: some View {
-    if save.retries {
-      Button { act("retry") } label: { round("arrow.clockwise").foregroundStyle(.black) }
-        .buttonStyle(.glassProminent).buttonBorderShape(.circle).disabled(save.waits).accessibilityLabel("Try again")
-    }
-  }
-
-  private func round(_ symbol: String) -> some View {
-    // Any larger and it leaves its circle.
-    Image(systemName: symbol).font(.body.weight(.semibold)).dynamicTypeSize(...DynamicTypeSize.xxxLarge).frame(width: 34, height: 34)
-  }
 }
 
 // How a save lies on the page it has: its facts under the picture on a narrow page or under a wide picture, else beside it, with its
@@ -349,8 +428,10 @@ private struct SaveStand: Equatable {
   // How wide the facts are.
   let column: CGFloat
 
+  static func strips(_ insets: EdgeInsets) -> Bool { max(insets.leading, insets.trailing) >= 40 }
+
   init(_ page: GeometryProxy, shape: CGFloat?, large: Bool) {
-    strip = max(page.safeAreaInsets.leading, page.safeAreaInsets.trailing) >= 40
+    strip = Self.strips(page.safeAreaInsets)
     let room = CGSize(width: page.size.width, height: page.size.height - (strip ? 0 : Self.foot))
     let inner = room.width - 2 * Self.margin
     guard let shape else {
@@ -497,16 +578,12 @@ private struct SmallPicture<Rest: View>: View {
 private struct ZoomablePicture: View {
   let picture: String
   let name: String
-  // The page shown and those beside it hold their pictures; one further off lets go of its own.
-  let near: Bool
   let tabletop: Bool
   @Binding var zoomed: Bool
   @State private var missing = false
 
   var body: some View {
-    ZoomScroll(picture: picture, name: name, near: near, tabletop: tabletop, zoomed: $zoomed, missing: $missing)
-      // Come back to, it is asked for afresh.
-      .onChange(of: near) { missing = false }
+    ZoomScroll(picture: picture, name: name, tabletop: tabletop, zoomed: $zoomed, missing: $missing)
       .overlay {
         if missing { Text("Picture unavailable").foregroundStyle(.white.opacity(0.7)).accessibilityHidden(true) }
       }
@@ -516,7 +593,6 @@ private struct ZoomablePicture: View {
 private struct ZoomScroll: UIViewRepresentable {
   let picture: String
   let name: String
-  let near: Bool
   let tabletop: Bool
   @Binding var zoomed: Bool
   @Binding var missing: Bool
@@ -558,7 +634,7 @@ private struct ZoomScroll: UIViewRepresentable {
     coordinator.missing = $missing
     coordinator.tabletop = tabletop
     coordinator.image?.accessibilityLabel = missing ? "\(name), picture unavailable" : name
-    coordinator.show(near ? picture : nil, in: scroll)
+    coordinator.show(picture, in: scroll)
     // A page turned away from is shown whole again.
     if !zoomed, !scroll.isZooming {
       if scroll.zoomScale > 1 { scroll.setZoomScale(1, animated: false) }
@@ -582,13 +658,12 @@ private struct ZoomScroll: UIViewRepresentable {
 
     deinit { task?.cancel() }
 
-    func show(_ picture: String?, in scroll: UIScrollView) {
+    func show(_ picture: String, in scroll: UIScrollView) {
       layout(scroll)
       guard picture != self.picture else { return }
       self.picture = picture
       task?.cancel()
-      image?.image = picture.flatMap(Thumbnails.kept)
-      guard let picture else { return }
+      image?.image = Thumbnails.kept(picture)
       task = Task { @MainActor [weak self, weak scroll] in
         for tries in 0... {
           // One missing is asked for again for as long as it is on screen.

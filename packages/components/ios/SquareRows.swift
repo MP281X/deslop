@@ -15,17 +15,17 @@ struct SquareRows: View {
       let hours = 24 * max(1, min(7, Int(width / 280)))
       // The largest text may need more than the screen.
       ViewThatFits(in: .vertical) {
-        rows(hours: hours)
-        ScrollView { rows(hours: hours) }.scrollIndicators(.hidden)
+        rows(hours: hours, width: width)
+        ScrollView { rows(hours: hours, width: width) }.scrollIndicators(.hidden)
       }
       .frame(width: room.size.width, height: room.size.height)
     }
   }
 
-  private func rows(hours: Int) -> some View {
+  private func rows(hours: Int, width: CGFloat) -> some View {
     VStack(spacing: 0) {
       ForEach(tiles) { tile in
-        Button { choose(tile.id) } label: { row(tile, hours: hours) }
+        Button { choose(tile.id) } label: { row(tile, hours: hours, width: width) }
           .buttonStyle(TilePress())
           .disabled(tile.dimmed)
           .accessibilityLabel(tile.spoken)
@@ -35,7 +35,7 @@ struct SquareRows: View {
     .padding(.vertical, 8)
   }
 
-  private func row(_ tile: WallTile, hours: Int) -> some View {
+  private func row(_ tile: WallTile, hours: Int, width: CGFloat) -> some View {
     HStack(spacing: gap) {
       if let mark = tile.mark.flatMap(InlinePictures.picture) {
         Image(uiImage: mark).resizable().interpolation(.none).scaledToFit()
@@ -46,8 +46,19 @@ struct SquareRows: View {
           Text("\(tile.figure) \(tile.words)").font(.headline).foregroundStyle(tile.tone).lineLimit(1).minimumScaleFactor(0.7)
         }
         // As large in every row: one with words takes its height from the others.
-        Squares(cells: tile.cells ?? "", hours: hours, color: tile.color.flatMap(Color.init(token:)) ?? .primary, failing: tile.health == .broken)
-          .fixedSize(horizontal: false, vertical: true)
+        Color.clear.frame(height: Squares.height(width, hours: hours))
+          // More hours or fewer fade in over the others, each at its own size, in rows that stand already.
+          .overlay(alignment: .topLeading) {
+            ZStack(alignment: .topLeading) {
+              Squares(cells: tile.cells ?? "", hours: hours, color: tile.color.flatMap(Color.init(token:)) ?? .primary, failing: tile.health == .broken)
+                .frame(width: width)
+                .id(hours)
+                .transition(.opacity)
+            }
+            .fixedSize()
+            .geometryGroup()
+            .animation(Motion.swap, value: opened)
+          }
       }
     }
     .padding(.horizontal, edge)
@@ -75,6 +86,8 @@ struct Squares: View {
   let failing: Bool
   @Environment(\.colorScheme) private var scheme
   @Environment(\.pagePose) private var pose
+
+  static func height(_ width: CGFloat, hours: Int) -> CGFloat { width * 3.88 / (CGFloat(hours) - 0.12) }
 
   var body: some View {
     let drawn = Array(cells.utf8).dropFirst((168 - hours) * 4)

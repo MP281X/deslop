@@ -274,6 +274,8 @@ struct WallView: ExpoSwiftUI.View {
         .padding(12)
         .transition(.opacity)
         .hingeSlide(active: wide)
+        // Over the hours that leave.
+        .zIndex(1)
       }
     }
   }

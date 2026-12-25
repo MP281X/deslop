@@ -38,9 +38,12 @@ public struct HingeStage<Stage: View, Rest: View, Regular: View>: View {
   @ViewBuilder let stage: () -> Stage
   @ViewBuilder let rest: () -> Rest
   @ViewBuilder let regular: () -> Regular
+  // Where a page that may stand beside the screen is divided, as it could not tell itself.
+  private let given: Crease??
   @Environment(\.horizontalSizeClass) private var width
 
   public init(
+    at crease: Crease?? = nil,
     @ViewBuilder stage: @escaping () -> Stage,
     @ViewBuilder rest: @escaping () -> Rest,
     @ViewBuilder regular: @escaping () -> Regular
@@ -48,11 +51,12 @@ public struct HingeStage<Stage: View, Rest: View, Regular: View>: View {
     self.stage = stage
     self.rest = rest
     self.regular = regular
+    given = crease
   }
 
   public var body: some View {
     GeometryReader { room in
-      if let crease = Crease.horizontal(in: room, open: width == .regular) {
+      if let crease = given ?? Crease.horizontal(in: room, open: width == .regular) {
         VStack(spacing: 0) {
           stage()
             .frame(width: room.size.width, height: crease.top)

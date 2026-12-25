@@ -143,6 +143,7 @@ struct TileListView: ExpoSwiftUI.View {
   @State private var base: CGFloat = 0
   @Environment(\.pagePose) private var pose
   @Environment(\.pageReturns) private var returns
+  @Environment(\.tileShown) private var shown
   @Environment(\.colorScheme) private var scheme
 
   init(props: TileListProps) {
@@ -320,6 +321,14 @@ struct TileListView: ExpoSwiftUI.View {
       hold()
       if reading.late { take() }
     }
+    .onChange(of: shown) {
+      guard let grid, let at = listed(tiles).firstIndex(where: { $0.id == shown }), at < grid.frames.count else { return }
+      let tile = grid.frames[at]
+      let screen = pose?.height ?? 0
+      guard tile.maxY < reading.stand.y || tile.minY > reading.stand.y + screen / (tabletop ? 2 : 1) else { return }
+      reading.place = grid.place(max(tile.minY - 20, 0), in: listed(tiles))
+      hold()
+    }
     .onChange(of: returns) {
       reading.place = nil
       // From far down it glides over the first lines alone, or it would rush past tiles whose pictures are not there yet.
@@ -385,6 +394,8 @@ private struct ActButtons: View {
 extension EnvironmentValues {
   // Where the page around a list opens an item out of its tile, by the item's id.
   @Entry public var tileZoom: Namespace.ID? = nil
+  // The item it shows, whose tile the list keeps in sight for the way back.
+  @Entry public var tileShown = ""
 }
 
 private struct TileView: View, Equatable {

@@ -21,7 +21,13 @@ import {Action} from '#reads.ts'
 import {Asked, SAVES, wallPicture} from './screen.ts'
 import type {Save} from './screen.ts'
 
-type SavesEncoded = {readonly accent: string; readonly failure: string; readonly opened: string}
+type SavesEncoded = {
+	readonly accent: string
+	readonly failure: string
+	readonly near: string
+	readonly opened: string
+	readonly order: string
+}
 
 const savesView = packageView<SavesEncoded>('SavesView', ['act', 'choose', 'dismiss'], 'StashNative')
 
@@ -91,6 +97,19 @@ export function StashPhone(h: PhoneHost, screen: StashScreen) {
 	// An alert of the page would stand under the save open over it, so its own viewer says why a write failed.
 	const isOver = Option.isSome(screen.opened)
 	const failure = isOver ? Option.getOrElse(screen.problemText, Function.constant('')) : ''
+	// As its Swift viewer reads them.
+	const near = Array.map(screen.near, save => ({
+		...Struct.pick(save, ['id', 'lessons', 'opens', 'origin', 'pictures', 'site', 'summary', 'tags', 'title']),
+		deletes: Option.isSome(save.deletes),
+		icon: Option.getOrUndefined(save.icon),
+		link: Option.getOrUndefined(save.link),
+		question: deleteTitle(save.title),
+		reason: Option.getOrUndefined(save.reason),
+		retries: Option.isSome(save.retries),
+		symbol: save.mark.symbol,
+		waits: waitsFor(screen, save)
+	}))
+	const opened = Array.findFirst(near, save => Option.exists(screen.opened, shown => shown.id === save.id))
 	return NativeTheme(h, theme =>
 		Option.getOrElse(shellProblem(h, nativeComponents(theme.scheme), screen), () =>
 			h.view.style(frame(theme)).children(
@@ -106,35 +125,9 @@ export function StashPhone(h: PhoneHost, screen: StashScreen) {
 									// The viewer is dark in both schemes.
 									.prop('accent', APP_TINTS.stash.dark)
 									.prop('failure', failure)
-									.prop(
-										'opened',
-										Option.match(screen.opened, {
-											onNone: Function.constant(''),
-											// As its Swift viewer reads it.
-											onSome: save =>
-												encodeJson({
-													...Struct.pick(save, [
-														'id',
-														'lessons',
-														'opens',
-														'origin',
-														'pictures',
-														'site',
-														'summary',
-														'tags',
-														'title'
-													]),
-													deletes: Option.isSome(save.deletes),
-													icon: Option.getOrUndefined(save.icon),
-													link: Option.getOrUndefined(save.link),
-													question: deleteTitle(save.title),
-													reason: Option.getOrUndefined(save.reason),
-													retries: Option.isSome(save.retries),
-													symbol: save.mark.symbol,
-													waits: waitsFor(screen, save)
-												})
-										})
-									)
+									.prop('near', encodeJson(near))
+									.prop('order', isOver ? encodeJson(Array.map(screen.saves, Struct.get('id'))) : '')
+									.prop('opened', Option.match(opened, {onNone: Function.constant(''), onSome: encodeJson}))
 									.children(
 										partView(system, {
 											content: () => wall(screen, theme),
