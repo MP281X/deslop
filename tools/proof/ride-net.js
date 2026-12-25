@@ -921,6 +921,7 @@ const CHECKS = {
 		const colours = new Set()
 		const flown = new Set()
 		const gaps = []
+		const isLast = n => phones[0].room.world.land.nth(n) % 4 === 3
 		const look = () => {
 			const lists = phones.map(({room}) => room.world.won)
 			const newest = Math.min(...lists.map(won => won.at(-1).giant))
@@ -932,18 +933,18 @@ const CHECKS = {
 					.map(one => `${one.giant} ${one.place}`)
 			)
 			wrong.push(!isSame(known))
-			const {giants, land, time} = phones[0].room.world
+			const {land, time} = phones[0].room.world
 			// Hand in hand, each phone's own rider where that phone has it.
-			const last = lists[0].findLast(({giant}) => giants.get(giant).isTall)
+			const last = lists[0].findLast(({giant}) => isLast(giant))
 			if (!(time - last?.at > 2 && time - last?.at < 3)) return
 			for (const {rider} of phones) if (rider.y > land.base(rider.s) + 20) flown.add(rider)
 			gaps.push(spread(phones.map(({rider}) => rider.s)))
 		}
 		game.ride(60, look)
-		// These thumbs seldom break one that is too tall: the first at the next one just does.
+		// These thumbs may miss the last one of a land: the first at the next one just breaks it.
 		const {world} = phones[0].room
 		const next = () => world.giants.next(phones[0].rider.s)
-		while (!next().isTall || next().s - phones[0].rider.s > 30) game.ride(0.1, look)
+		while (!isLast(next().n) || next().s - phones[0].rider.s > 30) game.ride(0.1, look)
 		world.shatter({at: world.time, giant: next(), part: 0}, world.mine)
 		game.ride(5, look)
 		return [
@@ -1117,7 +1118,7 @@ const CHECKS = {
 		const [carrier, friend] = phones
 		give(game, phone => (phone === carrier ? 'hit' : 'none'))
 		// Gifts leave a new rider alone.
-		for (const phone of phones) phone.room.world.mine.rode = 60
+		for (const phone of phones) phone.room.world.rides = 60
 		for (const phone of phones) phone.rest()
 		const {giants, land} = carrier.room.world
 		// Side by side where a valley begins to rise, still in the meadow and so far ahead that they are drawn there at once: again if coming down there threw one of them.

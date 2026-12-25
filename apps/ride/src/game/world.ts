@@ -46,7 +46,7 @@ export class World extends Game {
 	stop = 0
 	// The heart you are about to miss, or did, and since when.
 	missed: Missed = {at: [0, 0, 0], n: -1, since: 9}
-	// Nobody touches the screen: the computer shows how it goes.
+	// Nobody touches the screen: the computer staged how it goes.
 	isDemo = true
 
 	// While nobody plays it swings so many metres to a side, to show that one can. And for how many seconds it has shown.
@@ -55,7 +55,7 @@ export class World extends Game {
 	// Until the thumb comes down here for the first time.
 	private isNew = true
 	// What the computer broke here until then, to show how it goes. Nobody else hears of it.
-	private shows: readonly number[] = []
+	private staged: readonly number[] = []
 	// Seconds somebody rode here, however often they put the phone down.
 	private rides = 0
 
@@ -104,7 +104,7 @@ export class World extends Game {
 				const burst = this.giants.read(broke.giant)
 				if (burst.part === 0) this.win(Won.make({at: broke.at, giant: burst.giant.n, place: broke.place}))
 				this.shatter({...burst, at: broke.at}, this.figure(broke.place))
-				this.shows = Array.filter(this.shows, broken => broken !== broke.giant)
+				this.staged = Array.filter(this.staged, broken => broken !== broke.giant)
 			},
 			Changed: change => {
 				this.coming = [...this.coming, change]
@@ -127,7 +127,7 @@ export class World extends Game {
 		const before = this.time
 		const seat = this.figure(welcome.place)
 		this.load(welcome.ride)
-		this.shows = []
+		this.staged = []
 		// The game's clock may be another one: what was meant for a moment from now still is.
 		for (const figure of this.figures) figure.retime(this.time - before)
 		for (const giant of this.sight) giant.retime(this.time - before)
@@ -218,9 +218,9 @@ export class World extends Game {
 	// Everybody's first seconds are the same: out of the sky, with room to try the thumb before a giant that is whole. Alone that is the very first one, with friends one ahead of them all.
 	private debut() {
 		this.isNew = false
-		this.giants.mend(this.shows)
+		this.giants.mend(this.staged)
 		this.won = this.told()
-		this.shows = []
+		this.staged = []
 		const friends = Array.filter(this.others(this.mine), friend => this.isPerson(friend.place) && !friend.isLost())
 		const isAlone = Array.isReadonlyArrayEmpty(friends)
 		const start = this.sections[0].from > 0 ? this.mine.rider.s : START
@@ -233,14 +233,14 @@ export class World extends Game {
 
 	// The hearts everybody knows of.
 	private told() {
-		return Array.filter(this.won, won => !Array.contains(this.shows, won.giant * PARTS))
+		return Array.filter(this.won, won => !Array.contains(this.staged, won.giant * PARTS))
 	}
 
 	override save() {
 		const ride = super.save()
 		return GameState.make(
 			Struct.assign(ride, {
-				broke: Array.filter(ride.broke, broken => !Array.contains(this.shows, broken)),
+				broke: Array.filter(ride.broke, broken => !Array.contains(this.staged, broken)),
 				won: this.told()
 			})
 		)
@@ -314,14 +314,15 @@ export class World extends Game {
 		)
 	}
 
+	private report(broken: number) {
+		if (this.isNew) this.staged = Array.append(this.staged, broken)
+		else this.outbox(Deed.cases.Broke.make({giant: broken}))
+	}
+
 	protected override shatter(burst: Burst, by: Figure) {
 		if (!this.giants.isBroken(burst.giant, burst.part)) this.scatter(burst, by)
 		if (!super.shatter(burst, by)) return false
-		if (by === this.mine) {
-			const broken = burst.giant.n * PARTS + burst.part
-			if (this.isNew) this.shows = Array.append(this.shows, broken)
-			else this.outbox(Deed.cases.Broke.make({giant: broken}))
-		}
+		if (by === this.mine) this.report(burst.giant.n * PARTS + burst.part)
 		if (Math.abs(this.mine.rider.s - burst.giant.s) >= 260) return true
 		if (burst.part > 0) {
 			this.crack(burst.giant, by)
@@ -368,26 +369,34 @@ export class World extends Game {
 		const giant = this.giants.next(rider.s + 6)
 		const home = giant.x + this.mine.home
 		if (!this.giants.isBroken(giant)) this.warn(giant)
-		if (!this.isDemo) this.mine.idle = this.isDown ? 0 : this.mine.idle + dt
-		if (!this.isDemo) this.rides += dt
-		this.mine.rode = this.isDemo ? 0 : this.rides
 		if (this.isDemo) {
-			const line = this.land.line(rider.x, rider.s)
-			// The first thing it shows, and then wherever nothing is to be met.
-			const isOpen = this.mine.drive.isFree && Option.isNone(line) && (this.shown < 0.6 || giant.s - rider.s > 170)
-			this.swing += ((isOpen ? Math.sin(this.shown * 1.6) * 11 : 0) - this.swing) * clamp(dt * 6, 0, 1)
-			this.shown += dt
-			const aim = Option.match(line, {
-				onNone: () => (giant.target(rider, home) - rider.x + this.swing) / 9,
-				onSome: x => (x - rider.x) / 6
-			})
-			this.mine.drive.steer({aim: clamp(aim, -1, 1), hold: this.holds(this.mine)})
-		} else if (!this.isDown) {
+			this.mine.rode = 0
+			this.demo(giant, home, dt)
+			return
+		}
+		this.mine.idle = this.isDown ? 0 : this.mine.idle + dt
+		this.rides += dt
+		this.mine.rode = this.rides
+		if (!this.isDown) {
 			this.mine.drive.rest(this.land.homes(rider.s) ? giant.drift(rider, home) - rider.x : 0)
 			this.isDemo = this.mine.idle > 14
 		} else if (!Option.contains(this.held, this.mine.drive)) {
 			this.grab()
 		}
+	}
+
+	private demo(giant: Giant, home: number, dt: number) {
+		const rider = this.mine.rider
+		const line = this.land.line(rider.x, rider.s)
+		// The first thing it shows, and then wherever nothing is to be met.
+		const isOpen = this.mine.drive.isFree && Option.isNone(line) && (this.shown < 0.6 || giant.s - rider.s > 170)
+		this.swing += ((isOpen ? Math.sin(this.shown * 1.6) * 11 : 0) - this.swing) * clamp(dt * 6, 0, 1)
+		this.shown += dt
+		const aim = Option.match(line, {
+			onNone: () => (giant.target(rider, home) - rider.x + this.swing) / 9,
+			onSome: x => (x - rider.x) / 6
+		})
+		this.mine.drive.steer({aim: clamp(aim, -1, 1), hold: this.holds(this.mine)})
 	}
 
 	// Nobody is left behind: the wind takes you along to the others, but not to somebody who just came down ahead of everybody.
