@@ -14,7 +14,7 @@ const SERVICE = ServiceName.make('stash-server')
 const OPEN_SPAN = Schema.encodeSync(Span)(
 	Span.make({
 		attributes: {},
-		duration: Option.none(),
+		duration: Duration.zero,
 		error: Option.none(),
 		exception: Option.none(),
 		name: '',
@@ -31,6 +31,7 @@ const OPEN_SPAN = Schema.encodeSync(Span)(
 function spanOf(fields: Partial<typeof Span.Encoded>) {
 	return Struct.assign(Schema.decodeSync(SpanMetadata)({...OPEN_SPAN, ...fields}), {
 		failedChildOmitted: false,
+		isRoot: false,
 		stream: false,
 		visible: true
 	})
@@ -111,19 +112,12 @@ it('does not blame a failed parent when a gap separates it from the cause', () =
 })
 
 it('names, times and blames a trace by its own spans before those of a trace joined to it', () => {
-	const other = spanOf({name: 'other', status: 'failed', traceId: B})
-	// Its parent never came, so the span sent without one names the trace though it started later.
-	const orphan = spanOf({name: 'orphan', parentSpanId: '0000000000000009', spanId: '0000000000000005', start: 1})
-	const root = spanOf({name: 'root', spanId: '0000000000000004', start: 5, status: 'failed'})
-	const tree = traceTree(TraceId.make(A), [other, orphan, root], DateTime.makeUnsafe(0), [])
+	const other = {...spanOf({name: 'other', status: 'failed', traceId: B}), isRoot: true}
+	const root = {...spanOf({name: 'root', spanId: '0000000000000004', start: 5, status: 'failed'}), isRoot: true}
+	const tree = traceTree(TraceId.make(A), [other, root], DateTime.makeUnsafe(0), [])
 	assert.deepStrictEqual(
 		[tree.failure, tree.root],
 		[Option.some(SpanLocator.of(root)), Option.some(SpanLocator.of(root))]
-	)
-	const calm = traceTree(TraceId.make(A), [other, orphan], DateTime.makeUnsafe(0), [])
-	assert.deepStrictEqual(
-		[calm.failure, calm.root],
-		[Option.some(SpanLocator.of(other)), Option.some(SpanLocator.of(orphan))]
 	)
 })
 

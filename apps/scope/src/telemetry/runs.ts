@@ -1,10 +1,10 @@
-import {Array, Duration, MutableHashMap, Number, Option, Order, Schema, Struct, pipe} from 'effect'
+import {Array, Duration, MutableHashMap, Number, Option, Schema, Struct, pipe} from 'effect'
 
 import {AppName, Runtime} from '@deslop/runtime/shared/activity'
 
 import {CountedOperation, OperationKey} from './contract.ts'
 
-export const Column = Schema.fromJsonString(Schema.Array(Schema.Finite))
+const Column = Schema.fromJsonString(Schema.Array(Schema.Finite))
 
 // One operation's runs in one slot as columns, the oldest first: a month holds millions, which a record each would not fit in memory.
 export type RunColumns = typeof RunColumns.Type
@@ -23,29 +23,19 @@ export const RunColumns = Schema.Struct({
 // Which runs a read counts: those started since `cutoff` whose root has arrived, or whose export has had its minute to.
 export type Settled = {readonly cutoff: number; readonly settledBefore: number}
 
-type Run = {readonly duration: number; readonly failed: boolean; readonly id: number; readonly start: number}
-
-// Each settled run of an operation's slots, the oldest first.
-function eachRun(slots: readonly RunColumns[], settled: Settled, visit: (run: Run) => void) {
-	for (const columns of slots) {
-		Array.forEach(columns.start, (start, index) => {
-			if (start < settled.cutoff || (columns.rooted[index] === 0 && start >= settled.settledBefore)) return
-			visit({
-				duration: columns.duration[index] ?? 0,
-				failed: columns.failed[index] === 1,
-				id: columns.id[index] ?? 0,
-				start
-			})
-		})
-	}
-}
+type Run = {readonly duration: number; readonly id: number; readonly start: number}
 
 // The nearest rank in sorted durations: the least that `percent` of a hundred runs stayed within.
 function rankOf(sorted: Float64Array, percent: number) {
 	return sorted[Number.max(0, Number.decrement(Math.ceil((sorted.length * percent) / 100)))] ?? 0
 }
 
-// What every operation of a range did in its settled runs, in the order they first ran.
+// Whether a run started after another, or beside it and took longer or as long.
+function isNewer(run: Run, than: Run) {
+	return run.start > than.start || (run.start === than.start && run.duration >= than.duration)
+}
+
+// What every operation of a range did in its settled runs.
 export function talliesOf(slots: readonly (readonly RunColumns[])[], settled: Settled) {
 	const byOperation = MutableHashMap.empty<string, Array.NonEmptyReadonlyArray<RunColumns>>()
 	for (const slot of slots) {
@@ -60,52 +50,36 @@ export function talliesOf(slots: readonly (readonly RunColumns[])[], settled: Se
 		Array.fromIterable,
 		Array.map(columns => {
 			const durations = new Float64Array(Number.sumAll(Array.map(columns, found => found.start.length)))
-			const seen = {
-				count: 0,
-				failures: 0,
-				newestFailure: Option.none<Run>(),
-				oldest: Option.none<Run>(),
-				slowest: Option.none<Run>(),
-				totalMs: 0
+			const seen = {count: 0, failures: 0, newestFailure: Option.none<Run>(), slowest: Option.none<Run>(), totalMs: 0}
+			for (const slot of columns) {
+				Array.forEach(slot.start, (start, index) => {
+					if (start < settled.cutoff || (slot.rooted[index] === 0 && start >= settled.settledBefore)) return
+					const run = {duration: slot.duration[index] ?? 0, id: slot.id[index] ?? 0, start}
+					durations[seen.count] = run.duration
+					seen.count += 1
+					seen.totalMs += run.duration
+					if (!Option.exists(seen.slowest, found => found.duration >= run.duration)) seen.slowest = Option.some(run)
+					if (slot.failed[index] !== 1) return
+					seen.failures += 1
+					if (!Option.exists(seen.newestFailure, found => isNewer(found, run))) seen.newestFailure = Option.some(run)
+				})
 			}
-			eachRun(columns, settled, run => {
-				durations[seen.count] = run.duration
-				seen.count += 1
-				seen.totalMs += run.duration
-				if (Option.isNone(seen.oldest)) seen.oldest = Option.some(run)
-				if (!Option.exists(seen.slowest, found => found.duration >= run.duration)) seen.slowest = Option.some(run)
-				if (!run.failed) return
-				seen.failures += 1
-				if (
-					!Option.exists(
-						seen.newestFailure,
-						found => run.start < found.start || (run.start === found.start && run.duration <= found.duration)
-					)
-				) {
-					seen.newestFailure = Option.some(run)
-				}
-			})
-			return Option.map(Option.all(Struct.pick(seen, ['oldest', 'slowest'])), found => ({
-				key: OperationKey.of(columns[0]),
+			return Option.map(seen.slowest, slowest => ({
+				key: OperationKey.make(Struct.pick(columns[0], ['app', 'name', 'runtime'])),
 				tally: {
 					...seen,
-					...found,
 					// oxlint-disable-next-line @deslop/lint/no-native-method-call -- Float64Array's own sort, in place and numeric.
-					durations: durations.subarray(0, seen.count).sort()
+					durations: durations.subarray(0, seen.count).sort(),
+					slowest
 				}
 			}))
 		}),
-		Array.getSomes,
-		Array.sortBy(
-			Order.mapInput(Order.Number, counted => counted.tally.oldest.start),
-			Order.mapInput(Order.Number, counted => counted.tally.oldest.id)
-		)
+		Array.getSomes
 	)
 }
 
 // One operation's settled runs over some time.
 export type Use = {
-	readonly failures: number
 	readonly key: OperationKey
 	readonly runs: number
 	// What half its runs stayed within.
@@ -120,17 +94,11 @@ export function usesOf(slots: readonly (readonly RunColumns[])[], settled: Settl
 		talliesOf(slots, settled),
 		found =>
 			({
-				failures: found.tally.failures,
 				key: found.key,
 				runs: found.tally.count,
 				typicalMs: Duration.millis(rankOf(found.tally.durations, 50))
 			}) satisfies Use
 	)
-}
-
-// What each did in this one slot.
-export function slotUses(at: number, runs: readonly RunColumns[], settled: Settled) {
-	return Array.map(usesOf([runs], settled), use => ({...use, at}) satisfies SlotUse)
 }
 
 // An operation over the whole range beside what it usually takes, with its newest failed run and its slowest.

@@ -1,4 +1,4 @@
-import {Array, DateTime, Duration, Effect, HashSet, Option, Record, Schema, Struct, Tuple, pipe} from 'effect'
+import {Array, DateTime, Duration, Effect, HashSet, Option, Record, Schema, Struct, pipe} from 'effect'
 
 import {Tool, Toolkit} from 'effect/ai'
 
@@ -11,10 +11,11 @@ import {brokenSetOf, groupedSteps} from './shared.ts'
 import {CompactLog, ToolAttributes} from '#search/contract.ts'
 import {attributesFlat, compactLog, tenth} from '#search/results.ts'
 import {Side, SpanId, SpanLocator, TraceId, appName, sideOf} from '#telemetry/contract.ts'
-import type {Attributes, DiagnosticLog, TraceTree} from '#telemetry/contract.ts'
+import type {TraceTree} from '#telemetry/contract.ts'
+import type {SpanSaid} from '#telemetry/diagnostics.ts'
 import {spanFailureText} from '#telemetry/failure.ts'
 import {Telemetry, asTelemetryError} from '#telemetry/server.ts'
-import {diagnosticText, failureMessage} from '#telemetry/shared.ts'
+import {diagnosticText} from '#telemetry/shared.ts'
 
 // The failing span's own lines the model reads, and those of a span it opens.
 const FAILURE_LOGS = 10
@@ -96,12 +97,15 @@ export const traceAppTools = Toolkit.make(showTrace)
 export function verdictOf(
 	tree: TraceTree,
 	plan: ReturnType<typeof groupedSteps>,
-	failureLogs: readonly DiagnosticLog[] = [],
-	diagnostics: Readonly<Record<string, {attributes: Attributes; message: Option.Option<string>}>> = {},
-	opened: Option.Option<SpanDetail> = Option.none()
+	told: {
+		// The whole messages and attributes of the steps that broke, by span.
+		readonly diagnostics: Readonly<Record<string, SpanSaid>>
+		readonly failureLogs: readonly CompactLog[]
+		readonly opened: Option.Option<SpanDetail>
+	}
 ) {
 	const traceApp = Option.map(plan.outcome.root, span => appName(span.service))
-	const traceSide = Option.flatMap(plan.outcome.root, span => sideOf(span.service, span.runtime))
+	const traceSide = Option.flatMap(plan.outcome.root, span => sideOf(span.runtime))
 	return TraceVerdict.make({
 		app: traceApp,
 		at: DateTime.addDuration(tree.start, plan.from),
@@ -110,15 +114,14 @@ export function verdictOf(
 		ms: tenth(plan.outcome.duration),
 		omitted: Option.liftPredicate(plan.omitted, count => count > 0),
 		route: Option.map(plan.outcome.root, span => diagnosticText(span.name)),
-		span: opened,
+		span: told.opened,
 		spans: plan.spans,
 		startedBy: Option.map(plan.startedBy, span => ({name: diagnosticText(span.name), traceId: span.traceId})),
 		timeline: Array.map(plan.rows, step => {
 			const calls = Option.liftPredicate(step.calls, count => count > 1)
-			const failure = Option.map(step.broken, span => {
-				const diagnostic = diagnostics[SpanLocator.key(span)]
-				return spanFailureText(span, Option.fromUndefinedOr(diagnostic?.attributes), diagnostic?.message)
-			})
+			const failure = Option.map(step.broken, span =>
+				spanFailureText(span, Record.get(told.diagnostics, SpanLocator.key(span)))
+			)
 			return TimelineStep.make({
 				app: Option.liftPredicate(appName(step.span.service), value => !Option.contains(traceApp, value)),
 				calls,
@@ -128,17 +131,19 @@ export function verdictOf(
 					Option.as(true as const)
 				),
 				detail: Option.flatMap(failure, Struct.get('detail')),
-				error: pipe(failure, Option.flatMap(Struct.get('error')), Option.map(diagnosticText)),
+				error: Option.map(failure, Struct.get('error')),
 				logs: pipe(
 					tree.failure,
-					Option.filter(locator => SpanLocator.same(step.span, locator) && Array.isReadonlyArrayNonEmpty(failureLogs)),
-					Option.map(() => Array.map(failureLogs, log => diagnosticText(log.message)))
+					Option.filter(
+						locator => SpanLocator.same(step.span, locator) && Array.isReadonlyArrayNonEmpty(told.failureLogs)
+					),
+					Option.map(() => Array.map(told.failureLogs, Struct.get('message')))
 				),
 				ms: tenth(step.ms),
 				name: step.name,
 				offsetMs: tenth(Duration.subtract(step.first.offsetMs, plan.from)),
 				order: Option.as(calls, step.together ? ('together' as const) : ('one after another' as const)),
-				side: Option.filter(sideOf(step.span.service, step.span.runtime), side => !Option.contains(traceSide, side)),
+				side: Option.filter(sideOf(step.span.runtime), side => !Option.contains(traceSide, side)),
 				slowestMs: Option.as(calls, tenth(step.slowestMs)),
 				spanId: step.span.spanId,
 				stream: step.first.streamed ? Option.some(true as const) : Option.none(),
@@ -152,72 +157,57 @@ export function verdictOf(
 export const traceAppHandlers = traceAppTools.toLayer(
 	Effect.gen(function* () {
 		const telemetry = yield* Telemetry
-		const failureAttributes = Effect.fnUntraced(function* (ids: readonly TraceId[], span: SpanLocator) {
-			return yield* Effect.map(
-				telemetry.readAttributes(ids, span),
-				Option.map(row => Tuple.make(SpanLocator.key(span), {attributes: row.attributes, message: failureMessage(row)}))
-			)
-		})
+		function logsOf(span: SpanLocator, limit: number) {
+			return Effect.map(telemetry.readLogs(span, limit), Struct.evolve({logs: Array.map(compactLog)}))
+		}
 		const spanDetail = Effect.fnUntraced(function* (tree: TraceTree, from: Duration.Duration, spanId: SpanId) {
-			const found = Array.findFirst(tree.spans, span => span.spanId === spanId && span.traceId === tree.id)
-			if (Option.isNone(found)) {
-				return yield* answered(
-					TelemetryError.make({message: `Trace ${tree.id} has no span ${spanId}; take one from its timeline.`})
+			const span = yield* pipe(
+				tree.spans,
+				Array.findFirst(row => row.spanId === spanId && row.traceId === tree.id),
+				Effect.fromOption,
+				Effect.mapError(() =>
+					answered(
+						TelemetryError.make({message: `Trace ${tree.id} has no span ${spanId}; take one from its timeline.`})
+					)
 				)
-			}
-			const span = SpanLocator.of(found.value)
-			const kept = yield* telemetry.readAttributes([tree.id], span)
-			if (Option.isNone(kept)) {
-				return yield* answered(
-					TelemetryError.make({message: `Span ${spanId} is no longer kept; show_trace the trace again.`})
-				)
-			}
-			const page = yield* telemetry.readLogs(span, SPAN_LOGS)
+			)
+			const locator = SpanLocator.of(span)
+			const kept = yield* telemetry.readAttributes(locator)
 			// A subscription whose connection dropped passed, and still says so.
 			const said =
-				found.value.status !== 'ok' ||
-				HashSet.has(brokenSetOf(tree), SpanLocator.key(found.value)) ||
-				(found.value.streamed && Option.isSome(kept.value.error))
+				span.status !== 'ok' ||
+				HashSet.has(brokenSetOf(tree), SpanLocator.key(span)) ||
+				(span.streamed && Option.isSome(kept.error))
 			return SpanDetail.make({
-				app: appName(found.value.service),
-				attributes: Option.getOrElse(attributesFlat(kept.value.attributes, kept.value.name), () => ({})),
-				error: said
-					? Option.map(
-							spanFailureText(found.value, Option.some(kept.value.attributes), failureMessage(kept.value)).error,
-							diagnosticText
-						)
-					: Option.none(),
-				logs: Array.map(page.logs, compactLog),
-				more: page.more,
-				ms: Duration.toMillis(found.value.durationMs),
-				name: diagnosticText(found.value.name),
-				offsetMs: Duration.toMillis(Duration.subtract(found.value.offsetMs, from)),
+				...(yield* logsOf(locator, SPAN_LOGS)),
+				app: appName(span.service),
+				attributes: Option.getOrElse(attributesFlat(kept.attributes, kept.name), () => ({})),
+				error: said ? Option.some(spanFailureText(span, Option.some(kept)).error) : Option.none(),
+				ms: Duration.toMillis(span.duration),
+				name: diagnosticText(span.name),
+				offsetMs: Duration.toMillis(Duration.subtract(span.offsetMs, from)),
 				spanId,
 				traceId: tree.id
 			})
 		})
 		return traceAppTools.of({
 			show_trace: Effect.fnUntraced(function* (input) {
-				const read = yield* telemetry.readTimeline(input.id, input.spanId)
-				const plan = groupedSteps(read.tree)
+				const tree = yield* telemetry.readTimeline(input.id, input.spanId)
+				const plan = groupedSteps(tree)
 				const opened = yield* Effect.transposeOption(
-					Option.map(input.spanId, spanId => spanDetail(read.tree, plan.from, spanId))
+					Option.map(input.spanId, spanId => spanDetail(tree, plan.from, spanId))
 				)
-				const logs = yield* Option.match(read.tree.failure, {
-					onNone: () => Effect.succeed(Array.empty<DiagnosticLog>()),
-					onSome: span => Effect.map(telemetry.readLogs(span, FAILURE_LOGS), Struct.get('logs'))
+				const failure = yield* Effect.transposeOption(Option.map(tree.failure, span => logsOf(span, FAILURE_LOGS)))
+				// Only the failures and refusals shown need their whole messages.
+				const broken = Array.getSomes(Array.map(plan.rows, Struct.get('broken')))
+				const kept = yield* Effect.forEach(broken, span => telemetry.readAttributes(SpanLocator.of(span)), {
+					concurrency: 1
 				})
-				// Only the failures and refusals shown need their full messages beyond the live timeline's frame limit.
-				const [attributeRows, attributeErrors] = yield* pipe(
-					plan.rows,
-					Array.map(Struct.get('broken')),
-					Array.getSomes,
-					Effect.partition(span => failureAttributes(read.ids, SpanLocator.of(span)), {concurrency: 4})
-				)
-				if (Array.isArrayNonEmpty(attributeErrors)) {
-					yield* Effect.logWarning('Failed to read timeline span attributes', attributeErrors)
-				}
-				return verdictOf(read.tree, plan, logs, Record.fromEntries(Array.getSomes(attributeRows)), opened)
+				return verdictOf(tree, plan, {
+					diagnostics: pipe(broken, Array.map(SpanLocator.key), Array.zip(kept), Record.fromEntries),
+					failureLogs: Option.match(failure, {onNone: () => [], onSome: Struct.get('logs')}),
+					opened
+				})
 			}, asTelemetryError)
 		})
 	})

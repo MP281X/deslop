@@ -8,6 +8,7 @@ import {verdictOf} from './mcp.ts'
 import {groupedSteps} from './shared.ts'
 
 import {ServiceName, SpanId, SpanLocator, TraceId, TraceSpan, TraceTree} from '#telemetry/contract.ts'
+import type {SpanSaid} from '#telemetry/diagnostics.ts'
 import {spanFailureText} from '#telemetry/failure.ts'
 
 function span(
@@ -24,12 +25,10 @@ function span(
 		readonly traceId?: string
 	} = {}
 ) {
-	const time = Duration.millis(duration)
 	const error = options.error ?? Option.none()
 	return TraceSpan.make({
 		depth: Option.match(parent, {onNone: Function.constant(0), onSome: current => Number.increment(current.depth)}),
-		duration: Option.some(time),
-		durationMs: time,
+		duration: Duration.millis(duration),
 		error,
 		exception: Option.none(),
 		name: options.name ?? `Span ${id}`,
@@ -38,7 +37,6 @@ function span(
 		runtime: 'unknown',
 		service: ServiceName.make(options.service ?? '@deslop/deploy-server'),
 		spanId: SpanId.make(String.padStart(`${id}`, 16, '0')),
-		start: DateTime.makeUnsafe(start),
 		status: options.status ?? (Option.isSome(error) ? 'failed' : 'ok'),
 		streamed: options.streamed ?? false,
 		traceId: TraceId.make(options.traceId ?? '00000000000000000000000000000150')
@@ -46,7 +44,7 @@ function span(
 }
 
 function told(read: TraceTree) {
-	return verdictOf(read, groupedSteps(read))
+	return verdictOf(read, groupedSteps(read), {diagnostics: {}, failureLogs: [], opened: Option.none()})
 }
 
 const root = span(1, 0, 900, Option.none())
@@ -182,25 +180,32 @@ it('bounds large timelines to twelve spans, retains failures and slowest work, a
 	assert.deepEqual(offsets, Array.sort(offsets, Order.Number))
 })
 
+// What is kept of a step that broke.
+function said(attributes: SpanSaid['attributes'], error = Option.none<string>()) {
+	return Option.some({attributes, error, exception: Option.none(), name: 'POST /mcp'})
+}
+
 it('derives HTTP status from span attributes when a failed span records no error message', () => {
 	const silentFail = span(2, 50, 248.2, Option.some(root), {
 		name: 'POST /mcp',
 		service: '@deslop/gateway-server',
 		status: 'failed'
 	})
-	const detail = spanFailureText(
-		silentFail,
-		Option.some({'http.request.method': 'POST', 'http.response.status_code': 404, 'url.full': 'https://a.example/mcp'})
+	assert.deepEqual(
+		spanFailureText(
+			silentFail,
+			said({'http.request.method': 'POST', 'http.response.status_code': 404, 'url.full': 'https://a.example/mcp'})
+		),
+		{detail: Option.some('a.example'), error: 'HTTP 404 · Not Found'}
 	)
-	assert.deepEqual(detail, {detail: Option.some('a.example'), error: Option.some('HTTP 404 · Not Found')})
 	const repeated = span(3, 100, 4, Option.some(root), {
 		error: Option.some('POST /mcp'),
 		name: 'POST /mcp',
 		status: 'failed'
 	})
 	assert.deepEqual(
-		spanFailureText(repeated, Option.some({'http.response.status_code': 502})).error,
-		Option.some('HTTP 502 · Bad Gateway')
+		spanFailureText(repeated, said({'http.response.status_code': 502}, repeated.error)).error,
+		'HTTP 502 · Bad Gateway'
 	)
 })
 
@@ -237,7 +242,7 @@ it('keeps queries and credentials out of diagnostics even with punctuation or tr
 			error: Option.some(`StatusCode error (404 POST https://user:secret@example.com${route}?token=secret)`)
 		})
 		const result = spanFailureText(failure, Option.none())
-		assert.isFalse(Option.exists(result.error, String.includes('secret')))
+		assert.isFalse(String.includes(result.error, 'secret'))
 		assert.isFalse(Option.exists(result.detail, String.includes('secret')))
 	}
 })

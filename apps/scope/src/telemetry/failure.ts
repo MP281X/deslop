@@ -1,89 +1,64 @@
-import {Function, Number, Option, Predicate, Record, Schema, String, pipe} from 'effect'
+import {Function, Option, Predicate, Record, String, Struct, pipe} from 'effect'
+import type {Schema} from 'effect'
 
 import {STATUS} from '@deslop/components/format'
 
-import type {Attributes, TraceSpan} from './contract.ts'
-import {failureMessage, httpStatusLabel, plainAddress} from './shared.ts'
+import type {TraceSpan} from './contract.ts'
+import type {SpanSaid} from './diagnostics.ts'
+import {diagnosticText, failureMessage, httpStatusLabel, plainAddress} from './shared.ts'
 
-function httpUrl(value: string) {
-	if (!URL.canParse(value)) return undefined
-	const url = new URL(value)
-	if (url.protocol === 'http:' || url.protocol === 'https:') return url
-	return undefined
-}
-
-function httpDetailFromUrl(name: string, method: Option.Option<string>, address: string) {
-	return Option.map(Option.fromUndefinedOr(httpUrl(address)), url => {
+function httpDetail(name: string, method: Option.Option<string>, address: string) {
+	return Option.map(Option.fromNullOr(URL.parse(address)), url => {
 		const path = plainAddress(url.pathname)
-		if (name === Option.match(method, {onNone: () => path, onSome: verb => `${verb} ${path}`})) {
-			return url.host
-		}
-		return Option.match(method, {onNone: () => `${url.host}${path}`, onSome: verb => `${verb} ${url.host}${path}`})
+		const verb = Option.match(method, {onNone: Function.constant(''), onSome: asked => `${asked} `})
+		return name === `${verb}${path}` ? url.host : `${verb}${url.host}${path}`
 	})
-}
-
-function httpStatusFromAttributes(attributes: Attributes) {
-	const code = attributes['http.response.status_code']
-	if (Schema.is(Schema.Int)(code) && Number.between(code, {maximum: 599, minimum: 100})) return Option.some(`${code}`)
-	if (Predicate.isString(code) && Option.isSome(String.match(code, /^[1-5]\d{2}$/u))) return Option.some(code)
-	return Option.none<string>()
 }
 
 // One failed span's concise error and non-redundant HTTP target detail.
-export function spanFailureText(
-	span: TraceSpan,
-	attributes: Option.Option<Attributes> = Option.none(),
-	raw = failureMessage(span)
-) {
-	const message = Option.filter(raw, text => String.trim(text) !== span.name)
-	const trimmed = Option.map(message, String.trim)
-	const attrDetail = Option.flatMap(attributes, values => {
-		const method = pipe(values, Record.get('http.request.method'), Option.filter(Predicate.isString))
+export function spanFailureText(span: TraceSpan, said: Option.Option<SpanSaid>) {
+	const attributes = Option.match(said, {onNone: Record.empty<string, Schema.Json>, onSome: Struct.get('attributes')})
+	const message = pipe(
+		said,
+		Option.getOrElse(() => span),
+		failureMessage,
+		Option.filter(text => String.trim(text) !== span.name)
+	)
+	function matched(pattern: RegExp) {
 		return pipe(
-			Record.get(values, 'url.full'),
-			Option.filter(Predicate.isString),
-			Option.flatMap(address => httpDetailFromUrl(span.name, method, address))
+			message,
+			Option.flatMap(text => String.match(String.trim(text), pattern)),
+			Option.flatMap(found => Option.fromUndefinedOr(found.groups))
 		)
-	})
-	const parsedStatus = pipe(
-		trimmed,
-		Option.flatMap(text =>
-			String.match(text, /^StatusCode error \((?<status>\d{3}) (?<method>\w+) (?<address>https?:\/\/\S+)\)$/u)
-		),
-		Option.map(matched => ({
-			detail: httpDetailFromUrl(
-				span.name,
-				Option.fromUndefinedOr(matched.groups?.['method']),
-				matched.groups?.['address'] ?? ''
+	}
+	const asked = matched(/^StatusCode error \((?<status>\d{3}) (?<method>\w+) (?<address>https?:\/\/\S+)\)$/u)
+	function textOf(key: string) {
+		return pipe(attributes, Record.get(key), Option.filter(Predicate.isString))
+	}
+	return {
+		detail: Option.match(asked, {
+			onNone: () =>
+				Option.flatMap(textOf('url.full'), address => httpDetail(span.name, textOf('http.request.method'), address)),
+			onSome: found => httpDetail(span.name, Record.get(found, 'method'), found['address'] ?? '')
+		}),
+		error: pipe(
+			asked,
+			Option.orElse(() => matched(/^(?:HTTP\s+)?(?<status>[45]\d{2})$/u)),
+			Option.flatMap(Record.get('status')),
+			Option.orElse(() =>
+				pipe(
+					attributes,
+					Record.get('http.response.status_code'),
+					Option.filter(Predicate.isNumber),
+					Option.filter(() => Option.isNone(message)),
+					Option.map(code => `${code}`)
+				)
 			),
-			error: Option.some(httpStatusLabel(matched.groups?.['status'] ?? ''))
-		}))
-	)
-	const parsedCode = pipe(
-		trimmed,
-		Option.flatMap(text => String.match(text, /^(?:HTTP\s+)?(?<status>[45]\d{2})$/u)),
-		Option.map(matched => ({detail: attrDetail, error: Option.some(httpStatusLabel(matched.groups?.['status'] ?? ''))}))
-	)
-	return pipe(
-		parsedStatus,
-		Option.orElse(() => parsedCode),
-		Option.getOrElse(() =>
-			Option.match(message, {
-				onNone: () => ({
-					detail: attrDetail,
-					error: Option.some(
-						pipe(
-							attributes,
-							Option.flatMap(httpStatusFromAttributes),
-							Option.match({onNone: Function.constant(STATUS.failed), onSome: httpStatusLabel})
-						)
-					)
-				}),
-				onSome: text => ({
-					detail: attrDetail,
-					error: Option.some(String.replaceAll(text, /https?:\/\/\S+/giu, '[URL]'))
-				})
-			})
+			Option.match({
+				onNone: () => Option.getOrElse(message, Function.constant(STATUS.failed)),
+				onSome: httpStatusLabel
+			}),
+			diagnosticText
 		)
-	)
+	}
 }

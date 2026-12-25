@@ -2,7 +2,7 @@ import {Array, Duration, Function, HashSet, Number, Option, Order, Record, Struc
 
 import {SpanLocator} from '#telemetry/contract.ts'
 import type {TraceSpan, TraceTree} from '#telemetry/contract.ts'
-import {brokenSpans, diagnosticText, failureMessage, lengthOf, workOf} from '#telemetry/shared.ts'
+import {brokenSpans, diagnosticText, failureMessage} from '#telemetry/shared.ts'
 
 // One answer carries every key failure and where the time went, without extra calls or tokens.
 const ROWS = 12
@@ -13,7 +13,7 @@ const FILLED = 0.9
 const SMALL = 0.01
 
 const offsetOrder = Order.mapInput(Duration.Order, (span: TraceSpan) => span.offsetMs)
-const lengthOrder = Order.mapInput(Duration.Order, (span: TraceSpan) => span.durationMs)
+const lengthOrder = Order.mapInput(Duration.Order, (span: TraceSpan) => span.duration)
 
 // A step and the child that fills it, down to the last: what they waited for is the last one's.
 type Chain = Array.NonEmptyReadonlyArray<TraceSpan>
@@ -24,7 +24,7 @@ function coveredBy(spans: readonly TraceSpan[]) {
 		spans,
 		Array.sort(offsetOrder),
 		Array.reduce({end: Duration.zero, ms: Duration.zero}, (sum, span) => {
-			const end = Duration.max(sum.end, Duration.sum(span.offsetMs, span.durationMs))
+			const end = Duration.max(sum.end, Duration.sum(span.offsetMs, span.duration))
 			return {end, ms: Duration.sum(sum.ms, Duration.subtract(end, Duration.max(sum.end, span.offsetMs)))}
 		}),
 		Struct.get('ms')
@@ -41,13 +41,17 @@ export function outcomeOf(trace: TraceTree) {
 	const from = Option.match(root, {onNone: () => Duration.zero, onSome: Struct.get('offsetMs')})
 	const end = Option.match(root, {
 		onNone: () => Duration.zero,
-		onSome: span => Duration.sum(span.offsetMs, span.durationMs)
+		onSome: span => Duration.sum(span.offsetMs, span.duration)
 	})
+	// Over when its work is, not when a subscription it opened closes, unless it is one itself.
+	const work = Array.filter(own, span => !span.streamed)
 	return {
 		// What was under way when the run itself ended, as its row counts it.
-		duration: lengthOf(
-			Array.filter(workOf(own), span => Duration.isLessThanOrEqualTo(span.offsetMs, end)),
-			from
+		duration: pipe(
+			Array.isArrayEmpty(work) ? own : work,
+			Array.filter(span => Duration.isLessThanOrEqualTo(span.offsetMs, end)),
+			Array.reduce(from, (last, span) => Duration.max(last, Duration.sum(span.offsetMs, span.duration))),
+			Duration.subtract(from)
 		),
 		ended: Option.map(root, span => {
 			if (Option.isSome(ownAt(trace.failure))) return 'failed' as const
@@ -137,7 +141,7 @@ export function groupedSteps(tree: TraceTree) {
 					child.service === span.service &&
 					child.runtime === span.runtime &&
 					child.streamed === span.streamed &&
-					Duration.isGreaterThanOrEqualTo(child.durationMs, Duration.times(span.durationMs, FILLED)) &&
+					Duration.isGreaterThanOrEqualTo(child.duration, Duration.times(span.duration, FILLED)) &&
 					!isBroken(span) &&
 					(Array.isArrayEmpty(rest) || areSmall(rest))
 			),
@@ -164,12 +168,12 @@ export function groupedSteps(tree: TraceTree) {
 				Array.map(span => diagnosticText(span.name)),
 				Array.join(' > ')
 			),
-			slowestMs: slowest[0].durationMs,
+			slowestMs: slowest[0].duration,
 			// The one to open: where it broke, else the slowest call's last step.
 			span: Option.getOrElse(broken, () => Array.lastNonEmpty(slowest)),
 			spans: members.length,
 			together:
-				Duration.toMillis(ms) < Number.sumAll(Array.map(calls, span => Duration.toMillis(span.durationMs))) * FILLED,
+				Duration.toMillis(ms) < Number.sumAll(Array.map(calls, span => Duration.toMillis(span.duration))) * FILLED,
 			under
 		}
 	}
