@@ -1,17 +1,20 @@
 #!/bin/sh
-# still <number.html>: draws a 3D variant on this machine and writes it as a picture, <number>.webp and <number>.pic. Live 3D freezes the phone.
+# still <file.html>: draws the 3D canvases of a variant on this machine's graphics card and puts pictures in their place.
 here=$(dirname "$(readlink -f "$0")")
-b=$(ls -d ~/.cache/ms-playwright/chromium_headless_shell-*/chrome-headless-shell-linux64/chrome-headless-shell | tail -1)
-f=$(readlink -f "$1"); o=${f%.html}
-rm -f "$o.pic"
-d=$(mktemp -d); trap 'rm -rf "$d"' EXIT
-{ cat "$here/stage.html"; echo '<style>html,body{margin:0;background:#000}canvas[data-stage]{border-radius:0}</style>'; cat "$f"; } >"$d/p.html"
-timeout 30 "$b" --user-data-dir="$d/u" --use-gl=angle --use-angle=gl-egl --ignore-gpu-blocklist --enable-gpu --hide-scrollbars --enable-logging=stderr \
-	--force-device-scale-factor=2 --virtual-time-budget=2500 --window-size=320,430 --screenshot="$d/s.png" "file://$d/p.html" 2>&1 | grep 'CONSOLE.*rror' | cut -c1-300 | tee "$d/errors"
-name=$(sed -n 's/.*<choice[^>]* name="\([^"]*\)".*/\1/p' "$f" | head -1)
-if ! grep -q Uncaught "$d/errors" && [ -s "$d/s.png" ] && ffmpeg -y -loglevel error -i "$d/s.png" -quality 82 "$o.webp"; then
-	echo "<choice name=\"$name\"><img src=\"$o.webp\" width=\"320\" height=\"430\"></choice>" >"$o.pic"
-else
-	echo "No picture of $f" >&2
-	exit 1
-fi
+chrome=$(ls -d ~/.cache/ms-playwright/chromium_headless_shell-*/chrome-headless-shell-linux64/chrome-headless-shell | tail -1)
+d=$(mktemp -d)
+trap 'rm -rf "$d"' EXIT
+cat "$here/frame.html" "$1" >"$d/page.html"
+timeout 40 "$chrome" --user-data-dir="$d/user" --use-gl=angle --use-angle=gl-egl --ignore-gpu-blocklist --enable-gpu \
+	--enable-logging=stderr --virtual-time-budget=5000 --window-size=800,1000 --dump-dom "file://$d/page.html" >"$d/dom" 2>"$d/log"
+python3 -I - "$1" "$d/dom" <<'PY' || { grep 'CONSOLE.*rror' "$d/log" | cut -c1-300 >&2; exit 1; }
+import re, sys
+file, dom = sys.argv[1:]
+html = open(file).read()
+pictures = re.findall(r'<img [^>]*src="data:image/webp[^>]*>', open(dom).read())
+canvas = r'<canvas[^>]*data-stage.*?</canvas>'
+if not pictures or len(pictures) != len(re.findall(canvas, html, re.S)):
+    sys.exit(f'No picture of {file}')
+html = re.sub(r'<script.*?</script>', '', html, flags=re.S)
+open(file, 'w').write(re.sub(canvas, lambda _: pictures.pop(0), html, flags=re.S))
+PY

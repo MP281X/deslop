@@ -1,75 +1,77 @@
 ---
 name: visual-output
-description: 'Load before any reply longer than one line, and whenever the user wants to see or change how something could look, move or feel, in 2D or 3D: a prototype, variants, a plan, what changed, numbers. Also explains answers like "12 after".'
+description: 'Load before any reply longer than one line, when the user wants to see or change how something looks, moves or feels, in 2D or 3D, and to draw one idea of a round.'
 ---
 
 # Visual output
 
-Write plain HTML after `frame.html`, which brings the style. A finger only scrolls it, the Pencil and the mouse reach `data-live` parts:
-
 ```bash
-cat ~/.claude/skills/visual-output/frame.html - > <scratch>/reply.html <<'HTML'
+cat ~/.claude/skills/visual-output/frame.html - > <scratch>/page.html <<'HTML'
 <h1>Late trains show the new time</h1>
 <h2>12 First screen</h2>
-<p>Trips still shows the time you booked when the train is late.</p>
+<p>Trips still shows the booked time when the train is late.</p>
 <before><img src="/abs/before.png"></before>
 <after><img src="/abs/after.png"></after>
-<h2 ask>13 Where the delay goes</h2>
-<choice name="Beside the time">any HTML, CSS, SVG or script</choice>
+<h2>13 Where the delay goes</h2>
+<choice name="Beside the time" pick>any HTML, CSS or SVG</choice>
 <choice name="Under it">…</choice>
+<h2 approve>14 Delete the old dumps</h2>
+<brief><h3>Goal</h3><p>…</p><div><figure><img src="/abs/a.png"><figcaption>Liked: the map</figcaption></figure></div><h3 no>Don't</h3><p>…</p></brief>
 HTML
 ```
 
-Then `html_preview` it at width 630, the user's open phone, look, and `html_render` it.
+`html_preview` it at width 630, look, `html_render` it.
 
-- Each `<h2>` is a point: the thread's next number, a short title, one sentence for someone who read nothing else, then the thing itself: a real screenshot or a drawing; a table for numbers, `<pre>` for files or exact text. `<ins>` is green, `<del>` red.
-- `<before>`, `<after>` and `<choice>` go straight under the sentence. `pick` on a choice marks yours; `<h2 ask>` when only the user knows the answer, so nothing is picked.
-- `<h2 approve>` shows the `approve` word an item needs.
-- Show rather than explain: an example, a picture, a flow. Short, technical words with one meaning.
-
-## Brief
-
-When nothing is open, the page is only this card. With more PRs, show one page with every card, and `html_preview` each card alone for its thread. The user and the implementation thread see the same picture of it:
-
-```html
-<brief>
-	<h3>Goal</h3>
-	<p>Between two journeys, the Trips home shows the next one instead of an empty screen.</p>
-	<h3>Done when</h3>
-	<p>With a trip booked, home shows it and the days left.</p>
-	<p>During a journey nothing changes.</p>
-	<h3>What they have in mind</h3>
-	<p>Rough prototypes of the goal. Take the idea, don't copy them.</p>
-	<div>
-		<figure>
-			<img src="/abs/a.png" />
-			<figcaption>Liked: the map and the tilted line</figcaption>
-		</figure>
-		<figure>
-			<img src="/abs/b.png" />
-			<figcaption>Turned down</figcaption>
-		</figure>
-	</div>
-	<h3 no>Don't</h3>
-	<p>A departure board: it shows other people's trains.</p>
-</brief>
-```
+- Each `<h2>`: the thread's next number, a title, one sentence for someone who read nothing else, then the thing itself: screenshot, drawing, table, exact text in `<pre>`.
+- `pick` marks yours and stands if they don't mention it. None where only taste decides.
+- Open questions come back on the next page under their old number.
+- Briefs share a page with nothing else.
+- Clips don't play in a page: `| Before | After |` table in the reply.
 
 ## Prototype
 
-A picture the user reacts to, thrown away once the direction is settled. It must be good enough to want: a crude one is turned down for its drawing and says nothing about the idea. They wait for it, so start drawing within 15 seconds, with no app code, build, tests or web research. Never answer with a description.
+The first page takes under 2 minutes, 4 in 3D, or they leave; a crude drawing is turned down whatever its idea. So take one look at the code or a picture at hand, then draw: no device, no research.
 
-1. Choose 4 ideas they would really keep, each showing something the others don't: another content, another way to use it, another place to start. Not one idea in four styles, and nothing odd for its own sake.
-2. Write `<scratch>/<round>/brief.md`: what it is and what is wrong today, the finish they expect, what they liked and turned down so far, then the ideas, numbered, two sentences each with what is seen. If the screen exists, its picture lies beside it and is named.
-3. Run `quota`, then in one message one `delegate_task` per idea to the advisor model of the subscription it names: "Number 3. Do ~/.claude/skills/visual-output/references/draw.md with the brief <scratch>/<round>/brief.md", then `~/.claude/skills/visual-output/round <scratch>/<round> 3 "12 What it is"`, which joins the first three into a page. `html_render` it at once, height 900. A flat round takes one to two minutes, 3D three to four.
-4. Then start the next 4, on the strongest idea or from another side, and end your turn: they are looking. When a finished drawing wakes you, send the late one with that next round: `round <scratch>/<round> 4 "12 What it is" <scratch>/<next> 3 "13 …"`, and ignore the other notices. One round ahead, no more. When they write, cancel what no longer fits.
+1. Four ideas they could really keep, sharing at most one trait, one of them far past the request. Nothing they turned down.
+2. `<scratch>/<round>/brief.md`, at most 200 words: what it is, what is wrong today, the finish they expect, what they liked, pictures by path, then the ideas, numbered, two sentences each on what is seen.
+3. One advisor subagent per idea, all at once in the background: "Draw idea 2 of <scratch>/<round>/brief.md as the `visual-output` skill says."
+4. `html_render` the first three at height 900, without touching them up:
 
-The user answers with what is wrong in one and good in another: the next round is 4 ways to the middle ground, with the liked variants beside the brief to start from. What they turned down never comes back.
+   ```bash
+   cd <scratch>/<round> && until set -- [1-4].html && [ $# -ge 3 ]; do sleep 1; done
+   { cat ~/.claude/skills/visual-output/frame.html; echo '<h2>12 Title</h2>'; cat "$@"; } > page.html
+   ```
 
-Still pictures: say in the brief if a flat one must react to the Pencil, with `data-live` on that part. `round` turns 3D into a picture, as live 3D freezes the phone.
+5. While they look, start the next four from the strongest idea; the late drawing joins them. If they answer with what is good in one and wrong in another, draw four ways to the middle ground instead.
 
-**How something feels** can't be judged from a picture. Once they like a look, make the one movement or touch in question as a small thing to play: a page of its own without `frame.html`, one canvas or element with `touch-action: none`, for 3D after `stage.html` with `data-moves` and few, simple shapes. Swipe it in the iPhone simulator's Safari before you `html_render` it.
+**Feel** needs playing: once a look is liked, put that one movement under an `<h2>`, outside `<choice>`, with `touch-action: none`, and swipe it in the simulator's Safari first.
 
-## Reading an answer
+## Draw one idea
 
-They write in words, or `12 after` and `13 A`. A numbered point they don't mention stays as you marked it.
+Be the best designer you know. Read only the brief and its pictures, then write `<number>.html` beside it in one go: at most 10 KB, one state, all on what is seen. Don't check it.
+
+```html
+<choice name="One to three words"
+	><style>
+		.v2 {
+			width: 320px;
+			height: 660px;
+			position: relative;
+			overflow: hidden;
+			border-radius: 18px;
+		}
+	</style
+	><div class="v2">every class starts with v2</div></choice
+>
+```
+
+In 3D, this in place of the `<div>`. Write it elsewhere, run `~/.claude/skills/visual-output/still` on it, as live scenes freeze the phone, then move it beside the brief:
+
+```html
+<canvas data-stage="s2" style="width:320px;height:430px"></canvas>
+<script>
+	stage('s2', ({THREE, scene, camera, turn}) => {})
+</script>
+```
+
+Lights go in `scene`, shapes in `turn`, y is up; shadows and a faint room light are there. One strong silhouette, near, middle and far, warm against cold light, many small uneven details, nothing floating, no bare boxes.
