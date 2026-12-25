@@ -15,7 +15,8 @@ enum DecodedImages {
   static let cache: NSCache<NSString, Decoded> = {
     let cache = NSCache<NSString, Decoded>()
     cache.countLimit = 300
-    cache.totalCostLimit = 96 * 1024 * 1024
+    // Some 130 of OPM's covers, eight folded screens of them; iOS empties it when memory runs short.
+    cache.totalCostLimit = 192 * 1024 * 1024
     return cache
   }()
 
