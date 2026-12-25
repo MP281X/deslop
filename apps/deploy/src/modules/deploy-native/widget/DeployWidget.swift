@@ -23,12 +23,12 @@ private struct Tower: View {
       let unit = min(space.size.height / tall, space.size.width / 50)
       ZStack {
         ForEach(0..<count, id: \.self) { floor in
-          WidgetIcon { context in
+          WidgetIcon { context, ink in
             for window in 0..<3 {
               let lamp = floor * 3 + window
-              let place = CGRect(x: 13 + window * 8, y: 30 + window * 4, width: 4, height: 2)
-              let color = lamp < lamps.count ? Color(health: lamps[lamp].health, else: Color(red: 1, green: 0.95, blue: 0.8)) : .black.opacity(0.7)
-              context.fill(Path(place), with: .color(color))
+              let lit = lamp < lamps.count ? Color(health: lamps[lamp].health, else: Color(red: 1, green: 0.95, blue: 0.8)) : .black.opacity(0.7)
+              context.setFillColor(ink(lit))
+              context.fill(CGRect(x: 13 + window * 8, y: 30 + window * 4, width: 4, height: 2))
             }
           }
           .frame(width: 64 * unit, height: 64 * unit)

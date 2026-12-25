@@ -27,12 +27,10 @@ export const FigureWidget = widgetOf(
 	})
 )
 
-// Pictures side by side. A marked one is new or needs a look; one without a path shows its name.
+// Pictures side by side. One without a path shows its name.
 export const PicturesWidget = widgetOf(
 	Schema.Struct({
-		pictures: Schema.Array(
-			Schema.Struct({marked: Schema.Boolean, name: Schema.String, path: Schema.OptionFromOptionalKey(Schema.String)})
-		)
+		pictures: Schema.Array(Schema.Struct({name: Schema.String, path: Schema.OptionFromOptionalKey(Schema.String)}))
 	})
 )
 

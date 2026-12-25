@@ -31,7 +31,16 @@ import type {Routes} from './cli.ts'
 import type {layerHttp, layerRpc} from './http.ts'
 import {Origins, originsOn} from './origins.ts'
 
-import {AuthError, CLIENT_HEADER, CurrentUser, DEVELOPER, ENDED, IdentifyRequest, SESSION_COOKIE} from '#shared/auth.ts'
+import {
+	AuthError,
+	CLIENT_HEADER,
+	CurrentUser,
+	DEVELOPER,
+	ENDED,
+	IdentifyRequest,
+	SESSION_COOKIE,
+	WIDGET_HEADER
+} from '#shared/auth.ts'
 import type {RpcMember, User} from '#shared/auth.ts'
 import {Account} from '#shared/schema.ts'
 
@@ -58,7 +67,7 @@ it.effect(
 				return Option.match(Schema.decodeOption(Identify)(new TextDecoder().decode(body.body)), {
 					onNone: () => Effect.die('Identify must send an IdentifyRequest JSON body'),
 					onSome: decoded =>
-						Array.contains(['use', 'verify'], decoded.purpose)
+						Array.contains(['glance', 'use', 'verify'], decoded.purpose)
 							? Effect.gen(function* () {
 									yield* Ref.update(asked, Array.append(decoded.purpose))
 									return HttpClientResponse.fromWeb(
@@ -80,11 +89,14 @@ it.effect(
 		yield* TestClock.adjust('1 second')
 		yield* auth.user(headers)
 		assert.deepStrictEqual(yield* Ref.get(asked), ['verify', 'use', 'use'])
+		// A widget asks by itself.
+		yield* auth.user(Headers.set(headers, WIDGET_HEADER, '1'))
+		assert.deepStrictEqual(yield* Ref.get(asked), ['verify', 'use', 'use', 'glance'])
 		// Without a session there is no use to record, so the second one is answered from the first.
 		yield* auth.user(Headers.empty)
 		// An emptied cookie names no session either.
 		yield* auth.user(Headers.fromInput({cookie: `${SESSION_COOKIE}=`}))
-		assert.deepStrictEqual(yield* Ref.get(asked), ['verify', 'use', 'use', 'use'])
+		assert.deepStrictEqual(yield* Ref.get(asked), ['verify', 'use', 'use', 'glance', 'use'])
 	})
 )
 

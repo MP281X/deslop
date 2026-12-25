@@ -17,13 +17,7 @@ export function stashWidget(notes: readonly NoteItem[]): typeof PicturesWidget.T
 	)
 	return {
 		link: Option.match(Array.head(shown), {onNone: Function.constant('/'), onSome: note => Tile.address(note.id)}),
-		scene: {
-			pictures: Array.map(shown, note => ({
-				marked: note.status === 'failed',
-				name: titleOf(note),
-				path: Option.map(note.picture, wallPicture)
-			}))
-		},
+		scene: {pictures: Array.map(shown, note => ({name: titleOf(note), path: Option.map(note.picture, wallPicture)}))},
 		spoken: Option.match(Array.head(shown), {onNone: Function.constant(noneOf('saves')), onSome: titleOf})
 	}
 }

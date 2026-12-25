@@ -1,14 +1,14 @@
 import SwiftUI
 import WidgetKit
 
-// The day's calls pass through the gate, an hour at each step and the newest nearest, more of them in a busier hour.
+// The day's calls stream through the gate in the order they came, the newest nearest. A busier hour has more of them.
 @main struct GatewayWidget: Widget {
   var body: some WidgetConfiguration {
     homeWidget("What the AI calls cost today.") { (scene: FigureScene, _) in
       FigureView(scene: scene) {
         ZStack {
           Calls(beats: scene.beats, behind: true)
-          WidgetIcon().padding(.horizontal, 12)
+          WidgetIcon().scaleEffect(1.15).padding(.horizontal, 12)
           Calls(beats: scene.beats, behind: false)
         }
         .padding(.horizontal, -10)
@@ -25,16 +25,22 @@ private struct Calls: View {
   var body: some View {
     Canvas { context, size in
       let pixel = size.width / 46
-      for (hour, beat) in beats.enumerated() where (hour < beats.count / 2) == behind {
-        let along = (Double(hour) + 0.5) / Double(beats.count)
-        let center = CGPoint(x: size.width * (0.98 - along * 0.96), y: size.height * (0.2 + along * 0.62))
-        for call in 0..<Int((beat.much * 5).rounded(.up)) {
-          // Spread around the path, the same way each time it is drawn.
-          let x = Double((hour * 7 + call * 5) % 7) - 3
-          let y = Double((hour * 3 + call * 11) % 9) - 4
-          let square = CGRect(x: center.x + x * pixel, y: center.y + y * pixel, width: pixel * 1.4, height: pixel * 1.4)
-          context.fill(Path(square), with: .color(Color(health: beat.health, else: WidgetApp.tint)))
+      let day = beats.reduce(0) { $0 + $1.much }
+      // Few on a quiet day, and enough to be a stream on any other.
+      let calls = day == 0 ? 0 : min(30, 10 + Int(day * 6))
+      for call in 0..<calls where (call < calls / 2) == behind {
+        let along = (Double(call) + 0.5) / Double(calls)
+        // The hour by which this much of the day's calls had come.
+        var come = 0.0
+        let hour = beats.first { beat in
+          come += beat.much / day
+          return come >= along
         }
+        // Spread around the path, the same way each time it is drawn.
+        let x = size.width * (0.97 - along * 0.94) + Double(call * 5 % 7 - 3) * pixel * 0.6
+        let y = size.height * (0.16 + along * 0.62) + Double(call * 11 % 9 - 4) * pixel
+        let color = Color(health: hour?.health ?? "fine", else: WidgetApp.tint)
+        context.fill(Path(CGRect(x: x, y: y, width: pixel * 1.4, height: pixel * 1.4)), with: .color(color))
       }
     }
   }

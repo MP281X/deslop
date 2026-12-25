@@ -34,8 +34,10 @@ private struct Page: View {
         PictureView(picture: shown.0, data: shown.0.path.flatMap { data[$0] })
           .frame(width: box.width, height: box.height)
           .clipShape(panel.offsetBy(dx: -box.minX, dy: -box.minY))
+          .overlay { panel.offsetBy(dx: -box.minX, dy: -box.minY).stroke(.black, lineWidth: 2) }
           .offset(x: box.minX, y: box.minY)
       }
     }
+    .background(.white)
   }
 }

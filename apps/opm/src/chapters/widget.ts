@@ -29,7 +29,6 @@ export function opmWidget(
 				rows,
 				Array.take(4),
 				Array.map(row => ({
-					marked: row.fresh,
 					name: row.badge.label,
 					// Only a scan this server hands out.
 					path: pipe(Option.fromUndefinedOr(row.cover), Option.map(scanPath), Option.filter(String.startsWith('/')))

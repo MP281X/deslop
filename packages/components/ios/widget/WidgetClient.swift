@@ -33,22 +33,25 @@ enum WidgetApp {
     return Color(light: light, dark: dark)
   }()
 
-  // The app's icon on its own pixels: iOS refuses a widget with a picture as large as the file.
-  static let icon: UIImage = {
+  // The app's icon on its own 64 by 64 pixels, as iOS refuses a widget with a picture as large as the file, and what comes alive drawn into them.
+  static func icon(_ over: (CGContext) -> Void) -> UIImage {
     let format = UIGraphicsImageRendererFormat()
     format.scale = 1
     return UIGraphicsImageRenderer(size: CGSize(width: 64, height: 64), format: format).image { context in
       context.cgContext.interpolationQuality = .none
+      context.cgContext.setShouldAntialias(false)
       UIImage(named: "icon.png")?.draw(in: CGRect(x: 0, y: 0, width: 64, height: 64))
+      over(context.cgContext)
     }
-  }()
+  }
 
   // The session the app keeps. The apps save its account as Data or as a String. None on the tailnet, which needs none.
-  static var session: KeychainSession? {
+  // Fails while the Keychain can't be read, as before the first unlock, which says nothing about who is signed in.
+  static func session() throws -> KeychainSession? {
     guard let group = text("DeslopKeychainGroup"), let service = text("DeslopSessionService"), let account = text("DeslopSessionAccount")
     else { return nil }
-    return [KeychainSession(group: group, service: service, account: Data(account.utf8)), KeychainSession(group: group, service: service, account: account)]
-      .first { (try? $0.secret()) ?? nil != nil }
+    return try [KeychainSession(group: group, service: service, account: Data(account.utf8)), KeychainSession(group: group, service: service, account: account)]
+      .first { try $0.secret() != nil }
   }
 
   static func link(_ path: String) -> URL? {
@@ -69,14 +72,15 @@ struct WidgetKept<Scene: WidgetScene>: Codable, Sendable {
 
   private static var file: URL { .applicationSupportDirectory.appending(path: "widget.json") }
 
-  private static func owner(_ session: KeychainSession?) -> String? {
-    guard let secret = (try? session?.secret()) ?? nil else { return nil }
+  private static func owner() throws -> String? {
+    guard let secret = try WidgetApp.session()?.secret() else { return nil }
     return SHA256.hash(data: Data(secret.utf8)).map { String(format: "%02x", $0) }.joined()
   }
 
-  static func read() -> Self? {
+  static func read() throws -> Self? {
+    let owner = try owner()
     guard let data = try? Data(contentsOf: file) else { return nil }
-    guard let kept = try? JSONDecoder().decode(Self.self, from: data), kept.owner == owner(WidgetApp.session) else {
+    guard let kept = try? JSONDecoder().decode(Self.self, from: data), kept.owner == owner else {
       forget()
       return nil
     }
@@ -86,38 +90,47 @@ struct WidgetKept<Scene: WidgetScene>: Codable, Sendable {
   private static func forget() { try? FileManager.default.removeItem(at: file) }
 
   // The server's answer now, else the one kept. None when this phone isn't let in, or was never answered.
-  static func refresh() async -> Self? {
-    let before = read()
-    let session = WidgetApp.session
-    guard let (data, status) = await load("/api/widget", session) else { return before }
-    if status == 401 || status == 403 {
-      forget()
-      return nil
-    }
-    guard status == 200, let answer = try? JSONDecoder().decode(WidgetAnswer<Scene>.self, from: data) else { return before }
-    var pictures: [String: Data] = [:]
+  static func refresh() async throws -> Self? {
+    let owner = try owner()
+    try await ask(for: owner)
+    // Whoever signed out or in meanwhile leaves the answer unread.
+    return try read()
+  }
+
+  private static func ask(for owner: String?) async throws {
+    let before = try read()
+    let session = try WidgetApp.session()
+    guard let (data, status) = await load("/api/widget", session) else { return }
+    if status == 401 || status == 403 { return forget() }
+    guard status == 200, let answer = try? JSONDecoder().decode(WidgetAnswer<Scene>.self, from: data) else { return }
     // A picture's address changes with it.
-    for path in answer.scene.paths {
-      if let had = before?.pictures[path] {
-        pictures[path] = had
-      } else if let (data, status) = await load(path, session), status == 200 {
-        pictures[path] = small(data)
-      }
+    var pictures = before?.pictures.filter { answer.scene.paths.contains($0.key) } ?? [:]
+    save(Self(answer: answer, at: .now, owner: owner, pictures: pictures))
+    // Saved one by one, so a slow network goes on from here the next time.
+    for path in answer.scene.paths where pictures[path] == nil {
+      guard let (data, status) = await load(path, session), status == 200 else { continue }
+      pictures[path] = autoreleasepool { small(data) }
+      save(Self(answer: answer, at: .now, owner: owner, pictures: pictures))
     }
-    let now = Self(answer: answer, at: .now, owner: owner(session), pictures: pictures)
+  }
+
+  private static func save(_ kept: Self) {
     try? FileManager.default.createDirectory(at: .applicationSupportDirectory, withIntermediateDirectories: true)
-    try? JSONEncoder().encode(now).write(to: file, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
-    var kept = file
+    try? JSONEncoder().encode(kept).write(to: file, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+    var file = file
     var values = URLResourceValues()
     values.isExcludedFromBackup = true
-    try? kept.setResourceValues(values)
-    return now
+    try? file.setResourceValues(values)
   }
 
   private static func load(_ path: String, _ session: KeychainSession?) async -> (Data, Int)? {
-    guard let server = WidgetApp.server, let url = URL(string: path, relativeTo: server), url.host() == server.host() else { return nil }
+    guard let server = WidgetApp.server, let url = URL(string: path, relativeTo: server)?.absoluteURL,
+      (url.scheme, url.host(), url.port) == (server.scheme, server.host(), server.port)
+    else { return nil }
     var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalAndRemoteCacheData, timeoutInterval: 10)
     session?.sign(&request)
+    // Nobody asked for this one, so it doesn't count as using the session.
+    request.setValue("1", forHTTPHeaderField: "x-deslop-widget")
     let loader = URLSession(configuration: .ephemeral, delegate: RedirectGuard(), delegateQueue: nil)
     defer { loader.finishTasksAndInvalidate() }
     guard let (data, response) = try? await loader.data(for: request), let status = (response as? HTTPURLResponse)?.statusCode else { return nil }

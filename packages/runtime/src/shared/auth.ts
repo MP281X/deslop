@@ -96,8 +96,12 @@ export function upgradeOnlyHeaders(headers: readonly [string, string][]) {
 
 export const IDENTIFY_PATH = '/api/identify'
 
+// What a Home Screen widget sends with each request. Nobody asked for it, so it counts as a glance.
+export const WIDGET_HEADER = 'x-deslop-widget'
+
+// A use is a person's own act, and a check keeps what they have open. A glance leaves a session as it was, so one nobody uses still ends.
 export type IdentifyPurpose = typeof IdentifyPurpose.Type
-export const IdentifyPurpose = Schema.Literals(['use', 'verify'])
+export const IdentifyPurpose = Schema.Literals(['glance', 'use', 'verify'])
 
 // What an app forwards for Gateway to name the caller.
 export class IdentifyRequest extends Schema.Class<IdentifyRequest, {readonly brand: unique symbol}>(

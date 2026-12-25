@@ -16,8 +16,6 @@ public class DeslopComponentsModule: Module {
   public func definition() -> ModuleDefinition {
     Name("DeslopComponents")
     AsyncFunction("clearKeptPictures") {
-      // A sign-out also empties the Home Screen widget.
-      defer { WidgetCenter.shared.reloadAllTimelines() }
       try KeptPictures.clear()
     }.runOnQueue(Snapshot.queue)
     AsyncFunction("prepareOfflineFiles") { (folder: String) throws in
@@ -29,6 +27,8 @@ public class DeslopComponentsModule: Module {
     AsyncFunction("writeSnapshot") { (app: String, entry: String, value: String?) throws in
       try Snapshot(app, entry).write(value)
     }.runOnQueue(Snapshot.queue)
+
+    AsyncFunction("reloadWidgets") { WidgetCenter.shared.reloadAllTimelines() }
 
     AsyncFunction("mayRestart") { () async -> Bool in
       await mayRestart()
@@ -49,7 +49,7 @@ public class DeslopComponentsModule: Module {
     }
     OnAppEntersBackground {
       DispatchQueue.main.async { self.folds?.stop() }
-      // What was just seen or changed in the app stands on the Home Screen too, outside iOS's daily count.
+      // What was just seen or changed in the app stands on the Home Screen too.
       WidgetCenter.shared.reloadAllTimelines()
     }
     OnStartObserving("reconnected") {

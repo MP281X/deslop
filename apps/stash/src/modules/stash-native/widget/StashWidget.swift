@@ -1,7 +1,7 @@
 import SwiftUI
 import WidgetKit
 
-// The newest saves close together, each picture its own height. A stuck one has a red mark.
+// The newest saves close together, each picture its own height.
 @main struct StashWidget: Widget {
   var body: some WidgetConfiguration {
     homeWidget("The newest saves.") { (scene: PicturesScene, data) in
@@ -18,9 +18,6 @@ import WidgetKit
                   let picture = scene.pictures[place]
                   PictureView(picture: picture, data: picture.path.flatMap { data[$0] })
                     .frame(height: column + 2 > last ? nil : space.size.height * (place == 0 || place == 3 ? 0.6 : 0.4) - 1)
-                    .overlay(alignment: .bottomTrailing) {
-                      if picture.marked { Circle().fill(Color.broken).frame(width: 9, height: 9).padding(8) }
-                    }
                 }
               }
             }

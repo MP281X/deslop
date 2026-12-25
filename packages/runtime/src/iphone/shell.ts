@@ -32,6 +32,7 @@ declare type DeviceModule = {
 	mayRestart: () => PromiseLike<boolean>
 	prepareOfflineFiles: (folder: string) => PromiseLike<void>
 	readSnapshot: (app: string, entry: SnapshotEntry) => PromiseLike<string | null>
+	reloadWidgets: () => PromiseLike<void>
 	writeSnapshot: (app: string, entry: SnapshotEntry, text?: string) => PromiseLike<void>
 }
 
@@ -120,7 +121,14 @@ export function layerIPhoneShell<Routes extends Router.Routes>(options: {
 			const telemetry = yield* Layer.build(layerIPhoneTelemetry(options.name, origins.appOrigin))
 			const shell = layerShell(layerSocketProtocol(session.layerIPhoneSocket, phoneWakes), {
 				acceptSignIn: session.acceptSignIn,
-				endSession: session.signOut(fetch),
+				// The Home Screen widget empties once the key is gone.
+				endSession: Effect.ensuring(
+					session.signOut(fetch),
+					Effect.ignore(
+						kept(() => device.reloadWidgets()),
+						{log: 'Warn', message: 'The Home Screen widget still shows what it last knew'}
+					)
+				),
 				leavesForSignIn: false,
 				read: session.readIPhoneAccount(fetch),
 				recordFirstValue: Context.get(telemetry, FirstValueSink),
