@@ -766,7 +766,7 @@ private struct ZoomScroll: UIViewRepresentable {
     deinit { task?.cancel() }
 
     func show(_ picture: String, in scroll: PictureScroll) {
-      layout(scroll)
+      defer { layout(scroll) }
       guard picture != self.picture else { return }
       self.picture = picture
       task?.cancel()
@@ -811,6 +811,17 @@ private struct ZoomScroll: UIViewRepresentable {
         }
       }
       center(scroll)
+      image.layer.mask = zoomed.wrappedValue ? nil : corners(image)
+    }
+
+    // One of another shape than the page keeps is smaller than its view, and has its corners where it ends itself.
+    private func corners(_ view: UIImageView) -> CALayer? {
+      guard let size = view.image?.size, size.width > 0, size.height > 0 else { return nil }
+      let scale = min(view.bounds.width / size.width, view.bounds.height / size.height)
+      let whole = view.bounds.insetBy(dx: (view.bounds.width - size.width * scale) / 2, dy: (view.bounds.height - size.height * scale) / 2)
+      let mask = CAShapeLayer()
+      mask.path = RoundedRectangle.picture.path(in: whole).cgPath
+      return mask
     }
 
     // On a page of another size it shows as large as it was, about the same point.
