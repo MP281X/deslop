@@ -5,13 +5,11 @@ import {
 	Context,
 	Effect,
 	Exit,
-	FileSystem,
 	Layer,
 	Logger,
 	MutableList,
 	MutableRef,
 	Option,
-	Path,
 	Predicate,
 	Schema,
 	Struct,
@@ -76,11 +74,7 @@ const asked = Effect.provideService(McpSchema.McpRequestContext, {
 const registered = McpServer.toolkit(tools).pipe(
 	Layer.provide(handlers),
 	Layer.provideMerge(layerStructuredTools),
-	Layer.provide([
-		McpServer.McpServer.layer,
-		Path.layer,
-		FileSystem.layerNoop({exists: () => Effect.succeed(false), readFileString: () => Effect.succeed('')})
-	])
+	Layer.provide(McpServer.McpServer.layer)
 )
 
 it.effect(
@@ -113,11 +107,7 @@ it.effect(
 		const context = yield* McpServer.toolkit(tools).pipe(
 			Layer.provide(handlers),
 			Layer.provide(layerStructuredTools),
-			Layer.provide([
-				kept.registry,
-				Path.layer,
-				FileSystem.layerNoop({exists: () => Effect.succeed(false), readFileString: () => Effect.succeed('')})
-			]),
+			Layer.provide(kept.registry),
 			Layer.merge(Logger.layer([Logger.make(() => MutableRef.increment(logged))])),
 			Layer.build
 		)
@@ -169,7 +159,7 @@ it.effect(
 				)
 			),
 			Layer.provide(layerStructuredTools),
-			Layer.provide([kept.registry, Path.layer, FileSystem.layerNoop({})]),
+			Layer.provide(kept.registry),
 			Layer.provideMerge(layerAnswers),
 			Layer.provide(
 				Layer.succeed(

@@ -54,11 +54,6 @@
 	font: 400 0.75rem/1rem var(--font);
 	overflow-wrap: anywhere;
 }
-.ui-row-name small {
-	margin-inline-start: 8px;
-	color: var(--faint);
-	font: 400 0.75rem/1rem var(--font);
-}
 
 .ui-row > .ui-row-end {
 	display: flex;
@@ -70,31 +65,6 @@
 	font-variant-numeric: tabular-nums;
 }
 
-.ui-graph {
-	display: block;
-	overflow: visible;
-	fill: none;
-	stroke: currentColor;
-	stroke-width: 1.5px;
-	stroke-linecap: square;
-}
-.ui-graph > path {
-	vector-effect: non-scaling-stroke;
-}
-/* While any step carries a warning or error, the ordinary hours step back to grey so yellow or orange apps never blend into amber. */
-.ui-graph:has(> [data-tone]) > path:not([data-tone]) {
-	stroke: var(--muted);
-	opacity: 0.45;
-}
-.ui-graph > [data-tone] {
-	stroke-width: 2px;
-}
-.ui-graph > [data-tone='error'] {
-	stroke: var(--error);
-}
-.ui-graph > [data-tone='warning'] {
-	stroke: var(--warning);
-}
 .ui-row > .ui-graph {
 	grid-column: graph;
 	width: 100%;

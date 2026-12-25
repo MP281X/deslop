@@ -1,8 +1,10 @@
 #!/usr/bin/env node
 
+import {brotliCompressSync} from 'node:zlib'
+
 import {NodeRuntime, NodeServices} from '@effect/platform-node'
 
-import {Array, Effect, FileSystem, Hash, Path, Record, Schema, String, pipe} from 'effect'
+import {Array, Effect, FileSystem, Hash, Option, Path, Record, Schema, String, pipe} from 'effect'
 import type {PlatformError} from 'effect'
 
 import type {ChildProcessSpawner} from 'effect/process'
@@ -11,6 +13,9 @@ import type {Plugin} from 'vite-plus'
 import {build as pack} from 'vite-plus/pack'
 
 import {offlineWorker} from '@deslop/runtime/web/offline'
+
+// Browsers with a native light-dark(): an older target lowers it to a prefers-color-scheme query, so a page whose scheme its host or gallery sets would still follow the device.
+const CSS_TARGET = ['chrome123', 'edge123', 'firefox120', 'safari17.5']
 
 type AppConfig = typeof AppConfig.Type
 // What an app's manifest says of its server, and of its web page where the house's needs more than its title.
@@ -43,6 +48,15 @@ const splitLibraries: Plugin = {
 		}
 	}),
 	name: 'split-libraries'
+}
+
+// A library that says its licence in documentation keeps it, as a comment every build leaves in.
+const keepLicences: Plugin = {
+	name: 'keep-licences',
+	transform: {
+		filter: {code: /MIT License|Copyright \(c\)/iu},
+		handler: String.replaceAll(/(?<=^[\t ]*)\/\*\*?(?!!)(?=(?:(?!\*\/)[^])*(?:MIT License|Copyright \(c\)))/gimu, '/*!')
+	}
 }
 
 // A page with a design of its own exports it as `document`: the whole HTML, and what else its build adds.
@@ -106,10 +120,9 @@ const buildClient = Effect.fnUntraced(function* (config: AppConfig['config']) {
 	const iconLicense = yield* fs.readFile('../../packages/components/node_modules/@phosphor-icons/core/LICENSE')
 	yield* Effect.tryPromise({
 		catch: cause => BuildError.make({cause, message: 'Vite build failed'}),
-		// Browsers with a native light-dark(): an older target lowers it to a prefers-color-scheme query, so a page whose scheme its host or gallery sets would still follow the device.
 		try: () =>
 			build({
-				build: {cssTarget: ['chrome123', 'edge123', 'firefox120', 'safari17.5'], outDir: 'dist/client'},
+				build: {cssTarget: CSS_TARGET, outDir: 'dist/client'},
 				plugins: [
 					{
 						buildStart() {
@@ -145,16 +158,29 @@ const buildClient = Effect.fnUntraced(function* (config: AppConfig['config']) {
 				publicDir: 'src/web/public'
 			})
 	})
+	// Packed once and as small as brotli gets, which takes too long to do for each request.
+	yield* fs.makeDirectory('dist/packed/assets', {recursive: true})
+	yield* pipe(
+		yield* fs.readDirectory('dist/client/assets'),
+		Array.filter(name => Option.isSome(String.match(name, /\.(?:css|js|svg)$/u))),
+		Effect.forEach(
+			Effect.fnUntraced(function* (name) {
+				const file = yield* fs.readFile(`dist/client/assets/${name}`)
+				yield* fs.writeFile(`dist/packed/assets/${name}`, brotliCompressSync(file))
+			}),
+			{concurrency: 1}
+		)
+	)
 })
 
 const buildApp = Effect.gen(function* () {
 	const fs = yield* FileSystem.FileSystem
 	const manifest = yield* Schema.decodeEffect(AppConfig)(yield* fs.readFileString('package.json'))
 	// Vite and the pack replace what they write; a part the app no longer has leaves nothing behind.
+	yield* fs.remove('dist/packed', {force: true, recursive: true})
 	yield* (yield* fs.exists('src/web'))
 		? buildClient(manifest.config)
 		: fs.remove('dist/client', {force: true, recursive: true})
-	yield* fs.remove('dist/style.css', {force: true})
 	yield* Effect.tryPromise({
 		catch: cause => BuildError.make({cause, message: 'Server pack failed'}),
 		try: () =>
@@ -163,13 +189,18 @@ const buildApp = Effect.gen(function* () {
 				// The client built beside it stays.
 				clean: false,
 				copy: Array.map(manifest.config.tools, from => ({from, to: 'bin'})),
+				css: {minify: true, target: CSS_TARGET},
 				deps: {alwaysBundle: [/./u], onlyBundle: false},
 				entry: ['src/server.ts'],
 				// The icon a server serves at /icon, as its SVG markup.
 				loader: {'.css': 'empty', '.png': 'dataurl', '.svg': 'text'},
-				outputOptions: {entryFileNames: 'server.js'}
+				// Half of a server is what its libraries say of themselves; only their licences ship.
+				outputOptions: {comments: {jsdoc: false, legal: true}, entryFileNames: 'server.js'},
+				plugins: [keepLicences]
 			})
 	})
+	// The pages' own sheet, which the server's views name but never send.
+	yield* fs.remove('dist/style.css', {force: true})
 })
 
 NodeRuntime.runMain(Effect.provide(buildApp, NodeServices.layer))

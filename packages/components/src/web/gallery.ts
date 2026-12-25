@@ -1,4 +1,5 @@
 import './system.css'
+import './gallery.css'
 
 import {Array, Function, Option, Record} from 'effect'
 
@@ -111,7 +112,7 @@ export function Gallery<M>(h: Html.H<M>, scheme: Scheme, still: Press) {
 					content: Function.constUndefined,
 					read: LOADING,
 					title: 'Loading',
-					waiting: () => TileBones(h, panelLayout(12))
+					waiting: () => TileBones(h, panelLayout(12), scheme)
 				},
 				name: 'Stash',
 				retry: still
