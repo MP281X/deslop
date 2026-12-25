@@ -55,6 +55,17 @@
 			width: 100%;
 			height: 100%;
 		}
+
+		/* An app's icon keeps its 32 whole pixels: its clear edge reaches past the mark. */
+		> img[data-pixel] {
+			width: 32px;
+			height: 32px;
+			margin: -5px;
+		}
+
+		&:has(> img[data-pixel]) {
+			overflow: visible;
+		}
 	}
 
 	.ui-picture,
