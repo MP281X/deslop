@@ -36,7 +36,7 @@ const OWN_CLASS = /\.(?!ui-)[a-z]/iu
 // Generated content that is only a glyph, such as a disclosure triangle, with no alternative text after it.
 const SPOKEN_GLYPH = /^(?<quote>['"])[^\p{L}\p{N}'"]+\k<quote>$/u
 
-// Deslop's design scale, the one every web view, stylesheet and MCP App uses, in Geist Mono on a page and in Geist in a card in a chat. Type roles: axis and key 11/16, meta and controls 12/16, body 13/20, a row and the app's name in its bar 14/20, a coarse pointer's input and a figure's context 16/24, an open item's name 20/28, readout 24/28, and a page's one focal figure 40/40.
+// Deslop's design scale, the one every web view, stylesheet and MCP App uses, in Geist Mono on a page and in the chat's own type in a card in a chat. Type roles: axis and key 11/16, meta and controls 12/16, body 13/20, a row and the app's name in its bar 14/20, a coarse pointer's input and a figure's context 16/24, an open item's name 20/28, readout 24/28, and a page's one focal figure 40/40.
 const FONT_SIZES = [11, 12, 13, 14, 16, 20, 24, 40]
 // Regular text, a strong word or a control's label, and a heading.
 const FONT_WEIGHTS = [400, 500, 600]

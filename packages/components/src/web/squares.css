@@ -18,6 +18,10 @@
 			background: color-mix(in srgb, var(--error) 14%, transparent);
 		}
 	}
+	/* On one line, so the rows stand still when the font comes. */
+	.ui-row-name {
+		white-space: nowrap;
+	}
 	/* What it ends with stands under the name. */
 	.ui-row-name > span + span {
 		font-variant-numeric: tabular-nums;
@@ -70,6 +74,7 @@
 	.ui-split-list > .ui-row > .ui-row-name {
 		display: flex;
 		flex-wrap: wrap;
+		white-space: normal;
 		align-items: baseline;
 		justify-content: space-between;
 		column-gap: 8px;

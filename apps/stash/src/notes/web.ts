@@ -1,12 +1,11 @@
 import type {DateTime} from 'effect'
-import {Array, Option, String, pipe} from 'effect'
+import {Array, Option, String, Struct, pipe} from 'effect'
 
-import {STATUS, ageOf, noneFor, noneYetOf} from '@deslop/components/format'
-import {STATE_SYMBOLS} from '@deslop/components/sections'
-import {AnswerRows} from '@deslop/components/web/answer'
-import {Empty} from '@deslop/components/web/feedback'
+import {STATUS, ageOf, countOf, noneFor, noneOf} from '@deslop/components/format'
+import {AnswerCard, AnswerRows} from '@deslop/components/web/answer'
 import type {WebHost} from '@deslop/components/web/page'
 import {Mark, Picture} from '@deslop/components/web/status'
+import {appIcon} from '@deslop/components/web/wall'
 
 import type {NoteItem} from './contract.ts'
 import {openTarget} from './shared.ts'
@@ -32,19 +31,19 @@ function lineOf(note: NoteItem, site: string) {
 	)
 }
 
-// The notes search_notes found, each its picture, title, where it is from or why it failed, and when it was saved. The view loads nothing itself, so each picture arrives inside it; a note without one leads with its kind's symbol.
+// The notes search_notes found: how many, or in colour how many failed or wait for another try; one alone by its title.
 export function notesAnswer(
 	h: WebHost,
 	notes: readonly {readonly note: NoteItem; readonly picture: Option.Option<string>}[],
-	options: {readonly now: DateTime.Utc; readonly query: Option.Option<string>}
+	options: {readonly now: DateTime.Utc; readonly query: Option.Option<string>; readonly total: number}
 ) {
-	if (Array.isReadonlyArrayEmpty(notes)) {
-		return Option.match(options.query, {
-			onNone: () => Empty(h, {symbol: STATE_SYMBOLS.missing, title: noneYetOf('notes')}),
-			onSome: text => Empty(h, {symbol: STATE_SYMBOLS.search, title: noneFor('notes', text)})
+	if (!Array.isReadonlyArrayNonEmpty(notes)) {
+		return AnswerCard(h, {
+			headline: Option.match(options.query, {onNone: () => noneOf('notes'), onSome: text => noneFor('notes', text)}),
+			marks: [Mark(h, appIcon('stash'))]
 		})
 	}
-	return AnswerRows(
+	const body = AnswerRows(
 		h,
 		Array.map(notes, found => {
 			const failedTone = Option.isSome(found.note.retryAt) ? 'warning' : 'error'
@@ -62,4 +61,65 @@ export function notesAnswer(
 			}
 		})
 	)
+	const marks = [
+		Mark(h, appIcon('stash')),
+		...pipe(
+			notes,
+			Array.map(Struct.get('picture')),
+			Array.getSomes,
+			Array.take(3),
+			Array.map(picture => Mark(h, {picture}))
+		)
+	]
+	const states = pipe(
+		notes,
+		Array.filter(found => found.note.status === 'failed'),
+		Array.map(found => (Option.isSome(found.note.retryAt) ? STATUS.waiting : STATUS.failed))
+	)
+	if (Array.isReadonlyArrayNonEmpty(states)) {
+		const tone = Array.contains(states, STATUS.failed) ? 'error' : 'warning'
+		if (notes.length === 1) {
+			const only = notes[0].note
+			return AnswerCard(h, {
+				body,
+				detail: Array.join([titleOf(only), ...Option.toArray(reasonOf(only))], ' · '),
+				headline: states[0],
+				marks,
+				tone
+			})
+		}
+		const shown = options.total > notes.length ? `${notes.length} of ` : ''
+		return AnswerCard(h, {
+			body,
+			detail: `${shown}${countOf(options.total, 'note', 'notes')}`,
+			headline: pipe(
+				[STATUS.failed, STATUS.waiting],
+				Array.map(word => ({count: Array.countBy(states, state => state === word), word})),
+				Array.filter(state => state.count > 0),
+				Array.map(state => `${state.count} ${String.toLowerCase(state.word)}`),
+				Array.join(', ')
+			),
+			marks,
+			tone
+		})
+	}
+	if (notes.length === 1) {
+		const only = notes[0]
+		const mark = sourceMark(openTarget(only.note), {photo: Option.isSome(only.note.file)})
+		return AnswerCard(h, {
+			body,
+			detail: `${mark.label} · ${ageOf(only.note.createdAt, options.now)}`,
+			headline: titleOf(only.note),
+			marks
+		})
+	}
+	return AnswerCard(h, {
+		body,
+		detail: Option.match(options.query, {
+			onNone: () => titleOf(notes[0].note),
+			onSome: text => `for “${String.trim(text)}”`
+		}),
+		headline: countOf(options.total, 'note', 'notes'),
+		marks
+	})
 }
