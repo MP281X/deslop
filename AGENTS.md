@@ -9,7 +9,7 @@ One developer, one user: break routes, RPCs, keys and stored shapes; no aliases.
 - **Access.** Only Gateway identifies callers (tailnet device or GitHub sign-in). Keep private documents, credentials and visitor details out of model context.
 - **Dependencies.** Ask before adding one.
 - **Apps.** Server plus any mix of web, iPhone and MCP; web and iPhone share one Effect model. Scaffold with `vp create app -- --name <name>` (`--part web|iphone|mcp`, repeatable), never by copying. Extend `@deslop/components` over app-local markup, except custom-designed public pages (`view.ts`, `view.css`). View parts: `vp run --filter @deslop/components gallery`. Design folded, one-handed first; keep selection, scroll, focus and pending work across folds.
-- **iPhone uploads.** TestFlight only, automatic daily. For an earlier one on request, run `gh workflow run deploy.yaml`.
+- **iPhone uploads.** TestFlight only, automatic hourly. For an earlier one on request, run `gh workflow run deploy.yaml`.
 - **Agent rules.** Show me any rule a change to `agents/` or `AGENTS.md` would drop and let me decide.
 
 ## My taste

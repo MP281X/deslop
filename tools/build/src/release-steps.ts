@@ -270,7 +270,7 @@ const deployments = Effect.fnUntraced(function* (options: string[]) {
 	return result.stdout
 })
 
-// A TestFlight build expires after 90 days, so its record counts for 85 and the next daily run renews an unchanged app.
+// A TestFlight build expires after 90 days, so its record counts for 85 and the next hourly run renews an unchanged app.
 // A change taken back uploads again: only the newest upload counts. A rerun of an older run never replaces a newer one's.
 export const inTestFlight = Effect.fn('ReleaseSteps.inTestFlight')(function* (build: Build) {
 	const release = yield* Config.Int('RELEASE_NUMBER')

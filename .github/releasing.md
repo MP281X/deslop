@@ -33,15 +33,15 @@ Publishable tools copy `tools/lint`'s publish fields and `pack.deps`, start at `
 
 ## Follow a release
 
-Merging to `main` publishes changed npm packages and skips Apple (daily upload cap). Changed iPhone apps upload without npm in three ways:
+Merging to `main` publishes changed npm packages and skips Apple (its daily cap covers all apps together: it refused after 149 uploads). Changed iPhone apps upload without npm in three ways:
 
-- **Daily:** 04:23 UTC from `main`.
+- **Hourly:** at :23 from 08:23 to 01:23 and at 05:23, Rome time, from `main`.
 - **On request:** `gh workflow run deploy.yaml` from `main`.
-- **Pre-merge:** push `testflight/<name>`; next daily restores `main`.
+- **Pre-merge:** push `testflight/<name>`; next hourly run restores `main`.
 
 - **Manual npm:** `gh workflow run deploy.yaml -f servers=true` from `main`.
 - **Reruns:** keep their run number, skipping npm or TestFlight if a later run already shipped (summary says which).
-- **Apple:** one app's failure doesn't block the others. Apple rejects duplicate build numbers, so a run failing after upload without recording can't be retried; next daily re-uploads it. Uploaded ≠ processed: check TestFlight tab.
+- **Apple:** one app's failure doesn't block the others. Apple rejects duplicate build numbers, so a run failing after upload without recording can't be retried; next hourly run re-uploads it. Uploaded ≠ processed: check TestFlight tab.
 - **npm:** published versions appear via `npm view @deslop/<name> version` (registry may lag several minutes).
 - **Production:** update timer installed the release once `/api/runtime` returns 200 with the new version.
 - **Follow-up:** once authorized, finish Apple Developer IDs/capabilities and App Store Connect TestFlight groups in T3 browser, and T3 MCP registration ([Keyring and MCP](../agents/skills/server/references/setup.md#keyring-and-mcp)) for new/moved MCP servers.
