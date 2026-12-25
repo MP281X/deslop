@@ -93,6 +93,12 @@ export class Crowd {
 		}
 	}
 
+	// These were broken only for show.
+	mend(shown: readonly number[]) {
+		for (const broken of shown) MutableHashSet.remove(this.broke, broken)
+		this.all = []
+	}
+
 	// Another game: every giant is whole.
 	heal() {
 		MutableHashSet.clear(this.broke)
