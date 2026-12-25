@@ -9,6 +9,7 @@ import {
 	Equal,
 	Predicate,
 	FileSystem,
+	Function,
 	Layer,
 	Number,
 	Option,
@@ -153,26 +154,31 @@ export class Media extends Context.Service<Media>()('@deslop/stash/media/server/
 			return Option.flatMap((yield* probe(file)).format, Struct.get('duration'))
 		})
 
-		// Whether a video has a whole frame at least every 10 seconds, from its start to its end.
-		const hasWholeFrames = Effect.fnUntraced(function* (video: string, seconds: number) {
-			const frames = yield* local(
-				'ffprobe',
-				'list the frames',
-				// What the decoder itself calls whole: a file may mark more.
-				['-skip_frame', 'nokey', '-select_streams', 'v:0', '-show_entries', 'frame=pts_time', '-of', 'csv=p=0', video]
-			)
-			const times = pipe(
-				new TextDecoder().decode(frames),
-				String.split('\n'),
-				Array.map(line => Number.parse(Array.headNonEmpty(String.split(line, ',')))),
-				Array.getSomes
-			)
-			return pipe(
-				[0, ...times],
-				Array.zip([...times, seconds]),
-				Array.every(gap => gap[1] - gap[0] <= 10)
-			)
-		})
+		// Whether a video has a whole frame at least every 10 seconds, from its start to its end. Some decoders skip nothing, as for VP9: listing a long video then takes as long as decoding it, so past 5 seconds the answer is no.
+		const hasWholeFrames = Effect.fnUntraced(
+			function* (video: string, seconds: number) {
+				const frames = yield* local(
+					'ffprobe',
+					'list the frames',
+					// What the decoder itself calls whole: a file may mark more.
+					['-skip_frame', 'nokey', '-select_streams', 'v:0', '-show_entries', 'frame=pts_time', '-of', 'csv=p=0', video]
+				)
+				const times = pipe(
+					new TextDecoder().decode(frames),
+					String.split('\n'),
+					Array.map(line => Number.parse(Array.headNonEmpty(String.split(line, ',')))),
+					Array.getSomes
+				)
+				return pipe(
+					[0, ...times],
+					Array.zip([...times, seconds]),
+					Array.every(gap => gap[1] - gap[0] <= 10)
+				)
+			},
+			Effect.timeout('5 seconds'),
+			Effect.tapError(error => Effect.logInfo('The whole frames were not listed; decoding every frame', error)),
+			Effect.orElseSucceed(Function.constFalse)
+		)
 
 		const sample = Effect.fnUntraced(function* (video: string, work: string) {
 			const length = yield* Effect.fromOption(yield* lengthOf(video), () =>
