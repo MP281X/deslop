@@ -48,11 +48,17 @@
 	grid-template-columns: minmax(0, 1fr);
 	color: var(--fg);
 	text-decoration: none;
-	transition: scale 160ms ease-out;
+	transition: scale var(--motion) ease-out;
 	-webkit-tap-highlight-color: transparent;
 }
 .ui-tile > a:active {
 	scale: 0.97;
+}
+@media (prefers-reduced-motion: reduce) {
+	.ui-tile > a:active {
+		scale: none;
+		opacity: 0.6;
+	}
 }
 
 .ui-tile-cover {
@@ -155,5 +161,41 @@
 @container pane (width < 480px) {
 	.ui-tiles-grid {
 		grid-template-columns: repeat(var(--narrow-columns, 3), minmax(0, 1fr));
+	}
+}
+
+/* Every picture in its own shape: `masonry` says where each stands in columns, and the styles alone how wide those are. */
+.ui-tiles[data-masonry] {
+	container-type: inline-size;
+}
+
+.ui-masonry {
+	--gap: 4px;
+	--across: calc((100cqw - (var(--columns) - 1) * var(--gap)) / var(--columns));
+	position: relative;
+	display: grid;
+	grid-template-columns: repeat(auto-fill, minmax(min(200px, 100% / 3 - 4px), 1fr));
+	column-gap: var(--gap);
+	height: calc(var(--top) * var(--across) + var(--gaps) * var(--gap));
+
+	> .ui-tile,
+	> .ui-tile-cover {
+		position: absolute;
+		top: calc(var(--top) * var(--across) + var(--gaps) * var(--gap));
+		left: calc(var(--column) * (var(--across) + var(--gap)));
+		width: calc(var(--span) * (var(--across) + var(--gap)) - var(--gap));
+		height: calc(var(--height) * var(--across));
+		aspect-ratio: auto;
+	}
+
+	> .ui-tile > a,
+	> .ui-tile > a > .ui-tile-cover {
+		height: 100%;
+		aspect-ratio: auto;
+	}
+}
+@container pane (width < 480px) {
+	.ui-masonry {
+		--gap: 3px;
 	}
 }

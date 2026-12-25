@@ -132,7 +132,7 @@ public extension View {
   }
   try? await Task.sleep(for: .seconds(2))
   guard app.applicationState == .background, presented().allSatisfy({ $0.view.viewWithTag(Reopens.tag) != nil }) else { return false }
-  ReadingPosition.leave()
+  Reading.leave()
   return true
 }
 

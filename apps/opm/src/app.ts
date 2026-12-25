@@ -244,7 +244,7 @@ const Screen = Component.define({
 			if (previous?.number === target?.number && previous?.series === target?.series) {
 				return $.evolve({route: next.route})
 			}
-			const result = $.set({
+			return $.set({
 				...newRenderer($.model),
 				hasListBehind: Predicate.isNotUndefined(target) && (Predicate.isUndefined(previous) || $.model.hasListBehind),
 				manifest: AsyncResult.initial(),
@@ -254,12 +254,7 @@ const Screen = Component.define({
 				readerSize: $.model.native ? $.model.readerSize : ReaderSize.make({}),
 				reported: HashSet.empty(),
 				route: next.route
-			})
-			if (Predicate.isNotUndefined(previous) && Predicate.isNotUndefined(target)) {
-				return result.viewTransition(['design-layout'])
-			}
-			// The reader slides in as a chapter opens and out as it closes.
-			return result.viewTransition([Predicate.isUndefined(target) ? 'design-detail-out' : 'design-detail-in'])
+			}).viewTransition([Predicate.isUndefined(previous) ? 'design-detail-in' : 'design-page'])
 		},
 		Searched: ($, next) => ($.model.query === next.query ? $.model : $.evolve({query: next.query})),
 		Select: ($, next) => {

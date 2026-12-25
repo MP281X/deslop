@@ -156,6 +156,13 @@ function wasTravelled($: Step, id: RideId) {
 	return Option.exists(shownRides($.model), rides => travelled(itinerary(rides, clockOf($.model, $.props.now)), id))
 }
 
+// Just back in the app.
+function returning(model: Model) {
+	return Option.exists(model.returned, at =>
+		pipe(at, DateTime.addDuration(RETURNING), DateTime.isGreaterThan(DateTime.nowUnsafe()))
+	)
+}
+
 // What the ride at the address goes back to: home, where the next ride stands open, or the trips travelled for one of them.
 function listOf($: Step) {
 	return Option.exists(targetOf($.model.route), id => wasTravelled($, id)) ? past : home
@@ -214,11 +221,7 @@ function withBoard($: Step, board: BoardRead) {
 		board
 	})
 	// A connection that lived on has no answer to give, and what changes later moves nothing under the finger.
-	const answered =
-		newlyAnswered($.model, next.model) &&
-		Option.exists(next.model.returned, at =>
-			pipe(at, DateTime.addDuration(RETURNING), DateTime.isGreaterThan(DateTime.nowUnsafe()))
-		)
+	const answered = newlyAnswered($.model, next.model) && returning(next.model)
 	const same = Option.exists(
 		Option.all({after: shownRides(next.model), before: shownRides($.model)}),
 		found =>
@@ -226,14 +229,10 @@ function withBoard($: Step, board: BoardRead) {
 	)
 	const live = isSavedRead($.model.board) === isSavedRead(board)
 	if (same && live && !answered) return next
-	const settled = next.evolve({
+	return next.evolve({
 		...holding(next.model, heldRide(next.model, $.props)),
 		returned: Option.filter(next.model.returned, () => !answered)
 	})
-	// The first rides simply stand there, and so do the same ones.
-	return Option.isNone(shownRides($.model)) || (same && Equal.equals(settled.model.held, $.model.held))
-		? settled
-		: settled.viewTransition(['design-page'])
 }
 
 // Opens or closes a ticket. The Live Activity's link is used up by it, so its next tap counts again.
@@ -356,12 +355,11 @@ export const update = {
 			// Control Centre or a call came over the screen: nobody left it.
 			onNone: () => step,
 			onSome: left => {
-				const settled = step.evolve({
+				const back = step.evolve({
 					...holding(step.model, heldRide(step.model, $.props)),
 					left: Option.none(),
 					returned: Option.some(now)
 				})
-				const back = Equal.equals(settled.model.held, $.model.held) ? settled : settled.viewTransition(['design-page'])
 				// The Live Activity's link may be what brought them back.
 				return Option.isNone(ticketLinkOf($.model.route)) &&
 					pipe(left, DateTime.addDuration(GLANCED), DateTime.isLessThan(now))
@@ -387,7 +385,13 @@ export const update = {
 		const held = Equal.equals(ticketLinkOf($.model.route), ticketLinkOf(message.route))
 			? next.model.held
 			: heldRide(next.model, $.props)
-		return next.evolve(holding(next.model, held)).viewTransition(['design-page'])
+		const settled = next.evolve(holding(next.model, held))
+		// Whoever comes back after a while, or was at a ride that is gone, is taken home without having asked: that fades nothing.
+		const gone = Option.exists(
+			Option.all({id: targetOf($.model.route), rides: shownRides($.model)}),
+			at => !hasRide(at.rides, at.id)
+		)
+		return returning($.model) || gone ? settled : settled.viewTransition(['design-page'])
 	},
 	SavedDocuments: ($, message) => $.evolve({savedDocuments: message.ids}),
 	Select: ($, message) => showTicket($, Option.some(message.id))

@@ -43,6 +43,22 @@ struct TileShape: Decodable, Equatable {
   let shape: Double
   // The first stands two columns wide beside three lines of the others, such as the chapter being read.
   let leads: Bool
+  // Each picture in its own shape instead, as one of these for the width there is.
+  var walls: [Wall]?
+
+  struct Wall: Decodable, Equatable {
+    let columns: Int
+    let boxes: [Box]
+  }
+
+  // In columns across and column widths down, with the gaps over it.
+  struct Box: Decodable, Equatable {
+    let column: Int
+    let gaps: Int
+    let height: Double
+    let span: Int
+    let top: Double
+  }
 }
 
 final class TileListProps: UIBaseViewProps {
@@ -54,17 +70,45 @@ final class TileListProps: UIBaseViewProps {
   var onLost = EventDispatcher()
 }
 
-// A grid of pictures fed with data: only the lines on screen are drawn, and a change redraws only the tiles whose data changed.
+// Where the reader last left the grid, none at its start. Nothing draws it, so scrolling draws nothing anew.
+@MainActor
+final class Reading {
+  private static weak var shown: Reading?
+  // A newer version starts in the same process, so its first grid finds the place here.
+  private static var left: TileGrid.Place?
+
+  var place: TileGrid.Place?
+  // How far it is scrolled, and how far it could be.
+  var stand = Stand()
+  var phase = ScrollPhase.idle
+  var held: Bool { phase == .tracking || phase == .interacting }
+  // By a finger or its glide.
+  var moves: Bool { held || phase == .decelerating }
+
+  struct Stand: Equatable {
+    var y: CGFloat = 0
+    var end: CGFloat = 0
+  }
+
+  static func leave() { left = shown?.place }
+
+  func begin() {
+    (place, Self.left) = (Self.left, nil)
+    Self.shown = self
+  }
+}
+
+// A grid of pictures fed with data: only the tiles on screen are drawn, a change redraws only those whose data changed, and a fold moves the ones it has.
 struct TileListView: ExpoSwiftUI.View {
   @ObservedObject var props: TileListProps
   @State private var tiles: [TileContent] = []
   @State private var shape: TileShape?
-  @State private var position = ReadingPosition()
+  @State private var position = ScrollPosition()
+  @State private var reading = Reading()
+  // How far it is scrolled, in steps: only the tiles about there are drawn.
+  @State private var step = 0
   @Environment(\.pagePose) private var pose
   @Environment(\.pageReturns) private var returns
-  @Environment(\.horizontalSizeClass) private var width
-  @Environment(\.dynamicTypeSize) private var text
-  @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
   init(props: TileListProps) {
     self.props = props
@@ -79,72 +123,110 @@ struct TileListView: ExpoSwiftUI.View {
     guard let nextShape = try? JSONDecoder().decode(TileShape.self, from: Data(feed.shape.utf8)),
       let next = try? JSONDecoder().decode([TileContent].self, from: Data(feed.tiles.utf8))
     else { return }
-    // A tile or a few that come or go move; another list altogether stands there at once.
-    let few = !tiles.isEmpty && !next.isEmpty && abs(tiles.count - next.count) <= 12
-    let held = position.held()
-    withAnimation(few && !reduceMotion ? .smooth(duration: 0.3) : nil) {
+    if shape == nil { reading.begin() }
+    reading.place = reading.place?.kept(in: next)
+    // The others close up where the person deleted one.
+    let deleted = tiles.contains { tile in tile.pending == true && !next.contains { $0.id == tile.id } }
+    Motion.change(moves: deleted) {
       tiles = next
       shape = nextShape
     }
-    noteLines()
-    position.keep(held)
+    if reading.phase == .idle { hold() }
   }
 
-  // Every shape the page takes, also the ones iOS gives it for its own pictures while the app is away, such as without the strip beside it: any of them, as another text size, measures the lines anew.
-  private struct Pose: Equatable {
-    let room: CGFloat?
-    let text: DynamicTypeSize
-    let wide: Bool
-    let width: UserInterfaceSizeClass?
-    let window: String?
+  private static let stride: CGFloat = 200
+
+  // The strip beside the page is margin enough. Pictures in their own shapes run from edge to edge.
+  private var margins: EdgeInsets {
+    let least: CGFloat = shape?.walls == nil ? 10 : 0
+    return EdgeInsets(top: 0, leading: max(least, pose?.insets.leading ?? 0), bottom: 20, trailing: max(least, pose?.insets.trailing ?? 0))
   }
 
-  private var wide: Bool { pose?.wide ?? false }
+  private var grid: TileGrid? {
+    guard let shape, let pose, !tiles.isEmpty else { return nil }
+    return TileGrid(shape, tiles: tiles.count, wide: pose.wide, width: pose.width - margins.leading - margins.trailing)
+  }
 
-  private var lines: [TileLine] { shape.map { TileLine.lines(tiles, shape: $0, wide: wide) } ?? [] }
+  // Back to where the reader left it.
+  private func hold() {
+    guard let grid else { return }
+    let top = reading.place.map(grid.top) ?? 0
+    step = Int(top / Self.stride)
+    if reading.place == nil { position.scrollTo(edge: .top) } else { position.scrollTo(y: top) }
+  }
 
-  // Tells whoever keeps the reading place which tiles each line holds now.
-  private func noteLines() {
-    guard let shape, !tiles.isEmpty else { return position.rows = RowPlaces { [] } }
-    // The edge's row comes first.
-    position.rows = RowPlaces { [tiles, wide] in
-      [(id: "", lines: [[]] + TileLine.lines(tiles, shape: shape, wide: wide).map { $0.tiles.map(\.id) })]
+  private struct Drawn: Identifiable {
+    let tile: TileContent
+    let frame: CGRect
+    let at: Int
+    var id: String { tile.id }
+  }
+
+  // The tiles in view and about half a screen around it.
+  private func drawn(_ grid: TileGrid) -> [Drawn] {
+    let screen = pose?.height ?? 0
+    let from = CGFloat(step) * Self.stride - screen / 2
+    let to = CGFloat(step + 1) * Self.stride + screen * 1.5
+    return zip(tiles, grid.frames).enumerated().compactMap { at, item in
+      item.1.maxY > from && item.1.minY < to ? Drawn(tile: item.0, frame: item.1, at: at) : nil
     }
   }
 
   var body: some View {
-    List {
-      if let shape, !tiles.isEmpty {
-        Section {
-          // iOS rounds a section's first and last rows, which would cut the outer tiles' corners.
-          TilesEdge()
-          ForEach(lines) { line in
-            TileLineView(line: line, shape: shape.shape, accent: accent, send: send).equatable()
-              .padding(.bottom, TileLineView.gap).bareRow()
+    ScrollView {
+      if let grid {
+        ZStack(alignment: .topLeading) {
+          Color.clear.frame(height: grid.height)
+          // Each keeps its place in the page as it goes on and off screen, and as a fold moves it.
+          ForEach(drawn(grid)) { item in
+            view(item.tile).frame(width: item.frame.width, height: item.frame.height)
+              .offset(x: item.frame.minX, y: item.frame.minY)
+              .accessibilitySortPriority(-Double(item.at))
           }
-          TilesEdge()
         }
+        .background { TopTap(leads: pose?.across != false).allowsHitTesting(false) }
+        // It takes the width it is given: asking for its own would push the page aside.
+        .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
       }
     }
-    // The edges are lower than a row.
-    .environment(\.defaultMinListRowHeight, 1)
-    .listStyle(.insetGrouped)
-    .contentMargins(.top, 0, for: .scrollContent)
-    // Clear of the screen's foot.
-    .contentMargins(.bottom, 20, for: .scrollContent)
-    // iOS adds the strip beside the page twice to a list that still moves as the Duo folds, and keeps it so: the list takes it as a margin of its own instead.
-    .contentMargins(.leading, max(10, pose?.insets.leading ?? 0), for: .scrollContent)
-    .contentMargins(.trailing, max(10, pose?.insets.trailing ?? 0), for: .scrollContent)
+    .contentMargins(.all, margins, for: .scrollContent)
     .ignoresSafeArea(.container, edges: .horizontal)
     .scrollIndicators(.hidden)
-    .onChange(of: returns) { position.start(animated: !reduceMotion) }
-    .background { ListPlace(position: position, leads: pose?.across != false) }
-    .onChange(of: Pose(room: pose?.room, text: text, wide: wide, width: width, window: pose?.window)) {
-      position.save()
-      noteLines()
+    .scrollPosition($position)
+    .onScrollPhaseChange { before, phase in
+      reading.phase = phase
+      // Something else than a finger moved it, such as a tap on the clock. One too short to reach its place still has it.
+      guard before == .animating, phase == .idle, let grid else { return }
+      let kept = min(reading.place.map(grid.top) ?? 0, max(reading.stand.end, 0))
+      if abs(kept - reading.stand.y) > 1 { reading.place = grid.place(reading.stand.y, in: tiles) }
+    }
+    .onScrollGeometryChange(for: Reading.Stand.self) {
+      let above = $0.contentInsets.top
+      return Reading.Stand(y: $0.contentOffset.y + above, end: $0.contentSize.height + above + $0.contentInsets.bottom - $0.containerSize.height)
+    } action: { _, stand in
+      reading.stand = stand
+      if reading.moves { reading.place = grid?.place(stand.y, in: tiles) }
+    }
+    .onScrollGeometryChange(for: Int.self) { Int(($0.contentOffset.y + $0.contentInsets.top) / Self.stride) } action: { step = $1 }
+    .onChange(of: grid) {
+      // A fold ends a glide, but never pulls the grid from under a finger.
+      if reading.held { return }
+      reading.phase = .idle
+      hold()
+    }
+    .onChange(of: returns) {
+      reading.place = nil
+      // From far down it glides over the first lines alone, or it would rush past tiles whose pictures are not there yet.
+      let near = pose?.height ?? 0
+      if reading.stand.y > near { position.scrollTo(y: near) }
+      DispatchQueue.main.async { withAnimation(Motion.still ? nil : .default) { position.scrollTo(edge: .top) } }
     }
     .environment(\.itemLost, ItemLost { [props] in props.onLost(["id": $0, "picture": $1]) })
     .onChange(of: Feed(tiles: props.tiles, shape: props.shape), initial: true) { take($1) }
+  }
+
+  private func view(_ tile: TileContent) -> some View {
+    TileView(tile: tile, accent: accent, radius: shape?.walls == nil ? 20 : 0, send: send).equatable().environment(\.itemId, tile.id)
   }
 
   private var accent: Color { Color(token: props.accent) ?? .primary }
@@ -160,13 +242,6 @@ struct TileSend {
   let act: (String) -> Void
 }
 
-extension View {
-  // A row with no card of its own, on the page's margin.
-  func bareRow() -> some View {
-    listRowBackground(Color.clear).listRowInsets(EdgeInsets()).listRowSeparator(.hidden)
-  }
-}
-
 private struct ActButtons: View {
   let acts: [TileContent.Act]
   let send: (String) -> Void
@@ -180,138 +255,32 @@ private struct ActButtons: View {
   }
 }
 
-// The first or the last row of a section of tiles, as good as no height.
-private struct TilesEdge: View {
-  var body: some View {
-    Color.clear.frame(height: 1).bareRow().accessibilityHidden(true)
-  }
-}
-
-// One line of a grid as one row of the list, so a grid of thousands draws only the lines on screen. The first may hold the leading tile beside three lines of single ones.
-private struct TileLine: Identifiable, Equatable {
-  // Its place, not its first tile: one tile more or another number of columns moves every tile after it, and the list would throw all its lines away.
-  let id: Int
-  let columns: Int
-  let leads: Bool
-  let tiles: [TileContent]
-
-  static func lines(_ tiles: [TileContent], shape: TileShape, wide: Bool) -> [TileLine] {
-    let columns = max(wide ? shape.wide : shape.narrow, 1)
-    let first = shape.leads && columns > 2 && tiles.count > 1 ? min(1 + (columns - 2) * TileLayout.leadLines, tiles.count) : 0
-    let top = first == 0 ? [] : [TileLine(id: 0, columns: columns, leads: true, tiles: Array(tiles[0..<first]))]
-    return top + stride(from: first, to: tiles.count, by: columns).enumerated().map { at, from in
-      TileLine(id: top.count + at, columns: columns, leads: false, tiles: Array(tiles[from..<min(from + columns, tiles.count)]))
-    }
-  }
-}
-
-private struct TileLineView: View, Equatable {
-  let line: TileLine
-  let shape: Double
-  let accent: Color
-  let send: TileSend
-
-  static let gap: CGFloat = 8
-
-  static func == (one: TileLineView, other: TileLineView) -> Bool {
-    one.line == other.line && one.shape == other.shape && one.accent == other.accent
-  }
-
-  var body: some View {
-    TileLayout(columns: line.columns, leads: line.leads, shape: shape, gap: Self.gap) {
-      ForEach(line.tiles) { tile in
-        TileView(tile: tile, accent: accent, send: send).environment(\.itemId, tile.id)
-      }
-    }
-  }
-}
-
-private struct TileLayout: Layout {
-  static let leadLines = 3
-
-  let columns: Int
-  let leads: Bool
-  let shape: Double
-  let gap: CGFloat
-
-  private func tile(_ width: CGFloat) -> CGSize {
-    let side = (width - gap * CGFloat(columns - 1)) / CGFloat(columns)
-    return CGSize(width: side, height: side / shape)
-  }
-
-  // The leading tile, as high as the lines beside it.
-  private func tall(_ one: CGFloat) -> CGFloat { (one + gap) * CGFloat(Self.leadLines) - gap }
-
-  func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
-    let width = proposal.replacingUnspecifiedDimensions().width
-    let one = tile(width).height
-    return CGSize(width: width, height: leads ? tall(one) : one)
-  }
-
-  func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-    let one = tile(bounds.width)
-    for (at, view) in subviews.enumerated() {
-      if leads, at == 0 {
-        let big = CGSize(width: one.width * 2 + gap, height: tall(one.height))
-        view.place(at: bounds.origin, proposal: ProposedViewSize(big))
-        continue
-      }
-      let column = leads ? 2 + (at - 1) % (columns - 2) : at
-      let line = leads ? (at - 1) / (columns - 2) : 0
-      view.place(
-        at: CGPoint(x: bounds.minX + CGFloat(column) * (one.width + gap), y: bounds.minY + CGFloat(line) * (one.height + gap)),
-        proposal: ProposedViewSize(one))
-    }
-  }
-}
-
 extension EnvironmentValues {
   // Where the page around a list opens an item out of its tile, by the item's id.
   @Entry public var tileZoom: Namespace.ID? = nil
 }
 
-private struct TileView: View {
+private struct TileView: View, Equatable {
   let tile: TileContent
   let accent: Color
+  let radius: CGFloat
   let send: TileSend
-  @State private var pressed = false
 
-  private static let shape = RoundedRectangle(cornerRadius: 20, style: .continuous)
+  private var shape: RoundedRectangle { RoundedRectangle(cornerRadius: radius, style: .continuous) }
 
   var body: some View {
-    press(tile)
+    Button { send.open(tile.id) } label: { PictureFace(content: tile, tint: accent).clipShape(shape) }
       .buttonStyle(TilePress())
-      .disabled(tile.pending == true)
-      .modifier(TileSource(id: tile.id, shape: Self.shape))
+      .contentShape([.interaction, .accessibility, .contextMenuPreview], shape)
+      .contextMenu { ActButtons(acts: tile.acts ?? [], send: send.act) }
+      .accessibilityLabel(tile.label ?? tile.title)
+      // One with no title stands for a picture on its way.
+      .disabled(tile.pending == true || tile.title.isEmpty)
+      .accessibilityHidden(tile.title.isEmpty && tile.label == nil)
+      .modifier(TileSource(id: tile.id, shape: shape))
   }
 
-  // Its acts are a menu of its own: a list gives a whole line of tiles one context menu, the first tile's. A menu grows out of its label, so the label is clear and the tile stays in sight under it.
-  @ViewBuilder
-  private func press(_ content: TileContent) -> some View {
-    let label = PictureFace(content: content, tint: accent).clipShape(Self.shape).contentShape([.interaction, .accessibility], Self.shape)
-    if let acts = content.acts, !acts.isEmpty {
-      label.accessibilityHidden(true).modifier(TilePressed(pressed: pressed)).overlay {
-        Menu { ActButtons(acts: acts, send: send.act) } label: {
-          Color.clear.contentShape(Self.shape)
-        } primaryAction: { send.open(tile.id) }
-        .menuStyle(.button)
-        .buttonStyle(PressSeen(pressed: $pressed))
-        .onDisappear { pressed = false }
-        .accessibilityLabel(content.label ?? content.title)
-      }
-    } else {
-      Button { send.open(tile.id) } label: { label }.accessibilityLabel(content.label ?? content.title)
-    }
-  }
-}
-
-// Tells of a press on a button drawn by another view.
-private struct PressSeen: ButtonStyle {
-  @Binding var pressed: Bool
-
-  func makeBody(configuration: Configuration) -> some View {
-    configuration.label.onChange(of: configuration.isPressed) { pressed = $1 }
-  }
+  static func == (one: TileView, other: TileView) -> Bool { one.tile == other.tile && one.accent == other.accent && one.radius == other.radius }
 }
 
 private struct TileSource: ViewModifier {

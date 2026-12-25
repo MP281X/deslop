@@ -13,6 +13,7 @@
 		"./components": "./src/shared/components.ts",
 		"./format": "./src/shared/format.ts",
 		"./marks": "./src/shared/marks.ts",
+		"./masonry": "./src/shared/masonry.ts",
 		"./model": "./src/shared/model.ts",
 		"./native/*": "./src/native/*.ts",
 		"./panes": "./src/shared/panes.ts",

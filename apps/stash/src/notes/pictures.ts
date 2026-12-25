@@ -9,6 +9,7 @@ import {answered} from '@deslop/runtime/shared/spans'
 
 import {Folder, Image, ImageType, NoteId, NotePicture, NotesError} from './contract.ts'
 import type {Note} from './contract.ts'
+import {shapeOf} from './shape.ts'
 
 import type {MediaError} from '#media/contract.ts'
 
@@ -20,6 +21,7 @@ export class Stored extends Schema.Class<Stored, {readonly brand: unique symbol}
 export type Staged = {
 	readonly fingerprint: string
 	readonly folder: string
+	readonly shapes: readonly Option.Option<number>[]
 	readonly types: Array.NonEmptyReadonlyArray<ImageType>
 }
 
@@ -55,6 +57,7 @@ export function pictureRows(sql: SqlClient.SqlClient) {
 						folder: Option.some(staged.folder),
 						noteId: note.id,
 						position,
+						shape: Option.flatten(Array.get(staged.shapes, position)),
 						type
 					}))
 				)
@@ -99,6 +102,28 @@ export const pictureFiles = Effect.fnUntraced(function* (sql: SqlClient.SqlClien
 			discard: true
 		})
 	)
+
+	// The pictures a tile may show that were saved before their shape was kept.
+	const plain = yield* SqlSchema.findAll({
+		Request: Schema.Void,
+		Result: Schema.Struct({folder: Folder, noteId: NoteId, position: Schema.Int}),
+		execute: () =>
+			sql`SELECT noteId, position, coalesce(folder, noteId) AS folder FROM note_pictures WHERE shape IS NULL AND position < 2`
+	})()
+	yield* Effect.forEach(
+		plain,
+		Effect.fnUntraced(
+			function* (row) {
+				const bytes = yield* fs.readFile(path.join(directory, row.folder, `${row.position}`))
+				const shape = yield* Effect.fromOption(shapeOf(bytes), () =>
+					NotesError.make({message: 'Its header says no size.'})
+				)
+				yield* sql`UPDATE note_pictures SET shape = ${shape} WHERE noteId = ${row.noteId} AND position = ${row.position}`
+			},
+			Effect.ignore({log: 'Warn', message: 'A picture without a shape stands square'})
+		),
+		{concurrency: 4, discard: true}
+	).pipe(sql.withTransaction, Effect.withSpan('Pictures.measure', {attributes: {'pictures.count': plain.length}}))
 
 	function discard(folder: string) {
 		return Effect.ignore(fs.remove(path.join(directory, folder), {force: true, recursive: true}), {
@@ -164,6 +189,7 @@ export const pictureFiles = Effect.fnUntraced(function* (sql: SqlClient.SqlClien
 			return Option.some<Staged>({
 				fingerprint: yield* digest.digestHex(Digest.sha256, Array.headNonEmpty(input).bytes),
 				folder,
+				shapes: Array.map(input, image => shapeOf(image.bytes)),
 				types: Array.map(input, Struct.get('type'))
 			})
 		})

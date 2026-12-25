@@ -1,6 +1,19 @@
 import './system.css'
 
-import {Array, Function, MutableRef, Number, Option, Predicate, Queue, Schema, String, Struct, pipe} from 'effect'
+import {
+	Array,
+	Function,
+	MutableRef,
+	Number,
+	Option,
+	Order,
+	Predicate,
+	Queue,
+	Schema,
+	String,
+	Struct,
+	pipe
+} from 'effect'
 
 import {Mount} from 'effect/ui'
 import type {View} from 'effect/ui'
@@ -12,6 +25,8 @@ import {holdPlace, observeByFrame, scrollerOf, standingOf, watch} from './layout
 import type {Standing} from './layout.ts'
 import {RowLink} from './menu.ts'
 
+import {MASONRY_BONES, masonry, masonryFoot} from '#src/shared/masonry.ts'
+import type {MasonryBox} from '#src/shared/masonry.ts'
 import type {Press, TileBadgeOptions} from '#src/shared/model.ts'
 
 // Tiles drawn before the browser has measured the pane: a phone's worth, since each asks for its picture at once.
@@ -85,6 +100,43 @@ export function tileBeside(
 			}[key]
 		),
 		Number.between({maximum: last, minimum: 0})
+	)
+}
+
+type Edges = {readonly bottom: number; readonly left: number; readonly right: number; readonly top: number}
+
+// How far an arrow goes from one tile to another, none where it does not lead there.
+function wayTo(key: string, from: Edges, to: Edges) {
+	const isBeside = to.top < from.bottom && to.bottom > from.top
+	const isInColumn = to.left < from.right && to.right > from.left
+	return pipe(
+		{
+			ArrowDown: isInColumn && to.top - from.bottom,
+			ArrowLeft: isBeside && from.left - to.right,
+			ArrowRight: isBeside && to.left - from.right,
+			ArrowUp: isInColumn && from.top - to.bottom
+		}[key],
+		Option.liftPredicate(Predicate.isNumber),
+		Option.filter(Number.isGreaterThanOrEqualTo(0)),
+		Option.map(Number.round(0))
+	)
+}
+
+const byWay = Order.mapInput(Order.Number, (way: {readonly away: number}) => way.away)
+
+// Where an arrow leads from tile `at` where each has its own height: the nearest that way, and of those as near the first.
+export function tileToward(key: string, at: number, tiles: readonly Edges[]) {
+	if (key === 'Home') return Option.some(0)
+	if (key === 'End') return Option.some(Number.decrement(tiles.length))
+	return pipe(
+		Array.get(tiles, at),
+		Option.flatMap(from => {
+			const ways = Array.getSomes(
+				Array.map(tiles, (to, index) => Option.map(wayTo(key, from, to), away => ({away, index})))
+			)
+			return Array.isReadonlyArrayNonEmpty(ways) ? Option.some(Array.min(ways, byWay)) : Option.none()
+		}),
+		Option.map(Struct.get('index'))
 	)
 }
 
@@ -239,11 +291,17 @@ const TilesInput = Mount.makeStream('DeslopTilesInput', {args: {}}, (node: HTMLE
 					: Option.map(Option.fromNullishOr(target.closest<HTMLElement>('[data-tile]')), tileAt)
 			),
 			Option.flatMap(at =>
-				tileBeside(event.key, Option.getOrElse(MutableRef.get(pending), Function.constant(at)), {
-					columns: columnsOf(node),
-					count: countOf(node),
-					leads: node.hasAttribute('data-leads')
-				})
+				node.hasAttribute('data-masonry')
+					? tileToward(
+							event.key,
+							at,
+							Array.map(Array.fromIterable(node.querySelectorAll('[data-tile]')), tile => tile.getBoundingClientRect())
+						)
+					: tileBeside(event.key, Option.getOrElse(MutableRef.get(pending), Function.constant(at)), {
+							columns: columnsOf(node),
+							count: countOf(node),
+							leads: node.hasAttribute('data-leads')
+						})
 			),
 			Option.map(tile => {
 				event.preventDefault()
@@ -402,7 +460,9 @@ function drawTile<M>(h: Html.H<M>, tile: TileOptions<M>, place: {readonly id: st
 								onNone: () => h.span.class('ui-tile-words').children(tile.mark, h.span.children(tile.title)),
 								onSome: src =>
 									tile.lost(
-										h.img.key(src).attrs({alt: '', decoding: 'async', referrerpolicy: 'no-referrer', src}),
+										h.img
+											.key(src)
+											.attrs({alt: '', decoding: 'async', loading: 'lazy', referrerpolicy: 'no-referrer', src}),
 										'error'
 									)
 							}),
@@ -502,4 +562,89 @@ export function Tiles<M, A extends {readonly id: string}>(
 				)
 		}
 	})
+}
+
+function boxStyle(box: MasonryBox) {
+	return {
+		'--column': `${box.column}`,
+		'--gaps': `${box.gaps}`,
+		'--height': `${box.height}`,
+		'--span': `${box.span}`,
+		'--top': `${box.top}`
+	}
+}
+
+// Where such tiles stand, none before the browser has measured the pane.
+function masonryGrid<M>(h: Html.H<M>, columns: Option.Option<number>, shapes: readonly Option.Option<number>[]) {
+	const count = Option.getOrElse(columns, Function.constant(0))
+	const boxes = count === 0 ? [] : masonry(shapes, count)
+	const foot = masonryFoot(boxes)
+	return {
+		boxes: Array.map(boxes, (box, index) => ({...box, index})),
+		grid: h.div
+			.class('ui-masonry')
+			.attr('data-tiles', '')
+			.style({'--columns': `${count}`, '--gaps': `${foot.gaps}`, '--top': `${foot.top}`})
+	}
+}
+
+// Pictures each in its own shape, the first one large: a new width moves them, and draws none anew.
+export function Masonry<M, A extends {readonly id: string}>(
+	h: Html.H<M>,
+	options: {
+		readonly key: string
+		readonly label: string
+		readonly rows: readonly A[]
+		// A picture's width over its height, none without one.
+		readonly shape: (row: A) => Option.Option<number>
+		readonly tile: (row: A) => TileOptions<M>
+	}
+) {
+	return TileColumns(h, {
+		key: options.key,
+		props: {},
+		view: tiles => {
+			const wall = masonryGrid(h, tiles.columns, Array.map(options.rows, options.shape))
+			return tiles
+				.root(h.div)
+				.class('ui-tiles')
+				.attrs({'aria-label': options.label, 'data-count': `${options.rows.length}`, 'data-masonry': '', role: 'list'})
+				.children(
+					wall.grid.children(
+						Array.zipWith(options.rows, wall.boxes, (row, box) =>
+							drawTile(h, options.tile(row), {id: row.id, index: box.index}).style(boxStyle(box)).key(row.id)
+						)
+					)
+				)
+		}
+	})
+}
+
+// The same wall while its pictures are on their way.
+export function MasonryBones<M>(h: Html.H<M>) {
+	return h.div
+		.key('bones')
+		.class('ui-bones')
+		.attrs({role: 'status'})
+		.children(
+			h.span.key('label').class('ui-hidden').children('Loading'),
+			TileColumns(h, {
+				key: 'tiles',
+				props: {},
+				view: tiles => {
+					const wall = masonryGrid(h, tiles.columns, MASONRY_BONES)
+					return tiles
+						.root(h.div)
+						.class('ui-tiles')
+						.attrs({'aria-hidden': 'true', 'data-masonry': ''})
+						.children(
+							wall.grid.children(
+								Array.map(wall.boxes, (box, index) =>
+									h.span.key(`${index}`).class('ui-tile-cover').style(boxStyle(box))
+								)
+							)
+						)
+				}
+			})
+		)
 }
