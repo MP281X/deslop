@@ -105,6 +105,8 @@ private struct Pages<Page: View>: View {
   let ids: [String]
   let shown: String
   let size: CGSize
+  // Whether they lie within other pages, which a swipe past the last of these turns.
+  var within = false
   let turn: (String) -> Void
   @ViewBuilder let page: (String) -> Page
   @State private var place = ScrollPosition(idType: String.self)
@@ -125,6 +127,7 @@ private struct Pages<Page: View>: View {
         }
       }
       .scrollTargetLayout()
+      .background { if within { PastEnd() } }
     }
     .scrollTargetBehavior(.paging)
     .scrollPosition($place)
@@ -158,6 +161,35 @@ private struct Pages<Page: View>: View {
     turning = false
     place.scrollTo(id: shown)
   }
+}
+
+// A scroll view keeps a swipe past its end to itself. This takes that one first, and lets the pages around have it.
+private struct PastEnd: UIViewRepresentable {
+  final class Probe: UIView, UIGestureRecognizerDelegate {
+    private let past = UIPanGestureRecognizer()
+
+    override func didMoveToWindow() {
+      super.didMoveToWindow()
+      let around = sequence(first: self as UIView, next: \.superview).lazy.compactMap { $0 as? UIScrollView }.first
+      guard past.view == nil, let around else { return }
+      past.delegate = self
+      around.addGestureRecognizer(past)
+      around.panGestureRecognizer.require(toFail: past)
+    }
+
+    override func gestureRecognizerShouldBegin(_ gesture: UIGestureRecognizer) -> Bool {
+      guard gesture == past, let scroll = past.view as? UIScrollView, scroll.isScrollEnabled else { return false }
+      let speed = past.velocity(in: scroll)
+      guard abs(speed.x) > abs(speed.y) else { return false }
+      return speed.x > 0 ? scroll.contentOffset.x < 1 : scroll.contentOffset.x > scroll.contentSize.width - scroll.bounds.width - 1
+    }
+
+    func gestureRecognizer(_ gesture: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool { true }
+  }
+
+  func makeUIView(context: Context) -> Probe { Probe() }
+
+  func updateUIView(_ view: Probe, context: Context) {}
 }
 
 // The buttons at the foot of the page.
@@ -300,7 +332,7 @@ struct PhotoViewer: View {
   }
 
   private func strip(_ stand: SaveStand, tabletop: Bool = false) -> some View {
-    Pages(ids: pictures, shown: shown, size: stand.picture, turn: show) { picture in
+    Pages(ids: pictures, shown: shown, size: stand.picture, within: true, turn: show) { picture in
       ZoomablePicture(
         picture: picture, name: save.title, tabletop: tabletop,
         zoomed: Binding(get: { picture == shown && zoomed }, set: { if picture == shown { zoomed = $0 } })

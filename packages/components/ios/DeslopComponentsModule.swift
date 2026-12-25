@@ -37,8 +37,7 @@ public class DeslopComponentsModule: Module {
     Events("reconnected", "folded")
     OnStartObserving("folded") {
       DispatchQueue.main.async {
-        let window = UIApplication.shared.connectedScenes.lazy.compactMap { ($0 as? UIWindowScene)?.windows.first }.first
-        self.folds = window.map { FoldWatch($0) { [weak self] in self?.sendEvent("folded", $0) } }
+        self.folds = FoldWatch { [weak self] in self?.sendEvent("folded", $0) }
       }
     }
     OnStopObserving("folded") {
