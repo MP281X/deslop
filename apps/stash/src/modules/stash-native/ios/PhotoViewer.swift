@@ -186,7 +186,8 @@ private struct PastEnd: UIViewRepresentable {
     }
 
     override func gestureRecognizerShouldBegin(_ gesture: UIGestureRecognizer) -> Bool {
-      guard gesture == past, let own = past.view as? UIScrollView, own.isScrollEnabled else { return false }
+      // One picture alone hands its swipe on by itself.
+      guard gesture == past, let own = past.view as? UIScrollView, own.isScrollEnabled, own.contentSize.width > own.bounds.width else { return false }
       pages = around.dropFirst().first { $0.contentSize.width > $0.bounds.width }
       let speed = past.velocity(in: own)
       guard abs(speed.x) > abs(speed.y) else { return false }
