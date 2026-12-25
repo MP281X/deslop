@@ -22,6 +22,8 @@ import type {PlatformError} from 'effect'
 import {Digest} from 'effect/crypto'
 import {ChildProcess, ChildProcessSpawner} from 'effect/process'
 
+import {IPHONE_EXPORT, IPhoneExport} from '@deslop/runtime/shared/iphone-update'
+
 // Release steps read the registry and the repository's deployments; the workflow keeps permissions, locks and signing.
 
 export class ReleaseError extends Schema.TaggedError<ReleaseError, {readonly brand: unique symbol}>()('ReleaseError', {
@@ -355,13 +357,8 @@ export const missingBuilds = Effect.gen(function* () {
 	const builds = yield* Effect.forEach(
 		apps,
 		Effect.fnUntraced(function* (app) {
-			const fingerprint = String.trimEnd(
-				yield* fs.readFileString(path.join(root, 'apps', app, '.expo/iphone-fingerprint'))
-			)
-			if (Option.isNone(String.match(fingerprint, /^[0-9a-f]{64}$/u))) {
-				return yield* ReleaseError.make({message: `Invalid ${app} fingerprint`})
-			}
-			return Build.make({app, fingerprint})
+			const update = yield* fs.readFileString(path.join(root, 'apps', app, IPHONE_EXPORT, 'update.json'))
+			return Build.make({app, fingerprint: (yield* Schema.decodeEffect(IPhoneExport)(update)).runtimeVersion})
 		}),
 		{concurrency: 1}
 	)
