@@ -78,16 +78,6 @@ function hourOf(at: number, frame: RangeFrame) {
 	return Math.floor(((at - frame.first) * frame.slot) / Duration.toMillis(Duration.hours(1)))
 }
 
-// The latest index with the largest positive value, none when every hour is zero.
-function peakIndex(values: readonly number[]) {
-	return Option.liftPredicate(
-		Array.reduce(values, {at: -1, value: 0}, (best, value, at) =>
-			value > 0 && value >= best.value ? {at, value} : best
-		).at,
-		at => at >= 0
-	)
-}
-
 // How long a failure has gone on, in whole days past two.
 function lastingOf(span: Duration.Duration) {
 	return Duration.isLessThan(span, Duration.days(2)) ? spanOf(span) : windowOf(span)
@@ -129,11 +119,8 @@ function appOf(
 		maximum: hourAt(incident.open ? read.now : incident.chainEnd),
 		minimum: hourAt(incident.chainStart)
 	}))
-	const peakRuns = peakIndex(Array.map(paces, Struct.get('runs')))
-	const peakMuch = peakIndex(Array.map(paces, Struct.get('much')))
-	function bucketAt(at: number) {
-		return Option.some(DateTime.subtract(read.now, {hours: Number.decrement(HOURS) - at, minutes: 30}))
-	}
+	const peakRuns = Hour.peakIndex(Array.map(paces, pace => Option.some(pace.runs)))
+	const peakMuch = Hour.peakIndex(Array.map(paces, pace => Option.some(pace.much)))
 	const shared = {
 		counted: Option.some({
 			label: 'Runs',
@@ -143,7 +130,7 @@ function appOf(
 			// However few, an hour with runs is not an empty one.
 			const much = pace.runs > 0 ? Number.max(0.1, Number.round(pace.runs / usually, 2)) : 0
 			const base = {
-				at: bucketAt(at),
+				at: Option.some(Hour.rollingAt(read.now, at)),
 				peak: Option.contains(peakRuns, at),
 				value: pace.runs > 0 ? Option.some(countOf(pace.runs, 'run', 'runs')) : Option.none<string>()
 			}
@@ -166,7 +153,7 @@ function appOf(
 				figure: `${Number.round(most, 1)}× usual`,
 				hours: Array.map(paces, (pace, at) =>
 					Hour.make({
-						at: bucketAt(at),
+						at: Option.some(Hour.rollingAt(read.now, at)),
 						health: Option.isSome(pace.slowed) ? 'odd' : 'fine',
 						much: pace.much,
 						peak: Option.contains(peakMuch, at),

@@ -211,21 +211,6 @@ function loadCharts(ids: readonly AppId[], now: Usage) {
 		)
 }
 
-// The midpoint of rolling hour bucket `at`, so its clock hour matches where most of its samples fell.
-function bucketAt(now: DateTime.Utc, at: number) {
-	return DateTime.subtract(now, {hours: Number.decrement(HOURS) - at, minutes: 30})
-}
-
-// The latest index with the largest positive value, none when every bucket is empty or zero.
-function peakIndex(values: readonly Option.Option<number>[]) {
-	return Option.liftPredicate(
-		Array.reduce(values, {at: -1, value: 0}, (best, item, at) =>
-			Option.match(item, {onNone: () => best, onSome: value => (value > 0 && value >= best.value ? {at, value} : best)})
-		).at,
-		at => at >= 0
-	)
-}
-
 // The day of some workloads in one measure, each hour against their own usual one, red or amber since what is wrong with them began.
 function hoursOf(
 	day: ReturnType<typeof dayReadings>,
@@ -246,7 +231,7 @@ function hoursOf(
 	)
 	const from = Option.map(marks.since, at => hourOf(at, day.time))
 	const released = Option.map(marks.release, release => hourOf(release.at, day.time))
-	const peak = peakIndex(used)
+	const peak = Hour.peakIndex(used)
 	return Array.map(used, (load, at) => {
 		const much = Option.match(load, {
 			onNone: Function.constant(0),
@@ -254,7 +239,7 @@ function hoursOf(
 		})
 		const troubled = Option.exists(from, first => at >= first)
 		return Hour.make({
-			at: Option.some(bucketAt(day.time, at)),
+			at: Option.some(Hour.rollingAt(day.time, at)),
 			health: troubled ? marks.health : 'fine',
 			label: pipe(
 				released,
@@ -422,10 +407,10 @@ function machineTile(
 			onNone: () => ({
 				hours: Array.flatMap(Option.toArray(lead), measure => {
 					const shares = Array.map(day.hours, hour => measure.share(hour))
-					const peak = peakIndex(shares)
+					const peak = Hour.peakIndex(shares)
 					return Array.map(shares, (filled, at) =>
 						Hour.make({
-							at: Option.some(bucketAt(day.time, at)),
+							at: Option.some(Hour.rollingAt(day.time, at)),
 							health: Option.isSome(measure.cause) && at === Number.decrement(HOURS) ? 'odd' : 'fine',
 							much: Option.match(filled, {onNone: Function.constant(0), onSome: level => Hour.full(level)}),
 							peak: Option.contains(peak, at),

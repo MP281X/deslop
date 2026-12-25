@@ -148,11 +148,13 @@ struct WallView: ExpoSwiftUI.View {
   @State private var opened = ""
   // Whether the opened tile stands in place rather than in the sheet. An open question or failure keeps it where it is, as iOS closes both with what they stand on.
   @State private var inPlace = false
-  // Whether it asks before removing.
-  @State private var asking = false
+  // Whether it asks before removing, holding the id of the tile that asked so an alert never targets another card.
+  @State private var asking: String?
   // The tile last tapped, which keeps its view to grow from its place and shrink back to it.
   @State private var tapped = ""
   @State private var detent: PresentationDetent = .medium
+  // Keeps the last card visible while the sheet slides down after Delete or close.
+  @State private var shown: WallTile?
   // Tile ids sent by a sideways swipe, waiting for JS to echo them back so stale echoes never yank the pager.
   @State private var asked: [String] = []
   @State private var seeded = false
@@ -168,7 +170,7 @@ struct WallView: ExpoSwiftUI.View {
   // The tile on the wall that is opened, or that holds the opened one.
   private var root: WallTile? { tiles.first { tile in tile.id == opened || tile.held.contains { $0.id == opened } } }
   private var beside: String { inPlace ? root?.id ?? "" : "" }
-  private var asks: Bool { root != nil && (asking || !props.failure.isEmpty) }
+  private var asks: Bool { root != nil && (asking != nil || !props.failure.isEmpty) }
 
   // The opened tile stands first where it opens in place, and alone while its question keeps it there on a folded phone.
   private var drawn: [WallTile] {
@@ -204,12 +206,13 @@ struct WallView: ExpoSwiftUI.View {
   // The rows keep their places beside what is opened.
   private var squares: some View {
     HStack(spacing: 0) {
-      SquareRows(tiles: tiles, opened: beside) { props.onChoose(["selection": [$0]]) }
+      SquareRows(tiles: tiles, opened: beside, choose: pick)
         // Fewer hours are drawn at once, so none is ever larger than its row on the way.
         .transaction(value: beside) { $0.animation = nil }
       if inPlace, let root {
         OpenedPager(
-          peers: peers(for: root), root: root, opened: opened, props: props, asking: $asking, close: close, choose: swipeTo
+          peers: peers(for: root), root: root, opened: opened, props: props, asking: $asking, close: close,
+          pick: pick, swipe: swipeTo
         )
         .background(Color(uiColor: .secondarySystemGroupedBackground), in: .rect(cornerRadius: 32, style: .continuous))
         .padding(12)
@@ -246,16 +249,20 @@ struct WallView: ExpoSwiftUI.View {
 
   var body: some View {
     page.sheet(isPresented: sheet) {
-      if let root {
+      if let tile = root ?? shown {
         let strip = detent == .large || pose?.low == true ? (pose?.insets ?? EdgeInsets()) : EdgeInsets()
         OpenedPager(
-          peers: peers(for: root), root: root, opened: opened, props: props, asking: $asking, strip: strip, close: nil, choose: swipeTo
+          peers: peers(for: tile), root: tile, opened: opened.isEmpty ? tile.id : opened, props: props, asking: $asking,
+          strip: strip, close: nil, pick: pick, swipe: swipeTo
         )
         .reopens()
         // Span the full sheet width so neighboring pages stay off-screen; each page insets its own content clear of the Duo's side strip when expanded.
         .ignoresSafeArea(.container, edges: .horizontal)
         .presentationDetents([.medium, .large], selection: $detent)
-        .onDisappear { detent = .medium }
+        .onDisappear {
+          detent = .medium
+          shown = nil
+        }
         // Solid, or red would stand on the red tile behind the glass.
         .presentationBackground(Color(uiColor: .secondarySystemGroupedBackground))
         .presentationDragIndicator(.visible)
@@ -265,8 +272,17 @@ struct WallView: ExpoSwiftUI.View {
     .sensoryFeedback(.selection, trigger: opened) { old, now in !old.isEmpty && !now.isEmpty && old != now }
     .sensoryFeedback(trigger: waits ? nil : tiles.first?.health, feel)
     .onChange(of: [wide, asks], initial: true) { if !asks { inPlace = wide } }
+    .onChange(of: root, initial: true) { if !inPlace, let root { shown = root } }
+    .onChange(of: inPlace) { if !inPlace, let root { shown = root } }
     // The question ends with what it is about, so its answer never removes what took its place.
-    .onChange(of: [root?.opened(opened).id, root?.opened(opened).removal?.id]) { asking = false }
+    .onChange(of: [asking, asking.flatMap { id in tiles.first { $0.id == id } ?? root?.held.first { $0.id == id } }?.removal?.id]) { before, now in
+      if before[0] == now[0], before[1] != now[1] { asking = nil }
+    }
+    .task(id: asked) {
+      guard !asked.isEmpty else { return }
+      try? await Task.sleep(for: .seconds(1))
+      if !Task.isCancelled { asked.removeAll() }
+    }
     .onChange(of: Feed(tiles: props.tiles, opened: props.opened, narrow: props.narrow, wide: props.wide), initial: true) { before, now in
       let first = !seeded
       seeded = true
@@ -293,14 +309,15 @@ struct WallView: ExpoSwiftUI.View {
     return ZStack {
       if open {
         OpenedPager(
-          peers: peers(for: tile), root: tile, opened: opened, props: props, asking: $asking, close: close, choose: swipeTo
+          peers: peers(for: tile), root: tile, opened: opened, props: props, asking: $asking, close: close,
+          pick: pick, swipe: swipeTo
         )
         .transition(.opacity)
       } else {
         Button {
           // Only a tap from the closed wall morphs into the open slot; choosing another beside it keeps the pager alive.
           if beside.isEmpty { withTransaction(.still) { tapped = tile.id } }
-          props.onChoose(["selection": [tile.id]])
+          pick(tile.id)
         } label: { TileFace(tile: tile, leads: leads && beside.isEmpty) }
           .buttonStyle(TilePress())
           .accessibilityLabel(tile.spoken)
@@ -322,6 +339,11 @@ struct WallView: ExpoSwiftUI.View {
     let wide: String
   }
 
+  private func pick(_ id: String) {
+    asked.removeAll()
+    props.onChoose(["selection": [id]])
+  }
+
   private func swipeTo(_ id: String) {
     guard id != opened else { return }
     asked.append(id)
@@ -331,6 +353,7 @@ struct WallView: ExpoSwiftUI.View {
 
   private func close() {
     asked.removeAll()
+    asking = nil
     if !tapped.isEmpty, tapped != beside { withTransaction(.still) { tapped = "" } }
     props.onChoose(["selection": [String]()])
   }
@@ -548,7 +571,7 @@ private struct ChartHold: UIViewRepresentable {
   let pick: (Int?) -> Void
 
   @MainActor
-  final class Coordinator: NSObject, UIGestureRecognizerDelegate {
+  final class Coordinator: NSObject {
     var count: Int
     var pick: (Int?) -> Void
     private var last: Int?
@@ -583,7 +606,6 @@ private struct ChartHold: UIViewRepresentable {
     let hold = UILongPressGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.held(_:)))
     hold.minimumPressDuration = 0.22
     hold.allowableMovement = 10
-    hold.delegate = context.coordinator
     view.addGestureRecognizer(hold)
     return view
   }
@@ -594,22 +616,23 @@ private struct ChartHold: UIViewRepresentable {
   }
 }
 
-// The time and value of a held bar, clamped inside the chart's width so edges never clip.
+// The time and value of a held bar, clamped inside the chart's width and resting above it by its bottom edge.
 private struct CalloutPill: View {
   let text: String
   let x: CGFloat
   let width: CGFloat
-  @State private var pillWidth: CGFloat = 0
+  @State private var size: CGSize = .zero
 
   private var center: CGFloat {
-    let half = pillWidth / 2
-    guard width > pillWidth else { return width / 2 }
+    let half = size.width / 2
+    guard width > size.width else { return width / 2 }
     return min(max(x, half), width - half)
   }
 
   var body: some View {
     Text(text)
       .font(.caption.weight(.semibold))
+      .dynamicTypeSize(...DynamicTypeSize.accessibility1)
       .monospacedDigit()
       .lineLimit(1)
       .minimumScaleFactor(0.75)
@@ -619,8 +642,8 @@ private struct CalloutPill: View {
       .background(Color(uiColor: .tertiarySystemGroupedBackground), in: .capsule)
       .overlay { Capsule().strokeBorder(.primary.opacity(0.14), lineWidth: 0.5) }
       .shadow(color: .black.opacity(0.25), radius: 6, y: 2)
-      .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { pillWidth = $0 }
-      .position(x: center, y: -11)
+      .onGeometryChange(for: CGSize.self) { $0.size } action: { size = $0 }
+      .position(x: center, y: -size.height / 2 - 4)
   }
 }
 
@@ -631,6 +654,7 @@ private struct OpenedDay: View {
   let height: CGFloat
   let peak: String?
   let title: String
+  let activeCard: Bool
   @Binding var holding: Bool
   @State private var picked: Int?
   // True while a finger holds the chart; VoiceOver stepping sets `picked` without locking scrolls.
@@ -653,7 +677,8 @@ private struct OpenedDay: View {
       let text = readout(active)
       if !text.isEmpty { return text }
     }
-    return peak ?? "No activity"
+    if let peak { return peak }
+    return hours.allSatisfy(\.none) ? "No activity" : "Active"
   }
 
   var body: some View {
@@ -715,6 +740,7 @@ private struct OpenedDay: View {
       }
     }
     .zIndex(picked != nil ? 1 : 0)
+    .onChange(of: activeCard) { if !activeCard { picked = nil } }
     .onDisappear {
       if finger { holding = false }
       finger = false
@@ -790,18 +816,20 @@ private struct OpenedPager: View {
   let root: WallTile
   let opened: String
   @ObservedObject var props: WallProps
-  @Binding var asking: Bool
+  @Binding var asking: String?
   var strip = EdgeInsets()
   let close: (() -> Void)?
-  let choose: (String) -> Void
+  let pick: (String) -> Void
+  let swipe: (String) -> Void
   @State private var position: ScrollPosition
   @State private var holding = false
-  // Only user drags report a new card; initial layout, detent changes and folds re-anchor on `opened`.
+  // Only user drags report a new card at rest; initial layout, detent changes and folds re-anchor on `opened`.
   @State private var swiping = false
 
   init(
-    peers: [WallTile], root: WallTile, opened: String, props: WallProps, asking: Binding<Bool>,
-    strip: EdgeInsets = EdgeInsets(), close: (() -> Void)?, choose: @escaping (String) -> Void
+    peers: [WallTile], root: WallTile, opened: String, props: WallProps, asking: Binding<String?>,
+    strip: EdgeInsets = EdgeInsets(), close: (() -> Void)?, pick: @escaping (String) -> Void,
+    swipe: @escaping (String) -> Void
   ) {
     self.peers = peers
     self.root = root
@@ -810,31 +838,33 @@ private struct OpenedPager: View {
     self._asking = asking
     self.strip = strip
     self.close = close
-    self.choose = choose
+    self.pick = pick
+    self.swipe = swipe
     self._position = State(initialValue: ScrollPosition(id: opened))
   }
 
   private var current: WallTile { peers.first { $0.id == opened } ?? root.opened(opened) }
   private var index: Int? { peers.firstIndex { $0.id == current.id } }
   private var back: WallTile? { root.id == opened ? nil : root }
-
-  private func anchor(_ id: String) {
-    guard position.viewID(type: String.self) != id else { return }
-    withTransaction(.still) { position.scrollTo(id: id) }
+  private var askedTile: WallTile? {
+    asking.flatMap { id in peers.first { $0.id == id } ?? (root.id == id ? root : root.held.first { $0.id == id }) }
   }
 
-  private func commitSwipe() {
-    guard let landed = position.viewID(type: String.self), landed != opened, peers.contains(where: { $0.id == landed }) else { return }
-    choose(landed)
+  private func anchor(_ id: String) {
+    withTransaction(.still) { position.scrollTo(id: id) }
   }
 
   var body: some View {
     ScrollView(.horizontal) {
       HStack(spacing: 0) {
         ForEach(peers) { peer in
-          OpenedTile(tile: peer, back: back, props: props, asking: $asking, holding: $holding, strip: strip, close: close)
-            .containerRelativeFrame(.horizontal)
-            .id(peer.id)
+          OpenedTile(
+            tile: peer, back: back, active: peer.id == current.id, props: props, asking: $asking, holding: $holding,
+            strip: strip, close: close, pick: pick
+          )
+          .containerRelativeFrame(.horizontal)
+          .accessibilityHidden(peer.id != current.id)
+          .id(peer.id)
         }
       }
       .scrollTargetLayout()
@@ -842,16 +872,18 @@ private struct OpenedPager: View {
     .scrollIndicators(.hidden)
     .scrollTargetBehavior(.paging)
     .scrollPosition($position)
-    .scrollDisabled(holding || asking || peers.count < 2)
+    .scrollDisabled(holding || asking != nil || peers.count < 2)
     .clipped()
     .onScrollPhaseChange { _, phase in
       switch phase {
       case .interacting, .decelerating:
         swiping = true
       case .idle:
-        if swiping {
-          commitSwipe()
-          swiping = false
+        let landed = position.viewID(type: String.self)
+        let wasSwiping = swiping
+        swiping = false
+        if wasSwiping, let landed, landed != opened, peers.contains(where: { $0.id == landed }) {
+          swipe(landed)
         } else {
           anchor(current.id)
         }
@@ -866,21 +898,22 @@ private struct OpenedPager: View {
       holding = false
       if !swiping { anchor(now) }
     }
-    .onChange(of: position.viewID(type: String.self)) {
-      if swiping { commitSwipe() }
-    }
     .onChange(of: peers.map(\.id)) {
       if !swiping { anchor(current.id) }
     }
     .accessibilityAction(.escape) { close?() }
     .accessibilityActions {
-      if let index, index > 0 { Button("Previous, \(peers[index - 1].name)") { choose(peers[index - 1].id) } }
-      if let index, index + 1 < peers.count { Button("Next, \(peers[index + 1].name)") { choose(peers[index + 1].id) } }
+      if let index, index > 0 { Button("Previous, \(peers[index - 1].name)") { pick(peers[index - 1].id) } }
+      if let index, index + 1 < peers.count { Button("Next, \(peers[index + 1].name)") { pick(peers[index + 1].id) } }
     }
-    // Alerts stand once over the pager, never per card inside the loop.
-    .alert(current.removal?.question ?? "", isPresented: $asking, presenting: current.removal) { removal in
+    // Alerts stand once over the pager, keyed to the tile that asked, never per card inside the loop.
+    .alert(
+      askedTile?.removal?.question ?? "",
+      isPresented: Binding(get: { asking != nil }, set: { if !$0 { asking = nil } }),
+      presenting: askedTile?.removal
+    ) { removal in
       Button("Cancel", role: .cancel) {}
-      Button(removal.label, role: .destructive) { props.onRemove(["act": removal.id, "tile": current.id]) }
+      Button(removal.label, role: .destructive) { props.onRemove(["act": removal.id, "tile": askedTile?.id ?? current.id]) }
     }
     .alert(props.failure, isPresented: Binding(get: { !props.failure.isEmpty }, set: { if !$0 { props.onDismiss([:]) } })) {
       Button("OK") {}
@@ -892,11 +925,13 @@ private struct OpenedPager: View {
 private struct OpenedTile: View {
   let tile: WallTile
   let back: WallTile?
+  let active: Bool
   @ObservedObject var props: WallProps
-  @Binding var asking: Bool
+  @Binding var asking: String?
   @Binding var holding: Bool
   var strip = EdgeInsets()
   let close: (() -> Void)?
+  let pick: (String) -> Void
   @Environment(\.dynamicTypeSize) private var text
 
   var body: some View {
@@ -910,7 +945,7 @@ private struct OpenedTile: View {
     VStack(alignment: .leading, spacing: 16) {
       HStack(spacing: 12) {
         if let back {
-          Button { props.onChoose(["selection": [back.id]]) } label: { Label(back.name, systemImage: "chevron.backward") }
+          Button { pick(back.id) } label: { Label(back.name, systemImage: "chevron.backward") }
             .buttonStyle(.bordered).buttonBorderShape(.circle).labelStyle(.iconOnly).tint(.secondary)
         }
         if tile.held.isEmpty { TileIcon(icon: tile.icon, side: 44, squared: back != nil) }
@@ -931,7 +966,7 @@ private struct OpenedTile: View {
   private var grid: some View {
     LazyVGrid(columns: [GridItem(.adaptive(minimum: 92), spacing: 8)], spacing: 8) {
       ForEach(tile.held) { held in
-        Button { props.onChoose(["selection": [held.id]]) } label: {
+        Button { pick(held.id) } label: {
           VStack(spacing: 8) {
             TileIcon(icon: held.icon, side: 36, squared: true)
             // A long name shrinks within a line of the usual height, so all tiles are one size.
@@ -962,7 +997,7 @@ private struct OpenedTile: View {
       }
     }
     if tile.counted != true, !tile.hours.isEmpty {
-      OpenedDay(hours: tile.hours, color: tile.color, height: 48, peak: tile.peak, title: "Last 24 hours", holding: $holding)
+      OpenedDay(hours: tile.hours, color: tile.color, height: 48, peak: tile.peak, title: "Last 24 hours", activeCard: active, holding: $holding)
     }
     ForEach(tile.measures, id: \.words) { measure in
       HStack(spacing: 8) {
@@ -971,7 +1006,7 @@ private struct OpenedTile: View {
       }
       .font(.headline)
       if !measure.hours.isEmpty {
-        OpenedDay(hours: measure.hours, color: tile.color, height: 36, peak: measure.peak, title: measure.words, holding: $holding)
+        OpenedDay(hours: measure.hours, color: tile.color, height: 36, peak: measure.peak, title: measure.words, activeCard: active, holding: $holding)
       }
     }
     if let parts = tile.parts, !parts.isEmpty { shares(parts) }
@@ -1050,7 +1085,7 @@ private struct OpenedTile: View {
 
   // Beside another button it is its symbol alone.
   private func remove(_ removal: WallTile.Removal, alone: Bool) -> some View {
-    Button(role: .destructive) { asking = true } label: {
+    Button(role: .destructive) { asking = tile.id } label: {
       Group {
         if alone { Text(removal.label).frame(maxWidth: .infinity) } else { Image(systemName: removal.symbol) }
       }

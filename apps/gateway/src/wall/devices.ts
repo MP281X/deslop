@@ -4,7 +4,7 @@ import {SIGN_OUT} from '@deslop/components/components'
 import {agoOf, countFormat, nounOf} from '@deslop/components/format'
 import {HOURS, Hour, Tile, TileActionId, TileId, TileMark, TileRemoval} from '@deslop/components/wall'
 
-import {clockHour, hoursSince} from './shared.ts'
+import {hoursSince} from './shared.ts'
 
 import type {CookieSession} from '#sessions/contract.ts'
 import {UNKNOWN_BROWSER, browserOf, deviceOf} from '#sessions/shared.ts'
@@ -77,7 +77,7 @@ export function deviceTiles(
 				const before = ago - idle
 				const used = before >= 0 && Number.remainder(Math.floor(row.session.activeHours / 2 ** before), 2) === 1
 				return Hour.make({
-					at: Option.some(clockHour(now, ago)),
+					at: Option.some(Hour.clockAt(now, ago)),
 					health: 'fine',
 					much: used ? 1.8 : 0,
 					value: used ? Option.some('Used') : Option.none()

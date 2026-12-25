@@ -271,13 +271,11 @@ function peakText(peak: string) {
 // When the highest step of a timeline stood, none when every step was empty or zero.
 function peakStepAt(timeline: Timeline, steps: readonly Option.Option<number>[]) {
 	if (Array.isReadonlyArrayEmpty(steps)) return Option.none<DateTime.Utc>()
-	const found = Array.reduce(steps, {at: -1, value: 0}, (best, step, at) =>
-		Option.match(step, {onNone: () => best, onSome: value => (value > 0 && value >= best.value ? {at, value} : best)})
-	)
-	if (found.at < 0) return Option.none<DateTime.Utc>()
 	const from = DateTime.toEpochMillis(timeline.from)
 	const to = DateTime.toEpochMillis(timeline.to)
-	return Option.some(DateTime.makeUnsafe(from + Number.round(((found.at + 0.5) / steps.length) * (to - from), 0)))
+	return Option.map(Hour.peakIndex(steps), at =>
+		DateTime.makeUnsafe(from + Number.round(((at + 0.5) / steps.length) * (to - from), 0))
+	)
 }
 
 // When a chart's peak hour or day stood, in this device's clock.
@@ -376,15 +374,11 @@ function openedParts<M>(h: Html.H<M>, tile: Tile, screen: Option.Option<WallScre
 				),
 				{
 					onNone: () =>
-						Option.match(Hour.peakText(measure.hours, {days, prefix: 'peak ', shown: measure.figure}), {
-							onNone: () => Option.none<string>(),
-							onSome: text =>
-								Option.some(
-									Option.exists(Hour.peakOf(measure.hours), hour => Option.contains(hour.value, measure.figure))
-										? Option.getOrElse(peakWhen(measure.hours, {days}), () => text)
-										: text
-								)
-						}),
+						Option.map(Hour.peakText(measure.hours, {days, prefix: 'peak ', shown: measure.figure}), text =>
+							Option.exists(Hour.peakOf(measure.hours), hour => Option.contains(hour.value, measure.figure))
+								? Option.getOrElse(peakWhen(measure.hours, {days}), () => text)
+								: text
+						),
 					onSome: found =>
 						Option.some(Array.join([peakText(found), ...Option.toArray(peakWhen(measure.hours, {days}))], ' · '))
 				}

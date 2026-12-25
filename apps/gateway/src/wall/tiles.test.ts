@@ -1,8 +1,8 @@
 import {assert, it} from '@effect/vitest'
 
-import {Array, DateTime, Number, Option, Struct} from 'effect'
+import {Array, DateTime, Number, Option, Schema, Struct} from 'effect'
 
-import {Hour} from '@deslop/components/wall'
+import {Hour, Wall} from '@deslop/components/wall'
 import type {Tile} from '@deslop/components/wall'
 import {SessionId, UserId} from '@deslop/runtime/shared/auth'
 
@@ -123,11 +123,25 @@ it('thirty days reach from the oldest one still read to the last 24 hours, the d
 		]
 	)
 	assert.deepStrictEqual(month.hours[29]?.value, Option.some('$4.00'))
-	// Half an hour before midnight, wherever this runs, the oldest hour still read is a day later.
+	// Half an hour before midnight, wherever this runs, the oldest hour still read is a day later, and its first bar names the same day.
 	const late = DateTime.toUtc(
 		DateTime.makeZonedUnsafe('2026-12-24T23:30:00', {adjustForTimeZone: true, timeZone: DateTime.zoneMakeLocal()})
 	)
-	assert.deepStrictEqual(monthOf([], late).from, Option.some('25 Nov'))
+	const lateMonth = monthOf([], late)
+	assert.deepStrictEqual(lateMonth.from, Option.some('25 Nov'))
+	assert.deepStrictEqual(
+		Option.flatMap(Option.fromUndefinedOr(lateMonth.hours[0]), first => Hour.when(first, {days: true, now: late})),
+		Option.some('25 Nov')
+	)
+	// Two walls built a minute apart in the same hour stay equal, so live streams resend nothing while idle.
+	const sameWall = Schema.toEquivalence(Wall)
+	const nextMinute = DateTime.add(NOW, {minutes: 1})
+	assert.isTrue(
+		sameWall(
+			Wall.make({tiles: [...appTiles([used(1, 1)], NOW), ...keyTiles([], [used(1, 1)], NOW)]}),
+			Wall.make({tiles: [...appTiles([used(1, 1)], nextMinute), ...keyTiles([], [used(1, 1)], nextMinute)]})
+		)
+	)
 })
 
 // Every amount on each tile.

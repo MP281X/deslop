@@ -1,6 +1,8 @@
 import {assert, it} from '@effect/vitest'
 
-import {Array, DateTime, Duration, Option, Record, Struct, pipe} from 'effect'
+import {Array, DateTime, Duration, Option, Record, Schema, Struct, pipe} from 'effect'
+
+import {Wall} from '@deslop/components/wall'
 
 import {appsOf} from './apps.ts'
 
@@ -190,5 +192,28 @@ it('keeps the hours of a failure red once it is over', () => {
 	assert.deepStrictEqual(
 		Array.flatMap(tile.hours, (hour, at) => (hour.health === 'broken' ? [at] : [])),
 		[4, 5, 8]
+	)
+})
+
+it('keeps idle walls equal across ticks within the same hour', () => {
+	const frame = {
+		counted: [],
+		first: 0,
+		hour: [],
+		slot: SLOT,
+		uses: [use('read', 12, 20, 1)],
+		usual: {}
+	} satisfies RangeFrame
+	const sameWall = Schema.toEquivalence(Wall)
+	assert.isTrue(
+		sameWall(
+			Wall.make({tiles: Array.map(appsOf(frame, {incidents: [], routes: []}, NOW), Struct.get('tile'))}),
+			Wall.make({
+				tiles: Array.map(
+					appsOf(frame, {incidents: [], routes: []}, DateTime.add(NOW, {minutes: 1})),
+					Struct.get('tile')
+				)
+			})
+		)
 	)
 })
