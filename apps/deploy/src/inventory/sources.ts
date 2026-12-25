@@ -1,4 +1,18 @@
-import {Array, DateTime, Effect, Function, HashMap, HashSet, Number, Option, Record, Schema, Struct, pipe} from 'effect'
+import {
+	Array,
+	DateTime,
+	Effect,
+	Function,
+	HashMap,
+	HashSet,
+	Number,
+	Option,
+	Record,
+	Ref,
+	Schema,
+	Struct,
+	pipe
+} from 'effect'
 
 import {ChildProcessSpawner} from 'effect/process'
 
@@ -6,8 +20,9 @@ import {executeProcess} from '@deslop/runtime/server/process'
 
 import {InventoryItem, ItemId, Timer, UnitId} from './contract.ts'
 import type {ServiceScope} from './contract.ts'
-import {appUnitName, jobUnit, ownedUnits, packagedUnits, readRows, unitFailures, unitStarts} from './parse.ts'
+import {jobUnit, ownedUnits, packagedUnits, readRows, unitFailures, unitProperties, unitStarts} from './parse.ts'
 import type {Read} from './parse.ts'
+import {alwaysListed} from './shared.ts'
 
 import {DeployError} from '#machine/contract.ts'
 
@@ -25,171 +40,168 @@ export function commandRunner(spawner: ChildProcessSpawner.ChildProcessSpawner['
 
 export type Command = ReturnType<typeof commandRunner>
 
-// A row of `systemctl list-units --output=json`.
+// A service, as `systemctl list-units --output=json` lists it.
 class Unit extends Schema.Class<Unit, {readonly brand: unique symbol}>('deploy/Unit')({
 	active: Schema.String,
 	sub: Schema.String,
 	unit: UnitId
 }) {}
 
-// The units of these names that are owned apps.
-export function appDetails(command: Command, names: readonly UnitId[]) {
-	return command(
-		'systemctl',
-		['--user', 'show', '--all', '--property=Id,LoadState,Slice,TriggeredBy,Type', '--', ...names],
-		{timeout: '3 seconds'}
-	).pipe(
-		Effect.map(ownedUnits),
-		Effect.flatMap(report => {
-			if (Array.every(names, name => HashSet.has(report.checked, name))) return Effect.succeed(report.owned)
-			return DeployError.make({message: 'App ownership could not be read'})
-		})
-	)
+function readUnits(rows: readonly unknown[]) {
+	return Effect.fromResult(readRows(Array.map(rows, row => Schema.decodeUnknownResult(Unit)(row))))
 }
 
 export const TimerMicros = Schema.Finite.check(Schema.isBetween({maximum: Number.decrement(2 ** 53), minimum: 1}))
 
-export const units = Effect.fn('Sources.units')(function* (command: Command, scope: ServiceScope) {
+// Whose it is, where its unit file came from, when its run began and why it stopped.
+const PROPERTIES = Array.join(
+	[
+		'Id',
+		'LoadState',
+		'Slice',
+		'TriggeredBy',
+		'Type',
+		'FragmentPath',
+		'ActiveEnterTimestamp',
+		'ActiveState',
+		'SubState',
+		'Result',
+		'ExecMainCode',
+		'ExecMainStatus',
+		'StateChangeTimestamp'
+	],
+	','
+)
+
+// A unit waiting out its restart after a crash is in trouble, as a failed one is.
+function isFailing(row: Unit) {
+	return row.active === 'failed' || row.sub === 'auto-restart'
+}
+
+// The services of a scope; `failed` remembers which of the system's ever were, since one that comes and goes is asked when it came back.
+export const units = Effect.fn('Sources.units')(function* (
+	command: Command,
+	scope: ServiceScope,
+	failed: Ref.Ref<HashSet.HashSet<UnitId>>
+) {
 	const scopeFlags = scope === 'system' ? Array.empty<string>() : ['--user']
 	yield* Effect.annotateCurrentSpan({scope})
-	// Each systemctl call costs a few hundred milliseconds, so the timers and units are read side by side.
-	const listed = yield* Effect.all(
-		{
-			// Only a known next start participates in ordering; a malformed timer cannot hide a different timer's valid target.
-			scheduled: command('systemctl', [...scopeFlags, 'list-timers', '--all', '--output=json', '--no-pager']).pipe(
-				Effect.flatMap(Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Array(Schema.Unknown)))),
-				Effect.map(Array.filterMap(item => Schema.decodeUnknownResult(Timer)(item))),
-				Effect.map(
-					Array.reduce(HashMap.empty<UnitId, Option.Option<DateTime.Utc>>(), (scheduled, timer) =>
-						pipe(
-							timer.activates,
-							Option.filter(jobUnit),
-							Option.match({
-								onNone: () => scheduled,
-								onSome: unit =>
-									HashMap.set(
-										scheduled,
-										unit,
+	function show(names: readonly string[], options: Parameters<Command>[2] = {}) {
+		return command(
+			'systemctl',
+			[...scopeFlags, 'show', '--all', `--property=${PROPERTIES}`, '--timestamp=unix', '--', ...names],
+			options
+		)
+	}
+	// Only a known next start participates in ordering; a malformed timer cannot hide a different timer's valid target.
+	const timers = command('systemctl', [...scopeFlags, 'list-timers', '--all', '--output=json', '--no-pager']).pipe(
+		Effect.flatMap(Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Array(Schema.Unknown)))),
+		Effect.map(Array.filterMap(item => Schema.decodeUnknownResult(Timer)(item))),
+		Effect.map(
+			Array.reduce(HashMap.empty<UnitId, Option.Option<DateTime.Utc>>(), (scheduled, timer) =>
+				pipe(
+					timer.activates,
+					Option.filter(jobUnit),
+					Option.match({
+						onNone: () => scheduled,
+						onSome: unit =>
+							HashMap.set(
+								scheduled,
+								unit,
+								pipe(
+									[
+										Option.flatten(HashMap.get(scheduled, unit)),
 										pipe(
-											[
-												Option.flatten(HashMap.get(scheduled, unit)),
-												pipe(
-													timer.next,
-													Option.flatMap(Schema.decodeUnknownOption(TimerMicros)),
-													Option.map(micros => DateTime.makeUnsafe(Math.floor(micros / 1000)))
-												)
-											],
-											Array.getSomes,
-											Array.match({
-												onEmpty: Option.none,
-												onNonEmpty: values => Option.some(Array.min(values, DateTime.Order))
-											})
+											timer.next,
+											Option.flatMap(Schema.decodeUnknownOption(TimerMicros)),
+											Option.map(micros => DateTime.makeUnsafe(Math.floor(micros / 1000)))
 										)
-									)
-							})
-						)
-					)
+									],
+									Array.getSomes,
+									Array.match({
+										onEmpty: Option.none,
+										onNonEmpty: values => Option.some(Array.min(values, DateTime.Order))
+									})
+								)
+							)
+					})
 				)
-			),
-			units: Effect.flatMap(
-				command('systemctl', [...scopeFlags, 'list-units', '--all', '--type=service', '--output=json', '--no-pager']),
-				Effect.fnUntraced(function* (text) {
-					const listing = yield* Schema.decodeEffect(Schema.fromJsonString(Schema.Array(Schema.Unknown)))(text)
-					return yield* Effect.fromResult(readRows(Array.map(listing, row => Schema.decodeUnknownResult(Unit)(row))))
-				})
 			)
-		},
-		{concurrency: 'unbounded'}
+		)
 	)
-	yield* Effect.annotateCurrentSpan('count', listed.units.rows.length)
-	// A unit waiting out its restart after a crash says why it stopped, as a failed one does.
-	const failed = pipe(
-		listed.units.rows,
-		Array.filter(row => row.active === 'failed' || row.sub === 'auto-restart'),
-		Array.map(Struct.get('unit'))
-	)
-	const names = pipe(
-		listed.units.rows,
-		Array.map(Struct.get('unit')),
-		Array.filter(name => scope === 'user' && appUnitName(name) && !HashMap.has(listed.scheduled, name))
-	)
-	const metadata = yield* Effect.all(
-		{
-			// A diagnostic failure doesn't make an otherwise readable service disappear.
-			failures: Array.match(failed, {
-				onEmpty: () => Effect.succeed(unitFailures('')),
-				onNonEmpty: Effect.fnUntraced(function* (failedNames) {
-					return yield* command(
-						'systemctl',
-						[
-							...scopeFlags,
-							'show',
-							'-p',
-							'Id,ActiveState,SubState,Result,ExecMainCode,ExecMainStatus,StateChangeTimestamp',
-							'--timestamp=unix',
-							'--',
-							...failedNames
-						],
-						{timeout: '3 seconds'}
-					).pipe(
-						Effect.option,
-						Effect.map(reason => unitFailures(Option.getOrElse(reason, Function.constant(''))))
-					)
-				})
-			}),
-			// Where each unit file came from and when its current run began; unread, every unit counts as the user's own and no start is known.
-			files: Effect.option(
-				Effect.map(
-					command(
-						'systemctl',
-						[
-							...scopeFlags,
-							'show',
-							'--property=Id,FragmentPath,ActiveEnterTimestamp',
-							'--timestamp=unix',
-							'--',
-							...Array.map(listed.units.rows, Struct.get('unit'))
-						],
-						{timeout: '3 seconds'}
-					),
-					text => ({packaged: packagedUnits(text), starts: unitStarts(text)})
-				)
-			),
-			owned: Array.match(names, {
-				onEmpty: () => Effect.succeed(HashSet.empty<UnitId>()),
-				onNonEmpty: listedNames => appDetails(command, listedNames)
-			})
-		},
-		{concurrency: 'unbounded'}
-	)
+	// The user's services are few: one answer names them all and says everything of them, at one moment.
+	const user = Effect.gen(function* () {
+		const read = yield* Effect.all({scheduled: timers, text: show(['*.service'])}, {concurrency: 'unbounded'})
+		const listed = yield* readUnits(
+			Array.map(unitProperties(read.text), fields => ({
+				active: fields['ActiveState'],
+				sub: fields['SubState'],
+				unit: fields['Id']
+			}))
+		)
+		return {about: Option.some(read.text), listed, scheduled: read.scheduled}
+	})
+	// The system's are many and slow to ask about, and only one that failed since Deploy started, or is always listed, is ever shown.
+	const system = Effect.gen(function* () {
+		const listed = yield* pipe(
+			command('systemctl', ['list-units', '--all', '--type=service', '--output=json', '--no-pager']),
+			Effect.flatMap(Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Array(Schema.Unknown)))),
+			Effect.flatMap(readUnits)
+		)
+		const names = yield* pipe(
+			listed.rows,
+			Array.filter(row => isFailing(row) || alwaysListed(row.unit)),
+			Array.map(Struct.get('unit')),
+			shown => Ref.updateAndGet(failed, HashSet.union(HashSet.fromIterable(shown))),
+			Effect.map(Array.fromIterable)
+		)
+		if (Array.isArrayEmpty(names)) {
+			return {about: Option.none<string>(), listed, scheduled: HashMap.empty<UnitId, Option.Option<DateTime.Utc>>()}
+		}
+		// Unread, no service disappears: it has no start and no reason.
+		return {
+			listed,
+			...(yield* Effect.all(
+				{about: Effect.option(show(names, {timeout: '3 seconds'})), scheduled: timers},
+				{concurrency: 'unbounded'}
+			))
+		}
+	})
+	const read = yield* scope === 'user' ? user : system
+	yield* Effect.annotateCurrentSpan('count', read.listed.rows.length)
+	const text = Option.getOrElse(read.about, Function.constant(''))
+	const owned = ownedUnits(text)
+	const failures = unitFailures(text)
+	const packaged = packagedUnits(text)
+	const starts = unitStarts(text)
 	return {
-		rows: Array.map(listed.units.rows, row =>
+		rows: Array.map(read.listed.rows, row =>
 			InventoryItem.make({
 				active: row.active === 'active',
-				failure: Record.get(metadata.failures, row.unit),
+				failure: Record.get(failures, row.unit),
 				// A unit waiting out its restart after a crash is in trouble, not stopped: it stays listed between its runs.
-				health: row.active === 'failed' || row.sub === 'auto-restart' ? ('error' as const) : ('quiet' as const),
+				health: isFailing(row) ? ('error' as const) : ('quiet' as const),
 				id: ItemId.make(`${scope}:${row.unit}`),
 				kind: 'service',
 				name: row.unit,
-				next: Option.flatten(HashMap.get(listed.scheduled, row.unit)),
-				owned: Option.liftPredicate(true, () => HashSet.has(metadata.owned, row.unit)),
-				packaged: Option.map(metadata.files, files => HashSet.has(files.packaged, row.unit)),
+				next: Option.flatten(HashMap.get(read.scheduled, row.unit)),
+				owned: Option.liftPredicate(true, () => HashSet.has(owned, row.unit)),
+				packaged: Option.map(read.about, () => HashSet.has(packaged, row.unit)),
 				running:
 					row.active === 'activating' ||
 					row.active === 'deactivating' ||
 					(row.active === 'active' && row.sub === 'running'),
-				scheduled: pipe(listed.scheduled, HashMap.get(row.unit), Option.map(Function.constTrue)),
+				scheduled: pipe(read.scheduled, HashMap.get(row.unit), Option.map(Function.constTrue)),
 				scope: Option.some(scope),
 				started: pipe(
-					metadata.files,
-					Option.filter(() => row.active === 'active'),
-					Option.flatMap(files => Record.get(files.starts, row.unit))
+					starts,
+					Record.get(row.unit),
+					Option.filter(() => row.active === 'active')
 				),
 				state: row.active === 'active' || row.active === row.sub ? row.sub : `${row.active} · ${row.sub}`,
 				url: Option.none()
 			})
 		),
-		unreadable: listed.units.unreadable
+		unreadable: read.listed.unreadable
 	} satisfies Read<InventoryItem>
 })

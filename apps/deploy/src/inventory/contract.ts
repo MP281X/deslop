@@ -176,7 +176,7 @@ export class Timer extends Schema.Class<Timer, {readonly brand: unique symbol}>(
 export const APP_LIFECYCLE_MESSAGES = [
 	'39f53479d3a045ac8e11786248231fbf',
 	'9d1aaa27d60140bd96365438aad20286',
-	'5eb034946b58470ab5a336b33729d08b',
+	'5eb03494b6584870a536b337290809b3',
 	'98e322203f7a4ed290d09fe03c09fe15',
 	'd9b373ed55a64feb8242e02dbe79a49c',
 	'ae8f7b866b0347b9af31fe1c80b127c0'
@@ -191,6 +191,7 @@ export const AppLifecycleEvent = Schema.fromJsonString(
 		MEMORY_PEAK: Schema.OptionFromOptional(Schema.FiniteFromString),
 		MESSAGE_ID: Schema.Literals(APP_LIFECYCLE_MESSAGES),
 		UNIT_RESULT: Schema.OptionFromOptional(Schema.String),
-		USER_INVOCATION_ID: Schema.OptionFromOptional(Schema.String)
+		USER_INVOCATION_ID: Schema.OptionFromOptional(Schema.String),
+		USER_UNIT: Schema.NonEmptyString
 	})
 )

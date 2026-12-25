@@ -6,34 +6,56 @@ import {
 	DateTime,
 	Duration,
 	Effect,
-	Exit,
 	FileSystem,
-	Filter,
 	Function,
 	Layer,
 	Option,
-	Ref,
+	String,
 	Struct,
-	pipe,
-	String
+	SynchronizedRef,
+	pipe
 } from 'effect'
 
 import {ChildProcessSpawner} from 'effect/process'
 
+import {APP_NAMES} from '@deslop/components/apps'
 import {round} from '@deslop/runtime/server/rounds'
 
 import {inventorySources} from './collection.ts'
 import {APP_LIFECYCLE_MESSAGES, Snapshot} from './contract.ts'
+import type {AppLifecycleEvent} from './contract.ts'
+import {Docker} from './docker.ts'
 import {heldPorts} from './listeners.ts'
-import {appUnit, startsByApp} from './parse.ts'
-import {ownerOf} from './shared.ts'
+import {keepRecent, startsByApp} from './parse.ts'
+import {lifecycleOf} from './runs.ts'
 import {commandRunner} from './sources.ts'
 
-// What an entry says of a run.
-const LIFECYCLE_FIELDS = [
+// The starts and ends systemd wrote down of the runs of every app.
+const LIFECYCLE = [
+	'--quiet',
+	'--no-pager',
+	'--boot',
 	'--output=json',
-	'--output-fields=MESSAGE_ID,USER_INVOCATION_ID,USER_UNIT,UNIT_RESULT,EXIT_STATUS,MEMORY_PEAK'
-] as const
+	'--output-fields=MESSAGE_ID,USER_INVOCATION_ID,USER_UNIT,UNIT_RESULT,EXIT_STATUS,MEMORY_PEAK',
+	'--show-cursor',
+	// More than an hour of one app that keeps crashing, and well inside what a command may answer.
+	'--lines=6000',
+	'_SYSTEMD_USER_UNIT=init.scope',
+	...Array.map(APP_LIFECYCLE_MESSAGES, id => `MESSAGE_ID=${id}`)
+]
+
+const APP_UNITS = Array.map(APP_NAMES, app => `USER_UNIT=deslop-${app}.service`)
+
+type Journal = {readonly cursor: Option.Option<string>; readonly entries: readonly AppLifecycleEvent[]}
+
+// Where a reading of the journal ended.
+function cursorOf(text: string) {
+	return pipe(
+		text,
+		String.match(/^-- cursor: (?<cursor>.+)$/mu),
+		Option.flatMap(found => Option.fromUndefinedOr(found.groups?.['cursor']))
+	)
+}
 
 export class Inventory extends Context.Service<Inventory>()('@deslop/deploy/inventory/server/Inventory', {
 	make: Effect.gen(function* () {
@@ -42,25 +64,31 @@ export class Inventory extends Context.Service<Inventory>()('@deslop/deploy/inve
 		const command = commandRunner(spawner)
 		const uid = userInfo().uid
 		const host = Array.headNonEmpty(String.split(hostname(), '.'))
-		const machineSources = yield* inventorySources(command)
+		const machineSources = yield* inventorySources(command, yield* Docker)
 		const services = yield* Effect.cachedWithTTL(machineSources.services, '4 seconds')
 
-		// The last hour of starts as the journal told it, with the entries it was read for.
-		const lastStarts = yield* Ref.make({moved: '', read: ''})
-		const lifecycleFilters = Array.map(APP_LIFECYCLE_MESSAGES, id => `MESSAGE_ID=${id}`)
-		function lifecycle(units: readonly string[], args: readonly string[]) {
-			return command('journalctl', [
-				'--quiet',
-				'--no-pager',
-				'--boot',
-				...args,
-				...Array.map(units, unit => `USER_UNIT=${unit}`),
-				`_UID=${uid}`,
-				'_SYSTEMD_USER_UNIT=init.scope',
-				...lifecycleFilters
-			])
+		function readJournal(...matches: readonly string[]) {
+			return command('journalctl', [...LIFECYCLE, `_UID=${uid}`, ...matches])
 		}
-		// One look serves everyone who asks within five seconds.
+		// The last hour of the journal and where it was read to, so each reading asks only for what was written since.
+		const journal = yield* SynchronizedRef.make<Journal>({cursor: Option.none(), entries: []})
+		const readOn = Effect.fnUntraced(function* (held: Journal, after: DateTime.Utc) {
+			if (Option.isNone(held.cursor)) {
+				// At first each app is read alone, or one that keeps crashing would leave no room for the others. The place to read on from is taken before them: an entry read twice counts once.
+				const cursor = cursorOf(yield* readJournal(...APP_UNITS, '--lines=1'))
+				const texts = yield* Effect.all(
+					Array.map(APP_UNITS, unit => readJournal(unit)),
+					{concurrency: 4}
+				)
+				return {cursor, entries: keepRecent(Array.flatMap(texts, lifecycleOf), after)}
+			}
+			const text = yield* readJournal(...APP_UNITS, `--after-cursor=${held.cursor.value}`)
+			return {
+				cursor: Option.orElse(cursorOf(text), () => held.cursor),
+				entries: keepRecent([...held.entries, ...lifecycleOf(text)], after)
+			}
+		})
+		// One look serves everyone who asks within four seconds, so each five-second round takes its own.
 		const snapshot = yield* Effect.gen(function* () {
 			const [units, docker] = yield* Effect.all([services, machineSources.docker], {concurrency: 'unbounded'})
 			const sources = [...units, docker]
@@ -70,17 +98,9 @@ export class Inventory extends Context.Service<Inventory>()('@deslop/deploy/inve
 		}).pipe(
 			// Every viewer shares it, so it is no part of the request that happened to ask first.
 			look => round('Inventory.snapshot', {changed: Function.constFalse}, look),
-			Effect.cachedWithTTL(Duration.seconds(5))
+			Effect.cachedWithTTL(Duration.seconds(4))
 		)
 		const serviceItems = Effect.map(services, Array.flatMap(Struct.get('items')))
-		// Kept, since the alerts ask every half minute and an app is seldom installed. An answer without any may only be late.
-		const appUnits = yield* pipe(
-			serviceItems,
-			Effect.map(Array.filterMap(Filter.fromPredicateOption(item => Option.flatMap(ownerOf(item), appUnit)))),
-			Effect.cachedWithTTL(exit =>
-				Exit.isSuccess(exit) && Array.isArrayNonEmpty(exit.value) ? Duration.minutes(5) : Duration.zero
-			)
-		)
 		return {
 			// The last words of a unit's last run, or of the one before it, for the server alone.
 			log: Effect.fn('Inventory.log')((of: {readonly previous: boolean; readonly unit: string}) =>
@@ -101,45 +121,15 @@ export class Inventory extends Context.Service<Inventory>()('@deslop/deploy/inve
 			ports: heldPorts(command, fs),
 			serviceItems,
 			snapshot,
-			// The starts and ends of the last hour. Which apps had one is asked first, then each of those is read alone: its restarts stand at least three seconds apart, so its hour fits what a command may answer, which every app's together or a whole boot may not. While the first answer stays the same, so does the hour: a line more or less is an entry that came or left, and the cursor names the last one.
+			// The starts and ends of the last hour.
 			starts: Effect.fn('Inventory.starts')(function* (time: DateTime.Utc) {
-				const units = yield* appUnits
-				yield* Effect.annotateCurrentSpan('units', units.length)
-				if (Array.isArrayEmpty(units)) return []
 				const after = DateTime.subtractDuration(time, Duration.hours(1))
-				const since = `@${DateTime.toEpochMillis(after) / 1000}`
-				const moved = yield* lifecycle(units, [
-					`--since=${since}`,
-					'--output=cat',
-					'--output-fields=USER_UNIT',
-					'--show-cursor'
-				])
-				const last = yield* Ref.get(lastStarts)
-				if (moved === last.moved) return startsByApp(last.read, {after, now: time})
-				const [read, failed] = yield* pipe(
-					units,
-					Array.filter(unit => String.includes(moved, unit)),
-					// The entries just before the hour tell a restart from a first start, and when a run that ended began.
-					Effect.partition(
-						unit =>
-							Effect.all(
-								[
-									lifecycle([unit], [`--until=${since}`, '--lines=12', ...LIFECYCLE_FIELDS]),
-									lifecycle([unit], [`--since=${since}`, ...LIFECYCLE_FIELDS])
-								],
-								{concurrency: 'unbounded'}
-							),
-						{concurrency: 4}
-					)
-				)
-				// One app missing would read as calm.
-				if (Array.isArrayNonEmpty(failed)) return yield* failed[0]
-				const lines = pipe(read, Array.flatten, Array.join('\n'))
-				yield* Ref.set(lastStarts, {moved, read: lines})
-				return startsByApp(lines, {after, now: time})
+				const read = yield* SynchronizedRef.updateAndGetEffect(journal, held => readOn(held, after))
+				yield* Effect.annotateCurrentSpan('entries', read.entries.length)
+				return startsByApp(read.entries, {after, now: time})
 			})
 		}
 	})
 }) {
-	static readonly layer = Layer.effect(this, this.make)
+	static readonly layer = Layer.provide(Layer.effect(this, this.make), Docker.layer)
 }

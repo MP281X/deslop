@@ -1,10 +1,10 @@
 import {assert, it} from '@effect/vitest'
 
-import {Array, DateTime, Duration, HashSet, Option, Record, Schema, String, Struct} from 'effect'
+import {Array, DateTime, Duration, HashSet, Option, Record, Schema, Struct} from 'effect'
 
 import {APP_LIFECYCLE_MESSAGES, AppId, AppLifecycleEvent, UnitId} from './contract.ts'
 import {
-	appUnit,
+	keepRecent,
 	loopbackSockets,
 	serviceOf,
 	ownedUnits,
@@ -27,7 +27,13 @@ function entry(
 	message: AppLifecycleEvent['MESSAGE_ID'],
 	time: number,
 	id: string,
-	read: {readonly boot?: string; readonly memory?: number; readonly result?: string; readonly status?: number} = {}
+	read: {
+		readonly boot?: string
+		readonly memory?: number
+		readonly result?: string
+		readonly status?: number
+		readonly unit?: string
+	} = {}
 ) {
 	return Schema.encodeSync(AppLifecycleEvent)({
 		__REALTIME_TIMESTAMP: time * 1000,
@@ -36,13 +42,9 @@ function entry(
 		MEMORY_PEAK: Option.fromUndefinedOr(read.memory),
 		MESSAGE_ID: message,
 		UNIT_RESULT: Option.fromUndefinedOr(read.result),
-		USER_INVOCATION_ID: Option.some(id)
+		USER_INVOCATION_ID: Option.some(id),
+		USER_UNIT: read.unit ?? 'deslop-scope.service'
 	})
-}
-
-// A lifecycle entry as the batched read sees it, naming its unit.
-function ofUnit(name: string, line: string) {
-	return `${String.slice(line, 0, -1)},"USER_UNIT":"${name}"}`
 }
 
 it('accepts canonical apps in the managed user slice, but not helpers or jobs', () => {
@@ -54,13 +56,7 @@ it('accepts canonical apps in the managed user slice, but not helpers or jobs', 
 		unit('deslop-deploy-caddy', 'deslop'),
 		unit('foreign', 'deslop')
 	]
-	assert.deepStrictEqual(
-		ownedUnits(Array.join(properties, '\n\n')).owned,
-		HashSet.make(UnitId.make('deslop-scope.service'))
-	)
-	assert.deepStrictEqual(appUnit(AppId.make('service:system:deslop-scope.service')), Option.none())
-	assert.deepStrictEqual(appUnit(AppId.make('service:user:deslop-*.service')), Option.none())
-	assert.deepStrictEqual(appUnit(AppId.make('service:user:deslop-deploy-caddy.service')), Option.none())
+	assert.deepStrictEqual(ownedUnits(Array.join(properties, '\n\n')), HashSet.make(UnitId.make('deslop-scope.service')))
 })
 
 it('tells a unit a system package installed from his own and transient ones by its unit file', () => {
@@ -92,22 +88,33 @@ it('marks a new invocation at the journalled start, not when the restart was que
 	assert.deepStrictEqual(restartTimes(lifecycleOf(journal), SPAN), [DateTime.makeUnsafe(432), DateTime.makeUnsafe(921)])
 })
 
-it('splits one journal read into each owned app’s starts, leaving out others and apps without any', () => {
+it('splits one journal read into each app’s starts, leaving out apps without any', () => {
 	const [started, stopped] = APP_LIFECYCLE_MESSAGES
 	const journal = Array.join(
 		[
-			ofUnit('deslop-scope.service', entry(stopped, 300, 'old')),
-			ofUnit('deslop-opm.service', entry(stopped, 310, 'old')),
-			ofUnit('minecraft.service', entry(stopped, 320, 'old')),
-			ofUnit('deslop-scope.service', entry(started, 432, 'new')),
-			ofUnit('minecraft.service', entry(started, 440, 'new')),
-			ofUnit('deslop-stash.service', entry(started, 450, 'first'))
+			entry(stopped, 300, 'old'),
+			entry(stopped, 310, 'old', {unit: 'deslop-opm.service'}),
+			entry(started, 432, 'new'),
+			entry(started, 450, 'first', {unit: 'deslop-stash.service'})
 		],
 		'\n'
 	)
-	assert.deepStrictEqual(startsByApp(journal, SPAN), [
+	assert.deepStrictEqual(startsByApp(lifecycleOf(journal), SPAN), [
 		{at: [DateTime.makeUnsafe(432)], id: AppId.make('service:user:deslop-scope.service'), stops: []}
 	])
+})
+
+it('keeps the entries of the hour and the twelve of each app before it', () => {
+	const quiet = {unit: 'deslop-opm.service'}
+	const journal = [
+		entry(STARTED, 100, 'quiet', quiet),
+		...Array.makeBy(20, index => entry(STARTED, 200 + index, `${index}`)),
+		entry(FAILED, 400, '19')
+	]
+	assert.deepStrictEqual(
+		Array.map(keepRecent(lifecycleOf(Array.join(journal, '\n')), SPAN.after), kept => kept.__REALTIME_TIMESTAMP / 1000),
+		[100, ...Array.makeBy(12, index => 208 + index), 400]
+	)
 })
 
 it('says how each run of the hour ended, the newest first, and calls one that was asked to stop no failure', () => {

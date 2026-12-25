@@ -1,6 +1,6 @@
 import {assert, it} from '@effect/vitest'
 
-import {Duration, Effect, Fiber, Number, Option, Ref, pipe} from 'effect'
+import {Duration, Effect, Fiber, Function, Number, Option, Ref, pipe} from 'effect'
 
 import {TestClock} from 'effect/testing'
 
@@ -12,11 +12,11 @@ it.effect(
 		const reads = yield* Ref.make(0)
 		const docker = Ref.update(reads, Number.increment).pipe(
 			Effect.andThen(Effect.sleep(Duration.seconds(8))),
-			Effect.as('{"ID":"a","Names":"web","Ports":"","State":"exited","Status":"Exited (0) 2 days ago"}')
+			Effect.as([{Id: 'a', Names: ['/web'], Ports: [], State: 'exited', Status: 'Exited (0) 2 days ago'}])
 		)
-		const sources = yield* inventorySources(name => {
-			if (name === 'docker') return docker
-			return Effect.succeed('[]')
+		const sources = yield* inventorySources(() => Effect.succeed('[]'), {
+			containers: docker,
+			run: Function.constant(Effect.never)
 		})
 		// What Docker says in a scan `wait` seconds after the last.
 		const scan = Effect.fnUntraced(function* (wait: number) {
@@ -42,11 +42,11 @@ it.effect(
 		const docker = pipe(
 			yield* Ref.make(0),
 			Ref.updateAndGet(Number.increment),
-			Effect.flatMap(count => (count > 1 ? Effect.never : Effect.succeed('')))
+			Effect.flatMap(count => (count > 1 ? Effect.never : Effect.succeed([])))
 		)
-		const sources = yield* inventorySources(name => {
-			if (name === 'docker') return docker
-			return Effect.succeed('[]')
+		const sources = yield* inventorySources(() => Effect.succeed('[]'), {
+			containers: docker,
+			run: Function.constant(Effect.never)
 		})
 		yield* TestClock.setTime(300_000)
 		yield* sources.docker

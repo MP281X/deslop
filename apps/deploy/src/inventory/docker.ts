@@ -1,20 +1,53 @@
-import {Array, DateTime, Effect, Function, Number, Option, Record, Schema, String, Struct, pipe} from 'effect'
+import {NodeHttpClient} from '@effect/platform-node'
 
-import type {Ended} from '@deslop/runtime/server/process'
+import type {Duration} from 'effect'
+import {
+	Array,
+	Config,
+	Context,
+	DateTime,
+	Effect,
+	Layer,
+	Number,
+	Option,
+	Record,
+	Schema,
+	String,
+	Struct,
+	Tuple,
+	pipe
+} from 'effect'
+
+import {HttpClient, HttpClientRequest} from 'effect/http'
+import type {HttpClientResponse} from 'effect/http'
+
+import {fetchDecoded, okJson} from '@deslop/runtime/shared/fetch'
 
 import {InventoryItem, ItemId} from './contract.ts'
 import {readRows} from './parse.ts'
 import {failureReason} from './runs.ts'
-import type {Command} from './sources.ts'
 
-// A row of `docker ps`, as Docker names its fields.
+import {DeployError} from '#machine/contract.ts'
+
+// A container as `/containers/json` lists it.
 class Container extends Schema.Class<Container, {readonly brand: unique symbol}>('deploy/Container')({
-	ID: Schema.brand('DeployContainerId')(Schema.String),
+	Id: Schema.NonEmptyString,
 	Image: Schema.OptionFromOptionalKey(Schema.String),
-	Names: Schema.String,
-	Ports: Schema.String,
+	Names: Schema.NonEmptyArray(Schema.String),
+	Ports: Schema.Array(
+		Schema.Struct({
+			IP: Schema.OptionFromOptionalKey(Schema.String),
+			PublicPort: Schema.OptionFromOptionalKey(Schema.Int),
+			Type: Schema.String
+		})
+	),
 	State: Schema.String,
 	Status: Schema.String
+}) {}
+
+// When a container's last run began and ended, from `/containers/<id>/json`.
+export class Run extends Schema.Class<Run, {readonly brand: unique symbol}>('deploy/Run')({
+	State: Schema.Struct({FinishedAt: Schema.String, StartedAt: Schema.String})
 }) {}
 
 function healthOf(row: {readonly State: string; readonly Status: string}) {
@@ -35,112 +68,104 @@ function momentOf(text: string) {
 	)
 }
 
-// When each container's last run began and ended, by the ID `docker ps` shows, from one line per container. Docker's full ID starts with the short one.
-export function containerRuns(text: string, ids: readonly string[]) {
-	return pipe(
-		text,
-		String.split('\n'),
-		Array.flatMap(line =>
-			pipe(
-				String.match(String.trim(line), /^(?<full>[0-9a-f]+) (?<began>\S+) (?<ended>\S+)$/u),
-				Option.flatMap(found =>
-					Option.all([
-						Array.findFirst(ids, id => String.isNonEmpty(id) && String.startsWith(found.groups?.['full'] ?? '', id)),
-						Option.some({
-							began: momentOf(found.groups?.['began'] ?? ''),
-							ended: momentOf(found.groups?.['ended'] ?? '')
-						})
-					])
-				),
-				Option.toArray
+// Docker itself, asked at its own socket: its command takes ten times as long to start as Docker does to answer.
+export class Docker extends Context.Service<Docker>()('@deslop/deploy/inventory/docker', {
+	make: Effect.gen(function* () {
+		const host = yield* Config.withDefault(Config.String('DOCKER_HOST'), 'unix:///var/run/docker.sock')
+		const http = yield* Effect.provideServiceEffect(
+			NodeHttpClient.makeNodeHttp,
+			NodeHttpClient.HttpAgent,
+			NodeHttpClient.makeAgent({socketPath: String.replace(host, 'unix://', '')})
+		)
+		function ask<A, E, R>(
+			path: string,
+			read: (response: HttpClientResponse.HttpClientResponse) => Effect.Effect<A, E, R>,
+			deadline: Duration.Input
+		) {
+			return fetchDecoded(HttpClientRequest.get(`http://docker/containers/${path}`), read, deadline).pipe(
+				Effect.mapError(cause => DeployError.make({cause: Option.some(cause), message: 'Docker did not answer'})),
+				Effect.provideService(HttpClient.HttpClient, http)
 			)
-		),
-		Record.fromEntries
+		}
+		return {
+			containers: ask('json?all=true', okJson(Schema.Array(Schema.Unknown)), '10 seconds'),
+			// None once it is gone, as one may be since it was listed.
+			run: Effect.fn('Docker.run')((id: string) =>
+				ask(
+					`${id}/json`,
+					response => (response.status === 404 ? Effect.succeedNone : Effect.asSome(okJson(Run)(response))),
+					'3 seconds'
+				)
+			)
+		}
+	})
+}) {
+	static readonly layer = Layer.effect(this, this.make)
+}
+
+// Every container, and when each running one started and each failed one ended; unread, neither is known.
+export const dockerSource = Effect.fn('Docker.dockerSource')(function* (docker: Docker['Service']) {
+	const containers = yield* Effect.flatMap(docker.containers, listing =>
+		Effect.fromResult(readRows(Array.map(listing, row => Schema.decodeUnknownResult(Container)(row))))
 	)
-}
-
-// Docker exits with 1 when a container went since the listing, and still says when the others ran.
-export function inspected(ended: Ended) {
-	return pipe(ended.stderr, String.match(/^(?:.*no such object.*(?:\n|$))+$/iu), Option.as(ended.stdout))
-}
-
-// One JSON container per line of `docker ps --format '{{json .}}'`, then when each running one started and each failed one ended; unread, neither is known.
-export function dockerSource(command: Command) {
-	return command('docker', ['ps', '--all', '--format', '{{json .}}']).pipe(
-		Effect.flatMap(listing =>
-			pipe(
-				listing,
-				String.split('\n'),
-				Array.filter(String.isNonEmpty),
-				Array.map(line => Schema.decodeResult(Schema.fromJsonString(Container))(line)),
-				readRows,
-				Effect.fromResult
-			)
-		),
-		Effect.flatMap(containers =>
-			Array.match(
+	const runs = yield* pipe(
+		containers.rows,
+		Array.filter(row => row.State === 'running' || healthOf(row) === 'error'),
+		Effect.forEach(
+			row =>
 				pipe(
-					containers.rows,
-					Array.filter(row => row.State === 'running' || healthOf(row) === 'error'),
-					Array.map(Struct.get('ID'))
-				),
-				{
-					onEmpty: () => Effect.succeed({containers, runs: containerRuns('', [])}),
-					onNonEmpty: ids =>
-						command('docker', ['inspect', '--format', '{{.Id}} {{.State.StartedAt}} {{.State.FinishedAt}}', ...ids], {
-							answer: inspected,
-							timeout: '3 seconds'
-						}).pipe(
-							Effect.option,
-							Effect.map(text => ({
-								containers,
-								runs: containerRuns(Option.getOrElse(text, Function.constant('')), ids)
-							}))
+					docker.run(row.Id),
+					Effect.option,
+					Effect.map(Option.flatten),
+					Effect.map(
+						Option.map(run =>
+							Tuple.make(row.Id, {began: momentOf(run.State.StartedAt), ended: momentOf(run.State.FinishedAt)})
 						)
-				}
-			)
+					)
+				),
+			{concurrency: 'unbounded'}
 		),
-		Effect.map(read => ({
-			rows: Array.map(read.containers.rows, row =>
-				InventoryItem.make({
-					active: Array.contains(['running', 'restarting', 'paused'], row.State),
-					failure: pipe(
-						row.Status,
-						String.match(/^Exited \((?<code>[1-9][0-9]*)\)/u),
-						Option.map(found => ({
-							at: pipe(read.runs, Record.get(row.ID), Option.flatMap(Struct.get('ended'))),
-							reason: failureReason('exit-code', Number.parse(found.groups?.['code'] ?? ''), {ran: true})
-						}))
-					),
-					health: healthOf(row),
-					id: ItemId.make(`docker:${row.ID}`),
-					image: row.Image,
-					kind: 'container',
-					name: row.Names,
-					// The TCP ones 127.0.0.1 reaches, a range on each of its ports.
-					ports: Array.flatMap(
-						Array.fromIterable(
-							String.matchAll(row.Ports, /(?:127\.0\.0\.1|0\.0\.0\.0):(?<from>\d+)(?:-(?<to>\d+))?->[\d-]+\/tcp/gu)
-						),
-						match =>
-							Option.match(Number.parse(match.groups?.['from'] ?? ''), {
-								onNone: Array.empty<number>,
-								onSome: from =>
-									Array.range(from, Option.getOrElse(Number.parse(match.groups?.['to'] ?? ''), Function.constant(from)))
-							})
-					),
-					// A restarting container is between runs, as an activating unit is.
-					running: Array.contains(['running', 'restarting'], row.State),
-					started: pipe(
-						Record.get(read.runs, row.ID),
-						Option.filter(() => row.State === 'running'),
-						Option.flatMap(Struct.get('began'))
-					),
-					state: String.includes(row.Status, 'unhealthy') ? 'unhealthy' : row.State,
-					url: Option.none()
-				})
-			),
-			unreadable: read.containers.unreadable
-		}))
+		Effect.map(times => Record.fromEntries(Array.getSomes(times)))
 	)
-}
+	return {
+		rows: Array.map(containers.rows, row => {
+			const run = Record.get(runs, row.Id)
+			return InventoryItem.make({
+				active: Array.contains(['running', 'restarting', 'paused'], row.State),
+				failure: pipe(
+					row.Status,
+					String.match(/^Exited \((?<code>[1-9][0-9]*)\)/u),
+					Option.map(found => ({
+						at: Option.flatMap(run, Struct.get('ended')),
+						reason: failureReason('exit-code', Number.parse(found.groups?.['code'] ?? ''), {ran: true})
+					}))
+				),
+				health: healthOf(row),
+				// Twelve digits of its ID, as Docker's own commands name it.
+				id: ItemId.make(`docker:${String.slice(row.Id, 0, 12)}`),
+				image: row.Image,
+				kind: 'container',
+				name: String.replace(row.Names[0], /^\//u, ''),
+				// The TCP ones 127.0.0.1 reaches.
+				ports: pipe(
+					row.Ports,
+					Array.filter(
+						port => port.Type === 'tcp' && Option.exists(port.IP, Schema.is(Schema.Literals(['127.0.0.1', '0.0.0.0'])))
+					),
+					Array.map(Struct.get('PublicPort')),
+					Array.getSomes
+				),
+				// A restarting container is between runs, as an activating unit is.
+				running: Array.contains(['running', 'restarting'], row.State),
+				started: pipe(
+					run,
+					Option.filter(() => row.State === 'running'),
+					Option.flatMap(Struct.get('began'))
+				),
+				state: String.includes(row.Status, 'unhealthy') ? 'unhealthy' : row.State,
+				url: Option.none()
+			})
+		}),
+		unreadable: containers.unreadable
+	}
+})

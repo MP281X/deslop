@@ -1,9 +1,9 @@
-import {Effect, Function, Layer} from 'effect'
+import {Effect, Function, Layer, Struct} from 'effect'
 
 import {Toolkit} from 'effect/ai'
 
 import {runApp} from '@deslop/runtime/server/cli'
-import {layerRpc} from '@deslop/runtime/server/http'
+import {layerOpened, layerRpc} from '@deslop/runtime/server/http'
 import {layerMcp} from '@deslop/runtime/server/mcp'
 import {ToolPath} from '@deslop/runtime/server/process'
 import {Installed} from '@deslop/runtime/server/scratch'
@@ -51,6 +51,7 @@ runApp({
 	routes: Layer.provide(
 		Layer.mergeAll(
 			deployNotifications,
+			layerOpened(Effect.map(MachineHealth, Struct.get('opened'))),
 			layerRpc({group: WallRpcs, handlers}),
 			layerMcp({
 				handlers: Layer.mergeAll(inventoryToolHandlers, metricsToolHandlers, exposuresToolHandlers),
