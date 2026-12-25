@@ -9,7 +9,7 @@ import {Appearance as SystemAppearance} from 'react-native'
 
 import {iphonePalettes, Scheme} from '#src/shared/tokens.ts'
 
-// The screen's backdrop, which its panes fill. It names no size, so a fold lays it out in the frame the window changes in, without waiting for JavaScript.
+// The screen's backdrop, which its panes fill. It names no size, so a fold lays it out in the frame the window changes in, without waiting for JavaScript. A commit that changed nothing but its colour would keep the layout from before a fold; the accent below it always changes with the scheme.
 export function frame(theme: Theme) {
 	return {backgroundColor: iphonePalettes[theme.scheme].canvas, flex: 1} as const satisfies Native.ViewStyle
 }

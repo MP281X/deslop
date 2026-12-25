@@ -70,8 +70,8 @@ struct MarkPicture<Rest: View>: View {
 
   private var known: UIImage? {
     if let loaded, loaded.source == source { return loaded.image }
-    guard let frame else { return nil }
-    return URL(string: source).flatMap { DecodedImages.serving($0, frame: frame)?.image }
+    // Not measured yet, it takes any.
+    return URL(string: source).flatMap { DecodedImages.serving($0, frame: frame ?? PictureFrame(width: 0, height: 0, fill: fill))?.image }
   }
 
   var body: some View {
@@ -88,7 +88,7 @@ struct MarkPicture<Rest: View>: View {
       }
       .clipped()
       .onGeometryChange(for: PictureFrame.self) { [scale, fill] in PictureFrame($0.size, scale: scale, fill: fill) } action: { frame = $0 }
-      .task(id: "\(source) \(frame?.width ?? 0)") {
+      .task(id: "\(source) \(frame?.width ?? 0) \(frame?.height ?? 0)") {
         guard let frame, frame.width > 0, let url = URL(string: source) else { return }
         // Held from here on: the shared store may let go of it.
         if let ready = DecodedImages.serving(url, frame: frame) {
