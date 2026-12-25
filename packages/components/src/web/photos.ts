@@ -9,6 +9,7 @@ import type {Html} from 'effect/ui/html'
 import {IconButton} from './controls.ts'
 import {Icon} from './icon.ts'
 import {watch} from './layout.ts'
+import {rowOf} from './split.ts'
 
 import type {Press, SymbolName} from '#src/shared/model.ts'
 
@@ -82,8 +83,6 @@ const LightboxPlace = Mount.makeStream('PhotoLightboxPlace', {args: {index: Sche
 			small.addEventListener('load', fit, {once: true})
 		}
 		fit()
-		// The picture tapped takes focus back once the viewer closes, so a keyboard carries on from it.
-		const opener = dialog.ownerDocument.activeElement
 		// The picture it is headed for: where a key or button sends it, and where a swipe settles, so a resize mid-turn lands on a whole picture.
 		const aim = MutableRef.make(initial.index)
 		// Whether a picture stood zoomed over the page, which it then stops.
@@ -139,7 +138,9 @@ const LightboxPlace = Mount.makeStream('PhotoLightboxPlace', {args: {index: Sche
 				if (index === at && within) frame.focus({preventScroll: true})
 			})
 		}
+		// Also with the focus on nothing, as after a button that went.
 		function keydown(event: KeyboardEvent) {
+			if (event.target !== document.body && !(event.target instanceof Node && dialog.contains(event.target))) return
 			// Escape takes a zoomed picture back to its place first.
 			if (event.key === 'Escape' && rest()) event.preventDefault()
 			if (event.altKey || event.metaKey || event.ctrlKey || event.shiftKey) return
@@ -176,7 +177,7 @@ const LightboxPlace = Mount.makeStream('PhotoLightboxPlace', {args: {index: Sche
 		function doubleClick(event: MouseEvent) {
 			if (event.timeStamp - openedAt >= DOUBLE_CLICK_MS) zoom(event)
 		}
-		dialog.addEventListener('keydown', keydown)
+		document.addEventListener('keydown', keydown)
 		dialog.addEventListener('click', click)
 		dialog.addEventListener('dblclick', doubleClick)
 		strip.addEventListener('scroll', mark, {passive: true})
@@ -198,17 +199,12 @@ const LightboxPlace = Mount.makeStream('PhotoLightboxPlace', {args: {index: Sche
 		})
 		return () => {
 			cancelAnimationFrame(frame)
+			// Its tile takes the focus once the viewer closes, so a keyboard carries on from it, also after a reload.
 			requestAnimationFrame(() => {
-				if (
-					!dialog.isConnected &&
-					document.activeElement === document.body &&
-					opener instanceof HTMLElement &&
-					opener.isConnected
-				) {
-					opener.focus({preventScroll: true})
-				}
+				if (dialog.isConnected || document.activeElement !== document.body) return
+				document.querySelector<HTMLElement>(rowOf(dialog))?.focus({preventScroll: true})
 			})
-			dialog.removeEventListener('keydown', keydown)
+			document.removeEventListener('keydown', keydown)
 			dialog.removeEventListener('click', click)
 			dialog.removeEventListener('dblclick', doubleClick)
 			strip.removeEventListener('scroll', mark)
@@ -236,6 +232,8 @@ export type LightboxOptions<M> = {
 	// The app's name in the catalog, whose colour marks the picture shown.
 	readonly app: string
 	readonly dismiss: Press
+	// The address of its tile.
+	readonly href: string
 	readonly index: number
 	readonly label: string
 	// The rules it taught, each under a short heading.
@@ -310,7 +308,7 @@ export function Lightbox<M>(h: Html.H<M>, options: LightboxOptions<M>) {
 			'cancel'
 		)
 		.class('ui-lightbox')
-		.attrs({'aria-label': options.label, 'data-app': options.app})
+		.attrs({'aria-label': options.label, 'data-app': options.app, 'data-opened': options.href})
 		.children(
 			h.div
 				.class('ui-lightbox-page')

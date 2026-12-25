@@ -203,8 +203,9 @@ function firstBand(count: number, slabs: number) {
 				return TALL_CUTS[rest > beside * TALL_CUTS.length ? 2 + (at % 3) : Number.decrement(share)] ?? PANEL
 			})
 		],
-		// With one more under it, the first still is the larger.
-		height: (slabs === 1 && rest > 1 ? HEIGHTS.largeAlone : HEIGHTS.large) / slabs
+		// With one more under it, the first still is the larger. Fewer than the slabs are wider, and up to half higher.
+		height:
+			(slabs === 1 && rest > 1 ? HEIGHTS.largeAlone : HEIGHTS.large) / Number.max(Number.increment(beside), slabs / 1.5)
 	}
 }
 
@@ -222,17 +223,19 @@ export function panelPage(count: number, slabs: number) {
 			)
 		)
 	})
+	// Fewer panels than slabs still share the whole width.
+	const across = Number.min(count, slabs)
 	const tops = Array.scan([first, ...rest], 0, (top, band) => top + band.height)
 	// A corner that two bands and two slabs share. Every other one stands higher, so each edge leans the other way than the next.
 	function corner(edge: number, at: number) {
 		const way = (edge + at) % 2 === 0 ? 1 / slabs : -1 / slabs
 		// The page's top and foot are level.
 		const isLevel = edge === 0 || edge === Number.increment(rest.length)
-		const isAtSide = at === 0 || at === slabs
+		const isAtSide = at === 0 || at === across
 		// The large panel takes a little of its neighbour's room.
 		const more = edge < 2 && at === 1 ? 0.12 / slabs : 0
 		return {
-			x: 1 - at / slabs - (isAtSide ? 0 : way * (0.05 + 0.04 * chance(edge, at, 2)) + more),
+			x: 1 - at / across - (isAtSide ? 0 : way * (0.05 + 0.04 * chance(edge, at, 2)) + more),
 			y: (tops[edge] ?? 0) + (isLevel ? 0 : way * 0.055 * (0.7 + 0.3 * chance(edge, at)))
 		}
 	}

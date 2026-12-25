@@ -28,8 +28,8 @@ it('fills a page of any width with one panel for each, the first the largest', (
 			Number.sumAll(Array.zipWith(quad, Array.rotate(quad, -1), (from, to) => (from.x * to.y - to.x * from.y) / 2))
 		)
 		for (const area of Array.drop(areas, 1)) assert.isTrue(area > 0 && area < (areas[0] ?? 0), name)
-		// Only the gutters are left, so nothing overlaps and no gap stays. Fewer panels than that leave the page's end free.
+		// Only the gutters are left, so nothing overlaps and no gap stays.
 		const filled = Number.sumAll(areas) / page.height
-		assert.isTrue(filled < 1 && (filled > 0.88 || shape.count < shape.slabs * 3), `${name}: ${filled}`)
+		assert.isTrue(filled < 1 && filled > 0.88, `${name}: ${filled}`)
 	}
 })
