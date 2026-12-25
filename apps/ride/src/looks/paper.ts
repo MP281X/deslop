@@ -110,9 +110,9 @@ vec3 shadowed(vec3 c, float s) {
 		if (b.kind == RUBBLE && b.part == INSIDE) q = mix(o > 0.7 ? mix(c, CREAM, 0.75) : o > 0.35 ? mix(c, CREAM, 0.3) : c, o > 0.6 ? vec3(1.0, 0.72, 0.28) : o > 0.3 ? vec3(1.0, 0.42, 0.14) : vec3(0.88, 0.10, 0.12), b.hot);
 		q *= 0.84 + 0.32 * o;
 		vec2 e = cut(f, s, 0.9, 0.14);
-		q = mix(shadowed(q, 0.8), q, smoothstep(-0.35, 0.35, k));
-		q = shadowed(q, 0.75 * e.x);
-		q = mix(q, mix(q, CREAM, k > 0.0 ? 0.55 : 0.3), e.y);
+		q = mix(shadowed(q, 0.5), q, smoothstep(-0.35, 0.35, k));
+		q = shadowed(q, 0.95 * e.x);
+		q = mix(q, mix(q, CREAM, mix(0.3, 0.55, smoothstep(-0.2, 0.2, k))), e.y);
 	} else {
 		q = mix(shadowed(c, 0.75), c, smoothstep(-0.12, 0.16, k));
 	}
@@ -131,15 +131,19 @@ vec3 shadowed(vec3 c, float s) {
 	float light = -g.l.z * 1.25 - g.l.w * 0.35, k = light * 1.5 + 2.0, soft = clamp(fwidth(k), 0.001, 0.9);
 	vec3 c = sheet(g.o, i, k, soft);
 	if (fract(f) > 1.0 - a) c = mix(c, sheet(g.o, i + 1.0, k, soft), smoothstep(1.0 - a, 1.0, fract(f)));
-	c = mix(c, tone[g.o + 10].rgb * mix(0.85, 1.1, fract(i * 0.37)), crisp(0.5, g.rock));
+	float rock = g.rock;
+	if (abs(rock - 0.5) < 0.3) rock += 0.5 * (textureLod(paint, p / 16.0, 3.0).r - 0.5);
+	c = mix(c, tone[g.o + 10].rgb * mix(0.85, 1.1, fract(i * 0.37)), crisp(0.5, rock));
 	c = shadowed(c, 0.6 * smoothstep(0.35, 0.95, light - g.l.x));
 	vec3 pale = mix(c, CREAM, 0.6) * (dot(down, vec2(0.918, 0.395)) > 0.0 ? 1.0 : 0.88);
 	c = shadowed(c, 0.8 * e.x);
 	c = mix(c, pale, e.y);
-	vec2 v = band(g, 0.5);
-	c = shadowed(c, 0.7 * g.vein.y * (1.0 - smoothstep(2.4, 3.6, abs(g.vein.x + 0.25))));
-	c = mix(c, mix(vec3(1.0, 0.80, 0.40), CREAM, max(v.x, crisp(2.2, abs(g.vein.x)))), g.vein.y * (1.0 - crisp(2.45, abs(g.vein.x))));
-	if (g.d < 45.0) c *= 1.0 + 0.12 * calm(0.2) * (textureLod(paint, p / 3.2, log2(max(1.0, 200.0 * g.d / tm.w))).g - 0.5) * (1.0 - smoothstep(10.0, 45.0, g.d));
+	// The bright band is a strip laid on, cut to a point where it ends.
+	float beside = abs(g.vein.x), wide = mix(-0.4, 2.45, g.vein.y);
+	c = shadowed(c, 0.7 * g.vein.y * (1.0 - smoothstep(wide, wide + 1.1, abs(g.vein.x + 0.25))));
+	c = mix(c, mix(vec3(1.0, 0.80, 0.40), CREAM, max(band(g, 0.5).x, crisp(wide - 0.25, beside))), 1.0 - crisp(wide, beside));
+	c *= mix(0.80, 1.12, smoothstep(-6.0, 5.0, g.w.y - 0.5 * (hh(p + vec2(0.0, 14.0)) + hh(p - vec2(0.0, 14.0)))));
+	if (g.d < 45.0) c *= 1.0 + 0.12 * calm(0.0) * (textureLod(paint, p / 3.2, log2(max(1.0, 200.0 * g.d / tm.w))).g - 0.5) * (1.0 - smoothstep(10.0, 45.0, g.d));
 	return sunk(g, c + (c * 0.75 + 0.10) * 0.6 * rush(p, g.d), CREAM * 0.9, 0.5);`,
 		haze: 'return mix(c, tinted(air.rgb, vec3(0.60, 0.75, 0.95), vec3(0.55, 0.78, 0.84)), (1.0 - exp(-max(0.0, d - 70.0) * 0.0032)) * 0.86);',
 		// One sheet behind the other, each with a larger hole, down to the light; then banks of cloud and two far hills. Only those whose edge can be near are asked: `sure` and `low` lie wholly over what is behind them.
@@ -149,7 +153,7 @@ vec3 shadowed(vec3 c, float s) {
 	vec3 c = vec3(1.0, 0.93, 0.66);
 	if (m.y > 0.16) {
 		// Here, and where the shadow that falls here comes from.
-		vec2 q = m - vec2(0.10, 0.50), z = q + vec2(0.022, 0.032), a = vec2(atan(q.y, q.x)) + vec2(0.0, (q.x * 0.032 - q.y * 0.022) / dot(q, z)), away = vec2(length(q), length(z));
+		vec2 q = (m - vec2(0.10, 0.60)) * vec2(0.6, 1.0), z = q + vec2(0.022, 0.032), a = vec2(atan(q.y, q.x)) + vec2(0.0, (q.x * 0.032 - q.y * 0.022) / dot(q, z)), away = vec2(length(q), length(z));
 		int sure = min(int(floor((away.x - 0.219) / 0.125)), 6);
 		if (sure >= 0) c = heaven(sure);
 		for (int n = max(sure + 1, 0); n < min(sure + 4, 7); n++) {
@@ -170,10 +174,11 @@ vec3 shadowed(vec3 c, float s) {
 	return c * (1.0 + 0.05 * (texture(paint, m * 3.0).g - 0.5));`,
 		speck:
 			'return vec4((s.made == EARTH ? card(whose(vec2(s.at.x, -s.at.z)), 1.0 + s.seed * 4.99) : s.c) * (s.a.y > 0.0 ? 1.08 : 0.8), 1.0);',
-		// A round hole, its rim in the colour of the rider above.
+		// The ground itself in the shade, and round your own shadow a ring in the colour of your scarf.
 		spot: `
-	float r = length(q);
-	return vec4(mix(g.vein.z - hh(g.p) > 0.3 ? water(0) * 0.8 : card(g.o, g.l.x * 1.6 + 2.9) * vec3(0.30, 0.32, 0.42), mix(crew[who].rgb, CREAM, 0.35), crisp(0.80, r)), 1.0);`,
+	float r = length(q), mine = 1.0 - step(0.01, distance(riders[who].xz, org.yz));
+	vec3 c = shadowed(g.vein.z - hh(g.p) > 0.3 ? water(1) : ground(g), 1.25 * (1.0 - smoothstep(0.68, 0.80, r)));
+	return vec4(mix(c, mix(crew[who].rgb, CREAM, 0.35), mine * crisp(0.75, r) * (1.0 - crisp(0.85, r))), 1.0);`,
 		stand: `
 	float t = b.a.y, H = min(b.high, mix(0.14, 0.42, b.r.z * b.r.z) * b.grow);
 	vec3 w = b.foot + vec3(((b.r.w - 0.5) * 1.6 + b.wind * 0.3 + b.push.x * 0.8) * t * H, t * H, ((fract(b.r.y * 7.0) - 0.5) * 1.6 - b.push.y * 0.8) * t * H);
