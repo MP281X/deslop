@@ -12,7 +12,7 @@ import type {Figures} from '#rig/figures.ts'
 import {clamp, scale} from '#rig/space.ts'
 
 // How many numbers every program can read, see COMMON in paint.ts.
-const FRAME = 88
+const FRAME = 92
 // The land's numbers, half a metre apart, in a ring of 1024 metres: a row for each shape of land, written 32 metres at a time.
 const RING = 2048
 const STRIP = 64
@@ -377,6 +377,8 @@ export class Stage {
 				72 + figure.place * 4
 			)
 		}
+		const pace = world.mine.slow / 60
+		this.frame.set([world.mine.rider.vx * pace, world.mine.rider.vy * pace, -world.mine.rider.vs * pace], 88)
 		// Two giants at most darken the ground.
 		this.frame.set([0, 0, 1e5, 0, 0, 0, 1e5, 0], 44)
 		this.frame.set([0, 0, 1e5, 99, 0, 0, 1e5, -1, 0, 0, 1e5, -1], 60)

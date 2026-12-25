@@ -25,7 +25,7 @@ vec3 way(float slope) {
 }
 vec3 drift(vec3 w, vec3 n) {
 	vec3 r = normalize(w - eye.xyz);
-	return (vec3(0.0, 0.0, -1.0) + r * n.z / min(dot(n, r), -0.05)) * org.w * 1.4;
+	return went.xyz - r * dot(n, went.xyz) / min(dot(n, r), -0.05);
 }
 float drawn(float f, float w, float a) {
 	a = max(a, 0.01);
@@ -97,7 +97,7 @@ vec3 stars(float away, float round, float n, float seed) {
 	q = burst(b, warm(b, q), vec3(0.34, 0.10, 0.46), vec3(1.0, 0.40, 0.50));
 	return isHeart(b) ? heart : vec4(q, 0.0);`,
 		ground: `
-	vec3 k = lines(g.p, g.d, abs(drift(g.w, facing(g.l)).x) / 1.6), c = way(g.l.z + (k.z - 0.5) * 0.16), night = vec3(0.034, 0.036, 0.105) + vec3(0.02, 0.025, 0.07) * laid(g.p).x;
+	vec3 m = drift(g.w, facing(g.l)), k = lines(g.p, g.d, abs(m.x - m.z * 4.8 * TURN * cos(g.p.y * TURN * 2.0)) / 1.6), c = way(g.l.z + (k.z - 0.5) * 0.16), night = vec3(0.034, 0.036, 0.105) + vec3(0.02, 0.025, 0.07) * laid(g.p).x;
 	night += c * k.y * 0.22 + lamps(g.p) * 0.35;
 	c = mix(night, c * (0.55 + 0.6 * k.z), k.x);
 	c += vec3(0.6, 0.65, 1.0) * rush(g.p, g.d) * 0.5;

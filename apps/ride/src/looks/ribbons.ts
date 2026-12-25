@@ -73,7 +73,7 @@ void main() {
 	who = gl_InstanceID / ${PLACES};
 	q = vec3(at.w, x, d);
 	vec3 side = normalize(cross(end ? b.xyz - e.xyz : a.xyz - c.xyz, eye.xyz - at.xyz) + 1e-5);
-	gl_Position = gl_InstanceID % ${PLACES} > ${PLACES - 4} || b.w >= 1.0 ? vec4(2.0, 2.0, 2.0, 1.0) : VP * vec4(at.xyz + side * x * max(${this.options.wide.toFixed(3)} * (1.0 - 0.6 * at.w), d * 1.3 / tm.w), 1.0);
+	gl_Position = gl_InstanceID % ${PLACES} > ${PLACES - 4} || b.w >= 1.0 || b.xyz == c.xyz ? vec4(2.0, 2.0, 2.0, 1.0) : VP * vec4(at.xyz + side * x * max(${this.options.wide.toFixed(3)} * (1.0 - 0.6 * at.w), d * 1.3 / tm.w), 1.0);
 }`,
 			`in vec3 q;
 flat in int who;
