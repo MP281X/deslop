@@ -66,6 +66,7 @@ const pagerView = packageView<{
 	held: boolean
 	keys: readonly string[]
 	mounted: readonly string[]
+	page: number
 	placed: number
 	renderer: number
 	selection: string
@@ -84,6 +85,7 @@ function pager(screen: OpmScreen, reader: NonNullable<OpmScreen['reader']>) {
 			base
 				.prop('renderer', screen.renderer)
 				.prop('selection', reader.selection)
+				.prop('page', reader.page)
 				.prop('placed', reader.placed)
 				.prop('held', reader.held)
 				.prop('keys', [...Array.map(screen.turns, Struct.get('key')), ...tail])

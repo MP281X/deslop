@@ -382,6 +382,7 @@ export function chaptersScreen(model: Model, now: DateTime.Utc) {
 				// The turn shown can still pair up anew, so its pages load out of sight.
 				held: unsettled(model),
 				id: ChapterIdentity.format(reader.opened),
+				page: Option.getOrElse(reader.page, Function.constant(0)),
 				placed: reader.placed,
 				ready,
 				// The place the pager rests on: the turn's first page, or the next chapter's.
