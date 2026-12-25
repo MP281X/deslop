@@ -42,7 +42,16 @@ import {dayOf, inZone, isSameDay, noneOf} from '#src/shared/format.ts'
 import type {Press, Selection} from '#src/shared/model.ts'
 import {WALL_RANGE, WallRange} from '#src/shared/range.ts'
 import {shellProblem} from '#src/shared/shell.ts'
-import {FAILED, HOUR_QUARTERS, QUIET_WEEK, UNMEASURED, daySquares, squareOpacity} from '#src/shared/squares.ts'
+import {
+	FAILED,
+	HOUR_QUARTERS,
+	QUIET_WEEK,
+	Squares,
+	UNMEASURED,
+	WEEK_DAYS,
+	daySquares,
+	squareOpacity
+} from '#src/shared/squares.ts'
 import {Hour, PASTE, Tile, TileMark, TilePress, TileRemoval, Wall, partColor, tileColor} from '#src/shared/wall.ts'
 import type {Health, Timeline, WallScreenOptions} from '#src/shared/wall.ts'
 
@@ -108,14 +117,14 @@ function endOf(tile: Tile) {
 	)
 }
 
-// A tile as a row of squares: its mark, its name over its number, and its week, each square as opaque as it was busy then, an hour to a column of eight. What nobody measured is left out.
-function squareRow<M>(h: Html.H<M>, tile: Tile, cells: string) {
+// A tile as a box of squares: its mark, its name and number, and under them a band for each of these days, each square as opaque as it was busy then. The newest day is the last, so a box with less room leaves out the oldest. What nobody measured is left out.
+function squareBox<M>(h: Html.H<M>, tile: Tile, week: {readonly cells: string; readonly days: number}) {
 	const outlines = pipe(
-		Array.fromIterable(cells),
-		Array.map((cell, at) => ({
-			cell,
-			outline: `M${Math.floor(at / HOUR_QUARTERS) * 8} ${(at % HOUR_QUARTERS) * 8}h7v7h-7z`
-		})),
+		Array.fromIterable(week.cells),
+		Array.map((cell, at) => {
+			const hour = Math.floor(at / HOUR_QUARTERS)
+			return {cell, outline: `M${(hour % 24) * 8} ${Math.floor(hour / 24) * 36 + (at % HOUR_QUARTERS) * 8}h7v7h-7z`}
+		}),
 		Array.filter(square => square.cell !== UNMEASURED),
 		Array.groupBy(Struct.get('cell')),
 		Record.toEntries
@@ -128,23 +137,30 @@ function squareRow<M>(h: Html.H<M>, tile: Tile, cells: string) {
 				h.span.children(tile.name),
 				h.span.attr('data-tone', TONES[tile.health]).children(tile.health === 'fine' ? tile.figure : standing(tile))
 			),
-		h.span.class('ui-squares-week').children(
-			h
-				.el('svg')
-				.attrs({'aria-hidden': 'true', viewBox: '0 0 1344 32'})
-				.children(
-					...Array.map(outlines, found =>
-						h
-							.el('path')
-							.key(found[0])
-							.attrs({
-								d: pipe(found[1], Array.map(Struct.get('outline')), Array.join('')),
-								'data-tone': found[0] === FAILED ? 'error' : undefined,
-								opacity: found[0] === FAILED ? undefined : `${squareOpacity(found[0])}`
-							})
+		h.span
+			.class('ui-squares-week')
+			.style({'--days': `${week.days}`})
+			.children(
+				h
+					.el('svg')
+					.attrs({
+						'aria-hidden': 'true',
+						preserveAspectRatio: 'xMidYMax slice',
+						viewBox: `0 ${36 * (WEEK_DAYS - week.days)} 191 ${36 * week.days - 5}`
+					})
+					.children(
+						...Array.map(outlines, found =>
+							h
+								.el('path')
+								.key(found[0])
+								.attrs({
+									d: pipe(found[1], Array.map(Struct.get('outline')), Array.join('')),
+									'data-tone': found[0] === FAILED ? 'error' : undefined,
+									opacity: found[0] === FAILED ? undefined : `${squareOpacity(found[0])}`
+								})
+						)
 					)
-				)
-		)
+			)
 	]
 }
 
@@ -199,6 +215,10 @@ function links<M>(
 		readonly wall: Wall
 	}
 ) {
+	const days = Option.match(options.wall.squares, {
+		onNone: Function.constant(0),
+		onSome: squares => Squares.days(squares)
+	})
 	return Array.map(tiles, (tile, at) => {
 		const cells = Wall.cells(options.wall, tile)
 		const named = tile.health === 'fine' && !tile.dimmed ? `${tile.name}, fine` : tile.name
@@ -220,7 +240,12 @@ function links<M>(
 				'data-shown': !options.chosen && Option.contains(options.shown, tile) ? '' : undefined
 			})
 			.style(ink(tileColor(tile, options.app)))
-			.children(...Option.match(cells, {onNone: () => tileRow(h, tile), onSome: week => squareRow(h, tile, week)}))
+			.children(
+				...Option.match(cells, {
+					onNone: () => tileRow(h, tile),
+					onSome: week => squareBox(h, tile, {cells: week, days})
+				})
+			)
 	})
 }
 
@@ -557,7 +582,7 @@ export function WallCard<M>(h: Html.H<M>, options: {readonly app: string; readon
 	})
 }
 
-// The list before its first answer: the lines of as many rows as it will likely hold, or its rows of squares, quiet.
+// The list before its first answer: the lines of as many rows as it will likely hold, or its boxes of squares, quiet.
 function WallBones<M>(
 	h: Html.H<M>,
 	options: {readonly app: string; readonly opening: boolean; readonly tiles: number | readonly string[]}
@@ -575,7 +600,7 @@ function WallBones<M>(
 								.key(tile.id)
 								.class('ui-row')
 								.style(ink(tileColor(tile, options.app)))
-								.children(...squareRow(h, tile, QUIET_WEEK))
+								.children(...squareBox(h, tile, {cells: QUIET_WEEK, days: WEEK_DAYS}))
 						))
 			)
 		)
@@ -588,13 +613,13 @@ export function WallPage(
 		readonly app: string
 		readonly name: string
 		readonly screen: WallScreenOptions
-		// About how many tiles it has, or the ids of its rows of squares, for the shapes before its first answer.
+		// About how many tiles it has, or the ids of its boxes of squares, for the shapes before its first answer.
 		readonly tiles: number | readonly string[]
 	}
 ): View.Content<never> {
 	const screen = options.screen
 	const chosen = Option.flatMap(screen.wall, wall => Wall.opened(wall, screen.opened))
-	// Rows of squares have the whole page until one is opened; any other list has its first beside it.
+	// Boxes of squares have the whole page until one is opened; any other list has its first beside it.
 	const shown = Option.orElse(chosen, () =>
 		pipe(
 			screen.wall,
