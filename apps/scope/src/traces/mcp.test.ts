@@ -207,6 +207,10 @@ it('derives HTTP status from span attributes when a failed span records no error
 		spanFailureText(repeated, said({'http.response.status_code': 502}, repeated.error)).error,
 		'HTTP 502 · Bad Gateway'
 	)
+	assert.deepEqual(
+		spanFailureText(silentFail, said({'http.response.status_code': 0, 'url.full': 'mailto:someone@a.example'})),
+		{detail: Option.none(), error: 'Failed'}
+	)
 })
 
 it('keeps a single-span trace visible and handles a log-only trace with no spans', () => {

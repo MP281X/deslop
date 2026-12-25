@@ -160,36 +160,40 @@ export const traceAppHandlers = traceAppTools.toLayer(
 		function logsOf(span: SpanLocator, limit: number) {
 			return Effect.map(telemetry.readLogs(span, limit), Struct.evolve({logs: Array.map(compactLog)}))
 		}
-		const spanDetail = Effect.fnUntraced(function* (tree: TraceTree, from: Duration.Duration, spanId: SpanId) {
-			const span = yield* pipe(
-				tree.spans,
-				Array.findFirst(row => row.spanId === spanId && row.traceId === tree.id),
-				Effect.fromOption,
-				Effect.mapError(() =>
+		const spanDetail = Effect.fnUntraced(
+			function* (tree: TraceTree, from: Duration.Duration, spanId: SpanId) {
+				const span = yield* pipe(
+					tree.spans,
+					Array.findFirst(row => row.spanId === spanId && row.traceId === tree.id),
+					Effect.fromOption
+				)
+				const locator = SpanLocator.of(span)
+				const kept = yield* telemetry.readAttributes(locator)
+				// A subscription whose connection dropped passed, and still says so.
+				const said =
+					span.status !== 'ok' ||
+					HashSet.has(brokenSetOf(tree), SpanLocator.key(span)) ||
+					(span.streamed && Option.isSome(kept.error))
+				return SpanDetail.make({
+					...(yield* logsOf(locator, SPAN_LOGS)),
+					app: appName(span.service),
+					attributes: Option.getOrElse(attributesFlat(kept.attributes, kept.name), () => ({})),
+					error: said ? Option.some(spanFailureText(span, Option.some(kept)).error) : Option.none(),
+					ms: Duration.toMillis(span.duration),
+					name: diagnosticText(span.name),
+					offsetMs: Duration.toMillis(Duration.subtract(span.offsetMs, from)),
+					spanId,
+					traceId: tree.id
+				})
+			},
+			// Not in the trace, or deleted with it since the timeline was read.
+			(detail, tree, _from, spanId) =>
+				Effect.catchTag(detail, 'NoSuchElementError', () =>
 					answered(
 						TelemetryError.make({message: `Trace ${tree.id} has no span ${spanId}; take one from its timeline.`})
 					)
 				)
-			)
-			const locator = SpanLocator.of(span)
-			const kept = yield* telemetry.readAttributes(locator)
-			// A subscription whose connection dropped passed, and still says so.
-			const said =
-				span.status !== 'ok' ||
-				HashSet.has(brokenSetOf(tree), SpanLocator.key(span)) ||
-				(span.streamed && Option.isSome(kept.error))
-			return SpanDetail.make({
-				...(yield* logsOf(locator, SPAN_LOGS)),
-				app: appName(span.service),
-				attributes: Option.getOrElse(attributesFlat(kept.attributes, kept.name), () => ({})),
-				error: said ? Option.some(spanFailureText(span, Option.some(kept)).error) : Option.none(),
-				ms: Duration.toMillis(span.duration),
-				name: diagnosticText(span.name),
-				offsetMs: Duration.toMillis(Duration.subtract(span.offsetMs, from)),
-				spanId,
-				traceId: tree.id
-			})
-		})
+		)
 		return traceAppTools.of({
 			show_trace: Effect.fnUntraced(function* (input) {
 				const tree = yield* telemetry.readTimeline(input.id, input.spanId)
@@ -200,11 +204,13 @@ export const traceAppHandlers = traceAppTools.toLayer(
 				const failure = yield* Effect.transposeOption(Option.map(tree.failure, span => logsOf(span, FAILURE_LOGS)))
 				// Only the failures and refusals shown need their whole messages.
 				const broken = Array.getSomes(Array.map(plan.rows, Struct.get('broken')))
-				const kept = yield* Effect.forEach(broken, span => telemetry.readAttributes(SpanLocator.of(span)), {
-					concurrency: 1
-				})
+				const kept = yield* Effect.forEach(
+					broken,
+					span => Effect.catchNoSuchElement(telemetry.readAttributes(SpanLocator.of(span))),
+					{concurrency: 1}
+				)
 				return verdictOf(tree, plan, {
-					diagnostics: pipe(broken, Array.map(SpanLocator.key), Array.zip(kept), Record.fromEntries),
+					diagnostics: pipe(broken, Array.map(SpanLocator.key), Array.zip(kept), Record.fromEntries, Record.getSomes),
 					failureLogs: Option.match(failure, {onNone: () => [], onSome: Struct.get('logs')}),
 					opened
 				})

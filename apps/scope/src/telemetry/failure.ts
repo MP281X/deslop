@@ -1,4 +1,4 @@
-import {Function, Option, Predicate, Record, String, Struct, pipe} from 'effect'
+import {Array, Function, Number, Option, Predicate, Record, String, Struct, pipe} from 'effect'
 import type {Schema} from 'effect'
 
 import {STATUS} from '@deslop/components/format'
@@ -8,11 +8,16 @@ import type {SpanSaid} from './diagnostics.ts'
 import {diagnosticText, failureMessage, httpStatusLabel, plainAddress} from './shared.ts'
 
 function httpDetail(name: string, method: Option.Option<string>, address: string) {
-	return Option.map(Option.fromNullOr(URL.parse(address)), url => {
-		const path = plainAddress(url.pathname)
-		const verb = Option.match(method, {onNone: Function.constant(''), onSome: asked => `${asked} `})
-		return name === `${verb}${path}` ? url.host : `${verb}${url.host}${path}`
-	})
+	return pipe(
+		Option.fromNullOr(URL.parse(address)),
+		// Any other kind of address, such as a mailto, carries more than a host and a path.
+		Option.filter(url => Array.contains(['http:', 'https:'], url.protocol)),
+		Option.map(url => {
+			const path = plainAddress(url.pathname)
+			const verb = Option.match(method, {onNone: Function.constant(''), onSome: asked => `${asked} `})
+			return name === `${verb}${path}` ? url.host : `${verb}${url.host}${path}`
+		})
+	)
 }
 
 // One failed span's concise error and non-redundant HTTP target detail.
@@ -50,6 +55,8 @@ export function spanFailureText(span: TraceSpan, said: Option.Option<SpanSaid>) 
 					attributes,
 					Record.get('http.response.status_code'),
 					Option.filter(Predicate.isNumber),
+					// A request that got no answer has the code 0.
+					Option.filter(Number.between({maximum: 599, minimum: 100})),
 					Option.filter(() => Option.isNone(message)),
 					Option.map(code => `${code}`)
 				)

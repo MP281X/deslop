@@ -119,6 +119,8 @@ it('names, times and blames a trace by its own spans before those of a trace joi
 		[tree.failure, tree.root],
 		[Option.some(SpanLocator.of(root)), Option.some(SpanLocator.of(root))]
 	)
+	const calm = traceTree(TraceId.make(A), [other, {...root, status: 'ok'}], DateTime.makeUnsafe(0), [])
+	assert.deepStrictEqual(calm.failure, Option.some(SpanLocator.of(other)))
 })
 
 it('blames a failed trace itself though the trace joined under it failed too', () => {

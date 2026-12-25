@@ -104,7 +104,7 @@ export function diagnosticReads(sql: SqlClient.SqlClient) {
 				CASE WHEN length(spans.name) > 2048 THEN substr(spans.name, 1, 2047) || '…' ELSE spans.name END AS name,
 				spans.start, spans.duration, CASE spans.status WHEN 1 THEN 'failed' WHEN 2 THEN 'denied' ELSE 'ok' END AS status,
 				spans.kind = 1 AS stream, substr(spans.error, 1, 1024) AS error, substr(spans.exception, 1, 1024) AS exception,
-				spans.span = traces.root AS isRoot, spans.id IN visible AS visible, (SELECT total FROM bounds) AS total,
+				spans.span IS traces.root AS isRoot, spans.id IN visible AS visible, (SELECT total FROM bounds) AS total,
 				spans.status = 1 AND EXISTS (
 					SELECT 1 FROM spans child WHERE child.trace = spans.trace AND child.parent = spans.span
 						AND child.status = 1 AND child.id NOT IN visible
