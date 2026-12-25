@@ -33,7 +33,17 @@ import {
 import {PlannedTurn, placesOf} from './shared.ts'
 
 import {OpmRoute} from '#library/screen.ts'
-import {chaptersScreen, imageOf, replaced, reshaped, rested, settleTurn, visibleSaves} from '#reader/screen.ts'
+import {
+	chaptersScreen,
+	imageOf,
+	overdue,
+	replaced,
+	reshaped,
+	rested,
+	settleTurn,
+	settled,
+	visibleSaves
+} from '#reader/screen.ts'
 
 const TARGET = ChapterIdentity.make({number: ChapterNumber.make(253), series: 'manga'})
 
@@ -100,6 +110,17 @@ function pageOf(model: Model) {
 
 function turnsIn(model: Model) {
 	return Array.map(chaptersScreen(model, DateTime.makeUnsafe(0)).turns, Struct.get('key'))
+}
+
+// The pages of the turn shown while they wait out of sight.
+function heldAt(model: Model) {
+	const screen = chaptersScreen(model, DateTime.makeUnsafe(0))
+	if (screen.reader?.held !== true) return []
+	return pipe(
+		screen.turns,
+		Array.filter(turn => turn.key === screen.reader?.selection),
+		Array.flatMap(turn => Array.map(turn.pages, Struct.get('index')))
+	)
 }
 
 function moved(model: Model, direction: number) {
@@ -255,6 +276,38 @@ it('preserves a swipe when other turns reflow and resets it when the visible spr
 	const split = decoded(spread, 4)
 	assert.isTrue(Option.exists(split.reader, reader => reader.placed === 1))
 	assert.strictEqual(settleTurn(split, {...swipe, from: '3', page: 5}), split)
+})
+
+it('waits for a double page before the kept one, so the spread it opens on stays', () => {
+	const pages = ['a', 'b', 'c', 'd', 'e', 'f', 'g'] as const
+	const kept = progressAt(Option.some(Position.make({done: false, page: 4})), 1)
+	const model = {...open(manga(253, pages), kept), readerSize: ReaderSize.make({height: 669, width: 951})}
+	function drawn(from: Model, indexes: readonly number[]) {
+		return Array.reduce(indexes, from, (at, index) => {
+			const image = {aspect: index === 3 ? 1.4 : 0.7, index, src: pages[index] ?? ''}
+			return visibleSaves(reshaped(at, imageOf(at, image))).model
+		})
+	}
+	assert.deepStrictEqual(heldAt(drawn(model, [4])), [3, 4])
+	assert.deepStrictEqual(heldAt(drawn(model, [4, 3])), [4, 5])
+	// Once it is there itself, it waits for the others a moment, no longer.
+	assert.isFalse(overdue(drawn(model, [0, 1, 2, 3])))
+	const late = drawn(model, [4])
+	assert.isTrue(overdue(late))
+	assert.isEmpty(heldAt(settled(late)))
+	const known = drawn(model, [4, 3, 0, 1, 2, 5])
+	assert.isEmpty(heldAt(known))
+	// A page before it that failed holds nothing back, also once it loads after all.
+	const failed = visibleSaves(imageOf(drawn(model, [4, 3, 0, 1, 5]), {aspect: 0, index: 2, src: 'c'})).model
+	assert.isEmpty(heldAt(failed))
+	assert.isEmpty(heldAt(drawn(failed, [2])))
+	// Nor does the one beside it, while it is asked for again.
+	const alone = visibleSaves(imageOf(drawn(model, [4, 0, 1, 2]), {aspect: 0, index: 3, src: 'd'})).model
+	assert.isEmpty(heldAt(alone))
+	assert.isEmpty(heldAt({...alone, failed: HashSet.empty()}))
+	// Turned to later, a page still on its way shows as it loads.
+	assert.isEmpty(heldAt(moved(known, 1)))
+	assert.isEmpty(heldAt({...model, readerSize: ReaderSize.make({height: 678, width: 466})}))
 })
 
 it('starts the strip again at the chapter being read once one of its chapters is repaired', () => {

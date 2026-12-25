@@ -18,7 +18,7 @@ import type {Model} from '#chapters/screen.ts'
 import {PageLocation, downloadPage, pageAspect, pageRetries} from '#downloads/screen.ts'
 import {OpmRoute, SectionId, targetOf} from '#library/screen.ts'
 import type {Library} from '#library/screen.ts'
-import {chaptersScreen, windowPages} from '#reader/screen.ts'
+import {chaptersScreen, overdue, windowPages} from '#reader/screen.ts'
 
 export class Layout extends Schema.Class<Layout, {readonly brand: unique symbol}>('opm/Layout')({layout: ReaderSize}) {}
 
@@ -43,6 +43,7 @@ export const Message = UiSchema.TaggedEnum({
 	Route: {route: OpmRoute},
 	Searched: {query: Schema.String},
 	Select: {chapter: Schema.Option(ChapterKey)},
+	Settled: {},
 	Turned: PagerSelection.fields
 })
 
@@ -104,6 +105,8 @@ export function chapterSubscriptions(model: Model) {
 			)
 		),
 		Predicate.isNotUndefined(next) && watchManifest(keyOf(next), Message.Manifest),
+		overdue(model) &&
+			Subscription.make('settle', Stream.as(Stream.fromEffect(Effect.sleep('1 second')), Message.Settled())),
 		// A page that failed asks again by itself, as a download on the iPhone and as its picture on the web.
 		...Array.map(pages, page => {
 			if (!model.native) {

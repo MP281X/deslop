@@ -10,6 +10,8 @@ final class ChapterPagerProps: UIBaseViewProps {
   @Field var selection = ""
   @Field var renderer = 0
   @Field var placed = 0
+  // The turn shown is not known to stay as it is yet, so it waits out of sight while its pages load.
+  @Field var held = false
   var onSettled = EventDispatcher()
 }
 
@@ -100,7 +102,10 @@ struct ChapterPagerView: ExpoSwiftUI.View {
               ForEach(slots, id: \.self) { key in
                 ZStack {
                   Color.clear
+                  let waits = props.held && key == target
+                  if waits { ProgressView().accessibilityLabel("Loading page") }
                   artwork(pages[key] ?? [], in: size)
+                    .opacity(waits ? 0 : 1)
                     .scaleEffect(key == target ? scale : 1)
                     .offset(key == target ? offset : .zero)
                     .clipped()
