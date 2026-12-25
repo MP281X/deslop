@@ -38,7 +38,7 @@
 				border-inline-end-color: var(--line);
 			}
 		}
-		@container (width < 440px) {
+		@container (width < 520px) {
 			--inset: 8px;
 
 			column-gap: 12px;
@@ -51,7 +51,7 @@
 	> .ui-row > .ui-mark {
 		grid-column: 1;
 
-		@container (width < 440px) {
+		@container (width < 520px) {
 			width: 24px;
 			overflow: visible;
 		}
@@ -59,19 +59,27 @@
 	> .ui-row > .ui-row-name {
 		display: flex;
 		grid-column: 2;
-		flex-wrap: wrap;
 		align-items: baseline;
 		justify-content: space-between;
 		column-gap: 8px;
 
-		/* On a folded phone the number stands under the name, set tight so each name keeps to one line. */
-		@container (width < 440px) {
+		/* On a folded phone the number stands under the name, set tight. */
+		@container (width < 520px) {
 			flex-direction: column;
 			font: 500 0.75rem/1rem var(--font);
 			letter-spacing: -0.03em;
 		}
 	}
+	/* Each keeps to one line, held while it waits, so the squares of every box start at one height. The name gives way to the number. */
+	.ui-row-name > span {
+		overflow: hidden;
+		min-height: 1lh;
+		max-width: 100%;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+	}
 	.ui-row-name > span + span {
+		flex: none;
 		font-variant-numeric: tabular-nums;
 
 		&[data-tone='error'] {
