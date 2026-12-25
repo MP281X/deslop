@@ -247,6 +247,13 @@ it('draws the days to come soonest first and the ones travelled newest first, ea
 		Option.none()
 	])
 	assert.deepStrictEqual(Array.map(dayLines(twins), Array.length), [1, 2])
+	// After a ride under way since yesterday, today says its own.
+	const night = train('6', {arrives: at('08:00'), departs: at('22:00', 22), number: '35'})
+	assert.deepStrictEqual(Array.map(lines([night, first(), LATER], NOW), Struct.get('date')), [
+		Option.some('Sun 22 Nov'),
+		Option.some('Today'),
+		Option.some('Wed 25 Nov')
+	])
 	// Travelled or not, one that did not run still says so.
 	const dropped = train('6', {
 		arrives: at('11:00', 18),
@@ -327,6 +334,8 @@ it('counts nobody on board while a report made since the departure has the train
 	const now = at('22:24')
 	assert.deepStrictEqual(factsOf([waiting], now), ['Platform 9', 'Coach 8', 'Seat 7B'])
 	assert.deepStrictEqual(timesLeft([waiting], now), ['Check departure, error'])
+	// A closed ride shows no time left, so its label says it.
+	assert.match(lines([waiting], now)[0]?.rides[0]?.label ?? '', /Check departure$/u)
 })
 
 it('keeps the place of a platform not posted yet, and drops it once on board', () => {

@@ -121,7 +121,9 @@ export function homeView(screen: TripsScreen, theme: Theme) {
 									pipe(
 										ride.left,
 										Option.filter(() => Option.contains(screen.opened, ride.id)),
-										Option.map(Struct.get('spoken'))
+										Option.map(Struct.get('spoken')),
+										// That it did not run, or needs a check, the ride says itself.
+										Option.filter(spoken => !String.includes(ride.label, spoken))
 									)
 								),
 								ride.label
