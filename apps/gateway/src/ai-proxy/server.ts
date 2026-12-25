@@ -153,7 +153,7 @@ export class AiProxy extends Context.Service<AiProxy>()('@deslop/gateway/ai-prox
 				{log: 'Warn', message: 'AI key status could not be saved'}
 			)
 		})
-		// Once Anthropic took a call it counts, also when its answer never arrives whole or nobody waits for it; OpenCode's counts once its answer says who pays.
+		// Once Anthropic starts a successful answer the call counts, also when the answer never arrives whole or nobody waits for it; OpenCode's counts once its answer says who pays.
 		const count = Effect.fnUntraced(function* <E>(
 			key: AiKeyIdentity,
 			app: Option.Option<AiApp>,

@@ -16,7 +16,15 @@ export const aiProxyHttp = layerHttp(
 			'/ai/*',
 			Effect.gen(function* () {
 				const rest = String.slice((yield* HttpServerRequest.HttpServerRequest).url, '/ai/'.length)
-				return yield* ai.proxy(yield* CurrentUser, rest)
+				// Only the read of the saved key fails so, before anything is sent. Caught here, so the proxy's own span says why.
+				return yield* Effect.catchTag(ai.proxy(yield* CurrentUser, rest), 'AuthError', error =>
+					Effect.succeed(
+						HttpServerResponse.jsonUnsafe(
+							{error: {message: 'Your saved keys could not be read. No request was sent.'}},
+							failureOptions(error)
+						)
+					)
+				)
 			}),
 			{
 				refused: error =>

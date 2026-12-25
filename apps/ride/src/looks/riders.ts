@@ -8,9 +8,9 @@ import type {Program, Stage} from './stage.ts'
 
 import {GROWN} from '#game/figure.ts'
 import type {Figure} from '#game/figure.ts'
-import {CLOTHES} from '#rig/colours.ts'
+import {CLOTHES, STONE} from '#rig/colours.ts'
 import {RIDER_BONES, RIDER_POSES, riderFrames} from '#rig/poses.ts'
-import {at, back, times} from '#rig/space.ts'
+import {at, back, mix, times} from '#rig/space.ts'
 import type {Frame} from '#rig/space.ts'
 
 const BONES = 20
@@ -69,8 +69,28 @@ class Body {
 	}
 }
 
+// Between stone and clothes: 0 for the computer, 1 for a person.
+class Suit {
+	private readonly clothes: Float32Array
+	private readonly stone: Float32Array
+	private readonly worn = new Float32Array(48)
+	private share = -1
+
+	constructor(clothes: Float32Array, stone: Float32Array) {
+		this.clothes = clothes
+		this.stone = stone
+	}
+
+	wear(share: number) {
+		if (this.share === share) return this.worn
+		this.share = share
+		this.worn.set(this.clothes.map((colour, n) => mix(this.stone[n] ?? 0, colour, share)))
+		return this.worn
+	}
+}
+
 // A rider's place: its bones, its clothes and what is modelled for it.
-type Dressed = {readonly body: Body; readonly clay: readonly Clay[]; readonly clothes: Float32Array}
+type Dressed = {readonly body: Body; readonly clay: readonly Clay[]; readonly suit: Suit}
 
 export class Riders implements Thing {
 	private readonly dressed: readonly Dressed[]
@@ -85,7 +105,7 @@ export class Riders implements Thing {
 				Array.getSomes,
 				Array.map(mesh => new Clay(stage, mesh))
 			),
-			clothes
+			suit: new Suit(clothes, STONE[place] ?? clothes)
 		}))
 	}
 
@@ -97,7 +117,7 @@ export class Riders implements Thing {
 		program.one('who', figure.place)
 		program.fours('B', dressed.body.rows(figure))
 		program.fours('M', this.whole.rows)
-		program.threes('pal', dressed.clothes)
+		program.threes('pal', dressed.suit.wear(figure.person))
 		for (const clay of dressed.clay) clay.draw(program, look.lines.rider, look)
 	}
 

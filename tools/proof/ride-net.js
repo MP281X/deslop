@@ -24,6 +24,7 @@ import {RideClient, Room} from '../../apps/ride/src/room/client.ts'
 import {Change, RideRpcs, VariantId, Word} from '../../apps/ride/src/room/contract.ts'
 import {Rooms} from '../../apps/ride/src/room/server.ts'
 import {TOGETHER} from '../../apps/ride/src/together/list.ts'
+import {Rule} from '../../apps/ride/src/together/rule.ts'
 import {layerSocketProtocol} from '../../packages/runtime/src/client/protocol.ts'
 import {CurrentUser, RpcMember} from '../../packages/runtime/src/shared/auth.ts'
 import {RpcStream, layerRpcStream} from '../../packages/runtime/src/shared/rpc.ts'
@@ -364,11 +365,11 @@ class Phone {
 		const {world} = this.room
 		const {hear, obey, tell} = world
 		world.tell = (from, word) => {
-			this.threw.push({at: this.#game.time.now, to: word.to})
+			if (from === world.mine && word.to !== from.place) this.threw.push({at: this.#game.time.now, to: word.to})
 			tell.call(world, from, word)
 		}
 		world.obey = (word, from) => {
-			if (word.to === world.mine.place) this.heardThrows.push(this.#game.time.now)
+			if (word.to === world.mine.place && word.to !== from) this.heardThrows.push(this.#game.time.now)
 			obey.call(world, word, from)
 		}
 		world.hear = news => {
@@ -628,6 +629,12 @@ const say = (phone, rule, friend, values = []) => {
 	world.tell(world.mine, Word.make({rule: id(rule), to: friend.place, values}))
 }
 
+// Who carries what, for everybody.
+const give = (game, gift) => {
+	for (const phone of game.phones) phone.room.touch(Change.cases.Gave.make({gift: id(gift(phone)), place: phone.place}))
+	game.ride(1)
+}
+
 // Variants as somebody will add them: a file and a line in a list each, and nothing in the network knows of them.
 class Walker extends Giant {
 	heart = 60
@@ -650,7 +657,7 @@ LAND.push({
 TOGETHER.push({
 	id: id('push'),
 	name: 'Push',
-	rule: () => ({computer: Option.none(), hear: (figure, from, [up]) => figure.rider.nudge(0, 0, up), step: () => {}})
+	rule: game => Object.assign(new Rule(game), {hear: (figure, from, [up]) => figure.rider.nudge(0, 0, up)})
 })
 
 // What is right or wrong: each says whether it is, and what it saw.
@@ -802,7 +809,7 @@ const CHECKS = {
 		say(phone, 'throw', friend)
 		game.ride(0.3)
 		say(phone, 'throw', friend)
-		phone.rider.nudge(0, 0, 170)
+		phone.rider.nudge(0, 0, 170 - phone.rider.vy)
 		phone.line = HOME
 		game.ride(3.5)
 		const off = apart(friend.room.world.figure(phone.place).rider, phone.rider)
@@ -817,6 +824,7 @@ const CHECKS = {
 		// Some rides see no hop at all: more of them, until it hopped for a few seconds.
 		for (let seed = 15, game = first; ups.length < 1000 && seed < 30; seed += 1, game = new Game(seed, four())) {
 			const [{told}, low] = game.phones
+			give(game, () => 'none')
 			// Whoever rides below makes it hop.
 			low.rest()
 			game.ride(50, () => {
@@ -834,6 +842,44 @@ const CHECKS = {
 			all > 0.9 && broken.every(told => new Set(told).size === told.length && told.length > 3),
 			`up on ${round(all * 100, 0)} % of the phones, ${broken.flat().length} broken in ${broken.length} rides`
 		]
+	},
+	"a friend's gift is felt at once, and seen by all": game => {
+		const {phones} = game
+		const [carrier, friend] = phones
+		give(game, phone => (phone === carrier ? 'hit' : 'none'))
+		for (const phone of phones) phone.rest()
+		// Side by side where a valley begins to rise, so far ahead that they are drawn there at once. Then the one falls down hard beside the other.
+		const {giants, land} = carrier.room.world
+		let from = giants.get(giants.next(carrier.rider.s).n + 2).s + 30
+		while (land.slope(0, from) > -0.2) from += 1
+		while (land.slope(0, from) < 0) from += 1
+		for (const [n, {rider}] of phones.entries()) {
+			const x = n * 5 - 8
+			Object.assign(rider, {
+				air: false,
+				along: 30,
+				s: from,
+				sure: false,
+				thrown: 9,
+				vs: 30,
+				vx: 0,
+				x,
+				y: land.height(x, from)
+			})
+		}
+		game.ride(0.3)
+		Object.assign(carrier.rider, {air: true, vy: -60, y: carrier.rider.y + 12})
+		const at = {felt: Infinity, landed: Infinity}
+		const seen = new Set()
+		const began = game.time.now
+		game.ride(2, now => {
+			const ms = now * 1000 - began
+			if (carrier.rider.vy > -40) at.landed = Math.min(at.landed, ms)
+			if (friend.rider.thrown < 0.05) at.felt = Math.min(at.felt, ms)
+			for (const phone of phones) if (phone.room.world.figure(friend.place).rider.thrown < 0.5) seen.add(phone)
+		})
+		const late = at.felt - at.landed
+		return [late < 200 && seen.size === 4, `${round(late, 0)} ms after the landing, seen on ${seen.size} phones`]
 	},
 	'thrown at a giant too tall for one': game => {
 		const knows = game.phones.map(({room}) => {
@@ -857,6 +903,27 @@ const CHECKS = {
 			`${sure.map(throws => throws.length).join(' ')} throws known, ${broken.length} broken`
 		]
 	},
+	'who stands on a friend, and leaves there': game => {
+		const [low, high] = game.phones
+		for (const phone of game.phones) phone.line = {jitter: 20, loss: 0.02, rtt: 200}
+		for (const phone of [low, high]) phone.rest()
+		high.room.world.press()
+		high.rider.stand(Option.some(low.place))
+		game.ride(1.5)
+		const seen = () => game.phones.map(phone => phone.room.world.figure(high.place).rider)
+		const isUp = seen().every(rider => rider.on.value === low.place)
+		const gaps = game.phones.map(({room}) =>
+			apart(room.world.figure(high.place).rider, room.world.figure(low.place).rider)
+		)
+		high.see(false)
+		game.ride(9)
+		const others = game.phones.filter(phone => phone !== high)
+		const isDown = others.every(phone => phone.room.world.figure(high.place).rider.on._tag === 'None')
+		return [
+			isUp && isDown && spread(gaps) < 1,
+			`on all phones ${isUp}, ${round(spread(gaps))} m apart, down again ${isDown}`
+		]
+	},
 	'ten hours later': ({phones: [first]}) => {
 		const kept = JSON.parse(first.room.keep().value)
 		Object.assign(kept, {key: '7', mark: {...kept.mark, s: 2e6}, ride: {...kept.ride, run: '7', seconds: 36_000}})
@@ -878,7 +945,10 @@ const CHECKS = {
 	}
 }
 
+// Only throws, so that nothing but the line moves a rider away from where the case put them.
 function check(name) {
+	if (!name.startsWith('who stands'))
+		TOGETHER.splice(0, TOGETHER.length, ...TOGETHER.filter(({id: kind}) => ['push', 'tall', 'throw'].includes(kind)))
 	const game = new Game(14, four())
 	game.ride(8)
 	const [isRight, saw] = CHECKS[name](game)
