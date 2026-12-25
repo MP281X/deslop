@@ -1,5 +1,6 @@
 import {
 	Array,
+	Cause,
 	Context,
 	Effect,
 	Exit,
@@ -9,18 +10,21 @@ import {
 	MutableRef,
 	Option,
 	Predicate,
+	Schedule,
 	Schema,
 	Struct,
 	Tracer,
 	pipe
 } from 'effect'
-import type {Cause} from 'effect'
 
-import {HttpClientRequest, UrlParams} from 'effect/http'
+import {HttpClient, HttpClientRequest, UrlParams} from 'effect/http'
 
 import {fetchDecoded, okJson} from '#shared/fetch.ts'
 import type {layerOtlp, otlpDrain} from '#shared/otlp.ts'
 import {RuntimeConfig} from '#shared/schema.ts'
+
+// A page or app opened without a network may stay open long after it is back, so it asks for about a day of being awake.
+const WAITS = Schedule.min([Schedule.exponential('1 second'), Schedule.spaced('1 minute')])
 
 export type Runtime = typeof Runtime.Type
 export const Runtime = Schema.Literals(['web', 'mobile', 'server'])
@@ -131,7 +135,14 @@ export const clientTelemetry = Effect.fnUntraced(function* (options: {
 	const waiting = MutableRef.make(Option.some<readonly FirstValue[]>([]))
 
 	yield* Effect.all(
-		{config: readRuntimeConfig(options.config), exporter: options.exporter},
+		{
+			config: Effect.retry(readRuntimeConfig(options.config), {
+				schedule: WAITS,
+				times: 1440,
+				while: HttpClient.isTransientError
+			}),
+			exporter: Effect.retry(options.exporter, {schedule: WAITS, times: 1440, while: Cause.isUnknownError})
+		},
 		{concurrency: 'unbounded'}
 	).pipe(
 		Effect.flatMap(
