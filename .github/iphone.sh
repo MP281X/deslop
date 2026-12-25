@@ -141,8 +141,8 @@ pack_native_cache() {
   # Swift and Clang write it with and without a capital.
   misses=$(grep -ci 'replay cache miss' "$log" || true)
   hits=$(grep -c 'replayed cache hit' "$log" || true)
-  echo "Last build: $misses compiled, $hits from the cache"
-  if ((misses * 10 < hits)); then return 0; fi
+  echo "This Mac: $misses compiled, $hits from the cache"
+  if ((misses * 10 <= hits)); then return 0; fi
   du -sh "$RUNNER_TEMP/native-cache"/*
   # zstd packs the store to a third in the time tar alone takes, so the upload and every Mac's download move a third.
   TIMEFORMAT='Pack native cache: %3Rs'
@@ -154,8 +154,9 @@ pack_native_cache() {
 # After prepare_iphone: xcodebuild with the compile cache. A stored compilation that crashes Xcode does so on every read,
 # so that crash alone builds once more, without the cache. A compile error fails at once.
 xcodebuild_cached() {
+  # Every app this Mac builds adds to one log, which pack_native_cache counts.
   local log=$RUNNER_TEMP/xcodebuild.log status=0
-  xcodebuild "$@" "${cache[@]}" 2>&1 | tee "$log" || status=$?
+  xcodebuild "$@" "${cache[@]}" 2>&1 | tee -a "$log" || status=$?
   if ((status != 0)) && grep -q 'The Xcode build system has crashed' "$log"; then
     echo "::warning::Xcode crashed building $scheme; building it again without the native cache"
     status=0

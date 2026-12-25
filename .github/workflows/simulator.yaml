@@ -51,7 +51,7 @@ jobs:
     if: needs.plan.outputs.builds != '[]'
     strategy:
       fail-fast: false
-      # With the uploads' MAC_RUNNERS in tools/build/src/release-steps.ts, the five Macs GitHub gives the account.
+      # GitHub gives the account five Macs: one run leaves the uploads their MAC_RUNNERS of tools/build/src/release-steps.ts.
       max-parallel: 3
       matrix:
         include: ${{ fromJSON(needs.plan.outputs.builds) }}

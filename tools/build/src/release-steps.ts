@@ -28,7 +28,7 @@ export class ReleaseError extends Schema.TaggedError<ReleaseError, {readonly bra
 	message: Schema.String
 }) {}
 
-// GitHub gives an account five Macs at once. Nobody waits for an upload, so three stay free for the Simulator builds of simulator.yaml.
+// GitHub gives an account five Macs at once. Nobody waits for an upload, so it leaves three to a run of simulator.yaml.
 export const MAC_RUNNERS = 2
 
 export const repositoryRoot = Path.Path.useSync(path => path.resolve(import.meta.dirname, '../../..'))
