@@ -76,7 +76,7 @@ vec3 dyed(vec3 c) {
 	float rest = mix(1.0, 0.45, smoothstep(45.0, 150.0, g.d));
 	vec4 t = texture(paint, vec2(g.p.x, g.p.y * (g.l.z > 0.0 ? -1.0 : 1.0)) * vec2(1.0 / 16.0, 1.0 / 32.0)), b = texture(paint, g.p / 128.0);
 	float r = g.l.x * 2.0 + 3.1 + (t.r - 0.5) * 1.3 + (b.a - 0.5) * 2.0;
-	vec3 c = mix(quill(r), quill(r + 1.0), smoothstep(0.72, 0.8, t.g) * calm(0.4) * rest) * mix(0.80, mix(0.42, 1.1, smoothstep(0.05, 0.75, t.g)), calm(0.45) * rest);
+	vec3 c = mix(quill(r), quill(r + 1.0), smoothstep(0.72, 0.8, t.g) * calm(0.25) * rest) * mix(0.80, mix(0.42, 1.1, smoothstep(0.05, 0.75, t.g)), calm(0.3) * rest);
 	c *= (0.82 + 0.3 * dot(facing(g.l), SUN)) * mix(0.88, 1.28, crest(g.p));
 	return c + (c * 0.5 + 0.08) * rush(g.p, g.d);`,
 		grow: `
