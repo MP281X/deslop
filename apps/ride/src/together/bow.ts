@@ -35,7 +35,8 @@ class Bow extends Rule {
 			const long = 3 + Number.decrement(bandsOf(this.game, heart.giant - 3).length) * 0.8
 			const age = this.game.time - heart.at
 			if (!Number.between(age, {maximum: long, minimum: 0.15})) return
-			// Whoever is far ahead already rides to the next one.
+			// Only near its giant. Whoever is far ahead already rides to the next one.
+			if (Math.abs(this.game.giants.next(figure.rider.s).n - heart.giant) > 8) return
 			const ahead = this.game.giants.get(heart.giant).s + age * PACE - figure.rider.s
 			if (!Number.between(ahead, {maximum: 420, minimum: -100})) return
 			const high = 12 + 34 * Math.sin((0.2 + (0.7 * age) / long) * Math.PI)

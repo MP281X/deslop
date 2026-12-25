@@ -96,6 +96,7 @@ describe('a rainbow', () => {
 			Won.make({at: 3, giant: 6, place: 2})
 		]
 		broken(game.world, [mine, ...Array.reverse(hearts)])
+		game.world.time = 4
 		const late = two().world
 		late.load(game.world.save())
 		for (const world of [game.world, late]) {

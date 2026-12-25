@@ -73,6 +73,9 @@ function sectionOf(
 	return Section.make({first: start.first, from: start.from, giants: choice.several.giants, land})
 }
 
+// A giant, or a part of it, that breaks, and when.
+export type Loose = {readonly at: number; readonly giant: Giant; readonly part: number}
+
 export type Played = {readonly id: VariantId; readonly rule: Rule}
 
 export abstract class Game {
@@ -175,9 +178,11 @@ export abstract class Game {
 
 	// As long as giants too tall for one stand on the way, there is somebody to throw you.
 	private follow() {
-		for (const figure of this.figures) figure.rider.stand(Option.none())
 		const more = Array.some(this.sections, section => section.land.hasTall) ? [TALL] : []
 		const kinds = on(TOGETHER, [...this.choice.several.together, ...more])
+		// While the same rules go on, whoever stands on somebody stays there.
+		if (kinds.length === this.rules.length && Array.every(kinds, (kind, n) => kind.id === this.rules[n]?.id)) return
+		for (const figure of this.figures) figure.rider.stand(Option.none())
 		this.rules = Array.map(kinds, kind => ({id: kind.id, rule: kind.rule(this)}))
 	}
 
@@ -194,6 +199,7 @@ export abstract class Game {
 
 	// Rules and gifts remember nothing of the game before.
 	protected begin() {
+		this.rules = []
 		this.follow()
 		this.give()
 	}
@@ -294,7 +300,8 @@ export abstract class Game {
 		for (const broken of ride.broke) this.giants.take(broken)
 		this.heard = ride.heard
 		this.coming = ride.coming
-		this.won = ride.won
+		// None broke later than now, whatever a phone says.
+		this.won = Array.map(ride.won, won => Won.make(Struct.assign(won, {at: Number.min(won.at, ride.seconds)})))
 		this.time = ride.seconds
 		this.choose(ride.choice, 0)
 		if (Equal.equals(this.sections, ride.sections)) return
@@ -408,8 +415,8 @@ export abstract class Game {
 		)
 		if (met === 'misses' || isLeft) return
 		giant.answer(figure.rider, met, this.time)
-		if (met === 'breaks') this.shatter(giant, figure)
-		else if (Predicate.isNumber(met)) this.shatter(giant, figure, met)
+		if (met === 'breaks') this.shatter({at: this.time, giant, part: 0}, figure)
+		else if (Predicate.isNumber(met)) this.shatter({at: this.time, giant, part: met}, figure)
 		else this.baffle(giant, figure)
 	}
 
@@ -451,16 +458,18 @@ export abstract class Game {
 	}
 
 	// A giant, or a part of it, breaks once. Says whether it was this time.
-	protected shatter(giant: Giant, by: Figure, part = 0) {
-		if (this.giants.isBroken(giant, part)) return false
-		this.giants.take(giant.n * PARTS + part)
-		if (part > 0) {
-			splintered(this, giant, by.rider)
+	protected shatter(loose: Loose, by: Figure) {
+		if (this.giants.isBroken(loose.giant, loose.part)) return false
+		this.giants.take(loose.giant.n * PARTS + loose.part)
+		if (loose.part > 0) {
+			splintered(this, loose.giant, by.rider)
 			return true
 		}
-		if (Option.isNone(this.heart(giant.n))) this.win(Won.make({at: this.time, giant: giant.n, place: by.place}))
-		shattered(this, giant, by.rider)
-		for (const played of this.rules) played.rule.broke(giant, by)
+		if (Option.isNone(this.heart(loose.giant.n))) {
+			this.win(Won.make({at: loose.at, giant: loose.giant.n, place: by.place}))
+		}
+		shattered(this, loose.giant, by.rider)
+		for (const played of this.rules) played.rule.broke(loose.giant, by)
 		return true
 	}
 }

@@ -6,6 +6,8 @@ import {
 	Array,
 	Cause,
 	Config,
+	DateTime,
+	Duration,
 	Effect,
 	Exit,
 	FileSystem,
@@ -177,6 +179,44 @@ const tryRelease = Effect.fnUntraced(function* (name: string, port: string, vers
 	})
 }, Effect.uninterruptible)
 
+// Fills `folder` with the release from npm, and says whether npm has it to give. It lists a release some minutes before every copy of the registry has its file, so for the first hour after publishing one that is missing is only not out yet.
+const downloadRelease = Effect.fnUntraced(function* (
+	folder: string,
+	release: {readonly name: string; readonly published: Option.Option<DateTime.Utc>; readonly version: AppVersion}
+) {
+	const hourAgo = DateTime.subtractDuration(yield* DateTime.now, Duration.hours(1))
+	return yield* Effect.map(
+		executeProcess(
+			execPath,
+			[
+				yield* updaterNpm,
+				'install',
+				'--prefix',
+				folder,
+				'--ignore-scripts',
+				'--no-audit',
+				'--no-fund',
+				'--omit=dev',
+				// npm's own cached list can predate the release just found, which fails as "No matching version".
+				'--prefer-online',
+				'--registry=https://registry.npmjs.org',
+				`@deslop/${release.name}@${release.version}`
+			],
+			{
+				answer: ended =>
+					pipe(
+						ended.stderr,
+						String.match(/npm error code (?:E404|ETARGET)$/mu),
+						Option.filter(() => Option.exists(release.published, DateTime.isGreaterThan(hourAgo))),
+						Option.as('missing')
+					),
+				timeout: '5 minutes'
+			}
+		),
+		said => said !== 'missing'
+	)
+})
+
 // `releases` holds the release that runs and at most one more: the one before it, or a newer one that did not serve. The link `trial` names a release from before its folder exists until it has answered or given way, so an update killed at any step leaves the next one knowing what was proven. Never two processes: the service manager stops the old one before starting the new. Callers hold the lifecycle lock.
 export const updateRelease = Effect.fn('Update.updateRelease')(function* (name: string, port: string) {
 	const fs = yield* FileSystem.FileSystem
@@ -205,61 +245,51 @@ export const updateRelease = Effect.fn('Update.updateRelease')(function* (name: 
 		Exit.isSuccess(answered) || Option.isSome(before) ? Effect.void : startRelease(name, port, running)
 	)
 	// The list `npm install` reads. The registry caches each `accept` apart, so this sends npm's own and gets the same copy: `latest` or the short list can name a release that copy lacks.
-	const latest = pipe(
-		yield* fetchDecoded(
-			HttpClientRequest.get(`https://registry.npmjs.org/@deslop%2f${name}`, {acceptJson: true}),
-			okJson(Schema.Struct({versions: Schema.Record(Schema.String, Schema.Unknown)})),
-			'15 seconds'
+	const list = yield* fetchDecoded(
+		HttpClientRequest.get(`https://registry.npmjs.org/@deslop%2f${name}`, {acceptJson: true}),
+		okJson(
+			Schema.Struct({
+				time: Schema.Record(Schema.String, Schema.DateTimeUtcFromString),
+				versions: Schema.Record(Schema.String, Schema.Unknown)
+			})
 		),
-		list => Record.keys(list.versions),
+		'15 seconds'
+	)
+	const latest = pipe(
+		Record.keys(list.versions),
 		Array.filter(Schema.is(AppVersion)),
 		Array.reduce(running, Order.max(releaseOrder))
 	)
-	const failed = Array.contains(others, latest) && !Option.contains(tried, latest)
-	if (failed || !Order.isGreaterThan(releaseOrder)(latest, running)) {
-		if (Exit.isFailure(serving)) {
-			return yield* AppError.make({
-				cause: Option.some(serving.cause),
-				message: `${name} ${running} does not serve and there is no newer release to try: ${excerpt(Cause.pretty(serving.cause))}`
-			})
-		}
-		if (failed) {
-			return `${name} ${latest} did not serve when it was tried; ${running} stays until a newer release is published\n`
-		}
-		return `${name} ${running} ${Exit.isSuccess(answered) ? 'is current' : 'was not serving; it is serving now'}\n`
+	// The release that runs stays, which is no fault as long as it serves.
+	const stay = Effect.fnUntraced(function* (why: string) {
+		if (Exit.isSuccess(serving)) return `${name} ${why}\n`
+		return yield* AppError.make({
+			cause: Option.some(serving.cause),
+			message: `${name} ${running} does not serve, and no newer release can be tried (${why}): ${excerpt(Cause.pretty(serving.cause))}`
+		})
+	})
+	if (Array.contains(others, latest) && !Option.contains(tried, latest)) {
+		return yield* stay(`${latest} did not serve when it was tried; ${running} stays until a newer release is published`)
+	}
+	if (!Order.isGreaterThan(releaseOrder)(latest, running)) {
+		return yield* stay(`${running} ${Exit.isSuccess(answered) ? 'is current' : 'was not serving; it is serving now'}`)
 	}
 	// npm writes into a fresh directory that becomes the release only once it holds the whole package.
-	const staging = yield* fs.makeTempDirectory({directory: releases, prefix: '.staging-'})
-	yield* Effect.ensuring(
-		Effect.gen(function* () {
-			yield* executeProcess(
-				execPath,
-				[
-					yield* updaterNpm,
-					'install',
-					'--prefix',
-					staging,
-					'--ignore-scripts',
-					'--no-audit',
-					'--no-fund',
-					'--omit=dev',
-					// npm's own cached list can predate the release just found, which fails as "No matching version".
-					'--prefer-online',
-					'--registry=https://registry.npmjs.org',
-					`@deslop/${name}@${latest}`
-				],
-				{timeout: '5 minutes'}
-			)
-			yield* replaceLink(trial, latest)
-			// It becomes the release only once everything else is gone.
-			yield* pruneReleases(releases, [running, path.basename(staging)])
-			yield* fs.rename(staging, path.join(releases, latest))
-		}),
-		Effect.ignore(fs.remove(staging, {force: true, recursive: true}), {
-			log: 'Warn',
-			message: 'An npm staging directory was left behind'
-		})
+	const staging = yield* Effect.acquireRelease(
+		fs.makeTempDirectory({directory: releases, prefix: '.staging-'}),
+		folder =>
+			Effect.ignore(fs.remove(folder, {force: true, recursive: true}), {
+				log: 'Warn',
+				message: 'An npm staging directory was left behind'
+			})
 	)
+	if (!(yield* downloadRelease(staging, {name, published: Record.get(list.time, latest), version: latest}))) {
+		return yield* stay(`${latest} is not on npm's servers yet; ${running} stays until the next update`)
+	}
+	yield* replaceLink(trial, latest)
+	// It becomes the release only once everything else is gone.
+	yield* pruneReleases(releases, [running, path.basename(staging)])
+	yield* fs.rename(staging, path.join(releases, latest))
 	// One that cannot even load would take the updater down with it, since the timer runs `current` too.
 	const release = yield* releaseAt(name, latest)
 	yield* Effect.tapError(executeProcess(execPath, [path.join(release, 'dist', 'server.js'), '--version']), () =>
@@ -268,4 +298,4 @@ export const updateRelease = Effect.fn('Update.updateRelease')(function* (name: 
 	yield* linkRelease(name, latest)
 	yield* tryRelease(name, port, latest, running)
 	return `Updated ${name} from ${running} to ${latest}\n`
-})
+}, Effect.scoped)

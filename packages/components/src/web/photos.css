@@ -324,28 +324,19 @@
 		background: var(--raised);
 		color: var(--fg);
 	}
+	> .ui-icon-button[data-variant='primary'] {
+		background: var(--accent);
+		color: var(--panel);
+
+		&:disabled {
+			background: var(--press);
+			color: var(--muted);
+		}
+	}
 	/* As much at its other end, so that the filled one moves none of the rest. */
-	&:has(> .ui-lightbox-action)::after {
+	&:has(> [data-variant='primary'])::after {
 		flex: none;
 		width: 48px;
 		content: '';
 	}
-}
-
-.ui-lightbox-action {
-	display: grid;
-	flex: none;
-	place-items: center;
-	width: 48px;
-	height: 48px;
-	padding: 0;
-	border: 0;
-	background: var(--accent);
-	color: var(--panel);
-	cursor: pointer;
-}
-.ui-lightbox-action:disabled {
-	background: var(--press);
-	color: var(--muted);
-	cursor: default;
 }
