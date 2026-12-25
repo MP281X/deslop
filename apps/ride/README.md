@@ -30,7 +30,7 @@ A new figure is sculpted in `src/sculpt/<name>.ts` and stands in `src/sculpt/lis
 `makeLook` takes the words of [words.ts](src/looks/words.ts), whose heads and structs say what each one is told and hands back. What a look leaves out is as usual: the grass, the shapes of a blade and a stroke, the painted tile, a sky of its own. `SHARED` there has what more than one look says, such as `burst` for a giant that breaks and `burn` for a scarf at full speed.
 
 - A look never asks which land, giant or gift this is, only what the word is told. So a new one appears in every look, and a kind a look does not know looks like the rest.
-- A pattern on the ground repeats within 256 metres, because places start over there. Its cells are a power of two wide.
+- A pattern on the ground repeats within 256 metres, because places start over there. Its cells go into 256 a whole number of times.
 - Nothing is placed by the screen's own dots: strokes would swim over the things.
 - Small riders have to stand out from the ground, and scarves tell them apart: `burn` keeps their own colour at the neck.
 

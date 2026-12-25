@@ -2,7 +2,7 @@
 import {Array, Number, Option, pipe} from 'effect'
 
 import {blankClay} from './clay.ts'
-import type {Drawn, Thing} from './look.ts'
+import type {Drawn, Look, Thing} from './look.ts'
 import type {Skin} from './skin.ts'
 import type {Mesh, Program, Stage} from './stage.ts'
 
@@ -43,12 +43,10 @@ class Kind {
 	private readonly places: WebGLBuffer
 	private readonly layout: WebGLVertexArrayObject
 	private readonly mesh: Mesh
-	private readonly gl: WebGL2RenderingContext
 	private readonly stage: Stage
 	private count = 0
 
 	constructor(stage: Stage, mesh: Mesh) {
-		this.gl = stage.gl
 		this.stage = stage
 		this.mesh = mesh
 		this.places = stage.slate(this.list)
@@ -69,11 +67,11 @@ class Kind {
 		if (this.count > 0) this.stage.rewrite(this.places, this.list, this.count * 8)
 	}
 
-	draw(program: Program) {
+	draw(program: Program, look: Look) {
 		if (this.count === 0) return
 		program.one('k', this.mesh.grain)
-		this.gl.bindVertexArray(this.layout)
-		this.gl.drawElementsInstanced(this.gl.TRIANGLES, this.mesh.count, this.gl.UNSIGNED_SHORT, 0, this.count)
+		this.stage.gl.bindVertexArray(this.layout)
+		this.stage.trace(this.mesh, look, this.count)
 	}
 }
 
@@ -155,7 +153,7 @@ layout(location = 4) in vec4 at;
 layout(location = 5) in vec4 how;
 uniform float k;
 uniform vec3 pal[4];
-out vec3 v, nn, c, w;
+out vec3 v, nn, r, c, w;
 out float d;
 flat out int part;
 void main() {
@@ -165,6 +163,7 @@ void main() {
 	p.y += how.z * sin(tm.y * 0.5 + how.y * 9.0);
 	p.x += (1.0 - how.z) * sin(tm.y * 1.3 + at.z) * 0.018 * p.y * max(0.0, p.y - 1.0);
 	nn = n.xyz;
+	r = nn;
 	nn.xz = mat2(q, s, -s, q) * nn.xz;
 	w = p + vec3(at.xy, -at.z);
 	v = a.xyz * k;
@@ -173,12 +172,12 @@ void main() {
 	d = distance(w, eye.xyz);
 	gl_Position = VP * vec4(w, 1.0);
 }`,
-			`in vec3 v, nn, c, w;
+			`in vec3 v, nn, r, c, w;
 in float d;
 flat in int part;
 out vec4 o;
 void main() {
-	o = vec4(seen(figure(Body(c, normalize(nn), v, w, d, 0.0, ${SIZE.toFixed(1)}, TREE, part, 0)), w, d), 1.0);
+	o = vec4(seen(figure(Body(c, normalize(nn), normalize(r), v, w, d, 0.0, ${SIZE.toFixed(1)}, TREE, part, 0)), w, d), 1.0);
 }`,
 			{layout: layKind(skin.stage, blankClay(skin.stage), places)}
 		)
@@ -187,8 +186,8 @@ void main() {
 				this.place(world.mine.rider.s, world.land, camera.origin)
 				program.use()
 				program.threes('pal', PALETTE)
-				for (const kind of this.trees) kind.draw(program)
-				for (const kind of this.stones) kind.draw(program)
+				for (const kind of this.trees) kind.draw(program, skin.look)
+				for (const kind of this.stones) kind.draw(program, skin.look)
 			},
 			isClear: false
 		} satisfies Drawn

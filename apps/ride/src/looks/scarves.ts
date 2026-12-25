@@ -8,7 +8,7 @@ import type {Stage} from './stage.ts'
 import type {Camera} from '#game/camera.ts'
 import type {Figure} from '#game/figure.ts'
 import {TICKS} from '#game/world.ts'
-import {SCARVES, STONE_SCARVES} from '#rig/colours.ts'
+import {SCARVES, scarfOf} from '#rig/colours.ts'
 import {add, clamp, cross, normal, scale, sub} from '#rig/space.ts'
 import type {Vector} from '#rig/space.ts'
 
@@ -198,8 +198,7 @@ export class Scarves implements Thing {
 		for (const figure of figures) {
 			this.heat[figure.place] = figure.rider.heat
 			// Wings and ribbons of the computer's riders are stone too.
-			const colour = mixed(STONE_SCARVES[figure.place] ?? [1, 1, 1], SCARVES[figure.place] ?? [1, 1, 1], figure.person)
-			this.scarves.set(colour, figure.place * 3)
+			this.scarves.set(scarfOf(figure.place, figure.person), figure.place * 3)
 			for (const tail of TAILS) {
 				const long = this.hang(figure, tail, tick, camera.origin)
 				if (figure.wing > 0.01) this.spread(figure, tail, tick, camera.origin)

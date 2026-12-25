@@ -4,12 +4,12 @@ import {Array, Record, String, pipe} from 'effect'
 import type {Look} from './look.ts'
 import {COMMON, GROUND} from './paint.ts'
 
-// Body: anything of clay. c its colour, n which way it faces, v where on the clay, w where in the world, d how far away, size metres for one of v.
-// hot: how much its heart glows, or how near the heart this piece was. part: which clay, INSIDE where a giant broke open and in patches of its heart, trunk and leaves of a TREE and from 2 on the stones that float. who: which rider or giant. A kind a look does not know looks like the rest.
+// Body: anything of clay. c its colour, n which way it faces, r which way that spot faced when it was sculpted, v where on the clay, w where in the world, d how far away, size metres for one of v.
+// hot: how much its heart glows, or how near the heart this piece was. part: which clay, INSIDE where a giant broke open and in patches of its heart, 0 and 1 the cloth of a GIANT, trunk and leaves of a TREE and from 2 on the stones that float. who: which rider or giant. A kind a look does not know looks like the rest.
 // Land: l is how the light falls, see lay in paint.ts.
-// Blade: a is this corner, x across, y 0 at the root and 1 at the tip. foot where it stands, r four numbers of its own, grow how much of it one sees so far away, high how tall it may be before it is in the way, shade a rider's shadow, push how riders bend it, wind how the wind does.
+// Blade: a is this corner, x across, y 0 at the root and 1 at the tip. foot where it stands, r its rank and three chances of its own, grow how much of it one sees so far away, high how tall it may be before it is in the way, shade a rider's shadow, push how riders bend it, wind how the wind does.
 // Cloth: along metres from the neck, across 0 to 1, front the outer side.
-// Speck: a is this corner of the stroke, at its middle, by the way it flies. made is EARTH, WIND, or 0 when its colour says what it is.
+// Speck: a is this corner of the stroke, at its middle, by the way it flies. made is EARTH, WIND, LINE, which lies the way it flies, or 0. The last two have their own colour.
 const THINGS = `
 #define RIDER 0
 #define GIANT 1
@@ -18,7 +18,8 @@ const THINGS = `
 #define INSIDE 8
 #define EARTH 1
 #define WIND 2
-struct Body { vec3 c, n, v, w; float d, hot, size; int kind, part, who; };
+#define LINE 3
+struct Body { vec3 c, n, r, v, w; float d, hot, size; int kind, part, who; };
 struct Land { vec2 p; vec3 w; vec4 l; float d; };
 struct Blade { vec2 a, p, push; vec3 foot; vec4 l, r; float d, grow, high, shade, wind; };
 struct Cloth { vec3 c, n, w; float along, across, heat, d; int who; bool front; };
@@ -143,11 +144,14 @@ vec3 warm(Body b, vec3 q) {
 vec3 dim(vec3 c) {
 	return c * mix(vec3(0.50, 0.47, 0.72), vec3(0.68, 0.43, 0.31), clamp((min(c.r, c.g) - c.b) * 2.0, 0.0, 1.0));
 }
-// The painted tile laid round a body from the side it is seen from, s how fine.
-vec4 wrap(Body b, float s) {
-	vec3 v = b.v * s, x = dFdx(v), y = dFdy(v), a = abs(b.n);
-	if (a.y > a.x && a.y > a.z) return textureGrad(paint, v.xz, x.xz, y.xz);
-	return a.x > a.z ? textureGrad(paint, v.zy + 0.31, x.zy, y.zy) : textureGrad(paint, v.xy + 0.57, x.xy, y.xy);
+// A place on the clay as seen from the side its spot r faces, and a tile laid round a body that way, s how fine. It moves with the clay.
+vec2 side(vec3 v, vec3 r) {
+	vec3 a = abs(r);
+	return a.y > a.x && a.y > a.z ? v.xz : a.x > a.z ? v.zy : v.xy;
+}
+vec4 wrap(sampler2D t, Body b, float s) {
+	vec3 v = b.v * s;
+	return textureGrad(t, side(v, b.r), side(dFdx(v), b.r), side(dFdy(v), b.r));
 }
 // Which way the ground faces.
 vec3 facing(vec4 l) {

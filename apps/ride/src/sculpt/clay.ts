@@ -773,7 +773,7 @@ export class Shape {
 		}
 	}
 
-	// A flat painted shape laid on a skin: points are u, v on a plane, `cast` finds the skin.
+	// After every skin, so that a look without loose strokes finds it. A flat painted shape laid on a skin: points are u, v on a plane, `cast` finds the skin.
 	paint(
 		points: readonly PlanePoint[],
 		colour: number,
