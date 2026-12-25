@@ -332,8 +332,8 @@ private struct LinesPage: View {
       // Clear of what lies over its foot.
       .contentMargins(.bottom, foot, for: .scrollContent)
       .refreshable { await reload() }
-      // What lies above takes more or fewer rows at another width, so a turn or a fold goes back to the open ride, or to the one at the top when that is out of sight and stands on this side.
-      .onChange(of: [size.width, width]) {
+      // What lies above takes more or fewer rows at another width, and days leave this side once a ticket is read, so the page goes back to the open ride, or to the one at the top when that is out of sight and stands on this side.
+      .onChange(of: "\(size.width) \(width) \(here.first?.id ?? "")") {
         let open = page.opened?.id
         // A date and a day are known by their first ride.
         let top = place.viewID(type: String.self).flatMap { top in page.lines.firstIndex { $0.rides.contains { top.hasPrefix($0.id) } }.map { (id: top, line: page.lines[$0]) } }
@@ -343,7 +343,7 @@ private struct LinesPage: View {
         } else if open.map(seen.contains) == true || !here.contains(where: { $0.id == top?.line.id }) {
           place.scrollTo(id: OpenStand.id, anchor: .top)
         } else if let top {
-          place.scrollTo(id: top.id == Self.day(top.line) ? top.line.id : top.id, anchor: .top)
+          place.scrollTo(id: top.id != Self.day(top.line) ? top.id : top.line.date == nil ? top.line.id : Self.date(top.line), anchor: .top)
         }
       }
       .overlay(alignment: .bottomTrailing) {
