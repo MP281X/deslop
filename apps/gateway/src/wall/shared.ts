@@ -1,4 +1,4 @@
-import {Array, DateTime, Filter, Function, Number, Option, Order, Record, String, Struct, pipe} from 'effect'
+import {Array, DateTime, Filter, Function, Number, Option, Order, Predicate, Record, String, Struct, pipe} from 'effect'
 
 import {dayOf as dateOf, usdOf} from '@deslop/components/format'
 import {HOURS, Hour, TilePart} from '@deslop/components/wall'
@@ -13,11 +13,17 @@ const VERSION_HYPHEN = /(?<=(?:^|-)\d{1,2}(?:\.\d+)*)-(?=\d{1,2}(?:\.\d+)*(?:-|$
 // How far back the wall and the tool read: calls older than thirty days are swept.
 export const MONTH_HOURS = 720
 
-// Dollars to the cent, `~` before an estimated or incomplete sum. Calls whose price is not known, such as those of a model without a rate, are Unknown, never nothing.
+// Dollars to the cent, `~` before an estimated or incomplete sum of a cent or more. Calls whose price is not known, such as those of a model without a rate, are Unknown, never nothing.
 export function spendText(use: AiUse) {
 	if (use.costUncertain && use.costUsd === 0) return 'Unknown'
 	// Grouping the same calls another way leaves sub-nanodollar roundoff that can tip a half cent.
-	return `${use.costUncertain ? '~' : ''}${usdOf(Number.round(use.costUsd, 10))}`
+	const text = usdOf(Number.round(use.costUsd, 10))
+	return use.costUncertain && !String.startsWith(text, '<') ? `~${text}` : text
+}
+
+// Whether calls came to nothing: none were made, or all of them were free.
+export function isFree(use: AiUse) {
+	return use.costUsd === 0 && !use.costUncertain
 }
 
 // A model as people name it, from the id a provider reports, so no view shows an id: `anthropic/claude-haiku-5-5-20261001` reads Claude Haiku 5.5, `gemini-3.5-flash-lite` Gemini 3.5 Flash Lite.
@@ -84,14 +90,16 @@ export function monthOf(calls: readonly AiHour[], now: DateTime.Utc) {
 	}
 }
 
-// What each of these took of all they spent together.
+// What each of these took of all they spent together, without those that took nothing.
 export function partsOf(
 	uses: ReturnType<typeof byModel>,
 	face: (use: ReturnType<typeof byModel>[number]) => {readonly mark: TilePart['mark']; readonly name: string}
 ) {
 	const whole = UseSum.combineAll(uses).costUsd
-	return Array.map(uses, use =>
-		TilePart.make({...face(use), share: shareOf(use.costUsd, whole), value: spendText(use)})
+	return pipe(
+		uses,
+		Array.filter(Predicate.not(isFree)),
+		Array.map(use => TilePart.make({...face(use), share: shareOf(use.costUsd, whole), value: spendText(use)}))
 	)
 }
 
