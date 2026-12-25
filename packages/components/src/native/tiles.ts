@@ -55,6 +55,7 @@ export function tileData(tile: Tile) {
 		removal: Option.getOrUndefined(
 			Option.map(tile.removal, removal => ({...TileRemoval.act(removal), id: removal.id, question: removal.question}))
 		),
+		small: false,
 		spoken: Tile.spoken(tile),
 		url: Option.getOrUndefined(tile.url)
 	}

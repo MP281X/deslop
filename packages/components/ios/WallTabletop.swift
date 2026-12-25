@@ -6,13 +6,28 @@ struct TabletopWallGrid<TileContent: View>: View {
   @ViewBuilder let tileView: (WallTile) -> TileContent
 
   var body: some View {
-    let rows = Self.splitRows(tiles)
-    VStack(spacing: 8) {
-      ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
-        HStack(spacing: 8) {
-          ForEach(row) { tile in
-            tileView(tile)
+    let rows = Self.splitRows(tiles.filter { !$0.small })
+    let small = tiles.filter(\.small)
+    GeometryReader { room in
+      let under = SmallPlan(count: small.count, width: room.size.width)
+      let heights = under.heights(in: room.size.height, large: rows.count)
+      VStack(spacing: SmallPlan.gap) {
+        ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
+          HStack(spacing: SmallPlan.gap) {
+            ForEach(row) { tile in
+              tileView(tile)
+            }
           }
+          .frame(height: heights.large)
+        }
+        if !small.isEmpty {
+          ZStack(alignment: .topLeading) {
+            ForEach(Array(small.enumerated()), id: \.element.id) { at, tile in
+              let place = under.frame(at, width: room.size.width, height: heights.small)
+              tileView(tile).frame(width: place.width, height: place.height).offset(x: place.minX, y: place.minY)
+            }
+          }
+          .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         }
       }
     }

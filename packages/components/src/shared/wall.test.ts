@@ -2,7 +2,7 @@ import {assert, it} from '@effect/vitest'
 
 import {Array, DateTime, Number, Option, Schema, Struct} from 'effect'
 
-import {Hour, Tile, TileId, Wall, planOf} from './wall.ts'
+import {Hour, Tile, TileId, Wall, planOf, plansOf} from './wall.ts'
 import type {Health} from './wall.ts'
 
 function tile(id: string, health: Health, more: Partial<Tile> = {}) {
@@ -18,21 +18,6 @@ function tile(id: string, health: Health, more: Partial<Tile> = {}) {
 	})
 }
 
-it('leaves no empty cell on a wall, however many tiles it holds and whichever leads', () => {
-	for (const count of Array.range(2, 12)) {
-		for (const health of ['fine', 'odd', 'broken'] as const) {
-			for (const wide of [false, true]) {
-				for (const opened of [false, true]) {
-					const plan = planOf(count, {health, opened, wide})
-					const cells = Number.decrement(count) + plan.lead.across * plan.lead.down + Number.decrement(plan.last)
-					assert.strictEqual(cells % plan.columns, 0, `${count} ${health} ${wide} ${opened}`)
-					assert.isAtMost(plan.last, plan.columns)
-				}
-			}
-		}
-	}
-})
-
 it('gives a tile alone the whole wall', () => {
 	for (const health of ['fine', 'odd', 'broken'] as const) {
 		for (const wide of [false, true]) {
@@ -46,7 +31,6 @@ it('stands fine tiles evenly across a wide wall, also one that holds none yet', 
 	for (const count of [0, 1, 2, 3, 4]) {
 		assert.deepStrictEqual(planOf(count, {health: 'fine', opened: false, wide: true}), {
 			columns: Number.max(count, 1),
-			last: 1,
 			lead: {across: 1, down: 1}
 		})
 	}
@@ -54,26 +38,33 @@ it('stands fine tiles evenly across a wide wall, also one that holds none yet', 
 
 it('stands more fine tiles on an open Duo in as even rows as it has room for', () => {
 	assert.deepStrictEqual(
-		Array.map([5, 6, 7, 8, 9, 10, 11, 12], count => {
-			const plan = planOf(count, {health: 'fine', opened: false, wide: true})
-			return [plan.columns, plan.last]
-		}),
-		[
-			[5, 1],
-			[3, 1],
-			[4, 2],
-			[4, 1],
-			[3, 1],
-			[5, 1],
-			[4, 2],
-			[4, 1]
-		]
+		Array.map([5, 6, 7, 8, 9, 10, 11, 12], count => planOf(count, {health: 'fine', opened: false, wide: true}).columns),
+		[5, 3, 4, 4, 3, 5, 4, 4]
 	)
+})
+
+it('makes room for a small tile only where it opens among the large ones', () => {
+	const wall = Wall.waiting(9, Option.some({holder: TileId.make('helpers'), likely: 4}))
+	const small = Wall.held(wall, TileId.make('helpers'))
+	assert.deepStrictEqual([Wall.drawn(wall).length, small.length], [9, 4])
+	const id = Option.map(Array.head(small), Struct.get('id'))
+	assert.deepStrictEqual(plansOf(wall, id, small), {
+		narrow: planOf(9, {health: 'fine', opened: true, wide: false}),
+		wide: planOf(10, {health: 'fine', opened: true, wide: true})
+	})
 })
 
 it('keeps a broken tile no taller than the tiles beside it', () => {
 	assert.strictEqual(planOf(3, {health: 'broken', opened: false, wide: false}).lead.down, 2)
 	assert.strictEqual(planOf(12, {health: 'broken', opened: false, wide: false}).lead.down, 3)
+})
+
+it('takes the height of what needs a look from what the last tile would have filled', () => {
+	const plans = Array.map(['odd', 'broken'] as const, health => planOf(9, {health, opened: false, wide: false}))
+	assert.deepStrictEqual(plans, [
+		{columns: 3, lead: {across: 2, down: 2}},
+		{columns: 4, lead: {across: 3, down: 2}}
+	])
 })
 
 it('puts what needs a look first, the broken before the odd, and keeps the others where they are', () => {

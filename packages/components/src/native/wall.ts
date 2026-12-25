@@ -1,4 +1,4 @@
-import {Array, Function, HashSet, Option, Record, Schema, Struct, pipe} from 'effect'
+import {Array, Function, HashSet, Option, Record, Result, Schema, Struct, pipe} from 'effect'
 
 import {nativeComponents} from './components.ts'
 import {accountAlert, systemFailure} from './confirmation.ts'
@@ -16,7 +16,7 @@ import {shellProblem} from '#src/shared/shell.ts'
 import {lastDay} from '#src/shared/squares.ts'
 import {APP_TINTS, iphonePalettes} from '#src/shared/tokens.ts'
 import {TilePress, Wall, partColor, plansOf, tileColor} from '#src/shared/wall.ts'
-import type {Tile, WallScreenOptions} from '#src/shared/wall.ts'
+import type {SmallTiles, Tile, WallScreenOptions} from '#src/shared/wall.ts'
 
 // What stands on the accent, as on the web.
 const ACTION_INK = {dark: '#000000', light: '#ffffff'} as const
@@ -46,6 +46,7 @@ function accentOf(app: string, theme: Theme) {
 export type WallPageOptions = {
 	readonly app: string
 	readonly screen: WallScreenOptions
+	readonly small?: SmallTiles | undefined
 	// About how many tiles it has, for the shapes before its first answer.
 	readonly tiles: number
 }
@@ -79,19 +80,24 @@ function tileOf(tile: Tile, options: WallPageOptions, theme: Theme) {
 
 // The wall as its Swift view reads it.
 function wallTiles(options: WallPageOptions, found: Wall, theme: Theme) {
+	const holder = options.small?.holder
+	const [small, large] = Array.partition(found.tiles, tile =>
+		Option.exists(tile.within, id => id === holder) ? Result.succeed(tile) : Result.fail(tile)
+	)
 	// The tiles fill the screen, so one more would move them all: what comes back while somebody looks waits until they look again, unless it needs a look or is opened.
 	const wall = Wall.make({
 		squares: found.squares,
 		tiles: Array.filter(
-			found.tiles,
+			large,
 			tile =>
-				tile.health !== 'fine' ||
-				Option.contains(options.screen.opened, tile.id) ||
-				!HashSet.has(options.screen.resting, tile.id)
+				tile.id !== holder &&
+				(tile.health !== 'fine' ||
+					Option.contains(options.screen.opened, tile.id) ||
+					!HashSet.has(options.screen.resting, tile.id))
 		)
 	})
-	const opened = standing(options.screen)
-	const plans = plansOf(wall, opened)
+	const opened = Option.filter(standing(options.screen), id => id !== holder)
+	const plans = plansOf(wall, opened, small)
 	const squared = Option.isSome(wall.squares)
 	const tiles = Array.map(Wall.drawn(wall, opened), tile => ({
 		...tileOf(tile, options, theme),
@@ -101,6 +107,7 @@ function wallTiles(options: WallPageOptions, found: Wall, theme: Theme) {
 		}),
 		held: Array.map(Wall.held(wall, tile.id), held => tileOf(held, options, theme))
 	}))
+	const under = Array.map(small, tile => ({...tileOf(tile, options, theme), small: true}))
 	const view = wallView<never>()
 		.key('wall')
 		.prop('accent', accentOf(options.app, theme))
@@ -109,7 +116,7 @@ function wallTiles(options: WallPageOptions, found: Wall, theme: Theme) {
 		.prop('narrow', encodeJson(plans.narrow))
 		.prop('opened', Option.getOrElse(opened, Function.constant('')))
 		.prop('running', options.screen.running)
-		.prop('tiles', encodeJson(tiles))
+		.prop('tiles', encodeJson([...tiles, ...under]))
 		.prop('wide', encodeJson(plans.wide))
 	// An empty tile opens nothing.
 	if (Option.isNone(options.screen.wall)) return view
@@ -123,7 +130,9 @@ function wallTiles(options: WallPageOptions, found: Wall, theme: Theme) {
 
 // The whole screen of an iPhone app that is a wall: the account in the Duo's strip and the wall, or what its read stands at.
 export function wallPage(h: PhoneHost, options: WallPageOptions) {
-	const wall = Option.getOrElse(options.screen.wall, () => Wall.waiting(options.tiles))
+	const wall = Option.getOrElse(options.screen.wall, () =>
+		Wall.waiting(options.tiles, Option.fromUndefinedOr(options.small))
+	)
 	return NativeTheme(h, theme =>
 		Option.getOrElse(shellProblem(h, nativeComponents<never>(theme.scheme), options.screen), () =>
 			h.view.style(frame(theme)).children(
