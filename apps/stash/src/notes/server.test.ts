@@ -334,10 +334,11 @@ it.effect(
 			Notes
 		)
 		const small: Asked = {...WHOLE, draw: Option.some({as: 'wall', make: () => Effect.succeed(new Uint8Array([9]))})}
-		// A whole picture pauses at its read, and a small one again as it is kept.
+		// Every picture pauses at its read, and a small one again as it is kept.
 		for (const step of [
 			{asked: WHOLE, bytes: [1], id: FIRST, pauses: 1},
-			{asked: small, bytes: [9], id: SECOND, pauses: 2}
+			{asked: small, bytes: [9], id: SECOND, pauses: 2},
+			{asked: small, bytes: [9], id: THIRD, pauses: 1}
 		]) {
 			yield* notes.capture(Capture.make({id: step.id, text: `https://example.com/${step.id}`}))
 			yield* readWith(notes, [new Uint8Array([1])], 'interface', step.id)
