@@ -103,7 +103,7 @@
 	padding: 8px 12px;
 	border-top: 1px solid var(--line);
 	border-bottom: 0;
-	font: 400 var(--mcp-size, 0.8125rem) / var(--mcp-leading, 1.25rem) var(--font);
+	font: 400 0.8125rem/1.25rem var(--font);
 }
 @media (pointer: coarse) {
 	.ui-mcp .ui-row {
@@ -117,7 +117,7 @@
 .ui-mcp .ui-row > .ui-graph {
 	color: var(--faint);
 }
-.ui-mcp :is(.ui-row, .ui-opened > header) > .ui-mark:not([data-large]) {
+.ui-mcp .ui-row > .ui-mark:not([data-large]) {
 	place-content: center;
 	width: 20px;
 	height: 20px;

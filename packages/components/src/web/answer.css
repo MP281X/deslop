@@ -2,6 +2,7 @@
 .ui-mcp {
 	--font: var(--mcp-font, system-ui, -apple-system, sans-serif);
 	--mono: var(--mcp-mono, ui-monospace, monospace);
+	--mcp-leading: 1.25rem;
 	--mcp-line: 32px;
 }
 
@@ -11,23 +12,15 @@
 	}
 }
 
-.ui-answer-card {
-	display: block;
-}
-
 .ui-answer-line {
 	display: flex;
-	align-items: center;
 	gap: 8px;
-	box-sizing: border-box;
 	width: fit-content;
 	max-width: 100%;
-	min-height: var(--mcp-line, 32px);
-	padding: 4px 0;
+	padding-block: calc((var(--mcp-line) - var(--mcp-leading)) / 2);
 	color: var(--muted);
-	font: 400 var(--mcp-size, 0.8125rem) / var(--mcp-leading, 1.25rem) var(--font);
+	font: 400 0.8125rem/1.25rem var(--font);
 	font-variant-numeric: tabular-nums;
-	list-style: none;
 }
 
 summary.ui-answer-line {
@@ -47,7 +40,7 @@ summary.ui-answer-line:focus-visible {
 }
 
 @media (hover: hover) {
-	summary.ui-answer-line:hover > .ui-answer-text > .ui-answer-headline:not([data-tone]),
+	summary.ui-answer-line:hover .ui-answer-headline:not([data-tone]),
 	summary.ui-answer-line:hover > .ui-icon {
 		color: var(--fg);
 	}
@@ -58,6 +51,7 @@ summary.ui-answer-line:focus-visible {
 	flex: none;
 	align-items: center;
 	gap: 4px;
+	height: var(--mcp-leading);
 }
 
 /* Leading marks sit bare on the host's canvas at 16 px; 32 px pixel icons halve cleanly to 1:1 Retina pixels. */
@@ -84,40 +78,31 @@ summary.ui-answer-line:focus-visible {
 	}
 }
 
+/* What does not fit ends in an ellipsis, and an opened line says it whole. */
 .ui-answer-text {
-	display: flex;
-	align-items: baseline;
-	gap: 8px;
 	min-width: 0;
 	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.ui-answer-card[open] .ui-answer-text {
+	overflow-wrap: anywhere;
+	white-space: normal;
 }
 
 .ui-answer-headline {
-	flex: 0 1 auto;
-	min-width: 0;
-	overflow: hidden;
-	color: var(--muted);
+	margin-inline-end: 4px;
 	font-weight: 500;
-	text-overflow: ellipsis;
-	white-space: nowrap;
 }
 
 .ui-answer-headline[data-tone] {
 	font-weight: 600;
 }
 
-.ui-answer-detail {
-	flex: 0 10 auto;
-	min-width: 0;
-	overflow: hidden;
-	color: var(--muted);
-	font-weight: 400;
-	text-overflow: ellipsis;
-	white-space: nowrap;
-}
-
 .ui-answer-line > .ui-icon {
 	flex: none;
+	height: var(--mcp-leading);
 	color: var(--faint);
 	transition: transform 160ms ease-out;
 }

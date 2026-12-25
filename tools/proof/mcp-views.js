@@ -204,10 +204,10 @@ function contentSecurityPolicy(csp = {}) {
 
 const sleep = ms => new Promise(done => setTimeout(done, ms))
 
-// The page T3 would embed the view in: it answers the bridge, proxies the view's tool calls to its server and draws the host's theme and width. `bare=1` simulates a host that hands over no theme or style variables.
+// The page T3 would embed the view in: it answers the bridge, proxies the view's tool calls to its server and draws the host's theme and width, in a frame of 320 px until the view says its height and never under 80 px, as T3's. `bare=1` simulates a host that hands over no theme or style variables.
 const HOST_PAGE = `<!doctype html><html><head><meta charset="utf-8"><style>
 html{color-scheme:light;background:#fcfcfc}html[data-theme=dark]{color-scheme:dark;background:#0a0a0a}
-body{margin:0;padding:16px}iframe{display:block;border:0;height:32px}
+body{margin:0;padding:16px}iframe{display:block;border:0;height:320px}
 </style></head><body><iframe id="view" sandbox="allow-scripts"></iframe><script type="module">
 const query = new URLSearchParams(location.search)
 const frame = document.getElementById('view')
@@ -258,7 +258,7 @@ addEventListener('message', async event => {
   }
   if (message.method === 'ui/notifications/size-changed') {
     window.heights.push(message.params.height)
-    frame.style.height = message.params.height + 'px'
+    frame.style.height = Math.max(80, message.params.height) + 'px'
     return
   }
   if (message.method === 'tools/call') {
@@ -320,6 +320,8 @@ async function load(browser, base, view, theme, width, options = {}) {
 		mobile: false,
 		width: width + 32
 	})
+	// The narrow one is a phone, held in a hand.
+	await browser.page('Emulation.setTouchEmulationEnabled', {enabled: width === WIDTHS.narrow})
 	// The machine prefers the other scheme, so only the host's theme can make the view match it.
 	await browser.page('Emulation.setEmulatedMedia', {
 		features: [{name: 'prefers-color-scheme', value: options.bare ? theme : theme === 'dark' ? 'light' : 'dark'}]

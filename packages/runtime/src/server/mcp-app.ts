@@ -37,10 +37,7 @@ const app = (() => {
     '--frame': ['--color-border-secondary', '--color-border-primary'],
     '--mcp-font': ['--font-sans'],
     '--mcp-mono': ['--font-mono'],
-    '--mono': ['--font-mono'],
-    '--mcp-radius': ['--border-radius-md'],
-    '--mcp-size': ['--font-text-sm-size'],
-    '--mcp-leading': ['--font-text-sm-line-height']
+    '--mcp-radius': ['--border-radius-md']
   }
   const hostFonts = document.getElementById('host-fonts')
   // The host's theme, colours, fonts and radius replace our defaults wherever given, and fall back to tokens.css wherever omitted. A change carries only what changed.
@@ -187,13 +184,12 @@ export function renderMcp(view: (h: WebHost) => View.Input<never>) {
 // The view inside a chat frame follows the host's type, colours and radius, and keeps the same single-line height from loading to loaded.
 const MCP_STYLE = `
 html,body{margin:0;padding:0;background:transparent;height:auto}
-#out{display:flow-root;container:pane/inline-size;color:var(--fg);font:400 var(--mcp-size,0.8125rem)/var(--mcp-leading,1.25rem) var(--font);font-variant-numeric:tabular-nums}
+#out{display:flow-root;container:pane/inline-size;color:var(--fg);font:400 0.8125rem/1.25rem var(--font);font-variant-numeric:tabular-nums}
 #out:focus{outline:none}
 #problem:empty{display:none}
-#problem{display:flex;align-items:center;min-height:var(--mcp-line,32px);color:var(--error-text);font:400 0.75rem/1rem var(--mcp-font,system-ui,-apple-system,sans-serif);overflow-wrap:anywhere}
-#out[aria-busy=true]:empty{display:flex;align-items:center;min-height:var(--mcp-line,32px);color:var(--faint)}
+#problem{display:flex;align-items:center;min-height:var(--mcp-line);color:var(--error-text);font:400 0.75rem/1rem var(--font);overflow-wrap:anywhere}
+#out[aria-busy=true]:empty{display:flex;align-items:center;min-height:var(--mcp-line);color:var(--faint)}
 #out[aria-busy=true]:empty::before{content:'Loading…'}
-@media (pointer:coarse){:root{--mcp-line:44px}}
 `
 
 // The built web styles as every view's page carries them. The sandbox uses the host's own fonts and never reaches relative font files, so @font-face rules are dropped.
@@ -254,7 +250,7 @@ export function viewPage(tool: string, title: string, styles: string) {
 ${styles}
 ${MCP_STYLE}
 </style><style id="host-fonts"></style></head>
-<body><div id="problem" role="alert"></div><main id="out" class="ui-mcp" aria-busy="true" tabindex="-1"></main>
+<body class="ui-mcp"><div id="problem" role="alert"></div><main id="out" aria-busy="true" tabindex="-1"></main>
 <script>const TOOL = '${tool}'
 ${BRIDGE}
 const out = document.getElementById('out'), problemBox = document.getElementById('problem')

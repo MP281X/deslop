@@ -1,5 +1,6 @@
 import {Array, Number, Option, Struct, pipe} from 'effect'
 
+import type {Tone} from '@deslop/components/tokens'
 import {AnswerCard, AnswerRows, Told} from '@deslop/components/web/answer'
 import {Button, MoreMenu} from '@deslop/components/web/controls'
 import {Empty} from '@deslop/components/web/feedback'
@@ -175,22 +176,12 @@ export function linesPage(h: WebHost, screen: TripsScreen) {
 	})
 }
 
-// Only trouble gets colour on the one collapsed chat line: cancelled, tight, late or moved platform.
-function tripTone(found: NonNullable<Option.Option.Value<ReturnType<typeof nextRides>>>) {
-	const tones = [
-		...Option.toArray(found.left.tone),
-		...Array.flatMap(found.rides, each => [
-			...(Option.isSome(each.failed) ? ['error' as const] : []),
-			...Option.toArray(Option.flatMap(each.change, Struct.get('tone'))),
-			...Array.flatMap(each.stand, part => Option.toArray(part.tone))
-		])
-	]
-	if (Array.contains(tones, 'error')) return 'error' as const
-	if (Array.contains(tones, 'warning')) return 'warning' as const
-	return undefined
+// Only trouble has a colour in a chat, not that there is time.
+function troubleOf(tone: Option.Option<Tone>) {
+	return Option.filter(tone, found => found !== 'healthy')
 }
 
-// The answer to "when is my train" in a chat: one grey line with the time left, train, time, platform and destination; a tap opens every ride of its day in two lines.
+// The answer to "when is my train" in a chat: one grey line with the time left, what the day lost, the time, the platform and where it goes; a tap opens every ride of its day in two lines.
 export function tripAnswer(h: WebHost, next: ReturnType<typeof nextRides>) {
 	return Option.match(next, {
 		onNone: () => AnswerCard(h, {headline: TRIPS_WORDS.noTrips.title, marks: [Mark(h, appIcon('trips'))]}),
@@ -209,15 +200,26 @@ export function tripAnswer(h: WebHost, next: ReturnType<typeof nextRides>) {
 				Option.map(last => last.to.name),
 				Option.getOrElse(() => ride.to.name)
 			)
-			const detail = Array.join(
-				[
-					ride.number,
-					ride.aboard ? `arrives ${ride.to.time}` : ride.from.time,
-					...Option.toArray(Option.map(Array.head(ride.stand), Struct.get('text'))),
-					`to ${destination}`
-				],
-				' · '
-			)
+			const late = Option.isSome(ride.from.was) ? ' late' : ''
+			const leaves = `${Array.join([...Option.toArray(ride.date), ride.from.time], ' ')}${late}`
+			// What the day lost and what changed come before where it goes, so a phone still shows them.
+			const facts = [
+				...pipe(
+					found.rides,
+					Array.filter(each => each.id !== ride.id),
+					Array.flatMap(each =>
+						Option.toArray(
+							Option.map(each.failed, text => ({text: `${each.number} ${text}`, tone: Option.some('error' as const)}))
+						)
+					)
+				),
+				{text: ride.aboard ? `at ${ride.to.time}` : leaves, tone: Option.none()},
+				...Array.take(ride.stand, 1),
+				...Array.flatMap(onwards, each =>
+					Array.filter(Option.toArray(each.change), change => Option.isSome(troubleOf(change.tone)))
+				),
+				{text: `${ride.number}${ride.aboard ? '' : ` from ${ride.from.name}`} to ${destination}`, tone: Option.none()}
+			]
 			return AnswerCard(h, {
 				// Its number and times, then where to stand and sit, and at the end that it will not run or the time there is to change.
 				body: AnswerRows(
@@ -244,10 +246,14 @@ export function tripAnswer(h: WebHost, next: ReturnType<typeof nextRides>) {
 						}
 					})
 				),
-				detail,
+				detail: pipe(
+					facts,
+					Array.map(fact => Told(h, {...fact, tone: troubleOf(fact.tone)})),
+					Array.intersperse(' · ')
+				),
 				headline: found.left.spoken,
 				marks: [Mark(h, appIcon('trips'))],
-				tone: tripTone(found)
+				tone: Option.getOrUndefined(troubleOf(found.left.tone))
 			})
 		}
 	})

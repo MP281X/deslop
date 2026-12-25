@@ -35,7 +35,7 @@ function lineOf(note: NoteItem, site: string) {
 export function notesAnswer(
 	h: WebHost,
 	notes: readonly {readonly note: NoteItem; readonly picture: Option.Option<string>}[],
-	options: {readonly now: DateTime.Utc; readonly query: Option.Option<string>; readonly total?: number | undefined}
+	options: {readonly now: DateTime.Utc; readonly query: Option.Option<string>; readonly total: number}
 ) {
 	if (!Array.isReadonlyArrayNonEmpty(notes)) {
 		return AnswerCard(h, {
@@ -71,7 +71,6 @@ export function notesAnswer(
 			Array.map(picture => Mark(h, {picture}))
 		)
 	]
-	const total = options.total ?? notes.length
 	const failed = Array.filter(notes, found => found.note.status === 'failed')
 	if (Array.isReadonlyArrayNonEmpty(failed)) {
 		const tone = Array.some(failed, found => Option.isNone(found.note.retryAt)) ? 'error' : 'warning'
@@ -86,7 +85,7 @@ export function notesAnswer(
 		}
 		return AnswerCard(h, {
 			body,
-			detail: countOf(total, 'note', 'notes'),
+			detail: countOf(options.total, 'note', 'notes'),
 			headline: `${failed.length} failed`,
 			marks,
 			tone
@@ -108,7 +107,7 @@ export function notesAnswer(
 			onNone: () => titleOf(notes[0].note),
 			onSome: text => `for “${String.trim(text)}”`
 		}),
-		headline: countOf(total, 'note', 'notes'),
+		headline: countOf(options.total, 'note', 'notes'),
 		marks
 	})
 }

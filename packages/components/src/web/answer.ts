@@ -1,6 +1,6 @@
 import './system.css'
 
-import {Array, Option, Predicate, String} from 'effect'
+import {Array, Option, Predicate} from 'effect'
 
 import type {View} from 'effect/ui'
 import type {Html} from 'effect/ui/html'
@@ -21,8 +21,8 @@ export function Told<M>(h: Html.H<M>, options: ToldOptions) {
 export type AnswerCardOptions<M> = {
 	// What opens in place when the line is tapped; omit when there is nothing further to show, such as "No trips".
 	readonly body?: View.Input<M> | undefined
-	// Quiet context beside the headline on the one line, such as "4× its usual" or "FR 9737 · 10:21".
-	readonly detail?: string | undefined
+	// Quiet context beside the headline on the one line, such as "4× its usual"; what is wrong in it is `Told` in its colour.
+	readonly detail?: View.Input<M> | undefined
 	// The short answer on the one line, such as "All 8 fine", "No trips" or "Stash".
 	readonly headline: string
 	// Leading icons or thumbnails, drawn inline at 16 px.
@@ -33,27 +33,26 @@ export type AnswerCardOptions<M> = {
 
 // One grey line in a chat: leading icons and a short answer, with colour only for trouble. When `body` is given, tapping the line opens it in place and tapping again closes it.
 export function AnswerCard<M>(h: Html.H<M>, options: AnswerCardOptions<M>) {
-	const marks =
-		Array.isReadonlyArrayNonEmpty(options.marks) &&
+	const line = [
 		h.span
 			.class('ui-answer-marks')
 			.attr('aria-hidden', 'true')
-			.children(...options.marks)
-	const text = h.span
-		.class('ui-answer-text')
-		.children(
-			h.span.class('ui-answer-headline').attr('data-tone', options.tone).children(options.headline),
-			Predicate.isNotUndefined(options.detail) &&
-				!String.isEmpty(options.detail) &&
-				h.span.class('ui-answer-detail').children(options.detail)
-		)
+			.children(...options.marks),
+		h.span
+			.class('ui-answer-text')
+			.children(
+				h.span.class('ui-answer-headline').attr('data-tone', options.tone).children(options.headline),
+				' ',
+				options.detail
+			)
+	]
 	if (Predicate.isUndefined(options.body)) {
-		return h.div.class('ui-answer-card').children(h.div.class('ui-answer-line').children(marks, text))
+		return h.div.class('ui-answer-card').children(h.div.class('ui-answer-line').children(...line))
 	}
 	return h.details
 		.class('ui-answer-card')
 		.children(
-			h.summary.class('ui-answer-line').children(marks, text, Icon(h, 'chevron.down', 12)),
+			h.summary.class('ui-answer-line').children(...line, Icon(h, 'chevron.down', 12)),
 			h.div.class('ui-answer-body').children(options.body)
 		)
 }

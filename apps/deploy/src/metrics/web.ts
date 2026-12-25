@@ -132,23 +132,17 @@ export function resourcesAnswer(
 				onNone: () => `${Option.match(mean, {onNone: Function.constant('–'), onSome: percentOf})} ${words}`,
 				onSome: tile => `${tile.name} ${tile.figure} ${tile.words}`
 			})
-			const detail = pipe(
-				troubled,
-				Option.flatMap(Struct.get('cause')),
-				Option.orElse(() => heaviest),
-				Option.getOrUndefined
-			)
 			const body = [
 				...pipe(
 					machine,
-					Option.flatMap(tile => Option.fromUndefinedOr(TileCardBody(h, tile, {app: 'deploy', header: true}))),
+					Option.flatMap(tile => Option.fromUndefinedOr(TileCardBody(h, tile, {app: 'deploy', held: []}))),
 					Option.toArray
 				),
 				rows
 			]
 			return AnswerCard(h, {
 				body,
-				detail,
+				detail: Option.getOrUndefined(heaviest),
 				headline,
 				marks: [Mark(h, appIcon('deploy'))],
 				tone: Option.getOrUndefined(Option.map(troubled, tile => TONES[tile.health]))

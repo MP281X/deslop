@@ -222,28 +222,10 @@
 .ui-mcp .ui-opened {
 	--gutter: 12px;
 
-	> header {
-		display: flex;
-		flex-wrap: wrap;
-		align-items: center;
-		gap: 4px 8px;
-		padding: 8px 0;
-		border-bottom: 1px solid var(--line);
-		color: var(--muted);
-		font: 400 var(--mcp-size, 0.8125rem) / var(--mcp-leading, 1.25rem) var(--font);
-
-		> h2 {
-			flex: 1 1 0;
-			min-width: min-content;
-			margin: 0;
-			color: var(--fg);
-			font: 500 var(--mcp-size, 0.8125rem) / var(--mcp-leading, 1.25rem) var(--font);
-		}
-	}
 	> p {
 		margin: 0;
 		padding-top: 12px;
-		font: 400 var(--mcp-size, 0.8125rem) / var(--mcp-leading, 1.25rem) var(--font);
+		font: 400 0.8125rem/1.25rem var(--font);
 		overflow-wrap: anywhere;
 	}
 	> .ui-rows {
