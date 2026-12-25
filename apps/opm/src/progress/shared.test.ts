@@ -17,13 +17,12 @@ import {
 } from 'effect'
 
 import {Digest} from 'effect/crypto'
-import {AsyncResult, Atom, AtomRegistry} from 'effect/reactivity'
+import {Atom, AtomRegistry} from 'effect/reactivity'
 // oxlint-disable-next-line @deslop/lint/test-boundaries -- Which of two devices wins is decided by the save's own SQL statement.
 import {SqlClient} from 'effect/sql'
 
 import {layerMemoryStore} from '@deslop/runtime/server/store'
 import {UserId} from '@deslop/runtime/shared/auth'
-import {Account} from '@deslop/runtime/shared/schema'
 
 import {unsentWrites} from './screen.ts'
 import {givenBack, recorded, stillUnsent, turnedAt, withUnsent} from './shared.ts'
@@ -287,26 +286,16 @@ it.layer(layer)(test => {
 	)
 })
 
-function letIn(id: UserId, generation: number) {
-	return {
-		account: AsyncResult.success(Account.make({id, name: 'Reader', signOut: true})),
-		generation,
-		outside: false,
-		unsent: HashMap.empty()
-	}
+function letIn(reader: UserId, generation: number) {
+	return {generation, outside: false, reader: Option.some(reader), unsent: HashMap.empty()}
 }
 
 it('places read off the tailnet go back to the person who read them, and to nobody else', () => {
 	const unsent = read(HashMap.empty(), LAST_SEEN, [5])
 	const reader = UserId.make('github:1')
 	const start = {generation: 0, owner: Option.some(reader), unsent: HashMap.empty()}
-	const [left] = givenBack(start, {account: AsyncResult.initial(), generation: 0, outside: true, unsent})
-	const [signingIn] = givenBack(left, {
-		account: AsyncResult.initial(),
-		generation: 1,
-		outside: false,
-		unsent: HashMap.empty()
-	})
+	const [left] = givenBack(start, {generation: 0, outside: true, reader: Option.none(), unsent})
+	const [signingIn] = givenBack(left, {generation: 1, outside: false, reader: Option.none(), unsent: HashMap.empty()})
 	assert.deepStrictEqual(givenBack(signingIn, letIn(reader, 1))[1], [unsent])
 	assert.deepStrictEqual(givenBack(signingIn, letIn(UserId.make('github:2'), 1))[1], [])
 	// Back on the tailnet the sign-in never changed, so they are still there.

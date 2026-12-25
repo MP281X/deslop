@@ -179,9 +179,9 @@ const makeReads = Effect.fnUntraced(function* () {
 	)
 	yield* Atom.toStream(
 		Atom.readable(get => ({
-			account: get(shell.account),
 			generation: get(shell.credentials),
 			outside: get(shell.outside),
+			reader: Option.map(AsyncResult.value(get(shell.account)), Struct.get('id')),
 			unsent: get(keptAtom)
 		}))
 	).pipe(
