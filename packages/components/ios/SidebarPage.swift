@@ -458,7 +458,7 @@ private struct SidebarRail: View {
             .background(AnyShapeStyle(Color(uiColor: .systemRed)), in: .capsule)
             .fixedSize()
             // Three signs would cover half of the symbol, so they stand over it.
-            .offset(x: many ? 6 : 7, y: many ? -7 : -5)
+            .offset(x: many ? 8 : 7, y: many ? -9 : -5)
         }
       }
   }
