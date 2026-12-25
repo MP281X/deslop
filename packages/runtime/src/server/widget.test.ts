@@ -40,7 +40,7 @@ it('counts an ordinary day, and names what is odd or broken, the broken one firs
 	])
 })
 
-it('draws each hour from its busiest tile and its worst', () => {
-	assert.deepStrictEqual(dayBeats([tile('a', 'fine', 9), tile('b', 'odd', 0)])[0], {health: 'odd', much: 1})
+it('draws each hour from all its tiles, one far over its usual counting as full', () => {
+	assert.deepStrictEqual(dayBeats([tile('a', 'fine', 9), tile('b', 'odd', 0)])[0], {health: 'odd', much: 0.5})
 	assert.deepStrictEqual(dayBeats([])[0], {health: 'fine', much: 0})
 })

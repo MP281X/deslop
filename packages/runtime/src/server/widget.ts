@@ -45,16 +45,17 @@ function worstOf(all: readonly Health[]) {
 	)
 }
 
-// The day of a wall, hour by hour: its busiest tile and its worst health.
+// The day of a wall, hour by hour: how busy its tiles were on average, and the worst health among them.
 export function dayBeats(tiles: readonly Tile[]) {
 	return Array.makeBy(HOURS, at => {
 		const hours = Array.getSomes(Array.map(tiles, tile => Array.get(tile.hours, at)))
 		return {
 			health: worstOf(Array.map(hours, Struct.get('health'))),
 			much: pipe(
-				hours,
-				Array.map(hour => Number.min(1, hour.much / MOST)),
-				Array.reduce(0, Number.max),
+				Array.map(hours, hour => Number.min(1, hour.much / MOST)),
+				Number.sumAll,
+				Number.divide(hours.length),
+				Option.getOrElse(Function.constant(0)),
 				Number.round(2)
 			)
 		}
