@@ -1,0 +1,32 @@
+// file: apps/notes/src/notes/mcp.ts
+import {Effect, Schema, pipe} from 'effect'
+import {DurationFromFiniteMillis} from '@deslop/runtime/shared/schema'
+
+const Limit = pipe(Schema.Int, Schema.withDecodingDefaultTypeKey(Effect.succeed(10)))
+export const Search = Schema.Struct({
+	at: Schema.DateTimeUtcFromString.annotate({description: 'When it was written.'}), // reported
+	limit: Limit.annotate({description: 'How many to return.'}), // reported
+	offset: pipe(Schema.Natural, Schema.withDecodingDefaultTypeKey(Effect.succeed(0)), Schema.annotate({description: 'Where to go on.'})), // reported
+	series: Schema.Boolean.pipe(Schema.withDecodingDefaultTypeKey(Effect.succeed(false)), Schema.annotate({title: 'History'})), // reported
+	tag: Schema.OptionFromOptionalKey(Schema.String).annotate({description: 'A tag.'}), // reported
+	took: Schema.OptionFromOptionalKey(DurationFromFiniteMillis.annotate({description: 'In ms.'})), // reported
+	trimmed: Schema.Trim.annotate({description: 'Words.'}), // reported
+	until: Schema.DateTimeUtcFromString.annotateKey({description: 'The end.'}), // reported
+	waited: Schema.optionalKey(Schema.DurationFromMillis).annotate({description: 'In ms.'}), // reported
+	wait: Schema.DurationFromMillis.check(Schema.isFinite()).annotate({examples: [1]}) // reported
+})
+// file: apps/notes/src/notes/mcp.ts
+import {Effect, Schema, pipe} from 'effect'
+import {Tool} from 'effect/ai'
+
+const Limit = pipe(Schema.Int, Schema.withDecodingDefaultTypeKey(Effect.succeed(10)))
+export const Search = Schema.Struct({
+	limit: Limit.pipe(Schema.annotateEncoded({description: 'How many to return.'})),
+	number: pipe(Schema.String, Schema.annotate({description: 'As printed.'}), Schema.decodeTo(Schema.Finite)),
+	tag: Schema.OptionFromOptionalKey(Schema.String.annotate({description: 'A tag.'})),
+	maybe: Schema.optional(Schema.FiniteFromString).annotate({description: 'A number.'}),
+	plain: Schema.FiniteFromString.pipe(Schema.toType, Schema.annotate({description: 'A number.'})),
+	text: Schema.String.check(Schema.isMinLength(2)).annotate({description: 'Words to look for.'}),
+	wait: Schema.DurationFromMillis.annotate({identifier: 'Wait'})
+})
+export const search = Tool.make('search_notes', {parameters: Search}).annotate(Tool.Readonly, true)

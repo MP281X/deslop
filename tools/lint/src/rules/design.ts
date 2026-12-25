@@ -8,9 +8,7 @@ import {
 	ancestors,
 	called,
 	importOf,
-	isFunction,
 	matches,
-	nameOf,
 	optionOf,
 	propertyName,
 	resolve,
@@ -20,7 +18,6 @@ import {
 } from '#lib/node.ts'
 import type {Slot} from '#lib/node.ts'
 import {APP, rule, visitRule} from '#lib/rule.ts'
-import {SYMBOL_ONLY_MESSAGE, SYSTEM_CONTROL_SYMBOLS} from '#lib/system-controls.ts'
 
 // A module that draws web views.
 const WEB = /^(?:effect\/ui\/html|@deslop\/components\/web(?:\/.*)?)$/u
@@ -86,7 +83,7 @@ export const fixedOrFlexibleFrame = rule([
 	}
 ])
 
-// An iPhone screen, and every shared native view it is built from, draws with the system's text styles and the appearance's own colours.
+// An iPhone screen, and every shared native view it is built from, draws its buttons and colours as the system does.
 export const nativeFirst = rule([
 	{
 		files: SCREEN,
@@ -96,9 +93,13 @@ export const nativeFirst = rule([
 	},
 	{
 		files: NATIVE,
-		message: 'A point size does not follow Dynamic Type. Give the font a textStyle instead.',
+		message:
+			"Set a button's word and its SF Symbol together, `.prop('label', …).prop('systemImage', …)`: neither stands alone.",
 		selector:
-			'CallExpression[callee.property.name="make"][callee.object.property.name="font"] > ObjectExpression > Property[key.name="size"]'
+			'CallExpression[callee.property.name="prop"]:matches([arguments.0.value="systemName"], [arguments.0.value="label"]:not(CallExpression[callee.property.name="prop"][arguments.0.value="systemImage"] > MemberExpression > *))',
+		when: (node, context) =>
+			matches(/\.Button\b/u)(context.sourceCode.getText(node)) ||
+			Array.some(ancestors(node), around => matches(/\.Button\b/u)(called(around)))
 	}
 ])
 
@@ -112,7 +113,7 @@ export const oneRange = rule([
 	}
 ])
 
-const STATE_CALLS = matches(/^(?:.*\.)?(?:Empty|listMessage|unavailable|unavailableView)$/u)
+const STATE_CALLS = matches(/^(?:.*\.)?(?:Empty|unavailable|unavailableView)$/u)
 
 // A symbol written out in place, or a choice between such symbols.
 function spelledSymbol(node: ESTree.Node): boolean {
@@ -421,82 +422,3 @@ export const appStyles = visitRule(context => {
 		}
 	}
 })
-
-// Every call on a SwiftUI builder, down its chain and through any call that wraps it, such as `press(ui.Button(), 'buttonPress').prop('label', …)`.
-function chained(node: ESTree.Node): readonly {readonly args: readonly ESTree.Node[]; readonly name: string}[] {
-	const [parent, call] = ancestors(node)
-	if (parent?.type === 'MemberExpression' && call?.type === 'CallExpression' && call.callee === parent) {
-		return [{args: call.arguments, name: propertyName(parent)}, ...chained(call)]
-	}
-	return parent?.type === 'CallExpression' && parent.arguments[0] === node ? chained(parent) : []
-}
-
-// A symbol every way the value can turn out is a standard system control's.
-function systemSymbol(node: Slot): boolean {
-	if (node?.type === 'ConditionalExpression') return systemSymbol(node.consequent) && systemSymbol(node.alternate)
-	return node?.type === 'Literal' && Array.contains(SYSTEM_CONTROL_SYMBOLS, textOf(node))
-}
-
-// The symbol of an `Image()` builder handed in as content, such as `ui.Image().prop('systemName', 'trash')`.
-function imageSymbol(node: ESTree.Node): Option.Option<Slot> {
-	if (node.type !== 'CallExpression' || node.callee.type !== 'MemberExpression') return Option.none()
-	if (propertyName(node.callee) === 'Image') return Option.some(undefined)
-	return Option.map(imageSymbol(node.callee.object), symbol =>
-		textOf(node.arguments[0]) === 'systemName' ? node.arguments[1] : symbol
-	)
-}
-
-// Why a SwiftUI button or menu would show a word alone or a symbol alone, if it would. A menu may draw its own label, such as the account's picture.
-function controlFinding(context: Context, node: ESTree.CallExpression) {
-	const button = propertyName(node.callee) === 'Button'
-	const calls = chained(node)
-	function prop(name: string) {
-		return Array.findFirst(calls, call => call.name === 'prop' && textOf(call.args[0]) === name)
-	}
-	const symbol = prop('systemImage')
-	const system = Option.exists(symbol, call => systemSymbol(call.args[1]))
-	const labelled = Option.isSome(prop('label'))
-	if (button && labelled && Option.isNone(symbol)) {
-		return Option.some(
-			"Give the button its SF Symbol: set `.prop('systemImage', …)` beside its label, so it never shows a word alone."
-		)
-	}
-	// A control handed to a column's toolbar as its `accessory`, outside any function that builds it later. A bar draws it as its symbol alone, and the Duo moves it into the rail beside the screen.
-	const inAccessory = pipe(
-		ancestors(node),
-		Array.takeWhile(parent => !isFunction(parent)),
-		Array.some(
-			parent =>
-				(parent.type === 'Property' && propertyName(parent) === 'accessory') ||
-				(parent.type === 'VariableDeclarator' && textOf(parent.id) === 'accessory')
-		)
-	)
-	if (labelled && !system && inAccessory) {
-		return Option.some(
-			"A toolbar shows a labelled button's symbol alone: draw its symbol and word as its content with `titledLabel`, as `toolbarControl` draws an action."
-		)
-	}
-	const images = pipe(
-		calls,
-		Array.filter(call => call.name === 'children'),
-		Array.flatMap(Struct.get('args')),
-		Array.map(imageSymbol)
-	)
-	const imagesAlone =
-		Array.isArrayNonEmpty(images) &&
-		Array.every(images, Option.isSome) &&
-		!Array.every(images, image => systemSymbol(Option.getOrUndefined(image)))
-	const symbolOnly = Option.exists(prop('modifiers'), call =>
-		Array.some(call.args, argument => matches(/'iconOnly'|\biconModifiers\(/u)(context.sourceCode.getText(argument)))
-	)
-	return Option.liftPredicate(SYMBOL_ONLY_MESSAGE, () => (symbolOnly && !system) || (button && imagesAlone))
-}
-
-// Every action shows an SF Symbol beside its word, and VoiceOver reads the word. Only a standard system control whose symbol is unambiguous, such as Close or Back, draws its symbol alone.
-export const actionSymbol = visitRule(context => ({
-	CallExpression: node => {
-		if (matches(/\.(?:Button|Menu)$/u)(nameOf(node.callee)) && Array.isArrayEmpty(node.arguments)) {
-			Option.map(controlFinding(context, node), message => context.report({message, node}))
-		}
-	}
-}))

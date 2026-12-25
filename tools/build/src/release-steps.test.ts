@@ -177,12 +177,12 @@ it('shares a release round-robin across the Macs, so the busiest archives at mos
 	assert.deepStrictEqual(shareBuilds([], MAC_RUNNERS), [])
 })
 
-// Release 10 asks whether TestFlight holds its build, on day 90 of the test clock.
+// Release 10 asks whether TestFlight holds its build, uploaded this many days before.
 const held = Effect.fnUntraced(function* (
 	age: number,
 	payload: {readonly fingerprint: string; readonly release: number}
 ) {
-	const created_at = DateTime.makeUnsafe(Duration.toMillis(Duration.days(90 - age)))
+	const created_at = DateTime.makeUnsafe(-Duration.toMillis(Duration.days(age)))
 	const stdout = yield* Schema.encodeEffect(Uploads)([{created_at, payload}])
 	const github = yield* scripted([{code: 0, stderr: '', stdout}])
 	return yield* Effect.provideService(
@@ -208,7 +208,6 @@ it.layer(
 	test.effect(
 		'uploads an app again only when its newest upload is older and holds something else, or is about to expire',
 		Effect.fnUntraced(function* () {
-			yield* TestClock.setTime(Duration.toMillis('90 days'))
 			assert.isTrue(yield* held(84, {fingerprint: 'aaa', release: 9}))
 			assert.isFalse(yield* held(85, {fingerprint: 'aaa', release: 9}))
 			assert.isFalse(yield* held(1, {fingerprint: 'bbb', release: 9}))

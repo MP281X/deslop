@@ -79,8 +79,8 @@ it('says lateness in whole minutes, or on time', () => {
 	assert.deepStrictEqual(Array.map([0, -3, 1, 14], lateWords), [
 		'On time',
 		'On time',
-		'1\u00a0min late',
-		'14\u00a0min late'
+		'1\u00A0min late',
+		'14\u00A0min late'
 	])
 })
 
@@ -256,12 +256,12 @@ function timesLeft(rides: readonly Ride[], now: DateTime.Utc) {
 }
 
 it('counts the time left to leave, then to arrive, and in days once it is far off', () => {
-	assert.deepStrictEqual(timesLeft([first(), LATER], at('22:05')), ['17\u00a0min, error', '2 days'])
+	assert.deepStrictEqual(timesLeft([first(), LATER], at('22:05')), ['17\u00A0min, error', '2 days'])
 	assert.deepStrictEqual(timesLeft([LATER], at('17:00', 24)), ['Tomorrow'])
-	assert.deepStrictEqual(timesLeft([LATER], at('02:00', 25)), ['15\u00a0h\u00a005\u00a0min'])
-	assert.deepStrictEqual(timesLeft([LATER], at('16:00', 25)), ['1\u00a0h\u00a005\u00a0min, healthy'])
-	assert.deepStrictEqual(timesLeft([LATER], at('16:55', 25)), ['10\u00a0min, warning'])
-	assert.deepStrictEqual(timesLeft([ON_BOARD], NOW), ['3\u00a0h\u00a017\u00a0min, healthy'])
+	assert.deepStrictEqual(timesLeft([LATER], at('02:00', 25)), ['15\u00A0h\u00A005\u00A0min'])
+	assert.deepStrictEqual(timesLeft([LATER], at('16:00', 25)), ['1\u00A0h\u00A005\u00A0min, healthy'])
+	assert.deepStrictEqual(timesLeft([LATER], at('16:55', 25)), ['10\u00A0min, warning'])
+	assert.deepStrictEqual(timesLeft([ON_BOARD], NOW), ['3\u00A0h\u00A017\u00A0min, healthy'])
 	assert.deepStrictEqual(timesLeft([first({state: 'diverted'})], at('22:05')), ['Diverted, error'])
 })
 
@@ -270,7 +270,7 @@ it('says the change onto the next ride, where it is boarded, and what tells two 
 	assert.deepStrictEqual(
 		Array.map(today?.rides ?? [], ride => [words(ride.change), words(ride.note)]),
 		[
-			['8\u00a0min to change, warning', 'Platform 9, warning'],
+			['8\u00A0min to change, warning', 'Platform 9, warning'],
 			['', '']
 		]
 	)

@@ -116,11 +116,12 @@ it.layer(layer)(test =>
 		'a session of anyone but the owner runs out however often it is used',
 		Effect.fnUntraced(function* () {
 			const sessions = yield* Sessions
+			yield* TestClock.setTime(daysAgo(30))
 			const secret = yield* sessions.create(browser('Safari'))
 			yield* SqlClient.SqlClient.use(sql => sql`UPDATE ${sql(CookieSession.table)} SET userId = '2'`)
-			yield* TestClock.setTime(Duration.toMillis(Duration.days(20)))
+			yield* TestClock.setTime(daysAgo(10))
 			assert.isTrue(Option.isSome(yield* sessions.current(secret, 'use')))
-			yield* TestClock.setTime(Duration.toMillis(Duration.days(30)))
+			yield* TestClock.setTime(0)
 			assert.isTrue(Option.isNone(yield* sessions.current(secret, 'use')))
 		})
 	)

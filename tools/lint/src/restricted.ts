@@ -64,10 +64,14 @@ export const RESTRICTED_PROPERTIES = [
 	},
 	{message: "Use Schema.TaggedStruct('Tag', {...}).", object: 'Data', property: 'TaggedClass'},
 	{
+		message: 'Choose a value with `condition ? whenTrue : whenFalse`, and an action with `if (condition) return …`.',
+		object: 'Boolean',
+		property: 'match'
+	},
+	{
 		message:
-			"Use `class E extends Schema.TaggedError<E, {readonly brand: unique symbol}>()('E', {message: Schema.String}) {}`.",
-		object: 'Data',
-		property: 'TaggedError'
+			'Discriminate typed unions with isAnyOf or match; schema guards validate the entire value, including model identity.',
+		property: 'guards'
 	},
 	...Array.map(
 		[
@@ -134,16 +138,7 @@ export const restrictedImports = {
 		{importNames: RUNNERS, message: RUN_MESSAGE, name: 'effect/Effect'},
 		{
 			message: "Configure Node's HTTP client through NodeHttpClient, such as NodeHttpClient.makeDispatcherOptions.",
-			name: 'undici'
-		},
-		{
-			message: "Configure Node's HTTP client through NodeHttpClient, such as NodeHttpClient.makeDispatcherOptions.",
 			name: '@effect/platform-node/Undici'
-		},
-		{
-			message:
-				'A phone updates through TestFlight: Release uploads a build when its native fingerprint or JavaScript changes.',
-			name: 'expo-updates'
 		}
 	],
 	patterns: [
@@ -200,16 +195,6 @@ export const restrictedSyntax = [
 			'CallExpression[callee.object.name="Rpc"][callee.property.name="make"] > ObjectExpression > Property[key.name="payload"] > CallExpression.value[callee.object.name="Schema"][callee.property.name="Struct"]'
 	},
 	{
-		message: 'Build a SwiftUI modifier with Modifier.cases.<name>.make from @deslop/components/native/modifiers.',
-		selector: 'Property[key.name="$type"], Property[key.value="$type"]'
-	},
-	{
-		message:
-			'Discriminate typed unions with isAnyOf or match; schema guards validate the entire value, including model identity.',
-		selector:
-			'MemberExpression[object.type="MemberExpression"][object.property.name="guards"], MemberExpression[object.type="MemberExpression"][object.property.value="guards"]'
-	},
-	{
 		message: 'Keep the source error typed; do not widen an error mapper to unknown.',
 		selector:
 			'CallExpression[callee.property.name="mapError"] > ArrowFunctionExpression > Identifier[typeAnnotation.typeAnnotation.type="TSUnknownKeyword"]'
@@ -247,6 +232,13 @@ export const restrictedSyntax = [
 			'Decode a token, secret, password, verifier or session secret with Schema.RedactedFromValue, so it never prints in a log, a span or an error.',
 		// A raw string field, directly or inside an Option schema.
 		selector: `${SECRET_FIELD} > ${RAW_STRING}.value, ${SECRET_FIELD} > CallExpression.value[callee.object.name="Schema"][callee.property.name=/^Option/] > ${RAW_STRING}.arguments`
+	},
+	{
+		// The outer one ends its inner stream at once, but a later one ends its own only when something new reaches it.
+		message:
+			'Nest the later Stream.switchMap in the stream the first one returns, so a switch to an empty or waiting stream also ends the work started downstream.',
+		selector:
+			':matches(CallExpression[callee.name=/^(?:flow|pipe)$/], CallExpression[callee.property.name="pipe"]) > CallExpression.arguments[callee.object.name="Stream"][callee.property.name="switchMap"] ~ CallExpression.arguments[callee.object.name="Stream"][callee.property.name="switchMap"]'
 	},
 	{
 		// Providing a client, as a stand-in or a shell does, is not fetching with it.

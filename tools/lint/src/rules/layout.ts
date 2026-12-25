@@ -1,9 +1,21 @@
 import {Array, Option, Predicate, Schema, String, Struct, pipe} from 'effect'
 
 import {defineRule} from 'vite-plus/lint/plugins'
-import type {ESTree} from 'vite-plus/lint/plugins'
+import type {Context, ESTree} from 'vite-plus/lint/plugins'
 
-import {ancestors, globalOf, importOf, isFunction, matches, nameOf, resolve, variableOf} from '#lib/node.ts'
+import {
+	ancestors,
+	called,
+	globalOf,
+	importOf,
+	isFunction,
+	matches,
+	nameOf,
+	optionOf,
+	readsOf,
+	resolve,
+	variableOf
+} from '#lib/node.ts'
 import {APP, rule, visitorOf, visitRule} from '#lib/rule.ts'
 import {APP_FOLDER, ENTRY_POINT} from '#lib/side-effects.ts'
 
@@ -65,6 +77,22 @@ export const topicFileName = rule([
 	}
 ])
 
+// The protocol a client is made with, through the const that may hold it.
+function protocolOf(context: Context, client: ESTree.CallExpression) {
+	const protocol = optionOf(context, client.arguments[1], 'protocol')
+	return Predicate.isUndefined(protocol) ? protocol : resolve(context, protocol)
+}
+
+// Whether a read of a client is its type, or hands it to one of the shell's own calls.
+function asksShell(read: ESTree.Node) {
+	return (
+		matches(/^TS(?:QualifiedName|TypeQuery|TypeReference)$/u)(read.parent?.type ?? '') ||
+		(read.parent?.type === 'CallExpression' &&
+			read.parent.arguments[0] === read &&
+			matches(/\.(?:ask|stream|write)$/u)(nameOf(read.parent.callee)))
+	)
+}
+
 export const featureRpc = rule([
 	{
 		files: new RegExp(`/${APP_FOLDER}/src/(?![^/]+/contract\\.ts$)`, 'u'),
@@ -77,6 +105,17 @@ export const featureRpc = rule([
 		message: 'Assign RpcGroup.make(...) to a const, retaining its middleware. This subclass adds no behavior.',
 		selector: ':matches(ClassDeclaration, ClassExpression)[body.body.length=0] > .superClass',
 		when: (node, context) => matches(/^RpcGroup\.make\b/u)(nameOf(resolve(context, node)))
+	},
+	{
+		message:
+			'Reach the server only through the shell whose protocol this client uses, as in shell.ask(Client, call => …), shell.write or shell.stream: they check the account, and know an outage from a refusal.',
+		selector: 'ClassDeclaration[superClass.type="CallExpression"]',
+		when: (node, context) =>
+			node.type === 'ClassDeclaration' &&
+			node.superClass?.type === 'CallExpression' &&
+			called(node.superClass) === 'AtomRpc.Service' &&
+			matches(/\.protocol$/u)(nameOf(protocolOf(context, node.superClass))) &&
+			Array.some(readsOf(variableOf(context, node.parent, nameOf(node.id))), read => !asksShell(read))
 	}
 ])
 

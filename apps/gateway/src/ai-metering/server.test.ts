@@ -24,7 +24,7 @@ it.layer(
 	test.effect(
 		'sums the owner’s calls by hour, uncertain where any is, and nobody else’s',
 		Effect.fnUntraced(function* () {
-			yield* TestClock.adjust('10 days')
+			yield* TestClock.adjust('2 days')
 			const at = yield* DateTime.now
 			const metering = yield* AiMetering
 			const known = {...UNKNOWN, costUncertain: false, tokensUncertain: false}

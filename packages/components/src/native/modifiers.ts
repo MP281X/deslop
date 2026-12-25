@@ -1,6 +1,7 @@
 import {Effect, Predicate, Schema} from 'effect'
 
-import {DynamicColorIOS, type NativeColorValue, PlatformColor} from 'react-native'
+import {DynamicColorIOS, PlatformColor} from 'react-native'
+import type {NativeColorValue} from 'react-native'
 
 import {iphonePalettes} from '#src/shared/tokens.ts'
 

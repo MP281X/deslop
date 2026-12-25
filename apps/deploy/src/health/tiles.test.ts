@@ -109,7 +109,7 @@ it('stands the machine and each app beside one tile of the helpers, the ones of 
 			Array.map(tile => [tile.name, tile.figure, tile.words])
 		),
 		[
-			['Machine', '15\u00a0%', 'CPU'],
+			['Machine', '15\u00A0%', 'CPU'],
 			['Trips', '3', 'days up'],
 			['Helpers', '4', 'helpers']
 		]
@@ -130,8 +130,8 @@ it('stands the machine and each app beside one tile of the helpers, the ones of 
 	assert.deepStrictEqual(
 		Array.map(tiles[0]?.measures ?? [], measure => [measure.figure, measure.words]),
 		[
-			['60\u00a0%', 'memory'],
-			['72\u00a0%', 'disk']
+			['60\u00A0%', 'memory'],
+			['72\u00A0%', 'disk']
 		]
 	)
 })
@@ -240,7 +240,7 @@ it('draws a range as shares of its peak, with a gap where nobody looked, its rel
 			found.up
 		]),
 		Option.some([
-			'4\u00a0%, 1h average',
+			'4\u00A0%, 1h average',
 			[Option.some(100), Option.none(), Option.some(25), Option.some(0)],
 			[{at: 1, label: 'Release'}],
 			Option.some(3),

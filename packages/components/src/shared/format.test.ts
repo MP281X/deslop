@@ -66,17 +66,17 @@ it('writes each number with its unit and keeps one precision per unit', () => {
 			usdOf(0.0004)
 		],
 		[
-			'<0.1\u00a0%',
-			'6.6\u00a0%',
-			'100\u00a0%',
-			'<1\u00a0MB',
-			'86\u00a0MB',
-			'5.4\u00a0GB',
-			'150\u00a0GB',
-			'433\u00a0GB',
-			'1.8\u00a0TB',
-			'<1\u00a0ms',
-			'8.2\u00a0h',
+			'<0.1\u00A0%',
+			'6.6\u00A0%',
+			'100\u00A0%',
+			'<1\u00A0MB',
+			'86\u00A0MB',
+			'5.4\u00A0GB',
+			'150\u00A0GB',
+			'433\u00A0GB',
+			'1.8\u00A0TB',
+			'<1\u00A0ms',
+			'8.2\u00A0h',
 			'$0.03',
 			'<$0.01'
 		]
@@ -90,7 +90,7 @@ it('writes ages and spans in the units a duration reads in', () => {
 			...Array.map([20, 300, 7 * 3600, 2 * 86_400], seconds => agoOf(DateTime.subtract(now, {seconds}), now)),
 			...Array.map([Duration.seconds(20), Duration.minutes(45), Duration.minutes(123)], spanOf)
 		],
-		['Just now', '5m ago', '7h ago', '2d ago', '<1\u00a0min', '45\u00a0min', '2\u00a0h\u00a003\u00a0min']
+		['Just now', '5m ago', '7h ago', '2d ago', '<1\u00A0min', '45\u00A0min', '2\u00A0h\u00A003\u00A0min']
 	)
 })
 

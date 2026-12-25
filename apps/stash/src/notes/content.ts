@@ -54,7 +54,7 @@ export function quoteOf(text: string) {
 // The post's document, its transcript included, cut to about 100,000 tokens, so with the pictures, the prompt and 32,000 output tokens one request stays inside the model's window. A token is about four ASCII characters or one other.
 export function fitText(text: string) {
 	const tokens = 100_000
-	const other = String.length(text) - String.length(String.replaceAll(text, /[\u0080-\u{10ffff}]/gu, ''))
+	const other = String.length(text) - String.length(String.replaceAll(text, /[\u0080-\u{10FFFF}]/gu, ''))
 	const estimate = (String.length(text) - other) / 4 + other
 	if (estimate <= tokens) return text
 	return `${String.slice(text, 0, Math.floor((String.length(text) * tokens) / estimate))}\n[cut here]`

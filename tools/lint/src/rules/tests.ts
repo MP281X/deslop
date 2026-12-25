@@ -188,17 +188,6 @@ export const testBoundaries = rule([
 	},
 	{files: TEST, message: OUTSIDE, selector: 'ImportExpression'},
 	{
-		files: TEST,
-		message: OUTSIDE,
-		selector: 'Program',
-		when: (_node, context) =>
-			Array.some(context.sourceCode.getAllComments(), comment =>
-				matches(/@(?:vitest|jest)-environment\s+[\w-]/u)(comment.value)
-			)
-	},
-	{message: OUTSIDE, selector: 'Property[key.name="environment"] > Literal.value[value=/^(?:happy-dom|jsdom)$/]'},
-	{message: OUTSIDE, selector: 'ImportDeclaration[source.value=/(?:^|\\x2F)__mocks__(?:\\x2F|$)/]'},
-	{
 		files: NOT_TEST,
 		message:
 			'Keep test runners in test files. Test helpers export plain logic or Effect layers; tests import assert from @effect/vitest.',
@@ -417,7 +406,34 @@ function blocksItsClock(context: Context, wait: ESTree.Node) {
 	)
 }
 
+// How long a part of a clock's step is, as text or as a Duration constructor; days counted by a name from another file, such as a retention, are taken for many.
+function isLongStep(context: Context, part: ESTree.Node) {
+	const value = resolve(context, part)
+	const unit = String.replace(called(value), 'Duration.', '')
+	const count = value.type === 'CallExpression' ? value.arguments[0] : undefined
+	const amount = Predicate.isUndefined(count) ? count : resolve(context, count)
+	const retention =
+		Predicate.isNotUndefined(count) &&
+		Array.some(within(context, count), named => (importOf(context, named)?.source ?? 'effect') !== 'effect')
+	if (matches(/^(?:days|weeks)$/u)(unit) && retention) return true
+	const text = amount?.type === 'Literal' ? `${amount.value} ${unit}` : textOf(value)
+	return Option.exists(Schema.decodeOption(Schema.DurationFromString)(text), Duration.isGreaterThan(Duration.days(2)))
+}
+
 export const testSynchronization = rule([
+	{
+		files: TEST,
+		message:
+			'Moving the clock this far runs every round it passes, hundreds of them: write the old records first with TestClock.setTime in the past, return to TestClock.setTime(0), and adjust by two days at most.',
+		// A time after zero is as long a step from it; one before zero is negated.
+		selector:
+			'CallExpression[callee.object.name="TestClock"]:matches([callee.property.name="adjust"], [callee.property.name="setTime"][arguments.0.callee.property.name="toMillis"])',
+		when: (node, context) =>
+			node.type === 'CallExpression' &&
+			Array.some(node.arguments, step =>
+				Array.some(within(context, resolve(context, step)), part => isLongStep(context, part))
+			)
+	},
 	{
 		files: TEST,
 		message: LIMIT,

@@ -166,7 +166,7 @@ it('calls a change between trains tight only under ten minutes, and one onto a f
 			changeWords(inbound, train('66666666', '09:08', '10:00')),
 			tight(edit(train('66666666', '09:26', '10:00'), {mode: 'flight'}))
 		],
-		[false, false, {label: '8\u00a0min to change', tight: true, was: Option.none()}, true]
+		[false, false, {label: '8\u00A0min to change', tight: true, was: Option.none()}, true]
 	)
 })
 
@@ -203,8 +203,8 @@ it('keeps the platform of a train that drops the stop until it leaves, never its
 		}
 	}
 	const waiting = {
-		alerts: ['FR 1234 is diverted', 'FR 1234 · Platform 7', 'FR 1234 is 20\u00a0min late'],
-		changes: ['Diverted', 'Leaves 20\u00a0min late'],
+		alerts: ['FR 1234 is diverted', 'FR 1234 · Platform 7', 'FR 1234 is 20\u00A0min late'],
+		changes: ['Diverted', 'Leaves 20\u00A0min late'],
 		gate: Option.some('7')
 	}
 	assert.deepStrictEqual(told(heard('08:30'), '08:32'), waiting)

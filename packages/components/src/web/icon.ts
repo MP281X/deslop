@@ -1,6 +1,7 @@
 import './icon.css'
 
-import {Schema, String, type Record} from 'effect'
+import {Schema, String} from 'effect'
+import type {Record} from 'effect'
 
 import airplaneLandingSvg from '@phosphor-icons/core/regular/airplane-landing.svg'
 import airplaneSvg from '@phosphor-icons/core/regular/airplane.svg'

@@ -1,17 +1,7 @@
-// file: tags.ts
-import {Schema} from 'effect'
-
-export type State = typeof State.Type
-export const State = Schema.TaggedUnion({Failed: {message: Schema.String}, Ready: {title: Schema.String}})
-export function titleOf(state: State) { if (State.guards.Ready(state)) return state.title; return state.message } // reported
-export function computed(state: State) { return State['guards']['Ready'](state) } // reported
 // file: grant.ts
 import {Schema} from 'effect'
 
 export const Grant = Schema.Struct({access_token: Schema.NonEmptyString, clientSecret: Schema.String, code_verifier: Schema.String, scope: Schema.String, session: Schema.OptionFromOptionalKey(Schema.NonEmptyString)}) // reported 4
-// file: modifiers.ts
-export const padded = [{$type: 'padding', all: 8}] // reported
-export const quoted = [{'$type': 'opacity', value: 0.5}] // reported
 // file: trains.ts
 import {Effect} from 'effect'
 import {HttpClient} from 'effect/http'
@@ -49,12 +39,6 @@ export const local = 'http://localhost:3000'
 import {Schema} from 'effect'
 
 export class Grant extends Schema.Class<Grant, {readonly brand: unique symbol}>('Grant')({access_token: Schema.RedactedFromValue(Schema.NonEmptyString), scope: Schema.String, session: Schema.OptionFromOptionalKey(Schema.RedactedFromValue(Schema.NonEmptyString))}) {}
-// file: tags.ts
-import {Schema} from 'effect'
-
-export type State = typeof State.Type
-export const State = Schema.TaggedUnion({Failed: {message: Schema.String}, Ready: {title: Schema.String}})
-export function titleOf(state: State) { if (State.isAnyOf(['Ready'])(state)) return state.title; return state.message }
 // file: optional.ts
 import {Effect, Option, Schema} from 'effect'
 
@@ -86,3 +70,18 @@ export const none = 'No notes' // reported
 export const failed = {title: 'Nothing saved'} // reported
 export const empty = {title: 'No notes'}
 export const search = (query: string) => ({title: `No notes for “${query}”`})
+// file: apps/notes/src/push/screen.ts
+import {Option, Stream, pipe} from 'effect'
+
+export const chained = signedIn.pipe(
+	Stream.switchMap(Option.match({onNone: () => Stream.empty, onSome: () => activation})),
+	Stream.changes,
+	Stream.switchMap(() => Stream.fromEffect(once)) // reported
+)
+export const nested = pipe(
+	signedIn,
+	Stream.switchMap(Option.match({onNone: () => Stream.empty, onSome: () => pipe(activation, Stream.switchMap(() => Stream.fromEffect(once)))})),
+	Stream.drain
+)
+export const composed = flow(Stream.switchMap(open), Stream.switchMap(read)) // reported
+export const apart = Stream.merge(Stream.switchMap(first, open), Stream.switchMap(second, open))

@@ -31,18 +31,8 @@ import {keyedLock} from '@deslop/runtime/shared/keyed-lock'
 import {withOutcome} from '@deslop/runtime/shared/spans'
 
 import {mergeBooking} from './bookings.ts'
-import {
-	Ride,
-	type DocumentId,
-	Board,
-	RideId,
-	RidesError,
-	ImportError,
-	ImportId,
-	Place,
-	PlaceCode,
-	SavedImport
-} from './contract.ts'
+import {Ride, Board, RideId, RidesError, ImportError, ImportId, Place, PlaceCode, SavedImport} from './contract.ts'
+import type {DocumentId} from './contract.ts'
 import {makeDocuments} from './documents.ts'
 import {Extractor} from './extractor.ts'
 import {prepare} from './import.ts'

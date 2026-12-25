@@ -127,16 +127,24 @@ export class TripsReads extends Context.Service<TripsReads>()('@deslop/trips/boa
 		// The board's tickets stay on the device; an interrupted download is tried again when the app returns or reconnects.
 		const downloads = Atom.toStream(signedInAtom).pipe(
 			Stream.changes,
-			Stream.switchMap(session => (Option.isSome(session) ? Atom.toStream(live) : Stream.empty)),
-			Stream.filterMap(Filter.fromPredicateOption(AsyncResult.value)),
-			Stream.map(board => Array.dedupe(Array.map(board.documents, Struct.get('id')))),
-			Stream.changesWith(Array.makeEquivalence(Equivalence.strictEqual<DocumentId>())),
-			Stream.switchMap(ids =>
-				pipe(
-					Stream.merge(device.activation, recovered),
-					Stream.prepend([undefined]),
-					Stream.mapEffect(Function.constant(device.keepDocuments(ids, document)))
-				)
+			// Signing out also ends a download still being tried again.
+			Stream.switchMap(
+				Option.match({
+					onNone: () => Stream.empty,
+					onSome: () =>
+						Atom.toStream(live).pipe(
+							Stream.filterMap(Filter.fromPredicateOption(AsyncResult.value)),
+							Stream.map(board => Array.dedupe(Array.map(board.documents, Struct.get('id')))),
+							Stream.changesWith(Array.makeEquivalence(Equivalence.strictEqual<DocumentId>())),
+							Stream.switchMap(ids =>
+								pipe(
+									Stream.merge(device.activation, recovered),
+									Stream.prepend([undefined]),
+									Stream.mapEffect(Function.constant(device.keepDocuments(ids, document)))
+								)
+							)
+						)
+				})
 			),
 			Stream.drain
 		)
