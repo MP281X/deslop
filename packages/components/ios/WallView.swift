@@ -295,15 +295,7 @@ private struct WallLayout: Layout {
 // A tile under the finger, on a wall or in a list of them.
 struct TilePress: ButtonStyle {
   func makeBody(configuration: Configuration) -> some View {
-    configuration.label.modifier(TilePressed(pressed: configuration.isPressed))
-  }
-}
-
-struct TilePressed: ViewModifier {
-  let pressed: Bool
-
-  func body(content: Content) -> some View {
-    content.scaleEffect(pressed ? 0.965 : 1).animation(.spring(duration: 0.25, bounce: 0.3), value: pressed)
+    configuration.label.scaleEffect(configuration.isPressed ? 0.965 : 1).animation(.spring(duration: 0.25, bounce: 0.3), value: configuration.isPressed)
   }
 }
 
