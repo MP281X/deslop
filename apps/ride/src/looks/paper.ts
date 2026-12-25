@@ -81,12 +81,10 @@ vec3 shadowed(vec3 c, float s) {
 	vec3 c = b.c;
 	if (b.kind == RIDER && b.part > 11) return vec4(c, 0.0);
 	float k = dot(b.n, SUN), grain = wrap(paint, b, b.kind == RIDER ? 0.8 : b.size * 0.06).g - 0.5;
-	if (isHeart(b) && b.kind == GIANT) {
+	if (isHeart(b)) {
 		// The rings lie round the line from the eye to its middle, so from wherever you come it is a target.
-		vec3 z = distance(hearts[0].xyz, b.w) < distance(hearts[1].xyz, b.w) ? hearts[0].xyz : hearts[1].xyz;
-		float f = 4.9 - length(cross(normalize(eye.xyz - z), b.w - z)) * 29.0 / b.size, e = fract(f);
-		vec3 q = mix(fire(floor(f) - 1.0, b.hot), fire(floor(f), b.hot) * mix(0.5, 1.0, smoothstep(0.0, 0.45, e)), smoothstep(0.0, fwidth(f), e));
-		return vec4(q, 0.5 * b.hot);
+		float x = dot(b.n, normalize(eye.xyz - b.w)), f = 5.0 - 5.0 * sqrt(max(0.0, 1.0 - x * x)), e = fract(f);
+		return vec4(mix(fire(floor(f) - 1.0, b.hot), fire(floor(f), b.hot) * mix(0.5, 1.0, smoothstep(0.0, 0.45, e)), smoothstep(0.0, fwidth(f), e)), 0.5 * b.hot);
 	}
 	vec3 q = c;
 	if (b.kind != RIDER) {
