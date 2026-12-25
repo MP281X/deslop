@@ -15,7 +15,7 @@ import {
 import {BookingSource} from './import.ts'
 
 // What any pass Trips cannot use says: the traveller shares the ticket another way.
-const UNREADABLE = 'Trips could not read this Wallet pass.'
+const UNREADABLE = 'Share its PDF or email.'
 
 const MAX_PASS_BYTES = 240_000
 

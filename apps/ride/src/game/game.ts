@@ -316,12 +316,16 @@ export abstract class Game {
 	// Up into the air by a friend's gift: never past the heart just ahead, and the computer's rider who runs to catch somebody stays below.
 	private toss(figure: Figure) {
 		if (figure.under.until > this.time || this.giants.next(figure.rider.s - 7).s < figure.rider.s + CLEAR) return
-		// It has to leave the ground behind, which may rise faster than that.
-		if (figure.rider.tossed.up < this.land.slope(figure.rider.x, figure.rider.s) * figure.rider.vs + 5) return
-		figure.rider.nudge(Number.max(0, figure.rider.tossed.along - figure.rider.vs), 0, 0)
-		this.pilot.launch(figure.rider, figure.rider.tossed.up)
+		const more = Number.max(0, figure.rider.tossed.along - figure.rider.vs)
+		figure.rider.nudge(more, 0, 0)
+		// Only if it is faster than how you rise already, and gets away from a hill that rises too.
+		if (!this.pilot.launch(figure.rider, figure.rider.tossed.up, {gain: 5, steps: 18})) {
+			figure.rider.nudge(-more, 0, 0)
+			return
+		}
+		// Seen once, also when a late word repeats it.
+		if (figure.flip === 0 && this.isNear(figure)) tossed(this, figure.rider)
 		figure.somersault()
-		if (this.isNear(figure)) tossed(this, figure.rider)
 	}
 
 	protected lands(figure: Figure) {

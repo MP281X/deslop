@@ -228,7 +228,7 @@ it.layer(ridesLayer)(test =>
 					ExtractedFlight.make(Struct.assign(valid, {departure: '2026-02-30T15:40', flightNumber: '556'}))
 				])
 			)
-			assert.isTrue(Schema.is(RidesError)(bad) && String.startsWith(bad.message, 'Segment 2'))
+			assert.isTrue(Schema.is(RidesError)(bad) && String.startsWith(bad.message, 'Ride 2'))
 			assert.deepStrictEqual(yield* rides.list, [])
 			yield* share([ExtractedFlight.make(Struct.assign(valid, {boarding: Option.some(valid.departure)}))])
 			assert.lengthOf(yield* rides.list, 1)
@@ -660,10 +660,12 @@ it.layer(ridesLayer)(test =>
 			)
 			const both = yield* Effect.forkChild(Effect.all([send, send], {concurrency: 'unbounded'}))
 			yield* TestClock.adjust('1 second')
-			yield* Fiber.join(both)
-			yield* send
+			const answers = [...(yield* Fiber.join(both)), yield* send]
+			const saved = yield* rides.list
+			// Each time it is answered with the ride it became.
+			assert.deepStrictEqual(answers, [saved, saved, saved])
 			assert.strictEqual(MutableRef.get(opened), 1)
-			assert.lengthOf(yield* rides.list, 1)
+			assert.lengthOf(saved, 1)
 		})
 	)
 )

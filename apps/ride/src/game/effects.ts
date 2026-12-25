@@ -185,7 +185,15 @@ export function ringed(game: Game, rider: Rider, out: number) {
 // Flames from the whole body, or what is left of them behind a dive.
 export function burned(game: Game, figure: Figure, dt: number) {
 	// Not into the eye.
-	if (game.isLate || figure.near < 1 || !game.isNear(figure) || game.dice.next() >= dt * 46) return
+	if (
+		game.isLate ||
+		figure.near < 1 ||
+		!game.isNear(figure) ||
+		game.dice.next() >= dt * 46 ||
+		!game.strokes.isRoomy()
+	) {
+		return
+	}
 	game.strokes.put({
 		at: [
 			figure.rider.s + game.dice.between(-0.5, 0.5),
@@ -204,7 +212,7 @@ export function burned(game: Game, figure: Figure, dt: number) {
 
 // A flower opens somewhere around, and stands there until the ride is past.
 export function bloomed(game: Game, figure: Figure, dt: number) {
-	if (game.isLate || !game.isNear(figure) || game.dice.next() >= dt * 15) return
+	if (game.isLate || !game.isNear(figure) || game.dice.next() >= dt * 15 || !game.strokes.isRoomy()) return
 	const s = figure.rider.s + game.dice.between(10, 44)
 	const x = figure.rider.x + game.dice.between(-6, 6)
 	const y = game.land.height(x, s)

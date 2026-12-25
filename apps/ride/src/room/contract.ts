@@ -46,7 +46,7 @@ export class Choice extends Schema.Class<Choice, {readonly brand: unique symbol}
 export const NO_GIFT = VariantId.make('none')
 export const TODAY = Choice.make({
 	gifts: today('glide', 'hit', 'throw', 'pull'),
-	one: {look: VariantId.make('painted'), steering: VariantId.make('thumb')},
+	one: {look: VariantId.make('painted'), steering: VariantId.make('brush')},
 	several: {giants: today('antlers'), land: today('hills'), together: today('tall', 'throw')},
 	sliders: {
 		camera: SLIDERS.camera.start,
@@ -188,7 +188,9 @@ export class Join extends Schema.Class<Join, {readonly brand: unique symbol}>('r
 	key: Key,
 	mark: Mark,
 	place: Place,
-	ride: GameState
+	ride: GameState,
+	// Another name whenever TODAY changes: a page from before is not understood then and is opened anew, or it would bring its old choice along for everybody.
+	today: Schema.tag('gifts')
 }) {}
 
 export class Welcome extends Schema.Class<Welcome, {readonly brand: unique symbol}>('ride/Welcome')({

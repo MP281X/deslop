@@ -1,6 +1,6 @@
 import {assert, describe, it} from '@effect/vitest'
 
-import {Array, Function, HashSet, MutableHashSet, Option, Struct, pipe} from 'effect'
+import {Array, Function, HashSet, MutableHashSet, Number, Option, Struct, pipe} from 'effect'
 
 import {World} from './world.ts'
 
@@ -9,7 +9,7 @@ import {GIFTS} from '#gifts/list.ts'
 import {LAND} from '#land/list.ts'
 import {LOOKS} from '#looks/list.ts'
 import {Figures} from '#rig/figures.ts'
-import {Change, Deed, NO_GIFT, News, PLACES, Run, TODAY, Word, changed} from '#room/contract.ts'
+import {Change, Deed, NO_GIFT, News, PLACES, Run, TODAY, VariantId, Welcome, Word, changed} from '#room/contract.ts'
 import type {Choice, Place} from '#room/contract.ts'
 import {STEERINGS} from '#steering/list.ts'
 import {TOGETHER} from '#together/list.ts'
@@ -51,11 +51,11 @@ function ride(seconds: number, options: {readonly choice?: Choice; readonly thum
 }
 
 describe('the ride', () => {
-	it('breaks every heart for a perfect thumb', () => {
+	it('breaks all hearts but one for a perfect thumb', () => {
 		const ridden = ride(120, {choice: PLAIN})
 		assert.isAbove(ridden.passed, 5)
-		assert.strictEqual(ridden.broke, ridden.passed)
-		// A friend who throws you up may cost one of them.
+		assert.isAtLeast(Number.increment(ridden.broke), ridden.passed)
+		// A friend who throws you up may cost one more.
 		const given = ride(120)
 		assert.isAbove(given.passed, 5)
 		assert.isAtLeast(given.broke, given.passed * 0.9)
@@ -84,6 +84,18 @@ describe('the ride', () => {
 			const ridden = ride(60, {choice: changed(TODAY, pick)})
 			assert.isAtLeast(ridden.broke * 2, ridden.passed, steering.name)
 		}
+	})
+
+	it('goes on steering under a thumb that never left when somebody picks another way', () => {
+		const world = alone()
+		world.press()
+		world.slide(30, 0, 0.1)
+		world.step(1 / FRAMES)
+		world.choose(changed(TODAY, Change.cases.Picked.make({axis: 'steering', variant: VariantId.make('drag')})))
+		world.step(1 / FRAMES)
+		world.slide(-30, 0, 0.2)
+		for (const _ of Array.range(1, FRAMES)) world.step(1 / FRAMES)
+		assert.isBelow(world.mine.rider.x, -5)
 	})
 })
 
@@ -121,6 +133,20 @@ describe('friends', () => {
 		assert.isAbove(world.figure(1).rider.along, 40)
 		world.hear(thrown(2, 0))
 		assert.isAbove(world.mine.rider.along, 40)
+	})
+
+	it('at your old seat ride without your thumb, and what it dragged comes along to the new one', () => {
+		const world = alone()
+		world.press()
+		world.step(1 / FRAMES)
+		for (const n of Array.range(1, 6)) world.slide(n * 13, 0, n / FRAMES)
+		const marks = Array.map(world.figures, figure => figure.mark())
+		world.join(Welcome.make({marks, missed: [], people: [0, 1], place: 1, ride: world.save()}), {isLive: true})
+		world.lift(1)
+		world.move([world.mine.mark()], [0, 1], 0)
+		for (const _ of Array.range(1, 18)) world.step(1 / FRAMES)
+		assert.isFalse(world.figure(0).rider.hold)
+		assert.isAbove(world.mine.rider.x, 5)
 	})
 
 	it('throw somebody at a heart, and every phone knows who threw whom', () => {

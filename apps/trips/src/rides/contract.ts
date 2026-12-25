@@ -270,8 +270,11 @@ export class RideExtraction extends Schema.Class<RideExtraction, {readonly brand
 export type ImportId = typeof ImportId.Type
 export const ImportId = pipe(Schema.String, Schema.check(Schema.isUUID()), Schema.brand('ImportId'))
 
-// A share already saved, so one that iOS sends again is neither read nor saved twice.
-export class SavedImport extends Model.Class<SavedImport>('SavedImport')({id: ImportId}) {
+// A share already saved and the rides it is for, so one that iOS sends again is neither read nor saved twice and is answered the same.
+export class SavedImport extends Model.Class<SavedImport>('SavedImport')({
+	id: ImportId,
+	rideIds: Model.JsonFromString(Schema.Array(RideId))
+}) {
 	static readonly table = 'import_receipts'
 }
 
