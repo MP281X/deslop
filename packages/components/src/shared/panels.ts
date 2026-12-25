@@ -200,7 +200,7 @@ function firstBand(count: number, slabs: number) {
 			PANEL,
 			...Array.map(beside === 0 ? [] : Array.range(1, beside), (_, at) => {
 				const share = Math.floor(rest / beside) + (at < rest % beside ? 1 : 0)
-				return TALL_CUTS[rest >= beside * TALL_CUTS.length ? 2 + (at % 3) : Number.decrement(share)] ?? PANEL
+				return TALL_CUTS[rest > beside * TALL_CUTS.length ? 2 + (at % 3) : Number.decrement(share)] ?? PANEL
 			})
 		],
 		// With one more under it, the first still is the larger.

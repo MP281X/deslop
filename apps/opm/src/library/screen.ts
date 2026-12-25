@@ -177,7 +177,10 @@ function shelve(shelves: Shelves, section: SectionId, query: string) {
 			searched: true
 		} satisfies Shelf
 	}
-	const rows = sectionRows(shelves, section)
+	// Among webcomics alone, each saying so is no news.
+	const rows = Array.map(sectionRows(shelves, section), row =>
+		section === 'webcomic' ? {...row, badge: {...row.badge, symbol: undefined}} : row
+	)
 	const resumed = pipe(
 		rows,
 		Array.filter(row => row.state === 'reading'),
