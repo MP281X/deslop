@@ -3,6 +3,7 @@ import {assert, it} from '@effect/vitest'
 
 import {
 	Array,
+	Cause,
 	DateTime,
 	Deferred,
 	Duration,
@@ -557,6 +558,26 @@ it.layer(
 			// The day left the board while it was shown: one round ends it, and the next has nothing to ask.
 			yield* serve(folder, standIn.layer, later, twice, counted)
 			assert.strictEqual(MutableRef.get(asked), 1)
+		})
+	)
+
+	test.effect(
+		'while Gateway does not answer, the day shown stays on the phone',
+		Effect.fnUntraced(function* () {
+			const folder = yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped()
+			const standIn = yield* telling
+			yield* serve(folder, standIn.layer, booked, registered)
+			yield* serve(
+				folder,
+				standIn.layer,
+				gated,
+				Effect.gen(function* () {
+					yield* Effect.flip((yield* Rounds).tick)
+					assert.strictEqual((yield* (yield* Activities).list).length, 1)
+				}),
+				() => Effect.fail(new Cause.NoSuchElementError())
+			)
+			assert.strictEqual(yield* Queue.size(standIn.ends), 0)
 		})
 	)
 

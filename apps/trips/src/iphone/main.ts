@@ -81,15 +81,26 @@ const starts = Stream.callback<{value: unknown}>(queue =>
 	)
 )
 
+// The Keychain files the session in the build's first access group, which the share extension shares in a release build.
+const session = secureSession(
+	{deleteItemAsync, getItemAsync, setItemAsync},
+	AFTER_FIRST_UNLOCK_THIS_DEVICE_ONLY,
+	sessionKey,
+	{keychainService: sessionService}
+)
+
+// A phone let in by the tailnet alone is refused each time it leaves it, and still needs its Live Activity and the alerts on it.
+const endActivities = Effect.gen(function* () {
+	if (Option.isNone(yield* session.read)) return
+	yield* nativeCall(() => trips.restoreActivities([]), 'iOS kept the Live Activity.')
+})
+
 const layerShell = layerIPhoneShell({
 	// A sign-out takes the kept tickets and the Live Activities with the saved board.
 	files: {
 		clear: Effect.ensuring(
 			tickets.clear,
-			Effect.ignore(
-				nativeCall(() => trips.restoreActivities([]), 'iOS kept the Live Activity.'),
-				{log: 'Warn', message: 'The Live Activities could not be ended'}
-			)
+			Effect.ignore(endActivities, {log: 'Warn', message: 'The Live Activities could not be ended'})
 		),
 		folder: folder.name
 	},
@@ -98,10 +109,7 @@ const layerShell = layerIPhoneShell({
 	...Option.match(bundle, {onNone: () => ({}), onSome: app => ({liveActivities: {bundle: app, tokens: starts}})}),
 	replace: route => Option.isSome(targetOf(route)),
 	route: TripsRoute,
-	// The Keychain files the session in the build's first access group, which the share extension shares in a release build.
-	store: secureSession({deleteItemAsync, getItemAsync, setItemAsync}, AFTER_FIRST_UNLOCK_THIS_DEVICE_ONLY, sessionKey, {
-		keychainService: sessionService
-	})
+	store: session
 })
 
 const layerActions = Layer.succeed(Handset, {
