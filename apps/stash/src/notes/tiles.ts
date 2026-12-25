@@ -1,4 +1,4 @@
-import {Array, Effect, Layer, Option, Stream} from 'effect'
+import {Array, Effect, Layer, MutableHashSet, Option, Stream, Struct} from 'effect'
 
 import {Reactivity} from 'effect/reactivity'
 
@@ -14,6 +14,8 @@ export const layerDrawnTiles = Layer.effectDiscard(
 		const notes = yield* Notes
 		const media = yield* Media
 		const reactivity = yield* Reactivity.Reactivity
+		// Each once: one that cannot be drawn is shown whole, and tried again when the server starts.
+		const tried = MutableHashSet.empty<string>()
 		yield* everySoOften(
 			'Notes.drawTiles',
 			{
@@ -22,21 +24,24 @@ export const layerDrawnTiles = Layer.effectDiscard(
 				when: Stream.debounce(reactivity.stream(['notes'], Effect.void), '1 second')
 			},
 			Effect.gen(function* () {
-				const undrawn = yield* notes.undrawn
-				yield* Effect.annotateCurrentSpan('pictures.count', undrawn.length)
-				yield* Effect.forEach(
-					undrawn,
-					row =>
-						Effect.ignore(
-							notes.picture(row.noteId, row.position, {
-								draw: Option.some({as: 'wall', make: media.tile}),
-								revision: Option.some(row.folder)
-							}),
-							{log: 'Info', message: 'A picture went before its small copy was drawn'}
-						),
-					{concurrency: 2, discard: true}
+				const undrawn = Array.filter(
+					yield* notes.undrawn,
+					row => !MutableHashSet.has(tried, `${row.folder}/${row.position}`)
 				)
-				return Array.isReadonlyArrayNonEmpty(undrawn)
+				yield* Effect.annotateCurrentSpan('pictures.count', undrawn.length)
+				const [shown, gone] = yield* Effect.partition(
+					undrawn,
+					row => {
+						MutableHashSet.add(tried, `${row.folder}/${row.position}`)
+						return notes.picture(row.noteId, row.position, {
+							draw: Option.some({as: 'wall', make: media.tile}),
+							revision: Option.some(row.folder)
+						})
+					},
+					{concurrency: 2}
+				)
+				yield* Effect.annotateCurrentSpan('pictures.gone', gone.length)
+				return Array.some(shown, Struct.get('small'))
 			})
 		)
 	})

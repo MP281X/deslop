@@ -26,6 +26,14 @@ export function scratchFolder(name) {
 export function start(command, args, options) {
 	const child = spawn(command, args, {...options, detached: true})
 	if (child.pid) tell({add: true, group: child.pid})
-	child.once('exit', () => tell({add: false, group: child.pid}))
+	child.once('exit', () => {
+		try {
+			// What it left running in its group.
+			process.kill(-child.pid, 'SIGKILL')
+		} catch {
+			// Nothing.
+		}
+		tell({add: false, group: child.pid})
+	})
 	return child
 }
