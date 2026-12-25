@@ -197,7 +197,8 @@ struct TileListView: ExpoSwiftUI.View {
     ScrollView {
       if let grid {
         ZStack(alignment: .topLeading) {
-          Color.clear.frame(height: grid.height)
+          // What stands between a manga's panels is black in both appearances, as its reader is.
+          (grid.panels.isEmpty ? Color.clear : Color.black).frame(height: grid.height)
           // Each keeps its place in the page as it goes on and off screen, and as a fold moves it.
           ForEach(drawn(grid)) { item in
             view(item).frame(width: item.frame.width, height: item.frame.height)
