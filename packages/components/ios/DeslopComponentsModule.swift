@@ -68,7 +68,24 @@ public class DeslopComponentsModule: Module {
   }
 }
 
-// Two seconds after leaving the screen, whether the app may start again: still out of sight, with nothing open over it that the start would close, such as a ticket, a question, a picker or a sign-in.
+// What the app's address opens stands there again after a restart.
+private struct Reopens: UIViewRepresentable {
+  static let tag = 0xDE5
+
+  func makeUIView(context: Context) -> UIView {
+    let view = UIView()
+    view.tag = Self.tag
+    return view
+  }
+
+  func updateUIView(_ view: UIView, context: Context) {}
+}
+
+public extension View {
+  func reopens() -> some View { background(Reopens().accessibilityHidden(true)) }
+}
+
+// Two seconds after leaving the screen, whether the app may start again: still out of sight, with nothing open over it that the start would close for good, such as a ticket, a question, a picker or a sign-in.
 @MainActor private func mayRestart() async -> Bool {
   let app = UIApplication.shared
   // iOS would suspend the app halfway through the start.
@@ -78,8 +95,9 @@ public class DeslopComponentsModule: Module {
     app.endBackgroundTask(awake)
   }
   try? await Task.sleep(for: .seconds(2))
-  return app.applicationState == .background && app.connectedScenes.allSatisfy { scene in
-    (scene as? UIWindowScene)?.windows.allSatisfy { $0.rootViewController?.presentedViewController == nil } ?? true
+  let pages = app.connectedScenes.compactMap { $0 as? UIWindowScene }.flatMap(\.windows).compactMap(\.rootViewController)
+  return app.applicationState == .background && pages.allSatisfy { page in
+    sequence(first: page) { $0.presentedViewController }.dropFirst().allSatisfy { $0.view.viewWithTag(Reopens.tag) != nil }
   }
 }
 

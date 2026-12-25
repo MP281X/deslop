@@ -13,7 +13,8 @@ import {IPHONE_UPDATE_PATH} from '#shared/origins.ts'
 
 const First = Schema.fromJsonString(Schema.Struct({at: Schema.String, hash: Schema.String}))
 
-// A phone keeps the newest update it knows, so an update is dated by when this server first had it: a server's own release sends nothing again, and a change taken back is newer than the change.
+// A phone keeps the newest version it knows, so an update is dated by when this server first had it: a server's own release sends nothing again, and a change taken back is newer than the change.
+// It counts as a day newer, because Xcode dates the version inside an app by its build, which may end after a later change reached this server.
 export const firstServed = Effect.fn('IphoneUpdate.firstServed')(function* (file: string, hash: string) {
 	const fs = yield* FileSystem.FileSystem
 	const known = Option.filter(
@@ -21,7 +22,7 @@ export const firstServed = Effect.fn('IphoneUpdate.firstServed')(function* (file
 		first => first.hash === hash
 	)
 	if (Option.isSome(known)) return known.value.at
-	const at = DateTime.formatIso(yield* DateTime.now)
+	const at = DateTime.formatIso(DateTime.add(yield* DateTime.now, {days: 1}))
 	yield* fs.writeFileString(file, yield* Schema.encodeEffect(First)({at, hash}), {mode: 0o600})
 	return at
 })

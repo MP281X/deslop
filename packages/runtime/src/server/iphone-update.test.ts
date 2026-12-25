@@ -24,7 +24,7 @@ it.each([
 })
 
 it.effect(
-	'dates an update by its first day, and one that comes back by its return',
+	'dates an update a day after it came, and one that comes back by its return',
 	Effect.fnUntraced(function* () {
 		const file = MutableRef.make('')
 		const files = FileSystem.makeNoop({
@@ -38,9 +38,9 @@ it.effect(
 			},
 			Effect.provideService(FileSystem.FileSystem, files)
 		)
-		assert.strictEqual(yield* served('first'), '1970-01-01T01:00:00.000Z')
-		assert.strictEqual(yield* served('first'), '1970-01-01T01:00:00.000Z')
-		assert.strictEqual(yield* served('second'), '1970-01-01T03:00:00.000Z')
-		assert.strictEqual(yield* served('first'), '1970-01-01T04:00:00.000Z')
+		assert.strictEqual(yield* served('first'), '1970-01-02T01:00:00.000Z')
+		assert.strictEqual(yield* served('first'), '1970-01-02T01:00:00.000Z')
+		assert.strictEqual(yield* served('second'), '1970-01-02T03:00:00.000Z')
+		assert.strictEqual(yield* served('first'), '1970-01-02T04:00:00.000Z')
 	})
 )

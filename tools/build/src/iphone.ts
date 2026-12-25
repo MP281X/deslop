@@ -79,8 +79,9 @@ const prepare = Effect.gen(function* () {
 		return yield* ReleaseError.make({message: `This machine makes ${key} of what was planned as ${planned.value}`})
 	}
 	// Expo adds its build dependencies to the package the server ships. Keep them as devDependencies.
-	yield* Effect.onExit(run('expo', PREBUILD, {env: {DESLOP_RUNTIME_VERSION: key}, extendEnv: true, stdout: 'inherit'}), () =>
-		fs.writeFileString('package.json', manifest)
+	yield* Effect.onExit(
+		run('expo', PREBUILD, {env: {DESLOP_RUNTIME_VERSION: key}, extendEnv: true, stdout: 'inherit'}),
+		() => fs.writeFileString('package.json', manifest)
 	)
 })
 
@@ -115,20 +116,24 @@ const embed = Effect.gen(function* () {
 	yield* fs.makeDirectory(IPHONE_EMBED, {recursive: true})
 	const bundle = path.join(IPHONE_EMBED, 'main.jsbundle')
 	// Xcode's bundle phase passes the same options and its build folder as the assets destination.
-	yield* run('expo', [
-		'export:embed',
-		'--platform',
-		'ios',
-		'--dev',
-		'false',
-		// Xcode bundles unminified for Hermes, so a change the minifier would drop still reaches the phone.
-		'--minify',
-		'false',
-		'--bundle-output',
-		bundle,
-		'--assets-dest',
-		IPHONE_EMBED
-	], {stdout: 'inherit'})
+	yield* run(
+		'expo',
+		[
+			'export:embed',
+			'--platform',
+			'ios',
+			'--dev',
+			'false',
+			// Xcode bundles unminified for Hermes, so a change the minifier would drop still reaches the phone.
+			'--minify',
+			'false',
+			'--bundle-output',
+			bundle,
+			'--assets-dest',
+			IPHONE_EMBED
+		],
+		{stdout: 'inherit'}
+	)
 	yield* fs.access(bundle)
 })
 
@@ -137,7 +142,9 @@ const build = Effect.gen(function* () {
 	const fs = yield* FileSystem.FileSystem
 	const path = yield* Path.Path
 	const digest = yield* Digest.Digest
-	yield* run('expo', ['export', '--platform', 'ios', '--no-bytecode', '--no-minify', '--output-dir', IPHONE_EXPORT], {stdout: 'inherit'})
+	yield* run('expo', ['export', '--platform', 'ios', '--no-bytecode', '--no-minify', '--output-dir', IPHONE_EXPORT], {
+		stdout: 'inherit'
+	})
 	const exported = yield* Schema.decodeEffect(Metadata)(
 		yield* fs.readFileString(path.join(IPHONE_EXPORT, 'metadata.json'))
 	)

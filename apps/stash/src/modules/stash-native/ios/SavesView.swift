@@ -52,6 +52,7 @@ struct SavesView: ExpoSwiftUI.View {
       .environment(\.pictureData) { try await Thumbnails.data($0, rest: .milliseconds(120)) }
       .fullScreenCover(item: shown) { save in
         PhotoViewer(save: save, accent: Color(token: props.accent) ?? .white, zoom: zoom, act: { props.onAct(["act": $0, "id": save.id]) }, close: close)
+          .reopens()
       }
       .onChange(of: props.opened, initial: true) {
         opened = try? JSONDecoder().decode(OpenedSave.self, from: Data(props.opened.utf8))
