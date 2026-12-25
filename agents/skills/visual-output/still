@@ -1,0 +1,19 @@
+#!/bin/sh
+# still <file.html>: draws the 3D canvases of a variant on this machine's graphics card and puts pictures in their place.
+here=$(dirname "$(readlink -f "$0")")
+chrome=$(ls -d ~/.cache/ms-playwright/chromium_headless_shell-*/chrome-headless-shell-linux64/chrome-headless-shell | tail -1)
+d=$(mktemp -d)
+trap 'rm -rf "$d"' EXIT
+cat "$here/frame.html" "$1" >"$d/page.html"
+timeout 40 "$chrome" --user-data-dir="$d/user" --use-gl=angle --use-angle=gl-egl --ignore-gpu-blocklist --enable-gpu \
+	--enable-logging=stderr --virtual-time-budget=5000 --window-size=800,1000 --dump-dom "file://$d/page.html" >"$d/dom" 2>"$d/log"
+python3 -I - "$1" "$d/dom" <<'PY' || { grep 'CONSOLE.*rror' "$d/log" | cut -c1-300 >&2; exit 1; }
+import re, sys
+file, dom = sys.argv[1:]
+html = re.sub(r'<script.*?</script>', '', open(file).read(), flags=re.S)
+pictures = re.findall(r'<img [^>]*src="data:image/webp[^>]*>', open(dom).read())
+canvas = r'<canvas[^>]*data-stage.*?</canvas>'
+if not pictures or len(pictures) != len(re.findall(canvas, html, re.S)):
+    sys.exit(f'No picture of {file}')
+open(file, 'w').write(re.sub(canvas, lambda _: pictures.pop(0), html, flags=re.S))
+PY
