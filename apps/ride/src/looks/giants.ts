@@ -3,6 +3,7 @@ import {Array, Option, pipe} from 'effect'
 
 import {Bones, Clay, bent, blankClay, clayProgram, layClay} from './clay.ts'
 import {Coat} from './coat.ts'
+import type {CoatOptions} from './coat.ts'
 import type {Drawn, Thing} from './look.ts'
 import type {Skin} from './skin.ts'
 import type {Mesh, Program, Stage} from './stage.ts'
@@ -31,7 +32,7 @@ uniform float ember[${PIECES}];
 uniform vec3 pal[16];
 vec3 into(vec4 p) {
 	vec4 at = Q[b.x * 2u], q = Q[b.x * 2u + 1u];
-	p.xyz *= mix(1.0, at.w, p.w);
+	p.xyz *= p.w > 0.0 ? at.w : 1.0;
 	return p.xyz + 2.0 * cross(q.xyz, cross(q.xyz, p.xyz) + q.w * p.xyz) + at.xyz * p.w;
 }
 vec3 dye(int part) {
@@ -40,13 +41,15 @@ vec3 dye(int part) {
 
 // One of a look's programs, and what it draws of a body.
 type Brush = {readonly draw: (cast: Cast) => void; readonly program: Program}
+// The clay itself, and what a coat on it needs.
+type BrushesOptions = Brush & {readonly coat: CoatOptions; readonly mesh: (cast: Cast) => Option.Option<Mesh>}
 
 // One kind of body on the chip, whole and in pieces.
 class Cast {
 	private readonly gl: WebGL2RenderingContext
 	private readonly body: Body
-	private readonly whole: Option.Option<Clay>
-	private readonly pieces: Option.Option<{readonly layout: WebGLVertexArrayObject; readonly mesh: Mesh}>
+	readonly whole: Option.Option<Clay>
+	readonly pieces: Option.Option<{readonly layout: WebGLVertexArrayObject; readonly mesh: Mesh}>
 
 	constructor(stage: Stage, body: Body) {
 		this.gl = stage.gl
@@ -73,18 +76,6 @@ class Cast {
 			program.one('k', pieces.mesh.grain)
 			this.gl.bindVertexArray(pieces.layout)
 			this.gl.drawElements(this.gl.TRIANGLES, pieces.mesh.count, this.gl.UNSIGNED_SHORT, 0)
-		})
-	}
-
-	wear(coat: Coat) {
-		Option.map(this.whole, clay => {
-			coat.draw(clay.mesh)
-		})
-	}
-
-	wearPieces(coat: Coat) {
-		Option.map(this.pieces, pieces => {
-			coat.draw(pieces.mesh)
 		})
 	}
 }
@@ -154,6 +145,25 @@ export class Giants implements Thing {
 		}
 	}
 
+	// The clay, and over it a coat if the look has one. It is sewn here, not in the picture in which a giant breaks.
+	private brushes(skin: Skin, options: BrushesOptions) {
+		return [
+			options,
+			...Array.map(Option.toArray(skin.look.coat), tufts => {
+				const coat = new Coat(skin, tufts, options.coat)
+				for (const cast of this.casts) Option.map(options.mesh(cast), mesh => coat.sew(mesh))
+				return {
+					draw: (cast: Cast) => {
+						Option.map(options.mesh(cast), mesh => {
+							coat.draw(mesh)
+						})
+					},
+					program: coat.program
+				}
+			})
+		] satisfies readonly Brush[]
+	}
+
 	dress(skin: Skin) {
 		const program = clayProgram(skin, 'GIANT', BONES)
 		const rubble = skin.program(
@@ -186,41 +196,22 @@ void main() {
 }`,
 			{layout: layClay(skin.stage, blankClay(skin.stage), Option.none())}
 		)
-		const tufts = Option.toArray(skin.look.coat)
-		const whole: readonly Brush[] = [
-			{
-				draw: cast => {
-					cast.draw(program, skin.look.lines.giant)
-				},
-				program
+		const whole = this.brushes(skin, {
+			coat: {big: 'size', clay: WHOLE, hot: 'glow', kind: 'GIANT'},
+			draw: cast => {
+				cast.draw(program, skin.look.lines.giant)
 			},
-			...Array.map(tufts, one => {
-				const coat = new Coat(skin, one, {big: 'size', clay: WHOLE, hot: 'glow', kind: 'GIANT'})
-				return {
-					draw: cast => {
-						cast.wear(coat)
-					},
-					program: coat.program
-				} satisfies Brush
-			})
-		]
-		const broken: readonly Brush[] = [
-			{
-				draw: cast => {
-					cast.drawPieces(rubble)
-				},
-				program: rubble
+			mesh: cast => Option.map(cast.whole, clay => clay.mesh),
+			program
+		})
+		const broken = this.brushes(skin, {
+			coat: {big: 'Q[b.x * 2u].w', clay: BROKEN, hot: 'ember[b.x]', kind: 'RUBBLE'},
+			draw: cast => {
+				cast.drawPieces(rubble)
 			},
-			...Array.map(tufts, one => {
-				const coat = new Coat(skin, one, {big: 'Q[b.x * 2u].w', clay: BROKEN, hot: 'ember[b.x]', kind: 'RUBBLE'})
-				return {
-					draw: cast => {
-						cast.wearPieces(coat)
-					},
-					program: coat.program
-				} satisfies Brush
-			})
-		]
+			mesh: cast => Option.map(cast.pieces, pieces => pieces.mesh),
+			program: rubble
+		})
 		return {
 			draw: (world, camera) => {
 				const at: Vector = [world.mine.rider.x, world.mine.rider.y + 1.5, camera.origin - world.mine.rider.s]

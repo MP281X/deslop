@@ -5,7 +5,7 @@ import type {Look} from './look.ts'
 import {COMMON, GROUND} from './paint.ts'
 
 // Body: anything of clay. c its colour, n which way it faces, v where on the clay, w where in the world, d how far away, size metres for one of v.
-// hot: how much its heart glows, or how near the heart this piece was. part: which clay, INSIDE where a giant broke open and in patches of its heart, trunk and leaves of a TREE and from 2 on the stones that float. who: which rider or giant. A kind a look does not know looks like the rest.
+// hot: how much its heart glows, or how near the heart this piece was. part: which clay. On every giant 0 is its cloak, 1 what is dark, 2 its hands, 3 gold, 4 bone, 5 the heart, 6 and 7 ink and eyes, INSIDE where it broke open and in patches of its heart, and from 9 on its own; trunk and leaves of a TREE and from 2 on the stones that float. who: which rider or giant. A kind a look does not know looks like the rest.
 // Land: l is how the light falls, see lay in paint.ts.
 // Blade: a is this corner, x across, y 0 at the root and 1 at the tip. foot where it stands, r four numbers of its own, grow how much of it one sees so far away, high how tall it may be before it is in the way, shade a rider's shadow, push how riders bend it, wind how the wind does.
 // Tuft: one piece of a giant's coat. a is this corner, down the way down along the skin, r two numbers of its own, b the skin it grows on.
@@ -16,6 +16,10 @@ const THINGS = `
 #define GIANT 1
 #define TREE 2
 #define RUBBLE 3
+#define CLOAK 0
+#define HAND 2
+#define GOLD 3
+#define BONE 4
 #define INSIDE 8
 #define EARTH 1
 #define WIND 2

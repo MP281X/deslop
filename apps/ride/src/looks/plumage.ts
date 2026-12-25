@@ -1,4 +1,4 @@
-// The hills are the back of a bird: every feather lies the way the hill falls. The giants wear a coat of them, and the sky is one great wing.
+// The hills are the back of a bird, every feather on them with its tip down the hill. The giants wear a coat of them, and the sky is one great wing.
 import {Array} from 'effect'
 
 import {makeLook} from './look.ts'
@@ -41,22 +41,22 @@ vec3 dyed(vec3 c) {
 	return mix(clamp(mix(vec3(l), c, 1.9) * 1.2, 0.02, 1.0), vec3(1.0, 0.93, 0.80) * (0.25 + l), smoothstep(0.02, 0.2, c.g - c.b));
 }
 `,
-	// Overlapping feathers, tips along +y. r: which one, g: how far to its tip, b: how far from its middle, a: slow clouds.
+	// Overlapping feathers, tips along +y. r: which one, g: how far to its tip, b: slow clouds.
 	paint: `vec4 pic(vec2 u) {
 	vec2 g = vec2(9.0, 14.0), q = u * g;
 	float top = 99.0;
-	vec3 best = vec3(0.5, 0.3, 0.5);
-	for (int b = -3; b <= 1; b++) for (int a = -1; a <= 1; a++) {
+	vec2 best = vec2(0.5, 0.3);
+	for (int b = -2; b <= 1; b++) for (int a = -1; a <= 1; a++) {
 		vec2 i = floor(q) + vec2(a, b), j = mod(i, g);
 		float r = h(j + 3.0), r2 = h(j + 17.0);
 		vec2 z = q - i - vec2(0.25 + 0.5 * mod(i.y, 2.0) + (r - 0.5) * 0.35, (r2 - 0.5) * 0.5);
 		float t = z.y / 2.3;
 		if (t >= 0.0 && t <= 1.0 && i.y < top && abs(z.x) < 0.66 * pow(max(0.0, sin(3.1416 * pow(t * 0.97 + 0.015, 1.35))), 0.55)) {
 			top = i.y;
-			best = vec3(r, t, abs(z.x));
+			best = vec2(r, t);
 		}
 	}
-	return vec4(best, v(u * 3.0, vec2(3.0)));
+	return vec4(best, v(u * 3.0, vec2(3.0)), 1.0);
 }`,
 	sun: [0.72, 0.62, -0.31],
 	words: {
@@ -74,18 +74,19 @@ vec3 dyed(vec3 c) {
 	return vec4(b.kind == GIANT ? warm(b, q) : burst(b, q, q * 1.3, q * 1.5 + vec3(0.30, 0.10, 0.04)), 0.0);`,
 		ground: `
 	float rest = mix(1.0, 0.45, smoothstep(45.0, 150.0, g.d));
-	vec4 t = texture(paint, vec2(g.p.x, g.p.y * (g.l.z > 0.0 ? -1.0 : 1.0)) * vec2(1.0 / 16.0, 1.0 / 32.0)), b = texture(paint, g.p / 128.0);
-	float r = g.l.x * 2.0 + 3.1 + (t.r - 0.5) * 1.3 + (b.a - 0.5) * 2.0;
+	vec2 u = g.p / vec2(16.0, 32.0);
+	vec4 t = textureGrad(paint, u * vec2(1.0, g.l.z > 0.0 ? -1.0 : 1.0), dFdx(u), dFdy(u)), b = texture(paint, g.p / 128.0);
+	float r = g.l.x * 2.0 + 3.1 + (t.r - 0.5) * 1.3 + (b.b - 0.5) * 2.0;
 	vec3 c = mix(quill(r), quill(r + 1.0), smoothstep(0.72, 0.8, t.g) * calm(0.25) * rest) * mix(0.80, mix(0.42, 1.1, smoothstep(0.05, 0.75, t.g)), calm(0.3) * rest);
 	c *= (0.82 + 0.3 * dot(facing(g.l), SUN)) * mix(0.88, 1.28, crest(g.p));
 	return c + (c * 0.5 + 0.08) * rush(g.p, g.d);`,
-		// On the cloak, the mane and the heart. Hands, face and horns are bare, and round the heart there is room, so one sees it.
+		// On the cloak, the mane and the heart. Hands, face, horns and what only this giant has are bare, and round the heart there is room, so one sees it.
 		grow: `
 	Body b = t.b;
-	bool heart = isHeart(b);
-	float near = min(distance(b.w, hearts[0].xyz), distance(b.w, hearts[1].xyz)) / b.size;
-	if (b.part == 2 || b.part > 5 && b.part != INSIDE || b.part == 4 || b.part == 3 && (b.v.y > 1.75 || t.r.x > 0.8) || !heart && b.kind == GIANT && near < 0.36) return b.w;
-	float l = b.size * (heart ? 0.067 : b.part == 3 ? 0.11 : 0.133) * mix(0.7, 1.3, t.r.x) * (b.kind == RUBBLE ? 0.9 : 1.0);
+	bool heart = isHeart(b), whole = b.kind == GIANT;
+	vec3 to = b.w - (distance(b.w, hearts[0].xyz) < distance(b.w, hearts[1].xyz) ? hearts[0] : hearts[1]).xyz;
+	if (b.part == HAND || b.part == BONE || b.part > 5 && b.part != INSIDE || b.part == GOLD && (t.r.x > 0.8 || whole && to.y > 0.8 * b.size) || whole && heart != length(to) < 0.36 * b.size) return b.w;
+	float l = b.size * (heart ? 0.067 : b.part == GOLD ? 0.11 : 0.133) * mix(0.7, 1.3, t.r.x) * (b.kind == RUBBLE ? 0.9 : 1.0);
 	return b.w + t.down * t.a.y * l + normalize(cross(b.n, t.down)) * t.a.x * l * 0.21 + b.n * (0.002 * b.size + t.a.y * (1.25 - t.a.y * 0.7) * l * 0.26);`,
 		haze: 'return mix(c, vec3(0.58, 0.80, 0.86), (1.0 - exp(-max(0.0, d - 70.0) * 0.0034)) * 0.86);',
 		// Feathers in a spiral round one point: a turn round it is three tiles each way, so it closes.
@@ -94,11 +95,11 @@ vec3 dyed(vec3 c) {
 	float c = dot(r, EYE);
 	vec2 q = vec2(atan(dot(r, side), dot(r, up)), 0.5 * log((1.0 + c) / max(1.0 - c, 1e-4))) / 6.2832, u = vec2(3.0 * q.x - 6.0 * q.y, 3.0 * q.x + 1.5 * q.y), x = dFdx(u), y = dFdy(u);
 	vec4 t = textureGrad(paint, u, x - round(x), y - round(y));
-	float a = textureLod(paint, vec2(q.x + q.y * 2.0, q.y * 2.0 - q.x), 3.0).a, k = (a - 0.5) * 8.0 + (t.r - 0.5) * 1.6 + 1.0 - 2.4 * r.y;
+	float a = textureLod(paint, vec2(q.x + q.y * 2.0, q.y * 2.0 - q.x), 3.0).b, k = (a - 0.5) * 8.0 + (t.r - 0.5) * 1.6 + 1.0 - 2.4 * r.y;
 	vec3 m = k > 2.9 ? vec3(0.98, 0.95, 0.90) : k > 2.1 ? vec3(0.95, 0.89, 0.87) : k > 1.4 ? vec3(0.85, 0.85, 0.91) : k > 0.4 ? vec3(0.62, 0.83, 0.90) : k > -0.8 ? vec3(0.48, 0.74, 0.88) : vec3(0.38, 0.66, 0.84);
 	m = mix(m * mix(0.91, 1.02, smoothstep(0.0, 0.7, t.g)), vec3(0.66, 0.86, 0.89), smoothstep(0.30, 0.02, r.y) * 0.8);
 	m = mix(m, vec3(1.0, 0.97, 0.90), smoothstep(0.955, 0.992, c));
-	float z = atan(r.x, -r.z), h = 0.035 + 0.09 * texture(paint, vec2(z * 0.35, 0.3)).a;
+	float z = atan(r.x, -r.z), h = 0.035 + 0.09 * texture(paint, vec2(z * 0.35, 0.3)).b;
 	vec4 f = texture(paint, vec2(z * 2.0, 4.0 * r.y));
 	return mix(m, mix(vec3(0.42, 0.70, 0.72), vec3(0.52, 0.78, 0.76), f.r) * mix(0.9, 1.05, f.g), crisp(0.0, h + (f.r - 0.5) * 0.03 - r.y));`,
 		speck: 'return vec4(s.c, 1.0);',
@@ -107,7 +108,7 @@ vec3 dyed(vec3 c) {
 	return vec4(mix(vec3(0.05, 0.07, 0.20), vec3(1.0, 0.95, 0.82), crisp(0.84, r) * (1.0 - crisp(0.93, r))), 1.0);`,
 		stand: `
 	float h = mix(0.55, 1.15, b.r.z) * b.grow, lift = min(clamp(0.30 + 0.25 * b.r.y + b.wind * 0.10 + length(b.push) * 0.35, 0.12, 0.9), b.high / max(h, 0.01));
-	vec3 t = normalize(vec3((b.r.w - 0.5) * 0.8 + b.push.x * 0.4, 0.0, clamp(b.l.z * 8.0, -1.0, 1.0))), w = b.foot + t * b.a.y * h;
+	vec3 t = normalize(vec3((b.r.w - 0.5) * 0.8 + b.push.x * 0.4 - clamp(b.l.w * 3.0, -0.8, 0.8), 0.0, clamp(b.l.z * 8.0, -1.0, 1.0))), w = b.foot + t * b.a.y * h;
 	w.y = hh(vec2(w.x, -w.z)) + 0.03 + lift * h * b.a.y * (1.4 - 0.6 * b.a.y);
 	return w + vec3(-t.z, 0.0, t.x) * b.a.x * h * mix(0.15, 0.22, b.r.y);`,
 		tuft: `

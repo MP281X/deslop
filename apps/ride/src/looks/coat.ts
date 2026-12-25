@@ -1,24 +1,28 @@
 // What grows on the skin of a giant, whatever its body: thousands of feathers, each on a corner of the clay and moving with it.
-import {Array, Option, pipe} from 'effect'
+import {Array, Number, Option, pipe} from 'effect'
 
-import {blankClay, clayInputs} from './clay.ts'
+import {CORNER, blankClay, clayInputs} from './clay.ts'
 import type {Many} from './look.ts'
 import type {Skin} from './skin.ts'
 import type {Mesh, Program, Stage} from './stage.ts'
 
 // `into` in `clay` says where a place in the clay is in the world, or with 0 at its end a way, and `dye` which colour a part of it has. `big` is how many metres one of the clay is, `hot` and `kind` as in Body. All of it GLSL.
-type CoatOptions = {readonly big: string; readonly clay: string; readonly hot: string; readonly kind: string}
+export type CoatOptions = {readonly big: string; readonly clay: string; readonly hot: string; readonly kind: string}
 
 // The coat of one look, on every shape of clay it is drawn on.
 export class Coat {
 	readonly program: Program
 	private readonly stage: Stage
 	private readonly tufts: Many
+	private readonly tuft: WebGLBuffer
+	private readonly triangles: WebGLBuffer
 	private on: readonly {readonly count: number; readonly layout: WebGLVertexArrayObject; readonly mesh: Mesh}[] = []
 
 	constructor(skin: Skin, tufts: Many, options: CoatOptions) {
 		this.stage = skin.stage
 		this.tufts = tufts
+		this.tuft = skin.stage.buffer(new Float32Array(tufts.corners))
+		this.triangles = skin.stage.triangles(new Uint16Array(tufts.triangles))
 		this.program = skin.program(
 			`${options.clay}
 layout(location = 4) in vec3 corner;
@@ -37,34 +41,42 @@ out mediump vec4 o;
 void main() {
 	o = vec4(c, 1.0);
 }`,
-			{layout: this.lay(blankClay(skin.stage), 1)}
+			{layout: this.lay(blankClay(skin.stage))}
 		)
 	}
 
-	private lay(corners: WebGLBuffer, every: number) {
+	private lay(corners: WebGLBuffer) {
 		return this.stage.layout(
 			[
-				[corners, clayInputs(this.stage, every)],
-				[this.stage.buffer(new Float32Array(this.tufts.corners)), [{at: 4, size: 3}]]
+				[corners, clayInputs(this.stage, {each: true})],
+				[this.tuft, [{at: 4, size: 3}]]
 			],
-			Option.some(this.stage.triangles(new Uint16Array(this.tufts.triangles)))
+			Option.some(this.triangles)
 		)
 	}
 
-	// The first time on a shape, it says which of its corners carry one.
-	private sew(mesh: Mesh) {
-		const every = Math.ceil(mesh.size / this.tufts.count)
-		const sewn = {count: Math.floor(mesh.size / every), layout: this.lay(mesh.corners, every), mesh}
-		this.on = [...this.on, sewn]
-		return sewn
+	// Which corners of a shape carry one, picked evenly and laid on the chip the first time.
+	sew(mesh: Mesh) {
+		return pipe(
+			this.on,
+			Array.findFirst(one => one.mesh === mesh),
+			Option.getOrElse(() => {
+				const size = mesh.skin.length / CORNER
+				const count = Number.min(size, this.tufts.count)
+				const corners = new Uint8Array(count * CORNER)
+				Array.forEach(Array.range(0, Number.decrement(count)), n => {
+					const from = Math.floor((n * size) / count) * CORNER
+					corners.set(mesh.skin.subarray(from, from + CORNER), n * CORNER)
+				})
+				const sewn = {count, layout: this.lay(this.stage.buffer(corners)), mesh}
+				this.on = [...this.on, sewn]
+				return sewn
+			})
+		)
 	}
 
 	draw(mesh: Mesh) {
-		const sewn = pipe(
-			this.on,
-			Array.findFirst(one => one.mesh === mesh),
-			Option.getOrElse(() => this.sew(mesh))
-		)
+		const sewn = this.sew(mesh)
 		this.program.one('k', mesh.grain)
 		this.stage.gl.bindVertexArray(sewn.layout)
 		this.stage.gl.drawElementsInstanced(

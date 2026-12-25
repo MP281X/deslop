@@ -1,5 +1,5 @@
 // Clay figures with bones in them: riders and giants.
-import {Number, Option} from 'effect'
+import {Option} from 'effect'
 
 import type {Skin} from './skin.ts'
 import type {InputOptions, Mesh, Program, Stage} from './stage.ts'
@@ -19,14 +19,16 @@ export class Bones {
 	}
 }
 
-// How a figure's corners lie in its buffer: place, side and colour, bones, and how much each bone pulls. With `every`, one in so many of them carries a whole piece of a coat.
-export function clayInputs(stage: Stage, every = 0) {
-	const step = {each: every > 0, stride: 16 * Number.max(1, every)}
+// Bytes of one corner of a figure.
+export const CORNER = 16
+
+// How they lie in its buffer: place, side and colour, bones, and how much each bone pulls. With `each`, a corner carries a whole piece of a coat.
+export function clayInputs(stage: Stage, options: Pick<InputOptions, 'each'> = {}) {
 	return [
-		{at: 0, size: 3, type: stage.gl.SHORT, ...step},
-		{at: 1, isUnit: true, offset: 8, size: 4, type: stage.gl.BYTE, ...step},
-		{at: 2, isWhole: true, offset: 6, size: 2, type: stage.gl.UNSIGNED_BYTE, ...step},
-		{at: 3, isUnit: true, offset: 12, size: 2, type: stage.gl.UNSIGNED_BYTE, ...step}
+		{...options, at: 0, size: 3, stride: CORNER, type: stage.gl.SHORT},
+		{...options, at: 1, isUnit: true, offset: 8, size: 4, stride: CORNER, type: stage.gl.BYTE},
+		{...options, at: 2, isWhole: true, offset: 6, size: 2, stride: CORNER, type: stage.gl.UNSIGNED_BYTE},
+		{...options, at: 3, isUnit: true, offset: 12, size: 2, stride: CORNER, type: stage.gl.UNSIGNED_BYTE}
 	] satisfies readonly InputOptions[]
 }
 
@@ -36,7 +38,7 @@ export function layClay(stage: Stage, corners: WebGLBuffer, triangles: Option.Op
 
 // Three corners of no figure, for a program's first drawing.
 export function blankClay(stage: Stage) {
-	return stage.buffer(new Uint8Array(48))
+	return stage.buffer(new Uint8Array(3 * CORNER))
 }
 
 // Where a place in the clay is in the world, or with 0 at its end a way.

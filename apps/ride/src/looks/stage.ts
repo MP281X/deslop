@@ -159,8 +159,8 @@ export type Mesh = {
 	readonly count: number
 	readonly grain: number
 	readonly outside: number
-	// How many corners it has.
-	readonly size: number
+	// Its corners as they came, for who grows something on them.
+	readonly skin: Uint8Array
 	readonly triangles: WebGLBuffer
 }
 
@@ -316,7 +316,7 @@ export class Stage {
 						count: shape.count,
 						grain: shape.grain,
 						outside: shape.outside,
-						size: shape.corners.length / 16,
+						skin: shape.corners,
 						triangles: this.triangles(shape.triangles)
 					} satisfies Mesh
 					MutableHashMap.set(this.meshes, key, mesh)
