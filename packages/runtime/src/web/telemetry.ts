@@ -9,7 +9,7 @@ import {clientTelemetry} from '#shared/telemetry.ts'
 const keepaliveWhenHidden = Layer.effect(
 	FetchHttpClient.Fetch,
 	Effect.map(FetchHttpClient.Fetch, current => (input, init) => {
-		if (typeof document !== 'undefined' && document.visibilityState === 'hidden') {
+		if (document.visibilityState === 'hidden') {
 			return current(input, {...init, keepalive: true})
 		}
 		return current(input, init)
