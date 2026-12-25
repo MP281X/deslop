@@ -1,13 +1,9 @@
-import {Array, Cache, DateTime, Effect, Equal, Filter, HashSet, Option, Ref, Schema, Struct, pipe} from 'effect'
+import {Array, Cache, DateTime, Effect, Equal, Filter, HashSet, Option, Ref, Struct, pipe} from 'effect'
 
 import {Series, keyOf} from './contract.ts'
-import type {ChapterIdentity, ChapterRepair} from './contract.ts'
+import type {ChapterIdentity, ChapterRepair, SourceKind} from './contract.ts'
 import {makeProviderRead} from './provider-read.ts'
 import {chapterSources} from './providers.ts'
-
-// The two kinds of sites: the readers have a chapter first, the community indexes follow days or months behind.
-export type SourceKind = typeof SourceKind.Type
-export const SourceKind = Schema.Literals(['readers', 'indexes'])
 
 const discoveryRound = Effect.fnUntraced(function* (
 	sources: ReturnType<typeof chapterSources>,

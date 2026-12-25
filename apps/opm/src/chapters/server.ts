@@ -9,8 +9,8 @@ import {layerMigrations} from '@deslop/runtime/server/migrations'
 import {everySoOften} from '@deslop/runtime/server/rounds'
 
 import {makeCatalogue, readable} from './catalogue.ts'
-import {Chapter, ChapterIdentity, ChapterRepair, ChaptersError} from './contract.ts'
-import {SourceKind, makeDiscovery} from './discovery.ts'
+import {Chapter, ChapterIdentity, ChapterRepair, ChaptersError, SourceKind, SourceRest} from './contract.ts'
+import {makeDiscovery} from './discovery.ts'
 import {migrations, readingMigrations} from './migrations.ts'
 
 declare module 'effect/reactivity/Reactivity' {
@@ -24,11 +24,6 @@ declare module 'effect/reactivity/Reactivity' {
 
 // How long each kind of source is left alone after it was read: a chapter only a community lists is still found the same day.
 const RESTS = {indexes: Duration.hours(6), readers: Duration.hours(1)}
-
-class SourceRest extends Schema.Class<SourceRest, {readonly brand: unique symbol}>('opm/SourceRest')({
-	kind: SourceKind,
-	until: Schema.DateTimeUtcFromMillis
-}) {}
 
 function asStorageChaptersError(cause: SqlError.SqlError | Schema.SchemaError) {
 	return ChaptersError.make({cause: Option.some(cause), message: 'The chapter storage failed.'})
@@ -68,13 +63,13 @@ export class Chapters extends Context.Service<Chapters>()('@deslop/opm/chapters/
 
 		const resting = SqlSchema.findAll({
 			Request: Schema.DateTimeUtcFromMillis,
-			Result: SourceRest.mapFields(Struct.pick(['kind'])),
-			execute: now => sql`SELECT kind FROM source_rests WHERE until > ${now}`
+			Result: SourceRest.select.mapFields(Struct.pick(['kind'])),
+			execute: now => sql`SELECT kind FROM ${sql(SourceRest.table)} WHERE until > ${now}`
 		})
 		const rest = SqlSchema.void({
-			Request: SourceRest,
+			Request: SourceRest.insert,
 			execute: row => sql`
-				INSERT INTO source_rests ${sql.insert(row)} ON CONFLICT (kind) DO UPDATE SET until = excluded.until
+				INSERT INTO ${sql(SourceRest.table)} ${sql.insert(row)} ON CONFLICT (kind) DO UPDATE SET until = excluded.until
 			`
 		})
 

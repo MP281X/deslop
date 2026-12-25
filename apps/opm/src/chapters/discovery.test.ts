@@ -18,9 +18,9 @@ import {
 import {HttpClient, HttpClientResponse, HttpServerResponse} from 'effect/http'
 import {TestClock} from 'effect/testing'
 
-import {ChapterIdentity, ChapterNumber, ChapterRepair, CubariSeries, keyOf} from './contract.ts'
+import {ChapterIdentity, ChapterNumber, ChapterRepair, CubariSeries, SourceKind, keyOf} from './contract.ts'
 import type {Series} from './contract.ts'
-import {SourceKind, makeDiscovery} from './discovery.ts'
+import {makeDiscovery} from './discovery.ts'
 
 import {pagesFromReader} from '#chapters/sources.ts'
 
