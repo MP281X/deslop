@@ -3,6 +3,7 @@ import {Array, Number, Option, Schema} from 'effect'
 
 import {Rider, SLOWEST, quicker} from './rider.ts'
 import type {Knack, Sliders, Spot} from './rider.ts'
+import {Wake} from './wake.ts'
 
 import type {Ground} from '#land/ground.ts'
 import {RIDER_BONES, RIDER_POSES, blend, riderFrames} from '#rig/poses.ts'
@@ -86,6 +87,7 @@ export class Figure {
 	near = 1
 	clock = 0
 	private trail: Neck[] = []
+	readonly past = new Wake()
 	readonly seed: number
 	// How it differs from others, for its gift.
 	body = PLAIN
@@ -139,6 +141,7 @@ export class Figure {
 	// The computer's rider, or a friend's, is set down somewhere else: the scarf starts anew there.
 	forget() {
 		this.trail = []
+		this.past.forget()
 	}
 
 	// The computer's rider runs to where its friend comes down, or keeps its place near them.
@@ -423,6 +426,7 @@ export class Figure {
 		const chest = this.frames[RIDER_BONES.chest] ?? this.matrix
 		const [x, y, z] = at(this.matrix, ...at(chest, -0.09, 0.27, 0))
 		this.clock += dt
+		this.past.note(this.rider, this.clock)
 		// After a jump the scarf starts anew.
 		if (Math.abs((this.neck(0)?.s ?? -z) + z) > 40) this.trail = []
 		if (dt === 0 && Array.isArrayNonEmpty(this.trail)) return
