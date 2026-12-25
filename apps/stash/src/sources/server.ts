@@ -15,14 +15,15 @@ import {
 	pipe
 } from 'effect'
 
-import {load} from 'cheerio'
 import {Dns} from 'effect/net'
+import {parse} from 'parse5'
 
 import {answered} from '@deslop/runtime/shared/spans'
 
 import {pageText} from './article.ts'
 import {FxConversation, FxStatus, OEmbed, Reader, TikTokPage} from './contract.ts'
 import type {FxAnyPost} from './contract.ts'
+import {attribute, elements, textOf} from './html.ts'
 import {
 	Exits,
 	api,
@@ -101,7 +102,12 @@ const xOEmbed = Effect.fnUntraced(function* (url: URL) {
 	return Extraction.make({
 		author: embed.author_name,
 		image: Option.none(),
-		text: plainText(load(Option.getOrElse(embed.html, Function.constant('')))('blockquote p').text()),
+		text: pipe(
+			elements(parse(Option.getOrElse(embed.html, Function.constant(''))), /^p$/u),
+			Array.map(textOf),
+			Array.join(''),
+			plainText
+		),
 		title: `${Option.getOrElse(embed.author_name, Function.constant('A post'))} on X`,
 		url: canonical(url),
 		// Without the thread nothing says whether the post has a video, so yt-dlp tries.
@@ -114,7 +120,11 @@ const tikTokPhotos = Effect.fnUntraced(function* (url: URL) {
 	const html = yield* follow(new URL(String.replace(url.href, '/photo/', '/video/')), api, 0)
 	const item = (yield* Effect.mapError(
 		Schema.decodeEffect(Schema.fromJsonString(TikTokPage))(
-			load(html.body)('#__UNIVERSAL_DATA_FOR_REHYDRATION__').text()
+			pipe(
+				elements(parse(html.body)),
+				Array.findFirst(element => Option.contains(attribute(element, 'id'), '__UNIVERSAL_DATA_FOR_REHYDRATION__')),
+				Option.match({onNone: Function.constant(''), onSome: textOf})
+			)
 		),
 		cause =>
 			NotesError.make({
