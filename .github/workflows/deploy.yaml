@@ -2,7 +2,7 @@ name: Release
 
 # The file keeps its name: npm trusts `deploy.yaml` to publish the packages.
 # Pull requests verify the merge result. Every merge to main releases the npm packages; no merge uploads to Apple, which caps daily uploads.
-# iPhone builds upload once a day, on request (a manual run on main) and from testflight/* branches, only for apps changed since their last upload.
+# iPhone builds upload every hour of the day, on request (a manual run on main) and from testflight/* branches, only for apps changed since their last upload.
 # A merged pull request also releases main's head: a stack merge can omit the push event.
 on:
   pull_request:
@@ -11,8 +11,9 @@ on:
   push:
     branches: [main, 'testflight/**']
   schedule:
-    # Early morning in Rome, after the night's merges.
-    - cron: '23 4 * * *'
+    # Apple refused an account's 149 uploads in a day, for all its apps together. These 19 hours keep six apps at 114.
+    - cron: '23 0,1,5,8-23 * * *'
+      timezone: Europe/Rome
   workflow_dispatch:
     inputs:
       servers:
@@ -21,7 +22,7 @@ on:
         default: false
 
 # A newer push replaces the older run: a pull request's ref is its merge ref, and each release ships everything since the last one.
-# Uploads get their own group, so a merge never cancels the day's, and wait for the one under way instead of cancelling it. So do skipped events, so they never cancel a pull request or a release.
+# Uploads get their own group, so a merge never cancels one, and wait for the one under way instead of cancelling it. So do skipped events, so they never cancel a pull request or a release.
 concurrency:
   group: >-
     ${{ github.workflow }}-${{
