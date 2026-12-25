@@ -9,7 +9,7 @@ import {WallRoute} from '@deslop/runtime/shared/wall'
 
 import {Action, Refused, ShareId} from '#reads.ts'
 
-import {Asked, askedAction, begin, initialModel, notesOf, originOf, savesOf, settle, troubleOf} from './screen.ts'
+import {Asked, askedAction, begin, initialModel, notesOf, originOf, savesOf, settle, stuckFor} from './screen.ts'
 import type {Model} from './screen.ts'
 
 import {NoteId, NoteTile} from '#notes/contract.ts'
@@ -118,25 +118,25 @@ it('leads with what is stuck, then the shares on their way, then the notes', () 
 		Array.map(sending, save => Option.isSome(save.deletes)),
 		[false, true]
 	)
-	// The number alone fits beside a larger one, so its unit goes with it.
 	assert.deepStrictEqual(
-		Array.map(saves, save => Option.getOrUndefined(Option.map(save.trouble, Struct.get('figure')))),
-		['5', '3h', undefined, undefined, undefined]
+		Array.map(saves, save => Option.isSome(save.stuck)),
+		[true, true, false, false, false]
 	)
 	assert.strictEqual(saves[0]?.title, 'example.com/later')
 	assert.strictEqual(saves[1]?.spoken, 'A post, 3 hours stuck')
 })
 
-function stuck(minutes: number) {
-	return troubleOf({id: TILE, title: 'A post'}, DateTime.subtract(NOW, {minutes}), NOW)
-}
-
-it('says how long a save has been stuck in its largest whole unit, its last hours raised', () => {
+it('says how long a save has been stuck in its largest whole unit', () => {
 	assert.deepStrictEqual(
-		Array.map([0, 59, 60, 47 * 60, 48 * 60], minutes => `${stuck(minutes).figure} ${stuck(minutes).words}`),
-		['1 minute stuck', '59 minutes stuck', '1 hour stuck', '47 hours stuck', '2 days stuck']
+		Array.map([0, 59, 60, 47 * 60, 48 * 60], minutes => stuckFor(DateTime.subtract(NOW, {minutes}), NOW)),
+		[
+			{label: '1\u00A0min', spoken: '1 minute stuck'},
+			{label: '59\u00A0min', spoken: '59 minutes stuck'},
+			{label: '1\u00A0h', spoken: '1 hour stuck'},
+			{label: '47\u00A0h', spoken: '47 hours stuck'},
+			{label: '2\u00A0d', spoken: '2 days stuck'}
+		]
 	)
-	assert.strictEqual(Array.length(Array.filter(stuck(180).hours, hour => hour.health === 'broken')), 3)
 })
 
 it('turns through every picture of a save, each at the address of the tile’s own', () => {

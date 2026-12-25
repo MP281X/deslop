@@ -167,3 +167,11 @@ export function lostPicture<M>(
 			)
 		)
 }
+
+// Small on a picture, such as a chapter's number, after the symbol of what kind it is.
+export type TileBadgeOptions = {
+	readonly label: string
+	readonly symbol?: SymbolName | undefined
+	// Red, such as on a save that is stuck.
+	readonly tone?: 'error' | undefined
+}

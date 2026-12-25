@@ -97,47 +97,6 @@
 .ui-tile[data-dimmed] .ui-tile-words {
 	color: var(--muted);
 }
-.ui-tile[data-dimmed] .ui-trouble {
-	opacity: 0.5;
-}
-
-/* A trouble in a picture's place, small enough to stand among the others. */
-.ui-trouble {
-	position: absolute;
-	inset: 0;
-	display: flex;
-	flex-direction: column;
-	gap: 8px;
-	padding: 12px;
-	font: 500 0.75rem/1rem var(--font);
-
-	> img {
-		width: 48px;
-		height: 48px;
-		object-fit: cover;
-	}
-	> strong {
-		margin-top: auto;
-		color: var(--error-text);
-		font-weight: 500;
-	}
-	> .ui-graph {
-		width: 100%;
-		height: 24px;
-	}
-}
-
-/* Large, it is what the page says first. */
-.ui-tiles[data-leads] > .ui-tiles-grid:first-child > :first-child .ui-trouble {
-	padding: 16px;
-	font-size: 1.25rem;
-	line-height: 1.75rem;
-
-	> .ui-graph {
-		height: 48px;
-	}
-}
-
 /* What stands on a picture brings its own ground, as the picture may be of any colour. */
 .ui-tile-cover > b {
 	position: absolute;
@@ -151,6 +110,10 @@
 }
 .ui-tile[data-fresh] .ui-tile-cover > b {
 	background: var(--accent);
+	color: var(--panel);
+}
+.ui-tile-cover > b[data-tone='error'] {
+	background: var(--error);
 	color: var(--panel);
 }
 

@@ -10,7 +10,7 @@ import {partView, unavailable} from '@deslop/components/native/states'
 import {packageView, system} from '@deslop/components/native/swift-ui'
 import {NativeTheme, frame} from '@deslop/components/native/theme'
 import type {Theme} from '@deslop/components/native/theme'
-import {encodeJson, tileData, tileList, tilesOf} from '@deslop/components/native/tiles'
+import {encodeJson, tileList, tilesOf} from '@deslop/components/native/tiles'
 import {shellProblem} from '@deslop/components/shell'
 import {APP_TINTS} from '@deslop/components/tokens'
 
@@ -44,8 +44,9 @@ const tile = tilesOf((save: Save, look: Look) => ({
 	}),
 	pending: look.pending,
 	title: save.title,
-	trouble: Option.getOrUndefined(Option.map(save.trouble, tileData)),
-	value: Option.getOrUndefined(save.state)
+	...Option.getOrUndefined(
+		Option.map(save.badge, badge => ({...Struct.pick(badge, ['symbol', 'tone']), value: badge.label}))
+	)
 }))
 
 // Another write on it runs, or Stash cannot be written to; a share only the phone holds goes without Stash.
@@ -61,14 +62,12 @@ function wall(screen: StashScreen, theme: Theme) {
 			title: noneYetOf('saves')
 		})
 	}
-	const leads = Option.exists(Array.head(screen.saves), save => Option.isSome(save.trouble))
 	return tileList<never>({
 		accent: APP_TINTS.stash[theme.scheme],
 		choose: screen.askNamed,
 		key: 'saves',
 		open: screen.chosen,
-		// The large one stands beside one more column, which also keeps it whole on the open screen.
-		shape: {leads, narrow: leads ? 3 : 2, shape: TILE_SHAPE, wide: leads ? 5 : 4},
+		shape: {leads: false, narrow: 2, shape: TILE_SHAPE, wide: 5},
 		tiles: Array.map(screen.saves, save =>
 			tile(save, {pending: screen.isWaiting(save.id), waits: waitsFor(screen, save)})
 		),
