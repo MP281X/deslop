@@ -20,6 +20,8 @@ const DOCUMENT =
 // The design system's sheets, and its one token sheet, where every colour is declared.
 const SYSTEM_DIR = 'packages/components/src/web/'
 const TOKENS = `${SYSTEM_DIR}tokens.css`
+// The sheets that draw what is chosen, the one filled button, and what is new or read so far.
+const ACCENTED = Array.map(['article', 'controls', 'photos', 'tiles'], sheet => `${SYSTEM_DIR}${sheet}.css`)
 
 function nativePlacement(relative: string, name: string) {
 	const module = `src/modules/${name}-native/`
@@ -173,10 +175,14 @@ const checkStyles = Effect.gen(function* () {
 		Effect.forEach(
 			Effect.fnUntraced(function* (file) {
 				if (file === TOKENS || !(yield* fs.exists(file))) return []
-				return Array.map(
-					sheetFindings(yield* fs.readFileString(file), {system: String.startsWith(file, SYSTEM_DIR)}),
-					finding => `${file}:${finding.line}: ${finding.message}`
-				)
+				const css = yield* fs.readFileString(file)
+				const system = String.startsWith(file, SYSTEM_DIR)
+				return [
+					...Array.map(sheetFindings(css, {system}), finding => `${file}:${finding.line}: ${finding.message}`),
+					...(system && !Array.contains(ACCENTED, file) && String.includes(css, 'var(--accent)')
+						? [`${file}: only the choice shown and the one filled button take var(--accent). Use another colour role.`]
+						: [])
+				]
 			}),
 			{concurrency: 1}
 		),
