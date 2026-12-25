@@ -3,35 +3,31 @@ import {Array, MutableHashSet, Number, Option, pipe} from 'effect'
 
 import type {Giant, GiantKind} from './giant.ts'
 import {GIANTS} from './list.ts'
+import {isTall} from './tall.ts'
 
 import {standOn} from '#land/ground.ts'
-import type {Shape, Stand} from '#land/ground.ts'
+import type {Stand, Stretch} from '#land/ground.ts'
 import {LAND} from '#land/list.ts'
 import {hash} from '#rig/space.ts'
 
 // From the giant with this number on, these kinds on these shapes of land. `skip` are how many places that land has before its first.
-export type Row = {
-	readonly first: number
-	readonly kinds: readonly GiantKind[]
-	readonly shapes: readonly Shape[]
-	readonly skip: number
-}
+export type Row = Stretch & {readonly first: number; readonly kinds: readonly GiantKind[]; readonly skip: number}
 
 export class Crowd {
 	readonly broke = MutableHashSet.empty<number>()
 	private all: Giant[] = []
 	private stands: Stand[] = []
-	private rows: readonly [Row, ...Row[]] = [{first: 0, kinds: [GIANTS[0]], shapes: [LAND[0]], skip: 0}]
+	private rows: readonly [Row, ...Row[]] = [
+		{first: 0, from: 0, hasTall: false, kinds: [GIANTS[0]], shapes: [LAND[0]], skip: 0}
+	]
 	private ahead = 0
 
 	// Other giants or another land, `from` so many metres on. The giants before number `kept` stay as they are.
-	line(rows: Array.NonEmptyReadonlyArray<Omit<Row, 'skip'> & {readonly from: number}>, kept: number) {
+	line(rows: Array.NonEmptyReadonlyArray<Omit<Row, 'skip'>>, kept: number) {
 		this.rows = Array.map(rows, row => ({
 			...row,
 			skip: Array.length(
-				Array.unfold(0, n =>
-					standOn(row.shapes, n).s < row.from ? Option.some([n, Number.increment(n)]) : Option.none()
-				)
+				Array.unfold(0, n => (standOn(row, n).s < row.from ? Option.some([n, Number.increment(n)]) : Option.none()))
 			)
 		}))
 		this.all = Array.take(this.all, kept)
@@ -48,7 +44,7 @@ export class Crowd {
 
 	private place(n: number) {
 		const row = this.row(n)
-		return standOn(row.shapes, n - row.first + row.skip)
+		return standOn(row, n - row.first + row.skip)
 	}
 
 	private stand(n: number) {
@@ -56,8 +52,10 @@ export class Crowd {
 	}
 
 	private raise(n: number) {
-		const kinds = this.row(n).kinds
-		return (kinds[Math.floor(hash(n * 11 + 5) * kinds.length)] ?? GIANTS[0]).giant(n, this.stand(n))
+		const row = this.row(n)
+		const giant = (row.kinds[Math.floor(hash(n * 11 + 5) * row.kinds.length)] ?? GIANTS[0]).giant(n, this.stand(n))
+		if (row.hasTall && isTall(n - row.first + row.skip)) giant.raise()
+		return giant
 	}
 
 	get(n: number) {

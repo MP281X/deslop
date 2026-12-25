@@ -135,6 +135,24 @@ export function hopped(game: Game, rider: Rider) {
 	}
 }
 
+// Thrown at a heart: a ring of pale strokes bursts from the friend's arms.
+export function flung(game: Game, rider: Rider, friend: Rider) {
+	game.jolt(0.45)
+	for (const n of Array.range(1, 26)) {
+		const around = game.dice.next() * 6.28
+		const speed = game.dice.between(6, 16)
+		game.strokes.put({
+			at: [friend.s + Math.cos(around), friend.x + Math.sin(around), rider.y - 0.5],
+			by: [friend.vs * 0.8 + Math.cos(around) * speed, Math.sin(around) * speed, game.dice.between(1, 9)],
+			colour: n % 2 === 0 ? PALE : HONEY,
+			falls: 8,
+			life: 0.45,
+			long: game.dice.between(0.8, 1.8),
+			wide: 0.14
+		})
+	}
+}
+
 // Speed shows: grass flies up behind the board, long pale strokes hang in the air.
 export function rushed(game: Game, rider: Rider, dt: number) {
 	const speed = rider.speed()

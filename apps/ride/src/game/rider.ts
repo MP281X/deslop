@@ -8,6 +8,8 @@ import type {Mark} from '#room/contract.ts'
 export const FAST = 50
 export const SLOWEST = 26
 export const TOP = 88
+// So many seconds a throw rises, also under a thumb that is still down.
+export const RISES = 0.4
 
 // After a broken heart time runs slowly, and quicker and quicker until it is as fast as ever.
 export function quicker(slow: number, dt: number) {
@@ -44,7 +46,7 @@ export class Rider {
 	// How hard this step's landing was, 0 without one, and whether it was on a falling slope.
 	landed = 0
 	clean = false
-	// Seconds since the last landing, throw and bump.
+	// Seconds since the last landing, throw and bump. A throw that rises longer starts below zero.
 	sinceLand = 9
 	thrown = 9
 	hurt = 9
@@ -177,6 +179,17 @@ export class Rider {
 		this.sure = true
 		this.vy = up
 		this.thrown = 0
+		this.squash = 0.8
+	}
+
+	// Off into the air whatever the thumb does for the first `rise` seconds. Forward you always fly fast enough.
+	fling(way: {readonly rise: number; readonly vs: number; readonly vx: number; readonly vy: number}) {
+		this.air = true
+		this.sure = way.vs > 0
+		this.vs = way.vs
+		this.vx = way.vx
+		this.vy = way.vy
+		this.thrown = RISES - way.rise
 		this.squash = 0.8
 	}
 

@@ -128,7 +128,10 @@ const routes = Stream.concat(
 		Stream.tap(route =>
 			Effect.sync(() => {
 				const path = PortfolioRoute.print(route)
-				if (path !== location.pathname) history.pushState(undefined, '', path)
+				if (path === location.pathname) return
+				// How far down the page stands, for Back.
+				history.replaceState(document.querySelector('main')?.scrollTop, '')
+				history.pushState(undefined, '', path)
 			})
 		),
 		Stream.merge(
@@ -205,6 +208,10 @@ const turnTo = Effect.fnUntraced(function* (shown: Shown, route: PortfolioRoute)
 	shown.root.remove()
 	root.id = shown.root.id
 	root.removeAttribute('style')
+	// The keyboard and a screen reader go on in the new page, and Back finds it where it was left.
+	const main = root.querySelector('main')
+	main?.focus({focusVisible: false, preventScroll: true})
+	main?.scrollTo(0, Predicate.isNumber(history.state) ? history.state : 0)
 	if (Option.isSome(shown.scope)) yield* Scope.close(shown.scope.value, Exit.void)
 	return {root, scope: Option.some(scope)}
 })
