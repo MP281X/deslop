@@ -1,12 +1,27 @@
-import {Array, Context, DateTime, Effect, Exit, HashMap, Layer, PubSub, Schema, Stream, Tuple} from 'effect'
+import {
+	Array,
+	Context,
+	DateTime,
+	Effect,
+	Exit,
+	HashMap,
+	Layer,
+	Option,
+	PubSub,
+	Schema,
+	Stream,
+	Struct,
+	Tuple
+} from 'effect'
 
 import {SqlClient, SqlSchema} from 'effect/sql'
 
+import {Wall} from '@deslop/components/wall'
 import {everySoOften} from '@deslop/runtime/server/rounds'
 import {DateTimeUtcFromFiniteMillis} from '@deslop/runtime/shared/time'
-import {watchTiles} from '@deslop/runtime/shared/wall'
+import {watchWall} from '@deslop/runtime/shared/wall'
 
-import {appsOf} from './apps.ts'
+import {appsOf, squaresOf} from './apps.ts'
 import {AppChoice} from './contract.ts'
 
 import {readIncidents} from '#telemetry/notifications.ts'
@@ -18,19 +33,23 @@ export class Health extends Context.Service<Health>()('@deslop/scope/health/serv
 	make: Effect.gen(function* () {
 		const sql = yield* SqlClient.SqlClient
 		const telemetry = yield* Telemetry
-		const apps = Effect.gen(function* () {
-			const found = yield* Effect.provideService(readIncidents, SqlClient.SqlClient, sql)
-			return appsOf(yield* telemetry.day, found, yield* DateTime.now)
+		const incidents = Effect.provideService(readIncidents, SqlClient.SqlClient, sql)
+		const wall = Effect.gen(function* () {
+			const told = yield* incidents
+			const now = yield* DateTime.now
+			const week = yield* telemetry.week
+			const day = yield* telemetry.day
+			return Wall.make({
+				squares: Option.some(squaresOf(week, told.incidents, now)),
+				tiles: Array.map(appsOf(day, told, now), Struct.get('tile'))
+			})
 		})
 		// How they stood last, renewed whether or not anyone looks, so opening Scope waits for no read.
-		const stands = yield* PubSub.sliding<Exit.Exit<Effect.Success<typeof apps>, Effect.Error<typeof apps>>>({
-			capacity: 1,
-			replay: 1
-		})
+		const stands = yield* PubSub.sliding<Exit.Exit<Wall, Effect.Error<typeof wall>>>({capacity: 1, replay: 1})
 		yield* everySoOften(
 			'Health.look',
 			{every: '24 seconds', failed: 'How the apps stand could not be read'},
-			Effect.exit(apps).pipe(
+			Effect.exit(wall).pipe(
 				Effect.tap(found => PubSub.publish(stands, found)),
 				Effect.flatten,
 				Effect.as(false)
@@ -54,12 +73,15 @@ export class Health extends Context.Service<Health>()('@deslop/scope/health/serv
 					const lastEvents = HashMap.fromIterable(
 						Array.map(yield* findLastEvents(), event => Tuple.make(event.app, event.lastEvent))
 					)
-					return Array.map(yield* apps, found => ({...found, lastEvent: HashMap.get(lastEvents, found.app)}))
+					return Array.map(appsOf(yield* telemetry.day, yield* incidents, yield* DateTime.now), found => ({
+						...found,
+						lastEvent: HashMap.get(lastEvents, found.app)
+					}))
 				})
 			),
-			watch: watchTiles(
+			watch: watchWall(
 				// Whoever finds the last look failed looks again.
-				Stream.mapEffect(Stream.fromPubSub(stands), last => (Exit.isSuccess(last) ? last : apps)),
+				Stream.mapEffect(Stream.fromPubSub(stands), last => (Exit.isSuccess(last) ? last : wall)),
 				'The telemetry storage could not be read.'
 			)
 		}

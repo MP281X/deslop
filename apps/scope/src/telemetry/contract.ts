@@ -5,7 +5,7 @@ import {Model} from 'effect/schema'
 import {LocalCause} from '@deslop/runtime/shared/cause'
 import {DateTimeUtcFromFiniteMillis, DurationFromFiniteMillis} from '@deslop/runtime/shared/time'
 
-// Every range is counted in this many slots, the newest last: three to each hour of a day.
+// A day is drawn in this many slots, the newest last: three to each hour.
 export const SLOTS = 72
 
 export class TelemetryError extends Schema.TaggedError<TelemetryError, {readonly brand: unique symbol}>()(
@@ -125,6 +125,13 @@ export class StoredTrace extends Model.Class<StoredTrace>('StoredTrace')({
 // A trace deleted before all its spans were.
 export class DroppedTrace extends Model.Class<DroppedTrace>('DroppedTrace')({trace: Schema.Int}) {
 	static readonly table = 'dropped_traces'
+}
+
+// A quarter of an hour Scope was there to hear in, counted from 1970.
+export class HeardQuarter extends Schema.Class<HeardQuarter, {readonly brand: unique symbol}>('scope/HeardQuarter')({
+	quarter: Schema.Int
+}) {
+	static readonly table = 'heard'
 }
 
 // A span with constant attribute keys and its SQL statement stripped from its attributes; its row id keys its search entry.

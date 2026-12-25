@@ -1,4 +1,4 @@
-import {Array, Clock, Duration, Effect, Number, Option, Schema, Struct} from 'effect'
+import {Array, Clock, DateTime, Duration, Effect, Number, Option, Schema, Struct} from 'effect'
 
 import {SqlClient, SqlSchema} from 'effect/sql'
 
@@ -40,11 +40,11 @@ export class RouteIncident extends Schema.Class<RouteIncident, {readonly brand: 
 	version: Schema.OptionFromNullOr(ReleaseVersion)
 }) {}
 
-// Every incident of the last day: a chain of failures of completed, identified operations, each less than ten minutes after the one before, that met the rule once. Chains are read as far back as any failure is kept, so a long one keeps its first failure and the id it opened with; the index alone says which failures can belong to one of the last day, and only those are looked up.
+// Every incident of the last week: a chain of failures of completed, identified operations, each less than ten minutes after the one before, that met the rule once. Chains are read as far back as any failure is kept, so a long one keeps its first failure and the id it opened with; the index alone says which failures can belong to one of the last week, and only those are looked up.
 const listIncidents = Effect.fnUntraced(function* (end: number) {
 	const sql = yield* SqlClient.SqlClient
 	const quiet = Duration.toMillis(RULES.quiet)
-	const day = end - Duration.toMillis(Duration.days(1))
+	const week = end - Duration.toMillis(Duration.weeks(1))
 	// The rule's window in whole minutes: a failure meets it with the failures of the nine minutes before its own.
 	const window = Number.decrement(Math.floor(Duration.toMinutes(RULES.quiet)))
 	return yield* SqlSchema.findAll({
@@ -54,8 +54,8 @@ const listIncidents = Effect.fnUntraced(function* (end: number) {
 				SELECT id, name, start, start - lag(start) OVER (PARTITION BY name ORDER BY start) >= ${quiet} AS apart
 				FROM traces INDEXED BY traces_by_operation_failure WHERE NOT waits AND broken IS NOT NULL AND start < ${end}
 			), late AS (
-				SELECT name, max(start) FILTER (WHERE apart AND start < ${day}) AS since
-				FROM spaced GROUP BY name HAVING max(start) >= ${day}
+				SELECT name, max(start) FILTER (WHERE apart AND start < ${week}) AS since
+				FROM spaced GROUP BY name HAVING max(start) >= ${week}
 			), fails AS (
 				SELECT r.service, r.runtime, t.name, t.start, CAST(t.start / 60000 AS INTEGER) AS minute,
 					t.start - lag(t.start) OVER (PARTITION BY r.service, r.runtime, t.name ORDER BY t.start) AS gap
@@ -78,14 +78,19 @@ const listIncidents = Effect.fnUntraced(function* (end: number) {
 				${end} - max(start) < ${quiet} AS open,
 				row_number() OVER (PARTITION BY service, runtime, name ORDER BY chain DESC) = 1 AS newest
 			FROM met GROUP BY service, runtime, name, chain
-			-- A recovery is told for a day.
-			HAVING max(meets) AND max(start) >= ${day}`
+			HAVING max(meets) AND max(start) >= ${week}`
 	})()
 })
 
-// Every route with an incident, among those that ran in the last hour and ten minutes.
+// Every route with an incident, among those that ran in the last hour and ten minutes. A recovery is told for a day.
 const listRoutes = Effect.fnUntraced(function* (end: number, incidents: readonly Incident[]) {
 	const sql = yield* SqlClient.SqlClient
+	const day = DateTime.makeUnsafe(end - Duration.toMillis(Duration.days(1)))
+	const told = Array.filter(
+		incidents,
+		incident => incident.newest && DateTime.isGreaterThanOrEqualTo(incident.chainEnd, day)
+	)
+	if (Array.isReadonlyArrayEmpty(told)) return []
 	return yield* SqlSchema.findAll({
 		Request: Schema.Struct({incidents: Schema.fromJsonString(Schema.Array(Incident))}),
 		Result: RouteIncident,
@@ -105,7 +110,7 @@ const listRoutes = Effect.fnUntraced(function* (end: number, incidents: readonly
 			), chains AS MATERIALIZED (
 				SELECT value ->> 'service' AS service, value ->> 'runtime' AS runtime, value ->> 'name' AS name,
 					value ->> 'chainStart' AS chainStart, value ->> 'chainId' AS chainId, value ->> 'open' AS open
-				FROM json_each(${asked.incidents}) WHERE value ->> 'newest'
+				FROM json_each(${asked.incidents})
 			), newest AS (
 				-- Beside a max, SQLite takes the other columns from its row.
 				SELECT service, runtime, name, lower(hex(traceId)) AS trace, failingSpan, error, version, max(start)
@@ -118,10 +123,10 @@ const listRoutes = Effect.fnUntraced(function* (end: number, incidents: readonly
 			JOIN chains USING (service, runtime, name)
 			LEFT JOIN newest USING (service, runtime, name)
 `
-	})({incidents})
+	})({incidents: told})
 })
 
-// The last day's incidents and the routes they are told of, both to the last whole minute and from one state of the store, whatever arrives meanwhile.
+// The last week's incidents and the routes they are told of, both to the last whole minute and from one state of the store, whatever arrives meanwhile.
 export const readIncidents = Effect.gen(function* () {
 	const sql = yield* SqlClient.SqlClient
 	const end = Math.floor((yield* Clock.currentTimeMillis) / 60_000) * 60_000
