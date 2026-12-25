@@ -153,6 +153,28 @@ export class Media extends Context.Service<Media>()('@deslop/stash/media/server/
 			return Option.flatMap((yield* probe(file)).format, Struct.get('duration'))
 		})
 
+		// Whether a video has a whole frame at least every 10 seconds, from its start to its end.
+		const hasWholeFrames = Effect.fnUntraced(function* (video: string, seconds: number) {
+			const packets = yield* local(
+				'ffprobe',
+				'list the frames',
+				['-select_streams', 'v:0', '-show_entries', 'packet=pts_time,flags', '-of', 'csv=p=0', video],
+				ByteSize.mebibytes(64)
+			)
+			const times = pipe(
+				new TextDecoder().decode(packets),
+				String.split('\n'),
+				Array.filter(String.includes(',K')),
+				Array.map(line => Number.parse(Array.headNonEmpty(String.split(line, ',')))),
+				Array.getSomes
+			)
+			return pipe(
+				[0, ...times],
+				Array.zip([...times, seconds]),
+				Array.every(gap => gap[1] - gap[0] <= 10)
+			)
+		})
+
 		const sample = Effect.fnUntraced(function* (video: string, work: string) {
 			const length = yield* Effect.fromOption(yield* lengthOf(video), () =>
 				MediaError.make({message: 'The video duration is unknown; frames could not be sampled.'})
@@ -160,31 +182,22 @@ export class Media extends Context.Service<Media>()('@deslop/stash/media/server/
 			const seconds = Duration.toSeconds(length)
 			// A still every 15 seconds, 12 to 48 of them, so a short clip shows its captions and a long talk its slides.
 			const count = Number.clamp(Math.ceil(seconds / 15), {maximum: 48, minimum: 12})
-			const decode = Effect.fnUntraced(function* (frames: readonly string[]) {
-				yield* local('ffmpeg', 'sample the video', [
-					...frames,
-					'-i',
-					video,
-					'-vf',
-					`fps=${count}/${seconds},scale='min(1024,iw)':-2`,
-					'-frames:v',
-					`${count}`,
-					'-q:v',
-					'5',
-					path.join(work, 'frame-%02d.jpg')
-				])
-				return Array.filter(yield* fs.readDirectory(work), String.startsWith('frame-'))
-			})
-			// Past 12 stills they stand 15 seconds or more apart, and most videos have whole frames more often than that: decoding those alone takes a quarter of the time. A video with too few is decoded in full.
-			const files = yield* count > 12
-				? decode(['-skip_frame', 'nokey']).pipe(
-						Effect.option,
-						Effect.map(Option.filter(found => found.length >= Number.decrement(count))),
-						Effect.flatMap(Option.match({onNone: () => decode([]), onSome: Effect.succeed}))
-					)
-				: decode([])
+			yield* local('ffmpeg', 'sample the video', [
+				// Past 12 stills they stand 15 seconds or more apart. Decoding whole frames alone takes a quarter of the time, but shows an older moment where they are rare.
+				...(count > 12 && (yield* hasWholeFrames(video, seconds)) ? ['-skip_frame', 'nokey'] : []),
+				'-i',
+				video,
+				'-vf',
+				`fps=${count}/${seconds},scale='min(1024,iw)':-2`,
+				'-frames:v',
+				`${count}`,
+				'-q:v',
+				'5',
+				path.join(work, 'frame-%02d.jpg')
+			])
 			return yield* pipe(
-				files,
+				yield* fs.readDirectory(work),
+				Array.filter(String.startsWith('frame-')),
 				Array.sort(Order.String),
 				// oxlint-disable-next-line @deslop/lint/isolate-item-failure -- The ordered frame set and its time offsets belong to one extraction. A missing frame invalidates that extraction.
 				Effect.forEach(

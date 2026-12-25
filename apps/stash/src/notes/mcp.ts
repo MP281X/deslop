@@ -17,15 +17,13 @@ import {Listing} from '#listing/server.ts'
 import {Media} from '#media/server.ts'
 import {Reader} from '#organizing/read.ts'
 import {Pages} from '#rules/server.ts'
-import {picturesIn, pieceOf} from '#sources/document.ts'
+import {picturesIn, pieceOf, tokensOf} from '#sources/document.ts'
 import {reasonOf} from '#tiles/shared.ts'
 
 // Claude Code keeps 25,000 tokens of an answer and drops the text of a longer one before its pictures. This leaves room for what the counts below miss.
 const ANSWER_TOKENS = 23_000
-// Dense Markdown, such as links and timestamps, takes a token for every 2 bytes.
-const TOKEN_BYTES = 2
 // The text of one answer, which leaves room for a picture.
-const TEXT_BYTES = 40_000
+const TEXT_TOKENS = 20_000
 const TOKEN_PIXELS = 750
 // So one picture takes at most 1,600 tokens.
 const PICTURE_PIXELS = 1600 * TOKEN_PIXELS
@@ -160,10 +158,6 @@ export const notesTools = Toolkit.merge(
 
 const noPicture = answered(NotesError.make({message: 'No such picture.'}))
 
-function tokensOf(text: string) {
-	return Math.ceil(new TextEncoder().encode(text).byteLength / TOKEN_BYTES)
-}
-
 // The pixels of a WebP picture ffmpeg drew: one with transparency says its size, less one, in a header of its own.
 function pixelsOf(webp: Uint8Array) {
 	const view = new DataView(webp.buffer, webp.byteOffset, webp.byteLength)
@@ -182,7 +176,7 @@ const answer = Effect.fnUntraced(function* (
 	output: (parts: readonly Prompt.ToolModelOutputPart[]) => Effect.Effect<void>,
 	note: Option.Option<{id: NoteId; status: string}>
 ) {
-	const chunk = Option.isSome(input.picture) ? '' : pieceOf(markdown, {bytes: TEXT_BYTES, offset: input.offset})
+	const chunk = Option.isSome(input.picture) ? '' : pieceOf(markdown, {offset: input.offset, tokens: TEXT_TOKENS})
 	const next = Option.liftPredicate(
 		input.offset + chunk.length,
 		offset => Option.isNone(input.picture) && offset < markdown.length
@@ -201,7 +195,8 @@ const answer = Effect.fnUntraced(function* (
 					Effect.flatMap(image => media.view(image, PICTURE_PIXELS)),
 					Effect.tapError(error => Effect.logWarning('An agent was not shown a picture', error)),
 					Effect.option,
-					Effect.map(bytes => ({...found, bytes}))
+					// Its whole words stand in the text.
+					Effect.map(bytes => ({bytes, label: String.takeLeft(found.label, 200), position: found.position}))
 				),
 			{concurrency: 4}
 		),
