@@ -8,7 +8,7 @@ import type {Stage} from './stage.ts'
 import type {Camera} from '#game/camera.ts'
 import type {Figure} from '#game/figure.ts'
 import {TICKS} from '#game/world.ts'
-import {CLOTHES} from '#rig/colours.ts'
+import {SCARVES, STONE_SCARVES} from '#rig/colours.ts'
 import {add, clamp, cross, normal, scale, sub} from '#rig/space.ts'
 import type {Vector} from '#rig/space.ts'
 
@@ -50,8 +50,8 @@ export class Scarves implements Thing {
 	private readonly sides: Vector[] = []
 	private readonly points: Vector[] = Array.map(NODES, () => [0, 0, 0] satisfies Vector)
 	// By rider, then by ribbon. A ribbon has its owner's colour and never burns.
-	private readonly scarves = new Float32Array(CLOTHES.length * 6)
-	private readonly heat = new Float32Array(CLOTHES.length * 2)
+	private readonly scarves = new Float32Array(SCARVES.length * 6)
+	private readonly heat = new Float32Array(SCARVES.length * 2)
 
 	constructor(stage: Stage) {
 		const triangles = Array.flatMap(STRIPS, strip =>
@@ -61,9 +61,6 @@ export class Scarves implements Thing {
 				Array.flatMap(node => Array.map([0, 1, 2, 1, 3, 2], corner => (strip * NODES.length + node) * 2 + corner))
 			)
 		)
-		Array.forEach(CLOTHES, (clothes, n) => {
-			this.scarves.set(clothes.subarray(33, 36), n * 3)
-		})
 		this.gl = stage.gl
 		this.stage = stage
 		this.corners = stage.slate(this.cloth)
@@ -145,7 +142,8 @@ export class Scarves implements Thing {
 		const flat = normal(cross(along, [0.05, 1, 0.1]))
 		const up = cross(flat, along)
 		const end = u > 0.72 ? 1 - (u - 0.72) * 2.3 : 1
-		const wide = figure.near * (tail === 1 ? 0.24 : 0.34) * (0.45 + 0.75 * Number.min(1, u * 3)) * end
+		// Only people wear one.
+		const wide = figure.near * figure.person * (tail === 1 ? 0.24 : 0.34) * (0.45 + 0.75 * Number.min(1, u * 3)) * end
 		const c = Math.cos(turned) * wide
 		const s = Math.sin(turned) * wide
 		const side = [flat[0] * c + up[0] * s, flat[1] * c + up[1] * s, flat[2] * c + up[2] * s] satisfies Vector
@@ -199,6 +197,9 @@ export class Scarves implements Thing {
 		const drawn = {strips: 8}
 		for (const figure of figures) {
 			this.heat[figure.place] = figure.rider.heat
+			// Wings and ribbons of the computer's riders are stone too.
+			const colour = mixed(STONE_SCARVES[figure.place] ?? [1, 1, 1], SCARVES[figure.place] ?? [1, 1, 1], figure.person)
+			this.scarves.set(colour, figure.place * 3)
 			for (const tail of TAILS) {
 				const long = this.hang(figure, tail, tick, camera.origin)
 				if (figure.wing > 0.01) this.spread(figure, tail, tick, camera.origin)

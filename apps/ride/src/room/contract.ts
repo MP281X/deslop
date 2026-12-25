@@ -47,7 +47,11 @@ export const NO_GIFT = VariantId.make('none')
 export const TODAY = Choice.make({
 	gifts: today('glide', 'hit', 'throw', 'pull'),
 	one: {look: VariantId.make('painted'), steering: VariantId.make('brush')},
-	several: {giants: today('antlers'), land: today('hills'), together: today('tall', 'throw')},
+	several: {
+		giants: today('antlers'),
+		land: today('hills'),
+		together: today('tall', 'throw', 'tower', 'ring', 'hands', 'gust')
+	},
 	sliders: {
 		camera: SLIDERS.camera.start,
 		dive: SLIDERS.dive.start,
@@ -111,6 +115,8 @@ export class Mark extends Schema.Class<Mark, {readonly brand: unique symbol}>('r
 	// Seconds since the last bump, since a thumb last held, since the last throw, and since the thumb came down.
 	hurt: Schema.Finite,
 	idle: Schema.Finite,
+	// On whose hands it stands.
+	on: Schema.OptionFromOptionalKey(Place),
 	rode: Schema.Finite,
 	s: within(REACH.along),
 	// 1, or less while a broken heart slows this rider's time down.
@@ -190,7 +196,7 @@ export class Join extends Schema.Class<Join, {readonly brand: unique symbol}>('r
 	place: Place,
 	ride: GameState,
 	// Another name whenever TODAY changes: a page from before is not understood then and is opened anew, or it would bring its old choice along for everybody.
-	today: Schema.tag('gifts')
+	today: Schema.tag('friends')
 }) {}
 
 export class Welcome extends Schema.Class<Welcome, {readonly brand: unique symbol}>('ride/Welcome')({
