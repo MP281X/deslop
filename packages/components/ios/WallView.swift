@@ -311,10 +311,13 @@ struct TileFace: View {
 
   private var icons: some View {
     GeometryReader { room in
-      let across = room.size.width < 200 ? 3 : 6
+      // Four stand as a square, and a second row stands only where the first is full.
+      let wide = room.size.width < 200 ? (tile.held.count == 4 ? 2 : 3) : 6
+      let across = max(1, min(wide, tile.held.count))
+      let rows = tile.held.count > across ? 2 : 1
       let side = min(room.size.width * 0.72 / CGFloat(across), room.size.height * 0.32, 44)
       VStack(spacing: 0) {
-        ForEach(0..<2, id: \.self) { row in
+        ForEach(0..<rows, id: \.self) { row in
           Spacer(minLength: 0)
           HStack(spacing: 0) {
             ForEach(0..<across, id: \.self) { column in
@@ -325,8 +328,8 @@ struct TileFace: View {
               .frame(maxWidth: .infinity, maxHeight: side)
             }
           }
-          if row == 1 { Spacer(minLength: 0) }
         }
+        Spacer(minLength: 0)
       }
       .padding(.horizontal, 8)
       .frame(width: room.size.width, height: room.size.height)
