@@ -68,7 +68,7 @@ void main() {
 		if (up < 1.6) push += q / max(r, 0.2) * (1.0 - smoothstep(0.3, 2.2, r)) * (1.6 - up);
 		shade = max(shade, 1.0 - smoothstep(riders[i].w * 0.8, riders[i].w, length(q * vec2(1.0, 0.7))));
 	}
-	Blade g = Blade(a, p, push, vec3(p.x, y, -p.y), l, vec4(b.z, fract(b.w * 13.7), s2, s3), d, grow, high, shade, wind);
+	Blade g = Blade(a, p, push, vec3(p.x, y, -p.y), l, vec4(b.z, fract(b.w * 13.7), s2, s3), d, grow, high, shade, wind, whose(p));
 	vec3 w = stand(g);
 	c = haze(blade(g), w, d);
 	gl_Position = VP * vec4(w, 1.0);

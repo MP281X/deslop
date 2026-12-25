@@ -195,6 +195,28 @@ describe('friends', () => {
 		world.step(1 / FRAMES, Option.some(0.5))
 		assert.strictEqual(world.choice.sliders.gravity, 40)
 	})
+
+	it('get other land ahead without a step, the same as who joins later', () => {
+		const world = together(1, 0)
+		const giants = Change.cases.Turned.make({axis: 'giants', isOn: true, variant: VariantId.make('new')})
+		const land = Change.cases.Picked.make({axis: 'land', variant: VariantId.make('hills')})
+		const before = world.land.height(5, 290)
+		world.hear(News.cases.Changed.make({at: 0, change: land, from: 300}))
+		world.hear(News.cases.Changed.make({at: 0, change: giants, from: 900}))
+		world.step(1 / FRAMES, Option.some(0))
+		assert.strictEqual(world.land.height(5, 290), before)
+		const joined = alone()
+		joined.load(world.save())
+		const heights = Array.makeBy(1400, s => world.land.height(5, s))
+		for (const pair of Array.window(heights, 2)) assert.isBelow(Math.abs(pair[1] - pair[0]), 2)
+		assert.deepStrictEqual(
+			Array.makeBy(1400, s => joined.land.height(5, s)),
+			heights
+		)
+		assert.isAbove(world.giants.next(301).s, 300)
+		assert.strictEqual(world.land.here(400).id, 'meadow')
+		assert.deepStrictEqual(joined.giants.next(1000).s, world.giants.next(1000).s)
+	})
 })
 
 it('gives every variant a name of its own in its axis, and starts with what is played today', () => {
@@ -204,5 +226,5 @@ it('gives every variant a name of its own in its axis, and starts with what is p
 	assert.strictEqual(STEERINGS[0].id, TODAY.one.steering)
 	assert.strictEqual(LOOKS[0].id, TODAY.one.look)
 	assert.deepStrictEqual([GIANTS[0].id], TODAY.several.giants)
-	assert.deepStrictEqual([LAND[0].id], TODAY.several.land)
+	assert.strictEqual(LAND[0].id, TODAY.one.land)
 })

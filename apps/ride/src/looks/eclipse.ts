@@ -90,6 +90,7 @@ vec3 dusk(float h) {
 		blade: `
 	float t = b.a.y, k = -b.l.z * 1.6 + (b.r.y - 0.5) * 0.6;
 	vec3 c = k > 0.6 ? vec3(0.70, 0.37, 0.34) : k > 0.1 ? vec3(0.44, 0.23, 0.38) : k > -0.35 ? vec3(0.24, 0.16, 0.38) : vec3(0.15, 0.13, 0.33);
+	c = tinted(tone[b.o + 3].rgb, vec3(0.369, 0.620, 0.180), c);
 	vec4 m = fallen(b.p, b.l.z, b.d);
 	c = mix(mix(c * 0.6, c * 1.25, t), m.rgb, m.a * mix(0.25, 1.0, t));
 	c = mix(c * (1.0 - 0.7 * b.shade), vec3(1.0, 0.72, 0.42), step(0.12, b.shade) * step(b.shade, 0.6) * t);
@@ -119,14 +120,15 @@ vec3 dusk(float h) {
 	c = mix(c, vec3(0.42, 0.21, 0.36), crisp(0.12, k));
 	c = mix(c, vec3(0.66, 0.33, 0.32), crisp(0.62, k));
 	c = mix(c, mix(vec3(0.27, 0.18, 0.44), vec3(0.66, 0.31, 0.36), smoothstep(-1.5, -0.5, k)), runs(g.p, k, g.d) * 0.85);
+	c = tinted(tone[g.o + 3].rgb, vec3(0.369, 0.620, 0.180), c);
 	vec4 m = fallen(g.p, slope, g.d);
 	c = mix(c, m.rgb, m.a * (1.0 - 0.8 * smoothstep(0.12, 0.3, slope)) * (1.0 - 0.45 * smoothstep(80.0, 260.0, g.d)));
 	return mix(c, vec3(1.0, 0.80, 0.50), step(0.35, wave(g.w, 75.0, 16.0) + (r - 0.5) * 0.4) * 0.85);`,
-		haze: 'return mix(c, vec3(0.40, 0.25, 0.38), (1.0 - exp(-max(0.0, d - 40.0) * 0.0040)) * 0.85);',
+		haze: 'return mix(c, tinted(air.rgb, vec3(0.60, 0.75, 0.95), vec3(0.40, 0.25, 0.38)), (1.0 - exp(-max(0.0, d - 40.0) * 0.0040)) * 0.85);',
 		sky: `
 	vec2 q = vec2((atan(r.x, -r.z) - ${X}) * ${Math.cos(Y)}, asin(min(r.y, 0.9999)) - ${Y});
 	float n = texture(paint, vec2(atan(r.x, -r.z) * 0.7, r.y * 2.0)).b - 0.5;
-	vec3 c = mix(vec3(1.0, 0.95, 0.82), dusk(floor((r.y + n * 0.10) * 16.0 + 0.5) / 16.0), crisp(0.235, length(q) + n * 0.05));
+	vec3 c = mix(vec3(1.0, 0.95, 0.82), tinted(air.rgb, vec3(0.60, 0.75, 0.95), dusk(floor((r.y + n * 0.10) * 16.0 + 0.5) / 16.0)), crisp(0.235, length(q) + n * 0.05));
 	return mix(vec3(0.012, 0.012, 0.04), c, crisp(0.116, disc(r, SUN)));`,
 		speck:
 			'return s.made == EARTH ? vec4(vec3(1.0, 0.75, 0.5) * 0.8, 0.8) : s.made == WIND ? vec4(vec3(1.0, 0.85, 0.7) * 0.35, 0.0) : vec4(s.c, 1.0);',

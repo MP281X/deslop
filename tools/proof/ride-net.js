@@ -623,6 +623,7 @@ const CASES = {
 
 const id = name => VariantId.make(name)
 const turn = (axis, name, isOn = true) => Change.cases.Turned.make({axis, isOn, variant: id(name)})
+const pick = land => Change.cases.Picked.make({axis: 'land', variant: id(land)})
 const slide = value => Change.cases.Slid.make({slider: 'gravity', value})
 const say = (phone, rule, friend, values = []) => {
 	const {world} = phone.room
@@ -647,13 +648,16 @@ class Walker extends Giant {
 }
 const {body} = GIANTS[0]
 GIANTS.push({body, giant: (n, stand) => new Walker(n, stand, body), id: id('walker'), name: 'Walker'})
-LAND.push({
-	glsl: '',
-	height: (_, s, under) => under + 5 * Math.sin(s / 20),
+const [today] = LAND
+const waves = {
+	begin: start => {
+		const way = today.begin(start)
+		return Object.assign(Object.create(way), {height: (x, s) => way.height(x, s) + 5 * Math.sin((s - start.from) / 20)})
+	},
 	id: id('waves'),
-	name: 'Waves',
-	stand: Option.none()
-})
+	name: 'Waves'
+}
+LAND.push(waves)
 TOGETHER.push({
 	id: id('push'),
 	name: 'Push',
@@ -707,7 +711,7 @@ const CHECKS = {
 	'all change something at once': game => {
 		const [first, second, third] = game.phones
 		const front = Math.max(...game.phones.map(phone => phone.rider.s))
-		first.room.touch(turn('land', 'waves'))
+		first.room.touch(pick('waves'))
 		second.room.touch(turn('giants', 'walker'))
 		second.room.touch(turn('giants', 'antlers', false))
 		third.room.touch(turn('together', 'push'))
@@ -728,8 +732,8 @@ const CHECKS = {
 		const ways = worlds.map(({giants, land}) =>
 			[0, 90, 400, 900].map(more => [land.height(3, front + more), giants.next(front + more).s])
 		)
-		const walks = spread(worlds.map(world => world.giants.next(world.mine.rider.s).x))
-		say(second, 'push', phones[2], [30])
+		const walks = spread(worlds.map(world => world.giants.next(worlds[0].mine.rider.s).x))
+		say(second, 'push', phones[2], [60])
 		game.ride(0.5)
 		const isPushed = worlds.every(world => world.figure(phones[2].place).rider.air)
 		const isRight =
@@ -739,6 +743,22 @@ const CHECKS = {
 			isRight && ahead > 250 && spread([...began.values()]) < 40,
 			`${round(spread([...began.values()]), 0)} ms apart, ${round(ahead, 0)} m ahead, a giant walks ${round(walks)} m apart`
 		]
+	},
+	'who joins late, lands later, rides the same way': game => {
+		game.ride(90)
+		game.phones[0].leave()
+		game.ride(6)
+		game.join(HOME)
+		game.ride(3)
+		const worlds = game.phones.slice(1).map(phone => phone.room.world)
+		const front = worlds[0].mine.rider.s
+		const seen = worlds.map(({giants, land}) =>
+			[-50, 0, 200, 600, 3000].map(more => {
+				const giant = giants.next(front + more)
+				return [land.height(-9, front + more), land.here(front + more).id, giant.n, giant.s, giant.x, giant.size]
+			})
+		)
+		return [isSame(seen) && seen[0][4][1] !== 'meadow', `${round(front, 0)} m on, in the ${seen[0][1][1]}`]
 	},
 	'a touch without a line, and none twice': game => {
 		const [first, second] = game.phones
@@ -778,7 +798,9 @@ const CHECKS = {
 	},
 	'somebody plays with the menu': game => {
 		for (let n = 0; n < 60; n += 1) {
-			game.phones[n % 2].room.touch(n % 4 < 2 ? turn('land', 'waves', n % 8 < 4) : turn('giants', 'walker', n % 8 < 4))
+			game.phones[n % 2].room.touch(
+				n % 4 < 2 ? pick(n % 8 < 4 ? 'waves' : today.id) : turn('giants', 'walker', n % 8 < 4)
+			)
 			game.ride(n % 9 === 0 ? 3 : 0.1)
 		}
 		const worlds = game.phones.map(phone => phone.room.world)
@@ -893,7 +915,7 @@ const CHECKS = {
 			return throws
 		})
 		for (const phone of game.phones) phone.line = {jitter: 25, loss: 0.05, rtt: 200}
-		game.ride(110)
+		game.ride(240)
 		// What is still on its way counts for nobody.
 		const last = Math.min(...game.phones.map(({rider, room}) => room.world.giants.next(rider.s).n))
 		const sure = knows.map(throws => throws.filter(one => Number(one.split(' ').at(-1)) < last).toSorted())

@@ -12,16 +12,25 @@ export const quilt = makeLook({
 	isSmooth: true,
 	lines: {giant: 0, rider: 0.021},
 	name: 'Quilt',
-	// dye: one of the seven cloths, k how much light falls. dyed: the same without borders, for where squares are too small to see. prints: how much of a print lies here, `which` picks dots, stripes, checks or none. stitch: a dashed thread, `off` from it and `run` along it. bend: the rows wander as the bends in land/hills.ts do.
+	// piece: one of the seven cloths, in the colours of the place that begin at o. over: a colour of the sky. dye: the cloth for so much light k. dyed: the same without borders, for where squares are too small to see. prints: how much of a print lies here, `which` picks dots, stripes, checks or none. stitch: a dashed thread, `off` from it and `run` along it. bend: the rows wander as the bends in land/hills.ts do.
 	own: `
 const vec3 CLOTH[7] = vec3[7](vec3(0.10, 0.26, 0.33), vec3(0.16, 0.42, 0.42), vec3(0.28, 0.55, 0.38), vec3(0.53, 0.69, 0.35), vec3(0.86, 0.80, 0.42), vec3(0.95, 0.64, 0.36), vec3(0.90, 0.42, 0.34));
+// What a meadow's own ground has instead of each cloth, and where that stands in \`tone\`.
+const vec3 GRASS[7] = vec3[7](vec3(0.10, 0.31, 0.21), vec3(0.14, 0.38, 0.20), vec3(0.21, 0.48, 0.19), vec3(0.37, 0.62, 0.18), vec3(0.84, 0.83, 0.27), vec3(0.96, 0.60, 0.20), vec3(0.96, 0.60, 0.20));
+const int TONE[7] = int[7](0, 1, 2, 3, 5, 6, 6);
 const vec3 CREAM = vec3(1.0, 0.95, 0.84);
-vec3 dye(float k) {
-	return CLOTH[int(clamp(k * 1.45 + 2.8, 0.0, 6.0))];
+vec3 piece(int o, int i) {
+	return tinted(tone[o + TONE[i]].rgb, GRASS[i], CLOTH[i]);
 }
-vec3 dyed(float k) {
+vec3 over(int i, vec3 meadow, vec3 c) {
+	return tinted(mix(high[i].rgb, high[i + 13].rgb, rim.y), meadow, c);
+}
+vec3 dye(int o, float k) {
+	return piece(o, int(clamp(k * 1.45 + 2.8, 0.0, 6.0)));
+}
+vec3 dyed(int o, float k) {
 	float x = clamp(k * 1.45 + 2.3, 0.0, 5.999), i = floor(x);
-	return mix(CLOTH[int(i)], CLOTH[int(i) + 1], x - i);
+	return mix(piece(o, int(i)), piece(o, int(i) + 1), x - i);
 }
 float prints(vec4 t, float which) {
 	return which < 0.3 ? t.r : which < 0.58 ? t.g : which < 0.78 ? t.b : 0.0;
@@ -63,7 +72,7 @@ vec4 pic(vec2 u) {
 	return vec4(1.0 - smoothstep(0.22, 0.28, length(fract(f * n) - 0.5)), c.x, (c.x + c.y) * 0.5, sewn);
 }`,
 	words: {
-		blade: 'return dyed(b.l.x + 0.2 + (b.r.y - 0.5) * 0.8) * mix(0.6, 1.15, b.a.y) * mix(1.0, 0.55, b.shade);',
+		blade: 'return dyed(b.o, b.l.x + 0.2 + (b.r.y - 0.5) * 0.8) * mix(0.6, 1.15, b.a.y) * mix(1.0, 0.55, b.shade);',
 		cloth: `
 	vec3 c = burn(s, vec3(1.0, 0.55, 0.16), vec3(1.0, 0.84, 0.42));
 	float hem = min(s.across, 1.0 - s.across);
@@ -115,11 +124,11 @@ vec4 pic(vec2 u) {
 	float r = h2(mod(i, 40.0)), wide = max(fw.x, fw.y), near = 1.0 - smoothstep(0.12, 0.45, wide);
 	vec2 y = dFdy(u);
 	vec4 t = textureGrad(tile, u, dFdx(u), y + vec2(0.0, (y.y < 0.0 ? -0.02 : 0.02) * org.w));
-	vec3 c = dyed(g.l.x);
+	vec3 c = dyed(g.o, g.l.x);
 	if (near > 0.0) {
 		// By the slope alone, weighed as in lay: a giant's shadow moves and would change the cloth.
 		vec4 l = lay(mid);
-		vec3 cloth = wave(vec3(mid.x, g.w.y, -mid.y), 130.0, 22.0) > 0.3 ? vec3(1.0, 0.78, 0.36) : dye((r - 0.5) * 2.0 - l.z * 1.25 - l.w * 0.35);
+		vec3 cloth = wave(vec3(mid.x, g.w.y, -mid.y), 130.0, 22.0) > 0.3 ? vec3(1.0, 0.78, 0.36) : dye(g.o, (r - 0.5) * 2.0 - l.z * 1.25 - l.w * 0.35);
 		c = mix(c, cloth * mix(0.55, 1.0, smoothstep(-0.8, -0.3, g.l.x + g.l.z * 1.25 + g.l.w * 0.35)), near);
 	}
 	c = mix(c, r > 0.5 ? CREAM : c * 0.55, prints(t, fract(r * 57.3)) * 0.42 * near);
@@ -127,13 +136,13 @@ vec4 pic(vec2 u) {
 	c = mix(mix(c, vec3(0.06, 0.15, 0.17), 0.5 * (1.0 - min(sewn, 1.0))), CREAM, max(0.0, sewn - 1.0));
 	c *= (0.82 + 0.30 * dot(facing(g.l), SUN)) * (0.9 + 0.2 * texture(paint, p / 1.6).a);
 	return c + (c * 0.75 + 0.10) * 0.6 * rush(p, g.d);`,
-		haze: 'return mix(c, vec3(0.58, 0.77, 0.83), (1.0 - exp(-max(0.0, d - 70.0) * 0.0032)) * 0.86);',
+		haze: 'return mix(c, tinted(air.rgb, vec3(0.60, 0.75, 0.95), vec3(0.58, 0.77, 0.83)), (1.0 - exp(-max(0.0, d - 70.0) * 0.0032)) * 0.86);',
 		// Three sheets of dotted cloth, felt clouds sewn on, and two far hills.
 		sky: `
 	vec2 m = vec2(atan(r.x, -r.z), asin(clamp(r.y, -1.0, 1.0)));
 	vec4 felt = texture(paint, m * 2.0);
 	float fine = fwidth(m.y), low = m.y - 0.20 - 0.03 * sin(m.x * 3.0 + 1.0), high = m.y - 0.52 - 0.04 * sin(m.x * 2.3);
-	vec3 c = mix(mix(vec3(0.70, 0.85, 0.87), vec3(0.47, 0.71, 0.83), crisp(0.0, low)), vec3(0.31, 0.55, 0.75), crisp(0.0, high));
+	vec3 c = mix(mix(over(3, vec3(0.56, 0.75, 0.98), vec3(0.70, 0.85, 0.87)), over(2, vec3(0.34, 0.56, 0.94), vec3(0.47, 0.71, 0.83)), crisp(0.0, low)), over(0, vec3(0.17, 0.34, 0.74), vec3(0.31, 0.55, 0.75)), crisp(0.0, high));
 	c = mix(c, vec3(0.94, 0.97, 0.95), 0.26 * (1.0 - crisp(0.13, length(fract(m * 24.0) - 0.5))));
 	c = mix(c, vec3(0.92, 0.96, 0.94), 0.8 * max(stitch(low - 0.012, m.x * 40.0, 0.0018), stitch(high - 0.012, m.x * 40.0, 0.0018)));
 	vec2 g = vec2(m.x / 0.86 + 0.5 * floor(m.y / 0.33), m.y / 0.33), i = floor(g), q = (g - i - vec2(0.5, 0.26)) * vec2(0.86, 0.33);
@@ -155,14 +164,15 @@ vec4 pic(vec2 u) {
 		c = mix(c, mix(cloud, vec3(0.55, 0.42, 0.58), step(0.5, fract(run * 36.0)) * (1.0 - smoothstep(0.0016 - a, 0.0016 + a, abs(d + 0.010)))), 1.0 - smoothstep(-a, a, d));
 	}
 	float far = m.y - 0.075 - 0.028 * sin(m.x * 3.7) - 0.012 * sin(m.x * 9.1), near = m.y - 0.035 - 0.022 * sin(m.x * 4.9 + 2.0) - 0.010 * sin(m.x * 11.0);
-	c = mix(mix(vec3(0.55, 0.76, 0.77), CREAM, 0.7 * stitch(far + 0.009, m.x * 60.0, 0.0014)), c, crisp(0.0, far));
-	c = mix(mix(vec3(0.47, 0.69, 0.68), CREAM, 0.7 * stitch(near + 0.009, m.x * 60.0, 0.0014)), c, crisp(0.0, near));
+	c = mix(mix(over(12, vec3(0.45, 0.66, 0.66), vec3(0.55, 0.76, 0.77)), CREAM, 0.7 * stitch(far + 0.009, m.x * 60.0, 0.0014)), c, crisp(0.0, far));
+	c = mix(mix(over(11, vec3(0.28, 0.49, 0.50), vec3(0.47, 0.69, 0.68)), CREAM, 0.7 * stitch(near + 0.009, m.x * 60.0, 0.0014)), c, crisp(0.0, near));
 	return c * (0.95 + 0.10 * felt.a);`,
-		speck: 'return vec4((s.made == EARTH ? CLOTH[1 + int(s.seed * 4.99)] : s.c) * (s.a.y > 0.0 ? 1.08 : 0.8), 1.0);',
+		speck:
+			'return vec4((s.made == EARTH ? piece(whose(vec2(s.at.x, -s.at.z)), 1 + int(s.seed * 4.99)) : s.c) * (s.a.y > 0.0 ? 1.08 : 0.8), 1.0);',
 		// A round patch, its thread in the colour of the rider above.
 		spot: `
 	float r = length(q);
-	return vec4(mix(dyed(g.l.x) * vec3(0.26, 0.30, 0.38), mix(crew[who].rgb, CREAM, 0.45), stitch(r - 0.72, atan(q.y, q.x) * 2.2282, 0.045)), 1.0);`,
+	return vec4(mix(dyed(g.o, g.l.x) * vec3(0.26, 0.30, 0.38), mix(crew[who].rgb, CREAM, 0.45), stitch(r - 0.72, atan(q.y, q.x) * 2.2282, 0.045)), 1.0);`,
 		stand: `
 	float t = b.a.y, H = min(b.high, mix(0.12, 0.36, b.r.z * b.r.z) * b.grow * smoothstep(0.42, 0.56, textureLod(paint, b.p / 64.0, 1.0).r));
 	vec3 w = b.foot + vec3(((b.r.w - 0.5) * 1.6 + b.wind * 0.3 + b.push.x * 0.8) * t * H, t * H, ((fract(b.r.y * 7.0) - 0.5) * 1.6 - b.push.y * 0.8) * t * H);

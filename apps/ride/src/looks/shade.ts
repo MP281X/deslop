@@ -60,7 +60,7 @@ in float d;
 flat in int who;
 out vec4 o;
 void main() {
-	o = spot(Land(vec2(w.x, -w.z), w, l, d), who, q, riders[who].y);
+	o = spot(Land(vec2(w.x, -w.z), w, l, d, whose(vec2(w.x, -w.z))), who, q, riders[who].y);
 }`,
 			{isClear: skin.look.isClear, layout: this.layout}
 		)

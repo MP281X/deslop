@@ -6,8 +6,8 @@ import {COMMON, GROUND} from './paint.ts'
 
 // Body: anything of clay. c its colour, n which way it faces, r which way that spot faced when it was sculpted, v where on the clay, w where in the world, d how far away, size metres for one of v.
 // hot: how much its heart glows, or how near the heart this piece was. part: which clay, INSIDE where a giant broke open and in patches of its heart, 0 and 1 the cloth of a GIANT, trunk and leaves of a TREE and from 2 on the stones that float. who: which rider or giant. A kind a look does not know looks like the rest.
-// Land: l is how the light falls, see lay in paint.ts.
-// Blade: a is this corner, x across, y 0 at the root and 1 at the tip. foot where it stands, r its rank and three chances of its own, grow how much of it one sees so far away, high how tall it may be before it is in the way, shade a rider's shadow, push how riders bend it, wind how the wind does.
+// Land: l is how the light falls, see lay in paint.ts. o: where the colours of this place begin in `tone`: 0 to 5 its ground from deep shade to full light, 6 and 7 warm patches, 8 and 9 tall blades, root and tip.
+// Blade: l and o as for Land, a is this corner, x across, y 0 at the root and 1 at the tip. foot where it stands, r its rank and three chances of its own, grow how much of it one sees so far away, high how tall it may be before it is in the way, shade a rider's shadow, push how riders bend it, wind how the wind does.
 // Cloth: along metres from the neck, across 0 to 1, front the outer side.
 // Speck: a is this corner of the stroke, at its middle, by the way it flies. made is EARTH, WIND, LINE, which lies the way it flies, or 0. The last two have their own colour.
 const THINGS = `
@@ -20,8 +20,8 @@ const THINGS = `
 #define WIND 2
 #define LINE 3
 struct Body { vec3 c, n, r, v, w; float d, hot, size; int kind, part, who; };
-struct Land { vec2 p; vec3 w; vec4 l; float d; };
-struct Blade { vec2 a, p, push; vec3 foot; vec4 l, r; float d, grow, high, shade, wind; };
+struct Land { vec2 p; vec3 w; vec4 l; float d; int o; };
+struct Blade { vec2 a, p, push; vec3 foot; vec4 l, r; float d, grow, high, shade, wind; int o; };
 struct Cloth { vec3 c, n, w; float along, across, heat, d; int who; bool front; };
 struct Speck { vec3 a, c, at, by; float wide, along, seed, d; int made; };
 `
@@ -94,6 +94,11 @@ vec3 seen(vec4 q, vec3 w, float d) {
 }
 float luma(vec3 c) {
 	return dot(c, vec3(0.3, 0.59, 0.11));
+}
+// A look's own colour c of a green meadow, the nearer to this land's hue the less that is the meadow's.
+vec3 tinted(vec3 own, vec3 meadow, vec3 c) {
+	vec3 k = own / luma(own);
+	return mix(c, k * luma(c), min(0.72, distance(k, meadow / luma(meadow)))) * clamp(luma(own) / luma(meadow), 0.85, 1.35);
 }
 // A border as sharp as the screen can show.
 float crisp(float e, float v) {

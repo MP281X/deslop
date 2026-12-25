@@ -1,10 +1,12 @@
-// Today's land: one long run of hills with banks at the sides.
-import {Number, Option} from 'effect'
+// The way as it was at first: the meadow, on and on, with giants all of one size.
+import {Number} from 'effect'
 
-import type {Lie, Shape} from './ground.ts'
+import type {Stand, Start, Trail, View} from './ground.ts'
+import {bend, valley} from './land.ts'
+import {meadow} from './meadow.ts'
 
 import {TALL_RAMP, isTall} from '#giants/tall.ts'
-import {hash, mix, smooth} from '#rig/space.ts'
+import {hash, mix} from '#rig/space.ts'
 import {VariantId} from '#room/contract.ts'
 
 // Even knots are valleys, odd ones peaks. Every eighth valley has a giant in it, and the two hills before it are its run-up: a tall one to dive from, a ramp to leave from.
@@ -14,18 +16,23 @@ const FIRST = 4
 const APART = [50, 40, 38, 38, 38, 46, 58, 44]
 const HIGH = [1, 17, 2, 19, 3, 33, 0, 18]
 
-// Everything that repeats, repeats every 256 metres.
-const TURN = (2 * Math.PI) / 256
-
 class Knots {
-	private readonly places = [-70, 0]
+	private readonly places: number[]
 	private readonly heights = [6, 33]
+	private readonly stands: Stand[] = []
 	private count = 2
+	private ahead = 0
 	private last = 0
+
 	private readonly hasTall: boolean
 
-	constructor(lie: Lie) {
-		this.hasTall = lie.hasTall
+	constructor(start: Start) {
+		this.places = [start.from - 70, start.from]
+		this.hasTall = start.hasTall
+	}
+
+	private isTall(n: number) {
+		return this.hasTall && isTall(n)
 	}
 
 	place(index: number) {
@@ -46,6 +53,16 @@ class Knots {
 		)
 	}
 
+	stand(n: number) {
+		return (this.stands[n] ??= {isTall: this.isTall(n), s: this.place(FIRST + n * EVERY) - 4, size: 1, x: 0, y: 1})
+	}
+
+	next(s: number) {
+		while (this.ahead > 0 && this.stand(Number.decrement(this.ahead)).s >= s) this.ahead -= 1
+		while (this.stand(this.ahead).s < s) this.ahead += 1
+		return this.ahead
+	}
+
 	private grow(n: number) {
 		const role = (((n - FIRST) % EVERY) + EVERY) % EVERY
 		const odd = role > 0 && role < 5
@@ -53,39 +70,25 @@ class Knots {
 		const range = n % 2 === 1 ? 8 : 4
 		const higher = odd ? (hash(n * 7 + 2) - 0.5) * range : 0
 		this.places[n] = (this.places[Number.decrement(n)] ?? 0) + (APART[role] ?? 0) + further
-		const isLow = this.hasTall && role === 7 && isTall(Number.increment(n - FIRST) / EVERY)
+		const isLow = role === 7 && this.isTall(Number.increment(n - FIRST) / EVERY)
 		this.heights[n] = isLow ? TALL_RAMP : (HIGH[role] ?? 0) + higher
 		this.count += 1
 	}
 }
 
-const knots = new Knots({hasTall: false})
-const flat = new Knots({hasTall: true})
-function profile(s: number, lie: Lie) {
-	return (lie.hasTall ? flat : knots).profile(s)
-}
+// It ends nowhere.
+const VIEW: View = {ahead: meadow, behind: meadow, border: 1e9}
 
-export const hills: Shape = {
-	glsl: `
-	float a=abs(p.x),b=5.*sin(p.x*.055+p.y*TURN*3.)-5.*sin(p.y*TURN*3.);
-	return under+profile(p.y+b)*(1.-.35*smoothstep(20.,90.,a))
-		+smoothstep(17.,74.,a)*(20.+9.*sin(p.y*TURN*2.+(p.x>0.?1.3:4.))+5.*sin(p.y*TURN*5.+p.x*.05))
-		+.006*p.x*p.x*(1.-smoothstep(20.,60.,a));`,
-	height(x, s, under, lie) {
-		const away = Math.abs(x)
-		const bend = 5 * Math.sin(x * 0.055 + s * TURN * 3) - 5 * Math.sin(s * TURN * 3)
-		const bank =
-			smooth(17, 74, away) *
-			(20 + 9 * Math.sin(s * TURN * 2 + (x > 0 ? 1.3 : 4)) + 5 * Math.sin(s * TURN * 5 + x * 0.05))
-		return (
-			under +
-			profile(s + bend, lie) * (1 - 0.35 * smooth(20, 90, away)) +
-			bank +
-			0.006 * x * x * (1 - smooth(20, 60, away))
-		)
+export const hills: Trail = {
+	begin: start => {
+		const knots = new Knots(start)
+		return {
+			height: (x, s) => valley(knots.profile(s + bend(x, s)), x, s),
+			next: s => knots.next(s),
+			stand: n => knots.stand(n),
+			view: () => VIEW
+		}
 	},
 	id: VariantId.make('hills'),
-	name: 'Hills',
-	profile,
-	stand: Option.some(n => ({s: knots.place(FIRST + n * EVERY) - 4, y: 1}))
+	name: 'Hills'
 }

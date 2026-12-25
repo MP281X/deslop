@@ -55,7 +55,7 @@ in vec4 l;
 in float d;
 out vec4 o;
 void main() {
-	o = vec4(haze(ground(Land(vec2(w.x, -w.z), w, l, d)), w, d), 1.0);
+	o = vec4(haze(ground(Land(vec2(w.x, -w.z), w, l, d, whose(vec2(w.x, -w.z)))), w, d), 1.0);
 }`,
 			{layout: this.layout}
 		)

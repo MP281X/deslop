@@ -1,5 +1,5 @@
 // The rules of one game: the land, the giants, four riders and what they do to each other, for the choice it is given. Numbers only: no page, no drawing, no network.
-import {Array, Equal, HashSet, MutableHashSet, Number, Option, Predicate, Struct, pipe} from 'effect'
+import {Array, Equal, HashSet, MutableHashSet, Number, Option, Predicate, pipe} from 'effect'
 
 import {Dice} from './dice.ts'
 import {bumped, landed, shattered, stomped, tossed} from './effects.ts'
@@ -47,24 +47,24 @@ export function picked<Kind extends Variant>(list: readonly [Kind, ...Kind[]], i
 	)
 }
 
-// Without land or giants there is no game, so with none this version knows it is the first.
+// Without giants there is no game, so with none this version knows it is the first.
 function some<Kind extends Variant>(list: readonly [Kind, ...Kind[]], ids: readonly VariantId[]) {
 	const chosen = on(list, ids)
 	return Array.isReadonlyArrayNonEmpty(chosen) ? chosen : [list[0]]
 }
 
-// Metres before a giant within which nobody is thrown up by a gift.
+// Metres before a giant of life-size within which nobody is thrown up by a gift.
 const CLEAR = 100
 
-// The way as this choice has it, from this giant and so many metres on.
-function sectionOf(choice: Choice, first: number, from: number) {
-	return Section.make({
-		first,
-		from,
-		giants: choice.several.giants,
-		hasTall: Array.contains(choice.several.together, TALL),
-		land: choice.several.land
-	})
+// The way as this choice has it, from this giant and so many metres on. A land that is the same as `before` just goes on.
+function sectionOf(choice: Choice, first: number, from: number, before = Option.none<Section['land']>()) {
+	const hasTall = Array.contains(choice.several.together, TALL)
+	const land = pipe(
+		before,
+		Option.filter(old => old.id === choice.one.land && old.hasTall === hasTall),
+		Option.getOrElse(() => ({first, from, hasTall, id: choice.one.land}))
+	)
+	return Section.make({first, from, giants: choice.several.giants, land})
 }
 
 export type Played = {readonly id: VariantId; readonly rule: Rule}
@@ -72,8 +72,8 @@ export type Played = {readonly id: VariantId; readonly rule: Rule}
 export abstract class Game {
 	choice: Choice
 	readonly dice: Dice
-	readonly land = new Ground([LAND[0]])
-	readonly giants = new Crowd()
+	readonly land = new Ground(LAND[0])
+	readonly giants = new Crowd(this.land)
 	readonly pilot = new Pilot(STEERINGS[0], this.land)
 	readonly strokes: Strokes
 	readonly figures: readonly [Figure, ...Figure[]]
@@ -160,7 +160,7 @@ export abstract class Game {
 	// As long as giants too tall for one stand on the way, there is somebody to throw you.
 	private follow() {
 		for (const figure of this.figures) figure.rider.stand(Option.none())
-		const more = Array.some(this.sections, Struct.get('hasTall')) ? [TALL] : []
+		const more = Array.some(this.sections, section => section.land.hasTall) ? [TALL] : []
 		const kinds = on(TOGETHER, [...this.choice.several.together, ...more])
 		this.rules = Array.map(kinds, kind => ({id: kind.id, rule: kind.rule(this)}))
 	}
@@ -184,20 +184,19 @@ export abstract class Game {
 
 	private lay(sections: Array.NonEmptyReadonlyArray<Section>, kept: number) {
 		this.sections = sections
-		const laid = Array.map(sections, section => ({
-			first: section.first,
-			from: section.from,
-			hasTall: section.hasTall,
-			kinds: some(GIANTS, section.giants),
-			shapes: some(LAND, section.land)
+		const lands = Array.map(sections, section => ({
+			first: section.land.first,
+			from: section.land.from,
+			hasTall: section.land.hasTall,
+			trail: picked(LAND, section.land.id)
 		}))
-		// Where only the giants change the land has no seam.
-		const [first, ...others] = laid
-		this.land.stretches = [
-			first,
-			...Array.filter(others, (one, n) => !Equal.equals([one.shapes, one.hasTall], [laid[n]?.shapes, laid[n]?.hasTall]))
-		]
-		this.giants.line(laid, kept)
+		// Where only the giants change the land goes on.
+		const [first, ...others] = lands
+		this.land.lay([first, ...Array.filter(others, (land, n) => land.from !== lands[n]?.from)])
+		this.giants.line(
+			Array.map(sections, section => ({first: section.first, kinds: some(GIANTS, section.giants)})),
+			kept
+		)
 	}
 
 	// Other land or giants from so many metres on. What begins shortly before and nobody has reached never comes, so there are few at a time.
@@ -207,7 +206,12 @@ export abstract class Game {
 		const stay = Array.takeWhile(others, section => section.from < from - APART)
 		this.lay([base, ...stay], others[stay.length]?.first ?? Infinity)
 		const first = isNew ? this.giants.next(from).n : 0
-		const section = sectionOf(choice, first, from)
+		const section = sectionOf(
+			choice,
+			first,
+			from,
+			isNew ? Option.some(Array.lastNonEmpty([base, ...stay]).land) : Option.none()
+		)
 		this.lay(isNew ? [base, ...stay, section] : [section], first)
 	}
 
@@ -221,7 +225,7 @@ export abstract class Game {
 			this.pilot.steer(steering)
 			for (const figure of this.figures) figure.drive = steering.drive(figure.rider, this.land)
 		}
-		if (isOther(next => [next.several.land, next.several.giants, Array.contains(next.several.together, TALL)])) {
+		if (isOther(next => [next.one.land, next.several.giants, Array.contains(next.several.together, TALL)])) {
 			this.build(choice, from)
 		}
 		if (isOther(next => next.several.together)) {
@@ -319,7 +323,8 @@ export abstract class Game {
 	// Up into the air by a friend's gift: never past the heart just ahead, never out of a friend's hands, and the computer's rider who runs to catch somebody stays below.
 	private toss(figure: Figure) {
 		if (figure.under.until > this.time || figure.isStruck(this.time)) return
-		if (this.giants.next(figure.rider.s - 7).s < figure.rider.s + CLEAR) return
+		const giant = this.land.stand(this.giants.next(figure.rider.s - 7).n)
+		if (giant.s - giant.size * CLEAR < figure.rider.s) return
 		const more = Number.max(0, figure.rider.tossed.along - figure.rider.vs)
 		figure.rider.nudge(more, 0, 0)
 		// Only if it is faster than how you rise already, and gets away from a hill that rises too.
@@ -357,7 +362,7 @@ export abstract class Game {
 		if (this.giants.isBroken(giant) || Option.isSome(figure.rider.on)) return
 		const met = giant.meet(figure.rider, dt)
 		if (met === 'breaks') {
-			figure.rider.through()
+			figure.rider.through(this.land.stand(giant.n).size)
 			this.shatter(giant, figure)
 		}
 		if (met === 'bounces') {
