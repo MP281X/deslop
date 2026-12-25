@@ -138,11 +138,16 @@ vec2 laid(vec2 p) {
 	vec4 a = texture(paint, vec2(2.0 * p.y - p.x, 2.0 * p.x + p.y) / 64.0), b = texture(paint, vec2(2.0 * p.y + p.x, 2.0 * p.x - p.y).yx / 256.0);
 	return vec2(a.r * 0.55 + b.r * 0.45, a.g);
 }
-// Long strokes that run down a hill, k how much light falls on it: they say how steep it is.
+// Long strokes that run down a hill, k how much light falls on it: they say how steep it is. Most dots have none, so it asks first and says no early.
 float runs(vec2 p, float k, float d) {
-	float g = p.x / 2.0, i = mod(floor(g), 128.0), y = p.y / 16.0 + h1(i) * 7.0, r = h2(vec2(i, mod(floor(y), 16.0))), e = abs(fract(y) - 0.5) * 2.0, a = max(fwidth(g), 0.01);
-	float w = (0.07 + 0.13 * r) * (1.0 - e * e) * (0.4 + 1.2 * texture(paint, vec2(p.x / 4.0, p.y / 32.0)).r), f = abs(fract(g) - 0.5 + (r - 0.5) * 0.5);
-	return (1.0 - smoothstep(w - a, w + a, f)) * step(r, 0.68) * smoothstep(-0.25, -0.55, k) * (1.0 - smoothstep(90.0, 190.0, d));
+	const vec2 SIZE = vec2(4.0, 32.0);
+	vec2 x = dFdx(p), z = dFdy(p);
+	float g = p.x / 2.0, a = max(fwidth(g), 0.01);
+	if (k >= -0.25 || d >= 190.0) return 0.0;
+	float i = mod(floor(g), 128.0), y = p.y / 16.0 + h1(i) * 7.0, r = h2(vec2(i, mod(floor(y), 16.0))), e = abs(fract(y) - 0.5) * 2.0;
+	if (r > 0.68) return 0.0;
+	float w = (0.07 + 0.13 * r) * (1.0 - e * e) * (0.4 + 1.2 * textureGrad(paint, p / SIZE, x / SIZE, z / SIZE).r), f = abs(fract(g) - 0.5 + (r - 0.5) * 0.5);
+	return (1.0 - smoothstep(w - a, w + a, f)) * smoothstep(-0.25, -0.55, k) * (1.0 - smoothstep(90.0, 190.0, d));
 }
 // The light that runs out over the land from a heart that broke: 1 in the middle of the ring.
 float wave(vec3 w, float fast, float wide) {
@@ -186,9 +191,11 @@ vec3 facing(vec4 l) {
 float crest(vec2 p) {
 	return smoothstep(-6.0, 5.0, hh(p) - 0.5 * (hh(p + vec2(0.0, 14.0)) + hh(p - vec2(0.0, 14.0))));
 }
-// Bare rock lies in layers: how much darker or lighter it is here.
+// Bare rock lies in layers: how much darker or lighter it is here. Little of the land is rock.
 float strata(Land g, float r) {
-	vec4 b = texture(paint, vec2(2.0 * g.p.y + g.p.x, 2.0 * g.p.x - g.p.y).yx / 256.0);
+	vec2 p = vec2(2.0 * g.p.x - g.p.y, 2.0 * g.p.y + g.p.x) / 256.0, x = dFdx(p), z = dFdy(p);
+	if (g.rock + (r - 0.5) * 0.5 <= 0.45 || g.d >= 200.0) return 1.0;
+	vec4 b = textureGrad(paint, p, x, z);
 	float m = smoothstep(0.45, 0.55, g.rock + (r - 0.5) * 0.5) * (1.0 - smoothstep(90.0, 200.0, g.d)), f = fract((g.w.y + (b.r - 0.5) * 3.6 + (b.b - 0.5) * 9.0) / 5.2);
 	return 1.0 + m * (0.34 * step(0.55, f) * step(f, 0.86) - 0.10 * step(0.86, f) - 0.05);
 }

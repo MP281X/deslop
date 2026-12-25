@@ -30,6 +30,8 @@ export class Easel {
 		MutableHashMap.remove(this.made, look)
 		MutableHashMap.remove(this.making, look)
 		this.shown = Option.filter(this.shown, shown => shown.look !== look)
+		// What it left half made is not for the next one.
+		this.stage.take()
 		reportError(error)
 	}
 

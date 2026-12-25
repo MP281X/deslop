@@ -16,6 +16,8 @@ import {
 	pipe
 } from 'effect'
 
+import {lighten} from './lighter.ts'
+
 import {add, at, back, cross, dot, normal, scale, sub, turn} from '#rig/space.ts'
 import type {Frame, Vector} from '#rig/space.ts'
 
@@ -603,8 +605,8 @@ function packCorners(
 		packed.writeInt8(Number.round((Math.abs(norm[2]) < Infinity ? norm[2] : 0) * 127, 0), o + 10)
 		packed.writeUInt8(colours[cur.idx] ?? 0, o + 11)
 		const weightByte = Number.round(w0[1] * 255, 0)
+		// The rest pulls the second bone. The last three bytes are for lighter.ts.
 		packed.writeUInt8(weightByte, o + 12)
-		packed.writeUInt8(255 - weightByte, o + 13)
 		cur.idx += 1
 	}
 	const table = new CornerTable()
@@ -824,12 +826,14 @@ export class Shape {
 		if (table.keep.length > 65_535) {
 			return Effect.fail(SculptError.make({message: `${this.name}: ${table.keep.length} corners`}))
 		}
+		const corners = Buffer.concat(table.keep.items)
+		lighten(corners, mesh.triangles, mesh.skin, 1 / k)
 		return Effect.succeed({
 			count: mesh.triangles.length,
 			i: Buffer.from(Uint16Array.from(mesh.triangles).buffer),
 			k: 1 / k,
 			skin: mesh.skin,
-			v: Buffer.concat(table.keep.items)
+			v: corners
 		} satisfies ShapeBytes)
 	}
 }
