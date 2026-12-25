@@ -1,6 +1,6 @@
 import type {Native} from '@effect/ui-native'
 
-import {Array, Option} from 'effect'
+import {Array, Option, Predicate} from 'effect'
 
 import {Modifier} from './modifiers.ts'
 import type {Leaf} from './pane.ts'
@@ -71,16 +71,23 @@ export function unavailable<M>(
 // One independent part of a page on its read: the system's spinner while its first answer is on the way, why it failed with Retry, or what it holds. A part never draws a failure or a wait of its own.
 export function partView<M>(
 	ui: SwiftUI,
-	part: {readonly content: () => Leaf<M>; readonly read: PaneRead; readonly retry: Press}
+	part: {
+		readonly content: () => Leaf<M>
+		readonly read: PaneRead
+		readonly retry: Press
+		// What stands where its first read will land, in place of the system's spinner.
+		readonly waiting?: (() => Leaf<M>) | undefined
+	}
 ) {
 	return Option.match(paneProblem(part.read), {
-		onNone: () =>
-			PaneRead.is('Ready')(part.read)
-				? part.content()
-				: ui
-						.Progress<M>()
-						.key('loading')
-						.prop('modifiers', [Modifier.cases.accessibilityLabel.make({label: 'Loading'}), FILL]),
+		onNone: () => {
+			if (PaneRead.is('Ready')(part.read)) return part.content()
+			if (Predicate.isNotUndefined(part.waiting)) return part.waiting()
+			return ui
+				.Progress<M>()
+				.key('loading')
+				.prop('modifiers', [Modifier.cases.accessibilityLabel.make({label: 'Loading'}), FILL])
+		},
 		onSome: problem =>
 			unavailable<M>(ui, {
 				cause: problem.cause,

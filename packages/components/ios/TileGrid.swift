@@ -1,10 +1,7 @@
 import SwiftUI
 
-// Where each tile of a grid stands, worked out rather than measured, so a place in it is the same place at another width.
+// Where each tile stands, worked out rather than measured, so a place in it is the same place at another width.
 struct TileGrid: Equatable {
-  static let gap: CGFloat = 8
-  private static let leadLines = 3
-
   // A tile, and how far into it.
   struct Place {
     let id: String
@@ -20,54 +17,58 @@ struct TileGrid: Equatable {
     }
   }
 
-  // One of the grid's cells: a tile, or the room the leading one takes.
-  struct Cell: Identifiable {
-    let id: String
-    let tile: TileContent?
-  }
+  let gap: CGFloat
+  let frames: [CGRect]
 
-  let columns: Int
-  let tile: CGSize
-  // The first, two columns wide beside three lines of the others.
-  let lead: CGSize?
+  var height: CGFloat { frames.map(\.maxY).max() ?? 0 }
 
   init(_ shape: TileShape, tiles: Int, wide: Bool, width: CGFloat) {
-    columns = max(wide ? shape.wide : shape.narrow, 1)
-    let side = max((width - Self.gap * CGFloat(columns - 1)) / CGFloat(columns), 0)
-    tile = CGSize(width: side, height: side / shape.shape)
-    lead = shape.leads && columns > 2 && tiles > 1
-      ? CGSize(width: side * 2 + Self.gap, height: (tile.height + Self.gap) * CGFloat(Self.leadLines) - Self.gap) : nil
-  }
-
-  // How many cells the leading tile takes beyond its own.
-  private var taken: Int { lead == nil ? 0 : 2 * Self.leadLines - 1 }
-
-  func cells(_ tiles: [TileContent]) -> [Cell] {
-    guard lead != nil else { return tiles.map { Cell(id: $0.id, tile: $0) } }
-    var rest = tiles.dropFirst()
-    let beside = (0..<columns * Self.leadLines).map { at in
-      let next = at % columns < 2 ? nil : rest.popFirst()
-      return Cell(id: next?.id ?? "\(at)", tile: next)
+    // Each picture in its own shape, about as many columns as make a tile 150 points wide.
+    if let wall = shape.walls?.min(by: { abs(width / CGFloat($0.columns) - 150) < abs(width / CGFloat($1.columns) - 150) }) {
+      let side = max(width / (CGFloat(wall.columns) + CGFloat(wall.columns - 1) * wall.gap), 0)
+      let gap = side * wall.gap
+      self.gap = gap
+      frames = wall.boxes.prefix(tiles).map {
+        CGRect(
+          x: CGFloat($0.column) * (side + gap), y: $0.top * side,
+          width: CGFloat($0.span) * (side + gap) - gap, height: $0.height * side)
+      }
+      return
     }
-    return beside + rest.map { Cell(id: $0.id, tile: $0) }
+    let gap: CGFloat = 8
+    let columns = max(wide ? shape.wide : shape.narrow, 1)
+    let side = max((width - gap * CGFloat(columns - 1)) / CGFloat(columns), 0)
+    let tile = CGSize(width: side, height: side / shape.shape)
+    // The first, two columns wide beside three lines of the others.
+    let lines = 3
+    let beside = shape.leads && tiles > 1 ? max(columns - 2, 0) : 0
+    self.gap = gap
+    frames = (0..<tiles).map { at in
+      if beside > 0, at == 0 {
+        return CGRect(x: 0, y: 0, width: side * 2 + gap, height: (tile.height + gap) * CGFloat(lines) - gap)
+      }
+      let near = beside > 0 && at <= beside * lines
+      let cell = beside > 0 ? at + 2 * lines - 1 : at
+      let (line, column) = near ? ((at - 1) / beside, 2 + (at - 1) % beside) : (cell / columns, cell % columns)
+      return CGRect(origin: CGPoint(x: CGFloat(column) * (side + gap), y: CGFloat(line) * (tile.height + gap)), size: tile)
+    }
   }
 
-  // The tile a line begins with, and how far into it the line is.
+  // The first tile still in view under a line, and how far into it the line is.
   func place(_ y: CGFloat, in tiles: [TileContent]) -> Place? {
-    let step = tile.height + Self.gap
-    // Pulled past its end, it stands at its last line.
-    let line = min(max(Int(y / step), 0), (tiles.count + taken - 1) / columns)
-    let leading = lead != nil && line < Self.leadLines
-    let at = leading ? 0 : line * columns - taken
-    guard y > 1, !tiles.isEmpty else { return nil }
-    return Place(id: tiles[at].id, at: at, fraction: leading ? y / (step * CGFloat(Self.leadLines)) : y / step - CGFloat(line))
+    // Pulled past its end, it stands at its last tile.
+    guard y > 1, let at = frames.firstIndex(where: { $0.maxY + gap > y }) ?? frames.indices.last, at < tiles.count else { return nil }
+    return Place(id: tiles[at].id, at: at, fraction: (y - frames[at].minY) / max(frames[at].height, 1))
+  }
+
+  // The same view among other tiles. Pictures in their own shapes stand from the foot up, so each older than a change keeps its distance to there.
+  func held(_ place: Place, to next: [TileContent], in after: TileGrid) -> Place? {
+    after == self ? place.kept(in: next) : after.place(top(place) + after.height - height, in: next)
   }
 
   func top(_ place: Place) -> CGFloat {
-    let at = place.at
-    let step = tile.height + Self.gap
-    if lead != nil, at < 1 + (columns - 2) * Self.leadLines { return at == 0 ? place.fraction * step * CGFloat(Self.leadLines) : (CGFloat((at - 1) / (columns - 2)) + place.fraction) * step }
-    return (CGFloat((at + taken) / columns) + place.fraction) * step
+    guard place.at < frames.count else { return 0 }
+    return frames[place.at].minY + place.fraction * frames[place.at].height
   }
 }
 

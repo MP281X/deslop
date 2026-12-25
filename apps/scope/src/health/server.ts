@@ -79,6 +79,7 @@ export class Health extends Context.Service<Health>()('@deslop/scope/health/serv
 					}))
 				})
 			),
+			wall: asTelemetryError(wall),
 			watch: watchWall(
 				// Whoever finds the last look failed looks again.
 				Stream.mapEffect(Stream.fromPubSub(stands), last => (Exit.isSuccess(last) ? last : wall)),

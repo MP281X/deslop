@@ -1,6 +1,19 @@
 import './system.css'
 
-import {Array, Function, MutableRef, Number, Option, Predicate, Queue, Schema, String, Struct, pipe} from 'effect'
+import {
+	Array,
+	Function,
+	MutableRef,
+	Number,
+	Option,
+	Order,
+	Predicate,
+	Queue,
+	Schema,
+	String,
+	Struct,
+	pipe
+} from 'effect'
 
 import {Mount} from 'effect/ui'
 import type {View} from 'effect/ui'
@@ -11,7 +24,10 @@ import {Icon} from './icon.ts'
 import {holdPlace, observeByFrame, scrollerOf, standingOf, watch} from './layout.ts'
 import type {Standing} from './layout.ts'
 import {RowLink} from './menu.ts'
+import {onTheirWay} from './place.ts'
 
+import {MASONRY_BONES, MASONRY_GAP, masonry, masonryFoot} from '#src/shared/masonry.ts'
+import type {MasonryBox} from '#src/shared/masonry.ts'
 import type {Press, TileBadgeOptions} from '#src/shared/model.ts'
 
 // Tiles drawn before the browser has measured the pane: a phone's worth, since each asks for its picture at once.
@@ -88,6 +104,43 @@ export function tileBeside(
 	)
 }
 
+export type Edges = {readonly bottom: number; readonly left: number; readonly right: number; readonly top: number}
+
+// How far an arrow goes from one tile to another, none where it does not lead there.
+function wayTo(key: string, from: Edges, to: Edges) {
+	const isBeside = to.top < from.bottom && to.bottom > from.top
+	const isInColumn = to.left < from.right && to.right > from.left
+	return pipe(
+		{
+			ArrowDown: isInColumn && to.top - from.bottom,
+			ArrowLeft: isBeside && from.left - to.right,
+			ArrowRight: isBeside && to.left - from.right,
+			ArrowUp: isInColumn && from.top - to.bottom
+		}[key],
+		Option.liftPredicate(Predicate.isNumber),
+		Option.filter(Number.isGreaterThanOrEqualTo(0)),
+		Option.map(Number.round(0))
+	)
+}
+
+const byWay = Order.mapInput(Order.Number, (way: {readonly away: number}) => way.away)
+
+// Where an arrow leads from tile `at` where each has its own height: the nearest that way, and of those as near the first.
+export function tileToward(key: string, at: number, tiles: readonly Edges[]) {
+	if (key === 'Home') return Option.some(0)
+	if (key === 'End') return Option.some(Number.decrement(tiles.length))
+	return pipe(
+		Array.get(tiles, at),
+		Option.flatMap(from => {
+			const ways = Array.getSomes(
+				Array.map(tiles, (to, index) => Option.map(wayTo(key, from, to), away => ({away, index})))
+			)
+			return Array.isReadonlyArrayNonEmpty(ways) ? Option.some(Array.min(ways, byWay)) : Option.none()
+		}),
+		Option.map(Struct.get('index'))
+	)
+}
+
 // The columns the styles give the tiles, as drawn.
 function columnsOf(node: HTMLElement) {
 	return pipe(
@@ -95,6 +148,10 @@ function columnsOf(node: HTMLElement) {
 		Option.map(grid => String.split(getComputedStyle(grid).gridTemplateColumns, ' ').length),
 		Option.getOrElse(Function.constant(1))
 	)
+}
+
+function footOf(foot: Option.Option<string>) {
+	return pipe(foot, Option.flatMap(Number.parse), Option.getOrElse(Function.constant(0)))
 }
 
 function countOf(node: HTMLElement) {
@@ -118,6 +175,8 @@ const TilesInput = Mount.makeStream('DeslopTilesInput', {args: {}}, (node: HTMLE
 	const pending = MutableRef.make(Option.none<number>())
 	// The focused tile a new width may leave undrawn: the tiles as a whole hold its focus until it is drawn again.
 	const focused = MutableRef.make(Option.none<Known>())
+	// The tile that had focus last, whose neighbour takes it should it go.
+	const last = MutableRef.make(Option.none<Known>())
 	const held = MutableRef.make(Option.none<ReturnType<typeof holdPlace>>())
 	const drawnAt = MutableRef.make({columns: 0, width: 0})
 	// The tile at the top, where it stands, and among how many.
@@ -239,11 +298,17 @@ const TilesInput = Mount.makeStream('DeslopTilesInput', {args: {}}, (node: HTMLE
 					: Option.map(Option.fromNullishOr(target.closest<HTMLElement>('[data-tile]')), tileAt)
 			),
 			Option.flatMap(at =>
-				tileBeside(event.key, Option.getOrElse(MutableRef.get(pending), Function.constant(at)), {
-					columns: columnsOf(node),
-					count: countOf(node),
-					leads: node.hasAttribute('data-leads')
-				})
+				node.hasAttribute('data-masonry')
+					? tileToward(
+							event.key,
+							at,
+							Array.map(Array.fromIterable(node.querySelectorAll('[data-tile]')), tile => tile.getBoundingClientRect())
+						)
+					: tileBeside(event.key, Option.getOrElse(MutableRef.get(pending), Function.constant(at)), {
+							columns: columnsOf(node),
+							count: countOf(node),
+							leads: node.hasAttribute('data-leads')
+						})
 			),
 			Option.map(tile => {
 				event.preventDefault()
@@ -269,18 +334,50 @@ const TilesInput = Mount.makeStream('DeslopTilesInput', {args: {}}, (node: HTMLE
 	}
 	return watch<number>(out => {
 		// Tiles at their top stay there when the large one comes or goes, or new ones arrive: the list itself would follow the tile that was first, out of view. Its own scroll is heard only later, so this still tells where they stood.
-		const atTop = MutableRef.make(scrollerOf(node).scrollTop <= 0)
-		const changed = new MutationObserver(() => {
-			if (MutableRef.get(atTop)) scrollerOf(node).scrollTop = 0
+		const stood = MutableRef.make(scrollerOf(node).scrollTop)
+		const changed = new MutationObserver(changes => {
+			// The first tiles drawn: the page may be on its way to where it was left.
+			const feet = pipe(
+				changes,
+				Array.filter(change => change.attributeName === 'data-masonry'),
+				Array.map(change => footOf(Option.fromNullOr(change.oldValue)))
+			)
+			if (Array.contains(feet, 0)) return
+			const from = MutableRef.get(stood)
+			if (from <= 0) {
+				scrollerOf(node).scrollTop = 0
+			} else if (!holding() && node.clientWidth === MutableRef.get(drawnAt).width) {
+				// Each in its own shape stands from the foot up, so the page keeps its distance to there.
+				const foot = footOf(Option.fromUndefinedOr(node.dataset['masonry']))
+				if (foot === 0) return
+				// From where it stood, as the browser has already cut it to a shorter page.
+				scrollerOf(node).scrollTop =
+					from + (Number.sumAll(Array.map(feet, before => foot - before)) * node.offsetHeight) / foot
+				MutableRef.set(stood, scrollerOf(node).scrollTop)
+			}
 		})
-		changed.observe(node, {attributeFilter: ['data-count', 'data-leads']})
+		changed.observe(node, {attributeFilter: ['data-count', 'data-leads', 'data-masonry'], attributeOldValue: true})
 		function scrolled(event: Event) {
 			if (!(event.target instanceof Node) || !event.target.contains(node)) return
-			MutableRef.set(atTop, scrollerOf(node).scrollTop <= 0)
+			MutableRef.set(stood, scrollerOf(node).scrollTop)
 			remember({moved: false})
 		}
 		function settle() {
 			remember({moved: false})
+			const on = Option.fromNullishOr(document.activeElement?.closest<HTMLElement>('[data-tile]'))
+			if (Option.exists(on, tile => node.contains(tile))) {
+				MutableRef.set(last, Option.map(on, knownOf))
+			} else if (document.activeElement === document.body) {
+				// Deleted, it leaves its focus to the tile that took its place.
+				pipe(
+					MutableRef.get(last),
+					Option.filter(tile => Option.isNone(linkIn(tile.selector))),
+					Option.flatMap(tile => linkIn(`[data-tile="${Number.min(tile.at, Number.decrement(countOf(node)))}"]`)),
+					Option.map(link => {
+						link.focus({preventScroll: true})
+					})
+				)
+			}
 			// Drawn anew, the tile that had focus takes it back from the page, or from the neighbour the list gave it to.
 			pipe(
 				MutableRef.get(focused),
@@ -402,7 +499,9 @@ function drawTile<M>(h: Html.H<M>, tile: TileOptions<M>, place: {readonly id: st
 								onNone: () => h.span.class('ui-tile-words').children(tile.mark, h.span.children(tile.title)),
 								onSome: src =>
 									tile.lost(
-										h.img.key(src).attrs({alt: '', decoding: 'async', referrerpolicy: 'no-referrer', src}),
+										h.img
+											.key(src)
+											.attrs({alt: '', decoding: 'async', loading: 'lazy', referrerpolicy: 'no-referrer', src}),
 										'error'
 									)
 							}),
@@ -502,4 +601,91 @@ export function Tiles<M, A extends {readonly id: string}>(
 				)
 		}
 	})
+}
+
+function boxStyle(box: MasonryBox) {
+	return {'--column': `${box.column}`, '--height': `${box.height}`, '--span': `${box.span}`, '--top': `${box.top}`}
+}
+
+// Where such tiles stand, none before the browser has measured the pane. Until then the wall is `tall`: taller than it will be, so a page opened far down is not cut short.
+function masonryGrid<M>(
+	h: Html.H<M>,
+	columns: Option.Option<number>,
+	shapes: readonly Option.Option<number>[],
+	tall: number
+) {
+	const boxes = Option.match(columns, {onNone: Array.empty<MasonryBox>, onSome: count => masonry(shapes, count)})
+	const foot = masonryFoot(boxes)
+	return {
+		boxes: Array.map(boxes, (box, index) => ({...box, index})),
+		foot: Option.isNone(columns) ? '' : `${foot}`,
+		grid: h.div
+			.class('ui-masonry')
+			.attr('data-tiles', '')
+			.style({
+				'--columns': `${Option.getOrElse(columns, Function.constant(1))}`,
+				'--foot': `${Option.isNone(columns) ? tall : foot}`,
+				'--gap': `${MASONRY_GAP}`
+			})
+	}
+}
+
+// Pictures each in its own shape, the first one large: a new width moves them, and draws none anew.
+export function Masonry<M, A extends {readonly id: string}>(
+	h: Html.H<M>,
+	options: {
+		readonly key: string
+		readonly label: string
+		readonly rows: readonly A[]
+		// A picture's width over its height, none without one.
+		readonly shape: (row: A) => Option.Option<number>
+		readonly tile: (row: A) => TileOptions<M>
+	}
+) {
+	return TileColumns(h, {
+		key: options.key,
+		props: {},
+		view: tiles => {
+			const wall = masonryGrid(h, tiles.columns, Array.map(options.rows, options.shape), options.rows.length)
+			return tiles
+				.root(h.div)
+				.class('ui-tiles')
+				.attrs({
+					'aria-label': options.label,
+					'data-count': `${options.rows.length}`,
+					'data-masonry': wall.foot,
+					role: 'list'
+				})
+				.children(
+					wall.grid.children(
+						Array.zipWith(options.rows, wall.boxes, (row, box) =>
+							drawTile(h, options.tile(row), {id: row.id, index: box.index}).style(boxStyle(box)).key(row.id)
+						)
+					)
+				)
+		}
+	})
+}
+
+// The same wall while its pictures are on their way.
+export function MasonryBones<M>(h: Html.H<M>) {
+	return onTheirWay(
+		h,
+		TileColumns(h, {
+			key: 'tiles',
+			props: {},
+			view: tiles => {
+				const wall = masonryGrid(h, tiles.columns, MASONRY_BONES, 0)
+				return tiles
+					.root(h.div)
+					.class('ui-tiles')
+					.attrs({'aria-hidden': 'true', 'data-masonry': ''})
+					.children(
+						wall.grid.children(
+							Array.map(wall.boxes, (box, index) => h.span.key(`${index}`).class('ui-tile-cover').style(boxStyle(box)))
+						)
+					)
+			}
+		})
+	)
 }

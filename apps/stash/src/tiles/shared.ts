@@ -61,6 +61,7 @@ export function tileOf(note: NoteItem) {
 		pictures: note.pictures,
 		reason: reasonOf(note),
 		retryAt: note.retryAt,
+		shape: note.shape,
 		status: note.status,
 		summary: note.summary,
 		tags: note.tags,

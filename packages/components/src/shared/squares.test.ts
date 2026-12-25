@@ -2,7 +2,7 @@ import {assert, it} from '@effect/vitest'
 
 import {Array, Option, String} from 'effect'
 
-import {Squares, levelOf, usualRuns, weekFrom} from './squares.ts'
+import {Squares, daySquares, levelOf, usualRuns, weekFrom} from './squares.ts'
 
 const FROM = weekFrom(10_000)
 
@@ -53,4 +53,14 @@ it('tells the usual by whole days, so the day under way dims none of them', () =
 	assert.strictEqual(usualRuns([...days, 900, 900, 900], 96), 10)
 	assert.strictEqual(usualRuns([4, 0, 4], 96), 4)
 	assert.strictEqual(usualRuns([0, 0], 96), 1)
+})
+
+it('makes one square of each of the last 24 hours, failed when any quarter of it was', () => {
+	assert.deepStrictEqual(daySquares(`${String.repeat('1', 656)}....024100!08000`), [
+		...Array.replicate('1', 20),
+		'.',
+		'4',
+		'!',
+		'8'
+	])
 })

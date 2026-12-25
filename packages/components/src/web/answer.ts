@@ -1,77 +1,84 @@
 import './system.css'
 
-import {Array, Option, Predicate} from 'effect'
+import {Array, Predicate, Schema} from 'effect'
 
 import type {View} from 'effect/ui'
 import type {Html} from 'effect/ui/html'
 
-import {Icon} from './icon.ts'
-import {rowParts} from './row.ts'
-import type {RowOptions} from './row.ts'
-
 import type {Tone} from '#src/shared/tokens.ts'
 
-// Words in their state's ink, or the text colour's while nothing is wrong.
-export type ToldOptions = {readonly text: string; readonly tone: Option.Option<Tone>}
+export type AnswerForm = typeof AnswerForm.Type
+export const AnswerForm = Schema.Literals(['grid', 'rows'])
 
-export function Told<M>(h: Html.H<M>, options: ToldOptions) {
-	return h.span.attr('data-tone', Option.getOrUndefined(options.tone)).children(options.text)
-}
+// Some words, in the colour of what is wrong.
+export type SaidOptions = {readonly text: string; readonly tone?: Tone | undefined}
 
-export type AnswerCardOptions<M> = {
-	// What opens in place when the line is tapped; omit when there is nothing further to show, such as "No trips".
-	readonly body?: View.Input<M> | undefined
-	// Quiet context beside the headline on the one line, such as "4× its usual"; what is wrong in it is `Told` in its colour.
-	readonly detail?: View.Input<M> | undefined
-	// The short answer on the one line, such as "All 8 fine", "No trips" or "Stash".
-	readonly headline: string
-	// Leading icons or thumbnails, drawn inline at 16 px.
-	readonly marks: readonly View.Input<M>[]
-	// Only trouble has colour; omit when fine or empty.
-	readonly tone?: Tone | undefined
-}
-
-// One grey line in a chat: leading icons and a short answer, with colour only for trouble. When `body` is given, tapping the line opens it in place and tapping again closes it.
-export function AnswerCard<M>(h: Html.H<M>, options: AnswerCardOptions<M>) {
-	const line = [
-		h.span
-			.class('ui-answer-marks')
-			.attr('aria-hidden', 'true')
-			.children(...options.marks),
-		h.span
-			.class('ui-answer-text')
-			.children(
-				h.span.class('ui-answer-headline').attr('data-tone', options.tone).children(options.headline),
-				' ',
-				options.detail
-			)
-	]
-	if (Predicate.isUndefined(options.body)) {
-		return h.div.class('ui-answer-card').children(h.div.class('ui-answer-line').children(...line))
-	}
-	return h.details
-		.class('ui-answer-card')
-		.children(
-			h.summary.class('ui-answer-line').children(...line, Icon(h, 'chevron.down', 12)),
-			h.div.class('ui-answer-body').children(options.body)
-		)
-}
-
-export type AnswerRowOptions<M> = RowOptions<M> & {
+export type AnswerItemOptions<M> = {
+	readonly end?: SaidOptions | undefined
+	readonly graph?: View.Input<M>
 	readonly key: string
-	// Read aloud in its place, where colours or signs carry some of it.
+	// Read in its place, where colours or signs carry some of it.
 	readonly label?: string | undefined
+	readonly lead?: View.Input<M>
+	readonly line?: SaidOptions | undefined
+	// Beside the title, such as a train's times.
+	readonly note?: string | undefined
+	readonly style?: Record<string, string>
+	readonly title: string
 }
 
-// The things an answer names, a line each: its picture, person or mark, its name with a quiet word after it, what is under it, and at the end its figure.
-export function AnswerRows<M>(h: Html.H<M>, rows: readonly AnswerRowOptions<M>[]) {
-	return h.ul.class('ui-rows').children(
-		Array.map(rows, row =>
-			h.li
-				.key(row.key)
-				.class('ui-row')
-				.attr('aria-label', row.label)
-				.children(...rowParts(h, row))
+function isWrong<M>(item: AnswerItemOptions<M>) {
+	return Predicate.isNotUndefined(item.line?.tone) || Predicate.isNotUndefined(item.end?.tone)
+}
+
+// The items with what is wrong first, for an answer in no order of its own.
+export function wrongFirst<M>(items: readonly AnswerItemOptions<M>[]) {
+	return [...Array.filter(items, isWrong), ...Array.filter(items, Predicate.not(isWrong))]
+}
+
+function answerItem<M>(h: Html.H<M>, item: AnswerItemOptions<M>) {
+	return h.li
+		.key(item.key)
+		.attr('aria-label', item.label)
+		.style(item.style ?? {})
+		.children(
+			item.lead,
+			h.div.children(
+				h.b.children(item.title),
+				Predicate.isNotUndefined(item.note) && h.span.children(item.note),
+				Predicate.isNotUndefined(item.line) && h.p.attr('data-tone', item.line.tone).children(item.line.text)
+			),
+			item.graph,
+			Predicate.isNotUndefined(item.end) &&
+				h.span.class('ui-answer-end').attr('data-tone', item.end.tone).children(item.end.text)
 		)
-	)
+}
+
+// As many items as fit the 420 px T3 Code gives a card on the phone, where a longer one would scroll inside the chat, and how many that leaves out of all it found.
+export function fitting<A>(items: readonly A[], options: {readonly most: number; readonly total: number}) {
+	const shown = Array.take(items, options.most)
+	return {more: options.total - shown.length, shown}
+}
+
+// An answer in T3 Code, inside the host's own frame: everything it found at once, two across or in rows.
+export function Answer<M>(
+	h: Html.H<M>,
+	options: {
+		readonly form: AnswerForm
+		readonly items: readonly AnswerItemOptions<M>[]
+		// What it found, where that is more than `items`.
+		readonly total?: number
+	}
+) {
+	const fits = fitting(options.items, {
+		most: options.form === 'grid' ? 10 : 6,
+		total: options.total ?? options.items.length
+	})
+	return h.ul
+		.class('ui-answer')
+		.attr('data-form', options.form)
+		.children(
+			...Array.map(fits.shown, item => answerItem(h, item)),
+			fits.more > 0 && h.li.key('more').children(`${fits.more} more`)
+		)
 }
