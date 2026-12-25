@@ -29,4 +29,4 @@ One developer, one user: break routes, RPCs, keys and stored shapes; no aliases.
 - **Contracts.** Serve changed RPCs/tools on scratch data via `node apps/<app>/dist/server.js` after `vp run build`; `tools/proof/servers.js` starts one and calls its tools.
 - **Web.** 1512×982 and 466×678 (Safari width 382); shell/layout also 3440×1440 and 669×951. Speed: `node tools/proof/vitals.js --keep <dir>` on base, `--before <dir>` on change (`--viewport 382x678` for phone).
 - **MCP views.** `node tools/proof/mcp-views.js <out-dir> [app ...]`.
-- **iPhone.** Duo Simulator, light and dark, reduced motion and transparency. Speed: `node tools/proof/motion.js`, base and change in turns. Fold-sensitive changes: fold mid-gesture, reverse and resume; record folded, open landscape and open portrait.
+- **iPhone.** Duo Simulator, light and dark, reduced motion and transparency. Fold-sensitive changes: fold mid-gesture, reverse and resume; record folded, open landscape and open portrait.
