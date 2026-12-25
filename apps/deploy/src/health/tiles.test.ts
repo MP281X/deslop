@@ -291,6 +291,20 @@ it('draws a range as shares of its peak, with a gap where nobody looked, its rel
 	)
 })
 
+it('never puts the peak of a range under what it stands at now', () => {
+	const slots = Array.makeBy(4, back => Option.some(hour(3 - back, 10, 1)))
+	const [, app] = screen([service('deslop-trips')], {past: fourHours(NOW, slots)}, [hour(0, 20, 3)])
+	assert.deepStrictEqual(
+		Option.map(app?.timeline ?? Option.none(), found =>
+			Array.map(found.charts, chart => [Option.getOrThrow(chart.now), chart.peak])
+		),
+		Option.some([
+			['50\u00A0MB', '50\u00A0MB'],
+			['3\u00A0%', '3\u00A0%']
+		])
+	)
+})
+
 it('keeps what happened at the edges of a range on its first and last step, and leaves out what came before', () => {
 	const trips = service('deslop-trips')
 	const read = DateTime.add(NOW, {minutes: 30})

@@ -349,7 +349,13 @@ function openedParts<M>(h: Html.H<M>, tile: Tile, screen: WallScreenOptions) {
 						[
 							...Option.toArray(found.now),
 							peakText(found.peak),
-							...Option.toArray(Option.map(peakStepAt(timeline, found.steps), at => endIn(timeline, at)))
+							// When it was, unless that is now.
+							...pipe(
+								peakStepAt(timeline, found.steps),
+								Option.filter(() => !Option.contains(found.now, found.peak)),
+								Option.map(at => endIn(timeline, at)),
+								Option.toArray
+							)
 						],
 						' · '
 					)

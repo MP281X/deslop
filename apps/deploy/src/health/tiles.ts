@@ -148,7 +148,8 @@ function chartOf(
 	return Chart.make({
 		label,
 		now: Option.map(options.now, options.text),
-		peak: options.text(peak),
+		// What it stands at now may be higher than any step's average.
+		peak: options.text(Array.reduce(Option.toArray(options.now), peak, Number.max)),
 		steps: Array.map(
 			values,
 			Option.map(value => (top > 0 ? Number.round((100 * value) / top, 0) : 0))
@@ -169,7 +170,7 @@ function pastParts(
 	const from = DateTime.subtractDuration(past.time, past.range)
 	const last = Number.decrement(past.readings.length)
 	const slot = Duration.divideUnsafe(past.range, past.readings.length)
-	// A step longer than a reading is the average of it, so its peak says of how long.
+	// A step longer than a reading is the average of it, so its peak says of how long, unless that is what it stands at now.
 	const whole = pipe(slot, Duration.toHours, Number.round(0), Duration.hours, Duration.max(slot))
 	const each = Duration.isGreaterThan(slot, Duration.minutes(1)) ? `, ${windowOf(whole)} average` : ''
 	// The first step reaches back to where the range begins, and what is newer than the last read stands on the last.
@@ -182,7 +183,10 @@ function pastParts(
 		timeline: Option.some(
 			Timeline.make({
 				charts: Array.map(options.charts(past.readings), chart =>
-					Chart.make({...Struct.pick(chart, ['label', 'now', 'steps']), peak: `${chart.peak}${each}`})
+					Chart.make({
+						...Struct.pick(chart, ['label', 'now', 'steps']),
+						peak: Option.contains(chart.now, chart.peak) ? chart.peak : `${chart.peak}${each}`
+					})
 				),
 				from,
 				marks: pipe(
