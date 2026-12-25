@@ -387,12 +387,7 @@ function openedParts<M>(h: Html.H<M>, tile: Tile, screen: Option.Option<WallScre
 					Option.flatMap(Struct.get('peak'))
 				),
 				{
-					onNone: () =>
-						Option.map(Hour.peakText(measure.hours, {days, prefix: 'peak ', shown: measure.figure}), text =>
-							Option.exists(Hour.peakOf(measure.hours), hour => Option.contains(hour.value, measure.figure))
-								? Option.getOrElse(peakWhen(measure.hours, {days}), () => text)
-								: text
-						),
+					onNone: () => Hour.peakText(measure.hours, {days, prefix: 'peak ', shown: measure.figure}),
 					onSome: found =>
 						Option.some(Array.join([peakText(found), ...Option.toArray(peakWhen(measure.hours, {days}))], ' · '))
 				}
