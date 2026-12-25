@@ -103,7 +103,7 @@
 	.ui-home:has(+ .ui-crumb) {
 		flex: none;
 
-		&:not(:hover) > :last-child {
+		&:not([href]:hover) > :last-child {
 			color: var(--muted);
 		}
 	}
