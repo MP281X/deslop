@@ -21,9 +21,10 @@ private struct FlickDown: UIGestureRecognizerRepresentable {
       }
     }
 
-    // It may start on a button, and a page at its top gives under it meanwhile. iOS's own way back, once under way, keeps the swipe.
+    // It may start on a button, and a page at its top gives under it meanwhile. Pages turned sideways and iOS's own way back, once under way, keep the swipe.
     func gestureRecognizer(_ gesture: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool {
-      !(other is UIPanGestureRecognizer) || other.view is UIScrollView
+      guard other is UIPanGestureRecognizer else { return true }
+      return (other.view as? UIScrollView).map { $0.contentSize.width <= $0.bounds.width } ?? false
     }
   }
 
