@@ -3,6 +3,7 @@ import {assert, it} from '@effect/vitest'
 import {Array, DateTime, Duration, HashMap, Option, String, Struct, pipe} from 'effect'
 
 import {inZone} from '@deslop/components/format'
+import {Tile} from '@deslop/components/wall'
 
 import {familyOf, pastOf, standsOf} from './tiles.ts'
 import type {Reads} from './tiles.ts'
@@ -14,7 +15,7 @@ import type {HistoryRead} from '#metrics/contract.ts'
 const NOW = DateTime.makeUnsafe('2026-12-22T12:00:00Z')
 const SECOND = Duration.seconds(1)
 
-function service(name: string, fields: {readonly scheduled?: DateTime.Utc} = {}) {
+function service(name: string, fields: {readonly running?: boolean; readonly scheduled?: DateTime.Utc} = {}) {
 	const isJob = Option.fromUndefinedOr(fields.scheduled)
 	return InventoryItem.make({
 		active: true,
@@ -27,7 +28,7 @@ function service(name: string, fields: {readonly scheduled?: DateTime.Utc} = {})
 		kind: 'service',
 		name: `${name}.service`,
 		next: isJob,
-		running: Option.isNone(isJob),
+		running: fields.running ?? Option.isNone(isJob),
 		scheduled: Option.isSome(isJob),
 		started: Option.some(DateTime.subtract(NOW, {days: 3})),
 		state: 'running'
@@ -47,10 +48,11 @@ function container(name: string, index: number) {
 }
 
 // An hour of the machine, so many hours ago, in which Trips used this share of the processor.
-function hour(back: number, cpu: number, trips: number) {
+function hour(back: number, cpu: number, trips: number, others: readonly AppSample[] = []) {
 	return Sample.make({
 		apps: Option.some([
-			AppSample.make({cpu: Option.some(trips), id: AppId.make('service:user:deslop-trips.service'), memory: 50e6})
+			AppSample.make({cpu: Option.some(trips), id: AppId.make('service:user:deslop-trips.service'), memory: 50e6}),
+			...others
 		]),
 		cpu: Option.some(cpu),
 		measured: SECOND,
@@ -129,12 +131,41 @@ it('stands the machine and each app beside one tile of the helpers, the ones of 
 			['Updates', inZone(DateTime.add(NOW, {hours: 1}), 'minute'), 'fine']
 		]
 	)
+})
+
+it('gives the machine its levels as bars, then who uses the most memory, each against the first of them', () => {
+	const small = Array.makeBy(5, index => container(`small${index}`, index))
+	const others = Array.makeBy(5, index =>
+		AppSample.make({cpu: Option.some(1), id: AppId.make(`container:${index}`), memory: 25e6 - index * 1e6})
+	)
+	const [machine, trips] = screen([service('deslop-trips'), service('idle'), ...small], {}, [hour(0, 10, 1, others)])
 	assert.deepStrictEqual(
-		Array.map(tiles[0]?.measures ?? [], measure => [measure.figure, measure.words]),
+		Array.map(machine?.parts ?? [], part => [part.name, part.value, part.share, part.apart]),
 		[
-			['60\u00A0%', 'Memory'],
-			['72\u00A0%', 'Disk']
+			['Memory', '60\u00A0%', 0.6, false],
+			['Disk', '72\u00A0%', 0.72, false],
+			['Trips', '50\u00A0MB', 1, true],
+			['small0', '25\u00A0MB', 0.5, false],
+			['small1', '24\u00A0MB', 0.48, false],
+			['small2', '23\u00A0MB', 0.46, false],
+			['small3', '22\u00A0MB', 0.44, false]
 		]
+	)
+	assert.deepStrictEqual(machine?.measures, [])
+	// An app says each of its numbers over its own day, and the wall's day is one of them.
+	assert.deepStrictEqual(
+		Array.map(trips?.measures ?? [], measure => [measure.words, measure.figure]),
+		[
+			['Memory', '50\u00A0MB'],
+			['CPU', '1\u00A0%']
+		]
+	)
+	assert.deepStrictEqual(trips?.measures[1]?.hours, trips?.hours)
+	assert.deepStrictEqual(
+		Array.flatMap(Option.toArray(Option.fromUndefinedOr(trips)), tile =>
+			Array.map(tile.measures, measure => Tile.counts(tile, measure))
+		),
+		[false, true]
 	)
 })
 
@@ -197,7 +228,9 @@ it('puts what the machine runs out of before the rest, with why', () => {
 		[machine?.health, machine?.words, machine?.cause],
 		['odd', 'disk', Option.some('Full in about 5h')]
 	)
-	assert.deepStrictEqual(Array.map(machine?.measures ?? [], Struct.get('words')), ['CPU', 'Memory'])
+	assert.deepStrictEqual(Array.map(machine?.parts ?? [], Struct.get('name')), ['CPU', 'Memory'])
+	const [both] = screen([], {pressure: {disk: Option.some('Full in about 5h'), memory: Option.some('97 % for 10m')}})
+	assert.deepStrictEqual(both?.cause, Option.some('97 % for 10m · Disk: Full in about 5h'))
 })
 
 function fourHours(time: DateTime.Utc, slots: HistoryRead['slots']) {
@@ -210,7 +243,7 @@ function fourHours(time: DateTime.Utc, slots: HistoryRead['slots']) {
 }
 
 it('draws a range as shares of its peak, with a gap where nobody looked, its release and the steps since it went down', () => {
-	const trips = service('deslop-trips')
+	const trips = service('deslop-trips', {running: false})
 	const past = fourHours(NOW, [
 		Option.some(hour(3, 10, 4)),
 		Option.none(),
@@ -227,13 +260,18 @@ it('draws a range as shares of its peak, with a gap where nobody looked, its rel
 	})
 	assert.deepStrictEqual(
 		Option.map(app?.timeline ?? Option.none(), found => [
-			found.charts[0]?.peak,
-			found.charts[0]?.steps,
+			Array.map(found.charts, Struct.get('label')),
+			// It is down, so it uses nothing now.
+			Array.flatMap(found.charts, chart => Option.toArray(chart.now)),
+			found.charts[1]?.peak,
+			found.charts[1]?.steps,
 			found.marks,
 			found.troubled,
 			found.up
 		]),
 		Option.some([
+			['Memory', 'CPU'],
+			[],
 			'4\u00A0%, 1h average',
 			[Option.some(100), Option.none(), Option.some(25), Option.some(0)],
 			[{at: 1, label: 'Release'}],
@@ -241,7 +279,7 @@ it('draws a range as shares of its peak, with a gap where nobody looked, its rel
 			Option.none()
 		])
 	)
-	assert.deepStrictEqual([app?.hours, app?.measures], [[], []])
+	assert.deepStrictEqual([app?.hours, app?.measures, machine?.parts], [[], [], []])
 	// The machine's stand against the whole of it.
 	assert.deepStrictEqual(
 		Option.map(machine?.timeline ?? Option.none(), found => found.charts[1]?.steps),
