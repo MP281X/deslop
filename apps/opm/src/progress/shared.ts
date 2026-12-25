@@ -54,7 +54,7 @@ export function withUnsent(places: Places, unsent: Unsent) {
 // Whose the places read off the tailnet are, and the sign-in they were read under.
 export type Left = {readonly generation: number; readonly owner: Option.Option<UserId>; readonly unsent: Unsent}
 
-// Signing in off the tailnet clears the copy, so the places read there are given back once the same person is let in, and to nobody else.
+// A sign-in starts from nothing, so the places read there are given back once the same person is let in, and to nobody else.
 export function givenBack(
 	left: Left,
 	now: {

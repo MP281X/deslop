@@ -1,4 +1,4 @@
-import {Array, Effect, FiberSet, Function, Layer, Option, Predicate, String, pipe} from 'effect'
+import {Array, Effect, FiberSet, Function, Layer, Option, Predicate, String, Struct, pipe} from 'effect'
 
 import {Router} from 'effect/ui'
 import {Linking} from 'react-native'
@@ -8,8 +8,8 @@ export function iphoneRouter(
 	appOrigin: string,
 	scheme: string,
 	options: {
-		// Opened before any link the app was launched by.
-		place?: Effect.Effect<Option.Option<string>>
+		// Where it left off: opened before any link the app was launched by, or only without one.
+		place?: Effect.Effect<Option.Option<{readonly path: string; readonly restarted: boolean}>>
 		replace?: (location: Router.Location) => boolean
 		subscribe?: (go: (path: string) => void) => {remove: () => void}
 	} = {}
@@ -52,10 +52,17 @@ export function iphoneRouter(
 	)
 	return Layer.unwrap(
 		Effect.gen(function* () {
-			const left = Option.filter(yield* options.place ?? Effect.succeedNone, path => Option.isSome(routes.parse(path)))
-			const initial = Option.isSome(left)
-				? left
-				: Option.flatMap(Option.fromNullishOr(yield* Effect.promise(() => Linking.getInitialURL())), pathOf)
+			const left = Option.filter(yield* options.place ?? Effect.succeedNone, place =>
+				Option.isSome(routes.parse(place.path))
+			)
+			const path = Option.map(left, Struct.get('path'))
+			const initial = Option.exists(left, Struct.get('restarted'))
+				? path
+				: pipe(
+						Option.fromNullishOr(yield* Effect.promise(() => Linking.getInitialURL())),
+						Option.flatMap(pathOf),
+						Option.orElse(Function.constant(path))
+					)
 			return Layer.provideMerge(follow, Router.memory({routes, url: Option.getOrElse(initial, Function.constant('/'))}))
 		})
 	)

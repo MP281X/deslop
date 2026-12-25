@@ -1,4 +1,4 @@
-import {Context, Effect, Layer, MutableRef, Option, Predicate, Stream} from 'effect'
+import {Context, Effect, Layer, MutableRef, Option, Predicate, Stream, String} from 'effect'
 
 import {FetchHttpClient} from 'effect/http'
 import {AsyncResult, Atom} from 'effect/reactivity'
@@ -17,7 +17,7 @@ import {layerSocketProtocol} from '#client/protocol.ts'
 import {Shell, layerShell} from '#client/shell.ts'
 import {SnapshotError} from '#client/snapshot.ts'
 import type {SnapshotEntry, SnapshotStorage} from '#client/snapshot.ts'
-import {registerNotifications} from '#iphone/notifications.ts'
+import {registerNotifications, turned} from '#iphone/notifications.ts'
 import type {ActivityTokens} from '#iphone/notifications.ts'
 import {iphoneSession} from '#iphone/session.ts'
 import type {IPhoneSessionStore} from '#iphone/session.ts'
@@ -25,6 +25,9 @@ import {layerIPhoneTelemetry} from '#iphone/telemetry.ts'
 import {layerUpdates} from '#iphone/updates.ts'
 import {iphoneOrigins} from '#shared/origins.ts'
 import {FirstValueSink} from '#shared/telemetry.ts'
+
+// Before a place the person left, which any link goes over; a restart's own has none.
+const LEFT = '~'
 
 declare type DeviceModule = {
 	addListener: (event: 'reconnected', listener: () => void) => {remove: () => void}
@@ -82,6 +85,8 @@ export function layerIPhoneShell<Routes extends Router.Routes>(options: {
 	readonly liveActivities?: ActivityTokens
 	readonly name: string
 	readonly notifications?: true
+	// The routes a relaunch opens again when they were on show as the app was left.
+	readonly reopens?: (route: Routes['Type']) => boolean
 	readonly replace?: (route: Routes['Type']) => boolean
 	readonly route: Routes
 	readonly store?: IPhoneSessionStore
@@ -114,6 +119,24 @@ export function layerIPhoneShell<Routes extends Router.Routes>(options: {
 				{drop: storage.remove('place'), keep: Effect.suspend(() => storage.write('place', router.location().url))}
 			)
 		)
+	)
+	const leaving = Layer.effectDiscard(
+		Effect.gen(function* () {
+			const reopens = options.reopens
+			if (Predicate.isUndefined(reopens)) return
+			const router = yield* Router.Router
+			yield* turned('background').pipe(
+				Stream.map(() => {
+					const left = router.location()
+					return options.route.parse(left.url).pipe(Option.filter(reopens), Option.as(`${LEFT}${left.url}`))
+				}),
+				Stream.merge(Stream.map(turned('active'), Option.none<string>)),
+				Stream.runForEach(place =>
+					Effect.ignore(write('place', place), {log: 'Warn', message: 'Where the app was left could not be kept'})
+				),
+				Effect.forkScoped
+			)
+		})
 	)
 	return Layer.unwrap(
 		Effect.gen(function* () {
@@ -174,13 +197,19 @@ export function layerIPhoneShell<Routes extends Router.Routes>(options: {
 						})
 					).pipe(Layer.provideMerge(shell), Layer.provide(FetchHttpClient.layer)),
 					Layer.provideMerge(
-						updates,
+						Layer.merge(updates, leaving),
 						iphoneRouter(options.route, origins.appOrigin, options.linkScheme ?? origins.scheme, {
-							// Where a restart into a newer version left off, read once.
+							// Where a restart into a newer version, or the person, left off, read once.
 							place: storage.read('place').pipe(
 								Effect.tap(() => storage.remove('place')),
 								Effect.option,
-								Effect.map(Option.flatten)
+								Effect.map(Option.flatten),
+								Effect.map(
+									Option.map(text => ({
+										path: String.replace(text, LEFT, ''),
+										restarted: !String.startsWith(text, LEFT)
+									}))
+								)
 							),
 							// A tapped notification opens the screen it names.
 							...(options.notifications === true

@@ -575,7 +575,7 @@ const refusedLater = Effect.fnUntraced(function* (owner: Account, options: {read
 	const fixture = snapshotFixture()
 	const answers = yield* Queue.unbounded<Effect.Effect<Account, AuthError>>()
 	const host = {
-		acceptSignIn: Effect.succeedNone,
+		acceptSignIn: Effect.succeedSome(Effect.void),
 		endSession: Effect.void,
 		leavesForSignIn: options.leavesForSignIn,
 		read: Effect.succeed(owner),
@@ -652,6 +652,57 @@ it.effect(
 				AsyncResult.error(phone.app.registry.get(phone.app.lifecycle.account)),
 				Option.some(signInAsked)
 			)
+		}
+	})
+)
+
+it.effect(
+	'an iPhone with nothing saved is let in by itself once the tailnet is back',
+	Effect.fnUntraced(function* () {
+		const answers = yield* Queue.unbounded<Effect.Effect<Account, AuthError>>()
+		yield* Queue.offerAll(answers, [Effect.fail(signInAsked), Effect.succeed(tailnet)])
+		const phone = yield* mount(
+			Layer.succeed(Host, {
+				acceptSignIn: Effect.succeedNone,
+				endSession: Effect.void,
+				leavesForSignIn: false,
+				read: Effect.flatten(Queue.take(answers)),
+				recordFirstValue: Function.constant(Effect.void),
+				snapshot: snapshotFixture().host
+			})
+		)
+		const shown = yield* AtomRegistry.toStream(phone.registry, phone.lifecycle.account).pipe(
+			Stream.filter(result => !AsyncResult.isInitial(result)),
+			Stream.map(AsyncResult.value),
+			Stream.take(2),
+			Stream.runCollect
+		)
+		assert.deepStrictEqual(shown, [Option.none(), Option.some(tailnet)])
+	})
+)
+
+it.effect(
+	'signing in while outside the tailnet keeps the copy for its owner and nobody else',
+	Effect.fnUntraced(function* () {
+		const session = AuthError.make({message: 'No access', reason: 'Refused'})
+		const bob = Account.make(Struct.assign(github, {id: UserId.make('github:2')}))
+		for (const signedIn of [
+			{answer: Effect.succeed(github), kept: true},
+			{answer: Effect.succeed(bob), kept: false},
+			{answer: Effect.fail(session), kept: false}
+		] as const) {
+			// Also where the launch could not read it.
+			for (const locked of [false, true]) {
+				const phone = yield* refusedLater(tailnet, {leavesForSignIn: false})
+				yield* Ref.set(phone.locked, locked)
+				yield* phone.copy.load
+				yield* phone.answer(Effect.fail(signInAsked))
+				assert.isTrue(yield* phone.app.lifecycle.authenticate)
+				assert.isTrue(MutableHashMap.has(phone.entries, 'copy'))
+				yield* Ref.set(phone.locked, false)
+				yield* phone.answer(signedIn.answer)
+				assert.strictEqual(MutableHashMap.has(phone.entries, 'copy'), signedIn.kept)
+			}
 		}
 	})
 )

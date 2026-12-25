@@ -71,6 +71,8 @@ export function accountLifecycle(host: AccountHost, registry: AtomRegistry.AtomR
 			)
 			return
 		}
+		// Asked again while the sign-in screen waits, and told the same.
+		if (Option.exists(AsyncResult.error(registry.get(state.currentAtom)), old => old.reason === error.reason)) return
 		if (Option.isSome(kept) || MutableRef.get(state.copyAllowed)) state.verify()
 		const expected = registry.get(state.credentialsAtom)
 		yield* state.clearCopy
@@ -114,7 +116,10 @@ export function accountLifecycle(host: AccountHost, registry: AtomRegistry.AtomR
 	const misses = trackOutage()
 
 	// Only its waits can be cut short, by a newer check: an answer that arrived is always settled, or a refusal would be lost with it.
-	const checkAccount = Effect.fnUntraced(function* (expected: number) {
+	const checkAccount = Effect.fnUntraced(function* () {
+		if (registry.get(state.changingAtom)) return false
+		const expected = registry.get(state.credentialsAtom)
+		MutableRef.set(state.checking, Option.some(expected))
 		const start = yield* Clock.currentTimeNanos
 		const heard = yield* Effect.result(Effect.interruptible(host.read))
 		const end = yield* Clock.currentTimeNanos
@@ -142,7 +147,9 @@ export function accountLifecycle(host: AccountHost, registry: AtomRegistry.AtomR
 					name: 'Read.firstValue',
 					start
 				})
-				return state.isCurrent(expected) && Result.isFailure(answer) && !denied
+				// The tailnet may come back and let an iPhone in by itself, so its sign-in screen goes on asking.
+				if (denied) return !host.leavesForSignIn && isSignInAsked(answer.failure)
+				return state.isCurrent(expected) && Result.isFailure(answer)
 			})
 		)
 	}, Effect.uninterruptible)
@@ -152,15 +159,10 @@ export function accountLifecycle(host: AccountHost, registry: AtomRegistry.AtomR
 	const checkAtom = Atom.keepAlive(
 		Atom.make(
 			turns.withPermit(
-				Effect.suspend(() => {
-					if (registry.get(state.changingAtom)) return Effect.void
-					const expected = registry.get(state.credentialsAtom)
-					MutableRef.set(state.checking, Option.some(expected))
-					return checkAccount(expected).pipe(
-						Effect.repeat($ => Schedule.while($(Schedule.spaced('2 seconds')), step => step.input)),
-						Effect.ensuring(Effect.sync(() => MutableRef.set(state.checking, Option.none())))
-					)
-				})
+				checkAccount().pipe(
+					Effect.repeat($ => Schedule.while($(Schedule.spaced('2 seconds')), step => step.input)),
+					Effect.ensuring(Effect.sync(() => MutableRef.set(state.checking, Option.none())))
+				)
 			)
 		)
 	)
@@ -237,11 +239,13 @@ export function accountLifecycle(host: AccountHost, registry: AtomRegistry.AtomR
 			return yield* Effect.uninterruptible(
 				Effect.gen(function* () {
 					if (expected !== registry.get(state.credentialsAtom) || registry.get(state.changingAtom)) return false
+					// Off the tailnet the copy waits for the answer, which clears it for anyone but its owner: it may hold what was never sent.
+					const waits = registry.get(state.outsideAtom)
 					startChange()
 					return yield* Effect.ensuring(
 						state.commits.withPermit(
 							Effect.gen(function* () {
-								yield* retireForSignIn
+								if (!waits) yield* retireForSignIn
 								yield* accepted
 								return true
 							})
