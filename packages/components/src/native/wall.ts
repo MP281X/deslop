@@ -45,8 +45,8 @@ function accentOf(app: string, theme: Theme) {
 export type WallPageOptions = {
 	readonly app: string
 	readonly screen: WallScreenOptions
-	// The ids of its rows, where it draws rows of squares.
-	readonly squares?: readonly string[] | undefined
+	// About how many tiles it has, or the ids of its rows of squares, for the shapes before its first answer.
+	readonly tiles: number | readonly string[]
 }
 
 // The opened tile, while the wall still has it.
@@ -112,6 +112,8 @@ function wallTiles(options: WallPageOptions, found: Wall, theme: Theme) {
 		.prop('running', options.screen.running)
 		.prop('tiles', encodeJson(tiles))
 		.prop('wide', encodeJson(plans.wide))
+	// An empty tile opens nothing.
+	if (Option.isNone(options.screen.wall) && !squared) return view
 	const pressed = options.screen.remove(
 		options.screen.act(view, 'act', Schema.decodeUnknownOption(TilePress), options.screen.opened),
 		'remove',
@@ -122,10 +124,7 @@ function wallTiles(options: WallPageOptions, found: Wall, theme: Theme) {
 
 // The whole screen of an iPhone app that is a wall: the account in the Duo's strip and the wall, or what its read stands at.
 export function wallPage(h: PhoneHost, options: WallPageOptions) {
-	// Rows of squares stand from the start, quiet until their first answer.
-	const wall = Option.orElse(options.screen.wall, () =>
-		Option.map(Option.fromUndefinedOr(options.squares), ids => Wall.waiting(ids))
-	)
+	const wall = Option.getOrElse(options.screen.wall, () => Wall.waiting(options.tiles))
 	return NativeTheme(h, theme =>
 		Option.getOrElse(shellProblem(h, nativeComponents<never>(theme.scheme), options.screen), () =>
 			h.view.style(frame(theme)).children(
@@ -133,12 +132,8 @@ export function wallPage(h: PhoneHost, options: WallPageOptions) {
 					accent: accentOf(options.app, theme),
 					account: options.screen.accountSignOut,
 					main: partView<never>(system, {
-						content: () =>
-							Option.match(wall, {
-								onNone: () => system.Progress<never>(),
-								onSome: found => wallTiles(options, found, theme)
-							}),
-						read: Option.isSome(wall) && PaneRead.is('Loading')(options.screen.read) ? READY : options.screen.read,
+						content: () => wallTiles(options, wall, theme),
+						read: PaneRead.is('Loading')(options.screen.read) ? READY : options.screen.read,
 						retry: options.screen.retry
 					}),
 					notice: options.screen.notice,

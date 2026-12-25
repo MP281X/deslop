@@ -175,7 +175,7 @@ struct TripsHomeView: ExpoSwiftUI.View {
             HingeStage { message } rest: { Color.clear } regular: { message }
           }
       } else {
-        HingeStage { LineBones() } rest: { Color.clear } regular: { LineBones() }
+        HingeStage { LineBones() } rest: { Color.clear } regular: { LineBones() }.modifier(Late(waits: true))
       }
     }
     // Over the line, which never moves for it, beside the button under the thumb.

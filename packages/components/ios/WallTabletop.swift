@@ -46,15 +46,16 @@ struct TabletopLead: View {
   var body: some View {
     Button(action: open) {
       Group {
-        if tile.held.isEmpty { GeometryReader { face($0.size) } } else { TileFace(tile: tile, leads: true) }
+        if tile.held.isEmpty, !tile.waits { GeometryReader { face($0.size) } } else { TileFace(tile: tile, leads: true) }
       }
       .frame(maxWidth: .infinity, maxHeight: .infinity)
       .background(red ? tile.tone : Color(uiColor: .secondarySystemGroupedBackground))
       .clipShape(.rect(cornerRadius: 28, style: .continuous))
     }
     .buttonStyle(TilePress())
-    .disabled(tile.cells != nil && tile.dimmed)
-    .accessibilityLabel(tile.spoken)
+    .disabled(tile.waits || tile.cells != nil && tile.dimmed)
+    .accessibilityLabel(tile.waits ? "Loading" : tile.spoken)
+    .modifier(Late(waits: tile.waits))
     .padding(.horizontal, 10)
     .padding(.vertical, 8)
   }

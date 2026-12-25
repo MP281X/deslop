@@ -421,9 +421,27 @@ private struct TileView: View, Equatable {
       .disabled(tile.pending == true)
       .accessibilityHidden(tile.title.isEmpty && tile.label == nil)
       .modifier(TileSource(id: tile.id))
+      .modifier(Late(waits: tile.title.isEmpty))
   }
 
   static func == (one: TileView, other: TileView) -> Bool { one.tile == other.tile && one.accent == other.accent && one.outline == other.outline && one.mark == other.mark }
+}
+
+// What stands for something on its way shows after a moment, as on the web, so an answer already here comes without it.
+public struct Late: ViewModifier {
+  let waits: Bool
+  @State private var due = false
+
+  public init(waits: Bool) {
+    self.waits = waits
+  }
+
+  public func body(content: Content) -> some View {
+    content.opacity(waits && !due ? 0 : 1).task {
+      try? await Task.sleep(for: .milliseconds(150))
+      due = true
+    }
+  }
 }
 
 private struct TileSource: ViewModifier {

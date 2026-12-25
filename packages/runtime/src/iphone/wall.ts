@@ -13,8 +13,8 @@ import {WallRoute} from '#shared/wall.ts'
 export function registerWall(options: {
 	readonly app: string
 	readonly name: string
-	// The ids of its rows, where it draws rows of squares.
-	readonly squares?: readonly string[]
+	// About how many tiles it has, or the ids of its rows of squares, for the shapes before its first answer.
+	readonly tiles: number | readonly string[]
 }) {
 	const looks = {ranges: false}
 	const App = wallApp(options.name, looks)

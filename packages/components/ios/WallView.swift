@@ -104,6 +104,8 @@ struct WallTile: Decodable, Equatable, Identifiable {
   let words: String
 
   var tone: Color { health.tone ?? .primary }
+  // It only holds the place of one on its way.
+  var waits: Bool { name.isEmpty }
 
   // The tile an id opens: itself, or one that stands inside it.
   func opened(_ id: String) -> WallTile { held.first { $0.id == id } ?? self }
@@ -164,7 +166,7 @@ struct WallView: ExpoSwiftUI.View {
   }
 
   // Before its first answer; rows of squares stand from the start.
-  private var waits: Bool { tiles.allSatisfy { $0.dimmed && $0.cells != nil } }
+  private var waits: Bool { tiles.allSatisfy { $0.waits || $0.dimmed && $0.cells != nil } }
   private var wide: Bool { pose?.wide == true }
   private var tabletop: Bool { pose?.tabletop == true }
   private var plan: WallPlan { inPlace && wide ? plans.wide : beside.isEmpty ? plans.narrow : .one }
@@ -382,7 +384,9 @@ struct WallView: ExpoSwiftUI.View {
           pick(tile.id)
         } label: { TileFace(tile: tile, leads: leads && beside.isEmpty) }
           .buttonStyle(TilePress())
-          .accessibilityLabel(tile.spoken)
+          .disabled(tile.waits)
+          .accessibilityLabel(tile.waits ? "Loading" : tile.spoken)
+          .accessibilityHidden(tile.waits && tile.id != tiles.first?.id)
           .transition(.opacity)
       }
     }
@@ -391,6 +395,7 @@ struct WallView: ExpoSwiftUI.View {
     .geometryGroup()
     .background(tile.health == .broken && !open ? tile.tone : Color(uiColor: .secondarySystemGroupedBackground))
     .clipShape(.rect(cornerRadius: open ? 32 : leads ? 26 : 20, style: .continuous))
+    .modifier(Late(waits: tile.waits))
   }
 
   // Everything the wall is comes in one step, so its tiles and their places move together.
@@ -474,7 +479,7 @@ struct TileFace: View {
 
   var body: some View {
     Group {
-      if tile.held.isEmpty { face } else { icons }
+      if tile.waits { Color.clear } else if tile.held.isEmpty { face } else { icons }
     }
     .contentShape(.rect)
   }

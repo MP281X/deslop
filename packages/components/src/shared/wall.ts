@@ -8,6 +8,7 @@ import {
 	Number,
 	Option,
 	Order,
+	Predicate,
 	Record,
 	Schema,
 	String,
@@ -305,10 +306,12 @@ export class Wall extends Schema.Class<Wall, {readonly brand: unique symbol}>('c
 		return [...(found.broken ?? []), ...(found.odd ?? []), ...(found.fine ?? [])]
 	}
 
-	// Rows of squares before their first answer: the same marks, over quiet squares.
-	static waiting(ids: readonly string[]) {
+	// Before the first answer: about as many empty tiles, or rows of squares by their ids, the same marks over quiet squares.
+	static waiting(tiles: number | readonly string[]) {
+		const bare = Predicate.isNumber(tiles)
+		const ids = bare ? Array.makeBy(tiles, at => `${at}`) : tiles
 		return Wall.make({
-			squares: Option.some(Squares.waiting(ids)),
+			squares: bare ? Option.none() : Option.some(Squares.waiting(ids)),
 			tiles: Array.map(ids, id =>
 				Tile.make({
 					dimmed: true,
@@ -317,7 +320,7 @@ export class Wall extends Schema.Class<Wall, {readonly brand: unique symbol}>('c
 					health: 'fine',
 					hours: [],
 					id: TileId.make(id),
-					name: appTitle(id),
+					name: bare ? '' : appTitle(id),
 					words: ''
 				})
 			)
