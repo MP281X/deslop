@@ -56,6 +56,9 @@
 	--gutter: 16px;
 	--list: clamp(350px, 30vw, 440px);
 	--graph: 56px;
+
+	/* How long what a tap changed takes to change. */
+	--motion: 160ms;
 }
 
 /* Under a finger a row is as tall as its target. */

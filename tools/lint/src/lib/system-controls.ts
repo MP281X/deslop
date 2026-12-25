@@ -1,5 +1,7 @@
 import {Array, Function, HashSet, Number, Option, Predicate, String, pipe} from 'effect'
 
+const OWN_CURVE =
+	/\.(?:bouncy|easeIn|easeInOut|easeOut|interactiveSpring|interpolatingSpring|linear|numericText|smooth|snappy|spring|timingCurve)\(|\bwithAnimation\b|\bUIView\.animate\b|\.animation\((?!Motion\.)/u
 // Swift source as tokens: comments drop out, a string is one token, interpolations and the strings inside them included.
 const SWIFT_TOKEN =
 	/(?<skip>\/\/[^\n]*|\/\*[\s\S]*?\*\/)|(?<string>"""[\s\S]*?"""|"(?:\\\((?:[^()"]|"(?:\\.|[^"\\\n])*"|\([^()]*\))*\)|\\.|[^"\\\n])*")|(?<word>[A-Za-z_]\w*)|(?<mark>\S)/gu
@@ -277,6 +279,20 @@ export function swiftScenePhase(file: string, text: string) {
 		Array.map(
 			found =>
 				`${file}:${found.at}: Hear UIApplication's didBecomeActiveNotification and willResignActiveNotification: in a view Expo hosts, scenePhase never says active.`
+		)
+	)
+}
+
+// Every movement on the iPhone is one of `Motion`'s, so none is a curve of its own or runs for whoever asked for less.
+export function swiftMotion(file: string, text: string) {
+	if (String.endsWith(file, '/Motion.swift')) return []
+	return pipe(
+		String.split(text, '\n'),
+		Array.map((line, at) => ({at: Number.increment(at), line})),
+		Array.filter(found => OWN_CURVE.test(String.replace(found.line, /\/\/.*/u, ''))),
+		Array.map(
+			found =>
+				`${file}:${found.at}: Move with \`Motion.change\`, \`Motion.swap\` or \`Motion.press\`, never a curve of its own: what a tap changed moves, and data that arrived stands there at once.`
 		)
 	)
 }

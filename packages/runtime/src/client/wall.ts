@@ -188,18 +188,6 @@ export const Message = UiSchema.TaggedEnum({
 	Wall: {result: WallRead}
 })
 
-type Resting = Option.Option<HashSet.HashSet<TileId>>
-
-function seated(read: WallRead, resting: Resting) {
-	return Option.map(AsyncResult.value(read), wall =>
-		Option.match(resting, {onNone: Function.constant(wall), onSome: ids => Wall.seated(wall, ids)})
-	)
-}
-
-function layoutOf(read: WallRead, resting: Resting) {
-	return Option.map(seated(read, resting), wall => Array.map(Wall.drawn(wall), Struct.pick(['health', 'id'])))
-}
-
 // What a tile offers to end for good.
 function removalOf(read: WallRead, id: TileId) {
 	return pipe(
@@ -259,7 +247,9 @@ export function wallApp(name: string, options: WallOptions) {
 				wall: AsyncResult.initial()
 			}),
 			parts: (p, model) => {
-				const wall = seated(model.wall, model.resting)
+				const wall = Option.map(AsyncResult.value(model.wall), read =>
+					Option.match(model.resting, {onNone: Function.constant(read), onSome: ids => Wall.seated(read, ids)})
+				)
 				const chooseRange = p.part((el, event: string, rangeIn: (payload: unknown) => Option.Option<WallRange>) =>
 					el.on(event, payload => Option.getOrUndefined(Option.map(rangeIn(payload), range => Message.Range({range}))))
 				)
@@ -422,12 +412,7 @@ export function wallApp(name: string, options: WallOptions) {
 					$.evolve({asking: Option.none(), failure: Option.none()}).run(
 						Command.match(Act.make(message), {onFailure: failed, onSuccess: () => Message.Close()})
 					),
-				Rest: ($, message) => {
-					const step = $.evolve({resting: message.resting})
-					return Equal.equals(layoutOf($.model.wall, $.model.resting), layoutOf($.model.wall, message.resting))
-						? step
-						: step.viewTransition(['design-page'])
-				},
+				Rest: ($, message) => $.evolve({resting: message.resting}),
 				// Why a press did nothing goes with the tile it was in; a link that led nowhere is said on the wall it led back to.
 				Route: ($, message) => {
 					const step = $.evolve({
@@ -447,7 +432,6 @@ export function wallApp(name: string, options: WallOptions) {
 						? step
 						: step.run(showRange($.model.route, message.range))
 				},
-				// The wall is drawn anew only when what needs a look changes; figures change in place.
 				Wall: ($, message) => {
 					const step = $.evolve({
 						asking: Option.filter($.model.asking, asked =>
@@ -462,10 +446,7 @@ export function wallApp(name: string, options: WallOptions) {
 					) {
 						return step.evolve({failure: Option.some(NOWHERE)}).run(toWall($.model.route))
 					}
-					return Option.isNone(AsyncResult.value($.model.wall)) ||
-						Equal.equals(layoutOf($.model.wall, $.model.resting), layoutOf(message.result, $.model.resting))
-						? step
-						: step.viewTransition(['design-page'])
+					return step
 				}
 			}
 		}),

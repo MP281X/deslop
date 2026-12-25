@@ -91,7 +91,6 @@ struct TileListView: ExpoSwiftUI.View {
   @State private var reading = Reading()
   @Environment(\.pagePose) private var pose
   @Environment(\.pageReturns) private var returns
-  @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
   init(props: TileListProps) {
     self.props = props
@@ -108,9 +107,9 @@ struct TileListView: ExpoSwiftUI.View {
     else { return }
     if shape == nil { reading.begin() }
     reading.place = reading.place?.kept(in: next)
-    // A tile or a few that come or go move; another list altogether stands there at once.
-    let few = !tiles.isEmpty && !next.isEmpty && abs(tiles.count - next.count) <= 12
-    withAnimation(few && !reduceMotion ? .smooth(duration: 0.3) : nil) {
+    // The others close up where the person deleted one.
+    let deleted = tiles.contains { tile in tile.pending == true && !next.contains { $0.id == tile.id } }
+    Motion.change(moves: deleted) {
       tiles = next
       shape = nextShape
     }
@@ -177,7 +176,7 @@ struct TileListView: ExpoSwiftUI.View {
       // From far down it glides over the first lines alone, or it would rush past tiles whose pictures are not there yet.
       let near = grid.map { $0.tile.height * 4 } ?? 0
       if reading.stand.y > near { position.scrollTo(y: near) }
-      DispatchQueue.main.async { withAnimation(reduceMotion ? nil : .default) { position.scrollTo(edge: .top) } }
+      DispatchQueue.main.async { Motion.change(moves: true) { position.scrollTo(edge: .top) } }
     }
     .environment(\.itemLost, ItemLost { [props] in props.onLost(["id": $0, "picture": $1]) })
     .onChange(of: Feed(tiles: props.tiles, shape: props.shape), initial: true) { take($1) }
