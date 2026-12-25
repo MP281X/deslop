@@ -48,7 +48,7 @@ A giant may have up to 15 parts that come off one by one (`bones` says which): `
 - Nothing is placed by the screen's own dots: strokes would swim over the things.
 - Small riders have to stand out from the ground, and scarves tell them apart: `burn` keeps their own colour at the neck.
 
-Something new in the world is a `Thing` in [things.ts](src/looks/things.ts): it lays its shape on the chip once, and `dress` makes its programs from a look's words with `skin.program`. What only one look has, like the crown of the eclipse, that look hands over in `things`.
+Something new in the world is a `Thing` in [things.ts](src/looks/things.ts): it lays its shape on the chip once, and `dress` makes its programs from a look's words with `skin.program`. What only one look has, like the crown of the eclipse, that look hands over in `things`. Many copies of one flat shape, like fish and bubbles, are `makeMany` of [many.ts](src/looks/many.ts).
 
 A look is made ready while the old one goes on: `Stage.ready` builds its programs one ahead and draws each once, a step a frame, so the ride goes on.
 

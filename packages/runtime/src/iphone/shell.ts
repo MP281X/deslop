@@ -1,4 +1,4 @@
-import {Context, Effect, Layer, Option, Stream} from 'effect'
+import {Context, Effect, Layer, MutableRef, Option, Stream} from 'effect'
 
 import {FetchHttpClient} from 'effect/http'
 import {AsyncResult, Atom} from 'effect/reactivity'
@@ -7,16 +7,18 @@ import {requireNativeModule} from 'expo'
 import {AFTER_FIRST_UNLOCK_THIS_DEVICE_ONLY, deleteItemAsync, getItemAsync, setItemAsync} from 'expo-secure-store'
 import {openAuthSessionAsync} from 'expo-web-browser'
 import {fetch} from 'expo/fetch'
+import {AppState} from 'react-native'
 import WebSocket from 'react-native/Libraries/WebSocket/WebSocket'
 
 import {iphoneRouter} from '@deslop/components/native/router'
 import {iphoneOrigins} from '@deslop/runtime/shared/origins'
 
+import {onWake} from '#client/connection.ts'
 import {layerSocketProtocol} from '#client/protocol.ts'
 import {Shell, layerShell} from '#client/shell.ts'
 import {SnapshotError} from '#client/snapshot.ts'
 import type {SnapshotEntry, SnapshotStorage} from '#client/snapshot.ts'
-import {activation, registerNotifications} from '#iphone/notifications.ts'
+import {registerNotifications} from '#iphone/notifications.ts'
 import type {ActivityTokens} from '#iphone/notifications.ts'
 import {iphoneSession, secureSession} from '#iphone/session.ts'
 import type {IPhoneSessionStore} from '#iphone/session.ts'
@@ -34,6 +36,23 @@ declare type DeviceModule = {
 }
 
 const device = requireNativeModule<DeviceModule>('DeslopComponents')
+
+// An app wakes when it comes back from the background, not from Control Centre, and when its network changes in front.
+function phoneWakes(wake: () => void) {
+	// iOS may have started it there, to take a share's answer.
+	const left = MutableRef.make(AppState.currentState === 'background')
+	const shown = AppState.addEventListener('change', state => {
+		if (state === 'background') MutableRef.set(left, true)
+		if (state === 'active' && MutableRef.getAndSet(left, false)) wake()
+	})
+	const reconnected = device.addListener('reconnected', () => {
+		if (AppState.currentState !== 'background') wake()
+	})
+	return () => {
+		shown.remove()
+		reconnected.remove()
+	}
+}
 
 declare type NotificationEvents = {
 	addListener: (event: 'open', listener: (event: {path: string}) => void) => {remove: () => void}
@@ -99,7 +118,7 @@ export function layerIPhoneShell<Routes extends Router.Routes>(options: {
 				WebSocket
 			)
 			const telemetry = yield* Layer.build(layerIPhoneTelemetry(options.name, origins.appOrigin))
-			const shell = layerShell(layerSocketProtocol(session.layerIPhoneSocket), {
+			const shell = layerShell(layerSocketProtocol(session.layerIPhoneSocket, phoneWakes), {
 				acceptSignIn: session.acceptSignIn,
 				endSession: session.signOut(fetch),
 				leavesForSignIn: false,
@@ -124,15 +143,7 @@ export function layerIPhoneShell<Routes extends Router.Routes>(options: {
 					Layer.effectDiscard(
 						Effect.gen(function* () {
 							const account = yield* Shell
-							yield* activation.pipe(
-								Stream.drop(1),
-								Stream.runForEach(() => Effect.sync(account.recheck)),
-								Effect.forkScoped
-							)
-							yield* Effect.acquireRelease(
-								Effect.sync(() => device.addListener('reconnected', account.retry)),
-								subscription => Effect.sync(subscription.remove.bind(subscription))
-							)
+							yield* onWake(phoneWakes, account.retry)
 							const activities = Option.fromUndefinedOr(options.liveActivities)
 							if (options.notifications === true || Option.isSome(activities)) {
 								yield* Atom.toStream(

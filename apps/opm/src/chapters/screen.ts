@@ -2,6 +2,7 @@ import {Effect, Predicate, Struct, Array, Equal, HashMap, HashSet, Number, Optio
 
 import {AsyncResult} from 'effect/reactivity'
 
+import {isLive} from '@deslop/runtime/client/live-stream'
 import {AuthError} from '@deslop/runtime/shared/auth'
 import {Account} from '@deslop/runtime/shared/schema'
 
@@ -47,6 +48,10 @@ export const Model = Schema.Struct({
 		Schema.withConstructorDefault(Effect.succeed(HashMap.empty()))
 	),
 	catalogue: CatalogueRead.pipe(Schema.withConstructorDefault(Effect.succeed(AsyncResult.initial()))),
+	// How often each cover failed, so it is asked for again later each time.
+	coverRetries: Schema.HashMap(Schema.String, Schema.Finite).pipe(
+		Schema.withConstructorDefault(Effect.succeed(HashMap.empty()))
+	),
 	failed: Schema.HashSet(Schema.String).pipe(Schema.withConstructorDefault(Effect.succeed(HashSet.empty()))),
 	generation: Schema.Natural.pipe(Schema.withConstructorDefault(Effect.succeed(0))),
 	hasListBehind: Schema.Boolean.pipe(Schema.withConstructorDefault(Effect.succeed(false))),
@@ -192,7 +197,7 @@ export function forgetChapters(model: Model): Model {
 
 // Whether the catalogue streams, or its first answer is still on its way.
 export function live(read: Model['catalogue']) {
-	return AsyncResult.isInitial(read) || AsyncResult.isSuccess(read)
+	return AsyncResult.isInitial(read) || isLive(read)
 }
 
 export function catalogued(model: Model, catalogue: Model['catalogue']): Model {

@@ -55,8 +55,7 @@ export function chapterGrid(screen: OpmScreen, theme: Theme) {
 				lost: screen.row.coverLost,
 				open: screen.row.open,
 				shape: {...TILES, leads: screen.shelf.leads},
-				tiles: Array.map(screen.shelf.rows, chapter => tile(chapter, undefined)),
-				title: screen.notice
+				tiles: Array.map(screen.shelf.rows, chapter => tile(chapter, undefined))
 			})
 		},
 		read: Option.getOrElse(screen.failure, () => (screen.waiting ? LOADING : READY)),
