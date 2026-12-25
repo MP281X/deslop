@@ -452,7 +452,7 @@ export const journeys = {
 				result: true,
 				until: '[data-opened="/?tile=helpers"]'
 			},
-			{click: '[data-opened] a[data-row-link]', label: 'open one', result: true, until: '[data-opened] dl'}
+			{click: '[data-opened] a[data-row-link]', label: 'open one', result: true, until: '[data-opened] .ui-chart'}
 		]
 	},
 	gateway: {

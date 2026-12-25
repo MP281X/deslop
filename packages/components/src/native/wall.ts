@@ -63,7 +63,7 @@ function tileOf(tile: Tile, options: WallPageOptions, theme: Theme) {
 		color: Option.getOrUndefined(Option.map(color, Struct.get(theme.scheme))),
 		icon: {...plain.icon, tint},
 		parts: Array.map(tile.parts, part => ({
-			...Struct.pick(part, ['name', 'share', 'value']),
+			...Struct.pick(part, ['apart', 'name', 'share', 'value']),
 			color: Option.getOrUndefined(Option.map(partColor(part), Struct.get(theme.scheme))),
 			icon: Option.getOrUndefined(Option.map(part.mark, mark => ({...iconOf(mark), tint})))
 		}))
