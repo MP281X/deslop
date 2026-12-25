@@ -83,14 +83,24 @@ const HoldOpenRide = Mount.make('DeslopHoldOpenRide', {}, (lines: HTMLElement) =
 	const looked = MutableRef.make(opened())
 	const focused = MutableRef.make(Option.none<HTMLElement>())
 	const frame = MutableRef.make(0)
-	// How far down each side stood with a ride open, by that ride, and when the browser last went back or forward, which returns there.
+	// How far down each side stood with a ride open, by that ride, when the browser last went back or forward, which returns there, and the ride just pressed, which does not.
 	const places = MutableHashMap.empty<string, readonly number[]>()
 	const returned = MutableRef.make(-RETURN_MS)
+	const pressed = MutableRef.make(Option.none<string>())
 	function sides() {
 		return [scrollerOf(lines), ...page.querySelectorAll('nav')]
 	}
 	function keep() {
 		MutableHashMap.set(places, idOf(opened()), Array.map(sides(), Struct.get('scrollTop')))
+	}
+	function press(event: Event) {
+		keep()
+		if (!(event.target instanceof Element)) return
+		const ride = Option.fromNullishOr(event.target.closest<HTMLElement>('[data-ride]'))
+		MutableRef.set(
+			pressed,
+			Option.map(ride, () => idOf(ride))
+		)
 	}
 	function wentBack() {
 		MutableRef.set(returned, performance.now())
@@ -129,10 +139,12 @@ const HoldOpenRide = Mount.make('DeslopHoldOpenRide', {}, (lines: HTMLElement) =
 		// Such as a deleted ride's row.
 		const lost = Option.exists(MutableRef.get(focused), kept => !kept.isConnected)
 		if (same && !lost) return
+		const isBack = !same && performance.now() - MutableRef.getAndSet(returned, -RETURN_MS) < RETURN_MS
+		const isPressed = pipe(pressed, MutableRef.getAndSet(Option.none<string>()), Option.contains(idOf(found)))
 		const left = pipe(
 			places,
 			MutableHashMap.get(idOf(found)),
-			Option.filter(() => !same && performance.now() - MutableRef.get(returned) < RETURN_MS)
+			Option.filter(() => isBack && !isPressed)
 		)
 		// Gone back to, the page stands as it was left, and the keyboard on the ride that closed.
 		const closed = Option.fromNullishOr(page.querySelector<HTMLElement>(`[data-ride="${idOf(before)}"]`))
@@ -191,7 +203,7 @@ const HoldOpenRide = Mount.make('DeslopHoldOpenRide', {}, (lines: HTMLElement) =
 				changes.observe(page, {childList: true, subtree: true})
 				folds.observe(lines)
 				lines.addEventListener('contextmenu', menu)
-				page.addEventListener('click', keep, true)
+				page.addEventListener('click', press, true)
 				addEventListener('popstate', wentBack)
 				page.addEventListener('focusin', focusIn)
 				// Whichever of them scrolls in the page's present shape.
@@ -205,7 +217,7 @@ const HoldOpenRide = Mount.make('DeslopHoldOpenRide', {}, (lines: HTMLElement) =
 					folds.disconnect()
 					cancelAnimationFrame(MutableRef.get(frame))
 					lines.removeEventListener('contextmenu', menu)
-					page.removeEventListener('click', keep, true)
+					page.removeEventListener('click', press, true)
 					removeEventListener('popstate', wentBack)
 					page.removeEventListener('focusin', focusIn)
 					page.removeEventListener('scroll', scrolled, true)
