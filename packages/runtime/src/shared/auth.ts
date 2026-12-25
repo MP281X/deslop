@@ -128,6 +128,11 @@ export function isDenied(error: AuthError) {
 	return error.reason === 'SignIn' || error.reason === 'Refused'
 }
 
+// Whether a read or call, each failing with its own union, was asked to sign in.
+export function isSignInAsked<E>(error: E): error is Extract<E, AuthError> {
+	return Schema.is(AuthError)(error) && error.reason === 'SignIn'
+}
+
 export function asAuthError(message: string) {
 	return Effect.mapError(cause => {
 		if (Schema.is(AuthError)(cause)) return cause

@@ -156,7 +156,7 @@ export function layerIPhoneShell<Routes extends Router.Routes>(options: {
 							if (options.notifications === true || Option.isSome(activities)) {
 								yield* Atom.toStream(
 									Atom.readable(get =>
-										!get(account.blocked) && AsyncResult.isSuccess(get(account.account))
+										!get(account.blocked) && !get(account.outside) && AsyncResult.isSuccess(get(account.account))
 											? Option.some(get(account.credentials))
 											: Option.none()
 									)

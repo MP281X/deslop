@@ -3,6 +3,7 @@ import './system.css'
 import {
 	Array,
 	Cause,
+	DateTime,
 	Effect,
 	Equal,
 	FiberSet,
@@ -16,7 +17,6 @@ import {
 	Struct,
 	pipe
 } from 'effect'
-import type {DateTime} from 'effect'
 
 import {Component, Mount} from 'effect/ui'
 import type {View} from 'effect/ui'
@@ -280,6 +280,23 @@ function peakText(peak: string) {
 	return `peak ${peak}`
 }
 
+// When the highest step of a timeline stood, none when every step was empty or zero.
+function peakStepAt(timeline: Timeline, steps: readonly Option.Option<number>[]) {
+	if (Array.isReadonlyArrayEmpty(steps)) return Option.none<DateTime.Utc>()
+	const from = DateTime.toEpochMillis(timeline.from)
+	const to = DateTime.toEpochMillis(timeline.to)
+	return Option.map(Hour.peakIndex(steps), at =>
+		DateTime.makeUnsafe(from + Number.round(((at + 0.5) / steps.length) * (to - from), 0))
+	)
+}
+
+// When a chart's peak hour or day stood, in this device's clock.
+function peakWhen(hours: readonly Hour[], options: {readonly days: boolean}) {
+	return Option.flatMap(Hour.peakOf(hours), hour =>
+		Option.flatMap(Hour.end(hours), now => Hour.when(hour, {days: options.days, now}))
+	)
+}
+
 // One of its numbers over time, from one moment to another, what happened in between written under it.
 function chart<M>(
 	h: Html.H<M>,
@@ -328,7 +345,14 @@ function openedParts<M>(h: Html.H<M>, tile: Tile, screen: WallScreenOptions) {
 					marks: timeline.marks,
 					steps: rangeSteps(tile, timeline, found.steps),
 					to: endIn(timeline, timeline.to),
-					trailing: Array.join([...Option.toArray(found.now), peakText(found.peak)], ' · ')
+					trailing: Array.join(
+						[
+							...Option.toArray(found.now),
+							peakText(found.peak),
+							...Option.toArray(Option.map(peakStepAt(timeline, found.steps), at => endIn(timeline, at)))
+						],
+						' · '
+					)
 				})
 			)
 		),
@@ -340,36 +364,45 @@ function openedParts<M>(h: Html.H<M>, tile: Tile, screen: WallScreenOptions) {
 				marks: labelsOf(tile.hours),
 				steps: daySteps(tile.hours),
 				to: 'Now',
-				trailing: pipe(tile.counted, Option.flatMap(Struct.get('peak')), Option.map(peakText), Option.getOrUndefined)
+				trailing: pipe(
+					tile.counted,
+					Option.flatMap(Struct.get('peak')),
+					Option.match({
+						onNone: () => Hour.peakText(tile.hours, {days: false, prefix: 'peak '}),
+						onSome: peak =>
+							Option.some(Array.join([peakText(peak), ...Option.toArray(peakWhen(tile.hours, {days: false}))], ' · '))
+					}),
+					Option.getOrUndefined
+				)
 			}),
 		// A day with anything in it stands over one with nothing, however little.
-		...Array.map(tile.measures, measure =>
-			chart(h, {
+		...Array.map(tile.measures, measure => {
+			const days = Option.isSome(measure.from)
+			const peak = Option.match(
+				pipe(
+					tile.counted,
+					Option.filter(() => Tile.counts(tile, measure)),
+					Option.flatMap(Struct.get('peak'))
+				),
+				{
+					onNone: () => Hour.peakText(measure.hours, {days, prefix: 'peak ', shown: measure.figure}),
+					onSome: found =>
+						Option.some(Array.join([peakText(found), ...Option.toArray(peakWhen(measure.hours, {days}))], ' · '))
+				}
+			)
+			return chart(h, {
 				from: Option.getOrElse(measure.from, Function.constant('24 h ago')),
 				label: measure.words,
 				marks: labelsOf(measure.hours),
-				steps: Option.isNone(measure.from)
-					? daySteps(measure.hours)
-					: Array.map(measure.hours, day => ({
+				steps: days
+					? Array.map(measure.hours, day => ({
 							reach: Option.some(Number.max(Hour.reach(day), 0.03 * Number.min(1, day.much)))
-						})),
-				to: Option.isNone(measure.from) ? 'Now' : 'Today',
-				trailing: Array.join(
-					[
-						measure.figure,
-						...Option.toArray(
-							pipe(
-								tile.counted,
-								Option.filter(() => Tile.counts(tile, measure)),
-								Option.flatMap(Struct.get('peak')),
-								Option.map(peakText)
-							)
-						)
-					],
-					' · '
-				)
+						}))
+					: daySteps(measure.hours),
+				to: days ? 'Today' : 'Now',
+				trailing: Array.join([measure.figure, ...Option.toArray(peak)], ' · ')
 			})
-		),
+		}),
 		Array.isReadonlyArrayNonEmpty(tile.parts) &&
 			h.ul
 				.key('shares')

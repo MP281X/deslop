@@ -68,6 +68,9 @@ class Binding extends Schema.Class<Binding, {readonly brand: unique symbol}>('ru
 	}
 }
 
+// Whose a copy is, whatever it holds.
+const Kept = Schema.fromJsonString(Schema.Struct({key: Binding}))
+
 // The key on disk is a local revocation marker, not a credential and not evidence of admission.
 export function deviceSnapshots(host: SnapshotHostOptions) {
 	const storage = host.storage
@@ -81,6 +84,15 @@ export function deviceSnapshots(host: SnapshotHostOptions) {
 	)
 	return {
 		clear,
+		// Whether the copy here is of someone the tailnet let in, who has no session to end.
+		fromTailnet: Effect.gen(function* () {
+			const epoch = yield* storage.read('epoch')
+			const copy = Option.flatMap(yield* storage.read('copy'), Schema.decodeOption(Kept))
+			return Option.exists(
+				Option.all({copy, epoch}),
+				found => Binding.belongsTo(found.copy.key, host, found.epoch) && !found.copy.key.signOut
+			)
+		}),
 		snapshot: <A>(schema: Schema.Codec<A, unknown>) => {
 			const Text = Schema.fromJsonString(Schema.Struct({key: Binding, value: schema}))
 
@@ -100,7 +112,7 @@ export function deviceSnapshots(host: SnapshotHostOptions) {
 					if (matches && session) return Option.some(found)
 					yield* clear
 					return Option.none()
-				}).pipe(Effect.option, Effect.map(Option.flatten)),
+				}),
 				save: Effect.fnUntraced(function* (account: Account, value: A) {
 					const epoch = yield* Effect.map(storage.read('epoch'), Option.getOrUndefined)
 					const stamp = epoch ?? `${DateTime.formatIso(yield* DateTime.now)}:${yield* Random.next}`
@@ -184,7 +196,9 @@ export const deviceView = Effect.fnUntraced(function* <A, R extends {readonly _t
 	const registry = yield* AtomRegistry.AtomRegistry
 	const snapshot = shell.snapshot(schema)
 	const loaded = yield* snapshot.load
-	const copyAtom = Atom.keepAlive(Atom.make(Option.map(loaded, copy => ({...copy, generation: 0}))))
+	const copyAtom = Atom.keepAlive(
+		Atom.make(Option.map(loaded, copy => ({generation: 0, savedAt: copy.savedAt, value: copy.value})))
+	)
 	// The copy written since the launch, which trails the one shown while a write waits or after it failed. The launch's own is written again by its first answer, even an equal one, so its date is when it last held.
 	const written = MutableRef.make(Option.none<{readonly generation: number; readonly value: A}>())
 	const slowAtom = Atom.make(Effect.delay(Effect.void, '2 seconds'))

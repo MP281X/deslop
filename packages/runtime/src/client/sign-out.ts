@@ -14,6 +14,9 @@ export const unconfirmed = AuthError.make({
 	reason: 'SignIn'
 })
 
+// Gateway refuses this iPhone only for want of the tailnet that let it in, so what it saved stays readable.
+export const outsideTailnet = AuthError.make({message: 'Turn on Tailscale or sign in.', reason: 'Unavailable'})
+
 // Ends the session at Gateway, or fails with what the person reads.
 export function endSession(request: HttpClientRequest.HttpClientRequest, notEnded: string) {
 	return fetchDecoded(

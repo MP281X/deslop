@@ -79,13 +79,22 @@ export function monthOf(calls: readonly AiHour[], now: DateTime.Utc) {
 	const days = Array.reverse(Array.makeBy(MONTH_HOURS / HOURS, ago => byDay[`${ago}`] ?? []))
 	const costs = Array.map(days, day => UseSum.combineAll(day).costUsd)
 	const most = Array.reduce(costs, 0, Number.max)
+	const peakAt = Hour.peakIndex(Array.map(costs, Option.some))
 	return {
 		figure: spendText(UseSum.combineAll(calls)),
 		from: Option.some(dateOf(DateTime.subtract(now, {hours: Number.decrement(MONTH_HOURS)}), now)),
-		hours: Array.zipWith(days, costs, (day, cost) =>
-			// A day whose calls cost nothing still stands out from one without any.
-			Hour.make({health: 'fine', much: Array.isReadonlyArrayEmpty(day) ? 0 : Hour.full(shareOf(cost, most))})
-		),
+		hours: Array.map(days, (day, at) => {
+			const cost = costs[at] ?? 0
+			return Hour.make({
+				// The midpoint of this 24-hour bucket, floored to the clock hour so idle walls stay equal and early-morning peaks name yesterday.
+				at: Option.some(Hour.clockAt(now, (Number.decrement(days.length) - at) * HOURS + 12)),
+				health: 'fine',
+				// A day whose calls cost nothing still stands out from one without any.
+				much: Array.isReadonlyArrayEmpty(day) ? 0 : Hour.full(shareOf(cost, most)),
+				peak: Option.contains(peakAt, at),
+				value: Array.isReadonlyArrayEmpty(day) ? Option.none() : Option.some(spendText(UseSum.combineAll(day)))
+			})
+		}),
 		words: '30 days'
 	}
 }
@@ -119,6 +128,7 @@ export function dayOf(
 		readonly amount: (call: AiHour) => number
 		readonly health: (hour: {readonly ago: number; readonly amount: number}) => Hour['health']
 		readonly label: string
+		readonly now: DateTime.Utc
 		readonly text: (hour: readonly AiHour[]) => string
 	}
 ) {
@@ -142,26 +152,36 @@ export function dayOf(
 		Option.filter(average => average > 0),
 		Option.getOrElse(Function.constant(1))
 	)
+	const byHour = Array.makeBy(HOURS, at => {
+		const ago = Number.decrement(HOURS) - at
+		return {ago, found: Array.findFirst(today, hour => hour.ago === ago)}
+	})
+	const peakAt = Hour.peakIndex(Array.map(byHour, entry => Option.map(entry.found, Struct.get('amount'))))
 	return {
 		counted: Option.some({
 			label: options.label,
-			peak: Array.match(today, {
-				onEmpty: Option.none,
-				onNonEmpty: hours =>
-					Option.some(options.text(Array.max(hours, Order.mapInput(Order.Number, Struct.get('amount'))).calls))
-			})
+			peak: pipe(
+				peakAt,
+				Option.flatMap(at => Array.get(byHour, at)),
+				Option.flatMap(Struct.get('found')),
+				Option.map(hour => options.text(hour.calls))
+			)
 		}),
-		hours: Array.makeBy(HOURS, at => {
-			const ago = Number.decrement(HOURS) - at
-			const found = Array.findFirst(today, hour => hour.ago === ago)
-			const much = Option.match(found, {
+		hours: Array.map(byHour, (entry, at) => {
+			const much = Option.match(entry.found, {
 				onNone: Function.constant(0),
 				// Calls that cost nothing still happened.
 				onSome: hour => Number.max(0.1, Number.round(hour.amount / usual, 2))
 			})
-			const stands = options.health(Option.getOrElse(found, () => ({ago, amount: 0})))
+			const stands = options.health(Option.getOrElse(entry.found, () => ({ago: entry.ago, amount: 0})))
 			// The hours of a refusal reach high, however few calls they had.
-			return Hour.make({health: stands, much: stands === 'broken' ? Number.max(2.2, much) : much})
+			return Hour.make({
+				at: Option.some(Hour.clockAt(options.now, entry.ago)),
+				health: stands,
+				much: stands === 'broken' ? Number.max(2.2, much) : much,
+				peak: Option.contains(peakAt, at),
+				value: Option.map(entry.found, hour => options.text(hour.calls))
+			})
 		})
 	}
 }

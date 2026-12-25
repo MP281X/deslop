@@ -1,4 +1,4 @@
-import {Array, Cause, DateTime, Number, Option, Predicate, String, Struct, pipe} from 'effect'
+import {Array, Cause, DateTime, Equal, Number, Option, Predicate, String, Struct, pipe} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 
@@ -6,6 +6,7 @@ import {inZone, updateToRead} from '@deslop/components/format'
 import {LOADING, PaneRead, READY} from '@deslop/components/panes'
 
 import {blockingFailure, isDropped, isOutage, isOutdated} from '#client/live-stream.ts'
+import {outsideTailnet} from '#client/sign-out.ts'
 import {isSavedRead, liveCause} from '#client/snapshot.ts'
 
 // How long a failure's own words may run: one short line, the rest cut.
@@ -17,6 +18,7 @@ export type Read = AsyncResult.AsyncResult<unknown, unknown>
 export function readCause(cause: Cause.Cause<unknown>, app: string) {
 	if (isOutdated(cause)) return updateToRead(app)
 	const error = Cause.squash(cause)
+	if (Equal.equals(error, outsideTailnet)) return outsideTailnet.message
 	if (isDropped(error)) return `${app} can’t be reached.`
 	return pipe(
 		Option.liftPredicate(error, Predicate.hasProperty('message')),

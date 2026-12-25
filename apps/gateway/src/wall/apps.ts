@@ -50,6 +50,7 @@ export function appTiles(calls: readonly AiHour[], now: DateTime.Utc) {
 					// The hours that did it, not the ordinary ones among them.
 					health: hour => (odd && hour.amount > today.costUsd / HOURS / 2 ? 'odd' : 'fine'),
 					label: 'Today',
+					now,
 					text: hour => spendText(UseSum.combineAll(hour))
 				}),
 				facts: [],

@@ -5,10 +5,11 @@ import {Array, DateTime, Duration} from 'effect'
 import {
 	capacityOf,
 	clockIn,
-	inZone,
 	compactCountFormat,
 	countOf,
 	durationOf,
+	hourSpan,
+	inZone,
 	agoOf,
 	isSameDay,
 	memoryOf,
@@ -26,6 +27,13 @@ import {
 it('reads a 24-hour clock in the zone given, not this device’s', () => {
 	const at = DateTime.makeUnsafe('2026-11-29T23:05:00Z')
 	assert.deepStrictEqual([clockIn(at, 'Asia/Tokyo'), clockIn(at, 'America/New_York')], ['08:05', '18:05'])
+	assert.deepStrictEqual(
+		[
+			hourSpan(DateTime.makeZonedUnsafe(at, {timeZone: 'Europe/Rome'})),
+			hourSpan(DateTime.makeZonedUnsafe(DateTime.makeUnsafe('2026-11-29T22:05:00Z'), {timeZone: 'Europe/Rome'}))
+		],
+		['00–01', '23–00']
+	)
 })
 
 it('compares days in the first one’s zone', () => {

@@ -31,6 +31,8 @@ import {TestClock} from 'effect/testing'
 import {blockingFailure, isDeniedCause, keepValueThroughOutages} from '#client/live-stream.ts'
 import {WriteError} from '#client/protocol.ts'
 import {Shell, layerShell, observeRead} from '#client/shell.ts'
+import {outsideTailnet} from '#client/sign-out.ts'
+import type {SnapshotStorage} from '#client/snapshot.ts'
 import {AuthError, DEVELOPER} from '#shared/auth.ts'
 import {layerRpcStreamClient} from '#shared/rpc.ts'
 import {Account} from '#shared/schema.ts'
@@ -55,7 +57,7 @@ class Answering extends Context.Service<Answering, string>()('@deslop/runtime/cl
 
 const CLOSED = RpcClientError.RpcClientError.make({reason: Socket.SocketCloseError.make({code: 1006})})
 
-function testHost(read: Effect.Effect<Account, AuthError>) {
+function testHost(read: Effect.Effect<Account, AuthError>, storage: Partial<SnapshotStorage> = {}) {
 	return Layer.provide(
 		layerShell(transport, {
 			acceptSignIn: Effect.succeedNone,
@@ -67,7 +69,7 @@ function testHost(read: Effect.Effect<Account, AuthError>) {
 				app: 'app',
 				hasSession: Effect.succeed(true),
 				origin: 'https://app.example',
-				storage: {read: () => Effect.succeedNone, remove: () => Effect.void, write: () => Effect.void}
+				storage: {read: () => Effect.succeedNone, remove: () => Effect.void, write: () => Effect.void, ...storage}
 			}
 		}),
 		Layer.succeed(
@@ -290,6 +292,64 @@ it.effect(
 		yield* TestClock.adjust('1 second')
 		assert.isTrue(registry.get(shell.account).pipe(blockingFailure, Option.getOrThrow, isDeniedCause))
 		assert.deepStrictEqual(AsyncResult.value(registry.get(readAtom)), Option.none())
+	})
+)
+
+it.effect(
+	'a read refused only for want of the tailnet keeps its value, asks for nothing more and goes on once it is back',
+	Effect.fnUntraced(function* () {
+		const signInAsked = AuthError.make({message: 'Sign in first', reason: 'SignIn'})
+		const outside = MutableRef.make(false)
+		const opened = MutableRef.make(0)
+		const drops = MutableRef.make(0)
+		const ended = yield* Deferred.make<never, AuthError>()
+		const services = yield* Layer.build(
+			testHost(
+				Effect.suspend(() =>
+					MutableRef.get(outside)
+						? Effect.fail(signInAsked)
+						: Effect.succeed(Account.make(Struct.assign(DEVELOPER, {signOut: false})))
+				),
+				{read: () => Effect.succeedSome('saved')}
+			)
+		)
+		const shell = Context.get(services, Shell)
+		const registry = Context.get(services, AtomRegistry.AtomRegistry)
+		yield* AtomRegistry.getResult(registry, shell.account)
+		const readAtom = shell.stream(
+			Answering,
+			call =>
+				Stream.suspend(() => {
+					MutableRef.increment(opened)
+					if (MutableRef.get(outside)) return Stream.fail(signInAsked)
+					return Stream.concat(Stream.succeed(call), Stream.fromEffect(Deferred.await(ended)))
+				}),
+			() => Effect.sync(() => MutableRef.increment(drops))
+		)
+		yield* AtomRegistry.mount(registry, readAtom)
+		assert.strictEqual(yield* AtomRegistry.getResult(registry, readAtom), 'answer')
+
+		MutableRef.set(outside, true)
+		yield* Deferred.fail(ended, signInAsked)
+		yield* AtomRegistry.toStream(registry, shell.outside).pipe(Stream.filter(Function.identity), Stream.runHead)
+		yield* Effect.yieldNow
+		const asked = MutableRef.get(opened)
+		registry.refresh(readAtom)
+		yield* Effect.yieldNow
+		assert.strictEqual(MutableRef.get(opened), asked)
+		const read = registry.get(readAtom)
+		assert.deepStrictEqual(AsyncResult.value(read), Option.some('answer'))
+		assert.isTrue(AsyncResult.isFailure(read) && !isDeniedCause(read.cause))
+		assert.strictEqual(
+			yield* Effect.flip(shell.ask(Answering, () => Effect.die('Nothing is asked outside'))),
+			outsideTailnet
+		)
+
+		MutableRef.set(outside, false)
+		shell.check()
+		yield* AtomRegistry.toStream(registry, readAtom).pipe(Stream.filter(AsyncResult.isSuccess), Stream.runHead)
+		assert.strictEqual(MutableRef.get(opened), Number.increment(asked))
+		assert.strictEqual(MutableRef.get(drops), 0)
 	})
 )
 

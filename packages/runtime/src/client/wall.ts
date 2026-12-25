@@ -213,6 +213,15 @@ class Asking extends Schema.Class<Asking, {readonly brand: unique symbol}>('@des
 	tile: TileId
 }) {}
 
+// The tile a native action event names, falling back to `fallback`, so a swipe followed at once by Paste or Delete still hits that card.
+function targetTile(payload: unknown, fallback: Option.Option<string>) {
+	return pipe(
+		Schema.decodeUnknownOption(Schema.Struct({tile: TileId}))(payload),
+		Option.map(Struct.get('tile')),
+		Option.orElse(() => Option.map(fallback, tile => TileId.make(tile)))
+	)
+}
+
 // A question ends with what it is about, so its answer never removes what took its place.
 export function stillAsked(asked: Option.Option<TileRemoval>, offered: Option.Option<TileRemoval>) {
 	return Option.filter(asked, removal => Option.exists(offered, now => now.id === removal.id))
@@ -268,7 +277,7 @@ export function wallApp(name: string, options: WallOptions) {
 						(el, event: string, pressOf: (payload: unknown) => Option.Option<TilePress>, on: Option.Option<string>) =>
 							el.on(event, payload =>
 								Option.getOrUndefined(
-									Option.zipWith(pressOf(payload), on, (press, tile) => Message.Act({press, tile: TileId.make(tile)}))
+									Option.zipWith(pressOf(payload), targetTile(payload, on), (press, tile) => Message.Act({press, tile}))
 								)
 							)
 					),
@@ -295,7 +304,7 @@ export function wallApp(name: string, options: WallOptions) {
 					remove: p.part((el, event: string, actionOf: (payload: unknown) => Option.Option<string>) =>
 						el.on(event, payload =>
 							Option.getOrUndefined(
-								Option.zipWith(actionOf(payload), model.route.search.tile, (action, tile) =>
+								Option.zipWith(actionOf(payload), targetTile(payload, model.route.search.tile), (action, tile) =>
 									Message.Remove({press: TilePress.make({action: TileActionId.make(action)}), tile})
 								)
 							)
