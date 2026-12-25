@@ -112,11 +112,17 @@ export function layerIPhoneShell<Routes extends Router.Routes>(options: {
 		remove: entry => write(entry, Option.none()),
 		write: (entry, text) => write(entry, Option.some(text))
 	} satisfies SnapshotStorage
+	// Never after a refusal or a sign-out, which leave nothing here.
+	function keepPlace(url: string) {
+		return Effect.flatMap(storage.read('epoch'), epoch =>
+			Option.isSome(epoch) ? storage.write('place', url) : Effect.void
+		)
+	}
 	const updates = Layer.unwrap(
 		Effect.map(Router.Router, router =>
 			layerUpdates(
 				kept(() => device.mayRestart()),
-				{drop: storage.remove('place'), keep: Effect.suspend(() => storage.write('place', router.location().url))}
+				{drop: storage.remove('place'), keep: Effect.suspend(() => keepPlace(router.location().url))}
 			)
 		)
 	)
@@ -125,15 +131,17 @@ export function layerIPhoneShell<Routes extends Router.Routes>(options: {
 			const reopens = options.reopens
 			if (Predicate.isUndefined(reopens)) return
 			const router = yield* Router.Router
-			yield* turned('background').pipe(
-				Stream.map(() => {
-					const left = router.location()
-					return options.route.parse(left.url).pipe(Option.filter(reopens), Option.as(`${LEFT}${left.url}`))
-				}),
-				Stream.merge(Stream.map(turned('active'), Option.none<string>)),
-				Stream.runForEach(place =>
-					Effect.ignore(write('place', place), {log: 'Warn', message: 'Where the app was left could not be kept'})
-				),
+			const left = Effect.suspend(() => {
+				const url = router.location().url
+				return Option.exists(options.route.parse(url), reopens) ? keepPlace(`${LEFT}${url}`) : storage.remove('place')
+			})
+			// A newer version may start while the app is away, and has just read the place it was left at.
+			yield* Stream.make(AppState.currentState).pipe(
+				Stream.filter(state => state === 'background'),
+				Stream.concat(turned('background')),
+				Stream.map(() => left),
+				Stream.merge(Stream.map(turned('active'), () => storage.remove('place'))),
+				Stream.runForEach(Effect.ignore({log: 'Warn', message: 'Where the app was left could not be kept'})),
 				Effect.forkScoped
 			)
 		})
@@ -142,16 +150,14 @@ export function layerIPhoneShell<Routes extends Router.Routes>(options: {
 		Effect.gen(function* () {
 			const session = iphoneSession(origins, options.store ?? keychainSession(), openAuthSessionAsync, WebSocket)
 			const telemetry = yield* Layer.build(layerIPhoneTelemetry(options.name, origins.appOrigin))
+			// The Home Screen widget empties once the key comes or goes.
+			const reload = Effect.ignore(
+				kept(() => device.reloadWidgets()),
+				{log: 'Warn', message: 'The Home Screen widget still shows what it last knew'}
+			)
 			const shell = layerShell(layerSocketProtocol(session.layerIPhoneSocket, phoneWakes), {
-				acceptSignIn: session.acceptSignIn,
-				// The Home Screen widget empties once the key is gone.
-				endSession: Effect.ensuring(
-					session.signOut(fetch),
-					Effect.ignore(
-						kept(() => device.reloadWidgets()),
-						{log: 'Warn', message: 'The Home Screen widget still shows what it last knew'}
-					)
-				),
+				acceptSignIn: Effect.map(session.acceptSignIn, Option.map(Effect.andThen(reload))),
+				endSession: Effect.ensuring(session.signOut(fetch), reload),
 				leavesForSignIn: false,
 				read: session.readIPhoneAccount(fetch),
 				recordFirstValue: Context.get(telemetry, FirstValueSink),

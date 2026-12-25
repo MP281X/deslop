@@ -71,8 +71,13 @@ export function accountLifecycle(host: AccountHost, registry: AtomRegistry.AtomR
 			)
 			return
 		}
-		// Asked again while the sign-in screen waits, and told the same.
-		if (Option.exists(AsyncResult.error(registry.get(state.currentAtom)), old => old.reason === error.reason)) return
+		// Asked again while the sign-in screen waits, and told the same with nothing left to clear.
+		if (
+			Option.exists(AsyncResult.error(registry.get(state.currentAtom)), old => old.reason === error.reason) &&
+			Option.contains(yield* Effect.option(state.kept), Option.none())
+		) {
+			return
+		}
 		if (Option.isSome(kept) || MutableRef.get(state.copyAllowed)) state.verify()
 		const expected = registry.get(state.credentialsAtom)
 		yield* state.clearCopy
@@ -203,17 +208,16 @@ export function accountLifecycle(host: AccountHost, registry: AtomRegistry.AtomR
 		check()
 	}
 
-	const retireForSignIn = Effect.gen(function* () {
-		if (Option.isSome(yield* state.clearCopy)) {
-			return yield* AuthError.make({message: 'Could not clear offline data before signing in.', reason: 'Unavailable'})
-		}
-	})
-
 	const leaveForSignIn = Effect.gen(function* () {
 		startChange()
 		return yield* Effect.ensuring(
 			Effect.gen(function* () {
-				yield* state.commits.withPermit(Effect.uninterruptible(retireForSignIn))
+				if (Option.isSome(yield* state.commits.withPermit(Effect.uninterruptible(state.clearCopy)))) {
+					return yield* AuthError.make({
+						message: 'Could not clear offline data before signing in.',
+						reason: 'Unavailable'
+					})
+				}
 				return yield* Effect.as(host.acceptSignIn, false)
 			}),
 			Effect.sync(finishChange)
@@ -233,26 +237,21 @@ export function accountLifecycle(host: AccountHost, registry: AtomRegistry.AtomR
 		authenticate: Effect.gen(function* () {
 			if (registry.get(state.changingAtom)) return false
 			if (host.leavesForSignIn) return yield* leaveForSignIn
-			const expected = registry.get(state.credentialsAtom)
+			const asked = MutableRef.get(state.clears)
 			const accepted = Option.getOrUndefined(yield* host.acceptSignIn)
 			if (Predicate.isUndefined(accepted)) return false
-			return yield* Effect.uninterruptible(
-				Effect.gen(function* () {
-					if (expected !== registry.get(state.credentialsAtom) || registry.get(state.changingAtom)) return false
-					// Off the tailnet the copy waits for the answer, which clears it for anyone but its owner: it may hold what was never sent.
-					const waits = registry.get(state.outsideAtom)
-					startChange()
-					return yield* Effect.ensuring(
-						state.commits.withPermit(
-							Effect.gen(function* () {
-								if (!waits) yield* retireForSignIn
-								yield* accepted
-								return true
-							})
-						),
-						Effect.sync(finishChange)
-					)
-				})
+			// The copy waits for the answer, which clears it for anyone but its owner: it may hold what was never sent.
+			return yield* state.commits.withPermit(
+				Effect.uninterruptible(
+					Effect.gen(function* () {
+						// Signed out or refused meanwhile, it counts no more; let in by the tailnet, it does.
+						if (registry.get(state.changingAtom) || MutableRef.get(state.clears) !== asked) return false
+						yield* accepted
+						startChange()
+						finishChange()
+						return true
+					})
+				)
 			)
 		}),
 		blocked: state.blockedAtom,

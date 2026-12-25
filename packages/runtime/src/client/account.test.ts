@@ -708,6 +708,20 @@ it.effect(
 )
 
 it.effect(
+	'a sign-in goes on, copy and all, where the tailnet let the iPhone in meanwhile',
+	Effect.fnUntraced(function* () {
+		const phone = yield* refusedLater(tailnet, {leavesForSignIn: false})
+		yield* phone.copy.load
+		yield* phone.answer(Effect.fail(signInAsked))
+		yield* phone.answer(Effect.succeed(tailnet))
+		assert.isFalse(phone.app.registry.get(phone.app.lifecycle.outside))
+		assert.isTrue(yield* phone.app.lifecycle.authenticate)
+		yield* phone.answer(Effect.succeed(github))
+		assert.isTrue(MutableHashMap.has(phone.entries, 'copy'))
+	})
+)
+
+it.effect(
 	'a refusal clears the copy of a session, of a browser, of someone else and of an account that is refused by name',
 	Effect.fnUntraced(function* () {
 		const refusedByName = AuthError.make({message: 'No access', reason: 'Refused'})

@@ -23,6 +23,8 @@ public final class StashNativeModule: Module {
       if secret == nil { try? KeptPictures.clear() }
     }
 
+    OnAppBecomesActive { Thumbnails.askNow() }
+
     AsyncFunction("settleShares") { [pending] in
       try await pending.settle()
     }
@@ -42,6 +44,8 @@ enum Thumbnails {
   // Once Stash lets this iPhone in no more, as outside the tailnet, one picture at a time asks whether it does again.
   static let asksAgain = Mutex<Date?>(nil)
 
+  static func askNow() { asksAgain.withLock { if $0 != nil { $0 = .now } } }
+
   private static func name(_ address: String) -> String {
     SHA256.hash(data: Data(address.utf8)).map { String(format: "%02x", $0) }.joined()
   }
@@ -60,7 +64,7 @@ enum Thumbnails {
     let asked = KeptPictures.cleared
     var request = try StashServer(app: .main).request(String(parts.path.dropFirst()), method: "GET")
     request.url?.append(queryItems: parts.queryItems ?? [])
-    let (data, response) = try await StashServer.foreground.data(for: request)
+    let (data, response) = try await withTaskCancellationHandler { try await StashServer.foreground.data(for: request) } onCancel: { askNow() }
     let status = (response as? HTTPURLResponse)?.statusCode
     asksAgain.withLock { $0 = status == 401 || status == 403 ? .now + 9 : nil }
     guard let answer = response as? HTTPURLResponse, status == 200, UIImage(data: data) != nil else { throw URLError(.badServerResponse) }
