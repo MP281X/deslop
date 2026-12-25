@@ -89,7 +89,12 @@ function settleBack(left: URL, frames: number) {
 			return
 		}
 		requestAnimationFrame(() => {
-			Option.map(linkAt(left), focusRow)
+			Option.map(linkAt(left), row => {
+				const [place, edges] = [row.getBoundingClientRect(), scrollerOf(row).getBoundingClientRect()]
+				// Still in sight, even cut by an edge, it leaves the page where it stands.
+				if (place.bottom > edges.top && place.top < edges.bottom) row.focus({preventScroll: true})
+				else focusRow(row)
+			})
 		})
 	})
 }

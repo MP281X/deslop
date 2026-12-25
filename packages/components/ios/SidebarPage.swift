@@ -475,9 +475,15 @@ private final class AccountFace {
 
   func load(_ avatar: String?) async {
     picture = nil
-    guard let url = avatar.flatMap(URL.init), let (data, _) = try? await URLSession.shared.data(from: url), !Task.isCancelled
-    else { return }
-    picture = UIImage(data: data)
+    guard let url = avatar.flatMap(URL.init) else { return }
+    // Without an answer, such as offline, it is asked for again.
+    while !Task.isCancelled {
+      if let (data, _) = try? await URLSession.shared.data(from: url) {
+        if !Task.isCancelled { picture = UIImage(data: data) }
+        return
+      }
+      try? await Task.sleep(for: .seconds(10))
+    }
   }
 }
 

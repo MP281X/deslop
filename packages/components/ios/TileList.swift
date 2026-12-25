@@ -127,9 +127,7 @@ struct TileListView: ExpoSwiftUI.View {
   private func take() {
     // Tiles that come or go would move the page under a finger.
     reading.late = reading.phase != .idle
-    guard !reading.late, let nextShape = try? JSONDecoder().decode(TileShape.self, from: Data(props.shape.utf8)),
-      let next = try? JSONDecoder().decode([TileContent].self, from: Data(props.tiles.utf8))
-    else { return }
+    guard !reading.late, let nextShape = TileShape(prop: props.shape), let next = [TileContent](prop: props.tiles) else { return }
     // Tiles with no title only stand for those on their way: where they stood says nothing.
     let begins = tiles.first?.title.isEmpty != false && next.first?.title.isEmpty == false
     if begins { reading.begin() }
