@@ -18,7 +18,7 @@ export class Air {
 	private readonly places: WebGLBuffer
 	private readonly layout: WebGLVertexArrayObject
 
-	public constructor(stage: Stage) {
+	constructor(stage: Stage) {
 		this.gl = stage.gl
 		this.stage = stage
 		this.places = stage.slate(this.list)
@@ -68,7 +68,7 @@ void main() {
 		)
 	}
 
-	public draw(strokes: readonly Stroke[], origin: number) {
+	draw(strokes: readonly Stroke[], origin: number) {
 		const drawn = {count: 0}
 		for (const stroke of strokes) {
 			const share = stroke.age / stroke.life

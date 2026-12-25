@@ -45,17 +45,17 @@ function some<Kind extends Variant>(list: readonly [Kind, ...Kind[]], ids: reado
 export type Played = {readonly id: VariantId; readonly rule: Rule}
 
 export abstract class Game {
-	public choice: Choice
-	public readonly dice: Dice
-	public readonly land = new Ground([LAND[0]])
-	public readonly giants = new Crowd(this.land)
-	public readonly pilot = new Pilot(STEERINGS[0], this.land)
-	public readonly strokes: Strokes
-	public readonly figures: readonly [Figure, ...Figure[]]
+	choice: Choice
+	readonly dice: Dice
+	readonly land = new Ground([LAND[0]])
+	readonly giants = new Crowd(this.land)
+	readonly pilot = new Pilot(STEERINGS[0], this.land)
+	readonly strokes: Strokes
+	readonly figures: readonly [Figure, ...Figure[]]
 	// Seconds since it began.
-	public time = 0
+	time = 0
 	// How hard the ground shakes.
-	public shake = 0
+	shake = 0
 
 	protected rules: readonly Played[] = []
 	private gifts: readonly Touch[] = []
@@ -71,17 +71,17 @@ export abstract class Game {
 	}
 
 	// What a rule has to tell a rider on another machine.
-	public abstract tell(from: Figure, word: Word): void
+	abstract tell(from: Figure, word: Word): void
 
-	public others(figure: Figure) {
+	others(figure: Figure) {
 		return Array.filter(this.figures, other => other !== figure)
 	}
 
-	public figure(place: Place) {
+	figure(place: Place) {
 		return this.figures[place] ?? this.figures[0]
 	}
 
-	public jolt(hard: number) {
+	jolt(hard: number) {
 		this.shake = Number.max(this.shake, hard)
 	}
 
@@ -108,7 +108,7 @@ export abstract class Game {
 	}
 
 	// Takes another choice, in the middle of a ride. What stays the same is left alone: somebody else's slider never starts your steering anew.
-	public choose(choice: Choice) {
+	choose(choice: Choice) {
 		this.choice = choice
 		const isOther = (read: (choice: Choice) => unknown) =>
 			!Option.exists(this.played, was => Equal.equals(read(was), read(choice)))
@@ -129,7 +129,7 @@ export abstract class Game {
 	}
 
 	// One step of any rider: what the sliders say, bent by the gifts.
-	public ride(figure: Figure, dt: number) {
+	ride(figure: Figure, dt: number) {
 		figure.rider.setFeel(this.choice.sliders)
 		for (const touch of this.gifts) touch(figure.rider, dt)
 		figure.drive.step(dt)

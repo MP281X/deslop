@@ -18,7 +18,7 @@ export class Easel {
 	private making = Option.none<Making>()
 	private shown = Option.none<{readonly look: Look; readonly picture: Picture}>()
 
-	public constructor(stage: Stage) {
+	constructor(stage: Stage) {
 		this.stage = stage
 	}
 
@@ -60,7 +60,7 @@ export class Easel {
 	}
 
 	// Says whether there is a picture.
-	public draw(world: World, camera: Camera) {
+	draw(world: World, camera: Camera) {
 		const wanted = picked(LOOKS, world.choice.one.look)
 		const look = MutableHashSet.has(this.failed, wanted) ? LOOKS[0] : wanted
 		if (!MutableHashMap.has(this.made, look) && !MutableHashSet.has(this.failed, look)) this.make(look)

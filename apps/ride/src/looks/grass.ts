@@ -13,7 +13,7 @@ export class Grass {
 	private readonly program: Program
 	private readonly layout: WebGLVertexArrayObject
 
-	public constructor(stage: Stage) {
+	constructor(stage: Stage) {
 		const dice = new Dice(77)
 		const blades = new Uint16Array(BLADES * 4)
 		for (const n of Array.makeBy(BLADES, Function.identity)) {
@@ -81,7 +81,7 @@ void main() {
 		)
 	}
 
-	public draw() {
+	draw() {
 		this.program.use()
 		this.gl.bindVertexArray(this.layout)
 		this.gl.drawElementsInstanced(this.gl.TRIANGLES, 9, this.gl.UNSIGNED_SHORT, 0, BLADES)

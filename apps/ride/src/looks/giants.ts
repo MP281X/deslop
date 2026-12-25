@@ -22,24 +22,24 @@ class Cast {
 	private readonly whole: Option.Option<Clay>
 	private readonly pieces: Option.Option<{readonly layout: WebGLVertexArrayObject; readonly mesh: Mesh}>
 
-	public constructor(stage: Stage, body: Body, program: Program) {
+	constructor(stage: Stage, body: Body, program: Program) {
 		this.gl = stage.gl
 		this.body = body
 		this.whole = Option.map(stage.mesh(body.figure, body.shape), mesh => new Clay(stage, program, mesh, 0.024))
 		this.pieces = Option.map(stage.mesh(body.figure, body.pieces), mesh => ({layout: layClay(stage, mesh), mesh}))
 	}
 
-	public is(giant: Giant) {
+	is(giant: Giant) {
 		return this.body === giant.body
 	}
 
-	public draw() {
+	draw() {
 		Option.map(this.whole, clay => {
 			clay.draw()
 		})
 	}
 
-	public drawPieces(program: Program) {
+	drawPieces(program: Program) {
 		Option.map(this.pieces, pieces => {
 			program.one('k', pieces.mesh.grain)
 			this.gl.bindVertexArray(pieces.layout)
@@ -57,7 +57,7 @@ export class Giants {
 	private readonly places = new Float32Array(PIECES * 8)
 	private readonly hot = new Float32Array(PIECES)
 
-	public constructor(stage: Stage) {
+	constructor(stage: Stage) {
 		this.program = clayProgram(stage, BONES, '0.42', '20.0')
 		this.broken = stage.program(
 			`${COMMON}
@@ -108,7 +108,7 @@ void main() {
 	}
 
 	// `heat` lights the heart: whoever sees it glow is fast enough.
-	public draw(giants: readonly Giant[], origin: number, heat: number) {
+	draw(giants: readonly Giant[], origin: number, heat: number) {
 		this.program.use()
 		this.program.one('glow', heat)
 		for (const giant of giants) {
@@ -128,7 +128,7 @@ void main() {
 		}
 	}
 
-	public drawPieces(pieces: Pieces, origin: number, eye: Vector, you: Vector) {
+	drawPieces(pieces: Pieces, origin: number, eye: Vector, you: Vector) {
 		const whole = pieces.giant.body.size * pieces.size()
 		const line = sub(you, eye)
 		pipe(

@@ -27,7 +27,7 @@ type Client = typeof RideClient.Service
 type Call = (client: Client) => Effect.Effect<void, AuthError | RideError | RpcClientError.RpcClientError>
 
 export class Room {
-	public readonly world: World
+	readonly world: World
 	private readonly agreed = new Agreed()
 	private readonly calls: Queue.Queue<Call>
 	private readonly choices: Queue.Queue<Choice>
@@ -69,18 +69,18 @@ export class Room {
 	}
 
 	// Somebody touched the menu on this phone: it plays that way at once, and so do the others a moment later.
-	public touch(change: Change) {
+	touch(change: Change) {
 		const count = this.agreed.touch(change)
 		this.settle()
 		this.send(client => client('room.choose', {change, count}))
 	}
 
-	public feel(feeling: Feeling) {
+	feel(feeling: Feeling) {
 		this.send(client => client('room.feel', {feeling}))
 	}
 
 	// What the game plays with, now and after every change, for the menu.
-	public changes() {
+	changes() {
 		return Stream.concat(
 			Stream.sync(() => this.world.choice),
 			Stream.fromQueue(this.choices)
@@ -143,7 +143,7 @@ export class Room {
 	}
 
 	// A phone that shows something else leaves, and is back as soon as it is looked at.
-	public play() {
+	play() {
 		const isSeen = Stream.fromEventListener(document, 'visibilitychange').pipe(
 			Stream.prepend([undefined]),
 			Stream.map(() => !document.hidden),

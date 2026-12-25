@@ -24,26 +24,26 @@ export type GiantKind = Variant & {readonly body: Body; readonly giant: (n: numb
 
 // Another giant extends this and overrides what it does differently: how it moves, where its heart is, how it stands.
 export abstract class Giant {
-	public readonly body: Body
-	public readonly n: number
+	readonly body: Body
+	readonly n: number
 	// Along the way, across it, and its feet.
-	public s: number
-	public x = 0
-	public y: number
+	s: number
+	x = 0
+	y: number
 	// How far the heart hangs in front of its middle and above its feet, and how close you have to come.
-	public front = 9
-	public heart = 25
-	public reach = 5.2
+	front = 9
+	heart = 25
+	reach = 5.2
 	// 0 on the ground, 1 at the top of its hop.
-	public up = 0
+	up = 0
 	// When somebody last bounced off.
-	public hit = -9
+	hit = -9
 	// One frame a bone, twelve times a second.
-	public frames: readonly Frame[]
+	frames: readonly Frame[]
 
 	private tick = -1
 
-	public constructor(n: number, stand: Stand, body: Body) {
+	constructor(n: number, stand: Stand, body: Body) {
 		this.n = n
 		this.s = stand.s
 		this.y = stand.y
@@ -54,14 +54,14 @@ export abstract class Giant {
 	// The body at this twelfth of a second. `near` is 0 far away and 1 when you are there.
 	protected abstract pose(tick: number, near: number, rider: Rider, now: number): readonly Frame[]
 
-	public show(tick: number, rider: Rider, now: number) {
+	show(tick: number, rider: Rider, now: number) {
 		if (this.tick === tick) return
 		this.tick = tick
 		this.frames = this.pose(tick, clamp(1 - (this.s - rider.s - 30) / 130, 0, 1), rider, now)
 	}
 
 	// How far its feet are off the ground.
-	public rise() {
+	rise() {
 		return smooth(0, 1, this.up) * 34 - 0.5
 	}
 
@@ -70,16 +70,16 @@ export abstract class Giant {
 	}
 
 	// How wide the dark patch under it is.
-	public shadow() {
+	shadow() {
 		return 19 - 7 * this.up
 	}
 
-	public away(rider: Rider) {
+	away(rider: Rider) {
 		return Math.hypot(this.s - this.front - rider.s, this.above(rider))
 	}
 
 	// Thumb up and the heart lit: it draws you in, also when you come a little short. Holding still dives under it.
-	public draw(rider: Rider, dt: number) {
+	draw(rider: Rider, dt: number) {
 		const ahead = this.s - this.front - rider.s
 		const above = this.above(rider)
 		if (!rider.sure || rider.hold || !rider.air || ahead < 0 || ahead > 58 || Math.abs(above) > 24) return
@@ -92,7 +92,7 @@ export abstract class Giant {
 	}
 
 	// One step of a rider near it.
-	public meet(rider: Rider, dt: number) {
+	meet(rider: Rider, dt: number) {
 		const ahead = this.s - this.front - rider.s
 		const across = this.x - rider.x
 		if (!Number.between(ahead, {maximum: 58, minimum: -this.reach}) || !rider.air || this.up > 0.2) return 'misses'
@@ -119,14 +119,14 @@ export abstract class Giant {
 	}
 
 	// Its own movement, every frame; `now` is the game's clock. It may walk: `s` and `x` are where it is.
-	public move(dt: number, rider: Rider, _now: number) {
+	move(dt: number, rider: Rider, _now: number) {
 		const stays = this.up > 0 && Math.abs(this.s - rider.s) < 40 && !(rider.sure && rider.air)
 		const change = this.hops(rider) || stays ? dt / 0.32 : -dt / 0.3
 		this.up = clamp(this.up + change, 0, 1)
 	}
 
 	// The heart is yours: the computer's riders dive under it.
-	public duck(rider: Rider, dt: number) {
+	duck(rider: Rider, dt: number) {
 		if (rider.air && this.s - rider.s < 60 && rider.y > this.y + 11) rider.nudge(0, 0, -60 * dt)
 	}
 }

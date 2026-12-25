@@ -178,7 +178,7 @@ class Laying {
 	}
 
 	// Hands back after every row.
-	public *lay() {
+	*lay() {
 		for (const step of LAYERS) {
 			const at = {x: -WIDE, y: LOW}
 			while (at.y < 1.5) {
@@ -206,7 +206,7 @@ export class Sky {
 	private readonly layouts: readonly WebGLVertexArrayObject[]
 	private readonly counts: readonly number[]
 
-	public constructor(stage: Stage, sectors: readonly (readonly Stroke[])[]) {
+	constructor(stage: Stage, sectors: readonly (readonly Stroke[])[]) {
 		const strokes = Array.flatMap(sectors, sector => Array.sortWith(sector, stroke => stroke.layer, Order.Number))
 		const places = new Float32Array(strokes.length * 6)
 		const colours = new Uint8Array(places.buffer)
@@ -282,7 +282,7 @@ void main() {
 		)
 	}
 
-	public draw(yaw: number, half: number) {
+	draw(yaw: number, half: number) {
 		this.program.use()
 		Array.forEach(this.layouts, (layout, n) => {
 			const middle = ((n + 0.5) / SECTORS) * 2 * WIDE - WIDE

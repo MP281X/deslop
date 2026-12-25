@@ -18,7 +18,7 @@ export class GroundPicture {
 	private readonly layout: WebGLVertexArrayObject
 	private readonly count: number
 
-	public constructor(stage: Stage) {
+	constructor(stage: Stage) {
 		const half = Array.unfold(2, x => (x < 150 ? Option.some(Tuple.make(x, x + apart(x))) : Option.none()))
 		const columns = [...Array.map(Array.reverse(half), x => -x), 0, ...half]
 		const corners = new Float32Array(Array.flatMap(ROWS, row => Array.flatMap(columns, x => [x, (row - 14) * 2])))
@@ -65,7 +65,7 @@ void main() {
 		)
 	}
 
-	public draw() {
+	draw() {
 		this.program.use()
 		this.gl.bindVertexArray(this.layout)
 		this.gl.drawElements(this.gl.TRIANGLES, this.count, this.gl.UNSIGNED_SHORT, 0)

@@ -20,22 +20,22 @@ export type ThrownOptions = {
 }
 
 export class Stroke {
-	public age = 1
-	public life = 0
-	public s = 0
-	public x = 0
-	public y = 0
-	public vs = 0
-	public vx = 0
-	public vy = 0
-	public wide = 0
-	public long = 0
-	public falls = 0
-	public drag = 0
-	public seed = 0
-	public colour: Vector = [1, 1, 1]
+	age = 1
+	life = 0
+	s = 0
+	x = 0
+	y = 0
+	vs = 0
+	vx = 0
+	vy = 0
+	wide = 0
+	long = 0
+	falls = 0
+	drag = 0
+	seed = 0
+	colour: Vector = [1, 1, 1]
 
-	public begin(thrown: ThrownOptions, seed: number) {
+	begin(thrown: ThrownOptions, seed: number) {
 		this.age = 0
 		this.life = thrown.life
 		this.s = thrown.at[0]
@@ -52,7 +52,7 @@ export class Stroke {
 		this.seed = seed
 	}
 
-	public step(dt: number, land: Ground) {
+	step(dt: number, land: Ground) {
 		if (this.age >= this.life) return
 		const kept = Math.exp(-dt * this.drag)
 		this.age += dt
@@ -70,16 +70,16 @@ export class Stroke {
 export const STROKES = 260
 
 export class Strokes {
-	public readonly all = Array.makeBy(STROKES, () => new Stroke())
+	readonly all = Array.makeBy(STROKES, () => new Stroke())
 	private readonly dice: Dice
 	private readonly land: Ground
 
-	public constructor(land: Ground, dice: Dice) {
+	constructor(land: Ground, dice: Dice) {
 		this.land = land
 		this.dice = dice
 	}
 
-	public put(thrown: ThrownOptions) {
+	put(thrown: ThrownOptions) {
 		pipe(
 			this.all,
 			Array.findFirst(stroke => stroke.age >= stroke.life),
@@ -89,7 +89,7 @@ export class Strokes {
 		)
 	}
 
-	public step(dt: number) {
+	step(dt: number) {
 		for (const stroke of this.all) stroke.step(dt, this.land)
 	}
 }

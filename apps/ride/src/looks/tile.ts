@@ -11,7 +11,7 @@ export class Tile {
 	private readonly program: Program
 	private readonly texture: WebGLTexture
 
-	public constructor(stage: Stage) {
+	constructor(stage: Stage) {
 		this.gl = stage.gl
 		this.stage = stage
 		this.texture = stage.gl.createTexture()
@@ -72,12 +72,12 @@ void main() {
 		)
 	}
 
-	public use() {
+	use() {
 		this.gl.activeTexture(this.gl.TEXTURE0)
 		this.gl.bindTexture(this.gl.TEXTURE_2D, this.texture)
 	}
 
-	public paint() {
+	paint() {
 		const onto = this.gl.createFramebuffer()
 		const sheet = this.stage.layout(
 			[[this.stage.buffer(new Float32Array([-1, -1, 3, -1, -1, 3])), [{at: 0, size: 2}]]],

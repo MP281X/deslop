@@ -11,17 +11,17 @@ const STEP = 1 / 30
 
 export class Pilot {
 	// The rider in its head, left where the last try ended.
-	public readonly ghost = new Rider(0, 0, 0)
+	readonly ghost = new Rider(0, 0, 0)
 	private near = 99
 	private drive: Drive
 	private readonly land: Ground
 
-	public constructor(steering: Steering, land: Ground) {
+	constructor(steering: Steering, land: Ground) {
 		this.land = land
 		this.drive = steering.drive(this.ghost, land)
 	}
 
-	public steer(steering: Steering) {
+	steer(steering: Steering) {
 		this.drive = steering.drive(this.ghost, this.land)
 	}
 
@@ -51,7 +51,7 @@ export class Pilot {
 	}
 
 	// Whether to hold: it tries both and takes the one that comes down on a falling slope, or meets the heart.
-	public holds(rider: Rider, next: Giant) {
+	holds(rider: Rider, next: Giant) {
 		if (!rider.air) return this.land.slope(rider.x, rider.s + rider.vs * 0.05) < -0.04
 		const giants = next.s - rider.s < 95 && rider.sure ? [next] : []
 		this.imagine(rider).hold = true
@@ -66,7 +66,7 @@ export class Pilot {
 	}
 
 	// Up from a friend's shoulders, and always so that you come down on a falling slope.
-	public launch(rider: Rider) {
+	launch(rider: Rider) {
 		const best = {slope: 9, up: 30}
 		rider.nudge(Number.max(rider.vs, 45) + 7 - rider.vs, 0, 0)
 		for (const up of [30, 34, 26, 38, 22]) {
@@ -84,13 +84,13 @@ export class Pilot {
 	}
 
 	// Seconds until this rider lands; the ghost shows where.
-	public landing(rider: Rider) {
+	landing(rider: Rider) {
 		this.imagine(rider)
 		return this.fall(60) * STEP
 	}
 
 	// Where you would come down if you pressed now.
-	public below(rider: Rider) {
+	below(rider: Rider) {
 		const ghost = this.imagine(rider)
 		ghost.hold = true
 		ghost.thrown = 9

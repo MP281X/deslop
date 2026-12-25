@@ -59,7 +59,7 @@ class Body {
 		)
 	}
 
-	public rows(figure: Figure) {
+	rows(figure: Figure) {
 		if (this.from === figure.frames) return this.bones.rows
 		this.from = figure.frames
 		Array.forEach(figure.frames, (frame, bone) => {
@@ -87,7 +87,7 @@ export class Riders {
 	private readonly dressed: readonly Dressed[]
 	private readonly whole = new Bones(1)
 
-	public constructor(stage: Stage) {
+	constructor(stage: Stage) {
 		this.program = clayProgram(stage, BONES, '1.0', '2.4')
 		this.dressed = Array.map(CLOTHES, (clothes, place) => ({
 			body: new Body(),
@@ -110,7 +110,7 @@ export class Riders {
 		for (const clay of dressed.clay) clay.draw()
 	}
 
-	public draw(figures: readonly Figure[], origin: number) {
+	draw(figures: readonly Figure[], origin: number) {
 		this.program.use()
 		this.program.one('glow', 0)
 		pipe(

@@ -11,7 +11,7 @@ function at(sorted: Float32Array, share: number) {
 
 export class Pulse {
 	// How many of the canvas' pixels a point of the page gets.
-	public scale: number
+	scale: number
 
 	private readonly finest: number
 	private readonly frames = new Float32Array(MANY)
@@ -23,7 +23,7 @@ export class Pulse {
 	private before = Option.none<number>()
 	private isSettled = false
 
-	public constructor(ratio: number) {
+	constructor(ratio: number) {
 		this.finest = Number.min(3, ratio)
 		this.scale = this.finest
 	}
@@ -43,7 +43,7 @@ export class Pulse {
 	}
 
 	// One frame: how long it took, and how much of that was ours. Every ten seconds there is something to say.
-	public beat(frame: number, script: number, people: number, opened: number) {
+	beat(frame: number, script: number, people: number, opened: number) {
 		// Longer than that, nobody was looking.
 		if (frame > 240) return Option.none<Feeling>()
 		if (this.count < MANY) {

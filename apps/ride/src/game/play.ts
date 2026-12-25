@@ -20,7 +20,7 @@ function inMenu(event: Event) {
 }
 
 export class Play {
-	public readonly camera = new Camera()
+	readonly camera = new Camera()
 
 	private readonly room: Room
 	private readonly page: Page
@@ -31,7 +31,7 @@ export class Play {
 	private last = 0
 	private opened = 0
 
-	public constructor(room: Room, page: Page, clay: Figures) {
+	constructor(room: Room, page: Page, clay: Figures) {
 		this.room = room
 		this.page = page
 		this.easel = new Easel(new Stage(page.canvas, clay))
@@ -48,7 +48,7 @@ export class Play {
 	}
 
 	// Anywhere on the screen, by the first finger or the space bar. The menu's own buttons stay the menu's.
-	public listen() {
+	listen() {
 		addEventListener('resize', () => {
 			this.isResized = true
 		})
@@ -101,7 +101,7 @@ export class Play {
 	}
 
 	// The picture of this moment. Says whether there is one yet.
-	public draw(dt: number) {
+	draw(dt: number) {
 		if (this.isResized) this.resize()
 		this.camera.step(this.room.world, dt)
 		this.room.world.show(this.camera.eye, this.camera.origin, dt)
@@ -134,7 +134,7 @@ export class Play {
 		})
 	}
 
-	public start() {
+	start() {
 		requestAnimationFrame(now => {
 			this.last = now
 			this.frame(now)

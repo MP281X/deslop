@@ -14,16 +14,16 @@ const BLOCK = 256
 
 export class Camera {
 	// For drawing: where the numbers are counted from, the matrix to the screen, and the eye (x, y and -s from there).
-	public origin = 0
-	public readonly clip = new Float32Array(16)
-	public eye: Vector = [0, 0, 0]
+	origin = 0
+	readonly clip = new Float32Array(16)
+	eye: Vector = [0, 0, 0]
 	// Which way it looks, how far one sees to each side of that, and how many pixels a metre has one metre away.
-	public yaw = 0
-	public half = 0
-	public pixels = 0
+	yaw = 0
+	half = 0
+	pixels = 0
 	// The picture's size in pixels.
-	public width = 1
-	public height = 1
+	width = 1
+	height = 1
 
 	private aspect = 1
 	// The eye's height without the shaking.
@@ -38,7 +38,7 @@ export class Camera {
 	private hit = 0
 	private isReady = false
 
-	public resize(width: number, height: number, aspect: number) {
+	resize(width: number, height: number, aspect: number) {
 		this.width = width
 		this.height = height
 		this.aspect = aspect
@@ -64,7 +64,7 @@ export class Camera {
 		this.isReady = true
 	}
 
-	public step(world: World, dt: number) {
+	step(world: World, dt: number) {
 		const isTall = this.aspect < 0.8
 		this.follow(world, world.mine.rider, dt)
 		const away = (isTall ? 8.7 : 8.4) * world.choice.sliders.camera * (1 + this.fast * 0.22 + this.hit * 0.9)

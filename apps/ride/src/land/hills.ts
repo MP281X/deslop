@@ -22,12 +22,12 @@ class Knots {
 	private count = 2
 	private last = 0
 
-	public place(index: number) {
+	place(index: number) {
 		while (this.count <= index) this.grow(this.count)
 		return this.places[index] ?? 0
 	}
 
-	public profile(s: number) {
+	profile(s: number) {
 		if (s <= this.place(0)) return this.heights[0] ?? 0
 		while (this.place(Number.increment(this.last)) <= s) this.last += 1
 		while (this.last > 0 && this.place(this.last) > s) this.last -= 1

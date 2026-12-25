@@ -27,36 +27,36 @@ function within(value: number, reach: number) {
 }
 
 export class Figure {
-	public readonly place: Place
-	public readonly rider: Rider
-	public drive: Drive
-	public readonly heard: Heard = {age: 0, is: false, s: 0, vs: 0, vx: 0, vy: 0, x: 0, y: 0}
+	readonly place: Place
+	readonly rider: Rider
+	drive: Drive
+	readonly heard: Heard = {age: 0, is: false, s: 0, vs: 0, vx: 0, vy: 0, x: 0, y: 0}
 
 	// Seconds since this person's thumb came down, 0 for the computer's riders and while nobody plays.
-	public rode = 0
+	rode = 0
 
 	// How far behind you the computer rides, on which side, and where it runs to break your fall.
-	public readonly behind: number
-	public readonly lane: number
+	readonly behind: number
+	readonly lane: number
 	// People ride side by side, not inside each other.
-	public readonly home: number
-	public readonly under = {s: 0, until: -1, x: 0}
+	readonly home: number
+	readonly under = {s: 0, until: -1, x: 0}
 
 	// Seconds left of a blow, a cheer and a somersault; when the cheer starts, and until when the arms wave.
-	public smash = 0
-	public cheer = 0
-	public cheerAt = 0
-	public flip = 0
-	public waveUntil = -1
+	smash = 0
+	cheer = 0
+	cheerAt = 0
+	flip = 0
+	waveUntil = -1
 
 	// For drawing. The matrix runs along x, y and -s. Near is 0 for somebody the eye is about to pass through.
-	public frames: readonly Frame[]
-	public matrix: Frame = [1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0]
-	public eyes = 1
-	public near = 1
-	public clock = 0
+	frames: readonly Frame[]
+	matrix: Frame = [1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0]
+	eyes = 1
+	near = 1
+	clock = 0
 	private trail: Neck[] = []
-	public readonly seed: number
+	readonly seed: number
 
 	private readonly land: Ground
 	private pose: RiderPose = RIDER_POSES.ride
@@ -64,7 +64,7 @@ export class Figure {
 	private tick = -1
 	private pitch = 0
 
-	public constructor(place: Place, steering: Steering, land: Ground) {
+	constructor(place: Place, steering: Steering, land: Ground) {
 		const s = [4, 17, 24, 32][place] ?? 0
 		const x = [0, -6.5, 6, 9.5][place] ?? 0
 		this.place = place
@@ -79,12 +79,12 @@ export class Figure {
 	}
 
 	// The computer's rider, or a friend's, is set down somewhere else: the scarf starts anew there.
-	public forget() {
+	forget() {
 		this.trail = []
 	}
 
 	// The computer's rider runs to where its friend comes down, or keeps its place near them.
-	public follow(leader: Figure, now: number, dt: number) {
+	follow(leader: Figure, now: number, dt: number) {
 		const left = this.under.until - now
 		if (left > 0) {
 			const pace = clamp((this.under.s + 0.5 - this.rider.s) / Number.max(left, 0.08), 16, 95)
@@ -110,7 +110,7 @@ export class Figure {
 	}
 
 	// Where the friend's phone said, a little later.
-	public expect(dt: number) {
+	expect(dt: number) {
 		this.heard.age += dt
 		this.heard.s += this.heard.vs * dt
 		this.heard.x += this.heard.vx * dt
@@ -120,7 +120,7 @@ export class Figure {
 	}
 
 	// Rides towards that.
-	public approach(dt: number) {
+	approach(dt: number) {
 		const share = 1 - Math.exp(-dt * 7)
 		this.rider.s = mix(this.rider.s, this.heard.s, share)
 		this.rider.x = mix(this.rider.x, this.heard.x, share)
@@ -129,25 +129,25 @@ export class Figure {
 	}
 
 	// A giant broke: everybody cheers, and who broke it hits first.
-	public celebrate(moment: number, blow: number) {
+	celebrate(moment: number, blow: number) {
 		this.cheer = 1.1
 		this.cheerAt = moment
 		this.smash = blow
 	}
 
-	public somersault() {
+	somersault() {
 		this.flip = 1
 	}
 
 	// The game's clock jumps by so many seconds.
-	public retime(seconds: number) {
+	retime(seconds: number) {
 		this.cheerAt += seconds
 		this.waveUntil += seconds
 		this.under.until += seconds
 	}
 
 	// Somebody jumped off these shoulders.
-	public carried(now: number) {
+	carried(now: number) {
 		this.rider.tread()
 		this.cheer = 0.7
 		this.cheerAt = now
@@ -155,12 +155,12 @@ export class Figure {
 	}
 
 	// The next picture shows a new pose at once instead of at the next twelfth of a second.
-	public wake() {
+	wake() {
 		this.tick = -1
 	}
 
 	// What the other phones hear of it.
-	public mark() {
+	mark() {
 		return Mark.make({
 			air: this.rider.air,
 			hold: this.rider.hold,
@@ -177,7 +177,7 @@ export class Figure {
 	}
 
 	// A friend's phone says where its rider is. It goes on riding here by the same rules and is drawn towards that.
-	public hear(mark: Mark) {
+	hear(mark: Mark) {
 		if (!this.heard.is || Math.abs(this.rider.s - mark.s) > 60) {
 			this.rider.s = mark.s
 			this.rider.x = mark.x
@@ -221,7 +221,7 @@ export class Figure {
 	}
 
 	// What the body does. `tick` counts twelfths of a second.
-	public show(tick: number, now: number) {
+	show(tick: number, now: number) {
 		if (this.tick === tick) return
 		this.tick = tick
 		const showing = this.showing(now)
@@ -249,7 +249,7 @@ export class Figure {
 	}
 
 	// Where the whole figure is.
-	public stand(dt: number) {
+	stand(dt: number) {
 		const pitch = clamp(Math.atan2(this.rider.vy, this.rider.vs), -0.95, 0.9)
 		this.pitch = mix(this.pitch, pitch, clamp(dt * (this.rider.air ? 6 : 18), 0, 1))
 		this.flip = Number.max(0, this.flip - dt / 0.62)
@@ -283,11 +283,11 @@ export class Figure {
 	}
 
 	// Where the neck was, so many pictures ago.
-	public neck(ago: number) {
+	neck(ago: number) {
 		return this.trail[Number.decrement(this.trail.length) - ago]
 	}
 
-	public necks() {
+	necks() {
 		return this.trail.length
 	}
 

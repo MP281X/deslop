@@ -13,43 +13,43 @@ export type Feel = {dive: number; gravity: number; lift: number}
 
 export class Rider {
 	// Along the way, across it (-26 to 26) and up.
-	public s: number
-	public x: number
-	public y: number
-	public vs = 30
-	public vx = 0
-	public vy = 0
+	s: number
+	x: number
+	y: number
+	vs = 30
+	vx = 0
+	vy = 0
 	// The speed along the ground, which only counts while the board touches it.
-	public along = 30
-	public air = false
+	along = 30
+	air = false
 	// The thumb: down or up, and how far to a side, -1 to 1.
-	public hold = false
-	public aim = 0
+	hold = false
+	aim = 0
 	// Fast enough for a heart. Once fast in a flight, the hit counts until the landing.
-	public sure = false
+	sure = false
 	// How hot the cape shows it, 0 to 1.
-	public heat = 0
-	public squash = 0
+	heat = 0
+	squash = 0
 	// How hard this step's landing was, 0 without one, and whether it was on a falling slope.
-	public landed = 0
-	public clean = false
+	landed = 0
+	clean = false
 	// Seconds since the last landing, throw and bump.
-	public sinceLand = 9
-	public thrown = 9
-	public hurt = 9
-	public readonly feel: Feel = {dive: 4, gravity: 32, lift: 1}
+	sinceLand = 9
+	thrown = 9
+	hurt = 9
+	readonly feel: Feel = {dive: 4, gravity: 32, lift: 1}
 
-	public constructor(s: number, x: number, y: number) {
+	constructor(s: number, x: number, y: number) {
 		this.s = s
 		this.x = x
 		this.y = y
 	}
 
-	public speed() {
+	speed() {
 		return Math.hypot(this.vs, this.vy)
 	}
 
-	public copy(other: Rider) {
+	copy(other: Rider) {
 		this.s = other.s
 		this.x = other.x
 		this.y = other.y
@@ -69,21 +69,21 @@ export class Rider {
 		this.setFeel(other.feel)
 	}
 
-	public setFeel(feel: Readonly<Feel>) {
+	setFeel(feel: Readonly<Feel>) {
 		this.feel.dive = feel.dive
 		this.feel.gravity = feel.gravity
 		this.feel.lift = feel.lift
 	}
 
 	// For a gift: how much stronger each pull is during this step.
-	public bend(by: Readonly<Partial<Feel>>) {
+	bend(by: Readonly<Partial<Feel>>) {
 		this.feel.dive *= by.dive ?? 1
 		this.feel.gravity *= by.gravity ?? 1
 		this.feel.lift *= by.lift ?? 1
 	}
 
 	// For a gift or a rule between riders: metres a second more along, across and up. On the ground only a push up lifts off.
-	public nudge(along: number, across: number, up: number) {
+	nudge(along: number, across: number, up: number) {
 		this.vs += along
 		this.vx += across
 		this.vy += up
@@ -92,7 +92,7 @@ export class Rider {
 	}
 
 	// Drops in at a place, a little above the ground.
-	public start(s: number, x: number, ground: number) {
+	start(s: number, x: number, ground: number) {
 		this.s = s
 		this.x = x
 		this.y = ground + 9
@@ -109,7 +109,7 @@ export class Rider {
 	}
 
 	// Through the heart: faster, and up again.
-	public through() {
+	through() {
 		const speed = this.speed()
 		this.vs = Number.max(this.vs, speed * 0.93) + 4
 		this.vy = Number.max(this.vy, 0) + clamp(10 + (speed - 50) * 0.5, 10, 28)
@@ -117,7 +117,7 @@ export class Rider {
 	}
 
 	// Off the giant, too slow.
-	public bounce() {
+	bounce() {
 		this.vs = -20
 		this.vy = 15
 		this.hurt = 0
@@ -126,7 +126,7 @@ export class Rider {
 	}
 
 	// Where a giant comes down again, the ground throws you on.
-	public stomp() {
+	stomp() {
 		this.air = true
 		this.vy = Number.max(this.vy, 17)
 		this.vs = Number.max(this.vs, 36) + 4
@@ -135,7 +135,7 @@ export class Rider {
 	}
 
 	// Up from a friend's shoulders. From a friend you always fly fast enough.
-	public launch(up: number) {
+	launch(up: number) {
 		this.air = true
 		this.sure = true
 		this.vy = up
@@ -144,7 +144,7 @@ export class Rider {
 	}
 
 	// Under a friend who jumped off.
-	public tread() {
+	tread() {
 		this.squash = 1
 		this.along += 9
 		this.vs += 9

@@ -6,7 +6,7 @@ import {clamp} from '#rig/space.ts'
 import {VariantId} from '#room/contract.ts'
 
 class Direct extends Drive {
-	public override slide(right: number) {
+	override slide(right: number) {
 		this.rider.aim = clamp(right / 40, -1, 1)
 	}
 

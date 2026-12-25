@@ -31,11 +31,11 @@ export type Shape = {
 export class Figures {
 	private readonly files: Readonly<Record<string, Readonly<Record<string, Shape>>>>
 
-	public constructor(files: Readonly<Record<string, Readonly<Record<string, Shape>>>> = {}) {
+	constructor(files: Readonly<Record<string, Readonly<Record<string, Shape>>>> = {}) {
 		this.files = files
 	}
 
-	public shape(figure: string, name: string) {
+	shape(figure: string, name: string) {
 		return pipe(
 			this.files,
 			Record.get(`../figures/${figure}.bin`),

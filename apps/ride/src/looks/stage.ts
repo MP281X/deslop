@@ -32,7 +32,7 @@ export class Program {
 	private readonly shaders: readonly WebGLShader[]
 	private readonly places = MutableHashMap.empty<string, WebGLUniformLocation>()
 
-	public constructor(gl: WebGL2RenderingContext, corner: string, dot: string) {
+	constructor(gl: WebGL2RenderingContext, corner: string, dot: string) {
 		this.gl = gl
 		this.program = gl.createProgram()
 		this.shaders = [this.shade(gl.VERTEX_SHADER, corner), this.shade(gl.FRAGMENT_SHADER, dot)]
@@ -49,14 +49,14 @@ export class Program {
 	}
 
 	// Asking earlier would make the page wait for the chip.
-	public isReady() {
+	isReady() {
 		const parallel = this.gl.getExtension('KHR_parallel_shader_compile')
 		return (
 			Predicate.isNull(parallel) || this.gl.getProgramParameter(this.program, parallel.COMPLETION_STATUS_KHR) === true
 		)
 	}
 
-	public link() {
+	link() {
 		if (this.gl.getProgramParameter(this.program, this.gl.LINK_STATUS) !== true) {
 			throw new TypeError(
 				pipe(
@@ -88,30 +88,30 @@ export class Program {
 		pipe(this.places, MutableHashMap.get(name), Option.map(write))
 	}
 
-	public use() {
+	use() {
 		this.gl.useProgram(this.program)
 	}
 
 	// Give a program its numbers: one, or a list of ones, threes or fours.
-	public one(name: string, value: number) {
+	one(name: string, value: number) {
 		this.give(name, place => {
 			this.gl.uniform1f(place, value)
 		})
 	}
 
-	public ones(name: string, list: Float32Array) {
+	ones(name: string, list: Float32Array) {
 		this.give(name, place => {
 			this.gl.uniform1fv(place, list)
 		})
 	}
 
-	public threes(name: string, list: Float32Array) {
+	threes(name: string, list: Float32Array) {
 		this.give(name, place => {
 			this.gl.uniform3fv(place, list)
 		})
 	}
 
-	public fours(name: string, list: Float32Array) {
+	fours(name: string, list: Float32Array) {
 		this.give(name, place => {
 			this.gl.uniform4fv(place, list)
 		})
@@ -127,7 +127,7 @@ export type Mesh = {
 }
 
 export class Stage {
-	public readonly gl: WebGL2RenderingContext
+	readonly gl: WebGL2RenderingContext
 	// What every program reads in this picture.
 	private readonly frame = new Float32Array(FRAME)
 
@@ -139,7 +139,7 @@ export class Stage {
 	private programs: readonly Program[] = []
 	private readonly meshes = MutableHashMap.empty<string, Mesh>()
 
-	public constructor(canvas: HTMLCanvasElement, figures: Figures) {
+	constructor(canvas: HTMLCanvasElement, figures: Figures) {
 		const gl = canvas.getContext('webgl2', {alpha: false, antialias: true, powerPreference: 'high-performance'})
 		if (Predicate.isNull(gl)) throw new TypeError('This browser has no WebGL 2')
 		this.gl = gl
@@ -159,27 +159,27 @@ export class Stage {
 	}
 
 	// A program is handed over here and asked for by `link`, so the driver can build them all side by side.
-	public program(corner: string, dot: string) {
+	program(corner: string, dot: string) {
 		const program = new Program(this.gl, corner, dot)
 		this.programs = [...this.programs, program]
 		return program
 	}
 
-	public isReady() {
+	isReady() {
 		return Array.every(this.programs, program => program.isReady())
 	}
 
 	// The programs of a look nobody waits for any more.
-	public forget() {
+	forget() {
 		this.programs = []
 	}
 
-	public link() {
+	link() {
 		for (const program of this.programs) program.link()
 		this.programs = []
 	}
 
-	public buffer(numbers: AllowSharedBufferSource) {
+	buffer(numbers: AllowSharedBufferSource) {
 		const buffer = this.gl.createBuffer()
 		this.gl.bindBuffer(this.gl.ARRAY_BUFFER, buffer)
 		this.gl.bufferData(this.gl.ARRAY_BUFFER, numbers, this.gl.STATIC_DRAW)
@@ -187,19 +187,19 @@ export class Stage {
 	}
 
 	// A list that is written again and again.
-	public slate(numbers: AllowSharedBufferSource) {
+	slate(numbers: AllowSharedBufferSource) {
 		const buffer = this.gl.createBuffer()
 		this.gl.bindBuffer(this.gl.ARRAY_BUFFER, buffer)
 		this.gl.bufferData(this.gl.ARRAY_BUFFER, numbers, this.gl.DYNAMIC_DRAW)
 		return buffer
 	}
 
-	public rewrite(buffer: WebGLBuffer, numbers: Float32Array, count: number) {
+	rewrite(buffer: WebGLBuffer, numbers: Float32Array, count: number) {
 		this.gl.bindBuffer(this.gl.ARRAY_BUFFER, buffer)
 		this.gl.bufferSubData(this.gl.ARRAY_BUFFER, 0, numbers, 0, count)
 	}
 
-	public triangles(corners: AllowSharedBufferSource) {
+	triangles(corners: AllowSharedBufferSource) {
 		const buffer = this.gl.createBuffer()
 		this.gl.bindBuffer(this.gl.ELEMENT_ARRAY_BUFFER, buffer)
 		this.gl.bufferData(this.gl.ELEMENT_ARRAY_BUFFER, corners, this.gl.STATIC_DRAW)
@@ -207,7 +207,7 @@ export class Stage {
 	}
 
 	// How a program reads its corners: which buffers, and in which triangles.
-	public layout(
+	layout(
 		lists: readonly (readonly [buffer: WebGLBuffer, inputs: readonly InputOptions[]])[],
 		triangles: Option.Option<WebGLBuffer>
 	) {
@@ -236,7 +236,7 @@ export class Stage {
 	}
 
 	// A figure's shape on the chip.
-	public mesh(figure: string, name: string) {
+	mesh(figure: string, name: string) {
 		const key = `${figure} ${name}`
 		return pipe(
 			this.meshes,
@@ -286,7 +286,7 @@ export class Stage {
 	}
 
 	// The first thing of every picture: what all programs read, in the order of COMMON's Frame, the land's numbers and the picture's size.
-	public share(world: World, camera: Camera) {
+	share(world: World, camera: Camera) {
 		this.learn(world.mine.rider.s)
 		this.frame.set(camera.clip, 0)
 		this.frame.set([...camera.eye, 1], 16)

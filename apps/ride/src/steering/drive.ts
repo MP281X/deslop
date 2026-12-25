@@ -16,38 +16,38 @@ export class Drive {
 	protected readonly rider: Rider
 	protected readonly land: Ground
 
-	public constructor(rider: Rider, land: Ground) {
+	constructor(rider: Rider, land: Ground) {
 		this.rider = rider
 		this.land = land
 	}
 
 	// The thumb comes down, slides (pixels from where it came down, right and down) and goes up.
-	public press() {
+	press() {
 		this.rider.hold = true
 		this.rider.aim = 0
 	}
 
-	public slide(right: number, _down: number) {
+	slide(right: number, _down: number) {
 		this.rider.aim = clamp(right / 64, -1, 1)
 	}
 
-	public lift() {
+	lift() {
 		this.rider.hold = false
 	}
 
 	// Every frame without a thumb: the ride brings you back in front of the next heart by itself, `away` metres to the side.
-	public rest(away: number) {
+	rest(away: number) {
 		this.rider.aim = clamp(away / 16, -0.6, 0.6)
 	}
 
 	// The computer rides: it says whether it would hold today's thumb down, and how far to a side it would lean, -1 to 1.
-	public steer(wish: {readonly aim: number; readonly hold: boolean}) {
+	steer(wish: {readonly aim: number; readonly hold: boolean}) {
 		this.rider.aim = wish.aim
 		this.rider.hold = wish.hold
 	}
 
 	// One step of a hundred-and-twentieth of a second or so.
-	public step(dt: number) {
+	step(dt: number) {
 		// A throw gets to rise first, also under a thumb that is still down.
 		const weight = this.rider.feel.gravity * (this.rider.hold && this.rider.thrown > 0.4 ? this.rider.feel.dive : 1)
 		this.rider.sinceLand += dt

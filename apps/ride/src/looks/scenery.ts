@@ -20,7 +20,7 @@ class Kind {
 	private readonly stage: Stage
 	private count = 0
 
-	public constructor(stage: Stage, mesh: Mesh) {
+	constructor(stage: Stage, mesh: Mesh) {
 		this.gl = stage.gl
 		this.stage = stage
 		this.mesh = mesh
@@ -46,21 +46,21 @@ class Kind {
 		)
 	}
 
-	public clear() {
+	clear() {
 		this.count = 0
 	}
 
-	public put(numbers: readonly number[]) {
+	put(numbers: readonly number[]) {
 		if (this.count >= MOST) return
 		this.list.set(numbers, this.count * 8)
 		this.count += 1
 	}
 
-	public send() {
+	send() {
 		if (this.count > 0) this.stage.rewrite(this.places, this.list, this.count * 8)
 	}
 
-	public draw(program: Program) {
+	draw(program: Program) {
 		if (this.count === 0) return
 		program.one('k', this.mesh.grain)
 		this.gl.bindVertexArray(this.layout)
@@ -83,7 +83,7 @@ export class Scenery {
 	private readonly stones: readonly Kind[]
 	private placed = ''
 
-	public constructor(stage: Stage) {
+	constructor(stage: Stage) {
 		this.trees = kindsOf(stage, ['tree0', 'tree1', 'tree2'])
 		this.stones = kindsOf(stage, ['isle0', 'isle1'])
 		this.program = stage.program(
@@ -156,7 +156,7 @@ void main() {
 	}
 
 	// `land` is what stands on the ground now: with another land the trees stand elsewhere.
-	public place(s: number, land: Ground, origin: number) {
+	place(s: number, land: Ground, origin: number) {
 		const cell = Math.floor(s / 16)
 		const placed = `${cell} ${origin} ${land.name()}`
 		if (this.placed === placed) return
@@ -170,7 +170,7 @@ void main() {
 		for (const kind of kinds) kind.send()
 	}
 
-	public draw() {
+	draw() {
 		this.program.use()
 		this.program.threes('pal', PALETTE)
 		for (const kind of this.trees) kind.draw(this.program)

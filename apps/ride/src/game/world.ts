@@ -21,15 +21,15 @@ export const TICKS = 12
 export type Outbox = {readonly say: (word: Word) => void; readonly shatter: (giant: number) => void}
 
 export class World extends Game {
-	public mine: Figure
-	public pieces: readonly Pieces[] = []
+	mine: Figure
+	pieces: readonly Pieces[] = []
 	// The giants one sees, the nearest first.
-	public sight: readonly Giant[] = []
+	sight: readonly Giant[] = []
 	// Time runs slower, and stops for a moment, when a heart breaks.
-	public slow = 1
-	public stop = 0
+	slow = 1
+	stop = 0
 	// Nobody touches the screen: the computer shows how it goes.
-	public isDemo = true
+	isDemo = true
 
 	private isDown = false
 	private idle = 0
@@ -39,7 +39,7 @@ export class World extends Game {
 	private readonly friends: Friends
 	private readonly outbox: Outbox
 
-	public constructor(clay: Figures, outbox: Outbox, seed: number) {
+	constructor(clay: Figures, outbox: Outbox, seed: number) {
 		super(TODAY, seed)
 		this.clay = clay
 		this.outbox = outbox
@@ -50,7 +50,7 @@ export class World extends Game {
 		this.mine.rider.air = true
 	}
 
-	public override tell(from: Figure, word: Word) {
+	override tell(from: Figure, word: Word) {
 		if (this.isMoved(from) && !this.isMoved(this.figure(word.to))) this.outbox.say(word)
 	}
 
@@ -58,7 +58,7 @@ export class World extends Game {
 		return Array.contains(this.places, place)
 	}
 
-	public people() {
+	people() {
 		return this.places.length
 	}
 
@@ -67,12 +67,12 @@ export class World extends Game {
 		return figure === this.mine || (this.owner === this.mine.place && !this.isPerson(figure.place))
 	}
 
-	public moved() {
+	moved() {
 		return Array.filter(this.figures, figure => this.isMoved(figure))
 	}
 
 	// What the server says.
-	public hear(news: News) {
+	hear(news: News) {
 		News.match(news, {
 			Broke: broke => {
 				this.shatter(this.giants.get(broke.giant), this.figure(broke.place))
@@ -125,7 +125,7 @@ export class World extends Game {
 	}
 
 	// Alone again until the next welcome.
-	public part() {
+	part() {
 		this.places = [this.mine.place]
 		this.owner = this.mine.place
 		for (const figure of this.figures) figure.heard.is = false
@@ -138,7 +138,7 @@ export class World extends Game {
 	}
 
 	// The thumb is here: from now on it is you who rides.
-	public press() {
+	press() {
 		this.isDemo = false
 		this.idle = 0
 		this.isDown = true
@@ -147,11 +147,11 @@ export class World extends Game {
 	}
 
 	// How far it slid from where it came down, right and down.
-	public slide(right: number, down: number) {
+	slide(right: number, down: number) {
 		if (this.isDown && !this.isDemo) this.mine.drive.slide(right, down)
 	}
 
-	public lift() {
+	lift() {
 		this.isDown = false
 		if (!this.isDemo) this.mine.drive.lift()
 	}
@@ -211,7 +211,7 @@ export class World extends Game {
 	}
 
 	// `wall` are seconds of the clock on the wall.
-	public step(wall: number) {
+	step(wall: number) {
 		if (this.stop > 0) {
 			this.stop -= wall
 			return
@@ -243,7 +243,7 @@ export class World extends Game {
 	}
 
 	// Bodies for the next picture, seen from `eye` (x, y and -s from `origin`).
-	public show(eye: Vector, origin: number, dt: number) {
+	show(eye: Vector, origin: number, dt: number) {
 		const tick = Math.floor(this.time * TICKS)
 		for (const figure of this.figures) {
 			const away = Math.hypot(figure.rider.x - eye[0], figure.rider.y + 1.5 - eye[1], origin - figure.rider.s - eye[2])

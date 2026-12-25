@@ -32,7 +32,7 @@ class Painted implements Picture {
 	private readonly shade: Shade
 	private readonly sky: Sky
 
-	public constructor(stage: Stage, sky: Sky) {
+	constructor(stage: Stage, sky: Sky) {
 		this.gl = stage.gl
 		this.stage = stage
 		this.sky = sky
@@ -47,12 +47,12 @@ class Painted implements Picture {
 		this.shade = new Shade(stage)
 	}
 
-	public finish() {
+	finish() {
 		this.stage.link()
 		this.tile.paint()
 	}
 
-	public draw(world: World, camera: Camera) {
+	draw(world: World, camera: Camera) {
 		this.tile.use()
 		this.scenery.place(world.mine.rider.s, world.land, camera.origin)
 		this.stage.share(world, camera)

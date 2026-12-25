@@ -18,14 +18,14 @@ export type Shape = Variant & {
 }
 
 export class Ground {
-	public shapes: readonly Shape[]
+	shapes: readonly Shape[]
 
-	public constructor(shapes: readonly Shape[]) {
+	constructor(shapes: readonly Shape[]) {
 		this.shapes = shapes
 	}
 
 	// Which shapes these are, for whoever has to notice a change.
-	public name() {
+	name() {
 		return pipe(
 			this.shapes,
 			Array.map(shape => shape.id),
@@ -39,21 +39,21 @@ export class Ground {
 		return Predicate.isUndefined(shape) ? under : this.over(Number.increment(n), x, s, shape.height(x, s, under))
 	}
 
-	public height(x: number, s: number) {
+	height(x: number, s: number) {
 		return this.over(0, x, s, 0)
 	}
 
 	// How steep it is along the way, and across it.
-	public slope(x: number, s: number) {
+	slope(x: number, s: number) {
 		return (this.height(x, s + 0.4) - this.height(x, s - 0.4)) / 0.8
 	}
 
-	public lean(x: number, s: number) {
+	lean(x: number, s: number) {
 		return (this.height(x + 0.4, s) - this.height(x - 0.4, s)) / 0.8
 	}
 
 	// Shapes laid over the one that places the giants lift their feet.
-	public stand(n: number) {
+	stand(n: number) {
 		const none: Stand = {s: 330 + n * 330, y: 0}
 		return Array.reduce(this.shapes, none, (stand, shape) =>
 			Option.match(shape.stand, {

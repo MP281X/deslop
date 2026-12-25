@@ -37,7 +37,7 @@ export class Scarves {
 	private readonly scarves = new Float32Array(CLOTHES.length * 3)
 	private readonly heat = new Float32Array(CLOTHES.length)
 
-	public constructor(stage: Stage) {
+	constructor(stage: Stage) {
 		const triangles = Array.flatMap(STRIPS, strip =>
 			pipe(
 				NODES,
@@ -158,7 +158,7 @@ void main() {
 		}
 	}
 
-	public draw(figures: readonly Figure[], tick: number, origin: number) {
+	draw(figures: readonly Figure[], tick: number, origin: number) {
 		for (const figure of figures) {
 			this.heat[figure.place] = figure.rider.heat
 			for (const tail of TAILS) {

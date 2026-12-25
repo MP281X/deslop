@@ -8,13 +8,13 @@ import type {Frame} from '#rig/space.ts'
 
 // Frames as the chip takes them: three rows of four for each bone.
 export class Bones {
-	public readonly rows: Float32Array
+	readonly rows: Float32Array
 
-	public constructor(count: number) {
+	constructor(count: number) {
 		this.rows = new Float32Array(count * 12)
 	}
 
-	public set(bone: number, f: Frame) {
+	set(bone: number, f: Frame) {
 		this.rows.set([f[0], f[3], f[6], f[9], f[1], f[4], f[7], f[10], f[2], f[5], f[8], f[11]], bone * 12)
 	}
 }
@@ -103,7 +103,7 @@ export class Clay {
 	// How thick the ink line around it is.
 	private readonly line: number
 
-	public constructor(stage: Stage, program: Program, mesh: Mesh, line: number) {
+	constructor(stage: Stage, program: Program, mesh: Mesh, line: number) {
 		this.gl = stage.gl
 		this.program = program
 		this.mesh = mesh
@@ -112,7 +112,7 @@ export class Clay {
 	}
 
 	// The figure, and once more a little larger and inside out: its outline.
-	public draw() {
+	draw() {
 		this.gl.bindVertexArray(this.layout)
 		this.program.one('k', this.mesh.grain)
 		this.program.one('hull', 0)

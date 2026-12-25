@@ -2,16 +2,16 @@
 export class Dice {
 	private state: number
 
-	public constructor(seed: number) {
+	constructor(seed: number) {
 		this.state = seed
 	}
 
-	public next() {
+	next() {
 		this.state = (this.state * 16_807) % 2_147_483_647
 		return this.state / 2_147_483_647
 	}
 
-	public between(low: number, high: number) {
+	between(low: number, high: number) {
 		return low + (high - low) * this.next()
 	}
 }

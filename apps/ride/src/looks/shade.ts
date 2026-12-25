@@ -20,7 +20,7 @@ export class Shade {
 	private readonly program: Program
 	private readonly layout: WebGLVertexArrayObject
 
-	public constructor(stage: Stage) {
+	constructor(stage: Stage) {
 		const corners = Array.flatMap(SLICES, slice =>
 			Array.flatMap(RINGS, ring => {
 				const next = Number.increment(slice)
@@ -58,7 +58,7 @@ void main() {
 		)
 	}
 
-	public draw(riders: number) {
+	draw(riders: number) {
 		this.program.use()
 		this.gl.bindVertexArray(this.layout)
 		this.gl.drawArraysInstanced(this.gl.TRIANGLES, 0, SLICES.length * RINGS.length * 6, riders)

@@ -18,13 +18,13 @@ function chance(piece: number, n: number, giant: number) {
 }
 
 export class Piece {
-	public s: number
-	public x: number
-	public y: number
-	public turned: Turned = [0, 0, 0, 1]
-	public readonly big: number
+	s: number
+	x: number
+	y: number
+	turned: Turned = [0, 0, 0, 1]
+	readonly big: number
 	// How hot it was so near the heart, 0 to 1.
-	public readonly hot: number
+	readonly hot: number
 
 	private vs: number
 	private vx: number
@@ -33,7 +33,7 @@ export class Piece {
 	private spin: Vector
 
 	// `centre` and `big` are the piece's place and size in the clay.
-	public constructor(index: number, centre: Vector, big: number, giant: Giant, rider: Rider) {
+	constructor(index: number, centre: Vector, big: number, giant: Giant, rider: Rider) {
 		const away = sub(centre, [
 			clamp((rider.x - giant.x) / giant.body.size, -0.2, 0.2),
 			clamp(Number.increment(rider.y - giant.y) / giant.body.size, 0.75, 1.2),
@@ -70,7 +70,7 @@ export class Piece {
 		this.spin = [-this.vs * round, 0, -this.vx * round]
 	}
 
-	public step(dt: number, age: number, land: Ground) {
+	step(dt: number, age: number, land: Ground) {
 		if (age < this.wait) return
 		this.vy -= 30 * dt
 		this.s += this.vs * dt
@@ -94,12 +94,12 @@ export class Piece {
 }
 
 export class Pieces {
-	public readonly giant: Giant
-	public readonly all: readonly Piece[]
-	public age = 0
+	readonly giant: Giant
+	readonly all: readonly Piece[]
+	age = 0
 
 	// Centres: four numbers a piece, its place and its size.
-	public constructor(giant: Giant, centres: readonly number[], rider: Rider) {
+	constructor(giant: Giant, centres: readonly number[], rider: Rider) {
 		this.giant = giant
 		this.all = pipe(
 			centres,
@@ -112,11 +112,11 @@ export class Pieces {
 	}
 
 	// They shrink away at the end.
-	public size() {
+	size() {
 		return 1 - clamp((this.age - 6.5) / 2, 0, 1)
 	}
 
-	public step(dt: number, land: Ground) {
+	step(dt: number, land: Ground) {
 		this.age += dt
 		for (const piece of this.all) piece.step(dt, this.age, land)
 	}

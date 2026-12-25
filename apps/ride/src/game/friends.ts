@@ -13,12 +13,12 @@ export class Friends {
 	private readonly game: Game
 	private think = 0
 
-	public constructor(game: Game) {
+	constructor(game: Game) {
 		this.game = game
 	}
 
 	// `leader` is the one the computer's riders keep near.
-	public step(dt: number, leader: Figure, riders: readonly Figure[]) {
+	step(dt: number, leader: Figure, riders: readonly Figure[]) {
 		this.think -= dt
 		if (this.think <= 0) {
 			this.think = BLINK
