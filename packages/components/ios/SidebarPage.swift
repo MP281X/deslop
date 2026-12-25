@@ -96,8 +96,8 @@ public struct SidebarPage<Content: View>: View {
   public var body: some View {
     GeometryReader { bounds in
       let pose = PagePose(bounds, open: width == .regular, tabletop: Crease.horizontal(in: bounds, open: width == .regular) != nil)
-      // With Reduce Transparency iOS lays a solid strip over the items as soon as its bar holds a button there, so the account stands with them.
-      let apart = solid && !pose.across && items.count > 1
+      // With Reduce Transparency iOS lays a solid strip over all that stands at the side as soon as its bar holds a button there, so the bar's own stand there by themselves.
+      let apart = solid && !pose.across
       ZStack {
         NavigationStack {
           content(pose)
@@ -114,11 +114,11 @@ public struct SidebarPage<Content: View>: View {
               if !hasAccount, !apart {
                 if tool == nil { space.sharedBackgroundVisibility(.hidden) } else { space }
               }
-              button(pose.window)
+              if !apart { button(pose.window) }
               if !apart { warning(pose) }
             }
         }
-        if items.count > 1 {
+        if items.count > 1 || apart {
           if pose.across {
             // They stand in the top bar itself.
             Color.clear.onChange(
@@ -130,15 +130,23 @@ public struct SidebarPage<Content: View>: View {
             // The items alone measure from the screen's edges; the page keeps its safe area, which a stack that pushes over it would not give back.
             GeometryReader { screen in
               let strip = pose.strip(screen, account: hasAccount || apart)
-              rail(pose, open: choose)
-                .frame(width: strip.width, height: strip.height, alignment: .bottom)
-                .position(x: strip.midX, y: strip.midY)
+              if items.count > 1 {
+                rail(pose, open: choose)
+                  .frame(width: strip.width, height: strip.height, alignment: .bottom)
+                  .position(x: strip.midX, y: strip.midY)
+              }
               if apart, hasAccount, let account {
                 menu(account, size: 48).glassEffect(.regular.interactive(), in: .circle)
                   .position(x: strip.midX, y: strip.minY - 40)
               }
+              if apart, let tool {
+                Button(tool.title, systemImage: tool.symbol, action: tool.act).labelStyle(.iconOnly).tint(.primary)
+                  .frame(width: 48, height: 48).contentShape(.rect).glassEffect(.regular.interactive(), in: .circle)
+                  .position(x: strip.midX, y: strip.minY + 16)
+              }
               if apart, let warned {
-                told(warned, size: 48).glassEffect(.regular.interactive(), in: .circle).position(x: strip.midX, y: strip.minY + 16)
+                told(warned, size: 48).glassEffect(.regular.interactive(), in: .circle)
+                  .position(x: strip.midX, y: strip.minY + (tool == nil ? 16 : 72))
               }
             }
             .ignoresSafeArea()

@@ -390,7 +390,7 @@ private struct LinesPage: View {
       let least: CGFloat = (here + beside.joined()).contains { $0.rides.count > 1 } ? 400 : 250
       let columns = type.isAccessibilitySize ? 2 : max(2, Int(size.width / least))
       // As wide while its ticket is read as after, whether it holds a code or not. Open upright no strip stands at the side, so the button under the thumb has a margin of its own.
-      let width = codes || apart && open?.bare == false ? min(size.width * 0.58, 620)
+      let width = codes || pose.wide && open?.bare == false ? min(size.width * 0.58, 620)
         : apart ? (open == nil ? 0 : size.width / CGFloat(columns))
         : pose.wide ? size.width : min(size.width - (pose.open ? 84 : 0), 620)
       let foot = 96 + SharedTray.over(bookings.shares.count, row: row, pose: pose)
@@ -509,10 +509,18 @@ private struct LinesPage: View {
 
   private func held(_ date: some View, _ holds: Bool) -> some View {
     date
-      .background { if holds { Self.ground.padding(.top, -40) } }
       .visualEffect { drawn, place in
         let above = -place.frame(in: .scrollView(axis: .vertical)).minY
         return drawn.offset(y: holds ? max(0, above) : 0)
+      }
+      // From the gap over its day down to where it stands now, or what passed under it would show again above it.
+      .background {
+        if holds {
+          Self.ground.padding(.top, -40).visualEffect { drawn, place in
+            let above = -place.frame(in: .scrollView(axis: .vertical)).minY - 40
+            return drawn.scaleEffect(y: 1 + max(0, above) / place.size.height, anchor: .top)
+          }
+        }
       }
   }
 

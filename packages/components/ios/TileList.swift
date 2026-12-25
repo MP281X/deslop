@@ -163,7 +163,7 @@ struct TileListView: ExpoSwiftUI.View {
     if begins { reading.begin() }
     let after = grid(of: next, in: nextShape)
     reading.place = reading.place.flatMap { place in
-      if !begins, !tabletop, let grid, let after { grid.held(place, to: next, in: after) } else { kept(place, in: next) }
+      if !begins, !stands(place), let grid, let after { grid.held(place, to: listed(next), in: after) } else { kept(place, in: next) }
     }
     // The others close up where the person deleted one.
     let deleted = !begins && tiles.contains { tile in tile.pending == true && !next.contains { $0.id == tile.id } }
@@ -185,6 +185,7 @@ struct TileListView: ExpoSwiftUI.View {
   private func kept(_ place: TileGrid.Place, in tiles: [TileContent]) -> TileGrid.Place {
     tabletop && place.id == tiles.first?.id ? place : place.kept(in: listed(tiles))
   }
+  private func stands(_ place: TileGrid.Place) -> Bool { tabletop && place.id == tiles.first?.id }
   private func top(_ grid: TileGrid) -> CGFloat {
     reading.place.map { tabletop && $0.id == tiles.first?.id ? 0 : grid.top($0) } ?? 0
   }

@@ -310,7 +310,7 @@ struct PhotoViewer: View {
         Link(destination: link) { round("arrow.up.right") }.accessibilityLabel("Open post")
       }
       if save.deletes {
-        Button { asking = true } label: { round("trash") }.disabled(save.waits).accessibilityLabel("Delete")
+        Button { asking = true } label: { round("trash").opacity(save.waits ? 0.35 : 1) }.disabled(save.waits).accessibilityLabel("Delete")
       }
       Button(action: close) { round("xmark") }.accessibilityLabel("Close")
     }

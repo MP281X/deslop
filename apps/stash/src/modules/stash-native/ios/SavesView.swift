@@ -40,8 +40,11 @@ final class SavesProps: UIBaseViewProps {
   @Field var accent = ""
   // The save opened, as JSON, or nothing.
   @Field var opened = ""
+  // Why a write failed, while a save is open.
+  @Field var failure = ""
   var onAct = EventDispatcher()
   var onChoose = EventDispatcher()
+  var onDismiss = EventDispatcher()
 }
 
 // Whether the wall is moving, asked by each picture as it comes on screen; nothing is drawn from it.
@@ -72,6 +75,9 @@ struct SavesView: ExpoSwiftUI.View {
       .environment(\.pictureData) { [motion] in try await Thumbnails.data($0, rest: motion.scrolls ? .milliseconds(120) : .zero) }
       .fullScreenCover(item: shown) { save in
         PhotoViewer(save: save, accent: Color(token: props.accent) ?? .white, zoom: zoom, act: { props.onAct(["act": $0, "id": save.id]) }, close: close)
+          .alert(props.failure, isPresented: Binding(get: { !props.failure.isEmpty }, set: { if !$0 { props.onDismiss([:]) } })) {
+            Button("OK") {}
+          }
           .reopens()
       }
       .onChange(of: props.opened, initial: true) {
