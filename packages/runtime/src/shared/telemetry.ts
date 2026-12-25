@@ -131,11 +131,11 @@ export const clientTelemetry = Effect.fnUntraced(function* (options: {
 
 	yield* Effect.all(
 		{
-			config: Effect.retry(fetchDecoded(HttpClientRequest.get(options.config), okJson(RuntimeConfig), '3 seconds'), {
-				schedule: WAITS,
-				times: 1440,
-				while: HttpClient.isTransientError
-			}),
+			config: fetchDecoded(HttpClientRequest.get(options.config), okJson(RuntimeConfig), '3 seconds').pipe(
+				// Runs before any remote exporter exists; a sampled local traceparent would make the server keep this handshake.
+				Effect.withTracerEnabled(false),
+				Effect.retry({schedule: WAITS, times: 1440, while: HttpClient.isTransientError})
+			),
 			exporter: Effect.retry(options.exporter, {schedule: WAITS, times: 1440, while: Cause.isUnknownError})
 		},
 		{concurrency: 'unbounded'}

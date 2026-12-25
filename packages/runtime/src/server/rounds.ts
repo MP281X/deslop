@@ -1,10 +1,12 @@
 import {
 	Array,
+	Clock,
 	Context,
 	Duration,
 	Effect,
 	Exit,
 	Function,
+	Layer,
 	MutableList,
 	MutableRef,
 	Option,
@@ -16,15 +18,15 @@ import {
 } from 'effect'
 import type {Tracer} from 'effect'
 
-import {IDENTIFY_PATH} from '#shared/auth.ts'
+import {CHANGES_PATH, IDENTIFY_PATH} from '#shared/auth.ts'
 import {MCP_PATH, RUNTIME_PATH} from '#shared/schema.ts'
 import {detached, layerSpans, outcomeOf, withOutcome} from '#shared/spans.ts'
 
 // A round this long is recorded for that alone.
 const SLOW = Duration.seconds(1)
 
-// The requests programs send each other by themselves: which release answers, who a caller is, and an agent connecting.
-export const HANDSHAKES = [`GET ${RUNTIME_PATH}`, `POST ${IDENTIFY_PATH}`, `POST ${MCP_PATH}`]
+// The requests programs send each other by themselves: which release answers, who a caller is, when sessions end, and an agent connecting.
+export const HANDSHAKES = [`GET ${RUNTIME_PATH}`, `POST ${IDENTIFY_PATH}`, `GET ${CHANGES_PATH}`, `POST ${MCP_PATH}`]
 
 // Marks the span a round starts with.
 const Leads = Context.Reference('@deslop/runtime/server/rounds/Leads', {defaultValue: Function.constFalse})
@@ -51,6 +53,12 @@ const Holding = Context.Reference<Option.Option<Held>>('@deslop/runtime/server/r
 	defaultValue: Option.none
 })
 
+// The held trace of a server's start while its layers are still being built, so bare startup spans join it without leaving a parent on forked fibers or request handlers.
+const Startup = Context.Reference<Option.Option<MutableRef.MutableRef<Option.Option<Held>>>>(
+	'@deslop/runtime/server/rounds/Startup',
+	{defaultValue: Option.none}
+)
+
 // Held open on purpose, so its length says nothing.
 function isStream(trace: Held) {
 	return Option.exists(trace.lead, span => span.attributes.get('rpc.stream') === true)
@@ -64,91 +72,142 @@ function decide(trace: Held, options: {readonly kept: boolean}) {
 
 // Nobody asked for a round, and most find nothing to do: recorded like a request, they were half of what Scope kept. Its trace is held back until it ends, then exported whole when it changed something, failed or warned anywhere inside or was slow, else let go. What it logs is sent all the same. A handshake is held alike, and sent too when it was refused or an agent used something through it. With `everything`, an app holds whatever it does by the same rule, requests too.
 export function layerRounds(app: {readonly everything: boolean}) {
-	return layerSpans(make => options => {
-		const inside = pipe(
-			options.parent,
-			Option.flatMap(parent => Context.get(parent.annotations, Holding)),
-			Option.filter(trace => !trace.ended)
-		)
-		// One that a caller lets go stands on its own here, so what went wrong on this side is still sent.
-		const handshake =
-			!app.everything &&
-			Option.isNone(inside) &&
-			Array.contains(HANDSHAKES, options.name) &&
-			!Option.exists(options.parent, Struct.get('sampled'))
-		const leads = Context.get(options.annotations, Leads) || handshake || (app.everything && Option.isNone(inside))
-		if (!leads && Option.isNone(inside)) return make(options)
-		const trace = pipe(
-			inside,
-			Option.filter(() => !leads),
-			Option.getOrElse(
-				// oxlint-disable-next-line @deslop/lint/no-redundant-annotation -- What it holds changes until it ends.
-				(): Held => ({
-					ended: false,
-					handshake,
-					held: MutableList.make(),
-					kept: MutableRef.make(Option.none()),
-					lead: Option.none(),
-					told: false,
-					worth: false
-				})
+	const active = MutableRef.make(Option.none<Held>())
+	return Layer.merge(
+		Layer.succeed(Startup, Option.some(active)),
+		layerSpans(make => options => {
+			const started = Option.filter(MutableRef.get(active), trace => !trace.ended)
+			const startingChild =
+				Option.isNone(options.parent) &&
+				options.kind !== 'server' &&
+				!Context.get(options.annotations, Leads) &&
+				options.sampled &&
+				Option.isSome(started)
+			const inside = startingChild
+				? started
+				: pipe(
+						options.parent,
+						Option.flatMap(parent => Context.get(parent.annotations, Holding)),
+						Option.filter(trace => !trace.ended)
+					)
+			const parent = startingChild ? Option.flatMap(started, Struct.get('lead')) : options.parent
+			// One that a caller lets go stands on its own here, so what went wrong on this side is still sent.
+			const handshake =
+				!app.everything &&
+				Option.isNone(inside) &&
+				Array.contains(HANDSHAKES, options.name) &&
+				!Option.exists(options.parent, Struct.get('sampled'))
+			const leads = Context.get(options.annotations, Leads) || handshake || (app.everything && Option.isNone(inside))
+			if (!leads && Option.isNone(inside)) return make(options)
+			const trace = pipe(
+				inside,
+				Option.filter(() => !leads),
+				Option.getOrElse(
+					// oxlint-disable-next-line @deslop/lint/no-redundant-annotation -- What it holds changes until it ends.
+					(): Held => ({
+						ended: false,
+						handshake,
+						held: MutableList.make(),
+						kept: MutableRef.make(Option.none()),
+						lead: Option.none(),
+						told: false,
+						worth: false
+					})
+				)
 			)
-		)
-		const span = make({...options, annotations: Context.add(options.annotations, Holding, Option.some(trace))})
-		if (leads) trace.lead = Option.some(span)
-		// Unsampled until it is kept, so an app this one calls records no answer to what is let go. A request's own span calls nobody, and says its route and status only while sampled.
-		const sampling: {sampled: boolean} = span
-		sampling.sampled = options.kind === 'server' || Option.contains(MutableRef.get(trace.kept), true)
-		const end = span.end.bind(span)
-		const event = span.event.bind(span)
-		// A step that failed and was passed over leaves only its warning.
-		span.event = (name, startTime, attributes) => {
-			if (Array.contains(['WARN', 'ERROR', 'FATAL'], attributes?.['effect.logLevel'])) trace.worth = true
-			event(name, startTime, attributes)
-		}
-		span.end = (endTime, exit) => {
-			if (Exit.isFailure(exit) && outcomeOf(exit) !== 'interrupted') trace.worth = true
-			// A handshake refused ends without failing, and says only so. A stream says it whenever its client leaves.
-			const status = span.attributes.get('http.response.status_code')
-			if (
-				trace.handshake &&
-				((span.attributes.has('rpc.status_code') && !isStream(trace)) || (Predicate.isNumber(status) && status >= 400))
-			) {
-				trace.worth = true
-			}
-			if (leads) {
-				trace.ended = true
-				const slow = !isStream(trace) && Duration.isGreaterThan(Duration.nanos(endTime - options.startTime), SLOW)
-				const changed = span.attributes.get('changed') === true
-				if (Option.isNone(MutableRef.get(trace.kept))) {
-					decide(trace, {kept: trace.worth || trace.told || slow || changed})
-				}
-			}
-			function release() {
-				sampling.sampled = true
-				end(endTime, exit)
-			}
-			// What begins under it later, or outlives it, goes the way it went.
-			sampling.sampled = false
-			Option.match(MutableRef.get(trace.kept), {
-				onNone: () => {
-					MutableList.append(trace.held, release)
-					if (trace.held.length < HELD) return
-					if (!isStream(trace)) return decide(trace, {kept: true})
-					const held = MutableList.takeAll(trace.held)
-					if (!trace.worth) return
-					Array.forEach(held, step => step())
-					trace.told = true
-					trace.worth = false
-				},
-				onSome: kept => {
-					if (kept) release()
-				}
+			const span = make({
+				...options,
+				annotations: Context.add(options.annotations, Holding, Option.some(trace)),
+				parent
 			})
-		}
-		return span
-	})
+			if (leads) trace.lead = Option.some(span)
+			// Unsampled until it is kept, so an app this one calls records no answer to what is let go. A request's own span calls nobody, and says its route and status only while sampled.
+			const sampling: {sampled: boolean} = span
+			sampling.sampled = options.kind === 'server' || Option.contains(MutableRef.get(trace.kept), true)
+			const end = span.end.bind(span)
+			const event = span.event.bind(span)
+			// A step that failed and was passed over leaves only its warning.
+			span.event = (name, startTime, attributes) => {
+				if (Array.contains(['WARN', 'ERROR', 'FATAL'], attributes?.['effect.logLevel'])) trace.worth = true
+				event(name, startTime, attributes)
+			}
+			span.end = (endTime, exit) => {
+				if (Exit.isFailure(exit) && outcomeOf(exit) !== 'interrupted') trace.worth = true
+				// A refused request ends without failing, and says only so. A stream says it whenever its client leaves.
+				const status = span.attributes.get('http.response.status_code')
+				if (
+					(trace.handshake || app.everything) &&
+					((span.attributes.has('rpc.status_code') && !isStream(trace)) ||
+						(options.kind === 'server' && Predicate.isNumber(status) && status >= 400))
+				) {
+					trace.worth = true
+				}
+				if (leads) {
+					trace.ended = true
+					const slow = !isStream(trace) && Duration.isGreaterThan(Duration.nanos(endTime - options.startTime), SLOW)
+					const changed = span.attributes.get('changed') === true
+					if (Option.isNone(MutableRef.get(trace.kept))) {
+						decide(trace, {kept: trace.worth || trace.told || slow || changed})
+					}
+				}
+				function release() {
+					sampling.sampled = true
+					end(endTime, exit)
+				}
+				// What begins under it later, or outlives it, goes the way it went.
+				sampling.sampled = false
+				Option.match(MutableRef.get(trace.kept), {
+					onNone: () => {
+						MutableList.append(trace.held, release)
+						if (trace.held.length < HELD) return
+						if (!isStream(trace)) return decide(trace, {kept: true})
+						const held = MutableList.takeAll(trace.held)
+						if (!trace.worth) return
+						Array.forEach(held, step => step())
+						trace.told = true
+						trace.worth = false
+					},
+					onSome: kept => {
+						if (kept) release()
+					}
+				})
+			}
+			return span
+		})
+	)
 }
+
+// Holds a server's startup as one round without setting a parent span on forked fibers or request handlers: a clean, fast start sends nothing, while one that fails, warns or is slow still shows whole.
+// oxlint-disable-next-line @deslop/lint/service-method-span -- Creates Server.start directly via tracer.span so ParentSpan is not inherited by forked fibers or request handlers.
+export const starting = Effect.fnUntraced(function* <A, E, R>(work: Effect.Effect<A, E, R>) {
+	const found = yield* Startup
+	if (Option.isNone(found)) return yield* work
+	const active = found.value
+	const tracer = yield* Effect.tracer
+	return yield* Effect.acquireUseRelease(
+		Effect.map(Clock.currentTimeNanos, startTime => {
+			const span = tracer.span({
+				annotations: Context.make(Leads, true),
+				kind: 'internal',
+				links: [],
+				name: 'Server.start',
+				parent: Option.none(),
+				root: true,
+				sampled: true,
+				startTime
+			})
+			MutableRef.set(active, Context.get(span.annotations, Holding))
+			return span
+		}),
+		() => work,
+		(span, exit) =>
+			Effect.map(Clock.currentTimeNanos, endTime => {
+				MutableRef.set(active, Option.none())
+				span.attribute('outcome', outcomeOf(exit))
+				span.end(endTime, exit)
+			})
+	)
+})
 
 // Keeps the handshake under way, whatever comes of it: an agent uses something through it, which makes it a request.
 export const keepHandshake = Effect.map(Effect.option(Effect.currentSpan), current =>

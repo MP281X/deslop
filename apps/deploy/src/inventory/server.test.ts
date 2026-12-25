@@ -60,6 +60,45 @@ function startEntry(minute: number) {
 	})
 }
 
+function flagSeconds(args: readonly string[], prefix: string) {
+	return pipe(
+		args,
+		Array.findFirst(String.startsWith(prefix)),
+		Option.flatMap(flag => Number.parse(String.replace(flag, prefix, '')))
+	)
+}
+
+function withinWindow(line: string, since: Option.Option<number>, until: Option.Option<number>) {
+	const at = pipe(
+		String.match(line, /"__REALTIME_TIMESTAMP":"(?<us>\d+)"/u),
+		Option.flatMap(match => Number.parse(match.groups?.['us'] ?? '')),
+		Option.map(us => us / 1_000_000),
+		Option.getOrElse(Function.constant(0))
+	)
+	return (
+		Option.match(since, {onNone: Function.constTrue, onSome: bound => at >= bound}) &&
+		Option.match(until, {onNone: Function.constTrue, onSome: bound => at <= bound})
+	)
+}
+
+function journalReply(
+	args: readonly string[],
+	told: {readonly failed: boolean; readonly starts: readonly string[]},
+	before: number
+) {
+	if (Array.contains(args, '--lines=0')) {
+		return {code: told.failed ? 1 : 0, stdout: `-- cursor: ${told.starts.length}\n`}
+	}
+	const since = flagSeconds(args, '--since=@')
+	const until = flagSeconds(args, '--until=@')
+	const matching = pipe(
+		told.starts,
+		Array.drop(before),
+		Array.filter(line => withinWindow(line, since, until))
+	)
+	return {code: told.failed ? 1 : 0, stdout: `${Array.join(matching, '\n')}\n-- cursor: ${told.starts.length}\n`}
+}
+
 const fixtureHost = Effect.fnUntraced(function* () {
 	const failed = yield* Ref.make(false)
 	const malformed = yield* Ref.make(false)
@@ -90,11 +129,8 @@ const fixtureHost = Effect.fnUntraced(function* () {
 					// The first that is not running loses its state.
 					stdout: broken ? String.replace(SERVICES, 'SubState=exited', '') : SERVICES
 				})),
-				// The entries after the one the cursor names, which is how many came before.
-				Match.when(Array.contains('--show-cursor'), () => ({
-					code: told.failed ? 1 : 0,
-					stdout: `${pipe(told.starts, Array.drop(before), Array.takeRight(Array.contains(args, '--lines=1') ? 1 : 6000), Array.join('\n'))}\n-- cursor: ${told.starts.length}\n`
-				})),
+				// The entries after the one the cursor names, or within the requested time window.
+				Match.when(Array.contains('--show-cursor'), () => journalReply(args, told, before)),
 				Match.when(Array.contains('status'), Function.constant({code: 0, stdout: '{}'})),
 				Match.orElse(Function.constant({code: 0, stdout: ''}))
 			)
@@ -195,17 +231,25 @@ it.effect(
 				restarts: Array.flatMap(starts, app => Array.map(app.at, DateTime.toEpochMillis))
 			}
 		})
-		const starts = [startEntry(100), startEntry(110)]
+		const starts = [startEntry(40), startEntry(110)]
 		yield* Ref.set(fixture.journal, {failed: false, starts})
-		// At first each app is asked alone, and an entry read more than once is one start.
+		// At first each app is asked alone with --since and --until (no whole-boot --lines=6000), and an entry read more than once is one start.
 		assert.deepStrictEqual((yield* read).restarts, [110 * minute])
+		const cold = yield* Ref.get(fixture.asked)
+		assert.isTrue(Array.some(cold, String.includes('--lines=0')))
+		assert.isTrue(Array.some(cold, String.includes('--since=@')))
+		assert.isFalse(Array.some(cold, String.includes('--lines=6000')))
 		assert.deepStrictEqual(yield* read, {commands: 2, restarts: [110 * minute]})
+		const warm = yield* Ref.get(fixture.asked)
+		assert.isTrue(
+			Array.every(warm, line => String.includes(line, '--after-cursor=') && !String.includes(line, '--boot'))
+		)
 		assert.deepStrictEqual(yield* read, {commands: 2, restarts: [110 * minute]})
 		yield* Ref.set(fixture.journal, {failed: true, starts: [...starts, startEntry(115)]})
 		assert.isTrue(yield* Effect.isFailure(read))
 		yield* Ref.set(fixture.journal, {failed: false, starts: [...starts, startEntry(115)]})
 		assert.deepStrictEqual((yield* read).restarts, [110 * minute, 115 * minute])
-		// The oldest leaves the hour, and stays the run before the next.
+		// The oldest in the hour leaves it, and stays the run before the next.
 		yield* TestClock.adjust('52 minutes')
 		assert.deepStrictEqual((yield* read).restarts, [115 * minute])
 	}, Effect.scoped)

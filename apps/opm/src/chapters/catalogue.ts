@@ -18,6 +18,7 @@ import {Reactivity} from 'effect/reactivity'
 import type {SqlError} from 'effect/sql'
 import {SqlClient, SqlSchema} from 'effect/sql'
 
+import {round} from '@deslop/runtime/server/rounds'
 import {sharedRead} from '@deslop/runtime/server/shared-read'
 
 import {
@@ -93,17 +94,19 @@ export const makeCatalogue = Effect.gen(function* () {
 		readable(EntryRow)
 	)
 	// The list and the revision its content names, so one a reader kept through a server restart still matches.
-	const catalogue = yield* sql.reactive(['chapters'], listCatalogue).pipe(
-		Stream.mapEffect(
-			Effect.fnUntraced(function* (entries) {
-				const text = yield* Schema.encodeEffect(EntriesJson)(entries)
-				return {entries, revision: yield* digest.digestHex(Digest.sha256, new TextEncoder().encode(text))}
-			})
-		),
-		Stream.mapError(storageError),
-		Stream.changesWith((before, after) => before.revision === after.revision),
-		sharedRead
-	)
+	const catalogue = yield* sql
+		.reactive(['chapters'], round('Catalogue.read', {changed: Function.constFalse}, listCatalogue))
+		.pipe(
+			Stream.mapEffect(
+				Effect.fnUntraced(function* (entries) {
+					const text = yield* Schema.encodeEffect(EntriesJson)(entries)
+					return {entries, revision: yield* digest.digestHex(Digest.sha256, new TextEncoder().encode(text))}
+				})
+			),
+			Stream.mapError(storageError),
+			Stream.changesWith((before, after) => before.revision === after.revision),
+			sharedRead
+		)
 	// One reader stays on the list, so a connection finds it read. A failed read lets it go, and the next one reads it afresh.
 	// oxlint-disable-next-line @deslop/lint/every-so-often -- One reader that never ends, started again only when a read fails.
 	yield* Stream.runDrain(catalogue).pipe(
