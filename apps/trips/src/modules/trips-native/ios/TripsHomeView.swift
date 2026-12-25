@@ -141,6 +141,7 @@ struct TripsHomeView: ExpoSwiftUI.View {
     .fullScreenCover(isPresented: $scanning) {
       if let ride = page?.opened, let open = ride.open {
         BrightCodes(codes: open.codes, number: ride.number, place: open.place).navigationTransition(.zoom(sourceID: "codes", in: zoom))
+          .closes { scanning = false }
       }
     }
     .fullScreenCover(isPresented: Binding(get: { ticket != nil }, set: { if !$0 { props.onCloseTicket([:]) } })) {
