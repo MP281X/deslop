@@ -51,6 +51,17 @@ export function coverOf(library: Library, id: ChapterKey) {
 	)
 }
 
+// The widths the server draws a cover in, up to the large panel on a dense screen.
+export const COVER_WIDTHS = [480, 720, 1080, 1600] as const
+
+export function coverSizes(cover: string) {
+	return pipe(
+		COVER_WIDTHS,
+		Array.map(width => `/api/covers/${width}?${new URLSearchParams({of: cover})} ${width}w`),
+		Array.join(', ')
+	)
+}
+
 // What the chapters' pane says, as the web says it.
 export const NO_CHAPTERS = noneYetOf('chapters')
 // What the search field says it finds.

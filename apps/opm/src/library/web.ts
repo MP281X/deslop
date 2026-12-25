@@ -9,7 +9,7 @@ import {Tiles, panelLayout} from '@deslop/components/web/tiles'
 
 import type {OpmScreen} from '#app.ts'
 
-import {CHAPTERS, NO_CHAPTERS, chapterPath} from './screen.ts'
+import {CHAPTERS, NO_CHAPTERS, chapterPath, coverSizes} from './screen.ts'
 import type {ChapterRow, SectionId} from './screen.ts'
 
 // Every chapter as a panel of a manga page, read from the right: the one being read first and large, with how far, or else the newest; then what is new; then the rest, dimmed once read. The shelf comes first, as `h.lazy` tells its calls apart; the grid stays as drawn while the reader over it turns pages.
@@ -28,6 +28,7 @@ function shelfTiles(h: WebHost, shelf: OpmScreen['shelf'], row: OpmScreen['row']
 			lost: (picture, event) => row.coverFailed(picture, event, found.chapter.identity, found.chapter.cover ?? ''),
 			open: link => row.select(link, ROW_OPEN, found.id),
 			progress: found.chapter.progressRatio,
+			sizes: Option.getOrUndefined(Option.map(Option.fromUndefinedOr(found.chapter.cover), coverSizes)),
 			src: Option.fromUndefinedOr(found.chapter.cover),
 			title: found.chapter.name
 		})
