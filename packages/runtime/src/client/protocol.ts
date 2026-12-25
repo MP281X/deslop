@@ -22,13 +22,11 @@ import type {Wakes} from '#client/connection.ts'
 import {layerRpcStreamClient} from '#shared/rpc.ts'
 
 // The two frames this protocol makes itself, shaped as Effect's RPC client encodes them.
-export const ClientProtocolErrorFrame = Schema.TaggedStruct('ClientProtocolError', {
+const ClientProtocolErrorFrame = Schema.TaggedStruct('ClientProtocolError', {
 	error: Schema.instanceOf(RpcClientError.RpcClientError),
 	requestIds: Schema.Array(Schema.Union([Schema.String, Schema.Finite]))
 })
-export const InterruptFrame = Schema.TaggedStruct('Interrupt', {
-	requestId: Schema.Union([Schema.String, Schema.Finite])
-})
+const InterruptFrame = Schema.TaggedStruct('Interrupt', {requestId: Schema.Union([Schema.String, Schema.Finite])})
 
 // Far past the slowest answer Scope has measured, a Trips booking read at under 9 seconds; a stream's first value is its answer, so a subscription that answered once has no deadline.
 const ANSWER_WITHIN = Duration.minutes(1)

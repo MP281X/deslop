@@ -1,4 +1,4 @@
-import {Context, Effect, Layer, MutableRef, Option, Stream} from 'effect'
+import {Context, Effect, Layer, MutableRef, Option, Predicate, Stream} from 'effect'
 
 import {FetchHttpClient} from 'effect/http'
 import {AsyncResult, Atom} from 'effect/reactivity'
@@ -11,7 +11,6 @@ import {AppState} from 'react-native'
 import WebSocket from 'react-native/Libraries/WebSocket/WebSocket'
 
 import {iphoneRouter} from '@deslop/components/native/router'
-import {iphoneOrigins} from '@deslop/runtime/shared/origins'
 
 import {onWake} from '#client/connection.ts'
 import {layerSocketProtocol} from '#client/protocol.ts'
@@ -20,10 +19,11 @@ import {SnapshotError} from '#client/snapshot.ts'
 import type {SnapshotEntry, SnapshotStorage} from '#client/snapshot.ts'
 import {registerNotifications} from '#iphone/notifications.ts'
 import type {ActivityTokens} from '#iphone/notifications.ts'
-import {iphoneSession, secureSession} from '#iphone/session.ts'
+import {iphoneSession} from '#iphone/session.ts'
 import type {IPhoneSessionStore} from '#iphone/session.ts'
 import {layerIPhoneTelemetry} from '#iphone/telemetry.ts'
 import {layerUpdates} from '#iphone/updates.ts'
+import {iphoneOrigins} from '#shared/origins.ts'
 import {FirstValueSink} from '#shared/telemetry.ts'
 
 declare type DeviceModule = {
@@ -36,6 +36,21 @@ declare type DeviceModule = {
 }
 
 const device = requireNativeModule<DeviceModule>('DeslopComponents')
+
+// What this iPhone keeps for the app.
+function kept<A>(ask: () => PromiseLike<A>) {
+	return Effect.tryPromise({catch: cause => SnapshotError.make({cause}), try: ask})
+}
+
+// The session in the Keychain. The names it was saved under stay, or everybody is signed out.
+export function keychainSession(key = 'auth.session', identity: {readonly keychainService?: string} = {}) {
+	const options = {...identity, keychainAccessible: AFTER_FIRST_UNLOCK_THIS_DEVICE_ONLY}
+	return {
+		readSession: () => getItemAsync(key, options),
+		writeSession: secret =>
+			Predicate.isUndefined(secret) ? deleteItemAsync(key, options) : setItemAsync(key, secret, options)
+	} satisfies IPhoneSessionStore
+}
 
 // An app wakes when it comes back from the background, not from Control Centre, and when its network changes in front.
 function phoneWakes(wake: () => void) {
@@ -72,29 +87,20 @@ export function layerIPhoneShell<Routes extends Router.Routes>(options: {
 }) {
 	const origins = iphoneOrigins(options.name)
 	function write(entry: SnapshotEntry, text: Option.Option<string>) {
-		return Effect.tryPromise({
-			catch: cause => SnapshotError.make({cause}),
-			try: () => device.writeSnapshot(options.name, entry, Option.getOrUndefined(text))
-		})
+		return kept(() => device.writeSnapshot(options.name, entry, Option.getOrUndefined(text)))
 	}
 	const prepare = Option.match(Option.fromUndefinedOr(options.files), {
 		onNone: () => Effect.void,
 		onSome: files =>
 			Effect.ignore(
-				Effect.tryPromise({
-					catch: cause => SnapshotError.make({cause}),
-					try: () => device.prepareOfflineFiles(files.folder)
-				}),
+				kept(() => device.prepareOfflineFiles(files.folder)),
 				{log: 'Warn', message: 'Could not prepare offline files'}
 			)
 	})
 	const storage = {
 		read: entry =>
 			Effect.map(
-				Effect.tryPromise({
-					catch: cause => SnapshotError.make({cause}),
-					try: () => device.readSnapshot(options.name, entry)
-				}),
+				kept(() => device.readSnapshot(options.name, entry)),
 				Option.fromNullishOr
 			),
 		remove: entry => write(entry, Option.none()),
@@ -102,21 +108,15 @@ export function layerIPhoneShell<Routes extends Router.Routes>(options: {
 	} satisfies SnapshotStorage
 	const updates = Layer.unwrap(
 		Effect.map(Router.Router, router =>
-			layerUpdates(Effect.tryPromise({catch: cause => SnapshotError.make({cause}), try: () => device.mayRestart()}), {
-				drop: storage.remove('place'),
-				keep: Effect.suspend(() => storage.write('place', router.location().url))
-			})
+			layerUpdates(
+				kept(() => device.mayRestart()),
+				{drop: storage.remove('place'), keep: Effect.suspend(() => storage.write('place', router.location().url))}
+			)
 		)
 	)
 	return Layer.unwrap(
 		Effect.gen(function* () {
-			const session = iphoneSession(
-				origins,
-				options.store ??
-					secureSession({deleteItemAsync, getItemAsync, setItemAsync}, AFTER_FIRST_UNLOCK_THIS_DEVICE_ONLY),
-				openAuthSessionAsync,
-				WebSocket
-			)
+			const session = iphoneSession(origins, options.store ?? keychainSession(), openAuthSessionAsync, WebSocket)
 			const telemetry = yield* Layer.build(layerIPhoneTelemetry(options.name, origins.appOrigin))
 			const shell = layerShell(layerSocketProtocol(session.layerIPhoneSocket, phoneWakes), {
 				acceptSignIn: session.acceptSignIn,
@@ -127,7 +127,7 @@ export function layerIPhoneShell<Routes extends Router.Routes>(options: {
 				snapshot: {
 					app: options.name,
 					clearFiles: [
-						Effect.tryPromise({catch: cause => SnapshotError.make({cause}), try: () => device.clearKeptPictures()}),
+						kept(() => device.clearKeptPictures()),
 						...Option.match(Option.fromUndefinedOr(options.files), {onNone: () => [], onSome: files => [files.clear]})
 					],
 					hasSession: session.hasSession,

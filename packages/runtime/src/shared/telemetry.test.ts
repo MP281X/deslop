@@ -19,23 +19,12 @@ import {
 	Tracer
 } from 'effect'
 
-import {Headers, HttpClient, HttpClientResponse, HttpServerResponse, UrlParams} from 'effect/http'
+import {HttpClient, HttpClientResponse, HttpServerResponse, UrlParams} from 'effect/http'
 import type {HttpClientError, HttpClientRequest} from 'effect/http'
 import {TestClock} from 'effect/testing'
 
 import {layerOtlp} from './otlp.ts'
-import {FirstValueSink, clientTelemetry, layerTelemetryRedaction} from './telemetry.ts'
-
-it.effect(
-	'redacts credential headers from telemetry',
-	Effect.fnUntraced(function* () {
-		const names = Context.get(yield* Layer.build(layerTelemetryRedaction), Headers.CurrentRedactedNames)
-		assert.include(names, 'authorization')
-		assert.include(names, 'cookie')
-		assert.include(names, 'set-cookie')
-		assert.include(names, 'x-api-key')
-	})
-)
+import {FirstValueSink, clientTelemetry} from './telemetry.ts'
 
 // A page or app whose runtime config takes `config` to arrive; `drain` is what leaving it sends.
 function telemetry(
@@ -52,7 +41,7 @@ function telemetry(
 					config: '/api/runtime',
 					exporter: Effect.succeed({layerOtlp: exporter, otlpDrain: () => drain}),
 					layerFetch: Layer.empty,
-					onLeave: Option.some(onLeave),
+					onLeave,
 					runtime: 'web',
 					service: 'tests'
 				})

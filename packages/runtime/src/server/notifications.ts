@@ -21,13 +21,12 @@ import {
 import type {Stream} from 'effect'
 
 import {Digest} from 'effect/crypto'
-import {Base64Url} from 'effect/encoding'
 import {HttpClientRequest, HttpServerRequest, HttpServerResponse} from 'effect/http'
 import type {HttpClient} from 'effect/http'
 import {SqlClient, SqlSchema} from 'effect/sql'
 
 import {Apns, layerApnsClient} from '#server/apns.ts'
-import {Auth, identifyRequestOf, route} from '#server/auth.ts'
+import {Auth, identifyRequestOf, route, sessionIdOf} from '#server/auth.ts'
 import {layerHttp} from '#server/http.ts'
 import {notificationMigrations} from '#server/notification-migrations.ts'
 import {Origins} from '#server/origins.ts'
@@ -370,13 +369,7 @@ export const registrationRoutes = Effect.fnUntraced(function* <E, E2, R2>(option
 					: Option.none<Redacted.Redacted>()
 				const session = Option.isNone(secret)
 					? Option.none<SessionId>()
-					: Option.some(
-							SessionId.make(
-								Base64Url.encode(
-									yield* digest.digest(Digest.sha256, new TextEncoder().encode(Redacted.value(secret.value)))
-								)
-							)
-						)
+					: Option.some(yield* sessionIdOf(digest, Redacted.value(secret.value)))
 				const device = Registered.make({receipts: [], session, starts: input.starts, token: input.token})
 				if (Option.isNone(yield* devices.renew(device))) {
 					yield* devices.register(Registered.make(Struct.assign(device, {receipts: yield* options.told})))

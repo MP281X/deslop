@@ -47,7 +47,7 @@ import {iphoneUpdateRoutes} from '#server/iphone-update.ts'
 import {Origins} from '#server/origins.ts'
 import {packageMetadata} from '#server/package.ts'
 import {layerRounds} from '#server/rounds.ts'
-import {AppRouter, isUnrecorded} from '#server/router.ts'
+import {AppRouter, OTLP_PATHS, isUnrecorded, pathOf} from '#server/router.ts'
 import {Strangers, layerWithoutCallers} from '#server/strangers.ts'
 import {
 	FRAME_HEADERS,
@@ -78,8 +78,7 @@ import {layerAnswers} from '#shared/spans.ts'
 
 const LOOPBACK = /^(?:localhost|\d{1,3}(?:\.\d{1,3}){3}|\[[\da-f:.]+\])$/iu
 
-// The router, out of an app's reach: an app serves only through `layerHttp`, `layerRpc` and `layerMcp`, each of which names who may call.
-
+// An app serves only through `layerHttp`, `layerRpc` and `layerMcp`, each of which names who may call.
 export function layerHttp<const Routes extends readonly AccessRoute<unknown, unknown>[], EX = never, RX = never>(
 	routes: Routes | Effect.Effect<Routes, EX, RX>
 ): Layer.Layer<
@@ -130,7 +129,7 @@ const crossSiteGuard = HttpMiddleware.make(app =>
 			Predicate.isNotUndefined(origin) &&
 			!Option.contains(Option.liftThrowable(() => new URL(origin).host)(), host) &&
 			request.headers['sec-fetch-site'] !== 'same-origin' &&
-			!Array.contains(['/v1/traces', '/v1/logs'], Array.headNonEmpty(String.split(request.url, '?')))
+			!Array.contains(OTLP_PATHS, pathOf(request))
 		) {
 			return HttpServerResponse.empty({status: 403})
 		}

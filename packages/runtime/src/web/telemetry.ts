@@ -1,4 +1,4 @@
-import {Cause, Effect, Layer, Option} from 'effect'
+import {Cause, Effect, Layer} from 'effect'
 
 import {FetchHttpClient} from 'effect/http'
 
@@ -17,28 +17,26 @@ const keepaliveWhenHidden = Layer.effect(
 )
 
 export function layerWebTelemetry(applicationName: string) {
-	return Layer.unwrap(
-		clientTelemetry({
-			config: RUNTIME_PATH,
-			// The exporter is a chunk of its own that loads beside the runtime config, so the first paint never waits for it.
-			exporter: Effect.tryPromise({
-				catch: cause => new Cause.UnknownError(cause, 'The telemetry exporter did not load'),
-				try: () => import('#shared/otlp.ts')
-			}),
-			layerFetch: keepaliveWhenHidden,
-			onLeave: Option.some(flush => {
-				function left(event: Event) {
-					if (event.type === 'pagehide' || document.visibilityState === 'hidden') flush()
-				}
-				addEventListener('pagehide', left)
-				document.addEventListener('visibilitychange', left)
-				return () => {
-					removeEventListener('pagehide', left)
-					document.removeEventListener('visibilitychange', left)
-				}
-			}),
-			runtime: 'web',
-			service: `${applicationName}-client`
-		})
-	)
+	return clientTelemetry({
+		config: RUNTIME_PATH,
+		// The exporter is a chunk of its own that loads beside the runtime config, so the first paint never waits for it.
+		exporter: Effect.tryPromise({
+			catch: cause => new Cause.UnknownError(cause, 'The telemetry exporter did not load'),
+			try: () => import('#shared/otlp.ts')
+		}),
+		layerFetch: keepaliveWhenHidden,
+		onLeave: flush => {
+			function left(event: Event) {
+				if (event.type === 'pagehide' || document.visibilityState === 'hidden') flush()
+			}
+			addEventListener('pagehide', left)
+			document.addEventListener('visibilitychange', left)
+			return () => {
+				removeEventListener('pagehide', left)
+				document.removeEventListener('visibilitychange', left)
+			}
+		},
+		runtime: 'web',
+		service: `${applicationName}-client`
+	}).pipe(Layer.unwrap, Layer.provide(FetchHttpClient.layer))
 }
