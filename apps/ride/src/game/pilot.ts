@@ -1,5 +1,5 @@
 // The computer's thumb, and what it takes to look ahead: a rider in its head that tries things out.
-import {Number} from 'effect'
+import {Array, Number, Option, pipe} from 'effect'
 
 import {Rider} from './rider.ts'
 
@@ -8,6 +8,15 @@ import type {Ground} from '#land/ground.ts'
 import type {Drive, Steering} from '#steering/drive.ts'
 
 const STEP = 1 / 30
+// How the thumb goes on from now: up, down, down later, or down and soon up again.
+type Plan = {readonly isDown: boolean; readonly until: number}
+const PLANS: readonly Plan[] = [
+	{isDown: false, until: 9},
+	{isDown: true, until: 9},
+	...Array.makeBy(12, n => ({isDown: false, until: 0.1 * Number.increment(n)})),
+	{isDown: true, until: 0.2},
+	{isDown: true, until: 0.45}
+]
 
 export class Pilot {
 	// The rider in its head, left where the last try ended.
@@ -53,7 +62,7 @@ export class Pilot {
 	// Whether to hold: it tries both and takes the one that comes down on a falling slope, or meets the heart.
 	holds(rider: Rider, next: Giant) {
 		if (!rider.air) return this.land.slope(rider.x, rider.s + rider.vs * 0.05) < -0.04
-		const giants = next.s - rider.s < 95 && rider.sure ? [next] : []
+		const giants = next.s - rider.s < 95 && rider.sure && !next.isTrial ? [next] : []
 		this.imagine(rider).hold = true
 		this.fall(90, giants)
 		const heldNear = this.near
@@ -63,6 +72,41 @@ export class Pilot {
 		const free = this.ends()
 		if (Number.min(heldNear, this.near) < 14) return this.near > 6 && heldNear < this.near
 		return held < -0.2 && (free > -0.15 || held < -0.35)
+	}
+
+	// For whoever goes for the heart: the giant says when, or it tries a few plans against the giant as it stands and takes the first that breaks it.
+	hunts(rider: Rider, next: Giant) {
+		return pipe(
+			next.thumb(rider),
+			Option.orElse(() => (next.isTrial && next.s - rider.s < 115 ? this.plan(rider, next) : Option.none())),
+			Option.getOrElse(() => this.holds(rider, next))
+		)
+	}
+
+	private plan(rider: Rider, giant: Giant) {
+		const isUphill = !rider.air && this.land.slope(rider.x, rider.s) > 0
+		return pipe(
+			PLANS,
+			// Uphill a press only brakes.
+			Array.findFirst(plan => !(isUphill && plan.isDown) && this.breaks(rider, giant, plan)),
+			Option.map(plan => plan.isDown)
+		)
+	}
+
+	private breaks(rider: Rider, giant: Giant, plan: Plan) {
+		const ghost = this.imagine(rider)
+		const end = {isOver: false, step: 0}
+		while (!end.isOver && end.step < 62) {
+			ghost.hold = plan.isDown !== end.step * STEP >= plan.until
+			this.drive.step(STEP)
+			// Which side is another question: it is where the heart is.
+			ghost.x = giant.target(ghost, ghost.x)
+			const met = giant.meet(ghost, STEP)
+			if (met === 'breaks') return true
+			end.isOver = met === 'bounces' || met === 'passes' || ghost.s > giant.s + 40
+			end.step += 1
+		}
+		return false
 	}
 
 	// Up from a friend's shoulders, and always so that you come down on a falling slope.

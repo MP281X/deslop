@@ -29,9 +29,11 @@ export const throwUp: RuleKind = {
 		},
 		step: figure => {
 			if (figure.rode <= 5) return
+			// Before a giant one has to come down on only people throw.
+			const isLow = game.giants.next(figure.rider.s).isLow(figure.rider)
 			pipe(
 				game.others(figure),
-				Array.findFirst(friend => lands(figure.rider, friend.rider)),
+				Array.findFirst(friend => lands(figure.rider, friend.rider) && (!isLow || game.isPerson(friend.place))),
 				Option.map(friend => {
 					game.pilot.launch(figure.rider)
 					figure.somersault()

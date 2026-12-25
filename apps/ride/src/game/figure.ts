@@ -98,7 +98,7 @@ export class Figure {
 	}
 
 	// The computer's rider runs to where its friend comes down, or keeps its place near them.
-	follow(leader: Figure, now: number, dt: number) {
+	follow(leader: Figure, now: number, dt: number, early: number) {
 		const left = this.under.until - now
 		if (left > 0) {
 			const pace = clamp((this.under.s + 0.5 - this.rider.s) / Number.max(left, 0.08), 16, 95)
@@ -108,7 +108,7 @@ export class Figure {
 			return
 		}
 		const away = leader.rider.s + this.behind - this.rider.s
-		const hurry = clamp(away * 0.55, -26, 34) * dt
+		const hurry = clamp((away + early) * 0.55, -26, 34) * dt
 		if (this.rider.air) this.rider.vs += hurry
 		else this.rider.along += hurry
 		this.rider.vs = Number.max(10, this.rider.vs)

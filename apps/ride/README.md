@@ -1,6 +1,6 @@
 # Ride
 
-A party game for two to four friends who drop in at any moment, each with a phone in one hand. Hold to dive down the hill, let go to fly, slide the held thumb to steer. Fast enough, and you go through the giant's heart. Land on a friend and they throw you up. The computer rides the empty places.
+A party game for two to four friends who drop in at any moment, each with a phone in one hand. Hold to dive down the hill, let go to fly, slide the held thumb to steer. Fast enough, and you go through the giant's heart; each kind of giant hides it another way. Land on a friend and they throw you up. The computer rides the empty places.
 
 `vp run build` in the app, then `node dist/server.js --port 24300` serves it to everyone who can reach that port. Open it at `/?still` for a page without network or clock: in the console `ride.run(6)` rides on for six seconds and `ride.draw()` shows that moment, the same one every time.
 
@@ -11,7 +11,7 @@ Everything the menu offers is a variant. One is a file of its own and its name i
 | Axis     | List                   | What a variant is                                                                                                                                                     | Example                               |
 | -------- | ---------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------- |
 | Steering | `src/steering/list.ts` | A `Drive`: what press, slide, lift and an idle thumb do, how the computer's riders use it, and one step of a rider                                                    | [direct.ts](src/steering/direct.ts)   |
-| Giants   | `src/giants/list.ts`   | A `Giant`: where it stands or walks, how it moves, where its heart is and what it takes to break it, with a `Body` of clay                                            | [antlers.ts](src/giants/antlers.ts)   |
+| Giants   | `src/giants/list.ts`   | A `Giant`: where it stands or walks, how it moves, where its heart is and what it takes to break it, with a `Body` of clay. A `Beast` asks for something of its own   | [totem.ts](src/giants/totem.ts)       |
 | Gifts    | `src/gifts/list.ts`    | `give` hands it to a carrier and returns what happens before each step of each rider: change what pulls at them (`rider.bend`) or move them (`rider.nudge`)           | [gift.ts](src/gifts/gift.ts) says how |
 | Land     | `src/land/list.ts`     | A `Shape`: its height in numbers and the same in GLSL, laid over the shapes before it                                                                                 | [hills.ts](src/land/hills.ts)         |
 | Together | `src/together/list.ts` | `rule` starts a `Rule` between riders for one game: what happens every frame, and what a friend on another phone hears of it                                          | [throw.ts](src/together/throw.ts)     |
@@ -23,7 +23,18 @@ Rules (`game`, `giants`, `gifts`, `land`, `steering`, `together`) are numbers on
 
 What a variant has to remember it keeps to itself, in its class or in the function that starts it. A look that fails on some phone is replaced there by today's.
 
-A new figure is sculpted in `src/sculpt/<name>.ts` and stands in `src/sculpt/list.ts`; `node src/sculpt/main.ts [name ...]` writes it to `src/figures`.
+A new figure is sculpted in `src/sculpt/<name>.ts` and stands in `src/sculpt/list.ts`; `node src/sculpt/main.ts [name ...]` writes it to `src/figures`. A giant's is fetched when it is one of the next five, and goes to the graphics chip a little in every picture.
+
+## Giants
+
+All in turn, in the order of the list; `stilts` comes first because it shows best what a heart is for. What makes a new one a good one:
+
+- **Its shape says what it wants**, from far away: where the heart is, and what is in the way.
+- **A friend changes it.** `helps` says which part the computer's riders knock out for you, and `Around` who is there: the moth comes down to a friend whose cape burns, the tortoise keeps its head down while somebody is on it, a totem without a head draws you in from further.
+- **It answers a miss.** `meet` says `passes` when somebody went by the heart: the giant flicks them to where it was and looks after them.
+- **It works at any size**: `grow` changes what depends on it.
+
+A giant may have up to 15 parts that come off one by one (`bones` says which): `meet` answers with the number of the part. A part is broken once for everybody, like a heart.
 
 ## Riding together
 

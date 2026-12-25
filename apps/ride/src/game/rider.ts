@@ -159,6 +159,64 @@ export class Rider {
 		this.sure = false
 	}
 
+	// Missed the heart: the giant flicks you to where it was, and on.
+	flick(across: number, up: number) {
+		this.air = true
+		this.vs = Number.max(this.vs, 40) + 6
+		this.vx += across
+		this.vy = up
+		this.hurt = 0.1
+		this.squash = 0.6
+	}
+
+	// Through something hard that gives way: on, a little slower.
+	batter() {
+		const speed = Number.max(this.speed() * 0.9, 40)
+		this.hurt = 0.01
+		this.vs = speed
+		if (this.air) this.vy = Number.max(this.vy, 6)
+		else this.along = speed
+	}
+
+	// Off something soft, too slow to break it: on, but slower.
+	bump(kept: number) {
+		this.along *= kept
+		this.vs *= kept
+		this.hurt = 0
+	}
+
+	// Through something low: on along the grass, faster.
+	spur(least: number, more: number) {
+		this.along = Number.max(this.along, this.speed()) + more
+		this.vs = Number.max(this.vs, least) + more
+	}
+
+	// A giant throws you: so fast along the way and up.
+	toss(along: number, up: number) {
+		this.air = true
+		this.vs = along
+		this.vy = up
+		this.thrown = 0
+		this.squash = 1
+	}
+
+	// The same, off something soft: the thumb counts at once.
+	boing(along: number, up: number) {
+		this.toss(along, up)
+		this.thrown = 9
+	}
+
+	light() {
+		this.sure = true
+	}
+
+	// So much faster, whichever way it goes.
+	hasten(more: number) {
+		this.along += more
+		this.vs += more
+		this.sure ||= this.speed() > FAST - 4
+	}
+
 	// Where a giant comes down again, the ground throws you on.
 	stomp() {
 		this.air = true

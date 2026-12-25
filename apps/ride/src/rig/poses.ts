@@ -6,7 +6,7 @@ import {add, at, cross, dot, frame, mix, normal, scale, spin, sub, times, turn} 
 import type {Frame, Vector} from './space.ts'
 
 // Two bones from a to b, the joint towards `pole`.
-function limb(a: Vector, b: Vector, bones: readonly [upper: number, lower: number], pole: Vector) {
+export function limb(a: Vector, b: Vector, bones: readonly [upper: number, lower: number], pole: Vector) {
 	const reach = sub(b, a)
 	const [upper, lower] = bones
 	const long = Math.hypot(...reach)

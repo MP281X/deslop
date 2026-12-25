@@ -7,6 +7,7 @@ import {Friends} from './friends.ts'
 import {Game} from './game.ts'
 import {quicker} from './rider.ts'
 
+import {PARTS} from '#giants/crowd.ts'
 import type {Giant} from '#giants/giant.ts'
 import {Pieces} from '#giants/pieces.ts'
 import type {Figures} from '#rig/figures.ts'
@@ -68,7 +69,8 @@ export class World extends Game {
 		this.heard = Number.increment(this.heard)
 		News.match(news, {
 			Broke: broke => {
-				this.shatter(this.giants.get(broke.giant), this.figure(broke.place))
+				const loose = this.giants.read(broke.giant)
+				this.shatter(loose.giant, this.figure(broke.place), loose.part)
 			},
 			Changed: change => {
 				this.coming = [...this.coming, change]
@@ -185,14 +187,34 @@ export class World extends Game {
 		if (figure === this.mine && figure.rider.landed > 18) this.jolt(clamp(figure.rider.landed / 130, 0, 0.35))
 	}
 
-	protected override shatter(giant: Giant, by: Figure) {
-		if (!super.shatter(giant, by)) return false
-		this.pieces = Option.match(this.clay.shape(giant.body.figure, giant.body.pieces), {
-			onNone: () => [],
-			onSome: shape => [new Pieces(giant, shape.centres, by.rider)]
-		})
-		if (by === this.mine) this.outbox(Deed.cases.Broke.make({giant: giant.n}))
+	// Its pieces leave the body as it is now.
+	private scatter(giant: Giant, by: Figure, part: number) {
+		const others = Array.filter(this.pieces, old => old.giant !== giant)
+		this.pieces = pipe(
+			this.pieces,
+			Array.findFirst(old => old.giant === giant),
+			Option.orElse(() =>
+				Option.map(this.clay.shape(giant.body.figure, giant.body.pieces), shape => new Pieces(giant, shape))
+			),
+			Option.match({
+				onNone: () => others,
+				onSome: pieces => {
+					pieces.free(by.rider, part)
+					return [...Array.takeRight(others, 1), pieces]
+				}
+			})
+		)
+	}
+
+	protected override shatter(giant: Giant, by: Figure, part = 0) {
+		if (!this.giants.isBroken(giant, part)) this.scatter(giant, by, part)
+		if (!super.shatter(giant, by, part)) return false
+		if (by === this.mine) this.outbox(Deed.cases.Broke.make({giant: giant.n * PARTS + part}))
 		if (Math.abs(this.mine.rider.s - giant.s) >= 260) return true
+		if (part > 0) {
+			this.crack(giant, by)
+			return true
+		}
 		this.jolt(1)
 		for (const figure of this.figures) figure.celebrate(this.time + 0.35, figure === by ? 0.3 : 0)
 		if (by === this.mine) {
@@ -204,17 +226,35 @@ export class World extends Game {
 		return true
 	}
 
+	// A part of a giant is gone: a small stop, if it was a large part.
+	private crack(giant: Giant, by: Figure) {
+		this.jolt(giant.isHard ? 0.55 : 0.12)
+		if (by !== this.mine || !giant.isHard) return
+		this.stop = 0.05
+		this.slow = 0.4
+		this.mine.smash = 0.25
+	}
+
+	// The giant answers you: for a moment time goes slower, so you see it.
+	protected override baffle(giant: Giant, by: Figure) {
+		if (Math.abs(by.rider.s - this.mine.rider.s) > 120) return
+		super.baffle(giant, by)
+		if (by === this.mine && giant.isTrial) this.slow = 0.5
+	}
+
 	private steer(dt: number) {
-		const away = this.mine.home - this.mine.rider.x
+		const home = this.mine.home
+		const rider = this.mine.rider
+		const giant = this.giants.next(rider.s + 6)
 		this.idle = this.isDown && !this.isDemo ? 0 : this.idle + dt
 		this.mine.rode = this.isDemo ? 0 : this.mine.rode + dt
 		if (this.isDemo) {
 			this.mine.drive.steer({
-				aim: clamp(away / 9, -1, 1),
-				hold: this.pilot.holds(this.mine.rider, this.giants.next(this.mine.rider.s + 6))
+				aim: clamp((giant.target(rider, home) - rider.x) / 9, -1, 1),
+				hold: this.pilot.hunts(rider, giant)
 			})
 		} else if (!this.isDown) {
-			this.mine.drive.rest(away)
+			this.mine.drive.rest(giant.drift(rider, home) - rider.x)
 			this.isDemo = this.idle > 14
 		}
 	}
@@ -305,6 +345,7 @@ export class World extends Game {
 			Array.map(n => this.giants.get(n)),
 			Array.filter(giant => giant.s < this.mine.rider.s + 560 && !this.giants.isBroken(giant))
 		)
+		for (const n of Array.range(first, first + 4)) this.clay.want(this.giants.get(n).body.figure)
 		for (const giant of this.sight) giant.show(tick, this.mine.rider, this.time)
 	}
 
@@ -317,7 +358,7 @@ export class World extends Game {
 		rushed(this, this.mine.rider, dt)
 		this.strokes.step(dt)
 		for (const pieces of this.pieces) pieces.step(dt, this.land)
-		this.pieces = Array.filter(this.pieces, pieces => pieces.age <= 9)
+		this.pieces = Array.filter(this.pieces, pieces => !pieces.isGone())
 		this.shake *= Math.exp(-dt * 6)
 		this.slow = quicker(this.slow, dt)
 	}

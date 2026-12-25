@@ -5,6 +5,7 @@ import {Change, NO_GIFT, TODAY, VariantId, changed} from './contract.ts'
 const ANTLERS = VariantId.make('antlers')
 const SPRING = VariantId.make('spring')
 const TALL = VariantId.make('tall')
+const only = changed(TODAY, Change.cases.Lined.make({axis: 'giants', variants: [ANTLERS]}))
 const direct = Change.cases.Picked.make({axis: 'steering', variant: VariantId.make('direct')})
 const heavy = Change.cases.Slid.make({slider: 'gravity', value: 40})
 
@@ -17,7 +18,7 @@ describe('what a game plays with', () => {
 	})
 
 	it('always leaves a giant and some land, and lets everything to do together go', () => {
-		const alone = changed(TODAY, Change.cases.Turned.make({axis: 'giants', isOn: false, variant: ANTLERS}))
+		const alone = changed(only, Change.cases.Turned.make({axis: 'giants', isOn: false, variant: ANTLERS}))
 		const apart = changed(
 			TODAY,
 			Change.cases.Turned.make({axis: 'together', isOn: false, variant: VariantId.make('throw')})
@@ -28,7 +29,7 @@ describe('what a game plays with', () => {
 
 	it('has several giants at once, each only once', () => {
 		const tall = Change.cases.Turned.make({axis: 'giants', isOn: true, variant: TALL})
-		assert.deepStrictEqual(changed(changed(TODAY, tall), tall).several.giants, [ANTLERS, TALL])
+		assert.deepStrictEqual(changed(changed(only, tall), tall).several.giants, [ANTLERS, TALL])
 	})
 
 	it('gives one rider a gift and nobody else', () => {

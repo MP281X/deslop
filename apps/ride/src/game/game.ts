@@ -1,16 +1,16 @@
 // The rules of one game: the land, the giants, four riders and what they do to each other, for the choice it is given. Numbers only: no page, no drawing, no network.
-import {Array, Equal, HashSet, MutableHashSet, Number, Option, Predicate, pipe} from 'effect'
+import {Array, Equal, HashSet, Number, Option, Predicate, pipe} from 'effect'
 
 import {Dice} from './dice.ts'
-import {bumped, landed, shattered, stomped} from './effects.ts'
+import {bumped, landed, shattered, splintered, stomped} from './effects.ts'
 import {Figure} from './figure.ts'
 import {Pilot} from './pilot.ts'
 import type {Rider} from './rider.ts'
 import {Strokes} from './strokes.ts'
 import type {Variant} from './variant.ts'
 
-import {Crowd} from '#giants/crowd.ts'
-import type {Giant} from '#giants/giant.ts'
+import {Crowd, PARTS} from '#giants/crowd.ts'
+import type {Around, Giant} from '#giants/giant.ts'
 import {GIANTS} from '#giants/list.ts'
 import type {Touch} from '#gifts/gift.ts'
 import {GIFTS} from '#gifts/list.ts'
@@ -27,6 +27,8 @@ import type {Rule} from '#together/rule.ts'
 const BEHIND = 500
 // Land and giants change no sooner than so many metres after the last time.
 const APART = 150
+// How far behind a rider a giant still has to do with them, the largest one too.
+const LONG = 90
 // The longest step of a rider nobody here rides.
 export const STEP = 1 / 60
 
@@ -57,7 +59,7 @@ export abstract class Game {
 	choice: Choice
 	readonly dice: Dice
 	readonly land = new Ground([LAND[0]])
-	readonly giants = new Crowd()
+	readonly giants = new Crowd(this.land)
 	readonly pilot = new Pilot(STEERINGS[0], this.land)
 	readonly strokes: Strokes
 	readonly figures: readonly [Figure, ...Figure[]]
@@ -74,7 +76,8 @@ export abstract class Game {
 	// What was agreed on and begins in a moment, the first one first.
 	coming: readonly Changed[] = []
 	protected sections: Array.NonEmptyReadonlyArray<Section>
-	private persons: readonly Rider[] = []
+	// Who the giants see.
+	private readonly around: Around
 	protected rules: readonly Played[] = []
 	private gifts: readonly Touch[] = []
 	// The choice that everything above follows.
@@ -87,13 +90,14 @@ export abstract class Game {
 		this.dice = new Dice(seed)
 		this.strokes = new Strokes(this.land, this.dice)
 		this.figures = Array.map(PLACES, place => new Figure(place, STEERINGS[0], this.land))
+		this.around = {all: Array.map(this.figures, figure => figure.rider), now: 0, people: []}
 		this.choose(choice)
 		this.sit(this.people)
 	}
 
 	protected sit(people: readonly Place[]) {
 		this.people = people
-		this.persons = Array.map(people, place => this.figure(place).rider)
+		this.around.people = Array.map(people, place => this.figure(place).rider)
 	}
 
 	isPerson(place: Place) {
@@ -200,7 +204,7 @@ export abstract class Game {
 		return GameState.make({
 			broke: pipe(
 				Array.fromIterable(this.giants.broke),
-				Array.filter(n => n >= behind),
+				Array.filter(broken => broken >= behind * PARTS),
 				Array.takeRight(64)
 			),
 			choice: this.choice,
@@ -215,10 +219,10 @@ export abstract class Game {
 	load(ride: GameState) {
 		if (this.run !== ride.run) {
 			this.run = ride.run
-			MutableHashSet.clear(this.giants.broke)
+			this.giants.heal()
 			this.begin()
 		}
-		for (const n of ride.broke) MutableHashSet.add(this.giants.broke, n)
+		for (const broken of ride.broke) this.giants.take(broken)
 		this.heard = ride.heard
 		this.coming = ride.coming
 		this.time = ride.seconds
@@ -266,29 +270,34 @@ export abstract class Game {
 		landed(this, figure.rider)
 	}
 
-	// The giant next to this rider: through its heart, or off its chest.
-	protected meet(figure: Figure, dt: number) {
-		const giant = this.giants.next(figure.rider.s - 7)
+	// What the giant next to this rider does to them. The computer's rider leaves the heart to the people, and knocks out only what helps this one.
+	meet(figure: Figure, dt: number, person = Option.none<Rider>()) {
+		const giant = this.giants.next(figure.rider.s - LONG)
 		if (this.giants.isBroken(giant)) return
 		const met = giant.meet(figure.rider, dt)
-		if (met === 'breaks') {
-			figure.rider.through()
-			this.shatter(giant, figure)
-		}
-		if (met === 'bounces') {
-			figure.rider.bounce()
-			giant.hit = this.time
-			bumped(this, figure.rider)
-		}
+		const isLeft = Option.exists(person, rider =>
+			Predicate.isNumber(met) ? !giant.helps(met, rider) : met === 'breaks' || met === 'passes'
+		)
+		if (met === 'misses' || isLeft) return
+		giant.answer(figure.rider, met, this.time)
+		if (met === 'breaks') this.shatter(giant, figure)
+		else if (Predicate.isNumber(met)) this.shatter(giant, figure, met)
+		else this.baffle(giant, figure)
+	}
+
+	// The heart is still there, and somebody feels it.
+	protected baffle(giant: Giant, by: Figure) {
+		bumped(this, by.rider, giant)
 	}
 
 	// The giants around everybody move: a friend's hops on this phone too.
 	protected stir(figure: Figure, dt: number) {
-		const first = this.giants.next(figure.rider.s - 60).n
+		const first = this.giants.next(figure.rider.s - LONG).n
+		this.around.now = this.time
 		for (const n of Array.range(first, first + 3)) {
 			const giant = this.giants.get(n)
 			const isUp = giant.up > 0
-			giant.move(dt, this.persons, this.time)
+			giant.move(dt, this.around)
 			if (isUp && giant.up === 0 && !this.giants.isBroken(giant) && figure.rider.s > giant.s) {
 				const high = figure.rider.y - this.land.height(figure.rider.x, figure.rider.s)
 				if (figure.rider.s - giant.s < 60 && high < 6) figure.rider.stomp()
@@ -297,11 +306,12 @@ export abstract class Game {
 		}
 	}
 
-	// A giant breaks once. Says whether it was this time.
-	protected shatter(giant: Giant, by: Figure) {
-		if (this.giants.isBroken(giant)) return false
-		MutableHashSet.add(this.giants.broke, giant.n)
-		shattered(this, giant, by.rider)
+	// A giant, or a part of it, breaks once. Says whether it was this time.
+	protected shatter(giant: Giant, by: Figure, part = 0) {
+		if (this.giants.isBroken(giant, part)) return false
+		this.giants.take(giant.n * PARTS + part)
+		if (part === 0) shattered(this, giant, by.rider)
+		else splintered(this, giant, by.rider)
 		return true
 	}
 }

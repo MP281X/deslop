@@ -5,9 +5,11 @@ import type {Giant, GiantKind} from './giant.ts'
 import {GIANTS} from './list.ts'
 
 import {standOn} from '#land/ground.ts'
-import type {Shape, Stand} from '#land/ground.ts'
+import type {Ground, Shape, Stand} from '#land/ground.ts'
 import {LAND} from '#land/list.ts'
-import {hash} from '#rig/space.ts'
+
+// What is gone of the giants, one number each: the giant's times this, and which part of it. Part 0 is the heart, and with it the whole giant.
+export const PARTS = 16
 
 // From the giant with this number on, these kinds on these shapes of land. `skip` are how many places that land has before its first.
 export type Row = {
@@ -23,6 +25,11 @@ export class Crowd {
 	private stands: Stand[] = []
 	private rows: readonly [Row, ...Row[]] = [{first: 0, kinds: [GIANTS[0]], shapes: [LAND[0]], skip: 0}]
 	private ahead = 0
+	private readonly land: Ground
+
+	constructor(land: Ground) {
+		this.land = land
+	}
 
 	// Other giants or another land, `from` so many metres on. The giants before number `kept` stay as they are.
 	line(rows: Array.NonEmptyReadonlyArray<Omit<Row, 'skip'> & {readonly from: number}>, kept: number) {
@@ -56,8 +63,12 @@ export class Crowd {
 	}
 
 	private raise(n: number) {
-		const kinds = this.row(n).kinds
-		return (kinds[Math.floor(hash(n * 11 + 5) * kinds.length)] ?? GIANTS[0]).giant(n, this.stand(n))
+		const row = this.row(n)
+		const giant = (row.kinds[(n - row.first) % row.kinds.length] ?? GIANTS[0]).giant(n, this.stand(n), this.land)
+		for (const part of Array.range(1, Number.decrement(PARTS))) {
+			if (MutableHashSet.has(this.broke, n * PARTS + part)) giant.lose(part)
+		}
+		return giant
 	}
 
 	get(n: number) {
@@ -74,7 +85,24 @@ export class Crowd {
 		return here.s < s ? this.get(Number.increment(this.ahead)) : here
 	}
 
-	isBroken(giant: Giant) {
-		return MutableHashSet.has(this.broke, giant.n)
+	// Which giant and which part of it a number means.
+	read(broken: number) {
+		return {giant: this.get(Math.floor(broken / PARTS)), part: broken % PARTS}
+	}
+
+	isBroken(giant: Giant, part = 0) {
+		return MutableHashSet.has(this.broke, giant.n * PARTS) || MutableHashSet.has(this.broke, giant.n * PARTS + part)
+	}
+
+	// That is gone now, whether somebody sees it or not.
+	take(broken: number) {
+		MutableHashSet.add(this.broke, broken)
+		if (broken % PARTS > 0) this.all[Math.floor(broken / PARTS)]?.lose(broken % PARTS)
+	}
+
+	// Another game: every giant is whole.
+	heal() {
+		MutableHashSet.clear(this.broke)
+		this.all = []
 	}
 }

@@ -1,27 +1,25 @@
 // A giant comes apart: every piece leaves the heart, takes some of your speed and tumbles down the hill.
-import {Array, Number, pipe} from 'effect'
+import {Array, Function, Number, Option, pipe} from 'effect'
 
 import type {Giant} from './giant.ts'
 
 import type {Rider} from '#game/rider.ts'
 import type {Ground} from '#land/ground.ts'
-import {clamp, normal, smooth, sub} from '#rig/space.ts'
-import type {Vector} from '#rig/space.ts'
+import type {Shape} from '#rig/figures.ts'
+import {at, clamp, smooth, times, turnedBy} from '#rig/space.ts'
+import type {Frame, Turned, Vector} from '#rig/space.ts'
 
-// How a piece is turned, as a quaternion.
-export type Turned = readonly [x: number, y: number, z: number, w: number]
-
-// A number of chance for each piece, -0.5 to 0.5, the same on every phone.
-function chance(piece: number, n: number, giant: number) {
-	const v = Math.sin(piece * 91.7 + n * 37.3 + giant) * 4375.5
-	return v - Math.floor(v) - 0.5
-}
+// Today's giant falls apart as it was in the clay: its pieces hang on no bone.
+const NONE = -1
+// A bone nobody moved.
+const STILL: Frame = [1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0]
 
 export class Piece {
 	s: number
 	x: number
 	y: number
-	turned: Turned = [0, 0, 0, 1]
+	turned: Turned
+	age = 0
 	readonly big: number
 	// How hot it was so near the heart, 0 to 1.
 	readonly hot: number
@@ -29,29 +27,54 @@ export class Piece {
 	private vs: number
 	private vx: number
 	private vy: number
+	private readonly drag: number
+	private readonly falls: number
 	private readonly wait: number
 	private spin: Vector
 
 	// `centre` and `big` are the piece's place and size in the clay.
-	constructor(index: number, centre: Vector, big: number, giant: Giant, rider: Rider) {
-		const away = sub(centre, [
-			clamp((rider.x - giant.x) / giant.body.size, -0.2, 0.2),
-			clamp(Number.increment(rider.y - giant.y) / giant.body.size, 0.75, 1.2),
-			0.4
-		])
-		const long = Math.hypot(...away)
-		const out = normal([away[0], away[1], away[2] * 0.6])
-		const force = (40 * clamp(rider.speed() / 58, 0.8, 1.5)) / (0.6 + long)
-		this.s = giant.s - centre[2] * giant.body.size
-		this.x = giant.x + centre[0] * giant.body.size
-		this.y = giant.y - 0.5 + centre[1] * giant.body.size
-		this.vs = rider.vs * (0.16 + 0.24 / (0.7 + long)) - out[2] * force * 0.4 + chance(index, 1, giant.n) * 9
-		this.vx = out[0] * force + chance(index, 2, giant.n) * 9
-		this.vy = out[1] * force * 0.8 + 15 + chance(index, 3, giant.n) * 12
-		this.spin = [chance(index, 4, giant.n) * 5 - 2, chance(index, 5, giant.n) * 4, chance(index, 6, giant.n) * 5]
-		this.big = big * giant.body.size
-		this.wait = Number.max(0, long - 0.25) * 0.16
-		this.hot = 1 - smooth(0.2, 0.42, Math.hypot(centre[0], centre[1] - 0.98, centre[2] - 0.4))
+	constructor(index: number, clay: Bit, giant: Giant, rider: Rider, part: number) {
+		const size = giant.body.size * giant.size
+		const pose = times(giant.frames[clay.bone] ?? STILL, giant.body.rest[clay.bone] ?? STILL)
+		const place = at(pose, ...clay.centre)
+		this.s = giant.s - place[2] * size
+		this.x = giant.x + place[0] * size
+		this.y = giant.y - 0.5 + place[1] * size
+		this.big = clay.big * size
+		this.hot =
+			1 -
+			smooth(
+				5,
+				11,
+				Math.hypot(giant.s - giant.front - this.s, this.x - giant.x - giant.aside, this.y - giant.y - giant.heart)
+			)
+		const way = giant.body.fling(clay.centre, {
+			at: [(rider.x - giant.x) / size, Number.increment(rider.y - giant.y) / size],
+			bone: clay.bone,
+			// The same on every phone.
+			chance: nth => {
+				const v = Math.sin(index * 91.7 + nth * 37.3 + giant.n) * 4375.5
+				return v - Math.floor(v) - 0.5
+			},
+			part,
+			side: rider.x > this.x ? -1 : 1,
+			speed: rider.speed(),
+			vs: rider.vs
+		})
+		this.turned = turnedBy(pose)
+		const [vs, vx, vy] = way.by
+		this.vs = vs
+		this.vx = vx
+		this.vy = vy
+		this.spin = way.spin
+		this.wait = way.wait
+		this.falls = way.falls
+		this.drag = way.drag
+	}
+
+	// They shrink away at the end.
+	size() {
+		return 1 - clamp((this.age - 6.5) / 2, 0, 1)
 	}
 
 	private roll(dt: number, land: Ground) {
@@ -70,9 +93,16 @@ export class Piece {
 		this.spin = [-this.vs * round, 0, -this.vx * round]
 	}
 
-	step(dt: number, age: number, land: Ground) {
-		if (age < this.wait) return
-		this.vy -= 30 * dt
+	step(dt: number, land: Ground) {
+		this.age += dt
+		if (this.age < this.wait) return
+		this.vy -= this.falls * dt
+		if (this.drag > 0) {
+			const kept = Math.exp(-dt * this.drag)
+			this.vx *= kept
+			this.vy *= kept
+			this.vs *= kept ** 0.4
+		}
 		this.s += this.vs * dt
 		this.x += this.vx * dt
 		this.y += this.vy * dt
@@ -93,31 +123,53 @@ export class Piece {
 	}
 }
 
+// Where the pieces of a figure are in the clay: four numbers and a bone each.
+type Clay = {readonly bones: Shape['bones']; readonly centres: Shape['centres']}
+
+// One piece of it.
+type Bit = {readonly big: number; readonly bone: number; readonly centre: Vector}
+
 export class Pieces {
 	readonly giant: Giant
-	readonly all: readonly Piece[]
-	age = 0
+	// One for each piece of the clay, in its order, once it is off.
+	readonly all: Option.Option<Piece>[]
+	private readonly bits: readonly Bit[]
 
-	// Centres: four numbers a piece, its place and its size.
-	constructor(giant: Giant, centres: readonly number[], rider: Rider) {
+	constructor(giant: Giant, shape: Clay) {
 		this.giant = giant
-		this.all = pipe(
-			centres,
+		this.bits = pipe(
+			shape.centres,
 			Array.chunksOf(4),
 			Array.map((centre, index) => {
 				const [x, y = 0, z = 0, big = 0] = centre
-				return new Piece(index, [x, y, z], big, giant, rider)
+				return {big, bone: shape.bones[index] ?? NONE, centre: [x, y, z]} satisfies Bit
 			})
 		)
+		this.all = Array.map(this.bits, () => Option.none())
 	}
 
-	// They shrink away at the end.
-	size() {
-		return 1 - clamp((this.age - 6.5) / 2, 0, 1)
+	// That part of it comes off, or all that is left.
+	free(rider: Rider, part: number) {
+		Array.forEach(this.bits, (bit, index) => {
+			const frame = this.giant.frames[bit.bone] ?? STILL
+			// What is gone already is drawn as nothing.
+			if (Math.hypot(frame[3], frame[4], frame[5]) > 0 && (part === 0 || this.giant.partOf(bit.bone) === part)) {
+				this.all[index] = Option.orElse(this.all[index] ?? Option.none(), () =>
+					Option.some(new Piece(index, bit, this.giant, rider, part))
+				)
+			}
+		})
 	}
 
 	step(dt: number, land: Ground) {
-		this.age += dt
-		for (const piece of this.all) piece.step(dt, this.age, land)
+		for (const piece of this.all) {
+			Option.map(piece, loose => {
+				loose.step(dt, land)
+			})
+		}
+	}
+
+	isGone() {
+		return Array.every(this.all, Option.match({onNone: Function.constTrue, onSome: piece => piece.age > 9}))
 	}
 }

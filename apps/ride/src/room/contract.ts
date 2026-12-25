@@ -47,7 +47,11 @@ export const NO_GIFT = VariantId.make('none')
 export const TODAY = Choice.make({
 	gifts: Array.map(PLACES, () => NO_GIFT),
 	one: {look: VariantId.make('painted'), steering: VariantId.make('thumb')},
-	several: {giants: today('antlers'), land: today('hills'), together: today('throw')},
+	several: {
+		giants: today('stilts', 'tortoise', 'moth', 'antlers', 'totem', 'serpent'),
+		land: today('hills'),
+		together: today('throw')
+	},
 	sliders: {
 		camera: SLIDERS.camera.start,
 		dive: SLIDERS.dive.start,
@@ -60,6 +64,8 @@ export const TODAY = Choice.make({
 export type Change = typeof Change.Type
 export const Change = Schema.TaggedUnion({
 	Gave: {gift: VariantId, place: Place},
+	// Exactly these, in this order.
+	Lined: {axis: Several, variants: Variants.check(Schema.isMinLength(1))},
 	Picked: {axis: One, variant: VariantId},
 	Reset: {},
 	Slid: {slider: Slider, value: Schema.Finite},
@@ -83,6 +89,7 @@ export function changed(choice: Choice, change: Change) {
 					)
 				})
 			),
+		Lined: lined => Choice.make(Struct.assign(choice, {several: {...choice.several, [lined.axis]: lined.variants}})),
 		Picked: picked => Choice.make(Struct.assign(choice, {one: {...choice.one, [picked.axis]: picked.variant}})),
 		Reset: () => TODAY,
 		Slid: slid => {
@@ -125,7 +132,8 @@ export class Mark extends Schema.Class<Mark, {readonly brand: unique symbol}>('r
 }) {}
 const Marks = Schema.Array(Mark)
 
-export const GiantNumber = Schema.Int.check(Schema.isBetween({maximum: 100_000, minimum: 0}))
+// Sixteen numbers a giant: its heart, and the parts of it that come off.
+export const GiantNumber = Schema.Int.check(Schema.isBetween({maximum: 1_600_000, minimum: 0}))
 // What a rule between riders says about a rider, for everybody in the game.
 export class Word extends Schema.Class<Word, {readonly brand: unique symbol}>('ride/Word')({
 	rule: VariantId,

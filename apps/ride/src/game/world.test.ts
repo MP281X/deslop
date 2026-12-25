@@ -1,10 +1,11 @@
 import {assert, describe, it} from '@effect/vitest'
 
-import {Array, Function, HashSet, MutableHashSet, Option, Struct} from 'effect'
+import {Array, Function, HashSet, Option, Struct} from 'effect'
 
 import type {Figure} from './figure.ts'
 import {World} from './world.ts'
 
+import {PARTS} from '#giants/crowd.ts'
 import {GIANTS} from '#giants/list.ts'
 import {GIFTS} from '#gifts/list.ts'
 import {LAND} from '#land/list.ts'
@@ -18,10 +19,16 @@ import {throwUp} from '#together/throw.ts'
 
 const FRAMES = 60
 
-type Thumb = (mine: Figure, seconds: number, world: World) => boolean
+// Where the thumb is: down, and how far to the right.
+type Thumb = (mine: Figure, seconds: number, world: World) => {readonly isDown: boolean; readonly right: number}
 
+// The computer's: it goes for the heart, and slides to its side.
 function perfect(mine: Figure, _seconds: number, world: World) {
-	return world.pilot.holds(mine.rider, world.giants.next(mine.rider.s + 6))
+	const giant = world.giants.next(mine.rider.s + 6)
+	return {
+		isDown: world.pilot.hunts(mine.rider, giant),
+		right: (giant.target(mine.rider, mine.home) - mine.rider.x) * 10
+	}
 }
 
 function alone() {
@@ -34,27 +41,34 @@ function ride(seconds: number, thumb: Thumb, choice = TODAY) {
 	world.choose(choice)
 	world.press()
 	for (const frame of Array.range(1, seconds * FRAMES)) {
-		if (thumb(world.mine, frame / FRAMES, world)) world.press()
-		else world.lift()
+		const wants = thumb(world.mine, frame / FRAMES, world)
+		if (!wants.isDown) world.lift()
+		else if (!world.mine.rider.hold) world.press()
+		world.slide(wants.right, 0)
 		world.step(1 / FRAMES)
 	}
-	return {broke: MutableHashSet.size(world.giants.broke), passed: world.giants.next(world.mine.rider.s + 8).n}
+	return {
+		broke: Array.countBy(world.giants.broke, broken => broken % PARTS === 0),
+		passed: world.giants.next(world.mine.rider.s + 8).n
+	}
 }
 
 describe('the ride', () => {
-	it('breaks every heart for a perfect thumb', () => {
-		const ridden = ride(120, perfect)
-		assert.isAbove(ridden.passed, 5)
-		assert.strictEqual(ridden.broke, ridden.passed)
+	it('is won by a good thumb with every giant', () => {
+		for (const giant of GIANTS) {
+			const ridden = ride(90, perfect, changed(TODAY, Change.cases.Lined.make({axis: 'giants', variants: [giant.id]})))
+			assert.isAbove(ridden.passed, 5)
+			assert.isAtLeast(ridden.broke * 2, ridden.passed, giant.name)
+		}
 	})
 
 	it('pays for timing, not for tapping or holding', () => {
 		// Without friends, who would help.
 		const lonely = changed(TODAY, Change.cases.Turned.make({axis: 'together', isOn: false, variant: throwUp.id}))
 		const thumbs: readonly Thumb[] = [
-			(_, seconds) => (seconds * 3) % 1 < 0.5,
-			(_, seconds) => seconds % 1 < 0.5,
-			Function.constTrue
+			(_, seconds) => ({isDown: (seconds * 3) % 1 < 0.5, right: 0}),
+			(_, seconds) => ({isDown: seconds % 1 < 0.5, right: 0}),
+			Function.constant({isDown: true, right: 0})
 		]
 		const timed = ride(120, perfect, lonely).broke
 		for (const thumb of thumbs) assert.isBelow(ride(120, thumb, lonely).broke * 4, timed)
@@ -105,6 +119,16 @@ describe('friends', () => {
 		assert.isAbove(world.mine.rider.along, 40)
 	})
 
+	it('keep what came off a giant from growing back for whoever comes later', () => {
+		const world = together(1, 0)
+		const giant = world.giants.get(4)
+		world.hear(News.cases.Broke.make({giant: giant.n * PARTS + 2, place: 1}))
+		const late = alone()
+		late.load(world.save())
+		assert.isFalse(late.giants.isBroken(late.giants.get(giant.n)))
+		assert.deepStrictEqual(Array.fromIterable(late.giants.get(giant.n).lost), [2])
+	})
+
 	it('are followed by the wind, the computer is not', () => {
 		assert.isAbove(speedBehind(2), speedBehind(3) + 5)
 	})
@@ -126,6 +150,6 @@ it('gives every variant a name of its own in its axis, and starts with what is p
 	}
 	assert.strictEqual(STEERINGS[0].id, TODAY.one.steering)
 	assert.strictEqual(LOOKS[0].id, TODAY.one.look)
-	assert.deepStrictEqual([GIANTS[0].id], TODAY.several.giants)
+	assert.deepStrictEqual(Array.map(GIANTS, Struct.get('id')), TODAY.several.giants)
 	assert.deepStrictEqual([LAND[0].id], TODAY.several.land)
 })

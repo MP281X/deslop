@@ -5,7 +5,7 @@ import {SEAM} from '#land/ground.ts'
 import {LAND} from '#land/list.ts'
 
 // tm: the poses' time (twelve a second), the wind's time, how hot you are, pixels a metre one metre away.
-// org.x: where the land's numbers start, org.yz: where you are. riders: x, height, s and the shadow's width. giants: x, -, s and the shadow's width. fx: which shapes of land are on along up to four stretches of the way, more.yzw: where the second, third and fourth begin.
+// org.x: where the land's numbers start, org.yz: where you are, org.w: how high. riders: x, height, s and the shadow's width. giants: x, -, s and the shadow's width. fx: which shapes of land are on along up to four stretches of the way, more.yzw: where the second, third and fourth begin.
 export const COMMON = `precision highp float;
 precision highp sampler2D;
 layout(std140) uniform Frame { mat4 VP; vec4 eye; vec4 tm; vec4 org; vec4 riders[4]; vec4 giants[2]; vec4 fx; vec4 more; };

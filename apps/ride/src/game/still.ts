@@ -14,6 +14,15 @@ declare global {
 	}
 }
 
+// The computer's thumb, as if it were yours. It slides towards the heart while it is down.
+export function lead(world: World) {
+	const giant = world.giants.next(world.mine.rider.s + 6)
+	const isDown = world.pilot.hunts(world.mine.rider, giant)
+	if (world.isDemo || (isDown && !world.mine.rider.hold)) world.press()
+	if (isDown) world.slide((giant.target(world.mine.rider, world.mine.home) - world.mine.rider.x) * 10, 0)
+	else world.lift()
+}
+
 export function holdStill(room: Room, play: Play) {
 	const world: World = room.world
 	window.ride = {
@@ -21,9 +30,7 @@ export function holdStill(room: Room, play: Play) {
 		room,
 		run: (seconds: number) => {
 			for (const _ of Array.range(1, seconds * FRAMES)) {
-				const holds = world.pilot.holds(world.mine.rider, world.giants.next(world.mine.rider.s + 6))
-				if (world.isDemo || (holds && !world.mine.rider.hold)) world.press()
-				if (!holds) world.lift()
+				lead(world)
 				world.step(1 / FRAMES)
 				play.camera.step(world, 1 / FRAMES)
 				world.show(play.camera.eye, play.camera.origin, 1 / FRAMES)

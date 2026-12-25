@@ -5,7 +5,7 @@ import type {Camera} from '#game/camera.ts'
 import {TICKS} from '#game/world.ts'
 import type {World} from '#game/world.ts'
 import {LAND} from '#land/list.ts'
-import type {Figures} from '#rig/figures.ts'
+import type {Figures, Shape} from '#rig/figures.ts'
 import {clamp} from '#rig/space.ts'
 
 // How many numbers every program can read, see COMMON in paint.ts.
@@ -126,6 +126,56 @@ export type Mesh = {
 	readonly triangles: WebGLBuffer
 }
 
+// A shape on its way to the chip.
+class Shipment {
+	readonly mesh: Mesh
+	private readonly gl: WebGL2RenderingContext
+	private readonly shape: Shape
+	private bytes = 0
+
+	constructor(gl: WebGL2RenderingContext, shape: Shape) {
+		this.gl = gl
+		this.shape = shape
+		this.mesh = {
+			corners: gl.createBuffer(),
+			count: shape.count,
+			grain: shape.grain,
+			outside: shape.outside,
+			triangles: gl.createBuffer()
+		}
+	}
+
+	// Its list `bytes` from byte `from` on, or what is left of the most this picture takes.
+	private pour(
+		target: number,
+		buffer: WebGLBuffer,
+		bytes: Uint8Array,
+		some: {readonly from: number; readonly most: number}
+	) {
+		const count = Number.min(some.most, bytes.length - some.from)
+		if (some.from < 0 || count <= 0) return 0
+		this.gl.bindBuffer(target, buffer)
+		if (some.from === 0) this.gl.bufferData(target, bytes.length, this.gl.STATIC_DRAW)
+		this.gl.bufferSubData(target, some.from, bytes, some.from, count)
+		return count
+	}
+
+	// So many more bytes. Says whether all of it is there.
+	send(most: number) {
+		const long = this.shape.corners.length
+		// Or the triangles would land in the layout drawn last.
+		// oxlint-disable-next-line unicorn/no-null -- WebGL closes a layout with null
+		this.gl.bindVertexArray(null)
+		const corners = this.pour(this.gl.ARRAY_BUFFER, this.mesh.corners, this.shape.corners, {from: this.bytes, most})
+		this.bytes += corners
+		this.bytes += this.pour(this.gl.ELEMENT_ARRAY_BUFFER, this.mesh.triangles, this.shape.triangles, {
+			from: this.bytes - long,
+			most: most - corners
+		})
+		return this.bytes === long + this.shape.triangles.length
+	}
+}
+
 export class Stage {
 	readonly gl: WebGL2RenderingContext
 	// What every program reads in this picture.
@@ -137,7 +187,7 @@ export class Stage {
 	private readonly strip = new Float32Array(STRIP)
 	private known = -1e9
 	private programs: readonly Program[] = []
-	private readonly meshes = MutableHashMap.empty<string, Mesh>()
+	private readonly meshes = MutableHashMap.empty<string, Shipment>()
 
 	constructor(canvas: HTMLCanvasElement, figures: Figures) {
 		const gl = canvas.getContext('webgl2', {alpha: false, antialias: true, powerPreference: 'high-performance'})
@@ -235,25 +285,21 @@ export class Stage {
 		if (input.each === true) this.gl.vertexAttribDivisor(input.at, 1)
 	}
 
-	// A figure's shape on the chip.
-	mesh(figure: string, name: string) {
+	// A figure's shape on the chip, once it is there. With `most` it goes there by so many bytes each time one asks, so that no picture waits for it.
+	mesh(figure: string, name: string, most = Infinity) {
 		const key = `${figure} ${name}`
 		return pipe(
 			this.meshes,
 			MutableHashMap.get(key),
 			Option.orElse(() =>
 				Option.map(this.figures.shape(figure, name), shape => {
-					const mesh = {
-						corners: this.buffer(shape.corners),
-						count: shape.count,
-						grain: shape.grain,
-						outside: shape.outside,
-						triangles: this.triangles(shape.triangles)
-					} satisfies Mesh
-					MutableHashMap.set(this.meshes, key, mesh)
-					return mesh
+					const shipment = new Shipment(this.gl, shape)
+					MutableHashMap.set(this.meshes, key, shipment)
+					return shipment
 				})
-			)
+			),
+			Option.filter(shipment => shipment.send(most)),
+			Option.map(shipment => shipment.mesh)
 		)
 	}
 
@@ -291,7 +337,10 @@ export class Stage {
 		this.frame.set(camera.clip, 0)
 		this.frame.set([...camera.eye, 1], 16)
 		this.frame.set([Math.floor(world.time * TICKS) / TICKS, world.time, world.mine.rider.heat, camera.pixels], 20)
-		this.frame.set([(camera.origin + 1024) % 1024, world.mine.rider.x, world.mine.rider.s - camera.origin, 0], 24)
+		this.frame.set(
+			[(camera.origin + 1024) % 1024, world.mine.rider.x, world.mine.rider.s - camera.origin, world.mine.rider.y],
+			24
+		)
 		for (const figure of world.figures) {
 			const high = figure.rider.y - world.land.height(figure.rider.x, figure.rider.s)
 			const wide = 1.35 * clamp(1 - high * 0.018, 0.45, 1)
@@ -303,7 +352,7 @@ export class Stage {
 			world.sight,
 			Array.take(2),
 			Array.forEach((giant, n) => {
-				this.frame.set([giant.x, 0, giant.s - camera.origin, giant.shadow()], 44 + n * 4)
+				this.frame.set([giant.x + giant.aside, 0, giant.s - camera.origin, giant.shadow()], 44 + n * 4)
 			})
 		)
 		this.frame.set([0, 0, 0, 0, 0, 1e6, 1e6, 1e6], 52)

@@ -1,5 +1,5 @@
 // The menu everybody in the game shares: what is touched here plays on every phone a moment later. It stays low and short, so the ride goes on above it and the same thumb reaches both.
-import {Array, Effect, Equal, HashSet, Number, Option, Schema, Stream, String, pipe} from 'effect'
+import {Array, Effect, Equal, HashSet, Number, Option, Schema, Stream, String, Struct, pipe} from 'effect'
 
 import {Command, Component, Head, Subscription, UiSchema} from 'effect/ui'
 import type {View} from 'effect/ui'
@@ -13,13 +13,14 @@ import {GIANTS} from '#giants/list.ts'
 import {GIFTS} from '#gifts/list.ts'
 import {LAND} from '#land/list.ts'
 import {LOOKS} from '#looks/list.ts'
-import {Change, Choice, NO_GIFT, PLACES, Place, SLIDERS, Slider, TODAY} from '#room/contract.ts'
+import {Change, Choice, NO_GIFT, PLACES, Place, SLIDERS, Slider, TODAY, VariantId} from '#room/contract.ts'
 import type {One, Several} from '#room/contract.ts'
 import {STEERINGS} from '#steering/list.ts'
 import {TOGETHER} from '#together/list.ts'
 
 // Each rider's scarf, by place.
 const SCARVES = ['#ee3a2a', '#f08a1d', '#1fb7a6', '#f3efe2'] as const
+const ALL: Variant = {id: VariantId.make('all'), name: 'All in turn'}
 
 // The axes along the foot, the most changed first.
 type Axis = typeof Axis.Type
@@ -102,7 +103,19 @@ const OFFERS: Readonly<
 						)
 				)
 		}),
-	giants: (h, choice) => several(h, choice, 'giants', GIANTS),
+	// All in turn, or those you pick: the first one you touch comes alone.
+	giants: (h, choice) => {
+		const all = Array.map(GIANTS, Struct.get('id'))
+		const isAll = Array.isReadonlyArrayEmpty(Array.difference(all, choice.several.giants))
+		return [
+			chip(h, ALL, {change: Change.cases.Lined.make({axis: 'giants', variants: all}), isOn: isAll}),
+			...(isAll
+				? Array.map(GIANTS, kind =>
+						chip(h, kind, {change: Change.cases.Lined.make({axis: 'giants', variants: [kind.id]}), isOn: false})
+					)
+				: several(h, choice, 'giants', GIANTS))
+		]
+	},
 	// First whose, then which.
 	gifts: (h, choice, rider) => {
 		const none: Variant = {id: NO_GIFT, name: 'None'}

@@ -7,6 +7,8 @@ import type {Change, GameState, Join, Key, Mark, Move, Word} from './contract.ts
 import type {Figure} from '#game/figure.ts'
 import {Friends} from '#game/friends.ts'
 import {Game, STEP} from '#game/game.ts'
+import {PARTS} from '#giants/crowd.ts'
+import type {Giant} from '#giants/giant.ts'
 
 // Longer than this nobody asked, so nobody rode.
 const PAUSE = 10
@@ -207,8 +209,16 @@ export class Hall extends Game {
 	}
 
 	// The first one counts.
-	private smash(giant: number, by: Figure) {
-		if (this.shatter(this.giants.get(giant), by)) this.announce(News.cases.Broke.make({giant, place: by.place}))
+	private smash(broken: number, by: Figure) {
+		const loose = this.giants.read(broken)
+		this.shatter(loose.giant, by, loose.part)
+	}
+
+	// The computer's riders knock parts out here too.
+	protected override shatter(giant: Giant, by: Figure, part = 0) {
+		if (!super.shatter(giant, by, part)) return false
+		this.announce(News.cases.Broke.make({giant: giant.n * PARTS + part, place: by.place}))
+		return true
 	}
 
 	private judge(deed: Deed, by: Figure) {

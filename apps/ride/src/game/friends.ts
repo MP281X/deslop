@@ -1,5 +1,5 @@
 // The computer's thumbs: its riders keep near one person, wave, and run to where that one comes down.
-import {Array} from 'effect'
+import {Array, Option} from 'effect'
 import type {Array as Arrays} from 'effect'
 
 import type {Figure} from './figure.ts'
@@ -25,11 +25,14 @@ export class Friends {
 			this.think = BLINK
 			this.look(people, riders)
 		}
+		const next = this.game.giants.next(people[0].rider.s)
+		const early = next.s - people[0].rider.s < 230 && !this.game.giants.isBroken(next) ? next.early : 0
 		for (const friend of riders) {
-			friend.follow(people[0], this.game.time, dt)
+			friend.follow(people[0], this.game.time, dt, early)
 			const giant = this.game.giants.next(friend.rider.s + 6)
-			if (!this.game.giants.isBroken(giant)) giant.duck(friend.rider, dt)
+			if (!this.game.giants.isBroken(giant) && (!giant.isTrial || giant.early > 0)) giant.duck(friend.rider, dt)
 			this.game.ride(friend, dt)
+			this.game.meet(friend, dt, Option.some(people[0].rider))
 		}
 	}
 
@@ -47,6 +50,7 @@ export class Friends {
 	private rescue(leader: Figure, riders: readonly Figure[]) {
 		if (!leader.rider.air || !leader.rider.sure || leader.rider.vy >= 6) return
 		if (leader.rider.thrown <= 3 || leader.rode <= 5) return
+		if (this.game.giants.next(leader.rider.s).isLow(leader.rider)) return
 		const seconds = this.game.pilot.landing(leader.rider)
 		const s = this.game.pilot.ghost.s
 		const x = this.game.pilot.ghost.x
