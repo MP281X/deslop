@@ -2,7 +2,6 @@ import {Array, Context, DateTime, Duration, Effect, Layer, Option, Queue, Schema
 
 import {Digest} from 'effect/crypto'
 import {Reactivity} from 'effect/reactivity'
-import type {SqlError} from 'effect/sql'
 import {SqlClient, SqlSchema} from 'effect/sql'
 
 import {layerMigrations} from '@deslop/runtime/server/migrations'
@@ -24,10 +23,6 @@ declare module 'effect/reactivity/Reactivity' {
 
 // How long each kind of source is left alone from the start of a read, which takes up to two minutes when a site hangs: the readers for an hour after it ended, and a chapter only a community lists is still found the same day.
 const RESTS = {indexes: Duration.hours(6), readers: Duration.minutes(63)}
-
-function asStorageChaptersError(cause: SqlError.SqlError | Schema.SchemaError) {
-	return ChaptersError.make({cause: Option.some(cause), message: 'The chapter storage failed.'})
-}
 
 export class Chapters extends Context.Service<Chapters>()('@deslop/opm/chapters/server/Chapters', {
 	make: Effect.gen(function* () {
@@ -56,10 +51,7 @@ export class Chapters extends Context.Service<Chapters>()('@deslop/opm/chapters/
 				WHERE series = ${row.series} AND number = ${row.number}
 			`
 		})
-		const saved = sql`SELECT series, number FROM chapters`.pipe(
-			Effect.flatMap(readable(ChapterIdentity)),
-			Effect.mapError(asStorageChaptersError)
-		)
+		const saved = Effect.flatMap(sql`SELECT series, number FROM chapters`, readable(ChapterIdentity))
 
 		const resting = SqlSchema.findAll({
 			Request: Schema.DateTimeUtcFromMillis,
@@ -75,25 +67,15 @@ export class Chapters extends Context.Service<Chapters>()('@deslop/opm/chapters/
 
 		const sync = Effect.gen(function* () {
 			const now = yield* DateTime.now
-			const rested = Array.map(yield* Effect.mapError(resting(now), asStorageChaptersError), Struct.get('kind'))
+			const rested = Array.map(yield* resting(now), Struct.get('kind'))
 			// A page that a round replaced meanwhile is no news.
-			const dead = yield* Effect.mapError(
-				discovery.dead(page => Effect.map(reportedPage(page), Option.isSome)),
-				asStorageChaptersError
-			)
+			const dead = yield* discovery.dead(page => Effect.map(reportedPage(page), Option.isSome))
 			if (Array.contains(rested, 'readers') && Array.isReadonlyArrayEmpty(dead)) return false
 			// A dead page has the readers read early, which counts as their hour's read. The indexes only fill what they lack, so they are read with them, never alone.
 			const due = Array.difference(SourceKind.literals, Array.difference(rested, ['readers']))
 			const current = yield* saved
 			// Noted before a site is asked, so storage that fails asks none again. Also a site that does not answer rests, as it is asked three times.
-			yield* pipe(
-				due,
-				Effect.forEach(kind => rest(SourceRest.make({kind, until: DateTime.addDuration(now, RESTS[kind])})), {
-					concurrency: 1,
-					discard: true
-				}),
-				Effect.mapError(asStorageChaptersError)
-			)
+			for (const kind of due) yield* rest(SourceRest.make({kind, until: DateTime.addDuration(now, RESTS[kind])}))
 			const round = yield* discovery.round(current, due, dead)
 			const changed = Array.isReadonlyArrayNonEmpty(round.fresh) || Array.isReadonlyArrayNonEmpty(round.revisions)
 			const changes = Effect.gen(function* () {
@@ -111,8 +93,7 @@ export class Chapters extends Context.Service<Chapters>()('@deslop/opm/chapters/
 							Reactivity.mutation([
 								'chapters',
 								...Array.map([...round.fresh, ...round.revisions], ChapterIdentity.format)
-							]),
-							Effect.mapError(asStorageChaptersError)
+							])
 						)
 					}
 					yield* Effect.annotateCurrentSpan({
