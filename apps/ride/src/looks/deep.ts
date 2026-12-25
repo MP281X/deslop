@@ -67,11 +67,6 @@ vec2 drift(vec2 p) {
 float net(vec2 p) {
 	return texture(tile, p + drift(p)).r;
 }
-// 1 for a person, 0 for stone, whose grey is always the same.
-float person(int who) {
-	vec3 c = crew[who].rgb;
-	return smoothstep(0.02, 0.07, distance(c / max(max(c.r, c.g), c.b), vec3(0.943, 0.971, 1.0)));
-}
 // The long strokes, bluer the steeper it rises.
 vec3 streak(float k) {
 	return dark(mix(vec3(0.07, 0.43, 0.54), vec3(0.30, 0.70, 0.62), smoothstep(-1.5, -0.5, k)));
@@ -126,7 +121,7 @@ float thread(float v) {
 	vec3 w = vec3(r.x + side * (0.3 + up), top(r.xz) + r.y + 2.6 + up * 14.0, -r.z + up * 3.0);
 	float d = distance(w, eye.xyz), size = max(0.16 + 0.2 * h1(i), d * 2.2 / tm.w) * smoothstep(0.0, 0.1, up) * (1.0 - up * up) * smoothstep(30.0, 60.0, d);
 	c = mix(crew[n / 12].rgb, vec3(0.9, 1.0, 0.9), 0.35);
-	size *= person(n / 12);
+	size *= folk[n / 12];
 	vec3 right = normalize(cross(eye.xyz - w, vec3(0.0, 1.0, 0.0)));
 	gl_Position = VP * vec4(w + (right * a.x + normalize(cross(right, eye.xyz - w)) * a.y) * size, 1.0);`,
 				count: 48,
@@ -174,7 +169,7 @@ float thread(float v) {
 	q += vec3(0.21, 0.30, 0.21) * thread(net((b.w.xz + b.w.y * 0.4) / 32.0)) * smoothstep(0.1, 0.5, b.n.y) * (b.kind == RIDER ? 0.0 : 1.0);
 	q = burst(b, q, mix(q, vec3(0.08, 0.52, 0.62), 0.75), vec3(1.0, 0.80, 0.46));
 	if (isHeart(b)) return heart;
-	if (b.kind == RIDER) return vec4(mix(q, mix(crew[b.who].rgb, vec3(1.0, 0.95, 0.80), 0.3), 0.7 * person(b.who) * smoothstep(25.0, 80.0, b.d)), 0.85 * smoothstep(10.0, 60.0, b.d));
+	if (b.kind == RIDER) return vec4(mix(q, mix(crew[b.who].rgb, vec3(1.0, 0.95, 0.80), 0.3), 0.7 * folk[b.who] * smoothstep(25.0, 80.0, b.d)), 0.85 * smoothstep(10.0, 60.0, b.d));
 	return vec4(q, b.kind == GIANT ? 0.65 * smoothstep(30.0, 110.0, b.d) : 0.0);`,
 		ground: `
 	vec2 o = drift(g.p / 32.0);

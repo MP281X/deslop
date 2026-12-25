@@ -29,6 +29,7 @@ import {AuthError, UserId} from '#shared/auth.ts'
 import type {Account} from '#shared/schema.ts'
 
 const LIMIT = 1_500_000
+const SAVED_VIEW = 'Saved view'
 
 export class SnapshotError extends Schema.TaggedError<SnapshotError, {readonly brand: unique symbol}>()(
 	'SnapshotError',
@@ -127,8 +128,6 @@ export function deviceSnapshots(host: SnapshotHostOptions) {
 		}
 	}
 }
-
-export const SAVED_VIEW = 'Saved view'
 
 export function isSavedRead(read: AsyncResult.AsyncResult<unknown, unknown>) {
 	return (
