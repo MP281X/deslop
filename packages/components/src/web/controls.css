@@ -52,7 +52,9 @@
 
 .ui-icon-button[data-lit],
 .ui-icon-button[data-lit]:is(:hover, :active):not(:disabled) {
-	background: color-mix(in srgb, var(--accent) 24%, transparent);
+	--lit: 24%;
+
+	background: color-mix(in srgb, var(--accent) var(--lit), transparent);
 	color: var(--accent);
 }
 
@@ -67,6 +69,9 @@
 		background: var(--fill);
 		color: var(--fg);
 	}
+	.ui-icon-button[data-lit]:hover:not(:disabled) {
+		--lit: 32%;
+	}
 }
 
 /* Pressed: one step past hover, on touch as well, where no hover comes first. */
@@ -79,6 +84,9 @@
 .ui-icon-button:active:not(:disabled) {
 	background: var(--press);
 	color: var(--fg);
+}
+.ui-icon-button[data-lit]:active:not(:disabled) {
+	--lit: 40%;
 }
 
 .ui-button:disabled,
