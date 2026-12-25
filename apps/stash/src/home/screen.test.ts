@@ -1,6 +1,6 @@
 import {assert, it} from '@effect/vitest'
 
-import {Array, DateTime, Function, Option, Struct} from 'effect'
+import {Array, DateTime, Option, Struct} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 
@@ -105,10 +105,6 @@ it('leads with what is stuck, then the shares on their way, then the notes', () 
 	)
 	assert.deepStrictEqual(Array.map(saves, Struct.get('id')), ['share:share-2', failed, 'share:share-1', ID, again])
 	assert.deepStrictEqual(
-		Array.map(saves, save => Option.getOrElse(save.state, Function.constant(''))),
-		['', '', 'Not sent', '', 'Reading']
-	)
-	assert.deepStrictEqual(
 		Array.map(saves, save => Option.isSome(save.retries)),
 		[false, true, false, false, false]
 	)
@@ -119,8 +115,8 @@ it('leads with what is stuck, then the shares on their way, then the notes', () 
 		[false, true]
 	)
 	assert.deepStrictEqual(
-		Array.map(saves, save => Option.isSome(save.stuck)),
-		[true, true, false, false, false]
+		Array.map(saves, save => Option.getOrUndefined(Option.map(save.badge, badge => [badge.label, badge.tone]))),
+		[['5\u00A0h', 'error'], ['3\u00A0h', 'error'], ['Not sent', undefined], undefined, ['Reading', undefined]]
 	)
 	assert.strictEqual(saves[0]?.title, 'example.com/later')
 	assert.strictEqual(saves[1]?.spoken, 'A post, 3 hours stuck')
