@@ -1,4 +1,4 @@
-// Serves every app's MCP views from its built server on scratch data and captures each in T3's place: light and dark at a narrow and a wide host width, plus one still of a view that followed the host from dark and wide to light and narrow.
+// Serves every app's MCP views from its built server on scratch data and captures each in T3's place, in a thread that has stopped: light and dark at a narrow and a wide host width, plus one still of a view that followed the host from dark and wide to light and narrow, and one of each result without a picture.
 // Usage, after `vp run build`: node tools/proof/mcp-views.js <out-dir> [app ...]
 import {randomBytes} from 'node:crypto'
 import {mkdirSync, writeFileSync} from 'node:fs'
@@ -140,7 +140,7 @@ const NOTES = [
 ]
 const quoted = value => (value === null || value === undefined ? 'NULL' : `'${String(value).replaceAll("'", "''")}'`)
 
-// Each view draws the model's result through its served `<tool>_view`, which mounts the page's own region: `args` calls the real tool on the scratch server, `result` stands in for what the model received, and `scratch` writes the app's scratch database for the captures with the rows the view reads.
+// `args` calls the real tool on the scratch server, whose result carries its picture; `scratch` writes the app's scratch database first with the rows both read.
 const VIEWS = [
 	{
 		app: 'gateway',
@@ -161,8 +161,7 @@ const VIEWS = [
 	},
 	{
 		app: 'stash',
-		// The first page of a longer list, so the view says how many of how many.
-		result: {notes: NOTES, total: 42},
+		args: {},
 		scratch: [
 			`INSERT INTO notes (id, createdAt, source, status, title, summary, text, url, issue) VALUES ${NOTES.map(
 				note =>
@@ -183,14 +182,6 @@ const VIEWS = [
 
 const viewName = view => `${view.app}-${view.name ?? view.tool}`
 
-const MCP_APP_DOCUMENT_MESSAGE = 't3-mcp-app-document'
-const MCP_APP_DOCUMENT_TIMEOUT_MS = 5000
-const MCP_APP_MIN_HEIGHT = 80
-const MCP_APP_DEFAULT_HEIGHT = 320
-const MCP_APP_MAX_HEIGHT = 2000
-const MCP_APP_MOBILE_MAX_HEIGHT = 420
-const MAX_MESSAGE_BYTES = 256 * 1024
-
 // T3's sandbox policy for a view, so a capture fails where T3 would.
 function contentSecurityPolicy(csp = {}) {
 	const domains = (csp.resourceDomains ?? []).join(' ')
@@ -202,7 +193,6 @@ function contentSecurityPolicy(csp = {}) {
 		`font-src data: ${domains}`,
 		`media-src data: blob: ${domains}`,
 		"connect-src 'none'",
-		'frame-src blob:',
 		"object-src 'none'",
 		"base-uri 'none'",
 		"form-action 'none'"
@@ -211,240 +201,87 @@ function contentSecurityPolicy(csp = {}) {
 		.join('; ')
 }
 
-// T3's exact server-side HTML injection pipeline: CSP meta, theme bootstrap, cookie bootstrap, and document-bound MessageChannel proof.
-function injectT3Bootstraps(html, policy, proof) {
-	const meta = `<meta http-equiv="Content-Security-Policy" content="${policy.replaceAll('&', '&amp;').replaceAll('"', '&quot;').replaceAll('<', '&lt;')}">`
-	const themeScript = `<script>(() => {
-  try {
-    const initial = new URLSearchParams(location.search).get('t3-color-scheme')
-    if (initial === 'light' || initial === 'dark') {
-      const m = document.createElement('meta'); m.name = 'color-scheme'; m.content = initial; document.head.append(m)
-    }
-  } catch {}
-  window.addEventListener('message', event => {
-    if (event.source !== window.parent) return
-    const msg = event.data
-    if (!msg || msg.jsonrpc !== '2.0') return
-    const theme = msg.method === 'ui/notifications/host-context-changed' ? msg.params?.theme : msg.id !== undefined && msg.method === undefined ? msg.result?.hostContext?.theme : undefined
-    if (theme === 'light' || theme === 'dark') document.documentElement.style.colorScheme = theme
-  })
-})()</script>`
-	const cookieScript = `<script>(function(){try{void document.cookie;}catch(error){if(error&&error.name==='SecurityError'){Object.defineProperty(document,'cookie',{configurable:true,get:function(){return '';},set:function(){}});}}})()</script>`
-	const docScript = `<script>(function(){
-var host=window.parent,channel=new MessageChannel(),port=channel.port1,live=true;
-var post=port.postMessage.bind(port),close=port.close.bind(port);
-var check=new Event('t3-mcp-app-document-check'),confirmed=false;
-var checkDocument=document.dispatchEvent.bind(document);
-document.addEventListener(check.type,function(event){if(event===check)confirmed=true;},true);
-document.currentScript.remove();
-function stop(){if(!live)return;live=false;post({closed:true});close();}
-window.addEventListener('pagehide',function(event){if(event.isTrusted)stop();},true);
-port.onmessage=function(event){
-  var data=event.data;
-  if(!live||!data)return;
-  confirmed=false;checkDocument(check);
-  if(!confirmed){stop();return;}
-  if('alive' in data)post({alive:data.alive});
-  else{var relayed=new MessageEvent('message',{data:data.message,origin:data.origin});Object.defineProperty(relayed,'source',{value:host});window.dispatchEvent(relayed);}
-};
-host.postMessage({t3:${JSON.stringify(MCP_APP_DOCUMENT_MESSAGE)},proof:${JSON.stringify(proof).replaceAll('<', '\\u003c')}},'*',[channel.port2]);
-})()</script>`
-	const doctype = /^\uFEFF?\s*<!doctype[^>]*>/i.exec(html)
-	return doctype
-		? `${doctype[0]}${meta}${docScript}${cookieScript}${themeScript}${html.slice(doctype[0].length)}`
-		: `<!doctype html>${meta}${docScript}${cookieScript}${themeScript}${html}`
-}
-
 const sleep = ms => new Promise(done => setTimeout(done, ms))
 
-// Mirrors T3 Code's real host (attachMcpAppDocumentLink + makeMcpAppHost + mobile/web height clamping + 256 KiB message limit) with fault modes so reliability fixes are proved against T3's real protocol.
+// What T3 hands over when a result has no picture: a call that failed, as Claude flattens it; a result from before its picture came with it; and none at all, as in a compacted chat.
+const WITHOUT = {
+	failed: {content: [{text: 'Storage failed.', type: 'text'}]},
+	gone: undefined,
+	plain: {content: [{text: '{}', type: 'text'}], structuredContent: {}}
+}
+
+// The page T3 would embed the view in: it answers the bridge, refuses every call as it does once a thread has stopped, and draws the host's theme and width, in a frame of 320 px until the view says its height and never under 80 px, nor over 420 on the phone, as T3's. `bare=1` simulates a host that hands over no theme or style variables.
 const HOST_PAGE = `<!doctype html><html><head><meta charset="utf-8"><style>
 html{color-scheme:light;background:#fcfcfc}html[data-theme=dark]{color-scheme:dark;background:#0a0a0a}
-body{margin:0;padding:16px}
-#box{overflow:hidden}
-#box.framed{box-sizing:content-box;border:1px solid #191919;border-radius:10px}
-iframe{display:block;border:0;width:100%;height:100%}
-</style></head><body><div id="box"></div><script type="module">
+body{margin:0;padding:16px}iframe{display:block;border:0;height:320px}
+</style></head><body><iframe id="view" sandbox="allow-scripts"></iframe><script type="module">
 const query = new URLSearchParams(location.search)
-const box = document.getElementById('box')
-const viewId = query.get('view')
-const data = await fetch('/scenario?view=' + encodeURIComponent(viewId)).then(response => response.json())
+const frame = document.getElementById('view')
+const data = await fetch('/scenario?' + query).then(response => response.json())
 const bare = query.get('bare') === '1'
-const mode = query.get('mode') || ''
-const mobile = query.get('mobile') === '1'
-const initialWidth = Number(query.get('width'))
-const host = {theme: query.get('theme'), width: initialWidth, displayMode: 'inline', named: mode !== 'stopped-session' && mode !== 'late-name'}
+const host = {theme: query.get('theme'), width: Number(query.get('width'))}
 const VARIABLES = ${JSON.stringify(HOST)}
-const MAX_BYTES = ${MAX_MESSAGE_BYTES}
-const MIN_H = ${MCP_APP_MIN_HEIGHT}
-const MAX_H = mobile ? ${MCP_APP_MOBILE_MAX_HEIGHT} : ${MCP_APP_MAX_HEIGHT}
-const DEFAULT_H = mobile ? ${MCP_APP_MOBILE_MAX_HEIGHT} : ${MCP_APP_DEFAULT_HEIGHT}
-const encoder = new TextEncoder()
 window.heights = []
-window.hostEvents = []
-window.oversizedRejected = false
-window.callCount = 0
-window.linkOpenAttempts = 0
-let port, frame, sent, unconfirmed, nextProbe, handshakeTimeout, loaded, live, initialized, hostReqId = 0
-const hostRequests = new Map()
-const clamp = h => Math.round(Math.min(MAX_H, Math.max(MIN_H, h)))
 const context = () => bare ? {toolInfo: {tool: {name: data.app + '__' + data.tool}}} : ({
   theme: host.theme,
   styles: {variables: VARIABLES[host.theme]},
-  displayMode: host.displayMode,
-  availableDisplayModes: ['inline', 'fullscreen'],
-  containerDimensions: host.displayMode === 'fullscreen' ? {width: host.width, height: 900} : {width: host.width, maxHeight: MAX_H},
-  platform: mobile ? 'mobile' : 'web',
+  displayMode: 'inline',
+  availableDisplayModes: ['inline'],
+  containerDimensions: {width: host.width, maxHeight: 8000},
+  platform: 'web',
   locale: 'en-US',
   timeZone: 'Europe/Rome',
-  deviceCapabilities: {touch: mobile, hover: !mobile},
+  deviceCapabilities: {touch: false, hover: true},
   safeAreaInsets: {top: 0, right: 0, bottom: 0, left: 0},
-  ...(host.named ? {toolInfo: {tool: {name: data.app + '__' + data.tool}}} : {})
+  toolInfo: {tool: {name: data.app + '__' + data.tool}}
 })
+let sent
 const draw = () => {
   document.documentElement.dataset.theme = host.theme
-  box.style.width = host.width + 'px'
-  if (host.width === 0) box.style.visibility = 'hidden'
-  else box.style.visibility = ''
+  frame.style.width = host.width + 'px'
 }
-const post = message => { if (live && port) port.postMessage({message: {jsonrpc: '2.0', ...message}, origin: location.origin}) }
+const post = message => frame.contentWindow.postMessage({jsonrpc: '2.0', ...message}, '*')
+// T3 sends only what changed.
 window.setHost = next => {
   Object.assign(host, next)
   draw()
-  if (!initialized) return
   const now = context(), changed = {}
   for (const key of Object.keys(now)) if (JSON.stringify(now[key]) !== JSON.stringify(sent?.[key])) changed[key] = now[key]
   sent = now
   if (Object.keys(changed).length > 0) post({method: 'ui/notifications/host-context-changed', params: changed})
 }
-window.deliverResult = result => post({method: 'ui/notifications/tool-result', params: result ?? data.result})
-window.teardownFrame = () => new Promise(resolve => {
-  if (!initialized) return resolve({elapsed: 0, answered: false})
-  const id = 't3-host-' + (hostReqId++)
-  const started = performance.now()
-  const timer = setTimeout(() => { hostRequests.delete(id); resolve({elapsed: performance.now() - started, answered: false}) }, 2000)
-  hostRequests.set(id, () => { clearTimeout(timer); resolve({elapsed: performance.now() - started, answered: true}) })
-  post({id, method: 'ui/resource-teardown', params: {}})
-})
-function makePayloadResult() {
-  if (mode === 'tool-error') return {content: [{type: 'text', text: JSON.stringify({_tag: 'NotesError', message: 'No note matches.'})}], isError: true}
-  if (mode === 'oversized-result') {
-    const big = {notes: Array.from({length: 40}, (_, i) => ({id: '0193f0c2-7a3b-7c1d-8e2f-' + String(i).padStart(12, '0'), saved: '2026-12-25', status: 'ready', summary: 'x'.repeat(7000), tags: [], title: 'Note ' + i, url: 'https://example.com/' + i})), total: 40}
-    return {content: [{type: 'text', text: JSON.stringify(big)}], isError: false, structuredContent: big}
-  }
-  return data.result
-}
-async function deliverFromFrame(message) {
-  if (!message || message.jsonrpc !== '2.0') return
-  const json = JSON.stringify(message)
-  if (encoder.encode(json).byteLength > MAX_BYTES) {
-    window.oversizedRejected = true
-    if (message.id !== undefined) post({id: message.id, error: {code: -32600, message: 'Message too large.'}})
-    return
-  }
-  if (typeof message.method !== 'string') {
-    const finish = hostRequests.get(String(message.id))
-    if (finish) { hostRequests.delete(String(message.id)); finish() }
-    return
-  }
+addEventListener('message', event => {
+  if (event.source !== frame.contentWindow) return
+  const message = event.data
+  if (message?.jsonrpc !== '2.0') return
   if (message.method === 'ui/initialize') {
     sent = context()
-    return post({id: message.id, result: {protocolVersion: message.params.protocolVersion, hostInfo: {name: 't3-code', version: '1'}, hostCapabilities: {openLinks: {}, serverTools: {}}, hostContext: sent}})
+    return post({id: message.id, result: {protocolVersion: message.params.protocolVersion, hostInfo: {name: 'mcp-views', version: '1'}, hostCapabilities: {openLinks: {}, serverTools: {}}, hostContext: sent}})
   }
   if (message.method === 'ui/notifications/initialized') {
-    initialized = true
     post({method: 'ui/notifications/tool-input', params: {arguments: data.arguments}})
-    if (mode !== 'missing-result') post({method: 'ui/notifications/tool-result', params: makePayloadResult()})
+    if (data.result) post({method: 'ui/notifications/tool-result', params: data.result})
     return
   }
   if (message.method === 'ui/notifications/size-changed') {
-    if (host.displayMode === 'fullscreen') return
     window.heights.push(message.params.height)
-    box.style.height = clamp(message.params.height) + 'px'
+    frame.style.height = Math.min(host.width === ${WIDTHS.narrow} ? 420 : 2000, Math.max(80, message.params.height)) + 'px'
     return
   }
-  if (message.method === 'ui/open-link') {
-    window.linkOpenAttempts++
-    if (mode === 'decline-link') return post({id: message.id, error: {code: -32000, message: 'Declined by the user.'}})
-    return post({id: message.id, result: {}})
-  }
-  if (message.method === 'tools/call') {
-    window.callCount++
-    if (mode === 'stopped-session') {
-      return post({id: message.id, error: {code: -32000, message: "The app's thread is not running. Send a message in the thread that created it to use the app again."}})
-    }
-    if (mode === 'late-name' && !message.params.name.startsWith(data.app + '__')) {
-      return post({id: message.id, error: {code: -32000, message: 'This app cannot call that tool.'}})
-    }
-    if (mode === 'schema-drift') {
-      return post({id: message.id, error: {code: -32000, message: "The app's MCP server request failed."}})
-    }
-    if (mode === 'server-restart' && window.callCount === 1) {
-      return post({id: message.id, error: {code: -32000, message: "The app's MCP server request failed."}})
-    }
-    const name = message.params.name.replace(data.app + '__', '')
-    const answer = await fetch('/call', {method: 'POST', body: JSON.stringify({app: data.app, name, arguments: message.params.arguments})}).then(response => response.json())
-    return post(answer.error ? {id: message.id, error: answer.error} : {id: message.id, result: answer.result})
-  }
-  if (message.id !== undefined) post({id: message.id, result: {}})
-}
-window.mountFrame = () => {
-  clearTimeout(handshakeTimeout)
-  if (port) { port.onmessage = null; port.close(); port = undefined }
-  box.replaceChildren()
-  box.className = data.prefersBorder ? 'framed' : ''
-  box.style.height = DEFAULT_H + 'px'
-  const proof = crypto.randomUUID()
-  unconfirmed = new Map(); nextProbe = 0; loaded = false; live = true; initialized = false
-  frame = document.createElement('iframe')
-  frame.setAttribute('sandbox', 'allow-scripts allow-forms')
-  frame.setAttribute('referrerpolicy', 'no-referrer')
-  frame.addEventListener('load', () => {
-    if (!live) return
-    if (loaded) { live = false; window.hostEvents.push(port ? 'navigated' : 'unlinked') }
-    else if (!port) handshakeTimeout = setTimeout(() => { live = false; window.hostEvents.push('unlinked') }, ${MCP_APP_DOCUMENT_TIMEOUT_MS})
-    loaded = true
-  })
-  frame.dataset.proof = proof
-  frame.src = '/app?view=' + encodeURIComponent(viewId) + '&proof=' + encodeURIComponent(proof) + '&t3-color-scheme=' + encodeURIComponent(host.theme)
-  box.append(frame)
-}
-addEventListener('message', event => {
-  if (!live || !frame || event.source !== frame.contentWindow) return
-  if (!port) {
-    const candidate = event.ports[0]
-    if (event.data?.t3 !== ${JSON.stringify(MCP_APP_DOCUMENT_MESSAGE)} || event.data?.proof !== frame.dataset.proof || event.ports.length !== 1 || !candidate) {
-      for (const p of event.ports) p.close()
-      live = false; window.hostEvents.push('unlinked')
-      return
-    }
-    clearTimeout(handshakeTimeout)
-    port = candidate
-    port.onmessage = reply => {
-      if (!live || !reply.data) return
-      if (reply.data.closed === true) { live = false; window.hostEvents.push('navigated'); return }
-      const key = reply.data.alive
-      if (typeof key !== 'number' || !unconfirmed.has(key)) return
-      const payload = unconfirmed.get(key)
-      unconfirmed.delete(key)
-      void deliverFromFrame(payload)
-    }
-    return
-  }
-  unconfirmed.set(nextProbe, event.data)
-  port.postMessage({alive: nextProbe++})
+  if (message.id !== undefined) post({id: message.id, error: {code: -32000, message: "The app's thread is not running."}})
 })
 draw()
-window.mountFrame()
+const policy = '<meta http-equiv="Content-Security-Policy" content="' + data.policy + '">'
+frame.srcdoc = data.html.replace('<head>', '<head>' + policy)
 </script></body></html>`
 
 // Waits inside the sandboxed view until it has drawn its answer or its failure and its fonts are in.
-async function settled(browser, base, timeout = 60_000) {
+async function settled(browser, timeout = 60_000) {
 	const started = Date.now()
 	for (;;) {
 		const {frameTree} = await browser.page('Page.getFrameTree')
 		const child = frameTree.childFrames?.[0]?.frame
-		if (child?.url?.startsWith(`${base}/app`)) {
+		if (child?.url === 'about:srcdoc') {
 			const world = await browser
 				.page('Page.createIsolatedWorld', {frameId: child.id, worldName: 'mcp-views'})
 				.catch(() => undefined)
@@ -453,19 +290,18 @@ async function settled(browser, base, timeout = 60_000) {
 					awaitPromise: true,
 					contextId: world.executionContextId,
 					expression: `(async () => {
-  const out = document.getElementById('out'), problem = document.getElementById('problem')
-  if (!out || (out.getAttribute('aria-busy') !== 'false' && !problem.textContent)) return null
+  const out = document.getElementById('out')
+  if (out?.getAttribute('aria-busy') !== 'false') return null
   await document.fonts.ready
-  return JSON.stringify({fallback: Boolean(out.querySelector('.ui-mcp-fallback')), problem: problem.textContent || (out.textContent.trim() || out.querySelector('img, svg') ? '' : 'The view drew nothing.'), text: out.textContent.trim(), height: Math.ceil(document.body.getBoundingClientRect().height), fonts: [...document.fonts].filter(face => face.status === 'loaded').map(face => face.family)})
+  return JSON.stringify({problem: out.querySelector('.ui-mcp-told')?.textContent ?? (out.textContent.trim() || out.querySelector('img, svg') ? '' : 'The view drew nothing.'), height: Math.ceil(document.documentElement.getBoundingClientRect().height), fonts: [...document.fonts].filter(face => face.status === 'loaded').map(face => face.family)})
 })()`,
 					returnByValue: true
 				})
-				if (result.value)
-					return {...JSON.parse(result.value), elapsed: Date.now() - started, world: world.executionContextId}
+				if (result.value) return {...JSON.parse(result.value), world: world.executionContextId}
 			}
 		}
 		if (Date.now() - started > timeout) throw new Error('The view never drew its answer.')
-		await sleep(100)
+		await sleep(150)
 	}
 }
 
@@ -484,24 +320,18 @@ async function load(browser, base, view, theme, width, options = {}) {
 		deviceScaleFactor: 2,
 		height: 900,
 		mobile: false,
-		width: Math.max(width, 380) + 32
+		width: width + 32
 	})
 	// The narrow one is a phone, held in a hand.
-	await browser.page('Emulation.setTouchEmulationEnabled', {enabled: width <= WIDTHS.narrow})
+	await browser.page('Emulation.setTouchEmulationEnabled', {enabled: width === WIDTHS.narrow})
 	// The machine prefers the other scheme, so only the host's theme can make the view match it.
 	await browser.page('Emulation.setEmulatedMedia', {
 		features: [{name: 'prefers-color-scheme', value: options.bare ? theme : theme === 'dark' ? 'light' : 'dark'}]
 	})
-	const params = new URLSearchParams({
-		theme,
-		view: viewName(view),
-		width: String(width),
-		...(options.bare ? {bare: '1'} : {}),
-		...(options.mobile ? {mobile: '1'} : {}),
-		...(options.mode ? {mode: options.mode} : {})
+	await browser.page('Page.navigate', {
+		url: `${base}/host?view=${encodeURIComponent(viewName(view))}&theme=${theme}&width=${width}${options.bare ? '&bare=1' : ''}${options.without ? `&without=${options.without}` : ''}`
 	})
-	await browser.page('Page.navigate', {url: `${base}/host?${params}`})
-	return options.wait === false ? undefined : settled(browser, base, options.timeout)
+	return settled(browser)
 }
 
 async function toggleOpen(browser, world) {
@@ -571,46 +401,26 @@ async function main() {
 		const uri = listed._meta.ui.resourceUri
 		const resource = (await server.rpc('resources/read', {uri})).result.contents[0]
 		const input = view.args ?? {}
-		const result = view.result
-			? {content: [{text: JSON.stringify(view.result), type: 'text'}], isError: false, structuredContent: view.result}
-			: (await server.rpc('tools/call', {arguments: input, name: view.tool})).result
+		const {result} = await server.rpc('tools/call', {arguments: input, name: view.tool})
 		scenarios.set(viewName(view), {
 			app: view.app,
 			arguments: input,
 			html: resource.text,
 			policy: contentSecurityPolicy(resource._meta?.ui?.csp),
-			prefersBorder: resource._meta?.ui?.prefersBorder === true,
 			result,
 			tool: view.tool
 		})
 	}
-	const http = createServer(async (request, response) => {
+	const http = createServer((request, response) => {
 		const url = new URL(request.url, 'http://localhost')
 		if (url.pathname === '/host') return response.writeHead(200, {'content-type': 'text/html'}).end(HOST_PAGE)
-		if (url.pathname === '/app') {
-			const scenario = scenarios.get(url.searchParams.get('view'))
-			if (!scenario) return response.writeHead(404).end()
-			const proof = url.searchParams.get('proof') ?? ''
-			return response
-				.writeHead(200, {
-					'cache-control': 'private, no-store',
-					'content-type': 'text/html; charset=utf-8',
-					'referrer-policy': 'no-referrer'
-				})
-				.end(injectT3Bootstraps(scenario.html, scenario.policy, proof))
-		}
 		if (url.pathname === '/scenario') {
-			const scenario = scenarios.get(url.searchParams.get('view'))
-			if (!scenario) return response.writeHead(404).end()
-			const {html: _html, policy: _policy, ...meta} = scenario
-			return response.writeHead(200, {'content-type': 'application/json'}).end(JSON.stringify(meta))
-		}
-		if (url.pathname === '/call') {
-			let body = ''
-			for await (const chunk of request) body += chunk
-			const call = JSON.parse(body)
-			const answer = await servers.get(call.app).rpc('tools/call', {arguments: call.arguments, name: call.name})
-			return response.writeHead(200, {'content-type': 'application/json'}).end(JSON.stringify(answer))
+			const without = url.searchParams.get('without')
+			return response
+				.writeHead(200, {'content-type': 'application/json'})
+				.end(
+					JSON.stringify({...scenarios.get(url.searchParams.get('view')), ...(without && {result: WITHOUT[without]})})
+				)
 		}
 		response.writeHead(404).end()
 	})
@@ -621,24 +431,19 @@ async function main() {
 	for (const view of views) {
 		for (const theme of THEMES) {
 			for (const [size, width] of Object.entries(WIDTHS)) {
-				const state = await load(browser, base, view, theme, width, {mobile: size === 'narrow'})
+				const state = await load(browser, base, view, theme, width)
 				const closedHeight = await hostHeight(browser)
 				const heights = await evaluate(browser, `JSON.stringify(window.heights)`)
-				const events = JSON.parse(await evaluate(browser, `JSON.stringify(window.hostEvents)`))
 				const file = join(out, `${viewName(view)}-${size}-${theme}.png`)
 				await capture(browser, file, width, closedHeight)
-				const problem =
-					state.problem ||
-					(state.fallback ? 'Fell back to local view instead of server view.' : undefined) ||
-					(events.length > 0 ? `Host reported relay events: ${events.join(', ')}` : undefined)
 				report.push({
 					file,
 					fonts: [...new Set(state.fonts)],
 					height: state.height,
 					heights: JSON.parse(heights),
-					problem
+					problem: state.problem || undefined
 				})
-				console.log(`${file} (${state.height}px)${problem ? `  PROBLEM: ${problem}` : ''}`)
+				console.log(`${file} (${state.height}px)${state.problem ? `  PROBLEM: ${state.problem}` : ''}`)
 				// Also capture the expanded card once tapped, and verify closing restores the exact collapsed height.
 				if (await toggleOpen(browser, state.world)) {
 					const openHeight = await hostHeight(browser)
@@ -674,168 +479,14 @@ async function main() {
 	await toggleOpen(browser, bareState.world)
 	await capture(browser, bareFile, WIDTHS.wide, await hostHeight(browser))
 	console.log(bareFile)
-	await proveReliability(browser, base, views, out, report)
+	for (const without of Object.keys(WITHOUT)) {
+		const told = await load(browser, base, views[0], 'dark', WIDTHS.narrow, {without})
+		const file = join(out, `${viewName(views[0])}-${without}.png`)
+		await capture(browser, file, WIDTHS.narrow, await hostHeight(browser))
+		console.log(`${file}  ${told.problem}`)
+	}
 	writeFileSync(join(out, 'report.json'), JSON.stringify(report, null, '\t'))
 	process.exit(report.some(shot => shot.problem) ? 1 : 0)
-}
-
-async function proveReliability(browser, base, views, out, report) {
-	const check = (name, ok, detail) => {
-		console.log(`reliability:${name}  ${ok ? 'OK' : `FAIL: ${detail}`}`)
-		if (!ok) report.push({file: `reliability:${name}`, problem: detail})
-	}
-	const sample = views.find(v => v.app === 'scope') ?? views[0]
-	const stashView = views.find(v => v.app === 'stash') ?? sample
-
-	// 1. Stopped thread session across every app: T3 refuses toolInfo & callTool; every card draws stored result locally without a 5 s stall.
-	for (const view of views) {
-		const stopped = await load(browser, base, view, 'dark', WIDTHS.narrow, {mobile: true, mode: 'stopped-session'})
-		if (view === sample) {
-			await capture(browser, join(out, 'reliability-stopped-session.png'), WIDTHS.narrow, await hostHeight(browser))
-		}
-		check(
-			`stopped-session:${viewName(view)}`,
-			!stopped.problem && stopped.fallback && stopped.text.length > 0 && stopped.elapsed < 2500,
-			`problem=${stopped.problem || 'none'} fallback=${stopped.fallback} elapsed=${stopped.elapsed}ms text=${stopped.text.slice(0, 60)}`
-		)
-	}
-
-	// 2. Transient server restart (T3's real failure message on first call, success on retry): retries and draws full server view (not fallback).
-	const restarted = await load(browser, base, sample, 'dark', WIDTHS.narrow, {mobile: true, mode: 'server-restart'})
-	const callsAfterRestart = await evaluate(browser, `window.callCount`)
-	check(
-		'server-restart-retry',
-		!restarted.problem && !restarted.fallback && callsAfterRestart === 2 && restarted.text.length > 0,
-		`problem=${restarted.problem || 'none'} fallback=${restarted.fallback} calls=${callsAfterRestart}`
-	)
-
-	// 3. Schema drift on reopened old chat: repeated failure from <tool>_view falls back cleanly.
-	const drifted = await load(browser, base, sample, 'dark', WIDTHS.narrow, {mobile: true, mode: 'schema-drift'})
-	check(
-		'schema-drift',
-		!drifted.problem && drifted.fallback && drifted.text.length > 0,
-		`problem=${drifted.problem || 'none'} fallback=${drifted.fallback}`
-	)
-
-	// 4. Oversized result (>256 KiB): skips doomed tools/call past T3's MAX_MESSAGE_BYTES and draws locally.
-	const oversized = await load(browser, base, stashView, 'dark', WIDTHS.narrow, {
-		mobile: true,
-		mode: 'oversized-result'
-	})
-	const rejected = await evaluate(browser, `window.oversizedRejected`)
-	check(
-		'oversized-result',
-		!oversized.problem && oversized.fallback && !rejected && oversized.text.includes('Note 0'),
-		`problem=${oversized.problem || 'none'} fallback=${oversized.fallback} rejected=${rejected}`
-	)
-
-	// 5. Late toolInfo on a prefixed host: falls back immediately, then upgrades to full server view once the prefix arrives.
-	const lateName = await load(browser, base, sample, 'dark', WIDTHS.narrow, {mobile: true, mode: 'late-name'})
-	await sleep(300)
-	await evaluate(browser, `setHost({named: true})`)
-	await sleep(400)
-	const upgraded = await settled(browser, base, 10_000)
-	check(
-		'late-name-upgrade',
-		lateName.fallback && !upgraded.problem && !upgraded.fallback && upgraded.text.length > 0,
-		`beforeFallback=${lateName.fallback} afterFallback=${upgraded.fallback} problem=${upgraded.problem || 'none'}`
-	)
-
-	// 6. Tool error with JSON payload: shows one quiet line, never raw JSON or Loading….
-	const errored = await load(browser, base, stashView, 'dark', WIDTHS.narrow, {mobile: true, mode: 'tool-error'})
-	const errFile = join(out, 'reliability-tool-error.png')
-	await capture(browser, errFile, WIDTHS.narrow, await hostHeight(browser))
-	check(
-		'tool-error',
-		errored.problem.includes('No note matches.') && !errored.problem.includes('_tag'),
-		`problem=${errored.problem}`
-	)
-
-	// 7. Missing/expired result (e.g. after compaction): times out to neutral quiet line, then recovers to server view if late result arrives.
-	const missing = await load(browser, base, sample, 'dark', WIDTHS.narrow, {
-		mobile: true,
-		mode: 'missing-result',
-		timeout: 15_000
-	})
-	check(
-		'missing-result-timeout',
-		!missing.problem && missing.text.includes('no result available'),
-		`problem=${missing.problem || 'none'} text=${missing.text} elapsed=${missing.elapsed}ms`
-	)
-	await evaluate(browser, `deliverResult()`)
-	await sleep(300)
-	const recovered = await settled(browser, base, 10_000)
-	check(
-		'late-result-recovery',
-		!recovered.problem && !recovered.fallback && recovered.text.length > 0,
-		`problem=${recovered.problem || 'none'} fallback=${recovered.fallback}`
-	)
-
-	// 8. Hidden / 0-wide frame: reports no bogus height while width is 0, then reports once visible.
-	await load(browser, base, sample, 'dark', 0, {mobile: true, wait: false})
-	await sleep(600)
-	const zeroHeights = JSON.parse(await evaluate(browser, `JSON.stringify(window.heights)`))
-	await evaluate(browser, `setHost({width: ${WIDTHS.narrow}})`)
-	const visible = await settled(browser, base, 10_000)
-	const afterVisibleHeights = JSON.parse(await evaluate(browser, `JSON.stringify(window.heights)`))
-	check(
-		'zero-width-hidden',
-		zeroHeights.length === 0 && afterVisibleHeights.length > 0 && !visible.problem && !visible.fallback,
-		`zeroHeights=${JSON.stringify(zeroHeights)} after=${JSON.stringify(afterVisibleHeights)} fallback=${visible.fallback}`
-	)
-
-	// 9. Fullscreen -> inline height recovery: height changes while fullscreen are re-reported on returning inline.
-	const fsState = await load(browser, base, sample, 'dark', WIDTHS.wide)
-	const beforeFs = await hostHeight(browser)
-	await evaluate(browser, `setHost({displayMode: 'fullscreen'})`)
-	await sleep(100)
-	const openedInFs = await toggleOpen(browser, fsState.world)
-	await sleep(150)
-	await evaluate(browser, `setHost({displayMode: 'inline'})`)
-	const afterFs = await hostHeight(browser)
-	check(
-		'fullscreen-inline-height',
-		!openedInFs || afterFs > beforeFs,
-		`openedInFs=${openedInFs} beforeFs=${beforeFs} afterFs=${afterFs}`
-	)
-
-	// 10. Fast teardown: answers ui/resource-teardown immediately instead of blocking T3 for 2000 ms.
-	const teardown = await evaluate(browser, `teardownFrame()`)
-	check(
-		'teardown-fast',
-		teardown.answered === true && teardown.elapsed < 500,
-		`answered=${teardown.answered} elapsed=${Math.round(teardown.elapsed)}ms`
-	)
-
-	// 11. Reload (scroll out and back in mobile list): new document proof + same stored result draws full server view cleanly.
-	await evaluate(browser, `mountFrame()`)
-	const reloaded = await settled(browser, base, 10_000)
-	const reloadEvents = JSON.parse(await evaluate(browser, `JSON.stringify(window.hostEvents)`))
-	check(
-		'reload-same-result',
-		!reloaded.problem && !reloaded.fallback && reloaded.text.length > 0 && reloadEvents.length === 0,
-		`problem=${reloaded.problem || 'none'} fallback=${reloaded.fallback} events=${JSON.stringify(reloadEvents)}`
-	)
-
-	// 12. Declined link open on mobile confirmation dialog: shows no error banner.
-	const declineMode = await load(browser, base, stashView, 'dark', WIDTHS.narrow, {mobile: true, mode: 'decline-link'})
-	await evaluate(
-		browser,
-		`(() => { const a = document.createElement('a'); a.href = 'https://example.com'; document.getElementById('out').append(a); a.click() })()`,
-		declineMode.world
-	)
-	await sleep(200)
-	const problemAfterDecline = await evaluate(
-		browser,
-		`document.getElementById('problem').textContent`,
-		declineMode.world
-	)
-	const linkAttempts = await evaluate(browser, `window.linkOpenAttempts`)
-	check(
-		'declined-link',
-		linkAttempts >= 1 && !problemAfterDecline,
-		`attempts=${linkAttempts} problem=${problemAfterDecline}`
-	)
 }
 
 await main()

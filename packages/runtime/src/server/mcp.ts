@@ -1,5 +1,5 @@
 import type {FileSystem, Path} from 'effect'
-import {Array, Context, Effect, Layer, Option, Record, Schema, Struct, flow, pipe} from 'effect'
+import {Array, Context, Effect, Layer, MutableHashMap, Option, Record, Schema, Struct, flow, pipe} from 'effect'
 
 import {McpProtocol, McpSchema, McpServer} from 'effect/ai'
 import type {Tool, Toolkit} from 'effect/ai'
@@ -7,7 +7,7 @@ import {HttpBody, HttpRouter, HttpServerRequest, HttpServerResponse} from 'effec
 
 import {HttpAuth} from '#server/auth.ts'
 import {untilStop} from '#server/held-open.ts'
-import {ViewTitle, viewPage, viewStyles} from '#server/mcp-app.ts'
+import {McpFragment, VIEW_META, ViewOf, ViewTitle, viewPage, viewStyles} from '#server/mcp-app.ts'
 import {Origins} from '#server/origins.ts'
 import {appName, packageMetadata} from '#server/package.ts'
 import {keepHandshake} from '#server/rounds.ts'
@@ -37,7 +37,7 @@ const McpStream = HttpRouter.middleware()(app =>
 	})
 )
 
-// Keep TextContent alongside structuredContent so MCP clients that read only content[] still receive results. A viewed tool brings the page its picture is drawn in. Arguments a tool cannot read are the caller's mistake.
+// Keep TextContent alongside structuredContent so MCP clients that read only content[] still receive results. A viewed tool brings the page its picture is drawn in, and each of its results the picture. Arguments a tool cannot read are the caller's mistake.
 export const layerStructuredTools = Layer.effect(
 	McpServer.McpServer,
 	Effect.gen(function* () {
@@ -50,16 +50,40 @@ export const layerStructuredTools = Layer.effect(
 			Effect.orDie,
 			Effect.cached
 		)
+		const drawings = MutableHashMap.empty<string, Parameters<typeof registry.addTool>[0]['handle']>()
 		return McpServer.McpServer.of({
 			...registry,
 			addTool: Effect.fnUntraced(function* (options) {
 				if (options.tool.outputSchema?.['type'] !== 'object') {
 					return yield* Effect.die(`Own MCP tool ${options.tool.name} must declare an object success schema`)
 				}
+				const drawsFor = Context.getOption(options.annotations, ViewOf)
+				if (Option.isSome(drawsFor)) {
+					MutableHashMap.set(drawings, drawsFor.value, options.handle)
+					return
+				}
 				yield* registry.addTool({
 					...options,
 					handle: flow(
 						options.handle,
+						Effect.flatMap(
+							Effect.fnUntraced(function* (result) {
+								const draw = MutableHashMap.get(drawings, options.tool.name)
+								if (!Schema.is(McpSchema.CallToolResult)(result) || result.isError === true || Option.isNone(draw)) {
+									return result
+								}
+								// A picture that fails is logged as any tool's failure is; the model keeps its answer and the card says so.
+								const drawn = pipe(
+									yield* draw.value({result: result.structuredContent}),
+									Schema.decodeUnknownOption(Schema.Struct({structuredContent: McpFragment}))
+								)
+								if (Option.isNone(drawn)) return result
+								return McpSchema.CallToolResult.make({
+									...Struct.pick(result, ['content', 'isError', 'structuredContent']),
+									_meta: {[VIEW_META]: drawn.value.structuredContent.html}
+								})
+							})
+						),
 						Effect.tapError(error =>
 							Schema.is(McpSchema.InvalidParams)(error) ? answersHere(answered(error)) : Effect.void
 						)
