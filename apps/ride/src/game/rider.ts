@@ -1,5 +1,5 @@
 // One rider as numbers: metres and seconds, along the way, across it and up. The same rules move you, your friends, the computer's riders and the tests.
-import {Number} from 'effect'
+import {Function, Number} from 'effect'
 
 import {clamp} from '#rig/space.ts'
 import type {Mark} from '#room/contract.ts'
@@ -19,8 +19,14 @@ export function quicker(slow: number, dt: number) {
 // Along the way, across it and up.
 export type Spot = {readonly s: number; readonly x: number; readonly y: number}
 
-// What pulls at a rider in this step: the menu's sliders, bent by gifts.
-export type Feel = {dive: number; gravity: number; lift: number}
+// The menu's sliders.
+export type Sliders = {readonly dive: number; readonly gravity: number; readonly lift: number}
+
+// What pulls at a rider in this step: the menu's sliders, bent by gifts. Fast is how fast breaks a heart, spring how much higher a throw goes.
+export type Feel = {dive: number; fast: number; gravity: number; lift: number; spring: number}
+
+// What a gift changes about the one who carries it, before each of their steps.
+export type Knack = (rider: Rider, dt: number) => void
 
 export class Rider {
 	// Along the way, across it (-26 to 26) and up.
@@ -50,7 +56,13 @@ export class Rider {
 	sinceLand = 9
 	thrown = 9
 	hurt = 9
-	readonly feel: Feel = {dive: 4, gravity: 32, lift: 1}
+	readonly feel: Feel = {dive: 4, fast: FAST, gravity: 32, lift: 1, spring: 1}
+	// What its own gift changes about it.
+	knack: Knack = Function.constVoid
+	// What gifts do in this step: the cape is spread, and it is thrown up, so fast up and along.
+	open = false
+	readonly tossed = {along: 0, up: 0}
+	private sliders: Sliders = {dive: 4, gravity: 32, lift: 1}
 
 	constructor(s: number, x: number, y: number) {
 		this.s = s
@@ -79,7 +91,7 @@ export class Rider {
 		this.sinceLand = other.sinceLand
 		this.thrown = other.thrown
 		this.hurt = other.hurt
-		this.setFeel(other.feel)
+		this.sliders = other.sliders
 	}
 
 	spot() {
@@ -107,17 +119,49 @@ export class Rider {
 		this.hurt = mark.hurt
 	}
 
-	setFeel(feel: Readonly<Feel>) {
-		this.feel.dive = feel.dive
-		this.feel.gravity = feel.gravity
-		this.feel.lift = feel.lift
+	// A step begins: what the sliders say, bent by its own gift.
+	begin(dt: number, sliders = this.sliders) {
+		this.sliders = sliders
+		this.feel.dive = sliders.dive
+		this.feel.fast = FAST
+		this.feel.gravity = sliders.gravity
+		this.feel.lift = sliders.lift
+		this.feel.spring = 1
+		this.open = false
+		this.tossed.along = 0
+		this.tossed.up = 0
+		this.knack(this, dt)
+	}
+
+	// For a gift: the cape is wings in this step.
+	spread() {
+		this.open = true
 	}
 
 	// For a gift: how much stronger each pull is during this step.
 	bend(by: Readonly<Partial<Feel>>) {
 		this.feel.dive *= by.dive ?? 1
+		this.feel.fast *= by.fast ?? 1
 		this.feel.gravity *= by.gravity ?? 1
 		this.feel.lift *= by.lift ?? 1
+		this.feel.spring *= by.spring ?? 1
+	}
+
+	// On its way up from a real jump, not a bump.
+	leaps() {
+		return this.air && this.vy > 9
+	}
+
+	// How far away along and across the ground.
+	apart(other: Rider) {
+		return Math.hypot(this.s - other.s, this.x - other.x)
+	}
+
+	// For a gift: throws it up, so fast up and at least so fast along. Only with the thumb up, and not again and again.
+	toss(up: number, along: number) {
+		if (this.hold || this.thrown < 2) return
+		this.tossed.up = Number.max(this.tossed.up, up)
+		this.tossed.along = Number.max(this.tossed.along, along)
 	}
 
 	// For a gift or a rule between riders: metres a second more along, across and up. On the ground only a push up lifts off.
@@ -173,10 +217,15 @@ export class Rider {
 		this.squash = 0.6
 	}
 
-	// Up from a friend's shoulders. From a friend you always fly fast enough.
+	// From a friend you always fly fast enough.
+	hurry() {
+		this.sure = true
+		this.vs = Number.max(this.vs, 45) + 7
+	}
+
+	// Up into the air.
 	launch(up: number) {
 		this.air = true
-		this.sure = true
 		this.vy = up
 		this.thrown = 0
 		this.squash = 0.8

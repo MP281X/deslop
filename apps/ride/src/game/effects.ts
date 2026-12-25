@@ -1,6 +1,7 @@
 // What the air is full of when something happens. The one place that throws strokes about.
 import {Array, Number} from 'effect'
 
+import type {Figure} from './figure.ts'
 import type {Game} from './game.ts'
 import {FAST} from './rider.ts'
 import type {Rider} from './rider.ts'
@@ -15,6 +16,12 @@ const GREEN: readonly Vector[] = [
 	[0.2, 0.46, 0.19],
 	[0.62, 0.77, 0.2],
 	[0.93, 0.6, 0.2]
+]
+const PETALS: readonly Vector[] = [
+	[1, 0.96, 0.92],
+	[0.98, 0.42, 0.56],
+	[0.74, 0.5, 0.95],
+	[1, 0.8, 0.3]
 ]
 const RED: readonly Vector[] = [
 	[1, 0.27, 0.15],
@@ -135,6 +142,92 @@ export function hopped(game: Game, rider: Rider) {
 			life: 0.42,
 			long: game.dice.between(0.8, 1.7),
 			wide: 0.13
+		})
+	}
+}
+
+// Up by a friend's gift.
+export function tossed(game: Game, rider: Rider) {
+	for (const n of Array.range(1, 9)) {
+		game.strokes.put({
+			at: [rider.s + game.dice.between(-1, 1), rider.x + game.dice.between(-1, 1), rider.y],
+			by: [rider.vs * 0.7, game.dice.between(-4, 4), game.dice.between(6, 18)],
+			colour: n % 2 === 0 ? PALE : HONEY,
+			falls: 8,
+			life: 0.4,
+			long: game.dice.between(0.8, 1.7),
+			wide: 0.11
+		})
+	}
+}
+
+// A wave runs out through the ground from under a rider and along with it, so fast outwards.
+export function ringed(game: Game, rider: Rider, out: number) {
+	// Behind the rider is the eye: there it stays low and ends soon.
+	for (const n of Array.range(1, 56)) {
+		const around = (n / 56) * 6.283
+		const speed = out * game.dice.between(0.85, 1)
+		game.strokes.put({
+			at: [rider.s + Math.cos(around) * 2, rider.x + Math.sin(around) * 2, rider.y + 0.4],
+			by: [
+				rider.vs + Math.cos(around) * speed,
+				Math.sin(around) * speed,
+				Math.cos(around) < 0 ? game.dice.between(0, 2) : game.dice.between(5, 10)
+			],
+			colour: n % 2 === 0 ? PALE : oneOf(game, RED),
+			life: game.dice.between(0.35, 0.55) * Number.min(1, 1 + Math.cos(around) * 0.7),
+			long: game.dice.between(1.2, 2.6),
+			wide: 0.3
+		})
+	}
+}
+
+// Flames from the whole body, or what is left of them behind a dive.
+export function burned(game: Game, figure: Figure, dt: number) {
+	// Not into the eye.
+	if (
+		game.isLate ||
+		figure.near < 1 ||
+		!game.isNear(figure) ||
+		game.dice.next() >= dt * 46 ||
+		!game.strokes.isRoomy()
+	) {
+		return
+	}
+	game.strokes.put({
+		at: [
+			figure.rider.s + game.dice.between(-0.5, 0.5),
+			figure.rider.x + game.dice.between(-0.6, 0.6),
+			figure.rider.y + game.dice.between(0.4, 2.8)
+		],
+		by: [figure.rider.vs * 0.76, game.dice.between(-2, 2), figure.rider.vy * 0.7 + game.dice.between(0, 4)],
+		colour: oneOf(game, RED),
+		drag: 0,
+		falls: 0,
+		life: game.dice.between(0.25, 0.42),
+		long: game.dice.between(0.8, 2),
+		wide: 0.2
+	})
+}
+
+// A flower opens somewhere around, and stands there until the ride is past.
+export function bloomed(game: Game, figure: Figure, dt: number) {
+	if (game.isLate || !game.isNear(figure) || game.dice.next() >= dt * 15 || !game.strokes.isRoomy()) return
+	const s = figure.rider.s + game.dice.between(10, 44)
+	const x = figure.rider.x + game.dice.between(-6, 6)
+	const y = game.land.height(x, s)
+	const life = game.dice.between(1.2, 1.8)
+	const colour = oneOf(game, PETALS)
+	for (const side of [-0.35, 0, 0.35]) {
+		game.strokes.put({
+			at: [s, x + side, y + 1.1 - Math.abs(side) * 0.4],
+			by: [0, side, 0.5],
+			colour,
+			drag: 0,
+			falls: 0,
+			life,
+			long: 0.7,
+			wide: 0.24
 		})
 	}
 }

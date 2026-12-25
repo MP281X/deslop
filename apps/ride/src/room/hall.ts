@@ -79,6 +79,7 @@ export class Hall extends Game {
 	private isChanged = false
 	// Rules heard here come from phones, which tell everybody themselves.
 	override readonly tell = Function.constVoid
+	override readonly isNear = Function.constFalse
 
 	// A game goes on from what the first phone knows of it. `now` are seconds of the clock on the wall, here and below.
 	constructor(join: Join, now: number) {

@@ -96,6 +96,11 @@ export class Strokes {
 		)
 	}
 
+	// Whether there is room for what one can do without.
+	isRoomy() {
+		return Array.countBy(this.all, stroke => stroke.age < stroke.life) < STROKES / 2
+	}
+
 	step(dt: number) {
 		for (const stroke of this.all) stroke.step(dt, this.land)
 	}
