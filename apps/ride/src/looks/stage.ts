@@ -1,5 +1,5 @@
 // Minimal WebGL2 layer: programs, VAOs, dynamic buffers, shadow and half-float FBOs, and zero-allocation 4x4 matrices.
-import {MutableHashMap, Number, Option, Predicate} from 'effect'
+import {Array, Function, MutableHashMap, Number, Option, Predicate, Schema} from 'effect'
 
 export type Mat4 = Float32Array<ArrayBuffer>
 
@@ -191,43 +191,60 @@ export function mat4Invert(out: Mat4, a: Mat4): Mat4 {
 	return out
 }
 
-function compileShader(gl: WebGL2RenderingContext, type: number, source: string, label: string) {
+function startShader(gl: WebGL2RenderingContext, program: WebGLProgram, type: number, source: string) {
 	const shader = gl.createShader(type)
-	if (Predicate.isNull(shader)) throw new RangeError(`Failed to create shader ${label}`)
+	if (Predicate.isNull(shader)) throw new RangeError('Shader creation failed')
 	gl.shaderSource(shader, source)
 	gl.compileShader(shader)
-	if (gl.getShaderParameter(shader, gl.COMPILE_STATUS) !== true) {
-		const log = gl.getShaderInfoLog(shader) ?? 'compile failed'
-		gl.deleteShader(shader)
-		throw new RangeError(`Shader compile error (${label}): ${log}`)
-	}
+	gl.attachShader(program, shader)
 	return shader
 }
 
+// A sheet of colour, or one of height and shine.
+const Layers = Schema.Literals(['colour', 'relief'])
+
+// All programs are started at once and asked only when they are first used: so the card builds them side by side.
 export class Program {
 	readonly gl: WebGL2RenderingContext
 	readonly handle: WebGLProgram
+	private readonly label: string
+	private readonly shaders: readonly WebGLShader[]
 	private readonly uniforms = MutableHashMap.empty<string, Option.Option<WebGLUniformLocation>>()
+	private readonly onReady: (program: WebGLProgram) => void
+	private isReady = false
 
-	constructor(gl: WebGL2RenderingContext, vertexSource: string, fragmentSource: string, label: string) {
+	constructor(
+		gl: WebGL2RenderingContext,
+		vertexSource: string,
+		fragmentSource: string,
+		label: string,
+		onReady: (program: WebGLProgram) => void = Function.constVoid
+	) {
 		this.gl = gl
-		const vs = compileShader(gl, gl.VERTEX_SHADER, vertexSource, `${label}:vs`)
-		const fs = compileShader(gl, gl.FRAGMENT_SHADER, fragmentSource, `${label}:fs`)
-		const program = gl.createProgram()
-		gl.attachShader(program, vs)
-		gl.attachShader(program, fs)
-		gl.linkProgram(program)
-		gl.deleteShader(vs)
-		gl.deleteShader(fs)
-		if (gl.getProgramParameter(program, gl.LINK_STATUS) !== true) {
-			const log = gl.getProgramInfoLog(program) ?? 'link failed'
-			gl.deleteProgram(program)
-			throw new RangeError(`Shader link error (${label}): ${log}`)
+		this.label = label
+		this.onReady = onReady
+		this.handle = gl.createProgram()
+		this.shaders = [
+			startShader(gl, this.handle, gl.VERTEX_SHADER, vertexSource),
+			startShader(gl, this.handle, gl.FRAGMENT_SHADER, fragmentSource)
+		]
+		gl.linkProgram(this.handle)
+	}
+
+	private settle() {
+		this.isReady = true
+		if (this.gl.getProgramParameter(this.handle, this.gl.LINK_STATUS) !== true) {
+			const logs = Array.map(this.shaders, shader => this.gl.getShaderInfoLog(shader) ?? '')
+			throw new RangeError(
+				`Shader ${this.label}: ${this.gl.getProgramInfoLog(this.handle) ?? ''} ${Array.join(logs, ' ')}`
+			)
 		}
-		this.handle = program
+		for (const shader of this.shaders) this.gl.deleteShader(shader)
+		this.onReady(this.handle)
 	}
 
 	use() {
+		if (!this.isReady) this.settle()
 		this.gl.useProgram(this.handle)
 	}
 
@@ -298,6 +315,12 @@ export type RenderTarget = {
 	readonly width: number
 }
 
+export type DeepTarget = RenderTarget & {
+	readonly buffers: readonly WebGLRenderbuffer[]
+	readonly depth: WebGLTexture
+	readonly smooth: WebGLFramebuffer
+}
+
 export class Stage {
 	readonly canvas: HTMLCanvasElement
 	readonly gl: WebGL2RenderingContext
@@ -353,10 +376,6 @@ export class Stage {
 		this.height = Number.max(1, Number.round(cssHeight * dpr, 0))
 		if (this.canvas.width !== this.width) this.canvas.width = this.width
 		if (this.canvas.height !== this.height) this.canvas.height = this.height
-	}
-
-	program(vs: string, fs: string, label: string) {
-		return new Program(this.gl, vs, fs, label)
 	}
 
 	bindScreen() {
@@ -426,12 +445,18 @@ export class Stage {
 		return this.uploadTexture2D(width, height, Option.some(pixels), options)
 	}
 
-	createCanvasTexture(canvas: HTMLCanvasElement, options: {readonly aniso?: number; readonly mipmap?: boolean} = {}) {
+	// A sheet painted in two dimensions, lying on its foot. `relief` keeps red and green alone.
+	createCanvasTexture(canvas: HTMLCanvasElement, use: typeof Layers.Type) {
 		const tex = this.gl.createTexture()
 		this.gl.bindTexture(this.gl.TEXTURE_2D, tex)
+		this.gl.pixelStorei(this.gl.UNPACK_FLIP_Y_WEBGL, 1)
+		if (use === 'colour') {
+			this.gl.texImage2D(this.gl.TEXTURE_2D, 0, this.gl.RGBA8, this.gl.RGBA, this.gl.UNSIGNED_BYTE, canvas)
+		} else {
+			this.gl.texImage2D(this.gl.TEXTURE_2D, 0, this.gl.RG8, this.gl.RG, this.gl.UNSIGNED_BYTE, canvas)
+		}
 		this.gl.pixelStorei(this.gl.UNPACK_FLIP_Y_WEBGL, 0)
-		this.gl.texImage2D(this.gl.TEXTURE_2D, 0, this.gl.RGBA8, this.gl.RGBA, this.gl.UNSIGNED_BYTE, canvas)
-		this.configureTexture({...options, clamp: true, linear: true})
+		this.configureTexture({aniso: 8, linear: true, mipmap: true})
 		return tex
 	}
 
@@ -480,6 +505,66 @@ export class Stage {
 		// oxlint-disable-next-line unicorn/no-null -- WebGL unbind requires null
 		this.gl.bindFramebuffer(this.gl.FRAMEBUFFER, null)
 		return {fbo, height: size, texture, width: size} satisfies RenderTarget
+	}
+
+	// A picture with its depth, both to be read afterwards. With samples it is drawn smooth first, and settled by `settle`.
+	createDeepTarget(width: number, height: number, options: {readonly samples?: number; readonly sharp?: boolean} = {}) {
+		const gl = this.gl
+		const flat = this.createColorTarget(width, height, {linear: options.sharp !== true})
+		const depth = this.uploadTexture2D(width, height, Option.none(), {
+			clamp: true,
+			format: gl.DEPTH_COMPONENT,
+			internalFormat: gl.DEPTH_COMPONENT24,
+			linear: false,
+			type: gl.UNSIGNED_INT
+		})
+		gl.bindFramebuffer(gl.FRAMEBUFFER, flat.fbo)
+		gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.TEXTURE_2D, depth, 0)
+		const samples = options.samples ?? 0
+		if (samples === 0) return {...flat, buffers: [], depth, smooth: flat.fbo} satisfies DeepTarget
+		const smooth = gl.createFramebuffer()
+		gl.bindFramebuffer(gl.FRAMEBUFFER, smooth)
+		function buffer(format: number, spot: number) {
+			const made = gl.createRenderbuffer()
+			gl.bindRenderbuffer(gl.RENDERBUFFER, made)
+			gl.renderbufferStorageMultisample(gl.RENDERBUFFER, samples, format, width, height)
+			gl.framebufferRenderbuffer(gl.FRAMEBUFFER, spot, gl.RENDERBUFFER, made)
+			return made
+		}
+		const buffers = [buffer(gl.RGBA8, gl.COLOR_ATTACHMENT0), buffer(gl.DEPTH_COMPONENT24, gl.DEPTH_ATTACHMENT)]
+		return {...flat, buffers, depth, smooth} satisfies DeepTarget
+	}
+
+	bindSmooth(target: DeepTarget) {
+		this.gl.bindFramebuffer(this.gl.FRAMEBUFFER, target.smooth)
+		this.gl.viewport(0, 0, target.width, target.height)
+	}
+
+	settle(target: DeepTarget) {
+		if (target.smooth === target.fbo) return
+		this.gl.bindFramebuffer(this.gl.READ_FRAMEBUFFER, target.smooth)
+		this.gl.bindFramebuffer(this.gl.DRAW_FRAMEBUFFER, target.fbo)
+		this.gl.blitFramebuffer(
+			0,
+			0,
+			target.width,
+			target.height,
+			0,
+			0,
+			target.width,
+			target.height,
+			this.gl.COLOR_BUFFER_BIT + this.gl.DEPTH_BUFFER_BIT,
+			this.gl.NEAREST
+		)
+	}
+
+	free(target: DeepTarget | RenderTarget) {
+		this.gl.deleteTexture(target.texture)
+		this.gl.deleteFramebuffer(target.fbo)
+		if (!Predicate.hasProperty(target, 'depth')) return
+		this.gl.deleteTexture(target.depth)
+		if (target.smooth !== target.fbo) this.gl.deleteFramebuffer(target.smooth)
+		for (const made of target.buffers) this.gl.deleteRenderbuffer(made)
 	}
 
 	dispose() {

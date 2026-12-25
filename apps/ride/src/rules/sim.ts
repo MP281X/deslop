@@ -1,6 +1,7 @@
 // The rules, without a picture. He is closed until a blow of his gets its answer; then he is open, and the air is where it counts.
 import {Array, Function, MutableHashSet, MutableRef, Number, Option, Predicate, Schema, Struct, pipe} from 'effect'
 
+import type {Foe, FoeSyncMark} from './foe.ts'
 import {boxPoint, cut, push, segBox, segSeg, whip} from './hits.ts'
 import type {BladeEdge, Capsule, OrientedBox} from './hits.ts'
 import {add, clamp, damp, fx, fz, hyp2, len, lerp, mul, rng, rx, rz, sub, unit, wrap} from './math.ts'
@@ -9,32 +10,18 @@ import {MOVE, dive, force, fresh, jump, landed, lay, rise, steer, tick, touch, w
 import type {MoveBody, MoveState} from './move.ts'
 import {MOVES} from './moves.ts'
 import type {ActionKind, MoveSpec} from './moves.ts'
-import {
-	HL,
-	HT,
-	HW,
-	LIT,
-	blade,
-	bonesBoss,
-	capsule,
-	partAt,
-	poseBoss,
-	posePerson,
-	reachArm,
-	shapes,
-	shieldBox
-} from './pose.ts'
-import type {BossBones, BossPose, PersonPose, PosedBoss, PosedPerson} from './pose.ts'
+import {HL, HT, HW, LIT, blade, bonesBoss, capsule, partAt, poseBoss, reachArm, shapes, shieldBox} from './pose.ts'
+import type {Bladed, BossBones, BossPose, PosedBoss} from './pose.ts'
 import {depth, escape, solid} from './solid.ts'
 import type {Things} from './solid.ts'
 
 import type {BlowKind, BlowSpec, BossSpec, BossState, BossTrick} from '#bosses/boss.ts'
 import {DOORMAN} from '#bosses/doorman.ts'
+import {BLOT} from '#enemies/blot.ts'
 import type {EnemySpec} from '#enemies/enemy.ts'
-import {SHADE} from '#enemies/shade.ts'
 import {EDGE, Ground, HALF} from '#places/place.ts'
 import type {PlaceSpec, Stub, Tile} from '#places/place.ts'
-import {TOWER} from '#places/tower.ts'
+import {STREET} from '#places/street.ts'
 import {TileState} from '#room/shared.ts'
 import type {FighterState, MoveKind, WeaponId} from '#room/shared.ts'
 import {KIT, WEAPON_BY_ID} from '#weapons/list.ts'
@@ -42,28 +29,25 @@ import {KIT, WEAPON_BY_ID} from '#weapons/list.ts'
 // oxlint-disable-next-line @deslop/lint/no-barrel-module -- play.ts imports ActionKind from sim.ts
 export type {ActionKind}
 
-export const BUFFER = 0.22
+export const BUFFER = 0.24
+// So long after a cut the next one still belongs to it.
+export const LATE = 0.26
+// Pressed so shortly before what you land on, it throws you higher.
+const TIMED = 0.16
+// A roll: how long it lasts, and from when to when nothing touches you.
+export const ROLL = {end: 0.6, safe: [0.04, 0.42], slow: 4.2, v: 10.6} as const
+// How long you lie there before you get up alone.
+export const DOWN = 3.2
 export const HAND = 0.1
 export const STEP = 1 / 120
 export const MAX_PLAYERS = 8
 // Single parry window (seconds) for thumbs, replacing the wider 280 ms prototype allowance.
 export const THUMB_PARRY = 0.2
 // What he can bear for 1 to 8 players so every fight lasts about the same time.
-export const TOUGH = [0.42, 1.25, 1.95, 2.35, 2.9, 3.6, 3.9, 4.2] as const
+export const TOUGH = [0.32, 1.25, 1.95, 2.35, 2.9, 3.6, 3.9, 4.2] as const
 export const HELPED = 0.5
 
-const HelpKindSchema = Schema.Literals([
-	'crash',
-	'fin',
-	'hand',
-	'knee',
-	'parry',
-	'ramp',
-	'spin',
-	'spring',
-	'trip',
-	'yank'
-])
+const HelpKindSchema = Schema.Literals(['crash', 'fin', 'hand', 'knee', 'parry', 'ramp', 'spin', 'spring', 'trip'])
 export type HelpKind = typeof HelpKindSchema.Type
 // How long he is helpless by what happened, and how many hits before he is back.
 export const HELP: Readonly<Record<HelpKind, {readonly hits: number; readonly t: number}>> = {
@@ -75,8 +59,7 @@ export const HELP: Readonly<Record<HelpKind, {readonly hits: number; readonly t:
 	ramp: {hits: 2, t: 1.2},
 	spin: {hits: 2, t: 0.8},
 	spring: {hits: 2, t: 0.8},
-	trip: {hits: 2, t: 1},
-	yank: {hits: 2, t: 0.9}
+	trip: {hits: 2, t: 1}
 }
 
 // SHARE: max fraction of the fight he may be helpless; APART: minimum seconds between two broken guards.
@@ -129,7 +112,6 @@ export const SimNotice = Schema.TaggedUnion({
 	Pass: {at: Vec3Schema, fighterId: Schema.Int},
 	Pull: {fighterId: Schema.Int, targetId: Schema.Int},
 	Raised: {fighterId: Schema.Int, returned: Schema.Boolean},
-	Rope: {fighterId: Schema.Int},
 	StubBroke: {i: Schema.Int},
 	Take: {fighterId: Schema.Int}
 })
@@ -159,7 +141,6 @@ function trickForHabit(k: BlowKind, p: Fighter) {
 	if (habit.a === 'left' || habit.a === 'right') {
 		return Option.some<BossTrick>({kind: 'side', side: habit.a === 'right' ? 1 : -1})
 	}
-	if (habit.a === 'rope') return Option.some<BossTrick>({kind: 'quick', side: 1})
 	return Option.some<BossTrick>({kind: 'late', side: -1})
 }
 
@@ -181,7 +162,7 @@ function buildSimConfig(options: SimOptions) {
 	return {
 		boss: options.boss ?? DOORMAN,
 		drill: options.drill ?? false,
-		enemy: options.enemy ?? SHADE,
+		enemy: options.enemy ?? BLOT,
 		equal: options.equal ?? false,
 		friends: options.friends ?? 2,
 		learn: options.learn ?? false,
@@ -189,7 +170,7 @@ function buildSimConfig(options: SimOptions) {
 		love: options.love ?? 1.9,
 		more: options.more ?? 0.19,
 		only: Option.fromNullishOr(options.only),
-		place: options.place ?? TOWER,
+		place: options.place ?? STREET,
 		seed: options.seed ?? 1,
 		tough: Option.fromNullishOr(options.tough),
 		wary: options.wary ?? 0.55
@@ -201,7 +182,7 @@ function parryLimit(p: Fighter) {
 }
 
 function isCalm(p: Fighter) {
-	return p.calm > (p.thumb ? 0.28 : 0.4)
+	return p.calm > 0.32
 }
 
 function canParryBlow(b: Doorman, k: BlowKind, p: Fighter) {
@@ -223,6 +204,11 @@ function testBlowSweep(b: Doorman, k: BlowKind, target: Capsule, pad: number) {
 		return {arm: true, from, hit: whip(from, to, target, pad), to}
 	}
 	return {arm: false, from: b.was.door, hit: push(b.was.door, b.bones.door, target, pad), to: b.bones.door}
+}
+
+// A heavy cut counts twice against the small ones.
+export function powerOf(spec: MoveSpec) {
+	return spec.dmg > 30 ? 2 : 1
 }
 
 export type FighterInput = {
@@ -269,17 +255,6 @@ export function makeChain(): Chain {
 		t: 0,
 		who: Option.none()
 	}
-}
-
-export type RopeTarget = {
-	readonly boss: boolean
-	readonly miss: boolean
-	readonly stub: Option.Option<Stub>
-	// oxlint-disable-next-line @deslop/lint/absence-is-option -- play.ts checks r.who === undefined
-	readonly who?: Fighter
-	x: number
-	y: number
-	z: number
 }
 
 export type WallRef = {readonly i: number | string; readonly x: number; readonly z: number}
@@ -363,7 +338,6 @@ export type HandInput = {
 	readonly calm: number
 	readonly clear: number
 	readonly force: number
-	readonly pace: number
 	readonly thumb: boolean
 	readonly tired: boolean
 }
@@ -387,13 +361,6 @@ export type FighterSyncMark = FighterVitalsInput & {
 	readonly mx: number
 	readonly mz: number
 	readonly n: number
-	readonly rope: Option.Option<{
-		readonly boss: boolean
-		readonly miss: boolean
-		readonly x: number
-		readonly y: number
-		readonly z: number
-	}>
 	readonly s: FighterState
 	readonly sprint: boolean
 	readonly t: number
@@ -442,21 +409,6 @@ export type BossSyncMark = {
 	readonly z: number
 }
 
-export type FoeSyncMark = {
-	readonly backWait: number
-	readonly pieces: number
-	readonly s: FighterState
-	readonly t: number
-	readonly vx: number
-	readonly vy: number
-	readonly vz: number
-	readonly wind: number
-	readonly x: number
-	readonly y: number
-	readonly yaw: number
-	readonly z: number
-}
-
 export type WatchCut = (p: Fighter, a: BladeEdge, b: BladeEdge) => void
 export type WatchBlow = (
 	p: Fighter,
@@ -469,8 +421,7 @@ export type WatchBlow = (
 
 export type BlowCheckFn = (boss: Doorman, person: Fighter, at: Vec3, isRing: boolean) => boolean
 
-export class Fighter implements PosedPerson, MoveBody {
-	readonly foe: boolean = false
+export class Fighter implements Bladed, MoveBody {
 	readonly home: readonly [number, number]
 	readonly id: number
 	readonly sim: Sim
@@ -497,9 +448,7 @@ export class Fighter implements PosedPerson, MoveBody {
 	dz = 1
 	eye: Option.Option<number> = Option.none()
 	falls = 0
-	fast = 0.05
 	firstMove: Option.Option<MoveKind> = Option.none()
-	foot = 0
 	force = 1
 	goal: Option.Option<string> = Option.none()
 	private got: readonly GotSlot[] = ['weapon']
@@ -514,29 +463,24 @@ export class Fighter implements PosedPerson, MoveBody {
 	k: Option.Option<MoveKind> = Option.none()
 	keep = false
 	last: Option.Option<BladeEdge> = Option.none()
-	lastRun = 0
 	long = 1.3
 	m: Option.Option<MoveSpec> = Option.none()
-	mix = 1
+	// Pressed before the last cut was through: every next one comes out dull, until the hand rests a moment.
+	mash = false
 	mv: MoveState = fresh()
 	mx = 0
 	mz = 0
 	n = 0
 	onRamp = false
-	pace = 1
+	// Seconds between two presses, lately.
+	private pace = 1
 	pieces = 3
-	pose: Option.Option<PersonPose> = Option.none()
-	poseKey = ''
 	power = 1
-	prev: Option.Option<PersonPose> = Option.none()
-	raise = 0
-	rb = -1
+	pullWait = 0
 	rest = 9
-	rope: Option.Option<RopeTarget> = Option.none()
-	ropeWait = 0
-	run = 0
 	s: FighterState = 'free'
 	saves = 0
+	sinceCut = 9
 	sinceDodge = 9
 	sinceJump = 9
 	// Two empty skill slots ready for future skills.
@@ -545,11 +489,12 @@ export class Fighter implements PosedPerson, MoveBody {
 	sprint = false
 	t = 0
 	tgt: Option.Option<{readonly s: string; readonly x: number; readonly y: number; readonly z: number}> = Option.none()
+	through: readonly string[] = []
 	thumb = false
 	tilt = 0
 	tired = false
 	up = false
-	v0 = 12.5
+	v0: number = ROLL.v
 	vx = 0
 	vy = 0
 	vz = 0
@@ -582,7 +527,7 @@ export class Fighter implements PosedPerson, MoveBody {
 		this.idle = 0
 		this.mv = fresh()
 		this.force = 1
-		this.v0 = 12.5
+		this.v0 = ROLL.v
 		this.long = this.w.long
 		this.act = Option.none()
 		this.saves = 0
@@ -602,12 +547,9 @@ export class Fighter implements PosedPerson, MoveBody {
 		this.buf = Option.none()
 		this.bufT = 0
 		this.tgt = Option.none()
-		this.rope = Option.none()
-		this.ropeWait = 0
 		this.sinceDodge = 9
 		this.sinceJump = 9
 		this.tired = false
-		this.raise = 0
 		this.airDodge = false
 		this.sprint = false
 		this.mx = 0
@@ -617,15 +559,12 @@ export class Fighter implements PosedPerson, MoveBody {
 		this.hop = 0
 		this.wantHop = 0
 		this.air = 0
-		this.pose = Option.none()
-		this.poseKey = ''
 		this.last = Option.none()
 		this.up = false
 		this.rest = 9
 		this.calm = 9
 		this.any = 9
 		this.clear = 9
-		this.pace = 1
 		this.firstMove = Option.none()
 		this.slip = false
 		this.inChain = false
@@ -637,7 +576,10 @@ export class Fighter implements PosedPerson, MoveBody {
 		this.wallT = -9
 		this.cutBy = ''
 		this.cutBy2 = ''
-		this.rb = -1
+		this.mash = false
+		this.pace = 1
+		this.sinceCut = 9
+		this.pullWait = 0
 	}
 
 	get chain() {
@@ -651,11 +593,6 @@ export class Fighter implements PosedPerson, MoveBody {
 	hold(k: WeaponId) {
 		this.weapon = k
 		this.long = WEAPON_BY_ID[k].long
-	}
-
-	struck(p: Fighter, at: Vec3) {
-		if (!this.foe) return
-		this.nudge(p, Math.atan2(this.x - p.x, this.z - p.z), at, 0.8)
 	}
 
 	applyVitals(vitals: FighterVitalsInput) {
@@ -678,7 +615,6 @@ export class Fighter implements PosedPerson, MoveBody {
 		this.calm = hand.calm
 		this.clear = hand.clear
 		this.force = clamp(hand.force, 0.3, 2)
-		this.pace = hand.pace
 		this.thumb = hand.thumb
 		this.tired = hand.tired
 	}
@@ -730,7 +666,6 @@ export class Fighter implements PosedPerson, MoveBody {
 		this.airDodge = mark.airDodge
 		this.sprint = mark.sprint
 		this.applyVitals(mark)
-		this.rope = Option.map(mark.rope, r => ({boss: r.boss, miss: r.miss, stub: Option.none(), x: r.x, y: r.y, z: r.z}))
 	}
 
 	// What somebody's own machine says of them. When they can be hurt, and whether they lie there, is said here.
@@ -802,18 +737,6 @@ export class Fighter implements PosedPerson, MoveBody {
 
 	recordGraze() {
 		this.graze = true
-		this.vy = Number.max(this.vy, 1)
-	}
-
-	recordRaiseHit(mark: number) {
-		this.rb = mark
-		this.raise = Number.increment(this.raise)
-		return this.raise >= this.lift
-	}
-
-	addRaise() {
-		this.raise = Number.increment(this.raise)
-		return this.raise >= this.lift
 	}
 
 	markClang(awayYaw: number) {
@@ -824,14 +747,12 @@ export class Fighter implements PosedPerson, MoveBody {
 		if (!this.ground) this.vy = 5
 	}
 
-	applyAirCutLift(
-		vy: number,
-		options: {readonly clearAirDodge?: boolean; readonly hop?: number; readonly toFree?: boolean} = {}
-	) {
-		this.vy = options.toFree === true ? vy : Number.max(this.vy, vy)
-		if (options.clearAirDodge === true) this.airDodge = false
-		if (Predicate.isNotUndefined(options.hop)) this.hop = options.hop
-		if (options.toFree === true) this.go('free')
+	// Straight down onto something: it throws you up again.
+	rebound(vy: number) {
+		this.vy = vy
+		this.hop = 0.2
+		this.airDodge = false
+		this.go('free')
 	}
 
 	applyParryState() {
@@ -922,7 +843,6 @@ export class Fighter implements PosedPerson, MoveBody {
 	}
 
 	launchPulled(by: Fighter, vx: number, vy: number, vz: number) {
-		this.rope = Option.none()
 		this.go('free')
 		this.vy = vy
 		this.vx = vx
@@ -937,6 +857,31 @@ export class Fighter implements PosedPerson, MoveBody {
 		this.last = Option.some(edge)
 	}
 
+	get help() {
+		return 1 + Number.min(1.2, 0.2 * this.sim.falls)
+	}
+
+	goesThrough(key: string) {
+		this.through = Array.takeRight([...this.through, key], 8)
+	}
+
+	// Something small leaps at you: what comes of it.
+	meets(by: Foe) {
+		if (this.s === 'down' || this.s === 'rise') return ''
+		if (this.safe) {
+			this.sim.emitClean(this, {over: false})
+			return 'roll'
+		}
+		if (this.s === 'brace' || (this.s === 'move' && this.t < parryLimit(this) && isCalm(this))) {
+			this.done = true
+			this.inv = Number.max(this.inv, 0.25)
+			return 'parry'
+		}
+		if (this.inv > 0) return ''
+		this.hit(by, 0.7, [this.x, Number.increment(this.y), this.z])
+		return 'hurt'
+	}
+
 	get cracked() {
 		return this.pieces === 1
 	}
@@ -946,23 +891,9 @@ export class Fighter implements PosedPerson, MoveBody {
 	}
 
 	get safe() {
-		return this.s === 'dodge' && this.t < (this.tired ? 0.13 : 0.29) + (this.thumb ? 0.07 : 0)
-	}
-
-	// Hammering every button (more than five presses a second for a while): wild cuts are worth a third.
-	get aimed() {
-		return this.pace < 0.19 ? 0.35 : 1
-	}
-
-	// Cuts of friends that get you up: more every time.
-	get lift() {
-		return Number.min(12, 3 * this.falls)
-	}
-
-	// How long you lie there before you come back by yourself.
-	get wait0() {
-		if (this.sim.people.length === 1) return 4
-		return Number.min(this.sim.people.length === 2 ? 8 : 12, (this.sim.people.length === 2 ? 4 : 5) + 2 * this.falls)
+		return (
+			this.s === 'dodge' && Number.between(this.t, {maximum: this.tired ? 0.18 : ROLL.safe[1], minimum: ROLL.safe[0]})
+		)
 	}
 
 	floor() {
@@ -986,7 +917,7 @@ export class Fighter implements PosedPerson, MoveBody {
 		this.aim = Option.fromNullishOr(options.aim)
 		this.clear = this.any
 		this.any = 0
-		this.pace = Number.min(1, this.pace + (Number.min(1, this.clear) - this.pace) * 0.3)
+		this.pace += (Number.min(1, this.clear) - this.pace) * 0.3
 		const cutting = a === 'light' || a === 'heavy'
 		if (cutting && !this.ground && !this.slip && this.shouldSlipAirCut()) {
 			this.slip = true
@@ -994,15 +925,22 @@ export class Fighter implements PosedPerson, MoveBody {
 			this.sim.say('slip', {who: this})
 		}
 		if (cutting) {
+			if (this.isEarly || this.pace < 0.19) this.mash = true
+			else if (this.rest > 0.34) this.mash = false
 			this.calm = this.rest
 			this.rest = 0
 		}
 		this.buf = Option.some(a)
-		this.bufT = this.thumb ? 0.3 : BUFFER
+		this.bufT = BUFFER
+	}
+
+	// Before the cut on the ground is through.
+	private get isEarly() {
+		return this.s === 'move' && Option.exists(this.m, m => !m.air && this.t < m.next - 0.03)
 	}
 
 	private shouldSlipAirCut() {
-		if (this.rest < 0.2) return true
+		if (this.rest < 0.17) return true
 		return (
 			this.s === 'move' &&
 			Option.exists(this.m, Struct.get('air')) &&
@@ -1023,7 +961,6 @@ export class Fighter implements PosedPerson, MoveBody {
 		if (this.s === 'free' || this.s === 'brace') return true
 		if (a === 'jump' && this.mv.pound > 0 && this.ground) return true
 		if (this.s === 'dodge') return this.canCancelDodge(a)
-		if (this.s === 'rope') return this.t > 0.1 && (a === 'dodge' || this.near(2.6))
 		if (this.s === 'cash') return this.t > 0.2
 		if (this.s === 'move') return this.canCancelMove(a)
 		if (this.s === 'hurt') return a === 'dodge' && this.t > 0.3
@@ -1031,15 +968,13 @@ export class Fighter implements PosedPerson, MoveBody {
 	}
 
 	private canCancelDodge(a: ActionKind) {
-		if (a === 'dodge') return this.t > 0.34
-		if (a === 'jump') return this.t > 0.12
-		return this.t > 0.22
+		return this.t > (a === 'jump' ? 0.3 : 0.5)
 	}
 
 	private canCancelMove(a: ActionKind) {
 		return Option.exists(this.m, m => {
 			if (Option.contains(this.k, 'plunge')) return a === 'dodge' && this.t > 0.12
-			if (a === 'dodge' || a === 'rope') return !Number.between(this.t, {maximum: m.on[1], minimum: m.on[0]})
+			if (a === 'dodge') return !Number.between(this.t, {maximum: m.on[1], minimum: m.on[0]})
 			return this.t >= m.next
 		})
 	}
@@ -1059,7 +994,6 @@ export class Fighter implements PosedPerson, MoveBody {
 			this.stepActiveState(dt, stick, want, input)
 		}
 		this.stepMotion(dt)
-		posePerson(this, this.sim.boss, dt, this.sim.time)
 		if (this.s === 'move') this.sim.cutSwing(this)
 	}
 
@@ -1069,9 +1003,10 @@ export class Fighter implements PosedPerson, MoveBody {
 		this.inv -= dt
 		this.bump -= dt
 		this.bufT -= dt
-		this.ropeWait -= dt
+		this.pullWait -= dt
 		this.hop -= dt
 		this.wantHop -= dt
+		this.sinceCut = this.s === 'move' ? 0 : this.sinceCut + dt
 		this.sinceDodge += dt
 		this.sinceJump += dt
 		tick(this, dt, this.ground)
@@ -1089,7 +1024,7 @@ export class Fighter implements PosedPerson, MoveBody {
 		this.vz = damp(this.vz, 0, 8, dt)
 		this.buf = Option.none()
 		if (
-			this.t > this.wait0 &&
+			this.t > DOWN &&
 			!this.sim.lost &&
 			!this.sim.won &&
 			(this.sim.people.length < 3 || Array.some(this.sim.people, p => p.s !== 'down')) &&
@@ -1125,8 +1060,6 @@ export class Fighter implements PosedPerson, MoveBody {
 			this.moveStep(dt)
 		} else if (this.s === 'dodge') {
 			this.stepDodge()
-		} else if (this.s === 'rope') {
-			this.ropeStep(dt)
 		} else {
 			this.stepRecovery(dt)
 		}
@@ -1178,12 +1111,11 @@ export class Fighter implements PosedPerson, MoveBody {
 	}
 
 	private stepDodge() {
-		const k = clamp(this.t / 0.42)
-		const v = this.v0 * (1 - k * k * (this.air0 ? 0.2 : 0.85))
+		const v = lerp(this.v0, ROLL.slow, clamp(this.t / ROLL.end))
 		this.vx = this.dx * v
 		this.vz = this.dz * v
 		if (this.air0 && this.t < 0.16) this.vy = Number.max(this.vy, -0.5)
-		if (this.t > 0.42) this.go('free')
+		if (this.t > ROLL.end) this.go('free')
 	}
 
 	private stepRecovery(dt: number) {
@@ -1203,9 +1135,7 @@ export class Fighter implements PosedPerson, MoveBody {
 
 	private stepMotion(dt: number) {
 		const wasGround: boolean = this.ground
-		if (this.s !== 'rope') {
-			this.vy -= this.gravityRate() * (this.mv.trick === 'long' ? MOVE.long.g : 1) * dt
-		}
+		this.vy -= this.gravityRate() * (this.mv.trick === 'long' ? MOVE.long.g : 1) * dt
 		const y0: number = this.y
 		const x0: number = this.x
 		const z0: number = this.z
@@ -1240,13 +1170,12 @@ export class Fighter implements PosedPerson, MoveBody {
 
 	private gravityRate() {
 		if (this.s === 'move' && Option.contains(this.k, 'plunge') && this.t > 0.1) return 60
-		if (this.vy < 0) return this.chain.n > 0 ? 19 : MOVE.down
-		return MOVE.up
+		return this.vy < 0 ? MOVE.down : MOVE.up
 	}
 
 	private resolveFloor(options: {readonly wasGround: boolean}) {
 		const floorY = this.floor()
-		if (options.wasGround && this.vy <= 0 && this.s !== 'rope' && this.y - floorY < 0.35) this.y = floorY
+		if (options.wasGround && this.vy <= 0 && this.y - floorY < 0.35) this.y = floorY
 		if (this.y <= floorY) {
 			const fallVy: number = this.vy
 			this.y = floorY
@@ -1281,7 +1210,6 @@ export class Fighter implements PosedPerson, MoveBody {
 			this.y - this.sim.boss.base >= 3.2 ||
 			this.y - this.sim.boss.base <= -1.5 ||
 			this.s === 'dodge' ||
-			this.s === 'rope' ||
 			this.onRamp
 		) {
 			return
@@ -1371,7 +1299,6 @@ export class Fighter implements PosedPerson, MoveBody {
 	stand() {
 		this.go('rise')
 		this.inv = 1.6
-		this.raise = 0
 		this.pieces = 2
 		this.bruise = 0
 		this.sim.emitRaised(this, {returned: false})
@@ -1395,7 +1322,6 @@ export class Fighter implements PosedPerson, MoveBody {
 		this.inv = 2.2
 		this.pieces = 2
 		this.bruise = 0
-		this.raise = 0
 		const heal = boss.spec.full / boss.spec.slabs / Number.max(1, this.sim.weight)
 		boss.dmg = Number.max(boss.face === 2 ? boss.spec.full / 2 : 0, boss.dmg - heal)
 		this.sim.emitRaised(this, {returned: true})
@@ -1495,7 +1421,7 @@ export class Fighter implements PosedPerson, MoveBody {
 	}
 
 	private canBounceWithFeet() {
-		if (this.slip || this.vy > 0 || this.ground || this.s === 'rope') return false
+		if (this.slip || this.vy > 0 || this.ground) return false
 		if (this.s !== 'move') return true
 		const airStart = Option.exists(this.m, Struct.get('air')) && !this.done && this.t < 0.17
 		return !Option.contains(this.k, 'plunge') && !airStart
@@ -1506,6 +1432,7 @@ export class Fighter implements PosedPerson, MoveBody {
 			onNone: () => {
 				if (len(sub(foot, o.at)) >= 0.3 + o.r + HAND || y0 + 0.3 <= o.at[1]) return false
 				this.bounce(o.k, 8.4, o.at)
+				this.treads(o.k)
 				Option.map(o.who, stepped => {
 					this.sim.say('stepped', {who: stepped})
 				})
@@ -1519,14 +1446,24 @@ export class Fighter implements PosedPerson, MoveBody {
 		})
 	}
 
+	private treads(k: string) {
+		if (this.sim.authority === 'client') return
+		pipe(
+			this.sim.foes,
+			Array.findFirst(f => k === `foe${f.id}`),
+			Option.map(f => {
+				f.trod(this)
+			})
+		)
+	}
+
 	bounce(k: string, vy: number, at: Vec3) {
 		const again = this.did(k)
-		const boost = this.wantHop > 0 ? vy + 1.8 : vy
+		const boost = this.wantHop > 0 ? vy + 3 : vy
 		this.vy = again ? boost * 0.72 : boost
 		this.hop = 0.24
 		this.wantHop = 0
 		this.airDodge = false
-		this.ropeWait = Number.min(this.ropeWait, 0.15)
 		if (this.s !== 'free') this.go('free')
 		if (!again) this.link(k, at)
 		this.sim.emitHop(this, at, k, {again})
@@ -1564,13 +1501,9 @@ export class Fighter implements PosedPerson, MoveBody {
 			this.doJump(stick, input)
 			return
 		}
-		if (this.slip && !this.ground) return
-		if (a === 'rope') {
-			this.throwRope(stick, want)
-			return
-		}
+		if ((this.slip || this.mash) && !this.ground) return
 		if (a === 'heavy') {
-			this.doHeavy()
+			this.doHeavy(stick, want)
 			return
 		}
 		this.doLight()
@@ -1587,14 +1520,14 @@ export class Fighter implements PosedPerson, MoveBody {
 			this.airDodge = true
 		}
 		const y = stick > 0.2 ? want : this.yaw + Math.PI
-		this.tired = this.sinceDodge < 0.62
+		this.tired = this.sinceDodge < 0.75
 		this.sinceDodge = 0
 		this.dx = fx(y)
 		this.dz = fz(y)
 		this.back = stick <= 0.2
 		if (!this.back && Option.isNone(this.tgt)) this.yaw = y
 		this.air0 = !onGround
-		this.v0 = Number.clamp(Number.increment(hyp2(this.vx, this.vz)), {maximum: MOVE.top, minimum: 12.5})
+		this.v0 = Number.clamp(Number.increment(hyp2(this.vx, this.vz)), {maximum: MOVE.top, minimum: ROLL.v})
 		if (this.air0) {
 			this.mv.used = false
 			dive(this, input.mx, input.mz)
@@ -1640,7 +1573,12 @@ export class Fighter implements PosedPerson, MoveBody {
 		this.sim.say('jump', {v: this.mv.trick, who: this})
 	}
 
-	private doHeavy() {
+	private doHeavy(stick: number, want: number) {
+		if (this.mash && this.ground) {
+			this.swing('dull')
+			return
+		}
+		if (this.w.pull && this.ground && stick > 0.3 && this.pull(want)) return
 		if (this.ground && this.w.wide) {
 			this.go('brace')
 			this.keep = true
@@ -1664,10 +1602,14 @@ export class Fighter implements PosedPerson, MoveBody {
 			this.swing(Option.getOrElse(this.airNext, Function.constant('air' as const)))
 			return
 		}
+		if (this.mash) {
+			this.swing('dull')
+			return
+		}
 		const nextGround: MoveKind = pipe(
 			this.m,
 			Option.flatMap(m =>
-				this.s === 'move' && Predicate.isNotUndefined(m.then) && !m.air ? Option.some(m.then) : Option.none()
+				this.sinceCut < LATE && Predicate.isNotUndefined(m.then) && !m.air ? Option.some(m.then) : Option.none()
 			),
 			Option.getOrElse(() => Option.getOrElse(this.firstMove, Function.constant('l1' as const)))
 		)
@@ -1676,7 +1618,7 @@ export class Fighter implements PosedPerson, MoveBody {
 	}
 
 	private kick() {
-		this.wantHop = 0.22
+		this.wantHop = TIMED
 		if (this.tryWallKick()) return
 		if (!this.sim.boss.alive) return
 		this.trySpringKick()
@@ -1749,9 +1691,8 @@ export class Fighter implements PosedPerson, MoveBody {
 				this.vx *= 0.4
 				this.vz *= 0.4
 			}
-		} else if (Option.isNone(this.goal)) {
-			this.vy = Number.max(this.vy, 1.2)
-			if (stick > 0.2) this.yaw = aimYaw
+		} else if (Option.isNone(this.goal) && stick > 0.2) {
+			this.yaw = aimYaw
 		}
 		this.home2 = Option.isSome(this.goal)
 	}
@@ -1854,7 +1795,8 @@ export class Fighter implements PosedPerson, MoveBody {
 		const speed = clamp((length - near) / 0.04, -14, 22)
 		this.vx = (off.dx / length) * speed
 		this.vz = (off.dz / length) * speed
-		this.vy = (off.dy / length) * speed + 0.4
+		// Down to them, never up: only what you land on throws you up.
+		this.vy = Number.min(this.vy, (off.dy / length) * speed + 0.4)
 	}
 
 	private moveStep(dt: number) {
@@ -1885,9 +1827,7 @@ export class Fighter implements PosedPerson, MoveBody {
 				this.home2 = false
 				this.vx *= 0.2
 				this.vz *= 0.2
-				this.vy = Number.min(this.vy, 1.6)
 			}
-			this.vy = Number.max(this.vy, -3)
 		} else if (!Option.contains(this.k, 'rise')) {
 			const drag = this.t < spec.on[0] ? 0 : 14
 			this.vx = damp(this.vx, 0, drag, dt)
@@ -1896,121 +1836,7 @@ export class Fighter implements PosedPerson, MoveBody {
 		if (this.t >= spec.end) this.go('free')
 	}
 
-	private missRope(stick: number, want: number) {
-		const aim = stick > 0.3 ? want : Option.getOrElse(this.eye, () => this.yaw)
-		this.yaw = aim
-		this.rope = Option.some({
-			boss: false,
-			miss: true,
-			stub: Option.none(),
-			x: this.x + fx(aim) * 8,
-			y: 2.6,
-			z: this.z + fz(aim) * 8
-		})
-		this.go('rope')
-		this.sim.say('dry', {who: this})
-	}
-
-	private throwRope(stick: number, want: number) {
-		if (this.ropeWait > 0) {
-			if (this.ground) this.missRope(stick, want)
-			return
-		}
-		if (stick > 0.3 && this.pull(want)) return
-		const aimYaw = this.ropeAimYaw(stick, want)
-		Option.match(this.pickRopeTarget(aimYaw, stick), {
-			onNone: () => {
-				this.missRope(stick, want)
-			},
-			onSome: target => {
-				this.rope = Option.some(target)
-				this.ropeWait = this.w.pull ? 0.45 : 0.9
-				this.go('rope')
-				this.yaw = Math.atan2(target.x - this.x, target.z - this.z)
-				if (target.boss) this.sim.boss.hooked(this)
-				this.sim.emitRope(this)
-			}
-		})
-	}
-
-	private ropeAimYaw(stick: number, want: number) {
-		if (stick > 0.3) return want
-		return Option.match(this.tgt, {
-			onNone: () => Option.getOrElse(this.eye, () => this.yaw),
-			onSome: target => Math.atan2(target.x - this.x, target.z - this.z)
-		})
-	}
-
-	private pickRopeTarget(aimYaw: number, stick: number) {
-		const ledge = this.findLedgeRope(aimYaw, stick)
-		const withStub = this.findStubRope(aimYaw, stick, ledge)
-		return this.findBossRope(aimYaw, withStub).target
-	}
-
-	private findLedgeRope(aimYaw: number, stick: number) {
-		const steps = Array.range(3, 33)
-		for (const i of steps) {
-			const x = this.x + fx(aimYaw) * i * 0.5
-			const z = this.z + fz(aimYaw) * i * 0.5
-			if (Math.abs(x) > HALF || Math.abs(z) > HALF) break
-			const height = this.sim.groundAt(x, z)
-			if (height - this.y > 1.6) {
-				return {
-					cost: Option.isSome(this.tgt) && stick <= 0.3 ? 30 : 1.2 + i * 0.05,
-					target: Option.some<RopeTarget>({
-						boss: false,
-						miss: false,
-						stub: Option.none(),
-						x: x + fx(aimYaw) * 0.6,
-						y: height + 0.1,
-						z: z + fz(aimYaw) * 0.6
-					})
-				}
-			}
-		}
-		return {cost: 1e9, target: Option.none<RopeTarget>()}
-	}
-
-	private findStubRope(
-		aimYaw: number,
-		stick: number,
-		initial: {readonly cost: number; readonly target: Option.Option<RopeTarget>}
-	) {
-		return Array.reduce(this.sim.stubs, initial, (acc, s) => {
-			if (s.tall < 2) return acc
-			const d = hyp2(s.x - this.x, s.z - this.z)
-			const a = Math.abs(wrap(Math.atan2(s.x - this.x, s.z - this.z) - aimYaw))
-			if (!Number.between(d, {maximum: 17, minimum: 1.6}) || a > 0.5) return acc
-			const cost = a * 9 + d * 0.15 + (Option.isSome(this.tgt) && stick <= 0.3 ? 20 : 0)
-			if (cost >= acc.cost) return acc
-			return {
-				cost,
-				target: Option.some<RopeTarget>({boss: false, miss: false, stub: Option.some(s), x: s.x, y: s.h + 0.1, z: s.z})
-			}
-		})
-	}
-
-	private findBossRope(aimYaw: number, initial: {readonly cost: number; readonly target: Option.Option<RopeTarget>}) {
-		if (!this.sim.boss.alive) return initial
-		const d = hyp2(this.sim.boss.x - this.x, this.sim.boss.z - this.z)
-		const a = Math.abs(wrap(Math.atan2(this.sim.boss.x - this.x, this.sim.boss.z - this.z) - aimYaw))
-		if (d >= 18 || (a >= 0.8 && d >= 4 && this.chain.n === 0)) return initial
-		const cost = a * 9 + d * 0.1 - 2
-		if (cost >= initial.cost) return initial
-		return {
-			cost,
-			target: Option.some<RopeTarget>({
-				boss: true,
-				miss: false,
-				stub: Option.none(),
-				x: this.sim.boss.x,
-				y: 2.6,
-				z: this.sim.boss.z
-			})
-		}
-	}
-
-	// The rope round a friend: up they go, towards him.
+	// The hook takes a friend: up they go, towards him.
 	pull(want: number, options: {readonly target?: Fighter} = {}) {
 		return pipe(
 			options.target,
@@ -2033,77 +1859,17 @@ export class Fighter implements PosedPerson, MoveBody {
 	}
 
 	private launchPulledFriend(friend: Fighter) {
-		if (friend.s !== 'free' && friend.s !== 'brace' && friend.s !== 'move' && friend.s !== 'rope') return false
-		this.ropeWait = this.w.pull ? 0.7 : 1.4
-		this.rope = Option.some({
-			boss: false,
-			miss: true,
-			stub: Option.none(),
-			who: friend,
-			x: friend.x,
-			y: friend.y + 1.2,
-			z: friend.z
-		})
+		if (this.pullWait > 0 || (friend.s !== 'free' && friend.s !== 'brace' && friend.s !== 'move')) return false
+		this.pullWait = 0.7
 		this.yaw = Math.atan2(friend.x - this.x, friend.z - this.z)
-		this.go('rope')
+		this.go('cash')
 		const dx = this.sim.boss.x - friend.x
 		const dz = this.sim.boss.z - friend.z
 		const dist = nonZero(hyp2(dx, dz))
 		const speed = clamp(Number.decrement(dist), 0, 6)
-		friend.launchPulled(this, (dx / dist) * speed, this.w.pull ? 10.5 : 9, (dz / dist) * speed)
+		friend.launchPulled(this, (dx / dist) * speed, 10.5, (dz / dist) * speed)
 		this.sim.emitPull(this, friend)
 		return true
-	}
-
-	private ropeStep(dt: number) {
-		Option.match(this.rope, {
-			onNone: () => {
-				this.go('free')
-			},
-			onSome: r => {
-				this.stepRopeTarget(dt, r)
-			}
-		})
-	}
-
-	private stepRopeTarget(dt: number, r: RopeTarget) {
-		if (r.miss) {
-			this.vx *= 0.97
-			this.vz *= 0.97
-			if (this.t > 0.2) {
-				this.rope = Option.none()
-				this.go('free')
-			}
-			return
-		}
-		const targetPos: Vec3 = r.boss ? this.sim.boss.bones.hc : [r.x, r.y, r.z]
-		if (r.boss) {
-			this.rope = Option.some({...r, x: targetPos[0], y: targetPos[1], z: targetPos[2]})
-		}
-		if (this.t < 0.07) {
-			this.vx *= 0.9
-			this.vz *= 0.9
-			return
-		}
-		const dx = targetPos[0] - this.x
-		const dz = targetPos[2] - this.z
-		const dy = targetPos[1] + (r.boss ? 0.5 : 0.8) - this.y
-		const horiz = hyp2(dx, dz)
-		const stop = r.boss ? 1.2 : 0.3
-		const dist = nonZero(hyp2(Number.max(0, horiz - stop), dy))
-		const speed = Number.min(26, 8 + (this.t - 0.07) * 130)
-		const scale = Number.max(0, horiz - stop) / nonZero(horiz)
-		if (dist < speed * dt + 0.35 || this.t > 1) {
-			this.go('free')
-			this.rope = Option.none()
-			this.vy = r.boss ? 4.6 : 3
-			this.vx *= 0.08
-			this.vz *= 0.08
-			return
-		}
-		this.vx = ((dx * scale) / dist) * speed
-		this.vz = ((dz * scale) / dist) * speed
-		this.vy = (dy / dist) * speed
 	}
 
 	// A friend's edge: a quarter of a piece, and out of the way with you. In the air you keep your chain.
@@ -2125,7 +1891,6 @@ export class Fighter implements PosedPerson, MoveBody {
 				this.pieces = 0
 				this.falls = Number.increment(this.falls)
 				this.go('down')
-				this.raise = 0
 				this.inChain = false
 			}
 		}
@@ -2141,7 +1906,6 @@ export class Fighter implements PosedPerson, MoveBody {
 			this.sim.chain = makeChain()
 		}
 		this.slip = false
-		this.rope = Option.none()
 		this.vx = fx(a) * 9 * k
 		this.vz = fz(a) * 9 * k
 		this.vy = 4.5
@@ -2155,242 +1919,10 @@ export class Fighter implements PosedPerson, MoveBody {
 			this.bruise = 0
 			this.falls = Number.increment(this.falls)
 			this.go('down')
-			this.raise = 0
 			this.sim.emitHurt(this, at, {down: true, from, k, nudge: false})
 		} else {
 			this.go('hurt')
 			this.sim.emitHurt(this, at, {down: false, from, k, nudge: false})
-		}
-	}
-}
-
-export class Shade extends Fighter {
-	override readonly foe: boolean = true
-	readonly spec: EnemySpec
-	backWait = 6
-	hurtT = 0
-	prey: Option.Option<Fighter> = Option.none()
-	waitTime = 0
-	wind = 0
-
-	constructor(sim: Sim, id: number, spec: EnemySpec = SHADE) {
-		super(sim, id, id % 2 === 1 ? 9 : -9, -9 + (id - 8) * 3)
-		this.spec = spec
-		this.go('down')
-		this.backWait = 6 + (id - 8) * 3
-	}
-
-	override start() {
-		super.start()
-		this.weapon = 'blade'
-		this.long = Predicate.isUndefined(this.spec) ? 1.1 : this.spec.long
-		this.wind = 0
-		this.pieces = Predicate.isUndefined(this.spec) ? 3 : this.spec.pieces
-		this.s = 'down'
-		this.t = 0
-		this.backWait = 6 + (this.id - 8) * 3
-		this.rest = 1
-		this.hurtT = 0
-		this.waitTime = 0
-		this.prey = Option.none()
-	}
-
-	override get safe() {
-		return !this.foe
-	}
-
-	override link() {
-		return !this.foe
-	}
-
-	override feet(y0: number) {
-		if (!this.foe) super.feet(y0)
-	}
-
-	override landed(v: number) {
-		if (!this.foe) super.landed(v)
-	}
-
-	override hit(from: {readonly x: number; readonly z: number}, k: number, at: Vec3) {
-		if (!this.foe) super.hit(from, k, at)
-	}
-
-	applyFoeMark(mark: FoeSyncMark) {
-		if (mark.s === 'down' && this.s !== 'down') this.sim.say('gone', {v: {at: [this.x, this.y, this.z]}, who: this})
-		if (mark.wind > 0 && this.wind <= 0) this.sim.say('raise', {who: this})
-		const comes = mark.s !== 'down' && this.s === 'down'
-		this.x = mark.x
-		this.y = mark.y
-		this.z = mark.z
-		this.vx = mark.vx
-		this.vy = mark.vy
-		this.vz = mark.vz
-		this.yaw = mark.yaw
-		this.s = mark.s
-		this.t = mark.t
-		this.pieces = mark.pieces
-		this.wind = mark.wind
-		this.backWait = mark.backWait
-		if (comes) this.sim.say('comes', {who: this})
-		posePerson(this, this.sim.boss, 0, this.sim.time)
-	}
-
-	get lit() {
-		return this.s === 'move' && this.wind < 0.42 && this.t < 0.24
-	}
-
-	live(dt: number) {
-		if (this.sim.boss.s === 'wait' || !this.sim.boss.alive) {
-			if (!this.sim.boss.alive && this.s !== 'down') {
-				this.s = 'down'
-				this.t = 0
-				this.sim.say('gone', {who: this})
-			}
-			this.t += dt
-			return
-		}
-		if (this.s === 'down' && !this.respawnShade(dt)) return
-		this.waitTime -= dt
-		const best = this.pickPrey()
-		this.prey = best
-		this.tgt = best
-		const control = this.chaseOrWind(best)
-		this.stepWindup(dt, best)
-		this.step(dt, {...IDLE_INPUT, mx: control.mx, mz: control.mz, press: control.press}, {first: true})
-	}
-
-	private respawnShade(dt: number) {
-		this.t += dt
-		this.backWait -= dt
-		if (this.backWait >= 0 || this.sim.boss.s === 'turn') return false
-		const alive = Array.filter(this.sim.people, p => p.s !== 'down')
-		const pick = alive[Math.floor(this.sim.R() * alive.length)]
-		if (Predicate.isUndefined(pick)) return false
-		const a = Math.atan2(pick.x - this.sim.boss.x, pick.z - this.sim.boss.z) + (this.sim.R() < 0.5 ? -1.4 : 1.4)
-		this.x = clamp(pick.x + fx(a) * 5, Number.increment(-HALF), Number.decrement(HALF))
-		this.z = clamp(pick.z + fz(a) * 5, Number.increment(-HALF), Number.decrement(HALF))
-		this.y = this.sim.groundAt(this.x, this.z)
-		this.vx = 0
-		this.vy = 0
-		this.vz = 0
-		this.pieces = this.spec.pieces
-		this.wind = 0
-		this.go('rise')
-		this.waitTime = 0.8
-		this.sim.say('comes', {who: this})
-		return true
-	}
-
-	private pickPrey() {
-		return Array.reduce(this.sim.people, {best: Option.none<Fighter>(), dist: 1e9}, (acc, p) => {
-			if (p.s === 'down') return acc
-			const d =
-				hyp2(p.x - this.x, p.z - this.z) +
-				(Option.contains(this.sim.boss.tgt, p) ? 4 : 0) +
-				(Array.some(this.sim.foes, f => f !== this && Option.contains(f.prey, p)) ? 5 : 0)
-			return d < acc.dist ? {best: Option.some(p), dist: d} : acc
-		}).best
-	}
-
-	private chaseOrWind(best: Option.Option<Fighter>) {
-		if (this.s !== 'free') return {mx: 0, mz: 0, press: Array.empty<ActionKind>()}
-		return Option.match(best, {
-			onNone: () => ({mx: 0, mz: 0, press: Array.empty<ActionKind>()}),
-			onSome: target => {
-				const d = hyp2(target.x - this.x, target.z - this.z)
-				const a = Math.atan2(target.x - this.x, target.z - this.z)
-				if (d > 1.9) {
-					const k = d > 6 ? 0.8 : 0.55
-					const jumpPress: readonly ActionKind[] =
-						this.sim.time - this.wallT < 0.05 && this.ground ? ['jump'] : Array.empty<ActionKind>()
-					return {mx: fx(a) * k, mz: fz(a) * k, press: jumpPress}
-				}
-				if (
-					this.waitTime < 0 &&
-					Array.countBy(this.sim.foes, f => f.wind > 0) < Math.ceil(this.sim.people.length / 4) &&
-					Math.abs(target.y - this.y) < 1.5
-				) {
-					this.startShadeWind(a)
-				}
-				return {mx: 0, mz: 0, press: Array.empty<ActionKind>()}
-			}
-		})
-	}
-
-	private startShadeWind(aimYaw: number) {
-		this.yaw = aimYaw
-		this.k = Option.some('l3')
-		this.m = Option.some(MOVES.l3)
-		this.n = Number.increment(this.n)
-		this.done = false
-		this.last = Option.none()
-		this.goal = Option.none()
-		this.wind = this.spec.wind
-		this.go('move')
-		this.vx = 0
-		this.vz = 0
-		this.sim.say('raise', {who: this})
-	}
-
-	private stepWindup(dt: number, best: Option.Option<Fighter>) {
-		if (this.s !== 'move' || this.wind <= 0) return
-		this.wind -= dt
-		this.t = 0.05 - dt
-		if (this.wind > 0.2) {
-			Option.map(best, target => {
-				this.yaw += wrap(Math.atan2(target.x - this.x, target.z - this.z) - this.yaw) * (1 - Math.exp(-5 * dt))
-			})
-		}
-		if (this.wind <= 0) {
-			this.vx = fx(this.yaw) * 7
-			this.vz = fz(this.yaw) * 7
-			this.waitTime = 2.6 + this.sim.R() * 1.5
-			this.sim.say('swing', {v: 'l3', who: this})
-		}
-	}
-
-	cuts(a: BladeEdge, now: BladeEdge) {
-		const mark = `f${this.n}${this.id}`
-		for (const p of this.sim.people) {
-			if (p.s !== 'down' && p.s !== 'rise' && p.cutBy !== mark && this.checkCutPerson(p, mark, a, now)) return
-		}
-	}
-
-	private checkCutPerson(p: Fighter, mark: string, a: BladeEdge, now: BladeEdge) {
-		const body = capsule(p)
-		const hit = cut(a, now, [{a: body.a, b: body.b, part: 'x', r: body.r}], Option.none(), -0.05)[0]
-		if (Predicate.isUndefined(hit)) return false
-		p.setCutBy(mark)
-		if (p.safe || p.inv > 0) {
-			this.sim.emitClean(p, {over: false})
-			return false
-		}
-		if (p.s === 'brace' || (p.s === 'move' && p.t < parryLimit(p) && isCalm(p))) {
-			this.done = true
-			this.sim.emitClang(this, hit.at, [0, 1, 0], 'door')
-			this.pieces = 1
-			this.struck(p, hit.at)
-			return true
-		}
-		p.hit(this, 0.6, hit.at)
-		return false
-	}
-
-	override struck(p: Fighter, at: Vec3) {
-		this.wind = 0
-		const a = Math.atan2(this.x - p.x, this.z - p.z)
-		this.vx = fx(a) * 7
-		this.vz = fz(a) * 7
-		this.vy = 2.5
-		this.waitTime = 0.9
-		this.pieces = Number.decrement(this.pieces)
-		if (this.pieces <= 0) {
-			this.go('down')
-			this.backWait = this.spec.respawn + this.sim.R() * 5
-			this.sim.say('gone', {v: {at}, who: this})
-		} else {
-			this.go('hurt')
-			this.t = 0.1
 		}
 	}
 }
@@ -2859,8 +2391,9 @@ export class Doorman implements PosedBoss {
 	private resolveBlowSpec(k: BlowKind, options: {readonly quick?: boolean}) {
 		const quick = options.quick === true
 		const base = this.spec.blows[k]
-		const chainedTell = this.i > 0 ? Number.max(0.74, base.tell * 0.86) : base.tell
-		const initialTell = quick ? base.tell * 0.92 : chainedTell
+		const calmTell = base.tell * (1 + Number.min(0.36, 0.09 * this.sim.falls))
+		const chainedTell = this.i > 0 ? Number.max(0.74, calmTell * 0.86) : calmTell
+		const initialTell = quick ? calmTell * 0.92 : chainedTell
 		const angryTell = this.anger > 0 ? Number.max(0.72, initialTell * (1 - 0.03 * this.anger)) : initialTell
 		this.trick = !quick && this.i === 0 ? Option.flatMap(this.tgt, target => trickForHabit(k, target)) : Option.none()
 		if (this.sim.lesson < 3 && !quick) {
@@ -2873,8 +2406,7 @@ export class Doorman implements PosedBoss {
 			onNone: () => ({...base, tell: angryTell}),
 			onSome: q => {
 				this.sim.say('learned', {v: q, who: this})
-				const nonLateTell = q.kind === 'quick' ? 1 : angryTell + 0.12
-				return {...base, tell: q.kind === 'late' ? angryTell + 0.5 : nonLateTell}
+				return {...base, tell: angryTell + (q.kind === 'late' ? 0.5 : 0.12)}
 			}
 		})
 	}
@@ -2961,7 +2493,7 @@ export class Doorman implements PosedBoss {
 	finish(p: Fighter, at: Vec3) {
 		this.helpless('fin', {by: p})
 		this.react('body', [fx(p.yaw), 0, fz(p.yaw)], 1.2)
-		this.take(FINISH * p.aimed * Number.min(1.3, p.force), p, {whole: true})
+		this.take(FINISH * Number.min(1.3, p.force), p, {whole: true})
 		this.sim.emitBossFinish(p, at)
 		if (this.sim.chain.n > 0) {
 			this.sim.cash(p)
@@ -3320,7 +2852,7 @@ export class Doorman implements PosedBoss {
 		const k = Option.getOrElse(this.k, Function.constant('slam' as const))
 		this.note(this.tgt)
 		if (
-			(k === 'slam' || k === 'crush' || k === 'drop') &&
+			(k === 'slam' || k === 'crush' || k === 'drop' || k === 'late') &&
 			!this.touched &&
 			(k === 'drop' ? Option.isSome(this.over) : this.under)
 		) {
@@ -3339,7 +2871,7 @@ export class Doorman implements PosedBoss {
 			})
 			return
 		}
-		if (k === 'jab' && !this.touched) {
+		if ((k === 'jab' || k === 'hook') && !this.touched) {
 			this.opened('hand')
 			return
 		}
@@ -3376,24 +2908,6 @@ export class Doorman implements PosedBoss {
 		this.kz = 0
 	}
 
-	hooked(p: Fighter) {
-		const k = Option.getOrElse(this.k, Function.constant('slam' as const))
-		if (this.s === 'blow' && (k === 'late' || k === 'hook') && Option.exists(this.b, b => this.t < b.tell - 0.08)) {
-			this.opened('yank', {by: p})
-			this.first = Option.some(p)
-		} else if (
-			this.s === 'reel' &&
-			this.how === 'yank' &&
-			Option.isSome(this.first) &&
-			!Option.contains(this.first, p)
-		) {
-			this.first = Option.none()
-			this.wear(GUARD.back, partAt(this.bones, 'head'))
-			this.sim.emitBossEvent('flat', '', Option.some(p), p)
-			p.link('rope', partAt(this.bones, 'head'), {two: true})
-		}
-	}
-
 	react(part: string, d: Vec3, k: number) {
 		this.flPart = part
 		this.fl = Math.atan2(d[0], d[2])
@@ -3401,7 +2915,7 @@ export class Doorman implements PosedBoss {
 	}
 
 	take(amount: number, p: Fighter, options: {readonly whole?: boolean} = {}) {
-		const scaled = options.whole === true ? amount : amount / this.sim.tough
+		const scaled = options.whole === true ? amount : (amount * p.help) / this.sim.tough
 		const half = this.spec.full / 2
 		const prevDmg: number = this.dmg
 		this.dmg = this.face === 2 ? Number.min(this.spec.full, prevDmg + scaled) : Number.min(half, prevDmg + scaled)
@@ -3451,7 +2965,8 @@ export class Sim {
 	endT = 0
 	ev: SimEvent[] = []
 	notices: SimNotice[] = []
-	foes: readonly Shade[] = []
+	foes: readonly Foe[] = []
+	private turns = -9
 	ground: Ground
 	habits: readonly Record<string, HabitEntry>[] = []
 	items: readonly GroundItem[] = []
@@ -3493,7 +3008,7 @@ export class Sim {
 				if (p !== this.me) p.setPower(0.2)
 			}
 		}
-		this.foes = count >= 4 ? Array.makeBy(Math.floor(count / 2), i => new Shade(this, 8 + i, this.o.enemy)) : []
+		this.foes = count >= 4 ? Array.makeBy(Math.floor(count / 2), i => this.o.enemy.make(this, 8 + i)) : []
 		this.start()
 	}
 
@@ -3588,7 +3103,7 @@ export class Sim {
 
 	applyFoes(marks: readonly FoeSyncMark[]) {
 		for (const pair of Array.zip(marks, this.foes)) {
-			pair[1].applyFoeMark(pair[0])
+			pair[1].apply(pair[0])
 		}
 	}
 
@@ -3635,7 +3150,6 @@ export class Sim {
 				const home = this.o.place.homes[id] ?? [0, 7]
 				const fighter = new Fighter(this, id, home[0], home[1])
 				fighter.resetAt(fighter.x, this.groundAt(fighter.x, fighter.z), fighter.z)
-				posePerson(fighter, this.boss, 0, this.time)
 				return fighter
 			})
 			this.people = [...this.people, ...extra]
@@ -3650,11 +3164,7 @@ export class Sim {
 		}
 		const wantFoes = target >= 4 ? Math.floor(target / 2) : 0
 		if (wantFoes > this.foes.length) {
-			const extra = Array.makeBy(wantFoes - this.foes.length, offset => {
-				const shade = new Shade(this, 8 + this.foes.length + offset, this.o.enemy)
-				posePerson(shade, this.boss, 0, this.time)
-				return shade
-			})
+			const extra = Array.makeBy(wantFoes - this.foes.length, i => this.o.enemy.make(this, 8 + this.foes.length + i))
 			this.foes = [...this.foes, ...extra]
 		} else if (wantFoes < this.foes.length) {
 			this.foes = Array.take(this.foes, wantFoes)
@@ -3705,9 +3215,6 @@ export class Sim {
 		this.stubs = Array.map(this.o.place.stubs, (pos, i) => ({
 			h: 3.1,
 			i,
-			keep: 0,
-			low: 1,
-			show: 1,
 			tall: 3.1,
 			w: 0.95,
 			x: pos[0],
@@ -3729,7 +3236,6 @@ export class Sim {
 		this.boss.start()
 		for (const p of [...this.people, ...this.foes]) {
 			p.start()
-			posePerson(p, this.boss, 0, 0)
 		}
 		this.say('again')
 		this.addNotice(SimNotice.cases.Again.make({}))
@@ -3749,6 +3255,23 @@ export class Sim {
 			this.say('ground', {v: t.state, who: t})
 			this.addNotice(SimNotice.cases.Ground.make({id: t.id, state: t.state}))
 		})
+	}
+
+	// May this one attack now? One at a time, one more for every four people, and a breath between.
+	mayAttack(foe: Foe) {
+		if (
+			Array.countBy(this.foes, f => f !== foe && f.attacks) >= Math.ceil(this.people.length / 4) ||
+			this.time - this.turns < 0.45
+		) {
+			return false
+		}
+		this.turns = this.time
+		return true
+	}
+
+	// Whoever keeps falling gets a little more time to read him and hits a little harder. Nobody is told.
+	get falls() {
+		return Number.sumAll(Array.map(this.people, Struct.get('falls'))) / this.people.length
 	}
 
 	up() {
@@ -3837,11 +3360,6 @@ export class Sim {
 		this.addNotice(SimNotice.cases.Hop.make({at, fighterId: p.id, k}))
 	}
 
-	emitRope(p: Fighter) {
-		this.say('rope', {who: p})
-		this.addNotice(SimNotice.cases.Rope.make({fighterId: p.id}))
-	}
-
 	emitPull(p: Fighter, target: Fighter) {
 		this.say('pull', {v: {who: target}, who: p})
 		this.addNotice(SimNotice.cases.Pull.make({fighterId: p.id, targetId: target.id}))
@@ -3886,7 +3404,7 @@ export class Sim {
 			? [this.boss]
 			: []
 		const downed = Array.filter(this.people, p => p !== me && p.s === 'down')
-		const foes = Array.filter(this.foes, f => f.s !== 'down')
+		const foes = Array.filter(this.foes, f => f.isHere)
 		return [...boss, ...downed, ...foes]
 	}
 
@@ -3913,8 +3431,9 @@ export class Sim {
 		)) {
 			pair[0].step(dt, pair[1], {first: options.first === true})
 		}
-		if (this.authority !== 'client') {
-			for (const f of this.foes) f.live(dt)
+		for (const f of this.foes) {
+			if (this.authority === 'client') f.coast(dt)
+			else f.live(dt)
 		}
 		this.apart()
 		this.fly(dt)
@@ -3925,7 +3444,7 @@ export class Sim {
 
 	// Everybody out of everything, whatever they are doing. Again if a step up or somebody else's elbow put them back in.
 	private apart() {
-		const own = Array.filter([...this.people, ...this.foes], p => this.moves(p))
+		const own = Array.filter(this.people, p => this.moves(p))
 		this.himself = this.boss.s === 'dead' ? [] : shapes(this.boss.bones)
 		const rounds = MutableRef.make(0)
 		while (MutableRef.get(rounds) < 3 && Array.reduce(own, false, (any, p) => this.free(p) || any)) {
@@ -3937,7 +3456,7 @@ export class Sim {
 	private moves(p: Fighter) {
 		if (p.s === 'down' || p.onRamp) return false
 		if (this.authority === 'client') return p === this.me
-		return this.authority === 'local' || p.foe || p.power < 1
+		return this.authority === 'local' || p.power < 1
 	}
 
 	// What somebody can bump into, as it stands now: him, his door, the others and their shields.
@@ -3945,9 +3464,10 @@ export class Sim {
 		const reach = Option.isSome(this.boss.bones.long) ? 14 : 6
 		const isNear = this.boss.s !== 'dead' && hyp2(this.boss.x - me.x, this.boss.z - me.z) < reach
 		const others = Array.filter(
-			[...this.people, ...this.foes],
+			this.people,
 			q => q !== me && q.s !== 'down' && Math.abs(q.x - me.x) < 3 && Math.abs(q.z - me.z) < 3
 		)
+		const foes = Array.filter(this.foes, f => f.isSolid && hyp2(f.x - me.x, f.z - me.z) < 3)
 		const shields = pipe(
 			others,
 			Array.filter(q => q.weapon === 'shield'),
@@ -3955,7 +3475,11 @@ export class Sim {
 		)
 		return {
 			boxes: isNear ? [this.boss.bones.door, ...shields] : shields,
-			capsules: [...(isNear ? this.himself : []), ...Array.map(others, q => ({...capsule(q), r: 0.2}))]
+			capsules: [
+				...(isNear ? this.himself : []),
+				...Array.map(others, q => ({...capsule(q), r: 0.2})),
+				...Array.map(foes, f => f.body())
+			]
 		} satisfies Things
 	}
 
@@ -4020,7 +3544,7 @@ export class Sim {
 	private checkAllDown() {
 		if (this.authority === 'client' || this.won || this.lost) return
 		if (!Array.every(this.people, p => p.s === 'down')) return
-		if (this.people.length < 3 && Array.some(this.people, p => p.weapon !== 'bare')) return
+		if (this.people.length < 3 && this.falls < 5) return
 		this.lost = true
 		this.say('lose')
 	}
@@ -4042,10 +3566,10 @@ export class Sim {
 			]
 		})
 		const foeSprings = Array.flatMap(this.foes, f =>
-			f !== p && f.s !== 'down'
+			f.isHere
 				? [
 						{
-							at: [f.x, f.y + 1.4, f.z],
+							at: [f.x, f.y + f.h, f.z],
 							box: Option.none(),
 							k: `foe${f.id}`,
 							r: 0.3,
@@ -4095,10 +3619,7 @@ export class Sim {
 
 	private resolveSwingCut(p: Fighter, spec: MoveSpec, prev: BladeEdge, now: BladeEdge) {
 		const dir = unit(sub(now.t, prev.t))
-		if (p instanceof Shade) {
-			p.cuts(prev, now)
-			return
-		}
+		this.cutFoes(p, spec, prev, now, dir)
 		if (this.friends(p, prev, now, dir)) return
 		Option.map(this.watch, watch => {
 			watch(p, prev, now)
@@ -4107,22 +3628,36 @@ export class Sim {
 		this.cutBoss(p, spec, prev, now, dir)
 	}
 
+	// A friend who lies there is up again with one cut.
 	private tryRaiseDowned(p: Fighter, prev: BladeEdge, now: BladeEdge) {
-		const mark = p.n + p.id * 1e6
-		for (const o of this.people) {
-			if (o !== p && o.s === 'down' && o.t > 0.4 && o.rb !== mark) {
+		return pipe(
+			this.people,
+			Array.findFirst(o => {
+				if (o === p || o.s !== 'down' || o.t <= 0.4) return false
 				const c: Vec3 = [o.x, o.y + 0.4, o.z]
-				if (Array.isReadonlyArrayNonEmpty(cut(prev, now, [{a: c, b: c, part: 'x', r: 0.55}], Option.none(), HAND))) {
-					const shouldStand = o.recordRaiseHit(mark)
-					this.say('knock', {v: o.raise, who: o})
-					this.addNotice(SimNotice.cases.Knock.make({downedId: o.id, fighterId: p.id}))
-					if (shouldStand && this.authority !== 'client') o.stand()
-					p.finishSwing()
-					return true
-				}
+				return Array.isReadonlyArrayNonEmpty(cut(prev, now, [{a: c, b: c, part: 'x', r: 0.55}], Option.none(), HAND))
+			}),
+			Option.exists(o => {
+				this.say('knock', {who: o})
+				this.addNotice(SimNotice.cases.Knock.make({downedId: o.id, fighterId: p.id}))
+				if (this.authority !== 'client') o.stand()
+				p.finishSwing()
+				return true
+			})
+		)
+	}
+
+	// Everything small that the blade can reach: a swing goes through all of them, once.
+	private cutFoes(p: Fighter, spec: MoveSpec, prev: BladeEdge, now: BladeEdge, dir: Vec3) {
+		for (const foe of this.foes) {
+			const key = `${foe.id} ${p.n}`
+			if (foe.isHere && !Array.contains(p.through, key)) {
+				Option.map(Array.head(cut(prev, now, [{...foe.body(), part: 'foe'}], Option.none(), HAND)), hit => {
+					p.goesThrough(key)
+					this.hitFoe(p, foe, spec, hit.at, dir)
+				})
 			}
 		}
-		return false
 	}
 
 	private cutBoss(p: Fighter, spec: MoveSpec, prev: BladeEdge, now: BladeEdge, dir: Vec3) {
@@ -4209,7 +3744,7 @@ export class Sim {
 	) {
 		p.finishSwing()
 		this.boss.react(hit.part, dir, 0.35 + spec.w * 0.6)
-		const raw = spec.dmg * p.aimed * p.w.dmg * p.force * (this.boss.open > 0 ? 1.5 : 1) * (meta.back ? 1.25 : 1)
+		const raw = spec.dmg * p.w.dmg * p.force * (this.boss.open > 0 ? 1.5 : 1) * (meta.back ? 1.25 : 1)
 		this.emitHit(p, {
 			air: !p.ground,
 			at: hit.at,
@@ -4221,7 +3756,7 @@ export class Sim {
 			w: spec.w
 		})
 		if (this.authority !== 'client') {
-			this.boss.wear((Option.contains(p.k, 'l3') ? GUARD.big : GUARD.light) * p.aimed * Math.sqrt(p.power), hit.at)
+			this.boss.wear((Option.contains(p.k, 'l3') ? GUARD.big : GUARD.light) * Math.sqrt(p.power), hit.at)
 			this.boss.take(raw * p.power, p)
 		}
 	}
@@ -4245,13 +3780,12 @@ export class Sim {
 		this.chain.fast = Number.max(this.chain.fast, p.force)
 		this.chain.marks = [...this.chain.marks, meta.mark]
 		this.boss.react(hit.part, dir, 0.5 + spec.w * 0.6)
-		if (!Option.contains(p.k, 'rise')) p.applyAirCutLift(4.2, {clearAirDodge: true})
 		this.emitHit(p, {air: !p.ground, at: hit.at, dir, foe: false, mark: meta.mark, part: hit.part, w: spec.w})
 		p.link(`cut ${hit.part}`, hit.at, {two: meta.back})
 		if (this.authority !== 'client') {
-			this.boss.wear((Option.contains(p.k, 'rise') ? GUARD.big : GUARD.air) * p.aimed * Math.sqrt(p.power), hit.at)
+			this.boss.wear((Option.contains(p.k, 'rise') ? GUARD.big : GUARD.air) * Math.sqrt(p.power), hit.at)
 		}
-		if (Option.contains(p.k, 'plunge')) p.applyAirCutLift(8.4, {hop: 0.2, toFree: true})
+		if (Option.contains(p.k, 'plunge')) p.rebound(MOVE.jump[0])
 	}
 
 	// The edge knows no friends: a quarter of a piece and a shove. Only a raised shield, or an edge that meets an edge in time, is worth something.
@@ -4261,7 +3795,7 @@ export class Sim {
 
 	private checkFriendHits(p: Fighter, spec: MoveSpec, a: BladeEdge, now: BladeEdge, dir: Vec3) {
 		const key = p.n + p.id * 1e6
-		for (const o of [...this.people, ...this.foes]) {
+		for (const o of this.people) {
 			if (
 				o !== p &&
 				o.s !== 'down' &&
@@ -4284,26 +3818,15 @@ export class Sim {
 		swing: {readonly a: BladeEdge; readonly dir: Vec3; readonly now: BladeEdge}
 	) {
 		const body = capsule(o)
-		const hit = cut(
-			swing.a,
-			swing.now,
-			[{a: body.a, b: body.b, part: 'x', r: body.r}],
-			Option.none(),
-			o.foe ? HAND : 0
-		)[0]
+		const hit = cut(swing.a, swing.now, [{a: body.a, b: body.b, part: 'x', r: body.r}], Option.none(), 0)[0]
 		if (Predicate.isUndefined(hit)) return false
 		o.setCutBy(key)
-		if (o instanceof Shade) {
-			this.hitShade(p, o, spec, hit.at, swing.dir)
-			return false
-		}
 		return this.hitFriend(p, o, spec, key, hit.at)
 	}
 
-	private hitShade(p: Fighter, shade: Shade, spec: MoveSpec, at: Vec3, dir: Vec3) {
-		if (this.authority !== 'client') shade.struck(p, at)
-		if (spec.air) p.applyAirCutLift(3.6, {clearAirDodge: true})
-		if (!p.did(`foe${shade.id}`) && !p.ground) p.link(`foe${shade.id}`, at)
+	private hitFoe(p: Fighter, foe: Foe, spec: MoveSpec, at: Vec3, dir: Vec3) {
+		if (this.authority !== 'client') foe.struck(p, {at, dir, power: powerOf(spec)})
+		if (!p.ground) p.link(`foe${foe.id}`, at)
 		this.emitHit(p, {
 			air: !p.ground,
 			at,
@@ -4311,7 +3834,7 @@ export class Sim {
 			foe: true,
 			n: Number.round(spec.dmg, 0),
 			part: 'foe',
-			targetId: shade.id,
+			targetId: foe.id,
 			w: spec.w
 		})
 	}
@@ -4423,7 +3946,6 @@ export class Sim {
 				s.done = true
 				if (!o.ground && o.s !== 'down') {
 					o.link('catch', at)
-					o.applyAirCutLift(4)
 				}
 				this.say('catch', {v: {at, k: s.k}, who: o})
 			}
@@ -4449,7 +3971,7 @@ export class Sim {
 	cash(p: Fighter) {
 		const chain: Chain = p.chain
 		const n: number = chain.n
-		const sum = Number.round(p.aimed * worth(n) * Number.increment(Number.decrement(chain.fast) * 0.5), 0)
+		const sum = Number.round(worth(n) * Number.increment(Number.decrement(chain.fast) * 0.5), 0)
 		const lastMark = chain.marks[Number.decrement(chain.marks.length)]
 		const at = Predicate.isUndefined(lastMark)
 			? partAt(this.boss.bones, 'body')

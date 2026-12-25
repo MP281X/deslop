@@ -8,24 +8,6 @@ import {clamp, hyp2, rng} from '#rules/math.ts'
 const BONE = '#f2ecdd'
 // The middle of each stroke in a square of 256, with the weight of the hand at each point.
 const MARKS: Readonly<Record<Mark, readonly Spine[]>> = {
-	across: [
-		[
-			[10, 150, 5],
-			[70, 112, 40],
-			[150, 108, 52],
-			[244, 140, 6]
-		],
-		[
-			[188, 84, 4],
-			[218, 110, 20],
-			[246, 140, 6]
-		],
-		[
-			[182, 190, 4],
-			[214, 168, 20],
-			[246, 142, 6]
-		]
-	],
 	dodge: [
 		[
 			[14, 86, 6],
@@ -81,21 +63,6 @@ const MARKS: Readonly<Record<Mark, readonly Spine[]>> = {
 			[30, 150, 3],
 			[56, 120, 12],
 			[92, 88, 3]
-		]
-	],
-	hold: [
-		[
-			[128, 8, 6],
-			[122, 60, 20],
-			[130, 120, 22],
-			[126, 160, 14]
-		],
-		[
-			[60, 150, 5],
-			[62, 206, 30],
-			[128, 240, 34],
-			[194, 206, 30],
-			[198, 150, 5]
 		]
 	],
 	jump: [
@@ -327,19 +294,7 @@ export const RED = '#d8210f'
 type Spine = readonly (readonly [number, number, number])[]
 
 export type Mark = typeof Mark.Type
-const Mark = Schema.Literals([
-	'across',
-	'dodge',
-	'down',
-	'hit',
-	'hold',
-	'jump',
-	'lock',
-	'look',
-	'ring',
-	'splash',
-	'stroke'
-])
+const Mark = Schema.Literals(['dodge', 'down', 'hit', 'jump', 'lock', 'look', 'ring', 'splash', 'stroke'])
 type Letter = typeof Letter.Type
 const Letter = Schema.Literals(['A', 'B', 'D', 'S', 'W', 'X', 'bar', 'shift', 'stick'])
 export type Cap = typeof Cap.Type

@@ -1,7 +1,7 @@
 // Procedural Web Audio synthesis: two ingredients (a puff of noise and a tone) plus battle drums.
 import {Array, Function, Number, Option, Predicate} from 'effect'
 
-import {forRange} from '#rig/figures.ts'
+import {forRange} from '#rules/math.ts'
 
 export type PuffOptions = {
 	readonly dry?: boolean
@@ -171,6 +171,10 @@ const CUES: Readonly<Record<string, SoundCue>> = {
 		s.tone(230, 0.4, 0.4 * k, 80, 'square')
 		s.puff(500, 0.7, 0.3, 0.6 * k, 120, {wait: 0.28})
 	},
+	pull: (s, k) => {
+		s.puff(1500, 1.5, 0.12, 0.6 * k, 5200, {dry: true})
+		s.tone(420, 0.2, 0.2 * k, 1100, 'triangle', {wait: 0.05})
+	},
 	raised: (s, k) => {
 		const notes = [392, 523, 784] as const
 		for (const i of Array.makeBy(notes.length, Function.identity)) {
@@ -185,10 +189,6 @@ const CUES: Readonly<Record<string, SoundCue>> = {
 		s.tone(88, 1.5, 0.45 * k, 40, 'sawtooth', {in: 0.1})
 		s.tone(133, 1.3, 0.3 * k, 61, 'sawtooth', {in: 0.15})
 		s.puff(420, 0.8, 1.5, 0.8 * k, 130, {in: 0.1})
-	},
-	rope: (s, k) => {
-		s.puff(1500, 1.5, 0.12, 0.6 * k, 5200, {dry: true})
-		s.tone(420, 0.2, 0.2 * k, 1100, 'triangle', {wait: 0.05})
 	},
 	shut: (s, k) => {
 		s.puff(420, 0.8, 0.2, 0.8 * k, 130)

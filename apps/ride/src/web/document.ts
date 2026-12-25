@@ -5,11 +5,11 @@ import type {Plugin} from 'vite-plus'
 const plugins = [
 	{
 		name: 'ride-document',
-		// Preload the skinned figures and motion clip bundle alongside the script.
+		// Preload the forged figures alongside the script.
 		transformIndexHtml: (_html, context) =>
 			pipe(
 				Record.keys({...context.bundle}),
-				Array.filter(name => pipe(name, String.match(/(?:hero|doorman|motion)[^/]*\.bin$/u), Option.isSome)),
+				Array.filter(name => pipe(name, String.match(/(?:blot|doorman)[^/]*\.bin$/u), Option.isSome)),
 				Array.map(name => ({
 					attrs: {as: 'fetch', crossorigin: '', href: `/${name}`, rel: 'preload'},
 					injectTo: 'head' as const,
@@ -50,7 +50,7 @@ export const document = {
 			</svg>
 		</button>
 		<div id="root"></div>
-		<a id="sorry" href="/">The tower did not load here.<br />Tap to try again.</a>
+		<a id="sorry" href="/">The street did not load here.<br />Tap to try again.</a>
 		<script type="module" src="/src/web/main.ts"></script>
 	</body>
 </html>

@@ -1,11 +1,17 @@
 // The camera. Pure numbers, so it can be tried without a picture. mode 1: lock only when pressed. mode 2: locks when the fight starts, the button lets go.
 import {Array, Function, Number, Option, Order, Predicate, Schema, Tuple, pipe} from 'effect'
 
-import {clamp, damp, fx, fz, hyp2, lerp, rx, rz, smooth, wrap} from './math.ts'
+import type {OrientedBox} from './hits.ts'
+import {clamp, damp, dot, sub, fx, fz, hyp2, lerp, rx, rz, smooth, wrap} from './math.ts'
+import type {Vec3} from './math.ts'
 import type {Fighter, Sim} from './sim.ts'
 
 // Radians a second, never more by itself.
 const FAST = 3.4
+// How wide the eye is lying down.
+const WIDE = 44
+// The eye keeps this far from every wall.
+const ROOM = 0.3
 
 export type CameraMode = typeof CameraMode.Type
 const CameraMode = Schema.Literals([1, 2])
@@ -13,6 +19,34 @@ const CameraMode = Schema.Literals([1, 2])
 export type CameraTarget = {readonly s: string; readonly x: number; readonly y: number; readonly z: number}
 
 export type LookDelta = {readonly x: number; readonly y: number}
+
+// How far a look from `from` along `way` goes before it is in a wall: 1 when it is free.
+function freeWay(walls: readonly OrientedBox[], from: Vec3, way: Vec3) {
+	return Array.reduce(walls, 1, (most: number, wall) => {
+		const off = sub(from, wall.c)
+		const span = Array.reduce(
+			[
+				[wall.W, wall.w],
+				[wall.A, wall.l],
+				[wall.N, wall.t]
+			] as const,
+			{far: most, near: -1},
+			(range, side) => {
+				const at = dot(off, side[0])
+				const by = dot(way, side[0])
+				const half = side[1] + ROOM
+				if (Math.abs(by) < 1e-6) return Math.abs(at) > half ? {far: -1, near: 0} : range
+				const a = (-half - at) / by
+				const b = (half - at) / by
+				const out = Number.max(a, b)
+				const into = Number.min(a, b)
+				return {far: Number.min(range.far, out), near: Number.max(range.near, into)}
+			}
+		)
+		// Whoever leans on it does not look through it.
+		return span.near > 0 && span.near < span.far ? span.near : most
+	})
+}
 
 function bossTopGoal(sim: Sim, th: number) {
 	if (sim.boss.s === 'reel' && sim.boss.how !== 'ramp') return 3
@@ -39,7 +73,7 @@ export class Camera {
 	back: Option.Option<CameraTarget> = Option.none()
 	d = 6.4
 	dip = 0
-	fov = 50
+	fov = WIDE
 	free = false
 	fresh = true
 	gy = 0
@@ -71,12 +105,13 @@ export class Camera {
 	vx = 0
 	vy = 0
 	vz = 0
+	walls: readonly OrientedBox[] = []
 	want = 6.4
 	x = 0
 	y = 3
 	yaw = Math.PI
 	z = 14
-	zoom = 0
+	wide = 1
 
 	constructor() {
 		this.reset()
@@ -108,12 +143,12 @@ export class Camera {
 		this.y = 3
 		this.z = 14
 		this.tilt = 0
-		this.fov = 50
+		this.fov = WIDE
 		this.dip = 0
 		this.auto = false
 		this.back = Option.none()
 		this.fresh = true
-		this.zoom = 0
+		this.wide = 1
 		this.swing = Option.none()
 		this.aim = Option.none()
 		this.top = 4.3
@@ -203,9 +238,9 @@ export class Camera {
 			const d = hyp2(T.x - me.x, T.z - me.z)
 			const runningAway = me.sprint && fx(me.yaw) * (T.x - me.x) + fz(me.yaw) * (T.z - me.z) < -0.5 * d && d > 9
 			this.away = runningAway ? this.away + dt : 0
-			const isFoe = Array.some(sim.foes, f => f === T)
-			const isUp = T.s !== 'down'
-			const gone = T === B ? !B.alive : isUp !== isFoe
+			// A foe is gone once it is away, a friend once he is up again.
+			const isLeft = Array.some(sim.foes, f => f === T) ? T.s === 'away' : T.s !== 'down'
+			const gone = T === B ? !B.alive : isLeft
 			if (gone && T !== B && B.alive) {
 				this.lock = Option.some(B)
 			} else if (gone || d > 32 || (this.away > 1.6 && th === 0)) {
@@ -219,7 +254,7 @@ export class Camera {
 	}
 
 	private updatePivot(dt: number, me: Fighter, th: number) {
-		const k = 1 - Math.exp(-(me.s === 'rope' ? 9 : 14) * dt)
+		const k = 1 - Math.exp(-14 * dt)
 		if (this.fresh) {
 			this.px = me.x
 			this.pz = me.z
@@ -381,6 +416,21 @@ export class Camera {
 		this.z = me.z + uz * D * this.near
 	}
 
+	// A house behind you: the eye comes nearer and climbs, so that you still see over yourself.
+	private keepOut(dt: number, me: Fighter) {
+		const from: Vec3 = [me.x, me.y + 1.3, me.z]
+		const wall = freeWay(this.walls, from, sub([this.x, this.y, this.z], from))
+		this.wide = Number.min(damp(this.wide, wall, wall < this.wide ? 14 : 2.5, dt), Number.min(1, wall + 0.12))
+		if (this.wide > 0.995) return
+		// Over his shoulder at last, never straight down on him.
+		const high = lerp(from[1] + 1.4, this.y, this.wide)
+		const way = sub([lerp(me.x, this.x, this.wide), high, lerp(me.z, this.z, this.wide)], from)
+		const free = freeWay(this.walls, from, way)
+		this.x = from[0] + way[0] * free
+		this.y = from[1] + way[1] * free
+		this.z = from[2] + way[2] * free
+	}
+
 	private updateAim(
 		dt: number,
 		sim: Sim,
@@ -464,13 +514,11 @@ export class Camera {
 		// oxlint-disable-next-line @deslop/lint/no-native-method-call -- Ground.at queries terrain height, not Array.prototype.at.
 		this.gy = damp(this.gy, sim.ground.at(clamp(this.x, -15, 15), clamp(this.z, -15, 15)), 10, dt)
 		this.y = Number.max(this.gy + 0.4, this.py + 0.2 + Math.sin(p) * this.d)
-		const zClamped = clamp(this.z, -16.9, 30)
-		this.y += Math.abs(zClamped - this.z) * 0.7
-		this.z = zClamped
 		this.resolveOcclusion(dt, sim, me)
+		this.keepOut(dt, me)
 		this.updateAim(dt, sim, me, {c, high, p, th})
-		this.zoom = damp(this.zoom, sim.boss.slow > 0 ? 1 : 0, 5, dt)
-		this.fov = 50 + tall * (th > 0 ? 12 : 8) - this.zoom * 4
+		// Standing up it sees this much more.
+		this.fov = WIDE + 14 * tall
 		return this
 	}
 

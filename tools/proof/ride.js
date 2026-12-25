@@ -18,12 +18,16 @@ import {BUILDS} from './servers.js'
 const {values} = parseArgs({
 	options: {
 		back: {default: false, type: 'boolean'},
-		home: {default: join(homedir(), '.local/share/ride'), type: 'string'},
+		home: {type: 'string'},
 		port: {default: '24191', type: 'string'},
 		unit: {default: 'ride.service', type: 'string'}
 	}
 })
-const live = resolve(values.home)
+const installed = join(homedir(), '.local/share/ride')
+const live = resolve(values.home ?? installed)
+// Without its unit the running app would hand out a page its server does not know.
+if (values.unit === 'none' && live === installed)
+	throw new Error('Trying it out needs a folder of its own: --home <folder>')
 const before = `${live}.old`
 const next = `${live}.next`
 const aside = `${live}.aside`

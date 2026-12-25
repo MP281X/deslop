@@ -259,16 +259,13 @@ it.effect(
 )
 
 it.effect(
-	'counts a swing once for each it touches: him, a shade and a friend',
+	'counts a swing once for each it touches: him, a blot and a friend',
 	Effect.fnUntraced(function* () {
 		const server = yield* rooms
 		const world = new World(Function.constVoid, {dice: 1, run: Run.make('1')})
 		world.change(fourFriends)
 		world.sim.boss.go('idle')
-		for (const shade of world.sim.foes) {
-			shade.go('free')
-			shade.pieces = 3
-		}
+		for (const foe of world.sim.foes) foe.s = 'wait'
 		const fight = FightState.make(Struct.assign(world.save(), {choice: changed(TODAY, fourFriends)}))
 		const first = yield* phone(server, 1, Join.make(Struct.assign(opened(1), {fight})))
 		const second = yield* phone(server, 2, opened(2))
@@ -283,7 +280,7 @@ it.effect(
 		const moved = yield* first.moved
 		const hits = Array.filter(moved.news, News.isAnyOf(['Hit']))
 		assert.deepStrictEqual(Array.map(hits, Struct.get('target')), ['boss', 'foe'])
-		assert.strictEqual(moved.foes[0]?.pieces, 2)
+		assert.strictEqual(moved.foes[0]?.hp, 5)
 		assert.strictEqual(moved.fighters[1]?.bruise, 0.25)
 		assert.isBelow(moved.boss.dmg, 80)
 	})

@@ -74,8 +74,7 @@ function pickMashAction(roll: number) {
 	if (roll < 0.42) return 'light' as const
 	if (roll < 0.6) return 'heavy' as const
 	if (roll < 0.78) return 'dodge' as const
-	if (roll < 0.92) return 'jump' as const
-	return 'rope' as const
+	return 'jump' as const
 }
 
 function blowLaterDelay(b: BlowSpec, dist: number, ang: number) {
@@ -133,7 +132,10 @@ export class Brain {
 	}
 
 	private tryHit(a: ActionKind, cooldown: number) {
-		if (this.next >= 0) return Array.empty<ActionKind>()
+		// A cut before the last one is through would come out dull.
+		if (this.next >= 0 || (this.me.s === 'move' && Option.exists(this.me.m, m => this.me.t < m.next))) {
+			return Array.empty<ActionKind>()
+		}
 		this.next = cooldown
 		return Array.of<ActionKind>(a)
 	}
@@ -267,7 +269,7 @@ export class Brain {
 		const forward = -dx * fx(this.sim.boss.yaw) - dz * fz(this.sim.boss.yaw)
 		const right = -dx * rx(this.sim.boss.yaw) - dz * rz(this.sim.boss.yaw)
 		return {
-			ans: Option.exists(this.sim.boss.trick, q => q.kind === 'quick') ? 'aside' : ANSWER[bk],
+			ans: ANSWER[bk],
 			danger: isBlowDangerous(b, dist, forward, right),
 			later: blowLaterDelay(b, dist, Math.atan2(right, forward)),
 			left: b.tell - this.sim.boss.t,
@@ -313,16 +315,6 @@ export class Brain {
 
 	private chooseKnownBlowAnswer(plan: Plan, ctx: BlowContext, dist: number, to: number, remaining: number) {
 		if (!plan.know) return Option.none()
-		if (
-			ctx.ans === 'rope' &&
-			(this.isMine || !this.o.friend) &&
-			ctx.left > 0.1 &&
-			this.sim.boss.t > this.o.delay + 0.3 + (plan.e + 0.1) &&
-			this.me.ropeWait < 0
-		) {
-			this.markPlanDid(plan)
-			return Option.some(makeInput({...moveDir(to, 0.2), press: ['rope']}))
-		}
 		if (ctx.ans === 'jump' && ctx.danger) return this.answerJump(plan, to, remaining)
 		if (ctx.ans === 'spring' && this.isMine) return this.answerSpring(plan, dist, to, remaining)
 		if (ctx.ans === 'through' && this.isMine) return this.answerThrough(plan, to, remaining)
@@ -412,11 +404,11 @@ export class Brain {
 		const limit = this.sim.boss.s === 'blow' ? 2.6 : 5
 		return pipe(
 			this.sim.foes,
-			Array.findFirst(f => f.s !== 'down' && hyp2(f.x - this.me.x, f.z - this.me.z) < limit),
+			Array.findFirst(f => f.isHere && hyp2(f.x - this.me.x, f.z - this.me.z) < limit),
 			Option.map(f => {
 				const a = Math.atan2(f.x - this.me.x, f.z - this.me.z)
 				const d = hyp2(f.x - this.me.x, f.z - this.me.z)
-				if (f.wind > 0 && f.wind < 0.2 && d < 2.6 && this.sim.R() < 0.3) {
+				if (f.attacks && f.t > (f.s === 'tell' ? 0.7 : 0) && d < 3 && this.sim.R() < 0.3) {
 					return makeInput({...moveDir(a + 1.57 * this.side), press: this.tryHit('dodge', 0.5)})
 				}
 				if (d > 1.7) return makeInput(moveDir(a))
@@ -459,15 +451,6 @@ export class Brain {
 	}
 
 	private chooseFriend(dist: number, to: number) {
-		if (
-			this.sim.boss.s === 'reel' &&
-			this.sim.boss.how === 'yank' &&
-			this.sim.boss.openT > 0.2 &&
-			this.me.ropeWait < 0 &&
-			this.me.id === 1
-		) {
-			return Option.some(makeInput({...moveDir(to, 0.3), press: this.tryHit('rope', 1)}))
-		}
 		if (this.sim.boss.how === 'knee' && this.isBossOpen) return Option.some(this.friendOnKnee(dist, to))
 		if (!this.me.ground) return Option.some(makeInput(moveDir(to + Math.PI, 0.6)))
 		if (this.isBossOpen || (!this.isMine && this.sim.boss.s === 'blow')) {
@@ -608,9 +591,8 @@ export class Brain {
 	}
 
 	private playKnee(dist: number, to: number) {
-		const ropePress = dist > 6 && this.me.ropeWait < 0 ? this.tryHit('rope', 0.5) : []
 		const cutPress = dist < this.me.long + 1.3 ? this.tryHit('light', 0.3) : []
-		return makeInput({...moveDir(to, dist > 2 ? 1 : 0.3), press: [...ropePress, ...cutPress], run: dist > 4})
+		return makeInput({...moveDir(to, dist > 2 ? 1 : 0.3), press: cutPress, run: dist > 4})
 	}
 
 	private isBossFreeToAttack() {
@@ -631,8 +613,7 @@ export class Brain {
 			const g = this.sim.boss.yaw + s * (front ? 1.7 : clamp(Math.abs(a), 1.3, 2.6))
 			const tx = this.sim.boss.x + fx(g) * 1.8
 			const tz = this.sim.boss.z + fz(g) * 1.8
-			const press = this.isBossOpen && dist > 5 && this.me.ropeWait < 0 ? this.tryHit('rope', 0.4) : []
-			return makeInput({...moveDir(Math.atan2(tx - this.me.x, tz - this.me.z)), press, run: dist > 5})
+			return makeInput({...moveDir(Math.atan2(tx - this.me.x, tz - this.me.z)), run: dist > 5})
 		}
 		if (this.next < 0) this.cuts = Number.increment(this.cuts)
 		if (this.up && !this.me.w.wide && !this.me.w.vault) {

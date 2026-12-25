@@ -7,7 +7,7 @@ import {BlowKind} from '#room/shared.ts'
 export {BlowKind}
 
 export type AnswerKind = typeof AnswerKind.Type
-const AnswerKind = Schema.Literals(['aside', 'hand', 'jump', 'rope', 'spring', 'through'])
+const AnswerKind = Schema.Literals(['aside', 'hand', 'jump', 'spring', 'through'])
 
 export type BlowSpec = {
 	// oxlint-disable-next-line @deslop/lint/absence-is-option -- External caller sim.ts reads optional BlowSpec.arc directly.
@@ -23,7 +23,7 @@ export type BlowSpec = {
 }
 
 export type BossTrickKind = typeof BossTrickKind.Type
-const BossTrickKind = Schema.Literals(['late', 'quick', 'side'])
+const BossTrickKind = Schema.Literals(['late', 'side'])
 
 export type BossTrick = {readonly kind: BossTrickKind; readonly side: number}
 

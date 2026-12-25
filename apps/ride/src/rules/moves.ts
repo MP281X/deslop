@@ -4,7 +4,7 @@ import {Schema} from 'effect'
 import type {MoveKind} from '#room/shared.ts'
 
 export type ActionKind = typeof ActionKind.Type
-export const ActionKind = Schema.Literals(['light', 'heavy', 'dodge', 'jump', 'rope', 'take'])
+export const ActionKind = Schema.Literals(['light', 'heavy', 'dodge', 'jump', 'take'])
 
 export type MoveSpec = {
 	readonly air: boolean
@@ -21,9 +21,9 @@ export const MOVES: Readonly<Record<MoveKind, MoveSpec>> = {
 	air: {
 		air: true,
 		dmg: 30,
-		end: 0.32,
-		next: 0.2,
-		on: [0.045, 0.16],
+		end: 0.3,
+		next: 0.17,
+		on: [0.045, 0.15],
 		// oxlint-disable-next-line unicorn/no-thenable -- MoveSpec.then names the follow-up move key read by sim.ts.
 		then: 'air2',
 		w: 0.35
@@ -31,9 +31,9 @@ export const MOVES: Readonly<Record<MoveKind, MoveSpec>> = {
 	air2: {
 		air: true,
 		dmg: 30,
-		end: 0.32,
-		next: 0.2,
-		on: [0.045, 0.16],
+		end: 0.3,
+		next: 0.17,
+		on: [0.045, 0.15],
 		// oxlint-disable-next-line unicorn/no-thenable -- MoveSpec.then names the follow-up move key read by sim.ts.
 		then: 'air3',
 		w: 0.35
@@ -41,19 +41,21 @@ export const MOVES: Readonly<Record<MoveKind, MoveSpec>> = {
 	air3: {
 		air: true,
 		dmg: 30,
-		end: 0.32,
-		next: 0.2,
-		on: [0.045, 0.16],
+		end: 0.3,
+		next: 0.17,
+		on: [0.045, 0.15],
 		// oxlint-disable-next-line unicorn/no-thenable -- MoveSpec.then names the follow-up move key read by sim.ts.
 		then: 'air',
 		w: 0.45
 	},
+	// Out of the rhythm: it touches nothing.
+	dull: {air: false, dmg: 0, end: 0.42, next: 0.42, on: [9, 9], w: 0},
 	l1: {
 		air: false,
 		dmg: 30,
-		end: 0.42,
-		next: 0.24,
-		on: [0.045, 0.14],
+		end: 0.27,
+		next: 0.19,
+		on: [0.045, 0.15],
 		// oxlint-disable-next-line unicorn/no-thenable -- MoveSpec.then names the follow-up move key read by sim.ts.
 		then: 'l2',
 		w: 0.15
@@ -61,9 +63,9 @@ export const MOVES: Readonly<Record<MoveKind, MoveSpec>> = {
 	l2: {
 		air: false,
 		dmg: 30,
-		end: 0.42,
-		next: 0.25,
-		on: [0.045, 0.14],
+		end: 0.27,
+		next: 0.19,
+		on: [0.045, 0.15],
 		// oxlint-disable-next-line unicorn/no-thenable -- MoveSpec.then names the follow-up move key read by sim.ts.
 		then: 'l3',
 		w: 0.2
@@ -71,9 +73,9 @@ export const MOVES: Readonly<Record<MoveKind, MoveSpec>> = {
 	l3: {
 		air: false,
 		dmg: 60,
-		end: 0.62,
-		next: 0.42,
-		on: [0.12, 0.23],
+		end: 0.48,
+		next: 0.36,
+		on: [0.13, 0.25],
 		// oxlint-disable-next-line unicorn/no-thenable -- MoveSpec.then names the follow-up move key read by sim.ts.
 		then: 'l1',
 		w: 0.7

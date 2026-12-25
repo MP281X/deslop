@@ -11,14 +11,14 @@ import {
 	HandMark,
 	ItemMark,
 	PLACES,
-	RopeMark,
 	StubMark,
 	TileMark
 } from './contract.ts'
 import type {ChangedNews, Choice, Place, Run} from './contract.ts'
 
+import type {Foe} from '#rules/foe.ts'
 import {clamp} from '#rules/math.ts'
-import type {Ball, Doorman, Fighter, Shade, Sim} from '#rules/sim.ts'
+import type {Ball, Doorman, Fighter, Sim} from '#rules/sim.ts'
 
 export function asPlace(id: number): Place {
 	return PLACES[clamp(id, 0, Number.decrement(PLACES.length))] ?? 0
@@ -40,7 +40,6 @@ export function packFighter(p: Fighter): FighterMark {
 		n: p.n,
 		pieces: p.pieces,
 		place: asPlace(p.id),
-		rope: Option.map(p.rope, r => RopeMark.make({boss: r.boss, miss: r.miss, x: r.x, y: r.y, z: r.z})),
 		s: p.s,
 		skills: [p.skills[0], p.skills[1]],
 		sprint: p.sprint,
@@ -57,7 +56,7 @@ export function packFighter(p: Fighter): FighterMark {
 }
 
 export function packHand(p: Fighter) {
-	return HandMark.make({calm: p.calm, clear: p.clear, force: p.force, pace: p.pace, thumb: p.thumb, tired: p.tired})
+	return HandMark.make({calm: p.calm, clear: p.clear, force: p.force, thumb: p.thumb, tired: p.tired})
 }
 
 // Applies a FighterMark onto a Fighter. When `soft` is set, blends smoothly instead of snapping.
@@ -148,18 +147,16 @@ export function packBall(ball: Option.Option<Ball>): Option.Option<BallMark> {
 	)
 }
 
-export function packFoes(foes: readonly Shade[]): readonly FoeMark[] {
+export function packFoes(foes: readonly Foe[]): readonly FoeMark[] {
 	return Array.map(foes, f =>
 		FoeMark.make({
-			backWait: f.backWait,
-			id: f.id,
-			pieces: f.pieces,
+			far: f.far,
+			hp: f.hp,
 			s: f.s,
 			t: f.t,
 			vx: f.vx,
 			vy: f.vy,
 			vz: f.vz,
-			wind: f.wind,
 			x: f.x,
 			y: f.y,
 			yaw: f.yaw,

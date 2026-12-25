@@ -1,6 +1,8 @@
 // A place: the breakable ground and outer pieces that belong to the rules. Another place is one file and one line in list.ts.
 import {Array, MutableRef, Number, Option, Predicate, Schema, Tuple, pipe} from 'effect'
 
+import type {Town} from './town.ts'
+
 import type {TileState, WeaponId} from '#room/shared.ts'
 import {clamp} from '#rules/math.ts'
 
@@ -54,9 +56,6 @@ export type TileSnapshot = {
 export type Stub = {
 	h: number
 	readonly i: number
-	keep: number
-	low: number
-	show: number
 	tall: number
 	readonly w: number
 	readonly x: number
@@ -64,34 +63,16 @@ export type Stub = {
 	readonly z: number
 }
 
-export type SitePieceHow = typeof SitePieceHow.Type
-const SitePieceHow = Schema.Literals(['fall', 'ramp'])
-
-export type SitePieceUse = typeof SitePieceUse.Type
-const SitePieceUse = Schema.Literals(['floor', 'rail', 'stair', 'wall'])
-
-export type SitePiece = {
-	readonly d: number
-	readonly h: number
-	readonly how: Option.Option<SitePieceHow>
-	readonly id: string
-	readonly use: SitePieceUse
-	readonly w: number
-	readonly x: number
-	readonly y: number
-	readonly z: number
-}
-
 export type MapCell = typeof MapCell.Type
 const MapCell = Schema.Union([Schema.Finite, Schema.Literals(['n', 'w'])])
 
 export type PlaceSpec = {
+	readonly build: () => Town
 	readonly homes: readonly (readonly [number, number])[]
 	readonly id: string
 	readonly items: readonly (readonly [WeaponId, number, number])[]
 	readonly map: readonly (readonly MapCell[])[]
 	readonly name: string
-	readonly site: readonly SitePiece[]
 	readonly stubs: readonly (readonly [number, number])[]
 }
 

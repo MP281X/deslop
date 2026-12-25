@@ -467,11 +467,7 @@ export class World {
 				this.tell(Deed.cases.Pull.make({target: asPlace(ev.targetId)}))
 			},
 			Raised: Function.constVoid,
-			Rope: ev => {
-				if (ev.fighterId === me.id && Option.exists(me.rope, r => r.boss)) {
-					this.tellAnswer('rope', [me.x, Number.increment(me.y), me.z])
-				}
-			},
+
 			StubBroke: Function.constVoid,
 			Take: ev => {
 				if (ev.fighterId === me.id) this.tell(Deed.cases.Take.make({stickX: me.mx, stickZ: me.mz, want: me.yaw}))

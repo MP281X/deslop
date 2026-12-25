@@ -4,7 +4,7 @@ import {Rpc, RpcGroup} from 'effect/rpc'
 
 import {RpcMember} from '@deslop/runtime/shared/auth'
 
-import {BlowKind, FighterState, MoveKind, TileState, WeaponId} from './shared.ts'
+import {BlowKind, FighterState, FoeState, MoveKind, TileState, WeaponId} from './shared.ts'
 
 // A game holds one to eight fighters. People take the places from the first one on, and computer friends fill at least two places when empty.
 export type Place = typeof Place.Type
@@ -29,10 +29,10 @@ export const SLIDERS = {
 export const Slider = Schema.Literals(['camera', 'friends', 'scale'])
 
 export type One = typeof One.Type
-export const One = Schema.Literals(['boss', 'place', 'look'])
+export const One = Schema.Literals(['boss', 'place', 'sky', 'look'])
 
 export class Choice extends Schema.Class<Choice, {readonly brand: unique symbol}>('ride/Choice')({
-	one: Schema.Struct({boss: VariantId, look: VariantId, place: VariantId}),
+	one: Schema.Struct({boss: VariantId, look: VariantId, place: VariantId, sky: VariantId}),
 	sliders: Schema.Struct({
 		camera: Schema.Finite.check(Schema.isBetween({maximum: SLIDERS.camera.high, minimum: SLIDERS.camera.low})),
 		friends: Schema.Finite.check(Schema.isBetween({maximum: SLIDERS.friends.high, minimum: SLIDERS.friends.low})),
@@ -41,7 +41,12 @@ export class Choice extends Schema.Class<Choice, {readonly brand: unique symbol}
 }) {}
 
 export const TODAY = Choice.make({
-	one: {boss: VariantId.make('doorman'), look: VariantId.make('ink-paint'), place: VariantId.make('tower')},
+	one: {
+		boss: VariantId.make('doorman'),
+		look: VariantId.make('colour'),
+		place: VariantId.make('street'),
+		sky: VariantId.make('sun')
+	},
 	sliders: {camera: SLIDERS.camera.start, friends: SLIDERS.friends.start, scale: SLIDERS.scale.start}
 })
 
@@ -70,15 +75,7 @@ export function changed(choice: Choice, change: Change): Choice {
 const Name = Schema.String.check(Schema.isMaxLength(24))
 const Vec3Schema = Schema.Tuple([Schema.Finite, Schema.Finite, Schema.Finite])
 const BossStateSchema = Schema.Literals(['wait', 'idle', 'blow', 'stuck', 'spent', 'reel', 'turn', 'dead'])
-const TrickKindSchema = Schema.Literals(['late', 'quick', 'side'])
-
-export class RopeMark extends Schema.Class<RopeMark, {readonly brand: unique symbol}>('ride/RopeMark')({
-	boss: Schema.Boolean,
-	miss: Schema.Boolean,
-	x: Schema.Finite,
-	y: Schema.Finite,
-	z: Schema.Finite
-}) {}
+const TrickKindSchema = Schema.Literals(['late', 'side'])
 
 export class FighterMark extends Schema.Class<FighterMark, {readonly brand: unique symbol}>('ride/FighterMark')({
 	airDodge: Schema.Boolean,
@@ -95,7 +92,6 @@ export class FighterMark extends Schema.Class<FighterMark, {readonly brand: uniq
 	n: Schema.Int,
 	pieces: Schema.Int,
 	place: Place,
-	rope: Schema.OptionFromOptionalKey(RopeMark),
 	s: FighterState,
 	skills: Schema.Tuple([Schema.OptionFromOptionalKey(Schema.String), Schema.OptionFromOptionalKey(Schema.String)]),
 	sprint: Schema.Boolean,
@@ -115,7 +111,6 @@ export class HandMark extends Schema.Class<HandMark, {readonly brand: unique sym
 	calm: Schema.Finite,
 	clear: Schema.Finite,
 	force: Schema.Finite,
-	pace: Schema.Finite,
 	thumb: Schema.Boolean,
 	tired: Schema.Boolean
 }) {}
@@ -202,15 +197,13 @@ export class BallMark extends Schema.Class<BallMark, {readonly brand: unique sym
 }) {}
 
 export class FoeMark extends Schema.Class<FoeMark, {readonly brand: unique symbol}>('ride/FoeMark')({
-	backWait: Schema.Finite,
-	id: Schema.Int,
-	pieces: Schema.Int,
-	s: FighterState,
+	far: Schema.Finite,
+	hp: Schema.Finite,
+	s: FoeState,
 	t: Schema.Finite,
 	vx: Schema.Finite,
 	vy: Schema.Finite,
 	vz: Schema.Finite,
-	wind: Schema.Finite,
 	x: Schema.Finite,
 	y: Schema.Finite,
 	yaw: Schema.Finite,
@@ -223,7 +216,7 @@ export const Deed = Schema.TaggedUnion({
 	Answer: {
 		at: Vec3Schema,
 		blowId: Schema.Int,
-		kind: Schema.Literals(['dodge', 'hurt', 'over', 'parry', 'rope', 'spring']),
+		kind: Schema.Literals(['dodge', 'hurt', 'over', 'parry', 'spring']),
 		stickX: Schema.Finite,
 		stickZ: Schema.Finite,
 		time: Schema.Finite

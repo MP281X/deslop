@@ -1,5 +1,5 @@
 // Fingers and time in, words out: pure, so it runs without a page.
-// Where a finger lands says what it is for. Left: the stick, wherever it lands. On the one mark it acts and never turns the view: a tap hits, a stroke up jumps, any other stroke dodges there, held in the air it is the rope. Everywhere else it is the view at any speed, and only a plain tap hits.
+// Where a finger lands says what it is for. Left: the stick, wherever it lands. On the one mark it acts and never turns the view: a tap hits, a stroke up jumps, any other stroke dodges there, and held it strikes hard. Everywhere else it is the view at any speed, and only a plain tap hits.
 import {Array, Function, MutableHashMap, Number, Option, Predicate, Schema, Tuple, pipe} from 'effect'
 
 import {clamp, hyp2, wrap} from '#rules/math.ts'
@@ -10,15 +10,13 @@ const FAR = 13
 const REACH = 40
 // Radians the view turns a point.
 const TURN = 0.0072
-// Milliseconds after which a thumb held in the air is the rope.
-const HOLD = 110
 
 export type Stroke = typeof Stroke.Type
 const Stroke = Schema.Literals(['up', 'right', 'down', 'left', 'tap'])
 export type Word = typeof Word.Type
 const Word = Schema.Literals(['dodge', 'hit', 'jump'])
 export type FingerKind = typeof FingerKind.Type
-const FingerKind = Schema.Literals(['ask', 'eye', 'look', 'read', 'rope', 'stick'])
+const FingerKind = Schema.Literals(['ask', 'eye', 'look', 'read', 'stick'])
 
 export type Said = {readonly amend: boolean; readonly by: string; readonly what: Stroke; readonly word: Word}
 
@@ -26,7 +24,6 @@ export type TouchHost = {
 	readonly free: (by: string) => void
 	// The last instant before a blow: a touch acts at once.
 	readonly isLast: () => boolean
-	readonly rope: (by: string) => void
 	readonly say: (said: Said) => void
 	// How much this moment calls for a jump, 0 to 1: it is heard a little wider then.
 	readonly wantsUp: () => number
@@ -142,7 +139,6 @@ export class Touch {
 	private softX = 0
 	private softY = 0
 	private ticked = 0
-	private landed = 0
 	private wide = 382
 	private left: Option.Option<Finger> = Option.none()
 
@@ -188,27 +184,12 @@ export class Touch {
 		this.lookY += this.softY * k
 		this.softX *= 1 - k
 		this.softY *= 1 - k
-		if (this.air) this.landed = t
 		for (const f of this.list) this.rests(f, t)
 	}
 
-	// A resting thumb: in the air the rope, on the ground a hit, which held on is the heavy one.
+	// A resting thumb is a hit, which held on is the heavy one.
 	private rests(f: Finger, t: number) {
-		if (this.air && this.holds(f, t)) {
-			f.become('rope')
-			f.from(f.x, f.y)
-			this.host.rope(f.by)
-		} else if (f.k === 'rope' && t - this.landed > 250) {
-			this.begin(f, f.x, f.y, t)
-		} else if (f.k === 'ask' && !f.isAgain && !this.air && t - f.t >= 140 && f.far < 5) {
-			this.say(f, 'tap')
-		}
-	}
-
-	private holds(f: Finger, t: number) {
-		if (Array.some(this.list, one => one.k === 'rope')) return false
-		if (f.k === 'ask') return !f.isAgain && t - f.t >= HOLD
-		return f.k === 'read' && Option.contains(f.what, 'up') && t - f.said >= HOLD + 60
+		if (f.k === 'ask' && !f.isAgain && t - f.t >= 140 && f.far < 5) this.say(f, 'tap')
 	}
 
 	private begin(f: Finger, x: number, y: number, t: number) {
@@ -276,7 +257,7 @@ export class Touch {
 		if (f.k === 'stick') this.steer(f)
 		else if (f.k === 'eye') this.open(f)
 		else if (f.k === 'look') this.turn(x - before.x, y - before.y, t - before.t)
-		else if (f.k !== 'rope') this.strokes(f, t)
+		else this.strokes(f, t)
 	}
 
 	private finger(id: number) {

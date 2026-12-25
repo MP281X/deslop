@@ -9,13 +9,10 @@ const MARK: readonly [number, number] = [296, 566]
 const FREE: readonly [number, number] = [290, 300]
 
 function thumb(options: {readonly isAir?: boolean; readonly isLast?: boolean} = {}) {
-	const heard: {ropes: number; said: readonly Said[]} = {ropes: 0, said: []}
+	const heard: {said: readonly Said[]} = {said: []}
 	const touch = new Touch({
 		free: Function.constVoid,
 		isLast: Function.constant(options.isLast === true),
-		rope: () => {
-			heard.ropes += 1
-		},
 		say: said => {
 			heard.said = [...heard.said, said]
 		},
@@ -91,14 +88,15 @@ describe('what a thumb means', () => {
 		assert.deepStrictEqual(Array.map(hand.heard.said, Struct.get('amend')), [false, true])
 	})
 
-	it('takes a thumb that rests in the air for the rope, once', () => {
-		const hand = thumb({isAir: true})
-		hand.touch.down(1, MARK[0], MARK[1], 0)
-		for (const t of [40, 100, 160, 400]) hand.touch.tick(t)
-		hand.touch.up(1, 420)
-		assert.strictEqual(hand.heard.ropes, 1)
-		assert.deepStrictEqual(words(hand.heard.said), [])
-	})
+	it.effect.each([false, true])('takes a thumb that rests for one hit, in the air %s', isAir =>
+		Effect.sync(() => {
+			const hand = thumb({isAir})
+			hand.touch.down(1, MARK[0], MARK[1], 0)
+			for (const t of [40, 100, 160, 400]) hand.touch.tick(t)
+			hand.touch.up(1, 420)
+			assert.deepStrictEqual(words(hand.heard.said), ['hit'])
+		})
+	)
 
 	it('runs while the other thumb strokes', () => {
 		const hand = thumb()

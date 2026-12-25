@@ -1,378 +1,174 @@
-// What the sky cannot say: your three health pieces, your friends' small ones, the shared chain, and hit numbers. Cut from paper by hand.
-import {Array, Function, Number, Option, Predicate, Tuple, pipe} from 'effect'
+// What you must know about yourself and the others, cut out of paper by hand: how many blows you can still take, and who needs you. Nothing else is ever written on the picture.
+import {Array, Number, Option, Predicate, pipe} from 'effect'
 
 import {Sheet} from './sheet.ts'
 
-import {clamp, rng} from '#rules/math.ts'
-import type {Vec3} from '#rules/math.ts'
+import {FRIENDS} from '#rig/friends.ts'
+import {clamp, damp} from '#rules/math.ts'
+import {DOWN} from '#rules/sim.ts'
 import type {Fighter, Sim} from '#rules/sim.ts'
 
-const GLYPHS: Readonly<Record<string, readonly (readonly number[])[]>> = {
-	'0': [
-		[1, 0.4, 9, 0, 9.6, 15.5, 0.4, 16],
-		[3.8, 4, 6.2, 3.6, 6.4, 12.2, 3.6, 12.6]
-	],
-	'1': [[2, 2.6, 5, 0, 7.4, 0.2, 7, 16, 3.4, 15.6, 3.7, 5, 2.2, 5.6]],
-	'2': [[0.6, 1, 8.8, 0, 9.4, 8.2, 4.4, 12.2, 9.6, 11.8, 9.2, 16, 0.4, 15.6, 0.8, 10.6, 5.8, 6.6, 5.6, 3.8, 0.8, 4.6]],
-	'3': [
-		[
-			0.6, 0.6, 9.2, 0, 8.6, 6.6, 7.2, 7.8, 9.4, 9, 8.9, 16, 0.4, 15.4, 0.8, 11.8, 5.4, 12.2, 5.6, 9.6, 2.6, 9.2, 2.9,
-			6.2, 5.4, 6, 5.6, 3.8, 0.8, 4.2
-		]
-	],
-	'4': [[0.8, 0.4, 4.2, 0, 3.9, 7, 5.9, 6.8, 5.7, 0.6, 9.2, 0.2, 8.9, 16, 5.6, 15.6, 5.8, 10.4, 0.4, 10.8]],
-	'5': [
-		[0.8, 0, 9.2, 0.5, 8.9, 4.2, 4.2, 3.9, 4.3, 6, 9, 6.2, 9.4, 15.2, 0.5, 16, 0.9, 12, 5.6, 11.8, 5.5, 9.6, 0.6, 9.4]
-	],
-	'6': [
-		[1, 0.2, 8.8, 0, 8.6, 3.8, 4.1, 4, 4, 6.2, 9.2, 6, 9.5, 15.6, 0.5, 16],
-		[3.9, 9.6, 6, 9.4, 6.1, 12.4, 3.8, 12.6]
-	],
-	'7': [[0.4, 0.4, 9.5, 0, 9.2, 4.6, 5.9, 16, 2, 15.5, 5.2, 4.5, 0.7, 4.8]],
-	'8': [
-		[1, 0, 8.8, 0.4, 9, 7, 8, 8, 9.5, 9, 9.2, 16, 0.5, 15.6, 0.8, 9.2, 2, 8, 0.7, 6.8],
-		[4, 3.4, 6, 3.6, 5.9, 6, 4.1, 5.9],
-		[3.8, 9.8, 6.2, 9.6, 6.1, 12.7, 3.9, 12.6]
-	],
-	'9': [
-		[9, 15.8, 1.2, 16, 1.4, 12.2, 5.9, 12, 6, 9.8, 0.8, 10, 0.5, 0.4, 9.5, 0],
-		[6.1, 6.4, 4, 6.6, 3.9, 3.6, 6.2, 3.4]
-	]
-}
-
-const INK = '#0b0b0b'
-const BONE = '#efe9da'
-const RED = '#d8210f'
-
-type Burst = {readonly at: Vec3; readonly n: number; readonly sum: number; t: number}
-type SmallHit = {readonly at: Vec3; readonly n: number; t: number}
-type FellPiece = {readonly i: number; readonly k: number; t: number}
-
-type TextOptions = {
-	readonly anchor?: number
-	readonly fill: string
-	readonly h: number
-	readonly ink: string
-	readonly x: number
-	readonly y: number
-}
-
-type BurstHalfParams = {
-	readonly cutT: number
-	readonly h: number
-	readonly k: number
-	readonly label: string
-	readonly n: number
-	readonly r: () => number
-	readonly side: number
-	readonly w: number
-	readonly x: number
-	readonly y: number
-}
+const BONE = '#f5ecd6'
+const INK = '#0e0918'
+const PIECES = ['M7 5 25 3 28 26 15 34 4 22Z', 'M5 7 22 3 29 20 19 34 5 27Z', 'M4 4 26 6 27 24 13 33 6 25Z'] as const
+const LEFT = 14
+const TOP = 12
+const FACE = 28
+const ROW = 4
+// Seconds of peace until they leave the picture.
+const CALM = 1.6
+// Eight faces in a square of 40, each cut differently: outline and eyes.
+const FACES = [
+	['M6 9 20 4 34 9 32 27 20 37 8 27Z', 'M12 17 18 19M28 17 22 19'],
+	['M8 5 32 7 35 20 22 36 7 24Z', 'M12 15 17 15M23 17 29 16'],
+	['M5 14 13 4 20 11 28 3 35 15 29 33 12 34Z', 'M12 19 17 17M28 19 23 17'],
+	['M9 6 31 6 34 30 27 36 13 36 6 30Z', 'M12 18 17 18M23 18 28 18'],
+	['M20 3 36 18 28 35 12 35 4 18Z', 'M13 21 18 19M27 21 22 19'],
+	['M7 6 18 9 33 5 34 24 25 36 10 32Z', 'M13 17 17 20M27 16 23 19'],
+	['M10 4 30 4 36 16 20 37 4 16Z', 'M13 14 18 17M27 14 22 17'],
+	['M5 8 20 12 35 8 31 32 20 36 9 32Z', 'M12 20 18 20M22 20 28 20']
+] as const
+const COLOURS = Array.map(
+	FRIENDS,
+	friend =>
+		`rgb(${pipe(
+			friend.colour,
+			Array.map(part => `${Number.round(part * 255, 0)}`),
+			Array.join(' ')
+		)})`
+)
+const FULL = PIECES.length
+type Pen = {readonly colour: string; readonly wide: number}
 
 export class Hud extends Sheet {
-	n = 0
+	private readonly isCalm = matchMedia('(prefers-reduced-motion: reduce)').matches
+	private calm = CALM
+	private seen = 0
+	private time = 0
+	private last = ''
+	private edge = 0
+	private lies: readonly number[] = []
 
-	private pop = 0
-	private gone = 0
-	private old = 0
-	private burst: Option.Option<Burst> = Option.none()
-	private small: readonly SmallHit[] = []
-	private readonly was = new Int32Array([3, 3, 3, 3, 3, 3, 3, 3])
-	private fell: readonly FellPiece[] = []
-	private key = ''
-
-	override size(w: number, h: number, d: number) {
-		super.size(w, h, d)
-		this.key = ''
+	// `edge`: how much of the upper edge the phone keeps for itself.
+	fit(w: number, h: number, how: {readonly d: number; readonly edge: number}) {
+		this.size(w, h, how.d)
+		this.edge = how.edge
+		this.last = ''
 	}
 
-	link(n: number) {
-		this.n = n
-		this.pop = 1
-		this.gone = 0
-	}
-
-	cash(n: number, sum: number, at: Vec3) {
-		this.burst = Option.some({at, n, sum, t: 0})
-		this.n = 0
-	}
-
-	lose() {
-		this.gone = 0.35
-		this.old = this.n
-		this.n = 0
-	}
-
-	hit(n: number, at: Vec3) {
-		this.small = Array.takeRight([...this.small, {at, n, t: 0}], 4)
-	}
-
-	private drawGlyphPath(contours: readonly (readonly number[])[], x: number, y: number, s: number, tilt = 0) {
+	draw(dt: number, sim: Sim) {
 		const c = Option.getOrUndefined(this.ctx)
 		if (Predicate.isUndefined(c)) return
-		for (const line of contours) {
-			const pairs = Math.floor(line.length / 2)
-			for (const idx of Array.makeBy(pairs, Function.identity)) {
-				const offset = idx * 2
-				const lx = line[offset] ?? 0
-				const ly = line[Number.increment(offset)] ?? 0
-				const px = x + lx * s + (16 - ly) * tilt * s
-				const py = y + ly * s
-				if (idx > 0) c.lineTo(px, py)
-				else c.moveTo(px, py)
-			}
-			c.closePath()
-		}
-	}
-
-	private drawGlyphText(str: string, opts: TextOptions) {
-		const c = Option.getOrUndefined(this.ctx)
-		if (Predicate.isUndefined(c)) return
-		const s = opts.h / 16
-		const adv = 10.6 * s
-		const width = str.length * adv
-		const startX = opts.x - width * (opts.anchor ?? 0.5)
-		c.beginPath()
-		for (const i of Array.makeBy(str.length, Function.identity)) {
-			const glyph = GLYPHS[str[i] ?? '0']
-			if (Predicate.isNotUndefined(glyph)) {
-				const yOff = Number.decrement((i * 7) % 3) * opts.h * 0.03
-				this.drawGlyphPath(glyph, startX + i * adv, opts.y - opts.h / 2 + yOff, s, 0.07)
-			}
-		}
-		c.lineJoin = 'miter'
-		c.miterLimit = 3
-		c.strokeStyle = opts.ink
-		c.lineWidth = opts.h * 0.17
-		c.stroke()
-		c.fillStyle = opts.fill
-		// oxlint-disable-next-line @deslop/lint/no-native-method-call -- CanvasRenderingContext2D.fill is the 2D canvas API, not Array.prototype.fill.
-		c.fill('evenodd')
-	}
-
-	private drawPieceBlock(x: number, y: number, s: number, seed: number, fill: string) {
-		const c = Option.getOrUndefined(this.ctx)
-		if (Predicate.isUndefined(c)) return
-		const r = rng(seed)
-		function jitter() {
-			return (r() - 0.5) * s * 0.22
-		}
-		c.beginPath()
-		c.moveTo(x + jitter(), y + jitter())
-		c.lineTo(x + s * 0.8 + jitter(), y + jitter())
-		c.lineTo(x + s * 0.8 + jitter(), y + s * 1.25 + jitter())
-		c.lineTo(x + jitter(), y + s * 1.25 + jitter())
-		c.closePath()
-		c.lineJoin = 'miter'
-		c.strokeStyle = INK
-		c.lineWidth = Number.max(4, s * 0.24)
-		c.stroke()
-		c.fillStyle = fill
-		// oxlint-disable-next-line @deslop/lint/no-native-method-call -- CanvasRenderingContext2D.fill is the 2D canvas API, not Array.prototype.fill.
-		c.fill()
-	}
-
-	private drawBurstHalf(params: BurstHalfParams) {
-		const c = Option.getOrUndefined(this.ctx)
-		if (Predicate.isUndefined(c)) return
-		c.save()
-		c.translate(params.side * params.cutT * 90, params.side * -params.cutT * 60)
-		c.beginPath()
-		c.moveTo(-9999, params.side > 0 ? -9999 : 9999)
-		c.lineTo(9999, params.side > 0 ? -9999 : 9999)
-		c.lineTo(9999, params.y - params.h * 0.22)
-		c.lineTo(-9999, params.y + 9999 * 0.12 + params.h * 0.12)
-		c.closePath()
-		c.save()
-		if (params.cutT > 0) c.clip()
-		c.beginPath()
-		const points = 15
-		for (const i of Array.makeBy(points, Function.identity)) {
-			const a = (i / points) * 6.283
-			const q = (i % 2 === 1 ? 0.6 : 0.95) + params.r() * 0.24
-			c.lineTo(
-				params.x + Math.cos(a) * q * (params.w * 0.62 + 16) * params.k,
-				params.y + Math.sin(a) * q * params.h * 0.92 * params.k
-			)
-		}
-		c.closePath()
-		c.fillStyle = INK
-		// oxlint-disable-next-line @deslop/lint/no-native-method-call -- CanvasRenderingContext2D.fill is the 2D canvas API, not Array.prototype.fill.
-		c.fill()
-		this.drawGlyphText(params.label, {
-			fill: params.n >= 5 ? RED : BONE,
-			h: params.h * params.k,
-			ink: INK,
-			x: params.x,
-			y: params.y
-		})
-		c.restore()
-		c.restore()
-	}
-
-	private pieceSpot(i: number, k: number) {
-		const tall = this.h > this.w
-		const big = tall ? 24 : 32
-		const sm = tall ? 10 : 13
-		const m = tall ? 18 : 28
-		const y = tall ? 22 : this.h - m - big * 1.25
-		if (i === 0) return Tuple.make(m + k * big * 1.08, y, big)
-		return Tuple.make(
-			m + 3 * big * 1.08 + 18 + Number.decrement(i) * (sm * 3.2 + 14) + k * sm * 1.12,
-			y + big * 1.25 - sm * 1.25,
-			sm
-		)
-	}
-
-	private advanceTimers(dt: number, sim: Sim) {
-		this.pop = Number.max(0, this.pop - dt * 6)
-		this.gone = Number.max(0, this.gone - dt)
-		for (const i of Array.makeBy(sim.people.length, Function.identity)) {
-			const p = sim.people[i]
-			if (Predicate.isNotUndefined(p)) {
-				if (p.pieces < (this.was[i] ?? 3)) this.fell = [...this.fell, {i, k: p.pieces, t: 0}]
-				this.was[i] = p.pieces
-			}
-		}
-		for (const f of this.fell) f.t += dt
-		this.fell = Array.filter(this.fell, f => f.t < 0.7)
-		for (const s of this.small) s.t += dt
-		this.small = Array.filter(this.small, s => s.t < 0.55)
-		const currentBurst = Option.getOrUndefined(this.burst)
-		if (Predicate.isNotUndefined(currentBurst)) {
-			currentBurst.t += dt
-			if (currentBurst.t > 1.25) this.burst = Option.none()
-		}
-	}
-
-	private drawPieceSlot(i: number, k: number, p: Fighter) {
-		const c = Option.getOrUndefined(this.ctx)
-		if (Predicate.isUndefined(c)) return
-		const [x, y, s] = this.pieceSpot(i, k)
-		if (k >= p.pieces) {
-			c.fillStyle = INK
-			c.fillRect(x + s * 0.12, y + s * 1.1, s * 0.6, s * 0.17)
-			return
-		}
-		this.drawPieceBlock(x, y, s, Number.increment(i * 9 + k * 3), BONE)
-		if (k === Number.decrement(p.pieces) && p.bruise > 0) {
-			c.fillStyle = INK
-			c.beginPath()
-			const q = s * 1.25 * p.bruise
-			c.moveTo(Number.decrement(x), y - 2)
-			c.lineTo(Number.increment(x + s * 0.8), y - 2)
-			c.lineTo(Number.increment(x + s * 0.8), y + q * 0.85)
-			c.lineTo(x + s * 0.45, y + q * 1.12)
-			c.lineTo(Number.decrement(x), y + q * 0.9)
-			// oxlint-disable-next-line @deslop/lint/no-native-method-call -- CanvasRenderingContext2D.fill is the 2D canvas API, not Array.prototype.fill.
-			c.fill()
-		}
-	}
-
-	private drawPieces(sim: Sim) {
-		const c = Option.getOrUndefined(this.ctx)
-		if (Predicate.isUndefined(c)) return
-		for (const i of Array.makeBy(sim.people.length, Function.identity)) {
-			const p = sim.people[i]
-			if (Predicate.isNotUndefined(p)) {
-				for (const k of [0, 1, 2] as const) this.drawPieceSlot(i, k, p)
-			}
-		}
-		for (const f of this.fell) {
-			const [x, y, s] = this.pieceSpot(f.i, f.k)
-			const q = Number.max(0, f.t - 0.28)
-			c.save()
-			c.translate(x, y + q * q * 900)
-			c.rotate(q * 1.6)
-			c.globalAlpha = clamp((0.7 - f.t) * 5)
-			this.drawPieceBlock(0, 0, s, Number.increment(f.i * 9 + f.k * 3), RED)
-			c.restore()
-		}
-	}
-
-	private drawChain(sim: Sim) {
-		const c = Option.getOrUndefined(this.ctx)
-		if (Predicate.isUndefined(c)) return
-		const tall = this.h > this.w
-		const fallbackChain = this.gone > 0 ? this.old : sim.chain.n
-		const shownChain = this.n > 0 ? this.n : fallbackChain
-		if (shownChain <= 0) return
-		const height = (tall ? 56 : 82) * (1 + Number.min(shownChain, 9) * 0.13) * (1 + this.pop * 0.28)
-		const x = this.w - (tall ? 20 : 52)
-		const y = this.h * (tall ? 0.34 : 0.42)
-		const activeFill = shownChain >= 5 ? RED : BONE
-		c.save()
-		if (this.gone > 0) {
-			c.globalAlpha = this.gone / 0.35
-			c.translate(0, (0.35 - this.gone) * 160)
-		}
-		this.drawGlyphText(`${shownChain}`, {
-			anchor: 1,
-			fill: this.gone > 0 ? '#8b867b' : activeFill,
-			h: height,
-			ink: INK,
-			x,
-			y
-		})
-		c.restore()
-	}
-
-	private drawBurst(see: (at: Vec3) => Option.Option<{readonly x: number; readonly y: number}>) {
-		const c = Option.getOrUndefined(this.ctx)
-		if (Predicate.isUndefined(c)) return
-		const tall = this.h > this.w
-		Option.map(this.burst, b => {
-			const p = Option.getOrElse(see(b.at), () => ({x: this.w / 2, y: this.h * 0.4}))
-			const label = `${b.sum}`
-			const height = Number.min((tall ? 34 : 50) + b.n * (tall ? 4 : 8), this.w / label.length / 0.85)
-			const k = b.t < 0.09 ? 1.5 - (b.t / 0.09) * 0.5 : 1
-			const width = label.length * height * 0.66
-			const x = clamp(p.x, width / 2 + 16, this.w - width / 2 - 16)
-			const y = clamp(p.y - height * 1.1, height, this.h - height)
-			const cutT = Number.max(0, b.t - 0.85)
-			const r = rng(b.n * 5 + 2)
-			c.globalAlpha = clamp((1.25 - b.t) * 6)
-			this.drawBurstHalf({cutT, h: height, k, label, n: b.n, r, side: 1, w: width, x, y})
-			if (cutT > 0) this.drawBurstHalf({cutT, h: height, k, label, n: b.n, r, side: -1, w: width, x, y})
-			c.globalAlpha = 1
-		})
-	}
-
-	draw(dt: number, sim: Sim, see: (at: Vec3) => Option.Option<{readonly x: number; readonly y: number}>) {
-		const c = Option.getOrUndefined(this.ctx)
-		if (Predicate.isUndefined(c)) return
-		this.advanceTimers(dt, sim)
-		const live =
-			this.pop > 0 ||
-			this.gone > 0 ||
-			Option.isSome(this.burst) ||
-			Array.isReadonlyArrayNonEmpty(this.small) ||
-			Array.isReadonlyArrayNonEmpty(this.fell)
-		const pieceKey = pipe(
-			sim.people,
-			Array.map(p => `${p.pieces}:${Number.round(p.bruise * 4, 0)}`),
-			Array.join(',')
-		)
-		const nextKey = live ? '' : `${pieceKey}|${this.n}|${sim.chain.n}`
-		if (!live && nextKey === this.key) return
-		this.key = nextKey
-
+		const others = Array.filter(sim.people, p => p !== sim.me)
+		const isNeeded =
+			(sim.boss.alive && sim.boss.s !== 'wait' && !sim.lost) ||
+			sim.me.pieces < FULL ||
+			Array.some(others, p => p.s === 'down')
+		this.calm = isNeeded ? 0 : this.calm + dt
+		this.time += dt
+		const want = this.calm < CALM ? 1 : 0
+		this.seen = Math.abs(want - this.seen) < 0.01 ? want : damp(this.seen, want, 12, dt)
+		this.lies = Array.map(others, (p, i) => damp(this.lies[i] ?? 0, p.s === 'down' ? 1 : 0, 14, dt))
+		const key = this.keyOf(sim.me, others)
+		if (key === this.last) return
+		this.last = key
 		c.setTransform(this.d, 0, 0, this.d, 0, 0)
 		c.clearRect(0, 0, this.w, this.h)
+		if (this.seen === 0) return
+		c.globalAlpha = this.seen
+		c.lineJoin = 'miter'
+		for (const i of Array.range(0, Number.decrement(FULL))) this.piece(sim.me, i)
+		Array.forEach(others, (p, i) => {
+			this.face(p, i)
+		})
+		c.globalAlpha = 1
+	}
 
-		this.drawPieces(sim)
-		this.drawChain(sim)
+	private keyOf(me: Fighter, others: readonly Fighter[]) {
+		const beat = me.pieces === 1 && !this.isCalm ? Math.floor(this.time * 30) : 0
+		const faces = Array.map(others, (p, i) =>
+			Array.join(
+				[
+					`${p.id}`,
+					`${p.pieces}`,
+					`${Number.round((this.lies[i] ?? 0) * 20, 0)}`,
+					`${p.s === 'down' ? Math.floor(p.t * 20) : 0}`
+				],
+				'.'
+			)
+		)
+		return Array.join(
+			[`${Number.round(this.seen * 20, 0)}`, `${me.pieces}`, `${me.bruise > 0 ? 1 : 0}`, `${beat}`, ...faces],
+			','
+		)
+	}
 
-		const tall = this.h > this.w
-		for (const s of this.small) {
-			Option.map(see(s.at), p => {
-				c.globalAlpha = clamp((0.55 - s.t) * 6)
-				this.drawGlyphText(`${s.n}`, {fill: BONE, h: tall ? 22 : 28, ink: INK, x: p.x, y: p.y - 24 - s.t * 40})
-				c.globalAlpha = 1
-			})
+	private line(path: Path2D, pen: Pen) {
+		const c = Option.getOrUndefined(this.ctx)
+		if (Predicate.isUndefined(c)) return
+		c.strokeStyle = pen.colour
+		c.lineWidth = pen.wide
+		c.stroke(path)
+	}
+
+	private shape(path: Path2D, fill: string, pen: Pen) {
+		const c = Option.getOrUndefined(this.ctx)
+		if (Predicate.isUndefined(c)) return
+		c.fillStyle = fill
+		// oxlint-disable-next-line @deslop/lint/no-native-method-call -- CanvasRenderingContext2D.fill is the 2D canvas API, not Array.prototype.fill.
+		c.fill(path)
+		this.line(path, pen)
+	}
+
+	// The last one beats.
+	private piece(me: Fighter, i: number) {
+		const c = Option.getOrUndefined(this.ctx)
+		if (Predicate.isUndefined(c)) return
+		const path = PIECES[i] ?? PIECES[0]
+		const isFull = i < me.pieces
+		const beat = me.pieces === 1 && isFull && !this.isCalm ? 1 + 0.06 * (1 - Math.cos(this.time * 9)) : 1
+		const k = (isFull ? 0.94 : 0.71) * beat
+		c.save()
+		c.translate(LEFT + i * 32 + 15, TOP + this.edge + 17)
+		c.scale(k, k)
+		c.translate(-16, -18)
+		this.shape(new Path2D(path), isFull ? BONE : INK, {colour: isFull ? INK : BONE, wide: isFull ? 3.4 : 1.6})
+		if (isFull) {
+			const isHurt = me.bruise > 0 && i === Number.decrement(me.pieces)
+			c.globalAlpha = this.seen * (isHurt ? 1 : 0.35)
+			// The cut across a piece that is still whole.
+			this.line(new Path2D('M9 26 24 9'), {colour: INK, wide: isHurt ? 4 : 2.2})
+			c.globalAlpha = this.seen
 		}
+		c.restore()
+	}
 
-		this.drawBurst(see)
+	private face(p: Fighter, i: number) {
+		const c = Option.getOrUndefined(this.ctx)
+		if (Predicate.isUndefined(c)) return
+		const face = FACES[p.id % FACES.length] ?? FACES[0]
+		const lies = this.lies[i] ?? 0
+		c.save()
+		c.translate(
+			LEFT + (i % ROW) * (FACE + 5) + FACE / 2,
+			TOP + this.edge + 42 + Math.floor(i / ROW) * (FACE + 5) + FACE / 2
+		)
+		c.scale(FACE / 46, FACE / 46)
+		if (p.s === 'down') {
+			c.beginPath()
+			c.arc(0, 0, 23, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * clamp(1 - p.t / DOWN))
+			// Red, for who needs you.
+			c.strokeStyle = '#ff2a0c'
+			c.lineWidth = 4.5
+			c.stroke()
+		}
+		c.rotate(lies * 1.68)
+		c.scale(1 - lies * 0.14, 1 - lies * 0.14)
+		c.translate(-20, -20)
+		this.shape(new Path2D(face[0]), COLOURS[p.id % COLOURS.length] ?? BONE, {colour: INK, wide: 4})
+		this.line(new Path2D(face[1]), {colour: INK, wide: 4.4})
+		// Nearly done for: a crack across the face.
+		if (p.pieces < 2) this.line(new Path2D('M22 2 18 14 24 20 17 38'), {colour: INK, wide: 3})
+		c.restore()
 	}
 }

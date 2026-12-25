@@ -82,7 +82,7 @@ function checkOneCutSample(i: number, R: () => number, moveKinds: readonly MoveK
 	sim.boss.face = Number.increment(i % 2)
 	sim.step(0.05, [IDLE_INPUT])
 	if (i % 3 !== 0) {
-		const hows = ['spin', 'ramp', 'yank'] as const
+		const hows = ['spin', 'ramp', 'trip'] as const
 		sim.boss.helpless(hows[Math.floor(R() * 3)] ?? 'spin')
 	}
 	sim.step(0.1 + R() * 0.6, [IDLE_INPUT])

@@ -130,9 +130,6 @@ export class Input {
 				for (const button of Button.literals) this.freeButton(button, by)
 			},
 			isLast: on.isLast,
-			rope: () => {
-				this.tell('jump', {isHeld: true})
-			},
 			say: said => {
 				this.stroke(said)
 			},
@@ -329,19 +326,12 @@ export class Input {
 		buzz(6)
 	}
 
-	// A key that stays down says so once: hit is the heavy blow, jump in the air the rope. A thumb tells its rope itself.
+	// A hit that stays down says so once: it is the heavy blow.
 	private pollHeld(now: number) {
-		for (const button of ['hit', 'jump'] as const) {
-			const held = Option.getOrUndefined(MutableHashMap.get(this.held, button))
-			if (
-				held?.isSpent === false &&
-				(button === 'hit' || (this.touch.air && this.device !== 'touch')) &&
-				now - held.at >= (button === 'jump' ? 280 : 220)
-			) {
-				held.isSpent = true
-				this.tell(button, {isHeld: true})
-			}
-		}
+		const held = Option.getOrUndefined(MutableHashMap.get(this.held, 'hit'))
+		if (held?.isSpent !== false || now - held.at < 220) return
+		held.isSpent = true
+		this.tell('hit', {isHeld: true})
 	}
 
 	clear() {

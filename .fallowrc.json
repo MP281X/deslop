@@ -58,7 +58,7 @@
 					// Ride draws on a canvas instead of in views.
 					"apps/ride/src/looks/**",
 					"apps/ride/src/rig/**",
-					"apps/ride/src/game/{hands,hud,ink,input,play,pulse,screen,sheet,sound,still,zoom}.ts",
+					"apps/ride/src/game/{effects,hands,hud,ink,input,music,play,pulse,screen,sheet,sound,still,zoom}.ts",
 					"apps/ride/src/menu/icons.ts",
 					"apps/ride/src/room/client.ts"
 				]
@@ -67,7 +67,7 @@
 			{
 				"name": "game",
 				"patterns": [
-					"apps/ride/src/{bosses,enemies,game,places,rules,weapons}/**",
+					"apps/ride/src/{bosses,enemies,game,places,rules,shape,weapons}/**",
 					"apps/ride/src/room/{sync,watch,world}.ts"
 				]
 			},
@@ -161,7 +161,7 @@
 	"overrides": [
 		{
 			// Ride is made of classes, and fallow does not see a call on a member or a list item, whose type is inferred.
-			"files": ["apps/ride/src/{game,looks,rig,room,rules}/**"],
+			"files": ["apps/ride/src/{game,looks,rig,room,rules,shape}/**"],
 			"rules": {"unused-class-member": "off"}
 		}
 	],

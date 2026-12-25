@@ -13,11 +13,11 @@ export const MOVE = {
 	jump: [8.4, 9.9, 12.4] as const,
 	long: {g: 0.78, v: 13, vy: 6.9},
 	need: [0, 4, 5.5] as const,
-	run: 9.4,
+	run: 7.2,
 	timed: 0.17,
 	top: 17,
 	up: 21,
-	walk: 6.4,
+	walk: 5.6,
 	wall: {late: 0.16, slow: 4.2, v: 7, vy: 9}
 } as const
 

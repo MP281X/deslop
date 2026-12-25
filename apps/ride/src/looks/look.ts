@@ -1,44 +1,43 @@
-// The ink-and-paint world renderer on our own WebGL2 layer: shadows, early-Z world, dynamic floor, grass, tears, and sky.
-import {Array, Number, Option, Predicate} from 'effect'
+// A picture of the town: one still shadow and one that moves, corners and mist in small, a mirror for the puddles, the colours, and the pen last.
+import {Array, HashSet, MutableHashMap, Number, Option, Order, Predicate, Tuple, pipe} from 'effect'
 
-import {buildCourt} from './court.ts'
-import type {BuiltCourt} from './court.ts'
-import {Parts} from './parts.ts'
-import {LookAssets} from './shaders.ts'
+import {Floor} from './floor.ts'
+import {Model} from './model.ts'
+import {Painter} from './painter.ts'
+import type {Drawn} from './painter.ts'
+import {blades, leaves, puffs, wind} from './scatter.ts'
+import type {Many} from './scatter.ts'
+import {Rain} from './sky.ts'
 import {Stage, mat4, mat4Invert, mat4LookAt, mat4Mul, mat4Ortho, mat4Perspective} from './stage.ts'
-import type {Mat4, RenderTarget} from './stage.ts'
-import {Tears} from './tears.ts'
-import {Tiles} from './tiles.ts'
+import type {DeepTarget, Mat4, RenderTarget} from './stage.ts'
+import {setWeather} from './weather.ts'
+import type {Weather} from './weather.ts'
+import {LAMPS, ZONES} from './world.ts'
 
-import type {Ground, PlaceSpec} from '#places/place.ts'
-import {rng} from '#rules/math.ts'
+import type {Ground, PlaceSpec, Stub} from '#places/place.ts'
+import type {Layer, Stuff, Town} from '#places/town.ts'
+import {add, cross, dot, mul, rng, sub, unit} from '#rules/math.ts'
 import type {Vec3} from '#rules/math.ts'
 
-const UP_Y: Vec3 = [0, 1, 0]
-const UP_Z: Vec3 = [0, 0, 1]
-
-type ShadowLight = {readonly mat: Mat4; readonly target: RenderTarget}
-
-type GrassLayer = {
-	readonly ahead: number
-	readonly big: number
-	readonly bufs: readonly WebGLBuffer[]
-	readonly count: number
-	readonly from: number
-	readonly ibo: WebGLBuffer
-	readonly indexCount: number
-	readonly side: number
-	readonly vao: WebGLVertexArrayObject
-}
-
-type GrassConfig = {
-	readonly ahead: number
-	readonly big: number
-	readonly count: number
-	readonly from: number
-	readonly side: number
-	readonly tall: boolean
-}
+const UP: Vec3 = [0, 1, 0]
+const NEAR = 0.15
+const FAR = 900
+// The width of the pen.
+const PEN = 1.7
+// Half the width of the town the still shadow covers, and where its middle is.
+const STILL_HALF = 37
+const STILL_MIDDLE: Vec3 = [-1, 0, -13]
+const MOVING_HALF = 17
+// How large the corners and mist are drawn, beside the picture.
+const SMALL = 0.3
+// How large the puddles' mirror is.
+const MIRROR = 0.36
+const SUN = unit([-0.6, 0.6, 0.46])
+// Which layers go into which pass.
+const BAKED = HashSet.make<Layer[]>('stands', 'under')
+const HANGING = HashSet.make<Layer[]>('hangs')
+const MIRRORED = HashSet.make<Layer[]>('stands', 'hangs')
+const EVERY = HashSet.make<Layer[]>('stands', 'under', 'hangs', 'far')
 
 export type CameraView = {
 	readonly aimX: number
@@ -50,169 +49,144 @@ export type CameraView = {
 	readonly z: number
 }
 
-function makeLight(
-	stage: Stage,
-	sun: readonly [number, number, number],
-	r: number,
-	near: number,
-	far: number,
-	size: number
-) {
-	const dist = (near + far) / 2
+// The ink round an enemy: where, how wide, how red.
+export type Ring = {readonly at: Vec3; readonly red: number; readonly wide: number}
+
+type Placed = {readonly layer: Layer; readonly model: Model; readonly stuff: Stuff}
+
+type Targets = {
+	readonly air: readonly [RenderTarget, RenderTarget]
+	readonly mirror: DeepTarget
+	readonly picture: DeepTarget
+	readonly shape: DeepTarget
+	readonly shine: readonly [RenderTarget, RenderTarget]
+}
+
+function sunFrom(middle: Vec3, half: number, out: Mat4) {
+	const from = add(middle, SUN, 80)
 	const view = mat4LookAt(
 		mat4(),
-		{aimX: 0, aimY: 0, aimZ: 0, x: sun[0] * dist, y: sun[1] * dist, z: sun[2] * dist},
-		UP_Z
+		{aimX: middle[0], aimY: middle[1], aimZ: middle[2], x: from[0], y: from[1], z: from[2]},
+		UP
 	)
-	const proj = mat4Ortho(mat4(), {bottom: -r, far, left: -r, near, right: r, top: r})
-	return {mat: mat4Mul(mat4(), proj, view), target: stage.createShadowTarget(size)} satisfies ShadowLight
-}
-
-function makeGrassLayer(gl: WebGL2RenderingContext, rand: () => number, config: GrassConfig) {
-	const pos = config.tall
-		? new Float32Array([-1, 0, 0, 1, 0, 0, -1, 0.5, 0, 1, 0.5, 0, 0, 1, 0])
-		: new Float32Array([-1, 0, 0, 1, 0, 0, 0, 1, 0])
-	const idx = config.tall ? new Uint16Array([0, 1, 2, 1, 3, 2, 2, 3, 4]) : new Uint16Array([0, 1, 2])
-	const roots = new Float32Array(config.count * 3)
-	const how = new Float32Array(config.count * 4)
-	for (const i of Array.range(0, Number.decrement(config.count))) {
-		roots[i * 3] = rand() * config.side
-		roots[i * 3 + 2] = rand() * config.side
-		const l = 0.15 + 0.23 * rand() ** 1.5
-		how[i * 4] = l
-		how[Number.increment(i * 4)] = l * (0.034 + 0.034 * rand()) * (config.tall ? 1 : 1.5)
-		how[i * 4 + 2] = rand()
-		how[i * 4 + 3] = rand()
-	}
-	const vao = gl.createVertexArray()
-	const pBuf = gl.createBuffer()
-	const rBuf = gl.createBuffer()
-	const hBuf = gl.createBuffer()
-	const ibo = gl.createBuffer()
-	gl.bindVertexArray(vao)
-	gl.bindBuffer(gl.ARRAY_BUFFER, pBuf)
-	gl.bufferData(gl.ARRAY_BUFFER, pos, gl.STATIC_DRAW)
-	gl.enableVertexAttribArray(0)
-	gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 0, 0)
-
-	gl.bindBuffer(gl.ARRAY_BUFFER, rBuf)
-	gl.bufferData(gl.ARRAY_BUFFER, roots, gl.STATIC_DRAW)
-	gl.enableVertexAttribArray(1)
-	gl.vertexAttribPointer(1, 3, gl.FLOAT, false, 0, 0)
-	gl.vertexAttribDivisor(1, 1)
-
-	gl.bindBuffer(gl.ARRAY_BUFFER, hBuf)
-	gl.bufferData(gl.ARRAY_BUFFER, how, gl.STATIC_DRAW)
-	gl.enableVertexAttribArray(2)
-	gl.vertexAttribPointer(2, 4, gl.FLOAT, false, 0, 0)
-	gl.vertexAttribDivisor(2, 1)
-
-	gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ibo)
-	gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, idx, gl.STATIC_DRAW)
-	// oxlint-disable-next-line unicorn/no-null -- WebGL unbind requires null
-	gl.bindVertexArray(null)
-	return {
-		ahead: config.ahead,
-		big: config.big,
-		bufs: [pBuf, rBuf, hBuf],
-		count: config.count,
-		from: config.from,
-		ibo,
-		indexCount: idx.length,
-		side: config.side,
-		vao
-	} satisfies GrassLayer
-}
-
-export type FigureRenderHook = {
-	readonly drawColor: (stage: Stage, assets: LookAssets) => void
-	readonly drawShadow: (stage: Stage, lightViewProj: Mat4) => void
+	return mat4Mul(out, mat4Ortho(mat4(), {bottom: -half, far: 150, left: -half, near: 4, right: half, top: half}), view)
 }
 
 export class Look {
 	readonly stage: Stage
-	readonly assets: LookAssets
-	readonly tears: Tears
-	readonly parts: Parts
-	readonly tiles: Tiles
+	readonly painter: Painter
+	readonly town: Town
+	rings: readonly Ring[] = []
 
-	private readonly court: BuiltCourt
-	private readonly far: ShadowLight
-	private readonly near: ShadowLight
-	private readonly fig: ShadowLight
-	private readonly grassLayers: readonly [GrassLayer, GrassLayer]
-	private readonly viewMat = mat4()
-	private readonly skyDir: readonly [number, number, number]
-	private grassEnabled = true
+	private readonly models: readonly Placed[]
+	private readonly floor: Floor
+	private readonly blades: Many
+	private readonly leaves: Many
+	private readonly puffs: Many
+	private readonly wind: Many
+	private readonly rain: Rain
+	private readonly still: RenderTarget
+	private readonly moving: RenderTarget
+	private readonly noise: WebGLTexture
+	private readonly stillM = mat4()
+	private readonly movingM = mat4()
+	private readonly proj = mat4()
+	private readonly view = mat4()
+	private readonly eyeM = mat4()
+	private readonly mirrorM = mat4()
+	private readonly back = mat4()
+	private targets: Option.Option<Targets> = Option.none()
+	private style = 1
+	private sky: Weather = 'sun'
 
 	constructor(
 		canvas: HTMLCanvasElement,
 		place: PlaceSpec,
 		ground: Ground,
-		options: {readonly antialias?: boolean; readonly coarse?: boolean; readonly preserve?: boolean} = {}
+		options: {readonly coarse?: boolean; readonly preserve?: boolean} = {}
 	) {
 		this.stage = new Stage(canvas, options)
 		const gl = this.stage.gl
-		this.assets = new LookAssets(this.stage)
-		this.tears = new Tears(this.stage)
-		this.parts = new Parts(gl)
-
-		this.court = buildCourt(place.site)
-		this.court.solid.attach(gl)
-		this.court.lines.attach(gl)
-
-		const groundTex = this.stage.createDataTexture(this.court.size, this.court.size, this.court.field, {
-			clamp: true,
-			format: gl.RG,
-			internalFormat: gl.RG32F,
-			linear: false,
-			type: gl.FLOAT
-		})
-		this.tiles = new Tiles(gl, this.court.field, this.court.size, groundTex)
-
-		const small = options.coarse === true
-		this.far = makeLight(this.stage, this.assets.sun, 230, 1, 600, small ? 2048 : 4096)
-		this.near = makeLight(this.stage, this.assets.sun, 29, 1, 160, small ? 2048 : 3072)
-		this.fig = makeLight(this.stage, this.assets.sun, 21, 1, 160, small ? 1024 : 1536)
-
-		this.assets.farM.set(this.far.mat)
-		this.assets.nearM.set(this.near.mat)
-		this.assets.figM.set(this.fig.mat)
-		this.assets.farTex = Option.some(this.far.target.texture)
-		this.assets.nearTex = Option.some(this.near.target.texture)
-		this.assets.figTex = Option.some(this.fig.target.texture)
-		this.assets.whoTex = Option.some(this.tears.who.texture)
-		this.assets.groundTex = Option.some(groundTex)
-
-		const rg = rng(9)
-		this.grassLayers = [
-			makeGrassLayer(gl, rg, {ahead: 5.6, big: 0, count: small ? 9000 : 16_000, from: 0, side: 13, tall: true}),
-			makeGrassLayer(gl, rg, {ahead: 13, big: 0.6, count: small ? 8000 : 14_000, from: 5, side: 30, tall: false})
-		]
-
-		const sl = Math.hypot(0.1, 0.5, -0.86)
-		this.skyDir = [0.1 / sl, 0.5 / sl, -0.86 / sl]
-
-		this.tiles.follow(ground)
-		this.bakeStaticShadow(this.far)
-		this.bakeStaticShadow(this.near)
+		this.painter = new Painter(this.stage)
+		this.town = place.build()
+		this.models = pipe(
+			this.town.piles,
+			MutableHashMap.values,
+			Array.fromIterable,
+			Array.map(part => ({layer: part.layer, model: new Model(gl, part.pile), stuff: part.stuff}))
+		)
+		this.floor = new Floor(gl)
+		this.blades = blades(gl, this.town.tufts)
+		this.leaves = leaves(gl, this.town)
+		this.puffs = puffs(gl, this.town.vents)
+		this.wind = wind(gl)
+		this.rain = new Rain(gl)
+		this.still = this.stage.createShadowTarget(options.coarse === true ? 3072 : 4096)
+		this.moving = this.stage.createShadowTarget(2048)
+		const chance = rng(7)
+		this.noise = this.stage.createDataTexture(
+			256,
+			256,
+			Uint8Array.from({length: 256 * 256 * 4}, () => chance() * 256),
+			{format: gl.RGBA, internalFormat: gl.RGBA8, linear: true, type: gl.UNSIGNED_BYTE}
+		)
+		sunFrom(STILL_MIDDLE, STILL_HALF, this.stillM)
+		this.painter.world.set('uSun', SUN)
+		this.painter.world.set('uStillM', this.stillM)
+		this.painter.world.set('uPen', [PEN])
+		this.weather = 'sun'
+		this.painter.world.send()
+		this.painter.world.bind('noise', this.noise)
+		this.floor.follow(ground, [])
+		this.bake()
 	}
 
-	setGrass(options: {readonly on: boolean}) {
-		this.grassEnabled = options.on
+	get weather() {
+		return this.sky
+	}
+
+	set weather(weather: Weather) {
+		this.sky = weather
+		setWeather(this.painter.world, weather)
 	}
 
 	resize(cssWidth: number, cssHeight: number, dpr: number) {
+		const wide = this.stage.width
+		const tall = this.stage.height
 		this.stage.resize(cssWidth, cssHeight, dpr)
+		if (Option.isSome(this.targets) && wide === this.stage.width && tall === this.stage.height) return
+		this.freeTargets()
+		const part = (k: number) =>
+			Tuple.make(
+				Number.max(1, Number.round(this.stage.width * k, 0)),
+				Number.max(1, Number.round(this.stage.height * k, 0))
+			)
+		const small = part(SMALL)
+		const mirror = part(MIRROR)
+		const quarter = part(0.25)
+		this.targets = Option.some({
+			air: [this.stage.createColorTarget(...small), this.stage.createColorTarget(...small)],
+			mirror: this.stage.createDeepTarget(...mirror),
+			picture: this.stage.createDeepTarget(this.stage.width, this.stage.height, {samples: 4}),
+			shape: this.stage.createDeepTarget(...small, {sharp: true}),
+			shine: [this.stage.createColorTarget(...quarter), this.stage.createColorTarget(...quarter)]
+		})
 	}
 
-	followGround(ground: Ground) {
-		if (this.tiles.follow(ground)) {
-			this.bakeStaticShadow(this.near)
-		}
+	private freeTargets() {
+		Option.map(this.targets, targets => {
+			for (const target of [...targets.air, ...targets.shine, targets.mirror, targets.picture, targets.shape]) {
+				this.stage.free(target)
+			}
+		})
 	}
 
-	private beginShadowPass(target: RenderTarget) {
+	followGround(ground: Ground, stubs: readonly Stub[]) {
+		if (this.floor.follow(ground, stubs)) this.bake()
+	}
+
+	// Only depth, seen from the sun.
+	private startShadow(target: RenderTarget) {
 		this.stage.bindTarget(target)
 		this.stage.gl.colorMask(false, false, false, false)
 		this.stage.gl.enable(this.stage.gl.DEPTH_TEST)
@@ -223,216 +197,295 @@ export class Look {
 		this.stage.gl.clear(this.stage.gl.DEPTH_BUFFER_BIT)
 	}
 
-	private endShadowPass() {
+	private bake() {
+		this.startShadow(this.still)
+		this.painter.take('shadow').uMat4('uFrom', this.stillM)
+		this.drawModels(BAKED)
+		this.floor.stones.mesh.draw()
+		this.painter.take('leafShadow').uMat4('uFrom', this.stillM)
+		this.leaves.draw()
 		this.stage.gl.colorMask(true, true, true, true)
-		this.stage.bindScreen()
 	}
 
-	private bakeStaticShadow(light: ShadowLight) {
-		this.beginShadowPass(light.target)
-		this.assets.depthSolid.use()
-		this.assets.depthSolid.uMat4('uViewProj', light.mat)
-		this.court.solid.draw()
-		this.tiles.solid.draw()
-		this.endShadowPass()
+	private drawModels(layers: HashSet.HashSet<Layer>) {
+		for (const part of this.models) if (HashSet.has(layers, part.layer)) part.model.mesh.draw()
 	}
 
-	private renderFigureShadow(figures: FigureRenderHook) {
-		this.beginShadowPass(this.fig.target)
-
-		this.assets.depthPart.use()
-		this.assets.depthPart.uMat4('uViewProj', this.fig.mat)
-		this.parts.drawInstanced()
-
-		this.assets.depthSolid.use()
-		this.assets.depthSolid.uMat4('uViewProj', this.fig.mat)
-		this.parts.cloth.draw()
-
-		figures.drawShadow(this.stage, this.fig.mat)
-
-		this.endShadowPass()
-	}
-
-	private updateCamera(camera: CameraView) {
-		const aspect = Number.max(0.2, this.stage.width / Number.max(1, this.stage.height))
-		mat4Perspective(this.assets.proj, camera.fov, aspect, 0.1, 700)
-		mat4LookAt(this.viewMat, camera, UP_Y)
-		mat4Mul(this.assets.viewProj, this.assets.proj, this.viewMat)
-		mat4Invert(this.assets.invViewProj, this.assets.viewProj)
-		this.assets.camPos[0] = camera.x
-		this.assets.camPos[1] = camera.y
-		this.assets.camPos[2] = camera.z
-		const dirX = camera.aimX - camera.x
-		const dirZ = camera.aimZ - camera.z
-		const dlRaw = Math.hypot(dirX, dirZ)
-		const dl = dlRaw === 0 ? 1 : dlRaw
-		this.assets.eye[0] = camera.x
-		this.assets.eye[1] = camera.z
-		this.assets.eye[2] = dirX / dl
-		this.assets.eye[3] = dirZ / dl
-	}
-
-	private drawPartsAndHull() {
-		this.stage.gl.disable(this.stage.gl.CULL_FACE)
-		this.stage.gl.depthMask(true)
-		this.stage.gl.depthFunc(this.stage.gl.LEQUAL)
-		this.assets.bodyPart.use()
-		this.assets.bindCommon(this.assets.bodyPart, this.stage)
-		this.parts.drawInstanced()
-
-		this.assets.bodySolid.use()
-		this.assets.bindCommon(this.assets.bodySolid, this.stage)
-		this.parts.cloth.draw()
-
-		this.stage.gl.enable(this.stage.gl.CULL_FACE)
-		this.stage.gl.cullFace(this.stage.gl.FRONT)
-		this.assets.hullPart.use()
-		this.assets.bindCommon(this.assets.hullPart, this.stage)
-		this.parts.drawInstanced()
-
-		this.assets.hullSolid.use()
-		this.assets.bindCommon(this.assets.hullSolid, this.stage)
-		this.parts.cloth.draw()
-		this.stage.gl.cullFace(this.stage.gl.BACK)
-		this.stage.gl.disable(this.stage.gl.CULL_FACE)
-	}
-
-	private drawFloorAndGrass() {
-		this.assets.stoneTorn.use()
-		this.assets.bindCommon(this.assets.stoneTorn, this.stage)
-		this.assets.stoneTorn.uTex('uBrush', 6, this.assets.brush)
-		this.assets.stoneTorn.uTex('uPal', 7, this.assets.palette)
-		this.tiles.solid.draw()
-
-		const groundTex = Option.getOrUndefined(this.assets.groundTex)
-		if (this.grassEnabled && Predicate.isNotUndefined(groundTex)) {
-			this.assets.grass.use()
-			this.assets.bindCommon(this.assets.grass, this.stage)
-			this.assets.grass.uTex('uGround', 6, groundTex)
-			for (const layer of this.grassLayers) {
-				this.assets.grass.u4f('uTile', layer.side, layer.ahead, layer.big, layer.from)
-				this.stage.gl.bindVertexArray(layer.vao)
-				this.stage.gl.drawElementsInstanced(
-					this.stage.gl.TRIANGLES,
-					layer.indexCount,
-					this.stage.gl.UNSIGNED_SHORT,
-					0,
-					layer.count
-				)
-			}
+	private castMoving(figures: Drawn, me: Vec3, way: Vec3) {
+		const middle = add([me[0], 0, me[2]], way, 7)
+		// Whole steps of the map, so that no edge crawls.
+		const right = unit(cross(UP, SUN))
+		const up = cross(SUN, right)
+		const step = (MOVING_HALF * 2) / this.moving.width
+		function snap(axis: Vec3) {
+			return Number.round(dot(middle, axis) / step, 0) * step
 		}
+		sunFrom(add(add(mul(right, snap(right)), up, snap(up)), SUN, dot(middle, SUN)), MOVING_HALF, this.movingM)
+		this.painter.world.set('uMovingM', this.movingM)
+		this.painter.world.send()
+		this.startShadow(this.moving)
+		this.painter.take('shadow').uMat4('uFrom', this.movingM)
+		this.drawModels(HANGING)
+		figures.shadow(this.painter, this.movingM)
+		this.stage.gl.colorMask(true, true, true, true)
 	}
 
-	private isHoleOpen() {
-		return (this.assets.hole[3] ?? 0) > 0.02
-	}
-
-	private drawStaticCourt() {
-		this.stage.gl.enable(this.stage.gl.CULL_FACE)
-		this.stage.gl.cullFace(this.stage.gl.BACK)
-		// The depth drawn first knows no hole, so with a hole open the stone is drawn alone.
-		if (!this.isHoleOpen()) {
-			this.stage.gl.colorMask(false, false, false, false)
-			this.assets.depthSolid.use()
-			this.assets.depthSolid.uMat4('uViewProj', this.assets.viewProj)
-			this.court.solid.draw()
-			this.stage.gl.colorMask(true, true, true, true)
-			this.stage.gl.depthFunc(this.stage.gl.EQUAL)
-			this.stage.gl.depthMask(false)
-		}
-		this.stage.gl.disable(this.stage.gl.CULL_FACE)
-		const stone = this.isHoleOpen() ? this.assets.stoneTorn : this.assets.stone
-		stone.use()
-		this.assets.bindCommon(stone, this.stage)
-		stone.uTex('uBrush', 6, this.assets.brush)
-		stone.uTex('uPal', 7, this.assets.palette)
-		this.court.solid.draw()
-	}
-
-	private drawSkyAndStrokes() {
-		this.stage.gl.depthFunc(this.stage.gl.LEQUAL)
-		this.stage.gl.depthMask(true)
-		this.assets.flat.use()
-		this.assets.flat.uMat4('uViewProj', this.assets.viewProj)
-		this.parts.drawFlat()
-
-		this.stage.gl.depthFunc(this.stage.gl.LEQUAL)
-		this.stage.gl.depthMask(false)
-		this.assets.sky.use()
-		this.assets.bindCommon(this.assets.sky, this.stage)
-		this.assets.sky.uMat4('uInv', this.assets.invViewProj)
-		this.assets.sky.u3f('uC', this.skyDir[0], this.skyDir[1], this.skyDir[2])
-		this.assets.sky.uTex('uSkyA', 6, this.assets.skyA)
-		this.assets.sky.uTex('uSkyB', 7, this.assets.skyB)
-		this.stage.drawQuad()
-
-		this.stage.gl.enable(this.stage.gl.BLEND)
-		this.stage.gl.blendFunc(this.stage.gl.SRC_ALPHA, this.stage.gl.ONE_MINUS_SRC_ALPHA)
-		const stroke = this.isHoleOpen() ? this.assets.strokeTorn : this.assets.stroke
-		stroke.use()
-		this.assets.bindCommon(stroke, this.stage)
-		this.court.lines.draw()
-
-		this.assets.strokeTorn.use()
-		this.assets.bindCommon(this.assets.strokeTorn, this.stage)
-		this.tiles.lines.draw()
-
-		this.stage.gl.disable(this.stage.gl.BLEND)
-		this.stage.gl.depthMask(true)
-	}
-
-	render(camera: CameraView, figures: FigureRenderHook) {
-		this.updateCamera(camera)
-		this.tears.both(this.assets.colour)
-		this.renderFigureShadow(figures)
-
-		this.stage.bindScreen()
-		this.stage.gl.clearColor(0.6, 0.6, 0.6, 1)
+	private clear(alpha: number) {
+		this.stage.gl.clearColor(0, 0, 0, alpha)
 		this.stage.gl.clearDepth(1)
-		this.stage.gl.colorMask(true, true, true, true)
 		this.stage.gl.depthMask(true)
 		this.stage.gl.enable(this.stage.gl.DEPTH_TEST)
 		this.stage.gl.depthFunc(this.stage.gl.LEQUAL)
 		this.stage.gl.disable(this.stage.gl.BLEND)
+		this.stage.gl.enable(this.stage.gl.CULL_FACE)
+		this.stage.gl.cullFace(this.stage.gl.BACK)
 		this.stage.gl.clear(this.stage.gl.COLOR_BUFFER_BIT + this.stage.gl.DEPTH_BUFFER_BIT)
-
-		figures.drawColor(this.stage, this.assets)
-		this.drawPartsAndHull()
-		this.drawFloorAndGrass()
-		this.drawStaticCourt()
-		this.drawSkyAndStrokes()
 	}
 
-	setPool(x: number, z: number, radius: number, y: number) {
-		this.assets.pool[0] = x
-		this.assets.pool[1] = z
-		this.assets.pool[2] = radius
-		this.assets.pool[3] = y
+	private drawAir(targets: Targets, figures: Drawn) {
+		const gl = this.stage.gl
+		const world = this.painter.world
+		this.stage.bindTarget(targets.shape)
+		this.clear(0)
+		this.painter.take('shape').uMat4('uTurn', this.view)
+		this.drawModels(EVERY)
+		this.floor.stones.mesh.draw()
+		this.floor.earth.mesh.draw()
+		figures.shape(this.painter, this.view)
+		gl.disable(gl.DEPTH_TEST)
+		gl.disable(gl.CULL_FACE)
+		world.bind('paint', targets.shape.texture)
+		world.bind('height', targets.shape.depth)
+		this.stage.bindTarget(targets.air[0])
+		this.painter.take('shade').uMat4('uBack', this.back)
+		this.stage.drawQuad()
+		const blur = this.painter.take('blur')
+		for (const way of [0, 1] as const) {
+			world.bind('paint', targets.air[way].texture)
+			this.stage.bindTarget(targets.air[way === 0 ? 1 : 0])
+			blur.u2f('uWay', way === 0 ? 2.8 / this.stage.width : 0, way === 0 ? 0 : 2.8 / this.stage.height)
+			this.stage.drawQuad()
+		}
 	}
 
-	setHole(p: Vec3, radius: number) {
-		this.assets.hole[0] = p[0]
-		this.assets.hole[1] = p[1]
-		this.assets.hole[2] = p[2]
-		this.assets.hole[3] = radius
+	private drawSolid(layers: HashSet.HashSet<Layer>) {
+		for (const brush of ['solid', 'glow'] as const) {
+			const program = this.painter.take(brush)
+			for (const part of this.models) {
+				if (
+					HashSet.has(layers, part.layer) &&
+					part.stuff !== 'pave' &&
+					(part.stuff === 'glow') === (brush === 'glow')
+				) {
+					this.painter.sheets.wear(this.painter.world, program, part.stuff)
+					part.model.mesh.draw()
+				}
+			}
+		}
+	}
+
+	private drawFloor() {
+		const painter = this.painter
+		const ground = painter.take('ground')
+		painter.sheets.wear(painter.world, ground, 'pave')
+		this.floor.stones.mesh.draw()
+		for (const part of this.models) if (part.stuff === 'pave') part.model.mesh.draw()
+		const solid = painter.take('solid')
+		painter.sheets.wear(painter.world, solid, 'wall')
+		this.floor.earth.mesh.draw()
+	}
+
+	private drawGreen() {
+		this.stage.gl.disable(this.stage.gl.CULL_FACE)
+		this.painter.take('blade')
+		this.blades.draw()
+		this.painter.take('leaf')
+		this.leaves.draw()
+	}
+
+	private drawSky() {
+		this.stage.gl.disable(this.stage.gl.CULL_FACE)
+		this.stage.gl.depthMask(false)
+		this.painter.world.bind('clouds', this.painter.sheets.clouds)
+		this.painter.take('sky')
+		this.stage.drawQuad()
+	}
+
+	private drawInk(layers: HashSet.HashSet<Layer>, figures: Drawn, options: {readonly isFloor: boolean}) {
+		const gl = this.stage.gl
+		const inked = Array.filter(this.models, part => HashSet.has(layers, part.layer))
+		gl.depthMask(true)
+		gl.enable(gl.CULL_FACE)
+		gl.cullFace(gl.FRONT)
+		this.painter.take('hull')
+		for (const part of inked) part.model.drawSkin()
+		gl.cullFace(gl.BACK)
+		gl.disable(gl.CULL_FACE)
+		gl.depthMask(false)
+		gl.enable(gl.BLEND)
+		gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ONE, gl.ONE_MINUS_SRC_ALPHA)
+		this.painter.take('stroke')
+		for (const part of inked) part.model.pens.draw()
+		if (options.isFloor) {
+			this.floor.stones.pens.draw()
+			this.floor.earth.pens.draw()
+		}
+		figures.ink(this.painter)
+	}
+
+	private drawMirror(targets: Targets, camera: CameraView, figures: Drawn) {
+		mat4LookAt(
+			this.view,
+			{aimX: camera.aimX, aimY: -camera.aimY, aimZ: camera.aimZ, x: camera.x, y: -camera.y, z: camera.z},
+			UP
+		)
+		mat4Mul(this.mirrorM, this.proj, this.view)
+		this.painter.world.set('uView', this.mirrorM)
+		this.painter.world.set('uUnview', mat4Invert(mat4(), this.mirrorM))
+		this.painter.world.set('uMirrorM', this.mirrorM)
+		this.painter.world.set('uEye', [camera.x, -camera.y, camera.z])
+		this.painter.world.set('uAir', [0])
+		this.painter.world.send()
+		this.stage.bindTarget(targets.mirror)
+		this.clear(0)
+		this.drawSolid(MIRRORED)
+		figures.colour(this.painter)
+		this.drawGreen()
+		this.drawSky()
+		this.drawInk(MIRRORED, figures, {isFloor: false})
+	}
+
+	private look(camera: CameraView) {
+		const aspect = this.stage.width / this.stage.height
+		const slope = Math.tan((camera.fov * Math.PI) / 360)
+		mat4Perspective(this.proj, camera.fov, aspect, NEAR, FAR)
+		mat4LookAt(this.view, camera, UP)
+		mat4Invert(this.back, this.view)
+		mat4Mul(this.eyeM, this.proj, this.view)
+		this.painter.world.set('uView', this.eyeM)
+		this.painter.world.set('uUnview', mat4Invert(mat4(), this.eyeM))
+		this.painter.world.set('uEye', [camera.x, camera.y, camera.z])
+		this.painter.world.set('uAir', [1])
+		this.painter.world.set('uLens', [NEAR, FAR, slope * aspect, slope])
+	}
+
+	private light(me: Vec3) {
+		// The nearest lamps light the picture.
+		pipe(
+			this.town.lamps,
+			Array.sortWith(lamp => {
+				const d = sub(lamp.at, me)
+				return dot(d, d)
+			}, Order.Number),
+			Array.take(LAMPS),
+			Array.forEach((lamp, i) => {
+				this.painter.world.set('uLamp', lamp.at, i)
+				this.painter.world.set('uLampC', lamp.colour, i)
+			})
+		)
+		Array.forEach(Array.range(0, Number.decrement(ZONES)), i => {
+			const ring = this.rings[i]
+			this.painter.world.set('uZones', Predicate.isUndefined(ring) ? [0, 0, 0, 0] : [...ring.at, ring.wide], i)
+			this.painter.world.set('uZoneRed', [ring?.red ?? 0], i)
+		})
+	}
+
+	// Colour washes up from below, or ink comes down over it.
+	private wash(me: Vec3, now: {readonly dt: number; readonly isColour: boolean}) {
+		const before = this.style
+		this.style = now.isColour ? Number.min(1, before + now.dt) : Number.max(0, before - now.dt)
+		this.painter.world.set('uStyle', [this.style])
+		if (before === 0 || before === 1) this.painter.world.set('uTear', [me[0], me[1] - 30, me[2], 120])
+	}
+
+	render(
+		camera: CameraView,
+		figures: Drawn,
+		now: {
+			readonly dt: number
+			readonly go: number
+			readonly isColour: boolean
+			readonly me: Vec3
+			readonly time: number
+		}
+	) {
+		const targets = Option.getOrUndefined(this.targets)
+		if (Predicate.isUndefined(targets)) return
+		const gl = this.stage.gl
+		const world = this.painter.world
+		const way = unit([camera.aimX - camera.x, 0, camera.aimZ - camera.z])
+		this.wash(now.me, now)
+		this.light(now.me)
+		world.set('uT', [now.time])
+		world.set('uMe', now.me)
+		world.set('uGo', [now.go])
+		world.set('uRes', [this.stage.width, this.stage.height])
+		world.set('uDpr', [this.stage.dpr])
+		world.bind('noise', this.noise)
+		this.look(camera)
+		this.castMoving(figures, now.me, way)
+		world.bind('still', this.still.texture)
+		world.bind('moving', this.moving.texture)
+		this.drawAir(targets, figures)
+		world.bind('air', targets.air[0].texture)
+		this.drawMirror(targets, camera, figures)
+		this.look(camera)
+		world.send()
+		world.bind('mirror', targets.mirror.texture)
+		this.stage.bindSmooth(targets.picture)
+		this.clear(0)
+		figures.colour(this.painter)
+		this.drawSolid(EVERY)
+		this.drawFloor()
+		this.drawGreen()
+		this.drawSky()
+		this.drawInk(EVERY, figures, {isFloor: true})
+		figures.over(this.painter)
+		this.painter.take('puff')
+		this.puffs.draw()
+		this.painter.take('wind')
+		this.wind.draw()
+		if (world.one('uRain') > 0) {
+			this.painter.take('rain')
+			this.rain.draw()
+		}
+		gl.disable(gl.BLEND)
+		gl.depthMask(true)
+		this.stage.settle(targets.picture)
+		this.finish(targets)
+	}
+
+	private finish(targets: Targets) {
+		const world = this.painter.world
+		this.stage.gl.disable(this.stage.gl.DEPTH_TEST)
+		this.stage.gl.disable(this.stage.gl.CULL_FACE)
+		world.bind('paint', targets.picture.texture)
+		this.stage.bindTarget(targets.shine[0])
+		this.painter.take('shine')
+		this.stage.drawQuad()
+		const soft = this.painter.take('soft')
+		for (const way of [0, 1] as const) {
+			world.bind('paint', targets.shine[way].texture)
+			this.stage.bindTarget(targets.shine[way === 0 ? 1 : 0])
+			soft.u2f('uWay', way === 0 ? 4 / this.stage.width : 0, way === 0 ? 0 : 4 / this.stage.height)
+			this.stage.drawQuad()
+		}
+		world.bind('paint', targets.picture.texture)
+		world.bind('height', targets.picture.depth)
+		world.bind('mirror', targets.shine[0].texture)
+		this.stage.bindScreen()
+		this.painter.take('last')
+		this.stage.drawQuad()
 	}
 
 	dispose() {
-		this.court.solid.dispose()
-		this.court.lines.dispose()
-		this.tiles.dispose()
-		this.parts.dispose()
-		this.tears.dispose()
-		for (const layer of this.grassLayers) {
-			this.stage.gl.deleteVertexArray(layer.vao)
-			this.stage.gl.deleteBuffer(layer.ibo)
-			for (const b of layer.bufs) this.stage.gl.deleteBuffer(b)
-		}
-		for (const light of [this.far, this.near, this.fig]) {
-			this.stage.gl.deleteTexture(light.target.texture)
-			this.stage.gl.deleteFramebuffer(light.target.fbo)
-		}
-		Option.map(this.assets.groundTex, tex => this.stage.gl.deleteTexture(tex))
+		for (const part of this.models) part.model.dispose()
+		for (const many of [this.blades, this.leaves, this.puffs, this.wind, this.rain, this.floor]) many.dispose()
+		this.freeTargets()
+		this.stage.free(this.still)
+		this.stage.free(this.moving)
+		this.stage.gl.deleteTexture(this.noise)
+		this.painter.dispose()
 		this.stage.dispose()
 	}
 }

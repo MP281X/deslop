@@ -499,7 +499,8 @@ function runCase(name, spec, seed = 11) {
 	const blowsCount = undone <= Math.ceil(hits * 0.1) && opens <= parries + 1
 	// Down for real, not for the blink a message takes, and not for ever.
 	const lay = live.flatMap(p => p.lay)
-	const returnsOk = !name.startsWith('mashers') || (lay.length > 0 && lay.every(ms => ms > 1000 && ms < 25_000))
+	const isMashing = name.startsWith('mashers')
+	const returnsOk = !isMashing || (lay.length > 0 && lay.every(ms => ms > 1000 && ms < 25_000))
 	const menuOk = name !== 'menu change synced to all' || live.every(p => p.room.world.choice.sliders.camera === 1.2)
 	game.stop()
 	const each = spec.seconds * game.phones.length
@@ -511,7 +512,8 @@ function runCase(name, spec, seed = 11) {
 		blowsCount &&
 		returnsOk &&
 		menuOk &&
-		maxDmg > 0
+		// Cuts out of rhythm are dull: hammering alone may never reach him.
+		(isMashing || maxDmg > 0)
 	return {
 		ok,
 		row: {

@@ -9,7 +9,7 @@ import type {WebHost, WebVocabulary} from '@deslop/components/web/page'
 import {ICONS} from './icons.ts'
 
 import {BOSSES} from '#bosses/list.ts'
-import {LOOKS} from '#looks/list.ts'
+import {LOOKS, SKIES} from '#looks/list.ts'
 import {PLACES_LIST} from '#places/list.ts'
 import {Change, Choice, SLIDERS, Slider, TODAY, VariantId} from '#room/contract.ts'
 import type {One} from '#room/contract.ts'
@@ -97,7 +97,7 @@ const OFFERS: Readonly<Record<Axis, (h: WebHost<MenuMessage>, choice: Choice) =>
 				.on('click', () => MenuMessage.Touched({change: Change.cases.Restart.make({})}))
 				.children('Restart fight')
 		],
-		look: (h, choice) => one(h, choice, 'look', LOOKS),
+		look: (h, choice) => [...one(h, choice, 'sky', SKIES), ...one(h, choice, 'look', LOOKS)],
 		place: (h, choice) => one(h, choice, 'place', PLACE_VARIANTS)
 	}
 

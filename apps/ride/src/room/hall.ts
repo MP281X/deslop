@@ -42,7 +42,7 @@ import type {Brain} from '#rules/brain.ts'
 import {clamp, fx, fz, hyp2, wrap} from '#rules/math.ts'
 import type {Vec3} from '#rules/math.ts'
 import {MOVES} from '#rules/moves.ts'
-import {FINISH, GUARD, IDLE_INPUT, STEP, Sim, SimNotice} from '#rules/sim.ts'
+import {FINISH, GUARD, IDLE_INPUT, STEP, Sim, SimNotice, powerOf} from '#rules/sim.ts'
 import type {Doorman, Fighter} from '#rules/sim.ts'
 
 // Longer than this nobody asked, so nobody fought.
@@ -103,7 +103,7 @@ type PendingHit = {
 
 const LONGEST_SILENT = Order.mapInput(Order.Number, (seat: Seat) => seat.silent)
 
-function isNear(by: Fighter, other: Fighter) {
+function isNear(by: Fighter, other: {readonly x: number; readonly z: number}) {
 	return hyp2(by.x - other.x, by.z - other.z) < REACH
 }
 
@@ -254,7 +254,7 @@ export class Hall {
 		this.seats = Array.map(PLACES, place => new Seat(place))
 		this.sim = new Sim({
 			boss: bossById(this.choice.one.boss),
-			enemy: enemyById('shade'),
+			enemy: enemyById('blot'),
 			friends: Number.round(this.choice.sliders.friends, 0),
 			place: placeById(this.choice.one.place),
 			seed: this.seed
@@ -499,6 +499,13 @@ export class Hall {
 			},
 			Bounce: bounce => {
 				if (MutableHashSet.size(this.sim.chain.has) < LINKS) by.link(bounce.k, bounce.at)
+				pipe(
+					this.sim.foes,
+					Array.findFirst(f => bounce.k === `foe${f.id}` && f.isHere && isNear(by, f)),
+					Option.map(f => {
+						f.trod(by)
+					})
+				)
 			},
 			Cash: () => {
 				if (this.sim.chain.cuts > 0) this.sim.cash(by)
@@ -544,7 +551,7 @@ export class Hall {
 	private handleCutDown(by: Fighter, deed: typeof Deed.cases.Cut.Type) {
 		const target = this.sim.people[deed.targetId]
 		if (Predicate.isUndefined(target) || target === by || target.s !== 'down' || !isNear(by, target)) return
-		if (target.addRaise()) target.stand()
+		target.stand()
 	}
 
 	private handleCutFoe(by: Fighter, place: Place, deed: typeof Deed.cases.Cut.Type) {
@@ -552,8 +559,8 @@ export class Hall {
 			this.sim.foes,
 			Array.findFirst(f => f.id === deed.targetId),
 			Option.map(f => {
-				if (f.s === 'down' || !isNear(by, f)) return
-				f.struck(by, deed.at)
+				if (!f.isHere || !isNear(by, f)) return
+				f.struck(by, {at: deed.at, dir: deed.dir, power: powerOf(MOVES[deed.k])})
 				if (deed.isAir) by.link(`foe${f.id}`, deed.at)
 				this.announce(
 					News.cases.Hit.make({
@@ -634,14 +641,8 @@ export class Hall {
 		options: {readonly back: boolean}
 	) {
 		this.sim.boss.react(deed.part, deed.dir, 0.35 + deed.weight * 0.6)
-		const raw =
-			MOVES[deed.k].dmg *
-			by.aimed *
-			by.w.dmg *
-			by.force *
-			(this.sim.boss.open > 0 ? 1.5 : 1) *
-			(options.back ? 1.25 : 1)
-		this.sim.boss.wear((deed.k === 'l3' ? GUARD.big : GUARD.light) * by.aimed * Math.sqrt(by.power), deed.at)
+		const raw = MOVES[deed.k].dmg * by.w.dmg * by.force * (this.sim.boss.open > 0 ? 1.5 : 1) * (options.back ? 1.25 : 1)
+		this.sim.boss.wear((deed.k === 'l3' ? GUARD.big : GUARD.light) * Math.sqrt(by.power), deed.at)
 		this.sim.boss.take(raw * by.power, by)
 		this.announceBossHit(place, deed, {back: options.back, isAir: false, n: Number.round(raw, 0), weight: deed.weight})
 	}
@@ -655,7 +656,7 @@ export class Hall {
 		this.sim.recordChainCut(by, deed.dir, deed.part)
 		this.sim.boss.react(deed.part, deed.dir, 0.5 + deed.weight * 0.6)
 		by.link(`cut ${deed.part}`, deed.at, {two: options.back})
-		this.sim.boss.wear((deed.k === 'rise' ? GUARD.big : GUARD.air) * by.aimed * Math.sqrt(by.power), deed.at)
+		this.sim.boss.wear((deed.k === 'rise' ? GUARD.big : GUARD.air) * Math.sqrt(by.power), deed.at)
 		this.announceBossHit(place, deed, {
 			back: options.back,
 			isAir: true,
@@ -691,10 +692,6 @@ export class Hall {
 	}
 
 	private handleAnswer(by: Fighter, seat: Seat, deed: typeof Deed.cases.Answer.Type) {
-		if (deed.kind === 'rope') {
-			this.sim.boss.hooked(by)
-			return
-		}
 		// Every blow is answered once, and only while it is fresh.
 		if (!this.isRecentBlow(deed.blowId) || !seat.answers(deed.blowId)) return
 		if (deed.kind === 'hurt') {
@@ -815,7 +812,6 @@ export class Hall {
 				Raised: ev => {
 					this.announce(News.cases.Raised.make({place: asPlace(ev.fighterId), returned: ev.returned}))
 				},
-				Rope: Function.constVoid,
 				StubBroke: ev => {
 					this.announce(News.cases.StubBroke.make({i: ev.i}))
 				},

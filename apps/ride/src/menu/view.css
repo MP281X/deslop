@@ -1,8 +1,8 @@
 /* design-scale: off -- the game paints its own dark-first canvas: ink, bone, and crimson. */
-/* Everything here is fixed; the game reads this to keep its marks off the home bar. */
+/* Everything here is fixed; the game reads this to keep its marks off the clock and the home bar. */
 body {
 	box-sizing: border-box;
-	padding-block-end: env(safe-area-inset-bottom);
+	padding-block: env(safe-area-inset-top) env(safe-area-inset-bottom);
 }
 
 html,

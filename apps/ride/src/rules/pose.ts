@@ -1,5 +1,5 @@
 // Where every bone, blade and door is. The rules read it to decide what touches what, the picture reads it to draw: so the two can never disagree.
-import {Array, Function, Number, Option, Predicate, Struct, Tuple, pipe} from 'effect'
+import {Array, Function, Number, Option, Predicate, Struct, Tuple} from 'effect'
 
 import type {BladeEdge, Capsule, OrientedBox, PartCapsule} from './hits.ts'
 import {
@@ -25,29 +25,27 @@ import {
 import type {Vec3} from './math.ts'
 
 import type {BossTrick} from '#bosses/boss.ts'
+import type {MoveKind} from '#room/shared.ts'
+
+// How a cut goes: round you from one side to the other, or up and over. side and up in radians, before the cut and after it.
+const SWEEPS: Readonly<
+	Record<MoveKind, {readonly side: readonly [number, number]; readonly up: readonly [number, number]}>
+> = {
+	air: {side: [1.2, -1.2], up: [-0.15, -0.3]},
+	air2: {side: [-1.2, 1.2], up: [-0.15, -0.3]},
+	air3: {side: [0, 0], up: [1.9, -0.7]},
+	dull: {side: [0.5, -0.2], up: [-0.2, -0.5]},
+	l1: {side: [1.15, -1.15], up: [-0.1, -0.3]},
+	l2: {side: [-1.15, 1.15], up: [-0.3, -0.1]},
+	l3: {side: [0.15, -0.1], up: [2, -0.45]},
+	plunge: {side: [0, 0], up: [-0.6, -1.3]},
+	rise: {side: [0, 0], up: [-0.8, 1.6]}
+}
 
 export const HL = 1.85
 export const HW = 0.92
 export const HT = 0.15
 export const LIT = 0.42
-export const SZ = 0.76
-export const AXIS = 1
-
-export type PersonPose = {
-	readonly a: Vec3
-	readonly b: Vec3
-	readonly g: number
-	readonly h: Vec3
-	readonly hd: number
-	readonly hy: number
-	readonly le: number
-	readonly o: Vec3
-	readonly ro: number
-	readonly sp: number
-	readonly sy: number
-	readonly tw: number
-	readonly up: number
-}
 
 export type BossPose = {
 	readonly L: Vec3
@@ -65,26 +63,6 @@ export type BossPose = {
 	readonly tw: number
 	readonly x: Vec3
 	readonly y: Option.Option<Vec3>
-}
-
-export type PersonBones = {
-	readonly arms: readonly [readonly [Vec3, Vec3, Vec3], readonly [Vec3, Vec3, Vec3]]
-	readonly chest: Vec3
-	readonly f: Vec3
-	readonly front: Vec3
-	readonly head: Vec3
-	readonly hf: Vec3
-	readonly hilt: Vec3
-	readonly hip: Vec3
-	readonly legs: readonly [readonly [Vec3, Vec3, Vec3], readonly [Vec3, Vec3, Vec3]]
-	readonly neck: Vec3
-	readonly o: Vec3
-	readonly r: Vec3
-	readonly sd: Vec3
-	readonly sr: Vec3
-	readonly tip: Vec3
-	readonly u: Vec3
-	readonly up: Vec3
 }
 
 export type BossBones = {
@@ -111,30 +89,13 @@ export type BossBones = {
 	readonly up: Vec3
 }
 
-export type PosedPerson = {
-	readonly back: boolean
-	fast: number
-	foot: number
-	readonly ground: boolean
-	readonly hop: number
-	readonly id: number
-	readonly k: Option.Option<string>
-	lastRun: number
+// Somebody with a blade, as far as the blade goes by them.
+export type Bladed = {
+	readonly k: Option.Option<MoveKind>
 	readonly long: number
-	readonly m: Option.Option<{readonly air: boolean}>
-	mix: number
-	readonly n: number
-	pose: Option.Option<PersonPose>
-	poseKey: string
-	prev: Option.Option<PersonPose>
-	run: number
-	readonly s: string
-	readonly sprint: boolean
+	readonly m: Option.Option<{readonly on: readonly [number, number]}>
 	readonly t: number
 	readonly tilt: number
-	readonly vx: number
-	readonly vy: number
-	readonly vz: number
 	readonly x: number
 	readonly y: number
 	readonly yaw: number
@@ -170,33 +131,8 @@ export type PosedBoss = {
 	readonly z: number
 }
 
-type EaseFn = (k: number) => number
-type Keyframe<T> = readonly [number, T] | readonly [number, T, EaseFn]
-
-function ease(k: number) {
-	return k * k * (3 - 2 * k)
-}
-
 function easeOut(k: number) {
 	return 1 - (1 - k) ** 3
-}
-
-function blendPerson(p: PersonPose, q: PersonPose, k: number) {
-	return {
-		a: mix(p.a, q.a, k),
-		b: mix(p.b, q.b, k),
-		g: lerp(p.g, q.g, k),
-		h: mix(p.h, q.h, k),
-		hd: lerp(p.hd, q.hd, k),
-		hy: lerp(p.hy, q.hy, k),
-		le: lerp(p.le, q.le, k),
-		o: mix(p.o, q.o, k),
-		ro: lerp(p.ro, q.ro, k),
-		sp: lerp(p.sp, q.sp, k),
-		sy: lerp(p.sy, q.sy, k),
-		tw: lerp(p.tw, q.tw, k),
-		up: lerp(p.up, q.up, k)
-	} satisfies PersonPose
 }
 
 function blendBoss(p: BossPose, q: BossPose, k: number) {
@@ -222,539 +158,24 @@ function blendBoss(p: BossPose, q: BossPose, k: number) {
 	} satisfies BossPose
 }
 
-// ---- people poses
-const S0: PersonPose = {
-	a: Tuple.make(0.24, 0, -0.17),
-	b: Tuple.make(-0.26, 0, 0.17),
-	g: 0,
-	h: Tuple.make(0.12, 0.92, 0.34),
-	hd: 0,
-	hy: 0.86,
-	le: 0.16,
-	o: Tuple.make(0.3, 1.05, -0.3),
-	ro: 0,
-	sp: -0.35,
-	sy: 2.5,
-	tw: 0.35,
-	up: 0
-}
-
-function P(o: Partial<PersonPose>) {
-	return {...S0, ...o} satisfies PersonPose
-}
-
-const GUARD = P({
-	a: [0.38, 0, -0.2],
-	b: [-0.36, 0, 0.24],
-	h: [-0.02, 0.86, 0.42],
-	hy: 0.76,
-	le: 0.24,
-	o: [0.42, 1.05, -0.12],
-	sp: -0.2,
-	sy: 2.2,
-	tw: 0.55
-})
-const L1A = P({
-	a: [0.42, 0, -0.18],
-	b: [-0.42, 0, 0.2],
-	g: 0.2,
-	h: [-0.22, 1.35, 0.5],
-	hy: 0.74,
-	le: 0.2,
-	sp: 0.5,
-	sy: 2.5,
-	tw: 1.1
-})
-const L1B = P({
-	a: [0.62, 0, 0.1],
-	b: [-0.62, 0, 0.1],
-	h: [0.52, 0.95, -0.42],
-	hy: 0.66,
-	le: 0.42,
-	o: [-0.3, 1.1, -0.5],
-	sp: -0.25,
-	sy: -1.9,
-	tw: -0.8
-})
-const L2A = P({...L1B, h: [0.2, 1.05, -0.5], sp: 0.15, sy: -2.3})
-const L2B = P({
-	a: [0.5, 0, -0.3],
-	b: [-0.55, 0, 0.12],
-	h: [0.35, 1.25, 0.62],
-	hy: 0.72,
-	le: 0.32,
-	o: [0.3, 1, -0.6],
-	sp: 0.3,
-	sy: 1.95,
-	tw: 0.95
-})
-const L3A = P({
-	a: [0.3, 0.1, -0.16],
-	b: [-0.3, 0, 0.18],
-	g: 1,
-	h: [-0.12, 1.95, 0.12],
-	hy: 0.95,
-	le: -0.22,
-	sp: 0.75,
-	sy: 3,
-	tw: 0.25
-})
-const L3M = P({
-	a: [0.5, 0, -0.16],
-	b: [-0.45, 0, 0.18],
-	g: 1,
-	h: [0.45, 1.6, 0.05],
-	hy: 0.8,
-	le: 0.25,
-	sp: 0.9,
-	sy: 0.3,
-	tw: 0
-})
-const L3B = P({
-	a: [0.66, 0, -0.2],
-	b: [-0.66, 0, 0.2],
-	g: 1,
-	h: [0.62, 0.52, 0],
-	hy: 0.55,
-	le: 0.72,
-	sp: -0.3,
-	sy: 0,
-	tw: -0.25
-})
-const AIR = P({
-	a: [0.28, 0.28, -0.16],
-	b: [-0.3, 0.12, 0.18],
-	h: [-0.1, 1.15, 0.5],
-	hy: 0.92,
-	le: 0.12,
-	o: [0.25, 1.35, -0.55],
-	sp: 0.2,
-	sy: 2.3
-})
-const A1 = P({...AIR, g: 0.8, h: [0, 1.9, 0.12], sp: 1.9, sy: 0.15, tw: 0.4})
-const A2 = P({
-	...AIR,
-	a: [0.2, 0.35, -0.16],
-	b: [-0.4, 0.4, 0.18],
-	g: 0.8,
-	h: [0.55, 0.8, 0],
-	le: 0.6,
-	sp: -0.7,
-	sy: 0,
-	tw: -0.2
-})
-const PL = P({
-	...AIR,
-	a: [0.1, 0.5, -0.2],
-	b: [-0.35, 0.45, 0.2],
-	g: 1,
-	h: [0.42, 1, 0],
-	le: 0.35,
-	sp: -1.25,
-	sy: 0,
-	tw: 0
-})
-const PLA = P({...PL, h: [0.1, 2, 0], le: -0.35, sp: 1, sy: 3})
-const DODGE = P({
-	a: [0.45, 0, -0.14],
-	b: [-0.75, 0.1, 0.12],
-	h: [-0.35, 0.5, 0.45],
-	hd: -0.4,
-	hy: 0.46,
-	le: 0.95,
-	o: [0.35, 0.35, -0.3],
-	sp: 0.1,
-	sy: 2.85,
-	tw: 0.4
-})
-const BACK = P({
-	a: [0.7, 0.1, -0.18],
-	b: [-0.25, 0.05, 0.2],
-	h: [0.35, 0.8, 0.4],
-	hy: 0.6,
-	le: 0.35,
-	sp: 0.1,
-	sy: 0.7,
-	tw: 0.4
-})
-const ROPE = P({
-	a: [-0.35, 0.35, -0.14],
-	b: [-0.75, 0.55, 0.14],
-	h: [-0.35, 0.95, 0.45],
-	hy: 0.8,
-	le: 0.75,
-	o: [0.8, 1.55, -0.1],
-	sp: -0.05,
-	sy: 2.9,
-	tw: -0.5
-})
-const HURT = P({
-	a: [0.55, 0.15, -0.2],
-	b: [-0.2, 0, 0.2],
-	h: [0.3, 1.2, 0.7],
-	hd: -0.5,
-	hy: 0.7,
-	le: -0.5,
-	o: [0.35, 1.3, -0.7],
-	ro: 0.3,
-	sp: 0.5,
-	sy: 1.2,
-	tw: -0.6
-})
-const DOWN = P({
-	a: [0.25, 0, -0.2],
-	b: [-0.55, 0, 0.22],
-	h: [0.45, 0.12, 0.35],
-	hd: -0.2,
-	hy: 0.3,
-	le: 1.05,
-	o: [0.55, 0.06, -0.3],
-	sp: -0.02,
-	sy: 0.6,
-	tw: 0.2
-})
-const R0 = P({
-	a: [0.5, 0, -0.22],
-	b: [-0.5, 0, 0.24],
-	g: 0.7,
-	h: [-0.25, 0.55, 0.4],
-	hy: 0.52,
-	le: 0.5,
-	sp: -0.35,
-	sy: 2.75,
-	tw: 0.9
-})
-const R1 = P({
-	a: [0.4, 0, -0.2],
-	b: [-0.5, 0.05, 0.2],
-	g: 1,
-	h: [0.5, 0.8, 0.16],
-	hy: 0.75,
-	le: 0.25,
-	sp: -0.35,
-	sy: 0.5,
-	tw: 0.2
-})
-const R2 = P({
-	a: [0.15, 0.2, -0.16],
-	b: [-0.3, 0.35, 0.18],
-	g: 1,
-	h: [0.32, 1.95, 0],
-	hy: 0.95,
-	le: -0.2,
-	sp: 1.25,
-	sy: 0,
-	tw: -0.2
-})
-const B1A = P({...AIR, g: 0.3, h: [-0.1, 1.45, 0.5], sp: 0.25, sy: 2.4, tw: 1.1})
-const B1B = P({
-	...AIR,
-	a: [0.3, 0.4, 0.05],
-	b: [-0.45, 0.35, 0.1],
-	h: [0.5, 1.15, -0.4],
-	le: 0.35,
-	sp: -0.1,
-	sy: -1.7,
-	tw: -0.8
-})
-const B2A = P({...AIR, g: 0.3, h: [0.25, 0.9, -0.5], sp: -0.4, sy: -2.2, tw: -0.9})
-const B2B = P({
-	...AIR,
-	a: [0.4, 0.2, -0.2],
-	b: [-0.35, 0.5, 0.2],
-	h: [0.4, 1.5, 0.55],
-	le: -0.05,
-	sp: 0.55,
-	sy: 1.7,
-	tw: 0.9
-})
-const CLANG = P({
-	a: [0.55, 0.12, -0.2],
-	b: [-0.4, 0, 0.22],
-	h: [-0.35, 1.55, 0.6],
-	hd: -0.2,
-	hy: 0.72,
-	le: -0.45,
-	o: [0.35, 1.35, -0.6],
-	sp: 0.75,
-	sy: 2.3,
-	tw: 0.9
-})
-const HOP = P({
-	...AIR,
-	a: [0.25, 0.5, -0.16],
-	b: [-0.15, 0.05, 0.16],
-	h: [0.05, 1.5, 0.6],
-	hy: 0.98,
-	le: 0,
-	o: [0.1, 1.6, -0.6],
-	sp: 0.6,
-	sy: 1.9,
-	tw: 0.3
-})
-const BRACE = P({
-	a: [0.34, 0, -0.26],
-	b: [-0.34, 0, 0.26],
-	h: [0.12, 0.7, 0.42],
-	hy: 0.62,
-	le: 0.05,
-	o: [0.1, 1.72, -0.02],
-	sp: -0.35,
-	sy: 1.2,
-	tw: 0
-})
-
-const SW: Readonly<Record<string, readonly Keyframe<PersonPose>[]>> = {
-	air: [
-		[0, B1A],
-		[0.05, B1A],
-		[0.15, B1B, easeOut],
-		[0.34, AIR]
-	],
-	air2: [
-		[0, B2A],
-		[0.05, B2A],
-		[0.15, B2B, easeOut],
-		[0.34, AIR]
-	],
-	air3: [
-		[0, A1],
-		[0.05, A1],
-		[0.15, A2, easeOut],
-		[0.34, AIR]
-	],
-	l1: [
-		[0, L1A],
-		[0.045, L1A],
-		[0.13, L1B, easeOut],
-		[0.24, L1B],
-		[0.42, GUARD]
-	],
-	l2: [
-		[0, L2A],
-		[0.045, L2A],
-		[0.13, L2B, easeOut],
-		[0.25, L2B],
-		[0.42, GUARD]
-	],
-	l3: [
-		[0, L3A],
-		[0.12, L3A],
-		[0.17, L3M],
-		[0.22, L3B, easeOut],
-		[0.42, L3B],
-		[0.62, GUARD]
-	],
-	plunge: [
-		[0, PLA],
-		[0.1, PLA],
-		[0.17, PL]
-	],
-	rise: [
-		[0, R0],
-		[0.09, R0],
-		[0.14, R1],
-		[0.21, R2, easeOut],
-		[0.42, R2],
-		[0.6, AIR]
-	]
-}
-
-function samplePerson(keys: readonly Keyframe<PersonPose>[], t: number) {
-	const first = keys[0]
-	if (Predicate.isUndefined(first)) return GUARD
-	if (t <= first[0] || keys.length <= 1) return first[1]
-	return pipe(
-		Array.range(1, Number.decrement(keys.length)),
-		Array.findFirst(i => {
-			const curr = keys[i]
-			const prev = keys[Number.decrement(i)]
-			if (Predicate.isUndefined(curr) || Predicate.isUndefined(prev) || t >= curr[0]) return Option.none()
-			const fn = curr[2] ?? ease
-			return Option.some(blendPerson(prev[1], curr[1], fn((t - prev[0]) / (curr[0] - prev[0]))))
-		}),
-		Option.getOrElse(() => keys[Number.decrement(keys.length)]?.[1] ?? GUARD)
-	)
-}
-
-function wishAir(p: PosedPerson) {
-	if (p.hop > 0) return HOP
-	return {
-		...AIR,
-		a: Tuple.make(0.3, 0.3 + p.vy * 0.02, -0.16),
-		le: 0.12 + clamp(p.vy * 0.03, -0.2, 0.25)
-	} satisfies PersonPose
-}
-
-function wishFallen(p: PosedPerson) {
-	if (p.s === 'hurt') return Option.some(blendPerson(HURT, GUARD, smooth(0.25, 0.5, p.t)))
-	if (p.s === 'down') return Option.some(blendPerson(HURT, DOWN, smooth(0, 0.3, p.t)))
-	if (p.s === 'rise') return Option.some(blendPerson(DOWN, GUARD, smooth(0.05, 0.4, p.t)))
-	return p.ground ? Option.none<PersonPose>() : Option.some(wishAir(p))
-}
-
-function wishPerson(p: PosedPerson) {
-	if (p.s === 'move') {
-		return Option.some(samplePerson(SW[Option.getOrElse(p.k, Function.constant('l1'))] ?? SW['l1'] ?? [], p.t))
-	}
-	if (p.s === 'cash') return Option.some(blendPerson(L3B, GUARD, smooth(0.26, 0.46, p.t)))
-	if (p.s === 'clang') {
-		return Option.some(blendPerson(p.ground ? CLANG : {...CLANG, a: HOP.a, b: HOP.b}, GUARD, smooth(0.36, 0.5, p.t)))
-	}
-	if (p.s === 'brace') return Option.some(BRACE)
-	if (p.s === 'dodge') return Option.some(p.back ? BACK : blendPerson(DODGE, GUARD, smooth(0.26, 0.42, p.t)))
-	if (p.s === 'rope') return Option.some(ROPE)
-	return wishFallen(p)
-}
-
-function runCyclePose(
-	p: PosedPerson,
-	boss: {readonly alive: boolean; readonly s: string},
-	sp: number,
-	dt: number,
-	time: number
-) {
-	const f: Vec3 = [fx(p.yaw), 0, fz(p.yaw)]
-	const r: Vec3 = [rx(p.yaw), 0, rz(p.yaw)]
-	const vf = (p.vx * f[0] + p.vz * f[2]) / 6.4
-	const vr = (p.vx * r[0] + p.vz * r[2]) / 6.4
-	const k = clamp(sp / 5)
-	// oxlint-disable-next-line eslint/no-param-reassign -- PosedPerson stride phase advances in place each tick.
-	p.run += sp * dt * (p.sprint ? 1.55 : 1.9)
-	const a = p.run
-	const st = lerp(0.3, 0.52, k)
-	const a0 = Math.cos(a) * st
-	const a1 = Number.max(0, -Math.sin(a)) * 0.3 * k
-	const b0 = Math.cos(a + Math.PI) * st
-	const b1 = Number.max(0, -Math.sin(a + Math.PI)) * 0.3 * k
-	const rawL = hyp2(vf, vr)
-	const l = rawL === 0 ? 1 : rawL
-	const F = vf / l
-	const R = vr / l
-	const calm = Math.sin(time * 2.3 + p.id) * 0.012
-	if (Math.sin(a) * Math.sin(p.lastRun) < 0 && k > 0.4) {
-		// oxlint-disable-next-line eslint/no-param-reassign -- PosedPerson footstep flag is updated in place each tick.
-		p.foot = 1
-	}
-	// oxlint-disable-next-line eslint/no-param-reassign -- PosedPerson stride history is updated in place each tick.
-	p.lastRun = a
-	const base = boss.alive && boss.s !== 'wait' ? GUARD : S0
-	const run = P({
-		a: [a0 * F, a1, -0.14 + a0 * R],
-		b: [b0 * F, b1, 0.14 + b0 * R],
-		h: [-0.28, 0.92 + Math.sin(a * 2) * 0.03, 0.42],
-		hy: 0.8 + Math.abs(Math.sin(a)) * 0.05,
-		le: 0.18 + 0.32 * F * clamp(sp / 8),
-		o: [0.25 - Math.cos(a) * 0.3, 1, -0.36],
-		ro: R * 0.12,
-		sp: -0.12,
-		sy: 2.75,
-		tw: 0.3 + Math.cos(a) * 0.22
-	})
-	return blendPerson({...base, hy: base.hy + calm}, run, smooth(0.05, 0.35, k))
-}
-
-export function posePerson(
-	p: PosedPerson,
-	boss: {readonly alive: boolean; readonly s: string},
-	dt: number,
-	time: number
-): PersonPose {
-	const sp = hyp2(p.vx, p.vz)
-	const wished = wishPerson(p)
-	const moveKey = p.s === 'move' ? `${Option.getOrElse(p.k, Function.constant(''))}${p.n}` : ''
-	const key = `${p.s}${moveKey}${Option.isSome(wished) ? 1 : 0}${p.hop > 0 ? 'h' : ''}`
-	if (key !== p.poseKey) {
-		// oxlint-disable-next-line eslint/no-param-reassign -- PosedPerson blend snapshot is updated in place on pose change.
-		p.prev = Option.isSome(p.pose) ? p.pose : Option.some(GUARD)
-		// oxlint-disable-next-line eslint/no-param-reassign -- PosedPerson blend progress resets in place on pose change.
-		p.mix = 0
-		// oxlint-disable-next-line eslint/no-param-reassign -- PosedPerson pose key tracks transitions in place.
-		p.poseKey = key
-		// oxlint-disable-next-line eslint/no-param-reassign -- PosedPerson blend duration updates in place on pose change.
-		p.fast = p.s === 'free' ? 0.13 : 0.035
-	}
-	const q = Option.getOrElse(wished, () => runCyclePose(p, boss, sp, dt, time))
-	const fast = p.fast === 0 ? 0.05 : p.fast
-	// oxlint-disable-next-line eslint/no-param-reassign -- PosedPerson blend progress advances in place each tick.
-	p.mix = Number.min(1, p.mix + dt / fast)
-	const prev = Option.getOrElse(p.prev, () => GUARD)
-	const finalPose = p.mix < 1 ? blendPerson(prev, q, Number.max(0.55, p.mix)) : q
-	// oxlint-disable-next-line eslint/no-param-reassign -- PosedPerson cached pose updates in place each tick.
-	p.pose = Option.some(finalPose)
-	return finalPose
-}
-
 // From a body's own ahead, up and right to the world's.
 function turned(ahead: Vec3, right: Vec3) {
 	return (v: Vec3) => add(add(mul(ahead, v[0]), [0, 1, 0], v[1]), right, v[2])
 }
 
-export function bonesPerson(p: PosedPerson, long = p.long): PersonBones {
-	const q = Option.getOrElse(p.pose, () => GUARD)
-	const f: Vec3 = [fx(p.yaw), 0, fz(p.yaw)]
-	const r: Vec3 = [rx(p.yaw), 0, rz(p.yaw)]
-	const u: Vec3 = [0, 1, 0]
-	const o: Vec3 = [p.x, p.y, p.z]
-	const D = turned(f, r)
-	function L(v: Vec3) {
-		return add(o, D(v))
-	}
-	const cs = Math.cos(q.le)
-	const sn = Math.sin(q.le)
-	const up = unit(D([sn, cs, q.ro]))
-	const sr = unit(D([-Math.sin(q.tw), 0, Math.cos(q.tw)]))
-	const hip = L([-sn * 0.1, q.hy * 0.82, 0])
-	const chest = add(hip, up, 0.28)
-	const neck = add(hip, up, 0.42)
-	const fc = unit(cross(up, sr))
-	const front = dot(fc, f) > 0 ? fc : mul(fc, -1)
-	const ti = p.s === 'move' && Option.exists(p.m, Struct.get('air')) ? p.tilt : 0
-	const ct = Math.cos(ti)
-	const si = Math.sin(ti)
-	function lean(v: Vec3, h: number) {
-		return Tuple.make(v[0] * ct - (v[1] - h) * si, h + (v[1] - h) * ct + v[0] * si, v[2])
-	}
-	const hands = L(lean([q.h[0] * SZ, q.h[1] * SZ, q.h[2] * SZ], AXIS))
-	const sd = unit(D(lean([Math.cos(q.sp) * Math.cos(q.sy), Math.sin(q.sp), Math.cos(q.sp) * Math.sin(q.sy)], 0)))
-	const shR = add(add(neck, sr, 0.185), up, -0.05)
-	const shL = add(add(neck, sr, -0.185), up, -0.05)
-	const oh = mix(L([q.o[0] * SZ, q.o[1] * SZ, q.o[2] * SZ]), add(hands, sd, -0.2), q.g)
-	const [eR, hR] = bend(shR, hands, 0.25, 0.25, add(mul(r, 0.6), u, -0.8))
-	const [eL, hL] = bend(shL, oh, 0.25, 0.25, add(mul(r, -0.6), u, -0.8))
-	function makeLeg(side: number, foot: Vec3) {
-		const h = add(hip, r, side)
-		const [kn, a] = bend(h, L([foot[0], foot[1] + 0.09, foot[2]]), 0.32, 0.32, add(f, u, 0.1))
-		return Tuple.make(h, kn, a)
-	}
-	const hf = unit(add(mul(f, Math.cos(q.hd)), u, Math.sin(q.hd)))
-	return {
-		arms: [
-			[shR, eR, hR],
-			[shL, eL, hL]
-		],
-		chest,
-		f,
-		front,
-		head: add(add(neck, up, 0.25), f, 0.03),
-		hf,
-		hilt: add(hR, sd, 0.12),
-		hip,
-		legs: [makeLeg(-0.1, q.a), makeLeg(0.1, q.b)],
-		neck,
-		o,
-		r,
-		sd,
-		sr,
-		tip: add(hR, sd, 0.15 + long),
-		u,
-		up
-	}
-}
-
-export function blade(p: PosedPerson): BladeEdge {
-	const b = bonesPerson(p)
-	return {h: b.hilt, t: b.tip}
+// Where the edge is by the rules. The picture shows the same cut in its own time, at the same moment and place.
+export function blade(p: Bladed): BladeEdge {
+	const sweep = SWEEPS[Option.getOrElse(p.k, Function.constant('l1' as const))]
+	const on = Option.match(p.m, {onNone: Function.constant([0, 1] as const), onSome: Struct.get('on')})
+	const k = easeOut(clamp((p.t - on[0]) / Number.min(0.12, on[1] - on[0])))
+	const side = lerp(sweep.side[0], sweep.side[1], k)
+	const up = lerp(sweep.up[0], sweep.up[1], k) + p.tilt
+	const d = turned(
+		[fx(p.yaw), 0, fz(p.yaw)],
+		[rx(p.yaw), 0, rz(p.yaw)]
+	)([Math.cos(up) * Math.cos(side), Math.sin(up), Math.cos(up) * Math.sin(side)])
+	const hand: Vec3 = [p.x, p.y + 1.05, p.z]
+	return {h: add(hand, d, 0.3), t: add(hand, d, 0.55 + p.long)}
 }
 
 export function capsule(p: {readonly s: string; readonly x: number; readonly y: number; readonly z: number}): Capsule {
@@ -764,12 +185,26 @@ export function capsule(p: {readonly s: string; readonly x: number; readonly y: 
 }
 
 // The shield as it is drawn: before the left hand, or overhead for a friend to jump from.
-export function shieldBox(p: PosedPerson): OrientedBox {
+export function shieldBox(p: {
+	readonly s: string
+	readonly x: number
+	readonly y: number
+	readonly yaw: number
+	readonly z: number
+}): OrientedBox {
 	const f: Vec3 = [fx(p.yaw), 0, fz(p.yaw)]
 	const isTop = p.s === 'brace'
 	const N: Vec3 = isTop ? [0, 1, 0] : unit(add(f, [rx(p.yaw), 0, rz(p.yaw)], -0.5))
 	const A: Vec3 = isTop ? f : [0, 1, 0]
-	return {A, N, W: unit(cross(A, N)), c: add(bonesPerson(p).arms[1][2], N, 0.1), l: 0.46, t: 0.04, w: 0.4}
+	return {
+		A,
+		N,
+		W: unit(cross(A, N)),
+		c: isTop ? [p.x, p.y + 1.78, p.z] : add([p.x, p.y + 0.95, p.z], N, 0.42),
+		l: 0.46,
+		t: 0.04,
+		w: 0.4
+	}
 }
 
 // ---- the Doorman poses
@@ -1143,7 +578,7 @@ function wishBossReel(b: PosedBoss) {
 	if (b.how === 'knee' || b.how === 'fin') return wishBossKnee(b)
 	const tug = Math.sin(b.t * 13) * 0.035
 	if (b.how === 'hand') {
-		const k = UPS['jab']?.[2] ?? JABD
+		const k = UPS[Option.getOrElse(b.k, Function.constant('jab'))]?.[2] ?? JABD
 		return {...k, hx: k.hx - Math.abs(tug) * 1.4}
 	}
 	if (b.how === 'ramp') {
@@ -1223,7 +658,7 @@ export function poseBoss(b: PosedBoss, dt: number, time: number): BossPose {
 			? blendBoss(
 					Option.getOrElse(b.prev, () => SHUT),
 					raw,
-					ease(b.mix)
+					b.mix * b.mix * (3 - 2 * b.mix)
 				)
 			: raw
 	// oxlint-disable-next-line eslint/no-param-reassign -- PosedBoss phase-two blend advances in place each tick.

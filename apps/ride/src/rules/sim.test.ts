@@ -2,7 +2,7 @@ import {assert, describe, it} from '@effect/vitest'
 
 import {Array, Function, Number, Option} from 'effect'
 
-import {IDLE_INPUT, Sim, THUMB_PARRY} from './sim.ts'
+import {DOWN, IDLE_INPUT, Sim, THUMB_PARRY} from './sim.ts'
 
 describe('the rules', () => {
 	it('scales cleanly from 1 to 8 players with shades, friendly fire, two empty skill slots, and return from above', () => {
@@ -20,7 +20,7 @@ describe('the rules', () => {
 		eight.me.hit({x: 0, z: 0}, 1, [0, 1, 0])
 		assert.strictEqual(eight.me.s, 'down')
 		const itemsBefore: number = eight.items.length
-		eight.me.t = eight.me.wait0 + 0.1
+		eight.me.t = DOWN + 0.1
 		eight.step(1 / 60, Array.map(eight.people, Function.constant(IDLE_INPUT)))
 		assert.strictEqual(eight.me.s, 'free')
 		assert.strictEqual(eight.me.weapon, 'bare')

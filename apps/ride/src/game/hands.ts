@@ -13,7 +13,6 @@ const THUMB_WORDS: Readonly<Record<Lesson, string>> = {
 	dodge: 'Flick sideways to dodge',
 	down: 'Hold to strike hard',
 	hit: 'Tap to hit',
-	hold: 'Hold in the air for the rope',
 	jump: 'Flick up to jump',
 	look: 'Slide here to look',
 	run: 'Drag to run'
@@ -22,7 +21,6 @@ const KEY_WORDS: Readonly<Record<Lesson, string>> = {
 	dodge: 'Dodge',
 	down: 'Hold to strike hard',
 	hit: 'Hit',
-	hold: 'Hold in the air for the rope',
 	jump: 'Jump',
 	look: 'Look around',
 	run: 'Run'
@@ -31,7 +29,6 @@ const KEY_CAPS: Readonly<Record<Lesson, readonly DrawnKey[]>> = {
 	dodge: [['shift', 0, 0, 1.25]],
 	down: [['mouse', 0, 0, 0.72]],
 	hit: [['mouse', 0, 0, 0.72]],
-	hold: [['bar', 0, 0, 2.1]],
 	jump: [['bar', 0, 0, 2.1]],
 	look: [['wheel', 0, 0, 0.72]],
 	run: [
@@ -45,21 +42,20 @@ const PAD_CAPS: Readonly<Record<Lesson, readonly DrawnKey[]>> = {
 	dodge: [['B', 0, 0, 1]],
 	down: [['X', 0, 0, 1]],
 	hit: [['X', 0, 0, 1]],
-	hold: [['A', 0, 0, 1]],
 	jump: [['A', 0, 0, 1]],
 	look: [['stick', 0, 0, 1]],
 	run: [['stick', 0, 0, 1]]
 }
 
 export type Lesson = typeof Lesson.Type
-export const Lesson = Schema.Literals(['run', 'look', 'hit', 'dodge', 'jump', 'down', 'hold'])
+export const Lesson = Schema.Literals(['run', 'look', 'hit', 'dodge', 'jump', 'down'])
 
 type Trail = {age: number; readonly f: Finger}
 type DrawnKey = readonly [cap: Cap, x: number, y: number, wide: number]
 
 function lessonOf(press: Press) {
 	if (press.button === 'lock') return Option.none<Lesson>()
-	if (press.isHeld) return Option.some<Lesson>(press.button === 'jump' ? 'hold' : 'down')
+	if (press.isHeld) return Option.some<Lesson>('down')
 	return Option.some<Lesson>(press.button)
 }
 
@@ -127,7 +123,7 @@ export class Hands {
 		this.host.learned(Array.fromIterable(this.done))
 	}
 
-	// Once a picture; your own body first, for in the air a hand that holds means the rope.
+	// Once a picture; your own body first, for in the air some strokes mean something else.
 	read(dt: number, me: {readonly ground: boolean}) {
 		this.input.touch.air = !me.ground
 		const frame = this.input.read(dt)
@@ -163,7 +159,7 @@ export class Hands {
 		this.drawTrails(dt)
 	}
 
-	// The one mark says what it does now: hit on the ground, the rope in the air; up jumps, the sides dodge.
+	// The one mark says what it does now: a tap hits, up jumps, the sides dodge.
 	private drawMark(now: number) {
 		const mark: Touch['mark'] = this.input.touch.mark
 		const age = (now - mark.hitAt) / 1000
@@ -171,9 +167,7 @@ export class Hands {
 		const size = mark.r * (isDown ? 0.93 : 1)
 		this.ink.put('ring', mark.x, mark.y, size, {turn: 0.5})
 		this.ink.put('ring', mark.x, mark.y, size, {turn: 2.6})
-		if (!Array.some(this.input.touch.list, f => f.k === 'rope')) {
-			this.ink.put(this.input.touch.air ? 'hold' : 'hit', mark.x, mark.y + 3, mark.r * 0.5, {ink: isDown ? RED : INK})
-		}
+		this.ink.put('hit', mark.x, mark.y + 3, mark.r * 0.5, {ink: isDown ? RED : INK})
 		if (!this.input.touch.air) this.ink.put('jump', mark.x, mark.y - mark.r, 15)
 		this.ink.put('dodge', mark.x - mark.r, mark.y, 15)
 		this.ink.put('dodge', mark.x + mark.r, mark.y, 15, {turn: Math.PI})
@@ -187,9 +181,6 @@ export class Hands {
 			if (f.far > 5) this.ink.trail([f.x0, f.y0], [f.x0 + (f.x - f.x0) * k, f.y0 + (f.y - f.y0) * k], 15)
 		} else if (f.k === 'look') {
 			this.ink.put('ring', f.x, f.y, 34, {turn: this.time * 2})
-		} else if (f.k === 'rope') {
-			this.ink.put('ring', f.x, f.y, 40, {turn: this.time * 3})
-			this.ink.put('splash', f.x, f.y, 18)
 		} else if (f.far > 8) {
 			this.ink.trail([f.x0, f.y0], [f.x, f.y], 24)
 		} else if (!f.isAgain && now - f.t < 400) {
@@ -231,7 +222,7 @@ export class Hands {
 	private next() {
 		return pipe(
 			Lesson.literals,
-			Array.filter(lesson => !MutableHashSet.has(this.done, lesson) && this.canShow(lesson)),
+			Array.filter(lesson => !MutableHashSet.has(this.done, lesson) && this.host.fits(lesson)),
 			Array.reduce(Option.none<Lesson>(), (best, lesson) =>
 				Option.exists(best, one => this.turnsOf(one) <= this.turnsOf(lesson)) ? best : Option.some(lesson)
 			)
@@ -240,10 +231,6 @@ export class Hands {
 
 	private turnsOf(lesson: Lesson) {
 		return pipe(this.turns, MutableHashMap.get(lesson), Option.getOrElse(Function.constant(0)))
-	}
-
-	private canShow(lesson: Lesson) {
-		return (lesson !== 'hold' || this.input.touch.air) && this.host.fits(lesson)
 	}
 
 	private teach(dt: number) {
@@ -257,7 +244,7 @@ export class Hands {
 		}
 		this.shown = pipe(
 			this.shown,
-			Option.filter(lesson => this.canShow(lesson) || this.shownFor < 1.9),
+			Option.filter(lesson => this.host.fits(lesson) || this.shownFor < 1.9),
 			Option.orElse(() => {
 				this.shownFor = 0
 				return this.next()
@@ -336,7 +323,7 @@ export class Hands {
 		const y = this.ink.h - 44 - this.low
 		const top = y - (lesson === 'run' && !isPad ? 92 : 62)
 		const p = (this.shownFor % 1.4) / 1.4
-		const isPressed = p > 0.06 && p < (lesson === 'hold' || lesson === 'down' ? 0.7 : 0.26)
+		const isPressed = p > 0.06 && p < (lesson === 'down' ? 0.7 : 0.26)
 		const mark: Mark = lesson === 'run' ? 'ring' : lesson
 		this.ink.say(KEY_WORDS[lesson], x, top - 40)
 		this.ink.put(

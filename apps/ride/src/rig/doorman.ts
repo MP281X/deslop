@@ -1,708 +1,425 @@
-// The Doorman skinned figure: one skinned mesh, one draw call, driven directly from the rules' bones so what you see is what you hit.
-import {Array, Number, Option, Tuple} from 'effect'
+// The Doorman's looks. A lock plate for a head, and you look right through its keyhole. He stands behind a red door; behind the small door in his own back it is bright, and a stair goes up. The rules say where every bone and the door are: here he is only dressed, so what is drawn is what hits.
+import {Array, Function, Number, Option, Schema, Tuple} from 'effect'
 
-import {
-	DEPTH_FS,
-	arcQuat,
-	at,
-	basisQuat,
-	buildCoreRest,
-	createRgba32fTexture,
-	drawSkinnedColor,
-	drawSkinnedShadow,
-	eulerQuat,
-	fillFloat64,
-	forRange,
-	mulq,
-	nonZero,
-	rotVec,
-	turnVec,
-	uploadRgba32fTexture
-} from './figures.ts'
-import type {SkinnedMeshGpu} from './figures.ts'
+import {Aside} from './aside.ts'
+import {Cloth} from './cloth.ts'
+import {Cut} from './cut.ts'
+import {forged} from './forge.ts'
+import type {Forged} from './forge.ts'
+import {joint} from './joint.ts'
+import type {JointRow} from './joint.ts'
+import type {Actor, Puppet} from './puppet.ts'
+import {carried} from './shell.ts'
+import {pointing, standing, turned} from './skeleton.ts'
 
-import {FIELD_GLSL, PEN_GLSL} from '#looks/shaders.ts'
-import type {LookAssets} from '#looks/shaders.ts'
-import type {Mat4, Program, Stage} from '#looks/stage.ts'
-import {add, cross, dot, len, lerp, mix, mul, sub, unit} from '#rules/math.ts'
+import {Mesh, Model, Pens} from '#looks/model.ts'
+import {add, clamp, cross, damp, dot, len, mix, mul, sub, unit, wrap} from '#rules/math.ts'
 import type {Vec3} from '#rules/math.ts'
 import {HL, HW} from '#rules/pose.ts'
 import type {BossBones} from '#rules/pose.ts'
 import type {Doorman} from '#rules/sim.ts'
+import {Chance} from '#shape/chance.ts'
+import {HOME, Pile, placeBy, within} from '#shape/pile.ts'
+import type {Frame} from '#shape/pile.ts'
 
-const BIG = 4.5 / 1.6
-const DOORMAN_PARENT: readonly number[] = [
-	-1, 0, 1, 2, 3, 2, 5, 6, 7, 2, 9, 10, 11, 0, 13, 14, 15, 0, 17, 18, 19, 8, 21, 12, 23, 23, 25, 26, 27, 2, 23, 2, 2
-]
-const DOORMAN_TOOL_REST: Vec3 = [3.2, 1.7, 0]
-const TAIL_ANGLES = [0.3, 0.4, 0.47, 0.53, 0.6, 0.7] as const
-const DOORMAN_SKIN_GLSL = `
-layout(location=0) in vec3 position;
-layout(location=1) in vec3 normal;
-layout(location=2) in float cr;
-layout(location=3) in vec4 at;
-layout(location=4) in vec4 bi;
-layout(location=5) in vec4 bw;
-layout(location=6) in float hull;
-uniform highp sampler2D uBones;
-uniform float uSize;
-void skin(out vec3 P,out vec3 N){
-  vec4 p=vec4(position*uSize,1.);
-  P=vec3(0.); N=vec3(0.);
-  for(int i=0;i<4;i++){
-    float w=bw[i];
-    if(w<=0.) continue;
-    int b=int(bi[i]+.5);
-    vec4 r0=texelFetch(uBones,ivec2(b*3,0),0);
-    vec4 r1=texelFetch(uBones,ivec2(b*3+1,0),0);
-    vec4 r2=texelFetch(uBones,ivec2(b*3+2,0),0);
-    P+=w*vec3(dot(r0,p),dot(r1,p),dot(r2,p));
-    N+=w*vec3(dot(cross(r1.xyz,r2.xyz),normal),dot(cross(r2.xyz,r0.xyz),normal),dot(cross(r0.xyz,r1.xyz),normal));
-  }
-  N=normalize(N);
-}
-`
-
-const H = Math.SQRT1_2
-
-export const DB = {
-	armL: 6,
-	armR: 10,
-	back: 29,
+const NONE: Vec3 = [0, 0, 0]
+const UP: Vec3 = [0, 1, 0]
+const COAT: Vec3 = [0.2, 0.18, 0.25]
+const LINING: Vec3 = [0.62, 0.12, 0.07]
+const LOUD: Vec3 = [1, 0.27, 0.09]
+const SHINE: Vec3 = [1.5, 1.32, 0.95]
+const COLUMNS = 15
+const DEEP = 1.42
+const ROOM = 0.032
+const LINKS = [0, 1, 2, 3, 4, 5, 6, 7] as const
+const PAIR = [0, 1] as const
+// Which bone carries what: what he has twice or more stands in a row.
+const BONES = {
+	arms: [
+		[9, 10, 11, 12],
+		[13, 14, 15, 16]
+	],
+	case: 6,
 	chest: 2,
-	clavL: 5,
-	clavR: 9,
-	fing1: 21,
-	fing2: 22,
-	footL: 15,
-	footR: 19,
-	foreL: 7,
-	foreR: 11,
-	handL: 8,
-	handR: 12,
-	head: 4,
-	hips: 0,
-	lapL: 31,
-	lapR: 32,
-	leaf: 24,
-	long1: 25,
-	long2: 26,
-	long3: 27,
-	long4: 28,
-	neck: 3,
-	rope0: 30,
-	shinL: 14,
-	shinR: 18,
-	spine: 1,
-	thighL: 13,
-	thighR: 17,
-	toeL: 16,
-	toeR: 20,
-	tool: 23
+	claw: 8,
+	head: 0,
+	hips: 5,
+	leaf: 7,
+	leafL: 3,
+	leafR: 4,
+	legs: [
+		[17, 18, 19],
+		[20, 21, 22]
+	],
+	links: 23,
+	lintel: 1,
+	skin: 31
 } as const
 
-export const DOORMAN_FIXED = 33
+const ARM = ['upper', 'fore', 'grip', 'fist'] as const
+const LEG = ['thigh', 'shin', 'foot'] as const
+const DEPTHS = [0, 0.2, 0.5, 0.85, 1.15, DEEP] as const
 
-const DOORMAN_REST: readonly Vec3[] = [
-	...buildCoreRest({
-		ankle: 0.17,
-		ankleZ: -0.04,
-		chest: [0, 3.02, -0.01],
-		fore: 1.14,
-		hand: 2.5,
-		head: [0, 4.22, 0.14],
-		hipX: 0.17,
-		hipY: 2.38,
-		hips: [0, 2.42, 0],
-		kneeY: 1.27,
-		neck: [0, 3.62, 0],
-		spine: [0, 2.72, 0],
-		sw: 0.36,
-		sy: 3.46,
-		sz: -0.02,
-		toe: 0.3,
-		up: 1.12
-	}),
-	DOORMAN_TOOL_REST,
-	[2.42, 1.7, 0.1],
-	[3.35, 2, -0.05],
-	[3.35, 2, 0.75],
-	[3.35, 2, 1.6],
-	[3.35, 2, 2.4],
-	DOORMAN_TOOL_REST,
-	DOORMAN_TOOL_REST,
-	[0.185, 3, 0.15],
-	[-0.185, 3, 0.15]
-]
+const PartName = Schema.Literals([
+	'case',
+	'chest',
+	'claw',
+	'fist',
+	'foot',
+	'fore',
+	'grip',
+	'head',
+	'hips',
+	'leaf',
+	'leafL',
+	'leafR',
+	'link',
+	'lintel',
+	'shin',
+	'thigh',
+	'upper'
+])
 
-type ChainDef = {readonly P: readonly Vec3[]; readonly first: number}
-
-const DOORMAN_CHAINS: readonly ChainDef[] = Array.map(TAIL_ANGLES, (a, idx) => {
-	const s = Math.sin(a * 2 * Math.PI)
-	const c = Math.cos(a * 2 * Math.PI)
-	const l = 1.15 + 0.35 * Math.cos((a - 0.5) * 4 * Math.PI)
-	return {
-		P: Array.makeBy(5, i => {
-			const t = i / 4
-			return Tuple.make(s * (0.27 + 0.2 * t * l), 2.5 - l * t, c * (0.2 + 0.2 * t * l))
-		}),
-		first: DOORMAN_FIXED + idx * 4
+function hardPile(parts: Forged<typeof PartName.Type>) {
+	const pile = new Pile(new Chance(5))
+	function put(name: typeof PartName.Type, bone: number) {
+		pile.hang = [0, 0, 0, -Number.increment(bone)]
+		parts(name).pour(pile)
 	}
-})
-
-const DOORMAN_BONES = DOORMAN_FIXED + DOORMAN_CHAINS.length * 4
-const TAIL_STARTS: readonly Vec3[] = Array.flatMap(DOORMAN_CHAINS, c => Array.take(c.P, Number.decrement(c.P.length)))
-
-const DOORMAN_VS = `#version 300 es
-precision highp float;
-${DOORMAN_SKIN_GLSL}
-uniform sampler2D uNoise;
-uniform mat4 uViewProj,uProj;
-uniform vec2 uRes;
-uniform float uDpr;
-const float uBig=4.5/1.6;
-out vec3 vN,vW,vR;
-out vec4 vA;
-out float vC,vH;
-void main(){
-  vec3 P,N;
-  skin(P,N);
-  vW=P; vN=N; vR=position*uSize; vA=at; vC=cr; vH=hull;
-  vec4 p=uViewProj*vec4(P,1.);
-  if(hull>.5){
-    if(at.w<.5){ gl_Position=vec4(2.,2.,2.,1.); return; }
-    vec4 q=uViewProj*vec4(P+N*.02,1.);
-    vec2 t=(q.xy/q.w-p.xy/p.w)*uRes;
-    float l=length(t);
-    t=l>1e-5?t/l:vec2(0.);
-    float px=uProj[1][1]*uRes.y*.5/uDpr/max(p.w,.05);
-    float s=texture(uNoise,vec2(vR.x*7.+vR.z*5.,vR.y*6.)*(2./uBig)/64.).r;
-    float w=clamp(.0085*uBig*px,.75,4.2)*(.35+1.15*s);
-    p.xy+=t*w*uDpr*2./uRes*p.w*.8;
-    p.z+=.0003*p.w;
-  }
-  gl_Position=p;
-}`
-
-const DOORMAN_FS = `#version 300 es
-precision highp float;
-precision highp sampler2DShadow;
-#define WHOLE 1
-in vec3 vN,vW,vR;
-in vec4 vA;
-in float vC,vH;
-uniform sampler2D uNoise;
-uniform sampler2DShadow uNear,uFig;
-uniform mat4 uNearM,uFigM;
-uniform vec3 uSun,uCamPos;
-uniform float uDpr,uLit,uOpen;
-const float uBig=4.5/1.6;
-out vec4 o;
-${PEN_GLSL}
-${FIELD_GLSL}
-float sheet(sampler2DShadow m,vec3 q,float b){ return all(lessThan(abs(q-.5),vec3(.5)))?texture(m,vec3(q.xy,q.z-b)):1.; }
-float sunAt(vec3 w){ return sheet(uNear,(uNearM*vec4(w,1.)).xyz*.5+.5,.0018)*sheet(uFig,(uFigM*vec4(w,1.)).xyz*.5+.5,.0012); }
-void main(){
-  float kind=floor(vA.x*255.+.5),occ=vA.y,seed=vA.z*7.;
-  if(uOpen>.5&&(kind==1.||kind==16.||kind==19.||kind==13.||kind==20.)) kind=2.;
-  if(kind==8.) kind=vR.x>2.3?(uLit>.5?8.:1.):(uOpen>.5?2.:1.);
-  if(vH>.5){ o=vec4(.02,.02,.02,1.); return; }
-  vec3 n=normalize(vN),V=normalize(uCamPos-vW);
-  float nl=dot(n,uSun),fr=1.-abs(dot(n,V));
-  vec3 R=vR/uBig;
-  bool arm=abs(R.x)>.215&&R.y<1.12;
-  float ax=arm?(abs(R.x)-R.y)*.7071:R.y;
-  float ro=arm?R.z+(abs(R.x)+R.y)*.35:R.x+R.z*.8;
-  vec2 along=vec2(ro,ax),wrap=vec2(ax,ro);
-  float sh=sunAt(vW+n*.018*uBig);
-  float br=N4(along*vec2(46.,9.)+seed*5.).r-.5;
-  float b2=N4(along*vec2(13.,4.)+seed*3.).g-.5;
-  float v=uOpen*.36+(nl*.62+.34)*mix(.50,1.,sh)-occ*.34-vC*.42;
-  float aa=max(fwidth(v),.003);
-  float line=smoothstep(.43,.43+max(fwidth(vC),.01)*1.5,vC+(N4(along*vec2(9.,21.)+seed).b-.5)*.20);
-  if(kind==4.) line*=step(.62,vC);
-  line*=1.-.75*smoothstep(.0035,.011,length(fwidth(vW))/uBig);
-  v+=br*.055+b2*.10;
-  float w=aa*.8,mid=smoothstep(.36-w,.36+w,v),lo=smoothstep(.17-w,.17+w,v);
-  float ink=0.;
-  vec3 c;
-  if(kind==1.||kind==16.||kind==7.||kind==13.||kind==19.){
-    float k=kind==7.?0.:kind==13.?.10:.04;
-    c=vec3(mix(.022,.13+k*.5,smoothstep(.50-w,.50+w,v)));
-    float up=smoothstep(.44,.80,v)*(1.-occ*.7);
-    if(kind!=16.) ink=pen(kind==7.?along:wrap,kind==7.?5.5:5.,up*(kind==7.?.55:.66),seed);
-    c=mix(c,vec3(kind==13.?.66:.72),ink*.9);
-    c=mix(c,vec3(kind==13.?.60:.70),smoothstep(.74-w,.74+w,v)*(kind==7.?0.:.85));
-    c=mix(c,vec3(.015),line*step(.4,v));
-    float rim=smoothstep(.80-aa,.80+aa,fr+b2*.18)*step(0.,n.y+.4)*(1.-smoothstep(.3,.5,v));
-    c=mix(c,vec3(.74),rim*(1.-line)*step(occ,.55));
-  } else if(kind==14.) c=vec3(.02);
-  else if(kind==15.) c=vec3(.93);
-  else if(kind==5.) c=mix(vec3(.82),vec3(.80,.035,.02),uLit);
-  else if(kind==8.){
-    c=mix(vec3(.55,.015,.012),vec3(.82,.04,.025),smoothstep(.22-w,.22+w,v));
-    c=mix(c,vec3(.02),max(line,1.-smoothstep(.04-w,.04+w,v)));
-  } else {
-    float top=kind==3.||kind==18.?.93:kind==20.?.60:kind==10.?.84:kind==4.?.88:kind==0.?.74:.90;
-    float md=kind==3.||kind==18.?.70:kind==20.?.36:kind==10.?.60:kind==4.?.52:kind==0.?.52:.66;
-    c=vec3(mix(md,top,mid));
-    ink=pen(kind==4.||kind==0.?along:wrap,kind==3.?4.6:5.,(1.-smoothstep(.20,.46,v))*.80,seed);
-    c=mix(c,vec3(.03),ink*.93);
-    c=mix(vec3(.028),c,lo);
-    c=mix(c,vec3(.02),line);
-  }
-  o=vec4(c,1.);
-}`
-
-const DOORMAN_DEPTH_VS = `#version 300 es
-precision highp float;
-${DOORMAN_SKIN_GLSL}
-uniform mat4 uViewProj;
-void main(){
-  if(hull>.5||at.w<.5){ gl_Position=vec4(2.,2.,2.,1.); return; }
-  vec3 P,N;
-  skin(P,N);
-  gl_Position=uViewProj*vec4(P,1.);
-}`
-
-function doormanRestLen(i: number, k: number) {
-	const a = DOORMAN_REST[i] ?? [0, 0, 0]
-	const b = DOORMAN_REST[k] ?? [0, 0, 0]
-	return Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2])
-}
-
-function scaledAxis(c: number, scale: number) {
-	if (c === 0) return Tuple.make(scale, 0, 0)
-	if (c === 1) return Tuple.make(0, scale, 0)
-	return Tuple.make(0, 0, scale)
-}
-
-export class DoormanPrograms {
-	readonly color: Program
-	readonly depth: Program
-
-	constructor(stage: Stage) {
-		this.color = stage.program(DOORMAN_VS, DOORMAN_FS, 'doormanColor')
-		this.depth = stage.program(DOORMAN_DEPTH_VS, DEPTH_FS, 'doormanDepth')
+	for (const name of ['head', 'lintel', 'chest', 'leafL', 'leafR', 'hips', 'case', 'leaf', 'claw'] as const) {
+		put(name, BONES[name])
 	}
-
-	dispose() {
-		this.color.dispose()
-		this.depth.dispose()
-	}
-}
-
-type TailState = {
-	readonly L: readonly number[]
-	readonly c: ChainDef
-	readonly p: Float64Array
-	readonly q: Float64Array
-}
-
-type LimbSpec = {
-	readonly a: Vec3
-	readonly b: Vec3
-	readonly bd: Vec3
-	readonly bp: Vec3
-	readonly pole: Vec3
-	readonly restLen: number
-}
-
-export class DoormanFigure {
-	readonly n = DOORMAN_BONES
-	readonly P = new Float64Array(DOORMAN_BONES * 3)
-	readonly Q = new Float64Array(DOORMAN_BONES * 4)
-	readonly boneTexels = new Float32Array(DOORMAN_BONES * 12)
-	readonly boneTex: WebGLTexture
-
-	chest: Vec3 = [0, 2.5, 0]
-	tip: Vec3 = [0, 3, 0]
-	lit = 0
-	openVal = 0
-
-	private readonly gl: WebGL2RenderingContext
-	private readonly along: Vec3[] = Array.makeBy(DOORMAN_BONES, () => Tuple.make(0, 1, 0))
-	private readonly st = fillFloat64(new Float64Array(DOORMAN_BONES), 1)
-	private readonly wide: readonly [number, number, number] = [HW / 0.96, HL / 1.66, 1]
-	private readonly tails: readonly TailState[]
-	private readonly q4 = new Float64Array(4)
-	private readonly t3: [number, number, number] = [0, 0, 0]
-	private armActive = false
-	private laps = 0
-	private cold = true
-	private floorY = 0
-
-	constructor(stage: Stage) {
-		this.gl = stage.gl
-		this.tails = Array.map(DOORMAN_CHAINS, c => ({
-			L: Array.makeBy(Number.decrement(c.P.length), i => {
-				const a = c.P[i] ?? [0, 0, 0]
-				const b = c.P[Number.increment(i)] ?? a
-				return Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2])
-			}),
-			c,
-			p: new Float64Array(c.P.length * 3),
-			q: new Float64Array(c.P.length * 3)
-		}))
-		this.boneTex = createRgba32fTexture(stage, this.n * 3, 1, this.boneTexels)
-	}
-
-	private setBone(i: number, p: Vec3, X: Vec3, Y: Vec3, Z: Vec3) {
-		this.P[i * 3] = p[0]
-		this.P[Number.increment(i * 3)] = p[1]
-		this.P[i * 3 + 2] = p[2]
-		basisQuat(this.Q, i * 4, X, Y, Z)
-	}
-
-	private limb2(i: number, spec: LimbSpec) {
-		const y = unit(sub(spec.b, spec.a))
-		const rawZ = sub(spec.pole, mul(y, dot(spec.pole, y)))
-		const z: Vec3 = len(rawZ) < 1e-4 ? [0, 0, 1] : unit(rawZ)
-		const x = cross(y, z)
-		const bx = cross(spec.bd, spec.bp)
-		const c0: Vec3 = [
-			x[0] * bx[0] + y[0] * spec.bd[0] + z[0] * spec.bp[0],
-			x[1] * bx[0] + y[1] * spec.bd[0] + z[1] * spec.bp[0],
-			x[2] * bx[0] + y[2] * spec.bd[0] + z[2] * spec.bp[0]
-		]
-		const c1: Vec3 = [
-			x[0] * bx[1] + y[0] * spec.bd[1] + z[0] * spec.bp[1],
-			x[1] * bx[1] + y[1] * spec.bd[1] + z[1] * spec.bp[1],
-			x[2] * bx[1] + y[2] * spec.bd[1] + z[2] * spec.bp[1]
-		]
-		const c2: Vec3 = [
-			x[0] * bx[2] + y[0] * spec.bd[2] + z[0] * spec.bp[2],
-			x[1] * bx[2] + y[1] * spec.bd[2] + z[1] * spec.bp[2],
-			x[2] * bx[2] + y[2] * spec.bd[2] + z[2] * spec.bp[2]
-		]
-		this.setBone(i, spec.a, c0, c1, c2)
-		this.along[i] = spec.bd
-		this.st[i] = len(sub(spec.b, spec.a)) / nonZero(spec.restLen)
-	}
-
-	private kid(i: number) {
-		const p = at(DOORMAN_PARENT, i)
-		const a = DOORMAN_REST[i] ?? [0, 0, 0]
-		const b = DOORMAN_REST[p] ?? [0, 0, 0]
-		const v = rotVec(this.Q, p * 4, a[0] - b[0], a[1] - b[1], a[2] - b[2])
-		this.P[i * 3] = at(this.P, p * 3) + v[0]
-		this.P[Number.increment(i * 3)] = at(this.P, Number.increment(p * 3)) + v[1]
-		this.P[i * 3 + 2] = at(this.P, p * 3 + 2) + v[2]
-		forRange(0, 4, 1, j => {
-			this.Q[i * 4 + j] = at(this.Q, p * 4 + j)
+	for (const i of PAIR) {
+		Array.forEach(ARM, (name, k) => {
+			put(name, BONES.arms[i][k] ?? BONES.skin)
+		})
+		Array.forEach(LEG, (name, k) => {
+			put(name, BONES.legs[i][k] ?? BONES.skin)
 		})
 	}
+	for (const i of LINKS) put('link', BONES.links + i)
+	return pile
+}
 
-	private updateTorso(B: BossBones) {
-		const X = mul(B.sr, -1)
-		const uh = unit(mix(B.u, B.up, 0.55))
-		const xh = unit(mix(mul(B.r, -1), X, 0.4))
-		const zh = unit(cross(xh, uh))
-		this.setBone(DB.hips, B.hip, cross(uh, zh), uh, zh)
-		const Zc = unit(cross(X, B.up))
-		const Xc = cross(B.up, Zc)
-		const hipRestY = DOORMAN_REST[DB.hips]?.[1] ?? 2.42
-		const S = len(sub(B.neck, B.hip)) / nonZero((DOORMAN_REST[DB.neck]?.[1] ?? 3.62) - hipRestY)
-		for (const i of [DB.spine, DB.chest] as const) {
-			const dy = (DOORMAN_REST[i]?.[1] ?? 2.72) - hipRestY
-			this.setBone(i, add(B.hip, B.up, dy * S), Xc, B.up, Zc)
-			this.st[i] = S
-		}
-		const hx = unit(cross(B.hd, B.look))
-		const hz = unit(cross(hx, B.hd))
-		this.setBone(DB.neck, B.neck, Xc, B.up, Zc)
-		this.setBone(DB.head, add(B.hc, B.hd, -0.3), hx, B.hd, hz)
-		return {Xc, Zc}
-	}
+function towards(a: Vec3, b: Vec3, n: number, wide: number) {
+	return Array.makeBy(Number.increment(n), i => Tuple.make(mix(a, b, i / n), wide))
+}
 
-	private updateLimbs(B: BossBones, Xc: Vec3, Zc: Vec3) {
-		for (const side of [
-			[-1, DB.armL],
-			[1, DB.armR]
-		] as const) {
-			const s = side[0]
-			const i = side[1]
-			const arm = B.arms[s < 0 ? 0 : 1]
-			const bd: Vec3 = [H * (s < 0 ? 1 : -1), -H, 0]
-			const pole = sub(arm[1], mix(arm[0], arm[2], 0.5))
-			this.setBone(Number.decrement(i), add(add(B.neck, B.sr, s * 0.08), B.up, -0.16), Xc, B.up, Zc)
-			this.limb2(i, {a: arm[0], b: arm[1], bd, bp: [0, 0, -1], pole, restLen: doormanRestLen(i, Number.increment(i))})
-			this.limb2(Number.increment(i), {
-				a: arm[1],
-				b: arm[2],
-				bd,
-				bp: [0, 0, -1],
-				pole,
-				restLen: doormanRestLen(Number.increment(i), i + 2)
-			})
-			forRange(0, 4, 1, j => {
-				this.Q[(i + 2) * 4 + j] = at(this.Q, Number.increment(i) * 4 + j)
-			})
-			this.P[(i + 2) * 3] = arm[2][0]
-			this.P[Number.increment((i + 2) * 3)] = arm[2][1]
-			this.P[(i + 2) * 3 + 2] = arm[2][2]
-		}
-		for (const side of [
-			[0, DB.thighL],
-			[1, DB.thighR]
-		] as const) {
-			const i = side[1]
-			const leg = B.legs[side[0]]
-			const pole = add(sub(leg[1], mix(leg[0], leg[2], 0.5)), B.f, 0.05)
-			this.limb2(i, {
-				a: leg[0],
-				b: leg[1],
-				bd: [0, -1, 0],
-				bp: [0, 0, 1],
-				pole,
-				restLen: doormanRestLen(i, Number.increment(i))
-			})
-			this.limb2(Number.increment(i), {
-				a: leg[1],
-				b: leg[2],
-				bd: [0, -1, 0],
-				bp: [0, 0, 1],
-				pole,
-				restLen: doormanRestLen(Number.increment(i), i + 2)
-			})
-			this.setBone(i + 2, leg[2], mul(B.r, -1), B.u, B.f)
-			this.kid(i + 3)
-		}
-		this.kid(DB.fing1)
-		this.kid(DB.fing2)
-	}
+// Where on the sheet a corner of the coat is painted from.
+function coatUv(row: number, column: number) {
+	return Tuple.make(0.1 + (column / Number.decrement(COLUMNS)) * 1.6, 1.33 + ((DEPTHS[row] ?? 0) / DEEP) * 0.5)
+}
 
-	private updateDoorAndLongArm(boss: Doorman, B: BossBones) {
-		const W = cross(B.door.A, B.face)
-		this.setBone(DB.tool, B.door.c, W, B.door.A, B.face)
-		const op = boss.leaf * (boss.open > 0 ? 1 : 0.42)
-		const oRest = DOORMAN_REST[DB.leaf] ?? [2.42, 1.7, 0.1]
-		const qRest = DOORMAN_REST[DB.tool] ?? DOORMAN_TOOL_REST
-		const g = -op * 2.1
-		this.setBone(
-			DB.leaf,
-			add(
-				add(add(B.door.c, W, (oRest[0] - qRest[0]) * this.wide[0]), B.door.A, oRest[1] - qRest[1]),
-				B.face,
-				oRest[2] - qRest[2]
-			),
-			add(mul(W, Math.cos(g)), B.face, -Math.sin(g)),
-			B.door.A,
-			add(mul(W, Math.sin(g)), B.face, Math.cos(g))
+export class DoormanFigure implements Actor {
+	readonly bones = new Float32Array(16 * 32)
+	private readonly parts: Forged<typeof PartName.Type>
+	private readonly hard: Model
+	private readonly room: Model
+	readonly mesh: Mesh
+	readonly pens: Pens
+	private readonly cut = new Cut(BONES.skin)
+	private readonly aside = new Aside()
+	private readonly cloth = new Cloth(DEPTHS, COLUMNS, (deep, column) => {
+		const a = Math.PI * 0.8 + (column / Number.decrement(COLUMNS)) * Math.PI * 1.4
+		const k = 1 + (column % 2 === 1 ? 0.1 : -0.07) * (0.3 + deep)
+		return [Math.cos(a) * (0.41 + 0.3 * deep) * k, Math.sin(a) * (0.31 + 0.38 * deep) * k]
+	})
+	// His little door springs open when he can be hurt, and claps shut.
+	private door = {at: 0, v: 0}
+	private last: Option.Option<{readonly at: Vec3; readonly yaw: number}> = Option.none()
+	private speed = NONE
+	private turn = 0
+
+	constructor(gl: WebGL2RenderingContext, bytes: ArrayBuffer) {
+		this.parts = forged(bytes, PartName.literals)
+		this.hard = new Model(gl, hardPile(this.parts))
+		// The bright room behind the door in his back, and its stair.
+		this.room = new Model(
+			gl,
+			carried(BONES.chest, pile => {
+				const look = {air: true, bare: true, tint: SHINE}
+				pile.box(0, 0.2, -0.035, 0.69, 0.35, 0.01, look)
+				for (const side of [-1, 1]) pile.box(side * 0.343, 0.1, 0.1, 0.008, 0.54, 0.26, look)
+				pile.box(0, 0.372, 0.1, 0.69, 0.008, 0.26, look)
+				for (const i of [0, 1, 2, 3]) pile.box(0, -0.305 + i * 0.11, 0.242 - i * 0.07, 0.69, 0.085, 0.006, look)
+			})
 		)
-		this.armActive = Option.isSome(B.long)
-		forRange(0, 4, 1, k => {
-			const i = DB.long1 + k
-			Option.match(B.long, {
-				onNone: () => {
-					this.setBone(i, B.door.c, W, B.door.A, B.face)
-					this.st[i] = 0.001
-				},
-				onSome: longPts => {
-					const a = longPts[k * 2] ?? B.door.c
-					const e = longPts[k * 2 + 2] ?? a
-					const d = unit(sub(e, a))
-					const x = unit(cross([0, 1, 0], d))
-					this.setBone(i, a, x, cross(d, x), d)
-					this.along[i] = [0, 0, 1]
-					this.st[i] = len(sub(e, a)) / (k < 3 ? doormanRestLen(i, Number.increment(i)) : 1.1)
+		this.mesh = new Mesh(gl, 'moving')
+		this.pens = new Pens(gl, 'moving')
+	}
+
+	puppets() {
+		return [
+			{
+				bones: this.bones,
+				glows: this.door.at > 0.03 ? [this.room] : [],
+				loud: LOUD,
+				pieces: [this.hard, this]
+			} satisfies Puppet
+		]
+	}
+
+	private carry(bone: number, f: Frame) {
+		this.bones.set([...f.x, 0, ...f.y, 0, ...f.z, 0, ...f.at, 1], bone * 16)
+	}
+
+	private hide(bone: number) {
+		this.bones.set([0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1], bone * 16)
+	}
+
+	private joint(rows: readonly JointRow[], side: Vec3, n = 6) {
+		joint(this.cut, rows, side, {n})
+	}
+
+	private sense(boss: Doorman, dt: number) {
+		const at: Vec3 = [boss.x, boss.base + boss.y, boss.z]
+		// Put somewhere else at once: nothing is dragged along.
+		if (Option.exists(this.last, last => len(sub(at, last.at)) > 3) || Option.isNone(this.last)) {
+			this.aside.reset()
+			this.cloth.reset()
+			this.speed = NONE
+			this.turn = 0
+		} else if (dt > 1e-4) {
+			const last = this.last.value
+			const v = mul(sub(at, last.at), 1 / dt)
+			const l = len(v)
+			this.speed = mix(this.speed, l > 14 ? mul(v, 14 / l) : v, 1 - Math.exp(-14 * dt))
+			this.turn = damp(this.turn, clamp(wrap(boss.yaw - last.yaw) / dt, -12, 12), 16, dt)
+		}
+		this.last = Option.some({at, yaw: boss.yaw})
+	}
+
+	private swingDoor(boss: Doorman, dt: number) {
+		const isOpen = boss.open > 0 || boss.s === 'dead'
+		const v =
+			this.door.v + (((isOpen ? 1 : 0) - this.door.at) * (isOpen ? 190 : 420) - this.door.v * (isOpen ? 9 : 26)) * dt
+		this.door = {at: clamp(this.door.at + v * dt, 0, 1.25), v}
+	}
+
+	show(boss: Doorman, time: number, step: number) {
+		const dt = clamp(step, 0, 0.1)
+		const b: BossBones = boss.bones
+		this.sense(boss, dt)
+		this.swingDoor(boss, dt)
+		this.cut.begin()
+		this.carry(BONES.skin, HOME)
+		const up = unit(b.up)
+		const front = unit(cross(mul(b.sr, -1), up))
+		const chest: Frame = {at: b.neck, x: cross(up, front), y: up, z: front}
+		const ground = boss.base + boss.y
+		const door: Frame = {at: b.door.c, x: cross(b.door.A, b.face), y: b.door.A, z: b.face}
+		const room = {
+			board: {frame: door, half: [HW + ROOM, HL + ROOM, 0.182] as const},
+			fade: 1 - Math.exp(-14 * dt),
+			floor: ground
+		}
+		this.showTrunk(b, chest, room)
+		const hipUp = unit(mix(up, UP, 0.5))
+		const hipX = unit(cross(hipUp, mix(front, b.f, 0.6)))
+		const hips: Frame = {at: b.hip, x: hipX, y: hipUp, z: cross(hipX, hipUp)}
+		this.carry(BONES.hips, hips)
+		this.joint(
+			[
+				[b.hip, 0.19, 0.17],
+				[placeBy(chest, [0, -1.02, 0]), 0.24, 0.19]
+			],
+			chest.x,
+			8
+		)
+		this.showLegs(b, chest.x, room)
+		this.carry(BONES.case, door)
+		this.carry(BONES.leaf, within(door, turned([-0.69, 0, 0.085], -boss.leaf * 1.9, 0, 0)))
+		this.showArms(b, door, room)
+		this.showLong(b)
+		this.showCoat(b, hips, door, {dt, ground, time})
+		this.mesh.send([this.cut.faces])
+		this.pens.send(this.cut.strokes)
+	}
+
+	private showTrunk(b: BossBones, chest: Frame, room: Parameters<Aside['step']>[3]) {
+		this.carry(BONES.lintel, chest)
+		const back = within(chest, turned([0, -0.56, 0.02], Math.PI, 0, 0))
+		this.carry(BONES.chest, back)
+		for (const side of [-1, 1] as const) {
+			this.carry(
+				side < 0 ? BONES.leafR : BONES.leafL,
+				within(back, turned([side * 0.35, 0.01, 0.285], side * this.door.at * 2, 0, 0))
+			)
+		}
+		const y = unit(b.hd)
+		const look = unit(b.look)
+		const x = unit(cross(y, look))
+		const z = cross(x, y)
+		this.carry(
+			BONES.head,
+			this.aside.step(
+				'head',
+				this.parts('head').corners,
+				{at: add(add(b.hc, y, 0.42), look, 0.1), x, y: cross(z, x), z},
+				room
+			)
+		)
+		this.joint(
+			[
+				[b.neck, 0.12],
+				[mix(b.neck, b.hc, 0.8), 0.09],
+				[add(b.hc, y, 0.08), 0.075]
+			],
+			chest.x
+		)
+	}
+
+	private showLegs(b: BossBones, side: Vec3, room: Parameters<Aside['step']>[3]) {
+		for (const i of PAIR) {
+			const hip = b.legs[i][0]
+			const knee = b.legs[i][1]
+			const ankle = b.legs[i][2]
+			const at = BONES.legs[i]
+			this.joint(
+				[
+					[hip, 0.1],
+					[knee, 0.08]
+				],
+				side
+			)
+			this.joint(
+				[
+					[knee, 0.08],
+					[ankle, 0.075]
+				],
+				side
+			)
+			this.carry(at[0], standing(mix(hip, knee, 0.16), unit(sub(hip, knee)), b.f))
+			this.carry(
+				at[1],
+				this.aside.step(
+					`shin${i}`,
+					this.parts('shin').corners,
+					standing(mix(knee, ankle, 0.06), unit(sub(knee, ankle)), b.f),
+					room
+				)
+			)
+			this.carry(at[2], this.aside.step(`foot${i}`, this.parts('foot').corners, pointing(ankle, unit(b.f), UP), room))
+		}
+	}
+
+	private showArms(b: BossBones, door: Frame, room: Parameters<Aside['step']>[3]) {
+		for (const i of PAIR) {
+			const shoulder = b.arms[i][0]
+			const elbow = b.arms[i][1]
+			const hand = b.arms[i][2]
+			const at = BONES.arms[i]
+			const off = sub(hand, door.at)
+			const side = dot(off, door.x) > 0 ? 1 : -1
+			const edge = add(add(door.at, door.y, clamp(dot(off, door.y), 0.25 - HL, HL - 0.25)), door.x, side * HW)
+			const fore = unit(sub(elbow, hand))
+			this.joint(
+				[
+					[shoulder, 0.11],
+					[elbow, 0.085]
+				],
+				b.f
+			)
+			this.joint(
+				[
+					[elbow, 0.085],
+					[hand, 0.07]
+				],
+				b.f
+			)
+			this.carry(at[0], standing(mix(shoulder, elbow, 0.12), unit(sub(shoulder, elbow)), b.f))
+			this.carry(
+				at[1],
+				this.aside.step(`fore${i}`, this.parts('fore').corners, standing(mix(elbow, hand, 0.05), fore, b.f), room)
+			)
+			// A hand on the door's edge holds it, any other is a fist.
+			if (len(sub(edge, hand)) < 0.3) {
+				this.carry(at[2], {at: edge, x: door.z, y: mul(door.y, side), z: mul(door.x, -side)})
+				this.hide(at[3])
+			} else {
+				this.carry(
+					at[3],
+					this.aside.step(`fist${i}`, this.parts('fist').corners, pointing(hand, mul(fore, -1), UP), room)
+				)
+				this.hide(at[2])
+			}
+		}
+	}
+
+	// Out of the door comes the arm nobody lets in.
+	private showLong(b: BossBones) {
+		Option.match(b.long, {
+			onNone: () => {
+				for (const i of LINKS) this.hide(BONES.links + i)
+				this.hide(BONES.claw)
+			},
+			onSome: points => {
+				const last = points[8] ?? NONE
+				for (const i of LINKS) {
+					const from = points[i] ?? NONE
+					const way = sub(points[Number.increment(i)] ?? NONE, from)
+					const l = len(way)
+					if (l > 0.25) {
+						const link = standing(add(from, way, 0.5), mul(way, 1 / l), [0, 1, 0.01])
+						this.carry(BONES.links + i, {...link, y: mul(link.y, l / 0.92)})
+					} else {
+						this.hide(BONES.links + i)
+					}
 				}
-			})
-		})
-	}
-
-	private updateLapels(boss: Doorman, dt: number, time: number) {
-		const open = boss.open > 0 || boss.s === 'dead' || boss.s === 'turn'
-		this.openVal = open ? 1 : 0
-		this.lit = boss.lit
-		this.laps = lerp(this.laps, this.openVal, dt > 0 ? 1 - Math.exp(-13 * dt) : 1)
-		for (const pair of [
-			[DB.lapL, 1],
-			[DB.lapR, -1]
-		] as const) {
-			const b = pair[0]
-			const s = pair[1]
-			const a = DOORMAN_REST[b] ?? [0, 3, 0.15]
-			const ch = DOORMAN_REST[DB.chest] ?? [0, 3.02, -0.01]
-			turnVec(this.t3, this.Q, DB.chest * 4, a[0] - ch[0], a[1] - ch[1], a[2] - ch[2])
-			forRange(0, 3, 1, j => {
-				this.P[b * 3 + j] = at(this.P, DB.chest * 3 + j) + at(this.t3, j)
-			})
-			eulerQuat(this.q4, 0, 0, s * this.laps * (2.2 + 0.05 * Math.sin(time * 5 + s)), 0)
-			mulq(this.Q, b * 4, this.Q, DB.chest * 4, this.q4, 0)
-		}
-	}
-
-	update(boss: Doorman, B: BossBones, dt: number, time: number) {
-		this.floorY = boss.base + boss.y
-		const torso = this.updateTorso(B)
-		this.updateLimbs(B, torso.Xc, torso.Zc)
-		this.updateDoorAndLongArm(boss, B)
-		this.updateLapels(boss, dt, time)
-		this.updateTails(dt)
-		this.write()
-		this.chest = B.chest
-		const defaultTip = add(B.door.c, B.door.A, HL)
-		const isArmBlow =
-			Option.contains(boss.k, 'jab') || Option.contains(boss.k, 'arm') || Option.contains(boss.k, 'hook')
-		this.tip = isArmBlow
-			? Option.match(B.long, {onNone: () => defaultTip, onSome: pts => pts[8] ?? defaultTip})
-			: defaultTip
-	}
-
-	private resetTailChain(S: TailState, hipRest: Vec3) {
-		const tail = S
-		forRange(0, tail.c.P.length, 1, i => {
-			const a = tail.c.P[i] ?? hipRest
-			turnVec(this.t3, this.Q, DB.hips * 4, a[0] - hipRest[0], a[1] - hipRest[1], a[2] - hipRest[2])
-			forRange(0, 3, 1, j => {
-				const v = at(this.P, j) + at(this.t3, j)
-				tail.p[i * 3 + j] = v
-				tail.q[i * 3 + j] = v
-			})
-		})
-	}
-
-	private stepTailNode(S: TailState, hipRest: Vec3, i: number, dr: number, h: number) {
-		const tail = S
-		const I = i * 3
-		const a = tail.c.P[i] ?? hipRest
-		const b = tail.c.P[Number.decrement(i)] ?? hipRest
-		turnVec(this.t3, this.Q, DB.hips * 4, a[0] - b[0], a[1] - b[1], a[2] - b[2])
-		const e = this.t3[1]
-		const l0 = Math.hypot(this.t3[0], this.t3[1], this.t3[2])
-		const low = -0.25 * l0
-		if (e > low) {
-			const fac = Math.sqrt((l0 * l0 - low * low) / Number.max(1e-6, l0 * l0 - e * e))
-			this.t3[0] *= fac
-			this.t3[2] *= fac
-			this.t3[1] = low
-		}
-		const st = 16 * (1 - (Number.decrement(i) / tail.c.P.length) * 0.55)
-		forRange(0, 3, 1, j => {
-			const pv = at(tail.p, I + j)
-			const qv = at(tail.q, I + j, pv)
-			const want = at(tail.p, I - 3 + j) + at(this.t3, j)
-			tail.q[I + j] = pv
-			tail.p[I + j] = pv + (pv - qv) * dr + ((want - pv) * st + (j === 1 ? -7 * BIG : 0)) * h * h * 2.2
-		})
-		const X = at(tail.p, I) - at(tail.p, I - 3)
-		const Y = at(tail.p, Number.increment(I)) - at(tail.p, I - 2)
-		const Z = at(tail.p, I + 2) - at(tail.p, Number.decrement(I))
-		const l = at(tail.L, Number.decrement(i), 0.3) / nonZero(Math.hypot(X, Y, Z))
-		tail.p[I] = at(tail.p, I - 3) + X * l
-		tail.p[Number.increment(I)] = Number.max(this.floorY + 0.02, at(tail.p, I - 2) + Y * l)
-		tail.p[I + 2] = at(tail.p, Number.decrement(I)) + Z * l
-	}
-
-	private stepTailChain(S: TailState, hipRest: Vec3, steps: number, h: number) {
-		const tail = S
-		const a0 = tail.c.P[0] ?? hipRest
-		turnVec(this.t3, this.Q, DB.hips * 4, a0[0] - hipRest[0], a0[1] - hipRest[1], a0[2] - hipRest[2])
-		const ox = at(this.P, 0) + this.t3[0]
-		const oy = at(this.P, 1) + this.t3[1]
-		const oz = at(this.P, 2) + this.t3[2]
-		if (this.cold || Math.hypot(ox - at(tail.p, 0), oy - at(tail.p, 1), oz - at(tail.p, 2)) > 1.5 * BIG) {
-			this.resetTailChain(tail, hipRest)
-		}
-		const sx = at(tail.p, 0, ox)
-		const sy = at(tail.p, 1, oy)
-		const sz = at(tail.p, 2, oz)
-		const dr = Math.exp(-7 * h)
-		forRange(1, Number.increment(steps), 1, s => {
-			const u = s / steps
-			tail.p[0] = lerp(sx, ox, u)
-			tail.p[1] = lerp(sy, oy, u)
-			tail.p[2] = lerp(sz, oz, u)
-			forRange(1, tail.c.P.length, 1, i => {
-				this.stepTailNode(tail, hipRest, i, dr, h)
-			})
-		})
-	}
-
-	private orientTailChain(S: TailState, hipRest: Vec3) {
-		forRange(0, Number.decrement(S.c.P.length), 1, i => {
-			const b = S.c.first + i
-			const I = i * 3
-			const pa = S.c.P[i] ?? hipRest
-			const pb = S.c.P[Number.increment(i)] ?? pa
-			turnVec(this.t3, this.Q, DB.hips * 4, pb[0] - pa[0], pb[1] - pa[1], pb[2] - pa[2])
-			arcQuat(this.q4, this.t3, [
-				at(S.p, I + 3) - at(S.p, I),
-				at(S.p, I + 4) - at(S.p, Number.increment(I)),
-				at(S.p, I + 5) - at(S.p, I + 2)
-			])
-			mulq(this.Q, b * 4, this.q4, 0, this.Q, DB.hips * 4)
-			this.P[b * 3] = at(S.p, I)
-			this.P[Number.increment(b * 3)] = at(S.p, Number.increment(I))
-			this.P[b * 3 + 2] = at(S.p, I + 2)
-		})
-	}
-
-	private updateTails(dt: number) {
-		const steps = Number.max(1, Math.ceil(dt / 0.012))
-		const h = dt / steps
-		const hipRest = DOORMAN_REST[DB.hips] ?? [0, 2.42, 0]
-		if (dt > 0 || this.cold) {
-			for (const S of this.tails) this.stepTailChain(S, hipRest, steps, h)
-		}
-		for (const S of this.tails) this.orientTailChain(S, hipRest)
-		this.cold = false
-	}
-
-	private boneAxisColumn(i: number, c: number) {
-		if (i === DB.tool || i === DB.leaf) {
-			const v = scaledAxis(c, at(this.wide, c, 1))
-			return rotVec(this.Q, i * 4, v[0], v[1], v[2])
-		}
-		if (Number.between(i, {maximum: DB.long4, minimum: DB.long1}) && !this.armActive) {
-			const v = scaledAxis(c, 0.001)
-			return rotVec(this.Q, i * 4, v[0], v[1], v[2])
-		}
-		const base = scaledAxis(c, 1)
-		const s = i < DOORMAN_FIXED ? at(this.st, i, 1) : 1
-		return Option.match(i < DOORMAN_FIXED ? Option.fromUndefinedOr(this.along[i]) : Option.none<Vec3>(), {
-			onNone: () => rotVec(this.Q, i * 4, base[0], base[1], base[2]),
-			onSome: axis => {
-				if (s === 1) return rotVec(this.Q, i * 4, base[0], base[1], base[2])
-				const k = Number.decrement(s) * at(axis, c)
-				return rotVec(this.Q, i * 4, base[0] + k * axis[0], base[1] + k * axis[1], base[2] + k * axis[2])
+				this.joint(
+					Array.map(points, p => Tuple.make(p, 0.085)),
+					UP
+				)
+				this.carry(BONES.claw, pointing(last, unit(sub(last, points[7] ?? NONE)), UP))
 			}
 		})
 	}
 
-	private write() {
-		forRange(0, this.n, 1, i => {
-			const r = i < DOORMAN_FIXED ? (DOORMAN_REST[i] ?? [0, 0, 0]) : (TAIL_STARTS[i - DOORMAN_FIXED] ?? [0, 0, 0])
-			const o = i * 12
-			const col0 = this.boneAxisColumn(i, 0)
-			const col1 = this.boneAxisColumn(i, 1)
-			const col2 = this.boneAxisColumn(i, 2)
-			forRange(0, 3, 1, j => {
-				const c0 = at(col0, j)
-				const c1 = at(col1, j)
-				const c2 = at(col2, j)
-				this.boneTexels[o + j * 4] = c0
-				this.boneTexels[Number.increment(o + j * 4)] = c1
-				this.boneTexels[o + j * 4 + 2] = c2
-				this.boneTexels[o + j * 4 + 3] = at(this.P, i * 3 + j) - c0 * r[0] - c1 * r[1] - c2 * r[2]
-			})
+	// The porter's coat, open in front.
+	private showCoat(
+		b: BossBones,
+		hips: Frame,
+		door: Frame,
+		now: {readonly dt: number; readonly ground: number; readonly time: number}
+	) {
+		const clear = Array.map(
+			this.cloth.step({
+				down: unit(mix([0, -1, 0], mul(hips.y, -1), 0.35)),
+				dt: now.dt,
+				floor: now.ground + 0.05,
+				inside: [
+					[b.hip, 0.32],
+					...Array.flatMap(b.legs, leg => [...towards(leg[0], leg[1], 4, 0.25), ...towards(leg[1], leg[2], 5, 0.27)])
+				],
+				push: [
+					-this.speed[0] * 0.08 + 0.03 * Math.sin(now.time * 1.1),
+					len(this.speed) * 0.0112,
+					-this.speed[2] * 0.08 + 0.02 * Math.sin(now.time * 1.7)
+				],
+				rail: {...hips, at: placeBy(hips, [0, -0.03, 0])},
+				turn: this.turn
+			}),
+			// Nothing of it hangs through the door.
+			row =>
+				Array.map(row, p => {
+					const v = sub(p, door.at)
+					const deep = dot(v, door.z)
+					const face = deep > 0 ? 0.18 : -0.18
+					return Math.abs(dot(v, door.x)) < HW + 0.03 && Math.abs(deep) < 0.18 && Math.abs(dot(v, door.y)) < HL + 0.03
+						? add(p, door.z, face - deep)
+						: p
+				})
+		)
+		this.cut.sheet(clear, {
+			back: {tint: Function.constant(LINING), uv: coatUv},
+			fold: (_row, column) => (column % 2 === 1 ? 0.9 : 0.4),
+			rim: 1.3,
+			tint: COAT,
+			uv: coatUv
 		})
-		uploadRgba32fTexture(this.gl, this.boneTex, this.n * 3, 1, this.boneTexels)
-	}
-
-	drawColor(stage: Stage, progs: DoormanPrograms, mesh: SkinnedMeshGpu, assets: LookAssets) {
-		drawSkinnedColor(stage, progs.color, mesh, assets, this.boneTex, () => {
-			progs.color.u1f('uLit', this.lit)
-			progs.color.u1f('uOpen', this.openVal)
-		})
-	}
-
-	drawShadow(stage: Stage, progs: DoormanPrograms, mesh: SkinnedMeshGpu, lightViewProj: Mat4) {
-		drawSkinnedShadow(stage, progs.depth, mesh, this.boneTex, lightViewProj)
 	}
 
 	dispose() {
-		this.gl.deleteTexture(this.boneTex)
+		for (const thing of [this.hard, this.room, this.mesh, this.pens]) thing.dispose()
 	}
 }
