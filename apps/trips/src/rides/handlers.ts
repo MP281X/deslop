@@ -1,4 +1,4 @@
-import {ByteSize, Effect, Match, Option, Predicate, Record, Schema, String, Struct, pipe} from 'effect'
+import {Array, ByteSize, Effect, Match, Option, Predicate, Record, Schema, String, Struct, pipe} from 'effect'
 import type {SchemaIssue} from 'effect'
 
 import {HttpIncomingMessage, HttpServerRequest, HttpServerResponse} from 'effect/http'
@@ -8,10 +8,11 @@ import {layerHttp} from '@deslop/runtime/server/http'
 import {CurrentUser} from '@deslop/runtime/shared/auth'
 import {answered} from '@deslop/runtime/shared/spans'
 
-import {RidesError, RidesRpcs, IMAGE_BYTES, ImportId, TicketSource} from './contract.ts'
+import {RidesError, RidesRpcs, IMAGE_BYTES, ImportId, Mode, RideId, TicketSource} from './contract.ts'
 import {BookingSource} from './import.ts'
 import {passBooking} from './pkpass.ts'
 import {Rides} from './server.ts'
+import {placeAndDay, titleOf} from './shared.ts'
 
 import {boardingPages} from '#tickets/render.ts'
 
@@ -59,6 +60,13 @@ const shareSources: Record.ReadonlyRecord<string, (bytes: Uint8Array) => Effect.
 // A refusal is encoded from the failure's message alone, so Share gets its safe copy and never its cause.
 const refused = HttpServerResponse.schemaJson(Schema.Struct(Struct.pick(RidesError.fields, ['message'])))
 
+// The rides a share is for, soonest first, as the iPhone names them until the board has them.
+const landed = HttpServerResponse.schemaJson(
+	Schema.Struct({
+		rides: Schema.Array(Schema.Struct({id: RideId, mode: Mode, place: Schema.String, title: Schema.String}))
+	})
+)
+
 export const ridesHttp = layerHttp(
 	Effect.map(Rides, rides => [
 		route.member(
@@ -80,8 +88,14 @@ export const ridesHttp = layerHttp(
 				const id = Option.getOrUndefined(Schema.decodeUnknownOption(ImportId)(request.headers['idempotency-key']))
 				if (Predicate.isUndefined(id)) return HttpServerResponse.text('A share ID is required.', {status: 400})
 				const bytes = new Uint8Array(yield* request.arrayBuffer)
-				yield* rides.save((yield* CurrentUser).id, id, source(bytes))
-				return HttpServerResponse.empty()
+				const saved = yield* rides.save((yield* CurrentUser).id, id, source(bytes))
+				return yield* landed({
+					rides: Array.map(saved, ride => ({
+						...Struct.pick(ride, ['id', 'mode']),
+						place: placeAndDay(ride),
+						title: titleOf(ride)
+					}))
+				})
 			}).pipe(
 				Effect.provideService(HttpIncomingMessage.MaxBodySize, ByteSize.bytes(IMAGE_BYTES)),
 				Effect.catchTags({

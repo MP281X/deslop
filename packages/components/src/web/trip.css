@@ -363,6 +363,13 @@
 	}
 }
 
+/* What just happened stands clear of it. */
+@media (width < 640px) {
+	body:has(.ui-thumb) .ui-toast {
+		bottom: calc(48px + 24px + var(--gutter));
+	}
+}
+
 /* The open ride's codes beside its line, on white whatever the page is: one as large as the window allows, several side by side. */
 .ui-codes {
 	display: grid;

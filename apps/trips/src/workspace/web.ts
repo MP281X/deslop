@@ -1,7 +1,7 @@
 import {Option, pipe} from 'effect'
 
 import {shellProblem} from '@deslop/components/shell'
-import {accountNotice, failureToast, webComponents} from '@deslop/components/web/components'
+import {accountNotice, arrivedToast, failureToast, webComponents} from '@deslop/components/web/components'
 import {Question} from '@deslop/components/web/feedback'
 import type {WebHost} from '@deslop/components/web/page'
 import {Screen, Shell} from '@deslop/components/web/shell'
@@ -37,6 +37,7 @@ export function TripsPage(h: WebHost, screen: TripsScreen) {
 				screen.failure,
 				Option.map(alert => failureToast(h, alert)),
 				Option.orElse(() => accountNotice(h, screen.accountSignOut)),
+				Option.orElse(() => Option.map(screen.arrived, arrived => arrivedToast(h, arrived))),
 				Option.toArray
 			)
 		)

@@ -64,8 +64,8 @@ private enum SharedTicket {
           let words = (try? await text(from: message, content: content)) ?? ""
           caption = ([words] + written).filter { !$0.isEmpty }.joined(separator: "\n")
         }
-        let (data, kind) = try await read(provider, caption: caption)
-        try queue.copy(data, kind: kind, into: batch)
+        let (data, kind, name) = try await read(provider, caption: caption)
+        try queue.copy(data, kind: kind, name: name, into: batch)
       }
       try Task.checkCancellation()
       bodies = try queue.add(batch)
@@ -76,12 +76,11 @@ private enum SharedTicket {
     for body in bodies { if let request = queue.request(for: body) { queue.uploads.send(request, body: body) } }
   }
 
-  private static func read(_ provider: NSItemProvider, caption: String) async throws -> (Data, String) {
-    if provider.hasItemConformingToTypeIdentifier("com.apple.pkpass") {
-      return (try await file(provider, "com.apple.pkpass"), "pkpass")
-    }
-    if provider.hasItemConformingToTypeIdentifier(UTType.pdf.identifier) {
-      return (try await file(provider, UTType.pdf.identifier), "pdf")
+  // What it holds, its kind in the queue, and its file's name; a picture's own, such as IMG_0042, says nothing.
+  private static func read(_ provider: NSItemProvider, caption: String) async throws -> (Data, String, String?) {
+    for (type, kind) in [("com.apple.pkpass", "pkpass"), (UTType.pdf.identifier, "pdf")] where provider.hasItemConformingToTypeIdentifier(type) {
+      let (data, name) = try await file(provider, type)
+      return (data, kind, name)
     }
     struct CaptionedImage: Encodable {
       let image: Data
@@ -90,14 +89,14 @@ private enum SharedTicket {
     guard let item = try? await provider.loadItem(forTypeIdentifier: UTType.image.identifier, options: nil),
       let data = jpeg(from: item, limit: caption.isEmpty ? ShareQueue.maxBytes : 2_600_000)
     else {
-      if !caption.isEmpty && caption.utf16.count <= 60_000 { return (Data(caption.utf8), "txt") }
+      if !caption.isEmpty && caption.utf16.count <= 60_000 { return (Data(caption.utf8), "txt", nil) }
       throw failure("This image can’t be read.")
     }
-    guard !caption.isEmpty else { return (data, "jpg") }
+    guard !caption.isEmpty else { return (data, "jpg", nil) }
     guard caption.utf16.count <= 60_000 else { throw failure("Share up to 60,000 characters.") }
     let encoder = JSONEncoder()
     encoder.outputFormatting = .withoutEscapingSlashes
-    return (try encoder.encode(CaptionedImage(image: data, text: caption)), "captioned")
+    return (try encoder.encode(CaptionedImage(image: data, text: caption)), "captioned", nil)
   }
 
   private static func text(from providers: [NSItemProvider], content: [String]) async throws -> String {
@@ -117,7 +116,7 @@ private enum SharedTicket {
         if let rich = item as? NSAttributedString { append(rich.string); break }
         // Files gives a temporary URL. Read the bounded file representation while the provider still owns it.
         let bytes: Data
-        if let data = item as? Data { bytes = data } else { bytes = try await file(provider, type) }
+        if let data = item as? Data { bytes = data } else { bytes = try await file(provider, type).data }
         guard bytes.count <= ShareQueue.maxBytes else { throw failure("Larger than 4 MB · not sent") }
         if type == UTType.rtf.identifier {
           append(try NSAttributedString(data: bytes, options: [.documentType: NSAttributedString.DocumentType.rtf],
@@ -137,11 +136,11 @@ private enum SharedTicket {
     return texts.joined(separator: "\n")
   }
 
-  // The file's size is checked before its bytes are read.
-  private static func file(_ provider: NSItemProvider, _ identifier: String) async throws -> Data {
+  // The file's size is checked before its bytes are read. Files gives its name with the file alone, not beside it.
+  private static func file(_ provider: NSItemProvider, _ identifier: String) async throws -> (data: Data, name: String) {
     let progress = Progress(totalUnitCount: 1)
     return try await withTaskCancellationHandler {
-      try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Data, Error>) in
+      try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<(data: Data, name: String), Error>) in
         progress.addChild(
           provider.loadFileRepresentation(forTypeIdentifier: identifier) { url, error in
             guard let url else {
@@ -152,7 +151,7 @@ private enum SharedTicket {
             continuation.resume(with: Result(catching: {
               let size = try url.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? Int.max
               guard size <= ShareQueue.maxBytes else { throw failure("Larger than 4 MB · not sent") }
-              return try Data(contentsOf: url)
+              return (try Data(contentsOf: url), url.deletingPathExtension().lastPathComponent)
             }))
           }, withPendingUnitCount: 1)
       }
