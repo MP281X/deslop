@@ -1,19 +1,4 @@
-import {
-	Array,
-	Cache,
-	DateTime,
-	Duration,
-	Effect,
-	HashSet,
-	Option,
-	Predicate,
-	Queue,
-	Ref,
-	Schema,
-	Stream,
-	Struct,
-	Tuple
-} from 'effect'
+import {Array, Cache, DateTime, Duration, Effect, HashSet, Option, Queue, Ref, Schema, Stream, Tuple} from 'effect'
 
 import {SqlClient, SqlSchema} from 'effect/sql'
 
@@ -21,8 +6,7 @@ import {Apns} from '@deslop/runtime/server/apns'
 import {everySoOften} from '@deslop/runtime/server/rounds'
 import {ApnsAnswer} from '@deslop/runtime/shared/apns'
 
-import {ChannelId, Retirement} from './contract.ts'
-import {contentState} from './running.ts'
+import {ACTIVITY_NAME, ChannelId, Retirement} from './contract.ts'
 
 import {PushError} from '#push/contract.ts'
 import {asPushError, asPushReadError, asPushSaveError} from '#push/server.ts'
@@ -33,8 +17,7 @@ export const UNSTARTED = DateTime.makeUnsafe(0)
 type RetryKey = typeof RetryKey.Type
 export const RetryKey = Schema.Tuple([Schema.Literals(['refresh', 'retire']), ChannelId])
 
-// `signedIn` lets go of the phones that signed out, which leaves their channels nothing to say.
-export const retirements = Effect.fnUntraced(function* (signedIn: Effect.Effect<unknown, PushError>) {
+export const retirements = Effect.gen(function* () {
 	const apns = yield* Apns
 	const sql = yield* SqlClient.SqlClient
 	// Push rounds can wake repeatedly for the same ride. A failed target waits from the answer, not the round's start.
@@ -80,16 +63,13 @@ export const retirements = Effect.fnUntraced(function* (signedIn: Effect.Effect<
 	const retire = Effect.fnUntraced(
 		function* (retirement: Retirement, now: DateTime.Utc) {
 			if (yield* Cache.has(retries, Tuple.make('retire', retirement.channel))) return false
-			if (Option.isSome(retirement.props)) yield* signedIn
-			const props = Option.getOrUndefined(
-				Option.flatMap(yield* asPushReadError(findRetirement(retirement.channel)), Struct.get('props'))
-			)
-			if (Predicate.isNotUndefined(props)) {
+			if (Option.isSome(retirement.props)) {
 				const answer = yield* apns.broadcast(
 					retirement.bundle,
 					retirement.channel,
 					{
-						'content-state': yield* contentState(retirement.channel, props),
+						// It takes the activity off the phone at once, so it says nothing of the day, least of all to a phone that signed out.
+						'content-state': {channel: retirement.channel, name: ACTIVITY_NAME},
 						'dismissal-date': DateTime.toEpochSeconds(DateTime.subtractDuration(now, Duration.seconds(1))),
 						event: 'end',
 						timestamp: DateTime.toEpochSeconds(now)

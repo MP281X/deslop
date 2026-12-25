@@ -218,10 +218,15 @@ it('keeps the platform of a train that drops the stop until it leaves, never its
 	// Another ride that leaves meanwhile does not take its place while it can be boarded.
 	const other = ride('33333333', '208', BERGAMO, DUBLIN, at('10:30'), at('12:30'))
 	assert.deepStrictEqual(
-		Array.map([heard('08:30'), heard('09:22', {departureActual: Option.some(at('09:20'))})], dropped =>
-			nextRide(itinerary([dropped, other], at('09:23')))
+		Array.map(
+			[
+				heard('08:30'),
+				heard('09:22', {departureActual: Option.some(at('09:20'))}),
+				edit(heard('08:30'), {reservation: Reservation.make({boardingPass: false, status: 'cancelled'})})
+			],
+			dropped => nextRide(itinerary([dropped, other], at('09:23')))
 		),
-		[Option.some(FIRST.id), Option.some(other.id)]
+		[Option.some(FIRST.id), Option.some(other.id), Option.some(other.id)]
 	)
 	assert.deepStrictEqual(
 		Array.map(['11:19', '11:20'], time => nextRide(itinerary([heard('08:30'), SECOND], at(time)))),

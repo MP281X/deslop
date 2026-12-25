@@ -64,10 +64,18 @@ export function legsOf(rides: RideList, now: DateTime.Utc) {
 						`Leaves ${spanOf(Duration.minutes(delay))} late`,
 						() => !cancelledOf(found.ride) && delay >= 5 && !Option.contains(found.leg.late, delay)
 					),
-					Option.liftPredicate(`Leaves ${spanOf(Duration.minutes(-delay))} early`, () => delay <= -5),
+					Option.liftPredicate(
+						`Leaves ${spanOf(Duration.minutes(-delay))} early`,
+						() => !cancelledOf(found.ride) && delay <= -5
+					),
 					Option.liftPredicate(
 						`Arrives ${spanOf(Duration.minutes(landing))} late`,
-						() => !cancelledOf(found.ride) && !divertedOf(found.ride) && landing >= 15 && delay < 5
+						() =>
+							!cancelledOf(found.ride) &&
+							!divertedOf(found.ride) &&
+							landing >= 15 &&
+							delay < 5 &&
+							!Option.contains(found.leg.late, landing)
 					),
 					pipe(
 						feederOf(found.ride, rides),

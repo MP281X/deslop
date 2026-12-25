@@ -3,6 +3,7 @@ import {assert, it} from '@effect/vitest'
 
 import {
 	Array,
+	Cause,
 	DateTime,
 	Deferred,
 	Duration,
@@ -185,12 +186,12 @@ class Pushed extends Schema.Class<Pushed, {readonly brand: unique symbol}>('trip
 }) {}
 
 // Keep the Activity update titles and every direct push separate so a duplicate delivery is visible.
-const telling = Effect.sync(() => {
+const telling = Effect.gen(function* () {
 	const told = MutableRef.make(Array.empty<string>())
 	const sent = MutableRef.make(Array.empty<readonly [string, string]>())
 	const started = MutableRef.make(Array.empty<string>())
 	const created = MutableRef.make(0)
-	const ends = MutableRef.make(0)
+	const ends = yield* Queue.unbounded<unknown>()
 	const accepted = ApnsAnswer.cases.Accepted.make({...ANSWER, status: 200})
 
 	return {
@@ -199,7 +200,7 @@ const telling = Effect.sync(() => {
 		layer: Layer.mock(Apns, {
 			broadcast: (_bundle, _channel, aps) =>
 				Effect.sync(() => {
-					if (aps.event === 'end') MutableRef.incrementAndGet(ends)
+					if (aps.event === 'end') Queue.offerUnsafe(ends, aps['content-state'])
 					Option.map(Schema.decodeUnknownOption(Titled)(aps['alert']), alert =>
 						MutableRef.update(told, Array.append(alert.title))
 					)
@@ -507,7 +508,7 @@ it.layer(
 	)
 
 	test.effect(
-		'a phone that signs out loses its Live Activity with no last push, and is told nothing twice once it signs in again',
+		'a phone that signs out loses its Live Activity, and is told nothing twice once it signs in again',
 		Effect.fnUntraced(function* () {
 			const folder = yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped()
 			const standIn = yield* telling
@@ -523,6 +524,7 @@ it.layer(
 					MutableRef.set(out, true)
 					yield* (yield* Rounds).tick
 					assert.deepStrictEqual(yield* activities.list, [])
+					assert.deepStrictEqual(yield* Queue.take(standIn.ends), {channel: 'c1', name: 'JourneyActivity'})
 					MutableRef.set(out, false)
 					yield* registered
 					assert.strictEqual((yield* activities.list).length, 1)
@@ -531,12 +533,56 @@ it.layer(
 			)
 			assert.deepStrictEqual(MutableRef.get(standIn.started), ['BA 553', 'BA 553'])
 			assert.deepStrictEqual(MutableRef.get(standIn.told), ['BA 553 · Gate B12'])
-			assert.strictEqual(MutableRef.get(standIn.ends), 0)
 		})
 	)
 
 	test.effect(
-		'a phone that signs out while Apple makes its channel, or before its activity’s end goes, is sent neither',
+		'Gateway is asked who is signed in only while a travel day is near or still shown',
+		Effect.fnUntraced(function* () {
+			const folder = yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped()
+			const standIn = yield* telling
+			const asked = MutableRef.make(0)
+			const twice = Effect.andThen(
+				registered,
+				Rounds.use(rounds => rounds.tick)
+			)
+			function counted(devices: readonly Registered[]) {
+				MutableRef.increment(asked)
+				return everyone(devices)
+			}
+			const later = Effect.map(DateTime.now, now => [rideAt(DateTime.add(now, {days: 1}), ID, Option.none())])
+			yield* serve(folder, standIn.layer, later, twice, counted)
+			assert.strictEqual(MutableRef.get(asked), 0)
+			yield* serve(folder, standIn.layer, booked, twice, counted)
+			assert.isAbove(MutableRef.getAndSet(asked, 0), 0)
+			// The day left the board while it was shown: one round ends it, and the next has nothing to ask.
+			yield* serve(folder, standIn.layer, later, twice, counted)
+			assert.strictEqual(MutableRef.get(asked), 1)
+		})
+	)
+
+	test.effect(
+		'while Gateway does not answer, the day shown stays on the phone',
+		Effect.fnUntraced(function* () {
+			const folder = yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped()
+			const standIn = yield* telling
+			yield* serve(folder, standIn.layer, booked, registered)
+			yield* serve(
+				folder,
+				standIn.layer,
+				gated,
+				Effect.gen(function* () {
+					yield* Effect.flip((yield* Rounds).tick)
+					assert.strictEqual((yield* (yield* Activities).list).length, 1)
+				}),
+				() => Effect.fail(new Cause.NoSuchElementError())
+			)
+			assert.strictEqual(yield* Queue.size(standIn.ends), 0)
+		})
+	)
+
+	test.effect(
+		'a phone that signs out while Apple makes its channel is sent no start',
 		Effect.fnUntraced(function* () {
 			const folder = yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped()
 			const starting = yield* telling
@@ -545,25 +591,6 @@ it.layer(
 			)
 			assert.strictEqual(MutableRef.get(starting.created), 1)
 			assert.deepStrictEqual(MutableRef.get(starting.started), [])
-			const ending = yield* telling
-			const out = MutableRef.make(false)
-			yield* serve(
-				folder,
-				ending.layer,
-				booked,
-				Effect.gen(function* () {
-					const activities = yield* Activities
-					yield* registered
-					MutableRef.set(out, true)
-					const now = yield* DateTime.now
-					const [activity] = yield* activities.list
-					if (Predicate.isUndefined(activity)) return assert.fail('Expected an activity')
-					yield* activities.finish(activity, now)
-					yield* TestClock.adjust('1 minute')
-				}),
-				devices => (MutableRef.get(out) ? nobody(devices) : everyone(devices))
-			)
-			assert.strictEqual(MutableRef.get(ending.ends), 0)
 		})
 	)
 
@@ -580,6 +607,7 @@ it.layer(
 				Effect.gen(function* () {
 					yield* (yield* Rounds).tick
 					assert.deepStrictEqual(yield* (yield* Activities).list, [])
+					assert.deepStrictEqual(yield* Queue.take(standIn.ends), {channel: 'c1', name: 'JourneyActivity'})
 				}),
 				(devices, store) =>
 					store
@@ -587,7 +615,7 @@ it.layer(
 						.pipe(Effect.ignore({log: 'Warn', message: 'The phone did not register'}), Effect.andThen(nobody(devices)))
 			)
 			assert.deepStrictEqual(MutableRef.get(standIn.told), [])
-			assert.deepStrictEqual([MutableRef.get(standIn.started), MutableRef.get(standIn.ends)], [['BA 553'], 0])
+			assert.deepStrictEqual(MutableRef.get(standIn.started), ['BA 553'])
 		})
 	)
 
@@ -709,8 +737,7 @@ it.layer(
 				}),
 				devices => (MutableRef.get(out) ? Effect.succeed({gone: [DEV_STARTER], kept: [STARTER]}) : everyone(devices))
 			)
-			// The one that signed out is told nothing more: only its channel goes.
-			assert.deepStrictEqual(MutableRef.get(standIn.told), ['end c1', 'delete c1', 'delete c2'])
+			assert.deepStrictEqual(MutableRef.get(standIn.told), ['end c1', 'delete c1', 'end c2', 'delete c2'])
 		})
 	)
 

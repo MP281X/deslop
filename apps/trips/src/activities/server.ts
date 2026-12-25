@@ -1,4 +1,3 @@
-import type {Record} from 'effect'
 import {
 	Array,
 	Cache,
@@ -25,7 +24,7 @@ import {NotificationDevices} from '@deslop/runtime/server/notifications'
 import type {Notice, Registered} from '@deslop/runtime/server/notifications'
 import {ApnsAnswer} from '@deslop/runtime/shared/apns'
 
-import {ACTIVITY_NAME, Activity, ActivityProps, ActivityPropsJson, ChannelId} from './contract.ts'
+import {Activity, ActivityProps, ActivityPropsJson, ChannelId} from './contract.ts'
 import type {ActivityLeg} from './contract.ts'
 import {holds, isSameSession, noticeOf, ridingOf, showPlan, startAlert, startersOf, urgencyOf} from './policy.ts'
 import type {Span, Starter} from './policy.ts'
@@ -39,10 +38,10 @@ import type {Journey} from '#journey/shared.ts'
 import type {PushBundle} from '#push/contract.ts'
 import {PushError} from '#push/contract.ts'
 import {migrations} from '#push/migrations.ts'
-import type {Alert} from '#push/policy.ts'
+import {alertsOf} from '#push/policy.ts'
 import {asPushReadError, asPushSaveError} from '#push/server.ts'
 import {RideId} from '#rides/contract.ts'
-import type {Ride} from '#rides/contract.ts'
+import type {Ride, RideList} from '#rides/contract.ts'
 
 // The day an activity shows, and the ride it is at.
 type Showing = {journey: Journey; leg: ActivityLeg; now: DateTime.Utc; props: ActivityProps; ride: Ride; window: Span}
@@ -64,6 +63,7 @@ export class Activities extends Context.Service<Activities>()('@deslop/trips/act
 		const devices = yield* NotificationDevices
 		const apns = yield* Apns
 		const starts = yield* startAnswers
+		const channels = yield* retirements
 
 		const activities = yield* SqlModel.makeRepository(Activity, {
 			idColumn: 'channel',
@@ -112,18 +112,21 @@ export class Activities extends Context.Service<Activities>()('@deslop/trips/act
 				WHERE endedAt < ${asked.before} OR (endedAt IS NOT NULL AND rideId NOT IN ${sql.in(asked.days)})
 			`
 		})
-		// The activities of a phone whose session ended go, and their channels are deleted with no final push to it. The phone keeps what it was told, so signing in again repeats nothing.
-		const signOut = Effect.fnUntraced(function* (starter: Starter) {
-			// One that signed in again meanwhile keeps its activities.
-			if (!Array.containsWith(isSameSession)(yield* devices.list, starter.device)) return
-			yield* sql`UPDATE retirements SET props = NULL WHERE bundle = ${starter.bundle}`
-			yield* sql`
-				INSERT INTO retirements (bundle, channel, props, retiredAt)
-				SELECT bundle, channel, NULL, ${DateTime.toEpochMillis(yield* DateTime.now)} FROM activities
-				WHERE endedAt IS NULL AND bundle = ${starter.bundle} ON CONFLICT (channel) DO NOTHING
-			`
-			yield* sql`DELETE FROM activities WHERE bundle = ${starter.bundle}`
-		}, sql.withTransaction)
+		// The activities of a phone whose session ended go from it, since they show where its owner is. The phone keeps what it was told, so signing in again repeats nothing.
+		const signOut = Effect.fnUntraced(
+			function* (starter: Starter) {
+				// One that signed in again meanwhile keeps its activities.
+				if (!Array.containsWith(isSameSession)(yield* devices.list, starter.device)) return
+				yield* sql`
+					INSERT INTO retirements (bundle, channel, props, retiredAt)
+					SELECT bundle, channel, props, ${DateTime.toEpochMillis(yield* DateTime.now)} FROM activities
+					WHERE endedAt IS NULL AND bundle = ${starter.bundle} ON CONFLICT (channel) DO NOTHING
+				`
+				yield* sql`DELETE FROM activities WHERE bundle = ${starter.bundle}`
+			},
+			sql.withTransaction,
+			Effect.andThen(channels.wake)
+		)
 		// The phones to show the day on, once those that signed out are let go. A round asks at its start and again before each push, since a sign-out can come while Apple answers.
 		const signedIn = Effect.gen(function* () {
 			const asked = yield* devices.signedIn(yield* devices.list)
@@ -135,7 +138,6 @@ export class Activities extends Context.Service<Activities>()('@deslop/trips/act
 			),
 			Effect.withSpan('Activities.signedIn')
 		)
-		const channels = yield* retirements(signedIn)
 		// Channels Apple answered it no longer has, until the activity of each is forgotten; known in memory only, so a restart asks Apple once more.
 		const lost = yield* Ref.make(HashSet.empty<ChannelId>())
 		// Apple has no such channel, so nothing is owed for it: the activity is forgotten and the next round starts its leg afresh, one start per round at most, as after a start that failed. The channel stays known as gone until the write succeeds, so a failed one is tried again without asking Apple.
@@ -173,12 +175,7 @@ export class Activities extends Context.Service<Activities>()('@deslop/trips/act
 		})
 
 		// A channel is written down as owed before its start is sent, so a crash or a refused start leaves it for the worker to delete; the transaction that saves the started activity removes that row, and the one it replaces is retired in it.
-		const startOn = Effect.fnUntraced(function* (
-			target: Starter,
-			showing: Showing,
-			body: Parameters<Apns['Service']['startActivity']>[2],
-			riding: Riding
-		) {
+		const startOn = Effect.fnUntraced(function* (target: Starter, showing: Showing, riding: Riding) {
 			const channel = ChannelId.make(yield* apns.createChannel(target.bundle))
 			yield* Effect.acquireUseRelease(
 				Ref.update(channels.starting, HashSet.add(channel)),
@@ -197,8 +194,27 @@ export class Activities extends Context.Service<Activities>()('@deslop/trips/act
 					) {
 						return
 					}
-					const started = {aps: {...body.aps, 'content-state': yield* contentState(channel, showing.props)}}
-					const proof = yield* apns.startActivity({bundle: target.bundle, token: target.device.token}, channel, started)
+					const proof = yield* apns.startActivity({bundle: target.bundle, token: target.device.token}, channel, {
+						aps: {
+							alert: alertText(
+								Option.match(riding, {
+									onNone: () => startAlert(showing.ride, showing.now),
+									onSome: Struct.get('notice')
+								})
+							),
+							// The day's link: the phone opens the ride the day is at when it is tapped, since an activity's attributes never change.
+							attributes: {
+								startedAt: DateTime.toEpochMillis(showing.now),
+								url: dayUrl(target.bundle, Array.headNonEmpty(showing.journey).id)
+							},
+							'attributes-type': 'LiveActivityAttributes',
+							'content-state': yield* contentState(channel, showing.props),
+							event: 'start',
+							...freshness(showing.props),
+							'relevance-score': 100,
+							timestamp: DateTime.toEpochSeconds(showing.now)
+						}
+					})
 					yield* starts.settle(proof, target)
 					if (!ApnsAnswer.isAnyOf(['Accepted'])(proof)) return
 					const row = {
@@ -242,25 +258,7 @@ export class Activities extends Context.Service<Activities>()('@deslop/trips/act
 			if (Option.isSome(yield* asPushReadError(channels.findUnstarted(target.bundle)))) {
 				return yield* PushError.make({message: 'Apple has not confirmed deleting the channel of an earlier start.'})
 			}
-			const body: Parameters<Apns['Service']['startActivity']>[2] = {
-				aps: {
-					alert: alertText(
-						Option.match(riding, {onNone: () => startAlert(showing.ride, showing.now), onSome: Struct.get('notice')})
-					),
-					// The day's link: the phone opens the ride the day is at when it is tapped, since an activity's attributes never change.
-					attributes: {
-						startedAt: DateTime.toEpochMillis(showing.now),
-						url: dayUrl(target.bundle, Array.headNonEmpty(showing.journey).id)
-					},
-					'attributes-type': 'LiveActivityAttributes',
-					'content-state': {name: ACTIVITY_NAME, props: yield* Schema.encodeEffect(ActivityPropsJson)(showing.props)},
-					event: 'start',
-					...freshness(showing.props),
-					'relevance-score': 100,
-					timestamp: DateTime.toEpochSeconds(showing.now)
-				}
-			}
-			yield* startOn(target, showing, body, riding)
+			yield* startOn(target, showing, riding)
 		})
 
 		// Keep Apple's last accepted projection. An update and the alerts it carried share one commit.
@@ -274,16 +272,6 @@ export class Activities extends Context.Service<Activities>()('@deslop/trips/act
 			) {
 				return
 			}
-			const state = yield* contentState(activity.channel, showing.props)
-			const props = {
-				'content-state': state,
-				event: 'update' as const,
-				...freshness(showing.props),
-				...Option.match(riding, {
-					onNone: () => ({}),
-					onSome: item => ({alert: {...alertText(item.notice), sound: 'default'}})
-				})
-			}
 			if (!pipe(yield* signedIn, Array.map(Struct.get('bundle')), Array.contains(activity.bundle))) return
 			const updated = ActivityProps.make(Struct.assign(showing.props, {updatedAt: Option.some(showing.now)}))
 			const answer = yield* Effect.tapError(
@@ -291,8 +279,13 @@ export class Activities extends Context.Service<Activities>()('@deslop/trips/act
 					activity.bundle,
 					activity.channel,
 					{
-						...props,
 						'content-state': yield* contentState(activity.channel, updated),
+						event: 'update',
+						...freshness(showing.props),
+						...Option.match(riding, {
+							onNone: () => ({}),
+							onSome: item => ({alert: {...alertText(item.notice), sound: 'default'}})
+						}),
 						timestamp: DateTime.toEpochSeconds(showing.now)
 					},
 					Equal.equals(urgencyOf(activity.props), urgencyOf(showing.props)) && Option.isNone(riding)
@@ -337,7 +330,7 @@ export class Activities extends Context.Service<Activities>()('@deslop/trips/act
 				window: Span & {leg: ActivityLeg},
 				now: DateTime.Utc,
 				state: RoundState,
-				context: {alerts: Record.ReadonlyRecord<string, readonly Alert[]>}
+				rides: RideList
 			) {
 				const current = stepOf(journey, now)
 
@@ -374,7 +367,7 @@ export class Activities extends Context.Service<Activities>()('@deslop/trips/act
 					Array.map(Struct.get('bundle'))
 				)
 				const due = Array.flatMap(journey, ride =>
-					Array.cartesianWith([ride.id], context.alerts[ride.id] ?? [], noticeOf)
+					Array.cartesianWith([ride.id], alertsOf(ride, now, {rides}), noticeOf)
 				)
 				const outcomes = yield* Effect.forEach(
 					showPlan(state.starters, state.activities, journey, window),

@@ -68,3 +68,30 @@ it('still tells that a ride left late once `late` is how it lands', () => {
 		[[['Leaves 20\u00A0min late'], Option.some('8\u00A0min late')]]
 	)
 })
+
+it('tells a late landing once, and nothing of the times of a cancelled ride', () => {
+	const landing = Schema.decodeSync(RideTracking)({
+		arrivalEstimated: DateTime.toEpochMillis(at('11:20')),
+		checkedAt: DateTime.toEpochMillis(at('09:55')),
+		departureActual: DateTime.toEpochMillis(at('09:00')),
+		state: 'airborne'
+	})
+	const early = Schema.decodeSync(RideTracking)({
+		checkedAt: DateTime.toEpochMillis(now),
+		departureEstimated: DateTime.toEpochMillis(at('08:50')),
+		state: 'cancelled'
+	})
+	assert.deepStrictEqual(
+		Array.map(
+			[
+				...legsOf([Ride.make({...BOOKED, live: Option.some(landing)})], at('10:00')),
+				...legsOf([Ride.make({...BOOKED, live: Option.some(early)})], now)
+			],
+			leg => [leg.changes, leg.late]
+		),
+		[
+			[[], Option.some('20\u00A0min late')],
+			[['Cancelled'], Option.none()]
+		]
+	)
+})
