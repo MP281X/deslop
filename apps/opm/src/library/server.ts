@@ -10,6 +10,7 @@ import {
 	Layer,
 	Option,
 	Path,
+	Random,
 	Ref,
 	Schema,
 	Stream,
@@ -123,16 +124,18 @@ class Covers extends Context.Service<Covers>()('@deslop/opm/library/server/Cover
 		const ask = Effect.fnUntraced(function* (source: string, refusing: Ref.Ref<HashSet.HashSet<string>>) {
 			const host = new URL(source).host
 			if (HashSet.has(yield* Ref.get(refusing), host)) return yield* AppError.make({message: `${host} is left alone`})
-			const page = yield* fetchDecoded(HttpClientRequest.get(source), fetched, '40 seconds').pipe(
+			yield* pipe(
+				fetchDecoded(HttpClientRequest.get(source), fetched, '40 seconds'),
 				Effect.provideService(FetchHttpClient.RequestInit, {redirect: 'manual'}),
 				Effect.provideService(HttpClient.TracerPropagationEnabled, false),
 				Effect.delay('10 seconds'),
+				Effect.flatMap(page => draw(source, page)),
+				// Also for a page sent in the picture's place.
 				Effect.tapError(() => Ref.update(refusing, HashSet.add(host)))
 			)
-			yield* draw(source, page)
 		})
 
-		// A site asked for hundreds at once shuts this machine out, and the reader's pages with it. So a few are asked for every six hours, however often the server starts, ten seconds apart and newest first, and a site that does not give one is left alone until the next time. Whatever is missing is shown whole.
+		// A site asked for hundreds at once shuts this machine out, and the reader's pages with it. So a few are asked for every six hours, however often the server starts, ten seconds apart, and a site that does not give one is left alone until the next time. In any order, so one that is gone for good does not hold up the rest. Whatever is missing is shown whole.
 		yield* everySoOften(
 			'Covers.round',
 			{every: '1 hour', failed: 'The covers could not be drawn'},
@@ -154,11 +157,12 @@ class Covers extends Context.Service<Covers>()('@deslop/opm/library/server/Cover
 				}
 				const known = HashSet.fromIterable(kept)
 				const refusing = yield* Ref.make(HashSet.empty<string>())
-				const missing = pipe(
+				const missing = yield* pipe(
 					Array.zip(names, sources),
 					// Only the sites the reader's pages come from, never an address as a reader's index gives it.
 					Array.filter(cover => !HashSet.has(known, cover[0]) && String.startsWith(scanPath(cover[1]), '/')),
-					Array.take(20)
+					Random.shuffle,
+					Effect.map(Array.take(20))
 				)
 				const drawn = yield* Effect.filter(missing, cover => Effect.isSuccess(ask(cover[1], refusing)), {
 					concurrency: 1
