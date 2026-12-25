@@ -229,12 +229,17 @@ public struct SidebarPage<Content: View>: View {
 
   private func told(_ notice: String, size: CGFloat? = nil) -> some View {
     Menu {
-      Section(notice) { Button("Retry", systemImage: "arrow.clockwise", action: retry) }
+      Section(notice) {
+        Button("Retry", systemImage: "arrow.clockwise", action: retry)
+        if account?.signsIn == true { signInButton }
+      }
     } label: {
       warningSign.frame(width: size, height: size).contentShape(.rect)
     }
     .accessibilityLabel(notice)
   }
+
+  private var signInButton: some View { Button("Sign In", systemImage: "person.crop.circle", action: signIn) }
 
   // Its words are the menu's title, as on the web's bar.
   private var warningSign: some View { Image(systemName: "exclamationmark.triangle").foregroundStyle(Color.odd) }
@@ -243,7 +248,7 @@ public struct SidebarPage<Content: View>: View {
   private func menu(_ account: SidebarAccount, size: CGFloat? = nil) -> some View {
     Menu {
       if account.signsIn {
-        Section(account.name.map { "@\($0)" } ?? "") { Button("Sign In", systemImage: "person.crop.circle", action: signIn) }
+        Section(account.name.map { "@\($0)" } ?? "") { signInButton }
       } else if account.signsOut {
         Section(account.name.map { "@\($0)" } ?? "") {
           Button("Sign Out", systemImage: "rectangle.portrait.and.arrow.right", role: .destructive, action: signOut)
