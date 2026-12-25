@@ -22,7 +22,7 @@ import {RpcClientError} from 'effect/rpc'
 import {Command, Component, Router, Subscription, UiSchema} from 'effect/ui'
 
 import {chooseRow} from '@deslop/components/model'
-import {WallRange} from '@deslop/components/range'
+import {WALL_RANGE, WallRange} from '@deslop/components/range'
 import {TileActionId, TileId, TilePress, TileRemoval, Wall} from '@deslop/components/wall'
 
 import {shellApp} from '#client/app-shell.ts'
@@ -67,7 +67,7 @@ export type WallOptions = {readonly ranges: boolean}
 function rangeOf(route: WallRoute, options: WallOptions) {
 	return pipe(
 		route.search.range,
-		Option.orElse(() => Option.some<WallRange>('1h')),
+		Option.orElse(() => Option.some(WALL_RANGE)),
 		Option.filter(() => options.ranges)
 	)
 }
@@ -175,7 +175,8 @@ function toWall(route: WallRoute) {
 }
 
 // Writes the range shown into the address, in place of the one there.
-function showRange(route: WallRoute, range: Option.Option<WallRange>) {
+function showRange(route: WallRoute, shown: Option.Option<WallRange>) {
+	const range = Option.filter(shown, id => id !== WALL_RANGE)
 	return Command.asNoop(Router.PatchSearch.make({history: 'replace', patch: {range}, route, scroll: false}))
 }
 
@@ -425,11 +426,23 @@ export function wallApp(name: string, options: WallOptions) {
 						})
 					),
 				Range: ($, message) => $.run(Look.make(message)),
-				// What is gone leaves nothing to look at.
-				Remove: ($, message) =>
-					$.evolve({asking: Option.none(), failure: Option.none()}).run(
-						Command.match(Act.make(message), {onFailure: failed, onSuccess: () => Message.Close()})
-					),
+				// What is gone leaves the tile that held it, while that holds others, else the wall.
+				Remove: ($, message) => {
+					const holder = Option.flatMap(AsyncResult.value($.model.wall), wall =>
+						pipe(
+							Array.findFirst(wall.tiles, tile => tile.id === message.tile),
+							Option.flatMap(Struct.get('within')),
+							Option.filter(id => Wall.held(wall, id).length > 1)
+						)
+					)
+					return $.evolve({asking: Option.none(), failure: Option.none()}).run(
+						Command.match(Act.make(message), {
+							onFailure: failed,
+							onSuccess: () =>
+								Option.match(holder, {onNone: () => Message.Close(), onSome: tile => Message.Open({tile})})
+						})
+					)
+				},
 				Rest: ($, message) => $.evolve({resting: message.resting}),
 				// Why a press did nothing goes with the tile it was in; a link that led nowhere is said on the wall it led back to.
 				Route: ($, message) => {

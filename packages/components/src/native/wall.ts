@@ -10,8 +10,7 @@ import {NativeTheme, frame} from './theme.ts'
 import type {Theme} from './theme.ts'
 import {chosenAct, encodeJson, iconOf, tileData} from './tiles.ts'
 
-import {failureAlert} from '#src/shared/components.ts'
-import {appMarks} from '#src/shared/marks.ts'
+import {appMarkOf, failureAlert} from '#src/shared/components.ts'
 import {PaneRead, READY} from '#src/shared/panes.ts'
 import {shellProblem} from '#src/shared/shell.ts'
 import {APP_TINTS, iphonePalettes} from '#src/shared/tokens.ts'
@@ -41,8 +40,6 @@ function accentOf(app: string, theme: Theme) {
 		Struct.get(theme.scheme)
 	)
 }
-
-const marks: Record.ReadonlyRecord<string, string> = appMarks
 
 // What the page is drawn from.
 export type WallPageOptions = {
@@ -100,7 +97,7 @@ function wallTiles(options: WallPageOptions, found: Wall, theme: Theme) {
 		...(squared && {
 			cells: Option.getOrUndefined(Wall.cells(wall, tile)),
 			// On the bare screen an icon stands without its dark square.
-			mark: Option.getOrUndefined(Record.get(marks, tile.id)),
+			mark: Option.getOrUndefined(appMarkOf(tile.id)),
 			spoken: Wall.spoken(wall, tile)
 		}),
 		held: Array.map(Wall.held(wall, tile.id), held => tileOf(held, options, theme))

@@ -86,7 +86,7 @@ struct TripsHomeView: ExpoSwiftUI.View {
       retry: { props.onReload([:]) }, signOut: { props.onSignOut([:]) }, content: content
     )
     .onChange(of: props.page, initial: true) { _, value in
-      guard let next = try? JSONDecoder().decode(TripsPage.self, from: Data(value.utf8)) else { return }
+      guard let next = TripsPage(prop: value) else { return }
       if next.opened?.id != page?.opened?.id || next.opened?.open?.codes.isEmpty != false { scanning = false }
       let turns = next.opened?.id != page?.opened?.id || next.past.shown != page?.past.shown
       let gone = leaving.map { id in !next.lines.contains { $0.rides.contains { $0.id == id } } } ?? false

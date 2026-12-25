@@ -301,8 +301,8 @@ struct WallView: ExpoSwiftUI.View {
         }
       }
       Motion.change(moves: external) {
-        tiles = decoded(now.tiles) ?? tiles
-        plans = (narrow: decoded(now.narrow) ?? plans.narrow, wide: decoded(now.wide) ?? plans.wide)
+        tiles = [WallTile](prop: now.tiles) ?? tiles
+        plans = (narrow: WallPlan(prop: now.narrow) ?? plans.narrow, wide: WallPlan(prop: now.wide) ?? plans.wide)
         if first || external { opened = now.opened }
         if external { asking = nil }
       }
@@ -368,10 +368,6 @@ struct WallView: ExpoSwiftUI.View {
     asking = nil
     if !tapped.isEmpty, tapped != beside { withTransaction(.still) { tapped = "" } }
     props.onChoose(["selection": [String]()])
-  }
-
-  private func decoded<Value: Decodable>(_ text: String) -> Value? {
-    try? JSONDecoder().decode(Value.self, from: Data(text.utf8))
   }
 }
 

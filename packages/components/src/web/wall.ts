@@ -37,11 +37,10 @@ import {Screen, Shell} from './shell.ts'
 import {Opened, Split} from './split.ts'
 import {Mark} from './status.ts'
 
-import {failureAlert} from '#src/shared/components.ts'
+import {appMarkOf, failureAlert} from '#src/shared/components.ts'
 import {dayOf, inZone, isSameDay, noneOf} from '#src/shared/format.ts'
-import {appMarks} from '#src/shared/marks.ts'
 import type {Press, Selection} from '#src/shared/model.ts'
-import {WallRange} from '#src/shared/range.ts'
+import {WALL_RANGE, WallRange} from '#src/shared/range.ts'
 import {shellProblem} from '#src/shared/shell.ts'
 import {FAILED, HOUR_QUARTERS, QUIET_WEEK, UNMEASURED, squareOpacity} from '#src/shared/squares.ts'
 import {Hour, PASTE, Tile, TileMark, TilePress, TileRemoval, Wall, partColor, tileColor} from '#src/shared/wall.ts'
@@ -52,13 +51,11 @@ const USUAL = 0.25
 // How many marks fit comfortably on one collapsed chat line without crowding a phone.
 export const LINE_MARKS = 6
 
-const icons: Record.ReadonlyRecord<string, string> = appMarks
-
 export const TONES = {broken: 'error', fine: undefined, odd: 'warning'} as const satisfies Record<Health, unknown>
 
 // An app's own icon by its name in the catalog, as a mark.
 export function appIcon(app: string) {
-	return pipe(icons, Record.get(app), Option.match({onNone: () => ({}), onSome: source => ({pixel: true, source})}))
+	return Option.match(appMarkOf(app), {onNone: () => ({}), onSome: source => ({pixel: true, source})})
 }
 
 // What stands for a tile or one of its shares: an app's icon, a logo, or a symbol.
@@ -175,6 +172,22 @@ function ink(color: ReturnType<typeof tileColor>) {
 	})
 }
 
+// The address of a tile opened, or of the list, over the range shown, also in a tab of its own.
+function addressOf(tile: Option.Option<string>, range: WallScreenOptions['range']) {
+	const search = new URLSearchParams(
+		Array.getSomes([
+			Option.map(tile, id => ['tile', id]),
+			pipe(
+				range,
+				Option.map(Struct.get('shown')),
+				Option.filter(shown => shown !== WALL_RANGE),
+				Option.map(shown => ['range', shown])
+			)
+		])
+	)
+	return search.size === 0 ? '/' : `/?${search}`
+}
+
 // The rows of a list, each a link to its tile opened.
 function links<M>(
 	h: Html.H<M>,
@@ -184,6 +197,7 @@ function links<M>(
 		// Whether what is shown was opened, or is only the first of the list.
 		readonly chosen: boolean
 		readonly open: Selection['select']
+		readonly range: WallScreenOptions['range']
 		readonly shown: Option.Option<Tile>
 		readonly wall: Wall
 	}
@@ -192,7 +206,7 @@ function links<M>(
 		const cells = Wall.cells(options.wall, tile)
 		const named = tile.health === 'fine' && !tile.dimmed ? `${tile.name}, fine` : tile.name
 		return options
-			.open(RowLink(h, Option.some(Tile.address(tile.id))), ROW_OPEN, tile.id)
+			.open(RowLink(h, Option.some(addressOf(Option.some(tile.id), options.range))), ROW_OPEN, tile.id)
 			.key(tile.id)
 			.class('ui-row')
 			.attrs({
@@ -430,9 +444,12 @@ function openedTile<M>(
 		readonly wall: Wall
 	}
 ) {
-	const section = Opened(h, {chosen: options.chosen, href: Tile.address(tile.id), label: tile.name}).style(
-		ink(tileColor(tile, options.app))
-	)
+	const section = Opened(h, {
+		chosen: options.chosen,
+		href: addressOf(Option.some(tile.id), options.screen.range),
+		id: tile.id,
+		label: tile.name
+	}).style(ink(tileColor(tile, options.app)))
 	// What is pasted here, by its button or by ⌘V, goes to the action that takes it.
 	return (
 		tile.takes
@@ -474,6 +491,7 @@ function openedTile<M>(
 								app: options.app,
 								chosen: false,
 								open: options.screen.selection.select,
+								range: options.screen.range,
 								shown: Option.none(),
 								wall: options.wall
 							})
@@ -658,6 +676,7 @@ export function WallPage(
 										app: options.app,
 										chosen: Option.isSome(chosen),
 										open: screen.selection.select,
+										range: screen.range,
 										shown: Option.map(shown, Struct.get('on')),
 										wall
 									})
@@ -674,7 +693,7 @@ export function WallPage(
 											TagLink(h, {
 												current: range.shown === id,
 												// The tile opened stays open, also in a tab of its own.
-												href: `/?${Option.match(screen.opened, {onNone: Function.constant(''), onSome: tile => `tile=${encodeURIComponent(tile)}&`})}range=${id}`,
+												href: addressOf(screen.opened, Option.some({...range, shown: id})),
 												label: id
 											}),
 											ROW_OPEN,
@@ -695,8 +714,8 @@ export function WallPage(
 					back: Option.map(chosen, open => ({
 						// The list, or the tile that holds this one.
 						...(open.on === open.tile
-							? {href: '/', label: options.name}
-							: {href: Tile.address(open.on.id), label: open.on.name}),
+							? {href: addressOf(Option.none(), screen.range), label: options.name}
+							: {href: addressOf(Option.some(open.on.id), screen.range), label: open.on.name}),
 						press: leaveOf(open.tile, screen)
 					})),
 					lead: TileIcon(h, Tile.face(found.tile)),
