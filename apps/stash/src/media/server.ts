@@ -193,8 +193,8 @@ export class Media extends Context.Service<Media>()('@deslop/stash/media/server/
 				'-i',
 				video,
 				'-vf',
-				// Rounded up, a still is the last frame before its time; by default it is one half a step later.
-				`fps=${count}/${seconds}:round=up,scale='min(1024,iw)':-2`,
+				// Rounded up, a still is the last frame before its time; by default it is one half a step later. Counted from zero, as a first frame that comes a moment late would move them all by a step.
+				`fps=${count}/${seconds}:round=up:start_time=0,scale='min(1024,iw)':-2`,
 				'-frames:v',
 				`${count}`,
 				'-q:v',

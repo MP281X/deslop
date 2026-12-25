@@ -47,7 +47,7 @@ it('leaves a picture cut in half to the next piece, and reads on past one longer
 })
 
 it('ends a piece at a whole character within its tokens, and prices an escape at more', () => {
-	assert.strictEqual(pieceOf('%E0%A4', {offset: 0, tokens: 3}), '%E0')
+	assert.strictEqual(pieceOf('%E0%A4 5%', {offset: 0, tokens: 6}), '%E0%A4')
 	assert.strictEqual(pieceOf('日本語', {offset: 0, tokens: 4}), '日本')
 	assert.strictEqual(pieceOf('a🙂🙂', {offset: 0, tokens: 4}), 'a🙂')
 })
