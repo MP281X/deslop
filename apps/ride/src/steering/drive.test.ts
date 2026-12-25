@@ -31,6 +31,20 @@ function flown(steering: Steering, held: number, pace: number) {
 	return {after: rider.x, x: left.x, y: left.y}
 }
 
+// Where across the way you are so many seconds after your last drag, 90 pixels to the right.
+function back(seconds: number) {
+	const rider = new Rider(0, 0, 400)
+	const drive = brush.drive(rider, new Ground(hills))
+	drive.press(190, 190)
+	for (const frame of Array.range(1, FRAMES / 2)) drive.slide(frame * 3, 0, frame / FRAMES)
+	drive.lift(1)
+	for (const _ of Array.range(1, FRAMES * seconds)) {
+		drive.rest(-rider.x)
+		drive.step(1 / FRAMES)
+	}
+	return rider.x
+}
+
 describe('a thumb in the air', () => {
 	it('dives as today while it rests, however short', () => {
 		for (const held of [0.05, 0.1, 0.5]) {
@@ -59,6 +73,11 @@ describe('a thumb in the air', () => {
 			drive.step(1 / FRAMES)
 		}
 		assert.closeTo(rider.x, 0, 0.1)
+	})
+
+	it('is brought back in front of the hearts when it does not steer, and not right after it did', () => {
+		assert.isAbove(back(5), 10)
+		assert.closeTo(back(14), 0, 1)
 	})
 
 	it('never leaves the valley', () => {

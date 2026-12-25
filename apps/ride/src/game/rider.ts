@@ -52,6 +52,8 @@ export class Rider {
 	hold = false
 	// Whether the thumb was up since a giant threw this rider.
 	eased = true
+	// For how many seconds the thumb is down, 0 without one.
+	held = 0
 	aim = 0
 	// How hard gifts and giants pushed it across since its last step, for a thumb that has to give way to them.
 	pushed = 0
@@ -76,7 +78,7 @@ export class Rider {
 	// What gifts do in this step: the cape is spread, and it is thrown up, so fast up and along.
 	open = false
 	readonly tossed = {along: 0, up: 0}
-	private sliders: Sliders = {dive: 4, gravity: 32, lift: 1}
+	sliders: Sliders = {dive: 4, gravity: 32, lift: 1}
 
 	constructor(s: number, x: number, y: number) {
 		this.s = s
@@ -107,6 +109,7 @@ export class Rider {
 		this.isLit = other.isLit
 		this.hold = other.hold
 		this.eased = other.eased
+		this.held = other.held
 		this.aim = other.aim
 		this.sure = other.sure
 		this.heat = other.heat
@@ -180,6 +183,7 @@ export class Rider {
 		this.tossed.along = 0
 		this.tossed.up = 0
 		if (!this.hold) this.eased = true
+		this.held = this.hold ? this.held + dt : 0
 		this.knack(this, dt)
 	}
 

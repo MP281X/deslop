@@ -160,7 +160,7 @@ export class Giants implements Thing {
 			brush.program.one('size', size)
 			brush.program.one('who', giant.n)
 			brush.program.one('clear', 1 - giant.body.haze)
-			brush.program.one('open', giant.isTrial ? 1.9 : 0)
+			brush.program.one('open', 1.9 * Math.sqrt(giant.size))
 			brush.program.fours('B', rows)
 			brush.program.fours('M', this.whole.rows)
 			brush.program.threes('pal', giant.body.colours(giant.n))

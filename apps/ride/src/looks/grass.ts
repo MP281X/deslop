@@ -70,7 +70,7 @@ void main() {
 	{
 		vec2 e = vec2(eye.x, -eye.z), m = org.yz - e, q = p - e;
 		float u = clamp(dot(q, m) / dot(m, m), 0.0, 1.25);
-		high = min(high, mix(max(0.26, (1.0 - u) * sight * 0.55), 9.0, smoothstep(1.4, 3.4, length(q - m * u))));
+		high = min(high, mix(max(0.26, (1.0 - u) * sight * 0.4), 9.0, smoothstep(1.8, 3.8, length(q - m * u))));
 	}
 	float wind = sin(p.x * 0.35 + p.y * TURN * 10.0 + tm.y * 2.6) * 0.45 + sin(tm.y * 4.3 + b.w * 40.0) * 0.16;
 	vec2 push = vec2(0.0);

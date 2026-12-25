@@ -12,6 +12,7 @@ import {
 	Queue,
 	Schema,
 	Stream,
+	Struct,
 	pipe
 } from 'effect'
 
@@ -20,7 +21,7 @@ import {RpcClient} from 'effect/rpc'
 import {RpcStream} from '@deslop/runtime/shared/rpc'
 import {layerPageProtocol} from '@deslop/runtime/web/client'
 
-import {Deed, Join, Key, Move, RideRpcs, Run, UNTOLD, changed, digits} from './contract.ts'
+import {Deed, Join, Key, Move, RideRpcs, Run, UNTOLD, changed, digits, Mark} from './contract.ts'
 import type {Change, Choice, Feeling, Moved, Welcome} from './contract.ts'
 import {Watch} from './watch.ts'
 
@@ -145,7 +146,10 @@ export class Room {
 
 	// For the page to keep while it is away.
 	keep() {
-		return Schema.encodeOption(Kept)(this.join({isLive: false}))
+		const join = this.join({isLive: false})
+		// Also while the computer rides: 0 only if nobody ever did.
+		const mark = Mark.make(Struct.assign(join.mark, {rode: this.world.rides}))
+		return Schema.encodeOption(Kept)(Join.make(Struct.assign(join, {mark})))
 	}
 
 	// Without friends only the menu's changes matter to anybody later. A slider that slides on says only the last of it.

@@ -139,7 +139,7 @@ class Tower extends Rule {
 		this.rested += dt
 		Option.match(figure.rider.on, {
 			onNone: () => {
-				if (figure.rider.air) this.fall(figure, dt)
+				if (figure.rider.air && !figure.isNew()) this.fall(figure, dt)
 			},
 			onSome: on => {
 				this.stay(figure, this.game.figure(on), dt)
@@ -190,7 +190,11 @@ class Tower extends Rule {
 		pipe(
 			this.game.carriers(figure),
 			Array.findFirst(
-				other => Option.isNone(this.above(other)) && !this.standsOn(other, figure) && isOver(rider, other.rider)
+				other =>
+					!other.isNew() &&
+					Option.isNone(this.above(other)) &&
+					!this.standsOn(other, figure) &&
+					isOver(rider, other.rider)
 			),
 			Option.filter(() => rider.hold),
 			Option.match({

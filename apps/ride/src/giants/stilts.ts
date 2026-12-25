@@ -174,5 +174,6 @@ export const stilts: GiantKind = {
 	body: BODY,
 	giant: (n, stand, land) => new Stilts(n, stand, {body: BODY, isHigh: false, land}),
 	id: VariantId.make('stilts'),
+	isHigh: false,
 	name: 'Stilts'
 }

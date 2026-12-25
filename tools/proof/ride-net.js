@@ -706,6 +706,8 @@ const CHECKS = {
 	'seven throws in a row are each heard one way there and back later': game => {
 		const [phone, friend] = game.phones
 		for (const one of game.phones) one.line = {jitter: 10, rtt: 200}
+		// Thumbs up, or one lands on a friend by chance.
+		for (const one of game.phones) one.rest()
 		game.ride(2)
 		friend.heardThrows = []
 		const said = Array.from({length: 7}, () => {
@@ -771,6 +773,8 @@ const CHECKS = {
 		// The last one's first word from the server never arrives.
 		game.phones.pop().leave()
 		game.ride(6)
+		// The first one hears of them well before that.
+		game.phones[0].line = {jitter: 5, rtt: 40}
 		const late = game.join({jitter: 5, rtt: 300})
 		for (let n = 0; n < 500 && game.phones[0].room.world.people.length < 4; n += 1) game.ride(0.01)
 		const isLost = !late.room.isIn
@@ -917,6 +921,7 @@ const CHECKS = {
 		const colours = new Set()
 		const flown = new Set()
 		const gaps = []
+		const isLast = n => phones[0].room.world.land.nth(n) % 4 === 3
 		const look = () => {
 			const lists = phones.map(({room}) => room.world.won)
 			const newest = Math.min(...lists.map(won => won.at(-1).giant))
@@ -928,18 +933,18 @@ const CHECKS = {
 					.map(one => `${one.giant} ${one.place}`)
 			)
 			wrong.push(!isSame(known))
-			const {giants, land, time} = phones[0].room.world
+			const {land, time} = phones[0].room.world
 			// Hand in hand, each phone's own rider where that phone has it.
-			const last = lists[0].findLast(({giant}) => giants.get(giant).isTall)
+			const last = lists[0].findLast(({giant}) => isLast(giant))
 			if (!(time - last?.at > 2 && time - last?.at < 3)) return
 			for (const {rider} of phones) if (rider.y > land.base(rider.s) + 20) flown.add(rider)
 			gaps.push(spread(phones.map(({rider}) => rider.s)))
 		}
 		game.ride(60, look)
-		// These thumbs seldom break one that is too tall: the first at the next one just does.
+		// These thumbs may miss the last one of a land: the first at the next one just breaks it.
 		const {world} = phones[0].room
 		const next = () => world.giants.next(phones[0].rider.s)
-		while (!next().isTall || next().s - phones[0].rider.s > 30) game.ride(0.1, look)
+		while (!isLast(next().n) || next().s - phones[0].rider.s > 30) game.ride(0.1, look)
 		world.shatter({at: world.time, giant: next(), part: 0}, world.mine)
 		game.ride(5, look)
 		return [
@@ -1079,7 +1084,7 @@ const CHECKS = {
 	},
 	'a head or a rib is gone for all, also for who comes later': game => {
 		game.phones[0].room.touch(line('totem', 'serpent'))
-		game.ride(30)
+		game.ride(50)
 		game.phones[2].leave()
 		game.ride(6)
 		game.join({...HOME, rtt: 200})
@@ -1112,12 +1117,14 @@ const CHECKS = {
 		const {phones} = game
 		const [carrier, friend] = phones
 		give(game, phone => (phone === carrier ? 'hit' : 'none'))
+		// Gifts leave a new rider alone.
+		for (const phone of phones) phone.room.world.rides = 60
 		for (const phone of phones) phone.rest()
 		const {giants, land} = carrier.room.world
-		// Side by side where a valley begins to rise, so far ahead that they are drawn there at once: again if coming down there threw one of them.
+		// Side by side where a valley begins to rise, still in the meadow and so far ahead that they are drawn there at once: again if coming down there threw one of them.
 		do {
 			game.ride(1)
-			let from = giants.get(giants.next(carrier.rider.s).n + 2).s + 30
+			let from = giants.get(giants.next(carrier.rider.s).n + 1).s + 30
 			while (land.slope(0, from) > -0.2) from += 1
 			while (land.slope(0, from) < 0) from += 1
 			for (const [n, {rider}] of phones.entries()) {

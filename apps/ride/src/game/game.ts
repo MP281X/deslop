@@ -2,7 +2,7 @@
 import {Array, Equal, HashSet, Number, Option, Order, Predicate, Struct, pipe} from 'effect'
 
 import {Dice} from './dice.ts'
-import {bumped, done, landed, shattered, splintered, stomped, tossed} from './effects.ts'
+import {bumped, done, landed, shattered, sparked, splintered, stomped, tossed} from './effects.ts'
 import {Figure} from './figure.ts'
 import {Pilot} from './pilot.ts'
 import type {Feat, Rider} from './rider.ts'
@@ -31,6 +31,8 @@ const BEHIND = 500
 const APART = 150
 // How far behind a rider a giant still has to do with them, the largest one too.
 const LONG = 95
+// Somebody who just began breaks a heart at less speed: first they have to learn what it is for.
+const FIRST = {fast: 0.8}
 // The longest step of a rider nobody here rides.
 export const STEP = 1 / 60
 
@@ -189,9 +191,9 @@ export abstract class Game {
 	private give() {
 		this.gifts = Array.flatMap(this.figures, carrier => {
 			const given = Array.filter(GIFTS, gift => gift.id === this.choice.gifts[carrier.place])
-			carrier.wear(NOTHING.body, NOTHING.knack)
+			carrier.wear(NOTHING)
 			return Array.map(given, gift => {
-				carrier.wear(gift.body, gift.knack)
+				carrier.wear(gift)
 				return {carrier, touch: gift.give(carrier, this)}
 			})
 		})
@@ -217,11 +219,15 @@ export abstract class Game {
 		const [first, ...others] = lands
 		this.land.lay([first, ...Array.filter(others, (land, n) => land.from !== lands[n]?.from)])
 		this.giants.line(
-			Array.map(sections, section => ({
-				first: section.first,
-				from: section.land.first,
-				kinds: some(GIANTS, section.giants)
-			})),
+			Array.map(sections, section => {
+				const kinds = some(GIANTS, section.giants)
+				return {
+					first: section.first,
+					from: section.land.first,
+					high: section.land.hasTall ? Array.filter(kinds, kind => kind.isHigh) : [],
+					kinds
+				}
+			}),
 			kept
 		)
 	}
@@ -340,12 +346,13 @@ export abstract class Game {
 
 	// One step of any rider: what the sliders say, bent by the gifts and drawn by friends. Who stands on somebody goes where they go.
 	ride(figure: Figure, dt: number) {
-		figure.begin(dt, this.choice.sliders)
+		if (figure.begin(dt, this.choice.sliders) && !this.isLate && this.isNear(figure)) sparked(this, figure, 18)
 		if (Option.isSome(figure.rider.on)) return
-		// Whose gift throws it the highest.
+		if (figure.isNew()) figure.rider.bend(FIRST)
+		// Whose gift throws it the highest. What somebody new carries does nothing yet, to nobody.
 		const thrown = {by: figure, up: 0}
 		for (const gift of this.gifts) {
-			gift.touch(figure, dt)
+			if (!figure.isNew() && !gift.carrier.isNew()) gift.touch(figure, dt)
 			if (figure.rider.tossed.up > thrown.up) {
 				thrown.by = gift.carrier
 				thrown.up = figure.rider.tossed.up
@@ -417,7 +424,7 @@ export abstract class Game {
 		giant.answer(figure.rider, met, this.time)
 		if (met === 'breaks') this.shatter({at: this.time, giant, part: 0}, figure)
 		else if (Predicate.isNumber(met)) this.shatter({at: this.time, giant, part: met}, figure)
-		else this.baffle(giant, figure)
+		else if (met === 'bounces') this.baffle(giant, figure)
 	}
 
 	// The heart is still there, and somebody feels it.

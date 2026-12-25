@@ -1,6 +1,6 @@
 import {assert, describe, it} from '@effect/vitest'
 
-import {Array, Function, HashSet, Option, Predicate, Struct, pipe} from 'effect'
+import {Array, Function, HashSet, MutableHashSet, Number, Option, Predicate, Struct, pipe} from 'effect'
 
 import {lead} from './still.ts'
 import {World} from './world.ts'
@@ -64,7 +64,7 @@ describe('the ride', () => {
 	it('goes on past every giant under a thumb that never lifts', () => {
 		for (const giant of GIANTS) {
 			const choice = changed(TODAY, Change.cases.Lined.make({axis: 'giants', variants: [giant.id]}))
-			assert.isAbove(ride(90, {choice, thumb: Function.constTrue}).passed, 5, giant.name)
+			assert.isAbove(ride(90, {choice, thumb: Function.constTrue}).passed, 4, giant.name)
 		}
 	})
 
@@ -86,6 +86,56 @@ describe('the ride', () => {
 		assert.isAtLeast(ride(120).tall, 3)
 		// A friend's gift may throw whoever the computer rides up there.
 		assert.strictEqual(ride(120, {choice: PLAIN, thumb: Function.constFalse}).tall, 0)
+	})
+
+	it('gives a heart to a thumb that comes down right before it, not to one that never left', () => {
+		for (const isFresh of [true, false]) {
+			const world = alone()
+			world.press()
+			if (isFresh) world.lift()
+			for (const _ of Array.range(1, 2 * FRAMES)) world.step(1 / FRAMES)
+			const giant = world.giants.get(0)
+			world.mine.rider.start(giant.s - giant.front - 40, giant.x, giant.y)
+			world.mine.rider.y = giant.y + giant.heart
+			world.mine.rider.vs = 60
+			world.mine.rider.vy = 0
+			world.mine.rider.sure = true
+			if (isFresh) world.press()
+			for (const _ of Array.range(1, FRAMES)) world.step(1 / FRAMES)
+			assert.strictEqual(world.giants.isBroken(giant), isFresh)
+		}
+	})
+
+	it('takes back what the computer broke for show, but not what friends broke', () => {
+		const world = alone()
+		for (const _ of Array.range(1, 40 * FRAMES)) world.step(1 / FRAMES)
+		assert.isAbove(MutableHashSet.size(world.giants.broke), 0)
+		assert.lengthOf(world.save().broke, 0)
+		// A part of a giant whose heart is gone only here.
+		const [heart = 0] = Array.fromIterable(world.giants.broke)
+		world.hear(News.cases.Broke.make({at: world.time, giant: Number.increment(heart), place: 1}))
+		world.press()
+		assert.deepStrictEqual(Array.fromIterable(world.giants.broke), [Number.increment(heart)])
+		assert.lengthOf(world.won, 0)
+	})
+
+	it('loosens the heart of the tortoise with a soft landing, and the next press breaks it, but no thumb that rests', () => {
+		const world = alone()
+		world.choose(changed(TODAY, Change.cases.Lined.make({axis: 'giants', variants: [VariantId.make('tortoise')]})))
+		const giant = world.giants.get(0)
+		const landings = Array.map([true, false, true], (hold, landing) => {
+			world.mine.rider.start(giant.s - giant.front, giant.x, giant.y)
+			world.mine.rider.y = giant.y + giant.heart
+			world.mine.rider.vs = 30
+			world.mine.rider.vy = -10
+			world.mine.rider.eased = true
+			world.mine.rider.hold = hold
+			world.time = Number.increment(landing)
+			giant.move(1 / FRAMES, {all: [], now: world.time, people: []})
+			world.meet(world.mine, 1 / FRAMES)
+			return world.giants.isBroken(giant)
+		})
+		assert.deepStrictEqual(landings, [false, false, true])
 	})
 
 	it('can be won with every way to steer', () => {
@@ -112,6 +162,9 @@ describe('the ride', () => {
 // A game of three people, seen from the first place, with everybody where a friend at this place says so.
 function together(place: Place, ahead: number) {
 	const world = alone()
+	// The first press of all puts you elsewhere.
+	world.press()
+	world.lift()
 	world.figure(place).rider.s = world.mine.rider.s + ahead
 	world.move(
 		Array.map(world.others(world.mine), friend => friend.mark()),
@@ -180,6 +233,7 @@ describe('friends', () => {
 			},
 			{dice: 4711, run: Run.make('1')}
 		)
+		flyer.press()
 		const giant = pipe(
 			Array.makeBy(8, n => flyer.giants.get(n)),
 			Array.findFirst(Struct.get('isTall')),
@@ -190,7 +244,6 @@ describe('friends', () => {
 		flyer.mine.rider.copy(friend.rider)
 		flyer.mine.rider.y += 3
 		flyer.mine.rider.air = true
-		flyer.press()
 		flyer.step(1 / FRAMES)
 		const word = Word.make({rule: tall.id, to: 2, values: [giant.n]})
 		assert.deepStrictEqual(told, [Deed.cases.Said.make({word})])
@@ -202,6 +255,17 @@ describe('friends', () => {
 		other.figure(2).appear(giant.s - 130, 0, 60)
 		other.hear(News.cases.Said.make({place: 1, word}))
 		for (const flown of [flyer.mine, other.figure(1)]) assert.isTrue(flown.isThrownBy(2, giant.n))
+	})
+
+	it('meet who joins them ahead, with room to try the thumb and near enough to come along', () => {
+		for (const at of [0, 700, 1500, 2300]) {
+			const world = alone()
+			world.figure(1).rider.s = at
+			world.move([world.figure(1).mark()], [0, 1], 0)
+			world.press()
+			assert.isTrue(Number.between(world.mine.rider.s - at, {maximum: 420, minimum: 45}), `from ${at}`)
+			assert.isAbove(world.giants.next(world.mine.rider.s).s - world.mine.rider.s, 150)
+		}
 	})
 
 	it('are followed by the wind, the computer is not', () => {

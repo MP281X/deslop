@@ -13,6 +13,8 @@ import type {Frame, Vector} from '#rig/space.ts'
 const CHEST = 25
 // Seconds after a friend's throw in which a rider still gets up to a heart too high for one.
 const THROWN = 3
+// After so many seconds a thumb that came down is just there.
+const FRESH = 1.2
 
 // How a giant looks, as plain names and numbers: what a look on the page draws. The figures file is written by src/sculpt.
 export type Body = {
@@ -57,6 +59,8 @@ export type Fling = {
 export type GiantKind = Variant & {
 	readonly body: Body
 	readonly giant: (n: number, stand: Stand, land: Ground) => Giant
+	// Whether its heart may hang too high for one rider.
+	readonly isHigh: boolean
 }
 
 // What happens when a rider comes to a giant: nothing, through its heart, off it, past it without touching the heart, or a number: that part of it is knocked out.
@@ -111,6 +115,8 @@ export abstract class Giant {
 	// If the giant itself says when the thumb is down.
 	readonly tune: Tune = []
 	protected readonly dark: number = 19
+	// Whether one can fly past its heart and wonder why.
+	protected readonly isPassed: boolean = true
 	// Until when it stands still, because a friend throws somebody at it.
 	still = -9
 	// One frame a bone, twelve times a second.
@@ -190,21 +196,62 @@ export abstract class Giant {
 		return Math.hypot(this.s - this.front - rider.s, this.above(rider))
 	}
 
+	// Whether this rider, just before the heart, flies past it if the thumb stays as it is and nothing draws them in.
+	misses(rider: Rider) {
+		const ahead = this.ahead(rider)
+		if (
+			!this.isPassed ||
+			!rider.air ||
+			!Number.between(ahead, {maximum: 32, minimum: 14}) ||
+			rider.vs < 20 ||
+			this.up > 0.2
+		) {
+			return false
+		}
+		if (rider.sure && this.draws(rider) && !this.isBeyond(rider)) return false
+		const left = ahead / rider.vs
+		const falls = rider.feel.gravity * (rider.hold ? rider.feel.dive : 1)
+		const above = this.above(rider) - rider.vy * left + (falls / 2) * left * left
+		return Math.hypot(above, this.across(rider) - rider.vx * left) > this.reach + 5
+	}
+
 	// Towards the heart, or `short` metres below it.
 	protected pull(rider: Rider, dt: number, short = 0) {
-		if (this.isTall && rider.thrown > THROWN) return
+		if (this.isBeyond(rider)) return
 		const left = Number.max(0.1, this.ahead(rider) / Number.max(rider.vs, 20))
 		rider.nudge(
 			0,
 			clamp((this.across(rider) / left - rider.vx) * 4, -40, 40) * dt,
-			clamp(((this.above(rider) - short) / left + 16 * left - rider.vy) * 7, -70, 95) * dt
+			clamp(((this.above(rider) - short) / left + 16 * left - rider.vy) * 7, -70, rider.hold ? 170 : 95) * dt
 		)
 	}
 
-	// Thumb up and the heart lit: it draws you in, also when you come a little short. Holding still dives under it.
+	// A thumb that comes down right before the heart means the heart, not the grass below it. One that is there for long dives under it.
+	protected grabs(rider: Rider) {
+		return (
+			!rider.hold ||
+			(rider.eased &&
+				rider.held < FRESH &&
+				Number.between(this.ahead(rider), {maximum: 48, minimum: 0}) &&
+				Math.abs(this.above(rider)) < 20 &&
+				Math.abs(this.across(rider)) < 22)
+		)
+	}
+
+	// Thumb up and the heart lit: it draws you in, also when you come a little short.
 	draw(rider: Rider, dt: number) {
+		if (rider.sure && this.draws(rider)) this.pull(rider, dt)
+	}
+
+	// Whether a lit heart draws this rider in.
+	protected draws(rider: Rider) {
 		const isNear = Number.between(this.ahead(rider), {maximum: 58, minimum: 0}) && Math.abs(this.above(rider)) <= 24
-		if (rider.sure && !rider.hold && rider.air && isNear) this.pull(rider, dt)
+		return rider.air && isNear && this.grabs(rider)
+	}
+
+	// Too tall for whoever was not thrown just now.
+	private isBeyond(rider: Rider) {
+		return this.isTall && rider.thrown > THROWN
 	}
 
 	// One step of a rider near it.

@@ -1,4 +1,4 @@
-// A tortoise like a hill, its heart open on its back. Get above it, then press: a slam. Too soft and its back throws you up again. A friend at its nose pulls it down, and its heart lies open to whoever comes behind.
+// A tortoise like a hill, its heart open on its back. Get above it, then press: a slam. Too soft and its back throws you up again, but the heart is loose for you then, and your next press breaks it however soft. A friend at its nose pulls it down, and its heart lies open to whoever comes behind.
 import {Array, Number} from 'effect'
 
 import {Beast} from './beast.ts'
@@ -26,6 +26,8 @@ const NOSE = 1.41
 const SLAM = 35
 // How far from the heart one may land.
 const MOUTH = 12.3
+// So many seconds after a first knock at its heart it is loose, and any second press breaks it. Only the phone that knocked knows, and its rider is the one who comes down again.
+const LOOSE = 7
 // How far it tips over its hind legs.
 const TIP = 0.32
 // For so many seconds after somebody was at its nose.
@@ -110,6 +112,8 @@ const BODY: Body = {
 class Tortoise extends Beast {
 	override readonly isWide = false
 	override readonly low = 95
+	// It throws back whoever comes down on it, and that says enough.
+	protected override readonly isPassed = false
 	override readonly early = 40
 	override front = 0
 	override heart = TOP * this.clay()
@@ -119,10 +123,12 @@ class Tortoise extends Beast {
 	private tip = 0
 	private pulled = -9
 	private neck = 1
+	private knocked = -9
 
 	override retime(seconds: number) {
 		super.retime(seconds)
 		this.pulled += seconds
+		this.knocked += seconds
 	}
 
 	protected sway() {
@@ -157,6 +163,14 @@ class Tortoise extends Beast {
 		return this.y + Number.max(shell, ball > 0 ? this.heart + Math.sqrt(ball) : 0)
 	}
 
+	private isInside(rider: Rider) {
+		return Math.hypot(this.ahead(rider), this.across(rider)) < MOUTH * this.size ** 0.5
+	}
+
+	private isLoose(now: number) {
+		return Number.between(now - this.knocked, {maximum: LOOSE, minimum: 0.3})
+	}
+
 	// Down on its back: hard into its mouth breaks the heart, anywhere else throws you off.
 	private landed(rider: Rider) {
 		const ahead = this.ahead(rider)
@@ -167,8 +181,8 @@ class Tortoise extends Beast {
 			rider.put({s: rider.s, x: rider.x, y: top})
 			return 'misses'
 		}
-		// A slam is a press: neither a thumb that rests nor one that never lifts.
-		return rider.hold && rider.eased && rider.vy < -SLAM && Math.hypot(ahead, across) < MOUTH * this.size ** 0.5
+		// A slam is a press: neither a thumb that rests nor one that never lifts. It is enough at once.
+		return this.isInside(rider) && rider.hold && rider.eased && (rider.vy < -SLAM || this.isLoose(this.now))
 			? 'breaks'
 			: 'bounces'
 	}
@@ -195,6 +209,7 @@ class Tortoise extends Beast {
 			rider.light()
 		} else if (met === 'bounces') {
 			this.hit = this.now
+			if (rider.air && this.isInside(rider)) this.knocked = this.now
 			this.throwOff(rider)
 		} else {
 			super.answer(rider, met)
@@ -226,7 +241,8 @@ class Tortoise extends Beast {
 		const over = smooth(3.3 * clay, 1.95 * clay, Math.hypot(this.s - rider.s, rider.x - this.x))
 		this.neck = mix(this.neck, 1 - over * 0.8, 0.4)
 		return tortoiseFrames({
-			beat: mood.beat,
+			// Loose, it swells and hammers.
+			beat: this.isLoose(mood.time) ? 1.2 + 0.16 * Math.sin(mood.time * 24) : mood.beat,
 			lift: -flinch * 0.03 + Math.abs(mood.laugh) * 0.05,
 			neck: this.neck + flinch * 0.5,
 			nod: mood.nod + flinch * 0.9,
@@ -241,5 +257,6 @@ export const tortoise: GiantKind = {
 	body: BODY,
 	giant: (n, stand, land) => new Tortoise(n, stand, {body: BODY, isHigh: false, land}),
 	id: VariantId.make('tortoise'),
+	isHigh: false,
 	name: 'Tortoise'
 }

@@ -9,7 +9,7 @@ const plugins = [
 		transformIndexHtml: (_html, context) =>
 			pipe(
 				Record.keys({...context.bundle}),
-				Array.filter(name => pipe(name, String.match(/(?:rider|scenery|stilts)[^/]*\.bin$/u), Option.isSome)),
+				Array.filter(name => pipe(name, String.match(/(?:rider|scenery|antlers)[^/]*\.bin$/u), Option.isSome)),
 				Array.map(name => ({
 					attrs: {as: 'fetch', crossorigin: '', href: `/${name}`, rel: 'preload'},
 					injectTo: 'head' as const,

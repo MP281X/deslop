@@ -20,11 +20,13 @@ const DEEP = 7
 // And to its ears.
 const WIDE = 9
 // The heart of a larger one hangs no higher than this, unless it is too tall for one: then it is in the middle.
-const TOP = 55
+const TOP = 42
+// So many metres of the heads beside it still count as the cage.
+const EDGE = 2.5
 // So long the heads above hang in the air until you are through.
 const HANG = 0.42
 // From so many metres above or below the heart it draws you in.
-const FROM_NEAR = 10
+const FROM_NEAR = 14
 // And from so many when a head is out.
 const FROM_FAR = 26
 
@@ -173,13 +175,11 @@ class Totem extends Beast {
 		}
 		if (Math.abs(this.x - rider.x) > WIDE * this.size || rider.hurt < 0.35) return 'misses'
 		const high = rider.y + 1.3 - this.y
+		if (Math.abs(high - this.heart) < (HIGH / 2 + EDGE) * this.size) return goes(rider)
 		return pipe(
 			this.heads,
 			Array.findFirst(head => Number.between(high, {maximum: head.y + HIGH * this.size, minimum: head.y})),
-			Option.match({
-				onNone: Function.constant<Met>('misses'),
-				onSome: head => (head === this.cage || !rider.sure ? goes(rider) : head.part)
-			})
+			Option.match({onNone: Function.constant<Met>('misses'), onSome: head => (rider.sure ? head.part : goes(rider))})
 		)
 	}
 
@@ -220,5 +220,6 @@ export const totem: GiantKind = {
 	body: BODY,
 	giant: (n, stand, land) => new Totem(n, stand, {body: BODY, isHigh: true, land}),
 	id: VariantId.make('totem'),
+	isHigh: true,
 	name: 'Totem'
 }

@@ -1,5 +1,5 @@
 // The wind fetches whoever fell behind: it gathers around them and throws them over everybody's heads, or through the heart that stands in between, if that asks for nothing but speed.
-import {Array, Number, Option, Schema} from 'effect'
+import {Array, Number, Option, Schema, pipe} from 'effect'
 
 import {Rule} from './rule.ts'
 import type {RuleKind} from './rule.ts'
@@ -44,9 +44,13 @@ class Gust extends Rule {
 		})
 	}
 
-	// How far the last one is behind the first.
+	// How far the last one is behind the first. Who just came down ahead of everybody does not count.
 	private behind(figure: Figure) {
-		const all = Array.map(this.game.people, place => this.game.figure(place).rider.s)
+		const all = pipe(
+			this.game.people,
+			Array.filter(place => place === figure.place || !this.game.figure(place).isNew()),
+			Array.map(place => this.game.figure(place).rider.s)
+		)
 		return Array.every(all, s => s >= figure.rider.s)
 			? Array.reduce(all, figure.rider.s, Number.max) - figure.rider.s
 			: 0

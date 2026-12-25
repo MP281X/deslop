@@ -1,7 +1,7 @@
 // The camera: low, behind and a little to the right. It hangs back when you dive and swings round when something breaks.
 import {Array, Number, Option, pipe} from 'effect'
 
-import type {Rider} from './rider.ts'
+import type {Rider, Spot} from './rider.ts'
 import type {World} from './world.ts'
 
 import {add, clamp, cross, dot, mix, normal, scale, smooth, sub} from '#rig/space.ts'
@@ -39,6 +39,8 @@ export class Camera {
 	private fast = 0
 	private over = 0
 	private hit = 0
+	// How much there is to aim at just ahead.
+	private aims = 0
 	// Friends close by: how much of a crowd they are, and where its middle is from you.
 	private many = 0
 	private beside = 0
@@ -46,6 +48,8 @@ export class Camera {
 	// Hand in hand with others: all of the chain is in the picture.
 	private chain = 0
 	private isReady = false
+	// Where you would come down if you pressed now.
+	below: Spot = {s: 0, x: 0, y: 0}
 	// Which way is right, up and ahead, and how much of the picture a metre fills one metre away.
 	private right: Vector = [1, 0, 0]
 	private top: Vector = [0, 1, 0]
@@ -67,22 +71,26 @@ export class Camera {
 		this.side = clamp(mix(this.side, rider.x, share(6)), rider.x - 0.55, rider.x + 0.55)
 		// Where you would come down if you pressed now stays in the picture, so you can choose the moment.
 		if (rider.air) {
-			const below = world.pilot.below(rider)
-			const angle = Math.atan2(below.y - this.low, below.s - rider.s + 8.5)
+			this.below = world.pilot.below(rider)
+			const angle = Math.atan2(this.below.y - this.low, this.below.s - rider.s + 8.5)
 			// Flicked off, that is right below, and looking down there you would lose yourself.
 			const most = rider.vs < 0 && rider.thrown < 3 ? 0.25 : 0.7
 			this.tilt = mix(this.tilt, clamp(this.pitch - (angle + 0.46), 0, most), share(5))
 		} else {
+			this.below = rider
 			this.tilt = mix(this.tilt, 0, share(4))
 		}
 		this.high = mix(this.high, smooth(5, 24, rider.y - world.land.height(rider.x, rider.s)), share(3))
 		this.fast = mix(this.fast, smooth(30, 90, rider.speed()), share(2.5))
 		this.hit = mix(this.hit, smooth(0.95, 0.3, world.slow), share(5))
-		this.gather(world, rider, share(1))
+		const giant = world.giants.next(rider.s)
+		const isAiming = !world.giants.isBroken(giant)
+		this.aims = mix(this.aims, isAiming ? smooth(300, 170, giant.s - rider.s) : 0, share(1.6))
+		this.gather(world, rider, share(world.missed.since < 1.4 ? 9 : 1))
 		this.isReady = true
 	}
 
-	// People this near should be in the picture, whatever they do there.
+	// People this near should be in the picture, whatever they do there, and a heart you are about to miss, so you see why.
 	private gather(world: World, rider: Rider, share: number) {
 		const crowd = {many: 0, x: 0, y: 0}
 		for (const place of world.people) {
@@ -92,6 +100,11 @@ export class Camera {
 			crowd.x += (friend.x - rider.x) * near
 			crowd.y += (friend.y - rider.y) * near
 		}
+		const looks = 1.6 * smooth(0.75, 0.45, world.missed.since)
+		const [x, y] = world.missed.at
+		crowd.many += looks
+		crowd.x += clamp(x - rider.x, -22, 22) * looks
+		crowd.y += clamp(y - rider.y, -30, 30) * looks
 		this.chain = mix(this.chain, world.mine.isStruck(world.time) ? 1 : 0, share)
 		this.many = mix(this.many, Number.min(1, crowd.many), share)
 		this.beside = mix(this.beside, crowd.x / (1 + crowd.many), share)
@@ -118,7 +131,8 @@ export class Camera {
 			Array.findLast(pieces => pieces.isBurst()),
 			Option.exists(pieces => pieces.giant.n % 2 === 1)
 		)
-		const around = (isTall ? 0.27 : 0.4) + this.hit * (isLeft ? -0.95 : 0.5)
+		// Before a giant it looks along your way, not across it: who slides until the heart is over them then flies into it, not past its right side.
+		const around = (isTall ? 0.27 : 0.4) * (1 - this.aims * 0.75) + this.hit * (isLeft ? -0.95 : 0.5)
 		const x = this.side + Math.sin(around) * away
 		const s = world.mine.rider.s - Math.cos(around) * away
 		const low = Number.max(this.y + 2.5 - this.up * 3.4 + this.hit * 2.5, world.land.height(x, s) + 1.5)
@@ -131,13 +145,20 @@ export class Camera {
 		const open = Math.tan(view / 2)
 		const dx = this.side + this.beside * (0.6 + this.chain * 0.7) - x
 		const ds = world.mine.rider.s - s
-		const yaw = Math.atan2(dx, ds) + Math.atan((isTall ? 0.3 : 0.34) * (1 - this.many * 0.85) * open * this.aspect)
+		const yaw =
+			Math.atan2(dx, ds) +
+			Math.atan((isTall ? 0.3 : 0.34) * (1 - this.many * 0.85) * (1 - this.aims * 0.5) * open * this.aspect)
 		const pitch =
 			Math.atan2(this.y + this.above + 1.7 - y, Math.hypot(dx, ds)) +
 			Math.atan((0.3 + this.up * 0.42 - this.hit * 0.2 - this.high * 0.2) * open) -
 			this.tilt
 		this.low = y
 		this.pitch = pitch + this.tilt
+		// Whatever it looks at, your head stays in the picture.
+		const front = Number.max(
+			pitch,
+			Math.atan2(world.mine.rider.y + 2.4 - y, Math.hypot(dx, ds)) - Math.atan(open * 0.84)
+		)
 		this.yaw = yaw
 		this.half = Math.atan(open * Number.max(1, this.aspect)) + 0.35
 		this.pixels = this.height / 2 / open
@@ -145,7 +166,7 @@ export class Camera {
 		this.aim(
 			world,
 			[x, y, this.origin - s],
-			[Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), -Math.cos(yaw) * Math.cos(pitch)],
+			[Math.sin(yaw) * Math.cos(front), Math.sin(front), -Math.cos(yaw) * Math.cos(front)],
 			open
 		)
 	}

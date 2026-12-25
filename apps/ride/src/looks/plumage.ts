@@ -131,7 +131,7 @@ vec3 parted(Body b, vec3 c) {
 		// Only yours has a pale ring.
 		spot: `
 	float r = length(q);
-	return vec4(mix(vec3(0.05, 0.07, 0.20), vec3(1.0, 0.95, 0.82), distance(riders[who].xz, org.yz) < 0.01 ? crisp(0.84, r) * (1.0 - crisp(0.93, r)) : 0.0), 1.0);`,
+	return vec4(mix(vec3(0.05, 0.07, 0.20), vec3(1.0, 0.95, 0.82), abs(riders[who].x - org.y) < 0.01 ? crisp(0.84, r) * (1.0 - crisp(0.93, r)) : 0.0), 1.0);`,
 		stand: `
 	float h = mix(0.55, 1.15, b.r.z) * b.grow, lift = min(clamp(0.30 + 0.25 * b.r.y + b.wind * 0.10 + length(b.push) * 0.35, 0.12, 0.9), b.high / max(h, 0.01));
 	vec3 t = normalize(vec3((b.r.w - 0.5) * 0.8 + b.push.x * 0.4 - clamp(b.l.w * 3.0, -0.8, 0.8), 0.0, clamp(b.l.z * 8.0, -1.0, 1.0))), w = b.foot + t * b.a.y * h;

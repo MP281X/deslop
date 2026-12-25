@@ -1,10 +1,10 @@
-// The skeleton of a serpent, its ribs along the best line to its own head. Ride through it: every rib breaks, makes you faster and opens its mouth wider. What you miss a friend breaks.
+// The skeleton of a serpent, its ribs along the best line to its own head. Ride through it: every rib breaks, makes you faster and opens its mouth wider. Anybody on the grass at its nose, a friend ahead or you, makes it gape: then fewer are enough.
 import {Array, Function, MutableHashSet, Number, Option, Predicate, pipe} from 'effect'
 
 import {Beast, SPARED, goes} from './beast.ts'
 import type {Kind, Mood} from './beast.ts'
 import {isDown} from './giant.ts'
-import type {Body, GiantKind, Met, Tune} from './giant.ts'
+import type {Around, Body, GiantKind, Met, Tune} from './giant.ts'
 
 import {Rider} from '#game/rider.ts'
 import type {Spot} from '#game/rider.ts'
@@ -20,11 +20,15 @@ const CLAY = 25.5
 const FIRST = 148
 const LAST = 18
 // How near you break one.
-const NEAR = 6.2
+const NEAR = 7.5
 // How much faster it makes you.
 const FASTER = 1.1
 // So many broken ribs, by whoever, and its mouth is wide enough.
-const OPEN = 9
+const OPEN = 7
+// As many ribs is somebody worth who rides on the grass at its nose.
+const BAIT = 3
+// And so many metres before it that is.
+const NOSE = 55
 // The land before a giant is the same everywhere, so these fit it.
 const TUNES: readonly Tune[] = [
 	// One long dive, up and away.
@@ -128,6 +132,8 @@ class Serpent extends Beast {
 	private readonly ribs: readonly Spot[]
 	// Its mouth: 0 shut, 1 wide enough.
 	private mouth = 0
+	private bait = 0
+	private isBaited = false
 
 	constructor(n: number, stand: Stand, options: Kind) {
 		super(n, stand, options)
@@ -158,7 +164,14 @@ class Serpent extends Beast {
 	}
 
 	protected sway() {
-		this.mouth = clamp(MutableHashSet.size(this.lost) / OPEN, 0, 1)
+		this.mouth = clamp((MutableHashSet.size(this.lost) + this.bait * BAIT) / OPEN, 0, 1)
+	}
+
+	override move(dt: number, around: Around) {
+		this.isBaited = false
+		for (const rider of around.all) this.isBaited ||= !rider.air && this.s - rider.s < NOSE && this.s - rider.s > -15
+		this.bait = clamp(this.bait + (this.isBaited ? dt / 0.4 : -dt), 0, 1)
+		super.move(dt, around)
 	}
 
 	// The part this rider is at, 0 for none.
@@ -176,8 +189,12 @@ class Serpent extends Beast {
 	}
 
 	override answer(rider: Rider, met: Met) {
-		if (Predicate.isNumber(met)) rider.hasten(FASTER)
-		else super.answer(rider, met)
+		if (Predicate.isNumber(met)) {
+			rider.hasten(FASTER)
+			rider.light()
+		} else {
+			super.answer(rider, met)
+		}
 	}
 
 	// Close to its ribs it leads you from one to the next.
@@ -205,8 +222,12 @@ class Serpent extends Beast {
 		this.lead(rider, dt)
 		if (ahead > 58) return 'misses'
 		if (this.isAt(rider, 7.4)) return this.mouth < 1 && rider.hurt > SPARED ? 'bounces' : goes(rider)
-		if (rider.sure && rider.air && ahead > 0 && Math.abs(this.above(rider)) < 14) this.pull(rider, dt * 0.6)
+		if (rider.sure && this.draws(rider)) this.pull(rider, dt * (0.4 + this.mouth))
 		return 'misses'
+	}
+
+	protected override draws(rider: Rider) {
+		return rider.air && Number.between(this.ahead(rider), {maximum: 58, minimum: 0}) && Math.abs(this.above(rider)) < 20
 	}
 
 	// Whoever comes flying high above its ribs dives down to them first.
@@ -269,5 +290,6 @@ export const serpent: GiantKind = {
 	body: BODY,
 	giant: (n, stand, land) => new Serpent(n, stand, {body: BODY, isHigh: false, land}),
 	id: VariantId.make('serpent'),
+	isHigh: false,
 	name: 'Serpent'
 }

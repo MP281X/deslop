@@ -99,6 +99,8 @@ class Seat {
 
 	free() {
 		this.isTaken = false
+		// The computer never learned anything, nor did whoever comes next.
+		this.figure.rode = 0
 		this.line = Option.none()
 	}
 

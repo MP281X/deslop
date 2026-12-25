@@ -85,6 +85,7 @@ class Hands extends Rule {
 			figure.rider.thrown > 0.5 &&
 			Option.isNone(figure.rider.on) &&
 			this.game.isPerson(figure.place) &&
+			!figure.isNew() &&
 			pipe(
 				this.links,
 				Array.get(figure.place),

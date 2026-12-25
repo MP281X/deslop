@@ -18,7 +18,7 @@ import type {Place} from '#room/contract.ts'
 // Metres before a giant from which friends come together, and from which a throw still reaches its heart.
 const SEEN = 295
 const NEAR = 20
-// Coming down at least this fast, or with the thumb down, is a dive: drifting onto the computer's rider stays an ordinary hop.
+// Coming down at least this fast, or with the thumb down, is a dive: drifting onto the computer's rider stays an ordinary hop, but for somebody who does not know yet what a friend is for.
 const DIVE = -34
 // Seconds after a miss in which you are thrown again, at a giant of any size.
 const AGAIN = 5
@@ -77,14 +77,14 @@ function wayDown(game: Game, figure: Figure) {
 	return Array.reduce(ways, Array.head(ways), (best, way) => Option.map(best, one => (way.away < one.away ? way : one)))
 }
 
-// Off into the heart, if the thumb stays up, whatever a gift does to its weight now. Says whether it is within reach.
+// Off into the heart, whatever a gift does to its weight now. Most of the way the thumb weighs nothing: whoever just learned to dive presses here too. Says whether it is within reach.
 function aim(rider: Rider, giant: Giant, gravity: number) {
 	const along = giant.s - giant.front - rider.s
 	if (!Number.between(along, {maximum: 150, minimum: rider.hurt < AGAIN ? 4 : NEAR})) return false
 	const seconds = clamp(along / 62, 0.95, 2.2)
 	const up = Number.decrement(giant.y + giant.heart - rider.y)
 	rider.fling({
-		rise: seconds * 0.6,
+		rise: seconds * 0.75,
 		vs: along / seconds,
 		vx: (giant.x + giant.aside - rider.x) / seconds,
 		vy: up / seconds + (gravity * seconds) / 2
@@ -223,7 +223,7 @@ class Tall extends Rule {
 		if (isAway(figure)) return
 		if (!isFlicked(figure.rider)) gather(figure.rider, crew(this.game, figure), dt)
 		meet(this.game, figure, dt)
-		const isDive = figure.rider.hold || figure.rider.vy < DIVE
+		const isDive = figure.rider.hold || figure.rider.vy < DIVE || figure.isNew()
 		pipe(
 			this.game.others(figure),
 			Array.findFirst(friend =>

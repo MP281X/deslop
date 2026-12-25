@@ -1,5 +1,5 @@
 // One rider with a body: what it shows, twelve times a second, and where it is, every frame. A look draws exactly this.
-import {Array, Number, Option, Schema} from 'effect'
+import {Array, Function, Number, Option, Schema} from 'effect'
 
 import {Rider, SLOWEST, quicker} from './rider.ts'
 import type {Knack, Sliders, Spot} from './rider.ts'
@@ -21,13 +21,21 @@ const APART = 150
 // So long after the last news the computer steers a rider, and looks up twenty times a second.
 const QUIET = 0.35
 const BLINK = 0.05
+// So many seconds somebody rides with nothing but their thumb, and friends who throw. Then their gift wakes, and they climb on friends and take their hands.
+const LEARNS = 25
 // How much larger than life the riders are.
 export const GROWN = 1.75
 // A rider without a gift.
 export const PLAIN: Build = {board: 1, hands: 1, size: 1}
 
+// Where a game begins: two hills to try the thumb on, and then the first giant.
+export const START = -230
+
 // How large a gift makes the rider, its board and its hands.
 export type Build = {readonly board: number; readonly hands: number; readonly size: number}
+
+// What a gift is to the one who carries it.
+export type Given = {readonly body: Build; readonly knack: Knack}
 
 // What a rule between riders can have a body do.
 export type Struck = typeof Struck.Type
@@ -91,6 +99,8 @@ export class Figure {
 	readonly seed: number
 	// How it differs from others, for its gift.
 	body = PLAIN
+	private given: Given = {body: PLAIN, knack: Function.constVoid}
+	private isAwake = true
 	// The friend whose ribbon holds this one in this step, or itself.
 	private tied: Figure = this
 	// For drawing: how far the cape is spread and how far a ribbon is out, 0 to 1, and whose it is or was.
@@ -105,7 +115,7 @@ export class Figure {
 	private pitch = 0
 
 	constructor(place: Place, steering: Steering, land: Ground) {
-		const s = [4, 17, 24, 32][place] ?? 0
+		const s = START + ([4, 17, 24, 32][place] ?? 0)
 		const x = [0, -6.5, 6, 9.5][place] ?? 0
 		this.place = place
 		this.land = land
@@ -119,15 +129,25 @@ export class Figure {
 	}
 
 	// Everything its gift is to itself: how it looks, and what it changes before each step.
-	wear(body: Build, knack: Knack) {
-		this.body = body
-		this.rider.knack = knack
+	wear(given: Given) {
+		this.given = given
+		this.isAwake = !this.isNew()
+		this.body = this.isAwake ? given.body : PLAIN
+		this.rider.knack = this.isAwake ? given.knack : Function.constVoid
 	}
 
-	// A step begins, still without what gifts do to it.
+	// Somebody whose thumb came down for the first time a moment ago.
+	isNew() {
+		return this.rode > 0 && this.rode < LEARNS
+	}
+
+	// A step begins, still without what gifts do to it. Says whether its own woke up now.
 	begin(dt: number, sliders: Sliders) {
+		const isChanged = this.isAwake === this.isNew()
+		if (isChanged) this.wear(this.given)
 		this.tied = this
 		this.rider.begin(dt, sliders)
+		return isChanged && this.isAwake
 	}
 
 	tie(friend: Figure) {
@@ -298,7 +318,7 @@ export class Figure {
 			hurt: within(this.rider.hurt, 9),
 			idle: within(this.idle, 9),
 			on: this.rider.on,
-			rode: within(this.rode, 9),
+			rode: within(this.rode, LEARNS),
 			s: within(this.rider.s, REACH.along),
 			slow: within(this.slow, 1),
 			speed: within(this.rider.along, REACH.speed),

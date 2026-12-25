@@ -175,7 +175,7 @@ vec3 shadowed(vec3 c, float s) {
 			'return vec4((s.made == EARTH ? card(whose(vec2(s.at.x, -s.at.z)), 1.0 + s.seed * 4.99) : s.c) * (s.a.y > 0.0 ? 1.08 : 0.8), 1.0);',
 		// The ground itself in the shade, and round your own shadow a ring in the colour of your scarf.
 		spot: `
-	float r = length(q), mine = 1.0 - step(0.01, distance(riders[who].xz, org.yz));
+	float r = length(q), mine = 1.0 - step(0.01, abs(riders[who].x - org.y));
 	g.w.y = hh(g.p);
 	vec3 c = ground(g);
 	if (g.vein.z - g.w.y > 0.3) c = water(1);
