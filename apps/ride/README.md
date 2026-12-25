@@ -45,6 +45,7 @@ A giant may have up to 15 parts that come off one by one (`bones` says which): `
 
 - A look never asks which land, giant or gift this is, only what the word is told: `tone` has the colours of a place's ground from `o` on, `air` its haze. So a new one appears in every look, and a kind a look does not know looks like the rest.
 - A pattern on the ground repeats within 256 metres, because places start over there. Its cells go into 256 a whole number of times.
+- A land falls and climbs by hundreds of metres: count heights from `level`, not from 0.
 - Nothing is placed by the screen's own dots: strokes would swim over the things.
 - Small riders have to stand out from the ground, and scarves tell them apart: `burn` keeps their own colour at the neck.
 
@@ -69,6 +70,6 @@ A variant needs nothing of this: its rules run on every machine. A `Rule` hears 
 
 ## Putting it live
 
-`node tools/proof/ride.js` from the repository, after the build, copies it, starts the copy on another port and opens it like a phone does. Only if somebody rides there, in a game of that server, does it take the place of `~/.local/share/ride`, which the user unit `ride.service` serves on port 24191. The version before stays in `~/.local/share/ride.old`; `--back` returns to it, and so does a new one that does not answer. `--home <folder> --unit none` tries all of it elsewhere.
+`node tools/proof/ride.js` from the repository, after the build, copies it, starts the copy on another port and opens it like a phone does, then once in every look. Only if somebody rides there, in a game of that server, and every look can be put on does it take the place of `~/.local/share/ride`, which the user unit `ride.service` serves on port 24191. The version before stays in `~/.local/share/ride.old`; `--back` returns to it, and so does a new one that does not answer. `--home <folder> --unit none` tries all of it elsewhere: do so after every merge of `main` into a look, because two looks may use the same word and only a browser notices.
 
 It listens on this machine only and lets every caller in, so never give it a public `--domain`.

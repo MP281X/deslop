@@ -462,7 +462,7 @@ export class Stage {
 			this.row[n * 4 + 3] = land.hasWalls(s) ? smooth(steep[0], steep[1], slope) : 0
 		})
 		// The last column is for what is the same all across.
-		this.row.set([land.seam(s), land.glow(s), land.water(s), 0], ACROSS.length * 4)
+		this.row.set([land.seam(s), land.glow(s), land.water(s), land.base(s)], ACROSS.length * 4)
 		this.gl.texSubImage2D(
 			this.gl.TEXTURE_2D,
 			0,
@@ -556,6 +556,9 @@ export class Stage {
 			)
 		}
 		this.colour(world, camera.origin)
+		const eye = camera.origin - camera.eye[2]
+		this.frame[55] = world.land.water(eye)
+		this.frame[59] = world.land.base(eye)
 		this.gl.bindBuffer(this.gl.UNIFORM_BUFFER, this.shared)
 		this.gl.bufferSubData(this.gl.UNIFORM_BUFFER, 0, this.frame)
 		this.gl.viewport(0, 0, camera.width, camera.height)
