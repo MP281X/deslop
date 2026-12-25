@@ -6,7 +6,7 @@ import {AsyncResult} from 'effect/reactivity'
 import {readingOf as loadingOf} from '@deslop/components/format'
 
 import type {ChapterKey} from '#chapters/contract.ts'
-import {ChapterIdentity, Manifest, chapterTitle, keyOf, readingAt} from '#chapters/contract.ts'
+import {ChapterIdentity, Manifest, chapterTitle, keyOf} from '#chapters/contract.ts'
 import type {Model, ReadingState} from '#chapters/screen.ts'
 import {nextTargetOf, opened, readingOf, withReader} from '#chapters/screen.ts'
 import {PlannedTurn, bookOf, readTime, savedPage, turnsOf} from '#chapters/shared.ts'
@@ -32,7 +32,7 @@ function placesIn(model: Model) {
 }
 
 function stripOf(model: Model, reader: ReadingState) {
-	// Where turning on enters the chapter that arrived ahead: its kept place while it is part read, as opening it does, else its first page. None once it was turned to.
+	// Where turning on enters the chapter that arrived ahead: the page opening it would show. None once it was turned to.
 	const landing: Landing = pipe(
 		Array.last(reader.strip),
 		Option.filter(Function.constant(reader.ahead)),
@@ -42,9 +42,7 @@ function stripOf(model: Model, reader: ReadingState) {
 				Array.map(chapter => chapter.pages.length),
 				Number.sumAll
 			)
-			const places = placesIn(model)
-			if (!Option.exists(readingAt(places, keyOf(next)), kept => !kept.done)) return {first, page: first}
-			return {first, page: first + savedPage(next, places)}
+			return {first, page: first + savedPage(next, placesIn(model))}
 		})
 	)
 	const spread = bookOf(model.readerSize)
