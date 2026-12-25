@@ -34,6 +34,7 @@ All in turn, in the order of the list; `antlers` comes first because it stands t
 - **Its shape says what it wants**, from far away: where the heart is, and what is in the way.
 - **A friend changes it.** `helps` says which part the computer's riders knock out for you, and `Around` who is there: the moth comes down to a friend whose cape burns, the tortoise pulls its head down for whoever comes behind somebody at its nose, a totem without a head draws you in from further.
 - **It answers a miss.** `misses` says so a moment before somebody goes by the heart, for the thumb as it is: time slows down, a ring opens around the heart and the camera brings both into one picture, so one sees why, and may still get there. `meet` says `passes` when it happened: the giant looks after them.
+- **It means what the thumb means.** A press right before a heart in the air goes for the heart, not under it (`grabs`), and what answers a first knock with nothing but a bounce gives way at the second, like the tortoise.
 - **It breaks so that you see it.** Chunks crumble to a few metres whatever its size, and its face, the first of `whole`, flies along beside whoever broke it.
 - **It works at any size**: the land says how large it is, up to three times its clay, and it stands off the middle. Its heart stays in reach.
 
