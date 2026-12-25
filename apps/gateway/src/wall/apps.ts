@@ -1,10 +1,11 @@
 import {Array, Filter, HashSet, Number, Option, Struct, pipe} from 'effect'
+import type {DateTime} from 'effect'
 
 import {APP_NAMES} from '@deslop/components/apps'
 import {appTitle} from '@deslop/components/components'
 import {HOURS, Tile, TileId, TileMark} from '@deslop/components/wall'
 
-import {byApp, byModel, dayOf, isToday, spendText} from './shared.ts'
+import {byApp, byModel, dayOf, isToday, monthOf, partsOf, spendText} from './shared.ts'
 
 import {UseSum} from '#ai-metering/contract.ts'
 import type {AiHour} from '#ai-metering/contract.ts'
@@ -14,8 +15,18 @@ const ODD = {days: 3, times: 5, unknown: 5, usd: 1} as const
 
 const NAMES = HashSet.fromIterable<string>(APP_NAMES)
 
+// What stands for the name an app gave, which the catalog may not know.
+export function appFace(name: string) {
+	return {
+		mark: Option.some(
+			HashSet.has(NAMES, name) ? TileMark.cases.App.make({app: name}) : TileMark.cases.Symbol.make({symbol: 'app'})
+		),
+		name: appTitle(name)
+	}
+}
+
 // A tile for each app that used AI in the last thirty days, the most spent first.
-export function appTiles(calls: readonly AiHour[]) {
+export function appTiles(calls: readonly AiHour[], now: DateTime.Utc) {
 	return pipe(
 		calls,
 		byApp,
@@ -38,16 +49,24 @@ export function appTiles(calls: readonly AiHour[]) {
 					amount: Struct.get('costUsd'),
 					// The hours that did it, not the ordinary ones among them.
 					health: hour => (odd && hour.amount > today.costUsd / HOURS / 2 ? 'odd' : 'fine'),
-					label: 'Cost',
+					label: 'Today',
 					text: hour => spendText(UseSum.combineAll(hour))
 				}),
-				facts: [
-					{label: '30 days', value: spendText(app)},
-					...Array.map(byModel(app.calls), model => ({label: model.name, value: spendText(model)}))
-				],
+				facts: [],
 				id: TileId.make(app.name),
+				// An app of the catalog is known by its id, also to an iPhone app that has no mark for one yet.
 				mark: Option.liftPredicate(TileMark.cases.Symbol.make({symbol: 'app'}), () => !HashSet.has(NAMES, app.name)),
-				name: appTitle(app.name)
+				measures: [monthOf(app.calls, now)],
+				name: appTitle(app.name),
+				// Each model under the logo of whoever the calls were paid to.
+				parts: partsOf(byModel(app.calls), model => ({
+					mark: pipe(
+						Array.head(model.calls),
+						Option.flatMap(Struct.get('provider')),
+						Option.map(brand => TileMark.cases.Brand.make({brand}))
+					),
+					name: model.name
+				}))
 			}
 			return pipe(
 				times,

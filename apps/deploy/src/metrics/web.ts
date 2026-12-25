@@ -49,7 +49,10 @@ function rowOf(h: WebHost, sort: ResourceSort, app: AppResourceUsage, tile: Opti
 			),
 			Option.getOrUndefined
 		),
-		lead: Option.match(tile, {onNone: () => Mark(h, {symbol: 'server.rack'}), onSome: found => TileIcon(h, found)}),
+		lead: Option.match(tile, {
+			onNone: () => Mark(h, {symbol: 'server.rack'}),
+			onSome: found => TileIcon(h, Tile.face(found))
+		}),
 		line: Option.getOrUndefined(Option.map(troubled, found => `${found.figure} ${found.words}`)),
 		lineTone: Option.getOrUndefined(Option.map(troubled, found => TONES[found.health])),
 		title: Option.match(tile, {onNone: () => app.name, onSome: Struct.get('name')})

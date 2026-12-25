@@ -8,12 +8,12 @@ import {partView} from './states.ts'
 import {packageView, system} from './swift-ui.ts'
 import {NativeTheme, frame} from './theme.ts'
 import type {Theme} from './theme.ts'
-import {chosenAct, encodeJson, tileData} from './tiles.ts'
+import {chosenAct, encodeJson, iconOf, tileData} from './tiles.ts'
 
 import {failureAlert} from '#src/shared/components.ts'
 import {shellProblem} from '#src/shared/shell.ts'
 import {APP_TINTS, iphonePalettes} from '#src/shared/tokens.ts'
-import {TilePress, Wall, plansOf, tileColor} from '#src/shared/wall.ts'
+import {TilePress, Wall, partColor, plansOf, tileColor} from '#src/shared/wall.ts'
 import type {Tile, WallScreenOptions} from '#src/shared/wall.ts'
 
 // What stands on the accent, as on the web.
@@ -56,11 +56,17 @@ function standing(screen: WallScreenOptions) {
 function tileOf(tile: Tile, options: WallPageOptions, theme: Theme) {
 	const plain = tileData(tile)
 	const color = tileColor(tile, options.app)
+	// Its square is dark in both schemes.
+	const tint = Option.getOrUndefined(Option.map(color, Struct.get('dark')))
 	return {
 		...plain,
 		color: Option.getOrUndefined(Option.map(color, Struct.get(theme.scheme))),
-		// Its square is dark in both schemes.
-		icon: {...plain.icon, tint: Option.getOrUndefined(Option.map(color, Struct.get('dark')))}
+		icon: {...plain.icon, tint},
+		parts: Array.map(tile.parts, part => ({
+			...Struct.pick(part, ['name', 'share', 'value']),
+			color: Option.getOrUndefined(Option.map(partColor(part), Struct.get(theme.scheme))),
+			icon: Option.getOrUndefined(Option.map(part.mark, mark => ({...iconOf(mark), tint})))
+		}))
 	}
 }
 

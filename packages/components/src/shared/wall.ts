@@ -10,6 +10,18 @@ import type {PaneRead} from './panes.ts'
 import type {WallRange} from './range.ts'
 import type {Scheme} from './tokens.ts'
 
+// Each app's own colour, which its last 24 hours are drawn in, beside its mark.
+const TILE_COLORS: Record.ReadonlyRecord<string, Record.ReadonlyRecord<Scheme, string>> = {
+	deploy: {dark: '#c9905f', light: '#9c6238'},
+	gateway: {dark: '#ee8aa2', light: '#d5688a'},
+	opm: {dark: '#e9b99c', light: '#c98a66'},
+	portfolio: {dark: '#d8d8dc', light: '#4a4a4f'},
+	'purcit-in-ostarie': {dark: '#ffaf7d', light: '#e58a5c'},
+	scope: {dark: '#9be4df', light: '#3aa8a2'},
+	stash: {dark: '#e8c06e', light: '#d29a35'},
+	trips: {dark: '#ff9a5c', light: '#ef7d31'}
+}
+
 // What an ordinary tile takes of a wall.
 const ONE = {across: 1, down: 1} as const
 
@@ -45,9 +57,10 @@ export const TileActionId = Schema.String.pipe(Schema.brand('TileActionId'))
 // What the button of a tile that `takes` presses.
 export const PASTE = TileActionId.make('paste')
 
-// What stands for a tile that is no app of the catalog: a company's logo, another picture's data, or a symbol in the screen's own colour.
+// What stands for a tile or one of its shares: an app's own icon, a company's logo, another picture's data, or a symbol in the screen's own colour.
 export type TileMark = typeof TileMark.Type
 export const TileMark = Schema.TaggedUnion({
+	App: {app: Schema.String},
 	Brand: {brand: Brand},
 	Logo: {source: Schema.String},
 	Symbol: {symbol: SymbolName}
@@ -84,6 +97,15 @@ export class Timeline extends Schema.Class<Timeline, {readonly brand: unique sym
 	up: Schema.OptionFromOptionalKey(Schema.DateTimeUtcFromMillis)
 }) {}
 
+// One of those who share what a tile counts, drawn as a line: its mark, its name, a bar and its value.
+export class TilePart extends Schema.Class<TilePart, {readonly brand: unique symbol}>('components/TilePart')({
+	mark: Schema.OptionFromOptionalKey(TileMark).pipe(Schema.withConstructorDefault(Effect.succeedNone)),
+	name: Schema.String,
+	// How much of its bar is full, from 0 to 1.
+	share: Schema.Finite,
+	value: Schema.String
+}) {}
+
 // One thing a screen watches. Its mark alone names it on the wall; its name is what VoiceOver reads and the opened tile's title.
 export class Tile extends Schema.Class<Tile, {readonly brand: unique symbol}>('components/Tile')({
 	// What its row in a list ends with while it is fine, where that is not its figure and words, such as 110 MB. The iPhone draws none.
@@ -106,10 +128,21 @@ export class Tile extends Schema.Class<Tile, {readonly brand: unique symbol}>('c
 	id: TileId,
 	mark: Schema.OptionFromOptionalKey(TileMark).pipe(Schema.withConstructorDefault(Effect.succeedNone)),
 	// Its further numbers, each drawn under the first with its own 24 hours, such as memory and disk under the processor.
-	measures: Schema.Array(Schema.Struct({figure: Schema.String, hours: Schema.Array(Hour), words: Schema.String})).pipe(
-		Schema.withConstructorDefault(Effect.succeed([]))
-	),
+	measures: Schema.Array(
+		Schema.Struct({
+			figure: Schema.String,
+			// The day it starts on, where its steps are days, each against the highest one.
+			from: Schema.OptionFromOptionalKey(Schema.String).pipe(Schema.withConstructorDefault(Effect.succeedNone)),
+			hours: Schema.Array(Hour),
+			words: Schema.String
+		})
+	).pipe(Schema.withConstructorDefault(Effect.succeed([]))),
 	name: Schema.String,
+	// Who took how much of what it counts, the most first. A wall a device kept from before has none.
+	parts: Schema.Array(TilePart).pipe(
+		Schema.withConstructorDefault(Effect.succeed([])),
+		Schema.withDecodingDefaultTypeKey(Effect.succeed([]))
+	),
 	removal: Schema.OptionFromOptionalKey(TileRemoval).pipe(Schema.withConstructorDefault(Effect.succeedNone)),
 	// Opened, it takes what the clipboard holds, such as a key, by its one filled button.
 	takes: Schema.Boolean.pipe(Schema.withConstructorDefault(Effect.succeed(false))),
@@ -124,6 +157,11 @@ export class Tile extends Schema.Class<Tile, {readonly brand: unique symbol}>('c
 	// Where it opens, which its alerts and the other apps link to.
 	static address(id: string) {
 		return `/?tile=${encodeURIComponent(id)}`
+	}
+
+	// What stands for it: its own mark, else the icon of the app it names.
+	static face(tile: Tile) {
+		return Option.getOrElse(tile.mark, () => TileMark.cases.App.make({app: tile.id}))
 	}
 
 	// What VoiceOver reads of a tile on the wall.
@@ -268,24 +306,20 @@ export function plansOf(wall: Wall, options: {readonly opened: boolean}) {
 	}
 }
 
-// Each app's own colour, which its last 24 hours are drawn in, beside its mark.
-export const TILE_COLORS = {
-	deploy: {dark: '#c9905f', light: '#9c6238'},
-	gateway: {dark: '#ee8aa2', light: '#d5688a'},
-	opm: {dark: '#e9b99c', light: '#c98a66'},
-	portfolio: {dark: '#d8d8dc', light: '#4a4a4f'},
-	'purcit-in-ostarie': {dark: '#ffaf7d', light: '#e58a5c'},
-	scope: {dark: '#9be4df', light: '#3aa8a2'},
-	stash: {dark: '#e8c06e', light: '#d29a35'},
-	trips: {dark: '#ff9a5c', light: '#ef7d31'}
-} as const satisfies Record.ReadonlyRecord<string, Record.ReadonlyRecord<Scheme, string>>
-
 // The colour a tile's day is drawn in: its app's, else the one of the app whose screen it stands on.
 export function tileColor(tile: Tile, app: string) {
-	const colors: Record.ReadonlyRecord<string, Record.ReadonlyRecord<Scheme, string>> = TILE_COLORS
 	return pipe(
-		colors,
+		TILE_COLORS,
 		Record.get(tile.id),
-		Option.orElse(() => Record.get(colors, app))
+		Option.orElse(() => Record.get(TILE_COLORS, app))
+	)
+}
+
+// The colour of a share's bar where it is an app; any other takes its tile's.
+export function partColor(part: TilePart) {
+	return pipe(
+		part.mark,
+		Option.filter(TileMark.isAnyOf(['App'])),
+		Option.flatMap(mark => Record.get(TILE_COLORS, mark.app))
 	)
 }

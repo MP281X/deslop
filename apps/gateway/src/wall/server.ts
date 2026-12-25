@@ -140,7 +140,9 @@ export class GatewayWall extends Context.Service<GatewayWall>()('@deslop/gateway
 					live({aiKeys: [id], aiUsage: [id]}, use(id)),
 					// Apart, as every use of a signed-in browser changes this one and none of the thirty days of calls.
 					Stream.zipLatestWith(live({sessions: []}, devices(secret)), (found, browsers) =>
-						Wall.make({tiles: [...appTiles(found.calls), ...keyTiles(found.keys, found.calls, found.now), ...browsers]})
+						Wall.make({
+							tiles: [...appTiles(found.calls, found.now), ...keyTiles(found.keys, found.calls, found.now), ...browsers]
+						})
 					),
 					Stream.provideService(Reactivity.Reactivity, reactivity),
 					Stream.changesWith(Schema.toEquivalence(Wall)),
