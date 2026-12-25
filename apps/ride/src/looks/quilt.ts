@@ -105,7 +105,8 @@ vec4 pic(vec2 u) {
 		fly: `
 	vec3 e = normalize(eye.xyz - s.at), t = normalize(s.by), y = normalize(cross(t, e));
 	float turn = s.seed * 6.28 + tm.y * (3.0 + 5.0 * s.seed), over = cos(s.seed * 40.0 + tm.y * (4.0 + 4.0 * s.seed)), wide = max(s.wide * 1.4, s.d * 1.1 / tm.w);
-	if (s.made >= WIND) return s.at + t * s.a.x * s.along * 0.5 + y * s.a.y * wide * (s.made == LINE ? 0.35 : 0.7);
+	vec2 lies = s.a.xy * vec2(s.along, wide) * (s.made == LINE ? vec2(0.9, 0.5) : vec2(0.5, 0.7));
+	if (s.made >= WIND) return s.at + t * lies.x + y * lies.y;
 	return s.at + (t * cos(turn) + y * sin(turn)) * s.a.x * min(s.along * 0.5, wide * 1.2) + ((y * cos(turn) - t * sin(turn)) * mix(0.25, 1.0, abs(over)) + e * 0.6 * over) * s.a.y * wide;`,
 		// The camera's own blur along the way, `org.w`, keeps rows of stitches from strobing at top speed.
 		ground: `
