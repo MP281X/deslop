@@ -1,4 +1,4 @@
-// The way every rider came, as a ribbon that hangs in the air where it was flown.
+// The way every person came, as a ribbon that hangs in the air where it was flown.
 import {Array, Function, Number, Option, pipe} from 'effect'
 
 import type {Drawn, Thing} from './look.ts'
@@ -7,6 +7,7 @@ import type {Stage} from './stage.ts'
 
 import type {World} from '#game/world.ts'
 import {CLOTHES} from '#rig/colours.ts'
+import {clamp} from '#rig/space.ts'
 
 // Places kept for each rider, and the numbers of one: x, y, s and when.
 const PLACES = 96
@@ -65,7 +66,8 @@ export class Ribbons implements Thing {
 					for (const n of EACH) {
 						const from = n * SIZE
 						const [x = 0, y = 0, s = 0, time = 0] = way.subarray(from, from + SIZE)
-						const age = Number.min(1, (world.time - time) / this.options.seconds)
+						// The computer's riders leave none.
+						const age = clamp((world.time - time) / this.options.seconds, 1 - figure.person, 1)
 						this.list.set([x, y, origin - s, age], figure.place * PLACES * SIZE + from)
 					}
 				})

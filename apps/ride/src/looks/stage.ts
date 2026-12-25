@@ -7,9 +7,9 @@ import {TICKS} from '#game/world.ts'
 import type {World} from '#game/world.ts'
 import type {Ground, Stretch} from '#land/ground.ts'
 import {LAND} from '#land/list.ts'
-import {CLOTHES} from '#rig/colours.ts'
+import {SCARVES} from '#rig/colours.ts'
 import type {Figures} from '#rig/figures.ts'
-import {clamp} from '#rig/space.ts'
+import {clamp, scale} from '#rig/space.ts'
 
 // How many numbers every program can read, see COMMON in paint.ts.
 const FRAME = 88
@@ -192,9 +192,6 @@ export class Stage {
 		gl.texStorage2D(gl.TEXTURE_2D, 1, gl.R32F, RING, LAND.length)
 		gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST)
 		gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST)
-		Array.forEach(CLOTHES, (clothes, place) => {
-			this.frame.set(clothes.subarray(33, 36), 72 + place * 4)
-		})
 		gl.enable(gl.DEPTH_TEST)
 		gl.depthFunc(gl.LEQUAL)
 	}
@@ -375,7 +372,10 @@ export class Stage {
 			const high = figure.rider.y - world.land.height(figure.rider.x, figure.rider.s)
 			const wide = 1.35 * clamp(1 - high * 0.018, 0.45, 1)
 			this.frame.set([figure.rider.x, high, figure.rider.s - camera.origin, wide], 28 + figure.place * 4)
-			this.frame[75 + figure.place * 4] = figure.rider.heat
+			this.frame.set(
+				[...scale(SCARVES[figure.place] ?? [1, 1, 1], figure.person), figure.rider.heat],
+				72 + figure.place * 4
+			)
 		}
 		// Two giants at most darken the ground.
 		this.frame.set([0, 0, 1e5, 0, 0, 0, 1e5, 0], 44)

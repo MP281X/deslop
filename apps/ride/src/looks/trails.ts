@@ -67,13 +67,13 @@ vec3 stars(float away, float round, float n, float seed) {
 		cloth: `
 	vec3 c = burn(s, vec3(1.0, 0.8, 0.4), vec3(1.0, 0.97, 0.85));
 	return vec4(mix(c * 0.78, c * 1.12, step(0.18, abs(fract(s.across * 4.0) - 0.5))), 0.8);`,
-		edge: 'return b.kind == RIDER ? crew[b.who].rgb * 1.1 + 0.15 : mix(vec3(0.35, 0.50, 1.0), vec3(1.0, 0.42, 0.25), b.hot);',
+		edge: 'return b.kind == RIDER ? crew[b.who].rgb * 1.1 + vec3(0.15, 0.16, 0.24) : mix(vec3(0.35, 0.50, 1.0), vec3(1.0, 0.42, 0.25), b.hot);',
 		figure: `
 	float r = bristle(b.v, b.kind == RIDER ? 1.0 : 0.42), k = dot(b.n, SUN) + r, s = dot(b.n, normalize(eye.xyz - b.w)) + r;
 	if (isHeart(b)) return vec4(mix(vec3(0.50, 0.05, 0.14), mix(vec3(1.0, 0.25, 0.15), vec3(1.0, 0.9, 0.6), crisp(0.6, s)), b.hot), 0.85 * b.hot + 0.1);
 	if (b.kind == RIDER) {
 		vec3 q = mix(b.c * 0.68 + vec3(0.03, 0.02, 0.09), b.c, crisp(-0.05, k));
-		return vec4(mix(q, mix(b.c, crew[b.who].rgb, 0.35) + 0.12, crisp(0.55, k)), 0.0);
+		return vec4(mix(q, mix(b.c, max(crew[b.who].rgb, b.c * 0.8), 0.35) + 0.12, crisp(0.55, k)), 0.0);
 	}
 	vec3 v = b.v * b.size;
 	float y = v.y * 0.55 + sin(v.x * 0.9 + v.z * 0.6) * 0.25, a = max(fwidth(y), 0.02), f = abs(fract(y) - 0.5), pale = smoothstep(0.55, 0.75, luma(b.c)), l = (1.0 - smoothstep(0.07, 0.07 + a, f)) * (1.0 - smoothstep(0.35, 0.8, a));
@@ -104,6 +104,6 @@ vec3 stars(float away, float round, float n, float seed) {
 	return vec4(c, 0.0);`,
 		spot: `
 	float r = length(q);
-	return vec4(crew[who].rgb * (0.16 + 0.8 * crisp(0.74, r) * (1.0 - crisp(0.86, r))), 0.25);`
+	return vec4(max(crew[who].rgb, 0.34) * (0.16 + 0.8 * crisp(0.74, r) * (1.0 - crisp(0.86, r))), 0.25);`
 	}
 })
