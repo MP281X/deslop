@@ -145,11 +145,17 @@ export const confirmRelease = Effect.fn('Update.confirmRelease')(function* (
 	port: string,
 	version: AppVersion
 ) {
-	return yield* Effect.filterOrFail(
-		fetchDecoded(HttpClientRequest.get(`http://127.0.0.1:${port}${RUNTIME_PATH}`), okJson(RuntimeConfig), '30 seconds'),
-		release => release.name === name && release.version === version,
-		() => AppError.make({message: `${name} ${version} is not serving yet`})
+	return yield* fetchDecoded(
+		HttpClientRequest.get(`http://127.0.0.1:${port}${RUNTIME_PATH}`),
+		okJson(RuntimeConfig),
+		'30 seconds'
 	).pipe(
+		// This CLI has no remote exporter; without disabling tracing it sends a sampled traceparent that bypasses HANDSHAKES.
+		Effect.withTracerEnabled(false),
+		Effect.filterOrFail(
+			release => release.name === name && release.version === version,
+			() => AppError.make({message: `${name} ${version} is not serving yet`})
+		),
 		// A request is never cut short: a slow answer gets the whole window a restarted service gets, and only a refused or wrong one is asked for again.
 		Effect.retry({
 			schedule: Schedule.spaced('1 second'),

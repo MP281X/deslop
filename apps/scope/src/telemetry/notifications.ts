@@ -5,7 +5,7 @@ import {SqlClient, SqlSchema} from 'effect/sql'
 import {appTitle} from '@deslop/components/components'
 import {countFormat, countOf, spanOf} from '@deslop/components/format'
 import {Tile} from '@deslop/components/wall'
-import {Notice, NoticeId, layerNotifications} from '@deslop/runtime/server/notifications'
+import {Notice, NoticeId} from '@deslop/runtime/server/notifications'
 
 import {ReleaseVersion, Runtime, ServiceName, TraceId, appName} from './contract.ts'
 import {causeOf} from './shared.ts'
@@ -167,9 +167,3 @@ export function scopeNotices(routes: readonly RouteIncident[]) {
 		})
 	})
 }
-
-export const scopeNotifications = layerNotifications({
-	cooldown: '30 minutes',
-	every: '1 minute',
-	read: () => Effect.map(readIncidents, found => scopeNotices(found.routes))
-})

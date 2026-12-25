@@ -293,11 +293,13 @@ function letIn(reader: UserId, generation: number) {
 it('places read off the tailnet go back to the person who read them, and to nobody else', () => {
 	const unsent = read(HashMap.empty(), LAST_SEEN, [5])
 	const reader = UserId.make('github:1')
-	const start = {generation: 0, owner: Option.some(reader), unsent: HashMap.empty()}
+	const start = {generation: 0, owner: Option.some(reader), unsent: Option.none()}
 	const [left] = givenBack(start, {generation: 0, outside: true, reader: Option.none(), unsent})
 	const [signingIn] = givenBack(left, {generation: 1, outside: false, reader: Option.none(), unsent: HashMap.empty()})
 	assert.deepStrictEqual(givenBack(signingIn, letIn(reader, 1))[1], [unsent])
 	assert.deepStrictEqual(givenBack(signingIn, letIn(UserId.make('github:2'), 1))[1], [])
-	// Back on the tailnet the sign-in never changed, so they are still there.
-	assert.deepStrictEqual(givenBack(left, letIn(reader, 0))[1], [])
+	// Back on the tailnet the sign-in never changed, so they are still there, until one that was under way starts anew.
+	const [back, none] = givenBack(left, {...letIn(reader, 0), unsent})
+	assert.deepStrictEqual(none, [])
+	assert.deepStrictEqual(givenBack(back, letIn(reader, 1))[1], [unsent])
 })

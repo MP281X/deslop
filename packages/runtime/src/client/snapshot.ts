@@ -75,13 +75,16 @@ const Kept = Schema.fromJsonString(Schema.Struct({key: Binding}))
 export function deviceSnapshots(host: SnapshotHostOptions) {
 	const storage = host.storage
 
-	const clear = Effect.map(
-		Effect.all([storage.remove('epoch'), storage.remove('copy'), storage.remove('place'), ...(host.clearFiles ?? [])], {
+	const clear = Effect.gen(function* () {
+		// Under nobody's name first: what a clear cut short leaves is cleared again before anyone is let in or saves beside it.
+		const marked = yield* Effect.result(storage.write('epoch', ''))
+		const cleared = yield* Effect.all([storage.remove('copy'), storage.remove('place'), ...(host.clearFiles ?? [])], {
 			concurrency: 1,
 			mode: 'result'
-		}),
-		Array.every(Result.isSuccess)
-	)
+		})
+		if (Result.isSuccess(marked) && !Array.every(cleared, Result.isSuccess)) return false
+		return Array.every([...cleared, yield* Effect.result(storage.remove('epoch'))], Result.isSuccess)
+	})
 	return {
 		clear,
 		// Whether something is kept here, and under whose key; one that names nobody may be anyone's.

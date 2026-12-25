@@ -8,7 +8,7 @@ export const Scheme = Schema.Literals(['light', 'dark'])
 export type Tone = typeof Tone.Type
 export const Tone = Schema.Literals(['healthy', 'warning', 'error', 'progress'])
 
-// Each app's own colour, light and dark: only the control that is active, such as the section shown, and nothing else takes it. Never blue or purple.
+// Each app's own colour, light and dark: active controls, progress, wall graphs, squares, share bars, pixel figures and widgets take it. Never blue or purple.
 export const APP_TINTS = {
 	deploy: {dark: '#8fd694', light: '#1f7334'},
 	gateway: {dark: '#ff86a8', light: '#b82e5c'},
