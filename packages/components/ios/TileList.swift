@@ -61,22 +61,18 @@ final class Reading {
   // A newer version starts in the same process, so its first grid finds the place here.
   private static var left: TileGrid.Place?
 
+  var place: TileGrid.Place?
   // How far it is scrolled, and how far it could be.
+  var stand = Stand()
+  var phase = ScrollPhase.idle
+  var held: Bool { phase == .tracking || phase == .interacting }
+  // By a finger or its glide.
+  var moves: Bool { held || phase == .decelerating }
+
   struct Stand: Equatable {
     var y: CGFloat = 0
     var end: CGFloat = 0
   }
-
-  var place: TileGrid.Place?
-  var stand = Stand()
-  var phase = ScrollPhase.idle
-  // When the grid last took another shape: iOS moves it by itself for a moment after.
-  var folded = -Double.infinity
-
-  var folding: Bool { CACurrentMediaTime() - folded < 1 }
-  var held: Bool { phase == .tracking || phase == .interacting }
-  // By a finger or its glide.
-  var moves: Bool { held || phase == .decelerating }
 
   static func leave() { left = shown?.place }
 
@@ -111,8 +107,6 @@ struct TileListView: ExpoSwiftUI.View {
       let next = try? JSONDecoder().decode([TileContent].self, from: Data(feed.tiles.utf8))
     else { return }
     if shape == nil { reading.begin() }
-    let before = grid
-    settle(before)
     reading.place = reading.place?.kept(in: next)
     // A tile or a few that come or go move; another list altogether stands there at once.
     let few = !tiles.isEmpty && !next.isEmpty && abs(tiles.count - next.count) <= 12
@@ -120,8 +114,7 @@ struct TileListView: ExpoSwiftUI.View {
       tiles = next
       shape = nextShape
     }
-    if grid != before { reading.folded = CACurrentMediaTime() }
-    if !reading.moves, reading.phase != .animating { hold() }
+    if !reading.moves { hold() }
   }
 
   // The strip beside the page is margin enough.
@@ -134,18 +127,9 @@ struct TileListView: ExpoSwiftUI.View {
     return TileGrid(shape, tiles: tiles.count, wide: pose.wide, width: pose.width - margins.leading - margins.trailing)
   }
 
-  // Where the grid stands, however it was scrolled there. One too short to reach its place still has it.
-  private func settle(_ grid: TileGrid?) {
-    guard let grid, !reading.moves, !reading.folding else { return }
-    // What moves it without a finger is a way to its start.
-    if reading.phase == .animating { return reading.place = nil }
-    if let place = reading.place, abs(min(grid.top(place), max(reading.stand.end, 0)) - reading.stand.y) < 1 { return }
-    reading.place = grid.place(reading.stand.y, in: tiles)
-  }
-
-  // Back to where the reader left it, but never from under a finger.
+  // Back to where the reader left it.
   private func hold() {
-    guard let grid, !reading.held else { return }
+    guard let grid else { return }
     if let place = reading.place { position.scrollTo(y: grid.top(place)) } else { position.scrollTo(edge: .top) }
   }
 
@@ -168,7 +152,13 @@ struct TileListView: ExpoSwiftUI.View {
     .ignoresSafeArea(.container, edges: .horizontal)
     .scrollIndicators(.hidden)
     .scrollPosition($position)
-    .onScrollPhaseChange { reading.phase = $1 }
+    .onScrollPhaseChange { before, phase in
+      reading.phase = phase
+      // Something else than a finger moved it, such as a tap on the clock. One too short to reach its place still has it.
+      guard before == .animating, phase == .idle, let grid else { return }
+      let kept = min(reading.place.map(grid.top) ?? 0, max(reading.stand.end, 0))
+      if abs(kept - reading.stand.y) > 1 { reading.place = grid.place(reading.stand.y, in: tiles) }
+    }
     .onScrollGeometryChange(for: Reading.Stand.self) {
       let above = $0.contentInsets.top
       return Reading.Stand(y: $0.contentOffset.y + above, end: $0.contentSize.height + above + $0.contentInsets.bottom - $0.containerSize.height)
@@ -176,11 +166,10 @@ struct TileListView: ExpoSwiftUI.View {
       reading.stand = stand
       if reading.moves { reading.place = grid?.place(stand.y, in: tiles) }
     }
-    .onChange(of: grid) { before, _ in
-      settle(before)
-      reading.folded = CACurrentMediaTime()
-      // A fold ends a glide.
-      if !reading.held { reading.phase = .idle }
+    .onChange(of: grid) {
+      // A fold ends a glide, but never pulls the grid from under a finger.
+      if reading.held { return }
+      reading.phase = .idle
       hold()
     }
     .onChange(of: returns) {

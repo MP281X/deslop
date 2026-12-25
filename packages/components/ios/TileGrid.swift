@@ -55,10 +55,11 @@ struct TileGrid: Equatable {
   // The tile a line begins with, and how far into it the line is.
   func place(_ y: CGFloat, in tiles: [TileContent]) -> Place? {
     let step = tile.height + Self.gap
-    let line = max(Int(y / step), 0)
+    // Pulled past its end, it stands at its last line.
+    let line = min(max(Int(y / step), 0), (tiles.count + taken - 1) / columns)
     let leading = lead != nil && line < Self.leadLines
     let at = leading ? 0 : line * columns - taken
-    guard y > 1, tiles.indices.contains(at) else { return nil }
+    guard y > 1, !tiles.isEmpty else { return nil }
     return Place(id: tiles[at].id, at: at, fraction: leading ? y / (step * CGFloat(Self.leadLines)) : y / step - CGFloat(line))
   }
 
