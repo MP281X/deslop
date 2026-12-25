@@ -2,9 +2,7 @@ import {assert, it} from '@effect/vitest'
 
 import {Array, DateTime, Duration, Function, Option, String, Struct} from 'effect'
 
-import {AppName} from '@deslop/runtime/shared/activity'
-
-import {TraceId} from './contract.ts'
+import {AppName, TraceId} from './contract.ts'
 import {foundOperations} from './range.ts'
 import {countedRuns, talliesOf, usesOf} from './runs.ts'
 import type {RunColumns} from './runs.ts'

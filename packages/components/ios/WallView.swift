@@ -532,6 +532,7 @@ private struct OpenedTile: View {
   @ObservedObject var props: WallProps
   @Binding var asking: Bool
   let close: (() -> Void)?
+  @Environment(\.dynamicTypeSize) private var text
   // Told how tall it is when it does not fit.
   var outgrown: (CGFloat) -> Void = { _ in }
 
@@ -629,11 +630,13 @@ private struct OpenedTile: View {
     }
   }
 
-  // A name at the start, on as many lines as it needs, and its value at the end.
+  // A name at the start, on as many lines as it needs, and its value at the end. The largest text leaves no room for both, so the value stands under the name.
   private func valued(_ name: String, _ value: String) -> some View {
-    HStack(alignment: .firstTextBaseline, spacing: 12) {
-      Text(name)
-      Spacer(minLength: 0)
+    let layout = text.isAccessibilitySize
+      ? AnyLayout(VStackLayout(alignment: .leading, spacing: 0))
+      : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 12))
+    return layout {
+      Text(name).frame(maxWidth: .infinity, alignment: .leading)
       Text(value).monospacedDigit().lineLimit(1).layoutPriority(1)
     }
   }

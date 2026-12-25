@@ -5,7 +5,6 @@ import {Router} from 'effect/ui'
 import {registerPhone} from '@deslop/components/native/app'
 import {isTileOpen} from '@deslop/runtime/client/wall'
 import {activation} from '@deslop/runtime/iphone/notifications'
-import {nativeSession} from '@deslop/runtime/iphone/session'
 import {layerIPhoneShell} from '@deslop/runtime/iphone/shell'
 import {WallRoute} from '@deslop/runtime/shared/wall'
 
@@ -38,7 +37,7 @@ const layerShell = layerIPhoneShell({
 	notifications: true,
 	replace: isTileOpen,
 	route: WallRoute,
-	store: nativeSession(StashNative)
+	store: StashNative
 })
 
 registerPhone(

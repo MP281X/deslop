@@ -13,7 +13,7 @@ import type {Figures, Skin} from '#rig/figures.ts'
 import {clamp, mix, smooth} from '#rig/space.ts'
 
 // How many numbers every program can read, see COMMON in paint.ts.
-const FRAME = 280
+const FRAME = 288
 const CHANNELS = [0, 1, 2]
 // The land as the chip knows it: a ring of rows, one every metre along the way, from a little behind you to as far as one can see. GROUND in paint.ts reads it.
 const ROWS = 1024
@@ -171,6 +171,8 @@ export type Mesh = {
 	readonly grain: number
 	readonly marks: number
 	readonly outside: number
+	// Its corners as they came, for who grows something on them.
+	readonly skin: Uint8Array
 	readonly triangles: WebGLBuffer
 }
 
@@ -190,6 +192,7 @@ class Shipment {
 			grain: shape.grain,
 			marks: shape.marks,
 			outside: shape.outside,
+			skin: shape.corners,
 			triangles: gl.createBuffer()
 		}
 	}
@@ -459,7 +462,7 @@ export class Stage {
 			this.row[n * 4 + 3] = land.hasWalls(s) ? smooth(steep[0], steep[1], slope) : 0
 		})
 		// The last column is for what is the same all across.
-		this.row.set([land.seam(s), land.glow(s), land.water(s), 0], ACROSS.length * 4)
+		this.row.set([land.seam(s), land.glow(s), land.water(s), land.base(s)], ACROSS.length * 4)
 		this.gl.texSubImage2D(
 			this.gl.TEXTURE_2D,
 			0,
@@ -518,7 +521,10 @@ export class Stage {
 			this.frame.set([figure.rider.x, high, figure.rider.s - camera.origin, wide], 28 + figure.place * 4)
 			this.frame.set(scarfOf(figure.place, figure.person), 72 + figure.place * 4)
 			this.frame[75 + figure.place * 4] = figure.rider.heat
+			this.frame[284 + figure.place] = figure.person
 		}
+		const pace = world.mine.slow / 60
+		this.frame.set([world.mine.rider.vx * pace, world.mine.rider.vy * pace, -world.mine.rider.vs * pace], 280)
 		// Two giants at most darken the ground.
 		this.frame.set([0, 0, 1e5, 0, 0, 0, 1e5, 0], 44)
 		this.frame.set([0, 0, 1e5, 99, 0, 0, 1e5, -1, 0, 0, 1e5, -1], 60)
@@ -550,6 +556,9 @@ export class Stage {
 			)
 		}
 		this.colour(world, camera.origin)
+		const eye = camera.origin - camera.eye[2]
+		this.frame[55] = world.land.water(eye)
+		this.frame[59] = world.land.base(eye)
 		this.gl.bindBuffer(this.gl.UNIFORM_BUFFER, this.shared)
 		this.gl.bufferSubData(this.gl.UNIFORM_BUFFER, 0, this.frame)
 		this.gl.viewport(0, 0, camera.width, camera.height)
