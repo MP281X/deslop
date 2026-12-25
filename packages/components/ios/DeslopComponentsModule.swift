@@ -155,87 +155,40 @@ struct ReaderChrome: ViewModifier, Record {
         ReaderStatusBar.setHidden(false, for: claim)
       }
       .toolbarVisibility(hidden ? .hidden : .automatic, for: .navigationBar, .bottomBar)
-      // A hidden bar also hides the system's edge swipe back; the reader needs it to pop the chapter.
-      .background(ReaderSwipeBack(enabled: hidden).accessibilityHidden(true))
-      // The system's own edge swipe cannot see a synthesized one, so the reader completes it as the app's back.
-      .background(
-        ReaderBackSwipe(onBack: { eventDispatcher?(["readerBack": [:]]) }).accessibilityHidden(true)
-      )
+      .background(ReaderSwipeBack().accessibilityHidden(true))
       // VoiceOver's escape scrub is the swipe's equivalent while the bars, and their back button, are hidden.
       .accessibilityAction(.escape) { eventDispatcher?(["readerBack": [:]]) }
   }
 }
 
-// The system pops a pushed page on a swipe from the leading edge, but a page pager under it claims that swipe first and turns the page; this takes the swipe, keeps the pager still, and lets the app go back.
-private struct ReaderBackSwipe: UIViewRepresentable {
-  let onBack: () -> Void
-
-  func makeUIView(context: Context) -> ReaderBackSwipeView {
-    ReaderBackSwipeView(onBack: onBack)
+// A hidden bar also hides the system's swipe back from the edge, and a page pager under it would claim that swipe and turn the page. This turns it back on and has the pager wait for it, so the chapter follows the finger away.
+private struct ReaderSwipeBack: UIViewRepresentable {
+  func makeUIView(context: Context) -> ReaderSwipeBackView {
+    let view = ReaderSwipeBackView()
+    view.isUserInteractionEnabled = false
+    return view
   }
 
-  func updateUIView(_ view: ReaderBackSwipeView, context: Context) {
-    view.onBack = onBack
-    view.watchPager()
-  }
-
-  static func dismantleUIView(_ view: ReaderBackSwipeView, coordinator: ()) {
-    view.remove()
-  }
+  // The pager comes once its pages have.
+  func updateUIView(_ view: ReaderSwipeBackView, context: Context) { view.apply() }
 }
 
-private final class ReaderBackSwipeView: UIView, UIGestureRecognizerDelegate {
-  var onBack: () -> Void
-  private var pan: EdgePan?
-  private weak var top: UIViewController?
-
-  init(onBack: @escaping () -> Void) {
-    self.onBack = onBack
-    super.init(frame: .zero)
-    isUserInteractionEnabled = false
-  }
-
-  required init?(coder: NSCoder) {
-    nil
-  }
-
+private final class ReaderSwipeBackView: UIView {
   override func layoutSubviews() {
     super.layoutSubviews()
-    watchPager()
+    apply()
   }
 
   override func didMoveToWindow() {
     super.didMoveToWindow()
-    guard let window, pan == nil else { return }
-    let pan = EdgePan(target: self, action: #selector(swiped(_:)))
-    pan.delegate = self
-    pan.maximumNumberOfTouches = 1
-    window.addGestureRecognizer(pan)
-    self.pan = pan
-    DispatchQueue.main.async { self.watchPager() }
+    DispatchQueue.main.async { self.apply() }
   }
 
-  // The pager waits for the edge swipe, so an edge drag goes back instead of turning the page.
-  func watchPager() {
-    guard let pan, let pager = paging else { return }
-    pager.panGestureRecognizer.require(toFail: pan)
-  }
-
-  func remove() {
-    if let pan {
-      pan.view?.removeGestureRecognizer(pan)
-    }
-    pan = nil
-  }
-
-  private var navigation: UINavigationController? {
-    guard window != nil else { return nil }
-    return navigationController(containing: self)
-  }
-
-  private var paging: UIScrollView? {
-    guard let window else { return nil }
-    return Self.pager(in: window)
+  func apply() {
+    guard let window, let swipe = navigationController(containing: self)?.interactivePopGestureRecognizer else { return }
+    swipe.isEnabled = true
+    swipe.delegate = nil
+    Self.pager(in: window)?.panGestureRecognizer.require(toFail: swipe)
   }
 
   private static func pager(in view: UIView) -> UIScrollView? {
@@ -244,81 +197,6 @@ private final class ReaderBackSwipeView: UIView, UIGestureRecognizerDelegate {
       return scroll
     }
     return view.subviews.lazy.compactMap(pager(in:)).first
-  }
-
-  override func gestureRecognizerShouldBegin(_ pan: UIGestureRecognizer) -> Bool {
-    // Any drag from the screen's leading edge, where the system's back swipe starts; the direction it takes decides the rest.
-    (pan as? EdgePan).map { $0.start.x <= 24 } ?? false
-  }
-
-  @objc private func swiped(_ pan: UIPanGestureRecognizer) {
-    switch pan.state {
-    case .began:
-      top = navigation?.topViewController
-    case .ended:
-      let moved = pan.translation(in: window).x
-      let velocity = pan.velocity(in: window).x
-      let navigation = navigation
-      // A pop the system already ran takes the reader away; a second back would leave the split.
-      let popped = navigation?.transitionCoordinator != nil || navigation?.topViewController !== top
-      if !popped, moved > 60 || velocity > 300 {
-        onBack()
-      }
-    default:
-      break
-    }
-  }
-}
-
-// A pan that remembers where its first touch landed, since by the time it begins the finger has moved.
-private final class EdgePan: UIPanGestureRecognizer {
-  private(set) var start: CGPoint = .zero
-
-  override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
-    if let touch = touches.first, let view {
-      start = touch.location(in: view)
-    }
-    super.touchesBegan(touches, with: event)
-  }
-}
-
-// Turns the system's edge swipe back on while a reader hides the navigation bar, so the swipe pops the chapter rather than turning the page under it.
-private struct ReaderSwipeBack: UIViewRepresentable {
-  let enabled: Bool
-
-  func makeUIView(context: Context) -> ReaderSwipeBackView {
-    ReaderSwipeBackView(enabled: enabled)
-  }
-
-  func updateUIView(_ view: ReaderSwipeBackView, context: Context) {
-    view.enabled = enabled
-  }
-}
-
-private final class ReaderSwipeBackView: UIView {
-  var enabled: Bool {
-    didSet { apply() }
-  }
-
-  init(enabled: Bool) {
-    self.enabled = enabled
-    super.init(frame: .zero)
-    isUserInteractionEnabled = false
-  }
-
-  required init?(coder: NSCoder) {
-    nil
-  }
-
-  override func didMoveToWindow() {
-    super.didMoveToWindow()
-    apply()
-  }
-
-  private func apply() {
-    guard enabled, let navigation = navigationController(containing: self) else { return }
-    navigation.interactivePopGestureRecognizer?.isEnabled = true
-    navigation.interactivePopGestureRecognizer?.delegate = nil
   }
 }
 
