@@ -5,7 +5,7 @@ import {AsyncResult} from 'effect/reactivity'
 import {inZone, updateToRead} from '@deslop/components/format'
 import {LOADING, PaneRead, READY} from '@deslop/components/panes'
 
-import {blockingFailure, isDropped, isOutdated} from '#client/live-stream.ts'
+import {blockingFailure, isDropped, isOutage, isOutdated} from '#client/live-stream.ts'
 import {isSavedRead, liveCause} from '#client/snapshot.ts'
 
 // How long a failure's own words may run: one short line, the rest cut.
@@ -32,13 +32,13 @@ export function readCause(cause: Cause.Cause<unknown>, app: string) {
 	)
 }
 
-// How one part of a page stands on the reads it needs: failed with nothing to show, waiting for its first answer, or ready. The part that draws it says why and offers Retry.
+// How one part of a page stands on the reads it needs: failed with nothing to show, waiting for its first answer, or ready. The part that draws it says why and offers Retry, after which an outage has to be found again before it shows.
 export function paneRead(reads: readonly Read[], part: {readonly app: string; readonly noun: string}) {
+	const failures = Array.getSomes(Array.map(reads, read => blockingFailure(read)))
+	const asked = Array.some(reads, read => read.waiting && Option.exists(blockingFailure(read), isOutage))
 	return pipe(
-		reads,
-		Array.map(read => blockingFailure(read)),
-		Array.getSomes,
-		Array.head,
+		failures,
+		Array.findFirst(cause => !asked || !isOutage(cause)),
 		Option.match({
 			onNone: () => (Array.some(reads, read => Option.isNone(AsyncResult.value(read))) ? LOADING : READY),
 			onSome: cause =>

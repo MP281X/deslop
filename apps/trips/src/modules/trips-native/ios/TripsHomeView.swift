@@ -7,6 +7,7 @@ struct TripsPage: Decodable, Equatable {
   struct Problem: Decodable, Equatable {
     var cause: String
     var retry: Bool
+    var symbol: String
     var title: String
   }
 
@@ -123,11 +124,11 @@ struct TripsHomeView: ExpoSwiftUI.View {
           .refreshable { await reload() }
           .overlay {
             ContentUnavailableView {
-              Label(problem.title, systemImage: problem.retry ? "wifi.exclamationmark" : "tram.fill")
+              Label(problem.title, systemImage: problem.symbol)
             } description: {
               Text(problem.cause)
             } actions: {
-              if problem.retry { Button("Retry") { props.onReload([:]) }.buttonStyle(.glass) }
+              if problem.retry { Button("Retry", systemImage: "arrow.clockwise") { props.onReload([:]) }.buttonStyle(.glass) }
             }
           }
       } else {

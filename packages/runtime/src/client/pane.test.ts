@@ -47,6 +47,15 @@ it('waits until every read has answered, and says a failure before that', () => 
 	assert.isTrue(PaneRead.is('Ready')(paneRead([AsyncResult.success(1)], part)))
 })
 
+it('shows that it asks once an outage is asked about anew, but no other failure', () => {
+	const part = {app: 'Scope', noun: 'apps'}
+	const asked = AsyncResult.waiting(AsyncResult.fail(dropped))
+	const broken = AsyncResult.fail(StoreError.make({message: 'Disk is full'}))
+	assert.isTrue(PaneRead.is('Loading')(paneRead([AsyncResult.fail(dropped), asked], part)))
+	assert.isTrue(PaneRead.is('Failed')(paneRead([asked, broken], part)))
+	assert.isTrue(PaneRead.is('Failed')(paneRead([AsyncResult.waiting(broken)], part)))
+})
+
 it('keeps showing a saved copy, and says when it is from and why only once the live read stopped waiting', () => {
 	const at = DateTime.makeUnsafe('2026-12-24T09:00:00Z')
 	const waiting = savedRead(1, at, {waiting: true})

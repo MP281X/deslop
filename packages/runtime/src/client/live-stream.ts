@@ -53,8 +53,9 @@ export function isDropped(error: unknown) {
 	return Schema.is(RpcClientError.RpcClientError)(error) && !Schema.is(RpcClientError.RpcClientDefect)(error.reason)
 }
 
-function isDroppedReason(reason: Cause.Reason<unknown>) {
-	return Cause.isFailReason(reason) && isDropped(reason.error)
+// Whether a failure is an outage and nothing else.
+export function isOutage(cause: Cause.Cause<unknown>) {
+	return Array.every(cause.reasons, reason => Cause.isFailReason(reason) && isDropped(reason.error))
 }
 
 // Whether a failure holds a refusal: a sign-in the server no longer accepts or access it does not grant.
@@ -141,7 +142,7 @@ export function keepValueThroughOutages<A, E, R>(
 			const now = yield* Clock.currentTimeNanos
 			const call = MutableRef.getAndSet(first, Option.none())
 			MutableRef.set(answered, false)
-			MutableRef.set(outage, Array.every(cause.reasons, isDroppedReason))
+			MutableRef.set(outage, isOutage(cause))
 			const refusals = denials(cause)
 			if (Option.isSome(refusals)) MutableRef.set(denied, refusals)
 			const failure = gated(cause)
@@ -160,7 +161,7 @@ export function keepValueThroughOutages<A, E, R>(
 			const kept = pipe(
 				get.self(),
 				Option.filter(AsyncResult.isFailure),
-				Option.filter(result => Array.every(result.cause.reasons, isDroppedReason)),
+				Option.filter(result => isOutage(result.cause)),
 				Option.flatMap(Struct.get('previousSuccess'))
 			)
 			if (Option.isSome(kept)) {
@@ -197,11 +198,7 @@ export function keepValueThroughOutages<A, E, R>(
 							const sampling: {sampled: boolean} = span
 							const end = span.end.bind(span)
 							span.end = (at, exit) => {
-								if (
-									Exit.isFailure(exit) &&
-									!MutableRef.get(answered) &&
-									Array.every(exit.cause.reasons, isDroppedReason)
-								) {
+								if (Exit.isFailure(exit) && !MutableRef.get(answered) && isOutage(exit.cause)) {
 									sampling.sampled = false
 								}
 								end(at, exit)

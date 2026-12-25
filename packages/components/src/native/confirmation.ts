@@ -1,12 +1,13 @@
 import {Option, Predicate} from 'effect'
 
 import type {Leaf} from './pane.ts'
+import {pagePart} from './sidebar.ts'
 import type {SwiftUI} from './swift-ui.ts'
 
 import {SIGN_OUT_FAILED, failureAlert} from '#src/shared/components.ts'
 import type {FailureAlertOptions, Press, QuestionOptions} from '#src/shared/model.ts'
 
-// The system's alert over the whole screen, in Liquid Glass.
+// The system's alert over the whole screen, in Liquid Glass, once what stands there has closed, the alert before it too: iOS drops one asked for sooner.
 function systemAlert<M>(
 	ui: SwiftUI,
 	options: {
@@ -16,9 +17,8 @@ function systemAlert<M>(
 		readonly title: string
 	}
 ) {
-	return ui
+	const alert = ui
 		.Alert<M>()
-		.key(options.key)
 		.prop('isPresented', true)
 		.prop('title', options.title)
 		.children(
@@ -30,6 +30,7 @@ function systemAlert<M>(
 			Predicate.isNotUndefined(options.message) &&
 				ui.Slot<M>().prop('name', 'message').children(ui.Text<M>().prop('text', options.message))
 		)
+	return pagePart<M>().key(options.key).prop('over', true).children(alert)
 }
 
 // A failed action: what failed as its title, the cause under it, and OK.
@@ -41,7 +42,8 @@ export function systemFailure<M>(ui: SwiftUI, alert: FailureAlertOptions) {
 				'buttonPress'
 			)
 		],
-		key: 'alert',
+		// One failure can follow another: each is an alert of its own.
+		key: alert.label,
 		message: alert.cause,
 		title: alert.label
 	})
@@ -76,6 +78,7 @@ export function systemQuestion<M>(ui: SwiftUI, question: QuestionOptions) {
 				'buttonPress'
 			)
 		],
+		// Its title follows live data while it stands open.
 		key: 'question',
 		title: question.title
 	})
