@@ -1,8 +1,8 @@
-import {Array, DateTime, Duration, Function, Number, Option, Order, Struct, pipe} from 'effect'
+import {Array, DateTime, Duration, Function, Number, Option, Order, Record, Struct, pipe} from 'effect'
 
 import {appTitle} from '@deslop/components/components'
 import {countFormat, durationOf, nounOf, spanOf, windowOf} from '@deslop/components/format'
-import {HOURS, Hour, Tile, TileId} from '@deslop/components/wall'
+import {HOURS, Hour, Tile, TileId, TilePart} from '@deslop/components/wall'
 
 import {AppChoice} from './contract.ts'
 
@@ -16,6 +16,9 @@ import {causeOf, isReliablySlow} from '#telemetry/shared.ts'
 
 // An app is slower than its own usual when its last hour ran at twice it or more, over enough runs and on enough of them that no single route, however slow, says so alone. One route a hundred times its usual counts as `most`, or it would stand for its whole app.
 const SLOWER = {most: 3, ratio: 2, runs: 20, share: 0.3} as const
+
+// An opened app names this many of its own routes, and one that this many apps run is the runtime's.
+const ROUTES = {most: 5, shared: 3} as const
 
 type AppHealth = {
 	readonly app: AppChoice
@@ -88,12 +91,25 @@ function appOf(
 		readonly hour: readonly Use[]
 		readonly incidents: readonly Incident[]
 		readonly now: DateTime.Utc
+		// What its own routes ran, the busiest first.
+		readonly routes: readonly {readonly name: string; readonly runs: number}[]
 		readonly runs: number
 		readonly uses: readonly SlotUse[]
 	}
 ) {
 	const byHour = Array.groupBy(read.uses, use => `${hourOf(use.at, read.frame)}`)
-	const paces = Array.makeBy(HOURS, at => paceOf(byHour[`${at}`] ?? [], read.frame))
+	const paces = Array.makeBy(HOURS, at => {
+		// The last hour is read whole, as its last step is still under way.
+		const uses = at === Number.decrement(HOURS) ? read.hour : (byHour[`${at}`] ?? [])
+		return {...paceOf(uses, read.frame), runs: runsOf(uses)}
+	})
+	const ran = pipe(
+		paces,
+		Array.map(Struct.get('runs')),
+		Array.filter(Number.isGreaterThan(0)),
+		Array.sort(Order.Number)
+	)
+	const usually = pipe(ran, Array.get(Math.floor(ran.length / 2)), Option.getOrElse(Function.constant(1)))
 	function hourAt(at: DateTime.Utc) {
 		return hourOf(DateTime.toEpochMillis(at) / read.frame.slot, read.frame)
 	}
@@ -103,25 +119,37 @@ function appOf(
 		minimum: hourAt(incident.chainStart)
 	}))
 	const shared = {
-		// Its line is how long they took, so its peak is against their usual.
 		counted: Option.some({
-			label: 'Time per run',
-			peak: pipe(
-				paces,
-				Array.map(Struct.get('much')),
-				Array.reduce(0, Number.max),
-				Option.liftPredicate(most => most > 0),
-				Option.map(most => `${Number.round(most, 1)}× usual`)
-			)
+			label: 'Runs',
+			peak: Option.map(Array.last(ran), most => `${countFormat.format(most)} an hour`)
 		}),
 		hours: Array.map(paces, (pace, at) => {
-			// The hours of a failure reach high, however quick it is to fail, also once it is over.
+			// However few, an hour with runs is not an empty one.
+			const much = pace.runs > 0 ? Number.max(0.1, Number.round(pace.runs / usually, 2)) : 0
+			// The hours of a failure reach high, however few runs they had, also once it is over, and slow ones as high as they were slow.
 			if (Array.some(broken, hours => Number.between(at, hours))) {
-				return Hour.make({health: 'broken', much: Number.max(2.2, pace.much)})
+				return Hour.make({health: 'broken', much: Number.max(2.2, much)})
 			}
-			return Hour.make({health: Option.isSome(pace.slowed) ? 'odd' : 'fine', much: pace.much})
+			return Option.isSome(pace.slowed)
+				? Hour.make({health: 'odd', much: Number.max(pace.much, much)})
+				: Hour.make({health: 'fine', much})
 		}),
 		id: TileId.make(app),
+		// How long they took, against their usual.
+		measures: pipe(
+			paces,
+			Array.map(Struct.get('much')),
+			Array.reduce(0, Number.max),
+			Option.liftPredicate(most => most > 0),
+			Option.map(most => ({
+				figure: `${Number.round(most, 1)}× usual`,
+				hours: Array.map(paces, pace =>
+					Hour.make({health: Option.isSome(pace.slowed) ? 'odd' : 'fine', much: pace.much})
+				),
+				words: 'Peak time per run'
+			})),
+			Option.toArray
+		),
 		name: appTitle(app)
 	}
 	if (Array.isReadonlyArrayNonEmpty(read.failing)) {
@@ -158,6 +186,17 @@ function appOf(
 				facts: [],
 				figure: countFormat.format(read.runs),
 				health: 'fine',
+				parts: pipe(
+					read.routes,
+					Array.take(ROUTES.most),
+					Array.map(route =>
+						TilePart.make({
+							name: route.name,
+							share: route.runs / (read.routes[0]?.runs ?? 1),
+							value: countFormat.format(route.runs)
+						})
+					)
+				),
 				words: `${nounOf(read.runs, 'run', 'runs')} today`
 			}),
 		onSome: route =>
@@ -190,6 +229,15 @@ export function appsOf(
 		Array.groupBy(route => appName(route.service))
 	)
 	const incidents = Array.groupBy(found.incidents, incident => appName(incident.service))
+	// What the runtime does in every app says nothing of one, such as the look for an update.
+	const own = pipe(
+		frame.counted,
+		Array.map(Struct.get('operation')),
+		Array.groupBy(Struct.get('name')),
+		Record.filter(ran => Array.dedupe(Array.map(ran, Struct.get('app'))).length < ROUTES.shared),
+		Record.values,
+		Array.flatten
+	)
 	return Array.map(AppChoice.literals, name => {
 		const app = AppName.make(name)
 		function ofApp(use: Use) {
@@ -201,6 +249,16 @@ export function appsOf(
 			hour: Array.filter(frame.hour, ofApp),
 			incidents: incidents[app] ?? [],
 			now,
+			// The same name from its web page and its server is one route.
+			routes: pipe(
+				own,
+				Array.filter(operation => operation.app === app),
+				Array.groupBy(Struct.get('name')),
+				Record.toEntries,
+				Array.map(route => ({name: route[0], runs: Number.sumAll(Array.map(route[1], Struct.get('count')))})),
+				Array.sortWith(Struct.get('name'), Order.String),
+				Array.sortWith(Struct.get('runs'), Order.flip(Order.Number))
+			),
 			runs: pipe(
 				frame.counted,
 				Array.filter(counted => counted.operation.app === app),

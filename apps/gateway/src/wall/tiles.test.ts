@@ -211,15 +211,17 @@ it('a device shows the hours it was used in, and only another one can be signed 
 			tile.figure,
 			tile.words,
 			Option.isSome(tile.removal),
+			Option.getOrUndefined(tile.within),
 			Array.flatMap(tile.hours, (hour, at) => (hour.much > 0 ? [at] : []))
 		]),
 		[
-			['This Mac', 'Now', '', false, [23]],
-			['Safari on Mac', '2', 'hours ago', true, [18, 21]]
+			['Browsers', '2', 'browsers', false, undefined, []],
+			['This Mac', 'Now', '', false, 'browsers', [23]],
+			['Safari on Mac', '2', 'hours ago', true, 'browsers', [18, 21]]
 		]
 	)
 	// It says that a browser is outside, never its address.
-	assert.deepStrictEqual(Array.map(tiles[1]?.facts ?? [], Struct.get('value')), ['2d ago', 'Outside the tailnet'])
+	assert.deepStrictEqual(Array.map(tiles[2]?.facts ?? [], Struct.get('value')), ['2d ago', 'Outside the tailnet'])
 })
 
 it('names a model as people do, from the id a provider reports', () => {

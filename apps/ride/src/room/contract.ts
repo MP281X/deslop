@@ -103,8 +103,8 @@ export function changed(choice: Choice, change: Change) {
 	})
 }
 
-// How far a mark may say, in metres and metres a second: a day of riding, and no number that makes another phone work out the land up to there.
-export const REACH = {across: 100, along: 1e7, speed: 1000, up: 1e6}
+// How far a mark may say, in metres and metres a second: longer than anybody rides, and near enough that a centimetre still counts.
+export const REACH = {across: 100, along: 1e9, speed: 1000, up: 1e6}
 function within(reach: number) {
 	return Schema.Finite.check(Schema.isBetween({maximum: reach, minimum: -reach}))
 }
@@ -135,7 +135,7 @@ export class Mark extends Schema.Class<Mark, {readonly brand: unique symbol}>('r
 const Marks = Schema.Array(Mark)
 
 // Sixteen numbers a giant: its heart, and the parts of it that come off.
-export const GiantNumber = Schema.Int.check(Schema.isBetween({maximum: 1_600_000, minimum: 0}))
+export const GiantNumber = Schema.Int.check(Schema.isBetween({maximum: 1e8, minimum: 0}))
 // What a rule between riders says about a rider, for everybody in the game.
 export class Word extends Schema.Class<Word, {readonly brand: unique symbol}>('ride/Word')({
 	rule: VariantId,
@@ -198,8 +198,8 @@ export class Join extends Schema.Class<Join, {readonly brand: unique symbol}>('r
 	count: Schema.Int,
 	// Whether somebody rode here until now, so the rider is where its mark says.
 	isLive: Schema.Boolean,
-	// The seat it had is still its own for a while.
-	key: Key,
+	// The seat it had is still its own for a while. Its own key comes first, then, until it has a seat, those of the pages it was opened from: a copy of a page takes the seat over once and never fights for it.
+	keys: Schema.NonEmptyArray(Key).check(Schema.isMaxLength(4)),
 	mark: Mark,
 	place: Place,
 	ride: GameState,
@@ -217,20 +217,27 @@ export class Welcome extends Schema.Class<Welcome, {readonly brand: unique symbo
 	ride: GameState
 }) {}
 
-// Fifteen times a second: where this phone's rider is at that moment of the game, and every deed the server has not counted yet.
+// How many deeds a phone keeps that the server has not counted.
+export const UNTOLD = 32
+// Twenty times a second: where this phone's rider is at that moment of the game, and every deed the server has not counted yet.
 export class Move extends Schema.Class<Move, {readonly brand: unique symbol}>('ride/Move')({
-	deeds: Schema.Array(Schema.Struct({count: Schema.Int, deed: Deed})),
+	deeds: Schema.Array(Schema.Struct({count: Schema.Int, deed: Deed})).check(Schema.isMaxLength(UNTOLD)),
+	// How much news it had.
+	heard: Schema.Int,
 	mark: Mark,
 	seconds: Schema.Finite
 }) {}
-// The answer: the same moment for the other three riders, in the order of their places, who holds a place, and the last deed counted.
+// The answer: where the other three riders are, in the order of their places, who holds a place, the last deed counted, and what happened since. It waits for the third move after it, unless a friend does something nobody could foresee.
 export class Moved extends Schema.Class<Moved, {readonly brand: unique symbol}>('ride/Moved')({
 	count: Schema.Int,
 	// How much news there was by then.
 	heard: Schema.Int,
 	marks: Marks,
+	news: Schema.Array(News),
 	people: Schema.Array(Place),
-	seconds: Schema.Finite
+	seconds: Schema.Finite,
+	// How long the answer waited.
+	waited: Schema.Finite
 }) {}
 
 // What a real phone felt in ten seconds.
@@ -253,8 +260,8 @@ export class RideError extends Schema.TaggedError<RideError, {readonly brand: un
 }) {}
 
 export const RideRpcs = RpcGroup.make(
-	// Its place, and then what happens, for as long as it stays.
-	Rpc.make('room.join', {payload: Join, stream: true, success: Schema.Union([Welcome, News])}).middleware(RpcMember),
+	// Its place, for as long as it stays.
+	Rpc.make('room.join', {payload: Join, stream: true, success: Welcome}).middleware(RpcMember),
 	Rpc.make('room.move', {error: RideError, payload: Move, success: Moved}).middleware(RpcMember),
 	Rpc.make('room.feel', {payload: {feeling: Feeling}}).middleware(RpcMember)
 )
