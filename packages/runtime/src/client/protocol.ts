@@ -17,6 +17,8 @@ import {RpcClient, RpcClientError, RpcSerialization} from 'effect/rpc'
 import type {RpcMessage} from 'effect/rpc'
 import {Socket} from 'effect/socket'
 
+import {layerConnection} from '#client/connection.ts'
+import type {Wakes} from '#client/connection.ts'
 import {layerRpcStreamClient} from '#shared/rpc.ts'
 
 // The two frames this protocol makes itself, shaped as Effect's RPC client encodes them.
@@ -144,13 +146,11 @@ export const layerAnswerDeadline = Layer.effect(
 )
 
 // The one RPC transport of the web and iOS clients: binary frames over a socket that reopens after a drop; iOS supplies its guarded session handshake. A socket that cannot open fails every waiting request and read, so a cold start without a network says so instead of waiting for one.
-export function layerSocketProtocol(socket: Layer.Layer<Socket.Socket>) {
-	return layerAnswerDeadline.pipe(
-		// Effect's default ping timeout equals the 5-second ping interval, so any pong delay would close the socket; a pong gets 15 seconds.
-		Layer.provide(RpcClient.layerProtocolSocket({pingTimeout: '15 seconds'})),
+export function layerSocketProtocol(socket: Layer.Layer<Socket.Socket>, wakes: Wakes) {
+	return Layer.merge(layerAnswerDeadline, layerRpcStreamClient).pipe(
+		Layer.provide(layerConnection(wakes)),
 		Layer.provide(socket),
-		Layer.provideMerge(RpcSerialization.layerSchemaBinary()),
-		Layer.provideMerge(layerRpcStreamClient)
+		Layer.provideMerge(RpcSerialization.layerSchemaBinary())
 	)
 }
 

@@ -7,7 +7,9 @@ import UIKit
 
 public class DeslopComponentsModule: Module {
   private var monitor: NWPathMonitor?
-  private var offline = false
+  // The interface the network is reached through, beneath any VPN; none while there is no network.
+  private var way: NWInterface?
+  private var started = false
 
   public func definition() -> ModuleDefinition {
     Name("DeslopComponents")
@@ -34,16 +36,21 @@ public class DeslopComponentsModule: Module {
       self.monitor = monitor
       monitor.pathUpdateHandler = { [weak self, weak monitor] path in
         guard let self, let monitor, monitor === self.monitor else { return }
-        let unavailable = path.status != .satisfied
-        if self.offline && !unavailable { self.sendEvent("reconnected") }
-        self.offline = unavailable
+        // Best first, so one that only stands by behind it changes nothing.
+        let ways = path.status == .satisfied ? path.availableInterfaces : []
+        let way = ways.first { $0.type != .other } ?? ways.first
+        // Back from no network, or on another one, as from Wi-Fi to mobile data. The first answer is only where it starts.
+        if self.started, self.way != way, way != nil { self.sendEvent("reconnected") }
+        self.started = true
+        self.way = way
       }
       monitor.start(queue: .main)
     }
     OnStopObserving("reconnected") {
       self.monitor?.cancel()
       self.monitor = nil
-      self.offline = false
+      self.started = false
+      self.way = nil
     }
 
     ExpoUIView(RemoteImageView.self)

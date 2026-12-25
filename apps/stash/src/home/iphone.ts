@@ -70,8 +70,7 @@ function wall(screen: StashScreen, theme: Theme) {
 		shape: {leads: false, narrow: 2, shape: TILE_SHAPE, wide: 5},
 		tiles: Array.map(screen.saves, save =>
 			tile(save, {pending: screen.isWaiting(save.id), waits: waitsFor(screen, save)})
-		),
-		title: screen.notice
+		)
 	})
 }
 
@@ -126,6 +125,7 @@ export function StashPhone(h: PhoneHost, screen: StashScreen) {
 						),
 						'choose'
 					),
+					notice: Option.fromUndefinedOr(screen.notice),
 					over:
 						Option.getOrUndefined(
 							Option.map(screen.problemText, cause =>
@@ -134,6 +134,7 @@ export function StashPhone(h: PhoneHost, screen: StashScreen) {
 						) ??
 						Option.getOrUndefined(Option.map(screen.question, question => systemQuestion(system, question))) ??
 						accountAlert(system, screen.accountSignOut),
+					retry: screen.retry,
 					writes: screen.writes
 				})
 			)

@@ -11,6 +11,7 @@ import {DateTimeUtcFromFiniteMillis} from '@deslop/runtime/shared/time'
 import {RepairChapter, saveProgress} from '#reads.ts'
 import type {Save} from '#reads.ts'
 
+import type {ChapterKey} from '#chapters/contract.ts'
 import {
 	Model,
 	catalogued,
@@ -27,7 +28,7 @@ import {
 	withReader
 } from '#chapters/screen.ts'
 import {bookOf} from '#chapters/shared.ts'
-import {DropPage, nativeFile} from '#downloads/screen.ts'
+import {DropPage, WaitToRetry, nativeFile} from '#downloads/screen.ts'
 import {OpmRoute, coverOf, libraryOf, sectionOf, targetOf} from '#library/screen.ts'
 import type {SectionId} from '#library/screen.ts'
 import {Message, chapterParts, chapterSubscriptions} from '#navigation/screen.ts'
@@ -82,13 +83,19 @@ function chooseSection($: Step, id: SectionId) {
 	)
 }
 
+// A dead picture is told once, however often it is drawn again.
+function report($: Step, chapter: ChapterKey, src: string) {
+	if (HashSet.has($.model.reported, src)) return $
+	return $.evolve({reported: HashSet.add($.model.reported, src)}).run(
+		Command.asNoop(RepairChapter.make({chapter, src}))
+	)
+}
+
 function reportPage($: Step, image: {index: number; src: string}) {
-	if (!live($.model.catalogue) || $.model.offline || HashSet.has($.model.reported, image.src)) return $
+	if (!live($.model.catalogue) || $.model.offline) return $
 	const page = chapterView($.model)?.pages[image.index]
 	if (page?.src !== image.src) return $
-	return $.evolve({reported: HashSet.add($.model.reported, image.src)}).run(
-		Command.asNoop(RepairChapter.make({chapter: page.chapter, src: image.src}))
-	)
+	return report($, page.chapter, image.src)
 }
 
 function recordPage($: Step, model: Model) {
@@ -147,7 +154,16 @@ const Screen = Component.define({
 			const failed = $.evolve({failed: HashSet.add($.model.failed, next.src)})
 			// Out of reach, every cover not kept fails, and none of them is broken.
 			if (!live($.model.catalogue)) return failed
-			return failed.run(Command.asNoop(RepairChapter.make({chapter: next.id, src: next.src})))
+			const attempt = pipe(
+				HashMap.get($.model.coverRetries, next.src),
+				Option.getOrElse(Function.constant(0)),
+				Number.increment
+			)
+			return report(
+				failed.evolve({coverRetries: HashMap.set($.model.coverRetries, next.src, attempt)}),
+				next.id,
+				next.src
+			).run(Command.map(WaitToRetry.make({attempt}), () => Message.PictureRetry({src: next.src})))
 		},
 		Image: ($, message) => {
 			const file = Option.flatMap(nativeFile($.model, message.index, message.src), Struct.get('uri'))
@@ -194,8 +210,8 @@ const Screen = Component.define({
 			})
 			return next.refused ? reportPage(step, next) : step
 		},
-		// A web page that failed draws again from a fresh request.
-		PageRetry: ($, next) => {
+		// A cover or web page that failed draws again from a fresh request.
+		PictureRetry: ($, next) => {
 			if (!HashSet.has($.model.failed, next.src)) return $.model
 			return $.evolve({failed: HashSet.remove($.model.failed, next.src)})
 		},

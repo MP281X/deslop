@@ -4,9 +4,10 @@ import {FetchHttpClient} from 'effect/http'
 import {Atom} from 'effect/reactivity'
 import type {AtomRegistry} from 'effect/reactivity'
 
+import {onWake} from '#client/connection.ts'
 import {Shell, layerShell} from '#client/shell.ts'
 import {FirstValueSink} from '#shared/telemetry.ts'
-import {enableOfflineShell, pageSession} from '#web/client.ts'
+import {enableOfflineShell, pageSession, pageWakes} from '#web/client.ts'
 import {layerWebTelemetry} from '#web/telemetry.ts'
 
 const reload = Effect.sync(() => location.reload())
@@ -49,27 +50,21 @@ export function layerWebShell(
 					function marked(event: StorageEvent) {
 						if (session.isMarked(event)) run(askAnew)
 					}
-					function visible() {
-						if (document.visibilityState === 'visible') account.recheck()
-					}
 					yield* Effect.acquireRelease(
 						Effect.sync(() => {
 							addEventListener('pageshow', returned)
 							addEventListener('storage', marked)
-							addEventListener('online', account.recheck)
 							addEventListener('offline', account.recheck)
-							document.addEventListener('visibilitychange', visible)
 						}),
 						Function.constant(
 							Effect.sync(() => {
 								removeEventListener('pageshow', returned)
 								removeEventListener('storage', marked)
-								removeEventListener('online', account.recheck)
 								removeEventListener('offline', account.recheck)
-								document.removeEventListener('visibilitychange', visible)
 							})
 						)
 					)
+					yield* onWake(pageWakes, account.retry)
 				})
 			).pipe(Layer.provideMerge(shell), Layer.provide(FetchHttpClient.layer))
 		})

@@ -11,12 +11,12 @@ public struct ShareUploads: Sendable {
   private let patience: TimeInterval
   private let answered: Answered
 
-  // `patience` is how long a request waits while the server sends nothing.
-  public init(app: Bundle, folder: String, patience: TimeInterval = 60, answered: @escaping Answered) throws {
+  // None in a build without the App Group, as a scratch one: no sheet can queue there, so there is nothing to send either. `patience` is how long a request waits while the server sends nothing.
+  public init?(app: Bundle, folder: String, patience: TimeInterval = 60, answered: @escaping Answered) {
     guard
       let identifier = app.bundleIdentifier,
       let container = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: "group.\(identifier)")
-    else { throw CocoaError(.featureUnsupported) }
+    else { return nil }
     group = "group.\(identifier)"
     self.folder = container.appendingPathComponent(folder, isDirectory: true)
     self.patience = patience

@@ -16,6 +16,10 @@ function retryDelay(attempt: number) {
 	return FIRST_RETRY.pipe(Duration.times(2 ** Number.decrement(attempt)), Duration.min(LONGEST_RETRY))
 }
 
+export const WaitToRetry = Command.make('Opm/WaitToRetry', {args: {attempt: Schema.Finite}}, request =>
+	Effect.sleep(retryDelay(request.attempt))
+)
+
 export const pageRetries = Stream.iterate(1, Number.increment).pipe(
 	Stream.map(retryDelay),
 	Stream.mapEffect(Effect.sleep)
