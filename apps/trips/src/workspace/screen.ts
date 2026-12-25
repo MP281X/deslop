@@ -382,7 +382,11 @@ export const update = {
 		const held = Equal.equals(ticketLinkOf($.model.route), ticketLinkOf(message.route))
 			? next.model.held
 			: heldRide(next.model, $.props)
-		return next.evolve(holding(next.model, held)).viewTransition(['design-page'])
+		const settled = next.evolve(holding(next.model, held))
+		// Whoever comes back after a while, or follows a link to nothing, is taken home without having asked: that fades nothing.
+		return Option.isSome($.model.returned) || Option.isSome(next.model.failure)
+			? settled
+			: settled.viewTransition(['design-page'])
 	},
 	SavedDocuments: ($, message) => $.evolve({savedDocuments: message.ids}),
 	Select: ($, message) => showTicket($, Option.some(message.id))

@@ -59,7 +59,7 @@ it('refuses a Swift view that waits for the scene phase', () => {
 
 it('refuses a Swift view that moves with a curve of its own', () => {
 	const own =
-		'withAnimation(.spring(duration: 0.55)) { open() }\n.animation(Motion.press, value: pressed)\n.easeOut(duration: 1)'
-	assert.lengthOf(swiftMotion('ios/View.swift', own), 2)
+		'withAnimation(.spring(duration: 0.55)) { open() }\n.animation(Motion.press, value: pressed)\n.animation(.smooth, value: open)\nwithAnimation { open() }\n// .easeOut(duration: 1)'
+	assert.lengthOf(swiftMotion('ios/View.swift', own), 3)
 	assert.deepStrictEqual(swiftMotion('ios/Motion.swift', own), [])
 })

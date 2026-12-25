@@ -206,9 +206,9 @@ struct WallView: ExpoSwiftUI.View {
     .onChange(of: [wide, asks], initial: true) { if !asks { inPlace = wide } }
     // The question ends with what it is about, so its answer never removes what took its place.
     .onChange(of: [root?.opened(opened).id, root?.opened(opened).removal?.id]) { asking = false }
-    .onChange(of: props.tiles, initial: true) { tiles = decoded($1) ?? tiles }
-    .onChange(of: Places(opened: props.opened, narrow: props.narrow, wide: props.wide), initial: true) { before, now in
+    .onChange(of: Feed(tiles: props.tiles, opened: props.opened, narrow: props.narrow, wide: props.wide), initial: true) { before, now in
       Motion.change(moves: before.opened != now.opened) {
+        tiles = decoded(now.tiles) ?? tiles
         plans = (narrow: decoded(now.narrow) ?? plans.narrow, wide: decoded(now.wide) ?? plans.wide)
         opened = now.opened
       }
@@ -241,8 +241,9 @@ struct WallView: ExpoSwiftUI.View {
     .clipShape(.rect(cornerRadius: open ? 32 : leads ? 26 : 20, style: .continuous))
   }
 
-  // Which tile is open and where that puts the others.
-  private struct Places: Equatable {
+  // Everything the wall is comes in one step, so its tiles and their places move together.
+  private struct Feed: Equatable {
+    let tiles: String
     let opened: String
     let narrow: String
     let wide: String

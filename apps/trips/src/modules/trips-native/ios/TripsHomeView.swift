@@ -63,13 +63,16 @@ struct TripsHomeView: ExpoSwiftUI.View {
   @ObservedObject var props: TripsHomeProps
   // The last page that decoded, so a value cut short never blanks the rides.
   @State private var page: TripsPage?
+  @State private var ticket: TripsPage.Ticket?
   // Its codes stand over the whole screen.
   @State private var scanning = false
   @State private var bookings = SharedBookings()
   @State private var returns = 0
   // A tap asked for another ride or for the other trips, which come with the next page that has them.
   @State private var asked = false
-  // Whether the page on show came from such a tap.
+  // The ride a tap asked to delete.
+  @State private var leaving: String?
+  // Whether the page on show came from either.
   @State private var answers = false
   @Namespace private var zoom
 
@@ -86,9 +89,11 @@ struct TripsHomeView: ExpoSwiftUI.View {
       guard let next = try? JSONDecoder().decode(TripsPage.self, from: Data(value.utf8)) else { return }
       if next.opened?.id != page?.opened?.id || next.opened?.open?.codes.isEmpty != false { scanning = false }
       let turns = next.opened?.id != page?.opened?.id || next.past.shown != page?.past.shown
-      answers = asked && turns
-      if turns { asked = false }
+      let gone = leaving.map { id in !next.lines.contains { $0.rides.contains { $0.id == id } } } ?? false
+      answers = asked && turns || gone
+      if turns || gone { (asked, leaving) = (false, nil) }
       Motion.change(moves: answers) { page = next }
+      withTransaction(.seen()) { ticket = next.ticket }
     }
     .sensoryFeedback(trigger: props.writeCount) { _, _ in props.writeFeedback == "error" ? .error : .success }
     .sensoryFeedback(.success, trigger: bookings.landed)
@@ -100,15 +105,15 @@ struct TripsHomeView: ExpoSwiftUI.View {
     .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in returns += 1 }
     .onReceive(NotificationCenter.default.publisher(for: UIApplication.didEnterBackgroundNotification)) { _ in
       // Under a ticket or a code nobody saw them.
-      if !scanning, page?.ticket == nil { Task { await bookings.left() } }
+      if !scanning, ticket == nil { Task { await bookings.left() } }
     }
     .fullScreenCover(isPresented: $scanning) {
       if let ride = page?.opened, let open = ride.open {
         BrightCodes(codes: open.codes, number: ride.number, place: open.place).navigationTransition(.zoom(sourceID: "codes", in: zoom))
       }
     }
-    .fullScreenCover(isPresented: Binding(get: { page?.ticket != nil }, set: { if !$0 { props.onCloseTicket([:]) } })) {
-      if let ticket = page?.ticket { TicketSheet(ticket: ticket) { props.onCloseTicket([:]) }.tint(.primary) }
+    .fullScreenCover(isPresented: Binding(get: { ticket != nil }, set: { if !$0 { props.onCloseTicket([:]) } })) {
+      if let ticket { TicketSheet(ticket: ticket) { props.onCloseTicket([:]) }.tint(.primary) }
     }
   }
 
@@ -170,9 +175,12 @@ struct TripsHomeView: ExpoSwiftUI.View {
 
   private var actions: RideActions {
     RideActions(
-      act: { props.onAct(["id": $0]) },
+      act: { id in
+        if let ride = page?.opened, ride.open?.actions.contains(where: { $0.id == id && $0.destructive }) == true { leaving = ride.id }
+        props.onAct(["id": id])
+      },
       open: {
-        asked = true
+        asked = page?.opened?.id != $0
         props.onOpenRide(["id": $0])
       },
       board: {
