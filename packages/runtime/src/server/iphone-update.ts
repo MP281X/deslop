@@ -27,7 +27,7 @@ export const firstServed = Effect.fn('IphoneUpdate.firstServed')(function* (file
 })
 
 // Expo's update protocol, for the person Gateway lets in: a phone on the tailnet needs no sign-in. An app without an iPhone part has no route.
-export const iphoneUpdateRoutes = Effect.fn('IphoneUpdate.iphoneUpdateRoutes')(function* (origin: string) {
+export const iphoneUpdateRoutes = Effect.fnUntraced(function* (origin: string) {
 	const fs = yield* FileSystem.FileSystem
 	const path = yield* Path.Path
 	const digest = yield* Digest.Digest

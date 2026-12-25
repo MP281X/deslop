@@ -81,6 +81,15 @@ private struct Reopens: UIViewRepresentable {
   func updateUIView(_ view: UIView, context: Context) {}
 }
 
+public extension Transaction {
+  // What opens while nobody looks, as after a restart, already stands there when they come back.
+  @MainActor static func seen(_ animation: Animation? = nil) -> Transaction {
+    var change = Transaction(animation: animation)
+    change.disablesAnimations = UIApplication.shared.applicationState == .background
+    return change
+  }
+}
+
 public extension View {
   func reopens() -> some View { background(Reopens().accessibilityHidden(true)) }
 }

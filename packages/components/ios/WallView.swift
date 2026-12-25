@@ -240,7 +240,7 @@ struct WallView: ExpoSwiftUI.View {
   private func read() {
     let next: (tiles: [WallTile]?, narrow: WallPlan?, wide: WallPlan?) = (decoded(props.tiles), decoded(props.narrow), decoded(props.wide))
     let first = tiles.isEmpty
-    withAnimation(first ? nil : still ? .easeOut(duration: 0.2) : .spring(duration: 0.55, bounce: 0.12)) {
+    withTransaction(.seen(first ? nil : still ? .easeOut(duration: 0.2) : .spring(duration: 0.55, bounce: 0.12))) {
       tiles = next.tiles ?? tiles
       plans = (narrow: next.narrow ?? plans.narrow, wide: next.wide ?? plans.wide)
       opened = props.opened
