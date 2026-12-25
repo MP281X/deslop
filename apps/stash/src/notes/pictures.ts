@@ -1,4 +1,4 @@
-import {Array, Effect, FileSystem, Function, HashSet, Option, Path, Schema, Struct, pipe} from 'effect'
+import {Array, Boolean, Effect, FileSystem, Function, HashSet, Option, Path, Schema, Struct, pipe} from 'effect'
 
 import {Digest} from 'effect/crypto'
 import type {SqlClient} from 'effect/sql'
@@ -67,9 +67,14 @@ export function pictureRows(sql: SqlClient.SqlClient) {
 	}
 }
 
-// Which small copy of a picture: the one a wall's tile draws, or the thumbnail in an agent's row.
+// Which small copy of a picture: the one a wall's tile draws, or the thumbnail in an agent's row. It names the file, so a copy of another size takes another name, and every tile is then drawn again before it is asked for.
 export type Drawing = typeof Drawing.Type
 export const Drawing = Schema.Literals(['row', 'wall'])
+
+// The small copy beside its picture.
+function smallOf(file: string, as: Drawing) {
+	return `${file}-${as}`
+}
 
 export type Draw = {readonly as: Drawing; readonly make: (picture: Image) => Effect.Effect<Uint8Array, MediaError>}
 
@@ -146,7 +151,7 @@ export const pictureFiles = Effect.fnUntraced(function* (sql: SqlClient.SqlClien
 	})
 	const rows = pictureRows(sql)
 	const drawing = yield* keyedLock<string>()
-	function fileOf(stored: Stored, key: PictureKey) {
+	function fileOf(stored: Pick<Stored, 'folder'>, key: PictureKey) {
 		return path.join(directory, stored.folder, `${key.position}`)
 	}
 	// The picture as it was kept, or its small copy where one is asked for and drawn already.
@@ -159,7 +164,7 @@ export const pictureFiles = Effect.fnUntraced(function* (sql: SqlClient.SqlClien
 		const file = fileOf(kept, key)
 		const drawn = yield* asked.draw.pipe(
 			Effect.fromOption,
-			Effect.flatMap(draw => fs.readFile(`${file}-${draw.as}`)),
+			Effect.flatMap(draw => fs.readFile(smallOf(file, draw.as))),
 			Effect.option
 		)
 		const image = Option.isSome(drawn)
@@ -170,8 +175,9 @@ export const pictureFiles = Effect.fnUntraced(function* (sql: SqlClient.SqlClien
 	// Keeps a small copy beside its picture, to go with it, unless the note was read again or deleted while it was drawn.
 	const keep = Effect.fnUntraced(function* (key: PictureKey, file: string, as: Drawing, bytes: Uint8Array) {
 		if (!Option.exists(yield* rows.picture(key), now => fileOf(now, key) === file)) return
-		yield* fs.writeFile(`${file}-${as}-part`, bytes, {mode: 0o600})
-		yield* fs.rename(`${file}-${as}-part`, `${file}-${as}`)
+		const small = smallOf(file, as)
+		yield* fs.writeFile(`${small}-part`, bytes, {mode: 0o600})
+		yield* fs.rename(`${small}-part`, small)
 	})
 	const drawSmall = Effect.fnUntraced(function* (key: PictureKey, asked: Asked, draw: Draw, hold: Hold) {
 		const found = yield* hold(find(key, asked))
@@ -182,6 +188,16 @@ export const pictureFiles = Effect.fnUntraced(function* (sql: SqlClient.SqlClien
 			// One that cannot be drawn small is shown whole.
 			Effect.catch(error => Effect.as(Effect.logWarning('A picture could not be drawn small', error), found.shown))
 		)
+	})
+
+	const listTiles = SqlSchema.findAll({
+		Request: Schema.Void,
+		Result: Schema.Struct({folder: Folder, noteId: NoteId, position: Schema.Int}),
+		// The second may stand for the first, where another note starts with the same one.
+		execute: () => sql`SELECT noteId, position, coalesce(folder, noteId) AS folder
+			FROM note_pictures JOIN notes ON notes.id = noteId
+			WHERE position = 0 OR (position = 1 AND source = 'TikTok')
+			ORDER BY notes.createdAt DESC`
 	})
 
 	return {
@@ -217,6 +233,11 @@ export const pictureFiles = Effect.fnUntraced(function* (sql: SqlClient.SqlClien
 				shapes: Array.map(input, image => shapeOf(image.bytes)),
 				types: Array.map(input, Struct.get('type'))
 			})
-		})
+		}),
+		// The pictures a tile may show that have no small copy yet, the newest first.
+		undrawn: Effect.flatMap(
+			listTiles(),
+			Effect.filter(row => Effect.map(fs.exists(smallOf(fileOf(row, row), 'wall')), Boolean.not), {concurrency: 4})
+		)
 	}
 })

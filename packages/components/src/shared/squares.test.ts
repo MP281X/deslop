@@ -63,4 +63,6 @@ it('makes one square of each of the last 24 hours, failed when any quarter of it
 		'!',
 		'8'
 	])
+	// The hour under way holds only its own quarters.
+	assert.deepStrictEqual(daySquares(`${String.repeat('1', 664)}!00080`), [...Array.replicate('1', 22), '!', '8'])
 })
