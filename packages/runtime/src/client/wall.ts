@@ -247,8 +247,8 @@ export function wallApp(name: string, options: WallOptions) {
 				wall: AsyncResult.initial()
 			}),
 			parts: (p, model) => {
-				const wall = Option.map(AsyncResult.value(model.wall), read =>
-					Option.match(model.resting, {onNone: Function.constant(read), onSome: ids => Wall.seated(read, ids)})
+				const wall = Option.map(AsyncResult.value(model.wall), found =>
+					Option.match(model.resting, {onNone: Function.constant(found), onSome: ids => Wall.seated(found, ids)})
 				)
 				const chooseRange = p.part((el, event: string, rangeIn: (payload: unknown) => Option.Option<WallRange>) =>
 					el.on(event, payload => Option.getOrUndefined(Option.map(rangeIn(payload), range => Message.Range({range}))))
