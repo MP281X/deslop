@@ -161,6 +161,30 @@ it.effect(
 )
 
 it.effect(
+	'a clear cut short leaves nobody’s copy, until all of it is gone',
+	Effect.fnUntraced(function* () {
+		const stuck = yield* Ref.make(true)
+		const device = deviceSnapshots({
+			app: 'trips',
+			clearFiles: [
+				Effect.flatMap(Ref.get(stuck), fails =>
+					fails ? Effect.fail(SnapshotError.make({cause: 'busy'})) : Effect.void
+				)
+			],
+			hasSession: Effect.succeed(true),
+			origin: 'https://one.example',
+			storage: snapshotFixture()
+		})
+		yield* device.snapshot(Schema.String).save(OWNER, 'B12')
+		assert.isFalse(yield* device.clear)
+		assert.deepStrictEqual(yield* device.kept, Option.some(Option.none()))
+		yield* Ref.set(stuck, false)
+		assert.isTrue(yield* device.clear)
+		assert.deepStrictEqual(yield* device.kept, Option.none())
+	})
+)
+
+it.effect(
 	'a saved read stays read-only',
 	Effect.fnUntraced(function* () {
 		const now = yield* DateTime.now

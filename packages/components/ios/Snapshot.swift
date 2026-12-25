@@ -29,10 +29,15 @@ struct Snapshot {
   }
 
   func read() throws -> String? {
-    do {
-      return try String(contentsOf: file, encoding: .utf8)
-    } catch CocoaError.fileReadNoSuchFile {
-      return nil
+    while true {
+      do {
+        return try String(contentsOf: file, encoding: .utf8)
+      } catch CocoaError.fileReadNoSuchFile {
+        return nil
+      } catch CocoaError.fileReadNoPermission {
+        // iOS started the app before the first unlock. Told of no copy, it would write over the one here.
+        Thread.sleep(forTimeInterval: 0.5)
+      }
     }
   }
 

@@ -17,11 +17,16 @@ import {OpmRoute, targetOf} from '#library/screen.ts'
 const root = new Directory(Paths.document, 'opm-offline')
 const layerPages = Layer.effect(PageDevice, pageDevice(root, new File(Paths.document, 'opm.snapshot.epoch')))
 
+function isChapter(route: OpmRoute) {
+	return Predicate.isNotUndefined(targetOf(route))
+}
+
 const layerShell = layerIPhoneShell({
 	files: {clear: clearPages(root), folder: root.name},
 	name: 'opm',
 	notifications: true,
-	replace: route => Predicate.isNotUndefined(targetOf(route)),
+	reopens: isChapter,
+	replace: isChapter,
 	route: OpmRoute
 })
 

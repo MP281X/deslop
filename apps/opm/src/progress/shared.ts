@@ -52,9 +52,13 @@ export function withUnsent(places: Places, unsent: Unsent) {
 }
 
 // Whose the places read off the tailnet are, and the sign-in they were read under.
-export type Left = {readonly generation: number; readonly owner: Option.Option<UserId>; readonly unsent: Unsent}
+export type Left = {
+	readonly generation: number
+	readonly owner: Option.Option<UserId>
+	readonly unsent: Option.Option<Unsent>
+}
 
-// Signing in off the tailnet clears the copy, so the places read there are given back once the same person is let in, and to nobody else.
+// A sign-in starts from nothing, so the places read there are given back once the same person is let in, and to nobody else.
 export function givenBack(
 	left: Left,
 	now: {
@@ -64,12 +68,14 @@ export function givenBack(
 		readonly unsent: Unsent
 	}
 ): readonly [Left, readonly Unsent[]] {
-	if (now.outside) return [{generation: now.generation, owner: left.owner, unsent: now.unsent}, []]
+	if (now.outside) return [{generation: now.generation, owner: left.owner, unsent: Option.some(now.unsent)}, []]
 	if (Option.isNone(now.reader)) return [left, []]
+	// Back on the tailnet the sign-in never changed, so they are still there, and wait for one that is under way.
+	if (left.generation === now.generation) {
+		return [{...left, owner: now.reader, unsent: Option.map(left.unsent, () => now.unsent)}, []]
+	}
 	return [
-		{generation: now.generation, owner: now.reader, unsent: HashMap.empty()},
-		left.generation !== now.generation && Equal.equals(left.owner, now.reader) && !HashMap.isEmpty(left.unsent)
-			? [left.unsent]
-			: []
+		{generation: now.generation, owner: now.reader, unsent: Option.none()},
+		Equal.equals(left.owner, now.reader) ? Option.toArray(left.unsent) : []
 	]
 }
