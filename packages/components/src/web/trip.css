@@ -313,19 +313,29 @@
 	align-content: start;
 	row-gap: 32px;
 	min-height: 0;
+	padding-bottom: calc(32px + env(safe-area-inset-bottom));
 	overflow-y: auto;
 	overscroll-behavior-y: contain;
 }
-/* On a phone the two are one page. */
+/* On a phone the two are one page, which scrolls as one also where the open ride has a ticket: one that comes later moves nothing. */
 @media (width < 640px) {
-	.ui-split:has(> .ui-next-days) {
+	.ui-split:has(> .ui-split-list > .ui-lines) {
 		display: block;
 		overflow-y: auto;
 		overscroll-behavior-y: contain;
 
+		/* What the focus moves to stays clear of the button. */
+		&:has(> .ui-split-list > .ui-thumb) {
+			scroll-padding-bottom: calc(48px + 24px);
+		}
 		> .ui-split-list {
-			padding-bottom: 0;
+			box-sizing: border-box;
+			min-height: 100%;
 			overflow: visible;
+		}
+		&:has(> .ui-next-days) > .ui-split-list {
+			min-height: 0;
+			padding-bottom: 0;
 		}
 	}
 	.ui-next-days {
@@ -340,7 +350,8 @@
 }
 /* The open ride can stand at the top with nothing under it. */
 @media (width >= 640px) {
-	.ui-split:not(:has(> .ui-opened)) .ui-line:last-child:has(> [aria-current]) {
+	.ui-split:not(:has(> .ui-opened)) > .ui-split-list:has([aria-current]) .ui-line:last-child > .ui-stretch:last-child {
+		align-content: start;
 		min-height: calc(100dvh - var(--bar) - 48px);
 	}
 }
@@ -372,8 +383,6 @@
 
 /* The code's way in on a phone: under the thumb, at the foot of the page, which the line passes under. */
 .ui-split-list:has(> .ui-thumb) {
-	/* What the focus moves to stays clear of the button. */
-	scroll-padding-bottom: calc(48px + 24px);
 	grid-template-rows: 1fr;
 	align-content: stretch;
 }
@@ -465,9 +474,6 @@
 }
 
 @media (width >= 640px) {
-	.ui-split-list:has(> .ui-thumb) {
-		scroll-padding-bottom: 0;
-	}
 	.ui-thumb {
 		display: none;
 	}

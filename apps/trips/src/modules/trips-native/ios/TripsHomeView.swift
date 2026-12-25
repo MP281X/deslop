@@ -241,7 +241,8 @@ private struct LinesPage: View {
         if let first = next.first?.first {
           ScrollView {
             LazyVGrid(columns: Array(repeating: GridItem(spacing: 0, alignment: .top), count: columns - 1), spacing: 40) {
-              ForEach(next, id: \.first?.id) { day in VStack(spacing: 0) { days(day, width) } }
+              // One day after another, not the row across.
+              ForEach(next, id: \.first?.id) { day in VStack(spacing: 0) { days(day, width) }.accessibilityElement(children: .contain) }
             }
           }
           // After another ride they start anew.
@@ -264,9 +265,11 @@ private struct LinesPage: View {
       // Clear of what lies over its foot.
       .contentMargins(.bottom, foot, for: .scrollContent)
       .refreshable { await reload() }
-      // What lies above takes more or fewer rows at another width, so a turn or a fold goes back to the open ride, or to the one at the top when that is out of sight.
+      // What lies above takes more or fewer rows at another width, so a turn or a fold goes back to the open ride, or to the one at the top when that is out of sight and stands on this side.
       .onChange(of: bounds.size.width) {
-        if let ride = page.opened.map(\.id).flatMap({ seen.contains($0) ? $0 : nil }) ?? place.viewID(type: String.self) { place.scrollTo(id: ride, anchor: .top) }
+        let open = page.opened?.id
+        let top = place.viewID(type: String.self).flatMap { top in here.contains { $0.rides.contains { $0.id == top } } ? top : nil }
+        if let ride = open.map(seen.contains) == true ? open : top ?? open { place.scrollTo(id: ride, anchor: .top) }
       }
       .overlay(alignment: .bottomTrailing) {
         if !beside, let open = page.opened?.open, !open.bare {
@@ -277,7 +280,9 @@ private struct LinesPage: View {
     .onChange(of: page.opened?.id, initial: true) { before, opened in
       guard let opened else { return }
       // The first place is where it starts, not a way there.
-      withTransaction(.change(still: reduceMotion || before == opened)) { place.scrollTo(id: opened, anchor: .top) }
+      if before == opened { return place.scrollTo(id: opened, anchor: .top) }
+      // One of the following days joins this side only with this change, and a place not laid out yet is lost.
+      Task { withTransaction(.change(still: reduceMotion)) { place.scrollTo(id: opened, anchor: .top) } }
     }
     // It may stand open already, out of sight.
     .onChange(of: bookings.sought) { _, sought in

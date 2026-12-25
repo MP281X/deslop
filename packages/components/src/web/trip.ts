@@ -190,7 +190,7 @@ export function Lines<M>(h: Html.H<M>) {
 export function NextDays<M>(h: Html.H<M>, days: readonly (readonly View.Input<M>[])[]) {
 	return h.nav
 		.class('ui-lines ui-next-days')
-		.attr('aria-label', 'Next days')
+		.attr('aria-label', 'Other days')
 		.children(...Array.map(days, (lines, at) => h.div.key(`${at}`).children(...lines)))
 }
 
