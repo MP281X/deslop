@@ -394,6 +394,21 @@ importers:
         specifier: latest
         version: 4.2.2
 
+  apps/ride:
+    devDependencies:
+      '@deslop/build':
+        specifier: workspace:*
+        version: link:../../tools/build
+      '@deslop/components':
+        specifier: workspace:*
+        version: link:../../packages/components
+      '@deslop/runtime':
+        specifier: workspace:*
+        version: link:../../packages/runtime
+      effect:
+        specifier: latest
+        version: 4.2.2
+
   apps/scope:
     devDependencies:
       '@deslop/build':

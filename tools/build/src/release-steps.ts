@@ -79,7 +79,12 @@ export const appendTo = Effect.fn('ReleaseSteps.appendTo')(function* (variable: 
 
 // npm
 
-export const Manifest = Schema.fromJsonString(Schema.Struct({name: Schema.String}))
+export const Manifest = Schema.fromJsonString(
+	Schema.Struct({
+		name: Schema.String,
+		private: Schema.Boolean.pipe(Schema.withDecodingDefaultKey(Effect.succeed(false)))
+	})
+)
 
 // The newest version on npm. A package's first publish by hand has no fingerprint.
 export type RegistryMetadata = typeof RegistryMetadata.Type
@@ -106,18 +111,19 @@ export const readRegistry = Effect.fn('ReleaseSteps.readRegistry')(function* (ro
 	const fs = yield* FileSystem.FileSystem
 	const path = yield* Path.Path
 	const contents = yield* fs.readFileString(path.join(root, folder, 'package.json'))
-	const name = (yield* Schema.decodeEffect(Manifest)(contents)).name
+	const manifest = yield* Schema.decodeEffect(Manifest)(contents)
+	if (manifest.private) return {folder, latest: Option.none(), name: manifest.name}
 	// With one field to show, npm prints its bare value. Every package has a name and a version, so asking for both always gets an object.
-	const view = yield* capture('npm', ['view', name, 'name', 'version', 'fingerprint', '--json'], root)
+	const view = yield* capture('npm', ['view', manifest.name, 'name', 'version', 'fingerprint', '--json'], root)
 	if (view.code !== 0) {
 		yield* Console.error(view.stderr)
 		return yield* ReleaseError.make({
 			message: missingPackage(view)
-				? `${name} has never been published. Publish it once by hand as .github/releasing.md describes.`
-				: `The registry did not answer for ${name}; nothing was published.`
+				? `${manifest.name} has never been published. Publish it once by hand as .github/releasing.md describes.`
+				: `The registry did not answer for ${manifest.name}; nothing was published.`
 		})
 	}
-	return {folder, latest: yield* Schema.decodeEffect(RegistryMetadata)(view.stdout), name}
+	return {folder, latest: Option.some(yield* Schema.decodeEffect(RegistryMetadata)(view.stdout)), name: manifest.name}
 })
 
 // One tarball into a fresh folder, named by the SHA-256 of its bytes.
@@ -242,9 +248,13 @@ export const publish = Effect.gen(function* () {
 	yield* Effect.forEach(
 		packages,
 		registry =>
-			released(registry.latest, release)
-				? appendTo('GITHUB_STEP_SUMMARY', `- ${registry.name} already has ${registry.latest.version}`)
-				: publishChanged(root, registry, registry.latest.fingerprint, version),
+			Option.match(registry.latest, {
+				onNone: () => appendTo('GITHUB_STEP_SUMMARY', `- ${registry.name} private`),
+				onSome: latest =>
+					released(latest, release)
+						? appendTo('GITHUB_STEP_SUMMARY', `- ${registry.name} already has ${latest.version}`)
+						: publishChanged(root, registry, latest.fingerprint, version)
+			}),
 		{concurrency: 1, discard: true}
 	)
 })

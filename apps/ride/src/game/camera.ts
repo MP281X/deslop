@@ -1,0 +1,130 @@
+// The camera: low, behind and a little to the right. It hangs back when you dive and swings round when something breaks.
+import {MutableHashSet, Number} from 'effect'
+
+import type {Rider} from './rider.ts'
+import type {World} from './world.ts'
+
+import {add, clamp, cross, mix, normal, scale, smooth} from '#rig/space.ts'
+import type {Vector} from '#rig/space.ts'
+
+const NEAR = 0.4
+const FAR = 900
+// Everything drawn is counted from a place near you, in steps after which the land's pattern repeats, so small numbers stay exact.
+const BLOCK = 256
+
+export class Camera {
+	// For drawing: where the numbers are counted from, the matrix to the screen, and the eye (x, y and -s from there).
+	origin = 0
+	readonly clip = new Float32Array(16)
+	eye: Vector = [0, 0, 0]
+	// Which way it looks, how far one sees to each side of that, and how many pixels a metre has one metre away.
+	yaw = 0
+	half = 0
+	pixels = 0
+	// The picture's size in pixels.
+	width = 1
+	height = 1
+
+	private aspect = 1
+	// The eye's height without the shaking.
+	private low = 0
+	private pitch = 0
+	private tilt = 0
+	private high = 0
+	private y = 0
+	private up = 0
+	private side = 0
+	private fast = 0
+	private hit = 0
+	private isReady = false
+
+	resize(width: number, height: number, aspect: number) {
+		this.width = width
+		this.height = height
+		this.aspect = aspect
+	}
+
+	// Everything it follows, softly. `dt` are seconds, `rate` how fast it catches up.
+	private follow(world: World, rider: Rider, dt: number) {
+		const share = (rate: number) => (this.isReady ? 1 - Math.exp(-dt * rate) : 1)
+		this.y = clamp(mix(this.y, rider.y, share(rider.air ? 9 : 15)), rider.y - 1.5, rider.y + 1.8)
+		this.up = mix(this.up, clamp(rider.vy / 60, -0.6, 0.6), share(3.2))
+		this.side = clamp(mix(this.side, rider.x, share(6)), rider.x - 0.55, rider.x + 0.55)
+		// Where you would come down if you pressed now stays in the picture, so you can choose the moment.
+		if (rider.air) {
+			const below = world.pilot.below(rider)
+			const angle = Math.atan2(below.y - this.low, below.s - rider.s + 8.5)
+			this.tilt = mix(this.tilt, clamp(this.pitch - (angle + 0.46), 0, 0.7), share(5))
+		} else {
+			this.tilt = mix(this.tilt, 0, share(4))
+		}
+		this.high = mix(this.high, smooth(5, 24, rider.y - world.land.height(rider.x, rider.s)), share(3))
+		this.fast = mix(this.fast, smooth(30, 90, rider.speed()), share(2.5))
+		this.hit = mix(this.hit, smooth(0.95, 0.3, world.slow), share(5))
+		this.isReady = true
+	}
+
+	step(world: World, dt: number) {
+		const isTall = this.aspect < 0.8
+		this.follow(world, world.mine.rider, dt)
+		const away = (isTall ? 8.7 : 8.4) * world.choice.sliders.camera * (1 + this.fast * 0.22 + this.hit * 0.9)
+		const swing = MutableHashSet.size(world.giants.broke) % 2 === 1 ? 0.5 : -0.95
+		const around = (isTall ? 0.27 : 0.4) + this.hit * swing
+		const x = this.side + Math.sin(around) * away
+		const s = world.mine.rider.s - Math.cos(around) * away
+		const y = Number.max(this.y + 2.5 - this.up * 3.4 + this.hit * 2.5, world.land.height(x, s) + 1.5)
+
+		// The picture is built around the rider: a little left, a little low, with the way ahead beside them.
+		const wide = this.aspect > 1.25 ? 0.9 : 1.05
+		const view = (isTall ? 1.2 : wide) + this.fast * 0.16 + this.hit * 0.1
+		const open = Math.tan(view / 2)
+		const dx = this.side - x
+		const ds = world.mine.rider.s - s
+		const yaw = Math.atan2(dx, ds) + Math.atan((isTall ? 0.3 : 0.34) * open * this.aspect)
+		const pitch =
+			Math.atan2(this.y + 1.7 - y, Math.hypot(dx, ds)) +
+			Math.atan((0.3 + this.up * 0.42 - this.hit * 0.2 - this.high * 0.2) * open) -
+			this.tilt
+		this.low = y
+		this.pitch = pitch + this.tilt
+		this.yaw = yaw
+		this.half = Math.atan(open * Number.max(1, this.aspect)) + 0.35
+		this.pixels = this.height / 2 / open
+		this.origin = Math.floor(world.mine.rider.s / BLOCK) * BLOCK
+		this.aim(
+			world,
+			[x, y, this.origin - s],
+			[Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), -Math.cos(yaw) * Math.cos(pitch)],
+			open
+		)
+	}
+
+	// From where, to where, and how wide open.
+	private aim(world: World, from: Vector, front: Vector, open: number) {
+		const shake = world.shake * world.shake * 0.8 + world.shake * 0.12
+		const roll = clamp(-world.mine.rider.vx * 0.004, -0.06, 0.06)
+		const flat = normal([-front[2], 0, front[0]])
+		const top = cross(flat, front)
+		const right = add(scale(flat, Math.cos(roll)), top, Math.sin(roll))
+		const up = add(scale(top, Math.cos(roll)), flat, -Math.sin(roll))
+		const jolt = Math.sin(world.time * 61) * shake
+		const eye: Vector = [from[0] + jolt * right[0], from[1] + Math.sin(world.time * 47 + 2) * shake, from[2]]
+		const deep = (FAR + NEAR) / (NEAR - FAR)
+		const wide = 1 / (open * this.aspect)
+		const tall = 1 / open
+		const ahead = front[0] * eye[0] + front[1] * eye[1] + front[2] * eye[2]
+		for (const axis of [0, 1, 2] as const) {
+			this.clip.set([wide * right[axis], tall * up[axis], -deep * front[axis], front[axis]], axis * 4)
+		}
+		this.clip.set(
+			[
+				-wide * (right[0] * eye[0] + right[1] * eye[1] + right[2] * eye[2]),
+				-tall * (up[0] * eye[0] + up[1] * eye[1] + up[2] * eye[2]),
+				deep * ahead + (2 * FAR * NEAR) / (NEAR - FAR),
+				-ahead
+			],
+			12
+		)
+		this.eye = eye
+	}
+}

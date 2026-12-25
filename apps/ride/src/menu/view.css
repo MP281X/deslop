@@ -1,0 +1,258 @@
+/* design-scale: off -- the game paints its own page: cream, ink and the red of the heart over a canvas. */
+html,
+body {
+	background: #4073d9;
+	block-size: 100%;
+	color: #2a2030;
+	font:
+		500 15px/1.2 ui-rounded,
+		system-ui,
+		sans-serif;
+	margin: 0;
+	overflow: hidden;
+	overscroll-behavior: none;
+	touch-action: none;
+	-webkit-tap-highlight-color: transparent;
+	-webkit-touch-callout: none;
+	user-select: none;
+	-webkit-user-select: none;
+}
+
+canvas {
+	block-size: 100%;
+	display: block;
+	inline-size: 100%;
+	inset: 0;
+	opacity: 0;
+	position: fixed;
+}
+
+.on canvas {
+	opacity: 1;
+}
+
+/* Where the thumb goes, while nobody plays. */
+#thumb {
+	block-size: 64px;
+	border: 5px solid #fff6e2;
+	border-radius: 50%;
+	box-sizing: content-box;
+	inline-size: 64px;
+	inset-block-end: max(3.5vh, 26px);
+	inset-inline-start: 50%;
+	margin-inline-start: -32px;
+	opacity: 0;
+	pointer-events: none;
+	position: fixed;
+}
+
+#thumb::after {
+	background: #fff6e2;
+	border-radius: 50%;
+	content: '';
+	inset: 7px;
+	position: absolute;
+	transform: scale(0.2);
+	transition: transform 90ms;
+}
+
+#thumb.down::after {
+	transform: scale(1);
+}
+
+.demo #thumb {
+	opacity: 1;
+}
+
+body:has(.menu-panel) #thumb {
+	opacity: 0;
+}
+
+/* It says so by itself when no picture came, whatever went wrong. */
+#sorry {
+	animation: sorry 0s 20s both;
+	color: #fff6e2;
+	inset: auto 24px 40%;
+	line-height: 1.4;
+	padding: 24px;
+	position: fixed;
+	text-align: center;
+	text-decoration: none;
+	visibility: hidden;
+}
+
+.failed #sorry {
+	animation: none;
+	visibility: visible;
+}
+
+.on:not(.failed) #sorry {
+	display: none;
+}
+
+@keyframes sorry {
+	to {
+		visibility: visible;
+	}
+}
+
+.menu button {
+	-webkit-appearance: none;
+	appearance: none;
+	background: none;
+	border: 0;
+	color: inherit;
+	font: inherit;
+	margin: 0;
+	padding: 0;
+	touch-action: manipulation;
+}
+
+.menu :focus-visible {
+	outline: 2px solid #ee3a2a;
+	outline-offset: -2px;
+}
+
+.menu-icon {
+	block-size: 22px;
+	display: block;
+	fill: none;
+	inline-size: 22px;
+	stroke: currentcolor;
+	stroke-linecap: round;
+	stroke-linejoin: round;
+	stroke-width: 2.4;
+}
+
+.menu .menu-corner {
+	block-size: 44px;
+	color: #fff6e2;
+	filter: drop-shadow(0 0 1.5px #2a2030) drop-shadow(0 0 1px #2a2030);
+	inline-size: 44px;
+	inset-block-start: max(10px, env(safe-area-inset-top));
+	inset-inline-end: 10px;
+	padding: 11px;
+	position: fixed;
+}
+
+.menu .menu-start {
+	inset-inline-end: 74px;
+}
+
+.menu-panel {
+	background: #fff6e2;
+	border-radius: 14px;
+	box-sizing: border-box;
+	inline-size: min(100% - 16px, 480px);
+	inset-block-end: max(8px, env(safe-area-inset-bottom));
+	inset-inline: 0;
+	margin-inline: auto;
+	padding: 8px;
+	position: fixed;
+}
+
+/* Two rows, always: another axis never moves the ones below. */
+.menu-variants {
+	align-content: start;
+	block-size: 96px;
+	display: flex;
+	flex-wrap: wrap;
+	gap: 8px;
+	overflow-y: auto;
+	overscroll-behavior: contain;
+	scrollbar-width: none;
+	touch-action: pan-y;
+}
+
+.menu .menu-chip {
+	block-size: 44px;
+	border-radius: 10px;
+	box-shadow: inset 0 0 0 1.5px #2a203033;
+	padding-inline: 16px;
+	touch-action: pan-y;
+}
+
+.menu .menu-chip[aria-pressed='true'] {
+	background: #2a2030;
+	box-shadow: none;
+	color: #fff6e2;
+}
+
+.menu-riders {
+	display: flex;
+	flex-basis: 100%;
+}
+
+.menu .menu-rider {
+	block-size: 44px;
+	display: grid;
+	flex: 1;
+	place-items: center;
+}
+
+.menu-rider::before {
+	background: var(--scarf);
+	block-size: 24px;
+	border: 1.5px solid #2a2030;
+	border-radius: 50%;
+	box-sizing: border-box;
+	content: '';
+	inline-size: 24px;
+}
+
+.menu-rider[aria-pressed='true']::before {
+	outline: 2.5px solid #2a2030;
+	outline-offset: 3px;
+}
+
+.menu-variants[data-axis='feel'] {
+	column-gap: 20px;
+	display: grid;
+	grid-template-columns: 1fr 1fr;
+	padding-inline: 6px;
+	row-gap: 4px;
+}
+
+.menu-slider {
+	block-size: 46px;
+	display: grid;
+	font-size: 13px;
+	grid-template-columns: 1fr auto;
+}
+
+.menu-value {
+	font-variant-numeric: tabular-nums;
+}
+
+.menu-slider input {
+	accent-color: #ee3a2a;
+	block-size: 30px;
+	grid-column: 1 / -1;
+	inline-size: 100%;
+	margin: 0;
+	min-inline-size: 0;
+	touch-action: none;
+}
+
+.menu-axes {
+	display: grid;
+	grid-template-columns: repeat(7, 1fr);
+	margin-block-start: 8px;
+}
+
+.menu .menu-axis {
+	align-items: center;
+	block-size: 48px;
+	border-radius: 10px;
+	color: #2a2030b3;
+	display: flex;
+	flex-direction: column;
+	font-size: 11px;
+	gap: 4px;
+	justify-content: center;
+}
+
+.menu .menu-axis[aria-pressed='true'] {
+	background: #2a20301a;
+	color: #2a2030;
+}

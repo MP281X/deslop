@@ -1,0 +1,304 @@
+// One rider with a body: what it shows, twelve times a second, and where it is, every frame. A look draws exactly this.
+import {Array, Number} from 'effect'
+
+import {Rider} from './rider.ts'
+
+import type {Ground} from '#land/ground.ts'
+import {RIDER_BONES, RIDER_POSES, blend, riderFrames} from '#rig/poses.ts'
+import type {RiderPose} from '#rig/poses.ts'
+import {at, clamp, mix, spin} from '#rig/space.ts'
+import type {Frame} from '#rig/space.ts'
+import {Mark, REACH} from '#room/contract.ts'
+import type {Place} from '#room/contract.ts'
+import type {Drive, Steering} from '#steering/drive.ts'
+
+// How much larger than life the riders are.
+const GROWN = 1.75
+
+// Where the neck was, and when: the scarf lies along the way it flew.
+type Neck = {readonly s: number; readonly time: number; readonly x: number; readonly y: number}
+
+// Where a friend's phone last said they are, carried on until it says more.
+export type Heard = {age: number; is: boolean; s: number; vs: number; vx: number; vy: number; x: number; y: number}
+
+// To the centimetre, and never further than a mark may say: one variant gone wild must not end the game for everybody.
+function within(value: number, reach: number) {
+	return clamp(Number.round(value, 2), -reach, reach)
+}
+
+export class Figure {
+	readonly place: Place
+	readonly rider: Rider
+	drive: Drive
+	readonly heard: Heard = {age: 0, is: false, s: 0, vs: 0, vx: 0, vy: 0, x: 0, y: 0}
+
+	// Seconds since this person's thumb came down, 0 for the computer's riders and while nobody plays.
+	rode = 0
+
+	// How far behind you the computer rides, on which side, and where it runs to break your fall.
+	readonly behind: number
+	readonly lane: number
+	// People ride side by side, not inside each other.
+	readonly home: number
+	readonly under = {s: 0, until: -1, x: 0}
+
+	// Seconds left of a blow, a cheer and a somersault; when the cheer starts, and until when the arms wave.
+	smash = 0
+	cheer = 0
+	cheerAt = 0
+	flip = 0
+	waveUntil = -1
+
+	// For drawing. The matrix runs along x, y and -s. Near is 0 for somebody the eye is about to pass through.
+	frames: readonly Frame[]
+	matrix: Frame = [1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0]
+	eyes = 1
+	near = 1
+	clock = 0
+	private trail: Neck[] = []
+	readonly seed: number
+
+	private readonly land: Ground
+	private pose: RiderPose = RIDER_POSES.ride
+	private shown = 'ride'
+	private tick = -1
+	private pitch = 0
+
+	constructor(place: Place, steering: Steering, land: Ground) {
+		const s = [4, 17, 24, 32][place] ?? 0
+		const x = [0, -6.5, 6, 9.5][place] ?? 0
+		this.place = place
+		this.land = land
+		this.rider = new Rider(s, x, land.height(x, s))
+		this.drive = steering.drive(this.rider, land)
+		this.behind = [0, 12, 21, 32][place] ?? 0
+		this.lane = [-10, -6.5, 6, 9.5][place] ?? 0
+		this.home = [0, -2.6, 2.6, -5][place] ?? 0
+		this.seed = place * 5 + 2
+		this.frames = riderFrames(this.pose)
+	}
+
+	// The computer's rider, or a friend's, is set down somewhere else: the scarf starts anew there.
+	forget() {
+		this.trail = []
+	}
+
+	// The computer's rider runs to where its friend comes down, or keeps its place near them.
+	follow(leader: Figure, now: number, dt: number) {
+		const left = this.under.until - now
+		if (left > 0) {
+			const pace = clamp((this.under.s + 0.5 - this.rider.s) / Number.max(left, 0.08), 16, 95)
+			this.drive.steer({aim: this.rider.aim, hold: true})
+			this.rider.along += (pace - this.rider.along) * clamp(dt * 9, 0, 1)
+			this.rider.x += (this.under.x - this.rider.x) * clamp(dt * 3, 0, 1)
+			return
+		}
+		const away = leader.rider.s + this.behind - this.rider.s
+		const hurry = clamp(away * 0.55, -26, 34) * dt
+		if (this.rider.air) this.rider.vs += hurry
+		else this.rider.along += hurry
+		this.rider.vs = Number.max(10, this.rider.vs)
+		// Too far away to matter: it comes into the picture again from the side it left.
+		if (!Number.between(away, {maximum: 150, minimum: -190})) {
+			this.rider.s = leader.rider.s - Math.sign(away) * 70
+			this.rider.x = this.lane + leader.home
+			this.rider.y = this.land.height(this.rider.x, this.rider.s)
+			this.rider.air = false
+			this.rider.along = Number.max(30, leader.rider.speed())
+			this.forget()
+		}
+	}
+
+	// Where the friend's phone said, a little later.
+	expect(dt: number) {
+		this.heard.age += dt
+		this.heard.s += this.heard.vs * dt
+		this.heard.x += this.heard.vx * dt
+		if (!this.rider.air) return
+		this.heard.vy -= this.rider.feel.gravity * (this.rider.hold ? this.rider.feel.dive : 1) * dt
+		this.heard.y += this.heard.vy * dt
+	}
+
+	// Rides towards that.
+	approach(dt: number) {
+		const share = 1 - Math.exp(-dt * 7)
+		this.rider.s = mix(this.rider.s, this.heard.s, share)
+		this.rider.x = mix(this.rider.x, this.heard.x, share)
+		const ground = this.land.height(this.rider.x, this.rider.s)
+		this.rider.y = this.rider.air ? Number.max(ground, mix(this.rider.y, this.heard.y, share)) : ground
+	}
+
+	// A giant broke: everybody cheers, and who broke it hits first.
+	celebrate(moment: number, blow: number) {
+		this.cheer = 1.1
+		this.cheerAt = moment
+		this.smash = blow
+	}
+
+	somersault() {
+		this.flip = 1
+	}
+
+	// The game's clock jumps by so many seconds.
+	retime(seconds: number) {
+		this.cheerAt += seconds
+		this.waveUntil += seconds
+		this.under.until += seconds
+	}
+
+	// Somebody jumped off these shoulders.
+	carried(now: number) {
+		this.rider.tread()
+		this.cheer = 0.7
+		this.cheerAt = now
+		this.under.until = -1
+	}
+
+	// The next picture shows a new pose at once instead of at the next twelfth of a second.
+	wake() {
+		this.tick = -1
+	}
+
+	// What the other phones hear of it.
+	mark() {
+		return Mark.make({
+			air: this.rider.air,
+			hold: this.rider.hold,
+			place: this.place,
+			s: within(this.rider.s, REACH.along),
+			speed: within(this.rider.along, REACH.speed),
+			thrown: this.rider.thrown < 0.2,
+			vs: within(this.rider.vs, REACH.speed),
+			vx: within(this.rider.vx, REACH.speed),
+			vy: within(this.rider.vy, REACH.speed),
+			x: within(this.rider.x, REACH.across),
+			y: within(this.rider.y, REACH.up)
+		})
+	}
+
+	// A friend's phone says where its rider is. It goes on riding here by the same rules and is drawn towards that.
+	hear(mark: Mark) {
+		if (!this.heard.is || Math.abs(this.rider.s - mark.s) > 60) {
+			this.rider.s = mark.s
+			this.rider.x = mark.x
+			this.rider.y = mark.y
+			this.forget()
+		}
+		this.rider.hold = mark.hold
+		this.rider.air = mark.air
+		this.rider.vs = mark.vs
+		this.rider.vx = mark.vx
+		this.rider.vy = mark.vy
+		this.rider.along = mark.speed
+		if (mark.thrown && this.rider.thrown > 1) {
+			this.rider.thrown = 0
+			this.flip = 1
+		}
+		this.heard.age = 0
+		this.heard.is = true
+		this.heard.s = mark.s
+		this.heard.x = mark.x
+		this.heard.y = mark.y
+		this.heard.vs = mark.vs
+		this.heard.vx = mark.vx
+		this.heard.vy = mark.vy
+	}
+
+	private inAir() {
+		if (this.rider.hold) return 'dive'
+		return this.rider.vy > 3 ? 'fly' : 'soar'
+	}
+
+	private showing(now: number) {
+		if (this.rider.hurt < 0.8) return 'hurt'
+		if (this.rider.air && this.rider.hold && this.rider.thrown > 0.4) return 'dive'
+		if (this.smash > 0) return 'hit'
+		if (this.cheer > 0 || this.waveUntil > now) return 'cheer'
+		if (this.rider.thrown < 0.5) return 'throw'
+		if (this.rider.air) return this.inAir()
+		if (this.rider.sinceLand < 0.17) return 'land'
+		return this.rider.hold ? 'dive' : 'ride'
+	}
+
+	// What the body does. `tick` counts twelfths of a second.
+	show(tick: number, now: number) {
+		if (this.tick === tick) return
+		this.tick = tick
+		const showing = this.showing(now)
+		this.pose = blend(this.pose, RIDER_POSES[showing], this.shown === showing ? 0.55 : 0.68)
+		this.shown = showing
+		const wave = (rate: number, from: number) => Math.sin(tick * rate + this.seed * 7 + from)
+		const [pitch, roll, lift] = this.pose.board
+		const [mouth, brow, tail] = this.pose.face
+		const [hx, hy, hz] = this.pose.hip
+		const [lx, ly, lz] = this.pose.left
+		const [rx, ry, rz] = this.pose.right
+		const [sx, , sz] = this.pose.spine
+		const low = this.rider.air ? 0 : this.rider.squash * 0.1
+		this.frames = riderFrames({
+			...this.pose,
+			board: [pitch, roll - clamp(this.rider.vx * 0.022, -0.35, 0.35), lift],
+			face: [mouth, tick % 41 === this.seed % 41 ? -1 : brow, tail + wave(2.1, 3) * 0.22 * (0.4 + this.rider.vs / 60)],
+			hip: [hx, Number.max(0.26, hy + wave(1.1, 0) * 0.012 - low), hz],
+			left: [lx, ly + wave(1.7, 1) * 0.03, lz],
+			right: [rx, ry + wave(1.9, 2) * 0.03, rz],
+			spine: [sx + clamp(this.rider.vx * 0.012, -0.2, 0.2), 0, sz]
+		})
+		const open = showing === 'dive' ? 0.72 : 1
+		this.eyes = tick % 37 === (this.seed * 11) % 37 ? 0.12 : open
+	}
+
+	// Where the whole figure is.
+	stand(dt: number) {
+		const pitch = clamp(Math.atan2(this.rider.vy, this.rider.vs), -0.95, 0.9)
+		this.pitch = mix(this.pitch, pitch, clamp(dt * (this.rider.air ? 6 : 18), 0, 1))
+		this.flip = Number.max(0, this.flip - dt / 0.62)
+		const rest = 1 - this.flip
+		const over = this.flip > 0 ? (1 - rest * rest * (3 - 2 * rest)) * 6.2832 : 0
+		const m = spin(
+			-Math.atan2(this.rider.vx, this.rider.vs + 8) * 0.8,
+			this.pitch * (this.rider.air ? 0.8 : 1) + over,
+			clamp(-this.rider.vx * 0.022, -0.4, 0.4)
+		)
+		// A somersault turns about the belly, not the board.
+		const belly = over > 0 ? 1.35 : 0
+		const squash = this.rider.air ? 0 : this.rider.squash * 0.16
+		const wide = GROWN * this.near * (1 + squash * 0.6)
+		const tall = GROWN * this.near * (1 - squash)
+		this.matrix = [
+			m[0] * wide,
+			m[1] * wide,
+			m[2] * wide,
+			m[3] * tall,
+			m[4] * tall,
+			m[5] * tall,
+			m[6] * wide,
+			m[7] * wide,
+			m[8] * wide,
+			this.rider.x - m[3] * belly,
+			this.rider.y + 0.1 + belly * (1 - m[4]),
+			-this.rider.s - m[5] * belly
+		]
+		this.drape(dt)
+	}
+
+	// Where the neck was, so many pictures ago.
+	neck(ago: number) {
+		return this.trail[Number.decrement(this.trail.length) - ago]
+	}
+
+	necks() {
+		return this.trail.length
+	}
+
+	private drape(dt: number) {
+		const chest = this.frames[RIDER_BONES.chest] ?? this.matrix
+		const [x, y, z] = at(this.matrix, ...at(chest, -0.09, 0.27, 0))
+		this.clock += dt
+		// After a jump the scarf starts anew.
+		if (Math.abs((this.neck(0)?.s ?? -z) + z) > 40) this.trail = []
+		if (dt === 0 && Array.isArrayNonEmpty(this.trail)) return
+		if (this.trail.length >= 240) this.trail = Array.takeRight(this.trail, 90)
+		this.trail[this.trail.length] = {s: -z, time: this.clock, x, y}
+	}
+}

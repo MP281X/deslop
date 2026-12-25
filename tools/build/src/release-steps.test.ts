@@ -22,6 +22,7 @@ import {
 	String
 } from 'effect'
 
+import {Digest} from 'effect/crypto'
 import {ChildProcess, ChildProcessSpawner} from 'effect/process'
 import {TestClock} from 'effect/testing'
 
@@ -32,6 +33,7 @@ import {
 	Uploads,
 	inTestFlight,
 	missingPackage,
+	publish,
 	publishTarball,
 	readRegistry,
 	released,
@@ -125,6 +127,59 @@ it.layer(
 					)
 				)
 			)
+		})
+	)
+)
+
+it.layer(
+	Layer.mergeAll(
+		Path.layer,
+		Digest.layerWebCrypto,
+		ConfigProvider.layer(ConfigProvider.fromUnknown({GITHUB_STEP_SUMMARY: '/summary', RELEASE_NUMBER: '10'}))
+	)
+)(test =>
+	test.effect(
+		'skips a private app without reading the registry or publishing while publishing the others',
+		Effect.fnUntraced(function* () {
+			const summary = yield* Ref.make(Array.empty<string>())
+			const ok: Reply = {code: 0, stderr: '', stdout: ''}
+			const npm = yield* scripted([
+				{code: 0, stderr: '', stdout: 'ride\nstash\n'},
+				{code: 0, stderr: '', stdout: '{"name":"@deslop/lint","version":"0.1.10"}'},
+				{code: 0, stderr: '', stdout: '{"name":"@deslop/stash","version":"0.1.9"}'},
+				ok,
+				ok,
+				ok,
+				ok,
+				ok,
+				ok
+			])
+			const fs = FileSystem.makeNoop({
+				makeTempDirectoryScoped: () => Effect.succeed('/tmp/pack'),
+				readDirectory: () => Effect.succeed(['stash.tgz']),
+				readFile: () => Effect.succeed(new Uint8Array([1])),
+				readFileString: file => {
+					if (String.endsWith(file, 'apps/ride/package.json')) {
+						return Effect.succeed('{"name":"@deslop/ride","private":true}')
+					}
+					if (String.endsWith(file, 'apps/stash/package.json')) return Effect.succeed('{"name":"@deslop/stash"}')
+					return Effect.succeed('{"name":"@deslop/lint"}')
+				},
+				writeFileString: (_, line) => Ref.update(summary, Array.append(line))
+			})
+			yield* publish.pipe(
+				Effect.provideService(FileSystem.FileSystem, fs),
+				Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, npm.spawner)
+			)
+			const calls = yield* Ref.get(npm.calls)
+			assert.isFalse(Array.some(calls, String.includes('ride')))
+			assert.isTrue(Array.some(calls, String.startsWith('npm view @deslop/stash ')))
+			assert.isTrue(Array.some(calls, String.startsWith('npm publish ')))
+			assert.deepStrictEqual(yield* Ref.get(summary), [
+				'- @deslop/lint already has 0.1.10\n',
+				'- @deslop/ride private\n',
+				'- @deslop/stash 0.1.10\n'
+			])
 		})
 	)
 )
