@@ -2,14 +2,33 @@ import {NodeServices} from '@effect/platform-node'
 import {SqliteClient} from '@effect/sql-sqlite-node'
 import {assert, it} from '@effect/vitest'
 
-import {Array, Context, Effect, FileSystem, HashSet, Layer, Option, Stream, String, Struct, pipe} from 'effect'
+import {
+	Array,
+	Context,
+	Deferred,
+	Effect,
+	Fiber,
+	FileSystem,
+	HashSet,
+	Layer,
+	Number,
+	Option,
+	Queue,
+	Ref,
+	Stream,
+	String,
+	Struct,
+	pipe
+} from 'effect'
 
 import {Reactivity} from 'effect/reactivity'
 // oxlint-disable-next-line @deslop/lint/test-boundaries -- only the database can refuse a picture's row after its files are written.
 import {SqlClient} from 'effect/sql'
+import {TestClock} from 'effect/testing'
 
 import {Capture, Image, NoteId, NotesError, Organization, TagName} from './contract.ts'
 import {WHOLE} from './pictures.ts'
+import type {Asked} from './pictures.ts'
 import {Runs} from './runs.ts'
 import {Notes} from './server.ts'
 
@@ -30,20 +49,18 @@ const folders = Effect.gen(function* () {
 })
 
 // The notes and their listing on a fresh database and folder; no worker reads them.
-const notesLayer = Layer.provideMerge(
-	Layer.unwrap(
-		Effect.gen(function* () {
-			const directory = yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped()
-			return Listing.layer.pipe(
-				Layer.provideMerge(Notes.layer(directory)),
-				Layer.provideMerge(Layer.succeed(Directory, directory)),
-				Layer.provideMerge(Layer.merge(SqliteClient.layer({filename: ':memory:'}), Reactivity.layer)),
-				Layer.provideMerge(Runs.layer)
-			)
-		})
-	),
-	NodeServices.layer
+const notesOnFiles = Layer.unwrap(
+	Effect.gen(function* () {
+		const directory = yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped()
+		return Listing.layer.pipe(
+			Layer.provideMerge(Notes.layer(directory)),
+			Layer.provideMerge(Layer.succeed(Directory, directory)),
+			Layer.provideMerge(Layer.merge(SqliteClient.layer({filename: ':memory:'}), Reactivity.layer)),
+			Layer.provideMerge(Runs.layer)
+		)
+	})
 )
+const notesLayer = Layer.provideMerge(notesOnFiles, NodeServices.layer)
 
 const found = Effect.fnUntraced(function* (query: string) {
 	return Array.map(
@@ -191,6 +208,146 @@ it.layer(notesLayer)(test =>
 			assert.deepStrictEqual((yield* drawn(broken)).image.bytes, new Uint8Array([2]))
 		})
 	)
+)
+
+it.layer(notesLayer)(test =>
+	test.effect(
+		'draws distinct pictures of one note in parallel without blocking whole reads, and deduplicates one tile',
+		Effect.fnUntraced(function* () {
+			const notes = yield* Notes
+			yield* notes.capture(Capture.make({id: FIRST, text: 'https://example.com/post'}))
+			yield* readWith(notes, [new Uint8Array([1]), new Uint8Array([2])], 'interface')
+			const entered0 = yield* Deferred.make<void>()
+			const entered1 = yield* Deferred.make<void>()
+			const release = yield* Deferred.make<void>()
+			const calls = yield* Ref.make(0)
+			function draw(position: number, entered: Deferred.Deferred<void>, out: number) {
+				return notes.picture(FIRST, position, {
+					...WHOLE,
+					draw: Option.some({
+						as: 'wall',
+						make: Effect.fnUntraced(function* () {
+							yield* Ref.update(calls, Number.increment)
+							yield* Deferred.succeed(entered, undefined)
+							yield* Deferred.await(release)
+							return new Uint8Array([out])
+						})
+					})
+				})
+			}
+			const first = yield* Effect.forkChild(draw(0, entered0, 10))
+			const duplicate = yield* Effect.forkChild(draw(0, entered0, 10))
+			const second = yield* Effect.forkChild(draw(1, entered1, 20))
+			// Both distinct positions enter `make` concurrently; a whole read also completes while they are paused.
+			yield* Deferred.await(entered0)
+			yield* Deferred.await(entered1)
+			assert.deepStrictEqual((yield* notes.picture(FIRST, 0)).image.bytes, new Uint8Array([1]))
+			yield* Deferred.succeed(release, undefined)
+			assert.deepStrictEqual((yield* Fiber.join(first)).image.bytes, new Uint8Array([10]))
+			assert.deepStrictEqual((yield* Fiber.join(duplicate)).image.bytes, new Uint8Array([10]))
+			assert.deepStrictEqual((yield* Fiber.join(second)).image.bytes, new Uint8Array([20]))
+			assert.strictEqual(yield* Ref.get(calls), 2)
+		})
+	)
+)
+
+it.layer(notesLayer)(test =>
+	test.effect(
+		'writes no cached tile to a discarded folder when a note is read again or deleted mid-draw',
+		Effect.fnUntraced(function* () {
+			const notes = yield* Notes
+			yield* notes.capture(Capture.make({id: FIRST, text: 'https://example.com/post'}))
+			yield* readWith(notes, [new Uint8Array([1])], 'interface')
+			const [original] = yield* folders
+			const started = yield* Deferred.make<void>()
+			const release = yield* Deferred.make<void>()
+			const inflight = yield* Effect.forkChild(
+				notes.picture(FIRST, 0, {
+					...WHOLE,
+					draw: Option.some({
+						as: 'wall',
+						make: Effect.fnUntraced(function* () {
+							yield* Deferred.succeed(started, undefined)
+							yield* Deferred.await(release)
+							return new Uint8Array([9])
+						})
+					})
+				})
+			)
+			yield* Deferred.await(started)
+			yield* readWith(notes, [new Uint8Array([2])], 'interface')
+			yield* Deferred.succeed(release, undefined)
+			assert.deepStrictEqual((yield* Fiber.join(inflight)).image.bytes, new Uint8Array([9]))
+			const afterReread = yield* folders
+			assert.lengthOf(afterReread, 1)
+			assert.notStrictEqual(afterReread[0], original)
+			// Same race against deletion: the deleted folder must stay gone.
+			const startedDelete = yield* Deferred.make<void>()
+			const releaseDelete = yield* Deferred.make<void>()
+			const deleting = yield* Effect.forkChild(
+				notes.picture(FIRST, 0, {
+					...WHOLE,
+					draw: Option.some({
+						as: 'wall',
+						make: Effect.fnUntraced(function* () {
+							yield* Deferred.succeed(startedDelete, undefined)
+							yield* Deferred.await(releaseDelete)
+							return new Uint8Array([8])
+						})
+					})
+				})
+			)
+			yield* Deferred.await(startedDelete)
+			yield* notes.remove(FIRST)
+			yield* Deferred.succeed(releaseDelete, undefined)
+			assert.deepStrictEqual((yield* Fiber.join(deleting)).image.bytes, new Uint8Array([8]))
+			assert.deepStrictEqual(yield* folders, [])
+		})
+	)
+)
+
+it.effect(
+	'removes a note’s pictures only once those being read or kept are done',
+	Effect.fnUntraced(function* () {
+		const reached = yield* Queue.unbounded<void>()
+		// Long enough for a removal that did not wait to delete the folder first.
+		const pause = Queue.offer(reached, undefined).pipe(
+			// oxlint-disable-next-line @deslop/lint/test-synchronization -- Nothing says that a removal is still waiting; only a broken lock would need the time.
+			Effect.andThen(Effect.sleep('100 millis')),
+			TestClock.withLive
+		)
+		const slowFiles = Layer.effect(
+			FileSystem.FileSystem,
+			Effect.map(FileSystem.FileSystem, fs => ({
+				...fs,
+				readFile: (file: string) =>
+					pause.pipe(
+						Effect.when(Effect.succeed(String.endsWith(file, '/0'))),
+						// oxlint-disable-next-line @deslop/lint/test-boundaries -- The real file, read late.
+						Effect.andThen(fs.readFile(file))
+					),
+				rename: (from: string, to: string) => Effect.andThen(pause, fs.rename(from, to))
+			}))
+		)
+		const notes = Context.get(
+			yield* Layer.build(notesOnFiles.pipe(Layer.provideMerge(slowFiles), Layer.provideMerge(NodeServices.layer))),
+			Notes
+		)
+		const small: Asked = {...WHOLE, draw: Option.some({as: 'wall', make: () => Effect.succeed(new Uint8Array([9]))})}
+		// Every picture pauses at its read, and a small one again as it is kept.
+		for (const step of [
+			{asked: WHOLE, bytes: [1], id: FIRST, pauses: 1},
+			{asked: small, bytes: [9], id: SECOND, pauses: 2},
+			{asked: small, bytes: [9], id: THIRD, pauses: 1}
+		]) {
+			yield* notes.capture(Capture.make({id: step.id, text: `https://example.com/${step.id}`}))
+			yield* readWith(notes, [new Uint8Array([1])], 'interface', step.id)
+			const picture = yield* Effect.forkChild(notes.picture(step.id, 0, step.asked))
+			yield* Queue.takeN(reached, step.pauses)
+			yield* notes.remove(step.id)
+			assert.deepStrictEqual((yield* Fiber.join(picture)).image.bytes, new Uint8Array(step.bytes))
+		}
+	}, Effect.scoped)
 )
 
 it.layer(notesLayer)(test =>

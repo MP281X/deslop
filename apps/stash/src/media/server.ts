@@ -276,17 +276,12 @@ export class Media extends Context.Service<Media>()('@deslop/stash/media/server/
 						Effect.withSpan('Media.downloadStills')
 					)
 
-					return yield* sample(
-						path.join(
-							work,
-							yield* pipe(
-								yield* fs.readDirectory(work),
-								Array.findFirst(String.startsWith('video.')),
-								Effect.fromOption(() => MediaError.make({message: 'yt-dlp downloaded no video'}))
-							)
-						),
-						work
-					)
+					const video = Array.findFirst(yield* fs.readDirectory(work), String.startsWith('video.'))
+					if (Option.isNone(video)) {
+						yield* Effect.annotateCurrentSpan('stills', 0)
+						return Array.empty<Still>()
+					}
+					return yield* sample(path.join(work, video.value), work)
 				},
 				Effect.scoped,
 				withProcesses

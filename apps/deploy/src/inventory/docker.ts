@@ -7,6 +7,7 @@ import {
 	Context,
 	DateTime,
 	Effect,
+	Function,
 	Layer,
 	Number,
 	Option,
@@ -84,6 +85,7 @@ export class Docker extends Context.Service<Docker>()('@deslop/deploy/inventory/
 		) {
 			return fetchDecoded(HttpClientRequest.get(`http://docker/containers/${path}`), read, deadline).pipe(
 				Effect.mapError(cause => DeployError.make({cause: Option.some(cause), message: 'Docker did not answer'})),
+				Effect.provideService(HttpClient.TracerDisabledWhen, Function.constTrue),
 				Effect.provideService(HttpClient.HttpClient, http)
 			)
 		}
