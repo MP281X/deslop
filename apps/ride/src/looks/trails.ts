@@ -25,11 +25,11 @@ vec3 way(float slope) {
 }
 vec3 drift(vec3 w, vec3 n) {
 	vec3 r = normalize(w - eye.xyz);
-	return (vec3(0.0, 0.0, -1.0) + r * n.z / min(dot(n, r), -0.05)) * org.w;
+	return (vec3(0.0, 0.0, -1.0) + r * n.z / min(dot(n, r), -0.05)) * org.w * 1.4;
 }
 float drawn(float f, float w, float a) {
 	a = max(a, 0.01);
-	return mix(1.0 - smoothstep(w - a * 0.5, w + a * 0.5, f), w * 2.0, smoothstep(0.3, 0.9, a));
+	return mix(1.0 - smoothstep(w - a * 0.5, w + a * 0.5, f), w * 2.0, smoothstep(0.15, 0.6, a));
 }
 vec3 lines(vec2 p, float d, float a) {
 	float g = (p.x + sin(p.y * TURN * 2.0) * 2.4) / 1.6, i = floor(g), r = h1(i), f = abs(fract(g) - 0.5 + (r - 0.5) * 0.5), w = 0.04 + 0.07 * r * r + d * 0.0007;
