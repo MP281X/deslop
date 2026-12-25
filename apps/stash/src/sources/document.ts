@@ -7,8 +7,8 @@ import {canonical, sourceOf} from '#notes/shared.ts'
 
 const IMAGE = /!\[(?<alt>[^\]]*)\]\((?<target>[^)\s]+)\)/gu
 const LINK = /(?<!!)\[(?<text>[^\]]*)\]\((?<url>https?:\/\/[^)\s]+)\)/gu
-// The start of a picture at the end of a text, wherever it was cut.
-const HALF_PICTURE = /!(?:\[[^\]]*(?:\](?:\([^)]*)?)?)?$/u
+// The start of a picture at the end of a text, wherever it was cut. Its words end at the next `![`, so a stray one hides no picture and costs no time.
+const HALF_PICTURE = /!(?:\[(?:(?!!\[)[^\]])*(?:\](?:\([^)]*)?)?)?$/u
 const PLACED = /!\[(?<label>[^\]]*)\]\(picture:(?<position>\d+)\)/gu
 const TIMED = /^\[(?<minutes>\d+):(?<seconds>\d{2})\]/u
 const WEB = /^https?:\/\//u

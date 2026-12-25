@@ -41,6 +41,7 @@ it('leaves a picture cut in half to the next piece, and reads on past one longer
 	assert.deepStrictEqual(piecesOf('One ![a](picture:0) two', 16), ['One ', '![a](picture:0) ', 'two'])
 	assert.deepStrictEqual(piecesOf('Chart ![a (b) c](picture:0)', 22), ['Chart ', '![a (b) c](picture:0)'])
 	assert.deepStrictEqual(piecesOf('Chart ![a](picture:0)', 7), ['Chart ', '![a](pi', 'cture:0', ')'])
+	assert.deepStrictEqual(piecesOf('![ stray ![a](picture:0)', 14), ['![ stray ', '![a](picture:0', ')'])
 	const long = 'One ![a long label](picture:0) later'
 	assert.strictEqual(Array.join(piecesOf(long, 8), ''), long)
 })
