@@ -27,7 +27,8 @@ Effect.gen(function* () {
 					changes: () => room.changes(),
 					touch: change => {
 						room.touch(change)
-					}
+					},
+					you: () => room.world.mine.place
 				}),
 			root,
 			Option.none()

@@ -22,7 +22,7 @@ function lands(rider: Rider, friend: Rider) {
 
 export const throwUp: RuleKind = {
 	id,
-	name: 'Throw up',
+	name: 'Throw',
 	rule: game => ({
 		hear: figure => {
 			figure.rider.tread()

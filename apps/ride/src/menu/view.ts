@@ -37,7 +37,11 @@ const MenuMessage = UiSchema.TaggedEnum({
 // oxlint-disable-next-line @deslop/lint/schema-class -- an Effect UI model is a plain struct that $.evolve copies field by field.
 const MENU_MODEL = Schema.Struct({axis: Axis, choice: Choice, isOpen: Schema.Boolean, rider: Place})
 
-export type MenuHost = {readonly changes: () => Stream.Stream<Choice>; readonly touch: (change: Change) => void}
+export type MenuHost = {
+	readonly changes: () => Stream.Stream<Choice>
+	readonly touch: (change: Change) => void
+	readonly you: () => Place
+}
 
 function icon(h: WebHost<MenuMessage>, path: string) {
 	return h
@@ -103,23 +107,25 @@ const OFFERS: Readonly<
 	gifts: (h, choice, rider) => {
 		const none: Variant = {id: NO_GIFT, name: 'None'}
 		return [
-			h.div
-				.key('riders')
-				.class('menu-riders')
-				.children(
-					Array.map(PLACES, place =>
-						h.button
-							.key(`${place}`)
-							.class('menu-rider')
-							.style({'--scarf': SCARVES[place]})
-							.attrs({
-								'aria-label': `Rider ${Number.increment(place)}`,
-								'aria-pressed': place === rider ? 'true' : 'false',
-								type: 'button'
-							})
-							.on('click', () => MenuMessage.RiderChosen({rider: place}))
-					)
-				),
+			// Nobody to pick while there is nothing to give.
+			Array.isReadonlyArrayNonEmpty(GIFTS) &&
+				h.div
+					.key('riders')
+					.class('menu-riders')
+					.children(
+						Array.map(PLACES, place =>
+							h.button
+								.key(`${place}`)
+								.class('menu-rider')
+								.style({'--scarf': SCARVES[place]})
+								.attrs({
+									'aria-label': `Rider ${Number.increment(place)}`,
+									'aria-pressed': place === rider ? 'true' : 'false',
+									type: 'button'
+								})
+								.on('click', () => MenuMessage.RiderChosen({rider: place}))
+						)
+					),
 			...Array.map([none, ...GIFTS], gift =>
 				chip(h, gift, {
 					change: Change.cases.Gave.make({gift: gift.id, place: rider}),
@@ -156,7 +162,8 @@ export function Menu(elements: WebVocabulary, host: MenuHost) {
 		update: {
 			AxisChosen: ($, message) => $.evolve({axis: message.axis}),
 			ChoiceChanged: ($, message) => $.evolve({choice: message.choice}),
-			GearPressed: $ => $.evolve({isOpen: !$.model.isOpen}),
+			// It opens on your own rider.
+			GearPressed: $ => $.evolve({isOpen: !$.model.isOpen, rider: host.you()}),
 			RiderChosen: ($, message) => $.evolve({rider: message.rider}),
 			Touched: ($, message) => $.run(Touch.make({change: message.change}))
 		},
