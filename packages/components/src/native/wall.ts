@@ -1,4 +1,4 @@
-import {Array, Function, HashSet, Option, Predicate, Record, Schema, Struct, pipe} from 'effect'
+import {Array, Function, HashSet, Option, Record, Schema, Struct, pipe} from 'effect'
 
 import {nativeComponents} from './components.ts'
 import {accountAlert, systemFailure} from './confirmation.ts'
@@ -11,6 +11,8 @@ import type {Theme} from './theme.ts'
 import {chosenAct, encodeJson, iconOf, tileData} from './tiles.ts'
 
 import {failureAlert} from '#src/shared/components.ts'
+import {appMarks} from '#src/shared/marks.ts'
+import {PaneRead, READY} from '#src/shared/panes.ts'
 import {shellProblem} from '#src/shared/shell.ts'
 import {APP_TINTS, iphonePalettes} from '#src/shared/tokens.ts'
 import {TilePress, Wall, partColor, plansOf, tileColor} from '#src/shared/wall.ts'
@@ -40,8 +42,15 @@ function accentOf(app: string, theme: Theme) {
 	)
 }
 
+const marks: Record.ReadonlyRecord<string, string> = appMarks
+
 // What the page is drawn from.
-export type WallPageOptions = {readonly app: string; readonly screen: WallScreenOptions}
+export type WallPageOptions = {
+	readonly app: string
+	readonly screen: WallScreenOptions
+	// The ids of its rows, where it draws rows of squares.
+	readonly squares?: readonly string[] | undefined
+}
 
 // The opened tile, while the wall still has it.
 function standing(screen: WallScreenOptions) {
@@ -71,11 +80,10 @@ function tileOf(tile: Tile, options: WallPageOptions, theme: Theme) {
 }
 
 // The wall as its Swift view reads it.
-function wallTiles(options: WallPageOptions, theme: Theme) {
-	const found = Option.getOrUndefined(options.screen.wall)
-	if (Predicate.isUndefined(found)) return system.Progress<never>()
+function wallTiles(options: WallPageOptions, found: Wall, theme: Theme) {
 	// The tiles fill the screen, so one more would move them all: what comes back while somebody looks waits until they look again, unless it needs a look or is opened.
 	const wall = Wall.make({
+		squares: found.squares,
 		tiles: Array.filter(
 			found.tiles,
 			tile =>
@@ -86,8 +94,15 @@ function wallTiles(options: WallPageOptions, theme: Theme) {
 	})
 	const opened = standing(options.screen)
 	const plans = plansOf(wall, opened)
-	const tiles = Array.map(Wall.drawn(wall, opened), tile => ({
+	const squared = Option.isSome(wall.squares)
+	const tiles = Array.map(squared ? Wall.ranked(wall, opened) : Wall.drawn(wall, opened), tile => ({
 		...tileOf(tile, options, theme),
+		...(squared && {
+			cells: Option.getOrUndefined(Wall.cells(wall, tile)),
+			// On the bare screen an icon stands without its dark square.
+			mark: Option.getOrUndefined(Record.get(marks, tile.id)),
+			spoken: Wall.spoken(wall, tile)
+		}),
 		held: Array.map(Wall.held(wall, tile.id), held => tileOf(held, options, theme))
 	}))
 	const view = wallView<never>()
@@ -110,6 +125,10 @@ function wallTiles(options: WallPageOptions, theme: Theme) {
 
 // The whole screen of an iPhone app that is a wall: the account in the Duo's strip and the wall, or what its read stands at.
 export function wallPage(h: PhoneHost, options: WallPageOptions) {
+	// Rows of squares stand from the start, quiet until their first answer.
+	const wall = Option.orElse(options.screen.wall, () =>
+		Option.map(Option.fromUndefinedOr(options.squares), ids => Wall.waiting(ids))
+	)
 	return NativeTheme(h, theme =>
 		Option.getOrElse(shellProblem(h, nativeComponents<never>(theme.scheme), options.screen), () =>
 			h.view.style(frame(theme)).children(
@@ -117,8 +136,12 @@ export function wallPage(h: PhoneHost, options: WallPageOptions) {
 					accent: accentOf(options.app, theme),
 					account: options.screen.accountSignOut,
 					main: partView<never>(system, {
-						content: () => wallTiles(options, theme),
-						read: options.screen.read,
+						content: () =>
+							Option.match(wall, {
+								onNone: () => system.Progress<never>(),
+								onSome: found => wallTiles(options, found, theme)
+							}),
+						read: Option.isSome(wall) && PaneRead.is('Loading')(options.screen.read) ? READY : options.screen.read,
 						retry: options.screen.retry
 					}),
 					notice: options.screen.notice,

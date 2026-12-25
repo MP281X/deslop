@@ -329,7 +329,7 @@ it.layer(layer)(test =>
 
 it.layer(layer)(test =>
 	test.effect(
-		'lists every incident of the last day, one of a route quiet since included, and leaves out a lone burst',
+		'lists every incident of the last week, one of a route quiet since included, and leaves out a lone burst',
 		Effect.fnUntraced(function* () {
 			const hour = 60 * 60_000
 			yield* TestClock.setTime(30 * hour)
@@ -350,7 +350,8 @@ it.layer(layer)(test =>
 				]),
 				[
 					['Often', 20 * hour - 60_000, 20 * hour + 30_000, true, false],
-					['Often', 10 * hour - 60_000, 10 * hour + 30_000, false, false]
+					['Often', 10 * hour - 60_000, 10 * hour + 30_000, false, false],
+					['Often', 2 * hour - 60_000, 2 * hour + 30_000, false, false]
 				]
 			)
 		})

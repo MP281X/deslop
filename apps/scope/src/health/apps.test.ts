@@ -102,6 +102,7 @@ it('calls an app broken while a route keeps failing, with its cause and the hour
 // What an app ran of one route over the whole day.
 function counted(app: string, name: string, count: number, runtime: OperationKey['runtime'] = 'server') {
 	return {
+		key: OperationKey.make({app: AppName.make(app), name, runtime}),
 		newestFailure: Option.none(),
 		operation: CountedOperation.make({
 			app: AppName.make(app),
