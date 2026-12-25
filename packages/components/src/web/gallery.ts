@@ -4,7 +4,7 @@ import {Array, Function, Option, Record} from 'effect'
 
 import type {Html} from 'effect/ui/html'
 
-import {AnswerCard, AnswerRows} from './answer.ts'
+import {Answer} from './answer.ts'
 import {TagLink, TagRail} from './article.ts'
 import {failureToast} from './components.ts'
 import {Button, IconButton} from './controls.ts'
@@ -13,13 +13,13 @@ import {Shell} from './shell.ts'
 import type {AccountOptions} from './shell.ts'
 import {Mark} from './status.ts'
 import {Tiles} from './tiles.ts'
-import {WallCard, appIcon} from './wall.ts'
+import {WallCard} from './wall.ts'
 
 import {Profile, SignedIn} from '#src/shared/model.ts'
 import type {Press} from '#src/shared/model.ts'
 import {LOADING, READY} from '#src/shared/panes.ts'
 import type {Scheme} from '#src/shared/tokens.ts'
-import {HOURS, Hour, Tile, TileId, TileMark} from '#src/shared/wall.ts'
+import {HOURS, Hour, Tile, TileId, TileMark, Wall} from '#src/shared/wall.ts'
 
 // A cover at a chapter's shape.
 const COVER = `data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="80" height="112"><rect width="80" height="112" fill="gray"/></svg>')}`
@@ -117,28 +117,25 @@ export function Gallery<M>(h: Html.H<M>, scheme: Scheme, still: Press) {
 				name: 'Stash',
 				retry: still
 			}),
-			// An answer in T3 Code: one grey line, a tap opens the list, only trouble gets colour.
-			h.div.class('ui-mcp').children(WallCard(h, {app: 'gateway', count: 3, noun: 'apps', tiles: WALL})),
-			h.div
-				.class('ui-mcp')
-				.children(
-					AnswerCard(h, {
-						body: AnswerRows(h, [
-							{
-								end: '24m',
-								key: 'note',
-								lead: Mark(h, {symbol: 'link'}),
-								line: 'example.com',
-								title: 'A note with a title long enough that it has to end in an ellipsis on a narrow screen'
-							}
-						]),
-						detail: 'restarted 4 times this hour, out of memory',
-						headline: 'Trips',
-						marks: [Mark(h, appIcon('trips'))],
-						tone: 'error'
-					})
-				),
-			h.div.class('ui-mcp').children(AnswerCard(h, {headline: 'No trips', marks: [Mark(h, appIcon('trips'))]})),
+			// An answer in T3 Code, whose frame is the host's.
+			h.div.class('ui-mcp').children(WallCard(h, {app: 'gateway', noun: 'apps', wall: Wall.make({tiles: WALL})})),
+			h.div.class('ui-mcp').children(
+				Answer(h, {
+					form: 'rows',
+					items: [
+						{
+							end: {text: '24m'},
+							key: 'note',
+							lead: Mark(h, {large: true, symbol: 'link'}),
+							line: {text: 'example.com'},
+							title: 'A note with a title long enough that it has to end in an ellipsis on a narrow screen'
+						},
+						{end: {text: 'Platform 9', tone: 'warning'}, key: 'ride', note: '10:54 – 12:18', title: 'FR 9737'}
+					],
+					total: 9
+				})
+			),
+			h.div.class('ui-mcp').children(WallCard(h, {app: 'trips', noun: 'trips', wall: Wall.make({tiles: []})})),
 			h.div
 				.class('ui-mcp')
 				.children(

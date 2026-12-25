@@ -193,5 +193,10 @@ export const migrations = {
 		END`
 		yield* sql`ALTER TABLE tags DROP COLUMN createdAt`
 		yield* sql`ALTER TABLE tags DROP COLUMN symbol`
+	}),
+	// A picture's width over its height, so the wall knows a tile's shape before it draws.
+	'0034_picture_shapes': Effect.gen(function* () {
+		const sql = yield* SqlClient.SqlClient
+		yield* sql`ALTER TABLE note_pictures ADD COLUMN shape REAL`
 	})
 }

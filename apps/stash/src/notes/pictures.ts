@@ -1,4 +1,4 @@
-import {Array, Effect, FileSystem, HashSet, Option, Path, Schema, Struct, pipe} from 'effect'
+import {Array, Effect, FileSystem, Function, HashSet, Option, Path, Schema, Struct, pipe} from 'effect'
 
 import {Digest} from 'effect/crypto'
 import type {SqlClient} from 'effect/sql'
@@ -9,6 +9,7 @@ import {answered} from '@deslop/runtime/shared/spans'
 
 import {Folder, Image, ImageType, NoteId, NotePicture, NotesError} from './contract.ts'
 import type {Note} from './contract.ts'
+import {shapeOf} from './shape.ts'
 
 import type {MediaError} from '#media/contract.ts'
 
@@ -20,6 +21,7 @@ export class Stored extends Schema.Class<Stored, {readonly brand: unique symbol}
 export type Staged = {
 	readonly fingerprint: string
 	readonly folder: string
+	readonly shapes: readonly Option.Option<number>[]
 	readonly types: Array.NonEmptyReadonlyArray<ImageType>
 }
 
@@ -55,6 +57,7 @@ export function pictureRows(sql: SqlClient.SqlClient) {
 						folder: Option.some(staged.folder),
 						noteId: note.id,
 						position,
+						shape: Option.flatten(Array.get(staged.shapes, position)),
 						type
 					}))
 				)
@@ -97,6 +100,37 @@ export const pictureFiles = Effect.fnUntraced(function* (sql: SqlClient.SqlClien
 			concurrency: 4,
 			discard: true
 		})
+	)
+
+	// The pictures a tile may show that were saved before their shape was kept.
+	yield* pipe(
+		yield* SqlSchema.findAll({
+			Request: Schema.Void,
+			Result: Schema.Struct({folder: Folder, noteId: NoteId, position: Schema.Int}),
+			execute: () =>
+				sql`SELECT noteId, position, coalesce(folder, noteId) AS folder FROM note_pictures WHERE shape IS NULL AND position < 2`
+		})(),
+		Effect.forEach(
+			row =>
+				Effect.map(Effect.option(fs.readFile(path.join(directory, row.folder, `${row.position}`))), bytes => ({
+					...row,
+					shape: pipe(bytes, Option.flatMap(shapeOf), Option.getOrElse(Function.constant(0)))
+				})),
+			{concurrency: 4}
+		),
+		Effect.tap(rows => Effect.annotateCurrentSpan({'pictures.count': rows.length})),
+		Effect.flatMap(rows =>
+			pipe(
+				rows,
+				Effect.forEach(
+					row =>
+						sql`UPDATE note_pictures SET shape = ${row.shape} WHERE noteId = ${row.noteId} AND position = ${row.position}`,
+					{concurrency: 1, discard: true}
+				),
+				sql.withTransaction
+			)
+		),
+		Effect.withSpan('Pictures.measure')
 	)
 
 	function discard(folder: string) {
@@ -180,6 +214,7 @@ export const pictureFiles = Effect.fnUntraced(function* (sql: SqlClient.SqlClien
 			return Option.some<Staged>({
 				fingerprint: yield* digest.digestHex(Digest.sha256, Array.headNonEmpty(input).bytes),
 				folder,
+				shapes: Array.map(input, image => shapeOf(image.bytes)),
 				types: Array.map(input, Struct.get('type'))
 			})
 		})
