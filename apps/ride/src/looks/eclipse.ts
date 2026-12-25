@@ -92,6 +92,7 @@ vec3 dusk(float h) {
 	vec3 c = k > 0.6 ? vec3(0.70, 0.37, 0.34) : k > 0.1 ? vec3(0.44, 0.23, 0.38) : k > -0.35 ? vec3(0.24, 0.16, 0.38) : vec3(0.15, 0.13, 0.33);
 	vec4 m = fallen(b.p, b.l.z, b.d);
 	c = mix(mix(c * 0.6, c * 1.25, t), m.rgb, m.a * mix(0.25, 1.0, t));
+	c = mix(c * (1.0 - 0.7 * b.shade), vec3(1.0, 0.72, 0.42), step(0.12, b.shade) * step(b.shade, 0.6) * t);
 	return mix(c, vec3(1.0, 0.8, 0.5), step(0.35, wave(b.foot, 75.0, 16.0)) * t);`,
 		cloth: 'return vec4(burn(s, vec3(1.0, 0.58, 0.20), vec3(1.0, 0.93, 0.70)), 0.75);',
 		edge: 'return dot(b.n, SUN) > 0.0 ? vec3(1.0, 0.82, 0.62) : vec3(0.05, 0.05, 0.13);',
@@ -128,6 +129,9 @@ vec3 dusk(float h) {
 	return mix(vec3(0.012, 0.012, 0.04), c, crisp(0.116, disc(r, SUN)));`,
 		speck:
 			'return s.made == EARTH ? vec4(vec3(1.0, 0.75, 0.5) * 0.8, 0.8) : s.made == WIND ? vec4(vec3(1.0, 0.85, 0.7) * 0.35, 0.0) : vec4(s.c, 1.0);',
-		spot: 'return vec4(vec3(0.05, 0.035, 0.14) * 0.68, 0.68);'
+		// A small eclipse too, so one sees where one comes down.
+		spot: `
+	float r = length(q), ring = crisp(0.74, r) * (1.0 - crisp(0.83, r));
+	return mix(vec4(vec3(0.05, 0.035, 0.14) * 0.68, 0.68), vec4(1.0, 0.72, 0.42, 1.0), ring);`
 	}
 })
