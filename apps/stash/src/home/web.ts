@@ -9,7 +9,7 @@ import {IconButton} from '@deslop/components/web/controls'
 import {Empty, Question} from '@deslop/components/web/feedback'
 import {ROW_OPEN} from '@deslop/components/web/menu'
 import type {WebHost} from '@deslop/components/web/page'
-import {Lightbox, LightboxButton, LightboxLink} from '@deslop/components/web/photos'
+import {Lightbox, LightboxLink} from '@deslop/components/web/photos'
 import {Screen, Shell} from '@deslop/components/web/shell'
 import {Mark} from '@deslop/components/web/status'
 import {Tiles} from '@deslop/components/web/tiles'
@@ -108,9 +108,10 @@ export function Stash(h: WebHost, screen: StashScreen) {
 								Option.map(save.retries, action =>
 									screen
 										.run(
-											LightboxButton(h, {
+											IconButton(h, {
 												disabled: !screen.canWrite || screen.isWaiting(save.id),
 												label: 'Try again',
+												primary: true,
 												symbol: 'arrow.clockwise'
 											}),
 											'click',

@@ -224,24 +224,8 @@ export function LightboxLink<M>(
 		.children(Icon(h, options.symbol))
 }
 
-// The one filled button at the viewer's foot, such as Try again.
-export function LightboxButton<M>(
-	h: Html.H<M>,
-	options: {readonly disabled: boolean; readonly label: string; readonly symbol: SymbolName}
-) {
-	return h.button
-		.class('ui-lightbox-action')
-		.attrs({
-			'aria-label': options.label,
-			disabled: options.disabled ? '' : undefined,
-			title: options.label,
-			type: 'button'
-		})
-		.children(Icon(h, options.symbol))
-}
-
 export type LightboxOptions<M> = {
-	// At its foot, before ✕: a `LightboxButton` first where there is one, then icon buttons and links.
+	// At its foot, before ✕: a primary `IconButton` first where there is one, then the others and links.
 	readonly actions: View.Input<M>
 	// The app's name in the catalog, whose colour marks the picture shown.
 	readonly app: string
