@@ -118,12 +118,10 @@ function arrangement(model: Model, now: DateTime.Utc) {
 
 // A saved copy is drawn before the server answers. What the answer moves in it, such as a new chapter or one read on another device, fades to its place on the web, as the browser does a layout change.
 function rearranged($: Step, model: Model, now: DateTime.Utc) {
-	const before = arrangement($.model, now)
 	const step = $.set(model)
-	if (model.native || before.waiting || isChapter(model.route) || Equal.equals(before, arrangement(model, now))) {
-		return step
-	}
-	return step.viewTransition(['design-layout'])
+	if (isChapter(model.route)) return step
+	const before = arrangement($.model, now)
+	return before.waiting || Equal.equals(before, arrangement(model, now)) ? step : step.viewTransition(['design-layout'])
 }
 
 const Screen = Component.define({

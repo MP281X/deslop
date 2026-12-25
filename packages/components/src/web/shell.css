@@ -342,10 +342,11 @@
 	.ui-shell > .ui-bar:has(.ui-bar-filters > *):not(:has(.ui-search:focus-within)) {
 		grid-template-columns: minmax(136px, 1fr) minmax(0, max-content);
 	}
-	/* Narrower than any phone, or in large text, the page's name stands without its mark, and what narrows it scrolls. */
+	/* On the narrowest phones, or in large text, the page's name stands without its mark, and what narrows it scrolls. */
 	@media (width < 22.5rem) {
 		.ui-crumb:has(+ .ui-bar-filters) {
-			min-width: 4.75rem;
+			min-width: 4.5rem;
+			padding-inline-end: 0;
 
 			> .ui-mark {
 				display: none;

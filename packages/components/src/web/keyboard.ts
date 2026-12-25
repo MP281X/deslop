@@ -119,10 +119,11 @@ function firstRow() {
 }
 
 // The list scrolls by pages, or whole, while nothing has the focus: a browser scrolls only what has it, which on a page just opened is nothing.
-function scrollList(pages: number) {
+function scrollList(event: KeyboardEvent, pages: number) {
 	return pipe(
 		firstRow(),
-		Option.filter(() => document.activeElement === document.body),
+		// With Shift the others select text.
+		Option.filter(() => document.activeElement === document.body && (event.key === ' ' || !event.shiftKey)),
 		Option.map(row => {
 			const scroller = scrollerOf(row)
 			scroller.scrollBy(0, pages * (scroller.clientHeight - PAGE_OVERLAP))
@@ -213,11 +214,11 @@ function onClear(event: MouseEvent) {
 
 // What each key does outside text fields, held sheets and menus; none leaves the key to the page.
 const KEYS: Readonly<Record<string, (event: KeyboardEvent) => Option.Option<void>>> = {
-	' ': event => scrollList(event.shiftKey ? -1 : 1),
+	' ': event => scrollList(event, event.shiftKey ? -1 : 1),
 	'/': () => Option.map(field(), input => input.focus()),
 	ArrowDown: () => stepRow(1),
 	ArrowUp: () => stepRow(-1),
-	End: () => scrollList(EVERY_PAGE),
+	End: event => scrollList(event, EVERY_PAGE),
 	// Out of a reader or a page that found nothing first, else it clears the search, else it leaves what the page opened in place.
 	Escape: () =>
 		pipe(
@@ -236,9 +237,9 @@ const KEYS: Readonly<Record<string, (event: KeyboardEvent) => Option.Option<void
 				})
 			)
 		),
-	Home: () => scrollList(-EVERY_PAGE),
-	PageDown: () => scrollList(1),
-	PageUp: () => scrollList(-1),
+	Home: event => scrollList(event, -EVERY_PAGE),
+	PageDown: event => scrollList(event, 1),
+	PageUp: event => scrollList(event, -1),
 	j: () => stepRow(1),
 	k: () => stepRow(-1)
 }

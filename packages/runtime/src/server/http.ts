@@ -309,9 +309,9 @@ const compressedFiles = HttpRouter.middleware(
 	)
 ).layer
 
-// Whether an address asks for a page other than the one the files hold, which then answers in its place.
+// Whether an address asks for a page other than the home, which answers in its place. Read as typed: as a URL, `//` is none.
 export function isStray(url: string) {
-	return Option.isNone(String.match(new URL(url, 'http://local').pathname, /^\/$|\.[^/]*$/u))
+	return Option.isNone(String.match(url, /^\/+(?:index\.html)?(?:\?|$)/u))
 }
 
 // Where strangers come, such an address says that nothing is there, so no search engine lists it; people still land on the page.
@@ -320,7 +320,10 @@ const strayAddresses = HttpRouter.middleware(
 		Strangers,
 		strangers => app =>
 			Effect.zipWith(HttpServerRequest.HttpServerRequest, app, (request, response) =>
-				strangers && response.status === 200 && isStray(request.url)
+				strangers &&
+				response.status === 200 &&
+				String.startsWith(response.headers['content-type'] ?? '', 'text/html') &&
+				isStray(request.url)
 					? HttpServerResponse.setStatus(response, 404)
 					: response
 			)

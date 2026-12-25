@@ -221,7 +221,7 @@ const Screen = Component.define({
 			const [before, after] = Array.map([$.model, model], found =>
 				Array.map(savesOf(found, $.props.now), Struct.get('id'))
 			)
-			return Option.isNone(AsyncResult.value($.model.notes)) || Equal.equals(before, after)
+			return isTileOpen(model.route) || Option.isNone(AsyncResult.value($.model.notes)) || Equal.equals(before, after)
 				? next
 				: next.viewTransition(['design-layout'])
 		},

@@ -202,12 +202,7 @@ it('takes the trace a caller names only by real ids', () => {
 	assert.isFalse(namesTrace({}))
 })
 
-it('takes an address without a page of its own for a stray, but never the home or a file', () => {
-	const home = ['/', '/?from=a.link', '/index.html', '/icons/app.png']
-	assert.deepStrictEqual(Array.filter([...home, '/nope', '/nope/', '/a.b/nope', '/nope?file=a.png'], isStray), [
-		'/nope',
-		'/nope/',
-		'/a.b/nope',
-		'/nope?file=a.png'
-	])
+it('takes every address but the home for a stray, also one that is no URL', () => {
+	const strays = ['/nope', '/nope/', '/nope?next=/', '//nope', '/.env']
+	assert.deepStrictEqual(Array.filter(['/', '//', '/?from=a.link', '/index.html', ...strays], isStray), strays)
 })

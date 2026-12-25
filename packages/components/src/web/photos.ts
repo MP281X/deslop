@@ -143,6 +143,11 @@ const LightboxPlace = Mount.makeStream('PhotoLightboxPlace', {args: {index: Sche
 			// Escape takes a zoomed picture back to its place first.
 			if (event.key === 'Escape' && rest()) event.preventDefault()
 			if (event.altKey || event.metaKey || event.ctrlKey || event.shiftKey) return
+			// What scrolls does so from the buttons at the foot too: the browser moves what has the focus.
+			if (Array.contains(['ArrowDown', 'ArrowUp', 'End', 'Home', 'PageDown', 'PageUp'], event.key)) {
+				if (page?.contains(document.activeElement) !== true) page?.focus({preventScroll: true})
+				return
+			}
 			if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return
 			event.preventDefault()
 			turn(event.key === 'ArrowLeft' ? -1 : 1)

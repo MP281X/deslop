@@ -283,9 +283,14 @@ body,
 		align-items: center;
 		/* The legal line keeps the start and who is looking the end, so neither moves when the room answers. */
 		justify-content: space-between;
-		gap: 0.75rem;
+		/* In large text on a phone there is no room for both side by side. */
+		flex-wrap: wrap;
+		gap: 0 0.75rem;
 		padding-inline: 0.75rem;
 	}
+}
+.portfolio-legal {
+	flex: 1 1 min-content;
 }
 .portfolio-presence {
 	position: relative;
