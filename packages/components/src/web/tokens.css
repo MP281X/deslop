@@ -39,6 +39,8 @@
 	/* Geist Mono for everything on a page; a card in a chat takes the chat's own type. 14 px rows, 13 px body, 12 px meta and controls, 11 px axes and keys. */
 	--font: var(--mono);
 	--mono: 'Geist Mono Variable', ui-monospace, monospace;
+	/* Only the one large number of a page, and an empty or lost page. */
+	--pixel: 'Geist Pixel Square', var(--mono);
 
 	/* One 4 px grid: 32 px controls, each taking a 44 px touch, a 48 px bar, 40 px rows, a 16 px gutter and a 350 px list beside an open item, whose detail takes the rest; a row's graph is 56 px. */
 	--control: 32px;

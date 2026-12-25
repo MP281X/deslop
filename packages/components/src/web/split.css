@@ -84,13 +84,33 @@
 	outline: none;
 }
 
-/* How it stands and why, on the line of the first row beside it. */
+/* How it stands: its one large number, what that counts, and under both why it is wrong. */
 .ui-opened-state {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: baseline;
+	gap: 0 12px;
 	margin: 0;
-	padding-top: calc((var(--row) - 1lh) / 2);
+	padding-block: 16px;
 	color: var(--muted);
-	font: 500 0.875rem/1.25rem var(--font);
-	overflow-wrap: anywhere;
+	font: 500 1.25rem/1.75rem var(--font);
+
+	> strong {
+		color: var(--tile, var(--fg));
+		font: 500 2.5rem/2.5rem var(--pixel);
+	}
+	> small {
+		flex: 1 0 100%;
+		margin-top: 4px;
+		font: 500 0.875rem/1.25rem var(--font);
+		overflow-wrap: anywhere;
+	}
+	&[data-tone] > strong {
+		color: inherit;
+	}
+	+ * {
+		border-top: 1px solid var(--line);
+	}
 }
 .ui-opened-acts {
 	display: flex;
@@ -99,8 +119,7 @@
 }
 /* What it holds, as rows from edge to edge. */
 .ui-opened-held {
-	margin: calc((var(--row) - 1lh) / 2) calc(-1 * var(--gutter)) 0;
-	border-top: 1px solid var(--line);
+	margin-inline: calc(-1 * var(--gutter));
 }
 
 /* One number over a day: its name and figure, its line in the app's colour, and when it was. */
