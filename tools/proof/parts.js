@@ -30,7 +30,7 @@ async function screenFaults(url, parts) {
 async function toolFaults(server) {
 	const rpc = await openTools(server)
 	const {result} = await rpc('tools/call', {arguments: {}, name: 'list_items'})
-	const drawn = result._meta['deslop/view'] ?? ''
+	const drawn = result._meta?.['deslop/view'] ?? ''
 	const told = result.structuredContent.items.every(item => drawn.includes(item.name))
 	return [!told && 'its picture draws other items than the answer']
 }

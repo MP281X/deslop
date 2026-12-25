@@ -72,12 +72,13 @@ export const layerStructuredTools = Layer.effect(
 								if (!Schema.is(McpSchema.CallToolResult)(result) || result.isError === true || Option.isNone(draw)) {
 									return result
 								}
-								// A picture that fails is logged as any tool's failure is; the model keeps its answer and the card says so.
-								const drawn = pipe(
-									yield* draw.value({result: result.structuredContent}),
-									Schema.decodeUnknownOption(Schema.Struct({structuredContent: McpFragment}))
-								)
-								if (Option.isNone(drawn)) return result
+								const answer = yield* draw.value({result: result.structuredContent})
+								const drawn = pipe(answer, Schema.decodeUnknownOption(Schema.Struct({structuredContent: McpFragment})))
+								// The model keeps its answer, and the card says its picture failed.
+								if (Option.isNone(drawn)) {
+									yield* Effect.logError(`The picture of ${options.tool.name} failed`, answer)
+									return result
+								}
 								return McpSchema.CallToolResult.make({
 									...Struct.pick(result, ['content', 'isError', 'structuredContent']),
 									_meta: {[VIEW_META]: drawn.value.structuredContent.html}

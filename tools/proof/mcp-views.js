@@ -172,6 +172,8 @@ const VIEWS = [
 		].join(';\n'),
 		tool: 'search_notes'
 	},
+	// The first page of a longer list.
+	{app: 'stash', args: {limit: 2}, name: 'search_notes-page', tool: 'search_notes'},
 	{
 		app: 'gateway',
 		args: {range: '30d'},
@@ -222,7 +224,7 @@ const bare = query.get('bare') === '1'
 const host = {theme: query.get('theme'), width: Number(query.get('width'))}
 const VARIABLES = ${JSON.stringify(HOST)}
 window.heights = []
-const context = () => bare ? {toolInfo: {tool: {name: data.app + '__' + data.tool}}} : ({
+const context = () => bare ? {} : ({
   theme: host.theme,
   styles: {variables: VARIABLES[host.theme]},
   displayMode: 'inline',
@@ -232,8 +234,7 @@ const context = () => bare ? {toolInfo: {tool: {name: data.app + '__' + data.too
   locale: 'en-US',
   timeZone: 'Europe/Rome',
   deviceCapabilities: {touch: false, hover: true},
-  safeAreaInsets: {top: 0, right: 0, bottom: 0, left: 0},
-  toolInfo: {tool: {name: data.app + '__' + data.tool}}
+  safeAreaInsets: {top: 0, right: 0, bottom: 0, left: 0}
 })
 let sent
 const draw = () => {
@@ -256,7 +257,7 @@ addEventListener('message', event => {
   if (message?.jsonrpc !== '2.0') return
   if (message.method === 'ui/initialize') {
     sent = context()
-    return post({id: message.id, result: {protocolVersion: message.params.protocolVersion, hostInfo: {name: 'mcp-views', version: '1'}, hostCapabilities: {openLinks: {}, serverTools: {}}, hostContext: sent}})
+    return post({id: message.id, result: {protocolVersion: message.params.protocolVersion, hostInfo: {name: 'mcp-views', version: '1'}, hostCapabilities: {openLinks: {}}, hostContext: sent}})
   }
   if (message.method === 'ui/notifications/initialized') {
     post({method: 'ui/notifications/tool-input', params: {arguments: data.arguments}})
@@ -403,12 +404,10 @@ async function main() {
 		const input = view.args ?? {}
 		const {result} = await server.rpc('tools/call', {arguments: input, name: view.tool})
 		scenarios.set(viewName(view), {
-			app: view.app,
 			arguments: input,
 			html: resource.text,
 			policy: contentSecurityPolicy(resource._meta?.ui?.csp),
-			result,
-			tool: view.tool
+			result
 		})
 	}
 	const http = createServer((request, response) => {

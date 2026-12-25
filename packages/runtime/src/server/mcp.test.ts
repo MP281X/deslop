@@ -7,7 +7,9 @@ import {
 	Exit,
 	FileSystem,
 	Layer,
+	Logger,
 	MutableList,
+	MutableRef,
 	Option,
 	Path,
 	Predicate,
@@ -28,12 +30,23 @@ function tool<const Name extends Lowercase<string>>(name: Name) {
 	return Tool.make(name, {parameters: Tool.EmptyParams, success: Schema.Struct({done: Schema.Boolean})})
 }
 
-const tools = Toolkit.merge(viewed(tool('list_items'), {title: 'Items'}), Toolkit.make(tool('count_item')))
+const lost = Tool.make('lost_items', {
+	failure: Schema.String,
+	parameters: Tool.EmptyParams,
+	success: Schema.Struct({done: Schema.Boolean})
+})
+const tools = Toolkit.merge(
+	viewed(tool('list_items'), {title: 'Items'}),
+	viewed(lost, {title: 'Lost'}),
+	Toolkit.make(tool('count_item'))
+)
 
 const handlers = tools.toLayer({
 	count_item: () => Effect.succeed({done: true}),
 	list_items: () => Effect.succeed({done: true}),
-	list_items_view: input => Effect.succeed(McpFragment.make({html: `<p>${input.result.done}</p>`}))
+	list_items_view: input => Effect.succeed(McpFragment.make({html: `<p>${input.result.done}</p>`})),
+	lost_items: () => Effect.succeed({done: true}),
+	lost_items_view: () => Effect.fail('Storage failed.')
 })
 
 // The registry each tool is added to, which keeps what a call of it runs.
@@ -76,12 +89,16 @@ it.effect(
 		const server = Context.get(yield* Layer.build(registered), McpServer.McpServer)
 		assert.deepStrictEqual(
 			Array.map(server.resources, each => Struct.pick(each.resource, ['_meta', 'name', 'uri'])),
-			[{_meta: {ui: {csp: {resourceDomains: []}, prefersBorder: false}}, name: 'Items', uri: 'ui://deslop/list_items'}]
+			[
+				{_meta: {ui: {csp: {resourceDomains: []}, prefersBorder: false}}, name: 'Items', uri: 'ui://deslop/list_items'},
+				{_meta: {ui: {csp: {resourceDomains: []}, prefersBorder: false}}, name: 'Lost', uri: 'ui://deslop/lost_items'}
+			]
 		)
 		assert.deepStrictEqual(
 			Array.map(server.tools, each => [each.tool.name, each.tool._meta]),
 			[
 				['list_items', {ui: {resourceUri: 'ui://deslop/list_items'}}],
+				['lost_items', {ui: {resourceUri: 'ui://deslop/lost_items'}}],
 				['count_item', undefined]
 			]
 		)
@@ -89,9 +106,10 @@ it.effect(
 )
 
 it.effect(
-	'sends the picture of a viewed tool beside its result, and nothing beside a plain one',
+	'sends a picture beside its result, and the result alone when there is none, logging one that failed',
 	Effect.fnUntraced(function* () {
 		const kept = keeping()
+		const logged = MutableRef.make(0)
 		const context = yield* McpServer.toolkit(tools).pipe(
 			Layer.provide(handlers),
 			Layer.provide(layerStructuredTools),
@@ -100,6 +118,7 @@ it.effect(
 				Path.layer,
 				FileSystem.layerNoop({exists: () => Effect.succeed(false), readFileString: () => Effect.succeed('')})
 			]),
+			Layer.merge(Logger.layer([Logger.make(() => MutableRef.increment(logged))])),
 			Layer.build
 		)
 		const answers = yield* Effect.forEach(MutableList.toArray(kept.calls), call => call({}), {concurrency: 1}).pipe(
@@ -108,8 +127,13 @@ it.effect(
 		)
 		assert.deepStrictEqual(
 			Array.map(answers, answer => (Predicate.hasProperty(answer, '_meta') ? answer._meta : undefined)),
-			[{[VIEW_META]: '<p>true</p>'}, undefined]
+			[{[VIEW_META]: '<p>true</p>'}, undefined, undefined]
 		)
+		assert.deepStrictEqual(
+			Array.map(answers, answer => Predicate.hasProperty(answer, 'structuredContent') && answer.structuredContent),
+			[{done: true}, {done: true}, {done: true}]
+		)
+		assert.strictEqual(MutableRef.get(logged), 1)
 	})
 )
 

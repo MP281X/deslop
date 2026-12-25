@@ -56,8 +56,6 @@ addEventListener('message', event => {
   }
   if (data.method === 'ui/notifications/tool-result') draw(data.params)
   if (data.method === 'ui/notifications/host-context-changed') follow(data.params)
-  // The host keeps the page until this is answered.
-  if (data.method === 'ui/resource-teardown') post({id: data.id, result: {}})
 })
 // A picture that does not load leaves its own quiet box, never the browser's broken mark.
 const NO_PICTURE = 'data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw=='
@@ -66,7 +64,7 @@ addEventListener('error', ({target}) => {
 }, true)
 `
 
-// Where a tool's result carries its drawn picture: `_meta` reaches the host's page and never the model.
+// Where a tool's result carries its drawn picture: `_meta` reaches the host's page and never the model that called. The host keeps it with the chat, so nothing private goes in.
 export const VIEW_META = 'deslop/view'
 
 export class McpFragment extends Schema.Class<McpFragment, {readonly brand: unique symbol}>('runtime/McpFragment')({
