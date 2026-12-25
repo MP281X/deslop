@@ -142,8 +142,8 @@ public struct SidebarPage<Content: View>: View {
               if apart, let tool {
                 Button(action: tool.act) {
                   VStack(spacing: 1) {
-                    Image(systemName: tool.symbol).font(.system(size: 17, weight: .medium))
-                    Text(tool.title).font(.system(size: 10, weight: .semibold)).multilineTextAlignment(.center).lineLimit(2)
+                    Image(systemName: tool.symbol).font(.beside(17))
+                    Text(tool.title).font(.figure(10)).multilineTextAlignment(.center).lineLimit(2)
                   }
                   .frame(width: 64, height: 64).contentShape(.circle)
                 }
