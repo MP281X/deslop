@@ -6,6 +6,7 @@ import {
 	DateTime,
 	Duration,
 	Effect,
+	Equivalence,
 	Exit,
 	HashMap,
 	Layer,
@@ -32,7 +33,7 @@ import type {Since, Trouble} from './trouble.ts'
 
 import type {InventoryItem, ItemId, Snapshot} from '#inventory/contract.ts'
 import {Inventory} from '#inventory/server.ts'
-import {OUT_OF_MEMORY, deslopApp} from '#inventory/shared.ts'
+import {OUT_OF_MEMORY, deslopApp, itemOwner, workloads} from '#inventory/shared.ts'
 import {Machine} from '#machine/server.ts'
 import {HistoryQuery} from '#metrics/contract.ts'
 import type {AppStarts} from '#metrics/contract.ts'
@@ -69,6 +70,10 @@ const readCauses = Effect.fnUntraced(function* (
 	if (Array.isArrayNonEmpty(unread)) yield* Effect.logWarning('An app’s last words could not be read', unread[0])
 	return Record.getSomes(Record.fromIterableWith(found, read => Tuple.make(read.id, read.cause)))
 })
+
+function appsShown(found: Reads) {
+	return Array.map(workloads(found.snapshot.items), row => itemOwner(row.item))
+}
 
 function newestOf<E>(stands: Stream.Stream<readonly Stand[], E>) {
 	return Effect.map(Stream.runHead(stands), Option.getOrElse(Array.empty<Stand>))
@@ -159,14 +164,27 @@ export class MachineHealth extends Context.Service<MachineHealth>()('@deslop/dep
 			Stream.share({capacity: 1, replay: 1, strategy: 'sliding'})
 		)
 		const stands = Stream.map(reads, found => standsOf(found, familyOf))
-		// Over the range a page or an agent asks for, read anew as often as the day.
+		// Over the range a page or an agent asks for, of the apps shown alone: read anew every minute, and when another is shown. That one waits for its history, or it would be drawn as idle.
 		function over(range: Duration.Duration, kindOf: Parameters<typeof standsOf>[1]) {
-			return Stream.zipLatestWith(
-				reads,
-				Stream.mapEffect(Stream.tick('1 minute'), () =>
-					Effect.map(metrics.read(HistoryQuery.make({minutes: range})), history => pastOf(history, range))
+			return pipe(
+				Stream.zipLatestWith(
+					reads,
+					pipe(
+						reads,
+						Stream.map(appsShown),
+						Stream.changesWith(Array.makeEquivalence(Equivalence.strictEqual())),
+						Stream.switchMap(apps => Stream.map(Stream.tick('1 minute'), () => apps)),
+						Stream.mapEffect(apps =>
+							Effect.map(metrics.read(HistoryQuery.make({minutes: range}), {apps}), history => ({
+								apps,
+								past: Option.some(pastOf(history, range))
+							}))
+						)
+					),
+					(found, read) => ({...found, ...read})
 				),
-				(found, past) => standsOf({...found, past: Option.some(past)}, kindOf)
+				Stream.filter(found => Array.isArrayEmpty(Array.difference(appsShown(found), found.apps))),
+				Stream.map(found => standsOf(found, kindOf))
 			)
 		}
 		return {

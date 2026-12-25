@@ -38,6 +38,7 @@ import {migrations} from './migrations.ts'
 import {chartWindow} from './shared.ts'
 import {makeStore} from './storage.ts'
 
+import type {AppId} from '#inventory/contract.ts'
 import {DeployError} from '#machine/contract.ts'
 
 const asHistoryError = Effect.mapError((cause: SqlError.SqlError | Schema.SchemaError) =>
@@ -198,7 +199,8 @@ export class Metrics extends Context.Service<Metrics>()('@deslop/deploy/metrics/
 		)
 
 		return {
-			read: Effect.fn('Metrics.read')(function* (query: HistoryQuery) {
+			// Of every app, or of the ones named: most of those a long range holds ran once, for seconds.
+			read: Effect.fn('Metrics.read')(function* (query: HistoryQuery, of: {readonly apps?: readonly AppId[]} = {}) {
 				const minutes = yield* asHistoryError(Schema.encodeEffect(HistoryQuery.fields.minutes)(query.minutes))
 				const inSeries = Predicate.mapInput(Duration.equals(SERIES[minutes]), (row: Sample) => row.step)
 				// Nothing is saved between the two, so no point is missed or read twice.
@@ -208,6 +210,7 @@ export class Metrics extends Context.Service<Metrics>()('@deslop/deploy/metrics/
 						const stored = yield* asHistoryError(
 							store.listSeries({
 								after: DateTime.subtractDuration(chartWindow(query.minutes, now).start, SERIES[minutes]),
+								apps: Option.fromUndefinedOr(of.apps),
 								step: SERIES[minutes]
 							})
 						)

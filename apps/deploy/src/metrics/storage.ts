@@ -8,18 +8,22 @@ import {STEPS, retention} from './history.ts'
 
 // The history's tables, as the sampler writes them and the charts read them.
 export function makeStore(sql: SqlClient.SqlClient) {
-	const joinedSamples = sql`SELECT s.*,
+	// Each point with its apps, or with those named alone.
+	function joined(apps: Option.Option<readonly string[]>) {
+		return sql`SELECT s.*,
 		CASE WHEN COUNT(a.app) > 0 THEN
 			json_group_array(json_patch('{}', json_object('id', a.app, 'cpu', a.cpu, 'memory', a.memory)))
 		END AS apps
 		FROM ${sql(MachineSample.table)} s
-		LEFT JOIN ${sql(AppHistory.table)} a ON a.step = s.step AND a.since = s.since`
+		LEFT JOIN ${sql(AppHistory.table)} a ON a.step = s.step AND a.since = s.since
+		${Option.match(apps, {onNone: () => sql``, onSome: names => sql`AND ${sql.in('a.app', names)}`})}`
+	}
 	// The stored point of each series that a measurement at this time joins.
 	const listBuckets = SqlSchema.findAll({
 		Request: Sample.fields.time,
 		Result: Sample,
 		execute: time =>
-			sql`${joinedSamples} WHERE ${sql.or(
+			sql`${joined(Option.none())} WHERE ${sql.or(
 				Array.map(STEPS, spacing => {
 					const step = Duration.toMillis(spacing)
 					return sql`(s.step = ${step} AND s.since >= ${Math.floor(time / step) * step} AND s.since < ${Number.increment(Math.floor(time / step)) * step})`
@@ -65,10 +69,14 @@ export function makeStore(sql: SqlClient.SqlClient) {
 	})
 	// One series from a bucket before the range's start: a point covers at most its step, so none that ends inside the range is missed.
 	const listSeries = SqlSchema.findAll({
-		Request: Schema.Struct({after: Sample.fields.since, step: Sample.fields.step}),
+		Request: Schema.Struct({
+			after: Sample.fields.since,
+			apps: Schema.Option(Schema.Array(Schema.String)),
+			step: Sample.fields.step
+		}),
 		Result: Sample,
 		execute: query =>
-			sql`${joinedSamples} WHERE s.step = ${query.step} AND s.since > ${query.after} GROUP BY s.step, s.since ORDER BY s.since`
+			sql`${joined(query.apps)} WHERE s.step = ${query.step} AND s.since > ${query.after} GROUP BY s.step, s.since ORDER BY s.since`
 	})
 	// How full the disks were, without the apps beside it.
 	const listStorage = SqlSchema.findAll({
