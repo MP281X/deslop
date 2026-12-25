@@ -84,7 +84,7 @@
 	outline: none;
 }
 
-/* How it stands: its one large number, and beside it what that counts and why it is wrong. */
+/* How it stands: its one large number, what that counts, and under both why it is wrong. */
 .ui-opened-state {
 	display: flex;
 	flex-wrap: wrap;
@@ -93,15 +93,16 @@
 	margin: 0;
 	padding-block: 16px;
 	color: var(--muted);
-	font: 500 0.875rem/1.25rem var(--font);
+	font: 500 1.25rem/1.75rem var(--font);
 
 	> strong {
 		color: var(--tile, var(--fg));
 		font: 500 2.5rem/2.5rem var(--pixel);
 	}
-	> span {
-		flex: 1 1 0;
-		min-width: min(100%, 176px);
+	> small {
+		flex: 1 0 100%;
+		margin-top: 4px;
+		font: 500 0.875rem/1.25rem var(--font);
 		overflow-wrap: anywhere;
 	}
 	&[data-tone] > strong {

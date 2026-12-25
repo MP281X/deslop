@@ -268,20 +268,6 @@ function endIn(timeline: Timeline, at: DateTime.Utc) {
 	return isSameDay(timeline.from, timeline.to) ? time : `${dayOf(at, timeline.to)} ${time}`
 }
 
-// What stands beside an opened tile's large figure: its words, since when it runs over the range asked for, and why it is wrong.
-function besideFigure(tile: Tile) {
-	const up = Option.flatMap(tile.timeline, timeline =>
-		Option.map(timeline.up, at => `since ${momentOf(at, timeline.to)}`)
-	)
-	return pipe(
-		tile.health === 'fine'
-			? [Array.join([tile.words, ...Option.toArray(up)], ' ')]
-			: [tile.words, ...Option.toArray(Option.map(up, since => `up ${since}`)), ...Option.toArray(tile.cause)],
-		Array.filter(String.isNonEmpty),
-		Array.join(' · ')
-	)
-}
-
 // What an opened tile says under how it stands and why: its numbers over time, who took how much, its facts, and the one thing to do about it.
 function openedParts<M>(h: Html.H<M>, tile: Tile, screen: Option.Option<WallScreenOptions>) {
 	return [
@@ -388,7 +374,21 @@ function openedTile<M>(
 		h.p
 			.class('ui-opened-state')
 			.attr('data-tone', TONES[tile.health])
-			.children(h.strong.children(tile.figure), h.span.children(besideFigure(tile))),
+			.children(
+				h.strong.children(tile.figure),
+				// What it counts, and since when it runs over the range asked for.
+				h.span.children(
+					pipe(
+						tile.timeline,
+						Option.flatMap(timeline => Option.map(timeline.up, at => `since ${momentOf(at, timeline.to)}`)),
+						Option.match({
+							onNone: () => tile.words,
+							onSome: since => `${tile.words} ${tile.health === 'fine' ? since : `· up ${since}`}`
+						})
+					)
+				),
+				...Option.toArray(Option.map(tile.cause, cause => h.small.children(cause)))
+			),
 		...(Array.isReadonlyArrayNonEmpty(options.held)
 			? [
 					h.div
