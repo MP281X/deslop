@@ -9,7 +9,7 @@
 		--across: 2;
 		--inset: 12px;
 		/* What a box holds beside its squares. */
-		--head: 55px;
+		--head: 53px;
 		/* The squares are drawn 191 of these across, a day 31 high and 36 under the one before it. */
 		--unit: calc((100cqi / var(--across) - 2 * var(--inset) - 1px) / 191);
 		/* Its share of the page's height. */
@@ -19,9 +19,9 @@
 		grid-column: auto;
 		grid-template-columns: max-content minmax(0, 1fr);
 		align-content: start;
-		gap: 6px 8px;
+		gap: 8px;
 		min-height: min(var(--share), var(--head) + var(--week));
-		padding: 6px var(--inset) 10px;
+		padding: 4px var(--inset) 8px;
 		border-inline-end: 1px solid var(--line);
 
 		&:nth-child(even) {
@@ -30,9 +30,8 @@
 		@container (width >= 1160px) {
 			--across: 4;
 			--inset: 16px;
-			--head: 59px;
+			--head: 57px;
 
-			row-gap: 8px;
 			padding-top: 8px;
 
 			&:nth-child(4n + 2) {
@@ -42,7 +41,7 @@
 		@container (width < 440px) {
 			--inset: 8px;
 
-			column-gap: 10px;
+			column-gap: 12px;
 		}
 		/* What is broken leads, on its own ground, so it stands apart from what failed days ago. */
 		&:not([aria-current='true']):has(> .ui-row-name > [data-tone='error']) {
