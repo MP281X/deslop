@@ -1,0 +1,6 @@
+// The stage gives way: a hole that eats its way outward, black, with a torn bone edge
+import { THREE, U, scene } from '../scene.js'
+export class Hole {
+  constructor() { this.m = new THREE.Mesh(new THREE.CircleGeometry(1, 72).rotateX(-Math.PI / 2), new THREE.ShaderMaterial({ polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -8, uniforms: { ...U, uR: { value: 0 } }, vertexShader: 'uniform float uR;varying vec2 P;void main(){ P=position.xz*uR*1.1; vec4 e=viewMatrix*vec4(modelMatrix[3].xyz+vec3(P.x,0.,P.y),1.); gl_Position=projectionMatrix*e; }', fragmentShader: 'precision highp float;uniform sampler2D uNoise;uniform float uR;varying vec2 P;void main(){ float r=length(P),a=atan(P.x,P.y),n=texture2D(uNoise,vec2(a*.9,3.)/6.2832).r*.6+texture2D(uNoise,P/40.).r*.4,e=uR*(.90+.16*(n-.5)); if(r>e) discard; float k=smoothstep(e-.35,e-.30,r); gl_FragColor=vec4(mix(vec3(.02,.012,.04),vec3(1.,.95,.84),k),1.); }' })); this.m.frustumCulled = false; this.m.visible = false; this.m.renderOrder = 4; scene.add(this.m) }
+  show(r) { this.m.visible = r > 0.05; if (!this.m.visible) return; this.m.material.uniforms.uR.value = r; this.m.position.set(this.at[0], this.at[1] + 0.05, this.at[2]) }
+}

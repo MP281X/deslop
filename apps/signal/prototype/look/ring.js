@@ -1,0 +1,16 @@
+// The ring of your colour on the ground: one glance finds you, in a heap, in the ink, by night. A brush stroke with a bone rim, thick behind you and open in front; what stands before it lets a little of it through
+import * as THREE from '../hero/three.module.js'
+const N = 40, R = 0.76, W = 0.15, { sin, cos, PI, min, max, abs, exp } = Math
+export class Ring {
+  constructor(scene, U, loud) {
+    const g = (this.g = new THREE.BufferGeometry()), at = (k, n) => { const a = new THREE.BufferAttribute(new Float32Array((N + 1) * 2 * n), n); g.setAttribute(k, a); return a }, I = []; this.p = at('position', 3); this.p.setUsage(THREE.DynamicDrawUsage); const q = at('q', 2); for (let i = 0; i <= N; i++) for (let j = 0; j < 2; j++) q.setXY(i * 2 + j, i / N * 2 - 1, j ? 1 : -1); for (let i = 0; i < N; i++) I.push(i * 2, i * 2 + 1, i * 2 + 2, i * 2 + 2, i * 2 + 1, i * 2 + 3); g.setIndex(I)
+    this.k = { value: 0 }; const mat = (over) => new THREE.ShaderMaterial({ side: THREE.DoubleSide, transparent: true, depthWrite: false, depthFunc: over ? THREE.GreaterDepth : THREE.LessEqualDepth, polygonOffset: true, polygonOffsetFactor: over ? 0 : -3, polygonOffsetUnits: over ? 0 : -6, uniforms: { ...U, uLoud: loud, uK: this.k }, vertexShader: 'attribute vec2 q;varying vec2 v;void main(){ v=q; vec4 e=viewMatrix*vec4(position,1.); e.xyz*=1.-.03/max(-e.z,1.); gl_Position=projectionMatrix*e; }', fragmentShader: `precision highp float;uniform sampler2D uNoise;uniform vec3 uLoud;uniform float uK;varying vec2 v;
+void main(){ float n=texture2D(uNoise,vec2(v.x*22.+3.,v.y*1.5)/256.).r-.5,a=abs(v.x),w=mix(.80,.34,smoothstep(.15,.97,a))+n*.22; float d=abs(v.y)-w*min(uK*1.4,1.),px=max(fwidth(v.y),.02); if(a>.95+n*.05||d>.30+px||n+.5>uK*1.2) discard;
+ vec3 ink=vec3(.055,.035,.09),c=mix(vec3(1.,.96,.86),ink,smoothstep(.17+px,.17-px,d)); c=mix(c,uLoud*1.06,smoothstep(px,-px,d)); ${over ? 'if(d>0.) discard; gl_FragColor=vec4(uLoud,.30);' : 'gl_FragColor=vec4(c,smoothstep(.30+px,.30-px,d));'} }` })
+    this.meshes = [false, true].map((over) => { const m = new THREE.Mesh(g, mat(over)); m.frustumCulled = false; m.renderOrder = over ? 7 : 4; m.visible = false; scene.add(m); return m }); this.h = new Float32Array(N + 1); this.cold = true }
+  // floor(x, z, y): how high the ground is there; null while he has none under him
+  step(x, y, z, yaw, floor, dt) { this.k.value += ((floor ? 1 : 0) - this.k.value) * (1 - exp(-(floor ? 14 : 7) * dt)); const on = this.k.value > 0.03; for (const m of this.meshes) m.visible = on; if (!on) { this.cold = true; return } if (floor) this.y = y; const H = this.h
+    for (let i = 0; i <= N; i++) { const a = yaw + PI + i / N * 2 * PI - PI, sx = sin(a), cz = cos(a); if (floor && i % 4 === 0) { const f = floor(x + sx * R, z + cz * R, y + 0.4), v = abs(f - y) > 0.75 ? 0 : f - y; H[i] = this.cold ? v : H[i] + (v - H[i]) * min(1, dt * 24) } }
+    if (floor) for (let i = 0; i < N; i++) if (i % 4) { const b = i - i % 4, u = (i % 4) / 4; H[i] = H[b] + (H[b + 4] - H[b]) * u } if (floor) this.cold = false
+    for (let i = 0; i <= N; i++) { const a = yaw + PI + i / N * 2 * PI - PI; for (let j = 0; j < 2; j++) { const r = max(0.01, R + (j ? W : -W)); this.p.setXYZ(i * 2 + j, x + sin(a) * r, this.y + H[i] + 0.02, z + cos(a) * r) } } this.p.needsUpdate = true }
+}

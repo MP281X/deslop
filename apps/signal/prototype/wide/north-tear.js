@@ -1,0 +1,28 @@
+// The sheet is torn away from under them, one corner after the other. Numbers only: which piece, when, how it slides, and where one is still safe
+// In the sheet's own metres: X to the east, Z to the south, 0 in the middle. A corner is a quarter without the middle, a square of thirteen metres that stands on its tip
+import { THREE } from './kit.js'
+import { STAGE, FOLD, rise } from './north-places.js'
+const { abs, min, max, SQRT1_2: H, sin, atan, hypot, PI } = Math, W = STAGE.w / 2, clamp = (v, a = 0, b = 1) => (v < a ? a : v > b ? b : v), ss = (v) => { v = clamp(v); return v * v * (3 - 2 * v) }
+export const CORE = 6.5, TIP = CORE / H, QUARTERS = [[-1, -1], [1, -1], [1, 1], [-1, 1]], TEARS = [6, 13, 20, 27], WARN = 2, GONE = 3.4
+export const quarter = (X, Z) => (abs(X) + abs(Z) < TIP ? -1 : QUARTERS.findIndex(([a, b]) => X * a >= 0 && Z * b >= 0))
+// metres to the nearest line it can tear along, and how far a torn line strays from the ruler
+export const toCut = (X, Z) => { const x = abs(X), z = abs(Z); return min(z >= TIP ? x : hypot(x, TIP - z), x >= TIP ? z : hypot(z, TIP - x), x <= TIP && z <= TIP ? abs(x + z - TIP) * H : 9) }
+export const stray = (X, Z) => { const k = 0.30 * (1 - ss(toCut(X, Z) / 0.8)) * ss((W - max(abs(X), abs(Z))) / 1.2); return k ? [k * (sin(X * 3.1 + Z * 2.3) * 0.5 + sin(X * 7.7 - Z * 6.1) * 0.35 + sin(X * 17 + Z * 13) * 0.25), k * (sin(X * 2.7 - Z * 3.7 + 2) * 0.5 + sin(X * 6.3 + Z * 8.1) * 0.35 + sin(X * 15 - Z * 19) * 0.25)] : [0, 0] }
+// the boxes one stands on. q: whose they are, -1 the middle
+export const SOLIDS = (() => { const { x, y, z } = STAGE, L = [{ q: -1, x, y: y - 0.35, z, w: CORE * 2, h: 0.7, d: CORE * 2, ry: PI / 4 }], put = (q, X, Z, w, d, o = {}) => L.push({ q, x: x + X, y: y - 0.35, z: z + Z, w, h: 0.7, d, ...o })
+  QUARTERS.forEach(([a, b], q) => { const m = (W + TIP) / 2, l = W - TIP; put(q, a * m, b * W / 2, l, W); put(q, a * TIP / 2, b * m, TIP, l); const c = 1.5 * CORE * H; put(q, a * c, b * c, CORE * 2, CORE, { ry: (a * b > 0 ? 1 : -1) * PI / 4 })
+    // what hangs over the edge can be climbed
+    if (b > 0) put(q, a * W / 2, W - 0.2, W, 0.5, { y: y - 4.4, h: 8.2 }); put(q, a * (W - 0.2), b > 0 ? W / 2 : -W / 2 + 4, 0.5, b > 0 ? W : W - 8, { y: y - 4.4, h: 8.2 }) })
+  // the bent corner: a slope, and what lies beyond it in strips
+  const at = (q, y0, l, h, wide, rx) => { const c = FOLD.at + q, E = new THREE.Euler().setFromRotationMatrix(new THREE.Matrix4().makeRotationFromEuler(new THREE.Euler(rx, -PI / 4, 0, 'YXZ'))); L.push({ q: 3, x: x - c * H, y: y0, z: z + c * H, w: wide, h, d: l, rx: E.x, ry: E.y, rz: E.z }) }
+  at(FOLD.ramp / 2 - 0.12, y + FOLD.up / 2 - 0.44, hypot(FOLD.up, FOLD.ramp), 0.6, 26, -atan(FOLD.up / FOLD.ramp)); for (let i = 0; i < 12; i++) { const q = FOLD.ramp + 0.5 + i, half = W / H - FOLD.at - q - 0.2; if (half > 0.4) at(q, y + FOLD.up - 0.5, 1, 1, half * 2, 0) } return L })()
+// which corners, one after the other: over the middle, along the near side, over the middle, so that nobody stays where they are. seed: the same on every machine
+export const order = (seed = 0) => { const s = abs(Math.floor(seed)) % 4, a = s & 1 ? 1 : -1, b = s & 2 ? 1 : -1, q = (x, z) => QUARTERS.findIndex(([m, n]) => m === x && n === z); return [q(a, b), q(-a, -b), q(a, -b), q(-a, b)] }
+// how far a piece has slid t seconds after it tore. Those at the far edge are drawn down into the ink, those at the near one over the cliff. tilt: the leading edge goes down
+export const slide = (q, t) => { const [a, b] = QUARTERS[q]; if (t <= 0) return { x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, tilt: 0, on: true }; const s = 4.6 * t * t, v = 9.2 * t, A = a * 0.18; if (b < 0) { const k = ss(t / 1.5); return { x: A * s, z: -s, y: -2.6 * k, vx: A * v, vz: -v, vy: 0, tilt: 0.05 * k, on: t < 1.1 } } const f = max(0, t - 1.25); return { x: A * s, z: s, y: -0.3 * ss(t) - 11 * f * f, vx: A * v, vz: v, vy: 0, tilt: 0.95 * ss((t - 0.85) / 1.5), on: t < 1.15 } }
+// what is left. gone: the corners torn or about to be. room: the largest rectangle in it that holds the middle; keep: the nearest place in it, m metres from its edge
+export const room = (gone) => { const e = [31, 31, 31, 31].map((v, q) => (gone.includes(q) ? CORE : v)), n = gone.length, A = { x: STAGE.x, y: STAGE.y, z: STAGE.z, w: 36, d: 36, yaw: 0 }; if (!n) return A; const side = (q) => e[q] === CORE; let U = [side(3) ? -CORE : -18, side(1) ? CORE : 18], V = [side(2) ? -CORE : -18, side(0) ? CORE : 18]; if (n === 1) { if (side(0) || side(2)) U = [-13, 13]; else V = [-13, 13] } else if (n === 2 && !(side(0) && side(2)) && !(side(1) && side(3))) { U = U.map((v) => clamp(v, -14, 14)); V = V.map((v) => clamp(v, -14, 14)) } else { U = U.map((v) => clamp(v, -22, 22)); V = V.map((v) => clamp(v, -22, 22)) }
+  // U runs to the north-east, V to the north-west
+  const u = (U[0] + U[1]) / 2, v = (V[0] + V[1]) / 2; return { x: STAGE.x + (u - v) * H, y: STAGE.y, z: STAGE.z - (u + v) * H, w: U[1] - U[0], d: V[1] - V[0], yaw: PI / 4 } }
+export const keep = (gone, x, z, m = 1.2) => { const X = x - STAGE.x, Z = z - STAGE.z; let best = null, far = 1e9; const put = (a, b) => { const d = hypot(a - X, b - Z); if (d < far) { far = d; best = [STAGE.x + a, STAGE.z + b] } }; { const u = clamp((X - Z) * H, -CORE + m, CORE - m), v = clamp((-X - Z) * H, -CORE + m, CORE - m); put((u - v) * H, -(u + v) * H) } QUARTERS.forEach(([a, b], q) => { if (gone.includes(q)) return; const near = (c, d) => (gone.includes(QUARTERS.findIndex(([e, f]) => e === c && f === d)) ? m : 0); put(a * clamp(X * a, near(-a, b), W - m), b * clamp(Z * b, near(a, -b), W - m)) }); return best }
+void rise

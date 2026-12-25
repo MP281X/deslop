@@ -1,0 +1,41 @@
+// The picture of the moment after (moment.js): the lens low before all of them, the light of that hour, the colour that comes back from the winner's feet, the find in the hand that is held up, no hints. Until you move or turn the lens yourself
+//   new Show(play) once; it sees S.moment by itself and runs with the lens, once a picture, after fight.draw. Nothing else has to call it
+import { U, SUN } from './kit.js'
+import { own } from './scene.js'
+import { day } from './fight/day.js'
+import { CharmFigure } from './fight/stuff.js'
+import { THINGS } from './moment.js'
+const { sin, cos, atan2, hypot, min, max, abs, tan, PI } = Math, clamp = (v, a = 0, b = 1) => (v < a ? a : v > b ? b : v), wrap = (a) => atan2(sin(a), cos(a)), ss = (v) => { v = clamp(v); return v * v * (3 - 2 * v) }
+const BONE = [1, 0.96, 0.88], K = [0.13, 0.10, 0.19], RED = [1, 0.30, 0.13]
+// what is left of the one who wore them all: his face
+const mask = () => { const G = own([0, -999, 0], { plain: (P) => { P.tube([[0, -0.25, 0], [0, -0.24, 0], [0, -0.04, 0], [0, 0.13, 0], [0, 0.24, 0], [0, 0.25, 0]], (u) => [0.002, 0.10, 0.21, 0.21, 0.13, 0.002][Math.round(u * 5)], { tint: BONE, n: 6 }); for (const s of [1, -1]) P.box(s * 0.085, 0.07, 0.17, 0.11, 0.045, 0.09, { rz: s * 0.3, tint: K, bevel: 0.01 }); P.box(0, -0.06, 0.18, 0.035, 0.17, 0.09, { tint: RED, bevel: 0.01 }) } }, () => {}).G; for (const m of G.children) for (const l of [1, 2, 3]) m.layers.enable(l); return { G, flat: 0.55 } }
+const RING = SUN.includes('uRed[i]<0.'), RISE = 1.6, OUT = 26 // the colour is back so many seconds after it began; how wide the ink lies when nobody says
+export class Show {
+  constructor(play) { const L = play.lens, was = L.to; Object.assign(this, { play, L, k: 0, m: null, last: L.t, spot: null, held: {} }); L.to = (c) => { was.call(L, c); this.step(c, clamp(L.t - this.last, 0, 0.1)); this.last = L.t } }
+  // which way it looks: at an end and in the morning at the sun, else as it does; round to where there is room
+  way(m, c) { const h = m.hub, sun = m.o.kind === 'boss' ? null : wrap(PI - U.uSunAz.value), f0 = sun ?? this.L.yaw; let best = f0, q = -9; for (let i = 0; i < 12; i++) { const a = (i % 2 ? 1 : -1) * ((i + 1) >> 1) * PI / 6 + (sun === null ? 0.3 : c.aspect < 0.9 ? 0.1 : 0.2), d = min(this.room(h, f0 + a, 0.12, 8), this.room(h, f0 + a + 0.35, 0.12, 8), this.room(h, f0 + a - 0.35, 0.12, 8)), v = min(d, 6.5) - abs(a) * (sun === null ? 1.1 : 1.5); if (v > q + 0.01) { q = v; best = f0 + a } } return wrap(best) }
+  room(p, f, up, D) { const c = cos(up); return this.play.solid.cast(p.x, p.y + 1.3, p.z, -sin(f) * c, sin(up), -cos(f) * c, D, 0.12) }
+  begin(m, c) { this.m = m; this.t = 0; this.f = this.way(m, c); m.stage(this.f, c.aspect); this.cam = null; this.on = true; const run = this.play.fight.run; this.base = run ? null : [0, U.uNight.value > 0.6 ? 1 : 0, U.uRain.value]; this.hue ??= 0
+    // the ink that lies there, else as much as he was worth
+    const Z = this.play.things.spots; let R = 0; for (const z of Z) if (z.foe && (z.foe.s === 'dead' || z.foe.hp <= 0 || z.foe.gone) && hypot(z.x - m.at[0], z.z - m.at[2]) < 30) { R = max(R, z.r); z.r = 0 } this.R = m.o.kind === 'morning' ? 0 : max(R, m.o.ink ?? (m.o.kind === 'boss' ? 16 : OUT)) }
+  ends() { this.on = false; const H = this.play.hands; if (H) { H.hidden = this.hid ?? false; this.mark(true) } if (this.thing) this.thing.G.position.y = -999; this.thing = null }
+  mark(on) { const b = (this.help ??= document.querySelector('button.ui[aria-label^="Show the controls"]')); if (b) b.style.visibility = on ? '' : 'hidden' }
+  step(c, dt) { const p = this.play, S = p.fight?.S, m = S?.moment ?? null, H = p.hands
+    if (m && m !== this.m && !m.done) { if (!this.on) this.hid = H?.hidden ?? false; this.begin(m, c) } if (!this.m) return; this.t += dt; const M = this.m, me = M.of(p.me)
+    if (this.on && (M !== m || M.done || me?.out || this.t > 0.7 && this.L.quiet < 0.05)) this.ends()
+    if (this.on && H) { H.hidden = true; this.mark(false) }
+    const falls = this.on && M.scene.stay && !M.down; if (falls) this.cam = null; this.k = clamp(this.k + (this.on && !falls ? dt / 0.9 : -dt / 0.45)); this.light(dt); this.colour(dt); if (this.on) { this.find(M); this.L.yaw = wrap(this.L.yaw + wrap(this.f - this.L.yaw) * (1 - Math.exp(-4 * dt))) }
+    if (this.k > 0) this.lens(c, M, dt); else if (!this.on && !this.spot && this.hue <= 0) this.m = null }
+  lens(c, M, dt) { const F = M.frame, f = this.f, slim = c.aspect < 0.9, two = F.rows > 1, round = F.rows > 2, low = M.o.kind === 'morning', lie = M.name === 'most' || M.name === 'flat', fov = slim ? 56 : 42, T = tan(fov * PI / 360)
+    // it goes with them: where they really stand, and as far off as the room behind it allows
+    const [u, half] = M.wide, y0 = round ? (low ? 1.7 : F.n < 6 ? 2.0 : 3.2) : low ? 0.55 : two ? 1.9 : lie ? 1.5 : 0.75, D = max((half + (slim ? 0.15 : 0.45)) / (T * c.aspect) + 0.4, F.tall * (slim ? 0.95 : 0.78) / T / 1.25) + (round ? 0.7 : two ? 0.5 : 0), C = (this.cam ??= { u, D, room: 9, next: 0 }), q = 1 - Math.exp(-2.5 * dt); C.u += (u - C.u) * q; C.D += (D - C.D) * q; const mx = F.x - cos(f) * C.u, mz = F.z + sin(f) * C.u
+    if ((C.next -= dt) <= 0) { C.next = 0.25; C.room = this.room({ x: mx, y: F.y, z: mz }, f, atan2(max(0, y0 - 1.3), C.D), C.D + 0.4) - 0.3; const e = max(2.2, min(C.D, C.room)), g = this.play.solid.floor(mx - sin(f) * e, F.y + 1.3, mz - cos(f) * e, 0.1, 0.5, 6), y = max(F.y + y0, g > -1e8 ? g + 0.45 : -1e9); C.y1 = y; C.y ??= y; C.d ??= e; C.d1 = e } C.y += (C.y1 - C.y) * q; C.d += (min(C.d1, C.D) - C.d) * q * 1.6; C.fov = C.d < C.D - 0.1 ? min(78, 2 * Math.atan(T * C.D / C.d) * 180 / PI) : fov; { const e = C.y - F.y, near = max(1, C.d + F.low), foot = Math.atan2(e, near), t = tan(C.fov * PI / 360), p = max(Math.atan((slim ? 0.56 : 0.78) * t) - foot, Math.atan2(F.tall * (low ? 0.8 : 1) - e, C.d) - Math.atan(0.88 * t)); C.at = C.y + tan(p) * C.d }
+    // it comes a hand's breadth closer all the while
+    const k = ss(this.k), d = C.d - min(0.35, this.t * 0.07), P = c.position, x = mx - sin(f) * d, z = mz - cos(f) * d; const Q = c.quaternion.clone(); P.set(P.x + (x - P.x) * k, P.y + (C.y - P.y) * k, P.z + (z - P.z) * k); const X = P.x, Y = P.y, Z = P.z; P.set(x, C.y, z); c.lookAt(mx, C.at, mz); P.set(X, Y, Z); c.quaternion.copy(Q.slerp(c.quaternion, k)); c.fov += (C.fov - c.fov) * k; c.updateMatrixWorld() }
+  // the end of a run is the red hour, a morning has some of it left; after a boss the hour stays
+  light(dt) { const kind = this.m.o.kind, want = this.on && kind !== 'boss' ? 1 : 0; if (!want && !this.hue) return; this.hue = clamp(this.hue + (want ? dt / 1.1 : -dt / 1.6)); const r = this.play.fight.run, b = r ? [r.dusk, r.night, r.rain] : this.base ?? [0, 0, 0], k = ss(this.hue), to = kind === 'morning' ? [0.5, 0, 0] : [1, 0, 0]; day(...b.map((v, i) => v + (to[i] - v) * k)) }
+  // a ring of ink whose hole grows from the winner's feet
+  colour(dt) { void dt; const Z = this.play.things.spots, M = this.m, w = M.first; if (this.on && this.R && !this.spot && this.t < 1) { this.spot = { x: w.x, y: w.y, z: w.z, r: 0.03, red: -0.01 }; this.c0 = this.t; Z.push(this.spot) } const s = this.spot; if (!s) return; const t = this.t - this.c0, k = clamp((t - 0.35) / RISE); s.r = this.R * ss(t / 0.25); if (RING) s.red = -max(0.01, this.R * 1.15 * k * k * (1.6 - 0.6 * k)); else { s.red = 0; s.r *= 1 - k * k } if (k < 0.2) { s.x = w.x; s.y = w.y; s.z = w.z } if (k >= 1) { Z.splice(Z.indexOf(s), 1); this.spot = null } }
+  // in the palm of the arm that is up
+  find(M) { const c = M.cast.find((c) => c.on && c.q?.k === 'trophy'), F = c && (c.p === this.play.me ? this.play.F : c.p.mate?.F); if (!F?.J) { if (this.thing) this.thing.G.position.y = -999; return } const k = M.find, T = (this.thing = this.held[k] ??= k === 'mask' ? mask() : new CharmFigure(THINGS.includes(k) ? k : 'sun')), a = F.J.wrL, b = F.J.handL ?? a, s = F.k ?? 1, u = c.p.says?.t ?? 0, n = ss(u / 0.35), G = T.G; G.position.set(b.x * s, (b.y + (0.25)) * s, b.z * s); G.rotation.set(0, this.f + PI + 0.35 * sin(u * 2.2), 0); { const q = max(0.01, (k === 'mask' ? 1 : 1.35) * n * s); G.scale.set(q, q, q * (T.flat ?? 1)) } }
+}

@@ -1,0 +1,6 @@
+// whoever rides holds the thumb one way for 8 s, from all over the town: how long does the beast get nowhere?
+import { load, mover, I, H, rng } from './bench.mjs'
+import { mount } from '../ride.js'
+const L = load(), M = mover(L), m = M.me, R = rng(+(process.argv[2] ?? 5)), hp = Math.hypot; let n = 0, spot = 0, all = 0, off = 0, far = 0; const bad = []
+for (; n < 400; n++) { let x, z, y; do { x = 60 + R() * 130 - (R() < 0.5 ? 25 : 0); z = 200 + R() * 120; y = L.solid.floor(x, L.land.at(x, z) + 1, z, 0.3, 1, 4) } while (y < -1e8 || !L.solid.free(x, y, z, 0.6, 2)); M.put(x, y, z, R() * 6); mount(M, 0); const a = R() * 6.28; let t = 0, s = 0, px = x, pz = z; for (; t < 8 && m.s === 'ride'; t += H) { M.step(H, I(a)); if (hp(m.x - px, m.z - pz) < 1.2 * H && m.ground) s += H; px = m.x; pz = m.z } all += t; spot += s; if (m.s !== 'ride') off++; far += hp(m.x - x, m.z - z); if (s > 2) bad.push([s.toFixed(1), x.toFixed(1), y.toFixed(1), z.toFixed(1), 'dir', a.toFixed(2), 'at', m.x.toFixed(1), m.y.toFixed(1), m.z.toFixed(1), m.s].join(' ')) }
+console.log(n, 'rides', 'on the spot', (spot / all * 100).toFixed(1) + '%', 'let down', off, 'mean way', (far / n).toFixed(0)); console.log(bad.length, 'long:', bad.slice(0, 6).join('\n'))

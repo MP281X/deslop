@@ -1,0 +1,30 @@
+// The heart of the station: the great open clock in the north end, the Conductor's podium that hangs before it, the stairs down to the floor
+import { X, W, FLOOR, DECK, PODIUM, OUT, PI, roofAt } from './station-land.js'
+import { Frame, beam, strut, rail, steps, globe, YEL, IRON, IRON2, K2, BONE, CREAM, RED } from './station-kit.js'
+const { sin, cos } = Math
+export const CLOCK = { x: X, y: 90, z: OUT, R: 19 }
+// ---- a clock one looks through: a ring of iron as high as a house, its marks lamps, its hands fifteen metres long
+export function greatClock(K, L) { const { x, y, z, R } = CLOCK, f = new Frame(K, x, y, z), at = (a, r, d = 0) => [sin(a) * r, cos(a) * r, d], n = 48
+  for (const [r, w, h] of [[R, 1.5, 0.8], [R * 0.76, 0.9, 0.5]]) for (let i = 0; i < n; i++) beam(f, at(i / n * 2 * PI, r), at((i + 1) / n * 2 * PI, r), w, h, { over: 0.14, under: r === R ? YEL : IRON2 })
+  for (let i = 0; i < 60; i++) { const a = i / 60 * 2 * PI, big = i % 5 === 0; for (const q of [1, -1]) if (big) f.box('plain', ...at(a, R * 0.88, 0), 1.3, R * 0.215, 0.5, { rz: -a, tint: K2, bevel: 0.06, air: q < 0 }).box('glow', ...at(a, R * 0.88, q * 0.27), 0.86, R * 0.175, 0.06, { rz: -a, tint: i % 15 ? [1, 0.80, 0.34] : [1, 0.42, 0.16], bevel: 0.02, air: 1 }); else if (q > 0) f.box('plain', ...at(a, R * 0.93), 0.26, R * 0.09, 0.4, { rz: -a, tint: YEL, bevel: 0.04, air: 1 }) }
+  for (let i = 0; i < 12; i++) { const a = (i + 0.5) / 12 * 2 * PI; strut(f, at(a, 1.7), at(a, R * 0.75), 0.13); strut(f, at(a, R * 0.77), at(a + 0.13, R * 0.98), 0.09); strut(f, at(a, R * 0.77), at(a - 0.13, R * 0.98), 0.09) }
+  f.tube('plain', [[0, 0, -0.7], [0, 0, -0.6], [0, 0, 0.6], [0, 0, 0.7]], (u) => (u < 0.1 || u > 0.9 ? 1.5 : 1.9), { tint: K2, n: 24 }).tube('plain', [[0, 0, -0.75], [0, 0, 0.75]], 1.1, { tint: YEL, n: 20, air: 1 })
+  // what holds it in the last rib
+  for (const a of [0.34, 0.62, 0.9, PI / 2 - 0.12]) for (const q of [-1, 1]) { const [rx, ry] = roofAt(a), u = Math.atan2(q * (X - rx), ry - y); beam(f, at(u, R + 0.5), [q * (X - rx), ry - y, 0], 0.5, 0.6) }
+  for (const q of [-1, 1]) beam(f, at(q * 1.9, R + 0.4), [q * W, -2.4, 0], 0.6, 0.8, { under: YEL })
+  L.dials.push([x, y, z + 0.9, R * 0.98, 0]) }
+// ---- the podium: a basket of iron on four rods, high over the middle, turned towards whoever comes in
+export function podium(K, L) { const [x, y, z] = PODIUM, f = new Frame(K, x, y, z), R = 4.6; f.tube('plain', [[0, -0.5, 0], [0, -0.42, 0], [0, 0, 0]], (u) => (u < 0.3 ? R - 0.25 : R), { tint: K2, n: 28 }).tube('plain', [[0, -0.001, 0], [0, 0.0, 0]], (u) => R * (1 - u), { tint: [0.62, 0.55, 0.6], n: 28, line: false, air: 1 }).tube('plain', [[0, -0.34, 0], [0, -0.14, 0]], R + 0.05, { tint: YEL, n: 28, air: 1 }).tube('plain', [[0, -3.6, 0], [0, -3.2, 0], [0, -2.2, 0], [0, -1.2, 0], [0, -0.5, 0]], (u) => [0.25, 0.7, 1.3, 2.5, 4.1][Math.round(u * 4)], { tint: IRON, n: 20 }).tube('plain', [[0, -2.3, 0], [0, -2.1, 0]], 1.42, { tint: YEL, n: 20, air: 1 }).tube('plain', [[0, -1.3, 0], [0, -1.1, 0]], 2.62, { tint: YEL, n: 24, air: 1 }); f.ball('glow', 0, -4.0, 0, 0.55, { tint: [1, 0.8, 0.42], n: 12 }).light(0, -4.6, 0, '#ffb24a'); K.solid(x, y - 0.25, z, R * 1.7, 0.5, R * 1.7)
+  const n = 20; for (let i = 0; i < n; i++) { const a = i / n * 2 * PI, b = (i + 1) / n * 2 * PI; if (i === 9 || i === 10) continue; rail(f, [sin(a) * (R - 0.15), 0, -cos(a) * (R - 0.15)], [sin(b) * (R - 0.15), 0, -cos(b) * (R - 0.15)], 1.1, 1) }
+  for (const a of [PI / 4, -PI / 4]) for (const q of [-1, 1]) { const px = sin(a) * R * q, pz = cos(a) * R, [rx, ry] = roofAt(PI / 2 - 0.2); f.tube('plain', [[px, 0, pz * q * Math.sign(q)], [px * 1.35, ry - y - 0.6, pz * 1.2]], 0.11, { tint: IRON, n: 6 }); void rx; globe(f, px * 1.02, 2.4, pz * 1.02, 0.36, { light: q > 0 ? 1 : 0 }) }
+  for (const q of [-1, 1]) L.beacons.push([x + q * (R + 0.1), y + 1.5, z, 0.32, 3, 0]) }
+// ---- three flights down to the floor along the east wall; from the first turn one sees the clock whole
+export const DOWN = { x0: X + W - 9.6, z: -188.6 }
+export function down(K) { const w = 4.4, h = (DECK - FLOOR) / 3, d = 0.42, r = 0.257, n = Math.round(h / r), l = n * d, L = 4.2, z0 = DOWN.z - 0.4, xi = X + W - 7.1, xo = X + W - 2.5, S = (x, y, z, q) => new Frame(K, x, y, z, q * PI / 2), slab = (x0, x1, a, b, y) => { new Frame(K, 0, 0, 0).box('rwflag', (x0 + x1) / 2, y - 0.25, (a + b) / 2, x1 - x0, 0.5, b - a, { tint: CREAM, bevel: 0.05 }).box('plain', (x0 + x1) / 2, y - 0.62, (a + b) / 2, x1 - x0 - 0.1, 0.26, b - a - 0.1, { tint: YEL, bevel: 0.03, air: 1 }) }
+  slab(X + W - 9.4, X + W - 0.2, z0, DOWN.z + 0.1, DECK)
+  const a = S(xi, DECK, z0, 1), b = S(xo, DECK - h, z0 - l, -1), c = S(xi, DECK - 2 * h, z0, 1); for (const f of [a, b, c]) steps(f, h, w, { d, r })
+  slab(X + W - 9.4, X + W - 0.2, z0 - l - L, z0 - l, DECK - h); slab(X + W - 9.4, X + W - 0.2, z0, z0 + L, DECK - 2 * h)
+  const e = w / 2 - 0.12; for (const [f, q] of [[a, -1], [a, 1], [b, 1], [c, -1], [c, 1]]) rail(f, [0, 0, q * e], [l, -h, q * e], 1.05, 6); for (const [f, q] of [[a, 1], [a, -1], [b, 1], [c, 1], [c, -1]]) beam(f, [0, -0.85, q * (e - 0.1)], [l, -h - 0.85, q * (e - 0.1)], 0.4, 0.7, { under: YEL })
+  const g = new Frame(K, 0, 0, 0), x0 = X + W - 9.3, x1 = X + W - 0.3; rail(g, [x0, DECK - h, z0 - l], [x0, DECK - h, z0 - l - L + 0.1], 1.05, 3); rail(g, [x0, DECK - h, z0 - l - L + 0.1], [x1, DECK - h, z0 - l - L + 0.1], 1.05, 6); rail(g, [x0, DECK - 2 * h, z0], [x0, DECK - 2 * h, z0 + L - 0.1], 1.05, 3); rail(g, [x0, DECK - 2 * h, z0 + L - 0.1], [x1, DECK - 2 * h, z0 + L - 0.1], 1.05, 6)
+  for (const [y, z] of [[DECK - h - 0.7, z0 - l - L + 0.3], [DECK - h - 0.7, z0 - l - 0.3], [DECK - 2 * h - 0.7, z0 + L - 0.3]]) { g.tube('plain', [[x0 + 0.3, FLOOR, z], [x0 + 0.3, y, z]], 0.24, { tint: IRON, n: 10 }).tube('plain', [[x0 + 0.3, FLOOR + 0.4, z], [x0 + 0.3, FLOOR + 1.6, z]], 0.27, { tint: YEL, n: 10, air: 1 }) }
+  globe(g, x0 + 0.05, DECK - h + 1.6, z0 - l - L + 0.15, 0.24); globe(g, x0 + 0.05, DECK - 2 * h + 1.6, z0 + L - 0.15, 0.24); void BONE; void RED }

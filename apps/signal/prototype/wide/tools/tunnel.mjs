@@ -1,0 +1,11 @@
+// a ride through every tunnel, on foot and on the beast, looking four ways: still on the same car a second after? tunnel.mjs
+import { load, mover, I, H } from './bench.mjs'
+import { mount } from '../ride.js'
+import { TUNNELS, CARS } from '../station-beat.js'
+import { trains } from '../station-live.js'
+import { SOLID } from '../station-cars.js'
+const L = load(), th = L.solid.things; th.moving = []; const G0 = () => ({ visible: false, clone: G0, position: { set() {} }, rotation: {} }), U = { uT: { value: 0 } }; th.gates = TUNNELS; let bad = 0, all = 0; const say = []; globalThis.window = {}
+for (const how of ['foot', 'beast']) for (const turn of [0, 1.57, 3.14, -1.57]) for (let start = 0; start < 24; start += 1.5) { th.moving = []; th.lamps = []; th.step = null; trains({ THREE: { Color: class { multiplyScalar() { return this } } }, scene: { add() {} }, things: th, U, own: () => ({ G: G0() }) }); window.play = null; let t = start; th.step(t)
+  // stand on the flat car, in its free half, that is out in the open
+  const cars = th.moving.map((q) => q.box).filter((b) => b.car === +(process.env.CAR ?? 2) && b.part === 0 && b.lo < 1000); for (const b of cars) { t = start; window.play = null; th.step(t); const a = Math.atan2(b.vx, b.vz), x = b.cx + Math.sin(a) * 3.4, z = b.cz + Math.cos(a) * 3.4; if (TUNNELS.some((g) => [g.a, g.b].some((q) => Math.hypot(q[0] - x, q[2] - z) < 9))) continue; const M = mover(L), m = M.me; window.play = { me: m }; M.put(x, b.hi, z, a + turn); M.me.on = b; M.me.vx = 0; if (how === 'beast') mount(M, 0); let gates = 0, off = 0, was = '', lostAt = ''; for (let i = 0; i < 120 * 14; i++) { t += H; th.step(t); const p = [m.x, m.y, m.z]; M.step(H, I(0, 0)); if (M.gate) { gates++; was = [i, p.map((v) => v.toFixed(1)), '>', m.x.toFixed(1), m.y.toFixed(1), m.z.toFixed(1)].join(' '); M.gate = null } if (m.on?.car === undefined) { if (++off > 40 && !lostAt) { lostAt = m.s + ' ' + [m.x, m.y, m.z].map((v) => v.toFixed(0)) + ' after ' + (i / 120).toFixed(1); break } } else off = 0 } all++; if (lostAt) { bad++; say.push([how, turn, 'start', start, 'car', b.train, 'gates', gates, was, 'lost', lostAt].join(' ')) } } }
+console.log(say.slice(0, 40).join('\n')); console.log(all, 'rides,', bad, 'fell off'); void SOLID

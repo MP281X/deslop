@@ -1,0 +1,12 @@
+// Where a town ends: single houses that thin out, gardens behind low walls, a hedge, a tree in a yard. Nobody builds in a straight line
+import { r, pick } from './kit.js'
+import { ROADS, LAKE, hyp, toLine } from './land.js'
+import { Frame, house, crate, heap, lantern } from './roofs-kit.js'
+import { border, stone } from './country-farm.js'
+const PI = Math.PI, WOOD = [0.62, 0.42, 0.32], road = (x, z) => Math.min(...ROADS.map((R) => toLine(R, x, z)[0]))
+export function edge(K, L) { const town = (x, z) => K.towns.some((t) => t(x, z)), out = (x, z) => { for (let d = 4; d <= 84; d += 5) for (let a = 0; a < 12; a++) if (town(x + Math.cos(a * PI / 6) * d, z + Math.sin(a * PI / 6) * d)) return [d, a * PI / 6]; return null }, H = []
+  for (let k = 0; k < 9000 && H.length < 88; k++) { const x = r(-20, 440), z = r(80, 500); if (town(x, z)) continue; const q = out(x, z); if (!q || q[0] < 9 || r() > Math.exp(-(q[0] - 9) / 26)) continue; const y = L.at(x, z), big = r() < 0.62; if (y < LAKE + 1.5 || L.slope(x, z) > (big ? 0.42 : 0.3) || L.stream(x, z) < 12 || road(x, z) < (big ? 9 : 8) || K.field(x, z, 7) || !K.free2(x, z, 7) || H.some(([a, b, R]) => hyp(a - x, b - z) < R + (big ? 8.5 : 7))) continue
+    const a = -q[1] + PI / 2 * Math.floor(r(0, 4)) + r(-0.22, 0.22); H.push([x, z, big ? 8.5 : 7])
+    if (big) { L.flat(x, z, 6, undefined, 3.5); const F = new Frame(K, x, y, z, a), w = r(6, 9.5), d = r(5, 6.6), h = r() < 0.45 ? 5.9 : 3.3; house(F, w, d, h, { deep: 1.4 }); F.box('wall', 0, -0.35, d / 2 + 1.2, w * 0.8, 0.8, 2.2, { tint: [0.92, 0.88, 0.80], bevel: 0.08 }); lantern(F, 0.9, 2.3, d / 2 + 0.55, 0.18); if (r() < 0.6) { crate(F, -w / 2 - 1.1, 0, 1.2, 1.2, 0.3); heap(F, -w / 2 - 1.1, 0.5, 1.2, 0.55, 0.4, 0.13, pick([[1, 0.5, 0.2], [0.5, 0.7, 0.3], [0.86, 0.2, 0.14]]), 8) } if (r() < 0.5) { F.line([w / 2 + 0.2, 2.7, d / 2 - 0.4], [w / 2 + 4.2, 2.5, d / 2 + 2.6], 0.35, true, 8); F.tube('plain', [[w / 2 + 4.2, -0.4, d / 2 + 2.6], [w / 2 + 4.2, 2.6, d / 2 + 2.6]], 0.07, { tint: WOOD }) } if (r() < 0.5) F.smoke(-w * 0.25, h + 2.4, 0, 1.2); for (let i = 0; i < 4; i++) F.tuft(r(-w / 2, w / 2), 0, d / 2 + r(0.3, 0.7), 0.5, 0.2, 30, 1) }
+    else { const w = r(8, 13), d = r(7, 10), c = Math.cos(a), s = Math.sin(a), f = { x, z, c, s, w, d, a, kind: pick([2, 3, 4, 2, 1]), at: (X, Z) => [x + c * X + s * Z, z - s * X + c * Z] }; K.fields.push(f); border(K, L, f, pick([0, 1, 2])) } }
+  void stone; K.edge = H }

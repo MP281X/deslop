@@ -1,0 +1,29 @@
+// Two together: laid over how he stands, runs, flies or glides. The rules are in ../wide/pair.js
+//   Moves of their own: swing2 (he throws), swung (he is thrown), glide2, atop: F.play(k, t, { hand, side, v }). hand: a point in the world: the friend's foot, the thrower's hands, the middle between two who glide
+//   or as an option to idle, run, air, glide. toss: seconds since he threw a friend up · tossed: seconds since he was thrown (over 'air') · atop: he stands on somebody's shoulders, the speed of whoever walks · bears: somebody stands on his · hand: 1 or -1, the side on which a friend holds it (over 'glide')
+const { sin, max, min, PI } = Math, clamp = (v, a = 0, b = 1) => max(a, min(b, v)), lerp = (a, b, t) => a + (b - a) * t, ss = (a, b, x) => { const t = clamp((x - a) / (b - a)); return t * t * (3 - 2 * t) }, bump = (t, a, b) => (t < a || t > b ? 0 : sin((t - a) / (b - a) * PI))
+const AWAY = { two: 0, pl: 0, sl: 0, um: 0, ex: 0, ey: 0, ez: 0, S: 0, tuck: 0 }, SQUARE = { hY: 0, cY: 0, hR: 0, cR: 0, nR: 0 }, to = (W, p, f = 1) => { for (const k in p) W[k] = lerp(W[k], p[k], f) }
+export const TOSS = 0.95, TOSSED = 0.85
+export const pair = (W, name, t, o, feet) => {
+  // hands folded low, and then everything he has goes up after the friend: heels off, arms long, and he looks after them
+  if (o.toss >= 0 && o.toss < TOSS && name === 'idle') { const u = o.toss, f = 1 - ss(0.62, TOSS, u), k = ss(0.06, 0.17, u), h = 0.03 * bump(u, 0.17, 0.34)
+    to(W, { ...AWAY, ...SQUARE, hy: lerp(0.52, 0.87 + h, k), hz: lerp(-0.08, 0.04, k), hP: lerp(0.34, -0.10, k), cP: lerp(0.42, -0.24, k), nP: lerp(-0.20, -0.62, k), nY: 0, Lx: lerp(0.07, 0.20, k), Ly: lerp(-0.34, 0.62, k), Lz: lerp(0.36, 0.22, k), Rx: lerp(-0.06, -0.26, k), Ry: lerp(-0.34, 0.58, k), Rz: lerp(0.36, 0.20, k), sx: lerp(-0.9, -0.7, k), sy: lerp(-0.1, 0.55, k), sz: lerp(0.25, -0.45, k), eb: 0.3, grip: 0, lx: 0.20, rx: -0.20, lz: 0.10, rz: -0.12, lp: 0.55 * k, rp: 0.75 * k, kn: 0.4 * (1 - k) }, f); return 'toss' }
+  // one foot in the hands, and then as long as he can be, the free hand first
+  if (o.tossed >= 0 && o.tossed < TOSSED && (name === 'air' || name === 'jump')) { const u = o.tossed, f = 1 - ss(0.38, TOSSED, u), k = ss(0.05, 0.18, u), w = ss(0.16, 0.60, u)
+    to(W, { ...AWAY, ...SQUARE, hy: lerp(0.66, 0.90, k), hz: 0, hP: lerp(0.20, 0.02, k), cP: lerp(0.35, -0.30, k) + 0.34 * w, cY: -0.45 * k + 0.55 * w, nP: lerp(-0.30, -0.42, k), nY: 0.2 * k, Lx: lerp(0.24, 0.13, k), Ly: lerp(0.10, 0.72, k) - 0.24 * w, Lz: lerp(0.40, -0.04, k) + 0.20 * w, Rx: lerp(-0.44, -0.30, k), Ry: lerp(-0.05, -0.36, k), Rz: lerp(0.10, -0.12, k), sx: lerp(-0.6, -0.16, k), sy: lerp(0.2, -0.95, k), sz: lerp(-0.7, -0.28, k), grip: 0, eb: 0.2, lx: 0.09, ly: lerp(0.12, 0.10, k), lz: lerp(-0.06, 0.06, k) - 0.26 * w, lp: lerp(0.5, 1.35, k), rx: -0.09, ry: lerp(0.52, 0.16, k) + 0.22 * w, rz: lerp(0.28, -0.24, k) + 0.34 * w, rp: lerp(0.1, 1.25, k), kn: 0.1 }, f); return 'tossed' }
+  // knees soft, arms out like somebody on a wall. The faster it walks below, the more there is to do
+  if (o.atop !== undefined && o.atop !== null && name === 'idle') { const v = clamp(o.atop / 5), q = 0.35 + 0.65 * v, a = sin(t * (2.1 + 3 * v)) * q, b = sin(t * (3.3 + 4 * v) + 1) * q, l = 1 - ss(0, 0.35, o.since ?? 9)
+    to(W, { ...AWAY, hx: 0.03 * a, hy: 0.735 - 0.03 * v + 0.012 * b - 0.10 * l, hz: -0.03, hY: 0, hP: 0.08 + 0.05 * v, hR: 0.07 * a, cY: 0.06 * b, cP: 0.10 + 0.06 * b, cR: -0.16 * a, nR: 0.07 * a, nP: -0.04, nY: 0.35 * sin(t * 0.7) * (1 - v), Lx: 0.52, Ly: 0.14 - 0.17 * a + 0.12 * l, Lz: 0.08 + 0.05 * b, Rx: -0.52, Ry: 0.14 + 0.17 * a + 0.12 * l, Rz: 0.08 - 0.05 * b, sx: -0.94, sy: 0.22 + 0.25 * a, sz: 0.12, grip: 0, eb: 0.55, lx: 0.165, ly: 0.088, lz: 0.05, lp: 0, rx: -0.165, ry: 0.088, rz: 0.01, rp: 0, kn: 0.55 }); feet[0] = feet[1] = 0; return 'atop' }
+  // a hand on each ankle, straight in the back, and no nodding
+  if (o.bears && (name === 'idle' || name === 'run')) { for (const k of ['hP', 'cP', 'hR', 'cR', 'cY']) W[k] *= 0.3; to(W, { ...AWAY, nP: 0.06, nR: 0, nY: W.nY * 0.5, Lx: 0.235, Ly: 0.255, Lz: 0.10, Rx: -0.250, Ry: 0.255, Rz: 0.10, sx: -0.90, sy: 0.05, sz: -0.45, grip: 1, eb: 0.35 }); if (name === 'idle') to(W, { hy: 0.79, lx: 0.17, rx: -0.17, lz: 0.05, rz: -0.03 }); return 'bears' }
+  // the arm on that side goes out to the friend's; now and then he looks across
+  if (o.hand && name === 'glide') { const g = o.hand > 0 ? 'L' : 'R'; W[g + 'x'] = o.hand * 0.705; W[g + 'y'] = 0.13; W[g + 'z'] = 0.02; W.hR *= 0.5; W.nY += o.hand * 0.75 * bump(t % 3.4, 0.2, 1.3); W.nR -= o.hand * 0.10; return o.hand > 0 ? 'handL' : 'handR' }
+  return undefined }
+
+
+export const DUO = { swing2: (t, o) => ['idle', { ...o, toss: t, reach: 'swing2' }], swung: (t, o) => ['air', { ...o, tossed: t, reach: 'swung' }], glide2: (t, o) => ['glide', { ...o, hand: o.side ?? 1, mid: o.hand, reach: 'glide2' }], atop: (t, o) => ['idle', { ...o, atop: o.v ?? 0, since: t }] }
+// where the friend really is: the hands under his foot, the foot in the hands, one hand in the other. at: a point from where he stands into the world, in his own size
+export const reach = (F, o, t, J, at) => { const w = o.reach === 'glide2' ? o.mid : o.hand; if (!w) return; const q = J.head.clone().set(w[0] / F.k, w[1] / F.k, w[2] / F.k), X = at(1, 0, 0).sub(at(0, 0, 0))
+  if (o.reach === 'swing2') { const f = 0.85 * ss(0, 0.05, t) * (1 - ss(0.26, 0.42, t)); for (const [k, s] of [['handL', 1], ['handR', -1]]) if (J[k].distanceTo(q) < 0.9) J[k].lerp(q.clone().addScaledVector(X, s * 0.08), f) }
+  else if (o.reach === 'swung') { const f = 1 - ss(0.05, 0.13, t); if (J.footR.distanceTo(q) < 0.8) J.footR.lerp(q.setY(q.y + 0.10), f) }
+  else { const g = o.hand > 0 ? 'handL' : 'handR', d = q.sub(at(o.hand * 0.775 / F.k, 0.9 / F.k, 0)).clampLength(0, 0.30); J[g].add(d) } }
