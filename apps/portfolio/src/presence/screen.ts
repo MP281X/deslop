@@ -191,8 +191,10 @@ export function drawingTimes(changes: Stream.Stream<unknown>) {
 	return changes.pipe(
 		// A change while drawing goes on keeps it going for another round.
 		Stream.buffer({capacity: 1, strategy: 'sliding'}),
-		// A round counts its draws, so however late they come, the last is over a second after the first.
-		Stream.flatMap(() => Stream.take(Stream.tick('50 millis'), 22)),
+		// A round counts its draws, so however late they come, the last is over a second after the first. The pause keeps the next round's first draw apart from it.
+		Stream.flatMap(() =>
+			Stream.tick('50 millis').pipe(Stream.take(22), Stream.concat(Stream.fromEffectDrain(Effect.sleep('50 millis'))))
+		),
 		// A trail fades by a clock nobody can set back.
 		Stream.mapEffect(() => Effect.map(Clock.monotonicTimeNanos, nanos => Duration.toMillis(Duration.nanos(nanos))))
 	)
