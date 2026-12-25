@@ -270,7 +270,7 @@ export class Figure {
 
 	// Arms up for somebody it has just done something for.
 	greet(now: number) {
-		this.cheer = 0.7
+		this.cheer = Number.max(this.cheer, 0.7)
 		this.cheerAt = now
 	}
 

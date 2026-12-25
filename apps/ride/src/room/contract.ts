@@ -153,7 +153,7 @@ export const Deed = Schema.TaggedUnion({Broke: {giant: GiantNumber}, Changed: {c
 // The same as the server answers it: in one order for everybody, and a giant only for the first. A change begins at one moment, its land and giants at one place ahead of every rider.
 export type News = typeof News.Type
 export const News = Schema.TaggedUnion({
-	Broke: {giant: GiantNumber, place: Place},
+	Broke: {at: Schema.Finite, giant: GiantNumber, place: Place},
 	Changed: {at: Schema.Finite, change: Change, from: within(REACH.along)},
 	Said: {place: Place, word: Word}
 })
@@ -178,8 +178,9 @@ export const Run = Digits.pipe(Schema.brand('RideRun'))
 export const Key = Digits.pipe(Schema.brand('RideKey'))
 export const digits = Effect.map(Random.nextIntBetween(1, 1e15), n => `${n}`)
 
-// Whose heart that was.
+// Whose heart that was, and at what second of the game it broke.
 export class Won extends Schema.Class<Won, {readonly brand: unique symbol}>('ride/Won')({
+	at: Schema.Finite,
 	giant: GiantNumber,
 	place: Place
 }) {}

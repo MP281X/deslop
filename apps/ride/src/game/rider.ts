@@ -359,7 +359,7 @@ export class Rider {
 		const share = clamp(dt * 7, 0, 1)
 		this.fling({
 			rise: 0.1,
-			vs: this.vs + (way.pace + clamp(way.ahead * 2, -30, 80) - this.vs) * share,
+			vs: this.vs + (way.pace + clamp(way.ahead * 2, -30, 150) - this.vs) * share,
 			vx: 0,
 			vy: this.vy + (clamp(way.above * 3, -30, 45) - this.vy) * share + this.feel.gravity * dt
 		})

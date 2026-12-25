@@ -1,5 +1,5 @@
 // The rules of one game: the land, the giants, four riders and what they do to each other, for the choice it is given. Numbers only: no page, no drawing, no network.
-import {Array, Equal, HashSet, Number, Option, Predicate, pipe} from 'effect'
+import {Array, Equal, HashSet, Number, Option, Order, Predicate, Struct, pipe} from 'effect'
 
 import {Dice} from './dice.ts'
 import {bumped, done, landed, shattered, splintered, stomped, tossed} from './effects.ts'
@@ -434,12 +434,18 @@ export abstract class Game {
 		}
 	}
 
+	// Whose heart it was, as far as this machine knows.
+	protected heart(giant: number) {
+		return Array.findFirst(this.won, won => won.giant === giant)
+	}
+
 	// Whose heart it is. The server knows best, if two broke it at once.
-	protected win(giant: Giant, by: Figure) {
+	protected win(heart: Won) {
 		this.won = pipe(
 			this.won,
-			Array.filter(won => won.giant !== giant.n),
-			Array.append(Won.make({giant: giant.n, place: by.place})),
+			Array.filter(won => won.giant !== heart.giant),
+			Array.append(heart),
+			Array.sortWith(Struct.get('at'), Order.Number),
 			Array.takeRight(HEARTS)
 		)
 	}
@@ -452,7 +458,7 @@ export abstract class Game {
 			splintered(this, giant, by.rider)
 			return true
 		}
-		this.win(giant, by)
+		if (Option.isNone(this.heart(giant.n))) this.win(Won.make({at: this.time, giant: giant.n, place: by.place}))
 		shattered(this, giant, by.rider)
 		for (const played of this.rules) played.rule.broke(giant, by)
 		return true

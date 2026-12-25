@@ -763,6 +763,7 @@ const CHECKS = {
 		const wrong = []
 		const colours = new Set()
 		const flown = new Set()
+		const gaps = []
 		game.ride(60, () => {
 			const lists = phones.map(({room}) => room.world.won)
 			const newest = Math.min(...lists.map(won => won.at(-1).giant))
@@ -774,11 +775,18 @@ const CHECKS = {
 					.map(one => `${one.giant} ${one.place}`)
 			)
 			wrong.push(!isSame(known))
-			for (const {rider} of phones) if (rider.y > phones[0].room.world.land.base(rider.s) + 30) flown.add(rider)
+			const {giants, land, time} = phones[0].room.world
+			for (const {rider} of phones) if (rider.y > land.base(rider.s) + 30) flown.add(rider)
+			// Hand in hand, each phone's own rider where that phone has it.
+			const last = lists[0].findLast(({giant}) => giants.get(giant).isTall)
+			if (time - last?.at > 2 && time - last?.at < 3) gaps.push(spread(phones.map(({rider}) => rider.s)))
 		})
 		return [
-			wrong.filter(Boolean).length / wrong.length < 0.02 && colours.size > 1 && flown.size === phones.length,
-			`other bands ${round((100 * wrong.filter(Boolean).length) / wrong.length)} % of the time, ${colours.size} colours, ${flown.size} flew`
+			wrong.filter(Boolean).length / wrong.length < 0.02 &&
+				colours.size > 1 &&
+				flown.size === phones.length &&
+				share(gaps, 0.5) < 4,
+			`other bands ${round((100 * wrong.filter(Boolean).length) / wrong.length)} % of the time, ${colours.size} colours, ${flown.size} flew, ${round(share(gaps, 0.5))} m apart`
 		]
 	},
 	'who joins late, lands later, rides the same way': game => {

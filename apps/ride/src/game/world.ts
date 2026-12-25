@@ -14,7 +14,7 @@ import {Pieces} from '#giants/pieces.ts'
 import type {Figures} from '#rig/figures.ts'
 import {clamp, smooth} from '#rig/space.ts'
 import type {Vector} from '#rig/space.ts'
-import {AHEAD, Deed, News, PLACES, TODAY, changed} from '#room/contract.ts'
+import {AHEAD, Deed, News, PLACES, TODAY, Won, changed} from '#room/contract.ts'
 import type {Change, Join, Mark, Place, Run, Welcome, Word} from '#room/contract.ts'
 import type {Drive} from '#steering/drive.ts'
 
@@ -82,7 +82,7 @@ export class World extends Game {
 		News.match(news, {
 			Broke: broke => {
 				const loose = this.giants.read(broke.giant)
-				if (loose.part === 0) this.win(loose.giant, this.figure(broke.place))
+				if (loose.part === 0) this.win(Won.make({at: broke.at, giant: loose.giant.n, place: broke.place}))
 				this.shatter(loose.giant, this.figure(broke.place), loose.part)
 			},
 			Changed: change => {

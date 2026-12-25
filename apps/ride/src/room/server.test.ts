@@ -30,6 +30,7 @@ import {
 	TODAY,
 	VariantId,
 	Welcome,
+	Won,
 	Word,
 	changed
 } from './contract.ts'
@@ -140,7 +141,22 @@ it.effect(
 		yield* second.does(broke)
 		yield* first.does(broke)
 		yield* TestClock.adjust('10 millis')
-		assert.deepStrictEqual(yield* first.news, [News.cases.Broke.make({giant: 0, place: 1})])
+		const hearts = Array.filter(yield* first.news, News.isAnyOf(['Broke']))
+		assert.deepStrictEqual(Array.map(hearts, Struct.pick(['giant', 'place'])), [{giant: 0, place: 1}])
+	})
+)
+
+it.effect(
+	'hears of a heart that broke while the line was gone, and when that was',
+	Effect.fnUntraced(function* () {
+		const server = yield* rooms
+		const first = yield* phone(server, 1, opened(1))
+		const heart = Won.make({at: -1, giant: 4, place: 1})
+		const ride = GameState.make(Struct.assign(first.welcome.ride, {won: [heart]}))
+		const second = yield* phone(server, 2, Join.make(Struct.assign(opened(2), {ride})))
+		assert.deepStrictEqual(second.welcome.ride.won, [heart])
+		const news = Array.filter(yield* first.news, News.isAnyOf(['Broke']))
+		assert.deepStrictEqual(Array.map(news, Struct.pick(['at', 'place'])), [{at: -1, place: 1}])
 	})
 )
 

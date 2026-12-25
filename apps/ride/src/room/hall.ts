@@ -139,8 +139,14 @@ export class Hall extends Game {
 			const isBack = isSame && join.isLive && seat.isOf(join)
 			seat.give(join, line)
 			this.count()
-			// What it broke while the line was gone.
-			if (isSame) for (const giant of join.ride.broke) this.smash(giant, seat.figure)
+			// What it broke while the line was gone, and when.
+			if (isSame) {
+				for (const heart of Array.filter(join.ride.won, won => Option.isNone(this.heart(won.giant)))) {
+					this.win(heart)
+					this.smash(heart.giant * PARTS, seat.figure)
+				}
+				for (const giant of join.ride.broke) this.smash(giant, seat.figure)
+			}
 			// The computer's riders come along at once.
 			this.tick(STEP)
 			for (const one of isNewer ? this.seats : [seat]) {
@@ -218,7 +224,12 @@ export class Hall extends Game {
 	// The computer's riders knock parts out here too.
 	protected override shatter(giant: Giant, by: Figure, part = 0) {
 		if (!super.shatter(giant, by, part)) return false
-		this.announce(News.cases.Broke.make({giant: giant.n * PARTS + part, place: by.place}))
+		const heart = pipe(
+			this.heart(giant.n),
+			Option.filter(() => part === 0),
+			Option.getOrElse(() => ({at: this.time, place: by.place}))
+		)
+		this.announce(News.cases.Broke.make({at: heart.at, giant: giant.n * PARTS + part, place: heart.place}))
 		return true
 	}
 
