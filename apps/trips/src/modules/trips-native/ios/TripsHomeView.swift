@@ -65,7 +65,10 @@ struct TripsHomeView: ExpoSwiftUI.View {
   }
 
   var body: some View {
-    SidebarPage(account: page?.account, accent: Color(token: props.accent) ?? .primary, signOut: { props.onSignOut([:]) }, content: content)
+    SidebarPage(
+      account: page?.account, notice: page?.notice, tool: page.flatMap(look), accent: Color(token: props.accent) ?? .primary,
+      retry: { props.onReload([:]) }, signOut: { props.onSignOut([:]) }, content: content
+    )
     .onChange(of: props.page, initial: true) { _, value in
       guard let next = try? JSONDecoder().decode(TripsPage.self, from: Data(value.utf8)) else { return }
       if next.opened?.id != page?.opened?.id || next.opened?.open?.codes.isEmpty != false { scanning = false }
@@ -107,7 +110,7 @@ struct TripsHomeView: ExpoSwiftUI.View {
           .transition(.opacity)
       } else if let page, let problem = page.problem {
         // As wide as the page even without a card, or the scroll view shrinks to nothing and squeezes the words over it.
-        ScrollView { BoardNotice(page: page).padding(.horizontal, 16).frame(maxWidth: .infinity) }
+        ScrollView { Color.clear.frame(height: 1).frame(maxWidth: .infinity) }
           .refreshable { await reload() }
           .overlay {
             ContentUnavailableView {
@@ -134,15 +137,14 @@ struct TripsHomeView: ExpoSwiftUI.View {
       }
     }
     .background(Color(light: "#ffffff", dark: "#000000"))
-    // The bar keeps an item as it first drew it, so the way there and the way back are two.
-    .toolbar {
-      ForEach([page?.past].compactMap(\.self).filter { $0.any || $0.shown }.map(\.shown), id: \.self) { shown in
-        ToolbarItem(placement: .topBarTrailing) {
-          Button(shown ? "Coming trips" : "Past trips", systemImage: shown ? "chevron.backward" : "clock.arrow.circlepath") { props.onLook([:]) }.tint(.primary)
-        }
-        .axisBehavior(.verticalPreferred)
-      }
-    }
+  }
+
+  // The trips that are over, or the way back from them.
+  private func look(_ page: TripsPage) -> SidebarTool? {
+    guard page.past.any || page.past.shown else { return nil }
+    return page.past.shown
+      ? SidebarTool(title: "Coming trips", symbol: "chevron.backward") { props.onLook([:]) }
+      : SidebarTool(title: "Past trips", symbol: "clock.arrow.circlepath") { props.onLook([:]) }
   }
 
   // MARK: What the page asks of the screen
@@ -269,10 +271,7 @@ private struct LinesPage: View {
             .padding(.bottom, 16)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
-        if ride.id == (page.opened ?? page.lines.first?.rides.first)?.id {
-          BoardNotice(page: page).padding([.horizontal, .bottom], 16)
-        }
-        stretch(ride, RideStretch(ride: ride, before: at == 0 ? nil : line.rides[at - 1], last: at == line.rides.count - 1, leg: at, lanes: lanes, notice: page.notice))
+        stretch(ride, RideStretch(ride: ride, before: at == 0 ? nil : line.rides[at - 1], last: at == line.rides.count - 1, leg: at, lanes: lanes))
       }
       .padding(.top, at == 0 && line.id != page.lines.first?.id ? 40 : 0)
       .id(ride.id)
@@ -294,7 +293,7 @@ private struct LinesPage: View {
       .buttonStyle(.plain)
       .contentShape(.contextMenuPreview, .rect(cornerRadius: 26, style: .continuous))
       .contextMenu { if let open = ride.open { RideMenu(open: open, act: actions.act) } }
-      .accessibilityLabel([ride.label, ride.open == nil || ride.left == nil ? nil : page.notice].compactMap(\.self).joined(separator: ", "))
+      .accessibilityLabel(ride.label)
       .accessibilityAddTraits(ride.open == nil ? [] : .isHeader)
       .accessibilityRemoveTraits(ride.open.map { $0.opens == nil && $0.codes.isEmpty } == true ? .isButton : [])
       .accessibilityActions { if let open = ride.open { RideMenu(open: open, act: actions.act) } }
@@ -392,17 +391,6 @@ private struct LineBones: View {
     .frame(maxWidth: 620, maxHeight: .infinity)
     .accessibilityElement(children: .ignore)
     .accessibilityLabel("Loading trips")
-  }
-}
-
-// What is wrong with the whole board, where no time left says it.
-private struct BoardNotice: View {
-  let page: TripsPage
-
-  var body: some View {
-    if let notice = page.notice, page.opened?.left == nil {
-      Text(notice).font(.footnote).foregroundStyle(.secondary).padding(.horizontal, 8).frame(maxWidth: .infinity, alignment: .leading)
-    }
   }
 }
 
