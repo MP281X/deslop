@@ -5,10 +5,21 @@ import SwiftUI
 
 // The save opened from the wall, as `home/iphone.ts` sends it.
 struct OpenedSave: Decodable, Equatable, Identifiable {
+  // A rule it taught, under its short heading.
+  struct Lesson: Decodable, Hashable {
+    let heading: String
+    let rule: String
+  }
+
   let id: String
   let title: String
-  // What stands in for its pictures where it has none.
+  // Where it is from and since when it is saved, with its site's icon or the symbol of what it is.
+  let origin: String
+  var icon: String?
   let symbol: String
+  let summary: String
+  let tags: [String]
+  let lessons: [Lesson]
   // Each by its key, and which of them is the tile's own.
   let pictures: [String]
   let opens: Int

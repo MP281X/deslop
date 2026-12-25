@@ -31,10 +31,13 @@ export class Dome implements Thing {
 	private readonly gl: WebGL2RenderingContext
 	private readonly stage: Stage
 	private readonly sectors: readonly SkyStroke[][] = Array.makeBy(SECTORS, () => [])
+	private readonly colour: string
 
-	constructor(stage: Stage) {
+	// In GLSL what colour a stroke has: `c.rgb` is its own, `a.y` how high it is.
+	constructor(stage: Stage, colour = 'c.rgb') {
 		this.gl = stage.gl
 		this.stage = stage
+		this.colour = colour
 	}
 
 	put(stroke: SkyStroke) {
@@ -100,7 +103,7 @@ void main() {
 	vec2 q = vec2(x * a.w, y * w), p = mat2(cos(a.z), sin(a.z), -sin(a.z), cos(a.z)) * q;
 	float ce = cos(a.y), se = sin(a.y), ca = cos(a.x), sa = sin(a.x);
 	vec3 far = vec3(sa * ce, se, -ca * ce) + vec3(ca, 0.0, sa) * p.x + vec3(-sa * se, ce, ca * se) * p.y;
-	v = c.rgb;
+	v = ${this.colour};
 	vec4 g = VP * vec4(far, 0.0);
 	gl_Position = g.w < 0.05 ? vec4(2.0, 2.0, 2.0, 1.0) : vec4(g.xy / g.w, 0.9999 - layer * 0.00002, 1.0);
 }

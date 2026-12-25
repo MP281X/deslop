@@ -29,7 +29,7 @@ const BODY: Body = {
 		const away = sub(from, [clamp(x, -0.2, 0.2), clamp(y, 0.75, 1.2), 0.4])
 		const long = Math.hypot(...away)
 		const out = normal([away[0], away[1], away[2] * 0.6])
-		const force = (40 * clamp(loose.speed / 58, 0.8, 1.5)) / (0.6 + long)
+		const force = (40 * loose.size ** 0.5 * clamp(loose.speed / 58, 0.8, 1.5)) / (0.6 + long)
 		return {
 			by: [
 				loose.vs * (0.16 + 0.24 / (0.7 + long)) - out[2] * force * 0.4 + loose.chance(1) * 9,

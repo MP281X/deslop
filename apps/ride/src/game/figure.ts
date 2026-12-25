@@ -171,6 +171,8 @@ export class Figure {
 		this.rider.x = x
 		this.rider.y = this.land.height(x, s)
 		this.rider.air = false
+		this.rider.wet = false
+		this.rider.wind = Option.none()
 		this.rider.along = along
 		this.forget()
 	}
@@ -307,6 +309,7 @@ export class Figure {
 		if (mark.thrown < 0.4 && this.rider.thrown > 0.5) this.somersault()
 		this.rider.take(mark)
 		this.drive.isThumb = mark.rode > 0
+		this.drive.arrive()
 		this.silent = 0
 		this.idle = mark.idle
 		this.rode = mark.rode
@@ -331,6 +334,7 @@ export class Figure {
 		if (this.isStruck(now)) return this.struck.pose
 		if (this.rider.hurt < 0.8) return 'hurt'
 		if (this.rider.air && this.rider.hold && this.rider.thrown > 0.4) return 'dive'
+		if (Option.isSome(this.rider.wind)) return 'soar'
 		if (this.smash > 0) return 'hit'
 		if (this.cheer > 0 || this.waveUntil > now) return 'cheer'
 		if (this.rider.thrown < 0.5) return 'throw'

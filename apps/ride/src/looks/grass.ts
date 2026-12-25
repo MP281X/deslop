@@ -49,10 +49,24 @@ void main() {
 		gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
 		return;
 	}
-	float y = hh(p);
-	vec4 l = lay(p);
+	int o = whose(p);
+	vec4 at = land(p);
+	vec3 e = vein(p);
+	float y = at.x;
+	if (fract(b.w * 91.3) > tone[o + 1].w || at.w > 0.5 || y < e.z) {
+		gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+		return;
+	}
+	vec4 l = lay(p, at);
+	// On the bright band it is short, and beside it not so high that it hides the band.
+	float aside = abs(e.x) + s2 - 0.5, lit = e.y * (1.0 - smoothstep(2.0, 3.2, aside)), low = e.y * (1.0 - smoothstep(3.0, 4.0, aside));
+	grow *= (1.0 - low * 0.72) * (1.0 - e.y * (1.0 - low) * 0.5 * (1.0 - smoothstep(4.0, 8.0, aside))) * tone[o].w;
 	// grass grows as high as the line of sight allows: under the eye, and between the eye and your board
 	float sight = max(0.0, eye.y - y), high = mix(max(0.0, sight - 0.6), 9.0, smoothstep(1.2, 3.2, d));
+	// On a steep side it would stand right before the eye.
+	float open = max(1.0 - rim.z, max(smoothstep(1.5, 2.5, sight), smoothstep(4.0, 11.0, d)));
+	grow *= mix(0.4, 1.0, open);
+	high = min(high, mix(0.3, 9.0, open));
 	{
 		vec2 e = vec2(eye.x, -eye.z), m = org.yz - e, q = p - e;
 		float u = clamp(dot(q, m) / dot(m, m), 0.0, 1.25);
@@ -68,7 +82,7 @@ void main() {
 		if (up < 1.6) push += q / max(r, 0.2) * (1.0 - smoothstep(0.3, 2.2, r)) * (1.6 - up);
 		shade = max(shade, 1.0 - smoothstep(riders[i].w * 0.8, riders[i].w, length(q * vec2(1.0, 0.7))));
 	}
-	Blade g = Blade(a, p, push, vec3(p.x, y, -p.y), l, vec4(b.z, fract(b.w * 13.7), s2, s3), d, grow, high, shade, wind);
+	Blade g = Blade(a, p, push, vec3(p.x, y, -p.y), l, vec4(b.z, fract(b.w * 13.7), s2, s3), d, grow, high, shade, wind, lit, o);
 	vec3 w = stand(g);
 	c = haze(blade(g), w, d);
 	gl_Position = VP * vec4(w, 1.0);

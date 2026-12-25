@@ -40,6 +40,7 @@ export type Skin = {
 	readonly corners: Uint8Array<ArrayBuffer>
 	readonly count: number
 	readonly grain: number
+	readonly marks: number
 	readonly outside: number
 	readonly triangles: Uint8Array<ArrayBuffer>
 }
@@ -84,6 +85,26 @@ const laid = Effect.fnUntraced(function* (unpacking: Unpacking) {
 	return unpacking.bytes
 })
 
+const skinOf = Effect.fnUntraced(function* (bytes: ArrayBuffer, start: number, entry: Entry) {
+	const corners = yield* laid(new Unpacking(new Uint8Array(bytes, start + entry.v, entry.i - entry.v), CORNERS))
+	const triangles = yield* laid(new Unpacking(new Uint8Array(bytes, start + entry.i, entry.n * 2), TRIANGLES))
+	return {
+		bones: entry.bones,
+		centres: entry.centres,
+		corners,
+		count: entry.n,
+		grain: entry.k,
+		// The marks painted on a skin come last, after its loose strokes. They are fans: every triangle begins at the same corner as one beside it.
+		marks:
+			3 +
+			new Uint16Array(triangles.buffer).findLastIndex(
+				(corner, n, all) => n % 3 === 0 && (n < entry.skin || (corner !== all[n + 3] && corner !== all[n - 3]))
+			),
+		outside: entry.skin,
+		triangles
+	} satisfies Skin
+})
+
 const read = Effect.fnUntraced(function* (response: HttpClientResponse.HttpClientResponse) {
 	const packed = yield* Effect.flatMap(HttpClientResponse.filterStatusOk(response), ok => ok.arrayBuffer)
 	const bytes = yield* Effect.tryPromise({
@@ -97,21 +118,7 @@ const read = Effect.fnUntraced(function* (response: HttpClientResponse.HttpClien
 		Schema.decodeEffect(Schema.fromJsonString(Schema.Record(Schema.String, Entry)))
 	)
 	return yield* Effect.all(
-		Record.map(entries, entry =>
-			Effect.gen(function* () {
-				const corners = yield* laid(new Unpacking(new Uint8Array(bytes, start + entry.v, entry.i - entry.v), CORNERS))
-				const triangles = yield* laid(new Unpacking(new Uint8Array(bytes, start + entry.i, entry.n * 2), TRIANGLES))
-				return {
-					bones: entry.bones,
-					centres: entry.centres,
-					corners,
-					count: entry.n,
-					grain: entry.k,
-					outside: entry.skin,
-					triangles
-				} satisfies Skin
-			})
-		),
+		Record.map(entries, entry => skinOf(bytes, start, entry)),
 		{concurrency: 1}
 	)
 })

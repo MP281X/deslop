@@ -23,7 +23,7 @@ const RIM = 0.275
 // Its nose.
 const NOSE = 1.41
 // A slam is faster than this, in metres a second.
-const SLAM = 30
+const SLAM = 35
 // How far from the heart one may land.
 const MOUTH = 12.3
 // How far it tips over its hind legs.
@@ -112,18 +112,13 @@ class Tortoise extends Beast {
 	override readonly low = 95
 	override readonly early = 40
 	override front = 0
-	override heart = TOP * CLAY
+	override heart = TOP * this.clay()
 	// Its shell is long: only behind it you have missed it.
-	protected override past = LONG * CLAY
+	protected override past = LONG * this.clay()
 	protected override readonly dark = 23
 	private tip = 0
 	private pulled = -9
 	private neck = 1
-
-	override grow(by: number) {
-		this.size *= by
-		this.past *= by
-	}
 
 	override retime(seconds: number) {
 		super.retime(seconds)
@@ -173,7 +168,7 @@ class Tortoise extends Beast {
 			return 'misses'
 		}
 		// A slam is a press: neither a thumb that rests nor one that never lifts.
-		return rider.hold && rider.eased && rider.vy < -SLAM && Math.hypot(ahead, across) < MOUTH * this.size
+		return rider.hold && rider.eased && rider.vy < -SLAM && Math.hypot(ahead, across) < MOUTH * this.size ** 0.5
 			? 'breaks'
 			: 'bounces'
 	}
@@ -244,7 +239,7 @@ class Tortoise extends Beast {
 
 export const tortoise: GiantKind = {
 	body: BODY,
-	giant: (n, stand, land) => new Tortoise(n, stand, {body: BODY, land}),
+	giant: (n, stand, land) => new Tortoise(n, stand, {body: BODY, isHigh: false, land}),
 	id: VariantId.make('tortoise'),
 	name: 'Tortoise'
 }

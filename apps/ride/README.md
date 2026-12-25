@@ -13,13 +13,15 @@ Everything the menu offers is a variant. One is a file of its own and its name i
 | Steering | `src/steering/list.ts` | A `Drive`: what press, slide, lift and an idle thumb do, and where that takes the rider sideways. The computer's riders lean the same with all of them                                                                                                | [leash.ts](src/steering/leash.ts)  |
 | Giants   | `src/giants/list.ts`   | A `Giant`: where it stands or walks, how it moves, where its heart is and what it takes to break it, with a `Body` of clay. A `Beast` asks for something of its own                                                                                   | [totem.ts](src/giants/totem.ts)    |
 | Gifts    | `src/gifts/list.ts`    | What one rider is given: `body` is how it looks, `knack` changes its own ride, `give` says what happens before each step of every rider near it: change what pulls at them (`bend`), move them (`nudge`), throw them up (`toss`) or hold them (`tie`) | [hit.ts](src/gifts/hit.ts)         |
-| Land     | `src/land/list.ts`     | A `Shape`: its height in numbers, without a ramp before giants too tall for one, and the same in GLSL, laid over the shapes before it                                                                                                                 | [hills.ts](src/land/hills.ts)      |
+| Land     | `src/land/list.ts`     | A `Land`: how it rolls between two giants, what lies there to ride with, its colours and what grows. Each alone, or `turns`: all in `LANDS`                                                                                                           | [lake.ts](src/land/lake.ts)        |
 | Together | `src/together/list.ts` | A `Rule` between riders for one game: override what happens every frame, what pulls at each rider, who is tied to whom, what every phone hears of it, how the computer's riders help                                                                  | [throw.ts](src/together/throw.ts)  |
 | Look     | `src/looks/list.ts`    | Words in GLSL: what colour the ground, a blade, a figure, a cloth, a stroke in the air and the haze are. Everything in the world is drawn with them                                                                                                   | [eclipse.ts](src/looks/eclipse.ts) |
 
 The first of each list is what a phone falls back to when it does not know a name. It is also what is played today, but of the giants all are. The first four gifts are the ones the four riders begin with: a gift goes with the place, so everybody has one, whoever joins when.
 
 Rules (`game`, `giants`, `gifts`, `land`, `steering`, `together`) are numbers only and get the choice as an argument: they run in the tests and on a server as they do on the phone. Drawing stays in `looks`.
+
+`land/road.ts` puts the lands one after the other: eight giants in each, every one bigger than the last, the fourth and the eighth too tall for one. All lands together are always as long, so where any giant stands is worked out at once. The heights exist once: `looks/stage.ts` writes the metres around you into a texture, and the graphics chip reads the ground from there.
 
 What a variant has to remember it keeps to itself, in its class or in the function that starts it. A look that fails on some phone is replaced there by today's.
 
@@ -33,7 +35,7 @@ All in turn, in the order of the list; `stilts` comes first because it shows bes
 - **A friend changes it.** `helps` says which part the computer's riders knock out for you, and `Around` who is there: the moth comes down to a friend whose cape burns, the tortoise pulls its head down for whoever comes behind somebody at its nose, a totem without a head draws you in from further.
 - **It answers a miss.** `meet` says `passes` when somebody went by the heart: the giant flicks them to where it was and looks after them.
 - **It breaks so that you see it.** Chunks crumble to a few metres whatever its size, and its face, the first of `whole`, flies along beside whoever broke it.
-- **It works at any size**: `grow` changes what depends on it.
+- **It works at any size**: the land says how large it is, up to three times its clay, and it stands off the middle. Its heart stays in reach.
 
 A giant may have up to 15 parts that come off one by one (`bones` says which): `meet` answers with the number of the part. A part is broken once for everybody, like a heart.
 
@@ -41,8 +43,8 @@ A giant may have up to 15 parts that come off one by one (`bones` says which): `
 
 `makeLook` takes the words of [words.ts](src/looks/words.ts), whose heads and structs say what each one is told and hands back. What a look leaves out is as usual: the grass, the shapes of a blade and a stroke, the painted tile, a sky of its own. `SHARED` there has what more than one look says, such as `burst` for a giant that breaks and `burn` for a scarf at full speed.
 
-- A look never asks which land, giant or gift this is, only what the word is told. So a new one appears in every look, and a kind a look does not know looks like the rest.
-- A pattern on the ground repeats within 256 metres, because places start over there. Its cells are a power of two wide.
+- A look never asks which land, giant or gift this is, only what the word is told: `tone` has the colours of a place's ground from `o` on, `air` its haze. So a new one appears in every look, and a kind a look does not know looks like the rest.
+- A pattern on the ground repeats within 256 metres, because places start over there. Its cells go into 256 a whole number of times.
 - Nothing is placed by the screen's own dots: strokes would swim over the things.
 - Small riders have to stand out from the ground, and scarves tell them apart: `burn` keeps their own colour at the neck.
 

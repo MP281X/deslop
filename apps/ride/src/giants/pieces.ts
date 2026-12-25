@@ -11,7 +11,7 @@ import type {Frame, Turned, Vector} from '#rig/space.ts'
 
 // A bone nobody moved.
 const STILL: Frame = [1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0]
-// Metres from its middle to its edge: so much is left of a chunk, however large the giant was.
+// Metres from its middle to its edge: so much is left of a chunk, and little more of a large giant's.
 const CHUNK = 1.7
 // And of its face.
 const FACE = 4
@@ -50,26 +50,26 @@ export class Piece {
 		const place = at(pose, ...clay.centre)
 		this.s = giant.s - place[2] * size
 		this.x = giant.x + place[0] * size
-		this.y = giant.y - 0.5 + place[1] * size
+		this.y = giant.foot - 0.5 + place[1] * size
 		this.big = clay.big * size
 		this.hot =
 			1 -
 			smooth(
-				5,
-				11,
+				5 * giant.size,
+				11 * giant.size,
 				Math.hypot(giant.s - giant.front - this.s, this.x - giant.x - giant.aside, this.y - giant.y - giant.heart)
 			)
 		const isFace = part === 0 && clay.bone === giant.body.whole[0]
 		// A part knocked out by itself stays as it is.
 		const isSolid = part > 0 && Array.contains(giant.body.whole, clay.bone)
-		const most = isFace ? FACE : CHUNK
+		const most = isFace ? FACE : CHUNK * Number.max(1, giant.size) ** 0.5
 		this.left = isSolid ? 1 : Number.min(1, most / this.big)
 		this.crumbles = isFace ? COMES : CRUMBLES
 		const side = rider.x > this.x ? -1 : 1
 		const way = isFace
 			? this.past(rider)
 			: giant.body.fling(clay.centre, {
-					at: [(rider.x - giant.x) / size, Number.increment(rider.y - giant.y) / size],
+					at: [(rider.x - giant.x) / size, Number.increment(rider.y - giant.foot) / size],
 					bone: clay.bone,
 					// The same on every phone.
 					chance: nth => {
@@ -78,6 +78,7 @@ export class Piece {
 					},
 					part,
 					side,
+					size: giant.size,
 					speed: rider.speed(),
 					vs: rider.vs
 				})

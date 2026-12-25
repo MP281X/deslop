@@ -8,14 +8,14 @@ import type {Steering} from './drive.ts'
 
 import {Rider} from '#game/rider.ts'
 import {Ground} from '#land/ground.ts'
-import {LAND} from '#land/list.ts'
+import {hills} from '#land/hills.ts'
 
 const FRAMES = 60
 
 // High in the air, with the thumb down for so long and moving so fast from its first moment, in pixels a second. Then a second without it.
 function flown(steering: Steering, held: number, pace: number) {
 	const rider = new Rider(0, 0, 400)
-	const drive = steering.drive(rider, new Ground([LAND[0]]))
+	const drive = steering.drive(rider, new Ground(hills))
 	rider.air = true
 	drive.press(190, 190)
 	for (const frame of Array.range(1, held * FRAMES)) {
@@ -51,7 +51,7 @@ describe('a thumb in the air', () => {
 
 	it('comes back with the thumb, also beside the edge of the glass', () => {
 		const rider = new Rider(0, 0, 400)
-		const drive = brush.drive(rider, new Ground([LAND[0]]))
+		const drive = brush.drive(rider, new Ground(hills))
 		rider.air = true
 		drive.press(330, 50)
 		for (const frame of Array.range(1, FRAMES * 2)) {

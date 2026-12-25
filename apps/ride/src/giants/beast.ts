@@ -33,11 +33,12 @@ export function goes(rider: Rider) {
 	return rider.hurt > SPARED ? 'bounces' : 'misses'
 }
 
+// `isHigh` is for one whose heart may hang too high for one rider: the others have it where anybody gets to it.
+export type Kind = {readonly body: Body; readonly isHigh: boolean; readonly land: Ground}
+
 export abstract class Beast extends Giant {
 	override readonly isTrial = true
 	override readonly isWide: boolean = true
-	// Whether its heart may hang too high for one.
-	protected readonly isHigh: boolean = false
 	protected readonly land: Ground
 	protected now = 0
 	// When somebody last missed it, and how many metres behind the heart one has.
@@ -45,9 +46,11 @@ export abstract class Beast extends Giant {
 	protected past = 3
 	private shown = -1
 
-	constructor(n: number, stand: Stand, options: {readonly body: Body; readonly land: Ground}) {
-		super(n, stand, options.body)
+	constructor(n: number, stand: Stand, options: Kind) {
+		super(n, {...stand, isTall: stand.isTall && options.isHigh}, options.body)
 		this.land = options.land
+		// It stands on the ground, however large it is.
+		this.foot = stand.y
 	}
 
 	// One step of a rider near it, up to the heart.
@@ -91,7 +94,7 @@ export abstract class Beast extends Giant {
 
 	override answer(rider: Rider, met: Met) {
 		if (met === 'breaks') {
-			rider.through()
+			rider.through(this.grown)
 		} else if (met === 'bounces') {
 			this.hit = this.now
 			rider.bounce()
@@ -145,11 +148,6 @@ export abstract class Beast extends Giant {
 
 	private without(frames: readonly Frame[], part: number) {
 		return Array.map(frames, (frame, bone) => (this.partOf(bone) === part ? scaled(frame, 0) : frame))
-	}
-
-	// The others have their heart where anybody gets to it, however large they are.
-	override raise() {
-		if (this.isHigh) super.raise()
 	}
 
 	override retime(seconds: number) {

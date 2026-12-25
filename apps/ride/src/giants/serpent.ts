@@ -2,7 +2,7 @@
 import {Array, Function, MutableHashSet, Number, Option, Predicate, pipe} from 'effect'
 
 import {Beast, SPARED, goes} from './beast.ts'
-import type {Mood} from './beast.ts'
+import type {Kind, Mood} from './beast.ts'
 import {isDown} from './giant.ts'
 import type {Body, GiantKind, Met, Tune} from './giant.ts'
 
@@ -25,7 +25,7 @@ const NEAR = 6.2
 const FASTER = 1.1
 // So many broken ribs, by whoever, and its mouth is wide enough.
 const OPEN = 9
-// Nine riders of ten get through on each, however they come.
+// The land before a giant is the same everywhere, so these fit it.
 const TUNES: readonly Tune[] = [
 	// One long dive, up and away.
 	[[150, 94]],
@@ -124,11 +124,12 @@ class Serpent extends Beast {
 	// Nobody lifts you off its ribs.
 	override readonly low = FIRST + 22
 	protected override readonly dark = 0
+	override front = 9
 	private readonly ribs: readonly Spot[]
 	// Its mouth: 0 shut, 1 wide enough.
 	private mouth = 0
 
-	constructor(n: number, stand: Stand, options: {readonly body: Body; readonly land: Ground}) {
+	constructor(n: number, stand: Stand, options: Kind) {
 		super(n, stand, options)
 		this.tune = TUNES[Math.floor(hash(n * 5 + 1.3) * TUNES.length)] ?? []
 		const way = this.line(options.land)
@@ -140,29 +141,24 @@ class Serpent extends Beast {
 		this.heart = Number.max(4, highAt(way, this.s - this.front, this.y + 4) - this.y)
 	}
 
-	// The line its tune gives on this land, ridden once in the head as most people come up the tall hill, whatever the sliders say: the ribs hang where they are.
+	// The line its tune gives on this land, ridden once in the head as most people come over the tall hill, whatever the sliders say: the ribs hang where they are.
 	private line(land: Ground) {
-		const from = this.s - 172
-		const rider = new Rider(from, 0, land.height(0, from))
+		const from = this.s - 152
+		const rider = new Rider(from, this.x, land.height(this.x, from) + 7)
 		const drive = thumb.drive(rider, land)
-		rider.hurl(44, 44)
-		rider.along = 62
+		rider.hurl(54, 11)
 		rider.sure = true
 		return Array.unfold(from, () => {
 			rider.hold = isDown(this.tune, this.s - rider.s)
 			drive.step(1 / 60)
 			return rider.s < this.s + 4
-				? Option.some([{s: rider.s, x: 0, y: Number.increment(rider.y)}, rider.s])
+				? Option.some([{s: rider.s, x: this.x, y: Number.increment(rider.y)}, rider.s])
 				: Option.none()
 		})
 	}
 
 	protected sway() {
 		this.mouth = clamp(MutableHashSet.size(this.lost) / OPEN, 0, 1)
-	}
-
-	override grow(by: number) {
-		this.size *= by
 	}
 
 	// The part this rider is at, 0 for none.
@@ -184,15 +180,45 @@ class Serpent extends Beast {
 		else super.answer(rider, met)
 	}
 
+	// Close to its ribs it leads you from one to the next.
+	private lead(rider: Rider, dt: number) {
+		pipe(
+			this.ribs,
+			Array.findFirst(rib => rib.s > rider.s + 2),
+			Option.filter(rib => rider.air && rider.sure && Math.abs(rib.y - rider.y) < 14),
+			Option.map(rib => {
+				const left = Number.max(0.1, (rib.s - rider.s) / Number.max(rider.vs, 20))
+				rider.nudge(
+					0,
+					clamp((rib.x - rider.x) / left - rider.vx, -20, 20) * 3 * dt,
+					clamp((rib.y - rider.y) / left + 16 * left - rider.vy, -20, 20) * 3 * dt
+				)
+			})
+		)
+	}
+
 	protected touch(rider: Rider, dt: number) {
 		const ahead = this.ahead(rider)
 		if (!Number.between(ahead, {maximum: FIRST, minimum: -5.2})) return 'misses'
 		const part = this.rib(rider)
 		if (part > 0) return part satisfies Met
+		this.lead(rider, dt)
 		if (ahead > 58) return 'misses'
 		if (this.isAt(rider, 7.4)) return this.mouth < 1 && rider.hurt > SPARED ? 'bounces' : goes(rider)
 		if (rider.sure && rider.air && ahead > 0 && Math.abs(this.above(rider)) < 14) this.pull(rider, dt * 0.6)
 		return 'misses'
+	}
+
+	// Whoever comes flying high above its ribs dives down to them first.
+	override thumb(rider: Rider) {
+		const isOver =
+			rider.air &&
+			pipe(
+				this.ribs,
+				Array.findFirst(rib => rib.s > rider.s + rider.vs * 0.3),
+				Option.exists(rib => rider.y > rib.y + 14)
+			)
+		return Option.map(super.thumb(rider), isPressed => isPressed || isOver)
 	}
 
 	override target(rider: Rider, home: number) {
@@ -241,7 +267,7 @@ class Serpent extends Beast {
 
 export const serpent: GiantKind = {
 	body: BODY,
-	giant: (n, stand, land) => new Serpent(n, stand, {body: BODY, land}),
+	giant: (n, stand, land) => new Serpent(n, stand, {body: BODY, isHigh: false, land}),
 	id: VariantId.make('serpent'),
 	name: 'Serpent'
 }

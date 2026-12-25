@@ -110,6 +110,7 @@ const BODY: Body = {
 class Stilts extends Beast {
 	override readonly low = 95
 	override front = 0
+	// However large the bird, its heart stays at the grass.
 	override heart = LOW
 	protected override readonly dark = 6
 
@@ -129,11 +130,6 @@ class Stilts extends Beast {
 		if (rider.air) this.guide(rider, dt, 45)
 		else rider.nudge(0, clamp(((this.across(rider) * rider.vs) / ahead - rider.vx) * 5, -46, 46) * dt, 0)
 		return 'misses'
-	}
-
-	// However large the bird, its heart stays at the grass.
-	override grow(by: number) {
-		this.size *= by
 	}
 
 	override answer(rider: Rider, met: Met) {
@@ -176,7 +172,7 @@ class Stilts extends Beast {
 
 export const stilts: GiantKind = {
 	body: BODY,
-	giant: (n, stand, land) => new Stilts(n, stand, {body: BODY, land}),
+	giant: (n, stand, land) => new Stilts(n, stand, {body: BODY, isHigh: false, land}),
 	id: VariantId.make('stilts'),
 	name: 'Stilts'
 }

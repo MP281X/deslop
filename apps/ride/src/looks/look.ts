@@ -47,14 +47,16 @@ export type Turf = {
 }
 
 export type LookOptions = Variant & {
-	// Behind everything.
-	readonly back: Vector
+	// Behind everything. Without it the land's own sky.
+	readonly back?: Vector
 	// Another shape for a blade of grass, two numbers a corner.
 	readonly blade?: Blade
 	// Next to the painted grass, 1 for the same: how far one sees it (no more than 1), how it sways, how tall and wide it is, and how much more it leans.
 	readonly grass?: Partial<Turf>
 	// Shadows and strokes in the air let what is behind them through.
 	readonly isClear?: boolean
+	// Clay without the loose strokes that lie on it.
+	readonly isSmooth?: boolean
 	// How thick the line around them is, 0 for none.
 	readonly lines: {readonly giant: number; readonly rider: number}
 	// Functions of its own, in GLSL, for its words.
@@ -72,11 +74,12 @@ export type LookOptions = Variant & {
 }
 
 export type Look = Variant & {
-	readonly back: Vector
+	readonly back: Option.Option<Vector>
 	readonly blade: Blade
 	readonly grass: Turf
 	readonly hasSky: boolean
 	readonly isClear: boolean
+	readonly isSmooth: boolean
 	readonly lines: {readonly giant: number; readonly rider: number}
 	readonly own: string
 	readonly paint: string
@@ -93,6 +96,7 @@ export function makeLook(options: LookOptions) {
 		blade: BLADE,
 		hasSky: Predicate.isNotUndefined(options.words.sky),
 		isClear: false,
+		isSmooth: false,
 		own: '',
 		paint: STROKES,
 		stroke: STROKE,
@@ -101,6 +105,7 @@ export function makeLook(options: LookOptions) {
 			return []
 		},
 		...options,
+		back: Option.fromUndefinedOr(options.back),
 		grass: {far: 1, lean: 0, sway: 1, tall: 1, wide: 1, ...options.grass},
 		tile: Option.fromUndefinedOr(options.tile),
 		words: {...USUAL, ...options.words}

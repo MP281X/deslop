@@ -97,23 +97,17 @@ const BODY: Body = {
 
 class Moth extends Beast {
 	override readonly early = 40
-	protected override readonly isHigh = true
 	override front = 5
 	override heart = HIGH
 	// Nothing of it stands on the ground.
 	protected override readonly dark = 0
-	private high = HIGH
+	// The wings of a larger one need more room, but it stays in reach.
+	private readonly high = HIGH * Math.sqrt(this.size)
 	// 0 in its place, 1 down at the fire, and how far to the side that burns.
 	private down = 0
 	private fire = 0
 	// It is shy: the nearer somebody comes, the higher it flies. Not while it looks at a fire.
 	private shy = 0
-
-	override grow(by: number) {
-		this.size *= by
-		// Its wings need more room, but it stays in reach.
-		this.high *= Math.sqrt(by)
-	}
 
 	protected sway(now: number) {
 		const low = smooth(0, 1, this.down)
@@ -186,7 +180,7 @@ class Moth extends Beast {
 
 export const moth: GiantKind = {
 	body: BODY,
-	giant: (n, stand, land) => new Moth(n, stand, {body: BODY, land}),
+	giant: (n, stand, land) => new Moth(n, stand, {body: BODY, isHigh: true, land}),
 	id: VariantId.make('moth'),
 	name: 'Moth'
 }

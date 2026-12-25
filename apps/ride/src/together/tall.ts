@@ -182,7 +182,7 @@ class Tall extends Rule {
 	override readonly throws = (figure: Figure, friend: Figure) =>
 		pipe(
 			ahead(this.game, figure.rider),
-			Option.filter(giant => aim(figure.rider, giant, this.game.choice.sliders.gravity)),
+			Option.filter(giant => !isAway(figure) && aim(figure.rider, giant, this.game.choice.sliders.gravity)),
 			Option.map(giant => {
 				figure.somersault()
 				this.thrown(figure, friend, giant)

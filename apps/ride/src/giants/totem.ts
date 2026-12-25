@@ -2,11 +2,11 @@
 import {Array, Function, MutableHashSet, Number, Option, pipe} from 'effect'
 
 import {Beast, goes} from './beast.ts'
-import type {Mood} from './beast.ts'
+import type {Kind, Mood} from './beast.ts'
 import type {Around, Body, GiantKind, Met} from './giant.ts'
 
 import type {Rider} from '#game/rider.ts'
-import type {Stand, Ground} from '#land/ground.ts'
+import type {Stand} from '#land/ground.ts'
 import {colours} from '#rig/colours.ts'
 import {back, clamp, put, scaled, times} from '#rig/space.ts'
 import type {Frame} from '#rig/space.ts'
@@ -19,14 +19,14 @@ const HIGH = 10
 const DEEP = 7
 // And to its ears.
 const WIDE = 9
-// The heart of a larger one hangs no higher than this.
-const TOP = 42
+// The heart of a larger one hangs no higher than this, unless it is too tall for one: then it is in the middle.
+const TOP = 55
 // So long the heads above hang in the air until you are through.
 const HANG = 0.42
 // From so many metres above or below the heart it draws you in.
-const FROM_NEAR = 5
+const FROM_NEAR = 10
 // And from so many when a head is out.
-const FROM_FAR = 18
+const FROM_FAR = 26
 
 export const TOTEM = {cage: 2, heads: [0, 1, 3, 4], heart: 5} as const
 // The same in its clay.
@@ -96,7 +96,6 @@ class Totem extends Beast {
 	override readonly isHard = true
 	override readonly isWide = false
 	override readonly low = 95
-	protected override readonly isHigh = true
 	override readonly early = 70
 	override front = 4
 	private heads: readonly Head[]
@@ -104,10 +103,10 @@ class Totem extends Beast {
 	private until = -9
 	private falling = 0
 
-	constructor(n: number, stand: Stand, options: {readonly body: Body; readonly land: Ground}) {
+	constructor(n: number, stand: Stand, options: Kind) {
 		super(n, stand, options)
 		this.cage = {bone: TOTEM.cage, part: 0, y: 0}
-		this.heads = this.pile(TOTEM.heads.length)
+		this.heads = this.pile(this.isTall ? 2 : Number.min(TOTEM.heads.length, Math.floor(TOP / HIGH / this.size - 0.5)))
 		this.sway()
 	}
 
@@ -124,16 +123,6 @@ class Totem extends Beast {
 	// How many heads are left under the heart.
 	private under() {
 		return Array.countBy(this.heads, head => head.y < this.cage.y)
-	}
-
-	// A larger one has its heart further down.
-	override grow(by: number) {
-		const place = Number.round(this.cage.y / HIGH / this.size, 0)
-		this.size *= by
-		this.heads = this.pile(
-			pipe(TOP / HIGH / this.size, Number.subtract(0.5), Math.floor, Number.clamp({maximum: place, minimum: 0}))
-		)
-		this.sway()
 	}
 
 	override retime(seconds: number) {
@@ -166,7 +155,7 @@ class Totem extends Beast {
 	override helps(part: number, person: Rider) {
 		const isUnder = Array.some(this.heads, head => head.part === part && head.y < this.cage.y)
 		const isInTime = Number.between(this.s - person.s, {maximum: 180, minimum: 45})
-		return isUnder && isInTime && MutableHashSet.size(this.lost) === 0
+		return isUnder && isInTime && this.cage.y > HIGH * this.size && MutableHashSet.size(this.lost) === 0
 	}
 
 	protected touch(rider: Rider, dt: number) {
@@ -175,7 +164,7 @@ class Totem extends Beast {
 		if (!Number.between(ahead, {maximum: 58, minimum: -4})) return 'misses'
 		if (ahead > deep) {
 			// Once a head is out the heart draws you in from further, to where it comes down.
-			const near = MutableHashSet.size(this.lost) > 0 ? FROM_FAR : FROM_NEAR
+			const near = MutableHashSet.size(this.lost) > 0 ? FROM_FAR : FROM_NEAR * this.size
 			const drop = this.cage.y - this.under() * HIGH * this.size
 			if (rider.sure && !rider.hold && rider.air && Math.abs(this.above(rider) - drop) < near) {
 				this.pull(rider, dt, drop)
@@ -229,7 +218,7 @@ class Totem extends Beast {
 
 export const totem: GiantKind = {
 	body: BODY,
-	giant: (n, stand, land) => new Totem(n, stand, {body: BODY, land}),
+	giant: (n, stand, land) => new Totem(n, stand, {body: BODY, isHigh: true, land}),
 	id: VariantId.make('totem'),
 	name: 'Totem'
 }

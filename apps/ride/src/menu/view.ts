@@ -152,7 +152,7 @@ const OFFERS: Readonly<
 			)
 		]
 	},
-	land: (h, choice) => several(h, choice, 'land', LAND),
+	land: (h, choice) => one(h, choice, 'land', LAND),
 	look: (h, choice) => one(h, choice, 'look', LOOKS),
 	steering: (h, choice) => one(h, choice, 'steering', STEERINGS),
 	together: (h, choice) => several(h, choice, 'together', TOGETHER)
