@@ -110,7 +110,7 @@
 }
 
 .ui-search:has(:focus-visible) {
-	outline: 2px solid var(--ink);
+	outline: 2px solid var(--focus);
 	outline-offset: -2px;
 }
 
@@ -293,7 +293,7 @@ img[data-pixel] {
 	color: var(--error);
 }
 
-.ui-menu-item:is(:hover, :focus-visible):not(:disabled) {
+.ui-menu-item:hover:not(:disabled, :focus-visible) {
 	background: var(--press);
 }
 

@@ -38,10 +38,16 @@ html[data-design='house'] #root {
 	height: 100dvh;
 }
 
-/* One focus ring for every control: the ink, inside its box so neighbours never cover it. */
-:where(.ui-shell, .ui-lone, .ui-reader, .ui-lightbox, .ui-dialog, .ui-menu, .ui-gallery, .ui-mcp) :focus-visible {
-	outline: 2px solid var(--ink);
+/* One focus ring for every control: a half-clear grey, inside its box so neighbours never cover it. */
+:where(.ui-shell, .ui-lone, .ui-reader, .ui-lightbox, .ui-dialog, .ui-menu, .ui-toast, .ui-gallery, .ui-mcp)
+	:focus-visible {
+	outline: 2px solid var(--focus);
 	outline-offset: -2px;
+}
+/* What stands in a list only gets a lighter ground. Forced colours hide it, so the line they draw stays. */
+:is(.ui-row, .ui-menu-item, .ui-stretch):focus-visible {
+	outline-color: transparent;
+	background: var(--focused);
 }
 
 .ui-hidden {

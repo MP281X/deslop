@@ -1,4 +1,4 @@
-import {Array, Effect, Function, Number, Option, Record, Schema, Struct, pipe} from 'effect'
+import {Array, Effect, Filter, Function, HashSet, Number, Option, Record, Schema, Struct, pipe} from 'effect'
 
 import type {View} from 'effect/ui'
 
@@ -149,6 +149,11 @@ export class Tile extends Schema.Class<Tile, {readonly brand: unique symbol}>('c
 		Schema.withConstructorDefault(Effect.succeed([])),
 		Schema.withDecodingDefaultTypeKey(Effect.succeed([]))
 	),
+	// It has nothing to say today, so the wall leaves it out.
+	quiet: Schema.Boolean.pipe(
+		Schema.withConstructorDefault(Effect.succeed(false)),
+		Schema.withDecodingDefaultTypeKey(Effect.succeed(false))
+	),
 	removal: Schema.OptionFromOptionalKey(TileRemoval).pipe(Schema.withConstructorDefault(Effect.succeedNone)),
 	// Opened, it takes what the clipboard holds, such as a key, by its one filled button.
 	takes: Schema.Boolean.pipe(Schema.withConstructorDefault(Effect.succeed(false))),
@@ -215,12 +220,39 @@ export class Wall extends Schema.Class<Wall, {readonly brand: unique symbol}>('c
 		return Option.match(Wall.lead(wall), {onNone: Function.constant('fine' as const), onSome: Struct.get('health')})
 	}
 
-	// The tiles as they are drawn: what needs a look leads, and the rest keep their places.
-	static drawn(wall: Wall) {
-		const tiles = Array.filter(wall.tiles, tile => Option.isNone(tile.within))
+	// The tiles as they are drawn: what needs a look leads, and the rest keep their places. A quiet one is there only while it is opened, as by a link.
+	static drawn(wall: Wall, opened: Option.Option<string> = Option.none()) {
+		const tiles = Array.filter(
+			wall.tiles,
+			tile => Option.isNone(tile.within) && (!tile.quiet || Option.contains(opened, tile.id))
+		)
 		return Option.match(Wall.lead(wall), {
 			onNone: () => tiles,
 			onSome: lead => [lead, ...Array.filter(tiles, tile => tile !== lead)]
+		})
+	}
+
+	// The tiles left out while they have nothing to say.
+	static resting(wall: Wall) {
+		return pipe(
+			wall.tiles,
+			Array.filter(tile => tile.quiet),
+			Array.map(Struct.get('id')),
+			HashSet.fromIterable
+		)
+	}
+
+	// The wall as somebody looking at it keeps seeing it. What was quiet when they came, in `resting`, comes back at the end once it has something to say, and what was not stays where it is, so nothing moves under a finger.
+	static seated(wall: Wall, resting: HashSet.HashSet<TileId>) {
+		const [seated, rested] = Array.partition(
+			wall.tiles,
+			Filter.fromPredicate(tile => HashSet.has(resting, tile.id))
+		)
+		return Wall.make({
+			tiles: [
+				...Array.map(rested, tile => (tile.quiet ? Tile.make(Struct.assign(tile, {quiet: false})) : tile)),
+				...seated
+			]
 		})
 	}
 
@@ -275,6 +307,8 @@ export type WallScreenOptions = {
 	readonly read: PaneRead
 	// What a native wall ends once its own question is answered.
 	readonly remove: View.Part<string, [event: string, actionOf: (payload: unknown) => Option.Option<string>]>
+	// The tiles that were quiet when somebody came to look, at the end of the wall if they no longer are.
+	readonly resting: HashSet.HashSet<TileId>
 	readonly retry: Press
 	readonly running: boolean
 	// Back closes the opened tile and `select` opens one.
@@ -308,9 +342,10 @@ export function planOf(count: number, options: Stand) {
 }
 
 // The two plans a screen may need: folded or on a phone, and open.
-export function plansOf(wall: Wall, options: {readonly opened: boolean}) {
+export function plansOf(wall: Wall, id: Option.Option<string>) {
 	const health = Wall.health(wall)
-	const count = Wall.drawn(wall).length
+	const count = Wall.drawn(wall, id).length
+	const options = {opened: Option.isSome(id)}
 	return {
 		narrow: planOf(count, {...options, health, wide: false}),
 		wide: planOf(count, {...options, health, wide: true})
