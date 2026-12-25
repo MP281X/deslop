@@ -90,8 +90,8 @@ it.effect(
 		assert.deepStrictEqual(
 			Array.map(server.resources, each => Struct.pick(each.resource, ['_meta', 'name', 'uri'])),
 			[
-				{_meta: {ui: {csp: {resourceDomains: []}, prefersBorder: false}}, name: 'Items', uri: 'ui://deslop/list_items'},
-				{_meta: {ui: {csp: {resourceDomains: []}, prefersBorder: false}}, name: 'Lost', uri: 'ui://deslop/lost_items'}
+				{_meta: {ui: {csp: {resourceDomains: []}, prefersBorder: true}}, name: 'Items', uri: 'ui://deslop/list_items'},
+				{_meta: {ui: {csp: {resourceDomains: []}, prefersBorder: true}}, name: 'Lost', uri: 'ui://deslop/lost_items'}
 			]
 		)
 		assert.deepStrictEqual(

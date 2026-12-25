@@ -244,21 +244,6 @@
 	}
 }
 
-/* A card's opened detail sits inside the host-framed body with quiet padding and type. */
-.ui-mcp .ui-opened {
-	--gutter: 12px;
-
-	> p {
-		margin: 0;
-		padding-top: 12px;
-		font: 400 0.8125rem/1.25rem var(--font);
-		overflow-wrap: anywhere;
-	}
-	> .ui-rows {
-		margin-inline: calc(-1 * var(--gutter));
-	}
-}
-
 /* On a phone the list is the page, and what is opened lies over it, so the list keeps its place. */
 @media (width < 640px) {
 	.ui-split {

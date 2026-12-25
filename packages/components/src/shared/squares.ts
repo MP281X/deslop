@@ -30,6 +30,20 @@ export function squareOpacity(cell: string) {
 	return level === 0 ? 0.13 : Number.round(0.2 + 0.1 * level, 1)
 }
 
+// The last 24 hours of a week of quarters, a square to an hour: failed if any quarter did, else as bright as its brightest.
+export function daySquares(cells: string) {
+	return pipe(
+		Array.fromIterable(cells),
+		Array.takeRight(DAY_QUARTERS),
+		Array.chunksOf(HOUR_QUARTERS),
+		Array.map(hour => {
+			if (Array.contains(hour, FAILED)) return FAILED
+			const levels = Array.getSomes(Array.map(hour, Number.parse))
+			return Array.isReadonlyArrayNonEmpty(levels) ? `${Array.reduce(levels, 0, Number.max)}` : UNMEASURED
+		})
+	)
+}
+
 // The first quarter of the week that ends with this one, on a whole hour.
 export function weekFrom(last: number) {
 	return last - (last % HOUR_QUARTERS) + HOUR_QUARTERS - WEEK_QUARTERS

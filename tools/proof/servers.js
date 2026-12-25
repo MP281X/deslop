@@ -72,7 +72,7 @@ export async function serve(home, app, env = {}) {
 export async function startServer(app) {
 	const home = scratchFolder(app)
 	copyBuilds([app], BUILDS, home)
-	return {...(await serve(home, app)), store: storeOf(home, app)}
+	return {...(await serve(home, app)), home, store: storeOf(home, app)}
 }
 
 // An MCP session with it: `rpc('tools/call', {arguments, name})` answers what the server sent.

@@ -1,128 +1,141 @@
-/* An answer in a chat: one grey line in the host's type, colours and radius; a tap opens its body in place, and only trouble gets colour. */
+/* An answer in T3 Code, in the host's surface, type and colours: 14 px names over 12 px details, divided by its hairlines. */
 .ui-mcp {
 	--font: var(--mcp-font, system-ui, -apple-system, sans-serif);
 	--mono: var(--mcp-mono, ui-monospace, monospace);
-	--mcp-leading: 1.25rem;
-	--mcp-line: 32px;
 }
 
-@media (pointer: coarse) {
-	.ui-mcp {
-		--mcp-line: var(--touch);
-	}
-}
-
-.ui-answer-line {
-	display: flex;
-	gap: 8px;
-	width: fit-content;
-	max-width: 100%;
-	padding-block: calc((var(--mcp-line) - var(--mcp-leading)) / 2);
+.ui-answer {
+	display: grid;
+	flex: 1;
+	/* The hairline between them. */
+	gap: calc(1px);
+	margin: 0;
+	padding: 0;
+	background: var(--line);
 	color: var(--muted);
-	font: 400 0.8125rem/1.25rem var(--font);
+	font: 400 0.75rem/1rem var(--font);
 	font-variant-numeric: tabular-nums;
-}
+	list-style: none;
 
-summary.ui-answer-line {
-	cursor: pointer;
-	user-select: none;
-	-webkit-tap-highlight-color: transparent;
-}
+	> li {
+		display: flex;
+		align-items: center;
+		gap: 8px;
+		min-width: 0;
+		padding: 8px 12px;
+		background: var(--raised);
 
-summary.ui-answer-line::-webkit-details-marker {
-	display: none;
-}
+		/* The last one fills its row, so no corner stays empty. */
+		&:last-child:nth-child(odd) {
+			grid-column: 1 / -1;
+		}
 
-@media (hover: hover) {
-	summary.ui-answer-line:hover .ui-answer-headline:not([data-tone]),
-	summary.ui-answer-line:hover > .ui-icon {
+		> div {
+			flex: 1;
+			min-width: 0;
+		}
+	}
+
+	b {
+		margin-inline-end: 8px;
 		color: var(--fg);
+		font: 500 0.875rem/1.25rem var(--font);
 	}
-}
 
-.ui-answer-marks {
-	display: inline-flex;
-	flex: none;
-	align-items: center;
-	gap: 4px;
-	height: var(--mcp-leading);
-}
+	p {
+		margin: 0;
+		line-height: 1rem;
+		overflow-wrap: anywhere;
+	}
 
-/* Leading marks sit bare on the host's canvas at 16 px; 32 px pixel icons halve cleanly to 1:1 Retina pixels. */
-.ui-answer-marks > .ui-mark {
-	place-content: center;
-	width: 16px;
-	height: 16px;
-	background: none;
+	.ui-mark {
+		width: 24px;
+		height: 24px;
 
-	> img:not([data-pixel]) {
-		width: 16px;
-		height: 16px;
+		> img,
+		> .ui-icon {
+			width: 100%;
+			height: 100%;
+		}
+
+		/* An app's icon has a clear edge, which reaches past the mark so its drawing is as large as a logo. */
+		> img[data-pixel] {
+			width: 32px;
+			height: 32px;
+			margin: calc((24px - 32px) / 2);
+		}
+
+		&:has(> img[data-pixel]) {
+			overflow: visible;
+		}
+	}
+
+	.ui-picture,
+	.ui-mark[data-large] {
+		width: 36px;
+		height: 36px;
 		border-radius: calc(var(--mcp-radius, 8px) / 2);
-		object-fit: cover;
+
+		> .ui-icon {
+			width: 20px;
+			height: 20px;
+		}
 	}
 
-	> img[data-pixel] {
-		scale: 0.5;
+	.ui-graph,
+	.ui-answer-squares {
+		flex: none;
+		width: 48px;
+		height: 18px;
+		color: var(--tile, var(--muted));
 	}
 
-	> .ui-icon {
-		width: 16px;
-		height: 16px;
+	.ui-answer-squares {
+		fill: currentColor;
+
+		> [data-tone='error'] {
+			fill: var(--error);
+		}
 	}
 }
 
-/* What does not fit ends in an ellipsis, and an opened line says it whole. */
-.ui-answer-text {
-	min-width: 0;
-	overflow: hidden;
-	text-overflow: ellipsis;
-	white-space: nowrap;
+.ui-answer[data-form='grid'] {
+	grid-template-columns: repeat(2, minmax(0, 1fr));
+
+	b {
+		display: block;
+		margin: 0;
+	}
 }
 
-.ui-answer-card[open] .ui-answer-text {
-	overflow-wrap: anywhere;
-	white-space: normal;
+.ui-answer[data-form='rows'] {
+	> li {
+		padding-block: 12px;
+	}
+
+	/* A name alone stands level with what is at its end. */
+	> li > div {
+		line-height: 1.25rem;
+	}
+
+	/* Numbers of any width leave the graphs beside them in line. */
+	.ui-graph + .ui-answer-end {
+		min-width: 60px;
+		text-align: end;
+	}
+
+	/* A row stays one name and one line, so as many fit; one alone says all of it. */
+	> li:not(:only-child) > div,
+	> li:not(:only-child) > div > p {
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+	}
 }
 
-.ui-answer-headline {
-	/* A heavier face with other measures never makes the line taller. */
-	vertical-align: top;
-	margin-inline-end: 4px;
-	font-weight: 500;
-}
-
-.ui-answer-headline[data-tone] {
-	font-weight: 600;
-}
-
-.ui-answer-line > .ui-icon {
+.ui-answer-end {
 	flex: none;
-	height: var(--mcp-leading);
-	color: var(--faint);
-	transition: transform 160ms ease-out;
-}
-
-.ui-answer-card[open] > .ui-answer-line > .ui-icon {
-	transform: rotate(180deg);
-}
-
-@media (prefers-reduced-motion: reduce) {
-	.ui-answer-line > .ui-icon {
-		transition: none;
-	}
-}
-
-.ui-answer-body {
-	margin-top: 4px;
-	border: 1px solid var(--line);
-	border-radius: var(--mcp-radius, 8px);
-	overflow: hidden;
-}
-
-/* Rows without a leading icon align flush with the box's left edge. */
-.ui-mcp .ui-rows .ui-row-name:first-child {
-	grid-column: lead / graph;
+	font: 400 0.8125rem/1.25rem var(--font);
 }
 
 /* A value in its state's ink: only trouble gets colour. */
