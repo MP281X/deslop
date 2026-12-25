@@ -214,10 +214,6 @@ body,
 	flex-direction: column;
 	gap: 0.5rem;
 	padding-block: 0.75rem 1rem;
-	& h3 span {
-		display: block;
-		margin: 0.125rem 0 0;
-	}
 	& > div {
 		display: flex;
 		flex-direction: column;
@@ -385,6 +381,10 @@ body,
 	.portfolio-legal > span {
 		display: none;
 	}
+	.portfolio-column article h3 span:not(.ui-icon) {
+		display: block;
+		margin: 0.125rem 0 0;
+	}
 }
 @media (width >= 40rem) {
 	.portfolio-column {
@@ -397,10 +397,6 @@ body,
 			font-size: 2.5rem;
 			line-height: 1;
 		}
-	}
-	.portfolio-column article h3 span {
-		display: inline;
-		margin-left: 0.5rem;
 	}
 	.portfolio-skill {
 		flex-direction: row;

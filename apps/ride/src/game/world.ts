@@ -33,7 +33,6 @@ export class World extends Game {
 	isDemo = true
 
 	private isDown = false
-	private idle = 0
 	private think = 0
 	private readonly clay: Figures
 	private readonly friends: Friends
@@ -92,10 +91,11 @@ export class World extends Game {
 		this.load(welcome.ride)
 		// The game's clock may be another one: what was meant for a moment from now still is.
 		for (const figure of this.figures) figure.retime(this.time - before)
-		for (const giant of this.sight) giant.hit += this.time - before
+		for (const giant of this.sight) giant.retime(this.time - before)
 		if (seat !== this.mine) {
 			if (isBack) seat.rider.copy(this.mine.rider)
 			seat.rode = this.mine.rode
+			seat.idle = this.mine.idle
 			this.mine.lose()
 			this.mine = seat
 		}
@@ -126,7 +126,9 @@ export class World extends Game {
 
 	// This phone's rider is there now, under whatever the thumb does.
 	private start(mark: Mark) {
+		const idle = this.mine.idle
 		this.mine.take(mark)
+		this.mine.idle = idle
 		this.mine.forget()
 		if (this.isDown) this.mine.drive.press()
 		else this.mine.drive.lift()
@@ -163,7 +165,7 @@ export class World extends Game {
 	// The thumb is here: from now on it is you who rides.
 	press() {
 		this.isDemo = false
-		this.idle = 0
+		this.mine.idle = 0
 		this.isDown = true
 		this.mine.drive.press()
 		this.mine.wake()
@@ -195,7 +197,8 @@ export class World extends Game {
 		if (Math.abs(this.mine.rider.s - giant.s) >= 260) return true
 		this.jolt(1)
 		for (const figure of this.figures) figure.celebrate(this.time + 0.35, figure === by ? 0.3 : 0)
-		if (by === this.mine) {
+		// Whoever threw feels it as whoever flew.
+		if (by === this.mine || by.isThrownBy(this.mine.place, giant.n)) {
 			this.stop = 0.1
 			this.slow = by.rider.speed() > 66 ? 0.1 : 0.17
 		} else {
@@ -206,21 +209,20 @@ export class World extends Game {
 
 	private steer(dt: number) {
 		const away = this.mine.home - this.mine.rider.x
-		this.idle = this.isDown && !this.isDemo ? 0 : this.idle + dt
+		if (!this.isDemo) this.mine.idle = this.isDown ? 0 : this.mine.idle + dt
 		this.mine.rode = this.isDemo ? 0 : this.mine.rode + dt
 		if (this.isDemo) {
-			this.mine.drive.steer({
-				aim: clamp(away / 9, -1, 1),
-				hold: this.pilot.holds(this.mine.rider, this.giants.next(this.mine.rider.s + 6))
-			})
+			this.mine.drive.steer({aim: clamp(away / 9, -1, 1), hold: this.holds(this.mine)})
 		} else if (!this.isDown) {
 			this.mine.drive.rest(away)
-			this.isDemo = this.idle > 14
+			this.isDemo = this.mine.idle > 14
 		}
 	}
 
 	// Nobody is left behind: the wind takes you along to the others.
 	private gather(dt: number) {
+		// Not off the way back from a giant that waits for a second try.
+		if (this.mine.rider.vs < 0 && this.giants.next(this.mine.rider.s).still > this.time) return
 		const ahead = Array.reduce(this.others(this.mine), 0, (most, friend) =>
 			this.isPerson(friend.place) && !friend.isLost() ? Number.max(most, friend.rider.s - this.mine.rider.s) : most
 		)
@@ -246,7 +248,7 @@ export class World extends Game {
 				Math.abs(friend.rider.s - rider.s) < 26 &&
 				Math.abs(friend.rider.x - rider.x) < 10
 			) {
-				friend.waveUntil = this.time + 0.25
+				friend.wave(this.time + 0.25)
 			}
 		}
 	}

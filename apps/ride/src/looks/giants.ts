@@ -64,7 +64,7 @@ export class Giants implements Thing {
 	}
 
 	private drawOne(program: Program, giant: Giant, origin: number, line: number) {
-		const size: number = giant.body.size
+		const size = giant.body.size * giant.size
 		pipe(
 			giant.frames,
 			Array.zip(giant.body.rest),
@@ -87,7 +87,8 @@ export class Giants implements Thing {
 		origin: number,
 		[eye, you]: readonly [eye: Vector, you: Vector]
 	) {
-		const whole = pieces.giant.body.size * pieces.size()
+		const size = pieces.giant.body.size * pieces.giant.size
+		const whole = size * pieces.size()
 		const line = sub(you, eye)
 		pipe(
 			pieces.all,
@@ -103,7 +104,7 @@ export class Giants implements Thing {
 			})
 		)
 		program.use()
-		program.one('size', pieces.giant.body.size)
+		program.one('size', size)
 		program.one('who', pieces.giant.n)
 		program.fours('Q', this.places)
 		program.threes('pal', pieces.giant.body.colours(pieces.giant.n))

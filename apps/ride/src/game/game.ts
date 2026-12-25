@@ -1,5 +1,5 @@
 // The rules of one game: the land, the giants, four riders and what they do to each other, for the choice it is given. Numbers only: no page, no drawing, no network.
-import {Array, Equal, HashSet, MutableHashSet, Number, Option, Predicate, pipe} from 'effect'
+import {Array, Equal, HashSet, MutableHashSet, Number, Option, Predicate, Struct, pipe} from 'effect'
 
 import {Dice} from './dice.ts'
 import {bumped, landed, shattered, stomped} from './effects.ts'
@@ -12,6 +12,7 @@ import type {Variant} from './variant.ts'
 import {Crowd} from '#giants/crowd.ts'
 import type {Giant} from '#giants/giant.ts'
 import {GIANTS} from '#giants/list.ts'
+import {TALL} from '#giants/tall.ts'
 import type {Touch} from '#gifts/gift.ts'
 import {GIFTS} from '#gifts/list.ts'
 import {Ground, SEAM} from '#land/ground.ts'
@@ -51,6 +52,17 @@ function some<Kind extends Variant>(list: readonly [Kind, ...Kind[]], ids: reado
 	return Array.isReadonlyArrayNonEmpty(chosen) ? chosen : [list[0]]
 }
 
+// The way as this choice has it, from this giant and so many metres on.
+function sectionOf(choice: Choice, first: number, from: number) {
+	return Section.make({
+		first,
+		from,
+		giants: choice.several.giants,
+		hasTall: Array.contains(choice.several.together, TALL),
+		land: choice.several.land
+	})
+}
+
 export type Played = {readonly id: VariantId; readonly rule: Rule}
 
 export abstract class Game {
@@ -83,7 +95,7 @@ export abstract class Game {
 	protected constructor(run: typeof Run.Type, choice: Choice, seed: number) {
 		this.run = run
 		this.choice = choice
-		this.sections = [Section.make({first: 0, from: 0, giants: choice.several.giants, land: choice.several.land})]
+		this.sections = [sectionOf(choice, 0, 0)]
 		this.dice = new Dice(seed)
 		this.strokes = new Strokes(this.land, this.dice)
 		this.figures = Array.map(PLACES, place => new Figure(place, STEERINGS[0], this.land))
@@ -105,6 +117,23 @@ export abstract class Game {
 		return Array.reduce(this.figures, Infinity, (least, figure) => Number.min(least, figure.rider.s))
 	}
 
+	// The rule that wants riders of the computer for this person now.
+	helps(person: Figure) {
+		return pipe(
+			this.rules,
+			Array.map(played => Option.filter(played.rule.computer, one => one.needs(person))),
+			Option.firstSomeOf
+		)
+	}
+
+	// Whether the computer's thumb would hold for this rider.
+	holds(figure: Figure) {
+		return (
+			Array.some(this.rules, played => Option.exists(played.rule.computer, one => one.holds(figure))) ||
+			this.pilot.holds(figure.rider, this.giants.next(figure.rider.s + 6))
+		)
+	}
+
 	// What a rule has to say about a rider to every other machine.
 	abstract readonly tell: (from: Figure, word: Word) => void
 
@@ -120,8 +149,11 @@ export abstract class Game {
 		this.shake = Number.max(this.shake, hard)
 	}
 
+	// As long as giants too tall for one stand on the way, there is somebody to throw you.
 	private follow() {
-		this.rules = Array.map(on(TOGETHER, this.choice.several.together), kind => ({id: kind.id, rule: kind.rule(this)}))
+		const more = Array.some(this.sections, Struct.get('hasTall')) ? [TALL] : []
+		const kinds = on(TOGETHER, [...this.choice.several.together, ...more])
+		this.rules = Array.map(kinds, kind => ({id: kind.id, rule: kind.rule(this)}))
 	}
 
 	private give() {
@@ -147,12 +179,16 @@ export abstract class Game {
 		const laid = Array.map(sections, section => ({
 			first: section.first,
 			from: section.from,
+			hasTall: section.hasTall,
 			kinds: some(GIANTS, section.giants),
 			shapes: some(LAND, section.land)
 		}))
 		// Where only the giants change the land has no seam.
 		const [first, ...others] = laid
-		this.land.stretches = [first, ...Array.filter(others, (one, n) => !Equal.equals(one.shapes, laid[n]?.shapes))]
+		this.land.stretches = [
+			first,
+			...Array.filter(others, (one, n) => !Equal.equals([one.shapes, one.hasTall], [laid[n]?.shapes, laid[n]?.hasTall]))
+		]
 		this.giants.line(laid, kept)
 	}
 
@@ -163,7 +199,7 @@ export abstract class Game {
 		const stay = Array.takeWhile(others, section => section.from < from - APART)
 		this.lay([base, ...stay], others[stay.length]?.first ?? Infinity)
 		const first = isNew ? this.giants.next(from).n : 0
-		const section = Section.make({first, from, giants: choice.several.giants, land: choice.several.land})
+		const section = sectionOf(choice, first, from)
 		this.lay(isNew ? [base, ...stay, section] : [section], first)
 	}
 
@@ -177,7 +213,9 @@ export abstract class Game {
 			this.pilot.steer(steering)
 			for (const figure of this.figures) figure.drive = steering.drive(figure.rider, this.land)
 		}
-		if (isOther(next => [next.several.land, next.several.giants])) this.build(choice, from)
+		if (isOther(next => [next.several.land, next.several.giants, Array.contains(next.several.together, TALL)])) {
+			this.build(choice, from)
+		}
 		if (isOther(next => next.several.together)) {
 			this.follow()
 		}
@@ -191,7 +229,9 @@ export abstract class Game {
 		if (Array.isReadonlyArrayNonEmpty(this.coming)) this.coming = Array.filter(this.coming, next => next.at > now)
 		const [, second, ...others] = this.sections
 		if (Predicate.isUndefined(second)) return
-		if (second.from + SEAM < this.last() - BEHIND) this.lay([second, ...others], Infinity)
+		if (second.from + SEAM >= this.last() - BEHIND) return
+		this.lay([second, ...others], Infinity)
+		this.follow()
 	}
 
 	// Everything another machine needs to go on with it.
@@ -223,7 +263,9 @@ export abstract class Game {
 		this.coming = ride.coming
 		this.time = ride.seconds
 		this.choose(ride.choice, 0)
-		if (!Equal.equals(this.sections, ride.sections)) this.lay(ride.sections, 0)
+		if (Equal.equals(this.sections, ride.sections)) return
+		this.lay(ride.sections, 0)
+		this.follow()
 	}
 
 	// Somebody else's rider goes on by the same rules, and by the computer's thumb when there is no news of it.

@@ -5,6 +5,7 @@ import type {Camera} from '#game/camera.ts'
 import {TOP} from '#game/rider.ts'
 import {TICKS} from '#game/world.ts'
 import type {World} from '#game/world.ts'
+import type {Ground, Stretch} from '#land/ground.ts'
 import {LAND} from '#land/list.ts'
 import {CLOTHES} from '#rig/colours.ts'
 import type {Figures} from '#rig/figures.ts'
@@ -171,6 +172,8 @@ export class Stage {
 	private readonly ring: WebGLTexture
 	private readonly strip = new Float32Array(STRIP)
 	private known = -1e9
+	private stretches: readonly Stretch[] = []
+	private lie = ''
 	private programs: readonly Program[] = []
 	private readonly meshes = MutableHashMap.empty<string, Mesh>()
 
@@ -321,7 +324,12 @@ export class Stage {
 	}
 
 	// The land from a little behind this place to as far as one can see. Shapes that are off are written too, so turning one on shows at once.
-	private learn(s: number) {
+	private learn(s: number, land: Ground) {
+		if (this.stretches !== land.stretches) {
+			if (this.lie !== land.lie()) this.known = -1e9
+			this.stretches = land.stretches
+			this.lie = land.lie()
+		}
 		const from = Math.floor(((s - 90) * 2) / STRIP)
 		const to = Math.floor(((s + 640) * 2) / STRIP)
 		if (!Number.between(this.known, {maximum: to + 6, minimum: from})) this.known = Number.decrement(from)
@@ -332,7 +340,7 @@ export class Stage {
 			this.known += 1
 			const at = this.known * STRIP
 			Array.forEach(LAND, (shape, row) => {
-				this.strip.set(Array.makeBy(STRIP, n => shape.profile((at + n) / 2)))
+				this.strip.set(land.profile(shape, at / 2, STRIP))
 				this.gl.texSubImage2D(
 					this.gl.TEXTURE_2D,
 					0,
@@ -350,7 +358,7 @@ export class Stage {
 
 	// The first thing of every picture: what all programs read, in the order of COMMON's Frame, the land's numbers and the picture's size.
 	share(world: World, camera: Camera) {
-		this.learn(world.mine.rider.s)
+		this.learn(world.mine.rider.s, world.land)
 		this.frame.set(camera.clip, 0)
 		this.frame.set([...camera.eye, 1], 16)
 		this.frame.set([Math.floor(world.time * TICKS) / TICKS, world.time, world.mine.rider.heat, camera.pixels], 20)

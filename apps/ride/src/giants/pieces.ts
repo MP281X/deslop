@@ -34,22 +34,23 @@ export class Piece {
 
 	// `centre` and `big` are the piece's place and size in the clay.
 	constructor(index: number, centre: Vector, big: number, giant: Giant, rider: Rider) {
+		const whole = giant.body.size * giant.size
 		const away = sub(centre, [
-			clamp((rider.x - giant.x) / giant.body.size, -0.2, 0.2),
-			clamp(Number.increment(rider.y - giant.y) / giant.body.size, 0.75, 1.2),
+			clamp((rider.x - giant.x) / whole, -0.2, 0.2),
+			clamp(Number.increment(rider.y - giant.y) / whole, 0.75, 1.2),
 			0.4
 		])
 		const long = Math.hypot(...away)
 		const out = normal([away[0], away[1], away[2] * 0.6])
-		const force = (40 * clamp(rider.speed() / 58, 0.8, 1.5)) / (0.6 + long)
-		this.s = giant.s - centre[2] * giant.body.size
-		this.x = giant.x + centre[0] * giant.body.size
-		this.y = giant.y - 0.5 + centre[1] * giant.body.size
+		const force = (40 * clamp(rider.speed() / 58, 0.8, 1.5) * Math.sqrt(giant.size)) / (0.6 + long)
+		this.s = giant.s - centre[2] * whole
+		this.x = giant.x + centre[0] * whole
+		this.y = giant.y - 0.5 + centre[1] * whole
 		this.vs = rider.vs * (0.16 + 0.24 / (0.7 + long)) - out[2] * force * 0.4 + chance(index, 1, giant.n) * 9
 		this.vx = out[0] * force + chance(index, 2, giant.n) * 9
 		this.vy = out[1] * force * 0.8 + 15 + chance(index, 3, giant.n) * 12
 		this.spin = [chance(index, 4, giant.n) * 5 - 2, chance(index, 5, giant.n) * 4, chance(index, 6, giant.n) * 5]
-		this.big = big * giant.body.size
+		this.big = big * whole
 		this.wait = Number.max(0, long - 0.25) * 0.16
 		this.hot = 1 - smooth(0.2, 0.42, Math.hypot(centre[0], centre[1] - 0.98, centre[2] - 0.4))
 	}

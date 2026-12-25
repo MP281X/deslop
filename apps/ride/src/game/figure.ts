@@ -1,5 +1,5 @@
 // One rider with a body: what it shows, twelve times a second, and where it is, every frame. A look draws exactly this.
-import {Array, Number} from 'effect'
+import {Array, Number, Option} from 'effect'
 
 import {Rider, SLOWEST, quicker} from './rider.ts'
 import type {Spot} from './rider.ts'
@@ -47,13 +47,17 @@ export class Figure {
 
 	// Seconds since this person's thumb came down, 0 for the computer's riders and while nobody plays.
 	rode = 0
+	// Seconds without a person's thumb while they play. While the computer shows how it goes they don't count on.
+	idle = 0
 
 	// How far behind you the computer rides, on which side, and where it runs to break your fall.
 	readonly behind: number
 	readonly lane: number
 	// People ride side by side, not inside each other.
 	readonly home: number
-	readonly under = {s: 0, until: -1, x: 0}
+	// Which giant a friend last threw it at, and who.
+	private flight = Option.none<{readonly by: Place; readonly giant: number}>()
+	readonly under = {isSure: false, s: 0, until: -1, x: 0}
 
 	// Seconds left of a blow, a cheer and a somersault; when the cheer starts, and until when the arms wave.
 	smash = 0
@@ -103,7 +107,9 @@ export class Figure {
 			const pace = clamp((this.under.s + 0.5 - this.rider.s) / Number.max(left, 0.08), 16, 95)
 			this.drive.steer({aim: this.rider.aim, hold: true})
 			this.rider.along += (pace - this.rider.along) * clamp(dt * 9, 0, 1)
-			this.rider.x += (this.under.x - this.rider.x) * clamp(dt * 3, 0, 1)
+			this.rider.x += (this.under.x - this.rider.x) * clamp(dt * (this.under.isSure ? 9 : 3), 0, 1)
+			// It gets there in time, also where a hill would hold it back.
+			if (this.under.isSure) this.rider.s += (pace - this.rider.vs) * dt
 			return
 		}
 		const away = leader.rider.s + this.behind - this.rider.s
@@ -113,13 +119,18 @@ export class Figure {
 		this.rider.vs = Number.max(10, this.rider.vs)
 		// Too far away to matter: it comes into the picture again from the side it left.
 		if (!Number.between(away, {maximum: 150, minimum: -190})) {
-			this.rider.s = leader.rider.s - Math.sign(away) * 70
-			this.rider.x = this.lane + leader.home
-			this.rider.y = this.land.height(this.rider.x, this.rider.s)
-			this.rider.air = false
-			this.rider.along = Number.max(30, leader.rider.speed())
-			this.forget()
+			this.appear(leader.rider.s - Math.sign(away) * 70, this.lane + leader.home, Number.max(30, leader.rider.speed()))
 		}
+	}
+
+	// The computer's rider is on the grass here now.
+	appear(s: number, x: number, along: number) {
+		this.rider.s = s
+		this.rider.x = x
+		this.rider.y = this.land.height(x, s)
+		this.rider.air = false
+		this.rider.along = along
+		this.forget()
 	}
 
 	isLost() {
@@ -177,6 +188,28 @@ export class Figure {
 		this.smash = blow
 	}
 
+	// The computer's rider is there at that moment of the game, whatever lies between.
+	run(s: number, x: number, until: number) {
+		this.under.s = s
+		this.under.x = x
+		this.under.until = until
+		this.under.isSure = true
+	}
+
+	// A friend throws it at this giant.
+	thrownAt(giant: number, by: Place) {
+		this.flight = Option.some({by, giant})
+	}
+
+	isThrownBy(place: Place, giant: number) {
+		return Option.exists(this.flight, flight => flight.by === place && flight.giant === giant)
+	}
+
+	// Arms up until that moment: land on me.
+	wave(until: number) {
+		this.waveUntil = until
+	}
+
 	somersault() {
 		this.flip = 1
 	}
@@ -208,6 +241,7 @@ export class Figure {
 			air: this.rider.air,
 			hold: this.rider.hold,
 			hurt: within(this.rider.hurt, 9),
+			idle: within(this.idle, 9),
 			rode: within(this.rode, 9),
 			s: within(this.rider.s, REACH.along),
 			slow: within(this.slow, 1),
@@ -227,6 +261,7 @@ export class Figure {
 		if (mark.thrown < 0.4 && this.rider.thrown > 0.5) this.flip = 1
 		this.rider.take(mark)
 		this.silent = 0
+		this.idle = mark.idle
 		this.rode = mark.rode
 		this.slow = mark.slow
 	}
