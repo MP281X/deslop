@@ -1,4 +1,4 @@
-/* Controls: 32 px and square at every pointer. A button carries a hairline edge over a quiet fill, so stacked buttons never fuse into one slab; icon buttons stay bare. The primary action alone is filled, in the app's accent. */
+/* Controls: 32 px and square at every pointer. A button carries a hairline edge over a quiet fill, so stacked buttons never fuse into one slab; icon buttons stay bare. The primary action alone is filled, in the app's accent, and what is switched on lit by it. */
 .ui-button,
 .ui-icon-button {
 	display: inline-flex;
