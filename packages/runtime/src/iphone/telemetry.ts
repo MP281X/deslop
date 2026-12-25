@@ -42,7 +42,7 @@ declare type Fold = {
 
 declare type FoldEvents = {addListener: (event: 'folded', listener: (fold: Fold) => void) => {remove: () => void}}
 
-// Each fold as Swift watched it, from the hinge's first degree to its last: its frames, how many were late and the longest wait for one, in milliseconds.
+// Each fold as Swift watched it, until the hinge had rested half a second: its frames, how many were late and the longest wait for one, in milliseconds.
 const layerFolds = Layer.effectDiscard(
 	Effect.gen(function* () {
 		const run = yield* FiberSet.makeRuntime()

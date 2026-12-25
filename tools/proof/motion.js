@@ -139,6 +139,8 @@ for (let turn = 0; turn < Number(values.runs); turn++) {
 		await act('open', app, '--no-snapshot')
 		await sleep(turn === 0 ? 3000 : 700)
 		// Look at it: an app that shows an error is quick too.
+		// Where the last turn's scrolling left it, there may be nothing more to scroll.
+		await act('scroll', 'top')
 		if (turn === 0) console.log((await act('screenshot', join(tmpdir(), `motion-${app}.png`))).stdout.trim())
 		for (const gesture of asked) {
 			await act('fold', fromOpen.includes(gesture) ? 'open' : 'closed')
