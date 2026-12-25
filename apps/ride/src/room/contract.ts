@@ -196,12 +196,10 @@ export class GameState extends Schema.Class<GameState, {readonly brand: unique s
 export class Join extends Schema.Class<Join, {readonly brand: unique symbol}>('ride/Join')({
 	// How many deeds this page counted so far.
 	count: Schema.Int,
-	// The key of the page it was opened from, whose seat it takes over: its own from then on, so a copy of a page never fights for one.
-	had: Key,
 	// Whether somebody rode here until now, so the rider is where its mark says.
 	isLive: Schema.Boolean,
-	// The seat it had is still its own for a while.
-	key: Key,
+	// The seat it had is still its own for a while. Its own key comes first, then, until it has a seat, those of the pages it was opened from: a copy of a page takes the seat over once and never fights for it.
+	keys: Schema.NonEmptyArray(Key).check(Schema.isMaxLength(4)),
 	mark: Mark,
 	place: Place,
 	ride: GameState,

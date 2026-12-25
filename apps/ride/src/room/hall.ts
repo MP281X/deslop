@@ -51,8 +51,12 @@ class Seat {
 		this.figure = figure
 	}
 
+	has(key: typeof Key.Type) {
+		return Option.contains(this.key, key)
+	}
+
 	isOf(join: Join) {
-		return Option.exists(this.key, key => key === join.key || key === join.had)
+		return Option.exists(this.key, key => Array.contains(join.keys, key))
 	}
 
 	// Whoever has no key counts from the start.
@@ -60,7 +64,7 @@ class Seat {
 		this.count = this.isOf(join) ? Number.min(this.count, join.count) : 0
 		this.isTaken = true
 		this.asked = []
-		this.key = Option.some(join.key)
+		this.key = Option.some(Array.headNonEmpty(join.keys))
 		this.line = Option.some(line)
 	}
 
@@ -152,8 +156,8 @@ export class Hall extends Game {
 		const open = Array.filter(this.seats, seat => !seat.isTaken)
 		const left = Array.filter(this.seats, seat => Option.isNone(seat.line))
 		return pipe(
-			this.seats,
-			Array.findFirst(seat => seat.isOf(join)),
+			join.keys,
+			Array.findFirst(key => Array.findFirst(this.seats, seat => seat.has(key))),
 			Option.orElse(() => Array.findFirst(open, seat => seat.figure.place === join.place)),
 			Option.orElse(() => Array.head(open)),
 			Option.orElse(() => (Array.isArrayNonEmpty(left) ? Option.some(Array.max(left, LONGEST)) : Option.none()))

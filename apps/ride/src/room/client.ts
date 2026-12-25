@@ -72,8 +72,8 @@ export class Room {
 	private readonly watch = new Watch()
 	private readonly opened: number
 	private readonly key: typeof Key.Type
-	// The key of the page this one was opened from, until it has a seat.
-	private had: typeof Key.Type
+	// Those of the pages this one was opened from, until it has a seat.
+	private had: readonly (typeof Key.Type)[] = []
 
 	// Whether the server listens, and whether somebody rode here without a break since it last did.
 	private isIn = false
@@ -96,7 +96,6 @@ export class Room {
 	) {
 		this.tools = tools
 		this.key = seed.key
-		this.had = seed.key
 		this.opened = this.now()
 		this.world = new World(
 			clay,
@@ -121,7 +120,7 @@ export class Room {
 			Option.flatMap(Schema.decodeOption(Kept)),
 			Option.map(join => {
 				room.isLive = false
-				room.had = join.key
+				room.had = Array.take(join.keys, 3)
 				room.count = join.count
 				room.world.restore(join)
 			})
@@ -136,9 +135,8 @@ export class Room {
 	private join(rode: {readonly isLive: boolean}) {
 		return Join.make({
 			count: this.count,
-			had: this.had,
 			isLive: rode.isLive,
-			key: this.key,
+			keys: [this.key, ...this.had],
 			mark: this.world.mine.mark(),
 			place: this.world.mine.place,
 			ride: this.world.save()
@@ -195,7 +193,7 @@ export class Room {
 		this.moved = Option.none()
 		this.watch.set(this.heard, welcome.ride.seconds)
 		this.world.join(welcome, {isLive: this.isLive})
-		this.had = this.key
+		this.had = []
 		this.isIn = true
 		this.isLive = true
 		this.settle()
@@ -275,7 +273,6 @@ export class Room {
 					// The line is gone, and with it the answer to what was touched last.
 					if (this.isIn) for (const change of this.touched()) this.world.change(change)
 					this.isIn = false
-					this.isTried = true
 					return Queue.clear(this.tools.moves)
 				})
 			)
@@ -289,7 +286,10 @@ export class Room {
 			Effect.flatMap(services => this.stay(Context.get(services, RideClient))),
 			Effect.scoped,
 			Effect.ignoreCause({log: 'Debug', message: 'The ride goes on alone'}),
-			Effect.andThen(Effect.sleep('250 millis')),
+			Effect.andThen(() => {
+				this.isTried = true
+				return Effect.sleep('250 millis')
+			}),
 			Effect.andThen(Effect.forkChild(again)),
 			Effect.forever
 		)

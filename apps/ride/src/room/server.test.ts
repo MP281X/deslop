@@ -53,9 +53,8 @@ function opened(key: number, place: Place = 0) {
 	const world = new World(new Figures(), Function.constVoid, {dice: key, run: Run.make(`${key}`)})
 	return Join.make({
 		count: 0,
-		had: Key.make(`${key}`),
 		isLive: true,
-		key: Key.make(`${key}`),
+		keys: [Key.make(`${key}`)],
 		mark: world.mine.mark(),
 		place,
 		ride: world.save()
@@ -185,7 +184,11 @@ it.effect(
 		const again = yield* phone(server, 4, opened(1))
 		assert.strictEqual(again.welcome.place, 0)
 		// A page opened from what this one kept has its seat from then on.
-		const back = yield* phone(server, 6, Join.make(Struct.assign(opened(6), {had: Key.make('1')})))
+		const back = yield* phone(
+			server,
+			6,
+			Join.make(Struct.assign(opened(6), {keys: Array.make(Key.make('6'), Key.make('1'))}))
+		)
 		assert.strictEqual(back.welcome.place, 0)
 		assert.strictEqual((yield* phone(server, 7, opened(1))).welcome.place, 3)
 		yield* Fiber.interrupt(back.fiber)

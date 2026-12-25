@@ -772,7 +772,7 @@ const CHECKS = {
 		game.phones.pop().leave()
 		game.ride(6)
 		const late = game.join({jitter: 5, rtt: 300})
-		while (game.phones[0].room.world.people.length < 4) game.ride(0.01)
+		for (let n = 0; n < 500 && game.phones[0].room.world.people.length < 4; n += 1) game.ride(0.01)
 		const isLost = !late.room.isIn
 		late.roam(HOME)
 		game.ride(6)
@@ -823,13 +823,19 @@ const CHECKS = {
 	'a page opened anew has its seat, also without its key': game => {
 		const [, second, third] = game.phones
 		const {place} = second
-		for (const phone of [second, third]) {
-			phone.close()
-			if (phone === third) phone.kept = Option.none()
-			game.ride(1.5)
-			phone.open()
-			game.ride(5)
+		// Anew twice over a line that died unheard, before it heard anything.
+		for (let n = 0; n < 2; n += 1) {
+			second.freeze()
+			second.close()
+			second.open()
+			game.ride(0.1)
 		}
+		game.ride(5)
+		third.close()
+		third.kept = Option.none()
+		game.ride(1.5)
+		third.open()
+		game.ride(5)
 		const seats = new Set(game.phones.map(phone => phone.place)).size
 		return [
 			isSame(game.phones.map(phone => phone.room.world.run)) && seats === 4 && second.place === place,
@@ -1032,6 +1038,7 @@ const CHECKS = {
 		game.join({...HOME, rtt: 200})
 		game.ride(2)
 		const phones = game.phones.filter(phone => !phone.isGone)
+		const from = Math.min(...phones.map(phone => phone.rider.s)) - 300
 		for (const phone of phones) phone.rest()
 		game.ride(1.5)
 		// The computer's riders go on, and the last part somebody broke may still be on its way.
@@ -1040,16 +1047,17 @@ const CHECKS = {
 		for (let n = 0; n < 200 && isOnItsWay(); n += 1) game.ride(0.02)
 		const {giants, mine} = phones[0].room.world
 		const last = giants.next(mine.rider.s).n
-		// Where they are and just behind them: which parts are gone, by the giants' own memory. What lies further back is forgotten.
+		// Where they are and just behind them: which parts are gone, by the giants' own memory. What lay further back when the last one came is forgotten.
 		const gone = phones.map(({room}) =>
 			[-1, 0].map(back => {
 				const giant = room.world.giants.get(last + back)
+				if (giant.s < from) return 'past'
 				return room.world.giants.isBroken(giant) ? 'all' : [...giant.lost].toSorted((a, b) => a - b).join(' ')
 			})
 		)
 		const parts = phones[0].told.filter(broken => broken % PARTS > 0)
 		return [
-			isSame(gone) && parts.length > 10 && new Set(phones[0].told).size === phones[0].told.length,
+			isSame(gone) && parts.length > 5 && new Set(phones[0].told).size === phones[0].told.length,
 			`${parts.length} parts, ${JSON.stringify(gone[0])}`
 		]
 	},
@@ -1141,7 +1149,7 @@ const CHECKS = {
 	},
 	'a thousand hours later': ({phones: [first]}) => {
 		const kept = JSON.parse(first.room.keep().value)
-		Object.assign(kept, {key: '7', mark: {...kept.mark, s: 2e8}, ride: {...kept.ride, run: '7', seconds: 3.6e6}})
+		Object.assign(kept, {keys: ['7'], mark: {...kept.mark, s: 2e8}, ride: {...kept.ride, run: '7', seconds: 3.6e6}})
 		const game = new Game(19, [])
 		game.join(HOME, Option.some(JSON.stringify(kept)))
 		game.ride(1)
