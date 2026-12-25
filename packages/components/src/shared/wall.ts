@@ -18,7 +18,7 @@ const ONE = {across: 1, down: 1} as const
 const TILE_COLORS: Record.ReadonlyRecord<string, Record.ReadonlyRecord<Scheme, string>> = {
 	...APP_TINTS,
 	portfolio: {dark: '#d8d8dc', light: '#4a4a4f'},
-	'purcit-in-ostarie': {dark: '#ffaf7d', light: '#e58a5c'}
+	'purcit-in-ostarie': {dark: '#ffaf7d', light: '#ae6a48'}
 }
 
 // How something stands: as usual, unlike its usual, or not working.

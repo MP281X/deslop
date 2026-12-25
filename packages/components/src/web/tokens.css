@@ -60,7 +60,7 @@
 	}
 }
 
-/* The app's one muted tint, on the choice shown, the one filled button and, where an app asks, on its reading progress and what is new to it; the label colour until an app names its own. Without specificity, so a page's own accent, such as Portfolio's orange, wins whatever order the sheets load in. */
+/* The app's one colour, on the choice shown, the one filled button and, where an app asks, on its reading progress and what is new to it; the label colour until an app names its own. Without specificity, so a page's own accent, such as Portfolio's orange, wins whatever order the sheets load in. */
 :where(:root) {
 	--accent: var(--ink);
 }

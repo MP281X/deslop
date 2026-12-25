@@ -442,7 +442,7 @@ private struct TileDay: View {
     if onRed { return hour.health == .fine ? .white.opacity(0.75) : .white }
     if let tone = hour.health.tone { return tone }
     // While any hour stands out, the ordinary ones step back so yellow or orange apps never blend into amber.
-    if hours.contains(where: { $0.health != .fine }) { return .secondary.opacity(0.45) }
+    if hours.contains(where: { $0.health != .fine }) { return .secondary }
     return color.flatMap(Color.init(token:)) ?? .primary
   }
 
