@@ -1,9 +1,25 @@
-import {Array, DateTime, Effect, FileSystem, Option, Path, Record, Schema, String, Struct, pipe} from 'effect'
+import {
+	Array,
+	Cache,
+	DateTime,
+	Effect,
+	FileSystem,
+	Option,
+	Order,
+	Path,
+	Predicate,
+	Record,
+	Schema,
+	String,
+	Struct,
+	pipe
+} from 'effect'
 
 import {Digest} from 'effect/crypto'
 import {HttpMiddleware, HttpRouter, HttpServerRequest, HttpServerResponse} from 'effect/http'
 
 import {route} from '#server/auth.ts'
+import {patchOf} from '#server/iphone-patch.ts'
 import {packageRoot} from '#server/package.ts'
 import {dataDirectory} from '#server/store.ts'
 import {IPHONE_EXPORT, IPhoneExport} from '#shared/iphone-update.ts'
@@ -27,6 +43,35 @@ export const firstServed = Effect.fnUntraced(function* (file: string, hash: stri
 	return at
 })
 
+// An update by its id, which names a file here: in a UUID's shape, though of none of its versions.
+const UpdateId = Schema.String.pipe(Schema.check(Schema.isPattern(/^[\da-f-]{36}$/u)), Schema.brand('UpdateId'))
+
+// Keeps the JavaScript of the last eight updates a phone may have, which its next one is a patch of.
+// oxlint-disable-next-line @deslop/lint/service-method-span -- It runs once as the server starts, where a span would be a trace of its own.
+export const keepServed = Effect.fnUntraced(function* (folder: string, id: string, file: string) {
+	const fs = yield* FileSystem.FileSystem
+	const path = yield* Path.Path
+	yield* fs.makeDirectory(folder, {mode: 0o700, recursive: true})
+	if (!(yield* fs.exists(path.join(folder, id)))) yield* fs.copyFile(file, path.join(folder, id))
+	const served = yield* Effect.forEach(
+		yield* fs.readDirectory(folder),
+		name => Effect.map(fs.stat(path.join(folder, name)), stat => ({at: stat.mtime, name})),
+		{concurrency: 1}
+	)
+	yield* pipe(
+		served,
+		Array.sortWith(Struct.get('at'), Order.flip(Option.makeOrder(Order.Date))),
+		Array.drop(8),
+		Effect.forEach(old => fs.remove(path.join(folder, old.name)), {concurrency: 1, discard: true})
+	)
+})
+
+// The version a phone runs, where it can take a patch of it.
+class PatchRequest extends Schema.Class<PatchRequest, {readonly brand: unique symbol}>('runtime/PatchRequest')({
+	'a-im': Schema.Literal('bsdiff'),
+	'expo-current-update-id': UpdateId
+}) {}
+
 // Expo's update protocol, for the person Gateway lets in: a phone on the tailnet needs no sign-in. An app without an iPhone part has no route.
 export const iphoneUpdateRoutes = Effect.fnUntraced(function* (origin: string) {
 	const fs = yield* FileSystem.FileSystem
@@ -41,13 +86,28 @@ export const iphoneUpdateRoutes = Effect.fnUntraced(function* (origin: string) {
 		return digest.digestHex(Digest.sha256, new TextEncoder().encode(value))
 	}
 	const hash = yield* sha256(text)
-	const createdAt = yield* firstServed(path.join(yield* dataDirectory, 'iphone-update.json'), hash)
+	const directory = yield* dataDirectory
+	const createdAt = yield* firstServed(path.join(directory, 'iphone-update.json'), hash)
 	// In a UUID's shape.
 	const id = pipe(
 		yield* sha256(`${hash} ${createdAt}`),
 		String.slice(0, 32),
 		String.replaceAll(/(?<=^(?:.{8}|.{12}|.{16}|.{20}))/gu, '-')
 	)
+	const launch = path.join(folder, built.launchAsset.path)
+	const kept = path.join(directory, 'iphone-updates')
+	yield* keepServed(kept, id, launch)
+	const patches = yield* Cache.make({
+		capacity: 4,
+		lookup: (from: typeof UpdateId.Type) =>
+			Effect.all([fs.readFile(path.join(kept, from)), fs.readFile(launch)], {concurrency: 2}).pipe(
+				Effect.flatMap(versions => patchOf(...versions)),
+				// The phone then takes the whole file.
+				Effect.tapError(cause => Effect.logDebug('No patch for a phone', cause)),
+				Effect.option
+			),
+		requireServicesAt: 'lookup'
+	})
 	const files = Record.fromIterableBy([built.launchAsset, ...built.assets], Struct.get('hash'))
 	function described(asset: IPhoneAsset) {
 		return {...Struct.omit(asset, ['path']), url: new URL(`${IPHONE_UPDATE_PATH}/${asset.hash}`, origin).href}
@@ -79,16 +139,27 @@ export const iphoneUpdateRoutes = Effect.fnUntraced(function* (origin: string) {
 		route.member(
 			'GET',
 			`${IPHONE_UPDATE_PATH}/:hash`,
-			Effect.flatMap(HttpRouter.params, params =>
-				pipe(
-					Option.fromUndefinedOr(params['hash']),
-					Option.flatMap(name => Record.get(files, name)),
-					Option.match({
-						onNone: () => Effect.succeed(HttpServerResponse.empty({status: 404})),
-						onSome: asset => HttpServerResponse.file(path.join(folder, asset.path), {contentType: asset.contentType})
-					})
+			Effect.gen(function* () {
+				const name = (yield* HttpRouter.params)['hash'] ?? ''
+				const asset = Option.getOrUndefined(Record.get(files, name))
+				if (Predicate.isUndefined(asset)) return HttpServerResponse.empty({status: 404})
+				const request = yield* HttpServerRequest.HttpServerRequest
+				const from = Option.filter(
+					Schema.decodeUnknownOption(PatchRequest)(request.headers),
+					() => name === built.launchAsset.hash
 				)
-			).pipe(HttpMiddleware.compression())
+				if (Option.isSome(from)) {
+					const patch = yield* Cache.get(patches, from.value['expo-current-update-id'])
+					if (Option.isSome(patch)) {
+						return HttpServerResponse.uint8Array(patch.value, {
+							headers: {'expo-base-update-id': from.value['expo-current-update-id'], im: 'bsdiff'},
+							status: 226
+						})
+					}
+				}
+				return yield* HttpServerResponse.file(path.join(folder, asset.path), {contentType: asset.contentType})
+				// The whole of a version is a few megabytes, worth more of the server's time than a page's script.
+			}).pipe(HttpMiddleware.compression({levels: {br: 6}}))
 		)
 	]
 })
