@@ -500,11 +500,6 @@ function helperStand(
 	} satisfies Stand
 }
 
-// The name a tile gives it.
-export function helperName(item: InventoryItem) {
-	return item.name === CADDY_UNIT ? 'Proxy' : workloadTitle(item)
-}
-
 // The whole screen: the machine, each app, and the helpers. A helper in trouble leaves their tile and stands beside the apps, red only when the proxy is down, since no app is reached without it. Working helpers of one kind share a tile.
 export function standsOf(reads: Reads, kindOf: (item: InventoryItem) => string) {
 	const day = dayReadings(reads.history)
@@ -548,7 +543,7 @@ export function standsOf(reads: Reads, kindOf: (item: InventoryItem) => string) 
 		Array.groupBy(row => kindOf(row.item)),
 		Record.values,
 		Array.map(kind =>
-			helperStand(kind, kind.length > 1 ? kindOf(kind[0].item) : helperName(kind[0].item), {day, past: reads.past})
+			helperStand(kind, kind.length > 1 ? kindOf(kind[0].item) : workloadTitle(kind[0].item), {day, past: reads.past})
 		),
 		Array.sortWith(stand => String.toLowerCase(stand.tile.name), Order.String)
 	)
@@ -563,8 +558,8 @@ export function standsOf(reads: Reads, kindOf: (item: InventoryItem) => string) 
 					release: Option.none()
 				}),
 				id: TileId.make(row.item.id),
-				mark: Option.some(markOf(helperName(row.item), row.item)),
-				name: helperName(row.item)
+				mark: Option.some(markOf(workloadTitle(row.item), row.item)),
+				name: workloadTitle(row.item)
 			})
 		})),
 		...(Array.isArrayEmpty(held)

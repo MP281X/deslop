@@ -1,19 +1,32 @@
 import {assert, it} from '@effect/vitest'
 
-import {Array, DateTime, Duration, Number, Option, Predicate} from 'effect'
+import {Array, DateTime, Duration, Number, Option, Predicate, Struct} from 'effect'
 
 import {NoticeId, noticePayload} from '@deslop/runtime/server/notifications'
 
-import {crashLoop, deployNotices, diskOutlook, ramSince} from './policy.ts'
+import {crashLoop, crashesOf, deployNotices, diskOutlook, ramShortage} from './policy.ts'
 
-import {ItemId} from '#inventory/contract.ts'
-import {OUT_OF_MEMORY} from '#inventory/shared.ts'
-import {Disk} from '#metrics/contract.ts'
+import {OUT_OF_MEMORY, STOPPED_CLEAN} from '#inventory/shared.ts'
+import {AppStop, Disk, MachineSample} from '#metrics/contract.ts'
 
 const NOW = DateTime.makeUnsafe('2026-12-18T17:40:00Z')
 
 function minutesAgo(...minutes: readonly number[]) {
 	return Array.map(minutes, ago => DateTime.subtract(NOW, {minutes: ago}))
+}
+
+// The machine as one stored point of its history.
+function point(at: DateTime.Utc, used: {readonly memoryUsed?: number; readonly storageUsed?: number}) {
+	return MachineSample.make({
+		cpu: Option.none(),
+		measured: Duration.seconds(1),
+		memoryTotal: 16e9,
+		memoryUsed: used.memoryUsed ?? 0,
+		since: at,
+		step: Duration.minutes(1),
+		storageUsed: Option.fromUndefinedOr(used.storageUsed),
+		time: at
+	})
 }
 
 it('calls three starts within ten minutes a crash loop, and steady once thirty minutes pass without a start', () => {
@@ -27,22 +40,50 @@ it('calls three starts within ten minutes a crash loop, and steady once thirty m
 	assert.deepStrictEqual(crashLoop(minutesAgo(5, 25, 40, 42, 44), NOW), Option.some({restarts: 3, steady: false}))
 })
 
-it('times RAM from the first reading above 90 % and ends the run at or below it', () => {
-	const first = DateTime.subtract(NOW, {minutes: 12})
-	const start = ramSince(Option.none(), Option.some({at: first, share: 91}))
-	assert.deepStrictEqual(start, Option.some(first))
-	assert.deepStrictEqual(ramSince(start, Option.some({at: NOW, share: 95})), Option.some(first))
-	assert.deepStrictEqual(ramSince(start, Option.some({at: NOW, share: 90})), Option.none())
-	assert.deepStrictEqual(ramSince(start, Option.none()), Option.none())
+// The share said of RAM that used these shares of itself, one each minute, the newest now.
+function shortage(...shares: readonly number[]) {
+	const minutes = Array.map(Array.reverse(shares), (share, ago) =>
+		point(DateTime.subtract(NOW, {minutes: ago}), {memoryUsed: share * 16e7})
+	)
+	return Option.map(ramShortage(Array.reverse(minutes), NOW), Struct.get('share'))
+}
+
+it('says RAM is short once each of the last ten minutes was above 90 %, one of them unread or not', () => {
+	assert.deepStrictEqual(shortage(40, 50, ...Array.replicate(91, 10), 95), Option.some(95))
+	assert.deepStrictEqual(shortage(...Array.replicate(91, 9)), Option.some(91))
+	assert.deepStrictEqual(shortage(...Array.replicate(91, 8)), Option.none())
+	assert.deepStrictEqual(shortage(...Array.replicate(91, 5), 90, ...Array.replicate(91, 5)), Option.none())
+	assert.deepStrictEqual(shortage(...Array.replicate(91, 10), 90), Option.none())
+})
+
+it('names a crash loop from the journal alone, with its newest crash', () => {
+	const stop = {memory: Option.none(), ran: Option.none()}
+	const [crash, ...others] = crashesOf(
+		[
+			{
+				app: 'purcit-in-ostarie',
+				at: minutesAgo(1, 4, 9),
+				stops: [
+					AppStop.make({...stop, at: NOW, reason: STOPPED_CLEAN}),
+					AppStop.make({...stop, at: NOW, reason: 'Timed out'})
+				]
+			},
+			{app: 'trips', at: minutesAgo(30), stops: []}
+		],
+		NOW
+	)
+	assert.deepStrictEqual(
+		[crash?.app, crash?.reason, crash?.restarts, others.length],
+		['purcit-in-ostarie', Option.some('Timed out'), 3, 0]
+	)
 })
 
 // What is said of a disk of 1000 GB, from its use at each hour of the last day, read since `from`.
 function outlook(useAt: (hour: number) => number, from = 0) {
 	const storage = {
-		day: Array.map(Array.range(from * 4, 96), quarter => ({
-			storageUsed: Option.some(useAt(quarter / 4) * 1e9),
-			time: DateTime.subtract(NOW, {minutes: (96 - quarter) * 15})
-		})),
+		day: Array.map(Array.range(from * 4, 96), quarter =>
+			point(DateTime.subtract(NOW, {minutes: (96 - quarter) * 15}), {storageUsed: useAt(quarter / 4) * 1e9})
+		),
 		disks: [Disk.make({total: 1000e9, used: useAt(24) * 1e9})]
 	}
 	return Option.map(diskOutlook(storage, NOW), found => [Duration.toHours(found.left), found.grew / 1e9])
@@ -77,12 +118,10 @@ it('says when the disks fill only for growth that lasts', () => {
 
 it('words a crash loop as time-sensitive, and its all-clear as a passive replacement', () => {
 	const crash = {
-		item: ItemId.make('user:deslop-trips.service'),
+		app: 'trips',
 		memory: Option.some(390e6),
-		name: 'Trips',
 		reason: Option.some(OUT_OF_MEMORY),
 		restarts: 4,
-		source: Option.some('trips'),
 		steady: false
 	}
 	const [loop] = deployNotices({crashes: [crash], disk: Option.none(), ram: Option.none()})
@@ -94,7 +133,7 @@ it('words a crash loop as time-sensitive, and its all-clear as a passive replace
 			sound: 'default',
 			'thread-id': 'crashes'
 		},
-		id: NoticeId.make('crash:user:deslop-trips.service'),
+		id: NoticeId.make('crash:trips'),
 		path: '/?tile=trips'
 	})
 	const [steady] = deployNotices({crashes: [{...crash, steady: true}], disk: Option.none(), ram: Option.none()})

@@ -18,7 +18,7 @@ import {
 
 import {countOf} from '@deslop/components/format'
 
-import {AppId, ItemId, ProcessIdFromString, UnitId} from './contract.ts'
+import {ItemId, ProcessIdFromString, UnitId} from './contract.ts'
 import type {AppLifecycleEvent} from './contract.ts'
 import {RESTART_SCHEDULED, STARTED, entryTime, failureReason, stopsOf, within} from './runs.ts'
 import type {HourSpan} from './runs.ts'
@@ -252,7 +252,7 @@ export function startsByApp(journal: readonly AppLifecycleEvent[], span: HourSpa
 			const at = restartTimes(unit[1], span)
 			const stops = stopsOf(unit[1], span)
 			if (Array.isArrayEmpty(at) && Array.isArrayEmpty(stops)) return []
-			return [{at, id: AppId.make(`service:user:${unit[0]}`), stops}]
+			return [{app: String.replaceAll(unit[0], /^deslop-|\.service$/gu, ''), at, stops}]
 		})
 	)
 }
