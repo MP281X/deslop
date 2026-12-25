@@ -28,7 +28,7 @@ export const deep = makeLook({
 	lines: {giant: 0, rider: 0},
 	name: 'Under water',
 	// The ground, the leaves and the water have a meadow's colours, and every other land changes them. turned: such a colour c, more by the land's own hue than `tinted`. here: a colour of the ground, by its place in `tone`. under: c no brighter than `most`, so the net still shows on snow. dark: one of the water, by the land and its sky. lit: one of the light, by its air. wash: from the one to the other the brighter it is.
-	// open: a meadow's water that way. top: how high the ground is, or the lake on it. net: the light that waves gather, 1 on its threads, `drift` moves it. thread: only those.
+	// murk: a meadow's water that way. top: how high the ground is, or the lake on it. net: the light that waves gather, 1 on its threads, `drift` moves it. thread: only those.
 	own: `
 const vec3 GROUND[6] = vec3[6](vec3(0.035, 0.27, 0.42), vec3(0.04, 0.33, 0.46), vec3(0.07, 0.44, 0.50), vec3(0.20, 0.58, 0.50), vec3(0.64, 0.77, 0.47), vec3(0.97, 0.88, 0.56));
 const vec3 LEAF[4] = vec3[4](vec3(0.05, 0.32, 0.42), vec3(0.10, 0.48, 0.40), vec3(0.42, 0.66, 0.30), vec3(0.76, 0.80, 0.34));
@@ -55,7 +55,7 @@ vec3 wash(vec3 c) {
 float top(vec2 p) {
 	return max(hh(p), vein(p).z);
 }
-vec3 open(vec3 r) {
+vec3 murk(vec3 r) {
 	vec3 c = mix(vec3(0.015, 0.20, 0.36), vec3(0.06, 0.47, 0.58), smoothstep(-0.16, 0.03, r.y));
 	c = mix(c, vec3(0.04, 0.42, 0.55), smoothstep(0.03, 0.22, r.y));
 	c = mix(c, vec3(0.10, 0.58, 0.62), smoothstep(0.1, 0.55, r.y));
@@ -190,13 +190,13 @@ float thread(float v) {
 	vec2 v = band(g, r + 0.5);
 	c = mix(c, mix(tone[g.o + 7].rgb, vec3(1.0, 1.0, 0.86), v.x), v.y);
 	return mix(c, vec3(0.95, 1.0, 0.62), smoothstep(0.35, 0.6, wave(g.w, 75.0, 16.0) + r * 0.6) * 0.8);`,
-		haze: 'return mix(c * mix(vec3(1.0), lit(vec3(0.55, 0.95, 0.95)), clamp(d * 0.012, 0.0, 1.0)), wash(open((w - eye.xyz) / max(d, 0.1))), (1.0 - exp(-max(0.0, d - 10.0) * 0.0045)) * 0.96);',
+		haze: 'return mix(c * mix(vec3(1.0), lit(vec3(0.55, 0.95, 0.95)), clamp(d * 0.012, 0.0, 1.0)), wash(murk((w - eye.xyz) / max(d, 0.1))), (1.0 - exp(-max(0.0, d - 10.0) * 0.0045)) * 0.96);',
 		// A round window of light about the sun, a dark mirror all round it, and waves run through both.
 		sky: `
 	vec2 q = r.xz / max(r.y, 0.06);
 	float e = net(q * 0.3), a = distance(r, SUN), wavy = sin(q.x * 3.1 + q.y * 1.7 + tm.y * 0.5) * 0.035 + sin(q.y * 5.3 - q.x * 2.2 - tm.y * 0.7) * 0.022;
 	float m = 1.5 - a - wavy - (texture(paint, vec2(q.x * 0.5 + q.y * 0.2, q.y * 0.3)).r - 0.5) * 0.05;
-	vec3 c = open(r), s = mix(c, vec3(0.08, 0.52, 0.60), crisp(0.78, m) * 0.8);
+	vec3 c = murk(r), s = mix(c, vec3(0.08, 0.52, 0.60), crisp(0.78, m) * 0.8);
 	s = mix(s, vec3(0.32, 0.78, 0.74), crisp(1.02, m + (e - 0.6) * 0.2));
 	s = mix(s, vec3(0.72, 0.97, 0.84), crisp(1.16, m + (e - 0.6) * 0.25));
 	s = mix(s, vec3(0.32, 0.78, 0.74), crisp(0.88, e) * smoothstep(0.12, 0.4, r.y) * step(0.80, a) * 0.6);
