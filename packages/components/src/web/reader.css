@@ -15,15 +15,17 @@
 	overflow: hidden;
 }
 
-.ui-reader > .ui-head {
+.ui-reader > .ui-bar {
 	position: absolute;
 	/* Under the status bar, whose band is the reader's own black. */
 	inset: env(safe-area-inset-top) 0 auto;
 	z-index: 1;
+	border: 0;
+	background: none;
 	pointer-events: none;
 }
 
-.ui-reader > .ui-head > * {
+.ui-reader > .ui-bar > * {
 	pointer-events: auto;
 }
 
@@ -37,30 +39,45 @@ html:active-view-transition-type(design-detail-in):has(.ui-reader) {
 	view-transition-name: none;
 }
 
+/* What went wrong, after the title or, narrow, on its own line under it, as the iPhone's subtitle. */
+.ui-reader > .ui-bar > .ui-subtitle {
+	min-width: 0;
+	overflow: hidden;
+	color: var(--faint);
+	font: 400 0.75rem/1rem var(--font);
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+@media (width < 640px) {
+	.ui-reader > .ui-bar:has(> .ui-subtitle) {
+		grid-template-columns: minmax(0, 1fr);
+		row-gap: 0;
+		height: auto;
+		padding-bottom: 8px;
+	}
+	.ui-reader > .ui-bar > .ui-subtitle {
+		padding-inline: 8px;
+	}
+}
+
 /* Hidden, the bar including Back lets a tap through to the page, keeping the reading canvas chrome-free until hover, focus or middle tap. */
-.ui-reader > .ui-head > :not([role='alert']) {
+.ui-reader > .ui-bar > :not([role='alert']) {
 	opacity: 0;
 	pointer-events: none;
 }
 
 /* Hover, focus or an alert, such as a save that failed, shows the whole line on the canvas, so the words never sit on a scan; with no pages to read, as while a chapter loads, after it failed, or at the next chapter's place in the strip until its pages come, the line stays. */
-.ui-reader > .ui-head:is(:hover, :focus-within, :has([role='alert'])),
-.ui-reader:is([data-chrome], [data-pointed]) > .ui-head,
-.ui-reader:is(:not(:has(.ui-strip)), :has(.ui-strip > :not([aria-hidden]) > .ui-page-status)) > .ui-head {
+.ui-reader > .ui-bar:is(:hover, :focus-within, :has([role='alert'])),
+.ui-reader:is([data-chrome], [data-pointed]) > .ui-bar,
+.ui-reader:is(:not(:has(.ui-strip)), :has(.ui-strip > :not([aria-hidden]) > .ui-page-status)) > .ui-bar {
 	background: var(--canvas);
 }
 
-.ui-reader > .ui-head:is(:hover, :focus-within, :has([role='alert'])) > *,
-.ui-reader:is([data-chrome], [data-pointed]) > .ui-head > *,
-.ui-reader:is(:not(:has(.ui-strip)), :has(.ui-strip > :not([aria-hidden]) > .ui-page-status)) > .ui-head > * {
+.ui-reader > .ui-bar:is(:hover, :focus-within, :has([role='alert'])) > *,
+.ui-reader:is([data-chrome], [data-pointed]) > .ui-bar > *,
+.ui-reader:is(:not(:has(.ui-strip)), :has(.ui-strip > :not([aria-hidden]) > .ui-page-status)) > .ui-bar > * {
 	opacity: 1;
 	pointer-events: auto;
-}
-
-.ui-reader > .ui-head > .ui-back {
-	display: inline-flex;
-	margin-inline-start: -8px;
-	background: var(--canvas);
 }
 
 .ui-reader-page {

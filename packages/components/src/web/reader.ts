@@ -6,37 +6,36 @@ import type {View} from 'effect/ui'
 import type {Html} from 'effect/ui/html'
 
 import {Icon} from './icon.ts'
-import {ROW_OPEN, RowLink} from './menu.ts'
+import {crumbs} from './shell.ts'
 
 import type {Press, SymbolName} from '#src/shared/model.ts'
 import type {Tone} from '#src/shared/tokens.ts'
 
-// The reader: whole pages on black without bars. Back, the title and where the reader stands show on hover or focus, while the reader carries `data-chrome`, as for a moment after a chapter opens or the middle of the page is tapped, and whenever no pages show; an alert always shows.
+// The reader: whole pages on black without bars. The app's icon that leads back, the title and where the reader stands show on hover or focus, while the reader carries `data-chrome`, as for a moment after a chapter opens or the middle of the page is tapped, and whenever no pages show; an alert always shows.
 export function Reader<M>(
 	h: Html.H<M>,
 	options: {
-		// Where Back leads: the list the chapter was opened from. Plain and modified clicks follow the same address.
+		// The app's name in the catalog, such as `opm`, and in its bar.
+		readonly app: string
+		// Where its icon leads: the list the chapter was opened from. Plain and modified clicks follow the same address.
 		readonly back: {readonly href: string; readonly label: string; readonly press: Press}
 		// Where the reader stands, such as 3 of 20, or what went wrong, which an alert announces and keeps in sight.
 		readonly line: Option.Option<{readonly alert: boolean; readonly text: string}>
+		readonly name: string
 		readonly page: View.Input<M>
 		readonly title: string
 	}
 ) {
 	return h.main
 		.class('ui-reader')
-		.attr('data-reader', '')
+		.attrs({'data-app': options.app, 'data-reader': ''})
 		.children(
-			h.header.class('ui-head').children(
-				options.back
-					.press(
-						RowLink(h, Option.some(options.back.href))
-							.class('ui-icon-button ui-back')
-							.attrs({'aria-label': `Back to ${options.back.label}`, 'data-back': '', title: options.back.label}),
-						ROW_OPEN
-					)
-					.children(Icon(h, 'chevron.left')),
-				h.h1.children(options.title),
+			h.header.class('ui-bar').children(
+				h.div
+					.class('ui-bar-start')
+					.children(
+						...crumbs(h, {...options, opened: Option.some({back: Option.some(options.back), title: options.title})})
+					),
 				Option.getOrUndefined(
 					Option.map(options.line, line =>
 						h.span

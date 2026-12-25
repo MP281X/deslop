@@ -10,7 +10,6 @@ import {LEAVE} from './menu.ts'
 import {ListPlace} from './place.ts'
 
 import type {Press} from '#src/shared/model.ts'
-import type {Tone} from '#src/shared/tokens.ts'
 
 function rowOf(opened: HTMLElement) {
 	return `[data-row-link][href="${CSS.escape(opened.dataset['opened'] ?? '')}"]`
@@ -94,37 +93,11 @@ export function Opened<M>(
 		// The address of its row.
 		readonly href: string
 		readonly label: string
-		// Opened from another open item, which Back leads to beside the list as well.
-		readonly within: boolean
 	}
 ) {
 	const section = h.section
 		.key(`${options.chosen ? 'opened' : 'shown'}:${options.href}`)
 		.class('ui-opened')
-		.attrs({
-			'aria-label': options.label,
-			'data-opened': options.href,
-			'data-within': options.within ? '' : undefined,
-			tabindex: '-1'
-		})
+		.attrs({'aria-label': options.label, 'data-opened': options.href, tabindex: '-1'})
 	return options.chosen ? section.onMount(HoldOpened({})) : section
-}
-
-// What the open side starts with: the way back where there is one, its mark, its name and how it stands.
-export function OpenedHead<M>(
-	h: Html.H<M>,
-	options: {
-		readonly back?: View.Input<M>
-		readonly end: View.Input<M>
-		readonly endTone?: Tone | undefined
-		readonly lead: View.Input<M>
-		readonly title: string
-	}
-) {
-	return h.header.children(
-		options.back,
-		options.lead,
-		h.h2.children(options.title),
-		h.span.attr('data-tone', options.endTone).children(options.end)
-	)
 }

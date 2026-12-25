@@ -36,7 +36,7 @@
 }
 
 /* A logo fills its square. */
-:is(.ui-row, .ui-opened > header) > .ui-mark:not([data-large]) {
+:is(.ui-row, .ui-crumb, .ui-opened > header) > .ui-mark:not([data-large]) {
 	background: none;
 
 	> img:not([data-pixel]) {
@@ -126,11 +126,5 @@
 	> img[data-pixel] {
 		width: 28px;
 		height: 28px;
-	}
-}
-
-@media (pointer: coarse) {
-	.ui-row {
-		min-height: calc(var(--touch) + 1px);
 	}
 }
