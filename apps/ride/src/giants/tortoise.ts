@@ -157,18 +157,10 @@ class Tortoise extends Beast {
 		return this.y + Number.max(shell, ball > 0 ? this.heart + Math.sqrt(ball) : 0)
 	}
 
-	protected touch(rider: Rider, dt: number) {
-		// Not again on the way up from it.
-		if (this.isAtNose(rider, 0.9) && (!rider.air || (rider.thrown > 0.3 && rider.vy < 20))) return 'bounces'
+	// Down on its back: hard into its mouth breaks the heart, anywhere else throws you off.
+	private landed(rider: Rider) {
 		const ahead = this.ahead(rider)
 		const across = this.across(rider)
-		if (!rider.air || !Number.between(ahead, {maximum: 48, minimum: -0.8 * this.clay()})) return 'misses'
-		// A friend holds it down. Whoever it threw off its own nose is not that friend.
-		if (this.tip > 0.5 && rider.sure && rider.thrown > 2.5) {
-			if (this.isAt(rider, BALL * this.clay() + 2)) return 'breaks'
-			this.draw(rider, dt)
-		}
-		if (rider.hold && rider.thrown > 0.4 && Number.between(ahead, {maximum: 24, minimum: -6})) this.guide(rider, dt, 34)
 		const top = this.top(ahead, across)
 		if (!Number.between(rider.y, {maximum: top, minimum: this.y + 6})) return 'misses'
 		if (rider.vy > 0) {
@@ -176,6 +168,20 @@ class Tortoise extends Beast {
 			return 'misses'
 		}
 		return rider.vy < -SLAM && Math.hypot(ahead, across) < MOUTH * this.size ? 'breaks' : 'bounces'
+	}
+
+	protected touch(rider: Rider, dt: number) {
+		// Not again on the way up from it.
+		if (this.isAtNose(rider, 0.9) && (!rider.air || (rider.thrown > 0.3 && rider.vy < 20))) return 'bounces'
+		const ahead = this.ahead(rider)
+		if (!rider.air || !Number.between(ahead, {maximum: 48, minimum: -0.8 * this.clay()})) return 'misses'
+		// A friend holds it down. Whoever it threw off its own nose is not that friend.
+		if (this.tip > 0.5 && rider.sure && rider.thrown > 2.5) {
+			if (this.isAt(rider, BALL * this.clay() + 2)) return 'breaks'
+			this.draw(rider, dt)
+		}
+		if (rider.hold && rider.thrown > 0.4 && Number.between(ahead, {maximum: 24, minimum: -6})) this.guide(rider, dt, 34)
+		return this.landed(rider)
 	}
 
 	override answer(rider: Rider, met: Met) {
