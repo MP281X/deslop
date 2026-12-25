@@ -186,6 +186,7 @@ it('keeps the seat printed on the pass over the seat in the confirmation, in any
 	const seatless = ticket(pass('N1', NOWHERE))
 	const reissued = ticket(pass('N1', Option.some('14C')))
 	for (const order of [
+		[ticket(pass('N1', Option.some('12A'))), reissued],
 		[pdf, reissued],
 		[reissued, pdf],
 		[pdf, seatless, reissued],

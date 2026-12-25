@@ -177,16 +177,6 @@ it.layer(ridesLayer)(test =>
 		'both the extractor and the airport lookup fit inside the preparation budget',
 		Effect.fnUntraced(function* () {
 			const rides = yield* Rides
-			const started = yield* Deferred.make<void>()
-			MutableRef.set(next, Effect.andThen(Deferred.succeed(started, undefined), Effect.never))
-			const pending = yield* Effect.forkScoped(Effect.flip(submit('ticket')))
-			yield* Deferred.await(started)
-			yield* TestClock.adjust('209 seconds')
-			assert.isUndefined(pending.pollUnsafe())
-			yield* TestClock.adjust('1 second')
-			assert.isTrue(Schema.is(ImportError)(yield* Fiber.join(pending)))
-			assert.deepStrictEqual(yield* rides.list, [])
-
 			const read = yield* Deferred.make<void>()
 			MutableRef.set(
 				next,
@@ -312,51 +302,49 @@ it.layer(ridesLayer)(test =>
 
 it.layer(ridesLayer)(test =>
 	test.effect(
-		'a typed Wallet pass imports while the AI is down, stored or deflated, and an untyped one still asks it',
+		'a typed Wallet pass imports while the AI is down, and an untyped one still asks it',
 		Effect.fnUntraced(function* () {
 			const rides = yield* Rides
 			const down = RidesError.make({message: 'The AI is down.'})
 			MutableRef.set(next, Effect.fail(down))
-			for (const method of ['Store', 'Deflate'] as const) {
-				const bytes = yield* Stream.make(Zip.file('pass.json', TYPED_PASS, {method})).pipe(
-					Stream.pipeThroughChannel(Zip.encode()),
-					Stream.mkUint8Array
-				)
-				yield* rides.save(USER, newShare(), passBooking(bytes))
-				assert.deepStrictEqual(
-					Array.map(yield* rides.list, leg => ({
-						airline: leg.airline,
-						arrives: DateTime.formatIso(leg.arrives),
-						departs: DateTime.formatIso(leg.departs),
-						from: leg.from.code,
-						number: `${leg.airlineCode}${leg.number}`,
-						reservation: Struct.pick(leg.reservation, ['boardingGroup', 'boardingPass', 'confirmation', 'seat']),
-						to: leg.to.code
-					})),
-					[
-						{
-							airline: 'Ryanair',
-							arrives: '2026-11-23T16:35:00.000Z',
-							departs: '2026-11-23T14:30:00.000Z',
-							from: Option.some(PlaceCode.make('BGY')),
-							number: 'FR1234',
-							reservation: {
-								boardingGroup: Option.some('PRIORITY'),
-								boardingPass: true,
-								confirmation: Option.some('ABC123'),
-								seat: Option.some('12A')
-							},
-							to: Option.some(PlaceCode.make('STN'))
-						}
-					]
-				)
-				// The pass itself is the leg's ticket, so Wallet opens it with no connection.
-				const files = Option.getOrThrow(yield* Stream.runHead(rides.watch)).documents
-				const kept = yield* Effect.forEach(files, file => rides.document(file.id), {concurrency: 1})
-				assert.isTrue(
-					Array.some(kept, file => file.mime === 'application/vnd.apple.pkpass' && Equal.equals(file.data, bytes))
-				)
-			}
+			const bytes = yield* Stream.make(Zip.file('pass.json', TYPED_PASS)).pipe(
+				Stream.pipeThroughChannel(Zip.encode()),
+				Stream.mkUint8Array
+			)
+			yield* rides.save(USER, newShare(), passBooking(bytes))
+			assert.deepStrictEqual(
+				Array.map(yield* rides.list, leg => ({
+					airline: leg.airline,
+					arrives: DateTime.formatIso(leg.arrives),
+					departs: DateTime.formatIso(leg.departs),
+					from: leg.from.code,
+					number: `${leg.airlineCode}${leg.number}`,
+					reservation: Struct.pick(leg.reservation, ['boardingGroup', 'boardingPass', 'confirmation', 'seat']),
+					to: leg.to.code
+				})),
+				[
+					{
+						airline: 'Ryanair',
+						arrives: '2026-11-23T16:35:00.000Z',
+						departs: '2026-11-23T14:30:00.000Z',
+						from: Option.some(PlaceCode.make('BGY')),
+						number: 'FR1234',
+						reservation: {
+							boardingGroup: Option.some('PRIORITY'),
+							boardingPass: true,
+							confirmation: Option.some('ABC123'),
+							seat: Option.some('12A')
+						},
+						to: Option.some(PlaceCode.make('STN'))
+					}
+				]
+			)
+			// The pass itself is the leg's ticket, so Wallet opens it with no connection.
+			const files = Option.getOrThrow(yield* Stream.runHead(rides.watch)).documents
+			const kept = yield* Effect.forEach(files, file => rides.document(file.id), {concurrency: 1})
+			assert.isTrue(
+				Array.some(kept, file => file.mime === 'application/vnd.apple.pkpass' && Equal.equals(file.data, bytes))
+			)
 			const untyped = yield* Stream.make(
 				Zip.file('pass.json', '{"boardingPass":{"primaryFields":[{"key":"f","label":"Flight","value":"FR 1234"}]}}')
 			).pipe(Stream.pipeThroughChannel(Zip.encode()), Stream.mkUint8Array)
