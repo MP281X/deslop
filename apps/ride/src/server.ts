@@ -10,7 +10,7 @@ import {Rooms} from '#room/server.ts'
 
 runApp({
 	icon,
-	maxFrameSize: ByteSize.kibibytes(8),
+	maxFrameSize: ByteSize.kibibytes(32),
 	routes: Layer.provide(
 		layerRpc({
 			disableTracing: true,

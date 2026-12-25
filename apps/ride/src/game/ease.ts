@@ -1,7 +1,7 @@
 // How much a phone that cannot hold sixty pictures a second is spared: 0 draws all of it, 1 the least. Judged twice a second and moved in steps too small to see.
 import {Number} from 'effect'
 
-import {clamp} from '#rig/space.ts'
+import {clamp} from '#rules/math.ts'
 
 // So many spells in a row have to be good before it tries to draw more.
 const SURE = 4

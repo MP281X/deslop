@@ -1,175 +1,116 @@
-// The painted sky: clouds round a great swirl, over far mountains.
-import {Array, Number} from 'effect'
+// The sky: a flat sun in dots, two bands of heaped clouds, mist at the foot. And the rain.
+import {Array} from 'effect'
 
-import {Dome, HIGH, LOW, WIDE} from './dome.ts'
-import type {SkyPlace} from './dome.ts'
-import type {Stage} from './stage.ts'
+import {WORDS} from './words.ts'
+import {WORLD_GLSL} from './world.ts'
 
-import {Dice} from '#game/dice.ts'
-import {length, mix, smooth} from '#rig/space.ts'
+import {Chance} from '#shape/chance.ts'
 
-// The clouds are laid three times: size of a stroke, and how near a cloud's edge it must be.
-const LAYERS: readonly Layer[] = [
-	{edge: 9, layer: 0, size: 0.06},
-	{edge: 0.2, layer: 1, size: 0.034},
-	{edge: 0.09, layer: 2, size: 0.0175}
-]
-// The middle of the great swirl.
-const SWIRL_X = 0.1
-const SWIRL_Y = 0.52
-const OCTAVES = [0.5, 0.25, 0.125, 0.0625, 0.03125]
-type Layer = {readonly edge: number; readonly layer: number; readonly size: number}
+const DROPS = 1500
 
-function part(n: number) {
-	return n - Math.floor(n)
-}
+export const SKY_VS = `${WORLD_GLSL}
+layout(location=0) in vec2 position;
+out vec3 vD;
+void main(){
+  vec4 p=uUnview*vec4(position,1.,1.);
+  vD=p.xyz/p.w-uEye;
+  gl_Position=vec4(position,.999999,1.);
+}`
 
-function grain(x: number, y: number) {
-	const a = part(x * 0.1031)
-	const b = part(y * 0.1031)
-	const d = a * (b + 33.33) + b * (a + 33.33) + a * (a + 33.33)
-	return part((a + b + d * 2) * (a + d))
-}
+// The sun stands low in the north west, over the edge of the town.
+// oxlint-disable-next-line @deslop/lint/no-restricted-syntax -- GLSL source: its figures are shader code, not interface text.
+export const SKY_FS = `${WORDS}
+in vec3 vD;
+uniform sampler2D t_clouds;
+out vec4 o;
+const float AZ=-.12;
+void main(){
+  vec3 d=normalize(vD);
+  float az=atan(d.x,-d.z);
+  vec2 p=vec2(az*1.5,d.y*3.2);
+  vec3 c=mix(uS1,uS0,smoothstep(.02,.62,d.y+(N4(p*16.).r-.5)*.10));
+  vec2 sp=vec2(atan(sin(az-AZ),cos(az-AZ)),(d.y-mix(.20,.27,uNight))*1.1);
+  float sr=length(sp)*(1.+1.3*uNight),rag=(N4(vec2(atan(sp.y,sp.x)*9.,3.)).r-.5)*.012;
+  c=mix(c,uS2,smoothstep(.175,.170,sr+rag));
+  float hd=length(fract(gl_FragCoord.xy/(6.*uDpr))-.5);
+  c=mix(c,uS2,step(hd,.42*smoothstep(.42,.17,sr))*step(.176,sr)*.55);
+  for(int L=0;L<2;L++){
+    bool near=L==1;
+    vec2 q=vec2(az*(near?.31831:.47746)+uT*(near?.0014:.0006)+float(L)*.31,(d.y-(near?.10:.03))/(near?.66:.40));
+    vec4 k=textureGrad(t_clouds,vec2(q.x,(near?.5:.0)+clamp(q.y,.004,.996)*.5),vec2(.0004,0.),vec2(0.,.0004));
+    if(q.y<=.004||q.y>=.996) continue;
+    vec3 cl=mix(mix(uC1,uShade,.30),uC1,smoothstep(.32,.42,k.r));
+    cl=mix(cl,uC0,smoothstep(.70,.82,k.r));
+    cl=mix(cl,uInkC,k.g*.8*(near?.9:.45));
+    if(!near) cl=mix(cl,uFog,.35);
+    c=mix(c,cl,k.a*(1.-uRain*.25));
+  }
+  c=mix(c,fogAt(d),smoothstep(.20,-.02,d.y)*.80*min(1.,.8+.3*uFogK));
+  field(uEye+d*700.);
+  o=vec4(style(c,uEye+d*700.),0.);
+}`
 
-function cloudy(x: number, y: number) {
-	const i = Math.floor(x)
-	const j = Math.floor(y)
-	const f = smooth(0, 1, x - i)
-	const g = smooth(0, 1, y - j)
-	const a = grain(i, j)
-	const b = grain(Number.increment(i), j)
-	const c = grain(i, Number.increment(j))
-	const d = grain(Number.increment(i), Number.increment(j))
-	return a + (b - a) * f + (c - a) * g + (a - b - c + d) * f * g
-}
+// oxlint-disable-next-line @deslop/lint/no-restricted-syntax -- GLSL source: its figures are shader code, not interface text.
+export const RAIN_VS = `${WORLD_GLSL}
+layout(location=0) in vec2 position;
+layout(location=1) in vec4 a;
+out float k,y;
+void main(){
+  vec3 p;
+  if(a.w>.72){
+    p=vec3(uMe.x+a.x*14.-7.,uMe.y+.02,uMe.z+a.y*16.-8.);
+    float t=fract(uT*2.2+a.z)*.99,e=a.w>.86?1.:-1.;
+    vec3 s=normalize(vec3(uEye.z-p.z,0.,p.x-uEye.x));
+    p+=s*(e*(.02+t*.07)+position.x*.005)+vec3(0.,position.y*.05*(1.-t)+sin(t*3.14)*.05,0.);
+    k=(1.-t)*.8;
+  }else{
+    float sp=9.+a.z*4.;
+    vec3 f=normalize(vec3(.10,-1.,.02));
+    p=vec3(uEye.x+a.x*16.-8.,uEye.y+6.-mod(uT*sp+a.w*37.,11.),uEye.z+a.y*16.-8.);
+    p-=f*position.y*(.30+.35*a.z);
+    p+=normalize(cross(f,uEye-p))*position.x*.0035;
+    k=.10+.32*a.z;
+  }
+  y=position.y;
+  gl_Position=uView*vec4(p,1.);
+}`
 
-function clouds(x: number, y: number) {
-	const at = {sum: 0, x, y}
-	for (const weight of OCTAVES) {
-		at.sum += weight * cloudy(at.x, at.y)
-		const next = 1.6 * at.x + 1.2 * at.y + 7.1
-		at.y = -1.2 * at.x + 1.6 * at.y + 7.1
-		at.x = next
-	}
-	return at.sum
-}
+export const RAIN_FS = `${WORLD_GLSL}
+in float k,y;
+out vec4 o;
+void main(){ o=vec4(uSunC*1.05,k*(1.-abs(y-.4))); }`
 
-function ragged(x: number, y: number) {
-	return 1 - 2 * Math.abs(cloudy(x, y) - 0.5)
-}
+export class Rain {
+	private readonly gl: WebGL2RenderingContext
+	private readonly vao: WebGLVertexArrayObject
+	private readonly buffers: readonly [WebGLBuffer, WebGLBuffer]
 
-// Above 0 there is a cloud.
-function cloud(x: number, y: number) {
-	const dx = x - SWIRL_X
-	const dy = (y - SWIRL_Y) * 1.25
-	const away = length(dx, dy)
-	const angle = Math.atan2(dy, dx)
-	const turned = angle + 3.1 * Math.exp(-away * 1.5)
-	const u = Math.cos(turned) * away
-	const v = Math.sin(turned) * away
-	const wx = clouds(u * 3 + 3, v * 3 + 3) - 0.5
-	const wy = clouds(u * 3 + 20, v * 3 + 20) - 0.5
-	return (
-		clouds(u * 3.4 + wx * 1.5 + 11, v * 3.8 + wy * 1.5 + 11) +
-		Math.sin(away * 17 - angle + wx * 5) * 0.085 +
-		ragged(u * 11 + wx * 5, v * 11 + wy * 5) * 0.085 +
-		ragged(u * 25 + wx * 7, v * 25 + wy * 7) * 0.04 +
-		smooth(0.34, 0.02, y) * 0.13 -
-		0.6 -
-		smooth(0.28, 0.06, away) * 0.16
-	)
-}
-
-function colourOf(x: number, y: number, inside: number, chance: number) {
-	const high = y + (chance - 0.5) * 0.09
-	if (inside < 0) return Array.countBy([0.56, 0.36, 0.2, 0.09], step => high <= step)
-	const light = (inside - cloud(x + 0.03, y + 0.024)) * 7 + (chance - 0.5) * 0.2 - inside * 1.1
-	return 5 + Array.countBy([0.34, 0.1, -0.16, -0.45], step => light <= step)
-}
-
-// The far mountains' edge.
-function ridge(x: number) {
-	return 0.035 + 0.05 * clouds(x * 3 + 40, 1) + 0.03 * cloudy(x * 9, 4)
-}
-
-class Laying {
-	private readonly dice = new Dice(4242)
-	private readonly dome: Dome
-
-	constructor(stage: Stage) {
-		// Which of the sky's colours a stroke has, and when it changes.
-		this.dome = new Dome(stage, 'heaven(int(c.r * 255.0 + 0.5), c.g, a.y)')
-	}
-
-	private put(stroke: SkyPlace, colour: number) {
-		const chance = this.dice.next()
-		this.dome.put({...stroke, chance, colour: [colour / 255, chance, 0]})
+	constructor(gl: WebGL2RenderingContext) {
+		const chance = new Chance(3)
+		this.gl = gl
+		this.vao = gl.createVertexArray()
+		this.buffers = [gl.createBuffer(), gl.createBuffer()]
+		gl.bindVertexArray(this.vao)
+		gl.bindBuffer(gl.ARRAY_BUFFER, this.buffers[0])
+		gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, 0, 1, 0, -1, 1, 1, 1]), gl.STATIC_DRAW)
+		gl.enableVertexAttribArray(0)
+		gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0)
+		gl.bindBuffer(gl.ARRAY_BUFFER, this.buffers[1])
+		gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(Array.makeBy(DROPS * 4, () => chance.r())), gl.STATIC_DRAW)
+		gl.enableVertexAttribArray(1)
+		gl.vertexAttribPointer(1, 4, gl.FLOAT, false, 0, 0)
+		gl.vertexAttribDivisor(1, 1)
 	}
 
-	private keeps(inside: number, step: Layer) {
-		if (Math.abs(inside) <= step.edge) return true
-		if (step.layer === 1 && this.dice.next() < 0.2) return true
-		return inside > 0 && this.dice.next() < 0.55
+	draw() {
+		this.gl.bindVertexArray(this.vao)
+		this.gl.drawArraysInstanced(this.gl.TRIANGLE_STRIP, 0, 4, DROPS)
 	}
 
-	private sky(step: Layer, x: number, y: number) {
-		if (this.dice.next() > Math.cos(Number.max(0, y)) + 0.06) return
-		const px = x + (this.dice.next() - 0.5) * step.size * 1.6
-		const py = y + (this.dice.next() - 0.5) * step.size * 0.8
-		const inside = cloud(px, py)
-		if (!this.keeps(inside, step)) return
-		const round = Math.atan2(py - SWIRL_Y, px - SWIRL_X) + 1.57 + (cloudy(px * 5 + 9, py * 5) - 0.5) * 1.5
-		const angle = mix(round, (this.dice.next() - 0.5) * 0.3, smooth(0.3, 0.05, py))
-		const long = step.size * (0.8 + this.dice.next() * 0.5)
-		this.put(
-			// Every row lies on the one below it, whichever tile it is in.
-			{angle, layer: step.layer + (y - LOW) / 2, long, wide: step.size * 0.36, x: px, y: py},
-			colourOf(px, py, inside, this.dice.next())
-		)
+	dispose() {
+		this.gl.deleteVertexArray(this.vao)
+		Array.forEach(this.buffers, buffer => {
+			this.gl.deleteBuffer(buffer)
+		})
 	}
-
-	private hillColour(high: number) {
-		if (high > -0.012 && this.dice.next() < 0.5) return 12
-		return this.dice.next() < 0.55 ? 10 : 11
-	}
-
-	private hill(x: number) {
-		const top = ridge(x)
-		const steep = (ridge(x + 0.02) - top) / 0.02
-		const down = {y: top}
-		while (down.y > LOW) {
-			const px = x + (this.dice.next() - 0.5) * 0.02
-			const py = down.y + (this.dice.next() - 0.5) * 0.008
-			const angle = steep + (this.dice.next() - 0.5) * 0.35
-			const long = 0.026 + this.dice.next() * 0.016
-			this.put({angle, layer: 3 + (x + WIDE) / 3, long, wide: 0.0085, x: px, y: py}, this.hillColour(down.y - top))
-			down.y -= 0.017
-		}
-	}
-
-	// Hands back after every row.
-	*lay() {
-		for (const step of LAYERS) {
-			const at = {x: -WIDE, y: LOW}
-			while (at.y < HIGH) {
-				at.x = -WIDE
-				while (at.x < WIDE) {
-					this.sky(step, at.x, at.y)
-					at.x += step.size * 1.15
-				}
-				at.y += step.size * 0.52
-				yield false
-			}
-		}
-		const at = {x: -WIDE}
-		while (at.x < WIDE) {
-			this.hill(at.x)
-			at.x += 0.008
-		}
-		return [this.dome]
-	}
-}
-
-export function painting(stage: Stage) {
-	return new Laying(stage).lay()
 }

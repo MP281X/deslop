@@ -1,14 +1,10 @@
-// The menu's own symbols, 24 by 24, one stroke, as round as the riders.
+// The menu's own symbols, 24 by 24, one stroke.
 export const ICONS = {
+	boss: 'M5 4h14v16H5zM15 12h.01M9 4v16',
 	feel: 'M4 17a8 8 0 1 1 16 0M12 17l4-6',
 	gear: 'M3 7h9M18 7h3M3 17h3M12 17h9M12 7a3 3 0 1 0 6 0a3 3 0 1 0-6 0M6 17a3 3 0 1 0 6 0a3 3 0 1 0-6 0',
-	giants:
-		'M12 21c-3.2 0-5-3-5-6s2-4 5-4s5 1 5 4s-1.8 6-5 6zM8.500 11.500C5 10 4 7 4 3M4.600 7.500L2 6M15.500 11.500c3.500-1.500 4.500-4.500 4.500-8.500M19.400 7.500L22 6',
-	gifts: 'M4 11h16v9H4zM3 7h18v4H3zM12 7v13M12 7C9 7 7 6 7 4.500S10 3 12 7c2-4 5-4 5-2.500S15 7 12 7',
-	land: 'M2 18c3-9 6-10 9-4c2-6 6-7 11 4zM8 14.500c1-1 2-1 3-.5',
 	look: 'M12 3a9 9 0 1 0 0 18zM12 3a9 9 0 0 1 0 18',
-	start: 'M4 5v5h5M4.500 10A8.300 8.300 0 1 1 4 14',
-	steering: 'M7 8l-4 4l4 4M17 8l4 4l-4 4M9.500 12a2.500 2.500 0 1 0 5 0a2.500 2.500 0 1 0-5 0',
-	together:
-		'M3 17a3 3 0 1 0 6 0a3 3 0 1 0-6 0M15 17a3 3 0 1 0 6 0a3 3 0 1 0-6 0M6 10c1-7 11-7 12 0M15 8l3 2.500L20.500 8'
+	place: 'M4 20h16M6 20V8l6-4l6 4v12M10 20v-5h4v5',
+	restart: 'M4 12a8 8 0 1 0 2.3-5.7L4 8.5M4 4v4.5h4.5',
+	start: 'M4 5v5h5M4.5 10A8.3 8.3 0 1 1 4 14'
 } as const

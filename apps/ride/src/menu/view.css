@@ -1,11 +1,18 @@
-/* design-scale: off -- the game paints its own page: cream, ink and the red of the heart over a canvas. */
+/* design-scale: off -- the game paints its own dark-first canvas: ink, bone, and crimson. */
+/* Everything here is fixed; the game reads this to keep its marks off the clock and the home bar. */
+body {
+	box-sizing: border-box;
+	padding-block: env(safe-area-inset-top) env(safe-area-inset-bottom);
+	padding-inline: env(safe-area-inset-left) env(safe-area-inset-right);
+}
+
 html,
 body {
-	background: #4073d9;
+	background: #0b0b0b;
 	block-size: 100%;
-	color: #2a2030;
+	color: #efe9da;
 	font:
-		500 15px/1.2 ui-rounded,
+		500 14px/1.25 ui-sans-serif,
 		system-ui,
 		sans-serif;
 	margin: 0;
@@ -27,51 +34,69 @@ canvas {
 	position: fixed;
 }
 
+#hands,
+#hud {
+	pointer-events: none;
+	z-index: 2;
+}
+
 .on canvas {
 	opacity: 1;
 }
 
-/* Where the thumb goes, while nobody plays. */
-#thumb {
-	block-size: 64px;
-	border: 5px solid #fff6e2;
-	border-radius: 50%;
-	box-sizing: content-box;
-	inline-size: 64px;
-	inset-block-end: max(3.5vh, 26px);
-	inset-inline-start: 50%;
-	margin-inline-start: -32px;
-	opacity: 0;
-	pointer-events: none;
+#again,
+#full {
+	-webkit-appearance: none;
+	appearance: none;
+	background: none;
+	block-size: 44px;
+	border: 0;
+	color: #efe9da;
+	cursor: pointer;
+	display: grid;
+	filter: drop-shadow(0 0 1.5px #0b0b0b) drop-shadow(0 0 1px #0b0b0b);
+	inline-size: 44px;
+	inset-block-start: max(10px, env(safe-area-inset-top));
+	inset-inline-end: calc(58px + env(safe-area-inset-right));
+	margin: 0;
+	padding: 11px;
+	place-items: center;
 	position: fixed;
+	touch-action: none;
+	z-index: 4;
 }
 
-#thumb::after {
-	background: #fff6e2;
-	border-radius: 50%;
-	content: '';
-	inset: 7px;
-	position: absolute;
-	transform: scale(0.2);
-	transition: transform 90ms;
+#again svg,
+#full svg {
+	block-size: 20px;
+	fill: none;
+	inline-size: 20px;
+	stroke: currentcolor;
+	stroke-linecap: round;
+	stroke-linejoin: round;
+	stroke-width: 2.2;
 }
 
-#thumb.down::after {
-	transform: scale(1);
+#again {
+	inset-inline-end: calc(106px + env(safe-area-inset-right));
 }
 
-.demo #thumb {
-	opacity: 1;
+#full .out {
+	display: none;
 }
 
-body:has(.menu-panel) #thumb {
-	opacity: 0;
+#full.on .in {
+	display: none;
+}
+
+#full.on .out {
+	display: block;
 }
 
 /* It says so by itself when no picture came, whatever went wrong. */
 #sorry {
 	animation: sorry 0s 20s both;
-	color: #fff6e2;
+	color: #efe9da;
 	inset: auto 24px 40%;
 	line-height: 1.4;
 	padding: 24px;
@@ -79,6 +104,7 @@ body:has(.menu-panel) #thumb {
 	text-align: center;
 	text-decoration: none;
 	visibility: hidden;
+	z-index: 5;
 }
 
 .failed #sorry {
@@ -96,20 +122,28 @@ body:has(.menu-panel) #thumb {
 	}
 }
 
+.menu {
+	position: relative;
+	z-index: 4;
+}
+
 .menu button {
 	-webkit-appearance: none;
 	appearance: none;
 	background: none;
 	border: 0;
 	color: inherit;
+	cursor: pointer;
 	font: inherit;
 	margin: 0;
 	padding: 0;
-	touch-action: manipulation;
+	touch-action: none;
 }
 
-.menu :focus-visible {
-	outline: 2px solid #ee3a2a;
+.menu :focus-visible,
+#again:focus-visible,
+#full:focus-visible {
+	outline: 2px solid #d8210f;
 	outline-offset: -2px;
 }
 
@@ -121,40 +155,41 @@ body:has(.menu-panel) #thumb {
 	stroke: currentcolor;
 	stroke-linecap: round;
 	stroke-linejoin: round;
-	stroke-width: 2.4;
+	stroke-width: 2.2;
 }
 
 .menu .menu-corner {
 	block-size: 44px;
-	color: #fff6e2;
-	filter: drop-shadow(0 0 1.5px #2a2030) drop-shadow(0 0 1px #2a2030);
+	color: #efe9da;
+	filter: drop-shadow(0 0 1.5px #0b0b0b) drop-shadow(0 0 1px #0b0b0b);
 	inline-size: 44px;
 	inset-block-start: max(10px, env(safe-area-inset-top));
-	inset-inline-end: 10px;
+	inset-inline-end: calc(10px + env(safe-area-inset-right));
 	padding: 11px;
 	position: fixed;
 }
 
 .menu .menu-start {
-	inset-inline-end: 74px;
+	inset-inline-end: calc(154px + env(safe-area-inset-right));
 }
 
 .menu-panel {
-	background: #fff6e2;
-	border-radius: 14px;
+	background: #141518eb;
+	border: 1px solid #efe9da26;
+	border-radius: 12px;
 	box-sizing: border-box;
-	inline-size: min(100% - 16px, 480px);
-	inset-block-end: max(8px, env(safe-area-inset-bottom));
+	color: #efe9da;
+	inline-size: min(100% - 16px, 460px);
+	inset-block-end: max(10px, env(safe-area-inset-bottom));
 	inset-inline: 0;
 	margin-inline: auto;
 	padding: 8px;
 	position: fixed;
 }
 
-/* Two rows, always: another axis never moves the ones below. */
 .menu-variants {
 	align-content: start;
-	block-size: 96px;
+	block-size: 98px;
 	display: flex;
 	flex-wrap: wrap;
 	gap: 8px;
@@ -165,68 +200,43 @@ body:has(.menu-panel) #thumb {
 }
 
 .menu .menu-chip {
-	block-size: 44px;
-	border-radius: 10px;
-	box-shadow: inset 0 0 0 1.5px #2a203033;
-	padding-inline: 16px;
+	block-size: 40px;
+	border-radius: 8px;
+	box-shadow: inset 0 0 0 1px #efe9da33;
+	color: #efe9da;
+	padding-inline: 14px;
 	touch-action: pan-y;
 }
 
 .menu .menu-chip[aria-pressed='true'] {
-	background: #2a2030;
+	background: #efe9da;
 	box-shadow: none;
-	color: #fff6e2;
-}
-
-.menu-riders {
-	display: flex;
-	flex-basis: 100%;
-}
-
-.menu .menu-rider {
-	block-size: 44px;
-	display: grid;
-	flex: 1;
-	place-items: center;
-}
-
-.menu-rider::before {
-	background: var(--scarf);
-	block-size: 24px;
-	border: 1.5px solid #2a2030;
-	border-radius: 50%;
-	box-sizing: border-box;
-	content: '';
-	inline-size: 24px;
-}
-
-.menu-rider[aria-pressed='true']::before {
-	outline: 2.5px solid #2a2030;
-	outline-offset: 3px;
+	color: #0b0b0b;
 }
 
 .menu-variants[data-axis='feel'] {
-	column-gap: 20px;
+	column-gap: 16px;
 	display: grid;
 	grid-template-columns: 1fr 1fr;
-	padding-inline: 6px;
-	row-gap: 4px;
+	padding-inline: 4px;
+	row-gap: 6px;
 }
 
 .menu-slider {
-	block-size: 46px;
+	block-size: 44px;
 	display: grid;
-	font-size: 13px;
+	font-size: 12px;
 	grid-template-columns: 1fr auto;
 }
 
 .menu-value {
+	color: #efe9dab3;
 	font-variant-numeric: tabular-nums;
 }
 
 .menu-slider input {
-	accent-color: #ee3a2a;
-	block-size: 30px;
+	accent-color: #d8210f;
+	block-size: 26px;
 	grid-column: 1 / -1;
 	inline-size: 100%;
 	margin: 0;
@@ -236,23 +246,23 @@ body:has(.menu-panel) #thumb {
 
 .menu-axes {
 	display: grid;
-	grid-template-columns: repeat(7, 1fr);
+	grid-template-columns: repeat(4, 1fr);
 	margin-block-start: 8px;
 }
 
 .menu .menu-axis {
 	align-items: center;
-	block-size: 48px;
-	border-radius: 10px;
-	color: #2a2030b3;
+	block-size: 46px;
+	border-radius: 8px;
+	color: #efe9da8c;
 	display: flex;
 	flex-direction: column;
 	font-size: 11px;
-	gap: 4px;
+	gap: 3px;
 	justify-content: center;
 }
 
 .menu .menu-axis[aria-pressed='true'] {
-	background: #2a20301a;
-	color: #2a2030;
+	background: #efe9da1a;
+	color: #efe9da;
 }
