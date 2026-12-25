@@ -445,7 +445,7 @@ it('uses the live place for fresh turns without jumping the open reader', () => 
 	const chapter = manga(253, ['253/1', '253/2', '253/3'])
 	const key = keyOf(chapter)
 	const model = {
-		...open(chapter, progressAt(Option.some(Position.make({done: true, page: 1})), 1)),
+		...open(chapter, progressAt(Option.some(Position.make({done: false, page: 1})), 1)),
 		progress: progressAt(Option.some(Position.make({done: false, page: 0})), 2)
 	}
 	assert.strictEqual(pageOf(model), 1)

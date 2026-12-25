@@ -60,13 +60,12 @@ export function turnsOf(
 	return Array.flatten(groups)
 }
 
-// The page a chapter is entered at. One read to its end starts again from the first; one being read again keeps its place, as a part read one does.
+// The page a chapter is entered at. One the list calls Read starts again from the first, any other at its kept one.
 export function savedPage(chapter: ReadingChapter, places: Places) {
-	const last = Number.max(0, Number.decrement(chapter.pages.length))
 	return pipe(
 		readingAt(places, keyOf(chapter)),
-		Option.filter(kept => !kept.done || kept.page < last),
-		Option.map(kept => Number.min(kept.page, last)),
+		Option.filter(kept => !kept.done),
+		Option.map(kept => Number.min(kept.page, Number.decrement(chapter.pages.length))),
 		Option.getOrElse(Function.constant(0))
 	)
 }
