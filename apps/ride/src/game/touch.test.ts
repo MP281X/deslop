@@ -68,13 +68,16 @@ describe('what a thumb means', () => {
 		})
 	)
 
-	it('hears a tap anywhere on the right when the finger leaves, and at once in the last instant before a blow', () => {
-		for (const at of [MARK, FREE]) {
+	it('hears a tap on the mark when the finger leaves, at once in the last instant before a blow, and none beside it', () => {
+		for (const tap of [
+			{at: MARK, heard: ['hit']},
+			{at: FREE, heard: []}
+		]) {
 			const calm = thumb()
-			calm.touch.down(1, at[0], at[1], 0)
+			calm.touch.down(1, tap.at[0], tap.at[1], 0)
 			assert.deepStrictEqual(words(calm.heard.said), [])
 			calm.touch.up(1, 70)
-			assert.deepStrictEqual(words(calm.heard.said), ['hit'])
+			assert.deepStrictEqual(words(calm.heard.said), tap.heard)
 		}
 		const late = thumb({isLast: true})
 		late.touch.down(1, MARK[0], MARK[1], 0)

@@ -374,11 +374,13 @@ export class Hall {
 		if (isNewer) this.resume(join.fight, now)
 		return Option.map(this.free(join), seat => {
 			const isBack = isSame && seat.isOf(join)
+			// The server started again and knows nobody yet: what they kept counts.
+			const isUnknown = isRecovering && Option.isNone(seat.key)
 			seat.give(join, line)
 			this.syncRoster()
 			const fighter = this.sim.people[seat.place]
 			if (Predicate.isNotUndefined(fighter)) {
-				if (isSame && (join.isLive || isNewer)) {
+				if (isSame && (join.isLive || isNewer || isUnknown)) {
 					applyFighter(fighter, join.mark)
 				} else if (!isBack) {
 					// Whoever only looked away is found as they are.

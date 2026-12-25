@@ -225,6 +225,7 @@ function house(t: Town, o: HouseOptions) {
 	if (Predicate.isNotUndefined(o.shop)) {
 		const z = o.long * o.shop
 		t.pile('cloth').box(-0.72, 2.72, z, 1.45, 0.05, 2.9, {air: true, bevel: 0.01, rz: 0.42})
+		t.veil([-0.72, 2.6, z], [0.75, 0.45, 1.5])
 		forRange(0, 10, 1, i => {
 			t.pile('cloth').box(-1.38, 2.3, z - 1.3 + i * 0.29, 0.03, 0.26, 0.25, {air: true, bevel: 0.005})
 		})
@@ -580,13 +581,14 @@ function square(t: Town) {
 	] as const) {
 		pot(t, one[0], one[1], t.r(0.4, 0.55))
 	}
+	// Beside the square: its stones sink.
 	for (const one of [
-		[-1.3, 3.6, 0.4],
-		[1.9, -1.1, 1.2],
-		[-2.3, -5.2, 2.2],
-		[6.6, -9, 0.7],
-		[-9.6, 4, 1.9],
-		[8.2, 9, 0.3]
+		[-1.3, -15.6, 0.4],
+		[15.7, -1.1, 1.2],
+		[-2.3, 15.5, 2.2],
+		[6.6, -15.5, 0.7],
+		[-9.6, 15.6, 1.9],
+		[15.6, 9, 0.3]
 	] as const) {
 		t.pile('post').box(one[0], 0.012, one[1], 0.26, 0.012, 0.34, {
 			air: true,

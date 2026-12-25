@@ -109,6 +109,7 @@ export class Play {
 			this.look.town.solids,
 			box => Array.countBy([box.l, box.t, box.w], half => half > THIN) > 1
 		)
+		this.cam.veils = this.look.town.veils
 		this.cast = new Cast(this.look.stage.gl, assets)
 		this.hands = new Hands(page.canvas, page.hands, {
 			host: {

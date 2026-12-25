@@ -1,9 +1,11 @@
 // What grows and what lies about: blades in the joints, leaves on trees, on the floor and in the air, smoke from the vents, wind.
-import {Array, Number, Struct} from 'effect'
+import {Array, Number, Predicate, Struct, Tuple} from 'effect'
 
 import {WORDS} from './words.ts'
 import {WORLD_GLSL} from './world.ts'
 
+import {HALF} from '#places/place.ts'
+import type {Ground} from '#places/place.ts'
 import type {Crown, Tuft, Vine} from '#places/town.ts'
 import type {Vec3} from '#rules/math.ts'
 import {Chance} from '#shape/chance.ts'
@@ -99,6 +101,7 @@ void main(){
   c*=mix(uShade*1.7,uSunC,s*.85+.15);
   c+=G2*uSunC*pow(max(dot(normalize(vW-uEye),uSun)*.5+.5,0.),4.)*vY*s*.5;
   if(uNight>0.) for(int i=0;i<3;i++){ vec3 d; float e=lamp(i,vW,vN,d); c+=(c+.04)*uLampC[i].rgb*e*uNight*3.; }
+  field(vW);
   o=vec4(air(style(c,vW),vW),0.);
 }`
 
@@ -126,6 +129,7 @@ void main(){
   c*=mix(uShade*1.45,uSunC,.30+.70*s);
   c+=L1*uSunC*pow(max(dot(normalize(vW-uEye),uSun)*.5+.5,0.),4.)*s*.45;
   if(uNight>0.) for(int i=0;i<3;i++){ vec3 d; float e=lamp(i,vW,normalize(vN),d); c+=(c+.03)*uLampC[i].rgb*e*uNight*3.5; }
+  field(vW);
   o=vec4(air(style(c,vW),vW),0.);
 }`
 
@@ -152,6 +156,7 @@ void main(){
   float d=length(v)+(N4(v*9.+j*13.+uT*1.5).r-.5)*.55+(N4(v*3.+j*7.).g-.5)*.4,cut=mix(.72,.10,smoothstep(.45,1.,k));
   float f=max(fwidth(d),.01),here=smoothstep(cut+f,cut-f,d),rim=smoothstep(cut-.13-f,cut-.13+f,d);
   vec3 c=mix(uC1,uC0,step(0.,v.y*.6+v.x*-.5+.15));
+  field(vW);
   o=vec4(style(mix(c,uInkC,rim*.55),vW),here*mix(.78,.30,k));
 }`
 
@@ -180,6 +185,8 @@ export class Many {
 	private readonly buffers: readonly WebGLBuffer[]
 	private readonly corners: number
 	private readonly n: number
+	private readonly spots: Float32Array<ArrayBuffer>
+	private readonly loose: readonly (readonly [at: number, x: number, y: number, z: number])[]
 
 	constructor(
 		gl: WebGL2RenderingContext,
@@ -189,6 +196,13 @@ export class Many {
 		this.gl = gl
 		this.corners = shape.points.length / shape.size
 		this.n = lists[0]?.length ?? 0
+		this.spots = new Float32Array(Array.flatten(lists[0] ?? []))
+		// What lies on the stones of the square; what flies has a second number of its own.
+		this.loose = Array.flatMap(lists[0] ?? [], (spot, i) => {
+			const [x = 0, y = 0, z = 0] = spot
+			if (Math.abs(x) > HALF || Math.abs(z) > HALF || y > 0.1 || (lists[1]?.[i]?.[1] ?? 0) > 2) return []
+			return [Tuple.make(Number.increment(i * 4), x, y, z)]
+		})
 		this.vao = gl.createVertexArray()
 		gl.bindVertexArray(this.vao)
 		function load(values: readonly number[], spot: number, size: number) {
@@ -207,6 +221,16 @@ export class Many {
 				return buffer
 			})
 		]
+	}
+
+	// The stones moved: what lies on them goes with them.
+	follow(ground: Ground) {
+		for (const one of this.loose) {
+			this.spots[one[0]] = one[2] + ground.at(one[1], one[3])
+		}
+		if (Predicate.isUndefined(this.buffers[1])) return
+		this.gl.bindBuffer(this.gl.ARRAY_BUFFER, this.buffers[1])
+		this.gl.bufferSubData(this.gl.ARRAY_BUFFER, 0, this.spots)
 	}
 
 	draw() {

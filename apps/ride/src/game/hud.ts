@@ -80,6 +80,7 @@ export class Hud extends Sheet {
 		c.globalAlpha = this.seen
 		c.lineJoin = 'miter'
 		for (const i of Array.range(0, Number.decrement(FULL))) this.piece(sim.me, i)
+		if (sim.me.s === 'down') this.wait(sim.me)
 		Array.forEach(others, (p, i) => {
 			this.face(p, i)
 		})
@@ -100,7 +101,14 @@ export class Hud extends Sheet {
 			)
 		)
 		return Array.join(
-			[`${Number.round(this.seen * 20, 0)}`, `${me.pieces}`, `${me.bruise > 0 ? 1 : 0}`, `${beat}`, ...faces],
+			[
+				`${Number.round(this.seen * 20, 0)}`,
+				`${me.pieces}`,
+				`${me.bruise > 0 ? 1 : 0}`,
+				`${me.s === 'down' ? Math.floor(me.t * 20) : -1}`,
+				`${beat}`,
+				...faces
+			],
 			','
 		)
 	}
@@ -120,6 +128,14 @@ export class Hud extends Sheet {
 		// oxlint-disable-next-line @deslop/lint/no-native-method-call -- CanvasRenderingContext2D.fill is the 2D canvas API, not Array.prototype.fill.
 		c.fill(path)
 		this.line(path, pen)
+	}
+
+	// You lie: how long a friend still has to reach you, in the red that friends have round their faces.
+	private wait(me: Fighter) {
+		const c = Option.getOrUndefined(this.ctx)
+		if (Predicate.isUndefined(c)) return
+		c.fillStyle = '#ff2a0c'
+		c.fillRect(this.left + LEFT, TOP + this.top + 36, 94 * clamp(1 - me.t / DOWN), 4)
 	}
 
 	// The last one beats.

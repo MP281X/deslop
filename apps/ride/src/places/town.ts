@@ -1,6 +1,7 @@
 // What a place is built of: piles by the stuff they are made of, what grows on them, what hangs, where light comes from. One source: what is drawn here is also what is solid.
 import {Array, MutableHashMap, Number, Option, Schema} from 'effect'
 
+import type {OrientedBox} from '#rules/hits.ts'
 import type {Vec3} from '#rules/math.ts'
 import {Chance} from '#shape/chance.ts'
 import {HOME, Pile, facing, placeBy, within} from '#shape/pile.ts'
@@ -30,6 +31,8 @@ export class Town extends Chance {
 	lamps: readonly Lamp[] = []
 	vents: readonly Vec3[] = []
 	birds: readonly Bird[] = []
+	// What nobody bumps into, but no eye may stand in: crowns and awnings.
+	veils: readonly OrientedBox[] = []
 	private frame: Frame = HOME
 
 	pile(stuff: Stuff, layer: Layer = 'stands') {
@@ -90,6 +93,28 @@ export class Town extends Chance {
 
 	crown(crown: Crown) {
 		this.crowns = Array.append(this.crowns, crown)
+		const half = crown[3] * 0.85
+		this.veils = Array.append(this.veils, {
+			A: HOME.y,
+			N: HOME.z,
+			W: HOME.x,
+			c: [crown[0], crown[1], crown[2]],
+			l: half,
+			t: half,
+			w: half
+		})
+	}
+
+	veil(at: Vec3, half: Vec3) {
+		this.veils = Array.append(this.veils, {
+			A: this.frame.y,
+			N: this.frame.z,
+			W: this.frame.x,
+			c: this.where(at),
+			l: half[1],
+			t: half[2],
+			w: half[0]
+		})
 	}
 
 	heap(heap: readonly [number, number, number, number, number]) {

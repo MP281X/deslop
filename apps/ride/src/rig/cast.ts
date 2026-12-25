@@ -177,6 +177,7 @@ export class Cast implements Drawn {
 	private readonly spare: Float32Array[] = []
 	private heroes: readonly Hero[] = []
 	private blots: readonly BlotFigure[] = []
+	private isWarm = false
 
 	constructor(gl: WebGL2RenderingContext, assets: FigureAssets) {
 		this.gl = gl
@@ -208,9 +209,22 @@ export class Cast implements Drawn {
 		if (Array.isReadonlyArrayEmpty(sim.foes)) this.blots = []
 	}
 
+	// The card readies a program when it first draws with it. What only a fight draws is drawn once far below the ground, in the first picture, so that no blow waits for it.
+	private warm(time: number) {
+		this.isWarm = true
+		const deep: Vec3 = [0, -90, 0]
+		this.splashes.ink({at: deep, floor: -90, n: 1, power: 0})
+		this.splashes.mark('dust', deep, 0.1)
+		this.dangers.put('warm', {fill: 0, from: 0, hot: false, k: 'disc', long: 1, wide: 0, x: 0, y: -90, yaw: 0, z: 0})
+		const blade = Option.some({at: deep, way: [0, 0, 0] satisfies Vec3})
+		// One mark alone draws no stroke.
+		for (const hero of this.heroes) for (const _ of [1, 2]) hero.body.trail.step(time, blade, [0, 1], -90)
+	}
+
 	show(sim: Sim, scene: Scene) {
 		this.gather(sim)
 		this.splashes.time = scene.time
+		if (!this.isWarm) this.warm(scene.time)
 		const boss: Doorman = sim.boss
 		boss.bones = bonesBoss(boss)
 		this.giant.show(boss, scene.time, scene.dt)
@@ -327,8 +341,11 @@ export class Cast implements Drawn {
 		this.splashes.draw(painter)
 	}
 
+	// A new fight: nothing of the last one is left.
 	clear() {
 		this.inks.clear()
+		this.splashes.clear()
+		for (const hero of this.heroes) hero.body.trail.clear()
 	}
 
 	dispose() {

@@ -1,18 +1,32 @@
 // The one language of every fight, drawn on the ground. Red and black: here a blow will land, in its true shape, and it fills up until it does. Bone white: he is open, and the ring closes as his moment runs out.
-import {Array, MutableHashMap, Number, Option, Predicate, Schema, pipe} from 'effect'
+import {Array, MutableHashMap, Number, Option, Order, Predicate, Schema, pipe} from 'effect'
 
+import {streamOf} from './model.ts'
 import type {Painter} from './painter.ts'
 import {WORLD_GLSL} from './world.ts'
 
+import {SIDE} from '#places/place.ts'
 import type {Danger} from '#rules/foe.ts'
-import {damp, forRange, hyp2, lerp, rng} from '#rules/math.ts'
+import {damp, forRange, rng} from '#rules/math.ts'
+import type {Vec3} from '#rules/math.ts'
 
-const WIDE = 17
-const LONG = 29
+// Stones under one shape at most, and shapes at a time.
+const STONES = 40
 const MOST = 14
 const FLOATS = 13
+// Further up or down than this a blow on the ground does not reach.
+const STEP = 1.2
+// The two halves of a stone, each way -1 or 1 from its middle.
+const HALVES = [
+	[-1, -1],
+	[-1, 1],
+	[1, 1],
+	[-1, -1],
+	[1, 1],
+	[1, -1]
+] as const
 const KINDS: Readonly<Record<Kind, number>> = {disc: 2, lane: 0, open: 3, wedge: 1}
-const CORNERS = WIDE * LONG
+const ROOM = MOST * STONES * HALVES.length * FLOATS
 
 export type Kind = typeof Kind.Type
 const Kind = Schema.Literals(['disc', 'lane', 'open', 'wedge'])
@@ -44,9 +58,7 @@ float n(vec2 p){
   return mix(mix(textureLod(t_noise,i/256.,0.).r,textureLod(t_noise,(i+vec2(1.,0.))/256.,0.).r,f.x),mix(textureLod(t_noise,(i+vec2(0.,1.))/256.,0.).r,textureLod(t_noise,(i+1.)/256.,0.).r,f.x),f.y);
 }
 void main(){
-  vec3 up=normalize(cross(dFdx(W),dFdy(W)));
   float px=max(fwidth(P.x)+fwidth(P.y),.004)*.7;
-  if(abs(up.y)<.5) discard;
   float r=length(P),an=atan(P.x,P.y),k=S.x,seed=Q.w,d,f;
   if(k<.5){
     vec2 e=abs(vec2(P.x,P.y-(S.z+S.w)*.5))-vec2(S.y,(S.w-S.z)*.5);
@@ -104,47 +116,17 @@ function reachOf(sign: Sign) {
 export class Dangers {
 	private readonly live = MutableHashMap.empty<string, Live>()
 	private readonly chance = rng(11)
-	private readonly values = new Float32Array(MOST * CORNERS * FLOATS)
+	private readonly values = new Float32Array(ROOM)
 	private readonly gl: WebGL2RenderingContext
 	private readonly vao: WebGLVertexArrayObject
 	private readonly buffer: WebGLBuffer
-	private readonly order: WebGLBuffer
 	private count = 0
 
 	constructor(gl: WebGL2RenderingContext) {
 		this.gl = gl
-		this.vao = gl.createVertexArray()
-		this.buffer = gl.createBuffer()
-		this.order = gl.createBuffer()
-		gl.bindVertexArray(this.vao)
-		gl.bindBuffer(gl.ARRAY_BUFFER, this.buffer)
-		gl.bufferData(gl.ARRAY_BUFFER, this.values.byteLength, gl.DYNAMIC_DRAW)
-		for (const field of [
-			[0, 3, 0],
-			[1, 2, 12],
-			[2, 4, 20],
-			[3, 4, 36]
-		] as const) {
-			gl.enableVertexAttribArray(field[0])
-			gl.vertexAttribPointer(field[0], field[1], gl.FLOAT, false, FLOATS * 4, field[2])
-		}
-		gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, this.order)
-		gl.bufferData(
-			gl.ELEMENT_ARRAY_BUFFER,
-			new Uint16Array(
-				Array.flatMap(Array.range(0, Number.decrement(MOST * Number.decrement(LONG) * Number.decrement(WIDE))), i => {
-					const cells = Number.decrement(LONG) * Number.decrement(WIDE)
-					const cell = i % cells
-					const at =
-						Math.floor(i / cells) * CORNERS +
-						Math.floor(cell / Number.decrement(WIDE)) * WIDE +
-						(cell % Number.decrement(WIDE))
-					const next = at + WIDE
-					return [at, next, Number.increment(at), Number.increment(at), next, Number.increment(next)]
-				})
-			),
-			gl.STATIC_DRAW
-		)
+		const stream = streamOf(gl, ROOM / FLOATS, [3, 2, 4, 4])
+		this.vao = stream.vao
+		this.buffer = stream.buffer
 	}
 
 	// `key` says whose it is: a shape given again only moves on.
@@ -191,65 +173,78 @@ export class Dangers {
 			live.isSeen = false
 			if (live.fade <= 0) MutableHashMap.remove(this.live, entry[0])
 		}
-		const shown = pipe(this.live, MutableHashMap.values, Array.fromIterable, Array.take(MOST))
-		Array.forEach(shown, (live, i) => {
-			this.lay(live, i, floor)
-		})
-		this.count = shown.length
+		this.count = 0
+		for (const live of pipe(this.live, MutableHashMap.values, Array.fromIterable, Array.take(MOST))) {
+			this.lay(live, floor)
+		}
 		if (this.count === 0) return
 		this.gl.bindBuffer(this.gl.ARRAY_BUFFER, this.buffer)
-		this.gl.bufferSubData(this.gl.ARRAY_BUFFER, 0, this.values, 0, this.count * CORNERS * FLOATS)
+		this.gl.bufferSubData(this.gl.ARRAY_BUFFER, 0, this.values, 0, this.count * FLOATS)
 	}
 
-	private lay(live: Live, place: number, floor: Floor) {
-		const sign = live.sign
-		const reach = reachOf(sign)
-		const c = Math.cos(sign.yaw)
-		const s = Math.sin(sign.yaw)
-		forRange(0, CORNERS, 1, i => {
-			const u = lerp(-reach.side, reach.side, (i % WIDE) / Number.decrement(WIDE))
-			const v = lerp(reach.behind, reach.ahead, Math.floor(i / WIDE) / Number.decrement(LONG))
-			const x = sign.x + u * c + v * s
-			const z = sign.z - u * s + v * c
-			const y = floor(x, z)
-			// Over an edge it goes on in the air for a hand's breadth.
-			const isNear = Math.abs(y - sign.y) <= 0.3 + 0.35 * hyp2(u, v)
-			this.values.set(
-				[
-					x,
-					(isNear ? y : sign.y - 0.02) + 0.025,
-					z,
-					u,
-					v,
-					KINDS[sign.k],
-					sign.wide,
-					sign.from,
-					sign.long,
-					sign.fill,
-					sign.hot ? 1 : 0,
-					Number.min(1, live.fade),
-					live.seed
-				],
-				(place * CORNERS + i) * FLOATS
-			)
+	// Stone by stone, so that it ends where a stone ends and lies flat on each.
+	private lay(live: Live, floor: Floor) {
+		const reach = reachOf(live.sign)
+		const c = Math.cos(live.sign.yaw)
+		const s = Math.sin(live.sign.yaw)
+		const far = Math.hypot(reach.side, Number.max(reach.ahead, -reach.behind))
+		const half = SIDE / 2
+		// From the middle of a stone to its corner.
+		const wide = half * Math.SQRT2
+		function first(at: number) {
+			return Math.floor((at - far) / SIDE)
+		}
+		forRange(first(live.sign.x), Number.increment(Math.floor((live.sign.x + far) / SIDE)), 1, i => {
+			forRange(first(live.sign.z), Number.increment(Math.floor((live.sign.z + far) / SIDE)), 1, j => {
+				const X = i * SIDE + half
+				const Z = j * SIDE + half
+				const u = (X - live.sign.x) * c - (Z - live.sign.z) * s
+				const v = (X - live.sign.x) * s + (Z - live.sign.z) * c
+				if (Math.abs(u) > reach.side + wide || v < reach.behind - wide || v > reach.ahead + wide) return
+				// Just inside, where the next stone does not count yet.
+				const ys = Array.map(HALVES, k => floor(X + k[0] * half * 0.998, Z + k[1] * half * 0.998) - live.sign.y)
+				if (Array.min(ys, Order.Number) > STEP || Array.max(ys, Order.Number) < -STEP) return
+				Array.forEach(HALVES, (k, n) => {
+					this.corner(live, [X + k[0] * half, live.sign.y + (ys[n] ?? 0) + 0.025, Z + k[1] * half])
+				})
+			})
 		})
+	}
+
+	private corner(live: Live, at: Vec3) {
+		if (this.count * FLOATS >= ROOM) return
+		const c = Math.cos(live.sign.yaw)
+		const s = Math.sin(live.sign.yaw)
+		const x = at[0] - live.sign.x
+		const z = at[2] - live.sign.z
+		this.values.set(
+			[
+				...at,
+				x * c - z * s,
+				x * s + z * c,
+				KINDS[live.sign.k],
+				live.sign.wide,
+				live.sign.from,
+				live.sign.long,
+				live.sign.fill,
+				live.sign.hot ? 1 : 0,
+				Number.min(1, live.fade),
+				live.seed
+			],
+			this.count * FLOATS
+		)
+		this.count += 1
 	}
 
 	draw(painter: Painter) {
 		if (this.count === 0) return
 		painter.take('danger')
 		this.gl.bindVertexArray(this.vao)
-		this.gl.drawElements(
-			this.gl.TRIANGLES,
-			this.count * Number.decrement(LONG) * Number.decrement(WIDE) * 6,
-			this.gl.UNSIGNED_SHORT,
-			0
-		)
+		this.gl.drawArrays(this.gl.TRIANGLES, 0, this.count)
 	}
 
 	dispose() {
 		this.gl.deleteVertexArray(this.vao)
 		this.gl.deleteBuffer(this.buffer)
-		this.gl.deleteBuffer(this.order)
 	}
 }

@@ -6,6 +6,8 @@ import {clamp, damp, dot, sub, fx, fz, hyp2, lerp, rx, rz, smooth, wrap} from '.
 import type {Vec3} from './math.ts'
 import type {Fighter, Sim} from './sim.ts'
 
+import {HALF} from '#places/place.ts'
+
 // Radians a second, never more by itself.
 const FAST = 3.4
 // How wide the eye is lying down.
@@ -48,6 +50,12 @@ function freeWay(walls: readonly OrientedBox[], from: Vec3, way: Vec3) {
 	})
 }
 
+// The street round the square stays where it is.
+function floorAt(sim: Sim, x: number, z: number) {
+	// oxlint-disable-next-line @deslop/lint/no-native-method-call -- Ground.at queries terrain height, not Array.prototype.at.
+	return Math.abs(x) > HALF || Math.abs(z) > HALF ? 0 : sim.ground.at(x, z)
+}
+
 function bossTopGoal(sim: Sim, th: number) {
 	if (sim.boss.s === 'reel' && sim.boss.how !== 'ramp') return 3
 	const bk = Option.getOrElse(sim.boss.k, Function.constant(''))
@@ -80,6 +88,7 @@ export class Camera {
 	kx = 0
 	ky = 0
 	kz = 0
+	leafless = 1
 	lock: Option.Option<CameraTarget> = Option.none()
 	mode: CameraMode = 2
 	near = 1
@@ -105,6 +114,8 @@ export class Camera {
 	vx = 0
 	vy = 0
 	vz = 0
+	// Leaves and awnings: the eye leaves them gently, for it may pass through.
+	veils: readonly OrientedBox[] = []
 	walls: readonly OrientedBox[] = []
 	want = 6.4
 	x = 0
@@ -148,6 +159,7 @@ export class Camera {
 		this.auto = false
 		this.back = Option.none()
 		this.fresh = true
+		this.leafless = 1
 		this.wide = 1
 		this.swing = Option.none()
 		this.aim = Option.none()
@@ -365,13 +377,8 @@ export class Camera {
 	}
 
 	private resolveOcclusion(dt: number, sim: Sim, me: Fighter) {
-		const sampleGround = (f: number) => {
-			const GX = lerp(this.px, this.x, f)
-			const GZ = lerp(this.pz, this.z, f)
-			if (Math.abs(GX) > 15 || Math.abs(GZ) > 15) return -99
-			// oxlint-disable-next-line @deslop/lint/no-native-method-call -- Ground.at queries terrain height, not Array.prototype.at.
-			return sim.ground.at(GX, GZ) + 0.35
-		}
+		const sampleGround = (f: number) => floorAt(sim, lerp(this.px, this.x, f), lerp(this.pz, this.z, f)) + 0.35
+
 		const H = Number.decrement(this.py)
 		const free = pipe(
 			Array.range(3, 12),
@@ -402,10 +409,8 @@ export class Camera {
 		const q =
 			pipe(
 				Array.makeBy(D > 0.3 ? Math.ceil((D - 0.3) / 0.25) : 0, i => 0.3 + i * 0.25),
-				Array.takeWhile(w => Math.abs(me.x + ux * w) <= 15 && Math.abs(me.z + uz * w) <= 15),
 				Array.map(w => {
-					// oxlint-disable-next-line @deslop/lint/no-native-method-call -- Ground.at queries terrain height, not Array.prototype.at.
-					const h = sim.ground.at(me.x + ux * w, me.z + uz * w) + 0.25 - head
+					const h = floorAt(sim, me.x + ux * w, me.z + uz * w) + 0.25 - head
 					return h > 0 ? Number.clamp(((this.y - head) * w) / h, {maximum: D, minimum: 0.8}) : D
 				}),
 				Array.prepend(D),
@@ -419,13 +424,17 @@ export class Camera {
 	// A house behind you: the eye comes nearer and climbs, so that you still see over yourself.
 	private keepOut(dt: number, me: Fighter) {
 		const from: Vec3 = [me.x, me.y + 1.3, me.z]
-		const wall = freeWay(this.walls, from, sub([this.x, this.y, this.z], from))
-		this.wide = Number.min(damp(this.wide, wall, wall < this.wide ? 14 : 2.5, dt), Number.min(1, wall + 0.12))
+		const back = sub([this.x, this.y, this.z], from)
+		const wall = freeWay(this.walls, from, back)
+		const goal = Number.min(wall, freeWay(this.veils, from, back))
+		this.wide = Number.min(damp(this.wide, goal, goal < this.wide ? 14 : 2.5, dt), Number.min(1, wall + 0.12))
 		if (this.wide > 0.995) return
 		// Over his shoulder at last, never straight down on him.
 		const high = lerp(from[1] + 1.4, this.y, this.wide)
 		const way = sub([lerp(me.x, this.x, this.wide), high, lerp(me.z, this.z, this.wide)], from)
-		const free = freeWay(this.walls, from, way)
+		const leafless = freeWay(this.veils, from, way)
+		this.leafless = damp(this.leafless, leafless, leafless < this.leafless ? 18 : 2.5, dt)
+		const free = Number.min(freeWay(this.walls, from, way), this.leafless)
 		this.x = from[0] + way[0] * free
 		this.y = from[1] + way[1] * free
 		this.z = from[2] + way[2] * free

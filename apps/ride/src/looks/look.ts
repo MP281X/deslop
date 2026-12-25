@@ -183,7 +183,10 @@ export class Look {
 	}
 
 	followGround(ground: Ground, stubs: readonly Stub[]) {
-		if (this.floor.follow(ground, stubs)) this.bake()
+		if (!this.floor.follow(ground, stubs)) return
+		this.blades.follow(ground)
+		this.leaves.follow(ground)
+		this.bake()
 	}
 
 	// Only depth, seen from the sun.

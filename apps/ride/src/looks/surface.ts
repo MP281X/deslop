@@ -18,7 +18,7 @@ out vec4 o;
 // Light from the side and from below, so that a person stands out.
 const RIM = `
   vec3 cold=normalize(vec3(-.62,.55,-.35)),warm=normalize(vec3(.75,.35,.55));
-  float dim=.42*max(uNight,uRain*.45)*(field(vW)<.2?.3:1.);
+  float dim=.42*max(uNight,uRain*.45)*(ink_<.2?.3:1.);
   c+=dim*(al*vec3(.30,.27,.44)+smoothstep(.30,.36,dot(n,cold)+wob)*(al*.35+.07)*vec3(.55,.62,1.25)+smoothstep(.52,.58,dot(n,warm)+wob)*uNight*(al*.55+.05)*vec3(1.5,.62,.26));
 `
 
@@ -166,6 +166,7 @@ const MIDDLE: Readonly<Record<SurfaceKind, string>> = {
 export function surfaceFs(kind: SurfaceKind) {
 	return `${WORDS}${SURFACE_IN}
 void main(){
+  field(vW);
   vec2 u=vU*uSheet;
   vec4 q=texture(t_paint,u),D=texture(t_height,u);
   vec3 n=normalize(vN),X=dFdx(vW),Y=dFdy(vW);
@@ -197,7 +198,7 @@ void main(){
   }
   c=mix(c,uDeep*.55,max(a,b)*.85);
   vec3 z=style(c,vW);
-  if(loud&&field(vW)<.2){
+  if(loud&&ink_<.2){
     float k=dot(c,vec3(.3,.59,.11))/max(dot(al,vec3(.3,.59,.11)),.05);
     z=al*(k>.62?1.05:k>.34?.72:.42);
   }

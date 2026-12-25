@@ -95,6 +95,21 @@ export function stripOf(gl: WebGL2RenderingContext, corners: readonly number[]) 
 	return {buffer, vao}
 }
 
+// Room for corners that are written anew while it plays: how many numbers each of their fields has.
+export function streamOf(gl: WebGL2RenderingContext, corners: number, fields: readonly number[]) {
+	const vao = gl.createVertexArray()
+	const buffer = gl.createBuffer()
+	const size = Number.sumAll(fields) * 4
+	gl.bindVertexArray(vao)
+	gl.bindBuffer(gl.ARRAY_BUFFER, buffer)
+	gl.bufferData(gl.ARRAY_BUFFER, corners * size, gl.DYNAMIC_DRAW)
+	Array.forEach(fields, (n, i) => {
+		gl.enableVertexAttribArray(i)
+		gl.vertexAttribPointer(i, n, gl.FLOAT, false, size, Number.sumAll(Array.take(fields, i)) * 4)
+	})
+	return {buffer, vao}
+}
+
 export class Pens {
 	private count = 0
 	private room = 0

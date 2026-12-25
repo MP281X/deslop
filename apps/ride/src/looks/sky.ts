@@ -46,6 +46,7 @@ void main(){
     c=mix(c,cl,k.a*(1.-uRain*.25));
   }
   c=mix(c,fogAt(d),smoothstep(.20,-.02,d.y)*.80*min(1.,.8+.3*uFogK));
+  field(uEye+d*700.);
   o=vec4(style(c,uEye+d*700.),0.);
 }`
 

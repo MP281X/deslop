@@ -141,7 +141,7 @@ export abstract class Foe {
 		}
 		const prey = this.prey()
 		// It cannot climb out of a hole: it seeps away and drops in anew, where people are.
-		if (this.ground && Option.exists(prey, p => p.y - this.y > 1.5)) {
+		if (this.ground && Option.exists(prey, p => this.sim.groundAt(p.x, p.z) - this.y > 1.5)) {
 			this.leave()
 			this.back = 1.5
 			return
@@ -224,10 +224,11 @@ export abstract class Foe {
 				)
 			})
 			this.y = 0
-			// Not into a pillar.
+			// Not into a pillar, nor into a hole beside them.
+			const low = this.sim.groundAt(near.x, near.z) - 1.5
 			const at = pipe(
 				places,
-				Array.findFirst(one => !this.isBlocked(one[0], one[1])),
+				Array.findFirst(one => !this.isBlocked(one[0], one[1]) && this.sim.groundAt(one[0], one[1]) > low),
 				Option.getOrElse(() => places[0])
 			)
 			this.x = at[0]

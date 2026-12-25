@@ -1,5 +1,17 @@
 // The rules, without a picture. He is closed until a blow of his gets its answer; then he is open, and the air is where it counts.
-import {Array, Function, MutableHashSet, MutableRef, Number, Option, Predicate, Schema, Struct, pipe} from 'effect'
+import {
+	Array,
+	Function,
+	MutableHashSet,
+	MutableRef,
+	Number,
+	Option,
+	Predicate,
+	Schema,
+	String,
+	Struct,
+	pipe
+} from 'effect'
 
 import type {Foe, FoeSyncMark} from './foe.ts'
 import {boxPoint, cut, push, segBox, segSeg, whip} from './hits.ts'
@@ -25,6 +37,9 @@ import {STREET} from '#places/street.ts'
 import {TileState} from '#room/shared.ts'
 import type {FighterState, MoveKind, WeaponId} from '#room/shared.ts'
 import {KIT, WEAPON_BY_ID} from '#weapons/list.ts'
+
+// So many seconds the picture may be behind the server before it leaves out what it missed.
+const BEHIND = 0.45
 
 // oxlint-disable-next-line @deslop/lint/no-barrel-module -- play.ts imports ActionKind from sim.ts
 export type {ActionKind}
@@ -2077,6 +2092,7 @@ export class Doorman implements PosedBoss {
 	}
 
 	applySyncMark(mark: BossSyncMark, late: number, options: {readonly soft?: boolean} = {}) {
+		if (options.soft === true && this.plays(mark, late)) return
 		const stateChanged = this.s !== mark.s || this.blowId !== mark.blowId || this.face !== mark.face
 		const lead = clamp(late, 0, 0.25)
 		const targetX = mark.x + mark.vx * lead
@@ -2097,16 +2113,33 @@ export class Doorman implements PosedBoss {
 		}
 		if (this.blowId !== mark.blowId) this.resetBlowFlags()
 		// A step between two messages would leave a gap in his swing.
-		const time = mark.t + lead
-		const before: number = this.t
-		const bones: BossBones = this.bones
-		this.assignSyncFields(mark, lead, stateChanged || Math.abs(time - before) > 0.06 ? time : before)
-		if (stateChanged || this.s !== 'blow' || this.t <= before) return
-		// Set forward in the middle of a blow: what it swept meanwhile it hits all the same.
-		if (Option.exists(this.b, b => before < b.tell + b.dur && this.t > b.tell)) {
-			this.was = bones
-			this.sim.blow(this)
-		}
+		const time = this.seen(mark, mark.t + lead)
+		this.assignSyncFields(mark, lead, stateChanged || Math.abs(time - this.t) > 0.06 ? time : this.t)
+	}
+
+	// His blow is done on the server and still falls here: it is seen to its end, for you may stand under it.
+	private plays(mark: BossSyncMark, late: number) {
+		return (
+			this.s === 'blow' &&
+			(mark.s === 'spent' ? String.isEmpty(mark.how) : mark.s === 'blow' && mark.blowId !== this.blowId) &&
+			Option.exists(this.b, b => {
+				const end = b.tell + b.dur
+				return this.t < end && end + mark.t + late - this.t < BEHIND
+			})
+		)
+	}
+
+	// A late message never sets him past the moment his blow falls.
+	private seen(mark: BossSyncMark, time: number) {
+		const now: number = this.t
+		if (mark.s !== 'blow' || mark.blowId !== this.blowId || time - now > BEHIND) return time
+		return Option.match(this.b, {
+			onNone: Function.constant(time),
+			onSome: b => {
+				const falls = b.tell - 0.02
+				return now < b.tell + b.dur && time > falls ? Number.max(now, falls) : time
+			}
+		})
 	}
 
 	private resetBlowFlags() {
@@ -2679,6 +2712,7 @@ export class Doorman implements PosedBoss {
 	get lands() {
 		return Option.getOrElse(this.leap, () => {
 			const from = {x: this.x, y: this.base, z: this.z}
+			if (Option.exists(this.b, b => this.t >= b.tell)) return {...from, X: from.x, Z: from.z}
 			return Option.match(this.tgt, {
 				onNone: () => ({...from, X: from.x, Z: from.z}),
 				onSome: target => {

@@ -20,13 +20,13 @@ Pure rules (`src/rules/`, `src/bosses/`, `src/enemies/`, and the numbers in `src
 
 ## Controls: hit, jump, dodge
 
-|                                                                         | Thumbs                                 | Keys and mouse                          | Controller                      |
-| ----------------------------------------------------------------------- | -------------------------------------- | --------------------------------------- | ------------------------------- |
-| Hit, or take what lies here                                             | Tap the mark, or anywhere on the right | Left button or J                        | X                               |
-| Heavy, dive in the air, or swap blades with the friend you lean towards | Hold the mark, in the air stroke down  | Hold hit                                | Hold X                          |
-| Jump                                                                    | Stroke up on the mark                  | Space                                   | A                               |
-| Dodge, held to sprint                                                   | Stroke sideways or down on the mark    | Shift, K or right button                | B                               |
-| Look, change target                                                     | Slide beside the mark, tap somebody    | Mouse, wheel or a fast flick, Q lets go | Right stick, press it to let go |
+|                                                                         | Thumbs                                | Keys and mouse                          | Controller                      |
+| ----------------------------------------------------------------------- | ------------------------------------- | --------------------------------------- | ------------------------------- |
+| Hit, or take what lies here                                             | Tap the mark                          | Left button or J                        | X                               |
+| Heavy, dive in the air, or swap blades with the friend you lean towards | Hold the mark, in the air stroke down | Hold hit                                | Hold X                          |
+| Jump                                                                    | Stroke up on the mark                 | Space                                   | A                               |
+| Dodge, held to sprint                                                   | Stroke sideways or down on the mark   | Shift, K or right button                | B                               |
+| Look, change target                                                     | Slide beside the mark, tap somebody   | Mouse, wheel or a fast flick, Q lets go | Right stick, press it to let go |
 
 `src/game/touch.ts` reads fingers without a page, `input.ts` the other two, `hands.ts` draws the marks and shows each lesson until it was done once (H or ? shows them again). The page can't be zoomed or scrolled (`zoom.ts`). Bodies, the door and shields are solid at all times (`src/rules/solid.ts`).
 

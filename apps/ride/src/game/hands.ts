@@ -134,7 +134,7 @@ export class Hands {
 		}
 		if (hyp2(frame.x, frame.y) > 0.3) this.ran += dt
 		this.looked += hyp2(frame.look.x, frame.look.y)
-		if (this.ran > 0.5) this.did('run')
+		if (this.ran > 0.25) this.did('run')
 		if (this.looked > 0.25) this.did('look')
 		return frame
 	}

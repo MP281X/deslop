@@ -1,6 +1,7 @@
 // The brush stroke a blade leaves behind, dry at its end.
 import {Array, Number, Option, pipe} from 'effect'
 
+import {streamOf} from '#looks/model.ts'
 import type {Painter} from '#looks/painter.ts'
 import {WORLD_GLSL} from '#looks/world.ts'
 import {add, lerp, mix, unit} from '#rules/math.ts'
@@ -37,18 +38,9 @@ export class Trail {
 
 	constructor(gl: WebGL2RenderingContext) {
 		this.gl = gl
-		this.vao = gl.createVertexArray()
-		this.buffer = gl.createBuffer()
-		gl.bindVertexArray(this.vao)
-		gl.bindBuffer(gl.ARRAY_BUFFER, this.buffer)
-		gl.bufferData(gl.ARRAY_BUFFER, MOST * 40, gl.DYNAMIC_DRAW)
-		for (const field of [
-			[0, 3, 0],
-			[1, 2, 12]
-		] as const) {
-			gl.enableVertexAttribArray(field[0])
-			gl.vertexAttribPointer(field[0], field[1], gl.FLOAT, false, 20, field[2])
-		}
+		const stream = streamOf(gl, MOST * 2, [3, 2])
+		this.vao = stream.vao
+		this.buffer = stream.buffer
 	}
 
 	// `from` and `to`: which part of the blade paints, in metres from the hand.
@@ -100,6 +92,11 @@ export class Trail {
 				)
 			)
 		)
+	}
+
+	clear() {
+		this.marks = []
+		this.count = 0
 	}
 
 	draw(painter: Painter, loud: Vec3) {

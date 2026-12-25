@@ -1,5 +1,5 @@
 // Fingers and time in, words out: pure, so it runs without a page.
-// Where a finger lands says what it is for. Left: the stick, wherever it lands. On the one mark it acts and never turns the view: a tap hits, a stroke up jumps, any other stroke dodges there, and held it strikes hard. Everywhere else it is the view at any speed, and only a plain tap hits.
+// Where a finger lands says what it is for. Left: the stick, wherever it lands. On the one mark it acts and never turns the view: a tap hits, a stroke up jumps, any other stroke dodges there, and held it strikes hard. Everywhere else it is the view at any speed, and a tap there does nothing.
 import {Array, Function, MutableHashMap, Number, Option, Predicate, Schema, Tuple, pipe} from 'effect'
 
 import {clamp, hyp2, wrap} from '#rules/math.ts'
@@ -254,10 +254,11 @@ export class Touch {
 		const f = this.finger(id)
 		if (Predicate.isUndefined(f)) return
 		const before = {t: f.last, x: f.x, y: f.y} as const
-		// A thumb that rests trembles.
-		if (f.k === 'read' && hyp2(x - f.x, y - f.y) < 6) return
-		// It rested since its stroke: the next one begins where it rests.
-		if (f.k === 'read' && t - f.last > 90) this.begin(f, before.x, before.y, before.t)
+		if (f.k === 'read' && t - f.last > 90) {
+			// It rested since its stroke, and a thumb that rests trembles: the next one begins where it rests.
+			if (hyp2(x - f.x, y - f.y) < 6) return
+			this.begin(f, before.x, before.y, before.t)
+		}
 		f.goTo(x, y, t)
 		if (f.k === 'stick') this.steer(f)
 		else if (f.k === 'eye') this.open(f)
@@ -297,7 +298,7 @@ export class Touch {
 	up(id: number, t: number) {
 		const f = this.finger(id)
 		if (Predicate.isUndefined(f)) return
-		if ((f.k === 'ask' || f.k === 'eye') && !f.isAgain && t - f.t < 450) this.say(f, 'tap')
+		if (f.k === 'ask' && !f.isAgain && t - f.t < 450) this.say(f, 'tap')
 		MutableHashMap.remove(this.fingers, id)
 		f.leave(t)
 		if (f.k === 'stick') {

@@ -24,7 +24,7 @@ export const VariantId = pipe(
 export const SLIDERS = {
 	camera: {high: 1.5, low: 0.75, name: 'Camera', start: 1, step: 0.05},
 	friends: {high: 7, low: 2, name: 'Friends', start: 2, step: 1},
-	scale: {high: 2, low: 0.5, name: 'Scale', start: 2, step: 0.25}
+	scale: {high: 2, low: 0.5, name: 'Sharpness', start: 2, step: 0.25}
 } as const
 export const Slider = Schema.Literals(['camera', 'friends', 'scale'])
 

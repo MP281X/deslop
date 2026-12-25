@@ -8,9 +8,9 @@ float n1(float x){ return texture(t_noise,vec2(x,floor(x/256.)*7.+.5)/256.).a; }
 float h1(float n){ return fract(sin(n*127.1+11.7)*43758.5453); }
 `
 
-// How far a point is from the edge of the ink: below 0 is ink, above is colour.
+// How far a point is from the edge of the ink: below 0 is ink, above is colour. Every shader asks `field` once, first of all; `ink_` and `red_` keep the answer.
 const FIELD = `
-float red_=0.;
+float ink_=9.,red_=0.;
 float tide(vec3 p){
   if(uStyle<=0.) return -9.;
   if(uStyle>=1.) return 9.;
@@ -18,7 +18,7 @@ float tide(vec3 p){
   float a=N4(vec2(q.x+q.z*.7,q.y*.8)*7.+3.).r-.5,b=N4(vec2(q.x-q.z*.6,q.y)*23.+9.).g-.5;
   return (uStyle*1.7-.35-(q.y+a*.34+b*.10))*uTear.w;
 }
-float field(vec3 p){
+void field(vec3 p){
   float a=tide(p),m=1e5,R=0.;
   vec2 D=vec2(0.);
   red_=0.;
@@ -33,10 +33,10 @@ float field(vec3 p){
     if(l<m){ m=l; R=z.w; D=d; red_=uZoneRed[i].x; }
   }
   float k=clamp(R*.16,.35,6.);
-  if(m>k*2.5){ red_=0.; return a; }
+  if(m>k*2.5){ red_=0.; ink_=a; return; }
   float g=atan(D.y,D.x);
   float n=N4(vec2(g*6.+R,p.y/k*.7+3.)).r*.62+N4(vec2(g*21.+R,p.y/k*2.)).g*.38-.5+(N4(p.xz*3./k+p.y/k).b-.5)*.34;
-  return min(a,(m/k+n*2.1)*.55);
+  ink_=min(a,(m/k+n*2.1)*.55);
 }
 `
 
@@ -134,7 +134,7 @@ vec3 inkOf(vec3 c,float g,float aa,vec2 h,vec2 dh){
   return mix(k,q,red);
 }
 vec3 style(vec3 c,vec3 w){
-  float g=field(w),rage=red_;
+  float g=ink_,rage=red_;
   float f=max(fwidth(g),.004);
   float grey=dot(c,vec3(.32,.56,.12))*(1.+1.3*uNight+.35*uRain),aa=max(fwidth(grey),.012);
   vec2 h=vec2(w.x+w.z*.83,w.y+w.z*.71)*mat2(.8,.6,-.6,.8),dh=fwidth(h);
@@ -167,7 +167,7 @@ vec3 air(vec3 c,vec3 w){
   float T=exp(-uFogK*E);
   vec3 lo=mix(uFog*uShade*1.35,uFog,.45),hi=fogAt(V);
   vec3 f=mix(mix(lo,hi,A.b*(1.-uRain*.6)),hi,smoothstep(50.,140.,d));
-  bool inked=field(w)<=.28;
+  bool inked=ink_<=.28;
   if(inked) f=vec3(.90)-.10*uRain-.55*uNight;
   c=c*T+f*(1.-T);
   return c+uSunC*A.b*min(d,14.)*.0042*(1.-uRain)*(1.-uNight*.5)*(inked?0.:1.);
