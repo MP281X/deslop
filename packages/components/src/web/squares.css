@@ -59,6 +59,10 @@
 	[data-tone='error'] {
 		fill: var(--error);
 	}
+	/* What failed stands back once it is over, so an app failing now is seen first. */
+	.ui-row-name:not(:has([data-tone='error'])) + & [data-tone='error'] {
+		opacity: 0.55;
+	}
 }
 @container (width < 1160px) {
 	.ui-squares-week {

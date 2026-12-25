@@ -46,7 +46,7 @@ struct SquareRows: View {
           Text("\(tile.figure) \(tile.words)").font(.headline).foregroundStyle(tile.tone).lineLimit(1).minimumScaleFactor(0.7)
         }
         // As large in every row: one with words takes its height from the others.
-        Squares(cells: tile.cells ?? "", hours: hours, color: tile.color.flatMap(Color.init(token:)) ?? .primary)
+        Squares(cells: tile.cells ?? "", hours: hours, color: tile.color.flatMap(Color.init(token:)) ?? .primary, failing: tile.health == .broken)
           .fixedSize(horizontal: false, vertical: true)
       }
     }
@@ -70,6 +70,8 @@ private struct Squares: View {
   let cells: String
   let hours: Int
   let color: Color
+  // What failed stands back once it is over, so an app failing now is seen first.
+  let failing: Bool
 
   var body: some View {
     let drawn = Array(cells.utf8).dropFirst((168 - hours) * 4)
@@ -80,7 +82,7 @@ private struct Squares: View {
         switch cell {
         // Nobody measured then.
         case UInt8(ascii: "."): continue
-        case UInt8(ascii: "!"): context.fill(Path(square), with: .color(.broken))
+        case UInt8(ascii: "!"): context.fill(Path(square), with: .color(.broken.opacity(failing ? 1 : 0.55)))
         case let level: context.fill(Path(square), with: .color(color.opacity(level == 48 ? 0.13 : 0.2 + 0.1 * Double(level - 48))))
         }
       }
