@@ -155,16 +155,15 @@ export class Media extends Context.Service<Media>()('@deslop/stash/media/server/
 
 		// Whether a video has a whole frame at least every 10 seconds, from its start to its end.
 		const hasWholeFrames = Effect.fnUntraced(function* (video: string, seconds: number) {
-			const packets = yield* local(
+			const frames = yield* local(
 				'ffprobe',
 				'list the frames',
-				['-select_streams', 'v:0', '-show_entries', 'packet=pts_time,flags', '-of', 'csv=p=0', video],
-				ByteSize.mebibytes(64)
+				// What the decoder itself calls whole: a file may mark more.
+				['-skip_frame', 'nokey', '-select_streams', 'v:0', '-show_entries', 'frame=pts_time', '-of', 'csv=p=0', video]
 			)
 			const times = pipe(
-				new TextDecoder().decode(packets),
+				new TextDecoder().decode(frames),
 				String.split('\n'),
-				Array.filter(String.includes(',K')),
 				Array.map(line => Number.parse(Array.headNonEmpty(String.split(line, ',')))),
 				Array.getSomes
 			)
@@ -188,7 +187,8 @@ export class Media extends Context.Service<Media>()('@deslop/stash/media/server/
 				'-i',
 				video,
 				'-vf',
-				`fps=${count}/${seconds},scale='min(1024,iw)':-2`,
+				// Rounded up, a still is the last frame before its time; by default it is one half a step later.
+				`fps=${count}/${seconds}:round=up,scale='min(1024,iw)':-2`,
 				'-frames:v',
 				`${count}`,
 				'-q:v',

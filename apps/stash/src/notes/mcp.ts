@@ -196,7 +196,11 @@ const answer = Effect.fnUntraced(function* (
 					Effect.tapError(error => Effect.logWarning('An agent was not shown a picture', error)),
 					Effect.option,
 					// Its whole words stand in the text.
-					Effect.map(bytes => ({bytes, label: String.takeLeft(found.label, 200), position: found.position}))
+					Effect.map(bytes => ({
+						bytes,
+						label: pieceOf(found.label, {offset: 0, tokens: 100}),
+						position: found.position
+					}))
 				),
 			{concurrency: 4}
 		),
