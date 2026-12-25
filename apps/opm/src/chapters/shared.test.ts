@@ -14,8 +14,7 @@ import {
 	Position,
 	keyOf
 } from './contract.ts'
-import {Catalogue, SavedChapters, placesOf, savedManifest, savedPage, turnPage, turnsOf} from './shared.ts'
-import type {ReaderState} from './shared.ts'
+import {Catalogue, SavedChapters, placesOf, savedManifest, savedPage, turnsOf} from './shared.ts'
 
 import {pageImage} from '#downloads/screen.ts'
 import {indexLibrary, libraryRows} from '#library/screen.ts'
@@ -27,8 +26,6 @@ function item(number: number, pages: number) {
 		series: 'manga' as const
 	}) satisfies ReadingChapter
 }
-
-const OPENED: ReaderState = {inView: Option.none(), strip: []}
 
 it.effect(
 	'fails and releases a stalled image after 90 seconds, then accepts a fresh load',
@@ -70,25 +67,6 @@ it.effect(
 	})
 )
 
-it('saves the first page of an interior spread and the last page of a chapter-ending spread', () => {
-	const following = [item(240, 5), item(241, 3)]
-	const opened = ChapterNumber.make(240)
-	const middle = Option.getOrThrow(turnPage({...OPENED, strip: following}, {opened, pages: [1, 2]}))
-	assert.strictEqual(middle.index, 1)
-	assert.deepStrictEqual(middle.turns, [{chapter: following[0], finish: false, page: 1}])
-
-	const end = Option.getOrThrow(turnPage(middle.next, {opened, pages: [3, 4]}))
-	assert.strictEqual(end.index, 4)
-	assert.deepStrictEqual(end.turns, [{chapter: following[0], finish: false, page: 4}])
-	assert.deepStrictEqual(end.next.strip, following)
-
-	const crossed = Option.getOrThrow(turnPage(end.next, {opened, pages: [5]}))
-	assert.deepStrictEqual(crossed.turns, [
-		{chapter: following[0], finish: true, page: 4},
-		{chapter: following[1], finish: false, page: 0}
-	])
-})
-
 function placeAt(chapter: ReadingChapter, page: number) {
 	const reading = Position.make({done: false, page})
 	return placesOf([ProgressPoint.make({key: keyOf(chapter), readAt: DateTime.makeUnsafe(1), reading})])
@@ -106,8 +84,7 @@ function rowFor(chapter: ReadingChapter, page: number) {
 						title: ''
 					})
 				)
-			]),
-			chapter.series,
+			])[chapter.series],
 			DateTime.makeUnsafe(0),
 			placeAt(chapter, page)
 		)

@@ -1,7 +1,6 @@
 import {Array, DateTime, Function, Number, Option, Order, Predicate, Record, Result, Schema, String, pipe} from 'effect'
 
 import {Base64Url} from 'effect/encoding'
-import {NetAddress} from 'effect/net'
 
 import {ChapterNumberFromString, Chapter, Post} from './contract.ts'
 import type {ChapterIdentity, CubariSeries, Series} from './contract.ts'
@@ -20,6 +19,9 @@ const WRAPPED = /^https:\/\/services\.f-ck\.me\/v1\/image\/(?<encoded>[\w+/=-]+)
 
 // A scanlation group named for untranslated pages.
 const RAW_GROUP = /\b(?:raws?|japanese|jp)\b/iu
+
+// A name on the public internet, as the iPhone loads every page it is given: never an address typed as numbers or a name on the local network.
+const PUBLIC_NAME = /^(?:[\w-]+\.)+(?!local$)(?!localhost$)[a-z][\w-]+$/u
 
 export const READERS = {manga: 'https://mangaberri.com/title/one-punch-man', webcomic: 'https://opmwc.anwinsharon.com/'}
 export const INDEXES = {manga: 'OPM', webcomic: 'JYHJU'}
@@ -42,21 +44,10 @@ function groupPages(pages: readonly string[]) {
 				Array.isReadonlyArrayNonEmpty(links) &&
 				// Chapters run to a few dozen pages; the iPhone lays out every page of the list it is given.
 				links.length <= 500 &&
-				// The iPhone loads every page it is given: only a name on the public internet over https, never plain http, an address typed as numbers or a name on the local network.
-				Array.every(links, link =>
-					Option.exists(
-						Option.fromNullishOr(URL.parse(link)),
-						url =>
-							url.protocol === 'https:' &&
-							!String.isEmpty(url.hostname) &&
-							url.hostname !== 'localhost' &&
-							!String.endsWith(url.hostname, '.local') &&
-							!String.endsWith(url.hostname, '.localhost') &&
-							!String.includes(url.hostname, ':') &&
-							!Result.isSuccess(NetAddress.ipFromString(url.hostname)) &&
-							Option.isNone(String.match(url.hostname, /^[\d.]+$/u))
-					)
-				)
+				Array.every(links, link => {
+					const url = URL.parse(link)
+					return url?.protocol === 'https:' && PUBLIC_NAME.test(url.hostname)
+				})
 		)
 	)
 }
