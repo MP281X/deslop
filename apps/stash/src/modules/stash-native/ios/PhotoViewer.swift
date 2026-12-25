@@ -28,6 +28,8 @@ struct PhotoViewer: View {
   @State private var read = -CGFloat.infinity
   // How high the facts and the whole page are, along which a picture beside them stays in sight.
   @State private var high = (facts: CGFloat.zero, page: CGFloat.zero)
+  // Whether the site's logo failed to load, so its name returns beside the age.
+  @State private var iconMissing = false
   @Environment(\.dynamicTypeSize) private var text
 
   init(save: OpenedSave, accent: Color, zoom: Namespace.ID, act: @escaping (String) -> Void, close: @escaping () -> Void) {
@@ -54,40 +56,40 @@ struct PhotoViewer: View {
   var body: some View {
     GeometryReader { room in
       let stand = SaveStand(room, shape: shape, large: text.isAccessibilitySize)
-      VStack(spacing: 0) {
-        ScrollView {
-          SaveLayout(stand: stand) {
-            if pictures.isEmpty { Color.clear } else { strip(stand) }
-            facts(stand).onGeometryChange(for: CGFloat.self) { $0.size.height } action: { high.facts = $0 }
-              .opacity(zoomed ? 0 : 1).allowsHitTesting(!zoomed)
-            lessons.opacity(zoomed ? 0 : 1)
-          }
-          .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { high.page = $0 }
+      ScrollView {
+        SaveLayout(stand: stand) {
+          if pictures.isEmpty { Color.clear } else { strip(stand) }
+          facts(stand).onGeometryChange(for: CGFloat.self) { $0.size.height } action: { high.facts = $0 }
+            .opacity(zoomed ? 0 : 1).allowsHitTesting(!zoomed)
+          lessons.opacity(zoomed ? 0 : 1)
         }
-        .scrollPosition($page)
-        .scrollIndicators(.hidden)
-        .scrollBounceBehavior(.basedOnSize)
-        .scrollClipDisabled(zoomed)
-        .scrollDisabled(zoomed)
-        // Only a finger says how far it is read: a page folded shorter shows less of it, and has it back when it is long again.
-        .onScrollPhaseChange { before, _, context in
-          guard before == .interacting || before == .decelerating else { return }
-          let y = context.geometry.contentOffset.y
-          read = y > 0 ? y - stand.start : -.infinity
-        }
-        // Folded or turned, once the page has its new size.
-        .onScrollGeometryChange(for: CGFloat.self) { $0.contentSize.width } action: { _, _ in
-          page.scrollTo(y: max(stand.start + read, 0))
-        }
+        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { high.page = $0 }
+      }
+      .scrollPosition($page)
+      .scrollIndicators(.hidden)
+      .scrollBounceBehavior(.basedOnSize)
+      .scrollClipDisabled(zoomed)
+      .scrollDisabled(zoomed)
+      // Only a finger says how far it is read: a page folded shorter shows less of it, and has it back when it is long again.
+      .onScrollPhaseChange { before, _, context in
+        guard before == .interacting || before == .decelerating else { return }
+        let y = context.geometry.contentOffset.y
+        read = y > 0 ? y - stand.start : -.infinity
+      }
+      // Folded or turned, once the page has its new size.
+      .onScrollGeometryChange(for: CGFloat.self) { $0.contentSize.width } action: { _, _ in
+        page.scrollTo(y: max(stand.start + read, 0))
+      }
+      // The buttons float over a page that runs to the edge; the inset lets its last line scroll clear of them at every text size.
+      .safeAreaInset(edge: .bottom, spacing: 0) {
         if !stand.strip {
-          Divider()
           HStack(spacing: 12) {
             again
             buttons
             // As much at its other end, so that another try moves none of the rest.
             again.hidden()
           }
-          .frame(maxWidth: .infinity).frame(height: SaveStand.foot)
+          .padding(.vertical, 8)
         }
       }
       .overlay { if stand.strip { SideStrip(insets: room.safeAreaInsets, buttons: buttons, again: again) } }
@@ -174,13 +176,17 @@ struct PhotoViewer: View {
 
   private func facts(_ stand: SaveStand) -> some View {
     VStack(alignment: .leading, spacing: 10) {
+      let origin = iconMissing ? save.site.map { "\($0) · \(save.origin)" } ?? save.origin : save.origin
       HStack(spacing: 8) {
-        SmallPicture(address: save.icon, fill: false) { Image(systemName: save.symbol).font(.footnote) }
-          .frame(width: 20, height: 20)
-          .clipShape(.rect(cornerRadius: 5))
-        Text(save.origin).font(.subheadline).foregroundStyle(.secondary)
+        SmallPicture(address: save.icon, fill: false, onMissing: { iconMissing = $0 }) {
+          Image(systemName: save.symbol).font(.footnote)
+        }
+        .frame(width: 20, height: 20)
+        .clipShape(.rect(cornerRadius: 5))
+        Text(origin).font(.subheadline).foregroundStyle(.secondary)
       }
-      .accessibilityElement(children: .combine)
+      .accessibilityElement(children: .ignore)
+      .accessibilityLabel(save.site.map { "\($0), \(save.origin)" } ?? save.origin)
       Text(save.title).font(.title3.weight(.semibold)).accessibilityAddTraits(.isHeader)
       if let reason = save.reason { Text(reason).font(.subheadline.weight(.medium)) }
       if !save.summary.isEmpty { Text(save.summary).font(.subheadline).foregroundStyle(.secondary) }
@@ -290,7 +296,7 @@ private struct SaveStand: Equatable {
   enum Kind { case across, beside, under }
 
   static let margin: CGFloat = 16
-  // How high the buttons stand where they are at the foot.
+  // How high the floating buttons stand, kept free when sizing the picture so facts stay in sight.
   static let foot: CGFloat = 64
 
   let kind: Kind
@@ -302,7 +308,7 @@ private struct SaveStand: Equatable {
 
   init(_ page: GeometryProxy, shape: CGFloat?, large: Bool) {
     strip = max(page.safeAreaInsets.leading, page.safeAreaInsets.trailing) >= 40
-    let room = CGSize(width: page.size.width, height: page.size.height - (strip ? 0 : Self.foot + 1))
+    let room = CGSize(width: page.size.width, height: page.size.height - (strip ? 0 : Self.foot))
     let inner = room.width - 2 * Self.margin
     guard let shape else {
       kind = .under
@@ -400,6 +406,7 @@ private struct PictureEdge: Shape {
 private struct SmallPicture<Rest: View>: View {
   let address: String?
   let fill: Bool
+  var onMissing: ((Bool) -> Void)? = nil
   @ViewBuilder let rest: Rest
   @State private var image: UIImage?
   @State private var missing = false
@@ -416,10 +423,15 @@ private struct SmallPicture<Rest: View>: View {
       .clipped()
       .contentShape(.rect)
       .task(id: address) {
+        missing = false
+        onMissing?(false)
         guard let address else { return }
         // After the large picture, which was asked for first.
-        image = await Thumbnails.image(address, longest: 320, rest: .milliseconds(200))
-        missing = image == nil
+        let loaded = await Thumbnails.image(address, longest: 320, rest: .milliseconds(200))
+        guard !Task.isCancelled else { return }
+        image = loaded
+        missing = loaded == nil
+        onMissing?(missing)
       }
   }
 }
