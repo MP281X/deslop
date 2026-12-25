@@ -8,22 +8,18 @@ import {SymbolName} from './model.ts'
 import type {AccountSignOut, Press, QuestionOptions, Selection} from './model.ts'
 import type {PaneRead} from './panes.ts'
 import type {WallRange} from './range.ts'
+import {APP_TINTS} from './tokens.ts'
 import type {Scheme} from './tokens.ts'
-
-// Each app's own colour, which its last 24 hours are drawn in, beside its mark.
-const TILE_COLORS: Record.ReadonlyRecord<string, Record.ReadonlyRecord<Scheme, string>> = {
-	deploy: {dark: '#c9905f', light: '#9c6238'},
-	gateway: {dark: '#ee8aa2', light: '#d5688a'},
-	opm: {dark: '#e9b99c', light: '#c98a66'},
-	portfolio: {dark: '#d8d8dc', light: '#4a4a4f'},
-	'purcit-in-ostarie': {dark: '#ffaf7d', light: '#e58a5c'},
-	scope: {dark: '#9be4df', light: '#3aa8a2'},
-	stash: {dark: '#e8c06e', light: '#d29a35'},
-	trips: {dark: '#ff9a5c', light: '#ef7d31'}
-}
 
 // What an ordinary tile takes of a wall.
 const ONE = {across: 1, down: 1} as const
+
+// Each app's own colour, which its last 24 hours are drawn in, beside its mark.
+const TILE_COLORS: Record.ReadonlyRecord<string, Record.ReadonlyRecord<Scheme, string>> = {
+	...APP_TINTS,
+	portfolio: {dark: '#d8d8dc', light: '#4a4a4f'},
+	'purcit-in-ostarie': {dark: '#ffaf7d', light: '#ae6a48'}
+}
 
 // How something stands: as usual, unlike its usual, or not working.
 export type Health = typeof Health.Type
@@ -80,6 +76,8 @@ export class TileRemoval extends Schema.Class<TileRemoval, {readonly brand: uniq
 // One of a tile's numbers over a range: every step in hundredths of what the top stands for, none where nothing was read.
 export class Chart extends Schema.Class<Chart, {readonly brand: unique symbol}>('components/Chart')({
 	label: Schema.String,
+	// Its value now, beside its peak.
+	now: Schema.OptionFromOptionalKey(Schema.String).pipe(Schema.withConstructorDefault(Effect.succeedNone)),
 	peak: Schema.String,
 	steps: Schema.Array(Schema.OptionFromNullOr(Schema.Int))
 }) {}
@@ -99,6 +97,11 @@ export class Timeline extends Schema.Class<Timeline, {readonly brand: unique sym
 
 // One of those who share what a tile counts, drawn as a line: its mark, its name, a bar and its value.
 export class TilePart extends Schema.Class<TilePart, {readonly brand: unique symbol}>('components/TilePart')({
+	// It begins the shares of another whole, a step apart from those before it.
+	apart: Schema.Boolean.pipe(
+		Schema.withConstructorDefault(Effect.succeed(false)),
+		Schema.withDecodingDefaultTypeKey(Effect.succeed(false))
+	),
 	mark: Schema.OptionFromOptionalKey(TileMark).pipe(Schema.withConstructorDefault(Effect.succeedNone)),
 	name: Schema.String,
 	// How much of its bar is full, from 0 to 1.
@@ -129,13 +132,14 @@ export class Tile extends Schema.Class<Tile, {readonly brand: unique symbol}>('c
 	// What it is where a wall holds more than one kind, such as a key: the web leaves a gap between two.
 	kind: Schema.OptionFromOptionalKey(Schema.String).pipe(Schema.withConstructorDefault(Effect.succeedNone)),
 	mark: Schema.OptionFromOptionalKey(TileMark).pipe(Schema.withConstructorDefault(Effect.succeedNone)),
-	// Its further numbers, each drawn under the first with its own 24 hours, such as memory and disk under the processor.
+	// Its further numbers, each drawn under the first with its own 24 hours. One named as what the tile counts has the tile's own hours, so they are drawn there alone.
 	measures: Schema.Array(
 		Schema.Struct({
 			figure: Schema.String,
 			// The day it starts on, where its steps are days, each against the highest one.
 			from: Schema.OptionFromOptionalKey(Schema.String).pipe(Schema.withConstructorDefault(Effect.succeedNone)),
 			hours: Schema.Array(Hour),
+			symbol: Schema.OptionFromOptionalKey(SymbolName).pipe(Schema.withConstructorDefault(Effect.succeedNone)),
 			words: Schema.String
 		})
 	).pipe(Schema.withConstructorDefault(Effect.succeed([]))),
@@ -164,6 +168,11 @@ export class Tile extends Schema.Class<Tile, {readonly brand: unique symbol}>('c
 	// What stands for it: its own mark, else the icon of the app it names.
 	static face(tile: Tile) {
 		return Option.getOrElse(tile.mark, () => TileMark.cases.App.make({app: tile.id}))
+	}
+
+	// Whether this further number is what its own hours count.
+	static counts(tile: Tile, measure: Tile['measures'][number]) {
+		return Option.exists(tile.counted, counted => counted.label === measure.words)
 	}
 
 	// What VoiceOver reads of a tile on the wall.

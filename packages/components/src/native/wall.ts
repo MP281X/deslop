@@ -17,7 +17,7 @@ import {TilePress, Wall, partColor, plansOf, tileColor} from '#src/shared/wall.t
 import type {Tile, WallScreenOptions} from '#src/shared/wall.ts'
 
 // What stands on the accent, as on the web.
-const ACTION_INK = {dark: '#06201f', light: '#ffffff'} as const
+const ACTION_INK = {dark: '#000000', light: '#ffffff'} as const
 
 type WallViewEncoded = {
 	readonly accent: string
@@ -63,7 +63,7 @@ function tileOf(tile: Tile, options: WallPageOptions, theme: Theme) {
 		color: Option.getOrUndefined(Option.map(color, Struct.get(theme.scheme))),
 		icon: {...plain.icon, tint},
 		parts: Array.map(tile.parts, part => ({
-			...Struct.pick(part, ['name', 'share', 'value']),
+			...Struct.pick(part, ['apart', 'name', 'share', 'value']),
 			color: Option.getOrUndefined(Option.map(partColor(part), Struct.get(theme.scheme))),
 			icon: Option.getOrUndefined(Option.map(part.mark, mark => ({...iconOf(mark), tint})))
 		}))
