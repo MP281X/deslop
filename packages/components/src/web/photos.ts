@@ -179,9 +179,10 @@ const LightboxPlace = Mount.makeStream('PhotoLightboxPlace', {args: {index: Sche
 		// A window resized mid-turn keeps the picture it was headed for, whole.
 		const resized = new ResizeObserver(() => settle('instant'))
 		resized.observe(strip)
-		// Pictures that land after it opens take their place in the count and out of a screen reader's reach.
+		// Pictures that land after it opens, or anew at other addresses, take their place in the count and out of a screen reader's reach.
 		const arrivals = new MutationObserver(() => {
 			fit()
+			MutableRef.set(marked, '')
 			mark()
 		})
 		arrivals.observe(strip, {childList: true})
