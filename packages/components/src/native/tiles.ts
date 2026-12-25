@@ -49,7 +49,7 @@ export function tileData(tile: Tile) {
 				symbol: Option.getOrUndefined(measure.symbol)
 			}
 		}),
-		peak: Option.getOrUndefined(Hour.peakText(tile.hours, {days: false, prefix: 'Peak ', shown: tile.figure})),
+		peak: Option.getOrUndefined(Hour.peakText(tile.hours, {days: false, prefix: 'Peak '})),
 		removal: Option.getOrUndefined(
 			Option.map(tile.removal, removal => ({...TileRemoval.act(removal), id: removal.id, question: removal.question}))
 		),

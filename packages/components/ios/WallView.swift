@@ -261,8 +261,8 @@ struct WallView: ExpoSwiftUI.View {
           strip: strip, close: nil, pick: pick, swipe: swipeTo
         )
         .reopens()
-        // Span the full sheet width so neighboring pages stay off-screen; each page insets its own content clear of the Duo's side strip when expanded.
-        .ignoresSafeArea(.container, edges: .horizontal)
+        // Span the full sheet width and bottom so neighboring pages stay off-screen and content scrolls edge-to-edge without a bottom clip band; each page insets its own content clear of the Duo's side strip when expanded.
+        .ignoresSafeArea(.container, edges: [.horizontal, .bottom])
         .presentationDetents([.medium, .large], selection: $detent)
         .onDisappear {
           detent = .medium
@@ -829,18 +829,68 @@ private struct OpenedPager: View {
   let close: (() -> Void)?
   let pick: (String) -> Void
   let swipe: (String) -> Void
+
+  private var current: WallTile { peers.first { $0.id == opened } ?? root.opened(opened) }
+  private var index: Int? { peers.firstIndex { $0.id == current.id } }
+  private var back: WallTile? { root.id == opened ? nil : root }
+  private var askedTile: WallTile? {
+    asking.flatMap { id in peers.first { $0.id == id } ?? (root.id == id ? root : root.held.first { $0.id == id }) }
+  }
+
+  var body: some View {
+    // Switching between the wall and a tile's held cards starts a fresh pager on the target card, so scroll offsets and sibling layouts never bleed across levels.
+    ZStack {
+      PagerScroll(
+        peers: peers, back: back, current: current, opened: opened, props: props, asking: $asking,
+        strip: strip, close: close, pick: pick, swipe: swipe
+      )
+      .id(back?.id ?? "")
+      .transition(.opacity)
+    }
+    .accessibilityAction(.escape) { close?() }
+    .accessibilityActions {
+      if let index, index > 0 { Button("Previous, \(peers[index - 1].name)") { pick(peers[index - 1].id) } }
+      if let index, index + 1 < peers.count { Button("Next, \(peers[index + 1].name)") { pick(peers[index + 1].id) } }
+    }
+    // Alerts stand once over the pager, keyed to the tile that asked, never per card inside the loop.
+    .alert(
+      askedTile?.removal?.question ?? "",
+      isPresented: Binding(get: { asking != nil }, set: { if !$0 { asking = nil } }),
+      presenting: askedTile?.removal
+    ) { removal in
+      Button("Cancel", role: .cancel) {}
+      Button(removal.label, role: .destructive) { props.onRemove(["act": removal.id, "tile": askedTile?.id ?? current.id]) }
+    }
+    .alert(props.failure, isPresented: Binding(get: { !props.failure.isEmpty }, set: { if !$0 { props.onDismiss([:]) } })) {
+      Button("OK") {}
+    }
+  }
+}
+
+private struct PagerScroll: View {
+  let peers: [WallTile]
+  let back: WallTile?
+  let current: WallTile
+  let opened: String
+  @ObservedObject var props: WallProps
+  @Binding var asking: String?
+  let strip: EdgeInsets
+  let close: (() -> Void)?
+  let pick: (String) -> Void
+  let swipe: (String) -> Void
   @State private var position: ScrollPosition
   @State private var holding = false
   // Only user drags report a new card at rest; initial layout, detent changes and folds re-anchor on `opened`.
   @State private var swiping = false
 
   init(
-    peers: [WallTile], root: WallTile, opened: String, props: WallProps, asking: Binding<String?>,
-    strip: EdgeInsets = EdgeInsets(), close: (() -> Void)?, pick: @escaping (String) -> Void,
-    swipe: @escaping (String) -> Void
+    peers: [WallTile], back: WallTile?, current: WallTile, opened: String, props: WallProps,
+    asking: Binding<String?>, strip: EdgeInsets, close: (() -> Void)?,
+    pick: @escaping (String) -> Void, swipe: @escaping (String) -> Void
   ) {
     self.peers = peers
-    self.root = root
+    self.back = back
+    self.current = current
     self.opened = opened
     self.props = props
     self._asking = asking
@@ -848,14 +898,7 @@ private struct OpenedPager: View {
     self.close = close
     self.pick = pick
     self.swipe = swipe
-    self._position = State(initialValue: ScrollPosition(id: opened))
-  }
-
-  private var current: WallTile { peers.first { $0.id == opened } ?? root.opened(opened) }
-  private var index: Int? { peers.firstIndex { $0.id == current.id } }
-  private var back: WallTile? { root.id == opened ? nil : root }
-  private var askedTile: WallTile? {
-    asking.flatMap { id in peers.first { $0.id == id } ?? (root.id == id ? root : root.held.first { $0.id == id }) }
+    self._position = State(initialValue: ScrollPosition(id: current.id))
   }
 
   private func anchor(_ id: String) {
@@ -899,6 +942,7 @@ private struct OpenedPager: View {
         break
       }
     }
+    .onAppear { anchor(current.id) }
     .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { _, width in
       if width > 0, !swiping { anchor(current.id) }
     }
@@ -908,23 +952,6 @@ private struct OpenedPager: View {
     }
     .onChange(of: peers.map(\.id)) {
       if !swiping { anchor(current.id) }
-    }
-    .accessibilityAction(.escape) { close?() }
-    .accessibilityActions {
-      if let index, index > 0 { Button("Previous, \(peers[index - 1].name)") { pick(peers[index - 1].id) } }
-      if let index, index + 1 < peers.count { Button("Next, \(peers[index + 1].name)") { pick(peers[index + 1].id) } }
-    }
-    // Alerts stand once over the pager, keyed to the tile that asked, never per card inside the loop.
-    .alert(
-      askedTile?.removal?.question ?? "",
-      isPresented: Binding(get: { asking != nil }, set: { if !$0 { asking = nil } }),
-      presenting: askedTile?.removal
-    ) { removal in
-      Button("Cancel", role: .cancel) {}
-      Button(removal.label, role: .destructive) { props.onRemove(["act": removal.id, "tile": askedTile?.id ?? current.id]) }
-    }
-    .alert(props.failure, isPresented: Binding(get: { !props.failure.isEmpty }, set: { if !$0 { props.onDismiss([:]) } })) {
-      Button("OK") {}
     }
   }
 }
@@ -966,9 +993,10 @@ private struct OpenedTile: View {
       if tile.held.isEmpty { reading } else { grid }
     }
     .frame(maxWidth: .infinity, alignment: .topLeading)
-    .padding(close == nil ? 20 : 24)
-    .padding(.leading, strip.leading)
-    .padding(.trailing, strip.trailing)
+    .padding(.top, close == nil ? 20 : 24)
+    .padding(.bottom, close == nil ? 36 : 24)
+    .padding(.leading, (close == nil ? 20 : 24) + strip.leading)
+    .padding(.trailing, (close == nil ? 20 : 24) + strip.trailing)
   }
 
   private var grid: some View {
