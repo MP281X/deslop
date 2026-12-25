@@ -150,8 +150,8 @@ struct WallView: ExpoSwiftUI.View {
     self.props = props
   }
 
-  // Before its first answer.
-  private var waits: Bool { tiles.allSatisfy(\.dimmed) }
+  // Before its first answer; rows of squares stand from the start.
+  private var waits: Bool { tiles.allSatisfy { $0.dimmed && $0.cells != nil } }
   private var wide: Bool { pose?.wide == true }
   private var plan: WallPlan { inPlace ? plans.wide : plans.narrow }
   // The tile on the wall that is opened, or that holds the opened one.
@@ -184,6 +184,8 @@ struct WallView: ExpoSwiftUI.View {
   private var squares: some View {
     HStack(spacing: 0) {
       SquareRows(tiles: tiles, opened: beside) { props.onChoose(["selection": [$0]]) }
+        // Fewer hours are drawn at once, so none is ever larger than its row on the way.
+        .transaction(value: beside) { $0.animation = nil }
       if inPlace, let root {
         OpenedTile(root: root, opened: opened, props: props, asking: $asking, close: close)
           .id(root.id)

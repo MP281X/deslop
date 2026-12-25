@@ -74,7 +74,6 @@
 	.ui-split-list > .ui-row > .ui-row-name {
 		display: flex;
 		flex-wrap: wrap;
-		white-space: normal;
 		align-items: baseline;
 		justify-content: space-between;
 		column-gap: 8px;
@@ -86,7 +85,6 @@
 @container (width < 440px) {
 	/* All of them on a folded phone, without a scroll. */
 	.ui-split-list > .ui-row:has(> .ui-squares-week) {
-		row-gap: 0;
 		line-height: 0.9375rem;
 	}
 	.ui-squares-week {
