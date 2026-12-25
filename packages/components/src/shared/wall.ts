@@ -423,12 +423,12 @@ export class Wall extends Schema.Class<Wall, {readonly brand: unique symbol}>('c
 		})
 	}
 
-	// The copy a device keeps for the next launch: no failure's own words, and nothing to press.
+	// The copy a device keeps for the next launch: of a failure's words only that there were some, so their line is held, and nothing to press.
 	static kept(wall: Wall) {
 		return Wall.make({
 			squares: wall.squares,
 			tiles: Array.map(wall.tiles, tile =>
-				Tile.make({...Struct.omit(tile, ['cause', 'facts', 'removal', 'takes', 'url']), facts: []})
+				Tile.make({...Struct.omit(tile, ['removal', 'takes', 'url']), cause: Option.as(tile.cause, ''), facts: []})
 			)
 		})
 	}

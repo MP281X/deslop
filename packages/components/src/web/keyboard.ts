@@ -13,15 +13,19 @@ import {
 	pipe
 } from 'effect'
 
-import {scrollerOf} from './layout.ts'
+import {scrollerOf, tileToward} from './layout.ts'
 import {LEAVE, PRESSES, swallow} from './menu.ts'
 
 const ROW = '[data-row-link]'
 const LIST = '[data-pane]'
+// A row of a wall: a tile's picture, or a box of squares.
+const BESIDE = '[data-tile] *, [data-beside]'
 // How much of what was read stays in sight as a key scrolls a page on, as in a browser.
 const PAGE_OVERLAP = 40
 // More pages than a list has.
 const EVERY_PAGE = 1_000_000
+// How far a key steps down a list.
+const STEPS: Readonly<Record<string, number>> = {ArrowDown: 1, ArrowUp: -1, j: 1, k: -1}
 
 function elements(scope: ParentNode, selector: string) {
 	return Array.fromIterable(scope.querySelectorAll<HTMLElement>(selector))
@@ -99,8 +103,9 @@ function settleBack(left: URL, frames: number) {
 	})
 }
 
-// j and k walk the list's rows, also from what stands on one; from outside them they start at the open row.
-function stepRow(step: number) {
+// The arrows, j and k walk the list's rows, also from what stands on one; from outside them they start at the open row. On a wall, whose tiles or boxes stand beside each other, an arrow goes where it points.
+function stepRow(event: KeyboardEvent) {
+	const step = Record.get(STEPS, event.key)
 	return pipe(
 		first(document, LIST),
 		Option.flatMap(list => {
@@ -109,9 +114,13 @@ function stepRow(step: number) {
 				rows,
 				Array.findFirstIndex(row => row.contains(document.activeElement)),
 				Option.match({
-					onNone: () => homeRow(list),
+					onNone: () => Option.flatMap(step, () => homeRow(list)),
 					onSome: index =>
-						Array.get(rows, Number.clamp(index + step, {maximum: Number.decrement(rows.length), minimum: 0}))
+						String.startsWith(event.key, 'Arrow') && rows[index]?.matches(BESIDE) === true
+							? Option.flatMap(tileToward(event.key, index, rows), at => Array.get(rows, at))
+							: Option.flatMap(step, by =>
+									Array.get(rows, Number.clamp(index + by, {maximum: Number.decrement(rows.length), minimum: 0}))
+								)
 				})
 			)
 		}),
@@ -221,8 +230,10 @@ function onClear(event: MouseEvent) {
 const KEYS: Readonly<Record<string, (event: KeyboardEvent) => Option.Option<void>>> = {
 	' ': event => scrollList(event, event.shiftKey ? -1 : 1),
 	'/': () => Option.map(field(), input => input.focus()),
-	ArrowDown: () => stepRow(1),
-	ArrowUp: () => stepRow(-1),
+	ArrowDown: stepRow,
+	ArrowLeft: stepRow,
+	ArrowRight: stepRow,
+	ArrowUp: stepRow,
 	End: event => scrollList(event, EVERY_PAGE),
 	// Out of a reader or a page that found nothing first, else it clears the search, else it leaves what the page opened in place.
 	Escape: () =>
@@ -245,8 +256,8 @@ const KEYS: Readonly<Record<string, (event: KeyboardEvent) => Option.Option<void
 	Home: event => scrollList(event, -EVERY_PAGE),
 	PageDown: event => scrollList(event, 1),
 	PageUp: event => scrollList(event, -1),
-	j: () => stepRow(1),
-	k: () => stepRow(-1)
+	j: stepRow,
+	k: stepRow
 }
 
 // What each key does in the search: ↓ goes to what it found, Enter opens the first of it, and Escape in an empty one goes back to where it came from; a browser clears one with text by itself.

@@ -140,7 +140,7 @@ export function crumbs<M>(
 	]
 }
 
-// The app's one bar, the same in every app: its icon and name, the page opened in it and what narrows that; at its end a failed refresh's notice, search and the account's picture.
+// The app's one bar, the same in every app: its icon and name, the page opened in it, a failed refresh's notice and what narrows the page; at its end search and the account's picture.
 function appBar<M>(
 	h: Html.H<M>,
 	options: {
@@ -159,13 +159,8 @@ function appBar<M>(
 		.key('bar')
 		.class('ui-bar')
 		.children(
-			h.div
-				.class('ui-bar-start')
-				.children(
-					...crumbs(h, options),
-					Predicate.isNotUndefined(options.filters) && h.div.class('ui-bar-filters').children(options.filters)
-				),
-			h.div.class('ui-bar-end').children(
+			h.div.class('ui-bar-start').children(
+				...crumbs(h, options),
 				// A refresh that failed since the page drew: a warning that opens the whole of why, its words beside it where they fit.
 				Option.getOrUndefined(
 					Option.map(options.notice, notice =>
@@ -185,10 +180,16 @@ function appBar<M>(
 							)
 					)
 				),
-				options.aside,
-				Predicate.isNotUndefined(options.search) && Search(h, options.search),
-				accountMenu(h, options.account)
-			)
+				Predicate.isNotUndefined(options.filters) &&
+					h.div.key('filters').class('ui-bar-filters').children(options.filters)
+			),
+			h.div
+				.class('ui-bar-end')
+				.children(
+					options.aside,
+					Predicate.isNotUndefined(options.search) && Search(h, options.search),
+					accountMenu(h, options.account)
+				)
 		)
 }
 

@@ -232,6 +232,7 @@ function links<M>(
 					Option.as(''),
 					Option.getOrUndefined
 				),
+				'data-beside': Option.isSome(cells) ? '' : undefined,
 				'data-dimmed': tile.dimmed ? '' : undefined,
 				'data-row-link': '',
 				'data-shown': !options.chosen && Option.contains(options.shown, tile) ? '' : undefined

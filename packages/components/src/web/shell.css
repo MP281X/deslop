@@ -173,8 +173,8 @@
 	overscroll-behavior-x: contain;
 }
 
-/* With no search after it, it stands at the end. */
-.ui-bar:not(:has(.ui-search)) .ui-bar-filters {
+/* With no search after it, it stands at the end, a warning before it. */
+.ui-bar:not(:has(.ui-search)) :not(.ui-bar-notice) + .ui-bar-filters {
 	margin-inline-start: auto;
 }
 
@@ -206,12 +206,17 @@
 	}
 }
 
-/* A read that failed again since the page drew, such as a lost connection: a warning in its bar, its words giving way to the name and the controls down to the mark, which opens why. It keeps one width whatever it says, its warning and words starting at its left edge, so words that change, as `Reconnecting…` becoming `Showing the last reading from 2 min ago`, never move it or each other. */
+/* A read that failed again since the page drew, such as a lost connection: a warning in its bar, its words giving way to the name and the controls down to the mark, which opens why. */
 .ui-bar-notice {
 	display: flex;
 	flex: 100000000 1 0;
 	min-width: var(--control);
-	max-width: 40ch;
+	max-width: max-content;
+	margin-inline-start: auto;
+}
+/* Beside a search it follows the filters. */
+.ui-bar:has(.ui-search) .ui-bar-notice {
+	order: 1;
 }
 
 .ui-bar-notice > button {
@@ -221,6 +226,7 @@
 	box-sizing: border-box;
 	width: 100%;
 	min-width: var(--control);
+	max-width: 54ch;
 	height: var(--control);
 	padding: 0 8px;
 	border: 0;
@@ -254,8 +260,7 @@
 	font: 400 0.75rem/1rem var(--font);
 	white-space: normal;
 	overflow-wrap: anywhere;
-	position-area: block-end span-inline-start;
-	position-try-fallbacks: block-end span-inline-end;
+	position-area: block-end span-all;
 }
 .ui-bar-notice > [popover]:popover-open {
 	display: flex;
@@ -345,7 +350,7 @@
 	}
 	/* On the narrowest phones, or in large text, the page's name stands without its mark, and what narrows it scrolls. */
 	@media (width < 22.5rem) {
-		.ui-crumb:has(+ .ui-bar-filters) {
+		.ui-crumb:has(~ .ui-bar-filters) {
 			min-width: 4.5rem;
 			padding-inline-end: 0;
 
@@ -357,6 +362,10 @@
 	/* A failed refresh keeps its warning, which opens its words. */
 	.ui-shell > .ui-bar .ui-bar-notice {
 		flex: none;
+	}
+	/* In the gaps beside it, so the app's name and the filters stay where they are. */
+	.ui-shell > .ui-bar:has(.ui-search) .ui-bar-notice {
+		margin-inline: -4px -8px;
 	}
 	.ui-shell > .ui-bar .ui-bar-notice > button > span:not(.ui-icon) {
 		display: none;

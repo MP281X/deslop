@@ -2,7 +2,7 @@ import {assert, it} from '@effect/vitest'
 
 import {Array, Option} from 'effect'
 
-import {tileToward} from './tiles.ts'
+import {edgesToward} from './layout.ts'
 
 it('walks tiles of any height by what stands beside them', () => {
 	//   0 0 1
@@ -21,7 +21,7 @@ it('walks tiles of any height by what stands beside them', () => {
 		tile => ({bottom: tile.top + tile.height, left: tile.left, right: tile.left + tile.width, top: tile.top})
 	)
 	function toward(key: string, at: number) {
-		return Option.getOrElse(tileToward(key, at, tiles), () => at)
+		return Option.getOrElse(edgesToward(key, at, tiles), () => at)
 	}
 	assert.deepStrictEqual([toward('ArrowDown', 0), toward('ArrowDown', 1), toward('ArrowDown', 4)], [3, 2, 4])
 	assert.deepStrictEqual([toward('ArrowUp', 5), toward('ArrowUp', 4), toward('ArrowUp', 0)], [2, 0, 0])

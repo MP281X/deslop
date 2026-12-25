@@ -66,6 +66,8 @@ export function mediaCommand(fs: FileSystem.FileSystem, path: Path.Path, locate:
 		yield* Effect.annotateCurrentSpan({command, 'command.arguments': args.length})
 		const child = yield* ChildProcess.make(yield* locate(command), args, {
 			forceKillAfter: Duration.seconds(5),
+			// ffmpeg can miss a gentler stop as it starts, and what it leaves goes with its folder.
+			killSignal: command === 'yt-dlp' ? 'SIGTERM' : 'SIGKILL',
 			stderr: 'pipe',
 			stdin: Option.match(options.stdin, {
 				onNone: Function.constant('ignore' as const),

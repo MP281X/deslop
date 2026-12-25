@@ -104,6 +104,13 @@ it('stands a held tile inside its holder, which leaves the wall and opens there'
 	assert.isTrue(Option.isNone(Wall.opened(wall, Option.some('gone'))))
 })
 
+it('keeps that a failure said why, and none of its words', () => {
+	const wall = Wall.make({
+		tiles: [tile('a', 'fine'), Tile.make({...Struct.omit(tile('b', 'broken'), []), cause: Option.some('Its words')})]
+	})
+	assert.deepStrictEqual(Array.map(Wall.kept(wall).tiles, Struct.get('cause')), [Option.none(), Option.some('')])
+})
+
 it('reads a wall kept before tiles had shares', () => {
 	const wall = Schema.encodeSync(Wall)(Wall.make({tiles: [tile('a', 'fine')]}))
 	assert.deepStrictEqual(

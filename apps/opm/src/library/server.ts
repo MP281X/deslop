@@ -108,6 +108,8 @@ class Covers extends Context.Service<Covers>()('@deslop/opm/library/server/Cover
 				const child = yield* ChildProcess.make('ffmpeg', drawing, {
 					cwd: folder,
 					forceKillAfter: '5 seconds',
+					// It can miss a gentler stop as it starts.
+					killSignal: 'SIGKILL',
 					stderr: 'pipe',
 					stdin: Stream.make(page),
 					stdout: 'ignore'

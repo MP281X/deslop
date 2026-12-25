@@ -1,5 +1,5 @@
 import type {Cause, Queue} from 'effect'
-import {Array, Effect, MutableRef, Number, Option, Predicate, Stream} from 'effect'
+import {Array, Effect, MutableRef, Number, Option, Order, Predicate, Stream, Struct, pipe} from 'effect'
 
 // What takes a held item over from the page.
 const TAKES = ['wheel', 'touchstart', 'pointerdown', 'keydown']
@@ -124,4 +124,54 @@ export function holdPlace(options: {
 	for (const type of TAKES) addEventListener(type, stop, {capture: true, passive: true})
 	hold()
 	return {holding: () => state.holding, left: () => state.left, stop}
+}
+
+export type Edges = {readonly bottom: number; readonly left: number; readonly right: number; readonly top: number}
+
+// How far an arrow goes from one tile to another, none where it does not lead there.
+function wayTo(key: string, from: Edges, to: Edges) {
+	const isBeside = to.top < from.bottom && to.bottom > from.top
+	const isInColumn = to.left < from.right && to.right > from.left
+	return pipe(
+		{
+			ArrowDown: isInColumn && to.top - from.bottom,
+			ArrowLeft: isBeside && from.left - to.right,
+			ArrowRight: isBeside && to.left - from.right,
+			ArrowUp: isInColumn && from.top - to.bottom
+		}[key],
+		Option.liftPredicate(Predicate.isNumber),
+		Option.filter(Number.isGreaterThanOrEqualTo(0)),
+		Option.map(Number.round(0))
+	)
+}
+
+const byWay = Order.mapInput(Order.Number, (way: {readonly away: number}) => way.away)
+
+// Where an arrow leads from tile `at` where each has its own height: the nearest that way, and of those as near the first.
+export function edgesToward(key: string, at: number, tiles: readonly Edges[]) {
+	if (key === 'Home') return Option.some(0)
+	if (key === 'End') return Option.some(Number.decrement(tiles.length))
+	return pipe(
+		Array.get(tiles, at),
+		Option.flatMap(from => {
+			const ways = Array.getSomes(
+				Array.map(tiles, (to, index) => Option.map(wayTo(key, from, to), away => ({away, index})))
+			)
+			return Array.isReadonlyArrayNonEmpty(ways) ? Option.some(Array.min(ways, byWay)) : Option.none()
+		}),
+		Option.map(Struct.get('index'))
+	)
+}
+
+// The same among what is drawn, by the middle of each, which no slanted neighbour's box reaches into.
+export function tileToward(key: string, at: number, tiles: readonly HTMLElement[]) {
+	return edgesToward(
+		key,
+		at,
+		Array.map(tiles, tile => {
+			const box = tile.getBoundingClientRect()
+			const [x, y] = [box.width / 6, box.height / 6]
+			return {bottom: box.bottom - y, left: box.left + x, right: box.right - x, top: box.top + y}
+		})
+	)
 }
