@@ -2,12 +2,15 @@ import {
 	Array,
 	ByteSize,
 	Context,
+	DateTime,
+	Duration,
 	Effect,
 	FileSystem,
 	HashSet,
 	Layer,
 	Option,
 	Path,
+	Ref,
 	Schema,
 	Stream,
 	Struct,
@@ -37,8 +40,6 @@ import {fetchDecoded} from '@deslop/runtime/shared/fetch'
 
 import {COVER_WIDTHS} from './shared.ts'
 
-import {Chapters} from '#chapters/server.ts'
-
 // One picture, small in every width a panel may need. A wide one is as much wider as fills a panel of a page's shape, and none is drawn larger than it is.
 const drawing = [
 	'-v',
@@ -65,7 +66,6 @@ const drawing = [
 // The covers in the sizes the web draws them, as their sites send only whole pages.
 class Covers extends Context.Service<Covers>()('@deslop/opm/library/server/Covers', {
 	make: Effect.gen(function* () {
-		const chapters = yield* Chapters
 		const digest = yield* Digest.Digest
 		const fs = yield* FileSystem.FileSystem
 		const path = yield* Path.Path
@@ -73,9 +73,8 @@ class Covers extends Context.Service<Covers>()('@deslop/opm/library/server/Cover
 		const directory = path.join(yield* dataDirectory, 'covers')
 		yield* fs.makeDirectory(directory, {recursive: true})
 
-		// Drawn another way, a cover is another one.
 		const nameOf = Effect.fnUntraced(function* (source: string) {
-			return yield* digest.digestHex(Digest.sha256, new TextEncoder().encode(Array.join([...drawing, source], ' ')))
+			return yield* digest.digestHex(Digest.sha256, new TextEncoder().encode(source))
 		})
 		const listed = Effect.map(
 			SqlSchema.findAll({
@@ -100,11 +99,7 @@ class Covers extends Context.Service<Covers>()('@deslop/opm/library/server/Cover
 			)
 		})
 		const draw = Effect.fnUntraced(
-			function* (source: string, name: string) {
-				const page = yield* fetchDecoded(HttpClientRequest.get(source), fetched, '40 seconds').pipe(
-					Effect.provideService(FetchHttpClient.RequestInit, {redirect: 'manual'}),
-					Effect.provideService(HttpClient.TracerPropagationEnabled, false)
-				)
+			function* (source: string, page: Uint8Array) {
 				const folder = yield* fs.makeTempDirectoryScoped({directory})
 				const child = yield* ChildProcess.make('ffmpeg', drawing, {
 					cwd: folder,
@@ -115,24 +110,39 @@ class Covers extends Context.Service<Covers>()('@deslop/opm/library/server/Cover
 				})
 				const said = yield* Stream.mkString(Stream.decodeText(child.stderr))
 				if ((yield* child.exitCode) !== 0) return yield* AppError.make({message: `A cover could not be drawn: ${said}`})
-				yield* fs.rename(folder, path.join(directory, name))
+				yield* fs.rename(folder, path.join(directory, yield* nameOf(source)))
 			},
 			Effect.scoped,
-			Effect.timeout('1 minute'),
-			// Not a fault: a site may answer browsers alone.
-			Effect.option,
+			Effect.timeout('20 seconds'),
 			Effect.withSpan('Covers.draw')
 		)
 
-		// Newest first and ten seconds apart, over an hour for all of them: a site that is asked for hundreds at once shuts this machine out, and the reader's pages with it. One that fails is shown whole and tried again with the next round.
+		const ask = Effect.fnUntraced(function* (source: string, refusing: Ref.Ref<HashSet.HashSet<string>>) {
+			const host = new URL(source).host
+			if (HashSet.has(yield* Ref.get(refusing), host)) return yield* AppError.make({message: `${host} is left alone`})
+			const page = yield* fetchDecoded(HttpClientRequest.get(source), fetched, '40 seconds').pipe(
+				Effect.provideService(FetchHttpClient.RequestInit, {redirect: 'manual'}),
+				Effect.provideService(HttpClient.TracerPropagationEnabled, false),
+				Effect.delay('10 seconds'),
+				Effect.tapError(() => Ref.update(refusing, HashSet.add(host)))
+			)
+			yield* draw(source, page)
+		})
+
+		// A site asked for hundreds at once shuts this machine out, and the reader's pages with it. So a few are asked for every six hours, however often the server starts, ten seconds apart and newest first, and a site that does not give one is left alone until the next time. Whatever is missing is shown whole.
 		yield* everySoOften(
 			'Covers.round',
-			{
-				every: '6 hours',
-				failed: 'The covers could not be drawn',
-				when: Stream.orDie(chapters.events({held: Option.none()}))
-			},
+			{every: '1 hour', failed: 'The covers could not be drawn'},
 			Effect.gen(function* () {
+				const now = yield* DateTime.now
+				if (
+					Option.exists((yield* fs.stat(directory)).mtime, at =>
+						Duration.isLessThan(Duration.millis(DateTime.toEpochMillis(now) - at.getTime()), Duration.hours(6))
+					)
+				) {
+					return false
+				}
+				yield* fs.utimes(directory, DateTime.toDateUtc(now), DateTime.toDateUtc(now))
 				const sources = yield* listed
 				const names = yield* Effect.forEach(sources, nameOf, {concurrency: 1})
 				const kept = yield* fs.readDirectory(directory)
@@ -140,14 +150,17 @@ class Covers extends Context.Service<Covers>()('@deslop/opm/library/server/Cover
 					yield* fs.remove(path.join(directory, name), {recursive: true})
 				}
 				const known = HashSet.fromIterable(kept)
-				const drawn = yield* pipe(
+				const refusing = yield* Ref.make(HashSet.empty<string>())
+				const missing = pipe(
 					Array.zip(names, sources),
 					Array.filter(cover => !HashSet.has(known, cover[0])),
-					Effect.forEach(cover => Effect.delay(draw(cover[1], cover[0]), '10 seconds'), {concurrency: 1})
+					Array.take(20)
 				)
-				const count = Array.getSomes(drawn).length
-				yield* Effect.annotateCurrentSpan({drawn: count, missing: drawn.length})
-				return count > 0
+				const drawn = yield* Effect.filter(missing, cover => Effect.isSuccess(ask(cover[1], refusing)), {
+					concurrency: 1
+				})
+				yield* Effect.annotateCurrentSpan({drawn: drawn.length, missing: missing.length})
+				return Array.isReadonlyArrayNonEmpty(drawn)
 			})
 		)
 		return {
