@@ -13,7 +13,7 @@ import type {Place} from '#room/contract.ts'
 import type {Drive, Steering} from '#steering/drive.ts'
 
 // How much larger than life the riders are.
-const GROWN = 1.75
+export const GROWN = 1.75
 
 // Where the neck was, and when: the scarf lies along the way it flew.
 type Neck = {readonly s: number; readonly time: number; readonly x: number; readonly y: number}

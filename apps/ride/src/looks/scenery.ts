@@ -1,14 +1,41 @@
 // Trees and floating stones, a new list every sixteen metres.
 import {Array, Number, Option, pipe} from 'effect'
 
-import {COMMON, GROUND, TONES} from './paint.ts'
+import {blankClay} from './clay.ts'
+import type {Drawn, Thing} from './look.ts'
+import type {Skin} from './skin.ts'
 import type {Mesh, Program, Stage} from './stage.ts'
 
 import type {Ground} from '#land/ground.ts'
 import {hash, mix} from '#rig/space.ts'
 
 const MOST = 64
+// How large a middling one is.
+const SIZE = 3.5
 const PALETTE = new Float32Array([0.5, 0.28, 0.19, 0.36, 0.61, 0.2, 0.63, 0.4, 0.29, 0.45, 0.69, 0.22])
+
+// Its corners, and `places` where all of its copies stand.
+function layKind(stage: Stage, corners: WebGLBuffer, places: WebGLBuffer, triangles = Option.none<WebGLBuffer>()) {
+	return stage.layout(
+		[
+			[
+				corners,
+				[
+					{at: 0, size: 4, stride: 16, type: stage.gl.SHORT},
+					{at: 1, isUnit: true, offset: 8, size: 4, stride: 16, type: stage.gl.BYTE}
+				]
+			],
+			[
+				places,
+				[
+					{at: 4, each: true, size: 4, stride: 32},
+					{at: 5, each: true, offset: 16, size: 4, stride: 32}
+				]
+			]
+		],
+		triangles
+	)
+}
 
 // One kind of thing, and where all of its copies stand: x, y, s, size, turn, tint, and whether it floats.
 class Kind {
@@ -25,25 +52,7 @@ class Kind {
 		this.stage = stage
 		this.mesh = mesh
 		this.places = stage.slate(this.list)
-		this.layout = stage.layout(
-			[
-				[
-					mesh.corners,
-					[
-						{at: 0, size: 4, stride: 16, type: stage.gl.SHORT},
-						{at: 1, isUnit: true, offset: 8, size: 4, stride: 16, type: stage.gl.BYTE}
-					]
-				],
-				[
-					this.places,
-					[
-						{at: 4, each: true, size: 4, stride: 32},
-						{at: 5, each: true, offset: 16, size: 4, stride: 32}
-					]
-				]
-			],
-			Option.some(mesh.triangles)
-		)
+		this.layout = layKind(stage, mesh.corners, this.places, Option.some(mesh.triangles))
 	}
 
 	clear() {
@@ -77,8 +86,7 @@ function kindsOf(stage: Stage, names: readonly string[]) {
 	)
 }
 
-export class Scenery {
-	private readonly program: Program
+export class Scenery implements Thing {
 	private readonly trees: readonly Kind[]
 	private readonly stones: readonly Kind[]
 	private placed = ''
@@ -86,38 +94,6 @@ export class Scenery {
 	constructor(stage: Stage) {
 		this.trees = kindsOf(stage, ['tree0', 'tree1', 'tree2'])
 		this.stones = kindsOf(stage, ['isle0', 'isle1'])
-		this.program = stage.program(
-			`${COMMON}${GROUND}
-layout(location = 0) in vec4 a;
-layout(location = 1) in vec4 n;
-layout(location = 4) in vec4 at;
-layout(location = 5) in vec4 how;
-uniform float k;
-uniform vec3 pal[4];
-out vec3 v, nn, c;
-out float d;
-void main() {
-	float s = sin(how.x), q = cos(how.x);
-	vec3 p = a.xyz * k * at.w;
-	p.xz = mat2(q, s, -s, q) * p.xz;
-	p.y += how.z * sin(tm.y * 0.5 + how.y * 9.0);
-	p.x += (1.0 - how.z) * sin(tm.y * 1.3 + at.z) * 0.018 * p.y * max(0.0, p.y - 1.0);
-	nn = n.xyz;
-	nn.xz = mat2(q, s, -s, q) * nn.xz;
-	vec3 w = p + vec3(at.xy, -at.z);
-	v = a.xyz * k;
-	c = pal[int(n.w * 127.0 + 0.5)] * mix(0.90, 1.10, how.y);
-	d = distance(w, eye.xyz);
-	gl_Position = VP * vec4(w, 1.0);
-}`,
-			`${COMMON}${TONES}
-in vec3 v, nn, c;
-in float d;
-out vec4 o;
-void main() {
-	o = vec4(haze(tones(c, dot(normalize(nn), SUN) + bristle(v, 0.62)), d), 1.0);
-}`
-		)
 	}
 
 	private plant(cell: number, side: number, far: number, land: Ground, origin: number) {
@@ -156,7 +132,7 @@ void main() {
 	}
 
 	// `land` is what stands on the ground now: with another land the trees stand elsewhere.
-	place(s: number, land: Ground, origin: number) {
+	private place(s: number, land: Ground, origin: number) {
 		const cell = Math.floor(s / 16)
 		const placed = `${cell} ${origin} ${land.name()}`
 		if (this.placed === placed) return
@@ -170,10 +146,51 @@ void main() {
 		for (const kind of kinds) kind.send()
 	}
 
-	draw() {
-		this.program.use()
-		this.program.threes('pal', PALETTE)
-		for (const kind of this.trees) kind.draw(this.program)
-		for (const kind of this.stones) kind.draw(this.program)
+	dress(skin: Skin) {
+		const places = skin.stage.buffer(new Float32Array(8))
+		const program = skin.program(
+			`layout(location = 0) in vec4 a;
+layout(location = 1) in vec4 n;
+layout(location = 4) in vec4 at;
+layout(location = 5) in vec4 how;
+uniform float k;
+uniform vec3 pal[4];
+out vec3 v, nn, c, w;
+out float d;
+flat out int part;
+void main() {
+	float s = sin(how.x), q = cos(how.x);
+	vec3 p = a.xyz * k * at.w;
+	p.xz = mat2(q, s, -s, q) * p.xz;
+	p.y += how.z * sin(tm.y * 0.5 + how.y * 9.0);
+	p.x += (1.0 - how.z) * sin(tm.y * 1.3 + at.z) * 0.018 * p.y * max(0.0, p.y - 1.0);
+	nn = n.xyz;
+	nn.xz = mat2(q, s, -s, q) * nn.xz;
+	w = p + vec3(at.xy, -at.z);
+	v = a.xyz * k;
+	part = int(n.w * 127.0 + 0.5);
+	c = pal[part] * mix(0.90, 1.10, how.y);
+	d = distance(w, eye.xyz);
+	gl_Position = VP * vec4(w, 1.0);
+}`,
+			`in vec3 v, nn, c, w;
+in float d;
+flat in int part;
+out vec4 o;
+void main() {
+	o = vec4(seen(figure(Body(c, normalize(nn), v, w, d, 0.0, ${SIZE.toFixed(1)}, TREE, part, 0)), w, d), 1.0);
+}`,
+			{layout: layKind(skin.stage, blankClay(skin.stage), places)}
+		)
+		return {
+			draw: (world, camera) => {
+				this.place(world.mine.rider.s, world.land, camera.origin)
+				program.use()
+				program.threes('pal', PALETTE)
+				for (const kind of this.trees) kind.draw(program)
+				for (const kind of this.stones) kind.draw(program)
+			},
+			isClear: false
+		} satisfies Drawn
 	}
 }

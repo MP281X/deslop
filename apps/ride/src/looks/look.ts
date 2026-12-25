@@ -1,11 +1,106 @@
+import {Array, Option, Predicate} from 'effect'
+
+import type {Skin} from './skin.ts'
 import type {Stage} from './stage.ts'
+import {STROKES} from './tile.ts'
+import {USUAL} from './words.ts'
+import type {Words, WordsOptions} from './words.ts'
 
 import type {Camera} from '#game/camera.ts'
 import type {Variant} from '#game/variant.ts'
 import type {World} from '#game/world.ts'
+import type {Vector} from '#rig/space.ts'
 
-// What draws one frame, all of it: `stage.share` first, then everything one sees. Another look may draw the next one, so it leaves WebGL as it found it: depth test on, no culling, no blending, the screen as target.
+const BLADE: Cut = {
+	corners: [-1, 0, 1, 0, -0.72, 0.5, 0.72, 0.5, 0, 1],
+	count: 72_000,
+	triangles: [0, 1, 2, 2, 1, 3, 2, 3, 4]
+}
+const HAIRS = Array.range(0, 2)
+// Three hairs: which one, its side, its end.
+const STROKE: Cut = {
+	corners: Array.flatMap(HAIRS, n => [n, 0, 0, n, 1, 0, n, 0, 1, n, 1, 1]),
+	count: HAIRS.length,
+	triangles: Array.flatMap(HAIRS, n => Array.map([0, 1, 2, 1, 3, 2], corner => n * 4 + corner))
+}
+
+// What draws one frame, all of it. Another look may draw the next one, so it leaves WebGL as it found it: depth test on, no culling, no blending, the screen as target.
 export type Picture = {readonly draw: (world: World, camera: Camera) => void}
 
-// `make` gets everything ready and hands back between its steps (`yield`), so the look before it goes on drawing meanwhile.
-export type Look = Variant & {readonly make: (stage: Stage) => Generator<void, Picture>}
+// A thing in one look. What is clear lets something behind it through: it comes last, its colour already multiplied by how much it covers.
+export type Drawn = Picture & {readonly isClear: boolean}
+
+// Something in the world, the same shape in the same place in every look. `dress` makes its programs, whose colours are the look's words.
+export type Thing = {readonly dress: (skin: Skin) => Drawn}
+
+// A shape: its corners, some numbers each, the triangles between them, and how many of it there are.
+export type Cut = {readonly corners: readonly number[]; readonly count: number; readonly triangles: readonly number[]}
+
+type Grass = {
+	readonly far: number
+	readonly lean: number
+	readonly sway: number
+	readonly tall: number
+	readonly wide: number
+}
+
+export type LookOptions = Variant & {
+	// Behind everything.
+	readonly back: Vector
+	// Another shape for a blade of grass, two numbers a corner.
+	readonly blade?: Cut
+	// Next to the painted grass, 1 for the same: how far one sees it, how it sways, how tall and wide it is, and how much more it leans.
+	readonly grass?: Partial<Grass>
+	// Shadows and strokes in the air let what is behind them through.
+	readonly isClear?: boolean
+	// How thick the line around them is, 0 for none.
+	readonly lines: {readonly giant: number; readonly rider: number}
+	// Functions of its own, in GLSL, for its words.
+	readonly own?: string
+	// Tiles laid once, each `vec4 pic(vec2 u)` that repeats from 0 to 1: `paint` in place of the painted strokes, `tile` one more.
+	readonly paint?: string
+	// Another shape for a loose stroke, three numbers a corner.
+	readonly stroke?: Cut
+	// Where its light comes from.
+	readonly sun: Vector
+	// What only this look has. It hands back between its steps, so the look before it goes on drawing.
+	readonly things?: (stage: Stage) => Generator<boolean, readonly Thing[]>
+	readonly tile?: string
+	readonly words: WordsOptions
+}
+
+export type Look = Variant & {
+	readonly back: Vector
+	readonly blade: Cut
+	readonly grass: Grass
+	readonly hasSky: boolean
+	readonly isClear: boolean
+	readonly lines: {readonly giant: number; readonly rider: number}
+	readonly own: string
+	readonly paint: string
+	readonly stroke: Cut
+	readonly sun: Vector
+	readonly things: (stage: Stage) => Generator<boolean, readonly Thing[]>
+	readonly tile: Option.Option<string>
+	readonly words: Words
+}
+
+// A look, with everything it leaves as it is.
+export function makeLook(options: LookOptions) {
+	return {
+		blade: BLADE,
+		hasSky: Predicate.isNotUndefined(options.words.sky),
+		isClear: false,
+		own: '',
+		paint: STROKES,
+		stroke: STROKE,
+		// oxlint-disable-next-line require-yield -- nothing to wait for
+		*things() {
+			return []
+		},
+		...options,
+		grass: {far: 1, lean: 0, sway: 1, tall: 1, wide: 1, ...options.grass},
+		tile: Option.fromUndefinedOr(options.tile),
+		words: {...USUAL, ...options.words}
+	} satisfies Look
+}
