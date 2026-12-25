@@ -258,7 +258,7 @@ function navigation(node: HTMLElement, slot: Element, moves: StripMoves, options
 			if (event.altKey || event.metaKey || event.ctrlKey) return
 			if (Array.contains([' ', 'PageDown', 'PageUp'], event.key)) {
 				event.preventDefault()
-				turn(event.shiftKey || event.key === 'PageUp' ? -1 : 1)
+				turn(event.key === 'PageUp' || (event.key === ' ' && event.shiftKey) ? -1 : 1)
 				return
 			}
 			if (event.shiftKey || (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight')) return

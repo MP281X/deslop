@@ -283,7 +283,7 @@ body,
 		align-items: center;
 		/* The legal line keeps the start and who is looking the end, so neither moves when the room answers. */
 		justify-content: space-between;
-		/* In large text on a phone there is no room for both side by side. */
+		/* In large text on a phone there is no room for both side by side, so they stand one above the other. */
 		flex-wrap: wrap;
 		gap: 0 0.75rem;
 		padding-inline: 0.75rem;
@@ -294,6 +294,8 @@ body,
 }
 .portfolio-presence {
 	position: relative;
+	/* At the end also on a line of its own: its list opens towards the start. */
+	margin-inline-start: auto;
 	pointer-events: auto;
 	& button {
 		display: flex;
