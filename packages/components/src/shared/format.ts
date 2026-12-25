@@ -112,7 +112,7 @@ export function inZone(at: DateTime.DateTime, kind: DateKind) {
 }
 
 // A number and its unit, joined by a no-break space so a line never splits them: `5 min`.
-function withUnit(value: number | string, unit: string) {
+export function withUnit(value: number | string, unit: string) {
 	return `${value}${UNIT_SPACE}${unit}`
 }
 

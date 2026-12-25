@@ -27,49 +27,25 @@ struct ItemLost {
   init(_ tell: @escaping (String, String) -> Void) { self.tell = tell }
 }
 
-// A mark drawn in a square of `size`. Its tile names it for VoiceOver.
+// A logo drawn whole in a square of `size`, or its symbol while there is none. Its tile names it for VoiceOver.
 struct ItemMarkView: View {
   let mark: ItemMark
   let size: CGFloat
-  // A picture's own corners, or a logo's; a picture fills its square and is cropped, a logo stands whole.
-  var radius: CGFloat?
 
   var body: some View {
-    content.accessibilityHidden(true)
-  }
-
-  @ViewBuilder
-  private var content: some View {
-    switch mark.kind {
-    case .logo:
+    Group {
       if mark.source != nil {
-        MarkPicture(mark: mark, fill: false) { _ in symbol(mark.symbol ?? "app", share: 0.68) }
-          .frame(width: size, height: size)
-          .clipShape(.rect(cornerRadius: radius ?? size * 0.22))
+        MarkPicture(mark: mark, fill: false) { _ in symbol }.clipShape(.rect(cornerRadius: size * 0.22))
       } else {
-        symbol(mark.symbol ?? "app", share: 0.68)
+        symbol
       }
-    case .picture:
-      ZStack {
-        Color(uiColor: .tertiarySystemFill)
-        if mark.source != nil {
-          MarkPicture(mark: mark, fill: true) { _ in standIn }
-        } else {
-          standIn
-        }
-      }
-      .frame(width: size, height: size)
-      .clipShape(.rect(cornerRadius: radius ?? 7))
     }
+    .frame(width: size, height: size)
+    .accessibilityHidden(true)
   }
 
-  private func symbol(_ name: String, share: CGFloat) -> some View {
-    Image(systemName: name).font(.system(size: size * share, weight: .medium)).frame(width: size, height: size)
-  }
-
-  @ViewBuilder
-  private var standIn: some View {
-    if let name = mark.symbol { symbol(name, share: 0.5) }
+  private var symbol: some View {
+    Image(systemName: mark.symbol ?? "app").font(.system(size: size * 0.68, weight: .medium))
   }
 }
 

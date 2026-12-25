@@ -2,7 +2,6 @@ import {Array, Function, Option, pipe} from 'effect'
 
 import {failureAlert, DELETE} from '@deslop/components/components'
 import {noneYetOf} from '@deslop/components/format'
-import type {Press} from '@deslop/components/model'
 import {shellProblem} from '@deslop/components/shell'
 import {accountNotice, failureToast, webComponents} from '@deslop/components/web/components'
 import {IconButton} from '@deslop/components/web/controls'
@@ -13,7 +12,6 @@ import {Lightbox, LightboxLink} from '@deslop/components/web/photos'
 import {Screen, Shell} from '@deslop/components/web/shell'
 import {Mark} from '@deslop/components/web/status'
 import {Tiles} from '@deslop/components/web/tiles'
-import {TroubleFace} from '@deslop/components/web/wall'
 
 import type {StashScreen} from '#app.ts'
 
@@ -39,12 +37,6 @@ function pictureOf(screen: StashScreen, save: Save) {
 	)
 }
 
-// A picture that would not load stands aside until it is tried again.
-function lostOf(screen: StashScreen, save: Save) {
-	return ((picture, event) =>
-		screen.pictureFailed(picture, event, Option.getOrElse(save.picture, Function.constant('')))) satisfies Press
-}
-
 function wall(h: WebHost, screen: StashScreen) {
 	if (Array.isReadonlyArrayEmpty(screen.saves)) {
 		return Empty(h, {
@@ -53,26 +45,20 @@ function wall(h: WebHost, screen: StashScreen) {
 			title: noneYetOf('saves')
 		})
 	}
-	const leads = Option.exists(Array.head(screen.saves), save => Option.isSome(save.trouble))
 	return Tiles(h, {
 		key: 'saves',
 		label: SAVES.label,
-		leads,
-		// The large one stands beside a third column.
-		narrow: leads ? 3 : 2,
+		narrow: 2,
 		rows: screen.saves,
 		shape: TILE_SHAPE,
 		tile: save => ({
-			badge: Option.getOrUndefined(Option.map(save.state, label => ({label}))),
-			content: Option.getOrUndefined(
-				Option.map(save.trouble, trouble =>
-					TroubleFace(h, trouble, {lost: lostOf(screen, save), picture: Option.getOrUndefined(pictureOf(screen, save))})
-				)
-			),
+			badge: Option.getOrUndefined(save.badge),
 			dimmed: screen.isWaiting(save.id),
 			href: save.href,
 			label: save.spoken,
-			lost: lostOf(screen, save),
+			// A picture that would not load stands aside until it is tried again.
+			lost: (picture, event) =>
+				screen.pictureFailed(picture, event, Option.getOrElse(save.picture, Function.constant(''))),
 			mark: saveMark(h, save, {large: true}),
 			open: link => screen.selection.select(link, ROW_OPEN, save.id),
 			src: pictureOf(screen, save),
