@@ -74,9 +74,12 @@ export function Turn<M>(h: Html.H<M>, options: {readonly current: boolean; reado
 		.attrs({'aria-hidden': options.current ? undefined : 'true', 'data-of': options.of, 'data-turn': options.key})
 }
 
-// A slot's pages laid out alone or as a spread; `columns` gives a spread's two tracks so both pages share one scale and meet at the spine.
-export function Paper<M>(h: Html.H<M>, columns: Option.Option<string>) {
-	return h.div.class('ui-paper').style({'--spread-columns': Option.getOrUndefined(columns)})
+// A slot's pages laid out alone or as a spread; `columns` gives a spread's two tracks so both pages share one scale and meet at the spine. `held`, its pages load out of sight.
+export function Paper<M>(h: Html.H<M>, columns: Option.Option<string>, options: {readonly held: boolean}) {
+	return h.div
+		.class('ui-paper')
+		.attr('data-held', options.held ? '' : undefined)
+		.style({'--spread-columns': Option.getOrUndefined(columns)})
 }
 
 // Where a page stands in its slot: alone, or the left or right of a spread.

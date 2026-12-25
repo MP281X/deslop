@@ -24,8 +24,8 @@ export function OpmDirectory(h: PhoneHost, screen: OpmScreen) {
 		const ui = nativeComponents<never>(theme.scheme)
 		return Option.getOrElse(shellProblem(h, ui, screen), () => {
 			const page: OpmScreen['reader'] = screen.reader
-			// The page's size is the screen's, so a fold or a rotation keeps the place.
-			const view = Predicate.isUndefined(page) ? h.view : screen.readerLayout(h.view, 'layout')
+			// The page's size is the screen's, so a fold or a rotation keeps the place. It is measured under the shelf too: measured only as a chapter opens, the pages would stand as the last fold had them and then scroll to the kept one.
+			const view = screen.readerLayout(h.view, 'layout')
 			const sized = Predicate.isUndefined(page) ? view : screen.selection.back(view, 'accessibilityEscape')
 			// A page read out of reach is kept and sent later, so only the account ever asks for an answer here.
 			const presentation = accountAlert<never>(system, screen.accountSignOut)

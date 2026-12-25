@@ -1,7 +1,8 @@
-import {Array, Function, Option, pipe} from 'effect'
+import {Array, Function, Option, Struct, pipe} from 'effect'
 
 import {failureAlert, DELETE} from '@deslop/components/components'
 import {noneYetOf} from '@deslop/components/format'
+import {MASONRY_BONES} from '@deslop/components/masonry'
 import {shellProblem} from '@deslop/components/shell'
 import {accountNotice, failureToast, webComponents} from '@deslop/components/web/components'
 import {IconButton} from '@deslop/components/web/controls'
@@ -11,20 +12,24 @@ import type {WebHost} from '@deslop/components/web/page'
 import {Lightbox, LightboxLink} from '@deslop/components/web/photos'
 import {Screen, Shell} from '@deslop/components/web/shell'
 import {Mark} from '@deslop/components/web/status'
-import {Tiles} from '@deslop/components/web/tiles'
+import {TileBones, Tiles, masonryLayout} from '@deslop/components/web/tiles'
 
 import type {StashScreen} from '#app.ts'
 
-import {SAVES, TILE_SHAPE, wallPicture} from './screen.ts'
+import {SAVES, wallPicture} from './screen.ts'
 import type {Save} from './screen.ts'
 
 const components = webComponents<never>()
 
 // Its site's own icon, or the symbol of what it is.
-function saveMark(h: WebHost, save: Save, options: {readonly large: boolean}) {
+function saveMark(h: WebHost, screen: StashScreen, save: Save, options: {readonly large: boolean}) {
+	const icon = Option.filter(save.icon, key => !screen.isLost(key))
 	return Mark(h, {
 		large: options.large,
-		...Option.match(save.icon, {onNone: () => ({symbol: save.mark.symbol}), onSome: picture => ({picture})})
+		...Option.match(icon, {
+			onNone: () => ({symbol: save.mark.symbol}),
+			onSome: picture => ({lost: (image, event) => screen.pictureFailed(image, event, picture), picture})
+		})
 	})
 }
 
@@ -48,9 +53,8 @@ function wall(h: WebHost, screen: StashScreen) {
 	return Tiles(h, {
 		key: 'saves',
 		label: SAVES.label,
-		narrow: 2,
+		layout: masonryLayout(Array.map(screen.saves, Struct.get('shape'))),
 		rows: screen.saves,
-		shape: TILE_SHAPE,
 		tile: save => ({
 			badge: Option.getOrUndefined(save.badge),
 			dimmed: screen.isWaiting(save.id),
@@ -59,7 +63,7 @@ function wall(h: WebHost, screen: StashScreen) {
 			// A picture that would not load stands aside until it is tried again.
 			lost: (picture, event) =>
 				screen.pictureFailed(picture, event, Option.getOrElse(save.picture, Function.constant(''))),
-			mark: saveMark(h, save, {large: true}),
+			mark: saveMark(h, screen, save, {large: true}),
 			open: link => screen.selection.select(link, ROW_OPEN, save.id),
 			src: pictureOf(screen, save),
 			title: save.title
@@ -78,7 +82,7 @@ export function Stash(h: WebHost, screen: StashScreen) {
 					content: () => wall(h, screen),
 					read: screen.read,
 					title: 'Stash',
-					waiting: {leads: false, narrow: 2, rows: 120, shape: TILE_SHAPE}
+					waiting: () => TileBones(h, masonryLayout(MASONRY_BONES))
 				},
 				listKey: 'saves',
 				name: 'Stash',
@@ -127,10 +131,11 @@ export function Stash(h: WebHost, screen: StashScreen) {
 						index: save.opens,
 						label: save.title,
 						lessons: save.lessons,
-						mark: saveMark(h, save, {large: false}),
+						mark: saveMark(h, screen, save, {large: false}),
 						note: Option.getOrUndefined(save.reason),
 						origin: save.origin,
 						pictures: save.pictures,
+						site: save.site,
 						small: pictureOf(screen, save),
 						summary: save.summary,
 						tags: save.tags,

@@ -28,6 +28,8 @@ export class ReadingState extends Schema.Class<ReadingState, {readonly brand: un
 	pending: Schema.Array(PlannedTurn).pipe(Schema.withConstructorDefault(Effect.succeed([]))),
 	// How often the pager was told to come back to the turn shown: a reflow or a rest that was no turn.
 	placed: Schema.Natural.pipe(Schema.withConstructorDefault(Effect.succeed(0))),
+	// Its first turn stood with every page it holds, so nothing before it can still move it.
+	settled: Schema.Boolean.pipe(Schema.withConstructorDefault(Effect.succeed(false))),
 	strip: Schema.Array(ReadingChapter).pipe(Schema.withConstructorDefault(Effect.succeed([])))
 }) {}
 
@@ -237,6 +239,7 @@ export function repaired(model: Model, result: Model['manifest']): Model {
 				const page = turn.finish ? end : Number.min(turn.page, end)
 				return PlannedTurn.make(Struct.assign(turn, {page, pages: Number.increment(end)}))
 			}),
+			settled: false,
 			strip
 		})
 	)

@@ -262,8 +262,9 @@ public struct PagePose {
   let low: Bool
   // The window's shape, and the side its strip is on.
   let window: String
-  // How wide the page is beside its strip.
-  var room: CGFloat { size.width - insets.leading - insets.trailing }
+  // With its strip.
+  var width: CGFloat { size.width }
+  var height: CGFloat { size.height }
   // With no strip at the side, the items lie along the top.
   let across: Bool
   // The sidebar's strip is on the leading side, such as with the Duo turned over.
@@ -354,7 +355,6 @@ private struct SidebarRail: View {
   // The item this slide opened last.
   @State private var slid: String?
   @GestureState private var sliding = false
-  @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
   private static func length(_ count: Int) -> CGFloat { CGFloat(count) * step + margin * 2 }
 
@@ -370,7 +370,7 @@ private struct SidebarRail: View {
   private var lit: String { thumb.map { items[at($0)].id } ?? selected }
 
   private func closeness(_ id: String) -> CGFloat {
-    guard let thumb, !reduceMotion, let found = index(of: id) else { return 0 }
+    guard let thumb, !Motion.still, let found = index(of: id) else { return 0 }
     return max(0, 1 - abs(thumb / Self.step - CGFloat(found) - 0.5) / 2.2)
   }
 
@@ -383,8 +383,8 @@ private struct SidebarRail: View {
     .frame(width: across ? length : 48, height: across ? 48 : length)
     .clipShape(.capsule)
     .glassEffect(.regular.interactive(), in: .capsule)
-    .animation(reduceMotion ? nil : .snappy(duration: 0.2), value: thumb)
-    .animation(reduceMotion ? nil : .snappy(duration: 0.25), value: selected)
+    // Under the thumb the light is where the thumb is; it moves by itself to where the thumb lands and to where it lifts.
+    .animation(Motion.press, value: thumb == nil ? selected : nil)
     .sensoryFeedback(.selection, trigger: lit)
   }
 
@@ -424,7 +424,7 @@ private struct SidebarRail: View {
     return stack { ForEach(items) { stop($0) } }
     .background(alignment: across ? .leading : .top) {
       if let at = index(of: lit) {
-        let start = CGFloat(at) * Self.step + (Self.step - 42) / 2
+        let start = min(max((thumb ?? (CGFloat(at) + 0.5) * Self.step) - 21, 0), CGFloat(items.count) * Self.step - 42)
         Capsule().fill(.fill).frame(width: 42, height: 42)
           .offset(x: across ? start : 0, y: across ? 0 : start)
       }
@@ -475,9 +475,15 @@ private final class AccountFace {
 
   func load(_ avatar: String?) async {
     picture = nil
-    guard let url = avatar.flatMap(URL.init), let (data, _) = try? await URLSession.shared.data(from: url), !Task.isCancelled
-    else { return }
-    picture = UIImage(data: data)
+    guard let url = avatar.flatMap(URL.init) else { return }
+    // Without an answer, such as offline, it is asked for again.
+    while !Task.isCancelled {
+      if let (data, _) = try? await URLSession.shared.data(from: url) {
+        if !Task.isCancelled { picture = UIImage(data: data) }
+        return
+      }
+      try? await Task.sleep(for: .seconds(10))
+    }
   }
 }
 

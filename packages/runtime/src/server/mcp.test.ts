@@ -7,7 +7,9 @@ import {
 	Exit,
 	FileSystem,
 	Layer,
+	Logger,
 	MutableList,
+	MutableRef,
 	Option,
 	Path,
 	Predicate,
@@ -19,7 +21,7 @@ import {
 // oxlint-disable-next-line @deslop/lint/test-boundaries -- which page a tool brings shows only in the registry it is added to.
 import {McpSchema, McpServer, Tool, Toolkit} from 'effect/ai'
 
-import {McpFragment, viewed} from './mcp-app.ts'
+import {McpFragment, VIEW_META, viewed} from './mcp-app.ts'
 import {layerJudged, layerStructuredTools} from './mcp.ts'
 
 import {answered, layerAnswers} from '#shared/spans.ts'
@@ -28,16 +30,51 @@ function tool<const Name extends Lowercase<string>>(name: Name) {
 	return Tool.make(name, {parameters: Tool.EmptyParams, success: Schema.Struct({done: Schema.Boolean})})
 }
 
-const tools = Toolkit.merge(viewed(tool('list_items'), {title: 'Items'}), Toolkit.make(tool('count_item')))
+const lost = Tool.make('lost_items', {
+	failure: Schema.String,
+	parameters: Tool.EmptyParams,
+	success: Schema.Struct({done: Schema.Boolean})
+})
+const tools = Toolkit.merge(
+	viewed(tool('list_items'), {title: 'Items'}),
+	viewed(lost, {title: 'Lost'}),
+	Toolkit.make(tool('count_item'))
+)
+
+const handlers = tools.toLayer({
+	count_item: () => Effect.succeed({done: true}),
+	list_items: () => Effect.succeed({done: true}),
+	list_items_view: input => Effect.succeed(McpFragment.make({html: `<p>${input.result.done}</p>`})),
+	lost_items: () => Effect.succeed({done: true}),
+	lost_items_view: () => Effect.fail('Storage failed.')
+})
+
+// The registry each tool is added to, which keeps what a call of it runs.
+function keeping() {
+	const calls = MutableList.make<Parameters<McpServer.McpServer['Service']['addTool']>[0]['handle']>()
+	return {
+		calls,
+		registry: Layer.provide(
+			Layer.effect(
+				McpServer.McpServer,
+				Effect.map(McpServer.McpServer, server => ({
+					...server,
+					addTool: options => Effect.sync(() => MutableList.append(calls, options.handle))
+				}))
+			),
+			McpServer.McpServer.layer
+		)
+	}
+}
+
+const asked = Effect.provideService(McpSchema.McpRequestContext, {
+	clientCapabilities: McpSchema.ClientCapabilities.make({}),
+	clientId: 1,
+	protocolVersion: '2025-11-25'
+})
 
 const registered = McpServer.toolkit(tools).pipe(
-	Layer.provide(
-		tools.toLayer({
-			count_item: () => Effect.succeed({done: true}),
-			list_items: () => Effect.succeed({done: true}),
-			list_items_view: () => Effect.succeed(McpFragment.make({html: ''}))
-		})
-	),
+	Layer.provide(handlers),
 	Layer.provideMerge(layerStructuredTools),
 	Layer.provide([
 		McpServer.McpServer.layer,
@@ -52,16 +89,51 @@ it.effect(
 		const server = Context.get(yield* Layer.build(registered), McpServer.McpServer)
 		assert.deepStrictEqual(
 			Array.map(server.resources, each => Struct.pick(each.resource, ['_meta', 'name', 'uri'])),
-			[{_meta: {ui: {csp: {resourceDomains: []}, prefersBorder: false}}, name: 'Items', uri: 'ui://deslop/list_items'}]
+			[
+				{_meta: {ui: {csp: {resourceDomains: []}, prefersBorder: true}}, name: 'Items', uri: 'ui://deslop/list_items'},
+				{_meta: {ui: {csp: {resourceDomains: []}, prefersBorder: true}}, name: 'Lost', uri: 'ui://deslop/lost_items'}
+			]
 		)
 		assert.deepStrictEqual(
 			Array.map(server.tools, each => [each.tool.name, each.tool._meta]),
 			[
 				['list_items', {ui: {resourceUri: 'ui://deslop/list_items'}}],
-				['list_items_view', {ui: {resourceUri: 'ui://deslop/list_items', visibility: ['app']}}],
+				['lost_items', {ui: {resourceUri: 'ui://deslop/lost_items'}}],
 				['count_item', undefined]
 			]
 		)
+	})
+)
+
+it.effect(
+	'sends a picture beside its result, and the result alone when there is none, logging one that failed',
+	Effect.fnUntraced(function* () {
+		const kept = keeping()
+		const logged = MutableRef.make(0)
+		const context = yield* McpServer.toolkit(tools).pipe(
+			Layer.provide(handlers),
+			Layer.provide(layerStructuredTools),
+			Layer.provide([
+				kept.registry,
+				Path.layer,
+				FileSystem.layerNoop({exists: () => Effect.succeed(false), readFileString: () => Effect.succeed('')})
+			]),
+			Layer.merge(Logger.layer([Logger.make(() => MutableRef.increment(logged))])),
+			Layer.build
+		)
+		const answers = yield* Effect.forEach(MutableList.toArray(kept.calls), call => call({}), {concurrency: 1}).pipe(
+			Effect.provideContext(context),
+			asked
+		)
+		assert.deepStrictEqual(
+			Array.map(answers, answer => (Predicate.hasProperty(answer, '_meta') ? answer._meta : undefined)),
+			[{[VIEW_META]: '<p>true</p>'}, undefined, undefined]
+		)
+		assert.deepStrictEqual(
+			Array.map(answers, answer => Predicate.hasProperty(answer, 'structuredContent') && answer.structuredContent),
+			[{done: true}, {done: true}, {done: true}]
+		)
+		assert.strictEqual(MutableRef.get(logged), 1)
 	})
 )
 
@@ -80,7 +152,7 @@ const reading = Toolkit.make(
 it.effect(
 	'records an answer and arguments it cannot read as no failure, and any other error of a tool as failed, declared or not',
 	Effect.fnUntraced(function* () {
-		const calls = MutableList.make<Parameters<McpServer.McpServer['Service']['addTool']>[0]['handle']>()
+		const kept = keeping()
 		const failed = MutableList.make<boolean>()
 		const context = yield* McpServer.toolkit(reading).pipe(
 			Layer.provide(
@@ -97,20 +169,7 @@ it.effect(
 				)
 			),
 			Layer.provide(layerStructuredTools),
-			Layer.provide([
-				Layer.provide(
-					Layer.effect(
-						McpServer.McpServer,
-						Effect.map(McpServer.McpServer, server => ({
-							...server,
-							addTool: options => Effect.sync(() => MutableList.append(calls, options.handle))
-						}))
-					),
-					McpServer.McpServer.layer
-				),
-				Path.layer,
-				FileSystem.layerNoop({})
-			]),
+			Layer.provide([kept.registry, Path.layer, FileSystem.layerNoop({})]),
 			Layer.provideMerge(layerAnswers),
 			Layer.provide(
 				Layer.succeed(
@@ -130,7 +189,7 @@ it.effect(
 			),
 			Layer.build
 		)
-		const call = Option.getOrThrow(Array.head(MutableList.toArray(calls)))
+		const call = Option.getOrThrow(Array.head(MutableList.toArray(kept.calls)))
 		yield* Effect.forEach(
 			['kept', 'gone', 'unread', 'unreadable', 'broken'],
 			id =>
@@ -141,14 +200,7 @@ it.effect(
 					Effect.exit
 				),
 			{concurrency: 1}
-		).pipe(
-			Effect.provideContext(context),
-			Effect.provideService(McpSchema.McpRequestContext, {
-				clientCapabilities: McpSchema.ClientCapabilities.make({}),
-				clientId: 1,
-				protocolVersion: '2025-11-25'
-			})
-		)
+		).pipe(Effect.provideContext(context), asked)
 		assert.deepStrictEqual(MutableList.toArray(failed), [false, false, false, true, true])
 	})
 )

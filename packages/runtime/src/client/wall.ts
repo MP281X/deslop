@@ -2,9 +2,11 @@ import {
 	Array,
 	Cause,
 	Context,
+	Duration,
 	Effect,
 	Equal,
 	Function,
+	HashSet,
 	Layer,
 	Option,
 	Redacted,
@@ -20,10 +22,11 @@ import {RpcClientError} from 'effect/rpc'
 import {Command, Component, Router, Subscription, UiSchema} from 'effect/ui'
 
 import {chooseRow} from '@deslop/components/model'
-import {WallRange} from '@deslop/components/range'
+import {WALL_RANGE, WallRange} from '@deslop/components/range'
 import {TileActionId, TileId, TilePress, TileRemoval, Wall} from '@deslop/components/wall'
 
 import {shellApp} from '#client/app-shell.ts'
+import {isLive} from '#client/live-stream.ts'
 import {paneNotice, paneRead, readCause} from '#client/pane.ts'
 import {WriteError} from '#client/protocol.ts'
 import {AccountRead, Shell, observeRead} from '#client/shell.ts'
@@ -40,6 +43,9 @@ const ActError = Schema.Union([AuthError, WallError, WriteError])
 
 // An empty clipboard, or one the browser keeps from the page.
 const NOTHING_PASTED = 'There was no text to paste. Copy it, then paste again.'
+
+// How long the wall may still be laid out anew after somebody came to look.
+const SETTLES = Duration.seconds(3)
 
 const PRESS = {press: TilePress, tile: TileId}
 
@@ -61,7 +67,7 @@ export type WallOptions = {readonly ranges: boolean}
 function rangeOf(route: WallRoute, options: WallOptions) {
 	return pipe(
 		route.search.range,
-		Option.orElse(() => Option.some<WallRange>('1h')),
+		Option.orElse(() => Option.some(WALL_RANGE)),
 		Option.filter(() => options.ranges)
 	)
 }
@@ -85,8 +91,18 @@ const makeReads = Effect.fnUntraced(function* (options: WallOptions) {
 		)
 	)
 	// Over another range what is shown stays until its first answer.
-	const live = shell.stream(Client, (call, get) => call('wall.watch', {range: Option.fromUndefinedOr(get(rangeAtom))}))
+	const live = shell.stream(Client, (call, get) =>
+		Stream.mapAccum(
+			call('wall.watch', {range: Option.fromUndefinedOr(get(rangeAtom))}),
+			Option.none<Wall>,
+			(known, next) => {
+				const wall = Wall.joined(known, next)
+				return [Option.some(wall), [wall]]
+			}
+		)
+	)
 	yield* shell.connect(Client)
+	const settled = Effect.sync(() => Option.map(AsyncResult.value(registry.get(live)), wall => Wall.resting(wall)))
 	const saved = yield* deviceView(shell, Wall, WallRoute, read => Option.map(read(live), wall => Wall.kept(wall)))
 	return {
 		account: shell.account,
@@ -99,6 +115,17 @@ const makeReads = Effect.fnUntraced(function* (options: WallOptions) {
 				registry.set(rangeAtom, range)
 			}),
 		rangeAtom,
+		// The tiles left out as quiet while somebody looks. As they come nothing is held, so each answer lays the wall out anew; a connection found dead on waking has answered again by the end of it.
+		resting: Stream.switchMap(Atom.toStream(shell.looksAtom), () =>
+			Stream.concat(
+				Stream.succeed(Option.none<HashSet.HashSet<TileId>>()),
+				Atom.toStream(live).pipe(
+					Stream.filter(isLive),
+					Stream.take(1),
+					Stream.mapEffect(() => Effect.delay(settled, SETTLES))
+				)
+			)
+		),
 		wall: saved.read(live, Option.some)
 	}
 })
@@ -148,7 +175,8 @@ function toWall(route: WallRoute) {
 }
 
 // Writes the range shown into the address, in place of the one there.
-function showRange(route: WallRoute, range: Option.Option<WallRange>) {
+function showRange(route: WallRoute, shown: Option.Option<WallRange>) {
+	const range = Option.filter(shown, id => id !== WALL_RANGE)
 	return Command.asNoop(Router.PatchSearch.make({history: 'replace', patch: {range}, route, scroll: false}))
 }
 
@@ -164,14 +192,11 @@ export const Message = UiSchema.TaggedEnum({
 	Open: {tile: TileId},
 	Range: {range: WallRange},
 	Remove: PRESS,
+	Rest: {resting: Schema.Option(Schema.HashSet(TileId))},
 	Route: {route: WallRoute},
 	Shown: {range: Schema.Option(WallRange)},
 	Wall: {result: WallRead}
 })
-
-function layoutOf(read: WallRead) {
-	return Option.map(AsyncResult.value(read), wall => Array.map(Wall.drawn(wall), Struct.pick(['health', 'id'])))
-}
 
 // What a tile offers to end for good.
 function removalOf(read: WallRead, id: TileId) {
@@ -213,6 +238,8 @@ export function wallApp(name: string, options: WallOptions) {
 				failure: Schema.Option(Schema.String),
 				// How far back it looks, whichever page of it is shown; none in an app without ranges.
 				range: Schema.Option(WallRange),
+				// The tiles that were quiet when somebody came to look, once the wall stands.
+				resting: Schema.Option(Schema.HashSet(TileId)),
 				route: WallRoute,
 				wall: WallRead
 			}),
@@ -225,11 +252,14 @@ export function wallApp(name: string, options: WallOptions) {
 				behind: [],
 				failure: Option.none(),
 				range: rangeOf($.props.route, options),
+				resting: Option.none(),
 				route: $.props.route,
 				wall: AsyncResult.initial()
 			}),
 			parts: (p, model) => {
-				const wall = AsyncResult.value(model.wall)
+				const wall = Option.map(AsyncResult.value(model.wall), found =>
+					Option.match(model.resting, {onNone: Function.constant(found), onSome: ids => Wall.seated(found, ids)})
+				)
 				const chooseRange = p.part((el, event: string, rangeIn: (payload: unknown) => Option.Option<WallRange>) =>
 					el.on(event, payload => Option.getOrUndefined(Option.map(rangeIn(payload), range => Message.Range({range}))))
 				)
@@ -271,6 +301,7 @@ export function wallApp(name: string, options: WallOptions) {
 							)
 						)
 					),
+					resting: Option.getOrElse(model.resting, HashSet.empty<TileId>),
 					routeMissing: WallRoute.isAnyOf(['NotFound'])(model.route),
 					running: p.isRunning(Act),
 					selection: {
@@ -296,6 +327,10 @@ export function wallApp(name: string, options: WallOptions) {
 							Stream.map(Atom.toStream(reads.rangeAtom), range => Message.Shown({range: Option.fromUndefinedOr(range)}))
 						)
 					)
+				),
+				Subscription.make(
+					'resting',
+					Stream.unwrap(WallReads.useSync(reads => Stream.map(reads.resting, resting => Message.Rest({resting}))))
 				),
 				Router.subscription(WallRoute, $.model.route, route => Message.Route({route})),
 				Subscription.make(
@@ -382,11 +417,24 @@ export function wallApp(name: string, options: WallOptions) {
 						})
 					),
 				Range: ($, message) => $.run(Look.make(message)),
-				// What is gone leaves nothing to look at.
-				Remove: ($, message) =>
-					$.evolve({asking: Option.none(), failure: Option.none()}).run(
-						Command.match(Act.make(message), {onFailure: failed, onSuccess: () => Message.Close()})
-					),
+				// What is gone leaves the tile that held it, while that holds others, else the wall.
+				Remove: ($, message) => {
+					const holder = Option.flatMap(AsyncResult.value($.model.wall), wall =>
+						pipe(
+							Array.findFirst(wall.tiles, tile => tile.id === message.tile),
+							Option.flatMap(Struct.get('within')),
+							Option.filter(id => Wall.held(wall, id).length > 1)
+						)
+					)
+					return $.evolve({asking: Option.none(), failure: Option.none()}).run(
+						Command.match(Act.make(message), {
+							onFailure: failed,
+							onSuccess: () =>
+								Option.match(holder, {onNone: () => Message.Close(), onSome: tile => Message.Open({tile})})
+						})
+					)
+				},
+				Rest: ($, message) => $.evolve({resting: message.resting}),
 				// Why a press did nothing goes with the tile it was in; a link that led nowhere is said on the wall it led back to.
 				Route: ($, message) => {
 					const step = $.evolve({
@@ -406,7 +454,6 @@ export function wallApp(name: string, options: WallOptions) {
 						? step
 						: step.run(showRange($.model.route, message.range))
 				},
-				// The wall is drawn anew only when what needs a look changes; figures change in place.
 				Wall: ($, message) => {
 					const step = $.evolve({
 						asking: Option.filter($.model.asking, asked =>
@@ -421,10 +468,7 @@ export function wallApp(name: string, options: WallOptions) {
 					) {
 						return step.evolve({failure: Option.some(NOWHERE)}).run(toWall($.model.route))
 					}
-					return Option.isNone(AsyncResult.value($.model.wall)) ||
-						Equal.equals(layoutOf($.model.wall), layoutOf(message.result))
-						? step
-						: step.viewTransition(['design-page'])
+					return step
 				}
 			}
 		}),

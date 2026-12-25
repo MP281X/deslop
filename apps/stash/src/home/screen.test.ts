@@ -30,6 +30,7 @@ function note(input: Partial<NoteTile> = {}) {
 		pictures: 0,
 		reason: Option.none(),
 		retryAt: Option.none(),
+		shape: Option.none(),
 		status: 'ready',
 		summary: '',
 		tags: [],
@@ -178,13 +179,18 @@ it('says a save waits once it knows what for, such as an AI key', () => {
 	)
 })
 
-it('says where a save is from and how long ago, and what is under way with it', () => {
+it('says where a save is from and how long ago, omitting the name once its site has a logo', () => {
 	const saves = [
 		note({link: Option.some('https://www.tiktok.com/@a/video/1')}),
-		note({link: Option.some('https://x.com/a/status/1'), status: 'organizing'})
+		note({icon: Option.some('/api/icons/x.com?v=1'), link: Option.some('https://x.com/a/status/1')}),
+		note({
+			icon: Option.some('/api/icons/x.com?v=1'),
+			link: Option.some('https://x.com/a/status/2'),
+			status: 'organizing'
+		})
 	]
 	assert.deepStrictEqual(
 		Array.map(savesOf(holding(saves), NOW), save => originOf(save, NOW)),
-		['TikTok · 3h ago', 'X · 3h ago · Reading']
+		['TikTok · 3h ago', '3h ago', '3h ago · Reading']
 	)
 })

@@ -5,8 +5,17 @@ import {Array, Number, Option, Schema, Struct} from 'effect'
 import {Hour, Tile, TileId, Wall, planOf} from './wall.ts'
 import type {Health} from './wall.ts'
 
-function tile(id: string, health: Health) {
-	return Tile.make({facts: [], figure: '1', health, hours: [], id: TileId.make(id), name: id, words: 'seconds'})
+function tile(id: string, health: Health, more: Partial<Tile> = {}) {
+	return Tile.make({
+		facts: [],
+		figure: '1',
+		health,
+		hours: [],
+		id: TileId.make(id),
+		name: id,
+		words: 'seconds',
+		...more
+	})
 }
 
 it('leaves no empty cell on a wall, however many tiles it holds and whichever leads', () => {
@@ -33,6 +42,16 @@ it('gives a tile alone the whole wall', () => {
 	}
 })
 
+it('stands fine tiles evenly across a wide wall, also one that holds none yet', () => {
+	for (const count of [0, 1, 2, 3, 4]) {
+		assert.deepStrictEqual(planOf(count, {health: 'fine', opened: false, wide: true}), {
+			columns: Number.max(count, 1),
+			last: 1,
+			lead: {across: 1, down: 1}
+		})
+	}
+})
+
 it('keeps a broken tile no taller than the tiles beside it', () => {
 	assert.strictEqual(planOf(3, {health: 'broken', opened: false, wide: false}).lead.down, 2)
 	assert.strictEqual(planOf(12, {health: 'broken', opened: false, wide: false}).lead.down, 3)
@@ -42,6 +61,27 @@ it('puts what needs a look first, the broken before the odd, and keeps the other
 	const wall = Wall.make({tiles: [tile('a', 'fine'), tile('b', 'odd'), tile('c', 'broken'), tile('d', 'fine')]})
 	assert.deepStrictEqual(Array.map(Wall.drawn(wall), Struct.get('id')), ['c', 'a', 'b', 'd'])
 	assert.strictEqual(Wall.health(wall), 'broken')
+})
+
+it('leaves out what has nothing to say, unless it is opened, and gives it back at the end while somebody looks', () => {
+	const first = Wall.make({tiles: [tile('a', 'fine'), tile('b', 'fine', {quiet: true}), tile('c', 'fine')]})
+	assert.deepStrictEqual(Array.map(Wall.drawn(first), Struct.get('id')), ['a', 'c'])
+	assert.deepStrictEqual(Array.map(Wall.drawn(first, Option.some('b')), Struct.get('id')), ['a', 'b', 'c'])
+	// Later the one left out says something, and one that stood there no longer does.
+	const later = Wall.make({tiles: [tile('b', 'fine'), tile('a', 'fine', {quiet: true}), tile('c', 'fine')]})
+	const seated = Wall.seated(later, Wall.resting(first))
+	assert.deepStrictEqual(Array.map(Wall.drawn(seated), Struct.get('id')), ['a', 'c', 'b'])
+	assert.deepStrictEqual(Array.map(Wall.drawn(later), Struct.get('id')), ['b', 'c'])
+	// Opened while it still says nothing, it keeps its place.
+	const linked = Wall.seated(first, Wall.resting(first))
+	assert.deepStrictEqual(Array.map(Wall.drawn(linked, Option.some('b')), Struct.get('id')), ['a', 'b', 'c'])
+	// It leads at once when it needs a look.
+	const odd = Wall.make({tiles: [tile('a', 'fine'), tile('b', 'odd'), tile('c', 'fine')]})
+	assert.deepStrictEqual(Array.map(Wall.drawn(Wall.seated(odd, Wall.resting(first))), Struct.get('id')), [
+		'b',
+		'a',
+		'c'
+	])
 })
 
 it('stands a held tile inside its holder, which leaves the wall and opens there', () => {

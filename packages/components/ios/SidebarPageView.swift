@@ -69,17 +69,13 @@ struct SidebarPageView: ExpoSwiftUI.View {
         .environment(\.pageReturns, returns)
     }
     .background { ForEach(Array(parts.filter(\.props.over).enumerated()), id: \.offset) { $1.id(ObjectIdentifier($1.props)) } }
-    .onChange(of: props.items, initial: true) { items = Self.decoded($1) ?? [] }
-    .onChange(of: props.account, initial: true) { account = Self.decoded($1) }
+    .onChange(of: props.items, initial: true) { items = [SidebarItem](prop: $1) ?? [] }
+    .onChange(of: props.account, initial: true) { account = SidebarAccount(prop: $1) }
     .sensoryFeedback(trigger: props.writeCount) { _, _ in props.writeFeedback == "error" ? .error : .success }
   }
 
   private func open(_ id: String) {
     if id == props.selected { return returns += 1 }
     props.onOpen(["selection": [id]])
-  }
-
-  private static func decoded<Value: Decodable>(_ value: String) -> Value? {
-    value.isEmpty ? nil : try? JSONDecoder().decode(Value.self, from: Data(value.utf8))
   }
 }

@@ -1,40 +1,10 @@
-import {Array, Function, MutableRef, Number, Option, Predicate, Schema, String, pipe} from 'effect'
+import {Function, MutableRef, Number, Option, Predicate, Schema, pipe} from 'effect'
 
 import {Mount} from 'effect/ui'
-import type {Html} from 'effect/ui/html'
 
 import {focusStop} from './focus.ts'
 import {watch} from './layout.ts'
 import {DESTRUCTIVE} from './menu.ts'
-
-// The tiles a read will fill, as `Tiles` will draw them.
-export type BonesOptions = {
-	readonly leads: boolean
-	readonly narrow?: number | undefined
-	readonly rows: number
-	readonly shape: number
-}
-
-// Tiles standing where a read's will land, so nothing moves when they do. They appear only after 150 ms, so an answer that lands sooner replaces nothing that was drawn; their room is held from the first frame.
-export function bones<M>(h: Html.H<M>, options: BonesOptions) {
-	return h.div
-		.key('bones')
-		.class('ui-bones')
-		.attrs({role: 'status'})
-		.children(
-			h.span.key('label').class('ui-hidden').children('Loading'),
-			h.div
-				.key('tiles')
-				.class('ui-tiles')
-				.attrs({'aria-hidden': 'true', 'data-leads': options.leads ? '' : undefined})
-				.style({'--narrow-columns': `${options.narrow ?? 3}`, '--shape': `${options.shape}`})
-				.children(
-					h.div
-						.class('ui-tiles-grid')
-						.children(Array.makeBy(options.rows, index => h.span.key(String.String(index)).class('ui-tile-cover')))
-				)
-		)
-}
 
 // How long a list opened far down waits to be tall enough, about half a second.
 const OPENING_FRAMES = 30
@@ -56,7 +26,9 @@ export const ListPlace = Mount.makeStream('SplitListPlace', {args: {key: Schema.
 			if (node.scrollTop !== opening.left) return
 			node.scrollTo({top})
 			opening.left = node.scrollTop
-			if (opening.left < top && frames > 0) opening.frame = requestAnimationFrame(() => open(Number.decrement(frames)))
+			// Tiles on their way say nothing of how tall it will be.
+			const left = Predicate.isNull(node.querySelector('[aria-busy]')) ? Number.decrement(frames) : frames
+			if (opening.left < top && frames > 0) opening.frame = requestAnimationFrame(() => open(left))
 		}
 		// Drawn under what covers its page, such as a chapter opened from a search, it scrolls only once it shows.
 		const shown = new ResizeObserver(() => {
@@ -66,7 +38,9 @@ export const ListPlace = Mount.makeStream('SplitListPlace', {args: {key: Schema.
 		})
 		shown.observe(node)
 		function scrolled() {
-			if (node.checkVisibility()) {
+			// As far as a list still too short went is not where it was left.
+			const isOpening = opening.left < top && node.scrollTop === opening.left
+			if (node.checkVisibility() && !isOpening) {
 				Option.liftThrowable(() => sessionStorage.setItem(place, `${node.scrollTop}`))()
 			}
 		}

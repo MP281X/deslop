@@ -21,9 +21,10 @@ import {
 
 import {RANGE_DURATIONS} from '@deslop/components/range'
 import type {WallRange} from '@deslop/components/range'
+import {Wall} from '@deslop/components/wall'
 import {sharedRead} from '@deslop/runtime/server/shared-read'
 import {detached} from '@deslop/runtime/shared/spans'
-import {watchTiles} from '@deslop/runtime/shared/wall'
+import {watchWall} from '@deslop/runtime/shared/wall'
 
 import {readReleases} from './releases.ts'
 import {familyOf, pastOf, standsOf} from './tiles.ts'
@@ -184,8 +185,12 @@ export class MachineHealth extends Context.Service<MachineHealth>()('@deslop/dep
 			),
 			pressure,
 			watch: (asked: Option.Option<WallRange>) =>
-				watchTiles(
-					Option.match(asked, {onNone: () => stands, onSome: name => over(RANGE_DURATIONS[name], familyOf)}),
+				watchWall(
+					pipe(
+						asked,
+						Option.match({onNone: () => stands, onSome: name => over(RANGE_DURATIONS[name], familyOf)}),
+						Stream.map(found => Wall.make({tiles: Array.map(found, Struct.get('tile'))}))
+					),
 					'The resource history could not be read.'
 				)
 		}

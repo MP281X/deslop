@@ -1,13 +1,14 @@
-import {Array, Effect, Function, Number, Option, Record, Schema, Struct, pipe} from 'effect'
+import {Array, Effect, Filter, Function, HashSet, Number, Option, Record, Schema, String, Struct, pipe} from 'effect'
 
 import type {View} from 'effect/ui'
 
-import {DELETE, SIGN_OUT} from './components.ts'
+import {DELETE, SIGN_OUT, appTitle} from './components.ts'
 import {Brand} from './marks.ts'
 import {SymbolName} from './model.ts'
 import type {AccountSignOut, Press, QuestionOptions, Selection} from './model.ts'
 import type {PaneRead} from './panes.ts'
 import type {WallRange} from './range.ts'
+import {FAILED, Squares} from './squares.ts'
 import {APP_TINTS} from './tokens.ts'
 import type {Scheme} from './tokens.ts'
 
@@ -149,6 +150,11 @@ export class Tile extends Schema.Class<Tile, {readonly brand: unique symbol}>('c
 		Schema.withConstructorDefault(Effect.succeed([])),
 		Schema.withDecodingDefaultTypeKey(Effect.succeed([]))
 	),
+	// It has nothing to say today, so the wall leaves it out.
+	quiet: Schema.Boolean.pipe(
+		Schema.withConstructorDefault(Effect.succeed(false)),
+		Schema.withDecodingDefaultTypeKey(Effect.succeed(false))
+	),
 	removal: Schema.OptionFromOptionalKey(TileRemoval).pipe(Schema.withConstructorDefault(Effect.succeedNone)),
 	// Opened, it takes what the clipboard holds, such as a key, by its one filled button.
 	takes: Schema.Boolean.pipe(Schema.withConstructorDefault(Effect.succeed(false))),
@@ -183,8 +189,66 @@ export class Tile extends Schema.Class<Tile, {readonly brand: unique symbol}>('c
 
 // A whole screen, described once: the web, the iPhone and the card in T3 each draw this.
 export class Wall extends Schema.Class<Wall, {readonly brand: unique symbol}>('components/Wall')({
+	// A week of each tile, which the page draws in place of its tiles and lists.
+	squares: Schema.OptionFromOptionalKey(Squares).pipe(Schema.withConstructorDefault(Effect.succeedNone)),
 	tiles: Schema.Array(Tile)
 }) {
+	// What a page is sent of a wall after another one, and that joined to what it had: of the squares only what changed.
+	static since(sent: Option.Option<Wall>, now: Wall) {
+		return Wall.make({
+			squares: Option.map(now.squares, squares => Squares.since(Option.flatMap(sent, Struct.get('squares')), squares)),
+			tiles: now.tiles
+		})
+	}
+
+	static joined(known: Option.Option<Wall>, next: Wall) {
+		return Wall.make({
+			squares: Option.map(next.squares, squares =>
+				Squares.joined(Option.flatMap(known, Struct.get('squares')), squares)
+			),
+			tiles: next.tiles
+		})
+	}
+
+	// The tiles in rows, what needs a look first.
+	static ranked(wall: Wall, opened: Option.Option<string> = Option.none()) {
+		const found = Array.groupBy(Wall.drawn(wall, opened), Struct.get('health'))
+		return [...(found.broken ?? []), ...(found.odd ?? []), ...(found.fine ?? [])]
+	}
+
+	// Rows of squares before their first answer: the same marks, over quiet squares.
+	static waiting(ids: readonly string[]) {
+		return Wall.make({
+			squares: Option.some(Squares.waiting(ids)),
+			tiles: Array.map(ids, id =>
+				Tile.make({
+					dimmed: true,
+					facts: [],
+					figure: '',
+					health: 'fine',
+					hours: [],
+					id: TileId.make(id),
+					name: appTitle(id),
+					words: ''
+				})
+			)
+		})
+	}
+
+	// A tile's week, where the wall is one of squares.
+	static cells(wall: Wall, tile: Tile) {
+		return Option.flatMap(wall.squares, squares => Record.get(squares.rows, tile.id))
+	}
+
+	// What is read of a row of squares in place of them: how it stands, its number, and whether anything failed in its week, however much of that is drawn.
+	static spoken(wall: Wall, tile: Tile) {
+		if (tile.dimmed) return tile.name
+		const standing = `${tile.figure} ${tile.words}`
+		if (tile.health !== 'fine') return `${tile.name}, ${standing}`
+		const failed = Option.exists(Wall.cells(wall, tile), String.includes(FAILED))
+		return `${tile.name}, fine, ${standing}${failed ? ', failed this week' : ''}`
+	}
+
 	// The tiles another one holds.
 	static held(wall: Wall, id: TileId) {
 		return Array.filter(wall.tiles, tile => Option.contains(tile.within, id))
@@ -215,18 +279,49 @@ export class Wall extends Schema.Class<Wall, {readonly brand: unique symbol}>('c
 		return Option.match(Wall.lead(wall), {onNone: Function.constant('fine' as const), onSome: Struct.get('health')})
 	}
 
-	// The tiles as they are drawn: what needs a look leads, and the rest keep their places.
-	static drawn(wall: Wall) {
-		const tiles = Array.filter(wall.tiles, tile => Option.isNone(tile.within))
+	// The tiles as they are drawn: what needs a look leads, and the rest keep their places. A quiet one is there only while it is opened, as by a link.
+	static drawn(wall: Wall, opened: Option.Option<string> = Option.none()) {
+		const tiles = Array.filter(
+			wall.tiles,
+			tile => Option.isNone(tile.within) && (!tile.quiet || Option.contains(opened, tile.id))
+		)
 		return Option.match(Wall.lead(wall), {
 			onNone: () => tiles,
 			onSome: lead => [lead, ...Array.filter(tiles, tile => tile !== lead)]
 		})
 	}
 
+	// The tiles left out while they have nothing to say.
+	static resting(wall: Wall) {
+		return pipe(
+			wall.tiles,
+			Array.filter(tile => tile.quiet),
+			Array.map(Struct.get('id')),
+			HashSet.fromIterable
+		)
+	}
+
+	// The wall as somebody looking at it keeps seeing it. What was quiet when they came, in `resting`, comes back at the end once it has something to say, and what turns quiet stays, so neither moves the others.
+	static seated(wall: Wall, resting: HashSet.HashSet<TileId>) {
+		const [seated, rested] = Array.partition(
+			wall.tiles,
+			Filter.fromPredicate(tile => !tile.quiet && HashSet.has(resting, tile.id))
+		)
+		return Wall.make({
+			squares: wall.squares,
+			tiles: [
+				...Array.map(rested, tile =>
+					tile.quiet && !HashSet.has(resting, tile.id) ? Tile.make(Struct.assign(tile, {quiet: false})) : tile
+				),
+				...seated
+			]
+		})
+	}
+
 	// The copy a device keeps for the next launch: no failure's own words, and nothing to press.
 	static kept(wall: Wall) {
 		return Wall.make({
+			squares: wall.squares,
 			tiles: Array.map(wall.tiles, tile =>
 				Tile.make({...Struct.omit(tile, ['cause', 'facts', 'removal', 'takes', 'url']), facts: []})
 			)
@@ -275,6 +370,8 @@ export type WallScreenOptions = {
 	readonly read: PaneRead
 	// What a native wall ends once its own question is answered.
 	readonly remove: View.Part<string, [event: string, actionOf: (payload: unknown) => Option.Option<string>]>
+	// The tiles that were quiet when somebody came to look, at the end of the wall if they no longer are.
+	readonly resting: HashSet.HashSet<TileId>
 	readonly retry: Press
 	readonly running: boolean
 	// Back closes the opened tile and `select` opens one.
@@ -287,7 +384,7 @@ export type WallScreenOptions = {
 export type Stand = {readonly health: Health; readonly opened: boolean; readonly wide: boolean}
 
 function columnsOf(count: number, options: Stand) {
-	if (count === 1) return {columns: 1, lead: ONE}
+	if (count <= 1) return {columns: 1, lead: ONE}
 	if (options.opened) {
 		return {columns: 5, lead: {across: 3, down: Number.max(1, Math.ceil(Number.decrement(count) / 2))}}
 	}
@@ -296,7 +393,7 @@ function columnsOf(count: number, options: Stand) {
 	if (options.health === 'broken') {
 		return {columns: 4, lead: {across: 3, down: Number.clamp(Number.decrement(count), {maximum: 3, minimum: 1})}}
 	}
-	if (options.wide) return {columns: 4, lead: ONE}
+	if (options.wide) return {columns: Number.min(count, 4), lead: ONE}
 	return {columns: count > 8 ? 3 : 2, lead: ONE}
 }
 
@@ -308,9 +405,10 @@ export function planOf(count: number, options: Stand) {
 }
 
 // The two plans a screen may need: folded or on a phone, and open.
-export function plansOf(wall: Wall, options: {readonly opened: boolean}) {
+export function plansOf(wall: Wall, id: Option.Option<string>) {
 	const health = Wall.health(wall)
-	const count = Wall.drawn(wall).length
+	const count = Wall.drawn(wall, id).length
+	const options = {opened: Option.isSome(id)}
 	return {
 		narrow: planOf(count, {...options, health, wide: false}),
 		wide: planOf(count, {...options, health, wide: true})

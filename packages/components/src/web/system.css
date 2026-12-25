@@ -1,11 +1,13 @@
 /* The web design system: tokens, fonts and every primitive's styles in one sheet. Apps compose the primitives and add no CSS; a public page with a design of its own leaves this sheet out and brings its own. */
 @import './tokens.css';
 @import './mono.css';
+@import './pixel.css';
 @import './icon.css';
 @import './controls.css';
 @import './shell.css';
 @import './row.css';
 @import './split.css';
+@import './squares.css';
 @import './detail.css';
 @import './feedback.css';
 @import './reader.css';
@@ -38,10 +40,20 @@ html[data-design='house'] #root {
 	height: 100dvh;
 }
 
-/* One focus ring for every control: the ink, inside its box so neighbours never cover it. */
-:where(.ui-shell, .ui-lone, .ui-reader, .ui-lightbox, .ui-dialog, .ui-menu, .ui-gallery, .ui-mcp) :focus-visible {
-	outline: 2px solid var(--ink);
+/* One focus ring for every control: a half-clear grey, inside its box so neighbours never cover it. */
+:where(.ui-shell, .ui-lone, .ui-reader, .ui-lightbox, .ui-dialog, .ui-menu, .ui-toast, .ui-gallery, .ui-mcp)
+	:focus-visible {
+	outline: 2px solid var(--focus);
 	outline-offset: -2px;
+}
+/* What stands in a list only gets a lighter ground. Forced colours hide it, so the line they draw stays. */
+:is(.ui-row, .ui-menu-item, .ui-stretch:not([aria-current])):focus-visible {
+	/* On it the faintest words and red ones need more ink. */
+	--faint: var(--muted);
+	--error-text: color-mix(in srgb, var(--error), var(--ink) 35%);
+
+	outline-color: transparent;
+	background: var(--focused);
 }
 
 .ui-hidden {
@@ -102,18 +114,16 @@ html[data-design='house'] #root {
 	pointer-events: none;
 }
 
-/* A page swapped for another, or for a problem, cross-fades quickly. */
-:active-view-transition-type(design-page) {
-	&::view-transition-group(root),
-	&::view-transition-old(root),
-	&::view-transition-new(root) {
-		animation-duration: 160ms;
-	}
-}
-
+/* What a tap swapped for something else cross-fades, and so does a saved copy the first answer rearranges. No other data moves anything. */
 :active-view-transition {
+	&::view-transition-group(*),
+	&::view-transition-old(*),
+	&::view-transition-new(*) {
+		animation-duration: var(--motion);
+	}
+
 	&::view-transition-old(*):only-child {
-		animation: 160ms ease-out both ui-fade-out;
+		animation: var(--motion) ease-out both ui-fade-out;
 	}
 }
 

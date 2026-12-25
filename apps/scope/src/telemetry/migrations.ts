@@ -2,6 +2,8 @@ import {Effect} from 'effect'
 
 import {SqlClient} from 'effect/sql'
 
+import {QUARTER_MS} from '@deslop/components/squares'
+
 // The tables Telemetry owns, made at start in one transaction; one statement per `sql` call, since SQLite runs only the first statement of a string.
 export const migrations = {
 	'0020_baseline': Effect.gen(function* () {
@@ -165,5 +167,16 @@ export const migrations = {
 		const sql = yield* SqlClient.SqlClient
 		yield* sql`DROP INDEX traces_unjudged`
 		yield* sql`DROP INDEX traces_by_sender_failure`
+	}),
+	// The quarters of an hour Scope was there to hear in, as one without a run may only be a quiet one. Those from before it was written down count when anything was heard within an hour of them.
+	'0022_heard': Effect.gen(function* () {
+		const sql = yield* SqlClient.SqlClient
+		yield* sql`CREATE TABLE heard (quarter INTEGER PRIMARY KEY NOT NULL) STRICT`
+		yield* sql`
+			INSERT INTO heard (quarter)
+			WITH started AS (SELECT DISTINCT CAST(start / ${QUARTER_MS} AS INTEGER) AS quarter FROM traces)
+			SELECT DISTINCT started.quarter + near.value FROM started CROSS JOIN json_each('[-4,-3,-2,-1,0,1,2,3,4]') AS near
+			WHERE started.quarter + near.value BETWEEN (SELECT min(quarter) FROM started) AND (SELECT max(quarter) FROM started)
+		`
 	})
 }

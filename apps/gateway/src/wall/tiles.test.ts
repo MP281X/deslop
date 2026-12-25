@@ -142,7 +142,18 @@ it('an app says its spend is unknown where no price is, never that it spent noth
 	const unpriced = used(1, 0, {costUncertain: true, model: Option.some(AiModelId.make('claude-haiku-9'))})
 	assert.deepStrictEqual(shown([unpriced]), [['Unknown', 'Unknown', 'Unknown']])
 	assert.deepStrictEqual(shown([unpriced, used(1, 1)]), [['~$1.00', '~$1.00', '$1.00', 'Unknown']])
-	assert.deepStrictEqual(shown([used(1, 0)]), [['$0.00', '$0.00', '$0.00']])
+	assert.deepStrictEqual(shown([used(1, 0.004, {costUncertain: true})]), [['<1¢', '<1¢', '<1¢']])
+	// A share of nothing is no line.
+	assert.deepStrictEqual(shown([used(1, 0)]), [['$0.00', '$0.00']])
+})
+
+it('an app is left out while its last day cost nothing, also one whose calls were free', () => {
+	assert.deepStrictEqual(
+		Array.map([used(30, 1), used(1, 0), used(1, 0, {costUncertain: true}), used(1, 0.004)], call =>
+			Array.map(appTiles([call], NOW), Struct.get('quiet'))
+		),
+		[[true], [true], [false], [false]]
+	)
 })
 
 it('a refused key is broken since its first refusal, and one never saved still takes a paste', () => {

@@ -15,6 +15,7 @@ import type {Save} from '#reads.ts'
 import type {ChapterKey} from '#chapters/contract.ts'
 import {
 	Model,
+	ReaderSize,
 	catalogued,
 	chapterToFollow,
 	followed,
@@ -43,6 +44,7 @@ import {
 	reshaped,
 	rested,
 	settleTurn,
+	settled,
 	visibleSaves
 } from '#reader/screen.ts'
 
@@ -79,7 +81,8 @@ function chooseSection($: Step, id: SectionId) {
 				OpmRoute,
 				route,
 				{chapter: Option.none(), section: id === 'chapters' ? Option.none() : Option.some(id), series: Option.none()},
-				SCROLL
+				// The browser's Back goes to the section before.
+				{history: $.model.native ? 'replace' : 'push', scroll: false}
 			)
 		)
 	)
@@ -113,7 +116,7 @@ function recordPage($: Step, model: Model) {
 
 function arrangement(model: Model, now: DateTime.Utc) {
 	const screen = chaptersScreen(model, now)
-	return {ids: Array.map(screen.shelf.rows, Struct.get('id')), leads: screen.shelf.leads, waiting: screen.waiting}
+	return {ids: Array.map(screen.shelf.rows, Struct.get('id')), waiting: screen.waiting}
 }
 
 // A saved copy is drawn before the server answers. What the answer moves in it, such as a new chapter or one read on another device, fades to its place on the web, as the browser does a layout change.
@@ -210,7 +213,8 @@ const Screen = Component.define({
 				failed: Option.isSome(next.uri) ? HashSet.remove($.model.failed, next.src) : $.model.failed,
 				nativeFiles: HashMap.set($.model.nativeFiles, next.index, next)
 			})
-			return next.refused ? reportPage(step, next) : step
+			const told = next.refused ? reportPage(step, next) : step
+			return recordPage(told, told.model)
 		},
 		// A cover or web page that failed draws again from a fresh request.
 		PictureRetry: ($, next) => {
@@ -241,20 +245,17 @@ const Screen = Component.define({
 			if (previous?.number === target?.number && previous?.series === target?.series) {
 				return $.evolve({route: next.route})
 			}
-			const result = $.set({
+			return $.set({
 				...newRenderer($.model),
 				hasListBehind: Predicate.isNotUndefined(target) && (Predicate.isUndefined(previous) || $.model.hasListBehind),
 				manifest: AsyncResult.initial(),
 				nextManifest: AsyncResult.initial(),
 				reader: readerFor(next.route),
+				// The web measures each reader as it opens; the iPhone knows its screen's size at any time.
+				readerSize: $.model.native ? $.model.readerSize : ReaderSize.make({}),
 				reported: HashSet.empty(),
 				route: next.route
-			})
-			if (Predicate.isNotUndefined(previous) && Predicate.isNotUndefined(target)) {
-				return result.viewTransition(['design-layout'])
-			}
-			// The reader slides in as a chapter opens and out as it closes.
-			return result.viewTransition([Predicate.isUndefined(target) ? 'design-detail-out' : 'design-detail-in'])
+			}).viewTransition([Predicate.isUndefined(previous) ? 'design-detail-in' : 'design-page'])
 		},
 		Searched: ($, next) => ($.model.query === next.query ? $.model : $.evolve({query: next.query})),
 		Select: ($, next) => {
@@ -265,6 +266,7 @@ const Screen = Component.define({
 					$.run(openItem(route, isChapter, {chapter: Option.some(chapter.number), series: Option.some(chapter.series)}))
 			})
 		},
+		Settled: $ => recordPage($, settled($.model)),
 		Turned: ($, next) => {
 			const model = settleTurn($.model, next)
 			if (model === $.model) return $.model

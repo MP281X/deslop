@@ -93,7 +93,7 @@ html:active-view-transition-type(design-detail-in):has(.ui-reader) {
 }
 
 .ui-reader-page:focus-visible {
-	outline: 2px solid var(--ink);
+	outline: 2px solid var(--focus);
 	outline-offset: -2px;
 }
 
@@ -173,6 +173,10 @@ html:active-view-transition-type(design-detail-in):has(.ui-reader) {
 	justify-content: center;
 	column-gap: var(--reader-seam);
 	pointer-events: none;
+}
+
+.ui-paper[data-held] {
+	visibility: hidden;
 }
 
 @media (horizontal-viewport-segments: 2) {

@@ -20,11 +20,11 @@
 		"@effect/sql-sqlite-node": "latest",
 		"@effect/ui-native": "latest",
 		"@expo/ui": "catalog:",
-		"cheerio": "latest",
 		"effect": "latest",
 		"expo": "latest",
 		"expo-updates": "latest",
 		"expo-web-browser": "latest",
+		"parse5": "latest",
 		"react": "latest",
 		"react-native": "catalog:"
 	},

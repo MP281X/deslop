@@ -223,7 +223,7 @@ type StripMoves = {
 }
 
 // Only keys request smooth scrolling. Catching up with a settled swipe never moves the strip.
-function navigation(node: HTMLElement, slot: Element, moves: StripMoves, options: {readonly place: boolean}) {
+function navigation(node: HTMLElement, slot: Element, moves: StripMoves) {
 	// The keys reach the whole reader.
 	const parent = node.closest<HTMLElement>('[data-reader]')
 	if (Predicate.isNull(parent)) return Stream.empty
@@ -233,7 +233,7 @@ function navigation(node: HTMLElement, slot: Element, moves: StripMoves, options
 	return watch<{from: string; page: number}>(out => {
 		// Pages read right to left, so a step of 1, to the left, is the next slot and -1, to the right, the one before.
 		// Scroll animation can outlast several key presses, and the page shown follows it a moment later, so each goes on from the last requested slot.
-		function turn(step: number) {
+		function turn(step: number, event: KeyboardEvent) {
 			const current = pipe(
 				MutableRef.get(moves.requested),
 				Option.filter(Struct.get('isConnected')),
@@ -241,11 +241,15 @@ function navigation(node: HTMLElement, slot: Element, moves: StripMoves, options
 			)
 			const next = step > 0 ? current.nextElementSibling : current.previousElementSibling
 			if (Predicate.isNull(next)) return
+			const chapter = slot.getAttribute('data-of')
+			// Another chapter is entered before its pages turn on, or a quick run of keys would pass them unseen. A key held down stops at the chapter's end.
+			if (next.getAttribute('data-of') !== chapter && (event.repeat || current.getAttribute('data-of') !== chapter)) {
+				return
+			}
 			MutableRef.set(moves.requested, Option.some(next))
 			slideTo(next)
 			// Within its chapter a page counts from the key on, so leaving while the strip still moves keeps it. Entering another one can bring its earlier pages in between, which would cut the slide, so that counts once it rests.
 			const page = Option.getOrUndefined(pageAt(next))
-			const chapter = slot.getAttribute('data-of')
 			if (
 				Predicate.isNotUndefined(page) &&
 				Array.every([current, next], place => place.getAttribute('data-of') === chapter)
@@ -258,25 +262,17 @@ function navigation(node: HTMLElement, slot: Element, moves: StripMoves, options
 			if (event.altKey || event.metaKey || event.ctrlKey) return
 			if (Array.contains([' ', 'PageDown', 'PageUp'], event.key)) {
 				event.preventDefault()
-				turn(event.key === 'PageUp' || (event.key === ' ' && event.shiftKey) ? -1 : 1)
+				turn(event.key === 'PageUp' || (event.key === ' ' && event.shiftKey) ? -1 : 1, event)
 				return
 			}
 			if (event.shiftKey || (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight')) return
 			event.preventDefault()
-			turn(event.key === 'ArrowLeft' ? 1 : -1)
+			turn(event.key === 'ArrowLeft' ? 1 : -1, event)
 		}
-		if (options.place) reset()
 		parent.addEventListener('keydown', keydown)
 		node.addEventListener('pointercancel', reset)
 		node.addEventListener('wheel', reset, {passive: true})
-		const frame = requestAnimationFrame(() => {
-			if (options.place && Math.abs(slot.getBoundingClientRect().left - node.getBoundingClientRect().left) > 1) {
-				slot.scrollIntoView({behavior: 'instant', block: 'nearest', inline: 'start'})
-			}
-			MutableRef.set(moves.stood, standing(node))
-		})
 		return () => {
-			cancelAnimationFrame(frame)
 			parent.removeEventListener('keydown', keydown)
 			node.removeEventListener('pointercancel', reset)
 			node.removeEventListener('wheel', reset)
@@ -284,22 +280,42 @@ function navigation(node: HTMLElement, slot: Element, moves: StripMoves, options
 	})
 }
 
+function slotOf(node: HTMLElement, selection: string) {
+	return node.querySelector(`[data-turn="${CSS.escape(selection)}"]`)
+}
+
+// Puts the strip on a slot at once, with no slide.
+function placeOn(node: HTMLElement, selection: string, moves: StripMoves) {
+	const slot = slotOf(node, selection)
+	MutableRef.set(moves.requested, Option.none())
+	if (
+		Predicate.isNotNull(slot) &&
+		Math.abs(slot.getBoundingClientRect().left - node.getBoundingClientRect().left) > 1
+	) {
+		slot.scrollIntoView({behavior: 'instant', block: 'nearest', inline: 'start'})
+	}
+	MutableRef.set(moves.stood, standing(node))
+}
+
 const Pager = Mount.makeStream(
 	'Opm/Pager',
-	{args: {placed: Schema.Natural, renderer: Schema.Natural, selection: Schema.String}},
+	// Before the commit, so the strip stands on its page before anything of it is painted.
+	{args: {placed: Schema.Natural, renderer: Schema.Natural, selection: Schema.String}, beforeCommit: true},
 	(node, initial, changes) => {
 		if (!(node instanceof HTMLElement)) return Stream.empty
 		const moves: StripMoves = {requested: MutableRef.make(Option.none()), stood: MutableRef.make(Option.none())}
+		placeOn(node, initial.selection, moves)
 		return changes.pipe(
-			Stream.mapAccum(Function.constant(-1), (previous, state) => [
+			Stream.mapAccum(Function.constant(initial.placed), (previous, state) => [
 				state.placed,
 				[{place: previous !== state.placed, state}]
 			]),
 			Stream.switchMap(change => {
 				const state = change.state
 				if (state.renderer !== initial.renderer) return Stream.empty
-				const slot = node.querySelector(`[data-turn="${CSS.escape(state.selection)}"]`)
+				const slot = slotOf(node, state.selection)
 				if (Predicate.isNull(slot)) return Stream.empty
+				if (change.place) placeOn(node, state.selection, moves)
 				return Stream.fromEventListener(node, 'scrollend').pipe(
 					Stream.filterMap(
 						Filter.fromPredicateOption(() => {
@@ -310,7 +326,7 @@ const Pager = Mount.makeStream(
 					),
 					Stream.filter(page => `${page}` !== state.selection),
 					Stream.map(page => ({from: state.selection, page})),
-					Stream.merge(navigation(node, slot, moves, {place: change.place})),
+					Stream.merge(navigation(node, slot, moves)),
 					Stream.map(turn => ({...turn, placed: state.placed, renderer: state.renderer}))
 				)
 			}),
@@ -377,72 +393,78 @@ const ReaderFocus = Mount.make('Opm/ReaderFocus', {}, node =>
 
 // The chapter's pages in a strip, one page or the two of a spread to a slot, turned by swipe and keyboard.
 function strip<M>(h: WebHost<M>, screen: OpmScreen, reader: NonNullable<OpmScreen['reader']>) {
-	return screen
-		.watch(ReaderPage(h, reader.title), Mount.map(WatchLayout({}), readerSized))
-		.onMount(ReaderFocus({}))
-		.key(reader.id)
-		.children(
-			!reader.ready &&
-				(reader.waiting
-					? Spinner(h, readingOf(reader.title))
-					: Empty(h, {symbol: STATE_SYMBOLS.failed, title: couldNotLoad(reader.title), tone: 'error'})),
-			reader.ready &&
-				screen
-					.watch(
-						Strip(h),
-						Mount.map(
-							Pager({placed: reader.placed, renderer: screen.renderer, selection: reader.selection}),
-							Message.Turned
+	function held(turn: OpmScreen['turns'][number]) {
+		return reader.held && turn.key === reader.selection
+	}
+	return (
+		screen
+			.watch(ReaderPage(h, reader.title), Mount.map(WatchLayout({}), readerSized))
+			.onMount(ReaderFocus({}))
+			// Measured anew each time a chapter opens, also the same one again.
+			.key(`${reader.id}:${screen.renderer}`)
+			.children(
+				!reader.ready &&
+					(reader.waiting
+						? Spinner(h, readingOf(reader.title))
+						: Empty(h, {symbol: STATE_SYMBOLS.failed, title: couldNotLoad(reader.title), tone: 'error'})),
+				reader.ready &&
+					screen
+						.watch(
+							Strip(h),
+							Mount.map(
+								Pager({placed: reader.placed, renderer: screen.renderer, selection: reader.selection}),
+								Message.Turned
+							)
 						)
-					)
-					.key(`strip:${screen.renderer}`)
-					.children(
-						Array.map(screen.turns, turn =>
-							Turn(h, {current: turn.key === reader.selection, key: turn.key, of: `${turn.chapter}`}).children(
-								// A slot whose pages are not mounted yet, as after a run of quick turns, waits visibly.
-								Array.isReadonlyArrayEmpty(turn.pages) && Spinner(h, LOADING_PAGE).key('wait'),
-								Array.isReadonlyArrayNonEmpty(turn.pages) &&
-									Paper(h, spreadColumns(turn.pages, screen.readerSize))
-										.key('paper')
-										.children(
-											Array.map(turn.pages, page =>
-												Leaf(h, page.side)
-													.key(`${page.index}`)
-													.children(
-														// The spinner stands where the page will, until the page draws over it.
-														!page.failed && !page.drawn && Spinner(h, LOADING_PAGE).key('wait'),
-														page.failed
-															? PageStatus(h, {
-																	symbol: 'arrow.clockwise',
-																	text: PAGE_WORDS.retrying(page.page),
-																	tone: 'progress'
-																})
-															: screen
-																	.watch(
-																		Scan(h, {alt: PAGE_WORDS.page(page.page), src: scanPath(page.src)}),
-																		Mount.map(PageShape({src: page.src}), aspect =>
-																			imaged(page.index, page.src, aspect, screen.renderer)
+						.key(`strip:${screen.renderer}`)
+						.children(
+							Array.map(screen.turns, turn =>
+								Turn(h, {current: turn.key === reader.selection, key: turn.key, of: `${turn.chapter}`}).children(
+									// A slot whose pages are not mounted yet, as after a run of quick turns, or can still pair up anew waits visibly.
+									(Array.isReadonlyArrayEmpty(turn.pages) || held(turn)) && Spinner(h, LOADING_PAGE).key('wait'),
+									Array.isReadonlyArrayNonEmpty(turn.pages) &&
+										Paper(h, spreadColumns(turn.pages, screen.readerSize), {held: held(turn)})
+											.key('paper')
+											.children(
+												Array.map(turn.pages, page =>
+													Leaf(h, page.side)
+														.key(`${page.index}`)
+														.children(
+															// The spinner stands where the page will, until the page draws over it.
+															!page.failed && !page.drawn && Spinner(h, LOADING_PAGE).key('wait'),
+															page.failed
+																? PageStatus(h, {
+																		symbol: 'arrow.clockwise',
+																		text: PAGE_WORDS.retrying(page.page),
+																		tone: 'progress'
+																	})
+																: screen
+																		.watch(
+																			Scan(h, {alt: PAGE_WORDS.page(page.page), src: scanPath(page.src)}),
+																			Mount.map(PageShape({src: page.src}), aspect =>
+																				imaged(page.index, page.src, aspect, screen.renderer)
+																			)
 																		)
-																	)
-																	.key(page.src)
-													)
+																		.key(page.src)
+														)
+												)
 											)
-										)
-							)
-						),
-						// Until the next chapter's pages arrive, its place at the end of the strip names it. Its first page takes over that very slot, so the strip stays on it.
-						Predicate.isNotUndefined(screen.edge) &&
-							Turn(h, {current: screen.edge.selected, key: screen.edge.key, of: `${screen.edge.number}`}).children(
-								PageStatus(h, {
-									symbol: screen.edge.failed ? 'exclamationmark.triangle' : undefined,
-									text: screen.edge.failed
-										? couldNotLoad(chapterTitle(screen.edge.number))
-										: loadingChapter(screen.edge.number),
-									tone: screen.edge.failed ? 'error' : undefined
-								}).key('status')
-							)
-					)
-		)
+								)
+							),
+							// Until the next chapter's pages arrive, its place at the end of the strip names it. Its first page takes over that very slot, so the strip stays on it.
+							Predicate.isNotUndefined(screen.edge) &&
+								Turn(h, {current: screen.edge.selected, key: screen.edge.key, of: `${screen.edge.number}`}).children(
+									PageStatus(h, {
+										symbol: screen.edge.failed ? 'exclamationmark.triangle' : undefined,
+										text: screen.edge.failed
+											? couldNotLoad(chapterTitle(screen.edge.number))
+											: loadingChapter(screen.edge.number),
+										tone: screen.edge.failed ? 'error' : undefined
+									}).key('status')
+								)
+						)
+			)
+	)
 }
 
 // On phones a tap brings back the chapter title and the way back without a page counter.

@@ -39,7 +39,9 @@
 
 /* The open item's row stands out, and its graph takes the app's colour. */
 .ui-row:is([aria-current='true'], [data-shown]) {
-	background: var(--selected);
+	&:where(:not(:focus-visible)) {
+		background: var(--selected);
+	}
 
 	> .ui-row-end:not([data-tone]) {
 		color: var(--fg);
@@ -47,6 +49,11 @@
 	> .ui-graph {
 		color: var(--tile, var(--fg));
 	}
+}
+/* It steps back while the keyboard stands on another. */
+:where(.ui-rows:has(> .ui-row:focus-visible))
+	> .ui-row:is([aria-current='true'], [data-shown]):where(:not(:focus-visible)) {
+	background: var(--fill);
 }
 .ui-row[data-dimmed] {
 	color: var(--faint);
@@ -59,7 +66,7 @@
 	}
 }
 @media (hover: hover) {
-	a.ui-row:hover:not([aria-current='true'], [data-shown]) {
+	a.ui-row:hover:not([aria-current='true'], [data-shown], :focus-visible) {
 		background: var(--fill);
 	}
 }
@@ -84,13 +91,33 @@
 	outline: none;
 }
 
-/* How it stands and why, on the line of the first row beside it. */
+/* How it stands: its one large number, what that counts, and under both why it is wrong. */
 .ui-opened-state {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: baseline;
+	gap: 0 12px;
 	margin: 0;
-	padding-top: calc((var(--row) - 1lh) / 2);
+	padding-block: 16px;
 	color: var(--muted);
-	font: 500 0.875rem/1.25rem var(--font);
-	overflow-wrap: anywhere;
+	font: 500 1.25rem/1.75rem var(--font);
+
+	> strong {
+		color: var(--tile, var(--fg));
+		font: 500 2.5rem/2.5rem var(--pixel);
+	}
+	> small {
+		flex: 1 0 100%;
+		margin-top: 4px;
+		font: 500 0.875rem/1.25rem var(--font);
+		overflow-wrap: anywhere;
+	}
+	&[data-tone] > strong {
+		color: inherit;
+	}
+	+ * {
+		border-top: 1px solid var(--line);
+	}
 }
 .ui-opened-acts {
 	display: flex;
@@ -99,8 +126,7 @@
 }
 /* What it holds, as rows from edge to edge. */
 .ui-opened-held {
-	margin: calc((var(--row) - 1lh) / 2) calc(-1 * var(--gutter)) 0;
-	border-top: 1px solid var(--line);
+	margin-inline: calc(-1 * var(--gutter));
 }
 
 /* One number over a day: its name and figure, its line in the app's colour, and when it was. */
@@ -215,21 +241,6 @@
 				width: calc(100% * var(--share));
 			}
 		}
-	}
-}
-
-/* A card's opened detail sits inside the host-framed body with quiet padding and type. */
-.ui-mcp .ui-opened {
-	--gutter: 12px;
-
-	> p {
-		margin: 0;
-		padding-top: 12px;
-		font: 400 0.8125rem/1.25rem var(--font);
-		overflow-wrap: anywhere;
-	}
-	> .ui-rows {
-		margin-inline: calc(-1 * var(--gutter));
 	}
 }
 

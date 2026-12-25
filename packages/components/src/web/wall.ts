@@ -13,7 +13,6 @@ import {
 	Record,
 	Redacted,
 	Schema,
-	String,
 	Struct,
 	pipe
 } from 'effect'
@@ -23,7 +22,7 @@ import {Component, Mount} from 'effect/ui'
 import type {View} from 'effect/ui'
 import type {Html} from 'effect/ui/html'
 
-import {AnswerCard} from './answer.ts'
+import {Answer} from './answer.ts'
 import {TagLink, TagRail} from './article.ts'
 import {accountNotice, failureToast, webComponents} from './components.ts'
 import {Button, LinkButton} from './controls.ts'
@@ -38,27 +37,23 @@ import {Screen, Shell} from './shell.ts'
 import {Opened, Split} from './split.ts'
 import {Mark} from './status.ts'
 
-import {failureAlert} from '#src/shared/components.ts'
+import {appMarkOf, failureAlert} from '#src/shared/components.ts'
 import {dayOf, inZone, isSameDay, noneOf} from '#src/shared/format.ts'
-import {appMarks} from '#src/shared/marks.ts'
 import type {Press, Selection} from '#src/shared/model.ts'
-import {WallRange} from '#src/shared/range.ts'
+import {WALL_RANGE, WallRange} from '#src/shared/range.ts'
 import {shellProblem} from '#src/shared/shell.ts'
+import {FAILED, HOUR_QUARTERS, QUIET_WEEK, UNMEASURED, daySquares, squareOpacity} from '#src/shared/squares.ts'
 import {Hour, PASTE, Tile, TileMark, TilePress, TileRemoval, Wall, partColor, tileColor} from '#src/shared/wall.ts'
 import type {Health, Timeline, WallScreenOptions} from '#src/shared/wall.ts'
 
 // How high an hour's usual stands over one with nothing in it.
 const USUAL = 0.25
-// How many marks fit comfortably on one collapsed chat line without crowding a phone.
-export const LINE_MARKS = 6
-
-const icons: Record.ReadonlyRecord<string, string> = appMarks
 
 export const TONES = {broken: 'error', fine: undefined, odd: 'warning'} as const satisfies Record<Health, unknown>
 
 // An app's own icon by its name in the catalog, as a mark.
 export function appIcon(app: string) {
-	return pipe(icons, Record.get(app), Option.match({onNone: () => ({}), onSome: source => ({pixel: true, source})}))
+	return Option.match(appMarkOf(app), {onNone: () => ({}), onSome: source => ({pixel: true, source})})
 }
 
 // What stands for a tile or one of its shares: an app's icon, a logo, or a symbol.
@@ -113,6 +108,46 @@ function endOf(tile: Tile) {
 	)
 }
 
+// A tile as a row of squares: its mark, its name over its number, and its week, each square as opaque as it was busy then, an hour to a column of eight. What nobody measured is left out.
+function squareRow<M>(h: Html.H<M>, tile: Tile, cells: string) {
+	const outlines = pipe(
+		Array.fromIterable(cells),
+		Array.map((cell, at) => ({
+			cell,
+			outline: `M${Math.floor(at / HOUR_QUARTERS) * 8} ${(at % HOUR_QUARTERS) * 8}h7v7h-7z`
+		})),
+		Array.filter(square => square.cell !== UNMEASURED),
+		Array.groupBy(Struct.get('cell')),
+		Record.toEntries
+	)
+	return [
+		TileIcon(h, Tile.face(tile)),
+		h.span
+			.class('ui-row-name')
+			.children(
+				h.span.children(tile.name),
+				h.span.attr('data-tone', TONES[tile.health]).children(tile.health === 'fine' ? tile.figure : standing(tile))
+			),
+		h.span.class('ui-squares-week').children(
+			h
+				.el('svg')
+				.attrs({'aria-hidden': 'true', viewBox: '0 0 1344 32'})
+				.children(
+					...Array.map(outlines, found =>
+						h
+							.el('path')
+							.key(found[0])
+							.attrs({
+								d: pipe(found[1], Array.map(Struct.get('outline')), Array.join('')),
+								'data-tone': found[0] === FAILED ? 'error' : undefined,
+								opacity: found[0] === FAILED ? undefined : `${squareOpacity(found[0])}`
+							})
+					)
+				)
+		)
+	]
+}
+
 function tileRow<M>(h: Html.H<M>, tile: Tile) {
 	const steps = Option.match(tile.timeline, {
 		onNone: () => daySteps(tile.hours),
@@ -127,18 +162,28 @@ function tileRow<M>(h: Html.H<M>, tile: Tile) {
 	})
 }
 
-// A wall's tiles as rows, what needs a look first.
-function rowsOf(wall: Wall) {
-	const found = Array.groupBy(Wall.drawn(wall), Struct.get('health'))
-	return [...(found.broken ?? []), ...(found.odd ?? []), ...(found.fine ?? [])]
-}
-
 // The colour a tile's line or a share's bar is drawn in: its app's, light and dark.
 function ink(color: ReturnType<typeof tileColor>) {
 	return Option.match(color, {
 		onNone: () => ({}),
 		onSome: found => ({'--tile': `light-dark(${found.light}, ${found.dark})`})
 	})
+}
+
+// The address of a tile opened, or of the list, over the range shown, also in a tab of its own.
+function addressOf(tile: Option.Option<string>, range: WallScreenOptions['range']) {
+	const search = new URLSearchParams(
+		Array.getSomes([
+			Option.map(tile, id => ['tile', id]),
+			pipe(
+				range,
+				Option.map(Struct.get('shown')),
+				Option.filter(shown => shown !== WALL_RANGE),
+				Option.map(shown => ['range', shown])
+			)
+		])
+	)
+	return search.size === 0 ? '/' : `/?${search}`
 }
 
 // The rows of a list, each a link to its tile opened.
@@ -150,17 +195,21 @@ function links<M>(
 		// Whether what is shown was opened, or is only the first of the list.
 		readonly chosen: boolean
 		readonly open: Selection['select']
+		readonly range: WallScreenOptions['range']
 		readonly shown: Option.Option<Tile>
+		readonly wall: Wall
 	}
 ) {
-	return Array.map(tiles, (tile, at) =>
-		options
-			.open(RowLink(h, Option.some(Tile.address(tile.id))), ROW_OPEN, tile.id)
+	return Array.map(tiles, (tile, at) => {
+		const cells = Wall.cells(options.wall, tile)
+		const named = tile.health === 'fine' && !tile.dimmed ? `${tile.name}, fine` : tile.name
+		return options
+			.open(RowLink(h, Option.some(addressOf(Option.some(tile.id), options.range))), ROW_OPEN, tile.id)
 			.key(tile.id)
 			.class('ui-row')
 			.attrs({
 				'aria-current': options.chosen && Option.contains(options.shown, tile) ? 'true' : undefined,
-				'aria-label': `${tile.health === 'fine' && !tile.dimmed ? `${tile.name}, fine` : tile.name}, ${endOf(tile)}`,
+				'aria-label': Option.isSome(cells) ? Wall.spoken(options.wall, tile) : `${named}, ${endOf(tile)}`,
 				'data-apart': pipe(
 					Array.get(tiles, Number.decrement(at)),
 					Option.filter(above => !Equal.equals(above.kind, tile.kind)),
@@ -172,8 +221,8 @@ function links<M>(
 				'data-shown': !options.chosen && Option.contains(options.shown, tile) ? '' : undefined
 			})
 			.style(ink(tileColor(tile, options.app)))
-			.children(...tileRow(h, tile))
-	)
+			.children(...Option.match(cells, {onNone: () => tileRow(h, tile), onSome: week => squareRow(h, tile, week)}))
+	})
 }
 
 // A press on Paste reads the clipboard, which the browser allows only within the press, and pastes it as ⌘V would. One it keeps from the page pastes nothing.
@@ -268,17 +317,8 @@ function endIn(timeline: Timeline, at: DateTime.Utc) {
 	return isSameDay(timeline.from, timeline.to) ? time : `${dayOf(at, timeline.to)} ${time}`
 }
 
-// How an opened tile stands: since when it runs over the range asked for, else its figure.
-function stateOf(tile: Tile) {
-	return pipe(
-		tile.timeline,
-		Option.flatMap(timeline => Option.map(timeline.up, at => `up since ${momentOf(at, timeline.to)}`)),
-		Option.getOrElse(() => standing(tile))
-	)
-}
-
 // What an opened tile says under how it stands and why: its numbers over time, who took how much, its facts, and the one thing to do about it.
-function openedParts<M>(h: Html.H<M>, tile: Tile, screen: Option.Option<WallScreenOptions>) {
+function openedParts<M>(h: Html.H<M>, tile: Tile, screen: WallScreenOptions) {
 	return [
 		...Array.flatMap(Option.toArray(tile.timeline), timeline =>
 			Array.map(timeline.charts, found =>
@@ -348,7 +388,7 @@ function openedParts<M>(h: Html.H<M>, tile: Tile, screen: Option.Option<WallScre
 					)
 				),
 		Array.isReadonlyArrayNonEmpty(tile.facts) && Facts(h, 'facts', tile.facts),
-		...Option.toArray(Option.map(screen, found => openedActs(h, tile, found)))
+		openedActs(h, tile, screen)
 	]
 }
 
@@ -361,11 +401,15 @@ function openedTile<M>(
 		readonly chosen: boolean
 		readonly held: readonly Tile[]
 		readonly screen: WallScreenOptions
+		readonly wall: Wall
 	}
 ) {
-	const section = Opened(h, {chosen: options.chosen, href: Tile.address(tile.id), label: tile.name}).style(
-		ink(tileColor(tile, options.app))
-	)
+	const section = Opened(h, {
+		chosen: options.chosen,
+		href: addressOf(Option.some(tile.id), options.screen.range),
+		id: tile.id,
+		label: tile.name
+	}).style(ink(tileColor(tile, options.app)))
 	// What is pasted here, by its button or by ⌘V, goes to the action that takes it.
 	return (
 		tile.takes
@@ -383,7 +427,21 @@ function openedTile<M>(
 		h.p
 			.class('ui-opened-state')
 			.attr('data-tone', TONES[tile.health])
-			.children(Array.join([String.capitalize(stateOf(tile)), ...Option.toArray(tile.cause)], ' · ')),
+			.children(
+				h.strong.children(tile.figure),
+				// What it counts, and since when it runs over the range asked for.
+				h.span.children(
+					pipe(
+						tile.timeline,
+						Option.flatMap(timeline => Option.map(timeline.up, at => `since ${momentOf(at, timeline.to)}`)),
+						Option.match({
+							onNone: () => tile.words,
+							onSome: since => `${tile.words} ${tile.health === 'fine' ? since : `· up ${since}`}`
+						})
+					)
+				),
+				...Option.toArray(Option.map(tile.cause, cause => h.small.children(cause)))
+			),
 		...(Array.isReadonlyArrayNonEmpty(options.held)
 			? [
 					h.div
@@ -393,116 +451,95 @@ function openedTile<M>(
 								app: options.app,
 								chosen: false,
 								open: options.screen.selection.select,
-								shown: Option.none()
+								range: options.screen.range,
+								shown: Option.none(),
+								wall: options.wall
 							})
 						)
 				]
-			: openedParts(h, tile, Option.some(options.screen)))
+			: openedParts(h, tile, options.screen))
 	)
 }
 
-// The rows of a list where nothing is pressed.
-function plainRows<M>(h: Html.H<M>, tiles: readonly Tile[]) {
-	return h.ul.class('ui-rows').children(
-		...Array.map(tiles, tile =>
-			h.li
-				.key(tile.id)
-				.class('ui-row')
-				.attr('data-dimmed', tile.dimmed ? '' : undefined)
-				.children(...tileRow(h, tile))
-		)
-	)
-}
-
-function lineMarks<M>(h: Html.H<M>, tiles: readonly Tile[]) {
-	return pipe(
-		tiles,
-		Array.take(LINE_MARKS),
-		Array.map(tile => TileIcon(h, Tile.face(tile)))
-	)
-}
-
-// What a card opens on for one tile: why it stands so, then what it holds or its numbers. Nothing when it has neither.
-export function TileCardBody<M>(
-	h: Html.H<M>,
-	tile: Tile,
-	options: {readonly app: string; readonly held: readonly Tile[]}
-) {
-	const content = [
-		...Option.toArray(Option.map(tile.cause, cause => h.p.children(cause))),
-		...(Array.isReadonlyArrayNonEmpty(options.held)
-			? [plainRows(h, options.held)]
-			: openedParts(h, tile, Option.none()))
-	]
-	if (!Array.some(content, Predicate.isTruthy)) return undefined
-	return h.section
-		.class('ui-opened')
-		.style(ink(tileColor(tile, options.app)))
-		.children(...content)
-}
-
-// One tile alone: its name in colour with what is wrong, else that it is fine and how it stands.
-function aloneCard<M>(h: Html.H<M>, tile: Tile, options: {readonly app: string; readonly held: readonly Tile[]}) {
-	const fine = tile.health === 'fine'
-	const state = tile.dimmed ? endOf(tile) : stateOf(tile)
-	return AnswerCard(h, {
-		body: TileCardBody(h, tile, options),
-		detail: fine ? state : standing(tile),
-		headline: fine && !tile.dimmed ? `${tile.name} fine` : tile.name,
-		marks: lineMarks(h, [tile]),
-		tone: TONES[tile.health]
-	})
-}
-
-// The same list as a card in a chat: "All 8 fine", or in colour who is not. One tile alone opens on its own numbers.
-export function WallCard<M>(
-	h: Html.H<M>,
-	options: {
-		readonly app: string
-		// How many of its rows are what it counts, such as apps.
-		readonly count: number
-		readonly noun: string
-		readonly tiles: readonly Tile[]
-	}
-) {
-	const wall = Wall.make({tiles: options.tiles})
-	const tiles = options.tiles.length === 1 ? options.tiles : rowsOf(wall)
-	const [first, ...others] = tiles
-	if (Predicate.isUndefined(first)) {
-		return AnswerCard(h, {headline: noneOf(options.noun), marks: [Mark(h, appIcon(options.app))]})
-	}
-	if (Array.isReadonlyArrayEmpty(others)) {
-		return aloneCard(h, first, {app: options.app, held: Wall.held(wall, first.id)})
-	}
-	const body = plainRows(h, tiles)
-	const [lead, ...more] = Array.filter(tiles, tile => tile.health !== 'fine')
-	if (Predicate.isNotUndefined(lead)) {
-		return AnswerCard(h, {
-			body,
-			detail: standing(lead),
-			headline: Array.isReadonlyArrayEmpty(more) ? lead.name : `${lead.name} +${more.length}`,
-			marks: lineMarks(h, [lead, ...more]),
-			tone: TONES[lead.health]
+// The same wall as a card in a chat, what needs a look first; one tile alone says why.
+export function WallCard<M>(h: Html.H<M>, options: {readonly app: string; readonly noun: string; readonly wall: Wall}) {
+	// What a tile holds stands on no wall, but may be all that was asked for.
+	const tiles = options.wall.tiles.length === 1 ? options.wall.tiles : Wall.ranked(options.wall)
+	const alone = tiles.length === 1
+	if (Array.every(tiles, Struct.get('dimmed'))) {
+		return Answer(h, {
+			form: 'rows',
+			items: [{key: options.noun, lead: Mark(h, appIcon(options.app)), title: noneOf(options.noun)}]
 		})
 	}
-	if (Array.every(tiles, Struct.get('dimmed'))) {
-		return AnswerCard(h, {body, headline: noneOf(options.noun), marks: [Mark(h, appIcon(options.app))]})
-	}
-	return AnswerCard(h, {
-		body,
-		headline: options.count > 1 ? `All ${options.count} fine` : 'All fine',
-		marks: lineMarks(h, tiles)
+	return Answer(h, {
+		form: 'grid',
+		items: Array.map(tiles, tile => ({
+			graph: Option.match(Wall.cells(options.wall, tile), {
+				onNone: () => Graph(h, daySteps(tile.hours)),
+				// Three rows of eight squares, the oldest hour at the top left.
+				onSome: cells =>
+					h
+						.el('svg')
+						.attrs({'aria-hidden': 'true', class: 'ui-answer-squares', viewBox: '0 0 48 18'})
+						.children(
+							...Array.map(daySquares(cells), (cell, at) =>
+								h
+									.el('path')
+									.key(`${at}`)
+									.attrs({
+										d: `M${(at % 8) * 6} ${Math.floor(at / 8) * 6}h5v5h-5z`,
+										'data-tone': cell === FAILED ? 'error' : undefined,
+										opacity: cell === FAILED ? undefined : `${squareOpacity(cell)}`
+									})
+							)
+						)
+			}),
+			key: tile.id,
+			label: Array.join(
+				[
+					tile.dimmed ? `${tile.name}, ${endOf(tile)}` : Wall.spoken(options.wall, tile),
+					...Option.toArray(Option.filter(tile.cause, () => alone))
+				],
+				', '
+			),
+			lead: TileIcon(h, Tile.face(tile)),
+			line: pipe(
+				Wall.cells(options.wall, tile),
+				Option.filter(() => tile.health === 'fine' && !alone),
+				Option.match({onNone: () => endOf(tile), onSome: () => tile.figure}),
+				line => ({
+					text: Array.join([line, ...Option.toArray(Option.filter(tile.cause, () => alone))], ' · '),
+					tone: TONES[tile.health]
+				})
+			),
+			style: ink(tileColor(tile, options.app)),
+			title: tile.name
+		}))
 	})
 }
 
-// The list before its first answer: the lines of as many rows as it will likely hold.
-export function WallBones<M>(h: Html.H<M>, count: number) {
+// The list before its first answer: the lines of as many rows as it will likely hold, or its rows of squares, quiet.
+function WallBones<M>(
+	h: Html.H<M>,
+	options: {readonly app: string; readonly opening: boolean; readonly tiles: number | readonly string[]}
+) {
 	return h.div
 		.key('wall')
 		.class('ui-split')
-		.attrs({'aria-label': 'Loading', role: 'status'})
+		.attrs({'aria-label': 'Loading', 'data-opening': options.opening ? '' : undefined, role: 'status'})
 		.children(
-			h.div.class('ui-split-list ui-rows').children(...Array.makeBy(count, at => h.div.key(`${at}`).class('ui-row')))
+			h.div.class('ui-split-list ui-rows').children(
+				...(Predicate.isNumber(options.tiles)
+					? Array.makeBy(options.tiles, at => h.div.key(`${at}`).class('ui-row'))
+					: Array.map(Wall.waiting(options.tiles).tiles, tile =>
+							h.div
+								.key(tile.id)
+								.class('ui-row')
+								.style(ink(tileColor(tile, options.app)))
+								.children(...squareRow(h, tile, QUIET_WEEK))
+						))
+			)
 		)
 }
 
@@ -513,16 +550,18 @@ export function WallPage(
 		readonly app: string
 		readonly name: string
 		readonly screen: WallScreenOptions
-		// About how many tiles it has, for the shapes before its first answer.
-		readonly tiles: number
+		// About how many tiles it has, or the ids of its rows of squares, for the shapes before its first answer.
+		readonly tiles: number | readonly string[]
 	}
 ): View.Content<never> {
 	const screen = options.screen
 	const chosen = Option.flatMap(screen.wall, wall => Wall.opened(wall, screen.opened))
+	// Rows of squares have the whole page until one is opened; any other list has its first beside it.
 	const shown = Option.orElse(chosen, () =>
 		pipe(
 			screen.wall,
-			Option.flatMap(wall => Array.head(rowsOf(wall))),
+			Option.filter(wall => Option.isNone(wall.squares)),
+			Option.flatMap(wall => Array.head(Wall.ranked(wall))),
 			Option.map(tile => ({on: tile, tile}))
 		)
 	)
@@ -546,15 +585,18 @@ export function WallPage(
 												app: options.app,
 												chosen: Option.isSome(chosen),
 												held: Wall.held(wall, found.tile.id),
-												screen
+												screen,
+												wall
 											})
 										)
 									),
-									rows: links(h, rowsOf(wall), {
+									rows: links(h, Wall.ranked(wall, screen.opened), {
 										app: options.app,
 										chosen: Option.isSome(chosen),
 										open: screen.selection.select,
-										shown: Option.map(shown, Struct.get('on'))
+										range: screen.range,
+										shown: Option.map(shown, Struct.get('on')),
+										wall
 									})
 								})
 							)
@@ -569,7 +611,7 @@ export function WallPage(
 											TagLink(h, {
 												current: range.shown === id,
 												// The tile opened stays open, also in a tab of its own.
-												href: `/?${Option.match(screen.opened, {onNone: Function.constant(''), onSome: tile => `tile=${encodeURIComponent(tile)}&`})}range=${id}`,
+												href: addressOf(screen.opened, Option.some({...range, shown: id})),
 												label: id
 											}),
 											ROW_OPEN,
@@ -582,7 +624,7 @@ export function WallPage(
 					),
 					read: screen.read,
 					title: options.name,
-					waiting: () => WallBones(h, options.tiles)
+					waiting: () => WallBones(h, {...options, opening: Option.isSome(screen.opened)})
 				},
 				name: options.name,
 				notice: Option.getOrUndefined(screen.notice),
@@ -590,8 +632,8 @@ export function WallPage(
 					back: Option.map(chosen, open => ({
 						// The list, or the tile that holds this one.
 						...(open.on === open.tile
-							? {href: '/', label: options.name}
-							: {href: Tile.address(open.on.id), label: open.on.name}),
+							? {href: addressOf(Option.none(), screen.range), label: options.name}
+							: {href: addressOf(Option.some(open.on.id), screen.range), label: open.on.name}),
 						press: leaveOf(open.tile, screen)
 					})),
 					lead: TileIcon(h, Tile.face(found.tile)),

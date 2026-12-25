@@ -1,10 +1,12 @@
-import {Array, Equal, Option, Predicate, Record, Schema, Struct, pipe} from 'effect'
+import {Array, Equal, Function, Option, Predicate, Record, Schema, Struct, pipe} from 'effect'
 
 import {packageView} from './swift-ui.ts'
 
 import {appIcons} from '#src/shared/icons.ts'
 import {brandMarks} from '#src/shared/marks.ts'
+import {MASONRY_GAP, masonry} from '#src/shared/masonry.ts'
 import type {Press, SFSymbol, ToolbarOptions} from '#src/shared/model.ts'
+import {panelPage} from '#src/shared/panels.ts'
 import {Hour, Tile, TileMark, TileRemoval} from '#src/shared/wall.ts'
 
 const icons: Record.ReadonlyRecord<string, string> = appIcons
@@ -95,14 +97,32 @@ export type TileOptions = {
 	readonly value?: string | undefined
 }
 
-// How many tiles stand to a line.
+// Where the tiles stand, drawn for each width a phone has: Swift takes the one that fits its own.
 export type TileShapeOptions = {
-	// The first stands two columns wide beside three lines of the others, such as the chapter being read.
-	readonly leads: boolean
-	readonly narrow: number
-	// Width over height.
-	readonly shape: number
-	readonly wide: number
+	// A manga page of slanted panels, from `pagesOf`.
+	readonly pages?: ReturnType<typeof pagesOf> | undefined
+	// Each picture in its own shape, from `wallsOf`.
+	readonly walls?: ReturnType<typeof wallsOf> | undefined
+}
+
+// Folded a page is one phone wide, open two.
+export function pagesOf(count: number) {
+	return Array.map([1, 2], slabs => panelPage(count, slabs))
+}
+
+// In as many columns as the Duo may fit: folded, open upright and open lying.
+export function wallsOf(shapes: readonly Option.Option<number>[]) {
+	return Array.map([3, 4, 5, 6], columns => ({boxes: masonry(shapes, columns), columns, gap: MASONRY_GAP}))
+}
+
+// What a wall or a page holds while its pictures are on their way.
+export function tileBones(count: number) {
+	return Array.makeBy(count, index => ({
+		id: `${index}`,
+		label: index === 0 ? 'Loading' : undefined,
+		pending: true,
+		title: ''
+	}))
 }
 
 const tileListView = packageView<{readonly accent: string; readonly shape: string; readonly tiles: string}>(
@@ -135,6 +155,9 @@ export function tilesOf<Item extends object, Look>(draw: (item: Item, look: Look
 	}
 }
 
+// Kept with its value, so a screen drawn again for another reason hands on the same text.
+const encoded = Function.memoize(encodeJson)
+
 // A grid of pictures fed with data: Swift draws only the tiles on screen and redraws only those whose data changed, so thousands open at once. A tile opens through `open`, made with `chooseRow`, and its acts reach `choose` by their id.
 export function tileList<M>(options: {
 	// The app's own colour, such as `APP_TINTS.stash.dark`.
@@ -151,8 +174,8 @@ export function tileList<M>(options: {
 		tileListView<M>()
 			.key(options.key)
 			.prop('accent', options.accent)
-			.prop('tiles', encodeJson(options.tiles))
-			.prop('shape', encodeJson(options.shape)),
+			.prop('tiles', encoded(options.tiles))
+			.prop('shape', encoded(options.shape)),
 		'open'
 	)
 	const lost = Predicate.isUndefined(options.lost) ? opens : options.lost(opens, 'lost')

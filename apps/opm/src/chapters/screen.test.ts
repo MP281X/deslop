@@ -33,7 +33,17 @@ import {
 import {PlannedTurn, placesOf} from './shared.ts'
 
 import {OpmRoute} from '#library/screen.ts'
-import {chaptersScreen, imageOf, replaced, reshaped, rested, settleTurn, visibleSaves} from '#reader/screen.ts'
+import {
+	chaptersScreen,
+	imageOf,
+	overdue,
+	replaced,
+	reshaped,
+	rested,
+	settleTurn,
+	settled,
+	visibleSaves
+} from '#reader/screen.ts'
 
 const TARGET = ChapterIdentity.make({number: ChapterNumber.make(253), series: 'manga'})
 
@@ -100,6 +110,17 @@ function pageOf(model: Model) {
 
 function turnsIn(model: Model) {
 	return Array.map(chaptersScreen(model, DateTime.makeUnsafe(0)).turns, Struct.get('key'))
+}
+
+// The pages of the turn shown while they wait out of sight.
+function heldAt(model: Model) {
+	const screen = chaptersScreen(model, DateTime.makeUnsafe(0))
+	if (screen.reader?.held !== true) return []
+	return pipe(
+		screen.turns,
+		Array.filter(turn => turn.key === screen.reader?.selection),
+		Array.flatMap(turn => Array.map(turn.pages, Struct.get('index')))
+	)
 }
 
 function moved(model: Model, direction: number) {
@@ -229,10 +250,7 @@ it('carries a verified run of turns to a pending chapter without saving skipped 
 	const arrived = rested(manifested(edge, keyOf(next), answer(next)), 4)
 	assert.strictEqual(pageOf(arrived), 4)
 	const loaded = visibleSaves(imageOf(arrived, {aspect: 0.7, index: 4, src: 'e'}))
-	assert.deepStrictEqual(
-		Array.map(loaded.updates, save => save.key.number),
-		[254]
-	)
+	assert.isEmpty(loaded.updates)
 })
 
 it('preserves a swipe when other turns reflow and resets it when the visible spread splits', () => {
@@ -255,6 +273,38 @@ it('preserves a swipe when other turns reflow and resets it when the visible spr
 	const split = decoded(spread, 4)
 	assert.isTrue(Option.exists(split.reader, reader => reader.placed === 1))
 	assert.strictEqual(settleTurn(split, {...swipe, from: '3', page: 5}), split)
+})
+
+it('waits for a double page before the kept one, so the spread it opens on stays', () => {
+	const pages = ['a', 'b', 'c', 'd', 'e', 'f', 'g'] as const
+	const kept = progressAt(Option.some(Position.make({done: false, page: 4})), 1)
+	const model = {...open(manga(253, pages), kept), readerSize: ReaderSize.make({height: 669, width: 951})}
+	function drawn(from: Model, indexes: readonly number[]) {
+		return Array.reduce(indexes, from, (at, index) => {
+			const image = {aspect: index === 3 ? 1.4 : 0.7, index, src: pages[index] ?? ''}
+			return visibleSaves(reshaped(at, imageOf(at, image))).model
+		})
+	}
+	assert.deepStrictEqual(heldAt(drawn(model, [4])), [3, 4])
+	assert.deepStrictEqual(heldAt(drawn(model, [4, 3])), [4, 5])
+	// Once it is there itself, it waits for the others a moment, no longer.
+	assert.isFalse(overdue(drawn(model, [0, 1, 2, 3])))
+	const late = drawn(model, [4])
+	assert.isTrue(overdue(late))
+	assert.isEmpty(heldAt(settled(late)))
+	const known = drawn(model, [4, 3, 0, 1, 2, 5])
+	assert.isEmpty(heldAt(known))
+	// A page before it that failed holds nothing back, also once it loads after all.
+	const failed = visibleSaves(imageOf(drawn(model, [4, 3, 0, 1, 5]), {aspect: 0, index: 2, src: 'c'})).model
+	assert.isEmpty(heldAt(failed))
+	assert.isEmpty(heldAt(drawn(failed, [2])))
+	// Nor does the one beside it, while it is asked for again.
+	const alone = visibleSaves(imageOf(drawn(model, [4, 0, 1, 2]), {aspect: 0, index: 3, src: 'd'})).model
+	assert.isEmpty(heldAt(alone))
+	assert.isEmpty(heldAt({...alone, failed: HashSet.empty()}))
+	// Turned to later, a page still on its way shows as it loads.
+	assert.isEmpty(heldAt(moved(known, 1)))
+	assert.isEmpty(heldAt({...model, readerSize: ReaderSize.make({height: 678, width: 466})}))
 })
 
 it('starts the strip again at the chapter being read once one of its chapters is repaired', () => {
@@ -395,13 +445,13 @@ it('uses the live place for fresh turns without jumping the open reader', () => 
 	const chapter = manga(253, ['253/1', '253/2', '253/3'])
 	const key = keyOf(chapter)
 	const model = {
-		...open(chapter, progressAt(Option.some(Position.make({done: true, page: 2})), 1)),
+		...open(chapter, progressAt(Option.some(Position.make({done: false, page: 1})), 1)),
 		progress: progressAt(Option.some(Position.make({done: false, page: 0})), 2)
 	}
-	assert.strictEqual(pageOf(model), 2)
+	assert.strictEqual(pageOf(model), 1)
 	assert.strictEqual(pageOf(manifested({...model, reader: readerFor(model.route)}, key, answer(chapter))), 0)
-	assert.deepStrictEqual(visibleSaves(imageOf(moved(model, -1), {aspect: 0.7, index: 1, src: '253/2'})).updates, [
-		turnSave(2, 1)
+	assert.deepStrictEqual(visibleSaves(imageOf(moved(model, 1), {aspect: 0.7, index: 2, src: '253/3'})).updates, [
+		turnSave(2, 2)
 	])
 })
 
@@ -421,15 +471,14 @@ it('settles swipes across chapters and discards stale rests after folding or reo
 	assert.isEmpty(visibleSaves(preloaded).updates)
 	const shown = visibleSaves(imageOf(preloaded, {aspect: 0.7, index: 0, src: 'a'}))
 	const forward = {from: '0', page: 1, placed: 0, renderer: 3}
-	const skipped = settleTurn(shown.model, {...forward, page: 3})
-	assert.strictEqual(pageOf(skipped), 3)
-	assert.deepStrictEqual(
-		Array.map(visibleSaves(imageOf(skipped, {aspect: 0.7, index: 3, src: 'd'})).updates, turn => [turn.key, turn.page]),
-		[[keyOf(next), 1]]
-	)
+	// A run of turns past the end enters the next chapter where opening it would, and saves nothing of it.
+	const run = settleTurn(shown.model, {...forward, page: 3})
+	assert.strictEqual(pageOf(run), 2)
+	assert.isTrue(Option.exists(run.reader, reader => reader.placed === 1))
+	assert.isEmpty(visibleSaves(run).updates)
 	const broken = imageOf(shown.model, {aspect: 0, index: 1, src: 'b'})
 	const jumped = settleTurn(broken, {...forward, page: 2})
-	assert.deepStrictEqual(Array.map(visibleSaves(jumped).updates, Struct.get('finish')), [false])
+	assert.isEmpty(visibleSaves(jumped).updates)
 	const last = settleTurn(shown.model, forward)
 	assert.strictEqual(pageOf(last), 1)
 	const repeated = settleTurn(last, forward)
@@ -437,10 +486,15 @@ it('settles swipes across chapters and discards stale rests after folding or reo
 	assert.isTrue(Option.exists(repeated.reader, reader => reader.placed === 1))
 	const crossed = settleTurn(last, {...forward, from: '1', page: 2})
 	assert.strictEqual(pageOf(crossed), 2)
+	assert.isEmpty(visibleSaves(crossed).updates)
+	const begun = imageOf(settleTurn(crossed, {...forward, from: '2', page: 3}), {aspect: 0.7, index: 3, src: 'd'})
 	assert.deepStrictEqual(
-		Array.map(visibleSaves(crossed).updates, turn => [turn.key, turn.page]),
-		[[keyOf(next), 0]]
+		Array.map(visibleSaves(begun).updates, turn => [turn.key, turn.page]),
+		[[keyOf(next), 1]]
 	)
+	// Back over the border, a run of turns enters it at its first page again.
+	const returned = settleTurn(crossed, {...forward, from: '2', page: 1})
+	assert.strictEqual(pageOf(settleTurn(returned, {...forward, from: '1', page: 3})), 2)
 	const folded = replaced({...crossed, readerSize: ReaderSize.make({height: 678, width: 466})})
 	const back = {...forward, from: '2'}
 	assert.strictEqual(settleTurn(folded, back), folded)
@@ -454,14 +508,8 @@ it('finishes a chapter of one page by turning on from it', () => {
 	const listed = catalogued(open(first), AsyncResult.success(Array.map([next, first], entry)))
 	const loaded = imageOf(manifested(listed, keyOf(next), answer(next)), {aspect: 0.7, index: 0, src: 'a'})
 	assert.deepStrictEqual(
-		Array.map(visibleSaves(imageOf(moved(loaded, 1), {aspect: 0.7, index: 1, src: 'c'})).updates, turn => [
-			turn.key,
-			turn.finish
-		]),
-		[
-			[keyOf(first), true],
-			[keyOf(next), false]
-		]
+		Array.map(visibleSaves(moved(loaded, 1)).updates, turn => [turn.key, turn.finish]),
+		[[keyOf(first), true]]
 	)
 })
 
@@ -482,10 +530,7 @@ it('turns on into a part read chapter at its kept place once, and page by page f
 	const entered = moved(waiting, 1)
 	assert.strictEqual(pageOf(entered), 5)
 	assert.deepStrictEqual(turnsIn(entered), ['0', '1', '2', '3', '4', '5', '6'])
-	assert.deepStrictEqual(
-		Array.map(visibleSaves(imageOf(entered, {aspect: 0.7, index: 5, src: 'f'})).updates, turn => [turn.key, turn.page]),
-		[[key, 3]]
-	)
+	assert.isEmpty(visibleSaves(imageOf(entered, {aspect: 0.7, index: 5, src: 'f'})).updates)
 	const returned = Array.reduce([-1, -1, -1, -1], entered, moved)
 	assert.strictEqual(pageOf(returned), 1)
 	assert.strictEqual(pageOf(moved(returned, 1)), 2)
