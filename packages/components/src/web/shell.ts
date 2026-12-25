@@ -118,17 +118,18 @@ function accountMenu<M>(h: Html.H<M>, account: AccountOptions) {
 		)
 }
 
-// How a bar starts: the app's icon and name, then the page opened in it, as in Deploy / Machine. The icon leads back.
+// How a bar starts: the app's icon and name, then the page opened in it, as in Deploy / Machine. The icon leads back, and what stands beside it says where: the app, or what holds the page, as in Helpers / Proxy.
 export function crumbs<M>(
 	h: Html.H<M>,
 	options: {readonly app: string; readonly name: string; readonly opened: Option.Option<CrumbOptions<M>>}
 ) {
 	const back = Option.flatMap(options.opened, Struct.get('back'))
 	const label = Option.getOrUndefined(Option.map(back, found => `Back to ${found.label}`))
+	const [app, title] = Option.isSome(back) ? [h.span, h.h1] : [h.h1, h.h2]
 	const home = RowLink(h, Option.map(back, Struct.get('href')))
 		.key('home')
 		.class('ui-home')
-		.attrs({'aria-label': label, 'data-back': present({on: Option.isSome(back)}), title: label})
+		.attrs({'aria-label': label, 'data-back': present({on: Option.isSome(back)}), 'data-home': '', title: label})
 	return [
 		Option.match(back, {onNone: () => home, onSome: found => found.press(home, ROW_OPEN)}).children(
 			h.span
@@ -143,11 +144,11 @@ export function crumbs<M>(
 						width: '20'
 					})
 				),
-			h.h1.children(options.name)
+			app.children(Option.match(back, {onNone: () => options.name, onSome: Struct.get('label')}))
 		),
 		...Option.toArray(
 			Option.map(options.opened, page =>
-				h.h2.key('crumb').class('ui-crumb').attr('title', page.title).children(page.lead, h.span.children(page.title))
+				title.key('crumb').class('ui-crumb').attr('title', page.title).children(page.lead, h.span.children(page.title))
 			)
 		)
 	]

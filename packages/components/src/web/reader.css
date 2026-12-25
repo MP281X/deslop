@@ -20,13 +20,11 @@
 	/* Under the status bar, whose band is the reader's own black. */
 	inset: env(safe-area-inset-top) 0 auto;
 	z-index: 1;
+	/* What went wrong is cut before the title. */
+	grid-template-columns: auto minmax(0, 1fr);
 	border: 0;
 	background: none;
 	pointer-events: none;
-}
-
-.ui-reader > .ui-bar > * {
-	pointer-events: auto;
 }
 
 /* Behind the reader the page is black too, so a safe area never shows a light band. */
@@ -39,12 +37,12 @@ html:active-view-transition-type(design-detail-in):has(.ui-reader) {
 	view-transition-name: none;
 }
 
-/* What went wrong, after the title or, narrow, on its own line under it, as the iPhone's subtitle. */
+/* Where the reader stands or what went wrong, at the end or, narrow, on its own line under the title, as the iPhone's subtitle. */
 .ui-reader > .ui-bar > .ui-subtitle {
-	min-width: 0;
 	overflow: hidden;
 	color: var(--faint);
 	font: 400 0.75rem/1rem var(--font);
+	text-align: end;
 	text-overflow: ellipsis;
 	white-space: nowrap;
 }
@@ -57,6 +55,7 @@ html:active-view-transition-type(design-detail-in):has(.ui-reader) {
 	}
 	.ui-reader > .ui-bar > .ui-subtitle {
 		padding-inline: 8px;
+		text-align: start;
 	}
 }
 

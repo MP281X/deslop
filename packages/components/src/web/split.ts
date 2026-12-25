@@ -41,7 +41,7 @@ const HoldOpened = Mount.make('DeslopHoldOpened', {}, (node: HTMLElement) => {
 				document.removeEventListener('paste', paste)
 				removeEventListener('resize', hold)
 				yield* Effect.yieldNow
-				if (document.activeElement?.matches('body, [data-opened]') !== true) return
+				if (document.activeElement?.matches('body, [data-opened], [data-home]') !== true) return
 				// Its own row in what holds it, else the row of what opened in its place, which Safari never focuses on a click, else its own in the list.
 				const opened = document.querySelector<HTMLElement>('[data-open] > [data-opened]') ?? node
 				const row =

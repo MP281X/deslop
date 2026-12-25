@@ -29,7 +29,7 @@ import type {OpmScreen} from '#app.ts'
 
 import {chapterTitle} from '#chapters/contract.ts'
 import {pageAspect, pageImage} from '#downloads/screen.ts'
-import {CHAPTERS, loadingChapter, sectionPath} from '#library/screen.ts'
+import {loadingChapter, sectionPath} from '#library/screen.ts'
 import {imaged, readerSized, Message} from '#navigation/screen.ts'
 import {spreadFrame, LOADING_PAGE, PAGE_WORDS} from '#reader/screen.ts'
 import {scanPath, scanBounds} from '#reader/shared.ts'
@@ -446,7 +446,7 @@ export function ChapterReader<M>(h: WebHost<M>, screen: OpmScreen, reader: NonNu
 	return Reader(h, {
 		app: 'opm',
 		// Back to the section the chapter was opened from.
-		back: {href: sectionPath(screen.section), label: CHAPTERS.label, press: screen.selection.back},
+		back: {href: sectionPath(screen.section), label: 'OPM', press: screen.selection.back},
 		line: Option.liftPredicate({alert, text: alert ? notice : screen.place}, () => alert || showCount),
 		name: 'OPM',
 		page: strip(h, screen, reader),

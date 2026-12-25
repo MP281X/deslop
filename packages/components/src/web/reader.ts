@@ -39,6 +39,7 @@ export function Reader<M>(
 				Option.getOrUndefined(
 					Option.map(options.line, line =>
 						h.span
+							.key(`${line.alert}`)
 							.class('ui-subtitle')
 							.attrs({role: line.alert ? 'alert' : 'status', title: line.text})
 							.children(line.text)

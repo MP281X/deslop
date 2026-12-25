@@ -256,6 +256,15 @@ function endIn(timeline: Timeline, at: DateTime.Utc) {
 	return isSameDay(timeline.from, timeline.to) ? time : `${dayOf(at, timeline.to)} ${time}`
 }
 
+// How an opened tile stands: since when it runs over the range asked for, else its figure.
+function stateOf(tile: Tile) {
+	return pipe(
+		tile.timeline,
+		Option.flatMap(timeline => Option.map(timeline.up, at => `up since ${momentOf(at, timeline.to)}`)),
+		Option.getOrElse(() => standing(tile))
+	)
+}
+
 // What an opened tile says under how it stands and why: its numbers over time, its facts, and the one thing to do about it.
 function openedParts<M>(h: Html.H<M>, tile: Tile, screen: Option.Option<WallScreenOptions>) {
 	return [
@@ -316,19 +325,7 @@ function openedTile<M>(
 		h.p
 			.class('ui-opened-state')
 			.attr('data-tone', TONES[tile.health])
-			.children(
-				Array.join(
-					[
-						pipe(
-							tile.timeline,
-							Option.flatMap(timeline => Option.map(timeline.up, at => `Up since ${momentOf(at, timeline.to)}`)),
-							Option.getOrElse(() => standing(tile))
-						),
-						...Option.toArray(tile.cause)
-					],
-					' · '
-				)
-			),
+			.children(Array.join([String.capitalize(stateOf(tile)), ...Option.toArray(tile.cause)], ' · ')),
 		...(Array.isReadonlyArrayNonEmpty(options.held)
 			? [
 					h.div
@@ -411,7 +408,7 @@ export function WallCard<M>(
 				h.header.children(
 					TileIcon(h, first),
 					h.h2.children(first.name),
-					h.span.attr('data-tone', TONES[first.health]).children(standing(first))
+					h.span.attr('data-tone', TONES[first.health]).children(stateOf(first))
 				),
 				...Option.toArray(Option.map(first.cause, cause => h.p.children(cause))),
 				...(Array.isReadonlyArrayNonEmpty(held) ? [plainRows(h, held)] : openedParts(h, first, Option.none()))

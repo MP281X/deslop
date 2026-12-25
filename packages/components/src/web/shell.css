@@ -90,18 +90,22 @@
 	> .ui-mark {
 		height: var(--touch);
 	}
-	> h1 {
+	> :last-child {
 		margin: 0;
 		font: 600 0.875rem/var(--touch) var(--font);
 	}
-	&:has(+ .ui-crumb) > h1 {
-		color: var(--muted);
-	}
-	&[href]:hover > h1 {
-		color: var(--fg);
-	}
 	&[href]:active {
 		background: var(--press);
+	}
+}
+@media (width >= 640px) {
+	/* Beside the opened page's name the app's stays whole and quiet. */
+	.ui-home:has(+ .ui-crumb) {
+		flex: none;
+
+		&:not(:hover) > :last-child {
+			color: var(--muted);
+		}
 	}
 }
 
@@ -317,15 +321,12 @@
 		margin-inline-start: -4px;
 		padding-inline: 12px;
 	}
-	.ui-home[href] > h1 {
+	.ui-home[href] > :last-child {
 		display: none;
 	}
 	/* The first of a list is only named where it stands beside it. */
 	.ui-home:not([href]) + .ui-crumb {
 		display: none;
-	}
-	.ui-home:not([href]) > h1 {
-		color: var(--fg);
 	}
 	/* Folded, the app's mark keeps its room, as do one or two filters. */
 	.ui-shell > .ui-bar {
