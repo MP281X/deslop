@@ -1,7 +1,9 @@
 import type {Predicate} from 'effect'
 import {Array, Function, Number, Option, Order, Record, Result, Schema, String, Struct, flow, pipe} from 'effect'
 
-import {load} from 'cheerio'
+import {parse} from 'parse5'
+
+import {attribute, elements} from './html.ts'
 
 import {parseUrl} from '#notes/content.ts'
 
@@ -50,14 +52,15 @@ function distance(sizes: string) {
 
 // Where a site's icon may be, best first: those its page names, then the names every site may use.
 export function iconLinks(html: string, page: URL) {
-	const $ = load(html)
 	return pipe(
-		$('link[rel~="icon" i], link[rel~="apple-touch-icon" i]').toArray(),
-		Array.map(link => ({
-			far: distance($(link).attr('sizes') ?? ''),
-			href: $(link).attr('href') ?? '',
-			type: $(link).attr('type') ?? ''
-		})),
+		elements(parse(html), /^link$/u),
+		Array.map(link => {
+			function read(name: string) {
+				return Option.getOrElse(attribute(link, name), Function.constant(''))
+			}
+			return {far: distance(read('sizes')), href: read('href'), rel: read('rel'), type: read('type')}
+		}),
+		Array.filter(link => Option.isSome(String.match(link.rel, /(?:^|\s)(?:apple-touch-)?icon(?:\s|$)/iu))),
 		Array.filter(link => !String.includes(String.toLowerCase(`${link.type} ${link.href}`), 'svg')),
 		Array.sortWith(Struct.get('far'), Order.Number),
 		Array.map(Struct.get('href')),
