@@ -5,7 +5,7 @@ import {APP_NAMES} from '@deslop/components/apps'
 import {appTitle} from '@deslop/components/components'
 import {HOURS, Tile, TileId, TileMark} from '@deslop/components/wall'
 
-import {byApp, byModel, dayOf, isToday, monthOf, partsOf, spendText} from './shared.ts'
+import {byApp, byModel, dayOf, isFree, isToday, monthOf, partsOf, spendText} from './shared.ts'
 
 import {UseSum} from '#ai-metering/contract.ts'
 import type {AiHour} from '#ai-metering/contract.ts'
@@ -66,7 +66,8 @@ export function appTiles(calls: readonly AiHour[], now: DateTime.Utc) {
 						Option.map(brand => TileMark.cases.Brand.make({brand}))
 					),
 					name: model.name
-				}))
+				})),
+				quiet: isFree(today)
 			}
 			return pipe(
 				times,

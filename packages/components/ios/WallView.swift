@@ -432,7 +432,10 @@ private struct TileDay: View {
 
   private func fill(_ hour: WallTile.Hour) -> Color {
     if onRed { return hour.health == .fine ? .white.opacity(0.75) : .white }
-    return hour.health.tone ?? color.flatMap(Color.init(token:)) ?? .primary
+    if let tone = hour.health.tone { return tone }
+    // While any hour stands out, the ordinary ones step back so yellow or orange apps never blend into amber.
+    if hours.contains(where: { $0.health != .fine }) { return .secondary }
+    return color.flatMap(Color.init(token:)) ?? .primary
   }
 
   var body: some View {

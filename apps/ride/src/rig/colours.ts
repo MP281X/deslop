@@ -1,6 +1,6 @@
 import {Array, Function, Number, Option, String, pipe} from 'effect'
 
-import {add, scale} from './space.ts'
+import {mix} from './space.ts'
 import type {Vector} from './space.ts'
 
 // Up to sixteen colours (`#a08060 #ffffff`) as the graphics chip takes them: three numbers each, 0 to 1.
@@ -46,7 +46,11 @@ export const STONE = Array.map(CLOTHES, clothes =>
 )
 const STONE_SCARVES = Array.map(STONE, clothes => colourAt(clothes, 33))
 
-// What a rider has of its own, scarf, wings, ribbon and all, on the way from stone, 0, to a person's, 1.
-export function scarfOf(place: number, person: number) {
-	return add(scale(STONE_SCARVES[place] ?? [1, 1, 1], 1 - person), SCARVES[place] ?? [1, 1, 1], person)
+// What a rider has of its own, scarf, wings, ribbon and all, on the way from stone, 0, to a person's, 1: its red, green or blue.
+export function dyeOf(rider: {readonly person: number; readonly place: number}, channel: number) {
+	return mix(STONE_SCARVES[rider.place]?.[channel] ?? 1, SCARVES[rider.place]?.[channel] ?? 1, rider.person)
+}
+
+export function scarfOf(rider: {readonly person: number; readonly place: number}): Vector {
+	return [dyeOf(rider, 0), dyeOf(rider, 1), dyeOf(rider, 2)]
 }

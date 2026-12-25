@@ -1,54 +1,135 @@
-/* An answer in a chat: the one thing to know large, then what it rests on. Colour is only a state's. */
-.ui-answer-lead {
-	display: grid;
-	gap: 4px;
-	/* A name without a space, such as a route, breaks instead of widening the page. */
-	overflow-wrap: anywhere;
+/* An answer in a chat: one grey line in the host's type, colours and radius; a tap opens its body in place, and only trouble gets colour. */
+.ui-mcp {
+	--font: var(--mcp-font, system-ui, -apple-system, sans-serif);
+	--mono: var(--mcp-mono, ui-monospace, monospace);
+	--mcp-leading: 1.25rem;
+	--mcp-line: 32px;
 }
 
-/* Rows without a picture start at the headline's edge. */
-.ui-mcp > .ui-answer-lead ~ .ui-rows .ui-row-name:first-child {
+@media (pointer: coarse) {
+	.ui-mcp {
+		--mcp-line: var(--touch);
+	}
+}
+
+.ui-answer-line {
+	display: flex;
+	gap: 8px;
+	width: fit-content;
+	max-width: 100%;
+	padding-block: calc((var(--mcp-line) - var(--mcp-leading)) / 2);
+	color: var(--muted);
+	font: 400 0.8125rem/1.25rem var(--font);
+	font-variant-numeric: tabular-nums;
+}
+
+summary.ui-answer-line {
+	cursor: pointer;
+	user-select: none;
+	-webkit-tap-highlight-color: transparent;
+}
+
+summary.ui-answer-line::-webkit-details-marker {
+	display: none;
+}
+
+@media (hover: hover) {
+	summary.ui-answer-line:hover .ui-answer-headline:not([data-tone]),
+	summary.ui-answer-line:hover > .ui-icon {
+		color: var(--fg);
+	}
+}
+
+.ui-answer-marks {
+	display: inline-flex;
+	flex: none;
+	align-items: center;
+	gap: 4px;
+	height: var(--mcp-leading);
+}
+
+/* Leading marks sit bare on the host's canvas at 16 px; 32 px pixel icons halve cleanly to 1:1 Retina pixels. */
+.ui-answer-marks > .ui-mark {
+	place-content: center;
+	width: 16px;
+	height: 16px;
+	background: none;
+
+	> img:not([data-pixel]) {
+		width: 16px;
+		height: 16px;
+		border-radius: calc(var(--mcp-radius, 8px) / 2);
+		object-fit: cover;
+	}
+
+	> img[data-pixel] {
+		scale: 0.5;
+	}
+
+	> .ui-icon {
+		width: 16px;
+		height: 16px;
+	}
+}
+
+/* What does not fit ends in an ellipsis, and an opened line says it whole. */
+.ui-answer-text {
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.ui-answer-card[open] .ui-answer-text {
+	overflow-wrap: anywhere;
+	white-space: normal;
+}
+
+.ui-answer-headline {
+	/* A heavier face with other measures never makes the line taller. */
+	vertical-align: top;
+	margin-inline-end: 4px;
+	font-weight: 500;
+}
+
+.ui-answer-headline[data-tone] {
+	font-weight: 600;
+}
+
+.ui-answer-line > .ui-icon {
+	flex: none;
+	height: var(--mcp-leading);
+	color: var(--faint);
+	transition: transform 160ms ease-out;
+}
+
+.ui-answer-card[open] > .ui-answer-line > .ui-icon {
+	transform: rotate(180deg);
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.ui-answer-line > .ui-icon {
+		transition: none;
+	}
+}
+
+.ui-answer-body {
+	margin-top: 4px;
+	border: 1px solid var(--line);
+	border-radius: var(--mcp-radius, 8px);
+	overflow: hidden;
+}
+
+/* Rows without a leading icon align flush with the box's left edge. */
+.ui-mcp .ui-rows .ui-row-name:first-child {
 	grid-column: lead / graph;
 }
 
-.ui-answer-lead > h1 {
-	margin: 0;
-	color: var(--fg);
-	font: 600 1.5rem/2rem var(--font);
-	font-variant-numeric: tabular-nums;
-	letter-spacing: -0.03em;
-}
-
-.ui-answer-lead > p {
-	margin: 0;
-	color: var(--muted);
-	font: 400 0.8125rem/1.25rem var(--font);
-}
-
-/* An open item's name and its state on one line. */
-.ui-answer-lead[data-named] {
-	display: flex;
-	flex-wrap: wrap;
-	align-items: baseline;
-	gap: 0 12px;
-}
-
-.ui-answer-lead[data-named] > h1 {
-	letter-spacing: -0.02em;
-}
-
-/* A value in its state's ink. */
+/* A value in its state's ink: only trouble gets colour. */
 :is(.ui-mcp, .ui-split) [data-tone='warning'] {
 	color: var(--warning-text);
 }
 
 :is(.ui-mcp, .ui-split) [data-tone='error'] {
 	color: var(--error-text);
-}
-
-.ui-mcp {
-	--font: 'Geist Variable', system-ui, sans-serif;
-}
-.ui-mcp > .ui-answer-lead {
-	padding-bottom: 12px;
 }

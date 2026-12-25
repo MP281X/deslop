@@ -1,16 +1,17 @@
 // The four riders.
-import {Array, Option, Predicate, pipe} from 'effect'
+import {Array, Number, Predicate, pipe} from 'effect'
 
 import {Bones, Clay, clayProgram} from './clay.ts'
 import type {Drawn, Look, Thing} from './look.ts'
 import type {Skin} from './skin.ts'
 import type {Program, Stage} from './stage.ts'
 
+import type {Camera} from '#game/camera.ts'
 import {GROWN} from '#game/figure.ts'
 import type {Figure} from '#game/figure.ts'
 import {CLOTHES, STONE} from '#rig/colours.ts'
 import {RIDER_BONES, RIDER_POSES, riderFrames} from '#rig/poses.ts'
-import {at, back, mix, times} from '#rig/space.ts'
+import {at, back, mix} from '#rig/space.ts'
 import type {Frame} from '#rig/space.ts'
 
 const BONES = 20
@@ -40,13 +41,8 @@ class Body {
 	private from: readonly Frame[] = []
 
 	private lay(bone: number, frame: Frame) {
-		pipe(
-			this.rest,
-			Array.get(bone),
-			Option.map(rest => {
-				this.bones.set(bone, times(frame, rest))
-			})
-		)
+		const rest = this.rest[bone]
+		if (Predicate.isNotUndefined(rest)) this.bones.join(bone, frame, rest)
 	}
 
 	rows(figure: Figure) {
@@ -55,16 +51,12 @@ class Body {
 		Array.forEach(figure.frames, (frame, bone) => {
 			this.lay(bone, frame)
 		})
-		Option.map(
-			Option.all({
-				head: Array.get(figure.frames, RIDER_BONES.head),
-				mouth: Array.get(figure.frames, RIDER_BONES.mouth)
-			}),
-			face => {
-				this.lay(RIDER_BONES.eyes, squeezed(face.head, face.head, 0.118, figure.eyes))
-				this.lay(RIDER_BONES.mouth, squeezed(face.mouth, face.head, 0.045, 1))
-			}
-		)
+		const head = figure.frames[RIDER_BONES.head]
+		const mouth = figure.frames[RIDER_BONES.mouth]
+		if (Predicate.isNotUndefined(head) && Predicate.isNotUndefined(mouth)) {
+			this.lay(RIDER_BONES.eyes, squeezed(head, head, 0.118, figure.eyes))
+			this.lay(RIDER_BONES.mouth, squeezed(mouth, head, 0.045, 1))
+		}
 		return this.bones.rows
 	}
 }
@@ -109,16 +101,24 @@ export class Riders implements Thing {
 		}))
 	}
 
-	private drawOne(program: Program, figure: Figure, origin: number, look: Look) {
-		const [xx, xy, xz, yx, yy, yz, zx, zy, zz, x, y, z] = figure.matrix
+	private drawOne(program: Program, figure: Figure, camera: Camera, look: Look) {
+		// The ball around a rider, whatever they do: its middle goes round with them.
+		const size = GROWN * figure.body.size
+		const reach = 2.2 * size * Number.max(1, figure.body.board)
+		const x = figure.matrix[9] + figure.matrix[3] * 0.7
+		const y = figure.matrix[10] + figure.matrix[4] * 0.7
+		const z = figure.matrix[11] + figure.matrix[5] * 0.7 + camera.origin
 		const dressed = this.dressed[figure.place]
-		if (Predicate.isUndefined(dressed)) return
-		this.whole.set(0, [xx, xy, xz, yx, yy, yz, zx, zy, zz, x, y, z + origin])
+		if (Predicate.isUndefined(dressed) || !camera.holds(x, y, z, reach)) return
+		const largest = size * Number.max(1, Number.max(figure.body.board, figure.body.hands))
+		const off = camera.rough / (largest * camera.dots(x, y, z, reach))
+		this.whole.set(0, figure.matrix)
+		this.whole.rows[11] = figure.matrix[11] + camera.origin
 		program.one('who', figure.place)
 		program.fours('B', dressed.body.rows(figure))
 		program.fours('M', this.whole.rows)
 		program.threes('pal', dressed.suit.wear(figure.person))
-		for (const clay of dressed.clay) clay.draw(program, look.lines.rider, look)
+		for (const clay of dressed.clay) clay.draw(program, look.lines.rider, off, look)
 	}
 
 	dress(skin: Skin) {
@@ -128,7 +128,7 @@ export class Riders implements Thing {
 				program.use()
 				program.one('glow', 0)
 				program.one('size', GROWN)
-				for (const figure of world.figures) this.drawOne(program, figure, camera.origin, skin.look)
+				for (const figure of world.figures) this.drawOne(program, figure, camera, skin.look)
 			},
 			isClear: false
 		} satisfies Drawn
