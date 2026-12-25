@@ -7,6 +7,8 @@ import {canonical, sourceOf} from '#notes/shared.ts'
 
 const IMAGE = /!\[(?<alt>[^\]]*)\]\((?<target>[^)\s]+)\)/gu
 const LINK = /(?<!!)\[(?<text>[^\]]*)\]\((?<url>https?:\/\/[^)\s]+)\)/gu
+// The start of a picture at the end of a text, wherever it was cut.
+const HALF_PICTURE = /!(?:\[[^\]]*(?:\](?:\([^)]*)?)?)?$/u
 const PLACED = /!\[(?<label>[^\]]*)\]\(picture:(?<position>\d+)\)/gu
 const TIMED = /^\[(?<minutes>\d+):(?<seconds>\d{2})\]/u
 const WEB = /^https?:\/\//u
@@ -130,16 +132,14 @@ export function picturesIn(document: string) {
 	)
 }
 
-// A piece of a document from an offset, of at most so many characters and bytes. A picture cut in half is left to the next piece, unless the piece starts with it: every piece moves on, so nothing after it is lost.
-export function pieceOf(
-	document: string,
-	at: {readonly bytes: number; readonly limit: number; readonly offset: number}
-) {
-	const asked = String.slice(document, at.offset, at.offset + at.limit)
-	const cut = String.slice(asked, 0, new TextEncoder().encodeInto(asked, new Uint8Array(at.bytes)).read)
+// A piece of a document from an offset, of at most so many bytes and whole characters. A picture cut in half is left to the next piece, unless the piece starts with it: every piece moves on, so nothing after it is lost.
+export function pieceOf(document: string, at: {readonly bytes: number; readonly offset: number}) {
+	const rest = String.slice(document, at.offset)
+	const cut = String.slice(rest, 0, new TextEncoder().encodeInto(rest, new Uint8Array(at.bytes)).read)
+	if (cut.length === rest.length) return cut
 	return pipe(
-		String.lastIndexOf(cut, '!['),
-		Option.filter(index => index > 0 && !String.includes(String.slice(cut, index), ')')),
+		String.search(cut, HALF_PICTURE),
+		Option.filter(index => index > 0),
 		Option.match({onNone: () => cut, onSome: index => String.slice(cut, 0, index)})
 	)
 }

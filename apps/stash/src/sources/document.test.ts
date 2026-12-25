@@ -29,21 +29,23 @@ it('puts each still before the first line said at or after its time, and the lat
 })
 
 // A document read piece after piece to its end.
-function piecesOf(document: string, limit: number) {
+function piecesOf(document: string, bytes: number) {
 	return Array.unfold(0, offset => {
 		if (offset >= document.length) return Option.none()
-		const piece = pieceOf(document, {bytes: 40, limit, offset})
+		const piece = pieceOf(document, {bytes, offset})
 		return Option.some([piece, offset + piece.length] as const)
 	})
 }
 
 it('leaves a picture cut in half to the next piece, and reads on past one longer than a piece', () => {
 	assert.deepStrictEqual(piecesOf('One ![a](picture:0) two', 16), ['One ', '![a](picture:0) ', 'two'])
+	assert.deepStrictEqual(piecesOf('Chart ![a (b) c](picture:0)', 22), ['Chart ', '![a (b) c](picture:0)'])
+	assert.deepStrictEqual(piecesOf('Chart ![a](picture:0)', 7), ['Chart ', '![a](pi', 'cture:0', ')'])
 	const long = 'One ![a long label](picture:0) later'
 	assert.strictEqual(Array.join(piecesOf(long, 8), ''), long)
 })
 
 it('ends a piece at a whole character within its bytes', () => {
-	assert.strictEqual(pieceOf('日本語', {bytes: 8, limit: 10, offset: 0}), '日本')
-	assert.strictEqual(pieceOf('a🙂🙂', {bytes: 8, limit: 10, offset: 0}), 'a🙂')
+	assert.strictEqual(pieceOf('日本語', {bytes: 8, offset: 0}), '日本')
+	assert.strictEqual(pieceOf('a🙂🙂', {bytes: 8, offset: 0}), 'a🙂')
 })
