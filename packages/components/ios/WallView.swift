@@ -247,12 +247,13 @@ struct WallView: ExpoSwiftUI.View {
   var body: some View {
     page.sheet(isPresented: sheet) {
       if let root {
+        let strip = detent == .large || pose?.low == true ? (pose?.insets ?? EdgeInsets()) : EdgeInsets()
         OpenedPager(
-          peers: peers(for: root), root: root, opened: opened, props: props, asking: $asking, close: nil, choose: swipeTo
+          peers: peers(for: root), root: root, opened: opened, props: props, asking: $asking, strip: strip, close: nil, choose: swipeTo
         )
         .reopens()
-        // Half a sheet never reaches the Duo's side strip; dragged up to full height it respects it.
-        .ignoresSafeArea(.container, edges: detent == .large || pose?.low == true ? [] : .horizontal)
+        // Span the full sheet width so neighboring pages stay off-screen; each page insets its own content clear of the Duo's side strip when expanded.
+        .ignoresSafeArea(.container, edges: .horizontal)
         .presentationDetents([.medium, .large], selection: $detent)
         .onDisappear { detent = .medium }
         // Solid, or red would stand on the red tile behind the glass.
@@ -619,7 +620,7 @@ private struct CalloutPill: View {
       .overlay { Capsule().strokeBorder(.primary.opacity(0.14), lineWidth: 0.5) }
       .shadow(color: .black.opacity(0.25), radius: 6, y: 2)
       .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { pillWidth = $0 }
-      .position(x: center, y: -16)
+      .position(x: center, y: -11)
   }
 }
 
@@ -790,34 +791,48 @@ private struct OpenedPager: View {
   let opened: String
   @ObservedObject var props: WallProps
   @Binding var asking: Bool
+  var strip = EdgeInsets()
   let close: (() -> Void)?
   let choose: (String) -> Void
-  @State private var page: String?
+  @State private var position: ScrollPosition
   @State private var holding = false
+  // Only user drags report a new card; initial layout, detent changes and folds re-anchor on `opened`.
+  @State private var swiping = false
 
   init(
-    peers: [WallTile], root: WallTile, opened: String, props: WallProps, asking: Binding<Bool>, close: (() -> Void)?,
-    choose: @escaping (String) -> Void
+    peers: [WallTile], root: WallTile, opened: String, props: WallProps, asking: Binding<Bool>,
+    strip: EdgeInsets = EdgeInsets(), close: (() -> Void)?, choose: @escaping (String) -> Void
   ) {
     self.peers = peers
     self.root = root
     self.opened = opened
     self.props = props
     self._asking = asking
+    self.strip = strip
     self.close = close
     self.choose = choose
-    self._page = State(initialValue: opened)
+    self._position = State(initialValue: ScrollPosition(id: opened))
   }
 
   private var current: WallTile { peers.first { $0.id == opened } ?? root.opened(opened) }
   private var index: Int? { peers.firstIndex { $0.id == current.id } }
   private var back: WallTile? { root.id == opened ? nil : root }
 
+  private func anchor(_ id: String) {
+    guard position.viewID(type: String.self) != id else { return }
+    withTransaction(.still) { position.scrollTo(id: id) }
+  }
+
+  private func commitSwipe() {
+    guard let landed = position.viewID(type: String.self), landed != opened, peers.contains(where: { $0.id == landed }) else { return }
+    choose(landed)
+  }
+
   var body: some View {
     ScrollView(.horizontal) {
-      LazyHStack(spacing: 0) {
+      HStack(spacing: 0) {
         ForEach(peers) { peer in
-          OpenedTile(tile: peer, back: back, props: props, asking: $asking, holding: $holding, close: close)
+          OpenedTile(tile: peer, back: back, props: props, asking: $asking, holding: $holding, strip: strip, close: close)
             .containerRelativeFrame(.horizontal)
             .id(peer.id)
         }
@@ -826,19 +841,36 @@ private struct OpenedPager: View {
     }
     .scrollIndicators(.hidden)
     .scrollTargetBehavior(.paging)
-    .scrollPosition(id: $page)
+    .scrollPosition($position)
     .scrollDisabled(holding || asking || peers.count < 2)
+    .clipped()
+    .onScrollPhaseChange { _, phase in
+      switch phase {
+      case .interacting, .decelerating:
+        swiping = true
+      case .idle:
+        if swiping {
+          commitSwipe()
+          swiping = false
+        } else {
+          anchor(current.id)
+        }
+      default:
+        break
+      }
+    }
+    .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { _, width in
+      if width > 0, !swiping { anchor(current.id) }
+    }
     .onChange(of: opened) { _, now in
       holding = false
-      guard page != now else { return }
-      withTransaction(.still) { page = now }
+      if !swiping { anchor(now) }
     }
-    .onChange(of: page) { _, now in
-      guard let now, now != opened, peers.contains(where: { $0.id == now }) else { return }
-      choose(now)
+    .onChange(of: position.viewID(type: String.self)) {
+      if swiping { commitSwipe() }
     }
     .onChange(of: peers.map(\.id)) {
-      if page != current.id { withTransaction(.still) { page = current.id } }
+      if !swiping { anchor(current.id) }
     }
     .accessibilityAction(.escape) { close?() }
     .accessibilityActions {
@@ -863,6 +895,7 @@ private struct OpenedTile: View {
   @ObservedObject var props: WallProps
   @Binding var asking: Bool
   @Binding var holding: Bool
+  var strip = EdgeInsets()
   let close: (() -> Void)?
   @Environment(\.dynamicTypeSize) private var text
 
@@ -891,6 +924,8 @@ private struct OpenedTile: View {
     }
     .frame(maxWidth: .infinity, alignment: .topLeading)
     .padding(close == nil ? 20 : 24)
+    .padding(.leading, strip.leading)
+    .padding(.trailing, strip.trailing)
   }
 
   private var grid: some View {
