@@ -288,8 +288,8 @@ private struct LinesPage: View {
         }
       }
       // Days that change sides do it at once: while they grow, the way to one of them leads nowhere.
-      .transaction(value: apart) { $0.animation = nil }
-      .transaction(value: page.opened?.id) { if apart { $0.animation = nil } }
+      .transaction(value: apart) { $0 = .still }
+      .transaction(value: page.opened?.id) { if apart { $0 = .still } }
       .scrollIndicators(.hidden)
       .scrollBounceBehavior(.always)
       // Clear of what lies over its foot.
