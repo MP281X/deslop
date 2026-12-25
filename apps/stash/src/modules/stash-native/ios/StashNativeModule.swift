@@ -64,11 +64,11 @@ enum Thumbnails {
   }
 
   // A picture for the viewer, decoded away from the screen's own thread.
-  static func image(_ key: String) async -> UIImage? {
-    guard let data = try? await data(key) else { return nil }
+  static func image(_ address: String, longest: Int = viewer, rest: Duration = .zero) async -> UIImage? {
+    guard let data = try? await data(address, rest: rest) else { return nil }
     return await Task.detached(priority: .userInitiated) {
       let options = [kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceCreateThumbnailWithTransform: true,
-        kCGImageSourceShouldCacheImmediately: true, kCGImageSourceThumbnailMaxPixelSize: viewer] as CFDictionary
+        kCGImageSourceShouldCacheImmediately: true, kCGImageSourceThumbnailMaxPixelSize: longest] as CFDictionary
       return CGImageSourceCreateWithData(data as CFData, nil).flatMap { CGImageSourceCreateThumbnailAtIndex($0, 0, options) }.map { UIImage(cgImage: $0) }
     }.value
   }
