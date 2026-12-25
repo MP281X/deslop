@@ -29,7 +29,7 @@ const BEHIND = 500
 // Land and giants change no sooner than so many metres after the last time.
 const APART = 150
 // How far behind a rider a giant still has to do with them, the largest one too.
-const LONG = 90
+const LONG = 95
 // The longest step of a rider nobody here rides.
 export const STEP = 1 / 60
 
@@ -312,13 +312,13 @@ export abstract class Game {
 		landed(this, figure.rider)
 	}
 
-	// What the giant next to this rider does to them. The computer's rider leaves the heart to the people, and knocks out only what helps this one.
+	// What the giant next to this rider does to them. The computer's rider leaves the heart to the people, bumps only into a giant it comes early to, and knocks out only what helps this one.
 	meet(figure: Figure, dt: number, person = Option.none<Rider>()) {
 		const giant = this.giants.next(figure.rider.s - LONG)
 		if (this.giants.isBroken(giant)) return
 		const met = giant.meet(figure.rider, dt)
 		const isLeft = Option.exists(person, rider =>
-			Predicate.isNumber(met) ? !giant.helps(met, rider) : met === 'breaks' || met === 'passes'
+			Predicate.isNumber(met) ? !giant.helps(met, rider) : met !== 'bounces' || giant.early === 0
 		)
 		if (met === 'misses' || isLeft) return
 		giant.answer(figure.rider, met, this.time)

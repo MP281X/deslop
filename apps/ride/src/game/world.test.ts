@@ -59,6 +59,13 @@ describe('the ride', () => {
 		}
 	})
 
+	it('goes on past every giant under a thumb that never lifts', () => {
+		for (const giant of GIANTS) {
+			const choice = changed(TODAY, Change.cases.Lined.make({axis: 'giants', variants: [giant.id]}))
+			assert.isAbove(ride(90, {choice, thumb: Function.constTrue}).passed, 5, giant.name)
+		}
+	})
+
 	it('pays for timing, not for tapping or holding', () => {
 		// Without friends, who would help.
 		const lonely = without(without(TODAY, throwUp), tall)

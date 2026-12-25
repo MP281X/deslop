@@ -17,7 +17,7 @@ Everything the menu offers is a variant. One is a file of its own and its name i
 | Together | `src/together/list.ts` | `rule` starts a `Rule` between riders for one game: what happens every frame, what every other phone hears of it, and how the computer's riders help with it        | [throw.ts](src/together/throw.ts)     |
 | Look     | `src/looks/list.ts`    | Words in GLSL: what colour the ground, a blade, a figure, a cloth, a stroke in the air and the haze are. Everything in the world is drawn with them                 | [eclipse.ts](src/looks/eclipse.ts)    |
 
-The first of each list is what is played today, and what a phone falls back to when it does not know a name.
+The first of each list is what a phone falls back to when it does not know a name. It is also what is played today, but of the giants all are.
 
 Rules (`game`, `giants`, `gifts`, `land`, `steering`, `together`) are numbers only and get the choice as an argument: they run in the tests and on a server as they do on the phone. Drawing stays in `looks`.
 
@@ -30,7 +30,7 @@ A new figure is sculpted in `src/sculpt/<name>.ts` and stands in `src/sculpt/lis
 All in turn, in the order of the list; `stilts` comes first because it shows best what a heart is for. What makes a new one a good one:
 
 - **Its shape says what it wants**, from far away: where the heart is, and what is in the way.
-- **A friend changes it.** `helps` says which part the computer's riders knock out for you, and `Around` who is there: the moth comes down to a friend whose cape burns, the tortoise keeps its head down while somebody is on it, a totem without a head draws you in from further.
+- **A friend changes it.** `helps` says which part the computer's riders knock out for you, and `Around` who is there: the moth comes down to a friend whose cape burns, the tortoise pulls its head down for whoever comes behind somebody at its nose, a totem without a head draws you in from further.
 - **It answers a miss.** `meet` says `passes` when somebody went by the heart: the giant flicks them to where it was and looks after them.
 - **It breaks so that you see it.** Chunks crumble to a few metres whatever its size, and its face, the first of `whole`, flies along beside whoever broke it.
 - **It works at any size**: `grow` changes what depends on it.
@@ -59,7 +59,7 @@ Every phone rides its own rider and works out the others by the same rules, on o
 - **The menu.** A change begins 0.6 seconds later at the same moment of the game for everybody. Other land and giants begin 300 metres ahead of the first rider.
 - **Coming back.** A phone keeps its game, its seat's key and its rider, brings them along on every new line, and the page keeps them while it is away. A server that began anew goes on with what the phones bring.
 
-A variant needs nothing of this: its rules run on every machine. A `Rule` hears `game.tell` on every machine, for the figure it is about. What it changes has to be the rider itself: a memory of its own, like whose turn it is, would differ between phones and be empty for whoever comes later. A giant that moves by itself takes its place from the game's clock that `move` hands it, never from chance or from how often it was called.
+A variant needs nothing of this: its rules run on every machine. A `Rule` hears `game.tell` on every machine, for the figure it is about. What it changes has to be the rider itself: a memory of its own, like whose turn it is, would differ between phones and be empty for whoever comes later. A giant that moves by itself takes its place from the game's clock that `move` hands it, never from chance. What it adds up in between, like how far the moth has come down, has to settle within a second or two, for whoever comes later.
 
 `node tools/proof/ride-net.js` rides the app's own phones and server over bad lines, twenty ways, in a quarter of a minute; with a part of a case's name, only that.
 

@@ -19,7 +19,7 @@ const HIGH = 10
 const DEEP = 7
 // And to its ears.
 const WIDE = 9
-// The heart hangs no higher than this.
+// The heart of a larger one hangs no higher than this.
 const TOP = 42
 // So long the heads above hang in the air until you are through.
 const HANG = 0.42
@@ -134,6 +134,11 @@ class Totem extends Beast {
 			pipe(TOP / HIGH / this.size, Number.subtract(0.5), Math.floor, Number.clamp({maximum: place, minimum: 0}))
 		)
 		this.sway()
+	}
+
+	override retime(seconds: number) {
+		super.retime(seconds)
+		this.until += seconds
 	}
 
 	protected sway() {

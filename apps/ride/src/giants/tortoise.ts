@@ -125,6 +125,11 @@ class Tortoise extends Beast {
 		this.past *= by
 	}
 
+	override retime(seconds: number) {
+		super.retime(seconds)
+		this.pulled += seconds
+	}
+
 	protected sway() {
 		const tip = smooth(0, 1, this.tip) * TIP
 		const clay = this.clay()

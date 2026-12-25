@@ -9,8 +9,6 @@ import type {Skin} from '#rig/figures.ts'
 import {at, clamp, mix, smooth, times, turnedBy} from '#rig/space.ts'
 import type {Frame, Turned, Vector} from '#rig/space.ts'
 
-// Today's giant falls apart as it was in the clay: its pieces hang on no bone.
-const NONE = -1
 // A bone nobody moved.
 const STILL: Frame = [1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0]
 // Metres from its middle to its edge: so much is left of a chunk, however large the giant was.
@@ -182,7 +180,7 @@ export class Pieces {
 			Array.chunksOf(4),
 			Array.map((centre, index) => {
 				const [x, y = 0, z = 0, big = 0] = centre
-				return {big, bone: shape.bones[index] ?? NONE, centre: [x, y, z]} satisfies Bit
+				return {big, bone: shape.bones[index] ?? 0, centre: [x, y, z]} satisfies Bit
 			})
 		)
 		this.all = Array.map(this.bits, () => Option.none())
@@ -200,6 +198,11 @@ export class Pieces {
 				)
 			}
 		})
+	}
+
+	// Whether its heart is broken, not only a part of it.
+	isBurst() {
+		return this.age < 99
 	}
 
 	step(dt: number, land: Ground) {

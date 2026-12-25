@@ -442,7 +442,7 @@ export class Stage {
 				)
 			})
 		)
-		for (const pieces of world.pieces) {
+		for (const pieces of Array.filter(world.pieces, one => one.isBurst())) {
 			this.frame.set(
 				[
 					pieces.giant.x + pieces.giant.aside,

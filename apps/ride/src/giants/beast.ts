@@ -24,10 +24,13 @@ export type Mood = {
 	readonly yaw: number
 }
 
+// Seconds in which nobody bounces off again: long enough to come back and get past, also under a thumb that never lifts.
+export const SPARED = 3
+
 // At the heart only speed counts.
 export function goes(rider: Rider) {
 	if (rider.sure) return 'breaks'
-	return rider.hurt > 1 ? 'bounces' : 'misses'
+	return rider.hurt > SPARED ? 'bounces' : 'misses'
 }
 
 export abstract class Beast extends Giant {
@@ -147,6 +150,12 @@ export abstract class Beast extends Giant {
 	// The others have their heart where anybody gets to it, however large they are.
 	override raise() {
 		if (this.isHigh) super.raise()
+	}
+
+	override retime(seconds: number) {
+		super.retime(seconds)
+		this.now += seconds
+		this.missed += seconds
 	}
 
 	protected clay() {

@@ -1,7 +1,7 @@
 // The skeleton of a serpent, its ribs along the best line to its own head. Ride through it: every rib breaks, makes you faster and opens its mouth wider. What you miss a friend breaks.
 import {Array, Function, MutableHashSet, Number, Option, Predicate, pipe} from 'effect'
 
-import {Beast, goes} from './beast.ts'
+import {Beast, SPARED, goes} from './beast.ts'
 import type {Mood} from './beast.ts'
 import {isDown} from './giant.ts'
 import type {Body, GiantKind, Met, Tune} from './giant.ts'
@@ -138,7 +138,7 @@ class Serpent extends Beast {
 		this.heart = Number.max(4, highAt(way, this.s - this.front, this.y + 4) - this.y)
 	}
 
-	// The line its tune gives on this land, ridden once in the head as most people come up the tall hill.
+	// The line its tune gives on this land, ridden once in the head as most people come up the tall hill, whatever the sliders say: the ribs hang where they are.
 	private line(land: Ground) {
 		const from = this.s - 172
 		const rider = new Rider(from, 0, land.height(0, from))
@@ -188,7 +188,7 @@ class Serpent extends Beast {
 		const part = this.rib(rider)
 		if (part > 0) return part satisfies Met
 		if (ahead > 58) return 'misses'
-		if (this.isAt(rider, 7.4)) return this.mouth < 1 && rider.hurt > 1 ? 'bounces' : goes(rider)
+		if (this.isAt(rider, 7.4)) return this.mouth < 1 && rider.hurt > SPARED ? 'bounces' : goes(rider)
 		if (rider.sure && rider.air && ahead > 0 && Math.abs(this.above(rider)) < 14) this.pull(rider, dt * 0.6)
 		return 'misses'
 	}

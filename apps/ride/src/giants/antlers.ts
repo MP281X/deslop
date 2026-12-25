@@ -1,4 +1,4 @@
-// Today's giant: a cloak, wide antlers and a glowing heart.
+// The first giant: a cloak, wide antlers and a glowing heart.
 import {Array, Number} from 'effect'
 
 import {Giant} from './giant.ts'
