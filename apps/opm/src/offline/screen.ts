@@ -57,6 +57,12 @@ export const chapterSnapshot = Effect.gen(function* () {
 	)
 
 	return {
+		// The same person's copy goes on under their new sign-in, unless something was read under it already.
+		carry(generation: number) {
+			MutableRef.update(remembered, found =>
+				found.generation === generation ? found : {...found, generation, kept: false}
+			)
+		},
 		// What this device holds for the credentials in use, which a new connection continues from.
 		held() {
 			const found = MutableRef.get(remembered)

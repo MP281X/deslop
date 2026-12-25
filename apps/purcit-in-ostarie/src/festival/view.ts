@@ -21,7 +21,7 @@ export function FestivalPage(h: WebHost) {
 				fetchpriority: 'high',
 				height: '1024',
 				// The build names the file after its contents, so a new painting has a new address and no kept copy outlives it.
-				src: '/src/festival/painting.webp',
+				src: '/src/festival/painting.avif',
 				width: '1536'
 			})
 		),

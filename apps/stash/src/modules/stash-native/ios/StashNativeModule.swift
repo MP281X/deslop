@@ -4,6 +4,7 @@ import ExpoModulesCore
 import ExpoUI
 import Foundation
 import ImageIO
+import Synchronization
 
 public final class StashNativeModule: Module {
   private let pending = PendingShares()
@@ -17,9 +18,12 @@ public final class StashNativeModule: Module {
 
     Function("writeSession") { (secret: String?) in
       try StashServer(app: .main).writeSecret(secret)
+      Thumbnails.asksAgain.withLock { $0 = nil }
       // Again, for a picture asked for between the first clearing and this: from here on Stash sends none.
       if secret == nil { try? KeptPictures.clear() }
     }
+
+    OnAppBecomesActive { Thumbnails.askNow() }
 
     AsyncFunction("settleShares") { [pending] in
       try await pending.settle()
@@ -37,6 +41,10 @@ public final class StashNativeModule: Module {
 enum Thumbnails {
   // The viewer's longer side: a full screen at 3x, zoomed in.
   private static let viewer = 2880
+  // Once Stash lets this iPhone in no more, as outside the tailnet, one picture at a time asks whether it does again.
+  static let asksAgain = Mutex<Date?>(nil)
+
+  static func askNow() { asksAgain.withLock { if $0 != nil { $0 = .now } } }
 
   private static func name(_ address: String) -> String {
     SHA256.hash(data: Data(address.utf8)).map { String(format: "%02x", $0) }.joined()
@@ -48,11 +56,18 @@ enum Thumbnails {
     if let kept = try? Data(contentsOf: KeptPictures.file(name)) { return kept }
     guard address.hasPrefix("/api/"), let parts = URLComponents(string: address) else { throw URLError(.badURL) }
     try await Task.sleep(for: rest)
+    try asksAgain.withLock {
+      guard let at = $0 else { return }
+      guard at < .now else { throw URLError(.userAuthenticationRequired) }
+      $0 = .now + 9
+    }
     let asked = KeptPictures.cleared
     var request = try StashServer(app: .main).request(String(parts.path.dropFirst()), method: "GET")
     request.url?.append(queryItems: parts.queryItems ?? [])
-    let (data, response) = try await StashServer.foreground.data(for: request)
-    guard let answer = response as? HTTPURLResponse, answer.statusCode == 200, UIImage(data: data) != nil else { throw URLError(.badServerResponse) }
+    let (data, response) = try await withTaskCancellationHandler { try await StashServer.foreground.data(for: request) } onCancel: { askNow() }
+    let status = (response as? HTTPURLResponse)?.statusCode
+    asksAgain.withLock { $0 = status == 401 || status == 403 ? .now + 9 : nil }
+    guard let answer = response as? HTTPURLResponse, status == 200, UIImage(data: data) != nil else { throw URLError(.badServerResponse) }
     guard answer.value(forHTTPHeaderField: "cache-control")?.contains("immutable") == true else { return data }
     KeptPictures.keep(data, as: name, asked: asked)
     return data

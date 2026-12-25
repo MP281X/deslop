@@ -40,6 +40,7 @@ import {
 import {Origins, originsOn} from '#server/origins.ts'
 import {appName, packageMetadata, packageRoot} from '#server/package.ts'
 import {AppError, executeProcess} from '#server/process.ts'
+import {starting} from '#server/rounds.ts'
 import type {AppRouter} from '#server/router.ts'
 import {layerAppRouter} from '#server/router.ts'
 import {Installed, isInstalled, refuseLive, scratchPort} from '#server/scratch.ts'
@@ -173,14 +174,19 @@ function server<A, E>(app: AppOptions<A, E>) {
 		layerAppRouter
 	)
 	const auth: NonNullable<AppOptions<A, E | Config.ConfigError>['auth']> = app.auth ?? Auth.layer
+	const base = Layer.mergeAll(layerServerProtocol, layerTelemetry({receiver: app.receiver === true})).pipe(
+		Layer.provideMerge(layerNodeHttpServer(frames)),
+		Layer.provideMerge(Layer.succeed(Strangers, app.strangers === true)),
+		Layer.provideMerge(layerPlatform)
+	)
 	// Outside the router: member routes ask Gateway on each request, and the layers that serve them ask it once.
 	return layerHeldOpen(HttpRouter.serve(routes, {disableLogger: true, middleware: serverMiddleware})).pipe(
 		Layer.provide(auth),
 		Layer.provide(app.store === false ? layerMemoryStore : Layer.unwrap(Effect.map(dataDirectory, layerDataStore))),
-		Layer.provide(Layer.mergeAll(layerServerProtocol, layerTelemetry({receiver: app.receiver === true}))),
-		Layer.provideMerge(layerNodeHttpServer(frames)),
-		Layer.provide(Layer.succeed(Strangers, app.strangers === true)),
-		Layer.provide(layerPlatform)
+		Layer.build,
+		starting,
+		Layer.effectContext,
+		Layer.provide(base)
 	)
 }
 

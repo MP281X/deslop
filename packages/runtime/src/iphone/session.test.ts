@@ -1,6 +1,6 @@
 import {assert, it} from '@effect/vitest'
 
-import {Array, Context, Effect, FiberSet, Layer, Option} from 'effect'
+import {Array, Context, Effect, FiberSet, Layer, MutableRef, Option} from 'effect'
 
 import {FetchHttpClient, HttpClient, HttpClientResponse, HttpServerResponse} from 'effect/http'
 
@@ -48,5 +48,39 @@ it.effect(
 		)
 		assert.instanceOf(yield* Effect.flip(ended), AuthError)
 		assert.isTrue(yield* session.hasSession)
+	})
+)
+
+it.effect(
+	'the key of a session Gateway ended goes once the tailnet lets the iPhone in',
+	Effect.fnUntraced(function* () {
+		const finish = yield* FiberSet.makeRuntimePromise()
+		for (const signOut of [true, false]) {
+			const stored = MutableRef.make(SECRET)
+			const session = iphoneSession(
+				ORIGINS,
+				{
+					readSession: () => MutableRef.get(stored),
+					writeSession: secret => {
+						MutableRef.set(stored, secret ?? '')
+					}
+				},
+				() => finish(Effect.succeed({type: 'cancel' as const})),
+				class extends WebSocket {
+					constructor(url: string, protocols: readonly string[]) {
+						super(url, Array.fromIterable(protocols))
+					}
+				}
+			)
+			const account = {admin: true, id: 'github:1', name: 'Owner', signOut}
+			const gateway = HttpClient.make(request =>
+				Effect.succeed(
+					HttpClientResponse.fromWeb(request, HttpServerResponse.toWeb(HttpServerResponse.jsonUnsafe(account)))
+				)
+			)
+			const read = session.readIPhoneAccount(yield* FetchHttpClient.Fetch)
+			yield* Effect.provideService(read, HttpClient.HttpClient, gateway)
+			assert.strictEqual(yield* session.hasSession, signOut)
+		}
 	})
 )
