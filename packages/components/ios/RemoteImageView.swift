@@ -52,7 +52,17 @@ struct PictureFrame: Equatable, Sendable {
   let width: Int
   let height: Int
   let fill: Bool
-  var scan = false
+  let scan: Bool
+
+  init(width: Int, height: Int, fill: Bool, scan: Bool = false) {
+    (self.width, self.height, self.fill, self.scan) = (width, height, fill, scan)
+  }
+
+  // Up to the next step, so a tile a little wider on the other screen keeps its picture.
+  init(_ size: CGSize, scale: CGFloat, fill: Bool) {
+    let step: CGFloat = 256
+    self.init(width: Int((size.width * scale / step).rounded(.up) * step), height: Int((size.height * scale / step).rounded(.up) * step), fill: fill)
+  }
 
   // A scan is decoded at one size, whatever frame it is drawn in.
   static let scan = PictureFrame(width: 0, height: 0, fill: false, scan: true)

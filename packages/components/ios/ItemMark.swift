@@ -63,19 +63,15 @@ struct MarkPicture<Rest: View>: View {
   @State private var loaded: (source: String, image: UIImage)?
   // The address that would not load.
   @State private var missing: String?
-  @State private var size: CGSize = .zero
+  @State private var frame: PictureFrame?
   @Environment(\.displayScale) private var scale
 
   private var source: String { mark.source ?? "" }
 
   private var known: UIImage? {
     if let loaded, loaded.source == source { return loaded.image }
+    guard let frame else { return nil }
     return URL(string: source).flatMap { DecodedImages.serving($0, frame: frame)?.image }
-  }
-
-  private var frame: PictureFrame {
-    PictureFrame(
-      width: Int((size.width * scale).rounded(.up)), height: Int((size.height * scale).rounded(.up)), fill: fill)
   }
 
   var body: some View {
@@ -91,9 +87,9 @@ struct MarkPicture<Rest: View>: View {
         }
       }
       .clipped()
-      .onGeometryChange(for: CGSize.self) { $0.size } action: { size = $0 }
-      .task(id: "\(source) \(frame.width)") {
-        guard frame.width > 0, let url = URL(string: source) else { return }
+      .onGeometryChange(for: PictureFrame.self) { [scale, fill] in PictureFrame($0.size, scale: scale, fill: fill) } action: { frame = $0 }
+      .task(id: "\(source) \(frame?.width ?? 0)") {
+        guard let frame, frame.width > 0, let url = URL(string: source) else { return }
         // Held from here on: the shared store may let go of it.
         if let ready = DecodedImages.serving(url, frame: frame) {
           loaded = (source, ready.image)
