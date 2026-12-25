@@ -84,6 +84,7 @@ export class Chapters extends Context.Service<Chapters>()('@deslop/opm/chapters/
 			if (Array.contains(rested, 'readers') && Array.isReadonlyArrayEmpty(dead)) return false
 			// A dead page has the readers read early, which counts as their hour's read. The indexes only fill what they lack, so they are read with them, never alone.
 			const due = Array.difference(SourceKind.literals, Array.difference(rested, ['readers']))
+			const current = yield* saved
 			// Noted before a site is asked, so storage that fails asks none again. Also a site that does not answer rests, as it is asked three times.
 			yield* pipe(
 				due,
@@ -93,7 +94,6 @@ export class Chapters extends Context.Service<Chapters>()('@deslop/opm/chapters/
 				}),
 				Effect.mapError(asStorageChaptersError)
 			)
-			const current = yield* saved
 			const round = yield* discovery.round(current, due, dead)
 			const changed = Array.isReadonlyArrayNonEmpty(round.fresh) || Array.isReadonlyArrayNonEmpty(round.revisions)
 			const changes = Effect.gen(function* () {
