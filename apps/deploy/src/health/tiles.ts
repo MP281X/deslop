@@ -334,7 +334,7 @@ function machineTile(day: ReturnType<typeof dayReadings>, reads: Reads) {
 				much: Option.match(measure.share(hour), {onNone: Function.constant(0), onSome: filled => Hour.full(filled)})
 			})
 		),
-		words: measure.words
+		words: measure.label
 	}))
 	const lead = drawn[0]
 	return Tile.make({
@@ -348,7 +348,7 @@ function machineTile(day: ReturnType<typeof dayReadings>, reads: Reads) {
 		mark: Option.some(symbol('cpu')),
 		measures: Array.drop(drawn, 1),
 		name: 'Machine',
-		words: lead?.words ?? '',
+		words: measures[0]?.words ?? '',
 		...Option.match(reads.past, {
 			onNone: () => ({}),
 			onSome: past =>

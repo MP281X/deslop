@@ -70,16 +70,12 @@
 	> * {
 		max-width: 1200px;
 	}
-	> .ui-facts,
-	> .ui-opened-acts,
-	> .ui-chart {
+	> :is(.ui-chart, .ui-shares, .ui-facts, .ui-opened-acts) {
 		padding-block: 16px;
-	}
-	> .ui-chart + .ui-chart,
-	> .ui-chart + .ui-facts,
-	> .ui-facts + .ui-opened-acts,
-	> .ui-chart + .ui-opened-acts {
-		border-top: 1px solid var(--line);
+
+		+ * {
+			border-top: 1px solid var(--line);
+		}
 	}
 }
 .ui-split > .ui-opened:focus-visible {
@@ -144,6 +140,77 @@
 		top: 0;
 		left: calc(100% * var(--along));
 		translate: calc(-100% * var(--along));
+	}
+}
+
+/* Who took how much: names, bars and values in columns, a bar in its app's colour. */
+.ui-shares {
+	display: grid;
+	grid-template-columns: [mark] max-content [name] fit-content(40%) [bar] minmax(0, 1fr) [value] max-content;
+	row-gap: 8px;
+	margin: 0;
+	padding: 0;
+	list-style: none;
+	color: var(--fg);
+	font: 500 0.875rem/1.25rem var(--font);
+
+	> li {
+		display: grid;
+		grid-column: 1 / -1;
+		grid-template-columns: subgrid;
+		align-items: center;
+
+		> .ui-mark {
+			grid-column: mark;
+			margin-inline-end: 8px;
+		}
+		> strong {
+			grid-column: name;
+			font-weight: inherit;
+			overflow-wrap: anywhere;
+		}
+		> :last-child {
+			grid-column: value;
+			justify-self: end;
+			color: var(--muted);
+			font-variant-numeric: tabular-nums;
+		}
+		/* Its whole, and how much of it is full. */
+		&::before,
+		&::after {
+			grid-area: 1 / bar;
+			height: 8px;
+			margin-inline: 12px;
+			background: var(--fill);
+			content: '';
+		}
+		&::after {
+			width: calc((100% - 24px) * var(--share));
+			background: var(--tile, var(--fg));
+		}
+	}
+}
+/* A bar stands under its name on a phone, as wide as both. */
+@media (width < 640px) {
+	.ui-shares {
+		grid-template-columns: [mark] max-content [name] minmax(0, 1fr) [value] max-content;
+		row-gap: 16px;
+
+		> li {
+			row-gap: 4px;
+
+			> .ui-mark {
+				grid-row: 1 / 3;
+			}
+			&::before,
+			&::after {
+				grid-area: 2 / name / auto / -1;
+				margin-inline: 0;
+			}
+			&::after {
+				width: calc(100% * var(--share));
+			}
+		}
 	}
 }
 

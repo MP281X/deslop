@@ -19,6 +19,15 @@ function dayOf(hours: Tile['hours']) {
 	}))
 }
 
+// A mark as a picture, and whether its pixels show, as an app's own do; or its symbol.
+export const iconOf = TileMark.match({
+	App: mark =>
+		pipe(icons, Record.get(mark.app), Option.match({onNone: () => ({}), onSome: source => ({pixel: true, source})})),
+	Brand: mark => ({pixel: false, source: brandMarks[mark.brand]}),
+	Logo: mark => ({pixel: false, source: mark.source}),
+	Symbol: Struct.pick(['symbol'])
+})
+
 // A wall's tile as its Swift view reads it.
 export function tileData(tile: Tile) {
 	return {
@@ -26,16 +35,7 @@ export function tileData(tile: Tile) {
 		cause: Option.getOrUndefined(tile.cause),
 		held: [],
 		hours: dayOf(tile.hours),
-		// Its picture, and whether its pixels show, as an app's own do; or its symbol.
-		icon: Option.match(tile.mark, {
-			onNone: () =>
-				pipe(icons, Record.get(tile.id), Option.match({onNone: () => ({}), onSome: source => ({pixel: true, source})})),
-			onSome: TileMark.match({
-				Brand: mark => ({pixel: false, source: brandMarks[mark.brand]}),
-				Logo: mark => ({pixel: false, source: mark.source}),
-				Symbol: Struct.pick(['symbol'])
-			})
-		}),
+		icon: iconOf(Tile.face(tile)),
 		measures: Array.map(tile.measures, measure => ({
 			...Struct.pick(measure, ['figure', 'words']),
 			hours: dayOf(measure.hours)

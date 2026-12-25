@@ -1,7 +1,7 @@
 import {Array, DateTime, Filter, Function, Number, Option, Order, Record, String, Struct, pipe} from 'effect'
 
-import {usdOf} from '@deslop/components/format'
-import {HOURS, Hour} from '@deslop/components/wall'
+import {dayOf as dateOf, usdOf} from '@deslop/components/format'
+import {HOURS, Hour, TilePart} from '@deslop/components/wall'
 import {aiModelName} from '@deslop/runtime/shared/ai'
 
 import {UseSum} from '#ai-metering/contract.ts'
@@ -47,6 +47,38 @@ export const byModel = useBy(call =>
 		Option.getOrElse(Function.constant('Other'))
 	)
 )
+
+function shareOf(cost: number, whole: number) {
+	return whole > 0 ? Number.round(cost / whole, 3) : 0
+}
+
+// Thirty days of calls as one number over its days, the oldest first, the one that cost most at full height.
+export function monthOf(calls: readonly AiHour[], now: DateTime.Utc) {
+	const byDay = Array.groupBy(calls, call => `${Math.floor(call.ago / HOURS)}`)
+	const days = Array.reverse(Array.makeBy(MONTH_HOURS / HOURS, ago => byDay[`${ago}`] ?? []))
+	const costs = Array.map(days, day => UseSum.combineAll(day).costUsd)
+	const most = Array.reduce(costs, 0, Number.max)
+	return {
+		figure: spendText(UseSum.combineAll(calls)),
+		from: Option.some(dateOf(DateTime.subtract(now, {hours: MONTH_HOURS}), now)),
+		hours: Array.zipWith(days, costs, (day, cost) =>
+			// A day whose calls cost nothing still stands out from one without any.
+			Hour.make({health: 'fine', much: Array.isReadonlyArrayEmpty(day) ? 0 : Hour.full(shareOf(cost, most))})
+		),
+		words: '30 days'
+	}
+}
+
+// What each of these took of all they spent together.
+export function partsOf(
+	uses: ReturnType<typeof byModel>,
+	face: (use: ReturnType<typeof byModel>[number]) => {readonly mark: TilePart['mark']; readonly name: string}
+) {
+	const whole = UseSum.combineAll(uses).costUsd
+	return Array.map(uses, use =>
+		TilePart.make({...face(use), share: shareOf(use.costUsd, whole), value: spendText(use)})
+	)
+}
 
 export function isToday(call: AiHour) {
 	return call.ago < HOURS

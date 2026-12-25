@@ -1,6 +1,6 @@
 import {assert, it} from '@effect/vitest'
 
-import {Array, Number, Option, Struct} from 'effect'
+import {Array, Number, Option, Schema, Struct} from 'effect'
 
 import {Hour, Tile, TileId, Wall, planOf} from './wall.ts'
 import type {Health} from './wall.ts'
@@ -52,6 +52,17 @@ it('stands a held tile inside its holder, which leaves the wall and opens there'
 	assert.deepStrictEqual(Array.map(Wall.held(wall, TileId.make('c')), Struct.get('id')), ['b'])
 	assert.isTrue(Option.exists(opened, found => found.tile.id === 'b' && found.on.id === 'c'))
 	assert.isTrue(Option.isNone(Wall.opened(wall, Option.some('gone'))))
+})
+
+it('reads a wall kept before tiles had shares', () => {
+	const wall = Schema.encodeSync(Wall)(Wall.make({tiles: [tile('a', 'fine')]}))
+	assert.deepStrictEqual(
+		Array.map(
+			Schema.decodeSync(Wall)({tiles: Array.map(wall.tiles, Struct.omit(['parts']))}).tiles,
+			Struct.get('parts')
+		),
+		[[]]
+	)
 })
 
 it('draws a usual hour as a dot and one two and a half times the usual at full height', () => {

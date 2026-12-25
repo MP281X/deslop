@@ -47,6 +47,15 @@ struct WallTile: Decodable, Equatable, Identifiable {
     let words: String
   }
 
+  // One of those who share what it counts, in its own colour where it is an app. `share` is from 0 to 1.
+  struct Part: Decodable, Equatable {
+    let color: String?
+    let icon: Icon?
+    let name: String
+    let share: Double
+    let value: String
+  }
+
   // Its picture, whose own pixels show when it is an app's, or a symbol in its ink.
   struct Icon: Decodable, Equatable {
     let pixel: Bool?
@@ -68,6 +77,8 @@ struct WallTile: Decodable, Equatable, Identifiable {
   let id: String
   let measures: [Measure]
   let name: String
+  // None from an app whose own part is older than this view.
+  let parts: [Part]?
   let removal: Removal?
   let spoken: String
   // Takes what the clipboard holds.
@@ -183,7 +194,7 @@ struct WallView: ExpoSwiftUI.View {
   var body: some View {
     page.sheet(item: sheet) { tile in
       // What holds more than one number and its day takes the whole screen; half of one never reaches the clock's side strip.
-      let whole = !tile.held.isEmpty || !tile.measures.isEmpty || tile.url != nil
+      let whole = !tile.held.isEmpty || !tile.measures.isEmpty || tile.parts?.isEmpty == false || tile.url != nil
       OpenedTile(root: tile, opened: opened, props: props, asking: $asking, close: nil, outgrown: { needed = $0 })
         .reopens()
         .ignoresSafeArea(.container, edges: whole || pose?.low == true ? [] : .horizontal)
@@ -320,7 +331,7 @@ struct TileFace: View {
             ForEach(0..<across, id: \.self) { column in
               let at = row * across + column
               Group {
-                if at < tile.held.count { TileIcon(tile: tile.held[at], side: side, squared: true) } else { Color.clear }
+                if at < tile.held.count { TileIcon(icon: tile.held[at].icon, side: side, squared: true) } else { Color.clear }
               }
               .frame(maxWidth: .infinity, maxHeight: side)
             }
@@ -344,7 +355,7 @@ struct TileFace: View {
           if let picture {
             ItemMarkView(mark: picture, size: side, radius: side * 0.235)
           } else {
-            TileIcon(tile: tile, side: side)
+            TileIcon(icon: tile.icon, side: side)
           }
         }
         .opacity(tile.dimmed ? 0.35 : 1)
@@ -365,21 +376,21 @@ struct TileFace: View {
 }
 
 private struct TileIcon: View {
-  let tile: WallTile
+  let icon: WallTile.Icon
   let side: CGFloat
   // Beside symbols on their dark squares, a bare logo stands on one too.
   var squared = false
 
   var body: some View {
-    let bare = squared && tile.icon.pixel != true
+    let bare = squared && icon.pixel != true
     Group {
-      if let picture = tile.icon.source.flatMap(InlinePictures.picture) {
-        Image(uiImage: picture).resizable().interpolation(tile.icon.pixel == true ? .none : .high)
+      if let picture = icon.source.flatMap(InlinePictures.picture) {
+        Image(uiImage: picture).resizable().interpolation(icon.pixel == true ? .none : .high)
           .padding(bare ? side * 0.14 : 0)
           .background(bare ? Color(white: 0.05) : .clear)
-      } else if let symbol = tile.icon.symbol {
+      } else if let symbol = icon.symbol {
         Image(systemName: symbol).font(.system(size: side * 0.46, weight: .medium))
-          .foregroundStyle(tile.icon.tint.flatMap(Color.init(token:)) ?? .white)
+          .foregroundStyle(icon.tint.flatMap(Color.init(token:)) ?? .white)
           .frame(width: side, height: side)
           .background(Color(white: 0.05))
       } else {
@@ -550,7 +561,7 @@ private struct OpenedTile: View {
           Button { props.onChoose(["selection": [root.id]]) } label: { Label(root.name, systemImage: "chevron.backward") }
             .buttonStyle(.bordered).buttonBorderShape(.circle).labelStyle(.iconOnly).tint(.secondary)
         }
-        if tile.held.isEmpty { TileIcon(tile: tile, side: 44, squared: tile.id != root.id) }
+        if tile.held.isEmpty { TileIcon(icon: tile.icon, side: 44, squared: tile.id != root.id) }
         Text(tile.name).font(.title2.weight(.semibold)).lineLimit(1).accessibilityAddTraits(.isHeader)
         Spacer(minLength: 0)
         if let close {
@@ -568,7 +579,7 @@ private struct OpenedTile: View {
       ForEach(tile.held) { held in
         Button { props.onChoose(["selection": [held.id]]) } label: {
           VStack(spacing: 8) {
-            TileIcon(tile: held, side: 36, squared: true)
+            TileIcon(icon: held.icon, side: 36, squared: true)
             // A long name shrinks within a line of the usual height, so all tiles are one size.
             Text(verbatim: " ").font(.footnote.weight(.medium)).frame(maxWidth: .infinity)
               .overlay { Text(held.name).font(.footnote.weight(.medium)).lineLimit(1).minimumScaleFactor(0.7) }
@@ -599,9 +610,10 @@ private struct OpenedTile: View {
     TileDay(hours: tile.hours, color: tile.color, bins: 24, onRed: false).frame(minHeight: 48)
     if tile.hours.contains(where: { $0.label != nil }) { TileLabels(hours: tile.hours) }
     ForEach(tile.measures, id: \.words) { measure in
-      number(measure.figure, measure.words, height: 44)
-      TileDay(hours: measure.hours, color: tile.color, bins: 24, onRed: false).frame(minHeight: 32)
+      valued(measure.words, measure.figure).font(.headline)
+      TileDay(hours: measure.hours, color: tile.color, bins: measure.hours.count, onRed: false).frame(minHeight: 32)
     }
+    if let parts = tile.parts, !parts.isEmpty { shares(parts) }
     if tile.takes || tile.url != nil || tile.removal != nil {
       HStack(spacing: 8) {
         if tile.takes { paste.disabled(props.running) }
@@ -614,6 +626,38 @@ private struct OpenedTile: View {
       }
       .buttonBorderShape(.capsule)
       .controlSize(.large)
+    }
+  }
+
+  // A name at the start and its value at the end.
+  private func valued(_ name: String, _ value: String) -> some View {
+    HStack(spacing: 12) {
+      Text(name)
+      Spacer(minLength: 0)
+      Text(value).monospacedDigit().layoutPriority(1)
+    }
+    .lineLimit(1)
+  }
+
+  // Who took how much: a line each, its bar under its name.
+  private func shares(_ parts: [WallTile.Part]) -> some View {
+    VStack(spacing: 14) {
+      ForEach(parts, id: \.name) { part in
+        HStack(spacing: 12) {
+          if let icon = part.icon { TileIcon(icon: icon, side: 28) }
+          VStack(spacing: 4) {
+            valued(part.name, part.value).font(.callout)
+            Capsule().fill(Color(uiColor: .tertiarySystemFill)).frame(height: 8)
+              .overlay {
+                GeometryReader { room in
+                  Capsule().fill(Color(token: part.color ?? tile.color ?? "") ?? .primary)
+                    .frame(width: part.share > 0 ? max(8, room.size.width * part.share) : 0)
+                }
+              }
+          }
+        }
+        .accessibilityElement(children: .combine)
+      }
     }
   }
 

@@ -132,8 +132,8 @@ it('stands the machine and each app beside one tile of the helpers, the ones of 
 	assert.deepStrictEqual(
 		Array.map(tiles[0]?.measures ?? [], measure => [measure.figure, measure.words]),
 		[
-			['60\u00A0%', 'memory'],
-			['72\u00A0%', 'disk']
+			['60\u00A0%', 'Memory'],
+			['72\u00A0%', 'Disk']
 		]
 	)
 })
@@ -197,7 +197,7 @@ it('puts what the machine runs out of before the rest, with why', () => {
 		[machine?.health, machine?.words, machine?.cause],
 		['odd', 'disk', Option.some('Full in about 5h')]
 	)
-	assert.deepStrictEqual(Array.map(machine?.measures ?? [], Struct.get('words')), ['CPU', 'memory'])
+	assert.deepStrictEqual(Array.map(machine?.measures ?? [], Struct.get('words')), ['CPU', 'Memory'])
 })
 
 function fourHours(time: DateTime.Utc, slots: HistoryRead['slots']) {

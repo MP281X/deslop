@@ -43,7 +43,7 @@ import {appMarks} from '#src/shared/marks.ts'
 import type {Press, Selection} from '#src/shared/model.ts'
 import {WallRange} from '#src/shared/range.ts'
 import {shellProblem} from '#src/shared/shell.ts'
-import {Hour, PASTE, Tile, TileMark, TilePress, TileRemoval, Wall, tileColor} from '#src/shared/wall.ts'
+import {Hour, PASTE, Tile, TileMark, TilePress, TileRemoval, Wall, partColor, tileColor} from '#src/shared/wall.ts'
 import type {Health, Timeline, WallScreenOptions} from '#src/shared/wall.ts'
 
 // How high an hour's usual stands over one with nothing in it.
@@ -58,17 +58,15 @@ export function appIcon(app: string) {
 	return pipe(icons, Record.get(app), Option.match({onNone: () => ({}), onSome: source => ({pixel: true, source})}))
 }
 
-// What stands for a tile: its app's icon, a logo, or a symbol.
-export function TileIcon<M>(h: Html.H<M>, tile: Tile) {
+// What stands for a tile or one of its shares: an app's icon, a logo, or a symbol.
+export function TileIcon<M>(h: Html.H<M>, mark: TileMark) {
 	return Mark(
 		h,
-		Option.match(tile.mark, {
-			onNone: () => appIcon(tile.id),
-			onSome: TileMark.match({
-				Brand: Struct.pick(['brand']),
-				Logo: Struct.pick(['source']),
-				Symbol: Struct.pick(['symbol'])
-			})
+		TileMark.match(mark, {
+			App: found => appIcon(found.app),
+			Brand: Struct.pick(['brand']),
+			Logo: Struct.pick(['source']),
+			Symbol: Struct.pick(['symbol'])
 		})
 	)
 }
@@ -116,7 +114,7 @@ function tileRow<M>(h: Html.H<M>, tile: Tile) {
 		end: endOf(tile),
 		endTone: TONES[tile.health],
 		graph: Array.isReadonlyArrayNonEmpty(steps) && Graph(h, steps),
-		lead: TileIcon(h, tile),
+		lead: TileIcon(h, Tile.face(tile)),
 		title: tile.name
 	})
 }
@@ -127,9 +125,9 @@ function rowsOf(wall: Wall) {
 	return [...(found.broken ?? []), ...(found.odd ?? []), ...(found.fine ?? [])]
 }
 
-// The colour a tile's line is drawn in while it is open: its app's, deep enough to read as a thin line on white.
-function ink(tile: Tile, app: string) {
-	return Option.match(tileColor(tile, app), {
+// The colour a tile's line or a share's bar is drawn in: its app's, deep enough to read as a thin line on white.
+function ink(color: ReturnType<typeof tileColor>) {
+	return Option.match(color, {
 		onNone: () => ({}),
 		onSome: found => ({'--tile': `light-dark(color-mix(in srgb, ${found.light}, var(--ink) 25%), ${found.dark})`})
 	})
@@ -159,7 +157,7 @@ function links<M>(
 				'data-row-link': '',
 				'data-shown': !options.chosen && Option.contains(options.shown, tile) ? '' : undefined
 			})
-			.style(ink(tile, options.app))
+			.style(ink(tileColor(tile, options.app)))
 			.children(...tileRow(h, tile))
 	)
 }
@@ -265,7 +263,7 @@ function stateOf(tile: Tile) {
 	)
 }
 
-// What an opened tile says under how it stands and why: its numbers over time, its facts, and the one thing to do about it.
+// What an opened tile says under how it stands and why: its numbers over time, who took how much, its facts, and the one thing to do about it.
 function openedParts<M>(h: Html.H<M>, tile: Tile, screen: Option.Option<WallScreenOptions>) {
 	return [
 		...Array.flatMap(Option.toArray(tile.timeline), timeline =>
@@ -289,6 +287,34 @@ function openedParts<M>(h: Html.H<M>, tile: Tile, screen: Option.Option<WallScre
 				to: 'Now',
 				trailing: pipe(tile.counted, Option.flatMap(Struct.get('peak')), Option.map(peakText), Option.getOrUndefined)
 			}),
+		...Array.map(tile.measures, measure =>
+			chart(h, {
+				from: Option.getOrElse(measure.from, Function.constant('24 h ago')),
+				label: measure.words,
+				marks: [],
+				steps: Option.isNone(measure.from)
+					? daySteps(measure.hours)
+					: Array.map(measure.hours, day => ({reach: Option.some(Hour.reach(day))})),
+				to: Option.isNone(measure.from) ? 'Now' : 'Today',
+				trailing: measure.figure
+			})
+		),
+		Array.isReadonlyArrayNonEmpty(tile.parts) &&
+			h.ul
+				.key('shares')
+				.class('ui-shares')
+				.children(
+					...Array.map(tile.parts, part =>
+						h.li
+							.key(part.name)
+							.style({...ink(partColor(part)), '--share': `${part.share}`})
+							.children(
+								...Option.toArray(Option.map(part.mark, mark => TileIcon(h, mark))),
+								h.strong.children(part.name),
+								h.span.children(part.value)
+							)
+					)
+				),
 		Array.isReadonlyArrayNonEmpty(tile.facts) && Facts(h, 'facts', tile.facts),
 		...Option.toArray(Option.map(screen, found => openedActs(h, tile, found)))
 	]
@@ -306,7 +332,7 @@ function openedTile<M>(
 	}
 ) {
 	const section = Opened(h, {chosen: options.chosen, href: Tile.address(tile.id), label: tile.name}).style(
-		ink(tile, options.app)
+		ink(tileColor(tile, options.app))
 	)
 	// What is pasted here, by its button or by ⌘V, goes to the action that takes it.
 	return (
@@ -403,10 +429,10 @@ export function WallCard<M>(
 	return [
 		h.section
 			.class('ui-opened')
-			.style(ink(first, options.app))
+			.style(ink(tileColor(first, options.app)))
 			.children(
 				h.header.children(
-					TileIcon(h, first),
+					TileIcon(h, Tile.face(first)),
 					h.h2.children(first.name),
 					h.span.attr('data-tone', TONES[first.health]).children(stateOf(first))
 				),
@@ -536,7 +562,7 @@ export function WallPage(
 							: {href: Tile.address(open.on.id), label: open.on.name}),
 						press: leaveOf(open.tile, screen)
 					})),
-					lead: TileIcon(h, found.tile),
+					lead: TileIcon(h, Tile.face(found.tile)),
 					title: found.tile.name
 				})),
 				retry: screen.retry

@@ -1,4 +1,4 @@
-import {Array, Clock, Duration, Effect, Layer, Option, Schema, Struct, pipe} from 'effect'
+import {Array, Clock, DateTime, Duration, Effect, Layer, Option, Schema, Struct, pipe} from 'effect'
 
 import {SqlClient, SqlSchema} from 'effect/sql'
 
@@ -106,8 +106,12 @@ export const gatewayNotifications = Layer.unwrap(
 			cooldown: '15 minutes',
 			every: '30 seconds',
 			read: () =>
-				Effect.zipWith(readState(owner), metering.hours(owner, MONTH_HOURS), (state, calls) =>
-					gatewayNotices({...state, apps: appTiles(calls)})
+				Effect.map(
+					Effect.all(
+						{calls: metering.hours(owner, MONTH_HOURS), now: DateTime.now, state: readState(owner)},
+						{concurrency: 'unbounded'}
+					),
+					read => gatewayNotices({...read.state, apps: appTiles(read.calls, read.now)})
 				)
 		})
 	})
