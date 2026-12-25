@@ -1,7 +1,7 @@
 import './system.css'
 import './trip.css'
 
-import {Array, Effect, Function, MutableHashMap, MutableRef, Number, Option, String, Struct, pipe} from 'effect'
+import {Array, Effect, Function, MutableHashMap, MutableRef, Number, Option, Schema, String, Struct, pipe} from 'effect'
 
 import {Component, Mount} from 'effect/ui'
 import type {View} from 'effect/ui'
@@ -55,6 +55,11 @@ export type LineRideOptions = {
 
 // Whether this page stands where another day's lines just stood, as the trips travelled do for the ones to come.
 const TURNED = MutableRef.make(false)
+// How far down each side last stood, by which lines, with the ride open then and the window's width: other lines may take their place and give it back.
+const LEFT = MutableHashMap.empty<
+	string,
+	{readonly ride: string; readonly tops: readonly number[]; readonly width: number}
+>()
 
 // What had the focus went with the ride that opened or closed, or with the page before, so the ride in its place takes it.
 function hold(ride: Option.Option<HTMLElement>) {
@@ -72,7 +77,7 @@ function idOf(shown: Option.Option<HTMLElement>) {
 }
 
 // Keeps the open ride at the top and the keyboard on it, and opens its menu by a right click.
-const HoldOpenRide = Mount.make('DeslopHoldOpenRide', {}, (lines: HTMLElement) => {
+const HoldOpenRide = Mount.make('DeslopHoldOpenRide', {args: {days: Schema.String}}, (lines: HTMLElement, args) => {
 	// With the days that stand beside it.
 	const page = lines.closest<HTMLElement>('[data-scroll]') ?? lines
 	function opened() {
@@ -91,8 +96,14 @@ const HoldOpenRide = Mount.make('DeslopHoldOpenRide', {}, (lines: HTMLElement) =
 	function sides() {
 		return [scrollerOf(lines), ...page.querySelectorAll('nav')]
 	}
+	function scrollTo(tops: readonly number[]) {
+		Array.forEach(sides(), (side, at) => side.scrollTo({top: tops[at] ?? 0}))
+	}
 	function keep() {
-		MutableHashMap.set(places, idOf(opened()), Array.map(sides(), Struct.get('scrollTop')))
+		const ride = idOf(opened())
+		const tops = Array.map(sides(), Struct.get('scrollTop'))
+		MutableHashMap.set(places, ride, tops)
+		MutableHashMap.set(LEFT, args.days, {ride, tops, width: innerWidth})
 	}
 	function press(event: Event) {
 		keep()
@@ -154,7 +165,7 @@ const HoldOpenRide = Mount.make('DeslopHoldOpenRide', {}, (lines: HTMLElement) =
 				if (!same) Option.map(found, show)
 			},
 			onSome: tops => {
-				Array.forEach(sides(), (side, at) => side.scrollTo({top: tops[at] ?? 0}))
+				scrollTo(tops)
 			}
 		})
 		hold(
@@ -197,7 +208,20 @@ const HoldOpenRide = Mount.make('DeslopHoldOpenRide', {}, (lines: HTMLElement) =
 	return Effect.as(
 		Effect.acquireUseRelease(
 			Effect.sync(() => {
-				Option.match(MutableRef.get(shown), {onNone: () => scrollerOf(lines).scrollTo({top: 0}), onSome: show})
+				const ride = MutableRef.get(shown)
+				pipe(
+					LEFT,
+					MutableHashMap.get(args.days),
+					Option.filter(left => left.ride === idOf(ride) && left.width === innerWidth),
+					Option.match({
+						onNone: () => {
+							Option.match(ride, {onNone: () => scrollerOf(lines).scrollTo({top: 0}), onSome: show})
+						},
+						onSome: left => {
+							scrollTo(left.tops)
+						}
+					})
+				)
 				if (MutableRef.getAndSet(TURNED, false)) {
 					hold(Option.orElse(opened(), () => Option.fromNullishOr(lines.querySelector<HTMLElement>('[data-ride]'))))
 				}
@@ -228,9 +252,12 @@ const HoldOpenRide = Mount.make('DeslopHoldOpenRide', {}, (lines: HTMLElement) =
 	)
 })
 
-// Every travel day's line, one under another, starting at the ride that stands open.
-export function Lines<M>(h: Html.H<M>) {
-	return h.div.class('ui-lines').onMount(HoldOpenRide({}))
+// Every travel day's line, one under another, starting at the ride that stands open. Lines that take turns, told apart by `days`, each return to where they were left.
+export function Lines<M>(h: Html.H<M>, options: {readonly days: string}) {
+	return h.div
+		.key(options.days)
+		.class('ui-lines')
+		.onMount(HoldOpenRide({days: options.days}))
 }
 
 // The days after the open ride's, or before it, beside it in as many columns as fit, and on a phone as one page with it.

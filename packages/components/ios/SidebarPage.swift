@@ -147,9 +147,12 @@ public struct SidebarPage<Content: View>: View {
                     Image(systemName: tool.symbol).font(.beside(17))
                     Text(tool.title).font(.figure(10)).multilineTextAlignment(.center).lineLimit(2)
                   }
+                  .foregroundStyle(tool.on ? Color(.systemBackground) : .primary)
                   .frame(width: 64, height: 64).contentShape(.circle)
                 }
-                .buttonStyle(.plain).glassEffect(.regular.interactive(), in: .circle)
+                // Lit as iOS lights the switch in its bar.
+                .buttonStyle(.plain).glassEffect(.regular.tint(tool.on ? accent : nil).interactive(), in: .circle)
+                .accessibilityAddTraits(tool.on ? .isSelected : [])
                 .position(x: strip.midX, y: strip.minY + 24)
               }
               if apart, let warned {
