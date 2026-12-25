@@ -75,7 +75,7 @@ struct MarkPicture<Rest: View>: View {
 
   private var frame: PictureFrame {
     PictureFrame(
-      width: Int((size.width * scale).rounded(.up)), height: Int((size.height * scale).rounded(.up)), fill: fill, scan: false)
+      width: Int((size.width * scale).rounded(.up)), height: Int((size.height * scale).rounded(.up)), fill: fill)
   }
 
   var body: some View {

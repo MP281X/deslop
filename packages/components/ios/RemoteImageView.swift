@@ -23,10 +23,10 @@ enum DecodedImages {
     "\(frame.scan ? "scan" : frame.fill ? "fill" : "fit")#\(url.absoluteString)" as NSString
   }
 
-  // A picture decoded for a frame at least this large serves it, so a fitted picture that shrinks its frame to its own shape is not decoded again.
+  // A picture decoded whole, or for a frame at least this large, serves it, so a fitted picture that shrinks its frame to its own shape is not decoded again.
   static func serving(_ url: URL, frame: PictureFrame) -> Decoded? {
     guard let found = cache.object(forKey: key(url, frame: frame)),
-          found.frame.width >= frame.width, found.frame.height >= frame.height
+          found.whole || (found.frame.width >= frame.width && found.frame.height >= frame.height)
     else { return nil }
     return found
   }
@@ -37,6 +37,8 @@ final class Decoded: @unchecked Sendable {
   let image: UIImage
   // The source's own size in pixels, upright, which the screen lays a page out by.
   let source: CGSize
+  // At its own size, which no larger frame improves.
+  var whole: Bool { image.size.width * image.scale >= source.width }
 
   init(frame: PictureFrame, image: UIImage, source: CGSize) {
     self.frame = frame
@@ -50,21 +52,22 @@ struct PictureFrame: Equatable, Sendable {
   let width: Int
   let height: Int
   let fill: Bool
-  let scan: Bool
+  var scan = false
+
+  // A scan is decoded at one size, whatever frame it is drawn in.
+  static let scan = PictureFrame(width: 0, height: 0, fill: false, scan: true)
 }
 
 private struct LoadKey: Equatable {
   let url: URL?
-  let frame: PictureFrame
   let wake: Int
 }
 
-// A picture from the network or a file on the iPhone, decoded off the main thread at the size it is drawn, never at the source's full size.
+// A scanned page from the network or a file on the iPhone, decoded off the main thread once for every size a fold or a zoom draws it at.
 struct RemoteImageView: ExpoSwiftUI.View {
   @ObservedObject var props: RemoteImageProps
-  // The picture last drawn, the address it came from and the frame it was decoded for, kept through a resize; a new address draws nothing of the old one.
-  @State private var loaded: (url: URL, image: UIImage, frame: PictureFrame)?
-  @State private var size: CGSize = .zero
+  // The page last drawn and the address it came from; a new address draws nothing of the old one.
+  @State private var loaded: (url: URL, image: UIImage)?
   // Counts returns to the foreground that found a scanned page still missing, so a load the system suspended or dropped in the background starts again.
   @State private var wake = 0
   @Environment(\.displayScale) private var scale
@@ -73,61 +76,36 @@ struct RemoteImageView: ExpoSwiftUI.View {
     self.props = props
   }
 
-  // The frame the picture is drawn in, in pixels; empty until the view is measured.
-  private var frame: PictureFrame {
-    PictureFrame(
-      width: Int((size.width * scale).rounded(.up)),
-      height: Int((size.height * scale).rounded(.up)),
-      fill: false, scan: true
-    )
-  }
-
-  private var cached: UIImage? {
-    guard let url = props.url, frame.width > 0, frame.height > 0 else { return nil }
-    return DecodedImages.serving(url, frame: frame)?.image
+  private var shown: UIImage? {
+    guard let url = props.url else { return nil }
+    return loaded?.url == url ? loaded?.image : DecodedImages.serving(url, frame: .scan)?.image
   }
 
   var body: some View {
     Group {
-      if let shown = loaded.flatMap({ $0.url == props.url ? $0.image : nil }) ?? cached {
+      if let shown {
         // A picture keeps its own proportions inside whatever frame it is given.
         Image(uiImage: shown)
           .renderingMode(.original)
           .resizable()
           .aspectRatio(contentMode: .fit)
       } else {
-        // Keep the proposed frame while the image is measured and decoded, including after a remount.
+        // Keep the proposed frame while the image is decoded, including after a remount.
         Color.clear.overlay { ProgressView() }
       }
     }
-    .onGeometryChange(for: CGSize.self) { $0.size } action: { size = $0 }
-    .task(id: LoadKey(url: props.url, frame: frame, wake: wake)) { await load() }
+    .task(id: LoadKey(url: props.url, wake: wake)) { await load() }
     .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in
-      if props.url != nil, loaded?.url != props.url, cached == nil { wake += 1 }
+      if props.url != nil, shown == nil { wake += 1 }
     }
   }
 
   private func load() async {
-    let frame = frame
-    guard let url = props.url, frame.width > 0, frame.height > 0 else { return }
-    if let found = DecodedImages.serving(url, frame: frame) {
-      // A frame that only changed its shape keeps the picture it has, and the screen hears of it once.
-      if loaded?.url == url { return }
-      loaded = (url, found.image, found.frame)
-      props.onLoad(["source": ["width": found.source.width, "height": found.source.height]])
-      return
-    }
-    if let shown = loaded, shown.url == url {
-      // A frame that shrank, as on a fold, draws the picture it has.
-      if shown.frame.width >= frame.width, shown.frame.height >= frame.height { return }
-      // A frame that grows each step of a fold or a rotation decodes once it settles, not once per step: the picture it has stretches until then.
-      try? await Task.sleep(for: .milliseconds(250))
-      if Task.isCancelled { return }
-    }
+    guard let url = props.url, loaded?.url != url else { return }
     do {
-      let decoded = try await Self.picture(url, frame: frame, scale: scale)
+      let decoded = if let known = DecodedImages.serving(url, frame: .scan) { known } else { try await Self.picture(url, frame: .scan, scale: scale) }
       if Task.isCancelled { return }
-      loaded = (url, decoded.image, frame)
+      loaded = (url, decoded.image)
       props.onLoad(["source": ["width": decoded.source.width, "height": decoded.source.height]])
     } catch {
       if Task.isCancelled { return }
