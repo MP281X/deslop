@@ -49,7 +49,7 @@ vec3 stars(float away, float round, float n, float seed) {
 		yield false
 		return [
 			new Ribbons(stage, {
-				dot: `float a = (1.0 - u) * smoothstep(0.003, 0.02, u) * smoothstep(2.0, 14.0, d), g = x * 3.5 + sin(u * 26.0 + float(who) * 2.0) * 0.35 + sin(u * 61.0) * 0.12;
+				dot: `float a = (1.0 - u) * smoothstep(0.003, 0.02, u) * smoothstep(2.0, 10.0, d), g = x * 3.5 + sin(u * 26.0 + float(who) * 2.0) * 0.35 + sin(u * 61.0) * 0.12;
 	vec3 c = mix(crew[who].rgb, vec3(1.0, 0.72, 0.30), crew[who].w * 0.45);
 	o = vec4((c * (0.22 + smoothstep(0.22, 0.38, abs(fract(g) - 0.5)) * (0.6 + 0.6 * h1(floor(g) + float(who) * 7.0))) + vec3(1.0, 0.95, 0.85) * step(abs(x + sin(u * 26.0) * 0.08), 0.10) * 0.8) * a, 0.0);`,
 				seconds: 3,
@@ -81,6 +81,7 @@ vec3 stars(float away, float round, float n, float seed) {
 	float near = min(distance(hearts[0].xyz, b.w), distance(hearts[1].xyz, b.w));
 	vec3 c = mix(vec3(0.70, 0.24, 1.0), vec3(0.20, 0.50, 1.0), h1(floor(y)));
 	if (b.kind == GIANT) c = mix(vec3(1.0, 0.48, 0.16), vec3(0.95, 0.20, 0.62), smoothstep(4.0, 14.0, near + sin(floor(y) * 2.4)));
+	if (b.kind == RUBBLE) c = mix(vec3(1.0, 0.48, 0.16), vec3(0.95, 0.20, 0.62), h1(floor(y)));
 	if (b.kind == TREE && b.part == 1) c = vec3(0.16, 0.78, 0.60);
 	q = mix(q, mix(vec3(0.22, 0.24, 0.62), vec3(0.76, 0.80, 1.0), crisp(0.0, k)), pale);
 	q = mix(q + c * exp(-f * 7.0) * 0.16, c * (0.6 + 0.4 * crisp(0.0, k)), l * (1.0 - pale));
