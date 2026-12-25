@@ -124,7 +124,6 @@ export function flightTracking(answer: FaFlight, checkedAt: DateTime.Utc, last: 
 		Option.match({onNone: Function.constant('scheduled' as const), onSome: entry => entry[0]})
 	)
 	const prior = Option.getOrUndefined(last)
-	if (Predicate.isNotUndefined(prior) && DateTime.isGreaterThanOrEqualTo(prior.checkedAt, checkedAt)) return prior
 	const same = Option.filter(last, previous => Option.contains(previous.providerId, answer.id))
 	// The provider can return an earlier snapshot of the same operation. It is not a newer observation.
 	if (Predicate.isNotUndefined(prior) && Option.isSome(same) && PHASE_ORDER[state] < PHASE_ORDER[prior.state]) {

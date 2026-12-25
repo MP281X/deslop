@@ -16,15 +16,15 @@ import {
 
 import {Ride, Place, Reservation, tripNumberOf} from './contract.ts'
 import type {LocalTime} from './contract.ts'
-import {HOUR, cityOf, isBooked, localDate, printedOn, samePlace, wallTime} from './shared.ts'
+import {HOUR, byBooked, cityOf, isBooked, localDate, printedOn, samePlace, wallTime} from './shared.ts'
 
 import {providerOf} from '#tracking/status.ts'
 
 const OFFSET = /(?:Z|[+-]\d{2}:?\d{2})$/u
 
 // A time with an offset or Z stands for itself, read on the printed clock; a wall time reads in the place's zone only when it names exactly one instant there.
-export function instantOf(time: LocalTime, timeZone: Option.Option<string>) {
-	if (Option.isNone(String.match(time, OFFSET))) return Option.flatMap(timeZone, zone => wallTime(time, zone))
+export function instantOf(time: LocalTime, timeZone: string) {
+	if (Option.isNone(String.match(time, OFFSET))) return wallTime(time, timeZone)
 	return pipe(
 		DateTime.makeZonedFromString(String.replace(time, /Z$/u, '+00:00')),
 		Option.filter(at => printedOn(time, at)),
@@ -123,13 +123,6 @@ function replaces(incoming: Ride, held: Ride) {
 	)
 }
 
-// A ticket's segments merge by departure, then id, so the order a document lists them in never picks which one's schedule and id a shared service keeps.
-const bySegment = pipe(
-	DateTime.Order,
-	Order.mapInput((segment: Ride) => segment.departs),
-	Order.combine(Order.mapInput(Order.String, segment => segment.id))
-)
-
 // A segment onto the saved ride of its service.
 function joined(found: Ride, item: Ride) {
 	const booked = isBooked(item.reservation)
@@ -152,9 +145,6 @@ function joined(found: Ride, item: Ride) {
 				() =>
 					same &&
 					providerOf(found) === providerOf(fields) &&
-					found.airlineCode === fields.airlineCode &&
-					tripNumberOf(found.number) === tripNumberOf(fields.number) &&
-					Equal.equals(found.from.code, fields.from.code) &&
 					Equal.equals(found.to.code, fields.to.code) &&
 					// A station has no code, but no train reaches two stops at one minute.
 					(fields.mode !== 'train' || Equal.equals(found.arrives, fields.arrives))
@@ -168,7 +158,8 @@ function joined(found: Ride, item: Ride) {
 
 // All segments of one ticket stand together: none replaces another, as an itinerary's two rides on one route never do.
 export function mergeBooking(current: readonly Ride[], incoming: readonly Ride[]) {
-	const segments = Array.sort(incoming, bySegment)
+	// Sorted, so the order a document lists them in never picks which one's schedule and id a shared service keeps.
+	const segments = Array.sort(incoming, byBooked)
 	const services = HashSet.fromIterable(Array.map(segments, serviceOfRide))
 	// A pass for a ride saved and still booked under its code or e-ticket says nothing of the rest of the booking, as a confirmation does, so passes alone replace nothing.
 	const rebooks = Array.some(
@@ -250,8 +241,7 @@ export function mergeBooking(current: readonly Ride[], incoming: readonly Ride[]
 							Option.map(old =>
 								Reservation.make({
 									...Struct.pick(old.reservation, ['confirmation', 'status', 'ticket']),
-									boardingPass: false,
-									seatOnPass: Option.none()
+									boardingPass: false
 								})
 							),
 							Option.map(codes =>

@@ -16,6 +16,7 @@ import {
 	labelled,
 	line,
 	postOf,
+	reported,
 	routeOf,
 	titleOf
 } from '#rides/shared.ts'
@@ -31,15 +32,9 @@ function stepOf(delay: number, step: number) {
 	return Math.floor(delay / step) * step
 }
 
-// The news worth a notification, each under a key sent once: disruptions, boarding, the gate or platform, the departure delay of any leg and a moving train's arrival delay, as the provider reports them; a cancellation is the only news a cancelled leg gets, from two days out.
+// The news worth a notification, each under a key sent once: disruptions, boarding, the gate or platform, the departure delay of any leg and a moving train's arrival delay, as the provider reports them; a cancellation is the only news a cancelled leg gets.
 export function alertsOf(ride: Ride, now: DateTime.Utc, context: AlertContext) {
-	if (
-		afterArrival(ride, now) ||
-		(cancelledOf(ride) && DateTime.isLessThan(now, DateTime.subtractDuration(ride.departs, Duration.hours(48))))
-	) {
-		return Array.empty<Alert>()
-	}
-	const stale = gateAt(ride, now).stale
+	if (afterArrival(ride, now)) return Array.empty<Alert>()
 	const title = titleOf(ride)
 	if (cancelledOf(ride)) {
 		return Array.of<Alert>({
@@ -49,7 +44,7 @@ export function alertsOf(ride: Ride, now: DateTime.Utc, context: AlertContext) {
 			value: Option.none()
 		})
 	}
-	const fresh = Option.filter(ride.live, () => !stale)
+	const fresh = reported(ride, now)
 	const left = !stillBoardable(ride, now) && Option.exists(ride.live, report => report.state !== 'scheduled')
 	// Once it left, the departure's delay is history. The landing's steps are told apart from the departure's.
 	const delay = left ? landingDelayOf(ride) : delayOf(ride)

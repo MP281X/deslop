@@ -17,7 +17,7 @@ import {layerTrips} from '#reads.ts'
 
 import type {RunningActivities} from '#activities/contract.ts'
 import {Handset} from '#board/screen.ts'
-import {nativeCall, decodeReply} from '#capture/screen.ts'
+import {nativeCall} from '#capture/screen.ts'
 import type {ActivityModule} from '#capture/screen.ts'
 import {TripsRoute, targetOf} from '#itinerary/contract.ts'
 import {PushBundle} from '#push/contract.ts'
@@ -143,10 +143,9 @@ const layerActions = Layer.succeed(Handset, {
 	ticketCodes: Effect.fnUntraced(function* (ticket: {uri: string}) {
 		return yield* pipe(
 			nativeCall(() => scanner.codes(ticket.uri), 'Couldn’t read the ticket’s codes.'),
-			Effect.flatMap(decodeReply(Schema.Array(TicketCode), 'Couldn’t read the ticket’s codes.')),
+			Effect.flatMap(Schema.decodeUnknownEffect(Schema.Array(TicketCode))),
 			Effect.tapError(() => Effect.logWarning('Ticket codes unavailable')),
-			Effect.option,
-			Effect.map(Option.getOrElse(Array.empty<TicketCode>))
+			Effect.orElseSucceed(Array.empty<TicketCode>)
 		)
 	})
 })

@@ -330,13 +330,8 @@ it('names the platform that holds beside the one it replaced, and drops the leg 
 	assert.deepStrictEqual(posts(projection(connected, stepOf(connected, later), later)), [
 		['FR 206', Option.some('D7'), Option.some('D6')]
 	])
-	// One that repeats itself has not moved, and one nobody refreshed names its platform only as the last.
-	const quiet = day(fresh(now, {departureGate: 'K42', previousGate: 'K42'}))
-	assert.deepStrictEqual(posts(projection(quiet, stepOf(quiet, now), now))[0], [
-		'FR 1234',
-		Option.some('K42'),
-		Option.none()
-	])
+	// One nobody refreshed names its platform only as the last.
+	const quiet = day(fresh(now, {departureGate: 'K42'}))
 	assert.deepStrictEqual(
 		projection(quiet, stepOf(quiet, at('09:10')), at('09:10')).legs[0]?.post,
 		Option.some({label: 'Gate', last: Option.some(true as const), value: Option.some('K42'), was: Option.none()})

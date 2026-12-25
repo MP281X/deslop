@@ -141,7 +141,6 @@ const running = Effect.fnUntraced(function* (update: ApnsAnswer) {
 	const created = MutableRef.make(0)
 	const updated = yield* Deferred.make<void>()
 	const attempts = MutableRef.make(0)
-	const ends = MutableRef.make(0)
 	const answer = MutableRef.make(update)
 
 	return {
@@ -149,14 +148,10 @@ const running = Effect.fnUntraced(function* (update: ApnsAnswer) {
 		asked,
 		attempts,
 		created,
-		ends,
 		layer: Layer.mock(Apns, {
 			broadcast: (_bundle, _channel, aps) => {
 				if (aps.event !== 'update') {
-					return Effect.sync(() => {
-						MutableRef.incrementAndGet(ends)
-						return ApnsAnswer.cases.Accepted.make({...ANSWER, status: 200})
-					})
+					return Effect.succeed(ApnsAnswer.cases.Accepted.make({...ANSWER, status: 200}))
 				}
 				return Effect.gen(function* () {
 					MutableRef.incrementAndGet(attempts)
@@ -180,15 +175,9 @@ export class Titled extends Schema.Class<Titled, {readonly brand: unique symbol}
 	title: Schema.String
 }) {}
 
-// A direct push, which titles an alert; a background push has none.
-class Pushed extends Schema.Class<Pushed, {readonly brand: unique symbol}>('trips/Pushed')({
-	aps: Schema.Struct({alert: Titled})
-}) {}
-
-// Keep the Activity update titles and every direct push separate so a duplicate delivery is visible.
+// Keep the titles of starts and updates apart; Trips sends no direct push, which this stand-in would refuse.
 const telling = Effect.gen(function* () {
 	const told = MutableRef.make(Array.empty<string>())
-	const sent = MutableRef.make(Array.empty<readonly [string, string]>())
 	const started = MutableRef.make(Array.empty<string>())
 	const created = MutableRef.make(0)
 	const ends = yield* Queue.unbounded<unknown>()
@@ -209,13 +198,6 @@ const telling = Effect.gen(function* () {
 			createChannel: () => Effect.sync(() => `c${MutableRef.incrementAndGet(created)}`),
 			deleteChannel: () => Effect.succeed(accepted),
 			enabled: true,
-			sendToDevice: (target, _type, body) =>
-				Effect.sync(() => {
-					Option.map(Schema.decodeUnknownOption(Pushed)(body), pushed =>
-						MutableRef.update(sent, Array.append([Redacted.value(target.token), pushed.aps.alert.title] as const))
-					)
-					return accepted
-				}),
 			startActivity: (_target, _channel, body) =>
 				Effect.sync(() => {
 					Option.map(Schema.decodeUnknownOption(Titled)(body.aps.alert), alert =>
@@ -224,7 +206,6 @@ const telling = Effect.gen(function* () {
 					return accepted
 				})
 		}),
-		sent,
 		started,
 		told
 	}
@@ -503,7 +484,7 @@ it.layer(
 			yield* serve(folder, standIn.layer, booked, registered)
 			yield* serve(folder, standIn.layer, gated, registered)
 			yield* serve(folder, standIn.layer, gated, register(starter('xyz.mp281x.trips', 'c')))
-			assert.deepStrictEqual([MutableRef.get(standIn.told), MutableRef.get(standIn.sent)], [['BA 553 · Gate B12'], []])
+			assert.deepStrictEqual(MutableRef.get(standIn.told), ['BA 553 · Gate B12'])
 		})
 	)
 

@@ -5,7 +5,6 @@ import {Array, DateTime, Duration, Option, Schema, String, Struct} from 'effect'
 import {dayOf, itinerary, travelled} from './screen.ts'
 
 import {RideId, Ride, RideTracking, Place, Reservation} from '#rides/contract.ts'
-import {lastKnownGate} from '#rides/shared.ts'
 
 const BOARDING = Reservation.make({boardingPass: false, status: 'confirmed'})
 
@@ -93,7 +92,7 @@ it('keeps an overnight flight and coach as one travel day, past ones whole', () 
 	assert.strictEqual(list.days.length, 1)
 	const day = Option.getOrThrow(Array.head(list.days))
 	assert.strictEqual(day.legs.length, 2)
-	assert.deepStrictEqual(day.legs[0].onward, Option.some({state: 'fine' as const, text: '55\u00A0min to change'}))
+	assert.deepStrictEqual(day.legs[0].onward, Option.some({text: '55\u00A0min to change', tone: Option.none()}))
 	const later = itinerary([inbound, coach], DateTime.addDuration(at('10:00'), Duration.days(1)))
 	assert.deepStrictEqual(
 		Array.map(later.behind, found => Array.map(found.legs, Struct.get('id'))),
@@ -119,31 +118,28 @@ function gated(gate: Option.Option<string>, checked: string) {
 }
 
 // The day's first leg as the list draws it.
-function legOn(ride: Ride, options: {readonly current: boolean}) {
-	return Option.getOrThrow(Array.head(itinerary([ride], at('08:05'), {current: options.current}).days[0]?.legs ?? []))
+function legOn(ride: Ride, options: {readonly at?: string; readonly current: boolean}) {
+	const list = itinerary([ride], at(options.at ?? '08:05'), {current: options.current})
+	return Option.getOrThrow(Array.head([...list.days, ...list.behind])).legs[0]
 }
 
 it('keeps the last reported gate in place on a saved board and withdraws a dropped gate', () => {
 	const fresh = gated(Option.some('B12'), '08:00')
-	const last = {checked: '09:00', value: 'B12'}
 	// A fresh gate on a live board is the gate; on a saved board it is the last one known.
-	assert.deepStrictEqual(lastKnownGate(fresh, at('08:05'), {current: true}), Option.none())
-	assert.deepStrictEqual(lastKnownGate(fresh, at('08:05'), {current: false}), Option.some(last))
+	assert.deepStrictEqual(legOn(fresh, {current: true}).seen, Option.none())
 	const saved = legOn(fresh, {current: false})
 	assert.deepStrictEqual(saved.gate, Option.none())
-	assert.deepStrictEqual(Option.map(saved.seen, Struct.get('value')), Option.some('B12'))
+	assert.deepStrictEqual(saved.seen, Option.some({at: '09:00', value: 'B12'}))
 	// An expired gate still carries its last check for the other surfaces.
 	const expired = gated(Option.some('B12'), '06:00')
-	assert.deepStrictEqual(
-		Option.map(lastKnownGate(expired, at('08:40'), {current: true}), Struct.get('checked')),
-		Option.some('07:00')
-	)
+	assert.deepStrictEqual(legOn(expired, {at: '08:40', current: true}).seen, Option.some({at: '07:00', value: 'B12'}))
 	// A report that dropped the gate leaves nothing, and a landed leg has no gate to wait at.
-	assert.deepStrictEqual(lastKnownGate(gated(Option.none(), '06:00'), at('08:40'), {current: false}), Option.none())
-	assert.deepStrictEqual(lastKnownGate(fresh, at('12:00'), {current: false}), Option.none())
+	const dropped = gated(Option.none(), '06:00')
+	assert.deepStrictEqual(legOn(dropped, {at: '08:40', current: false}).seen, Option.none())
+	assert.deepStrictEqual(legOn(fresh, {at: '12:00', current: false}).seen, Option.none())
 })
 
-it('marks only the changed values, including early arrivals and moved boarding, on live and saved trips', () => {
+it('marks only the later times and moved boarding, on live and saved trips', () => {
 	const live = Schema.decodeSync(RideTracking)({
 		arrivalEstimated: DateTime.toEpochMillis(at('10:58')),
 		checkedAt: DateTime.toEpochMillis(at('08:00')),
@@ -154,15 +150,15 @@ it('marks only the changed values, including early arrivals and moved boarding, 
 	})
 	const moved = Ride.make({...BOOKED, live: Option.some(live)})
 	const fresh = legOn(moved, {current: true})
-	assert.deepStrictEqual(fresh.gate, Option.some({label: 'Gate', previous: Option.some('B12'), value: 'B14'}))
+	assert.deepStrictEqual(fresh.gate, Option.some({previous: Option.some('B12'), value: 'B14'}))
 	assert.deepStrictEqual(
 		[fresh.departs, fresh.departsWas, fresh.arrives, fresh.arrivesWas, fresh.boarding],
-		['10:20', Option.some('10:00'), '10:58', Option.some('11:00'), Option.some('09:50')]
+		['10:20', Option.some('10:00'), '10:58', Option.none(), Option.some('09:50')]
 	)
 	assert.deepStrictEqual(legOn(moved, {current: false}), {
 		...fresh,
 		gate: Option.none(),
-		seen: Option.some({at: '09:00', label: 'Gate', value: 'B14'})
+		seen: Option.some({at: '09:00', value: 'B14'})
 	})
 	const unchanged = legOn(gated(Option.none(), '08:00'), {current: true})
 	assert.deepStrictEqual([unchanged.departsWas, unchanged.arrivesWas], [Option.none(), Option.none()])
@@ -178,11 +174,8 @@ it('tells a saved platform as last seen and keeps operational alerts separate', 
 	const ride = Ride.make({...BOOKED, live: Option.some(live), mode: 'train'})
 	const saved = legOn(ride, {current: false})
 	assert.deepStrictEqual(saved.gate, Option.none())
-	assert.deepStrictEqual(saved.seen, Option.some({at: '09:00', label: 'Platform', value: '9'}))
-	assert.deepStrictEqual(
-		legOn(ride, {current: true}).gate,
-		Option.some({label: 'Platform', previous: Option.some('4'), value: '9'})
-	)
+	assert.deepStrictEqual(saved.seen, Option.some({at: '09:00', value: '9'}))
+	assert.deepStrictEqual(legOn(ride, {current: true}).gate, Option.some({previous: Option.some('4'), value: '9'}))
 	const diverted = Ride.make({
 		...BOOKED,
 		live: Option.some(RideTracking.make(Struct.assign(live, {state: 'diverted' as const})))
@@ -287,7 +280,7 @@ it('groups the trains of a travel day, with the next departure in progress and t
 				'14:50',
 				Option.none(),
 				Option.none(),
-				Option.some({state: 'fine', text: '23\u00A0min to change'})
+				Option.some({text: '23\u00A0min to change', tone: Option.none()})
 			],
 			[
 				'RV 9741',
@@ -296,7 +289,7 @@ it('groups the trains of a travel day, with the next departure in progress and t
 				'16:19',
 				Option.some('9'),
 				Option.none(),
-				Option.some({state: 'fine', text: '54\u00A0min to change'})
+				Option.some({text: '54\u00A0min to change', tone: Option.none()})
 			],
 			['RV 3414', 'Verona Porta Nuova', 'Bolzano', '19:16', Option.none(), Option.none(), Option.none()]
 		]
