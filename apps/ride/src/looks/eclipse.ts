@@ -110,7 +110,8 @@ vec3 dusk(float h) {
 		low = mix(vec3(luma(low)), low, 0.6);
 	}
 	vec3 q = mix(mix(low, middle, crisp(-0.1, k)), mix(b.c, vec3(1.0, 0.80, 0.6), 0.5), crisp(0.6, k));
-	return isHeart(b) ? heart : vec4(burst(b, q, mix(q, vec3(0.62, 0.24, 0.36), 0.8), vec3(1.0, 0.74, 0.45)), b.kind == GIANT ? 0.55 * smoothstep(35.0, 120.0, b.d) : 0.0);`,
+	q = burst(b, q, mix(q, vec3(0.62, 0.24, 0.36), 0.8), vec3(1.0, 0.74, 0.45));
+	return isHeart(b) ? heart : vec4(q, b.kind == GIANT ? 0.55 * smoothstep(35.0, 120.0, b.d) : 0.0);`,
 		ground: `
 	float r = laid(g.p).x, slope = g.l.z, k = -slope * 1.6 + (r - 0.5) * 0.6;
 	vec3 c = mix(vec3(0.105, 0.10, 0.26), vec3(0.15, 0.125, 0.32), crisp(-0.70, k));
