@@ -1,4 +1,4 @@
-/* Controls: 32 px and square at every pointer. A button carries a hairline edge over a quiet fill, so stacked buttons never fuse into one slab; icon buttons stay bare. The primary action alone is filled, in the app's accent. */
+/* Controls: 32 px and square at every pointer. A button carries a hairline edge over a quiet fill, so stacked buttons never fuse into one slab; icon buttons stay bare. The primary action alone is filled, in the app's accent, and what is switched on lit by it. */
 .ui-button,
 .ui-icon-button {
 	display: inline-flex;
@@ -50,6 +50,14 @@
 	color: var(--error);
 }
 
+.ui-icon-button[data-lit],
+.ui-icon-button[data-lit]:is(:hover, :active):not(:disabled) {
+	--lit: 24%;
+
+	background: color-mix(in srgb, var(--accent) var(--lit), transparent);
+	color: var(--accent);
+}
+
 @media (hover: hover) {
 	.ui-button:hover:not(:disabled) {
 		background: color-mix(in srgb, var(--ink) 14%, transparent);
@@ -60,6 +68,9 @@
 	.ui-icon-button:hover:not(:disabled) {
 		background: var(--fill);
 		color: var(--fg);
+	}
+	.ui-icon-button[data-lit]:hover:not(:disabled) {
+		--lit: 32%;
 	}
 }
 
@@ -73,6 +84,9 @@
 .ui-icon-button:active:not(:disabled) {
 	background: var(--press);
 	color: var(--fg);
+}
+.ui-icon-button[data-lit]:active:not(:disabled) {
+	--lit: 40%;
 }
 
 .ui-button:disabled,

@@ -1,7 +1,7 @@
 import './system.css'
 import './trip.css'
 
-import {Array, Effect, Function, MutableHashMap, MutableRef, Number, Option, String, Struct, pipe} from 'effect'
+import {Array, Effect, Function, MutableHashMap, MutableRef, Number, Option, Schema, String, Struct, pipe} from 'effect'
 
 import {Component, Mount} from 'effect/ui'
 import type {View} from 'effect/ui'
@@ -55,6 +55,8 @@ export type LineRideOptions = {
 
 // Whether this page stands where another day's lines just stood, as the trips travelled do for the ones to come.
 const TURNED = MutableRef.make(false)
+// How far down each side last stood, by which lines, and what stood there then: other lines may take their place and give it back.
+const LEFT = MutableHashMap.empty<string, {readonly shape: string; readonly tops: readonly number[]}>()
 
 // What had the focus went with the ride that opened or closed, or with the page before, so the ride in its place takes it.
 function hold(ride: Option.Option<HTMLElement>) {
@@ -72,7 +74,7 @@ function idOf(shown: Option.Option<HTMLElement>) {
 }
 
 // Keeps the open ride at the top and the keyboard on it, and opens its menu by a right click.
-const HoldOpenRide = Mount.make('DeslopHoldOpenRide', {}, (lines: HTMLElement) => {
+const HoldOpenRide = Mount.make('DeslopHoldOpenRide', {args: {days: Schema.String}}, (lines: HTMLElement, args) => {
 	// With the days that stand beside it.
 	const page = lines.closest<HTMLElement>('[data-scroll]') ?? lines
 	function opened() {
@@ -91,8 +93,20 @@ const HoldOpenRide = Mount.make('DeslopHoldOpenRide', {}, (lines: HTMLElement) =
 	function sides() {
 		return [scrollerOf(lines), ...page.querySelectorAll('nav')]
 	}
+	function scrollTo(tops: readonly number[]) {
+		Array.forEach(sides(), (side, at) => side.scrollTo({top: tops[at] ?? 0}))
+	}
+	// The window's width, the ride open, and every ride with the side it stands on: with any other, a place kept says nothing.
+	function shapeOf() {
+		const rides = Array.map(Array.fromIterable(page.querySelectorAll<HTMLElement>('[data-ride]')), ride =>
+			lines.contains(ride) ? `${ride.dataset['ride']}` : `beside ${ride.dataset['ride']}`
+		)
+		return Array.join([`${innerWidth}`, idOf(opened()), ...rides], ' ')
+	}
 	function keep() {
-		MutableHashMap.set(places, idOf(opened()), Array.map(sides(), Struct.get('scrollTop')))
+		const tops = Array.map(sides(), Struct.get('scrollTop'))
+		MutableHashMap.set(places, idOf(opened()), tops)
+		MutableHashMap.set(LEFT, args.days, {shape: shapeOf(), tops})
 	}
 	function press(event: Event) {
 		keep()
@@ -112,9 +126,7 @@ const HoldOpenRide = Mount.make('DeslopHoldOpenRide', {}, (lines: HTMLElement) =
 		start?.scrollIntoView({behavior: 'instant', block: 'start'})
 		MutableRef.set(looked, Option.some(ride))
 	}
-	function scrolled() {
-		if (MutableRef.get(width) !== innerWidth) return
-		keep()
+	function look() {
 		const box = scrollerOf(lines).getBoundingClientRect()
 		function seen(ride: HTMLElement) {
 			const place = ride.getBoundingClientRect()
@@ -131,6 +143,11 @@ const HoldOpenRide = Mount.make('DeslopHoldOpenRide', {}, (lines: HTMLElement) =
 				)
 			)
 		)
+	}
+	function scrolled() {
+		if (MutableRef.get(width) !== innerWidth) return
+		keep()
+		look()
 	}
 	const changes = new MutationObserver(() => {
 		const found = opened()
@@ -154,7 +171,7 @@ const HoldOpenRide = Mount.make('DeslopHoldOpenRide', {}, (lines: HTMLElement) =
 				if (!same) Option.map(found, show)
 			},
 			onSome: tops => {
-				Array.forEach(sides(), (side, at) => side.scrollTo({top: tops[at] ?? 0}))
+				scrollTo(tops)
 			}
 		})
 		hold(
@@ -169,6 +186,7 @@ const HoldOpenRide = Mount.make('DeslopHoldOpenRide', {}, (lines: HTMLElement) =
 	const folds = new ResizeObserver(() => {
 		if (MutableRef.getAndSet(width, innerWidth) === innerWidth) return
 		MutableHashMap.clear(places)
+		MutableHashMap.clear(LEFT)
 		const kept = MutableRef.get(looked)
 		// The one looked at may stand beside it, on the side that scrolls by itself.
 		Option.map(opened(), show)
@@ -197,12 +215,30 @@ const HoldOpenRide = Mount.make('DeslopHoldOpenRide', {}, (lines: HTMLElement) =
 	return Effect.as(
 		Effect.acquireUseRelease(
 			Effect.sync(() => {
-				Option.match(MutableRef.get(shown), {onNone: () => scrollerOf(lines).scrollTo({top: 0}), onSome: show})
+				pipe(
+					LEFT,
+					MutableHashMap.get(args.days),
+					Option.filter(left => left.shape === shapeOf()),
+					Option.match({
+						onNone: () => {
+							Option.match(MutableRef.get(shown), {onNone: () => scrollerOf(lines).scrollTo({top: 0}), onSome: show})
+						},
+						onSome: left => {
+							scrollTo(left.tops)
+							look()
+						}
+					})
+				)
 				if (MutableRef.getAndSet(TURNED, false)) {
-					hold(Option.orElse(opened(), () => Option.fromNullishOr(lines.querySelector<HTMLElement>('[data-ride]'))))
+					hold(
+						Option.firstSomeOf([
+							MutableRef.get(looked),
+							Option.fromNullishOr(lines.querySelector<HTMLElement>('[data-ride]'))
+						])
+					)
 				}
 				changes.observe(page, {childList: true, subtree: true})
-				folds.observe(lines)
+				folds.observe(document.documentElement)
 				lines.addEventListener('contextmenu', menu)
 				page.addEventListener('click', press, true)
 				addEventListener('popstate', wentBack)
@@ -228,9 +264,12 @@ const HoldOpenRide = Mount.make('DeslopHoldOpenRide', {}, (lines: HTMLElement) =
 	)
 })
 
-// Every travel day's line, one under another, starting at the ride that stands open.
-export function Lines<M>(h: Html.H<M>) {
-	return h.div.class('ui-lines').onMount(HoldOpenRide({}))
+// Every travel day's line, one under another, starting at the ride that stands open. Lines that take turns, told apart by `days`, each return to where they were left.
+export function Lines<M>(h: Html.H<M>, options: {readonly days: string}) {
+	return h.div
+		.key(options.days)
+		.class('ui-lines')
+		.onMount(HoldOpenRide({days: options.days}))
 }
 
 // The days after the open ride's, or before it, beside it in as many columns as fit, and on a phone as one page with it.
@@ -548,11 +587,13 @@ export function CodeTile<M>(h: Html.H<M>, options: {readonly label: string; read
 		)
 }
 
-// The way to the trips travelled, and back.
+// The way to the trips travelled, lit while they show, when it leads back.
 export function PastButton<M>(h: Html.H<M>, options: {readonly shown: boolean}) {
-	return options.shown
-		? IconButton(h, {label: 'Coming trips', symbol: 'chevron.left'})
-		: IconButton(h, {label: 'Past trips', symbol: 'clock.arrow.circlepath'})
+	return IconButton(h, {
+		label: options.shown ? 'Coming trips' : 'Past trips',
+		lit: options.shown,
+		symbol: 'clock.arrow.circlepath'
+	})
 }
 
 // The way to the code on a phone, under the thumb.

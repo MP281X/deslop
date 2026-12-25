@@ -40,12 +40,19 @@ export function IconButton<M>(
 		readonly danger?: boolean | undefined
 		readonly disabled?: boolean | undefined
 		readonly label: string
+		// Lit while the page shows what it turned on.
+		readonly lit?: boolean | undefined
 		readonly symbol: SymbolName
 	}
 ) {
 	return KitButton(h, {props: {disabled: options.disabled === true}})
 		.class('ui-icon-button')
-		.attrs({'aria-label': options.label, 'data-danger': options.danger === true ? '' : undefined, title: options.label})
+		.attrs({
+			'aria-label': options.label,
+			'data-danger': options.danger === true ? '' : undefined,
+			'data-lit': options.lit === true ? '' : undefined,
+			title: options.label
+		})
 		.children(Icon(h, options.symbol))
 }
 

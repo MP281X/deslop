@@ -27,15 +27,17 @@ public struct SidebarAccount: Decodable, Hashable {
   let signsOut: Bool
 }
 
-// One more button in the bar, under the account.
+// One more switch in the bar, under the account.
 public struct SidebarTool {
   let title: String
   let symbol: String
+  let on: Bool
   let act: () -> Void
 
-  public init(title: String, symbol: String, act: @escaping () -> Void) {
+  public init(title: String, symbol: String, on: Bool, act: @escaping () -> Void) {
     self.title = title
     self.symbol = symbol
+    self.on = on
     self.act = act
   }
 }
@@ -145,9 +147,12 @@ public struct SidebarPage<Content: View>: View {
                     Image(systemName: tool.symbol).font(.beside(17))
                     Text(tool.title).font(.figure(10)).multilineTextAlignment(.center).lineLimit(2)
                   }
+                  .foregroundStyle(tool.on ? Color(.systemBackground) : .primary)
                   .frame(width: 64, height: 64).contentShape(.circle)
                 }
-                .buttonStyle(.plain).glassEffect(.regular.interactive(), in: .circle)
+                // Lit as iOS lights the switch in its bar.
+                .buttonStyle(.plain).glassEffect(.regular.tint(tool.on ? accent : nil).interactive(), in: .circle)
+                .accessibilityAddTraits(tool.on ? .isSelected : [])
                 .position(x: strip.midX, y: strip.minY + 24)
               }
               if apart, let warned {
@@ -236,11 +241,14 @@ public struct SidebarPage<Content: View>: View {
     }
   }
 
-  // The way there and the way back are two, as the bar keeps an item as it first drew it.
+  // A switch, which iOS lights in place. On and off are two, as the bar keeps an item as it first drew it.
   private func button(_ window: String) -> some ToolbarContent {
-    ForEach([tool].compactMap(\.self).map { (tool: $0, key: Drawn(shown: $0.title, ink: accent, window: window)) }, id: \.key) { drawn in
-      ToolbarItem(placement: .topBarTrailing) { Button(drawn.tool.title, systemImage: drawn.tool.symbol, action: drawn.tool.act).tint(.primary) }
-        .axisBehavior(.verticalPreferred)
+    ForEach([tool].compactMap(\.self).map { (tool: $0, key: Drawn(shown: $0.on, ink: accent, window: window)) }, id: \.key) { drawn in
+      ToolbarItem(placement: .topBarTrailing) {
+        Toggle(drawn.tool.title, systemImage: drawn.tool.symbol, isOn: Binding(get: { drawn.tool.on }, set: { _ in drawn.tool.act() }))
+          .tint(drawn.tool.on ? accent : .primary)
+      }
+      .axisBehavior(.verticalPreferred)
     }
   }
 
