@@ -173,6 +173,12 @@
 	display: flex;
 	align-items: center;
 	gap: 8px;
+
+	/* As high as its line. */
+	> .ui-mark {
+		width: 20px;
+		height: 20px;
+	}
 }
 
 .ui-lightbox-note {
