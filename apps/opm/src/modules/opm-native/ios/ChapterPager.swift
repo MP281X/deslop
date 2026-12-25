@@ -307,6 +307,7 @@ struct ChapterPagerView: ExpoSwiftUI.View {
       HStack(spacing: 0) {
         left.view.frame(width: height * left.aspect, height: height, alignment: .trailing)
         right.view.frame(width: height * right.aspect, height: height, alignment: .leading)
+          .hingeSlide(active: width == .regular)
       }
       .frame(width: size.width, height: size.height)
     } else if found.count == 1, let page = found.first {
