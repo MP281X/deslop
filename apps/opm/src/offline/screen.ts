@@ -55,6 +55,10 @@ export const chapterSnapshot = Effect.gen(function* () {
 	const offlineAtom = Atom.readable(
 		get => Predicate.isNotUndefined(get(availableAtom)) && !AsyncResult.isSuccess(get(shell.account))
 	)
+	// Whether what is read has a copy to go into: the admitted account's, or out of reach the one this launch reopened.
+	const keepsAtom = Atom.readable(
+		get => AsyncResult.isSuccess(get(shell.account)) || Predicate.isNotUndefined(get(availableAtom))
+	)
 
 	return {
 		// What this device holds for the credentials in use, which a new connection continues from.
@@ -62,6 +66,7 @@ export const chapterSnapshot = Effect.gen(function* () {
 			const found = MutableRef.get(remembered)
 			return found.generation === deviceRegistry.get(shell.credentials) ? found.value : NOTHING_SAVED
 		},
+		keepsAtom,
 		native: Option.isSome(yield* Effect.serviceOption(PageDevice)),
 		offlineAtom,
 		refusedAtom,
@@ -73,9 +78,7 @@ export const chapterSnapshot = Effect.gen(function* () {
 							deviceRegistry.get(shell.credentials) === generation &&
 							!deviceRegistry.get(shell.blocked) &&
 							!Option.contains(deviceRegistry.get(refusedAtom), generation) &&
-							// Out of reach, the places read go into the copy this launch reopened.
-							(AsyncResult.isSuccess(deviceRegistry.get(shell.account)) ||
-								Predicate.isNotUndefined(deviceRegistry.get(availableAtom)))
+							deviceRegistry.get(keepsAtom)
 						)
 					}
 					if (!current()) return
