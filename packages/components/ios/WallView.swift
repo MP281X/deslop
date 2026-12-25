@@ -153,8 +153,8 @@ struct WallView: ExpoSwiftUI.View {
   // The tile last tapped, which keeps its view to grow from its place and shrink back to it.
   @State private var tapped = ""
   @State private var detent: PresentationDetent = .medium
-  // Keeps the last card visible while the sheet slides down after Delete or close.
-  @State private var shown: WallTile?
+  // Keeps the last card, opened id and peers visible while the sheet slides down after Delete or close.
+  @State private var shown: SheetCard?
   // Tile ids sent by a sideways swipe, waiting for JS to echo them back so stale echoes never yank the pager.
   @State private var asked: [String] = []
   @State private var seeded = false
@@ -181,6 +181,11 @@ struct WallView: ExpoSwiftUI.View {
   // Unfolding takes the sheet away but keeps its tile open, now in place. The sheet says it is gone half a second later, through the binding it was shown with, so only state knows the pose by then.
   private var sheet: Binding<Bool> {
     Binding(get: { !inPlace && root != nil }, set: { if !$0, !inPlace { close() } })
+  }
+
+  private var liveSheet: SheetCard? {
+    guard let root else { return nil }
+    return SheetCard(root: root, opened: opened, peers: peers(for: root))
   }
 
   // The cards a sideways swipe moves between: the wall's tiles, or the tiles held inside one.
@@ -249,10 +254,10 @@ struct WallView: ExpoSwiftUI.View {
 
   var body: some View {
     page.sheet(isPresented: sheet) {
-      if let tile = root ?? shown {
+      if let card = liveSheet ?? shown {
         let strip = detent == .large || pose?.low == true ? (pose?.insets ?? EdgeInsets()) : EdgeInsets()
         OpenedPager(
-          peers: peers(for: tile), root: tile, opened: opened.isEmpty ? tile.id : opened, props: props, asking: $asking,
+          peers: card.peers, root: card.root, opened: card.opened, props: props, asking: $asking,
           strip: strip, close: nil, pick: pick, swipe: swipeTo
         )
         .reopens()
@@ -272,8 +277,8 @@ struct WallView: ExpoSwiftUI.View {
     .sensoryFeedback(.selection, trigger: opened) { old, now in !old.isEmpty && !now.isEmpty && old != now }
     .sensoryFeedback(trigger: waits ? nil : tiles.first?.health, feel)
     .onChange(of: [wide, asks], initial: true) { if !asks { inPlace = wide } }
-    .onChange(of: root, initial: true) { if !inPlace, let root { shown = root } }
-    .onChange(of: inPlace) { if !inPlace, let root { shown = root } }
+    .onChange(of: liveSheet, initial: true) { _, now in if !inPlace, let now { shown = now } }
+    .onChange(of: inPlace) { _, now in if !now, let liveSheet { shown = liveSheet } }
     // The question ends with what it is about, so its answer never removes what took its place.
     .onChange(of: [asking, asking.flatMap { id in tiles.first { $0.id == id } ?? root?.held.first { $0.id == id } }?.removal?.id]) { before, now in
       if before[0] == now[0], before[1] != now[1] { asking = nil }
@@ -299,6 +304,7 @@ struct WallView: ExpoSwiftUI.View {
         tiles = decoded(now.tiles) ?? tiles
         plans = (narrow: decoded(now.narrow) ?? plans.narrow, wide: decoded(now.wide) ?? plans.wide)
         if first || external { opened = now.opened }
+        if external { asking = nil }
       }
     }
   }
@@ -337,6 +343,12 @@ struct WallView: ExpoSwiftUI.View {
     let opened: String
     let narrow: String
     let wide: String
+  }
+
+  private struct SheetCard: Equatable {
+    let root: WallTile
+    let opened: String
+    let peers: [WallTile]
   }
 
   private func pick(_ id: String) {
