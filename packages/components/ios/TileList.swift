@@ -157,7 +157,7 @@ struct TileListView: ExpoSwiftUI.View {
     if begins { reading.begin() }
     let after = grid(of: next, in: nextShape)
     reading.place = reading.place.flatMap { place in
-      if !begins, nextShape.walls != nil, let grid, let after { grid.held(place, to: next, in: after) } else { place.kept(in: next) }
+      if !begins, let grid, let after { grid.held(place, to: next, in: after) } else { place.kept(in: next) }
     }
     // The others close up where the person deleted one.
     let deleted = !begins && tiles.contains { tile in tile.pending == true && !next.contains { $0.id == tile.id } }

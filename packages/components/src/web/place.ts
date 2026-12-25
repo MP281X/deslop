@@ -36,7 +36,9 @@ export const ListPlace = Mount.makeStream('SplitListPlace', {args: {key: Schema.
 		})
 		shown.observe(node)
 		function scrolled() {
-			if (node.checkVisibility()) {
+			// As far as a list still too short went is not where it was left.
+			const isOpening = opening.left < top && node.scrollTop === opening.left
+			if (node.checkVisibility() && !isOpening) {
 				Option.liftThrowable(() => sessionStorage.setItem(place, `${node.scrollTop}`))()
 			}
 		}

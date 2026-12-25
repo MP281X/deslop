@@ -11,7 +11,7 @@ const PANEL = {beside: true, parts: []} as const
 
 // Shares of a slab's width: how high its bands are, and what a mark in a corner takes.
 const HEIGHTS = {band: 0.75, large: 1.15, largeAlone: 0.7}
-const MARK = {height: 0.075, margin: 0.03, width: 0.15}
+const MARK = {height: 0.075, margin: 0.03, width: 0.18}
 
 type Point = {readonly x: number; readonly y: number}
 type Line = readonly [from: Point, to: Point]

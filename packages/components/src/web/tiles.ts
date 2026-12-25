@@ -80,11 +80,7 @@ function wayTo(key: string, from: Edges, to: Edges) {
 const byWay = Order.mapInput(Order.Number, (way: {readonly away: number}) => way.away)
 
 // Where an arrow leads from tile `at` where each has its own height: the nearest that way, and of those as near the first.
-export function tileToward(
-	key: string,
-	at: number,
-	tiles: readonly {readonly bottom: number; readonly left: number; readonly right: number; readonly top: number}[]
-) {
+export function tileToward(key: string, at: number, tiles: readonly Edges[]) {
 	if (key === 'Home') return Option.some(0)
 	if (key === 'End') return Option.some(Number.decrement(tiles.length))
 	return pipe(
@@ -125,6 +121,8 @@ function stopAtOne(links: readonly HTMLElement[]) {
 
 // The arrows, Home and End move through every tile, with one Tab stop. Sends the layout whenever the pane fits another number of columns, and until every tile is drawn.
 const TilesInput = Mount.makeStream('DeslopTilesInput', {args: {}}, (node: HTMLElement) => {
+	// The tile that had focus last, whose neighbour takes it should it go.
+	const last = MutableRef.make(Option.none<Known>())
 	const held = MutableRef.make(Option.none<ReturnType<typeof holdPlace>>())
 	const drawnAt = MutableRef.make(0)
 	// The tile at the top, where it stands, and among how many.
@@ -250,6 +248,17 @@ const TilesInput = Mount.makeStream('DeslopTilesInput', {args: {}}, (node: HTMLE
 		function settle() {
 			remember({moved: false})
 			const links = Array.fromIterable(node.querySelectorAll<HTMLElement>('[data-tile] [data-row-link]'))
+			// Deleted, it leaves its focus to the tile that took its place.
+			if (document.activeElement === document.body) {
+				pipe(
+					MutableRef.get(last),
+					Option.filter(tile => Predicate.isNull(node.querySelector(tile.selector))),
+					Option.flatMap(tile => Array.get(links, Number.min(tile.at, Number.decrement(links.length)))),
+					Option.map(link => {
+						link.focus({preventScroll: true})
+					})
+				)
+			}
 			stopAtOne(links)
 			const count = numberIn(Option.fromUndefinedOr(node.dataset['count']))
 			if (MutableRef.get(columns) > 0 && links.length < count) draw()
@@ -257,6 +266,11 @@ const TilesInput = Mount.makeStream('DeslopTilesInput', {args: {}}, (node: HTMLE
 		const changed = new MutationObserver(changes => {
 			const from = MutableRef.get(stood)
 			const foot = numberIn(Option.fromUndefinedOr(node.dataset['foot']))
+			// The first tiles drawn: the page may be on its way to where it was left.
+			if (Array.some(changes, change => Option.exists(Option.fromNullOr(change.oldValue), String.isEmpty))) {
+				settle()
+				return
+			}
 			if (from <= 0) {
 				scrollerOf(node).scrollTop = 0
 			} else if (foot > 0 && !holding() && node.clientWidth === MutableRef.get(drawnAt)) {
@@ -277,12 +291,14 @@ const TilesInput = Mount.makeStream('DeslopTilesInput', {args: {}}, (node: HTMLE
 				MutableRef.set(own, Option.none())
 				return
 			}
+			const tile = Option.fromNullishOr(event.target.closest<HTMLElement>('[data-tile]'))
+			MutableRef.set(last, Option.map(tile, knownOf))
 			settle()
 			// Focus that comes back while the page takes its new shape, such as with Back, shows its tile whole.
 			if (!holding() && node.clientWidth === MutableRef.get(drawnAt)) return
 			MutableRef.set(
 				own,
-				Option.map(Option.fromNullishOr(event.target.closest<HTMLElement>('[data-tile]')), item => ({
+				Option.map(tile, item => ({
 					...knownOf(item),
 					guess: standingOf(item, {edge: edge(), within: node}).guess,
 					part: 1
@@ -338,13 +354,13 @@ const TilesInput = Mount.makeStream('DeslopTilesInput', {args: {}}, (node: HTMLE
 	})
 })
 
-// No tile is drawn until the pane is measured.
+// No tile is drawn until the pane is measured. Until then the page is one column, taller than it will be, so one opened far down is not cut short.
 const TileColumns = Html.component({
 	message: Schema.Struct({columns: Schema.Int, tiles: Schema.Int}),
 	model: Schema.Struct({columns: Schema.Int, tiles: Schema.Int}),
 	name: 'DeslopTiles'
 }).make({
-	init: () => ({columns: 0, tiles: 0}),
+	init: () => ({columns: 1, tiles: 0}),
 	parts: (p, drawn) => ({drawn, root: p.part(['div'], el => el.onMount(TilesInput({})))}),
 	update: ($, drawn) => $.set(drawn)
 })
@@ -454,7 +470,7 @@ export function panelLayout(count: number): TileLayout {
 function pageOf<M>(h: Html.H<M>, drawn: Drawn, layout: TileLayout) {
 	const page = layout(drawn)
 	return {
-		foot: page.foot,
+		foot: drawn.tiles === 0 ? '' : `${page.foot}`,
 		grid: h.div.class(page.name).attr('data-tiles', '').style(page.page),
 		tiles: Array.map(page.tiles, (style, index) => ({index, style}))
 	}
@@ -483,7 +499,7 @@ export function Tiles<M, A extends {readonly id: string}>(
 				.attrs({
 					'aria-label': options.label,
 					'data-count': `${options.rows.length}`,
-					'data-foot': `${page.foot}`,
+					'data-foot': page.foot,
 					role: 'list'
 				})
 				.children(
@@ -509,7 +525,8 @@ export function TileBones<M>(h: Html.H<M>, layout: TileLayout) {
 				key: 'tiles',
 				props: {},
 				view: tiles => {
-					const page = pageOf(h, tiles.drawn, layout)
+					// All of them, as the page may be opened far down.
+					const page = pageOf(h, tiles.drawn.tiles === 0 ? tiles.drawn : {...tiles.drawn, tiles: Infinity}, layout)
 					return tiles
 						.root(h.div)
 						.class('ui-tiles')

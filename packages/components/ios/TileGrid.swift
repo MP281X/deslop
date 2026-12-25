@@ -55,9 +55,10 @@ struct TileGrid: Equatable {
     return Place(id: tiles[at].id, at: at, fraction: (y - frames[at].minY) / max(frames[at].height, 1))
   }
 
-  // The same view among other tiles. Pictures in their own shapes stand from the foot up, so each older than a change keeps its distance to there.
+  // The same view among other tiles. Pictures in their own shapes stand from the foot up, so each older than a change keeps its distance to there. A manga page stays where it is: reading a chapter moves it to the top, and the page must not follow.
   func held(_ place: Place, to next: [TileContent], in after: TileGrid) -> Place? {
-    after == self ? place.kept(in: next) : after.place(top(place) + after.height - height, in: next)
+    if !panels.isEmpty { return after.place(top(place), in: next) }
+    return after == self ? place.kept(in: next) : after.place(top(place) + after.height - height, in: next)
   }
 
   func top(_ place: Place) -> CGFloat {
