@@ -33,8 +33,8 @@ struct TileGrid: Equatable {
       frames = panels.map { CGRect(x: $0.box.x * width, y: $0.box.y * width, width: $0.box.width * width, height: $0.box.height * width) }
       return
     }
-    // Each picture in its own shape, about as many columns as make a tile 150 points wide.
-    let wall = shape.walls?.min { abs(width / CGFloat($0.columns) - 150) < abs(width / CGFloat($1.columns) - 150) }
+    // Each picture in its own shape, about as many columns as make a tile 140 points wide.
+    let wall = shape.walls?.min { abs(width / CGFloat($0.columns) - 140) < abs(width / CGFloat($1.columns) - 140) }
     let columns = CGFloat(wall?.columns ?? 1)
     let share = CGFloat(wall?.gap ?? 0)
     let side = max(width / (columns + (columns - 1) * share), 0)
@@ -93,8 +93,10 @@ struct TileGrid: Equatable {
   }
 }
 
-// A tile's outline: the whole of its frame, or the slanted panel it is. A fold turns one into the other's shape.
+// A tile's outline: the whole of its frame or the slanted panel it is, with round corners. A fold turns one into the other's shape.
 struct TileOutline: Shape, Equatable {
+  // How round a slanted panel's corners are.
+  private static let round: CGFloat = 12
   let isSlanted: Bool
   typealias Corner = AnimatablePair<CGFloat, CGFloat>
 
@@ -117,13 +119,17 @@ struct TileOutline: Shape, Equatable {
   }
 
   func path(in rect: CGRect) -> Path {
-    Path {
-      $0.addLines([corners.first.first, corners.first.second, corners.second.first, corners.second.second].map { point($0, in: rect) })
+    // Core Animation rounds this one by itself, where any other outline is a mask.
+    if !isSlanted { return RoundedRectangle.tile.path(in: rect) }
+    return Path {
+      let points = [corners.first.first, corners.first.second, corners.second.first, corners.second.second].map { point($0, in: rect) }
+      $0.move(to: CGPoint(x: (points[3].x + points[0].x) / 2, y: (points[3].y + points[0].y) / 2))
+      for (at, corner) in points.enumerated() { $0.addArc(tangent1End: corner, tangent2End: points[(at + 1) % 4], radius: Self.round) }
       $0.closeSubpath()
     }
   }
 
-  // A strip along its foot, as long as a share of it, from the right as a manga's pages go.
+  // A strip along its foot, as long as a share of it, from the right as a manga's pages go. The share counts between its round corners, so the first pages show too, and a whole one covers all of it.
   func foot(_ share: CGFloat, height: CGFloat) -> some Shape {
     Foot(outline: self, share: share, height: height)
   }
@@ -136,7 +142,9 @@ struct TileOutline: Shape, Equatable {
     func path(in rect: CGRect) -> Path {
       let from = outline.point(outline.corners.second.first, in: rect)
       let end = outline.point(outline.corners.second.second, in: rect)
-      let to = CGPoint(x: from.x + (end.x - from.x) * share, y: from.y + (end.y - from.y) * share)
+      let corner = TileOutline.round / max(hypot(end.x - from.x, end.y - from.y), 1)
+      let along = share < 1 ? corner + (1 - 2 * corner) * share : 2
+      let to = CGPoint(x: from.x + (end.x - from.x) * along, y: from.y + (end.y - from.y) * along)
       // Past both ends, where the outline cuts it.
       let start = CGPoint(x: from.x + rect.width, y: from.y + (from.y - end.y) / max(from.x - end.x, 1) * rect.width)
       return Path {

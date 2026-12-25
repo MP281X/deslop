@@ -1,7 +1,24 @@
-import {Array, DateTime, Filter, Function, Number, Option, Order, Predicate, Record, String, Struct, pipe} from 'effect'
+import {
+	Array,
+	DateTime,
+	Duration,
+	Filter,
+	Function,
+	Number,
+	Option,
+	Order,
+	Predicate,
+	Record,
+	String,
+	Struct,
+	pipe
+} from 'effect'
 
 import {dayOf as dateOf, usdOf} from '@deslop/components/format'
+import {RANGE_DURATIONS} from '@deslop/components/range'
 import {HOURS, Hour, TilePart} from '@deslop/components/wall'
+
+import type {UseRange} from './contract.ts'
 
 import {SNAPSHOT_DATE, UseSum} from '#ai-metering/contract.ts'
 import type {AiHour, AiModelId, AiUse} from '#ai-metering/contract.ts'
@@ -10,12 +27,19 @@ const HOUR = 3_600_000
 // A hyphen between two numbers of one version, as Claude writes 5.5 as `5-5`.
 const VERSION_HYPHEN = /(?<=(?:^|-)\d{1,2}(?:\.\d+)*)-(?=\d{1,2}(?:\.\d+)*(?:-|$))/gu
 
+// How many hours one step of a range's line stands for.
+const STEP_HOURS: Record.ReadonlyRecord<UseRange, number> = {'7d': 6, '24h': 1, '30d': 24}
 // How far back the wall and the tool read: calls older than thirty days are swept.
 export const MONTH_HOURS = 720
 
+// Whether anything is known of what calls cost.
+export function isPriced(use: AiUse) {
+	return use.costUsd > 0 || !use.costUncertain
+}
+
 // Dollars to the cent, `~` before an estimated or incomplete sum of a cent or more. Calls whose price is not known, such as those of a model without a rate, are Unknown, never nothing.
 export function spendText(use: AiUse) {
-	if (use.costUncertain && use.costUsd === 0) return 'Unknown'
+	if (!isPriced(use)) return 'Unknown'
 	// Grouping the same calls another way leaves sub-nanodollar roundoff that can tip a half cent.
 	const text = usdOf(Number.round(use.costUsd, 10))
 	return use.costUncertain && !String.startsWith(text, '<') ? `~${text}` : text
@@ -56,8 +80,13 @@ export function useBy(name: (call: AiHour) => string) {
 		)
 }
 
-// What the calls came to by app, those that named none as `other`.
-export const byApp = useBy(call => Option.getOrElse(call.app, Function.constant('other')))
+// The app that made a call, `other` where it named none.
+export function appOf(call: AiHour) {
+	return Option.getOrElse(call.app, Function.constant('other'))
+}
+
+// What the calls came to by app.
+export const byApp = useBy(appOf)
 
 // What the calls came to by model, as people name it: a dated snapshot counts with its model, and a call that named none is Other.
 export const byModel = useBy(call =>
@@ -97,6 +126,19 @@ export function monthOf(calls: readonly AiHour[], now: DateTime.Utc) {
 		}),
 		words: '30 days'
 	}
+}
+
+// What calls cost over a range as a line, the oldest step first and the dearest at full height. One whose price is not known is left out, and one that cost anything stands over one that cost nothing.
+export function costSteps(calls: readonly AiHour[], range: UseRange) {
+	const hours = STEP_HOURS[range]
+	const byStep = Array.groupBy(calls, call => `${Math.floor(call.ago / hours)}`)
+	const uses = Array.reverse(
+		Array.makeBy(Duration.toHours(RANGE_DURATIONS[range]) / hours, ago => UseSum.combineAll(byStep[`${ago}`] ?? []))
+	)
+	const most = Array.reduce(uses, 0, (dearest, use) => Number.max(dearest, use.costUsd))
+	return Array.map(uses, use => ({
+		reach: Option.liftPredicate(use.costUsd > 0 ? Number.max(0.05, shareOf(use.costUsd, most)) : 0, () => isPriced(use))
+	}))
 }
 
 // What each of these took of all they spent together, without those that took nothing.

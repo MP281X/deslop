@@ -9,8 +9,8 @@ const SHAPES = {maximum: 2, minimum: 9 / 16}
 const LEAD_SHAPES = {maximum: 2, minimum: 0.65}
 // One with no picture, which says its title.
 const PLAIN = {lead: 1.5, tile: 1}
-// Between two tiles, of a column's width.
-export const MASONRY_GAP = 0.022
+// Between two tiles, of a column's width: a line on the web, and room for the iPhone's round corners.
+export const MASONRY_GAP = {round: 0.053, square: 0.022}
 // How much of a column may stay empty beside the large one's foot.
 const SLACK = 0.35
 
@@ -27,13 +27,16 @@ function shortest(columns: readonly Column[]) {
 }
 
 // The columns with one more tile at the foot of one of them, and where it stands.
-function put(columns: readonly Column[], tile: {readonly height: number; readonly on: Option.Option<Column>}) {
+function put(
+	columns: readonly Column[],
+	tile: {readonly gap: number; readonly height: number; readonly on: Option.Option<Column>}
+) {
 	return Option.match(tile.on, {
 		onNone: () => Tuple.make(columns, Option.none<MasonryBox>()),
 		onSome: foot =>
 			Tuple.make(
 				Array.map(columns, column =>
-					column.at === foot.at ? {at: foot.at, top: foot.top + tile.height + MASONRY_GAP} : column
+					column.at === foot.at ? {at: foot.at, top: foot.top + tile.height + tile.gap} : column
 				),
 				Option.some<MasonryBox>({column: foot.at, height: tile.height, span: 1, top: foot.top})
 			)
@@ -41,7 +44,10 @@ function put(columns: readonly Column[], tile: {readonly height: number; readonl
 }
 
 // Each picture in its own shape, the newest two columns wide with the next ones beside it, in at least three columns. The rest are dealt from the oldest up and stand from the foot up, so a new one leaves every older one where it is.
-export function masonry(shapes: readonly Option.Option<number>[], count: number): readonly MasonryBox[] {
+export function masonry(
+	shapes: readonly Option.Option<number>[],
+	wall: {readonly columns: number; readonly gap: number}
+): readonly MasonryBox[] {
 	return Array.match(shapes, {
 		onEmpty: Array.empty,
 		onNonEmpty: all => {
@@ -51,19 +57,20 @@ export function masonry(shapes: readonly Option.Option<number>[], count: number)
 				Array.tailNonEmpty(all),
 				shape => 1 / Option.match(shape, {onNone: () => PLAIN.tile, onSome: Number.clamp(SHAPES)})
 			)
-			const empty: readonly Column[] = Array.makeBy(count, at => ({at, top: 0}))
+			const empty: readonly Column[] = Array.makeBy(wall.columns, at => ({at, top: 0}))
 			const [heads, near] = Array.mapAccum(
 				heights,
-				Array.map(empty, column => (column.at < 2 ? {...column, top: large + MASONRY_GAP} : column)),
+				Array.map(empty, column => (column.at < 2 ? {...column, top: large + wall.gap} : column)),
 				(columns: readonly Column[], height) =>
 					put(columns, {
+						gap: wall.gap,
 						height,
 						on: Option.filter(shortest(Array.drop(columns, 2)), column => column.top < large - SLACK)
 					})
 			)
 			const beside = Array.getSomes(near)
 			const [feet, up] = Array.mapAccum(Array.reverse(Array.drop(heights, beside.length)), empty, (columns, height) =>
-				put(columns, {height, on: shortest(columns)})
+				put(columns, {gap: wall.gap, height, on: shortest(columns)})
 			)
 			const dealt = Array.reverse(Array.getSomes(up))
 			const byColumn = Array.groupBy(dealt, box => `${box.column}`)
@@ -76,7 +83,7 @@ export function masonry(shapes: readonly Option.Option<number>[], count: number)
 					Array.take(SHARED_BY)
 				)
 			}))
-			const end = Number.sumAll(Array.map(columns, Struct.get('end'))) / count
+			const end = Number.sumAll(Array.map(columns, Struct.get('end'))) / wall.columns
 			// A short wall ends as it does.
 			const isShort = Array.some(columns, column => column.newest.length < SHARED_BY)
 			const shares = Array.map(columns, column => ({
@@ -86,6 +93,7 @@ export function masonry(shapes: readonly Option.Option<number>[], count: number)
 			}))
 			const [, rest] = Array.mapAccum(dealt, heads, (filled, box) =>
 				put(filled, {
+					gap: wall.gap,
 					height: pipe(
 						Array.get(shares, box.column),
 						Option.filter(share => box.top >= share.above),

@@ -1,15 +1,16 @@
 import {assert, it} from '@effect/vitest'
 
-import {Array, DateTime, Number, Option, Schema, Struct} from 'effect'
+import {Array, DateTime, Function, Number, Option, Schema, Struct} from 'effect'
 
 import {Hour, Wall} from '@deslop/components/wall'
 import type {Tile} from '@deslop/components/wall'
 import {SessionId, UserId} from '@deslop/runtime/shared/auth'
 
 import {appTiles} from './apps.ts'
+import type {UseRange} from './contract.ts'
 import {deviceTiles} from './devices.ts'
 import {keyTiles} from './keys.ts'
-import {aiModelName, monthOf} from './shared.ts'
+import {aiModelName, costSteps, monthOf} from './shared.ts'
 
 import {AiHour, AiModelId} from '#ai-metering/contract.ts'
 import {AiKeyEntry, AiKeyId} from '#ai-proxy/contract.ts'
@@ -259,4 +260,17 @@ it('names a model as people do, from the id a provider reports', () => {
 		),
 		['Claude Haiku 5.5', 'Claude Opus 4.1', 'Gemini 3.5 Flash Lite']
 	)
+})
+
+function costLine(calls: readonly AiHour[], range: UseRange) {
+	return Array.map(costSteps(calls, range), step => Option.getOrElse(step.reach, Function.constant('unknown')))
+}
+
+it('draws what calls cost over a range, and leaves out what nobody knows the price of', () => {
+	const day = costLine([used(0, 4), used(0, 4), used(1, 0), used(2, 0, {costUncertain: true}), used(23, 0.01)], '24h')
+	assert.deepStrictEqual(day, [0.05, ...Array.replicate(0, 20), 'unknown', 0, 1])
+	const week = costLine([used(5, 1), used(6, 2), used(167, 2)], '7d')
+	assert.deepStrictEqual(week, [1, ...Array.replicate(0, 25), 1, 0.5])
+	assert.deepStrictEqual(costLine([used(23, 1), used(719, 2)], '30d'), [1, ...Array.replicate(0, 28), 0.5])
+	assert.deepStrictEqual(costLine([], '24h'), Array.replicate(0, 24))
 })

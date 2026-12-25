@@ -4,6 +4,7 @@ import {Router} from 'effect/ui'
 
 import {registerPhone} from '@deslop/components/native/app'
 import {wallPage} from '@deslop/components/native/wall'
+import type {SmallTiles} from '@deslop/components/wall'
 
 import {isTileOpen, layerWall, wallApp} from '#client/wall.ts'
 import {layerIPhoneShell} from '#iphone/shell.ts'
@@ -13,8 +14,9 @@ import {WallRoute} from '#shared/wall.ts'
 export function registerWall(options: {
 	readonly app: string
 	readonly name: string
-	// About how many tiles it has, or the ids of its rows of squares, for the shapes before its first answer.
-	readonly tiles: number | readonly string[]
+	readonly small?: SmallTiles
+	// About how many tiles it has, for the shapes before its first answer.
+	readonly tiles: number
 }) {
 	const looks = {ranges: false}
 	const App = wallApp(options.name, looks)

@@ -6,13 +6,28 @@ struct TabletopWallGrid<TileContent: View>: View {
   @ViewBuilder let tileView: (WallTile) -> TileContent
 
   var body: some View {
-    let rows = Self.splitRows(tiles)
-    VStack(spacing: 8) {
-      ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
-        HStack(spacing: 8) {
-          ForEach(row) { tile in
-            tileView(tile)
+    let rows = Self.splitRows(tiles.filter { !$0.small })
+    let small = tiles.filter(\.small)
+    GeometryReader { room in
+      let under = SmallPlan(count: small.count, width: room.size.width)
+      let heights = under.heights(in: room.size.height, large: rows.count)
+      VStack(spacing: SmallPlan.gap) {
+        ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
+          HStack(spacing: SmallPlan.gap) {
+            ForEach(row) { tile in
+              tileView(tile)
+            }
           }
+          .frame(height: heights.large)
+        }
+        if !small.isEmpty {
+          ZStack(alignment: .topLeading) {
+            ForEach(Array(small.enumerated()), id: \.element.id) { at, tile in
+              let place = under.frame(at, width: room.size.width, height: heights.small)
+              tileView(tile).frame(width: place.width, height: place.height).offset(x: place.minX, y: place.minY)
+            }
+          }
+          .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         }
       }
     }
@@ -53,7 +68,7 @@ struct TabletopLead: View {
       .clipShape(.stage)
     }
     .buttonStyle(TilePress())
-    .disabled(tile.waits || tile.cells != nil && tile.dimmed)
+    .disabled(tile.waits)
     .accessibilityLabel(tile.waits ? "Loading" : tile.spoken)
     .modifier(Late(waits: tile.waits))
     .padding(.horizontal, 10)
@@ -64,12 +79,7 @@ struct TabletopLead: View {
     let size = min(room.height * 0.34, 84)
     return VStack(spacing: 0) {
       HStack(spacing: 10) {
-        if let mark = tile.mark.flatMap(InlinePictures.picture) {
-          Image(uiImage: mark).resizable().interpolation(.none).scaledToFit()
-            .frame(width: 32, height: 32).opacity(tile.dimmed ? 0.4 : 1).accessibilityHidden(true)
-        } else {
-          TileIcon(icon: tile.icon, side: 32).opacity(tile.dimmed ? 0.35 : 1)
-        }
+        TileIcon(icon: tile.icon, side: 32).opacity(tile.dimmed ? 0.35 : 1)
         Text(tile.name).font(.title3.weight(.semibold)).lineLimit(1)
         Spacer(minLength: 0)
       }
@@ -87,7 +97,7 @@ struct TabletopLead: View {
       }
       Spacer(minLength: 0)
       if let cells = tile.cells {
-        Squares(cells: cells, hours: 24 * max(1, min(7, Int((room.width - 40) / 360))), color: tile.color.flatMap(Color.init(token:)) ?? .primary, failing: tile.health == .broken)
+        Squares(cells: cells, color: tile.color, onRed: red)
       } else {
         TileDay(hours: tile.hours, color: tile.color, bins: 24, onRed: red).frame(height: min(room.height * 0.22, 56))
       }

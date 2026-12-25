@@ -66,3 +66,11 @@ it('makes one square of each of the last 24 hours, failed when any quarter of it
 	// The hour under way holds only its own quarters.
 	assert.deepStrictEqual(daySquares(`${String.repeat('1', 664)}!00080`), [...Array.replicate('1', 22), '!', '8'])
 })
+
+it('counts the days back to the oldest square of any row', () => {
+	const none = String.repeat('.', 672)
+	assert.strictEqual(Squares.days(squares(FROM, none)), 1)
+	assert.strictEqual(Squares.days(squares(FROM, none, `${String.repeat('.', 480)}0${String.repeat('.', 191)}`)), 2)
+	assert.strictEqual(Squares.days(squares(FROM, none, `${String.repeat('.', 479)}${String.repeat('0', 193)}`)), 3)
+	assert.strictEqual(Squares.days(squares(FROM, `0${String.repeat('.', 671)}`, none)), 7)
+})

@@ -35,10 +35,9 @@
 	-webkit-tap-highlight-color: transparent;
 }
 
-/* Another kind of thing begins. */
-.ui-row[data-apart] {
-	margin-top: 16px;
-	box-shadow: 0 -1px var(--line);
+/* Another kind of thing begins under a brighter line. */
+.ui-row:has(+ .ui-row[data-apart]) {
+	border-bottom-color: color-mix(in srgb, var(--ink) 40%, transparent);
 }
 
 .ui-row > :first-child {

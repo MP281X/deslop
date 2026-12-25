@@ -150,9 +150,9 @@ export function linesPage(h: WebHost, screen: TripsScreen) {
 		rows: [
 			leaving(
 				screen,
-				Lines(h)
-					.key(screen.past.shown ? 'past' : 'ahead')
-					.children(...Array.map(Array.flatten(bare ? here : days), line => dayLine(h, screen, line)))
+				Lines(h, {days: screen.past.shown ? 'past' : 'ahead'}).children(
+					...Array.map(Array.flatten(bare ? here : days), line => dayLine(h, screen, line))
+				)
 			),
 			// The same under the thumb on a phone, whose page the line fills.
 			Option.getOrUndefined(

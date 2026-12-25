@@ -74,7 +74,7 @@ struct WallTile: Decodable, Equatable, Identifiable {
   }
 
   let cause: String?
-  // Its last week as squares, on a wall drawn as rows of them.
+  // Its last 24 hours as squares, a character to a quarter of an hour, in place of its hours.
   let cells: String?
   let color: String?
   // One of its further numbers draws its own hours. None from an app whose own part is older than this view.
@@ -88,8 +88,6 @@ struct WallTile: Decodable, Equatable, Identifiable {
   let hours: [Hour]
   let icon: Icon
   let id: String
-  // Its icon without a ground, beside its squares.
-  let mark: String?
   let measures: [Measure]
   let name: String
   // None from an app whose own part is older than this view.
@@ -97,6 +95,8 @@ struct WallTile: Decodable, Equatable, Identifiable {
   // When the highest bar of `hours` stood. None from an older JS bundle or when flat.
   let peak: String?
   let removal: Removal?
+  // It stands under the others, its mark over a small graph.
+  let small: Bool
   let spoken: String
   // Takes what the clipboard holds.
   let takes: Bool
@@ -119,11 +119,10 @@ struct WallPlan: Decodable, Equatable {
   }
 
   let columns: Int
-  let last: Int
   let lead: Lead
 
-  static let none = WallPlan(columns: 2, last: 1, lead: Lead(across: 1, down: 1))
-  static let one = WallPlan(columns: 2, last: 1, lead: Lead(across: 2, down: 1))
+  static let none = WallPlan(columns: 2, lead: Lead(across: 1, down: 1))
+  static let one = WallPlan(columns: 2, lead: Lead(across: 2, down: 1))
 }
 
 final class WallProps: UIBaseViewProps {
@@ -141,7 +140,7 @@ final class WallProps: UIBaseViewProps {
   var onRemove = EventDispatcher()
 }
 
-// A screen's wall of tiles, each an icon over its last 24 hours. What needs a look leads at the size its trouble asks for. A tile opens in the system's half sheet, or in place where the open Duo has room for both.
+// A screen's wall of tiles, each an icon over its last 24 hours. What needs a look leads at the size its trouble asks for. A tile opens in a sheet as tall as its card, or in place where the open Duo has room for both.
 struct WallView: ExpoSwiftUI.View {
   @ObservedObject var props: WallProps
   @Environment(\.pagePose) private var pose
@@ -154,7 +153,10 @@ struct WallView: ExpoSwiftUI.View {
   @State private var asking: String?
   // The tile last tapped, which keeps its view to grow from its place and shrink back to it.
   @State private var tapped = ""
-  @State private var detent: PresentationDetent = .medium
+  // How tall the card in the sheet is, and the sheet with it.
+  @State private var tallness: CGFloat = 0
+  // The height it leaves, kept until it stands at the new one, as a sheet only glides between heights it may rest at.
+  @State private var left: PresentationDetent?
   // Keeps the last card, opened id and peers visible while the sheet slides down after Delete or close.
   @State private var shown: SheetCard?
   // Tile ids sent by a sideways swipe, waiting for JS to echo them back so stale echoes never yank the pager.
@@ -165,8 +167,8 @@ struct WallView: ExpoSwiftUI.View {
     self.props = props
   }
 
-  // Before its first answer; rows of squares stand from the start.
-  private var waits: Bool { tiles.allSatisfy { $0.waits || $0.dimmed && $0.cells != nil } }
+  // Before its first answer; tiles of squares stand from the start.
+  private var waits: Bool { tiles.allSatisfy(\.waits) }
   private var wide: Bool { pose?.wide == true }
   private var tabletop: Bool { pose?.tabletop == true }
   private var plan: WallPlan { inPlace && wide ? plans.wide : beside.isEmpty ? plans.narrow : .one }
@@ -185,6 +187,12 @@ struct WallView: ExpoSwiftUI.View {
   private var sheet: Binding<Bool> {
     Binding(get: { !inPlace && root != nil }, set: { if !$0, !inPlace { close() } })
   }
+
+  // A card longer than the screen takes all of it and scrolls.
+  private var tall: Bool { pose.map { tallness > $0.height - $0.insets.top } ?? false }
+  // The system adds the room its home indicator takes, which the card has already.
+  private var detent: PresentationDetent { tall ? .large : tallness > 0 ? .height(tallness - (pose?.insets.bottom ?? 0)) : .medium }
+  private var detents: Set<PresentationDetent> { left.map { [$0, detent] } ?? [detent] }
 
   private var liveSheet: SheetCard? {
     guard let root else { return nil }
@@ -215,7 +223,7 @@ struct WallView: ExpoSwiftUI.View {
     } rest: {
       tabletopRest
     } regular: {
-      Group { if tiles.first?.cells == nil { wall } else { squares } }
+      wall
     }
     // The camera and the clock stand beside the wall, so it takes the whole height; open and upright they stand above it.
     .ignoresSafeArea(edges: pose?.across == true ? .bottom : .vertical)
@@ -244,41 +252,13 @@ struct WallView: ExpoSwiftUI.View {
     }
   }
 
-  // Below the hinge on a half-open Duo: the remaining tiles in balanced rows, or Scope's remaining rows of squares.
+  // Below the hinge on a half-open Duo: the remaining tiles in balanced rows.
   @ViewBuilder
   private var tabletopRest: some View {
-    if tiles.first?.cells != nil {
-      let shown = inPlace && root != nil ? tiles : Array(tiles.dropFirst())
-      if !shown.isEmpty {
-        SquareRows(tiles: shown, opened: beside, choose: pick)
-      }
-    } else {
-      let exclude = (inPlace ? root?.id : nil) ?? tiles.first?.id
-      let shown = tiles.filter { $0.id != exclude }
-      if !shown.isEmpty {
-        TabletopWallGrid(tiles: shown) { tileView($0, leads: false) }
-      }
-    }
-  }
-
-  // The rows keep their places beside what is opened.
-  private var squares: some View {
-    HStack(spacing: 0) {
-      SquareRows(tiles: tiles, opened: beside, choose: pick)
-        // Fewer hours are drawn at once, so none is ever larger than its row on the way.
-        .transaction(value: beside) { $0.animation = nil }
-      if inPlace, let root {
-        OpenedPager(
-          peers: peers(for: root), root: root, opened: opened, props: props, asking: $asking, close: close,
-          pick: pick, swipe: swipeTo
-        )
-        .background(Color(uiColor: .secondarySystemGroupedBackground), in: .opened)
-        .padding(12)
-        .transition(.opacity)
-        .hingeSlide(active: wide)
-        // Over the hours that leave.
-        .zIndex(1)
-      }
+    let exclude = (inPlace ? root?.id : nil) ?? tiles.first?.id
+    let shown = tiles.filter { $0.id != exclude }
+    if !shown.isEmpty {
+      TabletopWallGrid(tiles: shown) { tileView($0, leads: false) }
     }
   }
 
@@ -287,7 +267,7 @@ struct WallView: ExpoSwiftUI.View {
       let leads = at == 0 && (tile.health != .fine || plan.lead != WallPlan.none.lead)
       return (tile: tile, leads: leads, id: slotId(tile, leads: leads))
     }
-    return WallLayout(plan: plan) {
+    return WallLayout(plan: plan, small: entries.count { $0.tile.small && $0.tile.id != beside }, opens: !beside.isEmpty) {
       ForEach(entries, id: \.id) { entry in
         tileView(entry.tile, leads: entry.leads)
           .zIndex(entry.tile.id == beside || entry.tile.id == tapped ? 2 : entry.leads ? 1 : 0)
@@ -310,27 +290,33 @@ struct WallView: ExpoSwiftUI.View {
     }
   }
 
-  var body: some View {
-    page.sheet(isPresented: sheet) {
-      if let card = liveSheet ?? shown {
-        let strip = detent == .large || pose?.low == true ? (pose?.insets ?? EdgeInsets()) : EdgeInsets()
-        OpenedPager(
-          peers: card.peers, root: card.root, opened: card.opened, props: props, asking: $asking,
-          strip: strip, close: nil, pick: pick, swipe: swipeTo
-        )
-        .reopens()
-        // Span the full sheet width and bottom so neighboring pages stay off-screen and content scrolls edge-to-edge without a bottom clip band; each page insets its own content clear of the Duo's side strip when expanded.
-        .ignoresSafeArea(.container, edges: [.horizontal, .bottom])
-        .presentationDetents([.medium, .large], selection: $detent)
-        .onDisappear {
-          detent = .medium
-          shown = nil
-        }
-        // Solid, or red would stand on the red tile behind the glass.
-        .presentationBackground(Color(uiColor: .secondarySystemGroupedBackground))
-        .presentationDragIndicator(.visible)
+  @ViewBuilder
+  private var cards: some View {
+    if let card = liveSheet ?? shown {
+      OpenedPager(
+        peers: card.peers, root: card.root, opened: card.opened, props: props, asking: $asking,
+        strip: tall || pose?.low == true ? pose?.insets ?? EdgeInsets() : EdgeInsets(), close: nil, pick: pick, swipe: swipeTo
+      )
+      .reopens()
+      // Span the full sheet width and bottom so neighboring pages stay off-screen and content scrolls edge-to-edge without a bottom clip band; each page insets its own content clear of the Duo's side strip when expanded.
+      .ignoresSafeArea(.container, edges: [.horizontal, .bottom])
+      .onPreferenceChange(CardHeight.self) { height in if let height { tallness = height } }
+      .presentationDetents(detents, selection: .constant(detent))
+      .onChange(of: detent) { before, _ in left = before }
+      .task(id: detent) {
+        try? await Task.sleep(for: .milliseconds(600))
+        if !Task.isCancelled { left = nil }
       }
+      // A fold puts the sheet away and brings the same card back before this is heard.
+      .onDisappear { if liveSheet == nil { (shown, left, tallness) = (nil, nil, 0) } }
+      // Solid, or red would stand on the red tile behind the glass.
+      .presentationBackground(Color(uiColor: .secondarySystemGroupedBackground))
+      .presentationDragIndicator(.visible)
     }
+  }
+
+  var body: some View {
+    page.sheet(isPresented: sheet) { cards }
     .sensoryFeedback(.impact, trigger: opened) { old, now in old.isEmpty && !now.isEmpty }
     .sensoryFeedback(.selection, trigger: opened) { old, now in !old.isEmpty && !now.isEmpty && old != now }
     .sensoryFeedback(trigger: waits ? nil : tiles.first?.health, feel)
@@ -432,34 +418,77 @@ struct WallView: ExpoSwiftUI.View {
   }
 }
 
-// The tiles fill the screen whatever its size: the lead takes its piece at the start, the rest the free cells after it, and the last one what is left.
+// How the small tiles stand under the others: in rows a finger can hit, the last one taking what is left.
+struct SmallPlan {
+  static let gap: CGFloat = 8
+  let count: Int
+  let across: Int
+  let rows: Int
+
+  init(count: Int, width: CGFloat) {
+    let side = min(max(width * 0.148, 52), 84)
+    let most = max(1, Int((width + Self.gap) / (side + Self.gap)))
+    self.count = count
+    rows = (count + most - 1) / most
+    across = max(1, (count + rows - 1) / max(1, rows))
+  }
+
+  // How high a row of large ones and one of small ones is, in so much height.
+  func heights(in height: CGFloat, large: Int) -> (large: CGFloat, small: CGFloat) {
+    let room = max(0, height - Self.gap * CGFloat(large + rows - 1))
+    let small = max(min(44, room / CGFloat(max(1, large + rows))), 0.47 * room / (CGFloat(large) + 0.47 * CGFloat(rows)))
+    return ((room - small * CGFloat(rows)) / CGFloat(max(1, large)), small)
+  }
+
+  // The place of one of them, from the top left of the first.
+  func frame(_ at: Int, width: CGFloat, height: CGFloat) -> CGRect {
+    let side = (width - Self.gap * CGFloat(across - 1)) / CGFloat(across)
+    let x = CGFloat(at % across) * (side + Self.gap)
+    return CGRect(x: x, y: CGFloat(at / across) * (height + Self.gap), width: at == count - 1 ? width - x : side, height: height)
+  }
+}
+
+// The tiles fill the screen whatever its size: the lead takes its piece at the start, the rest the free cells after it, and the last one what is left. The small ones stand under them, and beside an opened one, which keeps the whole height.
 private struct WallLayout: Layout {
   let plan: WallPlan
-  private let gap: CGFloat = 8
+  let small: Int
+  let opens: Bool
+  private let gap = SmallPlan.gap
 
   func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
     proposal.replacingUnspecifiedDimensions()
   }
 
   func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-    let filled = plan.lead.across * plan.lead.down + subviews.count - 1
+    let large = subviews.count - small
+    // Swiped to in place, a card is there before the plan that counts with it.
+    let beside = plan.columns - plan.lead.across
+    let down = opens && beside > 0 ? max(1, (large + beside - 2) / beside) : plan.lead.down
+    let filled = plan.lead.across * down + large - 1
     let rows = max(1, (filled + plan.columns - 1) / plan.columns)
-    let cell = CGSize(
-      width: (bounds.width - gap * CGFloat(plan.columns - 1)) / CGFloat(plan.columns),
-      height: (bounds.height - gap * CGFloat(rows - 1)) / CGFloat(rows))
+    let width = (bounds.width - gap * CGFloat(plan.columns - 1)) / CGFloat(plan.columns)
+    let left = opens ? CGFloat(plan.lead.across) * (width + gap) : 0
+    let under = SmallPlan(count: small, width: bounds.width - left)
+    let heights = under.heights(in: bounds.height, large: rows)
+    let cell = CGSize(width: width, height: heights.large)
     let free = (0..<rows * plan.columns).map { (column: $0 % plan.columns, row: $0 / plan.columns) }
-      .filter { $0.column >= plan.lead.across || $0.row >= plan.lead.down }
-    for (at, view) in subviews.enumerated() {
+      .filter { $0.column >= plan.lead.across || $0.row >= down }
+    for (at, view) in subviews.suffix(small).enumerated() {
+      let place = under.frame(at, width: bounds.width - left, height: heights.small)
+        .offsetBy(dx: bounds.minX + left, dy: bounds.minY + CGFloat(rows) * (cell.height + gap))
+      view.place(at: place.origin, proposal: ProposedViewSize(place.size))
+    }
+    for (at, view) in subviews.prefix(large).enumerated() {
       let leads = at == 0
       guard leads || at - 1 < free.count else { continue }
       let (column, row) = leads ? (0, 0) : free[at - 1]
-      let across = leads ? plan.lead.across : at == subviews.count - 1 ? plan.last : 1
-      let down = leads ? plan.lead.down : 1
+      let across = leads ? plan.lead.across : at == large - 1 ? plan.columns - column : 1
+      let tall = leads ? down : 1
       view.place(
         at: CGPoint(x: bounds.minX + CGFloat(column) * (cell.width + gap), y: bounds.minY + CGFloat(row) * (cell.height + gap)),
         proposal: ProposedViewSize(
           width: cell.width * CGFloat(across) + gap * CGFloat(across - 1),
-          height: cell.height * CGFloat(down) + gap * CGFloat(down - 1)))
+          height: leads && opens ? bounds.height : cell.height * CGFloat(tall) + gap * CGFloat(tall - 1)))
     }
   }
 }
@@ -479,7 +508,7 @@ struct TileFace: View {
 
   var body: some View {
     Group {
-      if tile.waits { Color.clear } else if tile.held.isEmpty { face } else { icons }
+      if tile.waits { Color.clear } else if tile.small { small } else if tile.held.isEmpty { face } else { icons }
     }
     .contentShape(.rect)
   }
@@ -512,6 +541,21 @@ struct TileFace: View {
     }
   }
 
+  private var small: some View {
+    GeometryReader { room in
+      let size = room.size
+      VStack(spacing: 0) {
+        Spacer(minLength: 0)
+        TileIcon(icon: tile.icon, side: min(size.width * 0.5, size.height * 0.47), squared: true)
+        Spacer(minLength: 0)
+        TileDay(hours: tile.hours, color: tile.color, bins: size.width < 90 ? 12 : 24, onRed: false)
+          .frame(width: size.width * 0.77, height: size.height * 0.17)
+        Spacer(minLength: 0)
+      }
+      .frame(width: size.width, height: size.height)
+    }
+  }
+
   private var face: some View {
     GeometryReader { room in
       let size = room.size
@@ -522,12 +566,16 @@ struct TileFace: View {
         TileIcon(icon: tile.icon, side: side).opacity(tile.dimmed ? 0.35 : 1)
         Spacer(minLength: 0)
         if tile.health != .fine {
-          TileFigure(tile: tile, height: leads ? size.height * 0.3 : 24, words: leads)
+          TileFigure(tile: tile, height: leads ? size.height * (red ? 0.24 : 0.3) : 24, words: leads)
             .foregroundStyle(red ? .white : tile.tone)
           Spacer(minLength: 0)
         }
-        TileDay(hours: tile.hours, color: tile.color, bins: size.width < 140 ? 12 : 24, onRed: red)
-          .frame(width: size.width * 0.82, height: min(size.height * 0.2, size.width * 0.32))
+        if let cells = tile.cells {
+          Squares(cells: cells, color: tile.color, onRed: red).frame(width: size.width * 0.89)
+        } else {
+          TileDay(hours: tile.hours, color: tile.color, bins: size.width < 140 ? 12 : 24, onRed: red)
+            .frame(width: size.width * 0.82, height: min(size.height * 0.2, size.width * 0.32))
+        }
         Spacer(minLength: 0)
       }
       .foregroundStyle(red ? .white : .primary)
@@ -901,6 +949,12 @@ private struct TileAlerts: ViewModifier {
   }
 }
 
+// How tall the card in sight is with all of it shown.
+private struct CardHeight: PreferenceKey {
+  static let defaultValue: CGFloat? = nil
+  static func reduce(value: inout CGFloat?, nextValue: () -> CGFloat?) { value = nextValue() ?? value }
+}
+
 // The opened cards in the order the wall shows, paged sideways with the finger.
 private struct OpenedPager: View {
   let peers: [WallTile]
@@ -951,6 +1005,9 @@ private struct PagerScroll: View {
   let swipe: (String) -> Void
   @State private var position: ScrollPosition
   @State private var holding = false
+  @State private var heights: [String: CGFloat] = [:]
+  // The card most of which is in sight, so the sheet takes its height once, while the finger still brings it in.
+  @State private var ahead: String?
   // Only user drags report a new card at rest; initial layout, detent changes and folds re-anchor on `current`.
   @State private var swiping = false
 
@@ -981,7 +1038,7 @@ private struct PagerScroll: View {
         ForEach(peers) { peer in
           OpenedTile(
             tile: peer, back: back, active: peer.id == current.id, props: props, asking: $asking, holding: $holding,
-            strip: strip, close: close, pick: pick
+            strip: strip, close: close, pick: pick, measured: { heights[peer.id] = $0 }
           )
           .containerRelativeFrame(.horizontal)
           .accessibilityHidden(peer.id != current.id)
@@ -995,6 +1052,8 @@ private struct PagerScroll: View {
     .scrollPosition($position)
     .scrollDisabled(holding || asking != nil || peers.count < 2)
     .clipped()
+    .preference(key: CardHeight.self, value: heights[ahead ?? current.id])
+    .onScrollTargetVisibilityChange(idType: String.self, threshold: 0.51) { ids in if swiping, let id = ids.first { ahead = id } }
     .onScrollPhaseChange { _, phase in
       switch phase {
       case .interacting, .decelerating:
@@ -1006,6 +1065,7 @@ private struct PagerScroll: View {
         if wasSwiping, let landed, landed != current.id, peers.contains(where: { $0.id == landed }) {
           swipe(landed)
         } else {
+          ahead = nil
           anchor(current.id)
         }
       default:
@@ -1019,6 +1079,7 @@ private struct PagerScroll: View {
     }
     .onChange(of: current.id) { _, now in
       holding = false
+      ahead = nil
       if !swiping { anchor(now) }
     }
     .onChange(of: peers.map(\.id)) {
@@ -1038,10 +1099,11 @@ private struct OpenedTile: View {
   var strip = EdgeInsets()
   let close: (() -> Void)?
   let pick: (String) -> Void
+  let measured: (CGFloat) -> Void
   @Environment(\.dynamicTypeSize) private var text
 
   var body: some View {
-    ScrollView { page }
+    ScrollView { page.onGeometryChange(for: CGFloat.self) { $0.size.height.rounded(.up) } action: { measured($0) } }
       .scrollIndicators(.hidden)
       .scrollBounceBehavior(.basedOnSize)
       .scrollDisabled(holding)
