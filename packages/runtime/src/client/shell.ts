@@ -77,6 +77,8 @@ function makeShell(
 			)
 	}
 
+	const looksAtom = Atom.keepAlive(Atom.make(0))
+
 	const lifecycle = accountLifecycle(host, registry, reads.forget)
 
 	// Asks as the account signed in now, never as the one that comes after it.
@@ -97,6 +99,8 @@ function makeShell(
 		ask,
 		// Opens the connection ahead of the first read, so that it is not kept waiting by the device's own copy.
 		connect: <Self, Call>(client: Client<Self, Call>) => AtomRegistry.mount(registry, client.runtime),
+		// Counts each time somebody came back to the app or asked it again.
+		looksAtom: Atom.readable(get => get(looksAtom)),
 		protocol: (get: Atom.AtomContext) => {
 			const generation = get(lifecycle.credentials)
 			const blocked = get(lifecycle.blocked)
@@ -125,6 +129,7 @@ function makeShell(
 			).pipe(Layer.provideMerge(transport), Layer.fresh)
 		},
 		retry: () => {
+			registry.update(looksAtom, Number.increment)
 			lifecycle.check()
 			reads.refresh()
 		},

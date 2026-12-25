@@ -33,6 +33,11 @@
 	font: 500 0.8125rem/1.25rem var(--font);
 }
 
+/* On a page, one that is empty or lost says so in pixels; a failed read keeps the plain type. */
+:is(.ui-shell, .ui-lone) .ui-empty:not([data-tone]) > [role='status'] {
+	font: 500 1.5rem/2rem var(--pixel);
+}
+
 .ui-empty > p {
 	max-width: 320px;
 	margin: 0;
