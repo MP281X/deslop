@@ -184,8 +184,8 @@ struct RideStretch: View {
   // The height its bend takes at the foot of the ride.
   private var tail: CGFloat { lanes.step + (open ? 64 : 44) }
   // What leaves is gone before what comes is read, so no two words stand on one another.
-  private static let swap = AnyTransition.asymmetric(
-    insertion: .opacity.animation(.easeOut(duration: 0.2).delay(0.1)), removal: .opacity.animation(.easeOut(duration: 0.1)))
+  private static var swap: AnyTransition { .asymmetric(
+    insertion: .opacity.animation(Motion.swap?.delay(0.1)), removal: .opacity.animation(Motion.swap?.speed(2))) }
 
   var body: some View {
     VStack(alignment: .leading, spacing: 0) {
@@ -241,7 +241,7 @@ struct RideStretch: View {
 
   private func timeLeft(_ left: LineRide.Said, bottom: CGFloat) -> some View {
     Text(left.text).font(.system(size: time, weight: .bold)).monospacedDigit().foregroundStyle(Ink.of(left.tone))
-      .lineLimit(1).minimumScaleFactor(0.5).contentTransition(.numericText())
+      .lineLimit(1).minimumScaleFactor(0.5)
     .padding(.bottom, bottom)
     .padding(.leading, lanes.words(leg))
     .padding(.trailing, LineLanes.edge)
@@ -311,7 +311,6 @@ struct RideStretch: View {
                 .fixedSize(horizontal: !fact.seen && type <= .large, vertical: false)
               Text(fact.value).font(.system(size: figure, weight: .bold)).lineLimit(2).minimumScaleFactor(0.5)
                 .foregroundStyle(fact.quiet ? Ink.rest : Ink.of(fact.tone))
-                .contentTransition(.numericText())
             }
             .frame(maxWidth: type.isAccessibilitySize ? .infinity : fact.seen ? 128 : 104, alignment: .leading)
             .layoutPriority(fact.seen ? 1 : 0)

@@ -67,7 +67,10 @@ struct TripsHomeView: ExpoSwiftUI.View {
   @State private var scanning = false
   @State private var bookings = SharedBookings()
   @State private var returns = 0
-  @Environment(\.accessibilityReduceMotion) private var reduceMotion
+  // A tap asked for another ride or for the other trips, which come with the next page that has them.
+  @State private var asked = false
+  // Whether the page on show came from such a tap.
+  @State private var answers = false
   @Namespace private var zoom
 
   init(props: TripsHomeProps) {
@@ -82,7 +85,10 @@ struct TripsHomeView: ExpoSwiftUI.View {
     .onChange(of: props.page, initial: true) { _, value in
       guard let next = try? JSONDecoder().decode(TripsPage.self, from: Data(value.utf8)) else { return }
       if next.opened?.id != page?.opened?.id || next.opened?.open?.codes.isEmpty != false { scanning = false }
-      withTransaction(.change(still: page == nil || reduceMotion)) { page = next }
+      let turns = next.opened?.id != page?.opened?.id || next.past.shown != page?.past.shown
+      answers = asked && turns
+      if turns { asked = false }
+      Motion.change(moves: answers) { page = next }
     }
     .sensoryFeedback(trigger: props.writeCount) { _, _ in props.writeFeedback == "error" ? .error : .success }
     .sensoryFeedback(.success, trigger: bookings.landed)
@@ -114,7 +120,7 @@ struct TripsHomeView: ExpoSwiftUI.View {
   private func content(_ pose: PagePose) -> some View {
     Group {
       if let page, !page.lines.isEmpty {
-        LinesPage(page: page, pose: pose, zoom: zoom, bookings: bookings, actions: actions, reload: reload)
+        LinesPage(page: page, pose: pose, zoom: zoom, answers: answers, bookings: bookings, actions: actions, reload: reload)
           // The two pages keep their own places.
           .id(page.past.shown)
           .transition(.opacity)
@@ -138,7 +144,7 @@ struct TripsHomeView: ExpoSwiftUI.View {
     // Over the line, which never moves for it, beside the button under the thumb.
     .overlay {
       GeometryReader { bounds in
-        SharedTray(bookings: bookings, pose: pose) { props.onOpenRide(["id": $0]) }
+        SharedTray(bookings: bookings, pose: pose, open: actions.open)
           .padding(.leading, 16)
           .padding(.trailing, bounds.strip(pose) == nil ? BoardButton.size + 28 : 16)
           .padding(.bottom, 12)
@@ -152,9 +158,12 @@ struct TripsHomeView: ExpoSwiftUI.View {
   // The trips that are over, or the way back from them.
   private func look(_ page: TripsPage) -> SidebarTool? {
     guard page.past.any || page.past.shown else { return nil }
+    let turn = {
+      asked = true
+      props.onLook([:])
+    }
     return page.past.shown
-      ? SidebarTool(title: "Coming trips", symbol: "chevron.backward") { props.onLook([:]) }
-      : SidebarTool(title: "Past trips", symbol: "clock.arrow.circlepath") { props.onLook([:]) }
+      ? SidebarTool(title: "Coming trips", symbol: "chevron.backward", act: turn) : SidebarTool(title: "Past trips", symbol: "clock.arrow.circlepath", act: turn)
   }
 
   // MARK: What the page asks of the screen
@@ -162,7 +171,10 @@ struct TripsHomeView: ExpoSwiftUI.View {
   private var actions: RideActions {
     RideActions(
       act: { props.onAct(["id": $0]) },
-      open: { props.onOpenRide(["id": $0]) },
+      open: {
+        asked = true
+        props.onOpenRide(["id": $0])
+      },
       board: {
         guard let open = page?.opened?.open else { return }
         if let opens = open.opens { return props.onAct(["id": opens.id]) }
@@ -193,15 +205,6 @@ extension VerticalAlignment {
   static let openRide = VerticalAlignment(OpenRide.self)
 }
 
-extension Transaction {
-  // How the page goes from one ride to another: at once for whoever asked for less motion.
-  static func change(still: Bool) -> Transaction {
-    var change = Transaction(animation: still ? nil : .smooth(duration: 0.35))
-    change.disablesAnimations = still
-    return change
-  }
-}
-
 // What a ride asks of the page.
 struct RideActions {
   var act: (String) -> Void
@@ -215,6 +218,7 @@ private struct LinesPage: View {
   let page: TripsPage
   let pose: PagePose
   let zoom: Namespace.ID
+  let answers: Bool
   let bookings: SharedBookings
   let actions: RideActions
   let reload: () async -> Void
@@ -222,7 +226,6 @@ private struct LinesPage: View {
   @State private var place = ScrollPosition(idType: String.self)
   // The rides in sight.
   @State private var seen: [String] = []
-  @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @Environment(\.dynamicTypeSize) private var type
   @ScaledMetric private var row = SharedTray.row
 
@@ -299,11 +302,11 @@ private struct LinesPage: View {
     .onChange(of: page.opened?.id, initial: true) { before, opened in
       guard let opened else { return }
       // The first place is where it starts, not a way there.
-      withTransaction(.change(still: reduceMotion || before == opened)) { place.scrollTo(id: opened, anchor: .top) }
+      Motion.change(moves: answers && before != opened) { place.scrollTo(id: opened, anchor: .top) }
     }
     // It may stand open already, out of sight.
     .onChange(of: bookings.sought) { _, sought in
-      if let sought { withTransaction(.change(still: reduceMotion)) { place.scrollTo(id: sought.ride, anchor: .top) } }
+      if let sought { Motion.change(moves: true) { place.scrollTo(id: sought.ride, anchor: .top) } }
     }
   }
 

@@ -169,10 +169,6 @@ export const Message = UiSchema.TaggedEnum({
 	Wall: {result: WallRead}
 })
 
-function layoutOf(read: WallRead) {
-	return Option.map(AsyncResult.value(read), wall => Array.map(Wall.drawn(wall), Struct.pick(['health', 'id'])))
-}
-
 // What a tile offers to end for good.
 function removalOf(read: WallRead, id: TileId) {
 	return pipe(
@@ -406,7 +402,6 @@ export function wallApp(name: string, options: WallOptions) {
 						? step
 						: step.run(showRange($.model.route, message.range))
 				},
-				// The wall is drawn anew only when what needs a look changes; figures change in place.
 				Wall: ($, message) => {
 					const step = $.evolve({
 						asking: Option.filter($.model.asking, asked =>
@@ -421,10 +416,7 @@ export function wallApp(name: string, options: WallOptions) {
 					) {
 						return step.evolve({failure: Option.some(NOWHERE)}).run(toWall($.model.route))
 					}
-					return Option.isNone(AsyncResult.value($.model.wall)) ||
-						Equal.equals(layoutOf($.model.wall), layoutOf(message.result))
-						? step
-						: step.viewTransition(['design-page'])
+					return step
 				}
 			}
 		}),

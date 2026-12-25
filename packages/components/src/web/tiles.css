@@ -48,11 +48,17 @@
 	grid-template-columns: minmax(0, 1fr);
 	color: var(--fg);
 	text-decoration: none;
-	transition: scale 160ms ease-out;
+	transition: scale var(--motion) ease-out;
 	-webkit-tap-highlight-color: transparent;
 }
 .ui-tile > a:active {
 	scale: 0.97;
+}
+@media (prefers-reduced-motion: reduce) {
+	.ui-tile > a:active {
+		scale: none;
+		opacity: 0.6;
+	}
 }
 
 .ui-tile-cover {

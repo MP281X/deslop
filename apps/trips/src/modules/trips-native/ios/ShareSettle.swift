@@ -221,7 +221,7 @@ final class SharedBookings {
   }
 
   private func show(_ next: [Share]) {
-    withTransaction(.change(still: UIAccessibility.isReduceMotionEnabled)) { shares = next }
+    Motion.change(moves: true) { shares = next }
   }
 
   func retry(_ share: Share) async {

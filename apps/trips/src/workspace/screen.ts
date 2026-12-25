@@ -226,14 +226,10 @@ function withBoard($: Step, board: BoardRead) {
 	)
 	const live = isSavedRead($.model.board) === isSavedRead(board)
 	if (same && live && !answered) return next
-	const settled = next.evolve({
+	return next.evolve({
 		...holding(next.model, heldRide(next.model, $.props)),
 		returned: Option.filter(next.model.returned, () => !answered)
 	})
-	// The first rides simply stand there, and so do the same ones.
-	return Option.isNone(shownRides($.model)) || (same && Equal.equals(settled.model.held, $.model.held))
-		? settled
-		: settled.viewTransition(['design-page'])
 }
 
 // Opens or closes a ticket. The Live Activity's link is used up by it, so its next tap counts again.
@@ -356,12 +352,11 @@ export const update = {
 			// Control Centre or a call came over the screen: nobody left it.
 			onNone: () => step,
 			onSome: left => {
-				const settled = step.evolve({
+				const back = step.evolve({
 					...holding(step.model, heldRide(step.model, $.props)),
 					left: Option.none(),
 					returned: Option.some(now)
 				})
-				const back = Equal.equals(settled.model.held, $.model.held) ? settled : settled.viewTransition(['design-page'])
 				// The Live Activity's link may be what brought them back.
 				return Option.isNone(ticketLinkOf($.model.route)) &&
 					pipe(left, DateTime.addDuration(GLANCED), DateTime.isLessThan(now))

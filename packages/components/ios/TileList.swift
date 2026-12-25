@@ -64,7 +64,6 @@ struct TileListView: ExpoSwiftUI.View {
   @Environment(\.pageReturns) private var returns
   @Environment(\.horizontalSizeClass) private var width
   @Environment(\.dynamicTypeSize) private var text
-  @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
   init(props: TileListProps) {
     self.props = props
@@ -79,10 +78,10 @@ struct TileListView: ExpoSwiftUI.View {
     guard let nextShape = try? JSONDecoder().decode(TileShape.self, from: Data(feed.shape.utf8)),
       let next = try? JSONDecoder().decode([TileContent].self, from: Data(feed.tiles.utf8))
     else { return }
-    // A tile or a few that come or go move; another list altogether stands there at once.
-    let few = !tiles.isEmpty && !next.isEmpty && abs(tiles.count - next.count) <= 12
+    // The others close up where the person deleted one.
+    let deleted = tiles.contains { tile in tile.pending == true && !next.contains { $0.id == tile.id } }
     let held = position.held()
-    withAnimation(few && !reduceMotion ? .smooth(duration: 0.3) : nil) {
+    Motion.change(moves: deleted) {
       tiles = next
       shape = nextShape
     }
@@ -137,7 +136,7 @@ struct TileListView: ExpoSwiftUI.View {
     .contentMargins(.trailing, max(10, pose?.insets.trailing ?? 0), for: .scrollContent)
     .ignoresSafeArea(.container, edges: .horizontal)
     .scrollIndicators(.hidden)
-    .onChange(of: returns) { position.start(animated: !reduceMotion) }
+    .onChange(of: returns) { position.start(animated: !Motion.still) }
     .background { ListPlace(position: position, leads: pose?.across != false) }
     .onChange(of: Pose(room: pose?.room, text: text, wide: wide, width: width, window: pose?.window)) {
       position.save()
