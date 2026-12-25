@@ -1,20 +1,25 @@
 // The graphics chip, and the little of WebGL a look needs. One for the page: every look shares it, the land's numbers and the clay.
 import {Array, Function, MutableHashMap, Number, Option, Predicate, String, pipe} from 'effect'
 
+import {Fours} from './fours.ts'
 import type {Look} from './look.ts'
 
 import type {Camera} from '#game/camera.ts'
 import {TOP} from '#game/rider.ts'
+import type {Rider} from '#game/rider.ts'
 import {TICKS} from '#game/world.ts'
 import type {World} from '#game/world.ts'
 import type {Ground} from '#land/ground.ts'
-import {scarfOf} from '#rig/colours.ts'
+import {dyeOf} from '#rig/colours.ts'
+import type {List, Lists} from '#rig/far.ts'
 import type {Figures, Skin} from '#rig/figures.ts'
-import {clamp, mix, smooth} from '#rig/space.ts'
+import {clamp, length, mix, smooth} from '#rig/space.ts'
 
 // How many numbers every program can read, see COMMON in paint.ts.
 const FRAME = 288
 const CHANNELS = [0, 1, 2]
+// The textures every program may read, each in its own slot.
+const TEXTURES = ['paint', 'ring', 'tile']
 // The land as the chip knows it: a ring of rows, one every metre along the way, from a little behind you to as far as one can see. GROUND in paint.ts reads it.
 const ROWS = 1024
 // Rows of another land measured for one picture.
@@ -57,7 +62,8 @@ export class Program {
 	private readonly layout: WebGLVertexArrayObject
 	private readonly sources: readonly [corner: string, dot: string]
 	private shaders: readonly WebGLShader[] = []
-	private readonly places = MutableHashMap.empty<string, WebGLUniformLocation>()
+	// Where each of its numbers goes, by name.
+	private readonly places: Record<string, WebGLUniformLocation> = {}
 
 	constructor(gl: WebGL2RenderingContext, sources: readonly [corner: string, dot: string], options: ProgramOptions) {
 		this.gl = gl
@@ -108,17 +114,11 @@ export class Program {
 		for (const n of Array.makeBy(Predicate.isNumber(count) ? count : 0, Function.identity)) {
 			const name = String.replace(this.gl.getActiveUniform(this.program, n)?.name ?? '', '[0]', '')
 			const place = this.gl.getUniformLocation(this.program, name)
-			if (Predicate.isNotNull(place)) MutableHashMap.set(this.places, name, place)
+			if (Predicate.isNotNull(place)) this.places[name] = place
 		}
 		this.gl.useProgram(this.program)
-		this.give('paint', place => {
-			this.gl.uniform1i(place, 0)
-		})
-		this.give('ring', place => {
-			this.gl.uniform1i(place, 1)
-		})
-		this.give('tile', place => {
-			this.gl.uniform1i(place, 2)
+		Array.forEach(TEXTURES, (name, n) => {
+			this.gl.uniform1i(this.gl.getUniformLocation(this.program, name), n)
 		})
 	}
 
@@ -130,47 +130,36 @@ export class Program {
 		this.gl.drawArraysInstanced(this.gl.TRIANGLES, 0, 3, 1)
 	}
 
-	// A name the program does not read is left out.
-	private give(name: string, write: (place: WebGLUniformLocation) => void) {
-		pipe(this.places, MutableHashMap.get(name), Option.map(write))
-	}
-
 	use() {
 		this.gl.useProgram(this.program)
 	}
 
-	// Give a program its numbers: one, or a list of ones, threes or fours.
+	// Give a program its numbers: one, or a list of ones, threes or fours. A name it does not read is left out.
 	one(name: string, value: number) {
-		this.give(name, place => {
-			this.gl.uniform1f(place, value)
-		})
+		const place = this.places[name]
+		if (Predicate.isNotUndefined(place)) this.gl.uniform1f(place, value)
 	}
 
 	ones(name: string, list: Float32Array) {
-		this.give(name, place => {
-			this.gl.uniform1fv(place, list)
-		})
+		const place = this.places[name]
+		if (Predicate.isNotUndefined(place)) this.gl.uniform1fv(place, list)
 	}
 
 	threes(name: string, list: Float32Array) {
-		this.give(name, place => {
-			this.gl.uniform3fv(place, list)
-		})
+		const place = this.places[name]
+		if (Predicate.isNotUndefined(place)) this.gl.uniform3fv(place, list)
 	}
 
 	fours(name: string, list: Float32Array) {
-		this.give(name, place => {
-			this.gl.uniform4fv(place, list)
-		})
+		const place = this.places[name]
+		if (Predicate.isNotUndefined(place)) this.gl.uniform4fv(place, list)
 	}
 }
 
 export type Mesh = {
 	readonly corners: WebGLBuffer
-	readonly count: number
 	readonly grain: number
-	readonly marks: number
-	readonly outside: number
+	readonly lists: Lists
 	// Its corners as they came, for who grows something on them.
 	readonly skin: Uint8Array
 	readonly triangles: WebGLBuffer
@@ -180,18 +169,19 @@ export type Mesh = {
 class Shipment {
 	readonly mesh: Mesh
 	private readonly gl: WebGL2RenderingContext
-	private readonly shape: Skin
+	private readonly corners: Uint8Array
+	private triangles: Uint8Array
 	private bytes = 0
+	private isSent = false
 
 	constructor(gl: WebGL2RenderingContext, shape: Skin) {
 		this.gl = gl
-		this.shape = shape
+		this.corners = shape.corners
+		this.triangles = new Uint8Array(shape.lists.triangles.buffer)
 		this.mesh = {
 			corners: gl.createBuffer(),
-			count: shape.count,
 			grain: shape.grain,
-			marks: shape.marks,
-			outside: shape.outside,
+			lists: shape.lists,
 			skin: shape.corners,
 			triangles: gl.createBuffer()
 		}
@@ -214,24 +204,30 @@ class Shipment {
 
 	// So many more bytes. Says whether all of it is there.
 	send(most: number) {
-		const long = this.shape.corners.length
+		if (this.isSent) return true
+		const long = this.corners.length
 		// Or the triangles would land in the layout drawn last.
 		// oxlint-disable-next-line unicorn/no-null -- WebGL closes a layout with null
 		this.gl.bindVertexArray(null)
-		const corners = this.pour(this.gl.ARRAY_BUFFER, this.mesh.corners, this.shape.corners, {from: this.bytes, most})
+		const corners = this.pour(this.gl.ARRAY_BUFFER, this.mesh.corners, this.corners, {from: this.bytes, most})
 		this.bytes += corners
-		this.bytes += this.pour(this.gl.ELEMENT_ARRAY_BUFFER, this.mesh.triangles, this.shape.triangles, {
+		this.bytes += this.pour(this.gl.ELEMENT_ARRAY_BUFFER, this.mesh.triangles, this.triangles, {
 			from: this.bytes - long,
 			most: most - corners
 		})
-		return this.bytes === long + this.shape.triangles.length
+		this.isSent = this.bytes === long + this.triangles.length
+		if (this.isSent) {
+			this.triangles = new Uint8Array()
+			this.mesh.lists.sent()
+		}
+		return this.isSent
 	}
 }
 
 export class Stage {
 	readonly gl: WebGL2RenderingContext
 	// What every program reads in this picture.
-	private readonly frame = new Float32Array(FRAME)
+	private readonly frame = new Fours(FRAME / 4)
 
 	private readonly figures: Figures
 	private readonly shared: WebGLBuffer
@@ -276,10 +272,15 @@ export class Stage {
 		return program
 	}
 
-	// All side by side, or while somebody rides one ahead, so the picture on the screen never waits for them. `true` hands over to the next frame.
-	*ready(options: {readonly isRiding: boolean}) {
+	// The programs handed over since the last time.
+	take() {
 		const programs = this.programs
 		this.programs = []
+		return programs
+	}
+
+	// All side by side, or while somebody rides one ahead, so the picture on the screen never waits for them. `true` hands over to the next frame.
+	*ready(programs: readonly Program[], options: {readonly isRiding: boolean}) {
 		if (!options.isRiding) for (const program of programs) program.build()
 		const steps = Array.map(programs, (program, n) => ({next: programs[Number.increment(n)], program}))
 		for (const step of steps) {
@@ -361,17 +362,32 @@ export class Stage {
 		return layout
 	}
 
-	private read(input: InputOptions) {
+	private point(input: InputOptions, copy: number) {
 		const type = input.type ?? this.gl.FLOAT
 		const stride = input.stride ?? 0
-		const offset = input.offset ?? 0
-		this.gl.enableVertexAttribArray(input.at)
+		const offset = (input.offset ?? 0) + copy * stride
 		if (input.isWhole === true) this.gl.vertexAttribIPointer(input.at, input.size, type, stride, offset)
 		else this.gl.vertexAttribPointer(input.at, input.size, type, input.isUnit ?? false, stride, offset)
+	}
+
+	// The open layout reads its copies from this one on. WebGL cannot begin at a later one by itself.
+	skip(buffer: WebGLBuffer, inputs: readonly InputOptions[], copy: number) {
+		this.gl.bindBuffer(this.gl.ARRAY_BUFFER, buffer)
+		for (const input of inputs) this.point(input, copy)
+	}
+
+	private read(input: InputOptions) {
+		this.gl.enableVertexAttribArray(input.at)
+		this.point(input, 0)
 		if (input.each === true) this.gl.vertexAttribDivisor(input.at, 1)
 	}
 
 	// A figure's shape on the chip, once it is there. With `most` it goes there by so many bytes each time one asks, so that no picture waits for it.
+	// Whether a figure is on this phone.
+	has(figure: string, name: string) {
+		return Option.isSome(this.figures.shape(figure, name))
+	}
+
 	mesh(figure: string, name: string, most = Infinity) {
 		const key = `${figure} ${name}`
 		return pipe(
@@ -389,21 +405,21 @@ export class Stage {
 		)
 	}
 
-	// Copies of a figure whose layout is open. `isSmooth` leaves out the loose strokes between its skin and the marks painted on it.
-	trace(mesh: Mesh, look: Pick<Look, 'isSmooth'>, copies = 1) {
+	// Copies of a figure whose layout is open, with one of its lists of triangles. `isSmooth` leaves out the loose strokes between its skin and the marks painted on it.
+	trace(mesh: Mesh, list: List, look: Pick<Look, 'isSmooth'>, copies = 1) {
 		this.gl.drawElementsInstanced(
 			this.gl.TRIANGLES,
-			look.isSmooth ? mesh.outside : mesh.count,
+			look.isSmooth ? list.outside : list.count,
 			this.gl.UNSIGNED_SHORT,
-			0,
+			list.at * 2,
 			copies
 		)
-		if (!look.isSmooth || mesh.marks === mesh.count) return
+		if (!look.isSmooth || mesh.lists.marks === 0) return
 		this.gl.drawElementsInstanced(
 			this.gl.TRIANGLES,
-			mesh.count - mesh.marks,
+			mesh.lists.marks,
 			this.gl.UNSIGNED_SHORT,
-			mesh.marks * 2,
+			(list.at + list.count - mesh.lists.marks) * 2,
 			copies
 		)
 	}
@@ -458,7 +474,7 @@ export class Stage {
 			this.row[Number.increment(n * 4)] =
 				((here[right] ?? 0) - (here[left] ?? 0)) / ((ACROSS[right] ?? 0) - (ACROSS[left] ?? 0))
 			this.row[n * 4 + 2] = ((after[n] ?? 0) - (before[n] ?? 0)) / 2
-			const slope = Math.hypot(this.row[Number.increment(n * 4)] ?? 0, this.row[n * 4 + 2] ?? 0)
+			const slope = length(this.row[Number.increment(n * 4)] ?? 0, this.row[n * 4 + 2] ?? 0)
 			this.row[n * 4 + 3] = land.hasWalls(s) ? smooth(steep[0], steep[1], slope) : 0
 		})
 		// The last column is for what is the same all across.
@@ -480,40 +496,47 @@ export class Stage {
 	private colour(world: World, origin: number) {
 		const view = world.land.view(world.mine.rider.s)
 		const turned = world.land.turned(world.mine.rider.s)
-		this.frame[52] = view.border - origin
-		this.frame[53] = turned
+		this.frame.list[52] = view.border - origin
+		this.frame.list[53] = turned
 		// The way without end has no edge at its sides.
-		this.frame[54] = world.land.hasWalls(world.mine.rider.s) ? 1 : 0
+		this.frame.list[54] = world.land.hasWalls(world.mine.rider.s) ? 1 : 0
 		for (const n of CHANNELS) {
-			this.frame[56 + n] = mix(view.behind.sky[39 + n] ?? 0, view.ahead.sky[39 + n] ?? 0, turned)
-			this.frame[91 + n * 4] = view.behind.grass[n] ?? 0
-			this.frame[135 + n * 4] = view.ahead.grass[n] ?? 0
+			this.frame.list[56 + n] = mix(view.behind.sky[39 + n] ?? 0, view.ahead.sky[39 + n] ?? 0, turned)
+			this.frame.list[91 + n * 4] = view.behind.grass[n] ?? 0
+			this.frame.list[135 + n * 4] = view.ahead.grass[n] ?? 0
 			Array.forEach(TONES, (tone, slot) => {
-				this.frame[88 + slot * 4 + n] = view.behind.paint[tone * 3 + n] ?? 0
-				this.frame[132 + slot * 4 + n] = view.ahead.paint[tone * 3 + n] ?? 0
+				this.frame.list[88 + slot * 4 + n] = view.behind.paint[tone * 3 + n] ?? 0
+				this.frame.list[132 + slot * 4 + n] = view.ahead.paint[tone * 3 + n] ?? 0
 			})
 			for (const tone of HEAVENS) {
-				this.frame[176 + tone * 4 + n] = view.behind.sky[tone * 3 + n] ?? 0
-				this.frame[228 + tone * 4 + n] = view.ahead.sky[tone * 3 + n] ?? 0
+				this.frame.list[176 + tone * 4 + n] = view.behind.sky[tone * 3 + n] ?? 0
+				this.frame.list[228 + tone * 4 + n] = view.ahead.sky[tone * 3 + n] ?? 0
 			}
 		}
 	}
 
+	// One of the next giants, for the ground under it and the glow of its heart.
+	private near(n: number, world: World, camera: Camera) {
+		const giant = world.sight[n]
+		if (Predicate.isUndefined(giant)) {
+			this.frame.put(44 + n * 4, 0, 0, 1e5, 0)
+			this.frame.put(64 + n * 4, 0, 0, 1e5, -1)
+			return
+		}
+		const x = giant.x + giant.aside
+		const z = camera.origin - giant.s
+		this.frame.put(44 + n * 4, x, 0, -z, giant.shadow())
+		this.frame.put(64 + n * 4, x, giant.y + giant.heart + giant.rise(), z + giant.front, world.mine.rider.heat)
+	}
+
 	// The first thing of every picture: what all programs read, in the order of COMMON's Frame, the land's numbers and the picture's size.
 	share(world: World, camera: Camera) {
-		this.learn(world.land, world.mine.rider.s)
-		this.frame.set(camera.clip, 0)
-		this.frame.set([...camera.eye, 1], 16)
-		this.frame.set([Math.floor(world.time * TICKS) / TICKS, world.time, world.mine.rider.heat, camera.pixels], 20)
-		this.frame.set(
-			[
-				(camera.origin + 1024) % 1024,
-				world.mine.rider.x,
-				world.mine.rider.s - camera.origin,
-				clamp(world.mine.rider.speed() / TOP, 0, 1)
-			],
-			24
-		)
+		const mine: Rider = world.mine.rider
+		this.learn(world.land, mine.s)
+		this.frame.list.set(camera.clip, 0)
+		this.frame.put(16, camera.eye[0], camera.eye[1], camera.eye[2], camera.reach)
+		this.frame.put(20, Math.floor(world.time * TICKS) / TICKS, world.time, mine.heat, camera.pixels)
+		this.frame.put(24, (camera.origin + 1024) % 1024, mine.x, mine.s - camera.origin, clamp(mine.speed() / TOP, 0, 1))
 		for (const figure of world.figures) {
 			const ground = Number.max(world.land.height(figure.rider.x, figure.rider.s), world.land.water(figure.rider.s))
 			const high = figure.rider.y - ground
@@ -521,49 +544,32 @@ export class Stage {
 			const isMine = figure === world.mine
 			const wide = 1.35 * (isMine ? Number.min(2.2, 1 + high * 0.04) : clamp(1 - high * 0.018, 0.45, 1))
 			const s = isMine ? camera.below.s : figure.rider.s
-			this.frame.set([figure.rider.x, high, s - camera.origin, wide], 28 + figure.place * 4)
-			this.frame.set(scarfOf(figure.place, figure.person), 72 + figure.place * 4)
-			this.frame[75 + figure.place * 4] = figure.rider.heat
-			this.frame[284 + figure.place] = figure.person
+			this.frame.put(28 + figure.place * 4, figure.rider.x, high, s - camera.origin, wide)
+			this.frame.put(72 + figure.place * 4, dyeOf(figure, 0), dyeOf(figure, 1), dyeOf(figure, 2), figure.rider.heat)
+			this.frame.list[284 + figure.place] = figure.person
 		}
 		const pace = world.mine.slow / 60
-		this.frame.set([world.mine.rider.vx * pace, world.mine.rider.vy * pace, -world.mine.rider.vs * pace], 280)
+		this.frame.put(280, mine.vx * pace, mine.vy * pace, -mine.vs * pace, 0)
 		// Two giants at most darken the ground.
-		this.frame.set([0, 0, 1e5, 0, 0, 0, 1e5, 0], 44)
-		this.frame.set([0, 0, 1e5, 99, 0, 0, 1e5, -1, 0, 0, 1e5, -1], 60)
-		pipe(
-			world.sight,
-			Array.take(2),
-			Array.forEach((giant, n) => {
-				this.frame.set([giant.x + giant.aside, 0, giant.s - camera.origin, giant.shadow()], 44 + n * 4)
-				this.frame.set(
-					[
-						giant.x + giant.aside,
-						giant.y + giant.heart + giant.rise(),
-						camera.origin - giant.s + giant.front,
-						world.mine.rider.heat
-					],
-					64 + n * 4
-				)
-			})
-		)
-		for (const pieces of Array.filter(world.pieces, one => one.isBurst())) {
-			this.frame.set(
-				[
+		for (const n of [0, 1]) this.near(n, world, camera)
+		this.frame.put(60, 0, 0, 1e5, 99)
+		for (const pieces of world.pieces) {
+			if (pieces.isBurst()) {
+				this.frame.put(
+					60,
 					pieces.giant.x + pieces.giant.aside,
 					pieces.giant.y + pieces.giant.heart,
 					camera.origin - pieces.giant.s + pieces.giant.front,
 					pieces.age
-				],
-				60
-			)
+				)
+			}
 		}
 		this.colour(world, camera.origin)
 		const eye = camera.origin - camera.eye[2]
-		this.frame[55] = world.land.water(eye)
-		this.frame[59] = world.land.base(eye)
+		this.frame.list[55] = world.land.water(eye)
+		this.frame.list[59] = world.land.base(eye)
 		this.gl.bindBuffer(this.gl.UNIFORM_BUFFER, this.shared)
-		this.gl.bufferSubData(this.gl.UNIFORM_BUFFER, 0, this.frame)
+		this.gl.bufferSubData(this.gl.UNIFORM_BUFFER, 0, this.frame.list)
 		this.gl.viewport(0, 0, camera.width, camera.height)
 	}
 }

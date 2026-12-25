@@ -4,7 +4,7 @@ import {Array, Number, Option, pipe} from 'effect'
 import type {Rider, Spot} from './rider.ts'
 import type {World} from './world.ts'
 
-import {add, clamp, cross, dot, mix, normal, scale, smooth, sub} from '#rig/space.ts'
+import {add, clamp, cross, dot, length, mix, normal, scale, smooth, sub} from '#rig/space.ts'
 import type {Vector} from '#rig/space.ts'
 
 const NEAR = 0.4
@@ -19,10 +19,11 @@ export class Camera {
 	origin = 0
 	readonly clip = new Float32Array(16)
 	eye: Vector = [0, 0, 0]
-	// Which way it looks, how far one sees to each side of that, and how many pixels a metre has one metre away.
-	yaw = 0
-	half = 0
+	// How many pixels a metre has one metre away.
 	pixels = 0
+	// How many pixels an edge may be off without anybody seeing it, and how much of the grass' reach is drawn.
+	rough = 1
+	reach = 1
 	// The picture's size in pixels.
 	width = 1
 	height = 1
@@ -61,6 +62,12 @@ export class Camera {
 		this.width = width
 		this.height = height
 		this.aspect = aspect
+	}
+
+	// A phone that cannot keep up is spared such a share of the drawing, see ease.ts: things get coarser and the grass ends sooner, too slowly to notice.
+	spare(share: number, dt: number) {
+		this.rough = mix(this.rough, 1 + share * 2, clamp(dt * 3, 0, 1))
+		this.reach = mix(this.reach, 1 - share * 0.4, clamp(dt * 3, 0, 1))
 	}
 
 	// Everything it follows, softly. `dt` are seconds, `rate` how fast it catches up.
@@ -159,8 +166,6 @@ export class Camera {
 			pitch,
 			Math.atan2(world.mine.rider.y + 2.4 - y, Math.hypot(dx, ds)) - Math.atan(open * 0.84)
 		)
-		this.yaw = yaw
-		this.half = Math.atan(open * Number.max(1, this.aspect)) + 0.35
 		this.pixels = this.height / 2 / open
 		this.origin = Math.floor(world.mine.rider.s / BLOCK) * BLOCK
 		this.aim(
@@ -225,5 +230,26 @@ export class Camera {
 		this.front = front
 		this.wide = wide
 		this.tall = tall
+	}
+
+	// Whether one sees any of a ball that far from the eye.
+	looks(x: number, y: number, z: number, reach: number) {
+		const ahead = x * this.front[0] + y * this.front[1] + z * this.front[2]
+		const across = Math.abs(x * this.right[0] + y * this.right[1] + z * this.right[2])
+		const above = Math.abs(x * this.top[0] + y * this.top[1] + z * this.top[2])
+		return (
+			across * this.wide - ahead <= reach * Math.sqrt(1 + this.wide * this.wide) &&
+			above * this.tall - ahead <= reach * Math.sqrt(1 + this.tall * this.tall)
+		)
+	}
+
+	// The same for a ball in the world, counted like the eye.
+	holds(x: number, y: number, z: number, reach: number) {
+		return this.looks(x - this.eye[0], y - this.eye[1], z - this.eye[2], reach)
+	}
+
+	// How many dots a metre has where a ball is nearest.
+	dots(x: number, y: number, z: number, reach: number) {
+		return this.pixels / Number.max(length(x - this.eye[0], y - this.eye[1], z - this.eye[2]) - reach, 0.5)
 	}
 }

@@ -156,13 +156,7 @@ export class Notes extends Context.Service<Notes>()('@deslop/stash/notes/server/
 			findNote: writes.findNote,
 			get,
 			picture: Effect.fn('Notes.picture')((id: NoteId, position: number, asked: Asked = WHOLE) =>
-				publication(
-					id,
-					writes.pictures.picture({noteId: id, position}).pipe(
-						Effect.flatMap(row => files.read(row, position, asked)),
-						asNotesError
-					)
-				)
+				asNotesError(files.read({noteId: id, position}, asked, effect => publication(id, effect)))
 			),
 			// Publish only complete, immutable folders. The committed row is the pointer, even after a crash.
 			read: Effect.fn('Notes.read')(

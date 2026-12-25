@@ -2,7 +2,7 @@ import {assert, it} from '@effect/vitest'
 
 import {Array, Cause, Effect, Exit, Layer, MutableList, Option, Predicate, References, Schema, Tracer} from 'effect'
 
-import {answered, detached, layerAnswers, withOutcome} from './spans.ts'
+import {answered, answersHere, detached, layerAnswers, withOutcome} from './spans.ts'
 
 class RefusedError extends Schema.TaggedError<RefusedError, {readonly brand: unique symbol}>()('RefusedError', {}) {}
 
@@ -140,5 +140,30 @@ it.effect(
 			]
 		)
 		assert.strictEqual(named(recorder.spans, 'Spec.read').attributes.get('failure'), 'Gone.')
+	})
+)
+
+it.effect(
+	'ends only the marked span cleanly via answersHere while leaving the error unanswered for outer spans',
+	Effect.fnUntraced(function* () {
+		const recorder = recording()
+		const context = yield* Layer.build(Layer.provide(layerAnswers, Layer.succeed(Tracer.Tracer, recorder.tracer)))
+		yield* GoneError.make({message: 'Timed out.'}).pipe(
+			Effect.tapError(() => answersHere(answered({}))),
+			Effect.withSpan('Spec.attempt'),
+			Effect.withSpan('Spec.outer'),
+			Effect.provideContext(context),
+			Effect.exit
+		)
+		assert.deepStrictEqual(
+			Array.map(MutableList.toArray(recorder.spans), span =>
+				Predicate.isTagged(span.status, 'Ended') ? [span.name, Exit.isSuccess(span.status.exit)] : []
+			),
+			[
+				['Spec.outer', false],
+				['Spec.attempt', true]
+			]
+		)
+		assert.strictEqual(named(recorder.spans, 'Spec.attempt').attributes.get('failure'), 'Timed out.')
 	})
 )

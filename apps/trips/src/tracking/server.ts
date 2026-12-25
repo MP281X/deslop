@@ -1,4 +1,4 @@
-import {Array, Context, DateTime, Effect, Layer, MutableHashMap, Option, Schema, String, Struct} from 'effect'
+import {Array, Context, DateTime, Effect, Function, Layer, MutableHashMap, Option, Schema, String, Struct} from 'effect'
 
 import {HttpClient, HttpClientRequest} from 'effect/http'
 import {SqlClient, SqlSchema} from 'effect/sql'
@@ -9,7 +9,7 @@ import {fetchDecoded, okJson, okText} from '@deslop/runtime/shared/fetch'
 import {withOutcome} from '@deslop/runtime/shared/spans'
 
 import {Lookups} from './contract.ts'
-import {FlightAware} from './flightaware.ts'
+import {FlightAware, asLookupError} from './flightaware.ts'
 import {migrations} from './migrations.ts'
 import {designatorOf, flightTracking, isDue, pickFlight, providerOf, trackingIdentity} from './status.ts'
 import type {TrackingIdentity} from './status.ts'
@@ -30,7 +30,7 @@ const italo = Effect.fnUntraced(function* (train: Ride, now: DateTime.Utc) {
 		trainRequest(`https://italoinviaggio.italotreno.com/api/RicercaTrenoService?TrainNumber=${train.number}`),
 		okJson(Italo.fromItalo),
 		'20 seconds'
-	)
+	).pipe(asLookupError)
 	return italoTracking(answer, train, now)
 })
 
@@ -40,13 +40,13 @@ const trenitalia = Effect.fnUntraced(function* (train: Ride, now: DateTime.Utc) 
 		trainRequest(`${VIAGGIATRENO}/cercaNumeroTrenoTrenoAutocomplete/${train.number}`),
 		okText,
 		'20 seconds'
-	)
+	).pipe(asLookupError)
 	return yield* lookupTrenitalia(train, now, answer, (origin, day) =>
 		fetchDecoded(
 			trainRequest(`${VIAGGIATRENO}/andamentoTreno/${origin}/${train.number}/${day}`),
 			okJson(TrenitaliaRun.fromTrenitalia),
 			'20 seconds'
-		)
+		).pipe(asLookupError)
 	)
 })
 
@@ -89,8 +89,8 @@ export class Tracking extends Context.Service<Tracking>()('@deslop/trips/trackin
 				const live = yield* withOutcome(providers[provider](ride, now))
 				if (Option.isSome(live)) yield* rides.replace(ride, Ride.make(Struct.assign(ride, {live})))
 			},
-			// The operators are not callers of ours: their requests carry no trace context.
-			Effect.provideService(HttpClient.TracerPropagationEnabled, false),
+			// The operators' addresses name the train, its station and its day.
+			Effect.provideService(HttpClient.TracerDisabledWhen, Function.constTrue),
 			Effect.withSpan('Tracking.lookup'),
 			Effect.provideContext(http),
 			Effect.ignore({log: 'Warn', message: 'A report could not be read'})

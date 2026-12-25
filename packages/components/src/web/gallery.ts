@@ -4,7 +4,7 @@ import {Array, Function, Option, Record} from 'effect'
 
 import type {Html} from 'effect/ui/html'
 
-import {AnswerLead, AnswerRows} from './answer.ts'
+import {AnswerCard, AnswerRows} from './answer.ts'
 import {TagLink, TagRail} from './article.ts'
 import {failureToast} from './components.ts'
 import {Button, IconButton} from './controls.ts'
@@ -13,7 +13,7 @@ import {Shell} from './shell.ts'
 import type {AccountOptions} from './shell.ts'
 import {Mark} from './status.ts'
 import {Tiles} from './tiles.ts'
-import {WallCard} from './wall.ts'
+import {WallCard, appIcon} from './wall.ts'
 
 import {Profile, SignedIn} from '#src/shared/model.ts'
 import type {Press} from '#src/shared/model.ts'
@@ -117,25 +117,28 @@ export function Gallery<M>(h: Html.H<M>, scheme: Scheme, still: Press) {
 				name: 'Stash',
 				retry: still
 			}),
-			// An answer in T3 Code: its parts with nothing around them.
+			// An answer in T3 Code: one grey line, a tap opens the list, only trouble gets colour.
 			h.div.class('ui-mcp').children(WallCard(h, {app: 'gateway', count: 3, noun: 'apps', tiles: WALL})),
 			h.div
 				.class('ui-mcp')
 				.children(
-					AnswerLead(h, {
-						note: {text: 'restarted 4 times this hour, out of memory', tone: Option.some('error')},
-						value: {text: 'Trips', tone: Option.none()}
-					}),
-					AnswerRows(h, [
-						{
-							end: '24m',
-							key: 'note',
-							lead: Mark(h, {symbol: 'link'}),
-							line: 'example.com',
-							title: 'A note with a title long enough that it has to end in an ellipsis on a narrow screen'
-						}
-					])
+					AnswerCard(h, {
+						body: AnswerRows(h, [
+							{
+								end: '24m',
+								key: 'note',
+								lead: Mark(h, {symbol: 'link'}),
+								line: 'example.com',
+								title: 'A note with a title long enough that it has to end in an ellipsis on a narrow screen'
+							}
+						]),
+						detail: 'restarted 4 times this hour, out of memory',
+						headline: 'Trips',
+						marks: [Mark(h, appIcon('trips'))],
+						tone: 'error'
+					})
 				),
+			h.div.class('ui-mcp').children(AnswerCard(h, {headline: 'No trips', marks: [Mark(h, appIcon('trips'))]})),
 			h.div
 				.class('ui-mcp')
 				.children(

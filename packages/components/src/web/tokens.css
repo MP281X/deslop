@@ -26,6 +26,12 @@
 	--line: color-mix(in srgb, var(--ink) 11%, transparent);
 	--frame: color-mix(in srgb, var(--ink) 18%, transparent);
 	--selected: color-mix(in srgb, var(--ink) 11%, var(--panel));
+	/* Where the keyboard stands: the line around a field or a button, and the ground of a row, which reads apart from an open one's in light too. */
+	--focus: color-mix(in srgb, var(--ink) 50%, transparent);
+	--focused: light-dark(
+		color-mix(in srgb, var(--ink) 18%, transparent),
+		color-mix(in srgb, var(--ink) 24%, transparent)
+	);
 	--scrim: oklch(0.08 0 0 / 50%);
 
 	/* State: green there is time, amber needs attention, red failed. Nothing is blue. */
@@ -36,12 +42,11 @@
 	--warning-text: light-dark(color-mix(in srgb, var(--warning), var(--ink) 35%), var(--warning));
 	--error-text: light-dark(color-mix(in srgb, var(--error), var(--ink) 35%), var(--error));
 
-	/* The dark square an app's icon stands on in a card in a chat, in both appearances; what is drawn on it is in the paper's white. */
-	--app-icon: oklch(0.16 0 0);
-
-	/* Geist Mono for everything on a page; a card in a chat takes Geist for its words, as the chat around it does. 14 px rows, 13 px body, 12 px meta and controls, 11 px axes and keys. */
+	/* Geist Mono for everything on a page; a card in a chat takes the chat's own type. 14 px rows, 13 px body, 12 px meta and controls, 11 px axes and keys. */
 	--font: var(--mono);
 	--mono: 'Geist Mono Variable', ui-monospace, monospace;
+	/* Only the one large number of a page, and an empty or lost page. */
+	--pixel: 'Geist Pixel Square', var(--mono);
 
 	/* One 4 px grid: 32 px controls, each taking a 44 px touch, a 48 px bar, 40 px rows, a 16 px gutter and a 350 px list beside an open item, whose detail takes the rest; a row's graph is 56 px. */
 	--control: 32px;
@@ -63,29 +68,29 @@
 	}
 }
 
-/* The app's one muted tint, on the choice shown, the one filled button and, where an app asks, on its reading progress and what is new to it; the label colour until an app names its own. Without specificity, so a page's own accent, such as Portfolio's orange, wins whatever order the sheets load in. */
+/* The app's one colour, on the choice shown, the one filled button and, where an app asks, on its reading progress and what is new to it; the label colour until an app names its own. Without specificity, so a page's own accent, such as Portfolio's orange, wins whatever order the sheets load in. */
 :where(:root) {
 	--accent: var(--ink);
 }
 
-/* Each app's muted, earthy tint, as APP_TINTS gives it to the iPhone. Never blue or purple. */
+/* Each app's own colour, as APP_TINTS gives it to the iPhone. Never blue or purple. */
 [data-app='deploy'] {
-	--accent: light-dark(#7f4a2c, #c49a7a);
+	--accent: light-dark(#1f7334, #8fd694);
 }
 [data-app='gateway'] {
-	--accent: light-dark(#b0476b, #ee8aa2);
+	--accent: light-dark(#b82e5c, #ff86a8);
 }
 [data-app='opm'] {
-	--accent: light-dark(#6f5220, #c2a06a);
+	--accent: light-dark(#6d6b00, #ffd21f);
 }
 [data-app='scope'] {
-	--accent: light-dark(#1f7f7c, #9be4df);
+	--accent: light-dark(#0f7673, #6fe3e0);
 }
 [data-app='stash'] {
-	--accent: light-dark(#8a6210, #e8c06e);
+	--accent: light-dark(#665b48, #efe6d3);
 }
 [data-app='trips'] {
-	--accent: light-dark(#3c6a4d, #8fb39b);
+	--accent: light-dark(#a84810, #ff9a5c);
 }
 
 /* Every scrollbar is thin and stands on the page's own surface. Its colour is inherited, and its width, which is not, has no specificity, so a strip that hides its own wins. */

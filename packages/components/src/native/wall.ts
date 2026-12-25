@@ -1,4 +1,4 @@
-import {Array, Function, Option, Predicate, Record, Schema, Struct, pipe} from 'effect'
+import {Array, Function, HashSet, Option, Predicate, Record, Schema, Struct, pipe} from 'effect'
 
 import {nativeComponents} from './components.ts'
 import {accountAlert, systemFailure} from './confirmation.ts'
@@ -17,7 +17,7 @@ import {TilePress, Wall, partColor, plansOf, tileColor} from '#src/shared/wall.t
 import type {Tile, WallScreenOptions} from '#src/shared/wall.ts'
 
 // What stands on the accent, as on the web.
-const ACTION_INK = {dark: '#06201f', light: '#ffffff'} as const
+const ACTION_INK = {dark: '#000000', light: '#ffffff'} as const
 
 type WallViewEncoded = {
 	readonly accent: string
@@ -72,11 +72,21 @@ function tileOf(tile: Tile, options: WallPageOptions, theme: Theme) {
 
 // The wall as its Swift view reads it.
 function wallTiles(options: WallPageOptions, theme: Theme) {
-	const wall = Option.getOrUndefined(options.screen.wall)
-	if (Predicate.isUndefined(wall)) return system.Progress<never>()
+	const found = Option.getOrUndefined(options.screen.wall)
+	if (Predicate.isUndefined(found)) return system.Progress<never>()
+	// The tiles fill the screen, so one more would move them all: what comes back while somebody looks waits until they look again, unless it needs a look or is opened.
+	const wall = Wall.make({
+		tiles: Array.filter(
+			found.tiles,
+			tile =>
+				tile.health !== 'fine' ||
+				Option.contains(options.screen.opened, tile.id) ||
+				!HashSet.has(options.screen.resting, tile.id)
+		)
+	})
 	const opened = standing(options.screen)
-	const plans = plansOf(wall, {opened: Option.isSome(opened)})
-	const tiles = Array.map(Wall.drawn(wall), tile => ({
+	const plans = plansOf(wall, opened)
+	const tiles = Array.map(Wall.drawn(wall, opened), tile => ({
 		...tileOf(tile, options, theme),
 		held: Array.map(Wall.held(wall, tile.id), held => tileOf(held, options, theme))
 	}))

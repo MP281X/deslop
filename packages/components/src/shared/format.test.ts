@@ -78,7 +78,7 @@ it('writes each number with its unit and keeps one precision per unit', () => {
 			'<1\u00A0ms',
 			'8.2\u00A0h',
 			'$0.03',
-			'<$0.01'
+			'<1¢'
 		]
 	)
 })

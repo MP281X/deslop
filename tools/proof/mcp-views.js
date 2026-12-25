@@ -11,17 +11,55 @@ import {openTools, startServer} from './servers.js'
 
 const WIDTHS = {narrow: 380, wide: 760}
 const THEMES = ['light', 'dark']
-// T3 paints the reply behind a view's transparent page and lists its tools as `<server>__<tool>`.
+// T3 Code's real host style variables (from ReadOnlyThreadTimeline W2 + ownerWindow default palettes).
 const HOST = {
 	dark: {
-		'--color-background-primary': '#121212',
-		'--color-text-primary': '#f2f2f2',
-		'--font-mono': 'ui-monospace, monospace'
+		'--border-radius-md': '0.625rem',
+		'--color-background-danger': '#301214',
+		'--color-background-info': '#3b82f6',
+		'--color-background-inverse': '#f5f5f5',
+		'--color-background-primary': '#0a0a0a',
+		'--color-background-secondary': '#111111',
+		'--color-background-tertiary': '#111111',
+		'--color-background-warning': '#312108',
+		'--color-border-danger': '#fb414a',
+		'--color-border-primary': '#191919',
+		'--color-border-secondary': '#1e1e1e',
+		'--color-ring-primary': '#346bf1',
+		'--color-text-danger': '#ff6467',
+		'--color-text-info': '#60a5fa',
+		'--color-text-inverse': '#0a0a0a',
+		'--color-text-primary': '#f5f5f5',
+		'--color-text-secondary': '#818181',
+		'--color-text-success': '#34d399',
+		'--color-text-tertiary': '#818181',
+		'--color-text-warning': '#ffb900',
+		'--font-mono': '"SF Mono", "SFMono-Regular", Menlo, Consolas, "Liberation Mono", monospace',
+		'--font-sans': '-apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif'
 	},
 	light: {
-		'--color-background-primary': '#ffffff',
-		'--color-text-primary': '#141414',
-		'--font-mono': 'ui-monospace, monospace'
+		'--border-radius-md': '0.625rem',
+		'--color-background-danger': '#fcebec',
+		'--color-background-info': '#3b82f6',
+		'--color-background-inverse': '#27272a',
+		'--color-background-primary': '#fcfcfc',
+		'--color-background-secondary': '#ffffff',
+		'--color-background-tertiary': '#fafafa',
+		'--color-background-warning': '#fcf4e8',
+		'--color-border-danger': '#fb2c36',
+		'--color-border-primary': '#e4e4e7',
+		'--color-border-secondary': '#d4d4d8',
+		'--color-ring-primary': '#1b4ed8',
+		'--color-text-danger': '#c10007',
+		'--color-text-info': '#1d4ed8',
+		'--color-text-inverse': '#fcfcfc',
+		'--color-text-primary': '#27272a',
+		'--color-text-secondary': '#71717b',
+		'--color-text-success': '#047857',
+		'--color-text-tertiary': '#71717b',
+		'--color-text-warning': '#bb4d00',
+		'--font-mono': '"SF Mono", "SFMono-Regular", Menlo, Consolas, "Liberation Mono", monospace',
+		'--font-sans': '-apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif'
 	}
 }
 
@@ -166,17 +204,19 @@ function contentSecurityPolicy(csp = {}) {
 
 const sleep = ms => new Promise(done => setTimeout(done, ms))
 
-// The page T3 would embed the view in: it answers the bridge, proxies the view's tool calls to its server and draws the host's theme and width.
+// The page T3 would embed the view in: it answers the bridge, proxies the view's tool calls to its server and draws the host's theme and width, in a frame of 320 px until the view says its height and never under 80 px, as T3's. `bare=1` simulates a host that hands over no theme or style variables.
 const HOST_PAGE = `<!doctype html><html><head><meta charset="utf-8"><style>
-html{color-scheme:light;background:#ffffff}html[data-theme=dark]{color-scheme:dark;background:#121212}
-body{margin:0;padding:16px}iframe{display:block;border:0;height:40px}
+html{color-scheme:light;background:#fcfcfc}html[data-theme=dark]{color-scheme:dark;background:#0a0a0a}
+body{margin:0;padding:16px}iframe{display:block;border:0;height:320px}
 </style></head><body><iframe id="view" sandbox="allow-scripts"></iframe><script type="module">
 const query = new URLSearchParams(location.search)
 const frame = document.getElementById('view')
 const data = await fetch('/scenario?' + query).then(response => response.json())
+const bare = query.get('bare') === '1'
 const host = {theme: query.get('theme'), width: Number(query.get('width'))}
 const VARIABLES = ${JSON.stringify(HOST)}
-const context = () => ({
+window.heights = []
+const context = () => bare ? {toolInfo: {tool: {name: data.app + '__' + data.tool}}} : ({
   theme: host.theme,
   styles: {variables: VARIABLES[host.theme]},
   displayMode: 'inline',
@@ -217,7 +257,8 @@ addEventListener('message', async event => {
     return post({method: 'ui/notifications/tool-result', params: data.result})
   }
   if (message.method === 'ui/notifications/size-changed') {
-    frame.style.height = message.params.height + 'px'
+    window.heights.push(message.params.height)
+    frame.style.height = Math.max(80, message.params.height) + 'px'
     return
   }
   if (message.method === 'tools/call') {
@@ -272,21 +313,36 @@ async function hostHeight(browser) {
 	return evaluate(browser, `Math.ceil(document.body.getBoundingClientRect().height)`)
 }
 
-async function load(browser, base, view, theme, width) {
+async function load(browser, base, view, theme, width, options = {}) {
 	await browser.page('Emulation.setDeviceMetricsOverride', {
 		deviceScaleFactor: 2,
 		height: 900,
 		mobile: false,
 		width: width + 32
 	})
+	// The narrow one is a phone, held in a hand.
+	await browser.page('Emulation.setTouchEmulationEnabled', {enabled: width === WIDTHS.narrow})
 	// The machine prefers the other scheme, so only the host's theme can make the view match it.
 	await browser.page('Emulation.setEmulatedMedia', {
-		features: [{name: 'prefers-color-scheme', value: theme === 'dark' ? 'light' : 'dark'}]
+		features: [{name: 'prefers-color-scheme', value: options.bare ? theme : theme === 'dark' ? 'light' : 'dark'}]
 	})
 	await browser.page('Page.navigate', {
-		url: `${base}/host?view=${encodeURIComponent(viewName(view))}&theme=${theme}&width=${width}`
+		url: `${base}/host?view=${encodeURIComponent(viewName(view))}&theme=${theme}&width=${width}${options.bare ? '&bare=1' : ''}`
 	})
 	return settled(browser)
+}
+
+async function toggleOpen(browser, world) {
+	return evaluate(
+		browser,
+		`(() => {
+  const summary = document.querySelector('summary.ui-answer-line')
+  if (!summary) return false
+  summary.click()
+  return true
+})()`,
+		world
+	)
 }
 
 async function capture(browser, file, width, height) {
@@ -380,19 +436,53 @@ async function main() {
 		for (const theme of THEMES) {
 			for (const [size, width] of Object.entries(WIDTHS)) {
 				const state = await load(browser, base, view, theme, width)
+				const closedHeight = await hostHeight(browser)
+				const heights = await evaluate(browser, `JSON.stringify(window.heights)`)
 				const file = join(out, `${viewName(view)}-${size}-${theme}.png`)
-				await capture(browser, file, width, await hostHeight(browser))
-				report.push({file, fonts: [...new Set(state.fonts)], problem: state.problem || undefined})
-				console.log(`${file}${state.problem ? `  PROBLEM: ${state.problem}` : ''}`)
+				await capture(browser, file, width, closedHeight)
+				report.push({
+					file,
+					fonts: [...new Set(state.fonts)],
+					height: state.height,
+					heights: JSON.parse(heights),
+					problem: state.problem || undefined
+				})
+				console.log(`${file} (${state.height}px)${state.problem ? `  PROBLEM: ${state.problem}` : ''}`)
+				// Also capture the expanded card once tapped, and verify closing restores the exact collapsed height.
+				if (await toggleOpen(browser, state.world)) {
+					const openHeight = await hostHeight(browser)
+					const openFile = join(out, `${viewName(view)}-${size}-${theme}-open.png`)
+					await capture(browser, openFile, width, openHeight)
+					console.log(`${openFile} (${openHeight}px)`)
+					await toggleOpen(browser, state.world)
+					const restoredHeight = await hostHeight(browser)
+					if (restoredHeight !== closedHeight) {
+						report.push({
+							file: openFile,
+							problem: `Height after closing (${restoredHeight}px) did not return to collapsed height (${closedHeight}px).`
+						})
+					}
+				}
 			}
 		}
 	}
 	// It shows the same as its `-narrow-light` still, or the view no longer follows T3.
 	const file = join(out, `${viewName(views[0])}-followed.png`)
-	await load(browser, base, views[0], 'dark', WIDTHS.wide)
+	const followedState = await load(browser, base, views[0], 'dark', WIDTHS.wide)
 	await evaluate(browser, `setHost({theme: 'light', width: ${WIDTHS.narrow}})`)
 	await capture(browser, file, WIDTHS.narrow, await hostHeight(browser))
 	console.log(file)
+	if (await toggleOpen(browser, followedState.world)) {
+		const openFile = join(out, `${viewName(views[0])}-followed-open.png`)
+		await capture(browser, openFile, WIDTHS.narrow, await hostHeight(browser))
+		console.log(openFile)
+	}
+	// A bare host that hands over no theme or style variables still draws sensibly.
+	const bareFile = join(out, `${viewName(views[0])}-bare-dark.png`)
+	const bareState = await load(browser, base, views[0], 'dark', WIDTHS.wide, {bare: true})
+	await toggleOpen(browser, bareState.world)
+	await capture(browser, bareFile, WIDTHS.wide, await hostHeight(browser))
+	console.log(bareFile)
 	writeFileSync(join(out, 'report.json'), JSON.stringify(report, null, '\t'))
 	process.exit(report.some(shot => shot.problem) ? 1 : 0)
 }

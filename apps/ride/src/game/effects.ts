@@ -211,7 +211,7 @@ export function hopped(game: Game, rider: Rider) {
 
 // Up by a friend's gift: a jet in the colour of whoever did it.
 export function tossed(game: Game, rider: Rider, by: Figure) {
-	const own = scarfOf(by.place, by.person)
+	const own = scarfOf(by)
 	for (const n of Array.range(1, 16)) {
 		game.strokes.put({
 			at: [rider.s + game.dice.between(-1, 1), rider.x + game.dice.between(-1, 1), rider.y],
@@ -228,7 +228,7 @@ export function tossed(game: Game, rider: Rider, by: Figure) {
 
 // A wave runs out through the ground from under a rider and along with it, so fast outwards, in its own colour.
 export function ringed(game: Game, figure: Figure, out: number) {
-	const own = scarfOf(figure.place, figure.person)
+	const own = scarfOf(figure)
 	// Behind the rider is the eye: there it stays low and ends soon.
 	for (const n of Array.range(1, 56)) {
 		const around = (n / 56) * 6.283
@@ -495,7 +495,7 @@ export function hauled(game: Game, figure: Figure, pull: {readonly by: Figure; r
 			((pull.by.rider.x - figure.rider.x - from[0]) * 34) / ahead + pull.by.rider.vx,
 			((pull.by.rider.y + 1.6 - figure.rider.y - from[1]) * 34) / ahead + pull.by.rider.vy
 		],
-		colour: scarfOf(pull.by.place, pull.by.person),
+		colour: scarfOf(pull.by),
 		drag: 0,
 		falls: 0,
 		life: Number.min(0.7, ahead / 34),
