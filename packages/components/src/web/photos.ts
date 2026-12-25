@@ -34,7 +34,7 @@ function drawn(image: HTMLImageElement) {
 
 // Whether a press on a slide missed its picture.
 function isBeside(target: Element, event: MouseEvent) {
-	if (!(target instanceof HTMLImageElement) || target.naturalWidth === 0) return target.hasAttribute('data-slide')
+	if (!(target instanceof HTMLImageElement) || target.naturalWidth === 0) return target.matches('figure')
 	const box = drawn(target)
 	return (
 		Math.abs(event.clientX - box.left - box.width / 2) > box.width / 2 ||
@@ -45,7 +45,7 @@ function isBeside(target: Element, event: MouseEvent) {
 // A double tap or click zooms a picture to its own size around that spot, and back. One not there yet stays as it is.
 function zoom(event: MouseEvent) {
 	if (!(event.target instanceof HTMLImageElement)) return
-	const slide = event.target.closest<HTMLElement>('[data-slide]')
+	const slide = event.target.closest('figure')
 	const whole = slide?.querySelector<HTMLImageElement>('img:not([data-small])')
 	if (Predicate.isNullish(slide) || Predicate.isNullish(whole) || whole.naturalWidth === 0) return
 	const box = drawn(event.target)
@@ -251,18 +251,14 @@ function facts<M>(h: Html.H<M>, options: LightboxOptions<M>) {
 							.key(picture)
 							.attrs({
 								'aria-label': `Picture ${Number.increment(at)} of ${options.pictures.length}`,
-								'data-frame': `${at}`,
-								type: 'button'
+								'data-frame': `${at}`
 							})
 							.children(
 								h.img.attrs({
 									alt: '',
-									decoding: 'async',
-									draggable: 'false',
 									// After the large one.
 									fetchpriority: 'low',
 									loading: 'lazy',
-									referrerpolicy: 'no-referrer',
 									src: options.thumbnail(picture)
 								})
 							)
@@ -301,20 +297,13 @@ export function Lightbox<M>(h: Html.H<M>, options: LightboxOptions<M>) {
 									h.figure
 										.key(src)
 										.class('ui-lightbox-slide')
-										.attr('data-slide', '')
 										.children(
 											...Option.toArray(
 												pipe(
 													options.small,
 													Option.filter(() => at === options.index),
 													Option.map(picture =>
-														h.img.attrs({
-															alt: options.label,
-															'data-small': '',
-															draggable: 'false',
-															referrerpolicy: 'no-referrer',
-															src: picture
-														})
+														h.img.attrs({alt: options.label, 'data-small': '', draggable: 'false', src: picture})
 													)
 												)
 											),
@@ -325,7 +314,6 @@ export function Lightbox<M>(h: Html.H<M>, options: LightboxOptions<M>) {
 												draggable: 'false',
 												// The neighbours load with the one shown, so a turn never waits on its picture.
 												loading: Math.abs(at - options.index) <= 1 ? 'eager' : 'lazy',
-												referrerpolicy: 'no-referrer',
 												src
 											})
 										)
