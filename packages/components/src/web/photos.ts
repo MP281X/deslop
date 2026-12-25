@@ -225,7 +225,7 @@ export function LightboxLink<M>(
 }
 
 export type LightboxOptions<M> = {
-	// At its foot, before ✕: a primary `IconButton` first where there is one, then the others and links.
+	// At its foot, before ✕: icon buttons and links, first the one filled by `data-variant` where there is one.
 	readonly actions: View.Input<M>
 	// The app's name in the catalog, whose colour marks the picture shown.
 	readonly app: string

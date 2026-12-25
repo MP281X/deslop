@@ -345,7 +345,7 @@ const Pager = Mount.makeStream(
 )
 
 // The reader's size, as the page gives it.
-const WatchLayout = Mount.makeStream('WatchDesignLayout', {args: {}}, node =>
+const WatchLayout = Mount.makeStream('Opm/WatchLayout', {args: {}}, node =>
 	watch<{readonly height: number; readonly width: number}>(out => {
 		if (!(node instanceof HTMLElement)) throw new TypeError('The design layout mount needs an HTML element')
 		const observer = new ResizeObserver(() => {

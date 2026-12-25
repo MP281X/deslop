@@ -1,4 +1,4 @@
-import {Array, Option, Predicate, String} from 'effect'
+import {Array, Option, Predicate} from 'effect'
 
 import {LOADING, READY} from '@deslop/components/panes'
 import {shellProblem} from '@deslop/components/shell'
@@ -46,7 +46,7 @@ export function OpmPage(h: WebHost, screen: OpmScreen) {
 						),
 					// What the chapters' read stands at: failed and why, waiting or ready.
 					read: Option.getOrElse(screen.failure, () => (screen.waiting ? LOADING : READY)),
-					title: String.isNonEmpty(String.trim(screen.query)) ? 'Results' : CHAPTERS.label,
+					title: screen.shelf.searched ? 'Results' : CHAPTERS.label,
 					// Covers stand where they will land, the one being read first and large.
 					waiting: {leads: true, rows: 180, shape: COVER_SHAPE}
 				},

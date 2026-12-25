@@ -111,9 +111,8 @@ export function Stash(h: WebHost, screen: StashScreen) {
 											IconButton(h, {
 												disabled: !screen.canWrite || screen.isWaiting(save.id),
 												label: 'Try again',
-												primary: true,
 												symbol: 'arrow.clockwise'
-											}),
+											}).attr('data-variant', 'primary'),
 											'click',
 											action
 										)
