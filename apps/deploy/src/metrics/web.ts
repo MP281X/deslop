@@ -55,22 +55,25 @@ export function resourcesAnswer(
 			tile: known.tile
 		}))
 	]
-	if (Array.isReadonlyArrayEmpty(found)) {
+	const mean = answer.sort === 'cpu' ? answer.cpuPct.mean : answer.memoryPct.mean
+	const rows = [
+		...Array.map(Option.isNone(asked) ? Option.toArray(tiles.machine) : [], tile => ({
+			end: Option.match(mean, {onNone: Function.constant('–'), onSome: percentOf}),
+			name: tile.name,
+			tile: Option.some(tile)
+		})),
+		...found
+	]
+	if (Array.isReadonlyArrayEmpty(rows)) {
 		const title = Option.match(answer.app, {onNone: () => noneOf('apps'), onSome: word => noneFor('apps', word)})
 		return Answer(h, {form: 'rows', items: [{key: 'none', lead: Mark(h, appIcon('deploy')), title}]})
 	}
 	const over = `${CHARTS[answer.sort]} over ${windowOf(answer.minutes)}`
-	const mean = answer.sort === 'cpu' ? answer.cpuPct.mean : answer.memoryPct.mean
-	const machine = Array.map(Option.isNone(asked) ? Option.toArray(tiles.machine) : [], tile => ({
-		end: Option.match(mean, {onNone: Function.constant('–'), onSome: percentOf}),
-		name: tile.name,
-		tile: Option.some(tile)
-	}))
 	// Two apps can share a name.
 	return Answer(h, {
 		form: 'rows',
 		items: wrongFirst(
-			Array.map([...machine, ...found], (row, at) => ({
+			Array.map(rows, (row, at) => ({
 				end: {text: row.end},
 				graph: pipe(
 					row.tile,
@@ -92,12 +95,11 @@ export function resourcesAnswer(
 				line: pipe(
 					row.tile,
 					Option.filter(tile => tile.health !== 'fine'),
-					Option.match({
-						// Said once, on the first.
-						onNone: () => (at === 0 ? {text: over} : undefined),
-						onSome: tile => ({text: standing(tile), tone: TONES[tile.health]})
-					})
+					Option.map(tile => ({text: standing(tile), tone: TONES[tile.health]})),
+					Option.getOrUndefined
 				),
+				// Said once, on the first.
+				note: at === 0 ? over : undefined,
 				title: Option.match(row.tile, {onNone: () => row.name, onSome: Struct.get('name')})
 			}))
 		)

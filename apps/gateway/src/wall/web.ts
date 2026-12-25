@@ -1,4 +1,4 @@
-import {Array, pipe} from 'effect'
+import {Array, Function} from 'effect'
 
 import {appTitle} from '@deslop/components/components'
 import {compactCountFormat, noneWithin} from '@deslop/components/format'
@@ -24,7 +24,7 @@ export function keysView(h: WebHost, tiles: readonly Tile[]) {
 	return WallCard(h, {app: 'gateway', noun: 'keys', wall: Wall.make({tiles})})
 }
 
-// The read_ai_use card: what everything cost, then each app with its models.
+// The read_ai_use card: what everything cost, then each app with the model it spent most on.
 export function useView(h: WebHost, apps: readonly AppSpend[], range: UseRange) {
 	if (Array.isReadonlyArrayEmpty(apps)) {
 		return Answer(h, {
@@ -36,13 +36,12 @@ export function useView(h: WebHost, apps: readonly AppSpend[], range: UseRange) 
 		end: {text: spendText(app)},
 		key: app.app,
 		lead: Mark(h, appIcon(app.app)),
-		line: {
-			text: pipe(
-				app.models,
-				Array.map(model => `${model.name} ${spendText(model)}`),
-				Array.join(' · ')
-			)
-		},
+		line: Array.matchLeft(app.models, {
+			onEmpty: Function.constUndefined,
+			onNonEmpty: (most, others) => ({
+				text: `${most.name} ${spendText(most)}${Array.isReadonlyArrayNonEmpty(others) ? ` · ${others.length} more` : ''}`
+			})
+		}),
 		note: tokensText(app),
 		title: appTitle(app.app)
 	}))

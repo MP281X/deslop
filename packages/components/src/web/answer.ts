@@ -11,7 +11,7 @@ export type AnswerForm = typeof AnswerForm.Type
 export const AnswerForm = Schema.Literals(['grid', 'rows'])
 
 // Some words, in the colour of what is wrong.
-type SaidOptions = {readonly text: string; readonly tone?: Tone | undefined}
+export type SaidOptions = {readonly text: string; readonly tone?: Tone | undefined}
 
 export type AnswerItemOptions<M> = {
 	readonly end?: SaidOptions | undefined
@@ -54,6 +54,12 @@ function answerItem<M>(h: Html.H<M>, item: AnswerItemOptions<M>) {
 		)
 }
 
+// As many items as fit the 420 px T3 Code gives a card on the phone, where a longer one would scroll inside the chat, and how many that leaves out of all it found.
+export function fitting<A>(items: readonly A[], options: {readonly most: number; readonly total: number}) {
+	const shown = Array.take(items, options.most)
+	return {more: options.total - shown.length, shown}
+}
+
 // An answer in T3 Code, inside the host's own frame: everything it found at once, two across or in rows.
 export function Answer<M>(
 	h: Html.H<M>,
@@ -64,11 +70,15 @@ export function Answer<M>(
 		readonly total?: number
 	}
 ) {
-	// As many as fit the 420 px T3 Code gives a card on the phone, where a longer one would scroll inside the chat.
-	const shown = Array.take(options.items, options.form === 'grid' ? 12 : 6)
-	const more = (options.total ?? options.items.length) - shown.length
+	const fits = fitting(options.items, {
+		most: options.form === 'grid' ? 10 : 6,
+		total: options.total ?? options.items.length
+	})
 	return h.ul
 		.class('ui-answer')
 		.attr('data-form', options.form)
-		.children(...Array.map(shown, item => answerItem(h, item)), more > 0 && h.li.key('more').children(`${more} more`))
+		.children(
+			...Array.map(fits.shown, item => answerItem(h, item)),
+			fits.more > 0 && h.li.key('more').children(`${fits.more} more`)
+		)
 }

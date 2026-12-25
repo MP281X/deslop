@@ -195,8 +195,9 @@ const VIEWS = [
 		].join(';\n'),
 		tool: 'search_notes'
 	},
-	// The first page of a longer list.
+	// The first page of a longer list, and its last.
 	{app: 'stash', args: {limit: 2}, name: 'search_notes-page', tool: 'search_notes'},
+	{app: 'stash', args: {limit: 2, offset: 2}, name: 'search_notes-last', tool: 'search_notes'},
 	{
 		app: 'gateway',
 		args: {range: '30d'},

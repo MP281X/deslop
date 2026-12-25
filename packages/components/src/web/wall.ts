@@ -318,7 +318,7 @@ function endIn(timeline: Timeline, at: DateTime.Utc) {
 }
 
 // What an opened tile says under how it stands and why: its numbers over time, who took how much, its facts, and the one thing to do about it.
-function openedParts<M>(h: Html.H<M>, tile: Tile, screen: Option.Option<WallScreenOptions>) {
+function openedParts<M>(h: Html.H<M>, tile: Tile, screen: WallScreenOptions) {
 	return [
 		...Array.flatMap(Option.toArray(tile.timeline), timeline =>
 			Array.map(timeline.charts, found =>
@@ -388,7 +388,7 @@ function openedParts<M>(h: Html.H<M>, tile: Tile, screen: Option.Option<WallScre
 					)
 				),
 		Array.isReadonlyArrayNonEmpty(tile.facts) && Facts(h, 'facts', tile.facts),
-		...Option.toArray(Option.map(screen, found => openedActs(h, tile, found)))
+		openedActs(h, tile, screen)
 	]
 }
 
@@ -457,7 +457,7 @@ function openedTile<M>(
 							})
 						)
 				]
-			: openedParts(h, tile, Option.some(options.screen)))
+			: openedParts(h, tile, options.screen))
 	)
 }
 
@@ -496,7 +496,13 @@ export function WallCard<M>(h: Html.H<M>, options: {readonly app: string; readon
 						)
 			}),
 			key: tile.id,
-			label: Wall.spoken(options.wall, tile),
+			label: Array.join(
+				[
+					tile.dimmed ? `${tile.name}, ${endOf(tile)}` : Wall.spoken(options.wall, tile),
+					...Option.toArray(Option.filter(tile.cause, () => alone))
+				],
+				', '
+			),
 			lead: TileIcon(h, Tile.face(tile)),
 			line: pipe(
 				Wall.cells(options.wall, tile),

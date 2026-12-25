@@ -7,7 +7,8 @@
 .ui-answer {
 	display: grid;
 	flex: 1;
-	gap: 1px;
+	/* The hairline between them. */
+	gap: calc(1px);
 	margin: 0;
 	padding: 0;
 	background: var(--line);
@@ -43,12 +44,13 @@
 
 	p {
 		margin: 0;
+		line-height: 1rem;
 		overflow-wrap: anywhere;
 	}
 
 	.ui-mark {
-		width: 22px;
-		height: 22px;
+		width: 24px;
+		height: 24px;
 
 		> img,
 		> .ui-icon {
@@ -56,11 +58,11 @@
 			height: 100%;
 		}
 
-		/* An app's icon keeps its 32 whole pixels: its clear edge reaches past the mark. */
+		/* An app's icon has a clear edge, which reaches past the mark so its drawing is as large as a logo. */
 		> img[data-pixel] {
 			width: 32px;
 			height: 32px;
-			margin: -5px;
+			margin: calc((24px - 32px) / 2);
 		}
 
 		&:has(> img[data-pixel]) {
@@ -109,6 +111,11 @@
 .ui-answer[data-form='rows'] {
 	> li {
 		padding-block: 12px;
+	}
+
+	/* A name alone stands level with what is at its end. */
+	> li > div {
+		line-height: 1.25rem;
 	}
 
 	/* Numbers of any width leave the graphs beside them in line. */

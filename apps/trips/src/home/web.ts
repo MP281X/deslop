@@ -1,4 +1,4 @@
-import {Array, Number, Option, Struct, pipe} from 'effect'
+import {Array, Number, Option, String, Struct, pipe} from 'effect'
 
 import {Answer} from '@deslop/components/web/answer'
 import {Button, MoreMenu} from '@deslop/components/web/controls'
@@ -187,13 +187,25 @@ export function tripAnswer(h: WebHost, next: ReturnType<typeof nextRides>) {
 				form: 'rows',
 				items: [{key: 'none', lead: Mark(h, appIcon('trips')), title: TRIPS_WORDS.noTrips.title}]
 			}),
-		onSome: found =>
+		onSome: rides =>
 			Answer(h, {
 				form: 'rows',
-				items: Array.map(found.rides, ride => ({
+				items: Array.map(rides, ride => ({
 					end: saidOf(ride.note),
 					key: ride.id,
-					label: ride.label,
+					// What its colours show, in words.
+					label: Array.join(
+						[
+							...Option.toArray(ride.date),
+							ride.label,
+							...pipe(
+								Option.toArray(ride.note),
+								Array.map(Struct.get('text')),
+								Array.filter(text => !pipe(ride.label, String.split(', '), Array.contains(text)))
+							)
+						],
+						', '
+					),
 					// The time there is to change, where that is short.
 					line: saidOf(Option.filter(ride.change, change => Option.isSome(change.tone))),
 					note: `${Array.join([...Option.toArray(ride.date), Array.join([...Option.toArray(ride.from.was), ride.from.time], ' → ')], ' ')} – ${ride.to.time}`,
