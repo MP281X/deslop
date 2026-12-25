@@ -7,8 +7,8 @@ import type {Steering} from './drive.ts'
 import {clamp} from '#rig/space.ts'
 import {VariantId} from '#room/contract.ts'
 
-// How far to a side the thumb can send you, in metres: here the banks begin.
-const EDGE = 17
+// How far from the last place a land has beside the way a thumb can still send you, in metres: here the banks begin.
+const BANK = 9
 // Metres for each pixel of the thumb.
 const LANE = 0.15
 // From one side to the other and a little more, in metres: as far as there ever is to go.
@@ -26,6 +26,10 @@ export class Drag extends Drive {
 	// Metres for each pixel to the left and to the right. With little glass left on a side it counts more there, so either hand reaches the whole valley from anywhere.
 	private left = LANE
 	private right = LANE
+
+	private edge() {
+		return this.land.wide(this.rider.s) - BANK
+	}
 
 	// Metres still to go: right of here, or left. The rider has it, so every machine brings a friend to the same place, and what sets the rider down somewhere else changes nothing about it.
 	private go() {
@@ -45,8 +49,9 @@ export class Drag extends Drive {
 		this.speed = 0
 		this.slid = 0
 		const place = this.rider.x + this.go()
-		this.left = clamp((EDGE + place) / Number.max(12, left - 10), LANE, 0.6)
-		this.right = clamp((EDGE - place) / Number.max(12, right - 10), LANE, 0.6)
+		const edge = this.edge()
+		this.left = clamp((edge + place) / Number.max(12, left - 10), LANE, 0.6)
+		this.right = clamp((edge - place) / Number.max(12, right - 10), LANE, 0.6)
 	}
 
 	// How far a slide takes you. What may only be a roll counts the same everywhere.
@@ -78,7 +83,8 @@ export class Drag extends Drive {
 
 	protected override lean(dt: number) {
 		// What pulls at you takes your place along with it.
-		const place = clamp(this.rider.x + this.go() + this.rider.pushed * 0.4, -EDGE - 2, EDGE + 2)
+		const edge = this.edge() + 2
+		const place = clamp(this.rider.x + this.go() + this.rider.pushed * 0.4, -edge, edge)
 		this.across(clamp((place - this.rider.x) * 9, -44, 44), 16, dt)
 		this.head(place - this.rider.x - this.rider.vx * dt)
 	}

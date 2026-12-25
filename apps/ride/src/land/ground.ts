@@ -1,7 +1,7 @@
 // The land under everybody. Pure numbers, the same on every machine.
-import {Array, Number, Option, pipe} from 'effect'
+import {Array, Number, Option, Predicate, pipe} from 'effect'
 
-import type {Land} from './land.ts'
+import type {Cap, Land, Spring, Wind} from './land.ts'
 
 import type {Variant} from '#game/variant.ts'
 import {clamp, mix, smooth} from '#rig/space.ts'
@@ -26,18 +26,47 @@ export type Stand = {
 // The land behind and the land ahead, and how far along the one gives way to the other.
 export type View = {readonly ahead: Land; readonly behind: Land; readonly border: number}
 
-// A way without end. All of it follows from the numbers it is asked with, so whoever joins late knows the same place at once.
-export type Way = {
-	// How high it is x across and s along.
-	readonly height: (x: number, s: number) => number
-	// The number of the first giant from here on.
-	readonly next: (s: number) => number
-	readonly stand: (n: number) => Stand
-	readonly view: (s: number) => View
+// Water that stands so high, from one place to another.
+export type Pool = {readonly from: number; readonly level: number; readonly to: number}
+
+// What there is between two giants: soft caps, water with white springs in it, roads of wind.
+export type Things = {
+	readonly caps: readonly Cap[]
+	readonly pools: readonly Pool[]
+	readonly springs: readonly Spring[]
+	readonly winds: readonly Wind[]
 }
 
-// So many metres along a way begins. With `hasTall` some of its giants are too tall for one, and have no ramp before them.
-export type Start = {readonly from: number; readonly hasTall: boolean}
+// A way without end. All of it follows from the numbers it is asked with, so whoever joins late knows the same place at once.
+export type Way = {
+	// How far the whole land lies above or below the very first one.
+	readonly base: (s: number) => number
+	// How much of the bright band there is, 0 to 1, and below how far across it runs.
+	readonly glow: (s: number) => number
+	// Whether the way down a side wall gives speed.
+	readonly hasWalls: boolean
+	// How high it is x across and s along.
+	readonly height: (x: number, s: number) => number
+	// Whether an idle thumb is brought back in front of the giant.
+	readonly homes: (s: number) => boolean
+	// How far across a good rider goes from x, if there is something better than straight for the giant.
+	readonly line: (x: number, s: number) => Option.Option<number>
+	// The number of the first giant from here on.
+	readonly next: (s: number) => number
+	readonly seam: (s: number) => number
+	// What there is around here, and all of it one sees from here, the nearest first.
+	readonly sight: (s: number) => readonly Things[]
+	readonly stand: (n: number) => Stand
+	readonly things: (s: number) => Things
+	readonly view: (s: number) => View
+	// How high water stands here, far below everything where there is none.
+	readonly water: (s: number) => number
+	// How far across one gets.
+	readonly wide: (s: number) => number
+}
+
+// So many metres along and so high up a way begins. With `hasTall` some of its giants are too tall for one, and have no ramp before them.
+export type Start = {readonly from: number; readonly hasTall: boolean; readonly up: number}
 
 // What the menu offers.
 export type Trail = Variant & {readonly begin: (start: Start) => Way}
@@ -50,7 +79,7 @@ export class Ground {
 	stretches: Array.NonEmptyReadonlyArray<Stretch>
 
 	constructor(trail: Trail) {
-		const start = {from: 0, hasTall: false}
+		const start = {from: 0, hasTall: false, up: 0}
 		const way = trail.begin(start)
 		this.stretches = [{...start, first: 0, trail, view: way.view(0), way}]
 	}
@@ -102,6 +131,75 @@ export class Ground {
 		const from = this.stretches[n]?.from ?? 0
 		if (n === 0 || s >= from + SEAM) return here
 		return mix(this.way(Number.decrement(n)).height(x, s), here, smooth(from, from + SEAM, s))
+	}
+
+	base(s: number) {
+		return this.way(this.place(s)).base(s)
+	}
+
+	glow(s: number) {
+		return this.way(this.place(s)).glow(s)
+	}
+
+	hasWalls(s: number) {
+		return this.way(this.place(s)).hasWalls
+	}
+
+	homes(s: number) {
+		return this.way(this.place(s)).homes(s)
+	}
+
+	line(x: number, s: number) {
+		return this.way(this.place(s)).line(x, s)
+	}
+
+	seam(s: number) {
+		return this.way(this.place(s)).seam(s)
+	}
+
+	things(s: number) {
+		return this.way(this.place(s)).things(s)
+	}
+
+	// The water of the land before lasts until the ground has risen out of it.
+	water(s: number) {
+		const n = this.place(s)
+		const here = this.way(n).water(s)
+		if (n === 0 || s >= (this.stretches[n]?.from ?? 0) + SEAM) return here
+		return Number.max(here, this.way(Number.decrement(n)).water(s))
+	}
+
+	wide(s: number) {
+		const n = this.place(s)
+		const here = this.way(n).wide(s)
+		const from = this.stretches[n]?.from ?? 0
+		if (n === 0 || s >= from + SEAM) return here
+		return mix(this.way(Number.decrement(n)).wide(s), here, smooth(from, from + SEAM, s))
+	}
+
+	// What lies ahead, up to where another land begins, and then what that one has.
+	sight(s: number) {
+		const n = this.place(s)
+		const seen = this.way(n).sight(s)
+		const next = this.stretches[Number.increment(n)]
+		if (Predicate.isUndefined(next)) return seen
+		return [
+			...Array.map(
+				seen,
+				things =>
+					({
+						caps: Array.filter(things.caps, cap => cap.s < next.from),
+						pools: pipe(
+							things.pools,
+							Array.filter(pool => pool.from < next.from),
+							Array.map(pool => ({...pool, to: Number.min(pool.to, next.from + SEAM)}))
+						),
+						springs: Array.filter(things.springs, spring => spring.s < next.from),
+						winds: Array.filter(things.winds, wind => wind.from < next.from)
+					}) satisfies Things
+			),
+			...next.way.sight(next.from)
+		]
 	}
 
 	// How steep it is along the way, and across it.

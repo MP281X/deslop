@@ -72,7 +72,8 @@ vec4 pic(vec2 u) {
 	return vec4(1.0 - smoothstep(0.22, 0.28, length(fract(f * n) - 0.5)), c.x, (c.x + c.y) * 0.5, sewn);
 }`,
 	words: {
-		blade: 'return dyed(b.o, b.l.x + 0.2 + (b.r.y - 0.5) * 0.8) * mix(0.6, 1.15, b.a.y) * mix(1.0, 0.55, b.shade);',
+		blade:
+			'return dyed(b.o, b.l.x + 0.2 + (b.r.y - 0.5) * 0.8) * mix(0.6, 1.15, b.a.y) * mix(1.0, 0.55, b.shade) + vec3(0.55, 0.40, 0.20) * b.lit;',
 		cloth: `
 	vec3 c = burn(s, vec3(1.0, 0.55, 0.16), vec3(1.0, 0.84, 0.42));
 	float hem = min(s.across, 1.0 - s.across);
@@ -127,15 +128,18 @@ vec4 pic(vec2 u) {
 	vec3 c = dyed(g.o, g.l.x);
 	if (near > 0.0) {
 		// By the slope alone, weighed as in lay: a giant's shadow moves and would change the cloth.
-		vec4 l = lay(mid);
+		vec4 l = lay(mid, land(mid));
 		vec3 cloth = wave(vec3(mid.x, g.w.y, -mid.y), 130.0, 22.0) > 0.3 ? vec3(1.0, 0.78, 0.36) : dye(g.o, (r - 0.5) * 2.0 - l.z * 1.25 - l.w * 0.35);
 		c = mix(c, cloth * mix(0.55, 1.0, smoothstep(-0.8, -0.3, g.l.x + g.l.z * 1.25 + g.l.w * 0.35)), near);
 	}
 	c = mix(c, r > 0.5 ? CREAM : c * 0.55, prints(t, fract(r * 57.3)) * 0.42 * near);
 	float sewn = min(t.a * 2.0, mix(1.0, smoothstep(0.0, 1.0, min(m.x / fw.x, m.y / fw.y)), near));
 	c = mix(mix(c, vec3(0.06, 0.15, 0.17), 0.5 * (1.0 - min(sewn, 1.0))), CREAM, max(0.0, sewn - 1.0));
+	// The bright band is a ribbon sewn on, bare rock is one plain cloth.
+	c = mix(c, tone[g.o + 10].rgb * mix(0.8, 1.15, r), smoothstep(0.4, 0.6, g.rock) * 0.8) * strata(g, r);
+	c = mix(c, mix(vec3(0.97, 0.66, 0.30), CREAM, max(band(g, 0.5).x, stitch(abs(g.vein.x) - 2.35, p.y / 1.6, 0.07))), band(g, 0.5).y);
 	c *= (0.82 + 0.30 * dot(facing(g.l), SUN)) * (0.9 + 0.2 * texture(paint, p / 1.6).a);
-	return c + (c * 0.75 + 0.10) * 0.6 * rush(p, g.d);`,
+	return sunk(g, c + (c * 0.75 + 0.10) * 0.6 * rush(p, g.d), CREAM * 0.9, r);`,
 		haze: 'return mix(c, tinted(air.rgb, vec3(0.60, 0.75, 0.95), vec3(0.58, 0.77, 0.83)), (1.0 - exp(-max(0.0, d - 70.0) * 0.0032)) * 0.86);',
 		// Three sheets of dotted cloth, felt clouds sewn on, and two far hills.
 		sky: `
@@ -172,7 +176,7 @@ vec4 pic(vec2 u) {
 		// A round patch, its thread in the colour of the rider above.
 		spot: `
 	float r = length(q);
-	return vec4(mix(dyed(g.o, g.l.x) * vec3(0.26, 0.30, 0.38), mix(crew[who].rgb, CREAM, 0.45), stitch(r - 0.72, atan(q.y, q.x) * 2.2282, 0.045)), 1.0);`,
+	return vec4(mix(g.vein.z - hh(g.p) > 0.3 ? water(0) * 0.8 : dyed(g.o, g.l.x) * vec3(0.26, 0.30, 0.38), mix(crew[who].rgb, CREAM, 0.45), stitch(r - 0.72, atan(q.y, q.x) * 2.2282, 0.045)), 1.0);`,
 		stand: `
 	float t = b.a.y, H = min(b.high, mix(0.12, 0.36, b.r.z * b.r.z) * b.grow * smoothstep(0.42, 0.56, textureLod(paint, b.p / 64.0, 1.0).r));
 	vec3 w = b.foot + vec3(((b.r.w - 0.5) * 1.6 + b.wind * 0.3 + b.push.x * 0.8) * t * H, t * H, ((fract(b.r.y * 7.0) - 0.5) * 1.6 - b.push.y * 0.8) * t * H);

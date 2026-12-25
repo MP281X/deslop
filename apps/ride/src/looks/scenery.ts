@@ -1,5 +1,5 @@
 // Trees and floating stones, a new list every sixteen metres.
-import {Array, Number, Option, pipe} from 'effect'
+import {Array, HashMap, Number, Option, Tuple, pipe} from 'effect'
 
 import {blankClay} from './clay.ts'
 import type {Drawn, Look, Thing} from './look.ts'
@@ -7,9 +7,13 @@ import type {Skin} from './skin.ts'
 import type {Mesh, Program, Stage} from './stage.ts'
 
 import type {Ground} from '#land/ground.ts'
+import {WIDE} from '#land/land.ts'
+import {colours} from '#rig/colours.ts'
 import {hash, mix} from '#rig/space.ts'
 
-const MOST = 64
+const MOST = 90
+// Everything that may stand beside the way or float above it.
+const NAMES = ['tree0', 'tree1', 'tree2', 'pine', 'stone0', 'stone1', 'isle0', 'isle1']
 // How large a middling one is.
 const SIZE = 3.5
 // Where the four colours of trees and isles begin in a land's paint, and how many numbers they are.
@@ -77,36 +81,49 @@ class Kind {
 	}
 }
 
-function kindsOf(stage: Stage, names: readonly string[]) {
-	return pipe(
-		names,
-		Array.map(name => stage.mesh('scenery', name)),
-		Array.getSomes,
-		Array.map(mesh => new Kind(stage, mesh))
-	)
-}
+// A soft cap: its foot, its cushion, the seams in that and its heart.
+const cushion = colours('#e8c9a0 #f2a03c #a83e6e #fff0c2 #e8c9a0 #f2a03c #a83e6e #fff0c2')
 
 export class Scenery implements Thing {
-	private readonly trees: readonly Kind[]
-	private readonly stones: readonly Kind[]
+	private readonly kinds: HashMap.HashMap<string, Kind>
+	private readonly cushions: Option.Option<Kind>
 	private placed = ''
 	private laid = Option.none<Ground['stretches']>()
 	private readonly palette = new Float32Array(COLOURS * 2)
 
 	constructor(stage: Stage) {
-		this.trees = kindsOf(stage, ['tree0', 'tree1', 'tree2'])
-		this.stones = kindsOf(stage, ['isle0', 'isle1'])
+		this.kinds = HashMap.fromIterable(
+			Array.getSomes(
+				Array.map(NAMES, name =>
+					Option.map(stage.mesh('scenery', name), mesh => Tuple.make(name, new Kind(stage, mesh)))
+				)
+			)
+		)
+		this.cushions = Option.map(stage.mesh('scenery', 'cushion'), mesh => new Kind(stage, mesh))
+	}
+
+	private put(name: Option.Option<string>, numbers: readonly number[]) {
+		pipe(
+			name,
+			Option.flatMap(known => HashMap.get(this.kinds, known)),
+			Option.map(kind => {
+				kind.put(numbers)
+			})
+		)
 	}
 
 	private plant(cell: number, side: number, far: number, land: Ground, origin: number) {
 		const h = 31 + cell * 17 + side * 31 + far * 7
-		if (hash(h) < 0.42) return
-		const x = side * (far === 1 ? mix(38, 84, hash(Number.increment(h))) : mix(17, 36, hash(Number.increment(h))))
 		const s = cell * 16 + hash(h + 2) * 16
-		const kind = this.trees[Math.floor(hash(h + 3) * 3)]
-		kind?.put([
+		const grows = land.here(s).grows
+		if (hash(h) < 1 - grows.close) return
+		const near = far === 1 ? [38, 84] : [17, 36]
+		const x = side * (mix(near[0] ?? 0, near[1] ?? 0, hash(Number.increment(h))) + land.wide(s) - WIDE)
+		const y = land.height(x, s)
+		if (y < land.water(s) + 0.5) return
+		this.put(Array.get(grows.kinds, Math.floor(hash(h + 3) * grows.kinds.length)), [
 			x,
-			land.height(x, s) - 0.2,
+			y - 0.2,
 			s - origin,
 			mix(2.5, 4.6, hash(h + 4)),
 			hash(h + 5) * 6.28,
@@ -116,14 +133,13 @@ export class Scenery implements Thing {
 		])
 	}
 
-	private hang(cell: number, origin: number) {
-		if (hash(cell * 5 + 0.5) <= 0.6) return
+	private hang(cell: number, land: Ground, origin: number) {
+		if (hash(cell * 5 + 0.5) <= 1 - land.here(cell * 16).grows.floats) return
 		const h = cell * 13 + 3
 		const x = (hash(h) > 0.5 ? 1 : -1) * mix(20, 78, hash(Number.increment(h)))
-		const kind = this.stones[Math.floor(hash(h + 2) * 2)]
-		kind?.put([
+		this.put(Option.some(hash(h + 2) < 0.5 ? 'isle0' : 'isle1'), [
 			x,
-			mix(38, 74, hash(h + 3)),
+			mix(38, 74, hash(h + 3)) + land.base(cell * 16),
 			cell * 16 - origin,
 			mix(3, 8.5, hash(h + 4) ** 2),
 			hash(h + 5) * 6.28,
@@ -133,6 +149,20 @@ export class Scenery implements Thing {
 		])
 	}
 
+	// The soft caps lie where the ride says.
+	private lay(s: number, land: Ground, origin: number) {
+		Option.map(this.cushions, cushions => {
+			cushions.clear()
+			for (const things of land.sight(s)) {
+				for (const cap of things.caps) {
+					const size = cap.r * 0.95
+					cushions.put([cap.x, cap.y - 0.95 * size, cap.s - origin, size, cap.s, 0.5, 0, 0])
+				}
+			}
+			cushions.send()
+		})
+	}
+
 	// `land` is what stands on the ground now: with another land the trees stand elsewhere.
 	private place(s: number, land: Ground, origin: number) {
 		const cell = Math.floor(s / 16)
@@ -140,13 +170,13 @@ export class Scenery implements Thing {
 		if (this.placed === placed && Option.contains(this.laid, land.stretches)) return
 		this.placed = placed
 		this.laid = Option.some(land.stretches)
-		const kinds = [...this.trees, ...this.stones]
-		for (const kind of kinds) kind.clear()
+		for (const kind of HashMap.values(this.kinds)) kind.clear()
 		for (const next of Array.range(cell - 3, cell + 33)) {
 			for (const side of [-1, 1]) for (const far of [0, 1]) this.plant(next, side, far, land, origin)
-			this.hang(next, origin)
+			this.hang(next, land, origin)
 		}
-		for (const kind of kinds) kind.send()
+		for (const kind of HashMap.values(this.kinds)) kind.send()
+		this.lay(s, land, origin)
 	}
 
 	dress(skin: Skin) {
@@ -194,8 +224,11 @@ void main() {
 				this.palette.set(view.ahead.paint.subarray(PAINT, PAINT + COLOURS), COLOURS)
 				program.use()
 				program.threes('pal', this.palette)
-				for (const kind of this.trees) kind.draw(program, skin.look)
-				for (const kind of this.stones) kind.draw(program, skin.look)
+				for (const kind of HashMap.values(this.kinds)) kind.draw(program, skin.look)
+				program.threes('pal', cushion)
+				Option.map(this.cushions, cushions => {
+					cushions.draw(program, skin.look)
+				})
 			},
 			isClear: false
 		} satisfies Drawn

@@ -2,10 +2,10 @@
 // tm: the poses' time (twelve a second), the wind's time, how hot you are, pixels a metre one metre away.
 // org.x: where the land's numbers start, org.yz: where you are. riders: x, height, s and the shadow's width. giants: x, -, s and the shadow's width.
 // org.w: how fast you are, 0 to 1. last: where a heart broke and how many seconds ago. hearts: where the next two are and how they glow, -1 for none. crew: each rider's scarf, stone for the computer's, and heat.
-// rim.x: where the next land begins, rim.y: how much of the sky is its. air: the haze over the land. tone and high: the colours of the ground and of the sky, see `paint` and `sky` in land/land.ts, first of the land behind and then of the one ahead.
+// rim.x: where the next land begins, rim.y: how much of the sky is its, rim.z: whether the ground goes on at the sides. air: the haze over the land. tone and high: the colours of the ground and of the sky, see `paint` and `sky` in land/land.ts, first of the land behind and then of the one ahead; the fourth numbers of the first three tones are how high its grass is, how much of it and how much gold.
 export const COMMON = `precision highp float;
 precision highp sampler2D;
-layout(std140) uniform Frame { mat4 VP; vec4 eye; vec4 tm; vec4 org; vec4 riders[4]; vec4 giants[2]; vec4 rim; vec4 air; vec4 last; vec4 hearts[2]; vec4 crew[4]; vec4 tone[20]; vec4 high[26]; };
+layout(std140) uniform Frame { mat4 VP; vec4 eye; vec4 tm; vec4 org; vec4 riders[4]; vec4 giants[2]; vec4 rim; vec4 air; vec4 last; vec4 hearts[2]; vec4 crew[4]; vec4 tone[22]; vec4 high[26]; };
 uniform sampler2D paint, ring, tile;
 #define TURN 0.0245436926
 float h1(float n) {
@@ -14,8 +14,8 @@ float h1(float n) {
 `
 
 // The land's heights: `ring` in stage.ts, a row every metre and 143 columns, a metre apart near the middle and further apart outside.
-// land: height, and how steep it is across and along. whose: where the colours of this place begin in `tone`; the next land begins with a torn edge.
-// lay: how the light falls. Falling slopes are gold, rising ones deep green. x: light, y: how orange, z: how steep ahead, w: how steep to the right.
+// land: height, how steep it is across and along, and how much of it is bare rock. vein: how far beside the bright band, how much of it there is, and how high water stands here. whose: where the colours of this place begin in `tone`; the next land begins with a torn edge.
+// lay: at what `land` said, how the light falls. Falling slopes are gold, rising ones deep green. x: light, y: how orange, z: how steep ahead, w: how steep to the right.
 export const GROUND = `vec4 land(vec2 p) {
 	float a = abs(p.x), k = a < 32.0 ? a : 22.0 + 10.0 * sqrt(1.0 + 0.2 * (a - 32.0)), c = clamp(71.0 + sign(p.x) * k, 0.0, 141.99), r = p.y + org.x, i = floor(c), j = floor(r);
 	int x = int(i), y = int(j) & 1023, z = (int(j) + 1) & 1023;
@@ -24,13 +24,18 @@ export const GROUND = `vec4 land(vec2 p) {
 float hh(vec2 p) {
 	return land(p).x;
 }
+vec3 vein(vec2 p) {
+	float r = p.y + org.x, j = floor(r);
+	int y = int(j);
+	vec3 a = texelFetch(ring, ivec2(143, y & 1023), 0).xyz, b = texelFetch(ring, ivec2(143, (y + 1) & 1023), 0).xyz;
+	return vec3(p.x - mix(a.x, b.x, r - j), mix(a.y, b.y, r - j), min(a.z, b.z));
+}
 int whose(vec2 p) {
 	float s = p.y;
 	if (abs(s - rim.x) < 36.0) s += (textureLod(paint, p / 90.0, 2.0).b - 0.5) * 70.0;
-	return s < rim.x ? 0 : 10;
+	return s < rim.x ? 0 : 11;
 }
-vec4 lay(vec2 p) {
-	vec4 at = land(p);
+vec4 lay(vec2 p, vec4 at) {
 	float dx = at.y, ds = at.z;
 	float n = textureLod(paint, p / 128.0, 2.0).b - 0.5, k = -ds * 1.25 - dx * 0.35 - 0.02 + n * 1.15;
 	float g = 1e3;

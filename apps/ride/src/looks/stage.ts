@@ -10,16 +10,17 @@ import type {World} from '#game/world.ts'
 import type {Ground} from '#land/ground.ts'
 import {scarfOf} from '#rig/colours.ts'
 import type {Figures} from '#rig/figures.ts'
-import {clamp, mix} from '#rig/space.ts'
+import {clamp, mix, smooth} from '#rig/space.ts'
 
 // How many numbers every program can read, see COMMON in paint.ts.
-const FRAME = 272
+const FRAME = 280
 const CHANNELS = [0, 1, 2]
 // The land as the chip knows it: a ring of rows, one every metre along the way, from a little behind you to as far as one can see. GROUND in paint.ts reads it.
 const ROWS = 1024
 // Rows of another land measured for one picture.
 const PACE = 40
-const TONES = Array.range(0, 9)
+// Of a land's paint: the ground, its warm patches, the tall blades and the rock.
+const TONES = [...Array.range(0, 9), 12]
 const HEAVENS = Array.range(0, 12)
 // Its columns: a metre apart where one rides, further apart outside.
 const ACROSS = Array.makeBy(143, n => {
@@ -187,7 +188,7 @@ export class Stage {
 		new Float64Array(ACROSS.length),
 		new Float64Array(ACROSS.length)
 	] as const
-	private readonly row = new Float32Array(ACROSS.length * 4)
+	private readonly row = new Float32Array(Number.increment(ACROSS.length) * 4)
 	private known = 0
 	// Up to here the texture still has the land from before the last change.
 	private old = 0
@@ -207,7 +208,7 @@ export class Stage {
 		this.ring = gl.createTexture()
 		gl.activeTexture(gl.TEXTURE1)
 		gl.bindTexture(gl.TEXTURE_2D, this.ring)
-		gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA32F, ACROSS.length, ROWS)
+		gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA32F, Number.increment(ACROSS.length), ROWS)
 		gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST)
 		gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST)
 		gl.enable(gl.DEPTH_TEST)
@@ -387,7 +388,7 @@ export class Stage {
 		while (this.known < until) {
 			this.known += 1
 			this.measure(land, Number.increment(this.known))
-			this.send(((this.known % ROWS) + ROWS) % ROWS)
+			this.send(land, this.known)
 		}
 	}
 
@@ -397,8 +398,9 @@ export class Stage {
 		this.measure(land, Number.increment(known))
 	}
 
-	private send(row: number) {
+	private send(land: Ground, s: number) {
 		const [before, here, after] = this.rows
+		const steep = land.here(s).steep
 		const last = Number.decrement(ACROSS.length)
 		Array.forEach(ACROSS, (_, n) => {
 			const left = Number.max(0, Number.decrement(n))
@@ -407,8 +409,22 @@ export class Stage {
 			this.row[Number.increment(n * 4)] =
 				((here[right] ?? 0) - (here[left] ?? 0)) / ((ACROSS[right] ?? 0) - (ACROSS[left] ?? 0))
 			this.row[n * 4 + 2] = ((after[n] ?? 0) - (before[n] ?? 0)) / 2
+			const slope = Math.hypot(this.row[Number.increment(n * 4)] ?? 0, this.row[n * 4 + 2] ?? 0)
+			this.row[n * 4 + 3] = land.hasWalls(s) ? smooth(steep[0], steep[1], slope) : 0
 		})
-		this.gl.texSubImage2D(this.gl.TEXTURE_2D, 0, 0, row, ACROSS.length, 1, this.gl.RGBA, this.gl.FLOAT, this.row)
+		// The last column is for what is the same all across.
+		this.row.set([land.seam(s), land.glow(s), land.water(s), 0], ACROSS.length * 4)
+		this.gl.texSubImage2D(
+			this.gl.TEXTURE_2D,
+			0,
+			0,
+			((s % ROWS) + ROWS) % ROWS,
+			Number.increment(ACROSS.length),
+			1,
+			this.gl.RGBA,
+			this.gl.FLOAT,
+			this.row
+		)
 	}
 
 	// The colours of the land behind and the one ahead, and how much of the sky is the next one's by now.
@@ -417,15 +433,19 @@ export class Stage {
 		const turned = world.land.turned(world.mine.rider.s)
 		this.frame[52] = view.border - origin
 		this.frame[53] = turned
+		// The way without end has no edge at its sides.
+		this.frame[54] = world.land.hasWalls(world.mine.rider.s) ? 1 : 0
 		for (const n of CHANNELS) {
 			this.frame[56 + n] = mix(view.behind.sky[39 + n] ?? 0, view.ahead.sky[39 + n] ?? 0, turned)
-			for (const tone of TONES) {
-				this.frame[88 + tone * 4 + n] = view.behind.paint[tone * 3 + n] ?? 0
-				this.frame[128 + tone * 4 + n] = view.ahead.paint[tone * 3 + n] ?? 0
-			}
+			this.frame[91 + n * 4] = view.behind.grass[n] ?? 0
+			this.frame[135 + n * 4] = view.ahead.grass[n] ?? 0
+			Array.forEach(TONES, (tone, slot) => {
+				this.frame[88 + slot * 4 + n] = view.behind.paint[tone * 3 + n] ?? 0
+				this.frame[132 + slot * 4 + n] = view.ahead.paint[tone * 3 + n] ?? 0
+			})
 			for (const tone of HEAVENS) {
-				this.frame[168 + tone * 4 + n] = view.behind.sky[tone * 3 + n] ?? 0
-				this.frame[220 + tone * 4 + n] = view.ahead.sky[tone * 3 + n] ?? 0
+				this.frame[176 + tone * 4 + n] = view.behind.sky[tone * 3 + n] ?? 0
+				this.frame[228 + tone * 4 + n] = view.ahead.sky[tone * 3 + n] ?? 0
 			}
 		}
 	}
@@ -446,7 +466,8 @@ export class Stage {
 			24
 		)
 		for (const figure of world.figures) {
-			const high = figure.rider.y - world.land.height(figure.rider.x, figure.rider.s)
+			const ground = Number.max(world.land.height(figure.rider.x, figure.rider.s), world.land.water(figure.rider.s))
+			const high = figure.rider.y - ground
 			const wide = 1.35 * clamp(1 - high * 0.018, 0.45, 1)
 			this.frame.set([figure.rider.x, high, figure.rider.s - camera.origin, wide], 28 + figure.place * 4)
 			this.frame.set(scarfOf(figure.place, figure.person), 72 + figure.place * 4)
