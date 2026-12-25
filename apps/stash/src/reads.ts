@@ -13,7 +13,7 @@ import {
 	Struct
 } from 'effect'
 
-import {AsyncResult, Atom, AtomRegistry, AtomRpc} from 'effect/reactivity'
+import {AsyncResult, Atom, AtomRpc} from 'effect/reactivity'
 import {Command} from 'effect/ui'
 
 import {Shell} from '@deslop/runtime/client/shell'
@@ -73,8 +73,7 @@ const makeReads = Effect.fnUntraced(function* () {
 			}
 		)
 	})
-	// The connection opens while the saved copy is read, not after it.
-	yield* AtomRegistry.mount(yield* AtomRegistry.AtomRegistry, Client.runtime)
+	yield* shell.connect(Client)
 	// What this device shows offline: the newest notes, their pictures kept apart from them.
 	const saved = yield* deviceView(shell, List, WallRoute, read =>
 		Option.map(read(list), whole =>

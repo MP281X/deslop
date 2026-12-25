@@ -60,7 +60,6 @@ export class TripsReads extends Context.Service<TripsReads>()('@deslop/trips/boa
 	make: Effect.gen(function* () {
 		const shell = yield* Shell
 		const device = yield* Handset
-		const sessions = yield* AtomRegistry.AtomRegistry
 
 		class Client extends AtomRpc.Service<Client>()('Trips/Rpc', {
 			group: RpcContracts.middleware(RpcStream),
@@ -69,8 +68,7 @@ export class TripsReads extends Context.Service<TripsReads>()('@deslop/trips/boa
 
 		const ownerAtom = Atom.map(shell.account, result => Option.map(AsyncResult.value(result), Struct.get('id')))
 		const live = shell.stream(Client, call => call('rides.watch', undefined))
-		// The connection opens while the saved copy is read, not after it.
-		yield* AtomRegistry.mount(sessions, Client.runtime)
+		yield* shell.connect(Client)
 		// The whole board, tickets included, so a pass opens with no connection.
 		const saved = yield* deviceView(shell, Board, TripsRoute, read => read(live))
 
@@ -114,6 +112,7 @@ export class TripsReads extends Context.Service<TripsReads>()('@deslop/trips/boa
 					activities.show
 				)
 		})
+		const sessions = yield* AtomRegistry.AtomRegistry
 		// The socket may reopen while fetching a ticket. Never carry the read to another sign-in.
 		const rendered = Effect.fn('TripsReads.rendered')((id: DocumentId) =>
 			shell.ask(Client, call => call('rides.pages', {id}))

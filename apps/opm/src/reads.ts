@@ -57,8 +57,7 @@ const makeReads = Effect.fnUntraced(function* () {
 		group: RpcContracts.middleware(RpcStream),
 		protocol: shell.protocol
 	}) {}
-	// The connection opens while the saved copy is read, not after it.
-	yield* AtomRegistry.mount(owner, Client.runtime)
+	yield* shell.connect(Client)
 	const snapshot = yield* chapterSnapshot
 
 	// What was read here and the server has not shown yet, from the copy reopened at launch on, for as long as the sign-in lasts.

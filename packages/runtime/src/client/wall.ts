@@ -83,8 +83,7 @@ const makeReads = Effect.fnUntraced(function* (options: WallOptions) {
 	)
 	// Over another range what is shown stays until its first answer.
 	const live = shell.stream(Client, (call, get) => call('wall.watch', {range: Option.fromUndefinedOr(get(rangeAtom))}))
-	// The connection opens while the saved copy is read, not after it.
-	yield* AtomRegistry.mount(registry, Client.runtime)
+	yield* shell.connect(Client)
 	const saved = yield* deviceView(shell, Wall, WallRoute, read => Option.map(read(live), wall => Wall.kept(wall)))
 	return {
 		account: shell.account,
