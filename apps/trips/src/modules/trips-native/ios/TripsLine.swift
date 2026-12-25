@@ -54,6 +54,9 @@ struct LineRide: Decodable, Equatable, Identifiable {
     // Where to sit.
     var place: String?
     var reading: Bool
+
+    // It has nothing to be boarded with.
+    var bare: Bool { !reading && codes.isEmpty && opens == nil }
   }
 
   var aboard: Bool

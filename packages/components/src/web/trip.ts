@@ -17,6 +17,8 @@ import type {Tone} from '#src/shared/tokens.ts'
 const REST = {ink: 'rest'}
 // The way from one station to another, walked.
 const WALK = {dashed: true, ink: 'rest'}
+// How much of a ride may show and still not be the one looked at.
+const RIM = 44
 
 // What a line says, in the colour of what needs a look.
 export type RideWords = Option.Option<{readonly text: string; readonly tone: Option.Option<Tone>}>
@@ -48,9 +50,6 @@ export type LineRideOptions = {
 	readonly to: RideStop
 }
 
-// How much of a ride above the one looked at may still show.
-const RIM = 44
-
 // Whether this page stands where another day's lines just stood, as the trips travelled do for the ones to come.
 const TURNED = MutableRef.make(false)
 
@@ -67,11 +66,13 @@ function rideOf(shown: Option.Option<HTMLElement>) {
 
 // Keeps the open ride at the top and the keyboard on it, and opens its menu by a right click.
 const HoldOpenRide = Mount.make('DeslopHoldOpenRide', {}, (lines: HTMLElement) => {
+	// With the days that stand beside it.
+	const page = lines.closest<HTMLElement>('[data-scroll]') ?? lines
 	function opened() {
 		return Option.fromNullishOr(lines.querySelector<HTMLElement>('[data-ride][aria-current]'))
 	}
 	const shown = MutableRef.make(opened())
-	// How wide the window is, and the ride at the top of the list, which a fold keeps there.
+	// How wide the window is, and the ride looked at, which a fold brings to the top.
 	const width = MutableRef.make(innerWidth)
 	const looked = MutableRef.make(opened())
 	const focused = MutableRef.make(Option.none<HTMLElement>())
@@ -84,12 +85,20 @@ const HoldOpenRide = Mount.make('DeslopHoldOpenRide', {}, (lines: HTMLElement) =
 	}
 	function scrolled() {
 		if (MutableRef.get(width) !== innerWidth) return
-		const top = scrollerOf(lines).getBoundingClientRect().top
+		const box = scrollerOf(lines).getBoundingClientRect()
+		function seen(ride: HTMLElement) {
+			const place = ride.getBoundingClientRect()
+			return place.bottom > box.top + RIM && place.top < box.bottom - RIM
+		}
+		// The open one, while it is in sight.
 		MutableRef.set(
 			looked,
-			Array.findFirst(
-				Array.fromIterable(lines.querySelectorAll<HTMLElement>('[data-ride]')),
-				ride => ride.getBoundingClientRect().bottom > top + RIM
+			pipe(
+				opened(),
+				Option.filter(seen),
+				Option.orElse(() =>
+					Array.findFirst(Array.fromIterable(page.querySelectorAll<HTMLElement>('[data-ride]')), seen)
+				)
 			)
 		)
 	}
@@ -108,7 +117,7 @@ const HoldOpenRide = Mount.make('DeslopHoldOpenRide', {}, (lines: HTMLElement) =
 				// A closed ride's own row, or the first where it is gone.
 				Option.orElse(() =>
 					Option.flatMapNullishOr(before, ride =>
-						lines.querySelector<HTMLElement>(`[data-ride="${ride.dataset['ride'] ?? ''}"]`)
+						page.querySelector<HTMLElement>(`[data-ride="${ride.dataset['ride'] ?? ''}"]`)
 					)
 				),
 				Option.orElse(() => Option.fromNullishOr(lines.querySelector<HTMLElement>('[data-ride]')))
@@ -117,7 +126,10 @@ const HoldOpenRide = Mount.make('DeslopHoldOpenRide', {}, (lines: HTMLElement) =
 	})
 	const folds = new ResizeObserver(() => {
 		if (MutableRef.getAndSet(width, innerWidth) === innerWidth) return
-		pipe(MutableRef.get(looked), Option.filter(Struct.get('isConnected')), Option.map(show))
+		const kept = MutableRef.get(looked)
+		// The one looked at may stand beside it, on the side that scrolls by itself.
+		Option.map(opened(), show)
+		pipe(kept, Option.filter(Struct.get('isConnected')), Option.map(show))
 		// What a fold hides keeps the focus until the frame is drawn.
 		cancelAnimationFrame(MutableRef.get(frame))
 		MutableRef.set(
@@ -146,11 +158,12 @@ const HoldOpenRide = Mount.make('DeslopHoldOpenRide', {}, (lines: HTMLElement) =
 				if (MutableRef.getAndSet(TURNED, false)) {
 					hold(Option.orElse(opened(), () => Option.fromNullishOr(lines.querySelector<HTMLElement>('[data-ride]'))))
 				}
-				changes.observe(lines, {childList: true, subtree: true})
+				changes.observe(page, {childList: true, subtree: true})
 				folds.observe(lines)
 				lines.addEventListener('contextmenu', menu)
-				lines.addEventListener('focusin', focusIn)
-				scrollerOf(lines).addEventListener('scroll', scrolled, {passive: true})
+				page.addEventListener('focusin', focusIn)
+				// Whichever of them scrolls in the page's present shape.
+				page.addEventListener('scroll', scrolled, {capture: true, passive: true})
 			}),
 			() => Effect.never,
 			() =>
@@ -160,8 +173,8 @@ const HoldOpenRide = Mount.make('DeslopHoldOpenRide', {}, (lines: HTMLElement) =
 					folds.disconnect()
 					cancelAnimationFrame(MutableRef.get(frame))
 					lines.removeEventListener('contextmenu', menu)
-					lines.removeEventListener('focusin', focusIn)
-					scrollerOf(lines).removeEventListener('scroll', scrolled)
+					page.removeEventListener('focusin', focusIn)
+					page.removeEventListener('scroll', scrolled, true)
 				})
 		),
 		Component.noop
@@ -171,6 +184,14 @@ const HoldOpenRide = Mount.make('DeslopHoldOpenRide', {}, (lines: HTMLElement) =
 // Every travel day's line, one under another, starting at the ride that stands open.
 export function Lines<M>(h: Html.H<M>) {
 	return h.div.class('ui-lines').onMount(HoldOpenRide({}))
+}
+
+// The days after the open ride's, beside it in as many columns as fit, and on a phone under it, as one page.
+export function NextDays<M>(h: Html.H<M>, days: readonly (readonly View.Input<M>[])[]) {
+	return h.nav
+		.class('ui-lines ui-next-days')
+		.attr('aria-label', 'Next days')
+		.children(...Array.map(days, (lines, at) => h.div.key(`${at}`).children(...lines)))
 }
 
 // One day's line, under its date where it is not today's.
