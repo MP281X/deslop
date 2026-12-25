@@ -5,11 +5,11 @@ import {Array, ConfigProvider, DateTime, Effect, Layer, MutableRef, Option, Reda
 import {Headers} from 'effect/http'
 
 import {Origins, originsOn} from '@deslop/runtime/server/origins'
-import {AuthError, GitHubId, SESSION_COOKIE} from '@deslop/runtime/shared/auth'
+import {AuthError, SESSION_COOKIE} from '@deslop/runtime/shared/auth'
 
 import {SignIns, loginCookie} from './server.ts'
 
-import {GitHubOAuthState, GitHubUser, PendingSignIn, SignInApp} from '#github/contract.ts'
+import {GitHubId, GitHubOAuthState, GitHubUser, PendingSignIn, SignInApp} from '#github/contract.ts'
 import {GitHub} from '#github/server.ts'
 import {Sessions} from '#sessions/server.ts'
 

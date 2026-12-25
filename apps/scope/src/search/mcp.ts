@@ -2,8 +2,6 @@ import {Effect} from 'effect'
 
 import {Tool, Toolkit} from 'effect/ai'
 
-import {TelemetryError} from '@deslop/runtime/shared/activity'
-
 import {
 	FindTracesParams,
 	LatencyAnswer,
@@ -15,6 +13,8 @@ import {
 	TracesAnswer
 } from './contract.ts'
 import {Search} from './server.ts'
+
+import {TelemetryError} from '#telemetry/contract.ts'
 
 const searchTraces = Tool.make('search_traces', {
 	description:

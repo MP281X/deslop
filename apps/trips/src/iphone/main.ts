@@ -4,13 +4,11 @@ import {AsyncResult, Atom} from 'effect/reactivity'
 import {Router} from 'effect/ui'
 import {requireNativeModule} from 'expo'
 import {Directory, File, Paths} from 'expo-file-system'
-import {AFTER_FIRST_UNLOCK_THIS_DEVICE_ONLY, deleteItemAsync, getItemAsync, setItemAsync} from 'expo-secure-store'
 
 import {registerPhone} from '@deslop/components/native/app'
 import {Shell} from '@deslop/runtime/client/shell'
 import {turned} from '@deslop/runtime/iphone/notifications'
-import {secureSession} from '@deslop/runtime/iphone/session'
-import {layerIPhoneShell} from '@deslop/runtime/iphone/shell'
+import {keychainSession, layerIPhoneShell} from '@deslop/runtime/iphone/shell'
 
 import {TripsApp} from '#app.ts'
 import {layerTrips} from '#reads.ts'
@@ -93,9 +91,7 @@ const layerShell = layerIPhoneShell({
 	replace: route => Option.isSome(targetOf(route)),
 	route: TripsRoute,
 	// The Keychain files the session in the build's first access group, which the share extension shares in a release build.
-	store: secureSession({deleteItemAsync, getItemAsync, setItemAsync}, AFTER_FIRST_UNLOCK_THIS_DEVICE_ONLY, sessionKey, {
-		keychainService: sessionService
-	})
+	store: keychainSession(sessionKey, {keychainService: sessionService})
 })
 
 const layerSignedIn = Layer.effectDiscard(
