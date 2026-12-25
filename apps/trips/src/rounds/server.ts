@@ -7,13 +7,10 @@ import {
 	Equal,
 	Layer,
 	Option,
-	Predicate,
 	Queue,
-	Record,
 	Semaphore,
 	Stream,
-	Tuple,
-	pipe
+	Struct
 } from 'effect'
 
 import {Apns} from '@deslop/runtime/server/apns'
@@ -22,7 +19,6 @@ import {everySoOften} from '@deslop/runtime/server/rounds'
 import {activeWindow, expiredActivities, showPlan} from '#activities/policy.ts'
 import {Activities} from '#activities/server.ts'
 import {journeysOf} from '#connections/shared.ts'
-import {alertsOf} from '#push/policy.ts'
 import {asPushSaveError} from '#push/server.ts'
 import {Rides} from '#rides/server.ts'
 
@@ -43,36 +39,30 @@ export class Rounds extends Context.Service<Rounds>()('@deslop/trips/rounds/serv
 				const now = yield* DateTime.now
 				const journeys = journeysOf(latest)
 				const before = yield* activities.list
-				const starters = yield* activities.signedIn
-				const state = {activities: before, starters}
-
-				const alerts = Record.fromIterableWith(latest, ride =>
-					Tuple.make(ride.id, alertsOf(ride, now, {rides: latest}))
+				const open = Array.getSomes(
+					Array.map(journeys, journey =>
+						Option.all({journey: Option.some(journey), window: activeWindow(journey, now)})
+					)
 				)
+				// Between travel days nothing is shown, so Gateway is not asked who is signed in.
+				const starters = yield* Array.isArrayEmpty(open) &&
+				Array.every(before, activity => Option.isSome(activity.endedAt))
+					? Effect.succeed([])
+					: activities.signedIn
 				// When windows overlap, keep a single journey on the Island. A finished window cannot suppress another start.
-				const active = pipe(
-					journeys,
-					Array.findFirst(journey => {
-						const window = Option.getOrUndefined(activeWindow(journey, now))
-						return (
-							Predicate.isNotUndefined(window) &&
-							Array.isReadonlyArrayNonEmpty(showPlan(state.starters, state.activities, journey, window))
-						)
-					}),
-					Option.toArray
+				const active = Option.toArray(
+					Array.findFirst(open, day =>
+						Array.isReadonlyArrayNonEmpty(showPlan(starters, before, day.journey, day.window))
+					)
 				)
 				yield* Effect.forEach(
-					expiredActivities(state.activities, active, now),
+					expiredActivities(before, Array.map(active, Struct.get('journey')), now),
 					activity => activities.finish(activity, now),
 					{concurrency: 1, discard: true}
 				)
 				yield* Effect.forEach(
 					active,
-					journey =>
-						Option.match(activeWindow(journey, now), {
-							onNone: () => Effect.void,
-							onSome: window => activities.show(journey, window, now, state, {alerts})
-						}),
+					day => activities.show(day.journey, day.window, now, {activities: before, starters}, latest),
 					{concurrency: 1, discard: true}
 				)
 				// Nothing reads an ended activity after two days or once its day left.

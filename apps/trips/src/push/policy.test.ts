@@ -378,7 +378,7 @@ it('warns of a change between flights only under half an hour, with what it was 
 	)
 })
 
-it('warns of a tight connection, but not from a diverted or cancelled flight', () => {
+it('warns of a tight connection, but not from a flight that landed, was diverted or was cancelled', () => {
 	// FR 1234 lands at Stansted at 11:35; FR 206 leaves Stansted at 13:00.
 	const onward = Ride.make({
 		...RYANAIR,
@@ -398,6 +398,10 @@ it('warns of a tight connection, but not from a diverted or cancelled flight', (
 		arrivalEstimated: DateTime.toEpochMillis(DateTime.makeUnsafe('2026-11-24T12:40:00Z')),
 		state: 'diverted'
 	})
+	const landed = liveFor(RYANAIR, {
+		arrivalActual: DateTime.toEpochMillis(DateTime.makeUnsafe('2026-11-24T12:40:00Z')),
+		state: 'landed'
+	})
 	function categories(feeder: Ride, at: string) {
 		return Array.map(alertsOf(onward, DateTime.makeUnsafe(at), {rides: [feeder, onward]}), Struct.get('category'))
 	}
@@ -406,10 +410,11 @@ it('warns of a tight connection, but not from a diverted or cancelled flight', (
 			feederOf(onward, [airborne, onward]),
 			categories(airborne, '2026-11-23T21:00:00Z'),
 			categories(airborne, '2026-11-24T11:05:00Z'),
+			categories(landed, '2026-11-24T12:41:00Z'),
 			categories(diverted, '2026-11-24T11:05:00Z'),
 			categories(Ride.make({...RYANAIR, reservation: CANCELLED}), '2026-11-24T11:05:00Z')
 		],
-		[Option.some(airborne), ['connection'], ['connection'], [], []]
+		[Option.some(airborne), ['connection'], ['connection'], ['boarding'], [], []]
 	)
 })
 

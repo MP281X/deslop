@@ -82,8 +82,17 @@ const starts = Stream.callback<{value: unknown}>(queue =>
 )
 
 const layerShell = layerIPhoneShell({
-	// A sign-out takes the kept tickets with the saved board.
-	files: {clear: tickets.clear, folder: folder.name},
+	// A sign-out takes the kept tickets and the Live Activities with the saved board.
+	files: {
+		clear: Effect.ensuring(
+			tickets.clear,
+			Effect.ignore(
+				nativeCall(() => trips.restoreActivities([]), 'iOS kept the Live Activity.'),
+				{log: 'Warn', message: 'The Live Activities could not be ended'}
+			)
+		),
+		folder: folder.name
+	},
 	linkScheme: scheme,
 	name: 'trips',
 	...Option.match(bundle, {onNone: () => ({}), onSome: app => ({liveActivities: {bundle: app, tokens: starts}})}),

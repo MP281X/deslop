@@ -20,6 +20,11 @@ export function cancelledOf(ride: Ride) {
 	return !isBooked(ride.reservation) || Option.exists(ride.live, live => live.state === 'cancelled')
 }
 
+// Whether its operator saw it land, or get in.
+export function landed(ride: Ride) {
+	return Option.exists(ride.live, live => live.state === 'arrived' || live.state === 'landed')
+}
+
 export function labelled(label: string, value: Option.Option<string>) {
 	return Option.map(value, found => `${label} ${found}`)
 }
@@ -168,11 +173,8 @@ function trackingEnded(ride: Ride, now: DateTime.Utc) {
 function lastReported(ride: Ride) {
 	return (
 		cancelledOf(ride) ||
-		Option.exists(
-			ride.live,
-			live =>
-				live.state === 'landed' || live.state === 'arrived' || (live.state === 'diverted' && ride.mode !== 'train')
-		)
+		landed(ride) ||
+		(ride.mode !== 'train' && Option.exists(ride.live, live => live.state === 'diverted'))
 	)
 }
 
@@ -285,7 +287,7 @@ export function gateAt(ride: Ride, now: DateTime.Utc) {
 
 // Landed counts as arrived on the phone, the island and the server alike. One still to leave has not, however long ago it was due. One nobody saw land arrives when it is let go; until then a report that has it flying wins over an estimate that passed.
 export function arrived(ride: Ride, now: DateTime.Utc) {
-	if (Option.exists(ride.live, live => live.state === 'arrived' || live.state === 'landed')) return true
+	if (landed(ride)) return true
 	if (DateTime.isLessThan(now, departureOf(ride))) return false
 	if (trackingEnded(ride, now)) return true
 	if (knownAirborne(ride)) return false
