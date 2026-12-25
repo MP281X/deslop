@@ -70,16 +70,17 @@ vec3 stars(float away, float round, float n, float seed) {
 		blade: `
 	float t = b.a.y;
 	vec3 k = lines(b.p, b.d, 0.1), c = way(max(b.l.z, -0.35));
-	c = mix(c * vec3(0.42, 0.20, 0.36) + vec3(0.02, 0.0, 0.05), c, max(b.r.w > 0.7 ? 0.36 * calm(0.3) : 0.0, k.x)) + lamps(b.p) * 0.5;
+	c = mix(c * vec3(0.52, 0.22, 0.70) + vec3(0.02, 0.0, 0.05), c, max(b.r.w > 0.7 ? 0.36 * calm(0.3) : 0.0, k.x)) + lamps(b.p) * 0.5;
 	c = mix(vec3(0.05, 0.04, 0.14), c, max(t * t, k.x * 0.8 + k.y * 0.15));
-	return mix(c, vec3(1.0, 0.62, 0.24), step(0.35, wave(b.foot, 75.0, 16.0)) * t);`,
+	c = mix(c, lamps(b.p) * 1.5 + 0.12, step(0.12, b.shade) * step(b.shade, 0.6) * t);
+	return c + vec3(1.0, 0.45, 0.14) * wave(b.foot, 75.0, 16.0) * t * 0.7;`,
 		cloth: `
 	vec3 c = burn(s, vec3(1.0, 0.8, 0.4), vec3(1.0, 0.97, 0.85));
 	return vec4(mix(c * 0.78, c * 1.12, step(0.18, abs(fract(s.across * 4.0) - 0.5))), 0.8);`,
-		edge: 'return b.kind == RIDER ? crew[b.who].rgb * 1.1 + vec3(0.15, 0.16, 0.24) : mix(vec3(0.35, 0.50, 1.0), vec3(1.0, 0.42, 0.25), b.hot);',
+		edge: 'return b.kind == RIDER ? crew[b.who].rgb * 1.1 + vec3(0.15, 0.16, 0.24) : mix(vec3(1.0, 0.26, 0.50), vec3(1.0, 0.60, 0.26), b.hot);',
 		figure: `
 	float r = bristle(b.v, b.kind == RIDER ? 1.0 : 0.42), k = dot(b.n, SUN) + r, s = dot(b.n, normalize(eye.xyz - b.w)) + r;
-	vec4 heart = vec4(mix(vec3(0.50, 0.05, 0.14), mix(vec3(1.0, 0.25, 0.15), vec3(1.0, 0.9, 0.6), crisp(0.6, s)), b.hot), 0.85 * b.hot + 0.1);
+	vec4 heart = vec4(mix(vec3(0.88, 0.10, 0.18), mix(vec3(1.0, 0.25, 0.15), vec3(1.0, 0.9, 0.6), crisp(0.6, s)), b.hot), 0.45 * b.hot + 0.5);
 	if (b.kind == RIDER) {
 		vec3 q = mix(b.c * 0.68 + vec3(0.03, 0.02, 0.09), b.c, crisp(-0.05, k));
 		return vec4(mix(q, mix(b.c, max(crew[b.who].rgb, b.c * 0.8), 0.35) + 0.12, crisp(0.55, k)), 0.0);
@@ -95,17 +96,17 @@ vec3 stars(float away, float round, float n, float seed) {
 	q = mix(q, mix(vec3(0.22, 0.24, 0.62), vec3(0.76, 0.80, 1.0), crisp(0.0, k)), pale);
 	q = mix(q + c * exp(-f * 7.0) * 0.16 * (1.0 - smoothstep(0.3, 0.9, a)), c * (0.6 + 0.4 * crisp(0.0, k)), l * (1.0 - pale));
 	q = burst(b, warm(b, q), vec3(0.34, 0.10, 0.46), vec3(1.0, 0.40, 0.50));
-	return isHeart(b) ? heart : vec4(q, 0.0);`,
+	return isHeart(b) ? heart : vec4(q, b.kind == GIANT ? 0.6 * smoothstep(35.0, 120.0, b.d) : 0.0);`,
 		ground: `
 	vec3 m = drift(g.w, facing(g.l)), k = lines(g.p, g.d, abs(m.x - m.z * 4.8 * TURN * cos(g.p.y * TURN * 2.0)) / 1.6), c = way(g.l.z + (k.z - 0.5) * 0.16), night = vec3(0.044, 0.048, 0.14);
 	night += c * k.y * 0.22 + (g.d < 70.0 ? lamps(g.p) * 0.35 : vec3(0.0));
-	c = mix(night, c * (0.55 + 0.6 * k.z), k.x);
-	return mix(c, vec3(1.0, 0.7, 0.35), step(0.5, wave(g.w, 75.0, 14.0) + k.x * 0.3) * 0.9);`,
+	c = mix(night, c * (0.55 + 0.6 * k.z), k.x * smoothstep(1.0, 12.0, g.d));
+	return mix(c, vec3(1.0, 0.7, 0.35), min(wave(g.w, 75.0, 14.0) * (0.35 + k.x), 1.0));`,
 		haze: 'return mix(c, vec3(0.10, 0.08, 0.26), 1.0 - exp(-max(0.0, d - 60.0) * 0.0030));',
 		sky: `
 	float away = acos(clamp(dot(r, POLE), -1.0, 1.0)), round = atan(dot(r, NORTH), dot(r, EAST)) / 6.2832 + 0.5;
 	vec3 c = mix(vec3(0.17, 0.10, 0.34), vec3(0.045, 0.042, 0.14), smoothstep(0.0, 0.5, r.y));
-	return c + stars(away, round, 34.0, 1.0) + stars(away, round, 61.0, 5.0) * 0.7;`,
+	return c + stars(away, round, 30.0, 1.0) * 0.85 + stars(away, round, 53.0, 5.0) * 0.4;`,
 		speck: `
 	vec3 c = s.made == EARTH ? mix(vec3(1.0, 0.30, 0.45), vec3(1.0, 0.75, 0.30), s.seed) : s.made == WIND ? vec3(0.45, 0.55, 0.75) : s.c;
 	return vec4(c, s.made == 0 ? 0.6 : 0.0);`,
