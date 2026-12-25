@@ -41,15 +41,17 @@ struct SquareRows: View {
         Image(uiImage: mark).resizable().interpolation(.none).scaledToFit()
           .frame(width: side, height: side).opacity(tile.dimmed ? 0.4 : 1).accessibilityHidden(true)
       }
-      VStack(alignment: .leading, spacing: 6) {
+      VStack(alignment: .leading, spacing: 4) {
         if tile.health != .fine {
           Text("\(tile.figure) \(tile.words)").font(.headline).foregroundStyle(tile.tone).lineLimit(1).minimumScaleFactor(0.7)
         }
+        // As large in every row: one with words takes its height from the others.
         Squares(cells: tile.cells ?? "", hours: hours, color: tile.color.flatMap(Color.init(token:)) ?? .primary)
+          .fixedSize(horizontal: false, vertical: true)
       }
     }
     .padding(.horizontal, edge)
-    .padding(.vertical, 6)
+    .padding(.vertical, 4)
     .frame(maxWidth: .infinity, maxHeight: .infinity)
     .background {
       RoundedRectangle(cornerRadius: 20, style: .continuous).fill(ground(tile)).padding(.horizontal, 4)
