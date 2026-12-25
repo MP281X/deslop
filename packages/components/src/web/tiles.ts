@@ -441,13 +441,13 @@ export type TileLayout = (drawn: Drawn) => {
 // Every picture whole in its own shape, its width over its height, the first one large.
 export function masonryLayout(shapes: readonly Option.Option<number>[]): TileLayout {
 	return drawn => {
-		const boxes = drawn.tiles === 0 ? [] : masonry(shapes, drawn.columns)
+		const boxes = drawn.tiles === 0 ? [] : masonry(shapes, {columns: drawn.columns, gap: MASONRY_GAP.square})
 		const foot = drawn.tiles === 0 ? shapes.length : masonryFoot(boxes)
 		return {
 			count: shapes.length,
 			foot,
 			name: 'ui-masonry',
-			page: {'--columns': `${drawn.columns}`, '--foot': `${foot}`, '--gap': `${MASONRY_GAP}`},
+			page: {'--columns': `${drawn.columns}`, '--foot': `${foot}`, '--gap': `${MASONRY_GAP.square}`},
 			tiles: pipe(
 				boxes,
 				Array.take(drawn.tiles),
