@@ -2,6 +2,7 @@
 import {Array, Function, HashSet, MutableHashMap, Number, Option, Predicate, String, pipe} from 'effect'
 
 import type {Camera} from '#game/camera.ts'
+import {TOP} from '#game/rider.ts'
 import {TICKS} from '#game/world.ts'
 import type {World} from '#game/world.ts'
 import {LAND} from '#land/list.ts'
@@ -30,6 +31,8 @@ export type InputOptions = {
 export type ProgramOptions = {
 	// It draws over what is there without hiding it, see `clear` in the stage.
 	readonly isClear?: boolean
+	// It never draws on the screen, so there is nothing to try out there.
+	readonly isHidden?: boolean
 	// What it reads: the chip finishes a program only when it first draws with one.
 	readonly layout: WebGLVertexArrayObject
 }
@@ -38,6 +41,7 @@ export class Program {
 	readonly isClear: boolean
 	private readonly gl: WebGL2RenderingContext
 	private readonly program: WebGLProgram
+	private readonly isHidden: boolean
 	private readonly layout: WebGLVertexArrayObject
 	private readonly sources: readonly [corner: string, dot: string]
 	private shaders: readonly WebGLShader[] = []
@@ -48,6 +52,7 @@ export class Program {
 		this.program = gl.createProgram()
 		this.sources = sources
 		this.isClear = options.isClear ?? false
+		this.isHidden = options.isHidden ?? false
 		this.layout = options.layout
 	}
 
@@ -107,6 +112,7 @@ export class Program {
 
 	// One corner of the screen, soon painted over: it takes long the first time.
 	first() {
+		if (this.isHidden) return
 		this.use()
 		this.gl.bindVertexArray(this.layout)
 		this.gl.drawArraysInstanced(this.gl.TRIANGLES, 0, 3, 1)
@@ -183,6 +189,9 @@ export class Stage {
 		gl.texStorage2D(gl.TEXTURE_2D, 1, gl.R32F, RING, LAND.length)
 		gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST)
 		gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST)
+		Array.forEach(CLOTHES, (clothes, place) => {
+			this.frame.set(clothes.subarray(33, 36), 72 + place * 4)
+		})
 		gl.enable(gl.DEPTH_TEST)
 		gl.depthFunc(gl.LEQUAL)
 	}
@@ -194,7 +203,7 @@ export class Stage {
 		return program
 	}
 
-	// All side by side, or while somebody rides one ahead, so the picture on the screen never waits for them. `true` is a step that takes the chip long.
+	// All side by side, or while somebody rides one ahead, so the picture on the screen never waits for them. `true` hands over to the next frame.
 	*ready(options: {readonly isRiding: boolean}) {
 		const programs = this.programs
 		this.programs = []
@@ -204,7 +213,7 @@ export class Stage {
 			const program: Program = step.program
 			program.build()
 			step.next?.build()
-			while (!program.isReady()) yield false
+			while (!program.isReady()) yield true
 			program.link()
 			yield true
 			this.gl.enable(this.gl.SCISSOR_TEST)
@@ -350,7 +359,7 @@ export class Stage {
 				(camera.origin + 1024) % 1024,
 				world.mine.rider.x,
 				world.mine.rider.s - camera.origin,
-				clamp(world.mine.rider.speed() / 88, 0, 1)
+				clamp(world.mine.rider.speed() / TOP, 0, 1)
 			],
 			24
 		)
@@ -358,7 +367,6 @@ export class Stage {
 			const high = figure.rider.y - world.land.height(figure.rider.x, figure.rider.s)
 			const wide = 1.35 * clamp(1 - high * 0.018, 0.45, 1)
 			this.frame.set([figure.rider.x, high, figure.rider.s - camera.origin, wide], 28 + figure.place * 4)
-			this.frame.set(CLOTHES[figure.place]?.subarray(33, 36) ?? [], 72 + figure.place * 4)
 			this.frame[75 + figure.place * 4] = figure.rider.heat
 		}
 		// Two giants at most darken the ground.

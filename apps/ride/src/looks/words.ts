@@ -5,7 +5,7 @@ import type {Look} from './look.ts'
 import {COMMON, GROUND} from './paint.ts'
 
 // Body: anything of clay. c its colour, n which way it faces, v where on the clay, w where in the world, d how far away, size metres for one of v.
-// hot: how much its heart glows, or how near the heart this piece was. part: which clay, INSIDE where a giant broke open, trunk and leaves of a TREE and from 2 on the stones that float. who: which rider or giant. A kind a look does not know looks like the rest.
+// hot: how much its heart glows, or how near the heart this piece was. part: which clay, INSIDE where a giant broke open and in patches of its heart, trunk and leaves of a TREE and from 2 on the stones that float. who: which rider or giant. A kind a look does not know looks like the rest.
 // Land: l is how the light falls, see lay in paint.ts.
 // Blade: a is this corner, x across, y 0 at the root and 1 at the tip. foot where it stands, r four numbers of its own, grow how much of it one sees so far away, high how tall it may be before it is in the way, shade a rider's shadow, push how riders bend it, wind how the wind does.
 // Cloth: along metres from the neck, across 0 to 1, front the outer side.
@@ -25,7 +25,8 @@ struct Cloth { vec3 c, n, w; float along, across, heat, d; int who; bool front; 
 struct Speck { vec3 a, c, at, by; float wide, along, seed, d; int made; };
 `
 
-// cloth and figure: the last number is how much it shines by itself, 1 goes through the haze as it is. speck and spot: how much it covers, 0 only adds light.
+// cloth and figure: the last number is how much it shines by itself, 1 goes through the haze as it is. speck and spot: how much it covers, 0 only adds light, and the colour is already times that; what covers less than all calls haze itself.
+// sky: r is the way one looks, one long, -z ahead.
 // line: how many times as thick the line around a figure is here. stand and fly: where this corner is. spot: q from -1 to 1, up metres above the ground.
 const HEADS = {
 	blade: 'vec3 blade(Blade b)',

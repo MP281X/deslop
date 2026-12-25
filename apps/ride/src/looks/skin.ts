@@ -10,7 +10,7 @@ import type {Camera} from '#game/camera.ts'
 import type {World} from '#game/world.ts'
 
 // Corners have no neighbours on the screen, so nothing there can ask how fast a number changes.
-const CORNER = `#define fwidth(x) 0.1
+const CORNER = `#define fwidth(x) ((x) * 0.0 + 0.1)
 #define dFdx(x) ((x) * 0.0)
 #define dFdy(x) ((x) * 0.0)
 `
@@ -91,6 +91,8 @@ class Worn implements Picture {
 		const [r, g, b] = this.look.back
 		for (const tile of this.tiles) tile.use()
 		this.stage.share(world, camera)
+		// Also after a look that broke off halfway.
+		this.stage.clear({isClear: false})
 		this.gl.clearColor(r, g, b, 1)
 		// oxlint-disable-next-line no-bitwise -- WebGL takes what to clear as bits
 		this.gl.clear(this.gl.COLOR_BUFFER_BIT | this.gl.DEPTH_BUFFER_BIT)
@@ -102,7 +104,7 @@ class Worn implements Picture {
 	}
 }
 
-// Everything a look needs, a little at a time. A step that hands back `true` has kept the chip busy: with somebody riding, the next one waits for the next frame.
+// Everything a look needs, a little at a time. A step that hands back `true` hands over to the next frame when somebody rides.
 export function* wear(
 	stage: Stage,
 	look: Look,

@@ -96,12 +96,9 @@ vec3 dusk(float h) {
 		cloth: 'return vec4(burn(s, vec3(1.0, 0.58, 0.20), vec3(1.0, 0.93, 0.70)), 0.75);',
 		edge: 'return dot(b.n, SUN) > 0.0 ? vec3(1.0, 0.82, 0.62) : vec3(0.05, 0.05, 0.13);',
 		figure: `
-	float r = bristle(b.v, b.kind == RIDER ? 1.0 : 0.42), k = dot(b.n, SUN) + r;
-	if (isHeart(b)) {
-		float s = dot(b.n, normalize(eye.xyz - b.w)) + r * 0.3;
-		vec3 ring = mix(vec3(1.0, 0.25, 0.10), mix(vec3(1.0, 0.56, 0.16), vec3(1.0, 0.86, 0.42), crisp(0.85, s)), crisp(0.35, s));
-		return vec4(mix(mix(vec3(0.55, 0.16, 0.17), ring, b.hot), vec3(0.05, 0.02, 0.06), crisp(1.0 - mix(0.42, -0.4, b.hot), s)), 0.85 * b.hot + 0.1);
-	}
+	float r = bristle(b.v, b.kind == RIDER ? 1.0 : 0.42), k = dot(b.n, SUN) + r, s = dot(b.n, normalize(eye.xyz - b.w)) + r * 0.3;
+	vec3 ring = mix(vec3(1.0, 0.25, 0.10), mix(vec3(1.0, 0.56, 0.16), vec3(1.0, 0.86, 0.42), crisp(0.85, s)), crisp(0.35, s));
+	vec4 heart = vec4(mix(mix(vec3(0.55, 0.16, 0.17), ring, b.hot), vec3(0.05, 0.02, 0.06), crisp(1.0 - mix(0.42, -0.4, b.hot), s)), 0.85 * b.hot + 0.1);
 	vec3 c = b.c, low = c * vec3(0.22, 0.20, 0.36) + vec3(0.03, 0.03, 0.09), middle = c * vec3(0.55, 0.42, 0.55) + vec3(0.04, 0.02, 0.06);
 	if (b.kind == RIDER) {
 		c = max(c, vec3(0.20, 0.17, 0.36));
@@ -112,7 +109,7 @@ vec3 dusk(float h) {
 		low = mix(vec3(luma(low)), low, 0.6);
 	}
 	vec3 q = mix(mix(low, middle, crisp(-0.1, k)), mix(b.c, vec3(1.0, 0.80, 0.6), 0.5), crisp(0.6, k));
-	return vec4(burst(b, q, mix(q, vec3(0.62, 0.24, 0.36), 0.8), vec3(1.0, 0.74, 0.45)), b.kind == GIANT ? 0.55 * smoothstep(35.0, 120.0, b.d) : 0.0);`,
+	return isHeart(b) ? heart : vec4(burst(b, q, mix(q, vec3(0.62, 0.24, 0.36), 0.8), vec3(1.0, 0.74, 0.45)), b.kind == GIANT ? 0.55 * smoothstep(35.0, 120.0, b.d) : 0.0);`,
 		ground: `
 	float r = laid(g.p).x, slope = g.l.z, k = -slope * 1.6 + (r - 0.5) * 0.6;
 	vec3 c = mix(vec3(0.105, 0.10, 0.26), vec3(0.15, 0.125, 0.32), crisp(-0.70, k));
@@ -130,7 +127,7 @@ vec3 dusk(float h) {
 	vec3 c = mix(vec3(1.0, 0.95, 0.82), dusk(floor((r.y + n * 0.10) * 16.0 + 0.5) / 16.0), crisp(0.235, length(q) + n * 0.05));
 	return mix(vec3(0.012, 0.012, 0.04), c, crisp(0.116, disc(r, SUN)));`,
 		speck:
-			'return s.made == 0 ? vec4(s.c, 1.0) : s.made == WIND ? vec4(vec3(1.0, 0.85, 0.7) * 0.35, 0.0) : vec4(vec3(1.0, 0.75, 0.5) * 0.8, 0.8);',
+			'return s.made == EARTH ? vec4(vec3(1.0, 0.75, 0.5) * 0.8, 0.8) : s.made == WIND ? vec4(vec3(1.0, 0.85, 0.7) * 0.35, 0.0) : vec4(s.c, 1.0);',
 		spot: 'return vec4(vec3(0.05, 0.035, 0.14) * 0.68, 0.68);'
 	}
 })

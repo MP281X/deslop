@@ -11,7 +11,7 @@ import type {Variant} from '#game/variant.ts'
 import type {World} from '#game/world.ts'
 import type {Vector} from '#rig/space.ts'
 
-const BLADE: Cut = {
+const BLADE: Blade = {
 	corners: [-1, 0, 1, 0, -0.72, 0.5, 0.72, 0.5, 0, 1],
 	count: 72_000,
 	triangles: [0, 1, 2, 2, 1, 3, 2, 3, 4]
@@ -20,7 +20,6 @@ const HAIRS = Array.range(0, 2)
 // Three hairs: which one, its side, its end.
 const STROKE: Cut = {
 	corners: Array.flatMap(HAIRS, n => [n, 0, 0, n, 1, 0, n, 0, 1, n, 1, 1]),
-	count: HAIRS.length,
 	triangles: Array.flatMap(HAIRS, n => Array.map([0, 1, 2, 1, 3, 2], corner => n * 4 + corner))
 }
 
@@ -33,8 +32,11 @@ export type Drawn = Picture & {readonly isClear: boolean}
 // Something in the world, the same shape in the same place in every look. `dress` makes its programs, whose colours are the look's words.
 export type Thing = {readonly dress: (skin: Skin) => Drawn}
 
-// A shape: its corners, some numbers each, the triangles between them, and how many of it there are.
-export type Cut = {readonly corners: readonly number[]; readonly count: number; readonly triangles: readonly number[]}
+// A shape: its corners, some numbers each, and the triangles between them.
+export type Cut = {readonly corners: readonly number[]; readonly triangles: readonly number[]}
+
+// And how many blades there are, 72,000 at most.
+export type Blade = Cut & {readonly count: number}
 
 export type Turf = {
 	readonly far: number
@@ -48,8 +50,8 @@ export type LookOptions = Variant & {
 	// Behind everything.
 	readonly back: Vector
 	// Another shape for a blade of grass, two numbers a corner.
-	readonly blade?: Cut
-	// Next to the painted grass, 1 for the same: how far one sees it, how it sways, how tall and wide it is, and how much more it leans.
+	readonly blade?: Blade
+	// Next to the painted grass, 1 for the same: how far one sees it (no more than 1), how it sways, how tall and wide it is, and how much more it leans.
 	readonly grass?: Partial<Turf>
 	// Shadows and strokes in the air let what is behind them through.
 	readonly isClear?: boolean
@@ -57,7 +59,7 @@ export type LookOptions = Variant & {
 	readonly lines: {readonly giant: number; readonly rider: number}
 	// Functions of its own, in GLSL, for its words.
 	readonly own?: string
-	// Tiles laid once, each `vec4 pic(vec2 u)` that repeats from 0 to 1: `paint` in place of the painted strokes, `tile` one more.
+	// Tiles laid once, each `vec4 pic(vec2 u)` that repeats from 0 to 1: `paint` in place of the painted strokes, with the channels STROKES in tile.ts says, because lay, bristle, laid, runs and burn read them, `tile` one more.
 	readonly paint?: string
 	// Another shape for a loose stroke, three numbers a corner.
 	readonly stroke?: Cut
@@ -71,7 +73,7 @@ export type LookOptions = Variant & {
 
 export type Look = Variant & {
 	readonly back: Vector
-	readonly blade: Cut
+	readonly blade: Blade
 	readonly grass: Turf
 	readonly hasSky: boolean
 	readonly isClear: boolean

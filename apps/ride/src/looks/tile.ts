@@ -84,7 +84,7 @@ ${glsl}
 void main() {
 	o = pic(at);
 }`,
-			{layout: this.layout}
+			{isHidden: true, layout: this.layout}
 		)
 	}
 
