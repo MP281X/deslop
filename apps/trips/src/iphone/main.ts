@@ -116,10 +116,13 @@ const layerSignedIn = Layer.effectDiscard(
 		yield* Atom.toStream(shell.account).pipe(
 			Stream.filter(AsyncResult.isSuccess),
 			Stream.runForEach(account =>
-				Effect.sync(() => {
-					if (account.value.signOut) signedIn.create({overwrite: true})
-					else if (signedIn.exists) signedIn.delete()
-				})
+				Effect.ignoreCause(
+					Effect.sync(() => {
+						if (account.value.signOut) signedIn.create({overwrite: true})
+						else if (signedIn.exists) signedIn.delete()
+					}),
+					{log: 'Warn', message: 'Who let this iPhone in could not be noted'}
+				)
 			),
 			Effect.forkScoped
 		)
