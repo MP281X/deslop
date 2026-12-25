@@ -34,10 +34,10 @@ import {boardingPages} from '#tickets/render.ts'
 export const ridesHandlers = RidesRpcs.toLayer(
 	Effect.gen(function* () {
 		const rides = yield* Rides
-		// Drawn once a day, in memory only.
+		// A photo is drawn once a day, in memory only.
 		const pages = yield* Cache.makeWith((id: DocumentId) => Effect.flatMap(rides.document(id), boardingPages), {
 			capacity: 8,
-			timeToLive: drawn => (Exit.isSuccess(drawn) && Array.isReadonlyArrayNonEmpty(drawn.value) ? '1 day' : 0)
+			timeToLive: drawn => (Exit.isSuccess(drawn) && Array.some(drawn.value, Struct.get('photo')) ? '1 day' : 0)
 		})
 		return {
 			'rides.document': request => rides.document(request.id),

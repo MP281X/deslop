@@ -34,7 +34,9 @@ const previewDocument = Effect.fnUntraced(function* <E>(
 ) {
 	const pages = yield* rendered.pipe(Effect.option, Effect.map(Option.getOrElse(Array.empty<TicketPage>)))
 	const photo = Array.findFirst(pages, Struct.get('photo'))
-	if (Option.isSome(photo)) return {pages: [], uri: yield* leasedUrl(new Blob([new Uint8Array(photo.value.image)]))}
+	if (Option.isSome(photo)) {
+		return {pages: [], uri: yield* leasedUrl(new Blob([new Uint8Array(photo.value.image)], {type: 'image/webp'}))}
+	}
 	const uri = yield* leasedUrl(blobOf(yield* read))
 	return {
 		pages: yield* Effect.forEach(

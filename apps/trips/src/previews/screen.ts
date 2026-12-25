@@ -1,4 +1,4 @@
-import {Array, Effect, Equal, Option, Predicate, Record, Schema, Stream} from 'effect'
+import {Array, Effect, Equal, Option, Predicate, Record, Schema, Stream, pipe} from 'effect'
 
 import {Component, Subscription, UiSchema} from 'effect/ui'
 
@@ -60,7 +60,13 @@ export const TicketPreview = Component.define({
 		zoomed: Schema.Option(TicketCode)
 	}),
 	name: 'TripsTicketPreview',
-	props: Schema.Struct({ids: Schema.Array(DocumentId), local: Schema.Boolean, ride: Schema.Option(RideId)}),
+	props: Schema.Struct({
+		ids: Schema.Array(DocumentId),
+		local: Schema.Boolean,
+		ride: Schema.Option(RideId),
+		// Whether the tickets not read yet are to be.
+		wanted: Schema.Boolean
+	}),
 	restore: false
 }).make({
 	init: () => ({codes: {}, results: {}, ride: Option.none(), zoomed: Option.none()}),
@@ -84,12 +90,14 @@ export const TicketPreview = Component.define({
 		}
 	},
 	subscriptions: $ => [
-		...Array.map($.props.ids, id => {
-			const found = $.model.results[id]
-			return Predicate.isNotUndefined(found) && Preview.is('Failed')(found)
-				? undefined
-				: Subscription.make(`preview:${id}`, preview(id))
-		}),
+		...pipe(
+			$.props.ids,
+			Array.filter(id => {
+				const found = $.model.results[id]
+				return Predicate.isUndefined(found) ? $.props.wanted : !Preview.is('Failed')(found)
+			}),
+			Array.map(id => Subscription.make(`preview:${id}`, preview(id)))
+		),
 		...Array.map($.props.ids, id => {
 			const found = $.model.results[id]
 			return Predicate.isNotUndefined(found) && Preview.is('Ready')(found) && Predicate.isUndefined($.model.codes[id])
