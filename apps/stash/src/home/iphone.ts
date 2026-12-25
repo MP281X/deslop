@@ -102,6 +102,7 @@ export function StashPhone(h: PhoneHost, screen: StashScreen) {
 													'opens',
 													'origin',
 													'pictures',
+													'site',
 													'summary',
 													'tags',
 													'title'
@@ -112,7 +113,6 @@ export function StashPhone(h: PhoneHost, screen: StashScreen) {
 												question: deleteTitle(save.title),
 												reason: Option.getOrUndefined(save.reason),
 												retries: Option.isSome(save.retries),
-												site: Option.isSome(save.icon) ? save.mark.label : undefined,
 												symbol: save.mark.symbol,
 												waits: waitsFor(screen, save)
 											})
