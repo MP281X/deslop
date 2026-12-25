@@ -30,7 +30,7 @@ export const lint: OxlintConfig & {
 	},
 	jsPlugins: [
 		{name: '@deslop/lint', specifier: import.meta.url},
-		{name: 'vite-plus', specifier: import.meta.resolve('vite-plus/oxlint-plugin')}
+		{name: 'vite-plus', specifier: 'vite-plus/oxlint-plugin'}
 	],
 	options: {denyWarnings: true, reportUnusedDisableDirectives: 'deny', typeAware: true, typeCheck: true},
 	overrides: [
@@ -234,6 +234,7 @@ export const lint: OxlintConfig & {
 		'typescript/triple-slash-reference': ['error', {lib: 'never', path: 'never', types: 'never'}],
 		'unicorn/filename-case': ['error', {multipleFileExtensions: false}],
 		'vite-plus/prefer-vite-plus-imports': 'error',
+		'vite-plus/vitest-matcher-types': 'error',
 		'vitest/consistent-test-it': ['error', {fn: 'it', withinDescribe: 'it'}]
 	}
 }
