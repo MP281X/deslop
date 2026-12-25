@@ -126,7 +126,7 @@ export function holdPlace(options: {
 	return {holding: () => state.holding, left: () => state.left, stop}
 }
 
-type Edges = {readonly bottom: number; readonly left: number; readonly right: number; readonly top: number}
+export type Edges = {readonly bottom: number; readonly left: number; readonly right: number; readonly top: number}
 
 // How far an arrow goes from one tile to another, none where it does not lead there.
 function wayTo(key: string, from: Edges, to: Edges) {
