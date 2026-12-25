@@ -27,7 +27,7 @@ export const deep = makeLook({
 	isClear: true,
 	lines: {giant: 0, rider: 0},
 	name: 'Under water',
-	// All colours are a meadow's, and every other land changes them. turned: such a colour c, more by the land's own hue than `tinted`. here: a colour of the ground, by its place in `tone`. dark: one of the water, by the land and its sky. lit: one of the light, by its air. wash: from the one to the other the brighter it is.
+	// The ground, the leaves and the water have a meadow's colours, and every other land changes them. turned: such a colour c, more by the land's own hue than `tinted`. here: a colour of the ground, by its place in `tone`. under: c no brighter than `most`, so the net still shows on snow. dark: one of the water, by the land and its sky. lit: one of the light, by its air. wash: from the one to the other the brighter it is.
 	// open: a meadow's water that way. top: how high the ground is, or the lake on it. net: the light that waves gather, 1 on its threads, `drift` moves it. thread: only those.
 	own: `
 const vec3 GROUND[6] = vec3[6](vec3(0.035, 0.27, 0.42), vec3(0.04, 0.33, 0.46), vec3(0.07, 0.44, 0.50), vec3(0.20, 0.58, 0.50), vec3(0.64, 0.77, 0.47), vec3(0.97, 0.88, 0.56));
@@ -37,8 +37,11 @@ vec3 turned(vec3 own, vec3 meadow, vec3 c) {
 	vec3 k = own / luma(own);
 	return mix(c, k * luma(c), min(0.9, 2.5 * distance(k, meadow / luma(meadow)))) * clamp(luma(own) / luma(meadow), 0.85, 1.7);
 }
+vec3 under(vec3 c, float most) {
+	return c * min(1.0, most / max(c.r, max(c.g, c.b)));
+}
 vec3 here(int o, int i, vec3 c) {
-	return turned(tone[o + i].rgb, MEADOW[i], c);
+	return under(turned(tone[o + i].rgb, MEADOW[i], c), max(0.5, 0.32 + 0.13 * float(i)));
 }
 vec3 dark(vec3 c) {
 	return turned(mix(high[1].rgb + tone[2].rgb * 0.25, high[14].rgb + tone[13].rgb * 0.25, rim.y), vec3(0.304, 0.571, 0.898), c);
@@ -182,7 +185,7 @@ float thread(float v) {
 	c = mix(c, tone[g.o + 10].rgb * mix(vec3(0.30, 0.50, 0.62), vec3(0.80, 0.95, 0.92), crisp(-0.3, g.l.x + r)), crisp(0.5, g.rock + r * 0.5)) * strata(g, r + 0.5);
 	c = sunk(g, c, vec3(0.95, 0.90, 0.66), r + 0.5);
 	// The light on a crest is stronger than the water before it, so every hill keeps its line.
-	float threads = mix(thread(texture(tile, g.p / 32.0 + o).r), thread(texture(tile, g.p / 128.0 + o * 0.25).r), smoothstep(45.0, 90.0, g.d)) * mix(0.15, 1.0, smoothstep(-0.6, 0.4, k)), line = (1.0 - smoothstep(0.06, 0.34, dot(facing(g.l), normalize(eye.xyz - g.w)) + r * 0.4)) * smoothstep(25.0, 95.0, g.d) * 0.5;
+	float wet = smoothstep(0.0, 1.0, g.vein.z - g.w.y), threads = mix(thread(texture(tile, g.p / 32.0 + o).r), thread(texture(tile, g.p / 128.0 + o * 0.25).r), smoothstep(45.0, 90.0, g.d)) * mix(0.15, 1.0, smoothstep(-0.6, 0.4, k)) * (1.0 - 0.6 * wet), line = (1.0 - smoothstep(0.06, 0.34, dot(facing(g.l), normalize(eye.xyz - g.w)) + r * 0.4)) * smoothstep(25.0, 95.0, g.d) * 0.5 * (1.0 - wet);
 	c = c * (1.0 - line) + lit(vec3(0.33, 0.45, 0.27) * threads * (1.0 - line) + vec3(0.75, 1.9, 1.5) * line);
 	vec2 v = band(g, r + 0.5);
 	c = mix(c, mix(tone[g.o + 7].rgb, vec3(1.0, 1.0, 0.86), v.x), v.y);
@@ -197,7 +200,7 @@ float thread(float v) {
 	s = mix(s, vec3(0.32, 0.78, 0.74), crisp(1.02, m + (e - 0.6) * 0.2));
 	s = mix(s, vec3(0.72, 0.97, 0.84), crisp(1.16, m + (e - 0.6) * 0.25));
 	s = mix(s, vec3(0.32, 0.78, 0.74), crisp(0.88, e) * smoothstep(0.12, 0.4, r.y) * step(0.80, a) * 0.6);
-	return mix(vec3(1.0, 1.0, 0.90), wash(mix(c, s, smoothstep(0.06, 0.12, r.y))), crisp(0.115, disc(r, SUN) + wavy * 0.1));`,
+	return mix(vec3(1.0, 1.0, 0.90), under(wash(mix(c, s, smoothstep(0.06, 0.12, r.y))), 0.97), crisp(0.115, disc(r, SUN) + wavy * 0.1));`,
 		speck: 'return s.made == WIND ? vec4(vec3(0.75, 1.0, 0.95) * 0.5, 0.35) : vec4(s.c, 1.0);',
 		// The higher one is, the lighter its rim: that is where one comes down.
 		spot: `
