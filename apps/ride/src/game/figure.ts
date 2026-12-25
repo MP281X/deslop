@@ -16,8 +16,10 @@ import type {Drive, Steering} from '#steering/drive.ts'
 // How much larger than life the riders are.
 const GROWN = 1.75
 
-// How large a gift makes the rider and its hands.
-export type Build = {readonly hands: number; readonly size: number}
+// How large a gift makes the rider, its board and its hands.
+export type Build = {readonly board: number; readonly hands: number; readonly size: number}
+
+export const PLAIN: Build = {board: 1, hands: 1, size: 1}
 
 // Where the neck was, and when: the scarf lies along the way it flew.
 type Neck = {readonly s: number; readonly time: number; readonly x: number; readonly y: number}
@@ -61,8 +63,8 @@ export class Figure {
 	clock = 0
 	private trail: Neck[] = []
 	readonly seed: number
-	// How much larger than others the whole rider and its hands are, for its gift.
-	body: Build = {hands: 1, size: 1}
+	// How it differs from others, for its gift.
+	body = PLAIN
 	// The friend whose ribbon holds this one in this step, or itself.
 	private tied: Figure = this
 	// For drawing: how far the cape is spread and how far a ribbon is out, 0 to 1, and whose it is or was.
@@ -276,10 +278,11 @@ export class Figure {
 			right: [rx, ry + wave(1.9, 2) * 0.03, rz],
 			spine: [sx + clamp(this.rider.vx * 0.012, -0.2, 0.2), 0, sz]
 		})
-		if (this.body.hands !== 1) {
-			this.frames = Array.map(this.frames, (frame, bone) =>
-				bone === RIDER_BONES.handL || bone === RIDER_BONES.handR ? grown(frame, this.body.hands) : frame
-			)
+		if (this.body !== PLAIN) {
+			this.frames = Array.map(this.frames, (frame, bone) => {
+				if (bone === RIDER_BONES.board) return grown(frame, this.body.board)
+				return bone === RIDER_BONES.handL || bone === RIDER_BONES.handR ? grown(frame, this.body.hands) : frame
+			})
 		}
 		const open = showing === 'dive' ? 0.72 : 1
 		this.eyes = tick % 37 === (this.seed * 11) % 37 ? 0.12 : open

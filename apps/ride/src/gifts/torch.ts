@@ -18,7 +18,7 @@ export const torch: Gift = {
 			if (figure.rider.apart(carrier.rider) < 12) until[figure.place] = game.time + 5
 			if ((until[figure.place] ?? 0) < game.time) return
 			figure.rider.bend(BURNS)
-			burned(game, figure.rider, dt)
+			burned(game, figure, dt)
 		}
 	},
 	id: VariantId.make('torch'),

@@ -14,13 +14,13 @@ const PACE = 70
 const HARD = 15
 
 export const hit: Gift = {
-	body: {hands: 2.4, size: 1},
+	body: {board: 1, hands: 3, size: 1},
 	give: (carrier, game) => {
 		const wave = {began: -9, up: 0}
 		return (figure, dt) => {
 			const far = (game.time - wave.began) * PACE
 			if (figure === carrier) {
-				if (carrier.rider.air && carrier.rider.hold && carrier.rider.vy < -18) burned(game, carrier.rider, dt)
+				if (carrier.rider.air && carrier.rider.hold && carrier.rider.vy < -18) burned(game, carrier, dt)
 				if (carrier.rider.landed < HARD || far < PACE) return
 				wave.began = game.time
 				wave.up = clamp(HARD + (carrier.rider.landed - HARD) * 0.55, HARD, 44)

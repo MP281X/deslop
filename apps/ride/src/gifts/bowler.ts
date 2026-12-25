@@ -4,7 +4,7 @@ import type {Gift} from './gift.ts'
 import {VariantId} from '#room/contract.ts'
 
 export const bowler: Gift = {
-	body: {hands: 1, size: 1.35},
+	body: {board: 1, hands: 1, size: 1.35},
 	give: carrier => figure => {
 		const high = Math.abs(figure.rider.y - carrier.rider.y)
 		if (figure !== carrier && figure.rider.apart(carrier.rider) < 5 && high < 4) {

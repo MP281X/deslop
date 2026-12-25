@@ -1,5 +1,6 @@
 import {Function} from 'effect'
 
+import {PLAIN} from '#game/figure.ts'
 import type {Build, Figure} from '#game/figure.ts'
 import type {Game} from '#game/game.ts'
 import type {Knack} from '#game/rider.ts'
@@ -20,7 +21,7 @@ export type Gift = Variant & {
 
 // A rider without a gift, and what a gift leaves as it is.
 export const NOTHING: Omit<Gift, keyof Variant> = {
-	body: {hands: 1, size: 1},
+	body: PLAIN,
 	give: () => Function.constVoid,
 	knack: Function.constVoid
 }

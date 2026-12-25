@@ -1,6 +1,7 @@
 // What the air is full of when something happens. The one place that throws strokes about.
 import {Array, Number} from 'effect'
 
+import type {Figure} from './figure.ts'
 import type {Game} from './game.ts'
 import {FAST} from './rider.ts'
 import type {Rider} from './rider.ts'
@@ -158,30 +159,31 @@ export function tossed(game: Game, rider: Rider) {
 
 // A wave runs out through the ground from under a rider and along with it, so fast outwards.
 export function ringed(game: Game, rider: Rider, out: number) {
-	for (const n of Array.range(1, 40)) {
-		const around = (n / 40) * 6.283
+	for (const n of Array.range(1, 56)) {
+		const around = (n / 56) * 6.283
 		const speed = out * game.dice.between(0.85, 1)
 		game.strokes.put({
 			at: [rider.s + Math.cos(around) * 2, rider.x + Math.sin(around) * 2, rider.y + 0.4],
-			by: [rider.vs + Math.cos(around) * speed, Math.sin(around) * speed, game.dice.between(6, 13)],
-			colour: oneOf(game, n % 3 === 0 ? RED : GREEN),
+			by: [rider.vs + Math.cos(around) * speed, Math.sin(around) * speed, game.dice.between(5, 10)],
+			colour: n % 2 === 0 ? PALE : oneOf(game, RED),
 			life: game.dice.between(0.35, 0.55),
 			long: game.dice.between(1.2, 2.6),
-			wide: 0.24
+			wide: 0.3
 		})
 	}
 }
 
 // Flames from the whole body, or what is left of them behind a dive.
-export function burned(game: Game, rider: Rider, dt: number) {
-	if (game.dice.next() >= dt * 46) return
+export function burned(game: Game, figure: Figure, dt: number) {
+	// Not into the eye.
+	if (figure.near < 1 || game.dice.next() >= dt * 46) return
 	game.strokes.put({
 		at: [
-			rider.s + game.dice.between(-0.5, 0.5),
-			rider.x + game.dice.between(-0.6, 0.6),
-			rider.y + game.dice.between(0.4, 2.8)
+			figure.rider.s + game.dice.between(-0.5, 0.5),
+			figure.rider.x + game.dice.between(-0.6, 0.6),
+			figure.rider.y + game.dice.between(0.4, 2.8)
 		],
-		by: [rider.vs * 0.76, game.dice.between(-2, 2), rider.vy * 0.7 + game.dice.between(0, 4)],
+		by: [figure.rider.vs * 0.76, game.dice.between(-2, 2), figure.rider.vy * 0.7 + game.dice.between(0, 4)],
 		colour: oneOf(game, RED),
 		drag: 0,
 		falls: 0,

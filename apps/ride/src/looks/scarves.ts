@@ -108,7 +108,8 @@ void main() {
 	c = mix(c, vec3(1.0, 0.82, 0.36), h * step(0.66, f));
 	c = mix(c, vec3(1.0, 0.96, 0.80), h * step(0.94, f));
 	vec3 inner = mix(c * vec3(0.66, 0.36, 0.42), c * vec3(0.93, 0.70, 0.55), h * step(0.34, f));
-	k -= gl_FrontFacing ? 0.0 : 0.45;
+	// A ribbon is one bright line.
+	k = who > 3 ? 1.0 : gl_FrontFacing ? k : k - 0.45;
 	o = vec4(mix(inner, c, smoothstep(0.05 - a, 0.05 + a, k)), 1.0);
 }`
 		)
@@ -215,7 +216,7 @@ void main() {
 		for (const node of NODES) {
 			const seen = sub(camera.eye, this.point(node))
 			const away = Math.hypot(...seen)
-			const wide = Number.max(0.15, away * 0.004) * clamp((away - 3) / 5, 0, 1)
+			const wide = Number.max(0.06, away * 0.0022) * clamp((away - 3) / 5, 0, 1)
 			this.put(strip, node, scale(normal(cross(this.along(node), seen)), wide), long)
 		}
 	}

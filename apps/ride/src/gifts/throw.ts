@@ -1,5 +1,4 @@
-// Springs in the legs: this one, and whoever is thrown up near it, goes higher, and whoever rides beside it jumps when it does.
-import {NOTHING} from './gift.ts'
+// A large board that springs: this one, and whoever is thrown up near it, goes higher, and whoever rides beside it jumps when it does.
 import type {Gift} from './gift.ts'
 
 import {tossed} from '#game/effects.ts'
@@ -9,7 +8,7 @@ const HIGHER = {spring: 1.3}
 const JUMPS = {lift: 1.5, spring: 1.3}
 
 export const toss: Gift = {
-	...NOTHING,
+	body: {board: 1.5, hands: 1, size: 1},
 	give: (carrier, game) => {
 		const jump = {isOn: false}
 		return figure => {
