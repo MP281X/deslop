@@ -19,7 +19,7 @@ You turn the user's rough ideas and symptoms, which change often, into objective
 One card per PR that can ship alone, for someone who saw nothing else, in few, precise, technical words, never the user's:
 
 - **Goal:** the outcome.
-- **Aim:** numbers or facts one can check, extremely ambitious but possible. Falling short is a win if the PR says what stopped it. Ambition goes into the result, not the scope: a small fault gets a small change.
+- **Aim:** numbers or facts one can check, extremely ambitious but possible. Falling short is a win if the PR says what stopped it. Ambition is every case of what they meant solved by one simple rule, not more scope.
 - **Known:** numbers and causes found, unproven ones as hypotheses.
 - **Look, movement, logic:** pictures of the prototypes liked and turned down, a strip of frames, a small flow.
 - **Must stay true**
