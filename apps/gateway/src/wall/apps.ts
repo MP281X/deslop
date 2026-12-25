@@ -46,7 +46,6 @@ export function appTiles(calls: readonly AiHour[]) {
 					...Array.map(byModel(app.calls), model => ({label: model.name, value: spendText(model)}))
 				],
 				id: TileId.make(app.name),
-				kind: Option.some('app'),
 				mark: Option.liftPredicate(TileMark.cases.Symbol.make({symbol: 'app'}), () => !HashSet.has(NAMES, app.name)),
 				name: appTitle(app.name)
 			}
