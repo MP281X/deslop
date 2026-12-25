@@ -147,7 +147,7 @@ export function accountState(host: AccountHost, registry: AtomRegistry.AtomRegis
 						name: 'Read.firstValue',
 						start
 					})
-					return Option.some({savedAt: found.key.savedAt, value: found.value})
+					return Option.some({owner: found.key.owner, savedAt: found.key.savedAt, value: found.value})
 				}),
 				// Answers whether the value is on disk now, so a caller asks again for one that is not.
 				save(expected: number, value: A) {

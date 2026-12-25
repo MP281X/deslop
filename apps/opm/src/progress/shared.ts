@@ -1,5 +1,10 @@
 import {Array, DateTime, Function, HashMap, Number, Option, Struct, pipe} from 'effect'
 
+import {AsyncResult} from 'effect/reactivity'
+
+import type {UserId} from '@deslop/runtime/shared/auth'
+import type {Account} from '@deslop/runtime/shared/schema'
+
 import {NEVER, Position, ProgressPoint, ReadingSave, readingAt} from '#chapters/contract.ts'
 import type {ChapterKey} from '#chapters/contract.ts'
 import {readTime} from '#chapters/shared.ts'
@@ -47,4 +52,29 @@ export function withUnsent(places: Places, unsent: Unsent) {
 				places,
 				HashMap.map(unsent, save => ProgressPoint.make(save))
 			)
+}
+
+// Whose the places read off the tailnet are, and the sign-in they were read under.
+type Left = {readonly generation: number; readonly owner: Option.Option<UserId>; readonly unsent: Unsent}
+
+// Signing in off the tailnet clears the copy, so the places read there are given back once the same person is let in, and to nobody else.
+export function givenBack(
+	left: Left,
+	now: {
+		readonly account: AsyncResult.AsyncResult<Account, unknown>
+		readonly generation: number
+		readonly outside: boolean
+		readonly unsent: Unsent
+	}
+): readonly [Left, readonly Unsent[]] {
+	if (now.outside) return [{generation: now.generation, owner: left.owner, unsent: now.unsent}, []]
+	if (!AsyncResult.isSuccess(now.account)) return [left, []]
+	return [
+		{generation: now.generation, owner: Option.some(now.account.value.id), unsent: HashMap.empty()},
+		left.generation !== now.generation &&
+		Option.contains(left.owner, now.account.value.id) &&
+		!HashMap.isEmpty(left.unsent)
+			? [left.unsent]
+			: []
+	]
 }

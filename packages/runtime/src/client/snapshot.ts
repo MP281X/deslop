@@ -196,7 +196,9 @@ export const deviceView = Effect.fnUntraced(function* <A, R extends {readonly _t
 	const registry = yield* AtomRegistry.AtomRegistry
 	const snapshot = shell.snapshot(schema)
 	const loaded = yield* snapshot.load
-	const copyAtom = Atom.keepAlive(Atom.make(Option.map(loaded, copy => ({...copy, generation: 0}))))
+	const copyAtom = Atom.keepAlive(
+		Atom.make(Option.map(loaded, copy => ({generation: 0, savedAt: copy.savedAt, value: copy.value})))
+	)
 	// The copy written since the launch, which trails the one shown while a write waits or after it failed. The launch's own is written again by its first answer, even an equal one, so its date is when it last held.
 	const written = MutableRef.make(Option.none<{readonly generation: number; readonly value: A}>())
 	const slowAtom = Atom.make(Effect.delay(Effect.void, '2 seconds'))

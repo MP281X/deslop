@@ -274,7 +274,10 @@ it.effect(
 		assert.isTrue(reopening.registry.get(reopening.lifecycle.canReopen))
 		const page = yield* mount(Layer.succeed(Host, {...host, leavesForSignIn: true, read: Deferred.await(answer)}))
 		assert.isFalse(page.registry.get(page.lifecycle.canReopen))
-		assert.deepStrictEqual(yield* copy.load, Option.some({savedAt: yield* DateTime.now, value: 'Own flight'}))
+		assert.deepStrictEqual(
+			yield* copy.load,
+			Option.some({owner: UserId.make('github:1'), savedAt: yield* DateTime.now, value: 'Own flight'})
+		)
 		assert.isTrue(AsyncResult.isInitial(reopening.registry.get(reopening.lifecycle.account)))
 
 		const other = Account.make(Struct.assign(github, {id: UserId.make('github:2')}))

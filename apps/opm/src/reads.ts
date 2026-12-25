@@ -32,7 +32,7 @@ import type {ChapterKey} from '#chapters/contract.ts'
 import {Catalogue, Places, PlannedTurn, placesOf, savedManifest} from '#chapters/shared.ts'
 import {NOTHING_SAVED, chapterSnapshot} from '#offline/screen.ts'
 import {unsentWrites} from '#progress/screen.ts'
-import {recorded, stillUnsent, turnedAt, withUnsent} from '#progress/shared.ts'
+import {givenBack, recorded, stillUnsent, turnedAt, withUnsent} from '#progress/shared.ts'
 import type {Unsent} from '#progress/shared.ts'
 
 export const ReadError = Schema.Union([
@@ -176,6 +176,21 @@ const makeReads = Effect.fnUntraced(function* () {
 		shell.ask(Client, call =>
 			active() ? call('chapters.write', update) : AuthError.make({message: 'The account changed', reason: 'Refused'})
 		)
+	)
+	yield* Atom.toStream(
+		Atom.readable(get => ({
+			account: get(shell.account),
+			generation: get(shell.credentials),
+			outside: get(shell.outside),
+			unsent: get(keptAtom)
+		}))
+	).pipe(
+		Stream.mapAccum(() => ({generation: 0, owner: snapshot.owner, unsent: HashMap.empty()}), givenBack),
+		Stream.runForEach(unsent => {
+			owner.update(keptAtom, kept => HashMap.union(unsent, kept))
+			return Queue.offer(rounds, undefined)
+		}),
+		Effect.forkScoped
 	)
 	const reached = Atom.toStream(Atom.readable(get => get(shell.reachable) && Option.isSome(get(signedInAtom))))
 	yield* Stream.merge(Stream.fromQueue(rounds), Stream.changes(reached)).pipe(
