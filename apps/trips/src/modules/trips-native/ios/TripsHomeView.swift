@@ -63,11 +63,17 @@ struct TripsHomeView: ExpoSwiftUI.View {
   @ObservedObject var props: TripsHomeProps
   // The last page that decoded, so a value cut short never blanks the rides.
   @State private var page: TripsPage?
+  @State private var ticket: TripsPage.Ticket?
   // Its codes stand over the whole screen.
   @State private var scanning = false
   @State private var bookings = SharedBookings()
   @State private var returns = 0
-  @Environment(\.accessibilityReduceMotion) private var reduceMotion
+  // A tap asked for another ride or for the other trips, which come with the next page that has them.
+  @State private var asked = false
+  // The ride a tap asked to delete.
+  @State private var leaving: String?
+  // Whether the page on show came from either.
+  @State private var answers = false
   @Namespace private var zoom
 
   init(props: TripsHomeProps) {
@@ -82,7 +88,12 @@ struct TripsHomeView: ExpoSwiftUI.View {
     .onChange(of: props.page, initial: true) { _, value in
       guard let next = try? JSONDecoder().decode(TripsPage.self, from: Data(value.utf8)) else { return }
       if next.opened?.id != page?.opened?.id || next.opened?.open?.codes.isEmpty != false { scanning = false }
-      withTransaction(.change(still: page == nil || reduceMotion)) { page = next }
+      let turns = next.opened?.id != page?.opened?.id || next.past.shown != page?.past.shown
+      let gone = leaving.map { id in !next.lines.contains { $0.rides.contains { $0.id == id } } } ?? false
+      answers = asked && turns || gone
+      if turns || gone { (asked, leaving) = (false, nil) }
+      Motion.change(moves: answers) { page = next }
+      withTransaction(.seen()) { ticket = next.ticket }
     }
     .sensoryFeedback(trigger: props.writeCount) { _, _ in props.writeFeedback == "error" ? .error : .success }
     .sensoryFeedback(.success, trigger: bookings.landed)
@@ -94,15 +105,15 @@ struct TripsHomeView: ExpoSwiftUI.View {
     .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in returns += 1 }
     .onReceive(NotificationCenter.default.publisher(for: UIApplication.didEnterBackgroundNotification)) { _ in
       // Under a ticket or a code nobody saw them.
-      if !scanning, page?.ticket == nil { Task { await bookings.left() } }
+      if !scanning, ticket == nil { Task { await bookings.left() } }
     }
     .fullScreenCover(isPresented: $scanning) {
       if let ride = page?.opened, let open = ride.open {
         BrightCodes(codes: open.codes, number: ride.number, place: open.place).navigationTransition(.zoom(sourceID: "codes", in: zoom))
       }
     }
-    .fullScreenCover(isPresented: Binding(get: { page?.ticket != nil }, set: { if !$0 { props.onCloseTicket([:]) } })) {
-      if let ticket = page?.ticket { TicketSheet(ticket: ticket) { props.onCloseTicket([:]) }.tint(.primary) }
+    .fullScreenCover(isPresented: Binding(get: { ticket != nil }, set: { if !$0 { props.onCloseTicket([:]) } })) {
+      if let ticket { TicketSheet(ticket: ticket) { props.onCloseTicket([:]) }.tint(.primary) }
     }
   }
 
@@ -114,7 +125,7 @@ struct TripsHomeView: ExpoSwiftUI.View {
   private func content(_ pose: PagePose) -> some View {
     Group {
       if let page, !page.lines.isEmpty {
-        LinesPage(page: page, pose: pose, zoom: zoom, bookings: bookings, actions: actions, reload: reload)
+        LinesPage(page: page, pose: pose, zoom: zoom, answers: answers, bookings: bookings, actions: actions, reload: reload)
           // The two pages keep their own places.
           .id(page.past.shown)
           .transition(.opacity)
@@ -138,7 +149,7 @@ struct TripsHomeView: ExpoSwiftUI.View {
     // Over the line, which never moves for it, beside the button under the thumb.
     .overlay {
       GeometryReader { bounds in
-        SharedTray(bookings: bookings, pose: pose) { props.onOpenRide(["id": $0]) }
+        SharedTray(bookings: bookings, pose: pose, open: actions.open)
           .padding(.leading, 16)
           .padding(.trailing, bounds.strip(pose) == nil ? BoardButton.size + 28 : 16)
           .padding(.bottom, 12)
@@ -152,17 +163,26 @@ struct TripsHomeView: ExpoSwiftUI.View {
   // The trips that are over, or the way back from them.
   private func look(_ page: TripsPage) -> SidebarTool? {
     guard page.past.any || page.past.shown else { return nil }
+    let turn = {
+      asked = true
+      props.onLook([:])
+    }
     return page.past.shown
-      ? SidebarTool(title: "Coming trips", symbol: "chevron.backward") { props.onLook([:]) }
-      : SidebarTool(title: "Past trips", symbol: "clock.arrow.circlepath") { props.onLook([:]) }
+      ? SidebarTool(title: "Coming trips", symbol: "chevron.backward", act: turn) : SidebarTool(title: "Past trips", symbol: "clock.arrow.circlepath", act: turn)
   }
 
   // MARK: What the page asks of the screen
 
   private var actions: RideActions {
     RideActions(
-      act: { props.onAct(["id": $0]) },
-      open: { props.onOpenRide(["id": $0]) },
+      act: { id in
+        if let ride = page?.opened, ride.open?.actions.contains(where: { $0.id == id && $0.destructive }) == true { leaving = ride.id }
+        props.onAct(["id": id])
+      },
+      open: {
+        asked = page?.opened?.id != $0
+        props.onOpenRide(["id": $0])
+      },
       board: {
         guard let open = page?.opened?.open else { return }
         if let opens = open.opens { return props.onAct(["id": opens.id]) }
@@ -193,15 +213,6 @@ extension VerticalAlignment {
   static let openRide = VerticalAlignment(OpenRide.self)
 }
 
-extension Transaction {
-  // How the page goes from one ride to another: at once for whoever asked for less motion.
-  static func change(still: Bool) -> Transaction {
-    var change = Transaction(animation: still ? nil : .smooth(duration: 0.35))
-    change.disablesAnimations = still
-    return change
-  }
-}
-
 // What a ride asks of the page.
 struct RideActions {
   var act: (String) -> Void
@@ -215,6 +226,7 @@ private struct LinesPage: View {
   let page: TripsPage
   let pose: PagePose
   let zoom: Namespace.ID
+  let answers: Bool
   let bookings: SharedBookings
   let actions: RideActions
   let reload: () async -> Void
@@ -222,7 +234,6 @@ private struct LinesPage: View {
   @State private var place = ScrollPosition(idType: String.self)
   // The rides in sight.
   @State private var seen: [String] = []
-  @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @Environment(\.dynamicTypeSize) private var type
   @ScaledMetric private var row = SharedTray.row
 
@@ -251,9 +262,6 @@ private struct LinesPage: View {
         .frame(width: apart ? width : nil)
         .scrollPosition($place, anchor: .top)
         .onScrollTargetVisibilityChange(idType: String.self) { seen = $0 }
-        // Days that join or leave this side do it at once: while they grow, the way to one of them leads nowhere.
-        .transaction(value: apart) { $0.animation = nil }
-        .transaction(value: page.opened?.id) { if apart { $0.animation = nil } }
         // One takes the other's place.
         if apart || beside {
           ZStack {
@@ -295,15 +303,20 @@ private struct LinesPage: View {
           BoardButton(open: open, zoom: zoom, board: actions.board).offset(thumb(bounds)).padding(.bottom, 12)
         }
       }
+      // Days that change sides do it at once: while they grow, the way to one of them leads nowhere.
+      .transaction(value: apart) { $0 = .still }
+      .transaction(value: page.opened?.id) { if apart { $0 = .still } }
     }
-    .onChange(of: page.opened?.id, initial: true) { before, opened in
-      guard let opened else { return }
+    .onChange(of: page.opened, initial: true) { before, opened in
       // The first place is where it starts, not a way there.
-      withTransaction(.change(still: reduceMotion || before == opened)) { place.scrollTo(id: opened, anchor: .top) }
+      let first = before == opened
+      guard let opened, first || before?.id != opened.id else { return }
+      let apart = pose.wide && (before?.open?.bare == true || opened.open?.bare == true)
+      Motion.change(moves: answers && !first && !apart) { place.scrollTo(id: opened.id, anchor: .top) }
     }
     // It may stand open already, out of sight.
     .onChange(of: bookings.sought) { _, sought in
-      if let sought { withTransaction(.change(still: reduceMotion)) { place.scrollTo(id: sought.ride, anchor: .top) } }
+      if let sought { Motion.change(moves: true) { place.scrollTo(id: sought.ride, anchor: .top) } }
     }
   }
 

@@ -1,3 +1,4 @@
+import DeslopComponents
 import ExpoModulesCore
 import ExpoUI
 import SwiftUI
@@ -30,7 +31,6 @@ struct PhotoViewer: View {
   // Whether the site's logo failed to load, so its name returns beside the age.
   @State private var iconMissing = false
   @Environment(\.dynamicTypeSize) private var text
-  @Environment(\.accessibilityReduceMotion) private var still
 
   init(save: OpenedSave, accent: Color, zoom: Namespace.ID, act: @escaping (String) -> Void, close: @escaping () -> Void) {
     self.save = save
@@ -95,7 +95,7 @@ struct PhotoViewer: View {
       .overlay { if stand.strip { SideStrip(insets: room.safeAreaInsets, buttons: buttons, again: again) } }
     }
     .background(Color.black.ignoresSafeArea())
-    .animation(.easeOut(duration: 0.2), value: zoomed)
+    .animation(Motion.swap, value: zoomed)
     // Read again while it is open, a save has its pictures under new keys: the one in the same place shows.
     .onChange(of: pictures) { before, now in
       if !now.contains(shown), !now.isEmpty {
@@ -220,7 +220,7 @@ struct PhotoViewer: View {
           // Beside the facts the large one is in sight already.
           guard stand.kind == .under else { return }
           read = -.infinity
-          withAnimation(still ? nil : .smooth(duration: 0.3)) { page.scrollTo(edge: .top) }
+          Motion.change(moves: true) { page.scrollTo(edge: .top) }
         } label: {
           SmallPicture(address: "\(picture)&size=wall", fill: true) { Color.clear }
             .aspectRatio((shape ?? 1) > 1.2 ? 4 / 3 : 3 / 4, contentMode: .fit)
@@ -592,13 +592,13 @@ private struct ZoomScroll: UIViewRepresentable {
     @objc func toggle(_ gesture: UITapGestureRecognizer) {
       guard let image, let scroll = image.superview as? UIScrollView else { return }
       if scroll.zoomScale > 1 {
-        scroll.setZoomScale(1, animated: true)
+        scroll.setZoomScale(1, animated: !Motion.still)
         return
       }
       let point = gesture.location(in: image)
       let scale: CGFloat = 2.5
       let size = CGSize(width: scroll.bounds.width / scale, height: scroll.bounds.height / scale)
-      scroll.zoom(to: CGRect(x: point.x - size.width / 2, y: point.y - size.height / 2, width: size.width, height: size.height), animated: true)
+      scroll.zoom(to: CGRect(x: point.x - size.width / 2, y: point.y - size.height / 2, width: size.width, height: size.height), animated: !Motion.still)
     }
   }
 }

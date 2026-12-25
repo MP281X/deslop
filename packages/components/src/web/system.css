@@ -114,18 +114,16 @@ html[data-design='house'] #root {
 	pointer-events: none;
 }
 
-/* A page swapped for another, or for a problem, cross-fades quickly. */
-:active-view-transition-type(design-page) {
-	&::view-transition-group(root),
-	&::view-transition-old(root),
-	&::view-transition-new(root) {
-		animation-duration: 160ms;
-	}
-}
-
+/* What a tap swapped for something else cross-fades, and so does a saved copy the first answer rearranges. No other data moves anything. */
 :active-view-transition {
+	&::view-transition-group(*),
+	&::view-transition-old(*),
+	&::view-transition-new(*) {
+		animation-duration: var(--motion);
+	}
+
 	&::view-transition-old(*):only-child {
-		animation: 160ms ease-out both ui-fade-out;
+		animation: var(--motion) ease-out both ui-fade-out;
 	}
 }
 
