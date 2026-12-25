@@ -1,8 +1,9 @@
 // The camera. Pure numbers, so it can be tried without a picture. mode 1: lock only when pressed. mode 2: locks when the fight starts, the button lets go.
 import {Array, Function, Number, Option, Order, Predicate, Schema, Tuple, pipe} from 'effect'
 
+import {boxPoint} from './hits.ts'
 import type {OrientedBox} from './hits.ts'
-import {clamp, damp, dot, sub, fx, fz, hyp2, lerp, rx, rz, smooth, wrap} from './math.ts'
+import {add, clamp, damp, dot, sub, fx, fz, hyp2, lerp, rx, rz, smooth, wrap} from './math.ts'
 import type {Vec3} from './math.ts'
 import type {Fighter, Sim} from './sim.ts'
 
@@ -79,6 +80,7 @@ export class Camera {
 	auto = false
 	away = 0
 	back: Option.Option<CameraTarget> = Option.none()
+	clear = 1
 	d = 6.4
 	dip = 0
 	fov = WIDE
@@ -88,7 +90,6 @@ export class Camera {
 	kx = 0
 	ky = 0
 	kz = 0
-	leafless = 1
 	lock: Option.Option<CameraTarget> = Option.none()
 	mode: CameraMode = 2
 	near = 1
@@ -114,7 +115,7 @@ export class Camera {
 	vx = 0
 	vy = 0
 	vz = 0
-	// Leaves and awnings: the eye leaves them gently, for it may pass through.
+	// Leaves and awnings: the eye may pass through them, but leaves them.
 	veils: readonly OrientedBox[] = []
 	walls: readonly OrientedBox[] = []
 	want = 6.4
@@ -159,7 +160,7 @@ export class Camera {
 		this.auto = false
 		this.back = Option.none()
 		this.fresh = true
-		this.leafless = 1
+		this.clear = 1
 		this.wide = 1
 		this.swing = Option.none()
 		this.aim = Option.none()
@@ -405,10 +406,10 @@ export class Camera {
 		const D = rawD === 0 ? 1 : rawD
 		const ux = (this.x - me.x) / D
 		const uz = (this.z - me.z) / D
-		const head = me.y + 0.8
+		const head = me.y + 0.6
 		const q =
 			pipe(
-				Array.makeBy(D > 0.3 ? Math.ceil((D - 0.3) / 0.25) : 0, i => 0.3 + i * 0.25),
+				Array.makeBy(D > 0.3 ? Math.ceil((D - 0.3) / 0.1) : 0, i => 0.3 + i * 0.1),
 				Array.map(w => {
 					const h = floorAt(sim, me.x + ux * w, me.z + uz * w) + 0.25 - head
 					return h > 0 ? Number.clamp(((this.y - head) * w) / h, {maximum: D, minimum: 0.8}) : D
@@ -421,23 +422,25 @@ export class Camera {
 		this.z = me.z + uz * D * this.near
 	}
 
-	// A house behind you: the eye comes nearer and climbs, so that you still see over yourself.
+	// A house or a post behind you: the eye comes nearer and climbs, so that you still see over yourself. It glides there past a thin post, and jumps only out of what it would stand in.
 	private keepOut(dt: number, me: Fighter) {
 		const from: Vec3 = [me.x, me.y + 1.3, me.z]
-		const back = sub([this.x, this.y, this.z], from)
-		const wall = freeWay(this.walls, from, back)
-		const goal = Number.min(wall, freeWay(this.veils, from, back))
-		this.wide = Number.min(damp(this.wide, goal, goal < this.wide ? 14 : 2.5, dt), Number.min(1, wall + 0.12))
-		if (this.wide > 0.995) return
+		const all = [...this.walls, ...this.veils]
+		const wall = freeWay(all, from, sub([this.x, this.y, this.z], from))
+		this.wide = damp(this.wide, wall, wall < this.wide ? 18 : 2.5, dt)
 		// Over his shoulder at last, never straight down on him.
 		const high = lerp(from[1] + 1.4, this.y, this.wide)
 		const way = sub([lerp(me.x, this.x, this.wide), high, lerp(me.z, this.z, this.wide)], from)
-		const leafless = freeWay(this.veils, from, way)
-		this.leafless = damp(this.leafless, leafless, leafless < this.leafless ? 18 : 2.5, dt)
-		const free = Number.min(freeWay(this.walls, from, way), this.leafless)
-		this.x = from[0] + way[0] * free
-		this.y = from[1] + way[1] * free
-		this.z = from[2] + way[2] * free
+		const clear = freeWay(all, from, way)
+		this.clear = damp(this.clear, clear, clear < this.clear ? 18 : 2.5, dt)
+		const eye = add(from, way, this.clear)
+		if (Array.some(this.walls, box => boxPoint(box, eye) < 0.1)) {
+			this.clear = Number.min(this.clear, freeWay(this.walls, from, way))
+		}
+		const at = add(from, way, this.clear)
+		this.x = at[0]
+		this.y = at[1]
+		this.z = at[2]
 	}
 
 	private updateAim(
@@ -476,11 +479,18 @@ export class Camera {
 				return midAim - b > half ? b + half : midAim
 			}
 		})
-		const clampedAim = clamp(aim, -1.4, 0.7)
+		// However tall the door is held, you stay in the picture.
+		const ahead = Number.max(0.05, (me.x - this.x) * fx(this.yaw) + (me.z - this.z) * fz(this.yaw))
+		const own = Math.atan2(me.y + (me.s === 'down' ? 0.3 : 0.9) - this.y, ahead)
+		const edge = (this.fov * Math.PI) / 360
+		function kept(angle: number, part: number) {
+			return clamp(clamp(angle, own - edge * part, own + edge * part), -1.5, 0.7)
+		}
+		const clampedAim = kept(aim, 0.72)
 		this.aim = Option.some(
 			Option.match(this.aim, {
 				onNone: () => clampedAim,
-				onSome: prev => damp(prev, clampedAim, Option.isSome(this.lock) ? 7 : 16, dt)
+				onSome: prev => kept(damp(prev, clampedAim, Option.isSome(this.lock) ? 7 : 16, dt), 0.88)
 			})
 		)
 	}

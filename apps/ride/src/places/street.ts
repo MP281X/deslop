@@ -261,6 +261,7 @@ function house(t: Town, o: HouseOptions) {
 		)
 		.box(-0.45, o.h * 0.72 + 0.85, o.long * 0.18, 0.9, 0.06, 0.06, {air: true})
 	t.pile('glow').box(-0.55, o.h * 0.72, o.long * 0.18, 0.7, 1.5, 0.12, {air: true, bevel: 0.02, tint: [1, 0.82, 0.5]})
+	t.veil([-0.55, o.h * 0.72, o.long * 0.18], [0.35, 0.75, 0.06])
 	t.stand([-0.07, 0, o.long * 0.24], -QUARTER, () => {
 		poster(t, [0, 1.75, 0], {area: [0.5, 0.5], size: 0.85, tilt: 0.04})
 		poster(t, [-0.95, 1.68, 0], {area: [0, 0], size: 0.8, tilt: -0.05})
