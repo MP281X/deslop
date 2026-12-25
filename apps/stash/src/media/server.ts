@@ -154,30 +154,41 @@ export class Media extends Context.Service<Media>()('@deslop/stash/media/server/
 			const seconds = Duration.toSeconds(length)
 			// A still every 15 seconds, 12 to 48 of them, so a short clip shows its captions and a long talk its slides.
 			const count = Number.clamp(Math.ceil(seconds / 15), {maximum: 48, minimum: 12})
-			const sampled = yield* run(
-				'ffmpeg',
-				[
-					'-v',
-					'error',
-					...LOCAL_ONLY,
-					'-i',
-					video,
-					'-vf',
-					`fps=${count}/${seconds},scale='min(1024,iw)':-2`,
-					'-frames:v',
-					`${count}`,
-					'-q:v',
-					'5',
-					path.join(work, 'frame-%02d.jpg')
-				],
-				{output: ByteSize.mebibytes(4), stdin: Option.none()}
-			)
-			if (sampled.exitCode !== 0) {
-				return yield* MediaError.make({message: `ffmpeg cannot sample the video: ${sampled.stderr}`})
-			}
+			const decode = Effect.fnUntraced(function* (frames: readonly string[]) {
+				const sampled = yield* run(
+					'ffmpeg',
+					[
+						'-v',
+						'error',
+						...LOCAL_ONLY,
+						...frames,
+						'-i',
+						video,
+						'-vf',
+						`fps=${count}/${seconds},scale='min(1024,iw)':-2`,
+						'-frames:v',
+						`${count}`,
+						'-q:v',
+						'5',
+						path.join(work, 'frame-%02d.jpg')
+					],
+					{output: ByteSize.mebibytes(4), stdin: Option.none()}
+				)
+				if (sampled.exitCode !== 0) {
+					return yield* MediaError.make({message: `ffmpeg cannot sample the video: ${sampled.stderr}`})
+				}
+				return Array.filter(yield* fs.readDirectory(work), String.startsWith('frame-'))
+			})
+			// Past 12 stills they stand 15 seconds or more apart, and most videos have whole frames more often than that: decoding those alone takes a quarter of the time. A video with too few is decoded in full.
+			const files = yield* count > 12
+				? decode(['-skip_frame', 'nokey']).pipe(
+						Effect.option,
+						Effect.map(Option.filter(found => found.length >= Number.decrement(count))),
+						Effect.flatMap(Option.match({onNone: () => decode([]), onSome: Effect.succeed}))
+					)
+				: decode([])
 			return yield* pipe(
-				yield* fs.readDirectory(work),
-				Array.filter(String.startsWith('frame-')),
+				files,
 				Array.sort(Order.String),
 				// oxlint-disable-next-line @deslop/lint/isolate-item-failure -- The ordered frame set and its time offsets belong to one extraction. A missing frame invalidates that extraction.
 				Effect.forEach(
@@ -395,11 +406,11 @@ export class Media extends Context.Service<Media>()('@deslop/stash/media/server/
 				(picture: Image) => shrink(picture, "scale='if(gt(iw,ih),-2,min(640,iw))':'if(gt(iw,ih),min(640,ih),-2)'"),
 				Semaphore.withPermit(drawing)
 			),
-			// A picture as the AI sees it: whole and upright, each side at most the 1568 pixels it looks at.
-			view: Effect.fn('Media.view')(
-				(picture: Image) => shrink(picture, "scale='min(1568,iw)':'min(1568,ih)':force_original_aspect_ratio=decrease"),
-				Semaphore.withPermit(viewing)
-			),
+			// A picture as the AI sees it: whole and upright, each side at most the 1568 pixels it looks at, and no more pixels in all than asked.
+			view: Effect.fn('Media.view')((picture: Image, pixels: number = 1568 * 1568) => {
+				const share = `min(1,min(1568/max(iw,ih),sqrt(${pixels}/(iw*ih))))`
+				return shrink(picture, `scale='max(1,trunc(iw*${share}))':'max(1,trunc(ih*${share}))'`)
+			}, Semaphore.withPermit(viewing)),
 			withProcesses,
 			workspace
 		}

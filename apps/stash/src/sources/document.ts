@@ -1,4 +1,4 @@
-import {Array, Duration, Function, Number, Option, Order, Schema, String, Tuple, pipe} from 'effect'
+import {Array, Duration, Function, Number, Option, Order, Schema, String, Struct, Tuple, pipe} from 'effect'
 
 import type {Still} from '#media/contract.ts'
 import {clock} from '#media/media-text.ts'
@@ -7,6 +7,8 @@ import {canonical, sourceOf} from '#notes/shared.ts'
 
 const IMAGE = /!\[(?<alt>[^\]]*)\]\((?<target>[^)\s]+)\)/gu
 const LINK = /(?<!!)\[(?<text>[^\]]*)\]\((?<url>https?:\/\/[^)\s]+)\)/gu
+// The start of a picture at the end of a text, wherever it was cut. Its words end at the next `![`, so a stray one hides no picture and costs no time.
+const HALF_PICTURE = /!(?:\[(?:(?!!\[)[^\]])*(?:\](?:\([^)]*)?)?)?$/u
 const PLACED = /!\[(?<label>[^\]]*)\]\(picture:(?<position>\d+)\)/gu
 const TIMED = /^\[(?<minutes>\d+):(?<seconds>\d{2})\]/u
 const WEB = /^https?:\/\//u
@@ -23,9 +25,6 @@ export class Linked extends Schema.Class<Linked, {readonly brand: unique symbol}
 	text: Schema.String,
 	url: Schema.String
 }) {}
-
-// A document's parts in reading order: its text, and each picture where it stands.
-export const DocumentPart = Schema.TaggedUnion({Picture: {position: Schema.Int}, Text: {text: Schema.String}})
 
 // Every match of a global pattern swapped for what `swap` makes of its groups.
 function replaceMatches(text: string, pattern: RegExp, swap: (groups: Readonly<Record<string, string>>) => string) {
@@ -120,31 +119,27 @@ export function withStills(
 	return Array.join([...Array.flatten(lines), ...Array.map(left, placed)], '\n')
 }
 
-function textPart(text: string) {
+// The pictures a document shows, each once, by number.
+export function picturesIn(document: string) {
 	return pipe(
-		Option.liftPredicate(text, found => String.isNonEmpty(String.trim(found))),
-		Option.map(found => DocumentPart.cases.Text.make({text: found})),
-		Option.toArray
+		Array.fromIterable(String.matchAll(document, PLACED)),
+		Array.map(match => ({
+			label: match.groups?.['label'] ?? '',
+			position: Option.getOrElse(Number.parse(match.groups?.['position'] ?? ''), Function.constant(0))
+		})),
+		Array.dedupeWith((left, right) => left.position === right.position),
+		Array.sortWith(Struct.get('position'), Order.Number)
 	)
 }
 
-// A document as the parts an agent reads in order: its text, and each picture where it stands.
-export function documentParts(document: string) {
-	const [end, parts] = Array.mapAccum(Array.fromIterable(String.matchAll(document, PLACED)), 0, (from, match) =>
-		Tuple.make((match.index ?? 0) + match[0].length, [
-			...textPart(String.slice(document, from, match.index)),
-			DocumentPart.cases.Picture.make({position: Option.getOrElse(Number.parse(match[2] ?? ''), Function.constant(0))})
-		])
-	)
-	return [...Array.flatten(parts), ...textPart(String.slice(document, end))]
-}
-
-// A piece of a document from an offset. A picture cut in half is left to the next piece, unless the piece starts with it: every piece moves on, so nothing after it is lost.
-export function pieceOf(document: string, at: {readonly limit: number; readonly offset: number}) {
-	const cut = String.slice(document, at.offset, at.offset + at.limit)
+// A piece of a document from an offset, of at most so many bytes and whole characters. A picture cut in half is left to the next piece, unless the piece starts with it: every piece moves on, so nothing after it is lost.
+export function pieceOf(document: string, at: {readonly bytes: number; readonly offset: number}) {
+	const rest = String.slice(document, at.offset)
+	const cut = String.slice(rest, 0, new TextEncoder().encodeInto(rest, new Uint8Array(at.bytes)).read)
+	if (cut.length === rest.length) return cut
 	return pipe(
-		String.lastIndexOf(cut, '!['),
-		Option.filter(index => index > 0 && !String.includes(String.slice(cut, index), ')')),
+		String.search(cut, HALF_PICTURE),
+		Option.filter(index => index > 0),
 		Option.match({onNone: () => cut, onSome: index => String.slice(cut, 0, index)})
 	)
 }

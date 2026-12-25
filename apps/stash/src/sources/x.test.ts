@@ -72,3 +72,20 @@ it('shows a post’s photos without their own addresses, and keeps the links it 
 	)
 	assert.deepStrictEqual(plan.posts, ['9'])
 })
+
+it('watches a video in the best size that is quick to fetch, a long one in its smallest', () => {
+	const formats = [
+		{url: 'stream.m3u8'},
+		{bitrate: 256_000, url: '270.mp4'},
+		{bitrate: 2_176_000, url: '720.mp4'},
+		{bitrate: 25_128_000, url: '2160.mp4'}
+	]
+	const watched = Array.map([{duration: 60, formats}, {duration: 2320.7, formats}, {}], video => {
+		const shared = Schema.decodeSync(FxConversation)({
+			status: {...post('1', 'a', 'A video.', 1), media: {all: [{...video, type: 'video', url: '2160.mp4'}]}}
+		})
+		const plan = conversationPlan(shared, shared.status, Option.none())
+		return conversationExtraction(new URL('https://x.com/usera/status/1'), plan, []).video
+	})
+	assert.deepStrictEqual(watched, [Option.some('720.mp4'), Option.some('270.mp4'), Option.some('2160.mp4')])
+})

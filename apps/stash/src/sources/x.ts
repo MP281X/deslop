@@ -2,6 +2,7 @@ import {
 	Number,
 	Array,
 	DateTime,
+	Duration,
 	Function,
 	HashMap,
 	HashSet,
@@ -317,7 +318,27 @@ export function conversationExtraction(
 			// A clip with speech says more than a looping GIF beside it.
 			Array.findFirst(media, item => item.type === 'video'),
 			Option.orElse(() => Array.findFirst(media, item => item.type === 'gif')),
-			Option.map(Struct.get('url'))
+			// In the best size that stays under 3 Mbit/s and 100 MB, enough to see and hear it by; its own address is the largest, a gigabyte for a long one.
+			Option.map(item => {
+				const seconds = Option.match(item.duration, {onNone: Function.constant(0), onSome: Duration.toSeconds})
+				const sizes = pipe(
+					Option.toArray(item.formats),
+					Array.flatten,
+					Array.filterMap(format =>
+						pipe(
+							format.bitrate,
+							Option.map((bitrate: number) => ({bitrate, url: format.url})),
+							Result.fromOption(Function.constUndefined)
+						)
+					),
+					Array.sortWith(Struct.get('bitrate'), Order.Number)
+				)
+				return pipe(
+					Array.findLast(sizes, size => size.bitrate <= 3_000_000 && size.bitrate * seconds <= 800_000_000),
+					Option.orElse(() => Array.head(sizes)),
+					Option.match({onNone: () => item.url, onSome: Struct.get('url')})
+				)
+			})
 		)
 	})
 }
