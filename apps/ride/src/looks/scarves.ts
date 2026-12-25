@@ -32,8 +32,9 @@ function when(figure: Figure, from: number, time: number) {
 	return step.neck
 }
 
-function shoulders(figure: Figure, origin: number) {
-	return [figure.rider.x, figure.rider.y + 2.4, origin - figure.rider.s] satisfies Vector
+function neckOf(figure: Figure, origin: number) {
+	const neck = figure.neck(0) ?? figure.rider
+	return [neck.x, neck.y, origin - neck.s] satisfies Vector
 }
 
 function mixed(from: Vector, to: Vector, share: number) {
@@ -153,7 +154,7 @@ export class Scarves implements Thing {
 
 	// The cape of a rider who glides: each tail is a wing from the neck outwards, held in front and blown up behind.
 	private spread(figure: Figure, tail: number, tick: number, origin: number) {
-		const neck = figure.neck(0) ?? {s: 0, x: 0, y: 0}
+		const neck = neckOf(figure, origin)
 		const right = normal([figure.matrix[0], figure.matrix[1], figure.matrix[2]])
 		const back = normal([figure.matrix[6], figure.matrix[7], figure.matrix[8]])
 		const up = cross(back, right)
@@ -163,23 +164,24 @@ export class Scarves implements Thing {
 			const deep = figure.near * (0.95 - 0.6 * u * u)
 			const beat = Math.sin(tick * 0.9 + figure.seed + tail * 2 - u * 5) * 0.13 * u
 			const out = (tail === 1 ? u : -u) * SPAN * figure.near
-			const at = add(add([neck.x, neck.y, origin - neck.s], right, out), up, Math.sin(u * 2.4) * 0.75 + beat)
+			const at = add(add(neck, right, out), up, Math.sin(u * 2.4) * 0.75 + beat)
 			this.points[node] = mixed(this.point(node), add(at, back, deep + u * u * 1.3), figure.wing)
 			this.sides[node] = scale(lying, deep)
 		}
 	}
 
-	// The ribbon that holds this rider, from its owner's neck. It turns its broad side to you.
+	// The ribbon that holds this rider, from its owner's neck: slack between two who are close, tight when it pulls. It turns its broad side to you.
 	private tie(figure: Figure, strip: number, tick: number, camera: Camera) {
-		const start = shoulders(figure.knot, camera.origin)
-		const reach = sub(shoulders(figure, camera.origin), start)
+		const start = neckOf(figure.knot, camera.origin)
+		const reach = sub(neckOf(figure, camera.origin), start)
 		const long = Math.hypot(...reach) * figure.hang
+		const slack = clamp(1 - long / 20, 0, 1) * 1.8
 		for (const node of NODES) {
 			const u = node / SEGMENTS
 			const loose = Math.sin(u * Math.PI)
 			this.points[node] = [
 				start[0] + reach[0] * u * figure.hang + Math.sin(u * 9 - tick * 0.8) * 0.3 * loose,
-				start[1] + reach[1] * u * figure.hang + Math.sin(u * 7 - tick * 0.6) * 0.35 * loose,
+				start[1] + reach[1] * u * figure.hang + (Math.sin(u * 7 - tick * 0.6) * 0.35 - slack) * loose,
 				start[2] + reach[2] * u * figure.hang
 			]
 		}
