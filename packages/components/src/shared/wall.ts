@@ -217,7 +217,7 @@ export class Wall extends Schema.Class<Wall, {readonly brand: unique symbol}>('c
 	static kept(wall: Wall) {
 		return Wall.make({
 			tiles: Array.map(wall.tiles, tile =>
-				Tile.make({...Struct.omit(tile, ['cause', 'facts', 'parts', 'removal', 'takes', 'url']), facts: []})
+				Tile.make({...Struct.omit(tile, ['cause', 'facts', 'removal', 'takes', 'url']), facts: []})
 			)
 		})
 	}

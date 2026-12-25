@@ -52,10 +52,12 @@ export function appTiles(calls: readonly AiHour[], now: DateTime.Utc) {
 					label: 'Today',
 					text: hour => spendText(UseSum.combineAll(hour))
 				}),
-				...appFace(app.name),
 				facts: [],
 				id: TileId.make(app.name),
+				// An app of the catalog is known by its id, also to an iPhone app that has no mark for one yet.
+				mark: Option.liftPredicate(TileMark.cases.Symbol.make({symbol: 'app'}), () => !HashSet.has(NAMES, app.name)),
 				measures: [monthOf(app.calls, now)],
+				name: appTitle(app.name),
 				// Each model under the logo of whoever the calls were paid to.
 				parts: partsOf(byModel(app.calls), model => ({
 					mark: pipe(
