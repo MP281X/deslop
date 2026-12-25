@@ -80,12 +80,12 @@ export function layerIPhoneTelemetry(app: string, appOrigin: string) {
 			config: new URL(RUNTIME_PATH, appOrigin).href,
 			exporter: Effect.succeed({layerOtlp, otlpDrain}),
 			layerFetch: Layer.empty,
-			onLeave: Option.some(flush => {
+			onLeave: flush => {
 				const subscription = AppState.addEventListener('change', state => {
 					if (state !== 'active') flush()
 				})
 				return () => subscription.remove()
-			}),
+			},
 			runtime: 'mobile',
 			service: `${app}-ios`
 		})

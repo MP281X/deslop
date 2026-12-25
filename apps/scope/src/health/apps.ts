@@ -3,11 +3,10 @@ import {Array, DateTime, Duration, Function, Number, Option, Order, Struct, pipe
 import {appTitle} from '@deslop/components/components'
 import {countFormat, durationOf, nounOf, spanOf, windowOf} from '@deslop/components/format'
 import {HOURS, Hour, Tile, TileId} from '@deslop/components/wall'
-import {AppName} from '@deslop/runtime/shared/activity'
 
 import {AppChoice} from './contract.ts'
 
-import {appName} from '#telemetry/contract.ts'
+import {AppName, appName} from '#telemetry/contract.ts'
 import type {ReleaseVersion, TraceId} from '#telemetry/contract.ts'
 import type {Incident, RouteIncident} from '#telemetry/notifications.ts'
 import {usualOf} from '#telemetry/range.ts'

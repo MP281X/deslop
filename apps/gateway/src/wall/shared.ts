@@ -2,12 +2,13 @@ import {Array, DateTime, Filter, Function, Number, Option, Order, Record, String
 
 import {usdOf} from '@deslop/components/format'
 import {HOURS, Hour} from '@deslop/components/wall'
-import {aiModelName} from '@deslop/runtime/shared/ai'
 
-import {UseSum} from '#ai-metering/contract.ts'
-import type {AiHour, AiUse} from '#ai-metering/contract.ts'
+import {SNAPSHOT_DATE, UseSum} from '#ai-metering/contract.ts'
+import type {AiHour, AiModelId, AiUse} from '#ai-metering/contract.ts'
 
 const HOUR = 3_600_000
+// A hyphen between two numbers of one version, as Claude writes 5.5 as `5-5`.
+const VERSION_HYPHEN = /(?<=(?:^|-)\d{1,2}(?:\.\d+)*)-(?=\d{1,2}(?:\.\d+)*(?:-|$))/gu
 
 // How far back the wall and the tool read: calls older than thirty days are swept.
 export const MONTH_HOURS = 720
@@ -17,6 +18,20 @@ export function spendText(use: AiUse) {
 	if (use.costUncertain && use.costUsd === 0) return 'Unknown'
 	// Grouping the same calls another way leaves sub-nanodollar roundoff that can tip a half cent.
 	return `${use.costUncertain ? '~' : ''}${usdOf(Number.round(use.costUsd, 10))}`
+}
+
+// A model as people name it, from the id a provider reports, so no view shows an id: `anthropic/claude-haiku-5-5-20261001` reads Claude Haiku 5.5, `gemini-3.5-flash-lite` Gemini 3.5 Flash Lite.
+export function aiModelName(id: AiModelId) {
+	return pipe(
+		String.split(String.toLowerCase(id), '/'),
+		Array.lastNonEmpty,
+		String.replace(SNAPSHOT_DATE, ''),
+		String.replaceAll(VERSION_HYPHEN, '.'),
+		String.split('-'),
+		Array.filter(String.isNonEmpty),
+		Array.map(String.capitalize),
+		Array.join(' ')
+	)
 }
 
 // What the calls of each name came to, the most spent first, then the most tokens, then by name.

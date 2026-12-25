@@ -1,11 +1,17 @@
-import {Boolean, Effect, Number, Option, Schema, Struct} from 'effect'
+import {Boolean, Effect, Number, Option, Schema, Struct, pipe} from 'effect'
 
 import {Model} from 'effect/schema'
 
-import {AiApp, AiModelId} from '@deslop/runtime/shared/ai'
+import {AiApp} from '@deslop/runtime/shared/ai'
 import {User} from '@deslop/runtime/shared/auth'
 
 import {AiProvider} from '#ai-proxy/contract.ts'
+
+export type AiModelId = typeof AiModelId.Type
+export const AiModelId = pipe(Schema.String, Schema.brand('AiModelId'))
+
+// A snapshot's date, as `-20251001` ends a model's id.
+export const SNAPSHOT_DATE = /-\d{8}$/u
 
 // What some calls spent and counted. A figure is uncertain when any call's own is estimated or missing, which `~` marks.
 export const useFields = {
