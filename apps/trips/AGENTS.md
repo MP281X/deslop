@@ -1,6 +1,6 @@
 # Trips intent
 
-- **The line.** First glance: time left, destination, seat, train/flight number. Each travel day is one thick metro line bending at changes, opening on the next ride: time left (green=time, amber=go now, red=late; one rule in `journey/shared.ts` across Trips), station and time, number, platform/gate, coach, seat. Other rides appear grey on the line with transfer time; upcoming days follow below by date. Colour only what changed. Tapping a ride opens it in place.
+- **The line.** First glance: time left, destination, seat, train/flight number. Each travel day is one thick metro line bending at changes, opening on the next ride: time left (green=time, amber=go now, red=late; one rule in `journey/shared.ts` across Trips), station and time, number, platform/gate, coach, seat. Other rides appear grey on the line with transfer time; upcoming days follow by date, beside it where there is room, else below. Colour only what changed. Tapping a ride opens it in place.
 - **The code.** One thumb-tap away, full screen, one at a time; unfolded it sits beside the line.
 - **The past.** Behind an icon (never text): same line in grey, newest first.
 - **Adding.** Share a booking in; no add button. Its row stays at the page's foot, by name, until it was seen or let go.
