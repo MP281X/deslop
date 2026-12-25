@@ -75,7 +75,7 @@ struct SavesView: ExpoSwiftUI.View {
           .reopens()
       }
       .onChange(of: props.opened, initial: true) {
-        withTransaction(.seen()) { opened = try? JSONDecoder().decode(OpenedSave.self, from: Data(props.opened.utf8)) }
+        withTransaction(.seen()) { opened = OpenedSave(prop: props.opened) }
       }
   }
 

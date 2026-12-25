@@ -393,7 +393,7 @@ function columnsOf(count: number, options: Stand) {
 	if (options.health === 'broken') {
 		return {columns: 4, lead: {across: 3, down: Number.clamp(Number.decrement(count), {maximum: 3, minimum: 1})}}
 	}
-	if (options.wide) return {columns: 4, lead: ONE}
+	if (options.wide) return {columns: Number.min(count, 4), lead: ONE}
 	return {columns: count > 8 ? 3 : 2, lead: ONE}
 }
 

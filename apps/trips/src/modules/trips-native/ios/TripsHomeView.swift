@@ -86,7 +86,7 @@ struct TripsHomeView: ExpoSwiftUI.View {
       retry: { props.onReload([:]) }, signOut: { props.onSignOut([:]) }, content: content
     )
     .onChange(of: props.page, initial: true) { _, value in
-      guard let next = try? JSONDecoder().decode(TripsPage.self, from: Data(value.utf8)) else { return }
+      guard let next = TripsPage(prop: value) else { return }
       if next.opened?.id != page?.opened?.id || next.opened?.open?.codes.isEmpty != false { scanning = false }
       let turns = next.opened?.id != page?.opened?.id || next.past.shown != page?.past.shown
       let gone = leaving.map { id in !next.lines.contains { $0.rides.contains { $0.id == id } } } ?? false
@@ -237,6 +237,9 @@ private struct LinesPage: View {
   @Environment(\.dynamicTypeSize) private var type
   @ScaledMetric private var row = SharedTray.row
 
+  // Nothing is in sight before the first drawing.
+  private var inSight: Bool { seen.isEmpty || seen.contains { $0 == page.opened?.id } }
+
   var body: some View {
     GeometryReader { bounds in
       let beside = pose.wide && page.opened?.open.map { $0.reading || !$0.codes.isEmpty } == true
@@ -299,9 +302,12 @@ private struct LinesPage: View {
         if let ride = open.map(seen.contains) == true ? open : top ?? open { place.scrollTo(id: ride, anchor: .top) }
       }
       .overlay(alignment: .bottomTrailing) {
-        if !beside, let open = page.opened?.open, !open.bare {
-          BoardButton(open: open, zoom: zoom, board: actions.board).offset(thumb(bounds)).padding(.bottom, 12)
+        ZStack {
+          if !beside, inSight, let open = page.opened?.open, !open.bare {
+            BoardButton(open: open, zoom: zoom, board: actions.board).offset(thumb(bounds)).padding(.bottom, 12).transition(.opacity)
+          }
         }
+        .animation(Motion.swap, value: inSight)
       }
       // Days that change sides do it at once: while they grow, the way to one of them leads nowhere.
       .transaction(value: apart) { $0 = .still }
@@ -366,7 +372,7 @@ private struct LinesPage: View {
   }
 }
 
-// What the open ride is boarded with, under the thumb wherever the page stands.
+// What the open ride is boarded with, under the thumb while the ride is in sight.
 private struct BoardButton: View {
   static let size: CGFloat = 64
 
