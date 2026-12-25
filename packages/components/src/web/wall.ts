@@ -4,6 +4,7 @@ import {
 	Array,
 	Cause,
 	Effect,
+	Equal,
 	FiberSet,
 	Function,
 	Number,
@@ -77,6 +78,11 @@ function daySteps(hours: readonly Hour[]) {
 		reach: Option.some(USUAL * Number.min(1, hour.much) + (1 - USUAL) * Hour.reach(hour)),
 		tone: TONES[hour.health]
 	}))
+}
+
+// What happened in some hours, each under its own.
+function labelsOf(hours: readonly Hour[]) {
+	return Array.flatMap(hours, (hour, at) => Option.toArray(Option.map(hour.label, label => ({at, label}))))
 }
 
 // One of its numbers over the range asked for, in the colour of what is wrong since that began.
@@ -274,15 +280,16 @@ function openedParts<M>(h: Html.H<M>, tile: Tile, screen: Option.Option<WallScre
 					marks: timeline.marks,
 					steps: rangeSteps(tile, timeline, found.steps),
 					to: endIn(timeline, timeline.to),
-					trailing: peakText(found.peak)
+					trailing: Array.join([...Option.toArray(found.now), peakText(found.peak)], ' · ')
 				})
 			)
 		),
 		Array.isReadonlyArrayNonEmpty(tile.hours) &&
+			!Array.some(tile.measures, measure => Equal.equals(measure.hours, tile.hours)) &&
 			chart(h, {
 				from: '24 h ago',
 				label: Option.match(tile.counted, {onNone: Function.constant('Last 24 hours'), onSome: Struct.get('label')}),
-				marks: Array.flatMap(tile.hours, (hour, at) => Option.toArray(Option.map(hour.label, label => ({at, label})))),
+				marks: labelsOf(tile.hours),
 				steps: daySteps(tile.hours),
 				to: 'Now',
 				trailing: pipe(tile.counted, Option.flatMap(Struct.get('peak')), Option.map(peakText), Option.getOrUndefined)
@@ -292,7 +299,7 @@ function openedParts<M>(h: Html.H<M>, tile: Tile, screen: Option.Option<WallScre
 			chart(h, {
 				from: Option.getOrElse(measure.from, Function.constant('24 h ago')),
 				label: measure.words,
-				marks: [],
+				marks: labelsOf(measure.hours),
 				steps: Option.isNone(measure.from)
 					? daySteps(measure.hours)
 					: Array.map(measure.hours, day => ({

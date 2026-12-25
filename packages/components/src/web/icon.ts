@@ -30,6 +30,7 @@ import fileTextSvg from '@phosphor-icons/core/regular/file-text.svg'
 import folderSimpleDashedSvg from '@phosphor-icons/core/regular/folder-simple-dashed.svg'
 import githubLogoSvg from '@phosphor-icons/core/regular/github-logo.svg'
 import globeSvg from '@phosphor-icons/core/regular/globe.svg'
+import hardDriveSvg from '@phosphor-icons/core/regular/hard-drive.svg'
 import hardDrivesSvg from '@phosphor-icons/core/regular/hard-drives.svg'
 import imageSvg from '@phosphor-icons/core/regular/image.svg'
 import keySvg from '@phosphor-icons/core/regular/key.svg'
@@ -37,6 +38,7 @@ import laptopSvg from '@phosphor-icons/core/regular/laptop.svg'
 import linkSvg from '@phosphor-icons/core/regular/link.svg'
 import lockSvg from '@phosphor-icons/core/regular/lock.svg'
 import magnifyingGlassSvg from '@phosphor-icons/core/regular/magnifying-glass.svg'
+import memorySvg from '@phosphor-icons/core/regular/memory.svg'
 import monitorSvg from '@phosphor-icons/core/regular/monitor.svg'
 import navigationArrowSvg from '@phosphor-icons/core/regular/navigation-arrow.svg'
 import phoneSvg from '@phosphor-icons/core/regular/phone.svg'
@@ -90,6 +92,7 @@ const images = {
 	envelope: embedded(envelopeSvg),
 	'exclamationmark.triangle': embedded(warningSvg),
 	globe: embedded(globeSvg),
+	internaldrive: embedded(hardDriveSvg),
 	iphone: embedded(deviceMobileSvg),
 	key: embedded(keySvg),
 	laptopcomputer: embedded(laptopSvg),
@@ -97,6 +100,7 @@ const images = {
 	location: embedded(navigationArrowSvg),
 	lock: embedded(lockSvg),
 	magnifyingglass: embedded(magnifyingGlassSvg),
+	memorychip: embedded(memorySvg),
 	'person.crop.circle': embedded(userCircleSvg),
 	phone: embedded(phoneSvg),
 	photo: embedded(imageSvg),

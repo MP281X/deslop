@@ -44,11 +44,14 @@ struct WallTile: Decodable, Equatable, Identifiable {
   struct Measure: Decodable, Equatable {
     let figure: String
     let hours: [Hour]
+    let symbol: String?
     let words: String
   }
 
   // One of those who share what it counts, in its own colour where it is an app. `share` is from 0 to 1.
   struct Part: Decodable, Equatable {
+    // It begins the shares of another whole.
+    let apart: Bool?
     let color: String?
     let icon: Icon?
     let name: String
@@ -607,11 +610,15 @@ private struct OpenedTile: View {
         }
       }
     }
-    TileDay(hours: tile.hours, color: tile.color, bins: 24, onRed: false).frame(minHeight: 48)
-    if tile.hours.contains(where: { $0.label != nil }) { TileLabels(hours: tile.hours) }
+    // A number that names the tile's own hours draws them.
+    if !tile.measures.contains(where: { $0.hours == tile.hours }) { day(tile.hours, height: 48) }
     ForEach(tile.measures, id: \.words) { measure in
-      valued(measure.words, measure.figure).font(.headline)
-      TileDay(hours: measure.hours, color: tile.color, bins: measure.hours.count, onRed: false).frame(minHeight: 32)
+      HStack(spacing: 8) {
+        if let symbol = measure.symbol { Image(systemName: symbol).foregroundStyle(.secondary).accessibilityHidden(true) }
+        valued(measure.words, measure.figure)
+      }
+      .font(.headline)
+      day(measure.hours, height: 32)
     }
     if let parts = tile.parts, !parts.isEmpty { shares(parts) }
     if tile.takes || tile.url != nil || tile.removal != nil {
@@ -655,9 +662,16 @@ private struct OpenedTile: View {
               }
           }
         }
+        .padding(.top, part.apart == true ? 10 : 0)
         .accessibilityElement(children: .combine)
       }
     }
+  }
+
+  @ViewBuilder
+  private func day(_ hours: [WallTile.Hour], height: CGFloat) -> some View {
+    TileDay(hours: hours, color: tile.color, bins: 30, onRed: false).frame(minHeight: height)
+    if hours.contains(where: { $0.label != nil }) { TileLabels(hours: hours) }
   }
 
   private func filled(_ label: some View) -> some View {

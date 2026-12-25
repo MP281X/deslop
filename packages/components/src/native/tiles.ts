@@ -38,7 +38,8 @@ export function tileData(tile: Tile) {
 		icon: iconOf(Tile.face(tile)),
 		measures: Array.map(tile.measures, measure => ({
 			...Struct.pick(measure, ['figure', 'words']),
-			hours: dayOf(measure.hours)
+			hours: dayOf(measure.hours),
+			symbol: Option.getOrUndefined(measure.symbol)
 		})),
 		removal: Option.getOrUndefined(
 			Option.map(tile.removal, removal => ({...TileRemoval.act(removal), id: removal.id, question: removal.question}))

@@ -20,7 +20,7 @@ import {APP_NAMES} from '@deslop/components/apps'
 import {appTitle} from '@deslop/components/components'
 import {countFormat, dayOf, inZone, isSameDay, nounOf, percentOf, windowOf} from '@deslop/components/format'
 import type {SymbolName} from '@deslop/components/model'
-import {Chart, HOURS, Hour, Tile, TileId, TileMark, Timeline} from '@deslop/components/wall'
+import {Chart, HOURS, Hour, Tile, TileId, TileMark, TilePart, Timeline} from '@deslop/components/wall'
 import type {Health} from '@deslop/components/wall'
 
 import {BRANDS} from './marks.ts'
@@ -39,6 +39,14 @@ import type {Usage} from '#metrics/shared.ts'
 const BUSY = 90
 // The hours of a failure reach high, however little a stopped app uses, and under the still share of the processor a shiver is no busy hour.
 const LOAD = {down: 2.2, still: 0.05} as const
+
+// What a load uses, its memory first, which its row ends with.
+const LOADS = [
+	{label: 'Memory', measure: 'memory', symbol: 'memorychip', text: bytesLabel},
+	{label: 'CPU', measure: 'cpu', symbol: 'cpu', text: percentOf}
+] as const
+// The machine names this many of those who use the most memory.
+const HEAVIEST = 5
 
 const HELPERS = TileId.make('helpers')
 
@@ -133,12 +141,13 @@ function usedIn(reading: ReturnType<typeof readingOf>, ids: readonly AppId[], me
 function chartOf(
 	label: string,
 	values: readonly Option.Option<number>[],
-	options: {readonly text: (value: number) => string; readonly whole?: number}
+	options: {readonly now: Option.Option<number>; readonly text: (value: number) => string; readonly whole?: number}
 ) {
 	const peak = Array.reduce(Array.getSomes(values), 0, Number.max)
 	const top = options.whole ?? peak
 	return Chart.make({
 		label,
+		now: Option.map(options.now, options.text),
 		peak: options.text(peak),
 		steps: Array.map(
 			values,
@@ -173,7 +182,7 @@ function pastParts(
 		timeline: Option.some(
 			Timeline.make({
 				charts: Array.map(options.charts(past.readings), chart =>
-					Chart.make({...Struct.pick(chart, ['label', 'steps']), peak: `${chart.peak}${each}`})
+					Chart.make({...Struct.pick(chart, ['label', 'now', 'steps']), peak: `${chart.peak}${each}`})
 				),
 				from,
 				marks: pipe(
@@ -190,33 +199,28 @@ function pastParts(
 	}
 }
 
-// What some workloads used over a range.
-function loadCharts(ids: readonly AppId[]) {
-	return (readings: readonly ReturnType<typeof readingOf>[]) => [
-		chartOf(
-			'CPU',
-			Array.map(readings, reading => usedIn(reading, ids, 'cpu')),
-			{text: percentOf}
-		),
-		chartOf(
-			'Memory',
-			Array.map(readings, reading => usedIn(reading, ids, 'memory')),
-			{text: bytesLabel}
+// What some workloads used over a range, and now.
+function loadCharts(ids: readonly AppId[], now: Usage) {
+	return (readings: readonly ReturnType<typeof readingOf>[]) =>
+		Array.map(LOADS, load =>
+			chartOf(
+				load.label,
+				Array.map(readings, reading => usedIn(reading, ids, load.measure)),
+				{now: now[load.measure], text: load.text}
+			)
 		)
-	]
 }
 
-// The day of some workloads, each hour against their own usual one, red or amber since what is wrong with them began.
-function loadHours(
+// The day of some workloads in one measure, each hour against their own usual one, red or amber since what is wrong with them began.
+function hoursOf(
 	day: ReturnType<typeof dayReadings>,
-	ids: readonly AppId[],
+	used: readonly Option.Option<number>[],
 	marks: {
 		readonly health: Health
 		readonly release: Option.Option<Release>
 		readonly since: Option.Option<DateTime.Utc>
 	}
 ) {
-	const used = Array.map(day.hours, hour => usedIn(hour, ids, 'cpu'))
 	const usual = pipe(
 		Array.getSomes(used),
 		Array.sort(Order.Number),
@@ -226,8 +230,8 @@ function loadHours(
 	)
 	const from = Option.map(marks.since, at => hourOf(at, day.time))
 	const released = Option.map(marks.release, release => hourOf(release.at, day.time))
-	const hours = Array.map(used, (cpu, at) => {
-		const much = Option.match(cpu, {
+	return Array.map(used, (load, at) => {
+		const much = Option.match(load, {
 			onNone: Function.constant(0),
 			onSome: value => Number.round((value + LOAD.still) / usual, 2)
 		})
@@ -242,12 +246,41 @@ function loadHours(
 			much: troubled ? Number.max(LOAD.down, much) : much
 		})
 	})
+}
+
+// The day of some workloads: their processor's, which the wall draws, and each measure's with what they use now. What is down uses nothing, so its day stands alone.
+function dayParts(
+	day: ReturnType<typeof dayReadings>,
+	ids: readonly AppId[],
+	marks: Parameters<typeof hoursOf>[2] & {readonly running: boolean}
+) {
+	const now = usageOf(day, ids)
+	const used = Array.map(day.hours, hour => usedIn(hour, ids, 'cpu'))
+	const hours = hoursOf(day, used, marks)
 	return {
 		counted: Option.some({
 			label: 'CPU',
 			peak: Option.some(percentOf(Array.reduce(Array.getSomes(used), 0, Number.max)))
 		}),
-		hours
+		hours,
+		measures: Array.flatMap(marks.running ? LOADS : [], load =>
+			Option.toArray(
+				Option.map(now[load.measure], value => ({
+					figure: load.text(value),
+					hours:
+						load.measure === 'cpu'
+							? hours
+							: hoursOf(
+									day,
+									Array.map(day.hours, hour => usedIn(hour, ids, load.measure)),
+									// The release is told once.
+									{...marks, release: Option.none()}
+								),
+					symbol: Option.some(load.symbol),
+					words: load.label
+				}))
+			)
+		)
 	}
 }
 
@@ -258,15 +291,6 @@ function lengthOf(span: Duration.Duration) {
 	if (parts.hours > 0) return {figure: `${parts.hours}`, unit: nounOf(parts.hours, 'hour', 'hours')}
 	const minutes = Number.max(1, parts.minutes)
 	return {figure: `${minutes}`, unit: nounOf(minutes, 'minute', 'minutes')}
-}
-
-// What a load uses now: a word more on a page whose charts say what it used before.
-function loadFacts(usage: Usage, past: Option.Option<Past>) {
-	const [memory, cpu] = Option.isSome(past) ? ['Memory now', 'CPU now'] : ['Memory', 'CPU']
-	return [
-		...Option.toArray(Option.map(usage.memory, value => ({label: memory, value: bytesLabel(value)}))),
-		...Option.toArray(Option.map(usage.cpu, value => ({label: cpu, value: percentOf(value)})))
-	]
 }
 
 function upWords(item: InventoryItem, now: DateTime.Utc) {
@@ -291,8 +315,31 @@ function shareText(value: number) {
 	return percentOf(Number.round(value * 100, 0))
 }
 
-// The machine: its processor over the last half hour, then its memory and disk, the one it runs out of before the others.
-function machineTile(day: ReturnType<typeof dayReadings>, reads: Reads) {
+// The machine: its processor's day over the levels of its memory and disk, the one it runs out of before the others, then who uses the most memory.
+function machineTile(
+	day: ReturnType<typeof dayReadings>,
+	reads: Reads,
+	beside: {readonly rows: readonly Row[]; readonly stands: readonly Stand[]}
+) {
+	const memory = Record.fromIterableWith(beside.rows, row =>
+		Tuple.make(row.item.id, usageOf(day, [itemOwner(row.item)]).memory)
+	)
+	const users = pipe(
+		beside.stands,
+		Array.map(stand => ({
+			memory: pipe(
+				stand.items,
+				Array.map(id => Option.flatten(Record.get(memory, id))),
+				add,
+				Option.getOrElse(Function.constant(0))
+			),
+			tile: stand.tile
+		})),
+		Array.filter(user => user.memory > 0),
+		Array.sortWith(Struct.get('memory'), Order.flip(Order.Number)),
+		Array.take(HEAVIEST)
+	)
+	const most = pipe(users, Array.map(Struct.get('memory')), Array.reduce(0, Number.max))
 	const total = Option.some(Number.sumAll(Array.map(reads.history.disks, Struct.get('total'))))
 	const used = Option.some(Number.sumAll(Array.map(reads.history.disks, Struct.get('used'))))
 	const [strange, calm] = Array.partition(
@@ -306,6 +353,7 @@ function machineTile(day: ReturnType<typeof dayReadings>, reads: Reads) {
 				label: 'CPU',
 				now: Option.map(day.now.machine.cpu, value => value / 100),
 				share: (reading: ReturnType<typeof readingOf>) => Option.map(reading.means.machine.cpu, value => value / 100),
+				symbol: 'cpu',
 				words: 'CPU'
 			},
 			{
@@ -313,6 +361,7 @@ function machineTile(day: ReturnType<typeof dayReadings>, reads: Reads) {
 				label: 'Memory',
 				now: share(day.now.machine.memory, Option.flatMap(Array.last(day.hours), Struct.get('total'))),
 				share: (reading: ReturnType<typeof readingOf>) => share(reading.means.machine.memory, reading.total),
+				symbol: 'memorychip',
 				words: 'memory'
 			},
 			{
@@ -320,42 +369,70 @@ function machineTile(day: ReturnType<typeof dayReadings>, reads: Reads) {
 				label: 'Disk',
 				now: share(used, total),
 				share: (reading: ReturnType<typeof readingOf>) => share(reading.storage, total),
+				symbol: 'internaldrive',
 				words: 'disk'
 			}
-		],
+		] as const,
 		measure => (Option.isSome(measure.cause) ? Result.succeed(measure) : Result.fail(measure))
 	)
 	const measures = [...strange, ...calm]
-	const drawn = Array.map(measures, measure => ({
-		figure: Option.match(measure.now, {onNone: Function.constant('–'), onSome: shareText}),
-		hours: Array.map(day.hours, (hour, at) =>
-			Hour.make({
-				health: Option.isSome(measure.cause) && at === Number.decrement(HOURS) ? 'odd' : 'fine',
-				much: Option.match(measure.share(hour), {onNone: Function.constant(0), onSome: filled => Hour.full(filled)})
-			})
-		),
-		words: measure.label
-	}))
-	const lead = drawn[0]
+	const lead = Array.head(measures)
+	const figure = pipe(lead, Option.flatMap(Struct.get('now')), Option.map(shareText))
 	return Tile.make({
-		brief: Option.map(Array.head(drawn), Struct.get('figure')),
-		cause: Option.flatMap(Array.head(strange), Struct.get('cause')),
+		brief: figure,
+		cause: Option.flatMap(lead, Struct.get('cause')),
 		facts: [],
-		figure: lead?.figure ?? '–',
+		figure: Option.getOrElse(figure, Function.constant('–')),
 		health: Array.isArrayEmpty(strange) ? 'fine' : 'odd',
-		hours: lead?.hours ?? [],
 		id: TileId.make(MACHINE),
 		mark: Option.some(symbol('cpu')),
-		measures: Array.drop(drawn, 1),
 		name: 'Machine',
-		words: measures[0]?.words ?? '',
+		words: Option.match(lead, {onNone: Function.constant(''), onSome: Struct.get('words')}),
 		...Option.match(reads.past, {
-			onNone: () => ({}),
+			onNone: () => ({
+				hours: Array.flatMap(Option.toArray(lead), measure =>
+					Array.map(day.hours, (hour, at) =>
+						Hour.make({
+							health: Option.isSome(measure.cause) && at === Number.decrement(HOURS) ? 'odd' : 'fine',
+							much: Option.match(measure.share(hour), {
+								onNone: Function.constant(0),
+								onSome: filled => Hour.full(filled)
+							})
+						})
+					)
+				),
+				parts: [
+					...pipe(
+						Array.drop(measures, 1),
+						Array.map(measure =>
+							Option.map(measure.now, level =>
+								TilePart.make({
+									mark: Option.some(symbol(measure.symbol)),
+									name: measure.label,
+									share: level,
+									value: shareText(level)
+								})
+							)
+						),
+						Array.getSomes
+					),
+					// Who uses the most memory, each against the first of them.
+					...Array.map(users, (user, at) =>
+						TilePart.make({
+							apart: at === 0,
+							mark: Option.some(Tile.face(user.tile)),
+							name: user.tile.name,
+							share: user.memory / most,
+							value: bytesLabel(user.memory)
+						})
+					)
+				]
+			}),
 			onSome: past =>
 				pastParts(past, {
 					charts: readings =>
 						Array.map(measures, measure =>
-							chartOf(measure.label, Array.map(readings, measure.share), {text: shareText, whole: 1})
+							chartOf(measure.label, Array.map(readings, measure.share), {now: measure.now, text: shareText, whole: 1})
 						)
 				})
 		})
@@ -408,17 +485,13 @@ function workloadTile(
 			Option.getOrElse(() => ({cause: Option.none<string>(), ...upWords(row.item, day.time)}))
 		),
 		brief: Option.map(usage.memory, bytesLabel),
-		facts: [
-			// What is down uses nothing.
-			...(row.item.running ? loadFacts(usage, reads.past) : []),
-			...Option.toArray(Option.map(options.release, found => ({label: 'Release', value: found.version})))
-		],
+		facts: Option.toArray(Option.map(options.release, found => ({label: 'Release', value: found.version}))),
 		health,
 		...Option.match(reads.past, {
-			onNone: () => loadHours(day, ids, {health, release: options.release, since}),
+			onNone: () => dayParts(day, ids, {health, release: options.release, running: row.item.running, since}),
 			onSome: past =>
 				pastParts(past, {
-					charts: loadCharts(ids),
+					charts: loadCharts(ids, usage),
 					release: options.release,
 					since,
 					up: Option.filter(row.item.started, () => health === 'fine')
@@ -468,14 +541,15 @@ function helperStand(
 	const day = reads.day
 	const first = rows[0]
 	const ids = Array.map(rows, row => itemOwner(row.item))
+	const usage = usageOf(day, ids)
 	const isJob = first.item.scheduled
 	const alone = isJob ? nextWords(rows, day.time) : upWords(first.item, day.time)
 	return {
 		items: Array.map(rows, row => row.item.id),
 		tile: Tile.make({
 			...(rows.length > 1 && !isJob ? {figure: countFormat.format(rows.length), words: 'running'} : alone),
-			brief: isJob ? Option.none() : Option.map(usageOf(day, ids).memory, bytesLabel),
-			facts: loadFacts(usageOf(day, ids), reads.past),
+			brief: isJob ? Option.none() : Option.map(usage.memory, bytesLabel),
+			facts: [],
 			health: 'fine',
 			id: TileId.make(rows.length > 1 ? `kind:${name}` : first.item.id),
 			mark: Option.some(markOf(name, first.item)),
@@ -483,10 +557,10 @@ function helperStand(
 			url: rows.length > 1 ? Option.none() : Option.map(first.site, Struct.get('url')),
 			within: Option.some(HELPERS),
 			...Option.match(reads.past, {
-				onNone: () => loadHours(day, ids, {health: 'fine', release: Option.none(), since: Option.none()}),
+				onNone: () => dayParts(day, ids, {health: 'fine', release: Option.none(), running: true, since: Option.none()}),
 				onSome: past =>
 					pastParts(past, {
-						charts: loadCharts(ids),
+						charts: loadCharts(ids, usage),
 						up: Option.filter(first.item.started, () => rows.length === 1 && !isJob)
 					})
 			})
@@ -541,21 +615,26 @@ export function standsOf(reads: Reads, kindOf: (item: InventoryItem) => string) 
 		),
 		Array.sortWith(stand => String.toLowerCase(stand.tile.name), Order.String)
 	)
+	const beside = Array.map(
+		troubled,
+		row =>
+			({
+				items: [row.item.id],
+				tile: Tile.make({
+					...workloadTile(row, day, reads, {
+						down: row.item.name === CADDY_UNIT ? 'broken' : 'odd',
+						release: Option.none()
+					}),
+					id: TileId.make(row.item.id),
+					mark: Option.some(markOf(workloadTitle(row.item), row.item)),
+					name: workloadTitle(row.item)
+				})
+			}) satisfies Stand
+	)
 	return [
-		{items: [MACHINE], tile: machineTile(day, reads)},
+		{items: [MACHINE], tile: machineTile(day, reads, {rows, stands: [...apps, ...beside, ...held]})},
 		...apps,
-		...Array.map(troubled, row => ({
-			items: [row.item.id],
-			tile: Tile.make({
-				...workloadTile(row, day, reads, {
-					down: row.item.name === CADDY_UNIT ? 'broken' : 'odd',
-					release: Option.none()
-				}),
-				id: TileId.make(row.item.id),
-				mark: Option.some(markOf(workloadTitle(row.item), row.item)),
-				name: workloadTitle(row.item)
-			})
-		})),
+		...beside,
 		...(Array.isArrayEmpty(held)
 			? []
 			: [
