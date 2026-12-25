@@ -127,7 +127,7 @@ export abstract class Game {
 	helps(person: Figure) {
 		return pipe(
 			this.rules,
-			Array.map(played => Option.filter(played.rule.computer, one => one.needs(person))),
+			Array.map((played: Played) => Option.filter(played.rule.computer, one => one.needs(person))),
 			Option.firstSomeOf
 		)
 	}
@@ -159,6 +159,7 @@ export abstract class Game {
 
 	// As long as giants too tall for one stand on the way, there is somebody to throw you.
 	private follow() {
+		for (const figure of this.figures) figure.rider.stand(Option.none())
 		const more = Array.some(this.sections, Struct.get('hasTall')) ? [TALL] : []
 		const kinds = on(TOGETHER, [...this.choice.several.together, ...more])
 		this.rules = Array.map(kinds, kind => ({id: kind.id, rule: kind.rule(this)}))
@@ -304,18 +305,21 @@ export abstract class Game {
 		}
 	}
 
-	// One step of any rider: what the sliders say, bent by the gifts.
+	// One step of any rider: what the sliders say, bent by the gifts and drawn by friends. Who stands on somebody goes where they go.
 	ride(figure: Figure, dt: number) {
 		figure.begin(dt, this.choice.sliders)
+		if (Option.isSome(figure.rider.on)) return
 		for (const touch of this.gifts) touch(figure, dt)
 		if (figure.rider.tossed.up > 0) this.toss(figure)
+		for (const played of this.rules) played.rule.pull(figure, dt)
 		figure.drive.step(dt)
 		if (figure.rider.landed > 0) this.lands(figure)
 	}
 
-	// Up into the air by a friend's gift: never past the heart just ahead, and the computer's rider who runs to catch somebody stays below.
+	// Up into the air by a friend's gift: never past the heart just ahead, never out of a friend's hands, and the computer's rider who runs to catch somebody stays below.
 	private toss(figure: Figure) {
-		if (figure.under.until > this.time || this.giants.next(figure.rider.s - 7).s < figure.rider.s + CLEAR) return
+		if (figure.under.until > this.time || figure.isStruck(this.time)) return
+		if (this.giants.next(figure.rider.s - 7).s < figure.rider.s + CLEAR) return
 		const more = Number.max(0, figure.rider.tossed.along - figure.rider.vs)
 		figure.rider.nudge(more, 0, 0)
 		// Only if it is faster than how you rise already, and gets away from a hill that rises too.
@@ -328,6 +332,21 @@ export abstract class Game {
 		figure.somersault()
 	}
 
+	// Whether a friend throws this rider somewhere better than up.
+	throws(figure: Figure, friend: Figure) {
+		return Array.some(this.rules, (played: Played) => played.rule.throws(figure, friend))
+	}
+
+	// What the person this machine rides does to the others.
+	protected play(figure: Figure, dt: number) {
+		for (const played of this.rules) played.rule.step(figure, dt)
+	}
+
+	// Everybody has moved: who is tied to somebody comes along.
+	protected tie(dt: number) {
+		for (const played of this.rules) played.rule.tie(dt)
+	}
+
 	protected lands(figure: Figure) {
 		landed(this, figure.rider)
 	}
@@ -335,7 +354,7 @@ export abstract class Game {
 	// The giant next to this rider: through its heart, or off its chest.
 	protected meet(figure: Figure, dt: number) {
 		const giant = this.giants.next(figure.rider.s - 7)
-		if (this.giants.isBroken(giant)) return
+		if (this.giants.isBroken(giant) || Option.isSome(figure.rider.on)) return
 		const met = giant.meet(figure.rider, dt)
 		if (met === 'breaks') {
 			figure.rider.through()
@@ -368,6 +387,7 @@ export abstract class Game {
 		if (this.giants.isBroken(giant)) return false
 		MutableHashSet.add(this.giants.broke, giant.n)
 		shattered(this, giant, by.rider)
+		for (const played of this.rules) played.rule.broke(giant, by)
 		return true
 	}
 }

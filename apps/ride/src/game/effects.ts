@@ -8,6 +8,7 @@ import type {Rider} from './rider.ts'
 import {MADE} from './strokes.ts'
 
 import type {Giant} from '#giants/giant.ts'
+import {SCARVES} from '#rig/colours.ts'
 import {clamp} from '#rig/space.ts'
 import type {Vector} from '#rig/space.ts'
 
@@ -33,6 +34,13 @@ const GOLD: Vector = [0.93, 0.6, 0.2]
 const CLOTH: Vector = [0.42, 0.4, 0.72]
 const PALE: Vector = [1, 0.96, 0.86]
 const HONEY: Vector = [1, 0.76, 0.3]
+// From the outside in.
+const FIRE: readonly Vector[] = [
+	[0.75, 0.13, 0.12],
+	[1, 0.3, 0.15],
+	[1, 0.58, 0.2],
+	[1, 0.87, 0.5]
+]
 const WIND: Vector = [0.93, 0.97, 1]
 
 function oneOf(game: Game, list: readonly Vector[]) {
@@ -132,7 +140,6 @@ export function stomped(game: Game, giant: Giant) {
 
 // Up from a friend.
 export function hopped(game: Game, rider: Rider) {
-	game.jolt(0.25)
 	for (const n of Array.range(1, 16)) {
 		game.strokes.put({
 			at: [rider.s, rider.x, rider.y + 0.5],
@@ -234,7 +241,6 @@ export function bloomed(game: Game, figure: Figure, dt: number) {
 
 // Thrown at a heart: a ring of pale strokes bursts from the friend's arms.
 export function flung(game: Game, rider: Rider, friend: Rider) {
-	game.jolt(0.45)
 	for (const n of Array.range(1, 26)) {
 		const around = game.dice.next() * 6.28
 		const speed = game.dice.between(6, 16)
@@ -280,5 +286,55 @@ export function rushed(game: Game, rider: Rider, dt: number) {
 		long: game.dice.between(3, 7),
 		made: MADE.wind,
 		wide: 0.045
+	})
+}
+
+// Something between friends: a star in this rider's colour.
+export function sparked(game: Game, figure: Figure, fast: number) {
+	for (const n of Array.range(1, 6 + fast)) {
+		const around = game.dice.next() * 6.28
+		const speed = game.dice.between(0.5, 1) * fast
+		game.strokes.put({
+			at: [Number.increment(figure.rider.s), figure.rider.x, figure.rider.y + 1.6],
+			by: [figure.rider.vs * game.dice.between(0.8, 1.05), Math.cos(around) * speed, Math.sin(around) * speed + 2],
+			colour: n % 3 === 0 ? PALE : (SCARVES[figure.place] ?? PALE),
+			falls: 6,
+			life: game.dice.between(0.35, 0.6),
+			long: game.dice.between(0.7, 1.7),
+			wide: 0.14
+		})
+	}
+}
+
+// A burning ring, `away` metres from its middle, that stands so many seconds; inside it a band in the colour of who flew through.
+export function hooped(game: Game, at: Vector, by: Figure, ring: {readonly away: number; readonly life: number}) {
+	Array.forEach([...FIRE, SCARVES[by.place] ?? PALE], (colour, band) => {
+		for (const n of Array.range(1, 26)) {
+			game.strokes.put({
+				at,
+				by: [0, 0, 0],
+				colour,
+				life: ring.life * game.dice.between(0.85, 1),
+				long: ring.away * game.dice.between(0.2, 0.32),
+				round: {angle: (n / 26) * 6.28, away: ring.away + 1.2 - band * 0.42 + game.dice.between(-0.2, 0.2), turns: 1.1},
+				wide: 0.42
+			})
+		}
+	})
+}
+
+// The wind that fetches somebody: it shoots past them from where they are, so it never lies before them.
+export function gusted(game: Game, rider: Rider) {
+	const around = game.dice.next() * 6.28
+	const away = game.dice.between(2, 3.8)
+	game.strokes.put({
+		at: [rider.s + game.dice.between(0, 5), rider.x + Math.cos(around) * away, rider.y + 1.6 + Math.sin(around) * away],
+		by: [rider.vs + game.dice.between(16, 30), -Math.cos(around) * 3, rider.vy - Math.sin(around) * 3],
+		colour: WIND,
+		drag: 0,
+		falls: 0,
+		life: 0.6,
+		long: game.dice.between(1.6, 3.4),
+		wide: 0.08
 	})
 }

@@ -1,7 +1,8 @@
 // Too tall for one: some giants hold their heart so high that only a friend gets you there. They ride ahead with their arms up, you dive onto one, and they throw you at the heart. Whoever was flicked off is thrown again.
 import {Array, Number, Option, pipe} from 'effect'
 
-import type {RuleKind} from './rule.ts'
+import {Rule} from './rule.ts'
+import type {Computer, RuleKind} from './rule.ts'
 import {lands} from './throw.ts'
 
 import {flung} from '#game/effects.ts'
@@ -12,6 +13,7 @@ import type {Giant} from '#giants/giant.ts'
 import {TALL} from '#giants/tall.ts'
 import {clamp} from '#rig/space.ts'
 import {Word} from '#room/contract.ts'
+import type {Place} from '#room/contract.ts'
 
 // Metres before a giant from which friends come together, and from which a throw still reaches its heart.
 const SEEN = 295
@@ -154,75 +156,83 @@ function run(game: Game, person: Figure, riders: readonly Figure[]) {
 	})
 }
 
-export const tall: RuleKind = {
-	id: TALL,
-	name: 'Too tall for one',
-	rule: game => {
-		// Every phone does the same with it.
-		function thrown(figure: Figure, friend: Figure, giant: Giant) {
-			giant.wait(game.time + 2.5)
-			figure.thrownAt(giant.n, friend.place)
-			friend.carried(game.time)
-			flung(game, figure.rider, friend.rider)
-		}
-		return {
-			computer: Option.some({
-				help: (person, riders) => {
-					run(game, person, riders)
-				},
-				holds: figure =>
-					figure.rider.air &&
-					figure.rider.vy < 4 &&
-					figure.rider.thrown > 0.7 &&
-					Option.isSome(ahead(game, figure.rider)) &&
-					Option.isSome(wayDown(game, figure)),
-				needs: person => !isAway(person) && Option.isSome(ahead(game, person.rider))
+class Tall extends Rule {
+	override readonly computer = Option.some<Computer>({
+		help: (person, riders) => {
+			run(this.game, person, riders)
+		},
+		holds: figure =>
+			figure.rider.air &&
+			figure.rider.vy < 4 &&
+			figure.rider.thrown > 0.7 &&
+			Option.isSome(ahead(this.game, figure.rider)) &&
+			Option.isSome(wayDown(this.game, figure)),
+		// Whoever stands on a friend has somebody.
+		needs: person => !isAway(person) && Option.isNone(person.rider.on) && Option.isSome(ahead(this.game, person.rider))
+	})
+
+	// Every phone does the same with it.
+	private thrown(figure: Figure, friend: Figure, giant: Giant) {
+		giant.wait(this.game.time + 2.5)
+		figure.thrownAt(giant.n, friend.place)
+		friend.carried(this.game.time)
+		flung(this.game, figure.rider, friend.rider)
+	}
+
+	override readonly throws = (figure: Figure, friend: Figure) =>
+		pipe(
+			ahead(this.game, figure.rider),
+			Option.filter(giant => aim(figure.rider, giant, this.game.choice.sliders.gravity)),
+			Option.map(giant => {
+				figure.somersault()
+				this.thrown(figure, friend, giant)
+				this.game.jolt(0.45)
+				this.game.tell(figure, Word.make({rule: TALL, to: friend.place, values: [giant.n]}))
 			}),
-			// Somebody threw the one it comes from, or was flicked off when it is about themselves.
-			hear: (friend, from, values) => {
-				// Only a giant around here: no number makes this phone work out the land up to there.
-				const first = Number.max(0, Number.decrement(game.giants.next(friend.rider.s).n))
-				for (const n of Array.intersection(Array.range(first, first + 3), values)) {
-					if (friend.place === from) game.giants.get(n).wait(game.time + AGAIN)
-					else thrown(game.figure(from), friend, game.giants.get(n))
-				}
-			},
-			step: (figure, dt) => {
-				const rider = figure.rider
-				// Flicked off in this very frame: high, head over heels, and the giant waits for the next try.
-				if (rider.hurt < dt) {
-					rider.fling({rise: 0.8, vs: -17, vx: rider.vx, vy: 23})
-					figure.somersault()
-					const giant = game.giants.next(rider.s)
-					giant.wait(game.time + AGAIN)
-					game.tell(figure, Word.make({rule: TALL, to: figure.place, values: [giant.n]}))
-				}
-				Option.map(ahead(game, rider), giant => {
-					for (const friend of game.others(figure)) {
-						if (Number.between(friend.rider.s - rider.s, {maximum: 60, minimum: 0})) {
-							friend.wave(game.time + 0.1)
-						}
-					}
-					if (isAway(figure)) return
-					if (!isFlicked(rider)) {
-						gather(rider, crew(game, figure), dt)
-					}
-					meet(game, figure, dt)
-					const isDive = rider.hold || rider.vy < DIVE
-					pipe(
-						game.others(figure),
-						Array.findFirst(friend =>
-							game.isPerson(friend.place) ? lands(rider, friend.rider, GENEROUS) : isDive && lands(rider, friend.rider)
-						),
-						Option.filter(() => aim(rider, giant, game.choice.sliders.gravity)),
-						Option.map(friend => {
-							figure.somersault()
-							thrown(figure, friend, giant)
-							game.tell(figure, Word.make({rule: TALL, to: friend.place, values: [giant.n]}))
-						})
-					)
-				})
-			}
+			Option.isSome
+		)
+
+	// Somebody threw the one it comes from, or was flicked off when it is about themselves.
+	override readonly hear = (friend: Figure, from: Place, values: readonly number[]) => {
+		// Only a giant around here: no number makes this phone work out the land up to there.
+		const first = Number.max(0, Number.decrement(this.game.giants.next(friend.rider.s).n))
+		for (const n of Array.intersection(Array.range(first, first + 3), values)) {
+			if (friend.place === from) this.game.giants.get(n).wait(this.game.time + AGAIN)
+			else this.thrown(this.game.figure(from), friend, this.game.giants.get(n))
 		}
 	}
+
+	// Flicked off in this very frame: high, head over heels, and the giant waits for the next try.
+	private flick(figure: Figure) {
+		figure.rider.fling({rise: 0.8, vs: -17, vx: figure.rider.vx, vy: 23})
+		figure.somersault()
+		const giant = this.game.giants.next(figure.rider.s)
+		giant.wait(this.game.time + AGAIN)
+		this.game.tell(figure, Word.make({rule: TALL, to: figure.place, values: [giant.n]}))
+	}
+
+	override readonly step = (figure: Figure, dt: number) => {
+		if (figure.rider.hurt < dt) this.flick(figure)
+		if (Option.isNone(ahead(this.game, figure.rider)) || Option.isSome(figure.rider.on)) return
+		for (const friend of this.game.others(figure)) {
+			if (Number.between(friend.rider.s - figure.rider.s, {maximum: 60, minimum: 0})) {
+				friend.wave(this.game.time + 0.1)
+			}
+		}
+		if (isAway(figure)) return
+		if (!isFlicked(figure.rider)) gather(figure.rider, crew(this.game, figure), dt)
+		meet(this.game, figure, dt)
+		const isDive = figure.rider.hold || figure.rider.vy < DIVE
+		pipe(
+			this.game.others(figure),
+			Array.findFirst(friend =>
+				this.game.isPerson(friend.place)
+					? lands(figure.rider, friend.rider, GENEROUS)
+					: isDive && lands(figure.rider, friend.rider)
+			),
+			Option.map(friend => this.throws(figure, friend))
+		)
+	}
 }
+
+export const tall: RuleKind = {id: TALL, name: 'Too tall for one', rule: game => new Tall(game)}
