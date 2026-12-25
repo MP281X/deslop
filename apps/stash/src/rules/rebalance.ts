@@ -5,7 +5,7 @@ import {SqlClient, SqlSchema} from 'effect/sql'
 
 import {HALF_OF_A_SPLIT, SPLIT_ABOVE, TagRow, tagLabel} from './shared.ts'
 
-import {NoteId, TagName} from '#notes/contract.ts'
+import {NoteId, TagDefinition, TagName} from '#notes/contract.ts'
 import {indexTags} from '#notes/migrations.ts'
 import {asNotesError} from '#notes/writes.ts'
 import {Organizer} from '#tags/server.ts'
@@ -59,7 +59,11 @@ export const balanceTags = Effect.fn('Pages.rebalance')(function* () {
 			first.name === second.name ||
 			Array.some(
 				halves,
-				half => !Schema.is(TagName)(half.name) || half.name === tag.name || half.notes.length < HALF_OF_A_SPLIT
+				half =>
+					!Schema.is(TagName)(half.name) ||
+					!Schema.is(TagDefinition.fields.definition)(half.definition) ||
+					half.name === tag.name ||
+					half.notes.length < HALF_OF_A_SPLIT
 			) ||
 			Array.isReadonlyArrayNonEmpty(Array.intersection(first.notes, second.notes)) ||
 			Number.sumAll(Array.map(halves, half => half.notes.length)) < notes.length * 0.9

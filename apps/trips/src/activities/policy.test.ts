@@ -2,7 +2,7 @@ import {assert, it} from '@effect/vitest'
 
 import {Array, DateTime, Duration, Equal, Option, Schema, Struct, pipe} from 'effect'
 
-import {ActivityPropsJson} from './contract.ts'
+import {Activity, ActivityPropsJson, ChannelId} from './contract.ts'
 import {activeWindow, urgencyOf} from './policy.ts'
 import {projection, alertText} from './projection.ts'
 
@@ -125,10 +125,10 @@ it('keeps the day on one activity across the landing, cut only while in the air 
 	assert.deepStrictEqual(
 		Array.map(
 			[
-				activeWindow(day(Option.none()), at('06:29')),
-				activeWindow(day(live(LATE)), at('06:30')),
-				activeWindow(day(airborne), at('12:20')),
-				activeWindow(day(landed), at('12:30'))
+				activeWindow(day(Option.none()), at('06:29'), []),
+				activeWindow(day(live(LATE)), at('06:30'), []),
+				activeWindow(day(airborne), at('12:20'), []),
+				activeWindow(day(landed), at('12:30'), [])
 			],
 			found =>
 				Option.map(found, window => [window.leg, DateTime.formatIso(window.start), DateTime.formatIso(window.end)])
@@ -140,9 +140,26 @@ it('keeps the day on one activity across the landing, cut only while in the air 
 			Option.some(['arrival', '2026-11-23T11:07:00.000Z', '2026-11-23T15:15:00.000Z'])
 		]
 	)
+	// An estimate that moves back leaves the day on the second activity, unless it was closed.
+	const second = Activity.make({
+		bundle: 'app',
+		channel: ChannelId.make('second'),
+		endedAt: Option.none(),
+		leg: 'arrival',
+		props: projection([FIRST], stepOf([FIRST], at('11:10')), at('11:10')),
+		rideId: FIRST.id,
+		startedAt: at('11:10')
+	})
+	const closed = Activity.make(Struct.assign(second, {endedAt: Option.some(at('11:20'))}))
+	assert.deepStrictEqual(
+		Array.map([second, closed], activity =>
+			Option.map(activeWindow([FIRST], at('11:30'), [activity]), Struct.get('leg'))
+		),
+		[Option.some('arrival'), Option.some('departure')]
+	)
 	// A single ride's day fits one activity: from three hours before departure to a quarter of an hour after landing.
 	assert.deepStrictEqual(
-		Option.map(activeWindow([FIRST], at('09:00')), window => [
+		Option.map(activeWindow([FIRST], at('09:00'), []), window => [
 			window.leg,
 			DateTime.formatIso(window.start),
 			DateTime.formatIso(window.end)
@@ -158,7 +175,7 @@ it('keeps an activity on screen through a long connection, handing over at a mom
 		Ride.make({...SECOND, arrives: at('20:00'), departs: at('18:00')})
 	)
 	const windows = Array.map(['06:00', '09:45', '11:00', '13:00', '13:07', '13:08', '20:14'], time =>
-		Option.map(activeWindow(long, at(time)), window => [
+		Option.map(activeWindow(long, at(time), []), window => [
 			window.leg,
 			DateTime.formatIso(window.start),
 			DateTime.formatIso(window.end)
@@ -170,7 +187,7 @@ it('keeps an activity on screen through a long connection, handing over at a mom
 	// Every minute of the day has an activity.
 	assert.isTrue(
 		Array.every(Array.range(0, 14 * 60 + 14), minute =>
-			Option.isSome(activeWindow(long, DateTime.addDuration(at('06:00'), Duration.minutes(minute))))
+			Option.isSome(activeWindow(long, DateTime.addDuration(at('06:00'), Duration.minutes(minute)), []))
 		)
 	)
 })
@@ -308,7 +325,7 @@ it('covers every minute of a 28 hour day through repeated ActivityKit handovers'
 	assert.isTrue(
 		Array.every(Array.range(0, 28 * 60 + 14), minute => {
 			const now = DateTime.addDuration(at('06:30'), Duration.minutes(minute))
-			return Option.exists(activeWindow(long, now), window =>
+			return Option.exists(activeWindow(long, now, []), window =>
 				pipe(window.start, DateTime.distance(window.end), Duration.isLessThanOrEqualTo(Duration.hours(7.5)))
 			)
 		})

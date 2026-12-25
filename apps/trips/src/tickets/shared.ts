@@ -35,7 +35,7 @@ function legCodes(ticket: ScannedTicket, ride: Ride) {
 	function only(code: TicketCode, leg: Ride) {
 		return names(code, leg) && !Array.some(ticket.served, other => other.id !== leg.id && names(code, other))
 	}
-	const own = ticket.served.length > 1 ? Array.filter(ticket.codes, code => only(code, ride)) : ticket.codes
+	const own = Array.filter(ticket.codes, code => only(code, ride))
 	return Array.isReadonlyArrayNonEmpty(own)
 		? own
 		: Array.filter(ticket.codes, code => !Array.some(ticket.served, leg => leg.id !== ride.id && only(code, leg)))

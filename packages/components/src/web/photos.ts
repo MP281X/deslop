@@ -187,9 +187,11 @@ const LightboxPlace = Mount.makeStream('PhotoLightboxPlace', {args: {index: Sche
 		}
 		// Back online, what did not come is asked for again.
 		function retry() {
-			for (const image of dialog.querySelectorAll<HTMLImageElement>('img[hidden]')) {
-				image.hidden = false
-				image.setAttribute('src', image.src)
+			for (const image of dialog.querySelectorAll('img')) {
+				if (image.complete && image.naturalWidth === 0) {
+					image.hidden = false
+					image.setAttribute('src', image.src)
+				}
 			}
 		}
 		dialog.addEventListener('error', lose, true)

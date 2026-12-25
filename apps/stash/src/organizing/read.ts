@@ -254,13 +254,14 @@ function* makeReader() {
 			const photo = yield* Effect.mapError(notes.picture(note.id, 0), cause => unreadablePhoto(Option.some(cause)))
 			return {
 				author: Option.none<string>(),
+				isPhoto: true,
 				markdown: pipe([comment, '![The saved photo](picture:0)'], Array.filter(String.isNonEmpty), Array.join('\n\n')),
 				sources: [PictureSource.cases.Made.make({bytes: photo.image.bytes, type: 'image/jpeg'})]
 			}
 		}
 		const link = Option.getOrUndefined(note.url)
 		if (Predicate.isUndefined(link)) {
-			return {author: Option.none<string>(), ...appended({markdown: '', sources: []}, comment)}
+			return {author: Option.none<string>(), isPhoto: false, ...appended({markdown: '', sources: []}, comment)}
 		}
 		const main = yield* readLink(
 			link,
@@ -287,7 +288,8 @@ function* makeReader() {
 		)
 		yield* show(first.draft)
 		const followed = yield* round(main.extraction.title, first, {name: 'choose further links', step})
-		return {author: main.extraction.author, ...followed.draft}
+		const isPhoto = sourceOf(main.extraction.url) === 'TikTok' && !hasVideo(main.extraction.url)
+		return {author: main.extraction.author, isPhoto, ...followed.draft}
 	})
 
 	// A link read for an agent, who waits at most 40 seconds from asking for the stills, a queue included: 35 for them to come and 5 for a download that has to be killed. The words are worth more.
@@ -353,8 +355,8 @@ function* makeReader() {
 				NotesError.make({cause: Option.some(cause), message: 'The tags in use could not be read.'})
 			)
 			const pictures = yield* viewsOf(document)
-			// A shared photo is all its note holds, so it is never filed unseen.
-			if (Option.isSome(note.file) && Array.isReadonlyArrayEmpty(pictures)) return yield* unreadablePhoto()
+			// A shared photo, or a post of photos, is all its note holds, so it is never filed unseen.
+			if (document.isPhoto && Array.isReadonlyArrayEmpty(pictures)) return yield* unreadablePhoto()
 			const hashes = yield* Effect.forEach(pictures, picture => digest.digestHex(Digest.sha256, picture.bytes), {
 				concurrency: 1
 			})

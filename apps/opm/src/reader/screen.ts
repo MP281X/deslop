@@ -177,14 +177,13 @@ function turnTo(model: Model, index: number) {
 	if (Predicate.isUndefined(reader) || Predicate.isUndefined(reading) || Predicate.isUndefined(turn)) return model
 	const last = Array.lastNonEmpty(turn)
 	const landing = Option.filter(reading.landing, found => last >= found.first)
-	const end = reading.pages[last]
 	const page = pipe(
 		landing,
 		// A chapter entered at its kept place keeps that very page, also as half of a spread.
 		Option.map(Struct.get('page')),
 		Option.filter(kept => Array.contains(turn, kept)),
-		// A spread that ends the chapter saves its left page, the last one, so the server finishes the chapter.
-		Option.getOrElse(() => (end?.page === Number.decrement(end?.count ?? 0) ? last : Array.headNonEmpty(turn)))
+		// A spread keeps its first page, which stays in view when a wide page splits it.
+		Option.getOrElse(() => Array.headNonEmpty(turn))
 	)
 	const shown = reading.pages[page]
 	if (Predicate.isUndefined(shown)) return model
@@ -306,7 +305,14 @@ export function visibleSaves(model: Model) {
 		Array.every(reader.pending, Struct.get('finish')) ||
 		Array.every(reading.turns[reading.turn] ?? [-1], index => HashSet.has(loaded, index))
 	if (reader.edge || !drawn || Array.isReadonlyArrayEmpty(reader.pending)) return {model: kept, updates: []}
-	return {model: withReader(kept, Struct.assign(reader, {pending: []})), updates: reader.pending}
+	// A spread that ends the chapter saves the last page, once both have drawn, so the server finishes the chapter.
+	const end = Option.getOrUndefined(Array.last(pagesOf(reading.pages, reading.turns[reading.turn] ?? [])))
+	const updates = Array.map(reader.pending, turn =>
+		!turn.finish && end?.page === Number.decrement(turn.pages)
+			? PlannedTurn.make(Struct.assign(turn, {page: end.page}))
+			: turn
+	)
+	return {model: withReader(kept, Struct.assign(reader, {pending: []})), updates}
 }
 
 // Whether a page is still in the window the strip keeps; the window is read once, however many pages are asked about.

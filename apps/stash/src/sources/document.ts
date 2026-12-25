@@ -21,6 +21,11 @@ export const PictureSource = Schema.TaggedUnion({
 	Web: {url: Schema.String}
 })
 
+// An address as Markdown names it, its own parentheses escaped so it reads whole.
+export function addressed(url: string) {
+	return pipe(url, String.replaceAll('(', '%28'), String.replaceAll(')', '%29'))
+}
+
 // A link the Markdown names, with the words it is named by.
 export class Linked extends Schema.Class<Linked, {readonly brand: unique symbol}>('stash/Linked')({
 	text: Schema.String,
@@ -187,7 +192,7 @@ export function section(draft: Draft, found: Found, options: {top: boolean}) {
 				pipe(
 					found.extraction.image,
 					Option.filter(() => Option.isNone(String.match(found.extraction.text, /!\[[^\]]*\]\(https?:\/\//u))),
-					Option.match({onNone: Function.constant(''), onSome: image => `![Cover](${image})`})
+					Option.match({onNone: Function.constant(''), onSome: image => `![Cover](${addressed(image)})`})
 				),
 				found.extraction.text
 			],

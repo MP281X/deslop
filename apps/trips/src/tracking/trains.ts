@@ -163,7 +163,7 @@ function atMinute(found: Option.Option<DateTime.Utc>, booked: DateTime.Utc) {
 	return Option.exists(found, time => Math.abs(DateTime.toEpochMillis(time) - DateTime.toEpochMillis(booked)) < 60_000)
 }
 
-// Where a train stands from what it did: it arrived once it got in, and left once it departed or was seen at a later stop, since an operator can miss a departure.
+// Where a train stands from what it did: it arrived once it got in or left from there, and left once it departed or was seen at a later stop, since an operator can miss a departure.
 function stateOf(arrived: Option.Option<DateTime.Utc>, options: {readonly left: boolean}) {
 	if (Option.isSome(arrived)) return 'arrived'
 	if (options.left) return 'airborne'
@@ -201,7 +201,10 @@ function trenitaliaState(
 ) {
 	if (TrenitaliaRun.cancelled(run) || TrenitaliaCall.cancelled(leg.board)) return 'cancelled'
 	if (TrenitaliaCall.cancelled(leg.off)) return 'diverted'
-	return stateOf(leg.off.arrived, {left: leg.left})
+	return stateOf(
+		Option.orElse(leg.off.arrived, () => leg.off.departed),
+		{left: leg.left}
+	)
 }
 
 // The booked leg in one dated run, when the run calls at the booked departure and later at the booked arrival: its boarding and alighting calls.
@@ -316,11 +319,9 @@ export function italoTracking(answer: Italo, train: Ride, now: DateTime.Utc) {
 			if (Option.isNone(board) && Option.isNone(off)) return Option.none<RideTracking>()
 			const departureGate = platform(Option.flatMap(board, Struct.get('platform')))
 			const departed = Option.flatMap(board, call => italoAt(call.departed, train))
-			const arrived = pipe(
-				off,
-				Option.filter(call => Array.contains(passed, call)),
-				Option.flatMap(call => italoAt(call.arrived, train))
-			)
+			const stop = Option.filter(off, call => Array.contains(passed, call))
+			const arrived = Option.flatMap(stop, call => italoAt(call.arrived, train))
+			const gone = Option.flatMap(stop, call => italoAt(call.departed, train))
 			// When it reached the stops after the boarding one.
 			const reached = Option.match(from, {
 				onNone: () => [],
@@ -333,7 +334,7 @@ export function italoTracking(answer: Italo, train: Ride, now: DateTime.Utc) {
 			})
 			// Italo names no day: a run that did something later than now is another day's, with that day's platform and delay. Its clocks leave the seconds out.
 			const latest = DateTime.addDuration(now, Duration.minutes(1))
-			if (Array.some(Array.getSomes([departed, arrived, ...reached]), DateTime.isGreaterThan(latest))) {
+			if (Array.some(Array.getSomes([departed, arrived, gone, ...reached]), DateTime.isGreaterThan(latest))) {
 				return Option.none<RideTracking>()
 			}
 			return Option.some(
@@ -353,7 +354,10 @@ export function italoTracking(answer: Italo, train: Ride, now: DateTime.Utc) {
 					),
 					departureGate,
 					previousGate: previousPlatform(train, departureGate, Option.none()),
-					state: stateOf(arrived, {left: Array.some([departed, ...reached], Option.isSome)})
+					state: stateOf(
+						Option.orElse(arrived, () => gone),
+						{left: Array.some([departed, ...reached], Option.isSome)}
+					)
 				})
 			)
 		})

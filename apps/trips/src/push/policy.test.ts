@@ -163,7 +163,13 @@ it('ends only running activities whose day or window is gone', () => {
 		channel: ChannelId.make('removed'),
 		rideId: RideId.make('aaaaaaaa-0d0a-4a5e-9d8f-5b2a1c3d4e5f')
 	})
-	const wrongLeg = Activity.make({...ACTIVITY, channel: ChannelId.make('wrong-leg'), leg: 'arrival'})
+	// A second one that ends before the day does.
+	const wrongLeg = Activity.make({
+		...ACTIVITY,
+		channel: ChannelId.make('wrong-leg'),
+		leg: 'arrival',
+		startedAt: DateTime.subtractDuration(DEPARTS, Duration.hours(8))
+	})
 	const ended = Activity.make({...ACTIVITY, channel: ChannelId.make('ended'), endedAt: Option.some(DEPARTS)})
 	assert.deepStrictEqual(
 		Array.map(

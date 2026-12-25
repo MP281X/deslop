@@ -18,6 +18,7 @@ import {
 
 import {PostId} from './contract.ts'
 import type {FxConversation, FxAnyPost, TikTokPage} from './contract.ts'
+import {addressed} from './document.ts'
 
 import {Extraction} from '#notes/contract.ts'
 import {X_MEDIA_LINK, canonical, plainText} from '#notes/shared.ts'
@@ -124,12 +125,16 @@ function pictured(post: FxAnyPost) {
 			...pipe(
 				facetLinks(post),
 				Array.filter(link => followed(post, link)),
-				// Written as Markdown, its own parentheses escaped so the address reads whole.
-				Array.map(link => `[${link}](${pipe(link, String.replaceAll('(', '%28'), String.replaceAll(')', '%29'))})`)
+				Array.map(link => `[${link}](${addressed(link)})`)
 			)
 		],
 		'\n'
 	)
+}
+
+// A post's words, then what it shows.
+function written(post: FxAnyPost) {
+	return pipe([wordsOf(post), pictured(post)], Array.filter(String.isNonEmpty), Array.join('\n\n'))
 }
 
 // A block's entity ranges name entityMap entries by their key; links and code blocks live there.
@@ -258,12 +263,10 @@ export function conversationExtraction(
 		),
 		text: pipe(
 			[
-				section('Earlier in the conversation', Array.map(plan.earlier, said)),
 				said(plan.status),
-				...Array.map(plan.followUps, post =>
-					pipe([wordsOf(post), pictured(post)], Array.filter(String.isNonEmpty), Array.join('\n\n'))
-				),
+				...Array.map(plan.followUps, written),
 				Option.match(plan.quote, {onNone: Function.constant(''), onSome: post => `Quoting ${said(post)}`}),
+				section('Earlier in the conversation', Array.map(plan.earlier, said)),
 				section('Linked posts', Array.map(posts, said)),
 				section(
 					"The author's answers to readers",
@@ -278,9 +281,9 @@ export function conversationExtraction(
 								Option.flatMap(parent => Option.flatten(parent.status)),
 								Option.flatMap(parentId => HashMap.get(plan.byId, parentId)),
 								Option.match({
-									onNone: () => wordsOf(answer),
+									onNone: () => written(answer),
 									onSome: question =>
-										`**${question.author.name} (@${question.author.screen_name})** wrote: ${wordsOf(question)}\nThe author answered: ${wordsOf(answer)}`
+										`**${question.author.name} (@${question.author.screen_name})** wrote: ${wordsOf(question)}\nThe author answered: ${written(answer)}`
 								})
 							)
 						)
@@ -293,18 +296,12 @@ export function conversationExtraction(
 						Array.filter(post => post.author.id !== plan.status.author.id),
 						Array.sort(byLikes),
 						// Likes tell which replies readers agreed with.
-						Array.map(post =>
-							pipe(
-								[
-									`**${post.author.name} (@${post.author.screen_name})**${Option.match(post.likes, {
-										onNone: Function.constant(''),
-										onSome: likes => `, ${likes} likes`
-									})}: ${wordsOf(post)}`,
-									pictured(post)
-								],
-								Array.filter(String.isNonEmpty),
-								Array.join('\n')
-							)
+						Array.map(
+							post =>
+								`**${post.author.name} (@${post.author.screen_name})**${Option.match(post.likes, {
+									onNone: Function.constant(''),
+									onSome: likes => `, ${likes} likes`
+								})}: ${written(post)}`
 						)
 					)
 				)
