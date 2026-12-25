@@ -140,8 +140,8 @@ it('a refused key is broken since its first refusal, and one never saved still t
 	)
 })
 
-it('a device shows the hours it was used in, and only another one can be signed out', () => {
-	const tiles = deviceTiles(
+it('one tile holds the browsers, each with the hours it was used in, and only another one can be signed out', () => {
+	const [holder, ...tiles] = deviceTiles(
 		[
 			{...session('mine', {lastActivityAt: Option.some(NOW)}), current: true},
 			// Used in the hour of its last activity and three hours before it.
@@ -149,6 +149,11 @@ it('a device shows the hours it was used in, and only another one can be signed 
 		],
 		NOW
 	)
+	assert.deepStrictEqual([holder?.figure, holder?.words], ['2', 'browsers'])
+	assert.deepStrictEqual(Array.map(tiles, Struct.get('within')), [
+		Option.fromUndefinedOr(holder?.id),
+		Option.fromUndefinedOr(holder?.id)
+	])
 	assert.deepStrictEqual(
 		Array.map(tiles, tile => [
 			tile.name,

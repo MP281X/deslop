@@ -1,7 +1,7 @@
 import {Array, DateTime, Duration, Function, Number, Option, String, Struct, Tuple, pipe} from 'effect'
 
 import {SIGN_OUT} from '@deslop/components/components'
-import {agoOf, nounOf} from '@deslop/components/format'
+import {agoOf, countFormat, nounOf} from '@deslop/components/format'
 import {HOURS, Hour, Tile, TileActionId, TileId, TileMark, TileRemoval} from '@deslop/components/wall'
 
 import {hoursSince} from './shared.ts'
@@ -9,6 +9,8 @@ import {hoursSince} from './shared.ts'
 import type {CookieSession} from '#sessions/contract.ts'
 import {UNKNOWN_BROWSER, browserOf, deviceOf} from '#sessions/shared.ts'
 import {isTailnetAddress} from '#tailnet/server.ts'
+
+const BROWSERS = TileId.make('browsers')
 
 // How long ago as a figure and its words, such as `2` and `hours ago`.
 function sinceOf(at: DateTime.Utc, now: DateTime.Utc) {
@@ -32,12 +34,12 @@ function sinceOf(at: DateTime.Utc, now: DateTime.Utc) {
 			}
 }
 
-// A tile for each browser signed in, the newest sign-in first, so using one moves nothing. The one asking signs out from its account instead.
+// The browsers signed in share one tile, which opens to a tile for each, the newest sign-in first, so using one moves nothing. The one asking signs out from its account instead.
 export function deviceTiles(
 	rows: readonly {readonly current: boolean; readonly host: Option.Option<string>; readonly session: CookieSession}[],
 	now: DateTime.Utc
 ) {
-	return Array.map(rows, row => {
+	const browsers = Array.map(rows, row => {
 		const browser = browserOf(row.session.browser)
 		const device = deviceOf(row.session.browser)
 		const kind = Option.map(device, Struct.get('name'))
@@ -85,7 +87,26 @@ export function deviceTiles(
 			removal: Option.liftPredicate(
 				TileRemoval.make({id: TileActionId.make('sign-out'), kind: 'signOut', question: `${SIGN_OUT.label} ${name}?`}),
 				() => !row.current
-			)
+			),
+			within: Option.some(BROWSERS)
 		})
 	})
+	const count = countFormat.format(rows.length)
+	return Array.isArrayEmpty(browsers)
+		? []
+		: [
+				Tile.make({
+					brief: Option.some(count),
+					facts: [],
+					figure: count,
+					health: 'fine',
+					hours: [],
+					id: BROWSERS,
+					kind: Option.some('browsers'),
+					mark: Option.some(TileMark.cases.Symbol.make({symbol: 'laptopcomputer.and.iphone'})),
+					name: 'Browsers',
+					words: nounOf(rows.length, 'browser', 'browsers')
+				}),
+				...browsers
+			]
 }

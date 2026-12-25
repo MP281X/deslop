@@ -25,6 +25,7 @@ export function keyTiles(keys: readonly AiKeyEntry[], calls: readonly AiHour[], 
 				text: hour => countFormat.format(Number.sumAll(Array.map(hour, Struct.get('calls'))))
 			}),
 			id: keyTile(row.provider),
+			kind: Option.some('key'),
 			mark: Option.some(TileMark.cases.Brand.make({brand: row.provider})),
 			name: row.name,
 			takes: true
