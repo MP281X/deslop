@@ -6,18 +6,17 @@ import type {View} from 'effect/ui'
 import type {Html} from 'effect/ui/html'
 
 export type BlockLabelOptions<M> = {
-	readonly label?: string | undefined
+	readonly label: string
 	// At the label's end: what holds for the whole block, or its one control.
 	readonly trailing?: View.Input<M>
 }
 
 // The block's label line, the first child of a block that has one.
 export function BlockLabel<M>(h: Html.H<M>, options: BlockLabelOptions<M>) {
-	if (Predicate.isUndefined(options.label) && Predicate.isUndefined(options.trailing)) return false
 	return h.h2
 		.class('ui-block-label')
 		.children(
-			Predicate.isNotUndefined(options.label) && h.span.children(options.label),
+			h.span.children(options.label),
 			Predicate.isNotUndefined(options.trailing) && h.span.children(options.trailing)
 		)
 }

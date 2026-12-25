@@ -14,6 +14,31 @@
 	src: url('./barlow-condensed.woff2') format('woff2');
 	font-display: swap;
 }
+/* Until each lettering arrives, the device's own Arial takes its measures, so nothing moves when it swaps in. */
+@font-face {
+	font-family: 'Fraunces Fallback';
+	src: local('Arial'), local('ArialMT'), local('Liberation Sans');
+	ascent-override: 83.3%;
+	descent-override: 21.7%;
+	line-gap-override: 0%;
+	size-adjust: 117.4%;
+}
+@font-face {
+	font-family: 'Yellowtail Fallback';
+	src: local('Arial'), local('ArialMT'), local('Liberation Sans');
+	ascent-override: 123%;
+	descent-override: 38.1%;
+	line-gap-override: 0%;
+	size-adjust: 79%;
+}
+@font-face {
+	font-family: 'Barlow Fallback';
+	src: local('Arial'), local('ArialMT'), local('Liberation Sans');
+	ascent-override: 126.6%;
+	descent-override: 25.3%;
+	line-gap-override: 0%;
+	size-adjust: 79%;
+}
 :root {
 	--ink: #122c60;
 	--wine: #982e2b;
@@ -35,6 +60,7 @@ body {
 	position: relative;
 	font:
 		1rem/1.1 Barlow,
+		'Barlow Fallback',
 		sans-serif;
 }
 body::before {
@@ -77,12 +103,14 @@ body::after {
 	color: var(--wine);
 	font:
 		3.25em/1.2 Yellowtail,
+		'Yellowtail Fallback',
 		cursive;
 	transform: rotate(-4deg);
 }
 h1 {
 	font:
 		400 8.2em/0.91 Fraunces,
+		'Fraunces Fallback',
 		Georgia,
 		serif;
 	letter-spacing: -0.06em;
@@ -100,6 +128,7 @@ h1 i {
 	color: var(--wine);
 	font:
 		0.63em/0.75 Yellowtail,
+		'Yellowtail Fallback',
 		cursive;
 	letter-spacing: 0;
 	margin: 0.07em auto 0.12em;
@@ -115,6 +144,7 @@ h1 i::after {
 .poster-town {
 	font:
 		2.55em/1.12 Barlow,
+		'Barlow Fallback',
 		sans-serif;
 }
 .poster-region {
@@ -122,6 +152,7 @@ h1 i::after {
 	text-transform: uppercase;
 	font:
 		max(1.08em, 0.9rem)/1.5 Barlow,
+		'Barlow Fallback',
 		sans-serif;
 	margin-top: 0.48em;
 }
@@ -247,7 +278,7 @@ a:active {
 		background-size: 12px 12px;
 	}
 }
-@media (orientation: landscape) and (max-height: 32rem) {
+@media (orientation: landscape) and (max-height: 512px) {
 	.poster {
 		grid-template-columns: 47% 53%;
 		padding-block: 1rem;

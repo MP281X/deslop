@@ -1,8 +1,9 @@
 import {assert, it} from '@effect/vitest'
 
-import {Array, DateTime, Duration, Number, Option, Predicate, Struct} from 'effect'
+import {Array, DateTime, Duration, Number, Option, Predicate, Redacted, String, Struct} from 'effect'
 
-import {NoticeId, noticePayload} from '@deslop/runtime/server/notifications'
+import {NoticeId, Registered, noticePayload} from '@deslop/runtime/server/notifications'
+import {ApnsToken} from '@deslop/runtime/shared/apns'
 
 import {crashLoop, crashesOf, deployNotices, diskOutlook, ramShortage} from './policy.ts'
 
@@ -126,7 +127,7 @@ it('words a crash loop as time-sensitive, and its all-clear as a passive replace
 		restarts: 4,
 		steady: false
 	}
-	const [loop] = deployNotices({crashes: [crash], disk: Option.none(), ram: Option.none()})
+	const [loop] = deployNotices({crashes: [crash], disk: Option.none(), disksRead: true, ram: Option.none()})
 	if (Predicate.isUndefined(loop)) return assert.fail('Expected a notice')
 	assert.deepStrictEqual(noticePayload(loop), {
 		aps: {
@@ -138,7 +139,12 @@ it('words a crash loop as time-sensitive, and its all-clear as a passive replace
 		id: NoticeId.make('crash:trips'),
 		path: '/?tile=trips'
 	})
-	const [steady] = deployNotices({crashes: [{...crash, steady: true}], disk: Option.none(), ram: Option.none()})
+	const [steady] = deployNotices({
+		crashes: [{...crash, steady: true}],
+		disk: Option.none(),
+		disksRead: true,
+		ram: Option.none()
+	})
 	assert.deepStrictEqual(
 		[steady?.id, steady?.level, steady?.replaces, steady?.title],
 		[loop.id, 'passive', true, 'Trips is stable again']
@@ -146,6 +152,7 @@ it('words a crash loop as time-sensitive, and its all-clear as a passive replace
 	const machine = deployNotices({
 		crashes: [],
 		disk: Option.some({grew: 18e9, left: Duration.hours(9), share: 92}),
+		disksRead: true,
 		ram: Option.some({share: 93, total: 16e9})
 	})
 	assert.deepStrictEqual(
@@ -155,4 +162,26 @@ it('words a crash loop as time-sensitive, and its all-clear as a passive replace
 			['machine:disk', 'active', 'Disk filling up', 'Full in about 9h · 92\u00A0% used · grew 18.0\u00A0GB today']
 		]
 	)
+})
+
+it('keeps a disk alert that stands until the disks are read after a start, and opens none meanwhile', () => {
+	const disk = Option.some({grew: 18e9, left: Duration.hours(9), share: 92})
+	const phone = Registered.make({
+		receipts: [],
+		session: Option.none(),
+		starts: Option.none(),
+		token: Redacted.make(ApnsToken.make(String.repeat('a', 64)))
+	})
+	function owed(device: Registered, state: {disk: typeof disk; disksRead: boolean}) {
+		const notices = deployNotices({...state, crashes: [], ram: Option.none()})
+		return Registered.plan(device, notices, NOW, {cooldown: '30 minutes'}).steps
+	}
+	const [sent] = owed(phone, {disk, disksRead: true})
+	if (Predicate.isUndefined(sent)) return assert.fail('Expected an alert')
+	const alerted = Registered.make(Struct.assign(phone, {receipts: [sent.receipt]}))
+	assert.deepStrictEqual(owed(phone, {disk: Option.none(), disksRead: false}), [])
+	assert.deepStrictEqual(owed(alerted, {disk: Option.none(), disksRead: false}), [])
+	assert.deepStrictEqual(Array.map(owed(alerted, {disk: Option.none(), disksRead: true}), Struct.get('_tag')), [
+		'Withdraw'
+	])
 })

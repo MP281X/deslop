@@ -11,31 +11,8 @@ export const Color = Schema.Union([
 	Schema.declare((input): input is NativeColorValue => Predicate.isObject(input))
 ])
 
-export const Shape = Schema.Literals(['capsule', 'circle', 'rectangle', 'roundedRectangle'])
-export const TextStyle = Schema.Literals([
-	'body',
-	'callout',
-	'caption',
-	'caption2',
-	'footnote',
-	'headline',
-	'largeTitle',
-	'subheadline',
-	'title',
-	'title2',
-	'title3'
-])
-export const FontWeight = Schema.Literals([
-	'black',
-	'bold',
-	'heavy',
-	'light',
-	'medium',
-	'regular',
-	'semibold',
-	'thin',
-	'ultraLight'
-])
+export const Shape = Schema.Literals(['capsule', 'roundedRectangle'])
+export const TextStyle = Schema.Literals(['footnote', 'headline', 'subheadline', 'title'])
 export type WriteFeedback = typeof WriteFeedback.Type
 export const WriteFeedback = Schema.Literals(['error', 'success'])
 
@@ -54,7 +31,7 @@ export const Modifier = Schema.TaggedUnion({
 	buttonStyle: {style: Schema.Literals(['glass', 'plain'])},
 	contentShape: {shape: Shape},
 	disabled: {disabled: Schema.Boolean},
-	font: {textStyle: optional(TextStyle), weight: optional(FontWeight)},
+	font: {textStyle: optional(TextStyle), weight: optional(Schema.Literal('bold'))},
 	foregroundStyle: {style: Color},
 	frame: {
 		height: optional(Schema.Finite),
@@ -62,7 +39,6 @@ export const Modifier = Schema.TaggedUnion({
 		maxHeight: optional(Schema.Number),
 		// oxlint-disable-next-line effecttsgo/schema-number -- Infinity is SwiftUI's .infinity: fill what the parent offers.
 		maxWidth: optional(Schema.Number),
-		minHeight: optional(Schema.Finite),
 		width: optional(Schema.Finite)
 	},
 	// Around `sidebarPage` as the root of a `Navigation` that pushes over it: the page then finds the Duo's strip itself.

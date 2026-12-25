@@ -76,7 +76,11 @@ export function Gallery<M>(h: Html.H<M>, scheme: Scheme, still: Press) {
 							rows: Array.makeBy(12, at => ({id: `${at}`})),
 							shape: 0.9,
 							tile: note => ({
-								badge: {label: '211', symbol: note.id === '2' ? ('scroll' as const) : undefined},
+								badge: {
+									label: '211',
+									symbol: note.id === '2' ? 'scroll' : undefined,
+									tone: note.id === '5' ? 'error' : undefined
+								},
 								dimmed: note.id === '9',
 								fresh: note.id === '2' || note.id === '3',
 								href: `#${note.id}`,
