@@ -27,7 +27,7 @@ private struct Calls: View {
       let pixel = size.width / 46
       let day = beats.reduce(0) { $0 + $1.much }
       // Few on a quiet day, and enough to be a stream on any other.
-      let calls = day == 0 ? 0 : min(30, 10 + Int(day * 6))
+      let calls = day == 0 ? 0 : min(30, 16 + Int(day * 6))
       for call in 0..<calls where (call < calls / 2) == behind {
         let along = (Double(call) + 0.5) / Double(calls)
         // The hour by which this much of the day's calls had come.

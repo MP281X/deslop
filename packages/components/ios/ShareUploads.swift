@@ -124,7 +124,12 @@ public struct KeychainSession: Sendable {
   // Gateway names the caller from the session's cookie; a device on the tailnet has none and needs none.
   public func sign(_ request: inout URLRequest) {
     request.httpShouldHandleCookies = false
-    guard request.url?.scheme == "https", let secret = try? secret(), !secret.isEmpty else { return }
+    if let secret = try? secret() { Self.sign(&request, with: secret) }
+  }
+
+  public static func sign(_ request: inout URLRequest, with secret: String) {
+    request.httpShouldHandleCookies = false
+    guard request.url?.scheme == "https", !secret.isEmpty else { return }
     request.setValue("__Secure-deslop-session=\(secret)", forHTTPHeaderField: "Cookie")
   }
 }

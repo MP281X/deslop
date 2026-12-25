@@ -123,13 +123,15 @@ struct WidgetNotice: View {
 
 // The app's icon, 64 by 64 pixels, with what comes alive drawn into them. Its own colours stand on dark glass, on a light Home Screen too.
 struct WidgetIcon: View {
-  var over: (CGContext, (Color) -> CGColor) -> Void = { _, _ in }
+  var floors = 1
+  var step = 0
+  var over: (CGContext, Int, (Color) -> CGColor) -> Void = { _, _, _ in }
   @Environment(\.self) private var environment
 
   var body: some View {
     var dark = environment
     dark.colorScheme = .dark
-    return Image(uiImage: WidgetApp.icon { over($0) { $0.resolve(in: dark).cgColor } })
+    return Image(uiImage: WidgetApp.icon(floors: floors, step: step) { over($0, $1) { $0.resolve(in: dark).cgColor } })
       .interpolation(.none)
       .resizable()
       .widgetAccentedRenderingMode(.accentedDesaturated)
