@@ -32,7 +32,7 @@ import {diagnosticReads, toTelemetryError} from './diagnostics.ts'
 import {migrations} from './migrations.ts'
 import {foundOperations} from './range.ts'
 import type {RangeFrame, Usual} from './range.ts'
-import {QuarterRuns, RunColumns, countedRuns, talliesOf, usesOf} from './runs.ts'
+import {QuarterRuns, RunColumns, countedRuns, hourlyUses, talliesOf} from './runs.ts'
 import type {CountedRuns, Week} from './runs.ts'
 import {appOf} from './senders.ts'
 import {BASELINE_DAYS, BASELINE_MIN_SAMPLES} from './shared.ts'
@@ -213,7 +213,11 @@ export class Telemetry extends Context.Service<Telemetry>()('@deslop/scope/telem
 			const now = yield* DateTime.now
 			const cutoff = DateTime.subtractDuration(now, RANGE_DURATIONS[range])
 			const settledBefore = DateTime.subtractDuration(now, Duration.minutes(1))
-			const settled = {cutoff: DateTime.toEpochMillis(cutoff), settledBefore: DateTime.toEpochMillis(settledBefore)}
+			const settled = {
+				cutoff: DateTime.toEpochMillis(cutoff),
+				settledBefore: DateTime.toEpochMillis(settledBefore),
+				until: Infinity
+			}
 			const last = Math.floor(DateTime.toEpochMillis(now) / slot)
 			// A query holds the server up until it ends, so none reads more than a day and others get their turn before each. A release's runs are few and found by its senders, so all of them hold nobody up.
 			const past = yield* range === '24h' && Option.isNone(asked.senders) && !asked.streams
@@ -239,24 +243,11 @@ export class Telemetry extends Context.Service<Telemetry>()('@deslop/scope/telem
 				Effect.map(Array.flatten)
 			)
 			const runs = [...past.runs, ...recent]
-			const hour = {...settled, cutoff: DateTime.toEpochMillis(DateTime.subtractDuration(now, Duration.hours(1)))}
-			const drawn = count === 1 ? [] : runs
 			return {
 				counted: Array.map(talliesOf(runs, settled), found => countedRuns(found.key, found.tally)),
 				cutoff,
-				// The range starts inside the slot before the first drawn.
-				first: last - Number.decrement(count),
-				hour: usesOf(
-					Array.filter(drawn, found => found.at >= Math.floor(hour.cutoff / slot)),
-					hour
-				),
 				settledBefore,
-				slot,
-				uses: pipe(
-					Array.groupBy(drawn, found => `${found.at}`),
-					Record.values,
-					Array.flatMap(some => Array.map(usesOf(some, settled), Struct.assign({at: some[0].at})))
-				)
+				uses: range === '24h' ? hourlyUses(runs, settled, slot) : []
 			}
 		})
 		// A range read a moment ago answers whoever asks next: a second for an hour, twenty for the longer ones. One that could not be read is read again.

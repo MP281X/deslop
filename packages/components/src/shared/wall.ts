@@ -170,6 +170,10 @@ export class Chart extends Schema.Class<Chart, {readonly brand: unique symbol}>(
 	// Its value now, beside its peak.
 	now: Schema.OptionFromOptionalKey(Schema.String).pipe(Schema.withConstructorDefault(Effect.succeedNone)),
 	peak: Schema.String,
+	// When its peak stood, none where that is now.
+	peakAt: Schema.OptionFromOptionalKey(Schema.DateTimeUtcFromMillis).pipe(
+		Schema.withConstructorDefault(Effect.succeedNone)
+	),
 	steps: Schema.Array(Schema.OptionFromNullOr(Schema.Int))
 }) {}
 

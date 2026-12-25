@@ -91,7 +91,7 @@ const slots: readonly Option.Option<Sample>[] = [
 const history = {
 	disks: [{total: 100 * GIB, used: 50 * GIB}],
 	error: Option.none(),
-	latestCpu: Option.some(20),
+	latest: Option.some(latest),
 	load: [1.2, 0.8, 0.5],
 	slots,
 	stale: false,
@@ -117,6 +117,8 @@ it('aggregates apps across the whole window rather than only the latest sample a
 		MetricSummary.make({
 			last: Option.some(20),
 			max: Option.some(60),
+			// The middle of the minute it is the average of.
+			maxAt: Option.some(DateTime.subtract(NOW, {seconds: 150})),
 			mean: Option.some(40),
 			min: Option.some(20),
 			samples: 2
@@ -154,7 +156,7 @@ it('keeps unread CPU below zero CPU when sorting by cpu', () => {
 	const read = {
 		disks: [],
 		error: Option.some('Partial sample'),
-		latestCpu: Option.some(1),
+		latest: Option.some(zeroCpuSample),
 		load: [],
 		slots: [...Array.makeBy(59, () => Option.none<Sample>()), Option.some(zeroCpuSample)],
 		stale: true,
@@ -169,13 +171,24 @@ it('keeps unread CPU below zero CPU when sorting by cpu', () => {
 	assert.deepStrictEqual(result.stale, Option.some(true))
 })
 
-it('weights partial machine slots by measured time and keeps current CPU separate', () => {
+it('weights partial machine slots by measured time and says what is used now from the newest reading alone', () => {
 	const full = Sample.make(Struct.assign(earlier, {cpu: Option.some(1)}))
 	const partial = Sample.make(Struct.assign(latest, {cpu: Option.some(61), measured: Duration.seconds(1)}))
-	const read = Struct.assign(history, {latestCpu: Option.some(90), slots: [Option.some(full), Option.some(partial)]})
+	const read = Struct.assign(history, {
+		latest: Option.some(
+			Sample.make(
+				Struct.assign(latest, {cpu: Option.some(90), memoryUsed: 15 * GIB, storageUsed: Option.some(99 * GIB)})
+			)
+		),
+		slots: [Option.some(full), Option.some(partial)]
+	})
 	const result = focusedResourceHistory({history: read, snapshot}, Schema.decodeSync(ResourceHistoryInput)({}))
 	assert.deepEqual(result.cpuPct.mean, Option.some(2))
-	assert.deepEqual(Option.flatMap(result.now, Struct.get('cpuPct')), Option.some(90))
+	assert.deepEqual(
+		Option.map(result.now, now => [now.cpuPct, now.diskGiB, now.memoryGiB]),
+		Option.some([Option.some(90), Option.some(99), 15])
+	)
+	assert.deepEqual([result.memoryPct.last, result.memoryPct.max], [Option.some(93.8), Option.some(93.8)])
 })
 
 it('breaks apparent ties on unrounded readings before limiting the result', () => {

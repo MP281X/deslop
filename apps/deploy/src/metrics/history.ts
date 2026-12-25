@@ -39,6 +39,13 @@ export function expired(row: Sample, now: DateTime.Utc) {
 	)
 }
 
+// The middle of what a point covers, which is when its average stood.
+export function midOf(sample: Sample) {
+	return DateTime.makeUnsafe(
+		Math.floor((DateTime.toEpochMillis(sample.since) + DateTime.toEpochMillis(sample.time)) / 2)
+	)
+}
+
 // Slot IDs are calendar boundaries, not offsets in a moving window.
 export function slotAt(slot: Duration.Duration, time: DateTime.Utc) {
 	return Math.ceil(DateTime.toEpochMillis(time) / Duration.toMillis(slot))

@@ -1,15 +1,16 @@
-import {Array, DateTime, Effect, Option, Predicate, Result, String, Struct} from 'effect'
+import {Array, DateTime, Effect, HashMap, Option, Predicate, Result, String, Struct} from 'effect'
 
 import {Tool} from 'effect/ai'
 
 import {renderMcp, viewed} from '@deslop/runtime/server/mcp-app'
 
 import {AppList, InventoryQuery} from './contract.ts'
-import type {AppStarts} from './contract.ts'
+import type {AppStarts, ItemId} from './contract.ts'
 import {inventoryPage} from './page.ts'
 import {Inventory} from './server.ts'
 
 import {MachineHealth} from '#health/server.ts'
+import type {Trouble} from '#health/trouble.ts'
 import {appsView} from '#health/web.ts'
 import {DeployError} from '#machine/contract.ts'
 
@@ -31,18 +32,21 @@ export const inventoryToolHandlers = inventoryTools.toLayer(
 		const inventory = yield* Inventory
 		return inventoryTools.of({
 			list_apps: Effect.fnUntraced(function* (input) {
+				const now = yield* DateTime.now
+				// How an app ended this hour, for one asked about or for those in trouble.
+				const asks = Option.isSome(input.app) || Option.contains(input.failing, true)
 				const [snapshot, ports, starts] = yield* Effect.all(
 					[
 						inventory.snapshot,
 						Effect.result(inventory.ports),
-						Option.match(input.app, {
-							onNone: () => Effect.succeed(Result.succeed<AppStarts>([])),
-							onSome: () => Effect.result(Effect.flatMap(DateTime.now, inventory.starts))
-						})
+						asks ? Effect.result(inventory.starts(now)) : Effect.succeed(Result.succeed<AppStarts>([]))
 					],
 					{concurrency: 'unbounded'}
 				)
-				return inventoryPage(snapshot, input, {ports, starts})
+				const troubles = yield* asks && Result.isSuccess(starts)
+					? health.check(snapshot.items, starts.success, now)
+					: Effect.succeed(HashMap.empty<ItemId, Trouble>())
+				return inventoryPage(snapshot, input, {ports, starts, troubles})
 			}),
 			// The screen's own tiles of what the model received.
 			list_apps_view: Effect.fnUntraced(function* (input) {

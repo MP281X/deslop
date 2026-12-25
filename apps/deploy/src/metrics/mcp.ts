@@ -19,7 +19,8 @@ import {Tool} from 'effect/ai'
 import {renderMcp, viewed} from '@deslop/runtime/server/mcp-app'
 
 import {AppResourceUsage, HistoryRange, MachineNow, MetricSummary, ResourceSort, ResourceSummary} from './contract.ts'
-import type {AppSample, HistoryRead, Sample} from './contract.ts'
+import type {AppSample, HistoryRead, Reading} from './contract.ts'
+import {midOf} from './history.ts'
 import {Metrics} from './server.ts'
 import {mean, meansOf, roundedPercent} from './shared.ts'
 import type {Usage} from './shared.ts'
@@ -53,16 +54,33 @@ export class ResourceHistoryInput extends Schema.Class<ResourceHistoryInput, {re
 	)
 }) {}
 
-function summaryOf(samples: readonly Sample[], read: (sample: Sample) => Option.Option<number>) {
-	const values = Array.getSomes(Array.map(samples, sample => Option.map(read(sample), roundedPercent)))
-	const sorted = Array.sort(values, Order.Number)
+// What was read, the lowest first, each with when it stood.
+function ranked(values: readonly {readonly at: DateTime.Utc; readonly value: Option.Option<number>}[]) {
+	return pipe(
+		values,
+		Array.map(found => Option.map(found.value, value => ({at: found.at, value}))),
+		Array.getSomes,
+		Array.sortWith(Struct.get('value'), Order.Number)
+	)
+}
+
+function summaryOf(history: HistoryRead, read: (reading: Reading) => Option.Option<number>) {
+	const samples = Array.getSomes(history.slots)
+	const last = Option.flatMap(history.latest, read)
+	const averages = Array.map(samples, sample => ({at: midOf(sample), value: read(sample)}))
+	// What it stands at now may be past any slot's average.
+	const sorted = ranked([
+		...averages,
+		...Array.map(Option.toArray(history.latest), point => ({at: point.time, value: last}))
+	])
+	const highest = Array.last(sorted)
 	return MetricSummary.make({
-		// The newest reading, even when the newest slot has none.
-		last: Array.last(values),
-		max: Array.last(sorted),
+		last: Option.map(last, roundedPercent),
+		max: Option.map(highest, found => roundedPercent(found.value)),
+		maxAt: Option.map(highest, Struct.get('at')),
 		mean: Option.map(mean(samples, read), roundedPercent),
-		min: Array.head(sorted),
-		samples: values.length
+		min: Option.map(Array.head(sorted), found => roundedPercent(found.value)),
+		samples: Array.countBy(averages, found => Option.isSome(found.value))
 	})
 }
 
@@ -110,7 +128,6 @@ export function focusedResourceHistory(
 ) {
 	const known = Record.fromIterableBy(value.snapshot.items, itemOwner)
 	const samples = Array.getSomes(value.history.slots)
-	const latest = Array.last(samples)
 	const storageTotal = Option.liftPredicate(
 		Number.sumAll(Array.map(value.history.disks, Struct.get('total'))),
 		Number.isGreaterThan(0)
@@ -118,7 +135,13 @@ export function focusedResourceHistory(
 	const query = String.toLowerCase(Option.getOrElse(input.app, Function.constant('')))
 	const readings = pipe(
 		samples,
-		Array.flatMap(sample => Option.getOrElse(sample.apps, Array.empty<AppSample>)),
+		Array.flatMap(sample =>
+			pipe(
+				sample.apps,
+				Option.getOrElse(Array.empty<AppSample>),
+				Array.map(app => ({...Struct.pick(app, ['cpu', 'id', 'memory']), at: midOf(sample)}))
+			)
+		),
 		Array.groupBy(Struct.get('id'))
 	)
 	const apps = pipe(
@@ -128,16 +151,15 @@ export function focusedResourceHistory(
 		Array.take(input.limit),
 		Array.map(app => {
 			const read = readings[app.id] ?? []
+			const cpuMost = Array.last(ranked(Array.map(read, used => ({at: used.at, value: used.cpu}))))
+			const memoryMost = Array.last(ranked(Array.map(read, used => ({at: used.at, value: Option.some(used.memory)}))))
 			return AppResourceUsage.make({
 				cpu: Option.map(app.cpu, roundedPercent),
-				cpuMax: pipe(
-					Array.getSomes(Array.map(read, Struct.get('cpu'))),
-					Array.sort(Order.Number),
-					Array.last,
-					Option.map(roundedPercent)
-				),
+				cpuMax: Option.map(cpuMost, most => roundedPercent(most.value)),
+				cpuMaxAt: Option.map(cpuMost, Struct.get('at')),
 				mib: mib(Option.getOrElse(app.memory, Function.constant(0))),
-				mibMax: pipe(read, Array.map(Struct.get('memory')), Array.reduce(0, Number.max), mib),
+				mibMax: mib(Option.match(memoryMost, {onNone: Function.constant(0), onSome: Struct.get('value')})),
+				mibMaxAt: Option.map(memoryMost, Struct.get('at')),
 				name: app.name
 			})
 		})
@@ -146,22 +168,18 @@ export function focusedResourceHistory(
 	return ResourceSummary.make({
 		app: Option.filter(input.app, String.isNonEmpty),
 		apps,
-		cpuPct: summaryOf(samples, Struct.get('cpu')),
-		diskPct: summaryOf(samples, point =>
+		cpuPct: summaryOf(value.history, Struct.get('cpu')),
+		diskPct: summaryOf(value.history, point =>
 			Option.zipWith(point.storageUsed, storageTotal, (used, total) => (used / total) * 100)
 		),
 		error: value.history.error,
 		from: DateTime.subtractDuration(value.history.time, input.minutes),
 		host: value.snapshot.host,
-		memoryPct: summaryOf(samples, point => Option.some((point.memoryUsed / point.memoryTotal) * 100)),
+		memoryPct: summaryOf(value.history, point => Option.some((point.memoryUsed / point.memoryTotal) * 100)),
 		minutes: input.minutes,
-		now: Option.map(latest, point =>
+		now: Option.map(value.history.latest, point =>
 			MachineNow.make({
-				cpuPct: pipe(
-					value.history.latestCpu,
-					Option.orElse(() => point.cpu),
-					Option.map(roundedPercent)
-				),
+				cpuPct: Option.map(point.cpu, roundedPercent),
 				diskGiB: Option.map(point.storageUsed, gib),
 				diskTotalGiB: Option.map(storageTotal, gib),
 				load: Option.liftPredicate(value.history.load, Array.isReadonlyArrayNonEmpty),
@@ -185,7 +203,7 @@ function tileOf(stands: readonly Stand[], id: ItemId) {
 
 const readResourceHistory = Tool.make('read_resource_history', {
 	description:
-		'The machine’s capacity and min/mean/max/last CPU, RAM and disk percentages over minutes (default 60), and the mean and peak CPU and RAM of the apps that used the most; disk is the machine’s alone.',
+		'The machine’s capacity and min/mean/max/last CPU, RAM and disk percentages over minutes (default 60), and the mean and peak CPU and RAM of the apps that used the most, each peak with the middle of the stretch it is the average of; disk is the machine’s alone.',
 	failure: DeployError,
 	parameters: ResourceHistoryInput,
 	success: ResourceSummary

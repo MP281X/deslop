@@ -1,6 +1,8 @@
 import {Array, Duration, Number, Option, Record, Schema, Struct, pipe} from 'effect'
 import type {HashSet} from 'effect'
 
+import {HOURS} from '@deslop/components/wall'
+
 import {AppName, CountedOperation, OperationKey, Runtime} from './contract.ts'
 
 const Column = Schema.fromJsonString(Schema.Array(Schema.Finite))
@@ -35,8 +37,8 @@ export type Week = {
 	readonly runs: readonly QuarterRuns[]
 }
 
-// Which runs a read counts: those started since `cutoff` whose root has arrived, or whose export has had its minute to.
-export type Settled = {readonly cutoff: number; readonly settledBefore: number}
+// Which runs a read counts: those started since `cutoff`, and before `until`, whose root has arrived, or whose export has had its minute to.
+export type Settled = {readonly cutoff: number; readonly settledBefore: number; readonly until: number}
 
 type Run = {readonly duration: number; readonly id: number; readonly start: number}
 
@@ -60,7 +62,13 @@ export function talliesOf(runs: readonly RunColumns[], settled: Settled) {
 			const seen = {count: 0, failures: 0, newestFailure: Option.none<Run>(), slowest: Option.none<Run>(), totalMs: 0}
 			for (const slot of columns) {
 				Array.forEach(slot.start, (start, index) => {
-					if (start < settled.cutoff || (slot.rooted[index] === 0 && start >= settled.settledBefore)) return
+					if (
+						start < settled.cutoff ||
+						start >= settled.until ||
+						(slot.rooted[index] === 0 && start >= settled.settledBefore)
+					) {
+						return
+					}
 					const run = {duration: slot.duration[index] ?? 0, id: slot.id[index] ?? 0, start}
 					durations[seen.count] = run.duration
 					seen.count += 1
@@ -93,7 +101,8 @@ export type Use = {
 	readonly typicalMs: Duration.Duration
 }
 
-export type SlotUse = Use & {readonly at: number}
+// In one hour of the range, the oldest being 0.
+export type HourUse = Use & {readonly at: number}
 
 // What each operation did in these runs.
 export function usesOf(runs: readonly RunColumns[], settled: Settled) {
@@ -105,6 +114,26 @@ export function usesOf(runs: readonly RunColumns[], settled: Settled) {
 				runs: found.tally.count,
 				typicalMs: Duration.millis(rankOf(found.tally.durations, 50))
 			}) satisfies Use
+	)
+}
+
+// What each operation did in every whole hour of a day that starts at the cutoff, the last with what a fast clock dated ahead. A slot can lie in two hours.
+export function hourlyUses(runs: readonly RunColumns[], settled: Settled, slot: number): readonly HourUse[] {
+	const hour = Duration.toMillis(Duration.hours(1))
+	return Array.flatten(
+		Array.makeBy(HOURS, at => {
+			const cutoff = settled.cutoff + at * hour
+			const until = at === Number.decrement(HOURS) ? settled.until : cutoff + hour
+			return Array.map(
+				usesOf(
+					Array.filter(runs, found =>
+						Number.between(found.at, {maximum: until / slot, minimum: Math.floor(cutoff / slot)})
+					),
+					{...settled, cutoff, until}
+				),
+				Struct.assign({at})
+			)
+		})
 	)
 }
 
