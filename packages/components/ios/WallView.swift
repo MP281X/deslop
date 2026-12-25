@@ -104,6 +104,7 @@ struct WallPlan: Decodable, Equatable {
   let lead: Lead
 
   static let none = WallPlan(columns: 2, last: 1, lead: Lead(across: 1, down: 1))
+  static let one = WallPlan(columns: 2, last: 1, lead: Lead(across: 2, down: 1))
 }
 
 final class WallProps: UIBaseViewProps {
@@ -141,16 +142,16 @@ struct WallView: ExpoSwiftUI.View {
   }
 
   private var wide: Bool { pose?.wide == true }
-  private var plan: WallPlan { inPlace ? plans.wide : plans.narrow }
+  private var plan: WallPlan { !inPlace ? plans.narrow : wide ? plans.wide : .one }
   // The tile on the wall that is opened, or that holds the opened one.
   private var root: WallTile? { tiles.first { tile in tile.id == opened || tile.held.contains { $0.id == opened } } }
   private var beside: String { inPlace ? root?.id ?? "" : "" }
   private var asks: Bool { root != nil && (asking || !props.failure.isEmpty) }
 
-  // The opened tile stands first where it opens in place.
+  // The opened tile stands first where it opens in place, and alone while its question keeps it there on a folded phone.
   private var drawn: [WallTile] {
     guard let first = tiles.first(where: { $0.id == beside }) else { return tiles }
-    return [first] + tiles.filter { $0.id != beside }
+    return wide ? [first] + tiles.filter { $0.id != beside } : [first]
   }
 
   // Unfolding takes the sheet away but keeps its tile open, now in place. The sheet says it is gone half a second later, through the binding it was shown with, so only state knows the pose by then.
