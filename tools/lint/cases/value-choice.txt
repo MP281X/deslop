@@ -1,28 +1,11 @@
-// file: simplification.test.ts
-import {Array, Boolean, Effect, Function, String, pipe} from 'effect'
-
-declare const tags: string[]
-declare const flag: boolean
-export function bounded(text: string) { return Boolean.match(String.length(text) > 3, {onFalse: () => text, onTrue: () => String.slice(text, 0, 3)}) } // reported
-function label(done: boolean) { return Boolean.match(done, {onFalse: Function.constant("Running"), onTrue: Function.constant("Done")}) } // reported
-export const generator = Effect.gen(function* () { yield* Effect.void; return Boolean.match(flag, {onFalse: Function.constant("Running"), onTrue: Function.constant("Done")}) }) // reported
-export const expression = Array.map(tags, tag => Boolean.match(flag, {onFalse: () => tag, onTrue: () => String.toUpperCase(tag)})) // reported
-export function nested(done: boolean) { if (done) { return Boolean.match(flag, {onFalse: Function.constant("Running"), onTrue: Function.constant("Done")}) } return "Other" } // reported
-export function methods(done: boolean) { return Boolean.match(done, {onFalse: Function.constant("Running"), onTrue: Function.constant("Done")}) } // reported
-export function computed(done: boolean) { return Boolean.match(done, {["onFalse"]: Function.constant("Running"), onTrue: Function.constant("Done")}) } // reported
-export function asynchronous(done: boolean) { return Boolean.match(done, {onFalse: async () => "Running", onTrue: async () => "Done"}) } // reported
-export function curried(done: boolean) { return pipe(done, Boolean.match({onFalse: Function.constant("Running"), onTrue: Function.constant("Done")})) } // reported
-export function callbacks(done: boolean) { return Boolean.match(done, {onFalse: Function.constFalse, onTrue: Function.constTrue}) } // reported
 // file: choices.ts
-import {Boolean, Effect, Function} from 'effect'
+import {Effect, Function} from 'effect'
 
 declare const flag: boolean
 declare const other: boolean
 declare let count: number
 export const effect = flag ? Effect.void : Effect.logInfo('waiting')
 export const inside = flag ? [1, 2].map(n => (n > 1 ? n : 0)) : []
-export const matched = Boolean.match(flag, {onFalse: () => 1, onTrue: () => 2}) // reported
-export const passed = Function.pipe(flag, Boolean.match) // reported
 export const direct = flag ? (other ? 1 : 2) : 3 // reported
 export const deep = flag ? [other ? 1 : 2] : [] // reported
 export const body = flag ? function named() { return 1 } : Function.constant(2) // reported

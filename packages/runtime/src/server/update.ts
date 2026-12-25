@@ -30,11 +30,7 @@ import {AppVersion, RUNTIME_PATH, RuntimeConfig} from '#shared/schema.ts'
 
 // Compare the numeric components of stable versions, including when a registry mirror lags.
 const releaseOrder = Order.mapInput(Order.Array(Order.BigInt), (version: AppVersion) =>
-	pipe(
-		version,
-		String.split('.'),
-		Array.map(part => BigInt(part))
-	)
+	pipe(version, String.split('.'), Array.map(BigInt))
 )
 
 const serviceDirectory = Effect.fnUntraced(function* (name: string) {

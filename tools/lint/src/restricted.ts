@@ -64,10 +64,14 @@ export const RESTRICTED_PROPERTIES = [
 	},
 	{message: "Use Schema.TaggedStruct('Tag', {...}).", object: 'Data', property: 'TaggedClass'},
 	{
+		message: 'Choose a value with `condition ? whenTrue : whenFalse`, and an action with `if (condition) return …`.',
+		object: 'Boolean',
+		property: 'match'
+	},
+	{
 		message:
-			"Use `class E extends Schema.TaggedError<E, {readonly brand: unique symbol}>()('E', {message: Schema.String}) {}`.",
-		object: 'Data',
-		property: 'TaggedError'
+			'Discriminate typed unions with isAnyOf or match; schema guards validate the entire value, including model identity.',
+		property: 'guards'
 	},
 	...Array.map(
 		[
@@ -198,16 +202,6 @@ export const restrictedSyntax = [
 		message: "Pass an RPC's payload fields directly: Rpc.make('notes.read', {payload: {id: NoteId}}).",
 		selector:
 			'CallExpression[callee.object.name="Rpc"][callee.property.name="make"] > ObjectExpression > Property[key.name="payload"] > CallExpression.value[callee.object.name="Schema"][callee.property.name="Struct"]'
-	},
-	{
-		message: 'Build a SwiftUI modifier with Modifier.cases.<name>.make from @deslop/components/native/modifiers.',
-		selector: 'Property[key.name="$type"], Property[key.value="$type"]'
-	},
-	{
-		message:
-			'Discriminate typed unions with isAnyOf or match; schema guards validate the entire value, including model identity.',
-		selector:
-			'MemberExpression[object.type="MemberExpression"][object.property.name="guards"], MemberExpression[object.type="MemberExpression"][object.property.value="guards"]'
 	},
 	{
 		message: 'Keep the source error typed; do not widen an error mapper to unknown.',

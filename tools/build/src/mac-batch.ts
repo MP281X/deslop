@@ -6,6 +6,7 @@ import {Build, ReleaseError, appendTo, inTestFlight, recordUpload, repositoryRoo
 
 // Sourcing sees no arguments, so simulator.sh only defines its functions.
 const SOURCE_SCRIPTS =
+	// oxlint-disable-next-line eslint/no-template-curly-in-string -- bash fills in DESLOP_ROOT, not JavaScript
 	'call=("$@"); set --; source "${DESLOP_ROOT:-.}/.github/iphone.sh"; source "${DESLOP_ROOT:-.}/.github/simulator.sh"'
 
 // Anything that carries a message: the app's line in the summary says it.

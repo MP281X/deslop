@@ -1,6 +1,5 @@
 import {noAccumulatingCopy, noCollectingLoop, noNativeMethodCall, noRepeatedSearch} from '#rules/collections.ts'
 import {
-	actionSymbol,
 	appStyles,
 	componentsFirst,
 	designScale,
@@ -57,7 +56,6 @@ import {noBooleanParameter, noDestructuredParameter, noUnknownParameter, sortKey
 // Every rule of the plugin, by the name a disable comment gives it.
 export const RULES = {
 	'absence-is-option': absenceIsOption,
-	'action-symbol': actionSymbol,
 	'app-layout': appLayout,
 	'app-styles': appStyles,
 	'choices-are-schemas': choicesAreSchemas,

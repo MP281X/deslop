@@ -49,10 +49,6 @@ export const valueChoice = rule([
 		message: 'A ternary chooses a value; choose an action with `if (condition) return …`.',
 		selector:
 			'ConditionalExpression > :matches(AssignmentExpression, SequenceExpression, UpdateExpression, UnaryExpression[operator=/^(?:delete|void)$/]):not(.test)'
-	},
-	{
-		message: 'Choose a value with `condition ? whenTrue : whenFalse`, and an action with `if (condition) return …`.',
-		selector: 'MemberExpression[object.name="Boolean"][property.name="match"]'
 	}
 ])
 

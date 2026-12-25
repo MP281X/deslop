@@ -8,7 +8,7 @@ const CLOSERS = [')', ']', '}']
 const CONTROLS = ['Button', 'Menu']
 
 // The standard system controls whose symbol alone says what they do, as iOS draws them: Close, Back, a disclosure's chevron that turns as it opens, the sort's chevrons, Share, the keyboard's Dismiss, Confirm's checkmark and Delete's trash. Every other action shows its word beside its symbol. `@deslop/components` draws a toolbar action with one of these symbols as its symbol alone from its own copy of this list.
-export const SYSTEM_CONTROL_SYMBOLS = [
+const SYSTEM_CONTROL_SYMBOLS = [
 	'checkmark',
 	'chevron.backward',
 	'chevron.down',

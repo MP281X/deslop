@@ -88,7 +88,6 @@ export function registeredView<Known extends object>(
 									Struct.omit(['_tag']),
 									Record.map(field => (Option.isOption(field) ? Option.getOrUndefined(field) : field))
 								),
-								// oxlint-disable-next-line @deslop/lint/no-restricted-syntax -- this adapter is where a Modifier becomes Expo UI's wire record
 								$type: modifier._tag,
 								...styleFields(modifier)
 							}))

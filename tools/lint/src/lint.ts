@@ -38,8 +38,7 @@ export const lint: OxlintConfig & {
 			excludeFiles: ['**/*.test.ts'],
 			files: ['**/*'],
 			rules: {
-				// The production check covers generators too. In tests only generator calls need the typed error channel.
-				'effecttsgo/schema-sync': 'error',
+				// schema-sync covers generators too.
 				'effecttsgo/schema-sync-in-effect': 'off',
 				'eslint/no-restricted-properties': [
 					'error',
@@ -131,6 +130,8 @@ export const lint: OxlintConfig & {
 				]
 			}
 		},
+		// A test fixture may throw on malformed example data; only its generators need the typed error channel.
+		{files: ['**/*.test.ts'], rules: {'effecttsgo/schema-sync': 'off'}},
 		// Tools load a configuration through the module's default export.
 		{files: ['**/*.config.ts'], rules: {'import/no-default-export': 'off'}}
 	],
@@ -165,16 +166,33 @@ export const lint: OxlintConfig & {
 			{allow: ['Array', 'Boolean', 'Console', 'Effect', 'HashMap', 'Number', 'Option', 'Schema', 'String']}
 		],
 		'eslint/no-shadow-restricted-names': ['error', {reportGlobalThis: true}],
+		// Tags, and the names of other programs' records.
+		'eslint/no-underscore-dangle': [
+			'error',
+			{
+				allow: [
+					'_BOOT_ID',
+					'_meta',
+					'_tag',
+					'_type',
+					'__DEFAULT_SCOPE__',
+					'__REALTIME_TIMESTAMP',
+					'__expo_app_identifier__'
+				]
+			}
+		],
 		'eslint/no-unmodified-loop-condition': ['error', {checkConditionalExpressions: true}],
 		'eslint/no-unsafe-negation': ['error', {enforceForOrderingRelations: true}],
 		'eslint/no-unsafe-optional-chaining': ['error', {disallowArithmeticOperators: true}],
 		'eslint/no-use-before-define': ['error', {classes: true, functions: true, typedefs: false, variables: true}],
 		'eslint/no-warning-comments': ['error', {location: 'anywhere'}],
+		'eslint/one-var': ['error', 'never'],
 		'eslint/prefer-regex-literals': ['error', {disallowRedundantWrapping: true}],
 		'eslint/preserve-caught-error': ['error', {requireCatchParameter: true}],
 		'import/extensions': ['error', 'always', {ignorePackages: true}],
 		'import/no-commonjs': ['error', {allowConditionalRequire: false}],
 		'import/no-unassigned-import': ['error', {allow: ['**/*.css']}],
+		'node/callback-return': ['error', ['callback', 'cb', 'done', 'resume']],
 		'node/no-top-level-await': ['error', {ignoreBin: false}],
 		'typescript/ban-ts-comment': [
 			'error',
@@ -185,6 +203,7 @@ export const lint: OxlintConfig & {
 			{arrayLiteralTypeAssertions: 'never', assertionStyle: 'never', objectLiteralTypeAssertions: 'never'}
 		],
 		'typescript/consistent-type-imports': ['error', {fixStyle: 'separate-type-imports', prefer: 'type-imports'}],
+		'typescript/explicit-member-accessibility': ['error', {accessibility: 'no-public'}],
 		'typescript/no-confusing-void-expression': ['error', {ignoreVoidReturningFunctions: true}],
 		'typescript/no-namespace': ['error', {allowDefinitionFiles: false}],
 		'typescript/no-restricted-types': [

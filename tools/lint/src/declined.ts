@@ -9,9 +9,8 @@ export const DECLINED = {
 			'eslint/max-lines-per-function',
 			'eslint/max-statements',
 			'eslint/no-magic-numbers',
-			'eslint/no-underscore-dangle',
-			'eslint/one-var',
 			'eslint/sort-imports',
+			'import/consistent-type-specifier-style',
 			'import/exports-last',
 			'import/group-exports',
 			'import/max-dependencies',
@@ -19,10 +18,7 @@ export const DECLINED = {
 			'import/prefer-default-export',
 			'unicorn/escape-case',
 			'unicorn/max-nested-calls',
-			'unicorn/no-hex-escape',
-			'unicorn/number-literal-case',
-			'unicorn/prefer-string-raw',
-			'vitest/prefer-describe-function-title'
+			'unicorn/number-literal-case'
 		],
 	'An enabled rule or the compiler already owns the choice, and two would report one mistake twice or contradict each other.':
 		[
@@ -30,26 +26,26 @@ export const DECLINED = {
 			'effecttsgo/strict-boolean-expressions',
 			'eslint/no-console',
 			'eslint/no-duplicate-imports',
-			'eslint/no-implicit-globals',
 			'eslint/no-redeclare',
 			'eslint/no-ternary',
 			'eslint/no-undef',
 			'eslint/no-unused-vars',
 			'eslint/prefer-const',
 			'eslint/require-await',
-			'import/consistent-type-specifier-style',
 			'oxc/no-async-await',
 			'typescript/ban-types',
 			'typescript/consistent-return',
 			'typescript/consistent-type-definitions',
+			'typescript/prefer-includes',
 			'typescript/require-await',
 			'unicorn/no-negated-condition',
 			'unicorn/no-nested-ternary',
 			'unicorn/prefer-export-from',
 			'unicorn/prefer-global-this',
-			'unicorn/prefer-ternary',
+			'unicorn/prefer-includes',
+			'unicorn/prefer-string-starts-ends-with',
 			'vitest/prefer-called-once',
-			'vitest/prefer-called-times',
+			'vitest/prefer-describe-function-title',
 			'vitest/prefer-to-be-truthy'
 		],
 	'App services expose Effect UI, RPC and SQL types within the workspace, and an app operation has a single call form.':
@@ -57,14 +53,12 @@ export const DECLINED = {
 	'Binding every yield to a const adds a name per value.': ['effecttsgo/yield-in-call-argument'],
 	"Effect's own idioms trip it: undefined from Option.getOrUndefined, Effect<void>, spreads that copy instead of changing a value, optional chains, inferred return types and class-based schemas and errors.":
 		[
-			'eslint/no-template-curly-in-string',
 			'eslint/no-undefined',
 			'eslint/prefer-destructuring',
 			'oxc/no-map-spread',
 			'oxc/no-optional-chaining',
 			'oxc/no-rest-spread-properties',
 			'typescript/explicit-function-return-type',
-			'typescript/explicit-member-accessibility',
 			'typescript/explicit-module-boundary-types',
 			'typescript/no-invalid-void-type',
 			'typescript/prefer-readonly-parameter-types',
@@ -76,31 +70,25 @@ export const DECLINED = {
 	"It cannot tell Effect's Array, String and Number modules from the native methods it tunes, which the compiler's prefer-effect rules already replace.":
 		[
 			'eslint/array-callback-return',
-			'typescript/prefer-includes',
-			'typescript/prefer-string-starts-ends-with',
 			'unicorn/no-array-callback-reference',
 			'unicorn/no-array-for-each',
 			'unicorn/no-array-method-this-argument',
 			'unicorn/no-array-reduce',
 			'unicorn/no-array-sort',
-			'unicorn/prefer-code-point',
-			'unicorn/prefer-includes',
-			'unicorn/prefer-native-coercion-functions',
-			'unicorn/prefer-string-starts-ends-with'
+			'unicorn/prefer-string-raw'
 		],
-	'It rewrites working DOM calls in the web host, with no failure it prevents.': [
-		'unicorn/prefer-dom-node-dataset',
-		'unicorn/prefer-query-selector'
-	],
-	'It targets scripts and Node callbacks; modules run in strict mode and Effect wraps the callbacks.': [
-		'eslint/no-inner-declarations',
+	'It targets scripts and other runtimes; every file is a module on Node, and Effect wraps its callbacks.': [
 		'import/no-nodejs-modules',
 		'import/unambiguous',
-		'node/callback-return',
 		'node/no-sync'
 	],
-	'Its automatic fix changes what runs: calls move or merge, or a value made on each call is made once. Our own sort-keys only reports.':
-		['eslint/sort-keys', 'unicorn/prefer-single-call', 'vitest/prefer-mock-promise-shorthand'],
+	'Its automatic fix changes what runs, as calls move or merge or a value made on each call is made once, or writes what another rule forbids, such as `delete node.dataset.x`. Our own sort-keys only reports.':
+		[
+			'eslint/sort-keys',
+			'unicorn/prefer-dom-node-dataset',
+			'unicorn/prefer-single-call',
+			'vitest/prefer-mock-promise-shorthand'
+		],
 	'Tests import it and assert from @effect/vitest, and keep fixtures and conditions in Effect.': [
 		'vitest/no-conditional-in-test',
 		'vitest/no-importing-vitest-globals',
@@ -111,8 +99,5 @@ export const DECLINED = {
 	],
 	'The entry layer installs services with their layers at startup, which it takes for a leak.': [
 		'effecttsgo/no-static-layer-on-service'
-	],
-	'The preset turns it on for production files; a test fixture may throw on malformed example data.': [
-		'effecttsgo/schema-sync'
 	]
 }

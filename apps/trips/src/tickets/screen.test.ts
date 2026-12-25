@@ -87,6 +87,10 @@ it.effect(
 	})
 )
 
+function check(locked: MutableRef.MutableRef<boolean>, call: string, broken: string) {
+	assert.ok(call !== broken || !MutableRef.get(locked), 'locked')
+}
+
 it.effect(
 	'a folder that cannot be read or cleaned for a moment never costs a saved ticket',
 	Effect.fnUntraced(function* () {
@@ -95,21 +99,18 @@ it.effect(
 			MutableHashMap.set(memory.files, `${PDF}.pdf`, new Uint8Array([1]))
 			MutableHashMap.set(memory.files, `${PASS}.pkpass.partial`, new Uint8Array([1]))
 			const locked = MutableRef.make(true)
-			function check(call: string) {
-				assert.ok(call !== broken || !MutableRef.get(locked), 'locked')
-			}
 			const tickets = makeTickets({
 				...memory.disk,
 				list: () => {
-					check('list')
+					check(locked, 'list', broken)
 					return memory.disk.list()
 				},
 				remove: name => {
-					check('remove')
+					check(locked, 'remove', broken)
 					memory.disk.remove(name)
 				},
 				size: name => {
-					check('size')
+					check(locked, 'size', broken)
 					// iOS answers zero when it cannot tell a size.
 					return broken === 'unknown size' && MutableRef.get(locked) ? Option.some(0) : memory.disk.size(name)
 				}
