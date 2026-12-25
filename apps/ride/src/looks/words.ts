@@ -116,12 +116,7 @@ vec3 tinted(vec3 own, vec3 meadow, vec3 c) {
 	vec3 k = own / luma(own);
 	return mix(c, k * luma(c), min(0.72, distance(k, meadow / luma(meadow)))) * clamp(luma(own) / luma(meadow), 0.85, 1.35);
 }
-// The same for one of seven steps from deep shade to warm light, in the colours of the place that begin at o, and for a colour of the sky.
-const vec3 GRASS[7] = vec3[7](vec3(0.10, 0.31, 0.21), vec3(0.14, 0.38, 0.20), vec3(0.21, 0.48, 0.19), vec3(0.37, 0.62, 0.18), vec3(0.84, 0.83, 0.27), vec3(0.96, 0.60, 0.20), vec3(0.96, 0.60, 0.20));
-const int TONE[7] = int[7](0, 1, 2, 3, 5, 6, 6);
-vec3 grown(int o, int i, vec3 c) {
-	return tinted(tone[o + TONE[i]].rgb, GRASS[i], c);
-}
+// The same for a colour of the sky.
 vec3 over(int i, vec3 meadow, vec3 c) {
 	return tinted(mix(high[i].rgb, high[i + 13].rgb, rim.y), meadow, c);
 }

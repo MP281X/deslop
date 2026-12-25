@@ -35,16 +35,20 @@ export const plumage = makeLook({
 	own: `
 const vec3 EYE = vec3(0.1, 0.44, -0.8924);
 const vec3 QUILL[7] = vec3[7](vec3(0.04, 0.13, 0.26), vec3(0.03, 0.25, 0.37), vec3(0.03, 0.42, 0.44), vec3(0.12, 0.58, 0.42), vec3(0.47, 0.72, 0.30), vec3(0.88, 0.80, 0.28), vec3(0.99, 0.68, 0.26));
-// The sky's from above down to its clouds, and which of the land's they stand for.
+// What a meadow's own ground has in their place.
+const vec3 MEADOW[7] = vec3[7](vec3(0.10, 0.31, 0.21), vec3(0.14, 0.38, 0.20), vec3(0.21, 0.48, 0.19), vec3(0.37, 0.62, 0.18), vec3(0.62, 0.77, 0.20), vec3(0.84, 0.83, 0.27), vec3(0.93, 0.79, 0.29));
+// The sky's from above down to its clouds.
 const vec3 DOWN[6] = vec3[6](vec3(0.38, 0.66, 0.84), vec3(0.48, 0.74, 0.88), vec3(0.62, 0.83, 0.90), vec3(0.85, 0.85, 0.91), vec3(0.95, 0.89, 0.87), vec3(0.98, 0.95, 0.90));
 const vec3 NOON[6] = vec3[6](vec3(0.25, 0.45, 0.85), vec3(0.34, 0.56, 0.94), vec3(0.56, 0.75, 0.98), vec3(0.80, 0.72, 0.87), vec3(1.0, 0.81, 0.68), vec3(1.0, 0.95, 0.84));
-const int HIGH[6] = int[6](1, 2, 3, 7, 6, 5);
+// The feathers' colour from deep shade to warm light in the place that begins at o: QUILL on a green meadow, and the land's own the less it is one.
 vec3 quill(int o, float h) {
 	int i = int(clamp(h, 0.0, 6.0));
-	return grown(o, i, QUILL[i]);
+	vec3 own = i < 6 ? tone[o + i].rgb : mix(tone[o + 5].rgb, tone[o + 7].rgb, 0.6);
+	return mix(QUILL[i], mix(vec3(luma(own)), own, 1.25), min(0.92, 3.0 * distance(own, MEADOW[i])));
 }
+// The land's own sky has its lightest clouds first.
 vec3 plume(int i) {
-	return over(HIGH[i], NOON[i], DOWN[i]);
+	return over(i < 3 ? i + 1 : 10 - i, NOON[i], DOWN[i]);
 }
 vec3 mist(vec3 c) {
 	return tinted(air.rgb, vec3(0.60, 0.75, 0.95), c);
