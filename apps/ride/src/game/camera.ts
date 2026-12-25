@@ -1,5 +1,5 @@
 // The camera: low, behind and a little to the right. It hangs back when you dive and swings round when something breaks.
-import {Array, MutableHashSet, Number} from 'effect'
+import {Array, Number, Option, pipe} from 'effect'
 
 import type {Rider} from './rider.ts'
 import type {World} from './world.ts'
@@ -104,8 +104,12 @@ export class Camera {
 		this.follow(world, world.mine.rider, dt)
 		const away =
 			(isTall ? 8.7 : 8.4) * world.choice.sliders.camera * (1 + this.fast * 0.22 + this.hit * 0.9 + this.many * 0.5)
-		const swing = MutableHashSet.size(world.giants.broke) % 2 === 1 ? 0.5 : -0.95
-		const around = (isTall ? 0.27 : 0.4) + this.hit * swing
+		const isLeft = pipe(
+			world.pieces,
+			Array.findLast(pieces => pieces.isBurst()),
+			Option.exists(pieces => pieces.giant.n % 2 === 1)
+		)
+		const around = (isTall ? 0.27 : 0.4) + this.hit * (isLeft ? -0.95 : 0.5)
 		const x = this.side + Math.sin(around) * away
 		const s = world.mine.rider.s - Math.cos(around) * away
 		const low = Number.max(this.y + 2.5 - this.up * 3.4 + this.hit * 2.5, world.land.height(x, s) + 1.5)

@@ -188,7 +188,7 @@ class Tower extends Rule {
 		if (rider.thrown < 0.4) this.rested = 0
 		if (rider.vy > 3 || rider.thrown < 0.8) return
 		pipe(
-			this.game.others(figure),
+			this.game.carriers(figure),
 			Array.findFirst(
 				other => Option.isNone(this.above(other)) && !this.standsOn(other, figure) && isOver(rider, other.rider)
 			),
@@ -234,7 +234,7 @@ class Tower extends Rule {
 		const seconds = this.game.pilot.landing(figure.rider)
 		const ghost = this.game.pilot.ghost
 		return pipe(
-			this.game.others(figure),
+			this.game.carriers(figure),
 			Array.filter(friend => Option.isNone(friend.rider.on)),
 			Array.map(friend => ({
 				across: Math.abs(friend.rider.x - ghost.x),
