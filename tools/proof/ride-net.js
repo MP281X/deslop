@@ -318,6 +318,8 @@ class Phone {
 	#fiber
 	#game
 	#person
+	// What the page's line does when it is looked at again.
+	#wake = () => {}
 	#seen
 
 	constructor(game, line, kept = Option.none()) {
@@ -354,7 +356,12 @@ class Phone {
 		this.room = this.#make(Room.make(CLAY, 1 + Math.floor(this.#game.roll() * 1e6), this.kept))
 		this.#seen = this.#make(Queue.unbounded())
 		const socket = Layer.effect(Socket.Socket, Socket.fromWebSocket(Effect.sync(() => this.#game.network.open(this))))
-		const client = Layer.provide(RideClient.layerWithoutProtocol, layerSocketProtocol(socket))
+		this.#wake = () => {}
+		const wakes = wake => {
+			this.#wake = wake
+			return () => {}
+		}
+		const client = Layer.provide(RideClient.layerWithoutProtocol, layerSocketProtocol(socket, wakes))
 		// Asking for the page takes long on a new line.
 		const renew = Effect.andThen(
 			Effect.sync(() => (this.renews += 1)),
@@ -410,6 +417,7 @@ class Phone {
 	see(isSeen) {
 		if (!isSeen) this.kept = this.room.keep()
 		this.isSeen = isSeen
+		if (isSeen) this.#wake()
 		this.#run(Queue.offer(this.#seen, isSeen))
 	}
 

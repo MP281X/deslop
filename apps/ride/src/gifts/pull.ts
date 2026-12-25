@@ -39,7 +39,7 @@ export const pull: Gift = {
 		if (behind < 2) return
 		const force = clamp((carrier.rider.vs - figure.rider.vs + (behind - 7) * 0.5) * 1.5, 0, 30)
 		figure.rider.nudge(force * dt, 0, 0)
-		if (force > 6) hauled(game, figure, carrier, dt)
+		hauled(game, figure, {by: carrier, force}, dt)
 		if (figure.rider.vy < 0 && !figure.rider.hold && carrier.rider.y > figure.rider.y - 4) figure.rider.bend(KITE)
 	},
 	id: VariantId.make('pull'),

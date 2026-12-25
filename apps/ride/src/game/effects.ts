@@ -460,18 +460,26 @@ export function gusted(game: Game, rider: Rider) {
 }
 
 // Drawn along on a friend's ribbon: streaks in the friend's colour shoot past towards them.
-export function hauled(game: Game, figure: Figure, by: Figure, dt: number) {
-	if (game.isLate || !game.isNear(figure) || game.dice.next() >= dt * 24 || !game.strokes.isRoomy()) return
-	const ahead = Number.max(4, by.rider.apart(figure.rider))
+export function hauled(game: Game, figure: Figure, pull: {readonly by: Figure; readonly force: number}, dt: number) {
+	if (
+		pull.force <= 6 ||
+		game.isLate ||
+		!game.isNear(figure) ||
+		game.dice.next() >= dt * 24 ||
+		!game.strokes.isRoomy()
+	) {
+		return
+	}
+	const ahead = Number.max(4, pull.by.rider.apart(figure.rider))
 	const from = [game.dice.between(-1, 1), game.dice.between(0, 2.4)] as const
 	game.strokes.put({
 		at: [figure.rider.s, figure.rider.x + from[0], figure.rider.y + from[1]],
 		by: [
-			by.rider.vs + 34,
-			((by.rider.x - figure.rider.x - from[0]) * 34) / ahead + by.rider.vx,
-			((by.rider.y + 1.6 - figure.rider.y - from[1]) * 34) / ahead + by.rider.vy
+			pull.by.rider.vs + 34,
+			((pull.by.rider.x - figure.rider.x - from[0]) * 34) / ahead + pull.by.rider.vx,
+			((pull.by.rider.y + 1.6 - figure.rider.y - from[1]) * 34) / ahead + pull.by.rider.vy
 		],
-		colour: scarfOf(by.place, by.person),
+		colour: scarfOf(pull.by.place, pull.by.person),
 		drag: 0,
 		falls: 0,
 		life: Number.min(0.7, ahead / 34),
