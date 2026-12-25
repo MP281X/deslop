@@ -48,7 +48,7 @@ export const TODAY = Choice.make({
 	gifts: today('glide', 'hit', 'throw', 'pull'),
 	one: {land: VariantId.make('turns'), look: VariantId.make('painted'), steering: VariantId.make('brush')},
 	several: {
-		giants: today('stilts', 'moth', 'tortoise', 'antlers', 'serpent', 'totem'),
+		giants: today('antlers', 'stilts', 'tortoise', 'moth', 'serpent', 'totem'),
 		together: today('tall', 'throw', 'tower', 'ring', 'hands', 'gust')
 	},
 	sliders: {
@@ -204,7 +204,7 @@ export class Join extends Schema.Class<Join, {readonly brand: unique symbol}>('r
 	place: Place,
 	ride: GameState,
 	// Another name whenever TODAY changes: a page from before is not understood then and is opened anew, or it would bring its old choice along for everybody.
-	today: Schema.tag('friends')
+	today: Schema.tag('minute')
 }) {}
 
 export class Welcome extends Schema.Class<Welcome, {readonly brand: unique symbol}>('ride/Welcome')({

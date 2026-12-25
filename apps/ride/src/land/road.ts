@@ -1,4 +1,4 @@
-// Lands one after the other, without end. A land lasts eight giants, each a fifth bigger than the one before; the eighth stands on the border.
+// Lands one after the other, without end. A land lasts four giants, each larger than the one before; the last stands on the border.
 // All lands together are one round, always as long as the last one, so where giant n stands is worked out at once and nothing adds up.
 import {Array, Number, Option, Order, Predicate, pipe} from 'effect'
 
@@ -10,7 +10,9 @@ import {TALL_RAMP, isTall} from '#giants/tall.ts'
 import {hash, mix, smooth} from '#rig/space.ts'
 
 // Giants in a land.
-const PER = 8
+const PER = 4
+// How many times larger than the one before each is.
+const LARGER = 1.42
 // How far off the middle a giant stands: the second of a land a little, the last ones so far that you have to steer.
 const OFF = [5, 14] as const
 // Stretches kept worked out: more than one sees.
@@ -126,11 +128,11 @@ export class Road implements Way {
 	private standAt(n: number, s: number, ground: number) {
 		const nth = n % PER
 		const side = hash(n * 11 + 3) > 0.5 ? 1 : -1
-		const far = mix(OFF[0], OFF[1], nth / 7) * mix(0.7, 1, hash(n * 17 + 2))
+		const far = mix(OFF[0], OFF[1], nth / Number.decrement(PER)) * mix(0.7, 1, hash(n * 17 + 2))
 		return {
 			isTall: this.hasTall && isTall(n),
 			s: s - 4,
-			size: 1.163 ** nth,
+			size: LARGER ** nth,
 			x: nth === 0 ? 0 : side * far,
 			y: Number.increment(ground)
 		} satisfies Stand

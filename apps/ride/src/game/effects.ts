@@ -153,6 +153,22 @@ export function bumped(game: Game, rider: Rider, giant: Giant) {
 	}
 }
 
+// A pale ring around a heart somebody is about to miss.
+export function passed(game: Game, giant: Giant) {
+	for (const n of Array.range(1, 34)) {
+		game.strokes.put({
+			at: [giant.s - giant.front, giant.x + giant.aside, giant.y + giant.heart],
+			by: [0, 0, 0],
+			colour: n % 3 === 0 ? HONEY : PALE,
+			life: game.dice.between(0.22, 0.3),
+			long: giant.reach * game.dice.between(0.3, 0.4),
+			made: MADE.line,
+			round: {angle: (n / 34) * 6.28, away: giant.reach * 1.5, turns: 0.6},
+			wide: 0.4
+		})
+	}
+}
+
 // A giant comes down again.
 export function stomped(game: Game, giant: Giant) {
 	game.jolt(0.8)

@@ -1,7 +1,7 @@
 // The camera: low, behind and a little to the right. It hangs back when you dive and swings round when something breaks.
 import {Array, Number, Option, pipe} from 'effect'
 
-import type {Rider} from './rider.ts'
+import type {Rider, Spot} from './rider.ts'
 import type {World} from './world.ts'
 
 import {add, clamp, cross, mix, normal, scale, smooth} from '#rig/space.ts'
@@ -44,6 +44,8 @@ export class Camera {
 	private beside = 0
 	private above = 0
 	private isReady = false
+	// Where you would come down if you pressed now.
+	below: Spot = {s: 0, x: 0, y: 0}
 
 	resize(width: number, height: number, aspect: number) {
 		this.width = width
@@ -59,22 +61,23 @@ export class Camera {
 		this.side = clamp(mix(this.side, rider.x, share(6)), rider.x - 0.55, rider.x + 0.55)
 		// Where you would come down if you pressed now stays in the picture, so you can choose the moment.
 		if (rider.air) {
-			const below = world.pilot.below(rider)
-			const angle = Math.atan2(below.y - this.low, below.s - rider.s + 8.5)
+			this.below = world.pilot.below(rider)
+			const angle = Math.atan2(this.below.y - this.low, this.below.s - rider.s + 8.5)
 			// Flicked off, that is right below, and looking down there you would lose yourself.
 			const most = rider.vs < 0 && rider.thrown < 3 ? 0.25 : 0.7
 			this.tilt = mix(this.tilt, clamp(this.pitch - (angle + 0.46), 0, most), share(5))
 		} else {
+			this.below = rider.spot()
 			this.tilt = mix(this.tilt, 0, share(4))
 		}
 		this.high = mix(this.high, smooth(5, 24, rider.y - world.land.height(rider.x, rider.s)), share(3))
 		this.fast = mix(this.fast, smooth(30, 90, rider.speed()), share(2.5))
 		this.hit = mix(this.hit, smooth(0.95, 0.3, world.slow), share(5))
-		this.gather(world, rider, share(1))
+		this.gather(world, rider, share(world.missed.since < 1.4 ? 9 : 1))
 		this.isReady = true
 	}
 
-	// People this near should be in the picture, whatever they do there.
+	// People this near should be in the picture, whatever they do there, and a heart you are about to miss, so you see why.
 	private gather(world: World, rider: Rider, share: number) {
 		const crowd = {many: 0, x: 0, y: 0}
 		for (const place of world.people) {
@@ -84,6 +87,11 @@ export class Camera {
 			crowd.x += (friend.x - rider.x) * near
 			crowd.y += (friend.y - rider.y) * near
 		}
+		const looks = 1.6 * smooth(0.75, 0.45, world.missed.since)
+		const [x, y] = world.missed.at
+		crowd.many += looks
+		crowd.x += clamp(x - rider.x, -22, 22) * looks
+		crowd.y += clamp(y - rider.y, -30, 30) * looks
 		this.many = mix(this.many, Number.min(1, crowd.many), share)
 		this.beside = mix(this.beside, crowd.x / (1 + crowd.many), share)
 		this.above = mix(this.above, crowd.y / (1 + crowd.many), share)

@@ -241,5 +241,6 @@ export const tortoise: GiantKind = {
 	body: BODY,
 	giant: (n, stand, land) => new Tortoise(n, stand, {body: BODY, isHigh: false, land}),
 	id: VariantId.make('tortoise'),
+	isHigh: false,
 	name: 'Tortoise'
 }

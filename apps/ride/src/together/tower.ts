@@ -139,7 +139,7 @@ class Tower extends Rule {
 		this.rested += dt
 		Option.match(figure.rider.on, {
 			onNone: () => {
-				if (figure.rider.air) this.fall(figure, dt)
+				if (figure.rider.air && !figure.isNew()) this.fall(figure, dt)
 			},
 			onSome: on => {
 				this.stay(figure, this.game.figure(on), dt)

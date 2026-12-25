@@ -12,7 +12,7 @@ import type {Frame, Turned, Vector} from '#rig/space.ts'
 // A bone nobody moved.
 const STILL: Frame = [1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0]
 // Metres from its middle to its edge: so much is left of a chunk, and little more of a large giant's.
-const CHUNK = 1.7
+const CHUNK = 1.2
 // And of its face.
 const FACE = 4
 // Seconds in which a chunk crumbles to that: all of it at once, in the slow motion after a hit.

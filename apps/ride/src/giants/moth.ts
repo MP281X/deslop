@@ -182,5 +182,6 @@ export const moth: GiantKind = {
 	body: BODY,
 	giant: (n, stand, land) => new Moth(n, stand, {body: BODY, isHigh: true, land}),
 	id: VariantId.make('moth'),
+	isHigh: true,
 	name: 'Moth'
 }

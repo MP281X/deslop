@@ -24,6 +24,8 @@ const PLANS: readonly Plan[] = [
 	{isDown: true, until: 0.45}
 ]
 const ANY: Least = {gain: -Infinity, steps: 0}
+// The steps of a dive, down from as high as anybody gets.
+const FALLS = Array.range(1, 42)
 
 // How much faster up than before, and how many steps in the air.
 export type Least = {readonly gain: number; readonly steps: number}
@@ -167,10 +169,20 @@ export class Pilot {
 
 	// Where you would come down if you pressed now.
 	below(rider: Rider) {
-		const ghost = this.imagine(rider)
-		ghost.hold = true
-		ghost.thrown = 9
-		this.fall(40)
-		return ghost
+		const falls = rider.feel.gravity * rider.feel.dive
+		const spot = {s: rider.s, x: rider.x, y: rider.y}
+		const high = {before: 0, now: Infinity}
+		for (const step of FALLS) {
+			if (high.now <= 0) break
+			const t = step * STEP
+			high.before = high.now
+			spot.s = rider.s + rider.vs * t
+			const ground = Number.max(this.land.height(rider.x, spot.s), this.land.water(spot.s))
+			high.now = rider.y + rider.vy * t - (falls / 2) * t * t - ground
+			spot.y = ground
+		}
+		// Between two steps, or it would tremble.
+		if (high.now < 0 && high.before < Infinity) spot.s += (high.now / (high.before - high.now)) * rider.vs * STEP
+		return spot
 	}
 }

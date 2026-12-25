@@ -64,7 +64,7 @@ describe('the ride', () => {
 	it('goes on past every giant under a thumb that never lifts', () => {
 		for (const giant of GIANTS) {
 			const choice = changed(TODAY, Change.cases.Lined.make({axis: 'giants', variants: [giant.id]}))
-			assert.isAbove(ride(90, {choice, thumb: Function.constTrue}).passed, 5, giant.name)
+			assert.isAbove(ride(90, {choice, thumb: Function.constTrue}).passed, 4, giant.name)
 		}
 	})
 
@@ -112,6 +112,9 @@ describe('the ride', () => {
 // A game of three people, seen from the first place, with everybody where a friend at this place says so.
 function together(place: Place, ahead: number) {
 	const world = alone()
+	// The first press of all puts you elsewhere.
+	world.press()
+	world.lift()
 	world.figure(place).rider.s = world.mine.rider.s + ahead
 	world.move(
 		Array.map(world.others(world.mine), friend => friend.mark()),
@@ -180,6 +183,7 @@ describe('friends', () => {
 			},
 			{dice: 4711, run: Run.make('1')}
 		)
+		flyer.press()
 		const giant = pipe(
 			Array.makeBy(8, n => flyer.giants.get(n)),
 			Array.findFirst(Struct.get('isTall')),
@@ -190,7 +194,6 @@ describe('friends', () => {
 		flyer.mine.rider.copy(friend.rider)
 		flyer.mine.rider.y += 3
 		flyer.mine.rider.air = true
-		flyer.press()
 		flyer.step(1 / FRAMES)
 		const word = Word.make({rule: tall.id, to: 2, values: [giant.n]})
 		assert.deepStrictEqual(told, [Deed.cases.Said.make({word})])

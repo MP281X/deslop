@@ -1,7 +1,8 @@
 // One game as one phone plays it: your rider, the others as far as this phone knows, slow motion, and the pieces of what broke.
 import {Array, Equal, Number, Option, pipe} from 'effect'
 
-import {rushed, sparked} from './effects.ts'
+import {passed, rushed, sparked} from './effects.ts'
+import {START} from './figure.ts'
 import type {Figure} from './figure.ts'
 import {Friends} from './friends.ts'
 import {Game} from './game.ts'
@@ -18,8 +19,14 @@ import {AHEAD, Deed, News, PLACES, TODAY, changed} from '#room/contract.ts'
 import type {Change, Join, Mark, Place, Run, Welcome, Word} from '#room/contract.ts'
 import type {Drive} from '#steering/drive.ts'
 
+// Metres before a giant in which somebody finds out what a thumb does.
+const LEARNS = 200
+// How far past the first of the others, or past their giant, one comes down who joins them.
+const FURTHER = 50
 // How many poses a second bodies take.
 export const TICKS = 12
+
+type Missed = {readonly at: Vector; readonly n: number; since: number}
 
 // What everybody has to know.
 export type Outbox = (deed: Deed) => void
@@ -32,12 +39,16 @@ export class World extends Game {
 	// Time runs slower, and stops for a moment, when a heart breaks.
 	slow = 1
 	stop = 0
+	// The heart you are about to miss, or did, and since when.
+	missed: Missed = {at: [0, 0, 0], n: -1, since: 9}
 	// Nobody touches the screen: the computer shows how it goes.
 	isDemo = true
 
 	// While nobody plays it swings so many metres to a side, to show that one can. And for how many seconds it has shown.
 	swing = 0
 	private shown = 0
+	// Until the thumb comes down here for the first time.
+	private isNew = true
 
 	private isDown = false
 	// The drive that has the thumb, the glass to the left and right of where it came down, how far it slid, and how much of that another drive already had.
@@ -56,7 +67,7 @@ export class World extends Game {
 		this.outbox = outbox
 		this.friends = new Friends(this)
 		this.mine = this.figures[0]
-		this.mine.rider.s = -2
+		this.mine.rider.s = START
 		this.mine.rider.y += 7
 		this.mine.rider.air = true
 	}
@@ -138,6 +149,7 @@ export class World extends Game {
 
 	// Goes on with the ride this page kept.
 	restore(kept: Join) {
+		this.isNew = false
 		this.load(kept.ride)
 		this.mine = this.figure(kept.place)
 		this.sit([kept.place])
@@ -183,8 +195,24 @@ export class World extends Game {
 		this.mine.forget()
 	}
 
+	// Everybody's first seconds are the same: out of the sky, with room to try the thumb before a giant. Alone that is the very first one, whatever the computer broke to show how it goes. With friends it is ahead of them, or there would be no giant left.
+	private debut() {
+		this.isNew = false
+		const friends = Array.filter(this.others(this.mine), friend => this.isPerson(friend.place) && !friend.isLost())
+		if (Array.isReadonlyArrayEmpty(friends)) {
+			if (this.sections[0].from > 0) return
+			this.giants.heal()
+			this.drop(START, 0)
+			return
+		}
+		const first = Array.reduce(friends, -Infinity, (most, friend) => Number.max(most, friend.rider.s)) + FURTHER
+		const giant = this.giants.next(first)
+		this.drop(giant.s - first < LEARNS ? giant.s + FURTHER : first, 0)
+	}
+
 	// The thumb is here, with so many pixels of glass to its left and right: from now on it is you who rides.
 	press(left = 190, right = 190) {
+		if (this.isNew) this.debut()
 		this.isDemo = false
 		this.swing = 0
 		this.shown = 0
@@ -284,10 +312,19 @@ export class World extends Game {
 		if (by === this.mine && giant.isTrial) this.slow = 0.5
 	}
 
+	// Just before you fly past a heart time goes slower and a ring opens around it: you see why, and may still get there.
+	private warn(giant: Giant) {
+		if (this.isDemo || this.missed.n === giant.n || !giant.misses(this.mine.rider)) return
+		this.missed = {at: [giant.x + giant.aside, giant.y + giant.heart, giant.s - giant.front], n: giant.n, since: 0}
+		this.slow = 0.18
+		passed(this, giant)
+	}
+
 	private steer(dt: number) {
 		const rider = this.mine.rider
 		const giant = this.giants.next(rider.s + 6)
 		const home = giant.x + this.mine.home
+		if (!this.giants.isBroken(giant)) this.warn(giant)
 		if (!this.isDemo) this.mine.idle = this.isDown ? 0 : this.mine.idle + dt
 		this.mine.rode = this.isDemo ? 0 : this.mine.rode + dt
 		if (this.isDemo) {
@@ -364,6 +401,7 @@ export class World extends Game {
 			return
 		}
 		const dt = wall * this.slow
+		this.missed.since += wall
 		const steps = Number.max(1, Math.ceil(dt * 120))
 		this.time += dt
 		// A broken heart held the clock up here: it makes up for that a little later.

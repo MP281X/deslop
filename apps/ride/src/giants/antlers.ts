@@ -105,5 +105,6 @@ export const antlers: GiantKind = {
 	body: BODY,
 	giant: (n, stand) => new Antlers(n, stand, BODY),
 	id: VariantId.make('antlers'),
+	isHigh: true,
 	name: 'Antlers'
 }

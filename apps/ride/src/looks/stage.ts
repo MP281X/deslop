@@ -514,8 +514,11 @@ export class Stage {
 		for (const figure of world.figures) {
 			const ground = Number.max(world.land.height(figure.rider.x, figure.rider.s), world.land.water(figure.rider.s))
 			const high = figure.rider.y - ground
-			const wide = 1.35 * clamp(1 - high * 0.018, 0.45, 1)
-			this.frame.set([figure.rider.x, high, figure.rider.s - camera.origin, wide], 28 + figure.place * 4)
+			// Yours lies where you would come down if you pressed now, and larger from further away: high up you see where you go.
+			const isMine = figure === world.mine
+			const wide = 1.35 * (isMine ? Number.min(2.2, 1 + high * 0.04) : clamp(1 - high * 0.018, 0.45, 1))
+			const s = isMine ? camera.below.s : figure.rider.s
+			this.frame.set([figure.rider.x, high, s - camera.origin, wide], 28 + figure.place * 4)
 			this.frame.set(scarfOf(figure.place, figure.person), 72 + figure.place * 4)
 			this.frame[75 + figure.place * 4] = figure.rider.heat
 		}

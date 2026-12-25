@@ -57,6 +57,8 @@ export type Fling = {
 export type GiantKind = Variant & {
 	readonly body: Body
 	readonly giant: (n: number, stand: Stand, land: Ground) => Giant
+	// Whether its heart may hang too high for one rider.
+	readonly isHigh: boolean
 }
 
 // What happens when a rider comes to a giant: nothing, through its heart, off it, past it without touching the heart, or a number: that part of it is knocked out.
@@ -188,6 +190,16 @@ export abstract class Giant {
 
 	away(rider: Rider) {
 		return Math.hypot(this.s - this.front - rider.s, this.above(rider))
+	}
+
+	// Whether this rider, just before the heart, flies past it if the thumb stays as it is.
+	misses(rider: Rider) {
+		const ahead = this.ahead(rider)
+		if (!rider.air || !Number.between(ahead, {maximum: 32, minimum: 14}) || rider.vs < 20 || this.up > 0.2) return false
+		const left = ahead / rider.vs
+		const falls = rider.feel.gravity * (rider.hold ? rider.feel.dive : 1)
+		const above = this.above(rider) - rider.vy * left + (falls / 2) * left * left
+		return Math.hypot(above, this.across(rider) - rider.vx * left) > this.reach + 5
 	}
 
 	// Towards the heart, or `short` metres below it.

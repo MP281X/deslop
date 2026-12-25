@@ -2,7 +2,7 @@
 import {Array, Equal, HashSet, Number, Option, Predicate, pipe} from 'effect'
 
 import {Dice} from './dice.ts'
-import {bumped, done, landed, shattered, splintered, stomped, tossed} from './effects.ts'
+import {bumped, done, landed, shattered, sparked, splintered, stomped, tossed} from './effects.ts'
 import {Figure} from './figure.ts'
 import {Pilot} from './pilot.ts'
 import type {Feat, Rider} from './rider.ts'
@@ -182,9 +182,9 @@ export abstract class Game {
 	private give() {
 		this.gifts = Array.flatMap(this.figures, carrier => {
 			const given = Array.filter(GIFTS, gift => gift.id === this.choice.gifts[carrier.place])
-			carrier.wear(NOTHING.body, NOTHING.knack)
+			carrier.wear(NOTHING)
 			return Array.map(given, gift => {
-				carrier.wear(gift.body, gift.knack)
+				carrier.wear(gift)
 				return gift.give(carrier, this)
 			})
 		})
@@ -209,11 +209,15 @@ export abstract class Game {
 		const [first, ...others] = lands
 		this.land.lay([first, ...Array.filter(others, (land, n) => land.from !== lands[n]?.from)])
 		this.giants.line(
-			Array.map(sections, section => ({
-				first: section.first,
-				from: section.land.first,
-				kinds: some(GIANTS, section.giants)
-			})),
+			Array.map(sections, section => {
+				const kinds = some(GIANTS, section.giants)
+				return {
+					first: section.first,
+					from: section.land.first,
+					high: section.land.hasTall ? Array.filter(kinds, kind => kind.isHigh) : [],
+					kinds
+				}
+			}),
 			kept
 		)
 	}
@@ -329,9 +333,9 @@ export abstract class Game {
 
 	// One step of any rider: what the sliders say, bent by the gifts and drawn by friends. Who stands on somebody goes where they go.
 	ride(figure: Figure, dt: number) {
-		figure.begin(dt, this.choice.sliders)
+		if (figure.begin(dt, this.choice.sliders) && !this.isLate && this.isNear(figure)) sparked(this, figure, 18)
 		if (Option.isSome(figure.rider.on)) return
-		for (const touch of this.gifts) touch(figure, dt)
+		if (!figure.isNew()) for (const touch of this.gifts) touch(figure, dt)
 		if (figure.rider.tossed.up > 0) this.toss(figure)
 		for (const played of this.rules) played.rule.pull(figure, dt)
 		figure.drive.step(dt)
