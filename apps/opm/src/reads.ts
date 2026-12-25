@@ -78,15 +78,15 @@ const makeReads = Effect.fnUntraced(function* () {
 	// Asks for another round of sending what was kept here: a page was read, or the server answers again.
 	const rounds = yield* Queue.sliding<void>(1)
 
+	const admitted = AtomRegistry.toStream(owner, signedInAtom).pipe(Stream.filter(Option.isSome), Stream.runHead)
 	function liveRead<A, E>(
 		open: (call: Client['Service']) => Stream.Stream<A, E>,
 		remember: (generation: number, value: A) => Effect.Effect<void>
 	) {
-		return shell.stream(Client, (call, get, generation) => {
-			// The copy reopened takes what is read before the account answers; without one, a read would come too early to be kept.
-			if (snapshot.native && !get(snapshot.keepsAtom)) return Stream.never
-			return Stream.suspend(() => open(call)).pipe(
-				Stream.tap(value => remember(generation, value)),
+		return shell.stream(Client, (call, get, generation) =>
+			Stream.suspend(() => open(call)).pipe(
+				// Shown at once, and saved once it is known whose it is.
+				Stream.tap(value => admitted.pipe(Effect.andThen(remember(generation, value)), Effect.forkChild)),
 				Stream.tapCause(cause => {
 					if (generation !== get.once(shell.credentials) || !isDeniedCause(cause)) return Effect.void
 					get.set(keptAtom, HashMap.empty())
@@ -99,7 +99,7 @@ const makeReads = Effect.fnUntraced(function* () {
 					return shell.refuseSnapshot(generation)
 				})
 			)
-		})
+		)
 	}
 
 	// Each connection opens from what this device already holds, so the server only sends what changed since.
