@@ -4,39 +4,56 @@ import {Array, Number} from 'effect'
 import type {Figure} from './figure.ts'
 import type {Game} from './game.ts'
 import {FAST} from './rider.ts'
-import type {Rider} from './rider.ts'
+import type {Feat, Rider} from './rider.ts'
 import {MADE} from './strokes.ts'
 
 import type {Giant} from '#giants/giant.ts'
+import {SCARVES} from '#rig/colours.ts'
 import {clamp} from '#rig/space.ts'
 import type {Vector} from '#rig/space.ts'
 
-const GREEN: readonly Vector[] = [
-	[0.37, 0.62, 0.18],
-	[0.2, 0.46, 0.19],
-	[0.62, 0.77, 0.2],
-	[0.93, 0.6, 0.2]
-]
 const PETALS: readonly Vector[] = [
 	[1, 0.96, 0.92],
 	[0.98, 0.42, 0.56],
 	[0.74, 0.5, 0.95],
 	[1, 0.8, 0.3]
 ]
+// Of a land's paint: three tones of its ground and one of its warm patches.
+const EARTH = [3, 2, 4, 6]
 const RED: readonly Vector[] = [
 	[1, 0.27, 0.15],
 	[1, 0.52, 0.2],
 	[1, 0.85, 0.5],
 	[0.75, 0.13, 0.12]
 ]
-const GOLD: Vector = [0.93, 0.6, 0.2]
 const CLOTH: Vector = [0.42, 0.4, 0.72]
 const PALE: Vector = [1, 0.96, 0.86]
 const HONEY: Vector = [1, 0.76, 0.3]
+// From the outside in.
+const FIRE: readonly Vector[] = [
+	[0.75, 0.13, 0.12],
+	[1, 0.3, 0.15],
+	[1, 0.58, 0.2],
+	[1, 0.87, 0.5]
+]
 const WIND: Vector = [0.93, 0.97, 1]
+
+const SPRAY: readonly Vector[] = [
+	[1, 0.97, 0.88],
+	[0.62, 0.86, 0.92],
+	[0.27, 0.62, 0.8],
+	[1, 1, 0.96]
+]
 
 function oneOf(game: Game, list: readonly Vector[]) {
 	return list[Math.floor(game.dice.next() * list.length)] ?? PALE
+}
+
+// One of the colours of the ground under this place.
+function earth(game: Game, s: number, nth = Math.floor(game.dice.next() * EARTH.length)) {
+	const paint = game.land.here(s).paint
+	const at = (EARTH[nth] ?? 0) * 3
+	return [paint[at] ?? 0, paint[Number.increment(at)] ?? 0, paint[at + 2] ?? 0] satisfies Vector
 }
 
 // Earth and grass at a landing; a clean one on a falling slope also leaves gold.
@@ -49,7 +66,7 @@ export function landed(game: Game, rider: Rider) {
 				game.dice.between(-7, 7),
 				game.dice.between(4, 9) + rider.landed * 0.16
 			],
-			colour: oneOf(game, GREEN),
+			colour: earth(game, rider.s),
 			life: game.dice.between(0.35, 0.6),
 			long: game.dice.between(0.35, 0.8),
 			made: MADE.earth,
@@ -61,7 +78,7 @@ export function landed(game: Game, rider: Rider) {
 		game.strokes.put({
 			at: [rider.s, rider.x + game.dice.between(-0.8, 0.8), rider.y + 0.2],
 			by: [rider.vs * game.dice.between(0.5, 0.9), game.dice.between(-3, 3), game.dice.between(3, 8)],
-			colour: GOLD,
+			colour: earth(game, rider.s, 3),
 			falls: 12,
 			life: 0.45,
 			long: game.dice.between(0.8, 1.6),
@@ -73,10 +90,12 @@ export function landed(game: Game, rider: Rider) {
 
 // The heart's splinters.
 export function shattered(game: Game, giant: Giant, rider: Rider) {
+	// A bigger heart bursts wider.
+	const wide = giant.size ** 0.5
 	for (const _ of Array.range(1, 70)) {
 		const along = Math.cos(game.dice.next() * 6.28)
 		const around = game.dice.next() * 6.28
-		const speed = game.dice.between(12, 46)
+		const speed = game.dice.between(12, 46) * wide
 		game.strokes.put({
 			at: [giant.s - giant.front, giant.x, giant.y + giant.heart],
 			by: [
@@ -88,8 +107,8 @@ export function shattered(game: Game, giant: Giant, rider: Rider) {
 			drag: 1.1,
 			falls: 24,
 			life: game.dice.between(0.6, 1.5),
-			long: game.dice.between(0.9, 2.6),
-			wide: game.dice.between(0.18, 0.42)
+			long: game.dice.between(0.9, 2.6) * wide,
+			wide: game.dice.between(0.18, 0.42) * wide
 		})
 	}
 }
@@ -115,13 +134,17 @@ export function stomped(game: Game, giant: Giant) {
 	for (const _ of Array.range(1, 40)) {
 		const around = game.dice.next() * 6.28
 		game.strokes.put({
-			at: [giant.s + Math.cos(around) * 9, giant.x + Math.sin(around) * 11, Number.increment(giant.y)],
+			at: [
+				giant.s + Math.cos(around) * 9 * giant.size,
+				giant.x + Math.sin(around) * 11 * giant.size,
+				Number.increment(giant.y)
+			],
 			by: [
 				Math.cos(around) * game.dice.between(6, 26) + 8,
 				Math.sin(around) * game.dice.between(8, 26),
 				game.dice.between(5, 20)
 			],
-			colour: oneOf(game, GREEN),
+			colour: earth(game, giant.s),
 			life: game.dice.between(0.5, 1),
 			long: game.dice.between(0.8, 2.2),
 			made: MADE.earth,
@@ -132,7 +155,6 @@ export function stomped(game: Game, giant: Giant) {
 
 // Up from a friend.
 export function hopped(game: Game, rider: Rider) {
-	game.jolt(0.25)
 	for (const n of Array.range(1, 16)) {
 		game.strokes.put({
 			at: [rider.s, rider.x, rider.y + 0.5],
@@ -234,7 +256,6 @@ export function bloomed(game: Game, figure: Figure, dt: number) {
 
 // Thrown at a heart: a ring of pale strokes bursts from the friend's arms.
 export function flung(game: Game, rider: Rider, friend: Rider) {
-	game.jolt(0.45)
 	for (const n of Array.range(1, 26)) {
 		const around = game.dice.next() * 6.28
 		const speed = game.dice.between(6, 16)
@@ -250,14 +271,89 @@ export function flung(game: Game, rider: Rider, friend: Rider) {
 	}
 }
 
+// Water where they go in, come out or skip.
+function crown(game: Game, rider: Rider) {
+	const hard = 0.12 * Number.min(40, Math.abs(rider.vy))
+	for (const _ of Array.range(1, 18)) {
+		const around = game.dice.next() * 6.28
+		const out = game.dice.between(4, 10) + hard
+		game.strokes.put({
+			at: [rider.s + Math.cos(around), rider.x + Math.sin(around), game.land.water(rider.s) + 0.2],
+			by: [
+				rider.vs * game.dice.between(0.3, 0.7) + Math.cos(around) * out * 0.6,
+				Math.sin(around) * out,
+				game.dice.between(4, 11) + hard * 1.6
+			],
+			colour: oneOf(game, SPRAY),
+			falls: 30,
+			life: game.dice.between(0.4, 0.75),
+			long: game.dice.between(0.6, 1.5),
+			wide: game.dice.between(0.1, 0.22)
+		})
+	}
+}
+
+// What the land does with a rider: water around them, dust off a soft cap, light off the bright band.
+export function done(game: Game, rider: Rider, feat: Feat) {
+	if (feat === 'dive' || feat === 'leap' || feat === 'skip') crown(game, rider)
+	if (feat !== 'seam' && feat !== 'cap') return
+	for (const n of Array.range(1, 13)) {
+		const around = game.dice.next() * 6.28
+		const out = game.dice.between(4, 10)
+		game.strokes.put({
+			at: [rider.s + Math.cos(around), rider.x + Math.sin(around), rider.y + 0.2],
+			by: [
+				rider.vs * game.dice.between(0.3, feat === 'seam' ? 1.05 : 0.7) + Math.cos(around) * out * 0.6,
+				Math.sin(around) * out,
+				game.dice.between(4, 11)
+			],
+			colour: n % 2 === 0 ? PALE : HONEY,
+			falls: 15,
+			life: game.dice.between(0.4, 0.75),
+			long: game.dice.between(0.6, 1.5),
+			wide: 0.12
+		})
+	}
+}
+
 // Speed shows: grass flies up behind the board, long pale strokes hang in the air.
 export function rushed(game: Game, rider: Rider, dt: number) {
 	const speed = rider.speed()
+	const under = game.land.water(rider.s) - rider.y
+	if (rider.wet && under > 1.5 && game.dice.next() < dt * 60) {
+		// Bubbles.
+		game.strokes.put({
+			at: [
+				rider.s - game.dice.between(0, 3),
+				rider.x + game.dice.between(-1.2, 1.2),
+				rider.y + game.dice.between(0, 1.6)
+			],
+			by: [rider.vs * 0.55, game.dice.between(-1.5, 1.5), game.dice.between(3, 7)],
+			colour: WIND,
+			falls: -14,
+			life: game.dice.between(0.4, 0.8),
+			long: game.dice.between(0.15, 0.35),
+			wide: game.dice.between(0.08, 0.2)
+		})
+	}
+	if (rider.isLit && !rider.air && game.dice.next() < dt * 70) {
+		// The bright band sprays light to both sides.
+		const side = game.dice.next() < 0.5 ? -1 : 1
+		game.strokes.put({
+			at: [rider.s - 0.6, rider.x + side * 0.5, rider.y + 0.15],
+			by: [rider.vs * 0.75, side * game.dice.between(3, 9), game.dice.between(2, 7)],
+			colour: PALE,
+			falls: 14,
+			life: 0.35,
+			long: game.dice.between(0.9, 1.8),
+			wide: 0.09
+		})
+	}
 	if (!rider.air && speed > 34 && game.dice.next() < dt * speed * 0.5) {
 		game.strokes.put({
 			at: [Number.decrement(rider.s), rider.x + game.dice.between(-0.5, 0.5), rider.y + 0.2],
 			by: [rider.vs * 0.45, game.dice.between(-4, 4), game.dice.between(3, 8)],
-			colour: oneOf(game, GREEN),
+			colour: earth(game, rider.s),
 			life: 0.4,
 			long: game.dice.between(0.3, 0.7),
 			made: MADE.earth,
@@ -280,5 +376,57 @@ export function rushed(game: Game, rider: Rider, dt: number) {
 		long: game.dice.between(3, 7),
 		made: MADE.wind,
 		wide: 0.045
+	})
+}
+
+// Something between friends: a star in this rider's colour.
+export function sparked(game: Game, figure: Figure, fast: number) {
+	for (const n of Array.range(1, 6 + fast)) {
+		const around = game.dice.next() * 6.28
+		const speed = game.dice.between(0.5, 1) * fast
+		game.strokes.put({
+			at: [Number.increment(figure.rider.s), figure.rider.x, figure.rider.y + 1.6],
+			by: [figure.rider.vs * game.dice.between(0.8, 1.05), Math.cos(around) * speed, Math.sin(around) * speed + 2],
+			colour: n % 3 === 0 ? PALE : (SCARVES[figure.place] ?? PALE),
+			falls: 6,
+			life: game.dice.between(0.35, 0.6),
+			long: game.dice.between(0.7, 1.7),
+			wide: 0.14
+		})
+	}
+}
+
+// A burning ring, `away` metres from its middle, that stands so many seconds; inside it a band in the colour of who flew through.
+export function hooped(game: Game, at: Vector, by: Figure, ring: {readonly away: number; readonly life: number}) {
+	Array.forEach([...FIRE, SCARVES[by.place] ?? PALE], (colour, band) => {
+		for (const n of Array.range(1, 26)) {
+			game.strokes.put({
+				at,
+				by: [0, 0, 0],
+				colour,
+				life: ring.life * game.dice.between(0.85, 1),
+				long: ring.away * game.dice.between(0.2, 0.32),
+				made: MADE.line,
+				round: {angle: (n / 26) * 6.28, away: ring.away + 1.2 - band * 0.42 + game.dice.between(-0.2, 0.2), turns: 1.1},
+				wide: 0.42
+			})
+		}
+	})
+}
+
+// The wind that fetches somebody: it shoots past them from where they are, so it never lies before them.
+export function gusted(game: Game, rider: Rider) {
+	const around = game.dice.next() * 6.28
+	const away = game.dice.between(2, 3.8)
+	game.strokes.put({
+		at: [rider.s + game.dice.between(0, 5), rider.x + Math.cos(around) * away, rider.y + 1.6 + Math.sin(around) * away],
+		by: [rider.vs + game.dice.between(16, 30), -Math.cos(around) * 3, rider.vy - Math.sin(around) * 3],
+		colour: WIND,
+		drag: 0,
+		falls: 0,
+		life: 0.6,
+		long: game.dice.between(1.6, 3.4),
+		made: MADE.line,
+		wide: 0.08
 	})
 }

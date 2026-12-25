@@ -1,5 +1,5 @@
 // The camera: low, behind and a little to the right. It hangs back when you dive and swings round when something breaks.
-import {MutableHashSet, Number} from 'effect'
+import {Array, MutableHashSet, Number} from 'effect'
 
 import type {Rider} from './rider.ts'
 import type {World} from './world.ts'
@@ -11,6 +11,8 @@ const NEAR = 0.4
 const FAR = 900
 // Everything drawn is counted from a place near you, in steps after which the land's pattern repeats, so small numbers stay exact.
 const BLOCK = 256
+// Where between the eye and you a crest is looked for.
+const BETWEEN = [0.3, 0.5, 0.7]
 
 export class Camera {
 	// For drawing: where the numbers are counted from, the matrix to the screen, and the eye (x, y and -s from there).
@@ -35,7 +37,12 @@ export class Camera {
 	private up = 0
 	private side = 0
 	private fast = 0
+	private over = 0
 	private hit = 0
+	// Friends close by: how much of a crowd they are, and where its middle is from you.
+	private many = 0
+	private beside = 0
+	private above = 0
 	private isReady = false
 
 	resize(width: number, height: number, aspect: number) {
@@ -63,28 +70,57 @@ export class Camera {
 		this.high = mix(this.high, smooth(5, 24, rider.y - world.land.height(rider.x, rider.s)), share(3))
 		this.fast = mix(this.fast, smooth(30, 90, rider.speed()), share(2.5))
 		this.hit = mix(this.hit, smooth(0.95, 0.3, world.slow), share(5))
+		this.gather(world, rider, share(1))
 		this.isReady = true
+	}
+
+	// People this near should be in the picture, whatever they do there.
+	private gather(world: World, rider: Rider, share: number) {
+		const crowd = {many: 0, x: 0, y: 0}
+		for (const place of world.people) {
+			const friend = world.figure(place).rider
+			const near = friend === rider ? 0 : smooth(24, 12, friend.away(rider))
+			crowd.many += near
+			crowd.x += (friend.x - rider.x) * near
+			crowd.y += (friend.y - rider.y) * near
+		}
+		this.many = mix(this.many, Number.min(1, crowd.many), share)
+		this.beside = mix(this.beside, crowd.x / (1 + crowd.many), share)
+		this.above = mix(this.above, crowd.y / (1 + crowd.many), share)
+	}
+
+	// No crest between the eye and you.
+	private rise(world: World, eye: Vector, dt: number) {
+		const most = Array.reduce(world.land.hasWalls(world.mine.rider.s) ? BETWEEN : [], 0, (high, share) => {
+			const ground =
+				world.land.height(mix(eye[0], world.mine.rider.x, share), mix(eye[2], world.mine.rider.s, share)) + 0.9
+			return clamp((ground - share * (world.mine.rider.y + 1.3)) / (1 - share) - eye[1], high, 9)
+		})
+		this.over = mix(this.over, most, 1 - Math.exp(-dt * (most > this.over ? 14 : 5)))
 	}
 
 	step(world: World, dt: number) {
 		const isTall = this.aspect < 0.8
 		this.follow(world, world.mine.rider, dt)
-		const away = (isTall ? 8.7 : 8.4) * world.choice.sliders.camera * (1 + this.fast * 0.22 + this.hit * 0.9)
+		const away =
+			(isTall ? 8.7 : 8.4) * world.choice.sliders.camera * (1 + this.fast * 0.22 + this.hit * 0.9 + this.many * 0.5)
 		const swing = MutableHashSet.size(world.giants.broke) % 2 === 1 ? 0.5 : -0.95
 		const around = (isTall ? 0.27 : 0.4) + this.hit * swing
 		const x = this.side + Math.sin(around) * away
 		const s = world.mine.rider.s - Math.cos(around) * away
-		const y = Number.max(this.y + 2.5 - this.up * 3.4 + this.hit * 2.5, world.land.height(x, s) + 1.5)
+		const low = Number.max(this.y + 2.5 - this.up * 3.4 + this.hit * 2.5, world.land.height(x, s) + 1.5)
+		this.rise(world, [x, low, s], dt)
+		const y = low + this.over
 
 		// The picture is built around the rider: a little left, a little low, with the way ahead beside them.
 		const wide = this.aspect > 1.25 ? 0.9 : 1.05
 		const view = (isTall ? 1.2 : wide) + this.fast * 0.16 + this.hit * 0.1
 		const open = Math.tan(view / 2)
-		const dx = this.side - x
+		const dx = this.side + this.beside * 0.6 - x
 		const ds = world.mine.rider.s - s
-		const yaw = Math.atan2(dx, ds) + Math.atan((isTall ? 0.3 : 0.34) * open * this.aspect)
+		const yaw = Math.atan2(dx, ds) + Math.atan((isTall ? 0.3 : 0.34) * (1 - this.many * 0.85) * open * this.aspect)
 		const pitch =
-			Math.atan2(this.y + 1.7 - y, Math.hypot(dx, ds)) +
+			Math.atan2(this.y + this.above + 1.7 - y, Math.hypot(dx, ds)) +
 			Math.atan((0.3 + this.up * 0.42 - this.hit * 0.2 - this.high * 0.2) * open) -
 			this.tilt
 		this.low = y

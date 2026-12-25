@@ -24,6 +24,7 @@ export type Skin = {
 	readonly corners: Uint8Array<ArrayBuffer>
 	readonly count: number
 	readonly grain: number
+	readonly marks: number
 	readonly outside: number
 	readonly triangles: Uint8Array<ArrayBuffer>
 }
@@ -47,6 +48,14 @@ export class Figures {
 // Every file in src/figures, by its name.
 const FILES = import.meta.glob<string>('../figures/*.bin', {eager: true, import: 'default', query: '?url'})
 
+// The marks painted on a skin come last, after its loose strokes. They are fans: one corner begins triangle after triangle.
+function marksFrom(triangles: Uint16Array<ArrayBuffer>, skin: number) {
+	const from = triangles.findIndex(
+		(corner, n) => n >= skin && n % 3 === 0 && corner === triangles[n + 3] && corner === triangles[n + 6]
+	)
+	return from === -1 ? triangles.length : from
+}
+
 const read = Effect.fnUntraced(function* (response: HttpClientResponse.HttpClientResponse) {
 	const packed = yield* Effect.flatMap(HttpClientResponse.filterStatusOk(response), ok => ok.arrayBuffer)
 	const bytes = yield* Effect.tryPromise({
@@ -66,6 +75,7 @@ const read = Effect.fnUntraced(function* (response: HttpClientResponse.HttpClien
 						corners: new Uint8Array(bytes, start + entry.v, entry.i - entry.v),
 						count: entry.n,
 						grain: entry.k,
+						marks: marksFrom(new Uint16Array(bytes, start + entry.i, entry.n), entry.skin),
 						outside: entry.skin,
 						triangles: new Uint8Array(bytes, start + entry.i, entry.n * 2)
 					}) satisfies Skin

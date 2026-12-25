@@ -152,7 +152,7 @@ export class Hall extends Game {
 		const missed = pipe(
 			Array.takeRight(this.log, late),
 			Array.filter(News.isAnyOf(['Said'])),
-			Array.filter(said => said.word.to === seat.figure.place)
+			Array.filter(said => said.word.to === seat.figure.place && said.place !== seat.figure.place)
 		)
 		seat.say(
 			Welcome.make({
@@ -255,6 +255,7 @@ export class Hall extends Game {
 		const people = Array.map(this.people, place => this.figure(place))
 		if (!Array.isArrayNonEmpty(people)) return
 		for (const person of people) this.carry(person, dt)
+		this.tie(dt)
 		this.stir(people[0], dt)
 		// With only one person in the game, a broken heart slows it for all four.
 		const slow = people.length === 1 ? people[0].slow : 1

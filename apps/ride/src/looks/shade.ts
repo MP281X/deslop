@@ -39,28 +39,31 @@ export class Shade implements Thing {
 		const program = skin.program(
 			`layout(location = 0) in vec2 a;
 out vec2 q;
-out vec3 w;
+out vec3 w, e;
 out vec4 l;
-out float d;
+out float d, rock;
 flat out int who;
 void main() {
 	vec4 r = riders[gl_InstanceID];
 	vec2 p = r.xz + a * vec2(1.0, 1.35) * r.w;
 	who = gl_InstanceID;
 	q = a;
-	l = lay(p);
-	w = vec3(p.x, hh(p) + 0.07, -p.y);
+	vec4 at = land(p);
+	e = vein(p);
+	l = lay(p, at);
+	rock = at.w;
+	w = vec3(p.x, max(at.x, e.z) + 0.07, -p.y);
 	d = distance(w, eye.xyz);
 	gl_Position = VP * vec4(w + normalize(eye.xyz - w) * 0.10, 1.0);
 }`,
 			`in vec2 q;
-in vec3 w;
+in vec3 w, e;
 in vec4 l;
-in float d;
+in float d, rock;
 flat in int who;
 out vec4 o;
 void main() {
-	o = spot(Land(vec2(w.x, -w.z), w, l, d), who, q, riders[who].y);
+	o = spot(Land(vec2(w.x, -w.z), w, e, l, d, rock, whose(vec2(w.x, -w.z))), who, q, riders[who].y);
 }`,
 			{isClear: skin.look.isClear, layout: this.layout}
 		)

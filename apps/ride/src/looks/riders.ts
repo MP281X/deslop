@@ -2,15 +2,15 @@
 import {Array, Option, Predicate, pipe} from 'effect'
 
 import {Bones, Clay, clayProgram} from './clay.ts'
-import type {Drawn, Thing} from './look.ts'
+import type {Drawn, Look, Thing} from './look.ts'
 import type {Skin} from './skin.ts'
 import type {Program, Stage} from './stage.ts'
 
 import {GROWN} from '#game/figure.ts'
 import type {Figure} from '#game/figure.ts'
-import {CLOTHES} from '#rig/colours.ts'
+import {CLOTHES, STONE} from '#rig/colours.ts'
 import {RIDER_BONES, RIDER_POSES, riderFrames} from '#rig/poses.ts'
-import {at, back, times} from '#rig/space.ts'
+import {at, back, mix, times} from '#rig/space.ts'
 import type {Frame} from '#rig/space.ts'
 
 const BONES = 20
@@ -69,8 +69,28 @@ class Body {
 	}
 }
 
+// Between stone and clothes: 0 for the computer, 1 for a person.
+class Suit {
+	private readonly clothes: Float32Array
+	private readonly stone: Float32Array
+	private readonly worn = new Float32Array(48)
+	private share = -1
+
+	constructor(clothes: Float32Array, stone: Float32Array) {
+		this.clothes = clothes
+		this.stone = stone
+	}
+
+	wear(share: number) {
+		if (this.share === share) return this.worn
+		this.share = share
+		this.worn.set(this.clothes.map((colour, n) => mix(this.stone[n] ?? 0, colour, share)))
+		return this.worn
+	}
+}
+
 // A rider's place: its bones, its clothes and what is modelled for it.
-type Dressed = {readonly body: Body; readonly clay: readonly Clay[]; readonly clothes: Float32Array}
+type Dressed = {readonly body: Body; readonly clay: readonly Clay[]; readonly suit: Suit}
 
 export class Riders implements Thing {
 	private readonly dressed: readonly Dressed[]
@@ -85,11 +105,11 @@ export class Riders implements Thing {
 				Array.getSomes,
 				Array.map(mesh => new Clay(stage, mesh))
 			),
-			clothes
+			suit: new Suit(clothes, STONE[place] ?? clothes)
 		}))
 	}
 
-	private drawOne(program: Program, figure: Figure, origin: number, line: number) {
+	private drawOne(program: Program, figure: Figure, origin: number, look: Look) {
 		const [xx, xy, xz, yx, yy, yz, zx, zy, zz, x, y, z] = figure.matrix
 		const dressed = this.dressed[figure.place]
 		if (Predicate.isUndefined(dressed)) return
@@ -97,8 +117,8 @@ export class Riders implements Thing {
 		program.one('who', figure.place)
 		program.fours('B', dressed.body.rows(figure))
 		program.fours('M', this.whole.rows)
-		program.threes('pal', dressed.clothes)
-		for (const clay of dressed.clay) clay.draw(program, line)
+		program.threes('pal', dressed.suit.wear(figure.person))
+		for (const clay of dressed.clay) clay.draw(program, look.lines.rider, look)
 	}
 
 	dress(skin: Skin) {
@@ -108,7 +128,7 @@ export class Riders implements Thing {
 				program.use()
 				program.one('glow', 0)
 				program.one('size', GROWN)
-				for (const figure of world.figures) this.drawOne(program, figure, camera.origin, skin.look.lines.rider)
+				for (const figure of world.figures) this.drawOne(program, figure, camera.origin, skin.look)
 			},
 			isClear: false
 		} satisfies Drawn

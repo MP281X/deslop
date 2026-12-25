@@ -1,21 +1,32 @@
 // The graphics chip, and the little of WebGL a look needs. One for the page: every look shares it, the land's numbers and the clay.
-import {Array, Function, HashSet, MutableHashMap, Number, Option, Predicate, String, pipe} from 'effect'
+import {Array, Function, MutableHashMap, Number, Option, Predicate, String, pipe} from 'effect'
+
+import type {Look} from './look.ts'
 
 import type {Camera} from '#game/camera.ts'
 import {TOP} from '#game/rider.ts'
 import {TICKS} from '#game/world.ts'
 import type {World} from '#game/world.ts'
-import type {Ground, Stretch} from '#land/ground.ts'
-import {LAND} from '#land/list.ts'
-import {CLOTHES} from '#rig/colours.ts'
+import type {Ground} from '#land/ground.ts'
+import {scarfOf} from '#rig/colours.ts'
 import type {Figures} from '#rig/figures.ts'
-import {clamp} from '#rig/space.ts'
+import {clamp, mix, smooth} from '#rig/space.ts'
 
 // How many numbers every program can read, see COMMON in paint.ts.
-const FRAME = 88
-// The land's numbers, half a metre apart, in a ring of 1024 metres: a row for each shape of land, written 32 metres at a time.
-const RING = 2048
-const STRIP = 64
+const FRAME = 280
+const CHANNELS = [0, 1, 2]
+// The land as the chip knows it: a ring of rows, one every metre along the way, from a little behind you to as far as one can see. GROUND in paint.ts reads it.
+const ROWS = 1024
+// Rows of another land measured for one picture.
+const PACE = 40
+// Of a land's paint: the ground, its warm patches, the tall blades and the rock.
+const TONES = [...Array.range(0, 9), 12]
+const HEAVENS = Array.range(0, 12)
+// Its columns: a metre apart where one rides, further apart outside.
+const ACROSS = Array.makeBy(143, n => {
+	const out = Number.max(0, Math.abs(n - 71) - 32)
+	return Math.sign(n - 71) * (Number.min(Math.abs(n - 71), 32) + out + 0.05 * out * out)
+})
 
 // One list of numbers of a corner: input `at` takes `size` of them, every `stride` bytes from `offset`. `each` is for one a copy instead of one a corner, `isUnit` for 0 to 1, `isWhole` for whole numbers.
 export type InputOptions = {
@@ -103,7 +114,7 @@ export class Program {
 		this.give('paint', place => {
 			this.gl.uniform1i(place, 0)
 		})
-		this.give('prof', place => {
+		this.give('ring', place => {
 			this.gl.uniform1i(place, 1)
 		})
 		this.give('tile', place => {
@@ -158,6 +169,7 @@ export type Mesh = {
 	readonly corners: WebGLBuffer
 	readonly count: number
 	readonly grain: number
+	readonly marks: number
 	readonly outside: number
 	readonly triangles: WebGLBuffer
 }
@@ -170,10 +182,17 @@ export class Stage {
 	private readonly figures: Figures
 	private readonly shared: WebGLBuffer
 	private readonly ring: WebGLTexture
-	private readonly strip = new Float32Array(STRIP)
-	private known = -1e9
-	private stretches: readonly Stretch[] = []
-	private lie = ''
+	// Three rows of heights, and one as it goes to the chip: height, and how steep it is across and along.
+	private rows = [
+		new Float64Array(ACROSS.length),
+		new Float64Array(ACROSS.length),
+		new Float64Array(ACROSS.length)
+	] as const
+	private readonly row = new Float32Array(Number.increment(ACROSS.length) * 4)
+	private known = 0
+	// Up to here the texture still has the land from before the last change.
+	private old = 0
+	private laid: Ground['stretches'] | readonly [] = []
 	private programs: readonly Program[] = []
 	private readonly meshes = MutableHashMap.empty<string, Mesh>()
 
@@ -189,12 +208,9 @@ export class Stage {
 		this.ring = gl.createTexture()
 		gl.activeTexture(gl.TEXTURE1)
 		gl.bindTexture(gl.TEXTURE_2D, this.ring)
-		gl.texStorage2D(gl.TEXTURE_2D, 1, gl.R32F, RING, LAND.length)
+		gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA32F, Number.increment(ACROSS.length), ROWS)
 		gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST)
 		gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST)
-		Array.forEach(CLOTHES, (clothes, place) => {
-			this.frame.set(clothes.subarray(33, 36), 72 + place * 4)
-		})
 		gl.enable(gl.DEPTH_TEST)
 		gl.depthFunc(gl.LEQUAL)
 	}
@@ -313,6 +329,7 @@ export class Stage {
 						corners: this.buffer(shape.corners),
 						count: shape.count,
 						grain: shape.grain,
+						marks: shape.marks,
 						outside: shape.outside,
 						triangles: this.triangles(shape.triangles)
 					} satisfies Mesh
@@ -323,42 +340,119 @@ export class Stage {
 		)
 	}
 
-	// The land from a little behind this place to as far as one can see. Shapes that are off are written too, so turning one on shows at once.
-	private learn(s: number, land: Ground) {
-		if (this.stretches !== land.stretches) {
-			if (this.lie !== land.lie()) this.known = -1e9
-			this.stretches = land.stretches
-			this.lie = land.lie()
+	// Copies of a figure whose layout is open. `isSmooth` leaves out the loose strokes between its skin and the marks painted on it.
+	trace(mesh: Mesh, look: Pick<Look, 'isSmooth'>, copies = 1) {
+		this.gl.drawElementsInstanced(
+			this.gl.TRIANGLES,
+			look.isSmooth ? mesh.outside : mesh.count,
+			this.gl.UNSIGNED_SHORT,
+			0,
+			copies
+		)
+		if (!look.isSmooth || mesh.marks === mesh.count) return
+		this.gl.drawElementsInstanced(
+			this.gl.TRIANGLES,
+			mesh.count - mesh.marks,
+			this.gl.UNSIGNED_SHORT,
+			mesh.marks * 2,
+			copies
+		)
+	}
+
+	private measure(land: Ground, s: number) {
+		const [oldest, before, here] = this.rows
+		Array.forEach(ACROSS, (x, n) => {
+			oldest[n] = land.height(x, s)
+		})
+		this.rows = [before, here, oldest]
+	}
+
+	// The heights that came into sight since the last picture. Another land ahead is measured anew, a little in each picture: until then one sees the old one there. What is near comes at once.
+	private learn(land: Ground, s: number) {
+		const from = Math.floor(s) - 90
+		const to = Math.floor(s) + 640
+		const kept =
+			this.laid === land.stretches ? this.known : Number.min(this.known, Math.floor(land.since(this.laid)) - 2)
+		this.laid = land.stretches
+		if (!Number.between(kept, {maximum: to + 200, minimum: from})) {
+			this.old = -Infinity
+			this.begin(land, Number.decrement(from))
+		} else if (kept < this.known) {
+			this.old = Number.max(this.old, this.known)
+			this.begin(land, kept)
 		}
-		const from = Math.floor(((s - 90) * 2) / STRIP)
-		const to = Math.floor(((s + 640) * 2) / STRIP)
-		if (!Number.between(this.known, {maximum: to + 6, minimum: from})) this.known = Number.decrement(from)
-		if (this.known >= to) return
+		const until = this.known < this.old ? clamp(this.known + PACE, Math.floor(s) + 200, to) : to
+		if (this.known >= until) return
 		this.gl.activeTexture(this.gl.TEXTURE1)
 		this.gl.bindTexture(this.gl.TEXTURE_2D, this.ring)
-		while (this.known < to) {
+		while (this.known < until) {
 			this.known += 1
-			const at = this.known * STRIP
-			Array.forEach(LAND, (shape, row) => {
-				this.strip.set(land.profile(shape, at / 2, STRIP))
-				this.gl.texSubImage2D(
-					this.gl.TEXTURE_2D,
-					0,
-					((at % RING) + RING) % RING,
-					row,
-					STRIP,
-					1,
-					this.gl.RED,
-					this.gl.FLOAT,
-					this.strip
-				)
+			this.measure(land, Number.increment(this.known))
+			this.send(land, this.known)
+		}
+	}
+
+	private begin(land: Ground, known: number) {
+		this.known = known
+		this.measure(land, known)
+		this.measure(land, Number.increment(known))
+	}
+
+	private send(land: Ground, s: number) {
+		const [before, here, after] = this.rows
+		const steep = land.here(s).steep
+		const last = Number.decrement(ACROSS.length)
+		Array.forEach(ACROSS, (_, n) => {
+			const left = Number.max(0, Number.decrement(n))
+			const right = Number.min(last, Number.increment(n))
+			this.row[n * 4] = here[n] ?? 0
+			this.row[Number.increment(n * 4)] =
+				((here[right] ?? 0) - (here[left] ?? 0)) / ((ACROSS[right] ?? 0) - (ACROSS[left] ?? 0))
+			this.row[n * 4 + 2] = ((after[n] ?? 0) - (before[n] ?? 0)) / 2
+			const slope = Math.hypot(this.row[Number.increment(n * 4)] ?? 0, this.row[n * 4 + 2] ?? 0)
+			this.row[n * 4 + 3] = land.hasWalls(s) ? smooth(steep[0], steep[1], slope) : 0
+		})
+		// The last column is for what is the same all across.
+		this.row.set([land.seam(s), land.glow(s), land.water(s), 0], ACROSS.length * 4)
+		this.gl.texSubImage2D(
+			this.gl.TEXTURE_2D,
+			0,
+			0,
+			((s % ROWS) + ROWS) % ROWS,
+			Number.increment(ACROSS.length),
+			1,
+			this.gl.RGBA,
+			this.gl.FLOAT,
+			this.row
+		)
+	}
+
+	// The colours of the land behind and the one ahead, and how much of the sky is the next one's by now.
+	private colour(world: World, origin: number) {
+		const view = world.land.view(world.mine.rider.s)
+		const turned = world.land.turned(world.mine.rider.s)
+		this.frame[52] = view.border - origin
+		this.frame[53] = turned
+		// The way without end has no edge at its sides.
+		this.frame[54] = world.land.hasWalls(world.mine.rider.s) ? 1 : 0
+		for (const n of CHANNELS) {
+			this.frame[56 + n] = mix(view.behind.sky[39 + n] ?? 0, view.ahead.sky[39 + n] ?? 0, turned)
+			this.frame[91 + n * 4] = view.behind.grass[n] ?? 0
+			this.frame[135 + n * 4] = view.ahead.grass[n] ?? 0
+			Array.forEach(TONES, (tone, slot) => {
+				this.frame[88 + slot * 4 + n] = view.behind.paint[tone * 3 + n] ?? 0
+				this.frame[132 + slot * 4 + n] = view.ahead.paint[tone * 3 + n] ?? 0
 			})
+			for (const tone of HEAVENS) {
+				this.frame[176 + tone * 4 + n] = view.behind.sky[tone * 3 + n] ?? 0
+				this.frame[228 + tone * 4 + n] = view.ahead.sky[tone * 3 + n] ?? 0
+			}
 		}
 	}
 
 	// The first thing of every picture: what all programs read, in the order of COMMON's Frame, the land's numbers and the picture's size.
 	share(world: World, camera: Camera) {
-		this.learn(world.mine.rider.s, world.land)
+		this.learn(world.land, world.mine.rider.s)
 		this.frame.set(camera.clip, 0)
 		this.frame.set([...camera.eye, 1], 16)
 		this.frame.set([Math.floor(world.time * TICKS) / TICKS, world.time, world.mine.rider.heat, camera.pixels], 20)
@@ -372,9 +466,11 @@ export class Stage {
 			24
 		)
 		for (const figure of world.figures) {
-			const high = figure.rider.y - world.land.height(figure.rider.x, figure.rider.s)
+			const ground = Number.max(world.land.height(figure.rider.x, figure.rider.s), world.land.water(figure.rider.s))
+			const high = figure.rider.y - ground
 			const wide = 1.35 * clamp(1 - high * 0.018, 0.45, 1)
 			this.frame.set([figure.rider.x, high, figure.rider.s - camera.origin, wide], 28 + figure.place * 4)
+			this.frame.set(scarfOf(figure.place, figure.person), 72 + figure.place * 4)
 			this.frame[75 + figure.place * 4] = figure.rider.heat
 		}
 		// Two giants at most darken the ground.
@@ -402,22 +498,7 @@ export class Stage {
 				60
 			)
 		}
-		this.frame.set([0, 0, 0, 0, 0, 1e6, 1e6, 1e6], 52)
-		pipe(
-			world.land.stretches,
-			// What the next one has replaced behind the camera makes room.
-			Array.dropWhile(
-				(_, n) => (world.land.stretches[Number.increment(n)]?.from ?? Infinity) < world.mine.rider.s - 140
-			),
-			Array.take(4),
-			Array.forEach((stretch, n) => {
-				const on = HashSet.fromIterable(stretch.shapes)
-				this.frame[52 + n] = Array.reduce(LAND, 0, (mask, shape, bit) =>
-					HashSet.has(on, shape) ? mask + 2 ** bit : mask
-				)
-				this.frame[56 + n] = stretch.from - camera.origin
-			})
-		)
+		this.colour(world, camera.origin)
 		this.gl.bindBuffer(this.gl.UNIFORM_BUFFER, this.shared)
 		this.gl.bufferSubData(this.gl.UNIFORM_BUFFER, 0, this.frame)
 		this.gl.viewport(0, 0, camera.width, camera.height)

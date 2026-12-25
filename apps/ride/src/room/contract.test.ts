@@ -18,7 +18,7 @@ describe('what a game plays with', () => {
 		assert.strictEqual(choice.one.look, TODAY.one.look)
 	})
 
-	it('always leaves a giant and some land, and lets everything to do together go', () => {
+	it('always leaves a giant, and lets everything to do together go', () => {
 		const alone = changed(TODAY, Change.cases.Turned.make({axis: 'giants', isOn: false, variant: ANTLERS}))
 		const apart = Array.reduce(TODAY.several.together, TODAY, (choice, variant) =>
 			changed(choice, Change.cases.Turned.make({axis: 'together', isOn: false, variant}))

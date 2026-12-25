@@ -1,8 +1,9 @@
 // One rider as numbers: metres and seconds, along the way, across it and up. The same rules move you, your friends, the computer's riders and the tests.
-import {Function, Number} from 'effect'
+import {Function, Number, Option, Schema} from 'effect'
 
+import type {Wind} from '#land/land.ts'
 import {clamp} from '#rig/space.ts'
-import type {Mark} from '#room/contract.ts'
+import type {Mark, Place} from '#room/contract.ts'
 
 // Above this the cape burns and the heart breaks.
 export const FAST = 50
@@ -18,6 +19,9 @@ export function quicker(slow: number, dt: number) {
 
 // Along the way, across it and up.
 export type Spot = {readonly s: number; readonly x: number; readonly y: number}
+// What the land did with a rider in this step.
+export type Feat = typeof Feat.Type
+export const Feat = Schema.Literals(['cap', 'dive', 'leap', 'seam', 'skip', 'wind'])
 
 // The menu's sliders.
 export type Sliders = {readonly dive: number; readonly gravity: number; readonly lift: number}
@@ -39,6 +43,11 @@ export class Rider {
 	// The speed along the ground, which only counts while the board touches it.
 	along = 30
 	air = false
+	// Off the ground because it is under water, or in a road of wind, so far beside its middle. On the bright band.
+	wet = false
+	wind = Option.none<Wind>()
+	beside = 0
+	isLit = false
 	// The thumb: down or up, and where to at the side, -1 to 1, as its way to steer means it.
 	hold = false
 	aim = 0
@@ -52,10 +61,13 @@ export class Rider {
 	// How hard this step's landing was, 0 without one, and whether it was on a falling slope.
 	landed = 0
 	clean = false
-	// Seconds since the last landing, throw and bump. A throw that rises longer starts below zero.
+	did = Option.none<Feat>()
+	// Seconds since the last landing, soft cap, throw and bump. A throw that rises longer starts below zero.
 	sinceLand = 9
 	thrown = 9
 	hurt = 9
+	// On whose hands this rider stands.
+	on = Option.none<Place>()
 	readonly feel: Feel = {dive: 4, fast: FAST, gravity: 32, lift: 1, spring: 1}
 	// What its own gift changes about it.
 	knack: Knack = Function.constVoid
@@ -74,6 +86,10 @@ export class Rider {
 		return Math.hypot(this.vs, this.vy)
 	}
 
+	away(other: Rider) {
+		return Math.hypot(this.s - other.s, this.x - other.x, this.y - other.y)
+	}
+
 	copy(other: Rider) {
 		this.s = other.s
 		this.x = other.x
@@ -83,6 +99,10 @@ export class Rider {
 		this.vy = other.vy
 		this.along = other.along
 		this.air = other.air
+		this.wet = other.wet
+		this.wind = other.wind
+		this.beside = other.beside
+		this.isLit = other.isLit
 		this.hold = other.hold
 		this.aim = other.aim
 		this.sure = other.sure
@@ -91,6 +111,7 @@ export class Rider {
 		this.sinceLand = other.sinceLand
 		this.thrown = other.thrown
 		this.hurt = other.hurt
+		this.on = other.on
 		this.sliders = other.sliders
 	}
 
@@ -117,6 +138,31 @@ export class Rider {
 		this.sure = mark.sure
 		this.thrown = mark.thrown
 		this.hurt = mark.hurt
+		this.on = mark.on
+	}
+
+	// Onto somebody's hands, or off them. Where the thumb slid up there led nowhere, and leads nowhere now.
+	stand(on: Option.Option<Place>) {
+		this.on = on
+		this.aim = 0
+	}
+
+	// Moves as this one does, a little beside or above it.
+	board(other: Rider, at: Spot) {
+		this.put(at)
+		this.vs = other.vs
+		this.vx = other.vx
+		this.vy = other.vy
+		this.along = other.along
+		this.leave()
+		this.sure = other.sure
+	}
+
+	// Into the air, also out of water or a road of wind.
+	private leave() {
+		this.air = true
+		this.wet = false
+		this.wind = Option.none()
 	}
 
 	// A step begins: what the sliders say, bent by its own gift.
@@ -183,7 +229,7 @@ export class Rider {
 		this.vx = 0
 		this.vy = 0
 		this.along = 30
-		this.air = true
+		this.leave()
 		this.sure = false
 		this.squash = 0
 		this.sinceLand = 9
@@ -191,11 +237,11 @@ export class Rider {
 		this.hurt = 9
 	}
 
-	// Through the heart: faster, and up again.
-	through() {
+	// Through the heart: faster, and up again, the higher the bigger the giant was. From the top one sees what comes next.
+	through(grown = 1) {
 		const speed = this.speed()
 		this.vs = Number.max(this.vs, speed * 0.93) + 4
-		this.vy = Number.max(this.vy, 0) + clamp(10 + (speed - 50) * 0.5, 10, 28)
+		this.vy = Number.max(this.vy, 0) + clamp(10 + (speed - 50) * 0.5, 10, 28) * Number.max(1, grown) ** 0.4
 		this.thrown = 9
 	}
 
@@ -225,7 +271,7 @@ export class Rider {
 
 	// Up into the air.
 	launch(up: number) {
-		this.air = true
+		this.leave()
 		this.vy = up
 		this.thrown = 0
 		this.squash = 0.8
@@ -233,7 +279,7 @@ export class Rider {
 
 	// Off into the air whatever the thumb does for the first `rise` seconds. Forward you always fly fast enough.
 	fling(way: {readonly rise: number; readonly vs: number; readonly vx: number; readonly vy: number}) {
-		this.air = true
+		this.leave()
 		this.sure = way.vs > 0
 		this.vs = way.vs
 		this.vx = way.vx

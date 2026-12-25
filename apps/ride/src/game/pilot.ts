@@ -1,5 +1,5 @@
 // The computer's thumb, and what it takes to look ahead: a rider in its head that tries things out.
-import {Number} from 'effect'
+import {Number, Option} from 'effect'
 
 import {Rider} from './rider.ts'
 
@@ -8,6 +8,8 @@ import type {Ground} from '#land/ground.ts'
 import type {Drive, Steering} from '#steering/drive.ts'
 
 const STEP = 1 / 30
+// How good it is to come down on a soft cap, into the wind or into water, as if that were a slope.
+const SOFT = {cap: -0.6, water: -0.3, wind: -0.8} as const
 // The longest flight it thinks through, in steps.
 const LONGEST = 240
 // The ways up it tries, in thirtieths.
@@ -36,6 +38,7 @@ export class Pilot {
 	private imagine(rider: Rider) {
 		this.ghost.copy(rider)
 		this.ghost.knack = rider.knack
+		this.ghost.did = Option.none()
 		return this.ghost
 	}
 
@@ -43,7 +46,7 @@ export class Pilot {
 	private fall(most: number, giants: readonly Giant[] = []) {
 		const flight = {steps: 0}
 		this.near = 99
-		while (this.ghost.air && flight.steps < most) {
+		while (this.ghost.air && !this.meets() && flight.steps < most) {
 			this.ghost.begin(STEP)
 			this.drive.step(STEP)
 			flight.steps += 1
@@ -55,14 +58,24 @@ export class Pilot {
 		return flight.steps
 	}
 
+	// Something takes the rider before it lands.
+	private meets() {
+		return this.ghost.wet || Option.isSome(this.ghost.wind) || Option.contains(this.ghost.did, 'cap')
+	}
+
 	// How steep it is where it came down.
 	private ends() {
+		if (Option.contains(this.ghost.did, 'cap')) return SOFT.cap
+		if (Option.isSome(this.ghost.wind)) return SOFT.wind
+		if (this.ghost.wet) return SOFT.water
 		return this.ghost.air ? 0 : this.land.slope(this.ghost.x, this.ghost.s)
 	}
 
 	// Whether to hold: it tries both and takes the one that comes down on a falling slope, or meets the heart.
 	holds(rider: Rider, next: Giant) {
+		if (rider.wet || Option.isSome(rider.wind)) return false
 		if (!rider.air) return this.land.slope(rider.x, rider.s + rider.vs * 0.05) < -0.04
+		if (this.land.height(rider.x, rider.s + rider.vs * 0.4) < this.land.water(rider.s)) return rider.vy < 5
 		const giants = next.s - rider.s < 95 && rider.sure ? [next] : []
 		this.imagine(rider).hold = true
 		this.fall(90, giants)
@@ -71,8 +84,10 @@ export class Pilot {
 		this.imagine(rider).hold = false
 		this.fall(90, giants)
 		const free = this.ends()
+		// Better taken than landed.
+		const isTaken = this.meets() && free < held
 		if (Number.min(heldNear, this.near) < 14) return this.near > 6 && heldNear < this.near
-		return held < -0.2 && (free > -0.15 || held < -0.35)
+		return !isTaken && held < -0.2 && (free > -0.15 || held < -0.35)
 	}
 
 	// How steep it is where this rider comes down when thrown up so fast, 9 when less comes of it than `least`.

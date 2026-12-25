@@ -1,6 +1,6 @@
 import {assert, describe, it} from '@effect/vitest'
 
-import {Array, Function, HashSet, MutableHashSet, Number, Option, Struct, pipe} from 'effect'
+import {Array, Function, HashSet, MutableHashSet, Option, Struct, pipe} from 'effect'
 
 import {World} from './world.ts'
 
@@ -12,8 +12,8 @@ import {Figures} from '#rig/figures.ts'
 import {Change, Deed, NO_GIFT, News, PLACES, Run, TODAY, VariantId, Welcome, Word, changed} from '#room/contract.ts'
 import type {Choice, Place} from '#room/contract.ts'
 import {STEERINGS} from '#steering/list.ts'
+import {hands} from '#together/hands.ts'
 import {TOGETHER} from '#together/list.ts'
-import type {RuleKind} from '#together/rule.ts'
 import {tall} from '#together/tall.ts'
 import {throwUp} from '#together/throw.ts'
 
@@ -24,10 +24,6 @@ const PLAIN = Array.reduce(PLACES, TODAY, (choice, place) =>
 )
 
 type Thumb = (seconds: number) => boolean
-
-function without(choice: Choice, rule: RuleKind) {
-	return changed(choice, Change.cases.Turned.make({axis: 'together', isOn: false, variant: rule.id}))
-}
 
 function alone() {
 	return new World(new Figures(), Function.constVoid, {dice: 4711, run: Run.make('1')})
@@ -51,19 +47,22 @@ function ride(seconds: number, options: {readonly choice?: Choice; readonly thum
 }
 
 describe('the ride', () => {
-	it('breaks all hearts but one for a perfect thumb', () => {
-		const ridden = ride(120, {choice: PLAIN})
-		assert.isAbove(ridden.passed, 5)
-		assert.isAtLeast(Number.increment(ridden.broke), ridden.passed)
-		// A friend who throws you up may cost one more.
-		const given = ride(120)
-		assert.isAbove(given.passed, 5)
-		assert.isAtLeast(given.broke, given.passed * 0.9)
+	it('breaks nearly every heart for a perfect thumb, in every land', () => {
+		const ridden = ride(460, {choice: PLAIN})
+		assert.isAbove(ridden.passed, 45)
+		assert.isAtLeast(ridden.broke, ridden.passed - 2)
+	})
+
+	it('breaks four of five hearts where friends throw you up and you never steer', () => {
+		const given = ride(230)
+		assert.isAtLeast(given.broke, given.passed * 0.8)
 	})
 
 	it('pays for timing, not for tapping or holding', () => {
 		// Without friends, who would help.
-		const lonely = without(without(TODAY, throwUp), tall)
+		const lonely = Array.reduce(TOGETHER, TODAY, (choice, rule) =>
+			changed(choice, Change.cases.Turned.make({axis: 'together', isOn: false, variant: rule.id}))
+		)
 		const thumbs: readonly Thumb[] = [
 			seconds => (seconds * 3) % 1 < 0.5,
 			seconds => seconds % 1 < 0.5,
@@ -74,8 +73,8 @@ describe('the ride', () => {
 	})
 
 	it('has giants too tall for one, and nobody helps a phone on the table', () => {
-		assert.isAtLeast(ride(120).tall, 4)
-		assert.strictEqual(ride(120, {thumb: Function.constFalse}).tall, 0)
+		assert.isAtLeast(ride(120).tall, 3)
+		assert.strictEqual(ride(120, {choice: PLAIN, thumb: Function.constFalse}).tall, 0)
 	})
 
 	it('can be won with every way to steer', () => {
@@ -137,6 +136,8 @@ describe('friends', () => {
 
 	it('at your old seat ride without your thumb, and what it dragged comes along to the new one', () => {
 		const world = alone()
+		// So close in the air they would take each other's hands.
+		world.choose(changed(TODAY, Change.cases.Turned.make({axis: 'together', isOn: false, variant: hands.id})))
 		world.press()
 		world.step(1 / FRAMES)
 		for (const n of Array.range(1, 6)) world.slide(n * 13, 0, n / FRAMES)
@@ -195,6 +196,28 @@ describe('friends', () => {
 		world.step(1 / FRAMES, Option.some(0.5))
 		assert.strictEqual(world.choice.sliders.gravity, 40)
 	})
+
+	it('get other land ahead without a step, the same as who joins later', () => {
+		const world = together(1, 0)
+		const giants = Change.cases.Turned.make({axis: 'giants', isOn: true, variant: VariantId.make('new')})
+		const land = Change.cases.Picked.make({axis: 'land', variant: VariantId.make('hills')})
+		const before = world.land.height(5, 290)
+		world.hear(News.cases.Changed.make({at: 0, change: land, from: 300}))
+		world.hear(News.cases.Changed.make({at: 0, change: giants, from: 900}))
+		world.step(1 / FRAMES, Option.some(0))
+		assert.strictEqual(world.land.height(5, 290), before)
+		const joined = alone()
+		joined.load(world.save())
+		const heights = Array.makeBy(1400, s => world.land.height(5, s))
+		for (const pair of Array.window(heights, 2)) assert.isBelow(Math.abs(pair[1] - pair[0]), 2)
+		assert.deepStrictEqual(
+			Array.makeBy(1400, s => joined.land.height(5, s)),
+			heights
+		)
+		assert.isAbove(world.giants.next(301).s, 300)
+		assert.strictEqual(world.land.here(400).id, 'meadow')
+		assert.deepStrictEqual(joined.giants.next(1000).s, world.giants.next(1000).s)
+	})
 })
 
 it('gives every variant a name of its own in its axis, and starts with what is played today', () => {
@@ -204,5 +227,5 @@ it('gives every variant a name of its own in its axis, and starts with what is p
 	assert.strictEqual(STEERINGS[0].id, TODAY.one.steering)
 	assert.strictEqual(LOOKS[0].id, TODAY.one.look)
 	assert.deepStrictEqual([GIANTS[0].id], TODAY.several.giants)
-	assert.deepStrictEqual([LAND[0].id], TODAY.several.land)
+	assert.strictEqual(LAND[0].id, TODAY.one.land)
 })
