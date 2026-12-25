@@ -206,7 +206,7 @@
 	}
 }
 
-/* A read that failed again since the page drew, such as a lost connection: a warning in its bar, its words giving way to the name and the controls down to the mark, which opens why. It keeps one width whatever it says, its warning and words starting at its left edge, so words that change, as `Reconnecting…` becoming `Showing the last reading from 2 min ago`, never move it or each other. */
+/* A read that failed again since the page drew, such as a lost connection: a warning in its bar, its words giving way to the name and the controls down to the mark, which opens why. */
 .ui-bar-notice {
 	display: flex;
 	flex: 100000000 1 0;
@@ -226,7 +226,7 @@
 	box-sizing: border-box;
 	width: 100%;
 	min-width: var(--control);
-	max-width: 40ch;
+	max-width: 50ch;
 	height: var(--control);
 	padding: 0 8px;
 	border: 0;
@@ -260,8 +260,7 @@
 	font: 400 0.75rem/1rem var(--font);
 	white-space: normal;
 	overflow-wrap: anywhere;
-	position-area: block-end span-inline-start;
-	position-try-fallbacks: block-end span-inline-end;
+	position-area: block-end span-all;
 }
 .ui-bar-notice > [popover]:popover-open {
 	display: flex;

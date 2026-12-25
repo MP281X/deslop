@@ -428,11 +428,7 @@ export class Wall extends Schema.Class<Wall, {readonly brand: unique symbol}>('c
 		return Wall.make({
 			squares: wall.squares,
 			tiles: Array.map(wall.tiles, tile =>
-				Tile.make({
-					...Struct.omit(tile, ['facts', 'removal', 'takes', 'url']),
-					cause: Option.as(tile.cause, ''),
-					facts: []
-				})
+				Tile.make({...Struct.omit(tile, ['removal', 'takes', 'url']), cause: Option.as(tile.cause, ''), facts: []})
 			)
 		})
 	}
