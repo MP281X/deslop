@@ -86,7 +86,7 @@ export function rollup(point: Point, stored: readonly Sample[]) {
 	})
 }
 
-// A series as it stands: its stored points and those still held, each in place of the one stored for its bucket. A save that fails keeps ever more of them here alone.
+// A series as it stands, oldest first: its stored points and those still held, each in place of the one stored for its bucket. A save that fails keeps ever more of them here alone.
 export function withHeld<Row extends MachineSample>(
 	stored: readonly Row[],
 	held: readonly Sample[],
@@ -95,11 +95,12 @@ export function withHeld<Row extends MachineSample>(
 	return pipe(
 		[...stored, ...Array.filter(held, row => Duration.equals(row.step, step))],
 		Record.fromIterableBy(row => `${DateTime.toEpochMillis(row.since)}`),
-		Record.values
+		Record.values,
+		Array.sortWith(Struct.get('since'), DateTime.Order)
 	)
 }
 
-// The samples of a range in its 60 slots, oldest first; an empty slot is a gap, not a zero. One that is not over yet is left out where the wall clock moved backwards.
+// The samples of a range, oldest first, in its 60 slots; an empty slot is a gap, not a zero. One that is not over yet is left out where the wall clock moved backwards.
 export function slotsOf(samples: readonly Sample[], range: Duration.Duration, now: DateTime.Utc) {
 	const slot = Duration.divideUnsafe(range, 60)
 	const first = slotAt(slot, now) - 59
@@ -109,7 +110,6 @@ export function slotsOf(samples: readonly Sample[], range: Duration.Duration, no
 			row =>
 				DateTime.isGreaterThan(row.time, chartWindow(range, now).start) && DateTime.isLessThanOrEqualTo(row.time, now)
 		),
-		Array.sortWith(Struct.get('since'), DateTime.Order),
 		// The fraction of a slot at the left of the rolling window belongs in its first slot.
 		Array.groupBy(row => `${Number.max(first, slotAt(slot, row.time))}`)
 	)

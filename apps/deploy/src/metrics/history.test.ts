@@ -238,7 +238,7 @@ it('takes a point still held over the one stored for its bucket, and those no sa
 		return assert.fail('Expected three points')
 	}
 	const newer = Sample.make(Struct.assign(first, {cpu: Option.some(70)}))
-	assert.deepStrictEqual(withHeld([first], [newer, second, other], Duration.minutes(1)), [newer, second])
+	assert.deepStrictEqual(withHeld([first], [second, newer, other], Duration.minutes(1)), [newer, second])
 })
 
 it('includes the rolling left edge and leaves out what a clock set back has yet to reach', () => {

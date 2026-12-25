@@ -189,8 +189,10 @@ export function focusedResourceHistory(
 					pipe(
 						words,
 						Record.get(entry.id),
-						// One no longer on the machine has its name and id alone.
-						Option.getOrElse(() => Array.map([entry.usage.name, entry.id], String.toLowerCase)),
+						// One no longer on the machine has the unit or container its id names.
+						Option.getOrElse(() =>
+							Array.map([entry.usage.name, String.replace(entry.id, /^.*:/u, '')], String.toLowerCase)
+						),
 						Array.some(String.includes(filter))
 					)
 			})

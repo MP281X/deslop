@@ -48,9 +48,9 @@ export function crashLoop(starts: readonly DateTime.Utc[], now: DateTime.Utc) {
 	)
 }
 
-// How full RAM is, if it was above its limit for ten of the last eleven minutes: a restart of Deploy or a short dip may cost one, never the run.
+// How full RAM is, if it was above its limit for ten of the last twelve minutes: a restart of Deploy or a short dip may cost two, never the run.
 export function ramShortage(minutes: readonly (MachineSample | Sample)[], now: DateTime.Utc) {
-	const window = {maximum: now, minimum: DateTime.subtract(now, {minutes: 11})}
+	const window = {maximum: now, minimum: DateTime.subtract(now, {minutes: 12})}
 	const short = pipe(
 		minutes,
 		Array.filter(minute => DateTime.between(minute.since, window)),
