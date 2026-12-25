@@ -55,7 +55,10 @@ function telemetry(
 						const request = yield* prepared
 						yield* Ref.update(requests, Number.increment)
 						// Only the runtime config waits; an OTLP export at teardown answers at once, since the test clock is frozen then.
-						if (String.includes(request.url, '/api/runtime')) yield* config
+						if (String.includes(request.url, '/api/runtime')) {
+							assert.isUndefined(request.headers['traceparent'])
+							yield* config
+						}
 						return HttpClientResponse.fromWeb(
 							request,
 							HttpServerResponse.toWeb(
