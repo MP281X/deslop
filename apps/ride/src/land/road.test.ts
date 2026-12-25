@@ -6,7 +6,7 @@ import {Ground} from './ground.ts'
 import {LAND, LANDS} from './list.ts'
 import {Road} from './road.ts'
 
-const WAY = {from: 0, hasTall: true} as const
+const WAY = {from: 0, hasTall: true, up: 0} as const
 const EIGHT = Array.range(0, 7)
 
 describe('the way without end', () => {
@@ -40,11 +40,16 @@ describe('the way without end', () => {
 		}
 	})
 
+	it('comes back to the height it began at, however far one rides', () => {
+		const way = new Road(LANDS, WAY)
+		assert.closeTo(way.stand(LANDS.length * 8 * 500).y, way.stand(0).y, 1e-6)
+	})
+
 	it('has no step anywhere, also where two lands meet', () => {
 		const way = new Road(LANDS, WAY)
 		const end = way.stand(LANDS.length * 8).s + 200
-		const heights = Array.makeBy(Math.floor(end * 2), n => way.height(-20, n / 2))
-		for (const pair of Array.window(heights, 2)) assert.isBelow(Math.abs(pair[1] - pair[0]), 1.2)
+		const heights = Array.makeBy(Math.floor(end * 4), n => way.height(-20, n / 4))
+		for (const pair of Array.window(heights, 2)) assert.isBelow(Math.abs(pair[1] - pair[0]), 1)
 	})
 })
 
@@ -54,7 +59,7 @@ describe('lands chosen one after the other', () => {
 			LAND,
 			Array.takeRight(4),
 			Array.take(2),
-			Array.map((trail, n) => ({first: 3 + n, from: 1300 + n * 200, hasTall: true, trail}))
+			Array.map((trail, n) => ({first: 3 + n, from: 1300 + n * 200, hasTall: true, trail, up: 0}))
 		)
 		const land = new Ground(LAND[0])
 		land.lay([{...WAY, first: 0, trail: LAND[0]}, ...chosen])

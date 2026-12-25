@@ -2,10 +2,10 @@
 import {Array, Equal, HashSet, MutableHashSet, Number, Option, Predicate, pipe} from 'effect'
 
 import {Dice} from './dice.ts'
-import {bumped, landed, shattered, stomped, tossed} from './effects.ts'
+import {bumped, done, landed, shattered, stomped, tossed} from './effects.ts'
 import {Figure} from './figure.ts'
 import {Pilot} from './pilot.ts'
-import type {Rider} from './rider.ts'
+import type {Feat, Rider} from './rider.ts'
 import {Strokes} from './strokes.ts'
 import type {Variant} from './variant.ts'
 
@@ -56,15 +56,19 @@ function some<Kind extends Variant>(list: readonly [Kind, ...Kind[]], ids: reado
 // Metres before a giant of life-size within which nobody is thrown up by a gift.
 const CLEAR = 100
 
-// The way as this choice has it, from this giant and so many metres on. A land that is the same as `before` just goes on.
-function sectionOf(choice: Choice, first: number, from: number, before = Option.none<Section['land']>()) {
+// The way as this choice has it, from this giant, so many metres on and so high up. A land that is the same as `before` just goes on.
+function sectionOf(
+	choice: Choice,
+	start: {readonly first: number; readonly from: number; readonly up: number},
+	before = Option.none<Section['land']>()
+) {
 	const hasTall = Array.contains(choice.several.together, TALL)
 	const land = pipe(
 		before,
 		Option.filter(old => old.id === choice.one.land && old.hasTall === hasTall),
-		Option.getOrElse(() => ({first, from, hasTall, id: choice.one.land}))
+		Option.getOrElse(() => ({...start, hasTall, id: choice.one.land}))
 	)
-	return Section.make({first, from, giants: choice.several.giants, land})
+	return Section.make({first: start.first, from: start.from, giants: choice.several.giants, land})
 }
 
 export type Played = {readonly id: VariantId; readonly rule: Rule}
@@ -101,7 +105,7 @@ export abstract class Game {
 	protected constructor(run: typeof Run.Type, choice: Choice, seed: number) {
 		this.run = run
 		this.choice = choice
-		this.sections = [sectionOf(choice, 0, 0)]
+		this.sections = [sectionOf(choice, {first: 0, from: 0, up: 0})]
 		this.dice = new Dice(seed)
 		this.strokes = new Strokes(this.land, this.dice)
 		this.figures = Array.map(PLACES, place => new Figure(place, STEERINGS[0], this.land))
@@ -188,7 +192,8 @@ export abstract class Game {
 			first: section.land.first,
 			from: section.land.from,
 			hasTall: section.land.hasTall,
-			trail: picked(LAND, section.land.id)
+			trail: picked(LAND, section.land.id),
+			up: section.land.up
 		}))
 		// Where only the giants change the land goes on.
 		const [first, ...others] = lands
@@ -208,8 +213,7 @@ export abstract class Game {
 		const first = isNew ? this.giants.next(from).n : 0
 		const section = sectionOf(
 			choice,
-			first,
-			from,
+			{first, from, up: isNew ? this.land.base(from) : 0},
 			isNew ? Option.some(Array.lastNonEmpty([base, ...stay]).land) : Option.none()
 		)
 		this.lay(isNew ? [base, ...stay, section] : [section], first)
@@ -318,6 +322,9 @@ export abstract class Game {
 		for (const played of this.rules) played.rule.pull(figure, dt)
 		figure.drive.step(dt)
 		if (figure.rider.landed > 0) this.lands(figure)
+		Option.map(figure.rider.did, feat => {
+			this.does(figure, feat)
+		})
 	}
 
 	// Up into the air by a friend's gift: never past the heart just ahead, never out of a friend's hands, and the computer's rider who runs to catch somebody stays below.
@@ -354,6 +361,12 @@ export abstract class Game {
 
 	protected lands(figure: Figure) {
 		landed(this, figure.rider)
+	}
+
+	// What the land did with it.
+	protected does(figure: Figure, feat: Feat) {
+		if (feat === 'cap') figure.somersault()
+		done(this, figure.rider, feat)
 	}
 
 	// The giant next to this rider: through its heart, or off its chest.

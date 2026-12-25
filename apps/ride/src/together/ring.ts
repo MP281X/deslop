@@ -107,7 +107,7 @@ class Ring extends Rule {
 		if (!figure.rider.air || Option.isSome(figure.rider.on)) return
 		for (const hoop of this.hoops) {
 			if (this.game.time - hoop.since < OPEN && !HashSet.has(hoop.who, figure.place) && hoop.away(figure.rider) < 8.5) {
-				figure.rider.through()
+				figure.rider.through(this.game.land.stand(hoop.n).size)
 				this.passes(hoop, figure)
 				this.game.jolt(0.6)
 				this.say(hoop, figure)

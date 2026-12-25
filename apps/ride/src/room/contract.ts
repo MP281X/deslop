@@ -152,12 +152,18 @@ export const News = Schema.TaggedUnion({
 })
 export type Changed = typeof News.cases.Changed.Type
 
-// From so many metres on, this land with these giants, the first of them with this number. The land may have begun sooner: where, and with which giant. With `hasTall` some of its giants are too tall for one.
+// From so many metres on, this land with these giants, the first of them with this number. The land may have begun sooner: where, how high up, and with which giant. With `hasTall` some of its giants are too tall for one.
 export class Section extends Schema.Class<Section, {readonly brand: unique symbol}>('ride/Section')({
 	first: GiantNumber,
 	from: within(REACH.along),
 	giants: Variants,
-	land: Schema.Struct({first: GiantNumber, from: within(REACH.along), hasTall: Schema.Boolean, id: VariantId})
+	land: Schema.Struct({
+		first: GiantNumber,
+		from: within(REACH.along),
+		hasTall: Schema.Boolean,
+		id: VariantId,
+		up: within(REACH.up)
+	})
 }) {}
 
 const Digits = Schema.String.check(Schema.isPattern(/^\d{1,20}$/u))

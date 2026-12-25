@@ -6,6 +6,7 @@ import type {Figure} from './figure.ts'
 import {Friends} from './friends.ts'
 import {Game} from './game.ts'
 import {quicker} from './rider.ts'
+import type {Feat} from './rider.ts'
 
 import type {Giant} from '#giants/giant.ts'
 import {Pieces} from '#giants/pieces.ts'
@@ -219,6 +220,12 @@ export class World extends Game {
 		if (figure === this.mine && figure.rider.landed > 18) this.jolt(clamp(figure.rider.landed / 130, 0, 0.35))
 	}
 
+	protected override does(figure: Figure, feat: Feat) {
+		if (Math.abs(figure.rider.s - this.mine.rider.s) > 60) return
+		super.does(figure, feat)
+		if (figure === this.mine && feat === 'cap') this.jolt(0.22)
+	}
+
 	protected override shatter(giant: Giant, by: Figure) {
 		if (!super.shatter(giant, by)) return false
 		this.pieces = Option.match(this.clay.shape(giant.body.figure, giant.body.pieces), {
@@ -240,18 +247,21 @@ export class World extends Game {
 	}
 
 	private steer(dt: number) {
-		const away = this.giants.next(this.mine.rider.s + 6).x + this.mine.home - this.mine.rider.x
+		const rider = this.mine.rider
+		const away = this.giants.next(rider.s + 6).x + this.mine.home - rider.x
 		if (!this.isDemo) this.mine.idle = this.isDown ? 0 : this.mine.idle + dt
 		this.mine.rode = this.isDemo ? 0 : this.mine.rode + dt
 		if (this.isDemo) {
-			const giant = this.giants.next(this.mine.rider.s + 6)
-			// The first thing it shows, and then wherever no giant is near.
-			const isOpen = this.mine.drive.isFree && (this.shown < 0.6 || giant.s - this.mine.rider.s > 170)
+			const giant = this.giants.next(rider.s + 6)
+			const line = this.land.line(rider.x, rider.s)
+			// The first thing it shows, and then wherever nothing is to be met.
+			const isOpen = this.mine.drive.isFree && Option.isNone(line) && (this.shown < 0.6 || giant.s - rider.s > 170)
 			this.swing += ((isOpen ? Math.sin(this.shown * 1.6) * 11 : 0) - this.swing) * clamp(dt * 6, 0, 1)
 			this.shown += dt
-			this.mine.drive.steer({aim: clamp((away + this.swing) / 9, -1, 1), hold: this.holds(this.mine)})
+			const aim = Option.match(line, {onNone: () => (away + this.swing) / 9, onSome: x => (x - rider.x) / 6})
+			this.mine.drive.steer({aim: clamp(aim, -1, 1), hold: this.holds(this.mine)})
 		} else if (!this.isDown) {
-			this.mine.drive.rest(away)
+			this.mine.drive.rest(this.land.homes(rider.s) ? away : 0)
 			this.isDemo = this.mine.idle > 14
 		} else if (!Option.contains(this.held, this.mine.drive)) {
 			this.grab()

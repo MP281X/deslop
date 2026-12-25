@@ -1,14 +1,15 @@
 // The way as it was at first: the meadow, on and on, with giants all of one size.
-import {Number} from 'effect'
+import {Function, Number, Option} from 'effect'
 
-import type {Stand, Start, Trail, View} from './ground.ts'
-import {bend, valley} from './land.ts'
+import type {Stand, Start, Things, Trail, View} from './ground.ts'
+import {DRY, WIDE, bend, valley} from './land.ts'
 import {meadow} from './meadow.ts'
 
 import {TALL_RAMP, isTall} from '#giants/tall.ts'
 import {hash, mix} from '#rig/space.ts'
 import {VariantId} from '#room/contract.ts'
 
+const NOTHING: Things = {caps: [], pools: [], springs: [], winds: []}
 // Even knots are valleys, odd ones peaks. Every eighth valley has a giant in it, and the two hills before it are its run-up: a tall one to dive from, a ramp to leave from.
 const EVERY = 8
 const FIRST = 4
@@ -17,6 +18,7 @@ const APART = [50, 40, 38, 38, 38, 46, 58, 44]
 const HIGH = [1, 17, 2, 19, 3, 33, 0, 18]
 
 class Knots {
+	private readonly up: number
 	private readonly places: number[]
 	private readonly heights = [6, 33]
 	private readonly stands: Stand[] = []
@@ -29,6 +31,7 @@ class Knots {
 	constructor(start: Start) {
 		this.places = [start.from - 70, start.from]
 		this.hasTall = start.hasTall
+		this.up = start.up
 	}
 
 	private isTall(n: number) {
@@ -54,7 +57,13 @@ class Knots {
 	}
 
 	stand(n: number) {
-		return (this.stands[n] ??= {isTall: this.isTall(n), s: this.place(FIRST + n * EVERY) - 4, size: 1, x: 0, y: 1})
+		return (this.stands[n] ??= {
+			isTall: this.isTall(n),
+			s: this.place(FIRST + n * EVERY) - 4,
+			size: 1,
+			x: 0,
+			y: Number.increment(this.up)
+		})
 	}
 
 	next(s: number) {
@@ -79,14 +88,25 @@ class Knots {
 // It ends nowhere.
 const VIEW: View = {ahead: meadow, behind: meadow, border: 1e9}
 
+// Hills and nothing else.
 export const hills: Trail = {
 	begin: start => {
 		const knots = new Knots(start)
 		return {
-			height: (x, s) => valley(knots.profile(s + bend(x, s)), x, s),
+			base: Function.constant(start.up),
+			glow: Function.constant(0),
+			hasWalls: false,
+			height: (x, s) => start.up + valley(knots.profile(s + bend(x, s)), x, s),
+			homes: Function.constTrue,
+			line: Function.constant(Option.none()),
 			next: s => knots.next(s),
+			seam: Function.constant(0),
+			sight: Function.constant([NOTHING]),
 			stand: n => knots.stand(n),
-			view: () => VIEW
+			things: Function.constant(NOTHING),
+			view: Function.constant(VIEW),
+			water: Function.constant(DRY),
+			wide: Function.constant(WIDE)
 		}
 	},
 	id: VariantId.make('hills'),

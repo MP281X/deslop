@@ -20,7 +20,8 @@ export class GroundPicture implements Thing {
 
 	constructor(stage: Stage) {
 		const half = Array.unfold(2, x => (x < 150 ? Option.some(Tuple.make(x, x + apart(x))) : Option.none()))
-		const columns = [...Array.map(Array.reverse(half), x => -x), 0, ...half]
+		// The last two on each side go on outwards, so no edge shows from high up.
+		const columns = [-620, -260, ...Array.map(Array.reverse(half), x => -x), 0, ...half, 260, 620]
 		const corners = new Float32Array(Array.flatMap(ROWS, row => Array.flatMap(columns, x => [x, (row - 14) * 2])))
 		// The far rows first.
 		const triangles = new Uint16Array(
@@ -40,22 +41,27 @@ export class GroundPicture implements Thing {
 	dress(skin: Skin) {
 		const program = skin.program(
 			`layout(location = 0) in vec2 a;
-out vec3 w;
+out vec3 w, e;
 out vec4 l;
-out float d;
+out float d, rock;
 void main() {
-	vec2 p = vec2(a.x, a.y + floor(-eye.z / 2.0) * 2.0);
-	w = vec3(p.x, hh(p), -p.y);
-	l = lay(p);
+	vec2 p = vec2(mix(clamp(a.x, -150.0, 150.0), a.x, rim.z), a.y + floor(-eye.z / 2.0) * 2.0);
+	vec4 at = land(p);
+	float f = max(0.0, abs(p.x) - 150.0);
+	at.x += min(1.0, f * 0.01) * (9.0 * sin(p.y * TURN * 2.0 + p.x) + 5.0 * sin(p.y * TURN * 5.0)) - f * 0.22;
+	w = vec3(p.x, at.x, -p.y);
+	l = lay(p, at);
+	e = vein(p);
+	rock = at.w;
 	d = distance(w, eye.xyz);
 	gl_Position = VP * vec4(w, 1.0);
 }`,
-			`in vec3 w;
+			`in vec3 w, e;
 in vec4 l;
-in float d;
+in float d, rock;
 out vec4 o;
 void main() {
-	o = vec4(haze(ground(Land(vec2(w.x, -w.z), w, l, d, whose(vec2(w.x, -w.z)))), w, d), 1.0);
+	o = vec4(haze(ground(Land(vec2(w.x, -w.z), w, e, l, d, rock, whose(vec2(w.x, -w.z)))), w, d), 1.0);
 }`,
 			{layout: this.layout}
 		)

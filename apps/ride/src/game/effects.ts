@@ -4,7 +4,7 @@ import {Array, Number} from 'effect'
 import type {Figure} from './figure.ts'
 import type {Game} from './game.ts'
 import {FAST} from './rider.ts'
-import type {Rider} from './rider.ts'
+import type {Feat, Rider} from './rider.ts'
 import {MADE} from './strokes.ts'
 
 import type {Giant} from '#giants/giant.ts'
@@ -37,6 +37,13 @@ const FIRE: readonly Vector[] = [
 	[1, 0.87, 0.5]
 ]
 const WIND: Vector = [0.93, 0.97, 1]
+
+const SPRAY: readonly Vector[] = [
+	[1, 0.97, 0.88],
+	[0.62, 0.86, 0.92],
+	[0.27, 0.62, 0.8],
+	[1, 1, 0.96]
+]
 
 function oneOf(game: Game, list: readonly Vector[]) {
 	return list[Math.floor(game.dice.next() * list.length)] ?? PALE
@@ -264,9 +271,84 @@ export function flung(game: Game, rider: Rider, friend: Rider) {
 	}
 }
 
+// Water where they go in, come out or skip.
+function crown(game: Game, rider: Rider) {
+	const hard = 0.12 * Number.min(40, Math.abs(rider.vy))
+	for (const _ of Array.range(1, 18)) {
+		const around = game.dice.next() * 6.28
+		const out = game.dice.between(4, 10) + hard
+		game.strokes.put({
+			at: [rider.s + Math.cos(around), rider.x + Math.sin(around), game.land.water(rider.s) + 0.2],
+			by: [
+				rider.vs * game.dice.between(0.3, 0.7) + Math.cos(around) * out * 0.6,
+				Math.sin(around) * out,
+				game.dice.between(4, 11) + hard * 1.6
+			],
+			colour: oneOf(game, SPRAY),
+			falls: 30,
+			life: game.dice.between(0.4, 0.75),
+			long: game.dice.between(0.6, 1.5),
+			wide: game.dice.between(0.1, 0.22)
+		})
+	}
+}
+
+// What the land does with a rider: water around them, dust off a soft cap, light off the bright band.
+export function done(game: Game, rider: Rider, feat: Feat) {
+	if (feat === 'dive' || feat === 'leap' || feat === 'skip') crown(game, rider)
+	if (feat !== 'seam' && feat !== 'cap') return
+	for (const n of Array.range(1, 13)) {
+		const around = game.dice.next() * 6.28
+		const out = game.dice.between(4, 10)
+		game.strokes.put({
+			at: [rider.s + Math.cos(around), rider.x + Math.sin(around), rider.y + 0.2],
+			by: [
+				rider.vs * game.dice.between(0.3, feat === 'seam' ? 1.05 : 0.7) + Math.cos(around) * out * 0.6,
+				Math.sin(around) * out,
+				game.dice.between(4, 11)
+			],
+			colour: n % 2 === 0 ? PALE : HONEY,
+			falls: 15,
+			life: game.dice.between(0.4, 0.75),
+			long: game.dice.between(0.6, 1.5),
+			wide: 0.12
+		})
+	}
+}
+
 // Speed shows: grass flies up behind the board, long pale strokes hang in the air.
 export function rushed(game: Game, rider: Rider, dt: number) {
 	const speed = rider.speed()
+	const under = game.land.water(rider.s) - rider.y
+	if (rider.wet && under > 1.5 && game.dice.next() < dt * 60) {
+		// Bubbles.
+		game.strokes.put({
+			at: [
+				rider.s - game.dice.between(0, 3),
+				rider.x + game.dice.between(-1.2, 1.2),
+				rider.y + game.dice.between(0, 1.6)
+			],
+			by: [rider.vs * 0.55, game.dice.between(-1.5, 1.5), game.dice.between(3, 7)],
+			colour: WIND,
+			falls: -14,
+			life: game.dice.between(0.4, 0.8),
+			long: game.dice.between(0.15, 0.35),
+			wide: game.dice.between(0.08, 0.2)
+		})
+	}
+	if (rider.isLit && !rider.air && game.dice.next() < dt * 70) {
+		// The bright band sprays light to both sides.
+		const side = game.dice.next() < 0.5 ? -1 : 1
+		game.strokes.put({
+			at: [rider.s - 0.6, rider.x + side * 0.5, rider.y + 0.15],
+			by: [rider.vs * 0.75, side * game.dice.between(3, 9), game.dice.between(2, 7)],
+			colour: PALE,
+			falls: 14,
+			life: 0.35,
+			long: game.dice.between(0.9, 1.8),
+			wide: 0.09
+		})
+	}
 	if (!rider.air && speed > 34 && game.dice.next() < dt * speed * 0.5) {
 		game.strokes.put({
 			at: [Number.decrement(rider.s), rider.x + game.dice.between(-0.5, 0.5), rider.y + 0.2],

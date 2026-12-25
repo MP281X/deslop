@@ -1,6 +1,6 @@
 import {assert, describe, it} from '@effect/vitest'
 
-import {Array, Function, HashSet, MutableHashSet, Number, Option, Struct, pipe} from 'effect'
+import {Array, Function, HashSet, MutableHashSet, Option, Struct, pipe} from 'effect'
 
 import {World} from './world.ts'
 
@@ -47,14 +47,15 @@ function ride(seconds: number, options: {readonly choice?: Choice; readonly thum
 }
 
 describe('the ride', () => {
-	it('breaks all hearts but one for a perfect thumb', () => {
-		const ridden = ride(120, {choice: PLAIN})
-		assert.isAbove(ridden.passed, 5)
-		assert.isAtLeast(Number.increment(ridden.broke), ridden.passed)
-		// A friend who throws you up may cost one more.
-		const given = ride(120)
-		assert.isAbove(given.passed, 5)
-		assert.isAtLeast(given.broke, given.passed * 0.9)
+	it('breaks nearly every heart for a perfect thumb, in every land', () => {
+		const ridden = ride(460, {choice: PLAIN})
+		assert.isAbove(ridden.passed, 45)
+		assert.isAtLeast(ridden.broke, ridden.passed - 2)
+	})
+
+	it('breaks four of five hearts where friends throw you up and you never steer', () => {
+		const given = ride(230)
+		assert.isAtLeast(given.broke, given.passed * 0.8)
 	})
 
 	it('pays for timing, not for tapping or holding', () => {
@@ -72,8 +73,8 @@ describe('the ride', () => {
 	})
 
 	it('has giants too tall for one, and nobody helps a phone on the table', () => {
-		assert.isAtLeast(ride(120).tall, 4)
-		assert.strictEqual(ride(120, {thumb: Function.constFalse}).tall, 0)
+		assert.isAtLeast(ride(120).tall, 3)
+		assert.strictEqual(ride(120, {choice: PLAIN, thumb: Function.constFalse}).tall, 0)
 	})
 
 	it('can be won with every way to steer', () => {

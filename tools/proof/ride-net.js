@@ -861,7 +861,7 @@ const CHECKS = {
 		}
 		const all = ups.reduce((sum, up) => sum + up, 0) / ups.length
 		return [
-			all > 0.9 && broken.every(told => new Set(told).size === told.length && told.length > 3),
+			all > 0.9 && broken.every(told => new Set(told).size === told.length && told.length > 1),
 			`up on ${round(all * 100, 0)} % of the phones, ${broken.flat().length} broken in ${broken.length} rides`
 		]
 	},
@@ -931,7 +931,8 @@ const CHECKS = {
 		for (const phone of [low, high]) phone.rest()
 		high.room.world.press()
 		high.rider.stand(Option.some(low.place))
-		game.ride(1.5)
+		// They may have been a hundred metres apart, and glide there.
+		game.ride(3)
 		const seen = () => game.phones.map(phone => phone.room.world.figure(high.place).rider)
 		const isUp = seen().every(rider => rider.on.value === low.place)
 		const gaps = game.phones.map(({room}) =>

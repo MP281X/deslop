@@ -10,11 +10,12 @@ import type {Land} from './land.ts'
 import {meadow} from './meadow.ts'
 import {Road} from './road.ts'
 import {snow} from './snow.ts'
+import {wood} from './wood.ts'
 
 import {VariantId} from '#room/contract.ts'
 
 // In the order one meets them first.
-export const LANDS: Array.NonEmptyReadonlyArray<Land> = [meadow, dunes, gorge, snow, lake, canyon]
+export const LANDS: Array.NonEmptyReadonlyArray<Land> = [meadow, lake, dunes, wood, snow, canyon, gorge]
 
 // One at a time, the first is today's: every land in turn, then each on its own.
 export const LAND: readonly [Trail, ...Trail[]] = [

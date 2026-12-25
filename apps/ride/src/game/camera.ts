@@ -1,5 +1,5 @@
 // The camera: low, behind and a little to the right. It hangs back when you dive and swings round when something breaks.
-import {MutableHashSet, Number} from 'effect'
+import {Array, MutableHashSet, Number} from 'effect'
 
 import type {Rider} from './rider.ts'
 import type {World} from './world.ts'
@@ -11,6 +11,8 @@ const NEAR = 0.4
 const FAR = 900
 // Everything drawn is counted from a place near you, in steps after which the land's pattern repeats, so small numbers stay exact.
 const BLOCK = 256
+// Where between the eye and you a crest is looked for.
+const BETWEEN = [0.3, 0.5, 0.7]
 
 export class Camera {
 	// For drawing: where the numbers are counted from, the matrix to the screen, and the eye (x, y and -s from there).
@@ -35,6 +37,7 @@ export class Camera {
 	private up = 0
 	private side = 0
 	private fast = 0
+	private over = 0
 	private hit = 0
 	// Friends close by: how much of a crowd they are, and where its middle is from you.
 	private many = 0
@@ -86,6 +89,16 @@ export class Camera {
 		this.above = mix(this.above, crowd.y / (1 + crowd.many), share)
 	}
 
+	// No crest between the eye and you.
+	private rise(world: World, eye: Vector, dt: number) {
+		const most = Array.reduce(world.land.hasWalls(world.mine.rider.s) ? BETWEEN : [], 0, (high, share) => {
+			const ground =
+				world.land.height(mix(eye[0], world.mine.rider.x, share), mix(eye[2], world.mine.rider.s, share)) + 0.9
+			return clamp((ground - share * (world.mine.rider.y + 1.3)) / (1 - share) - eye[1], high, 9)
+		})
+		this.over = mix(this.over, most, 1 - Math.exp(-dt * (most > this.over ? 14 : 5)))
+	}
+
 	step(world: World, dt: number) {
 		const isTall = this.aspect < 0.8
 		this.follow(world, world.mine.rider, dt)
@@ -95,7 +108,9 @@ export class Camera {
 		const around = (isTall ? 0.27 : 0.4) + this.hit * swing
 		const x = this.side + Math.sin(around) * away
 		const s = world.mine.rider.s - Math.cos(around) * away
-		const y = Number.max(this.y + 2.5 - this.up * 3.4 + this.hit * 2.5, world.land.height(x, s) + 1.5)
+		const low = Number.max(this.y + 2.5 - this.up * 3.4 + this.hit * 2.5, world.land.height(x, s) + 1.5)
+		this.rise(world, [x, low, s], dt)
+		const y = low + this.over
 
 		// The picture is built around the rider: a little left, a little low, with the way ahead beside them.
 		const wide = this.aspect > 1.25 ? 0.9 : 1.05
