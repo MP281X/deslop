@@ -25,6 +25,14 @@
 	animation: ui-delay 0s 150ms backwards;
 }
 
+/* On a wide page a wall's lines are long enough to compare one moment across its rows. */
+@media (width >= 1200px) {
+	.ui-split:has(> .ui-split-list > .ui-row) {
+		--list: 600px;
+		--graph: 264px;
+	}
+}
+
 /* The open item's row stands out, and its graph takes the app's colour. */
 .ui-row:is([aria-current='true'], [data-shown]) {
 	background: var(--selected);
