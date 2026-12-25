@@ -1,6 +1,6 @@
-import {Array, Effect, Option, Schema, Struct, pipe} from 'effect'
+import {Array, Effect, Option, Predicate, Schema, Struct, pipe} from 'effect'
 
-import type {SqlClient, Statement} from 'effect/sql'
+import type {SqlClient, SqlConnection, Statement} from 'effect/sql'
 import {SqlSchema} from 'effect/sql'
 
 import {APP_NAMES} from '@deslop/components/apps'
@@ -249,17 +249,29 @@ export function ingestionStore(sql: SqlClient.SqlClient) {
 				) WINDOW earlier AS (ORDER BY receivedAt, id)
 			) WHERE held <= ${REMOVED_SPANS} OR place = 1`
 	})
-	// Deletes the spans of traces that are gone, a bounded number at a time, as one trace can hold a hundred thousand; whether there were any.
+	// The distinct ids in one column of deleted rows, as SQL to look in.
+	function among(column: readonly unknown[]) {
+		return Effect.map(
+			Schema.encodeUnknownEffect(RowIds)(Array.dedupe(Array.filter(column, Predicate.isNotNull))),
+			ids => sql`(SELECT value FROM json_each(${ids}))`
+		)
+	}
+	// Deletes the senders among these that no row names any more.
+	const dropSenders = Effect.fnUntraced(function* (rows: readonly SqlConnection.Row[]) {
+		yield* sql`DELETE FROM resources WHERE id IN ${yield* among(Array.map(rows, Struct.get('resource')))}
+			AND NOT EXISTS (SELECT 1 FROM traces WHERE resource = resources.id)
+			AND NOT EXISTS (SELECT 1 FROM spans WHERE resource = resources.id)
+			AND NOT EXISTS (SELECT 1 FROM logs WHERE resource = resources.id)`
+	})
+	// Deletes the spans of traces that are gone, a bounded number at a time, as one trace can hold a hundred thousand, with the senders and statements only they named; whether there were any.
 	const dropSpans = Effect.fnUntraced(function* () {
-		if (
-			Array.isReadonlyArrayEmpty(
-				yield* sql`DELETE FROM ${sql(StoredSpan.table)} WHERE id IN (
-					SELECT spans.id FROM dropped_traces CROSS JOIN spans ON spans.trace = dropped_traces.trace LIMIT ${REMOVED_SPANS}
-				) RETURNING id`
-			)
-		) {
-			return false
-		}
+		const gone = yield* sql`DELETE FROM ${sql(StoredSpan.table)} WHERE id IN (
+			SELECT spans.id FROM dropped_traces CROSS JOIN spans ON spans.trace = dropped_traces.trace LIMIT ${REMOVED_SPANS}
+		) RETURNING resource, statement`
+		if (Array.isReadonlyArrayEmpty(gone)) return false
+		yield* dropSenders(gone)
+		yield* sql`DELETE FROM statements WHERE id IN ${yield* among(Array.map(gone, Struct.get('statement')))}
+			AND NOT EXISTS (SELECT 1 FROM spans WHERE statement = statements.id)`
 		yield* sql`DELETE FROM ${sql(DroppedTrace.table)} WHERE NOT EXISTS (SELECT 1 FROM spans WHERE trace = dropped_traces.trace)`
 		return true
 	})
@@ -272,20 +284,12 @@ export function ingestionStore(sql: SqlClient.SqlClient) {
 			const victims = sql`(SELECT value FROM json_each(${yield* encodeIds(Array.map(rows, Struct.get('trace')))}))`
 			yield* sql`INSERT INTO ${sql(DroppedTrace.table)} SELECT DISTINCT trace FROM spans WHERE trace IN ${victims}`
 			yield* sql`DELETE FROM ${sql(StoredSpanLink.table)} WHERE trace IN ${victims}`
-			yield* sql`DELETE FROM ${sql(StoredLog.table)} WHERE trace IN ${victims}`
-			yield* sql`DELETE FROM ${sql(StoredTrace.table)} WHERE id IN ${victims}`
+			const logs = yield* sql`DELETE FROM ${sql(StoredLog.table)} WHERE trace IN ${victims} RETURNING resource`
+			const traces = yield* sql`DELETE FROM ${sql(StoredTrace.table)} WHERE id IN ${victims} RETURNING resource`
 			yield* dropSpans()
+			yield* dropSenders([...logs, ...traces])
 			return true
 		}),
-		// Deletes the senders no row names, and at most 64 such statements: a thousand at once held the server up for three seconds. The rest go the next time.
-		dropOrphans: Effect.andThen(
-			sql`DELETE FROM resources WHERE NOT EXISTS (SELECT 1 FROM traces WHERE resource = resources.id)
-				AND NOT EXISTS (SELECT 1 FROM spans WHERE resource = resources.id)
-				AND NOT EXISTS (SELECT 1 FROM logs WHERE resource = resources.id)`,
-			sql`DELETE FROM statements WHERE id IN (
-				SELECT id FROM statements WHERE NOT EXISTS (SELECT 1 FROM spans WHERE statement = statements.id) LIMIT 64
-			)`
-		),
 		dropSpans,
 		retainedSize: SqlSchema.findOne({
 			Request: Schema.Void,

@@ -84,7 +84,7 @@ export class Places extends Context.Service<Places>()('@deslop/trips/rides/serve
 						ImportError.make({cause: Option.some(cause), message: 'The airport list could not be read.'})
 					),
 					Record.get(PlaceCode.make(String.toUpperCase(String.trim(code)))),
-					Effect.fromOption(() => answered(RidesError.make({message: `Unknown airport code ${code}.`})))
+					Effect.fromOption(() => answered(RidesError.make({message: 'The ticket names an unknown airport.'})))
 				)
 				return Place.make({
 					city: Option.some(airport.city),

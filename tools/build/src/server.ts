@@ -81,6 +81,7 @@ const buildClient = Effect.fnUntraced(function* (config: AppConfig['config']) {
 		<link rel="icon" href="/src/icon.svg" />
 		<link rel="apple-touch-icon" href="/apple-touch-icon.png" />
 		<link rel="manifest" href="/manifest.webmanifest" />
+		<link rel="preload" as="font" type="font/woff2" fetchpriority="low" href="../../packages/components/src/web/fonts/geist-pixel-square-latin.woff2" crossorigin />
 		${pipe(
 			config.web.preload,
 			Array.map(name => `<link rel="preload" href="/api/${name}" as="fetch" crossorigin />`),
@@ -164,8 +165,8 @@ const buildApp = Effect.gen(function* () {
 				copy: Array.map(manifest.config.tools, from => ({from, to: 'bin'})),
 				deps: {alwaysBundle: [/./u], onlyBundle: false},
 				entry: ['src/server.ts'],
-				// The icon a server serves at /icon, as its SVG markup, and the fonts an MCP view carries inside its sandboxed page.
-				loader: {'.css': 'empty', '.png': 'dataurl', '.svg': 'text', '.woff2': 'dataurl'},
+				// The icon a server serves at /icon, as its SVG markup.
+				loader: {'.css': 'empty', '.png': 'dataurl', '.svg': 'text'},
 				outputOptions: {entryFileNames: 'server.js'}
 			})
 	})

@@ -24,7 +24,7 @@ import type {Dns} from 'effect/net'
 import {NetAddress} from 'effect/net'
 
 import {fetchDecoded} from '@deslop/runtime/shared/fetch'
-import {answered, withOutcome} from '@deslop/runtime/shared/spans'
+import {answered, answersHere, withOutcome} from '@deslop/runtime/shared/spans'
 
 import {sourceSpanAttributes} from './telemetry.ts'
 
@@ -140,8 +140,6 @@ const readSource = Effect.fnUntraced(function* <A, E>(
 			)
 		),
 		Effect.provideService(HttpClient.TracerDisabledWhen, Function.constTrue),
-		// The source is not a caller of ours: its request carries no trace context, whether or not this attempt keeps a span.
-		Effect.provideService(HttpClient.TracerPropagationEnabled, false),
 		Effect.mapError(cause =>
 			pipe(
 				cause,
@@ -178,8 +176,8 @@ export function ask<A, E>(
 	return Effect.flatMap(publicUrl(url), target =>
 		readSource(target, read).pipe(
 			Effect.tap(found => Effect.annotateCurrentSpan('status', found.status)),
-			// The message is Stash's own words; what the site or the network said can hold the address.
-			Effect.tapError(error => Effect.annotateCurrentSpan('failure', error.message)),
+			// Another try may still answer; when none does, whoever asked fails. The span keeps the message, Stash's own words; what the site or the network said can hold the address.
+			Effect.tapError(() => answersHere(answered({}))),
 			withOutcome,
 			Effect.withSpan('Sources.fetch', {attributes: sourceSpanAttributes(url)}),
 			Effect.filterOrFail(
