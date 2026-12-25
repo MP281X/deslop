@@ -51,8 +51,8 @@ const splitLibraries: Plugin = {
 const keepLicences: Plugin = {
 	name: 'keep-licences',
 	transform: {
-		filter: {code: /MIT License|Copyright \(c\)/u},
-		handler: String.replaceAll(/\/\*\*?(?!!)(?=(?:(?!\*\/)[^])*(?:MIT License|Copyright \(c\)))/gu, '/*!')
+		filter: {code: /MIT License|Copyright \(c\)/iu},
+		handler: String.replaceAll(/(?<=^[\t ]*)\/\*\*?(?!!)(?=(?:(?!\*\/)[^])*(?:MIT License|Copyright \(c\)))/gimu, '/*!')
 	}
 }
 
@@ -157,7 +157,6 @@ const buildClient = Effect.fnUntraced(function* (config: AppConfig['config']) {
 			})
 	})
 	// Packed once and as small as brotli gets, which takes too long to do for each request.
-	yield* fs.remove('dist/packed', {force: true, recursive: true})
 	yield* fs.makeDirectory('dist/packed/assets', {recursive: true})
 	yield* pipe(
 		yield* fs.readDirectory('dist/client/assets'),
@@ -176,6 +175,7 @@ const buildApp = Effect.gen(function* () {
 	const fs = yield* FileSystem.FileSystem
 	const manifest = yield* Schema.decodeEffect(AppConfig)(yield* fs.readFileString('package.json'))
 	// Vite and the pack replace what they write; a part the app no longer has leaves nothing behind.
+	yield* fs.remove('dist/packed', {force: true, recursive: true})
 	yield* (yield* fs.exists('src/web'))
 		? buildClient(manifest.config)
 		: fs.remove('dist/client', {force: true, recursive: true})
