@@ -248,7 +248,7 @@ it.effect(
 		assert.deepStrictEqual((yield* read).restarts, [110 * minute])
 		const cold = yield* Ref.get(fixture.asked)
 		assert.isTrue(Array.some(cold, String.includes('--lines=0')))
-		assert.isTrue(Array.some(cold, String.includes('--since=@')))
+		assert.isTrue(Array.some(cold, line => String.includes(line, '--since=@') && String.includes(line, '--lines=6000')))
 		assert.isTrue(Array.some(cold, line => String.includes(line, '--until=@') && String.includes(line, OPM)))
 		assert.deepStrictEqual(yield* read, {commands: 2, restarts: [110 * minute]})
 		const warm = yield* Ref.get(fixture.asked)

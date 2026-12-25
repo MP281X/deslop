@@ -168,7 +168,7 @@ export function layerRounds(app: {readonly everything: boolean}) {
 					sampling.sampled = true
 					end(endTime, exit)
 				}
-				// What begins under it later, or outlives it, goes the way it went — except a startup child that outlives a clean start and fails, warns or is slow on its own.
+				// What begins under it later, or outlives it, goes the way it went — except a startup child that outlives a clean start and fails, warns or is slow itself.
 				sampling.sampled = false
 				Option.match(MutableRef.get(trace.kept), {
 					onNone: () => {
