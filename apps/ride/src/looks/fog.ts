@@ -49,22 +49,22 @@ vec3 soil(int o, int i) {
 	words: {
 		blade: `
 	float quiet = calm(0.35), k = -b.l.z * 1.7 + (b.r.y - 0.5) * 0.7 * quiet;
-	vec3 c = soil(b.o, k > 0.85 || b.r.w > 0.92 && k > 0.1 && quiet > 0.7 ? 3 : k > 0.32 ? 2 : k > -0.1 ? 1 : 0) * mix(0.85 - 0.35 * quiet, 1.15, b.a.y);
+	vec3 c = soil(b.o, k > 0.85 || b.r.w > 1.23 - 0.31 * quiet && k > 0.1 ? 3 : k > 0.32 ? 2 : k > -0.1 ? 1 : 0) * mix(0.85 - 0.35 * quiet, 1.15, b.a.y);
 	return mix(c * (1.0 - 0.6 * b.shade), vec3(1.0, 0.90, 0.68), max(b.lit * step(0.25, b.r.z + b.lit * 0.3), step(0.35, wave(b.foot, 75.0, 16.0)) * b.a.y));`,
 		cloth: 'return vec4(burn(s, vec3(1.0, 0.58, 0.20), vec3(1.0, 0.93, 0.70)), 0.7);',
 		edge: 'return vec3(0.03, 0.10, 0.16);',
 		figure: `
 	float r = bristle(b.v, b.kind == RIDER ? 1.0 : 0.42), k = dot(b.n, normalize(vec3(0.3, 1.0, -0.2))) + r, e = dot(b.n, SUN) + r * 0.6;
-	if (isHeart(b)) return vec4(mix(vec3(0.62, 0.14, 0.12), mix(vec3(1.0, 0.36, 0.16), vec3(1.0, 0.88, 0.62), crisp(0.7, dot(b.n, normalize(eye.xyz - b.w)) + r)), b.hot), 0.6 + 0.35 * b.hot);
+	vec4 heart = vec4(mix(vec3(0.62, 0.14, 0.12), mix(vec3(1.0, 0.36, 0.16), vec3(1.0, 0.88, 0.62), crisp(0.7, dot(b.n, normalize(eye.xyz - b.w)) + r)), b.hot), 0.6 + 0.35 * b.hot);
 	if (b.kind == RIDER) {
 		vec3 q = mix(b.c * vec3(0.38, 0.42, 0.50) + vec3(0.01, 0.04, 0.08), mix(b.c, vec3(0.88, 0.95, 0.86), 0.4), crisp(0.10, k));
 		return vec4(mix(q, mix(b.c, vec3(1.0, 0.86, 0.62), 0.7), crisp(0.55, e)), 0.3);
 	}
 	// What is soft to land on keeps its colour.
-	float soft = b.kind == TREE ? smoothstep(0.75, 0.88, b.c.r) : 0.0;
+	float soft = b.kind == TREE ? b.hot : 0.0;
 	vec3 q = mix(vec3(luma(b.c)), b.c, 0.25 + 0.65 * soft), c = mix(q * mix(vec3(0.12, 0.20, 0.28), vec3(0.55, 0.45, 0.50), soft) + vec3(0.01, 0.05, 0.09), mix(q, vec3(0.75, 0.88, 0.80), 0.35 - 0.3 * soft) * (0.62 + 0.38 * soft), crisp(0.30, k));
 	if (b.kind == GIANT) c = mix(c, vec3(0.98, 0.70, 0.46), crisp(0.34, e));
-	return vec4(burst(b, c, mix(c, vec3(0.52, 0.68, 0.62), 0.75), vec3(1.0, 0.87, 0.68)), b.kind == GIANT ? 0.4 * smoothstep(40.0, 120.0, b.d) : 0.4 * soft);`,
+	return isHeart(b) ? heart : vec4(burst(b, c, mix(c, vec3(0.52, 0.68, 0.62), 0.75), vec3(1.0, 0.87, 0.68)), b.kind == GIANT ? 0.4 * smoothstep(40.0, 120.0, b.d) : 0.4 * soft);`,
 		ground: `
 	float r = laid(g.p).x, k = -g.l.z * 1.7 + (r - 0.5) * 0.7;
 	vec3 dark = soil(g.o, 0), light = soil(g.o, 2), c = dark * mix(0.75, 1.0, crisp(-0.75, k));
@@ -75,21 +75,22 @@ vec3 soil(int o, int i) {
 	vec2 v = band(g, r);
 	c = mix(c, mix(vec3(0.95, 0.66, 0.40), vec3(1.0, 0.93, 0.72), v.x), v.y);
 	return mix(c, vec3(1.0, 0.90, 0.68), step(0.35, wave(g.w, 75.0, 16.0) + (r - 0.5) * 0.4) * 0.8);`,
-		// First the air, which makes far islands pale, then the cloud before and around them. Its steps follow the ground's height, so they lie on a slope like lines on a map, also where the cloud is thick.
+		// First the air, which makes far islands pale, then the cloud before and around them. Its steps and the soft lines in it follow the ground's height, only its waves bend them, so a slope shows also where the cloud is thick.
 		haze: `
-	vec2 here = level(-eye.z), there = level(-w.z);
-	if (eye.y < here.x) return mix(c, water(1), 1.0 - exp(-d * 0.012));
-	float a = eye.y - here.y, b = w.y - there.y, above = smoothstep(0.0, 9.0, a - TOP);
+	if (eye.y < rim.w) return mix(c, water(1), 1.0 - exp(-d * 0.012));
+	float a = eye.y - air.w, b = w.y - level(-w.z), above = smoothstep(0.0, 9.0, a - TOP);
 	vec3 q = mix(eye.xyz, w, clamp((a - TOP) / max(a - b, 0.1), 0.0, 1.0));
 	vec2 at = vec2(q.x + tm.y * 0.7, org.x - q.z) / 128.0;
 	float far = distance(q, eye.xyz), lod = log2(max(1.0, far * far * 4.0 / (max(a - TOP, 4.0) * tm.w))), n = textureLod(paint, at, lod).b, sun = n - textureLod(paint, at + vec2(0.012, 0.035), lod).b;
-	float line = smoothstep(0.15, 0.85, abs(fract((b + (0.5 - n) * 7.0) / 8.0) - 0.5) * 2.0);
+	float line = smoothstep(0.15, 0.85, abs(fract((b + (0.5 - n) * 7.0 * above) / 8.0) - 0.5) * 2.0);
 	b += (0.5 - n) * 9.0 * above;
-	b = mix(b, floor(b / 2.5 + 0.5) * 2.5, 0.7);
+	float z = b / 2.5;
+	b = mix(b, (floor(z) + smoothstep(0.3, 0.7, fract(z))) * 2.5, 0.7 * (1.0 - smoothstep(120.0, 260.0, d)));
 	float k = 1.0 - exp(-d * under(a, b) * mix(0.006, 0.11, above) * smoothstep(20.0, 95.0, d)), away = (1.0 - exp(-max(0.0, d - 60.0) * 0.0030)) * 0.8;
+	// A heart that broke blows the cloud away round it, for a moment.
 	k *= 0.9 - 0.75 * smoothstep(0.0, 1.0, (last.w * 46.0 - distance(w, last.xyz)) / 12.0) * (1.0 - smoothstep(1.6, 3.0, last.w));
 	vec3 pale = over(4, vec3(0.99, 0.87, 0.74), vec3(0.97, 0.88, 0.72)), cool = over(3, vec3(0.56, 0.75, 0.98), vec3(0.50, 0.70, 0.68));
-	vec3 cloud = mix(mix(cool, pale, 0.6), mix(cool, vec3(1.0, 0.97, 0.88), 0.75), smoothstep(-0.02, 0.05, sun));
+	vec3 cloud = mix(mix(cool, pale, 0.6), mix(cool, vec3(1.0, 0.97, 0.88), 0.75), mix(0.4, smoothstep(-0.02, 0.05, sun), above));
 	cloud = mix(cloud, pale, smoothstep(140.0, 480.0, far));
 	cloud = mix(cloud, cool, 0.32 * line * (1.0 - smoothstep(160.0, 260.0, d)));
 	c = mix(mix(c, mix(cool, pale, away), away), cloud, k);
@@ -103,8 +104,8 @@ vec3 soil(int o, int i) {
 	c = mix(c, over(1, vec3(0.25, 0.45, 0.85), vec3(0.26, 0.49, 0.55)), crisp(0.42, h));
 	c = mix(c, over(0, vec3(0.17, 0.34, 0.74), vec3(0.13, 0.34, 0.43)), crisp(0.66, h));
 	c = mix(mix(c, vec3(1.0, 0.90, 0.70), 0.45 * (1.0 - crisp(0.19, l + n * 0.03))), vec3(1.0, 0.96, 0.82), (1.0 - crisp(0.118, l)) * mix(0.35, 1.0, crisp(0.125, r.y + n * 0.05)));
-	float deep = TOP + level(-eye.z).y - eye.y;
-	return mix(c, over(4, low, vec3(0.97, 0.88, 0.72)), 1.0 - exp(-max(deep, 0.0) * 0.010 / max(r.y, 0.08)));`,
+	c = mix(c, over(4, low, vec3(0.97, 0.88, 0.72)), 1.0 - exp(-max(TOP + air.w - eye.y, 0.0) * 0.010 / max(r.y, 0.08)));
+	return mix(c, vec3(1.0, 0.52, 0.26), clamp(halo(eye.xyz + r * 600.0, 600.0) * 0.9, 0.0, 0.8));`,
 		speck:
 			'return s.made == WIND ? vec4(vec3(0.8, 0.95, 0.9) * 0.35, 0.0) : s.made == EARTH ? vec4(vec3(0.75, 0.88, 0.8) * 0.5, 0.6) : vec4(s.c, 1.0);',
 		spot: `

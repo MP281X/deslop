@@ -5,7 +5,7 @@ import type {Look} from './look.ts'
 import {COMMON, GROUND} from './paint.ts'
 
 // Body: anything of clay. c its colour, n which way it faces, r which way that spot faced when it was sculpted, v where on the clay, w where in the world, d how far away, size metres for one of v.
-// hot: how much its heart glows, or how near the heart this piece was. part: which clay, INSIDE where a giant broke open and in patches of its heart, 0 and 1 the cloth of a GIANT, trunk and leaves of a TREE and from 2 on the stones that float. who: which rider or giant. A kind a look does not know looks like the rest.
+// hot: how much its heart glows, how near the heart this piece was, or 1 for a TREE that is a soft cap. part: which clay, INSIDE where a giant broke open and in patches of its heart, 0 and 1 the cloth of a GIANT, trunk and leaves of a TREE and from 2 on the stones that float. who: which rider or giant. A kind a look does not know looks like the rest.
 // Land: l is how the light falls, see lay in paint.ts. o: where the colours of this place begin in `tone`: 0 to 5 its ground from deep shade to full light, 6 and 7 warm patches, 8 and 9 tall blades, root and tip, 10 bare rock. rock: how bare it is. vein: metres beside the bright band, how much of the band there is, and how high water stands.
 // Blade: l and o as for Land, a is this corner, x across, y 0 at the root and 1 at the tip. foot where it stands, r its rank and three chances of its own, grow how much of it one sees so far away and in this land, lit how much it stands on the bright band, high how tall it may be before it is in the way, shade a rider's shadow, push how riders bend it, wind how the wind does.
 // Cloth: along metres from the neck, across 0 to 1, front the outer side.

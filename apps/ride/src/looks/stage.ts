@@ -499,6 +499,9 @@ export class Stage {
 			)
 		}
 		this.colour(world, camera.origin)
+		const eye = camera.origin - camera.eye[2]
+		this.frame[55] = world.land.water(eye)
+		this.frame[59] = world.land.base(eye)
 		this.gl.bindBuffer(this.gl.UNIFORM_BUFFER, this.shared)
 		this.gl.bufferSubData(this.gl.UNIFORM_BUFFER, 0, this.frame)
 		this.gl.viewport(0, 0, camera.width, camera.height)
