@@ -31,7 +31,7 @@ import type {Release} from './contract.ts'
 import {diagnosticReads, toTelemetryError} from './diagnostics.ts'
 import {migrations} from './migrations.ts'
 import {foundOperations} from './range.ts'
-import type {RangeFrame} from './range.ts'
+import type {RangeFrame, Usual} from './range.ts'
 import {QuarterRuns, RunColumns, countedRuns, talliesOf, usesOf} from './runs.ts'
 import type {CountedRuns, Week} from './runs.ts'
 import {appOf} from './senders.ts'
@@ -147,21 +147,42 @@ export class Telemetry extends Context.Service<Telemetry>()('@deslop/scope/telem
 				LEFT JOIN spans AS broken ON broken.trace = traces.id AND broken.span = traces.broken
 			`
 		})
-		// What each operation usually took before the range, by its id.
+		// What the operations asked about usually took before each range. That hardly moves within a day and costs far more to read than the range itself, so it is read again every ten minutes, and at once for an operation new since.
+		const known = yield* Cache.make({
+			capacity: 6,
+			lookup: (_: Range) => Ref.make({asked: HashSet.empty<string>(), usual: {}}),
+			timeToLive: '10 minutes'
+		})
 		const readUsual = Effect.fnUntraced(function* (
-			picked: readonly OperationKey[],
-			range: {readonly cutoff: DateTime.Utc; readonly settledBefore: DateTime.Utc}
+			range: Range,
+			counted: readonly CountedRuns[],
+			frame: {readonly cutoff: DateTime.Utc; readonly settledBefore: DateTime.Utc}
 		) {
+			const held = yield* Cache.get(known, range)
+			const before = yield* Ref.get(held)
+			const missing = pipe(
+				counted,
+				Array.map(Struct.get('key')),
+				Array.filter(key => !HashSet.has(before.asked, OperationKey.id(key)))
+			)
 			// A few at a time: a query holds the server up until it ends.
-			return yield* pipe(
-				picked,
+			const found = yield* pipe(
+				missing,
 				Array.chunksOf(32),
-				Effect.forEach(some => Effect.andThen(Effect.yieldNow, listUsualBaselines({...range, picked: some})), {
+				Effect.forEach(picked => Effect.andThen(Effect.yieldNow, listUsualBaselines({...frame, picked})), {
 					concurrency: 1
 				}),
-				Effect.map(Array.flatten),
-				Effect.map(Record.fromIterableWith(row => [OperationKey.id(row), row.usualMs]))
+				Effect.map(Array.flatten)
 			)
+			const usual: Usual = {
+				...before.usual,
+				...Record.fromIterableWith(found, row => [OperationKey.id(row), row.usualMs])
+			}
+			yield* Ref.set(held, {
+				asked: HashSet.union(before.asked, HashSet.fromIterable(Array.map(missing, OperationKey.id))),
+				usual
+			})
+			return usual
 		})
 		// The last day but for its last two hours, which what arrives late hardly changes: every look at how the apps stand reads the rest alone.
 		const pastDay = yield* Effect.cachedWithTTL(
@@ -246,27 +267,10 @@ export class Telemetry extends Context.Service<Telemetry>()('@deslop/scope/telem
 					? pipe(RANGE_DURATIONS[range], Duration.divideUnsafe(3600), Duration.min(Duration.seconds(20)))
 					: 0
 		})
-		// The last day beside what each of its operations usually takes. That hardly moves within a day and costs far more to read than the day itself, so it is read again every ten minutes, and at once for an operation new since.
-		const known = yield* Ref.make({asked: HashSet.empty<string>(), until: DateTime.makeUnsafe(0), usual: {}})
+		// The last day beside what each of its operations usually takes.
 		const readDay = Effect.gen(function* () {
 			const frame = yield* Cache.get(ranges, '24h')
-			const now = yield* DateTime.now
-			const held = yield* Ref.get(known)
-			const before = DateTime.isLessThan(now, held.until)
-				? held
-				: {asked: HashSet.empty<string>(), until: DateTime.add(now, {minutes: 10}), usual: {}}
-			const missing = pipe(
-				frame.counted,
-				Array.map(Struct.get('key')),
-				Array.filter(key => !HashSet.has(before.asked, OperationKey.id(key)))
-			)
-			const usual = {...before.usual, ...(yield* readUsual(missing, frame))}
-			yield* Ref.set(known, {
-				asked: HashSet.union(before.asked, HashSet.fromIterable(Array.map(missing, OperationKey.id))),
-				until: before.until,
-				usual
-			})
-			return {...frame, usual} satisfies RangeFrame
+			return {...frame, usual: yield* readUsual('24h', frame.counted, frame)} satisfies RangeFrame
 		})
 		const listQuarterRuns = SqlSchema.findAll({
 			Request: Schema.Struct({first: Schema.Int, last: Schema.Int}),
@@ -327,7 +331,7 @@ export class Telemetry extends Context.Service<Telemetry>()('@deslop/scope/telem
 				: readRange(asked.since, {senders, streams: asked.streams})
 			const page = pick(range.counted)
 			// How long a subscription is held open has no usual.
-			const usual = yield* readUsual(asked.streams ? [] : Array.map(page.items, Struct.get('key')), range)
+			const usual = yield* asked.streams ? Effect.succeed({}) : readUsual(asked.since, page.items, range)
 			const runs = Array.flatMap(page.items, counted => [counted.slowest, ...Option.toArray(counted.newestFailure)])
 			return {
 				nextOffset: page.nextOffset,
