@@ -111,7 +111,7 @@ public struct SidebarPage<Content: View>: View {
                   .axisBehavior(.verticalPreferred)
                   .sharedBackgroundVisibility(.hidden)
               }
-              button(tool)
+              button(pose.window)
               if !apart { warning(pose) }
             }
         }
@@ -208,9 +208,9 @@ public struct SidebarPage<Content: View>: View {
   }
 
   // The way there and the way back are two, as the bar keeps an item as it first drew it.
-  private func button(_ tool: SidebarTool?) -> some ToolbarContent {
-    ForEach([tool].compactMap(\.self), id: \.title) { tool in
-      ToolbarItem(placement: .topBarTrailing) { Button(tool.title, systemImage: tool.symbol, action: tool.act).tint(.primary) }
+  private func button(_ window: String) -> some ToolbarContent {
+    ForEach([tool].compactMap(\.self).map { (tool: $0, key: Drawn(shown: $0.title, ink: accent, window: window)) }, id: \.key) { drawn in
+      ToolbarItem(placement: .topBarTrailing) { Button(drawn.tool.title, systemImage: drawn.tool.symbol, action: drawn.tool.act).tint(.primary) }
         .axisBehavior(.verticalPreferred)
     }
   }
@@ -458,7 +458,7 @@ private struct SidebarRail: View {
             .background(AnyShapeStyle(Color(uiColor: .systemRed)), in: .capsule)
             .fixedSize()
             // Three signs would cover half of the symbol, so they stand over it.
-            .offset(x: many ? 8 : 7, y: many ? -9 : -5)
+            .offset(x: many ? 3 : 7, y: many ? -9 : -5)
         }
       }
   }
