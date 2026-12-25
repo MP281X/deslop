@@ -57,6 +57,8 @@ struct LineRide: Decodable, Equatable, Identifiable {
 
     // It has nothing to be boarded with.
     var bare: Bool { !reading && codes.isEmpty && opens == nil }
+    // Its codes, or their place while its ticket is read.
+    var shows: Bool { reading || !codes.isEmpty }
   }
 
   var aboard: Bool
