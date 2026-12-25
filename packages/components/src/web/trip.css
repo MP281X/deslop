@@ -441,7 +441,7 @@
 	gap: 16px;
 }
 /* In the middle of their side, however wide. */
-.ui-opened > :is(.ui-codes, .ui-empty) {
+.ui-opened > .ui-codes {
 	max-width: none;
 }
 /* Whose they are, wherever the line has been scrolled to. */

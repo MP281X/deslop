@@ -221,8 +221,6 @@ private struct LinesPage: View {
   @State private var place = ScrollPosition(idType: String.self)
   // The rides in sight.
   @State private var seen: [String] = []
-  // Whether the following days last stood on their own side.
-  @State private var parted = false
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @Environment(\.dynamicTypeSize) private var type
   @ScaledMetric private var row = SharedTray.row
@@ -253,27 +251,30 @@ private struct LinesPage: View {
         .scrollPosition($place, anchor: .top)
         .onScrollTargetVisibilityChange(idType: String.self) { seen = $0 }
         // Days that join or leave this side do it at once: while they grow, the way to one of them leads nowhere.
-        .transaction(value: page.opened?.id) { if apart || parted { $0.animation = nil } }
-        .onChange(of: apart, initial: true) { parted = apart }
-        if let first = next.first?.first {
-          ScrollView {
-            LazyVGrid(columns: Array(repeating: GridItem(spacing: 0, alignment: .top), count: columns - 1), spacing: 40) {
-              // One day after another, not the row across.
-              ForEach(next, id: \.first?.id) { day in VStack(spacing: 0) { days(day, width) }.accessibilityElement(children: .contain) }
+        .transaction(value: apart) { $0.animation = nil }
+        .transaction(value: page.opened?.id) { if apart { $0.animation = nil } }
+        // One takes the other's place.
+        if apart || beside {
+          ZStack {
+            if let first = next.first?.first {
+              ScrollView {
+                LazyVGrid(columns: Array(repeating: GridItem(spacing: 0, alignment: .top), count: columns - 1), spacing: 40) {
+                  // One day after another, not the row across.
+                  ForEach(next, id: \.first?.id) { day in VStack(spacing: 0) { days(day, width) }.accessibilityElement(children: .contain) }
+                }
+              }
+              // After another ride they start anew.
+              .id(first.id)
+            }
+            if beside, let ride = page.opened, let open = ride.open {
+              VStack(spacing: 16) {
+                RideCodes(open: open, zoom: zoom, scan: actions.board)
+                // Whose they are, wherever the line has been scrolled to.
+                Text(ride.number).font(.headline).foregroundStyle(.secondary).accessibilityHidden(true)
+              }
+              .padding(24)
             }
           }
-          // After another ride they start anew.
-          .id(first.id)
-        } else if apart {
-          Spacer(minLength: 0)
-        }
-        if beside, let ride = page.opened, let open = ride.open {
-          VStack(spacing: 16) {
-            RideCodes(open: open, zoom: zoom, scan: actions.board)
-            // Whose they are, wherever the line has been scrolled to.
-            Text(ride.number).font(.headline).foregroundStyle(.secondary).accessibilityHidden(true)
-          }
-          .padding(24)
           .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
       }
