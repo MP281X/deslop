@@ -277,6 +277,13 @@ export class Tile extends Schema.Class<Tile, {readonly brand: unique symbol}>('c
 	}
 }
 
+// The tiles one of them holds, where a screen stands each on its own, small, in its place.
+export type SmallTiles = {
+	readonly holder: TileId
+	// About how many, for the shapes before the first answer.
+	readonly likely: number
+}
+
 // A whole screen, described once: the web, the iPhone and the card in T3 each draw this.
 export class Wall extends Schema.Class<Wall, {readonly brand: unique symbol}>('components/Wall')({
 	// A week of each tile, which the page draws in place of its tiles and lists.
@@ -307,12 +314,13 @@ export class Wall extends Schema.Class<Wall, {readonly brand: unique symbol}>('c
 	}
 
 	// Before the first answer: about as many empty tiles, or rows of squares by their ids, the same marks over quiet squares.
-	static waiting(tiles: number | readonly string[]) {
+	static waiting(tiles: number | readonly string[], small: Option.Option<SmallTiles> = Option.none()) {
 		const bare = Predicate.isNumber(tiles)
-		const ids = bare ? Array.makeBy(tiles, at => `${at}`) : tiles
+		const likely = Option.match(small, {onNone: Function.constant(0), onSome: Struct.get('likely')})
+		const ids = bare ? Array.makeBy(tiles + likely, at => `${at}`) : tiles
 		return Wall.make({
 			squares: bare ? Option.none() : Option.some(Squares.waiting(ids)),
-			tiles: Array.map(ids, id =>
+			tiles: Array.map(ids, (id, at) =>
 				Tile.make({
 					dimmed: true,
 					facts: [],
@@ -321,6 +329,11 @@ export class Wall extends Schema.Class<Wall, {readonly brand: unique symbol}>('c
 					hours: [],
 					id: TileId.make(id),
 					name: bare ? '' : appTitle(id),
+					within: pipe(
+						small,
+						Option.filter(() => bare && at >= tiles),
+						Option.map(Struct.get('holder'))
+					),
 					words: ''
 				})
 			)
@@ -473,44 +486,65 @@ export type WallScreenOptions = {
 }
 
 // Where a wall stands and whether one of its tiles is opened.
+type WallShape = {readonly columns: number; readonly lead: {readonly across: number; readonly down: number}}
+
 export type Stand = {readonly health: Health; readonly opened: boolean; readonly wide: boolean}
+
+// Of the plans there is room for, the one that leaves the last tile the fewest cells to fill beside its own.
+function evenest(count: number, plans: Array.NonEmptyReadonlyArray<WallShape>) {
+	return Array.min(
+		plans,
+		Order.mapInput(Order.Number, (plan: WallShape) => {
+			const cells = Number.decrement(count) + plan.lead.across * plan.lead.down
+			return Math.ceil(cells / plan.columns) * plan.columns - cells
+		})
+	)
+}
 
 function columnsOf(count: number, options: Stand) {
 	if (count <= 1) return {columns: 1, lead: ONE}
 	if (options.opened) {
 		return {columns: 5, lead: {across: 3, down: Number.max(1, Math.ceil(Number.decrement(count) / 2))}}
 	}
-	if (options.health === 'odd') return {columns: 3, lead: {across: 2, down: 1}}
+	if (options.health === 'odd') {
+		return evenest(count, [
+			{columns: 3, lead: {across: 2, down: 1}},
+			{columns: 3, lead: {across: 2, down: 2}}
+		])
+	}
 	// As tall as the tiles beside it, up to three.
 	if (options.health === 'broken') {
-		return {columns: 4, lead: {across: 3, down: Number.clamp(Number.decrement(count), {maximum: 3, minimum: 1})}}
+		const most = Number.decrement(count)
+		return evenest(count, [
+			{columns: 4, lead: {across: 3, down: Number.min(most, 3)}},
+			{columns: 4, lead: {across: 3, down: Number.min(most, 2)}}
+		])
 	}
 	if (options.wide) {
-		// Of the columns an open Duo has room for, those that leave the last tile the least to fill.
-		const evenest = Array.min(
-			[4, 5, 3],
-			Order.mapInput(Order.Number, (columns: number) => Math.ceil(count / columns) * columns - count)
-		)
-		return {columns: count > 4 ? evenest : count, lead: ONE}
+		if (count <= 4) return {columns: count, lead: ONE}
+		return evenest(count, [
+			{columns: 4, lead: ONE},
+			{columns: 5, lead: ONE},
+			{columns: 3, lead: ONE}
+		])
 	}
 	return {columns: count > 8 ? 3 : 2, lead: ONE}
 }
 
-// Trouble takes the largest piece and the last tile what is left. `wide` is an open Duo or a desktop, where an opened tile stands beside the rest.
+// Trouble takes the largest piece; the last tile takes what is left, so none is empty. `wide` is an open Duo or a desktop, where an opened tile stands beside the rest.
 export function planOf(count: number, options: Stand) {
-	const plan = columnsOf(count, {...options, opened: options.opened && options.wide})
-	const cells = Number.decrement(count) + plan.lead.across * plan.lead.down
-	return {...plan, last: 1 + (Math.ceil(cells / plan.columns) * plan.columns - cells)}
+	return columnsOf(count, {...options, opened: options.opened && options.wide})
 }
 
-// The two plans a screen may need: folded or on a phone, and open.
-export function plansOf(wall: Wall, id: Option.Option<string>) {
+// The two plans a screen may need: folded or on a phone, and open, where a small tile opens among the large ones.
+export function plansOf(wall: Wall, id: Option.Option<string>, small: readonly Tile[] = []) {
 	const health = Wall.health(wall)
 	const count = Wall.drawn(wall, id).length
+	const joins = Array.some(small, tile => Option.contains(id, tile.id)) ? 1 : 0
 	const options = {opened: Option.isSome(id)}
 	return {
 		narrow: planOf(count, {...options, health, wide: false}),
-		wide: planOf(count, {...options, health, wide: true})
+		wide: planOf(count + joins, {...options, health, wide: true})
 	}
 }
 
