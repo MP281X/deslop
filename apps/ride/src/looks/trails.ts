@@ -20,10 +20,10 @@ const vec3 POLE = vec3(0.225, 0.581, -0.782);
 vec3 way(float slope) {
 	vec3 up = mix(vec3(1.0, 0.16, 0.42), vec3(0.62, 0.20, 1.0), smoothstep(-0.02, 0.22, slope));
 	up = mix(up, vec3(0.12, 0.50, 1.0), smoothstep(0.18, 0.55, slope));
-	return mix(up, mix(vec3(1.0, 0.50, 0.12), vec3(1.0, 0.88, 0.52), smoothstep(-0.12, -0.6, slope)), smoothstep(0.0, -0.10, slope));
+	return mix(up, mix(vec3(1.0, 0.50, 0.12), vec3(1.0, 0.82, 0.38), smoothstep(-0.12, -0.6, slope)), smoothstep(0.0, -0.10, slope));
 }
 vec3 lines(vec2 p, float d) {
-	float g = (p.x + sin(p.y * TURN * 5.0) * 1.6) / 1.6, i = floor(g), r = h1(i), a = max(fwidth(g), 0.01), f = abs(fract(g) - 0.5 + (r - 0.5) * 0.5), w = 0.04 + 0.07 * r * r + d * 0.0007;
+	float g = (p.x + sin(p.y * TURN * 2.0) * 2.4) / 1.6, i = floor(g), r = h1(i), a = max(fwidth(g), 0.01), f = abs(fract(g) - 0.5 + (r - 0.5) * 0.5), w = 0.04 + 0.07 * r * r + d * 0.0007;
 	float on = step(0.16, h1(i + 0.5)), k = 1.0 - smoothstep(w, w + a, f);
 	return vec3(k * on, on * (0.35 + 0.65 * r) * exp(-f * 5.0), r);
 }
@@ -60,9 +60,9 @@ vec3 stars(float away, float round, float n, float seed) {
 	words: {
 		blade: `
 	float t = b.a.y;
-	vec3 k = lines(b.p, b.d), c = way(b.l.z);
-	c = c * mix(b.r.w > 0.7 ? 0.85 : 0.34, 1.1, step(0.4, k.x)) + lamps(b.p) * 0.6;
-	c = mix(vec3(0.05, 0.04, 0.14), c, t * t);
+	vec3 k = lines(b.p, b.d), c = way(max(b.l.z, -0.35));
+	c = mix(c * vec3(0.42, 0.20, 0.36) + vec3(0.02, 0.0, 0.05), c, max(b.r.w > 0.7 ? 0.45 * calm(0.3) : 0.0, k.x)) + lamps(b.p) * 0.5;
+	c = mix(vec3(0.05, 0.04, 0.14), c, max(t * t, k.x * 0.8 + k.y * 0.15));
 	return mix(c, vec3(1.0, 0.8, 0.5), step(0.35, wave(b.foot, 75.0, 16.0)) * t);`,
 		cloth: `
 	vec3 c = burn(s, vec3(1.0, 0.8, 0.4), vec3(1.0, 0.97, 0.85));
@@ -76,7 +76,7 @@ vec3 stars(float away, float round, float n, float seed) {
 		return vec4(mix(q, mix(b.c, crew[b.who].rgb, 0.35) + 0.12, crisp(0.55, k)), 0.0);
 	}
 	vec3 v = b.v * b.size;
-	float y = v.y * 0.8 + sin(v.x * 0.9 + v.z * 0.6) * 0.35, a = max(fwidth(y), 0.02), f = abs(fract(y) - 0.5), pale = smoothstep(0.55, 0.75, luma(b.c)), l = (1.0 - smoothstep(0.07, 0.07 + a, f)) * (1.0 - smoothstep(0.35, 0.8, a));
+	float y = v.y * 0.55 + sin(v.x * 0.9 + v.z * 0.6) * 0.25, a = max(fwidth(y), 0.02), f = abs(fract(y) - 0.5), pale = smoothstep(0.55, 0.75, luma(b.c)), l = (1.0 - smoothstep(0.07, 0.07 + a, f)) * (1.0 - smoothstep(0.35, 0.8, a));
 	vec3 q = mix(vec3(0.06, 0.06, 0.17), b.c * 0.42 + vec3(0.03, 0.03, 0.14), crisp(-0.05, k));
 	float near = min(distance(hearts[0].xyz, b.w), distance(hearts[1].xyz, b.w));
 	vec3 c = mix(vec3(0.70, 0.24, 1.0), vec3(0.20, 0.50, 1.0), h1(floor(y)));
