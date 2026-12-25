@@ -8,22 +8,18 @@ import {SymbolName} from './model.ts'
 import type {AccountSignOut, Press, QuestionOptions, Selection} from './model.ts'
 import type {PaneRead} from './panes.ts'
 import type {WallRange} from './range.ts'
+import {APP_TINTS} from './tokens.ts'
 import type {Scheme} from './tokens.ts'
-
-// Each app's own colour, which its last 24 hours are drawn in, beside its mark.
-const TILE_COLORS: Record.ReadonlyRecord<string, Record.ReadonlyRecord<Scheme, string>> = {
-	deploy: {dark: '#c9905f', light: '#9c6238'},
-	gateway: {dark: '#ee8aa2', light: '#d5688a'},
-	opm: {dark: '#e9b99c', light: '#c98a66'},
-	portfolio: {dark: '#d8d8dc', light: '#4a4a4f'},
-	'purcit-in-ostarie': {dark: '#ffaf7d', light: '#e58a5c'},
-	scope: {dark: '#9be4df', light: '#3aa8a2'},
-	stash: {dark: '#e8c06e', light: '#d29a35'},
-	trips: {dark: '#ff9a5c', light: '#ef7d31'}
-}
 
 // What an ordinary tile takes of a wall.
 const ONE = {across: 1, down: 1} as const
+
+// Each app's own colour, which its last 24 hours are drawn in, beside its mark.
+const TILE_COLORS: Record.ReadonlyRecord<string, Record.ReadonlyRecord<Scheme, string>> = {
+	...APP_TINTS,
+	portfolio: {dark: '#d8d8dc', light: '#4a4a4f'},
+	'purcit-in-ostarie': {dark: '#ffaf7d', light: '#e58a5c'}
+}
 
 // How something stands: as usual, unlike its usual, or not working.
 export type Health = typeof Health.Type

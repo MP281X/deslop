@@ -2,13 +2,27 @@ import {assert, it} from '@effect/vitest'
 
 import {Array, Function, Number, Option, Record, String, Tuple, pipe} from 'effect'
 
-import {iphonePalettes, Scheme} from '#src/shared/tokens.ts'
+import {APP_TINTS, iphonePalettes, Scheme} from '#src/shared/tokens.ts'
 import TOKENS from '#src/web/tokens.css?raw'
 
 // Each variable `tokens.css` declares, by name, as written.
 const declared = pipe(
 	Array.fromIterable(String.matchAll(TOKENS, /--(?<name>[a-z-]+):\s*(?<value>[^;]+);/gu)),
 	Array.map(found => Tuple.make(found.groups?.['name'] ?? '', String.trim(found.groups?.['value'] ?? ''))),
+	Record.fromEntries
+)
+
+// Each app's `[data-app='...']` accent pair declared in `tokens.css`.
+const appAccents = pipe(
+	Array.fromIterable(
+		String.matchAll(
+			TOKENS,
+			/\[data-app='(?<app>[a-z-]+)'\]\s*\{\s*--accent:\s*light-dark\((?<light>#[0-9a-f]{6}),\s*(?<dark>#[0-9a-f]{6})\);/gu
+		)
+	),
+	Array.map(found =>
+		Tuple.make(found.groups?.['app'] ?? '', {dark: found.groups?.['dark'] ?? '', light: found.groups?.['light'] ?? ''})
+	),
 	Record.fromEntries
 )
 
@@ -160,4 +174,26 @@ it('keeps every iPhone text colour at 4.5:1 on its canvas, groups and selected r
 		),
 		[]
 	)
+})
+
+function accentFailing(app: string, pair: Record<Scheme, string>, scheme: Scheme) {
+	const accent = hex(pair[scheme])
+	return pipe(
+		[
+			Tuple.make('web canvas', resolve('canvas', scheme, Tuple.make(0, 0, 0))),
+			Tuple.make('web panel', resolve('panel', scheme, Tuple.make(0, 0, 0))),
+			Tuple.make('iphone canvas', hex(iphonePalettes[scheme].canvas)),
+			Tuple.make('iphone group', hex(scheme === 'dark' ? '#1c1c1e' : '#ffffff'))
+		],
+		Array.filter(surface => contrast(accent, surface[1]) < 4.5),
+		Array.map(surface => `${app} ${scheme} on ${surface[0]}`)
+	)
+}
+
+it('keeps web and iPhone app colours in sync and at 4.5:1 on every surface and filled control', () => {
+	assert.deepStrictEqual(appAccents, APP_TINTS)
+	const bad = Array.flatMap(Record.toEntries(APP_TINTS), entry =>
+		Array.flatMap(Scheme.literals, scheme => accentFailing(entry[0], entry[1], scheme))
+	)
+	assert.deepStrictEqual(bad, [])
 })

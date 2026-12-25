@@ -8,14 +8,14 @@ export const Scheme = Schema.Literals(['light', 'dark'])
 export type Tone = typeof Tone.Type
 export const Tone = Schema.Literals(['healthy', 'warning', 'error', 'progress'])
 
-// Each app's one muted, earthy tint, light and dark: only the control that is active, such as the section shown, and nothing else takes it. Never blue or purple.
+// Each app's own colour, light and dark: only the control that is active, such as the section shown, and nothing else takes it. Never blue or purple.
 export const APP_TINTS = {
-	deploy: {dark: '#c49a7a', light: '#7f4a2c'},
-	gateway: {dark: '#ee8aa2', light: '#b0476b'},
-	opm: {dark: '#c2a06a', light: '#6f5220'},
-	scope: {dark: '#9be4df', light: '#1f7f7c'},
-	stash: {dark: '#e8c06e', light: '#8a6210'},
-	trips: {dark: '#8fb39b', light: '#3c6a4d'}
+	deploy: {dark: '#8fd694', light: '#1f7334'},
+	gateway: {dark: '#ff86a8', light: '#b82e5c'},
+	opm: {dark: '#ffd21f', light: '#806200'},
+	scope: {dark: '#6fe3e0', light: '#0f7673'},
+	stash: {dark: '#efe6d3', light: '#665b48'},
+	trips: {dark: '#ff9a5c', light: '#a84810'}
 } as const satisfies Record<string, Record<Scheme, string>>
 
 // The iPhone's grouped list, as iOS draws it, under the same names where the role is the same.
