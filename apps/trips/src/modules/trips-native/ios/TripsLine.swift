@@ -203,7 +203,8 @@ struct RideStretch: View {
         let bend = Bend(from: lanes.x(leg), to: last ? lanes.x(leg) : lanes.x(leg + 1), tail: tail, on: last ? 1 : Self.reach)
         bend.stroke(Ink.track, lineWidth: LineLanes.thick)
         // Its light goes out while the next one comes into sight, so the page never goes dark between two.
-        bend.stroke(Color.primary, lineWidth: LineLanes.thick).animation(Motion.swap) { $0.opacity(bright ? 1 : 0) }
+        // It starts a little higher, or the grey under it would show as a hair across the line.
+        bend.stroke(Color.primary, lineWidth: LineLanes.thick).padding(.top, -1).animation(Motion.swap) { $0.opacity(bright ? 1 : 0) }
       }
       if last { stop(ride.to, change: nil, lit: bright, above: own, below: .none) }
     }
