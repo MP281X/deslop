@@ -1,7 +1,7 @@
 import {Array, Function, Number, Option, Predicate, Struct} from 'effect'
 
 import {couldNotLoad, readingOf} from '@deslop/components/format'
-import {Modifier} from '@deslop/components/native/modifiers'
+import {Modifier, SECONDARY} from '@deslop/components/native/modifiers'
 import {unavailable} from '@deslop/components/native/states'
 import {packageView, system} from '@deslop/components/native/swift-ui'
 import {STATE_SYMBOLS} from '@deslop/components/sections'
@@ -37,6 +37,7 @@ function pageView(screen: OpmScreen, page: Page) {
 			.prop('systemName', STATE_SYMBOLS.picture)
 			.prop('modifiers', [
 				Modifier.cases.font.make({textStyle: Option.some('title')}),
+				SECONDARY,
 				FILL,
 				Modifier.cases.accessibilityLabel.make({label: PAGE_WORDS.gone(page.page)})
 			])

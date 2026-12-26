@@ -511,7 +511,7 @@ private struct PictureFace: View {
   private var picture: some View {
     if let mark = content.mark, mark.kind == .picture, mark.source != nil {
       MarkPicture(mark: mark, fill: true, upright: outline.isSlanted, strength: faded ? 0.3 : 1) {
-        if $0 { words } else { centred(ProgressView()) }
+        if $0 { words } else { centred(ProgressView().tint(.secondary)) }
       }
     } else if outline.isSlanted {
       // Its number says which it is.

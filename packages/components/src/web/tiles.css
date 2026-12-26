@@ -45,13 +45,18 @@
 .ui-tile-wait {
 	width: 16px;
 	height: 16px;
+	border-radius: 50%;
+	/* Its track, which shows also while it stands still. */
+	box-shadow: inset 0 0 0 2px var(--press);
 	content-visibility: auto;
 }
 .ui-tile-wait > .ui-spinner {
 	animation-delay: 0s, 300ms;
 }
+/* A picture that is there still takes a moment to draw, over it. */
 [data-drawn] + .ui-tile-wait {
 	display: none;
+	transition: display 300ms allow-discrete;
 }
 
 /* A picture that is missing leaves what it is. */
@@ -163,9 +168,21 @@
 		clip-path: polygon(var(--x0) var(--y0), var(--x1) var(--y1), var(--x2) var(--y2), var(--x3) var(--y3));
 	}
 
+	.ui-tile-cover {
+		isolation: isolate;
+	}
+	.ui-tile-wait {
+		z-index: -1;
+	}
+
 	/* A face is mostly in a cover's upper half. */
 	.ui-tile-cover > img {
 		object-position: 50% 25%;
+	}
+
+	/* Nothing of it before all of it, as the spinner stands there. */
+	.ui-tile-cover > img:not([data-drawn]) {
+		opacity: 0;
 	}
 
 	/* In the middle of what the slants leave of it. */
