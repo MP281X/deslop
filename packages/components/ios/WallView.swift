@@ -1199,6 +1199,8 @@ private struct OpenedTile: View {
       .onAppear(perform: resume)
       // A fold gives a card that stays another width, and may leave it no room to scroll until the next.
       .onScrollGeometryChange(for: CGFloat.self) { $0.containerSize.width } action: { _, _ in resume() }
+      // Chosen anew while it still stood beside the last one.
+      .onChange(of: active) { if active, places.rows[tile.id] == nil { place.scrollTo(edge: .top) } }
       .onScrollPhaseChange { before, _ in
         if before == .interacting || before == .decelerating { places.rows[tile.id] = place.viewID(type: String.self) }
       }

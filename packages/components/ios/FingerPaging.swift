@@ -1,6 +1,6 @@
 import SwiftUI
 
-// iOS's own paging counts a flick from where the row would coast to, so a page brought back at normal speed goes one too far. This counts from where the finger left it: on to the page a flick points to, else to the nearest, and never past the one it was brought back to.
+// iOS's own paging counts a flick from where the row would coast to, so a page brought back at normal speed goes one too far. This counts from where the finger left it: on to the page a flick points to, else to the nearest.
 private struct FingerPaging: ScrollTargetBehavior {
   // In pages: where the row is, where the finger took it, and the farthest it went from there. Nothing is drawn from them.
   final class Row {
@@ -17,8 +17,9 @@ private struct FingerPaging: ScrollTargetBehavior {
     let flick = context.velocity.dx * (context.layoutDirection == .rightToLeft ? -1 : 1)
     // Still, or sent by the app, it is already told where to stand.
     guard width > 0, flick != 0 else { return PagingScrollTargetBehavior().updateTarget(&target, context: context) }
-    let back = (row.farthest - row.from) * (row.at - row.from) < 0
-    let page = back ? row.from.rounded() : row.at.rounded(abs(flick) < 0.2 ? .toNearestOrAwayFromZero : flick > 0 ? .up : .down)
+    // Brought back past where it began, only half a page more is meant for the next.
+    let past = (row.farthest - row.from) * (row.at - row.from) < 0
+    let page = row.at.rounded(past || abs(flick) < 0.2 ? .toNearestOrAwayFromZero : flick > 0 ? .up : .down)
     target.rect.origin.x = min(max(page * width, 0), context.contentSize.width - width)
   }
 }
