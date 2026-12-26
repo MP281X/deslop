@@ -141,7 +141,7 @@ const NOTES = [
 		saved: '2026-12-16T09:12:00Z',
 		status: 'ready',
 		summary: 'Two base colours and one accent, only on the primary action.',
-		tags: ['design', 'color'],
+		tags: ['interface', 'colors-fonts'],
 		title: 'Picking a palette for a dense tool',
 		url: 'https://example.com/palette'
 	},
@@ -159,7 +159,7 @@ const NOTES = [
 		saved: '2026-12-14T07:05:00Z',
 		status: 'failed',
 		summary: 'The page answered 403.',
-		tags: ['web'],
+		tags: ['software'],
 		title: 'A very long title that has to wrap or truncate when the host gives the reply a phone-sized width'
 	}
 ]
@@ -192,8 +192,7 @@ const VIEWS = [
 				note =>
 					`(${quoted(note.id)}, ${Date.parse(note.saved)}, 'Website', ${quoted(note.status)}, ${quoted(note.title)}, ${quoted(note.summary)}, '', ${quoted(note.url)}, ${note.status === 'failed' ? quoted('The link answered with status 403.') : 'NULL'})`
 			).join(', ')}`,
-			`INSERT OR IGNORE INTO tags (name) VALUES ('design'), ('color'), ('web')`,
-			`INSERT INTO note_tags (noteId, tag, position) VALUES (${quoted(uuid(1))}, 'design', 0), (${quoted(uuid(1))}, 'color', 1), (${quoted(uuid(3))}, 'web', 0)`
+			`INSERT INTO note_tags (noteId, tag, position) VALUES (${quoted(uuid(1))}, 'interface', 0), (${quoted(uuid(1))}, 'colors-fonts', 1), (${quoted(uuid(3))}, 'software', 0)`
 		].join(';\n'),
 		tool: 'search_notes'
 	},
