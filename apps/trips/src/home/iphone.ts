@@ -178,12 +178,17 @@ export function homeView(screen: TripsScreen, theme: Theme) {
 	}
 	// A half-open Duo stages the selected ride or, with none selected, the first.
 	const days = dayLines(screen.lines)
-	const chosen = Option.orElse(screen.opened, () =>
-		Option.map(Array.head(screen.lines), line => Array.headNonEmpty(line.rides).id)
+	const stage = pipe(
+		days,
+		Array.findFirst(day =>
+			Array.some(day, line => Array.some(line.rides, ride => Option.contains(screen.opened, ride.id)))
+		),
+		Option.flatMap(day => Option.map(screen.opened, id => ({date: Array.headNonEmpty(day).date, id}))),
+		Option.orElse(() =>
+			Option.map(Array.head(screen.lines), line => ({date: line.date, id: Array.headNonEmpty(line.rides).id}))
+		)
 	)
-	const stage = Array.findFirst(days, day =>
-		Array.some(day, line => Array.some(line.rides, ride => Option.contains(chosen, ride.id)))
-	)
+	const chosen = Option.map(stage, Struct.get('id'))
 	const profile = Option.map(screen.accountSignOut.account, Struct.get('profile'))
 	// oxlint-disable-next-line effecttsgo/schema-sync -- made here from values already decoded, for a view drawn at once
 	const page = Schema.encodeSync(Page)({
@@ -226,7 +231,7 @@ export function homeView(screen: TripsScreen, theme: Theme) {
 			),
 			Array.filter(Array.isArrayNonEmpty)
 		),
-		stage: Option.flatMap(stage, day => Option.map(chosen, id => ({date: Array.headNonEmpty(day).date, id}))),
+		stage,
 		// The ticket opened over the rides: its file once it is here, or why it cannot open.
 		ticket: Option.map(screen.ticket, doc => {
 			const scanned = pipe(
