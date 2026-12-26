@@ -58,7 +58,7 @@ const Words = pipe(
 	Schema.withDecodingDefaultTypeKey(Effect.succeed('')),
 	Schema.annotateEncoded({
 		description:
-			'Words to look for, the best match first; every #word is a tag and every from:word a site each result must have.'
+			'The two to five words that matter, not a whole question, the best match first; every #word is a tag and every from:word a site each result must have.'
 	})
 )
 
