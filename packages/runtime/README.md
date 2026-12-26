@@ -3,7 +3,7 @@
 Every app installs with `npm install --global @deslop/<app>` and runs as `<app> service install --domain mp281x.xyz`; `<app> --help` lists the rest.
 
 - **Secrets** go in `~/.deslop/<app>.env`, never in flags. An app's `preview` script reads the same names from the untracked `.env` in its own folder.
-- **Node** comes from Vite+. Each release keeps a hard link to the one it runs on, so `vp env clean` stops nothing. An update takes the newest here, on trial like a release: one that does not serve is left until a newer one is installed. The flags are those of the first line of the release's `dist/server.js`.
+- **Node** comes from Vite+. Each release keeps a hard link to the one it runs on, so `vp env clean` stops nothing. An update takes the newest here, on trial like a release: what does not serve gives way to the release `~/.deslop/<app>/proven` leads to, which also runs the updater, and is not tried again. The flags are those of the first line of the release's `dist/server.js`.
 
 ## Server
 

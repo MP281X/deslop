@@ -41,6 +41,8 @@ const machine = Effect.fnUntraced(function* (options: {
 	const started = yield* Ref.make(Option.some('0.1.1'))
 	const node = yield* Ref.make('26.1.0')
 	const restarts = yield* Ref.make(0)
+	// Whether the units are those of today, as written and as the service manager last read them.
+	const units = yield* Ref.make({read: false, written: false})
 	const published = yield* Ref.make(options.published)
 	const silent = yield* Ref.make(options.silent)
 	// Releases npm lists without their file.
@@ -58,13 +60,13 @@ const machine = Effect.fnUntraced(function* (options: {
 		yield* disk.writeFileString(path.join(folder, 'package.json'), `{"version":"${version}"}`)
 		yield* disk.writeFileString(path.join(folder, `v${version}`), '')
 	})
-	const linked = disk
-		.readDirectory(path.join(root, 'current'))
-		.pipe(
-			Effect.option,
-			Effect.map(Option.flatMap(Array.findFirst(String.startsWith('v')))),
-			Effect.map(Option.map(String.slice(1)))
+	const linked = Effect.fnUntraced(function* (link: string) {
+		return pipe(
+			yield* Effect.option(disk.readDirectory(path.join(root, link))),
+			Option.flatMap(Array.findFirst(String.startsWith('v'))),
+			Option.map(String.slice(1))
 		)
+	})
 	// A Node says its version where a real one is a program.
 	const addNode = Effect.fnUntraced(function* (version: string) {
 		const folder = path.join(home, '.vite-plus/js_runtime/node', version)
@@ -75,14 +77,23 @@ const machine = Effect.fnUntraced(function* (options: {
 	})
 	yield* addNode('26.1.0')
 	const own = {file: path.join(home, '.vite-plus/js_runtime/node/26.1.0/bin/node'), version: '26.1.0'}
-	// A release that names no Node runs on the one of the install.
-	const nodeLinked = Effect.map(disk.readLink(path.join(root, 'current')), target =>
-		pipe(
-			String.match(target, /\+(?<node>[\d.]+)/u),
+	// The units of the install name its Node.
+	yield* disk.makeDirectory(path.join(home, '.config/systemd/user'), {recursive: true})
+	yield* disk.writeFileString(
+		path.join(home, '.config/systemd/user/deslop-app.service'),
+		`[Service]\nExecStart="${own.file}" "${path.join(root, 'current/dist/server.js')}" "--domain" "example.org"\n`
+	)
+	const readUnits = Ref.update(units, state => ({...state, read: state.written}))
+	const nodeOf = Effect.fnUntraced(function* (link: string) {
+		if (!(yield* Ref.get(units)).read) return own.version
+		assert.isTrue(yield* disk.exists(path.join(root, link, 'bin/node')))
+		return pipe(
+			yield* disk.readLink(path.join(root, link)),
+			String.match(/\+(?<node>[\d.]+)/u),
 			Option.flatMap(match => Option.fromUndefinedOr(match.groups?.['node'])),
 			Option.getOrElse(Function.constant(own.version))
 		)
-	)
+	})
 	yield* install(path.join(root, 'releases/0.1.1/node_modules/@deslop/app'), '0.1.1')
 	yield* disk.symlink(path.join(root, 'releases/0.1.1/node_modules/@deslop/app'), path.join(root, 'current'))
 	const network = HttpClient.make(request =>
@@ -152,9 +163,13 @@ const machine = Effect.fnUntraced(function* (options: {
 				}
 				if (Array.contains(args, 'restart')) {
 					yield* Ref.update(restarts, Number.increment)
-					yield* Ref.set(started, yield* linked)
-					yield* Ref.set(node, yield* nodeLinked)
+					yield* Ref.set(started, yield* linked('current'))
+					yield* Ref.set(node, yield* nodeOf('current'))
 				}
+				if (Array.contains(args, 'daemon-reload')) {
+					yield* readUnits
+				}
+				const unread = yield* Ref.get(units)
 				const crashes = pipe(
 					// npm comes with the newest Node but runs on the updater's own.
 					Option.isSome(asked) ? [] : args,
@@ -167,7 +182,8 @@ const machine = Effect.fnUntraced(function* (options: {
 					exitCode: Effect.succeed(ChildProcessSpawner.ExitCode(crashes.length + missing.length)),
 					stderr: Stream.encodeText(
 						Stream.make(Array.isArrayNonEmpty(missing) ? 'npm error code E404\nnpm error 404 Not Found' : '')
-					)
+					),
+					stdout: Stream.encodeText(Stream.make(unread.read === unread.written ? '' : 'NeedDaemonReload=yes'))
 				})
 			})
 		)
@@ -183,15 +199,21 @@ const machine = Effect.fnUntraced(function* (options: {
 				Effect.when(Effect.succeed(args[1]?.recursive === true)),
 				Effect.andThen(step(disk.remove(...args)))
 			),
-		rename: (...args) => step(disk.rename(...args)),
+		rename: (...args) =>
+			step(
+				Effect.andThen(
+					disk.rename(...args),
+					Ref.update(units, state => ({
+						...state,
+						written: state.written || String.endsWith(args[1], 'deslop-app.service')
+					}))
+				)
+			),
 		symlink: (...args) => step(disk.symlink(...args))
 	}
-	const run = Effect.fnUntraced(
-		function* () {
-			// The timer runs the updater of the release that is linked, so that one has to load.
-			const updater = yield* linked
-			if (Option.isNone(updater) || Array.contains(options.unloadable, updater.value)) return yield* Effect.die(updater)
-			return yield* updateRelease('app', ['--domain', 'example.org'], '5101', own)
+	const onMachine = Effect.fnUntraced(
+		function* <A, E, R>(work: Effect.Effect<A, E, R>) {
+			return yield* work
 		},
 		Effect.provideService(FileSystem.FileSystem, stepped),
 		Effect.provideService(HttpClient.HttpClient, network),
@@ -205,6 +227,15 @@ const machine = Effect.fnUntraced(function* (options: {
 				TestClock.withLive(Effect.sleep('1 millis')).pipe(Effect.andThen(TestClock.adjust('1 second')), Effect.forever)
 			)
 	)
+	const run = Effect.fnUntraced(function* () {
+		// The timer runs the updater of a release on its Node, so both have to load. A Node at fault takes it down too.
+		const link = (yield* Ref.get(units)).read ? 'proven' : 'current'
+		const updater = [...Option.toArray(yield* linked(link)), yield* nodeOf(link)]
+		const nodes = Array.filter(options.silent, String.startsWith('26.'))
+		const faults = Array.intersection(updater, [...options.unloadable, ...nodes])
+		if (updater.length < 2 || Array.isArrayNonEmpty(faults)) return yield* Effect.die(updater)
+		return yield* onMachine(updateRelease('app', '5101', own))
+	})
 	return {
 		absent,
 		addNode,
@@ -212,18 +243,16 @@ const machine = Effect.fnUntraced(function* (options: {
 		home,
 		install,
 		node,
-		place: (version: string, from: string) =>
-			installRelease('app', version, from, own).pipe(
-				Effect.provideService(FileSystem.FileSystem, stepped),
-				Effect.provideService(ConfigProvider.ConfigProvider, ConfigProvider.fromUnknown({HOME: home}))
-			),
+		place: (version: string, packageRoot: string) =>
+			onMachine(installRelease('app', '5101', ['--domain', 'example.org'], {packageRoot, version}, own)),
 		published,
 		releases: disk.readDirectory(path.join(root, 'releases')),
 		restarts,
 		root,
 		run,
 		silent,
-		started
+		started,
+		units
 	}
 })
 
@@ -249,8 +278,9 @@ it.layer(NodeServices.layer)(test => {
 			const app = yield* machine({published: ['0.1.2'], silent: ['0.1.2'], unloadable: []})
 			assert.instanceOf(yield* Effect.flip(app.run()), AppError)
 			assert.deepStrictEqual(yield* Ref.get(app.started), Option.some('0.1.1'))
+			assert.include(yield* app.run(), 'from 0.1.1 to 0.1.1+26.1.0')
 			assert.include(yield* app.run(), '0.1.2 did not serve')
-			assert.strictEqual(yield* Ref.get(app.restarts), 2)
+			assert.strictEqual(yield* Ref.get(app.restarts), 3)
 			yield* Ref.set(app.published, ['0.1.3'])
 			assert.include(yield* app.run(), 'to 0.1.3+26.1.0')
 		})
@@ -310,7 +340,7 @@ it.layer(NodeServices.layer)(test => {
 			yield* app.install(original, '0.1.1')
 			yield* app.place('0.1.1', original)
 			yield* fs.remove(original, {recursive: true})
-			assert.deepStrictEqual(yield* app.releases, ['0.1.1+26.1.0'])
+			assert.deepStrictEqual(yield* app.releases, ['0.1.1+26.1.0', '0.1.2+26.1.0'])
 			const release = path.join(app.root, 'current')
 			const linked = path.join(app.home, 'linked')
 			yield* fs.symlink(app.root, linked)
@@ -340,7 +370,7 @@ it.layer(NodeServices.layer)(test => {
 					const killed = (yield* Ref.get(app.cut)) <= 0
 					yield* Ref.set(app.cut, Infinity)
 					assert.isTrue(yield* fs.exists(path.join(app.root, 'current', 'dist')), `step ${steps}`)
-					yield* Effect.exit(app.run())
+					yield* Effect.replicateEffect(Effect.exit(app.run()), 3, {discard: true})
 					const last = yield* Effect.catchTag(app.run(), 'AppError', error => Effect.succeed(error.message))
 					assert.isTrue(yield* fs.exists(path.join(app.root, 'current', 'dist')), `step ${steps}`)
 					assert.match(last, release.said, `step ${steps}`)
@@ -403,10 +433,11 @@ it.layer(NodeServices.layer)(test => {
 			yield* app.addNode('26.2.0')
 			assert.instanceOf(yield* Effect.flip(app.run()), AppError)
 			assert.strictEqual(yield* Ref.get(app.node), '26.1.0')
+			assert.include(yield* app.run(), 'from 0.1.1 to 0.1.1+26.1.0')
 			assert.include(yield* app.run(), '0.1.1 is current')
 			yield* Ref.set(app.published, ['0.1.2'])
 			assert.include(yield* app.run(), 'to 0.1.2+26.1.0')
-			assert.strictEqual(yield* Ref.get(app.restarts), 3)
+			assert.strictEqual(yield* Ref.get(app.restarts), 4)
 			yield* app.addNode('26.3.0')
 			assert.include(yield* app.run(), 'to 0.1.2+26.3.0')
 		})
@@ -420,32 +451,38 @@ it.layer(NodeServices.layer)(test => {
 		{of: 'a Node that does not answer', settled: '0.1.2 on 26.1.0', silent: ['26.2.0'], unloadable: []},
 		{of: 'a Node that cannot load', settled: '0.1.2 on 26.1.0', silent: [], unloadable: ['26.2.0']}
 	]) {
-		test.effect(
-			`a release and a Node that arrive together, at fault ${fault.of}, settle after a kill at any step`,
-			Effect.fnUntraced(function* () {
-				const seen = yield* Ref.make(0)
-				for (const steps of Array.range(1, 60)) {
-					const app = yield* machine({published: ['0.1.2'], silent: fault.silent, unloadable: fault.unloadable})
-					yield* app.addNode('26.2.0')
-					yield* Ref.set(app.cut, steps)
-					yield* Effect.exit(app.run())
-					const killed = (yield* Ref.get(app.cut)) <= 0
-					yield* Ref.set(app.cut, Infinity)
-					yield* Effect.replicateEffect(Effect.exit(app.run()), 5, {discard: true})
-					const restarts = yield* Ref.get(app.restarts)
-					yield* app.run()
-					const release = Option.getOrElse(yield* Ref.get(app.started), Function.constant('nothing'))
-					assert.strictEqual(`${release} on ${yield* Ref.get(app.node)}`, fault.settled, `step ${steps}`)
-					assert.strictEqual(yield* Ref.get(app.restarts), restarts, `step ${steps}`)
-					if (!killed) break
-					yield* Ref.set(seen, steps)
-				}
-				assert.isAbove(yield* Ref.get(seen), 7)
-			})
-		)
+		for (const by of ['update', 'install']) {
+			test.effect(
+				`a release and a Node that arrive together, at fault ${fault.of}, settle after an ${by} killed at any step`,
+				Effect.fnUntraced(function* () {
+					const path = yield* Path.Path
+					const seen = yield* Ref.make(0)
+					for (const steps of Array.range(1, 60)) {
+						const app = yield* machine({published: ['0.1.2'], silent: fault.silent, unloadable: fault.unloadable})
+						yield* app.addNode('26.2.0')
+						const original = path.join(app.home, 'global/app')
+						yield* app.install(original, '0.1.2')
+						yield* Ref.set(app.cut, steps)
+						yield* Effect.exit(by === 'update' ? app.run() : app.place('0.1.2', original))
+						const killed = (yield* Ref.get(app.cut)) <= 0
+						yield* Ref.set(app.cut, Infinity)
+						yield* Effect.replicateEffect(Effect.exit(app.run()), 5, {discard: true})
+						const restarts = yield* Ref.get(app.restarts)
+						yield* app.run()
+						const release = Option.getOrElse(yield* Ref.get(app.started), Function.constant('nothing'))
+						assert.strictEqual(`${release} on ${yield* Ref.get(app.node)}`, fault.settled, `step ${steps}`)
+						assert.strictEqual(yield* Ref.get(app.restarts), restarts, `step ${steps}`)
+						assert.deepStrictEqual(yield* Ref.get(app.units), {read: true, written: true}, `step ${steps}`)
+						if (!killed) break
+						yield* Ref.set(seen, steps)
+					}
+					assert.isAbove(yield* Ref.get(seen), 7)
+				})
+			)
+		}
 	}
 
-	// Two runs after the kill the machine has settled, wherever it struck: on the new release when that one serves, on the old one when it does not.
+	// A few runs after the kill the machine has settled, wherever it struck: on the new release when that one serves, on the old one when it does not.
 	for (const release of [
 		{is: 'that serves', settled: {said: '0.1.2 is current', started: '0.1.2'}, silent: [], unloadable: []},
 		{
@@ -471,7 +508,7 @@ it.layer(NodeServices.layer)(test => {
 					yield* Effect.exit(app.run())
 					const killed = (yield* Ref.get(app.cut)) <= 0
 					yield* Ref.set(app.cut, Infinity)
-					yield* Effect.exit(app.run())
+					yield* Effect.replicateEffect(Effect.exit(app.run()), 3, {discard: true})
 					const last = yield* app.run()
 					assert.deepStrictEqual(yield* Ref.get(app.started), Option.some(release.settled.started), `step ${steps}`)
 					assert.include(last, release.settled.said, `step ${steps}`)
