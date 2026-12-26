@@ -309,8 +309,6 @@ public struct PagePose {
   public let wide: Bool
   // Half open on a table, with the hinge running across the middle.
   public let tabletop: Bool
-  // Folded on its side, where a sheet reaches up to the camera.
-  let low: Bool
   // The window's shape, and the side its strip is on.
   let window: String
   // With its strip.
@@ -334,7 +332,6 @@ public struct PagePose {
     self.size = size
     self.insets = insets
     wide = open && bounds.size.width > bounds.size.height
-    low = !open && size.width > size.height
     leading = insets.leading > insets.trailing
     strip = open && !wide ? nil : insets.strip
     window = "\(Int(size.width.rounded()))x\(Int(size.height.rounded())) \(leading)"
