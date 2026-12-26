@@ -8,7 +8,7 @@ export const APP_FOLDER = '(?:apps/[^/]+|tools/create/app/template)'
 // Only these source files can start work when loaded, by the folder they start; an app has those of its parts. The style sheets and the native setup have narrower exceptions.
 const ENTRIES = {
 	[APP_FOLDER]: ['iphone/main', 'server', 'web/main'],
-	'apps/signal': ['sculpt/main'],
+	'apps/signal': ['sculpt/foundry', 'sculpt/garden', 'sculpt/harbour', 'sculpt/knight'],
 	'tools/build': ['iphone', 'release', 'server'],
 	'tools/create': ['app.cli'],
 	'tools/lint': ['main.cli']

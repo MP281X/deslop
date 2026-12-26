@@ -69,7 +69,15 @@ function appPlacement(file: string) {
 	}
 	const native = nativePlacement(relative, groups['name'] ?? 'template-app')
 	if (Predicate.isNotUndefined(native)) return native
-	if (Option.isNone(String.match(relative, /^(?:src\/|(?:package\.json|AGENTS\.md|README\.md)$)/u))) {
+	// `art` holds the pictures Signal must look like, which its AGENTS.md names.
+	if (
+		Option.isNone(
+			String.match(
+				file,
+				/^(?:apps\/[^/]+|tools\/create\/app\/template)\/(?:src\/.+|package\.json|AGENTS\.md|README\.md)$|^apps\/signal\/art\/[^/]+\.webp$/u
+			)
+		)
+	) {
 		return 'Keep the app root to package.json, src, AGENTS.md and README.md. Document local environment settings in AGENTS.md.'
 	}
 	return undefined
