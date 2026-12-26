@@ -23,6 +23,7 @@ const TAG = TagName.make('interface')
 // The tag whose page the organizer always fails to order, written before the others.
 const BROKEN = TagName.make('ai')
 const ADDED = TagName.make('cooking')
+const OTHER = TagName.make('growth')
 
 const fixture = Layer.provide(
 	Layer.unwrap(
@@ -94,6 +95,12 @@ it.layer(fixture)(test =>
 			yield* pageWhere(String.includes(`## Grids\n- Align to a grid (Post [${FIRST}])`))
 			yield* read(SECOND)
 			yield* pageWhere(String.includes(`- Align to a grid (Post [${FIRST}]; Post [${SECOND}])`))
+			// Read again, it goes to the page of the tag it is under now.
+			yield* read(SECOND, [OTHER])
+			yield* pageWhere(String.includes(`- Align to a grid (Post [${FIRST}])`))
+			yield* pageWhere(String.includes(`- Align to a grid (Post [${SECOND}])`), OTHER)
+			yield* read(SECOND)
+			yield* pageWhere(String.includes(`; Post [${SECOND}])`))
 			yield* remove(SECOND)
 			yield* pageWhere(String.includes(`- Align to a grid (Post [${FIRST}])`))
 			yield* remove(FIRST)

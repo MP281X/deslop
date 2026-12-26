@@ -50,6 +50,7 @@ export class Pages extends Context.Service<Pages>()('@deslop/stash/rules/server/
 			Request: WrittenPage,
 			execute: page => sql`INSERT OR REPLACE INTO ${sql(WrittenPage.table)} ${sql.insert(page)}`
 		})
+		// Also the notes read since that are under other tags, with none, so what they taught before leaves the page.
 		const lessonsSince = SqlSchema.findAll({
 			Request: Schema.Struct({since: Schema.OptionFromNullOr(Schema.DateTimeUtcFromMillis), tag: TagName}),
 			Result: Schema.Struct({
@@ -58,9 +59,8 @@ export class Pages extends Context.Service<Pages>()('@deslop/stash/rules/server/
 				readAt: Schema.DateTimeUtcFromMillis
 			}),
 			execute: request => sql`
-				SELECT notes.id, notes.lessons, notes.readAt FROM notes JOIN note_tags ON note_tags.noteId = notes.id
-				WHERE note_tags.tag = ${request.tag} AND (${request.since} IS NULL OR notes.readAt > ${request.since}) AND notes.lessons IS NOT NULL
-				ORDER BY notes.readAt
+				SELECT id, readAt, iif(id IN (SELECT noteId FROM note_tags WHERE tag = ${request.tag}), lessons, '[]') AS lessons
+				FROM notes WHERE (${request.since} IS NULL OR readAt > ${request.since}) AND lessons IS NOT NULL ORDER BY readAt
 			`
 		})
 		const markWritten = SqlSchema.void({

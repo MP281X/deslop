@@ -15,26 +15,25 @@ export function citingLive(rules: readonly Rule[], live: HashSet.HashSet<string>
 	)
 }
 
-// Rules read since a page was last written, after its own and still without a heading. The same words again only cite one more note.
+// A page with what was read since it was last written: a note's lessons take the place of what it taught before, still without a heading unless a rule says the same words. A rule no note cites any more goes.
 export function joined(
 	rules: readonly Rule[],
 	read: readonly {readonly id: NoteId; readonly lessons: readonly {readonly rule: string}[]}[]
 ) {
+	const again = Array.map(read, Struct.get('id'))
 	return pipe(
 		[
-			...rules,
+			...Array.map(rules, rule => ({
+				...Struct.pick(rule, ['heading', 'rule']),
+				notes: Array.difference(rule.notes, again)
+			})),
 			...Array.flatMap(read, note =>
-				Array.map(note.lessons, lesson => Rule.make({heading: '', notes: [note.id], rule: lesson.rule}))
+				Array.map(note.lessons, lesson => ({heading: '', notes: [note.id], rule: lesson.rule}))
 			)
 		],
 		Array.groupBy(Struct.get('rule')),
 		Record.values,
-		Array.map(same =>
-			Rule.make({
-				...Struct.pick(same[0], ['heading', 'rule']),
-				notes: Array.dedupe(Array.flatMap(same, Struct.get('notes')))
-			})
-		)
+		Array.filterMap(same => Rule.citing(same[0], Array.dedupe(Array.flatMap(same, Struct.get('notes')))))
 	)
 }
 

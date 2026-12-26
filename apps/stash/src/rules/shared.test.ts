@@ -24,9 +24,22 @@ it('keeps only the citations of notes that still exist and drops a rule left cit
 	)
 })
 
-it('adds what a note taught without a heading, and the same words again only cite one more note', () => {
-	const page = joined([rule('Setup', 'Use vp')], [{id: SECOND, lessons: [{rule: 'Use vp'}, {rule: 'Test it'}]}])
-	assert.deepStrictEqual(page, [rule('Setup', 'Use vp', [FIRST, SECOND]), rule('', 'Test it', [SECOND])])
+it('puts what a note teaches in place of what it taught before, and keeps the heading of the same words and the rules others cite', () => {
+	const page = joined(
+		[
+			rule('Setup', 'Use vp'),
+			rule('Setup', 'Install once', [SECOND]),
+			rule('Tests', 'Run them all', [FIRST, SECOND]),
+			rule('Tests', 'Name each one', [SECOND])
+		],
+		[{id: SECOND, lessons: [{rule: 'Use vp'}, {rule: 'Name each one'}, {rule: 'Test it'}]}]
+	)
+	assert.deepStrictEqual(page, [
+		rule('Setup', 'Use vp', [FIRST, SECOND]),
+		rule('Tests', 'Run them all'),
+		rule('Tests', 'Name each one', [SECOND]),
+		rule('', 'Test it', [SECOND])
+	])
 })
 
 it('puts every rule under one heading in its own words, also one left out, put twice or made up', () => {
