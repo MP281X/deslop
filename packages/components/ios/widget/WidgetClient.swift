@@ -135,7 +135,7 @@ struct WidgetKept<Scene: WidgetScene>: Codable, Sendable {
     let before = try read()
     guard let (data, status) = await load("/api/widget", secret) else { return false }
     if refused(status, secret) { forget() }
-    guard status == 200, let answer = try? JSONDecoder().decode(WidgetAnswer<Scene>.self, from: data) else { return false }
+    guard status == 200, !Task.isCancelled, let answer = try? JSONDecoder().decode(WidgetAnswer<Scene>.self, from: data) else { return false }
     // A picture's address changes with it.
     let paths = answer.scene.paths(.systemExtraLargePortrait)
     save(Self(answer: answer, at: .now, owner: owner(secret), pictures: before?.pictures.filter { paths.contains($0.key) } ?? [:]))
