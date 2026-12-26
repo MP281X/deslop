@@ -75,11 +75,11 @@ type Following = {
 }
 
 // Why a video's page or its words could not be had.
-function unheard(cause: MediaError) {
+function unheard(cause: MediaError, message = 'Stash could not hear the video.') {
 	const refused = Option.contains(cause.reason, 'Refused')
 	return NotesError.make({
 		cause: Option.some(cause),
-		message: refused ? Struct.get(cause, 'message') : 'Stash could not hear the video.',
+		message: refused ? Struct.get(cause, 'message') : message,
 		reason: Option.some(refused ? 'Unavailable' : 'Unreachable')
 	})
 }
@@ -134,7 +134,7 @@ function* makeReader() {
 					.read(url, Option.some(video), Fiber.join(inspecting))
 					.pipe(
 						Effect.mapBoth({
-							onFailure: unheard,
+							onFailure: cause => unheard(cause),
 							onSuccess: found =>
 								Heard.make({info: found.info, transcript: Option.getOrElse(found.transcript, Function.constant(''))})
 						}),
@@ -175,11 +175,16 @@ function* makeReader() {
 			Option.match({
 				onNone: () => sources.extract(parsed, captured),
 				onSome: page =>
-					Effect.mapBoth(Fiber.join(page), {onFailure: unheard, onSuccess: found => tikTokVideo(found.media, parsed)})
+					Effect.mapBoth(Fiber.join(page), {
+						onFailure: cause => unheard(cause, 'Stash could not open the video.'),
+						onSuccess: found => tikTokVideo(found.media, parsed)
+					})
 			}),
 			Effect.tap(options.opened),
 			Effect.result
 		)
+		// Nothing of a TikTok can be had without its page.
+		if (isTikTok && Result.isFailure(extraction)) return yield* extraction.failure
 		const watched = yield* Option.match(early, {
 			onNone: () =>
 				Option.match(options.watching, {
