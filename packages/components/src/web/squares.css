@@ -53,9 +53,6 @@
 				> .ui-squares-cause {
 					flex: 1;
 				}
-				> span:first-child {
-					flex: none;
-				}
 			}
 		}
 		/* What fails now has its own ground, so it stands apart from what failed before. */

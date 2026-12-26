@@ -154,9 +154,10 @@ function squareBox<M>(
 					Array.fromIterable,
 					Array.map((cell, at) => {
 						const hour = Math.floor(at / HOUR_QUARTERS)
+						const square = cell === UNMEASURED ? 'm0.25 0.25h6.5v6.5h-6.5z' : 'h7v7h-7z'
 						return {
 							cell,
-							outline: `M${(hour % 24) * 8} ${Math.floor(hour / 24) * 36 + (at % HOUR_QUARTERS) * 8}h7v7h-7z`
+							outline: `M${(hour % 24) * 8} ${Math.floor(hour / 24) * 36 + (at % HOUR_QUARTERS) * 8}${square}`
 						}
 					}),
 					Array.groupBy(Struct.get('cell')),
