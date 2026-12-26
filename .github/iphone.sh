@@ -1,6 +1,6 @@
 # Sourced by tools/build/src/mac-batch.ts and the Mac jobs' steps with bash -eo pipefail.
 
-# What Xcode is asked to build, each run from an app's folder. tools/build/src/iphone.ts hashes these files whole into the apps' keys,
+# What Xcode is asked to build, each run from an app's folder. Expo fingerprints .github/iphone for every app,
 # so any byte changed there uploads every app or rebuilds every Simulator base; what needs saying about them is said here.
 # prepare_iphone generates the Xcode project and installs its pods, then names its workspace and scheme.
 # build_simulator_app, after it, is the Simulator app as the Mac builds it in full: ad hoc signing for the embedded extensions, only for the Apple silicon host.
