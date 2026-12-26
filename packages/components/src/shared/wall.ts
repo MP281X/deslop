@@ -512,7 +512,7 @@ function evenest(count: number, plans: Array.NonEmptyReadonlyArray<WallShape>) {
 function columnsOf(count: number, options: Stand) {
 	if (count <= 1) return {columns: 1, lead: ONE}
 	if (options.opened) {
-		return {columns: 5, lead: {across: 3, down: Number.max(1, Math.ceil(Number.decrement(count) / 2))}}
+		return {columns: 4, lead: {across: 2, down: Number.max(1, Math.ceil(Number.decrement(count) / 2))}}
 	}
 	if (options.health === 'odd') {
 		return evenest(count, [
@@ -539,7 +539,7 @@ function columnsOf(count: number, options: Stand) {
 	return {columns: count > 8 ? 3 : 2, lead: ONE}
 }
 
-// Trouble takes the largest piece; the last tile takes what is left, so none is empty. `wide` is an open Duo or a desktop, where an opened tile stands beside the rest.
+// Trouble takes the largest piece; the last tile takes what is left, so none is empty. `wide` is an open Duo or a desktop, where an opened tile takes one half and the rest the other.
 export function planOf(count: number, options: Stand) {
 	return columnsOf(count, {...options, opened: options.opened && options.wide})
 }
