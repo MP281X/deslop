@@ -1,5 +1,3 @@
-import {execArgv, execPath} from 'node:process'
-
 import {NodeCrypto, NodeHttpClient, NodeRuntime, NodeServices} from '@effect/platform-node'
 
 import {
@@ -11,7 +9,6 @@ import {
 	Layer,
 	Logger,
 	Option,
-	Path,
 	Predicate,
 	Record,
 	Runtime,
@@ -44,16 +41,10 @@ import {starting} from '#server/rounds.ts'
 import type {AppRouter} from '#server/router.ts'
 import {layerAppRouter} from '#server/router.ts'
 import {Installed, isInstalled, refuseLive, scratchPort} from '#server/scratch.ts'
-import {
-	installService,
-	installUpdateService,
-	refreshService,
-	serviceStatus,
-	uninstallService
-} from '#server/services.ts'
+import {serviceStatus, uninstallService} from '#server/services.ts'
 import {checkoutRoot, dataDirectory, dataPath, layerDataStore, layerMemoryStore} from '#server/store.ts'
 import {Strangers} from '#server/strangers.ts'
-import {confirmRelease, installRelease, updateRelease, updaterNpm, withLifecycleLock} from '#server/update.ts'
+import {installRelease, updateRelease, withLifecycleLock} from '#server/update.ts'
 import type {RpcMember, RpcPublic} from '#shared/auth.ts'
 import {Port} from '#shared/schema.ts'
 
@@ -256,7 +247,6 @@ export function runApp<A, E>(app: AppOptions<A, E>) {
 						'install',
 						{},
 						Effect.fnUntraced(function* () {
-							const path = yield* Path.Path
 							const flags = yield* given
 							// Its data would be the checkout's, and the installed app speaks to phones and controls the machine.
 							if (Option.isSome(yield* checkoutRoot)) {
@@ -264,15 +254,11 @@ export function runApp<A, E>(app: AppOptions<A, E>) {
 									message: `A checkout cannot be the installed ${name}; install @deslop/${name} from npm`
 								})
 							}
-							// The timer this installs can only ever succeed with an npm beside this Node and an address to check.
-							yield* updaterNpm
-							const entry = path.join(yield* installRelease(name, metadata.version, packageRoot), 'dist', 'server.js')
 							const args = Array.flatten(
 								Record.collect(flags, (key, value) => [`--${settings[key]?.flag ?? key}`, value])
 							)
-							yield* output(yield* installService(name, [execPath, ...execArgv, entry, ...args]))
-							yield* installUpdateService(name, [execPath, ...execArgv, entry, ...args, 'service', 'update'])
-							yield* confirmRelease(name, flags['PORT'] ?? `${metadata.config.port}`, metadata.version)
+							const port = flags['PORT'] ?? `${metadata.config.port}`
+							yield* output(yield* installRelease(name, port, args, {packageRoot, version: metadata.version}))
 						}, withLifecycleLock(name))
 					),
 					Command.make('status', {}, () => Effect.flatMap(serviceStatus(name), output)),
@@ -283,7 +269,6 @@ export function runApp<A, E>(app: AppOptions<A, E>) {
 						Effect.fnUntraced(function* () {
 							const flags = yield* given
 							return yield* updateRelease(name, flags['PORT'] ?? `${metadata.config.port}`).pipe(
-								Effect.tap(refreshService(name)),
 								withLifecycleLock(name),
 								Effect.flatMap(output)
 							)
