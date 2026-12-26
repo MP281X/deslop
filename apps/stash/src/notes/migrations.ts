@@ -1,4 +1,4 @@
-import {DateTime, Effect, Record, Schema} from 'effect'
+import {DateTime, Effect, Record, Schema, Struct, pipe} from 'effect'
 
 import {SqlClient, SqlSchema} from 'effect/sql'
 import type {Statement} from 'effect/sql'
@@ -29,18 +29,26 @@ export const indexNotes = Effect.fn('Notes.indexNotes')(function* (
 	yield* Effect.forEach(
 		yield* SqlSchema.findAll({
 			Request: Schema.Void,
-			Result: Schema.Struct({rowid: Schema.Int, tags: Schema.String, text: Schema.String}),
+			Result: Schema.Struct({
+				post: Schema.String,
+				rowid: Schema.Int,
+				rules: Schema.String,
+				summary: Schema.String,
+				tags: Schema.String,
+				title: Schema.String
+			}),
 			execute: () => sql`
-			SELECT rowid,
-				concat_ws(' ', title, summary, author, text, url, document) AS text,
-				coalesce((SELECT group_concat(tag, ' ') FROM note_tags WHERE noteId = notes.id), '') AS tags
+			SELECT rowid, title, summary,
+				(SELECT coalesce(group_concat(concat_ws(' ', value ->> 'heading', value ->> 'rule'), ' '), '') FROM json_each(lessons)) AS rules,
+				(SELECT coalesce(group_concat(tag, ' '), '') FROM note_tags WHERE noteId = notes.id) AS tags,
+				concat_ws(' ', author, text, url, document) AS post
 			FROM notes WHERE ${condition}
 		`
 		})(),
 		row =>
 			Effect.andThen(
 				sql`DELETE FROM note_search WHERE rowid = ${row.rowid}`,
-				sql`INSERT INTO note_search(rowid, text, tags) VALUES (${row.rowid}, ${searchable(row.text)}, ${searchable(row.tags)})`
+				sql`INSERT INTO note_search ${sql.insert({...pipe(row, Struct.omit(['rowid']), Record.map(searchable)), rowid: row.rowid})}`
 			),
 		{concurrency: 1, discard: true}
 	)
@@ -198,5 +206,11 @@ export const migrations = {
 	'0034_picture_shapes': Effect.gen(function* () {
 		const sql = yield* SqlClient.SqlClient
 		yield* sql`ALTER TABLE note_pictures ADD COLUMN shape REAL`
+	}),
+	// Each text in a column of its own, so a word counts by where it stands, and by its stem, so sidebars finds sidebar. The start fills the empty index.
+	'0035_ranked_search': Effect.gen(function* () {
+		const sql = yield* SqlClient.SqlClient
+		yield* sql`DROP TABLE note_search`
+		yield* sql`CREATE VIRTUAL TABLE note_search USING fts5(title, summary, rules, tags, post, tokenize = 'porter unicode61')`
 	})
 }

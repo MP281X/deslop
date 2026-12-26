@@ -31,7 +31,7 @@ function lineOf(note: NoteItem, site: string) {
 	)
 }
 
-// The notes search_notes found, the newest first after those that failed or wait for another try.
+// The notes search_notes found, in its order after those that failed or wait for another try.
 export function notesAnswer(
 	h: WebHost,
 	notes: readonly {readonly note: NoteItem; readonly picture: Option.Option<string>}[],

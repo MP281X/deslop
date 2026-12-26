@@ -4,11 +4,11 @@ import {Digest} from 'effect/crypto'
 import {SqlClient} from 'effect/sql'
 
 import {sharedRead} from '@deslop/runtime/server/shared-read'
-import {detached} from '@deslop/runtime/shared/spans'
+import {answered, detached} from '@deslop/runtime/shared/spans'
 
 import {listingQueries} from './queries.ts'
 
-import {NoteTile, NotesEvent} from '#notes/contract.ts'
+import {NoteTile, NotesError, NotesEvent} from '#notes/contract.ts'
 import type {NoteId, NoteItem, NoteStatus} from '#notes/contract.ts'
 import {Query} from '#notes/shared.ts'
 import {asNotesError, asStorageNotesError} from '#notes/writes.ts'
@@ -58,12 +58,12 @@ export class Listing extends Context.Service<Listing>()('@deslop/stash/listing/s
 					Stream.mapError(asStorageNotesError),
 					Stream.withSpan('Notes.events', {attributes: {'rpc.stream': true}})
 				),
-			// The notes with these ids, newest first, as a page lists them; an id no longer saved is left out.
+			// The notes with these ids, in their order; an id no longer saved is left out.
 			items: Effect.fn('Listing.items')(function* (ids: readonly NoteId[]) {
 				if (Array.isReadonlyArrayEmpty(ids)) return Array.empty<NoteItem>()
 				return yield* asNotesError(sql.withTransaction(queries.itemsOf(ids)))
 			}),
-			// A page of the notes matching a query, newest first, and how many match in all.
+			// A page of the notes a query finds, and how many it finds in all. A #tag that does not exist fails with those that do.
 			list: Effect.fn('Listing.list')(function* (input: {
 				limit: number
 				offset: number
@@ -84,6 +84,7 @@ export class Listing extends Context.Service<Listing>()('@deslop/stash/listing/s
 					Effect.all(
 						{
 							items: queries.matching({limit: input.limit, offset: input.offset, ...search}),
+							tags: Effect.map(queries.tagNames(), Array.map(Struct.get('name'))),
 							total: Effect.map(queries.countMatching(search), Struct.get('count'))
 						},
 						{concurrency: 1}
@@ -91,6 +92,18 @@ export class Listing extends Context.Service<Listing>()('@deslop/stash/listing/s
 					sql.withTransaction,
 					asNotesError
 				)
+				const unknown = pipe(
+					search.query,
+					Option.match({onNone: Array.empty<string>, onSome: Struct.get('tags')}),
+					Array.difference<string>(read.tags)
+				)
+				if (Array.isReadonlyArrayNonEmpty(unknown)) {
+					return yield* answered(
+						NotesError.make({
+							message: `There is no #${Array.join(unknown, ' or #')}. The tags are #${Array.join(read.tags, ', #')}.`
+						})
+					)
+				}
 				return {...read, next: Option.liftPredicate(input.offset + input.limit, offset => offset < read.total)}
 			})
 		}
