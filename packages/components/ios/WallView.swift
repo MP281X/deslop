@@ -1107,6 +1107,8 @@ private extension EnvironmentValues {
 // A card's rows, from the screen's foot up. Once one of them would reach under the clock, at rest or scrolled, all of them stand clear of its strip. Decided while laying out, so a card has one height from the start.
 private struct CardRows: Layout {
   let clock: Clock
+  // The card's own margins beside and under its rows.
+  let side: CGFloat
   let foot: CGFloat
   let spacing: CGFloat
 
@@ -1123,7 +1125,7 @@ private struct CardRows: Layout {
     let full = rows(views, width)
     let height = foot + (full.last?.maxY ?? 0)
     let covered = full.contains { row in
-      height - row.minY > clock.foot && (row.minX < clock.strip.leading || row.maxX > width - clock.strip.trailing)
+      height - row.minY > clock.foot && (side < clock.strip.leading || row.maxX - side > width - clock.strip.trailing)
     }
     return covered ? rows(views, width, clock.strip) : full
   }
@@ -1153,6 +1155,7 @@ private struct OpenedTile: View {
   let measured: (CGFloat) -> Void
   @Environment(\.dynamicTypeSize) private var text
   @Environment(\.clock) private var clock
+  private var side: CGFloat { close == nil ? 20 : 24 }
   private var foot: CGFloat { close == nil ? 36 : 20 }
 
   var body: some View {
@@ -1164,7 +1167,7 @@ private struct OpenedTile: View {
 
   private var page: some View {
     // In place the largest card, with both its peaks and its buttons, just fits.
-    CardRows(clock: clock, foot: foot, spacing: close == nil ? 16 : 12) {
+    CardRows(clock: clock, side: side, foot: foot, spacing: close == nil ? 16 : 12) {
       HStack(spacing: 12) {
         if let back {
           Button { pick(back.id) } label: { Label(back.name, systemImage: "chevron.backward") }
@@ -1182,7 +1185,7 @@ private struct OpenedTile: View {
     .frame(maxWidth: .infinity, alignment: .topLeading)
     .padding(.top, 20)
     .padding(.bottom, foot)
-    .padding(.horizontal, close == nil ? 20 : 24)
+    .padding(.horizontal, side)
   }
 
   private var grid: some View {
