@@ -89,7 +89,9 @@ private enum SharedTicket {
     let limit = caption.isEmpty ? ShareQueue.maxBytes : 2_600_000
     var image: Data? = try? await loaded { done in
       provider.loadFileRepresentation(forTypeIdentifier: UTType.image.identifier) { url, error in
-        done(url.flatMap { jpeg(from: $0, limit: limit) }, error)
+        guard let url else { return done(nil, error) }
+        let data = jpeg(from: url, limit: limit) ?? archivedImage(url).flatMap { jpeg(from: $0, limit: limit) }
+        done(data, error)
       }
     }
     if image == nil {
@@ -126,7 +128,8 @@ private enum SharedTicket {
           let plain: String = try? await loaded({ done in provider.loadObject(ofClass: String.self) { done($0, $1) } })
         { append(plain); break }
         let bytes = try await file(provider, type).data
-        if type == UTType.rtf.identifier {
+        if let text = archivedText(bytes) { append(text) }
+        else if type == UTType.rtf.identifier {
           append(try NSAttributedString(data: bytes, options: [.documentType: NSAttributedString.DocumentType.rtf],
                                         documentAttributes: nil).string)
         } else {
@@ -169,9 +172,7 @@ private enum SharedTicket {
   }
 
   private static func jpeg(from url: URL, limit: Int) -> Data? {
-    guard let source = CGImageSourceCreateWithURL(url as CFURL, nil) else {
-      return archivedImage(url).flatMap { jpeg(from: $0, limit: limit) }
-    }
+    guard let source = CGImageSourceCreateWithURL(url as CFURL, nil) else { return nil }
     return jpeg(limit: limit) { side in
       let options: [CFString: Any] = [
         kCGImageSourceCreateThumbnailFromImageAlways: true,

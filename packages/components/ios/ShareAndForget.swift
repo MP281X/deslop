@@ -5,6 +5,9 @@ import UserNotifications
 
 // A share extension with no view: iOS closes the share menu at once while this copies the share out of the host app and hands its upload to a background session. Only a failure speaks up, in a notification.
 @MainActor class ShareAndForget: NSObject, NSExtensionRequestHandling {
+  // ExtensionKit constructs the principal class on its request queue.
+  nonisolated override init() { super.init() }
+
   var failure: String { "Not shared" }
   func queue(_ context: NSExtensionContext) async throws {}
 
@@ -129,4 +132,12 @@ enum ProviderFailure: LocalizedError {
 func archivedImage(_ url: URL) -> UIImage? {
   guard let bytes = try? Data(contentsOf: url, options: .mappedIfSafe), bytes.starts(with: "bplist".utf8) else { return nil }
   return try? NSKeyedUnarchiver.unarchivedObject(ofClass: UIImage.self, from: bytes)
+}
+
+// A title shared alongside a link can arrive as an archived string rather than encoded text.
+func archivedText(_ bytes: Data) -> String? {
+  guard bytes.starts(with: "bplist".utf8),
+    let item = try? NSKeyedUnarchiver.unarchivedObject(ofClasses: [NSString.self, NSAttributedString.self], from: bytes)
+  else { return nil }
+  return (item as? String) ?? (item as? NSAttributedString)?.string
 }

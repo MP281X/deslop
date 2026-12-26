@@ -159,7 +159,8 @@ private enum SharedText {
   private static func fileText(_ url: URL) throws -> String? {
     guard let size = try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize else { return nil }
     guard size <= largestTextFile else { throw TextTooLong() }
-    guard let bytes = try? Data(contentsOf: url), !bytes.starts(with: "bplist00".utf8) else { return nil }
+    guard let bytes = try? Data(contentsOf: url) else { return nil }
+    if bytes.starts(with: "bplist00".utf8) { return archivedText(bytes) }
     var encoding = String.Encoding.utf8
     if let text = try? String(contentsOf: url, usedEncoding: &encoding) { return text }
     return String(data: bytes, encoding: .utf8) ?? String(data: bytes, encoding: .utf16)
