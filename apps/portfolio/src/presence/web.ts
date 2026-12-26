@@ -65,10 +65,24 @@ export const Trails = Mount.make(
 			paint(MutableRef.get(ink), now)
 			MutableRef.set(animation, requestAnimationFrame(draw))
 		}
-		function reset() {
-			cancelAnimationFrame(MutableRef.get(animation))
+		// A mobile toolbar can change the viewport during a pan. Keep the last contact in CSS pixels, like the ink.
+		function resize() {
+			if (canvas.width === innerWidth && canvas.height === innerHeight) return
+			MutableRef.update(
+				contact,
+				Option.map(point => ({
+					...point,
+					x: (point.x * canvas.width) / innerWidth,
+					y: (point.y * canvas.height) / innerHeight
+				}))
+			)
 			canvas.width = innerWidth
 			canvas.height = innerHeight
+		}
+		function reset() {
+			cancelAnimationFrame(MutableRef.get(animation))
+			resize()
+			context.clearRect(0, 0, canvas.width, canvas.height)
 			lift()
 			MutableRef.set(previous, [])
 			MutableRef.set(ink, [])
@@ -94,7 +108,7 @@ export const Trails = Mount.make(
 		page.addEventListener('touchend', lift, options)
 		page.addEventListener('touchcancel', lift, options)
 		addEventListener('blur', lift, options)
-		addEventListener('resize', reset, options)
+		addEventListener('resize', resize, options)
 		reduced.addEventListener('change', reset, options)
 		document.addEventListener('visibilitychange', reset, options)
 		signal.addEventListener('abort', () => {

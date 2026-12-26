@@ -349,6 +349,7 @@ body,
 	font: 0.75rem/1 var(--font-mono);
 }
 #portfolio-roster li::before {
+	flex: none;
 	content: '';
 	width: 0.5rem;
 	height: 0.5rem;
