@@ -1,14 +1,11 @@
 # Gateway
 
-Gateway is the identity service and the AI gateway for one person. It names every caller for the other apps and holds the owner's AI keys.
+Identity and AI gateway for one person.
 
-Two things open the apps, and nothing else does:
+For GitHub sign-in, register `https://gateway.<domain>/auth/github/callback`, set `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET` (file only) and `GITHUB_ADMINS` (one numeric GitHub user id) in `~/.deslop/gateway.env`, then install (`gateway` will not start with `--domain` without all three):
 
-- **Tailscale.** An untagged device of the same Tailscale account as this machine, and this machine itself, also while Tailscale is down. A tagged device, one shared in or another account's is asked to sign in.
-- **GitHub.** The one account in `GITHUB_ADMINS`. Any other account sees "This account has no access".
+```bash
+npm install --global @deslop/gateway && gateway service install --domain <domain>
+```
 
-For hosted GitHub sign-in, pass `--domain` and set the GitHub OAuth application's public `GITHUB_CLIENT_ID` and that one numeric account id, `GITHUB_ADMINS`, as flags or in `~/.deslop/gateway.env`; Gateway does not start with a domain until both and `GITHUB_CLIENT_SECRET` are set. Register `https://gateway.<domain>/auth/github/callback` as the GitHub callback. Keep `GITHUB_CLIENT_SECRET` only in that file.
-
-If `GITHUB_ADMINS` is ever wrong, the tailnet still lets you in: put the right id in `~/.deslop/gateway.env` and run `systemctl --user restart deslop-gateway`. A missing or malformed id stops a new release from starting, and the updater puts the last serving one back.
-
-Without `--domain` every caller is the developer, so a local Gateway needs no GitHub app.
+If `GITHUB_ADMINS` is wrong, tailnet still lets you in: fix `~/.deslop/gateway.env` and run `systemctl --user restart deslop-gateway`.

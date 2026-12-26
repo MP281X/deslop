@@ -17,4 +17,4 @@ description: 'Load first in every implementation thread, and before building or 
 ## Where it runs
 
 - **Web:** the project's `preview` script, in Deslop with `APP=<app>`; `preview stop` ends it. On the phone: `tailscale serve --bg --https=<port> http://127.0.0.1:<port>`, off when done.
-- **iPhone:** a free Duo Simulator on `macbook-pro`. Builds: Deslop's `.github/releasing.md`.
+- **iPhone:** a free Duo Simulator on `macbook-pro`. Simulators that our agents left running may be shut down without asking. Builds: Deslop's `.github/releasing.md`.

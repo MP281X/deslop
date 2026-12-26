@@ -1,9 +1,6 @@
 # Trips
 
-Tracks upcoming Trenitalia and Italo trains, FlixBus rides and flights, with iPhone Live Activities.
+Tracks Trenitalia and Italo trains, FlixBus rides and flights, with iPhone Live Activities. Install: `npm install --global @deslop/trips && trips service install --domain <domain>`.
 
-Without `--domain`, the local server opens the board as the developer but cannot extract tickets through Gateway. Trenitalia and Italo are read from each operator's live board without a key; FlixBus only from its printed schedule.
-
-`AEROAPI_KEY` enables FlightAware for flights (without it, Trips logs that flight tracking is off and still shows saved bookings). `APNS_KEY`, `APNS_KEY_ID` and `APNS_TEAM_ID` enable Live Activities; Trips delivers updates only through a running activity.
-
-Set `EXPO_PUBLIC_TRIPS_DEV=1` in the app's `.env` for the Simulator build: it keeps the release bundle ID, uses the `trips-dev` link scheme and registers on Apple's sandbox. Confirm the installed app uses the signed build's bundle and HTTPS origin before testing the Dynamic Island. Test shares without it, on [a build that can share](../../.github/releasing.md#simulator-builds).
+- `AEROAPI_KEY` enables FlightAware; `APNS_KEY`, `APNS_KEY_ID` and `APNS_TEAM_ID` enable Live Activities.
+- Set `EXPO_PUBLIC_TRIPS_DEV=1` in `.env` for Simulator Dynamic Island (sandbox, `trips-dev` scheme); test shares without it on [a build that can share](../../.github/releasing.md#simulator-builds).

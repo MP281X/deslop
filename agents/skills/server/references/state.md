@@ -7,8 +7,8 @@ What `worker` holds. The nightly run compares the machine with this.
 - **Crash recovery:** `kernel.panic = 10` in `/etc/sysctl.d/90-agents.conf`; `[Manager]` with `RuntimeWatchdogSec=60s` in `/etc/systemd/system.conf.d/90-watchdog.conf` (SP5100, `/dev/watchdog0`).
 - **Ports (`sudo ss -ltnup`):** `sshd` 22; Caddy TCP 80/443, UDP 443, admin `127.0.0.1`; Deploy apps `127.0.0.1:51xx`; T3 `127.0.0.1:3773` + `cloudflared`; `tailscaled`; Minecraft 25565.
 - **Home:** `deslop`, `dual`, `dual-plugins`, `minecraft`, `minecraft-backups`, `dumps`, `.deslop`, `.aws`, `.cache`, `.claude`, `.claude.json` (prune `.claude.json.tmp.*`), `.codex`, `.config`, `.docker`, `.gemini`, `.local` (`bin`: `agy`, `claude`, `docker`, `fd`, `quota`), `.npm`, `.npmrc`, `.ssh`, `.t3`, `.vite-plus`, dotfiles. Leave `~/.gnupg`, `~/.agent-device`, `~/.expo`, `~/.alchemy`.
-- **Docker:** `bridge`/`host`/`none`; the image `dual-prod`; containers, other images, volumes and build cache only while active. `~/dumps/prod-db` makes and updates `dual-prod` and starts copies of it.
-- **Agent links:** preferences, settings, skills, `quota` and `docker`, made by `~/deslop/agents/skills/server/scripts/link.sh`. Run it after adding or removing a skill, or when a harness replaced a link with a file (it moves those to `~/.agents-replaced.*`). In `~/.codex/skills` only `.system` is a real folder.
-- **Scratch files:** `.scratch/` in a worktree. Dual's and `dual-plugins`' checkouts ignore it in `.git/info/exclude`, which their worktrees share.
-- **T3 settings:** auto-settle on merge on, after days off, reports about T3 itself off. Dual's and Deslop's `settle` scripts delete what carries the label `worktree=$PWD`.
+- **Docker:** `bridge`/`host`/`none`; the image `dual-prod`; containers, other images, volumes and build cache only while active.
+- **Agent links:** `~/deslop/agents/skills/server/scripts/link.sh` (re-run after skill changes or when a harness replaces a link). In `~/.codex/skills` only `.system` is a real folder.
+- **Scratch files:** `dual` and `dual-plugins` ignore `.scratch/` in `.git/info/exclude`, shared by their worktrees.
+- **T3 settings:** auto-settle on merge on, after days off, reports about T3 itself off.
 - **T3 providers:** Antigravity's binary path is `~/deslop/agents/gemini/agy`. Claude's launch arguments are `--thinking-display omitted --exclude-dynamic-system-prompt-sections`, without `--tools`.
