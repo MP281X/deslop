@@ -74,23 +74,25 @@ export function ytDlpRun(args: readonly string[], proxy: Option.Option<string>) 
 	}
 }
 
-// yt-dlp's stderr after it read its proxy from stdin, without the prompt for it and without the proxy's address or either part of its credentials.
-export function withoutProxy(stderr: string, proxy: string) {
+// yt-dlp's stderr without the prompt for its proxy, the proxy's address or either part of its credentials, and without any link, as a video's file may be signed for its reader.
+export function withoutAddresses(stderr: string, proxy: Option.Option<string>) {
 	return pipe(
-		[
-			proxy,
+		Option.toArray(proxy),
+		Array.flatMap(address => [
+			address,
 			...pipe(
-				Option.fromNullishOr(URL.parse(proxy)),
+				Option.fromNullishOr(URL.parse(address)),
 				Option.match({onNone: () => [], onSome: url => [url.username, url.password]}),
 				Array.flatMap(part => [part, ...Option.toArray(Option.liftThrowable(decodeURIComponent)(part))])
 			)
-		],
+		]),
 		Array.filter(String.isNonEmpty),
 		// The whole address goes first, so its parts do not split it.
 		Array.sort(Order.flip(Order.mapInput(Order.Number, String.length))),
 		Array.reduce(String.replace(stderr, /^Reading options from STDIN.*\n/u, ''), (text, secret) =>
 			String.replaceAll(text, secret, '<proxy>')
-		)
+		),
+		String.replaceAll(/https?:\/\/\S+/gu, '<link>')
 	)
 }
 

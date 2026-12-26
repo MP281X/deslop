@@ -184,7 +184,7 @@ it('keeps the platform of a train that drops the stop until it leaves, never its
 		const all = [dropped, SECOND]
 		return {
 			alerts: Array.map(alertsOf(dropped, at(time), {rides: all}), Struct.get('title')),
-			changes: legsOf(all, at(time))[0]?.changes,
+			changes: Option.getOrUndefined(legsOf(all, at(time))[0]?.changes ?? Option.none()),
 			gate: Option.map(itinerary(all, at(time)).days[0]?.legs[0]?.gate ?? Option.none(), Struct.get('value'))
 		}
 	}
