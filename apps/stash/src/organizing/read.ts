@@ -75,6 +75,10 @@ function unreadablePhoto(cause = Option.none<unknown>()) {
 	return NotesError.make({cause, message: 'The saved photo could not be read.', reason: Option.some('UnreadablePhoto')})
 }
 
+function isPhotoPost(url: string) {
+	return sourceOf(url) === 'TikTok' && !hasVideo(url)
+}
+
 function* makeReader() {
 	const digest = yield* Digest.Digest
 	const linksInFlight = yield* Semaphore.make(2)
@@ -346,8 +350,7 @@ function* makeReader() {
 		)
 		yield* show(first.draft)
 		const followed = yield* round(main.extraction.title, first, {name: 'choose further links', step})
-		const isPhoto = sourceOf(main.extraction.url) === 'TikTok' && !hasVideo(main.extraction.url)
-		return {author: main.extraction.author, isPhoto, ...followed.draft}
+		return {author: main.extraction.author, isPhoto: isPhotoPost(main.extraction.url), ...followed.draft}
 	})
 
 	// A link read for an agent, who waits at most 40 seconds from asking for the stills, a queue included: 35 for them to come and 5 for a download that has to be killed. The words are worth more.
@@ -409,7 +412,7 @@ function* makeReader() {
 			const pictures = yield* notes.pictures(id)
 			yield* Effect.annotateCurrentSpan({'note.id': id, pictures: pictures.length})
 			const document = {
-				isPhoto: Array.isReadonlyArrayNonEmpty(pictures),
+				isPhoto: Option.isSome(note.file) || Option.exists(note.url, isPhotoPost),
 				markdown: yield* Effect.fromOption(note.document, () => NotesError.make({message: 'The note was never read.'})),
 				pictures
 			}

@@ -30,7 +30,7 @@
 	h4 {
 		font: 600 0.8125rem/1.25rem var(--font);
 	}
-	:is(p, blockquote, li > div) {
+	:is(p, blockquote, li > div, td) {
 		white-space: pre-line;
 	}
 	a {

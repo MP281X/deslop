@@ -420,7 +420,7 @@ struct PhotoViewer: View {
   private func enlarge(_ picture: String, _ stand: SaveStand) {
     show(picture)
     // Beside the words the large one is in sight already.
-    guard stand.kind == .under else { return }
+    guard stand.kind != .beside else { return }
     read = -.infinity
     Motion.change(moves: true) { page.scrollTo(edge: .top) }
   }

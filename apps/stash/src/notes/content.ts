@@ -46,12 +46,22 @@ export function quoteOf(text: string) {
 	return String.isEmpty(words) ? '' : `> ${words}`
 }
 
-// A text cut to so many tokens, and how many it takes. A token is about three ASCII characters or one other.
-export function fitText(text: string, tokens: number) {
+// About how many thirds of a token a text takes: one for each ASCII character, three for any other.
+function thirdsOf(text: string) {
 	const other = String.length(text) - String.length(String.replaceAll(text, /[\u0080-\u{10FFFF}]/gu, ''))
-	const thirds = String.length(text) + other * 2
-	if (thirds <= tokens * 3) return {text, tokens: thirds / 3}
-	return {text: `${String.slice(text, 0, Math.floor((String.length(text) * tokens * 3) / thirds))}\n[cut here]`, tokens}
+	return String.length(text) + other * 2
+}
+
+// What stands first may cost more than the rest, so a cut is measured again.
+function startOf(text: string, thirds: number): string {
+	const all = thirdsOf(text)
+	return all <= thirds ? text : startOf(String.slice(text, 0, Math.floor((String.length(text) * thirds) / all)), thirds)
+}
+
+// A text cut to so many tokens, and how many it takes.
+export function fitText(text: string, tokens: number) {
+	const start = startOf(text, tokens * 3)
+	return {text: start === text ? text : `${start}\n[cut here]`, tokens: thirdsOf(start) / 3}
 }
 
 // Pictures travel as base64 inside Gateway's 10 MiB request: they share 6 MiB in the order given, which puts the preview and the post's own images before video stills.

@@ -64,7 +64,22 @@ it('shows a table or a list that only names colours as samples', () => {
 	assert.isTrue(Array.every(blocksOf('- Clay #C86F4A for buttons\n- Moss #5A7247'), Block.is('List')))
 })
 
+it('breaks a line at a break, but not in code', () => {
+	assert.deepStrictEqual(blocksOf('| a | b |\n|---|---|\n| x<br>y | `<br>` |'), [
+		Block.Table({head: ['a', 'b'], rows: [['x<br>y', '`<br>`']]})
+	])
+	assert.deepStrictEqual(inlinesOf('x<br/>y `<br>`'), [
+		Inline.Plain({text: 'x'}),
+		Inline.Plain({text: '\n'}),
+		Inline.Plain({text: 'y '}),
+		Inline.Code({text: '<br>'})
+	])
+})
+
 it('links addresses on the web alone', () => {
+	assert.deepStrictEqual(inlinesOf('[Rust](https://example.com/Rust_(language))'), [
+		Inline.Link({href: 'https://example.com/Rust_(language)', text: 'Rust'})
+	])
 	assert.deepStrictEqual(inlinesOf('See github.com/a/b_c, [Specimen](www.behance.net/x) or `fontshare.com`.'), [
 		Inline.Plain({text: 'See '}),
 		Inline.Link({href: 'https://github.com/a/b_c', text: 'github.com/a/b_c'}),

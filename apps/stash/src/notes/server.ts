@@ -163,6 +163,7 @@ export class Notes extends Context.Service<Notes>()('@deslop/stash/notes/server/
 			fail: writes.fail,
 			findNote: writes.findNote,
 			get,
+			leaveUnwritten: Effect.fn('Notes.leaveUnwritten')(writes.leaveUnwritten, asNotesError, withReactivity),
 			picture: Effect.fn('Notes.picture')((id: NoteId, position: number, asked: Asked = WHOLE) =>
 				asNotesError(pictureAt(id, position, asked))
 			),

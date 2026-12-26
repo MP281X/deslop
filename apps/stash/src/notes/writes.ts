@@ -256,6 +256,10 @@ export const noteWrites = Effect.fnUntraced(function* (sql: SqlClient.SqlClient,
 				Reactivity.mutation(CHANGED)
 			)
 		}),
+		// An old note the AI could not write keeps what it has; after three times it is left so.
+		leaveUnwritten: Effect.fnUntraced(function* (id: NoteId) {
+			yield* sql`UPDATE notes SET retries = retries + 1 WHERE id = ${id} AND status = 'ready' AND note IS NULL`
+		}, Reactivity.mutation(CHANGED)),
 		listTagEntries,
 		pictures,
 		// The note read whole lands together or not at all, and watchers hear of it once it commits; a note removed meanwhile stays removed.

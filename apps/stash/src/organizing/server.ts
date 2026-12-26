@@ -5,17 +5,16 @@ import {
 	DateTime,
 	Effect,
 	FiberMap,
-	Function,
 	Layer,
 	Number,
 	Option,
 	Queue,
+	Ref,
 	Schedule,
 	Schema,
 	Semaphore,
 	Stream,
-	Struct,
-	pipe
+	Struct
 } from 'effect'
 import type {Tracer} from 'effect'
 
@@ -27,6 +26,7 @@ import {detached, withOutcome} from '@deslop/runtime/shared/spans'
 import {Reader} from './read.ts'
 
 import {NoteId, failureOf} from '#notes/contract.ts'
+import type {NotesError} from '#notes/contract.ts'
 import {Runs} from '#notes/runs.ts'
 import {Notes} from '#notes/server.ts'
 import {Pages} from '#rules/server.ts'
@@ -71,30 +71,31 @@ export const layerOrganizing = Layer.effectDiscard(
 				() => sql`SELECT id FROM notes WHERE status = 'ready' AND note IS NULL AND document IS NOT NULL AND retries < 3
 				ORDER BY createdAt DESC`
 		})
-		const countFailure = SqlSchema.void({
-			Request: NoteId,
-			execute: id => sql`UPDATE notes SET retries = retries + 1 WHERE id = ${id} AND status = 'ready' AND note IS NULL`
+		// Without the AI's account each would fail alike, so the rest wait for the next round; those under way are paid for, and end.
+		const refused = yield* Ref.make(false)
+		const unwritten = Effect.fnUntraced(function* (id: NoteId, error: NotesError) {
+			yield* Effect.logWarning('A note could not be written', error)
+			yield* failureOf(error) === 'Unavailable'
+				? Ref.set(refused, true)
+				: Effect.ignore(notes.leaveUnwritten(id), {log: 'Warn'})
 		})
 		yield* everySoOften(
 			'Notes.rewriteOld',
 			{every: '30 minutes', failed: 'The old notes were not all written'},
 			Stream.fromIterableEffect(listUnwritten()).pipe(
+				Stream.onStart(Ref.set(refused, false)),
+				// Half the slots stay free for what is saved meanwhile.
 				Stream.mapEffect(
 					note =>
-						pipe(
-							reader.rewrite(note.id),
-							Effect.tapError(error => Effect.logWarning('A note could not be written', error)),
-							Effect.tapError(error =>
-								failureOf(error) === 'Unavailable' ? Effect.void : Effect.ignore(countFailure(note.id), {log: 'Warn'})
-							),
+						reader.rewrite(note.id).pipe(
+							Effect.tapError(error => unwritten(note.id, error)),
+							Effect.when(Effect.map(Ref.get(refused), Boolean.not)),
 							Semaphore.withPermit(slots),
-							Effect.match({onFailure: failureOf, onSuccess: Function.constUndefined})
+							Effect.option
 						),
-					// Half the slots stay free for what is saved meanwhile.
 					{concurrency: 4}
 				),
-				// Without the AI's account each of them would fail alike, so the rest wait for the next round.
-				Stream.takeWhile(failure => failure !== 'Unavailable'),
+				Stream.filter(done => Option.isSome(Option.flatten(done))),
 				Stream.runCount,
 				Effect.map(Number.isGreaterThan(0))
 			)

@@ -187,6 +187,8 @@ const LightboxPlace = Mount.makeStream(
 					return
 				}
 				if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return
+				// A wide table with the focus scrolls sideways itself.
+				if (document.activeElement?.matches('[role="region"]') === true) return
 				event.preventDefault()
 				turn(event.key === 'ArrowLeft' ? -1 : 1)
 			}

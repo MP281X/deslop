@@ -83,7 +83,7 @@ export function Markdown<M>(h: Html.H<M>, options: MarkdownOptions<M>) {
 			// The keyboard scrolls it too.
 			h.div
 				.class('ui-markdown-table')
-				.attr('tabindex', '0')
+				.attrs({'aria-label': 'Table', role: 'region', tabindex: '0'})
 				.children(
 					h.table.children(
 						h.thead.children(

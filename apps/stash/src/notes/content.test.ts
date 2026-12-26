@@ -68,6 +68,8 @@ it('cuts a long text to the budget and leaves a short one whole', () => {
 		text: `${String.repeat('字', 10)}\n[cut here]`,
 		tokens: 10
 	})
+	// The costly half stands first.
+	assert.isAtMost(fitText(`${String.repeat('字', 50)}${String.repeat('a', 150)}`, 20).tokens, 20)
 })
 
 it('keeps pictures in order until they fill the request', () => {

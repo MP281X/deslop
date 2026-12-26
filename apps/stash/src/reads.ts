@@ -13,6 +13,7 @@ import {
 	Schema,
 	Stream,
 	Struct,
+	Tuple,
 	pipe
 } from 'effect'
 
@@ -29,6 +30,8 @@ import type {NotesError} from '#notes/contract.ts'
 
 // How many notes open offline, so that their copy stays inside what a device saves.
 const OFFLINE_NOTES = 1000
+// How many characters of what they say, a third of what a device saves.
+const OFFLINE_PAGES = 500_000
 
 // A save the share extension queued, named by the file it waits in.
 export type ShareId = typeof ShareId.Type
@@ -57,7 +60,7 @@ class Copy extends Schema.Class<Copy, {readonly brand: unique symbol}>('stash/Co
 }) {
 	static next(previous: Option.Option<Copy>, list: List, opened: Record.ReadonlyRecord<string, NotePage>) {
 		const listed = HashSet.fromIterable<string>(Array.map(list.notes, Struct.get('id')))
-		const kept = Option.match(previous, {onNone: () => ({}), onSome: Struct.get('pages')})
+		const kept = Option.match(previous, {onNone: Record.empty<string, NotePage>, onSome: Struct.get('pages')})
 		return Copy.make({
 			list: List.make({notes: Array.take(list.notes, OFFLINE_NOTES), revision: list.revision}),
 			pages: pipe(
@@ -65,7 +68,12 @@ class Copy extends Schema.Class<Copy, {readonly brand: unique symbol}>('stash/Co
 				{...opened, ...kept, ...opened},
 				Record.toEntries,
 				Array.filter(entry => HashSet.has(listed, entry[0])),
-				Array.take(100),
+				Array.mapAccum(0, (used, entry) => {
+					const size = used + entry[1].note.length + Record.size(entry[1].shapes) * 32
+					return [size, Option.liftPredicate(entry, () => size < OFFLINE_PAGES)]
+				}),
+				Tuple.get(1),
+				Array.getSomes,
 				Record.fromEntries
 			)
 		})

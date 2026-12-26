@@ -20,7 +20,8 @@ const INLINE = new RegExp(
 		[
 			/`?(?<hex>#[\da-f]{6})(?![\w-])`?/u,
 			/(?<ticks>`+)(?<code>.+?)\k<ticks>/u,
-			/\[(?<label>[^\]]+)\]\((?<href>[^)\s]+)\)/u,
+			/\[(?<label>[^\]]+)\]\((?<href>(?:[^()\s]|\([^()\s]*\))+)\)/u,
+			/(?<br><br\s*\/?>)/u,
 			/\*\*(?<strong>.+?)\*\*/u,
 			/(?<![\w*])(?<mark>[*_])(?<emphasis>[^\s*_](?:[^*_]*[^\s*_])?)\k<mark>(?![\w*])/u,
 			ADDRESS
@@ -102,6 +103,7 @@ export const Inline = UiSchema.TaggedEnum({
 })
 
 function inlineOf(text: string, marks: NonNullable<RegExpMatchArray['groups']>) {
+	if (Predicate.isNotUndefined(marks['br'])) return Inline.Plain({text: '\n'})
 	if (Predicate.isNotUndefined(marks['hex'])) return Inline.Colour({hex: marks['hex']})
 	if (Predicate.isNotUndefined(marks['strong'])) return Inline.Strong({text: marks['strong']})
 	if (Predicate.isNotUndefined(marks['emphasis'])) return Inline.Emphasis({text: marks['emphasis']})
@@ -109,7 +111,7 @@ function inlineOf(text: string, marks: NonNullable<RegExpMatchArray['groups']>) 
 	// A link leads to the web alone, whatever a saved page wrote.
 	return pipe(
 		marks['href'] ?? words,
-		Option.liftPredicate(address => WHOLE_ADDRESS.test(address)),
+		Option.liftPredicate(address => WHOLE_ADDRESS.test(String.replaceAll(address, /[()]/gu, ''))),
 		Option.map(String.replace(/^(?!https?:)/iu, 'https://')),
 		Option.match({
 			onNone: () => (Predicate.isUndefined(marks['code']) ? Inline.Plain({text: words}) : Inline.Code({text: words})),
@@ -207,7 +209,6 @@ function blockOf(lines: Array.NonEmptyReadonlyArray<string>) {
 export function blocksOf(text: string) {
 	return pipe(
 		text,
-		String.replaceAll(/<br\s*\/?>/giu, '\n'),
 		// A picture named within a line stands under it.
 		String.replaceAll(/(?<=[^\s|][^\n|]*)!\[[^\]]*\]\(picture:\d+\)/gu, '\n$&\n'),
 		String.split(/\r?\n/u),
