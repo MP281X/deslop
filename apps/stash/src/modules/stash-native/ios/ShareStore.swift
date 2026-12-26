@@ -133,9 +133,8 @@ struct ShareAnswer: Codable {
   private static func item(of body: URL) -> String {
     guard body.pathExtension == "json" else { return "Photo" }
     struct Queued: Decodable { let text: String }
-    let line = (try? JSONDecoder().decode(Queued.self, from: Data(contentsOf: body)))?.text
-      .split(whereSeparator: \.isNewline).map { $0.trimmingCharacters(in: .whitespaces) }.first { !$0.isEmpty }
-    return line.flatMap { URL(string: $0)?.host ?? String($0.prefix(60)) } ?? "Text"
+    let lines = (try? JSONDecoder().decode(Queued.self, from: Data(contentsOf: body)))?.text.split(whereSeparator: \.isNewline) ?? []
+    return lines.compactMap { URL(string: $0.trimmingCharacters(in: .whitespaces))?.host }.first ?? "Text"
   }
 
   var accepted: Bool { (200..<300).contains(status) || status == 410 }

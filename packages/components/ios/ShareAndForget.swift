@@ -10,21 +10,34 @@ class ShareAndForget: NSObject, NSExtensionRequestHandling {
   func beginRequest(with context: NSExtensionContext) {
     nonisolated(unsafe) let context = context
     nonisolated(unsafe) let handler = self
-    let queueing = Task { @MainActor in try await handler.queue(context) }
-    // One the other app never hands over does not hold the share menu for good.
-    let timeout = Task { try await Task.sleep(for: .seconds(30)); queueing.cancel() }
     Task { @MainActor in
-      // Always complete rather than cancel: on iOS 27, cancelRequest from a headless share extension leaves a blank full-height sheet stuck on screen.
-      defer {
-        timeout.cancel()
+      var ended = false
+      var timeout: Task<Void, Never>?
+      func finish(_ error: Error?) async {
+        guard !ended else { return }
+        ended = true
+        timeout?.cancel()
+        if let error {
+          let body = [ShareFailure.name(of: context), error.localizedDescription].compactMap(\.self).joined(separator: ": ")
+          await ShareFailure.post(UUID().uuidString.lowercased(), title: handler.failure, cause: body)
+        }
+        // Always complete rather than cancel: on iOS 27, cancelRequest from a headless share extension leaves a blank full-height sheet stuck on screen.
         context.completeRequest(returningItems: nil)
       }
-      do {
-        try await queueing.value
-      } catch {
-        let reason: Error = queueing.isCancelled ? NotHandedOver() : error
-        let body = [ShareFailure.name(of: context), reason.localizedDescription].compactMap(\.self).joined(separator: ": ")
-        await ShareFailure.post(UUID().uuidString.lowercased(), title: handler.failure, cause: body)
+      let queueing = Task { @MainActor in
+        do {
+          try await handler.queue(context)
+          await finish(nil)
+        } catch {
+          await finish(error)
+        }
+      }
+      timeout = Task { @MainActor in
+        // One the other app never hands over does not hold the share menu for good.
+        try? await Task.sleep(for: .seconds(30))
+        guard !Task.isCancelled else { return }
+        queueing.cancel()
+        await finish(NotHandedOver())
       }
     }
   }
@@ -57,11 +70,10 @@ public enum ShareFailure {
   }
 
   static func name(of context: NSExtensionContext) -> String? {
-    let items = context.inputItems.compactMap { $0 as? NSExtensionItem }
-    let attachments = items.flatMap { $0.attachments ?? [] }
-    if let named = (attachments.compactMap(\.suggestedName) + items.compactMap { $0.attributedTitle?.string })
-      .map({ $0.trimmingCharacters(in: .whitespacesAndNewlines) }).first(where: { !$0.isEmpty })
-    { return String(named.prefix(60)) }
+    let attachments = context.inputItems.compactMap { ($0 as? NSExtensionItem)?.attachments }.flatMap { $0 }
+    if let named = attachments.compactMap(\.suggestedName).map({ $0.trimmingCharacters(in: .whitespacesAndNewlines) }).first(where: { !$0.isEmpty }) {
+      return String(named.prefix(60))
+    }
     let ids = attachments.flatMap(\.registeredTypeIdentifiers)
     let types = ids.compactMap(UTType.init)
     if ids.contains("com.apple.pkpass") { return "Wallet pass" }
