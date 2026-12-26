@@ -269,7 +269,7 @@
 		}
 		/* PDF readers take wide tracking for spaces between letters. */
 		& :is(h1, h1 span, h2, .cv-role) {
-			letter-spacing: 0.05em;
+			letter-spacing: 0.02em;
 		}
 		/* Some read in paint order: positioned like the head, the sections paint after it. */
 		& section {
