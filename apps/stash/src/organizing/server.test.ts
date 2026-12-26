@@ -7,6 +7,7 @@ import {
 	Context,
 	DateTime,
 	Duration,
+	Deferred,
 	Effect,
 	Fiber,
 	FileSystem,
@@ -343,16 +344,22 @@ it.layer(NodeServices.layer)(test => {
 				yield* server.settled(0, id)
 			}
 			yield* server.sql`UPDATE notes SET note = NULL`
-			// The first asked is refused, while the second is being answered.
+			// The first asked is refused once the second is being answered.
+			const answering = yield* Deferred.make<void>()
 			const refusal = NotesError.make({message: 'Out of credit.', reason: Option.some('Unavailable')})
 			yield* Ref.set(
 				server.meanwhile,
 				Effect.gen(function* () {
-					yield* Ref.set(server.meanwhile, Effect.delay(Effect.void, '1 minute'))
+					yield* Ref.set(
+						server.meanwhile,
+						Effect.andThen(Deferred.succeed(answering, undefined), Effect.sleep('1 minute'))
+					)
+					yield* Deferred.await(answering)
 					return yield* refusal
 				})
 			)
 			yield* TestClock.adjust('30 minutes')
+			yield* Deferred.await(answering)
 			yield* TestClock.adjust('1 minute')
 			const written = yield* Effect.raceFirst(
 				server.until(note => Option.isSome(note.note), FIRST),
