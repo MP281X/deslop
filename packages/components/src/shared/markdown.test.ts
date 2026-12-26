@@ -99,6 +99,11 @@ it('links addresses on the web alone', () => {
 		Inline.Plain({text: 'now'}),
 		Inline.Plain({text: ' as me@example.com'})
 	])
+	assert.deepStrictEqual(inlinesOf('*[Pear](example.com/red_pear)* and _a_'), [
+		Inline.Emphasis({text: '[Pear](example.com/red_pear)'}),
+		Inline.Plain({text: ' and '}),
+		Inline.Emphasis({text: 'a'})
+	])
 })
 
 it('names a colour within a text', () => {

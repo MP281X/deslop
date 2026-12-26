@@ -23,7 +23,8 @@ const INLINE = new RegExp(
 			/\[(?<label>[^\]]+)\]\((?<href>(?:[^()\s]|\([^()\s]*\))+)\)/u,
 			/(?<br><br\s*\/?>)/u,
 			/\*\*(?<strong>.+?)\*\*/u,
-			/(?<![\w*])(?<mark>[*_])(?<emphasis>[^\s*_](?:[^*_]*[^\s*_])?)\k<mark>(?![\w*])/u,
+			// The other mark may stand within, as in an address.
+			/(?<![\w*])(?<mark>[*_])(?<emphasis>(?!\s)(?:(?!\k<mark>)[\s\S])+(?<!\s))\k<mark>(?![\w*])/u,
 			ADDRESS
 		],
 		Array.map(Struct.get('source')),
@@ -102,20 +103,22 @@ export const Inline = UiSchema.TaggedEnum({
 	Strong: {text: Schema.String}
 })
 
-function inlineOf(text: string, marks: NonNullable<RegExpMatchArray['groups']>) {
-	if (Predicate.isNotUndefined(marks['br'])) return Inline.Plain({text: '\n'})
-	if (Predicate.isNotUndefined(marks['hex'])) return Inline.Colour({hex: marks['hex']})
-	if (Predicate.isNotUndefined(marks['strong'])) return Inline.Strong({text: marks['strong']})
-	if (Predicate.isNotUndefined(marks['emphasis'])) return Inline.Emphasis({text: marks['emphasis']})
-	const words = marks['label'] ?? marks['code'] ?? text
+// By place, as Hermes names no group of a `matchAll`: in the order they stand in `INLINE`.
+function inlineOf(found: RegExpMatchArray) {
+	const [text, hex, , code, label, href, br, strong, , emphasis] = found
+	if (Predicate.isNotUndefined(br)) return Inline.Plain({text: '\n'})
+	if (Predicate.isNotUndefined(hex)) return Inline.Colour({hex})
+	if (Predicate.isNotUndefined(strong)) return Inline.Strong({text: strong})
+	if (Predicate.isNotUndefined(emphasis)) return Inline.Emphasis({text: emphasis})
+	const words = label ?? code ?? text
 	// A link leads to the web alone, whatever a saved page wrote.
 	return pipe(
-		marks['href'] ?? words,
+		href ?? words,
 		Option.liftPredicate(address => WHOLE_ADDRESS.test(String.replaceAll(address, /[()]/gu, ''))),
 		Option.map(String.replace(/^(?!https?:)/iu, 'https://')),
 		Option.match({
-			onNone: () => (Predicate.isUndefined(marks['code']) ? Inline.Plain({text: words}) : Inline.Code({text: words})),
-			onSome: href => Inline.Link({href, text: words})
+			onNone: () => (Predicate.isUndefined(code) ? Inline.Plain({text: words}) : Inline.Code({text: words})),
+			onSome: address => Inline.Link({href: address, text: words})
 		})
 	)
 }
@@ -128,7 +131,7 @@ function plain(text: string) {
 export function inlinesOf(text: string) {
 	const [end, parts] = Array.mapAccum(Array.fromIterable(String.matchAll(text, INLINE)), 0, (from, found) => [
 		(found.index ?? 0) + found[0].length,
-		[...plain(String.slice(text, from, found.index)), inlineOf(found[0], found.groups ?? {})]
+		[...plain(String.slice(text, from, found.index)), inlineOf(found)]
 	])
 	return [...Array.flatten(parts), ...plain(String.slice(text, end))]
 }

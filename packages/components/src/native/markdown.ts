@@ -197,7 +197,13 @@ export function markdown<M>(options: MarkdownOptions<M>) {
 												system
 													.Text<M>()
 													.prop('text', colour.hex)
-													.prop('modifiers', [font('caption2'), SECONDARY])
+													// Whole in one line, a little smaller where it is narrow.
+													.prop('modifiers', [
+														font('caption2'),
+														SECONDARY,
+														Modifier.cases.lineLimit.make({limit: 1}),
+														Modifier.cases.minimumScaleFactor.make({factor: 0.7})
+													])
 											]
 										})
 									)

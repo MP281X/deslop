@@ -51,6 +51,8 @@ export const Modifier = Schema.TaggedUnion({
 	// Around `sidebarPage` as the root of a `Navigation` that pushes over it: the page then finds the Duo's strip itself.
 	ignoreSafeArea: {},
 	italic: {},
+	lineLimit: {limit: Schema.Int},
+	minimumScaleFactor: {factor: Schema.Finite},
 	padding: {
 		bottom: optional(Schema.Finite),
 		leading: optional(Schema.Finite),
