@@ -191,7 +191,14 @@ struct WallView: ExpoSwiftUI.View {
 
   // Unfolding takes the sheet away but keeps its tile open, now in place. The sheet says it is gone half a second later, through the binding it was shown with, so only state knows the pose by then.
   private var sheet: Binding<Bool> {
-    Binding(get: { root != nil && !placed && (!inPlace || shown != nil) }, set: { if !$0, !inPlace, !placed { close() } })
+    Binding(
+      get: { root != nil && !placed && (!inPlace || shown != nil) },
+      set: {
+        guard !$0, !inPlace, !placed else { return }
+        // After a tap above it iOS says so only once the sheet is gone, and would show it again until the screen's answer.
+        opened = ""
+        close()
+      })
   }
 
   // A card longer than the screen takes all of it and scrolls.
