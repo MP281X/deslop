@@ -5,9 +5,25 @@ import Vision
 
 // The codes on a ticket, each cut out as printed with the text of its page, which tells whose train it is.
 struct TicketCodes {
-  struct Found {
+  struct Found: Codable {
     let png: Data
     let text: String
+  }
+
+  // Keep the scan beside its immutable ticket, under the same sign-out and pruning rules.
+  static func saved(_ url: URL) -> [Found] {
+    let cache = url.appendingPathExtension("codes")
+    if let data = try? Data(contentsOf: cache), let found = try? PropertyListDecoder().decode([Found].self, from: data) {
+      return found
+    }
+    guard let data = try? Data(contentsOf: url) else { return [] }
+    let found = read(data, pdf: url.pathExtension == "pdf")
+    if !found.isEmpty, let bytes = try? PropertyListEncoder().encode(found) {
+      try? bytes.write(to: cache, options: [.atomic, .completeFileProtection])
+      // A sign-out or deletion may have overtaken the scanner.
+      if !FileManager.default.fileExists(atPath: url.path) { try? FileManager.default.removeItem(at: cache) }
+    }
+    return found
   }
 
   static let pages = 8

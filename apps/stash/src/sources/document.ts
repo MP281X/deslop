@@ -179,7 +179,7 @@ export type Found = {
 }
 
 // A video's still in the document, or a page as a section of it: a heading, its cover when its words show no picture, its words, then its video's transcript.
-export function section(draft: Draft, found: Found, options: {top: boolean}) {
+export function section(draft: Draft, found: Found, options: {textOnly?: boolean; top: boolean}) {
 	const read = appended(
 		draft,
 		pipe(
@@ -187,7 +187,9 @@ export function section(draft: Draft, found: Found, options: {top: boolean}) {
 				`${options.top ? '#' : '##'} ${found.extraction.title}`,
 				Array.join(Array.getSomes([found.extraction.author, Option.some(found.extraction.url)]), ' · '),
 				// Said before the words, so a long answer's first piece says it.
-				Option.exists(found.video, video => Array.isReadonlyArrayEmpty(video.stills)) ? STILLS_MISSING : '',
+				options.textOnly !== true && Option.exists(found.video, video => Array.isReadonlyArrayEmpty(video.stills))
+					? STILLS_MISSING
+					: '',
 				pipe(
 					found.extraction.image,
 					Option.filter(() => Option.isNone(String.match(found.extraction.text, /!\[[^\]]*\]\(https?:\/\//u))),
