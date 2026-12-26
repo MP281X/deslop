@@ -2,7 +2,7 @@ import {assert, it} from '@effect/vitest'
 
 import {Array, DateTime, Duration, Option, Schema, String, Struct} from 'effect'
 
-import {dayOf, itinerary, travelled} from './screen.ts'
+import {activityRide, dayOf, itinerary, travelled} from './screen.ts'
 
 import {RideId, Ride, RideTracking, Place, Reservation} from '#rides/contract.ts'
 
@@ -294,4 +294,14 @@ it('groups the trains of a travel day, with the next departure in progress and t
 			['RV 3414', 'Verona Porta Nuova', 'Bolzano', '19:16', Option.none(), Option.none(), Option.none()]
 		]
 	)
+})
+
+it('takes the next departure among overlapping activities, never guessing on a tie', () => {
+	const first = leg(BOOKED.id, at('11:00'))
+	const second = leg(RideId.make('44444444-0d0a-4a5e-9d8f-5b2a1c3d4e5f'), at('12:00'))
+	const board = itinerary([first, second], at('08:00'))
+	assert.deepStrictEqual(activityRide(board, second.id, at('08:00')), Option.some(first.id))
+	assert.deepStrictEqual(activityRide(board, first.id, at('09:30')), Option.some(second.id))
+	const tied = itinerary([first, leg(second.id, first.arrives)], at('08:00'))
+	assert.deepStrictEqual(activityRide(tied, first.id, at('08:00')), Option.none())
 })

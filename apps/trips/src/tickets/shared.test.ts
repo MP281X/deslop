@@ -2,7 +2,7 @@ import {assert, it} from '@effect/vitest'
 
 import {DateTime, Option, Schema} from 'effect'
 
-import {boardingCodes} from './shared.ts'
+import {activityCodes, boardingCodes} from './shared.ts'
 
 import {Ride, RideId, Place, Reservation} from '#rides/contract.ts'
 import type {ReservationStatus} from '#rides/contract.ts'
@@ -64,4 +64,14 @@ it('shows every code of the first ticket that holds any', () => {
 it('shows no code once the reservation is cancelled', () => {
 	const cancelled = train('1', '9737', 'cancelled')
 	assert.deepStrictEqual(boardingCodes([{codes: [code('a')], served: [cancelled]}], cancelled), [])
+})
+
+it('skips the ticket only for a single boarding code or one uniquely named page', () => {
+	const own = code('a', 'FR9737')
+	const ticket = {codes: [code('b', 'FR3522'), own], served: [FIRST, SECOND]}
+	assert.deepStrictEqual(activityCodes([ticket], FIRST), ['a'])
+	assert.deepStrictEqual(activityCodes([{...ticket, served: [SECOND]}], SECOND), ['b'])
+	assert.deepStrictEqual(activityCodes([{...ticket, codes: [code('a'), code('b')]}], FIRST), [])
+	assert.deepStrictEqual(activityCodes([{...ticket, codes: [own, own]}], FIRST), [])
+	assert.deepStrictEqual(activityCodes([], FIRST), [])
 })

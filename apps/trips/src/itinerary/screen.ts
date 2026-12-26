@@ -1,4 +1,4 @@
-import {Array, DateTime, Option, Result, Struct, pipe} from 'effect'
+import {Array, DateTime, Option, Predicate, Result, Struct, pipe} from 'effect'
 
 import {inZone} from '@deslop/components/format'
 
@@ -6,9 +6,9 @@ import {legOf} from './shared.ts'
 import type {UpdateOptions} from './shared.ts'
 
 import {journeysOf} from '#connections/shared.ts'
-import {gaveWay, legIndexOf} from '#journey/shared.ts'
+import {autoStartOf, gaveWay, legIndexOf} from '#journey/shared.ts'
 import type {RideId, RideList} from '#rides/contract.ts'
-import {afterArrival} from '#rides/shared.ts'
+import {afterArrival, byDeparture, cancelledOf, departureOf} from '#rides/shared.ts'
 
 export type Itinerary = ReturnType<typeof itinerary>
 // One travel day (trip): the leg it is at and all legs in order.
@@ -65,4 +65,30 @@ export function dayOf(board: Itinerary, id: RideId) {
 // Whether a ride stands with the trips travelled.
 export function travelled(board: Itinerary, id: RideId) {
 	return Option.exists(dayOf(board, id), day => !day.coming)
+}
+
+// A day keeps its first ride's link through every change. When activity windows overlap,
+// prefer the next departure; without a clear winner keep the linked day's document.
+export function activityRide(board: Itinerary, id: RideId, now: DateTime.Utc) {
+	return Option.flatMap(dayOf(board, id), day => {
+		const current = pipe(
+			board.ahead,
+			Array.filter(other => DateTime.isLessThanOrEqualTo(autoStartOf(other.journey), now)),
+			Array.flatMap(other =>
+				Array.filter(other.legs, leg => leg.id === other.active && !leg.past && !cancelledOf(leg.ride))
+			),
+			Array.map(Struct.get('ride'))
+		)
+		if (current.length < 2 || !Array.some(current, ride => ride.id === day.active)) return Option.some(day.active)
+		const [first, second] = pipe(
+			current,
+			Array.filter(ride => DateTime.isGreaterThanOrEqualTo(departureOf(ride), now)),
+			Array.sort(byDeparture)
+		)
+		return pipe(
+			Option.fromUndefinedOr(first),
+			Option.filter(ride => Predicate.isUndefined(second) || byDeparture(ride, second) !== 0),
+			Option.map(Struct.get('id'))
+		)
+	})
 }
