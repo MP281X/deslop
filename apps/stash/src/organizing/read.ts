@@ -416,37 +416,46 @@ function* makeReader() {
 	})
 
 	// A link read for an agent, who waits at most 40 seconds from asking for the stills, a queue included: 35 for them to come and 5 for a download that has to be killed. The words are worth more.
-	const readFor = Effect.fnUntraced(function* (link: URL, asked: number) {
+	const readFor = Effect.fnUntraced(function* (link: URL, asked: number, options: {textOnly: boolean}) {
 		const found = yield* readLink(link.href, link.href, {
 			opened: () => Effect.void,
 			watching: Option.some({
 				step: (_name, _asked, _success, effect) => effect,
-				stills: Effect.fnUntraced(function* (video, opened) {
-					return yield* Effect.timeoutOrElse(media.frames(video, opened), {
-						duration: Duration.millis(asked + 35_000 - (yield* Clock.currentTimeMillis)),
-						orElse: () => Effect.fail(MediaError.make({message: 'The stills took too long for an answer.'}))
-					})
-				})
+				stills: options.textOnly
+					? () => Effect.succeed([])
+					: Effect.fnUntraced(function* (video, opened) {
+							return yield* Effect.timeoutOrElse(media.frames(video, opened), {
+								duration: Duration.millis(asked + 35_000 - (yield* Clock.currentTimeMillis)),
+								orElse: () => Effect.fail(MediaError.make({message: 'The stills took too long for an answer.'}))
+							})
+						})
 			})
 		})
+		const draft = section({markdown: '', sources: []}, found, {textOnly: options.textOnly, top: true})
+		if (options.textOnly) return {...draft, pictures: Array.empty<Image>()}
 		return yield* fetchPictures(
-			() => Effect.succeed(section({markdown: '', sources: []}, found, {top: true})),
+			() => Effect.succeed(draft),
 			() => Effect.void
 		)
 	}, Semaphore.withPermit(linksInFlight))
 	// What agents were answered, kept ten minutes. A long answer is asked for piece by piece, and the pieces of two reads would not fit together: stills that came for one alone move every word after them.
-	const answers = yield* Cache.makeWith(
-		Effect.fnUntraced(function* (link: string) {
-			return yield* readFor(yield* webUrl(link), yield* Clock.currentTimeMillis)
-		}),
-		{capacity: 4, timeToLive: exit => (Exit.isSuccess(exit) ? Duration.minutes(10) : Duration.zero)}
-	)
+	function answersFor(options: {textOnly: boolean}) {
+		return Cache.makeWith(
+			Effect.fnUntraced(function* (link: string) {
+				return yield* readFor(yield* webUrl(link), yield* Clock.currentTimeMillis, options)
+			}),
+			{capacity: 4, timeToLive: exit => (Exit.isSuccess(exit) ? Duration.minutes(10) : Duration.zero)}
+		)
+	}
+	const whole = yield* answersFor({textOnly: false})
+	const words = yield* answersFor({textOnly: true})
 
 	return {
-		// A link read through the same extractors as a note, its pictures fetched, nothing saved.
-		readUrl: Effect.fn('Notes.readUrl')(function* (link: string) {
-			yield* Effect.annotateCurrentSpan({kept: yield* Cache.has(answers, link)})
-			return yield* Cache.get(answers, link)
+		// Text offsets differ when stills or unavailable pictures are left out.
+		readUrl: Effect.fn('Notes.readUrl')(function* (input: {textOnly: boolean; url: string}) {
+			const answers = input.textOnly ? words : whole
+			yield* Effect.annotateCurrentSpan({kept: yield* Cache.has(answers, input.url), textOnly: input.textOnly})
+			return yield* Cache.get(answers, input.url)
 		}),
 		// Reads a note whole and files it, unless its words changed meanwhile; what an earlier read made of it stands until every part has succeeded.
 		readWhole: Effect.fn('Notes.readWhole')(function* (note: Note) {
