@@ -3,6 +3,8 @@ import {Number, Option} from 'effect'
 
 import type {Drawing} from './drawing.ts'
 
+import {plus, times, within} from '#people/vectors.ts'
+import type {Frame} from '#people/vectors.ts'
 import {forRange} from '#rules/math.ts'
 import type {Vec3} from '#rules/math.ts'
 
@@ -63,13 +65,14 @@ export class Sight {
 	private readonly inCell: Int32Array
 	private look = 0
 	private met = -1
+	private moving = 0
 	// The look that last tried a triangle, so one that lies in several cells is tried once.
 	private readonly seen: Uint32Array
 	// Where the triangles of each cell begin.
 	private readonly starts = new Int32Array(Number.increment(CELLS[0] * CELLS[1] * CELLS[2]))
 
 	constructor(solids: Drawing['solids']) {
-		this.faces = new Float32Array(solids.index.length * 3)
+		this.faces = new Float32Array(solids.index.length * 3 + FACE * 12)
 		forRange(0, solids.index.length / 3, triangle => {
 			this.add(solids, triangle * 3)
 		})
@@ -142,6 +145,31 @@ export class Sight {
 		)
 	}
 
+	// Twelve triangles for the moving panel. Only sword casts see them; the camera
+	// can still swing around both fighters and the static grid never has to be rebuilt.
+	panel(door: Option.Option<Frame>) {
+		this.moving = 0
+		Option.map(door, frame => {
+			const lo = within(frame, -0.88, -1.285, -0.15)
+			const hi = within(frame, 0.88, 1.285, 0.31)
+			const x = times(frame.x, 1.76)
+			const y = times(frame.y, 2.57)
+			const z = times(frame.z, 0.46)
+			const side = (a: Vec3, u: Vec3, v: Vec3) => {
+				const b = plus(plus(a, u), v)
+				this.faces.set([...a, ...u, ...v, ...b, ...times(u, -1), ...times(v, -1)], (this.count + this.moving) * FACE)
+				this.moving += 2
+			}
+			function pair(u: Vec3, v: Vec3) {
+				side(lo, u, v)
+				side(hi, times(u, -1), times(v, -1))
+			}
+			pair(x, y)
+			pair(x, z)
+			pair(y, z)
+		})
+	}
+
 	// How much of the way from one point to another is free, from 0 to 1.
 	test(from: Vec3, to: Vec3) {
 		this.look = Number.increment(this.look)
@@ -155,6 +183,9 @@ export class Sight {
 				this.seen[face] = this.look
 				this.meet(from, way, face)
 			})
+		})
+		forRange(this.count, this.count + this.moving, face => {
+			this.meet(from, way, face)
 		})
 		return this.far
 	}

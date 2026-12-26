@@ -5,17 +5,17 @@ import {News} from './contract.ts'
 import type {Game, Welcome, Choice, Mark} from './contract.ts'
 import {Friend} from './friend.ts'
 import {markOf, traceOf} from './mark.ts'
+import {Battles, waiting} from './shared.ts'
 
 import {PLACES} from '#places/list.ts'
 import type {Body, FoeView, Happening, Passage} from '#rules/body.ts'
 import {happeningOf} from '#rules/deeds.ts'
-import {newFoe, viewOf} from '#rules/foe.ts'
+import {viewOf} from '#rules/foe.ts'
 import type {Deed, Foe} from '#rules/foe.ts'
 import {Hero} from '#rules/hero.ts'
 import {wrap} from '#rules/math.ts'
 import {startOf} from '#rules/place.ts'
 import type {Place} from '#rules/place.ts'
-import {Timeline} from '#rules/timeline.ts'
 import {DT, HZ, ticksIn} from '#rules/timings.ts'
 import type {Steer} from '#rules/walker.ts'
 
@@ -42,19 +42,19 @@ export class World {
 	// How far the drawn enemy still is from where the server put it.
 	private off = NOWHERE
 	private passage = Option.none<Passage>()
-	private timeline: Timeline
+	private timeline: Battles
 	private told: readonly Told[] = []
 
 	constructor(world: Choice['world'], settled: Game['settled'], id: number) {
 		this.choice = world
 		this.place = PLACES[world]
 		this.hero = new Hero(this.place, id)
-		this.timeline = new Timeline(this.place, settled.foe, settled.tick, BACK)
+		this.timeline = new Battles(world, settled, BACK)
 		this.view = viewOf(settled.foe)
 	}
 
 	static fresh(world: Choice['world'], options: {readonly dice: number; readonly id: number; readonly tick: number}) {
-		return new World(world, {foe: newFoe(PLACES[world], options.dice), tick: options.tick}, options.id)
+		return new World(world, waiting(world, options.dice, options.tick), options.id)
 	}
 
 	get tick() {
@@ -75,7 +75,7 @@ export class World {
 		this.hero.duelist.countOn(welcome.counted)
 		this.friends = Array.filter(this.friends, friend => friend.id !== welcome.seat)
 		this.correct(() => {
-			this.timeline = new Timeline(this.place, welcome.game.settled.foe, welcome.game.settled.tick, BACK)
+			this.timeline = new Battles(this.choice, welcome.game.settled, BACK)
 			this.deeds = pipe(
 				this.deeds,
 				Array.filter(deed => deed.n > welcome.counted && deed.tick > welcome.game.settled.tick),
@@ -95,7 +95,7 @@ export class World {
 		const tick = this.tick
 		this.correct(() => {
 			for (const one of news) this.file(one, {isPast: false})
-			this.timeline.settle(settled.tick, settled.foe)
+			this.timeline.settle(settled)
 			this.timeline.advance(tick)
 		})
 	}
@@ -134,9 +134,9 @@ export class World {
 
 	// Whatever the past turns out to have been, the enemy glides there instead of jumping; one that came back starts anew.
 	private correct(change: () => void) {
-		const before: Foe = this.timeline.foe
+		const before: Foe = this.foe
 		change()
-		const after: Foe = this.timeline.foe
+		const after: Foe = this.foe
 		const x = this.off.x + before.x - after.x
 		const z = this.off.z + before.z - after.z
 		this.off =
@@ -148,7 +148,11 @@ export class World {
 	// Lets pass what nobody saw.
 	skip(tick: number) {
 		if (tick - this.tick > LONG) {
-			this.timeline = new Timeline(this.place, this.timeline.foe, tick, BACK)
+			this.timeline = new Battles(
+				this.choice,
+				{foe: this.timeline.court.foe, gate: Option.map(this.timeline.gate, line => line.foe), tick},
+				BACK
+			)
 			return
 		}
 		this.timeline.advance(tick)
@@ -157,13 +161,13 @@ export class World {
 	step(steer: Steer) {
 		const tick = Number.increment(this.tick)
 		this.timeline.advance(tick)
-		this.hero.step(steer, this.timeline)
+		this.hero.step(steer, this.here)
 		const body: Body = this.hero.body
 		if (Option.isSome(body.passage)) this.passage = body.passage
 		const mine = this.hero.take()
 		this.deeds = [...Array.filter(this.deeds, deed => deed.tick > tick - LATEST), ...mine.deeds]
 		const felt = Array.getSomes(
-			Array.map(mine.deeds, deed => happeningOf(deed, this.timeline.foe, this.timeline.outcome(deed), body.y))
+			Array.map(mine.deeds, deed => happeningOf(deed, this.foe, this.timeline.fightAt(deed.z).outcome(deed), body.y))
 		)
 		this.friends = Array.filter(this.friends, friend => !friend.isGone(tick))
 		this.told = [
@@ -175,7 +179,8 @@ export class World {
 		]
 		const fade = Math.exp(-9 * DT)
 		this.off = {x: this.off.x * fade, yaw: this.off.yaw * fade, z: this.off.z * fade}
-		const view = viewOf(this.timeline.foe)
+		const view = viewOf(this.foe)
+		if (view.kind !== this.view.kind) this.off = NOWHERE
 		this.view = {
 			...view,
 			at: [view.at[0] + this.off.x, view.at[1], view.at[2] + this.off.z],
@@ -184,8 +189,11 @@ export class World {
 		return body
 	}
 
+	private get here() {
+		return this.timeline.fightAt(this.hero.isFighting ? this.hero.duelist.z : this.hero.walker.z)
+	}
 	get foe() {
-		return this.timeline.foe
+		return this.here.foe
 	}
 
 	// What happened since it was last asked.

@@ -3,6 +3,7 @@ import {Array, Match, Number, Option, Order, Schema, Struct, pipe} from 'effect'
 
 import {AttackKey, FoeKind} from './body.ts'
 import type {FoeView, Sign} from './body.ts'
+import {IRON, answerDoor, cutDoor, stepDoor} from './doorman.ts'
 import {clamp, lerp, nextDice, shown, wrap} from './math.ts'
 import {standOn, toWorld} from './place.ts'
 import type {Place} from './place.ts'
@@ -26,6 +27,7 @@ export const Foe = Schema.Struct({
 	// Counts its attacks, so an answer names the one it means.
 	blow: Schema.Int,
 	dice: Schema.Int,
+	floor: Schema.Array(Schema.Int).check(Schema.isMaxLength(12)),
 	hp: Schema.Finite,
 	isDodged: Schema.Boolean,
 	kind: FoeKind,
@@ -35,6 +37,8 @@ export const Foe = Schema.Struct({
 	recoil: Schema.Struct({left: Schema.Int, x: Schema.Finite, z: Schema.Finite}),
 	// Steps left of the jolt a light cut gives it while it is open.
 	reels: Schema.Int,
+	second: Schema.Int,
+	sequence: Schema.Int,
 	side: Schema.Literals([-1, 1]),
 	stop: Schema.Int,
 	// Whom it is after; 0 is nobody.
@@ -65,6 +69,7 @@ export function newFoe(place: Place, dice: number) {
 		attack: 'redLunge',
 		blow: 0,
 		dice,
+		floor: [],
 		hp: LIFE,
 		isDodged: false,
 		kind: 'reaper',
@@ -72,6 +77,8 @@ export function newFoe(place: Place, dice: number) {
 		opened: 'parry',
 		recoil: {left: 0, x: 0, z: 0},
 		reels: 0,
+		second: 0,
+		sequence: 0,
 		side: 1,
 		stop: 0,
 		target: 0,
@@ -118,7 +125,10 @@ export function isCutting(foe: Foe) {
 export function isWithin(foe: Foe, id: number, at: {readonly x: number; readonly z: number}) {
 	const way = wayTo(foe, at)
 	const attack = ATTACKS[foe.attack]
-	return way.far <= attack.reach && (foe.target === id || Math.abs(wrap(way.yaw - foe.yaw)) <= attack.arc)
+	return (
+		way.far <= attack.reach &&
+		((foe.kind === 'reaper' && foe.target === id) || Math.abs(wrap(way.yaw - foe.yaw)) <= attack.arc)
+	)
 }
 
 function rested(foe: Foe, from: number, to: number, crowd: number) {
@@ -249,6 +259,7 @@ function recoiled(foe: Foe) {
 }
 
 export function stepFoe(foe: Foe, rivals: readonly Rival[], place: Place) {
+	if (foe.kind === 'doorman') return stepDoor(foe, rivals)
 	if (foe.stop > 0) return {...foe, stop: Number.decrement(foe.stop)} satisfies Foe
 	if (foe.action === 'fallen') {
 		const alone = Array.some(rivals, rival => wayTo(foe, rival).far < 12) ? 0 : Number.increment(foe.alone)
@@ -339,6 +350,7 @@ function guarded(foe: Foe, cut: Cut, crowd: number) {
 export function cutFoe(foe: Foe, cut: Cut, crowd: number) {
 	const way = wayTo(cut, foe)
 	if (foe.action === 'fallen') return {damage: 0, foe, result: 'missed'} as const
+	if (foe.kind === 'doorman') return cutDoor(foe, cut, crowd)
 	if (!cut.isHeavy && (foe.action === 'idle' || foe.action === 'guard')) {
 		return {damage: 0, foe: guarded(foe, cut, crowd), result: 'blocked'} as const
 	}
@@ -361,6 +373,7 @@ export function cutFoe(foe: Foe, cut: Cut, crowd: number) {
 // What one of us did about its blow.
 export function answerFoe(foe: Foe, answer: Answered, crowd: number) {
 	if (foe.action !== 'attack' || foe.blow !== answer.blow) return foe
+	if (foe.kind === 'doorman') return answerDoor(foe, answer)
 	const way = wayTo(foe, answer)
 	if (answer.how === 'dodge') return answer.by === foe.target ? ({...foe, isDodged: true} satisfies Foe) : foe
 	if (answer.how === 'parry') {
@@ -386,12 +399,14 @@ export function answerFoe(foe: Foe, answer: Answered, crowd: number) {
 export function viewOf(foe: Foe) {
 	const since = secondsOf(foe)
 	const warn = ATTACKS[foe.attack].warn
+	const length = foe.kind === 'doorman' ? ATTACKS[foe.attack].active + 0.54 : 0.41
+	const turning = foe.action === 'idle' && foe.wait === ticksIn(1.4) ? clamp(since / 1.1) : 1
 	const pose = Match.value(foe.action).pipe(
 		Match.when('idle', () => ({action: 'idle', progress: Option.none<number>()}) as const),
 		Match.when('attack', () =>
 			since < warn
 				? ({action: 'warn', progress: Option.some(since / warn)} as const)
-				: ({action: 'strike', progress: Option.some((since - warn) / 0.41)} as const)
+				: ({action: 'strike', progress: Option.some((since - warn) / length)} as const)
 		),
 		Match.when('open', () => {
 			if (foe.reels > 0) return {action: 'stagger', progress: Option.some(0.7 * (1 - foe.reels / JOLT))} as const
@@ -410,11 +425,13 @@ export function viewOf(foe: Foe) {
 		at: [foe.x, foe.y, foe.z],
 		attack: foe.attack,
 		fallen: foe.action === 'fallen' ? secondsOf(foe) : 0,
+		floor: foe.floor,
 		hp: foe.hp,
 		isGuarding: foe.action === 'guard',
 		kind: foe.kind,
-		most: LIFE,
+		most: foe.kind === 'doorman' ? IRON : LIFE,
 		progress: Option.map(pose.progress, share => clamp(share)),
+		second: foe.second === 0 ? 0 : turning,
 		sign: signOf(foe),
 		stop: foe.stop * DT,
 		yaw: foe.yaw

@@ -14,6 +14,9 @@ const FASTEST = 0.4
 // What makes two states of the enemy the same moment.
 const SAME = [
 	'action',
+	'second',
+	'sequence',
+	'alone',
 	'age',
 	'attack',
 	'blow',
@@ -167,7 +170,8 @@ export class Timeline {
 			Number.between(tick, {maximum: this.tick, minimum: this.first}) &&
 			Math.hypot(own.x - foe.x, own.z - foe.z) < 0.03 &&
 			Math.abs(own.hp - foe.hp) < 0.01 &&
-			Array.every(SAME, key => own[key] === foe[key])
+			Array.every(SAME, key => own[key] === foe[key]) &&
+			(foe.kind === 'reaper' || (own.yaw === foe.yaw && Array.every(foe.floor, (age, i) => own.floor[i] === age)))
 		) {
 			return
 		}

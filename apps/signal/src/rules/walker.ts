@@ -216,6 +216,15 @@ export class Walker {
 		return true
 	}
 
+	// The last span fell away. The next sound footing is on the approach, outside the broken grid.
+	plunge() {
+		this.safe = [22.8, 1.04, -56.6, 0.09, -0.098]
+		this.deck = Option.none()
+		this.passage = Option.some('lost')
+		this.lost = 0.32
+		this.kind = 'lost'
+		this.still()
+	}
 	private isLost() {
 		if (this.lost <= 0) return false
 		this.lost -= DT

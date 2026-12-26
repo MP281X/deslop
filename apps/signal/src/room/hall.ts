@@ -6,11 +6,9 @@ import type {Choice, Join, Move} from './contract.ts'
 import {traceOf} from './mark.ts'
 import {Seat} from './seat.ts'
 import type {Asked, Line} from './seat.ts'
+import {Battles, waiting} from './shared.ts'
 
-import {PLACES} from '#places/list.ts'
-import {newFoe} from '#rules/foe.ts'
 import type {Deed, Foe} from '#rules/foe.ts'
-import {Timeline} from '#rules/timeline.ts'
 import {HZ, ticksIn} from '#rules/timings.ts'
 
 // So far back a deed still counts at the moment it was done.
@@ -27,7 +25,7 @@ export class Hall {
 	private choice: Choice
 	private readonly seats = Array.makeBy(CROWD, index => new Seat(Number.increment(index)))
 	private seconds: number
-	private timeline: Timeline
+	private timeline: Battles
 
 	constructor(join: Join, now: number) {
 		const game: Game = join.game
@@ -35,7 +33,7 @@ export class Hall {
 		this.began = now - game.seconds
 		this.choice = game.choice
 		this.seconds = game.seconds
-		this.timeline = new Timeline(PLACES[game.choice.world], game.settled.foe, game.settled.tick, BACK)
+		this.timeline = new Battles(game.choice.world, game.settled, BACK)
 		this.timeline.advance(this.tick)
 	}
 
@@ -156,9 +154,9 @@ export class Hall {
 
 	private pick(choice: Choice) {
 		if (choice.world !== this.choice.world) {
-			const foe: Foe = this.timeline.foe
-			const place = PLACES[choice.world]
-			this.timeline = new Timeline(place, {...newFoe(place, foe.dice), blow: foe.blow}, this.tick, BACK)
+			const foe: Foe = this.timeline.court.foe
+
+			this.timeline = new Battles(choice.world, waiting(choice.world, foe.dice, this.tick, foe.blow), BACK)
 			for (const seat of this.seats) seat.forget()
 		}
 		this.choice = choice

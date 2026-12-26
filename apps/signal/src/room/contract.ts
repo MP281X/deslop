@@ -79,9 +79,10 @@ export const Run = DIGITS.pipe(Schema.brand('SignalRun'))
 export const Key = DIGITS.pipe(Schema.brand('SignalKey'))
 export const digits = Effect.map(Random.nextIntBetween(1, 1e15), n => `${n}`)
 
+export type Settled = typeof Settled.Type
 // The enemy at the oldest step that can still change: nobody argues about anything before it.
 // oxlint-disable-next-line @deslop/lint/schema-class -- The rules make and copy this plain pair on both ends.
-const Settled = Schema.Struct({foe: Foe, tick: Schema.Int})
+const Settled = Schema.Struct({foe: Foe, gate: Schema.OptionFromOptionalKey(Foe), tick: Schema.Int})
 
 // A game as every phone keeps it, so one of them can bring it back after the server started again.
 export class Game extends Schema.Class<Game, {readonly brand: unique symbol}>('signal/Game')({

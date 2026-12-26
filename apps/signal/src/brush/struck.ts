@@ -100,6 +100,20 @@ export class Strike {
 export function strikable(root: Object3D) {
 	const strike = new Strike()
 	paintAll(root, one => {
+		if (one.name === 'gate' || one.name === 'gate-ink') {
+			paintOver(
+				one.material,
+				strike.uniforms,
+				`uniform vec4 uStruck;
+ void main(){painted();float k=uStruck.x;
+ if(k==1.)gl_FragColor.rgb=mix(vec3(.06,.018,.079),vec3(1.,.965,.825),smoothstep(.19,.29,gl_FragColor.r));
+ else if(k==2.)gl_FragColor.rgb+=vec3(.34,.18,.04);
+ else if(k==3.)gl_FragColor.rgb=vec3(.04,.012,.06);
+ else if(k==4.&&slot.z==39.)gl_FragColor.rgb=vec3(1.);
+ }`
+			)
+			return
+		}
 		if (one.name !== 'hook' && one.name !== 'hook-ink') return
 		one.material.setValues({
 			vertexShader: `uniform vec4 uJolt; varying vec3 vBody; varying float vBone;\n${String.replace(one.material.vertexShader, FOE_WORLD, FOE_BEND)}`

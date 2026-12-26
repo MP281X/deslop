@@ -55,7 +55,27 @@ export type Attack = {
 	readonly warn: number
 }
 
+// The old ten blows, cut to the width of the last bridge. Sweeps and the landing can also be jumped.
+function gateBlow(sign: Sign, warn: number, active: number, reach: number, arc: number, damage: number) {
+	return {
+		active,
+		arc,
+		damage,
+		dodged: 1.55,
+		knock: damage / 24,
+		lunge: 0,
+		reach,
+		recover: 0.54,
+		sign,
+		warn
+	} satisfies Attack
+}
+
 export const ATTACKS: Readonly<Record<AttackKey, Attack>> = {
+	arm: gateBlow('red', 0.92, 0.38, 4.6, 3.1, 28),
+	crush: gateBlow('red', 0.95, 0.12, 3.5, 0.51, 38),
+	drop: gateBlow('red', 1.05, 0.16, 3.8, Math.PI, 32),
+	hook: gateBlow('white', 1.55, 0.1, 4.4, 0.85, 31),
 	hookSweep: {
 		active: 0.11,
 		arc: 1.35,
@@ -68,6 +88,8 @@ export const ATTACKS: Readonly<Record<AttackKey, Attack>> = {
 		sign: 'white',
 		warn: 0.49
 	},
+	jab: gateBlow('white', 0.8, 0.12, 4.55, 0.42, 26),
+	late: gateBlow('red', 1.55, 0.1, 3.55, 0.49, 39),
 	overhead: {
 		active: 0.1,
 		arc: 0.6,
@@ -91,7 +113,11 @@ export const ATTACKS: Readonly<Record<AttackKey, Attack>> = {
 		recover: 0.56,
 		sign: 'red',
 		warn: 0.62
-	}
+	},
+	shove: gateBlow('white', 0.8, 0.2, 3.1, 0.81, 26),
+	slam: gateBlow('red', 0.9, 0.1, 3.5, 0.54, 35),
+	slide: gateBlow('red', 0.9, 0.42, 6, 0.37, 35),
+	sweep: gateBlow('red', 0.9, 0.26, 3.55, 2.2, 28)
 }
 
 // Share of the way through a swing at which its edge arrives: ours, and the enemy's.

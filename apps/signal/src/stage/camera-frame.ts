@@ -228,7 +228,11 @@ export class Frame {
 			far: Math.hypot(shot.dx, shot.dz) * now.share,
 			over: now.eye[1] - shot.view.body.y - 0.948
 		}
-		const other: Seen = {angle: straight + split, far: Math.hypot(x, z), over: now.eye[1] - foe.at[1] - 0.948}
+		const other: Seen = {
+			angle: straight + split,
+			far: Math.hypot(x, z),
+			over: now.eye[1] - foe.at[1] - (foe.kind === 'doorman' ? 1.97 : 0.948)
+		}
 		const toMe = this.pitchTo(mine)
 		const toFoe = this.pitchTo(other)
 		const need = Number.max(Math.abs(this.pitch - toMe), Math.abs(this.pitch - toFoe))
@@ -238,7 +242,7 @@ export class Frame {
 			Number.min(this.zoomFor(other)),
 			Number.max(0.27),
 			Number.min(this.zoomForEnd(other, 0.29)),
-			Number.min(this.zoomForEnd(other, -1.42)),
+			Number.min(this.zoomForEnd(other, foe.kind === 'doorman' ? -2.65 : -1.42)),
 			Number.min(this.zoomForEnd(mine, 0.97)),
 			Number.min(this.zoomForEnd(mine, -1.15))
 		)

@@ -156,6 +156,7 @@ export class Mover {
 	}
 
 	private nextMode(body: Body, speed: number) {
+		if (body.act.kind === 'jump') return 'air'
 		if (body.isFighting) return this.fightMode(body)
 		// A blow taken as the fight ends is still felt to its end.
 		if (!this.isNew && this.mode === 'hurt' && this.since < 0.34) return 'hurt'

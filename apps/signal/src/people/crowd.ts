@@ -24,6 +24,7 @@ import {sewWorker} from './worker.ts'
 
 import {strikable} from '#brush/struck.ts'
 import type {Strike} from '#brush/struck.ts'
+import type {Motion} from '#hero/row.ts'
 import type {WorldId} from '#places/list.ts'
 import type {Body, FoeKind, FoeView} from '#rules/body.ts'
 import type {Vec3} from '#rules/math.ts'
@@ -57,7 +58,8 @@ export class Crowd {
 	private readonly place: Place
 	private readonly plate = new Texture()
 	private readonly poses: Poses
-	private readonly rivals: Readonly<Record<FoeKind, Rival>>
+	recording = Option.none<Motion>()
+	private readonly rivals: Readonly<Record<FoeKind, Option.Option<Rival>>>
 	private readonly shadows: Shadows
 	private readonly staff: Staff
 	private readonly workers: Figure
@@ -73,12 +75,15 @@ export class Crowd {
 		this.cart = Array.isReadonlyArrayNonEmpty(this.poses.carts())
 			? Option.some(this.figure('cart', sewCart(), this.poses.carts().length, this.poses.texture))
 			: Option.none()
-		this.rivals = {reaper: this.rival('reaper')}
+		this.rivals = {
+			doorman: this.world === 'foundry' ? Option.some(this.rival('doorman')) : Option.none(),
+			reaper: Option.some(this.rival('reaper'))
+		}
 		this.strike = strikable(this.root)
 		for (const material of this.materials) raw(material, {isCasting: true})
 		this.shadows = new Shadows(options.place, Number.increment(this.staff.workers.length))
 		this.root.add(this.shadows.mesh)
-		for (const rival of Record.values(this.rivals)) this.drawing.castFrom(rival.figure.mesh)
+		for (const rival of Array.getSomes(Record.values(this.rivals))) this.drawing.castFrom(rival.figure.mesh)
 		this.place.ground.setBystanders(this.staff.bystanders())
 		// The picture is stored from its top, the shader reads it from its foot.
 		this.plate.flipY = false
@@ -105,10 +110,16 @@ export class Crowd {
 
 	// The enemy as it stands now. Its shadow can fall into the picture while it is outside, so it is always drawn.
 	private pose(clock: number, foe: FoeView) {
-		const rival = this.rivals[foe.kind]
-		rival.enemy.step(clock, foe)
-		rival.figure.show([rival.enemy.stand(foe)], {isInked: true})
-		this.blade = rival.enemy.blade
+		Option.map(Option.all({motion: this.recording, rival: this.rivals[foe.kind]}), one => {
+			one.rival.enemy.step(clock, foe, one.motion)
+			one.rival.figure.show([one.rival.enemy.stand(foe)], {isInked: true})
+			this.blade = one.rival.enemy.blade
+		})
+	}
+
+	door(foe: FoeView) {
+		if (foe.kind !== 'doorman') return Option.none()
+		return Option.map(this.rivals.doorman, one => one.enemy.door(foe.yaw))
 	}
 
 	move(clock: number, bodies: readonly Body[], foe: FoeView) {
@@ -119,13 +130,16 @@ export class Crowd {
 			...(isOver ? [{r: 0.46, tall: 0.455, x: foe.at[0], y: foe.at[1], z: foe.at[2]}] : [])
 		])
 		// Strokes meet the blade where it is at this very step.
-		if (Array.some(bodies, body => body.isFighting)) this.pose(clock, foe)
-		else this.rivals[foe.kind].enemy.watch(clock, foe)
+		if (foe.kind === 'doorman' || Array.some(bodies, body => body.isFighting)) this.pose(clock, foe)
+		else for (const rival of Option.toArray(this.rivals[foe.kind])) rival.enemy.watch(clock, foe)
 	}
 
 	update(clock: number, foe: FoeView, camera: Camera) {
 		const view = new View(camera)
 		this.poses.step(clock)
+		for (const rival of Array.getSomes(Record.values(this.rivals))) {
+			if (rival.enemy.kind !== foe.kind) rival.figure.show([], {isInked: false})
+		}
 		this.pose(clock, foe)
 		this.workers.showSeen(this.poses.stands(), view, BALL_OF_WORKER)
 		Option.map(this.cart, cart => {
@@ -148,7 +162,7 @@ export class Crowd {
 	}
 
 	dispose() {
-		for (const rival of Record.values(this.rivals)) {
+		for (const rival of Array.getSomes(Record.values(this.rivals))) {
 			this.drawing.castNoMore(rival.figure.mesh)
 			rival.figure.dispose()
 			rival.enemy.poses.dispose()

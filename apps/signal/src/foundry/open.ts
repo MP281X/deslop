@@ -8,6 +8,7 @@ import type {Object3D, Texture} from 'three'
 import cityUrl from './city.bin?url'
 import {readCity} from './city.ts'
 import type {City} from './city.ts'
+import {Falling, warning} from './fracture.ts'
 import {AIR} from './light.ts'
 import {Scenery, airMesh, foundryMaterials, numbersTexture, skyMesh} from './scenery.ts'
 import type {FoundryMaterials} from './scenery.ts'
@@ -30,6 +31,7 @@ const MOST_PIXELS = 2.1e6
 
 function foundryUniforms() {
 	return {
+		...warning(),
 		...newUniforms(new Vector3(0.5015, 0.6018, -0.6219)),
 		uBreath: awaited(),
 		uDot: {value: 8},
@@ -144,6 +146,8 @@ export const openFoundry = Effect.fn('Foundry.openFoundry')(function* (stage: St
 	const isPressed = stage.renderer.extensions.has('WEBGL_compressed_texture_astc')
 	const uniforms = foundryUniforms()
 	const materials = foundryMaterials(uniforms)
+	const falling = new Falling()
+	stage.scene.add(falling.mesh)
 	const foundry = new Foundry(stage, uniforms, materials)
 	const pictures = yield* openPictures(
 		stage,
@@ -168,10 +172,12 @@ export const openFoundry = Effect.fn('Foundry.openFoundry')(function* (stage: St
 			foundry.castNoMore(figure)
 		},
 		dispose: () => {
+			falling.dispose()
 			foundry.dispose()
 			pictures.dispose()
 		},
-		frame: (_dt, me, foe, focus) => {
+		frame: (_dt, me, foe, focus, enemy) => {
+			falling.step(enemy, uniforms)
 			foundry.frame(me, foe, focus)
 		},
 		hand: 'foundry',

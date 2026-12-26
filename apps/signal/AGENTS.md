@@ -57,4 +57,4 @@ Bells, riding animals, pets, farming, building, levels, stamina, words during pl
 
 ## Today
 
-Three hand-made stretches of about 70 m (foundry, ink harbour, garden), one enemy body, one to eight of us online, art styles only in the foundry. The Doorman comes next. Not built: generated worlds, crossings, bosses, masks with powers, weather, like marks. Weak: camera in tight corners, sword stopping dead at walls, first change of art style slow, speed only measured on a simulated phone.
+Three hand-made stretches of about 70 m (foundry, ink harbour, garden), the reaper and the Doorman, one to eight of us online, art styles only in the foundry. The Doorman guards the last foundry bridge and breaks its floor. Not built: generated worlds, crossings, other bosses, masks with powers, weather, like marks. Weak: camera in tight corners, sword stopping dead at walls, first change of art style slow, speed only measured on a simulated phone.

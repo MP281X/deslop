@@ -1,6 +1,8 @@
 // The enemy as he stands in the world, whichever kind he is.
 import {Function, Number, Option} from 'effect'
 
+import {sewDoorman} from './doorman-mesh.ts'
+import {Doorman} from './doorman.ts'
 import {Fade} from './fade.ts'
 import {posesOf} from './figure.ts'
 import type {Stand} from './figure.ts'
@@ -9,7 +11,9 @@ import {sewReaper} from './reaper-mesh.ts'
 import {Reaper} from './reaper.ts'
 import {BONE, ROW, TOOL} from './skeleton.ts'
 import {TINTS} from './tints.ts'
+import {angles, within} from './vectors.ts'
 
+import type {Motion as Recording} from '#hero/row.ts'
 import type {WorldId} from '#places/list.ts'
 import type {FoeAction, FoeKind, FoeView, Sign} from '#rules/body.ts'
 import type {Vec3} from '#rules/math.ts'
@@ -17,6 +21,7 @@ import type {Vec3} from '#rules/math.ts'
 const SIGNS: Readonly<Record<Sign, number>> = {red: 2, white: 1}
 // What is different about another kind: its body, how it moves, and the middle of the curved spine of its blade in the frame of the blade.
 const KINDS: Readonly<Record<FoeKind, Kind>> = {
+	doorman: {blade: [0, 0], motion: () => new Doorman(), name: 'gate', sew: sewDoorman},
 	reaper: {
 		blade: [8.49888, 129.301952],
 		motion: () => new Reaper(),
@@ -26,7 +31,7 @@ const KINDS: Readonly<Record<FoeKind, Kind>> = {
 }
 
 type Motion = {
-	readonly pose: (clock: number, foe: FoeView, age: number) => Float64Array
+	readonly pose: (clock: number, foe: FoeView, age: number, motion: Recording) => Float64Array
 	readonly reset: () => void
 	readonly size: number
 }
@@ -80,7 +85,7 @@ export class Enemy {
 		this.seen = Option.some(foe.action)
 	}
 
-	step(clock: number, foe: FoeView) {
+	step(clock: number, foe: FoeView, motion: Recording) {
 		this.watch(clock, foe)
 		if (clock < this.clock || foe.fallen < this.fallen) this.reset()
 		if (!Option.contains(this.action, foe.action)) {
@@ -93,10 +98,20 @@ export class Enemy {
 		}
 		this.clock = clock
 		this.fallen = foe.fallen
-		this.rows.set(this.motion.pose(clock, foe, clock - this.since))
+		this.rows.set(this.motion.pose(clock, foe, clock - this.since, motion))
 		this.fade.apply(clock)
 		this.poses.needsUpdate = true
 		this.blade = this.bladeAt(foe)
+	}
+
+	// Both the sword and the painted panel use the final, blended tool bone.
+	door(yaw: number) {
+		const frame = angles([0, 0, 0], yaw)
+		const axis = (column: number) => {
+			const at = TOOL * BONE + column
+			return within(frame, this.rows[at] ?? 0, this.rows[at + 4] ?? 0, this.rows[at + 8] ?? 0)
+		}
+		return {p: this.blade, x: axis(0), y: axis(1), z: axis(2)}
 	}
 
 	private bladeAt(foe: FoeView) {
@@ -118,7 +133,7 @@ export class Enemy {
 	stand(foe: FoeView) {
 		return {
 			at: foe.at,
-			dress: 4,
+			dress: this.kind === 'doorman' ? 6 : 4,
 			row: 0,
 			sign: Option.match(foe.sign, {onNone: Function.constant(0), onSome: sign => SIGNS[sign]}),
 			size: this.motion.size,

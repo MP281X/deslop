@@ -106,10 +106,13 @@ export type Body = {
 export const LIFE = 100
 
 export type FoeKind = typeof FoeKind.Type
-export const FoeKind = Schema.Literal('reaper')
+export const FoeKind = Schema.Literals(['reaper', 'doorman'])
+
+export type Blow = typeof Blow.Type
+export const Blow = Schema.Literals(['arm', 'crush', 'drop', 'hook', 'jab', 'late', 'shove', 'slam', 'slide', 'sweep'])
 
 export type AttackKey = typeof AttackKey.Type
-export const AttackKey = Schema.Literals(['hookSweep', 'overhead', 'redLunge'])
+export const AttackKey = Schema.Literals(['hookSweep', 'overhead', 'redLunge', ...Blow.literals])
 
 export type Sign = typeof Sign.Type
 export const Sign = Schema.Literals(['red', 'white'])
@@ -124,12 +127,14 @@ export type FoeView = {
 	readonly attack: AttackKey
 	// Seconds since it fell, 0 while it stands.
 	readonly fallen: number
+	readonly floor: readonly number[]
 	readonly hp: number
 	readonly isGuarding: boolean
 	readonly kind: FoeKind
 	readonly most: number
 	// From 0 to 1 through the action; nothing while it only stands or walks, which goes by its own clock.
 	readonly progress: Option.Option<number>
+	readonly second: number
 	// A warning is showing: white can be parried, red has to be dodged.
 	readonly sign: Option.Option<Sign>
 	// Seconds of the hit-stop that are left.
@@ -139,19 +144,19 @@ export type FoeView = {
 
 // What the rules have to say to the eyes and ears. Every point is where it happened, in the world, and (dx, dz) the way of the blow.
 const At = Schema.Tuple([Schema.Finite, Schema.Finite, Schema.Finite])
-const Blow = {at: At, by: Schema.Int, dx: Schema.Finite, dz: Schema.Finite}
+const Impact = {at: At, by: Schema.Int, dx: Schema.Finite, dz: Schema.Finite}
 
 export type Happening = typeof Happening.Type
 export const Happening = Schema.TaggedUnion({
-	Blocked: Blow,
-	Died: Blow,
-	Dodged: Blow,
-	Evaded: Blow,
-	Felled: {...Blow, isHeavy: Schema.Boolean},
-	Hurt: {...Blow, isCrushed: Schema.Boolean},
-	Landed: {...Blow, damage: Schema.Finite, isHeavy: Schema.Boolean},
+	Blocked: Impact,
+	Died: Impact,
+	Dodged: Impact,
+	Evaded: Impact,
+	Felled: {...Impact, isHeavy: Schema.Boolean},
+	Hurt: {...Impact, isCrushed: Schema.Boolean},
+	Landed: {...Impact, damage: Schema.Finite, isHeavy: Schema.Boolean},
 	Missed: {at: At, by: Schema.Int},
-	Parried: Blow,
+	Parried: Impact,
 	// The edge arrives so many seconds from now.
 	Swung: {arrives: Schema.Finite, at: At, by: Schema.Int, isHeavy: Schema.Boolean}
 })

@@ -84,7 +84,11 @@ export class Tread {
 		const wish = this.wish(track.stance, step.foot, track.energy)
 		const to: Vec3 = far > 1e-7 ? [wish[0] + (lead * went[0]) / far, 0, wish[2] + (lead * went[2]) / far] : wish
 		const at = mix(step.from, to, soft(share))
-		const foot: Vec3 = [at[0], Math.sin(Math.PI * soft(share)) * (0.086 + 0.069 * track.energy), at[2]]
+		const lift = Math.sin(Math.PI * soft(share)) * (0.086 + 0.069 * track.energy)
+		// Once the sole touches, a late turn mustn't drag the planted boot along with it.
+		const last = track.feet[step.foot]
+		const landing = lift < 0.001 && last[1] < 0.001 ? last : at
+		const foot: Vec3 = [landing[0], lift, landing[2]]
 		return {
 			...track,
 			feet: step.foot === 0 ? [foot, track.feet[1]] : [track.feet[0], foot],
@@ -110,7 +114,7 @@ export class Tread {
 		}
 	}
 
-	step(clock: number, stance: Stance, action: FoeAction, progress: number) {
+	step(clock: number, stance: Stance, action: FoeAction, progress: number, options: {readonly keepPlanted: boolean}) {
 		if (action !== 'idle' && action !== 'warn') {
 			this.track = Option.none()
 			return Option.none<Footing>()
@@ -140,7 +144,7 @@ export class Tread {
 		)
 		return pipe(
 			followed,
-			Option.filter(one => !one.isResting),
+			Option.filter(one => options.keepPlanted || !one.isResting),
 			Option.map(one => this.footingOf(one.track, action === 'warn' ? 1 - soft(progress, 0.563, 0.897) : 1))
 		)
 	}

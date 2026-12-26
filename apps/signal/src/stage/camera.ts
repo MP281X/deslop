@@ -168,11 +168,13 @@ export class Follow {
 		const cos = Math.cos(site.yaw)
 		const twist = Math.atan2(cos * x - sin * z, -sin * x - cos * z)
 		const angle =
-			site.yaw +
-			1.098 -
-			0.187 * soft(1.12 - this.lens.aspect, 0, 0.49) -
-			clamp(twist, -1.23, 1.22) * 0.785 -
-			0.06 * soft(view.foe.fallen, 0.42, 0.911)
+			view.foe.kind === 'doorman'
+				? Math.atan2(-x, -z) - 0.56
+				: site.yaw +
+					1.098 -
+					0.187 * soft(1.12 - this.lens.aspect, 0, 0.49) -
+					clamp(twist, -1.23, 1.22) * 0.785 -
+					0.06 * soft(view.foe.fallen, 0.42, 0.911)
 		this.heading += wrap(angle - this.heading) * (1 - Math.exp(-dt * 6.7))
 		this.tilt = damp(this.tilt, -0.109 - 0.071 * soft(Math.hypot(x, z), 3.55, 7.11), 6.4, dt)
 	}
