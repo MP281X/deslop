@@ -508,7 +508,7 @@ struct PhotoViewer: View {
     }
     .environment(\.wordsWidth, stand.words)
     // Those beside the shown one ask for no picture before they are turned to.
-    .environment(\.placedPicture, isShown ? { enlarge($0, stand) } : nil)
+    .environment(\.placedPicture, isShown ? PlacedPicture { enlarge($0, stand) } : nil)
     .fixedSize(horizontal: false, vertical: true)
     .frame(maxWidth: .infinity, alignment: .leading)
   }
@@ -530,8 +530,7 @@ private struct SaveStand: Equatable {
   // How wide the picture's side is, at the end of which it stands.
   let side: CGFloat
   // How wide the facts are, and what it says.
-  let column: CGFloat
-  let words: CGFloat
+  let column, words: CGFloat
 
   init(_ page: GeometryProxy, shape: CGFloat?, fold: CGFloat?, large: Bool) {
     strip = page.safeAreaInsets.strip != nil
@@ -650,9 +649,11 @@ private struct PictureEdge: Shape {
   }
 }
 
+struct PlacedPicture { let show: (String) -> Void }
+
 extension EnvironmentValues {
   // Shows a picture placed among the words large; none where the save is not the one shown.
-  @Entry var placedPicture: ((String) -> Void)?
+  @Entry var placedPicture: PlacedPicture?
 }
 
 final class NotePictureProps: UIBaseViewProps {
@@ -678,7 +679,7 @@ struct NotePictureView: ExpoSwiftUI.View {
     let shape = max(props.shape, 0.2)
     let room = props.small ? CGSize(width: 72, height: 120) : CGSize(width: width, height: 360)
     let height = min(room.width / shape, room.height)
-    Button { enlarge?(props.picture) } label: {
+    Button { enlarge?.show(props.picture) } label: {
       SmallPicture(address: props.small ? "\(props.picture)&size=wall" : enlarge.map { _ in props.picture }, fill: props.small, longest: props.small ? 320 : 1600) { Color.clear }
         .frame(width: props.small ? room.width : height * shape, height: height)
         .background(Color(uiColor: .secondarySystemBackground))
@@ -726,8 +727,7 @@ private struct SmallPicture<Rest: View>: View {
 // One picture, fitted whole, that a pinch or double tap zooms and a drag then pans: the rendition its tile
 // drew shows at once, then the viewer's sharper one takes its place.
 private struct ZoomablePicture: View {
-  let picture: String
-  let name: String
+  let picture, name: String
   // How far down the screen the hinge is, on a half-open table.
   let hinge: CGFloat?
   let look: Look
@@ -750,8 +750,7 @@ private final class Look {
 }
 
 private struct ZoomScroll: UIViewRepresentable {
-  let picture: String
-  let name: String
+  let picture, name: String
   let hinge: CGFloat?
   let look: Look
   @Binding var zoomed: Bool

@@ -5,14 +5,12 @@ import SwiftUI
 
 // The save opened from the wall, as `home/iphone.ts` sends it.
 struct OpenedSave: Decodable, Equatable, Identifiable {
-  let id: String
-  let title: String
+  let id, title: String
   // Where it is from and since when it is saved, with its site's icon or the symbol of what it is; `site` names the logo for VoiceOver.
   let origin: String
   var site: String?
   var icon: String?
-  let symbol: String
-  let summary: String
+  let symbol, summary: String
   let tags: [String]
   // Each by its key, and which of them is the tile's own.
   let pictures: [String]
@@ -93,8 +91,7 @@ struct SavesView: ExpoSwiftUI.View {
   }
 
   private struct Feed: Equatable {
-    let opened: String
-    let near: String
+    let opened, near: String
   }
 
   private var parts: [NotePart] { (props.children ?? []).compactMap { $0.childView as? NotePart } }
@@ -104,7 +101,7 @@ struct SavesView: ExpoSwiftUI.View {
       .environment(\.tileZoom, zoom)
       .environment(\.tileShown, opened)
       .onScrollPhaseChange { motion.scrolls = $1.isScrolling }
-      .environment(\.pictureData) { [motion] in try await Thumbnails.data($0, rest: motion.scrolls ? .milliseconds(120) : .zero) }
+      .environment(\.pictureData, PictureData { [motion] in try await Thumbnails.data($0, rest: motion.scrolls ? .milliseconds(120) : .zero) })
       .fullScreenCover(item: cover) { _ in
         SavePager(
           shown: opened, order: [String](prop: props.order) ?? [], saves: saves, notes: parts, accent: Color(token: props.accent) ?? .white, zoom: zoom,

@@ -2,8 +2,7 @@ import SwiftUI
 
 // One item of the sidebar and what it opens.
 struct SidebarItem: Decodable, Equatable, Identifiable {
-  let id: String
-  let symbol: String
+  let id, symbol: String
   // What VoiceOver reads.
   let title: String
   // How many of something wait here, such as new chapters.
@@ -18,19 +17,16 @@ extension EnvironmentValues {
 }
 
 public struct SidebarAccount: Decodable, Hashable {
-  let avatar: String?
-  let initial: String?
+  let avatar, initial: String?
   public let name: String?
   let signingOut: Bool
   // Whether the page stands on what this iPhone kept until someone signs in.
-  let signsIn: Bool
-  let signsOut: Bool
+  let signsIn, signsOut: Bool
 }
 
 // One more switch in the bar, under the account.
 public struct SidebarTool {
-  let title: String
-  let symbol: String
+  let title, symbol: String
   let on: Bool
   let act: () -> Void
 
@@ -125,7 +121,7 @@ public struct SidebarPage<Content: View>: View {
             // They stand in the top bar itself.
             Color.clear.onChange(
               of: TopRail.Shown(items: items, selected: wanted ?? selected, accent: accent, window: pose.window), initial: true
-            ) {
+            ) { [top] in
               top.rail = AnyView(rail(pose) { [weak top] in top?.choose($0) })
             }
           } else {
@@ -389,15 +385,14 @@ private struct TopRailView: View {
 
 // The items under the thumb. A tap opens one, and a slide opens each it comes to, at once, with a tick.
 private struct SidebarRail: View {
-  static let breadth: CGFloat = 60
+  nonisolated static let breadth: CGFloat = 60
   private static let step: CGFloat = 43
   // How far beside the list the thumb still holds an item.
   private static let reach: CGFloat = 60
   private static let margin: CGFloat = 4
 
   let now: [SidebarItem]
-  let selected: String
-  let window: String
+  let selected, window: String
   let across: Bool
   let accent: Color
   let open: (String) -> Void

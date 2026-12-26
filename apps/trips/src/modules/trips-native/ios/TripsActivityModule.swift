@@ -1,11 +1,13 @@
 import ActivityKit
 import ExpoModulesCore
 import PassKit
+import Synchronization
 import UIKit
 
-public final class TripsActivityModule: Module {
-    private var observing: Task<Void, Never>?
-    private var arrivals: Task<Void, Never>?
+// Expo’s Module is not Sendable. Its two observation tasks are protected by mutexes.
+public final class TripsActivityModule: Module, @unchecked Sendable {
+    private let observing = Synchronization.Mutex<Task<Void, Never>?>(nil)
+    private let arrivals = Synchronization.Mutex<Task<Void, Never>?>(nil)
 
     public func definition() -> ModuleDefinition {
         Name("TripsActivity")
@@ -21,24 +23,28 @@ public final class TripsActivityModule: Module {
         }
 
         AsyncFunction("openDocument") { (url: URL) throws in
-            guard url.isFileURL, url.pathExtension == "pkpass",
-                  let presenter = Self.topViewController() else { throw CocoaError(.fileReadUnknown) }
-            let pass = try PKPass(data: Data(contentsOf: url))
-            guard let controller = PKAddPassesViewController(pass: pass) else { throw CocoaError(.featureUnsupported) }
-            presenter.present(controller, animated: true)
+            try MainActor.assumeIsolated {
+                guard url.isFileURL, url.pathExtension == "pkpass",
+                      let presenter = Self.topViewController() else { throw CocoaError(.fileReadUnknown) }
+                let pass = try PKPass(data: Data(contentsOf: url))
+                guard let controller = PKAddPassesViewController(pass: pass) else { throw CocoaError(.featureUnsupported) }
+                presenter.present(controller, animated: true)
+            }
         }.runOnQueue(.main)
 
         // A push-to-start can land while the app starts the same channel itself: the later copy ends.
         OnCreate {
-            self.arrivals = Task { @MainActor in
+            let updates = Task {
                 for await _ in Activity<LiveActivityAttributes>.activityUpdates {
                     await Self.endDuplicates()
                 }
             }
+            self.arrivals.withLock { $0 = updates }
         }
 
         OnDestroy {
-            self.arrivals?.cancel()
+            self.arrivals.withLock { $0?.cancel(); $0 = nil }
+            self.observing.withLock { $0?.cancel(); $0 = nil }
         }
 
         // A phone can miss a broadcast or lose the whole activity while offline.
@@ -81,8 +87,8 @@ public final class TripsActivityModule: Module {
             }
         }
 
-        OnStartObserving("activityToken") {
-            self.observing = Task { [weak self] in
+        OnStartObserving("activityToken") { [self] in
+            let tokens = Task { [weak self] in
                 if let token = Activity<LiveActivityAttributes>.pushToStartToken {
                     self?.send(token)
                 }
@@ -91,15 +97,14 @@ public final class TripsActivityModule: Module {
                     self?.send(token)
                 }
             }
+            self.observing.withLock { $0?.cancel(); $0 = tokens }
         }
 
         OnStopObserving("activityToken") {
-            self.observing?.cancel()
-            self.observing = nil
+            self.observing.withLock { $0?.cancel(); $0 = nil }
         }
     }
 
-    @MainActor
     private static func endDuplicates() async {
         // A handover can arrive before APNs delivers the old channel's end, even out of order.
         let running = Activity<LiveActivityAttributes>.activities.filter {
@@ -117,7 +122,7 @@ public final class TripsActivityModule: Module {
         sendEvent("activityToken", ["value": token.map { String(format: "%02x", $0) }.joined()])
     }
 
-    private static func topViewController() -> UIViewController? {
+    @MainActor private static func topViewController() -> UIViewController? {
         let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
         let root = scenes.first { $0.activationState == .foregroundActive }?.windows.first { $0.isKeyWindow }?.rootViewController
             ?? scenes.flatMap(\.windows).first { $0.isKeyWindow }?.rootViewController

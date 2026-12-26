@@ -45,7 +45,7 @@ struct WidgetAnswer<Scene: WidgetScene>: Codable, Sendable {
 
 // The app around the widget, whose settings the extension reads as its share sheet does: two folders up from PlugIns/.
 enum WidgetApp {
-  static let bundle = Bundle(url: Bundle.main.bundleURL.deletingLastPathComponent().deletingLastPathComponent()) ?? .main
+  static let bundle = Bundle.containingApp ?? .main
   static let name = text("CFBundleDisplayName") ?? ""
   static let server = text("DeslopServer").flatMap(URL.init(string:))
 
@@ -185,12 +185,7 @@ struct WidgetKept<Scene: WidgetScene>: Codable, Sendable {
 
   // As large as a whole small widget draws it, and no size draws one larger: iOS gives an extension 30 MB for everything.
   private static func small(_ data: Data) -> Data? {
-    let options = [
-      kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceCreateThumbnailWithTransform: true,
-      kCGImageSourceThumbnailMaxPixelSize: 500,
-    ] as CFDictionary
-    return CGImageSourceCreateWithData(data as CFData, nil)
-      .flatMap { CGImageSourceCreateThumbnailAtIndex($0, 0, options) }
+    return CGImageSourceCreateWithData(data as CFData, nil)?.thumbnail(500)
       .flatMap { UIImage(cgImage: $0).jpegData(compressionQuality: 0.85) }
   }
 }

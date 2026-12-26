@@ -22,12 +22,7 @@ final class FoldWatch: NSObject {
   init(tell: @escaping ([String: Any]) -> Void) {
     self.tell = tell
     super.init()
-    HingeMotion.shared.turned = { [weak self] in self?.turned($0) }
-  }
-
-  func end() {
-    stop()
-    HingeMotion.shared.turned = nil
+    HingeMotion.shared.folds = self
   }
 
   // Away from the app no frame is drawn, so none is missed, and the hinge may move unheard.
@@ -39,7 +34,7 @@ final class FoldWatch: NSObject {
 
   private var isOpen: Bool { HingeMotion.shared.watched?.traitCollection.horizontalSizeClass == .regular }
 
-  private func turned(_ now: Double) {
+  func turned(_ now: Double) {
     guard UIApplication.shared.applicationState != .background else { return }
     // A Duo held half open is never quite still.
     guard let angle, abs(now - angle) > (link == nil ? 5 : 1) else {

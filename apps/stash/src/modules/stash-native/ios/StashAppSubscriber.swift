@@ -1,9 +1,8 @@
+import DeslopComponents
 import ExpoModulesCore
 import UIKit
 
 public final class StashAppSubscriber: ExpoAppDelegateSubscriber {
-  private var shareSessions: [String: URLSession] = [:]
-
   public func application(
     _ application: UIApplication, handleEventsForBackgroundURLSession identifier: String,
     completionHandler: @escaping () -> Void
@@ -12,9 +11,6 @@ public final class StashAppSubscriber: ExpoAppDelegateSubscriber {
       completionHandler()
       return
     }
-    shareSessions[identifier] = store.uploads.session(id) { [weak self] _ in
-      self?.shareSessions.removeValue(forKey: identifier)?.finishTasksAndInvalidate()
-      completionHandler()
-    }
+    ShareSessions.shared.attach(id, uploads: store.uploads, finished: completionHandler)
   }
 }

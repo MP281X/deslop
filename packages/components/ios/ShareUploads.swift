@@ -1,5 +1,7 @@
 import Foundation
+import ImageIO
 import Security
+import Synchronization
 
 // The shares a sheet queued in the App Group, each a body file named by its id. iOS sends one after the sheet has closed, and whichever process hears the answer hands it over: the extension, or the app when it is open or woken for it.
 public struct ShareUploads: Sendable {
@@ -26,6 +28,12 @@ public struct ShareUploads: Sendable {
   // Whether an answer is final. Signing in, a request that took too long, a locked or early one and too many at once all pass with time.
   public static func refused(_ status: Int) -> Bool { (400..<500).contains(status) && ![401, 403, 408, 423, 425, 429].contains(status) }
 
+  // Discard can run in another process even while the answer is being written.
+  public static func record(_ answer: some Encodable, at file: URL, for body: URL) throws {
+    try JSONEncoder().encode(answer).write(to: file, options: .atomic)
+    if !FileManager.default.fileExists(atPath: body.path) { try? FileManager.default.removeItem(at: file) }
+  }
+
   public static func id(_ body: URL) -> String { body.deletingPathExtension().lastPathComponent }
 
   // The task carries the body's name, so whichever process hears the answer knows its body.
@@ -38,7 +46,7 @@ public struct ShareUploads: Sendable {
   }
 
   // The background session of one body. iOS keeps trying while the iPhone is offline.
-  public func session(_ id: String, finished: ((URLSession) -> Void)? = nil) -> URLSession {
+  fileprivate func session(_ id: String, finished: (@MainActor @Sendable (URLSession) -> Void)? = nil) -> URLSession {
     let configuration = URLSessionConfiguration.background(withIdentifier: "\(group).share.\(id)")
     configuration.sharedContainerIdentifier = group
     configuration.httpCookieStorage = nil
@@ -47,13 +55,59 @@ public struct ShareUploads: Sendable {
     configuration.timeoutIntervalForRequest = patience
     configuration.timeoutIntervalForResource = 86_400
     return URLSession(
-      configuration: configuration, delegate: Recorder(folder: folder, answered: answered, finished: finished), delegateQueue: nil)
+      configuration: configuration, delegate: RedirectGuard(folder: folder, answered: answered, finished: finished), delegateQueue: nil)
   }
 
   // The body's id from its background session's identifier, when the session is one of these.
   public func id(ofSession identifier: String) -> String? {
     let prefix = "\(group).share."
     return identifier.hasPrefix(prefix) ? String(identifier.dropFirst(prefix.count)) : nil
+  }
+}
+
+// The background sessions the app holds for queued shares, so an upload the sheet started reports its answer to the
+// app once the sheet is gone, whether iOS wakes the app for it or the app is already open.
+@MainActor
+public final class ShareSessions {
+  public static let shared = ShareSessions()
+  private var sessions: [String: URLSession] = [:]
+  // What iOS waits on after it woke the app for a session's events.
+  private var completions: [String: [() -> Void]] = [:]
+
+  public func hasUpload(_ id: String, uploads: ShareUploads) async -> Bool {
+    attach(id, uploads: uploads)
+    guard let session = sessions[id] else { return false }
+    let tasks = await session.allTasks
+    for task in tasks where task.state == .suspended { task.resume() }
+    if tasks.contains(where: { $0.state == .running || $0.state == .suspended }) { return true }
+    if sessions[id] === session, completions[id] == nil {
+      sessions.removeValue(forKey: id)?.finishTasksAndInvalidate()
+    }
+    return false
+  }
+
+  public func attach(_ id: String, uploads: ShareUploads, finished: (() -> Void)? = nil) {
+    if let finished { completions[id, default: []].append(finished) }
+    guard sessions[id] == nil else { return }
+    sessions[id] = uploads.session(id) { [weak self] session in
+      guard let self, self.sessions[id] === session else { return }
+      self.sessions.removeValue(forKey: id)?.finishTasksAndInvalidate()
+      for done in self.completions.removeValue(forKey: id) ?? [] { done() }
+    }
+  }
+}
+
+extension Bundle {
+  // Both share sheets and widgets live in the app’s PlugIns folder.
+  public static var containingApp: Bundle? { Bundle(url: main.bundleURL.deletingLastPathComponent().deletingLastPathComponent()) }
+}
+
+extension CGImageSource {
+  public func thumbnail(_ pixels: CGFloat, decode: Bool = false) -> CGImage? {
+    CGImageSourceCreateThumbnailAtIndex(self, 0, [
+      kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceCreateThumbnailWithTransform: true,
+      kCGImageSourceShouldCacheImmediately: decode, kCGImageSourceThumbnailMaxPixelSize: pixels
+    ] as CFDictionary)
   }
 }
 
@@ -75,38 +129,47 @@ extension Data {
 }
 
 // Do not send an authenticated request to an endpoint other than the one the app configured.
-public class RedirectGuard: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
+public final class RedirectGuard: NSObject, URLSessionDataDelegate {
   public func urlSession(
     _ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
     newRequest request: URLRequest, completionHandler: @escaping @Sendable (URLRequest?) -> Void
   ) {
     completionHandler(nil)
   }
-}
 
-private final class Recorder: RedirectGuard, URLSessionDataDelegate, @unchecked Sendable {
-  // The most of an answer kept.
-  private static let most = 64_000
-  private let folder: URL
-  private let answered: ShareUploads.Answered
-  private let finished: ((URLSession) -> Void)?
-  // Each instance belongs to one session, whose default delegate queue is serial.
-  private var answers: [Int: Data] = [:]
+  private let recorder: (folder: URL, answered: ShareUploads.Answered)?
+  private let finished: (@MainActor @Sendable (URLSession) -> Void)?
+  private let answers = Mutex<[Int: Data]>([:])
 
-  init(folder: URL, answered: @escaping ShareUploads.Answered, finished: ((URLSession) -> Void)?) {
-    self.folder = folder
-    self.answered = answered
+  public static func foreground(patience: TimeInterval = 60, resource: TimeInterval? = nil) -> URLSession {
+    let configuration = URLSessionConfiguration.ephemeral
+    configuration.httpCookieStorage = nil
+    configuration.httpShouldSetCookies = false
+    configuration.urlCache = nil
+    configuration.timeoutIntervalForRequest = patience
+    if let resource { configuration.timeoutIntervalForResource = resource }
+    return URLSession(configuration: configuration, delegate: RedirectGuard(), delegateQueue: nil)
+  }
+
+  public override init() { recorder = nil; finished = nil }
+
+  fileprivate init(folder: URL, answered: @escaping ShareUploads.Answered, finished: (@MainActor @Sendable (URLSession) -> Void)?) {
+    recorder = (folder, answered)
     self.finished = finished
   }
 
-  func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive data: Data) {
-    let identifier = dataTask.taskIdentifier
-    let remaining = Self.most - (answers[identifier]?.count ?? 0)
-    answers[identifier, default: Data()].append(data.prefix(max(remaining, 0)))
+  public func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive data: Data) {
+    guard recorder != nil else { return }
+    answers.withLock { answers in
+      let id = dataTask.taskIdentifier
+      let left = 64_000 - (answers[id]?.count ?? 0)
+      answers[id, default: Data()].append(data.prefix(left))
+    }
   }
 
-  func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
-    let data = answers.removeValue(forKey: task.taskIdentifier) ?? Data()
+  public func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
+    guard let (folder, answered) = recorder else { return }
+    let data = answers.withLock { $0.removeValue(forKey: task.taskIdentifier) } ?? Data()
     guard let name = task.taskDescription else { return }
     // A share let go meanwhile keeps no answer.
     let body = folder.appendingPathComponent(name)
@@ -115,7 +178,7 @@ private final class Recorder: RedirectGuard, URLSessionDataDelegate, @unchecked 
     answered(body, data, error == nil && task.originalRequest?.url == task.response?.url ? task.response : nil, error)
   }
 
-  func urlSessionDidFinishEvents(forBackgroundURLSession session: URLSession) {
+  public func urlSessionDidFinishEvents(forBackgroundURLSession session: URLSession) {
     if let finished { DispatchQueue.main.async { finished(session) } }
   }
 }
