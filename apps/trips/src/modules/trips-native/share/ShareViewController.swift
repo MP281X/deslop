@@ -2,7 +2,7 @@ import UIKit
 import UniformTypeIdentifiers
 
 // Tapping Trips queues each shared ticket as a file the background session sends; Trips reads it, and says so if that fails.
-final class ShareViewController: ShareAndForgetController {
+final class ShareViewController: ShareAndForget {
   override var failure: String { "Not added to Trips" }
 
   override func queue(_ context: NSExtensionContext) async throws {

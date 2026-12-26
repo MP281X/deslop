@@ -4,7 +4,7 @@ import UIKit
 import UniformTypeIdentifiers
 
 // Tapping Stash queues the share in the App Group as a file the background session sends; Stash sends it again until the server takes or refuses it.
-final class ShareViewController: ShareAndForgetController {
+final class ShareViewController: ShareAndForget {
   override var failure: String { "Not saved" }
 
   override func queue(_ context: NSExtensionContext) async throws {

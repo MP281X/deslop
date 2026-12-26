@@ -196,8 +196,9 @@ struct ShareAnswer: Codable {
   func tell(of body: URL) {
     if Self.landed(body) { return }
     // A booking's own words stay off the Lock Screen.
-    let said = [ShareQueue.file(of: body), passing ? "\(cause) It is sent again when you open Trips." : cause].compactMap(\.self)
-    ShareFailure.tell(ShareUploads.id(body), title: "Not in Trips", cause: said.joined(separator: ": ")) {
+    let item = ShareQueue.file(of: body) ?? (body.pathExtension == "txt" ? "Text" : ShareQueue.name(of: body))
+    let reason = passing ? "\(cause) It is sent again when you open Trips." : cause
+    ShareFailure.tell(ShareUploads.id(body), title: "Not in Trips", cause: "\(item): \(reason)") {
       FileManager.default.fileExists(atPath: body.path) && !Self.landed(body)
     }
   }
