@@ -1,4 +1,4 @@
-import {Effect, Inspectable, Option} from 'effect'
+import {Effect, Option} from 'effect'
 
 import type {RunningActivities} from '#activities/contract.ts'
 import {RidesError} from '#rides/contract.ts'
@@ -12,9 +12,5 @@ export type ActivityModule = {
 }
 
 export const nativeCall = Effect.fn('Capture.nativeCall')(<A>(read: () => PromiseLike<A>, message: string) =>
-	Effect.tapError(
-		Effect.tryPromise({catch: cause => RidesError.make({cause: Option.some(cause), message}), try: read}),
-		// Scope keeps the error alone, which never says why iOS refused.
-		error => Effect.annotateCurrentSpan('reason', Inspectable.toStringUnknown(Option.getOrUndefined(error.cause)))
-	)
+	Effect.tryPromise({catch: cause => RidesError.make({cause: Option.some(cause), message}), try: read})
 )
