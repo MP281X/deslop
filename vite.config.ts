@@ -250,15 +250,15 @@ export default defineConfig({
 			analysis: {
 				command: [
 					'fallow --only-analyses dead-code,architecture,duplication --format compact --fail-on-findings --quiet',
-					// Fallow 4 gates only its legacy candidate scan with --fail-on-findings. Require zero default findings.
-					`bash -o pipefail -c "fallow security --format json --quiet | jq -e '.summary, (.summary.total_findings == 0)'"`,
+					// Gate the v4 defaults, not legacy candidates. Keep evidence out of public logs; run fallow security locally for details.
+					`bash -o pipefail -c "fallow security --format json --quiet | jq -e 'if .summary.total_findings == 0 then true else .summary | halt_error(1) end' > /dev/null"`,
 					// Production mode drops the test files, so it reports only files and dependencies that tests alone keep alive; an export a test drives is a seam.
 					'RUST_LOG=error fallow dead-code --production --only-rules unused-file,unused-deps,misplaced-deps --format compact --fail-on-findings --quiet',
 					// Fallow lists a tightening override as stale on every function under it, so only findings and live overrides print.
 					`bash -o pipefail -c "fallow health --complexity --format compact --fail-on-findings --quiet | { grep -Ev '^(vital-signs|cyclomatic-population):|^threshold-override:[0-9]+:[a-z]+:stale:' || true; }"`,
 					'RUST_LOG=error fallow dead-code --config tools/lint/strict.json --only-rules constant-parameter,unused-protected-class-member --format compact --fail-on-findings --quiet',
 					'fallow duplication --config tools/lint/strict.json --format compact --fail-on-findings --quiet',
-					'fallow health --config tools/lint/strict.json --complexity --css --only-rules complexity,css-token-drift,css-duplicate-block --format compact --fail-on-findings --quiet'
+					`bash -o pipefail -c "fallow health --config tools/lint/strict.json --complexity --css --only-rules complexity,css-token-drift,css-duplicate-block --format compact --fail-on-findings --quiet | { grep -Ev '^(vital-signs|cyclomatic-population):' || true; }"`
 				]
 			},
 			check: {command: 'deslop-lint check', dependsOn: ['analysis', 'source']},
