@@ -459,6 +459,11 @@ it.layer(NodeServices.layer)(test => {
 					const seen = yield* Ref.make(0)
 					for (const steps of Array.range(1, 60)) {
 						const app = yield* machine({published: ['0.1.2'], silent: fault.silent, unloadable: fault.unloadable})
+						if (by === 'install') {
+							yield* Ref.set(app.published, ['0.1.1'])
+							yield* app.run()
+							yield* Ref.set(app.published, ['0.1.2'])
+						}
 						yield* app.addNode('26.2.0')
 						const original = path.join(app.home, 'global/app')
 						yield* app.install(original, '0.1.2')

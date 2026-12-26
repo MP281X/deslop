@@ -98,8 +98,8 @@ export const installApp = Effect.fn('Services.installApp')(function* (name: stri
 		Array.join('')
 	)
 	yield* writeUnits(appUnits(name, yield* Config.String('HOME'), options))
-	yield* systemctl('enable', `deslop-${name}.service`)
-	yield* systemctl('enable', '--now', `deslop-${name}-update.timer`)
+	yield* systemctl('enable', `deslop-${name}.service`, `deslop-${name}-update.timer`)
+	yield* systemctl('start', `deslop-${name}-update.timer`)
 })
 
 // A release may change what the units say around the options this machine installed it with, so an update writes them again. The server that already runs takes the new `Restart=`; the rest waits for its next start.

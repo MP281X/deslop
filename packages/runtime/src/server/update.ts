@@ -134,12 +134,11 @@ const keepNode = Effect.fnUntraced(function* (folder: string, node: typeof OWN_N
 // Units from before releases kept their Node ran one that has none: it takes the Node of this process, so the units of today can start it too.
 const provenRelease = Effect.fnUntraced(function* (name: string, program: typeof OWN_NODE) {
 	const proven = yield* linkedRelease(name, 'proven')
-	if (Option.isSome(proven)) return proven
-	const running = yield* linkedRelease(name, 'current')
-	if (Option.isSome(running)) {
-		yield* keepNode(yield* releaseAt(name, running.value), program)
-		yield* linkRelease(name, 'proven', running.value)
-	}
+	if (Option.isSome(proven)) return proven.value
+	const running = yield* Effect.flatMap(linkedRelease(name, 'current'), Effect.fromOption)
+	const folder = yield* releaseAt(name, running)
+	if (!(yield* (yield* FileSystem.FileSystem).exists(`${folder}/bin/node`))) yield* keepNode(folder, program)
+	yield* linkRelease(name, 'proven', running)
 	return running
 })
 
@@ -252,7 +251,7 @@ export const installRelease = Effect.fn('Update.installRelease')(function* (
 	program: typeof OWN_NODE = OWN_NODE
 ) {
 	const fs = yield* FileSystem.FileSystem
-	const before = yield* provenRelease(name, program)
+	const before = yield* linkedRelease(name, 'proven')
 	const node = yield* nodeFor(name, program)
 	const release = releaseOf(from.version, node)
 	// Only one that a link leads to is known to be whole.
@@ -262,6 +261,8 @@ export const installRelease = Effect.fn('Update.installRelease')(function* (
 		yield* placeRelease(name, release, before, node, (_, folder) => Effect.as(fs.copy(original, folder), true))
 	}
 	const served = Option.getOrElse(before, () => release)
+	// Nothing to give way to: a first install, or one over a release whose updater knows nothing of these links. They come before the units that need them.
+	if (served === release) yield* linkRelease(name, 'current', release)
 	yield* linkRelease(name, 'proven', served)
 	yield* installApp(name, args)
 	yield* served === release ? startRelease(name, port, release) : tryRelease(name, port, release, served)
@@ -314,7 +315,7 @@ export const updateRelease = Effect.fn('Update.updateRelease')(function* (
 ) {
 	const fs = yield* FileSystem.FileSystem
 	const path = yield* Path.Path
-	const before = yield* Effect.flatMap(provenRelease(name, program), Effect.fromOption)
+	const before = yield* provenRelease(name, program)
 	yield* refreshApp(name)
 	const running = Option.getOrElse(yield* linkedRelease(name, 'current'), () => before)
 	const [version, node = program.version] = String.split(running, '+')
