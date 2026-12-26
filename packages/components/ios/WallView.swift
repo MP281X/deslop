@@ -634,20 +634,19 @@ struct TileFace: View {
       // A lead lower than it is wide has its number beside its icon.
       let low = leads && size.width > size.height * 1.7
       let side = min(size.width * (leads ? 0.24 : 0.38), size.height * (low ? 0.42 : leads ? 0.24 : fine ? 0.4 : 0.32), 88)
-      let top = low ? AnyLayout(HStackLayout(spacing: 16)) : AnyLayout(VStackLayout(spacing: 0))
+      let top = low ? AnyLayout(HStackLayout(spacing: 16)) : AnyLayout(VStackLayout(spacing: size.height * 0.05))
       VStack(spacing: 0) {
         Spacer(minLength: 0)
+        // Nothing in it stretches, so the space is shared by what stands around it.
         top {
           TileIcon(icon: tile.icon, side: side).opacity(tile.dimmed ? 0.35 : 1)
-          if !low { Spacer(minLength: 0) }
           if !fine {
             TileFigure(tile: tile, height: low ? side * 0.8 : leads ? size.height * 0.24 : 24, words: leads, beside: low)
               .foregroundStyle(red ? .white : tile.tone)
-            if !low { Spacer(minLength: 0) }
           }
         }
         .frame(maxWidth: low ? size.width * 0.82 : nil, alignment: .leading)
-        if low { Spacer(minLength: 0) }
+        Spacer(minLength: 0)
         if let cells = tile.cells {
           Squares(cells: cells, color: tile.color, onRed: red).frame(width: size.width * 0.89)
         } else {
