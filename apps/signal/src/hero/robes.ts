@@ -7,9 +7,9 @@ import type {Drawing} from '#stage/drawing.ts'
 
 // The harbour's navy is lighter: its enemy is black.
 const COLOURS: Record<Drawing['hand'], readonly string[]> = {
-	foundry: ['#2560f2', '#ecd02c', '#ee4f9f', '#5f9c1f', '#6426d8', '#161d52', '#a884ff', '#857a70'],
-	garden: ['#2560f2', '#ecd02c', '#ee4f9f', '#5f9c1f', '#6426d8', '#1a2468', '#a884ff', '#857a70'],
-	harbour: ['#2560f2', '#ecd02c', '#ee4f9f', '#5f9c1f', '#6426d8', '#2b3a86', '#a884ff', '#857a70']
+	foundry: ['#2560f2', '#ecd02c', '#ee4f9f', '#5f9c1f', '#5a1ac6', '#161d52', '#b299ff', '#857a70'],
+	garden: ['#2560f2', '#ecd02c', '#ee4f9f', '#5f9c1f', '#5a1ac6', '#1a2468', '#b299ff', '#857a70'],
+	harbour: ['#2560f2', '#ecd02c', '#ee4f9f', '#5f9c1f', '#5a1ac6', '#2b3a86', '#b299ff', '#857a70']
 }
 
 // Red, green, blue, and whether it is dyed at all.
