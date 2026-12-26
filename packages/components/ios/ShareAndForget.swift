@@ -14,15 +14,17 @@ class ShareAndForget: NSObject, NSExtensionRequestHandling {
     // One the other app never hands over does not hold the share menu for good.
     let timeout = Task { try await Task.sleep(for: .seconds(30)); queueing.cancel() }
     Task { @MainActor in
-      defer { timeout.cancel() }
+      // Always complete rather than cancel: on iOS 27, cancelRequest from a headless share extension leaves a blank full-height sheet stuck on screen.
+      defer {
+        timeout.cancel()
+        context.completeRequest(returningItems: nil)
+      }
       do {
         try await queueing.value
-        context.completeRequest(returningItems: nil)
       } catch {
         let reason: Error = queueing.isCancelled ? NotHandedOver() : error
         let body = [ShareFailure.name(of: context), reason.localizedDescription].compactMap(\.self).joined(separator: ": ")
         await ShareFailure.post(UUID().uuidString.lowercased(), title: handler.failure, cause: body)
-        context.cancelRequest(withError: reason)
       }
     }
   }

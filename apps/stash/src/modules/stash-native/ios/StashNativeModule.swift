@@ -26,7 +26,8 @@ public final class StashNativeModule: Module {
     OnAppBecomesActive { Thumbnails.askNow() }
 
     AsyncFunction("settleShares") { [pending] in
-      try await pending.settle()
+      ShareFailure.ask()
+      return try await pending.settle()
     }
 
     AsyncFunction("discardShare") { [pending] (id: String) in
