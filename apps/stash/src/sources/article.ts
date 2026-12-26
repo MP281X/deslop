@@ -27,6 +27,14 @@ const BLOCK_TAGS = [
 // What holds no reading.
 const UNREAD_TAGS = /^(?:script|style|noscript|iframe|svg|nav|header|footer|form|aside|button|dialog|template)$/u
 
+function webAddress(address: Option.Option<string>, base: URL) {
+	return pipe(
+		address,
+		Option.flatMap(Option.liftThrowable(found => new URL(found, base))),
+		Option.filter(link => link.protocol === 'https:' || link.protocol === 'http:')
+	)
+}
+
 // An icon or tracking pixel names its size in a few pixels.
 function tiny(size: Option.Option<string>) {
 	return pipe(
@@ -70,11 +78,11 @@ function markdown(node: DefaultTreeAdapterTypes.Node, base: URL): string {
 				Match.when('img', () => {
 					const alt = Option.getOrElse(attribute(node, 'alt'), Function.constant(''))
 					return pipe(
-						Option.orElse(attribute(node, 'src'), () => attribute(node, 'data-src')),
-						Option.flatMap(Option.liftThrowable(src => new URL(src, base))),
+						// A picture that loads late has a stand-in for its address.
+						['data-src', 'src'],
+						Array.findFirst(name => webAddress(attribute(node, name), base)),
 						Option.filter(
 							link =>
-								(link.protocol === 'https:' || link.protocol === 'http:') &&
 								!String.endsWith(link.pathname, '.svg') &&
 								!tiny(attribute(node, 'width')) &&
 								!tiny(attribute(node, 'height'))
@@ -92,9 +100,8 @@ function markdown(node: DefaultTreeAdapterTypes.Node, base: URL): string {
 				),
 				Match.when('a', () =>
 					pipe(
-						attribute(node, 'href'),
-						Option.flatMap(Option.liftThrowable(href => new URL(href, base))),
-						Option.filter(link => (link.protocol === 'https:' || link.protocol === 'http:') && String.isNonEmpty(text)),
+						webAddress(attribute(node, 'href'), base),
+						Option.filter(() => String.isNonEmpty(text)),
 						Option.match({onNone: () => inner, onSome: link => `[${text}](${link.href})`})
 					)
 				),

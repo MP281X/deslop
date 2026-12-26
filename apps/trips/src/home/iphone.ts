@@ -28,7 +28,9 @@ const LineRide = Schema.Struct({
 	aboard: Schema.Boolean,
 	change: Said,
 	elsewhere: Schema.Boolean,
-	facts: Schema.Array(Schema.Struct({label: Schema.String, quiet: Schema.Boolean, tone: Ink, value: Schema.String})),
+	facts: Schema.Array(
+		Schema.Struct({label: Schema.String, quiet: Schema.Boolean, seenAt: Told, tone: Ink, value: Schema.String})
+	),
 	from: Stop,
 	id: RideId,
 	label: Schema.String,

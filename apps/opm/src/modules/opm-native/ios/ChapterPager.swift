@@ -9,6 +9,8 @@ final class ChapterPagerProps: UIBaseViewProps {
   @Field var mounted: [String] = []
   @Field var aspects: [Double] = []
   @Field var selection = ""
+  // The page kept in view, which a spread can hold on either side.
+  @Field var page = 0
   @Field var renderer = 0
   @Field var placed = 0
   // The turn shown is not known to stay as it is yet, so it waits out of sight while its pages load.
@@ -76,7 +78,7 @@ struct ChapterPagerView: ExpoSwiftUI.View {
   // Side of the active reading page within its slot: 0 when single, +1 when on the right half of a spread, -1 when on the left.
   private func activeSide(in pages: [String: [Leaf]]) -> Int {
     guard let slot = resolved(target), let found = pages[slot], found.count == 2 else { return 0 }
-    return 1
+    return Int(slot).map { $0 + 1 } == props.page ? -1 : 1
   }
 
   // A slot is named by its first page. When a wide page or fold reflows the slots, a name that no longer exists falls to the slot now holding that page.

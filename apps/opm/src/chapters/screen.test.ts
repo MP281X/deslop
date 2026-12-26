@@ -268,7 +268,7 @@ it('preserves a swipe when other turns reflow and resets it when the visible spr
 	const behind = decoded(spread, 2)
 	// The same spread moved one slot. Either page still identifies the swipe's origin.
 	for (const from of ['3', '4']) {
-		assert.strictEqual(pageOf(settleTurn(behind, {...swipe, from, page: 5})), 6)
+		assert.strictEqual(pageOf(settleTurn(behind, {...swipe, from, page: 5})), 5)
 	}
 	const split = decoded(spread, 4)
 	assert.isTrue(Option.exists(split.reader, reader => reader.placed === 1))
@@ -426,8 +426,12 @@ it('borrows the loaded half’s shape but waits for both pages before saving the
 		]
 	)
 	assert.isEmpty(visibleSaves(one).updates)
-	assert.strictEqual(pageOf(one), 2)
+	assert.strictEqual(pageOf(one), 1)
 	assert.deepStrictEqual(visibleSaves(imageOf(one, {aspect: 0.71, index: 1, src: '253/2'})).updates, [turnSave(0, 2)])
+	// A wide last page that came first leaves the page before it on screen, and the chapter unfinished.
+	const split = imageOf(one, {aspect: 1.4, index: 2, src: '253/3'})
+	assert.isEmpty(visibleSaves(split).updates)
+	assert.deepStrictEqual(visibleSaves(imageOf(split, {aspect: 0.71, index: 1, src: '253/2'})).updates, [turnSave(0, 1)])
 })
 
 it('bases the next turn on remote progress without rebasing a turn waiting for its art', () => {

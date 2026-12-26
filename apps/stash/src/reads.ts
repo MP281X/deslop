@@ -10,7 +10,8 @@ import {
 	Predicate,
 	Schema,
 	Stream,
-	Struct
+	Struct,
+	pipe
 } from 'effect'
 
 import {AsyncResult, Atom, AtomRpc} from 'effect/reactivity'
@@ -146,7 +147,14 @@ export class Run extends Command.Service<Run>()('Stash/Run', {
 					Action.match(request.action, {
 						Capture: input => use.reads.capture(input.id, input.link),
 						Delete: input => use.reads.remove(input.id),
-						Discard: input => use.device.discardShare(input.id),
+						// The phone may be sending it at this very moment, so Stash is told too, without waiting for its answer.
+						Discard: input =>
+							pipe(
+								use.reads.remove(NoteId.make(input.id)),
+								Effect.ignore({log: 'Warn', message: 'Stash was not told of a deleted share'}),
+								Effect.forkDetach,
+								Effect.andThen(use.device.discardShare(input.id))
+							),
 						Retry: input => use.reads.retry(input.id)
 					}),
 					{
