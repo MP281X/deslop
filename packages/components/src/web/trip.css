@@ -484,8 +484,9 @@
 	outline-color: var(--print);
 	outline-offset: -8px;
 }
+/* Reserve the ink and paper together: either alone flashes between two codes. */
 .ui-code[disabled] {
-	background: var(--press);
+	background: color-mix(in srgb, var(--paper) 60%, var(--print));
 	cursor: progress;
 }
 .ui-code > :is(img, i) {
