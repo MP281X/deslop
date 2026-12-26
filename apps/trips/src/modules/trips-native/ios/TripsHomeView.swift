@@ -440,7 +440,8 @@ private struct LinesPage: View {
     // A date is known by its first ride.
     let top = place.viewID(type: String.self).flatMap { top in page.lines.contains { $0.rides.contains { top.hasPrefix($0.id) } } ? top : nil }
     if let top, open.map(seen.contains) != true { return place.scrollTo(id: top, anchor: .top) }
-    stood = open
+    // Back from the trips travelled the line stands where it was left.
+    if !pose.wide || !page.lines.contains(where: { $0.rides.contains { $0.id == stood } }) { stood = open }
     place.scrollTo(id: OpenStand.id, anchor: .top)
   }
 
@@ -541,8 +542,8 @@ private struct LinesPage: View {
   }
 
   private func stretch(_ ride: LineRide, _ drawn: RideStretch, _ width: CGFloat) -> some View {
-    Button { ride.open == nil ? actions.open(ride.id) : actions.board() } label: { drawn.contentShape(.rect) }
-      .buttonStyle(.plain)
+    Button { ride.open == nil ? actions.open(ride.id) : actions.board() } label: { drawn }
+      .buttonStyle(RidePress(drawn: drawn))
       .contextMenu {
         if let open = ride.open { RideMenu(open: open, act: actions.act) }
       } preview: {

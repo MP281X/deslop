@@ -86,13 +86,19 @@ const Screen = definition.make({
 		)
 		const linked = Option.isSome(ticketLinkOf(model.route))
 		// The trips travelled stand on a page of their own, which a link to one of their rides opens too.
-		const past =
-			TripsRoute.isAnyOf(['Past'])(model.route) ||
-			Option.exists(Option.all({board, id}), asked => travelled(asked.board, asked.id))
-		// The day of the ride on show and that ride: the one chosen, else the one held while the clock runs, until the last one of its trip is over.
+		const list = TripsRoute.isAnyOf(['Past'])
+		const past = list(model.route) || Option.exists(Option.all({board, id}), asked => travelled(asked.board, asked.id))
+		// The day of the ride on show and that ride: the one chosen, here or before looking at the trips travelled, else the one held while the clock runs, until the last one of its trip is over.
+		const wanted = list(model.route)
+			? pipe(
+					model.behind,
+					Array.findLast(page => !list(page)),
+					Option.flatMap(targetOf)
+				)
+			: id
 		const open = Option.flatMap(board, found =>
 			pipe(
-				rideIn(found, linked ? Option.none() : id),
+				rideIn(found, linked ? Option.none() : wanted),
 				Option.orElse(() =>
 					Option.filter(
 						rideIn(found, model.held),

@@ -168,11 +168,13 @@ struct RideStretch: View {
   let lanes: LineLanes
   // The ride that stands beside the line, where there is room: here it is only lit, and no ride opens in its place.
   var beside: String?
+  // Under a finger it is lit already.
+  var pressed = false
   @ScaledMetric(relativeTo: .title) private var station: CGFloat = 28
   @ScaledMetric(relativeTo: .title2) private var next: CGFloat = 21
 
   private var open: Bool { beside == nil && ride.open != nil }
-  private var bright: Bool { lit(ride) }
+  private var bright: Bool { pressed || lit(ride) }
   private var own: Track { .solid(bright ? .primary : Ink.track) }
   // On the way there the platform is still ahead, so the time left stands before the station; once on board, after it.
   private var waits: Bool { open && !ride.aboard && ride.left != nil }
@@ -320,6 +322,17 @@ struct RideStretch: View {
     .padding(.leading, last ? lanes.words(leg) : max(lanes.words(leg), lanes.words(leg + 1)))
     .padding(.trailing, LineLanes.edge)
     .frame(maxWidth: .infinity, minHeight: last ? 64 : tail, alignment: .leading)
+  }
+}
+
+// A ride under a finger lights up: greyed as the system would, it went dark on its way to being lit.
+struct RidePress: ButtonStyle {
+  let drawn: RideStretch
+
+  func makeBody(configuration: Configuration) -> some View {
+    var drawn = drawn
+    drawn.pressed = configuration.isPressed
+    return drawn.contentShape(.rect)
   }
 }
 
