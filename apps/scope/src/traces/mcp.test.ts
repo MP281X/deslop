@@ -11,8 +11,7 @@ import {spanFailureText} from '#telemetry/failure.ts'
 
 function span(
 	id: number,
-	start: number,
-	duration: number,
+	timing: readonly [start: number, duration: number],
 	parent: Option.Option<TraceSpan>,
 	options: {
 		readonly error?: Option.Option<string>
@@ -26,11 +25,11 @@ function span(
 	const error = options.error ?? Option.none()
 	return TraceSpan.make({
 		depth: Option.match(parent, {onNone: Function.constant(0), onSome: current => Number.increment(current.depth)}),
-		duration: Duration.millis(duration),
+		duration: Duration.millis(timing[1]),
 		error,
 		exception: Option.none(),
 		name: options.name ?? `Span ${id}`,
-		offsetMs: Duration.millis(start),
+		offsetMs: Duration.millis(timing[0]),
 		parent: Option.map(parent, SpanLocator.of),
 		runtime: 'unknown',
 		service: ServiceName.make(options.service ?? '@deslop/deploy-server'),
@@ -45,10 +44,10 @@ function told(read: TraceTree) {
 	return verdictOf(read, groupedSteps(read), {diagnostics: {}, failureLogs: [], opened: Option.none()})
 }
 
-const root = span(1, 0, 900, Option.none())
-const slow = span(2, 10, 600, Option.some(root))
-const broken = span(3, 20, 2, Option.some(slow), {error: Option.some('Could not verify the port\nat stack')})
-const quick = span(4, 700, 5, Option.some(root))
+const root = span(1, [0, 900], Option.none())
+const slow = span(2, [10, 600], Option.some(root))
+const broken = span(3, [20, 2], Option.some(slow), {error: Option.some('Could not verify the port\nat stack')})
+const quick = span(4, [700, 5], Option.some(root))
 const tree = TraceTree.make({
 	failure: Option.some(SpanLocator.of(broken)),
 	id: root.traceId,
@@ -69,13 +68,13 @@ it('gives the model the failing span, its full error and the slow spans below th
 })
 
 it('tells a short step by the long work it set off, and equal failures by the one the run is blamed on', () => {
-	const screen = span(20, 0, 5000, Option.none())
-	const offer = span(21, 0, 1, Option.some(screen), {name: 'Queue.offer'})
-	const fetch = span(22, 1, 4900, Option.some(offer), {name: 'Sources.fetch'})
-	const later = span(23, 0, 300, Option.some(screen), {name: 'Item.read'})
-	const earlier = span(24, 10, 300, Option.some(screen), {name: 'Item.read'})
-	const second = span(25, 250, 10, Option.some(later), {error: Option.some('Refused'), name: 'Http.get'})
-	const first = span(26, 50, 10, Option.some(earlier), {error: Option.some('Refused'), name: 'Http.get'})
+	const screen = span(20, [0, 5000], Option.none())
+	const offer = span(21, [0, 1], Option.some(screen), {name: 'Queue.offer'})
+	const fetch = span(22, [1, 4900], Option.some(offer), {name: 'Sources.fetch'})
+	const later = span(23, [0, 300], Option.some(screen), {name: 'Item.read'})
+	const earlier = span(24, [10, 300], Option.some(screen), {name: 'Item.read'})
+	const second = span(25, [250, 10], Option.some(later), {error: Option.some('Refused'), name: 'Http.get'})
+	const first = span(26, [50, 10], Option.some(earlier), {error: Option.some('Refused'), name: 'Http.get'})
 	const verdict = told(
 		TraceTree.make({
 			failure: Option.some(SpanLocator.of(first)),
@@ -91,19 +90,19 @@ it('tells a short step by the long work it set off, and equal failures by the on
 
 it('keeps multiple failures with HTTP formatting and timing offsets without marking wrapper spans failed', () => {
 	const gateway = '@deslop/gateway-server'
-	const discover = span(10, 0, 1200, Option.none(), {name: 'Gateway.discover', service: gateway, status: 'failed'})
-	const firstFail = span(11, 41, 243, Option.some(discover), {
+	const discover = span(10, [0, 1200], Option.none(), {name: 'Gateway.discover', service: gateway, status: 'failed'})
+	const firstFail = span(11, [41, 243], Option.some(discover), {
 		error: Option.some('StatusCode error (404 POST https://upstream.example/mcp)'),
 		name: 'POST /mcp',
 		service: gateway
 	})
-	const retry = span(12, 290, 760, Option.some(discover), {name: 'Retry', service: gateway, status: 'failed'})
-	const secondFail = span(13, 337, 682, Option.some(retry), {
+	const retry = span(12, [290, 760], Option.some(discover), {name: 'Retry', service: gateway, status: 'failed'})
+	const secondFail = span(13, [337, 682], Option.some(retry), {
 		error: Option.some('StatusCode error (502 POST https://upstream.example/mcp)'),
 		name: 'POST /mcp',
 		service: gateway
 	})
-	const catalogue = span(14, 1067, 131, Option.some(discover), {name: 'Catalogue', service: gateway})
+	const catalogue = span(14, [1067, 131], Option.some(discover), {name: 'Catalogue', service: gateway})
 	const verdict = told(
 		TraceTree.make({
 			failure: Option.some(SpanLocator.of(firstFail)),
@@ -145,11 +144,11 @@ it('keeps multiple failures with HTTP formatting and timing offsets without mark
 })
 
 it('bounds large timelines to twelve spans, retains failures and slowest work, and reports exact omissions', () => {
-	const rootSpan = span(1, 0, 1000, Option.none(), {name: 'POST /mcp', service: '@deslop/gateway-server'})
+	const rootSpan = span(1, [0, 1000], Option.none(), {name: 'POST /mcp', service: '@deslop/gateway-server'})
 	const children = Array.makeBy(24, index => {
 		const regular = index === 18 ? 400 : 10 + index
 		const duration = index === 20 ? 500 : regular
-		return span(index + 2, index * 20, duration, Option.some(rootSpan), {
+		return span(index + 2, [index * 20, duration], Option.some(rootSpan), {
 			error:
 				index === 3 || index === 15 ? Option.some('StatusCode error (502 POST https://a.example/mcp)') : Option.none(),
 			name: `child-${index}`,
@@ -184,7 +183,7 @@ function said(attributes: SpanSaid['attributes'], error = Option.none<string>())
 }
 
 it('derives HTTP status from span attributes when a failed span records no error message', () => {
-	const silentFail = span(2, 50, 248.2, Option.some(root), {
+	const silentFail = span(2, [50, 248.2], Option.some(root), {
 		name: 'POST /mcp',
 		service: '@deslop/gateway-server',
 		status: 'failed'
@@ -196,7 +195,7 @@ it('derives HTTP status from span attributes when a failed span records no error
 		),
 		{detail: Option.some('a.example'), error: 'HTTP 404 · Not Found'}
 	)
-	const repeated = span(3, 100, 4, Option.some(root), {
+	const repeated = span(3, [100, 4], Option.some(root), {
 		error: Option.some('POST /mcp'),
 		name: 'POST /mcp',
 		status: 'failed'
@@ -212,7 +211,7 @@ it('derives HTTP status from span attributes when a failed span records no error
 })
 
 it('keeps a single-span trace visible and handles a log-only trace with no spans', () => {
-	const solo = span(1, 0, 12, Option.none(), {
+	const solo = span(1, [0, 12], Option.none(), {
 		error: Option.some('404'),
 		name: 'GET /health',
 		service: '@deslop/scope-server'
@@ -240,7 +239,7 @@ it('keeps a single-span trace visible and handles a log-only trace with no spans
 
 it('keeps queries and credentials out of diagnostics even with punctuation or truncation', () => {
 	for (const route of ['/users/(v1)', String.repeat('/', 310), '/foo']) {
-		const failure = span(1, 0, 1, Option.none(), {
+		const failure = span(1, [0, 1], Option.none(), {
 			error: Option.some(`StatusCode error (404 POST https://user:secret@example.com${route}?token=secret)`)
 		})
 		const result = spanFailureText(failure, Option.none())
@@ -250,16 +249,16 @@ it('keeps queries and credentials out of diagnostics even with punctuation or tr
 })
 
 it('tells seven downloads in turn inside three wrappers as one step, and equal calls that overlap as together', () => {
-	const run = span(1, 0, 23_000, Option.none(), {name: 'Notes.read'})
+	const run = span(1, [0, 23_000], Option.none(), {name: 'Notes.read'})
 	const downloads = Array.flatMap(Array.range(0, 6), index => {
-		const image = span(10 + index * 3, index * 3000, 2900, Option.some(run), {name: 'Sources.image'})
-		const follow = span(11 + index * 3, index * 3000 + 5, 2890, Option.some(image), {name: 'Http.follow'})
-		return [image, follow, span(12 + index * 3, index * 3000 + 9, 2880, Option.some(follow), {name: 'Sources.fetch'})]
+		const image = span(10 + index * 3, [index * 3000, 2900], Option.some(run), {name: 'Sources.image'})
+		const follow = span(11 + index * 3, [index * 3000 + 5, 2890], Option.some(image), {name: 'Http.follow'})
+		return [image, follow, span(12 + index * 3, [index * 3000 + 9, 2880], Option.some(follow), {name: 'Sources.fetch'})]
 	})
 	const writes = Array.makeBy(3, index =>
-		span(40 + index, 22_000 + index * 10, 500, Option.some(run), {name: 'Files.write'})
+		span(40 + index, [22_000 + index * 10, 500], Option.some(run), {name: 'Files.write'})
 	)
-	const watch = span(50, 5, 900_000, Option.some(run), {name: 'Tags.watch', streamed: true})
+	const watch = span(50, [5, 900_000], Option.some(run), {name: 'Tags.watch', streamed: true})
 	const verdict = told(
 		TraceTree.make({
 			failure: Option.none(),
@@ -287,14 +286,14 @@ it('tells seven downloads in turn inside three wrappers as one step, and equal c
 })
 
 it('says when the run asked for started and how it ended by its own spans, not those of a run joined to it', () => {
-	const parent = span(1, 0, 2400, Option.none(), {error: Option.some('Timeout')})
+	const parent = span(1, [0, 2400], Option.none(), {error: Option.some('Timeout')})
 	const id = TraceId.make('00000000000000000000000000000151')
 	function own(found: TraceSpan, status = found.status) {
 		return TraceSpan.make({...Struct.pick(found, Struct.keys(TraceSpan.fields)), status, traceId: id})
 	}
-	const run = own(span(2, 500, 80, Option.some(parent)))
+	const run = own(span(2, [500, 80], Option.some(parent)))
 	// A step of its own that outlasts its root.
-	const late = own(span(3, 540, 460, Option.some(run)))
+	const late = own(span(3, [540, 460], Option.some(run)))
 	function read(spans: readonly TraceSpan[], failure: Option.Option<TraceSpan>) {
 		const verdict = told(
 			TraceTree.make({failure: Option.map(failure, SpanLocator.of), id, spans, start: DateTime.makeUnsafe(0)})
@@ -307,14 +306,14 @@ it('says when the run asked for started and how it ended by its own spans, not t
 })
 
 it('tells a refusal where it began with why, however short, and gives a run refused by itself a row to open', () => {
-	const run = span(1, 0, 1000, Option.none(), {status: 'denied'})
-	const wrapper = span(2, 0, 3, Option.some(run), {name: 'Identity.caller', status: 'denied'})
-	const refused = span(3, 0, 2, Option.some(wrapper), {
+	const run = span(1, [0, 1000], Option.none(), {status: 'denied'})
+	const wrapper = span(2, [0, 3], Option.some(run), {name: 'Identity.caller', status: 'denied'})
+	const refused = span(3, [0, 2], Option.some(wrapper), {
 		error: Option.some('Sign in first'),
 		name: 'Sessions.find',
 		status: 'denied'
 	})
-	const passed = span(4, 40, 50, Option.some(run), {name: 'Files.read'})
+	const passed = span(4, [40, 50], Option.some(run), {name: 'Files.read'})
 	function rowsOf(spans: readonly TraceSpan[]) {
 		return Array.map(
 			told(TraceTree.make({failure: Option.none(), id: run.traceId, spans, start: DateTime.makeUnsafe(0)})).timeline,
@@ -331,7 +330,7 @@ it('tells a refusal where it began with why, however short, and gives a run refu
 		['Files.read', false, Option.none(), passed.spanId]
 	])
 	// So has one whose own refusal is not that of a run it started.
-	const started = span(5, 100, 50, Option.some(run), {
+	const started = span(5, [100, 50], Option.some(run), {
 		error: Option.some('Gateway is down'),
 		status: 'denied',
 		traceId: '00000000000000000000000000000151'
@@ -342,8 +341,8 @@ it('tells a refusal where it began with why, however short, and gives a run refu
 	])
 	// A failure is no refusal, though both say the same.
 	const down = {error: Option.some('Gateway is down'), name: 'Identity.caller'}
-	const denied = span(6, 200, 50, Option.some(run), {...down, status: 'denied'})
-	const failed = span(7, 300, 50, Option.some(run), down)
+	const denied = span(6, [200, 50], Option.some(run), {...down, status: 'denied'})
+	const failed = span(7, [300, 50], Option.some(run), down)
 	assert.deepStrictEqual(rowsOf([run, denied, failed]), [
 		['Identity.caller', true, down.error, denied.spanId],
 		['Identity.caller', false, down.error, failed.spanId]

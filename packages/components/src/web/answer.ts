@@ -54,13 +54,12 @@ function answerItem<M>(h: Html.H<M>, item: AnswerItemOptions<M>) {
 		)
 }
 
-// Keep the card within five grid lines or six rows. On overflow the ninth item spans the last line.
+// Keep the card within five grid lines or six rows.
 export function Answer<M>(
 	h: Html.H<M>,
 	options: {readonly form: AnswerForm; readonly items: readonly AnswerItemOptions<M>[]}
 ) {
-	const grid = options.items.length > 10 ? 9 : 10
-	const shown = Array.take(options.items, options.form === 'grid' ? grid : 6)
+	const shown = Array.take(options.items, options.form === 'grid' ? 10 : 6)
 	return h.ul
 		.class('ui-answer')
 		.attr('data-form', options.form)

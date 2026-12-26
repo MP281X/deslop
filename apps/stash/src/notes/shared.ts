@@ -1,4 +1,4 @@
-import {Array, Effect, Filter, Match, Option, Predicate, Schema, String, pipe} from 'effect'
+import {Array, Effect, Filter, Option, Predicate, Schema, String, pipe} from 'effect'
 
 import {NotesError} from './contract.ts'
 
@@ -71,44 +71,35 @@ export function captureTarget(text: string) {
 	)
 }
 
+// youtu.be, Shorts, live and embed links and the mobile site all name one video by its id.
+function videoOf(url: URL) {
+	if (url.hostname === 'youtu.be') return pipe(url.pathname, String.split('/'), Array.findFirst(String.isNonEmpty))
+	if (Option.isNone(String.match(url.hostname, /(?:^|\.)youtube\.com$/u))) return Option.none<string>()
+	if (url.pathname === '/watch') return Option.fromNullishOr(url.searchParams.get('v'))
+	return pipe(url.pathname, String.match(/^\/(?:shorts|live|embed)\/(?<id>[\w-]+)/u), Option.flatMap(Array.get(1)))
+}
+
+function isPost(url: URL) {
+	return (
+		url.hostname === 't.co' ||
+		(url.hostname === 'x.com' && Option.isSome(String.match(url.pathname, X_POST))) ||
+		(sourceOf(url.href) === 'TikTok' && Option.isSome(String.match(url.pathname, /\/(?:video|photo)\//u)))
+	)
+}
+
 export function captureUrl(text: string) {
 	return pipe(
 		Option.fromUndefinedOr(captureTarget(text)),
 		Option.flatMap(
 			Option.liftThrowable(link => {
 				const url = new URL(String.replace(link, /\.$/u, ''))
-				// youtu.be, Shorts, live and embed links and the mobile site all name one video by its id.
-				const video = pipe(
-					Match.value(url.hostname),
-					Match.when('youtu.be', () => pipe(url.pathname, String.split('/'), Array.findFirst(String.isNonEmpty))),
-					Match.when(
-						host => Option.isSome(String.match(host, /(?:^|\.)youtube\.com$/u)),
-						() =>
-							pipe(
-								Option.fromNullishOr(url.searchParams.get('v')),
-								Option.filter(() => url.pathname === '/watch'),
-								Option.orElse(() =>
-									pipe(
-										url.pathname,
-										String.match(/^\/(?:shorts|live|embed)\/(?<id>[\w-]+)/u),
-										Option.flatMap(Array.get(1))
-									)
-								)
-							)
-					),
-					Match.orElse(() => Option.none<string>()),
-					Option.getOrUndefined
+				const video = Option.getOrUndefined(
+					Option.filter(videoOf(url), id => Option.isSome(String.match(id, /^[\w-]+$/u)))
 				)
-				if (Predicate.isNotUndefined(video) && Option.isSome(String.match(video, /^[\w-]+$/u))) {
-					return `https://www.youtube.com/watch?v=${video}`
-				}
+				if (Predicate.isNotUndefined(video)) return `https://www.youtube.com/watch?v=${video}`
 				if (Array.contains(X_HOSTS, url.hostname)) url.hostname = 'x.com'
 				// A post's query only says how it was shared; elsewhere a query can choose what the page shows, such as a search.
-				if (
-					url.hostname === 't.co' ||
-					(url.hostname === 'x.com' && Option.isSome(String.match(url.pathname, X_POST))) ||
-					(sourceOf(url.href) === 'TikTok' && Option.isSome(String.match(url.pathname, /\/(?:video|photo)\//u)))
-				) {
+				if (isPost(url)) {
 					url.search = ''
 				} else {
 					// Keep signed query strings byte-for-byte, including spaces, repeated keys and their order.

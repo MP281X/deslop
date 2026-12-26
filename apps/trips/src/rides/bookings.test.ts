@@ -114,7 +114,14 @@ function ticket(reservation: Reservation, number = '553', departs = DEPARTS) {
 }
 
 // A BA flight between two airports, its hours from DEPARTS, read under an id of its own.
-function leg(reservation: Reservation, number: string, from: string, to: string, hours: number, length = 1.5) {
+function leg(
+	reservation: Reservation,
+	number: string,
+	route: readonly [from: string, to: string],
+	timing: readonly [number] | readonly [number, number]
+) {
+	const [from, to] = route
+	const [hours, length = 1.5] = timing
 	return Ride.make({
 		...RIDE,
 		arrives: DateTime.addDuration(DEPARTS, Duration.hours(hours + length)),
@@ -271,9 +278,9 @@ it('moves a rebooking to the new service, a flight of its own that lends nothing
 it('replaces no other leg of the booking on a pass for one leg', () => {
 	// BA 450 on the 21st, its return BA 451 that evening, and BA 450 again on the 22nd.
 	const journey = [
-		leg(booked('RTN', {seat: Option.some('14A')}), '450', 'LHR', 'EDI', 0),
-		leg(booked('RTN'), '451', 'EDI', 'LHR', 5),
-		leg(booked('RTN'), '450', 'LHR', 'EDI', 24)
+		leg(booked('RTN', {seat: Option.some('14A')}), '450', ['LHR', 'EDI'], [0]),
+		leg(booked('RTN'), '451', ['EDI', 'LHR'], [5]),
+		leg(booked('RTN'), '450', ['LHR', 'EDI'], [24])
 	]
 	assert.deepStrictEqual(upsert(journey, Array.take(journey, 1)), journey)
 	// Nor the other ride of its route, when the pass prints no e-ticket.
@@ -289,7 +296,10 @@ it('replaces no other leg of the booking on a pass for one leg', () => {
 	// A confirmation of the whole new journey replaces the rides it lacks.
 	assert.deepStrictEqual(
 		Array.map(
-			upsert(journey, [leg(booked('RTN'), '450', 'LHR', 'EDI', 24), leg(booked('RTN'), '451', 'EDI', 'LHR', 30)]),
+			upsert(journey, [
+				leg(booked('RTN'), '450', ['LHR', 'EDI'], [24]),
+				leg(booked('RTN'), '451', ['EDI', 'LHR'], [30])
+			]),
 			ride => [ride.number, ride.departs]
 		),
 		[
@@ -303,11 +313,11 @@ it('keeps every saved flight on passes that print no code, and moves back to a f
 	const bare = Reservation.make({boardingPass: true, seatOnPass: Option.none(), status: 'confirmed'})
 	const other = {ticket: Option.some('1252222222222')}
 	const days = [
-		leg(booked('DAYS'), '701', 'LHR', 'EDI', 0),
-		leg(booked('DAYS'), '702', 'EDI', 'LHR', 5),
-		leg(booked('DAYS', other), '704', 'LHR', 'EDI', 24)
+		leg(booked('DAYS'), '701', ['LHR', 'EDI'], [0]),
+		leg(booked('DAYS'), '702', ['EDI', 'LHR'], [5]),
+		leg(booked('DAYS', other), '704', ['LHR', 'EDI'], [24])
 	]
-	const passes = [leg(pass('DAYS', NOWHERE), '701', 'LHR', 'EDI', 0), leg(bare, '702', 'EDI', 'LHR', 5)]
+	const passes = [leg(pass('DAYS', NOWHERE), '701', ['LHR', 'EDI'], [0]), leg(bare, '702', ['EDI', 'LHR'], [5])]
 	assert.deepStrictEqual(Array.map(upsert(days, passes), Struct.get('number')), ['701', '702', '704'])
 
 	const back = Array.reduce(
@@ -326,11 +336,11 @@ it('keeps every saved flight on passes that print no code, and moves back to a f
 it('a revised confirmation takes the flight it lacks, also after the new one’s pass', () => {
 	const number = {ticket: Option.some('1251111111111')}
 	const trip = [
-		leg(booked('TRIP', number), '701', 'LHR', 'EDI', 0),
-		leg(booked('TRIP', number), '705', 'EDI', 'LHR', 24)
+		leg(booked('TRIP', number), '701', ['LHR', 'EDI'], [0]),
+		leg(booked('TRIP', number), '705', ['EDI', 'LHR'], [24])
 	]
-	const revised = [leg(booked('TRIP', number), '801', 'LHR', 'EDI', 3), ...Array.drop(trip, 1)]
-	const boarding = [leg(pass('TRIP', NOWHERE), '801', 'LHR', 'EDI', 3)]
+	const revised = [leg(booked('TRIP', number), '801', ['LHR', 'EDI'], [3]), ...Array.drop(trip, 1)]
+	const boarding = [leg(pass('TRIP', NOWHERE), '801', ['LHR', 'EDI'], [3])]
 	for (const order of [
 		[boarding, revised],
 		[revised, boarding]
@@ -360,18 +370,18 @@ it('replaces the old flight whether the new one’s confirmation or its bare pas
 
 it('moves an e-ticket onto a flight sharing either airport, unless one leads into the other', () => {
 	const number = {ticket: Option.some('1251111111111')}
-	const stansted = [leg(booked('FR1', {...number, seat: Option.some('3A')}), '1234', 'BGY', 'STN', 0, 2)]
-	assert.deepStrictEqual(seating(upsert(stansted, [leg(booked('FR1', number), '8810', 'STN', 'CDG', 1)])), [
+	const stansted = [leg(booked('FR1', {...number, seat: Option.some('3A')}), '1234', ['BGY', 'STN'], [0, 2])]
+	assert.deepStrictEqual(seating(upsert(stansted, [leg(booked('FR1', number), '8810', ['STN', 'CDG'], [1])])), [
 		['8810', '', 'FR1', false]
 	])
 	// Without its number the two stay legs of one journey, as does one leaving after it lands.
-	assert.lengthOf(upsert(stansted, [leg(booked('FR1'), '8810', 'STN', 'CDG', 1)]), 2)
-	assert.lengthOf(upsert(stansted, [leg(booked('FR1', number), '8810', 'STN', 'CDG', 3)]), 2)
+	assert.lengthOf(upsert(stansted, [leg(booked('FR1'), '8810', ['STN', 'CDG'], [1])]), 2)
+	assert.lengthOf(upsert(stansted, [leg(booked('FR1', number), '8810', ['STN', 'CDG'], [3])]), 2)
 	// A first leg rebooked to the next day leaves the connection it no longer reaches to its own ticket.
 	assert.lengthOf(
 		upsert(
-			[leg(booked('FR1', number), '206', 'STN', 'DUB', 3)],
-			[leg(booked('FR1', number), '777', 'BGY', 'STN', 24, 2)]
+			[leg(booked('FR1', number), '206', ['STN', 'DUB'], [3])],
+			[leg(booked('FR1', number), '777', ['BGY', 'STN'], [24, 2])]
 		),
 		2
 	)
@@ -379,9 +389,9 @@ it('moves an e-ticket onto a flight sharing either airport, unless one leads int
 
 it('replaces a flight with the rebooked one on its route, whichever leg the itinerary lists first', () => {
 	const number = {ticket: Option.some('1252222222222')}
-	const saved = [leg(booked('PNR', {...number, seat: Option.some('3A')}), '553', 'LHR', 'FCO', 0, 3)]
-	const replacement = leg(booked('PNR'), '557', 'LHR', 'FCO', 4, 3)
-	const feeder = leg(booked('PNR', number), '1441', 'EDI', 'LHR', 1, 1)
+	const saved = [leg(booked('PNR', {...number, seat: Option.some('3A')}), '553', ['LHR', 'FCO'], [0, 3])]
+	const replacement = leg(booked('PNR'), '557', ['LHR', 'FCO'], [4, 3])
+	const feeder = leg(booked('PNR', number), '1441', ['EDI', 'LHR'], [1, 1])
 	const merged = upsert(saved, [replacement, feeder])
 	assert.deepStrictEqual(seating(merged), [
 		['1441', '', 'PNR', false],

@@ -112,8 +112,9 @@ function tests(context: Context, test: ESTree.Node, option: string, options: {re
 	if (test.type === 'UnaryExpression' && test.operator === '!') {
 		return tests(context, test.argument, option, {some: !options.some})
 	}
-	if (test.type === 'LogicalExpression' && test.operator === (options.some ? '&&' : '||')) {
-		return tests(context, test.left, option, options) || tests(context, test.right, option, options)
+	const operator = options.some ? '&&' : '||'
+	if (test.type === 'LogicalExpression' && test.operator === operator) {
+		return Array.some([test.left, test.right], side => tests(context, side, option, options))
 	}
 	return (
 		test.type === 'CallExpression' &&
@@ -129,18 +130,9 @@ function exits(node: ESTree.Statement): boolean {
 		: matches(/^(?:Continue|Return|Throw)Statement$/u)(node.type)
 }
 
-// Whether the code around a node already knows an Option is Some: a branch, a side of `&&` or `||`, or an earlier exit.
-function guarded(context: Context, node: ESTree.Node, option: string): boolean {
-	if (Predicate.isNullish(node.parent) || node.parent.type === 'FunctionDeclaration') return false
-	const branch =
-		(node.parent.type === 'IfStatement' || node.parent.type === 'ConditionalExpression') &&
-		node.parent.consequent === node
-			? tests(context, node.parent.test, option, {some: true})
-			: node.parent.type === 'LogicalExpression' &&
-				node.parent.right === node &&
-				tests(context, node.parent.left, option, {some: node.parent.operator === '&&'})
-	const left =
-		(node.parent.type === 'BlockStatement' || node.parent.type === 'Program') &&
+function priorExit(context: Context, node: ESTree.Node, option: string) {
+	return (
+		(node.parent?.type === 'BlockStatement' || node.parent?.type === 'Program') &&
 		pipe(
 			node.parent.body,
 			Array.takeWhile(statement => statement !== node),
@@ -151,7 +143,22 @@ function guarded(context: Context, node: ESTree.Node, option: string): boolean {
 					tests(context, statement.test, option, {some: false})
 			)
 		)
-	return branch || left || guarded(context, node.parent, option)
+	)
+}
+
+// Whether the code around a node already knows an Option is Some: a branch, a side of `&&` or `||`, or an earlier exit.
+function guarded(context: Context, node: ESTree.Node, option: string): boolean {
+	if (Predicate.isNullish(node.parent) || node.parent.type === 'FunctionDeclaration') return false
+	return (
+		((node.parent.type === 'IfStatement' || node.parent.type === 'ConditionalExpression') &&
+		node.parent.consequent === node
+			? tests(context, node.parent.test, option, {some: true})
+			: node.parent.type === 'LogicalExpression' &&
+				node.parent.right === node &&
+				tests(context, node.parent.left, option, {some: node.parent.operator === '&&'})) ||
+		priorExit(context, node, option) ||
+		guarded(context, node.parent, option)
+	)
 }
 
 function halves(node: ESTree.Node) {
@@ -299,7 +306,7 @@ export const libraryOperation = rule([
 					// A literal amount is a count, which a length says instead.
 					sum.left.type !== 'Literal' &&
 					sum.right.type !== 'Literal' &&
-					adds(context, sum, firstParameter(node)?.name ?? '')
+					adds(context, sum, textOf(firstParameter(node)))
 				)
 			}
 		}
@@ -344,7 +351,7 @@ export const libraryOperation = rule([
 				return (
 					made?.type === 'CallExpression' &&
 					context.sourceCode.getText(made) === 'MutableRef.make(0)' &&
-					adds(context, returned(node), firstParameter(node)?.name ?? '') &&
+					adds(context, returned(node), textOf(firstParameter(node))) &&
 					(loop?.type === 'ForOfStatement' || matches(/\.forEach$/u)(called(call)))
 				)
 			}
@@ -389,7 +396,7 @@ export const libraryOperation = rule([
 				return (
 					pair?.type === 'ArrayExpression' &&
 					pair.elements.length === 2 &&
-					nameOf(pair.elements[1]) === (firstParameter(node)?.name ?? '')
+					nameOf(pair.elements[1]) === textOf(firstParameter(node))
 				)
 			}
 		}

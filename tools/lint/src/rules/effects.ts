@@ -25,7 +25,7 @@ import {
 	variableOf,
 	within
 } from '#lib/node.ts'
-import type {Slot} from '#lib/node.ts'
+import type {FunctionNode, Slot} from '#lib/node.ts'
 import {rule, visitRule} from '#lib/rule.ts'
 
 const PER_ITEM =
@@ -140,15 +140,17 @@ const HANDLED = matches(
 	/^Effect\.(?:catch|catchCause|exit|ignore|ignoreCause|match|matchCause|option|orElseSucceed|result|succeed|sync|void)$/u
 )
 
+function callbackResult(node: FunctionNode) {
+	const [last, ...before] = node.body?.type === 'BlockStatement' ? Array.reverse(node.body.body) : []
+	if (Array.some(before, statement => statement.type !== 'VariableDeclaration')) return undefined
+	return last?.type === 'ReturnStatement' ? last.argument : returned(node)
+}
+
 // The last operation an item's callback runs, a map over its outcome left out.
 function outcome(context: Context, value: Slot): string {
 	const node = Predicate.isNullish(value) ? value : resolve(context, value)
 	if (Predicate.isNullish(node)) return ''
-	if (isFunction(node)) {
-		const [last, ...before] = node.body?.type === 'BlockStatement' ? Array.reverse(node.body.body) : []
-		if (Array.some(before, statement => statement.type !== 'VariableDeclaration')) return ''
-		return outcome(context, last?.type === 'ReturnStatement' ? last.argument : returned(node))
-	}
+	if (isFunction(node)) return outcome(context, callbackResult(node))
 	if (called(node) === 'Effect.fnUntraced' && node.type === 'CallExpression') return nameOf(lastOf(node.arguments))
 	return pipe(
 		steps(node),
@@ -157,19 +159,12 @@ function outcome(context: Context, value: Slot): string {
 	)
 }
 
-// What becomes of the results of a call over many items: its own options, then what reads it.
-function batch(context: Context, node: ESTree.CallExpression) {
-	const options = lastOf(node.arguments)
-	const configured = Predicate.isNotUndefined(options) && resolve(context, options).type === 'ObjectExpression'
+function batchUsage(context: Context, node: ESTree.CallExpression) {
 	const next = consumer(node)
-	const reader = nameOf(next.type === 'YieldExpression' ? undefined : next)
+	const reader = nameOf(next)
 	const replacement = next.type === 'CallExpression' && reader === 'Effect.andThen' ? lastOf(next.arguments) : undefined
 	return {
-		concurrent: matches(/^(?:'unbounded'|[1-9]\d+|[2-9])$/u)(
-			context.sourceCode.getText(optionOf(context, options, 'concurrency') ?? node)
-		),
 		discarded:
-			context.sourceCode.getText(optionOf(context, options, 'discard') ?? node) === 'true' ||
 			matches(/^(?:Effect\.(?:as|asVoid|ignore|ignoreCause)|Stream\.runDrain)$/u)(reader) ||
 			// andThen takes a callback that reads the results, or an effect that replaces them.
 			matches(/^Effect\.(?:(?:fail|gen|log|logInfo|sleep|succeed|sync)\(|void$)/u)(
@@ -182,7 +177,21 @@ function batch(context: Context, node: ESTree.CallExpression) {
 			next.type === 'YieldExpression' &&
 			next.parent.type === 'VariableDeclarator' &&
 			next.parent.id.type === 'ArrayPattern' &&
-			Predicate.isNullish(next.parent.id.elements[1]),
+			Predicate.isNullish(next.parent.id.elements[1])
+	}
+}
+
+// What becomes of the results of a call over many items: its own options, then what reads it.
+function batch(context: Context, node: ESTree.CallExpression) {
+	const options = lastOf(node.arguments)
+	const configured = Predicate.isNotUndefined(options) && resolve(context, options).type === 'ObjectExpression'
+	const usage = batchUsage(context, node)
+	return {
+		...usage,
+		concurrent: matches(/^(?:'unbounded'|[1-9]\d+|[2-9])$/u)(
+			context.sourceCode.getText(optionOf(context, options, 'concurrency') ?? node)
+		),
+		discarded: context.sourceCode.getText(optionOf(context, options, 'discard') ?? node) === 'true' || usage.discarded,
 		outcome: outcome(context, lastOf(configured ? Array.dropRight(node.arguments, 1) : node.arguments))
 	}
 }
@@ -349,56 +358,65 @@ function allOf(policies: readonly RetryPolicy[]) {
 	}
 }
 
-// What one of Schedule's own operations adds to the policies it is given.
+function hasLimit(context: Context, limit: Slot) {
+	return limit?.type !== 'ObjectExpression' || Array.some(['duration', 'times'], key => gives(context, limit, key))
+}
+
+// What a schedule builder or one of Schedule's own operations adds to the policies it is given.
 function schedulePolicy(context: Context, node: ESTree.CallExpression, parts: readonly RetryPolicy[]) {
+	if (node.callee.type === 'Identifier') {
+		// A builder's own parameter, as `$` in `Stream.retry(stream, $ => …)`, only types the schedule it receives.
+		return variableOf(context, node.callee)?.defs[0]?.type === 'Parameter' ? anyOf(parts) : anyOf([])
+	}
 	const name = nameOf(node.callee)
-	const limit = lastOf(node.arguments)
-	const limited =
-		limit?.type !== 'ObjectExpression' || Array.some(['duration', 'times'], key => gives(context, limit, key))
 	if (matches(/^Schedule\.(?:concat|min)$/u)(name)) return allOf(parts)
 	return anyOf([
 		...(String.startsWith(name, 'Schedule.') ? parts : []),
 		{
-			bound: matches(/^Schedule\.(?:during|recurs)$/u)(name) || (name === 'Schedule.upTo' && limited),
+			bound:
+				matches(/^Schedule\.(?:during|recurs)$/u)(name) ||
+				(name === 'Schedule.upTo' && hasLimit(context, lastOf(node.arguments))),
 			named: name === 'Schedule.while'
 		}
 	])
 }
 
+function retryOptions(context: Context, node: ESTree.ObjectExpression, read: (child: ESTree.Node) => RetryPolicy) {
+	const schedule = optionOf(context, node, 'schedule')
+	const own = {
+		bound: gives(context, node, 'times'),
+		named: gives(context, node, 'while') || gives(context, node, 'until')
+	}
+	return anyOf(Predicate.isUndefined(schedule) ? [own] : [own, read(schedule)])
+}
+
 // What ends a retry (a count, a duration, a time budget; a cadence such as Schedule.spaced never does) and what names the failures it retries, through named policies, builders and pipes. A call this cannot see into ends nothing.
 function policyOf(context: Context, value: ESTree.Node, seen: readonly ESTree.Node[] = []): RetryPolicy {
 	const node = resolve(context, value)
-	const none = {bound: false, named: false}
-	if (among(seen, node)) return none
+	if (among(seen, node)) return anyOf([])
 	function read(child: ESTree.Node) {
 		return policyOf(context, child, [...seen, node])
 	}
 	if (isFunction(node)) return allOf(Array.map(returnedValues(context, node), read))
-	if (node.type === 'ObjectExpression') {
-		const schedule = optionOf(context, node, 'schedule')
-		const own = {
-			bound: gives(context, node, 'times'),
-			named: gives(context, node, 'while') || gives(context, node, 'until')
-		}
-		return anyOf(Predicate.isUndefined(schedule) ? [own] : [own, read(schedule)])
-	}
-	if (node.type !== 'CallExpression') return {...none, bound: nameOf(node) === 'Schedule.once'}
+	if (node.type === 'ObjectExpression') return retryOptions(context, node, read)
+	if (node.type !== 'CallExpression') return {bound: nameOf(node) === 'Schedule.once', named: false}
 	const piped = pipeline(node)
 	if (Array.isArrayNonEmpty(piped)) return anyOf(Array.map(piped, read))
-	const parts = pipe(
-		node.arguments,
-		Array.flatMap(argument =>
-			argument.type === 'ArrayExpression' ? Array.filter(argument.elements, Predicate.isNotNull) : [argument]
-		),
-		Array.map(read)
-	)
 	if (node.callee.type === 'Identifier') {
 		const callee = resolve(context, node.callee)
 		if (callee !== node.callee) return read(callee)
-		// A builder's own parameter, as `$` in `Stream.retry(stream, $ => …)`, only types the schedule it receives.
-		return variableOf(context, node.callee)?.defs[0]?.type === 'Parameter' ? anyOf(parts) : none
 	}
-	return schedulePolicy(context, node, parts)
+	return schedulePolicy(
+		context,
+		node,
+		pipe(
+			node.arguments,
+			Array.flatMap(argument =>
+				argument.type === 'ArrayExpression' ? Array.filter(argument.elements, Predicate.isNotNull) : [argument]
+			),
+			Array.map(read)
+		)
+	)
 }
 
 // Whether a retry runs under a timeout, or every read of the const it is bound to does.
@@ -457,6 +475,17 @@ function untraced(node: Slot) {
 	)
 }
 
+function returnedByMake(around: readonly ESTree.Node[]) {
+	const [factory, ...outside] = Array.dropWhile(around, outer => !isFunction(outer))
+	const made = Array.findFirst(outside, outer => outer.type !== 'CallExpression' && outer.type !== 'MemberExpression')
+	return (
+		around[1]?.type === 'ReturnStatement' &&
+		isGenerator(factory) &&
+		called(outside[0]) === 'Effect.gen' &&
+		Option.exists(made, property => propertyName(property) === 'make')
+	)
+}
+
 // The name `Service.method` of a property that is a public method: one of the object a service's `make` returns, or of `Service.of({…})`.
 function serviceMethod(node: ESTree.Node) {
 	const around = ancestors(node)
@@ -468,15 +497,8 @@ function serviceMethod(node: ESTree.Node) {
 		)
 	)
 	if (node.type !== 'Property' || object?.type !== 'ObjectExpression' || service?.type !== 'ClassDeclaration') return ''
-	const [factory, ...outside] = Array.dropWhile(around, outer => !isFunction(outer))
-	const made = Array.findFirst(outside, outer => outer.type !== 'CallExpression' && outer.type !== 'MemberExpression')
-	const name = service.id?.name ?? ''
-	return (holder?.type === 'ReturnStatement' &&
-		isGenerator(factory) &&
-		called(outside[0]) === 'Effect.gen' &&
-		Option.exists(made, property => propertyName(property) === 'make')) ||
-		called(holder) === '.of' ||
-		called(holder) === `${name}.of`
+	const name = nameOf(service.id)
+	return returnedByMake(around) || called(holder) === '.of' || called(holder) === `${name}.of`
 		? `${name}.${propertyName(node)}`
 		: ''
 }
@@ -537,6 +559,17 @@ function exportedSpan(context: Context, made: ESTree.CallExpression, id: ESTree.
 	}
 }
 
+function localSpan(context: Context, made: ESTree.CallExpression, id: ESTree.BindingIdentifier) {
+	if (untraced(made) || made.callee.type === 'CallExpression') {
+		context.report({
+			message: isGenerator(made.arguments[0])
+				? 'Write this local helper with Effect.fnUntraced; only exported functions and service methods carry spans.'
+				: 'Write this local helper as a plain function returning its Effect; only exported functions and service methods carry spans.',
+			node: id
+		})
+	}
+}
+
 export const serviceMethodSpan = visitRule(context => ({
 	'ClassDeclaration Property': (node: ESTree.Node) => {
 		const name = serviceMethod(node)
@@ -572,28 +605,20 @@ export const serviceMethodSpan = visitRule(context => ({
 			})
 		}
 	},
-	'VariableDeclarator[id.type="Identifier"][init.type="CallExpression"]': (node: ESTree.Node) => {
-		if (node.type !== 'VariableDeclarator' || node.id.type !== 'Identifier' || node.init?.type !== 'CallExpression') {
-			return
-		}
+	'VariableDeclarator[id.type="Identifier"][init.type="CallExpression"]': (
+		node: ESTree.VariableDeclarator & {readonly id: ESTree.BindingIdentifier; readonly init: ESTree.CallExpression}
+	) => {
 		const reads = Array.map(variableOf(context, node.id)?.references ?? [], reference => reference.identifier.parent)
 		if (
 			node.parent.parent?.type === 'ExportNamedDeclaration' ||
-			Array.some(reads, read => read.type === 'ExportSpecifier' || read.type === 'ExportDefaultDeclaration')
+			Array.some(reads, read => matches(/^Export(?:Specifier|DefaultDeclaration)$/u)(read.type))
 		) {
 			exportedSpan(context, node.init, node.id)
 			return
 		}
 		// A binding a public service property reads is that method.
 		if (called(node.init) !== 'Effect.fn' || Array.some(reads, read => String.isNonEmpty(serviceMethod(read)))) return
-		if (untraced(node.init) || node.init.callee.type === 'CallExpression') {
-			context.report({
-				message: isGenerator(node.init.arguments[0])
-					? 'Write this local helper with Effect.fnUntraced; only exported functions and service methods carry spans.'
-					: 'Write this local helper as a plain function returning its Effect; only exported functions and service methods carry spans.',
-				node: node.id
-			})
-		}
+		localSpan(context, node.init, node.id)
 	}
 }))
 
@@ -624,16 +649,19 @@ function repeats(context: Context, node: ESTree.Node) {
 	)
 }
 
+function forkTarget(node: ESTree.MemberExpression) {
+	// The step is the fork itself, or a call of it with its scope or options.
+	const step = node.parent.type === 'CallExpression' && node.parent.callee === node ? node.parent : node
+	// A fork passed on by name, as in `Effect.forEach(checks, Effect.forkScoped)`, runs what the call around it holds.
+	return among(flow(step.parent), step) || (step === node && node.parent.type === 'CallExpression') ? step.parent : step
+}
+
 // Only a server forks work for its whole life, so a timer in a page or a phone's screen is none of these.
 export const everySoOften = visitRule(context => ({
 	'MemberExpression[object.name="Effect"][property.name=/^(?:forkDetach|forkIn|forkScoped)$/]': (
 		node: ESTree.MemberExpression
 	) => {
-		// The step is the fork itself, or a call of it with its scope or options.
-		const step = node.parent.type === 'CallExpression' && node.parent.callee === node ? node.parent : node
-		// A fork passed on by name, as in `Effect.forEach(checks, Effect.forkScoped)`, runs what the call around it holds.
-		const forked =
-			among(flow(step.parent), step) || (step === node && node.parent.type === 'CallExpression') ? step.parent : step
+		const forked = forkTarget(node)
 		if (
 			!matches(/\.test\.ts$/u)(context.filename) &&
 			(mentions(context, forked, /^Stream\.tick$/u) ||
@@ -657,6 +685,15 @@ function writesShape(context: Context, type: Slot) {
 	return named?.type === 'TSTypeAliasDeclaration' && named.typeAnnotation.type === 'TSTypeLiteral'
 }
 
+function serviceShape(context: Context, base: Slot) {
+	return (
+		nameOf(base) === 'Context.Service' &&
+		base?.type === 'CallExpression' &&
+		base.callee.type === 'CallExpression' &&
+		writesShape(context, base.callee.typeArguments?.params[1])
+	)
+}
+
 // A service's shape is what its `make` returns: written by hand, every method stands twice.
 export const inferredService = rule([
 	{
@@ -668,15 +705,11 @@ export const inferredService = rule([
 			const service = Option.getOrUndefined(
 				Array.findFirst(ancestors(node), outer => outer.type === 'ClassDeclaration')
 			)
-			const base = service?.type === 'ClassDeclaration' ? service.superClass : undefined
-			const supplied = node.type === 'CallExpression' ? node.arguments[0] : undefined
+			if (node.type !== 'CallExpression' || service?.type !== 'ClassDeclaration') return false
+			const [supplied] = node.arguments
 			return (
-				service?.type === 'ClassDeclaration' &&
-				nameOf(base) === 'Context.Service' &&
-				base?.type === 'CallExpression' &&
-				base.callee.type === 'CallExpression' &&
 				(supplied?.type === 'ThisExpression' || nameOf(supplied) === service.id?.name) &&
-				writesShape(context, base.callee.typeArguments?.params[1])
+				serviceShape(context, service.superClass)
 			)
 		}
 	}

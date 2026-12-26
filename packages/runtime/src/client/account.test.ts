@@ -742,22 +742,24 @@ it.effect(
 	Effect.fnUntraced(function* () {
 		const refusedByName = AuthError.make({message: 'No access', reason: 'Refused'})
 		const bob = Account.make(Struct.assign(tailnet, {id: UserId.make('github:2')}))
-		for (const refusal of [
+		const refusals = [
 			{answer: Effect.fail(signInAsked), leavesForSignIn: false, owner: github},
 			{answer: Effect.fail(signInAsked), leavesForSignIn: true, owner: tailnet},
 			{answer: Effect.fail(refusedByName), leavesForSignIn: false, owner: tailnet},
 			{answer: Effect.succeed(bob), leavesForSignIn: false, owner: tailnet}
-		] as const) {
-			// Also after a while outside, where the device keeps it at first.
-			for (const outside of refusal.owner.signOut || refusal.leavesForSignIn ? [false] : [false, true]) {
-				const device = yield* refusedLater(refusal.owner, refusal)
-				yield* device.copy.load
-				if (outside) yield* device.answer(Effect.fail(signInAsked))
-				yield* device.answer(refusal.answer)
-				assert.isFalse(device.app.registry.get(device.app.lifecycle.outside))
-				assert.strictEqual(MutableHashMap.size(device.entries), 0)
-				assert.deepStrictEqual(yield* device.copy.load, Option.none())
-			}
+		] as const
+		// Also after a while outside, where the device keeps it at first.
+		for (const pair of Array.flatMap(refusals, refusal =>
+			Array.cartesian([refusal], refusal.owner.signOut || refusal.leavesForSignIn ? [false] : [false, true])
+		)) {
+			const [refusal, outside] = pair
+			const device = yield* refusedLater(refusal.owner, refusal)
+			yield* device.copy.load
+			if (outside) yield* device.answer(Effect.fail(signInAsked))
+			yield* device.answer(refusal.answer)
+			assert.isFalse(device.app.registry.get(device.app.lifecycle.outside))
+			assert.strictEqual(MutableHashMap.size(device.entries), 0)
+			assert.deepStrictEqual(yield* device.copy.load, Option.none())
 		}
 	})
 )
@@ -765,18 +767,17 @@ it.effect(
 it.effect(
 	'what this version cannot show, or was too large to save, stays with its files for the person the tailnet let in',
 	Effect.fnUntraced(function* () {
-		for (const owner of [tailnet, github]) {
-			for (const unshown of ['of another version', 'too large'] as const) {
-				const phone = yield* refusedLater(owner, {leavesForSignIn: false})
-				yield* phone.app.lifecycle.snapshot(Schema.Finite).load
-				if (unshown === 'too large') {
-					yield* phone.answer(Effect.succeed(owner))
-					assert.isFalse(yield* phone.copy.save(0, String.repeat('flight', 300_000)))
-				}
-				yield* phone.answer(Effect.fail(signInAsked))
-				assert.strictEqual(phone.app.registry.get(phone.app.lifecycle.outside), !owner.signOut)
-				assert.strictEqual(MutableHashMap.has(phone.entries, 'epoch'), !owner.signOut)
+		for (const pair of Array.cartesian([tailnet, github], ['of another version', 'too large'] as const)) {
+			const [owner, unshown] = pair
+			const phone = yield* refusedLater(owner, {leavesForSignIn: false})
+			yield* phone.app.lifecycle.snapshot(Schema.Finite).load
+			if (unshown === 'too large') {
+				yield* phone.answer(Effect.succeed(owner))
+				assert.isFalse(yield* phone.copy.save(0, String.repeat('flight', 300_000)))
 			}
+			yield* phone.answer(Effect.fail(signInAsked))
+			assert.strictEqual(phone.app.registry.get(phone.app.lifecycle.outside), !owner.signOut)
+			assert.strictEqual(MutableHashMap.has(phone.entries, 'epoch'), !owner.signOut)
 		}
 	})
 )
@@ -801,22 +802,23 @@ it.effect(
 	'a copy no launch could read stays for the person it is of, and is cleared before anyone else is let in',
 	Effect.fnUntraced(function* () {
 		const bob = Account.make(Struct.assign(tailnet, {id: UserId.make('github:2')}))
-		for (const next of [tailnet, bob]) {
-			for (const start of ['locked', 'locked and refused', 'of another version', 'too large'] as const) {
-				const phone = yield* refusedLater(tailnet, {leavesForSignIn: false})
-				if (start === 'too large') yield* phone.copy.save(0, String.repeat('flight', 300_000))
-				yield* Ref.set(phone.locked, start === 'locked' || start === 'locked and refused')
-				yield* phone.app.lifecycle.snapshot(Schema.Finite).load
-				if (start === 'locked and refused') yield* phone.answer(Effect.fail(signInAsked))
-				yield* Ref.set(phone.locked, false)
-				yield* phone.answer(Effect.succeed(next))
-				assert.deepStrictEqual(
-					AsyncResult.value(phone.app.registry.get(phone.app.lifecycle.account)),
-					Option.some(next)
-				)
-				assert.strictEqual(MutableHashMap.has(phone.entries, 'epoch'), next === tailnet)
-				assert.strictEqual(MutableHashMap.has(phone.entries, 'copy'), next === tailnet)
-			}
+		for (const pair of Array.cartesian([tailnet, bob], [
+			'locked',
+			'locked and refused',
+			'of another version',
+			'too large'
+		] as const)) {
+			const [next, start] = pair
+			const phone = yield* refusedLater(tailnet, {leavesForSignIn: false})
+			if (start === 'too large') yield* phone.copy.save(0, String.repeat('flight', 300_000))
+			yield* Ref.set(phone.locked, start === 'locked' || start === 'locked and refused')
+			yield* phone.app.lifecycle.snapshot(Schema.Finite).load
+			if (start === 'locked and refused') yield* phone.answer(Effect.fail(signInAsked))
+			yield* Ref.set(phone.locked, false)
+			yield* phone.answer(Effect.succeed(next))
+			assert.deepStrictEqual(AsyncResult.value(phone.app.registry.get(phone.app.lifecycle.account)), Option.some(next))
+			assert.strictEqual(MutableHashMap.has(phone.entries, 'epoch'), next === tailnet)
+			assert.strictEqual(MutableHashMap.has(phone.entries, 'copy'), next === tailnet)
 		}
 	})
 )

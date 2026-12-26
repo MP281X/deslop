@@ -4,6 +4,22 @@ import {Base64} from 'effect/encoding'
 
 import type {TicketCode} from '#tickets/shared.ts'
 
+function checkFinder(
+	runs: {a: number; b: number; c: number; d: number; ink: boolean; start: number},
+	last: number,
+	visit: (at: number, unit: number) => void
+) {
+	const unit = (runs.a + runs.b + runs.c + runs.d + last) / 7
+	if (
+		unit >= 2 &&
+		Math.abs(runs.c - 3 * unit) < unit &&
+		runs.ink &&
+		Array.every([runs.a, runs.b, runs.d, last], n => Math.abs(n - unit) < unit * 0.5)
+	) {
+		visit(Math.floor(runs.start - runs.d - runs.c / 2), unit)
+	}
+}
+
 // Locate the three square finder patterns without decoding or re-encoding a ticket's bytes.
 // Across the middle of a finder, black/white runs have widths 1:1:3:1:1 in both directions.
 function finders(offsets: readonly number[], dark: (i: number) => boolean, visit: (at: number, unit: number) => void) {
@@ -12,15 +28,7 @@ function finders(offsets: readonly number[], dark: (i: number) => boolean, visit
 	for (const end of offsets) {
 		if (end === offsets.length || dark(end) !== runs.ink) {
 			const last = end - runs.start
-			const unit = (runs.a + runs.b + runs.c + runs.d + last) / 7
-			if (
-				unit >= 2 &&
-				Math.abs(runs.c - 3 * unit) < unit &&
-				runs.ink &&
-				Array.every([runs.a, runs.b, runs.d, last], n => Math.abs(n - unit) < unit * 0.5)
-			) {
-				visit(Math.floor(runs.start - runs.d - runs.c / 2), unit)
-			}
+			checkFinder(runs, last, visit)
 			runs.a = runs.b
 			runs.b = runs.c
 			runs.c = runs.d

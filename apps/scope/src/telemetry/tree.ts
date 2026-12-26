@@ -42,12 +42,11 @@ export function traceTree(
 	id: TraceId,
 	spans: readonly WalkSpan[],
 	start: DateTime.Utc,
-	links: readonly SpanLink[],
-	total = spans.length
+	options: {links?: readonly SpanLink[]; total?: number} = {}
 ) {
 	const byKey = Record.fromIterableBy(spans, SpanLocator.key)
 	// SQL resolves one link per member, from its root to the span it hangs under.
-	const linked = Record.fromIterableWith(links, link => [SpanLocator.key(link), SpanLink.target(link)])
+	const linked = Record.fromIterableWith(options.links ?? [], link => [SpanLocator.key(link), SpanLink.target(link)])
 	// Each span with the one it hangs under when the trace holds it.
 	const nodes = Array.map(spans, span => ({
 		parent: pipe(
@@ -114,7 +113,7 @@ export function traceTree(
 		// Where the trace itself broke, as its row says it, before where one joined to it did.
 		failure: Option.orElse(firstBroken(own), () => firstBroken(walked)),
 		id,
-		omitted: total - walked.length,
+		omitted: (options.total ?? spans.length) - walked.length,
 		root: pipe(
 			spans,
 			Array.findFirst(span => span.isRoot && span.traceId === id),

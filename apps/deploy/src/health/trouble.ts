@@ -41,6 +41,19 @@ function isFresh(item: InventoryItem, now: DateTime.Utc) {
 	)
 }
 
+// Updates in a row restart an app too, and nothing went wrong in them, nor in one crash among them.
+function crashLooping(run: AppStarts[number], now: DateTime.Utc) {
+	return (
+		run.stops.length > 1 &&
+		pipe(
+			run.stops,
+			Array.take(2),
+			Array.every(stop => stop.reason !== STOPPED_CLEAN)
+		) &&
+		Option.exists(crashLoop(run.at, now), loop => !loop.steady)
+	)
+}
+
 // What keeps a service or container from working, if anything does, and since when.
 function troubleOf(
 	item: InventoryItem,
@@ -49,19 +62,7 @@ function troubleOf(
 	const run = Array.findFirst(read.starts, app => Option.contains(item.app, app.app))
 	const stops = Array.flatMap(Option.toArray(run), Struct.get('stops'))
 	const last = Array.head(stops)
-	// Updates in a row restart an app too, and nothing went wrong in them, nor in one crash among them.
-	const looping =
-		stops.length > 1 &&
-		pipe(
-			stops,
-			Array.take(2),
-			Array.every(stop => stop.reason !== STOPPED_CLEAN)
-		) &&
-		pipe(
-			run,
-			Option.flatMap(found => crashLoop(found.at, read.now)),
-			Option.exists(loop => !loop.steady)
-		)
+	const looping = Option.exists(run, found => crashLooping(found, read.now))
 	const known = HashMap.get(read.since, item.id)
 	// The journal's hour knows the apps alone. Anything else that comes up again long after it first went down keeps restarting.
 	const wavering =
@@ -72,7 +73,7 @@ function troubleOf(
 		)
 	// An app of ours always runs, and so does the proxy before them; anything else may rest.
 	const stopped = !item.running && (item.name === CADDY_UNIT || Option.isSome(item.app))
-	if (!item.failed && !stopped && !looping && !wavering) return Option.none()
+	if (!Array.contains([item.failed, stopped, looping, wavering], true)) return Option.none()
 	const failedAt = Option.flatMap(item.failure, Struct.get('at'))
 	// It went down with the end of its last run that lasted.
 	const ended = pipe(

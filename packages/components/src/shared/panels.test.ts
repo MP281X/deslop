@@ -1,6 +1,6 @@
 import {assert, it} from '@effect/vitest'
 
-import {Array, Number} from 'effect'
+import {Array, Number, pipe} from 'effect'
 
 import {panelPage} from './panels.ts'
 
@@ -27,7 +27,14 @@ it('fills a page of any width with one panel for each, the first the largest', (
 		const areas = Array.map(quads, quad =>
 			Number.sumAll(Array.zipWith(quad, Array.rotate(quad, -1), (from, to) => (from.x * to.y - to.x * from.y) / 2))
 		)
-		for (const area of Array.drop(areas, 1)) assert.isTrue(area > 0 && area < (areas[0] ?? 0), name)
+		assert.isTrue(
+			pipe(
+				areas,
+				Array.drop(1),
+				Array.every(area => area > 0 && area < (areas[0] ?? 0))
+			),
+			name
+		)
 		// Its middle is well inside, however it leans.
 		for (const panel of page.panels) {
 			const turns = Array.zipWith(

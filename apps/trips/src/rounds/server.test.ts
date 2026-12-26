@@ -256,42 +256,44 @@ function nobody(devices: readonly Registered[]) {
 }
 
 // One run of the server on the folder, stopped when `body` ends; its first round has read the rides before `body` acts, and a registration in `body` runs its own round after it.
-const serve = Effect.fnUntraced(function* <A, E>(
-	folder: string,
-	apns: Layer.Layer<Apns>,
-	list: Rides['Service']['list'],
-	body: Effect.Effect<A, E, Activities | NotificationDevices | Rounds>,
-	// Gateway's word on which phones are still signed in.
-	signedIn: (
-		devices: readonly Registered[],
-		store: NotificationDevices['Service']
-	) => ReturnType<NotificationDevices['Service']['signedIn']> = everyone
-) {
-	yield* TestClock.setTime(DateTime.toEpochMillis(DateTime.makeUnsafe('2026-11-23T11:00:00Z')))
-	const listed = yield* Deferred.make<void>()
-	const snapshot = yield* list
-	const context = yield* Layer.build(
-		Rounds.layer.pipe(
-			Layer.provideMerge(Activities.layer),
-			Layer.provideMerge(
+const server = Effect.gen(function* () {
+	const folder = yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped()
+	return Effect.fnUntraced(function* <A, E>(
+		apns: Layer.Layer<Apns>,
+		list: Rides['Service']['list'],
+		body: Effect.Effect<A, E, Activities | NotificationDevices | Rounds>,
+		// Gateway's word on which phones are still signed in.
+		signedIn: (
+			devices: readonly Registered[],
+			store: NotificationDevices['Service']
+		) => ReturnType<NotificationDevices['Service']['signedIn']> = everyone
+	) {
+		yield* TestClock.setTime(DateTime.toEpochMillis(DateTime.makeUnsafe('2026-11-23T11:00:00Z')))
+		const listed = yield* Deferred.make<void>()
+		const snapshot = yield* list
+		const context = yield* Layer.build(
+			Rounds.layer.pipe(
+				Layer.provideMerge(Activities.layer),
+				Layer.provideMerge(
+					Layer.provide(
+						Layer.effect(
+							NotificationDevices,
+							NotificationDevices.useSync(store => ({...store, signedIn: devices => signedIn(devices, store)}))
+						),
+						NotificationDevices.layer
+					)
+				),
+				Layer.provide(apns),
 				Layer.provide(
-					Layer.effect(
-						NotificationDevices,
-						NotificationDevices.useSync(store => ({...store, signedIn: devices => signedIn(devices, store)}))
-					),
-					NotificationDevices.layer
-				)
-			),
-			Layer.provide(apns),
-			Layer.provide(
-				Layer.mock(Rides, {changed: Stream.never, list: Effect.as(Deferred.succeed(listed, undefined), snapshot)})
-			),
-			Layer.provide(layerDataStore(folder))
+					Layer.mock(Rides, {changed: Stream.never, list: Effect.as(Deferred.succeed(listed, undefined), snapshot)})
+				),
+				Layer.provide(layerDataStore(folder))
+			)
 		)
-	)
-	yield* Deferred.await(listed)
-	return yield* Effect.provideContext(body, context)
-}, Effect.scoped)
+		yield* Deferred.await(listed)
+		return yield* Effect.provideContext(body, context)
+	}, Effect.scoped)
+})
 
 // The phone registers, and the round that follows starts the ride's Live Activity on it.
 const register = Effect.fnUntraced(function* (device: Registered) {
@@ -320,38 +322,32 @@ it.layer(
 	test.effect(
 		'a channel Apple kept for a start it did not accept is deleted after every restart until Apple answers',
 		Effect.fnUntraced(function* () {
-			const folder = yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped()
-			yield* serve(folder, (yield* apple([], yield* open, Option.none())).layer, booked, registered)
+			const serve = yield* server
+			yield* serve((yield* apple([], yield* open, Option.none())).layer, booked, registered)
 			// The ride left while the server was down; the channel Apple kept for it did not.
 			const throttled = yield* apple([], yield* open, Option.none())
-			assert.strictEqual(yield* serve(folder, throttled.layer, Effect.succeed([]), Queue.take(throttled.asked)), 'c1')
+			assert.strictEqual(yield* serve(throttled.layer, Effect.succeed([]), Queue.take(throttled.asked)), 'c1')
 			const answered = yield* apple(['c1'], yield* open, Option.none())
-			assert.strictEqual(yield* serve(folder, answered.layer, Effect.succeed([]), Queue.take(answered.asked)), 'c1')
+			assert.strictEqual(yield* serve(answered.layer, Effect.succeed([]), Queue.take(answered.asked)), 'c1')
 		})
 	)
 
 	test.effect(
 		'a channel of a start that failed after Apple created it is deleted after a restart',
 		Effect.fnUntraced(function* () {
-			const folder = yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped()
-			yield* serve(
-				folder,
-				(yield* apple([], yield* open, Option.some<StartOutcome>('fails'))).layer,
-				booked,
-				registered
-			)
+			const serve = yield* server
+			yield* serve((yield* apple([], yield* open, Option.some<StartOutcome>('fails'))).layer, booked, registered)
 			const answered = yield* apple(['c1'], yield* open, Option.none())
-			assert.strictEqual(yield* serve(folder, answered.layer, Effect.succeed([]), Queue.take(answered.asked)), 'c1')
+			assert.strictEqual(yield* serve(answered.layer, Effect.succeed([]), Queue.take(answered.asked)), 'c1')
 		})
 	)
 
 	test.effect(
 		'a channel whose start Trips stopped before Apple answered is deleted after a restart',
 		Effect.fnUntraced(function* () {
-			const folder = yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped()
+			const serve = yield* server
 			const hanging = yield* apple([], yield* open, Option.some<StartOutcome>('hangs'))
 			yield* serve(
-				folder,
 				hanging.layer,
 				booked,
 				Effect.gen(function* () {
@@ -360,7 +356,7 @@ it.layer(
 				})
 			)
 			const answered = yield* apple(['c1'], yield* open, Option.none())
-			assert.strictEqual(yield* serve(folder, answered.layer, Effect.succeed([]), Queue.take(answered.asked)), 'c1')
+			assert.strictEqual(yield* serve(answered.layer, Effect.succeed([]), Queue.take(answered.asked)), 'c1')
 		})
 	)
 
@@ -368,8 +364,7 @@ it.layer(
 		'no channel is made for an app while one that never started is still owed its delete',
 		Effect.fnUntraced(function* () {
 			const throttled = yield* apple([], yield* open, Option.none())
-			yield* serve(
-				yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped(),
+			yield* (yield* server)(
 				throttled.layer,
 				booked,
 				Effect.andThen(
@@ -386,8 +381,7 @@ it.layer(
 		Effect.fnUntraced(function* () {
 			const gate = yield* Deferred.make<void>()
 			const throttled = yield* apple([], gate, Option.none())
-			yield* serve(
-				yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped(),
+			yield* (yield* server)(
 				throttled.layer,
 				booked,
 				Effect.gen(function* () {
@@ -405,20 +399,19 @@ it.layer(
 	test.effect(
 		'a channel Apple kept after its ended activity does not hold the start of another ride',
 		Effect.fnUntraced(function* () {
-			const folder = yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped()
+			const serve = yield* server
 			const kept = yield* running(ApnsAnswer.cases.Accepted.make({...ANSWER, status: 200}))
-			yield* serve(folder, kept.layer, booked, registered)
+			yield* serve(kept.layer, booked, registered)
 			// The ride left while the server was down, and the end Apple took left its channel to delete.
-			assert.strictEqual(yield* serve(folder, kept.layer, Effect.succeed([]), Queue.take(kept.asked)), 'c1')
+			assert.strictEqual(yield* serve(kept.layer, Effect.succeed([]), Queue.take(kept.asked)), 'c1')
 			yield* serve(
-				folder,
 				kept.layer,
 				Effect.map(DateTime.now, now => [rideAt(now, OTHER, Option.none())]),
 				registered
 			)
 			assert.strictEqual(MutableRef.get(kept.created), 2)
 			// The first one back starts afresh: its ended activity went with it.
-			yield* serve(folder, kept.layer, booked, registered)
+			yield* serve(kept.layer, booked, registered)
 			assert.strictEqual(MutableRef.get(kept.created), 3)
 		})
 	)
@@ -426,7 +419,7 @@ it.layer(
 	test.effect(
 		'a connection refreshes the same activity, moves it on to the next leg and ends after the final arrival',
 		Effect.fnUntraced(function* () {
-			const folder = yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped()
+			const serve = yield* server
 			const standIn = yield* running(ApnsAnswer.cases.Accepted.make({...ANSWER, status: 200}))
 			const journey = Effect.map(DateTime.now, now => {
 				const first = rideAt(now, ID, Option.none())
@@ -448,7 +441,6 @@ it.layer(
 				]
 			})
 			yield* serve(
-				folder,
 				standIn.layer,
 				journey,
 				Effect.gen(function* () {
@@ -479,11 +471,11 @@ it.layer(
 	test.effect(
 		'a gate change rides the Live Activity once, however often its phone renews its token',
 		Effect.fnUntraced(function* () {
-			const folder = yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped()
+			const serve = yield* server
 			const standIn = yield* telling
-			yield* serve(folder, standIn.layer, booked, registered)
-			yield* serve(folder, standIn.layer, gated, registered)
-			yield* serve(folder, standIn.layer, gated, register(starter('xyz.mp281x.trips', 'c')))
+			yield* serve(standIn.layer, booked, registered)
+			yield* serve(standIn.layer, gated, registered)
+			yield* serve(standIn.layer, gated, register(starter('xyz.mp281x.trips', 'c')))
 			assert.deepStrictEqual(MutableRef.get(standIn.told), ['BA 553 · Gate B12'])
 		})
 	)
@@ -491,12 +483,11 @@ it.layer(
 	test.effect(
 		'a phone that signs out loses its Live Activity, and is told nothing twice once it signs in again',
 		Effect.fnUntraced(function* () {
-			const folder = yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped()
+			const serve = yield* server
 			const standIn = yield* telling
 			const out = MutableRef.make(false)
-			yield* serve(folder, standIn.layer, booked, registered)
+			yield* serve(standIn.layer, booked, registered)
 			yield* serve(
-				folder,
 				standIn.layer,
 				gated,
 				Effect.gen(function* () {
@@ -520,7 +511,7 @@ it.layer(
 	test.effect(
 		'Gateway is asked who is signed in only while a travel day is near or still shown',
 		Effect.fnUntraced(function* () {
-			const folder = yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped()
+			const serve = yield* server
 			const standIn = yield* telling
 			const asked = MutableRef.make(0)
 			const twice = Effect.andThen(
@@ -532,12 +523,12 @@ it.layer(
 				return everyone(devices)
 			}
 			const later = Effect.map(DateTime.now, now => [rideAt(DateTime.add(now, {days: 1}), ID, Option.none())])
-			yield* serve(folder, standIn.layer, later, twice, counted)
+			yield* serve(standIn.layer, later, twice, counted)
 			assert.strictEqual(MutableRef.get(asked), 0)
-			yield* serve(folder, standIn.layer, booked, twice, counted)
+			yield* serve(standIn.layer, booked, twice, counted)
 			assert.isAbove(MutableRef.getAndSet(asked, 0), 0)
 			// The day left the board while it was shown: one round ends it, and the next has nothing to ask.
-			yield* serve(folder, standIn.layer, later, twice, counted)
+			yield* serve(standIn.layer, later, twice, counted)
 			assert.strictEqual(MutableRef.get(asked), 1)
 		})
 	)
@@ -545,11 +536,10 @@ it.layer(
 	test.effect(
 		'while Gateway does not answer, the day shown stays on the phone',
 		Effect.fnUntraced(function* () {
-			const folder = yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped()
+			const serve = yield* server
 			const standIn = yield* telling
-			yield* serve(folder, standIn.layer, booked, registered)
+			yield* serve(standIn.layer, booked, registered)
 			yield* serve(
-				folder,
 				standIn.layer,
 				gated,
 				Effect.gen(function* () {
@@ -565,9 +555,9 @@ it.layer(
 	test.effect(
 		'a phone that signs out while Apple makes its channel is sent no start',
 		Effect.fnUntraced(function* () {
-			const folder = yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped()
+			const serve = yield* server
 			const starting = yield* telling
-			yield* serve(folder, starting.layer, gated, registered, devices =>
+			yield* serve(starting.layer, gated, registered, devices =>
 				MutableRef.get(starting.created) > 0 ? nobody(devices) : everyone(devices)
 			)
 			assert.strictEqual(MutableRef.get(starting.created), 1)
@@ -578,11 +568,10 @@ it.layer(
 	test.effect(
 		'a phone whose token turns while Gateway answers that its session ended is signed out all the same',
 		Effect.fnUntraced(function* () {
-			const folder = yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped()
+			const serve = yield* server
 			const standIn = yield* telling
-			yield* serve(folder, standIn.layer, booked, registered)
+			yield* serve(standIn.layer, booked, registered)
 			yield* serve(
-				folder,
 				standIn.layer,
 				gated,
 				Effect.gen(function* () {
@@ -603,12 +592,11 @@ it.layer(
 	test.effect(
 		'a phone that signs in again while Gateway answers about its old session keeps its Live Activity',
 		Effect.fnUntraced(function* () {
-			const folder = yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped()
+			const serve = yield* server
 			const standIn = yield* telling
 			const renewed = Registered.make(Struct.assign(STARTER, {session: Option.some(SessionId.make('renewed'))}))
 			const again = MutableRef.make(false)
 			yield* serve(
-				folder,
 				standIn.layer,
 				booked,
 				Effect.gen(function* () {
@@ -631,11 +619,10 @@ it.layer(
 	test.effect(
 		'a refused Activity update leaves the last accepted projection intact and only retries after the cooldown',
 		Effect.fnUntraced(function* () {
-			const folder = yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped()
+			const serve = yield* server
 			const accepted = ApnsAnswer.cases.Accepted.make({...ANSWER, status: 200})
 			const standIn = yield* running(ApnsAnswer.cases.Refused.make({...ANSWER, status: 403}))
 			const original = yield* serve(
-				folder,
 				standIn.layer,
 				booked,
 				Effect.andThen(
@@ -644,7 +631,6 @@ it.layer(
 				)
 			)
 			yield* serve(
-				folder,
 				standIn.layer,
 				delayed,
 				Effect.gen(function* () {
@@ -667,11 +653,10 @@ it.layer(
 	test.effect(
 		'what Apple answers about one app’s Live Activity changes nothing of the other’s',
 		Effect.fnUntraced(function* () {
-			const folder = yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped()
+			const serve = yield* server
 			const standIn = yield* twoApps
-			yield* serve(folder, standIn.layer, booked, bothRegistered)
+			yield* serve(standIn.layer, booked, bothRegistered)
 			yield* serve(
-				folder,
 				standIn.layer,
 				delayed,
 				Effect.gen(function* () {
@@ -698,8 +683,7 @@ it.layer(
 		Effect.fnUntraced(function* () {
 			const standIn = yield* twoApps
 			const out = MutableRef.make(false)
-			yield* serve(
-				yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped(),
+			yield* (yield* server)(
 				standIn.layer,
 				booked,
 				Effect.gen(function* () {
@@ -725,12 +709,11 @@ it.layer(
 	test.effect(
 		'a leg whose channel Apple answers is gone starts on a new channel in the next round',
 		Effect.fnUntraced(function* () {
-			const folder = yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped()
+			const serve = yield* server
 			const kept = yield* running(ApnsAnswer.cases.ChannelGone.make({...ANSWER, status: 400}))
-			yield* serve(folder, kept.layer, booked, registered)
+			yield* serve(kept.layer, booked, registered)
 			// The first round of this run shows the new departure on the channel Apple answers is gone, and starts nothing; the round after it starts the leg again.
 			yield* serve(
-				folder,
 				kept.layer,
 				delayed,
 				Effect.gen(function* () {

@@ -77,25 +77,27 @@ const transcriptionAnswer = Effect.fnUntraced(function* (response: HttpClientRes
 })
 
 // What the AI hears in a video's audio.
-export function audioReader(
-	fs: FileSystem.FileSystem,
-	path: Path.Path,
-	tools: Media['Service'],
-	gateway: AiGateway['Service'],
-	http: Context.Context<HttpClient.HttpClient>,
+export function audioReader(services: {
+	fs: FileSystem.FileSystem
+	gateway: AiGateway['Service']
+	http: Context.Context<HttpClient.HttpClient>
+	path: Path.Path
+	tools: Media['Service']
 	transcription: Semaphore.Semaphore
-) {
+}) {
 	return Effect.fnUntraced(function* (input: {file: string; seconds: Duration.Duration}) {
-		if (!Array.some((yield* tools.probe(input.file)).streams, stream => stream.codec_type === 'audio')) return NO_SPEECH
-		const apiUrl = yield* Effect.mapError(gateway.apiUrl, cause =>
+		if (!Array.some((yield* services.tools.probe(input.file)).streams, stream => stream.codec_type === 'audio')) {
+			return NO_SPEECH
+		}
+		const apiUrl = yield* Effect.mapError(services.gateway.apiUrl, cause =>
 			MediaError.make({
 				cause: Option.some(Redacted.make(cause)),
 				message: 'Transcription could not be authorized. Check the AI Gateway account.'
 			})
 		)
-		const work = yield* tools.workspace
+		const work = yield* services.tools.workspace
 		// Two-minute s16 mono chunks stay below 4 MiB of FLAC and 5.34 MiB after base64, inside Gateway's 10 MiB body limit.
-		yield* tools.local('ffmpeg', 'decode the audio', [
+		yield* services.tools.local('ffmpeg', 'decode the audio', [
 			'-i',
 			input.file,
 			// A TikTok audio track may be the whole song behind a short clip.
@@ -119,18 +121,18 @@ export function audioReader(
 			'-segment_time',
 			'120',
 			'-segment_list',
-			path.join(work, 'chunks.csv'),
+			services.path.join(work, 'chunks.csv'),
 			'-segment_list_type',
 			'csv',
 			'-reset_timestamps',
 			'1',
-			path.join(work, 'part-%03d.flac')
+			services.path.join(work, 'part-%03d.flac')
 		])
-		yield* transcription.takeScoped(1)
+		yield* services.transcription.takeScoped(1)
 
 		// Raw FLAC segment headers may omit duration or retain the whole file's duration; the muxer's CSV has the actual boundaries.
 		const chunks = yield* pipe(
-			String.trim(yield* fs.readFileString(path.join(work, 'chunks.csv'))),
+			String.trim(yield* services.fs.readFileString(services.path.join(work, 'chunks.csv'))),
 			String.split('\n'),
 			Effect.forEach(
 				line =>
@@ -143,7 +145,7 @@ export function audioReader(
 		return yield* recoverSpeech(
 			chunks,
 			Effect.fnUntraced(function* (file, duration, index) {
-				const audio = yield* Effect.mapError(fs.readFile(path.join(work, file)), cause =>
+				const audio = yield* Effect.mapError(services.fs.readFile(services.path.join(work, file)), cause =>
 					MediaError.make({cause: Option.some(Redacted.make(cause)), message: 'The audio chunk could not be read.'})
 				)
 				return yield* pipe(
@@ -168,8 +170,8 @@ export function audioReader(
 						}
 					}),
 					Effect.flatMap(request => withOutcome(fetchDecoded(request, transcriptionAnswer, '1 minute'))),
-					Effect.updateService(HttpClient.HttpClient, gateway.authorize),
-					Effect.provideContext(http),
+					Effect.updateService(HttpClient.HttpClient, services.gateway.authorize),
+					Effect.provideContext(services.http),
 					// OpenCode Zen is not a caller of ours: its request carries no trace context.
 					Effect.provideService(HttpClient.TracerPropagationEnabled, false),
 					Effect.mapError(cause => {

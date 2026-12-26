@@ -47,7 +47,7 @@ import type {Ride, RideList} from '#rides/contract.ts'
 type Showing = {journey: Journey; leg: ActivityLeg; now: DateTime.Utc; props: ActivityProps; ride: Ride}
 // The change an activity tells as its own alert, and its phone once Apple took it.
 type Riding = Option.Option<{notice: Notice; told: Registered}>
-type RoundState = {activities: readonly Activity[]; starters: readonly Starter[]}
+type RoundState = {activities: readonly Activity[]; rides: RideList; starters: readonly Starter[]}
 
 function freshness(props: ActivityProps) {
 	return Option.match(props.freshUntil, {
@@ -288,10 +288,13 @@ export class Activities extends Context.Service<Activities>()('@deslop/trips/act
 						}),
 						timestamp: DateTime.toEpochSeconds(showing.now)
 					},
-					Equal.equals(urgencyOf(activity.props), urgencyOf(showing.props)) && Option.isNone(riding)
-						? (5 as const)
-						: (10 as const),
-					showing.now
+					{
+						now: showing.now,
+						priority:
+							Equal.equals(urgencyOf(activity.props), urgencyOf(showing.props)) && Option.isNone(riding)
+								? (5 as const)
+								: (10 as const)
+					}
 				),
 				() => Cache.set(channels.retries, key, undefined)
 			)
@@ -329,8 +332,7 @@ export class Activities extends Context.Service<Activities>()('@deslop/trips/act
 				journey: Journey,
 				window: Span & {leg: ActivityLeg},
 				now: DateTime.Utc,
-				state: RoundState,
-				rides: RideList
+				state: RoundState
 			) {
 				const current = stepOf(journey, now)
 
@@ -366,7 +368,7 @@ export class Activities extends Context.Service<Activities>()('@deslop/trips/act
 					Array.map(Struct.get('bundle'))
 				)
 				const due = Array.flatMap(journey, ride =>
-					Array.cartesianWith([ride.id], alertsOf(ride, now, {rides}), noticeOf)
+					Array.cartesianWith([ride.id], alertsOf(ride, now, {rides: state.rides}), noticeOf)
 				)
 				const outcomes = yield* Effect.forEach(
 					showPlan(state.starters, state.activities, journey, window),

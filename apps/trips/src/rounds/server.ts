@@ -64,7 +64,7 @@ export class Rounds extends Context.Service<Rounds>()('@deslop/trips/rounds/serv
 				)
 				yield* Effect.forEach(
 					active,
-					day => activities.show(day.journey, day.window, now, {activities: before, starters}, latest),
+					day => activities.show(day.journey, day.window, now, {activities: before, rides: latest, starters}),
 					{concurrency: 1, discard: true}
 				)
 				// Nothing reads an ended activity after two days or once its day left.

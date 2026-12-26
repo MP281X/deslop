@@ -64,14 +64,16 @@ export function accountLifecycle(host: AccountHost, registry: AtomRegistry.AtomR
 	const refuse = Effect.fnUntraced(function* (error: AuthError, kept: Option.Option<Account>) {
 		const failed = AsyncResult.failure<Account, AuthError>(Cause.fail(error))
 		const before = Option.filter(AsyncResult.error(registry.get(state.currentAtom)), isDenied)
+		// Whoever is let in after a refusal starts anew, whatever outage came between.
 		if (!isDenied(error)) {
-			// Whoever is let in after a refusal starts anew, whatever outage came between.
 			if (Option.isSome(before)) return
 			registry.set(
 				state.currentAtom,
-				registry.get(state.blockedAtom)
-					? failed
-					: Option.match(kept, {onNone: () => failed, onSome: AsyncResult.success})
+				pipe(
+					kept,
+					Option.filter(() => !registry.get(state.blockedAtom)),
+					Option.match({onNone: () => failed, onSome: AsyncResult.success})
+				)
 			)
 			return
 		}
@@ -112,15 +114,33 @@ export function accountLifecycle(host: AccountHost, registry: AtomRegistry.AtomR
 		}
 	})
 
-	const settle = Effect.fnUntraced(function* (answer: Result.Result<Account, AuthError>, timing: FirstValue) {
+	const misses = trackOutage()
+
+	const settle = Effect.fnUntraced(function* (
+		answer: Result.Result<Account, AuthError>,
+		options: {readonly keptOutside: boolean},
+		timing: FirstValue
+	) {
+		const error = Result.getFailure(answer)
+		// Outside until an answer says otherwise: a request that got none tells nothing of it.
+		const outside =
+			options.keptOutside || (registry.get(state.outsideAtom) && Option.exists(error, Predicate.not(isDenied)))
+		const out = outside || Option.exists(error, isOutOfReach)
+		if (!out) misses.answered()
+		const lasts = out && misses.missed(timing.start, timing.end)
+		// Someone let in reads on, so a miss as the network comes back is no outage yet, nor the end of one. Nobody known has a saved copy to wait for.
+		const known = AsyncResult.isSuccess(registry.get(state.currentAtom))
+		Atom.batch(() => {
+			registry.set(state.outsideAtom, outside)
+			if (!out || !known || lasts || outside) registry.set(state.reachableAtom, !out)
+		})
+
 		const kept = AsyncResult.value(registry.get(state.currentAtom))
 		yield* Result.match(answer, {
-			onFailure: error => refuse(error, kept),
+			onFailure: failure => refuse(failure, kept),
 			onSuccess: account => approve(account, kept, timing)
 		})
 	})
-
-	const misses = trackOutage()
 
 	// Only its waits can be cut short, by a newer check: an answer that arrived is always settled, or a refusal would be lost with it.
 	const checkAccount = Effect.fnUntraced(function* () {
@@ -136,24 +156,11 @@ export function accountLifecycle(host: AccountHost, registry: AtomRegistry.AtomR
 				if (!state.isCurrent(expected)) return false
 				const answer = kept ? Result.fail(outsideTailnet) : heard
 				const denied = Result.isFailure(answer) && isDenied(answer.failure)
-				// Outside until an answer says otherwise: a request that got none tells nothing of it.
-				const outside = kept || (registry.get(state.outsideAtom) && Result.isFailure(answer) && !denied)
-				const out = outside || (Result.isFailure(answer) && isOutOfReach(answer.failure))
-				if (!out) misses.answered()
-				const lasts = out && misses.missed(start, end)
-				// Someone let in reads on, so a miss as the network comes back is no outage yet, nor the end of one. Nobody known has a saved copy to wait for.
-				const known = AsyncResult.isSuccess(registry.get(state.currentAtom))
-				Atom.batch(() => {
-					registry.set(state.outsideAtom, outside)
-					if (!out || !known || lasts || outside) registry.set(state.reachableAtom, !out)
-				})
-				yield* settle(answer, {
-					call: Option.none(),
-					end,
-					method: Option.some('account.read'),
-					name: 'Read.firstValue',
-					start
-				})
+				yield* settle(
+					answer,
+					{keptOutside: kept},
+					{call: Option.none(), end, method: Option.some('account.read'), name: 'Read.firstValue', start}
+				)
 				// The tailnet may come back and let an iPhone in by itself, so its sign-in screen goes on asking.
 				if (denied) return !host.leavesForSignIn && isSignInAsked(answer.failure)
 				return state.isCurrent(expected) && Result.isFailure(answer)

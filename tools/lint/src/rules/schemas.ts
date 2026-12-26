@@ -439,22 +439,29 @@ export const schemaClass = visitRule(context => ({
 	}
 }))
 
+// A name another module exports, or a member of one: `Title` or `Model.json`, but no call such as `Tool.make(…)`.
+function isImportedSchema(context: Context, node: ESTree.Node) {
+	return (
+		matches(/^[A-Z][\w.]*$/u)(context.sourceCode.getText(node)) &&
+		Predicate.isNotUndefined(importOf(context, rootOf(node) ?? node))
+	)
+}
+
 // A schema this file defines: a schema constructor, a combinator over one, or a schema method on a schema this module defines or imports.
 export function definesSchema(context: Context, init: ESTree.Node): boolean {
 	const node = resolve(context, init)
 	const [subject, ...applied] = pipeline(node)
 	const built = Array.isArrayNonEmpty(applied) && Array.every(applied, step => BUILDER.test(nameOf(step)))
 	if (Predicate.isNotUndefined(subject)) return built || definesSchema(context, subject)
-	const found = Option.getOrUndefined(String.match(nameOf(node), BUILDER))
-	if (Predicate.isNotUndefined(found)) return METHODS.test(found.groups?.['methods'] ?? '')
+	const found = pipe(
+		String.match(nameOf(node), BUILDER),
+		Option.map(match => METHODS.test(match.groups?.['methods'] ?? '')),
+		Option.getOrUndefined
+	)
+	if (Predicate.isNotUndefined(found)) return found
 	if (node.type !== 'CallExpression' || node.callee.type !== 'MemberExpression') return false
 	if (!METHODS.test(`.${propertyName(node.callee)}`)) return false
-	return (
-		// A name another module exports, or a member of one: `Title` or `Model.json`, but no call such as `Tool.make(…)`.
-		(matches(/^[A-Z][\w.]*$/u)(context.sourceCode.getText(node.callee.object)) &&
-			Predicate.isNotUndefined(importOf(context, rootOf(node) ?? node))) ||
-		definesSchema(context, node.callee.object)
-	)
+	return isImportedSchema(context, node.callee.object) || definesSchema(context, node.callee.object)
 }
 
 function declarationOf(statement: Slot) {
@@ -489,13 +496,37 @@ function isCyclic(
 	return among(users, value) || (Array.isArrayNonEmpty(users) && isCyclic(context, value, users, [...seen, ...users]))
 }
 
+function checkSchemaType(context: Context, variable: ESTree.VariableDeclarator, type: ESTree.Node) {
+	const name = nameOf(variable.id)
+	const statement = variable.parent.parent?.type === 'ExportNamedDeclaration' ? variable.parent.parent : variable.parent
+	const placed = type === declarationOf(lastOf(Array.takeWhile(context.sourceCode.ast.body, one => one !== statement)))
+	// The type of a recursive schema is written by hand: the compiler refuses the inferred one as circular.
+	if (isCyclic(context, variable)) {
+		if (Predicate.isNotNullish(variable.id.typeAnnotation)) {
+			context.report({message: 'Annotate the Schema.suspend thunk, not the recursive Schema.', node: variable})
+		}
+		if (!placed) {
+			context.report({message: `Write \`type ${name}\` immediately before its Schema.`, node: variable})
+		}
+		return
+	}
+	if (
+		!placed ||
+		type.type !== 'TSTypeAliasDeclaration' ||
+		context.sourceCode.getText(type.typeAnnotation) !== `typeof ${name}.Type`
+	) {
+		context.report({
+			message: `Infer this type from its Schema: \`type ${name} = typeof ${name}.Type\` immediately before it, in place of any other \`${name}\` type.`,
+			node: variable
+		})
+	}
+}
+
 // A schema needs a type of its name only where one is used, and fallow reports an unused one; a type that exists is the schema's own.
 export const schemaTypePair = visitRule(context => ({
 	':matches(Program, ExportNamedDeclaration) > VariableDeclaration > VariableDeclarator:first-child[id.name=/^[A-Z]/]':
 		(variable: ESTree.VariableDeclarator) => {
 			const name = nameOf(variable.id)
-			const statement =
-				variable.parent.parent?.type === 'ExportNamedDeclaration' ? variable.parent.parent : variable.parent
 			const type = pipe(
 				context.sourceCode.ast.body,
 				Array.map(declarationOf),
@@ -513,28 +544,7 @@ export const schemaTypePair = visitRule(context => ({
 			if (Predicate.isNull(variable.init) || Predicate.isNullish(type) || !definesSchema(context, variable.init)) {
 				return
 			}
-			const placed =
-				type === declarationOf(lastOf(Array.takeWhile(context.sourceCode.ast.body, one => one !== statement)))
-			// The type of a recursive schema is written by hand: the compiler refuses the inferred one as circular.
-			if (isCyclic(context, variable)) {
-				if (Predicate.isNotNullish(variable.id.typeAnnotation)) {
-					context.report({message: 'Annotate the Schema.suspend thunk, not the recursive Schema.', node: variable})
-				}
-				if (!placed) {
-					context.report({message: `Write \`type ${name}\` immediately before its Schema.`, node: variable})
-				}
-				return
-			}
-			if (
-				!placed ||
-				type.type !== 'TSTypeAliasDeclaration' ||
-				context.sourceCode.getText(type.typeAnnotation) !== `typeof ${name}.Type`
-			) {
-				context.report({
-					message: `Infer this type from its Schema: \`type ${name} = typeof ${name}.Type\` immediately before it, in place of any other \`${name}\` type.`,
-					node: variable
-				})
-			}
+			checkSchemaType(context, variable, type)
 		},
 	[`VariableDeclarator > TSSatisfiesExpression ${SCHEMA_TYPE}, VariableDeclarator > Identifier > TSTypeAnnotation ${SCHEMA_TYPE}`]:
 		(node: ESTree.Node) => context.report({message: 'Infer this schema instead of restating Schema.Schema.', node})

@@ -68,7 +68,7 @@ export function differences(old: Uint8Array, next: Uint8Array) {
 				const best = find(now.at)
 				const same = {count: 0, step: 0}
 				while (same.step < best.length) {
-					if (old[now.at + same.step + before.offset] === next[now.at + same.step]) same.count += 1
+					same.count += old[now.at + same.step + before.offset] === next[now.at + same.step] ? 1 : 0
 					same.step += 1
 				}
 				// A piece costs a few bytes itself, so it has to match more than going on as before does.

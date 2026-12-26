@@ -13,7 +13,7 @@ import {
 	pipe
 } from 'effect'
 
-import {scrollerOf, tileToward} from './layout.ts'
+import {hasModifier, scrollerOf, tileToward} from './layout.ts'
 import {LEAVE, PRESSES, swallow} from './menu.ts'
 
 const ROW = '[data-row-link]'
@@ -296,7 +296,7 @@ function onAnyPress(event: PointerEvent) {
 
 // App keys come first: a key a screen already took, such as its own Escape, is not taken again.
 function onKeyDown(event: KeyboardEvent) {
-	if (event.isComposing || event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey) return
+	if (event.isComposing || event.defaultPrevented || hasModifier(event)) return
 	// A sheet, menu or popover holds the keys while it is open.
 	if (Predicate.isNotNull(document.querySelector('dialog:modal, :popover-open'))) return
 	const inField = Option.exists(field(), input => input === event.target)

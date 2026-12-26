@@ -88,11 +88,16 @@ it.layer(signing)(test =>
 				Apns
 			)
 			assert.strictEqual(
-				(yield* apns.sendToDevice(TARGET, 'alert', {aps: {alert}}, 10, Option.none()))._tag,
+				(yield* apns.sendToDevice(TARGET, 'alert', {aps: {alert}}, {collapseId: Option.none(), priority: 10}))._tag,
 				'Accepted'
 			)
 			assert.strictEqual(
-				(yield* apns.sendToDevice(TARGET, 'alert', {aps: {alert: `${alert}a`}}, 10, Option.none()))._tag,
+				(yield* apns.sendToDevice(
+					TARGET,
+					'alert',
+					{aps: {alert: `${alert}a`}},
+					{collapseId: Option.none(), priority: 10}
+				))._tag,
 				'TooLarge'
 			)
 			const sent = yield* Ref.get(outgoing)

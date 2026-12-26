@@ -90,34 +90,28 @@ export const chapterSnapshot = Effect.gen(function* () {
 					const same = before.generation === generation
 					const base = same ? before.value : NOTHING_SAVED
 
-					const revision = Option.fromUndefinedOr(options.revision)
+					const unsent = Option.fromUndefinedOr(options.unsent)
 					const value = SavedChapters.make({
 						catalogue: Option.orElse(Option.fromUndefinedOr(options.catalogue), () => base.catalogue),
-						manifests: Option.match(revision, {
+						manifests: Option.match(Option.fromUndefinedOr(options.revision), {
 							onNone: () => base.manifests,
 							onSome: shown =>
 								Array.take([shown, ...Array.filter(base.manifests, item => !Equal.equals(item.key, shown.key))], 24)
 						}),
 						progress: Option.orElse(Option.fromUndefinedOr(options.progress), () => base.progress),
-						unsent: options.unsent ?? base.unsent,
+						unsent: Option.getOrElse(unsent, () => base.unsent),
 						updatedAt: base.updatedAt
 					})
 					// A new sign-in's first live read is saved even when it is empty; having nothing unsent is not a copy.
-					if (
-						(same && !before.kept) ||
-						!Equal.equals(value, base) ||
-						(!same && Predicate.isUndefined(options.unsent))
-					) {
-						// The copy is as old as the server's last word, not as the last page read.
-						const savedAt = yield* same && Predicate.isNotUndefined(options.unsent)
-							? Effect.succeed(before.savedAt)
-							: DateTime.now
-						const next = SavedChapters.make(Struct.assign(value, {updatedAt: Option.some(savedAt)}))
-						const known = AsyncResult.isSuccess(deviceRegistry.get(shell.account))
-						const kept = (yield* snapshot.save(generation, next)) && known
-						if (!current()) return
-						MutableRef.set(remembered, {generation, kept, savedAt, value: next})
-					}
+					const local = Option.isSome(unsent)
+					if ((same ? before.kept : local) && Equal.equals(value, base)) return
+					// The copy is as old as the server's last word, not as the last page read.
+					const savedAt = yield* same && local ? Effect.succeed(before.savedAt) : DateTime.now
+					const next = SavedChapters.make(Struct.assign(value, {updatedAt: Option.some(savedAt)}))
+					const known = AsyncResult.isSuccess(deviceRegistry.get(shell.account))
+					const kept = (yield* snapshot.save(generation, next)) && known
+					if (!current()) return
+					MutableRef.set(remembered, {generation, kept, savedAt, value: next})
 				})
 			)
 		},

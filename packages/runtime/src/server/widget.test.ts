@@ -13,13 +13,12 @@ function tile(
 	id: string,
 	health: Health,
 	much = 1,
-	figure = '3',
-	more: {readonly brief?: Tile['brief']; readonly within?: Tile['within']} = {}
+	more: {readonly brief?: Tile['brief']; readonly figure?: string; readonly within?: Tile['within']} = {}
 ) {
 	return Tile.make({
 		...more,
 		facts: [],
-		figure,
+		figure: more.figure ?? '3',
 		health,
 		hours: Array.makeBy(HOURS, () => Hour.make({health, much})),
 		id: TileId.make(id),
@@ -38,7 +37,7 @@ it('counts an ordinary day, and names what is odd or broken, the broken one firs
 	const odd = tile('Stash', 'odd')
 	assert.deepStrictEqual(shown([fine]), ['/', '2', 'up', 'fine', '2 up'])
 	assert.deepStrictEqual(shown([fine, odd]), ['/?tile=Stash', 'Stash', '3 runs', 'odd', 'Stash, 3 runs'])
-	assert.deepStrictEqual(shown([tile('Stash', 'odd', 1, '7.6×')]), [
+	assert.deepStrictEqual(shown([tile('Stash', 'odd', 1, {figure: '7.6×'})]), [
 		'/?tile=Stash',
 		'7.6×',
 		'Stash',
@@ -60,9 +59,9 @@ it('draws each hour from all its tiles, one far over its usual counting as full'
 })
 
 it('lists every tile for the larger sizes, what needs a look first and in its own words', () => {
-	const fine = tile('Trips', 'fine', 1, '3', {brief: Option.some('110 MB')})
-	const inside = tile('Caddy', 'fine', 1, '3', {within: Option.some(TileId.make('helpers'))})
-	const broken = tile('stash', 'broken', 1, '3', {brief: Option.some('90 MB')})
+	const fine = tile('Trips', 'fine', 1, {brief: Option.some('110 MB')})
+	const inside = tile('Caddy', 'fine', 1, {within: Option.some(TileId.make('helpers'))})
+	const broken = tile('stash', 'broken', 1, {brief: Option.some('90 MB')})
 	assert.deepStrictEqual(
 		Array.map(figureWidget([fine, inside, broken], CALM).scene.tiles, drawn => [
 			drawn.link,

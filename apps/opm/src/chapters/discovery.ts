@@ -9,13 +9,12 @@ const discoveryRound = Effect.fnUntraced(function* (
 	sources: ReturnType<typeof chapterSources>,
 	saved: readonly ChapterIdentity[],
 	due: readonly SourceKind[],
-	confirmed: readonly ChapterRepair[],
-	gone: HashSet.HashSet<string>
+	repairs: {confirmed: readonly ChapterRepair[]; gone: HashSet.HashSet<string>}
 ) {
 	const now = yield* DateTime.now
 	const known = HashSet.fromIterable(saved)
 	// A saved chapter is read again only for a repair.
-	const settled = HashSet.difference(known, HashSet.fromIterable(Array.map(confirmed, Struct.get('chapter'))))
+	const settled = HashSet.difference(known, HashSet.fromIterable(Array.map(repairs.confirmed, Struct.get('chapter'))))
 	const releases = yield* sources.releases
 	const [found, failed] = Array.separate(
 		yield* Effect.forEach(
@@ -25,12 +24,13 @@ const discoveryRound = Effect.fnUntraced(function* (
 				Array.filter(post => !HashSet.has(settled, keyOf(post))),
 				Array.dedupeWith((left, right) => Equal.equals(keyOf(left), keyOf(right)))
 			),
-			post => Effect.result(Effect.mapError(sources.chapter(post, now, gone), error => ({error, key: keyOf(post)}))),
+			post =>
+				Effect.result(Effect.mapError(sources.chapter(post, now, repairs.gone), error => ({error, key: keyOf(post)}))),
 			{concurrency: 4}
 		)
 	)
 	const covered = HashSet.union(settled, HashSet.fromIterable(Array.map(found, keyOf)))
-	const unrepaired = Array.filter(confirmed, entry => !HashSet.has(covered, entry.chapter))
+	const unrepaired = Array.filter(repairs.confirmed, entry => !HashSet.has(covered, entry.chapter))
 	// An index that is not due is asked only for the series of a page its reader did not replace.
 	const listed = Array.contains(due, 'indexes')
 		? Series.literals
@@ -38,7 +38,8 @@ const discoveryRound = Effect.fnUntraced(function* (
 	// What only a community lists fills a gap or stands in for a dead page.
 	const spare = Array.filter(
 		yield* sources.indexed(listed, saved, now),
-		chapter => !HashSet.has(covered, keyOf(chapter)) && !Array.some(chapter.pages, page => HashSet.has(gone, page))
+		chapter =>
+			!HashSet.has(covered, keyOf(chapter)) && !Array.some(chapter.pages, page => HashSet.has(repairs.gone, page))
 	)
 	const filled = HashSet.fromIterable(Array.map(spare, keyOf))
 	const [fresh, revisions] = Array.partition(
@@ -85,6 +86,6 @@ export const makeDiscovery = Effect.gen(function* () {
 			due: readonly SourceKind[],
 			dead: readonly ChapterRepair[],
 			gone: HashSet.HashSet<string>
-		) => discoveryRound(sources, saved, due, dead, gone)
+		) => discoveryRound(sources, saved, due, {confirmed: dead, gone})
 	}
 })

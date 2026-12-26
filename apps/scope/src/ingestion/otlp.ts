@@ -87,17 +87,16 @@ export function senderOf(resource: Option.Option<Resource>) {
 }
 
 // Effect names an HTTP span by its method alone, and our apps a handshake by its whole name: the route it reached, or a client's path, says which request it was; unrouted server hits, mostly scanners, share one name.
-function requestName(
-	name: string,
-	kind: Option.Option<number>,
-	method: Option.Option<string>,
-	route: Option.Option<string>,
-	path: Option.Option<string>
-) {
+function requestName(name: string, kind: Option.Option<number>, attributes: Attributes) {
+	const method = textOf(attributes, 'http.request.method')
+	const route = Option.filter(textOf(attributes, 'http.route'), String.isNonEmpty)
 	const isServer = Option.contains(kind, 2)
 	if (!isServer && !Option.contains(method, name)) return name
 	return Option.match(
-		Option.all({asked: method, found: Option.orElse(route, () => (isServer ? Option.some('(no route)') : path))}),
+		Option.all({
+			asked: method,
+			found: Option.orElse(route, () => (isServer ? Option.some('(no route)') : textOf(attributes, 'url.path')))
+		}),
 		{onNone: () => name, onSome: request => `${request.asked} ${request.found}`}
 	)
 }
@@ -116,8 +115,6 @@ export function spansOf(payload: TracesRequest, receivedAt: DateTime.Utc) {
 				Array.map(span => {
 					// Which session asked is no one's to read later.
 					const attributes = Record.remove(attributesOf(span.attributes), 'mcp.session.id')
-					const method = textOf(attributes, 'http.request.method')
-					const route = Option.filter(textOf(attributes, 'http.route'), String.isNonEmpty)
 					const exceptions = pipe(
 						span.events,
 						Array.filter(event => event.name === 'exception'),
@@ -174,7 +171,7 @@ export function spansOf(payload: TracesRequest, receivedAt: DateTime.Utc) {
 								Option.filter(String.isNonEmpty)
 							),
 							// Nor does a name keep what an address or a private key in it carries.
-							name: publicText(requestName(span.name, span.kind, method, route, textOf(attributes, 'url.path'))),
+							name: publicText(requestName(span.name, span.kind, attributes)),
 							...Struct.pick(span, ['parentSpanId', 'spanId', 'traceId']),
 							start: instantOf(span.startTimeUnixNano, receivedAt),
 							status: failed ? failure : ('ok' as const)

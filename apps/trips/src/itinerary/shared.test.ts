@@ -28,7 +28,14 @@ function at(time: string) {
 	return DateTime.makeUnsafe(`2026-11-23T${time}:00Z`)
 }
 
-function ride(id: string, number: string, from: Place, to: Place, departs: DateTime.Utc, arrives: DateTime.Utc) {
+function ride(
+	id: string,
+	number: string,
+	route: readonly [Place, Place],
+	times: readonly [DateTime.Utc, DateTime.Utc]
+) {
+	const [from, to] = route
+	const [departs, arrives] = times
 	return Ride.make({
 		airline: 'Ryanair',
 		airlineCode: 'FR',
@@ -50,8 +57,8 @@ function edit(base: Ride, changes: Partial<Ride>) {
 }
 
 // FR 1234 Bergamo → Stansted 09:00–11:00, then FR 206 Stansted → Dublin 18:00–20:00.
-const FIRST = ride('11111111', '1234', BERGAMO, STANSTED, at('09:00'), at('11:00'))
-const SECOND = ride('22222222', '206', STANSTED, DUBLIN, at('18:00'), at('20:00'))
+const FIRST = ride('11111111', '1234', [BERGAMO, STANSTED], [at('09:00'), at('11:00')])
+const SECOND = ride('22222222', '206', [STANSTED, DUBLIN], [at('18:00'), at('20:00')])
 
 // The days travelled, each by its rides.
 function pastOf(rides: readonly Ride[], now: DateTime.Utc) {
@@ -59,8 +66,9 @@ function pastOf(rides: readonly Ride[], now: DateTime.Utc) {
 }
 
 it('keeps a connection in the coming flights across a date, from the whole day', () => {
-	const overnight = ride('33333333', '1', NEWARK, STANSTED, DateTime.makeUnsafe('2026-11-22T23:00:00Z'), at('06:00'))
-	const onward = ride('44444444', '2', STANSTED, DUBLIN, at('07:30'), at('08:59'))
+	const previous = DateTime.makeUnsafe('2026-11-22T23:00:00Z')
+	const overnight = ride('33333333', '1', [NEWARK, STANSTED], [previous, at('06:00')])
+	const onward = ride('44444444', '2', [STANSTED, DUBLIN], [at('07:30'), at('08:59')])
 	function routes(now: DateTime.Utc) {
 		return Array.map(legsOf([overnight, onward], now), Struct.get('route'))
 	}
@@ -139,7 +147,7 @@ it('counts a flight nobody saw land as arrived two hours after it was due, and t
 
 it('calls a change between trains tight only under ten minutes, and one onto a flight under half an hour', () => {
 	function train(id: string, departs: string, arrives: string) {
-		return edit(ride(id, '9611', BERGAMO, BERGAMO, at(departs), at(arrives)), {mode: 'train'})
+		return edit(ride(id, '9611', [BERGAMO, BERGAMO], [at(departs), at(arrives)]), {mode: 'train'})
 	}
 	const inbound = train('55555555', '08:00', '09:00')
 	function tight(onward: Ride) {
@@ -202,7 +210,7 @@ it('keeps the platform of a train that drops the stop until it leaves, never its
 		gate: Option.none()
 	})
 	// Another ride that leaves meanwhile does not take its place while it can be boarded.
-	const other = ride('33333333', '208', BERGAMO, DUBLIN, at('10:30'), at('12:30'))
+	const other = ride('33333333', '208', [BERGAMO, DUBLIN], [at('10:30'), at('12:30')])
 	assert.deepStrictEqual(
 		Array.map(
 			[
@@ -238,7 +246,7 @@ it('breaks the journey at a cancelled onward leg, never leaving the first one lo
 })
 
 it('keeps the change when a later ride of the same day was cancelled while the first was under way', () => {
-	const cancelled = edit(ride('33333333', '1236', BERGAMO, STANSTED, at('10:00'), at('12:00')), {
+	const cancelled = edit(ride('33333333', '1236', [BERGAMO, STANSTED], [at('10:00'), at('12:00')]), {
 		live: tracking({state: 'cancelled'})
 	})
 	assert.deepStrictEqual(

@@ -209,9 +209,11 @@ export function diagnosticReads(sql: SqlClient.SqlClient) {
 			const ids = Array.map(yield* listLinkedTraces(id), Struct.get('id'))
 			const links = yield* listLinks(ids)
 			const spans = yield* listSpanMetadata({ids, pins: Array.map(links, SpanLink.target), spanId})
-			if (Array.isReadonlyArrayNonEmpty(spans)) return traceTree(id, spans, spans[0].start, links, spans[0].total)
+			if (Array.isReadonlyArrayNonEmpty(spans)) {
+				return traceTree(id, spans, spans[0].start, {links, total: spans[0].total})
+			}
 			const start = yield* earliestLog(ids)
-			if (Option.isSome(start.at)) return traceTree(id, [], start.at.value, [])
+			if (Option.isSome(start.at)) return traceTree(id, [], start.at.value)
 			return yield* answered(
 				TelemetryError.make({
 					message:
