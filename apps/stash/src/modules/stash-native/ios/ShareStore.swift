@@ -124,10 +124,18 @@ struct ShareAnswer: Codable {
   func tell(of body: URL) {
     let id = ShareUploads.id(body)
     if accepted { return ShareFailure.settled(id) }
-    ShareFailure.tell(
-      id, title: final ? "Not saved" : "Not saved yet",
-      cause: final ? refusal : "Stash could not be reached. It is sent again when you open Stash.",
-      waits: { FileManager.default.fileExists(atPath: body.path) })
+    let reason = final ? refusal : "Stash could not be reached. It is sent again when you open Stash."
+    ShareFailure.tell(id, title: final ? "Not saved" : "Not saved yet", cause: "\(Self.item(of: body)): \(reason)") {
+      FileManager.default.fileExists(atPath: body.path)
+    }
+  }
+
+  private static func item(of body: URL) -> String {
+    guard body.pathExtension == "json" else { return "Photo" }
+    struct Queued: Decodable { let text: String }
+    let line = (try? JSONDecoder().decode(Queued.self, from: Data(contentsOf: body)))?.text
+      .split(whereSeparator: \.isNewline).map { $0.trimmingCharacters(in: .whitespaces) }.first { !$0.isEmpty }
+    return line.flatMap { URL(string: $0)?.host ?? String($0.prefix(60)) } ?? "Text"
   }
 
   var accepted: Bool { (200..<300).contains(status) || status == 410 }
