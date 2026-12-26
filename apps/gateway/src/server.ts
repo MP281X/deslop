@@ -79,7 +79,7 @@ runApp({
 			layerMcp({
 				handlers: gatewayToolHandlers,
 				instructions:
-					'Use list_ai_keys to see which AI provider keys the user saved and whether each still works, and read_ai_use for what each app and model cost and how many tokens they used.',
+					'Use list_ai_keys to see which AI provider keys the user saved and whether each still works, and read_ai_use for metered calls, cost and tokens by app and model, including since a given time.',
 				toolkit: gatewayTools
 			})
 		),
