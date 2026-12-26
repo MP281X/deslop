@@ -35,7 +35,7 @@ function lineOf(note: NoteItem, site: string) {
 export function notesAnswer(
 	h: WebHost,
 	notes: readonly {readonly note: NoteItem; readonly picture: Option.Option<string>}[],
-	options: {readonly now: DateTime.Utc; readonly query: Option.Option<string>; readonly total: number}
+	options: {readonly now: DateTime.Utc; readonly query: Option.Option<string>}
 ) {
 	if (Array.isReadonlyArrayEmpty(notes)) {
 		const title = Option.match(options.query, {onNone: () => noneOf('notes'), onSome: text => noneFor('notes', text)})
@@ -58,7 +58,6 @@ export function notesAnswer(
 	return Answer(h, {
 		form: 'rows',
 		// Words found the best match, so nothing goes before it.
-		items: Option.isNone(options.query) ? wrongFirst(rows) : rows,
-		total: options.total
+		items: Option.isNone(options.query) ? wrongFirst(rows) : rows
 	})
 }
