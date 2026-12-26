@@ -633,6 +633,7 @@ function helperStand(
 			facts: [],
 			health: 'fine',
 			id: TileId.make(rows.length > 1 ? `kind:${name}` : first.item.id),
+			kind: Option.some('helper'),
 			mark: Option.some(markOf(name, first.item)),
 			name,
 			url: rows.length > 1 ? Option.none() : Option.map(first.site, Struct.get('url')),
