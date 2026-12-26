@@ -1,7 +1,7 @@
 import {NodeCrypto, NodeServices} from '@effect/platform-node'
 import {assert, it} from '@effect/vitest'
 
-import {Array, DateTime, Effect, Layer, Option} from 'effect'
+import {Array, DateTime, Effect, Layer, Number, Option} from 'effect'
 
 import {TestClock} from 'effect/testing'
 
@@ -20,7 +20,7 @@ it.layer(
 		Layer.provideMerge(layerMemoryStore),
 		Layer.provide([NodeCrypto.layer, NodeServices.layer])
 	)
-)(test =>
+)(test => {
 	test.effect(
 		'sums the owner’s calls by hour, uncertain where any is, and nobody else’s',
 		Effect.fnUntraced(function* () {
@@ -36,7 +36,7 @@ it.layer(
 			]) {
 				yield* metering.record({app: Option.none(), provider: Option.none(), ...call})
 			}
-			const hours = yield* metering.hours(OWNER, 48)
+			const hours = yield* metering.hours(OWNER, {hours: 48})
 			assert.deepStrictEqual(
 				Array.map(hours, hour => [hour.ago, hour.calls, hour.costUsd, hour.costUncertain, hour.tokens]),
 				[
@@ -46,4 +46,47 @@ it.layer(
 			)
 		})
 	)
-)
+
+	test.effect(
+		'includes both ends of a rolling window, keeping the oldest call in the graph',
+		Effect.fnUntraced(function* () {
+			yield* TestClock.adjust('37 minutes')
+			const now = yield* DateTime.now
+			const metering = yield* AiMetering
+			for (const hours of [24, 168, 720]) {
+				const owner = UserId.make(`github:${hours}`)
+				const start = DateTime.subtract(now, {hours})
+				for (const at of [
+					DateTime.subtract(start, {minutes: 1}),
+					start,
+					DateTime.add(start, {minutes: 1}),
+					now,
+					DateTime.add(now, {minutes: 1})
+				]) {
+					yield* metering.record({
+						...UNKNOWN,
+						app: Option.none(),
+						at,
+						costUsd: 1,
+						owner,
+						provider: Option.none(),
+						tokens: 1000
+					})
+				}
+				const elapsed = yield* metering.hours(owner, {elapsed: true, hours})
+				assert.deepStrictEqual(
+					Array.map(elapsed, row => [row.ago, row.costUsd, row.tokens]),
+					[
+						[0, 1, 1000],
+						[Number.decrement(hours), 2, 2000]
+					]
+				)
+				const clock = yield* metering.hours(owner, {hours})
+				assert.deepStrictEqual(
+					Array.map(clock, row => [row.ago, row.calls]),
+					[[0, 2]]
+				)
+			}
+		})
+	)
+})

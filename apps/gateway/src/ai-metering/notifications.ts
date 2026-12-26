@@ -108,7 +108,7 @@ export const gatewayNotifications = Layer.unwrap(
 			read: () =>
 				Effect.map(
 					Effect.all(
-						{calls: metering.hours(owner, MONTH_HOURS), now: DateTime.now, state: readState(owner)},
+						{calls: metering.hours(owner, {hours: MONTH_HOURS}), now: DateTime.now, state: readState(owner)},
 						{concurrency: 'unbounded'}
 					),
 					read => gatewayNotices({...read.state, apps: appTiles(read.calls, read.now)})
