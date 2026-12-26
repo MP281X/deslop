@@ -1,32 +1,37 @@
 import Foundation
+import ImageIO
+import UIKit
 import UniformTypeIdentifiers
 import UserNotifications
 
 // A share extension with no view: iOS closes the share menu at once while this copies the share out of the host app and hands its upload to a background session. Only a failure speaks up, in a notification.
-class ShareAndForget: NSObject, NSExtensionRequestHandling {
-  var failure: String { "Not shared" }
-  @MainActor func queue(_ context: NSExtensionContext) async throws {}
+@MainActor class ShareAndForget: NSObject, NSExtensionRequestHandling {
+  // ExtensionKit constructs the principal class on its request queue.
+  nonisolated override init() { super.init() }
 
-  func beginRequest(with context: NSExtensionContext) {
+  var failure: String { "Not shared" }
+  func queue(_ context: NSExtensionContext) async throws {}
+
+  nonisolated func beginRequest(with context: NSExtensionContext) {
+    // NSExtensionRequestHandling cannot take a sending context. Hand it once to the main actor.
     nonisolated(unsafe) let context = context
-    nonisolated(unsafe) let handler = self
     Task { @MainActor in
       var ended = false
       var timeout: Task<Void, Never>?
-      func finish(_ error: Error?) async {
+      @MainActor func finish(_ error: Error?) async {
         guard !ended else { return }
         ended = true
         timeout?.cancel()
         if let error {
           let body = [ShareFailure.name(of: context), error.localizedDescription].compactMap(\.self).joined(separator: ": ")
-          await ShareFailure.post(UUID().uuidString.lowercased(), title: handler.failure, cause: body)
+          await ShareFailure.post(UUID().uuidString.lowercased(), title: self.failure, cause: body)
         }
         // Always complete rather than cancel: on iOS 27, cancelRequest from a headless share extension leaves a blank full-height sheet stuck on screen.
         context.completeRequest(returningItems: nil)
       }
       let queueing = Task { @MainActor in
         do {
-          try await handler.queue(context)
+          try await self.queue(context)
           await finish(nil)
         } catch {
           await finish(error)
@@ -88,4 +93,102 @@ public enum ShareFailure {
     // Asked by the share's own id, so a share that fails again replaces its alert.
     return UNNotificationRequest(identifier: "share.\(id)", content: content, trigger: nil)
   }
+}
+
+enum ProviderFailure: LocalizedError {
+  case timedOut
+
+  var errorDescription: String? { "The app did not finish sharing the item within 20 seconds." }
+}
+
+@MainActor func loaded<T: Sendable>(
+  until deadline: ContinuousClock.Instant? = nil,
+  _ start: (@escaping @Sendable (T?, Error?) -> Void) -> Progress
+) async throws -> T {
+  try Task.checkCancellation()
+  if let deadline, .now >= deadline { throw ProviderFailure.timedOut }
+  let (answers, answer) = AsyncThrowingStream<T, Error>.makeStream()
+  let timeout = deadline.map { deadline in
+    Task {
+      try await Task.sleep(until: deadline)
+      answer.finish(throwing: ProviderFailure.timedOut)
+    }
+  }
+  defer { timeout?.cancel() }
+  let progress = start { value, error in
+    if let deadline, .now >= deadline { answer.finish(throwing: ProviderFailure.timedOut) }
+    else if let value { answer.yield(value); answer.finish() }
+    else { answer.finish(throwing: error ?? CocoaError(.fileReadUnknown)) }
+  }
+  do {
+    for try await value in answers { return value }
+    throw CancellationError()
+  } catch {
+    // Progress is allowed to call the provider's callback immediately.
+    if Task.isCancelled || error is ProviderFailure { DispatchQueue.global().async { progress.cancel() } }
+    throw error
+  }
+}
+
+extension NSItemProvider {
+  // The provider owns the URL only until this callback returns, often on a background queue.
+  @MainActor func file<T: Sendable>(_ type: String, until deadline: ContinuousClock.Instant? = nil,
+    read: @escaping @Sendable (URL) throws -> T?) async throws -> T {
+    try await loaded(until: deadline) { done in
+      loadFileRepresentation(forTypeIdentifier: type) { @Sendable url, error in
+        do { done(try url.flatMap(read), error) } catch { done(nil, error) }
+      }
+    }
+  }
+
+  @MainActor func link(until deadline: ContinuousClock.Instant? = nil) async throws -> URL {
+    try await loaded(until: deadline) { done in loadObject(ofClass: URL.self) { @Sendable url, error in done(url, error) } }
+  }
+
+  @MainActor func plain(until deadline: ContinuousClock.Instant? = nil) async throws -> String {
+    try await loaded(until: deadline) { done in loadObject(ofClass: String.self) { @Sendable text, error in done(text, error) } }
+  }
+
+  // Decode from the file at the requested size before asking for a full image in memory.
+  @MainActor func photo(_ type: String, limit: Int = .max, until deadline: ContinuousClock.Instant? = nil,
+    fallback: @escaping @Sendable (URL) -> Data? = { _ in nil }) async throws -> Data {
+    if let data = try? await file(type, until: deadline, read: { url -> Data? in
+      let source = CGImageSourceCreateWithURL(url as CFURL, nil)
+      return jpeg(limit) { side in source?.thumbnail(side).map { UIImage(cgImage: $0) } }
+        ?? fallback(url) ?? archivedImage(url).flatMap { jpeg($0, limit) }
+    }) { return data }
+    return try await loaded(until: deadline) { done in
+      loadObject(ofClass: UIImage.self) { @Sendable item, error in done((item as? UIImage).flatMap { jpeg($0, limit) }, error) }
+    }
+  }
+}
+
+private func jpeg(_ image: UIImage, _ limit: Int) -> Data? {
+  jpeg(limit) { side in
+    let scale = side / max(image.size.width, image.size.height, 1)
+    guard scale < image.scale else { return image }
+    return image.preparingThumbnail(of: CGSize(width: image.size.width * scale, height: image.size.height * scale))
+  }
+}
+
+private func jpeg(_ limit: Int, render: (CGFloat) -> UIImage?) -> Data? {
+  for side: CGFloat in [4096, 2048, 1024] {
+    guard let data = render(side)?.jpegData(compressionQuality: 0.85) else { return nil }
+    if data.count <= limit { return data }
+  }
+  return nil
+}
+
+// An image shared straight from memory may be a keyed archive, not an image file.
+func archivedImage(_ url: URL) -> UIImage? {
+  guard let bytes = try? Data(contentsOf: url, options: .mappedIfSafe), bytes.starts(with: "bplist".utf8) else { return nil }
+  return try? NSKeyedUnarchiver.unarchivedObject(ofClass: UIImage.self, from: bytes)
+}
+
+// A title shared alongside a link can arrive as an archived string rather than encoded text.
+func archivedText(_ bytes: Data) -> String? {
+  guard bytes.starts(with: "bplist".utf8),
+    let item = try? NSKeyedUnarchiver.unarchivedObject(ofClasses: [NSString.self, NSAttributedString.self], from: bytes)
+  else { return nil }
+  return (item as? String) ?? (item as? NSAttributedString)?.string
 }

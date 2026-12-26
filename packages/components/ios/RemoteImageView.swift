@@ -1,6 +1,7 @@
 import ExpoModulesCore
 import ExpoUI
 import ImageIO
+import Synchronization
 import SwiftUI
 
 final class RemoteImageProps: UIBaseViewProps {
@@ -12,24 +13,24 @@ final class RemoteImageProps: UIBaseViewProps {
 
 // Pictures already decoded for the frame they were drawn in, so a row scrolled back into a list draws its picture at once instead of loading it again.
 enum DecodedImages {
-  static let cache: NSCache<NSString, Decoded> = {
+  static let cache = Synchronization.Mutex({
     let cache = NSCache<NSString, Decoded>()
     cache.countLimit = 300
     // Some 130 of OPM's covers, eight folded screens of them; iOS empties it when memory runs short.
     cache.totalCostLimit = 192 * 1024 * 1024
     return cache
-  }()
+  }())
 
   static func key(_ url: URL, frame: PictureFrame) -> NSString {
     "\(frame.scan ? "scan" : frame.fill ? "fill" : "fit")#\(url.absoluteString)" as NSString
   }
 
   static func serving(_ url: URL, frame: PictureFrame) -> Decoded? {
-    cache.object(forKey: key(url, frame: frame)).flatMap { $0.serves(frame) ? $0 : nil }
+    cache.withLock { $0.object(forKey: key(url, frame: frame)) }.flatMap { $0.serves(frame) ? $0 : nil }
   }
 }
 
-final class Decoded: @unchecked Sendable {
+final class Decoded: Sendable {
   let frame: PictureFrame
   let image: UIImage
   // The source's own size in pixels, upright, which the screen lays a page out by.
@@ -49,10 +50,8 @@ final class Decoded: @unchecked Sendable {
 
 // The frame a picture is drawn in, in pixels, and whether it fills it or fits inside it.
 struct PictureFrame: Equatable, Sendable {
-  let width: Int
-  let height: Int
-  let fill: Bool
-  let scan: Bool
+  let width, height: Int
+  let fill, scan: Bool
 
   init(width: Int, height: Int, fill: Bool, scan: Bool = false) {
     (self.width, self.height, self.fill, self.scan) = (width, height, fill, scan)
@@ -133,7 +132,7 @@ struct RemoteImageView: ExpoSwiftUI.View {
     let decoded = try await decode(data, frame: frame, scale: scale)
     let cost = decoded.image.cgImage.map { $0.bytesPerRow * $0.height } ?? 0
     if KeptPictures.cleared == asked {
-      DecodedImages.cache.setObject(decoded, forKey: DecodedImages.key(url, frame: frame), cost: cost)
+      DecodedImages.cache.withLock { $0.setObject(decoded, forKey: DecodedImages.key(url, frame: frame), cost: cost) }
     }
     return decoded
   }
@@ -160,13 +159,7 @@ struct RemoteImageView: ExpoSwiftUI.View {
       let ratios = [CGFloat(frame.width) / max(upright.width, 1), CGFloat(frame.height) / max(upright.height, 1)]
       let ratio = frame.fill ? (ratios.max() ?? 1) : (ratios.min() ?? 1)
       let pixels = longest > 0 ? min(longest, (longest * ratio).rounded(.up)) : CGFloat(max(frame.width, frame.height))
-      let options: [CFString: Any] = [
-        kCGImageSourceCreateThumbnailFromImageAlways: true,
-        kCGImageSourceCreateThumbnailWithTransform: true,
-        kCGImageSourceShouldCacheImmediately: true,
-        kCGImageSourceThumbnailMaxPixelSize: frame.scan ? min(longest, 3200) : pixels
-      ]
-      guard let drawn = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary)
+      guard let drawn = source.thumbnail(frame.scan ? min(longest, 3200) : pixels, decode: true)
       else { throw URLError(.cannotDecodeContentData) }
       if frame.scan {
         let page = paperBounds(drawn)

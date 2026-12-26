@@ -101,7 +101,7 @@ public final class HingeMotion {
   @ObservationIgnored private var lastDegrees: Double?
   @ObservationIgnored private(set) weak var watched: UIWindow?
   // Told every degree, wherever the hinge stands.
-  @ObservationIgnored var turned: ((Double) -> Void)?
+  @ObservationIgnored weak var folds: FoldWatch?
   @ObservationIgnored private var interaction: UIHingeInteraction?
 
   // The key window hears the hinge under pushed pages and full-screen covers too.
@@ -126,7 +126,7 @@ public final class HingeMotion {
 
   private func update(_ hinge: UIHinge?) {
     let degrees = hinge.map { $0.angle * 180 / .pi }
-    if let degrees { turned?(degrees) }
+    if let degrees { folds?.turned(degrees) }
     guard let degrees, hinge?.status == .partiallyOpen else {
       lastDegrees = nil
       return stand(1)
@@ -193,7 +193,7 @@ private struct HingeHalfModifier: ViewModifier {
   func body(content: Content) -> some View {
     let open = fold != nil && !still ? HingeMotion.shared.openness : 1
     content
-      .visualEffect { view, proxy in
+      .visualEffect { [fold, byMiddle] view, proxy in
         let place = proxy.frame(in: .named("hingePage"))
         guard open < 1, let fold, let page = proxy.bounds(of: .named("hingePage")), (byMiddle ? place.midX : place.minX) >= fold else {
           return view.offset(x: 0)
@@ -206,8 +206,7 @@ private struct HingeHalfModifier: ViewModifier {
 
 private struct HingePageModifier: ViewModifier {
   let fold: CGFloat?
-  let leading: CGFloat
-  let trailing: CGFloat
+  let leading, trailing: CGFloat
   @Environment(\.accessibilityReduceMotion) private var still
 
   func body(content: Content) -> some View {

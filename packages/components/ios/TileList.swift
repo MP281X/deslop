@@ -6,15 +6,12 @@ import UIKit
 // One tile. Every word, state and action is data.
 struct TileContent: Decodable, Equatable, Identifiable {
   struct Act: Decodable, Equatable, Identifiable {
-    let id: String
-    let label: String
-    let symbol: String
+    let id, label, symbol: String
     var destructive: Bool?
     var disabled: Bool?
   }
 
-  let id: String
-  let title: String
+  let id, title: String
   var mark: ItemMark?
   // A few letters small on its corner, after their symbol.
   var value: String?
@@ -50,15 +47,11 @@ struct TileShape: Decodable, Equatable {
 
   struct Panel: Decodable, Equatable {
     struct Box: Decodable, Equatable {
-      let x: Double
-      let y: Double
-      let width: Double
-      let height: Double
+      let x, y, width, height: Double
     }
 
     struct Point: Decodable, Equatable {
-      let x: Double
-      let y: Double
+      let x, y: Double
     }
 
     let box: Box
@@ -155,8 +148,7 @@ struct TileListView: ExpoSwiftUI.View {
   }
 
   private struct Feed: Equatable {
-    let tiles: String
-    let shape: String
+    let tiles, shape: String
   }
 
   private func take() {
@@ -375,7 +367,7 @@ private struct TileStand: ViewModifier, Animatable {
   var frame: CGRect
   let base: CGFloat
 
-  var animatableData: CGRect.AnimatableData {
+  nonisolated var animatableData: CGRect.AnimatableData {
     get { frame.animatableData }
     set { frame.animatableData = newValue }
   }
@@ -448,7 +440,7 @@ private struct TileView: View, Equatable {
       .modifier(Late(waits: tile.title.isEmpty))
   }
 
-  static func == (one: TileView, other: TileView) -> Bool { one.tile == other.tile && one.accent == other.accent && one.outline == other.outline && one.mark == other.mark }
+  nonisolated static func == (one: TileView, other: TileView) -> Bool { one.tile == other.tile && one.accent == other.accent && one.outline == other.outline && one.mark == other.mark }
 }
 
 // What stands for something on its way shows after a moment, as on the web, so an answer already here comes without it.

@@ -34,15 +34,11 @@ struct WallTile: Decodable, Equatable, Identifiable {
 
   // What ends for good once its question is answered.
   struct Removal: Decodable, Equatable {
-    let id: String
-    let label: String
-    let question: String
-    let symbol: String
+    let id, label, question, symbol: String
   }
 
   struct Fact: Decodable, Equatable {
-    let label: String
-    let value: String
+    let label, value: String
   }
 
   // A further number, over its own day.
@@ -50,8 +46,7 @@ struct WallTile: Decodable, Equatable, Identifiable {
     let figure: String
     let hours: [Hour]
     // When its highest bar stood. None from an older JS bundle or when flat.
-    let peak: String?
-    let symbol: String?
+    let peak, symbol: String?
     let words: String
   }
 
@@ -69,20 +64,15 @@ struct WallTile: Decodable, Equatable, Identifiable {
   // Its picture, whose own pixels show when it is an app's, or a symbol in its ink.
   struct Icon: Decodable, Equatable {
     let pixel: Bool?
-    let source: String?
-    let symbol: String?
-    let tint: String?
+    let source, symbol, tint: String?
   }
 
   // A symbol on its mark's corner.
-  let badge: String?
-  let cause: String?
+  let badge, cause: String?
   // Its last 24 hours as squares, a character to a quarter of an hour, in place of its hours.
-  let cells: String?
-  let color: String?
-  // One of its further numbers draws its own hours. None from an app whose own part is older than this view.
-  let counted: Bool?
-  let dimmed: Bool
+  let cells, color: String?
+  // One of its further numbers draws its own hours.
+  let counted, dimmed: Bool
   let facts: [Fact]
   let figure: String
   let health: Health
@@ -97,8 +87,7 @@ struct WallTile: Decodable, Equatable, Identifiable {
   let page: Bool
   // What broke it stopped by itself and nothing has shown it solved.
   let past: Bool
-  // None from an app whose own part is older than this view.
-  let parts: [Part]?
+  let parts: [Part]
   // When the highest bar of `hours` stood. None from an older JS bundle or when flat.
   let peak: String?
   let removal: Removal?
@@ -125,8 +114,7 @@ struct WallTile: Decodable, Equatable, Identifiable {
 // Where the tiles lie, worked out by the shared description: how many columns, the piece the first one takes and how many columns the last one runs over.
 struct WallPlan: Decodable, Equatable {
   struct Lead: Decodable, Equatable {
-    let across: Int
-    let down: Int
+    let across, down: Int
   }
 
   let columns: Int
@@ -464,10 +452,7 @@ struct WallView: ExpoSwiftUI.View {
 
   // Everything the wall is comes in one step, so its tiles and their places move together.
   private struct Feed: Equatable {
-    let tiles: String
-    let opened: String
-    let narrow: String
-    let wide: String
+    let tiles, opened, narrow, wide: String
   }
 
   private struct SheetCard: Equatable {
@@ -499,9 +484,7 @@ struct WallView: ExpoSwiftUI.View {
 // How the pages and the small tiles stand under the others: in rows a finger can hit, the last one taking what is left.
 struct SmallPlan {
   static let gap: CGFloat = 8
-  let count: Int
-  let across: Int
-  let rows: Int
+  let count, across, rows: Int
 
   init(count: Int, width: CGFloat) {
     let side = min(max(width * 0.148, 52), 84)
@@ -533,8 +516,7 @@ struct SmallPlan {
 // The tiles fill the screen whatever its size: the lead takes its piece at the start, the rest the free cells after it, and the last one what is left. The pages and then the small ones stand under them, and beside an opened one, which keeps the whole height and ends half a gap before the fold.
 private struct WallLayout: Layout {
   let plan: WallPlan
-  let pages: Int
-  let small: Int
+  let pages, small: Int
   let opens: Bool
   let fold: CGFloat?
   private let gap = SmallPlan.gap
@@ -730,8 +712,7 @@ struct TileIcon: View {
 private struct TileFigure: View {
   let tile: WallTile
   let height: CGFloat
-  let words: Bool
-  let beside: Bool
+  let words, beside: Bool
 
   private var layout: AnyLayout {
     beside ? AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 8)) : AnyLayout(VStackLayout(spacing: 4))
@@ -860,8 +841,7 @@ private struct ChartHold: UIViewRepresentable {
 // The time and value of a held bar, clamped inside the chart's width and resting above it by its bottom edge.
 private struct CalloutPill: View {
   let text: String
-  let x: CGFloat
-  let width: CGFloat
+  let x, width: CGFloat
   @State private var size: CGSize = .zero
 
   private var center: CGFloat {
@@ -1019,7 +999,7 @@ private struct WidePaste: UIViewRepresentable {
 
     override func paste(itemProviders: [NSItemProvider]) {
       guard let first = itemProviders.first else { return take("") }
-      _ = first.loadObject(ofClass: String.self) { text, _ in
+      _ = first.loadObject(ofClass: String.self) { @Sendable text, _ in
         Task { @MainActor in self.take(text ?? "") }
       }
     }
@@ -1207,16 +1187,14 @@ private final class CardPlaces {
 
 private extension EnvironmentValues {
   @Entry var clock = Clock()
-  @Entry var places = CardPlaces()
+  @Entry var places: CardPlaces?
 }
 
 // A card's rows. Once one of them would reach under the clock, at rest or scrolled, all of them stand clear of its strip. Decided while laying out, so a card has one height from the start.
 private struct CardRows: Layout {
   let clock: Clock
   // The card's own margins beside and under its rows.
-  let side: CGFloat
-  let foot: CGFloat
-  let spacing: CGFloat
+  let side, foot, spacing: CGFloat
 
   private func rows(_ views: Subviews, _ width: CGFloat?, from x: CGFloat = 0) -> [CGRect] {
     var y: CGFloat = 0
@@ -1278,9 +1256,9 @@ private struct OpenedTile: View {
       // A fold gives a card that stays another width, and may leave it no room to scroll until the next.
       .onScrollGeometryChange(for: CGFloat.self) { $0.containerSize.width } action: { _, _ in resume() }
       // Chosen anew while it still stood beside the last one.
-      .onChange(of: active) { if active, places.rows[tile.id] == nil { place.scrollTo(edge: .top) } }
+      .onChange(of: active) { if active, places?.rows[tile.id] == nil { place.scrollTo(edge: .top) } }
       .onScrollPhaseChange { before, _ in
-        if before == .interacting || before == .decelerating { places.rows[tile.id] = place.viewID(type: String.self) }
+        if before == .interacting || before == .decelerating { places?.rows[tile.id] = place.viewID(type: String.self) }
       }
       .scrollIndicators(.hidden)
       .scrollBounceBehavior(.basedOnSize)
@@ -1288,7 +1266,7 @@ private struct OpenedTile: View {
   }
 
   private func resume() {
-    if let row = places.rows[tile.id] { place.scrollTo(id: row, anchor: .top) }
+    if let row = places?.rows[tile.id] { place.scrollTo(id: row, anchor: .top) }
   }
 
   private var page: some View {
@@ -1351,7 +1329,7 @@ private struct OpenedTile: View {
       }
       .id("facts")
     }
-    if tile.counted != true, !tile.hours.isEmpty {
+    if !tile.counted, !tile.hours.isEmpty {
       OpenedDay(hours: tile.hours, color: tile.color, height: 48, peak: tile.peak, title: "Last 24 hours", activeCard: active, holding: $holding)
         .id("day")
     }
@@ -1367,7 +1345,7 @@ private struct OpenedTile: View {
           .id("\(measure.words) day")
       }
     }
-    if let parts = tile.parts, !parts.isEmpty { shares(parts) }
+    if !tile.parts.isEmpty { shares(tile.parts) }
     if tile.takes || tile.url != nil || tile.removal != nil {
       HStack(spacing: 8) {
         if tile.takes { paste.disabled(props.running) }

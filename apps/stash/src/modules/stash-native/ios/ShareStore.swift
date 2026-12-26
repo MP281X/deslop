@@ -5,16 +5,7 @@ import Security
 #endif
 
 struct StashServer: Sendable {
-  static let foreground: URLSession = {
-    let configuration = URLSessionConfiguration.ephemeral
-    configuration.httpCookieStorage = nil
-    configuration.httpShouldSetCookies = false
-    // KeptPictures keeps what may be kept, and clears it.
-    configuration.urlCache = nil
-    configuration.timeoutIntervalForResource = 60
-    return URLSession(configuration: configuration, delegate: RedirectGuard(), delegateQueue: nil)
-  }()
-
+  static let foreground = RedirectGuard.foreground(resource: 60)
   private let origin: URL
   private let session: KeychainSession
 
@@ -91,8 +82,19 @@ struct ShareStore: Sendable {
 
   var folder: URL { uploads.folder }
 
-  func request(_ path: String, type: String) -> URLRequest {
-    server.request(path, method: "POST", type: type)
+  func request(for body: URL) -> URLRequest? {
+    let id = ShareUploads.id(body)
+    guard UUID(uuidString: id) != nil else { return nil }
+    switch body.pathExtension {
+    case "json": return server.request("api/capture", method: "POST", type: "application/json")
+    case "jpg": return server.request("api/files/\(id)", method: "POST", type: "image/jpeg")
+    default: return nil
+    }
+  }
+
+  static func text(_ body: URL) -> String? {
+    struct Queued: Decodable { let text: String }
+    return try? JSONDecoder().decode(Queued.self, from: Data(contentsOf: body)).text
   }
 }
 
@@ -106,13 +108,9 @@ struct ShareAnswer: Codable {
     status = (response as? HTTPURLResponse)?.statusCode ?? 0
   }
 
-  func record(for body: URL) throws {
-    try JSONEncoder().encode(self).write(to: Self.file(for: body), options: .atomic)
-  }
+  func record(for body: URL) throws { try ShareUploads.record(self, at: Self.file(for: body), for: body) }
 
-  static func file(for body: URL) -> URL {
-    body.appendingPathExtension("outcome")
-  }
+  static func file(for body: URL) -> URL { body.appendingPathExtension("outcome") }
 
   // Why it is refused for good, in the alert and on its tile alike: a page that a proxy put in the answer's place is no reason.
   var refusal: String {
@@ -132,8 +130,7 @@ struct ShareAnswer: Codable {
 
   private static func item(of body: URL) -> String {
     guard body.pathExtension == "json" else { return "Photo" }
-    struct Queued: Decodable { let text: String }
-    let lines = (try? JSONDecoder().decode(Queued.self, from: Data(contentsOf: body)))?.text.split(whereSeparator: \.isNewline) ?? []
+    let lines = ShareStore.text(body)?.split(whereSeparator: \.isNewline) ?? []
     return lines.compactMap { URL(string: $0.trimmingCharacters(in: .whitespaces))?.host }.first ?? "Text"
   }
 
