@@ -89,13 +89,10 @@ const Screen = definition.make({
 		// Home follows the board, not a redirect to /past: the first booking ahead takes the lead immediately.
 		const list = TripsRoute.isAnyOf(['Past'])
 		const any = Option.exists(board, found => Array.isReadonlyArrayNonEmpty(found.behind))
-		const automatic =
-			TripsRoute.isAnyOf(['Home'])(model.route) &&
-			any &&
-			Option.exists(board, found => Array.isReadonlyArrayEmpty(found.ahead))
+		const onlyPast = any && Option.exists(board, found => Array.isReadonlyArrayEmpty(found.ahead))
 		const past =
 			list(model.route) ||
-			(automatic && !model.forceAhead) ||
+			(onlyPast && TripsRoute.isAnyOf(['Home'])(model.route) && !model.forceAhead) ||
 			Option.exists(Option.all({board, id}), asked => travelled(asked.board, asked.id))
 		// The day of the ride on show and that ride: the one chosen, here or before looking at the trips travelled, else the one held while the clock runs, until the last one of its trip is over.
 		const wanted = list(model.route)
@@ -263,7 +260,7 @@ const Screen = definition.make({
 			// The page of the trips travelled, whether there is one, and the way there and back.
 			past: {
 				any,
-				look: p.part((el, event: string) => el.on(event, Message.Looked({automatic, past: !past}))),
+				look: p.part((el, event: string) => el.on(event, Message.Looked({onlyPast, past: !past}))),
 				shown: past
 			},
 			previewIds,

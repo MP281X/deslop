@@ -99,7 +99,7 @@ export const Message = UiSchema.TaggedEnum({
 	DismissQuestion: {},
 	Left: {},
 	// Shows the trips travelled, or the ones to come again.
-	Looked: {automatic: Schema.Boolean, past: Schema.Boolean},
+	Looked: {onlyPast: Schema.Boolean, past: Schema.Boolean},
 	OpenDocument: {id: DocumentId},
 	// Opens a ride where it stands.
 	OpenedRide: {id: RideId},
@@ -152,9 +152,8 @@ function heldRide(model: Model, props: Step['props']) {
 	})
 }
 
-// Whether a ride the board had stands with the trips travelled.
-function wasTravelled($: Step, id: RideId) {
-	return Option.exists(shownRides($.model), rides => travelled(itinerary(rides, clockOf($.model, $.props.now)), id))
+function itineraryOf($: Step) {
+	return Option.map(shownRides($.model), rides => itinerary(rides, clockOf($.model, $.props.now)))
 }
 
 // Just back in the app.
@@ -166,7 +165,12 @@ function returning(model: Model) {
 
 // What the ride at the address goes back to: home, where the next ride stands open, or the trips travelled for one of them.
 function listOf($: Step) {
-	return Option.exists(targetOf($.model.route), id => wasTravelled($, id)) ? past : home
+	return Option.exists(
+		Option.all({board: itineraryOf($), id: targetOf($.model.route)}),
+		found => Array.isReadonlyArrayNonEmpty(found.board.ahead) && travelled(found.board, found.id)
+	)
+		? past
+		: home
 }
 
 // To a page, through the history's own Back where it is the one before.
@@ -322,7 +326,10 @@ export const update = {
 	Left: $ => $.evolve({left: Option.some(DateTime.nowUnsafe())}),
 	// Back to the trips to come as they were left, with the ride that stood open.
 	Looked: ($, message) => {
-		if (message.automatic) return $.evolve({forceAhead: !message.past})
+		if (message.onlyPast) {
+			const next = $.evolve({forceAhead: !message.past})
+			return Equal.equals($.model.route, home) ? next : backTo(next, home)
+		}
 		return message.past
 			? $.run(Command.asNoop(Router.push(TripsRoute, past)))
 			: backTo(
@@ -344,7 +351,8 @@ export const update = {
 	OpenedRide: ($, message) => {
 		const next = $.evolve({arrived: [], document: Option.none()})
 		// The next ride is home's own.
-		return Option.contains($.model.held, message.id) && !wasTravelled($, message.id)
+		return Option.contains($.model.held, message.id) &&
+			!Option.exists(itineraryOf($), board => travelled(board, message.id))
 			? backTo(next, home)
 			: next.run(navigateTo($.model.route, dayRoute(message.id)))
 	},
