@@ -679,6 +679,10 @@ it.layer(notesLayer)(test =>
 			yield* notes.remove(FIRST)
 			const late = yield* Effect.flip(notes.capture(Capture.make({id: FIRST, text: 'https://example.com/gear'})))
 			assert.deepStrictEqual(late.reason, Option.some('Removed'))
+			// A share deleted on the phone while it was being sent.
+			yield* notes.remove(THIRD)
+			const sent = yield* Effect.flip(notes.capture(Capture.make({id: THIRD, text: 'A thought'})))
+			assert.deepStrictEqual(sent.reason, Option.some('Removed'))
 			assert.deepStrictEqual(yield* found(''), [])
 			assert.deepStrictEqual(yield* notes.capture(Capture.make({id: SECOND, text: 'https://example.com/gear'})), {
 				changed: true,

@@ -293,6 +293,14 @@
 	> [data-quiet] > dd {
 		color: var(--muted);
 	}
+	/* It hangs in the room the bend leaves under every open ride, so it comes and goes without moving anything. */
+	dd > small {
+		/* Under it, not beside it. */
+		display: block;
+		position: absolute;
+		font: 400 0.875rem/1.25rem var(--font);
+		white-space: nowrap;
+	}
 	> [data-tone] > dt {
 		color: var(--muted);
 	}

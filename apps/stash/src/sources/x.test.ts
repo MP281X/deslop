@@ -3,6 +3,7 @@ import {assert, it} from '@effect/vitest'
 import {Array, Option, Schema} from 'effect'
 
 import {FxConversation} from './contract.ts'
+import {PictureSource, section} from './document.ts'
 import {conversationExtraction, conversationPlan} from './x.ts'
 
 function post(id: string, author: string, text: string, seconds: number) {
@@ -71,6 +72,30 @@ it('shows a post’s photos without their own addresses, and keeps the links it 
 		)
 	)
 	assert.deepStrictEqual(plan.posts, ['9'])
+})
+
+function photo(name: string) {
+	return {media: {all: [{type: 'photo', url: `https://pbs.twimg.com/media/${name}.jpg`}]}}
+}
+
+it('stands a video’s cover before the photos of the posts around it, which an answer to a reader keeps', () => {
+	const video = {thumbnail_url: 'https://pbs.twimg.com/cover.jpg', type: 'video', url: 'https://video.twimg.com/a.mp4'}
+	const shared = Schema.decodeSync(FxConversation)({
+		replies: [
+			{...post('3', 'b', 'A question?', 3), replying_to: {status: '2'}},
+			{...post('4', 'a', '', 4), ...photo('answer'), replying_to: {status: '3'}}
+		],
+		status: {...post('2', 'a', 'A video.', 2), media: {all: [video]}},
+		thread: [{...post('1', 'b', 'Before.', 1), ...photo('earlier')}]
+	})
+	const plan = conversationPlan(shared, shared.status, Option.none())
+	const extraction = conversationExtraction(new URL('https://x.com/usera/status/2'), plan, [])
+	assert.deepStrictEqual(
+		section({markdown: '', sources: []}, {extraction, video: Option.none()}, {top: true}).sources,
+		Array.map(['cover.jpg', 'media/earlier.jpg', 'media/answer.jpg'], path =>
+			PictureSource.cases.Web.make({url: `https://pbs.twimg.com/${path}`})
+		)
+	)
 })
 
 it('watches a video in the best size that is quick to fetch, a long one in its smallest', () => {

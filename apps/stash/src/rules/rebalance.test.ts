@@ -51,6 +51,23 @@ const count = Effect.fnUntraced(function* (query: string) {
 	return (yield* (yield* Listing).list({limit: 1, offset: 0, query, status: Option.none()})).total
 })
 
+// An organizer that splits a tag of 61 notes, the first half under this definition.
+function splitting(definition: string) {
+	return Layer.mock(Organizer, {
+		split: input =>
+			Effect.succeed({
+				tags: [
+					{definition, name: 'laptops', notes: pipe(input.notes, Array.take(30), Array.map(Struct.get('id')))},
+					{
+						definition: 'Stationary',
+						name: 'desktops',
+						notes: pipe(input.notes, Array.drop(30), Array.map(Struct.get('id')))
+					}
+				]
+			})
+	})
+}
+
 it.layer(fixture)(test =>
 	test.effect(
 		'splits a crowded tag into two searchable ones',
@@ -66,26 +83,12 @@ it.layer(fixture)(test =>
 			)
 			yield* Effect.provideContext(balanceTags(), failing)
 			assert.strictEqual(yield* count('#hardware'), 61)
-			const organizer = yield* Layer.build(
-				Layer.mock(Organizer, {
-					split: input =>
-						Effect.succeed({
-							tags: [
-								{
-									definition: 'Portable',
-									name: 'laptops',
-									notes: pipe(input.notes, Array.take(30), Array.map(Struct.get('id')))
-								},
-								{
-									definition: 'Stationary',
-									name: 'desktops',
-									notes: pipe(input.notes, Array.drop(30), Array.map(Struct.get('id')))
-								}
-							]
-						})
-				})
-			)
-			yield* Effect.provideContext(balanceTags(), organizer)
+			// So does one with a definition no tag can hold.
+			for (const definition of ['', String.repeat('a', 241)]) {
+				yield* Effect.provideContext(balanceTags(), yield* Layer.build(splitting(definition)))
+				assert.strictEqual(yield* count('#hardware'), 61)
+			}
+			yield* Effect.provideContext(balanceTags(), yield* Layer.build(splitting('Portable')))
 			assert.strictEqual(yield* count('laptops'), 30)
 			assert.strictEqual(yield* count('#desktops'), 31)
 			assert.strictEqual(yield* count('#cooking'), 5)

@@ -133,9 +133,13 @@ it('takes nothing from an Italo run that did something later than now', () => {
 })
 
 // An Italo run of two calls whose departure was never recorded.
-function reachedItalo(clocks: {arrives: string; came: string; leaves: string}, ends: [number, number], now: number) {
+function reachedItalo(
+	clocks: {arrives: string; came?: string; gone?: string; leaves: string},
+	ends: [number, number],
+	now: number
+) {
 	const answer = Schema.decodeSync(Schema.fromJsonString(Italo.fromItalo))(
-		`{"IsEmpty":false,"TrainSchedule":{"Distruption":{"DelayAmount":0,"Warning":false},"StazionePartenza":{"ActualArrivalPlatform":"9","ActualArrivalTime":null,"ActualDepartureTime":null,"EstimatedArrivalTime":null,"EstimatedDepartureTime":"${clocks.leaves}","LocationDescription":"Milano Centrale"},"StazioniFerme":[{"ActualArrivalPlatform":null,"ActualArrivalTime":"${clocks.came}","ActualDepartureTime":null,"EstimatedArrivalTime":"${clocks.arrives}","EstimatedDepartureTime":null,"LocationDescription":"Bologna C.le"}],"StazioniNonFerme":[]}}`
+		`{"IsEmpty":false,"TrainSchedule":{"Distruption":{"DelayAmount":0,"Warning":false},"StazionePartenza":{"ActualArrivalPlatform":"9","ActualArrivalTime":null,"ActualDepartureTime":null,"EstimatedArrivalTime":null,"EstimatedDepartureTime":"${clocks.leaves}","LocationDescription":"Milano Centrale"},"StazioniFerme":[{"ActualArrivalPlatform":null,"ActualArrivalTime":"${clocks.came ?? ''}","ActualDepartureTime":"${clocks.gone ?? ''}","EstimatedArrivalTime":"${clocks.arrives}","EstimatedDepartureTime":null,"LocationDescription":"Bologna C.le"}],"StazioniNonFerme":[]}}`
 	)
 	return Option.map(
 		italoTracking(answer, train('Italo', 'Milano Centrale', ...ends), DateTime.makeUnsafe(now)),
@@ -155,6 +159,13 @@ it('dates every Italo clock by its own ride: a later stop once it was reached, a
 		reachedItalo({arrives: '17:00', came: '19:05', leaves: '07:00'}, [rome(7, 0), rome(17, 0)], rome(19, 10)),
 		Option.some(['arrived', Option.some(DateTime.makeUnsafe(rome(19, 5)))])
 	)
+	// Leaving the booked stop ends the ride, at no arrival time of its own.
+	const left = {arrives: '09:30', gone: '09:32', leaves: '08:00'}
+	assert.deepStrictEqual(
+		reachedItalo(left, [rome(8, 0), rome(9, 30)], rome(9, 33)),
+		Option.some(['arrived', Option.none()])
+	)
+	assert.deepStrictEqual(reachedItalo(left, [rome(8, 0), rome(9, 30)], rome(9, 20)), Option.none())
 })
 
 it('reads an Italo train that left just before midnight for a booking just after it', () => {

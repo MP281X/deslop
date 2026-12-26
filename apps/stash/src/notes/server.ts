@@ -171,13 +171,17 @@ export class Notes extends Context.Service<Notes>()('@deslop/stash/notes/server/
 				Effect.scoped,
 				withReactivity
 			),
-			// Deletes a note and its files for good, retiring its id so queued resends do not bring it back; one already gone fails.
+			// Deletes a note and its files for good, retiring its id so queued resends do not bring it back, also for a share deleted while it was on its way; one already gone fails.
 			remove: Effect.fn('Notes.remove')(
 				function* (id: NoteId) {
 					const gone = yield* pipe(
 						Effect.gen(function* () {
 							if (Option.isNone(yield* writes.findNote(id))) {
-								return yield* answered(NotesError.make({message: 'It was already gone.'}))
+								if (Option.isSome(yield* writes.retired(id))) {
+									return yield* answered(NotesError.make({message: 'It was already gone.'}))
+								}
+								yield* writes.retire({id, mergedInto: Option.none()})
+								return {folder: Option.none(), run: Option.none()}
 							}
 							const first = yield* writes.pictures.picture({noteId: id, position: 0})
 							yield* writes.remove(id)

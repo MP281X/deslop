@@ -132,6 +132,11 @@ function pictured(post: FxAnyPost) {
 	)
 }
 
+// A post's words, then what it shows.
+function written(post: FxAnyPost) {
+	return pipe([wordsOf(post), pictured(post)], Array.filter(String.isNonEmpty), Array.join('\n\n'))
+}
+
 // A block's entity ranges name entityMap entries by their key; links and code blocks live there.
 function said(post: FxAnyPost) {
 	return pipe(
@@ -250,20 +255,24 @@ export function conversationExtraction(
 	const media = Array.flatMap(plan.shown, post =>
 		pipe(post.media, Option.flatMap(Struct.get('all')), Option.getOrElse(Array.empty))
 	)
-	const photos = Array.dedupe(Array.flatMap([...plan.context, ...posts], photosOf))
+	const photos = Array.flatMap([...plan.context, ...posts], photosOf)
+	const own = Array.head(photosOf(plan.status))
+	// A video stands before the pictures of the posts around it, unless its post has a photo.
+	const cover = pipe(
+		Array.head(media),
+		Option.filter(item => item.type !== 'photo' && Option.isNone(own)),
+		Option.flatMap(Struct.get('thumbnail_url'))
+	)
 	return Extraction.make({
 		author: Option.some(plan.status.author.name),
-		image: Option.orElse(Array.head(photos), () =>
-			Option.map(Array.head(media), item => Option.getOrElse(item.thumbnail_url, () => item.url))
-		),
+		image: Option.firstSomeOf([own, cover, Array.head(photos)]),
 		text: pipe(
 			[
-				section('Earlier in the conversation', Array.map(plan.earlier, said)),
+				Option.match(cover, {onNone: Function.constant(''), onSome: src => `![Cover](${src})`}),
 				said(plan.status),
-				...Array.map(plan.followUps, post =>
-					pipe([wordsOf(post), pictured(post)], Array.filter(String.isNonEmpty), Array.join('\n\n'))
-				),
+				...Array.map(plan.followUps, written),
 				Option.match(plan.quote, {onNone: Function.constant(''), onSome: post => `Quoting ${said(post)}`}),
+				section('Earlier in the conversation', Array.map(plan.earlier, said)),
 				section('Linked posts', Array.map(posts, said)),
 				section(
 					"The author's answers to readers",
@@ -278,9 +287,9 @@ export function conversationExtraction(
 								Option.flatMap(parent => Option.flatten(parent.status)),
 								Option.flatMap(parentId => HashMap.get(plan.byId, parentId)),
 								Option.match({
-									onNone: () => wordsOf(answer),
+									onNone: () => written(answer),
 									onSome: question =>
-										`**${question.author.name} (@${question.author.screen_name})** wrote: ${wordsOf(question)}\nThe author answered: ${wordsOf(answer)}`
+										`**${question.author.name} (@${question.author.screen_name})** wrote: ${wordsOf(question)}\nThe author answered: ${written(answer)}`
 								})
 							)
 						)
@@ -293,18 +302,12 @@ export function conversationExtraction(
 						Array.filter(post => post.author.id !== plan.status.author.id),
 						Array.sort(byLikes),
 						// Likes tell which replies readers agreed with.
-						Array.map(post =>
-							pipe(
-								[
-									`**${post.author.name} (@${post.author.screen_name})**${Option.match(post.likes, {
-										onNone: Function.constant(''),
-										onSome: likes => `, ${likes} likes`
-									})}: ${wordsOf(post)}`,
-									pictured(post)
-								],
-								Array.filter(String.isNonEmpty),
-								Array.join('\n')
-							)
+						Array.map(
+							post =>
+								`**${post.author.name} (@${post.author.screen_name})**${Option.match(post.likes, {
+									onNone: Function.constant(''),
+									onSome: likes => `, ${likes} likes`
+								})}: ${written(post)}`
 						)
 					)
 				)

@@ -41,7 +41,7 @@ export class Rounds extends Context.Service<Rounds>()('@deslop/trips/rounds/serv
 				const before = yield* activities.list
 				const open = Array.getSomes(
 					Array.map(journeys, journey =>
-						Option.all({journey: Option.some(journey), window: activeWindow(journey, now)})
+						Option.all({journey: Option.some(journey), window: activeWindow(journey, now, before)})
 					)
 				)
 				// Between travel days nothing is shown, so Gateway is not asked who is signed in.
