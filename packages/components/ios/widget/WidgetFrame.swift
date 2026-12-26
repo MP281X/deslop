@@ -140,7 +140,7 @@ private struct GlanceView: View {
         AccessoryWidgetBackground()
         VStack(spacing: 1) {
           if let since {
-            Text(WidgetStamp.text(since)).font(.system(size: 9, weight: .medium)).lineLimit(1).minimumScaleFactor(0.6)
+            Text(WidgetStamp.text(since)).font(.system(size: 9, weight: .medium)).lineLimit(1).minimumScaleFactor(0.45)
           } else {
             WidgetIcon().frame(maxHeight: glance == nil ? 34 : 26)
           }
@@ -159,11 +159,11 @@ private struct GlanceView: View {
     default:
       VStack(alignment: .leading, spacing: 2) {
         // A save's own title goes on under itself.
-        Text(title).font(.headline).lineLimit(2).minimumScaleFactor(0.7).widgetAccentable()
+        Text(title).font(.headline).lineLimit(2).minimumScaleFactor(0.45).widgetAccentable()
         if let since {
           Label(WidgetStamp.text(since), systemImage: "clock").font(.subheadline)
         } else if let detail = glance?.detail {
-          Text(detail).font(.subheadline).foregroundStyle(.secondary).minimumScaleFactor(0.7)
+          Text(detail).font(.subheadline).foregroundStyle(.secondary).minimumScaleFactor(0.45)
         } else if let beats = glance?.beats, !beats.isEmpty {
           BeatsView(beats: beats, ink: .primary).frame(maxHeight: 22)
         }
@@ -214,7 +214,7 @@ private struct WidgetStamp: View {
       .labelStyle(.titleAndIcon)
       .font(.caption2.weight(.semibold))
       .lineLimit(1)
-      .minimumScaleFactor(0.6)
+      .minimumScaleFactor(0.45)
       .padding(.horizontal, 7)
       .padding(.vertical, 3)
       // A tinted Home Screen paints both in one colour.
@@ -233,7 +233,7 @@ struct WidgetNotice: View {
     VStack(alignment: .leading, spacing: 0) {
       // No larger than in the small one, whose pixels are large enough.
       WidgetIcon().frame(maxWidth: 160, maxHeight: 160).frame(maxWidth: .infinity, maxHeight: .infinity)
-      Text(text).font(.footnote.weight(.medium)).foregroundStyle(.secondary).minimumScaleFactor(0.7)
+      Text(text).font(.footnote.weight(.medium)).foregroundStyle(.secondary).minimumScaleFactor(0.45)
     }
     .padding(14)
   }
@@ -394,8 +394,8 @@ struct FigureView<Icon: View>: View {
   }
 
   @ViewBuilder private var readout: some View {
-    Text(scene.figure).font(.system(size: large, weight: .semibold)).lineLimit(1).minimumScaleFactor(0.6)
-    Text(scene.words).font(.system(size: small, weight: .medium)).opacity(0.75).lineLimit(1).minimumScaleFactor(0.7)
+    Text(scene.figure).font(.system(size: large, weight: .semibold)).lineLimit(1).minimumScaleFactor(0.45)
+    Text(scene.words).font(.system(size: small, weight: .medium)).opacity(0.75).lineLimit(1).minimumScaleFactor(0.45)
   }
 }
 
@@ -449,7 +449,7 @@ private struct TileLine: View {
         if !named { value.lineLimit(2).multilineTextAlignment(.trailing).frame(width: 74, alignment: .trailing) }
       }
       .lineLimit(1)
-      .minimumScaleFactor(0.7)
+      .minimumScaleFactor(0.45)
       .frame(maxHeight: .infinity)
       .contentShape(.rect)
     }
@@ -468,7 +468,7 @@ private struct TileSquare: View {
     WidgetLink(path: tile.link, spoken: tile.spoken) {
       VStack(spacing: 4) {
         TileFace(tile: tile, size: 32)
-        Text(tile.value).font(.system(size: text, weight: .medium)).lineLimit(1).minimumScaleFactor(0.7)
+        Text(tile.value).font(.system(size: text, weight: .medium)).lineLimit(1).minimumScaleFactor(0.45)
           .foregroundStyle(Color(health: tile.health, else: .primary))
         BeatsView(beats: tile.beats, ink: tile.ink).frame(maxHeight: 20)
       }
@@ -520,7 +520,7 @@ struct PictureView: View {
             GeometryReader { room in
               let place = room.frame(in: .named("widget"))
               // Clear of the stamp in the top right corner.
-              Text(picture.name).font(.caption.weight(.semibold)).minimumScaleFactor(0.6).padding(4)
+              Text(picture.name).font(.caption.weight(.semibold)).minimumScaleFactor(0.45).padding(4)
                 .padding(.top, stamped.map { place.maxX > $0.minX ? max(0, $0.maxY - place.minY) : 0 } ?? 0)
                 .frame(width: room.size.width, height: room.size.height)
             }

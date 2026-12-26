@@ -12,7 +12,12 @@ import WidgetKit
 private struct TripsWidget: Widget {
   var body: some WidgetConfiguration {
     homeWidget("The next rides.") { (scene: RideScene, _) in
-      if let ride = scene.rides.first { Journey(ride: ride, later: Array(scene.rides.dropFirst())) } else { WidgetNotice(text: "No trips") }
+      if let ride = scene.rides.first {
+        // Any larger and a long station's name is cut.
+        Journey(ride: ride, later: Array(scene.rides.dropFirst())).dynamicTypeSize(...DynamicTypeSize.xLarge)
+      } else {
+        WidgetNotice(text: "No trips")
+      }
     }
   }
 }
@@ -147,7 +152,7 @@ private struct Journey: View {
       }
     }
     .lineLimit(1)
-    .minimumScaleFactor(0.6)
+    .minimumScaleFactor(0.5)
     .padding(.trailing, family == .systemSmall ? 0 : 8)
     .frame(width: size.width - point.x - 26, height: 48, alignment: .leading)
     .position(x: point.x + 16 + (size.width - point.x - 26) / 2, y: point.y)
@@ -170,7 +175,7 @@ private struct Journey: View {
       .foregroundStyle(.secondary)
     }
     .lineLimit(1)
-    .minimumScaleFactor(0.6)
+    .minimumScaleFactor(0.5)
     .padding(.leading, x - 7.5)
     .padding(.trailing, 16)
   }
