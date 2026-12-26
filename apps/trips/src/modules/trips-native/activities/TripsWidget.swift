@@ -34,9 +34,11 @@ private struct RideScene: WidgetScene {
 
   var glance: WidgetGlance {
     guard let ride = rides.first else { return WidgetGlance(briefs: ["0"], title: "No trips") }
-    let more = ride.failed ?? ride.post.map { "\($0.label) \($0.value)" } ?? "to \(ride.to.place)"
+    let when = [ride.day, ride.from.time].compactMap(\.self).joined(separator: " ")
     return WidgetGlance(
-      briefs: [ride.day ?? ride.from.time], title: "\(ride.from.time) \(ride.from.place)", detail: [ride.day, more].compactMap(\.self).joined(separator: ", "))
+      briefs: [ride.failed ?? ride.day ?? ride.from.time],
+      title: ride.failed.map { "\(ride.from.place) \($0.lowercased())" } ?? "\(when) \(ride.from.place)",
+      detail: ride.failed == nil ? ride.post.map { "\($0.label) \($0.value)" } ?? "to \(ride.to.place)" : when)
   }
 
   // Between the two stops, right of the line.

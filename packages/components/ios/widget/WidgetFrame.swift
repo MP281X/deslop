@@ -129,9 +129,12 @@ private struct GlanceView: View {
   var body: some View {
     switch family {
     case .accessoryInline:
+      // The last one is short enough for any.
+      let detail = glance?.detail
+      let lines = since.map { at in [title, glance?.briefs.last ?? ""].map { "\($0) · \(WidgetStamp.text(at))" } }
       ViewThatFits(in: .horizontal) {
-        if let more = since.map(WidgetStamp.text) ?? glance?.detail { Text("\(title) · \(more)") }
-        Text(title)
+        // Two of them can read the same.
+        ForEach(Array((lines ?? [detail.map { "\(title) · \($0)" }, title, detail].compactMap(\.self)).enumerated()), id: \.offset) { Text($1) }
       }
     case .accessoryCircular:
       ZStack {
@@ -144,7 +147,7 @@ private struct GlanceView: View {
           }
           if let briefs = glance?.briefs {
             ViewThatFits(in: .horizontal) {
-              ForEach(briefs, id: \.self) { Text($0).fixedSize() }
+              ForEach(Array(briefs.enumerated()), id: \.offset) { Text($1).fixedSize() }
               Text(briefs.last ?? "").minimumScaleFactor(0.5)
             }
             .font(.system(size: 13, weight: .semibold))
@@ -156,7 +159,8 @@ private struct GlanceView: View {
       .dynamicTypeSize(.large)
     default:
       VStack(alignment: .leading, spacing: 2) {
-        Text(title).font(.headline).minimumScaleFactor(0.7).widgetAccentable()
+        // A save's own title goes on under itself.
+        Text(title).font(.headline).lineLimit(2).minimumScaleFactor(0.7).widgetAccentable()
         if let since {
           Label(WidgetStamp.text(since), systemImage: "clock").font(.subheadline)
         } else if let detail = glance?.detail {
@@ -292,7 +296,13 @@ struct FigureScene: WidgetScene {
   let tiles: [Tile]
   let words: String
 
-  var glance: WidgetGlance { WidgetGlance(briefs: ["\(figure) \(words)", figure], title: "\(figure) \(words)", beats: beats) }
+  // What needs a look says why. An ordinary day stands with its hours, or what comes first where the beats are none.
+  var glance: WidgetGlance {
+    if health != "fine" { return WidgetGlance(briefs: [figure], title: figure, detail: words) }
+    let hours = beats.count == 24 ? beats : []
+    return WidgetGlance(
+      briefs: ["\(figure) \(words)", figure], title: "\(figure) \(words)", detail: hours.isEmpty ? tiles.first?.spoken : nil, beats: hours)
+  }
 
   func free(_ family: WidgetFamily, in size: CGSize) -> CGRect {
     CGRect(x: 0, y: 0, width: family == .systemMedium && !tiles.isEmpty ? size.height : size.width, height: size.height)
@@ -383,7 +393,7 @@ struct FigureView<Icon: View>: View {
   }
 }
 
-private extension FigureScene.Tile {
+extension FigureScene.Tile {
   var ink: Color { tint.map { Color(light: $0.light, dark: $0.dark) } ?? .primary }
   var spoken: String { "\(name), \(value)" }
 }
