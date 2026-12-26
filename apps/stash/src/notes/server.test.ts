@@ -27,7 +27,7 @@ import {Reactivity} from 'effect/reactivity'
 import {SqlClient} from 'effect/sql'
 import {TestClock} from 'effect/testing'
 
-import {Capture, Image, NoteId, NotesError, Organization, TagName} from './contract.ts'
+import {Capture, Image, Lesson, NoteId, NotesError, Organization, TagName} from './contract.ts'
 import {WHOLE} from './pictures.ts'
 import type {Asked} from './pictures.ts'
 import {Runs} from './runs.ts'
@@ -102,37 +102,65 @@ const readWith = Effect.fnUntraced(function* (
 
 it.layer(notesLayer)(test =>
 	test.effect(
-		'matches Unicode word prefixes in any case',
+		'matches a word in any case and form',
 		Effect.fnUntraced(function* () {
-			yield* (yield* Notes).capture(Capture.make({id: FIRST, text: 'Über den Wolken'}))
-			for (const query of ['über', 'Über', 'ÜB']) assert.deepStrictEqual(yield* found(query), [FIRST])
+			yield* (yield* Notes).capture(Capture.make({id: FIRST, text: 'Über den Wolken, two sidebars'}))
+			for (const query of ['über', 'ÜBER', 'sidebar']) assert.deepStrictEqual(yield* found(query), [FIRST])
 		})
 	)
 )
 
 it.layer(notesLayer)(test =>
 	test.effect(
-		'searches every word and paginates matching notes newest first',
+		'finds the notes with any of the words and pages them from the best match, not the newest',
 		Effect.fnUntraced(function* () {
 			const notes = yield* Notes
 			const listing = yield* Listing
 			yield* notes.capture(Capture.make({id: FIRST, text: 'Lentils with cumin'}))
 			yield* notes.capture(Capture.make({id: SECOND, text: 'Cumin history'}))
-			const first = yield* listing.list({limit: 1, offset: 0, query: 'CUMIN', status: Option.none()})
-			assert.deepStrictEqual([Array.map(first.items, Struct.get('id')), first.total], [[SECOND], 2])
-			assert.deepStrictEqual(
-				Array.map(
-					(yield* listing.list({
-						limit: 1,
-						offset: Option.getOrThrow(first.next),
-						query: 'cumin',
-						status: Option.none()
-					})).items,
-					Struct.get('id')
-				),
-				[FIRST]
-			)
-			assert.deepStrictEqual(yield* found('cumin lentils !'), [FIRST])
+			yield* notes.capture(Capture.make({id: THIRD, text: 'Bread'}))
+			const page = {limit: 1, query: 'CUMIN lentils unheard !', status: Option.none()}
+			const first = yield* listing.list({...page, offset: 0})
+			assert.deepStrictEqual([Array.map(first.items, Struct.get('id')), first.total], [[FIRST], 2])
+			const rest = yield* listing.list({...page, offset: Option.getOrThrow(first.next)})
+			assert.deepStrictEqual(Array.map(rest.items, Struct.get('id')), [SECOND])
+			assert.deepStrictEqual(Array.map(yield* listing.items([FIRST, THIRD, SECOND]), Struct.get('id')), [
+				FIRST,
+				THIRD,
+				SECOND
+			])
+		})
+	)
+)
+
+it.layer(notesLayer)(test =>
+	test.effect(
+		'puts a word in the title before one in the written note, and that before one in the post',
+		Effect.fnUntraced(function* () {
+			const notes = yield* Notes
+			const read = Effect.fnUntraced(function* (id: NoteId, input: {document: string; note: string; title: string}) {
+				yield* notes.capture(Capture.make({id, text: `https://example.com/${id}`}))
+				yield* notes.read(id, {
+					author: Option.none(),
+					document: input.document,
+					organization: Organization.make({
+						lessons: [Lesson.make({heading: 'Layout', rule: 'Mind the gutter'})],
+						note: input.note,
+						summary: 'Summary',
+						tags: [TagName.make('interface')],
+						title: input.title
+					}),
+					pictures: [],
+					text: (yield* notes.get(id)).text
+				})
+			})
+			yield* read(FIRST, {document: 'A post', note: 'Short', title: 'Scrollbars'})
+			yield* read(SECOND, {document: 'A post', note: 'Room for a scrollbar', title: 'Pages'})
+			yield* read(THIRD, {document: 'scrollbar scrollbar scrollbar', note: 'Short', title: 'Pages'})
+			assert.deepStrictEqual(yield* found('scrollbar'), [FIRST, SECOND, THIRD])
+			assert.deepStrictEqual(yield* found('#interface'), [THIRD, SECOND, FIRST])
+			assert.strictEqual((yield* found('gutters')).length, 3)
+			assert.instanceOf(yield* Effect.flip(found('scrollbar #colours')), NotesError)
 		})
 	)
 )
@@ -148,7 +176,7 @@ it.layer(notesLayer)(test =>
 			assert.deepStrictEqual(yield* found('図書館'), [FIRST])
 			assert.deepStrictEqual(yield* found(String.normalize('NFD')('ガラス')), [FIRST])
 			assert.deepStrictEqual(yield* found('c++'), [SECOND])
-			assert.deepStrictEqual(yield* found('c'), [THIRD, SECOND])
+			assert.deepStrictEqual(yield* found('c'), [THIRD])
 		})
 	)
 )

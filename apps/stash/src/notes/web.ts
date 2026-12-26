@@ -31,7 +31,7 @@ function lineOf(note: NoteItem, site: string) {
 	)
 }
 
-// The notes search_notes found, the newest first after those that failed or wait for another try.
+// The notes search_notes found, in its order; without a query, those that failed or wait for another try come first.
 export function notesAnswer(
 	h: WebHost,
 	notes: readonly {readonly note: NoteItem; readonly picture: Option.Option<string>}[],
@@ -41,24 +41,24 @@ export function notesAnswer(
 		const title = Option.match(options.query, {onNone: () => noneOf('notes'), onSome: text => noneFor('notes', text)})
 		return Answer(h, {form: 'rows', items: [{key: 'none', lead: Mark(h, appIcon('stash')), title}]})
 	}
+	const rows = Array.map(notes, found => {
+		const mark = sourceMark(openTarget(found.note), {photo: Option.isSome(found.note.file)})
+		const failed = Option.isSome(found.note.retryAt) ? ('warning' as const) : ('error' as const)
+		return {
+			end: {text: ageOf(found.note.createdAt, options.now)},
+			key: found.note.id,
+			lead: Option.match(found.picture, {
+				onNone: () => Mark(h, {large: true, symbol: mark.symbol}),
+				onSome: src => Picture(h, src, {height: 36, width: 36})
+			}),
+			line: {text: lineOf(found.note, mark.label), tone: found.note.status === 'failed' ? failed : undefined},
+			title: titleOf(found.note)
+		}
+	})
 	return Answer(h, {
 		form: 'rows',
-		items: wrongFirst(
-			Array.map(notes, found => {
-				const mark = sourceMark(openTarget(found.note), {photo: Option.isSome(found.note.file)})
-				const failed = Option.isSome(found.note.retryAt) ? 'warning' : 'error'
-				return {
-					end: {text: ageOf(found.note.createdAt, options.now)},
-					key: found.note.id,
-					lead: Option.match(found.picture, {
-						onNone: () => Mark(h, {large: true, symbol: mark.symbol}),
-						onSome: src => Picture(h, src, {height: 36, width: 36})
-					}),
-					line: {text: lineOf(found.note, mark.label), tone: found.note.status === 'failed' ? failed : undefined},
-					title: titleOf(found.note)
-				}
-			})
-		),
+		// Words found the best match, so nothing goes before it.
+		items: Option.isNone(options.query) ? wrongFirst(rows) : rows,
 		total: options.total
 	})
 }
