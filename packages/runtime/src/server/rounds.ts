@@ -127,7 +127,11 @@ export function layerRounds(app: {readonly everything: boolean}) {
 				annotations: Context.add(options.annotations, Holding, Option.some(trace)),
 				parent
 			})
-			if (leads) trace.lead = Option.some(span)
+			if (leads) {
+				trace.lead = Option.some(span)
+				// Tells Scope that no kept success here is no sign of failing. A handshake's steps are kept with the requests that take them.
+				if (!handshake) span.attribute('quiet.dropped', true)
+			}
 			// Unsampled until it is kept, so an app this one calls records no answer to what is let go. A request's own span calls nobody, and says its route and status only while sampled.
 			const sampling: {sampled: boolean} = span
 			sampling.sampled = options.kind === 'server' || Option.contains(MutableRef.get(trace.kept), true)
