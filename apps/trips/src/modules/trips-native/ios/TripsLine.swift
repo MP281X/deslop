@@ -186,18 +186,15 @@ struct RideStretch: View {
   private func lit(_ ride: LineRide) -> Bool { beside.map { $0 == ride.id } ?? (ride.open != nil) }
   // The height its bend takes at the foot of the ride.
   private var tail: CGFloat { lanes.step + (open ? 64 : 44) }
-  // What leaves is gone before what comes is read, so no two words stand on one another.
-  private static var swap: AnyTransition { .asymmetric(
-    insertion: .opacity.animation(Motion.swap?.delay(0.1)), removal: .opacity.animation(Motion.swap?.speed(2))) }
 
   var body: some View {
     VStack(alignment: .leading, spacing: 0) {
       // The line stays whole under what comes and goes on the way to the ride.
       VStack(alignment: .leading, spacing: 0) { arriving }
         .background { Track.solid(Ink.track).line(lanes.x(leg)).padding(.top, before == nil ? 20 : 0) }
-      // And while the words on it change.
+      // And while the words on it change, at once: faded, they left the ride empty on the way.
       VStack(spacing: 0) {
-        if open { opened.padding(.bottom, last ? 28 : tail).transition(Self.swap) } else { closed.transition(Self.swap) }
+        if open { opened.padding(.bottom, last ? 28 : tail).transition(.identity) } else { closed.transition(.identity) }
       }
       .background {
         Bend(from: lanes.x(leg), to: last ? lanes.x(leg) : lanes.x(leg + 1), tail: tail, on: last ? 1 : 80)
@@ -221,12 +218,12 @@ struct RideStretch: View {
       stop(before.to, change: before.change, lit: lit(before) || bright && !stands, above: .solid(lit(before) ? .primary : Ink.track),
         below: waits ? waiting : stands ? .dashed(Ink.track) : own)
     }
-    if waits, let left = ride.left { timeLeft(left).padding(.bottom, 2).background { waiting.line(lanes.x(leg)) }.transition(Self.swap) }
+    if waits, let left = ride.left { timeLeft(left).padding(.bottom, 2).background { waiting.line(lanes.x(leg)) }.transition(.identity) }
     if stands {
       stop(ride.from, change: nil, lit: bright && !(open && ride.aboard), leaves: open, above: waits ? waiting : before == nil ? .none : reached ? .solid(Ink.track) : .dashed(Ink.track), below: ride.aboard && open ? .solid(Ink.track) : own)
-        .transition(Self.swap)
+        .transition(.identity)
     }
-    if open, ride.aboard, let left = ride.left { timeLeft(left).padding(.top, 14).background { here }.transition(Self.swap) }
+    if open, ride.aboard, let left = ride.left { timeLeft(left).padding(.top, 14).background { here }.transition(.identity) }
   }
 
   // Where the ride under way is: what it travelled is grey behind it.

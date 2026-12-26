@@ -313,6 +313,8 @@ private struct LinesPage: View {
     } regular: {
       regularPage
     }
+    // On two halves nothing is on its way: a ride is only lit, and the other half is the ride's at once.
+    .transaction(value: page) { if pose.wide || pose.tabletop { $0 = .still } }
     .onChange(of: page.opened, initial: true) { before, opened in
       // The first place is where it starts, not a way there.
       let first = before == opened
@@ -422,8 +424,6 @@ private struct LinesPage: View {
             .offset(thumb(bounds)).padding(.bottom, 12)
         }
       }
-      // Beside each other nothing is on its way: a ride is only lit, and the other half is the ride's at once.
-      .transaction(value: page) { if pose.wide { $0 = .still } }
       // A fold swaps the words a ride has here for those it has there at once.
       .transaction(value: pose.wide) { $0 = .still }
     }
