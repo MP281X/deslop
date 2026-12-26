@@ -171,12 +171,7 @@
 		left: calc(var(--x) * 100cqw);
 		width: calc(var(--width) * 100cqw);
 		height: calc(var(--height) * 100cqw);
-	}
-
-	/* A click lands on the panel under it, not on a box that reaches past. */
-	> .ui-tile,
-	> .ui-tile-cover {
-		clip-path: shape(from var(--outline), close);
+		clip-path: polygon(var(--outline));
 	}
 
 	.ui-tile-cover {
@@ -224,7 +219,7 @@
 		z-index: 2;
 		pointer-events: none;
 
-		> path:first-child {
+		> polygon:first-child {
 			stroke: color-mix(in srgb, var(--ink) 50%, var(--panel));
 		}
 	}
@@ -243,16 +238,7 @@
 		background: var(--panel);
 		/* Cut the panel back out of the focus ring, leaving the reading line above it. */
 		padding: calc(4px + var(--read, 0px));
-		clip-path: content-box
-			shape(
-				evenodd from -10px -10px,
-				hline to 120%,
-				vline to 120%,
-				hline to -10px,
-				close,
-				move to var(--outline),
-				close
-			);
+		clip-path: content-box polygon(evenodd, -10px -10px, 120% -10px, 120% 120%, -10px 120%, -10px -10px, var(--outline));
 	}
 	.ui-tile > a:focus-visible > .ui-tile-cover::after {
 		background: var(--ink);
