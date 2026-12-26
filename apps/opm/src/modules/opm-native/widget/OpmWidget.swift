@@ -22,8 +22,20 @@ private struct Page: View {
   @Environment(\.widgetFamily) private var family
   @Environment(\.widgetRenderingMode) private var mode
 
-  // The first panel is the largest.
+  // Few covers fill the page with the rows they need, the last one as wide as what is left of its row.
   private var rows: [Row] {
+    var (rows, left) = ([Row](), scene.shown(family).count)
+    for row in page where left > 0 {
+      rows.append(Row(ends: row.ends, cuts: Array(row.cuts.prefix(left - 1))))
+      left -= row.cuts.count + 1
+    }
+    guard family != .systemSmall, let end = rows.last?.ends else { return page }
+    let tall = 2 / (end.0 + end.1)
+    return rows.dropLast().map { Row(ends: ($0.ends.0 * tall, $0.ends.1 * tall), cuts: $0.cuts) } + [Row(ends: (1, 1), cuts: rows[rows.count - 1].cuts)]
+  }
+
+  // The first panel is the largest.
+  private var page: [Row] {
     switch family {
     case .systemMedium: [Row(ends: (0.58, 0.46), cuts: [(0.56, 0.6), (0.3, 0.24)]), Row(ends: (1, 1), cuts: [(0.7, 0.66), (0.32, 0.38)])]
     case .systemLarge:

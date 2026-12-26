@@ -334,11 +334,20 @@ struct FigureView<Icon: View>: View {
           .padding(.trailing, 16)
         }
       }
+    // Few leave the app itself the room of many.
+    case .systemLarge where !rest.isEmpty && rest.count < 4, .systemExtraLargePortrait where !rest.isEmpty && rest.count < 7:
+      VStack(spacing: 0) {
+        lead
+        VStack(spacing: 0) {
+          ForEach(Array(rest.enumerated()), id: \.offset) { TileLine(tile: $1, named: true).frame(height: 44) }
+        }
+        .padding([.horizontal, .bottom], 16)
+      }
     case .systemLarge where !scene.tiles.isEmpty:
       VStack(spacing: 6) {
         header
         Grid(horizontalSpacing: 14, verticalSpacing: 10) {
-          ForEach(0..<3, id: \.self) { row in
+          ForEach(0..<min(3, (rest.count + 2) / 3), id: \.self) { row in
             GridRow {
               ForEach(0..<3, id: \.self) { column in
                 let place = row * 3 + column
@@ -353,8 +362,6 @@ struct FigureView<Icon: View>: View {
       VStack(spacing: 4) {
         header
         ForEach(Array(rest.prefix(12).enumerated()), id: \.offset) { TileLine(tile: $1, named: true) }
-        // Few keep the height of many.
-        ForEach(0..<max(0, 6 - rest.count), id: \.self) { _ in Color.clear }
       }
       .padding(16)
     default: lead
