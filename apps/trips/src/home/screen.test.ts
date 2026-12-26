@@ -328,7 +328,9 @@ it('leaves from another station only when it is one, however a booking writes it
 })
 
 function factsOf(rides: readonly Ride[], now: DateTime.Utc) {
-	return Array.map(lines(rides, now)[0]?.rides[0]?.facts ?? [], fact => `${fact.label} ${fact.value}`)
+	return Array.map(lines(rides, now)[0]?.rides[0]?.facts ?? [], fact =>
+		Array.join([fact.label, fact.value, ...Option.toArray(fact.seenAt)], ' ')
+	)
 }
 
 it('counts nobody on board while a report made since the departure has the train at its platform', () => {
@@ -353,10 +355,9 @@ it('keeps the place of a platform not posted yet, and drops it once on board', (
 	assert.deepStrictEqual(factsOf([flight], at('17:30', 25)), ['Coach 3', 'Seat 12A'])
 	assert.deepStrictEqual(factsOf([ON_BOARD], NOW), ['Coach 8', 'Seat 7B'])
 	assert.deepStrictEqual(factsOf([first({checkedAt: DateTime.toEpochMillis(at('21:40'))})], at('22:05')), [
-		'Platform 9',
+		'Platform 9 21:40',
 		'Coach 8',
-		'Seat 7B',
-		'Seen 21:40'
+		'Seat 7B'
 	])
 	assert.deepStrictEqual(factsOf([second()], at('22:05')), ['Platform –', 'Coach 8', 'Seat 7B'])
 })

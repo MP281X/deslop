@@ -40,6 +40,8 @@ export type LineRideOptions = {
 		readonly label: string
 		// Not known, or only last seen there, so it stands back.
 		readonly quiet: boolean
+		// When it was last seen there.
+		readonly seenAt: Option.Option<string>
 		readonly tone: Option.Option<Tone>
 		readonly value: string
 	}[]
@@ -477,7 +479,8 @@ export function openStretch<M>(
 									h.dd.children(
 										fact.value,
 										// What its colour says.
-										Option.isSome(fact.tone) && h.span.class('ui-hidden').children(' changed')
+										Option.isSome(fact.tone) && h.span.class('ui-hidden').children(' changed'),
+										Option.getOrUndefined(Option.map(fact.seenAt, at => h.small.children(`at ${at}`)))
 									)
 								)
 						)

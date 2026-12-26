@@ -125,6 +125,11 @@ function timeLeft(leg: Leg, now: DateTime.Utc, options: {readonly connects: bool
 	return {spoken: `${span} to leave`, text: span, tone: near ? tone : Option.none<Tone>()}
 }
 
+// What an open ride says that is so and stays so.
+function plain(label: string) {
+	return (value: string) => ({label, quiet: false, seenAt: Option.none<string>(), tone: Option.none<Tone>(), value})
+}
+
 // One ride of a day's line, with all it says when it stands open.
 function lineRide(
 	day: TripDay,
@@ -139,8 +144,6 @@ function lineRide(
 	const soon = pipe(options.now, DateTime.distance(leg.departsAt), Duration.isLessThanOrEqualTo(COUNTED))
 	// Where to stand, until it leaves.
 	const post = Option.filter(card.post, () => !over && !aboard)
-	// Said last, so nothing moves once an answer says it holds now.
-	const seenAt = Option.flatMap(post, Struct.get('seenAt'))
 	const boards = Option.filter(leg.boarding, () => runs && !aboard)
 	const seat = Option.orElse(leg.seat, () => Option.liftPredicate('Any', () => card.anySeat))
 	const change: Option.Option<Said> = Option.filter(leg.onward, () => !over)
@@ -169,20 +172,20 @@ function lineRide(
 				Option.map(found => ({
 					label: leg.post,
 					quiet: Option.isSome(found.seenAt),
+					seenAt: found.seenAt,
 					tone: found.tone,
 					value: found.value
 				})),
 				// Not posted yet: its place is kept, so nothing moves when it is.
 				Option.orElse(() =>
-					Option.liftPredicate({label: leg.post, quiet: true, tone: Option.none<Tone>(), value: '–'}, () =>
+					Option.liftPredicate({...plain(leg.post)('–'), quiet: true}, () =>
 						Boolean.every([runs, !aboard, soon, leg.mode !== 'bus'])
 					)
 				)
 			),
-			Option.map(boards, value => ({label: 'Boards', quiet: false, tone: Option.none<Tone>(), value})),
-			Option.map(leg.coach, value => ({label: 'Coach', quiet: false, tone: Option.none<Tone>(), value})),
-			Option.map(seat, value => ({label: 'Seat', quiet: false, tone: Option.none<Tone>(), value})),
-			Option.map(seenAt, value => ({label: 'Seen', quiet: true, tone: Option.none<Tone>(), value}))
+			Option.map(boards, plain('Boards')),
+			Option.map(leg.coach, plain('Coach')),
+			Option.map(seat, plain('Seat'))
 		]),
 		failed: leg.failed,
 		from: {name: leg.from, time: leg.departs, was: leg.departsWas},
@@ -211,7 +214,12 @@ function lineRide(
 					Array.getSomes([
 						Option.map(post, found => `${leg.post} ${found.value}`),
 						Option.filter(labelled('Seat', leg.seat), () => options.twin),
-						Option.map(seenAt, at => `seen ${at}`)
+						// Last, so nothing moves once an answer says it holds now.
+						pipe(
+							post,
+							Option.flatMap(Struct.get('seenAt')),
+							Option.map(at => `seen ${at}`)
+						)
 					]),
 					Option.liftPredicate(Array.isReadonlyArrayNonEmpty),
 					Option.map(

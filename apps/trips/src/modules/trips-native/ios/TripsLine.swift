@@ -25,6 +25,8 @@ struct LineRide: Decodable, Equatable, Identifiable {
     var label: String
     // Not known, or only last seen there, so it stands back.
     var quiet: Bool
+    // When it was last seen there.
+    var seenAt: String?
     var tone: String?
     var value: String
   }
@@ -304,6 +306,7 @@ struct RideStretch: View {
         let row = type.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8)) : AnyLayout(HStackLayout(alignment: .top, spacing: 12))
         row {
           ForEach(ride.facts, id: \.label) { fact in
+            let seen = fact.seenAt.map { Text("at \($0)").font(.subheadline.weight(.medium)).foregroundStyle(Ink.rest).fixedSize() }
             VStack(alignment: .leading, spacing: 0) {
               Text(fact.label).font(.subheadline.weight(.medium)).foregroundStyle(Ink.rest).lineLimit(1).minimumScaleFactor(0.6)
                 // All in one size, however far the lane.
@@ -312,6 +315,10 @@ struct RideStretch: View {
                 .foregroundStyle(fact.quiet ? Ink.rest : Ink.of(fact.tone))
             }
             .frame(maxWidth: type.isAccessibilitySize ? .infinity : 104, alignment: .leading)
+            // It hangs in the room its bend leaves, or beside its label where each has a row of its own, so it moves nothing.
+            .overlay(alignment: type.isAccessibilitySize ? .topTrailing : .bottomLeading) {
+              seen.alignmentGuide(.bottom) { $0[.top] }
+            }
           }
         }
       }
