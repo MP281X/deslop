@@ -2,6 +2,7 @@ import {
 	Array,
 	Config,
 	Console,
+	DateTime,
 	Effect,
 	FileSystem,
 	Function,
@@ -266,7 +267,12 @@ export class Build extends Schema.Class<Build, {readonly brand: unique symbol}>(
 
 // The upload TestFlight holds for an app, as the newest GitHub deployment of `testflight-<app>` records it.
 export const Uploads = Schema.fromJsonString(
-	Schema.Array(Schema.Struct({payload: Schema.Struct({fingerprint: Schema.String, release: Schema.Int})}))
+	Schema.Array(
+		Schema.Struct({
+			created_at: Schema.DateTimeUtcFromString,
+			payload: Schema.Struct({fingerprint: Schema.String, release: Schema.Int})
+		})
+	)
 )
 
 const deployments = Effect.fnUntraced(function* (options: string[]) {
@@ -279,14 +285,18 @@ const deployments = Effect.fnUntraced(function* (options: string[]) {
 	return result.stdout
 })
 
+// A TestFlight build expires after 90 days, so its record counts for 85 and the next merge renews an unchanged app.
 // A change taken back uploads again: only the newest upload counts. A rerun of an older run never replaces a newer one's.
 export const inTestFlight = Effect.fn('ReleaseSteps.inTestFlight')(function* (build: Build) {
 	const release = yield* Config.Int('RELEASE_NUMBER')
+	const since = DateTime.subtract(yield* DateTime.now, {days: 85})
 	const held = Array.findFirst(
 		yield* Schema.decodeEffect(Uploads)(
 			yield* deployments(['--method', 'GET', '-f', `environment=testflight-${build.app}`, '-f', 'per_page=1'])
 		),
-		upload => upload.payload.release >= release || upload.payload.fingerprint === build.fingerprint
+		upload =>
+			upload.payload.release >= release ||
+			(upload.payload.fingerprint === build.fingerprint && DateTime.isGreaterThan(upload.created_at, since))
 	)
 	if (Option.isNone(held)) return false
 	yield* appendTo(

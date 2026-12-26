@@ -17,6 +17,7 @@ import {configureIPhone} from './iphone-files.ts'
 import {ReleaseError, run} from './release-steps.ts'
 
 const IPHONE_EMBED = '.expo/embed'
+const PREBUILD = ['prebuild', '--platform', 'ios', '--no-install']
 
 export const NativeFingerprint = Schema.fromJsonString(
 	Schema.Struct({
@@ -65,11 +66,7 @@ const prepare = Effect.gen(function* () {
 	}
 	// Expo adds its build dependencies to the package the server ships. Keep them as devDependencies.
 	yield* Effect.onExit(
-		run('expo', ['prebuild', '--platform', 'ios', '--no-install'], {
-			env: {DESLOP_RUNTIME_VERSION: key},
-			extendEnv: true,
-			stdout: 'inherit'
-		}),
+		run('expo', PREBUILD, {env: {DESLOP_RUNTIME_VERSION: key}, extendEnv: true, stdout: 'inherit'}),
 		() => fs.writeFileString('package.json', manifest)
 	)
 })

@@ -33,7 +33,7 @@ Publishable tools copy `tools/lint`'s publish fields and `pack.deps`, start at `
 
 ## Follow a release
 
-Merging to `main` publishes changed npm packages and starts TestFlight independently. Only apps whose [Expo fingerprint](../packages/runtime/README.md#iphone-builds) differs from their last upload need a Mac. While Macs work, further merges wait as one: the next run reads the latest `main` and the uploads that finished.
+Merging to `main` publishes changed npm packages and starts TestFlight independently. An app needs a Mac if its [Expo fingerprint](../packages/runtime/README.md#iphone-builds) changed or its last upload is 85 days old (builds expire after 90). While Macs work, further merges wait as one: the next run reads the latest `main` and the uploads that finished.
 
 - **Retry Apple:** `gh workflow run deploy.yaml` on `main`. One app's failure leaves the others to finish. If Apple accepted a build before recording failed, start a new run: Apple rejects duplicate build numbers. Uploaded ≠ processed: check TestFlight.
 - **Pre-merge:** push `testflight/<name>`; the next merge or manual upload restores `main`.
