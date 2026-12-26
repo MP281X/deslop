@@ -106,16 +106,13 @@ const tripsHome = packageView<TripsHomeEncoded>(
 )
 
 // The outline of the first ride, before the first answer.
-function bar(size: {readonly height?: number; readonly width?: number}) {
+function bar(width: Option.Option<number>, height: Option.Option<number>) {
 	return system
 		.Bone<never>()
 		.prop('cornerRadius', 6)
 		.prop('modifiers', [
 			Modifier.cases.foregroundStyle.make({style: PlatformColor('secondarySystemGroupedBackground')}),
-			Modifier.cases.frame.make({
-				height: Option.fromUndefinedOr(size.height),
-				width: Option.fromUndefinedOr(size.width)
-			})
+			Modifier.cases.frame.make({height, width})
 		])
 }
 
@@ -219,8 +216,9 @@ export function homeView(screen: TripsScreen, theme: Theme) {
 			content: () => unavailable<never>(system, {...noLines(screen.past), symbol: TRIPS_SYMBOL}),
 			read: screen.listRead,
 			retry: screen.reload,
-			waiting: () =>
-				system
+			waiting: () => {
+				const stops = system.Column<never>().prop('alignment', 'leading').prop('spacing', 20)
+				return system
 					.Stack<never>()
 					.prop('alignment', 'top')
 					.prop('spacing', 26)
@@ -229,18 +227,15 @@ export function homeView(screen: TripsScreen, theme: Theme) {
 						Modifier.cases.frame.make({maxHeight: Option.some(Infinity), maxWidth: Option.some(620)})
 					])
 					.children(
-						bar({width: 20}),
-						system
-							.Column<never>()
-							.prop('alignment', 'leading')
-							.prop('spacing', 20)
-							.children(
-								bar({height: 48, width: 160}),
-								bar({height: 28}),
-								bar({height: 44, width: 200}),
-								bar({height: 52})
-							)
+						bar(Option.some(20), Option.none()),
+						stops.children(
+							bar(Option.some(160), Option.some(48)),
+							bar(Option.none(), Option.some(28)),
+							bar(Option.some(200), Option.some(44)),
+							bar(Option.none(), Option.some(52))
+						)
 					)
+			}
 		})
 	)
 }
