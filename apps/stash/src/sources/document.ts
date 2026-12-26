@@ -5,9 +5,9 @@ import {clock} from '#media/media-text.ts'
 import type {Extraction} from '#notes/contract.ts'
 import {canonical, sourceOf} from '#notes/shared.ts'
 
-// An address can hold parentheses of its own, in pairs.
-const IMAGE = /!\[(?<alt>[^\]]*)\]\((?<target>(?:\([^()\s]*\)|[^)\s])+)\)/gu
-const LINK = /(?<!!)\[(?<text>[^\]]*)\]\((?<url>https?:\/\/(?:\([^()\s]*\)|[^)\s])+)\)/gu
+// An address can hold parentheses of its own, in pairs. One left open ends before the next link.
+const IMAGE = /!\[(?<alt>[^\]]*)\]\((?<target>(?:\([^()\s]*\)|(?!\]\()[^)\s])+)\)/gu
+const LINK = /(?<!!)\[(?<text>[^\]]*)\]\((?<url>https?:\/\/(?:\([^()\s]*\)|(?!\]\()[^)\s])+)\)/gu
 const ESCAPE = /%[\dA-F]{2}/giu
 // The start of a picture at the end of a text, wherever it was cut. Its words end at the next `![`, so a stray one hides no picture and costs no time.
 const HALF_PICTURE = /!(?:\[(?:(?!!\[)[^\]])*(?:\](?:\([^)]*)?)?)?$/u

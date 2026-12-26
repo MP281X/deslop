@@ -255,13 +255,13 @@ export function conversationExtraction(
 	const media = Array.flatMap(plan.shown, post =>
 		pipe(post.media, Option.flatMap(Struct.get('all')), Option.getOrElse(Array.empty))
 	)
-	const photos = Array.flatMap([...plan.earlier, ...posts], photosOf)
-	const own = Array.head(Array.flatMap(plan.shown, photosOf))
-	// A video with no photo beside it stands before the pictures of the posts around it.
+	const photos = Array.flatMap([...plan.context, ...posts], photosOf)
+	const own = Array.head(photosOf(plan.status))
+	// A video stands before the pictures of the posts around it, unless its post has a photo.
 	const cover = pipe(
 		Array.head(media),
-		Option.filter(() => Option.isNone(own)),
-		Option.map(item => Option.getOrElse(item.thumbnail_url, () => item.url))
+		Option.filter(item => item.type !== 'photo' && Option.isNone(own)),
+		Option.flatMap(Struct.get('thumbnail_url'))
 	)
 	return Extraction.make({
 		author: Option.some(plan.status.author.name),
