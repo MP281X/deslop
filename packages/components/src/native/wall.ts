@@ -15,8 +15,8 @@ import {PaneRead, READY} from '#src/shared/panes.ts'
 import {shellProblem} from '#src/shared/shell.ts'
 import {lastDay} from '#src/shared/squares.ts'
 import {APP_TINTS, iphonePalettes} from '#src/shared/tokens.ts'
-import {TilePress, Wall, partColor, plansOf, tileColor} from '#src/shared/wall.ts'
-import type {SmallTiles, Tile, WallScreenOptions} from '#src/shared/wall.ts'
+import {Tile, TilePress, Wall, partColor, plansOf, tileColor} from '#src/shared/wall.ts'
+import type {SmallTiles, WallScreenOptions} from '#src/shared/wall.ts'
 
 // What stands on the accent, as on the web.
 const ACTION_INK = {dark: '#000000', light: '#ffffff'} as const
@@ -97,14 +97,18 @@ function wallTiles(options: WallPageOptions, found: Wall, theme: Theme) {
 		)
 	})
 	const opened = Option.filter(standing(options.screen), id => !HashSet.has(holders, id))
-	const plans = plansOf(wall, opened, small)
+	const [pages, tiles] = Array.partition(Wall.drawn(wall, opened), tile =>
+		Tile.isPage(tile) ? Result.succeed(tile) : Result.fail(tile)
+	)
+	const plans = plansOf(tiles, opened)
 	const squared = Option.isSome(wall.squares)
-	const tiles = Array.map(Wall.drawn(wall, opened), tile => ({
+	const drawn = Array.map([...tiles, ...pages], tile => ({
 		...tileOf(tile, options, theme),
 		...(squared && {
 			cells: Option.getOrUndefined(Option.map(Wall.cells(wall, tile), lastDay)),
 			spoken: Wall.spoken(wall, tile)
-		})
+		}),
+		page: Tile.isPage(tile)
 	}))
 	const under = Array.map(small, tile => ({...tileOf(tile, options, theme), small: true}))
 	const view = wallView<never>()
@@ -115,7 +119,7 @@ function wallTiles(options: WallPageOptions, found: Wall, theme: Theme) {
 		.prop('narrow', encodeJson(plans.narrow))
 		.prop('opened', Option.getOrElse(opened, Function.constant('')))
 		.prop('running', options.screen.running)
-		.prop('tiles', encodeJson([...tiles, ...under]))
+		.prop('tiles', encodeJson([...drawn, ...under]))
 		.prop('wide', encodeJson(plans.wide))
 	// An empty tile opens nothing.
 	if (Option.isNone(options.screen.wall)) return view

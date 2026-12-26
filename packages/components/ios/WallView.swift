@@ -92,6 +92,10 @@ struct WallTile: Decodable, Equatable, Identifiable {
   let id: String
   let measures: [Measure]
   let name: String
+  // A page without an app of its own, lower than the others.
+  let page: Bool
+  // What broke it stopped by itself and nothing has shown it solved.
+  let past: Bool
   // None from an app whose own part is older than this view.
   let parts: [Part]?
   // When the highest bar of `hours` stood. None from an older JS bundle or when flat.
@@ -108,6 +112,8 @@ struct WallTile: Decodable, Equatable, Identifiable {
   let words: String
 
   var tone: Color { health.tone ?? .primary }
+  // All of it is red while it fails.
+  var fails: Bool { health == .broken && !past }
   // It only holds the place of one on its way.
   var waits: Bool { name.isEmpty }
 
@@ -171,9 +177,11 @@ struct WallView: ExpoSwiftUI.View {
   @State private var shown: SheetCard?
   // Tile ids sent by a sideways swipe, waiting for JS to echo them back so stale echoes never yank the pager.
   @State private var asked: [String] = []
+  // What the wall was last drawn from, and kept to while a finger is on a tile, so none moves from under it.
+  @State private var fed: Feed?
+  @State private var pressed = false
   // Where each card was left, until another is chosen.
   @State private var places = CardPlaces()
-  @State private var seeded = false
 
   init(props: WallProps) {
     self.props = props
@@ -276,10 +284,10 @@ struct WallView: ExpoSwiftUI.View {
       .padding(.horizontal, 10)
       .padding(.vertical, 8)
     } else if let lead = tiles.first {
-      TabletopLead(tile: lead) {
+      TabletopLead(tile: lead, open: {
         withTransaction(.still) { tapped = lead.id }
         pick(lead.id)
-      }
+      }, hears: { pressed = $0 })
     }
   }
 
@@ -298,9 +306,10 @@ struct WallView: ExpoSwiftUI.View {
       let leads = at == 0 && (tile.health != .fine || plan.lead != WallPlan.none.lead)
       return (tile: tile, leads: leads, id: slotId(tile, leads: leads))
     }
+    let closed = entries.map(\.tile).filter { $0.id != beside }
     let margin: CGFloat = 10
     return WallLayout(
-      plan: plan, small: entries.count { $0.tile.small && $0.tile.id != beside }, opens: !beside.isEmpty,
+      plan: plan, pages: closed.count(where: \.page), small: closed.count(where: \.small), opens: !beside.isEmpty,
       fold: pose?.fold.map { $0 - margin }
     ) {
       ForEach(entries, id: \.id) { entry in
@@ -373,11 +382,12 @@ struct WallView: ExpoSwiftUI.View {
       try? await Task.sleep(for: .seconds(1))
       if !Task.isCancelled { asked.removeAll() }
     }
-    .onChange(of: Feed(tiles: props.tiles, opened: props.opened, narrow: props.narrow, wide: props.wide), initial: true) { before, now in
-      let first = !seeded
-      seeded = true
+    .onChange(of: pressed ? fed : Feed(tiles: props.tiles, opened: props.opened, narrow: props.narrow, wide: props.wide), initial: true) { before, now in
+      guard let now else { return }
+      let first = fed == nil
+      fed = now
       var external = false
-      if !first, before.opened != now.opened {
+      if !first, before?.opened != now.opened {
         if let at = asked.firstIndex(of: now.opened) {
           asked.removeSubrange(...at)
         } else {
@@ -412,7 +422,7 @@ struct WallView: ExpoSwiftUI.View {
           if beside.isEmpty { withTransaction(.still) { tapped = tile.id } }
           pick(tile.id)
         } label: { TileFace(tile: tile, leads: leads && beside.isEmpty) }
-          .buttonStyle(TilePress())
+          .buttonStyle(TilePress { pressed = $0 })
           .disabled(tile.waits)
           .accessibilityLabel(tile.waits ? "Loading" : tile.spoken)
           .accessibilityHidden(tile.waits && tile.id != tiles.first?.id)
@@ -422,7 +432,7 @@ struct WallView: ExpoSwiftUI.View {
     .frame(maxWidth: .infinity, maxHeight: .infinity)
     // What comes travels with its tile instead of waiting at its end.
     .geometryGroup()
-    .background(tile.health == .broken && !open ? tile.tone : Color(uiColor: .secondarySystemGroupedBackground))
+    .background(tile.fails && !open ? tile.tone : Color(uiColor: .secondarySystemGroupedBackground))
     .clipShape(open ? .opened : leads ? .lead : .tile)
     .modifier(Late(waits: tile.waits))
   }
@@ -461,7 +471,7 @@ struct WallView: ExpoSwiftUI.View {
   }
 }
 
-// How the small tiles stand under the others: in rows a finger can hit, the last one taking what is left.
+// How the pages and the small tiles stand under the others: in rows a finger can hit, the last one taking what is left.
 struct SmallPlan {
   static let gap: CGFloat = 8
   let count: Int
@@ -470,17 +480,21 @@ struct SmallPlan {
 
   init(count: Int, width: CGFloat) {
     let side = min(max(width * 0.148, 52), 84)
-    let most = max(1, Int((width + Self.gap) / (side + Self.gap)))
+    self.init(count: count, most: max(1, Int((width + Self.gap) / (side + Self.gap))))
+  }
+
+  init(count: Int, most: Int) {
     self.count = count
     rows = (count + most - 1) / most
     across = max(1, (count + rows - 1) / max(1, rows))
   }
 
-  // How high a row of large ones and one of small ones is, in so much height.
-  func heights(in height: CGFloat, large: Int) -> (large: CGFloat, small: CGFloat) {
-    let room = max(0, height - Self.gap * CGFloat(large + rows - 1))
-    let small = max(min(44, room / CGFloat(max(1, large + rows))), 0.47 * room / (CGFloat(large) + 0.47 * CGFloat(rows)))
-    return ((room - small * CGFloat(rows)) / CGFloat(max(1, large)), small)
+  // How high a row of large ones and one of small ones is, in so much height. The pages between them, `share` as high as a large one, count as part of the large.
+  func heights(in height: CGFloat, large: Int, pages: Int = 0, share: CGFloat = 0) -> (large: CGFloat, small: CGFloat) {
+    let room = max(0, height - Self.gap * CGFloat(large + pages + rows - 1))
+    let units = CGFloat(large) + share * CGFloat(pages)
+    let small = max(min(44, room / CGFloat(max(1, large + pages + rows))), 0.47 * room / (units + 0.47 * CGFloat(rows)))
+    return ((room - small * CGFloat(rows)) / max(1, units), small)
   }
 
   // The place of one of them, from the top left of the first.
@@ -491,9 +505,10 @@ struct SmallPlan {
   }
 }
 
-// The tiles fill the screen whatever its size: the lead takes its piece at the start, the rest the free cells after it, and the last one what is left. The small ones stand under them, and beside an opened one, which keeps the whole height and ends half a gap before the fold.
+// The tiles fill the screen whatever its size: the lead takes its piece at the start, the rest the free cells after it, and the last one what is left. The pages and then the small ones stand under them, and beside an opened one, which keeps the whole height and ends half a gap before the fold.
 private struct WallLayout: Layout {
   let plan: WallPlan
+  let pages: Int
   let small: Int
   let opens: Bool
   let fold: CGFloat?
@@ -504,7 +519,7 @@ private struct WallLayout: Layout {
   }
 
   func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-    let large = subviews.count - small
+    let large = subviews.count - pages - small
     // Swiped to in place, a card is there before the plan that counts with it.
     let beside = plan.columns - plan.lead.across
     let down = opens && beside > 0 ? max(1, (large + beside - 2) / beside) : plan.lead.down
@@ -516,15 +531,23 @@ private struct WallLayout: Layout {
     let width = (first.map { (bounds.width + gap - $0) / CGFloat(beside) } ?? share) - gap
     let left = opens ? lead : 0
     let under = SmallPlan(count: small, width: bounds.width - left)
-    let heights = under.heights(in: bounds.height, large: rows)
+    let lower = SmallPlan(count: pages, most: 3)
+    // The fewer of them share a row, the lower it is, so none is larger than one of the others.
+    let lowered = min(0.66, max(0.45, 0.66 * CGFloat(lower.across) / CGFloat(max(1, opens ? beside : plan.columns))))
+    let heights = under.heights(in: bounds.height, large: rows, pages: lower.rows, share: lowered)
     let cell = CGSize(width: width, height: heights.large)
     let free = (0..<rows * plan.columns).map { (column: $0 % plan.columns, row: $0 / plan.columns) }
       .filter { $0.column >= plan.lead.across || $0.row >= down }
-    for (at, view) in subviews.suffix(small).enumerated() {
-      let place = under.frame(at, width: bounds.width - left, height: heights.small)
-        .offsetBy(dx: bounds.minX + left, dy: bounds.minY + CGFloat(rows) * (cell.height + gap))
-      view.place(at: place.origin, proposal: ProposedViewSize(place.size))
+    let page = heights.large * lowered
+    let foot = bounds.minY + CGFloat(rows) * (cell.height + gap)
+    func stand(_ views: Subviews.SubSequence, _ plan: SmallPlan, height: CGFloat, top: CGFloat) {
+      for (at, view) in views.enumerated() {
+        let place = plan.frame(at, width: bounds.width - left, height: height).offsetBy(dx: bounds.minX + left, dy: top)
+        view.place(at: place.origin, proposal: ProposedViewSize(place.size))
+      }
     }
+    stand(subviews.dropFirst(large).prefix(pages), lower, height: page, top: foot)
+    stand(subviews.suffix(small), under, height: heights.small, top: foot + CGFloat(lower.rows) * (page + gap))
     for (at, view) in subviews.prefix(large).enumerated() {
       let leads = at == 0
       guard leads || at - 1 < free.count else { continue }
@@ -543,9 +566,13 @@ private struct WallLayout: Layout {
 
 // A tile under the finger, on a wall or in a list of them.
 struct TilePress: ButtonStyle {
+  var hears: (Bool) -> Void = { _ in }
+
   func makeBody(configuration: Configuration) -> some View {
     let pressed = configuration.isPressed
     configuration.label.scaleEffect(pressed && !Motion.still ? 0.965 : 1).opacity(pressed && Motion.still ? 0.6 : 1).animation(Motion.press, value: pressed)
+      .onChange(of: pressed) { hears(pressed) }
+      .onDisappear { hears(false) }
   }
 }
 
@@ -610,19 +637,27 @@ struct TileFace: View {
   private var face: some View {
     GeometryReader { room in
       let size = room.size
-      let red = tile.health == .broken
-      let side = min(size.width * (leads ? 0.24 : 0.38), size.height * (leads ? 0.24 : tile.health == .fine ? 0.4 : 0.32), 88)
+      let red = tile.fails
+      let fine = tile.health == .fine
+      let leads = leads && !fine
+      // A lead lower than it is wide has its number beside its icon.
+      let low = leads && size.width > size.height * 1.7
+      let side = min(size.width * (leads ? 0.24 : 0.38), size.height * (low ? 0.42 : leads ? 0.24 : fine ? 0.4 : 0.32), 88)
+      let top = low ? AnyLayout(HStackLayout(spacing: 16)) : AnyLayout(VStackLayout(spacing: size.height * 0.05))
       VStack(spacing: 0) {
         Spacer(minLength: 0)
-        TileIcon(icon: tile.icon, side: side).opacity(tile.dimmed ? 0.35 : 1)
-        Spacer(minLength: 0)
-        if tile.health != .fine {
-          TileFigure(tile: tile, height: leads ? size.height * (red ? 0.24 : 0.3) : 24, words: leads)
-            .foregroundStyle(red ? .white : tile.tone)
-          Spacer(minLength: 0)
+        // Nothing in it stretches, so the space is shared by what stands around it.
+        top {
+          TileIcon(icon: tile.icon, side: side).opacity(tile.dimmed ? 0.35 : 1)
+          if !fine {
+            TileFigure(tile: tile, height: low ? side * 0.8 : leads ? size.height * 0.24 : 24, words: leads, beside: low)
+              .foregroundStyle(red ? .white : tile.tone)
+          }
         }
+        .frame(maxWidth: low ? size.width * 0.82 : nil, alignment: .leading)
+        Spacer(minLength: 0)
         if let cells = tile.cells {
-          Squares(cells: cells, color: tile.color, onRed: red).frame(width: size.width * 0.89)
+          Squares(cells: cells, color: tile.color, onRed: red).frame(width: min(size.width * 0.89, size.height * 2.4))
         } else {
           TileDay(hours: tile.hours, color: tile.color, bins: size.width < 140 ? 12 : 24, onRed: red)
             .frame(width: size.width * 0.82, height: min(size.height * 0.2, size.width * 0.32))
@@ -665,14 +700,15 @@ struct TileIcon: View {
   }
 }
 
-// The one number, as large as its tile allows, and its words: under it where the whole tile is red, else beside it.
+// The one number, as large as its tile allows, and its words: beside it where the tile is low, else under it.
 private struct TileFigure: View {
   let tile: WallTile
   let height: CGFloat
   let words: Bool
+  let beside: Bool
 
   private var layout: AnyLayout {
-    tile.health == .broken ? AnyLayout(VStackLayout(spacing: 4)) : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 8))
+    beside ? AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 8)) : AnyLayout(VStackLayout(spacing: 4))
   }
 
   var body: some View {
@@ -680,12 +716,12 @@ private struct TileFigure: View {
       // Any tighter and the last digit loses its edge.
       Text(tile.figure).font(.figure(height)).tracking(-height * 0.02)
       if words {
-        Text(tile.words).font(.title2.weight(.semibold)).foregroundStyle(tile.health == .broken ? .white : .primary)
+        Text(tile.words).font(.title2.weight(.semibold)).foregroundStyle(tile.fails ? .white : .primary)
       }
     }
     .lineLimit(1)
     .minimumScaleFactor(0.3)
-    .padding(.horizontal, words ? 16 : 8)
+    .padding(.horizontal, beside ? 0 : words ? 16 : 8)
   }
 }
 

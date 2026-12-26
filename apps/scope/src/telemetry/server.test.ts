@@ -358,6 +358,102 @@ it.layer(layer)(test =>
 	)
 )
 
+// Runs of one route of Signal in a release, each with the one step it took, failed or not.
+const stepsRun = Effect.fnUntraced(function* (
+	version: string,
+	starts: readonly number[],
+	step: {readonly denied?: boolean; readonly failed: boolean; readonly name: string; readonly unknown?: boolean}
+) {
+	yield* (yield* Ingestion).ingestTraces(
+		yield* Schema.decodeEffect(TracesRequest)({
+			resourceSpans: [
+				{
+					resource: {
+						attributes: [
+							{key: 'service.name', value: {stringValue: '@deslop/signal-server'}},
+							{key: 'service.version', value: {stringValue: version}}
+						]
+					},
+					scopeSpans: [
+						{
+							spans: Array.flatMap(starts, start => {
+								const shared = {
+									endTimeUnixNano: `${(start + 1000) * 1_000_000}`,
+									startTimeUnixNano: `${start * 1_000_000}`,
+									status: {code: step.failed ? 2 : 0},
+									traceId: String.padStart(`${start}`, 32, '0')
+								}
+								return [
+									{...shared, name: 'GET /*', spanId: '1111111111111111'},
+									{
+										...shared,
+										attributes:
+											step.denied === true ? [{key: 'http.response.status_code', value: {intValue: 401}}] : [],
+										name: step.name,
+										parentSpanId: '1111111111111111',
+										spanId: '2222222222222222'
+									}
+								]
+							})
+						}
+					]
+				}
+			]
+		}),
+		step.unknown === true ? 'anonymous' : 'identified'
+	)
+})
+
+it.layer(layer)(test =>
+	test.effect(
+		'solves an incident only by a release newer than the one it failed in, which ran the same step without failing',
+		Effect.fnUntraced(function* () {
+			const minute = 60_000
+			const solved = Effect.map(readIncidents, read =>
+				Array.map(read.incidents, Struct.pick(['failures', 'failingSpan', 'solved']))
+			)
+			yield* TestClock.setTime(600 * minute)
+			yield* stepsRun('0.1.1', [minute], {failed: false, name: 'Pages.read'})
+			yield* stepsRun('0.1.2', [10 * minute, 11 * minute, 12 * minute], {failed: true, name: 'Pages.read'})
+			const standing = {failingSpan: Option.some('Pages.read'), failures: 3, solved: false}
+			assert.deepStrictEqual(yield* solved, [standing])
+			// The same release again, an older one first heard of now, another step, a refusal, somebody nobody knows, and a failure.
+			yield* stepsRun('0.1.2', [60 * minute], {failed: false, name: 'Pages.read'})
+			yield* stepsRun('0.1.0', [70 * minute], {failed: false, name: 'Pages.read'})
+			yield* stepsRun('0.1.10', [80 * minute], {failed: false, name: 'Pages.list'})
+			yield* stepsRun('0.1.10', [85 * minute], {denied: true, failed: true, name: 'Pages.read'})
+			yield* stepsRun('0.1.10', [90 * minute], {failed: false, name: 'Pages.read', unknown: true})
+			yield* stepsRun('0.1.10', [100 * minute], {failed: true, name: 'Pages.read'})
+			assert.deepStrictEqual(yield* solved, [standing])
+			yield* stepsRun('0.1.10', [110 * minute], {failed: false, name: 'Pages.read'})
+			assert.deepStrictEqual(yield* solved, [{...standing, solved: true}])
+		})
+	)
+)
+
+it.layer(layer)(test =>
+	test.effect(
+		'tells once it is quiet of the steps nothing has solved, and of the newest failure before that',
+		Effect.fnUntraced(function* () {
+			const minute = 60_000
+			const told = Effect.map(readIncidents, read =>
+				Array.map(read.incidents, Struct.pick(['failedAt', 'failures', 'failingSpan']))
+			)
+			yield* TestClock.setTime(13 * minute)
+			yield* stepsRun('0.1.1', [10 * minute, 11 * minute], {failed: true, name: 'Pages.read'})
+			yield* stepsRun('0.1.1', [12 * minute], {failed: true, name: 'Pages.list'})
+			assert.deepStrictEqual(yield* told, [
+				{failedAt: DateTime.makeUnsafe(12 * minute), failingSpan: Option.some('Pages.list'), failures: 3}
+			])
+			yield* TestClock.setTime(60 * minute)
+			yield* stepsRun('0.1.2', [30 * minute], {failed: false, name: 'Pages.list'})
+			assert.deepStrictEqual(yield* told, [
+				{failedAt: DateTime.makeUnsafe(11 * minute), failingSpan: Option.some('Pages.read'), failures: 2}
+			])
+		})
+	)
+)
+
 it.layer(layer)(test =>
 	test.effect(
 		'keeps an incident longer than a day under one id, across midnight too, from its first failure',

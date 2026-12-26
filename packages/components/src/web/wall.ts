@@ -7,6 +7,7 @@ import {
 	Equal,
 	FiberSet,
 	Function,
+	HashSet,
 	Number,
 	Option,
 	Predicate,
@@ -94,9 +95,10 @@ function labelsOf(hours: readonly Hour[]) {
 
 // One of its numbers over the range asked for, in the colour of what is wrong since that began.
 function rangeSteps(tile: Tile, timeline: Timeline, steps: readonly Option.Option<number>[]) {
+	const troubled = HashSet.fromIterable(timeline.troubled)
 	return Array.map(steps, (step, at) => ({
 		reach: Option.map(step, hundredths => hundredths / 100),
-		tone: Option.exists(timeline.troubled, from => at >= from) ? TONES[tile.health] : undefined
+		tone: HashSet.has(troubled, at) ? TONES[tile.health] : undefined
 	}))
 }
 
@@ -113,13 +115,17 @@ export function standing(tile: Tile) {
 function endOf(tile: Tile) {
 	return pipe(
 		tile.brief,
-		Option.filter(() => tile.health === 'fine'),
+		Option.filter(() => tile.health === 'fine' || Option.isSome(tile.past)),
 		Option.getOrElse(() => standing(tile))
 	)
 }
 
 // A tile as a box of squares: its mark, its name and number, and under them a band for each of these days, each square as opaque as it was busy then. The newest day is the last, so a box with less room leaves out the oldest. What nobody measured is left out.
-function squareBox<M>(h: Html.H<M>, tile: Tile, week: {readonly cells: string; readonly days: number}) {
+function squareBox<M>(
+	h: Html.H<M>,
+	tile: Tile,
+	week: {readonly cells: string; readonly days: number; readonly wide: boolean}
+) {
 	const outlines = pipe(
 		Array.fromIterable(week.cells),
 		Array.map((cell, at) => {
@@ -132,12 +138,17 @@ function squareBox<M>(h: Html.H<M>, tile: Tile, week: {readonly cells: string; r
 	)
 	return [
 		TileIcon(h, Tile.face(tile)),
-		h.span
-			.class('ui-row-name')
-			.children(
-				h.span.children(tile.name),
-				h.span.attr('data-tone', TONES[tile.health]).children(tile.health === 'fine' ? tile.figure : standing(tile))
-			),
+		h.span.class('ui-row-name').children(
+			h.span.children(tile.name),
+			h.span.attr('data-tone', TONES[tile.health]).children(tile.health === 'fine' ? tile.figure : standing(tile)),
+			...Option.toArray(
+				pipe(
+					tile.cause,
+					Option.filter(() => week.wide),
+					Option.map(cause => h.span.children(cause))
+				)
+			)
+		),
 		h
 			.el('svg')
 			.attrs({
@@ -216,16 +227,20 @@ function links<M>(
 		onNone: Function.constant(0),
 		onSome: squares => Squares.days(squares)
 	})
+	// What needs a look has two boxes, so the others stand one further on.
+	const wide = Option.isSome(options.wall.squares) && Option.exists(Array.head(tiles), tile => tile.health !== 'fine')
 	return Array.map(tiles, (tile, at) => {
 		const cells = Wall.cells(options.wall, tile)
-		const named = tile.health === 'fine' && !tile.dimmed ? `${tile.name}, fine` : tile.name
+		const fine = tile.health === 'fine'
+		const named = fine && !tile.dimmed ? `${tile.name}, fine` : tile.name
+		const told = fine ? endOf(tile) : standing(tile)
 		return options
 			.open(RowLink(h, Option.some(addressOf(Option.some(tile.id), options.range))), ROW_OPEN, tile.id)
 			.key(tile.id)
 			.class('ui-row')
 			.attrs({
 				'aria-current': options.chosen && Option.contains(options.shown, tile) ? 'true' : undefined,
-				'aria-label': Option.isSome(cells) ? Wall.spoken(options.wall, tile) : `${named}, ${endOf(tile)}`,
+				'aria-label': Option.isSome(cells) ? Wall.spoken(options.wall, tile) : `${named}, ${told}`,
 				'data-apart': pipe(
 					Array.get(tiles, Number.decrement(at)),
 					Option.filter(above => !Equal.equals(above.kind, tile.kind)),
@@ -234,14 +249,16 @@ function links<M>(
 				),
 				'data-beside': Option.isSome(cells) ? '' : undefined,
 				'data-dimmed': tile.dimmed ? '' : undefined,
+				'data-past': Option.isSome(tile.past) ? '' : undefined,
 				'data-row-link': '',
-				'data-shown': !options.chosen && Option.contains(options.shown, tile) ? '' : undefined
+				'data-shown': !options.chosen && Option.contains(options.shown, tile) ? '' : undefined,
+				'data-wide': wide && at === 0 ? '' : undefined
 			})
-			.style({...ink(tileColor(tile, options.app)), '--days': `${days}`, '--tiles': `${tiles.length}`})
+			.style({...ink(tileColor(tile, options.app)), '--days': `${days}`, '--tiles': `${tiles.length + (wide ? 1 : 0)}`})
 			.children(
 				...Option.match(cells, {
 					onNone: () => tileRow(h, tile),
-					onSome: week => squareBox(h, tile, {cells: week, days})
+					onSome: week => squareBox(h, tile, {cells: week, days, wide: wide && at === 0})
 				})
 			)
 	})
@@ -520,7 +537,7 @@ function openedTile<M>(
 // The same wall as a card in a chat, what needs a look first; one tile alone says why.
 export function WallCard<M>(h: Html.H<M>, options: {readonly app: string; readonly noun: string; readonly wall: Wall}) {
 	// What a tile holds stands on no wall, but may be all that was asked for.
-	const tiles = options.wall.tiles.length === 1 ? options.wall.tiles : Wall.ranked(options.wall)
+	const tiles = options.wall.tiles.length === 1 ? options.wall.tiles : Wall.drawn(options.wall)
 	const alone = tiles.length === 1
 	if (Array.every(tiles, Struct.get('dimmed'))) {
 		return Answer(h, {
@@ -594,7 +611,7 @@ function WallBones<M>(
 								.key(tile.id)
 								.class('ui-row')
 								.style({...ink(tileColor(tile, options.app)), '--days': `${WEEK_DAYS}`, '--tiles': `${tiles.length}`})
-								.children(...squareBox(h, tile, {cells: QUIET_WEEK, days: WEEK_DAYS}))
+								.children(...squareBox(h, tile, {cells: QUIET_WEEK, days: WEEK_DAYS, wide: false}))
 						))
 			)
 		)
@@ -618,7 +635,7 @@ export function WallPage(
 		pipe(
 			screen.wall,
 			Option.filter(wall => Option.isNone(wall.squares)),
-			Option.flatMap(wall => Array.head(Wall.ranked(wall))),
+			Option.flatMap(wall => Array.head(Wall.drawn(wall))),
 			Option.map(tile => ({on: tile, tile}))
 		)
 	)
@@ -647,7 +664,7 @@ export function WallPage(
 											})
 										)
 									),
-									rows: links(h, Wall.ranked(wall, screen.opened), {
+									rows: links(h, Wall.drawn(wall, screen.opened), {
 										app: options.app,
 										chosen: Option.isSome(chosen),
 										open: screen.selection.select,
