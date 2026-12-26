@@ -57,16 +57,21 @@ function zoom(event: MouseEvent) {
 	})
 }
 
-function lose(event: Event) {
-	if (event.target instanceof HTMLImageElement && String.isEmpty(event.target.alt)) {
-		event.target.toggleAttribute('hidden', true)
-	}
+// A later turn can be the first request for a lazy image. Its own retries must not start another round.
+function firstFailure(event: Event) {
+	if (!(event.target instanceof HTMLImageElement)) return false
+	event.target.toggleAttribute('hidden', String.isEmpty(event.target.alt))
+	return !event.target.hasAttribute('data-retried')
 }
 
-// A server restart need not take the browser offline. Only failed images are asked for again.
+// The stream can hide short restarts. Stop retrying missing files once it is healthy.
+const everySecond = Stream.tick('1 second')
+const attempts = Stream.take(everySecond, 4)
+
 function retry(dialog: HTMLDialogElement) {
 	for (const image of dialog.querySelectorAll('img')) {
 		if (image.complete && image.naturalWidth === 0) {
+			image.setAttribute('data-retried', '')
 			image.hidden = false
 			image.setAttribute('src', image.src)
 		}
@@ -194,7 +199,6 @@ const LightboxPlace = Mount.makeStream(
 			function doubleClick(event: MouseEvent) {
 				if (event.timeStamp - openedAt >= DOUBLE_CLICK_MS) zoom(event)
 			}
-			dialog.addEventListener('error', lose, true)
 			document.addEventListener('keydown', keydown)
 			dialog.addEventListener('click', click)
 			dialog.addEventListener('dblclick', doubleClick)
@@ -222,7 +226,6 @@ const LightboxPlace = Mount.makeStream(
 					if (dialog.isConnected || document.activeElement !== document.body) return
 					document.querySelector<HTMLElement>(rowOf(dialog))?.focus({preventScroll: true})
 				})
-				dialog.removeEventListener('error', lose, true)
 				document.removeEventListener('keydown', keydown)
 				dialog.removeEventListener('click', click)
 				dialog.removeEventListener('dblclick', doubleClick)
@@ -232,10 +235,11 @@ const LightboxPlace = Mount.makeStream(
 				arrivals.disconnect()
 			}
 		}).pipe(
-			// Cover the time before the notes stream notices a disconnect, then stop for a missing file.
+			Stream.merge(Stream.switchMap(changes, state => (state.connected ? attempts : everySecond))),
 			Stream.merge(
-				Stream.switchMap(changes, state =>
-					state.connected ? Stream.take(Stream.tick('1 second'), 4) : Stream.tick('1 second')
+				Stream.fromEventListener<Event>(dialog, 'error', true).pipe(
+					Stream.filter(firstFailure),
+					Stream.switchMap(Function.constant(attempts))
 				)
 			),
 			Stream.merge(Stream.fromEventListener(window, 'online')),

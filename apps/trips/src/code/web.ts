@@ -48,10 +48,8 @@ const squares = Effect.fnUntraced(function* (pixels: ImageData) {
 			columns,
 			x => dark(x, line),
 			(x, unit) => {
-				if (
-					MutableRef.get(corners).length >= 64 ||
-					Array.some(MutableRef.get(corners), p => Math.abs(p.x - x) < unit && Math.abs(p.y - line) < 2 * unit)
-				) {
+				const seen = MutableRef.get(corners)
+				if (seen.length >= 64 || Array.some(seen, p => Math.abs(p.x - x) < unit && Math.abs(p.y - line) < 2 * unit)) {
 					return
 				}
 				finders(
@@ -87,14 +85,9 @@ const squares = Effect.fnUntraced(function* (pixels: ImageData) {
 					function ink(x: number, y: number) {
 						return dark(Number.round(p.x + x * dx, 0), Number.round(p.y + y * dy, 0)) ? 1 : 0
 					}
-					return [
-						{
-							left: Number.min(p.x, q.x) - margin,
-							size: distance + 2 * margin,
-							top: Number.min(p.y, r.y) - margin,
-							tracks: ink(5, 3) + ink(3, 5)
-						}
-					]
+					const left = Number.min(p.x, q.x) - margin
+					const top = Number.min(p.y, r.y) - margin
+					return [{left, size: distance + 2 * margin, top, tracks: ink(5, 3) + ink(3, 5)}]
 				})
 			)
 		}),
