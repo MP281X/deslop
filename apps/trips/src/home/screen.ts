@@ -8,7 +8,7 @@ import type {TripsScreen} from '#app.ts'
 import type {Itinerary, TripDay} from '#itinerary/screen.ts'
 import type {Leg} from '#itinerary/shared.ts'
 import {CHECK_DEPARTURE, paceOf} from '#journey/shared.ts'
-import {PLACE_WORDS, daysBetween, labelled, samePlace} from '#rides/shared.ts'
+import {PLACE_WORDS, afterArrival, daysBetween, labelled, samePlace} from '#rides/shared.ts'
 
 const ERROR: Tone = 'error'
 const WARNING: Tone = 'warning'
@@ -137,7 +137,7 @@ function lineRide(
 	options: {readonly now: DateTime.Utc; readonly past: boolean; readonly twin: boolean}
 ) {
 	const card = legCard(leg)
-	const over = leg.past || !day.coming
+	const over = leg.past || afterArrival(leg.ride, options.now)
 	const runs = !over && Option.isNone(leg.failed)
 	const aboard = runs && !leg.still && DateTime.isGreaterThanOrEqualTo(options.now, leg.departsAt)
 	const soon = pipe(options.now, DateTime.distance(leg.departsAt), Duration.isLessThanOrEqualTo(COUNTED))
@@ -285,7 +285,7 @@ export function nextRides(board: Itinerary, now: DateTime.Utc) {
 					lines,
 					Array.take(at),
 					Array.flatMap(Struct.get('rides')),
-					Array.filter(ride => Option.isSome(ride.failed))
+					Array.filter(ride => Option.isSome(ride.failed) && !ride.over)
 				),
 				...rides
 			])

@@ -182,11 +182,12 @@ it('leaves the Island to the next day once a cancelled ride said so and gave way
 		props: ActivityProps.make(Struct.assign(ACTIVITY.props, {phase: 'cancelled' as const}))
 	})
 	const over = DateTime.addDuration(DEPARTS, Duration.days(1))
+	const handed = Activity.make({...ACTIVITY, endedAt: Option.some(DEPARTS)})
 	assert.deepStrictEqual(
 		[
 			leavesIsland([cancelled], [cancelled], DEPARTS, [said]),
 			leavesIsland([cancelled], [cancelled, replacement], DEPARTS, [Activity.make(ACTIVITY)]),
-			leavesIsland([cancelled], [cancelled, replacement], DEPARTS, [said]),
+			leavesIsland([cancelled], [cancelled, replacement], DEPARTS, [handed, said]),
 			leavesIsland([cancelled], [cancelled], over, [said]),
 			leavesIsland([RIDE], [RIDE], over, [Activity.make(ACTIVITY)])
 		],

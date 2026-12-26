@@ -154,7 +154,9 @@ function leadsOver(rides: readonly Ride[]) {
 			const leg = Option.getOrThrow(itinerary(rides, now).next)
 			const chat = Option.exists(
 				nextRides(itinerary(rides, now), now),
-				Array.some(ride => ride.id === leg.id)
+				card =>
+					Array.some(card, ride => ride.id === leg.id) &&
+					!Array.some(card, ride => Option.isSome(ride.failed) && ride.over)
 			)
 			const link = tripsWidget(rides, now).link
 			assert.deepStrictEqual(

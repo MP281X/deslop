@@ -99,6 +99,8 @@ const HoldOpenRide = Mount.make('DeslopHoldOpenRide', {}, (lines: HTMLElement) =
 	// How far down its side it stood, and when the page last scrolled.
 	const stood = MutableRef.make(0)
 	const moved = MutableRef.make(-SCROLL_MS)
+	// Which page this was: a ride that opens at the same address opens by itself.
+	const address = MutableRef.make(location.pathname)
 	const focused = MutableRef.make(Option.none<HTMLElement>())
 	const frame = MutableRef.make(0)
 	// When the browser last went back or forward, which returns to where the page stood, and the ride just pressed, which does not.
@@ -117,12 +119,6 @@ const HoldOpenRide = Mount.make('DeslopHoldOpenRide', {}, (lines: HTMLElement) =
 	function keep() {
 		MutableHashMap.set(LEFT, shapeOf(), Array.map(sides(), Struct.get('scrollTop')))
 	}
-	// Where it stood before with all it shows now, if ever.
-	function goBack() {
-		const left = MutableHashMap.get(LEFT, shapeOf())
-		Option.map(left, tops => Array.forEach(sides(), (side, at) => side.scrollTo({top: tops[at] ?? 0})))
-		return Option.isSome(left)
-	}
 	function press(event: Event) {
 		keep()
 		if (event.target instanceof Element) {
@@ -135,10 +131,6 @@ const HoldOpenRide = Mount.make('DeslopHoldOpenRide', {}, (lines: HTMLElement) =
 	function see(ride: Option.Option<HTMLElement>) {
 		MutableRef.set(looked, ride)
 		MutableRef.set(stood, Option.match(ride, {onNone: Function.constant(0), onSome: topOf}))
-	}
-	// Whoever comes back is at the open ride again.
-	function comeBack() {
-		see(opened())
 	}
 	// The first of its day under the day's date.
 	function show(ride: HTMLElement) {
@@ -163,9 +155,19 @@ const HoldOpenRide = Mount.make('DeslopHoldOpenRide', {}, (lines: HTMLElement) =
 			)
 		)
 	}
+	// Where it stood before with all it shows now, if ever.
+	function goBack() {
+		const left = MutableHashMap.get(LEFT, shapeOf())
+		Option.map(left, tops => Array.forEach(sides(), (side, at) => side.scrollTo({top: tops[at] ?? 0})))
+		look()
+		return Option.isSome(left)
+	}
 	function scrolled() {
 		if (MutableRef.get(width) !== innerWidth) return
-		MutableRef.set(moved, performance.now())
+		// What the page scrolled to by itself stands where it was put.
+		if (Option.exists(MutableRef.get(looked), ride => topOf(ride) !== MutableRef.get(stood))) {
+			MutableRef.set(moved, performance.now())
+		}
 		keep()
 		look()
 	}
@@ -181,7 +183,10 @@ const HoldOpenRide = Mount.make('DeslopHoldOpenRide', {}, (lines: HTMLElement) =
 		}
 		look()
 		// Whoever reads another one is left there when the next ride opens by itself.
-		const isReading = Option.isSome(here) && at !== idOf(before) && !navigator.userActivation.isActive
+		const isReading =
+			MutableRef.getAndSet(address, location.pathname) === location.pathname &&
+			Option.isSome(here) &&
+			at !== idOf(before)
 		// The same ride may be drawn anew as others of its day come and go, and the list stays where it is read.
 		const same = idOf(before) === idOf(found)
 		// Such as a deleted ride's row.
@@ -233,8 +238,9 @@ const HoldOpenRide = Mount.make('DeslopHoldOpenRide', {}, (lines: HTMLElement) =
 	return Effect.as(
 		Effect.acquireUseRelease(
 			Effect.sync(() => {
-				if (goBack()) look()
-				else Option.match(MutableRef.get(shown), {onNone: () => scrollerOf(lines).scrollTo({top: 0}), onSome: show})
+				if (!goBack()) {
+					Option.match(MutableRef.get(shown), {onNone: () => scrollerOf(lines).scrollTo({top: 0}), onSome: show})
+				}
 				if (MutableRef.getAndSet(TURNED, false)) {
 					hold(
 						Option.firstSomeOf([
@@ -248,7 +254,6 @@ const HoldOpenRide = Mount.make('DeslopHoldOpenRide', {}, (lines: HTMLElement) =
 				lines.addEventListener('contextmenu', menu)
 				page.addEventListener('click', press, true)
 				addEventListener('popstate', wentBack)
-				document.addEventListener('visibilitychange', comeBack)
 				page.addEventListener('focusin', focusIn)
 				// Whichever of them scrolls in the page's present shape.
 				page.addEventListener('scroll', scrolled, {capture: true, passive: true})
@@ -263,7 +268,6 @@ const HoldOpenRide = Mount.make('DeslopHoldOpenRide', {}, (lines: HTMLElement) =
 					lines.removeEventListener('contextmenu', menu)
 					page.removeEventListener('click', press, true)
 					removeEventListener('popstate', wentBack)
-					document.removeEventListener('visibilitychange', comeBack)
 					page.removeEventListener('focusin', focusIn)
 					page.removeEventListener('scroll', scrolled, true)
 				})

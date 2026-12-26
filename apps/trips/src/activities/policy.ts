@@ -124,11 +124,14 @@ export function activeWindow(journey: Journey, now: DateTime.Utc, activities: re
 	)
 }
 
-// Whether a day's cancelled ride gave way and its own activity said it was cancelled, so the next day's takes the Island.
+// Whether a day's cancelled ride gave way and its own running activity said it was cancelled, so the next day's takes the Island.
 export function leavesIsland(journey: Journey, rides: RideList, now: DateTime.Utc, activities: readonly Activity[]) {
 	const step = stepOf(journey, now)
 	if (step.phase !== 'cancelled' || !gaveWay(step.ride, rides, now)) return false
-	return !Array.some(activities, item => item.rideId === journey[0].id && item.props.phase !== 'cancelled')
+	return !Array.some(
+		activities,
+		item => item.rideId === journey[0].id && Option.isNone(item.endedAt) && item.props.phase !== 'cancelled'
+	)
 }
 
 // Per app: refresh the activity that covers the window, or start one with the app's push-to-start token; an ended one stays ended, and a day whose every ride is cancelled only shows its cancellation on a running one. A day's activities are kept under its first ride.
