@@ -29,6 +29,9 @@ import type {DocumentId, Ride, RideDocument, RideId} from '#rides/contract.ts'
 import {shownBoard} from '#rides/screen.ts'
 import {afterArrival, byDeparture, placeAndDay, titleOf} from '#rides/shared.ts'
 
+// How many tickets are read ahead: a few screens of rides.
+const LIKELY = 20
+
 // A ride and the day it is on, while the board has it.
 function rideIn(board: Itinerary, ride: Option.Option<RideId>) {
 	return Option.flatMap(ride, id => Option.map(dayOf(board, id), day => ({day, id})))
@@ -83,13 +86,19 @@ const Screen = definition.make({
 		)
 		const linked = Option.isSome(ticketLinkOf(model.route))
 		// The trips travelled stand on a page of their own, which a link to one of their rides opens too.
-		const past =
-			TripsRoute.isAnyOf(['Past'])(model.route) ||
-			Option.exists(Option.all({board, id}), asked => travelled(asked.board, asked.id))
-		// The day of the ride on show and that ride: the one chosen, else the one held while the clock runs, until the last one of its trip is over.
+		const list = TripsRoute.isAnyOf(['Past'])
+		const past = list(model.route) || Option.exists(Option.all({board, id}), asked => travelled(asked.board, asked.id))
+		// The day of the ride on show and that ride: the one chosen, here or before looking at the trips travelled, else the one held while the clock runs, until the last one of its trip is over.
+		const wanted = list(model.route)
+			? pipe(
+					model.behind,
+					Array.findLast(page => !list(page)),
+					Option.flatMap(targetOf)
+				)
+			: id
 		const open = Option.flatMap(board, found =>
 			pipe(
-				rideIn(found, linked ? Option.none() : id),
+				rideIn(found, linked ? Option.none() : wanted),
 				Option.orElse(() =>
 					Option.filter(
 						rideIn(found, model.held),
@@ -151,6 +160,7 @@ const Screen = definition.make({
 			Array.filter(doc => Option.exists(open, shown => shown.id === doc.rideId)),
 			Array.map(Struct.get('id'))
 		)
+		const lines = Option.match(board, {onNone: Array.empty<TripLine>, onSome: found => tripLines(found, now, {past})})
 		// With no trip ahead the last one's tickets are read only once it is opened.
 		const previewed =
 			Option.isSome(id) ||
@@ -182,6 +192,18 @@ const Screen = definition.make({
 						text: `${titleOf(ride)}, ${placeAndDay(ride)}${found.length === 1 ? '' : ` +${Number.decrement(found.length)}`}`
 					}))
 			),
+			// The ride these actions and codes are of while the trips travelled show with none of them open.
+			beside: pipe(
+				Option.all({board, open}),
+				Option.filter(() => Option.isNone(opened)),
+				Option.flatMap(found =>
+					pipe(
+						[...lines, ...tripLines(found.board, now, {past: false})],
+						Array.flatMap(Struct.get('rides')),
+						Array.findFirst(ride => ride.id === found.open.id)
+					)
+				)
+			),
 			closeTicket: p.part((el, event: string) => el.on(event, Message.ClosedTicket())),
 			// The codes a leg is boarded with, or that no ticket holds any: none while its tickets are still being read.
 			codes: (leg: RideId, scanned: (doc: DocumentId) => Option.Option<readonly TicketCode[]>) =>
@@ -203,9 +225,20 @@ const Screen = definition.make({
 			failure: Option.map(model.failure, failed =>
 				failureAlert({cause: failed.cause, dismiss: dismissed, title: Option.getOrUndefined(failed.title)})
 			),
-			lines: Option.match(board, {onNone: Array.empty<TripLine>, onSome: found => tripLines(found, now, {past})}),
+			// The tickets this device keeps for the first rides on the page, read before one of them is opened.
+			likely: pipe(
+				lines,
+				Array.flatMap(Struct.get('rides')),
+				Array.flatMap(ride => Array.filter(readable, doc => doc.rideId === ride.id && HashSet.has(kept, doc.id))),
+				Array.map(Struct.get('id')),
+				Array.dedupe,
+				Array.take(LIKELY)
+			),
+			lines,
 			// Waiting for the board, or it failed with nothing saved to show.
 			listRead: notFound ? READY : paneRead([awaited], {app: 'Trips', noun: 'trips'}),
+			// Every ticket of the board.
+			listed: Array.map(documents, Struct.get('id')),
 			local: read.local,
 			// How old the times are says more than when they were saved or that the server is away.
 			notice: read.local
@@ -304,7 +337,14 @@ export function TripsApp<V extends View.Elements, R>(
 	return app(elements, (h, screen) =>
 		TicketPreview(h, {
 			key: 'ticket-preview',
-			props: {ids: screen.previewIds, local: screen.local, ride: screen.opened, wanted: screen.previewed},
+			props: {
+				ids: screen.previewIds,
+				likely: screen.likely,
+				listed: screen.listed,
+				local: screen.local,
+				ride: screen.opened,
+				wanted: screen.previewed
+			},
 			view: preview =>
 				view(h, {...screen, preview, reload: (el, event) => screen.retry(screen.reload(el, event), event)})
 		})
