@@ -81,22 +81,25 @@ enum Thumbnails {
   }
 
   // A picture for the viewer, decoded away from the screen's own thread.
-  static func image(_ address: String, longest: Int = viewer, rest: Duration = .zero) async -> UIImage? {
-    // A restart breaks the connection, not the picture. Stop on a missing or unreadable file.
-    let data: Data
-    while true {
+  @MainActor static func image(_ address: String, longest: Int = viewer, rest: Duration = .zero, show: (UIImage?) -> Void) async {
+    // Keep the fallback while a restart breaks the connection. Stop on a missing or unreadable file.
+    while !Task.isCancelled {
       do {
-        data = try await Self.data(address, rest: rest)
-        break
-      } catch let error as URLError where ![.badURL, .badServerResponse, .cancelled].contains(error.code) {
-        do { try await Task.sleep(for: .seconds(1)) } catch { return nil }
-      } catch { return nil }
+        let data = try await Self.data(address, rest: rest)
+        let image = await Task.detached(priority: .userInitiated) {
+          let options = [kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceShouldCacheImmediately: true, kCGImageSourceThumbnailMaxPixelSize: longest] as CFDictionary
+          return CGImageSourceCreateWithData(data as CFData, nil).flatMap { CGImageSourceCreateThumbnailAtIndex($0, 0, options) }.map { UIImage(cgImage: $0) }
+        }.value
+        if !Task.isCancelled { show(image) }
+        return
+      } catch {
+        guard !Task.isCancelled else { return }
+        show(nil)
+        guard let error = error as? URLError, ![.badURL, .badServerResponse, .cancelled].contains(error.code) else { return }
+        try? await Task.sleep(for: .seconds(1))
+      }
     }
-    return await Task.detached(priority: .userInitiated) {
-      let options = [kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceCreateThumbnailWithTransform: true,
-        kCGImageSourceShouldCacheImmediately: true, kCGImageSourceThumbnailMaxPixelSize: longest] as CFDictionary
-      return CGImageSourceCreateWithData(data as CFData, nil).flatMap { CGImageSourceCreateThumbnailAtIndex($0, 0, options) }.map { UIImage(cgImage: $0) }
-    }.value
   }
 }
 

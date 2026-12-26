@@ -651,11 +651,11 @@ private struct SmallPicture<Rest: View>: View {
         missing = false
         onMissing?(false)
         guard let address else { return }
-        let loaded = await Thumbnails.image(address, longest: 320, rest: .milliseconds(200))
-        guard !Task.isCancelled else { return }
-        image = loaded
-        missing = loaded == nil
-        onMissing?(missing)
+        await Thumbnails.image(address, longest: 320, rest: .milliseconds(200)) { loaded in
+          image = loaded
+          missing = loaded == nil
+          onMissing?(missing)
+        }
       }
   }
 }
@@ -766,13 +766,14 @@ private struct ZoomScroll: UIViewRepresentable {
       task?.cancel()
       image?.image = Thumbnails.kept(picture)
       task = Task { @MainActor [weak self, weak scroll] in
-        let found = await Thumbnails.image(picture)
-        guard let self, !Task.isCancelled else { return }
-        if let found {
-          self.image?.image = found
-          if let scroll { self.layout(scroll) }
+        await Thumbnails.image(picture) { found in
+          guard let self else { return }
+          if let found {
+            self.image?.image = found
+            if let scroll { self.layout(scroll) }
+          }
+          self.missing.wrappedValue = self.image?.image == nil
         }
-        self.missing.wrappedValue = self.image?.image == nil
       }
     }
 
