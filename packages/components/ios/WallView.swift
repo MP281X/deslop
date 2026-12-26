@@ -371,7 +371,7 @@ struct WallView: ExpoSwiftUI.View {
   }
 
   var body: some View {
-    page.highPriorityGesture(WallHold(hour: hour))
+    page.gesture(WallHold(hour: hour))
     .overlay { HourClock(tiles: tiles) }
     .environment(hour)
     .onChange(of: pose?.window) { hour.end() }
