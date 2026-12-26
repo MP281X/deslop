@@ -101,8 +101,8 @@ struct LineLanes {
 
   let step: CGFloat
 
-  init(changes: Int, width: CGFloat, large: Bool) {
-    step = large ? 24 : min(changes == 1 ? 94 : 84, width * (changes == 1 ? 0.24 : 0.15))
+  init(changes: Int, width: CGFloat, large: Bool, tight: Bool = false) {
+    step = large ? 24 : tight ? 40 : min(changes == 1 ? 94 : 84, width * (changes == 1 ? 0.24 : 0.15))
   }
 
   func x(_ leg: Int) -> CGFloat { Self.start + step * CGFloat([0, 1, 2, 1][leg % 4]) }
@@ -166,15 +166,14 @@ struct RideStretch: View {
   let last: Bool
   let leg: Int
   let lanes: LineLanes
-  @ScaledMetric(relativeTo: .largeTitle) private var time: CGFloat = 50
-  @ScaledMetric(relativeTo: .largeTitle) private var number: CGFloat = 44
+  // The ride that stands beside the line, where there is room: here it is only lit, and no ride opens in its place.
+  var beside: String?
   @ScaledMetric(relativeTo: .title) private var station: CGFloat = 28
-  @ScaledMetric(relativeTo: .title) private var figure: CGFloat = 32
   @ScaledMetric(relativeTo: .title2) private var next: CGFloat = 21
-  @Environment(\.dynamicTypeSize) private var type
 
-  private var open: Bool { ride.open != nil }
-  private var own: Track { .solid(open ? .primary : Ink.track) }
+  private var open: Bool { beside == nil && ride.open != nil }
+  private var bright: Bool { lit(ride) }
+  private var own: Track { .solid(bright ? .primary : Ink.track) }
   // On the way there the platform is still ahead, so the time left stands before the station; once on board, after it.
   private var waits: Bool { open && !ride.aboard && ride.left != nil }
   // Its own station stands on the line where it opens the day, where it is open, and where the ride before it ends at another one.
@@ -182,6 +181,7 @@ struct RideStretch: View {
   // Once it is reached, the station where the open ride leaves says it alone.
   private var reached: Bool { open && before?.over == true && !ride.elsewhere }
   private var waiting: Track { .dashed(Ink.of(ride.left?.tone)) }
+  private func lit(_ ride: LineRide) -> Bool { beside.map { $0 == ride.id } ?? (ride.open != nil) }
   // The height its bend takes at the foot of the ride.
   private var tail: CGFloat { lanes.step + (open ? 64 : 44) }
   // What leaves is gone before what comes is read, so no two words stand on one another.
@@ -199,9 +199,9 @@ struct RideStretch: View {
       }
       .background {
         Bend(from: lanes.x(leg), to: last ? lanes.x(leg) : lanes.x(leg + 1), tail: tail, on: last ? 1 : 80)
-          .stroke(open ? Color.primary : Ink.track, lineWidth: LineLanes.thick)
+          .stroke(bright ? Color.primary : Ink.track, lineWidth: LineLanes.thick)
       }
-      if last { stop(ride.to, change: nil, lit: open, above: own, below: .none) }
+      if last { stop(ride.to, change: nil, lit: bright, above: own, below: .none) }
     }
     .frame(maxWidth: .infinity, alignment: .leading)
     // Its words shrink to fit the width, never the height it still has while it opens.
@@ -216,15 +216,15 @@ struct RideStretch: View {
   @ViewBuilder
   private var arriving: some View {
     if let before, !reached {
-      stop(before.to, change: before.change, lit: before.open != nil, above: .solid(before.open != nil ? .primary : Ink.track),
+      stop(before.to, change: before.change, lit: lit(before) || bright && !stands, above: .solid(lit(before) ? .primary : Ink.track),
         below: waits ? waiting : stands ? .dashed(Ink.track) : own)
     }
-    if waits, let left = ride.left { timeLeft(left, bottom: 2).background { waiting.line(lanes.x(leg)) }.transition(Self.swap) }
+    if waits, let left = ride.left { timeLeft(left).padding(.bottom, 2).background { waiting.line(lanes.x(leg)) }.transition(Self.swap) }
     if stands {
-      stop(ride.from, change: nil, lit: open && !ride.aboard, leaves: open, above: waits ? waiting : before == nil ? .none : reached ? .solid(Ink.track) : .dashed(Ink.track), below: ride.aboard && open ? .solid(Ink.track) : own)
+      stop(ride.from, change: nil, lit: bright && !(open && ride.aboard), leaves: open, above: waits ? waiting : before == nil ? .none : reached ? .solid(Ink.track) : .dashed(Ink.track), below: ride.aboard && open ? .solid(Ink.track) : own)
         .transition(Self.swap)
     }
-    if open, ride.aboard, let left = ride.left { timeLeft(left, bottom: 0).padding(.top, 14).background { here }.transition(Self.swap) }
+    if open, ride.aboard, let left = ride.left { timeLeft(left).padding(.top, 14).background { here }.transition(Self.swap) }
   }
 
   // Where the ride under way is: what it travelled is grey behind it.
@@ -240,13 +240,11 @@ struct RideStretch: View {
     circle.frame(width: 34, height: 34).padding(.leading, lanes.x(leg) - 17)
   }
 
-  private func timeLeft(_ left: LineRide.Said, bottom: CGFloat) -> some View {
-    Text(left.text).font(.figure(time)).monospacedDigit().foregroundStyle(Ink.of(left.tone))
-      .lineLimit(1).minimumScaleFactor(0.5)
-    .padding(.bottom, bottom)
-    .padding(.leading, lanes.words(leg))
-    .padding(.trailing, LineLanes.edge)
-    .frame(maxWidth: .infinity, alignment: .leading)
+  private func timeLeft(_ left: LineRide.Said) -> some View {
+    TimeLeft(left: left)
+      .padding(.leading, lanes.words(leg))
+      .padding(.trailing, LineLanes.edge)
+      .frame(maxWidth: .infinity, alignment: .leading)
   }
 
   // A name with its time at the end of the row, or under it where both do not fit.
@@ -298,8 +296,51 @@ struct RideStretch: View {
     }
   }
 
-  // The open ride itself: its number, where to board it and where to sit.
   private var opened: some View {
+    RideFacts(ride: ride)
+      .padding(.top, 20)
+      .padding(.leading, lanes.words(leg))
+      .padding(.trailing, LineLanes.edge)
+      .frame(maxWidth: .infinity, alignment: .leading)
+  }
+
+  // Any other ride: its number, when it leaves and what needs a look.
+  private var closed: some View {
+    let ink = bright ? Color.primary : Ink.rest
+    return VStack(alignment: .leading, spacing: 0) {
+      timed(ride.number, Group {
+        // Its own station already says it.
+        if !stands { Text(ride.from.time).monospacedDigit().foregroundStyle(ride.from.was == nil ? ink : Ink.of("error")).fixedSize() }
+      })
+      .font(.figure(next))
+      if let note = ride.note { Text(note.text).font(.subheadline.weight(.medium)).foregroundStyle(Ink.of(note.tone, else: Ink.rest)) }
+    }
+    .foregroundStyle(ink)
+    .padding(.vertical, 14)
+    .padding(.leading, last ? lanes.words(leg) : max(lanes.words(leg), lanes.words(leg + 1)))
+    .padding(.trailing, LineLanes.edge)
+    .frame(maxWidth: .infinity, minHeight: last ? 64 : tail, alignment: .leading)
+  }
+}
+
+// The time left, as large as the page has it.
+struct TimeLeft: View {
+  let left: LineRide.Said
+  @ScaledMetric(relativeTo: .largeTitle) private var size: CGFloat = 50
+
+  var body: some View {
+    Text(left.text).font(.figure(size)).monospacedDigit().foregroundStyle(Ink.of(left.tone)).lineLimit(1).minimumScaleFactor(0.5)
+  }
+}
+
+// The open ride itself: its number, where to board it and where to sit.
+struct RideFacts: View {
+  let ride: LineRide
+  @ScaledMetric(relativeTo: .largeTitle) private var number: CGFloat = 44
+  @ScaledMetric(relativeTo: .title) private var figure: CGFloat = 32
+  @Environment(\.dynamicTypeSize) private var type
+
+  var body: some View {
     VStack(alignment: .leading, spacing: 10) {
       Text(ride.number).font(.figure(number)).lineLimit(1).minimumScaleFactor(0.5)
       if !ride.facts.isEmpty {
@@ -323,27 +364,6 @@ struct RideStretch: View {
         }
       }
     }
-    .padding(.top, 20)
-    .padding(.leading, lanes.words(leg))
-    .padding(.trailing, LineLanes.edge)
-    .frame(maxWidth: .infinity, alignment: .leading)
-  }
-
-  // Any other ride: its number, when it leaves and what needs a look.
-  private var closed: some View {
-    VStack(alignment: .leading, spacing: 0) {
-      timed(ride.number, Group {
-        // Its own station already says it.
-        if !stands { Text(ride.from.time).monospacedDigit().foregroundStyle(ride.from.was == nil ? Ink.rest : Ink.of("error")).fixedSize() }
-      })
-      .font(.figure(next))
-      if let note = ride.note { Text(note.text).font(.subheadline.weight(.medium)).foregroundStyle(Ink.of(note.tone, else: Ink.rest)) }
-    }
-    .foregroundStyle(Ink.rest)
-    .padding(.vertical, 14)
-    .padding(.leading, last ? lanes.words(leg) : max(lanes.words(leg), lanes.words(leg + 1)))
-    .padding(.trailing, LineLanes.edge)
-    .frame(maxWidth: .infinity, minHeight: last ? 64 : tail, alignment: .leading)
   }
 }
 

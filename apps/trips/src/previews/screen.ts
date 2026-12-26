@@ -1,4 +1,4 @@
-import {Array, Effect, Equal, Option, Predicate, Record, Schema, Stream, pipe} from 'effect'
+import {Array, Effect, Equal, Filter, Function, Option, Predicate, Record, Schema, Stream, pipe} from 'effect'
 
 import {Component, Subscription, UiSchema} from 'effect/ui'
 
@@ -47,7 +47,18 @@ const preview = Effect.fnUntraced(
 const scan = Effect.fnUntraced(function* (id: DocumentId, ticket: {pages: readonly TicketCode[]; uri: string}) {
 	const device = yield* Handset
 	return PreviewMessage.Scanned({codes: yield* device.ticketCodes(ticket), id})
-}, Stream.fromEffect)
+})
+
+// One after another, so the phone stays quick. One that cannot be read now is read once its ride is opened.
+const scanAhead = Effect.fnUntraced(
+	function* (id: DocumentId) {
+		const device = yield* Handset
+		const reads = yield* TripsReads
+		return yield* scan(id, yield* device.previewDocument(id, reads.document(id), reads.rendered(id)))
+	},
+	Effect.scoped,
+	Effect.option
+)
 
 // The tickets of the trip on show: their pages, and the codes read off them once each and kept, so a trip looked at again shows its codes at once.
 export const TicketPreview = Component.define({
@@ -62,6 +73,10 @@ export const TicketPreview = Component.define({
 	name: 'TripsTicketPreview',
 	props: Schema.Struct({
 		ids: Schema.Array(DocumentId),
+		// The tickets read ahead.
+		likely: Schema.Array(DocumentId),
+		// All there are: codes are kept as long.
+		listed: Schema.Array(DocumentId),
 		local: Schema.Boolean,
 		ride: Schema.Option(RideId),
 		// Whether the tickets not read yet are to be.
@@ -101,9 +116,30 @@ export const TicketPreview = Component.define({
 		...Array.map($.props.ids, id => {
 			const found = $.model.results[id]
 			return Predicate.isNotUndefined(found) && Preview.is('Ready')(found) && Predicate.isUndefined($.model.codes[id])
-				? Subscription.make(`code:${id}`, scan(id, found))
+				? Subscription.make(`code:${id}`, Stream.fromEffect(scan(id, found)))
 				: undefined
+		}),
+		// Once the open ride's own are.
+		Array.isReadonlyArrayNonEmpty($.props.likely) &&
+		Array.every($.props.ids, id => {
+			const found = $.model.results[id]
+			return (
+				!$.props.wanted ||
+				Predicate.isNotUndefined($.model.codes[id]) ||
+				(Predicate.isNotUndefined(found) && Preview.is('Failed')(found))
+			)
 		})
+			? Subscription.make(
+					`likely:${Array.join($.props.likely, ',')}`,
+					pipe(
+						$.props.likely,
+						Array.filter(id => Predicate.isUndefined($.model.codes[id])),
+						Stream.fromIterable,
+						Stream.mapEffect(scanAhead),
+						Stream.filterMap(Filter.fromPredicateOption(Function.identity))
+					)
+				)
+			: undefined
 	],
 	update: {
 		Read: ($, message) =>
@@ -113,7 +149,7 @@ export const TicketPreview = Component.define({
 		Reset: $ =>
 			$.evolve({
 				// Nobody's codes outlive the board that listed them, such as after a sign-out.
-				codes: Array.isReadonlyArrayEmpty($.props.ids) ? {} : $.model.codes,
+				codes: Record.filter($.model.codes, (_, id) => Array.some($.props.listed, key => key === id)),
 				results: Record.filter(
 					$.model.results,
 					(result, id) => Array.some($.props.ids, key => key === id) && ($.props.local || !Preview.is('Failed')(result))
