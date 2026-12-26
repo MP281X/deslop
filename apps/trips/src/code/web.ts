@@ -42,7 +42,7 @@ const squares = Effect.fnUntraced(function* (pixels: ImageData) {
 	const rows = Array.range(1, pixels.height)
 	const corners = MutableRef.make(Array.empty<Corner>())
 	for (const y of Array.range(0, Number.decrement(Math.floor(pixels.height / 2)))) {
-		if (y % 64 === 0) yield* Effect.sleep('1 millis')
+		if (y > 0 && y % 128 === 0) yield* Effect.sleep('1 millis')
 		const line = y * 2
 		finders(
 			columns,
