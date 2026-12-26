@@ -6,14 +6,28 @@ import SwiftUI
 import UIKit
 import WidgetKit
 
-public class DeslopComponentsModule: Module {
-  private var monitor: NWPathMonitor?
-  // The interface the network is reached through, beneath any VPN; none while there is no network.
-  private var way: NWInterface?
-  private var started = false
+@MainActor public final class DeslopComponentsModule: Module, @unchecked Sendable {
+  private var monitor: Task<Void, Never>?
   private var folds: FoldWatch?
 
-  public func definition() -> ModuleDefinition {
+  private func connect() {
+    monitor?.cancel()
+    monitor = Task { [weak self] in
+      var previous: NWInterface?
+      var started = false
+      for await path in NWPathMonitor() {
+        guard !Task.isCancelled, let self else { return }
+        // Best first, so one that only stands by behind it changes nothing.
+        let ways = path.status == .satisfied ? path.availableInterfaces : []
+        let way = ways.first { $0.type != .other } ?? ways.first
+        if started, previous != way, way != nil { self.sendEvent("reconnected") }
+        started = true
+        previous = way
+      }
+    }
+  }
+
+  nonisolated public func definition() -> ModuleDefinition {
     Name("DeslopComponents")
     AsyncFunction("clearKeptPictures") {
       try KeptPictures.clear()
@@ -36,7 +50,7 @@ public class DeslopComponentsModule: Module {
 
     Events("reconnected", "folded")
     OnStartObserving("folded") {
-      DispatchQueue.main.async {
+      DispatchQueue.main.async { [self] in
         self.folds = FoldWatch { [weak self] in self?.sendEvent("folded", $0) }
       }
     }
@@ -46,31 +60,18 @@ public class DeslopComponentsModule: Module {
         self.folds = nil
       }
     }
+    OnDestroy { DispatchQueue.main.async { self.monitor?.cancel(); self.folds?.stop(); self.folds = nil } }
     OnAppEntersBackground {
       DispatchQueue.main.async { self.folds?.stop() }
       // What was just seen or changed in the app stands on the Home Screen too.
       WidgetCenter.shared.reloadAllTimelines()
     }
-    OnStartObserving("reconnected") {
-      let monitor = NWPathMonitor()
-      self.monitor = monitor
-      monitor.pathUpdateHandler = { [weak self, weak monitor] path in
-        guard let self, let monitor, monitor === self.monitor else { return }
-        // Best first, so one that only stands by behind it changes nothing.
-        let ways = path.status == .satisfied ? path.availableInterfaces : []
-        let way = ways.first { $0.type != .other } ?? ways.first
-        // Back from no network, or on another one, as from Wi-Fi to mobile data. The first answer is only where it starts.
-        if self.started, self.way != way, way != nil { self.sendEvent("reconnected") }
-        self.started = true
-        self.way = way
-      }
-      monitor.start(queue: .main)
-    }
+    OnStartObserving("reconnected") { DispatchQueue.main.async { self.connect() } }
     OnStopObserving("reconnected") {
-      self.monitor?.cancel()
-      self.monitor = nil
-      self.started = false
-      self.way = nil
+      DispatchQueue.main.async {
+        self.monitor?.cancel()
+        self.monitor = nil
+      }
     }
 
     ExpoUIView(RemoteImageView.self)
@@ -144,7 +145,7 @@ public extension View {
   return true
 }
 
-struct ReaderChrome: ViewModifier, Record {
+nonisolated struct ReaderChrome: ViewModifier, Record {
   @Field var hidden: Bool = false
   @State private var claim = UUID()
   var eventDispatcher: EventDispatcher?
@@ -156,7 +157,7 @@ struct ReaderChrome: ViewModifier, Record {
     self.eventDispatcher = eventDispatcher
   }
 
-  func body(content: Content) -> some View {
+  @MainActor func body(content: Content) -> some View {
     content
       // ExpoRootViewController owns the status bar; the nested SwiftUI host owns the toolbars.
       .onChange(of: hidden, initial: true) { _, hidden in
@@ -334,12 +335,12 @@ private final class ReaderSwipeBackView: UIView {
 }
 
 // The navigation stack whose pushed page holds this view, which the app's hosting controller wraps.
-private func navigationController(containing view: UIView) -> UINavigationController? {
+@MainActor private func navigationController(containing view: UIView) -> UINavigationController? {
   guard let root = view.window?.rootViewController else { return nil }
   return findNavigation(in: root, containing: view)
 }
 
-private func findNavigation(in controller: UIViewController, containing view: UIView) -> UINavigationController? {
+@MainActor private func findNavigation(in controller: UIViewController, containing view: UIView) -> UINavigationController? {
   // A deeper one first: the app's root is itself a navigation controller, and the stack holding the page is inside it.
   for child in controller.children {
     if let found = findNavigation(in: child, containing: view) { return found }

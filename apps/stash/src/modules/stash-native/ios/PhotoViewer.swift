@@ -508,7 +508,7 @@ struct PhotoViewer: View {
     }
     .environment(\.wordsWidth, stand.words)
     // Those beside the shown one ask for no picture before they are turned to.
-    .environment(\.placedPicture, isShown ? { enlarge($0, stand) } : nil)
+    .environment(\.placedPicture, isShown ? PlacedPicture { enlarge($0, stand) } : nil)
     .fixedSize(horizontal: false, vertical: true)
     .frame(maxWidth: .infinity, alignment: .leading)
   }
@@ -650,9 +650,11 @@ private struct PictureEdge: Shape {
   }
 }
 
+struct PlacedPicture { let show: (String) -> Void }
+
 extension EnvironmentValues {
   // Shows a picture placed among the words large; none where the save is not the one shown.
-  @Entry var placedPicture: ((String) -> Void)?
+  @Entry var placedPicture: PlacedPicture?
 }
 
 final class NotePictureProps: UIBaseViewProps {
@@ -678,7 +680,7 @@ struct NotePictureView: ExpoSwiftUI.View {
     let shape = max(props.shape, 0.2)
     let room = props.small ? CGSize(width: 72, height: 120) : CGSize(width: width, height: 360)
     let height = min(room.width / shape, room.height)
-    Button { enlarge?(props.picture) } label: {
+    Button { enlarge?.show(props.picture) } label: {
       SmallPicture(address: props.small ? "\(props.picture)&size=wall" : enlarge.map { _ in props.picture }, fill: props.small, longest: props.small ? 320 : 1600) { Color.clear }
         .frame(width: props.small ? room.width : height * shape, height: height)
         .background(Color(uiColor: .secondarySystemBackground))
