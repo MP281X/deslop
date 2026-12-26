@@ -33,6 +33,11 @@
 	overflow: hidden;
 }
 
+/* Let the browser offer Copy Link rather than copying the picture. */
+[data-app='stash'] .ui-tile-cover {
+	pointer-events: none;
+}
+
 .ui-tile-cover > img {
 	position: absolute;
 	inset: 0;
