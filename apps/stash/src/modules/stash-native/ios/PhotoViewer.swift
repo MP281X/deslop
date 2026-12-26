@@ -518,7 +518,7 @@ private struct SaveStand: Equatable {
   // Whether the screen keeps a strip beside the page for its clock, which then takes the buttons too.
   let strip: Bool
   let picture: CGSize
-  // How wide the picture's side is, in the middle of which it stands.
+  // How wide the picture's side is, at the end of which it stands.
   let side: CGFloat
   // How wide the facts are.
   let column: CGFloat
@@ -577,7 +577,7 @@ private struct SaveLayout: Layout {
     let gap = SaveStand.margin
     func height(_ part: Int, _ width: CGFloat) -> CGFloat { parts[part].sizeThatFits(ProposedViewSize(width: width, height: nil)).height }
     let under = stand.kind == .under
-    let picture = CGRect(origin: CGPoint(x: under ? (width - stand.picture.width) / 2 : gap + (stand.side - stand.picture.width) / 2, y: gap), size: stand.picture)
+    let picture = CGRect(origin: CGPoint(x: under ? (width - stand.picture.width) / 2 : gap + stand.side - stand.picture.width, y: gap), size: stand.picture)
     let x = under ? (width - stand.column) / 2 : gap + stand.side + gap
     let y = under && stand.picture != .zero ? picture.maxY + gap : gap
     let facts = CGRect(x: x, y: y, width: stand.column, height: height(1, stand.column))
