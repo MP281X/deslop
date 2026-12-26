@@ -103,7 +103,9 @@ export const noteWrites = Effect.fnUntraced(function* (sql: SqlClient.SqlClient,
 			retries = CASE WHEN ${options.counted ? 1 : 0} THEN retries + 1 ELSE 0 END WHERE id = ${id}`
 	}
 	const updateRead = SqlSchema.void({
-		Request: Note.update.mapFields(Struct.pick(['author', 'document', 'id', 'lessons', 'readAt', 'summary', 'title'])),
+		Request: Note.update.mapFields(
+			Struct.pick(['author', 'document', 'id', 'lessons', 'note', 'readAt', 'summary', 'title'])
+		),
 		execute: row => sql`UPDATE notes SET ${sql.update(row, ['id'])}, status = 'ready', issue = NULL, failure = NULL,
 			retries = 0, retryAt = NULL WHERE id = ${row.id}`
 	})
@@ -129,6 +131,29 @@ export const noteWrites = Effect.fnUntraced(function* (sql: SqlClient.SqlClient,
 		return true
 	}, Reactivity.mutation(CHANGED))
 
+	// What the organizer made of a note, filed under its tags. Its rules wait for the pages of those to take them.
+	const settle = Effect.fnUntraced(function* (
+		read: {author: Option.Option<string>; document: Option.Option<string>; id: NoteId},
+		organization: Organization
+	) {
+		const readAt = yield* asNotesError(nextReadAt)
+		yield* sql`DELETE FROM ${sql(NoteTag.table)} WHERE noteId = ${read.id}`
+		yield* Array.match(organization.tags, {
+			onEmpty: () => Effect.void,
+			onNonEmpty: tags => insertNoteTags(Array.map(tags, (tag, position) => ({noteId: read.id, position, tag})))
+		})
+		yield* updateRead({
+			...Struct.pick(organization, ['summary', 'title']),
+			...Struct.pick(read, ['author', 'document', 'id']),
+			lessons: Option.some(organization.lessons),
+			note: Option.some(organization.note),
+			readAt: Option.some(readAt)
+		})
+		yield* reindex(read.id)
+		// Saved, the note needs none of the answers it was made from.
+		yield* sql`DELETE FROM ${sql(NoteAnswer.table)} WHERE noteId = ${read.id}`
+	})
+
 	// The note read whole: its document, pictures and tags land together, after which its old pictures, whose folder this answers, go.
 	const writeRead = Effect.fnUntraced(function* (
 		id: NoteId,
@@ -143,27 +168,24 @@ export const noteWrites = Effect.fnUntraced(function* (sql: SqlClient.SqlClient,
 		const note = Option.getOrUndefined(yield* findNote(id))
 		// Its words are all that can have changed since then, and that change asked for a read of its own while it waited.
 		if (note?.text !== input.text) return Option.none<Folder>()
-		const readAt = yield* asNotesError(nextReadAt)
-		yield* sql`DELETE FROM ${sql(NoteTag.table)} WHERE noteId = ${id}`
-		yield* Array.match(input.organization.tags, {
-			onEmpty: () => Effect.void,
-			onNonEmpty: tags => insertNoteTags(Array.map(tags, (tag, position) => ({noteId: id, position, tag})))
-		})
 		// A shared photo is kept only once, so a read never replaces it.
 		const previous = yield* Option.isSome(note.file) ? Effect.succeedNone : pictures.replace(note, input.pictures)
-		yield* updateRead({
-			author: Option.orElse(input.author, () => note.author),
-			document: Option.some(input.document),
-			id,
-			lessons: Option.some(input.organization.lessons),
-			readAt: Option.some(readAt),
-			summary: input.organization.summary,
-			title: input.organization.title
-		})
-		yield* reindex(id)
-		// Saved, the note needs none of the answers it was made from.
-		yield* sql`DELETE FROM ${sql(NoteAnswer.table)} WHERE noteId = ${id}`
+		yield* settle(
+			{author: Option.orElse(input.author, () => note.author), document: Option.some(input.document), id},
+			input.organization
+		)
 		return previous
+	}, Reactivity.mutation(CHANGED))
+
+	// The note of one read before Stash wrote any, its page as it was. One read again or deleted meanwhile is left alone.
+	const writeAgain = Effect.fnUntraced(function* (
+		id: NoteId,
+		input: {organization: Organization; shapes: readonly Option.Option<number>[]}
+	) {
+		const note = Option.getOrUndefined(yield* findNote(id))
+		if (note?.status !== 'ready' || Option.isSome(note.note)) return
+		yield* pictures.measure(id, input.shapes)
+		yield* settle(note, input.organization)
 	}, Reactivity.mutation(CHANGED))
 
 	return {
@@ -204,6 +226,10 @@ export const noteWrites = Effect.fnUntraced(function* (sql: SqlClient.SqlClient,
 				Reactivity.mutation(CHANGED)
 			)
 		}),
+		// An old note the AI could not write keeps what it has; after three times it is left so.
+		leaveUnwritten: Effect.fnUntraced(function* (id: NoteId) {
+			yield* sql`UPDATE notes SET retries = retries + 1 WHERE id = ${id} AND status = 'ready' AND note IS NULL`
+		}, Reactivity.mutation(CHANGED)),
 		listTags,
 		pictures,
 		// The note read whole lands together or not at all, and watchers hear of it once it commits; a note removed meanwhile stays removed.
@@ -220,6 +246,8 @@ export const noteWrites = Effect.fnUntraced(function* (sql: SqlClient.SqlClient,
 			yield* restart(id, options)
 			yield* organizeLater(id)
 		}, Reactivity.mutation(CHANGED)),
+		rewrite: (id: NoteId, input: Parameters<typeof writeAgain>[1]) =>
+			pipe(writeAgain(id, input), sql.withTransaction, asNotesError),
 		share
 	}
 })

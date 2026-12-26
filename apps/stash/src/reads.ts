@@ -4,17 +4,20 @@ import {
 	Context,
 	Effect,
 	Function,
+	HashSet,
 	Layer,
 	MutableRef,
 	Option,
 	Predicate,
+	Record,
 	Schema,
 	Stream,
 	Struct,
+	Tuple,
 	pipe
 } from 'effect'
 
-import {AtomRpc} from 'effect/reactivity'
+import {Atom, AtomRpc} from 'effect/reactivity'
 import {Command} from 'effect/ui'
 
 import {Shell} from '@deslop/runtime/client/shell'
@@ -22,11 +25,13 @@ import {deviceView} from '@deslop/runtime/client/snapshot'
 import {RpcStream} from '@deslop/runtime/shared/rpc'
 import {WallRoute} from '@deslop/runtime/shared/wall'
 
-import {NoteId, NoteTile, NotesRpcs, TagMark} from '#notes/contract.ts'
+import {NoteId, NotePage, NoteTile, NotesRpcs, TagMark} from '#notes/contract.ts'
 import type {NotesError} from '#notes/contract.ts'
 
 // How many notes open offline, so that their copy stays inside what a device saves.
 const OFFLINE_NOTES = 1000
+// How many characters of what they say, a third of what a device saves.
+const OFFLINE_PAGES = 500_000
 
 // A save the share extension queued, named by the file it waits in.
 export type ShareId = typeof ShareId.Type
@@ -48,6 +53,33 @@ export class List extends Schema.Class<List, {readonly brand: unique symbol}>('s
 	revision: Schema.String,
 	tags: Schema.Array(TagMark)
 }) {}
+
+// What a device keeps: the list, and what the notes opened last say, the latest first.
+class Copy extends Schema.Class<Copy, {readonly brand: unique symbol}>('stash/Copy')({
+	list: List,
+	pages: Schema.Record(NoteId, NotePage)
+}) {
+	static next(previous: Option.Option<Copy>, list: List, opened: Record.ReadonlyRecord<string, NotePage>) {
+		const listed = HashSet.fromIterable<string>(Array.map(list.notes, Struct.get('id')))
+		const kept = Option.match(previous, {onNone: Record.empty<string, NotePage>, onSome: Struct.get('pages')})
+		return Copy.make({
+			list: List.make({...Struct.pick(list, ['revision', 'tags']), notes: Array.take(list.notes, OFFLINE_NOTES)}),
+			pages: pipe(
+				// The opened one stands first with what it says now.
+				{...opened, ...kept, ...opened},
+				Record.toEntries,
+				Array.filter(entry => HashSet.has(listed, entry[0])),
+				Array.mapAccum(0, (used, entry) => {
+					const size = used + entry[1].note.length + Record.size(entry[1].shapes) * 32
+					return [size, Option.liftPredicate(entry, () => size < OFFLINE_PAGES)]
+				}),
+				Tuple.get(1),
+				Array.getSomes,
+				Record.fromEntries
+			)
+		})
+	}
+}
 
 const makeReads = Effect.fnUntraced(function* () {
 	const shell = yield* Shell
@@ -76,21 +108,35 @@ const makeReads = Effect.fnUntraced(function* () {
 		)
 	})
 	yield* shell.connect(Client)
-	// What this device shows offline: the newest notes, their pictures kept apart from them.
-	const saved = yield* deviceView(shell, List, WallRoute, read =>
-		Option.map(read(list), whole =>
-			List.make({...Struct.pick(whole, ['revision', 'tags']), notes: Array.take(whole.notes, OFFLINE_NOTES)})
+	const pageAtoms = Atom.family((id: NoteId) =>
+		Atom.setIdleTTL(
+			shell.stream(Client, call => call('notes.page', {id})),
+			0
 		)
 	)
+	// Kept once the save has opened, whose motion a write would hold up.
+	const settledAtoms = Atom.family((id: NoteId) => Atom.debounce(pageAtoms(id), '2 seconds'))
+	// What this device shows offline: the newest notes, their pictures kept apart from them, and what those opened last say.
+	const saved = yield* deviceView(shell, Copy, WallRoute, (read, route, previous) => {
+		const id = Option.getOrUndefined(Option.flatMap(route.search.tile, Schema.decodeUnknownOption(NoteId)))
+		const page = Predicate.isUndefined(id) ? Option.none() : read(settledAtoms(id))
+		const opened = Predicate.isUndefined(id) || Option.isNone(page) ? {} : {[id]: page.value}
+		return Option.map(read(list), whole => Copy.next(previous, whole, opened))
+	})
 	MutableRef.set(
 		reopened,
-		Option.filter(saved.reopened, found => found.notes.length < OFFLINE_NOTES)
+		pipe(
+			saved.reopened,
+			Option.map(Struct.get('list')),
+			Option.filter(found => found.notes.length < OFFLINE_NOTES)
+		)
 	)
 
 	return {
 		account: shell.account,
 		capture: (id: NoteId, text: string) => shell.write(Client, call => call('notes.capture', {id, text})),
-		notes: saved.read(list, Option.some),
+		notes: saved.read(list, copy => Option.some(copy.list)),
+		page: Atom.family((id: NoteId) => saved.read(pageAtoms(id), copy => Record.get(copy.pages, id))),
 		remove: (id: NoteId) => shell.write(Client, call => call('notes.remove', {id})),
 		retry: (id: NoteId) => shell.write(Client, call => call('notes.retry', {id}))
 	}

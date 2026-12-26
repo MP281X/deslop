@@ -1,5 +1,4 @@
 import {
-	Number,
 	Array,
 	Cache,
 	Clock,
@@ -13,7 +12,6 @@ import {
 	Layer,
 	Option,
 	Predicate,
-	Record,
 	Result,
 	Schema,
 	Semaphore,
@@ -26,6 +24,7 @@ import {Digest} from 'effect/crypto'
 import {SqlClient, SqlSchema} from 'effect/sql'
 
 import {pictureReader} from './pictures.ts'
+import {askedOf} from './question.ts'
 
 import {MediaError} from '#media/contract.ts'
 import type {Still} from '#media/contract.ts'
@@ -33,11 +32,12 @@ import {Media} from '#media/server.ts'
 import type {Inspected} from '#media/server.ts'
 import {fitPictures, hasVideo, parseUrl, quoteOf, webUrl} from '#notes/content.ts'
 import {Extraction, NoteAnswer, NotesError, Organization, Picture} from '#notes/contract.ts'
-import type {Image, Note} from '#notes/contract.ts'
+import type {Image, Note, NoteId} from '#notes/contract.ts'
 import {Notes} from '#notes/server.ts'
+import {shapeOf} from '#notes/shape.ts'
 import {canonical, captureTarget, sourceOf} from '#notes/shared.ts'
 import {asNotesError} from '#notes/writes.ts'
-import {Linked, PictureSource, appended, canonicalOf, linksOf, picturesIn, section} from '#sources/document.ts'
+import {Linked, PictureSource, appended, canonicalOf, linksOf, renumberPictures, section} from '#sources/document.ts'
 import type {Draft, Found} from '#sources/document.ts'
 import {timeLimit} from '#sources/http.ts'
 import {Sources} from '#sources/server.ts'
@@ -92,6 +92,10 @@ function unreadablePhoto(cause = Option.none<unknown>()) {
 	return NotesError.make({cause, message: 'The saved photo could not be read.', reason: Option.some('UnreadablePhoto')})
 }
 
+function isPhotoPost(url: string) {
+	return sourceOf(url) === 'TikTok' && !hasVideo(url)
+}
+
 function* makeReader() {
 	const digest = yield* Digest.Digest
 	const linksInFlight = yield* Semaphore.make(2)
@@ -117,6 +121,26 @@ function* makeReader() {
 		Request: NoteAnswer.insert,
 		execute: row => sql`INSERT OR REPLACE INTO ${sql(NoteAnswer.table)} ${sql.insert(row)}`
 	})
+	// The steps a note's read or rewriting pays for.
+	function stepOf(noteId: NoteId) {
+		return Effect.fnUntraced(function* (name, asked, success, ask) {
+			const AnswerJson = Schema.fromJsonString(success)
+			const question = yield* questionOf(asked)
+			// One an older Stash kept in another form is asked for again.
+			const kept = yield* findAnswer({noteId, question, step: name}).pipe(
+				Effect.flatMap(Effect.fromOption),
+				Effect.flatMap(row => Schema.decodeEffect(AnswerJson)(row.answer)),
+				Effect.option
+			)
+			if (Option.isSome(kept)) return kept.value
+			const given = yield* ask
+			yield* Schema.encodeEffect(AnswerJson)(given).pipe(
+				Effect.flatMap(answer => keepAnswer({answer, noteId, question, step: name})),
+				Effect.ignore({log: 'Warn', message: 'A paid answer could not be kept'})
+			)
+			return given
+		}) satisfies Step
+	}
 	// What a video says, with timestamps, and stills to see it by. A video Stash cannot hear fails the read, so a note read again keeps the transcript it had; missing stills leave the rest.
 	const watch = Effect.fnUntraced(function* (
 		url: string,
@@ -274,24 +298,22 @@ function* makeReader() {
 
 	const fetchPictures = yield* pictureReader(sources)
 
-	// A document's pictures as the AI sees them, each with its words; one that can't be drawn is left out.
-	const viewsOf = Effect.fnUntraced(function* (document: {
-		readonly markdown: string
-		readonly pictures: readonly Image[]
-	}) {
-		const labels = Record.fromIterableWith(picturesIn(document.markdown), shown => [`${shown.position}`, shown.label])
+	// A document's pictures as the AI sees them, a copy of another only once, and which of them stands for each; one that can't be drawn is left out.
+	const viewsOf = Effect.fnUntraced(function* (pictures: readonly Image[]) {
+		const hashes = yield* Effect.forEach(pictures, picture => digest.digestHex(Digest.sha256, picture.bytes), {
+			concurrency: 1
+		})
+		const firsts = Array.map(hashes, hash => Array.findFirstIndex(hashes, other => other === hash))
 		const views = yield* pipe(
-			document.pictures,
+			firsts,
+			Array.map(Option.getOrElse(Function.constant(0))),
+			Array.dedupe,
 			Array.take(MODEL_PICTURES),
 			Effect.forEach(
 				Effect.fnUntraced(
-					function* (picture, position) {
-						const label = pipe(
-							Record.get(labels, `${position}`),
-							Option.filter(String.isNonEmpty),
-							Option.getOrElse(() => `Picture ${Number.increment(position)}`)
-						)
-						return Picture.make({bytes: yield* media.view(picture), label, type: 'image/webp'})
+					function* (position) {
+						const picture = yield* pipe(pictures, Array.get(position), Effect.fromOption)
+						return Picture.make({bytes: yield* media.view(picture), position, type: 'image/webp'})
 					},
 					Effect.tapError(error => Effect.logWarning('The AI was not shown a picture', error)),
 					Effect.option
@@ -299,7 +321,42 @@ function* makeReader() {
 				{concurrency: 4}
 			)
 		)
-		return fitPictures(Array.getSomes(views))
+		const shown = fitPictures(Array.getSomes(views))
+		return {
+			drawn: Array.map(
+				firsts,
+				Option.filter(first => Array.some(shown, picture => picture.position === first))
+			),
+			shown
+		}
+	})
+
+	// What the AI writes of a document: its note, how it is filed, and the tags it was offered.
+	const written = Effect.fnUntraced(function* (
+		document: {readonly isPhoto: boolean; readonly markdown: string; readonly pictures: readonly Image[]},
+		step: Step
+	) {
+		const tags = yield* notes.tags
+		const views = yield* viewsOf(document.pictures)
+		// A shared photo, or a post of photos, is all its note holds, so it is never filed unseen.
+		if (document.isPhoto && Array.isReadonlyArrayEmpty(views.shown)) return yield* unreadablePhoto()
+		const asked = askedOf(document.markdown, views.drawn)
+		const pictures = Array.filter(views.shown, picture => Array.some(asked.numbers, Option.contains(picture.position)))
+		const hashes = yield* Effect.forEach(pictures, picture => digest.digestHex(Digest.sha256, picture.bytes), {
+			concurrency: 1
+		})
+		const organization = yield* step(
+			'organize',
+			// Its answer files by the tags there are, so one given before another was added is not taken again.
+			[asked.markdown, ...hashes, ...Array.map(tags, Struct.get('name'))],
+			Organization,
+			organizer.organize({document: asked.markdown, pictures, tags})
+		)
+		// It places only what it was shown.
+		return Organization.make({
+			...Struct.omit(organization, []),
+			note: renumberPictures(organization.note, asked.numbers)
+		})
 	})
 
 	// The note's own words and saved photo, or its link read whole with the pages it leads to.
@@ -355,8 +412,7 @@ function* makeReader() {
 		)
 		yield* show.draft(first.draft)
 		const followed = yield* round(main.extraction.title, first, {name: 'choose further links', step})
-		const isPhoto = sourceOf(main.extraction.url) === 'TikTok' && !hasVideo(main.extraction.url)
-		return {author: main.extraction.author, isPhoto, ...followed.draft}
+		return {author: main.extraction.author, isPhoto: isPhotoPost(main.extraction.url), ...followed.draft}
 	})
 
 	// A link read for an agent, who waits at most 40 seconds from asking for the stills, a queue included: 35 for them to come and 5 for a download that has to be killed. The words are worth more.
@@ -394,23 +450,7 @@ function* makeReader() {
 		}),
 		// Reads a note whole and files it, unless its words changed meanwhile; what an earlier read made of it stands until every part has succeeded.
 		readWhole: Effect.fn('Notes.readWhole')(function* (note: Note) {
-			const step: Step = Effect.fnUntraced(function* (name, asked, success, ask) {
-				const AnswerJson = Schema.fromJsonString(success)
-				const question = yield* questionOf(asked)
-				// One an older Stash kept in another form is asked for again.
-				const kept = yield* findAnswer({noteId: note.id, question, step: name}).pipe(
-					Effect.flatMap(Effect.fromOption),
-					Effect.flatMap(row => Schema.decodeEffect(AnswerJson)(row.answer)),
-					Effect.option
-				)
-				if (Option.isSome(kept)) return kept.value
-				const given = yield* ask
-				yield* Schema.encodeEffect(AnswerJson)(given).pipe(
-					Effect.flatMap(answer => keepAnswer({answer, noteId: note.id, question, step: name})),
-					Effect.ignore({log: 'Warn', message: 'A paid answer could not be kept'})
-				)
-				return given
-			})
+			const step = stepOf(note.id)
 			// A save never read shows its page's own title and picture until its note is written; one read again keeps what it has.
 			const fresh = Option.isNone(note.readAt) && Option.isNone(note.file)
 			const shown = Effect.ignore({log: 'Warn', message: 'A save could not be shown before its note'})
@@ -432,29 +472,30 @@ function* makeReader() {
 					if (fresh) yield* shown(notes.illustrate(note, pictures))
 				})
 			)
-			const tags = yield* notes.tags
-			const pictures = yield* viewsOf(document)
-			// A shared photo, or a post of photos, is all its note holds, so it is never filed unseen.
-			if (document.isPhoto && Array.isReadonlyArrayEmpty(pictures)) return yield* unreadablePhoto()
-			const hashes = yield* Effect.forEach(pictures, picture => digest.digestHex(Digest.sha256, picture.bytes), {
-				concurrency: 1
-			})
-			const organization = yield* step(
-				'organize',
-				// Its answer files by the tags there are, so one given before another was added is not taken again.
-				[document.markdown, ...hashes, ...Array.map(tags, Struct.get('name'))],
-				Organization,
-				organizer.organize({document: document.markdown, pictures, tags})
-			)
 			yield* notes.read(note.id, {
 				author: document.author,
 				document: document.markdown,
-				organization,
+				organization: yield* written(document, step),
 				// A shared photo is saved already.
 				pictures: Option.isSome(note.file) ? [] : document.pictures,
 				text: note.text
 			})
 			yield* Effect.annotateCurrentSpan({pictures: document.pictures.length})
+		}),
+		// Writes the note of one read before Stash wrote any, from what is stored: no site is asked. One that fails keeps what it had.
+		rewrite: Effect.fn('Notes.rewrite')(function* (id: NoteId) {
+			const note = yield* notes.get(id)
+			const pictures = yield* notes.pictures(id)
+			yield* Effect.annotateCurrentSpan({'note.id': id, pictures: pictures.length})
+			const document = {
+				isPhoto: Option.isSome(note.file) || Option.exists(note.url, isPhotoPost),
+				markdown: yield* Effect.fromOption(note.document, () => NotesError.make({message: 'The note was never read.'})),
+				pictures
+			}
+			yield* notes.rewrite(id, {
+				organization: yield* written(document, stepOf(id)),
+				shapes: Array.map(pictures, picture => shapeOf(picture.bytes))
+			})
 		})
 	}
 }

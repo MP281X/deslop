@@ -36,7 +36,6 @@ function note(input: Partial<NoteTile> = {}) {
 		createdAt: DateTime.subtract(NOW, {hours: 3}),
 		icon: Option.none(),
 		id: ID,
-		lessons: [],
 		link: Option.some('https://example.com/post'),
 		photo: false,
 		picture: Option.none(),

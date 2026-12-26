@@ -53,6 +53,20 @@ export function pictureRows(sql: SqlClient.SqlClient) {
 	})
 
 	return {
+		// Where a note's pictures stand, in order.
+		list: SqlSchema.findAll({
+			Request: NoteId,
+			Result: Schema.Struct({position: Schema.Int}),
+			execute: noteId => sql`SELECT position FROM note_pictures WHERE noteId = ${noteId} ORDER BY position`
+		}),
+		// The shapes of pictures saved before theirs was kept.
+		measure: (noteId: NoteId, shapes: readonly Option.Option<number>[]) =>
+			Effect.forEach(
+				shapes,
+				(shape, position) => sql`UPDATE note_pictures SET shape = ${Option.getOrElse(shape, Function.constant(0))}
+					WHERE noteId = ${noteId} AND position = ${position} AND shape IS NULL`,
+				{concurrency: 1, discard: true}
+			),
 		picture,
 		replace: Effect.fnUntraced(function* (
 			note: {readonly id: NoteId; readonly source: Note['source']},

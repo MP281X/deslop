@@ -27,6 +27,7 @@ import {
 	begin,
 	initialModel,
 	nearOf,
+	noteOf,
 	kindsOf,
 	savesOf,
 	shownOf,
@@ -182,6 +183,19 @@ const Screen = Component.define({
 				result => Message.Notes({result})
 			)
 		),
+		// What the opened save says, and those a swipe from it, there before they are turned to.
+		...pipe(
+			nearOf(savesOf($.model, $.props.now), $.model, $.props.now),
+			Array.flatMap(save => Option.toArray(noteOf(save))),
+			Array.map(note =>
+				Subscription.make(`page:${note}`, note, id =>
+					observeRead(
+						StashReads.useSync(reads => reads.page(id)),
+						result => Message.Page({id, result})
+					)
+				)
+			)
+		),
 		Subscription.make('drop', admittedToStash($.model.account) && AsyncResult.isSuccess($.model.notes), available =>
 			Stream.map(dropped({available}), link => Message.Dropped({link}))
 		),
@@ -231,7 +245,12 @@ const Screen = Component.define({
 						EVERYTHING.id
 					),
 		Notes: ($, input) => {
-			const model = {...$.model, notes: input.result}
+			const model = {
+				...$.model,
+				notes: input.result,
+				// Another account starts over.
+				pages: Option.isNone(AsyncResult.value(input.result)) ? {} : $.model.pages
+			}
 			const isLost = leadsNowhere(
 				// One shown before may have gone, or be a share that now goes by its note's id.
 				Option.filter($.model.route.search.tile, id => !isShown($.model, id, $.props.now)),
@@ -254,12 +273,14 @@ const Screen = Component.define({
 				: next.viewTransition(['design-layout'])
 		},
 		Open: ($, input) => open($, input.tile),
+		Page: ($, input) => $.evolve({pages: {...$.model.pages, [input.id]: input.result}}),
 		PictureFailed: ($, input) => $.evolve({lost: Array.append($.model.lost, input.key)}),
 		Refused: ($, input) => $.evolve({refused: Option.getOrElse(input.refused, () => $.model.refused)}),
 		RetryPictures: $ => $.evolve({lost: []}),
 		Route: ($, input) =>
 			$.evolve({
 				hasListBehind: isTileOpen(input.route) && ($.model.hasListBehind || !isTileOpen($.model.route)),
+				last: Option.orElse(input.route.search.tile, () => $.model.last),
 				route: input.route
 			}),
 		// The save's viewer stays, and says itself what becomes of it.

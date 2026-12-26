@@ -60,6 +60,7 @@ const read = Effect.fnUntraced(function* (id: NoteId, tags: readonly TagName[] =
 		document: 'A post',
 		organization: Organization.make({
 			lessons: [Lesson.make({heading: 'Grid', rule: 'Align to a grid'})],
+			note: '',
 			summary: '',
 			tags,
 			title: 'Post'

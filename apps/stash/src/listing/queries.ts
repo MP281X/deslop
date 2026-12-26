@@ -1,9 +1,10 @@
-import {Array, Effect, Option, Schema, String, Struct, pipe} from 'effect'
+import {Array, Effect, Option, Record, Schema, String, Struct, pipe} from 'effect'
 
 import type {SqlClient} from 'effect/sql'
 import {SqlSchema} from 'effect/sql'
 
-import {NoteId, NoteItem, NoteStatus} from '#notes/contract.ts'
+import {Note, NoteId, NoteItem, NotePage, NoteStatus} from '#notes/contract.ts'
+import type {Lesson} from '#notes/contract.ts'
 import {Query} from '#notes/shared.ts'
 
 // What the person reads of the notes: the list, a note's text, and the pictures its post shows.
@@ -95,6 +96,17 @@ export function listingQueries(sql: SqlClient.SqlClient) {
 			`
 	})
 
+	const noteOf = SqlSchema.findOneOption({
+		Request: NoteId,
+		Result: Note.select.mapFields(Struct.pick(['lessons', 'note'])),
+		execute: id => sql`SELECT lessons, note FROM notes WHERE id = ${id}`
+	})
+	const shapesOf = SqlSchema.findAll({
+		Request: NoteId,
+		Result: Schema.Struct({position: Schema.Int, shape: Schema.Finite}),
+		execute: id => sql`SELECT position, shape FROM note_pictures WHERE noteId = ${id} AND shape > 0`
+	})
+
 	return {
 		countMatching: SqlSchema.findOne({
 			Request: Search,
@@ -105,6 +117,22 @@ export function listingQueries(sql: SqlClient.SqlClient) {
 		itemsOf: (ids: readonly NoteId[]) => Effect.flatMap(rowsOf(ids), rows => readable(NoteItem, rows)),
 		// The notes a search matches, newest first; a limit of -1 is all of them.
 		matching: (request: Parameters<typeof matchingRows>[0]) =>
-			Effect.flatMap(matchingRows(request), rows => readable(NoteItem, rows))
+			Effect.flatMap(matchingRows(request), rows => readable(NoteItem, rows)),
+		// What a note says as it opens. One read before Stash wrote any says the rules it taught.
+		pageOf: Effect.fnUntraced(function* (id: NoteId) {
+			const found = yield* noteOf(id)
+			if (Option.isNone(found)) return Option.none()
+			const rules = pipe(
+				found.value.lessons,
+				Option.getOrElse(Array.empty<Lesson>),
+				Array.map(lesson => `- **${lesson.heading}:** ${lesson.rule}`)
+			)
+			return Option.some(
+				NotePage.make({
+					note: Option.getOrElse(found.value.note, () => Array.join(rules, '\n')),
+					shapes: Record.fromIterableWith(yield* shapesOf(id), row => [`${row.position}`, row.shape])
+				})
+			)
+		})
 	}
 }

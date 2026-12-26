@@ -88,7 +88,13 @@ const readWith = Effect.fnUntraced(function* (
 	yield* notes.read(id, {
 		author: Option.none(),
 		document: 'A post',
-		organization: Organization.make({lessons: [], summary: 'Summary', tags: [TagName.make(tag)], title: 'Title'}),
+		organization: Organization.make({
+			lessons: [],
+			note: '',
+			summary: 'Summary',
+			tags: [TagName.make(tag)],
+			title: 'Title'
+		}),
 		pictures: Array.map(pictures, bytes => Image.make({bytes, type: 'image/png'})),
 		text: Option.getOrElse(text, Function.constant((yield* notes.get(id)).text))
 	})
@@ -367,7 +373,13 @@ it.layer(notesLayer)(test =>
 			yield* notes.read(FIRST, {
 				author: Option.none(),
 				document: 'Stale',
-				organization: Organization.make({lessons: [], summary: '', tags: [TagName.make('interface')], title: 'Old'}),
+				organization: Organization.make({
+					lessons: [],
+					note: '',
+					summary: '',
+					tags: [TagName.make('interface')],
+					title: 'Old'
+				}),
 				pictures: [Image.make({bytes: new Uint8Array([8]), type: 'image/png'})],
 				text
 			})
@@ -577,7 +589,13 @@ it.layer(notesLayer)(test =>
 				yield* notes.read(id, {
 					author: Option.none(),
 					document: 'A post',
-					organization: Organization.make({lessons: [], summary: '', tags: [TagName.make('interface')], title: 'A'}),
+					organization: Organization.make({
+						lessons: [],
+						note: '',
+						summary: '',
+						tags: [TagName.make('interface')],
+						title: 'A'
+					}),
 					pictures: [],
 					text: (yield* notes.get(id)).text
 				})
