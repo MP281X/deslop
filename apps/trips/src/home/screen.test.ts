@@ -188,7 +188,7 @@ it('gives a chat the day the page opens, and says where to stand only while it h
 	const quiet = first({checkedAt: DateTime.toEpochMillis(at('21:40'))})
 	assert.deepStrictEqual(
 		Array.map([...next([quiet], at('22:05')), ...next([ON_BOARD], NOW)], ride => words(ride.note)),
-		['Platform 9 at 21:40', '']
+		['Platform 9, seen 21:40', '']
 	)
 	// One that arrived within the hour stands on the page, but nothing is to come.
 	for (const time of ['00:20', '03:00']) {
@@ -353,9 +353,10 @@ it('keeps the place of a platform not posted yet, and drops it once on board', (
 	assert.deepStrictEqual(factsOf([flight], at('17:30', 25)), ['Coach 3', 'Seat 12A'])
 	assert.deepStrictEqual(factsOf([ON_BOARD], NOW), ['Coach 8', 'Seat 7B'])
 	assert.deepStrictEqual(factsOf([first({checkedAt: DateTime.toEpochMillis(at('21:40'))})], at('22:05')), [
-		'Platform at 21:40 9',
+		'Platform 9',
 		'Coach 8',
-		'Seat 7B'
+		'Seat 7B',
+		'Seen 21:40'
 	])
 	assert.deepStrictEqual(factsOf([second()], at('22:05')), ['Platform –', 'Coach 8', 'Seat 7B'])
 })

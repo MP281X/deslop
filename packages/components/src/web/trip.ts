@@ -607,7 +607,12 @@ export function ThumbButton<M>(h: Html.H<M>, options: {readonly disabled: boolea
 // A ticket or a code over the whole page, closed by its button or Escape.
 export function TicketViewer<M>(h: Html.H<M>, label: string, dismiss: Press, options: {readonly code?: boolean} = {}) {
 	return dismiss(
-		h.dialog.modal(true).attr('aria-label', label).on('cancel', Function.constUndefined, {preventDefault: 'always'}),
+		// Its own element each time it opens: without a key it takes the closed question's, still scrolled as it was left.
+		h.dialog
+			.key('ticket')
+			.modal(true)
+			.attr('aria-label', label)
+			.on('cancel', Function.constUndefined, {preventDefault: 'always'}),
 		'cancel'
 	)
 		.class('ui-ticket-viewer')

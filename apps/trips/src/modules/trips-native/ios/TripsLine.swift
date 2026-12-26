@@ -27,9 +27,6 @@ struct LineRide: Decodable, Equatable, Identifiable {
     var quiet: Bool
     var tone: String?
     var value: String
-
-    // It says when, so it is wider.
-    var seen: Bool { quiet && label.contains(" ") }
   }
 
   struct Act: Decodable, Equatable, Identifiable {
@@ -310,12 +307,11 @@ struct RideStretch: View {
             VStack(alignment: .leading, spacing: 0) {
               Text(fact.label).font(.subheadline.weight(.medium)).foregroundStyle(Ink.rest).lineLimit(1).minimumScaleFactor(0.6)
                 // All in one size, however far the lane.
-                .fixedSize(horizontal: !fact.seen && type <= .large, vertical: false)
+                .fixedSize(horizontal: type <= .large, vertical: false)
               Text(fact.value).font(.figure(figure)).lineLimit(2).minimumScaleFactor(0.5)
                 .foregroundStyle(fact.quiet ? Ink.rest : Ink.of(fact.tone))
             }
-            .frame(maxWidth: type.isAccessibilitySize ? .infinity : fact.seen ? 128 : 104, alignment: .leading)
-            .layoutPriority(fact.seen ? 1 : 0)
+            .frame(maxWidth: type.isAccessibilitySize ? .infinity : 104, alignment: .leading)
           }
         }
       }

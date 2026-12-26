@@ -139,9 +139,8 @@ function lineRide(
 	const soon = pipe(options.now, DateTime.distance(leg.departsAt), Duration.isLessThanOrEqualTo(COUNTED))
 	// Where to stand, until it leaves.
 	const post = Option.filter(card.post, () => !over && !aboard)
-	const stand = Option.map(post, found =>
-		Array.join([leg.post, found.value, ...Option.toArray(Option.map(found.seenAt, at => `at ${at}`))], ' ')
-	)
+	// Said last, so nothing moves once an answer says it holds now.
+	const seenAt = Option.flatMap(post, Struct.get('seenAt'))
 	const boards = Option.filter(leg.boarding, () => runs && !aboard)
 	const seat = Option.orElse(leg.seat, () => Option.liftPredicate('Any', () => card.anySeat))
 	const change: Option.Option<Said> = Option.filter(leg.onward, () => !over)
@@ -168,7 +167,7 @@ function lineRide(
 			pipe(
 				post,
 				Option.map(found => ({
-					label: Array.join([leg.post, ...Option.toArray(Option.map(found.seenAt, at => `at ${at}`))], ' '),
+					label: leg.post,
 					quiet: Option.isSome(found.seenAt),
 					tone: found.tone,
 					value: found.value
@@ -182,7 +181,8 @@ function lineRide(
 			),
 			Option.map(boards, value => ({label: 'Boards', quiet: false, tone: Option.none<Tone>(), value})),
 			Option.map(leg.coach, value => ({label: 'Coach', quiet: false, tone: Option.none<Tone>(), value})),
-			Option.map(seat, value => ({label: 'Seat', quiet: false, tone: Option.none<Tone>(), value}))
+			Option.map(seat, value => ({label: 'Seat', quiet: false, tone: Option.none<Tone>(), value})),
+			Option.map(seenAt, value => ({label: 'Seen', quiet: true, tone: Option.none<Tone>(), value}))
 		]),
 		failed: leg.failed,
 		from: {name: leg.from, time: leg.departs, was: leg.departsWas},
@@ -208,7 +208,11 @@ function lineRide(
 			Option.orElse(() => Option.liftPredicate({text: CHECK_DEPARTURE, tone: Option.some(WARNING)}, () => leg.still)),
 			Option.orElse(() =>
 				pipe(
-					Array.getSomes([stand, Option.filter(labelled('Seat', leg.seat), () => options.twin)]),
+					Array.getSomes([
+						Option.map(post, found => `${leg.post} ${found.value}`),
+						Option.filter(labelled('Seat', leg.seat), () => options.twin),
+						Option.map(seenAt, at => `seen ${at}`)
+					]),
 					Option.liftPredicate(Array.isReadonlyArrayNonEmpty),
 					Option.map(
 						parts => ({text: Array.join(parts, ', '), tone: Option.flatMap(post, Struct.get('tone'))}) satisfies Said
