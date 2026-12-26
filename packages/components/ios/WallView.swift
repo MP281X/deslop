@@ -371,7 +371,11 @@ struct WallView: ExpoSwiftUI.View {
   }
 
   var body: some View {
-    page.gesture(WallHold(hour: hour))
+    page.overlay {
+      GeometryReader { room in
+        WallHold(hour: hour, origin: room.frame(in: .global).origin, open: openTile).accessibilityHidden(true)
+      }
+    }
     .overlay { HourClock(tiles: tiles) }
     .environment(hour)
     .onChange(of: pose?.window) { hour.end() }
@@ -422,6 +426,12 @@ struct WallView: ExpoSwiftUI.View {
     }
   }
 
+  // Only a tap from the closed wall morphs into the open slot.
+  private func openTile(_ id: String) {
+    if beside.isEmpty { withTransaction(.still) { tapped = id } }
+    pick(id)
+  }
+
   // One ground under both, so it grows and changes colour while what stands on it goes and comes.
   private func tileView(_ tile: WallTile, leads: Bool) -> some View {
     let open = tile.id == beside
@@ -435,11 +445,7 @@ struct WallView: ExpoSwiftUI.View {
         )
         .transition(.opacity)
       } else {
-        Button {
-          // Only a tap from the closed wall morphs into the open slot; choosing another beside it keeps the pager alive.
-          if beside.isEmpty { withTransaction(.still) { tapped = tile.id } }
-          pick(tile.id)
-        } label: { TileFace(tile: tile, leads: leads && beside.isEmpty) }
+        Button { openTile(tile.id) } label: { TileFace(tile: tile, leads: leads && beside.isEmpty) }
           .buttonStyle(TilePress { pressed = $0 })
           .disabled(tile.waits)
           .accessibilityLabel(tile.waits ? "Loading" : tile.spoken)

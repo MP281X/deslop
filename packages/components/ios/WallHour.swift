@@ -32,9 +32,59 @@ final class WallHour {
   }
 }
 
-// One recognizer across the wall so even a second touch on a different tile ends the hold.
-struct WallHold: UIGestureRecognizerRepresentable {
+// A single surface for closed tiles. A recognizer on the SwiftUI parent loses to the
+// buttons' own press; here a tap and hold compete on the same view.
+struct WallHold: UIViewRepresentable {
   let hour: WallHour
+  let origin: CGPoint
+  let open: (String) -> Void
+
+  final class Surface: UIView {
+    var wall: WallHold
+    private var source: String?
+
+    init(_ wall: WallHold) {
+      self.wall = wall
+      super.init(frame: .zero)
+      isMultipleTouchEnabled = true
+      let hold = Hold(target: self, action: #selector(held))
+      hold.minimumPressDuration = 0.22
+      let tap = UITapGestureRecognizer(target: self, action: #selector(tapped))
+      tap.require(toFail: hold)
+      addGestureRecognizer(hold)
+      addGestureRecognizer(tap)
+    }
+
+    required init?(coder: NSCoder) { nil }
+
+    private func global(_ point: CGPoint) -> CGPoint {
+      CGPoint(x: point.x + wall.origin.x, y: point.y + wall.origin.y)
+    }
+
+    private func tile(_ point: CGPoint) -> String? {
+      wall.hour.boxes.first { $0.value.frame.contains(global(point)) }?.key
+    }
+
+    override func point(inside point: CGPoint, with event: UIEvent?) -> Bool {
+      wall.hour.holding || tile(point) != nil
+    }
+
+    @objc private func tapped(_ tap: UITapGestureRecognizer) {
+      if let id = tile(tap.location(in: self)) { wall.open(id) }
+    }
+
+    @objc private func held(_ hold: Hold) {
+      let hour = wall.hour
+      let point = hold.location(in: self)
+      if hold.state == .began, let id = tile(point) {
+        source = id
+        hour.holding = true
+        UISelectionFeedbackGenerator().selectionChanged()
+      }
+      guard hold.state == .began || hold.state == .changed else { return hour.end() }
+      if hour.holding, let source { hour.move(global(point), in: source) }
+    }
+  }
 
   final class Hold: UILongPressGestureRecognizer {
     override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
@@ -46,42 +96,8 @@ struct WallHold: UIGestureRecognizerRepresentable {
     }
   }
 
-  final class Coordinator: NSObject, UIGestureRecognizerDelegate {
-    let converter: CoordinateSpaceConverter
-    let hour: WallHour
-    var source: String?
-
-    init(_ converter: CoordinateSpaceConverter, _ hour: WallHour) {
-      self.converter = converter
-      self.hour = hour
-    }
-
-    func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
-      let point = converter.location(in: .global)
-      source = hour.boxes.first { $0.value.frame.contains(point) }?.key
-      return source != nil
-    }
-  }
-
-  func makeCoordinator(converter: CoordinateSpaceConverter) -> Coordinator { Coordinator(converter, hour) }
-
-  func makeUIGestureRecognizer(context: Context) -> Hold {
-    let hold = Hold()
-    hold.minimumPressDuration = 0.22
-    hold.delegate = context.coordinator
-    return hold
-  }
-
-  func handleUIGestureRecognizerAction(_ hold: Hold, context: Context) {
-    if hold.state == .began {
-      hour.holding = true
-      UISelectionFeedbackGenerator().selectionChanged()
-    }
-    guard hold.state == .began || hold.state == .changed else { return hour.end() }
-    if hour.holding, let id = context.coordinator.source {
-      hour.move(context.converter.location(in: .global), in: id)
-    }
-  }
+  func makeUIView(context: Context) -> Surface { Surface(self) }
+  func updateUIView(_ view: Surface, context: Context) { view.wall = self }
 }
 
 // Outside the tiles' clips, including when a helper is barely taller than a fingertip.
