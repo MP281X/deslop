@@ -75,6 +75,8 @@ export class Note extends Model.Class<Note>('Note')({
 	issue: Model.FieldOption(Schema.String),
 	// The rules the note teaches, which its tags' pages are distilled from.
 	lessons: Lesson.pipe(Schema.Array, Schema.fromJsonString, Model.FieldOption),
+	// Everything in the post worth coming back for, written by the AI as Markdown, with the pictures it needs as `picture:N`; absent until it is written, also for a note read before Stash wrote any.
+	note: Model.FieldOption(Schema.String),
 	openUrl: Model.FieldOption(Schema.String),
 	// When the document was last read whole; the pages take every note read since they were last written.
 	readAt: Model.FieldOption(Schema.DateTimeUtcFromMillis),
@@ -97,6 +99,7 @@ export class NoteItem extends Model.Class<NoteItem>('NoteItem')({
 	...Struct.omit(Model.fields(Note), [
 		'document',
 		'identity',
+		'note',
 		'readAt',
 		'retries',
 		'retryAt',
@@ -117,7 +120,7 @@ export class NoteItem extends Model.Class<NoteItem>('NoteItem')({
 	tags: Model.Field({json: Schema.Array(TagName), select: Schema.fromJsonString(Schema.Array(TagName))})
 }) {}
 
-// A note as the wall shows it and as it opens: its pictures, what it is and the rules it taught, and why it failed, in Stash's own words.
+// A note as the wall shows it and as it opens: its pictures, what it is, and why it failed, in Stash's own words.
 export class NoteTile extends Schema.Class<NoteTile, {readonly brand: unique symbol}>('stash/NoteTile')({
 	...Struct.pick(NoteItem.json.fields, [
 		'createdAt',
@@ -132,7 +135,6 @@ export class NoteTile extends Schema.Class<NoteTile, {readonly brand: unique sym
 		'tags',
 		'title'
 	]),
-	lessons: Schema.Array(Lesson),
 	// The post as it was shared, which its arrow opens.
 	link: Schema.OptionFromOptionalKey(Schema.String),
 	photo: Schema.Boolean,
@@ -190,6 +192,12 @@ export class NotesEvent extends Schema.Class<NotesEvent, {readonly brand: unique
 	tags: Schema.Array(TagMark)
 }) {}
 
+// What a note says once it is opened, and the shape of each of its pictures, by their place.
+export class NotePage extends Schema.Class<NotePage, {readonly brand: unique symbol}>('stash/NotePage')({
+	note: Schema.String,
+	shapes: Schema.Record(Schema.String, Schema.Finite)
+}) {}
+
 export class Capture extends Schema.Class<Capture, {readonly brand: unique symbol}>('stash/Capture')({
 	id: NoteId,
 	text: Schema.NonEmptyString.check(Schema.isMaxLength(20_000))
@@ -228,7 +236,8 @@ export class Image extends Schema.Class<Image, {readonly brand: unique symbol}>(
 	type: ImageType
 }) {}
 
-export class Picture extends Image.extend<Picture>('stash/Picture')({label: Schema.String}) {}
+// A picture as the AI sees it, by its place in the document.
+export class Picture extends Image.extend<Picture>('stash/Picture')({position: Schema.Int}) {}
 
 // Old documents own their note id's directory. New ones own a fresh directory per read.
 export type Folder = typeof Folder.Type
@@ -267,6 +276,7 @@ export class Extraction extends Schema.Class<Extraction, {readonly brand: unique
 
 export class Organization extends Schema.Class<Organization, {readonly brand: unique symbol}>('stash/Organization')({
 	lessons: Schema.Array(Lesson).check(Schema.isMaxLength(6)),
+	note: Schema.String,
 	summary: Schema.String.check(Schema.isMaxLength(400)),
 	// None where no tag's definition covers the post.
 	tags: Schema.Array(TagName).check(Schema.isMaxLength(2)),
@@ -301,6 +311,8 @@ export const NotesRpcs = RpcGroup.make(
 		stream: true,
 		success: NotesEvent
 	}),
+	// What one note says, again whenever it changes.
+	Rpc.make('notes.page', {error: NotesError, payload: {id: NoteId}, stream: true, success: NotePage}),
 	Rpc.make('notes.capture', {error: NotesError, payload: Capture, success: NoteId}),
 	Rpc.make('notes.retry', {error: NotesError, payload: {id: NoteId}, success: Schema.Void}),
 	// Deletes the note for good; one already gone fails, and one yet to arrive is refused then.

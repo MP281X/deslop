@@ -1,0 +1,166 @@
+/* What an AI wrote in Markdown: headings, tables, steps, code, colour samples and pictures on one scale, a hairline between its parts. */
+.ui-markdown {
+	min-width: 0;
+	color: var(--fg);
+	overflow-wrap: anywhere;
+
+	> section {
+		padding: 16px 0;
+		border-top: 1px solid var(--line);
+
+		/* A small picture beside its words, which keep its height. */
+		&[data-aside] {
+			display: grid;
+			grid-template-columns: 88px minmax(0, 1fr);
+			gap: 12px;
+			align-items: start;
+		}
+		> div {
+			display: grid;
+			grid-template-columns: minmax(0, 1fr);
+			gap: 12px;
+		}
+	}
+	:is(h3, h4, p, ul, pre, blockquote) {
+		margin: 0;
+	}
+	h3 {
+		font: 600 1rem/1.5rem var(--font);
+	}
+	h4 {
+		font: 600 0.8125rem/1.25rem var(--font);
+	}
+	:is(p, blockquote, li > div, td) {
+		white-space: pre-line;
+	}
+	a {
+		color: inherit;
+		text-decoration: underline;
+		text-underline-offset: 4px;
+	}
+	code {
+		font-family: var(--mono);
+	}
+	:is(p, li, td, th, blockquote) > code,
+	li > div > code {
+		padding: 0 4px;
+		background: var(--press);
+	}
+	pre {
+		padding: 12px;
+		background: var(--raised);
+		font: 400 0.75rem/1.25rem var(--mono);
+		white-space: pre-wrap;
+	}
+	blockquote {
+		padding-inline-start: 12px;
+		border-inline-start: 2px solid var(--frame);
+		color: var(--muted);
+	}
+	ul {
+		display: grid;
+		gap: 8px;
+		padding: 0;
+		list-style: none;
+	}
+	ul:not(.ui-swatches) > li {
+		display: grid;
+		grid-template-columns: minmax(16px, max-content) minmax(0, 1fr);
+		gap: 8px;
+
+		&[data-depth='1'] {
+			margin-inline-start: 24px;
+		}
+		&[data-depth='2'] {
+			margin-inline-start: calc(2 * 24px);
+		}
+		> span {
+			color: var(--faint);
+		}
+	}
+}
+
+/* A colour beside its code within a line. */
+code:has(> .ui-swatch) {
+	white-space: nowrap;
+}
+.ui-swatch {
+	display: inline-block;
+	box-sizing: border-box;
+	width: 12px;
+	height: 12px;
+	margin-inline-end: 4px;
+	border: 1px solid var(--frame);
+	vertical-align: -1px;
+}
+
+/* A palette: each colour large over its name and code. */
+.ui-markdown > section > div > .ui-swatches {
+	grid-template-columns: repeat(auto-fill, minmax(72px, 1fr));
+	gap: 12px 8px;
+
+	> li {
+		display: grid;
+		align-content: start;
+		font: 400 0.6875rem/1rem var(--font);
+	}
+	code {
+		padding: 0;
+		background: none;
+		color: var(--muted);
+	}
+	.ui-swatch {
+		width: 100%;
+		height: 32px;
+		margin: 0 0 4px;
+	}
+}
+
+.ui-markdown-table {
+	overflow-x: auto;
+
+	> table {
+		min-width: 100%;
+		border-collapse: collapse;
+		font: 400 0.75rem/1.25rem var(--font);
+	}
+	:is(th, td) {
+		min-width: 72px;
+		max-width: 320px;
+		padding: 8px 12px 8px 0;
+		border-bottom: 1px solid var(--line);
+		text-align: start;
+		vertical-align: top;
+		/* Only a word wider than its column. */
+		overflow-wrap: break-word;
+	}
+	/* The next part brings its own. */
+	tr:last-child > td {
+		border-bottom: 0;
+	}
+	th {
+		color: var(--faint);
+		font-weight: 500;
+
+		&[data-long] {
+			min-width: 160px;
+		}
+	}
+}
+
+/* Its text on the way, shown only for a wait worth telling. */
+.ui-markdown-bones {
+	display: grid;
+	gap: 12px;
+	padding: 16px 0;
+	border-top: 1px solid var(--line);
+	animation: ui-delay 0s 150ms backwards;
+
+	> i {
+		height: 20px;
+		background: var(--fill);
+	}
+	> :last-child {
+		width: 60%;
+	}
+}

@@ -5,12 +5,6 @@ import SwiftUI
 
 // The save opened from the wall, as `home/iphone.ts` sends it.
 struct OpenedSave: Decodable, Equatable, Identifiable {
-  // A rule it taught, under its short heading.
-  struct Lesson: Decodable, Hashable {
-    let heading: String
-    let rule: String
-  }
-
   let id: String
   let title: String
   // Where it is from and since when it is saved, with its site's icon or the symbol of what it is; `site` names the logo for VoiceOver.
@@ -20,7 +14,6 @@ struct OpenedSave: Decodable, Equatable, Identifiable {
   let symbol: String
   let summary: String
   let tags: [String]
-  let lessons: [Lesson]
   // Each by its key, and which of them is the tile's own.
   let pictures: [String]
   let opens: Int
@@ -37,6 +30,24 @@ struct OpenedSave: Decodable, Equatable, Identifiable {
   // Another write on it runs, or Stash cannot be written to.
   let waits: Bool
 }
+
+final class NotePartProps: UIBaseViewProps {
+  // The save whose note it is; else the wall itself.
+  @Field var save = ""
+}
+
+// What a save says, drawn by the app's JavaScript and placed by the viewer.
+struct NotePartView: ExpoSwiftUI.View {
+  @ObservedObject var props: NotePartProps
+
+  init(props: NotePartProps) {
+    self.props = props
+  }
+
+  var body: some View { Children() }
+}
+
+typealias NotePart = UIBaseView<NotePartProps, NotePartView>
 
 final class SavesProps: UIBaseViewProps {
   @Field var accent = ""
@@ -85,15 +96,17 @@ struct SavesView: ExpoSwiftUI.View {
     let near: String
   }
 
+  private var parts: [NotePart] { (props.children ?? []).compactMap { $0.childView as? NotePart } }
+
   var body: some View {
-    Children()
+    parts.first { $0.props.save.isEmpty }
       .environment(\.tileZoom, zoom)
       .environment(\.tileShown, opened)
       .onScrollPhaseChange { motion.scrolls = $1.isScrolling }
       .environment(\.pictureData) { [motion] in try await Thumbnails.data($0, rest: motion.scrolls ? .milliseconds(120) : .zero) }
       .fullScreenCover(item: cover) { _ in
         SavePager(
-          shown: opened, order: [String](prop: props.order) ?? [], saves: saves, accent: Color(token: props.accent) ?? .white, zoom: zoom,
+          shown: opened, order: [String](prop: props.order) ?? [], saves: saves, notes: parts, accent: Color(token: props.accent) ?? .white, zoom: zoom,
           turn: turn, act: { props.onAct(["act": $0, "id": $1]) }, close: close
         )
         .alert(props.failure, isPresented: Binding(get: { !props.failure.isEmpty }, set: { if !$0 { props.onDismiss([:]) } })) {

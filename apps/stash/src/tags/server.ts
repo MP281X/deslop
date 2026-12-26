@@ -20,9 +20,9 @@ import type {HttpClient} from 'effect/http'
 
 import type {AiUnavailableError} from '@deslop/runtime/server/ai'
 import {AiGateway, aiFailure, isAccountFailure} from '@deslop/runtime/server/ai'
+import type {ClaudeModel} from '@deslop/runtime/shared/ai'
 import {withOutcome} from '@deslop/runtime/shared/spans'
 
-import {fitText} from '#notes/content.ts'
 import {NotesError, Organization, TagSymbol} from '#notes/contract.ts'
 import type {NoteId, Picture, Rule, Tag} from '#notes/contract.ts'
 import type {Linked} from '#sources/document.ts'
@@ -65,10 +65,11 @@ export class Organizer extends Context.Service<Organizer>()('@deslop/stash/tags/
 			content: readonly Prompt.UserMessagePartEncoded[]
 			instructions: string
 			maxTokens: number
+			model?: ClaudeModel
 			schema: Schema.Codec<A, I>
 		}) {
 			return yield* withOutcome(
-				AiGateway.languageModel({maxTokens: input.maxTokens}).pipe(
+				AiGateway.languageModel(Struct.pick(input, ['maxTokens', 'model'])).pipe(
 					Effect.provideContext(modelContext),
 					Effect.flatMap(model =>
 						model.generateObject({
@@ -158,28 +159,44 @@ headings: the topics that hold all the rules, at most 15 and fewer for a short p
 				const answer = yield* ask({
 					content: [
 						...Array.flatMap(input.pictures, picture => [
-							{text: `${picture.label}:`, type: 'text' as const},
+							{text: `picture:${picture.position}`, type: 'text' as const},
 							{data: picture.bytes, mediaType: picture.type, type: 'file' as const}
 						]),
-						{text: `Tags:\n${described(input.tags)}\n\nThe post:\n${fitText(input.document)}`, type: 'text'}
+						{text: `Tags:\n${described(input.tags)}\n\nThe post:\n${input.document}`, type: 'text'}
 					],
-					instructions: `You file one saved post for a developer who reads a page of rules per tag, not the posts. You get the whole post as Markdown, with the pages it led to, and its pictures; each picture is introduced by its label.
+					instructions: `You turn one saved post into the note a developer keeps instead of it. He reads the note on a phone and his coding agents read it through a tool; neither opens the post again. You get the whole post as Markdown, with the pages it led to, and its pictures; picture:N names a picture everywhere.
 
 title: the subject in plain words, at most 60 characters, the words he would search for first; no source name, no clickbait.
-summary: one sentence, at most 160 characters: the single most useful finding, with its key number when there is one.
+summary: one sentence, at most 160 characters: the most useful thing in it, with its key name or number. Say what it holds, never what it lacks or that it is a post.
+note: everything in it worth coming back for, as a Markdown reference.
+- Keep every name, number, value, link, command, prompt, setting, step, condition, caveat, date and worked example. Read each picture closely and write out what it says that the words do not: hex codes, addresses, figures, font names, settings, code. Complete beats short.
+- Leave out greetings, hype, jokes, hashtags, adverts, calls to follow, and anything said twice.
+- Write about the subject, never about the source: no "the post", "the slide", "the video shows", nothing on what is missing, unclear or left out.
+- The post comes first. After it, each page it led to gets its own ## heading and only what it adds to the post, the most useful facts first, in at most 1,500 characters.
+- Form follows content: ## headings when there are several parts; a table when several things share the same fields; a numbered list for steps or a ranking; bullets for separate facts; a code block for commands, code and prompts, word for word. No paragraph over three sentences. Do not repeat the title or summary.
+- Link a name to its address only where the text gives that address; one read from a picture is written out as plain text. Never make up or complete an address.
+- Say who claims it when it is an opinion, a vendor's own figure or a reply. Give a reply only where it adds a fact, a correction or an answer.
+- Place a picture as ![what it shows](picture:N), alone on its line under the words it belongs to, only when seeing it tells more than your words: a design, a layout, a chart, a diagram, a specimen, a screen. When several show nearly the same, place the most complete one. When the subject is how things look, such as fonts, palettes, layouts or sites, place each of them once. Never place a face, a logo, a cover, an advert, a blurred frame, or a picture that is only words you wrote out. Look at the picture again before you name its number.
 tags: the one tag whose definition covers what the post is about. Add a second only when he would look for the post under either. None when no definition covers it. Never a side mention.
-lessons: 0 to 6 rules the post teaches that he would apply, each a short heading of 1 to 4 words naming what it is about ("Pricing pages", "Radius") and one imperative line of at most 25 words with its deciding number or condition ("Highlight one plan; show the yearly saving"). Only what the post itself shows or argues; none for news, opinions or showcases without a rule.
+lessons: 0 to 6 rules the post teaches that he would apply, each a short heading of 1 to 4 words naming what it is about ("Pricing pages", "Radius") and one imperative line of at most 25 words with its deciding number or condition ("Highlight one plan; show the yearly saving"). Each must make sense to an agent that never saw the post. Only what the post itself shows or argues; none for news, opinions or showcases without a rule.
 
-Use only facts in the post. Keep every claim's scope, condition and certainty. Write in English.`,
-					maxTokens: 4000,
+Use only facts in the post. Keep every claim's scope, condition and certainty. Where a caption or transcript misspells a name that a picture shows, use the picture's spelling. Every field is in English, whatever language the post is in; commands, code, prompts and names stay as they are.`,
+					maxTokens: 32_000,
+					model: 'claude-sonnet-5-6',
 					schema: Schema.Struct({
-						...Organization.fields,
+						// The answer comes in this order, and the rest is easier told once the note is written.
+						...Struct.pick(Organization.fields, ['title', 'summary', 'note']),
 						lessons: Schema.Array(Schema.Struct({heading: Schema.String, rule: Schema.String})),
 						tags: Schema.Array(Schema.Literals(Array.map(input.tags, Struct.get('name'))))
 					})
 				})
 				return yield* pipe(
-					{...answer, lessons: Array.take(answer.lessons, 6), tags: pipe(answer.tags, Array.dedupe, Array.take(2))},
+					{
+						...answer,
+						lessons: Array.take(answer.lessons, 6),
+						note: String.trim(answer.note),
+						tags: pipe(answer.tags, Array.dedupe, Array.take(2))
+					},
 					Schema.decodeEffect(Organization),
 					Effect.mapError(failure)
 				)
