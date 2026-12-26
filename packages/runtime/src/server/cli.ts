@@ -1,5 +1,3 @@
-import {execArgv, execPath} from 'node:process'
-
 import {NodeCrypto, NodeHttpClient, NodeRuntime, NodeServices} from '@effect/platform-node'
 
 import {
@@ -11,7 +9,6 @@ import {
 	Layer,
 	Logger,
 	Option,
-	Path,
 	Predicate,
 	Record,
 	Runtime,
@@ -44,16 +41,10 @@ import {starting} from '#server/rounds.ts'
 import type {AppRouter} from '#server/router.ts'
 import {layerAppRouter} from '#server/router.ts'
 import {Installed, isInstalled, refuseLive, scratchPort} from '#server/scratch.ts'
-import {
-	installService,
-	installUpdateService,
-	refreshService,
-	serviceStatus,
-	uninstallService
-} from '#server/services.ts'
+import {installService, installUpdateService, serviceStatus, uninstallService} from '#server/services.ts'
 import {checkoutRoot, dataDirectory, dataPath, layerDataStore, layerMemoryStore} from '#server/store.ts'
 import {Strangers} from '#server/strangers.ts'
-import {confirmRelease, installRelease, updateRelease, updaterNpm, withLifecycleLock} from '#server/update.ts'
+import {confirmRelease, installRelease, updateRelease, withLifecycleLock} from '#server/update.ts'
 import type {RpcMember, RpcPublic} from '#shared/auth.ts'
 import {Port} from '#shared/schema.ts'
 
@@ -224,7 +215,14 @@ export function runApp<A, E>(app: AppOptions<A, E>) {
 				)
 			})
 		)
-		const given = Effect.map(root, input => Record.getSomes(input))
+		// What an install was told is in both its units, so an update writes them again from its own flags.
+		const given = Effect.map(root, input => {
+			const flags = Record.getSomes(input)
+			return {
+				args: Array.flatten(Record.collect(flags, (key, value) => [`--${settings[key]?.flag ?? key}`, value])),
+				port: flags['PORT'] ?? `${metadata.config.port}`
+			}
+		})
 		return yield* pipe(
 			root,
 			Command.withHandler(
@@ -256,23 +254,17 @@ export function runApp<A, E>(app: AppOptions<A, E>) {
 						'install',
 						{},
 						Effect.fnUntraced(function* () {
-							const path = yield* Path.Path
-							const flags = yield* given
+							const told = yield* given
 							// Its data would be the checkout's, and the installed app speaks to phones and controls the machine.
 							if (Option.isSome(yield* checkoutRoot)) {
 								return yield* AppError.make({
 									message: `A checkout cannot be the installed ${name}; install @deslop/${name} from npm`
 								})
 							}
-							// The timer this installs can only ever succeed with an npm beside this Node and an address to check.
-							yield* updaterNpm
-							const entry = path.join(yield* installRelease(name, metadata.version, packageRoot), 'dist', 'server.js')
-							const args = Array.flatten(
-								Record.collect(flags, (key, value) => [`--${settings[key]?.flag ?? key}`, value])
-							)
-							yield* output(yield* installService(name, [execPath, ...execArgv, entry, ...args]))
-							yield* installUpdateService(name, [execPath, ...execArgv, entry, ...args, 'service', 'update'])
-							yield* confirmRelease(name, flags['PORT'] ?? `${metadata.config.port}`, metadata.version)
+							const command = [yield* installRelease(name, metadata.version, packageRoot), ...told.args]
+							yield* output(yield* installService(name, command))
+							yield* installUpdateService(name, command)
+							yield* confirmRelease(name, told.port, metadata.version)
 						}, withLifecycleLock(name))
 					),
 					Command.make('status', {}, () => Effect.flatMap(serviceStatus(name), output)),
@@ -281,9 +273,8 @@ export function runApp<A, E>(app: AppOptions<A, E>) {
 						'update',
 						{},
 						Effect.fnUntraced(function* () {
-							const flags = yield* given
-							return yield* updateRelease(name, flags['PORT'] ?? `${metadata.config.port}`).pipe(
-								Effect.tap(refreshService(name)),
+							const told = yield* given
+							return yield* updateRelease(name, told.args, told.port).pipe(
 								withLifecycleLock(name),
 								Effect.flatMap(output)
 							)
