@@ -228,12 +228,13 @@ it('a key shows which app spent it', () => {
 	])
 })
 
-it('a device shows the hours it was used in, and only another one can be signed out', () => {
+it('a browser shows the hours it was used in, the one used last first, and only another one can be signed out', () => {
 	const tiles = deviceTiles(
 		[
-			{...session('mine', {lastActivityAt: Option.some(NOW)}), current: true},
+			session('app', {browser: 'Gateway/1 (iPhone)', lastActivityAt: Option.none()}),
 			// Used in the hour of its last activity and three hours before it.
-			session('other', {activeHours: 0b1001, address: Option.some('203.0.113.4')})
+			session('other', {activeHours: 0b1001, address: Option.some('203.0.113.4')}),
+			{...session('mine', {lastActivityAt: Option.some(hoursAgo(3))}), current: true}
 		],
 		NOW
 	)
@@ -243,19 +244,19 @@ it('a device shows the hours it was used in, and only another one can be signed 
 			tile.figure,
 			tile.words,
 			Option.isSome(tile.removal),
-			Option.getOrUndefined(tile.within),
+			Option.getOrUndefined(tile.badge),
 			Array.flatMap(tile.hours, (hour, at) => (hour.much > 0 ? [at] : []))
 		]),
 		[
-			['Browsers', '2', 'browsers', false, undefined, []],
-			['This Mac', 'Now', '', false, 'browsers', [23]],
-			['Safari on Mac', '2', 'hours ago', true, 'browsers', [18, 21]]
+			['This Mac', 'Now', '', false, 'laptopcomputer', [20]],
+			['Safari on Mac', '2', 'hours ago', true, 'laptopcomputer', [18, 21]],
+			['iPhone', '2', 'days ago', true, undefined, []]
 		]
 	)
 	// It says that a browser is outside, never its address.
-	assert.deepStrictEqual(Array.map(tiles[2]?.facts ?? [], Struct.get('value')), ['2d ago', 'Outside the tailnet'])
-	assert.deepStrictEqual(tiles[2]?.hours[21]?.value, Option.some('Used'))
-	assert.isFalse(Array.some(tiles[2]?.hours ?? [], Struct.get('peak')))
+	assert.deepStrictEqual(Array.map(tiles[1]?.facts ?? [], Struct.get('value')), ['2d ago', 'Outside the tailnet'])
+	assert.deepStrictEqual(tiles[1]?.hours[21]?.value, Option.some('Used'))
+	assert.isFalse(Array.some(tiles[1]?.hours ?? [], Struct.get('peak')))
 })
 
 it('names a model as people do, from the id a provider reports', () => {

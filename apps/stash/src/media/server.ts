@@ -15,6 +15,7 @@ import {
 	Option,
 	Order,
 	Path,
+	Ref,
 	Schema,
 	Semaphore,
 	String,
@@ -30,7 +31,7 @@ import {dataDirectory} from '@deslop/runtime/server/store'
 
 import {mediaCommand} from './command.ts'
 import {MediaError, MediaMetadata, Probe, Still} from './contract.ts'
-import {isBlocked, withoutProxy, ytDlpRun} from './media-text.ts'
+import {isBlocked, withoutAddresses, ytDlpRun} from './media-text.ts'
 import {sourceProxy} from './proxy.ts'
 
 import {exitOf, publicUrl, webUrl} from '#notes/content.ts'
@@ -50,11 +51,21 @@ function iconDrawing(side: number) {
 	return `[0:v]format=rgba,scale=${side}:${side}:force_original_aspect_ratio=decrease:flags=lanczos,pad=${ICON_SIDE}:${ICON_SIDE}:(ow-iw)/2:(oh-ih)/2:color=0x00000000`
 }
 
+// A video's page as one run of yt-dlp opened it: what it said, kept in a file, and the exit address the files it names are given to.
+export type Opened = {readonly file: string; readonly link: string; readonly proxy: Option.Option<string>}
+
+export type Inspected = {readonly media: MediaMetadata; readonly opened: Opened}
+
 export class Media extends Context.Service<Media>()('@deslop/stash/media/server/Media', {
 	make: Effect.fnUntraced(function* (directory: string) {
 		const fs = yield* FileSystem.FileSystem
 		const path = yield* Path.Path
-		const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
+		// Only these: a caller's folders go with the caller's own scope, not with the app's.
+		const services = Context.pick(
+			ChildProcessSpawner.ChildProcessSpawner,
+			FileSystem.FileSystem,
+			Path.Path
+		)(yield* Effect.context<ChildProcessSpawner.ChildProcessSpawner | FileSystem.FileSystem | Path.Path>())
 		const locate = yield* ToolPath
 		const dns = yield* Dns.Dns
 		// The media tools work in the app's own folder, emptied at start, so a run a crash cut short leaves nothing behind.
@@ -101,34 +112,41 @@ export class Media extends Context.Service<Media>()('@deslop/stash/media/server/
 			)
 		})
 
-		// A residential exit can be offline or flagged by the site, so a blocked run retries twice, each time from another exit address.
+		// A residential exit can be offline or flagged by the site, so a blocked run retries twice, each time from another exit address. A page opened already is not opened again, unless its files are refused.
 		const fetch = Effect.fnUntraced(function* (
 			link: string,
 			args: string[],
-			limit: ByteSize.ByteSize = ByteSize.mebibytes(4)
+			options: {readonly limit?: ByteSize.ByteSize; readonly opened?: Option.Option<Opened>} = {}
 		) {
 			const target = yield* publicLink(link)
+			const opened = yield* Ref.make(Option.filter(options.opened ?? Option.none<Opened>(), page => page.link === link))
 			return yield* Effect.repeat(
 				Effect.gen(function* () {
-					const proxy = yield* Effect.transposeOption(Option.map(exit, exitOf))
-					const command = ytDlpRun([...ytDlpArgs, ...args, target.url.href], proxy)
-					const result = yield* run('yt-dlp', command.args, {output: limit, stdin: command.stdin})
-					return {
-						...result,
-						stderr: Option.match(proxy, {onNone: () => result.stderr, onSome: url => withoutProxy(result.stderr, url)})
-					}
+					const page = yield* Ref.getAndSet(opened, Option.none())
+					const proxy = yield* Option.match(page, {
+						onNone: () => Effect.transposeOption(Option.map(exit, exitOf)),
+						onSome: found => Effect.succeed(found.proxy)
+					})
+					const source = Option.match(page, {
+						onNone: () => [target.url.href],
+						onSome: found => ['--load-info-json', found.file]
+					})
+					const command = ytDlpRun([...ytDlpArgs, ...args, ...source], proxy)
+					const result = yield* run('yt-dlp', command.args, {
+						output: options.limit ?? ByteSize.mebibytes(4),
+						stdin: command.stdin
+					})
+					return {...result, proxy, stderr: withoutAddresses(result.stderr, proxy)}
 				}),
 				{times: Option.isSome(exit) ? 2 : 0, while: result => result.exitCode !== 0 && isBlocked(result.stderr)}
 			)
 		})
 
-		function withProcesses<A, E>(
-			effect: Effect.Effect<A, E, ChildProcessSpawner.ChildProcessSpawner | FileSystem.FileSystem | Path.Path>
+		function withProcesses<A, E, R>(
+			effect: Effect.Effect<A, E, R | ChildProcessSpawner.ChildProcessSpawner | FileSystem.FileSystem | Path.Path>
 		) {
 			return effect.pipe(
-				Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
-				Effect.provideService(FileSystem.FileSystem, fs),
-				Effect.provideService(Path.Path, path),
+				Effect.provideContext(services),
 				Effect.mapError(cause =>
 					pipe(
 						cause,
@@ -252,18 +270,25 @@ export class Media extends Context.Service<Media>()('@deslop/stash/media/server/
 		return {
 			fetch,
 			frames: Effect.fn('Media.frames')(
-				function* (link: string) {
+				function* (link: string, opened: Option.Option<Opened>) {
 					const work = yield* workspace
 					// A slow stills download shouldn't hold tagging for long.
-					yield* fetch(link, [
-						'-f',
-						// YouTube offers no plain mp4 to a server, so the stills come from a video-only stream; 480p keeps slide text readable.
-						'bv*[height<=480]/wv*/b',
-						'--max-filesize',
-						'500M',
-						'-o',
-						path.join(work, 'video.%(ext)s')
-					]).pipe(
+					yield* fetch(
+						link,
+						[
+							'-f',
+							// YouTube offers no plain mp4 to a server, so the stills come from a video-only stream.
+							'bv*/b',
+							'-S',
+							// 480 pixels across the shorter side keep slide text readable; of the files that size, the smallest.
+							'res:480,+size',
+							'--max-filesize',
+							'500M',
+							'-o',
+							path.join(work, 'video.%(ext)s')
+						],
+						{opened}
+					).pipe(
 						Effect.timeoutOrElse({
 							duration: '2 minutes',
 							orElse: () =>
@@ -330,58 +355,52 @@ export class Media extends Context.Service<Media>()('@deslop/stash/media/server/
 				}),
 				withProcesses
 			),
-			inspect: Effect.fn('Media.inspect')(
-				function* (link: string, video: Option.Option<string>) {
-					const inspect = Effect.fnUntraced(function* (url: string) {
-						const dump = yield* fetch(
-							url,
-							[
-								'--dump-single-json',
-								'--flat-playlist',
-								'--skip-download',
-								// Some extractors only expose subtitle metadata when subtitle extraction is requested.
-								'--write-subs',
-								'--write-auto-subs',
-								'--simulate',
-								// The top comments hold corrections, answers and pushback; only YouTube can cap how many load.
-								...(sourceOf(link) === 'YouTube'
-									? ['--write-comments', '--extractor-args', 'youtube:comment_sort=top;max_comments=60,60,0,0']
-									: [])
-							],
-							// Sixty comments and every format and caption track of a long video fit.
-							ByteSize.mebibytes(32)
-						)
-						if (dump.exitCode !== 0) {
-							return yield* MediaError.make({
-								message: `yt-dlp cannot read the video: ${String.replaceAll(dump.stderr, /https?:\/\/\S+/gu, '<link>')}`
-							})
-						}
-						const media = yield* Schema.decodeEffect(Schema.fromJsonString(MediaMetadata))(
-							new TextDecoder().decode(dump.stdout)
-						)
-						if (Option.contains(media._type, 'playlist')) {
-							return yield* MediaError.make({message: 'The link holds several videos.'})
-						}
-						return {media, url}
-					})
-					return yield* Effect.catch(inspect(link), error =>
-						pipe(
-							video,
-							Option.filter(Predicate.not(Equal.equals(link))),
-							Option.match({
-								onNone: () => Effect.fail(error),
-								onSome: url =>
-									Effect.andThen(
-										Effect.logWarning('The primary media link could not be inspected', error),
-										inspect(url)
-									)
-							})
-						)
+			// What a video's page says, and the page itself, for its words and its picture to be had from without opening it again.
+			inspect: Effect.fn('Media.inspect')(function* (link: string, video: Option.Option<string>) {
+				const file = path.join(yield* workspace, 'page.json')
+				const inspect = Effect.fnUntraced(function* (url: string) {
+					const dump = yield* fetch(
+						url,
+						[
+							'--dump-single-json',
+							'--flat-playlist',
+							'--skip-download',
+							// Some extractors only expose subtitle metadata when subtitle extraction is requested.
+							'--write-subs',
+							'--write-auto-subs',
+							'--simulate',
+							// The top comments hold corrections, answers and pushback; only YouTube can cap how many load.
+							...(sourceOf(link) === 'YouTube'
+								? ['--write-comments', '--extractor-args', 'youtube:comment_sort=top;max_comments=60,60,0,0']
+								: [])
+						],
+						// Sixty comments and every format and caption track of a long video fit.
+						{limit: ByteSize.mebibytes(32)}
 					)
-				},
-				Effect.scoped,
-				withProcesses
-			),
+					if (dump.exitCode !== 0) {
+						return yield* MediaError.make({message: `yt-dlp cannot read the video: ${dump.stderr}`})
+					}
+					const media = yield* Schema.decodeEffect(Schema.fromJsonString(MediaMetadata))(
+						new TextDecoder().decode(dump.stdout)
+					)
+					if (Option.contains(media._type, 'playlist')) {
+						return yield* MediaError.make({message: 'The link holds several videos.'})
+					}
+					yield* fs.writeFile(file, dump.stdout, {mode: 0o600})
+					return {media, opened: {file, link: url, proxy: dump.proxy}} satisfies Inspected
+				})
+				return yield* Effect.catch(inspect(link), error =>
+					pipe(
+						video,
+						Option.filter(Predicate.not(Equal.equals(link))),
+						Option.match({
+							onNone: () => Effect.fail(error),
+							onSome: url =>
+								Effect.andThen(Effect.logWarning('The primary media link could not be inspected', error), inspect(url))
+						})
+					)
+				)
+			}, withProcesses),
 			// What the transcripts reuse: the tools the media work runs with.
 			lengthOf,
 			local,

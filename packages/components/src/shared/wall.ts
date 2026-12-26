@@ -210,6 +210,8 @@ export class TilePart extends Schema.Class<TilePart, {readonly brand: unique sym
 
 // One thing a screen watches. Its mark alone names it on the wall; its name is what VoiceOver reads and the opened tile's title.
 export class Tile extends Schema.Class<Tile, {readonly brand: unique symbol}>('components/Tile')({
+	// On the corner of its mark, such as the device a browser runs on. The iPhone draws it, as a web row says its name.
+	badge: Schema.OptionFromOptionalKey(SymbolName).pipe(Schema.withConstructorDefault(Effect.succeedNone)),
 	// What its row in a list ends with while it is fine, where that is not its figure and words, such as 110 MB. The iPhone draws none.
 	brief: Schema.OptionFromOptionalKey(Schema.String).pipe(Schema.withConstructorDefault(Effect.succeedNone)),
 	// Why it is odd or broken, in one line of its own words.
@@ -228,7 +230,7 @@ export class Tile extends Schema.Class<Tile, {readonly brand: unique symbol}>('c
 	hours: Schema.Array(Hour),
 	// Its address, and its mark when it names an app of the catalog, such as `stash`.
 	id: TileId,
-	// What it is where a wall holds more than one kind, such as a key: the web draws a brighter line between two.
+	// What it is where a wall holds more than one kind, such as a key: the web draws a brighter line between two, and the iPhone may stand one kind small.
 	kind: Schema.OptionFromOptionalKey(Schema.String).pipe(Schema.withConstructorDefault(Effect.succeedNone)),
 	mark: Schema.OptionFromOptionalKey(TileMark).pipe(Schema.withConstructorDefault(Effect.succeedNone)),
 	// Its further numbers, each drawn under the first with its own 24 hours. One named as what the tile counts has the tile's own hours, so they are drawn there alone.
@@ -254,13 +256,15 @@ export class Tile extends Schema.Class<Tile, {readonly brand: unique symbol}>('c
 		Schema.withDecodingDefaultTypeKey(Effect.succeed(false))
 	),
 	removal: Schema.OptionFromOptionalKey(TileRemoval).pipe(Schema.withConstructorDefault(Effect.succeedNone)),
+	// Its shares are of its first further number, and the iPhone's wall shows both without opening it.
+	shared: Schema.Boolean.pipe(Schema.withConstructorDefault(Effect.succeed(false))),
 	// Opened, it takes what the clipboard holds, such as a key, by its one filled button.
 	takes: Schema.Boolean.pipe(Schema.withConstructorDefault(Effect.succeed(false))),
 	// Only where a page asked for a range, which the iPhone never does.
 	timeline: Schema.OptionFromOptionalKey(Timeline).pipe(Schema.withConstructorDefault(Effect.succeedNone)),
 	// Where its opened tile leads, such as an app's own address.
 	url: Schema.OptionFromOptionalKey(Schema.String).pipe(Schema.withConstructorDefault(Effect.succeedNone)),
-	// The tile that holds it: it stands inside that one and not on the wall. A tile that holds others shows their icons, and opens into a grid of them.
+	// The tile that holds it: it stands inside that one, which opens into a list of them, and not on the wall.
 	within: Schema.OptionFromOptionalKey(TileId).pipe(Schema.withConstructorDefault(Effect.succeedNone)),
 	words: Schema.String
 }) {
@@ -285,9 +289,9 @@ export class Tile extends Schema.Class<Tile, {readonly brand: unique symbol}>('c
 	}
 }
 
-// The tiles one of them holds, where a screen stands each on its own, small, in its place.
+// The kind of tile a screen stands small under the others, in place of any that holds them.
 export type SmallTiles = {
-	readonly holder: TileId
+	readonly kind: string
 	// About how many, for the shapes before the first answer.
 	readonly likely: number
 }
@@ -336,12 +340,12 @@ export class Wall extends Schema.Class<Wall, {readonly brand: unique symbol}>('c
 					health: 'fine',
 					hours: [],
 					id: TileId.make(id),
-					name: bare ? '' : appTitle(id),
-					within: pipe(
+					kind: pipe(
 						small,
 						Option.filter(() => bare && at >= tiles),
-						Option.map(Struct.get('holder'))
+						Option.map(Struct.get('kind'))
 					),
+					name: bare ? '' : appTitle(id),
 					words: ''
 				})
 			)

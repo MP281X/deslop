@@ -10,13 +10,16 @@ import {
 	FileSystem,
 	Function,
 	Layer,
+	Number,
 	Path,
 	Option,
 	Random,
 	Ref,
 	Sink,
 	Stream,
-	String
+	Predicate,
+	String,
+	pipe
 } from 'effect'
 
 import {Dns} from 'effect/net'
@@ -38,14 +41,20 @@ const fixture = Effect.fnUntraced(function* (
 	config: Record<string, string> = PROXY
 ) {
 	const inputs = yield* Ref.make(Array.empty<string>())
+	const sources = yield* Ref.make(Array.empty<string>())
+	const removed = yield* Ref.make(0)
 	const media = yield* Effect.provide(Media.make('/stash'), [
 		ConfigProvider.layer(ConfigProvider.fromUnknown(config)),
 		Dns.layerStatic({hosts: {'example.com': ['93.184.215.14']}}),
 		FileSystem.layerNoop({
 			makeDirectory: () => Effect.void,
-			makeTempDirectoryScoped: () => Effect.succeed('/stash/media/note-0/stills'),
+			makeTempDirectoryScoped: () =>
+				Effect.acquireRelease(Effect.succeed('/stash/media/note-0/stills'), () =>
+					Ref.update(removed, Number.increment)
+				),
 			readDirectory: () => Effect.succeed([]),
-			remove: () => Effect.void
+			remove: () => Effect.void,
+			writeFile: () => Effect.void
 		}),
 		Path.layer,
 		Layer.succeed(ToolPath, Effect.succeed),
@@ -53,6 +62,10 @@ const fixture = Effect.fnUntraced(function* (
 			spawn: Effect.fnUntraced(function* (command: ChildProcess.Command) {
 				if (!ChildProcess.isStandardCommand(command)) return yield* Effect.die('Unexpected pipeline')
 				assert.strictEqual(command.command, 'yt-dlp')
+				yield* Ref.update(
+					sources,
+					Array.appendAll(pipe(command.args, Array.filter(Predicate.isString), Array.takeRight(1)))
+				)
 				const input = yield* Stream.isStream(command.options.stdin)
 					? command.options.stdin.pipe(Stream.decodeText, Stream.mkString)
 					: Effect.succeed('')
@@ -76,9 +89,12 @@ const fixture = Effect.fnUntraced(function* (
 		})
 	])
 	return {
-		frames: media.frames(LINK),
+		frames: media.frames(LINK, Option.none()),
+		framesOf: (opened: Parameters<typeof media.frames>[1]) => media.frames(LINK, opened),
 		inputs: Ref.get(inputs),
-		inspect: Random.withSeed(media.inspect(LINK, Option.none()), 'sessions')
+		inspect: Random.withSeed(media.inspect(LINK, Option.none()), 'sessions'),
+		removed: Ref.get(removed),
+		sources: Ref.get(sources)
 	}
 })
 
@@ -91,6 +107,33 @@ it.effect(
 		assert.lengthOf(inputs, 2)
 		for (const input of inputs) assert.match(input, /reader__sessid\.\d+:secret@/u)
 		assert.notStrictEqual(inputs[0], inputs[1])
+	})
+)
+
+it.effect(
+	'fetches a video’s file from the page opened already by the same address, and opens the page again only when that is refused',
+	Effect.fnUntraced(function* () {
+		const run = yield* fixture(attempt => Effect.succeed(attempt === 2 ? BLOCKED : ''))
+		const page = yield* run.inspect
+		yield* run.framesOf(Option.some(page.opened))
+		assert.deepStrictEqual(yield* run.sources, [LINK, page.opened.file, LINK])
+		const inputs = yield* run.inputs
+		assert.strictEqual(inputs[0], inputs[1])
+		assert.notStrictEqual(inputs[1], inputs[2])
+	})
+)
+
+it.effect(
+	'removes an opened page with the read that opened it',
+	Effect.fnUntraced(function* () {
+		const run = yield* fixture(() => Effect.succeed(''))
+		yield* Effect.scoped(
+			Effect.gen(function* () {
+				yield* run.inspect
+				assert.strictEqual(yield* run.removed, 0)
+			})
+		)
+		assert.strictEqual(yield* run.removed, 1)
 	})
 )
 

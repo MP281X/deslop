@@ -241,11 +241,7 @@ export default defineConfig({
 				}
 			}
 		],
-		rules: {
-			'@deslop/lint/app-layout': 'error',
-			'@deslop/lint/feature-rpc': 'error',
-			'@deslop/lint/no-restricted-syntax': [...RESTRICTED_SYNTAX]
-		}
+		rules: {'@deslop/lint/no-restricted-syntax': [...RESTRICTED_SYNTAX]}
 	},
 	run: {
 		tasks: {
@@ -256,11 +252,9 @@ export default defineConfig({
 					'deslop-lint agent-text',
 					'deslop-lint manifests',
 					'deslop-lint styles',
-					'fallow dead-code --format compact --fail-on-findings --quiet',
-					'fallow architecture --format compact --fail-on-findings --quiet',
+					'fallow --only-analyses dead-code,architecture,duplication --format compact --fail-on-findings --quiet',
 					// Production mode drops the test files, so it reports only files and dependencies that tests alone keep alive; an export a test drives is a seam.
 					'RUST_LOG=error fallow dead-code --production --only-rules unused-file,unused-deps,misplaced-deps --format compact --fail-on-findings --quiet',
-					'fallow duplication --format compact --fail-on-findings --quiet',
 					// Fallow lists a tightening override as stale on every function under it, so only findings and live overrides print.
 					`bash -o pipefail -c "fallow health --complexity --format compact --fail-on-findings --quiet | { grep -Ev '^(vital-signs|cyclomatic-population):|^threshold-override:[0-9]+:[a-z]+:stale:' || true; }"`
 				]

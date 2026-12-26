@@ -26,10 +26,10 @@ export const appMarks = {
 		'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAMAAABEpIrGAAAAIGNIUk0AAHomAACAhAAA+gAAAIDoAAB1MAAA6mAAADqYAAAXcJy6UTwAAAAwUExURQAAAB4eK1tbbEpKXm1seYlFKrS4xP6+l4aKlSQkNf+gZv/ZwctxRR8eJkNDTllYZFPcmfIAAAABdFJOUwBA5thmAAAAAWJLR0QAiAUdSAAAAAd0SU1FB+oLGw8nFq6OM8IAAACESURBVDjLzdIxDsAgCAXQ2qpYBbz/bYvUdKkwy+DyX34wehx7TTiDD64YfZKySxJALsUkEisAEHIvQG1tglzuJahKZk1agkm05k9q/cjIoeEC4NfSEE0wCKID5MBdAUV+72CC3skFQuRJXfC+upbIMJv/RkFnssBYl4nsXNd14rnuXvMA51cL2IyqEO0AAAAldEVYdGRhdGU6Y3JlYXRlADIwMjYtMTEtMjdUMTU6Mzk6MjIrMDA6MDDVQOYkAAAAJXRFWHRkYXRlOm1vZGlmeQAyMDI2LTExLTI3VDE1OjM5OjIyKzAwOjAwpB1emAAAACh0RVh0ZGF0ZTp0aW1lc3RhbXAAMjAyNi0xMS0yN1QxNTozOToyMiswMDowMPMIf0cAAAAASUVORK5CYII='
 } as const satisfies Record<AppName, `data:image/png;base64,${string}`>
 
-// Opaque marks include their brand background on every surface.
+// A company's mark includes its brand background on every surface; a browser's has none.
 export const brandMarks = svglBrandMarks satisfies Record<Brand, string>
 
 export type MarkOptions = {readonly brand?: Brand; readonly pixel?: boolean; readonly source?: string}
 
 export type Brand = typeof Brand.Type
-export const Brand = Schema.Literals(['anthropic', 'opencode', 't3'])
+export const Brand = Schema.Literals(['anthropic', 'chrome', 'edge', 'firefox', 'opencode', 'opera', 'safari', 't3'])
