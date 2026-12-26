@@ -4,4 +4,4 @@ The CV is public, and printing either page prints it on one sheet. Review the pr
 
 The trails beside the profile show when Deploy, OPM, Scope, Stash and Trips last changed: the build reads each app's newest commit from Git and writes only its name and time into the page. A merge that changes one of them releases Portfolio too, and an open page shows it once loaded again.
 
-The public room never shows the owner, whom Gateway names as their page connects. Every other visitor gets an anonymous alias from a session cookie, reset when the server restarts.
+Every visitor, the owner included, gets an anonymous alias from a session cookie, reset when the server restarts. Two bots wander the page by the clock, the same in every window. They are only drawn, so the room never counts them.
