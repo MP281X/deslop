@@ -62,8 +62,8 @@ class Read extends Schema.Class<Read, {readonly brand: unique symbol}>('stash/Re
 
 class ReadNote extends Read.extend<ReadNote>('stash/ReadNote')({
 	id: NoteId,
-	saved: Schema.String,
-	status: Schema.OptionFromOptionalKey(Schema.Literals(['organizing', 'failed']))
+	saved: Schema.OptionFromOptionalKey(Schema.String),
+	status: Schema.OptionFromOptionalKey(Schema.Literals(['organizing', 'failed', 'gone']))
 }) {}
 
 const Words = pipe(
@@ -336,15 +336,30 @@ export const notesToolHandlers = notesTools.toLayer(
 		return notesTools.of({
 			read_note: Effect.fnUntraced(function* (input, context) {
 				const first = listing.list({limit: 1, offset: 0, query: input.query, status: Option.none()})
-				const note = yield* Option.match(input.id, {
+				const id = yield* Option.match(input.id, {
 					onNone: () =>
 						first.pipe(
 							Effect.map(page => Array.head(page.items)),
 							Effect.flatMap(Effect.fromOption(Function.constant(noMatch))),
-							Effect.flatMap(found => notes.get(found.id))
+							Effect.map(Struct.get('id'))
 						),
-					onSome: notes.get
+					onSome: Effect.succeed
 				})
+				const found = yield* notes.findNote(id)
+				if (Option.isNone(found)) {
+					const markdown = 'This save is gone.'
+					yield* context.modelOutput([Prompt.makePart('text', {text: markdown})])
+					return ReadNote.make({
+						id,
+						markdown,
+						nextOffset: Option.none(),
+						nextPicture: Option.none(),
+						pictures: Option.none(),
+						saved: Option.none(),
+						status: Option.some('gone')
+					})
+				}
+				const note = found.value
 				const written = Option.filter(writtenOf(note), () => !input.whole)
 				const read = yield* answer(
 					Option.getOrElse(written, () => documentOf(note)),
@@ -360,7 +375,7 @@ export const notesToolHandlers = notesTools.toLayer(
 					nextOffset: read.nextOffset,
 					nextPicture: read.nextPicture,
 					pictures: read.pictures,
-					saved: DateTime.formatIsoDateUtc(note.createdAt),
+					saved: Option.some(DateTime.formatIsoDateUtc(note.createdAt)),
 					status: note.status === 'ready' ? Option.none() : Option.some(note.status)
 				})
 			}),
