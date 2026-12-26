@@ -23,6 +23,13 @@ public struct Crease: Equatable, Sendable {
   }
 }
 
+public extension GeometryProxy {
+  // Where the Duo folds down the middle of a view, from its leading edge, however far it is open. Asked only for the active one, iOS says nothing while the phone lies flat.
+  var fold: CGFloat? {
+    reservedRegions(kind: .division, options: .includeInactive).map(\.frame).first { $0.height > $0.width }?.midX
+  }
+}
+
 // Cuts a half only at the hinge, so a list still runs under the bars at the screen's own edges.
 private struct CreaseClip: Shape {
   let edge: VerticalEdge
@@ -172,35 +179,41 @@ private struct HingeSlideModifier: ViewModifier {
   }
 }
 
-// Slides a tile standing past the vertical crease in from the trailing edge following the hinge; tiles on or before the crease stay still.
+private extension EnvironmentValues {
+  // Where the page folds, from its leading edge, while it is open sideways.
+  @Entry var pageFold: CGFloat?
+}
+
+// Slides a tile standing past the fold in from the trailing edge following the hinge; tiles on or before it stay still.
 private struct HingeHalfModifier: ViewModifier {
-  let active: Bool
   let byMiddle: Bool
+  @Environment(\.pageFold) private var fold
   @Environment(\.accessibilityReduceMotion) private var still
 
   func body(content: Content) -> some View {
-    let open = active && !still ? HingeMotion.shared.openness : 1
-    let sliding = active && !still && open < 1
+    let open = fold != nil && !still ? HingeMotion.shared.openness : 1
     content
       .visualEffect { view, proxy in
-        let half = (proxy.bounds(of: .named("hingePage"))?.width ?? 0) / 2
         let place = proxy.frame(in: .named("hingePage"))
-        let second = sliding && half > 0 && (byMiddle ? place.midX : place.minX) >= half - 1
-        return view.offset(x: second ? (1 - open) * half : 0)
+        guard open < 1, let fold, let page = proxy.bounds(of: .named("hingePage")), (byMiddle ? place.midX : place.minX) >= fold else {
+          return view.offset(x: 0)
+        }
+        return view.offset(x: (1 - open) * (page.width - fold))
       }
       .transaction(value: open) { $0.animation = nil }
   }
 }
 
 private struct HingePageModifier: ViewModifier {
-  let active: Bool
+  let fold: CGFloat?
   let leading: CGFloat
   let trailing: CGFloat
   @Environment(\.accessibilityReduceMotion) private var still
 
   func body(content: Content) -> some View {
-    let sliding = active && !still && HingeMotion.shared.slides
+    let sliding = fold != nil && !still && HingeMotion.shared.slides
     content
+      .environment(\.pageFold, fold.map { $0 + leading })
       .coordinateSpace(name: "hingePage")
       .clipShape(HingeClip(sliding: sliding, leading: leading, trailing: trailing))
   }
@@ -212,13 +225,13 @@ public extension View {
     modifier(HingeSlideModifier(active: active))
   }
 
-  // Names the coordinate space of a full-width grid whose second-half tiles follow the hinge, clipping sideways only while sliding.
-  func hingePage(active: Bool, leading: CGFloat = 0, trailing: CGFloat = 0) -> some View {
-    modifier(HingePageModifier(active: active, leading: leading, trailing: trailing))
+  // Names the coordinate space of a full-width grid whose tiles past `PagePose.fold` follow the hinge, clipping sideways only while sliding. `leading` and `trailing` are how far it reaches past the page.
+  func hingePage(fold: CGFloat?, leading: CGFloat = 0, trailing: CGFloat = 0) -> some View {
+    modifier(HingePageModifier(fold: fold, leading: leading, trailing: trailing))
   }
 
-  // Marks one tile inside a `hingePage(active:)` so it follows the hinge when it stands past the vertical crease. One of a list may reach a little over it, so there its middle counts.
-  func hingeSecondHalf(active: Bool, byMiddle: Bool = false) -> some View {
-    modifier(HingeHalfModifier(active: active, byMiddle: byMiddle))
+  // Marks one tile inside a `hingePage(fold:)` so it follows the hinge when it stands past the fold. One of a list may reach a little over it, so there its middle counts.
+  func hingeSecondHalf(byMiddle: Bool = false) -> some View {
+    modifier(HingeHalfModifier(byMiddle: byMiddle))
   }
 }
