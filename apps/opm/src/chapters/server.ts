@@ -22,7 +22,16 @@ import {layerMigrations} from '@deslop/runtime/server/migrations'
 import {everySoOften} from '@deslop/runtime/server/rounds'
 
 import {makeCatalogue, readable} from './catalogue.ts'
-import {Chapter, ChapterIdentity, ChapterRepair, ChaptersError, SourceKind, SourceRest, keyOf} from './contract.ts'
+import {
+	Chapter,
+	ChapterIdentity,
+	ChapterRepair,
+	ChaptersError,
+	GonePage,
+	SourceKind,
+	SourceRest,
+	keyOf
+} from './contract.ts'
 import {makeDiscovery} from './discovery.ts'
 import {migrations, readingMigrations} from './migrations.ts'
 
@@ -62,12 +71,12 @@ export class Chapters extends Context.Service<Chapters>()('@deslop/opm/chapters/
 				JOIN json_each(CASE WHEN json_valid(pages) THEN pages ELSE '[]' END) AS page
 				JOIN gone_pages ON gone_pages.src = page.value
 			`,
-			readable(Schema.Struct({...ChapterIdentity.fields, src: Schema.String}))
+			readable(Schema.Struct({...ChapterIdentity.fields, ...GonePage.fields}))
 		)
 		const goneAddresses = SqlSchema.findAll({
 			Request: Schema.Void,
-			Result: Schema.Struct({src: Schema.String}),
-			execute: () => sql`SELECT src FROM gone_pages`
+			Result: GonePage.select,
+			execute: () => sql`SELECT src FROM ${sql(GonePage.table)}`
 		})
 		// Noted for good, so its host is never asked for it again, and shown as missing.
 		const lose = Effect.fn('Chapters.lose')(function* (src: string) {

@@ -170,6 +170,11 @@ export class Chapter extends Model.Class<Chapter>('Chapter')({
 	static readonly table = 'chapters'
 }
 
+// The address of a page or cover its host no longer has.
+export class GonePage extends Model.Class<GonePage>('GonePage')({src: Schema.String}) {
+	static readonly table = 'gone_pages'
+}
+
 // The two kinds of sites: the readers have a chapter first, the community indexes follow days or months behind.
 export type SourceKind = typeof SourceKind.Type
 export const SourceKind = Schema.Literals(['readers', 'indexes'])
