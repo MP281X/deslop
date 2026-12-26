@@ -107,7 +107,7 @@ export function windowPages(model: Model, ahead = model.native ? 5 : 2) {
 }
 
 // Whether its host no longer has it, as it told this device or the server.
-export function pageGone(model: Model, page: ReadingPages[number]) {
+export function pageGone(model: Model, page: {chapter: ChapterKey; page: number; src: string}) {
 	return (
 		HashSet.has(model.gone, page.src) ||
 		Array.some(
