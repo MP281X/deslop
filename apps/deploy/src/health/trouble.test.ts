@@ -2,7 +2,7 @@ import {assert, it} from '@effect/vitest'
 
 import {Array, DateTime, Duration, HashMap, Option, String, Struct, pipe} from 'effect'
 
-import {causeOf, crashesOf, troublesOf} from './trouble.ts'
+import {causeOf, standingCrashes, troublesOf} from './trouble.ts'
 import type {Since} from './trouble.ts'
 
 import {InventoryItem, ItemId} from '#inventory/contract.ts'
@@ -149,7 +149,7 @@ it('counts the restarts of an app that comes back for a while each time', () => 
 
 function crashesTold(release: Option.Option<DateTime.Utc>) {
 	return Option.map(
-		crashesOf('trips', {now: NOW, release, starts: runs('Exited with code 1', [90, 10], [120, 30])}),
+		standingCrashes('trips', {now: NOW, release, starts: runs('Exited with code 1', [90, 10], [120, 30])}),
 		found => [found.tile.figure, found.newest.at]
 	)
 }

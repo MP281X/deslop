@@ -25,7 +25,7 @@ import {Chart, HOURS, Hour, Tile, TileId, TileMark, TilePart, Timeline} from '@d
 import type {Health} from '@deslop/components/wall'
 
 import {BRANDS} from './marks.ts'
-import {crashesOf} from './trouble.ts'
+import {standingCrashes} from './trouble.ts'
 import type {Trouble} from './trouble.ts'
 
 import {MACHINE} from '#inventory/contract.ts'
@@ -569,7 +569,11 @@ function workloadTile(
 		row.item.app,
 		Option.filter(() => Option.isNone(trouble)),
 		Option.flatMap(app =>
-			crashesOf(app, {now: day.time, release: Option.map(options.release, Struct.get('at')), starts: reads.starts})
+			standingCrashes(app, {
+				now: day.time,
+				release: Option.map(options.release, Struct.get('at')),
+				starts: reads.starts
+			})
 		)
 	)
 	const health = Option.match(trouble, {

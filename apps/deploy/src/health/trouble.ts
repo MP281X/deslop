@@ -131,7 +131,7 @@ function troubleOf(
 }
 
 // The crashes of an app that still count: its next release solves them by running, as an app goes to one only once that answers.
-export function crashesOf(
+export function standingCrashes(
 	app: string,
 	read: {readonly now: DateTime.Utc; readonly release: Option.Option<DateTime.Utc>; readonly starts: AppStarts}
 ) {

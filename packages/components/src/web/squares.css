@@ -50,23 +50,24 @@
 		&[data-wide] {
 			grid-column: span 2;
 			grid-template-columns: max-content minmax(0, 1fr) calc(191 * var(--unit));
-
 			align-items: start;
 
+			/* Its words go on over the squares, which start under them; only the reason stands beside. */
 			> .ui-row-name {
+				grid-area: 1 / 2 / 2 / 4;
 				flex-direction: column;
 				justify-content: start;
 				min-height: 32px;
 
-				> span + span {
-					flex: none;
+				> span:nth-child(3) {
+					max-width: calc(100% - 191 * var(--unit) - 8px);
 				}
 				> [data-tone] {
 					font-size: 1rem;
 				}
 			}
 			> .ui-squares-week {
-				grid-column: 3;
+				grid-area: 1 / 3;
 				/* Under a name's line and the gap after it, as in every box. */
 				margin-top: calc(32px + 8px);
 			}
