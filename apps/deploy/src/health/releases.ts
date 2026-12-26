@@ -1,4 +1,4 @@
-import {Array, DateTime, Effect, FileSystem, Function, Option, Path, Record, String, Tuple, pipe} from 'effect'
+import {Array, DateTime, Effect, FileSystem, Option, Path, Record, String, Tuple, pipe} from 'effect'
 
 import {APP_NAMES} from '@deslop/components/apps'
 
@@ -9,15 +9,11 @@ export const readReleases = Effect.fn('Releases.readReleases')(function* (home: 
 	const [found, unread] = yield* Effect.partition(
 		APP_NAMES,
 		Effect.fnUntraced(function* (app) {
-			const directory = path.join(home, '.deslop', app)
-			const version = pipe(
-				yield* fs.readLink(path.join(directory, 'current')),
-				String.match(/\/releases\/(?<version>[^/]+)/u),
-				Option.flatMap(match => Option.fromUndefinedOr(match.groups?.['version'])),
-				Option.getOrElse(Function.constant(''))
-			)
-			return Option.map((yield* fs.stat(path.join(directory, 'releases', version))).mtime, at =>
-				Tuple.make(app, {at: DateTime.fromDateUnsafe(at), version})
+			const current = yield* fs.readLink(path.join(home, '.deslop', app, 'current'))
+			// The folder's name goes on with the Node it runs on, after a plus.
+			const release = yield* pipe(current, String.match(/^.*\/releases\/(?<version>[^/+]+)[^/]*/u), Effect.fromOption)
+			return Option.map((yield* fs.stat(release[0])).mtime, at =>
+				Tuple.make(app, {at: DateTime.fromDateUnsafe(at), version: release.groups?.['version'] ?? ''})
 			)
 		}),
 		{concurrency: 'unbounded'}
