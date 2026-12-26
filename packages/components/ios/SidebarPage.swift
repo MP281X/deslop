@@ -125,7 +125,7 @@ public struct SidebarPage<Content: View>: View {
             // They stand in the top bar itself.
             Color.clear.onChange(
               of: TopRail.Shown(items: items, selected: wanted ?? selected, accent: accent, window: pose.window), initial: true
-            ) { [top] in
+            ) {
               top.rail = AnyView(rail(pose) { [weak top] in top?.choose($0) })
             }
           } else {
@@ -389,7 +389,7 @@ private struct TopRailView: View {
 
 // The items under the thumb. A tap opens one, and a slide opens each it comes to, at once, with a tick.
 private struct SidebarRail: View {
-  nonisolated static let breadth: CGFloat = 60
+  static let breadth: CGFloat = 60
   private static let step: CGFloat = 43
   // How far beside the list the thumb still holds an item.
   private static let reach: CGFloat = 60

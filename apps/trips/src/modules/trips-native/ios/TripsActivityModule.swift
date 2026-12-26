@@ -1,12 +1,11 @@
 import ActivityKit
 import ExpoModulesCore
 import PassKit
-import Synchronization
 import UIKit
 
-public final class TripsActivityModule: Module, @unchecked Sendable {
-    private let observing = Synchronization.Mutex<Task<Void, Never>?>(nil)
-    private let arrivals = Synchronization.Mutex<Task<Void, Never>?>(nil)
+public final class TripsActivityModule: Module {
+    private var observing: Task<Void, Never>?
+    private var arrivals: Task<Void, Never>?
 
     public func definition() -> ModuleDefinition {
         Name("TripsActivity")
@@ -22,27 +21,24 @@ public final class TripsActivityModule: Module, @unchecked Sendable {
         }
 
         AsyncFunction("openDocument") { (url: URL) throws in
-            try MainActor.assumeIsolated {
-                guard url.isFileURL, url.pathExtension == "pkpass",
-                      let presenter = Self.topViewController() else { throw CocoaError(.fileReadUnknown) }
-                let pass = try PKPass(data: Data(contentsOf: url))
-                guard let controller = PKAddPassesViewController(pass: pass) else { throw CocoaError(.featureUnsupported) }
-                presenter.present(controller, animated: true)
-            }
+            guard url.isFileURL, url.pathExtension == "pkpass",
+                  let presenter = Self.topViewController() else { throw CocoaError(.fileReadUnknown) }
+            let pass = try PKPass(data: Data(contentsOf: url))
+            guard let controller = PKAddPassesViewController(pass: pass) else { throw CocoaError(.featureUnsupported) }
+            presenter.present(controller, animated: true)
         }.runOnQueue(.main)
 
         // A push-to-start can land while the app starts the same channel itself: the later copy ends.
         OnCreate {
-            let updates = Task {
+            self.arrivals = Task { @MainActor in
                 for await _ in Activity<LiveActivityAttributes>.activityUpdates {
                     await Self.endDuplicates()
                 }
             }
-            self.arrivals.withLock { $0 = updates }
         }
 
         OnDestroy {
-            self.arrivals.withLock { $0?.cancel(); $0 = nil }
+            self.arrivals?.cancel()
         }
 
         // A phone can miss a broadcast or lose the whole activity while offline.
@@ -85,8 +81,8 @@ public final class TripsActivityModule: Module, @unchecked Sendable {
             }
         }
 
-        OnStartObserving("activityToken") { [self] in
-            let tokens = Task { [weak self] in
+        OnStartObserving("activityToken") {
+            self.observing = Task { [weak self] in
                 if let token = Activity<LiveActivityAttributes>.pushToStartToken {
                     self?.send(token)
                 }
@@ -95,14 +91,15 @@ public final class TripsActivityModule: Module, @unchecked Sendable {
                     self?.send(token)
                 }
             }
-            self.observing.withLock { $0?.cancel(); $0 = tokens }
         }
 
         OnStopObserving("activityToken") {
-            self.observing.withLock { $0?.cancel(); $0 = nil }
+            self.observing?.cancel()
+            self.observing = nil
         }
     }
 
+    @MainActor
     private static func endDuplicates() async {
         // A handover can arrive before APNs delivers the old channel's end, even out of order.
         let running = Activity<LiveActivityAttributes>.activities.filter {
@@ -120,7 +117,7 @@ public final class TripsActivityModule: Module, @unchecked Sendable {
         sendEvent("activityToken", ["value": token.map { String(format: "%02x", $0) }.joined()])
     }
 
-    @MainActor private static func topViewController() -> UIViewController? {
+    private static func topViewController() -> UIViewController? {
         let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
         let root = scenes.first { $0.activationState == .foregroundActive }?.windows.first { $0.isKeyWindow }?.rootViewController
             ?? scenes.flatMap(\.windows).first { $0.isKeyWindow }?.rootViewController

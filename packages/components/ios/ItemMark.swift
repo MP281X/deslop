@@ -13,14 +13,9 @@ struct ItemMark: Decodable, Equatable, Sendable {
   var waits: Bool?
 }
 
-public struct PictureData: Sendable {
-  let fetch: @Sendable (String) async throws -> Data
-  public init(_ fetch: @escaping @Sendable (String) async throws -> Data) { self.fetch = fetch }
-}
-
 extension EnvironmentValues {
   // Fetches a tile's picture where its address alone is not enough, such as one that needs the session.
-  @Entry public var pictureData: PictureData?
+  @Entry public var pictureData: (@Sendable (String) async throws -> Data)? = nil
   // Tells the app of a picture that would not load.
   @Entry var itemLost: ItemLost? = nil
   // The tile a mark stands on.
@@ -114,7 +109,7 @@ struct MarkPicture<Rest: View>: View {
         }
         while !Task.isCancelled {
           do {
-            let decoded = try await RemoteImageView.picture(url, frame: frame, scale: scale, fetch: fetch?.fetch)
+            let decoded = try await RemoteImageView.picture(url, frame: frame, scale: scale, fetch: fetch)
             if !Task.isCancelled { loaded = (source, decoded) }
             return
           } catch {

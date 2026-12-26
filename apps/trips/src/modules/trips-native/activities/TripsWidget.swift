@@ -84,7 +84,7 @@ private struct Journey: View {
   @ScaledMetric(relativeTo: .caption2) private var small = 11
 
   // The height the next ride takes, which is a whole small or wide one.
-  nonisolated static func unit(_ family: WidgetFamily, in size: CGSize) -> CGFloat {
+  static func unit(_ family: WidgetFamily, in size: CGSize) -> CGFloat {
     family == .systemSmall || family == .systemMedium ? size.height : min(size.height, 158)
   }
 
