@@ -206,18 +206,18 @@ export default NativeMetro.withEffectUi({
 })
 `
 	)
-	// Expo resolves app.config.ts. Fingerprint the generated extension files too, including the selected shared Swift.
-	const nativeSources = yield* Effect.filter([MODULE_SOURCES, TARGETS], fs.exists)
+	// Expo follows the app icon and plugin configs, not inline Swift or the generated extensions.
+	const nativeSources = yield* Effect.filter([MODULE_SOURCES, TARGETS, '../../.github/iphone'], fs.exists)
 	yield* fs.writeFileString(
 		'fingerprint.config.js',
-		`const options = ${encode({
-			extraSources: [
-				...Array.map(nativeSources, filePath => ({filePath, reasons: ['nativeSource'], type: 'dir'})),
-				...(share ? [{filePath: 'src/iphone/icon.png', reasons: ['nativeTargetIcon'], type: 'file'}] : [])
-			],
-			ignorePaths: ['ios/**'],
-			// Where pnpm keeps a package and what the app's scripts are called reach no phone. The runtime version is the fingerprint itself.
-			sourceSkips: ['AutolinkingConfigPaths', 'ExpoConfigRuntimeVersionIfString', 'PackageJsonScriptsAll']
-		})}\nexport {options as 'module.exports'}\n`
+		`import { DEFAULT_SOURCE_SKIPS, SourceSkips } from 'expo/fingerprint'
+const options = {
+	extraSources: ${encode(Array.map(nativeSources, filePath => ({filePath, reasons: ['nativeSource'], type: 'dir'})))},
+	hashAlgorithm: 'sha256',
+	ignorePaths: ['ios/**'],
+	sourceSkips: DEFAULT_SOURCE_SKIPS | SourceSkips.PackageJsonScriptsAll
+}
+export {options as 'module.exports'}
+`
 	)
 })

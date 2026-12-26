@@ -1,4 +1,4 @@
-import {Array, Effect, Layer, Option, Queue, Schema, Stream, pipe} from 'effect'
+import {Array, Effect, Inspectable, Layer, Option, Queue, Schema, Stream, pipe} from 'effect'
 
 import {Router} from 'effect/ui'
 import {requireNativeModule} from 'expo'
@@ -107,7 +107,13 @@ const layerActions = Layer.succeed(Handset, {
 	restoreActivities: Option.map(bundle, app => ({
 		bundle: app,
 		show: (running: typeof RunningActivities.Encoded) =>
-			nativeCall(() => trips.restoreActivities(running), 'iOS did not show the Live Activity again.')
+			nativeCall(() => trips.restoreActivities(running), 'iOS did not show the Live Activity again.').pipe(
+				// Scope keeps the error alone, which never says why iOS refused.
+				Effect.tapError(error =>
+					Effect.annotateCurrentSpan('reason', Inspectable.toStringUnknown(Option.getOrUndefined(error.cause)))
+				),
+				Effect.withSpan('Trips.showActivities')
+			)
 	})),
 	// Looked for again on every return: a launch behind the locked screen may not read the folder yet.
 	savedDocuments: Stream.merge(tickets.saved, Stream.drain(Stream.mapEffect(turned('active'), () => tickets.scan))),

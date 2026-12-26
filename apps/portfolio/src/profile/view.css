@@ -482,9 +482,18 @@ body,
 	}
 }
 @media screen and (prefers-reduced-motion: no-preference) {
-	/* Smooth the room's 50ms steps. The local pointer tracks input directly. */
+	/* Smooth the room's 33ms steps. The local pointer tracks input directly. */
 	.portfolio-cursor:not(.own) {
-		transition: transform 90ms linear;
+		transition: transform 40ms linear;
+		/* A name waits for its arrow to leave the text. */
+		&:not(.bot) .portfolio-name {
+			animation: portfolio-named 0s 40ms backwards;
+		}
+	}
+	.portfolio-cursor > .ui-icon {
+		position: absolute;
+		left: 1.375rem;
+		color: var(--cursor-color);
 	}
 	.portfolio-cursor.own {
 		display: none;
@@ -528,9 +537,20 @@ body,
 		& rect {
 			animation: portfolio-fade 1s linear forwards;
 		}
+		& i {
+			position: absolute;
+			width: 24px;
+			height: 24px;
+			opacity: 0;
+		}
 	}
 	.portfolio-stage {
 		display: contents;
+	}
+}
+@keyframes portfolio-named {
+	from {
+		visibility: hidden;
 	}
 }
 @keyframes portfolio-fade {

@@ -27,5 +27,6 @@ runApp({
 		}),
 		Rooms.layer
 	),
-	store: false
+	store: false,
+	strangers: true
 })

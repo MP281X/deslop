@@ -1,6 +1,6 @@
 import {assert, it} from '@effect/vitest'
 
-import {Array, DateTime, Number, Option, Schema, Struct} from 'effect'
+import {Array, DateTime, Number, Option, Result, Schema, Struct} from 'effect'
 
 import {Hour, Tile, TileId, Wall, planOf, plansOf} from './wall.ts'
 import type {Health} from './wall.ts'
@@ -44,9 +44,11 @@ it('stands more fine tiles on an open Duo in as even rows as it has room for', (
 })
 
 it('makes room for a small tile only where it opens among the large ones', () => {
-	const wall = Wall.waiting(9, Option.some({holder: TileId.make('helpers'), likely: 4}))
-	const small = Wall.held(wall, TileId.make('helpers'))
-	assert.deepStrictEqual([Wall.drawn(wall).length, small.length], [9, 4])
+	const [small, tiles] = Array.partition(Wall.waiting(9, Option.some({kind: 'helper', likely: 4})).tiles, one =>
+		Option.isSome(one.kind) ? Result.succeed(one) : Result.fail(one)
+	)
+	const wall = Wall.make({tiles})
+	assert.deepStrictEqual([tiles.length, small.length], [9, 4])
 	const id = Option.map(Array.head(small), Struct.get('id'))
 	assert.deepStrictEqual(plansOf(wall, id, small), {
 		narrow: planOf(9, {health: 'fine', opened: true, wide: false}),

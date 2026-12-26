@@ -17,6 +17,7 @@ import {
 	Record,
 	Ref,
 	Result,
+	Schema,
 	String,
 	Struct,
 	pipe
@@ -34,10 +35,12 @@ import {
 	HttpPlatform,
 	HttpRouter,
 	HttpServerRequest,
+	HttpServerRespondable,
 	HttpServerResponse,
 	HttpStaticServer,
 	HttpTraceContext
 } from 'effect/http'
+import type {HttpServerError} from 'effect/http'
 import {RpcSerialization, RpcServer} from 'effect/rpc'
 import type {Rpc, RpcGroup, RpcMessage} from 'effect/rpc'
 
@@ -329,6 +332,21 @@ const strayAddresses = HttpRouter.middleware(
 	)
 ).layer
 
+// The disk refuses a name too long for any file, and one inside a file: nothing is there. Any other trouble is the app's own failure.
+export function fileAnswer<R>(
+	file: Effect.Effect<HttpServerResponse.HttpServerResponse, HttpServerError.HttpServerError, R>
+) {
+	return Effect.catchTag(file, 'HttpServerError', error =>
+		Schema.is(
+			Schema.Struct({
+				cause: Schema.Struct({cause: Schema.Struct({code: Schema.Literals(['ENAMETOOLONG', 'ENOTDIR'])})})
+			})
+		)(error)
+			? Effect.succeed(HttpServerResponse.empty({status: 404}))
+			: HttpServerRespondable.toResponse(error)
+	)
+}
+
 export const layerWeb = Layer.unwrap(
 	Effect.gen(function* () {
 		const path = yield* Path.Path
@@ -338,6 +356,7 @@ export const layerWeb = Layer.unwrap(
 		}
 		const metadata = yield* packageMetadata
 		const cacheControl = 'public, max-age=31536000, immutable'
+		const site = yield* HttpStaticServer.make({cacheControl: 'no-cache', index: 'index.html', root: client, spa: true})
 		const whole = yield* HttpStaticServer.make({cacheControl, index: undefined, root: client})
 		const packed = yield* HttpStaticServer.make({
 			cacheControl,
@@ -382,8 +401,8 @@ export const layerWeb = Layer.unwrap(
 			]),
 			Layer.provide(
 				Layer.mergeAll(
-					HttpRouter.add('GET', '/assets/*', assets),
-					HttpStaticServer.layer({cacheControl: 'no-cache', index: 'index.html', root: client, spa: true})
+					HttpRouter.add('GET', '/assets/*', fileAnswer(assets)),
+					HttpRouter.add('GET', '/*', fileAnswer(site))
 				),
 				Layer.mergeAll(compressedFiles, strayAddresses)
 			)

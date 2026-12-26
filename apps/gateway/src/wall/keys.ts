@@ -44,6 +44,7 @@ export function keyTiles(keys: readonly AiKeyEntry[], calls: readonly AiHour[], 
 					words: 'keys saved'
 				}),
 			onSome: found => {
+				const parts = partsOf(byApp(made), app => appFace(app.name))
 				const today = Number.sumAll(pipe(made, Array.filter(isToday), Array.map(Struct.get('calls'))))
 				const kept = {
 					...shared,
@@ -72,7 +73,8 @@ export function keyTiles(keys: readonly AiKeyEntry[], calls: readonly AiHour[], 
 								figure: countFormat.format(today),
 								health: 'fine',
 								// Not on a refused one, whose Paste stays in sight.
-								parts: partsOf(byApp(made), app => appFace(app.name)),
+								parts,
+								shared: Array.isReadonlyArrayNonEmpty(parts),
 								words: `${nounOf(today, 'call', 'calls')} today`
 							}),
 						onSome: status =>

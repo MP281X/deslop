@@ -135,11 +135,11 @@ export function monthOf(calls: readonly AiHour[], now: DateTime.Utc) {
 }
 
 // The tool and its picture share these sums, even if a call arrives or expires while the picture is drawn.
-export function costsOver(calls: readonly AiHour[], range: UseRange) {
+export function costsOver(calls: readonly AiHour[], range: UseRange, span = RANGE_DURATIONS[range]) {
 	const hours = STEP_HOURS[range]
 	const byStep = Array.groupBy(calls, call => `${Math.floor(call.ago / hours)}`)
 	return Array.reverse(
-		Array.makeBy(Duration.toHours(RANGE_DURATIONS[range]) / hours, ago => {
+		Array.makeBy(Math.ceil(Duration.toHours(span) / hours), ago => {
 			const use = UseSum.combineAll(byStep[`${ago}`] ?? [])
 			return Option.liftPredicate(use.costUsd, () => isPriced(use))
 		})

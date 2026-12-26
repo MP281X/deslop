@@ -9,7 +9,7 @@ import type {WebHost, WebVocabulary} from '@deslop/components/web/page'
 
 import {PresenceMessage, PresenceModel, initialPresence, presenceSubscriptions} from './screen.ts'
 import type {PresenceHost} from './screen.ts'
-import {cursorLayout} from './shared.ts'
+import {botLaps, cursorLayout} from './shared.ts'
 
 import {COMMIT_PLACES, commitTrailChanges} from '#commits/screen.ts'
 import {PrintedCv} from '#cv/view.ts'
@@ -110,7 +110,59 @@ function arrow<M>(h: WebHost<M>) {
 	return h.span.class('portfolio-arrow').children(Icon(h, 'cursorarrow'))
 }
 
-// The page's foot: the legal line at its start, where it never moves, and who is looking at its end once the room answers: the count, which opens the list of their names, the owner never among them. It keeps the open list independent of the animation clock.
+// Runs an element round its lap for as long as it is on the page, in step with every other window. The browser moves it on its own: no script runs.
+const Lap = Mount.make(
+	'Portfolio/Lap',
+	{
+		args: {
+			frames: Schema.Array(Schema.Record(Schema.String, Schema.Union([Schema.String, Schema.Finite]))),
+			millis: Schema.Finite
+		}
+	},
+	(element: HTMLElement, lap) =>
+		Effect.as(
+			Effect.acquireRelease(
+				Effect.map(DateTime.now, now => {
+					const delay = -(DateTime.toEpochMillis(now) % lap.millis)
+					return element.animate([...lap.frames], {delay, duration: lap.millis, iterations: Infinity})
+				}),
+				// The browser would keep an endless lap, and its element, for good.
+				animation => Effect.sync(() => animation.cancel())
+			),
+			Component.noop
+		)
+)
+
+// The two bots on their way round a window of this size, their trails first. The robot under the name shows where the name would cover the text.
+function Bots<M>(h: WebHost<M>, width: number, height: number) {
+	const bots = botLaps({height, width})
+	return h.div.key(`${width}x${height}`).children(
+		h.div.class('portfolio-trails').children(
+			Array.flatMap(bots, bot =>
+				Array.map(bot.trail, (frames, index) =>
+					h.i
+						.key(`${bot.name}${index}`)
+						.style({background: bot.color})
+						.onMount(Lap({frames, millis: bot.millis}))
+				)
+			)
+		),
+		Array.map(bots, bot =>
+			h.div
+				.key(bot.name)
+				.class('portfolio-cursor', 'bot')
+				.style({'--cursor-color': bot.color})
+				.onMount(Lap({frames: bot.cursor, millis: bot.millis}))
+				.children(
+					arrow(h),
+					Icon(h, 'robot'),
+					nameTag(h, bot.name).onMount(Lap({frames: bot.named, millis: bot.millis}))
+				)
+		)
+	)
+}
+
+// The page's foot: the legal line at its start, where it never moves, and who is looking at its end once the room answers: the count, which opens the list of their names. It keeps the open list independent of the animation clock.
 function Footer<M>(h: WebHost<M>, color: PresenceModel['color'], roster: PresenceModel['roster']) {
 	const year = DateTime.getPartUtc(DateTime.nowUnsafe(), 'year')
 	return h.footer.children(
@@ -214,6 +266,7 @@ export function ProfilePage(elements: WebVocabulary, host: PresenceHost) {
 													.attrs({fill: cell.color, height: '24', width: '24', x: `${cell.x}`, y: `${cell.y}`})
 											)
 										),
+									h.lazy(Bots, scene.viewport.width, scene.viewport.height),
 									...Array.map(scene.visitors, visitor => {
 										const layout = cursorLayout(visitor, scene.viewport)
 										// Only other cursors carry labels, and only outside the reading column.
