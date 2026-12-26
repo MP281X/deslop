@@ -60,4 +60,7 @@ Make the machine match [state.md](references/state.md): install what is missing,
 
 - `df -h`, `df -i`, `systemctl --failed` and `systemctl --user --failed`.
 - `docker info`, `t3 doctor --base-dir ~/.t3 --dry-run`, `t3 connect status`, `git -C ~/dual ls-remote -q origin HEAD`, and T3's MCP servers show their tools.
+- **Logins:** `timeout 5s loginctl list-users >/dev/null` must answer even when `systemd-logind` owns its bus name. Count the shutdown helper's locks too: `sudo find /run/systemd/inhibit -type f -exec grep -lFx "PID=$(systemctl show -p MainPID --value unattended-upgrades)" {} + | wc -l`.
+  - After a bus outage the helper can pile up locks until logind hangs. More than one: restart `unattended-upgrades.service` first, only when no upgrade is running (check processes and `sudo fuser /run/unattended-upgrades.lock /var/lib/dpkg/lock{,-frontend}`; otherwise defer).
+  - If the login probe still fails but the system bus responds, restart `systemd-logind`. After either restart repeat both checks after 10 seconds and 10 minutes: calls must work and the helper must stay at one lock.
 - `sudo sshd -T` accepts keys only.
