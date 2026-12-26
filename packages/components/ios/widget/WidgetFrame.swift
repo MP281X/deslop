@@ -272,7 +272,10 @@ struct WidgetLink<Label: View>: View {
   @ViewBuilder let label: Label
 
   var body: some View {
-    if let url = WidgetApp.link(path) { Link(destination: url) { label }.accessibilityLabel(spoken) } else { label }
+    // On top, as a picture keeps a tap from a link around it.
+    label.accessibilityHidden(true).overlay {
+      if let url = WidgetApp.link(path) { Link(destination: url) { Color.clear.contentShape(.rect) }.accessibilityLabel(spoken) }
+    }
   }
 }
 
@@ -451,7 +454,6 @@ private struct TileLine: View {
       .lineLimit(1)
       .minimumScaleFactor(0.45)
       .frame(maxHeight: .infinity)
-      .contentShape(.rect)
     }
   }
 
@@ -473,7 +475,6 @@ private struct TileSquare: View {
         BeatsView(beats: tile.beats, ink: tile.ink).frame(maxHeight: 20)
       }
       .frame(maxWidth: .infinity, maxHeight: .infinity)
-      .contentShape(.rect)
     }
   }
 }

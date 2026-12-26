@@ -109,7 +109,6 @@ private struct Journey: View {
       .widgetAccentable()
       WidgetLink(path: ride.link, spoken: "\(ride.from.place) \(ride.from.time), \(ride.to.place) \(ride.to.time)") {
         ZStack(alignment: .topLeading) {
-          Color.clear.contentShape(.rect)
           stop(ride.from, day: ride.day, facts: [ride.failed.map { RideScene.Fact(label: "", value: $0) } ?? ride.post].compactMap(\.self), at: from, in: space.size)
           stop(ride.to, day: nil, facts: ride.failed == nil ? ride.seat : [], at: to, in: space.size)
         }
