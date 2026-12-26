@@ -1,0 +1,103 @@
+import {Number} from 'effect'
+
+import type {AttackKey, Sign} from './body.ts'
+
+// Steps of the rules in a second, on every machine.
+export const HZ = 120
+export const DT = 1 / HZ
+
+export function ticksIn(seconds: number) {
+	return Math.ceil(seconds * HZ - 0.0001)
+}
+
+export const LIGHT = {
+	active: 0.075,
+	damage: 12,
+	lunge: 0.55,
+	openDamage: 20,
+	reach: 2.25,
+	recovery: 0.34,
+	whiff: 0.18,
+	windup: 0.175
+}
+export const HEAVY = {
+	active: 0.095,
+	damage: 30,
+	fastWindup: 0.16,
+	lunge: 1.2,
+	openDamage: 40,
+	reach: 2.75,
+	recovery: 0.36,
+	whiff: 0.2,
+	windup: 0.34
+}
+export const PARRY = {heat: 0.95, longest: 0.2, longestRest: 0.42, shortest: 0.06, shortestRest: 0.24}
+export const DODGE = {evades: 0.22, moves: 0.26, rests: 0.08}
+export const HURT = {crush: 0.48, stun: 0.34}
+// A fallen knight lies, gathers and stands.
+export const KO = {lies: 2.5, rises: 0.9}
+
+// Seconds both bodies stand still when a blow lands.
+export const STOPS = {blocked: 0.06, fall: 0.141, heavy: 0.124, hurt: 0.082, light: 0.074, parried: 0.083}
+
+export type Attack = {
+	readonly active: number
+	// Half of the arc it sweeps, so whoever stands beside the target may be met too.
+	readonly arc: number
+	readonly damage: number
+	// So long a dodge leaves it open.
+	readonly dodged: number
+	readonly knock: number
+	readonly lunge: number
+	readonly reach: number
+	readonly recover: number
+	readonly sign: Sign
+	readonly warn: number
+}
+
+export const ATTACKS: Readonly<Record<AttackKey, Attack>> = {
+	hookSweep: {
+		active: 0.11,
+		arc: 1.35,
+		damage: 24,
+		dodged: 0.46,
+		knock: 1.05,
+		lunge: 0.75,
+		reach: 2.5,
+		recover: 0.42,
+		sign: 'white',
+		warn: 0.49
+	},
+	overhead: {
+		active: 0.1,
+		arc: 0.6,
+		damage: 26,
+		dodged: 0.48,
+		knock: 1.15,
+		lunge: 0.85,
+		reach: 2.4,
+		recover: 0.44,
+		sign: 'white',
+		warn: 0.54
+	},
+	redLunge: {
+		active: 0.12,
+		arc: 0.7,
+		damage: 32,
+		dodged: 0.68,
+		knock: 1.45,
+		lunge: 1.45,
+		reach: 2.85,
+		recover: 0.56,
+		sign: 'red',
+		warn: 0.62
+	}
+}
+
+// Share of the way through a swing at which its edge arrives: ours, and the enemy's.
+export const EDGE = {foe: 0.3, hero: 0.28}
+
+// The enemy holds out longer and rests less the more of us stand against it, so it stays a fight.
+export function strengthFor(crowd: number) {
+	return 1 + 0.8 * Number.max(0, Number.decrement(crowd))
+}

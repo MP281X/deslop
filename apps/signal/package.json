@@ -14,7 +14,9 @@
 		"@deslop/build": "workspace:*",
 		"@deslop/components": "workspace:*",
 		"@deslop/runtime": "workspace:*",
-		"effect": "latest"
+		"@types/three": "latest",
+		"effect": "latest",
+		"three": "latest"
 	},
 	"config": {
 		"port": 5111,

@@ -8,6 +8,8 @@
 		"tools/create/src/app.cli.ts",
 		"tools/create/app/template/src/server.ts",
 		"apps/*/src/web/document.ts",
+		// What makes the worlds and the knight of Signal, run by hand.
+		"apps/signal/src/sculpt/{foundry,garden,harbour,knight}.ts",
 		// The HTML in document.ts links a public page's own sheet.
 		"apps/*/src/*/view.css",
 		// The gallery page draws the primitives from this module.
@@ -32,7 +34,7 @@
 					"tools/build/src/widget/expo-target.config.js",
 					"apps/*/src/push/iphone-config.ts",
 					"apps/*/src/web/document.ts",
-					// Makes Signal's figures, by hand.
+					// Makes Signal's assets, by hand.
 					"apps/signal/src/sculpt/**"
 				]
 			},
@@ -56,26 +58,22 @@
 					"packages/runtime/src/iphone/**",
 					"packages/*/src/{client,web}/**",
 					// Signal draws on a canvas instead of in views.
-					"apps/signal/src/looks/**",
-					"apps/signal/src/rig/**",
-					"apps/signal/src/game/{effects,hands,hud,ink,input,music,play,pulse,screen,sheet,sound,still,zoom}.ts",
-					"apps/signal/src/menu/icons.ts",
-					"apps/signal/src/room/client.ts"
-				]
-			},
-			// Signal's rules run on the client and server alike: pure numbers, no page and no service.
-			{
-				"name": "game",
-				"patterns": [
-					"apps/signal/src/{bosses,enemies,game,places,rules,shape,weapons}/**",
-					"apps/signal/src/room/{sync,watch,world}.ts"
+					"apps/signal/src/{brush,foundry,garden,hands,harbour,hero,menu,people,stage,worlds}/**",
+					"apps/signal/src/room/{client,friend,watch,world}.ts"
 				]
 			},
 			// Server layers point one way: the entry composes transports, transports call services, services build on shared code.
 			{"name": "entry", "patterns": ["apps/*/src/server.ts"]},
 			{
 				"name": "shared",
-				"patterns": ["apps/*/src/*.ts", "apps/*/src/*/{contract,shared}.ts", "packages/*/src/shared/**"]
+				"patterns": [
+					"apps/*/src/*.ts",
+					"apps/*/src/*/{contract,shared}.ts",
+					"packages/*/src/shared/**",
+					// Signal's rules run on the client and server alike: pure numbers, no page and no service.
+					"apps/signal/src/{places,rules}/**",
+					"apps/signal/src/room/mark.ts"
+				]
 			},
 			{
 				"name": "transport",
@@ -88,19 +86,17 @@
 			}
 		],
 		"rules": [
-			{"from": "client", "allow": ["client", "view", "game", "shared"]},
-			{"from": "view", "allow": ["client", "view", "game", "shared"]},
-			{"from": "game", "allow": ["game", "shared"]},
+			{"from": "client", "allow": ["client", "view", "shared"]},
+			{"from": "view", "allow": ["client", "view", "shared"]},
 			{"from": "shared", "allow": ["shared"]},
 			{"from": "entry", "allow": ["entry", "transport", "server", "shared"]},
 			{"from": "transport", "allow": ["transport", "server", "shared", "view"]},
-			{"from": "server", "allow": ["server", "game", "shared"]}
+			{"from": "server", "allow": ["server", "shared"]}
 		],
 		// Configuration, files and stores are the server's; shared code also holds no client state.
 		"calls": {
 			"forbidden": [
 				{"from": "shared", "callee": ["Config.*", "FileSystem.*", "SqlClient.*", "Atom.*", "AsyncResult.*"]},
-				{"from": "game", "callee": ["Config.*", "FileSystem.*", "SqlClient.*"]},
 				{"from": "view", "callee": ["Config.*", "FileSystem.*", "SqlClient.*"]},
 				{"from": "client", "callee": ["Config.*", "FileSystem.*", "SqlClient.*"]}
 			]
@@ -163,7 +159,7 @@
 	"overrides": [
 		{
 			// Signal is made of classes, and fallow does not see a call on a member or a list item, whose type is inferred.
-			"files": ["apps/signal/src/{game,looks,rig,room,rules,shape}/**"],
+			"files": ["apps/signal/src/{brush,foundry,garden,hands,harbour,hero,people,room,rules,stage,worlds}/**"],
 			"rules": {"unused-class-member": "off"}
 		}
 	],
