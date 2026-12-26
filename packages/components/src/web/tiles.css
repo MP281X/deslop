@@ -53,6 +53,14 @@
 .ui-tile-wait > .ui-spinner {
 	animation-delay: 0s, 300ms;
 }
+/* Later while the page itself is on its way, as nothing may slow that down. */
+.ui-bones .ui-tile-wait {
+	content-visibility: visible;
+
+	> .ui-spinner {
+		animation-delay: 0s, 600ms;
+	}
+}
 /* A picture that is there still takes a moment to draw, over it. */
 [data-drawn] + .ui-tile-wait {
 	display: none;
