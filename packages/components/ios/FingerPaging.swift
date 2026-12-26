@@ -12,7 +12,9 @@ private struct FingerPaging: ScrollTargetBehavior {
   let row: Row
 
   func updateTarget(_ target: inout ScrollTarget, context: TargetContext) {
-    let width = context.containerSize.width, flick = context.velocity.dx
+    let width = context.containerSize.width
+    // Read from right to left the flick alone is told mirrored.
+    let flick = context.velocity.dx * (context.layoutDirection == .rightToLeft ? -1 : 1)
     // Still, or sent by the app, it is already told where to stand.
     guard width > 0, flick != 0 else { return PagingScrollTargetBehavior().updateTarget(&target, context: context) }
     let back = (row.farthest - row.from) * (row.at - row.from) < 0
