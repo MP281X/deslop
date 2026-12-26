@@ -1,7 +1,7 @@
 import './system.css'
 import './tiles.css'
 
-import {Array, Function, MutableRef, Number, Option, Predicate, Queue, Record, Schema, String, pipe} from 'effect'
+import {Array, Function, MutableRef, Number, Option, Predicate, Queue, Schema, String, pipe} from 'effect'
 
 import {Mount} from 'effect/ui'
 import type {View} from 'effect/ui'
@@ -330,10 +330,53 @@ const TileColumns = Html.component({
 	update: ($, drawn) => $.set(drawn)
 })
 
+// One curve for the click target and the two strokes. As on iPhone, turn left at the top right.
+function panelOutline(panel: ReturnType<typeof panelPage>['panels'][number], columns: number) {
+	const width = panel.box.width
+	const height = panel.box.height
+	type Point = typeof panel.centre
+	function near(from: Point, to: Point) {
+		const x = to.x - from.x
+		const y = to.y - from.y
+		const share = 0.03 / (columns * Math.hypot(x * width, y * height))
+		return {x: from.x + x * share, y: from.y + y * share}
+	}
+	const corners = Array.rotate(Array.reverse(panel.corners), 2)
+	function css(point: Point) {
+		return `${point.x * 100}% ${point.y * 100}%`
+	}
+	function svg(point: Point) {
+		return `${point.x * width} ${point.y * height}`
+	}
+	const turns = Array.zipWith(
+		corners,
+		pipe(corners, Array.rotate(1), Array.zip(Array.rotate(corners, -1))),
+		(corner, edge) => ({corner, end: near(corner, edge[1]), start: near(corner, edge[0])})
+	)
+	return {
+		clip: pipe(
+			turns,
+			Array.map(
+				(turn, at) =>
+					`${at === 0 ? '' : 'line to '}${css(turn.start)}, curve to ${css(turn.end)} with ${css(turn.corner)}`
+			),
+			Array.join(', ')
+		),
+		d: `${pipe(
+			turns,
+			Array.map((turn, at) => `${at === 0 ? 'M' : 'L'}${svg(turn.start)} Q${svg(turn.corner)} ${svg(turn.end)}`),
+			Array.join(' ')
+		)} Z`,
+		viewBox: `0 0 ${width} ${height}`
+	}
+}
+
+export type TilePlaceOptions = {readonly outline?: ReturnType<typeof panelOutline>; readonly wide: number}
+
 function drawTile<M>(
 	h: Html.H<M>,
 	tile: TileOptions<M>,
-	place: {readonly id: string; readonly index: number; readonly wide: number}
+	place: TilePlaceOptions & {readonly id: string; readonly index: number}
 ) {
 	return h.div
 		.class('ui-tile')
@@ -386,7 +429,14 @@ function drawTile<M>(
 										Predicate.isNotUndefined(tile.badge.symbol) && Icon(h, tile.badge.symbol, 16),
 										tile.badge.label
 									),
-							Predicate.isNotUndefined(tile.progress) && h.i.style({'--amount': `${tile.progress}`})
+							Predicate.isNotUndefined(place.outline) &&
+								Predicate.isNotUndefined(tile.progress) &&
+								h.svg
+									.attrs({'aria-hidden': 'true', preserveAspectRatio: 'none', viewBox: place.outline.viewBox})
+									.children(
+										h.path.attr('d', place.outline.d),
+										h.path.attrs({d: place.outline.d, pathLength: '1', 'stroke-dasharray': `${tile.progress} 1`})
+									)
 						)
 				)
 		)
@@ -400,7 +450,7 @@ export type TileLayout = (drawn: Drawn) => {
 	readonly name: string
 	readonly page: Readonly<Record<string, string>>
 	// `wide` is the share of the page's width that a picture filling the tile takes.
-	readonly tiles: readonly {readonly style: Readonly<Record<string, string>>; readonly wide: number}[]
+	readonly tiles: readonly (TilePlaceOptions & {readonly style: Readonly<Record<string, string>>})[]
 }
 
 // Every picture whole in its own shape, its width over its height, the first one large.
@@ -442,26 +492,25 @@ export function panelLayout(count: number): TileLayout {
 			tiles: pipe(
 				page.panels,
 				Array.take(drawn.tiles),
-				Array.map(panel => ({
-					style: {
-						'--centre-x': `${panel.centre.x * 100}%`,
-						'--centre-y': `${panel.centre.y * 100}%`,
-						'--height': `${panel.box.height}`,
-						'--mark-right': `${panel.mark.x * 100}%`,
-						'--mark-top': `${panel.mark.y * 100}%`,
-						'--width': `${panel.box.width}`,
-						'--x': `${panel.box.x}`,
-						'--y': `${panel.box.y}`,
-						...Record.fromEntries(
-							Array.flatMap(panel.corners, (corner, at) => [
-								[`--x${at}`, `${corner.x * 100}%`],
-								[`--y${at}`, `${corner.y * 100}%`]
-							])
-						)
-					},
-					// Its picture is a page, 5 wide and 7 high, and covers it.
-					wide: Number.max(panel.box.width, (panel.box.height * 5) / 7)
-				}))
+				Array.map(panel => {
+					const outline = panelOutline(panel, drawn.columns)
+					return {
+						outline,
+						style: {
+							'--centre-x': `${panel.centre.x * 100}%`,
+							'--centre-y': `${panel.centre.y * 100}%`,
+							'--height': `${panel.box.height}`,
+							'--mark-right': `${panel.mark.x * 100}%`,
+							'--mark-top': `${panel.mark.y * 100}%`,
+							'--outline': outline.clip,
+							'--width': `${panel.box.width}`,
+							'--x': `${panel.box.x}`,
+							'--y': `${panel.box.y}`
+						},
+						// Its picture is a page, 5 wide and 7 high, and covers it.
+						wide: Number.max(panel.box.width, (panel.box.height * 5) / 7)
+					}
+				})
 			)
 		}
 	}
@@ -501,7 +550,7 @@ export function Tiles<M, A extends {readonly id: string}>(
 				.children(
 					page.grid.children(
 						Array.zipWith(options.rows, page.tiles, (row, tile) =>
-							drawTile(h, options.tile(row), {id: row.id, index: tile.index, wide: tile.wide})
+							drawTile(h, options.tile(row), {...tile, id: row.id})
 								.style(tile.style)
 								.key(row.id)
 						)
