@@ -204,9 +204,8 @@ struct WallView: ExpoSwiftUI.View {
 
   // Sideways the system keeps only the camera's side, and a card stands in the middle.
   private var strip: EdgeInsets {
-    guard let pose, pose.width > pose.height else { return pose?.insets ?? EdgeInsets() }
-    let most = max(pose.insets.leading, pose.insets.trailing)
-    return EdgeInsets(top: 0, leading: most, bottom: 0, trailing: most)
+    guard let pose, pose.width > pose.height, let side = pose.insets.strip else { return pose?.insets ?? EdgeInsets() }
+    return EdgeInsets(top: 0, leading: side, bottom: 0, trailing: side)
   }
 
   private var liveSheet: SheetCard? {
@@ -1025,7 +1024,7 @@ private struct OpenedPager: View {
     ZStack {
       PagerScroll(
         peers: peers, back: back, current: current, props: props, asking: $asking,
-        close: close, pick: pick, swipe: swipe
+        close: close, pick: pick, swipe: swipe, position: ScrollPosition(id: current.id)
       )
       .id(back?.id ?? "")
       .transition(.opacity)
@@ -1048,29 +1047,14 @@ private struct PagerScroll: View {
   let close: (() -> Void)?
   let pick: (String) -> Void
   let swipe: (String) -> Void
-  @State private var position: ScrollPosition
+  // It starts at the opened card, so none before it is built.
+  @State var position: ScrollPosition
   @State private var holding = false
   @State private var heights: [String: CGFloat] = [:]
   // The card most of which is in sight, so the sheet takes its height once, while the finger still brings it in.
   @State private var ahead: String?
   // Only user drags report a new card at rest; initial layout, detent changes and folds re-anchor on `current`.
   @State private var swiping = false
-
-  init(
-    peers: [WallTile], back: WallTile?, current: WallTile, props: WallProps,
-    asking: Binding<String?>, close: (() -> Void)?,
-    pick: @escaping (String) -> Void, swipe: @escaping (String) -> Void
-  ) {
-    self.peers = peers
-    self.back = back
-    self.current = current
-    self.props = props
-    self._asking = asking
-    self.close = close
-    self.pick = pick
-    self.swipe = swipe
-    self._position = State(initialValue: ScrollPosition(id: current.id))
-  }
 
   private func anchor(_ id: String) {
     withTransaction(.still) { position.scrollTo(id: id) }
