@@ -1,0 +1,9 @@
+// What a figure loses for good: parts that let go, fall to a place of their own beside it and stay there. The same on every machine, for only the moment it begins and the land under it decide
+import { THREE, V3, clamp, ease, E3, at } from './kit.js'
+// L: [{ G: the part, mid: its middle in its own measure, to: [x, z] beside the figure, h: how high its middle lies, turn: [yaw, x, z], up: how far it is thrown up, wait }], all in the figure's measure K
+export class Shed {
+  constructor(L, root, yaw, K, floor, done = false) { this.K = K; this.t = done ? 9 : 0; this.hit = 0; this.L = L.map((o) => { const p = V3(), q = new THREE.Quaternion(), s = V3(), mid = V3(...o.mid), T = V3().copy(at(root, o.to[0], 0, o.to[1])); o.G.matrix.decompose(p, q, s); T.y = floor(T.x, T.z) + o.h * K; return { ...o, mid, q, from: mid.clone().multiplyScalar(K).applyQuaternion(q).add(p), goal: T, turned: new THREE.Quaternion().setFromRotationMatrix(E3(yaw + (o.turn[0] ?? 0), o.turn[1] ?? 0, o.turn[2] ?? 0)) } }) }
+  // where its pieces lie: for whoever wants to walk round them
+  get lies() { return this.L.map((o) => o.goal) }
+  step(dt, set) { this.t += dt; this.hit = 0; const K = this.K; for (const o of this.L) { const T = 0.62 + 0.09 * Math.sqrt(Math.max(0, o.from.y - o.goal.y)) + (o.up ?? 0) * 0.4, t = Math.max(0, this.t - (o.wait ?? 0)), u = clamp(t / T), after = t - T, q = o.q.clone().slerp(o.turned, ease(clamp(u * 1.08))), p = o.from.clone().lerp(o.goal, u); p.y = o.from.y + (o.goal.y - o.from.y) * u * u + 4 * (o.up ?? 0) * K * u * (1 - u); if (after > 0 && after < 0.3) p.y += 0.10 * K * Math.sin(after / 0.3 * Math.PI); if (after > 0 && !o.down) { o.down = true; if (this.t < 5) this.hit++ } set(o.G, new THREE.Matrix4().compose(p.sub(o.mid.clone().multiplyScalar(K).applyQuaternion(q)), q, V3(K, K, K))) } return this.hit }
+}

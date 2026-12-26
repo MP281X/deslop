@@ -1,0 +1,39 @@
+// What each of them does all day, how they greet, and the shadows of the red roofs, which do something else
+import { E3, clamp, wrap, near, V3, at } from './foes/math.js'
+import * as THREE from '../hero/three.module.js'
+import { rest, blend } from './folk-pose.js'
+const { sin, cos, abs, max, min, PI, hypot, atan2 } = Math, bump = (t, a, b) => (t < a || t > b ? 0 : sin((t - a) / (b - a) * PI)), hold = (t, a, b, k = 0.2) => clamp((t - a) / k) * clamp((b - t) / k)
+import { MORE } from './folk-more.js'
+export const WORK = {
+  roof(m, w, t, dt, still) { w.work = still ? 0 : 1; const g = sin(m.t * 4.2); if (!still) { w.twist = g * 0.22; w.lean = 0.07; w.hx = 0.18; w.lift = -0.02 } },
+  // paper people walk stiffly, and tip their boats at every step
+  fold(m, w, t) { w.tip = sin(m.phase * 2) * 0.05 * clamp(m.v); w.L = [0.24, 0.36, 0.14 + sin(m.phase) * 0.14 * clamp(m.v)]; w.R = [-0.24, 0.36, 0.14 - sin(m.phase) * 0.14 * clamp(m.v)]; void t },
+  // sounds the bottom, listens to the rod, and turns to where the next wave will come from
+  wave(m, w, t, dt, still) { const u = m.t % 7; w.dip = still ? 0 : bump(u, 0.4, 1.6) * 0.5 - hold(u, 1.6, 2.0, 0.1) * 0.1; if (!still && u > 2 && u < 5) { const W = globalThis.things.wave; w.hr = -0.3; w.hy = W ? clamp(wrap(atan2(W[0] - m.x, W[1] - m.z) - m.yaw), -1.2, 1.2) : -0.5; w.dozes = 0 } m.dozes = !still && u > 2.4 && u < 4.4; if (u > 1.95 && !m.rang) { m.rang = true; if (m.near < 60) globalThis.things.disturb?.(m.x - 0.42, m.z, 0.5, 1.4) } if (u < 1) m.rang = false; w.roll += sin(t * 0.8 + m.id) * 0.02 },
+  beat(m, w, t, dt, still) { const u = m.u1 ?? 0, one = m.beat % 4 === 0, s = clamp(u / 0.36); w.lit = still && m.act === 'greet' ? 0 : one ? (u < 0.5 ? 1 : 0) : u < 0.14 ? 1 : 0; const k = sin(s * PI); if (m.steps) { const f = m.foot ? 1 : -1, z = 0.14 - 0.28 * s; w.fL = [0.11, f > 0 ? k * 0.11 : 0, 0.02 + f * -z, f > 0 ? -k * 0.4 : 0]; w.fR = [-0.11, f < 0 ? k * 0.11 : 0, 0.02 + f * z, f < 0 ? -k * 0.4 : 0]; w.lift = k * 0.05; w.roll = f * k * 0.07; w.L = [0.27, 0.34, 0.05 - f * 0.1 * s, f * 0.25 * s]; w.R = [-0.27, 0.42, 0.10 + f * 0.16 * s] } else { w.lift = one ? k * 0.09 : 0; w.hat = one ? bump(u, 0.08, 0.5) * 0.07 : 0; w.L = [0.27, 0.34, 0.03, 0]; if (!one) { w.fR = [-0.11, 0.0, 0.06, -0.45 * (1 - clamp((u - 0.0) / 0.12)) - 0.35 * clamp((u - 0.75) / 0.2)] } if (one && !still) { w.fL[1] = w.fR[1] = 0 } } },
+  // the tower: a chain that is always just about to fall, and he goes where it leans
+  crate(m, w, t, dt) { const S = m.sway, ax = ((m.x - (m.lx ?? m.x)) / dt), az = ((m.z - (m.lz ?? m.z)) / dt); m.lx = m.x; m.lz = m.z; const c = cos(m.yaw), s = sin(m.yaw), vx = clamp(ax * c - az * s, -3, 3), vz = clamp(ax * s + az * c, -3, 3), n = max(1, Math.ceil(dt / 0.016)), h = dt / n, turn = clamp((m.yaw - (m.wasYaw ?? m.yaw)) / dt, -3, 3); m.wasYaw = m.yaw; for (let i = 0; i < n; i++) { S[2] += (-S[0] * 11 - S[2] * 1.1 - (vx - (m.vx0 ?? 0)) * 2.2 + turn * 0.25 + sin(t * 1.3 + m.id) * 0.22) * h; S[3] += (-S[1] * 11 - S[3] * 1.1 - (vz - (m.vz0 ?? 0)) * 2.2 + sin(t * 0.9 + m.id * 2) * 0.16) * h; S[0] += S[2] * h; S[1] += S[3] * h } m.vx0 = vx; m.vz0 = vz; S[0] = clamp(S[0], -0.36, 0.36); S[1] = clamp(S[1], -0.3, 0.3); w.sway = -S[0]; w.swing = S[1]; w.roll += S[0] * 0.35; w.twist = 0; const k = abs(S[0]); w.L = [0.29, 1.08 - S[0] * 0.25, 0.08]; w.R = [-0.29, 1.08 + S[0] * 0.25, 0.08]; w.hx = -0.1 - 0.3 * k; w.fL[2] += S[0] * 0.3; w.fR[2] -= S[0] * 0.3 },
+}
+export const GREET = {
+  // lifts the roof
+  roof(m, w, u) { const k = hold(u, 0.15, 1.4); w.work = 0; w.hat = k * 0.20; w.tip = k * -0.35; w.L = k > 0.05 ? [0.30, 0.98 + 0.14 * k, 0.10] : w.L; w.lean = hold(u, 0.4, 1.3) * 0.22; w.hx = 0.05 },
+  fold(m, w, u) { const k = hold(u, 0.1, 1.5, 0.35); w.lean = k * 0.75; w.hx = k * 0.25; w.L = [0.20, 0.36, 0.2 - 0.36 * k]; w.R = [-0.12, 0.42, 0.24] },
+  // rings the bell on his rod
+  wave(m, w, u) { w.ring = hold(u, 0.1, 1.5); w.L = [0.42, 0.92 + 0.05 * sin(u * 13), 0.1 + 0.1 * sin(u * 13)] },
+  // three quick lights
+  beat(m, w, u) { w.lit = u < 1.5 && (u * 2) % 1 < 0.5 ? 1 : 0; w.R = [-0.36, 0.92 + 0.02 * sin(u * 12), 0.12 + 0.1 * sin(u * 12)]; w.lean = 0.1 },
+  // nods, which was a mistake
+  crate(m, w, u) { if (u < 0.05) { m.sway[2] += 1.3 } w.hx = bump(u, 0.05, 0.6) * 0.45; if (u > 0.6 && u < 1.8) { w.roll += sin(u * 15) * 0.05; w.L[1] += 0.05 * sin(u * 22); w.R[1] -= 0.05 * sin(u * 22) } },
+}
+const q0 = new THREE.Quaternion(), q1 = new THREE.Quaternion(), mix = (A, B, k) => { q0.setFromRotationMatrix(A[1]); q1.setFromRotationMatrix(B[1]); return { at: A[0].map((v, i) => v + (B[0][i] - v) * k), turn: new THREE.Matrix4().makeRotationFromQuaternion(q0.slerp(q1, k)) } }, on = (T, y) => at(new THREE.Matrix4().makeTranslation(...T.at).multiply(T.turn), 0, y, 0).toArray()
+// what is in their hands, and the hands on it
+export const tool = (m, p, t) => { if (m.who === 'roof') { const g = sin((p === m.q ? t * 1.1 : m.t * 4.2)), W = E3(g * 0.25, -0.10, g * -0.42), y = 0.88 * cos(0.10) * cos(g * 0.42) + 0.03; p.tool = mix([[-0.36, 0.905, 0.12], E3(0.3, 0, -0.04)], [[0.02 + g * -0.02, y, 0.36], W], clamp(p.work ?? 0)); if (p.cane) p.tool = mix([p.tool.at, p.tool.turn], [[-0.02, 0.90, 0.30], E3(0, 0.12, 0.10 * sin(t * 3))], p.cane); const k = clamp(p.work ?? 0), hR = on(p.tool, -0.30), hL = on(p.tool, 0.04); p.R = hR; const kk = max(k, p.cane ?? 0); if (kk > 0.02) p.L = p.L.map((v, i) => v + (hL[i] - v) * kk) }
+  else if (m.who === 'wave') { const r = m.rod_ ??= [0, 0, 0]; r[0] += ((m.act === 'point' ? 1 : 0) - r[0]) * 0.12; r[1] = p.dip ?? 0; const s = (p.ring ?? 0) * sin(t * 26) * 0.12; let A = [[-0.40, 1.72 + r[1], 0.16], E3(0, s * 0.4, s)]; if (r[0] > 0.01) { const T = mix(A, [[-0.30, 1.78, 0.30], E3(0.35, 1.25, 0)], r[0]); A = [T.at, T.turn] } p.tool = { at: A[0], turn: A[1] }; p.R = on(p.tool, 0).map((v, i) => (i === 1 ? v - 1.28 : v)) } else MORE[m.who]?.tool?.(m, p, t) }
+for (const k in MORE) { WORK[k] = MORE[k].work; GREET[k] = MORE[k].greet }
+// ---- the shadow of whoever sweeps: it rests on its broom, stretches, dances when nobody looks, and waves to you before he has seen you. It is afraid sooner than he is
+export const shadow = (m, t, dt, far, foes) => { const w = Object.assign(m.qw, rest()), q = m.q; w.work = 0; w.x = [1, 0, 0, 0]; if (m.who === 'light') { const on = (m.p.x?.[0] ?? 1) > 0.5; if (!on) m.away = 3.2; else m.away = max(0, (m.away ?? 0) - 4.2 * dt); m.dark = !on } w.cane = 0; w.fL = [...m.p.fL]; w.fR = [...m.p.fR]; let bad = 1e9; for (const f of foes) bad = min(bad, hypot(f.x - m.x, f.z - m.z) - (f.boss ? 9 : 0)); const flees = bad < 18 || m.calm < 3.4, u = (m.t * 0.11 + m.u) % 1, b = t * 7
+  if (flees) w.hide = 1; else if (m.stare || (far < 10 && far > 0)) { w.L = [0.44, 1.02 + 0.06 * sin(t * 11), 0.02 + 0.02 * cos(t * 11)]; w.L[0] += 0.12 * sin(t * 11); w.lift = abs(sin(t * 5.5)) * 0.06; w.roll = sin(t * 5.5) * 0.06; if (m.act === 'point') { w.L = [...m.p.L] } }
+  else if (u < 0.5) { w.L = [0.42, 0.95 + 0.12 * sin(b), 0.05]; w.R = [-0.42, 0.95 - 0.12 * sin(b), 0.05]; w.twist = sin(b * 0.5) * 0.7; w.lift = abs(sin(b * 0.5)) * 0.16; w.roll = sin(b * 0.5) * 0.16; w.fL = [0.13, abs(sin(b * 0.5)) * 0.12 + max(0, sin(b * 0.5)) * 0.2, 0.08, 0]; w.fR = [-0.13, abs(sin(b * 0.5)) * 0.12 + max(0, -sin(b * 0.5)) * 0.2, 0.08, 0]; w.hat = abs(sin(b * 0.5 + 0.6)) * 0.08 }
+  else if (u < 0.8) { w.cane = 1; w.lean = 0.34; w.hx = 0.25 + 0.06 * sin(t); w.lift = -0.05 } else { const k = bump(u, 0.8, 1); w.L = [0.30, 0.5 + 0.62 * k, 0]; w.R = [-0.3, 0.5 + 0.62 * k, 0]; w.lean = -0.25 * k; w.hx = -0.3 * k }
+  const h0 = q.hide; blend(q, w, near(12, dt)); q.hide = h0 + (w.hide - h0) * near(flees ? 20 : 6, dt); const keep = [q.R[0], q.R[1], q.R[2]]; tool(m, q, t, dt); if (w.R[1] > 0.6) { q.R = keep; q.tool = { at: [keep[0], keep[1] + 0.1, keep[2] + 0.02], turn: E3(0, 0.3, 0.5 + 0.3 * sin(b * 0.5)) } } }
+void V3

@@ -1,0 +1,6 @@
+// through a door and back: run, jump, glide, ride; the lens keeps its place behind you
+import { load, mover, I, H } from './bench.mjs'
+import { View } from '../eye.js'
+import { mount } from '../ride.js'
+const L = load(), M = mover(L), m = M.me, G = [{ a: [60.4, 60, 290, 0], b: [0, L.land.at(0, 330), 330, 1.2], w: 3, h: 4 }]; L.solid.things.gates = G
+for (const [n, sp] of [['run', 0], ['ride', 1]]) { M.put(60.4, 60, 299, Math.PI); if (sp) mount(M, 10); const play = { me: m, at: m, solid: L.solid, canvas: { clientWidth: 382, clientHeight: 678 }, cut: 0 }, V = new View({ play }); V.set(Math.PI + Math.PI); let yaw = Math.PI, done = 0; for (let f = 0; f < 150; f++) { for (let k = 0; k < 2; k++) { M.step(H, I(yaw)); if (M.gate) { const w = M.gate; M.gate = null; play.gate = w; yaw += w.a; console.log(n, 'through at picture', f, 'turned', w.a.toFixed(2), 'now', m.x.toFixed(1), m.y.toFixed(1), m.z.toFixed(1), 'v', Math.hypot(m.vx, m.vz).toFixed(1), m.s); done = f } } const b = V.boom, d0 = Math.hypot(V.x - m.x, V.z - m.z); V.step(1 / 60); if (done && f - done < 4 || f === 20) console.log('  lens', f, 'boom', b.toFixed(2), '>', V.boom.toFixed(2), 'behind', Math.cos(V.yaw - yaw).toFixed(3), 'way', Math.hypot(V.x - m.x, V.z - m.z).toFixed(2)) } }

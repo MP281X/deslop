@@ -1,0 +1,28 @@
+// What two do with one blow, and no button for it. Rules only
+//   passed  whoever cuts a blow back sends it on to a friend: it flies there as a red clot, and if the friend cuts it as it comes, it goes into the one it came from, twice as hard, and he stays open until it is there
+//   thrown  a friend jumps beside you and your blade gets under their feet: off they go, to the one you look at, and their cut from the air counts double. Without an enemy it is a leap ahead over a street
+import { Prop } from './finds.js'
+import { clamp, lerp, hyp, wrap, fx, fz, to, gap, spot } from './math.js'
+export const COMES = 0.6, LATE = 0.17, G = 23, REACH = 13
+export class Pass extends Prop {
+  constructor(S, by, q, foe, at) { super(S, { kind: 'pass', r: 0.8, h: 0.9, heavy: false, solid: false, x: at[0], y: at[1] - 0.45, z: at[2], by, q, foe, a: [at[0], at[1] - 0.45, at[2]], s: 'to', u: 0 }); this.T = clamp(hyp(q.x - at[0], q.z - at[2]) / 13, 0.45, COMES + 0.2) }
+  // how long until it is in reach
+  get eta() { return this.s === 'to' ? this.T - this.t : 9 }
+  struck(m, h) { if (this.s !== 'to' || m === this.by || !m.person || m.rival && !m.ally) return ''; const f = this.foe, d = gap(this, f); this.s = 'on'; this.solid = false; this.q = m; this.a = [this.x, this.y, this.z]; this.t = 0; this.T = clamp(d / 26, 0.1, 0.4); this.power = 2 + 0.5 * ((h?.power ?? 1) > 1); if (f.open > 0) { f.open = Math.max(f.open, this.T + 0.3); if (f.most) f.most = Math.max(f.most, f.open) } this.S.say('passed', m, { foe: f, by: this.by, at: [this.x, this.y + 0.45, this.z], dir: [fx(to(this, f)), fz(to(this, f))] }); return 'prop' }
+  step(dt) { this.t += dt; const S = this.S, { q, foe: f } = this, u = this.t / this.T; this.u = u; if (this.s === 'to') { this.solid = u > 0.4; const b = [q.x, q.y + 0.65, q.z], v = Math.min(u, 1), d = Math.max(0, this.t - this.T) * 3; this.x = lerp(this.a[0], b[0], v); this.y = lerp(this.a[1], b[1], v) + 5.2 * this.T * v * (1 - v) - d; this.z = lerp(this.a[2], b[2], v); if (this.t > this.T + LATE || q.s === 'down' || q.s === 'taken' || q.gone) { this.gone = true; S.say('lapses', q, { at: [this.x, this.y, this.z] }) } return }
+    if (f.s === 'dead' || !S.foes.includes(f)) { this.gone = true; return } const F = spot(f, this), v = Math.min(u, 1); this.x = lerp(this.a[0], F.x, v); this.y = lerp(this.a[1], f.y + Math.min(1.3, f.h * 0.6), v); this.z = lerp(this.a[2], F.z, v); if (u < 1) return; this.gone = true
+    const a = Math.atan2(F.x - this.a[0], F.z - this.a[2]), dir = [fx(a), fz(a)], at = [this.x - dir[0] * f.r, this.y + 0.3, this.z - dir[1] * f.r], how = f.struck(q, { power: this.power, dir, at, n: 3, passed: true }); if (how === 'hit') { f.stop = 0.1; S.say('hit', q, { foe: f, at, dir, n: 3, big: true, passed: this.by }) } else if (how === 'shut') S.say('shut', q, { foe: f, at, dir }) }
+}
+const free = (q) => (q.s === 'run' || q.s === 'cut') && q.ground !== false && !q.wet && !q.gone && !(q.rival && !q.ally)
+export class Duo {
+  constructor(S) { this.S = S; S.duo = this; S.hears.push((e) => { if (S.end) return; if (e.t === 'parry' && e.foe && !e.who.rival) this.next = e; else if (e.t === 'firm') this.next = null }) }
+  step() { const S = this.S, e = this.next; this.next = null; if (e && S.time > (this.wait ?? 0)) this.passes(e.who, e.foe, e.at); for (const m of S.people) if (m.sent && m.s !== 'air' && m.s !== 'dive') m.sent = null }
+  // to whom: one of you before one of the computer's, and whoever stands well for it
+  passes(m, f, at) { const S = this.S, L = S.crew.filter((q) => q !== m && free(q) && gap(q, m) > 2 && gap(q, m) < REACH && Math.abs(q.y - m.y) < 2.5); if (!L.length) return; if (f.s === 'dead' || !(f.open > 0)) { f = S.foes.filter((o) => o.solid && o.s !== 'dead' && !o.boss && gap(o, m) < REACH).sort((a, b) => gap(a, m) - gap(b, m))[0]; if (!f) return } const c = (q) => (q.helper ? 9 : 0) + Math.abs(gap(q, m) - 5), q = L.sort((a, b) => c(a) - c(b))[0]; this.wait = S.time + 2.5; const p = new Pass(S, m, q, f, at); S.props.push(p); S.say('passes', q, { by: m, foe: f, at }) }
+  // the clot that comes to m, near enough to be cut
+  near(m) { return this.S.props.find((p) => p.kind === 'pass' && p.q === m && p.s === 'to') }
+  // m's blade is under q, who has just jumped. Said by both: they jump the way they want to go, you cut the way you look
+  throws(m, q, c, at) { const S = this.S; if (q.s !== 'air' || q.rival && !q.ally || m.rival && !m.ally || q.tossed > 0 || q.sent || q.jumpAt > 0.6 || q.vy < -5 || S.end) return false; const v = hyp(q.vx, q.vz); let f = null, best = 1e9; for (const o of S.foes) { if (!o.solid || o.chase || o.s === 'dead' || Math.abs(o.y - q.y) > 6) continue; const F = spot(o, q), g = gap(q, F) - o.r, a = Math.abs(wrap(to(m, F) - m.yaw)); if (g > REACH || g < 2.4 || a > 1.1) continue; const w = g + a * 6 - (o.boss ? 3 : 0); if (w < best) { best = w; f = o } }
+    const F = f && spot(f, q), a = f ? to(q, F) : m.yaw; if (v > 2 && Math.cos(Math.atan2(q.vx, q.vz) - a) < 0 || !f && (v < 4 || S.foes.some((o) => o.solid && o.s !== 'dead' && gap(o, q) < REACH))) return false
+    const l = f ? Math.max(1, gap(q, F) - f.r * 0.6) : 9.5, up = f ? clamp(f.h + 0.2, 1, 3.4) : 0, y = f ? f.y + up - q.y : 0, T = clamp(l / 13, 0.55, 0.95); S.go(q, 'air'); q.ground = false; q.vx = fx(a) * l / T; q.vz = fz(a) * l / T; q.vy = Math.max(6, y / T + G * T / 2); q.yaw = a; q.air = q.press = null; q.flung = 0.45; q.well = true; q.jumpAt = 9; q.inv = Math.max(q.inv, 0.6); q.sent = { by: m, foe: f }; m.stop = Math.max(m.stop, 0.07); m.did = true; S.say('sent', q, { by: m, foe: f, at, dir: [fx(a), fz(a)] }); void c; return true }
+}

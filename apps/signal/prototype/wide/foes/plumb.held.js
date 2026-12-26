@@ -1,0 +1,3 @@
+// Where Plumb's weight is while she only swings it to and fro: numbers alone, for the rules and the picture (runs in node). b: x y z yaw, k; long: how far it hangs, wide: how far it swings (radians)
+export const LONG = 72, WIDE = 0.42
+export const swing = (b, t) => { const k = b.k ?? 5, L = b.long ?? LONG, A = b.wide ?? WIDE, a = A * Math.sin(t * Math.sqrt(9.8 / L)), f = 0.12 * A * Math.sin(t * Math.sqrt(9.8 / L) * 0.5), c = Math.cos(b.yaw), s = Math.sin(b.yaw), x = Math.sin(a) * L, z = 1.17 * k + Math.sin(f) * L, y = 0.45 * k - Math.cos(a) * L; return [b.x + x * c + z * s, b.y + y, b.z - x * s + z * c] }

@@ -1,0 +1,8 @@
+// the flyer: from wind to wind with the cape, as somebody who knows the way. node line.mjs x,z i,j,k ... tx,tz : where it starts, which winds, where to
+import { load, mover, I, H } from './bench.mjs'
+const [from, list, goal] = process.argv.slice(2), L = load(), M = mover(L), m = M.me, hp = Math.hypot, [x0, z0, y0 = 900] = from.split(',').map(Number), [gx, gz] = goal.split(',').map(Number), W = list.split(',').map((i) => L.winds[+i]); M.put(x0, L.solid.floor(x0, y0 > 800 ? L.land.at(x0, z0) + 3 : y0 + 1, z0, 0.2, 0, 40), z0, Math.atan2(W[0][0] - x0, W[0][1] - z0)); let i = 0, t = 0, log = [], s = '', jump = 0, need = 0
+for (; t < 90 && !M.done; t += H) { const w = W[i], tx = w ? w[0] : gx, tz = w ? w[1] : gz, d = hp(tx - m.x, tz - m.z), n = W[i + 1], nx = n ? n[0] : gx, nz = n ? n[1] : gz
+  if (w && d < w[2] + 1.5 && m.y > w[3] + w[4] - 3 && m.s === 'glide') { log.push(`${t.toFixed(1)}s top ${list.split(',')[i]} y ${m.y.toFixed(0)}`); i++; continue } if (!w && d < 4) { log.push(`${t.toFixed(1)}s there, y ${m.y.toFixed(1)} ${m.s}`); break }
+  const inside = w && d < w[2] && m.s === 'glide' && m.y > w[3] - 2, k = inside ? 0 : 1, o = { held: true }; if (m.ground && w && d < 5 || m.ground && m.t > 0.6 && !L.solid.free(m.x + (tx - m.x) / d, m.y + 0.3, m.z + (tz - m.z) / d)) { if (t > jump) { o.jump = true; jump = t + 0.8 } } if (m.s === 'climb' && t > jump) { o.jump = true; jump = t + 0.45 }
+  M.step(H, I(Math.atan2(tx - m.x, tz - m.z), k, o)); if (m.s !== s) { log.push(`${t.toFixed(1)} ${s = m.s}@${m.x.toFixed(0)},${m.y.toFixed(0)},${m.z.toFixed(0)}`) } }
+console.log(log.join(' | '))
