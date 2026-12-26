@@ -30,6 +30,7 @@ import {accountNotice, failureToast, webComponents} from './components.ts'
 import {Button, LinkButton} from './controls.ts'
 import {BlockLabel, Facts} from './detail.ts'
 import {Question} from './feedback.ts'
+import {compare, endIn} from './hour.ts'
 import {Icon} from './icon.ts'
 import {ROW_OPEN, RowLink} from './menu.ts'
 import type {WebHost} from './page.ts'
@@ -368,12 +369,6 @@ function chart<M>(
 		)
 }
 
-// An end of the range asked for: its time, after its day once the ends fall on two.
-function endIn(timeline: Timeline, at: DateTime.Utc) {
-	const time = inZone(at, 'minute')
-	return isSameDay(timeline.from, timeline.to) ? time : `${dayOf(at, timeline.to)} ${time}`
-}
-
 // What an opened tile says under how it stands and why: its numbers over time, who took how much, its facts, and the one thing to do about it.
 function openedParts<M>(h: Html.H<M>, tile: Tile, screen: WallScreenOptions) {
 	return [
@@ -672,7 +667,7 @@ export function WallPage(
 										shown: Option.map(shown, Struct.get('on')),
 										wall
 									})
-								})
+								}).onMount(compare(Wall.drawn(wall, screen.opened)))
 							)
 						),
 					// How far back the page looks.

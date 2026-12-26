@@ -21,7 +21,7 @@ import type {View} from 'effect/ui'
 import {APP_NAMES, SIGN_IN_APPS, STARTER_TINTS} from './apps.gen.ts'
 import type {AppName} from './apps.gen.ts'
 import {DELETE, SIGN_OUT, appTitle} from './components.ts'
-import {countFormat, dayOf, hourSpan, inZone, isSameDay, nounOf} from './format.ts'
+import {compactCountFormat, countFormat, dayOf, hourSpan, inZone, isSameDay, nounOf} from './format.ts'
 import {Brand} from './marks.ts'
 import {SymbolName} from './model.ts'
 import type {AccountSignOut, Press, QuestionOptions, Selection} from './model.ts'
@@ -71,6 +71,16 @@ export class Hour extends Schema.Class<Hour, {readonly brand: unique symbol}>('c
 	// What happened in it, as a person reads it, such as `$1.42`, `42 calls` or `18 %`.
 	value: Schema.OptionFromOptionalKey(Schema.String).pipe(Schema.withConstructorDefault(Effect.succeedNone))
 }) {
+	// Counts leave their noun with the spoken reading; costs and percentages keep their units.
+	static short(value: string) {
+		return pipe(
+			String.match(value, /^(?<count>[\d,]+) (?:calls?|runs?)$/u),
+			Option.flatMap(match => Option.fromUndefinedOr(match.groups?.['count'])),
+			Option.flatMap(count => Number.parse(String.replaceAll(count, ',', ''))),
+			Option.match({onNone: () => value, onSome: compactCountFormat.format})
+		)
+	}
+
 	// How full something was in an hour, from 0 to 1, for what has a whole, such as a disk.
 	static full(share: number) {
 		return 1 + 1.6 * share
@@ -180,7 +190,9 @@ export class Chart extends Schema.Class<Chart, {readonly brand: unique symbol}>(
 	peakAt: Schema.OptionFromOptionalKey(Schema.DateTimeUtcFromMillis).pipe(
 		Schema.withConstructorDefault(Effect.succeedNone)
 	),
-	steps: Schema.Array(Schema.OptionFromNullOr(Schema.Int))
+	steps: Schema.Array(Schema.OptionFromNullOr(Schema.Int)),
+	// The actual readings, before scaling the line to its peak.
+	values: Schema.Array(Schema.OptionFromNullOr(Schema.String))
 }) {}
 
 // A tile over the range its page asked for, drawn in place of its 24 hours.

@@ -149,3 +149,50 @@
 		fill: var(--error-past);
 	}
 }
+
+.ui-row[data-comparing] {
+	position: relative;
+	&::after,
+	&[data-clock]::before {
+		pointer-events: none;
+		background: var(--fg);
+	}
+	&::after {
+		position: absolute;
+		content: '';
+		left: calc(var(--start) + var(--length) * var(--along-hour) - 1px);
+		bottom: var(--bottom);
+		height: var(--cursor);
+		width: 2px;
+	}
+	&[data-clock]::before {
+		position: fixed;
+		z-index: 4;
+		top: var(--clock-y);
+		left: var(--clock-x);
+		transform: translateX(-50%);
+		content: attr(data-clock);
+		color: var(--panel);
+		white-space: nowrap;
+		font: 600 0.75rem/1.5rem var(--font);
+		padding: 0 6px;
+	}
+}
+.ui-mark[data-reading] {
+	position: relative;
+	overflow: visible;
+	> * {
+		visibility: hidden;
+	}
+	&::after {
+		position: absolute;
+		content: attr(data-reading);
+		color: var(--fg);
+		white-space: nowrap;
+		font: 600 0.6875rem/1rem var(--font);
+		font-variant-numeric: tabular-nums;
+	}
+	&[data-reading='—']::after {
+		color: var(--muted);
+	}
+}
