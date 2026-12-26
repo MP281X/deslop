@@ -2,7 +2,7 @@ import {assert, it} from '@effect/vitest'
 
 import {Array, DateTime, Duration, HashMap, Option, String, Struct, pipe} from 'effect'
 
-import {causeOf, troublesOf} from './trouble.ts'
+import {causeOf, standingCrashes, troublesOf} from './trouble.ts'
 import type {Since} from './trouble.ts'
 
 import {InventoryItem, ItemId} from '#inventory/contract.ts'
@@ -35,17 +35,14 @@ function service(name: string, state: string, started = ago(0.1)) {
 
 // Runs of Trips that ended so many minutes ago, each after running for so many.
 function runs(reason: string, ...ended: readonly (readonly [ago: number, ran: number])[]) {
+	const stops = Array.map(ended, run => ({
+		at: ago(run[0]),
+		memory: Option.none(),
+		ran: Option.some(Duration.minutes(run[1])),
+		reason
+	}))
 	return [
-		{
-			app: 'trips',
-			at: Array.map(Array.reverse(ended), run => ago(run[0] - 0.05)),
-			stops: Array.map(ended, run => ({
-				at: ago(run[0]),
-				memory: Option.none(),
-				ran: Option.some(Duration.minutes(run[1])),
-				reason
-			}))
-		}
+		{app: 'trips', at: Array.map(Array.reverse(ended), run => ago(run[0] - 0.05)), crashes: stops, stops}
 	] satisfies AppStarts
 }
 
@@ -148,6 +145,20 @@ it('counts the restarts of an app that comes back for a while each time', () => 
 		read(up, runs('Killed, out of memory', [4, 3], [8, 3], [12, 3])).trouble,
 		Option.some([4, 'Killed, out of memory', 3])
 	)
+})
+
+function crashesTold(release: Option.Option<DateTime.Utc>) {
+	return Option.map(
+		standingCrashes('trips', {now: NOW, release, starts: runs('Exited with code 1', [90, 10], [120, 30])}),
+		found => [found.tile.figure, found.newest.at]
+	)
+}
+
+it('holds an app’s crashes against it until its next release, however long it has run since', () => {
+	assert.deepStrictEqual(crashesTold(Option.none()), Option.some(['2', ago(90)]))
+	assert.deepStrictEqual(crashesTold(Option.some(ago(150))), Option.some(['2', ago(90)]))
+	assert.deepStrictEqual(crashesTold(Option.some(ago(100))), Option.some(['1', ago(90)]))
+	assert.deepStrictEqual(crashesTold(Option.some(ago(60))), Option.none())
 })
 
 it('says a known cause in plain words, the newest first, and never the words of the log', () => {

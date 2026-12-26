@@ -70,10 +70,10 @@ export function Answer<M>(
 		readonly total?: number
 	}
 ) {
-	const fits = fitting(options.items, {
-		most: options.form === 'grid' ? 10 : 6,
-		total: options.total ?? options.items.length
-	})
+	const total = options.total ?? options.items.length
+	// In a grid that cannot hold them all, the count takes the tenth place and adds no line.
+	const grid = total > 10 ? 9 : 10
+	const fits = fitting(options.items, {most: options.form === 'grid' ? grid : 6, total})
 	return h.ul
 		.class('ui-answer')
 		.attr('data-form', options.form)

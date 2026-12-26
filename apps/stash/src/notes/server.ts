@@ -1,4 +1,5 @@
 import {
+	Array,
 	ByteSize,
 	Context,
 	Effect,
@@ -48,6 +49,9 @@ const removed = answered(
 	NotesError.make({message: 'This note was deleted after it was saved.', reason: Option.some('Removed')})
 )
 
+// Stands for a stored picture that can't be read, so the others keep their places.
+const UNREADABLE = Image.make({bytes: new Uint8Array(), type: 'image/webp'})
+
 export class Notes extends Context.Service<Notes>()('@deslop/stash/notes/server/Notes', {
 	make: Effect.fnUntraced(function* (directory: string) {
 		const sql = yield* SqlClient.SqlClient
@@ -70,6 +74,10 @@ export class Notes extends Context.Service<Notes>()('@deslop/stash/notes/server/
 
 		const digest = yield* Digest.Digest
 
+		function pictureAt(id: NoteId, position: number, asked: Asked) {
+			return files.read({noteId: id, position}, asked, effect => publication(id, effect))
+		}
+
 		const receive = Effect.fnUntraced(function* (input: {
 			body: Stream.Stream<Uint8Array, unknown>
 			id: NoteId
@@ -86,7 +94,7 @@ export class Notes extends Context.Service<Notes>()('@deslop/stash/notes/server/
 			// The same photo shared again is the same bytes; one encoded again is not recognised.
 			const identity = imageKey(yield* asNotesError(digest.digestHex(Digest.sha256, bytes)))
 			// Shown from the start, also while the read waits or fails.
-			const shown = yield* asNotesError(files.stage([Image.make({bytes, type: input.type})]))
+			const shown = yield* asNotesError(files.stage(input.id, [Image.make({bytes, type: input.type})]))
 			return yield* pipe(
 				Effect.gen(function* () {
 					// Removal holds the same permit, so an upload either lands before it or finds its id retired.
@@ -109,6 +117,17 @@ export class Notes extends Context.Service<Notes>()('@deslop/stash/notes/server/
 				asNotesError
 			)
 		})
+
+		// Publish only complete folders. The committed row is the pointer, even after a crash.
+		const publish = Effect.fnUntraced(function* (
+			id: NoteId,
+			images: readonly Image[],
+			write: (staged: Effect.Success<ReturnType<typeof files.stage>>) => ReturnType<typeof writes.read>
+		) {
+			const staged = yield* asNotesError(files.stage(id, images))
+			const replaced = yield* publication(id, write(staged))
+			yield* Effect.transposeOption(Option.map(replaced, files.discard))
+		}, Effect.scoped)
 
 		// The note, or the failure of an id no note has.
 		function get(id: NoteId) {
@@ -152,23 +171,33 @@ export class Notes extends Context.Service<Notes>()('@deslop/stash/notes/server/
 				if (Option.isSome(yield* writes.findNote(input.id))) return {id: input.id, inserted: false}
 				return yield* Effect.scoped(receive(input))
 			}, withReactivity),
+			entitle: Effect.fn('Notes.entitle')(writes.entitle, withReactivity),
 			fail: writes.fail,
 			findNote: writes.findNote,
 			get,
-			picture: Effect.fn('Notes.picture')((id: NoteId, position: number, asked: Asked = WHOLE) =>
-				asNotesError(files.read({noteId: id, position}, asked, effect => publication(id, effect)))
+			illustrate: Effect.fn('Notes.illustrate')(
+				(note: Note, images: readonly Image[]) => publish(note.id, images, staged => writes.illustrate(note, staged)),
+				withReactivity
 			),
-			// Publish only complete, immutable folders. The committed row is the pointer, even after a crash.
+			leaveUnwritten: Effect.fn('Notes.leaveUnwritten')(writes.leaveUnwritten, asNotesError, withReactivity),
+			picture: Effect.fn('Notes.picture')((id: NoteId, position: number, asked: Asked = WHOLE) =>
+				asNotesError(pictureAt(id, position, asked))
+			),
+			// Every picture of a note, in its place; one that cannot be read is empty.
+			pictures: Effect.fn('Notes.pictures')((id: NoteId) =>
+				writes.pictures
+					.list(id)
+					.pipe(
+						Effect.flatMap(Effect.forEach(row => Effect.option(pictureAt(id, row.position, WHOLE)), {concurrency: 4})),
+						Effect.map(Array.map(Option.match({onNone: () => UNREADABLE, onSome: Struct.get('image')}))),
+						asNotesError
+					)
+			),
 			read: Effect.fn('Notes.read')(
-				function* (
+				(
 					id: NoteId,
 					input: Omit<Parameters<typeof writes.read>[1], 'pictures'> & {readonly pictures: readonly Image[]}
-				) {
-					const staged = yield* asNotesError(files.stage(input.pictures))
-					const replaced = yield* publication(id, writes.read(id, {...input, pictures: staged}))
-					yield* Effect.transposeOption(Option.map(replaced, files.discard))
-				},
-				Effect.scoped,
+				) => publish(id, input.pictures, staged => writes.read(id, {...input, pictures: staged})),
 				withReactivity
 			),
 			// Deletes a note and its files for good, retiring its id so queued resends do not bring it back, also for a share deleted while it was on its way; one already gone fails.
@@ -203,7 +232,8 @@ export class Notes extends Context.Service<Notes>()('@deslop/stash/notes/server/
 				if (!counted) yield* get(id)
 				yield* pipe(writes.retry(id, {counted}), sql.withTransaction, asNotesError)
 			}, withReactivity),
-			tagEntries: writes.listTagEntries,
+			rewrite: Effect.fn('Notes.writeAgain')(writes.rewrite, withReactivity),
+			tags: asNotesError(writes.listTags()),
 			undrawn: asNotesError(files.undrawn)
 		}
 	})

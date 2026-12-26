@@ -15,8 +15,8 @@ import {PaneRead, READY} from '#src/shared/panes.ts'
 import {shellProblem} from '#src/shared/shell.ts'
 import {lastDay} from '#src/shared/squares.ts'
 import {APP_TINTS, iphonePalettes} from '#src/shared/tokens.ts'
-import {TilePress, Wall, partColor, plansOf, tileColor} from '#src/shared/wall.ts'
-import type {SmallTiles, Tile, WallScreenOptions} from '#src/shared/wall.ts'
+import {Tile, TilePress, Wall, partColor, plansOf, tileColor} from '#src/shared/wall.ts'
+import type {SmallTiles, WallScreenOptions} from '#src/shared/wall.ts'
 
 // What stands on the accent, as on the web.
 const ACTION_INK = {dark: '#000000', light: '#ffffff'} as const
@@ -80,32 +80,35 @@ function tileOf(tile: Tile, options: WallPageOptions, theme: Theme) {
 
 // The wall as its Swift view reads it.
 function wallTiles(options: WallPageOptions, found: Wall, theme: Theme) {
-	const holder = options.small?.holder
 	const [small, large] = Array.partition(found.tiles, tile =>
-		Option.exists(tile.within, id => id === holder) ? Result.succeed(tile) : Result.fail(tile)
+		Option.exists(tile.kind, kind => kind === options.small?.kind) ? Result.succeed(tile) : Result.fail(tile)
 	)
+	const holders = HashSet.fromIterable(Array.getSomes(Array.map(small, Struct.get('within'))))
 	// The tiles fill the screen, so one more would move them all: what comes back while somebody looks waits until they look again, unless it needs a look or is opened.
 	const wall = Wall.make({
 		squares: found.squares,
 		tiles: Array.filter(
 			large,
 			tile =>
-				tile.id !== holder &&
+				!HashSet.has(holders, tile.id) &&
 				(tile.health !== 'fine' ||
 					Option.contains(options.screen.opened, tile.id) ||
 					!HashSet.has(options.screen.resting, tile.id))
 		)
 	})
-	const opened = Option.filter(standing(options.screen), id => id !== holder)
-	const plans = plansOf(wall, opened, small)
+	const opened = Option.filter(standing(options.screen), id => !HashSet.has(holders, id))
+	const [pages, tiles] = Array.partition(Wall.drawn(wall, opened), tile =>
+		Tile.isPage(tile) ? Result.succeed(tile) : Result.fail(tile)
+	)
+	const plans = plansOf(tiles, opened)
 	const squared = Option.isSome(wall.squares)
-	const tiles = Array.map(Wall.drawn(wall, opened), tile => ({
+	const drawn = Array.map([...tiles, ...pages], tile => ({
 		...tileOf(tile, options, theme),
 		...(squared && {
 			cells: Option.getOrUndefined(Option.map(Wall.cells(wall, tile), lastDay)),
 			spoken: Wall.spoken(wall, tile)
 		}),
-		held: Array.map(Wall.held(wall, tile.id), held => tileOf(held, options, theme))
+		page: Tile.isPage(tile)
 	}))
 	const under = Array.map(small, tile => ({...tileOf(tile, options, theme), small: true}))
 	const view = wallView<never>()
@@ -116,7 +119,7 @@ function wallTiles(options: WallPageOptions, found: Wall, theme: Theme) {
 		.prop('narrow', encodeJson(plans.narrow))
 		.prop('opened', Option.getOrElse(opened, Function.constant('')))
 		.prop('running', options.screen.running)
-		.prop('tiles', encodeJson([...tiles, ...under]))
+		.prop('tiles', encodeJson([...drawn, ...under]))
 		.prop('wide', encodeJson(plans.wide))
 	// An empty tile opens nothing.
 	if (Option.isNone(options.screen.wall)) return view

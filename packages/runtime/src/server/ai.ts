@@ -69,9 +69,11 @@ export class AiGateway extends Context.Service<AiGateway>()('@deslop/runtime/ser
 }) {
 	static readonly languageModel = Effect.fnUntraced(function* (options: {
 		maxTokens: number
+		model?: ClaudeModel
 		structuredOutputs?: boolean
 	}) {
 		const gateway = yield* AiGateway
+		const model = options.model ?? 'claude-haiku-5-5'
 		// Gateway sends Messages to Anthropic with the person's saved API key; callers never receive it.
 		const apiUrl = `${yield* gateway.apiUrl}/anthropic`
 		const client = yield* AnthropicClient.make({apiUrl, transformClient: gateway.authorize})
@@ -79,10 +81,11 @@ export class AiGateway extends Context.Service<AiGateway>()('@deslop/runtime/ser
 			AnthropicLanguageModel.make({
 				config: {
 					max_tokens: options.maxTokens,
-					output_config: {effort: 'high'},
+					// Sonnet writes in half the time at this effort, and loses nothing that was counted.
+					output_config: {effort: model === 'claude-sonnet-5-6' ? 'medium' : 'high'},
 					structuredOutputs: options.structuredOutputs
 				},
-				model: 'claude-haiku-5-5' satisfies ClaudeModel
+				model
 			}),
 			AnthropicClient.AnthropicClient,
 			client

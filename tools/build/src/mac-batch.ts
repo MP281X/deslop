@@ -124,7 +124,7 @@ export const testflight = Effect.gen(function* () {
 				Option.some(log)
 			).pipe(Effect.ensuring(showLog(`${build.app}: sign and upload`, log)), Effect.andThen(recordUpload(build)))
 		},
-		// This run waited on the TestFlight lock, so another may have uploaded this build or a newer one meanwhile.
+		// A rerun of a failed Mac reuses its plan. Skip apps that finished or have since been replaced.
 		held: inTestFlight
 	})
 })

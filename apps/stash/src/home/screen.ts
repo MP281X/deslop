@@ -24,30 +24,30 @@ import type {Component} from 'effect/ui'
 
 import {STATUS, agoOf, countOf, withUnit} from '@deslop/components/format'
 import type {TileBadgeOptions} from '@deslop/components/model'
-import {Tile, TileId} from '@deslop/components/wall'
+import {TileId} from '@deslop/components/wall'
 import {isDeniedCause} from '@deslop/runtime/client/live-stream'
+import {paneRead} from '@deslop/runtime/client/pane'
 import {AuthError} from '@deslop/runtime/shared/auth'
 import {Account} from '@deslop/runtime/shared/schema'
 import {WallRoute} from '@deslop/runtime/shared/wall'
 
-import {Action, Refused} from '#reads.ts'
+import {Action, List, Refused} from '#reads.ts'
 import type {Run} from '#reads.ts'
 
-import {NoteId, NoteTile, NotesError} from '#notes/contract.ts'
-import type {Lesson} from '#notes/contract.ts'
+import {NoteId, NotePage, NoteTile, NotesError} from '#notes/contract.ts'
 import {captureTarget} from '#notes/shared.ts'
 import {sourceMark, titleOf} from '#tiles/shared.ts'
 import type {SourceMark} from '#tiles/shared.ts'
 
-const ReadNotes = AsyncResult.Schema({
-	error: Schema.Union([
-		AuthError,
-		NotesError,
-		RpcClientError.RpcClientError,
-		Schema.declare(Cause.isNoSuchElementError)
-	]),
-	success: Schema.Array(NoteTile)
-})
+const NOTHING = NotePage.make({note: '', shapes: {}})
+
+const ReadError = Schema.Union([
+	AuthError,
+	NotesError,
+	RpcClientError.RpcClientError,
+	Schema.declare(Cause.isNoSuchElementError)
+])
+const ReadPage = AsyncResult.Schema({error: ReadError, success: NotePage})
 
 type Saved = typeof Saved.Type
 // What a tile stands for: a note, or a share the phone still holds.
@@ -61,9 +61,13 @@ export const Model = Schema.Struct({
 	asking: Schema.Option(Action),
 	// A save opened from the wall leaves it behind for Back; one opened by an alert has none.
 	hasListBehind: Schema.Boolean,
+	// The save opened last: what it and those about it say stays drawn as it closes.
+	last: Schema.Option(TileId),
 	// The pictures the page could not draw, by their key: they stand aside until they are tried again.
 	lost: Schema.Array(Schema.String),
-	notes: ReadNotes,
+	notes: AsyncResult.Schema({error: ReadError, success: List}),
+	// What the saves opened, and those a swipe from them, say.
+	pages: Schema.Record(NoteId, ReadPage),
 	problem: Schema.OptionFromUndefinedOr(Schema.String),
 	refused: Schema.Array(Refused),
 	route: WallRoute,
@@ -78,6 +82,8 @@ export const Message = UiSchema.TaggedEnum({
 	Account: {result: Model.fields.account},
 	// Asks before a save is deleted.
 	Ask: {action: Action},
+	// The bar over the wall: everything, or the saves of one tag.
+	Choose: {kind: Schema.String},
 	Close: {},
 	// The question answered with Delete.
 	Confirm: {},
@@ -86,6 +92,7 @@ export const Message = UiSchema.TaggedEnum({
 	Dropped: {link: Schema.String},
 	Notes: {result: Model.fields.notes},
 	Open: {tile: TileId},
+	Page: {id: NoteId, result: ReadPage},
 	PictureFailed: {key: Schema.String},
 	Refused: {refused: Schema.Option(Schema.Array(Refused))},
 	RetryPictures: {},
@@ -102,8 +109,10 @@ export function initialModel(route: WallRoute): Model {
 		account: AsyncResult.initial(),
 		asking: Option.none(),
 		hasListBehind: false,
+		last: route.search.tile,
 		lost: [],
 		notes: AsyncResult.initial(),
+		pages: {},
 		problem: Option.none(),
 		refused: [],
 		route,
@@ -118,7 +127,7 @@ export function admittedToStash(account: Model['account']) {
 }
 
 export function notesOf(notes: Model['notes']) {
-	return Option.getOrElse(AsyncResult.value(notes), Array.empty<NoteTile>)
+	return Option.match(AsyncResult.value(notes), {onNone: Array.empty<NoteTile>, onSome: Struct.get('notes')})
 }
 
 // The tile of a share the phone still holds, apart from every note's.
@@ -158,14 +167,22 @@ export function settle(model: Model, action: Action, problem: Option.Option<stri
 	const settled = failed ? Option.none() : actedTile(action)
 	return {
 		...model,
-		notes: AsyncResult.map(
-			model.notes,
-			Array.flatMap(note => {
-				if (!Option.contains(settled, TileId.make(note.id))) return [note]
-				if (isDelete(action)) return []
-				return [
-					NoteTile.make({...Struct.omit(note, []), reason: Option.none(), retryAt: Option.none(), status: 'organizing'})
-				]
+		notes: AsyncResult.map(model.notes, list =>
+			List.make({
+				notes: Array.flatMap(list.notes, note => {
+					if (!Option.contains(settled, TileId.make(note.id))) return [note]
+					if (isDelete(action)) return []
+					return [
+						NoteTile.make({
+							...Struct.omit(note, []),
+							reason: Option.none(),
+							retryAt: Option.none(),
+							status: 'organizing'
+						})
+					]
+				}),
+				revision: list.revision,
+				tags: list.tags
 			})
 		),
 		problem: Option.orElse(problem, () => model.problem),
@@ -191,8 +208,6 @@ export type SaveInput = {
 	// Its site's own icon, by its key.
 	readonly icon: Option.Option<string>
 	readonly id: TileId
-	// The rules it taught its tags.
-	readonly lessons: readonly Lesson[]
 	// The post itself, where it was shared from.
 	readonly link: Option.Option<string>
 	readonly mark: SourceMark
@@ -218,7 +233,6 @@ export type SaveInput = {
 export type Save = SaveInput & {
 	// Small on its tile: how long it has been stuck, else what is under way with it.
 	readonly badge: Option.Option<TileBadgeOptions>
-	readonly href: string
 	readonly opens: number
 	readonly spoken: string
 }
@@ -249,18 +263,30 @@ export function originOf(save: Save, now: DateTime.Utc) {
 	)
 }
 
-// The opened save and those a swipe or two from it, as the viewer shows them.
+// The note a save is, unless the phone still holds it.
+export function noteOf(save: Pick<SaveInput, 'id'>) {
+	return Schema.decodeOption(NoteId)(save.id)
+}
+
+// The save opened last and those a swipe or two from it, as the viewer shows them.
 export function nearOf(saves: readonly Save[], model: Model, now: DateTime.Utc) {
 	return pipe(
-		model.route.search.tile,
+		model.last,
 		Option.flatMap(id => Array.findFirstIndex(saves, save => save.id === id)),
 		Option.match({onNone: Array.empty<Save>, onSome: at => pipe(saves, Array.take(at + 3), Array.drop(at - 2))}),
 		Array.map(save => {
 			const icon = Option.filter(save.icon, key => !Array.contains(model.lost, key))
+			// A share the phone still holds says nothing yet.
+			const read = Option.match(noteOf(save), {
+				onNone: () => AsyncResult.success(NOTHING),
+				onSome: id => model.pages[id] ?? AsyncResult.initial()
+			})
 			return {
 				...save,
 				icon,
 				origin: originOf({...save, icon}, now),
+				page: Option.getOrElse(AsyncResult.value(read), Function.constant(NOTHING)),
+				read: paneRead([read], {app: 'Stash', noun: 'the note'}),
 				site: Option.isSome(icon) ? save.mark.label : undefined
 			}
 		})
@@ -274,7 +300,6 @@ function saveOf(input: SaveInput) {
 			onNone: () => Option.map(input.state, label => ({label})),
 			onSome: stuck => Option.some({label: stuck.label, symbol: 'exclamationmark.triangle', tone: 'error'})
 		}),
-		href: Tile.address(input.id),
 		opens: pipe(
 			input.pictures,
 			Array.findFirstIndex(picture => Option.contains(input.picture, picture)),
@@ -338,7 +363,6 @@ export function savesOf(model: Model, now: DateTime.Utc) {
 							),
 							icon: Option.none(),
 							id,
-							lessons: [],
 							link,
 							mark: sourceMark(link, {photo: share.text === 'Photo'}),
 							picture: Option.none(),
@@ -364,7 +388,6 @@ export function savesOf(model: Model, now: DateTime.Utc) {
 						deletes: Option.some(Action.cases.Delete.make({id: note.id})),
 						icon: note.icon,
 						id,
-						lessons: note.lessons,
 						link: note.link,
 						mark: sourceMark(note.link, {photo: note.photo}),
 						picture: note.picture,
@@ -396,6 +419,51 @@ export function savesOf(model: Model, now: DateTime.Utc) {
 		Filter.fromPredicate(save => Option.isSome(save.stuck))
 	)
 	return [...stuck, ...fine]
+}
+
+// The first in the wall's bar, in place of a tag.
+export const EVERYTHING = {id: 'everything', label: 'Everything', symbol: 'square.grid.2x2'} as const
+
+// What the bar offers, once the saves are known: everything, then each tag by its icon. The words are for a screen reader.
+export function kindsOf(notes: Model['notes']) {
+	return pipe(
+		AsyncResult.value(notes),
+		Option.toArray,
+		Array.flatMap(list => [
+			EVERYTHING,
+			...Array.map(list.tags, tag => ({id: tag.name, label: tag.name, symbol: tag.symbol}))
+		])
+	)
+}
+
+// The one the wall shows, as its address says; everything where there is no such tag.
+export function kindOf(model: Model) {
+	return pipe(
+		kindsOf(model.notes),
+		Array.findFirst(kind => Option.contains(model.route.search.tag, kind.id)),
+		Option.getOrElse(Function.constant(EVERYTHING)),
+		Struct.get('id')
+	)
+}
+
+// The address's part that shows it.
+export function kindSearch(kind: string) {
+	return {tag: Option.liftPredicate(kind, id => id !== EVERYTHING.id)}
+}
+
+// Where it stands, also with one of its saves open.
+export function kindPath(kind: string, tile: Option.Option<TileId> = Option.none()) {
+	return WallRoute.print(WallRoute.Home({search: {...kindSearch(kind), tile}}))
+}
+
+// The saves of that kind, and the one open over them whatever its tags have become.
+export function shownOf(model: Model, now: DateTime.Utc) {
+	const kind = kindOf(model)
+	return Array.filter(
+		savesOf(model, now),
+		save =>
+			kind === EVERYTHING.id || Array.contains(save.tags, kind) || Option.contains(model.route.search.tile, save.id)
+	)
 }
 
 // A save's own picture, small as a tile draws it.

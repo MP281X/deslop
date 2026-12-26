@@ -17,18 +17,18 @@ import {
 	pipe
 } from 'effect'
 
-import {APP_NAMES} from '@deslop/components/apps'
 import {appTitle} from '@deslop/components/components'
 import {countFormat, dayOf, inZone, isSameDay, nounOf, percentOf, windowOf} from '@deslop/components/format'
 import type {SymbolName} from '@deslop/components/model'
-import {Chart, HOURS, Hour, Tile, TileId, TileMark, TilePart, Timeline} from '@deslop/components/wall'
+import {APPS_BY_USE, Chart, HOURS, Hour, Tile, TileId, TileMark, TilePart, Timeline} from '@deslop/components/wall'
 import type {Health} from '@deslop/components/wall'
 
 import {BRANDS} from './marks.ts'
+import {standingCrashes} from './trouble.ts'
 import type {Trouble} from './trouble.ts'
 
 import {MACHINE} from '#inventory/contract.ts'
-import type {AppId, InventoryItem, ItemId, Snapshot} from '#inventory/contract.ts'
+import type {AppId, AppStarts, InventoryItem, ItemId, Snapshot} from '#inventory/contract.ts'
 import {CADDY_UNIT, itemOwner, workloadTitle, workloads} from '#inventory/shared.ts'
 import type {Row} from '#inventory/shared.ts'
 import type {HistoryRead, Sample} from '#metrics/contract.ts'
@@ -51,7 +51,7 @@ const HEAVIEST = 5
 
 const HELPERS = TileId.make('helpers')
 
-// The release an app runs, and when it was installed.
+// The installed release and its folder time.
 export type Release = {readonly at: DateTime.Utc; readonly version: string}
 
 export type Past = ReturnType<typeof pastOf>
@@ -67,6 +67,7 @@ export type Reads = {
 	readonly pressure: {readonly disk: Option.Option<string>; readonly memory: Option.Option<string>}
 	readonly releases: Readonly<Record<string, Release>>
 	readonly snapshot: Snapshot
+	readonly starts: AppStarts
 	readonly troubles: HashMap.HashMap<ItemId, Trouble>
 }
 
@@ -203,13 +204,30 @@ function chartOf(
 	})
 }
 
+// When something was wrong: since one moment, or at a few that passed by themselves.
+type Troubled = {readonly at: readonly DateTime.Utc[]; readonly since: Option.Option<DateTime.Utc>}
+
+const CALM: Troubled = {at: [], since: Option.none()}
+
+// The steps in which something was wrong, of a line from one moment to its last step. What passed before it began is not on it.
+function stepsIn(
+	troubled: Troubled,
+	line: {readonly from: DateTime.Utc; readonly last: number; readonly stepAt: (at: DateTime.Utc) => number}
+) {
+	return Option.match(troubled.since, {
+		onNone: () =>
+			pipe(troubled.at, Array.filter(DateTime.isGreaterThan(line.from)), Array.map(line.stepAt), Array.dedupe),
+		onSome: since => Array.range(line.stepAt(since), line.last)
+	})
+}
+
 // A tile over the range its page asked for, in place of its day.
 function pastParts(
 	past: Past,
 	options: {
 		readonly charts: (readings: Past['readings']) => readonly Chart[]
 		readonly release?: Option.Option<Release>
-		readonly since?: Option.Option<DateTime.Utc>
+		readonly troubled?: Troubled
 		readonly up?: Option.Option<DateTime.Utc>
 	}
 ) {
@@ -245,7 +263,7 @@ function pastParts(
 					Option.toArray
 				),
 				to: past.time,
-				troubled: Option.map(options.since ?? Option.none(), stepAt),
+				troubled: stepsIn(options.troubled ?? CALM, {from, last, stepAt}),
 				up: options.up ?? Option.none()
 			})
 		)
@@ -264,15 +282,15 @@ function loadCharts(ids: readonly AppId[], now: Usage) {
 		)
 }
 
-// The day of some workloads in one measure, each hour against their own usual one, red or amber since what is wrong with them began.
+// The day of some workloads in one measure, each hour against their own usual one, red or amber where something was wrong with them.
 function hoursOf(
 	day: ReturnType<typeof dayReadings>,
 	load: {readonly now: Option.Option<number>; readonly used: readonly Option.Option<number>[]},
 	marks: {
 		readonly health: Health
 		readonly release: Option.Option<Release>
-		readonly since: Option.Option<DateTime.Utc>
 		readonly text: (value: number) => string
+		readonly troubled: Troubled
 	}
 ) {
 	const usual = pipe(
@@ -282,7 +300,13 @@ function hoursOf(
 		Option.getOrElse(Function.constant(0)),
 		Number.sum(LOAD.still)
 	)
-	const from = Option.map(marks.since, at => hourOf(at, day.time))
+	const wrong = HashSet.fromIterable(
+		stepsIn(marks.troubled, {
+			from: DateTime.subtract(day.time, {hours: HOURS}),
+			last: Number.decrement(HOURS),
+			stepAt: at => hourOf(at, day.time)
+		})
+	)
 	const released = Option.map(marks.release, release => hourOf(release.at, day.time))
 	const peak = Hour.peakIndex(load.used)
 	return Array.map(load.used, (value, at) => {
@@ -290,7 +314,7 @@ function hoursOf(
 			onNone: Function.constant(0),
 			onSome: used => Number.round((used + LOAD.still) / usual, 2)
 		})
-		const troubled = Option.exists(from, first => at >= first)
+		const troubled = HashSet.has(wrong, at)
 		return Hour.make({
 			at: timeOf(day, at, value, load.now),
 			health: troubled ? marks.health : 'fine',
@@ -538,13 +562,32 @@ function workloadTile(
 	const ids = [itemOwner(row.item)]
 	const usage = usageOf(day, ids)
 	const trouble = HashMap.get(reads.troubles, row.item.id)
-	const since = Option.map(trouble, Struct.get('since'))
 	const site = brokenSite(row)
+	// What crashed and came back, while nothing is wrong with it now.
+	const crashed = pipe(
+		row.item.app,
+		Option.filter(() => Option.isNone(trouble)),
+		Option.flatMap(app =>
+			standingCrashes(app, {
+				now: day.time,
+				release: Option.map(options.release, Struct.get('at')),
+				starts: reads.starts
+			})
+		)
+	)
 	const health = Option.match(trouble, {
-		onNone: () => (Option.isSome(site) ? 'odd' : 'fine'),
+		onNone: () => {
+			if (Option.isSome(crashed)) return 'broken'
+			return Option.isSome(site) ? 'odd' : 'fine'
+		},
 		onSome: Function.constant(options.down)
 	}) satisfies Health
+	const troubled = {
+		at: Array.flatMap(Option.toArray(crashed), Struct.get('at')),
+		since: Option.map(trouble, Struct.get('since'))
+	} satisfies Troubled
 	return {
+		brief: Option.map(usage.memory, bytesLabel),
 		...pipe(
 			trouble,
 			Option.map(found => {
@@ -561,20 +604,20 @@ function workloadTile(
 					})
 				}
 			}),
+			Option.orElse(() => Option.map(crashed, found => ({cause: Option.some(found.newest.reason), ...found.tile}))),
 			Option.orElse(() => Option.map(site, found => ({cause: Option.some(found), figure: '1', words: 'address down'}))),
 			Option.getOrElse(() => ({cause: Option.none<string>(), ...upWords(row.item, day.time)}))
 		),
-		brief: Option.map(usage.memory, bytesLabel),
 		facts: Option.toArray(Option.map(options.release, found => ({label: 'Release', value: found.version}))),
 		health,
 		...Option.match(reads.past, {
-			onNone: () => dayParts(day, ids, {health, release: options.release, running: row.item.running, since}),
+			onNone: () => dayParts(day, ids, {health, release: options.release, running: row.item.running, troubled}),
 			onSome: past =>
 				pastParts(past, {
 					// What is down uses nothing, though it did a moment ago.
 					charts: loadCharts(ids, row.item.running ? usage : {cpu: Option.none(), memory: Option.none()}),
 					release: options.release,
-					since,
+					troubled,
 					up: Option.filter(row.item.started, () => health === 'fine')
 				})
 		}),
@@ -633,12 +676,13 @@ function helperStand(
 			facts: [],
 			health: 'fine',
 			id: TileId.make(rows.length > 1 ? `kind:${name}` : first.item.id),
+			kind: Option.some('helper'),
 			mark: Option.some(markOf(name, first.item)),
 			name,
 			url: rows.length > 1 ? Option.none() : Option.map(first.site, Struct.get('url')),
 			within: Option.some(HELPERS),
 			...Option.match(reads.past, {
-				onNone: () => dayParts(day, ids, {health: 'fine', release: Option.none(), running: true, since: Option.none()}),
+				onNone: () => dayParts(day, ids, {health: 'fine', release: Option.none(), running: true, troubled: CALM}),
 				onSome: past =>
 					pastParts(past, {
 						charts: loadCharts(ids, usage),
@@ -658,7 +702,7 @@ export function standsOf(reads: Reads, kindOf: (item: InventoryItem) => string) 
 		Array.flatMap(row => Option.toArray(Option.map(row.item.app, app => Tuple.make(app, row)))),
 		Record.fromEntries
 	)
-	const apps = Array.flatMap(APP_NAMES, app =>
+	const apps = Array.flatMap(APPS_BY_USE, app =>
 		Option.toArray(
 			pipe(
 				byApp,

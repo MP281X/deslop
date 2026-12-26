@@ -56,18 +56,24 @@ struct TabletopWallGrid<TileContent: View>: View {
 struct TabletopLead: View {
   let tile: WallTile
   let open: () -> Void
-  private var red: Bool { tile.health == .broken }
+  let hears: (Bool) -> Void
+  private var red: Bool { tile.fails }
 
   var body: some View {
     Button(action: open) {
       Group {
-        if tile.held.isEmpty, !tile.waits { GeometryReader { face($0.size) } } else { TileFace(tile: tile, leads: true) }
+        if tile.held.isEmpty, !tile.waits {
+          HStack(spacing: 0) {
+            GeometryReader { face($0.size) }
+            if tile.shared { TileShares(tile: tile).padding(20) }
+          }
+        } else { TileFace(tile: tile, leads: true) }
       }
       .frame(maxWidth: .infinity, maxHeight: .infinity)
       .background(red ? tile.tone : Color(uiColor: .secondarySystemGroupedBackground))
       .clipShape(.stage)
     }
-    .buttonStyle(TilePress())
+    .buttonStyle(TilePress(hears: hears))
     .disabled(tile.waits)
     .accessibilityLabel(tile.waits ? "Loading" : tile.spoken)
     .modifier(Late(waits: tile.waits))

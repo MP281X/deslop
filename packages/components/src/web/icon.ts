@@ -18,6 +18,7 @@ import checkCircleSvg from '@phosphor-icons/core/regular/check-circle.svg'
 import checkSvg from '@phosphor-icons/core/regular/check.svg'
 import clockCounterClockwiseSvg from '@phosphor-icons/core/regular/clock-counter-clockwise.svg'
 import clockSvg from '@phosphor-icons/core/regular/clock.svg'
+import codeSvg from '@phosphor-icons/core/regular/code.svg'
 import cpuSvg from '@phosphor-icons/core/regular/cpu.svg'
 import cubeSvg from '@phosphor-icons/core/regular/cube.svg'
 import cursorSvg from '@phosphor-icons/core/regular/cursor.svg'
@@ -27,31 +28,44 @@ import dotsThreeSvg from '@phosphor-icons/core/regular/dots-three.svg'
 import envelopeSvg from '@phosphor-icons/core/regular/envelope.svg'
 import exportSvg from '@phosphor-icons/core/regular/export.svg'
 import fileTextSvg from '@phosphor-icons/core/regular/file-text.svg'
+import filmSlateSvg from '@phosphor-icons/core/regular/film-slate.svg'
 import folderSimpleDashedSvg from '@phosphor-icons/core/regular/folder-simple-dashed.svg'
+import forkKnifeSvg from '@phosphor-icons/core/regular/fork-knife.svg'
+import gameControllerSvg from '@phosphor-icons/core/regular/game-controller.svg'
 import githubLogoSvg from '@phosphor-icons/core/regular/github-logo.svg'
 import globeSvg from '@phosphor-icons/core/regular/globe.svg'
 import hardDriveSvg from '@phosphor-icons/core/regular/hard-drive.svg'
 import hardDrivesSvg from '@phosphor-icons/core/regular/hard-drives.svg'
+import heartSvg from '@phosphor-icons/core/regular/heart.svg'
+import houseSvg from '@phosphor-icons/core/regular/house.svg'
 import imageSvg from '@phosphor-icons/core/regular/image.svg'
+import imagesSvg from '@phosphor-icons/core/regular/images.svg'
 import keySvg from '@phosphor-icons/core/regular/key.svg'
 import laptopSvg from '@phosphor-icons/core/regular/laptop.svg'
+import leafSvg from '@phosphor-icons/core/regular/leaf.svg'
 import linkSvg from '@phosphor-icons/core/regular/link.svg'
 import lockSvg from '@phosphor-icons/core/regular/lock.svg'
 import magnifyingGlassSvg from '@phosphor-icons/core/regular/magnifying-glass.svg'
 import memorySvg from '@phosphor-icons/core/regular/memory.svg'
+import moneySvg from '@phosphor-icons/core/regular/money.svg'
 import monitorSvg from '@phosphor-icons/core/regular/monitor.svg'
+import musicNoteSvg from '@phosphor-icons/core/regular/music-note.svg'
 import navigationArrowSvg from '@phosphor-icons/core/regular/navigation-arrow.svg'
+import paletteSvg from '@phosphor-icons/core/regular/palette.svg'
 import phoneSvg from '@phosphor-icons/core/regular/phone.svg'
 import printerSvg from '@phosphor-icons/core/regular/printer.svg'
+import robotSvg from '@phosphor-icons/core/regular/robot.svg'
 import scrollSvg from '@phosphor-icons/core/regular/scroll.svg'
 import signOutSvg from '@phosphor-icons/core/regular/sign-out.svg'
 import sparkleSvg from '@phosphor-icons/core/regular/sparkle.svg'
+import squaresFourSvg from '@phosphor-icons/core/regular/squares-four.svg'
 import stackSvg from '@phosphor-icons/core/regular/stack.svg'
 import stopSvg from '@phosphor-icons/core/regular/stop.svg'
 import tagSvg from '@phosphor-icons/core/regular/tag.svg'
 import ticketSvg from '@phosphor-icons/core/regular/ticket.svg'
 import trainSvg from '@phosphor-icons/core/regular/train.svg'
 import trashSvg from '@phosphor-icons/core/regular/trash.svg'
+import trendUpSvg from '@phosphor-icons/core/regular/trend-up.svg'
 import userCircleSvg from '@phosphor-icons/core/regular/user-circle.svg'
 import warningSvg from '@phosphor-icons/core/regular/warning.svg'
 import wifiSlashSvg from '@phosphor-icons/core/regular/wifi-slash.svg'
@@ -72,12 +86,15 @@ const images = {
 	app: embedded(appWindowSvg),
 	'arrow.clockwise': embedded(arrowClockwiseSvg),
 	'arrow.up.right': embedded(arrowUpRightSvg),
+	banknote: embedded(moneySvg),
 	'book.closed.fill': embedded(bookSvg),
 	bus: embedded(busSvg),
+	'chart.line.uptrend.xyaxis': embedded(trendUpSvg),
 	checkmark: embedded(checkSvg),
 	'checkmark.circle': embedded(checkCircleSvg),
 	'chevron.down': embedded(caretDownSvg),
 	'chevron.left': embedded(caretLeftSvg),
+	'chevron.left.forwardslash.chevron.right': embedded(codeSvg),
 	'chevron.right': embedded(caretRightSvg),
 	'chevron.up': embedded(caretUpSvg),
 	clock: embedded(clockSvg),
@@ -91,19 +108,29 @@ const images = {
 	ellipsis: embedded(dotsThreeSvg),
 	envelope: embedded(envelopeSvg),
 	'exclamationmark.triangle': embedded(warningSvg),
+	film: embedded(filmSlateSvg),
+	'fork.knife': embedded(forkKnifeSvg),
+	gamecontroller: embedded(gameControllerSvg),
 	globe: embedded(globeSvg),
+	heart: embedded(heartSvg),
+	house: embedded(houseSvg),
 	internaldrive: embedded(hardDriveSvg),
 	iphone: embedded(deviceMobileSvg),
 	key: embedded(keySvg),
 	laptopcomputer: embedded(laptopSvg),
+	leaf: embedded(leafSvg),
 	link: embedded(linkSvg),
 	location: embedded(navigationArrowSvg),
 	lock: embedded(lockSvg),
+	macwindow: embedded(appWindowSvg),
 	magnifyingglass: embedded(magnifyingGlassSvg),
 	memorychip: embedded(memorySvg),
+	'music.note': embedded(musicNoteSvg),
+	paintpalette: embedded(paletteSvg),
 	'person.crop.circle': embedded(userCircleSvg),
 	phone: embedded(phoneSvg),
 	photo: embedded(imageSvg),
+	'photo.on.rectangle.angled': embedded(imagesSvg),
 	printer: embedded(printerSvg),
 	'questionmark.folder': embedded(folderSimpleDashedSvg),
 	'rectangle.portrait.and.arrow.right': embedded(signOutSvg),
@@ -111,6 +138,7 @@ const images = {
 	'server.rack': embedded(hardDrivesSvg),
 	sparkles: embedded(sparkleSvg),
 	'square.and.arrow.up': embedded(exportSvg),
+	'square.grid.2x2': embedded(squaresFourSvg),
 	'square.stack.3d.up': embedded(stackSvg),
 	stop: embedded(stopSvg),
 	tag: embedded(tagSvg),
@@ -121,11 +149,14 @@ const images = {
 	xmark: embedded(xSvg)
 } satisfies Record.ReadonlyRecord<SymbolName, string>
 
-// A brand's own mark, such as GitHub's, which no shared symbol names: the web draws Phosphor's logo, and the iPhone, without one in SF Symbols, keeps a generic symbol.
+// What no shared symbol names, since SF Symbols has none: a brand's own mark, such as GitHub's, and a robot. The web draws Phosphor's, and the iPhone keeps a generic symbol.
 export type LogoName = typeof LogoName.Type
-export const LogoName = Schema.Literal('github')
+export const LogoName = Schema.Literals(['github', 'robot'])
 
-const logos = {github: embedded(githubLogoSvg)} satisfies Record.ReadonlyRecord<LogoName, string>
+const logos = {github: embedded(githubLogoSvg), robot: embedded(robotSvg)} satisfies Record.ReadonlyRecord<
+	LogoName,
+	string
+>
 
 const marks: Record.ReadonlyRecord<SymbolName | LogoName, string> = {...images, ...logos}
 

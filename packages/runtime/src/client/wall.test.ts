@@ -36,7 +36,7 @@ it('lights the range of the wall still drawn while its server is away, else the 
 						from,
 						marks: [],
 						to: DateTime.add(from, {days: 30}),
-						troubled: Option.none(),
+						troubled: [],
 						up: Option.none()
 					})
 				),

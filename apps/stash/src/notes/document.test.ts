@@ -4,7 +4,7 @@ import {DateTime, Option} from 'effect'
 
 import {newNote} from './changes.ts'
 import {Note, NoteId} from './contract.ts'
-import {documentOf} from './document.ts'
+import {documentOf, writtenOf} from './document.ts'
 
 const DOCUMENT = '> do not publish\n\n# Post\n\nThe body, worth a look.'
 const READ = {
@@ -42,4 +42,21 @@ it('shows every comment shared after the read, also one whose words the document
 		shown(`${link}\nThe body`, {document: Option.some('# Post\n\nThe body.')}),
 		'# Post\n\nThe body.\n\n> The body'
 	)
+})
+
+it('answers an agent with the note under its address and the owner’s words, and says which stills it lacks', () => {
+	const missing = '_The stills of this video are missing: they could not be fetched._'
+	const note = Note.make({
+		...READ,
+		document: Option.some(`# Post\n\n${missing}\n\nWords`),
+		note: Option.some('## Facts'),
+		summary: 'One sentence.',
+		text: 'for the shop https://example.com/post',
+		title: 'Post'
+	})
+	assert.deepStrictEqual(
+		writtenOf(note),
+		Option.some(`# Post\n\nhttps://example.com/post\n\n> for the shop\n\n${missing}\n\nOne sentence.\n\n## Facts`)
+	)
+	assert.deepStrictEqual(writtenOf(Note.make(READ)), Option.none())
 })

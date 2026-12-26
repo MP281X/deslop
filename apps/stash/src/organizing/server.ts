@@ -6,8 +6,10 @@ import {
 	Effect,
 	FiberMap,
 	Layer,
+	Number,
 	Option,
 	Queue,
+	Ref,
 	Schedule,
 	Schema,
 	Semaphore,
@@ -24,6 +26,7 @@ import {detached, withOutcome} from '@deslop/runtime/shared/spans'
 import {Reader} from './read.ts'
 
 import {NoteId, failureOf} from '#notes/contract.ts'
+import type {NotesError} from '#notes/contract.ts'
 import {Runs} from '#notes/runs.ts'
 import {Notes} from '#notes/server.ts'
 import {Pages} from '#rules/server.ts'
@@ -59,6 +62,44 @@ export const layerOrganizing = Layer.effectDiscard(
 
 		const reader = yield* Reader
 		const slots = yield* Semaphore.make(8)
+
+		// The notes read before Stash wrote any, the newest first. One that failed three times keeps what it has.
+		const listUnwritten = SqlSchema.findAll({
+			Request: Schema.Void,
+			Result: Schema.Struct({id: NoteId}),
+			execute:
+				() => sql`SELECT id FROM notes WHERE status = 'ready' AND note IS NULL AND document IS NOT NULL AND retries < 3
+				ORDER BY createdAt DESC`
+		})
+		// Without the AI's account each would fail alike, so the rest wait for the next round; those under way are paid for, and end.
+		const refused = yield* Ref.make(false)
+		const unwritten = Effect.fnUntraced(function* (id: NoteId, error: NotesError) {
+			yield* Effect.logWarning('A note could not be written', error)
+			yield* failureOf(error) === 'Unavailable'
+				? Ref.set(refused, true)
+				: Effect.ignore(notes.leaveUnwritten(id), {log: 'Warn'})
+		})
+		yield* everySoOften(
+			'Notes.rewriteOld',
+			{every: '30 minutes', failed: 'The old notes were not all written'},
+			Stream.fromIterableEffect(listUnwritten()).pipe(
+				Stream.onStart(Ref.set(refused, false)),
+				// Half the slots stay free for what is saved meanwhile.
+				Stream.mapEffect(
+					note =>
+						reader.rewrite(note.id).pipe(
+							Effect.tapError(error => unwritten(note.id, error)),
+							Effect.when(Effect.map(Ref.get(refused), Boolean.not)),
+							Semaphore.withPermit(slots),
+							Effect.option
+						),
+					{concurrency: 4}
+				),
+				Stream.filter(done => Option.isSome(Option.flatten(done))),
+				Stream.runCount,
+				Effect.map(Number.isGreaterThan(0))
+			)
+		)
 		const organize = Effect.fnUntraced(function* (id: NoteId, request: Option.Option<Tracer.Span>) {
 			const note = Option.getOrUndefined(yield* notes.findNote(id))
 			if (note?.status !== 'organizing') return
