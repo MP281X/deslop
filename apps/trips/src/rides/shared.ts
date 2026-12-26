@@ -301,11 +301,12 @@ export function arrived(ride: Ride, now: DateTime.Utc) {
 	return Option.isNone(reported(ride, now)) && DateTime.isGreaterThanOrEqualTo(now, arrivalOf(ride))
 }
 
-// A ticket without a live arrival retains the booked/estimated cutover, or the two hours after it when the provider saw it take off.
+// Whether a ride is over: an hour after it arrived, by the provider or else the clock, and at once when a cancelled one would have.
 export function afterArrival(ride: Ride, now: DateTime.Utc) {
+	if (cancelledOf(ride)) return DateTime.isGreaterThanOrEqualTo(now, arrivalOf(ride))
 	return (
 		DateTime.isGreaterThan(now, DateTime.addDuration(arrivalOf(ride), HOUR)) &&
-		(arrived(ride, now) || cancelledOf(ride) || Option.exists(ride.live, live => live.state === 'diverted'))
+		(arrived(ride, now) || Option.exists(ride.live, live => live.state === 'diverted'))
 	)
 }
 

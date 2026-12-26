@@ -1,11 +1,12 @@
-import {Array, DateTime, Function, Option, Schema, Struct, pipe} from 'effect'
+import {DateTime, Function, Option, Schema, pipe} from 'effect'
 
 import {dayOf, isSameDay, noneOf} from '@deslop/components/format'
 import {widgetOf} from '@deslop/runtime/server/widget'
 
-import {itinerary, nextRide} from './screen.ts'
+import {itinerary} from './screen.ts'
 
 import type {Place, RideList} from '#rides/contract.ts'
+import {afterArrival} from '#rides/shared.ts'
 
 class Stop extends Schema.Class<Stop, {readonly brand: unique symbol}>('trips/Stop')({
 	late: Schema.Boolean,
@@ -33,16 +34,9 @@ function stopOf(place: Place, time: string, was: Option.Option<string>) {
 }
 
 export function tripsWidget(rides: RideList, now: DateTime.Utc): typeof TripsWidget.Type {
-	const board = itinerary(rides, now)
 	return pipe(
-		nextRide(board),
-		Option.flatMap(id =>
-			pipe(
-				board.ahead,
-				Array.flatMap(Struct.get('legs')),
-				Array.findFirst(leg => leg.id === id && !leg.past)
-			)
-		),
+		itinerary(rides, now).next,
+		Option.filter(leg => !leg.past && !afterArrival(leg.ride, now)),
 		Option.match({
 			onNone: () => ({link: '/', scene: {ride: Option.none()}, spoken: noneOf('trips')}),
 			onSome: leg => {

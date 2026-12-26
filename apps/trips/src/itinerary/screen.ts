@@ -5,48 +5,45 @@ import {inZone} from '@deslop/components/format'
 import {legOf} from './shared.ts'
 import type {UpdateOptions} from './shared.ts'
 
-import {journeysOf} from '#connections/shared.ts'
+import {gaveWay, journeysOf} from '#connections/shared.ts'
 import {legIndexOf} from '#journey/shared.ts'
-import type {Journey} from '#journey/shared.ts'
 import type {RideId, RideList} from '#rides/contract.ts'
 import {afterArrival} from '#rides/shared.ts'
 
-export type TripDay = ReturnType<typeof daySection>
-
-// One travel day (trip): the leg it is at and all legs in order.
-function daySection(day: Journey, now: DateTime.Utc, options: UpdateOptions & {readonly coming: boolean}) {
-	const legs = Array.map(day, (_ride, index) => legOf(day, index, now, options))
-	return {
-		active: (day[legIndexOf(day, now)] ?? Array.headNonEmpty(day)).id,
-		coming: options.coming,
-		id: Array.headNonEmpty(day).id,
-		journey: day,
-		legs
-	}
-}
-
 export type Itinerary = ReturnType<typeof itinerary>
+// One travel day (trip): the leg it is at and all legs in order.
+export type TripDay = Itinerary['days'][number]
 
 // Every travel day whole, in the order it is travelled.
 export function itinerary(rides: RideList, now: DateTime.Utc, options: UpdateOptions = {}) {
 	const [upcoming, past] = Array.partition(journeysOf(rides), day => {
 		const coming = Array.some(day, ride => !afterArrival(ride, now))
-		const section = daySection(day, now, {...options, coming})
+		const section = {
+			active: (day[legIndexOf(day, now)] ?? day[0]).id,
+			coming,
+			id: day[0].id,
+			journey: day,
+			legs: Array.map(day, (_ride, index) => legOf(day, index, now, options))
+		}
 		return coming ? Result.succeed(section) : Result.fail(section)
 	})
+	const days = [...past, ...upcoming]
+	const standing = pipe(
+		upcoming,
+		Array.flatMap(Struct.get('legs')),
+		Array.filter(leg => !gaveWay(leg.ride, rides, now))
+	)
 	return {
 		// The days to come, soonest first, and the ones travelled, newest first.
 		ahead: upcoming,
 		behind: Array.reverse(past),
-		days: [...past, ...upcoming],
-		// The trip Trips opens on: the first with a leg still to arrive, else the last one travelled.
-		next: pipe(
-			upcoming,
-			Array.findFirst(day => Array.some(day.legs, leg => !leg.past)),
-			// A trip that just arrived still leads for its hour.
-			Option.orElse(() => Array.head(upcoming)),
-			Option.orElse(() => Array.last(past))
-		),
+		days,
+		// The ride Trips opens on, everywhere: the first still to arrive, else the last to, for its hour, else the last one travelled.
+		next: Option.firstSomeOf([
+			Array.findFirst(standing, leg => !leg.past),
+			Array.last(standing),
+			Option.flatMap(Array.last(days), day => Array.last(day.legs))
+		]),
 		// The oldest report among the trains whose next one is late.
 		notice: pipe(
 			upcoming,
@@ -66,27 +63,4 @@ export function dayOf(board: Itinerary, id: RideId) {
 // Whether a ride stands with the trips travelled.
 export function travelled(board: Itinerary, id: RideId) {
 	return Option.exists(dayOf(board, id), day => !day.coming)
-}
-
-// The ride of the next trip that stands large. One that will not run gives way to a ride that does and leaves before it would have arrived, taken in its place. With none to come, the last one travelled.
-export function nextRide(board: Itinerary) {
-	return Option.flatMap(board.next, trip => {
-		const leg = Array.findFirst(trip.legs, found => found.id === trip.active)
-		return pipe(
-			leg,
-			Option.filter(found => Option.isSome(found.failed) && !found.boards),
-			Option.flatMap(failed =>
-				pipe(
-					board.ahead,
-					Array.flatMap(Struct.get('legs')),
-					Array.findFirst(
-						other =>
-							!other.past && Option.isNone(other.failed) && DateTime.isLessThan(other.departsAt, failed.arrivesAt)
-					)
-				)
-			),
-			Option.orElse(() => leg),
-			Option.map(Struct.get('id'))
-		)
-	})
 }

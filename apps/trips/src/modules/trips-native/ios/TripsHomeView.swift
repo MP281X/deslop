@@ -245,15 +245,13 @@ extension VerticalAlignment {
   static let openFoot = VerticalAlignment(OpenFoot.self)
 }
 
-// The lines, and over them the place the page stands at for the open ride: its day's date while the ride ends in sight under it, else the ride itself, clear of the date held over it.
+// The lines, and over them the place the page stands at for the open ride: its day's date while the ride ends in sight under it, else the ride itself, clear of the date held over it. It can stand there whatever comes after it, and nothing scrolls further than that.
 private struct OpenStand: Layout {
   static let id = "stand"
 
   // How much of the page is in sight, and how much of it a date takes.
   let room: CGFloat
   let date: CGFloat
-  // The ride can stand at the top whatever comes after it, and nothing scrolls further than that.
-  let fill: Bool
 
   private func stand(_ lines: ViewDimensions) -> CGFloat {
     guard let ride = lines[explicit: .openRide], let day = lines[explicit: .openDay] else { return lines[explicit: .openRide] ?? 0 }
@@ -262,7 +260,7 @@ private struct OpenStand: Layout {
 
   func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
     let lines = subviews[0].dimensions(in: ProposedViewSize(width: proposal.width, height: nil))
-    return CGSize(width: lines.width, height: max(lines.height, fill ? stand(lines) + room : 0))
+    return CGSize(width: lines.width, height: max(lines.height, stand(lines) + room))
   }
 
   func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
@@ -389,7 +387,7 @@ private struct LinesPage: View {
       HStack(spacing: 0) {
         if !here.isEmpty {
           ScrollView {
-            OpenStand(room: size.height - foot, date: date + 24, fill: pose.wide) {
+            OpenStand(room: size.height - foot, date: date + 24) {
               VStack(spacing: 0) { days(here, width, level: pose.wide, holds: true) }
                 .scrollTargetLayout()
               Color.clear.id(OpenStand.id)
@@ -433,7 +431,7 @@ private struct LinesPage: View {
       .refreshable { await reload() }
       // What lies above takes more or fewer rows at another width, and days leave this side once a ticket is read, so the page goes back to the open ride, or to the one at the top when that is out of sight and stands on this side.
       .onAppear { settle(here, beside) }
-      .onChange(of: "\(size.width) \(width) \(here.first?.id ?? "")") { settle(here, beside) }
+      .onChange(of: "\(size.width) \(width) \(apart)") { settle(here, beside) }
       .overlay(alignment: .bottomTrailing) {
         if !codes, let ride = page.opened, let open, !open.bare {
           BoardButton(ride: ride, open: open, away: !seen.isEmpty && !seen.contains(ride.id), zoom: zoom, board: actions.board).offset(thumb(bounds)).padding(.bottom, 12)
@@ -527,8 +525,8 @@ private struct LinesPage: View {
       ForEach(Array(line.rides.enumerated()), id: \.element.id) { at, ride in
         if at == 0, let date = line.date {
           held(dated(date), holds)
-            .padding(.top, gapAbove)
             .alignmentGuide(line.id == openDay ? .openDay : .top) { $0[.top] }
+            .padding(.top, gapAbove)
             .zIndex(1)
             .id(Self.date(line))
         }

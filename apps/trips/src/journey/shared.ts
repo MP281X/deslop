@@ -22,6 +22,11 @@ export function stillBoardable(ride: Ride, now: DateTime.Utc) {
 	)
 }
 
+// Whether it can still take anyone where it goes, or was.
+export function runs(ride: Ride, now: DateTime.Utc) {
+	return stillBoardable(ride, now) || !(cancelledOf(ride) || divertedOf(ride))
+}
+
 // The least time a change needs before it is tight: ten minutes between trains or buses, as a station change takes, and half an hour where a flight is involved.
 const RIDE_CHANGE = Duration.minutes(10)
 const FLIGHT_CHANGE = Duration.minutes(30)
@@ -77,9 +82,7 @@ export function legIndexOf(journey: Journey, now: DateTime.Utc) {
 	return pipe(
 		journey,
 		Array.findFirstIndex(
-			ride =>
-				cancelledOf(ride) ||
-				!(arrived(ride, now) || (divertedOf(ride) && DateTime.isGreaterThanOrEqualTo(now, arrivalOf(ride))))
+			ride => !(arrived(ride, now) || (divertedOf(ride) && DateTime.isGreaterThanOrEqualTo(now, arrivalOf(ride))))
 		),
 		Option.getOrElse(() => Number.decrement(journey.length))
 	)

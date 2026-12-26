@@ -3,11 +3,12 @@ import {Array, DateTime, Duration, Equal, Function, Number, Option, Struct, pipe
 import {Notice, NoticeId, Registered, Step} from '@deslop/runtime/server/notifications'
 
 import type {Activity, ActivityProps, ActivityLeg} from '#activities/contract.ts'
+import {gaveWay} from '#connections/shared.ts'
 import {dayEndOf} from '#day/shared.ts'
 import {autoStartOf, stepOf} from '#journey/shared.ts'
 import type {Journey} from '#journey/shared.ts'
 import type {Alert} from '#push/policy.ts'
-import type {Ride, RideId} from '#rides/contract.ts'
+import type {Ride, RideId, RideList} from '#rides/contract.ts'
 import {cancelledOf, departureOf, gateAt, HOUR, labelled, line, postOf, routeOf, titleOf} from '#rides/shared.ts'
 
 // ActivityKit ends a Live Activity after eight hours; half an hour stays in reserve for delays.
@@ -122,6 +123,13 @@ export function activeWindow(journey: Journey, now: DateTime.Utc, activities: re
 		] satisfies ActivityWindow[],
 		covers
 	)
+}
+
+// Whether a day's cancelled ride gave way and its own activity said it was cancelled, so the next day's takes the Island.
+export function leavesIsland(journey: Journey, rides: RideList, now: DateTime.Utc, activities: readonly Activity[]) {
+	const step = stepOf(journey, now)
+	if (step.phase !== 'cancelled' || !gaveWay(step.ride, rides, now)) return false
+	return !Array.some(activities, item => item.rideId === journey[0].id && item.props.phase !== 'cancelled')
 }
 
 // Per app: refresh the activity that covers the window, or start one with the app's push-to-start token; an ended one stays ended, and a day whose every ride is cancelled only shows its cancellation on a running one. A day's activities are kept under its first ride.

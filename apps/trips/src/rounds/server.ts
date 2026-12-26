@@ -10,13 +10,14 @@ import {
 	Queue,
 	Semaphore,
 	Stream,
-	Struct
+	Struct,
+	pipe
 } from 'effect'
 
 import {Apns} from '@deslop/runtime/server/apns'
 import {everySoOften} from '@deslop/runtime/server/rounds'
 
-import {activeWindow, expiredActivities, showPlan} from '#activities/policy.ts'
+import {activeWindow, expiredActivities, leavesIsland, showPlan} from '#activities/policy.ts'
 import {Activities} from '#activities/server.ts'
 import {journeysOf} from '#connections/shared.ts'
 import {asPushSaveError} from '#push/server.ts'
@@ -39,10 +40,11 @@ export class Rounds extends Context.Service<Rounds>()('@deslop/trips/rounds/serv
 				const now = yield* DateTime.now
 				const journeys = journeysOf(latest)
 				const before = yield* activities.list
-				const open = Array.getSomes(
-					Array.map(journeys, journey =>
-						Option.all({journey: Option.some(journey), window: activeWindow(journey, now, before)})
-					)
+				const open = pipe(
+					journeys,
+					Array.filter(journey => !leavesIsland(journey, latest, now, before)),
+					Array.map(journey => Option.all({journey: Option.some(journey), window: activeWindow(journey, now, before)})),
+					Array.getSomes
 				)
 				// Between travel days nothing is shown, so Gateway is not asked who is signed in.
 				const starters = yield* Array.isArrayEmpty(open) &&

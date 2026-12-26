@@ -12,7 +12,7 @@ import {DateTimeUtcFromFiniteMillis} from '@deslop/runtime/shared/time'
 import {Delete, RidesReadFailure, OpenDocument, WriteCause, writeProblem} from '#reads.ts'
 
 import {TripsRoute, dayRoute, hasRide, home, navigateTo, past, targetOf, ticketLinkOf} from '#itinerary/contract.ts'
-import {dayOf, itinerary, nextRide, travelled} from '#itinerary/screen.ts'
+import {dayOf, itinerary, travelled} from '#itinerary/screen.ts'
 import {DocumentId, RideId, Board} from '#rides/contract.ts'
 import {shownBoard} from '#rides/screen.ts'
 import {placeAndDay} from '#rides/shared.ts'
@@ -139,14 +139,13 @@ function shownRides(model: Model) {
 
 // The ride that stands large by itself is chosen anew when rides came or went, when the person comes back and when the Live Activity's link comes or goes; never by the clock.
 function heldRide(model: Model, props: Step['props']) {
-	const read = shownBoard(model)
-	return Option.flatMap(read.snapshot, board => {
-		const found = itinerary(board.rides, clockOf(model, props.now), {current: !read.local && !read.stale})
+	return Option.flatMap(shownRides(model), rides => {
+		const found = itinerary(rides, clockOf(model, props.now))
 		return pipe(
 			ticketLinkOf(model.route),
 			Option.flatMap(id => dayOf(found, id)),
 			Option.map(Struct.get('active')),
-			Option.orElse(() => nextRide(found))
+			Option.orElse(() => Option.map(found.next, Struct.get('id')))
 		)
 	})
 }
