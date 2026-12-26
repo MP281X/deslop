@@ -21,7 +21,7 @@ const FIRST_TILES = 20
 
 // Where a picture will be, until it draws.
 function waiting<M>(h: Html.H<M>) {
-	return h.span.class('ui-spinner').attr('aria-hidden', 'true')
+	return h.span.class('ui-tile-wait').attr('aria-hidden', 'true').children(h.span.class('ui-spinner'))
 }
 
 // How many columns the pane fits, and how many tiles are drawn: the first screens at once, the rest right after them.
@@ -50,7 +50,7 @@ export type TileOptions<M> = {
 	readonly src: Option.Option<string>
 	// What it is, where there is no picture to say so.
 	readonly title?: string | undefined
-	// Its picture just failed, so it is on its way and not to be asked for now.
+	// Set where a picture on its way says so; true once it just failed, and is not to be asked for now.
 	readonly waits?: boolean | undefined
 }
 
@@ -85,7 +85,9 @@ function stopAtOne(links: readonly HTMLElement[]) {
 
 // What stands for a picture on its way goes once it draws.
 function drew(event: Event) {
-	if (event.target instanceof HTMLImageElement) event.target.setAttribute('data-drawn', '')
+	if (event.target instanceof HTMLImageElement && event.target.nextElementSibling?.className === 'ui-tile-wait') {
+		event.target.setAttribute('data-drawn', '')
+	}
 }
 
 // The arrows, Home and End move through every tile, with one Tab stop. Sends the layout whenever the pane fits another number of columns, and until every tile is drawn.
@@ -370,7 +372,7 @@ function drawTile<M>(
 												}),
 											'error'
 										),
-									waiting(h).key('wait')
+									Predicate.isNotUndefined(tile.waits) && waiting(h).key('wait')
 								]
 							}),
 							Predicate.isNotUndefined(tile.badge) &&

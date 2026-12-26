@@ -41,17 +41,17 @@
 	object-fit: cover;
 }
 
-/* From the first moment, until its picture draws. */
-.ui-tile-cover > .ui-spinner {
-	animation: ui-spin 800ms linear infinite;
+/* From the first moment until its picture draws. It turns only near the screen and once it lasts, as a turning one slows down all that opens. */
+.ui-tile-wait {
+	width: 16px;
+	height: 16px;
+	content-visibility: auto;
 }
-.ui-tile-cover > [data-drawn] + .ui-spinner {
+.ui-tile-wait > .ui-spinner {
+	animation-delay: 0s, 300ms;
+}
+[data-drawn] + .ui-tile-wait {
 	display: none;
-}
-@media (prefers-reduced-motion: reduce) {
-	.ui-tile-cover > .ui-spinner {
-		animation: none;
-	}
 }
 
 /* A picture that is missing leaves what it is. */
@@ -169,7 +169,7 @@
 	}
 
 	/* In the middle of what the slants leave of it. */
-	.ui-tile-cover > :is(.ui-spinner, .ui-tile-words) {
+	.ui-tile-cover > :is(.ui-tile-wait, .ui-tile-words) {
 		position: absolute;
 		top: var(--centre-y);
 		left: var(--centre-x);
