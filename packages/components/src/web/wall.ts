@@ -115,7 +115,7 @@ export function standing(tile: Tile) {
 function endOf(tile: Tile) {
 	return pipe(
 		tile.brief,
-		Option.filter(() => tile.health === 'fine'),
+		Option.filter(() => tile.health === 'fine' || Option.isSome(tile.past)),
 		Option.getOrElse(() => standing(tile))
 	)
 }
@@ -231,14 +231,16 @@ function links<M>(
 	const wide = Option.isSome(options.wall.squares) && Option.exists(Array.head(tiles), tile => tile.health !== 'fine')
 	return Array.map(tiles, (tile, at) => {
 		const cells = Wall.cells(options.wall, tile)
-		const named = tile.health === 'fine' && !tile.dimmed ? `${tile.name}, fine` : tile.name
+		const fine = tile.health === 'fine'
+		const named = fine && !tile.dimmed ? `${tile.name}, fine` : tile.name
+		const told = fine ? endOf(tile) : standing(tile)
 		return options
 			.open(RowLink(h, Option.some(addressOf(Option.some(tile.id), options.range))), ROW_OPEN, tile.id)
 			.key(tile.id)
 			.class('ui-row')
 			.attrs({
 				'aria-current': options.chosen && Option.contains(options.shown, tile) ? 'true' : undefined,
-				'aria-label': Option.isSome(cells) ? Wall.spoken(options.wall, tile) : `${named}, ${endOf(tile)}`,
+				'aria-label': Option.isSome(cells) ? Wall.spoken(options.wall, tile) : `${named}, ${told}`,
 				'data-apart': pipe(
 					Array.get(tiles, Number.decrement(at)),
 					Option.filter(above => !Equal.equals(above.kind, tile.kind)),

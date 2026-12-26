@@ -17,11 +17,10 @@ import {
 	pipe
 } from 'effect'
 
-import {APP_NAMES} from '@deslop/components/apps'
 import {appTitle} from '@deslop/components/components'
 import {countFormat, dayOf, inZone, isSameDay, nounOf, percentOf, windowOf} from '@deslop/components/format'
 import type {SymbolName} from '@deslop/components/model'
-import {Chart, HOURS, Hour, Tile, TileId, TileMark, TilePart, Timeline} from '@deslop/components/wall'
+import {APPS_BY_USE, Chart, HOURS, Hour, Tile, TileId, TileMark, TilePart, Timeline} from '@deslop/components/wall'
 import type {Health} from '@deslop/components/wall'
 
 import {BRANDS} from './marks.ts'
@@ -588,6 +587,7 @@ function workloadTile(
 		since: Option.map(trouble, Struct.get('since'))
 	} satisfies Troubled
 	return {
+		brief: Option.map(usage.memory, bytesLabel),
 		...pipe(
 			trouble,
 			Option.map(found => {
@@ -608,7 +608,6 @@ function workloadTile(
 			Option.orElse(() => Option.map(site, found => ({cause: Option.some(found), figure: '1', words: 'address down'}))),
 			Option.getOrElse(() => ({cause: Option.none<string>(), ...upWords(row.item, day.time)}))
 		),
-		brief: Option.map(usage.memory, bytesLabel),
 		facts: Option.toArray(Option.map(options.release, found => ({label: 'Release', value: found.version}))),
 		health,
 		...Option.match(reads.past, {
@@ -703,7 +702,7 @@ export function standsOf(reads: Reads, kindOf: (item: InventoryItem) => string) 
 		Array.flatMap(row => Option.toArray(Option.map(row.item.app, app => Tuple.make(app, row)))),
 		Record.fromEntries
 	)
-	const apps = Array.flatMap(APP_NAMES, app =>
+	const apps = Array.flatMap(APPS_BY_USE, app =>
 		Option.toArray(
 			pipe(
 				byApp,

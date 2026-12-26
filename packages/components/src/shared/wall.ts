@@ -33,8 +33,9 @@ import type {Scheme} from './tokens.ts'
 
 const HOUR_MS = 3_600_000
 
-// The apps nobody opens on a phone, such as a public page.
-const PAGES = HashSet.fromIterable<string>(Array.difference(APP_NAMES, SIGN_IN_APPS))
+// The apps nobody opens on a phone, such as a public page, and every app as a wall lists them: these last.
+const PAGES = Array.difference(APP_NAMES, SIGN_IN_APPS)
+export const APPS_BY_USE = [...SIGN_IN_APPS, ...PAGES]
 
 // Each app's own colour, which its last 24 hours are drawn in, beside its mark.
 export const TILE_COLORS: Record.ReadonlyRecord<string, Record.ReadonlyRecord<Scheme, string>> = {
@@ -213,7 +214,7 @@ export class TilePart extends Schema.Class<TilePart, {readonly brand: unique sym
 export class Tile extends Schema.Class<Tile, {readonly brand: unique symbol}>('components/Tile')({
 	// On the corner of its mark, such as the device a browser runs on. The iPhone draws it, as a web row says its name.
 	badge: Schema.OptionFromOptionalKey(SymbolName).pipe(Schema.withConstructorDefault(Effect.succeedNone)),
-	// What its row in a list ends with while it is fine, where that is not its figure and words, such as 110 MB. The iPhone draws none.
+	// What its row in a list ends with while it is fine or its trouble is past, where that is not its figure and words, such as 110 MB. The iPhone draws none.
 	brief: Schema.OptionFromOptionalKey(Schema.String).pipe(Schema.withConstructorDefault(Effect.succeedNone)),
 	// Why it is odd or broken, in one line of its own words.
 	cause: Schema.OptionFromOptionalKey(Schema.String).pipe(Schema.withConstructorDefault(Effect.succeedNone)),
@@ -289,7 +290,7 @@ export class Tile extends Schema.Class<Tile, {readonly brand: unique symbol}>('c
 
 	// A page without an app of its own, which takes less room while it is fine.
 	static isPage(tile: Tile) {
-		return tile.health === 'fine' && HashSet.has(PAGES, tile.id)
+		return tile.health === 'fine' && Array.contains<string>(PAGES, tile.id)
 	}
 
 	// Where it opens, which its alerts and the other apps link to.
@@ -333,14 +334,15 @@ export function standingFailures<F extends Failure>(
 		Array.head,
 		Option.map(newest => {
 			const count = Number.sumAll(Array.map(standing, Struct.get('count')))
-			const when = isSameDay(newest.at, options.now)
-				? `at ${inZone(newest.at, 'minute')}`
-				: dayOf(newest.at, options.now)
+			const figure = countFormat.format(count)
+			const today = isSameDay(newest.at, options.now)
+			const when = today ? `at ${inZone(newest.at, 'minute')}` : dayOf(newest.at, options.now)
 			return {
 				at: Array.map(standing, Struct.get('at')),
 				newest,
 				tile: {
-					figure: countFormat.format(count),
+					brief: today ? Option.some(`${figure} ${when}`) : Option.none(),
+					figure,
 					health: 'broken' as const,
 					past: Option.some(newest.at),
 					words: `${nounOf(count, ...options.words)} ${when}`
@@ -563,6 +565,8 @@ function columnsOf(count: number, options: Stand) {
 		const narrow = [shape(3, 2), shape(3, 3), shape(3, 2, 2)] as const
 		return evenest(count, options.wide ? [shape(4, 2), shape(4, 3), shape(4, 2, 2), ...narrow] : narrow)
 	}
+	// In one row they would be taller than wide.
+	if (options.wide && count === 5) return shape(3, 2)
 	if (options.wide) {
 		return count <= 4
 			? shape(count)

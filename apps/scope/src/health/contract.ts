@@ -1,6 +1,6 @@
 import {Schema} from 'effect'
 
-import {APP_NAMES} from '@deslop/components/apps'
+import {APPS_BY_USE} from '@deslop/components/wall'
 
 export type AppChoice = typeof AppChoice.Type
-export const AppChoice = Schema.Literals(APP_NAMES)
+export const AppChoice = Schema.Literals(APPS_BY_USE)

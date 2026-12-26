@@ -68,14 +68,15 @@ it('keeps what failed until a newer release solved it or a week passed, however 
 				})),
 				{now, words: ['failed', 'failed']}
 			),
-			found => [found.tile.figure, found.tile.words]
+			found => [found.tile.figure, found.tile.words, found.tile.brief]
 		)
 	}
 	assert.deepStrictEqual(told([1, true], [169, false]), Option.none())
-	assert.deepStrictEqual(told([167, false]), Option.some(['20', 'failed 19 Dec']))
+	assert.deepStrictEqual(told([167, false]), Option.some(['20', 'failed 19 Dec', Option.none()]))
+	const when = `at ${inZone(DateTime.subtract(now, {hours: 1}), 'minute')}`
 	assert.deepStrictEqual(
 		told([50, false], [1, false], [2, true]),
-		Option.some(['40', `failed at ${inZone(DateTime.subtract(now, {hours: 1}), 'minute')}`])
+		Option.some(['40', `failed ${when}`, Option.some(`40 ${when}`)])
 	)
 })
 
