@@ -124,36 +124,21 @@ struct TileOutline: Shape, Equatable {
   func path(in rect: CGRect) -> Path {
     // Core Animation rounds this one by itself, where any other outline is a mask.
     if !isSlanted { return RoundedRectangle.tile.path(in: rect) }
-    return Path {
-      let points = [corners.first.first, corners.first.second, corners.second.first, corners.second.second].map { point($0, in: rect) }
-      $0.move(to: CGPoint(x: (points[3].x + points[0].x) / 2, y: (points[3].y + points[0].y) / 2))
-      for (at, corner) in points.enumerated() { $0.addArc(tangent1End: corner, tangent2End: points[(at + 1) % 4], radius: Self.round) }
-      $0.closeSubpath()
+    // From the right, turning left along the top. The clip and both strokes follow the same corners through a fold.
+    let points = [corners.first.second, corners.first.first, corners.second.second, corners.second.first].map { point($0, in: rect) }
+    func near(_ corner: CGPoint, toward end: CGPoint) -> CGPoint {
+      let dx = end.x - corner.x
+      let dy = end.y - corner.y
+      let share = Self.round / max(hypot(dx, dy), 1)
+      return CGPoint(x: corner.x + dx * share, y: corner.y + dy * share)
     }
-  }
-
-  // A strip along its foot, as long as a share of it, from the right as a manga's pages go. The share counts between its round corners, so the first pages show too, and a whole one covers all of it.
-  func foot(_ share: CGFloat, height: CGFloat) -> some Shape {
-    Foot(outline: self, share: share, height: height)
-  }
-
-  private struct Foot: Shape {
-    let outline: TileOutline
-    let share: CGFloat
-    let height: CGFloat
-
-    func path(in rect: CGRect) -> Path {
-      let from = outline.point(outline.corners.second.first, in: rect)
-      let end = outline.point(outline.corners.second.second, in: rect)
-      let corner = TileOutline.round / max(hypot(end.x - from.x, end.y - from.y), 1)
-      let along = share < 1 ? corner + (1 - 2 * corner) * share : 2
-      let to = CGPoint(x: from.x + (end.x - from.x) * along, y: from.y + (end.y - from.y) * along)
-      // Past both ends, where the outline cuts it.
-      let start = CGPoint(x: from.x + rect.width, y: from.y + (from.y - end.y) / max(from.x - end.x, 1) * rect.width)
-      return Path {
-        $0.addLines([start, to, CGPoint(x: to.x, y: to.y - height), CGPoint(x: start.x, y: start.y - height)])
-        $0.closeSubpath()
+    return Path { path in
+      for (at, corner) in points.enumerated() {
+        let start = near(corner, toward: points[(at + 3) % 4])
+        if at == 0 { path.move(to: start) } else { path.addLine(to: start) }
+        path.addQuadCurve(to: near(corner, toward: points[(at + 1) % 4]), control: corner)
       }
+      path.closeSubpath()
     }
   }
 }
