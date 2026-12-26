@@ -155,7 +155,7 @@ struct WallView: ExpoSwiftUI.View {
   @State private var tapped = ""
   // How tall the card in the sheet is, and the sheet with it.
   @State private var tallness: CGFloat = 0
-  // How far above the screen's foot the clock, its ring and what else the system draws end.
+  // How far above a sheet's foot, itself 8 above the screen's, the clock, its ring and what else the system draws end.
   @State private var clockFoot: CGFloat = .infinity
   // The height it leaves, kept until it stands at the new one, as a sheet only glides between heights it may rest at.
   @State private var left: PresentationDetent?
@@ -232,7 +232,7 @@ struct WallView: ExpoSwiftUI.View {
     .background {
       // Only a view that reaches under the clock is told where it is.
       Color(uiColor: .systemGroupedBackground).onGeometryChange(for: CGFloat.self) { screen in
-        screen.size.height - (screen.reservedRegions(kind: .occlusion).map(\.frame.maxY).max() ?? 0)
+        screen.size.height - (screen.reservedRegions(kind: .occlusion).map(\.frame.maxY).max() ?? 0) - 8
       } action: { clockFoot = $0 }
       .ignoresSafeArea()
     }
@@ -1094,7 +1094,7 @@ private struct PagerScroll: View {
   }
 }
 
-// The strip the screen keeps beside a sheet, and how far above the screen's foot what the system draws there ends.
+// The strip the screen keeps beside a sheet, and how far above the sheet's foot what the system draws there ends.
 private struct Clock {
   var strip = EdgeInsets()
   var foot: CGFloat = .infinity
@@ -1104,7 +1104,7 @@ private extension EnvironmentValues {
   @Entry var clock = Clock()
 }
 
-// A card's rows, from the screen's foot up. Once one of them would reach under the clock, at rest or scrolled, all of them stand clear of its strip. Decided while laying out, so a card has one height from the start.
+// A card's rows. Once one of them would reach under the clock, at rest or scrolled, all of them stand clear of its strip. Decided while laying out, so a card has one height from the start.
 private struct CardRows: Layout {
   let clock: Clock
   // The card's own margins beside and under its rows.
