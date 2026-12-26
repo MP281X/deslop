@@ -432,7 +432,7 @@ export function Lightbox<M>(h: Html.H<M>, options: LightboxOptions<M>) {
 												'data-small': placed.small ? '' : undefined
 											})
 											.style({
-												aspectRatio: `${pipe(options.words.shapes, Record.get(`${picture.position}`), Option.getOrElse(Function.constant(1)))}`
+												'--shape': `${pipe(options.words.shapes, Record.get(`${picture.position}`), Option.getOrElse(Function.constant(1)))}`
 											})
 											.children(
 												h.img.attrs({

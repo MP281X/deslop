@@ -45,6 +45,7 @@ private struct TableLayout: Layout {
   let width: CGFloat
 
   private static let gap = CGSize(width: 16, height: 8)
+  private static let least: CGFloat = 96
 
   struct Plan {
     var asked = CGFloat.nan
@@ -61,11 +62,11 @@ private struct TableLayout: Layout {
     let wide = (0..<columns).map { column in
       stride(from: column, to: cells.count, by: columns).map { cells[$0].sizeThatFits(.unspecified).width }.max() ?? 0
     }
-    // No narrower than a short word or two, whatever the page has left.
-    let least = wide.map { min($0, 84) }
+    // No narrower than a few words, whatever the page has left; a table that then scrolls gives each twice that.
+    let least = wide.map { min($0, Self.least) }
     let room = width - Self.gap.width * CGFloat(columns - 1)
     func fit(_ cap: CGFloat) -> [CGFloat] { zip(least, wide).map { max($0, min($1, cap)) } }
-    let widths = fit(stride(from: max(room, 84), to: 84, by: -4).first { fit($0).reduce(0, +) <= room } ?? 84)
+    let widths = fit(stride(from: max(room, Self.least), through: Self.least, by: -4).first { fit($0).reduce(0, +) <= room } ?? 2 * Self.least)
     let heights = stride(from: 0, to: cells.count, by: columns).map { row in
       (0..<columns).map { column in
         row + column < cells.count ? cells[row + column].sizeThatFits(ProposedViewSize(width: widths[column], height: nil)).height : 0

@@ -72,7 +72,7 @@
 			margin-inline-start: 24px;
 		}
 		&[data-depth='2'] {
-			margin-inline-start: 48px;
+			margin-inline-start: calc(2 * 24px);
 		}
 		> span {
 			color: var(--faint);
@@ -137,6 +137,10 @@
 	th {
 		color: var(--faint);
 		font-weight: 500;
+
+		&[data-long] {
+			min-width: 160px;
+		}
 	}
 }
 

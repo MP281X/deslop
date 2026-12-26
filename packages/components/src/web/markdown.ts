@@ -1,7 +1,7 @@
 import './system.css'
 import './markdown.css'
 
-import {Array, Function, Option} from 'effect'
+import {Array, Function, Option, String} from 'effect'
 
 import type {View} from 'effect/ui'
 import type {Html} from 'effect/ui/html'
@@ -13,6 +13,9 @@ import {Block, Inline, inlinesOf, partsOf} from '#src/shared/markdown.ts'
 import type {Press} from '#src/shared/model.ts'
 import {PaneRead, paneProblem} from '#src/shared/panes.ts'
 import {STATE_SYMBOLS} from '#src/shared/sections.ts'
+
+// A column with a longer cell than this keeps room for a few words a line, where the table scrolls.
+const LONG = 24
 
 function inline<M>(h: Html.H<M>, text: string): readonly View.Input<M>[] {
 	return Array.map(
@@ -83,7 +86,18 @@ export function Markdown<M>(h: Html.H<M>, options: MarkdownOptions<M>) {
 				.attr('tabindex', '0')
 				.children(
 					h.table.children(
-						h.thead.children(h.tr.children(...Array.map(table.head, cell => h.th.children(...inline(h, cell))))),
+						h.thead.children(
+							h.tr.children(
+								...Array.map(table.head, (cell, at) =>
+									h.th
+										.attr(
+											'data-long',
+											Array.some(table.rows, row => String.length(row[at] ?? '') > LONG) ? '' : undefined
+										)
+										.children(...inline(h, cell))
+								)
+							)
+						),
 						h.tbody.children(
 							...Array.map(table.rows, row =>
 								h.tr.children(...Array.map(row, cell => h.td.children(...inline(h, cell))))
