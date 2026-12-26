@@ -81,13 +81,17 @@ export function daysBetween(from: DateTime.Utc, fromZone: string, to: DateTime.U
 	return localDate(from, fromZone).pipe(DateTime.distance(localDate(to, toZone)), Duration.toDays, Number.round(0))
 }
 
-// The days a clock lands after or before the day it set out, as boarding passes print it: " +1", " −1" or nothing.
-export function arrivalClockOf(ride: Ride) {
-	const clock = clockIn(arrivalOf(ride), ride.to.timeZone)
-	const days = daysBetween(departureOf(ride), ride.from.timeZone, arrivalOf(ride), ride.to.timeZone)
+export function clockFromDeparture(ride: Ride, at: DateTime.Utc, zone: string) {
+	const clock = clockIn(at, zone)
+	const days = daysBetween(departureOf(ride), ride.from.timeZone, at, zone)
 	if (days === 0) return clock
 	if (days > 0) return `${clock} +${days}`
 	return `${clock} −${-days}`
+}
+
+// The days a clock lands after or before the day it set out, as boarding passes print it: " +1", " −1" or nothing.
+export function arrivalClockOf(ride: Ride) {
+	return clockFromDeparture(ride, arrivalOf(ride), ride.to.timeZone)
 }
 
 // Soonest first, live delays included.
@@ -310,15 +314,17 @@ export function afterArrival(ride: Ride, now: DateTime.Utc) {
 	)
 }
 
+export function placeName(place: Place) {
+	return pipe(
+		place.city,
+		Option.filter(city => !String.includes(String.toLowerCase(place.name), String.toLowerCase(city))),
+		Option.match({onNone: () => place.name, onSome: city => `${place.name}, ${city}`})
+	)
+}
+
 export function mapsLink(place: Place) {
 	const target = Option.match(Option.all({latitude: place.latitude, longitude: place.longitude}), {
-		onNone: () => ({
-			q: pipe(
-				place.city,
-				Option.filter(city => !String.includes(String.toLowerCase(place.name), String.toLowerCase(city))),
-				Option.match({onNone: () => place.name, onSome: city => `${place.name}, ${city}`})
-			)
-		}),
+		onNone: () => ({q: placeName(place)}),
 		onSome: coordinates => ({ll: `${coordinates.latitude},${coordinates.longitude}`, q: place.name})
 	})
 	return `https://maps.apple.com/?${new URLSearchParams(target)}`

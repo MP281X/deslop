@@ -9,6 +9,7 @@ import {
 	Effect,
 	Fiber,
 	FileSystem,
+	Function,
 	HashSet,
 	Layer,
 	Number,
@@ -48,6 +49,13 @@ const folders = Effect.gen(function* () {
 	return yield* (yield* FileSystem.FileSystem).readDirectory(`${yield* Directory}/pictures`)
 })
 
+// The files of the only folder.
+const filesOfFolder = Effect.gen(function* () {
+	return yield* (yield* FileSystem.FileSystem).readDirectory(
+		`${yield* Directory}/pictures/${Array.join(yield* folders, '')}`
+	)
+})
+
 // The notes and their listing on a fresh database and folder; no worker reads them.
 const notesOnFiles = Layer.unwrap(
 	Effect.gen(function* () {
@@ -74,14 +82,15 @@ const readWith = Effect.fnUntraced(function* (
 	notes: Notes['Service'],
 	pictures: readonly Uint8Array[],
 	tag: string,
-	id: NoteId = FIRST
+	id: NoteId = FIRST,
+	text: Option.Option<string> = Option.none()
 ) {
 	yield* notes.read(id, {
 		author: Option.none(),
 		document: 'A post',
 		organization: Organization.make({lessons: [], summary: 'Summary', tags: [TagName.make(tag)], title: 'Title'}),
 		pictures: Array.map(pictures, bytes => Image.make({bytes, type: 'image/png'})),
-		text: (yield* notes.get(id)).text
+		text: Option.getOrElse(text, Function.constant((yield* notes.get(id)).text))
 	})
 })
 
@@ -399,6 +408,26 @@ it.layer(notesLayer)(test =>
 			yield* sql`DROP TRIGGER refuse`
 			yield* readWith(notes, [new Uint8Array([3])], 'interface', SECOND)
 			assert.strictEqual((yield* folders).length, 2)
+		})
+	)
+)
+
+it.layer(notesLayer)(test =>
+	test.effect(
+		'adds a read’s pictures to those shown while it ran, and leaves none of a read its note outgrew',
+		Effect.fnUntraced(function* () {
+			const notes = yield* Notes
+			const [first, second] = [new Uint8Array([1]), new Uint8Array([2])]
+			yield* notes.capture(Capture.make({id: FIRST, text: 'https://example.com/post'}))
+			const note = yield* notes.get(FIRST)
+			yield* notes.illustrate(note, [Image.make({bytes: first, type: 'image/png'})])
+			const shown = yield* folders
+			yield* notes.capture(Capture.make({id: SECOND, text: 'Mind the end https://example.com/post'}))
+			yield* readWith(notes, [first, second], 'interface', FIRST, Option.some(note.text))
+			assert.deepStrictEqual(yield* filesOfFolder, ['0'])
+			yield* readWith(notes, [first, second], 'interface')
+			assert.deepStrictEqual(yield* folders, shown)
+			assert.deepStrictEqual(yield* filesOfFolder, ['0', '1'])
 		})
 	)
 )

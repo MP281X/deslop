@@ -4,15 +4,16 @@ import {Range} from '@deslop/components/range'
 import {DateTimeUtcFromFiniteMillis, DurationFromFiniteMillis} from '@deslop/runtime/shared/time'
 
 import {
+	AppFilter,
 	AppName,
 	Log,
 	LogLevel,
 	Release,
+	ReleaseVersion,
 	Side,
 	Span,
 	SpanId,
 	SpanLocator,
-	SpanMetadata,
 	StoredTrace,
 	TraceId,
 	traceDetailFields
@@ -20,7 +21,7 @@ import {
 
 // A trace as search_traces answers it, with its span count.
 export class FoundTrace extends Schema.Class<FoundTrace, {readonly brand: unique symbol}>('scope/FoundTrace')({
-	...Struct.pick(SpanMetadata.fields, ['runtime', 'service']),
+	...Struct.pick(Span.fields, ['runtime', 'service', 'version']),
 	...Struct.pick(StoredTrace.fields, ['duration', 'name', 'spans', 'start']),
 	...traceDetailFields
 }) {}
@@ -46,9 +47,7 @@ export class CompactLog extends Schema.Class<CompactLog, {readonly brand: unique
 }) {}
 
 // The tools' inputs: every field optional except where a tool cannot answer without it.
-const AppFilter = Schema.annotateEncoded<typeof AppName>({
-	description: 'App name as list_operations shows it, such as "trips"; omit for every app.'
-})(AppName)
+const App = Schema.OptionFromOptionalKey(AppFilter.pipe(Schema.decodeTo(AppName)))
 
 const Since = pipe(
 	Range,
@@ -81,7 +80,7 @@ function textOf(description: string) {
 export class ListRoutesParams extends Schema.Class<ListRoutesParams, {readonly brand: unique symbol}>(
 	'scope/ListRoutesParams'
 )({
-	app: Schema.OptionFromOptionalKey(AppFilter),
+	app: App,
 	limit: countOf(30, 100, 'Rows to return, 1 to 100; default 30.'),
 	offset: Offset,
 	release: pipe(
@@ -118,7 +117,7 @@ export const TraceQuery = Schema.Struct({
 export class FindTracesParams extends Schema.Class<FindTracesParams, {readonly brand: unique symbol}>(
 	'scope/FindTracesParams'
 )({
-	app: Schema.OptionFromOptionalKey(AppFilter),
+	app: App,
 	errors: pipe(
 		Schema.Boolean,
 		Schema.withDecodingDefaultTypeKey(Effect.succeed(false)),
@@ -134,7 +133,9 @@ export class FindTracesParams extends Schema.Class<FindTracesParams, {readonly b
 		Schema.annotateEncoded({description: "'recent' newest first, 'slowest' longest first; default 'recent'."})
 	),
 	span: textOf('Only traces holding a span with this exact name.'),
-	text: textOf('Case-insensitive text in span names, attributes, errors or log lines.')
+	text: textOf(
+		'Case-insensitive phrase (adjacent words; only the last may be a prefix) in span names, attributes, errors or log lines.'
+	)
 }) {}
 
 // One page of search_logs as the database answers it.
@@ -151,7 +152,7 @@ export const LogQuery = Schema.Struct({
 export class SearchLogsParams extends Schema.Class<SearchLogsParams, {readonly brand: unique symbol}>(
 	'scope/SearchLogsParams'
 )({
-	app: Schema.OptionFromOptionalKey(AppFilter),
+	app: App,
 	level: pipe(
 		LogLevel,
 		Schema.OptionFromOptionalKey,
@@ -160,7 +161,9 @@ export class SearchLogsParams extends Schema.Class<SearchLogsParams, {readonly b
 	limit: countOf(20, 100, 'Rows to return, 1 to 100; default 20.'),
 	offset: Offset,
 	since: Since,
-	text: textOf('Case-insensitive text in the message or its attributes.'),
+	text: textOf(
+		'Case-insensitive phrase (adjacent words; only the last may be a prefix) in the message or its attributes.'
+	),
 	textLimit: countOf(
 		2000,
 		8000,
@@ -176,7 +179,7 @@ export class SearchLogsParams extends Schema.Class<SearchLogsParams, {readonly b
 export class MeasureLatencyParams extends Schema.Class<MeasureLatencyParams, {readonly brand: unique symbol}>(
 	'scope/MeasureLatencyParams'
 )({
-	app: Schema.OptionFromOptionalKey(AppFilter),
+	app: App,
 	name: Schema.annotateEncoded<Schema.NonEmptyString>({
 		description: 'Exact span name: a route, or a step such as "Identity.caller", which checks a sign-in.'
 	})(Schema.NonEmptyString),
@@ -232,7 +235,8 @@ export class TraceRow extends Schema.Class<TraceRow, {readonly brand: unique sym
 	ms: DurationFromFiniteMillis,
 	route: Schema.String,
 	side: Schema.OptionFromOptionalKey(Side),
-	spans: Schema.Int
+	spans: Schema.Int,
+	version: Schema.OptionFromOptionalKey(ReleaseVersion)
 }) {}
 
 export class TracesAnswer extends Schema.Class<TracesAnswer, {readonly brand: unique symbol}>('scope/TracesAnswer')({

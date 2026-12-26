@@ -1,7 +1,7 @@
 import {NodeCrypto, NodeServices} from '@effect/platform-node'
 import {assert, it} from '@effect/vitest'
 
-import {Array, DateTime, Effect, Layer, Number, Option} from 'effect'
+import {Array, DateTime, Effect, Layer, Number, Option, Struct} from 'effect'
 
 import {TestClock} from 'effect/testing'
 
@@ -73,7 +73,7 @@ it.layer(
 						tokens: 1000
 					})
 				}
-				const elapsed = yield* metering.hours(owner, {elapsed: true, hours})
+				const elapsed = yield* metering.hours(owner, {elapsed: {end: now, start}, hours})
 				assert.deepStrictEqual(
 					Array.map(elapsed, row => [row.ago, row.costUsd, row.tokens]),
 					[
@@ -81,6 +81,11 @@ it.layer(
 						[Number.decrement(hours), 2, 2000]
 					]
 				)
+				const clipped = yield* metering.hours(owner, {
+					elapsed: {end: DateTime.subtractDuration(now, '1 millis'), start: DateTime.add(start, {minutes: 1})},
+					hours
+				})
+				assert.deepStrictEqual(Array.map(clipped, Struct.get('calls')), [1])
 				const clock = yield* metering.hours(owner, {hours})
 				assert.deepStrictEqual(
 					Array.map(clock, row => [row.ago, row.calls]),

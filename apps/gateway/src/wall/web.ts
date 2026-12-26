@@ -1,7 +1,8 @@
-import {Array, Record} from 'effect'
+import type {Schema} from 'effect'
+import {Array, DateTime, Function, Option, Record} from 'effect'
 
 import {appTitle} from '@deslop/components/components'
-import {noneWithin} from '@deslop/components/format'
+import {noneOf, noneWithin} from '@deslop/components/format'
 import {TILE_COLORS, Wall} from '@deslop/components/wall'
 import type {Tile} from '@deslop/components/wall'
 import {Answer} from '@deslop/components/web/answer'
@@ -10,7 +11,7 @@ import {Graph} from '@deslop/components/web/row'
 import {Mark} from '@deslop/components/web/status'
 import {WallCard, appIcon, ink} from '@deslop/components/web/wall'
 
-import type {AppSpend, UseRange} from './contract.ts'
+import type {AppSpend, spendFields} from './contract.ts'
 import {costSteps, isPriced, spendText} from './shared.ts'
 
 import {UseSum} from '#ai-metering/contract.ts'
@@ -22,15 +23,18 @@ export function keysView(h: WebHost, tiles: readonly Tile[]) {
 }
 
 // The read_ai_use card: what everything cost, then each app, with its line over the range. Tokens and models stay in the answer.
-export function useView(
-	h: WebHost,
-	use: {readonly apps: readonly AppSpend[]; readonly costsUsd: AppSpend['costsUsd']; readonly range: UseRange}
-) {
+export function useView(h: WebHost, use: Schema.Struct.Type<typeof spendFields>) {
+	const period =
+		Option.match(use.since, {
+			onNone: () => `in the last ${use.range}`,
+			onSome: at => `since ${DateTime.formatIso(at)}`
+		}) + Option.match(use.until, {onNone: Function.constant(''), onSome: at => ` until ${DateTime.formatIso(at)}`})
 	if (Array.isReadonlyArrayEmpty(use.apps)) {
-		return Answer(h, {
-			form: 'rows',
-			items: [{key: 'none', lead: Mark(h, appIcon('gateway')), title: noneWithin('AI calls', use.range)}]
-		})
+		const title =
+			Option.isNone(use.since) && Option.isNone(use.until)
+				? noneWithin('AI calls', use.range)
+				: `${noneOf('AI calls')} ${period}`
+		return Answer(h, {form: 'rows', items: [{key: 'none', lead: Mark(h, appIcon('gateway')), title}]})
 	}
 	function cell(app: string, spent: AiUse, costs: AppSpend['costsUsd']) {
 		return {
@@ -46,11 +50,7 @@ export function useView(
 	return Answer(h, {
 		form: 'grid',
 		items: [
-			{
-				...cell('gateway', total, use.costsUsd),
-				key: 'total',
-				label: `All apps, ${spendText(total)} in the last ${use.range}`
-			},
+			{...cell('gateway', total, use.costsUsd), key: 'total', label: `All apps, ${spendText(total)} ${period}`},
 			...Array.map(use.apps, spent => cell(spent.app, spent, spent.costsUsd))
 		]
 	})

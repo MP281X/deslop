@@ -1,12 +1,13 @@
-import {Array, Duration, Effect, Schema, Struct} from 'effect'
+import {Array, DateTime, Duration, Effect, Number, Option, Schema, Struct} from 'effect'
 
 import {Tool, Toolkit} from 'effect/ai'
 
 import {RANGE_DURATIONS} from '@deslop/components/range'
 import {renderMcp, viewed} from '@deslop/runtime/server/mcp-app'
 import {AuthError, CurrentUser} from '@deslop/runtime/shared/auth'
+import {answered} from '@deslop/runtime/shared/spans'
 
-import {AppSpend, Costs, UseRange} from './contract.ts'
+import {AppSpend, spendFields, windowFields} from './contract.ts'
 import {GatewayWall} from './server.ts'
 import {byApp, byModel, costsOver} from './shared.ts'
 import {keysView, useView} from './web.ts'
@@ -31,10 +32,10 @@ const listAiKeys = Tool.make('list_ai_keys', {
 const readAiUse = Tool.make('read_ai_use', {
 	dependencies: [CurrentUser],
 	description:
-		'Use when the user asks what AI cost or how many tokens it used; gives the cost in dollars and the tokens of each app and each of its models over the last 24 hours, 7 days or 30 days, the most spent first.',
+		'Metered AI calls, USD and tokens by app and model, highest spend first. Within the last 24h/7d/30d, pass since (inclusive) and optionally until (exclusive) as UTC timestamps for calendar periods. costsUsd runs oldest first in 1/6/24-hour steps respectively, back from until or now; first step may be partial. Null means price unknown, not free. costUncertain marks estimates or missing prices, tokensUncertain missing tokens; omitted flags are false.',
 	failure: AuthError,
-	parameters: Schema.Struct({range: UseRange}),
-	success: Schema.Struct({apps: Schema.Array(AppSpend), costsUsd: Costs, range: UseRange})
+	parameters: Schema.Struct(windowFields),
+	success: Schema.Struct(spendFields)
 })
 	.annotate(Tool.Readonly, true)
 	.annotate(Tool.Strict, true)
@@ -43,6 +44,10 @@ export const gatewayTools = Toolkit.merge(
 	viewed(listAiKeys, {dependencies: [CurrentUser], title: 'AI keys'}),
 	viewed(readAiUse, {title: 'AI use'})
 )
+
+function countCalls(group: ReturnType<typeof byModel>[number]) {
+	return {...group, calls: Number.sumAll(Array.map(group.calls, Struct.get('calls')))}
+}
 
 export const gatewayToolHandlers = gatewayTools.toLayer(
 	Effect.gen(function* () {
@@ -62,19 +67,35 @@ export const gatewayToolHandlers = gatewayTools.toLayer(
 				return yield* renderMcp(h => keysView(h, tiles))
 			}),
 			read_ai_use: Effect.fnUntraced(function* (input) {
-				const hours = Duration.toHours(RANGE_DURATIONS[input.range])
-				const calls = yield* metering.hours((yield* CurrentUser).id, {elapsed: true, hours})
+				const now = yield* DateTime.now
+				const earliest = DateTime.subtractDuration(now, RANGE_DURATIONS[input.range])
+				const start = Option.getOrElse(input.since, () => earliest)
+				const until = Option.getOrElse(input.until, () => now)
+				if (
+					DateTime.isLessThan(start, earliest) ||
+					DateTime.isGreaterThan(until, now) ||
+					DateTime.isGreaterThanOrEqualTo(start, until)
+				) {
+					return yield* answered(
+						AuthError.make({message: `Choose an interval within the last ${input.range}.`, reason: 'Invalid'})
+					)
+				}
+				const span = DateTime.distance(start, until)
+				const calls = yield* metering.hours((yield* CurrentUser).id, {
+					elapsed: {end: Option.isSome(input.until) ? DateTime.subtractDuration(until, '1 millis') : now, start},
+					hours: Math.ceil(Duration.toHours(span))
+				})
 				return {
+					...input,
 					apps: Array.map(byApp(calls), app =>
 						AppSpend.make({
-							...app,
+							...countCalls(app),
 							app: app.name,
-							costsUsd: costsOver(app.calls, input.range),
-							models: byModel(app.calls)
+							costsUsd: costsOver(app.calls, input.range, span),
+							models: Array.map(byModel(app.calls), countCalls)
 						})
 					),
-					costsUsd: costsOver(calls, input.range),
-					range: input.range
+					costsUsd: costsOver(calls, input.range, span)
 				}
 			}),
 			read_ai_use_view: input => renderMcp(h => useView(h, input.result))

@@ -203,7 +203,7 @@ function tileOf(stands: readonly Stand[], id: ItemId) {
 
 const readResourceHistory = Tool.make('read_resource_history', {
 	description:
-		'The machine’s capacity and min/mean/max/last CPU, RAM and disk percentages over minutes (default 60), and the mean and peak CPU and RAM of the apps that used the most, each peak with the middle of the stretch it is the average of; disk is the machine’s alone.',
+		'The machine’s capacity and min/mean/max/last CPU, RAM and disk percentages over fixed windows in minutes (default 60), and the mean and peak CPU and RAM of the apps that used the most, each peak with the middle of the stretch it is the average of; disk is the machine’s alone.',
 	failure: DeployError,
 	parameters: ResourceHistoryInput,
 	success: ResourceSummary
