@@ -12,7 +12,6 @@ import {
 	HashSet,
 	Layer,
 	Option,
-	Order,
 	Predicate,
 	Record,
 	Result,
@@ -433,9 +432,7 @@ function* makeReader() {
 					if (fresh) yield* shown(notes.illustrate(note, pictures))
 				})
 			)
-			const tags = yield* Effect.mapError(notes.tagEntries(), cause =>
-				NotesError.make({cause: Option.some(cause), message: 'The tags in use could not be read.'})
-			)
+			const tags = yield* notes.tags
 			const pictures = yield* viewsOf(document)
 			// A shared photo, or a post of photos, is all its note holds, so it is never filed unseen.
 			if (document.isPhoto && Array.isReadonlyArrayEmpty(pictures)) return yield* unreadablePhoto()
@@ -444,15 +441,14 @@ function* makeReader() {
 			})
 			const organization = yield* step(
 				'organize',
-				// Its answer files by the tags in use, so one given before a tag split is not taken again.
-				[document.markdown, ...hashes, ...pipe(tags, Array.map(Struct.get('name')), Array.sort(Order.String))],
+				// Its answer files by the tags there are, so one given before another was added is not taken again.
+				[document.markdown, ...hashes, ...Array.map(tags, Struct.get('name'))],
 				Organization,
 				organizer.organize({document: document.markdown, pictures, tags})
 			)
 			yield* notes.read(note.id, {
 				author: document.author,
 				document: document.markdown,
-				offered: Array.map(tags, Struct.get('name')),
 				organization,
 				// A shared photo is saved already.
 				pictures: Option.isSome(note.file) ? [] : document.pictures,

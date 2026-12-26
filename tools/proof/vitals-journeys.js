@@ -54,8 +54,7 @@ function picture(index) {
 
 // As many saves as Stash really holds, one in twenty-four without a picture and one stuck.
 function seedStash(db, now, directory) {
-	const tag = db.prepare('INSERT OR IGNORE INTO tags (name) VALUES (?)')
-	for (const name of TOPICS) tag.run(name)
+	const tags = db.prepare('SELECT name FROM tags ORDER BY rowid').all()
 	const note = db.prepare(
 		`INSERT INTO notes (id, createdAt, source, status, issue, title, summary, text, url, identity, readAt, document)
 		VALUES (?, ?, 'Website', ?, ?, ?, ?, ?, ?, ?, ?, ?)`
@@ -82,8 +81,8 @@ function seedStash(db, now, directory) {
 			now - index * 5 * HOUR,
 			`# ${title}\n\n${text}`
 		)
-		tagged.run(id, topic, 0)
-		tagged.run(id, TOPICS[(index + 2) % TOPICS.length], 1)
+		tagged.run(id, tags[index % tags.length].name, 0)
+		if (index % 5 === 0) tagged.run(id, tags[(index + 2) % tags.length].name, 1)
 		if (index % 24 === 7) continue
 		shown.run(id)
 		mkdirSync(join(directory, 'pictures', id), {recursive: true})
