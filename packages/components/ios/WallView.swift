@@ -156,7 +156,6 @@ struct WallView: ExpoSwiftUI.View {
   @ObservedObject var props: WallProps
   @Environment(\.pagePose) private var pose
   @State private var hour = WallHour()
-  @Environment(\.scenePhase) private var phase
   @State private var tiles: [WallTile] = []
   @State private var plans = (narrow: WallPlan.none, wide: WallPlan.none)
   @State private var opened = ""
@@ -373,9 +372,12 @@ struct WallView: ExpoSwiftUI.View {
 
   var body: some View {
     page.highPriorityGesture(WallHold(hour: hour))
+    .overlay { HourClock(tiles: tiles) }
     .environment(hour)
     .onChange(of: pose?.window) { hour.end() }
-    .onChange(of: phase) { hour.end() }
+    .onChange(of: [tabletop, HingeMotion.shared.slides]) { hour.end() }
+    .onChange(of: opened) { hour.end() }
+    .onReceive(NotificationCenter.default.publisher(for: UIApplication.willResignActiveNotification)) { _ in hour.end() }
     .onDisappear { hour.end() }
     .sheet(isPresented: sheet) { cards }
     .environment(\.places, places)

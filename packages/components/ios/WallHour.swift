@@ -7,11 +7,13 @@ final class WallHour {
   struct Pick: Equatable {
     let id: String
     let at: Int
-    let above: Bool
   }
 
-  @ObservationIgnored var boxes: [String: CGRect] = [:]
-  @ObservationIgnored var tracks: [String: CGRect] = [:]
+  // A sibling fading out after a fold must not unregister its replacement.
+  typealias Region = (owner: UUID, frame: CGRect)
+  @ObservationIgnored var boxes: [String: Region] = [:]
+  @ObservationIgnored var tracks: [String: Region] = [:]
+  var fingerY: CGFloat = 0
   var pick: Pick?
   var holding = false
 
@@ -21,10 +23,11 @@ final class WallHour {
   }
 
   func move(_ point: CGPoint, in id: String) {
-    guard let box = boxes[id] else { return end() }
-    let track = tracks[id] ?? box
+    guard let box = boxes[id]?.frame else { return end() }
+    fingerY = point.y
+    let track = tracks[id]?.frame ?? box
     let at = Int((point.x - track.minX) * 24 / max(1, track.width))
-    let next = Pick(id: id, at: min(23, max(0, at)), above: point.y > box.midY)
+    let next = Pick(id: id, at: min(23, max(0, at)))
     if pick != next { pick = next }
   }
 }
@@ -55,7 +58,7 @@ struct WallHold: UIGestureRecognizerRepresentable {
 
     func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
       let point = converter.location(in: .global)
-      source = hour.boxes.first { $0.value.contains(point) }?.key
+      source = hour.boxes.first { $0.value.frame.contains(point) }?.key
       return source != nil
     }
   }
@@ -81,7 +84,32 @@ struct WallHold: UIGestureRecognizerRepresentable {
   }
 }
 
+// Outside the tiles' clips, including when a helper is barely taller than a fingertip.
+struct HourClock: View {
+  @Environment(WallHour.self) private var hour
+  let tiles: [WallTile]
+
+  var body: some View {
+    if let pick = hour.pick, let box = hour.boxes[pick.id]?.frame,
+      let tile = tiles.first(where: { $0.id == pick.id }), tile.hours.indices.contains(pick.at),
+      let time = tile.hours[pick.at].time {
+      GeometryReader { room in
+        let wall = room.frame(in: .global)
+        let y = hour.holding ? hour.fingerY : box.midY
+        let above = min(box.minY + 16, y - 50)
+        let below = max(box.maxY - 16, y + 50)
+        Text(time).font(.caption.weight(.semibold)).monospacedDigit().lineLimit(1)
+          .padding(.horizontal, 8).padding(.vertical, 4).background(.regularMaterial, in: .capsule)
+          .position(x: min(max(44, box.midX - wall.minX), wall.width - 44),
+                    y: (above >= wall.minY + 16 ? above : min(below, wall.maxY - 16)) - wall.minY)
+      }
+      .allowsHitTesting(false).accessibilityHidden(true)
+    }
+  }
+}
+
 private struct HourSource: ViewModifier {
+  @State private var owner = UUID()
   @Environment(WallHour.self) private var hour
   @AccessibilityFocusState private var focused: Bool
   let tile: WallTile
@@ -90,24 +118,17 @@ private struct HourSource: ViewModifier {
     let pick = hour.pick
     let value = pick.map { tile.hours[$0.at] }
     content
-      .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { hour.boxes[tile.id] = $0 }
+      .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { hour.boxes[tile.id] = (owner, $0) }
       .onDisappear {
+        guard hour.boxes[tile.id]?.owner == owner else { return }
         hour.boxes[tile.id] = nil
         if hour.pick?.id == tile.id { hour.end() }
-      }
-      .overlay {
-        if let pick, pick.id == tile.id, let time = value?.time {
-          Text(time).font(.caption2.weight(.semibold)).monospacedDigit()
-            .padding(.horizontal, 6).padding(.vertical, 2).background(.regularMaterial, in: .capsule)
-            .frame(maxHeight: .infinity, alignment: pick.above ? .top : .bottom).padding(.vertical, 2)
-            .allowsHitTesting(false).accessibilityHidden(true)
-        }
       }
       .accessibilityFocused($focused)
       .accessibilityValue(value.map { "\($0.time ?? ""), \($0.value ?? "No reading")" } ?? "")
       .accessibilityAdjustableAction { direction in
         let at = (pick?.at ?? 23) + (direction == .increment ? 1 : -1)
-        hour.pick = .init(id: tile.id, at: pick == nil ? 23 : min(23, max(0, at)), above: true)
+        hour.pick = .init(id: tile.id, at: pick == nil ? 23 : min(23, max(0, at)))
       }
       .onChange(of: focused) {
         if !focused, !hour.holding, hour.pick?.id == tile.id { hour.end() }
@@ -127,7 +148,7 @@ private struct HourValue: ViewModifier {
         GeometryReader { room in
           Text(value ?? "—").font(.figure(min(32, room.size.width * 0.62)))
             .monospacedDigit().lineLimit(1).minimumScaleFactor(0.35).opacity(value == nil ? 0.45 : 1)
-            .frame(width: room.size.width * 1.65, height: room.size.height)
+            .frame(width: room.size.width + min(16, room.size.width * 0.6), height: room.size.height)
             .position(x: room.size.width / 2, y: room.size.height / 2)
         }
       }
@@ -136,13 +157,14 @@ private struct HourValue: ViewModifier {
 }
 
 private struct HourTrack: ViewModifier {
+  @State private var owner = UUID()
   @Environment(WallHour.self) private var hour
   let id: String
 
   func body(content: Content) -> some View {
     content
-      .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { hour.tracks[id] = $0 }
-      .onDisappear { hour.tracks[id] = nil }
+      .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { hour.tracks[id] = (owner, $0) }
+      .onDisappear { if hour.tracks[id]?.owner == owner { hour.tracks[id] = nil } }
       .overlay {
         if let pick = hour.pick {
           GeometryReader { room in
