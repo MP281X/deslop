@@ -115,7 +115,10 @@ export const TicketPreview = Component.define({
 		),
 		...Array.map($.props.ids, id => {
 			const found = $.model.results[id]
-			return Predicate.isNotUndefined(found) && Preview.is('Ready')(found) && Predicate.isUndefined($.model.codes[id])
+			// One read ahead without a code may only have failed, so its ride looks again.
+			return Predicate.isNotUndefined(found) &&
+				Preview.is('Ready')(found) &&
+				Array.isReadonlyArrayEmpty($.model.codes[id] ?? [])
 				? Subscription.make(`code:${id}`, Stream.fromEffect(scan(id, found)))
 				: undefined
 		}),
@@ -136,9 +139,7 @@ export const TicketPreview = Component.define({
 						Array.filter(id => Predicate.isUndefined($.model.codes[id])),
 						Stream.fromIterable,
 						Stream.mapEffect(scanAhead),
-						Stream.filterMap(Filter.fromPredicateOption(Function.identity)),
-						// Without one it may only have failed: its ride looks again.
-						Stream.filter(message => Array.isReadonlyArrayNonEmpty(message.codes))
+						Stream.filterMap(Filter.fromPredicateOption(Function.identity))
 					)
 				)
 			: undefined
