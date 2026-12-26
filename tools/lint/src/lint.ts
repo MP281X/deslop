@@ -149,8 +149,9 @@ export const lint: OxlintConfig & {
 			'declaration',
 			{allowArrowFunctions: false, allowTypeAnnotation: false, overrides: {namedExports: 'declaration'}}
 		],
+		'eslint/max-depth': ['error', 2],
 		'eslint/max-nested-callbacks': ['error', 3],
-		'eslint/max-params': ['error', {max: 6}],
+		'eslint/max-params': ['error', {max: 4}],
 		'eslint/new-cap': ['error', {capIsNew: false}],
 		'eslint/no-cond-assign': ['error', 'always'],
 		'eslint/no-constant-binary-expression': ['error', {checkRelationalComparisons: true}],

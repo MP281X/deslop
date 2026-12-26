@@ -138,6 +138,12 @@ export const noBooleanParameter = rule([
 	}
 ])
 
+function wrappedType(context: Context, type: ESTree.Node) {
+	if (type.type === 'TSTypeOperator' || type.type === 'TSParenthesizedType') return type.typeAnnotation
+	const alias = type.type === 'TSTypeReference' ? variableOf(context, type.typeName)?.defs[0]?.node : undefined
+	return alias?.type === 'TSTypeAliasDeclaration' ? alias.typeAnnotation : undefined
+}
+
 // A tuple whose every element has a name, spelled out or through a type alias, reads as well by position as an object.
 function namesElements(context: Context, type: Slot, seen: readonly ESTree.Node[] = []): boolean {
 	if (Predicate.isNullish(type) || among(seen, type)) return false
@@ -147,11 +153,7 @@ function namesElements(context: Context, type: Slot, seen: readonly ESTree.Node[
 			Array.every(type.elementTypes, one => one.type === 'TSNamedTupleMember')
 		)
 	}
-	if (type.type === 'TSTypeOperator' || type.type === 'TSParenthesizedType') {
-		return namesElements(context, type.typeAnnotation, [...seen, type])
-	}
-	const alias = type.type === 'TSTypeReference' ? variableOf(context, type.typeName)?.defs[0]?.node : undefined
-	return alias?.type === 'TSTypeAliasDeclaration' && namesElements(context, alias.typeAnnotation, [...seen, type])
+	return namesElements(context, wrappedType(context, type), [...seen, type])
 }
 
 export const noDestructuredParameter = rule([
@@ -189,23 +191,23 @@ function checkOf(context: Context, node: ESTree.Node, name: string) {
 		: ''
 }
 
+// Our own function types its parameters itself: a declaration without overloads, a named function or the body of Effect.fn.
+function ownsParameters(context: Context, node: FunctionNode) {
+	if (node.returnType?.typeAnnotation.type === 'TSTypePredicate') return false
+	if (node.type !== 'FunctionDeclaration') return node.parent.type === 'VariableDeclarator' || effectBody(node)
+	const declared = nameOf(node.id)
+	return !Array.some(
+		within(context, context.sourceCode.ast),
+		other => other.type === 'TSDeclareFunction' && nameOf(other.id) === declared
+	)
+}
+
 export const noUnknownParameter = visitRule(context => ({
 	':function > :matches(Identifier.params, AssignmentPattern.params):matches([typeAnnotation.typeAnnotation.type="TSUnknownKeyword"], [left.typeAnnotation.typeAnnotation.type="TSUnknownKeyword"])':
 		(node: ESTree.Node) => {
 			if (Predicate.isNullish(node.parent) || !isFunction(node.parent)) return
-			const [name, declared] = [textOf(node), nameOf(node.parent.id)]
-			// Our own function types its parameters itself: a declaration without overloads, a named function or the body of Effect.fn.
-			if (
-				node.parent.returnType?.typeAnnotation.type === 'TSTypePredicate' ||
-				(node.parent.type === 'FunctionDeclaration'
-					? Array.some(
-							within(context, context.sourceCode.ast),
-							other => other.type === 'TSDeclareFunction' && nameOf(other.id) === declared
-						)
-					: node.parent.parent.type !== 'VariableDeclarator' && !effectBody(node.parent))
-			) {
-				return
-			}
+			if (!ownsParameters(context, node.parent)) return
+			const name = textOf(node)
 			const body = node.parent.body ?? node.parent
 			const reads = readsOf(variableOf(context, body, name))
 			// A thrown value only ever becomes a typed failure's `cause`.

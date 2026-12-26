@@ -31,17 +31,16 @@ function telemetry(
 	config: Effect.Effect<void>,
 	requests: Ref.Ref<number>,
 	drain = Option.none<Effect.Effect<void>>(),
-	onLeave: (flush: () => void) => () => void = () => Function.constUndefined,
-	exporter = layerOtlp
+	options: {readonly exporter?: typeof layerOtlp; readonly onLeave?: (flush: () => void) => () => void} = {}
 ) {
 	return Layer.build(
 		Layer.provide(
 			Layer.unwrap(
 				clientTelemetry({
 					config: '/api/runtime',
-					exporter: Effect.succeed({layerOtlp: exporter, otlpDrain: () => drain}),
+					exporter: Effect.succeed({layerOtlp: options.exporter ?? layerOtlp, otlpDrain: () => drain}),
 					layerFetch: Layer.empty,
-					onLeave,
+					onLeave: options.onLeave ?? (() => Function.constUndefined),
 					runtime: 'web',
 					service: 'tests'
 				})
@@ -159,15 +158,8 @@ it.effect(
 		const sent = MutableRef.make<readonly string[]>([])
 		const config = yield* Deferred.make<void>()
 		const sink = Context.get(
-			yield* telemetry(
-				Deferred.await(config),
-				requests,
-				Option.some(Ref.update(drained, Number.increment)),
-				flush => {
-					MutableRef.set(leave, flush)
-					return Function.constUndefined
-				},
-				() =>
+			yield* telemetry(Deferred.await(config), requests, Option.some(Ref.update(drained, Number.increment)), {
+				exporter: () =>
 					Layer.succeed(
 						Tracer.Tracer,
 						Tracer.make({
@@ -176,8 +168,12 @@ it.effect(
 								return new Tracer.NativeSpan(options)
 							}
 						})
-					)
-			),
+					),
+				onLeave: flush => {
+					MutableRef.set(leave, flush)
+					return Function.constUndefined
+				}
+			}),
 			FirstValueSink
 		)
 		function tell(name: string) {

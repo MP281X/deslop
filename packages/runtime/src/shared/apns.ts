@@ -44,6 +44,13 @@ export class ApnsError extends Schema.TaggedError<ApnsError, {readonly brand: un
 	message: Schema.String
 }) {}
 
+function isDeadToken(answer: {readonly reason: Option.Option<string>; readonly status: number}) {
+	return (
+		answer.status === 410 ||
+		Option.exists(answer.reason, reason => reason === 'BadDeviceToken' || reason === 'Unregistered')
+	)
+}
+
 export function apnsAnswer(answer: {channel: Option.Option<string>; reason: Option.Option<string>; status: number}) {
 	if (answer.status >= 200 && answer.status < 300) return ApnsAnswer.cases.Accepted.make(answer)
 	if (answer.status === 413 || Option.contains(answer.reason, 'PayloadTooLarge')) {
@@ -52,12 +59,7 @@ export function apnsAnswer(answer: {channel: Option.Option<string>; reason: Opti
 	if (Option.contains(answer.reason, 'ChannelNotRegistered')) return ApnsAnswer.cases.ChannelGone.make(answer)
 	// An expired provider token is our signature's fault: the device is kept.
 	if (Option.contains(answer.reason, 'ExpiredProviderToken')) return ApnsAnswer.cases.Retry.make(answer)
-	if (
-		answer.status === 410 ||
-		Option.exists(answer.reason, reason => reason === 'BadDeviceToken' || reason === 'Unregistered')
-	) {
-		return ApnsAnswer.cases.DeadToken.make(answer)
-	}
+	if (isDeadToken(answer)) return ApnsAnswer.cases.DeadToken.make(answer)
 	if (answer.status === 429 || answer.status >= 500) return ApnsAnswer.cases.Retry.make(answer)
 	return ApnsAnswer.cases.Refused.make(answer)
 }

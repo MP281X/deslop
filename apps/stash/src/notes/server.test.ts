@@ -9,7 +9,6 @@ import {
 	Effect,
 	Fiber,
 	FileSystem,
-	Function,
 	HashSet,
 	Layer,
 	Number,
@@ -82,9 +81,9 @@ const readWith = Effect.fnUntraced(function* (
 	notes: Notes['Service'],
 	pictures: readonly Uint8Array[],
 	tag: string,
-	id: NoteId = FIRST,
-	text: Option.Option<string> = Option.none()
+	options: {id?: NoteId; text?: string} = {}
 ) {
+	const id = options.id ?? FIRST
 	yield* notes.read(id, {
 		author: Option.none(),
 		document: 'A post',
@@ -96,7 +95,7 @@ const readWith = Effect.fnUntraced(function* (
 			title: 'Title'
 		}),
 		pictures: Array.map(pictures, bytes => Image.make({bytes, type: 'image/png'})),
-		text: Option.getOrElse(text, Function.constant((yield* notes.get(id)).text))
+		text: options.text ?? (yield* notes.get(id)).text
 	})
 })
 
@@ -381,7 +380,7 @@ it.effect(
 			{asked: small, bytes: [9], id: THIRD, pauses: 1}
 		]) {
 			yield* notes.capture(Capture.make({id: step.id, text: `https://example.com/${step.id}`}))
-			yield* readWith(notes, [new Uint8Array([1])], 'interface', step.id)
+			yield* readWith(notes, [new Uint8Array([1])], 'interface', {id: step.id})
 			const picture = yield* Effect.forkChild(notes.picture(step.id, 0, step.asked))
 			yield* Queue.takeN(reached, step.pauses)
 			yield* notes.remove(step.id)
@@ -438,15 +437,15 @@ it.layer(notesLayer)(test =>
 			yield* sql`DROP TRIGGER refuse`
 			assert.isTrue((yield* photo).inserted)
 			yield* notes.capture(Capture.make({id: SECOND, text: 'https://example.com/post'}))
-			yield* readWith(notes, [new Uint8Array([2])], 'interface', SECOND)
+			yield* readWith(notes, [new Uint8Array([2])], 'interface', {id: SECOND})
 			const kept = yield* folders
 			assert.strictEqual(kept.length, 2)
 			yield* refuse
-			yield* Effect.flip(readWith(notes, [new Uint8Array([3])], 'interface', SECOND))
+			yield* Effect.flip(readWith(notes, [new Uint8Array([3])], 'interface', {id: SECOND}))
 			assert.deepStrictEqual(yield* folders, kept)
 			assert.deepStrictEqual((yield* notes.picture(SECOND, 0)).image.bytes, new Uint8Array([2]))
 			yield* sql`DROP TRIGGER refuse`
-			yield* readWith(notes, [new Uint8Array([3])], 'interface', SECOND)
+			yield* readWith(notes, [new Uint8Array([3])], 'interface', {id: SECOND})
 			assert.strictEqual((yield* folders).length, 2)
 		})
 	)
@@ -463,7 +462,7 @@ it.layer(notesLayer)(test =>
 			yield* notes.illustrate(note, [Image.make({bytes: first, type: 'image/png'})])
 			const shown = yield* folders
 			yield* notes.capture(Capture.make({id: SECOND, text: 'Mind the end https://example.com/post'}))
-			yield* readWith(notes, [first, second], 'interface', FIRST, Option.some(note.text))
+			yield* readWith(notes, [first, second], 'interface', {text: note.text})
 			assert.deepStrictEqual(yield* filesOfFolder, ['0'])
 			yield* readWith(notes, [first, second], 'interface')
 			assert.deepStrictEqual(yield* folders, shown)
@@ -760,7 +759,7 @@ it.layer(notesLayer)(test =>
 			})
 			// The other note has everything a change could take from it: a picture, a tag and a failure read again once.
 			yield* notes.capture(Capture.make({id: SECOND, text: 'Lentils with cumin'}))
-			yield* readWith(notes, [new Uint8Array([2])], 'growth', SECOND)
+			yield* readWith(notes, [new Uint8Array([2])], 'growth', {id: SECOND})
 			yield* failed(SECOND)
 			yield* readAgain(SECOND)
 			yield* failed(SECOND)

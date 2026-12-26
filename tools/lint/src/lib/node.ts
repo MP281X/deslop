@@ -29,10 +29,11 @@ export function childNodes(context: Context, node: ESTree.Node) {
 
 // The words a name, a string literal, a template or a template's part writes, each hole as `·`; empty for anything else.
 export function textOf(node: Slot): string {
-	if (node?.type === 'Identifier') return node.name
-	if (node?.type === 'Literal') return Predicate.isString(node.value) ? node.value : ''
-	if (node?.type === 'TemplateElement') return node.value.cooked ?? node.value.raw
-	return node?.type === 'TemplateLiteral' ? pipe(node.quasis, Array.map(textOf), Array.join('·')) : ''
+	if (Predicate.isNullish(node)) return ''
+	if (node.type === 'Identifier') return node.name
+	if (node.type === 'Literal') return Predicate.isString(node.value) ? node.value : ''
+	if (node.type === 'TemplateElement') return node.value.cooked ?? node.value.raw
+	return node.type === 'TemplateLiteral' ? pipe(node.quasis, Array.map(textOf), Array.join('·')) : ''
 }
 
 // The key a member, a property or a declared field is reached by, when it is written out; otherwise empty.
@@ -122,10 +123,11 @@ export function nameOf(node: Slot): string {
 
 // The name a node's dotted name starts from: the `Effect` of `Effect.map`.
 export function rootOf(node: Slot): Slot {
-	if (node?.type === 'MemberExpression') return rootOf(node.object)
-	if (node?.type === 'CallExpression' || node?.type === 'NewExpression') return rootOf(node.callee)
-	if (node?.type === 'TSInstantiationExpression' || node?.type === 'ChainExpression') return rootOf(node.expression)
-	return node?.type === 'Identifier' ? node : undefined
+	if (Predicate.isNullish(node)) return undefined
+	if (node.type === 'MemberExpression') return rootOf(node.object)
+	if (node.type === 'CallExpression' || node.type === 'NewExpression') return rootOf(node.callee)
+	if (node.type === 'TSInstantiationExpression' || node.type === 'ChainExpression') return rootOf(node.expression)
+	return node.type === 'Identifier' ? node : undefined
 }
 
 // The global a node reads, such as `setTimeout` for `window.setTimeout`; empty when the file declares or imports the name itself.
@@ -141,6 +143,25 @@ export function called(node: Slot) {
 	return node?.type === 'CallExpression' ? nameOf(node.callee) : ''
 }
 
+function declarationOf(context: Context, node: ESTree.Node) {
+	// The type that shares a schema's name is no second value.
+	const definitions = Array.filter(
+		variableOf(context, node)?.defs ?? [],
+		definition => !matches(/^TS(?:Interface|TypeAlias)Declaration$/u)(definition.node.type)
+	)
+	return definitions.length === 1 ? definitions[0]?.node : undefined
+}
+
+function isConst(node: Slot): node is ESTree.VariableDeclarator & {init: ESTree.Node} {
+	return (
+		node?.type === 'VariableDeclarator' &&
+		node.parent.type === 'VariableDeclaration' &&
+		node.parent.kind === 'const' &&
+		node.id.type === 'Identifier' &&
+		Predicate.isNotNull(node.init)
+	)
+}
+
 // A const's value or a function's declaration, through type assertions and other consts; any other node is itself.
 export function resolve(context: Context, node: ESTree.Node, seen: readonly ESTree.Node[] = []): ESTree.Node {
 	if (
@@ -151,23 +172,10 @@ export function resolve(context: Context, node: ESTree.Node, seen: readonly ESTr
 	) {
 		return resolve(context, node.expression, seen)
 	}
-	// The type that shares a schema's name is no second value.
-	const definitions = Array.filter(
-		(node.type === 'Identifier' ? variableOf(context, node) : undefined)?.defs ?? [],
-		definition => !matches(/^TS(?:Interface|TypeAlias)Declaration$/u)(definition.node.type)
-	)
-	const declared = definitions.length === 1 ? definitions[0]?.node : undefined
+	if (node.type !== 'Identifier') return node
+	const declared = declarationOf(context, node)
 	if (declared?.type === 'FunctionDeclaration') return declared
-	if (
-		declared?.type !== 'VariableDeclarator' ||
-		declared.parent.type !== 'VariableDeclaration' ||
-		declared.parent.kind !== 'const' ||
-		declared.id.type !== 'Identifier' ||
-		Predicate.isNull(declared.init) ||
-		among(seen, declared)
-	) {
-		return node
-	}
+	if (!isConst(declared) || among(seen, declared)) return node
 	return resolve(context, declared.init, [...seen, declared])
 }
 

@@ -32,14 +32,10 @@ export class Transcripts extends Context.Service<Transcripts>()('@deslop/stash/t
 		const fs = yield* FileSystem.FileSystem
 		const path = yield* Path.Path
 		const tools = yield* Media
-		const listen = audioReader(
-			fs,
-			path,
-			tools,
-			yield* AiGateway,
-			yield* Effect.context<HttpClient.HttpClient>(),
-			yield* Semaphore.make(1)
-		)
+		const gateway = yield* AiGateway
+		const http = yield* Effect.context<HttpClient.HttpClient>()
+		const transcription = yield* Semaphore.make(1)
+		const listen = audioReader({fs, gateway, http, path, tools, transcription})
 		// A caption file is read whole, so one larger than any real track is refused.
 		const readCaption = Effect.fnUntraced(function* (file: string) {
 			if (ByteSize.isGreaterThan((yield* fs.stat(file)).size, ByteSize.mebibytes(16))) {
@@ -160,14 +156,11 @@ export class Transcripts extends Context.Service<Transcripts>()('@deslop/stash/t
 				if (Result.isFailure(captioned)) {
 					yield* Ref.set(missed, true)
 					yield* Effect.logWarning('Caption track failed; trying another track or audio', captioned.failure)
-				} else {
-					if (captioned.success.kind === 'ready') {
-						return {missed: false, text: Option.some(captioned.success.transcript)}
-					}
-					if (captioned.success.kind === 'blocked') {
-						yield* Ref.set(missed, true)
-						break
-					}
+				} else if (captioned.success.kind === 'ready') {
+					return {missed: false, text: Option.some(captioned.success.transcript)}
+				} else if (captioned.success.kind === 'blocked') {
+					yield* Ref.set(missed, true)
+					break
 				}
 			}
 			return {missed: yield* Ref.get(missed), text: Option.none<string>()}

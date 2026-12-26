@@ -12,7 +12,7 @@ const VIEWPORT = {height: 1040, width: 2600}
 it('fills skipped cells on the 26px grid and lets separate passes blend until they fade', () => {
 	const across = {...START, x: 0.04}
 	const first = trailCells(Option.none(), START, VIEWPORT, 0)
-	const second = appendTrails(first, [START], [across], VIEWPORT, 100)
+	const second = appendTrails(first, [START], [across], {at: 100, size: VIEWPORT})
 	assert.deepStrictEqual(
 		Array.map(second, cell => [cell.x, cell.y]),
 		[
@@ -23,9 +23,9 @@ it('fills skipped cells on the 26px grid and lets separate passes blend until th
 			[105, 1]
 		]
 	)
-	const back = appendTrails(second, [across], [START], VIEWPORT, 200)
+	const back = appendTrails(second, [across], [START], {at: 200, size: VIEWPORT})
 	assert.deepStrictEqual(Array.map(back, Struct.get('x')), [1, 27, 53, 79, 105, 79, 53, 27, 1])
-	assert.deepStrictEqual(appendTrails(back, [START], [START], VIEWPORT, 1200), [])
+	assert.deepStrictEqual(appendTrails(back, [START], [START], {at: 1200, size: VIEWPORT}), [])
 	assert.strictEqual(Array.length(trailCells(Option.some(START), {...START, color: '#879a39'}, VIEWPORT, 1200)), 1)
 })
 
@@ -35,8 +35,7 @@ it('keeps only the newest 1,024 passes across a busy stage', () => {
 		[],
 		starts,
 		Array.map(starts, point => ({...point, x: 1})),
-		VIEWPORT,
-		0
+		{at: 0, size: VIEWPORT}
 	)
 	assert.strictEqual(cells.length, 1024)
 	assert.deepStrictEqual(Option.map(Array.last(cells), Struct.get('x')), Option.some(2601))

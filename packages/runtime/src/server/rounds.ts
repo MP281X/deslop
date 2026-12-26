@@ -75,44 +75,76 @@ function decide(trace: Held, options: {readonly kept: boolean}) {
 	if (options.kept) Array.forEach(held, release => release())
 }
 
+// Bare startup work joins the start, but a request, a root or a new round stands alone.
+function inherited(options: Parameters<Tracer.Tracer['span']>[0], active: Option.Option<Held>) {
+	if (
+		Option.isNone(options.parent) &&
+		!options.root &&
+		options.kind !== 'server' &&
+		!Context.get(options.annotations, Leads) &&
+		options.sampled &&
+		Option.exists(active, trace => !trace.ended)
+	) {
+		return {inside: active, parent: Option.flatMap(active, Struct.get('lead'))}
+	}
+	return {
+		inside: pipe(
+			options.parent,
+			Option.flatMap(parent => Context.get(parent.annotations, Holding)),
+			Option.filter(trace => !trace.ended)
+		),
+		parent: options.parent
+	}
+}
+
+function roleOf(
+	options: Parameters<Tracer.Tracer['span']>[0],
+	inside: Option.Option<Held>,
+	app: {readonly everything: boolean}
+) {
+	// One that a caller lets go stands on its own here, so what went wrong on this side is still sent.
+	const handshake =
+		!app.everything &&
+		Option.isNone(inside) &&
+		Array.contains(HANDSHAKES, options.name) &&
+		!Option.exists(options.parent, Struct.get('sampled'))
+	return {
+		handshake,
+		leads: Context.get(options.annotations, Leads) || handshake || (app.everything && Option.isNone(inside))
+	}
+}
+
+// A refused request ends without failing, and says only so. A stream says it whenever its client leaves.
+function isRefused(trace: Held, span: Tracer.Span, kind: Tracer.SpanKind) {
+	const status = span.attributes.get('http.response.status_code')
+	return (
+		(span.attributes.has('rpc.status_code') && !isStream(trace)) ||
+		(kind === 'server' && Predicate.isNumber(status) && status >= 400)
+	)
+}
+
+function finish(trace: Held, span: Tracer.Span, options: {readonly slow: boolean}) {
+	if (Option.isSome(MutableRef.get(trace.kept))) return
+	decide(trace, {kept: trace.worth || trace.told || options.slow || span.attributes.get('changed') === true})
+}
+
 // Nobody asked for a round, and most find nothing to do: recorded like a request, they were half of what Scope kept. Its trace is held back until it ends, then exported whole when it changed something, failed or warned anywhere inside or was slow, else let go. What it logs is sent all the same. A handshake is held alike, and sent too when it was refused or an agent used something through it. With `everything`, an app holds whatever it does by the same rule, requests too.
 export function layerRounds(app: {readonly everything: boolean}) {
 	const active = MutableRef.make(Option.none<Held>())
 	return Layer.merge(
 		Layer.succeed(Startup, Option.some(active)),
 		layerSpans(make => options => {
-			const started = Option.filter(MutableRef.get(active), trace => !trace.ended)
-			const startingChild =
-				Option.isNone(options.parent) &&
-				!options.root &&
-				options.kind !== 'server' &&
-				!Context.get(options.annotations, Leads) &&
-				options.sampled &&
-				Option.isSome(started)
-			const inside = startingChild
-				? started
-				: pipe(
-						options.parent,
-						Option.flatMap(parent => Context.get(parent.annotations, Holding)),
-						Option.filter(trace => !trace.ended)
-					)
-			const parent = startingChild ? Option.flatMap(started, Struct.get('lead')) : options.parent
-			// One that a caller lets go stands on its own here, so what went wrong on this side is still sent.
-			const handshake =
-				!app.everything &&
-				Option.isNone(inside) &&
-				Array.contains(HANDSHAKES, options.name) &&
-				!Option.exists(options.parent, Struct.get('sampled'))
-			const leads = Context.get(options.annotations, Leads) || handshake || (app.everything && Option.isNone(inside))
-			if (!leads && Option.isNone(inside)) return make(options)
+			const origin = inherited(options, MutableRef.get(active))
+			const role = roleOf(options, origin.inside, app)
+			if (!role.leads && Option.isNone(origin.inside)) return make(options)
 			const trace = pipe(
-				inside,
-				Option.filter(() => !leads),
+				origin.inside,
+				Option.filter(() => !role.leads),
 				Option.getOrElse(
 					// oxlint-disable-next-line @deslop/lint/no-redundant-annotation -- What it holds changes until it ends.
 					(): Held => ({
 						ended: false,
-						handshake,
+						handshake: role.handshake,
 						held: MutableList.make(),
 						kept: MutableRef.make(Option.none()),
 						lead: Option.none(),
@@ -125,12 +157,12 @@ export function layerRounds(app: {readonly everything: boolean}) {
 			const span = make({
 				...options,
 				annotations: Context.add(options.annotations, Holding, Option.some(trace)),
-				parent
+				parent: origin.parent
 			})
-			if (leads) {
+			if (role.leads) {
 				trace.lead = Option.some(span)
 				// Tells Scope that no kept success here is no sign of failing. A handshake's steps are kept with the requests that take them.
-				if (!handshake) span.attribute('quiet.dropped', true)
+				if (!role.handshake) span.attribute('quiet.dropped', true)
 			}
 			// Unsampled until it is kept, so an app this one calls records no answer to what is let go. A request's own span calls nobody, and says its route and status only while sampled.
 			const sampling: {sampled: boolean} = span
@@ -151,22 +183,11 @@ export function layerRounds(app: {readonly everything: boolean}) {
 					trace.worth = true
 					MutableRef.set(ownWorth, true)
 				}
-				// A refused request ends without failing, and says only so. A stream says it whenever its client leaves.
-				const status = span.attributes.get('http.response.status_code')
-				if (
-					(trace.handshake || app.everything) &&
-					((span.attributes.has('rpc.status_code') && !isStream(trace)) ||
-						(options.kind === 'server' && Predicate.isNumber(status) && status >= 400))
-				) {
-					trace.worth = true
-				}
+				if ((trace.handshake || app.everything) && isRefused(trace, span, options.kind)) trace.worth = true
 				const slow = !isStream(trace) && Duration.isGreaterThan(Duration.nanos(endTime - options.startTime), SLOW)
-				if (leads) {
+				if (role.leads) {
 					trace.ended = true
-					const changed = span.attributes.get('changed') === true
-					if (Option.isNone(MutableRef.get(trace.kept))) {
-						decide(trace, {kept: trace.worth || trace.told || slow || changed})
-					}
+					finish(trace, span, {slow})
 				}
 				function release() {
 					sampling.sampled = true
@@ -186,7 +207,7 @@ export function layerRounds(app: {readonly everything: boolean}) {
 						trace.worth = false
 					},
 					onSome: kept => {
-						if (kept || (!leads && trace.startup && (MutableRef.get(ownWorth) || slow))) release()
+						if (kept || (!role.leads && trace.startup && (MutableRef.get(ownWorth) || slow))) release()
 					}
 				})
 			}

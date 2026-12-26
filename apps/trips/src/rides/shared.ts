@@ -189,6 +189,19 @@ function lastReported(ride: Ride) {
 	)
 }
 
+function groundPace(ride: Ride, now: DateTime.Utc) {
+	// On the ground the pace quickens at each cutover, inclusive: every two minutes only from 90 minutes out, while the gate is unknown and before the booked departure, then every five.
+	const left = DateTime.distance(now, departureOf(ride))
+	if (Duration.isGreaterThan(left, CHECK_CUTS.day)) return Duration.hours(6)
+	if (Duration.isGreaterThan(left, CHECK_CUTS.sixHours)) return Duration.hours(3)
+	if (Duration.isGreaterThan(left, CHECK_CUTS.near)) return Duration.minutes(30)
+	if (Duration.isGreaterThan(left, CHECK_CUTS.ready)) return Duration.minutes(10)
+	if (DateTime.isLessThan(now, ride.departs) && !Option.exists(ride.live, live => Option.isSome(live.departureGate))) {
+		return Duration.minutes(2)
+	}
+	return Duration.minutes(5)
+}
+
 // The pace of checks by how far the flight is: sparse while little can change, every two minutes in the last 90 minutes until the gate is posted, and none once it landed; at most about a hundred lookups a flight against FlightAware's thousand a month.
 export function checkEvery(ride: Ride, now: DateTime.Utc) {
 	if (ride.mode === 'bus') return Option.none<Duration.Duration>()
@@ -209,16 +222,7 @@ export function checkEvery(ride: Ride, now: DateTime.Utc) {
 		return Option.some(airbornePace(ride, now))
 	}
 
-	// On the ground the pace quickens at each cutover, inclusive: every two minutes only from 90 minutes out, while the gate is unknown and before the booked departure, then every five.
-	const left = DateTime.distance(now, departureOf(ride))
-	if (Duration.isGreaterThan(left, CHECK_CUTS.day)) return Option.some(Duration.hours(6))
-	if (Duration.isGreaterThan(left, CHECK_CUTS.sixHours)) return Option.some(Duration.hours(3))
-	if (Duration.isGreaterThan(left, CHECK_CUTS.near)) return Option.some(Duration.minutes(30))
-	if (Duration.isGreaterThan(left, CHECK_CUTS.ready)) return Option.some(Duration.minutes(10))
-	if (DateTime.isLessThan(now, ride.departs) && !Option.exists(ride.live, live => Option.isSome(live.departureGate))) {
-		return Option.some(Duration.minutes(2))
-	}
-	return Option.some(Duration.minutes(5))
+	return Option.some(groundPace(ride, now))
 }
 
 export function knownAirborne(ride: Ride) {

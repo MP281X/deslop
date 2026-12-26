@@ -49,6 +49,18 @@ export function isDual(name: string) {
 	return BY_HAND(name) || (Predicate.isFunction(found) && Array.contains(DUALS, found.toString()))
 }
 
+function takesSubject(context: Context, node: ESTree.CallExpression, arity: number) {
+	// A function that counts its arguments says how many it needs.
+	if (Number.isGreaterThan(arity, 0)) return node.arguments.length >= arity
+	const [first, second] = Array.map(node.arguments, argument => resolve(context, argument))
+	if (Predicate.isUndefined(first)) return false
+	// The others tell their two forms apart by what they are given, not by how much.
+	return (
+		(Predicate.isNotUndefined(second) && isFunction(second)) ||
+		!(isFunction(first) || matches(/^(?:ArrayExpression|Literal|ObjectExpression|TemplateLiteral)$/u)(first.type))
+	)
+}
+
 // Whether a call passes its data first, `Array.map(items, f)`, rather than being the step that waits for it.
 export function dataFirst(context: Context, node: Slot): node is ESTree.CallExpression {
 	if (node?.type !== 'CallExpression') return false
@@ -64,13 +76,5 @@ export function dataFirst(context: Context, node: Slot): node is ESTree.CallExpr
 	) {
 		return false
 	}
-	// A function that counts its arguments says how many it needs.
-	if (Number.isGreaterThan(found.length, 0)) return node.arguments.length >= found.length
-	const [first, second] = Array.map(node.arguments, argument => resolve(context, argument))
-	if (Predicate.isUndefined(first)) return false
-	// The others tell their two forms apart by what they are given, not by how much.
-	return (
-		(Predicate.isNotUndefined(second) && isFunction(second)) ||
-		!(isFunction(first) || matches(/^(?:ArrayExpression|Literal|ObjectExpression|TemplateLiteral)$/u)(first.type))
-	)
+	return takesSubject(context, node, found.length)
 }

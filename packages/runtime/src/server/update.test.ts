@@ -244,7 +244,7 @@ const machine = Effect.fnUntraced(function* (options: {
 		install,
 		node,
 		place: (version: string, packageRoot: string) =>
-			onMachine(installRelease('app', '5101', ['--domain', 'example.org'], {packageRoot, version}, own)),
+			onMachine(installRelease('app', '5101', ['--domain', 'example.org'], {packageRoot, program: own, version})),
 		published,
 		releases: disk.readDirectory(path.join(root, 'releases')),
 		restarts,

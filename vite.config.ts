@@ -239,26 +239,30 @@ export default defineConfig({
 						...WORDING_SYNTAX
 					]
 				}
-			}
+			},
+			// Signal still uses the previous limits.
+			{files: ['apps/signal/**'], rules: {'eslint/max-depth': 'error', 'eslint/max-params': ['error', {max: 6}]}}
 		],
 		rules: {'@deslop/lint/no-restricted-syntax': [...RESTRICTED_SYNTAX]}
 	},
 	run: {
 		tasks: {
-			check: {
+			analysis: {
 				command: [
-					'vp check',
-					'deslop-lint files',
-					'deslop-lint agent-text',
-					'deslop-lint manifests',
-					'deslop-lint styles',
 					'fallow --only-analyses dead-code,architecture,duplication --format compact --fail-on-findings --quiet',
+					// Fallow 4 gates only its legacy candidate scan with --fail-on-findings. Require zero default findings.
+					`bash -o pipefail -c "fallow security --format json --quiet | jq -e '.summary, (.summary.total_findings == 0)'"`,
 					// Production mode drops the test files, so it reports only files and dependencies that tests alone keep alive; an export a test drives is a seam.
 					'RUST_LOG=error fallow dead-code --production --only-rules unused-file,unused-deps,misplaced-deps --format compact --fail-on-findings --quiet',
 					// Fallow lists a tightening override as stale on every function under it, so only findings and live overrides print.
-					`bash -o pipefail -c "fallow health --complexity --format compact --fail-on-findings --quiet | { grep -Ev '^(vital-signs|cyclomatic-population):|^threshold-override:[0-9]+:[a-z]+:stale:' || true; }"`
+					`bash -o pipefail -c "fallow health --complexity --format compact --fail-on-findings --quiet | { grep -Ev '^(vital-signs|cyclomatic-population):|^threshold-override:[0-9]+:[a-z]+:stale:' || true; }"`,
+					'RUST_LOG=error fallow dead-code --config tools/lint/strict.json --only-rules constant-parameter,unused-protected-class-member --format compact --fail-on-findings --quiet',
+					'fallow duplication --config tools/lint/strict.json --format compact --fail-on-findings --quiet',
+					'fallow health --config tools/lint/strict.json --complexity --css --only-rules complexity,css-token-drift,css-duplicate-block --format compact --fail-on-findings --quiet'
 				]
-			}
+			},
+			check: {command: 'deslop-lint check', dependsOn: ['analysis', 'source']},
+			source: {command: 'vp check'}
 		}
 	},
 	staged: {'*': 'vp check --no-error-on-unmatched-pattern'},

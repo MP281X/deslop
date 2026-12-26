@@ -254,7 +254,8 @@
 		& article {
 			width: 100%;
 			gap: 0.5rem;
-			font-size: 0.71875rem;
+			--cv-print-size: 0.71875rem;
+			font-size: var(--cv-print-size);
 			line-height: 1.3;
 			/* Safari's PDF has no text for ligatures such as "ff" and "tt". */
 			font-variant-ligatures: none;

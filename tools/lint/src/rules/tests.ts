@@ -58,19 +58,24 @@ const REAL_TIME =
 const TEST = /\.test\.ts$/u
 const NOT_TEST = /(?<!\.test\.ts)$/u
 
+function isTestImport(context: Context, root: ESTree.Node) {
+	const imported = importOf(context, root)
+	return (
+		Predicate.isNotUndefined(imported) &&
+		matches(/^(?:@effect\/vitest|vitest|vite-plus\/test)$/u)(imported.source) &&
+		matches(/^(?:describe|flakyTest|it|layer|suite|test|(?:after|before)(?:All|Each))$/u)(imported.name)
+	)
+}
+
 // The dotted name of a test registration, such as `it.effect.each`; empty for a call of anything else. It starts from the test runner's own names, or from what a layer hands its tests, as in `it.layer(Live)(test => …)`.
 function registration(context: Context, node: ESTree.Node): string {
 	const root = rootOf(node) ?? node
-	const [definition] = variableOf(context, root)?.defs ?? []
-	const layered =
-		definition?.type === 'Parameter' &&
+	const definition = variableOf(context, root)?.defs[0]
+	return (definition?.type === 'Parameter' &&
 		definition.node.parent?.type === 'CallExpression' &&
 		definition.node.parent.callee !== definition.node &&
-		matches(/\blayer\b/u)(registration(context, definition.node.parent.callee))
-	const imported = importOf(context, root)
-	return layered ||
-		(matches(/^(?:@effect\/vitest|vitest|vite-plus\/test)$/u)(imported?.source ?? '') &&
-			matches(/^(?:describe|flakyTest|it|layer|suite|test|(?:after|before)(?:All|Each))$/u)(imported?.name ?? ''))
+		matches(/\blayer\b/u)(registration(context, definition.node.parent.callee))) ||
+		isTestImport(context, root)
 		? nameOf(node)
 		: ''
 }

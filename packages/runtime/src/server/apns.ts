@@ -188,17 +188,12 @@ export class Apns extends Context.Service<Apns>()('@deslop/runtime/server/apns',
 				})
 			)
 		}, withSignature)
-		function deviceRequest(
-			target: Target,
-			type: ApnsPushType,
-			body: Record<string, unknown>,
-			priority: ApnsPriority,
-			collapseId: Option.Option<string>
-		) {
+		type Delivery = {readonly collapseId: Option.Option<string>; readonly priority: ApnsPriority}
+		function deviceRequest(target: Target, type: ApnsPushType, body: Record<string, unknown>, delivery: Delivery) {
 			return pipe(
 				HttpClientRequest.bodyJson(
 					HttpClientRequest.post(`${hostsOf(target.bundle).devices}/3/device/${Redacted.value(target.token)}`, {
-						headers: deviceHeaders(hostsOf(target.bundle).app, type, priority, collapseId)
+						headers: deviceHeaders(hostsOf(target.bundle).app, type, delivery.priority, delivery.collapseId)
 					}),
 					body
 				),
@@ -210,9 +205,8 @@ export class Apns extends Context.Service<Apns>()('@deslop/runtime/server/apns',
 				target: Target,
 				type: Exclude<ApnsPushType, 'liveactivity'>,
 				body: AlertPayload | BackgroundPayload,
-				priority: ApnsPriority,
-				collapseId: Option.Option<string>
-			) => Effect.flatMap(deviceRequest(target, type, body, priority, collapseId), send),
+				delivery: Delivery
+			) => Effect.flatMap(deviceRequest(target, type, body, delivery), send),
 			withSignature
 		)
 		return {
@@ -220,15 +214,14 @@ export class Apns extends Context.Service<Apns>()('@deslop/runtime/server/apns',
 				bundle: string,
 				channel: string,
 				aps: ActivityState & {event: BroadcastEvent},
-				priority: ApnsPriority,
-				now: DateTime.Utc
+				delivery: {readonly now: DateTime.Utc; readonly priority: ApnsPriority}
 			) {
 				return yield* pipe(
 					HttpClientRequest.post(`${hostsOf(bundle).devices}/4/broadcasts/apps/${hostsOf(bundle).app}`, {
 						headers: {
 							'apns-channel-id': channel,
-							'apns-expiration': `${DateTime.toEpochSeconds(DateTime.addDuration(now, Duration.hours(8)))}`,
-							'apns-priority': `${priority}`,
+							'apns-expiration': `${DateTime.toEpochSeconds(DateTime.addDuration(delivery.now, Duration.hours(8)))}`,
+							'apns-priority': `${delivery.priority}`,
 							'apns-push-type': 'liveactivity'
 						}
 					}),
@@ -248,8 +241,7 @@ export class Apns extends Context.Service<Apns>()('@deslop/runtime/server/apns',
 						target,
 						'liveactivity',
 						{aps: {...body.aps, 'input-push-channel': channel}},
-						10,
-						Option.none()
+						{collapseId: Option.none(), priority: 10}
 					)
 				)
 			}, withSignature)

@@ -21,7 +21,6 @@ export const DECLINED = {
 	'An enabled rule or the compiler already owns the choice, and two would report one mistake twice or contradict each other.':
 		[
 			'effecttsgo/prefer-namespace-import',
-			'effecttsgo/strict-boolean-expressions',
 			'eslint/no-console',
 			'eslint/no-duplicate-imports',
 			'eslint/no-redeclare',
@@ -48,7 +47,12 @@ export const DECLINED = {
 			'vitest/prefer-to-be-truthy'
 		],
 	'App services expose Effect UI, RPC and SQL types within the workspace, and an app operation has a single call form.':
-		['effecttsgo/api-stability-leak', 'effecttsgo/missing-pipeable-signature'],
+		[
+			'effecttsgo/api-stability-leak',
+			'effecttsgo/experimental-api-usage',
+			'effecttsgo/unstable-api-usage',
+			'effecttsgo/missing-pipeable-signature'
+		],
 	'Binding every yield to a const adds a name per value.': ['effecttsgo/yield-in-call-argument'],
 	"Effect's own idioms trip it: undefined from Option.getOrUndefined, Effect<void>, spreads that copy instead of changing a value, optional chains, inferred return types and class-based schemas and errors.":
 		[

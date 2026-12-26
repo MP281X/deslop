@@ -219,22 +219,17 @@ export function chapterParts(p: Parts, model: Model) {
 			)
 		),
 		selection: {back: p.part((el, event: string) => el.on(event, Message.Back()))},
-		shape: p.part((el, event: string, index: number, src: string, renderer: number, uri: string) =>
-			event === 'error'
-				? el.on(event, Message.Image({aspect: 0, index, renderer, src, uri: Option.some(uri)}))
-				: el.on(
-						event,
-						heard(Dimensions, found =>
-							Message.Image({
-								aspect: pageAspect(found.source.width, found.source.height),
-								index,
-								renderer,
-								src,
-								uri: Option.some(uri)
-							})
+		shape: p.part((el, event: string, page: {index: number; renderer: number; src: string; uri: string}) => {
+			const image = {...page, uri: Option.some(page.uri)}
+			return el.on(
+				event,
+				event === 'error'
+					? Message.Image({...image, aspect: 0})
+					: heard(Dimensions, found =>
+							Message.Image({...image, aspect: pageAspect(found.source.width, found.source.height)})
 						)
-					)
-		),
+			)
+		}),
 		turned: p.part((el, event: string) => el.on(event, heard(PagerSelection, Message.Turned))),
 		watch: p.part((el, mount: Mount.Issued<Message, never, unknown, never>) => el.onMount(mount))
 	}

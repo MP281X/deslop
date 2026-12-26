@@ -58,8 +58,7 @@ export const makeProviderRead = Effect.gen(function* () {
 		}),
 		read: Effect.fnUntraced(function* <A>(
 			url: string,
-			provider: Provider,
-			stage: ProviderStage,
+			attributes: {provider: Provider; stage: ProviderStage},
 			decode: (
 				response: HttpClientResponse.HttpClientResponse
 			) => Effect.Effect<A, HttpClientError.HttpClientError | Schema.SchemaError>,
@@ -75,7 +74,7 @@ export const makeProviderRead = Effect.gen(function* () {
 				retryRead('1 second'),
 				Effect.mapError(cause => ProviderReadError.make({cause, url})),
 				withOutcome,
-				Effect.withSpan('Chapters.providerAttempt', {attributes: {provider, stage}})
+				Effect.withSpan('Chapters.providerAttempt', {attributes})
 			)
 		})
 	}

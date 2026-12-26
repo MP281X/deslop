@@ -22,7 +22,7 @@ import type {Html} from 'effect/ui/html'
 
 import {IconButton} from './controls.ts'
 import {Icon} from './icon.ts'
-import {watch} from './layout.ts'
+import {hasModifier, watch} from './layout.ts'
 import {Markdown} from './markdown.ts'
 import {rowOf} from './split.ts'
 
@@ -31,6 +31,7 @@ import type {PaneRead} from '#src/shared/panes.ts'
 
 // How long after the viewer opens a second click still belongs to the double click that opened it.
 const DOUBLE_CLICK_MS = 500
+const TURNS: Readonly<Record<string, number>> = {ArrowLeft: -1, ArrowRight: 1}
 
 // Where the viewer stands: the slot that fills its strip, counted from 1.
 function shown(strip: HTMLElement) {
@@ -44,6 +45,21 @@ function drawn(image: HTMLImageElement) {
 	const width = image.naturalWidth * scale
 	const height = image.naturalHeight * scale
 	return {height, left: box.left + (box.width - width) / 2, top: box.top + (box.height - height) / 2, width}
+}
+
+// The viewer also owns keys when the focused button has gone.
+function belongsTo(dialog: HTMLElement, event: KeyboardEvent) {
+	return event.target === document.body || (event.target instanceof Node && dialog.contains(event.target))
+}
+
+function scrollsPage(event: KeyboardEvent, page: HTMLElement) {
+	if (!Array.contains(['ArrowDown', 'ArrowUp', 'End', 'Home', 'PageDown', 'PageUp'], event.key)) return false
+	if (!page.contains(document.activeElement)) page.focus({preventScroll: true})
+	return true
+}
+
+function pictureIndex(frame: HTMLElement) {
+	return Option.getOrElse(Number.parse(frame.dataset['frame'] ?? frame.dataset['placed'] ?? ''), Function.constant(0))
 }
 
 // Whether a press on a slide missed its picture.
@@ -101,8 +117,9 @@ const LightboxPlace = Mount.makeStream(
 		watch<never>(() => {
 			const found = dialog.querySelector<HTMLElement>('[data-strip]')
 			const place = dialog.querySelector<HTMLElement>('[data-place]')
-			const page = dialog.querySelector<HTMLElement>('[data-page]')
-			if (Predicate.isNull(found) || Predicate.isNull(page)) return Function.constVoid
+			const content = dialog.querySelector<HTMLElement>('[data-page]')
+			if (Predicate.isNull(found) || Predicate.isNull(content)) return Function.constVoid
+			const page = content
 			// Every handler below turns this strip, found once as the viewer opens.
 			const strip = found
 			const openedAt = performance.now()
@@ -156,7 +173,7 @@ const LightboxPlace = Mount.makeStream(
 				// Nothing stands before the first picture or after the last. A button that goes quiet under the keyboard hands its focus to the page, where the arrows still turn.
 				for (const button of dialog.querySelectorAll<HTMLButtonElement>('[data-turn]')) {
 					const ends = button.dataset['turn'] === '-1' ? at <= 0 : at >= Number.decrement(slides.length)
-					if (ends && button === document.activeElement) page?.focus({preventScroll: true})
+					if (ends && button === document.activeElement) page.focus({preventScroll: true})
 					button.disabled = ends
 				}
 				// Read out as it changes, so the same words are not written again.
@@ -177,20 +194,18 @@ const LightboxPlace = Mount.makeStream(
 			}
 			// Also with the focus on nothing, as after a button that went.
 			function keydown(event: KeyboardEvent) {
-				if (event.target !== document.body && !(event.target instanceof Node && dialog.contains(event.target))) return
+				if (!belongsTo(dialog, event)) return
 				// Escape takes a zoomed picture back to its place first.
 				if (event.key === 'Escape' && rest()) event.preventDefault()
-				if (event.altKey || event.metaKey || event.ctrlKey || event.shiftKey) return
+				if (hasModifier(event) || event.shiftKey) return
 				// What scrolls does so from the buttons at the foot too: the browser moves what has the focus.
-				if (Array.contains(['ArrowDown', 'ArrowUp', 'End', 'Home', 'PageDown', 'PageUp'], event.key)) {
-					if (page?.contains(document.activeElement) !== true) page?.focus({preventScroll: true})
-					return
-				}
-				if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return
+				if (scrollsPage(event, page)) return
+				const direction = Option.getOrUndefined(Record.get(TURNS, event.key))
+				if (Predicate.isUndefined(direction)) return
 				// A wide table with the focus scrolls sideways itself.
 				if (document.activeElement?.matches('[role="region"]') === true) return
 				event.preventDefault()
-				turn(event.key === 'ArrowLeft' ? -1 : 1)
+				turn(direction)
 			}
 			function click(event: MouseEvent) {
 				if (!(event.target instanceof Element)) return
@@ -202,13 +217,7 @@ const LightboxPlace = Mount.makeStream(
 				const frame = event.target.closest<HTMLElement>('[data-frame], [data-placed]')
 				if (Predicate.isNotNull(frame)) {
 					// It shows large at once, in sight also where the page had scrolled past it.
-					MutableRef.set(
-						aim,
-						Option.getOrElse(
-							Number.parse(frame.dataset['frame'] ?? frame.dataset['placed'] ?? ''),
-							Function.constant(0)
-						)
-					)
+					MutableRef.set(aim, pictureIndex(frame))
 					settle('instant')
 					strip.scrollIntoView({behavior: 'instant', block: 'nearest'})
 					return

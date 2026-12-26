@@ -55,9 +55,13 @@ function referencesOf(context: Context, binding: ReturnType<typeof bindingOf>) {
 	return Predicate.isNullish(binding?.id) ? [] : (variableOf(context, binding.id)?.references ?? [])
 }
 
+function declarationOf(binding: ReturnType<typeof bindingOf>) {
+	return binding?.type === 'VariableDeclarator' ? binding.parent.parent : binding?.parent
+}
+
 // Whether other modules can read a name: it is exported where it is declared, or by `export {name}` or `export default name`.
 function isExported(context: Context, binding: ReturnType<typeof bindingOf>) {
-	const statement = binding?.type === 'VariableDeclarator' ? binding.parent.parent : binding?.parent
+	const statement = declarationOf(binding)
 	return (
 		matches(/^Export(?:Default|Named)Declaration$/u)(statement?.type ?? '') ||
 		Array.some(referencesOf(context, binding), reference =>
@@ -66,24 +70,33 @@ function isExported(context: Context, binding: ReturnType<typeof bindingOf>) {
 	)
 }
 
+function isAssertion(node: Slot) {
+	return node?.type === 'TSAsExpression' || node?.type === 'TSSatisfiesExpression'
+}
+
+function literalValue(node: ESTree.Node) {
+	return node.type === 'TemplateLiteral'
+		? Array.isArrayEmpty(node.expressions)
+		: node.type === 'Literal' && node.raw !== 'null'
+}
+
 function isLiteral(node: Slot): boolean {
-	if (node?.type === 'TSAsExpression' || node?.type === 'TSSatisfiesExpression') return isLiteral(node.expression)
-	if (node?.type === 'UnaryExpression') return node.operator === '-' && isLiteral(node.argument)
-	if (node?.type === 'BinaryExpression') return isLiteral(node.left) && isLiteral(node.right)
-	if (node?.type === 'ArrayExpression') return Array.every(node.elements, isLiteral)
-	if (node?.type === 'ObjectExpression') {
+	if (Predicate.isNullish(node)) return false
+	if (isAssertion(node)) return isLiteral(node.expression)
+	if (node.type === 'UnaryExpression') return node.operator === '-' && isLiteral(node.argument)
+	if (node.type === 'BinaryExpression') return isLiteral(node.left) && isLiteral(node.right)
+	if (node.type === 'ArrayExpression') return Array.every(node.elements, isLiteral)
+	if (node.type === 'ObjectExpression') {
 		return Array.every(
 			node.properties,
 			property => property.type === 'Property' && !property.computed && isLiteral(property.value)
 		)
 	}
-	return node?.type === 'TemplateLiteral'
-		? Array.isArrayEmpty(node.expressions)
-		: node?.type === 'Literal' && node.raw !== 'null'
+	return literalValue(node)
 }
 
 function isPrimitive(node: Slot): boolean {
-	if (node?.type === 'TSAsExpression' || node?.type === 'TSSatisfiesExpression') return isPrimitive(node.expression)
+	if (isAssertion(node)) return isPrimitive(node.expression)
 	return (
 		isLiteral(node) &&
 		!matches(/^(?:Array|Object)Expression$/u)(node?.type ?? '') &&
@@ -92,7 +105,8 @@ function isPrimitive(node: Slot): boolean {
 }
 
 // The one place that reads a const no other module can, when only one does.
-function onlyRead(context: Context, node: ESTree.VariableDeclarator) {
+function onlyRead(context: Context, node: ReturnType<typeof bindingOf>) {
+	if (Predicate.isNullish(node?.id)) return undefined
 	const reads = readsOf(variableOf(context, node.id))
 	return reads.length === 1 && !isExported(context, node) ? reads[0] : undefined
 }
@@ -111,6 +125,15 @@ function isUsedOnce(context: Context, node: ESTree.VariableDeclarator) {
 
 const LISTED = matches(/^:\s*(?:readonly\s+)?(?:string$|(?:Readonly)?Array<|\[|.*\[\]$)/u)
 
+function isList(context: Context, node: ESTree.Node) {
+	const object = resolve(context, node)
+	return (
+		object.type === 'ArrayExpression' ||
+		(object.type === 'Literal' && Predicate.isString(object.value)) ||
+		LISTED(writtenType(context, node))
+	)
+}
+
 // Whether a value plainly is no boolean, by its syntax or its written type.
 function isNotBoolean(context: Context, node: ESTree.Node) {
 	const type = writtenType(context, node)
@@ -118,12 +141,7 @@ function isNotBoolean(context: Context, node: ESTree.Node) {
 	if (node.type === 'BinaryExpression') return !matches(/^(?:[!=<>]=*|in|instanceof)$/u)(node.operator)
 	if (node.type === 'UnaryExpression') return !matches(/^(?:!|delete|void)$/u)(node.operator)
 	if (node.type === 'MemberExpression' && propertyName(node) === 'length') {
-		const object = resolve(context, node.object)
-		return (
-			object.type === 'ArrayExpression' ||
-			(object.type === 'Literal' && Predicate.isString(object.value)) ||
-			LISTED(writtenType(context, node.object))
-		)
+		return isList(context, node.object)
 	}
 	return (
 		LISTED(type) ||
@@ -220,8 +238,9 @@ export const nameByKind = rule([
 function isPlain(node: ESTree.Node): boolean {
 	if (node.type === 'MemberExpression') return isPlain(node.object) && (!node.computed || isPlain(node.property))
 	if (node.type === 'SpreadElement') return isPlain(node.argument)
-	if (node.type === 'ChainExpression' || node.type === 'TSNonNullExpression') return isPlain(node.expression)
-	if (node.type === 'TSAsExpression' || node.type === 'TSSatisfiesExpression') return isPlain(node.expression)
+	if (node.type === 'ChainExpression' || node.type === 'TSNonNullExpression' || isAssertion(node)) {
+		return isPlain(node.expression)
+	}
 	return (
 		matches(/^(?:Identifier|Literal|ThisExpression)$/u)(node.type) ||
 		(node.type === 'TemplateLiteral' && isLiteral(node))
@@ -235,34 +254,30 @@ function isView(node: FunctionNode) {
 	return host?.type === 'Identifier' && host.name === 'h' && matches(/^[A-Z]/u)(nameOf(id))
 }
 
-// What a function does, when that is one call, constructor, field read or name.
-function trivial(node: FunctionNode) {
+function soleExpression(node: FunctionNode) {
 	const [only] = node.body?.type === 'BlockStatement' && node.body.body.length === 1 ? node.body.body : []
 	const found = returned(node) ?? (only?.type === 'ExpressionStatement' ? only.expression : undefined)
-	const value = found?.type === 'ChainExpression' ? found.expression : found
-	if (value?.type === 'CallExpression' || value?.type === 'NewExpression') {
+	return found?.type === 'ChainExpression' ? found.expression : found
+}
+
+// What a function does, when that is one call, constructor, field read or name.
+function trivial(node: FunctionNode) {
+	const value = soleExpression(node)
+	if (Predicate.isUndefined(value)) return false
+	if (value.type === 'CallExpression' || value.type === 'NewExpression') {
 		// A pipe through two or more steps composes them, which is logic of its own.
 		return isPlain(value.callee) && Array.every(value.arguments, isPlain) && pipeline(value).length < 3
 	}
-	return (
-		Predicate.isNotUndefined(value) &&
-		isPlain(value) &&
-		value.type !== 'Literal' &&
-		value.type !== 'TemplateLiteral' &&
-		value.type !== 'ThisExpression'
-	)
+	return !matches(/^(?:Literal|TemplateLiteral|ThisExpression)$/u)(value.type) && isPlain(value)
 }
 
 // A read no other module makes, outside the function itself; a view given to `h.lazy` is cached by its identity, so it stays declared once.
 function isHelperOnce(context: Context, node: FunctionNode) {
 	const binding = bindingOf(node)
-	const reads = Predicate.isNullish(binding?.id) ? [] : readsOf(variableOf(context, binding.id))
-	const [read] = reads
-	const top = binding?.type === 'VariableDeclarator' ? binding.parent.parent : binding?.parent
+	const read = onlyRead(context, binding)
+	const top = declarationOf(binding)
 	return (
-		reads.length === 1 &&
 		Predicate.isNotUndefined(read) &&
-		!isExported(context, binding) &&
 		!inside(read, node) &&
 		!(
 			matches(/\.lazy$/u)(called(read.parent)) &&
@@ -305,6 +320,13 @@ const EAGER = matches(
 	/^(?:Array|Await|Binary|Call|Member|New|Object|Sequence|TSAs|TSNonNull|TSSatisfies|Unary|Yield)Expression$|^(?:Expression|Return|Throw)Statement$|^(?:ExportNamedDeclaration|Property|SpreadElement|TemplateLiteral|VariableDeclaration|VariableDeclarator)$/u
 )
 
+function isCondition(parent: ESTree.Node, read: ESTree.Node) {
+	return (
+		((parent.type === 'ConditionalExpression' || parent.type === 'IfStatement') && parent.test === read) ||
+		(parent.type === 'LogicalExpression' && parent.left === read)
+	)
+}
+
 // Whether a statement reaches a read first and once: no function, loop or branch around it, and nothing before it that the moved value could affect or be affected by.
 function reachesFirst(
 	context: Context,
@@ -315,9 +337,6 @@ function reachesFirst(
 	const parent = read.parent
 	if (read === statement) return true
 	if (Predicate.isNullish(parent)) return false
-	const chosen =
-		((parent.type === 'ConditionalExpression' || parent.type === 'IfStatement') && parent.test === read) ||
-		(parent.type === 'LogicalExpression' && parent.left === read)
 	const before = Array.filter(
 		childNodes(context, parent),
 		child =>
@@ -333,26 +352,42 @@ function reachesFirst(
 					child.type === 'Property' ? !child.computed && isStable(context, child.value) : isStable(context, child)
 				)
 	return (
-		(chosen || (EAGER(parent.type) && (options.inert || settled))) && reachesFirst(context, parent, statement, options)
+		(isCondition(parent, read) || (EAGER(parent.type) && (options.inert || settled))) &&
+		reachesFirst(context, parent, statement, options)
 	)
 }
 
 // The statement after a declaration that ends with this name, and the one place in it that reads the name.
 function nextRead(context: Context, node: ESTree.VariableDeclarator) {
-	const variable = variableOf(context, node.id)
 	if (
 		node.parent.type !== 'VariableDeclaration' ||
 		lastOf(node.parent.declarations) !== node ||
 		(node.parent.parent.type !== 'BlockStatement' && node.parent.parent.type !== 'Program') ||
-		Array.some(variable?.references ?? [], reference => reference.isWrite() && !reference.init)
+		Array.some(referencesOf(context, node), reference => reference.isWrite() && !reference.init)
 	) {
 		return undefined
 	}
 	const [, statement] = Array.dropWhile(node.parent.parent.body, one => one !== node.parent)
-	const [read, ...others] = readsOf(variable)
+	const [read, ...others] = readsOf(variableOf(context, node.id))
 	return Predicate.isUndefined(statement) || Predicate.isUndefined(read) || Array.isArrayNonEmpty(others)
 		? undefined
 		: {read, statement}
+}
+
+function isCallee(node: ESTree.Node) {
+	return node.parent?.type === 'CallExpression' && node.parent.callee === node
+}
+
+// A method loses its receiver when detached; a suspension in a property or another effect obscures the order of work.
+function changesOrder(context: Context, value: ESTree.Node, read: ESTree.Node, statement: ESTree.Node) {
+	if (isCallee(read)) {
+		return matches(/^(?:Chain|Member)Expression$/u)(value.type)
+	}
+	return (
+		suspends(context, value) &&
+		(read.parent?.type === 'Property' ||
+			(matches(/^(?:CallExpression|SpreadElement)$/u)(read.parent?.type ?? '') && suspends(context, statement)))
+	)
 }
 
 // A value read once, in the next statement, where it could stand itself.
@@ -362,17 +397,8 @@ function isMovable(context: Context, node: ESTree.VariableDeclarator) {
 		Predicate.isNull(node.init) ||
 		Predicate.isUndefined(next) ||
 		!inside(next.read, next.statement) ||
-		(node.init.type !== 'Identifier' && isFunction(resolve(context, node.init)))
-	) {
-		return false
-	}
-	if (next.read.parent.type === 'CallExpression' && next.read.parent.callee === next.read) {
-		if (matches(/^(?:Chain|Member)Expression$/u)(node.init.type)) return false
-	} else if (
-		// Inlined into a property, a suspension would run in the order of the keys; into the next effect, it would hide the order of the two.
-		suspends(context, node.init) &&
-		(next.read.parent.type === 'Property' ||
-			(matches(/^(?:CallExpression|SpreadElement)$/u)(next.read.parent.type) && suspends(context, next.statement)))
+		(node.init.type !== 'Identifier' && isFunction(resolve(context, node.init))) ||
+		changesOrder(context, node.init, next.read, next.statement)
 	) {
 		return false
 	}
@@ -473,12 +499,7 @@ export const noPassThroughName = rule([
 			node.type === 'FunctionDeclaration' &&
 			isPrimitive(returned(node)) &&
 			!isExported(context, node) &&
-			Array.every(
-				referencesOf(context, node),
-				reference =>
-					reference.identifier.parent.type === 'CallExpression' &&
-					reference.identifier.parent.callee === reference.identifier
-			)
+			Array.every(referencesOf(context, node), reference => isCallee(reference.identifier))
 	},
 	{
 		message: 'Inline this function at every caller; its body is one call, constructor, field read or name.',
@@ -533,25 +554,24 @@ function isWrite(context: Context, node: ESTree.Node, root: string) {
 	)
 }
 
+function isGuardInput(node: ESTree.Node) {
+	// `schema` in `Schema.is(schema)(value)` builds the guard; only `value` is tested.
+	return node.parent?.type === 'CallExpression' && node.parent.callee !== node && !isCallee(node.parent)
+}
+
 // Whether a condition, a comparison or a type guard reads a path, which narrows its type.
 function isTested(node: ESTree.Node): boolean {
 	if (Predicate.isNullish(node.parent)) return false
 	if (matches(/^(?:ChainExpression|TSAsExpression|TSNonNullExpression)$/u)(node.parent.type)) {
 		return isTested(node.parent)
 	}
-	if (node.parent.type === 'LogicalExpression') return node.parent.left === node || isTested(node.parent)
+	if (isCondition(node.parent, node)) return true
+	if (node.parent.type === 'LogicalExpression') return isTested(node.parent)
 	if (node.parent.type === 'BinaryExpression') return matches(/^(?:[!=]==?|in|instanceof)$/u)(node.parent.operator)
 	if (node.parent.type === 'UnaryExpression') return matches(/^(?:!|typeof)$/u)(node.parent.operator)
 	if (node.parent.type === 'SwitchStatement') return node.parent.discriminant === node
-	if (node.parent.type === 'ConditionalExpression' || node.parent.type === 'IfStatement') {
-		return node.parent.test === node
-	}
-	// `schema` in `Schema.is(schema)(value)` builds the guard; only `value` is tested.
 	return (
-		node.parent.type === 'CallExpression' &&
-		node.parent.callee !== node &&
-		!(node.parent.parent.type === 'CallExpression' && node.parent.parent.callee === node.parent) &&
-		(matches(/(?:^|\.)(?:has|is)(?:[A-Z]\w*)?$/u)(nameOf(node.parent.callee)) || isTested(node.parent))
+		isGuardInput(node) && (matches(/(?:^|\.)(?:has|is)(?:[A-Z]\w*)?$/u)(called(node.parent)) || isTested(node.parent))
 	)
 }
 
@@ -654,6 +674,14 @@ export const noRenamedImport = rule([
 	}
 ])
 
+// `read.name` reads a property, which TypeScript infers without the return type.
+function isPropertyRead(part: ESTree.Node) {
+	if (part.parent?.type === 'MemberExpression') {
+		return part.parent.object === part ? !isCallee(part.parent) : !part.parent.computed
+	}
+	return part.parent?.type === 'Property' && part.parent.key === part && !part.parent.shorthand
+}
+
 // TypeScript cannot infer a function that reaches itself, directly or through others.
 function reaches(
 	context: Context,
@@ -662,15 +690,8 @@ function reaches(
 	seen: readonly ESTree.Node[] = []
 ): boolean {
 	const declared = Array.flatMap(within(context, node), part => {
-		// `read.name` reads a property, which TypeScript infers without the return type.
-		const property =
-			part.parent?.type === 'MemberExpression' &&
-			(part.parent.object === part
-				? !(part.parent.parent.type === 'CallExpression' && part.parent.parent.callee === part.parent)
-				: !part.parent.computed)
-		const key = part.parent?.type === 'Property' && part.parent.key === part && !part.parent.shorthand
 		const own = Predicate.hasProperty(part.parent, 'id') && part.parent.id === part
-		if (part.type !== 'Identifier' || property || key || own) return []
+		if (part.type !== 'Identifier' || isPropertyRead(part) || own) return []
 		return pipe(
 			variableOf(context, part)?.defs ?? [],
 			Array.filter(definition => matches(/^(?:FunctionName|Variable)$/u)(definition.type)),
@@ -684,20 +705,23 @@ function reaches(
 	)
 }
 
+function wrapperBinding(holder: Slot) {
+	const call = holder?.type === 'CallExpression' ? holder.parent : holder
+	return call?.type === 'VariableDeclarator' ? call : undefined
+}
+
 export const noRedundantAnnotation = rule([
 	{
 		message: 'Drop the return type and let inference supply it; check a returned object with satisfies.',
 		selector: ':function[body] > TSTypeAnnotation.returnType:not([typeAnnotation.type="TSTypePredicate"])',
 		when: (node, context) => {
 			if (Predicate.isNullish(node.parent) || !isFunction(node.parent)) return false
-			const [holder, outer] = ancestors(node.parent)
-			const call = holder?.type === 'CallExpression' ? outer : holder
-			const binding = bindingOf(node.parent) ?? (call?.type === 'VariableDeclarator' ? call : undefined)
-			const method = holder?.type === 'MethodDefinition' ? propertyName(holder) : ''
+			const binding = bindingOf(node.parent) ?? wrapperBinding(node.parent.parent)
+			const method = node.parent.parent.type === 'MethodDefinition' ? propertyName(node.parent.parent) : ''
 			return !(
 				// An exported function's return type is its public contract, which can widen what inference would narrow.
 				isExported(context, binding) ||
-				called(holder) === 'Schema.suspend' ||
+				called(node.parent.parent) === 'Schema.suspend' ||
 				reaches(context, node.parent, [node.parent, binding ?? node.parent]) ||
 				(String.isNonEmpty(method) && String.includes(context.sourceCode.getText(node.parent), `this.${method}(`))
 			)

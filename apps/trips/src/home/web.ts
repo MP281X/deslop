@@ -134,12 +134,15 @@ export function linesPage(h: WebHost, screen: TripsScreen) {
 		label: 'Trips',
 		leave: Option.none(),
 		opened: bare
-			? Array.isReadonlyArrayNonEmpty(others) &&
-				NextDays(
-					h,
-					Array.map(others, day => Array.map(day, line => dayLine(h, screen, line))),
-					{before: last}
-				).key(others[0][0].id)
+			? Array.match(others, {
+					onEmpty: Function.constUndefined,
+					onNonEmpty: remaining =>
+						NextDays(
+							h,
+							Array.map(remaining, day => Array.map(day, line => dayLine(h, screen, line))),
+							{before: last}
+						).key(remaining[0][0].id)
+				})
 			: Option.getOrUndefined(
 					Option.map(opened, found =>
 						Opened(h, {chosen: false, href: hrefOf(found.ride), id: found.ride.id, label: found.ride.number}).children(

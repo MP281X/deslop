@@ -1,0 +1,13 @@
+{
+	"extends": "../../.fallowrc.json",
+	// Signal still passes the original checks, including exact duplicates and the tighter transport and server limits.
+	"ignorePatterns": ["**/*.gen.ts", "agents/**", "tools/proof/**", "!tools/build/**", "apps/signal/**"],
+	"duplication": {"mode": "structural", "near": true},
+	"health": {"maxCognitive": 10, "maxCyclomatic": 10, "thresholdOverrides": []},
+	"rules": {
+		"constant-parameter": "error",
+		"unused-protected-class-member": "error",
+		"css-token-drift": "error",
+		"css-duplicate-block": "error"
+	}
+}

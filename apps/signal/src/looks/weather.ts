@@ -8,14 +8,10 @@ const PALETTES: Readonly<Record<Weather, Palette>> = {
 	night: {
 		clouds: ['#3b3468', '#1e1a3c'],
 		deep: '#0d0b1e',
-		// oxlint-disable-next-line @deslop/lint/no-blue -- Light of the painted night scene, not interface colour.
 		fog: '#312d5e',
-		// oxlint-disable-next-line @deslop/lint/no-blue -- Light of the painted night scene, not interface colour.
 		half: '#4a4d8c',
-		// oxlint-disable-next-line @deslop/lint/no-blue -- Light of the painted night scene, not interface colour.
 		shade: '#2b2a59',
 		sky: ['#0d0b1f', '#2f2758', '#ece6ea'],
-		// oxlint-disable-next-line @deslop/lint/no-blue -- Light of the painted night scene, not interface colour.
 		sun: '#6a74b4',
 		thick: 1.15
 	},

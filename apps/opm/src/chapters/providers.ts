@@ -24,8 +24,7 @@ export function chapterSources(provider: Effect.Success<typeof makeProviderRead>
 		chapter: Effect.fnUntraced(function* (post: Post, now: DateTime.Utc, gone: HashSet.HashSet<string>) {
 			const found = yield* provider.read(
 				post.link,
-				READER_PROVIDER[post.series],
-				'pages',
+				{provider: READER_PROVIDER[post.series], stage: 'pages'},
 				response => Effect.map(response.text, pagesFromReader(post.series)),
 				Option.isNone
 			)
@@ -60,8 +59,7 @@ export function chapterSources(provider: Effect.Success<typeof makeProviderRead>
 						provider
 							.read(
 								`https://cubari.moe/read/api/gist/series/${INDEXES[kind]}/`,
-								'cubari',
-								'series',
+								{provider: 'cubari', stage: 'series'},
 								HttpClientResponse.schemaBodyJson(CubariSeries),
 								answer => Record.isEmptyRecord(answer.chapters)
 							)
@@ -81,8 +79,7 @@ export function chapterSources(provider: Effect.Success<typeof makeProviderRead>
 				return provider
 					.read(
 						url,
-						READER_PROVIDER[kind],
-						'releases',
+						{provider: READER_PROVIDER[kind], stage: 'releases'},
 						response => Effect.map(response.text, postsFromReader(kind)),
 						Array.isReadonlyArrayEmpty
 					)

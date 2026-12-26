@@ -100,14 +100,15 @@ const Screen = Component.define({
 			ask: p.part((el, event: string, action: Action) => el.on(event, Message.Ask({action}))),
 			// Asks before the save a native tile names is deleted.
 			askNamed: p.part((el, event: string, named: (payload: unknown) => Option.Option<string>) =>
-				el.on(event, payload =>
-					pipe(
-						named(payload),
-						Option.flatMap(id => askedAction(saves, Asked.make({act: 'delete', id: TileId.make(id)}))),
+				el.on(event, payload => {
+					const id = Option.getOrUndefined(named(payload))
+					if (Predicate.isUndefined(id)) return undefined
+					return pipe(
+						askedAction(saves, Asked.make({act: 'delete', id: TileId.make(id)})),
 						Option.map(action => Message.Ask({action})),
 						Option.getOrUndefined
 					)
-				)
+				})
 			),
 			canWrite: admittedToStash(model.account) && AsyncResult.isSuccess(model.notes),
 			// A press on the bar over the wall.

@@ -145,7 +145,7 @@ export const clientTelemetry = Effect.fnUntraced(function* (options: {
 				const url = Option.getOrUndefined(loaded.config.traces)
 				if (Predicate.isUndefined(url)) return
 				const exported = yield* loaded.exporter
-					.layerOtlp(options.service, url, options.runtime, loaded.config.version)
+					.layerOtlp(options.service, url, {runtime: options.runtime, version: loaded.config.version})
 					.pipe(Layer.provide(options.layerFetch), Layer.build)
 				const tracer = Context.getOrUndefined(exported, Tracer.Tracer)
 				if (Predicate.isUndefined(tracer)) return

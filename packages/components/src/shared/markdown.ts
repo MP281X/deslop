@@ -140,6 +140,17 @@ function goesOn(line: string) {
 	return String.isNonEmpty(String.trim(line)) && !Array.some(BLOCKS, start => start.test(line))
 }
 
+function singleLine(line: string) {
+	const found = (HEADING.exec(line) ?? PICTURE.exec(line))?.groups ?? {}
+	const title = found['title']
+	if (Predicate.isNotUndefined(title)) {
+		return Option.some<Block>(Block.Heading({minor: (found['marks'] ?? '').length > 2, text: title}))
+	}
+	return Option.map(Number.parse(found['position'] ?? ''), position =>
+		Block.Picture({label: found['label'] ?? '', position})
+	)
+}
+
 // The block some lines open with, and the lines after it; none for a rule or an empty line.
 function blockOf(lines: Array.NonEmptyReadonlyArray<string>) {
 	const line = Array.headNonEmpty(lines)
@@ -196,17 +207,7 @@ function blockOf(lines: Array.NonEmptyReadonlyArray<string>) {
 		const [more, rest] = Array.span(later, goesOn)
 		return Tuple.make(Option.some<Block>(Block.Paragraph({text: Array.join([line, ...more], '\n')})), rest)
 	}
-	const found = (HEADING.exec(line) ?? PICTURE.exec(line))?.groups ?? {}
-	const title = found['title']
-	if (Predicate.isNotUndefined(title)) {
-		return Tuple.make(Option.some<Block>(Block.Heading({minor: (found['marks'] ?? '').length > 2, text: title})), later)
-	}
-	return Tuple.make(
-		Option.map(Number.parse(found['position'] ?? ''), position =>
-			Block.Picture({label: found['label'] ?? '', position})
-		),
-		later
-	)
+	return Tuple.make(singleLine(line), later)
 }
 
 export function blocksOf(text: string) {
