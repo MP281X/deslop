@@ -99,13 +99,8 @@ export class Look {
 	private style = 1
 	private sky: Weather = 'sun'
 
-	constructor(
-		canvas: HTMLCanvasElement,
-		place: PlaceSpec,
-		ground: Ground,
-		options: {readonly coarse?: boolean; readonly preserve?: boolean} = {}
-	) {
-		this.stage = new Stage(canvas, options)
+	constructor(canvas: HTMLCanvasElement, place: PlaceSpec, ground: Ground, options: {readonly coarse?: boolean} = {}) {
+		this.stage = new Stage(canvas)
 		const gl = this.stage.gl
 		this.painter = new Painter(this.stage)
 		this.town = place.build()
