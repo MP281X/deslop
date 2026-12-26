@@ -1,7 +1,7 @@
 import {Array, Option, Order, Schema, String, Struct, pipe} from 'effect'
 
 import type {Ride} from '#rides/contract.ts'
-import {isBooked} from '#rides/shared.ts'
+import {cancelledOf, isBooked} from '#rides/shared.ts'
 
 // A code found on a ticket, with whatever text its page prints, which tells whose train it is.
 export type TicketCode = typeof TicketCode.Type
@@ -51,4 +51,13 @@ export function boardingCodes(tickets: readonly ScannedTicket[], ride: Ride) {
 		Array.findFirst(codes => isBooked(ride.reservation) && Array.isReadonlyArrayNonEmpty(codes)),
 		Option.match({onNone: Array.empty<string>, onSome: Array.map(Struct.get('src'))})
 	)
+}
+
+// A tap can skip the document only for one possible code. A numbered page wins over an unlabelled one.
+export function activityCodes(tickets: readonly ScannedTicket[], ride: Ride) {
+	if (cancelledOf(ride)) return []
+	const possible = Array.flatMap(tickets, ticket => legCodes(ticket, ride))
+	const named = Array.filter(possible, code => names(code, ride))
+	const choices = Array.isReadonlyArrayNonEmpty(named) ? named : possible
+	return choices.length === 1 ? Array.map(choices, Struct.get('src')) : []
 }

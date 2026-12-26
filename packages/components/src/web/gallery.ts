@@ -153,8 +153,7 @@ export function Gallery<M>(h: Html.H<M>, scheme: Scheme, still: Press) {
 							title: 'A note with a title long enough that it has to end in an ellipsis on a narrow screen'
 						},
 						{end: {text: 'Platform 9', tone: 'warning'}, key: 'ride', note: '10:54 – 12:18', title: 'FR 9737'}
-					],
-					total: 9
+					]
 				})
 			),
 			h.div

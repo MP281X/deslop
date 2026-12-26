@@ -12,7 +12,7 @@ import {DateTimeUtcFromFiniteMillis} from '@deslop/runtime/shared/time'
 import {Delete, RidesReadFailure, OpenDocument, WriteCause, writeProblem} from '#reads.ts'
 
 import {TripsRoute, dayRoute, hasRide, home, navigateTo, past, targetOf, ticketLinkOf} from '#itinerary/contract.ts'
-import {dayOf, itinerary, travelled} from '#itinerary/screen.ts'
+import {activityRide, dayOf, itinerary, travelled} from '#itinerary/screen.ts'
 import {DocumentId, RideId, Board} from '#rides/contract.ts'
 import {shownBoard} from '#rides/screen.ts'
 import {placeAndDay} from '#rides/shared.ts'
@@ -57,6 +57,8 @@ export const Model = Schema.Struct({
 	// Nothing is shown until the server names the account again.
 	blocked: Schema.Boolean,
 	board: BoardRead,
+	// A Live Activity picked one ride without a tie. Keep that choice until the next tap or return.
+	bright: Schema.Boolean,
 	document: Schema.OptionFromUndefinedOr(DocumentId),
 	failure: Schema.OptionFromUndefinedOr(Failure),
 	// The page before was asked for and is not here yet.
@@ -139,15 +141,20 @@ function shownRides(model: Model) {
 
 // The ride that stands large by itself is chosen anew when rides came or went, when the person comes back and when the Live Activity's link comes or goes; never by the clock.
 function heldRide(model: Model, props: Step['props']) {
-	return Option.flatMap(shownRides(model), rides => {
-		const found = itinerary(rides, clockOf(model, props.now))
-		return pipe(
-			ticketLinkOf(model.route),
-			Option.flatMap(id => dayOf(found, id)),
-			Option.map(Struct.get('active')),
-			Option.orElse(() => Option.map(found.next, Struct.get('id')))
+	const now = clockOf(model, props.now)
+	const board = Option.map(shownRides(model), rides => itinerary(rides, now))
+	const link = Option.all({board, id: ticketLinkOf(model.route)})
+	const chosen = Option.flatMap(link, found => activityRide(found.board, found.id, now))
+	return {
+		bright: Option.isSome(chosen),
+		held: pipe(
+			chosen,
+			Option.orElse(() =>
+				Option.flatMap(link, found => Option.map(dayOf(found.board, found.id), Struct.get('active')))
+			),
+			Option.orElse(() => Option.flatMap(board, found => Option.map(found.next, Struct.get('id'))))
 		)
-	})
+	}
 }
 
 // Whether a ride the board had stands with the trips travelled.
@@ -190,12 +197,13 @@ function newlyAnswered(before: Model, after: Model) {
 }
 
 // The ride that stands large by itself; on its own page, one that just came in is told by that.
-function holding(model: Model, held: Model['held']) {
+function holding(model: Model, selection: ReturnType<typeof heldRide>) {
 	return {
 		arrived: Equal.equals(model.route, home)
-			? Array.filter(model.arrived, id => !Option.contains(held, id))
+			? Array.filter(model.arrived, id => !Option.contains(selection.held, id))
 			: model.arrived,
-		held
+		bright: selection.bright,
+		held: selection.held
 	}
 }
 
@@ -382,7 +390,7 @@ export const update = {
 			route: message.route
 		})
 		const held = Equal.equals(ticketLinkOf($.model.route), ticketLinkOf(message.route))
-			? next.model.held
+			? next.model
 			: heldRide(next.model, $.props)
 		const settled = next.evolve(holding(next.model, held))
 		// Whoever comes back after a while, or was at a ride that is gone, is taken home without having asked: that fades nothing.

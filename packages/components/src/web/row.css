@@ -28,16 +28,16 @@
 	/* Two lines of a name fill it, so a row keeps the height it waited at. */
 	min-height: calc(var(--row) + 1px);
 	padding: 0 var(--gutter);
-	border-bottom: 1px solid var(--line);
+	border-bottom: 1px solid transparent;
 	color: var(--fg);
 	font: 500 0.875rem/1.25rem var(--font);
 	text-decoration: none;
 	-webkit-tap-highlight-color: transparent;
 }
 
-/* Another kind of thing begins under a brighter line. */
-.ui-row:has(+ .ui-row[data-apart]) {
-	border-bottom-color: color-mix(in srgb, var(--ink) 40%, transparent);
+.ui-row:empty,
+.ui-row:has(+ .ui-row[data-apart], > .ui-squares-week) {
+	border-bottom-color: var(--line);
 }
 
 .ui-row > :first-child {
