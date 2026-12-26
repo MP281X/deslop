@@ -1,8 +1,7 @@
-import {Array, DateTime, Function, Number, Option, Predicate, Schema, String, Struct, pipe} from 'effect'
+import {Array, DateTime, Effect, Function, Number, Option, Predicate, Schema, Stream, String, pipe} from 'effect'
 
-import {Mount} from 'effect/ui'
+import {Component, Mount} from 'effect/ui'
 
-import {watch} from './layout.ts'
 import {swallow} from './menu.ts'
 
 import {dayOf, inZone, isSameDay} from '#src/shared/format.ts'
@@ -12,22 +11,24 @@ import {Hour} from '#src/shared/wall.ts'
 const ENDS = ['pointerup', 'pointercancel', 'scroll', 'resize', 'blur', 'visibilitychange', 'focusout']
 
 // Measure the rows once on entry. Only the small overlays change while the pointer moves.
-const CompareHours = Mount.makeStream(
+const CompareHours = Mount.make(
 	'CompareWallHours',
 	{args: {rows: Schema.Array(Schema.Array(Schema.Struct({time: Schema.String, value: Schema.String})))}},
-	(node: HTMLElement, args) =>
-		watch<never>(() => {
+	(node: HTMLElement, initial, changes) =>
+		Effect.gen(function* () {
 			const state = {at: -1, frame: 0, held: false, source: -1, x: 0, y: 0}
-			const rows = Array.fromIterable(node.querySelectorAll<HTMLElement>(':scope > nav > [data-row-link]'))
-			const tracks = Array.map(rows, row => row.querySelector(':scope > svg'))
-			const marks = Array.map(rows, Struct.get('firstElementChild'))
+			function current(args: typeof initial) {
+				const rows = Array.fromIterable(node.querySelectorAll<HTMLElement>(':scope > nav > [data-row-link]'))
+				return {data: args.rows, rows, tracks: Array.map(rows, row => row.querySelector(':scope > svg'))}
+			}
+			const wall = current(initial)
 			function clear() {
 				cancelAnimationFrame(state.frame)
 				state.frame = 0
 				if (state.source < 0) return
 				state.source = -1
 				state.at = -1
-				for (const row of rows) {
+				for (const row of wall.rows) {
 					row.removeAttribute('data-clock')
 					row.removeAttribute('aria-description')
 					row.firstElementChild?.removeAttribute('data-reading')
@@ -35,8 +36,8 @@ const CompareHours = Mount.makeStream(
 				}
 			}
 			function show(source: number, x: number, y: number) {
-				const track = tracks[source]?.getBoundingClientRect()
-				const readings = args.rows[source]
+				const track = wall.tracks[source]?.getBoundingClientRect()
+				const readings = wall.data[source]
 				if (Predicate.isUndefined(track) || Predicate.isUndefined(readings) || Array.isReadonlyArrayEmpty(readings)) {
 					clear()
 					return
@@ -48,11 +49,11 @@ const CompareHours = Mount.makeStream(
 				if (state.source !== source) {
 					clear()
 					state.source = source
-					const boxes = Array.map(rows, (row, index) => ({
+					const boxes = Array.map(wall.rows, (row, index) => ({
 						row: row.getBoundingClientRect(),
-						track: tracks[index]?.getBoundingClientRect()
+						track: wall.tracks[index]?.getBoundingClientRect()
 					}))
-					Array.forEach(rows, (row, index) => {
+					Array.forEach(wall.rows, (row, index) => {
 						const box = boxes[index]
 						if (Predicate.isUndefined(box?.track)) return
 						row.style.setProperty('--start', `${box.track.left - box.row.left}px`)
@@ -64,32 +65,34 @@ const CompareHours = Mount.makeStream(
 						)
 					})
 				}
-				const active = rows[source]
+				const active = wall.rows[source]
 				if (Predicate.isUndefined(active)) return
+				state.x = x
+				state.y = y
 				active.style.setProperty('--clock-y', `${y > 62 ? y - 60 : y + 44}px`)
 				active.style.setProperty('--clock-x', `${Number.clamp(x, {maximum: innerWidth - 60, minimum: 60})}px`)
 				if (at === state.at) return
 				state.at = at
 				active.dataset['clock'] = readings[at]?.time
 				node.style.setProperty('--along-hour', `${(at + 0.5) / readings.length}`)
-				Array.forEach(rows, (row, index) => {
-					const reading = args.rows[index]?.[at]
+				Array.forEach(wall.rows, (row, index) => {
+					const reading = wall.data[index]?.[at]
 					if (Predicate.isUndefined(reading)) return
 					row.setAttribute('data-comparing', '')
 					row.setAttribute(
 						'aria-description',
 						`${reading.time}, ${String.isEmpty(reading.value) ? 'No reading' : reading.value}`
 					)
-					marks[index]?.setAttribute(
+					row.firstElementChild?.setAttribute(
 						'data-reading',
 						String.isNonEmpty(reading.value) ? String.replace(Hour.short(reading.value), '\u00A0', '') : '—'
 					)
 				})
 			}
-			function indexOf(event: Event) {
-				const row = event.target instanceof Element ? event.target.closest('[data-row-link]') : undefined
+			function indexOf(target: unknown) {
+				const row = target instanceof Element ? target.closest('[data-row-link]') : undefined
 				return pipe(
-					rows,
+					wall.rows,
 					Array.findFirstIndex(item => item === row),
 					Option.getOrElse(Function.constant(-1))
 				)
@@ -97,8 +100,8 @@ const CompareHours = Mount.makeStream(
 			function down(event: PointerEvent) {
 				clear()
 				state.held = !event.isPrimary
-				const source = indexOf(event)
-				if (!event.isPrimary || source < 0 || event.button !== 0 || args.rows[source]?.length === 0) return
+				const source = indexOf(event.target)
+				if (!event.isPrimary || source < 0 || event.button !== 0 || wall.data[source]?.length === 0) return
 				state.x = event.clientX
 				state.y = event.clientY
 				function wait(now: number) {
@@ -117,21 +120,21 @@ const CompareHours = Mount.makeStream(
 				} else if (state.frame !== 0) {
 					if (Math.hypot(event.clientX - state.x, event.clientY - state.y) > 10) clear()
 				} else if (event.pointerType === 'mouse' && event.buttons === 0) {
-					show(indexOf(event), event.clientX, event.clientY)
+					show(indexOf(event.target), event.clientX, event.clientY)
 				}
 			}
 			function click(event: MouseEvent) {
 				if (state.held) swallow(event)
 			}
 			function key(event: KeyboardEvent) {
-				const source = indexOf(event)
-				const track = tracks[source]?.getBoundingClientRect()
+				const source = indexOf(event.target)
+				const track = wall.tracks[source]?.getBoundingClientRect()
 				if (Predicate.isUndefined(track) || !Array.contains(['ArrowLeft', 'ArrowRight'], event.key)) {
 					clear()
 					return
 				}
 				event.preventDefault()
-				const count = args.rows[source]?.length ?? 0
+				const count = wall.data[source]?.length ?? 0
 				const delta = event.key === 'ArrowLeft' ? -1 : 1
 				const at = state.at < 0 ? Number.decrement(count) : state.at + delta
 				show(source, track.left + (track.width * (at + 0.5)) / count, track.top)
@@ -142,16 +145,34 @@ const CompareHours = Mount.makeStream(
 			node.addEventListener('click', click, true)
 			node.addEventListener('keydown', key)
 			for (const event of ENDS) addEventListener(event, clear, true)
-			return () => {
-				document.removeEventListener('pointerdown', down, true)
-				node.removeEventListener('pointermove', move)
-				node.removeEventListener('pointerleave', clear)
-				node.removeEventListener('click', click, true)
-				node.removeEventListener('keydown', key)
-				for (const event of ENDS) removeEventListener(event, clear, true)
-				clear()
-			}
-		})
+			yield* Effect.addFinalizer(
+				Function.constant(
+					Effect.sync(() => {
+						document.removeEventListener('pointerdown', down, true)
+						node.removeEventListener('pointermove', move)
+						node.removeEventListener('pointerleave', clear)
+						node.removeEventListener('click', click, true)
+						node.removeEventListener('keydown', key)
+						for (const event of ENDS) removeEventListener(event, clear, true)
+						clear()
+					})
+				)
+			)
+			// A live refresh may replace or reorder links while the pointer is still.
+			yield* pipe(
+				changes,
+				Stream.map(args => {
+					const target = wall.rows[state.source]
+					if (state.source >= 0) clear()
+					const next = current(args)
+					wall.rows = next.rows
+					wall.tracks = next.tracks
+					wall.data = next.data
+					if (Predicate.isNotUndefined(target)) show(indexOf(target), state.x, state.y)
+				}),
+				Stream.runDrain
+			)
+		}).pipe(Effect.scoped, Effect.as(Component.noop))
 )
 
 // An end of the range asked for: its time, after its day once the ends fall on two.
