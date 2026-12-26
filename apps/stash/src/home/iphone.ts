@@ -1,4 +1,6 @@
-import {Array, Function, Option, Predicate, Schema, Struct} from 'effect'
+import {Array, Function, Option, Predicate, Schema, String, Struct} from 'effect'
+
+import {PlatformColor} from 'react-native'
 
 import {DELETE, deleteTitle, failureAlert} from '@deslop/components/components'
 import {noneYetOf} from '@deslop/components/format'
@@ -6,6 +8,7 @@ import {MASONRY_BONES} from '@deslop/components/masonry'
 import {nativeComponents} from '@deslop/components/native/components'
 import {accountAlert, systemFailure, systemQuestion} from '@deslop/components/native/confirmation'
 import {markdown, markdownBones} from '@deslop/components/native/markdown'
+import {Modifier} from '@deslop/components/native/modifiers'
 import type {PhoneHost} from '@deslop/components/native/pane'
 import {sidebarPage} from '@deslop/components/native/sidebar'
 import {partView, unavailable} from '@deslop/components/native/states'
@@ -35,7 +38,11 @@ type SavesEncoded = {
 
 const savesView = packageView<SavesEncoded>('SavesView', ['act', 'choose', 'dismiss'], 'StashNative')
 // The wall, or what one save says.
-const notePart = packageView<{readonly save: string}>('NotePartView', [], 'StashNative')
+const notePart = packageView<{readonly facts: boolean; readonly save: string; readonly tags: boolean}>(
+	'NotePartView',
+	[],
+	'StashNative'
+)
 const notePicture = packageView<{
 	readonly label: string
 	readonly picture: string
@@ -112,6 +119,59 @@ function wall(screen: StashScreen, theme: Theme) {
 	})
 }
 
+function frameWidth(count: number) {
+	if (count < 2) return undefined
+	return count > 12 ? 44 : 60
+}
+
+const mark = Modifier.cases
+const heading = [
+	mark.font.make({textStyle: Option.some('title3'), weight: Option.some('semibold')}),
+	mark.accessibilityAddTraits.make({traits: ['isHeader']})
+]
+const reason = [mark.font.make({textStyle: Option.some('subheadline'), weight: Option.some('medium')})]
+const summary = [
+	mark.font.make({textStyle: Option.some('subheadline')}),
+	mark.foregroundStyle.make({style: {hierarchical: 'secondary'}})
+]
+const tag = [
+	mark.font.make({textStyle: Option.some('footnote'), weight: Option.some('medium')}),
+	mark.lineLimit.make({limit: 1}),
+	mark.foregroundStyle.make({style: APP_TINTS.stash.dark}),
+	mark.padding.make({bottom: Option.some(4), leading: Option.some(10), top: Option.some(4), trailing: Option.some(10)}),
+	mark.background.make({shape: Option.some('capsule'), style: PlatformColor('secondarySystemBackground')})
+]
+
+function fact(text: string, modifiers: readonly Modifier[]) {
+	return system.Text<never>().prop('text', text).prop('modifiers', modifiers)
+}
+
+// The viewer places these below the site, independently of the post's loading state.
+function facts(save: Save) {
+	return notePart<never>()
+		.key(`facts:${save.id}`)
+		.prop('save', save.id)
+		.prop('facts', true)
+		.children(
+			system
+				.Column<never>()
+				.prop('alignment', 'leading')
+				.prop('spacing', 10)
+				.children(
+					fact(save.title, heading),
+					...Array.map(Option.toArray(save.reason), text => fact(text, reason)),
+					...(String.isEmpty(save.summary) ? [] : [fact(save.summary, summary)]),
+					...(Array.isReadonlyArrayEmpty(save.tags)
+						? []
+						: [
+								notePart<never>()
+									.prop('tags', true)
+									.children(...Array.map(save.tags, name => fact(name, tag).key(name)))
+							])
+				)
+		)
+}
+
 // What a save says, its pictures among the words.
 function noteWords(_: PhoneHost, page: NotePage, pictures: readonly string[]) {
 	return markdown<never>({
@@ -132,13 +192,13 @@ export function StashPhone(h: PhoneHost, screen: StashScreen) {
 	const failure = isOver ? Option.getOrElse(screen.problemText, Function.constant('')) : ''
 	// As its Swift viewer reads them.
 	const near = Array.map(screen.near, save => ({
-		...Struct.pick(save, ['id', 'opens', 'origin', 'pictures', 'site', 'summary', 'tags', 'title']),
+		...Struct.pick(save, ['id', 'opens', 'origin', 'pictures', 'site', 'title']),
 		copyLink: copyLink(save),
 		deletes: Option.isSome(save.deletes),
+		frames: frameWidth(save.pictures.length),
 		icon: Option.getOrUndefined(save.icon),
 		link: Option.getOrUndefined(save.link),
 		question: deleteTitle(save.title),
-		reason: Option.getOrUndefined(save.reason),
 		retries: Option.isSome(save.retries),
 		shape: Option.getOrUndefined(save.shape),
 		symbol: save.mark.symbol,
@@ -194,6 +254,7 @@ export function StashPhone(h: PhoneHost, screen: StashScreen) {
 														grid(screen, theme, {tiles: tileBones(MASONRY_BONES.length), walls: wallsOf(MASONRY_BONES)})
 												})
 											),
+										...Array.map(screen.near, facts),
 										...notes
 									),
 								'dismiss'

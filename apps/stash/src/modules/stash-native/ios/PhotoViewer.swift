@@ -37,7 +37,7 @@ struct SavePager: View {
       Pages(ids: pages, shown: shown, size: screen, turn: show) { id in
         if let save = saves[id] {
           PhotoViewer(
-            save: save, note: notes.first { $0.props.save == id }, isShown: id == shown, accent: accent, crease: crease, fold: room.fold,
+            save: save, parts: notes.filter { $0.props.save == id }, isShown: id == shown, accent: accent, crease: crease, fold: room.fold,
             zoomed: Binding(get: { id == shown && zoomed }, set: { if id == shown { zoomed = $0 } })
           )
           .safeAreaPadding(insets)
@@ -264,7 +264,7 @@ private struct SaveBar<Buttons: View, Again: View>: View {
 // or under them and every picture small, the shown one marked.
 struct PhotoViewer: View {
   let save: OpenedSave
-  let note: NotePart?
+  let parts: [NotePart]
   // One beside the shown one has only the picture it opens on.
   let isShown: Bool
   let accent: Color
@@ -289,9 +289,9 @@ struct PhotoViewer: View {
   @Environment(\.dynamicTypeSize) private var text
   @Environment(\.horizontalSizeClass) private var widthClass
 
-  init(save: OpenedSave, note: NotePart?, isShown: Bool, accent: Color, crease: Crease?, fold: CGFloat?, zoomed: Binding<Bool>) {
+  init(save: OpenedSave, parts: [NotePart], isShown: Bool, accent: Color, crease: Crease?, fold: CGFloat?, zoomed: Binding<Bool>) {
     self.save = save
-    self.note = note
+    self.parts = parts
     self.isShown = isShown
     self.accent = accent
     self.crease = crease
@@ -451,31 +451,15 @@ struct PhotoViewer: View {
       }
       .accessibilityElement(children: .ignore)
       .accessibilityLabel(save.site.map { "\($0), \(save.origin)" } ?? save.origin)
-      Text(save.title).font(.title3.weight(.semibold)).accessibilityAddTraits(.isHeader)
-      if let reason = save.reason { Text(reason).font(.subheadline.weight(.medium)) }
-      if !save.summary.isEmpty { Text(save.summary).font(.subheadline).foregroundStyle(.secondary) }
-      if !save.tags.isEmpty {
-        ViewThatFits(in: .horizontal) {
-          HStack(spacing: 6) { tags }
-          VStack(alignment: .leading, spacing: 6) { tags }
-        }
-      }
+      parts.first { $0.props.facts }
     }
     .fixedSize(horizontal: false, vertical: true)
     .frame(maxWidth: .infinity, alignment: .leading)
   }
 
-  private var tags: some View {
-    ForEach(save.tags, id: \.self) { tag in
-      Text(tag).font(.footnote.weight(.medium)).lineLimit(1).foregroundStyle(accent)
-        .padding(.horizontal, 10).padding(.vertical, 4)
-        .background(Color(uiColor: .secondarySystemBackground), in: .capsule)
-    }
-  }
-
   // Every picture small, smaller where there are many.
-  private func frames(_ stand: SaveStand) -> some View {
-    LazyVGrid(columns: [GridItem(.adaptive(minimum: pictures.count > 12 ? 44 : 60), spacing: 4)], spacing: 4) {
+  private func frames(_ stand: SaveStand, minimum: CGFloat) -> some View {
+    LazyVGrid(columns: [GridItem(.adaptive(minimum: minimum), spacing: 4)], spacing: 4) {
       ForEach(pictures, id: \.self) { picture in
         Button {
           enlarge(picture, stand)
@@ -503,8 +487,8 @@ struct PhotoViewer: View {
   // What it says, then every picture small.
   private func words(_ stand: SaveStand) -> some View {
     VStack(alignment: .leading, spacing: SaveStand.margin) {
-      note
-      if pictures.count > 1 { frames(stand) }
+      parts.first { !$0.props.facts }
+      if let minimum = save.frames { frames(stand, minimum: minimum) }
     }
     .environment(\.wordsWidth, stand.words)
     // Those beside the shown one ask for no picture before they are turned to.

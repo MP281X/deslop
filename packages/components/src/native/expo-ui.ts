@@ -54,7 +54,11 @@ function isModifiers(value: unknown): value is readonly Modifier[] {
 const styleFields = pipe(
 	Match.type<Modifier>(),
 	Match.tag('tint', tinted => ({tint: {color: tinted.tint, type: 'color'}})),
-	Match.tag('foregroundStyle', 'background', styled => ({style: {color: styled.style, type: 'color'}})),
+	Match.tag('foregroundStyle', 'background', styled => ({
+		style: Predicate.hasProperty(styled.style, 'hierarchical')
+			? {hierarchical: styled.style.hierarchical, type: 'hierarchical'}
+			: {color: styled.style, type: 'color'}
+	})),
 	Match.orElse(Function.constUndefined)
 )
 

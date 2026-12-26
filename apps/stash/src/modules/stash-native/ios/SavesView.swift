@@ -12,8 +12,8 @@ struct OpenedSave: Decodable, Equatable, Identifiable {
   var site: String?
   var icon: String?
   let symbol: String
-  let summary: String
-  let tags: [String]
+  // Minimum width of a thumbnail, when there is a grid.
+  var frames: CGFloat?
   // Each by its key, and which of them is the tile's own.
   let pictures: [String]
   let opens: Int
@@ -22,8 +22,7 @@ struct OpenedSave: Decodable, Equatable, Identifiable {
   // The post itself.
   var link: String?
   var copyLink: String?
-  // Why it is stuck, and whether trying again is up to the person.
-  var reason: String?
+  // Whether trying again is up to the person.
   let retries: Bool
   // Whether it can be deleted now, and the question that asks.
   let deletes: Bool
@@ -35,6 +34,8 @@ struct OpenedSave: Decodable, Equatable, Identifiable {
 final class NotePartProps: UIBaseViewProps {
   // The save whose note it is; else the wall itself.
   @Field var save = ""
+  @Field var facts = false
+  @Field var tags = false
 }
 
 // What a save says, drawn by the app's JavaScript and placed by the viewer.
@@ -45,7 +46,16 @@ struct NotePartView: ExpoSwiftUI.View {
     self.props = props
   }
 
-  var body: some View { Children() }
+  var body: some View {
+    if props.tags {
+      ViewThatFits(in: .horizontal) {
+        HStack(spacing: 6) { Children() }
+        VStack(alignment: .leading, spacing: 6) { Children() }
+      }
+    } else {
+      Children()
+    }
+  }
 }
 
 typealias NotePart = UIBaseView<NotePartProps, NotePartView>

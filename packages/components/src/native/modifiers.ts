@@ -12,7 +12,7 @@ export const Color = Schema.Union([
 ])
 
 export const Shape = Schema.Literals(['capsule', 'roundedRectangle'])
-export const TextStyle = Schema.Literals(['caption2', 'footnote', 'headline', 'subheadline', 'title'])
+export const TextStyle = Schema.Literals(['caption2', 'footnote', 'headline', 'subheadline', 'title', 'title3'])
 export type WriteFeedback = typeof WriteFeedback.Type
 export const WriteFeedback = Schema.Literals(['error', 'success'])
 
@@ -35,9 +35,9 @@ export const Modifier = Schema.TaggedUnion({
 	font: {
 		design: optional(Schema.Literal('monospaced')),
 		textStyle: optional(TextStyle),
-		weight: optional(Schema.Literals(['bold', 'semibold']))
+		weight: optional(Schema.Literals(['bold', 'medium', 'semibold']))
 	},
-	foregroundStyle: {style: Color},
+	foregroundStyle: {style: Schema.Union([Color, Schema.Struct({hierarchical: Schema.Literal('secondary')})])},
 	frame: {
 		alignment: optional(Schema.Literals(['leading', 'topLeading'])),
 		height: optional(Schema.Finite),
