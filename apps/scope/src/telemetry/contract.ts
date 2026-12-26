@@ -17,6 +17,12 @@ export class TelemetryError extends Schema.TaggedError<TelemetryError, {readonly
 	}
 ) {}
 
+export const AppFilter = pipe(
+	Schema.String,
+	Schema.decode(SchemaTransformation.toLowerCase()),
+	Schema.annotateEncoded({description: 'App name, case insensitive, such as "Trips"; omit for every app.'})
+)
+
 export type AppName = typeof AppName.Type
 export const AppName = pipe(Schema.String, Schema.brand('ScopeAppName'))
 

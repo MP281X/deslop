@@ -442,23 +442,10 @@ export function wallApp(name: string, options: WallOptions) {
 						})
 					),
 				Range: ($, message) => $.run(Look.make(message)),
-				// What is gone leaves the tile that held it, while that holds others, else the wall.
-				Remove: ($, message) => {
-					const holder = Option.flatMap(AsyncResult.value($.model.wall), wall =>
-						pipe(
-							Array.findFirst(wall.tiles, tile => tile.id === message.tile),
-							Option.flatMap(Struct.get('within')),
-							Option.filter(id => Wall.held(wall, id).length > 1)
-						)
-					)
-					return $.evolve({asking: Option.none(), failure: Option.none()}).run(
-						Command.match(Act.make(message), {
-							onFailure: failed,
-							onSuccess: () =>
-								Option.match(holder, {onNone: () => Message.Close(), onSome: tile => Message.Open({tile})})
-						})
-					)
-				},
+				Remove: ($, message) =>
+					$.evolve({asking: Option.none(), failure: Option.none()}).run(
+						Command.match(Act.make(message), {onFailure: failed, onSuccess: () => Message.Close()})
+					),
 				Rest: ($, message) => $.evolve({resting: message.resting}),
 				// Why a press did nothing goes with the tile it was in; a link that led nowhere is said on the wall it led back to.
 				Route: ($, message) => {

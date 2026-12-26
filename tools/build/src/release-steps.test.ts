@@ -156,7 +156,6 @@ it.layer(
 			])
 			const fs = FileSystem.makeNoop({
 				makeTempDirectoryScoped: () => Effect.succeed('/tmp/pack'),
-				readDirectory: () => Effect.succeed(['stash.tgz']),
 				readFile: () => Effect.succeed(new Uint8Array([1])),
 				readFileString: file => {
 					if (String.endsWith(file, 'apps/sandbox/package.json')) {

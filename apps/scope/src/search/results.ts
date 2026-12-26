@@ -48,7 +48,8 @@ export function traceRow(row: FoundTrace) {
 		ms: tenth(row.duration),
 		route: diagnosticText(row.name),
 		side: sideOf(row.runtime),
-		spans: row.spans
+		spans: row.spans,
+		version: row.version
 	})
 }
 

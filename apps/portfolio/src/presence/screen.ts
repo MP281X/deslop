@@ -4,7 +4,6 @@ import {
 	Deferred,
 	Duration,
 	Effect,
-	Equal,
 	Filter,
 	Function,
 	Option,
@@ -25,7 +24,8 @@ import {RpcStream} from '@deslop/runtime/shared/rpc'
 import {layerPageProtocol} from '@deslop/runtime/web/client'
 
 import type {Page, Scene} from './contract.ts'
-import {PREFERRED, Color, JoinVisitor, MoveVisitor, PresenceRpcs, Visitor} from './contract.ts'
+import {PACE, PREFERRED, Color, JoinVisitor, MoveVisitor, PresenceRpcs, Visitor} from './contract.ts'
+import type {Pass, Point} from './shared.ts'
 import {Drawing, Viewport, appendTrails, frame} from './shared.ts'
 
 import {CommitTrail} from '#commits/shared.ts'
@@ -43,8 +43,12 @@ export function withMoves<A, E, R, E2, R2>(
 				Stream.filterMap(Filter.fromPredicateOption(Function.identity)),
 				Stream.changesWith((previous, next) => !MoveVisitor.isMeaningful(previous, next)),
 				Stream.buffer({capacity: 1, strategy: 'sliding'}),
-				Stream.throttle({cost: Array.length, duration: '50 millis', units: 1}),
-				Stream.tap(move => Effect.ignore(send(move), {log: 'Debug', message: 'The cursor move did not reach the room'}))
+				// Each move leaves as it is read, and the next waits for its turn unread, so none is stale when it leaves.
+				Stream.flatMap(move => Stream.concat(Stream.succeed(move), Stream.fromEffectDrain(Effect.sleep(PACE.spacing)))),
+				Stream.mapEffect(
+					move => Effect.ignore(send(move), {log: 'Debug', message: 'The cursor move did not reach the room'}),
+					{concurrency: PACE.underway, unordered: true}
+				)
 			)
 			return join.pipe(
 				Stream.onFirst(() => Deferred.succeed(joined, undefined)),
@@ -156,43 +160,23 @@ export function initialPresence(): PresenceModel {
 	return {color: PREFERRED[0], commits: [], roster: Option.none(), scene: Option.none()}
 }
 
-// Sample the local pointer and the room together. A pause drops every pass and stops the clock without leaving the room.
+// Samples the local pointer and the room together. A pause drops every pass without leaving the room.
 export function drawings(motion: Stream.Stream<boolean>, frames: Stream.Stream<ReturnType<typeof frame>>) {
-	const active = Stream.mapAccum(
-		frames,
-		() => Option.none<{points: ReturnType<typeof frame>['points']; scene: Drawing}>(),
-		(previous, next) => {
-			const last = pipe(
-				previous,
-				Option.filter(prior => Equal.equals(prior.scene.viewport, next.viewport)),
-				Option.getOrUndefined
-			)
-			const trails = appendTrails(last?.scene.trails ?? [], last?.points ?? [], next.points, next.viewport, next.at)
-			const scene = Drawing.make({trails, viewport: next.viewport, visitors: next.visitors})
-			return Tuple.make(Option.some({points: next.points, scene}), [scene])
-		}
-	).pipe(
-		// A still room draws nothing new, so the page rests until a cursor moves or a trail has faded.
-		Stream.changes,
-		Stream.map(Option.some)
+	const active = frames.pipe(
+		Stream.mapAccum(
+			() => ({points: Array.empty<Point>(), trails: Array.empty<Pass>()}),
+			(last, next) => {
+				const trails = appendTrails(last.trails, last.points, next.points, next.viewport, next.at)
+				const scene = Drawing.make({trails, viewport: next.viewport, visitors: next.visitors})
+				return Tuple.make({points: next.points, trails}, [Option.some(scene)])
+			}
+		),
+		// A still room draws nothing new, so the page rests until a cursor moves.
+		Stream.changes
 	)
 	return motion.pipe(
 		Stream.changes,
 		Stream.switchMap(enabled => (enabled ? active : Stream.make(Option.none<Drawing>())))
-	)
-}
-
-// When to draw: 20 times a second from a change until its trail has faded, a second later, and never while nothing changes.
-export function drawingTimes(changes: Stream.Stream<unknown>) {
-	return changes.pipe(
-		// A change while drawing goes on keeps it going for another round.
-		Stream.buffer({capacity: 1, strategy: 'sliding'}),
-		// A round counts its draws, so however late they come, the last is over a second after the first. The pause keeps the next round's first draw apart from it.
-		Stream.flatMap(() =>
-			Stream.tick('50 millis').pipe(Stream.take(22), Stream.concat(Stream.fromEffectDrain(Effect.sleep('50 millis'))))
-		),
-		// A trail fades by a clock nobody can set back.
-		Stream.mapEffect(() => Effect.map(Clock.monotonicTimeNanos, nanos => Duration.toMillis(Duration.nanos(nanos))))
 	)
 }
 
@@ -205,7 +189,7 @@ export function presenceSubscriptions(host: PresenceHost) {
 					Stream.mergeAll<PresenceMessage, never, never>(
 						[
 							AtomRegistry.toStream(registry, roomAtom).pipe(
-								// A visitor who left and came back keeps their id but maybe not their colour. Skip the room’s 20 Hz position updates before allocating rows.
+								// A visitor who left and came back keeps their id but maybe not their colour. Skip the room’s position updates before allocating rows.
 								Stream.changesWith(
 									Option.makeEquivalence(
 										(a: Scene, b: Scene) =>
@@ -225,13 +209,14 @@ export function presenceSubscriptions(host: PresenceHost) {
 									AtomRegistry.toStream(registry, roomAtom).pipe(
 										Stream.merge(AtomRegistry.toStream(registry, contactAtom)),
 										Stream.merge(host.resizes),
-										drawingTimes,
-										Stream.map(at =>
+										// A trail fades by a clock nobody can set back.
+										Stream.mapEffect(() => Clock.monotonicTimeNanos),
+										Stream.map(nanos =>
 											frame(
 												registry.get(roomAtom),
 												registry.get(contactAtom),
 												registry.get(ownColorAtom),
-												at,
+												Duration.toMillis(Duration.nanos(nanos)),
 												Viewport.make(host.viewport())
 											)
 										)

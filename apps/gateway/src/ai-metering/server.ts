@@ -1,4 +1,4 @@
-import {Array, Clock, Context, DateTime, Duration, Effect, Layer, Number, Schema} from 'effect'
+import {Array, Clock, Context, DateTime, Duration, Effect, Layer, Number, Predicate, Schema} from 'effect'
 
 import {Reactivity} from 'effect/reactivity'
 import {SqlClient, SqlSchema} from 'effect/sql'
@@ -12,7 +12,10 @@ import {AiCall, AiHour} from './contract.ts'
 // AiProxy's migrations (ai_migrations) own the AI tables.
 
 const HOUR = 3_600_000
-type HoursOptions = {readonly elapsed?: boolean; readonly hours: number}
+type HoursOptions = {
+	readonly elapsed?: {readonly end: DateTime.Utc; readonly start: DateTime.Utc}
+	readonly hours: number
+}
 
 declare module 'effect/reactivity/Reactivity' {
 	interface Keys {
@@ -52,13 +55,14 @@ export class AiMetering extends Context.Service<AiMetering>()('@deslop/gateway/a
 			)
 		)
 		return {
-			// The wall counts the current clock hour. The tool ends at now, including both endpoints.
+			// The wall counts the current clock hour. The tool supplies inclusive millisecond bounds.
 			hours: Effect.fn('AiMetering.hours')(function* (owner: UserId, options: HoursOptions) {
-				const now = yield* Clock.currentTimeMillis
-				const until = options.elapsed === true ? now : Number.increment(Math.floor(now / HOUR)) * HOUR
-				const end = options.elapsed === true ? now : Number.decrement(until)
+				const until = Number.increment(Math.floor((yield* Clock.currentTimeMillis) / HOUR)) * HOUR
+				const bounds = Predicate.isUndefined(options.elapsed)
+					? {end: Number.decrement(until), start: until - options.hours * HOUR}
+					: {end: DateTime.toEpochMillis(options.elapsed.end), start: DateTime.toEpochMillis(options.elapsed.start)}
 				yield* Effect.annotateCurrentSpan({hours: options.hours, userId: owner})
-				return yield* listHours({end, hours: options.hours, owner, start: until - options.hours * HOUR})
+				return yield* listHours({...bounds, hours: options.hours, owner})
 			}, outageUnlessRefused('AI usage storage failed')),
 			// Counts one call a provider took. A count that fails to save never fails the call.
 			record: Effect.fn('AiMetering.record')((call: typeof AiCall.insert.Type) =>

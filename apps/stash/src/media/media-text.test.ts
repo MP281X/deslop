@@ -3,7 +3,7 @@ import {assert, it} from '@effect/vitest'
 import {Option, Schema} from 'effect'
 
 import {MediaMetadata} from './contract.ts'
-import {captionTracks, captionTranscript, withoutProxy, ytDlpRun} from './media-text.ts'
+import {captionTracks, captionTranscript, withoutAddresses, ytDlpRun} from './media-text.ts'
 
 it('keeps authored alternatives and automatic captions in the original language', () => {
 	assert.deepStrictEqual(
@@ -60,10 +60,10 @@ it('hands yt-dlp its proxy only on stdin and keeps every part of it out of what 
 		stdin: Option.none()
 	})
 	assert.strictEqual(
-		withoutProxy(
-			`Reading options from STDIN - EOF (Ctrl+D) to end:\nERROR: Unable to connect to proxy ${proxy}\nlogin user-42 p@ss'w#rd failed`,
-			proxy
+		withoutAddresses(
+			`Reading options from STDIN - EOF (Ctrl+D) to end:\nERROR: Unable to connect to proxy ${proxy}\nlogin user-42 p@ss'w#rd failed for https://video.example/clip?signature=1`,
+			Option.some(proxy)
 		),
-		'ERROR: Unable to connect to proxy <proxy>\nlogin <proxy> <proxy> failed'
+		'ERROR: Unable to connect to proxy <proxy>\nlogin <proxy> <proxy> failed for <link>'
 	)
 })
