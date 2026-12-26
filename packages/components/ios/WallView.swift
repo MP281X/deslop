@@ -73,6 +73,8 @@ struct WallTile: Decodable, Equatable, Identifiable {
     let tint: String?
   }
 
+  // A symbol on its mark's corner.
+  let badge: String?
   let cause: String?
   // Its last 24 hours as squares, a character to a quarter of an hour, in place of its hours.
   let cells: String?
@@ -95,6 +97,8 @@ struct WallTile: Decodable, Equatable, Identifiable {
   // When the highest bar of `hours` stood. None from an older JS bundle or when flat.
   let peak: String?
   let removal: Removal?
+  // On the wall it shows its first further number and who shares it.
+  let shared: Bool
   // It stands under the others, its mark over a small graph.
   let small: Bool
   let spoken: String
@@ -534,7 +538,7 @@ struct TileFace: View {
 
   var body: some View {
     Group {
-      if tile.waits { Color.clear } else if tile.small { small } else if tile.held.isEmpty { face } else { icons }
+      if tile.waits { Color.clear } else if tile.small { small } else if tile.shared { SharedFace(tile: tile) } else if tile.held.isEmpty { face } else { icons }
     }
     .contentShape(.rect)
   }
@@ -573,6 +577,9 @@ struct TileFace: View {
       VStack(spacing: 0) {
         Spacer(minLength: 0)
         TileIcon(icon: tile.icon, side: min(size.width * 0.5, size.height * 0.47), squared: true)
+          .overlay(alignment: .bottomTrailing) {
+            if let badge = tile.badge { TileBadge(symbol: badge, side: min(size.width * 0.5, size.height * 0.47)) }
+          }
         Spacer(minLength: 0)
         TileDay(hours: tile.hours, color: tile.color, bins: size.width < 90 ? 12 : 24, onRed: false)
           .frame(width: size.width * 0.77, height: size.height * 0.17)
@@ -1203,7 +1210,7 @@ private struct OpenedTile: View {
           Button { pick(back.id) } label: { Label(back.name, systemImage: "chevron.backward") }
             .buttonStyle(.bordered).buttonBorderShape(.circle).labelStyle(.iconOnly).tint(.secondary)
         }
-        if tile.held.isEmpty { TileIcon(icon: tile.icon, side: 44, squared: back != nil) }
+        if tile.held.isEmpty { TileIcon(icon: tile.icon, side: 44, squared: tile.small || back != nil) }
         Text(tile.name).font(.title2.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.75).accessibilityAddTraits(.isHeader)
         if let close {
           Spacer(minLength: 0)
@@ -1300,13 +1307,7 @@ private struct OpenedTile: View {
           if let icon = part.icon { TileIcon(icon: icon, side: 28) }
           VStack(spacing: 4) {
             valued(part.name, part.value).font(.callout)
-            Capsule().fill(Color(uiColor: .tertiarySystemFill)).frame(height: 8)
-              .overlay {
-                GeometryReader { room in
-                  Capsule().fill(Color(token: part.color ?? tile.color ?? "") ?? .primary)
-                    .frame(width: part.share > 0 ? max(8, room.size.width * part.share) : 0)
-                }
-              }
+            ShareBar(share: part.share, color: part.color ?? tile.color).frame(height: 8)
           }
         }
         .padding(.top, part.apart == true ? 10 : 0)

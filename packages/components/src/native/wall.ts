@@ -80,23 +80,23 @@ function tileOf(tile: Tile, options: WallPageOptions, theme: Theme) {
 
 // The wall as its Swift view reads it.
 function wallTiles(options: WallPageOptions, found: Wall, theme: Theme) {
-	const holder = options.small?.holder
 	const [small, large] = Array.partition(found.tiles, tile =>
-		Option.exists(tile.within, id => id === holder) ? Result.succeed(tile) : Result.fail(tile)
+		Option.exists(tile.kind, kind => kind === options.small?.kind) ? Result.succeed(tile) : Result.fail(tile)
 	)
+	const holders = HashSet.fromIterable(Array.getSomes(Array.map(small, Struct.get('within'))))
 	// The tiles fill the screen, so one more would move them all: what comes back while somebody looks waits until they look again, unless it needs a look or is opened.
 	const wall = Wall.make({
 		squares: found.squares,
 		tiles: Array.filter(
 			large,
 			tile =>
-				tile.id !== holder &&
+				!HashSet.has(holders, tile.id) &&
 				(tile.health !== 'fine' ||
 					Option.contains(options.screen.opened, tile.id) ||
 					!HashSet.has(options.screen.resting, tile.id))
 		)
 	})
-	const opened = Option.filter(standing(options.screen), id => id !== holder)
+	const opened = Option.filter(standing(options.screen), id => !HashSet.has(holders, id))
 	const plans = plansOf(wall, opened, small)
 	const squared = Option.isSome(wall.squares)
 	const tiles = Array.map(Wall.drawn(wall, opened), tile => ({
@@ -104,8 +104,7 @@ function wallTiles(options: WallPageOptions, found: Wall, theme: Theme) {
 		...(squared && {
 			cells: Option.getOrUndefined(Option.map(Wall.cells(wall, tile), lastDay)),
 			spoken: Wall.spoken(wall, tile)
-		}),
-		held: Array.map(Wall.held(wall, tile.id), held => tileOf(held, options, theme))
+		})
 	}))
 	const under = Array.map(small, tile => ({...tileOf(tile, options, theme), small: true}))
 	const view = wallView<never>()
