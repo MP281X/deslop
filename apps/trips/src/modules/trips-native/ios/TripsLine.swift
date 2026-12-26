@@ -197,7 +197,7 @@ struct RideStretch: View {
         if open { opened.padding(.bottom, last ? 28 : tail).transition(.identity) } else { closed.transition(.identity) }
       }
       .background {
-        Bend(from: lanes.x(leg), to: last ? lanes.x(leg) : lanes.x(leg + 1), tail: tail, on: last ? 1 : 80)
+        Bend(from: lanes.x(leg), to: last ? lanes.x(leg) : lanes.x(leg + 1), tail: tail, on: last ? 1 : 400)
           .stroke(bright ? Color.primary : Ink.track, lineWidth: LineLanes.thick)
       }
       if last { stop(ride.to, change: nil, lit: bright, above: own, below: .none) }
@@ -207,7 +207,8 @@ struct RideStretch: View {
     .fixedSize(horizontal: false, vertical: true)
     // Its ground covers what the ride above runs on, but never the strip at the side, where it would lie over the code's button for VoiceOver.
     .background(Ink.ground, ignoresSafeAreaEdges: [])
-    // It moves as one, whatever comes and goes on it.
+    // It moves as one, and what comes and goes on it does so at once: on their own way its words would cross each other.
+    .transaction { $0.animation = nil }
     .geometryGroup()
   }
 
