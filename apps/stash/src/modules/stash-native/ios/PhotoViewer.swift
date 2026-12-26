@@ -135,7 +135,7 @@ private struct Pages<Page: View>: View {
       .scrollTargetLayout()
       .background { if within { PastEnd() } }
     }
-    .scrollTargetBehavior(.paging)
+    .pagesByFinger()
     .scrollPosition($place)
     // It starts at the one shown, which stays in it as the page changes its size.
     .defaultScrollAnchor(UnitPoint(x: CGFloat(at) / CGFloat(max(ids.count - 1, 1)), y: 0), for: .initialOffset)
