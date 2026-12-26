@@ -18,7 +18,7 @@ import WidgetKit
 }
 
 private struct Calls: View {
-  let beats: [FigureScene.Beat]
+  let beats: [WidgetBeat]
   // The older half is still behind the gate.
   let behind: Bool
 

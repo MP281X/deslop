@@ -51,7 +51,9 @@ export function itinerary(rides: RideList, now: DateTime.Utc, options: UpdateOpt
 			Option.liftPredicate(Array.isArrayNonEmpty),
 			Option.map(Array.min(DateTime.Order)),
 			Option.map(at => `No updates since ${inZone(at, 'minute')}`)
-		)
+		),
+		// The rides still ahead, soonest first, without the cancelled ones another took the place of.
+		standing
 	}
 }
 

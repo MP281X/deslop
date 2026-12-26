@@ -144,7 +144,9 @@ function rowOf(
 		// What VoiceOver and the web's link say for the row: the chapter once, then its line.
 		spoken: Array.join([title, word, ...facts], ', '),
 		state,
-		title
+		title,
+		// Whether it is new or read, or the page it is at.
+		word
 	}
 }
 
