@@ -24,7 +24,7 @@ import type {Component} from 'effect/ui'
 
 import {STATUS, agoOf, countOf, withUnit} from '@deslop/components/format'
 import type {TileBadgeOptions} from '@deslop/components/model'
-import {Tile, TileId} from '@deslop/components/wall'
+import {TileId} from '@deslop/components/wall'
 import {isDeniedCause} from '@deslop/runtime/client/live-stream'
 import {AuthError} from '@deslop/runtime/shared/auth'
 import {Account} from '@deslop/runtime/shared/schema'
@@ -228,7 +228,6 @@ export type SaveInput = {
 export type Save = SaveInput & {
 	// Small on its tile: how long it has been stuck, else what is under way with it.
 	readonly badge: Option.Option<TileBadgeOptions>
-	readonly href: string
 	readonly opens: number
 	readonly spoken: string
 }
@@ -284,7 +283,6 @@ function saveOf(input: SaveInput) {
 			onNone: () => Option.map(input.state, label => ({label})),
 			onSome: stuck => Option.some({label: stuck.label, symbol: 'exclamationmark.triangle', tone: 'error'})
 		}),
-		href: Tile.address(input.id),
 		opens: pipe(
 			input.pictures,
 			Array.findFirstIndex(picture => Option.contains(input.picture, picture)),
@@ -438,8 +436,9 @@ export function kindSearch(kind: string) {
 	return {tag: Option.liftPredicate(kind, id => id !== EVERYTHING.id)}
 }
 
-export function kindPath(kind: string) {
-	return WallRoute.print(WallRoute.Home({search: {...kindSearch(kind), tile: Option.none()}}))
+// Where it stands, also with one of its saves open.
+export function kindPath(kind: string, tile: Option.Option<TileId> = Option.none()) {
+	return WallRoute.print(WallRoute.Home({search: {...kindSearch(kind), tile}}))
 }
 
 // The saves of that kind, and the one open over them whatever its tags have become.

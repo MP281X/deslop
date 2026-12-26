@@ -62,9 +62,9 @@ function open($: Step, tile: TileId) {
 	return $.run(openItem($.model.route, isTileOpen, {tile: Option.some(tile)}))
 }
 
-// The wall of another kind; the browser's Back goes to the one before.
+// The wall of another kind; the browser's Back goes to the one before. Under an open save it stays, so closing that goes back to it.
 function choose($: Step, kind: string) {
-	return kind === kindOf($.model)
+	return kind === kindOf($.model) || isTileOpen($.model.route)
 		? $
 		: $.run(
 				Command.asNoop(Router.patchSearch(WallRoute, $.model.route, kindSearch(kind), {history: 'push', scroll: false}))

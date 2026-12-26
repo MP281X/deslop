@@ -59,7 +59,7 @@ function wall(h: WebHost, screen: StashScreen) {
 		tile: save => ({
 			badge: Option.getOrUndefined(save.badge),
 			dimmed: screen.isWaiting(save.id),
-			href: save.href,
+			href: kindPath(screen.kind, Option.some(save.id)),
 			label: save.spoken,
 			// A picture that would not load stands aside until it is tried again.
 			lost: (picture, event) =>
@@ -154,7 +154,7 @@ export function Stash(h: WebHost, screen: StashScreen) {
 						app: 'stash',
 						connected: screen.canWrite,
 						dismiss: screen.selection.back,
-						href: save.href,
+						href: kindPath(screen.kind, Option.some(save.id)),
 						index: save.opens,
 						label: save.title,
 						lessons: save.lessons,

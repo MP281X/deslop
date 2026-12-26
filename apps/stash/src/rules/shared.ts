@@ -38,28 +38,32 @@ export function joined(
 	)
 }
 
-// The rules under the headings their numbers were put under, the first where one was put twice. None is lost: those left out stand last.
+// The rules under the headings their numbers were put under, the first where one was put twice. None is lost: those left out stand last, where they stood before.
 export function placed(
 	rules: readonly Rule[],
 	headings: readonly {readonly heading: string; readonly rules: readonly number[]}[]
 ) {
-	const places = pipe(
-		headings,
-		Array.flatMap(topic =>
-			Array.map(topic.rules, number => ({heading: topic.heading, index: Number.decrement(number)}))
+	const places = Array.flatMap(headings, topic =>
+		Array.map(topic.rules, number => ({heading: topic.heading, index: Number.decrement(number)}))
+	)
+	const left = Array.makeBy(rules.length, index => ({
+		heading: pipe(
+			Array.get(rules, index),
+			Option.map(Struct.get('heading')),
+			Option.filter(String.isNonEmpty),
+			Option.getOrElse(Function.constant('More'))
 		),
-		Array.dedupeWith((left, right) => left.index === right.index)
-	)
-	const left = pipe(
-		Array.makeBy(rules.length, Function.identity),
-		Array.difference(Array.map(places, Struct.get('index'))),
-		Array.map(index => ({heading: 'More', index}))
-	)
-	return Array.flatMap([...places, ...left], place =>
-		pipe(
-			Array.get(rules, place.index),
-			Option.map(rule => Rule.make({...Struct.pick(rule, ['notes', 'rule']), heading: place.heading})),
-			Option.toArray
+		index
+	}))
+	return pipe(
+		[...places, ...left],
+		Array.dedupeWith((one, other) => one.index === other.index),
+		Array.flatMap(place =>
+			pipe(
+				Array.get(rules, place.index),
+				Option.map(rule => Rule.make({...Struct.pick(rule, ['notes', 'rule']), heading: place.heading})),
+				Option.toArray
+			)
 		)
 	)
 }

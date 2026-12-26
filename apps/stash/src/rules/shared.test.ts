@@ -30,12 +30,12 @@ it('adds what a note taught without a heading, and the same words again only cit
 })
 
 it('puts every rule under one heading in its own words, also one left out, put twice or made up', () => {
-	const rules = [rule('', 'One'), rule('Old', 'Two'), rule('', 'Three')]
+	const rules = [rule('', 'One'), rule('Old', 'Two'), rule('', 'Three'), rule('', 'Four')]
 	assert.deepStrictEqual(
 		placed(rules, [
 			{heading: 'Tests', rules: [3, 9, 0]},
 			{heading: 'Tools', rules: [1, 3]}
 		]),
-		[rule('Tests', 'Three'), rule('Tools', 'One'), rule('More', 'Two')]
+		[rule('Tests', 'Three'), rule('Tools', 'One'), rule('Old', 'Two'), rule('More', 'Four')]
 	)
 })

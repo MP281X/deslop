@@ -38,7 +38,12 @@ export const widenTags = Effect.fn('Rules.widenTags')(function* (asked: Ref.Ref<
 	const tags = yield* notes.tags
 	const answer = yield* organizer.widen({notes: found, tags})
 	yield* Ref.set(asked, ids)
-	const shared = Array.intersection(ids, Option.match(answer, {onNone: () => [], onSome: Struct.get('notes')}))
+	// One read again or deleted meanwhile no longer counts.
+	const shared = pipe(
+		yield* asNotesError(loose()),
+		Array.map(Struct.get('id')),
+		Array.intersection(Option.match(answer, {onNone: () => [], onSome: Struct.get('notes')}))
+	)
 	const tag = pipe(
 		answer,
 		Option.flatMap(Schema.decodeOption(Tag.json)),
@@ -47,9 +52,10 @@ export const widenTags = Effect.fn('Rules.widenTags')(function* (asked: Ref.Ref<
 		)
 	)
 	if (Option.isNone(tag)) return false
+	// The others get a turn of their own.
+	yield* Ref.set(asked, [])
 	yield* pipe(
 		add({...tag.value, writtenAt: Option.none()}),
-		// One read again or deleted meanwhile is left as it is.
 		Effect.andThen(sql`INSERT INTO note_tags (noteId, position, tag)
 			SELECT id, 0, ${tag.value.name} FROM notes
 			WHERE id IN ${sql.in(shared)} AND id NOT IN (SELECT noteId FROM note_tags)`),
