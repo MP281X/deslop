@@ -8,8 +8,8 @@ public final class TripsTicketModule: Module {
         Name("TripsTicket")
         View(TripsHomeView.self)
         AsyncFunction("codes") { (uri: String) -> [[String: String]] in
-            guard let url = URL(string: uri), url.isFileURL, let data = try? Data(contentsOf: url) else { return [] }
-            return TicketCodes.read(data, pdf: url.pathExtension == "pdf").map {
+            guard let url = URL(string: uri), url.isFileURL else { return [] }
+            return TicketCodes.saved(url).map {
                 ["src": $0.png.base64EncodedString(), "text": $0.text]
             }
         }

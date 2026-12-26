@@ -14,6 +14,7 @@ import type {LineRide as Ride} from './screen.ts'
 import {LegActionId} from '#pass/screen.ts'
 import {OPENING_TICKET, Preview} from '#previews/screen.ts'
 import {DocumentId, RideId} from '#rides/contract.ts'
+import {activityCodes} from '#tickets/shared.ts'
 
 // Words, in the ink of what needs a look.
 const Said = Schema.OptionFromOptionalKey(Schema.Struct({text: Schema.String, tone: Ink}))
@@ -84,7 +85,9 @@ export const Page = Schema.fromJsonString(
 		problem: Schema.OptionFromOptionalKey(
 			Schema.Struct({cause: Schema.String, retry: Schema.Boolean, symbol: Schema.String, title: Schema.String})
 		),
-		ticket: Schema.OptionFromOptionalKey(Schema.Struct({error: Told, id: DocumentId, label: Schema.String, uri: Told}))
+		ticket: Schema.OptionFromOptionalKey(
+			Schema.Struct({code: Told, error: Told, id: DocumentId, label: Schema.String, linked: Schema.Boolean, uri: Told})
+		)
 	})
 )
 
@@ -162,12 +165,27 @@ export function homeView(screen: TripsScreen, theme: Theme) {
 		}),
 		// The ticket opened over the rides: its file once it is here, or why it cannot open.
 		ticket: Option.map(screen.ticket, doc => {
-			const shown = {error: Option.none<string>(), id: doc.id, label: 'Ticket', uri: Option.none<string>()}
+			const scanned = pipe(
+				screen.opened,
+				Option.filter(() => screen.bright),
+				Option.flatMap(id => screen.codes(id, screen.preview.codes, activityCodes))
+			)
+			const shown = {
+				code: Option.flatMap(scanned, Array.head),
+				error: Option.none<string>(),
+				id: doc.id,
+				label: 'Ticket',
+				linked: screen.bright,
+				uri: Option.none<string>()
+			}
 			if (screen.local && !doc.saved) return {...shown, error: Option.some<string>(TRIPS_WORDS.reconnect)}
 			return Preview.match(screen.preview.result(doc.id), {
 				Failed: failure => ({...shown, error: Option.some(failure.message)}),
 				Loading: () => ({...shown, label: OPENING_TICKET}),
-				Ready: ready => ({...shown, uri: Option.some(ready.uri)})
+				Ready: ready =>
+					screen.bright && Option.isNone(scanned)
+						? {...shown, label: OPENING_TICKET}
+						: {...shown, uri: Option.some(ready.uri)}
 			})
 		})
 	})

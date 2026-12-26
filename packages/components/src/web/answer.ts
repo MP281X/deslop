@@ -54,31 +54,15 @@ function answerItem<M>(h: Html.H<M>, item: AnswerItemOptions<M>) {
 		)
 }
 
-// As many items as fit the 420 px T3 Code gives a card on the phone, where a longer one would scroll inside the chat, and how many that leaves out of all it found.
-export function fitting<A>(items: readonly A[], options: {readonly most: number; readonly total: number}) {
-	const shown = Array.take(items, options.most)
-	return {more: options.total - shown.length, shown}
-}
-
-// An answer in T3 Code, inside the host's own frame: everything it found at once, two across or in rows.
+// Keep the card within five grid lines or six rows. On overflow the ninth item spans the last line.
 export function Answer<M>(
 	h: Html.H<M>,
-	options: {
-		readonly form: AnswerForm
-		readonly items: readonly AnswerItemOptions<M>[]
-		// What it found, where that is more than `items`.
-		readonly total?: number
-	}
+	options: {readonly form: AnswerForm; readonly items: readonly AnswerItemOptions<M>[]}
 ) {
-	const total = options.total ?? options.items.length
-	// In a grid that cannot hold them all, the count takes the tenth place and adds no line.
-	const grid = total > 10 ? 9 : 10
-	const fits = fitting(options.items, {most: options.form === 'grid' ? grid : 6, total})
+	const grid = options.items.length > 10 ? 9 : 10
+	const shown = Array.take(options.items, options.form === 'grid' ? grid : 6)
 	return h.ul
 		.class('ui-answer')
 		.attr('data-form', options.form)
-		.children(
-			...Array.map(fits.shown, item => answerItem(h, item)),
-			fits.more > 0 && h.li.key('more').children(`${fits.more} more`)
-		)
+		.children(...Array.map(shown, item => answerItem(h, item)))
 }

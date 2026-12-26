@@ -12,6 +12,8 @@ struct TripsPage: Decodable, Equatable {
   }
 
   struct Ticket: Decodable, Equatable {
+    var code: String?
+    var linked: Bool
     var error: String?
     var id: String
     var label: String
@@ -128,7 +130,12 @@ struct TripsHomeView: ExpoSwiftUI.View {
       if turns || gone { (asked, leaving) = (false, nil) }
       // Only the scroll moves. The rides change height together so none can cover another.
       Motion.change(moves: false) { page = next }
-      withTransaction(.seen()) { ticket = next.ticket }
+      var presentation = Transaction.seen()
+      if next.ticket?.linked == true {
+        scanning = false
+        presentation.disablesAnimations = true
+      }
+      withTransaction(presentation) { ticket = next.ticket }
     }
     .sensoryFeedback(trigger: props.writeCount) { _, _ in props.writeFeedback == "error" ? .error : .success }
     .sensoryFeedback(.success, trigger: bookings.landed)
@@ -142,15 +149,23 @@ struct TripsHomeView: ExpoSwiftUI.View {
       // Under a ticket or a code nobody saw them.
       if !scanning, ticket == nil { Task { await bookings.left() } }
     }
-    .fullScreenCover(isPresented: $scanning) {
-      if let ride = page?.shown, let open = ride.open {
+    .fullScreenCover(isPresented: Binding(get: { scanning || ticket != nil }, set: { if !$0 { closeBoarding() } })) {
+      if let ticket {
+        if let code = ticket.code, let ride = page?.shown {
+          BrightCodes(codes: [code], number: ride.number, place: ride.open?.place).closes { closeBoarding() }
+        } else {
+          TicketSheet(ticket: ticket, close: closeBoarding).tint(.primary)
+        }
+      } else if let ride = page?.shown, let open = ride.open {
         BrightCodes(codes: open.codes, number: ride.number, place: open.place).navigationTransition(.zoom(sourceID: "codes", in: zoom))
-          .closes { scanning = false }
+          .closes { closeBoarding() }
       }
     }
-    .fullScreenCover(isPresented: Binding(get: { ticket != nil }, set: { if !$0 { props.onCloseTicket([:]) } })) {
-      if let ticket { TicketSheet(ticket: ticket) { props.onCloseTicket([:]) }.tint(.primary) }
-    }
+  }
+
+  private func closeBoarding() {
+    scanning = false
+    if ticket != nil { props.onCloseTicket([:]) }
   }
 
   private var signedIn: Bool { page.map { $0.account.name != nil || !$0.lines.isEmpty || $0.past.any } ?? false }
@@ -865,7 +880,7 @@ private struct BrightCodes: View {
     }
     .environment(\.colorScheme, .light)
     .tint(.black)
-    .onAppear { brighten(true) }
+    .onAppear { brighten(UIApplication.shared.applicationState == .active) }
     .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in brighten(true) }
     .onReceive(NotificationCenter.default.publisher(for: UIApplication.willResignActiveNotification)) { _ in brighten(false) }
     .onDisappear { brighten(false) }
