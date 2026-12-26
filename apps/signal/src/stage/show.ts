@@ -158,8 +158,9 @@ export class Show {
 		this.tick()
 		this.draw(0)
 		document.body.classList.add('on')
-		this.openedAt = performance.now()
 		performance.mark('playable')
+		// Later worlds of the same page do not count: it says how long somebody waited for the game.
+		this.openedAt = performance.getEntriesByName('playable')[0]?.startTime ?? 0
 		for (const still of document.querySelectorAll('.still')) still.remove()
 	}
 
