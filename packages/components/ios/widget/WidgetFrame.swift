@@ -108,23 +108,18 @@ private struct WidgetStamp: View {
   }
 
   var body: some View {
-    // Text too large for its place stays at the ordinary size, or shrinks.
-    ViewThatFits(in: .horizontal) {
-      label
-      label.minimumScaleFactor(0.6).dynamicTypeSize(...DynamicTypeSize.large)
-    }
-  }
-
-  private var label: some View {
     Label(Self.text(at), systemImage: "clock")
       .labelStyle(.titleAndIcon)
       .font(.caption2.weight(.semibold))
       .lineLimit(1)
+      .minimumScaleFactor(0.6)
       .padding(.horizontal, 7)
       .padding(.vertical, 3)
       // A tinted Home Screen paints both in one colour.
       .background { if mode == .fullColor { Capsule().fill(.background) } }
       .padding(10)
+      // Larger text would cover what the widget is for.
+      .dynamicTypeSize(...DynamicTypeSize.large)
   }
 }
 
@@ -227,9 +222,10 @@ struct PictureView: View {
           Image(uiImage: image).resizable().widgetAccentedRenderingMode(.fullColor).scaledToFill()
         } else {
           GeometryReader { room in
-            // Clear of the stamp in the corner.
+            let place = room.frame(in: .named("widget"))
+            // Clear of the stamp in the top right corner.
             Text(picture.name).font(.caption.weight(.semibold)).minimumScaleFactor(0.6).padding(4)
-              .padding(.top, stamped ? max(0, 38 - room.frame(in: .named("widget")).minY) : 0)
+              .padding(.top, stamped && place.maxX > 76 ? max(0, 30 - place.minY) : 0)
               .frame(width: room.size.width, height: room.size.height)
           }
         }

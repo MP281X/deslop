@@ -342,7 +342,7 @@ struct WallView: ExpoSwiftUI.View {
     .sensoryFeedback(trigger: waits ? nil : tiles.first?.health, feel)
     .onChange(of: [wide || tabletop, asks], initial: true) { if !asks { inPlace = wide || tabletop } }
     .task(id: inPlace) {
-      try? await Task.sleep(for: .milliseconds(40))
+      try? await Task.sleep(for: .milliseconds(80))
       if !Task.isCancelled { placed = inPlace }
     }
     .onChange(of: liveSheet, initial: true) { _, now in if !inPlace, let now { shown = now } }
