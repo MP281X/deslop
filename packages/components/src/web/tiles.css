@@ -256,6 +256,6 @@
 	}
 	.ui-tile > a:focus-visible > .ui-tile-cover::after {
 		background: var(--panel);
-		padding: calc(2px + var(--read, 0px));
+		padding: calc(4px / 2 + var(--read, 0px));
 	}
 }
