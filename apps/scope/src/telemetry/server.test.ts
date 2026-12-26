@@ -362,7 +362,13 @@ it.layer(layer)(test =>
 const stepsRun = Effect.fnUntraced(function* (
 	version: string,
 	starts: readonly number[],
-	step: {readonly denied?: boolean; readonly failed: boolean; readonly name: string; readonly unknown?: boolean}
+	step: {
+		readonly denied?: boolean
+		readonly dropped?: boolean
+		readonly failed: boolean
+		readonly name: string
+		readonly unknown?: boolean
+	}
 ) {
 	yield* (yield* Ingestion).ingestTraces(
 		yield* Schema.decodeEffect(TracesRequest)({
@@ -384,7 +390,12 @@ const stepsRun = Effect.fnUntraced(function* (
 									traceId: String.padStart(`${start}`, 32, '0')
 								}
 								return [
-									{...shared, name: 'GET /*', spanId: '1111111111111111'},
+									{
+										...shared,
+										attributes: step.dropped === true ? [{key: 'quiet.dropped', value: {boolValue: true}}] : [],
+										name: 'GET /*',
+										spanId: '1111111111111111'
+									},
 									{
 										...shared,
 										attributes:
@@ -427,6 +438,31 @@ it.layer(layer)(test =>
 			assert.deepStrictEqual(yield* solved, [standing])
 			yield* stepsRun('0.1.10', [110 * minute], {failed: false, name: 'Pages.read'})
 			assert.deepStrictEqual(yield* solved, [{...standing, solved: true}])
+		})
+	)
+)
+
+it.layer(layer)(test =>
+	test.effect(
+		'solves an incident where successes are dropped once a newer release ran for a day without failing there, and no other',
+		Effect.fnUntraced(function* () {
+			const hour = 60 * 60_000
+			const minute = 60_000
+			const solved = Effect.map(readIncidents, read => Array.map(read.incidents, Struct.get('solved')))
+			yield* TestClock.setTime(100 * hour)
+			yield* stepsRun('0.1.2', [hour, hour + minute, hour + 2 * minute], {failed: true, name: 'Pages.read'})
+			yield* stepsRun('0.1.10', [2 * hour, 27 * hour], {failed: false, name: 'Pages.list'})
+			assert.deepStrictEqual(yield* solved, [false])
+			// The day starts over at a failure there, whichever step of the route told that successes are dropped.
+			yield* stepsRun('0.1.10', [28 * hour], {dropped: true, failed: true, name: 'Pages.read'})
+			yield* stepsRun('0.1.10', [29 * hour, 52 * hour], {failed: false, name: 'Pages.list'})
+			// Neither the release it failed in nor somebody nobody knows makes the day whole.
+			yield* stepsRun('0.1.2', [54 * hour], {failed: false, name: 'Pages.list'})
+			yield* stepsRun('0.1.10', [55 * hour], {failed: false, name: 'Pages.list', unknown: true})
+			assert.deepStrictEqual(yield* solved, [false])
+			// Another step failing there does not hold it back.
+			yield* stepsRun('0.1.10', [53 * hour], {failed: true, name: 'Pages.list'})
+			assert.deepStrictEqual(yield* solved, [true])
 		})
 	)
 )

@@ -31,7 +31,7 @@ export class Incident extends Schema.Class<Incident, {readonly brand: unique sym
 	open: Schema.BooleanFromBit,
 	runtime: Runtime,
 	service: ServiceName,
-	// Whether every step that failed in it has since passed on that route in a release newer than the last it failed in.
+	// Whether every step that failed in it has since passed on that route in a release newer than the last it failed in or, where successes are dropped, not failed there for a day of such a release.
 	solved: Schema.BooleanFromBit,
 	trace: Schema.OptionFromNullOr(TraceId),
 	version: Schema.OptionFromNullOr(ReleaseVersion)
@@ -63,6 +63,7 @@ const listIncidents = Effect.fnUntraced(function* (end: number) {
 				FROM spaced GROUP BY name HAVING max(start) >= ${week}
 			), fails AS (
 				SELECT t.id, f.name AS step, f.resource AS sender, r.service, r.runtime, t.name, t.start, CAST(t.start / 60000 AS INTEGER) AS minute,
+					s.attributes ->> 'quiet.dropped' AS dropped,
 					t.start - lag(t.start) OVER (PARTITION BY r.service, r.runtime, t.name ORDER BY t.start) AS gap
 				FROM late JOIN spaced ON spaced.name = late.name AND spaced.start >= ifnull(late.since, 0)
 				CROSS JOIN traces t ON t.id = spaced.id JOIN resources r ON r.id = t.resource
@@ -96,6 +97,15 @@ const listIncidents = Effect.fnUntraced(function* (end: number) {
 					WHERE p.name = steps.step AND p.start >= steps.since AND p.start < ${end}
 					AND p.status = 0 AND p.duration IS NOT NULL AND p.identified AND t.name = steps.name
 					AND r.service = steps.sender AND r.runtime = steps.at AND CAST(substr(r.version, 5) AS INTEGER) > steps.release
+				) AND NOT EXISTS (
+					SELECT 1 FROM (
+						SELECT max(dropped) AS dropped, max(start) FILTER (WHERE step = steps.step) AS failed
+						FROM met WHERE service = steps.service AND runtime = steps.runtime AND name = steps.name
+					) route WHERE dropped AND ${Duration.toMillis(Duration.days(1))} <= (
+						SELECT max(p.start) - min(p.start) FROM resources r JOIN spans p ON p.resource = r.id
+						WHERE r.service = steps.sender AND r.runtime = steps.at AND CAST(substr(r.version, 5) AS INTEGER) > steps.release
+						AND p.start > route.failed AND p.start < ${end} AND p.identified
+					)
 				)
 			), told AS (
 				-- Once it is quiet, only the steps nothing has solved count, unless all are.
