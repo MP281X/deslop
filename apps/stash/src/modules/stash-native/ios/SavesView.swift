@@ -21,6 +21,7 @@ struct OpenedSave: Decodable, Equatable, Identifiable {
   var shape: Double?
   // The post itself.
   var link: String?
+  var copyLink: String?
   // Why it is stuck, and whether trying again is up to the person.
   var reason: String?
   let retries: Bool

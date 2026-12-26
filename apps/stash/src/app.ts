@@ -1,5 +1,4 @@
-import {Array, Equal, Option, Predicate, Schema, Stream, Struct, pipe} from 'effect'
-import type {DateTime} from 'effect'
+import {Array, Equal, Option, Predicate, Schema, Stream, String, Struct, pipe} from 'effect'
 
 import {SecureRandom} from 'effect/crypto'
 import {AsyncResult} from 'effect/reactivity'
@@ -14,7 +13,7 @@ import type {AppScreen} from '@deslop/runtime/client/app-shell'
 import {paneNotice, paneRead} from '@deslop/runtime/client/pane'
 import {observeRead} from '@deslop/runtime/client/shell'
 import {chooseTile, isTileOpen} from '@deslop/runtime/client/wall'
-import {NOWHERE, goBack, leadsNowhere, openItem} from '@deslop/runtime/client/workspace'
+import {goBack, openItem} from '@deslop/runtime/client/workspace'
 import {DateTimeUtcFromFiniteMillis} from '@deslop/runtime/shared/time'
 import {WallRoute} from '@deslop/runtime/shared/wall'
 
@@ -48,10 +47,6 @@ const WALL = WallRoute.Home({search: {tile: Option.none()}})
 // A plain press, as the screen's message.
 function press(message: Message) {
 	return (el: View.ContainerBuilder<Message>, event: string) => el.on(event, message)
-}
-
-function isShown(model: Model, id: TileId, now: DateTime.Utc) {
-	return Array.some(savesOf(model, now), save => save.id === id)
 }
 
 // Asked twice, as by a double click, it still goes back once.
@@ -146,7 +141,13 @@ const Screen = Component.define({
 			),
 			read: paneRead([model.notes], {app: 'Stash', noun: 'notes'}),
 			reads: [model.account, model.notes],
-			routeMissing: WallRoute.isAnyOf(['NotFound'])(model.route),
+			routeMissing:
+				WallRoute.isAnyOf(['NotFound'])(model.route) ||
+				(AsyncResult.isSuccess(model.notes) &&
+					Option.exists(
+						model.route.search.tile,
+						id => !String.startsWith(id, 'share:') && !Array.some(saves, save => save.id === id)
+					)),
 			run: p.part((el, event: string, action: Action) => el.on(event, Message.Run({action}))),
 			// What a native viewer asks of the save it showed, which another may have replaced since.
 			runAsked: p.part((el, event: string, asked: (payload: unknown) => Option.Option<Asked>) =>
@@ -252,19 +253,12 @@ const Screen = Component.define({
 				// Another account starts over.
 				pages: Option.isNone(AsyncResult.value(input.result)) ? {} : $.model.pages
 			}
-			const isLost = leadsNowhere(
-				// One shown before may have gone, or be a share that now goes by its note's id.
-				Option.filter($.model.route.search.tile, id => !isShown($.model, id, $.props.now)),
-				{after: input.result, before: $.model.notes},
-				(_, id) => isShown(model, id, $.props.now)
-			)
-			const landing = $.set(isLost ? {...model, problem: Option.some(NOWHERE)} : model)
+			const landing = $.set(model)
 			// A share queued while offline keeps its capture id. Never replay a screen action on reconnect.
 			const next =
 				AsyncResult.isSuccess(input.result) && !AsyncResult.isSuccess($.model.notes)
 					? settleShares(landing.evolve({lost: []}))
 					: landing
-			if (isLost) return next.run(goBack($.model, WALL, {tile: Option.none()}))
 			// A saved copy is drawn before the server answers, so a save it lacks fades in rather than jumps.
 			const [before, after] = Array.map([$.model, model], found =>
 				Array.map(shownOf(found, $.props.now), Struct.get('id'))
@@ -284,8 +278,14 @@ const Screen = Component.define({
 				last: Option.orElse(input.route.search.tile, () => $.model.last),
 				route: input.route
 			}),
-		// The save's viewer stays, and says itself what becomes of it.
-		Run: ($, input) => start($, input.action),
+		// A native delete already asked. Close only if it still shows the save that was confirmed.
+		Run: ($, input) => {
+			const next = start($, input.action)
+			return Action.isAnyOf(['Delete', 'Discard'])(input.action) &&
+				Equal.equals(actedTile(input.action), $.model.route.search.tile)
+				? close(next)
+				: next
+		},
 		Settled: ($, input) => {
 			const next = $.set(settle($.model, input.action, input.problem))
 			// A share let go leaves the phone's queue, which is read again: also one whose note went before the phone knew it had landed.
