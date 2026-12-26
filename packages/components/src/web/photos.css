@@ -77,8 +77,6 @@
 }
 
 .ui-lightbox-slide > img {
-	/* A hold belongs to the save link, not the image file. */
-	pointer-events: none;
 	width: 100%;
 	height: 100%;
 	object-fit: contain;

@@ -49,11 +49,8 @@ function drawn(image: HTMLImageElement) {
 
 // Whether a press on a slide missed its picture.
 function isBeside(target: Element, event: MouseEvent) {
-	if (!target.matches('[data-slide]')) return false
-	const whole = target.querySelector<HTMLImageElement>('img:not([data-small])')
-	const image = (whole?.naturalWidth ?? 0) > 0 ? whole : target.querySelector<HTMLImageElement>('img[data-small]')
-	if (Predicate.isNull(image) || image.naturalWidth === 0) return true
-	const box = drawn(image)
+	if (!(target instanceof HTMLImageElement) || target.naturalWidth === 0) return target.matches('[data-slide]')
+	const box = drawn(target)
 	return (
 		Math.abs(event.clientX - box.left - box.width / 2) > box.width / 2 ||
 		Math.abs(event.clientY - box.top - box.height / 2) > box.height / 2
@@ -62,16 +59,17 @@ function isBeside(target: Element, event: MouseEvent) {
 
 // A double tap or click zooms a picture to its own size around that spot, and back. One not there yet stays as it is.
 function zoom(event: MouseEvent) {
-	if (!(event.target instanceof Element) || !event.target.matches('[data-slide]')) return
-	const whole = event.target.querySelector<HTMLImageElement>('img:not([data-small])')
-	if (Predicate.isNull(whole) || whole.naturalWidth === 0) return
-	const box = drawn(whole)
+	if (!(event.target instanceof HTMLImageElement)) return
+	const slide = event.target.closest('[data-slide]')
+	const whole = slide?.querySelector<HTMLImageElement>('img:not([data-small])')
+	if (Predicate.isNullish(slide) || Predicate.isNullish(whole) || whole.naturalWidth === 0) return
+	const box = drawn(event.target)
 	const across = (event.clientX - box.left) / box.width
 	const down = (event.clientY - box.top) / box.height
-	event.target.toggleAttribute('data-zoomed')
-	event.target.scrollTo({
-		left: whole.offsetLeft + across * whole.offsetWidth - event.target.clientWidth / 2,
-		top: whole.offsetTop + down * whole.offsetHeight - event.target.clientHeight / 2
+	slide.toggleAttribute('data-zoomed')
+	slide.scrollTo({
+		left: whole.offsetLeft + across * whole.offsetWidth - slide.clientWidth / 2,
+		top: whole.offsetTop + down * whole.offsetHeight - slide.clientHeight / 2
 	})
 }
 
