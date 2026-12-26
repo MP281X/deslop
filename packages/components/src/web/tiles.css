@@ -240,7 +240,7 @@
 		z-index: 1;
 		border: 0;
 		outline: 0;
-		background: var(--ink);
+		background: var(--panel);
 		/* Cut the panel back out of the focus ring, leaving the reading line above it. */
 		padding: calc(4px + var(--read, 0px));
 		clip-path: content-box
@@ -255,7 +255,7 @@
 			);
 	}
 	.ui-tile > a:focus-visible > .ui-tile-cover::after {
-		background: var(--panel);
+		background: var(--ink);
 		padding: calc(4px / 2 + var(--read, 0px));
 	}
 }
