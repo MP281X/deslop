@@ -23,11 +23,11 @@ import {Message, Writes, askedOf, clockOf, definition, ownerOf, update} from './
 import {tripLines} from '#home/screen.ts'
 import type {TripLine} from '#home/screen.ts'
 import {TripsRoute, targetOf, ticketLinkOf} from '#itinerary/contract.ts'
-import {dayOf, itinerary, nextRide, travelled} from '#itinerary/screen.ts'
+import {dayOf, itinerary, travelled} from '#itinerary/screen.ts'
 import type {Itinerary} from '#itinerary/screen.ts'
 import type {DocumentId, Ride, RideDocument, RideId} from '#rides/contract.ts'
 import {shownBoard} from '#rides/screen.ts'
-import {byDeparture, placeAndDay, titleOf} from '#rides/shared.ts'
+import {afterArrival, byDeparture, placeAndDay, titleOf} from '#rides/shared.ts'
 
 // A ride and the day it is on, while the board has it.
 function rideIn(board: Itinerary, ride: Option.Option<RideId>) {
@@ -86,12 +86,17 @@ const Screen = definition.make({
 		const past =
 			TripsRoute.isAnyOf(['Past'])(model.route) ||
 			Option.exists(Option.all({board, id}), asked => travelled(asked.board, asked.id))
-		// The day of the ride on show and that ride: the one chosen, else the one held while the clock runs, until its trip is over.
+		// The day of the ride on show and that ride: the one chosen, else the one held while the clock runs, until the last one of its trip is over.
 		const open = Option.flatMap(board, found =>
 			pipe(
 				rideIn(found, linked ? Option.none() : id),
-				Option.orElse(() => Option.filter(rideIn(found, model.held), held => linked || !travelled(found, held.id))),
-				Option.orElse(() => rideIn(found, nextRide(found)))
+				Option.orElse(() =>
+					Option.filter(
+						rideIn(found, model.held),
+						held => linked || !afterArrival(Array.lastNonEmpty(held.day.journey), now)
+					)
+				),
+				Option.orElse(() => rideIn(found, Option.map(found.next, Struct.get('id'))))
 			)
 		)
 		// The one that stands open on the page shown: among the trips travelled only one that was chosen.

@@ -10,7 +10,7 @@ import {alertsOf} from './policy.ts'
 import type {Alert, AlertContext} from './policy.ts'
 
 import {Activity, ActivityProps, ChannelId} from '#activities/contract.ts'
-import {expiredActivities, holds, noticeOf, ridingOf, showPlan} from '#activities/policy.ts'
+import {expiredActivities, holds, leavesIsland, noticeOf, ridingOf, showPlan} from '#activities/policy.ts'
 import {feederOf} from '#connections/shared.ts'
 import {changeWords} from '#itinerary/shared.ts'
 import {RideId, Ride, RideTracking, Place, Reservation} from '#rides/contract.ts'
@@ -171,6 +171,27 @@ it('ends only running activities whose day is gone, or handed over to a second o
 			Struct.get('channel')
 		),
 		['current', 'removed']
+	)
+})
+
+it('leaves the Island to the next day once a cancelled ride said so and gave way', () => {
+	const cancelled = Ride.make({...RIDE, reservation: CANCELLED})
+	const replacement = Ride.make({...RIDE, id: RideId.make('aaaaaaaa-0d0a-4a5e-9d8f-5b2a1c3d4e5f')})
+	const said = Activity.make({
+		...ACTIVITY,
+		props: ActivityProps.make(Struct.assign(ACTIVITY.props, {phase: 'cancelled' as const}))
+	})
+	const over = DateTime.addDuration(DEPARTS, Duration.days(1))
+	const handed = Activity.make({...ACTIVITY, endedAt: Option.some(DEPARTS)})
+	assert.deepStrictEqual(
+		[
+			leavesIsland([cancelled], [cancelled], DEPARTS, [said]),
+			leavesIsland([cancelled], [cancelled, replacement], DEPARTS, [Activity.make(ACTIVITY)]),
+			leavesIsland([cancelled], [cancelled, replacement], DEPARTS, [handed, said]),
+			leavesIsland([cancelled], [cancelled], over, [said]),
+			leavesIsland([RIDE], [RIDE], over, [Activity.make(ACTIVITY)])
+		],
+		[false, false, true, true, false]
 	)
 })
 

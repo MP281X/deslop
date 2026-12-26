@@ -8,7 +8,7 @@ import {inZone} from '@deslop/components/format'
 
 import {nextRides} from '#home/screen.ts'
 import {legsOf} from '#itinerary/mcp.ts'
-import {itinerary, nextRide} from '#itinerary/screen.ts'
+import {itinerary} from '#itinerary/screen.ts'
 import {changeWords} from '#itinerary/shared.ts'
 import {alertsOf} from '#push/policy.ts'
 import {RideId, Ride, RideTracking, Place, Reservation} from '#rides/contract.ts'
@@ -132,7 +132,7 @@ it('counts a flight nobody saw land as arrived two hours after it was due, and t
 		assert.lengthOf(itinerary([waiting], at(time)).ahead, 1)
 	}
 	const board = itinerary([silent, SECOND], at('13:01'))
-	assert.deepStrictEqual(Option.map(board.next, Struct.get('active')), Option.some(SECOND.id))
+	assert.deepStrictEqual(Option.map(board.next, Struct.get('id')), Option.some(SECOND.id))
 	assert.deepStrictEqual(board.notice, Option.none())
 	assert.lengthOf(legsOf([silent, SECOND], at('13:01')), 1)
 })
@@ -210,12 +210,14 @@ it('keeps the platform of a train that drops the stop until it leaves, never its
 				heard('09:22', {departureActual: Option.some(at('09:20'))}),
 				edit(heard('08:30'), {reservation: Reservation.make({boardingPass: false, status: 'cancelled'})})
 			],
-			dropped => nextRide(itinerary([dropped, other], at('09:23')))
+			dropped => Option.map(itinerary([dropped, other], at('09:23')).next, Struct.get('id'))
 		),
 		[Option.some(FIRST.id), Option.some(other.id), Option.some(other.id)]
 	)
 	assert.deepStrictEqual(
-		Array.map(['11:19', '11:20'], time => nextRide(itinerary([heard('08:30'), SECOND], at(time)))),
+		Array.map(['11:19', '11:20'], time =>
+			Option.map(itinerary([heard('08:30'), SECOND], at(time)).next, Struct.get('id'))
+		),
 		[Option.some(FIRST.id), Option.some(SECOND.id)]
 	)
 })

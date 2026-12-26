@@ -1,12 +1,16 @@
 import {assert, it} from '@effect/vitest'
 
-import {Array, DateTime, Function, Option, Schema, String, Struct, pipe} from 'effect'
+import {Array, DateTime, Duration, Function, Option, Schema, String, Struct, pipe} from 'effect'
+
+import {inZone} from '@deslop/components/format'
 
 import {dayLines, nextRides, tripLines} from './screen.ts'
 
-import {itinerary, nextRide} from '#itinerary/screen.ts'
+import {itinerary} from '#itinerary/screen.ts'
 import {lateWords} from '#itinerary/shared.ts'
+import {tripsWidget} from '#itinerary/widget.ts'
 import {Ride, RideId, RideTracking, Place, Reservation} from '#rides/contract.ts'
+import {afterArrival} from '#rides/shared.ts'
 
 function at(time: string, day = 23) {
 	return DateTime.makeUnsafe(`2026-11-${day}T${time}:00Z`)
@@ -124,15 +128,79 @@ function next(rides: readonly Ride[], now: DateTime.Utc) {
 const GONE = train('5', {arrives: at('11:00', 20), departs: at('09:00', 20), number: '9701'})
 
 function leads(rides: readonly Ride[], now: DateTime.Utc) {
-	return nextRide(itinerary(rides, now))
+	return Option.map(itinerary(rides, now).next, Struct.get('id'))
 }
 
-it('leads with a cancelled ride only until one that runs takes its place', () => {
-	const cancelled = first({state: 'cancelled'})
-	const replacement = train('5', {arrives: at('23:59'), departs: at('22:40'), from: MILANO, number: '9739', to: VERONA})
-	assert.deepStrictEqual(leads([cancelled, LATER], at('22:05')), Option.some(cancelled.id))
-	assert.deepStrictEqual(leads([cancelled, replacement, LATER], at('22:05')), Option.some(replacement.id))
-	assert.deepStrictEqual(leads([cancelled, replacement, LATER], at('23:10')), Option.some(replacement.id))
+// Rides written `A 09:00 10:15`, and one that will not run `A 09:00 10:15 cancelled`.
+function written(...rides: readonly string[]) {
+	return Array.map(rides, (ride, index) =>
+		train(`${40 + index}`, {
+			arrives: at(String.slice(ride, 8, 13)),
+			departs: at(String.slice(ride, 2, 7)),
+			number: String.slice(ride, 0, 1),
+			...(String.endsWith(ride, 'cancelled') && {
+				live: Schema.decodeSync(RideTracking)({checkedAt: DateTime.toEpochMillis(at('07:00')), state: 'cancelled'})
+			})
+		})
+	)
+}
+
+// Every ride that leads and the minute it starts to, from eight to one, the same for the widget and the first ride of the chat that runs, or the first where none does.
+function leadsOver(rides: readonly Ride[]) {
+	return pipe(
+		Array.range(0, 300),
+		Array.map(minute => {
+			const now = DateTime.addDuration(at('08:00'), Duration.minutes(minute))
+			const leg = Option.getOrThrow(itinerary(rides, now).next)
+			const chat = Option.exists(
+				nextRides(itinerary(rides, now), now),
+				card =>
+					Array.some(card, ride => ride.id === leg.id) &&
+					!Array.some(card, ride => Option.isSome(ride.failed) && ride.over)
+			)
+			const link = tripsWidget(rides, now).link
+			assert.deepStrictEqual(
+				[chat, link],
+				leg.past || afterArrival(leg.ride, now) ? [false, '/'] : [true, `/day/${leg.id}`]
+			)
+			return `${inZone(DateTime.makeZonedUnsafe(now, {timeZone: 'UTC'}), 'minute')} ${leg.ride.number}`
+		}),
+		Array.dedupeAdjacentWith((before, after) => String.slice(before, -2) === String.slice(after, -2))
+	)
+}
+
+it('leads minute by minute with a cancelled ride until it would have arrived or another took its place, then with the next', () => {
+	const cancelled = 'A 09:00 10:15 cancelled'
+	const onward = 'B 10:35 12:00'
+	assert.deepStrictEqual(
+		[
+			// The first, the middle one, a middle one over within the hour after an arrival, and the last.
+			leadsOver(written(cancelled, onward)),
+			leadsOver(written('Z 08:10 08:50', cancelled, onward)),
+			leadsOver(written('Z 08:10 09:45', 'A 10:00 10:10 cancelled', onward)),
+			leadsOver(written('Z 08:10 08:50', cancelled)),
+			// Two in a row, the later one replaced or not, and no other.
+			leadsOver(written(cancelled, 'C 09:30 10:45 cancelled', onward)),
+			leadsOver(written(cancelled, 'C 10:20 10:30 cancelled', onward)),
+			leadsOver(written(cancelled, 'B 10:35 12:00 cancelled')),
+			// A replacement that leaves before it or after it, and a change already moving when it would have arrived.
+			leadsOver(written('R 08:40 09:50', cancelled, onward)),
+			leadsOver(written(cancelled, 'R 09:20 10:05', onward)),
+			leadsOver(written(cancelled, 'B 10:10 12:00'))
+		],
+		[
+			['08:00 A', '10:15 B'],
+			['08:00 Z', '08:50 A', '10:15 B'],
+			['08:00 Z', '09:45 A', '10:10 B'],
+			['08:00 Z', '08:50 A'],
+			['08:00 A', '10:15 B'],
+			['08:00 A', '10:15 C', '10:30 B'],
+			['08:00 A', '10:15 B'],
+			['08:00 R', '09:50 B'],
+			['08:00 R', '10:05 B'],
+			['08:00 B']
+		]
+	)
 })
 
 it('opens a flight nobody saw land when it is all there is', () => {

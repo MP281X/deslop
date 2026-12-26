@@ -371,20 +371,16 @@
 	}
 }
 /* The open ride, under its day's date when it is the first, can stand at the top whatever comes after it, and nothing scrolls further than that. */
-@media (width >= 640px) {
-	.ui-split:not(:has(> .ui-opened))
-		> .ui-split-list
-		:is(.ui-line:has(> h2 + [aria-current]), [aria-current]:not(h2 + *)) {
-		position: relative;
+.ui-split-list :is(.ui-line:has(> h2 + [aria-current]), [aria-current]:not(h2 + *)) {
+	position: relative;
 
-		&::after {
-			position: absolute;
-			top: 0;
-			width: 1px;
-			height: calc(100dvh - var(--bar) - 16px);
-			content: '';
-			pointer-events: none;
-		}
+	&::after {
+		position: absolute;
+		top: 0;
+		width: 1px;
+		height: calc(100dvh - var(--bar) - 16px);
+		content: '';
+		pointer-events: none;
 	}
 }
 
