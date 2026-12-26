@@ -1122,9 +1122,9 @@ private struct CardRows: Layout {
   }
 
   private func clear(_ views: Subviews, _ width: CGFloat?) -> [CGRect] {
+    // A sheet on its way asks how tall it is before it has a width, and would stand too tall for a moment.
+    guard let width, width > clock.strip.leading + clock.strip.trailing else { return rows(views, nil) }
     let full = rows(views, width)
-    // A sheet on its way asks how tall it is before it has a width.
-    guard let width else { return full }
     let height = foot + (full.last?.maxY ?? 0)
     let covered = full.contains { row in
       height - row.minY > clock.foot && (side < clock.strip.leading || row.maxX - side > width - clock.strip.trailing)
