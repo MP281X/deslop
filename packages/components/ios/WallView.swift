@@ -1112,27 +1112,29 @@ private struct CardRows: Layout {
   let foot: CGFloat
   let spacing: CGFloat
 
-  private func rows(_ views: Subviews, _ width: CGFloat, _ strip: EdgeInsets = EdgeInsets()) -> [CGRect] {
+  private func rows(_ views: Subviews, _ width: CGFloat?, from x: CGFloat = 0) -> [CGRect] {
     var y: CGFloat = 0
     return views.map { view in
-      let size = view.sizeThatFits(ProposedViewSize(width: width - strip.leading - strip.trailing, height: nil))
+      let size = view.sizeThatFits(ProposedViewSize(width: width, height: nil))
       defer { y += size.height + spacing }
-      return CGRect(origin: CGPoint(x: strip.leading, y: y), size: size)
+      return CGRect(origin: CGPoint(x: x, y: y), size: size)
     }
   }
 
-  private func clear(_ views: Subviews, _ width: CGFloat) -> [CGRect] {
+  private func clear(_ views: Subviews, _ width: CGFloat?) -> [CGRect] {
     let full = rows(views, width)
+    // A sheet on its way asks how tall it is before it has a width.
+    guard let width else { return full }
     let height = foot + (full.last?.maxY ?? 0)
     let covered = full.contains { row in
       height - row.minY > clock.foot && (side < clock.strip.leading || row.maxX - side > width - clock.strip.trailing)
     }
-    return covered ? rows(views, width, clock.strip) : full
+    return covered ? rows(views, width - clock.strip.leading - clock.strip.trailing, from: clock.strip.leading) : full
   }
 
   func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
-    let width = proposal.replacingUnspecifiedDimensions().width
-    return CGSize(width: width, height: clear(subviews, width).last?.maxY ?? 0)
+    let rows = clear(subviews, proposal.width)
+    return CGSize(width: proposal.width ?? rows.map(\.maxX).max() ?? 0, height: rows.last?.maxY ?? 0)
   }
 
   func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
