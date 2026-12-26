@@ -74,6 +74,7 @@ private struct Journey: View {
   let ride: RideScene.Ride
   let later: [RideScene.Ride]
   @Environment(\.widgetFamily) private var family
+  @Environment(\.widgetRenderingMode) private var mode
   @ScaledMetric(relativeTo: .headline) private var large = 18
   @ScaledMetric(relativeTo: .caption2) private var small = 11
 
@@ -118,6 +119,9 @@ private struct Journey: View {
     }
   }
 
+  // Where a tint takes the red away.
+  private var isStruck: Bool { ride.failed != nil && mode != .fullColor }
+
   private var line: Color { ride.failed == nil ? WidgetApp.tint : .broken }
 
   private var dot: some View { Circle().fill(.white).stroke(.black, lineWidth: 3).frame(width: 15, height: 15) }
@@ -130,6 +134,7 @@ private struct Journey: View {
     HStack(spacing: 14) {
       VStack(alignment: .leading, spacing: 0) {
         Text(stop.time).font(.system(size: large, weight: .semibold)).foregroundStyle(stop.late || ride.failed != nil ? Color.broken : .primary)
+          .strikethrough(isStruck)
         // A long name goes on under itself.
         Text(day.map { "\(stop.place), \($0)" } ?? stop.place).font(.system(size: small, weight: .medium)).foregroundStyle(.secondary).lineLimit(2)
       }
