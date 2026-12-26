@@ -1,32 +1,32 @@
 import Foundation
+import UIKit
 import UniformTypeIdentifiers
 import UserNotifications
 
 // A share extension with no view: iOS closes the share menu at once while this copies the share out of the host app and hands its upload to a background session. Only a failure speaks up, in a notification.
-class ShareAndForget: NSObject, NSExtensionRequestHandling {
+@MainActor class ShareAndForget: NSObject, NSExtensionRequestHandling {
   var failure: String { "Not shared" }
-  @MainActor func queue(_ context: NSExtensionContext) async throws {}
+  func queue(_ context: NSExtensionContext) async throws {}
 
-  func beginRequest(with context: NSExtensionContext) {
+  nonisolated func beginRequest(with context: NSExtensionContext) {
     nonisolated(unsafe) let context = context
-    nonisolated(unsafe) let handler = self
     Task { @MainActor in
       var ended = false
       var timeout: Task<Void, Never>?
-      func finish(_ error: Error?) async {
+      @MainActor func finish(_ error: Error?) async {
         guard !ended else { return }
         ended = true
         timeout?.cancel()
         if let error {
           let body = [ShareFailure.name(of: context), error.localizedDescription].compactMap(\.self).joined(separator: ": ")
-          await ShareFailure.post(UUID().uuidString.lowercased(), title: handler.failure, cause: body)
+          await ShareFailure.post(UUID().uuidString.lowercased(), title: self.failure, cause: body)
         }
         // Always complete rather than cancel: on iOS 27, cancelRequest from a headless share extension leaves a blank full-height sheet stuck on screen.
         context.completeRequest(returningItems: nil)
       }
       let queueing = Task { @MainActor in
         do {
-          try await handler.queue(context)
+          try await self.queue(context)
           await finish(nil)
         } catch {
           await finish(error)
@@ -88,4 +88,45 @@ public enum ShareFailure {
     // Asked by the share's own id, so a share that fails again replaces its alert.
     return UNNotificationRequest(identifier: "share.\(id)", content: content, trigger: nil)
   }
+}
+
+enum ProviderFailure: LocalizedError {
+  case timedOut
+
+  var errorDescription: String? { "The app did not finish sharing the item within 20 seconds." }
+}
+
+@MainActor func loaded<T: Sendable>(
+  until deadline: ContinuousClock.Instant? = nil,
+  _ start: (@escaping @Sendable (T?, Error?) -> Void) -> Progress
+) async throws -> T {
+  try Task.checkCancellation()
+  if let deadline, .now >= deadline { throw ProviderFailure.timedOut }
+  let (answers, answer) = AsyncThrowingStream<T, Error>.makeStream()
+  let timeout = deadline.map { deadline in
+    Task {
+      try await Task.sleep(until: deadline)
+      answer.finish(throwing: ProviderFailure.timedOut)
+    }
+  }
+  defer { timeout?.cancel() }
+  let progress = start { value, error in
+    if let deadline, .now >= deadline { answer.finish(throwing: ProviderFailure.timedOut) }
+    else if let value { answer.yield(value); answer.finish() }
+    else { answer.finish(throwing: error ?? CocoaError(.fileReadUnknown)) }
+  }
+  do {
+    for try await value in answers { return value }
+    throw CancellationError()
+  } catch {
+    // Progress is allowed to call the provider's callback immediately.
+    if Task.isCancelled || error is ProviderFailure { DispatchQueue.global().async { progress.cancel() } }
+    throw error
+  }
+}
+
+// An image shared straight from memory may be a keyed archive, not an image file.
+func archivedImage(_ url: URL) -> UIImage? {
+  guard let bytes = try? Data(contentsOf: url, options: .mappedIfSafe), bytes.starts(with: "bplist".utf8) else { return nil }
+  return try? NSKeyedUnarchiver.unarchivedObject(ofClass: UIImage.self, from: bytes)
 }

@@ -24,7 +24,7 @@ public enum KeptPictures {
     URLCache.shared.removeAllCachedResponses()
     try clears.withLock { now in
       now += 1
-      DecodedImages.cache.removeAllObjects()
+      DecodedImages.cache.withLock { $0.removeAllObjects() }
       do {
         try FileManager.default.removeItem(at: folder)
       } catch CocoaError.fileNoSuchFile {}

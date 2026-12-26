@@ -68,7 +68,7 @@ private struct Upload {
 private enum SharedText {
   // TikTok and X share a link, Safari a link and its title or a selection, other apps plain text, Files a text or RTF
   // document.
-  static func read(from context: NSExtensionContext, providers: inout ShareProviders) async throws
+  @MainActor static func read(from context: NSExtensionContext, providers: inout ShareProviders) async throws
     -> (text: String, preferText: Bool)
   {
     var texts: [String] = []
@@ -165,30 +165,27 @@ private enum SharedText {
     return String(data: bytes, encoding: .utf8) ?? String(data: bytes, encoding: .utf16)
   }
 
-  // loadObject(ofClass: String.self) accepts only UTF-8 text, so the item is loaded by the type the provider registered,
-  // as a string, an attributed string, encoded bytes or a file.
-  private static func registeredText(_ type: String, from provider: NSItemProvider, until deadline: DispatchTime)
+  // Read the registered file first: loadObject(String.self) only understands UTF-8.
+  @MainActor private static func registeredText(_ type: String, from provider: NSItemProvider, until deadline: ContinuousClock.Instant)
     async throws -> String
   {
-    try await loaded(until: deadline) { done in
-      loadItem(type, from: provider) { item, error in
-        let text: String?
-        switch item {
-        case let string as String: text = string
-        case let string as NSAttributedString: text = string.string
-        case let bytes as Data: text = String(data: bytes, encoding: .utf8) ?? String(data: bytes, encoding: .utf16)
-        case let url as URL where url.isFileURL:
-          do { text = try SharedText.fileText(url) } catch { return done(nil, error) }
-        default: text = nil
+    do {
+      return try await loaded(until: deadline) { done in
+        provider.loadFileRepresentation(forTypeIdentifier: type) { url, error in
+          do { done(try url.flatMap(fileText), error) } catch { done(nil, error) }
         }
-        done(text, error)
+      }
+    } catch let error as TextTooLong { throw error }
+    catch {
+      return try await loaded(until: deadline) { done in
+        provider.loadObject(ofClass: String.self) { value, error in done(value, error) }
       }
     }
   }
 }
 
 private enum SharedPhoto {
-  static func jpeg(from providers: inout ShareProviders) async throws -> Data? {
+  @MainActor static func jpeg(from providers: inout ShareProviders) async throws -> Data? {
     if let provider = providers.items.first(where: { $0.hasItemConformingToTypeIdentifier(UTType.image.identifier) }) {
       do {
         if let jpeg = try await jpeg(from: provider, until: providers.deadline(for: provider)) { return jpeg }
@@ -217,14 +214,14 @@ private enum SharedPhoto {
 
   // A full-size photo decoded at once can pass the extension's memory limit, so every photo is downsampled to 4096
   // pixels: from its file while decoding, or, for one held in memory, by drawing it smaller.
-  private static func jpeg(from provider: NSItemProvider, until deadline: DispatchTime) async throws -> Data? {
+  @MainActor private static func jpeg(from provider: NSItemProvider, until deadline: ContinuousClock.Instant) async throws -> Data? {
     let type =
       provider.registeredTypeIdentifiers.first { UTType($0)?.conforms(to: .image) == true } ?? UTType.image.identifier
     do {
       let fromFile: Data = try await loaded(until: deadline) { done in
         provider.loadFileRepresentation(forTypeIdentifier: type) { url, error in
-          guard let url, let data = rasterize(url) else { return done(nil, error) }
-          done(data, nil)
+          guard let url else { return done(nil, error) }
+          done(rasterize(url) ?? archivedImage(url).flatMap(jpeg), error)
         }
       }
       return fromFile
@@ -233,12 +230,6 @@ private enum SharedPhoto {
     } catch {
       try Task.checkCancellation()
     }
-    // A picture an app holds only in memory: its file is an archive no decoder reads, and only loadItem gives the image.
-    let held: Data? = try? await loaded(until: deadline) { done in
-      loadItem(type, from: provider) { item, error in done((item as? UIImage).flatMap(jpeg), error) }
-    }
-    if let held { return held }
-    try Task.checkCancellation()
     guard provider.canLoadObject(ofClass: UIImage.self) else { return nil }
     return try await loaded(until: deadline) { done in
       provider.loadObject(ofClass: UIImage.self) { item, error in done((item as? UIImage).flatMap(jpeg), error) }
@@ -246,7 +237,7 @@ private enum SharedPhoto {
   }
 
   // A PDF ticket's first page as a JPEG, so a shared ticket keeps its code in the photo Stash already stores.
-  private static func document(from provider: NSItemProvider, until deadline: DispatchTime) async throws -> Data? {
+  @MainActor private static func document(from provider: NSItemProvider, until deadline: ContinuousClock.Instant) async throws -> Data? {
     let type =
       provider.registeredTypeIdentifiers.first { UTType($0)?.conforms(to: .pdf) == true } ?? UTType.pdf.identifier
     return try await loaded(until: deadline) { done in
