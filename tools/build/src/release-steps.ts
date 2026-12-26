@@ -38,12 +38,7 @@ function text(stream: Stream.Stream<Uint8Array, PlatformError.PlatformError>) {
 
 // Both streams captured: the caller decides what reaches the log.
 const capture = Effect.fnUntraced(function* (command: string, args: string[], cwd: string) {
-	const process = yield* ChildProcess.make(command, args, {
-		cwd,
-		forceKillAfter: '5 seconds',
-		stderr: 'pipe',
-		stdout: 'pipe'
-	})
+	const process = yield* ChildProcess.make(command, args, {cwd, forceKillAfter: '5 seconds'})
 	return yield* Effect.all(
 		{code: process.exitCode, stderr: text(process.stderr), stdout: text(process.stdout)},
 		{concurrency: 'unbounded'}
@@ -128,13 +123,8 @@ export const readRegistry = Effect.fn('ReleaseSteps.readRegistry')(function* (ro
 // One tarball into a fresh folder, named by the SHA-256 of its bytes.
 const pack = Effect.fnUntraced(function* (folder: string) {
 	const fs = yield* FileSystem.FileSystem
-	const destination = yield* fs.makeTempDirectoryScoped()
-	yield* run('vp', ['pm', 'pack', '--pack-destination', destination], {cwd: folder})
-	const tarballs = Array.filter(yield* fs.readDirectory(destination), file => String.endsWith(file, '.tgz'))
-	if (!Array.isArrayNonEmpty(tarballs) || tarballs.length > 1) {
-		return yield* ReleaseError.make({message: `Packing ${folder} wrote ${tarballs.length} tarballs`})
-	}
-	const tarball = (yield* Path.Path).join(destination, Array.headNonEmpty(tarballs))
+	const tarball = (yield* Path.Path).join(yield* fs.makeTempDirectoryScoped(), 'package.tgz')
+	yield* run('vp', ['pm', 'pack', '--out', tarball], {cwd: folder})
 	const digest = yield* Digest.Digest
 	const bytes = yield* fs.readFile(tarball)
 	return {fingerprint: yield* digest.digestHex(Digest.sha256, bytes), tarball}
@@ -194,12 +184,12 @@ export const packApp = Effect.fn('ReleaseSteps.packApp')(function* (app: string)
 	const file = path.join(directory, 'package.json')
 	const manifest = yield* fs.readFileString(file)
 	yield* run('vp', ['run', 'build'], {cwd: directory})
-	const destination = yield* fs.makeTempDirectory()
+	const tarball = path.join(yield* fs.makeTempDirectory(), 'package.tgz')
 	yield* shipServer(root, `apps/${app}`).pipe(
-		Effect.andThen(run('vp', ['pm', 'pack', '--pack-destination', destination], {cwd: directory})),
+		Effect.andThen(run('vp', ['pm', 'pack', '--out', tarball], {cwd: directory})),
 		Effect.onExit(() => fs.writeFileString(file, manifest))
 	)
-	yield* Console.log(path.join(destination, Array.join(yield* fs.readDirectory(destination), '')))
+	yield* Console.log(tarball)
 })
 
 const publishChanged = Effect.fnUntraced(function* (
@@ -215,8 +205,6 @@ const publishChanged = Effect.fnUntraced(function* (
 		return yield* appendTo('GITHUB_STEP_SUMMARY', `- ${registry.name} unchanged`)
 	}
 	yield* run('npm', ['pkg', 'set', `version=${version}`, `fingerprint=${packed.fingerprint}`], {cwd: directory})
-	// The lint CLI embeds its version.
-	if (String.startsWith(registry.folder, 'tools/')) yield* run('vp', ['run', 'build'], {cwd: directory})
 	const stamped = yield* pack(directory)
 	yield* publishTarball({directory, name: registry.name, version}, stamped.tarball)
 	yield* appendTo('GITHUB_STEP_SUMMARY', `- ${registry.name} ${version}`)
