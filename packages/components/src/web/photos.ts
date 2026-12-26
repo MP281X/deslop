@@ -24,6 +24,7 @@ import {IconButton} from './controls.ts'
 import {Icon} from './icon.ts'
 import {watch} from './layout.ts'
 import {Markdown} from './markdown.ts'
+import {RowLink} from './menu.ts'
 import {rowOf} from './split.ts'
 
 import type {Press, SymbolName} from '#src/shared/model.ts'
@@ -48,7 +49,7 @@ function drawn(image: HTMLImageElement) {
 
 // Whether a press on a slide missed its picture.
 function isBeside(target: Element, event: MouseEvent) {
-	if (!(target instanceof HTMLImageElement) || target.naturalWidth === 0) return target.matches('figure')
+	if (!(target instanceof HTMLImageElement) || target.naturalWidth === 0) return target.matches('[data-slide]')
 	const box = drawn(target)
 	return (
 		Math.abs(event.clientX - box.left - box.width / 2) > box.width / 2 ||
@@ -59,7 +60,7 @@ function isBeside(target: Element, event: MouseEvent) {
 // A double tap or click zooms a picture to its own size around that spot, and back. One not there yet stays as it is.
 function zoom(event: MouseEvent) {
 	if (!(event.target instanceof HTMLImageElement)) return
-	const slide = event.target.closest('figure')
+	const slide = event.target.closest('[data-slide]')
 	const whole = slide?.querySelector<HTMLImageElement>('img:not([data-small])')
 	if (Predicate.isNullish(slide) || Predicate.isNullish(whole) || whole.naturalWidth === 0) return
 	const box = drawn(event.target)
@@ -320,7 +321,8 @@ export type LightboxOptions<M> = {
 }
 
 function facts<M>(h: Html.H<M>, options: LightboxOptions<M>) {
-	return h.div
+	return RowLink(h, Option.some(options.href))
+		.attrs({draggable: 'false', tabindex: '-1'})
 		.class('ui-lightbox-facts')
 		.children(
 			h.p
@@ -389,7 +391,8 @@ export function Lightbox<M>(h: Html.H<M>, options: LightboxOptions<M>) {
 							.attrs({'data-strip': '', tabindex: '-1'})
 							.children(
 								Array.map(options.pictures, (src, at) =>
-									h.figure
+									RowLink(h, Option.some(options.href))
+										.attrs({'data-slide': '', draggable: 'false', tabindex: '-1'})
 										.key(src)
 										.class('ui-lightbox-slide')
 										.children(

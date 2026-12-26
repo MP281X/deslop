@@ -121,7 +121,7 @@ body,
 		border: 1px solid var(--line);
 		user-select: text;
 		background: color-mix(in srgb, var(--panel) 66%, transparent);
-		backdrop-filter: blur(28px) saturate(2.2);
+		backdrop-filter: blur(18px) saturate(2.2);
 	}
 	& > header {
 		gap: 0.5rem;
@@ -348,13 +348,14 @@ body,
 .portfolio-name {
 	font: 0.75rem/1 var(--font-mono);
 }
-/* A visitor's arrow in their colour, outlined in the page's so it reads over any text. */
-.portfolio-arrow {
-	display: flex;
-	color: var(--cursor-color);
-	filter: drop-shadow(0 0 1px var(--panel)) drop-shadow(0 0 1px var(--panel));
+#portfolio-roster li::before {
+	flex: none;
+	content: '';
+	width: 0.5rem;
+	height: 0.5rem;
+	background: var(--cursor-color);
 }
-:is(.portfolio-cursor, .portfolio-commit) .portfolio-name {
+.portfolio-commit .portfolio-name {
 	background: #0d0c0c;
 	color: #f5f4f1;
 	border: 1px solid var(--cursor-color);
@@ -403,7 +404,7 @@ body,
 		--home: max(env(safe-area-inset-bottom), 1.25rem);
 	}
 }
-.portfolio-stage {
+.portfolio-trails {
 	display: none;
 }
 /* The apps' newest commits, still on the grid. */
@@ -459,106 +460,14 @@ body,
 		}
 	}
 }
-.portfolio-cursor {
-	position: fixed;
-	top: 0;
-	left: 0;
-	/* Labels hide over the text. Keep the arrow visible even on screens with no side gutters. */
-	z-index: 20;
-	transform: var(--cursor-transform);
-	display: flex;
-	align-items: center;
-	gap: 0.25rem;
-	pointer-events: none;
-	&.upward {
-		margin-top: -20px;
-		& > .portfolio-arrow {
-			scale: 1 -1;
-		}
-	}
-	&.flipped {
-		translate: -100%;
-		flex-direction: row-reverse;
-	}
-}
 @media screen and (prefers-reduced-motion: no-preference) {
-	/* Smooth the room's 33ms steps. The local pointer tracks input directly. */
-	.portfolio-cursor:not(.own) {
-		transition: transform 40ms linear;
-		/* A name waits for its arrow to leave the text. */
-		&:not(.bot) .portfolio-name {
-			animation: portfolio-named 0s 40ms backwards;
-		}
-	}
-	.portfolio-cursor > .ui-icon {
-		position: absolute;
-		left: 1.375rem;
-		color: var(--cursor-color);
-	}
-	.portfolio-cursor.own {
-		display: none;
-		z-index: 60;
-		/* Mirror about the icon's tip so it stays visible at the bottom and right edges. */
-		transform-origin: 2px 2px;
-		transform: translate3d(var(--pointer-x), var(--pointer-y), 0) scale(var(--direction-x, 1), var(--direction-y, 1));
-		&[data-left] {
-			--direction-x: -1;
-		}
-		&[data-up] {
-			--direction-y: -1;
-		}
-		translate: -2px -2px;
-		&[data-pointing] {
-			display: flex;
-		}
-	}
-	.portfolio-page:has(.own[data-pointing]) {
-		&,
-		& :is(a, button) {
-			cursor: none;
-		}
-	}
 	.portfolio-trails {
+		display: block;
 		position: fixed;
 		inset: 0;
 		width: 100%;
 		height: 100%;
 		pointer-events: none;
-		/* Without side gutters the cards cover the grid. A faint pass above them keeps the trail visible. */
-		@media (width < 51rem) {
-			z-index: 15;
-			opacity: 0.5;
-			/* Tint the paper without washing out the ink. */
-			mix-blend-mode: multiply;
-			@media (prefers-color-scheme: dark) {
-				mix-blend-mode: screen;
-			}
-		}
-		& rect {
-			animation: portfolio-fade 1s linear forwards;
-		}
-		& i {
-			position: absolute;
-			width: 24px;
-			height: 24px;
-			opacity: 0;
-		}
-	}
-	.portfolio-stage {
-		display: contents;
-	}
-}
-@keyframes portfolio-named {
-	from {
-		visibility: hidden;
-	}
-}
-@keyframes portfolio-fade {
-	from {
-		opacity: 0.22;
-	}
-	to {
-		opacity: 0;
 	}
 }
 @media screen and (prefers-reduced-transparency: reduce) {

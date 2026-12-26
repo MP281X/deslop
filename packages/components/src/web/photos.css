@@ -58,10 +58,10 @@
 	overscroll-behavior-x: contain;
 	scroll-snap-type: x mandatory;
 	scrollbar-width: none;
-	touch-action: pan-x pan-y pinch-zoom;
 }
 
 .ui-lightbox-slide {
+	cursor: auto;
 	display: grid;
 	flex: none;
 	/* One track the slide's own size, so a tall picture fits it whole rather than growing it. */
@@ -151,6 +151,8 @@
 }
 
 .ui-lightbox-facts {
+	cursor: auto;
+	text-decoration: none;
 	display: grid;
 	align-content: start;
 	gap: 12px;

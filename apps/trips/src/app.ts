@@ -58,6 +58,7 @@ const Screen = definition.make({
 		bright: false,
 		document: Option.none(),
 		failure: Option.none(),
+		forceAhead: false,
 		goingBack: false,
 		held: Option.none(),
 		index: 0,
@@ -86,9 +87,14 @@ const Screen = definition.make({
 			Option.map(rows => itinerary(rows, now, {current: !read.local && !read.stale}))
 		)
 		const linked = Option.isSome(ticketLinkOf(model.route))
-		// The trips travelled stand on a page of their own, which a link to one of their rides opens too.
+		// Home follows the board, not a redirect to /past: the first booking ahead takes the lead immediately.
 		const list = TripsRoute.isAnyOf(['Past'])
-		const past = list(model.route) || Option.exists(Option.all({board, id}), asked => travelled(asked.board, asked.id))
+		const any = Option.exists(board, found => Array.isReadonlyArrayNonEmpty(found.behind))
+		const onlyPast = any && Option.exists(board, found => Array.isReadonlyArrayEmpty(found.ahead))
+		const past =
+			list(model.route) ||
+			(onlyPast && TripsRoute.isAnyOf(['Home'])(model.route) && !model.forceAhead) ||
+			Option.exists(Option.all({board, id}), asked => travelled(asked.board, asked.id))
 		// The day of the ride on show and that ride: the one chosen, here or before looking at the trips travelled, else the one held while the clock runs, until the last one of its trip is over.
 		const wanted = list(model.route)
 			? pipe(
@@ -259,8 +265,8 @@ const Screen = definition.make({
 			opened: Option.map(opened, Struct.get('id')),
 			// The page of the trips travelled, whether there is one, and the way there and back.
 			past: {
-				any: Option.exists(board, found => Array.isReadonlyArrayNonEmpty(found.behind)),
-				look: p.part((el, event: string) => el.on(event, Message.Looked({past: !past}))),
+				any,
+				look: p.part((el, event: string) => el.on(event, Message.Looked({onlyPast, past: !past}))),
 				shown: past
 			},
 			previewIds,

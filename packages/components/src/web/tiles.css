@@ -33,6 +33,13 @@
 	overflow: hidden;
 }
 
+/* Safari offers Copy instead of Copy Link when a hold lands on the thumbnail. */
+@media (pointer: coarse) {
+	.ui-tile > a[href] > .ui-tile-cover {
+		pointer-events: none;
+	}
+}
+
 .ui-tile-cover > img {
 	position: absolute;
 	inset: 0;
