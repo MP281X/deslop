@@ -168,7 +168,7 @@ struct RideStretch: View {
   let lanes: LineLanes
   // The ride that stands beside the line, where there is room: here it is only lit, and no ride opens in its place.
   var beside: String?
-  // Under a finger it is lit already.
+  // Under a finger, and until what it opens is here, it is lit already.
   var pressed = false
   @ScaledMetric(relativeTo: .title) private var station: CGFloat = 28
   @ScaledMetric(relativeTo: .title2) private var next: CGFloat = 21
@@ -328,7 +328,7 @@ struct RidePress: ButtonStyle {
 
   func makeBody(configuration: Configuration) -> some View {
     var drawn = drawn
-    drawn.pressed = configuration.isPressed
+    if configuration.isPressed { drawn.pressed = true }
     return drawn.contentShape(.rect)
   }
 }

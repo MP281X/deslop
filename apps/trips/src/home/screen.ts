@@ -302,7 +302,10 @@ export const Ink = Schema.OptionFromOptionalKey(Tone)
 
 // How a ride is boarded: its codes, or what opens its ticket where none can be read off it.
 export function boarding(ride: Pick<LineRide, 'id'>, screen: TripsScreen) {
-	const codes = screen.codes(ride.id, screen.preview.codes)
+	// Tickets that are not to be read have no codes on the way.
+	const codes = Option.orElse(screen.codes(ride.id, screen.preview.codes), () =>
+		Option.liftPredicate(Array.empty<string>(), () => !screen.previewed)
+	)
 	return {
 		codes: Option.getOrElse(codes, Array.empty<string>),
 		opens: pipe(

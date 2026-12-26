@@ -136,7 +136,9 @@ export const TicketPreview = Component.define({
 						Array.filter(id => Predicate.isUndefined($.model.codes[id])),
 						Stream.fromIterable,
 						Stream.mapEffect(scanAhead),
-						Stream.filterMap(Filter.fromPredicateOption(Function.identity))
+						Stream.filterMap(Filter.fromPredicateOption(Function.identity)),
+						// Without one it may only have failed: its ride looks again.
+						Stream.filter(message => Array.isReadonlyArrayNonEmpty(message.codes))
 					)
 				)
 			: undefined
