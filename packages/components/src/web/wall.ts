@@ -168,6 +168,7 @@ function squareBox<M>(
 					.el('svg')
 					.attrs({
 						'aria-hidden': 'true',
+						'data-day': column === Number.decrement(columns) ? '' : undefined,
 						preserveAspectRatio: 'xMidYMax slice',
 						viewBox: `0 0 191 ${36 * week.days - 5}`
 					})

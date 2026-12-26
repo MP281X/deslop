@@ -19,7 +19,7 @@ const CompareHours = Mount.make(
 			const state = {at: -1, frame: 0, held: false, source: -1, x: 0, y: 0}
 			function current(args: typeof initial) {
 				const rows = Array.fromIterable(node.querySelectorAll<HTMLElement>(':scope > nav > [data-row-link]'))
-				return {data: args.rows, rows, tracks: Array.map(rows, row => row.querySelector(':scope > svg'))}
+				return {data: args.rows, rows, tracks: Array.map(rows, row => row.querySelector(':scope > svg, [data-day]'))}
 			}
 			const wall = current(initial)
 			const spoken = document.querySelector('[data-wall-reading]')
