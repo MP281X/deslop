@@ -434,10 +434,6 @@
 		background: var(--ink);
 		color: var(--panel);
 	}
-	&[disabled] > span {
-		background: var(--press);
-		color: var(--muted);
-	}
 }
 
 /* What just happened stands clear of it. */
@@ -489,16 +485,14 @@
 	outline-offset: -8px;
 }
 .ui-code[disabled] {
-	cursor: default;
+	background: var(--press);
+	cursor: progress;
 }
 .ui-code > :is(img, i) {
 	display: block;
 	width: 100%;
 	aspect-ratio: 1;
 	image-rendering: pixelated;
-}
-.ui-code > i {
-	background: color-mix(in srgb, var(--print) 6%, transparent);
 }
 
 @media (width >= 640px) {

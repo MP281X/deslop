@@ -126,8 +126,8 @@ struct TripsHomeView: ExpoSwiftUI.View {
       let gone = leaving.map { id in !next.lines.contains { $0.rides.contains { $0.id == id } } } ?? false
       answers = asked && turns || gone
       if turns || gone { (asked, leaving) = (false, nil) }
-      // One list takes the other's place at once: drawn over each other both would be read.
-      Motion.change(moves: answers && next.past.shown == page?.past.shown) { page = next }
+      // Only the scroll moves. The rides change height together so none can cover another.
+      Motion.change(moves: false) { page = next }
       withTransaction(.seen()) { ticket = next.ticket }
     }
     .sensoryFeedback(trigger: props.writeCount) { _, _ in props.writeFeedback == "error" ? .error : .success }

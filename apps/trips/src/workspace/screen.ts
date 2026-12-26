@@ -155,13 +155,6 @@ function wasTravelled($: Step, id: RideId) {
 	return Option.exists(shownRides($.model), rides => travelled(itinerary(rides, clockOf($.model, $.props.now)), id))
 }
 
-// Just back in the app.
-function returning(model: Model) {
-	return Option.exists(model.returned, at =>
-		pipe(at, DateTime.addDuration(RETURNING), DateTime.isGreaterThan(DateTime.nowUnsafe()))
-	)
-}
-
 // What the ride at the address goes back to: home, where the next ride stands open, or the trips travelled for one of them.
 function listOf($: Step) {
 	return Option.exists(targetOf($.model.route), id => wasTravelled($, id)) ? past : home
@@ -220,7 +213,11 @@ function withBoard($: Step, board: BoardRead) {
 		board
 	})
 	// A connection that lived on has no answer to give, and what changes later moves nothing under the finger.
-	const answered = newlyAnswered($.model, next.model) && returning(next.model)
+	const answered =
+		newlyAnswered($.model, next.model) &&
+		Option.exists(next.model.returned, at =>
+			pipe(at, DateTime.addDuration(RETURNING), DateTime.isGreaterThan(DateTime.nowUnsafe()))
+		)
 	const same = Option.exists(
 		Option.all({after: shownRides(next.model), before: shownRides($.model)}),
 		found =>
@@ -384,13 +381,7 @@ export const update = {
 		const held = Equal.equals(ticketLinkOf($.model.route), ticketLinkOf(message.route))
 			? next.model.held
 			: heldRide(next.model, $.props)
-		const settled = next.evolve(holding(next.model, held))
-		// Whoever comes back after a while, or was at a ride that is gone, is taken home without having asked: that fades nothing.
-		const gone = Option.exists(
-			Option.all({id: targetOf($.model.route), rides: shownRides($.model)}),
-			at => !hasRide(at.rides, at.id)
-		)
-		return returning($.model) || gone ? settled : settled.viewTransition(['design-page'])
+		return next.evolve(holding(next.model, held))
 	},
 	SavedDocuments: ($, message) => $.evolve({savedDocuments: message.ids}),
 	Select: ($, message) => showTicket($, Option.some(message.id))

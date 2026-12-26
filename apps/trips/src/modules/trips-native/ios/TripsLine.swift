@@ -135,13 +135,7 @@ private enum Track: Equatable {
 private struct Bend: Shape {
   let from: CGFloat
   let to: CGFloat
-  var tail: CGFloat
-  // How far it runs on under the next ride, which covers it, so the line holds while rides open and close at their own pace.
-  var on: CGFloat = 1
-  var animatableData: CGFloat {
-    get { tail }
-    set { tail = newValue }
-  }
+  let tail: CGFloat
 
   func path(in rect: CGRect) -> Path {
     let slant = abs(to - from)
@@ -154,7 +148,7 @@ private struct Bend: Shape {
       path.addArc(tangent1End: CGPoint(x: from, y: top), tangent2End: CGPoint(x: to, y: top + slant), radius: radius)
       path.addArc(tangent1End: CGPoint(x: to, y: top + slant), tangent2End: CGPoint(x: to, y: rect.height), radius: radius)
     }
-    path.addLine(to: CGPoint(x: to, y: rect.height + on))
+    path.addLine(to: CGPoint(x: to, y: rect.height + 1))
     return path
   }
 }
@@ -172,9 +166,6 @@ struct RideStretch: View {
   var pressed = false
   @ScaledMetric(relativeTo: .title) private var station: CGFloat = 28
   @ScaledMetric(relativeTo: .title2) private var next: CGFloat = 21
-
-  // How far its line runs on under the next ride, as much as a ride can shrink while the next is still on its way up.
-  private static let reach: CGFloat = 400
 
   private var open: Bool { beside == nil && ride.open != nil }
   private var bright: Bool { pressed || lit(ride) }
@@ -200,19 +191,14 @@ struct RideStretch: View {
         if open { opened.padding(.bottom, last ? 28 : tail).transition(.identity) } else { closed.transition(.identity) }
       }
       .background {
-        let bend = Bend(from: lanes.x(leg), to: last ? lanes.x(leg) : lanes.x(leg + 1), tail: tail, on: last ? 1 : Self.reach)
-        bend.stroke(Ink.track, lineWidth: LineLanes.thick)
-        // Its light goes out while the next one comes into sight, so the page never goes dark between two.
-        // It starts a little higher, or the grey under it would show as a hair across the line.
-        bend.stroke(Color.primary, lineWidth: LineLanes.thick).padding(.top, -1).animation(Motion.swap) { $0.opacity(bright ? 1 : 0) }
+        Bend(from: lanes.x(leg), to: last ? lanes.x(leg) : lanes.x(leg + 1), tail: tail)
+          .stroke(bright ? Color.primary : Ink.track, lineWidth: LineLanes.thick)
       }
       if last { stop(ride.to, change: nil, lit: bright, above: own, below: .none) }
     }
     .frame(maxWidth: .infinity, alignment: .leading)
     // Its words shrink to fit the width, never the height it still has while it opens.
     .fixedSize(horizontal: false, vertical: true)
-    // Its ground covers what the ride above runs on, however short it is itself, but never the strip at the side, where it would lie over the code's button for VoiceOver.
-    .background { Ink.ground.padding(.bottom, -Self.reach) }
     // It moves as one, and what comes and goes on it does so at once: on their own way its words would cross each other.
     .transaction { $0.animation = nil }
     .geometryGroup()
