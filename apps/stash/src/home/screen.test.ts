@@ -7,15 +7,28 @@ import {AsyncResult} from 'effect/reactivity'
 import {TileId} from '@deslop/components/wall'
 import {WallRoute} from '@deslop/runtime/shared/wall'
 
-import {Action, Refused, ShareId} from '#reads.ts'
+import {Action, List, Refused, ShareId} from '#reads.ts'
 
-import {Asked, askedAction, begin, initialModel, notesOf, originOf, savesOf, settle, stuckFor} from './screen.ts'
+import {
+	Asked,
+	askedAction,
+	begin,
+	initialModel,
+	kindOf,
+	notesOf,
+	originOf,
+	savesOf,
+	settle,
+	shownOf,
+	stuckFor
+} from './screen.ts'
 import type {Model} from './screen.ts'
 
-import {NoteId, NoteTile} from '#notes/contract.ts'
+import {NoteId, NoteTile, TagMark, TagName} from '#notes/contract.ts'
 
 const ID = NoteId.make('00000000-0000-4000-8000-000000000001')
 const TILE = TileId.make(ID)
+const AI = TagName.make('ai')
 const NOW = DateTime.makeUnsafe('2026-12-24T09:00:00Z')
 
 function note(input: Partial<NoteTile> = {}) {
@@ -53,7 +66,7 @@ function share(input: Partial<Refused> = {}) {
 function holding(notes: readonly NoteTile[], refused: readonly Refused[] = []) {
 	return {
 		...initialModel(WallRoute.Home({search: {tile: Option.none()}})),
-		notes: AsyncResult.success(notes),
+		notes: AsyncResult.success(List.make({notes, revision: '', tags: [TagMark.make({name: AI, symbol: 'sparkles'})]})),
 		refused
 	} satisfies Model
 }
@@ -193,4 +206,17 @@ it('says where a save is from and how long ago, omitting the name once its site 
 		Array.map(savesOf(holding(saves), NOW), save => originOf(save, NOW)),
 		['TikTok · 3h ago', '3h ago', '3h ago · Reading']
 	)
+})
+
+it('shows the saves of the tag in the address with the one open over them, and everything where there is no such tag', () => {
+	const other = NoteId.make('00000000-0000-4000-8000-000000000002')
+	const last = NoteId.make('00000000-0000-4000-8000-000000000003')
+	const model = holding([note({tags: [AI]}), note({id: other}), note({id: last})])
+	function shown(tag: string, tile: Option.Option<TileId> = Option.none()) {
+		const found = {...model, route: WallRoute.Home({search: {tag: Option.some(tag), tile}})}
+		return [kindOf(found), ...Array.map(shownOf(found, NOW), Struct.get('id'))]
+	}
+	assert.deepStrictEqual(shown('ai'), ['ai', ID])
+	assert.deepStrictEqual(shown('ai', Option.some(TileId.make(last))), ['ai', ID, last])
+	assert.deepStrictEqual(shown('gone'), ['everything', ID, other, last])
 })

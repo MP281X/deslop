@@ -1,22 +1,9 @@
-import {Array, Function, HashSet, Option, Record, Schema, String, Struct, pipe} from 'effect'
+import {Array, Function, HashSet, Number, Option, Record, String, Struct, pipe} from 'effect'
 
 import {noneYetOf} from '@deslop/components/format'
 
-import {Rule, TagEntry} from '#notes/contract.ts'
-
-// Past this many notes a tag splits in two, neither half with fewer than the other.
-export const SPLIT_ABOVE = 60
-export const HALF_OF_A_SPLIT = 5
-
-export class TagRow extends TagEntry.extend<TagRow>('stash/TagRow')({
-	newest: Schema.OptionFromNullOr(Schema.DateTimeUtcFromMillis),
-	writtenAt: Schema.OptionFromNullOr(Schema.DateTimeUtcFromMillis)
-}) {
-	// The tag as the organizer weighs it, without when it was last written.
-	static entry(row: TagRow) {
-		return TagEntry.make(Struct.pick(row, Struct.keys(TagEntry.fields)))
-	}
-}
+import {Rule} from '#notes/contract.ts'
+import type {NoteId} from '#notes/contract.ts'
 
 // The rules citing only the notes that still exist, in their order; a rule left citing none is dropped.
 export function citingLive(rules: readonly Rule[], live: HashSet.HashSet<string>) {
@@ -28,22 +15,72 @@ export function citingLive(rules: readonly Rule[], live: HashSet.HashSet<string>
 	)
 }
 
+// Rules read since a page was last written, after its own and still without a heading. The same words again only cite one more note.
+export function joined(
+	rules: readonly Rule[],
+	read: readonly {readonly id: NoteId; readonly lessons: readonly {readonly rule: string}[]}[]
+) {
+	return pipe(
+		[
+			...rules,
+			...Array.flatMap(read, note =>
+				Array.map(note.lessons, lesson => Rule.make({heading: '', notes: [note.id], rule: lesson.rule}))
+			)
+		],
+		Array.groupBy(Struct.get('rule')),
+		Record.values,
+		Array.map(same =>
+			Rule.make({
+				...Struct.pick(same[0], ['heading', 'rule']),
+				notes: Array.dedupe(Array.flatMap(same, Struct.get('notes')))
+			})
+		)
+	)
+}
+
+// The rules under the headings their numbers were put under, the first where one was put twice. None is lost: those left out stand last.
+export function placed(
+	rules: readonly Rule[],
+	headings: readonly {readonly heading: string; readonly rules: readonly number[]}[]
+) {
+	const places = pipe(
+		headings,
+		Array.flatMap(topic =>
+			Array.map(topic.rules, number => ({heading: topic.heading, index: Number.decrement(number)}))
+		),
+		Array.dedupeWith((left, right) => left.index === right.index)
+	)
+	const left = pipe(
+		Array.makeBy(rules.length, Function.identity),
+		Array.difference(Array.map(places, Struct.get('index'))),
+		Array.map(index => ({heading: 'More', index}))
+	)
+	return Array.flatMap([...places, ...left], place =>
+		pipe(
+			Array.get(rules, place.index),
+			Option.map(rule => Rule.make({...Struct.pick(rule, ['notes', 'rule']), heading: place.heading})),
+			Option.toArray
+		)
+	)
+}
+
 // A page as an agent reads it: its rules by heading, each citing the notes it came from.
 export function pageMarkdown(
-	page: {readonly definition: Option.Option<string>; readonly rules: readonly Rule[]; readonly tag: string},
+	page: {readonly definition: string; readonly rules: readonly Rule[]; readonly tag: string},
 	titles: Record.ReadonlyRecord<string, string>
 ) {
 	return Array.join(
 		[
 			`# ${page.tag}`,
-			...Option.toArray(page.definition),
+			page.definition,
 			...pipe(
 				Array.groupBy(page.rules, Struct.get('heading')),
 				Record.toEntries,
 				Array.map(entry =>
 					Array.join(
 						[
-							`## ${entry[0]}`,
+							// Read since the page was last put in order.
+							`## ${String.isEmpty(entry[0]) ? 'Latest' : entry[0]}`,
 							...Array.map(
 								entry[1],
 								rule =>
@@ -63,17 +100,5 @@ export function pageMarkdown(
 			...Array.match(page.rules, {onEmpty: () => [`${noneYetOf('rules')}.`], onNonEmpty: () => []})
 		],
 		'\n\n'
-	)
-}
-
-// A tag as the organizer writes it: lowercase, without a leading #, words joined by hyphens, and c++ or c# keeping its marks.
-export function tagLabel(tag: string) {
-	return pipe(
-		tag,
-		String.toLowerCase,
-		String.normalize('NFC'),
-		String.trim,
-		String.replace(/^#+/u, ''),
-		String.replaceAll(/\s+/gu, '-')
 	)
 }

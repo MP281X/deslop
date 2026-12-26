@@ -2,7 +2,7 @@ import {assert, it} from '@effect/vitest'
 
 import {Array, HashSet} from 'effect'
 
-import {citingLive} from './shared.ts'
+import {citingLive, joined, placed} from './shared.ts'
 
 import {NoteId, Rule} from '#notes/contract.ts'
 
@@ -21,5 +21,21 @@ it('keeps only the citations of notes that still exist and drops a rule left cit
 	assert.deepStrictEqual(
 		Array.map(kept, found => [found.heading, found.notes]),
 		[['Setup', [FIRST]]]
+	)
+})
+
+it('adds what a note taught without a heading, and the same words again only cite one more note', () => {
+	const page = joined([rule('Setup', 'Use vp')], [{id: SECOND, lessons: [{rule: 'Use vp'}, {rule: 'Test it'}]}])
+	assert.deepStrictEqual(page, [rule('Setup', 'Use vp', [FIRST, SECOND]), rule('', 'Test it', [SECOND])])
+})
+
+it('puts every rule under one heading in its own words, also one left out, put twice or made up', () => {
+	const rules = [rule('', 'One'), rule('Old', 'Two'), rule('', 'Three')]
+	assert.deepStrictEqual(
+		placed(rules, [
+			{heading: 'Tests', rules: [3, 9, 0]},
+			{heading: 'Tools', rules: [1, 3]}
+		]),
+		[rule('Tests', 'Three'), rule('Tools', 'One'), rule('More', 'Two')]
 	)
 })

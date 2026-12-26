@@ -14,7 +14,7 @@ import {
 	pipe
 } from 'effect'
 
-import {AsyncResult, Atom, AtomRpc} from 'effect/reactivity'
+import {AtomRpc} from 'effect/reactivity'
 import {Command} from 'effect/ui'
 
 import {Shell} from '@deslop/runtime/client/shell'
@@ -22,7 +22,7 @@ import {deviceView} from '@deslop/runtime/client/snapshot'
 import {RpcStream} from '@deslop/runtime/shared/rpc'
 import {WallRoute} from '@deslop/runtime/shared/wall'
 
-import {NoteId, NoteTile, NotesRpcs} from '#notes/contract.ts'
+import {NoteId, NoteTile, NotesRpcs, TagMark} from '#notes/contract.ts'
 import type {NotesError} from '#notes/contract.ts'
 
 // How many notes open offline, so that their copy stays inside what a device saves.
@@ -42,10 +42,11 @@ export class Refused extends Schema.Class<Refused, {readonly brand: unique symbo
 	text: Schema.String
 }) {}
 
-// The notes and the revision that names them.
-class List extends Schema.Class<List, {readonly brand: unique symbol}>('stash/List')({
+// The notes, the revision that names them and every tag.
+export class List extends Schema.Class<List, {readonly brand: unique symbol}>('stash/List')({
 	notes: Schema.Array(NoteTile),
-	revision: Schema.String
+	revision: Schema.String,
+	tags: Schema.Array(TagMark)
 }) {}
 
 const makeReads = Effect.fnUntraced(function* () {
@@ -67,7 +68,7 @@ const makeReads = Effect.fnUntraced(function* () {
 				const before = Option.match(MutableRef.get(held), {onNone: Array.empty<NoteTile>, onSome: Struct.get('notes')})
 				const after = List.make({
 					notes: Option.getOrElse(event.notes, Function.constant(before)),
-					revision: event.revision
+					...Struct.pick(event, ['revision', 'tags'])
 				})
 				MutableRef.set(held, Option.some(after))
 				return after
@@ -78,7 +79,7 @@ const makeReads = Effect.fnUntraced(function* () {
 	// What this device shows offline: the newest notes, their pictures kept apart from them.
 	const saved = yield* deviceView(shell, List, WallRoute, read =>
 		Option.map(read(list), whole =>
-			List.make({notes: Array.take(whole.notes, OFFLINE_NOTES), revision: whole.revision})
+			List.make({...Struct.pick(whole, ['revision', 'tags']), notes: Array.take(whole.notes, OFFLINE_NOTES)})
 		)
 	)
 	MutableRef.set(
@@ -89,7 +90,7 @@ const makeReads = Effect.fnUntraced(function* () {
 	return {
 		account: shell.account,
 		capture: (id: NoteId, text: string) => shell.write(Client, call => call('notes.capture', {id, text})),
-		notes: Atom.map(saved.read(list, Option.some), AsyncResult.map(Struct.get('notes'))),
+		notes: saved.read(list, Option.some),
 		remove: (id: NoteId) => shell.write(Client, call => call('notes.remove', {id})),
 		retry: (id: NoteId) => shell.write(Client, call => call('notes.retry', {id}))
 	}
