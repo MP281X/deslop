@@ -87,6 +87,7 @@ function screen(
 				pressure: {disk: Option.none(), memory: Option.none()},
 				releases: {},
 				snapshot: {errors: [], exposures: [], host: 'orion', items},
+				starts: [],
 				troubles: HashMap.empty(),
 				...reads
 			},
@@ -211,6 +212,25 @@ it('reddens a broken app from the hour it went down, marks its release, and take
 	)
 })
 
+it('leads with an app that crashed and came back, red in the hour of the crash alone', () => {
+	const crash = {
+		at: DateTime.subtract(NOW, {minutes: 130}),
+		memory: Option.none(),
+		ran: Option.none(),
+		reason: 'Killed, out of memory'
+	}
+	const crashes = [crash, {...crash, at: DateTime.subtract(NOW, {days: 2})}]
+	const [, app] = screen([service('deslop-trips')], {starts: [{app: 'trips', at: [], crashes, stops: []}]})
+	assert.deepStrictEqual(
+		[app?.health, app?.past, app?.figure, app?.cause],
+		['broken', Option.some(crash.at), '2', Option.some('Killed, out of memory')]
+	)
+	assert.deepStrictEqual(
+		Array.flatMap(app?.hours ?? [], (found, at) => (found.health === 'broken' ? [at] : [])),
+		[21]
+	)
+})
+
 it('draws an app’s hours against its own usual one and leaves an hour nobody measured empty', () => {
 	const tiles = screen([service('deslop-trips')], {}, [
 		...Array.map([5, 4, 3, 2], back => hour(back, 10, 1)),
@@ -279,7 +299,7 @@ it('draws a range as shares of its peak, with a gap where nobody looked, its rel
 			'4\u00A0%, 1h average',
 			[Option.some(100), Option.none(), Option.some(25), Option.some(0)],
 			[{at: 1, label: 'Release'}],
-			Option.some(3),
+			[3],
 			Option.none()
 		])
 	)
@@ -319,9 +339,9 @@ it('keeps what happened at the edges of a range on its first and last step, and 
 			found.troubled
 		])
 	}
-	assert.deepStrictEqual(marksOf(DateTime.subtract(read, {minutes: 239})), Option.some([[0], Option.some(0)]))
-	assert.deepStrictEqual(marksOf(DateTime.add(read, {seconds: 1})), Option.some([[3], Option.some(3)]))
-	assert.deepStrictEqual(marksOf(DateTime.subtract(read, {minutes: 241})), Option.some([[], Option.some(0)]))
+	assert.deepStrictEqual(marksOf(DateTime.subtract(read, {minutes: 239})), Option.some([[0], [0, 1, 2, 3]]))
+	assert.deepStrictEqual(marksOf(DateTime.add(read, {seconds: 1})), Option.some([[3], [3]]))
+	assert.deepStrictEqual(marksOf(DateTime.subtract(read, {minutes: 241})), Option.some([[], [0, 1, 2, 3]]))
 })
 
 it('says memory as last read, its peak in this clock hour when that is now, and the last average where the apps were missed', () => {

@@ -74,36 +74,36 @@ export class Inventory extends Context.Service<Inventory>()('@deslop/deploy/inve
 		function readJournal(...matches: readonly string[]) {
 			return command('journalctl', [...LIFECYCLE, `_UID=${uid}`, ...matches])
 		}
-		// The last hour of the journal and where it was read to, so each reading asks only for what was written since.
+		// The last week of the journal and where it was read to, so each reading asks only for what was written since.
 		const journal = yield* SynchronizedRef.make<Journal>({cursor: Option.none(), entries: []})
 		const readOn = Effect.fnUntraced(function* (held: Journal, after: DateTime.Utc) {
 			if (Option.isNone(held.cursor)) {
 				const since = `@${Math.floor(DateTime.toEpochMillis(after) / 1000)}`
-				// The place to read on from is taken before the hour from the active journal: an entry read twice counts once.
+				// The place to read on from is taken before the week from the active journal: an entry read twice counts once.
 				const cursor = cursorOf(
 					yield* command('journalctl', ['--quiet', '--no-pager', '--user', '--lines=0', '--show-cursor'])
 				)
-				const whole = yield* readJournal('--boot', `--since=${since}`, `--lines=${MAX_LINES}`, ...APP_UNITS)
+				const whole = yield* readJournal(`--since=${since}`, `--lines=${MAX_LINES}`, ...APP_UNITS)
 				// When one crashing app fills the cap, read each app alone so it leaves room for the others.
-				const hour =
+				const week =
 					String.split(whole, '\n').length < MAX_LINES
 						? lifecycleOf(whole)
 						: Array.flatMap(
 								yield* Effect.all(
-									Array.map(APP_UNITS, unit => readJournal('--boot', `--since=${since}`, `--lines=${MAX_LINES}`, unit)),
+									Array.map(APP_UNITS, unit => readJournal(`--since=${since}`, `--lines=${MAX_LINES}`, unit)),
 									{concurrency: 4}
 								),
 								lifecycleOf
 							)
-				// Every app needs the few entries before the hour that tell a restart from a first start and when a run that stops later began.
+				// Every app needs the few entries before the week that tell a restart from a first start and when a run that stops later began.
 				const before = Array.flatMap(
 					yield* Effect.all(
-						Array.map(APP_UNITS, unit => readJournal('--boot', `--until=${since}`, '--lines=12', unit)),
+						Array.map(APP_UNITS, unit => readJournal(`--until=${since}`, '--lines=12', unit)),
 						{concurrency: 4}
 					),
 					lifecycleOf
 				)
-				return {cursor, entries: keepRecent([...before, ...hour], after)}
+				return {cursor, entries: keepRecent([...before, ...week], after)}
 			}
 			const text = yield* readJournal(`--lines=+${MAX_LINES}`, ...APP_UNITS, `--after-cursor=${held.cursor.value}`)
 			return {
@@ -152,12 +152,13 @@ export class Inventory extends Context.Service<Inventory>()('@deslop/deploy/inve
 				)
 				return {...found, errors: [...found.errors, ...error], exposures: yield* Ref.get(sites)} satisfies Snapshot
 			}),
-			// The starts and ends of the last hour.
+			// The starts and ends of the last hour, and the crashes of the last week.
 			starts: Effect.fn('Inventory.starts')(function* (time: DateTime.Utc) {
-				const after = DateTime.subtractDuration(time, Duration.hours(1))
-				const read = yield* SynchronizedRef.updateAndGetEffect(journal, held => readOn(held, after))
+				const read = yield* SynchronizedRef.updateAndGetEffect(journal, held =>
+					readOn(held, DateTime.subtract(time, {weeks: 1}))
+				)
 				yield* Effect.annotateCurrentSpan('entries', read.entries.length)
-				return startsByApp(read.entries, {after, now: time})
+				return startsByApp(read.entries, {after: DateTime.subtract(time, {hours: 1}), now: time})
 			})
 		}
 	})

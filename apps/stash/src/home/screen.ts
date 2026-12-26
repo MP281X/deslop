@@ -24,13 +24,13 @@ import type {Component} from 'effect/ui'
 
 import {STATUS, agoOf, countOf, withUnit} from '@deslop/components/format'
 import type {TileBadgeOptions} from '@deslop/components/model'
-import {Tile, TileId} from '@deslop/components/wall'
+import {TileId} from '@deslop/components/wall'
 import {isDeniedCause} from '@deslop/runtime/client/live-stream'
 import {AuthError} from '@deslop/runtime/shared/auth'
 import {Account} from '@deslop/runtime/shared/schema'
 import {WallRoute} from '@deslop/runtime/shared/wall'
 
-import {Action, Refused} from '#reads.ts'
+import {Action, List, Refused} from '#reads.ts'
 import type {Run} from '#reads.ts'
 
 import {NoteId, NoteTile, NotesError} from '#notes/contract.ts'
@@ -46,7 +46,7 @@ const ReadNotes = AsyncResult.Schema({
 		RpcClientError.RpcClientError,
 		Schema.declare(Cause.isNoSuchElementError)
 	]),
-	success: Schema.Array(NoteTile)
+	success: List
 })
 
 type Saved = typeof Saved.Type
@@ -78,6 +78,8 @@ export const Message = UiSchema.TaggedEnum({
 	Account: {result: Model.fields.account},
 	// Asks before a save is deleted.
 	Ask: {action: Action},
+	// The bar over the wall: everything, or the saves of one tag.
+	Choose: {kind: Schema.String},
 	Close: {},
 	// The question answered with Delete.
 	Confirm: {},
@@ -118,7 +120,7 @@ export function admittedToStash(account: Model['account']) {
 }
 
 export function notesOf(notes: Model['notes']) {
-	return Option.getOrElse(AsyncResult.value(notes), Array.empty<NoteTile>)
+	return Option.match(AsyncResult.value(notes), {onNone: Array.empty<NoteTile>, onSome: Struct.get('notes')})
 }
 
 // The tile of a share the phone still holds, apart from every note's.
@@ -158,14 +160,22 @@ export function settle(model: Model, action: Action, problem: Option.Option<stri
 	const settled = failed ? Option.none() : actedTile(action)
 	return {
 		...model,
-		notes: AsyncResult.map(
-			model.notes,
-			Array.flatMap(note => {
-				if (!Option.contains(settled, TileId.make(note.id))) return [note]
-				if (isDelete(action)) return []
-				return [
-					NoteTile.make({...Struct.omit(note, []), reason: Option.none(), retryAt: Option.none(), status: 'organizing'})
-				]
+		notes: AsyncResult.map(model.notes, list =>
+			List.make({
+				notes: Array.flatMap(list.notes, note => {
+					if (!Option.contains(settled, TileId.make(note.id))) return [note]
+					if (isDelete(action)) return []
+					return [
+						NoteTile.make({
+							...Struct.omit(note, []),
+							reason: Option.none(),
+							retryAt: Option.none(),
+							status: 'organizing'
+						})
+					]
+				}),
+				revision: list.revision,
+				tags: list.tags
 			})
 		),
 		problem: Option.orElse(problem, () => model.problem),
@@ -218,7 +228,6 @@ export type SaveInput = {
 export type Save = SaveInput & {
 	// Small on its tile: how long it has been stuck, else what is under way with it.
 	readonly badge: Option.Option<TileBadgeOptions>
-	readonly href: string
 	readonly opens: number
 	readonly spoken: string
 }
@@ -274,7 +283,6 @@ function saveOf(input: SaveInput) {
 			onNone: () => Option.map(input.state, label => ({label})),
 			onSome: stuck => Option.some({label: stuck.label, symbol: 'exclamationmark.triangle', tone: 'error'})
 		}),
-		href: Tile.address(input.id),
 		opens: pipe(
 			input.pictures,
 			Array.findFirstIndex(picture => Option.contains(input.picture, picture)),
@@ -396,6 +404,51 @@ export function savesOf(model: Model, now: DateTime.Utc) {
 		Filter.fromPredicate(save => Option.isSome(save.stuck))
 	)
 	return [...stuck, ...fine]
+}
+
+// The first in the wall's bar, in place of a tag.
+export const EVERYTHING = {id: 'everything', label: 'Everything', symbol: 'square.grid.2x2'} as const
+
+// What the bar offers, once the saves are known: everything, then each tag by its icon. The words are for a screen reader.
+export function kindsOf(notes: Model['notes']) {
+	return pipe(
+		AsyncResult.value(notes),
+		Option.toArray,
+		Array.flatMap(list => [
+			EVERYTHING,
+			...Array.map(list.tags, tag => ({id: tag.name, label: tag.name, symbol: tag.symbol}))
+		])
+	)
+}
+
+// The one the wall shows, as its address says; everything where there is no such tag.
+export function kindOf(model: Model) {
+	return pipe(
+		kindsOf(model.notes),
+		Array.findFirst(kind => Option.contains(model.route.search.tag, kind.id)),
+		Option.getOrElse(Function.constant(EVERYTHING)),
+		Struct.get('id')
+	)
+}
+
+// The address's part that shows it.
+export function kindSearch(kind: string) {
+	return {tag: Option.liftPredicate(kind, id => id !== EVERYTHING.id)}
+}
+
+// Where it stands, also with one of its saves open.
+export function kindPath(kind: string, tile: Option.Option<TileId> = Option.none()) {
+	return WallRoute.print(WallRoute.Home({search: {...kindSearch(kind), tile}}))
+}
+
+// The saves of that kind, and the one open over them whatever its tags have become.
+export function shownOf(model: Model, now: DateTime.Utc) {
+	const kind = kindOf(model)
+	return Array.filter(
+		savesOf(model, now),
+		save =>
+			kind === EVERYTHING.id || Array.contains(save.tags, kind) || Option.contains(model.route.search.tile, save.id)
+	)
 }
 
 // A save's own picture, small as a tile draws it.

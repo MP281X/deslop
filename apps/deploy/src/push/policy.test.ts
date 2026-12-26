@@ -66,12 +66,13 @@ it('names a crash loop from the journal alone, with its newest crash', () => {
 			{
 				app: 'purcit-in-ostarie',
 				at: minutesAgo(1, 4, 9),
+				crashes: [],
 				stops: [
 					{...stop, at: NOW, reason: STOPPED_CLEAN},
 					{...stop, at: NOW, reason: 'Timed out'}
 				]
 			},
-			{app: 'trips', at: minutesAgo(30), stops: []}
+			{app: 'trips', at: minutesAgo(30), crashes: [], stops: []}
 		],
 		NOW
 	)
@@ -88,7 +89,7 @@ function end(minutes: number, reason: string) {
 
 it('opens no alert for clean restarts, and calls no app that is down stable', () => {
 	function noticed(ago: readonly number[], stops: readonly ReturnType<typeof end>[]) {
-		const crashes = crashesOf([{app: 'trips', at: minutesAgo(...ago), stops}], NOW)
+		const crashes = crashesOf([{app: 'trips', at: minutesAgo(...ago), crashes: [], stops}], NOW)
 		return Array.map(deployNotices({crashes, disk: Option.none(), disksRead: true, ram: Option.none()}), notice => [
 			notice.title,
 			notice.replaces

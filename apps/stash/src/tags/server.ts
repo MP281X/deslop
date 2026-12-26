@@ -1,4 +1,18 @@
-import {Number, Array, Context, Effect, Function, Layer, Option, Redacted, Result, Schema, Struct, pipe} from 'effect'
+import {
+	Number,
+	Array,
+	Context,
+	Effect,
+	Function,
+	Layer,
+	Option,
+	Redacted,
+	Result,
+	Schema,
+	String,
+	Struct,
+	pipe
+} from 'effect'
 import type {Cause} from 'effect'
 
 import type {AiError, Prompt} from 'effect/ai'
@@ -8,40 +22,18 @@ import type {AiUnavailableError} from '@deslop/runtime/server/ai'
 import {AiGateway, aiFailure, isAccountFailure} from '@deslop/runtime/server/ai'
 import {withOutcome} from '@deslop/runtime/shared/spans'
 
-import {ProviderOrganization, cited, normalizeOrganization} from './tags.ts'
-
 import {fitText} from '#notes/content.ts'
-import {NoteId, NotesError, Rule} from '#notes/contract.ts'
-import type {Lesson, Picture, TagEntry} from '#notes/contract.ts'
+import {NotesError, Organization, TagSymbol} from '#notes/contract.ts'
+import type {NoteId, Picture, Rule, Tag} from '#notes/contract.ts'
 import type {Linked} from '#sources/document.ts'
 
 // oxlint-disable-next-line @deslop/lint/schema-class -- a provider answer: a class root makes structured output repeat the schema under $defs in every request
 export const Chosen = Schema.Struct({links: Schema.Array(Schema.Int)})
 
 // oxlint-disable-next-line @deslop/lint/schema-class -- a provider answer: a class root makes structured output repeat the schema under $defs in every request
-export const Written = Schema.Struct({
-	rules: Schema.Array(Schema.Struct({...Rule.fields, notes: Schema.Array(Schema.String)}))
+export const Ordered = Schema.Struct({
+	headings: Schema.Array(Schema.Struct({heading: Schema.NonEmptyString, rules: Schema.Array(Schema.Int)}))
 })
-
-// oxlint-disable-next-line @deslop/lint/schema-class -- a provider answer: a class root makes structured output repeat the schema under $defs in every request
-export const Split = Schema.Struct({
-	tags: Schema.Array(
-		Schema.Struct({definition: Schema.String, name: Schema.String, notes: Schema.Array(Schema.String)})
-	)
-})
-
-export const Lessons = Schema.fromJsonString(
-	Schema.Struct({
-		lessons: Schema.Array(
-			Schema.Struct({
-				id: NoteId,
-				lessons: Schema.Array(Schema.Struct({heading: Schema.String, rule: Schema.String})),
-				title: Schema.String
-			})
-		),
-		rules: Schema.Array(Rule)
-	})
-)
 
 // A provider response can contain headers and URLs. Keep it in the redacted cause.
 function failure(cause: AiError.AiError | AiUnavailableError | Cause.TimeoutError | Schema.SchemaError) {
@@ -53,13 +45,14 @@ function failure(cause: AiError.AiError | AiUnavailableError | Cause.TimeoutErro
 	})
 }
 
-function tagsInUse(tags: readonly TagEntry[]) {
+// A tag is added once this many notes share its topic and fit no other.
+export const NEW_TAG_NOTES = 5
+
+function described(tags: readonly Tag[]) {
 	return pipe(
-		Array.take(tags, 150),
-		Array.map(
-			tag => `- ${tag.name} (${tag.count}): ${Option.getOrElse(tag.definition, Function.constant('no definition yet'))}`
-		),
-		Array.match({onEmpty: Function.constant('none'), onNonEmpty: Array.join('\n')})
+		tags,
+		Array.map(tag => `- ${tag.name}: ${tag.definition}`),
+		Array.join('\n')
 	)
 }
 
@@ -127,10 +120,39 @@ export class Organizer extends Context.Service<Organizer>()('@deslop/stash/tags/
 					Array.take(input.budget)
 				)
 			}),
+			// Under which heading each rule of a page stands, by its number. The rules keep their words.
+			order: Effect.fn('Organizer.order')(function* (input: {rules: readonly Rule[]; tag: Tag}) {
+				yield* Effect.annotateCurrentSpan({count: input.rules.length, kind: 'order'})
+				const inUse = pipe(
+					input.rules,
+					Array.map(Struct.get('heading')),
+					Array.filter(String.isNonEmpty),
+					Array.dedupe,
+					Array.join(', ')
+				)
+				return (yield* ask({
+					content: [
+						{
+							text: `Tag: ${described([input.tag])}\nHeadings in use: ${String.isEmpty(inUse) ? 'none' : inUse}\n\nRules:\n${pipe(
+								input.rules,
+								Array.map((rule, index) => `${Number.increment(index)}. ${rule.rule}`),
+								Array.join('\n')
+							)}`,
+							type: 'text'
+						}
+					],
+					instructions: `You keep one page of rules a developer applies, for one tag, drawn from his saved posts. You get its numbered rules. Do not rewrite any.
+
+headings: the topics that hold all the rules, at most 15 and fewer for a short page, each 1 to 4 plain words he would look for, none overlapping another; under each the numbers of its rules, the most useful first and those that say nearly the same side by side. Every number from 1 to ${input.rules.length} stands under exactly one heading; look for missing ones before you answer. Keep a heading in use while it still fits.`,
+					// A page of 382 rules took 27,600, most of it thinking.
+					maxTokens: 64_000,
+					schema: Ordered
+				})).headings
+			}),
 			organize: Effect.fn('Organizer.organize')(function* (input: {
 				document: string
 				pictures: readonly Picture[]
-				tags: readonly TagEntry[]
+				tags: readonly Tag[]
 			}) {
 				yield* Effect.annotateCurrentSpan('kind', 'organize')
 				const answer = yield* ask({
@@ -139,75 +161,67 @@ export class Organizer extends Context.Service<Organizer>()('@deslop/stash/tags/
 							{text: `${picture.label}:`, type: 'text' as const},
 							{data: picture.bytes, mediaType: picture.type, type: 'file' as const}
 						]),
-						{text: `Tags in use:\n${tagsInUse(input.tags)}\n\nThe post:\n${fitText(input.document)}`, type: 'text'}
+						{text: `Tags:\n${described(input.tags)}\n\nThe post:\n${fitText(input.document)}`, type: 'text'}
 					],
 					instructions: `You file one saved post for a developer who reads a page of rules per tag, not the posts. You get the whole post as Markdown, with the pages it led to, and its pictures; each picture is introduced by its label.
 
 title: the subject in plain words, at most 60 characters, the words he would search for first; no source name, no clickbait.
 summary: one sentence, at most 160 characters: the single most useful finding, with its key number when there is one.
-tags: 1 to 3 tags for the main topics, never a side mention. Reuse the nearest tag in use whenever one is close. Create a new tag only for a post unrelated to every tag in use, as broad as the tags in use so that many future posts share it: lowercase, one word or hyphenated. Never narrower than or a variant of a tag in use, never a source or format such as tiktok or video.
-definitions: for each new tag, one sentence of at most 160 characters saying which posts belong under it.
+tags: the one tag whose definition covers what the post is about. Add a second only when he would look for the post under either. None when no definition covers it. Never a side mention.
 lessons: 0 to 6 rules the post teaches that he would apply, each a short heading of 1 to 4 words naming what it is about ("Pricing pages", "Radius") and one imperative line of at most 25 words with its deciding number or condition ("Highlight one plan; show the yearly saving"). Only what the post itself shows or argues; none for news, opinions or showcases without a rule.
 
 Use only facts in the post. Keep every claim's scope, condition and certainty. Write in English.`,
 					maxTokens: 4000,
-					schema: ProviderOrganization
+					schema: Schema.Struct({
+						...Organization.fields,
+						lessons: Schema.Array(Schema.Struct({heading: Schema.String, rule: Schema.String})),
+						tags: Schema.Array(Schema.Literals(Array.map(input.tags, Struct.get('name'))))
+					})
 				})
-				return yield* Effect.mapError(normalizeOrganization(answer), failure)
-			}),
-			page: Effect.fn('Organizer.page')(function* (input: {
-				lessons: readonly {id: NoteId; lessons: readonly Lesson[]; title: string}[]
-				rules: readonly Rule[]
-				tag: TagEntry
-			}) {
-				yield* Effect.annotateCurrentSpan('kind', 'page')
-				const page = yield* Effect.mapError(
-					Schema.encodeEffect(Lessons)({lessons: input.lessons, rules: input.rules}),
-					cause => NotesError.make({cause: Option.some(cause), message: 'The page could not be read.'})
-				)
-				const answer = yield* ask({
-					content: [
-						{
-							text: `Tag: ${input.tag.name}: ${Option.getOrElse(input.tag.definition, Function.constant(''))}\n\nThe page as it stands, then the lessons saved since:\n${page}`,
-							type: 'text'
-						}
-					],
-					instructions: `You keep one page of rules a developer applies, for one tag, distilled from his saved posts. You get the page as it stands, with the notes each rule cites, and the lessons of posts saved since, each with its note id.
-
-Answer the whole page again: merge a lesson into the rule it repeats or refines and cite its note too; add a rule for a new lesson; reword a rule only when a lesson changes what it says; drop nothing that still holds. Group rules under short headings of 1 to 4 words. Each rule is one imperative line of at most 25 words with its deciding number or condition, citing every note it comes from by id. Order the most useful first. Keep rules that only one post supports. Never invent a rule no note supports.`,
-					// The whole page again, and as much thinking: a page of 124 rules took from 26,000 to over 32,000.
-					maxTokens: 64_000,
-					schema: Written
-				})
-				return cited(
-					answer.rules,
-					Array.dedupe([
-						...Array.flatMap(input.rules, Struct.get('notes')),
-						...Array.map(input.lessons, Struct.get('id'))
-					])
+				return yield* pipe(
+					{...answer, lessons: Array.take(answer.lessons, 6), tags: pipe(answer.tags, Array.dedupe, Array.take(2))},
+					Schema.decodeEffect(Organization),
+					Effect.mapError(failure)
 				)
 			}),
-			split: Effect.fn('Organizer.split')(function* (input: {
+			// The tag that posts under none of the tags have in common, if there is one as wide as those.
+			widen: Effect.fn('Organizer.widen')(function* (input: {
 				notes: readonly {id: NoteId; summary: string; title: string}[]
-				tag: TagEntry
-				tags: readonly TagEntry[]
+				tags: readonly Tag[]
 			}) {
-				yield* Effect.annotateCurrentSpan('kind', 'split')
-				return yield* ask({
+				yield* Effect.annotateCurrentSpan({count: input.notes.length, kind: 'widen'})
+				return (yield* ask({
 					content: [
 						{
-							text: `Tag: ${input.tag.name}: ${Option.getOrElse(input.tag.definition, Function.constant(''))}\nIts posts:\n${pipe(
+							text: `Tags:\n${described(input.tags)}\n\nPosts under none of them:\n${pipe(
 								input.notes,
 								Array.map(note => `${note.id}: ${note.title}. ${note.summary}`),
 								Array.join('\n')
-							)}\n\nTags in use:\n${tagsInUse(input.tags)}`,
+							)}`,
 							type: 'text'
 						}
 					],
-					instructions: `A tag holds too many saved posts. Split it into two tags that each hold about half, by the most useful line between their topics. Answer two new tag names, lowercase, one word or hyphenated, never a variant of another tag in use, each with a one-sentence definition of at most 160 characters and the ids of its posts; every post goes to exactly one.`,
-					maxTokens: 32_000,
-					schema: Split
-				})
+					instructions: `A developer files his saved posts under a few wide tags. You get the tags and the posts none of them covers.
+
+tag: null, unless at least ${NEW_TAG_NOTES} of these posts share one topic as wide as the topics of the tags, which many posts to come would share too. Never a part or a variant of a tag, never a mix of topics under one word, never a source or format such as video.
+name: lowercase, one word or two joined by a hyphen.
+definition: one sentence of at most 160 characters saying which posts belong under it.
+symbol: the icon that says the topic best.
+notes: the ids of the posts it covers.`,
+					maxTokens: 16_000,
+					schema: Schema.Struct({
+						tag: Schema.OptionFromNullOr(
+							Schema.Struct({
+								definition: Schema.String,
+								name: Schema.String,
+								notes: Schema.Array(Schema.String),
+								symbol: Schema.Literals(
+									Array.difference(TagSymbol.literals, Array.map(input.tags, Struct.get('symbol')))
+								)
+							})
+						)
+					})
+				})).tag
 			})
 		}
 	})
