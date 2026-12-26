@@ -9,10 +9,13 @@ protocol WidgetScene: Codable, Sendable {
   static var sample: Self { get }
   // The addresses of the pictures it draws, on the app's own server.
   var paths: [String] { get }
+  // The part of the widget, from 0 to 1, whose top right corner takes the stamp of an old answer.
+  var free: CGRect { get }
 }
 
 extension WidgetScene {
   var paths: [String] { [] }
+  var free: CGRect { CGRect(x: 0, y: 0, width: 1, height: 1) }
 }
 
 struct WidgetAnswer<Scene: WidgetScene>: Codable, Sendable {
