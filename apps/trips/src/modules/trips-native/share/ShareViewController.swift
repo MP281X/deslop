@@ -89,7 +89,7 @@ private enum SharedTicket {
     let limit = caption.isEmpty ? ShareQueue.maxBytes : 2_600_000
     var image: Data? = try? await loaded { done in
       provider.loadFileRepresentation(forTypeIdentifier: UTType.image.identifier) { url, error in
-        done(url.flatMap { jpeg(from: $0 as NSURL, limit: limit) }, error)
+        done(url.flatMap { jpeg(from: $0, limit: limit) }, error)
       }
     }
     if image == nil {
@@ -122,7 +122,7 @@ private enum SharedTicket {
                    "com.apple.ical.ics", UTType.rtf.identifier, UTType.json.identifier,
                    UTType.html.identifier, UTType.text.identifier]
       where provider.hasItemConformingToTypeIdentifier(type) {
-        if type == UTType.plainText.identifier,
+        if type == UTType.plainText.identifier, !provider.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier),
           let plain: String = try? await loaded({ done in provider.loadObject(ofClass: String.self) { done($0, $1) } })
         { append(plain); break }
         let bytes = try await file(provider, type).data
@@ -160,28 +160,29 @@ private enum SharedTicket {
 
   // Every image, whatever the provider hands over, is drawn at most 4096 pixels on its long side, then smaller until
   // its JPEG fits the server's limit.
-  private static func jpeg(from item: NSSecureCoding, limit: Int) -> Data? {
-    let render: (CGFloat) -> UIImage?
-    if let image = item as? UIImage {
-      render = { side in
-        let longest = max(image.size.width, image.size.height) * image.scale
-        let factor = min(1, side / longest) * image.scale
-        return image.preparingThumbnail(of: CGSize(width: image.size.width * factor, height: image.size.height * factor))
-      }
-    } else {
-      guard let url = item as? URL, let source = CGImageSourceCreateWithURL(url as CFURL, nil) else {
-        guard let url = item as? URL, let image = archivedImage(url) else { return nil }
-        return jpeg(from: image, limit: limit)
-      }
-      render = { side in
-        let options: [CFString: Any] = [
-          kCGImageSourceCreateThumbnailFromImageAlways: true,
-          kCGImageSourceCreateThumbnailWithTransform: true,
-          kCGImageSourceThumbnailMaxPixelSize: side,
-        ]
-        return CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary).map { UIImage(cgImage: $0) }
-      }
+  private static func jpeg(from image: UIImage, limit: Int) -> Data? {
+    jpeg(limit: limit) { side in
+      let longest = max(image.size.width, image.size.height) * image.scale
+      let factor = min(1, side / longest) * image.scale
+      return image.preparingThumbnail(of: CGSize(width: image.size.width * factor, height: image.size.height * factor))
     }
+  }
+
+  private static func jpeg(from url: URL, limit: Int) -> Data? {
+    guard let source = CGImageSourceCreateWithURL(url as CFURL, nil) else {
+      return archivedImage(url).flatMap { jpeg(from: $0, limit: limit) }
+    }
+    return jpeg(limit: limit) { side in
+      let options: [CFString: Any] = [
+        kCGImageSourceCreateThumbnailFromImageAlways: true,
+        kCGImageSourceCreateThumbnailWithTransform: true,
+        kCGImageSourceThumbnailMaxPixelSize: side,
+      ]
+      return CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary).map { UIImage(cgImage: $0) }
+    }
+  }
+
+  private static func jpeg(limit: Int, render: (CGFloat) -> UIImage?) -> Data? {
     for side: CGFloat in [4096, 2048, 1024] {
       guard let data = render(side)?.jpegData(compressionQuality: 0.85) else { return nil }
       if data.count <= limit { return data }

@@ -60,6 +60,7 @@ import WidgetKit
         self.folds = nil
       }
     }
+    OnDestroy { DispatchQueue.main.async { self.monitor?.cancel(); self.folds?.stop(); self.folds = nil } }
     OnAppEntersBackground {
       DispatchQueue.main.async { self.folds?.stop() }
       // What was just seen or changed in the app stands on the Home Screen too.

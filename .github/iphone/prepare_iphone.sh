@@ -16,7 +16,8 @@ post_integrate do |installer| # Deslop Swift
         config.build_settings['SWIFT_VERSION'] = '6.0'
         config.build_settings['SWIFT_TREAT_WARNINGS_AS_ERRORS'] = 'YES'
         # Imported Expo and React headers are Clang's diagnostics, not our Swift's.
-        config.build_settings['OTHER_SWIFT_FLAGS'] = '$(inherited) -Xcc -w'
+        flags = Array(config.build_settings.fetch('OTHER_SWIFT_FLAGS', '$(inherited)'))
+        config.build_settings['OTHER_SWIFT_FLAGS'] = flags + ['-Xcc', '-w'] unless flags.last(2) == ['-Xcc', '-w']
       end
     end
     project.save
