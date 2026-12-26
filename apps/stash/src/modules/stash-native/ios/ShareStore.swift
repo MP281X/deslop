@@ -82,12 +82,13 @@ struct ShareStore: Sendable {
 
   var folder: URL { uploads.folder }
 
-  func request(for body: URL) -> URLRequest? {
+  // Only read the session when sending, not while listing shares.
+  func request(for body: URL) -> (() -> URLRequest)? {
     let id = ShareUploads.id(body)
     guard UUID(uuidString: id) != nil else { return nil }
     switch body.pathExtension {
-    case "json": return server.request("api/capture", method: "POST", type: "application/json")
-    case "jpg": return server.request("api/files/\(id)", method: "POST", type: "image/jpeg")
+    case "json": return { server.request("api/capture", method: "POST", type: "application/json") }
+    case "jpg": return { server.request("api/files/\(id)", method: "POST", type: "image/jpeg") }
     default: return nil
     }
   }

@@ -150,7 +150,7 @@ private actor PendingShares {
           refused.append(Self.waiting(body, sending: true))
           continue
         }
-        answer = try? await Self.send(body, request: request)
+        answer = try? await Self.send(body, request: request())
       }
       if answer?.accepted == true {
         Self.remove(body)

@@ -42,7 +42,7 @@ private extension ShareStore {
     let body = folder.appendingPathComponent(name)
     guard let request = request(for: body) else { throw URLError(.badURL) }
     try payload.write(to: body, options: .atomic)
-    uploads.send(request, body: body)
+    uploads.send(request(), body: body)
   }
 }
 
