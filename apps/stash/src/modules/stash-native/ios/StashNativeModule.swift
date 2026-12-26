@@ -67,6 +67,8 @@ enum Thumbnails {
     let (data, response) = try await withTaskCancellationHandler { try await StashServer.foreground.data(for: request) } onCancel: { askNow() }
     let status = (response as? HTTPURLResponse)?.statusCode
     asksAgain.withLock { $0 = status == 401 || status == 403 ? .now + 9 : nil }
+    if status == 401 || status == 403 { throw URLError(.userAuthenticationRequired) }
+    if status == 502 || status == 503 || status == 504 { throw URLError(.cannotConnectToHost) }
     guard let answer = response as? HTTPURLResponse, status == 200, UIImage(data: data) != nil else { throw URLError(.badServerResponse) }
     guard answer.value(forHTTPHeaderField: "cache-control")?.contains("immutable") == true else { return data }
     KeptPictures.keep(data, as: name, asked: asked)
@@ -80,7 +82,16 @@ enum Thumbnails {
 
   // A picture for the viewer, decoded away from the screen's own thread.
   static func image(_ address: String, longest: Int = viewer, rest: Duration = .zero) async -> UIImage? {
-    guard let data = try? await data(address, rest: rest) else { return nil }
+    // A restart breaks the connection, not the picture. Stop on a missing or unreadable file.
+    let data: Data
+    while true {
+      do {
+        data = try await Self.data(address, rest: rest)
+        break
+      } catch let error as URLError where ![.badURL, .badServerResponse, .cancelled].contains(error.code) {
+        do { try await Task.sleep(for: .seconds(1)) } catch { return nil }
+      } catch { return nil }
+    }
     return await Task.detached(priority: .userInitiated) {
       let options = [kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceCreateThumbnailWithTransform: true,
         kCGImageSourceShouldCacheImmediately: true, kCGImageSourceThumbnailMaxPixelSize: longest] as CFDictionary
