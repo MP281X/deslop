@@ -144,7 +144,35 @@ jobs:
               for part in web iphone mcp; do vp create app -- --name "smoke-$part" --part "$part"; done
               vp check apps/smoke-web apps/smoke-iphone apps/smoke-mcp
               vp run --filter '@deslop/smoke-*' build
-              node tools/proof/parts.js smoke-app:web,iphone,mcp smoke-web:web smoke-iphone:iphone smoke-mcp:mcp
+              port=25200
+              code() { curl -s -o /dev/null -w '%{http_code}' "$@"; }
+              for entry in smoke-app:web,iphone,mcp smoke-web:web smoke-iphone:iphone smoke-mcp:mcp; do
+                app=${entry%%:*}; parts=",${entry#*:},"; port=$((port + 1))
+                node "apps/$app/dist/server.js" --port "$port" &
+                pid=$!
+                trap 'kill "$pid" 2>/dev/null || true' EXIT
+                for _ in $(seq 1 120); do
+                  curl -sf "http://127.0.0.1:$port/icon" >/dev/null && break
+                  kill -0 "$pid" 2>/dev/null || { wait "$pid"; exit 1; }
+                  sleep 0.25
+                done
+                curl -sf "http://127.0.0.1:$port/icon" >/dev/null
+                want() { [[ $parts == *",$1,"* ]] && echo "$2" || echo 404; }
+                test "$(code "http://127.0.0.1:$port/")" = "$(want web 200)"
+                test "$(code "http://127.0.0.1:$port/api/widget")" = "$(want iphone 200)"
+                rpc=$(curl -s --http1.1 --max-time 1 -o /dev/null -w '%{http_code}' -H 'Connection: Upgrade' -H 'Upgrade: websocket' -H 'Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==' -H 'Sec-WebSocket-Version: 13' "http://127.0.0.1:$port/api/rpc" || true)
+                if [[ $parts == *,web,* || $parts == *,iphone,* ]]; then test "$rpc" = 101; else test "$rpc" = 404; fi
+                if [[ $parts == *,mcp,* ]]; then
+                  sid=$(curl -sD - -o /dev/null -X POST "http://127.0.0.1:$port/mcp" -H 'content-type: application/json' -H 'accept: application/json, text/event-stream' -d '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"ci","version":"1"}}}' | awk 'tolower($1)=="mcp-session-id:"{print $2}' | tr -d '\r')
+                  curl -sf -X POST "http://127.0.0.1:$port/mcp" -H 'content-type: application/json' -H 'accept: application/json, text/event-stream' -H "mcp-session-id: $sid" -d '{"jsonrpc":"2.0","method":"notifications/initialized"}' >/dev/null
+                  curl -sf -X POST "http://127.0.0.1:$port/mcp" -H 'content-type: application/json' -H 'accept: application/json, text/event-stream' -H "mcp-session-id: $sid" -d '{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"list_items","arguments":{}}}' | sed -n 's/^data: //p; /^{/p' | jq -e '.result as $r | ($r._meta["deslop/view"] | type == "string") and ($r.structuredContent.items | all(.name as $n | $r._meta["deslop/view"] | contains($n)))' >/dev/null
+                else
+                  test "$(code "http://127.0.0.1:$port/mcp")" = 404
+                fi
+                kill "$pid"
+                wait "$pid"
+                trap - EXIT
+              done
               ;;
             # All that such a change can fail.
             Docs) vp fmt --check && vp exec deslop-lint files && vp exec deslop-lint agent-text && vp exec deslop-lint manifests ;;

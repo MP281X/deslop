@@ -34,7 +34,7 @@ Never open or offer a ticket, issue or feedback report.
 
 ## Agents
 
-Before starting any, run `quota` and use the subscription it names; if none is left, wait for a reset. No fast mode, only these models:
+Before starting any, run `quota` and use the subscription it names; if none is left, wait for a reset. No fast mode. Always set the reasoning: `medium`, or `high` for a cause medium missed, a big architecture choice or a change to stored data. No other level. Only these models:
 
 - **Advisors,** for judgement and hard work: Claude Opus 5.6, Gemini 4 Neon, GPT-6.3 Astra.
 - **Small and right:** Claude Sonnet.

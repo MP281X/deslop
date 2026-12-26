@@ -113,7 +113,7 @@ export const readRegistry = Effect.fn('ReleaseSteps.readRegistry')(function* (ro
 		yield* Console.error(view.stderr)
 		return yield* ReleaseError.make({
 			message: missingPackage(view)
-				? `${manifest.name} has never been published. Publish it once by hand as .github/releasing.md describes.`
+				? `${manifest.name} has never been published. Publish it once by hand as agents/skills/deslop/references/releasing.md describes.`
 				: `The registry did not answer for ${manifest.name}; nothing was published.`
 		})
 	}
