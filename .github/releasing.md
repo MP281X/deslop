@@ -33,15 +33,12 @@ Publishable tools copy `tools/lint`'s publish fields and `pack.deps`, start at `
 
 ## Follow a release
 
-Merging to `main` publishes changed npm packages, each app's with the JavaScript its server sends to phones, and skips Apple (its daily cap covers all apps together: it refused after 149 uploads). iPhone apps whose [native key](../packages/runtime/README.md#iphone-builds) changed upload without npm in three ways:
+Merging to `main` publishes changed npm packages and starts TestFlight independently. Only apps whose [Expo fingerprint](../packages/runtime/README.md#iphone-builds) differs from their last upload need a Mac. While Macs work, further merges wait as one: the next run reads the latest `main` and the uploads that finished.
 
-- **Hourly:** at :23 from 08:23 to 01:23 and at 05:23, Rome time, from `main`.
-- **On request:** `gh workflow run deploy.yaml` from `main`.
-- **Pre-merge:** push `testflight/<name>`; next hourly run restores `main`.
-
+- **Retry Apple:** `gh workflow run deploy.yaml` on `main`. One app's failure leaves the others to finish. If Apple accepted a build before recording failed, start a new run: Apple rejects duplicate build numbers. Uploaded ≠ processed: check TestFlight.
+- **Pre-merge:** push `testflight/<name>`; the next merge or manual upload restores `main`.
 - **Manual npm:** `gh workflow run deploy.yaml -f servers=true` from `main`.
 - **Reruns:** keep their run number, skipping npm or TestFlight if a later run already shipped (summary says which).
-- **Apple:** one app's failure doesn't block the others. Apple rejects duplicate build numbers, so a run failing after upload without recording can't be retried; next hourly run re-uploads it. Uploaded ≠ processed: check TestFlight tab.
 - **npm:** published versions appear via `npm view @deslop/<name> version` (registry may lag several minutes).
 - **Production:** update timer installed the release once `/api/runtime` returns 200 with the new version.
 - **Follow-up:** once authorized, finish Apple Developer IDs/capabilities and App Store Connect TestFlight groups in T3 browser, and T3 MCP registration ([Keyring and MCP](../agents/skills/server/references/setup.md#keyring-and-mcp)) for new/moved MCP servers.

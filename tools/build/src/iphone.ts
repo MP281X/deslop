@@ -17,7 +17,6 @@ import {configureIPhone} from './iphone-files.ts'
 import {ReleaseError, run} from './release-steps.ts'
 
 const IPHONE_EMBED = '.expo/embed'
-const PREBUILD = ['prebuild', '--platform', 'ios', '--no-install']
 
 export const NativeFingerprint = Schema.fromJsonString(
 	Schema.Struct({
@@ -56,30 +55,21 @@ const nativeFingerprint = Effect.gen(function* () {
 	return fingerprint.hash
 })
 
-// One key for what a build is made of but its JavaScript: the native inputs and the scripts that build them.
-// A Simulator base, a TestFlight build and the updates a phone takes all go by it.
-const nativeKey = Effect.gen(function* () {
-	const scripts = (yield* Path.Path).resolve(import.meta.dirname, '../../../.github/iphone')
-	const texts = yield* Effect.forEach(
-		['prepare_iphone', 'build_simulator_app', 'archive_iphone'],
-		name => FileSystem.FileSystem.use(fs => fs.readFileString(`${scripts}/${name}.sh`)),
-		{concurrency: 1}
-	)
-	const inputs = `expo ${yield* nativeFingerprint}\nexpo ${Array.join(PREBUILD, ' ')}\n${Array.join(texts, '')}`
-	return yield* Digest.Digest.use(digest => digest.digestHex(Digest.sha256, new TextEncoder().encode(inputs)))
-})
-
 const prepare = Effect.gen(function* () {
 	const fs = yield* FileSystem.FileSystem
 	const manifest = yield* fs.readFileString('package.json')
-	const key = yield* nativeKey
+	const key = yield* nativeFingerprint
 	const planned = yield* Config.option(Config.String('DESLOP_RUNTIME_VERSION'))
 	if (Option.isSome(planned) && planned.value !== key) {
 		return yield* ReleaseError.make({message: `This machine makes ${key} of what was planned as ${planned.value}`})
 	}
 	// Expo adds its build dependencies to the package the server ships. Keep them as devDependencies.
 	yield* Effect.onExit(
-		run('expo', PREBUILD, {env: {DESLOP_RUNTIME_VERSION: key}, extendEnv: true, stdout: 'inherit'}),
+		run('expo', ['prebuild', '--platform', 'ios', '--no-install'], {
+			env: {DESLOP_RUNTIME_VERSION: key},
+			extendEnv: true,
+			stdout: 'inherit'
+		}),
 		() => fs.writeFileString('package.json', manifest)
 	)
 })
@@ -178,7 +168,7 @@ const build = Effect.gen(function* () {
 			),
 		{concurrency: 1}
 	)
-	const update = {assets, launchAsset, runtimeVersion: yield* nativeKey}
+	const update = {assets, launchAsset, runtimeVersion: yield* nativeFingerprint}
 	yield* fs.writeFileString(path.join(IPHONE_EXPORT, 'update.json'), yield* Schema.encodeEffect(IPhoneExport)(update))
 })
 
@@ -186,7 +176,7 @@ NodeRuntime.runMain(
 	pipe(
 		Match.value(process.argv[2]),
 		Match.when('prepare', () => Effect.andThen(configureIPhone, prepare)),
-		Match.when('native', () => Effect.andThen(configureIPhone, Effect.flatMap(nativeKey, Console.log))),
+		Match.when('native', () => Effect.andThen(configureIPhone, Effect.flatMap(nativeFingerprint, Console.log))),
 		Match.when('embed', () => Effect.andThen(configureIPhone, embed)),
 		// The Mac compares what Xcode placed in the app it built with the export of the machine that planned it.
 		Match.when('key', () => Effect.flatMap(embedKey(process.argv[3] ?? IPHONE_EMBED), Console.log)),

@@ -4,8 +4,6 @@ import {
 	Array,
 	ConfigProvider,
 	Data,
-	DateTime,
-	Duration,
 	Effect,
 	Exit,
 	Fiber,
@@ -229,13 +227,8 @@ it('shares a release round-robin across the Macs, so the busiest archives at mos
 	assert.deepStrictEqual(shareBuilds([], MAC_RUNNERS), [])
 })
 
-// Release 10 asks whether TestFlight holds its build, uploaded this many days before.
-const held = Effect.fnUntraced(function* (
-	age: number,
-	payload: {readonly fingerprint: string; readonly release: number}
-) {
-	const created_at = DateTime.makeUnsafe(-Duration.toMillis(Duration.days(age)))
-	const stdout = yield* Schema.encodeEffect(Uploads)([{created_at, payload}])
+const held = Effect.fnUntraced(function* (payload: {readonly fingerprint: string; readonly release: number}) {
+	const stdout = yield* Schema.encodeEffect(Uploads)([{payload}])
 	const github = yield* scripted([{code: 0, stderr: '', stdout}])
 	return yield* Effect.provideService(
 		inTestFlight(Build.make({app: 'stash', fingerprint: 'aaa'})),
@@ -258,12 +251,12 @@ it.layer(
 	)
 )(test =>
 	test.effect(
-		'uploads an app again only when its newest upload is older and holds something else, or is about to expire',
+		'uploads only a changed fingerprint, never replacing a newer run',
 		Effect.fnUntraced(function* () {
-			assert.isTrue(yield* held(84, {fingerprint: 'aaa', release: 9}))
-			assert.isFalse(yield* held(85, {fingerprint: 'aaa', release: 9}))
-			assert.isFalse(yield* held(1, {fingerprint: 'bbb', release: 9}))
-			assert.isTrue(yield* held(1, {fingerprint: 'bbb', release: 11}))
+			assert.isTrue(yield* held({fingerprint: 'aaa', release: 9}))
+			assert.isTrue(yield* held({fingerprint: 'bbb', release: 10}))
+			assert.isFalse(yield* held({fingerprint: 'bbb', release: 9}))
+			assert.isTrue(yield* held({fingerprint: 'bbb', release: 11}))
 		})
 	)
 )
