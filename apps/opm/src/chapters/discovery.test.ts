@@ -6,6 +6,7 @@ import {
 	DateTime,
 	Effect,
 	Fiber,
+	HashSet,
 	MutableRef,
 	Option,
 	Predicate,
@@ -69,11 +70,14 @@ function providers(replies: Readonly<Record<string, (signal: AbortSignal) => Res
 		round: Effect.fnUntraced(function* (
 			current: readonly ChapterIdentity[] = [],
 			reported: readonly (readonly [ChapterIdentity, string])[] = [],
-			due: readonly SourceKind[] = SourceKind.literals
+			due: readonly SourceKind[] = SourceKind.literals,
+			before: readonly string[] = []
 		) {
 			const discovery = yield* fresh
 			for (const report of reported) yield* discovery.report(ChapterRepair.make({chapter: report[0], src: report[1]}))
-			return yield* discovery.round(current, due, yield* discovery.dead(() => Effect.succeed(true)))
+			const dead = yield* discovery.dead(() => Effect.succeed(true))
+			const gone = HashSet.fromIterable([...before, ...Array.map(dead, Struct.get('src'))])
+			return yield* discovery.round(current, due, dead, gone)
 		})
 	}
 }
@@ -455,5 +459,22 @@ it.effect(
 			]
 		)
 		assert.isEmpty(found.fresh)
+	})
+)
+
+it.effect(
+	'takes no page known to be gone from before, so two dead sources never take turns',
+	Effect.fnUntraced(function* () {
+		const [before, gone] = ['https://example.com/before.png', 'https://example.com/gone.png']
+		const saved = chapter('manga', 213)
+		const fixture = providers({
+			[MANGA]: () => response(release(213)),
+			[MANGA_INDEX]: () => response(encodeIndex({chapters: {'213': {groups: {English: [before]}}}})),
+			[PAGES]: () => response(`<img data-page-image src="${before}">`),
+			[gone]: () => response('', 410)
+		})
+		const found = yield* fixture.round([saved], [[saved, gone]], SourceKind.literals, [before])
+		assert.isEmpty(found.revisions)
+		assert.strictEqual(fixture.callsTo(before), 0)
 	})
 )

@@ -107,12 +107,12 @@ export function windowPages(model: Model, ahead = model.native ? 5 : 2) {
 }
 
 // Whether its host no longer has it, as it told this device or the server.
-export function pageGone(model: Model, page: {chapter: ChapterKey; page: number; src: string}) {
+export function pageGone(model: Model, page: {chapter: ChapterKey; src: string}) {
 	return (
 		HashSet.has(model.gone, page.src) ||
 		Array.some(
 			model.library[page.chapter.series],
-			entry => entry.number === page.chapter.number && Array.contains(entry.gone, page.page)
+			entry => entry.number === page.chapter.number && Array.contains(entry.gone, page.src)
 		)
 	)
 }
@@ -445,7 +445,7 @@ export function chaptersScreen(model: Model, now: DateTime.Utc) {
 						failed: pageFailed(model, page.index, page.src),
 						// Where it was downloaded to.
 						file: Option.flatMap(file, Struct.get('uri')),
-						gone: pageGone(model, page),
+						gone: !HashSet.has(model.loaded, page.index) && pageGone(model, page),
 						// Where it lies in a spread.
 						side: pages.length < 2 ? ('single' as const) : pairSide,
 						visible: at === turn

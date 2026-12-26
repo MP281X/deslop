@@ -434,7 +434,7 @@ function strip<M>(h: WebHost<M>, screen: OpmScreen, reader: NonNullable<OpmScree
 															!page.gone && !page.drawn && Spinner(h, LOADING_PAGE).key('wait'),
 															page.gone && PageGone(h, PAGE_WORDS.gone(page.page)),
 															!page.gone &&
-																!page.failed &&
+																(page.drawn || !page.failed) &&
 																screen
 																	.watch(
 																		Scan(h, {alt: PAGE_WORDS.page(page.page), src: scanPath(page.src)}),

@@ -399,7 +399,7 @@ it('reads on past a page that is gone, as this device or the server heard, and s
 	const known = {...open(chapter), gone: HashSet.make('253/2')}
 	const listed = {
 		...open(chapter),
-		library: indexLibrary([ChapterEntry.make(Struct.assign(entry(chapter), {gone: [1]}))])
+		library: indexLibrary([ChapterEntry.make(Struct.assign(entry(chapter), {gone: ['253/2']}))])
 	}
 	for (const model of [known, listed]) {
 		const saved = visibleSaves(moved(imageOf(model, {aspect: 0.7, index: 0, src: '253/1'}), 1))

@@ -90,8 +90,8 @@ export class ChapterEntry extends Schema.Class<ChapterEntry, {readonly brand: un
 	...ChapterIdentity.fields,
 	// Its first page, unless that is gone.
 	cover: Schema.OptionFromOptionalKey(Schema.String),
-	// The pages their host no longer has, counted from zero.
-	gone: Schema.Array(Schema.Natural).pipe(
+	// The addresses of the pages their host no longer has.
+	gone: Schema.Array(Schema.String).pipe(
 		Schema.withConstructorDefault(Effect.succeed([])),
 		Schema.withDecodingDefaultTypeKey(Effect.succeed([]))
 	),

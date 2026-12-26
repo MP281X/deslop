@@ -9,11 +9,11 @@ const discoveryRound = Effect.fnUntraced(function* (
 	sources: ReturnType<typeof chapterSources>,
 	saved: readonly ChapterIdentity[],
 	due: readonly SourceKind[],
-	confirmed: readonly ChapterRepair[]
+	confirmed: readonly ChapterRepair[],
+	gone: HashSet.HashSet<string>
 ) {
 	const now = yield* DateTime.now
 	const known = HashSet.fromIterable(saved)
-	const gone = HashSet.fromIterable(Array.map(confirmed, Struct.get('src')))
 	// A saved chapter is read again only for a repair.
 	const settled = HashSet.difference(known, HashSet.fromIterable(Array.map(confirmed, Struct.get('chapter'))))
 	const releases = yield* sources.releases
@@ -79,7 +79,12 @@ export const makeDiscovery = Effect.gen(function* () {
 			return true
 		}),
 		// Reads the readers, and the indexes that are due or may have a dead page.
-		round: (saved: readonly ChapterIdentity[], due: readonly SourceKind[], dead: readonly ChapterRepair[]) =>
-			discoveryRound(sources, saved, due, dead)
+		// A source that offers any of the pages known to be `gone` is passed over.
+		round: (
+			saved: readonly ChapterIdentity[],
+			due: readonly SourceKind[],
+			dead: readonly ChapterRepair[],
+			gone: HashSet.HashSet<string>
+		) => discoveryRound(sources, saved, due, dead, gone)
 	}
 })

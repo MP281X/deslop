@@ -1,4 +1,18 @@
-import {Array, Context, DateTime, Duration, Effect, Layer, Option, Queue, Schema, Stream, Struct, pipe} from 'effect'
+import {
+	Array,
+	Context,
+	DateTime,
+	Duration,
+	Effect,
+	HashSet,
+	Layer,
+	Option,
+	Queue,
+	Schema,
+	Stream,
+	Struct,
+	pipe
+} from 'effect'
 
 import {Digest} from 'effect/crypto'
 import {Reactivity} from 'effect/reactivity'
@@ -42,14 +56,18 @@ export class Chapters extends Context.Service<Chapters>()('@deslop/opm/chapters/
 				AND NOT EXISTS (SELECT 1 FROM gone_pages WHERE src = ${request.src})
 			`
 		})
-		const gonePages = SqlSchema.findAll({
-			Request: Schema.Void,
-			Result: Schema.Struct({...ChapterIdentity.fields, src: Schema.String}),
-			execute: () => sql`
+		const gonePages = Effect.flatMap(
+			sql`
 				SELECT series, number, src FROM chapters
 				JOIN json_each(CASE WHEN json_valid(pages) THEN pages ELSE '[]' END) AS page
 				JOIN gone_pages ON gone_pages.src = page.value
-			`
+			`,
+			readable(Schema.Struct({...ChapterIdentity.fields, src: Schema.String}))
+		)
+		const goneAddresses = SqlSchema.findAll({
+			Request: Schema.Void,
+			Result: Schema.Struct({src: Schema.String}),
+			execute: () => sql`SELECT src FROM gone_pages`
 		})
 		// Noted for good, so its host is never asked for it again, and shown as missing.
 		const lose = Effect.fn('Chapters.lose')(function* (src: string) {
@@ -94,9 +112,10 @@ export class Chapters extends Context.Service<Chapters>()('@deslop/opm/chapters/
 			for (const kind of due) yield* rest(SourceRest.make({kind, until: DateTime.addDuration(now, RESTS[kind])}))
 			// With the indexes, every page that is gone is looked for elsewhere.
 			const lost = Array.contains(due, 'indexes')
-				? Array.map(yield* gonePages(), page => ChapterRepair.make({chapter: keyOf(page), src: page.src}))
+				? Array.map(yield* gonePages, page => ChapterRepair.make({chapter: keyOf(page), src: page.src}))
 				: dead
-			const round = yield* discovery.round(current, due, lost)
+			const gone = HashSet.fromIterable(Array.map(yield* goneAddresses(), Struct.get('src')))
+			const round = yield* discovery.round(current, due, lost, gone)
 			const changed = Array.isReadonlyArrayNonEmpty(round.fresh) || Array.isReadonlyArrayNonEmpty(round.revisions)
 			const changes = Effect.gen(function* () {
 				for (const chapter of round.fresh) yield* insertChapter(chapter)

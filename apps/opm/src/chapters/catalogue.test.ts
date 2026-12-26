@@ -25,7 +25,7 @@ it.effect(
 
 it('gives no cover to a chapter whose first page is gone', () => {
 	const covers = Array.map(
-		['', '1', '0'],
+		['', '\\"b\\"', '\\"a\\"'],
 		gone =>
 			Schema.decodeSync(Schema.fromJsonString(EntryRow))(
 				`{"cover":"a","gone":"[${gone}]","number":3,"pageCount":2,"postedAt":null,"series":"manga","title":""}`

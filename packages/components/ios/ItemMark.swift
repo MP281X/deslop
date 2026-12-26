@@ -114,9 +114,13 @@ struct MarkPicture<Rest: View>: View {
             return
           } catch {
             if Task.isCancelled || known != nil { return }
-            // The app says when to ask again; one the page fetches itself is asked for again for as long as it is on screen.
-            guard fetch != nil else { return lost?.tell(id, source, error is PictureGone) ?? () }
-            missing = source
+            // Asked for again for as long as it is on screen, unless the app, once told, says to wait or it is gone.
+            if fetch == nil {
+              lost?.tell(id, source, error is PictureGone)
+              if error is PictureGone { return }
+            } else {
+              missing = source
+            }
           }
           try? await Task.sleep(for: .seconds(10))
         }
