@@ -1,13 +1,9 @@
 # template-app
 
-`vp run build` in the app builds the parts it has into `dist/`, for one npm package. Run `vp run preview` to build and serve them without the iPhone app. Common service commands live in the [runtime contract](../../packages/runtime/README.md).
-
-A part exists when its files are there: `src/web` for a page, `src/iphone` for an iPhone app, and a feature's `mcp.ts` for its tools and their views. `vp run check` names what the manifest lacks or no longer needs.
+Install: `npm install --global @deslop/template-app && template-app service install --domain <domain>` (see [runtime](../../packages/runtime/README.md)).
 
 <!-- part: iphone -->
 
-On a Mac, set `EXPO_PUBLIC_APP_URL` in the app's `.env` to the server's HTTPS origin (defaults to `https://template-app.mp281x.xyz`), then follow [iPhone builds](../../packages/runtime/README.md#iphone-builds). Expo runs locally; there is no Expo account or service. A link such as `template-app:///?tile=first` opens that tile.
-
-The iPhone uses Gateway's tailnet identity or GitHub sign-in. For GitHub, having an iPhone app registers the app slug and signed bundle IDs with Gateway. Set `EXPO_PUBLIC_GATEWAY_URL` in the app's `.env` for a different Gateway HTTPS origin; it defaults to `https://gateway.mp281x.xyz`.
+Expo runs locally; there is no Expo account or service. See [iPhone builds](../../packages/runtime/README.md#iphone-builds).
 
 <!-- end part -->
