@@ -63,21 +63,17 @@ export const PicturesWidget = widgetOf(
 // How many pictures the largest size draws.
 export const PICTURES = 12
 
-function worstOf(all: readonly Health[]) {
-	const held = HashSet.fromIterable(all)
-	return pipe(
-		['broken', 'odd'] as const,
-		Array.findFirst(health => HashSet.has(held, health)),
-		Option.getOrElse(Function.constant('fine' as const))
-	)
-}
-
 // The day of a wall, hour by hour: how busy its tiles were on average, and the worst health among them.
 export function dayBeats(tiles: readonly Tile[]) {
 	return Array.makeBy(HOURS, at => {
 		const hours = Array.getSomes(Array.map(tiles, tile => Array.get(tile.hours, at)))
+		const held = HashSet.fromIterable(Array.map(hours, Struct.get('health')))
 		return {
-			health: worstOf(Array.map(hours, Struct.get('health'))),
+			health: pipe(
+				['broken', 'odd'] as const,
+				Array.findFirst(health => HashSet.has(held, health)),
+				Option.getOrElse(Function.constant('fine' as const))
+			),
 			much: pipe(
 				Array.map(hours, hour => Number.min(1, hour.much / MOST)),
 				Number.sumAll,
@@ -99,8 +95,8 @@ export function figureWidget(
 	calm: {readonly figure: string; readonly words: string},
 	beats: (typeof FigureWidget.Type)['scene']['beats'] = dayBeats(tiles)
 ): typeof FigureWidget.Type {
-	const health = worstOf(Array.map(tiles, Struct.get('health')))
-	const shown = Array.map(Wall.ranked(Wall.make({tiles})), tile => ({
+	const drawn = Wall.drawn(Wall.make({tiles}))
+	const shown = Array.map(drawn, tile => ({
 		...TileMark.match(Tile.face(tile), {
 			App: mark => pictured(Record.get<string, string>(appMarks, mark.app)),
 			Brand: mark => pictured(Option.some(brandMarks[mark.brand])),
@@ -120,12 +116,12 @@ export function figureWidget(
 		)
 	}))
 	return pipe(
-		tiles,
-		Array.findFirst(tile => health !== 'fine' && tile.health === health),
+		Array.head(drawn),
+		Option.filter(tile => tile.health !== 'fine'),
 		Option.match({
 			onNone: () => ({
 				link: '/',
-				scene: {...calm, beats, health, tiles: shown},
+				scene: {...calm, beats, health: 'fine' as const, tiles: shown},
 				spoken: `${calm.figure} ${calm.words}`
 			}),
 			onSome: tile => ({
@@ -133,7 +129,7 @@ export function figureWidget(
 				// How far from its usual says enough large. Any other number needs its words.
 				scene: {
 					beats,
-					health,
+					health: tile.health,
 					tiles: shown,
 					...(String.endsWith(tile.figure, '×')
 						? {figure: tile.figure, words: tile.name}

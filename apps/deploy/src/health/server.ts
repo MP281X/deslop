@@ -1,7 +1,6 @@
 import {
 	Array,
 	Cache,
-	Config,
 	Context,
 	DateTime,
 	Duration,
@@ -26,7 +25,7 @@ import {sharedRead} from '@deslop/runtime/server/shared-read'
 import {detached} from '@deslop/runtime/shared/spans'
 import {watchWall} from '@deslop/runtime/shared/wall'
 
-import {readReleases} from './releases.ts'
+import {releaseReader} from './releases.ts'
 import {familyOf, pastOf, standsOf} from './tiles.ts'
 import type {Reads, Stand} from './tiles.ts'
 import {causeOf, troublesOf} from './trouble.ts'
@@ -77,7 +76,7 @@ function newestOf<E>(stands: Stream.Stream<readonly Stand[], E>) {
 // How the machine, its apps and its helpers stand, worked out once for the web, the iPhone, the tools and the alerts.
 export class MachineHealth extends Context.Service<MachineHealth>()('@deslop/deploy/health/server/MachineHealth', {
 	make: Effect.gen(function* () {
-		const home = yield* Config.String('HOME')
+		const releases = yield* releaseReader
 		const inventory = yield* Inventory
 		const metrics = yield* Metrics
 		// What the machine runs out of, from its stored history alone, so a restart changes nothing.
@@ -116,7 +115,7 @@ export class MachineHealth extends Context.Service<MachineHealth>()('@deslop/dep
 				const short = yield* pressure
 				return {
 					...(yield* Effect.all(
-						{history: metrics.read(Duration.days(1)), releases: readReleases(home)},
+						{history: metrics.read(Duration.days(1)), releases: releases()},
 						{concurrency: 'unbounded'}
 					)),
 					pressure: {
@@ -134,7 +133,14 @@ export class MachineHealth extends Context.Service<MachineHealth>()('@deslop/dep
 		}) {
 			const troubles = yield* check(read.snapshot.items, read.starts, yield* DateTime.now)
 			const causes = yield* readCauses(run => Cache.get(logs, run), read.snapshot, troubles)
-			return {...read.day, causes, past: Option.none(), snapshot: read.snapshot, troubles} satisfies Reads
+			return {
+				...read.day,
+				causes,
+				past: Option.none(),
+				snapshot: read.snapshot,
+				starts: read.starts,
+				troubles
+			} satisfies Reads
 		})
 		const reads = yield* pipe(
 			Stream.zipLatestAll(
@@ -184,6 +190,8 @@ export class MachineHealth extends Context.Service<MachineHealth>()('@deslop/dep
 				{attributes: {'rpc.stream': true}}
 			),
 			pressure,
+			// A named read may follow an install immediately, before the next refresh of the wall.
+			releases,
 			watch: (asked: Option.Option<WallRange>) =>
 				watchWall(
 					pipe(

@@ -86,7 +86,7 @@ export class Notes extends Context.Service<Notes>()('@deslop/stash/notes/server/
 			// The same photo shared again is the same bytes; one encoded again is not recognised.
 			const identity = imageKey(yield* asNotesError(digest.digestHex(Digest.sha256, bytes)))
 			// Shown from the start, also while the read waits or fails.
-			const shown = yield* asNotesError(files.stage([Image.make({bytes, type: input.type})]))
+			const shown = yield* asNotesError(files.stage(input.id, [Image.make({bytes, type: input.type})]))
 			return yield* pipe(
 				Effect.gen(function* () {
 					// Removal holds the same permit, so an upload either lands before it or finds its id retired.
@@ -109,6 +109,17 @@ export class Notes extends Context.Service<Notes>()('@deslop/stash/notes/server/
 				asNotesError
 			)
 		})
+
+		// Publish only complete folders. The committed row is the pointer, even after a crash.
+		const publish = Effect.fnUntraced(function* (
+			id: NoteId,
+			images: readonly Image[],
+			write: (staged: Effect.Success<ReturnType<typeof files.stage>>) => ReturnType<typeof writes.read>
+		) {
+			const staged = yield* asNotesError(files.stage(id, images))
+			const replaced = yield* publication(id, write(staged))
+			yield* Effect.transposeOption(Option.map(replaced, files.discard))
+		}, Effect.scoped)
 
 		// The note, or the failure of an id no note has.
 		function get(id: NoteId) {
@@ -152,23 +163,22 @@ export class Notes extends Context.Service<Notes>()('@deslop/stash/notes/server/
 				if (Option.isSome(yield* writes.findNote(input.id))) return {id: input.id, inserted: false}
 				return yield* Effect.scoped(receive(input))
 			}, withReactivity),
+			entitle: Effect.fn('Notes.entitle')(writes.entitle, withReactivity),
 			fail: writes.fail,
 			findNote: writes.findNote,
 			get,
+			illustrate: Effect.fn('Notes.illustrate')(
+				(note: Note, images: readonly Image[]) => publish(note.id, images, staged => writes.illustrate(note, staged)),
+				withReactivity
+			),
 			picture: Effect.fn('Notes.picture')((id: NoteId, position: number, asked: Asked = WHOLE) =>
 				asNotesError(files.read({noteId: id, position}, asked, effect => publication(id, effect)))
 			),
-			// Publish only complete, immutable folders. The committed row is the pointer, even after a crash.
 			read: Effect.fn('Notes.read')(
-				function* (
+				(
 					id: NoteId,
 					input: Omit<Parameters<typeof writes.read>[1], 'pictures'> & {readonly pictures: readonly Image[]}
-				) {
-					const staged = yield* asNotesError(files.stage(input.pictures))
-					const replaced = yield* publication(id, writes.read(id, {...input, pictures: staged}))
-					yield* Effect.transposeOption(Option.map(replaced, files.discard))
-				},
-				Effect.scoped,
+				) => publish(id, input.pictures, staged => writes.read(id, {...input, pictures: staged})),
 				withReactivity
 			),
 			// Deletes a note and its files for good, retiring its id so queued resends do not bring it back, also for a share deleted while it was on its way; one already gone fails.

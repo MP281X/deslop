@@ -185,6 +185,10 @@ export function section(draft: Draft, found: Found, options: {top: boolean}) {
 			[
 				`${options.top ? '#' : '##'} ${found.extraction.title}`,
 				Array.join(Array.getSomes([found.extraction.author, Option.some(found.extraction.url)]), ' · '),
+				// Said before the words, so a long answer's first piece says it.
+				Option.exists(found.video, video => Array.isReadonlyArrayEmpty(video.stills))
+					? '_The stills of this video are missing: they could not be fetched._'
+					: '',
 				pipe(
 					found.extraction.image,
 					Option.filter(() => Option.isNone(String.match(found.extraction.text, /!\[[^\]]*\]\(https?:\/\//u))),

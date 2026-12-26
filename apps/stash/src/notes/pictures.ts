@@ -1,4 +1,19 @@
-import {Array, Boolean, Effect, FileSystem, Function, HashSet, Option, Path, Schema, Struct, pipe} from 'effect'
+import {
+	Array,
+	Boolean,
+	Effect,
+	Equal,
+	FileSystem,
+	Function,
+	HashSet,
+	Number,
+	Option,
+	Path,
+	Schema,
+	String,
+	Struct,
+	pipe
+} from 'effect'
 
 import {Digest} from 'effect/crypto'
 import type {SqlClient} from 'effect/sql'
@@ -62,7 +77,12 @@ export function pictureRows(sql: SqlClient.SqlClient) {
 					}))
 				)
 			}
-			return Option.map(previous, Struct.get('folder'))
+			// What goes with it, unless these joined it.
+			return pipe(
+				previous,
+				Option.map(Struct.get('folder')),
+				Option.filter(folder => !Option.exists(input, staged => staged.folder === folder))
+			)
 		})
 	}
 }
@@ -190,6 +210,41 @@ export const pictureFiles = Effect.fnUntraced(function* (sql: SqlClient.SqlClien
 		)
 	})
 
+	const listPictures = SqlSchema.findAll({
+		Request: NoteId,
+		Result: Schema.Struct({folder: Folder, position: Schema.Int}),
+		execute: id =>
+			sql`SELECT position, coalesce(folder, noteId) AS folder FROM note_pictures WHERE noteId = ${id} ORDER BY position`
+	})
+	// The pictures a note has where these start with them, so they can join its folder and one shown already keeps its address.
+	const standing = Effect.fnUntraced(function* (noteId: NoteId, input: readonly Image[]) {
+		const kept = yield* listPictures(noteId)
+		return Equal.equals(
+			yield* Effect.forEach(kept, row => Effect.option(fs.readFile(fileOf(row, {noteId, position: row.position}))), {
+				concurrency: 4
+			}),
+			pipe(
+				input,
+				Array.take(kept.length),
+				Array.map(image => Option.some(image.bytes))
+			)
+		)
+			? kept
+			: []
+	})
+
+	// Removes the pictures of a folder that no row of its note names, with their small copies.
+	const trim = Effect.fnUntraced(function* (noteId: NoteId, folder: string) {
+		const saved = (yield* listPictures(noteId)).length
+		for (const name of yield* fs.readDirectory(path.join(directory, folder))) {
+			if (
+				Option.exists(Number.parse(Array.headNonEmpty(String.split(name, '-'))), Number.isGreaterThanOrEqualTo(saved))
+			) {
+				yield* fs.remove(path.join(directory, folder, name), {force: true})
+			}
+		}
+	})
+
 	const listTiles = SqlSchema.findAll({
 		Request: Schema.Void,
 		Result: Schema.Struct({folder: Folder, noteId: NoteId, position: Schema.Int}),
@@ -210,22 +265,32 @@ export const pictureFiles = Effect.fnUntraced(function* (sql: SqlClient.SqlClien
 				drawSmall(key, asked, asked.draw.value, hold)
 			)
 		}),
-		// The pictures of a read not saved yet. Their folder goes with the scope unless a note's committed row names it by then.
-		stage: Effect.fnUntraced(function* (input: readonly Image[]) {
+		// The pictures of a read not saved yet. What no committed row names by then goes with the scope.
+		stage: Effect.fnUntraced(function* (noteId: NoteId, input: readonly Image[]) {
 			if (!Array.isReadonlyArrayNonEmpty(input)) return Option.none<Staged>()
-			const folder = yield* Effect.acquireRelease(
-				Effect.map(fs.makeTempDirectory({directory, prefix: '.read-'}), path.basename),
-				made =>
-					owner(made).pipe(
-						Effect.flatMap(Option.match({onNone: () => discard(made), onSome: () => Effect.void})),
-						Effect.ignore({log: 'Warn', message: 'A picture folder that may be unused stays until the next start'})
+			const kept = yield* standing(noteId, input)
+			const folder = yield* Array.isReadonlyArrayNonEmpty(kept)
+				? Effect.acquireRelease(Effect.succeed<string>(Array.headNonEmpty(kept).folder), joined =>
+						Effect.ignore(trim(noteId, joined), {
+							log: 'Warn',
+							message: 'A picture that may be unused stays with its note'
+						})
 					)
-			)
-			// oxlint-disable-next-line @deslop/lint/isolate-item-failure -- The folder is committed as a unit, and goes with its scope on any failed write.
-			yield* Effect.forEach(
+				: Effect.acquireRelease(Effect.map(fs.makeTempDirectory({directory, prefix: '.read-'}), path.basename), made =>
+						owner(made).pipe(
+							Effect.flatMap(Option.match({onNone: () => discard(made), onSome: () => Effect.void})),
+							Effect.ignore({log: 'Warn', message: 'A picture folder that may be unused stays until the next start'})
+						)
+					)
+			yield* pipe(
 				input,
-				(image, position) => fs.writeFile(path.join(directory, folder, `${position}`), image.bytes, {mode: 0o600}),
-				{concurrency: 4, discard: true}
+				Array.drop(kept.length),
+				// oxlint-disable-next-line @deslop/lint/isolate-item-failure -- The folder is committed as a unit, and a new one goes with its scope on any failed write.
+				Effect.forEach(
+					(image, index) =>
+						fs.writeFile(path.join(directory, folder, `${kept.length + index}`), image.bytes, {mode: 0o600}),
+					{concurrency: 4, discard: true}
+				)
 			)
 			return Option.some<Staged>({
 				fingerprint: yield* digest.digestHex(Digest.sha256, Array.headNonEmpty(input).bytes),
