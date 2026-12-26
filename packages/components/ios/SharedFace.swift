@@ -48,7 +48,7 @@ struct TileShares: View {
   var body: some View {
     GeometryReader { room in
       let parts = tile.parts ?? []
-      let count = min(parts.count, max(1, Int(room.size.height / 17)))
+      let count = min(parts.count, max(2, Int(room.size.height / 20)))
       let row = min(room.size.height / CGFloat(max(1, count)), 40)
       VStack(spacing: 0) {
         ForEach(Array(parts.prefix(count).enumerated()), id: \.offset) { _, part in
