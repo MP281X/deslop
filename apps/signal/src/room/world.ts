@@ -132,7 +132,7 @@ export class World {
 		})
 	}
 
-	// Whatever the past turns out to have been, the enemy glides there instead of jumping.
+	// Whatever the past turns out to have been, the enemy glides there instead of jumping; one that came back starts anew.
 	private correct(change: () => void) {
 		const before: Foe = this.timeline.foe
 		change()
@@ -140,7 +140,7 @@ export class World {
 		const x = this.off.x + before.x - after.x
 		const z = this.off.z + before.z - after.z
 		this.off =
-			Math.hypot(x, z) > 4 || (before.action === 'fallen') !== (after.action === 'fallen')
+			Math.hypot(x, z) > 4 || (before.action === 'fallen' && after.action !== 'fallen')
 				? NOWHERE
 				: {x, yaw: wrap(this.off.yaw + before.yaw - after.yaw), z}
 	}
