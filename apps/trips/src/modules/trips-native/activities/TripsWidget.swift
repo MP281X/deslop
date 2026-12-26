@@ -85,16 +85,19 @@ private struct Journey: View {
   var body: some View {
     GeometryReader { space in
       let unit = Self.unit(family, in: space.size)
-      let from = CGPoint(x: unit * 0.17, y: unit * 0.23)
-      let to = CGPoint(x: unit * 0.42, y: unit * 0.76)
       let row = 24 + large + small * 1.6
       let shown = Array(later.prefix(max(0, Int((space.size.height - unit) / row))))
       let each = shown.isEmpty ? 0 : (space.size.height - unit) / CGFloat(shown.count)
+      // Alone, it goes from the top to the bottom.
+      let end = shown.isEmpty ? space.size.height : unit
+      let from = CGPoint(x: unit * 0.17, y: unit * 0.23)
+      let bend = CGPoint(x: unit * 0.42, y: unit * 0.76 - 30)
+      let to = CGPoint(x: bend.x, y: end - unit * 0.24)
       // What comes after the next ride, and what is before it, the later one under it.
-      Path { path in path.addLines([CGPoint(x: to.x, y: to.y), CGPoint(x: to.x, y: space.size.height + 10)]) }
+      Path { path in path.addLines([to, CGPoint(x: to.x, y: space.size.height + 10)]) }
         .stroke(shown.isEmpty ? line : .secondary.opacity(0.5), style: StrokeStyle(lineWidth: 13))
       Path { path in
-        path.addLines([CGPoint(x: from.x, y: -10), CGPoint(x: from.x, y: from.y + 8), CGPoint(x: to.x, y: to.y - 30), CGPoint(x: to.x, y: to.y)])
+        path.addLines([CGPoint(x: from.x, y: -10), CGPoint(x: from.x, y: from.y + 8), bend, to])
       }
       .stroke(line, style: StrokeStyle(lineWidth: 13, lineJoin: .round))
       .widgetAccentable()
@@ -104,7 +107,7 @@ private struct Journey: View {
           stop(ride.from, day: ride.day, facts: [ride.failed.map { RideScene.Fact(label: "", value: $0) } ?? ride.post].compactMap(\.self), at: from, in: space.size)
           stop(ride.to, day: nil, facts: ride.failed == nil ? ride.seat : [], at: to, in: space.size)
         }
-        .frame(height: unit)
+        .frame(height: end)
       }
       ForEach(Array(shown.enumerated()), id: \.offset) { at, ride in
         WidgetLink(path: ride.link, spoken: "\(ride.day ?? ""), \(ride.from.place) \(ride.from.time), \(ride.to.place) \(ride.to.time)") {
