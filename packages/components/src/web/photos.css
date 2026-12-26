@@ -306,6 +306,11 @@
 			}
 			> .ui-lightbox-words {
 				padding-block-end: var(--foot);
+
+				/* The focus stops over the buttons. */
+				:is(a, button, [tabindex]) {
+					scroll-margin-block-end: var(--foot);
+				}
 			}
 		}
 		> .ui-lightbox-foot {

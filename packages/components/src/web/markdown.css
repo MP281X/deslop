@@ -81,6 +81,9 @@
 }
 
 /* A colour beside its code within a line. */
+code:has(> .ui-swatch) {
+	white-space: nowrap;
+}
 .ui-swatch {
 	display: inline-block;
 	box-sizing: border-box;
@@ -128,7 +131,8 @@
 		border-bottom: 1px solid var(--line);
 		text-align: start;
 		vertical-align: top;
-		overflow-wrap: normal;
+		/* Only a word wider than its column. */
+		overflow-wrap: break-word;
 	}
 	/* The next part brings its own. */
 	tr:last-child > td {
