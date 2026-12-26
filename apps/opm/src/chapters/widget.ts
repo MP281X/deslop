@@ -2,14 +2,15 @@ import type {DateTime} from 'effect'
 import {Array, Function, HashMap, HashSet, Option, String, Tuple, pipe} from 'effect'
 
 import {noneOf} from '@deslop/components/format'
+import {PICTURES} from '@deslop/runtime/server/widget'
 import type {PicturesWidget} from '@deslop/runtime/server/widget'
 
 import type {ChapterEntry, ProgressPoint} from './contract.ts'
 
-import {indexLibrary, libraryRows, shelfOf} from '#library/screen.ts'
+import {chapterPath, indexLibrary, libraryRows, shelfOf} from '#library/screen.ts'
 import {scanPath} from '#reader/shared.ts'
 
-// The first covers of the shelf the app opens on, which is where a tap leads, as a small widget opens one address.
+// The first covers of the shelf the app opens on. A tap leads there from a small widget, which opens one address, and to the chapter from a larger one.
 export function opmWidget(
 	entries: readonly ChapterEntry[],
 	progress: readonly ProgressPoint[],
@@ -19,19 +20,25 @@ export function opmWidget(
 	const library = indexLibrary(entries)
 	const shelves = {manga: libraryRows(library.manga, now, places), webcomic: libraryRows(library.webcomic, now, places)}
 	const rows = shelfOf(shelves, 'chapters', '', HashSet.empty()).rows
+	const none = noneOf('chapters')
 	return {
 		link: '/',
 		scene: {
+			glance: Option.match(Array.head(rows), {
+				onNone: () => ({brief: '0', detail: Option.none(), title: none}),
+				onSome: row => ({brief: row.badge.label, detail: Option.some(row.word), title: row.title})
+			}),
 			pictures: pipe(
 				rows,
-				Array.take(4),
+				Array.take(PICTURES),
 				Array.map(row => ({
+					link: chapterPath(row.identity, 'chapters'),
 					name: row.badge.label,
 					// Only a scan this server hands out.
 					path: pipe(Option.fromUndefinedOr(row.cover), Option.map(scanPath), Option.filter(String.startsWith('/')))
 				}))
 			)
 		},
-		spoken: Option.match(Array.head(rows), {onNone: Function.constant(noneOf('chapters')), onSome: row => row.title})
+		spoken: Option.match(Array.head(rows), {onNone: Function.constant(none), onSome: row => row.title})
 	}
 }

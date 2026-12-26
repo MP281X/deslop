@@ -1,4 +1,4 @@
-import {DateTime, Function, Option, Schema, pipe} from 'effect'
+import {Array, DateTime, Function, Option, Schema, String, Struct, pipe} from 'effect'
 
 import {dayOf, isSameDay, noneOf} from '@deslop/components/format'
 import {widgetOf} from '@deslop/runtime/server/widget'
@@ -14,43 +14,77 @@ class Stop extends Schema.Class<Stop, {readonly brand: unique symbol}>('trips/St
 	time: Schema.String
 }) {}
 
-// The next ride, and the day it leaves where that isn't today.
+class Fact extends Schema.Class<Fact, {readonly brand: unique symbol}>('trips/Fact')({
+	label: Schema.String,
+	value: Schema.String
+}) {}
+
+// The rides to come, the next one first: a larger size draws more of them.
 export const TripsWidget = widgetOf(
 	Schema.Struct({
-		ride: Schema.OptionFromOptionalKey(
+		rides: Schema.Array(
 			Schema.Struct({
+				// The day it leaves, where that isn't today.
 				day: Schema.OptionFromOptionalKey(Schema.String),
-				// It won't run, or can't be reached.
-				failed: Schema.Boolean,
+				// Why it won't run, or can't be reached.
+				failed: Schema.OptionFromOptionalKey(Schema.String),
 				from: Stop,
+				link: Schema.String,
+				// Where to stand, as far as it is known.
+				post: Schema.OptionFromOptionalKey(Fact),
+				// Where to sit.
+				seat: Schema.Array(Fact),
+				symbol: Schema.String,
 				to: Stop
 			})
 		)
 	})
 )
 
+// How many rides the largest size draws.
+const RIDES = 7
+
 function stopOf(place: Place, time: string, was: Option.Option<string>) {
 	return Stop.make({late: Option.isSome(was), place: Option.getOrElse(place.city, () => place.name), time})
 }
 
 export function tripsWidget(rides: RideList, now: DateTime.Utc): typeof TripsWidget.Type {
-	return pipe(
-		itinerary(rides, now).next,
-		Option.filter(leg => !leg.past && !afterArrival(leg.ride, now)),
-		Option.match({
-			onNone: () => ({link: '/', scene: {ride: Option.none()}, spoken: noneOf('trips')}),
-			onSome: leg => {
-				const from = stopOf(leg.ride.from, leg.departs, leg.departsWas)
-				const to = stopOf(leg.ride.to, leg.arrives, leg.arrivesWas)
-				// The day at the station it leaves from, as its time is.
-				const departs = DateTime.makeZonedUnsafe(leg.departsAt, {timeZone: leg.ride.from.timeZone})
-				const day = Option.liftPredicate(dayOf(departs, now), () => !isSameDay(departs, now))
-				return {
-					link: `/day/${leg.id}`,
-					scene: {ride: Option.some({day, failed: Option.isSome(leg.failed), from, to})},
-					spoken: `${from.place} ${from.time} to ${to.place} ${to.time}${Option.match(day, {onNone: Function.constant(''), onSome: on => `, ${on}`})}`
-				}
+	const board = itinerary(rides, now)
+	const coming = pipe(
+		board.ahead,
+		Array.flatMap(Struct.get('legs')),
+		// From the ride Trips opens on, so none that gave way to it.
+		Array.dropWhile(leg => !Option.exists(board.next, next => next.id === leg.id)),
+		Array.filter(leg => !leg.past && !afterArrival(leg.ride, now)),
+		Array.take(RIDES),
+		Array.map(leg => {
+			// The day at the station it leaves from, as its time is.
+			const departs = DateTime.makeZonedUnsafe(leg.departsAt, {timeZone: leg.ride.from.timeZone})
+			return {
+				day: Option.liftPredicate(dayOf(departs, now), () => !isSameDay(departs, now)),
+				failed: leg.failed,
+				from: stopOf(leg.ride.from, leg.departs, leg.departsWas),
+				link: `/day/${leg.id}`,
+				post: Option.firstSomeOf([
+					Option.map(leg.gate, gate => Fact.make({label: leg.post, value: gate.value})),
+					Option.map(leg.seen, seen => Fact.make({label: `Last ${String.toLowerCase(leg.post)}`, value: seen.value}))
+				]),
+				seat: Array.getSomes([
+					Option.map(leg.coach, value => Fact.make({label: 'Coach', value})),
+					Option.map(leg.seat, value => Fact.make({label: 'Seat', value}))
+				]),
+				symbol: leg.symbol,
+				to: stopOf(leg.ride.to, leg.arrives, leg.arrivesWas)
 			}
 		})
 	)
+	return {
+		link: pipe(Array.head(coming), Option.map(Struct.get('link')), Option.getOrElse(Function.constant('/'))),
+		scene: {rides: coming},
+		spoken: Option.match(Array.head(coming), {
+			onNone: () => noneOf('trips'),
+			onSome: ride =>
+				`${ride.from.place} ${ride.from.time} to ${ride.to.place} ${ride.to.time}${Option.match(ride.day, {onNone: Function.constant(''), onSome: on => `, ${on}`})}`
+		})
+	}
 }

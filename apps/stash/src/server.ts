@@ -1,6 +1,6 @@
 import {NodeDns} from '@effect/platform-node'
 
-import {Effect, Layer, Option, Struct, pipe} from 'effect'
+import {Effect, Layer, Option} from 'effect'
 
 import {AiGateway} from '@deslop/runtime/server/ai'
 import {runApp} from '@deslop/runtime/server/cli'
@@ -45,11 +45,10 @@ runApp({
 		layerWidget(
 			PicturesWidget,
 			Effect.map(Listing, listing =>
-				pipe(
-					// Enough of the newest that four of them have a picture.
-					listing.list({limit: 24, offset: 0, query: '', status: Option.none()}),
-					Effect.map(Struct.get('items')),
-					Effect.map(stashWidget)
+				Effect.map(
+					// Enough of the newest that the largest size is full of pictures.
+					listing.list({limit: 48, offset: 0, query: '', status: Option.none()}),
+					stashWidget
 				)
 			)
 		),
