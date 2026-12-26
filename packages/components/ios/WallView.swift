@@ -231,9 +231,10 @@ struct WallView: ExpoSwiftUI.View {
     .ignoresSafeArea(edges: pose?.across == true ? .bottom : .vertical)
     .background {
       // Only a view that reaches under the clock is told where it is.
-      Color(uiColor: .systemGroupedBackground).ignoresSafeArea().onGeometryChange(for: CGFloat.self) { screen in
+      Color(uiColor: .systemGroupedBackground).onGeometryChange(for: CGFloat.self) { screen in
         screen.size.height - (screen.reservedRegions(kind: .occlusion).map(\.frame.maxY).max() ?? 0)
       } action: { clockFoot = $0 }
+      .ignoresSafeArea()
     }
     .modifier(TileAlerts(tile: asker, props: props, asking: $asking, shows: inPlace && root != nil))
   }
