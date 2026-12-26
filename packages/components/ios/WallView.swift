@@ -45,20 +45,30 @@ struct WallTile: Decodable, Equatable, Identifiable {
     let value: String
   }
 
-  // A further number, over its own day.
-  struct Measure: Decodable, Equatable {
-    let figure: String
-    let hours: [Hour]
-    // When its highest bar stood. None from an older JS bundle or when flat.
-    let peak: String?
-    let symbol: String?
-    let words: String
+  // Ordered by TypeScript. Keep the rows in the same snapshot as the wall: the pager
+  // can still be showing a deleted tile as its sheet slides away.
+  struct Row: Decodable, Equatable, Identifiable {
+    enum Content: Decodable, Equatable {
+      case name, figure
+      case cause(text: String)
+      case facts(items: [Fact])
+      case day(title: String, height: CGFloat, peak: String?, measure: Int?)
+      case measure(name: String, value: String, symbol: String?)
+      case share(index: Int, gap: CGFloat?)
+      case actions(paste: Bool, link: LinkLabel?, alone: Bool)
+    }
+    let id: String
+    let content: Content
+  }
+
+  struct LinkLabel: Decodable, Equatable {
+    let url: String
+    let label: String
+    let symbol: String
   }
 
   // One of those who share what it counts, in its own colour where it is an app. `share` is from 0 to 1.
   struct Part: Decodable, Equatable {
-    // It begins the shares of another whole.
-    let apart: Bool?
     let color: String?
     let icon: Icon?
     let name: String
@@ -76,40 +86,29 @@ struct WallTile: Decodable, Equatable, Identifiable {
 
   // A symbol on its mark's corner.
   let badge: String?
-  let cause: String?
+  let card: [Row]
   // Its last 24 hours as squares, a character to a quarter of an hour, in place of its hours.
   let cells: String?
   let color: String?
-  // One of its further numbers draws its own hours. None from an app whose own part is older than this view.
-  let counted: Bool?
   let dimmed: Bool
-  let facts: [Fact]
   let figure: String
   let health: Health
-  // The tiles that stand inside it.
-  let held: [WallTile]
   let hours: [Hour]
   let icon: Icon
   let id: String
-  let measures: [Measure]
+  let measures: [[Hour]]
   let name: String
   // A page without an app of its own, lower than the others.
   let page: Bool
   // What broke it stopped by itself and nothing has shown it solved.
   let past: Bool
-  // None from an app whose own part is older than this view.
-  let parts: [Part]?
-  // When the highest bar of `hours` stood. None from an older JS bundle or when flat.
-  let peak: String?
+  let parts: [Part]
   let removal: Removal?
   // On the wall it shows its first further number and who shares it.
   let shared: Bool
   // It stands under the others, its mark over a small graph.
   let small: Bool
   let spoken: String
-  // Takes what the clipboard holds.
-  let takes: Bool
-  let url: String?
   let words: String
 
   var tone: Color { health.tone ?? .primary }
@@ -118,8 +117,6 @@ struct WallTile: Decodable, Equatable, Identifiable {
   // It only holds the place of one on its way.
   var waits: Bool { name.isEmpty }
 
-  // The tile an id opens: itself, or one that stands inside it.
-  func opened(_ id: String) -> WallTile { held.first { $0.id == id } ?? self }
 }
 
 // Where the tiles lie, worked out by the shared description: how many columns, the piece the first one takes and how many columns the last one runs over.
@@ -138,6 +135,8 @@ struct WallPlan: Decodable, Equatable {
 
 final class WallProps: UIBaseViewProps {
   @Field var accent = ""
+  @Field var cancel = ""
+  @Field var okay = ""
   @Field var failure = ""
   @Field var ink = ""
   @Field var narrow = ""
@@ -194,8 +193,7 @@ struct WallView: ExpoSwiftUI.View {
   private var wide: Bool { pose?.wide == true }
   private var tabletop: Bool { pose?.tabletop == true }
   private var plan: WallPlan { inPlace && wide ? plans.wide : beside.isEmpty ? plans.narrow : .one }
-  // The tile on the wall that is opened, or that holds the opened one.
-  private var root: WallTile? { holder(of: opened) }
+  private var root: WallTile? { tiles.first { $0.id == opened } }
   private var beside: String { inPlace ? root?.id ?? "" : "" }
   private var asks: Bool { root != nil && (asking != nil || !props.failure.isEmpty) }
 
@@ -232,19 +230,12 @@ struct WallView: ExpoSwiftUI.View {
 
   private var liveSheet: SheetCard? {
     guard let root else { return nil }
-    return SheetCard(root: root, opened: opened, peers: peers(for: root))
+    return SheetCard(current: root, peers: tiles)
   }
-
-  private func holder(of id: String) -> WallTile? { tiles.first { tile in tile.id == id || tile.held.contains { $0.id == id } } }
 
   private func show(_ id: String) {
-    if inPlace, holder(of: id)?.id != root?.id { turn += 1 }
+    if inPlace, id != opened { turn += 1 }
     opened = id
-  }
-
-  // The cards a sideways swipe moves between: the wall's tiles, or the tiles held inside one.
-  private func peers(for root: WallTile) -> [WallTile] {
-    root.id == opened ? tiles : root.held
   }
 
   // Keeps one view identity for the open card across swipes, and lets a tile tapped from the closed wall morph into it.
@@ -257,7 +248,7 @@ struct WallView: ExpoSwiftUI.View {
 
   // The tile a question stands for.
   private var asker: WallTile? {
-    asking.flatMap { id in tiles.first { $0.id == id } ?? root?.held.first { $0.id == id } }
+    asking.flatMap { id in tiles.first { $0.id == id } }
   }
 
   private var page: some View {
@@ -285,7 +276,7 @@ struct WallView: ExpoSwiftUI.View {
   private var tabletopStage: some View {
     if inPlace, let root {
       OpenedPager(
-        peers: peers(for: root), root: root, opened: opened, props: props, asking: $asking, close: close,
+        peers: tiles, current: root, props: props, asking: $asking, close: close,
         pick: pick, swipe: swipeTo
       )
       .scrollEdgeEffectStyle(.soft, for: .bottom)
@@ -348,7 +339,7 @@ struct WallView: ExpoSwiftUI.View {
   private var cards: some View {
     if let card = liveSheet ?? shown {
       OpenedPager(
-        peers: card.peers, root: card.root, opened: card.opened, props: props, asking: $asking,
+        peers: card.peers, current: card.current, props: props, asking: $asking,
         close: nil, pick: pick, swipe: swipeTo
       )
       .environment(\.clock, Clock(strip: strip, foot: clockFoot))
@@ -440,7 +431,7 @@ struct WallView: ExpoSwiftUI.View {
         Color.clear
       } else if open {
         OpenedPager(
-          peers: peers(for: tile), root: tile, opened: opened, props: props, asking: $asking, close: close,
+          peers: tiles, current: tile, props: props, asking: $asking, close: close,
           pick: pick, swipe: swipeTo
         )
         .transition(.opacity)
@@ -471,8 +462,7 @@ struct WallView: ExpoSwiftUI.View {
   }
 
   private struct SheetCard: Equatable {
-    let root: WallTile
-    let opened: String
+    let current: WallTile
     let peers: [WallTile]
   }
 
@@ -601,44 +591,16 @@ struct TilePress: ButtonStyle {
   }
 }
 
-// A tile on the wall: its icon over its 24 hours, and its number between them once it needs a look. One that holds others shows their icons.
+// A tile on the wall: its icon over its 24 hours, and its number between them once it needs a look.
 struct TileFace: View {
   let tile: WallTile
   let leads: Bool
 
   var body: some View {
     Group {
-      if tile.waits { Color.clear } else if tile.small { small } else if tile.shared { SharedFace(tile: tile) } else if tile.held.isEmpty { face } else { icons }
+      if tile.waits { Color.clear } else if tile.small { small } else if tile.shared { SharedFace(tile: tile) } else { face }
     }
     .contentShape(.rect)
-  }
-
-  private var icons: some View {
-    GeometryReader { room in
-      // Few fill a square tile in rows of three, four of them as a square, and a second row stands only where the first is full.
-      let tight = room.size.width < 200 || (tile.held.count <= 6 && room.size.width < room.size.height * 1.4)
-      let wide = tight ? (tile.held.count == 4 ? 2 : 3) : 6
-      let across = max(1, min(wide, tile.held.count))
-      let rows = tile.held.count > across ? 2 : 1
-      let side = min(room.size.width * 0.72 / CGFloat(across), room.size.height * 0.32, 44)
-      VStack(spacing: 0) {
-        ForEach(0..<rows, id: \.self) { row in
-          Spacer(minLength: 0)
-          HStack(spacing: 0) {
-            ForEach(0..<across, id: \.self) { column in
-              let at = row * across + column
-              Group {
-                if at < tile.held.count { TileIcon(icon: tile.held[at].icon, side: side, squared: true) } else { Color.clear }
-              }
-              .frame(maxWidth: .infinity, maxHeight: side)
-            }
-          }
-        }
-        Spacer(minLength: 0)
-      }
-      .padding(.horizontal, 8)
-      .frame(width: room.size.width, height: room.size.height)
-    }
   }
 
   private var small: some View {
@@ -1062,13 +1024,13 @@ private struct TileAlerts: ViewModifier {
   func body(content: Content) -> some View {
     content
       .alert(tile?.removal?.question ?? "", isPresented: Binding(get: { shows && asking != nil }, set: { if !$0 { asking = nil } }), presenting: tile) { tile in
-        Button("Cancel", role: .cancel) {}
+        Button(props.cancel, role: .cancel) {}
         if let removal = tile.removal {
           Button(removal.label, role: .destructive) { props.onRemove(["act": removal.id, "tile": tile.id]) }
         }
       }
       .alert(props.failure, isPresented: Binding(get: { shows && !props.failure.isEmpty }, set: { if !$0 { props.onDismiss([:]) } })) {
-        Button("OK") {}
+        Button(props.okay) {}
       }
   }
 }
@@ -1082,31 +1044,21 @@ private struct CardHeight: PreferenceKey {
 // The opened cards in the order the wall shows, paged sideways with the finger.
 private struct OpenedPager: View {
   let peers: [WallTile]
-  let root: WallTile
-  let opened: String
+  let current: WallTile
   @ObservedObject var props: WallProps
   @Binding var asking: String?
   let close: (() -> Void)?
   let pick: (String) -> Void
   let swipe: (String) -> Void
 
-  private var current: WallTile { peers.first { $0.id == opened } ?? root.opened(opened) }
   private var index: Int? { peers.firstIndex { $0.id == current.id } }
-  private var back: WallTile? { root.id == opened ? nil : root }
-  private var askedTile: WallTile? {
-    asking.flatMap { id in peers.first { $0.id == id } ?? (root.id == id ? root : root.held.first { $0.id == id }) }
-  }
+  private var askedTile: WallTile? { peers.first { $0.id == asking } }
 
   var body: some View {
-    // Switching between the wall and a tile's held cards starts a fresh pager on the target card, so scroll offsets and sibling layouts never bleed across levels.
-    ZStack {
-      PagerScroll(
-        peers: peers, back: back, current: current, props: props, asking: $asking,
-        close: close, pick: pick, swipe: swipe, position: ScrollPosition(id: current.id)
-      )
-      .id(back?.id ?? "")
-      .transition(.opacity)
-    }
+    PagerScroll(
+      peers: peers, current: current, props: props, asking: $asking,
+      close: close, swipe: swipe, position: ScrollPosition(id: current.id)
+    )
     .accessibilityAction(.escape) { close?() }
     .accessibilityActions {
       if let index, index > 0 { Button("Previous, \(peers[index - 1].name)") { pick(peers[index - 1].id) } }
@@ -1118,12 +1070,10 @@ private struct OpenedPager: View {
 
 private struct PagerScroll: View {
   let peers: [WallTile]
-  let back: WallTile?
   let current: WallTile
   @ObservedObject var props: WallProps
   @Binding var asking: String?
   let close: (() -> Void)?
-  let pick: (String) -> Void
   let swipe: (String) -> Void
   // It starts at the opened card, so none before it is built.
   @State var position: ScrollPosition
@@ -1143,8 +1093,8 @@ private struct PagerScroll: View {
       LazyHStack(spacing: 0) {
         ForEach(peers) { peer in
           OpenedTile(
-            tile: peer, back: back, active: peer.id == current.id, props: props, asking: $asking, holding: $holding,
-            close: close, pick: pick, measured: { heights[peer.id] = $0 }
+            tile: peer, active: peer.id == current.id, props: props, asking: $asking, holding: $holding,
+            close: close, measured: { heights[peer.id] = $0 }
           )
           .containerRelativeFrame(.horizontal)
           .accessibilityHidden(peer.id != current.id)
@@ -1250,16 +1200,14 @@ private struct CardRows: Layout {
   }
 }
 
-// A tile opened, or the one opened inside it: what it is, its number, why, and the one thing to do about it. One that holds others opens into a grid of them. In place it has its own way to close; a sheet is dragged away.
+// The same rows in a sheet or beside the wall. Only the latter has a close button.
 private struct OpenedTile: View {
   let tile: WallTile
-  let back: WallTile?
   let active: Bool
   @ObservedObject var props: WallProps
   @Binding var asking: String?
   @Binding var holding: Bool
   let close: (() -> Void)?
-  let pick: (String) -> Void
   let measured: (CGFloat) -> Void
   @Environment(\.dynamicTypeSize) private var text
   @Environment(\.clock) private var clock
@@ -1294,93 +1242,75 @@ private struct OpenedTile: View {
   private var page: some View {
     // In place the largest card, with both its peaks and its buttons, just fits.
     CardRows(clock: clock, side: side, foot: foot, spacing: spacing) {
+      ForEach(tile.card) { row in content(row.content).id(row.id) }
+    }
+    .scrollTargetLayout()
+    .frame(maxWidth: .infinity, alignment: .topLeading)
+    .padding(.bottom, foot)
+    .padding(.horizontal, side)
+  }
+
+  @ViewBuilder
+  private func content(_ row: WallTile.Row.Content) -> some View {
+    switch row {
+    case .name:
       HStack(spacing: 12) {
-        if let back {
-          Button { pick(back.id) } label: { Label(back.name, systemImage: "chevron.backward") }
-            .buttonStyle(.bordered).buttonBorderShape(.circle).labelStyle(.iconOnly).tint(.secondary)
-        }
-        if tile.held.isEmpty { TileIcon(icon: tile.icon, side: 44, squared: tile.badge != nil || back != nil) }
+        TileIcon(icon: tile.icon, side: 44, squared: tile.badge != nil)
         Text(tile.name).font(.title2.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.75).accessibilityAddTraits(.isHeader)
         if let close {
           Spacer(minLength: 0)
           Button(role: .close, action: close).buttonStyle(.bordered).buttonBorderShape(.circle).labelStyle(.iconOnly).controlSize(.large).tint(.secondary)
         }
       }
-      .id("name")
-      if tile.held.isEmpty { content } else { grid }
-    }
-    // One that holds others is read by those.
-    .scrollTargetLayout(isEnabled: tile.held.isEmpty)
-    .frame(maxWidth: .infinity, alignment: .topLeading)
-    .padding(.bottom, foot)
-    .padding(.horizontal, side)
-  }
-
-  private var grid: some View {
-    LazyVGrid(columns: [GridItem(.adaptive(minimum: 92), spacing: 8)], spacing: 8) {
-      ForEach(tile.held) { held in
-        Button { pick(held.id) } label: {
-          VStack(spacing: 8) {
-            TileIcon(icon: held.icon, side: 36, squared: true)
-            // A long name shrinks within a line of the usual height, so all tiles are one size.
-            Text(verbatim: " ").font(.footnote.weight(.medium)).frame(maxWidth: .infinity)
-              .overlay { Text(held.name).font(.footnote.weight(.medium)).lineLimit(1).minimumScaleFactor(0.7) }
-            TileDay(hours: held.hours, color: held.color, bins: 12, onRed: false).frame(height: 16)
-          }
-          .padding(12)
-          .background(Color(uiColor: .tertiarySystemGroupedBackground), in: .tile)
-          .contentShape(.tile)
-        }
-        .buttonStyle(TilePress())
-        .accessibilityLabel(held.spoken)
+    case .figure:
+      HStack(alignment: .firstTextBaseline, spacing: 10) {
+        Text(tile.figure).font(.figure(84)).tracking(-84 * 0.036)
+        Text(tile.words).font(.title2.weight(.semibold)).foregroundStyle(Color.primary)
       }
-    }
-    .scrollTargetLayout()
-  }
-
-  @ViewBuilder
-  private var content: some View {
-    number(tile.figure, tile.words, height: 84).foregroundStyle(tile.tone).id("figure")
-    if let cause = tile.cause { Text(cause.isEmpty ? " " : cause).font(.body.weight(.medium)).lineLimit(4).id("cause") }
-    if !tile.facts.isEmpty {
+      .lineLimit(1).minimumScaleFactor(0.5).foregroundStyle(tile.tone)
+    case .cause(let text):
+      Text(text).font(.body.weight(.medium)).lineLimit(4)
+    case .facts(let items):
       VStack(spacing: 8) {
-        ForEach(tile.facts, id: \.label) { fact in
+        ForEach(items, id: \.label) { fact in
           LabeledContent { Text(fact.value).foregroundStyle(.primary) } label: { Text(fact.label).foregroundStyle(.secondary) }
             .font(.subheadline)
         }
       }
-      .id("facts")
-    }
-    if tile.counted != true, !tile.hours.isEmpty {
-      OpenedDay(hours: tile.hours, color: tile.color, height: 48, peak: tile.peak, title: "Last 24 hours", activeCard: active, holding: $holding)
-        .id("day")
-    }
-    ForEach(tile.measures, id: \.words) { measure in
+    case let .day(title, height, peak, measure):
+      OpenedDay(hours: measure.map { tile.measures[$0] } ?? tile.hours, color: tile.color, height: height, peak: peak, title: title, activeCard: active, holding: $holding)
+    case let .measure(name, value, symbol):
       HStack(spacing: 8) {
-        if let symbol = measure.symbol { Image(systemName: symbol).foregroundStyle(.secondary).accessibilityHidden(true) }
-        valued(measure.words, measure.figure)
+        if let symbol { Image(systemName: symbol).foregroundStyle(.secondary).accessibilityHidden(true) }
+        valued(name, value)
       }
       .font(.headline)
-      .id(measure.words)
-      if !measure.hours.isEmpty {
-        OpenedDay(hours: measure.hours, color: tile.color, height: 36, peak: measure.peak, title: measure.words, activeCard: active, holding: $holding)
-          .id("\(measure.words) day")
-      }
-    }
-    if let parts = tile.parts, !parts.isEmpty { shares(parts) }
-    if tile.takes || tile.url != nil || tile.removal != nil {
-      HStack(spacing: 8) {
-        if tile.takes { paste.disabled(props.running) }
-        if let address = tile.url.flatMap(URL.init(string:)) {
-          Link(destination: address) { filled(Label("Open", systemImage: "arrow.up.right")) }
-            .buttonStyle(.borderedProminent)
-            .tint(Color(token: props.accent))
+    case let .share(index, gap):
+      let part = tile.parts[index]
+      HStack(spacing: 12) {
+        if let icon = part.icon { TileIcon(icon: icon, side: 28) }
+        VStack(spacing: 4) {
+          valued(part.name, part.value).font(.callout)
+          ShareBar(share: part.share, color: part.color ?? tile.color).frame(height: 8)
         }
-        if let removal = tile.removal { remove(removal, alone: !tile.takes && tile.url == nil).disabled(props.running) }
+      }
+      .padding(.top, gap.map { $0 - spacing } ?? 0)
+      .accessibilityElement(children: .combine)
+    case let .actions(takes, link, alone):
+      HStack(spacing: 8) {
+        if takes { paste.disabled(props.running) }
+        if let link, let address = URL(string: link.url) {
+          Link(destination: address) {
+            Label(link.label, systemImage: link.symbol).font(.headline).foregroundStyle(Color(token: props.ink) ?? .white)
+              .frame(maxWidth: .infinity, minHeight: 34)
+          }
+          .buttonStyle(.borderedProminent)
+          .tint(Color(token: props.accent))
+        }
+        if let removal = tile.removal { remove(removal, alone: alone).disabled(props.running) }
       }
       .buttonBorderShape(.capsule)
       .controlSize(.large)
-      .id("acts")
     }
   }
 
@@ -1393,37 +1323,6 @@ private struct OpenedTile: View {
       Text(name).frame(maxWidth: .infinity, alignment: .leading)
       Text(value).monospacedDigit().lineLimit(text.isAccessibilitySize ? nil : 1).layoutPriority(1)
     }
-  }
-
-  // Who took how much: a line each, its bar under its name.
-  private func shares(_ parts: [WallTile.Part]) -> some View {
-    // Two of them can share a name.
-    ForEach(Array(parts.enumerated()), id: \.offset) { at, part in
-      HStack(spacing: 12) {
-        if let icon = part.icon { TileIcon(icon: icon, side: 28) }
-        VStack(spacing: 4) {
-          valued(part.name, part.value).font(.callout)
-          ShareBar(share: part.share, color: part.color ?? tile.color).frame(height: 8)
-        }
-      }
-      // 14 apart, and more before another whole.
-      .padding(.top, at == 0 ? 0 : 14 - spacing + (part.apart == true ? 10 : 0))
-      .accessibilityElement(children: .combine)
-      .id("part \(at)")
-    }
-  }
-
-  private func filled(_ label: some View) -> some View {
-    label.font(.headline).foregroundStyle(Color(token: props.ink) ?? .white).frame(maxWidth: .infinity, minHeight: 34)
-  }
-
-  private func number(_ figure: String, _ words: String, height: CGFloat) -> some View {
-    HStack(alignment: .firstTextBaseline, spacing: 10) {
-      Text(figure).font(.figure(height)).tracking(-height * 0.036)
-      Text(words).font(.title2.weight(.semibold)).foregroundStyle(Color.primary)
-    }
-    .lineLimit(1)
-    .minimumScaleFactor(0.5)
   }
 
   private var paste: some View {
