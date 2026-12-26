@@ -6,7 +6,7 @@ import type {Vec3} from '#rules/math.ts'
 
 declare global {
 	interface Window {
-		ride?: {
+		signal?: {
 			readonly clearView: () => void
 			readonly draw: (dt?: number) => boolean
 			readonly play: Play
@@ -22,7 +22,7 @@ export function holdStill(room: Room, play: Play) {
 	play.resize()
 	play.draw(1 / 60)
 	document.body.classList.add('on')
-	window.ride = {
+	window.signal = {
 		clearView: () => {
 			play.clearView()
 		},

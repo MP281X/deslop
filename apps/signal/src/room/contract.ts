@@ -18,7 +18,7 @@ export const BASE_FIGHTERS = 3
 export type VariantId = typeof VariantId.Type
 export const VariantId = pipe(
 	Schema.String.check(Schema.isPattern(/^[a-z][a-z0-9-]{0,23}$/u)),
-	Schema.brand('RideVariantId')
+	Schema.brand('SignalVariantId')
 )
 
 export const SLIDERS = {
@@ -31,7 +31,7 @@ export const Slider = Schema.Literals(['camera', 'friends', 'scale'])
 export type One = typeof One.Type
 export const One = Schema.Literals(['boss', 'place', 'sky', 'look'])
 
-export class Choice extends Schema.Class<Choice, {readonly brand: unique symbol}>('ride/Choice')({
+export class Choice extends Schema.Class<Choice, {readonly brand: unique symbol}>('signal/Choice')({
 	one: Schema.Struct({boss: VariantId, look: VariantId, place: VariantId, sky: VariantId}),
 	sliders: Schema.Struct({
 		camera: Schema.Finite.check(Schema.isBetween({maximum: SLIDERS.camera.high, minimum: SLIDERS.camera.low})),
@@ -77,7 +77,7 @@ const Vec3Schema = Schema.Tuple([Schema.Finite, Schema.Finite, Schema.Finite])
 const BossStateSchema = Schema.Literals(['wait', 'idle', 'blow', 'spent', 'reel', 'turn', 'dead'])
 const TrickKindSchema = Schema.Literals(['late', 'side'])
 
-export class FighterMark extends Schema.Class<FighterMark, {readonly brand: unique symbol}>('ride/FighterMark')({
+export class FighterMark extends Schema.Class<FighterMark, {readonly brand: unique symbol}>('signal/FighterMark')({
 	airDodge: Schema.Boolean,
 	bruise: Schema.Finite,
 	dx: Schema.Finite,
@@ -107,7 +107,7 @@ export class FighterMark extends Schema.Class<FighterMark, {readonly brand: uniq
 }) {}
 
 // How somebody plays, which only their own machine knows and his rules ask for.
-export class HandMark extends Schema.Class<HandMark, {readonly brand: unique symbol}>('ride/HandMark')({
+export class HandMark extends Schema.Class<HandMark, {readonly brand: unique symbol}>('signal/HandMark')({
 	calm: Schema.Finite,
 	clear: Schema.Finite,
 	force: Schema.Finite,
@@ -115,7 +115,7 @@ export class HandMark extends Schema.Class<HandMark, {readonly brand: unique sym
 	tired: Schema.Boolean
 }) {}
 
-export class BossMark extends Schema.Class<BossMark, {readonly brand: unique symbol}>('ride/BossMark')({
+export class BossMark extends Schema.Class<BossMark, {readonly brand: unique symbol}>('signal/BossMark')({
 	anger: Schema.Int,
 	base: Schema.Finite,
 	blowDur: Schema.Finite,
@@ -151,7 +151,7 @@ export class BossMark extends Schema.Class<BossMark, {readonly brand: unique sym
 	z: Schema.Finite
 }) {}
 
-export class TileMark extends Schema.Class<TileMark, {readonly brand: unique symbol}>('ride/TileMark')({
+export class TileMark extends Schema.Class<TileMark, {readonly brand: unique symbol}>('signal/TileMark')({
 	gx: Schema.Finite,
 	gz: Schema.Finite,
 	id: Schema.Int,
@@ -164,12 +164,12 @@ export class TileMark extends Schema.Class<TileMark, {readonly brand: unique sym
 	y: Schema.Finite
 }) {}
 
-export class StubMark extends Schema.Class<StubMark, {readonly brand: unique symbol}>('ride/StubMark')({
+export class StubMark extends Schema.Class<StubMark, {readonly brand: unique symbol}>('signal/StubMark')({
 	i: Schema.Int,
 	tall: Schema.Finite
 }) {}
 
-export class ItemMark extends Schema.Class<ItemMark, {readonly brand: unique symbol}>('ride/ItemMark')({
+export class ItemMark extends Schema.Class<ItemMark, {readonly brand: unique symbol}>('signal/ItemMark')({
 	id: Schema.Int,
 	k: Schema.OptionFromOptionalKey(WeaponId),
 	skill: Schema.OptionFromOptionalKey(Schema.String),
@@ -177,7 +177,7 @@ export class ItemMark extends Schema.Class<ItemMark, {readonly brand: unique sym
 	z: Schema.Finite
 }) {}
 
-export class ChainMark extends Schema.Class<ChainMark, {readonly brand: unique symbol}>('ride/ChainMark')({
+export class ChainMark extends Schema.Class<ChainMark, {readonly brand: unique symbol}>('signal/ChainMark')({
 	cuts: Schema.Int,
 	has: Schema.Array(Schema.String.check(Schema.isMaxLength(32))).check(Schema.isMaxLength(64)),
 	hold: Schema.Finite,
@@ -186,7 +186,7 @@ export class ChainMark extends Schema.Class<ChainMark, {readonly brand: unique s
 	who: Schema.OptionFromOptionalKey(Place)
 }) {}
 
-export class BallMark extends Schema.Class<BallMark, {readonly brand: unique symbol}>('ride/BallMark')({
+export class BallMark extends Schema.Class<BallMark, {readonly brand: unique symbol}>('signal/BallMark')({
 	a: Vec3Schema,
 	at: Vec3Schema,
 	dur: Schema.Finite,
@@ -196,7 +196,7 @@ export class BallMark extends Schema.Class<BallMark, {readonly brand: unique sym
 	to: Schema.OptionFromOptionalKey(Place)
 }) {}
 
-export class FoeMark extends Schema.Class<FoeMark, {readonly brand: unique symbol}>('ride/FoeMark')({
+export class FoeMark extends Schema.Class<FoeMark, {readonly brand: unique symbol}>('signal/FoeMark')({
 	far: Schema.Finite,
 	hp: Schema.Finite,
 	s: FoeState,
@@ -280,8 +280,8 @@ export const News = Schema.TaggedUnion({
 export type ChangedNews = typeof News.cases.Changed.Type
 
 const Digits = Schema.String.check(Schema.isPattern(/^\d{1,20}$/u))
-export const Run = Digits.pipe(Schema.brand('RideRun'))
-export const Key = Digits.pipe(Schema.brand('RideKey'))
+export const Run = Digits.pipe(Schema.brand('SignalRun'))
+export const Key = Digits.pipe(Schema.brand('SignalKey'))
 export const digits = Effect.map(Random.nextIntBetween(1, 1e15), n => `${n}`)
 
 const WorldSnapshotFields = {
@@ -299,7 +299,7 @@ const WorldSnapshotFields = {
 }
 
 // Complete fight snapshot: carried in Welcome and Join so late joiners and server restarts resume cleanly.
-export class FightState extends Schema.Class<FightState, {readonly brand: unique symbol}>('ride/FightState')({
+export class FightState extends Schema.Class<FightState, {readonly brand: unique symbol}>('signal/FightState')({
 	...WorldSnapshotFields,
 	choice: Choice,
 	coming: Schema.Array(News.cases.Changed).check(Schema.isMaxLength(64)),
@@ -308,17 +308,17 @@ export class FightState extends Schema.Class<FightState, {readonly brand: unique
 	seed: Schema.Int
 }) {}
 
-export class Join extends Schema.Class<Join, {readonly brand: unique symbol}>('ride/Join')({
+export class Join extends Schema.Class<Join, {readonly brand: unique symbol}>('signal/Join')({
 	count: Schema.Int,
 	fight: FightState,
 	isLive: Schema.Boolean,
 	keys: Schema.NonEmptyArray(Key).check(Schema.isMaxLength(4)),
 	mark: FighterMark,
 	place: Place,
-	today: Schema.tag('doorman')
+	today: Schema.tag('signal')
 }) {}
 
-export class Welcome extends Schema.Class<Welcome, {readonly brand: unique symbol}>('ride/Welcome')({
+export class Welcome extends Schema.Class<Welcome, {readonly brand: unique symbol}>('signal/Welcome')({
 	fight: FightState,
 	fighters: Schema.Array(FighterMark).check(Schema.isMaxLength(PLACES.length)),
 	people: Schema.Array(Place).check(Schema.isMaxLength(PLACES.length)),
@@ -327,7 +327,7 @@ export class Welcome extends Schema.Class<Welcome, {readonly brand: unique symbo
 
 export const UNTOLD = 32
 
-export class Move extends Schema.Class<Move, {readonly brand: unique symbol}>('ride/Move')({
+export class Move extends Schema.Class<Move, {readonly brand: unique symbol}>('signal/Move')({
 	deeds: Schema.Array(Schema.Struct({count: Schema.Int, deed: Deed})).check(Schema.isMaxLength(UNTOLD)),
 	hand: HandMark,
 	heard: Schema.Int,
@@ -335,7 +335,7 @@ export class Move extends Schema.Class<Move, {readonly brand: unique symbol}>('r
 	seconds: Schema.Finite
 }) {}
 
-export class Moved extends Schema.Class<Moved, {readonly brand: unique symbol}>('ride/Moved')({
+export class Moved extends Schema.Class<Moved, {readonly brand: unique symbol}>('signal/Moved')({
 	...WorldSnapshotFields,
 	count: Schema.Int,
 	fighters: Schema.Array(FighterMark).check(Schema.isMaxLength(PLACES.length)),
@@ -344,7 +344,7 @@ export class Moved extends Schema.Class<Moved, {readonly brand: unique symbol}>(
 	waited: Schema.Finite
 }) {}
 
-export class Feeling extends Schema.Class<Feeling, {readonly brand: unique symbol}>('ride/Feeling')({
+export class Feeling extends Schema.Class<Feeling, {readonly brand: unique symbol}>('signal/Feeling')({
 	fps: Schema.Finite,
 	height: Schema.Finite,
 	late: Schema.Finite,
@@ -358,12 +358,12 @@ export class Feeling extends Schema.Class<Feeling, {readonly brand: unique symbo
 	width: Schema.Finite
 }) {}
 
-export class RideError extends Schema.TaggedError<RideError, {readonly brand: unique symbol}>()('RideError', {
+export class SignalError extends Schema.TaggedError<SignalError, {readonly brand: unique symbol}>()('SignalError', {
 	message: Schema.String
 }) {}
 
-export const RideRpcs = RpcGroup.make(
+export const SignalRpcs = RpcGroup.make(
 	Rpc.make('room.join', {payload: Join, stream: true, success: Welcome}).middleware(RpcMember),
-	Rpc.make('room.move', {error: RideError, payload: Move, success: Moved}).middleware(RpcMember),
+	Rpc.make('room.move', {error: SignalError, payload: Move, success: Moved}).middleware(RpcMember),
 	Rpc.make('room.feel', {payload: {feeling: Feeling}}).middleware(RpcMember)
 )

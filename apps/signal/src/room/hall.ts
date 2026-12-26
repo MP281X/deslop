@@ -17,7 +17,7 @@ import {
 	pipe
 } from 'effect'
 
-import {BASE_FIGHTERS, Deed, Moved, News, PLACES, RideError, TODAY, Welcome, changed} from './contract.ts'
+import {BASE_FIGHTERS, Deed, Moved, News, PLACES, SignalError, TODAY, Welcome, changed} from './contract.ts'
 import type {Change, ChangedNews, Choice, FightState, Join, Key, Move, Place} from './contract.ts'
 import {
 	applyFight,
@@ -75,7 +75,7 @@ const PATIENT = 0.16
 const LOG = 96
 
 export type Line = Queue.Queue<Welcome>
-export type Asked = {readonly answer: Deferred.Deferred<Moved, RideError>; readonly move: Move}
+export type Asked = {readonly answer: Deferred.Deferred<Moved, SignalError>; readonly move: Move}
 type Waiting = Asked & {readonly since: number}
 
 type BossHistoryEntry = {
@@ -153,7 +153,7 @@ class Seat {
 	// Nobody will answer these any more.
 	private dismiss() {
 		for (const one of this.asked) {
-			Deferred.doneUnsafe(one.answer, Effect.fail(RideError.make({message: 'This seat is somebody else’s now'})))
+			Deferred.doneUnsafe(one.answer, Effect.fail(SignalError.make({message: 'This seat is somebody else’s now'})))
 		}
 		this.asked = []
 	}
@@ -422,7 +422,7 @@ export class Hall {
 			Array.findFirst(seat => Option.contains(seat.line, line)),
 			Option.match({
 				onNone: () => {
-					Deferred.doneUnsafe(asked.answer, Effect.fail(RideError.make({message: 'Join a game first'})))
+					Deferred.doneUnsafe(asked.answer, Effect.fail(SignalError.make({message: 'Join a game first'})))
 				},
 				onSome: seat => {
 					this.follows(seat, asked, now)

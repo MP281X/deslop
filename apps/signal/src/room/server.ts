@@ -15,7 +15,7 @@ import {
 	Struct
 } from 'effect'
 
-import {FightState, Join, RideError, Run, digits} from './contract.ts'
+import {FightState, Join, SignalError, Run, digits} from './contract.ts'
 import type {Feeling, Move, Moved, Welcome} from './contract.ts'
 import {Hall} from './hall.ts'
 import type {Line} from './hall.ts'
@@ -27,7 +27,7 @@ type Seated = {readonly hall: Hall; readonly line: Line}
 
 const seconds = Effect.map(Clock.monotonicTimeNanos, now => Duration.toSeconds(Duration.nanos(now)))
 
-export class Rooms extends Context.Service<Rooms>()('@deslop/ride/room/server/Rooms', {
+export class Rooms extends Context.Service<Rooms>()('@deslop/signal/room/server/Rooms', {
 	// Games live in memory: after a restart the phones bring them back.
 	make: Effect.sync(() => {
 		const halls = MutableRef.make<readonly Hall[]>([])
@@ -73,9 +73,9 @@ export class Rooms extends Context.Service<Rooms>()('@deslop/ride/room/server/Ro
 			move: Effect.fn('Rooms.move', {sampled: false})(function* (move: Move, connection: number) {
 				const seat = yield* MutableHashMap.get(seats, connection).pipe(
 					Effect.fromOption,
-					Effect.mapError(() => RideError.make({message: 'Join a game first'}))
+					Effect.mapError(() => SignalError.make({message: 'Join a game first'}))
 				)
-				const answer = yield* Deferred.make<Moved, RideError>()
+				const answer = yield* Deferred.make<Moved, SignalError>()
 				seat.hall.hear(seat.line, {answer, move}, yield* seconds)
 				return yield* Deferred.await(answer)
 			})

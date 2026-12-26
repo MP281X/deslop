@@ -1,7 +1,6 @@
 {
-	"name": "@deslop/ride",
+	"name": "@deslop/signal",
 	"version": "0.1.0",
-	"private": true,
 	"type": "module",
 	"sideEffects": false,
 	"imports": {
@@ -19,6 +18,6 @@
 	},
 	"config": {
 		"port": 5111,
-		"title": "Ride"
+		"title": "Signal"
 	}
 }

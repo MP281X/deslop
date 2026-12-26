@@ -1,8 +1,8 @@
-# Doorman (apps/ride)
+# Signal (apps/signal)
 
 A co-op action game for 1 to 8 players in a street drawn with pen and paint. Whoever opens the link stands within seconds beside 0 to 7 friends (with computer friends filling at least two empty places) and fights the Doorman on a square that cracks and falls, with mouse and keyboard, controller or thumbs.
 
-`vp run build` in `apps/ride`, then `node dist/server.js --port 24300` serves it to everyone who can reach that port. Open it at `/?still` for a deterministic page without network or clock (`ride.run(6)`, `ride.draw()`, `ride.setView(pos, aim)`), or `/?play=reader` to watch a computer fighter play live.
+`vp run build` in `apps/signal`, then `node dist/server.js --port 24300` serves it to everyone who can reach that port. Open it at `/?still` for a deterministic page without network or clock (`signal.run(6)`, `signal.draw()`, `signal.setView(pos, aim)`), or `/?play=reader` to watch a computer fighter play live.
 
 ## Structure — one file and one line in a list
 
@@ -51,7 +51,6 @@ Everything seen and heard is made for this game and **CC0 1.0 (Public Domain)**.
 
 ## Proofs
 
-- Unit rules & room tests: `vp test apps/ride`
-- Multi-client network proof (1–8 players, 40–200 ms delay, 3% loss, restart, sleep/wake, late join, menu sync): `node tools/proof/ride-net.js`
-- Frame speed proof: `node tools/proof/ride-speed.js`
-- Live deploy smoke test: `node tools/proof/ride.js --home .scratch/ride-live --unit none`
+- Unit rules & room tests: `vp test apps/signal`
+- Multi-client network proof (1–8 players, 40–200 ms delay, 3% loss, restart, sleep/wake, late join, menu sync): `node tools/proof/signal-net.js`
+- Frame speed proof: `node tools/proof/signal-speed.js`
