@@ -6,7 +6,7 @@ import {cited, normalizeOrganization, reconcileOrganization} from './tags.ts'
 
 import {NoteId, Organization, Rule, TagDefinition, TagName} from '#notes/contract.ts'
 
-const ANSWER = {definitions: [], lessons: [], summary: '', title: 'Note'}
+const ANSWER = {definitions: [], lessons: [], note: '', summary: '', title: 'Note'}
 
 it.effect(
 	'normalizes and deduplicates before validating the usable tags',
@@ -32,6 +32,7 @@ function organizedTags(tags: string[], inUse: string[]) {
 			Organization.make({
 				definitions: [],
 				lessons: [],
+				note: '',
 				summary: '',
 				tags: Array.map(tags, tag => TagName.make(tag)),
 				title: 'Note'

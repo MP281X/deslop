@@ -5,14 +5,17 @@ import {
 	DateTime,
 	Effect,
 	FiberMap,
+	Function,
 	Layer,
+	Number,
 	Option,
 	Queue,
 	Schedule,
 	Schema,
 	Semaphore,
 	Stream,
-	Struct
+	Struct,
+	pipe
 } from 'effect'
 import type {Tracer} from 'effect'
 
@@ -59,6 +62,43 @@ export const layerOrganizing = Layer.effectDiscard(
 
 		const reader = yield* Reader
 		const slots = yield* Semaphore.make(8)
+
+		// The notes read before Stash wrote any, the newest first. One that failed three times keeps what it has.
+		const listUnwritten = SqlSchema.findAll({
+			Request: Schema.Void,
+			Result: Schema.Struct({id: NoteId}),
+			execute:
+				() => sql`SELECT id FROM notes WHERE status = 'ready' AND note IS NULL AND document IS NOT NULL AND retries < 3
+				ORDER BY createdAt DESC`
+		})
+		const countFailure = SqlSchema.void({
+			Request: NoteId,
+			execute: id => sql`UPDATE notes SET retries = retries + 1 WHERE id = ${id} AND status = 'ready' AND note IS NULL`
+		})
+		yield* everySoOften(
+			'Notes.rewriteOld',
+			{every: '30 minutes', failed: 'The old notes were not all written'},
+			Stream.fromIterableEffect(listUnwritten()).pipe(
+				Stream.mapEffect(
+					note =>
+						pipe(
+							reader.rewrite(note.id),
+							Effect.tapError(error => Effect.logWarning('A note could not be written', error)),
+							Effect.tapError(error =>
+								failureOf(error) === 'Unavailable' ? Effect.void : Effect.ignore(countFailure(note.id), {log: 'Warn'})
+							),
+							Semaphore.withPermit(slots),
+							Effect.match({onFailure: failureOf, onSuccess: Function.constUndefined})
+						),
+					// Half the slots stay free for what is saved meanwhile.
+					{concurrency: 4}
+				),
+				// Without the AI's account each of them would fail alike, so the rest wait for the next round.
+				Stream.takeWhile(failure => failure !== 'Unavailable'),
+				Stream.runCount,
+				Effect.map(Number.isGreaterThan(0))
+			)
+		)
 		const organize = Effect.fnUntraced(function* (id: NoteId, request: Option.Option<Tracer.Span>) {
 			const note = Option.getOrUndefined(yield* notes.findNote(id))
 			if (note?.status !== 'organizing') return

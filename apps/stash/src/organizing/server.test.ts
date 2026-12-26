@@ -109,6 +109,7 @@ const start = Effect.fnUntraced(function* (
 						return Organization.make({
 							definitions: [],
 							lessons: [],
+							note: '',
 							summary: 'Summary',
 							tags: [TagName.make(name)],
 							title: 'An article'

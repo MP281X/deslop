@@ -55,6 +55,7 @@ const read = Effect.fnUntraced(function* (id: NoteId, tag: TagName = TAG) {
 		organization: Organization.make({
 			definitions: [],
 			lessons: [Lesson.make({heading: 'Grid', rule: 'Align'})],
+			note: '',
 			summary: '',
 			tags: [tag],
 			title: 'Post'

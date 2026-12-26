@@ -198,5 +198,15 @@ export const migrations = {
 	'0034_picture_shapes': Effect.gen(function* () {
 		const sql = yield* SqlClient.SqlClient
 		yield* sql`ALTER TABLE note_pictures ADD COLUMN shape REAL`
+	}),
+	// The note the AI writes of a post, before the long document it is read without. Those read earlier have none, and wait for theirs.
+	'0036_written_notes': Effect.gen(function* () {
+		const sql = yield* SqlClient.SqlClient
+		yield* sql`ALTER TABLE notes ADD COLUMN note TEXT`
+		yield* sql`ALTER TABLE notes ADD COLUMN moved TEXT`
+		yield* sql`UPDATE notes SET moved = document`
+		yield* sql`ALTER TABLE notes DROP COLUMN document`
+		yield* sql`ALTER TABLE notes RENAME COLUMN moved TO document`
+		yield* sql`CREATE INDEX notes_by_unwritten ON notes (createdAt) WHERE status = 'ready' AND note IS NULL`
 	})
 }

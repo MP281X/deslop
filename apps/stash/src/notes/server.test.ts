@@ -83,6 +83,7 @@ const readWith = Effect.fnUntraced(function* (
 		organization: Organization.make({
 			definitions: [],
 			lessons: [],
+			note: '',
 			summary: 'Summary',
 			tags: [TagName.make(tag)],
 			title: 'Title'
@@ -369,6 +370,7 @@ it.layer(notesLayer)(test =>
 				organization: Organization.make({
 					definitions: [],
 					lessons: [],
+					note: '',
 					summary: '',
 					tags: [TagName.make('interface')],
 					title: 'Old'
@@ -566,6 +568,7 @@ it.layer(notesLayer)(test =>
 					organization: Organization.make({
 						definitions: [],
 						lessons: [],
+						note: '',
 						summary: '',
 						tags: [TagName.make('interface')],
 						title: 'A'

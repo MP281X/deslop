@@ -19,7 +19,8 @@ function tagKey(tag: string) {
 export type ProviderOrganization = typeof ProviderOrganization.Type
 // oxlint-disable-next-line @deslop/lint/schema-class -- a provider answer: a class root makes structured output repeat the schema under $defs in every request
 export const ProviderOrganization = Schema.Struct({
-	...Organization.fields,
+	// The answer comes in this order, and the rest is easier told once the note is written.
+	...Struct.pick(Organization.fields, ['title', 'summary', 'note']),
 	definitions: Schema.Array(Schema.Struct({definition: Schema.String, tag: Schema.String})),
 	lessons: Schema.Array(Schema.Struct({heading: Schema.String, rule: Schema.String})),
 	tags: Schema.Array(Schema.String).check(Schema.isMinLength(1), Schema.isMaxLength(3))
@@ -33,6 +34,7 @@ export function normalizeOrganization(found: ProviderOrganization) {
 			Array.filter(item => String.isNonEmpty(tagKey(item.tag)))
 		),
 		lessons: Array.take(found.lessons, 6),
+		note: String.trim(found.note),
 		summary: found.summary,
 		tags: pipe(
 			found.tags,

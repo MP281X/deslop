@@ -92,7 +92,17 @@ export class Listing extends Context.Service<Listing>()('@deslop/stash/listing/s
 					asNotesError
 				)
 				return {...read, next: Option.liftPredicate(input.offset + input.limit, offset => offset < read.total)}
-			})
+			}),
+			// What a note says, and again each time that changes; nothing once it is gone.
+			page: (id: NoteId) =>
+				sql
+					.reactive(['notes'], sql.withTransaction(queries.pageOf(id)))
+					.pipe(
+						Stream.flatMap(Option.match({onNone: () => Stream.empty, onSome: Stream.make})),
+						Stream.changes,
+						Stream.mapError(asStorageNotesError),
+						Stream.withSpan('Notes.page', {attributes: {'rpc.stream': true}})
+					)
 		}
 	})
 }) {

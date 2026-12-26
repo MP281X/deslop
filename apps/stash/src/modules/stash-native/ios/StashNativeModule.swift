@@ -34,6 +34,8 @@ public final class StashNativeModule: Module {
     }
 
     ExpoUIView(SavesView.self)
+    ExpoUIView(NotePartView.self)
+    ExpoUIView(NotePictureView.self)
   }
 }
 

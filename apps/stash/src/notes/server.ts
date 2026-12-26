@@ -1,4 +1,5 @@
 import {
+	Array,
 	ByteSize,
 	Context,
 	Effect,
@@ -48,6 +49,9 @@ const removed = answered(
 	NotesError.make({message: 'This note was deleted after it was saved.', reason: Option.some('Removed')})
 )
 
+// Stands for a stored picture that can't be read, so the others keep their places.
+const UNREADABLE = Image.make({bytes: new Uint8Array(), type: 'image/webp'})
+
 export class Notes extends Context.Service<Notes>()('@deslop/stash/notes/server/Notes', {
 	make: Effect.fnUntraced(function* (directory: string) {
 		const sql = yield* SqlClient.SqlClient
@@ -69,6 +73,10 @@ export class Notes extends Context.Service<Notes>()('@deslop/stash/notes/server/
 		})
 
 		const digest = yield* Digest.Digest
+
+		function pictureAt(id: NoteId, position: number, asked: Asked) {
+			return files.read({noteId: id, position}, asked, effect => publication(id, effect))
+		}
 
 		const receive = Effect.fnUntraced(function* (input: {
 			body: Stream.Stream<Uint8Array, unknown>
@@ -156,7 +164,17 @@ export class Notes extends Context.Service<Notes>()('@deslop/stash/notes/server/
 			findNote: writes.findNote,
 			get,
 			picture: Effect.fn('Notes.picture')((id: NoteId, position: number, asked: Asked = WHOLE) =>
-				asNotesError(files.read({noteId: id, position}, asked, effect => publication(id, effect)))
+				asNotesError(pictureAt(id, position, asked))
+			),
+			// Every picture of a note, in its place; one that cannot be read is empty.
+			pictures: Effect.fn('Notes.pictures')((id: NoteId) =>
+				writes.pictures
+					.list(id)
+					.pipe(
+						Effect.flatMap(Effect.forEach(row => Effect.option(pictureAt(id, row.position, WHOLE)), {concurrency: 4})),
+						Effect.map(Array.map(Option.match({onNone: () => UNREADABLE, onSome: Struct.get('image')}))),
+						asNotesError
+					)
 			),
 			// Publish only complete, immutable folders. The committed row is the pointer, even after a crash.
 			read: Effect.fn('Notes.read')(
@@ -203,6 +221,7 @@ export class Notes extends Context.Service<Notes>()('@deslop/stash/notes/server/
 				if (!counted) yield* get(id)
 				yield* pipe(writes.retry(id, {counted}), sql.withTransaction, asNotesError)
 			}, withReactivity),
+			rewrite: Effect.fn('Notes.writeAgain')(writes.rewrite, withReactivity),
 			tagEntries: writes.listTagEntries,
 			undrawn: asNotesError(files.undrawn)
 		}

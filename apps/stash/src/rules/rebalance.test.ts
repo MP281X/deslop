@@ -38,6 +38,7 @@ const file = Effect.fnUntraced(function* (number: number, tag: string) {
 		organization: Organization.make({
 			definitions: [],
 			lessons: [],
+			note: '',
 			summary: '',
 			tags: [TagName.make(tag)],
 			title: 'Article'

@@ -12,6 +12,8 @@ struct SavePager: View {
   // Every save on the wall, and those about the one shown by their id.
   let order: [String]
   let saves: [String: OpenedSave]
+  // What those say.
+  let notes: [NotePart]
   let accent: Color
   let zoom: Namespace.ID
   let turn: (String) -> Void
@@ -35,7 +37,7 @@ struct SavePager: View {
       Pages(ids: pages, shown: shown, size: screen, turn: show) { id in
         if let save = saves[id] {
           PhotoViewer(
-            save: save, isShown: id == shown, accent: accent, crease: crease,
+            save: save, note: notes.first { $0.props.save == id }, isShown: id == shown, accent: accent, crease: crease,
             zoomed: Binding(get: { id == shown && zoomed }, set: { if id == shown { zoomed = $0 } })
           )
           .safeAreaPadding(insets)
@@ -261,6 +263,7 @@ private struct SaveBar<Buttons: View, Again: View>: View {
 // or under them and every picture small, the shown one marked.
 struct PhotoViewer: View {
   let save: OpenedSave
+  let note: NotePart?
   // One beside the shown one has only the picture it opens on.
   let isShown: Bool
   let accent: Color
@@ -284,8 +287,9 @@ struct PhotoViewer: View {
   @Environment(\.dynamicTypeSize) private var text
   @Environment(\.horizontalSizeClass) private var widthClass
 
-  init(save: OpenedSave, isShown: Bool, accent: Color, crease: Crease?, zoomed: Binding<Bool>) {
+  init(save: OpenedSave, note: NotePart?, isShown: Bool, accent: Color, crease: Crease?, zoomed: Binding<Bool>) {
     self.save = save
+    self.note = note
     self.isShown = isShown
     self.accent = accent
     self.crease = crease
@@ -318,8 +322,9 @@ struct PhotoViewer: View {
       GeometryReader { room in
         ScrollView {
           VStack(alignment: .leading, spacing: SaveStand.margin) {
-            facts(SaveStand(table: room.size, shape: nil))
-            lessons
+            let stand = SaveStand(table: room.size, shape: nil)
+            facts
+            words(stand)
           }
           .padding(SaveStand.margin)
           .frame(maxWidth: .infinity, alignment: .topLeading)
@@ -353,10 +358,10 @@ struct PhotoViewer: View {
         SaveLayout(stand: stand) {
           if pictures.isEmpty { Color.clear } else { strip(stand) }
           let sliding = widthClass == .regular && stand.kind == .beside
-          facts(stand).onGeometryChange(for: CGFloat.self) { $0.size.height } action: { high.facts = $0 }
+          facts.onGeometryChange(for: CGFloat.self) { $0.size.height } action: { high.facts = $0 }
             .opacity(zoomed ? 0 : 1).allowsHitTesting(!zoomed)
             .hingeSlide(active: sliding)
-          lessons.opacity(zoomed ? 0 : 1)
+          words(stand).opacity(zoomed ? 0 : 1).allowsHitTesting(!zoomed)
             .hingeSlide(active: sliding)
         }
         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { high.page = $0 }
@@ -411,6 +416,15 @@ struct PhotoViewer: View {
     .zIndex(1)
   }
 
+  // A small picture tapped shows large.
+  private func enlarge(_ picture: String, _ stand: SaveStand) {
+    show(picture)
+    // Beside the words the large one is in sight already.
+    guard stand.kind == .under else { return }
+    read = -.infinity
+    Motion.change(moves: true) { page.scrollTo(edge: .top) }
+  }
+
   private func show(_ key: String) {
     guard key != shown else { return }
     zoomed = false
@@ -418,7 +432,7 @@ struct PhotoViewer: View {
     AccessibilityNotification.PageScrolled("Picture \(at + 1) of \(pictures.count)").post()
   }
 
-  private func facts(_ stand: SaveStand) -> some View {
+  private var facts: some View {
     VStack(alignment: .leading, spacing: 10) {
       let origin = iconMissing ? save.site.map { "\($0) · \(save.origin)" } ?? save.origin : save.origin
       HStack(spacing: 8) {
@@ -440,7 +454,6 @@ struct PhotoViewer: View {
           VStack(alignment: .leading, spacing: 6) { tags }
         }
       }
-      if pictures.count > 1 { frames(stand).padding(.top, 4) }
     }
     .fixedSize(horizontal: false, vertical: true)
     .frame(maxWidth: .infinity, alignment: .leading)
@@ -459,11 +472,7 @@ struct PhotoViewer: View {
     LazyVGrid(columns: [GridItem(.adaptive(minimum: pictures.count > 12 ? 44 : 60), spacing: 4)], spacing: 4) {
       ForEach(pictures, id: \.self) { picture in
         Button {
-          show(picture)
-          // Beside the facts the large one is in sight already.
-          guard stand.kind == .under else { return }
-          read = -.infinity
-          Motion.change(moves: true) { page.scrollTo(edge: .top) }
+          enlarge(picture, stand)
         } label: {
           SmallPicture(address: "\(picture)&size=wall", fill: true) { Color.clear }
             .aspectRatio((shape ?? 1) > 1.2 ? 4 / 3 : 3 / 4, contentMode: .fit)
@@ -485,26 +494,22 @@ struct PhotoViewer: View {
     }
   }
 
-  // The rules it taught, each under its own heading.
-  private var lessons: some View {
-    VStack(alignment: .leading, spacing: 0) {
-      ForEach(save.lessons, id: \.self) { lesson in
-        Divider()
-        VStack(alignment: .leading, spacing: 2) {
-          Text(lesson.heading).font(.subheadline.weight(.semibold))
-          Text(lesson.rule).font(.subheadline).foregroundStyle(.secondary)
-        }
-        .padding(.vertical, 10)
-        .accessibilityElement(children: .combine)
-      }
+  // What it says, then every picture small.
+  private func words(_ stand: SaveStand) -> some View {
+    VStack(alignment: .leading, spacing: SaveStand.margin) {
+      note
+      if pictures.count > 1 { frames(stand) }
     }
+    .environment(\.wordsWidth, stand.words)
+    // Those beside the shown one ask for no picture before they are turned to.
+    .environment(\.placedPicture, isShown ? { enlarge($0, stand) } : nil)
     .fixedSize(horizontal: false, vertical: true)
     .frame(maxWidth: .infinity, alignment: .leading)
   }
 }
 
-// How a save lies on the page it has: its facts under the picture on a narrow page or under a wide picture, else beside it, with its
-// rules under both where the page is tall.
+// How a save lies on the page it has: its facts under the picture on a narrow page or under a wide picture, else beside it, with what it
+// says under both where the page is tall.
 private struct SaveStand: Equatable {
   enum Kind { case across, beside, under }
 
@@ -516,8 +521,9 @@ private struct SaveStand: Equatable {
   // Whether the screen keeps a strip beside the page for its clock, which then takes the buttons too.
   let strip: Bool
   let picture: CGSize
-  // How wide the facts are.
+  // How wide the facts are, and what it says.
   let column: CGFloat
+  let words: CGFloat
 
   init(_ page: GeometryProxy, shape: CGFloat?, large: Bool) {
     strip = page.safeAreaInsets.strip != nil
@@ -527,6 +533,7 @@ private struct SaveStand: Equatable {
       kind = .under
       picture = .zero
       column = min(inner, 640)
+      words = column
       return
     }
     let sideways = room.width > room.height
@@ -534,11 +541,13 @@ private struct SaveStand: Equatable {
       kind = .under
       picture = Self.whole(shape, in: CGSize(width: inner, height: room.height * 0.55))
       column = inner
+      words = inner
       return
     }
     kind = sideways ? .beside : .across
     picture = Self.whole(shape, in: CGSize(width: inner * 0.53, height: sideways ? room.height - Self.margin : room.height * 0.72))
     column = inner - picture.width - Self.margin
+    words = sideways ? column : inner
   }
 
   // Half open on a table: the picture takes the half above the hinge, the facts the one below.
@@ -546,6 +555,7 @@ private struct SaveStand: Equatable {
     kind = shape == nil ? .beside : .under
     strip = false
     column = half.width - 2 * Self.margin
+    words = column
     picture = shape.map { Self.whole($0, in: CGSize(width: half.width - 2 * Self.margin, height: half.height - 2 * Self.margin)) } ?? .zero
   }
 
@@ -559,7 +569,7 @@ private struct SaveStand: Equatable {
   var start: CGFloat { kind == .under && picture != .zero ? picture.height + Self.margin : 0 }
 }
 
-// The picture, the facts and the rules, in this order.
+// The picture, the facts and what the save says, in this order.
 private struct SaveLayout: Layout {
   let stand: SaveStand
 
@@ -572,11 +582,10 @@ private struct SaveLayout: Layout {
     let y = under && stand.picture != .zero ? picture.maxY + gap : gap
     let facts = CGRect(x: x, y: y, width: stand.column, height: height(1, stand.column))
     let across = stand.kind == .across
-    let rules = across ? width - 2 * gap : stand.column
     return [
       picture, facts,
       CGRect(
-        x: across ? gap : x, y: (across ? max(picture.maxY, facts.maxY) : facts.maxY) + gap, width: rules, height: height(2, rules))
+        x: across ? gap : x, y: (across ? max(picture.maxY, facts.maxY) : facts.maxY) + gap, width: stand.words, height: height(2, stand.words))
     ]
   }
 
@@ -627,10 +636,50 @@ private struct PictureEdge: Shape {
   }
 }
 
+extension EnvironmentValues {
+  // Shows a picture placed among the words large; none where the save is not the one shown.
+  @Entry var placedPicture: ((String) -> Void)?
+}
+
+final class NotePictureProps: UIBaseViewProps {
+  // Its key, width over height and what it shows.
+  @Field var picture = ""
+  @Field var shape = 1.0
+  @Field var label = ""
+  // Beside its words; else as wide as they are.
+  @Field var small = false
+}
+
+// A picture where the words place it, whole; a tap shows it large above them.
+struct NotePictureView: ExpoSwiftUI.View {
+  @ObservedObject var props: NotePictureProps
+  @Environment(\.placedPicture) private var enlarge
+  @Environment(\.wordsWidth) private var width
+
+  init(props: NotePictureProps) {
+    self.props = props
+  }
+
+  var body: some View {
+    let shape = max(props.shape, 0.2)
+    let room = props.small ? CGSize(width: 72, height: 120) : CGSize(width: width, height: 360)
+    let height = min(room.width / shape, room.height)
+    Button { enlarge?(props.picture) } label: {
+      SmallPicture(address: props.small ? "\(props.picture)&size=wall" : enlarge.map { _ in props.picture }, fill: props.small, longest: props.small ? 320 : 1600) { Color.clear }
+        .frame(width: props.small ? room.width : height * shape, height: height)
+        .background(Color(uiColor: .secondarySystemBackground))
+        .clipShape(props.small ? .small : .picture)
+    }
+    .buttonStyle(.plain)
+    .accessibilityLabel(props.label)
+  }
+}
+
 // A picture small, once it is there; without an address, or while it is missing, what stands for it.
 private struct SmallPicture<Rest: View>: View {
   let address: String?
   let fill: Bool
+  var longest = 320
   var onMissing: ((Bool) -> Void)? = nil
   @ViewBuilder let rest: Rest
   @State private var image: UIImage?
@@ -651,7 +700,7 @@ private struct SmallPicture<Rest: View>: View {
         missing = false
         onMissing?(false)
         guard let address else { return }
-        await Thumbnails.image(address, longest: 320, rest: .milliseconds(200)) { loaded in
+        await Thumbnails.image(address, longest: longest, rest: .milliseconds(200)) { loaded in
           image = loaded
           missing = loaded == nil
           onMissing?(missing)

@@ -1,10 +1,11 @@
-import {Array, Function, Option, Schema, Struct} from 'effect'
+import {Array, Function, Option, Predicate, Schema, Struct} from 'effect'
 
 import {DELETE, deleteTitle, failureAlert} from '@deslop/components/components'
 import {noneYetOf} from '@deslop/components/format'
 import {MASONRY_BONES} from '@deslop/components/masonry'
 import {nativeComponents} from '@deslop/components/native/components'
 import {accountAlert, systemFailure, systemQuestion} from '@deslop/components/native/confirmation'
+import {markdown, markdownBones} from '@deslop/components/native/markdown'
 import type {PhoneHost} from '@deslop/components/native/pane'
 import {sidebarPage} from '@deslop/components/native/sidebar'
 import {partView, unavailable} from '@deslop/components/native/states'
@@ -21,6 +22,8 @@ import {Action} from '#reads.ts'
 import {Asked, SAVES, wallPicture} from './screen.ts'
 import type {Save} from './screen.ts'
 
+import type {NotePage} from '#notes/contract.ts'
+
 type SavesEncoded = {
 	readonly accent: string
 	readonly failure: string
@@ -30,6 +33,14 @@ type SavesEncoded = {
 }
 
 const savesView = packageView<SavesEncoded>('SavesView', ['act', 'choose', 'dismiss'], 'StashNative')
+// The wall, or what one save says.
+const notePart = packageView<{readonly save: string}>('NotePartView', [], 'StashNative')
+const notePicture = packageView<{
+	readonly label: string
+	readonly picture: string
+	readonly shape: number
+	readonly small: boolean
+}>('NotePictureView', [], 'StashNative')
 
 type Look = {readonly pending: boolean; readonly waits: boolean}
 
@@ -92,6 +103,19 @@ function wall(screen: StashScreen, theme: Theme) {
 	})
 }
 
+// What a save says, its pictures among the words.
+function noteWords(_: PhoneHost, page: NotePage, pictures: readonly string[]) {
+	return markdown<never>({
+		picture: (picture, placed) =>
+			notePicture<never>()
+				.prop('label', picture.label)
+				.prop('picture', pictures[picture.position] ?? '')
+				.prop('shape', page.shapes[picture.position] ?? 1)
+				.prop('small', placed.small),
+		text: page.note
+	})
+}
+
 // The whole of Stash on the iPhone: a wall of what was saved, and the save opened over it.
 export function StashPhone(h: PhoneHost, screen: StashScreen) {
 	// An alert of the page would stand under the save open over it, so its own viewer says why a write failed.
@@ -99,7 +123,7 @@ export function StashPhone(h: PhoneHost, screen: StashScreen) {
 	const failure = isOver ? Option.getOrElse(screen.problemText, Function.constant('')) : ''
 	// As its Swift viewer reads them.
 	const near = Array.map(screen.near, save => ({
-		...Struct.pick(save, ['id', 'lessons', 'opens', 'origin', 'pictures', 'site', 'summary', 'tags', 'title']),
+		...Struct.pick(save, ['id', 'opens', 'origin', 'pictures', 'site', 'summary', 'tags', 'title']),
 		deletes: Option.isSome(save.deletes),
 		icon: Option.getOrUndefined(save.icon),
 		link: Option.getOrUndefined(save.link),
@@ -110,6 +134,25 @@ export function StashPhone(h: PhoneHost, screen: StashScreen) {
 		symbol: save.mark.symbol,
 		waits: waitsFor(screen, save)
 	}))
+	const notes = Array.map(screen.near, save =>
+		notePart<never>()
+			.key(save.id)
+			.prop('save', save.id)
+			.children(
+				partView<never>(system, {
+					// Drawn again only when it says something else, not at each turn or minute.
+					content: () =>
+						system
+							.Column<never>()
+							.children(
+								Array.filter([h.lazy(noteWords, save.page, save.pictures)], node => !Predicate.isTagged(node, 'Text'))
+							),
+					read: save.read,
+					retry: screen.retry,
+					waiting: markdownBones
+				})
+			)
+	)
 	const opened = Array.findFirst(near, save => Option.exists(screen.opened, shown => shown.id === save.id))
 	return NativeTheme(h, theme =>
 		Option.getOrElse(shellProblem(h, nativeComponents(theme.scheme), screen), () =>
@@ -130,13 +173,18 @@ export function StashPhone(h: PhoneHost, screen: StashScreen) {
 									.prop('order', isOver ? encodeJson(Array.map(screen.saves, Struct.get('id'))) : '')
 									.prop('opened', Option.match(opened, {onNone: Function.constant(''), onSome: encodeJson}))
 									.children(
-										partView(system, {
-											content: () => wall(screen, theme),
-											read: screen.read,
-											retry: screen.retry,
-											waiting: () =>
-												grid(screen, theme, {tiles: tileBones(MASONRY_BONES.length), walls: wallsOf(MASONRY_BONES)})
-										})
+										notePart<never>()
+											.key('wall')
+											.children(
+												partView(system, {
+													content: () => wall(screen, theme),
+													read: screen.read,
+													retry: screen.retry,
+													waiting: () =>
+														grid(screen, theme, {tiles: tileBones(MASONRY_BONES.length), walls: wallsOf(MASONRY_BONES)})
+												})
+											),
+										...notes
 									),
 								'dismiss'
 							),

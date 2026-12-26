@@ -138,7 +138,6 @@ export function Stash(h: WebHost, screen: StashScreen) {
 						href: save.href,
 						index: save.opens,
 						label: save.title,
-						lessons: save.lessons,
 						mark: saveMark(h, screen, save, {large: false}),
 						note: Option.getOrUndefined(save.reason),
 						origin: save.origin,
@@ -148,7 +147,8 @@ export function Stash(h: WebHost, screen: StashScreen) {
 						small: pictureOf(screen, save),
 						summary: save.summary,
 						tags: save.tags,
-						thumbnail: wallPicture
+						thumbnail: wallPicture,
+						words: {read: save.read, retry: screen.retry, shapes: save.page.shapes, text: save.page.note}
 					}).key(save.id)
 				)
 			),

@@ -1,7 +1,20 @@
 import './system.css'
 import './photos.css'
 
-import {Array, Effect, Function, MutableRef, Number, Option, Predicate, Schema, Stream, String} from 'effect'
+import {
+	Array,
+	Effect,
+	Function,
+	MutableRef,
+	Number,
+	Option,
+	Predicate,
+	Record,
+	Schema,
+	Stream,
+	String,
+	pipe
+} from 'effect'
 
 import {Mount} from 'effect/ui'
 import type {View} from 'effect/ui'
@@ -10,9 +23,11 @@ import type {Html} from 'effect/ui/html'
 import {IconButton} from './controls.ts'
 import {Icon} from './icon.ts'
 import {watch} from './layout.ts'
+import {Markdown} from './markdown.ts'
 import {rowOf} from './split.ts'
 
 import type {Press, SymbolName} from '#src/shared/model.ts'
+import type {PaneRead} from '#src/shared/panes.ts'
 
 // How long after the viewer opens a second click still belongs to the double click that opened it.
 const DOUBLE_CLICK_MS = 500
@@ -182,10 +197,16 @@ const LightboxPlace = Mount.makeStream(
 					turn(Option.getOrElse(Number.parse(step.dataset['turn'] ?? ''), Function.constant(0)))
 					return
 				}
-				const frame = event.target.closest<HTMLElement>('[data-frame]')
+				const frame = event.target.closest<HTMLElement>('[data-frame], [data-placed]')
 				if (Predicate.isNotNull(frame)) {
 					// It shows large at once, in sight also where the page had scrolled past it.
-					MutableRef.set(aim, Option.getOrElse(Number.parse(frame.dataset['frame'] ?? ''), Function.constant(0)))
+					MutableRef.set(
+						aim,
+						Option.getOrElse(
+							Number.parse(frame.dataset['frame'] ?? frame.dataset['placed'] ?? ''),
+							Function.constant(0)
+						)
+					)
 					settle('instant')
 					strip.scrollIntoView({behavior: 'instant', block: 'nearest'})
 					return
@@ -270,8 +291,6 @@ export type LightboxOptions<M> = {
 	readonly href: string
 	readonly index: number
 	readonly label: string
-	// The rules it taught, each under a short heading.
-	readonly lessons: readonly {readonly heading: string; readonly rule: string}[]
 	// Before `origin`.
 	readonly mark: View.Input<M>
 	// Over the summary, such as why a save is stuck.
@@ -289,49 +308,58 @@ export type LightboxOptions<M> = {
 	readonly tags: readonly string[]
 	// A picture's small copy.
 	readonly thumbnail: (picture: string) => string
+	// What it says, in Markdown that places its pictures by their number, read once it opens. A shape is a picture's width over its height.
+	readonly words: {
+		readonly read: PaneRead
+		readonly retry: Press
+		readonly shapes: Readonly<Record<string, number>>
+		readonly text: string
+	}
 }
 
 function facts<M>(h: Html.H<M>, options: LightboxOptions<M>) {
-	return h.div.class('ui-lightbox-facts').children(
-		h.p
-			.class('ui-lightbox-origin')
-			.children(
-				options.mark,
-				Predicate.isNotUndefined(options.site) && h.span.class('ui-hidden').children(`${options.site}, `),
-				h.span.children(options.origin)
-			),
-		h.h2.children(options.label),
-		Predicate.isNotUndefined(options.note) && h.p.class('ui-lightbox-note').children(options.note),
-		String.isNonEmpty(options.summary) && h.p.children(options.summary),
-		Array.isReadonlyArrayNonEmpty(options.tags) &&
-			h.ul.class('ui-lightbox-tags').children(Array.map(options.tags, tag => h.li.key(tag).children(tag))),
-		options.pictures.length > 1 &&
-			h.div
-				.class('ui-lightbox-frames')
-				.attr('data-many', options.pictures.length > 12 ? '' : undefined)
+	return h.div
+		.class('ui-lightbox-facts')
+		.children(
+			h.p
+				.class('ui-lightbox-origin')
 				.children(
-					Array.map(options.pictures, (picture, at) =>
-						h.button
-							.key(picture)
-							.attrs({
-								'aria-label': `Picture ${Number.increment(at)} of ${options.pictures.length}`,
-								'data-frame': `${at}`
-							})
-							.children(
-								h.img.attrs({
-									alt: '',
-									// After the large one.
-									fetchpriority: 'low',
-									loading: 'lazy',
-									src: options.thumbnail(picture)
-								})
-							)
-					)
-				)
-	)
+					options.mark,
+					Predicate.isNotUndefined(options.site) && h.span.class('ui-hidden').children(`${options.site}, `),
+					h.span.children(options.origin)
+				),
+			h.h2.children(options.label),
+			Predicate.isNotUndefined(options.note) && h.p.class('ui-lightbox-note').children(options.note),
+			String.isNonEmpty(options.summary) && h.p.children(options.summary),
+			Array.isReadonlyArrayNonEmpty(options.tags) &&
+				h.ul.class('ui-lightbox-tags').children(Array.map(options.tags, tag => h.li.key(tag).children(tag)))
+		)
 }
 
-// A save opened over everything: black, its pictures one at a time at their whole shape, a swipe or ← → turning to the next and a pinch zooming in, and beside or under them what it is, every picture small with the shown one marked, and its rules. What it offers and ✕ sit at its foot; Escape, ✕ or a click on the black around a picture closes it.
+// Every picture small, the shown one marked.
+function frames<M>(h: Html.H<M>, options: LightboxOptions<M>) {
+	return h.div
+		.class('ui-lightbox-frames')
+		.attr('data-many', options.pictures.length > 12 ? '' : undefined)
+		.children(
+			Array.map(options.pictures, (picture, at) =>
+				h.button
+					.key(picture)
+					.attrs({'aria-label': `Picture ${Number.increment(at)} of ${options.pictures.length}`, 'data-frame': `${at}`})
+					.children(
+						h.img.attrs({
+							alt: '',
+							// After the large one.
+							fetchpriority: 'low',
+							loading: 'lazy',
+							src: options.thumbnail(picture)
+						})
+					)
+			)
+		)
+}
+
+// A save opened over everything: black, its pictures one at a time at their whole shape, a swipe or ← → turning to the next and a pinch zooming in, and beside or under them what it is, what it says, and every picture small with the shown one marked. What it offers and ✕ sit at its foot; Escape, ✕ or a click on the black around a picture closes it.
 export function Lightbox<M>(h: Html.H<M>, options: LightboxOptions<M>) {
 	const several = options.pictures.length > 1
 	return options
@@ -388,13 +416,38 @@ export function Lightbox<M>(h: Html.H<M>, options: LightboxOptions<M>) {
 								)
 					),
 					facts(h, options),
-					h.dl
-						.class('ui-lightbox-rules')
-						.children(
-							Array.map(options.lessons, lesson =>
-								h.div.key(lesson.rule).children(h.dt.children(lesson.heading), h.dd.children(lesson.rule))
-							)
-						)
+					h.div.class('ui-lightbox-words').children(
+						Markdown(h, {
+							...options.words,
+							picture: (picture, placed) =>
+								pipe(
+									options.pictures,
+									Array.get(picture.position),
+									Option.map(key =>
+										h.button
+											.class('ui-lightbox-placed')
+											.attrs({
+												'aria-label': picture.label,
+												'data-placed': `${picture.position}`,
+												'data-small': placed.small ? '' : undefined
+											})
+											.style({
+												aspectRatio: `${pipe(options.words.shapes, Record.get(`${picture.position}`), Option.getOrElse(Function.constant(1)))}`
+											})
+											.children(
+												h.img.attrs({
+													alt: '',
+													fetchpriority: 'low',
+													loading: 'lazy',
+													src: placed.small ? options.thumbnail(key) : key
+												})
+											)
+									),
+									Option.getOrUndefined
+								)
+						}),
+						several && frames(h, options)
+					)
 				),
 			h.footer
 				.class('ui-lightbox-foot')

@@ -18,6 +18,9 @@ import {reconcileOrganization} from '#tags/tags.ts'
 
 const CHANGED = {notes: []}
 
+// What the organizer answered, and the tags in use when it did.
+type Filing = {readonly offered: readonly TagName[]; readonly organization: Organization}
+
 export function asStorageNotesError(
 	cause:
 		| SqlError.SqlError
@@ -128,7 +131,9 @@ export const noteWrites = Effect.fnUntraced(function* (sql: SqlClient.SqlClient,
 			retries = CASE WHEN ${options.counted ? 1 : 0} THEN retries + 1 ELSE 0 END WHERE id = ${id}`
 	}
 	const updateRead = SqlSchema.void({
-		Request: Note.update.mapFields(Struct.pick(['author', 'document', 'id', 'lessons', 'readAt', 'summary', 'title'])),
+		Request: Note.update.mapFields(
+			Struct.pick(['author', 'document', 'id', 'lessons', 'note', 'readAt', 'summary', 'title'])
+		),
 		execute: row => sql`UPDATE notes SET ${sql.update(row, ['id'])}, status = 'ready', issue = NULL, failure = NULL,
 			retries = 0, retryAt = NULL WHERE id = ${row.id}`
 	})
@@ -154,18 +159,29 @@ export const noteWrites = Effect.fnUntraced(function* (sql: SqlClient.SqlClient,
 		return true
 	}, Reactivity.mutation(CHANGED))
 
+	// The tags the organizer chose; none where one was split meanwhile, which is asked again, so the tag does not come back beside its halves.
+	const tagsFor = Effect.fnUntraced(function* (input: Filing) {
+		const known = Array.map(yield* tagNames(), Struct.get('name'))
+		const split = Array.difference(input.offered, known)
+		const tags = reconcileOrganization(input.organization, [...input.offered, ...known])
+		const chosen = Array.map(tags, Struct.get('name'))
+		return Option.liftPredicate(tags, () => Array.isReadonlyArrayEmpty(Array.intersection(chosen, split)))
+	})
+	function fileUnder(id: NoteId, tags: readonly NamedTag[]) {
+		return Array.match(tags, {
+			onEmpty: () => Effect.void,
+			onNonEmpty: named =>
+				Effect.andThen(
+					defineTags(named),
+					insertNoteTags(Array.map(named, (entry, position) => ({noteId: id, position, tag: entry.name})))
+				)
+		})
+	}
+
 	// The note read whole: its document, pictures, tags and their definitions land together, after which its old pictures, whose folder this answers, go.
 	const writeRead = Effect.fnUntraced(function* (
 		id: NoteId,
-		input: {
-			author: Option.Option<string>
-			document: string
-			// The tags in use when the organizer filed it.
-			offered: readonly TagName[]
-			organization: Organization
-			pictures: Option.Option<Staged>
-			text: string
-		}
+		input: {author: Option.Option<string>; document: string; pictures: Option.Option<Staged>; text: string} & Filing
 	) {
 		const note = Option.getOrUndefined(yield* findNote(id))
 		// Its words are all that can have changed since then, and that change asked for a read of its own while it waited.
@@ -173,27 +189,12 @@ export const noteWrites = Effect.fnUntraced(function* (sql: SqlClient.SqlClient,
 		const readAt = yield* asNotesError(nextReadAt)
 		// Only a new save is filed by the organizer: one read again stays under the tags it has by now, also where one split during the read.
 		if (Option.isNone(yield* filed(id))) {
-			const known = Array.map(yield* tagNames(), Struct.get('name'))
-			const tags = reconcileOrganization(input.organization, [...input.offered, ...known])
-			// Filed under a tag split meanwhile, it is asked again, so the tag does not come back beside its halves.
-			if (
-				pipe(
-					Array.map(tags, Struct.get('name')),
-					Array.intersection(Array.difference(input.offered, known)),
-					Array.isReadonlyArrayNonEmpty
-				)
-			) {
+			const tags = yield* tagsFor(input)
+			if (Option.isNone(tags)) {
 				yield* organizeLater(id)
 				return Option.none<Folder>()
 			}
-			yield* Array.match(tags, {
-				onEmpty: () => Effect.void,
-				onNonEmpty: named =>
-					Effect.andThen(
-						defineTags(named),
-						insertNoteTags(Array.map(named, (entry, position) => ({noteId: id, position, tag: entry.name})))
-					)
-			})
+			yield* fileUnder(id, tags.value)
 		}
 		// A shared photo is kept only once, so a read never replaces it.
 		const previous = yield* Option.isSome(note.file) ? Effect.succeedNone : pictures.replace(note, input.pictures)
@@ -202,6 +203,7 @@ export const noteWrites = Effect.fnUntraced(function* (sql: SqlClient.SqlClient,
 			document: Option.some(input.document),
 			id,
 			lessons: Option.some(input.organization.lessons),
+			note: Option.some(input.organization.note),
 			readAt: Option.some(readAt),
 			summary: input.organization.summary,
 			title: input.organization.title
@@ -210,6 +212,23 @@ export const noteWrites = Effect.fnUntraced(function* (sql: SqlClient.SqlClient,
 		// Saved, the note needs none of the answers it was made from.
 		yield* sql`DELETE FROM ${sql(NoteAnswer.table)} WHERE noteId = ${id}`
 		return previous
+	}, Reactivity.mutation(CHANGED))
+
+	// The note of one read before Stash wrote any, with a new title and sentence and filed afresh. Its rules stay, as its tags' pages have taken them. One read again or deleted meanwhile is left alone.
+	const writeAgain = Effect.fnUntraced(function* (
+		id: NoteId,
+		input: {shapes: readonly Option.Option<number>[]} & Filing
+	) {
+		const waits = Option.exists(yield* findNote(id), note => note.status === 'ready' && Option.isNone(note.note))
+		const tags = yield* tagsFor(input)
+		if (!waits || Option.isNone(tags)) return
+		yield* sql`DELETE FROM ${sql(NoteTag.table)} WHERE noteId = ${id}`
+		yield* fileUnder(id, tags.value)
+		yield* pictures.measure(id, input.shapes)
+		yield* sql`UPDATE notes SET ${sql.update(Struct.pick(input.organization, ['note', 'summary', 'title']))}, retries = 0
+			WHERE id = ${id}`
+		yield* reindex(id)
+		yield* sql`DELETE FROM ${sql(NoteAnswer.table)} WHERE noteId = ${id}`
 	}, Reactivity.mutation(CHANGED))
 
 	return {
@@ -253,6 +272,8 @@ export const noteWrites = Effect.fnUntraced(function* (sql: SqlClient.SqlClient,
 			yield* restart(id, options)
 			yield* organizeLater(id)
 		}, Reactivity.mutation(CHANGED)),
+		rewrite: (id: NoteId, input: Parameters<typeof writeAgain>[1]) =>
+			pipe(writeAgain(id, input), sql.withTransaction, asNotesError),
 		share
 	}
 })
