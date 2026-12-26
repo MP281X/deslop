@@ -1,22 +1,13 @@
 import UIKit
 import UserNotifications
 
-// A share sheet with nothing to see: it queues what was shared and closes at once, and the app sends it. Only a share that cannot be queued stays, to say why.
+// A share sheet with nothing on it: it queues what was shared and closes at once, and the app sends it. Only a share that cannot be queued stays, to say why.
+// It keeps iOS's own filled sheet: iOS shows that one as every share ends, so a clear one flashes.
 class ShareAndForgetController: UIViewController {
   private let spinner = UIActivityIndicatorView(style: .large)
   // How the sheet ends, set once: it closes, or says why it cannot.
   private var end: (() -> Void)?
   private var appeared = false
-
-  override init(nibName: String?, bundle: Bundle?) {
-    super.init(nibName: nibName, bundle: bundle)
-    modalPresentationStyle = .overFullScreen
-  }
-
-  required init?(coder: NSCoder) {
-    super.init(coder: coder)
-    modalPresentationStyle = .overFullScreen
-  }
 
   // What the alert says first, such as `Not saved`.
   var failure: String { "Not shared" }
@@ -77,20 +68,9 @@ class ShareAndForgetController: UIViewController {
     }
   }
 
-  // iOS lays every share over a full, filled sheet; cleared, the app that shared stays in view.
-  override func viewDidLayoutSubviews() {
-    super.viewDidLayoutSubviews()
-    clearSheet()
-  }
-
   override func viewDidAppear(_ animated: Bool) {
     super.viewDidAppear(animated)
-    clearSheet()
     if !appeared { settle() }
-  }
-
-  private func clearSheet() {
-    for behind in sequence(first: view as UIView, next: \.superview) { behind.backgroundColor = .clear }
   }
 }
 
