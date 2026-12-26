@@ -2,7 +2,6 @@
 	"syncClaudeAiSkills": false,
 	"syncClaudeAiPlugins": false,
 	"env": {
-		"CLAUDE_CODE_EXPERIMENTAL_CODE_MODE": "1",
 		"CLAUDE_CODE_SKIP_PLUGIN_MCP_SERVERS": "1",
 		"CLAUDE_CODE_TERMINAL_MCP_TOOLS": "mcp__t3-code__watch_pull_request,mcp__t3-code__unwatch_pull_request,mcp__t3-code__delegate_task,mcp__t3-code__t3_thread_wait,mcp__t3-code__task_status",
 		"GLAB_PAGER": "cat",
@@ -23,9 +22,7 @@
 			"EnterPlanMode",
 			"ExitPlanMode",
 			"Monitor",
-			"PushNotification",
-			"Read(~/.ssh/**)",
-			"Read(~/.t3/userdata/secrets/**)"
+			"PushNotification"
 		]
 	},
 	"disableClaudeAiConnectors": true,
