@@ -208,11 +208,12 @@ private actor WidgetTurn {
     _ owner: String?, ask: @escaping @Sendable () async throws -> Bool, draw: @escaping @Sendable (Set<String>) async throws -> Set<String>
   ) async throws {
     let came = Date.now
-    // Nothing more is read for whoever signed out.
+    // Nothing more is read for whoever signed out, by any size still in line.
     if let last, last.owner != owner { last.turn.cancel() }
     let before = last?.turn
     let turn = Task {
-      _ = await before?.result
+      await withTaskCancellationHandler { _ = await before?.result } onCancel: { before?.cancel() }
+      try Task.checkCancellation()
       if asked.map({ $0.owner != owner || came.timeIntervalSince($0.at) > together }) ?? true {
         asked = (owner, .now, false)
         missed = []

@@ -80,13 +80,15 @@ private struct WidgetFrame<Scene: WidgetScene, Drawn: View>: View {
     case .kept(let kept):
       let old = entry.date.timeIntervalSince(kept.at) >= trusted
       let scene = kept.answer.scene.at(entry.date)
+      // Anyone may hear the Lock Screen, so it reads out only what it shows.
+      let spoken = isGlance ? [scene.glance.title, scene.glance.detail].compactMap(\.self).joined(separator: ", ") : kept.answer.spoken
       Group {
         if isGlance { GlanceView(glance: scene.glance, since: old ? kept.at : nil) } else { home(scene, kept, old: old) }
       }
       .privacySensitive()
       // A larger one has a place to tap for each thing it draws, which VoiceOver goes through.
       .accessibilityElement(children: isGlance || family == .systemSmall ? .ignore : .contain)
-      .accessibilityLabel(redacted.contains(.privacy) ? WidgetApp.name : "\(WidgetApp.name), \(kept.answer.spoken)\(old ? ", \(WidgetStamp.text(kept.at))" : "")")
+      .accessibilityLabel(redacted.contains(.privacy) ? WidgetApp.name : "\(WidgetApp.name), \(spoken)\(old ? ", \(WidgetStamp.text(kept.at))" : "")")
       .widgetURL(WidgetApp.link(kept.answer.link))
     case .sample:
       if isGlance { GlanceView(glance: Scene.sample.glance, since: nil) } else { draw(Scene.sample, [:]) }
