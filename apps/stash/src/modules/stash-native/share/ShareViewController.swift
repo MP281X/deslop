@@ -166,14 +166,12 @@ private enum SharedText {
   }
 
   // loadObject(ofClass: String.self) accepts only UTF-8 text, so the item is loaded by the type the provider registered,
-  // as a string, an attributed string, encoded bytes or a file. loadItem has no Progress, so the cancellation is this one's.
+  // as a string, an attributed string, encoded bytes or a file.
   private static func registeredText(_ type: String, from provider: NSItemProvider, until deadline: DispatchTime)
     async throws -> String
   {
     try await loaded(until: deadline) { done in
-      let progress = Progress(totalUnitCount: 1)
-      progress.cancellationHandler = { done(nil, CocoaError(.userCancelled)) }
-      provider.loadItem(forTypeIdentifier: type, options: nil) { item, error in
+      loadItem(type, from: provider) { item, error in
         let text: String?
         switch item {
         case let string as String: text = string
@@ -185,7 +183,6 @@ private enum SharedText {
         }
         done(text, error)
       }
-      return progress
     }
   }
 }
@@ -219,7 +216,7 @@ private enum SharedPhoto {
   }
 
   // A full-size photo decoded at once can pass the extension's memory limit, so every photo is downsampled to 4096
-  // pixels: from its file while decoding, or, for a provider that offers only an image object, by drawing it smaller.
+  // pixels: from its file while decoding, or, for one held in memory, by drawing it smaller.
   private static func jpeg(from provider: NSItemProvider, until deadline: DispatchTime) async throws -> Data? {
     let type =
       provider.registeredTypeIdentifiers.first { UTType($0)?.conforms(to: .image) == true } ?? UTType.image.identifier
@@ -236,12 +233,15 @@ private enum SharedPhoto {
     } catch {
       try Task.checkCancellation()
     }
+    // A picture an app holds only in memory: its file is an archive no decoder reads, and only loadItem gives the image.
+    let held: Data? = try? await loaded(until: deadline) { done in
+      loadItem(type, from: provider) { item, error in done((item as? UIImage).flatMap(jpeg), error) }
+    }
+    if let held { return held }
+    try Task.checkCancellation()
     guard provider.canLoadObject(ofClass: UIImage.self) else { return nil }
     return try await loaded(until: deadline) { done in
-      provider.loadObject(ofClass: UIImage.self) { item, error in
-        guard let image = item as? UIImage else { return done(nil, error) }
-        done(resize(image), nil)
-      }
+      provider.loadObject(ofClass: UIImage.self) { item, error in done((item as? UIImage).flatMap(jpeg), error) }
     }
   }
 
@@ -288,13 +288,11 @@ private enum SharedPhoto {
     }
   }
 
-  private static func resize(_ image: UIImage) -> Data {
-    let scale = min(1, 4096 / max(image.size.width, image.size.height, 1))
+  // Drawn again only when too large: a second full-size copy can pass the memory limit.
+  private static func jpeg(_ image: UIImage) -> Data? {
+    let scale = 4096 / max(image.size.width, image.size.height, 1)
+    guard scale < image.scale else { return image.jpegData(compressionQuality: 0.85) }
     let size = CGSize(width: image.size.width * scale, height: image.size.height * scale)
-    let format = UIGraphicsImageRendererFormat()
-    format.scale = 1
-    return UIGraphicsImageRenderer(size: size, format: format).jpegData(withCompressionQuality: 0.85) { _ in
-      image.draw(in: CGRect(origin: .zero, size: size))
-    }
+    return image.preparingThumbnail(of: size)?.jpegData(compressionQuality: 0.85)
   }
 }
