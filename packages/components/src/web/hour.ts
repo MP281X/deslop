@@ -76,7 +76,9 @@ const CompareHours = Mount.make(
 				if (Predicate.isUndefined(active)) return
 				state.x = x
 				state.y = y
-				node.style.setProperty('--clock-y', `${y > 62 ? y - 60 : y + 44}px`)
+				// The double-width lead uses its whole first line for the failure.
+				const above = active.hasAttribute('data-wide') ? Number.min(y - 60, track.top - 80) : y - 60
+				node.style.setProperty('--clock-y', `${y > 62 ? Number.max(2, above) : y + 44}px`)
 				// The name and reading occupy the leading edge of a square tile.
 				const clockX = active.hasAttribute('data-beside') ? track.right - 28 : x
 				node.style.setProperty('--clock-x', `${Number.clamp(clockX, {maximum: innerWidth - 60, minimum: 60})}px`)
