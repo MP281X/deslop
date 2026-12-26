@@ -59,6 +59,8 @@ export const Model = Schema.Struct({
 	board: BoardRead,
 	document: Schema.OptionFromUndefinedOr(DocumentId),
 	failure: Schema.OptionFromUndefinedOr(Failure),
+	// The clock can still show the empty upcoming list until the next visit or booking.
+	forceAhead: Schema.Boolean,
 	// The page before was asked for and is not here yet.
 	goingBack: Schema.Boolean,
 	// The next ride, or the one the Live Activity's link is at, as it was when the person last came to the screen: it stays large while the clock runs, so nothing moves under the finger.
@@ -97,7 +99,7 @@ export const Message = UiSchema.TaggedEnum({
 	DismissQuestion: {},
 	Left: {},
 	// Shows the trips travelled, or the ones to come again.
-	Looked: {past: Schema.Boolean},
+	Looked: {automatic: Schema.Boolean, past: Schema.Boolean},
 	OpenDocument: {id: DocumentId},
 	// Opens a ride where it stands.
 	OpenedRide: {id: RideId},
@@ -230,6 +232,7 @@ function withBoard($: Step, board: BoardRead) {
 	if (same && live && !answered) return next
 	return next.evolve({
 		...holding(next.model, heldRide(next.model, $.props)),
+		forceAhead: false,
 		returned: Option.filter(next.model.returned, () => !answered)
 	})
 }
@@ -318,8 +321,9 @@ export const update = {
 	DismissQuestion: $ => $.evolve({asking: Option.none()}),
 	Left: $ => $.evolve({left: Option.some(DateTime.nowUnsafe())}),
 	// Back to the trips to come as they were left, with the ride that stood open.
-	Looked: ($, message) =>
-		message.past
+	Looked: ($, message) => {
+		if (message.automatic) return $.evolve({forceAhead: !message.past})
+		return message.past
 			? $.run(Command.asNoop(Router.push(TripsRoute, past)))
 			: backTo(
 					$,
@@ -328,7 +332,8 @@ export const update = {
 						Array.findLast(page => !Equal.equals(page, past)),
 						Option.getOrElse(() => home)
 					)
-				),
+				)
+	},
 	OpenDocument: ($, message) =>
 		$.evolve({failure: Option.none()}).run(
 			Command.match(OpenDocument.make({id: message.id}), {
@@ -356,6 +361,7 @@ export const update = {
 			onSome: left => {
 				const back = step.evolve({
 					...holding(step.model, heldRide(step.model, $.props)),
+					forceAhead: false,
 					left: Option.none(),
 					returned: Option.some(now)
 				})
