@@ -298,17 +298,21 @@ struct WallView: ExpoSwiftUI.View {
       let leads = at == 0 && (tile.health != .fine || plan.lead != WallPlan.none.lead)
       return (tile: tile, leads: leads, id: slotId(tile, leads: leads))
     }
-    return WallLayout(plan: plan, small: entries.count { $0.tile.small && $0.tile.id != beside }, opens: !beside.isEmpty) {
+    let margin: CGFloat = 10
+    return WallLayout(
+      plan: plan, small: entries.count { $0.tile.small && $0.tile.id != beside }, opens: !beside.isEmpty,
+      fold: pose?.fold.map { $0 - margin }
+    ) {
       ForEach(entries, id: \.id) { entry in
         tileView(entry.tile, leads: entry.leads)
           .zIndex(entry.tile.id == beside || entry.tile.id == tapped ? 2 : entry.leads ? 1 : 0)
           .transition(.opacity)
-          .hingeSecondHalf(active: wide)
+          .hingeSecondHalf()
       }
     }
-    .padding(.horizontal, 10)
+    .padding(.horizontal, margin)
     .padding(.vertical, 12)
-    .hingePage(active: wide)
+    .hingePage(fold: pose?.fold)
   }
 
   // What the hand feels as the wall turns to trouble or comes back from it.
@@ -487,11 +491,12 @@ struct SmallPlan {
   }
 }
 
-// The tiles fill the screen whatever its size: the lead takes its piece at the start, the rest the free cells after it, and the last one what is left. The small ones stand under them, and beside an opened one, which keeps the whole height.
+// The tiles fill the screen whatever its size: the lead takes its piece at the start, the rest the free cells after it, and the last one what is left. The small ones stand under them, and beside an opened one, which keeps the whole height and ends half a gap before the fold.
 private struct WallLayout: Layout {
   let plan: WallPlan
   let small: Int
   let opens: Bool
+  let fold: CGFloat?
   private let gap = SmallPlan.gap
 
   func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
@@ -505,8 +510,11 @@ private struct WallLayout: Layout {
     let down = opens && beside > 0 ? max(1, (large + beside - 2) / beside) : plan.lead.down
     let filled = plan.lead.across * down + large - 1
     let rows = max(1, (filled + plan.columns - 1) / plan.columns)
-    let width = (bounds.width - gap * CGFloat(plan.columns - 1)) / CGFloat(plan.columns)
-    let left = opens ? CGFloat(plan.lead.across) * (width + gap) : 0
+    let share = (bounds.width + gap) / CGFloat(plan.columns)
+    let first = opens && beside > 0 ? fold.map { $0 + gap / 2 } : nil
+    let lead = first ?? CGFloat(plan.lead.across) * share
+    let width = (first.map { (bounds.width + gap - $0) / CGFloat(beside) } ?? share) - gap
+    let left = opens ? lead : 0
     let under = SmallPlan(count: small, width: bounds.width - left)
     let heights = under.heights(in: bounds.height, large: rows)
     let cell = CGSize(width: width, height: heights.large)
@@ -523,10 +531,11 @@ private struct WallLayout: Layout {
       let (column, row) = leads ? (0, 0) : free[at - 1]
       let across = leads ? plan.lead.across : at == large - 1 ? plan.columns - column : 1
       let tall = leads ? down : 1
+      let start = column < plan.lead.across ? CGFloat(column) * share : lead + CGFloat(column - plan.lead.across) * (cell.width + gap)
       view.place(
-        at: CGPoint(x: bounds.minX + CGFloat(column) * (cell.width + gap), y: bounds.minY + CGFloat(row) * (cell.height + gap)),
+        at: CGPoint(x: bounds.minX + start, y: bounds.minY + CGFloat(row) * (cell.height + gap)),
         proposal: ProposedViewSize(
-          width: cell.width * CGFloat(across) + gap * CGFloat(across - 1),
+          width: leads ? lead - gap : (cell.width + gap) * CGFloat(across) - gap,
           height: leads && opens ? bounds.height : cell.height * CGFloat(tall) + gap * CGFloat(tall - 1)))
     }
   }
