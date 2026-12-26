@@ -3,9 +3,7 @@ name: TestFlight
 on:
   workflow_call:
     inputs:
-      shares: {type: string, required: true}
       commit: {type: string, required: true}
-      minutes: {type: string, required: true}
     secrets:
       ASC_KEY_ID: {required: true}
       ASC_ISSUER_ID: {required: true}
@@ -25,17 +23,45 @@ env:
   RELEASE_NUMBER: ${{ github.run_number }}
 
 jobs:
+  # After the previous upload, only the checked commit still at the head of main needs a plan.
+  plan:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      deployments: read
+    outputs:
+      shares: ${{ steps.native.outputs.shares }}
+      minutes: ${{ steps.native.outputs.minutes }}
+    steps:
+      - uses: actions/checkout@v7
+        id: checkout
+        with:
+          ref: ${{ github.ref == 'refs/heads/main' && 'main' || github.sha }}
+      - uses: voidzero-dev/setup-vp@v1.23.2
+        if: steps.checkout.outputs.commit == inputs.commit
+        with:
+          node-version: '26'
+          run-install: true
+      - id: native
+        if: steps.checkout.outputs.commit == inputs.commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node tools/build/src/release.ts testflight-missing
+
   # Each Mac archives its share of the apps, planned by tools/build/src/release-steps.ts within the account's macOS runners.
   # One Mac's failure leaves the others to ship.
   testflight:
+    needs: plan
+    if: ${{ !cancelled() && needs.plan.outputs.shares != '' && needs.plan.outputs.shares != '[]' }}
     name: Upload ${{ join(matrix.builds.*.app, ', ') }}
     strategy:
       fail-fast: false
       matrix:
-        include: ${{ fromJSON(inputs.shares) }}
+        include: ${{ fromJSON(needs.plan.outputs.shares) }}
     runs-on: xcode-27
     # Each app's archive and upload is bounded by tools/build/src/mac-batch.ts; this bounds the busiest Mac.
-    timeout-minutes: ${{ fromJSON(inputs.minutes) }}
+    timeout-minutes: ${{ fromJSON(needs.plan.outputs.minutes) }}
     steps:
       - uses: actions/checkout@v7
         with:
