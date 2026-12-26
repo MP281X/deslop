@@ -391,14 +391,7 @@ export const notesToolHandlers = notesTools.toLayer(
 					yield* Effect.forEach(items, inlined, {concurrency: 4}),
 					(note, picture) => ({note, picture})
 				)
-				// This page and those after it.
-				const total =
-					found.length +
-					Option.match(input.result.nextOffset, {
-						onNone: Function.constant(0),
-						onSome: next => input.result.total - next
-					})
-				return yield* renderMcp(h => notesAnswer(h, found, {now, query: input.result.query, total}))
+				return yield* renderMcp(h => notesAnswer(h, found, {now, query: input.result.query}))
 			})
 		})
 	})
