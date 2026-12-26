@@ -21,7 +21,7 @@ One developer, one user: break routes, RPCs, keys and stored shapes; no aliases.
 - **Dark first.** I only use dark theme; show that one.
 - **Over time.** Prefer trends over instant values.
 - **Still.** No layout shifts between states; skeletons match content shape; icons and rows align. Give empty, loading and error states equal care. Motion only answers actions and stops under reduced motion.
-- **Quiet.** Colour comes from content and app accent. No nested cards, emoji or decoration.
+- **Quiet.** Colour comes from content and app accent. No gradients, nested cards, emoji or decoration.
 
 ## Proof
 
