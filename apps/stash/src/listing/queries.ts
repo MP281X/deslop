@@ -56,11 +56,11 @@ export function listingQueries(sql: SqlClient.SqlClient) {
 					Array.map(term => `"${String.replaceAll(term, '"', '""')}"`),
 					Array.join(' OR ')
 				)
-				// A word counts by where it stands: title, summary, rules, the written note, tags and, hardly, the whole post, whose length would drown the rest.
+				// A word counts by where it stands: title, summary, rules and tags, then little in the written note and hardly in the whole post, whose length would drown the rest.
 				return {
 					order: sql`distance, ${NEWEST}`,
 					source: sql`notes JOIN (
-						SELECT rowid AS hit, bm25(note_search, 10, 5, 5, 5, 1, 0.05) AS distance FROM note_search WHERE note_search MATCH ${words}
+						SELECT rowid AS hit, bm25(note_search, 10, 5, 5, 0.5, 1, 0.05) AS distance FROM note_search WHERE note_search MATCH ${words}
 					) ON hit = notes.rowid WHERE ${condition}`
 				}
 			}
