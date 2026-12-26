@@ -1,7 +1,7 @@
-import {Array, Record} from 'effect'
+import {Array, DateTime, Function, Option, Record} from 'effect'
 
 import {appTitle} from '@deslop/components/components'
-import {noneWithin} from '@deslop/components/format'
+import {noneOf} from '@deslop/components/format'
 import {TILE_COLORS, Wall} from '@deslop/components/wall'
 import type {Tile} from '@deslop/components/wall'
 import {Answer} from '@deslop/components/web/answer'
@@ -24,12 +24,23 @@ export function keysView(h: WebHost, tiles: readonly Tile[]) {
 // The read_ai_use card: what everything cost, then each app, with its line over the range. Tokens and models stay in the answer.
 export function useView(
 	h: WebHost,
-	use: {readonly apps: readonly AppSpend[]; readonly costsUsd: AppSpend['costsUsd']; readonly range: UseRange}
+	use: {
+		readonly apps: readonly AppSpend[]
+		readonly costsUsd: AppSpend['costsUsd']
+		readonly range: UseRange
+		readonly since: Option.Option<DateTime.Utc>
+		readonly until: Option.Option<DateTime.Utc>
+	}
 ) {
+	const period =
+		Option.match(use.since, {
+			onNone: () => `in the last ${use.range}`,
+			onSome: at => `since ${DateTime.formatIso(at)}`
+		}) + Option.match(use.until, {onNone: Function.constant(''), onSome: at => ` until ${DateTime.formatIso(at)}`})
 	if (Array.isReadonlyArrayEmpty(use.apps)) {
 		return Answer(h, {
 			form: 'rows',
-			items: [{key: 'none', lead: Mark(h, appIcon('gateway')), title: noneWithin('AI calls', use.range)}]
+			items: [{key: 'none', lead: Mark(h, appIcon('gateway')), title: `${noneOf('AI calls')} ${period}`}]
 		})
 	}
 	function cell(app: string, spent: AiUse, costs: AppSpend['costsUsd']) {
@@ -46,11 +57,7 @@ export function useView(
 	return Answer(h, {
 		form: 'grid',
 		items: [
-			{
-				...cell('gateway', total, use.costsUsd),
-				key: 'total',
-				label: `All apps, ${spendText(total)} in the last ${use.range}`
-			},
+			{...cell('gateway', total, use.costsUsd), key: 'total', label: `All apps, ${spendText(total)} ${period}`},
 			...Array.map(use.apps, spent => cell(spent.app, spent, spent.costsUsd))
 		]
 	})

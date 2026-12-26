@@ -2,7 +2,7 @@ import {Array, DateTime, Effect, FileSystem, Option, Path, Record, String, Tuple
 
 import {APP_NAMES} from '@deslop/components/apps'
 
-// The release each app runs and when it was installed: the folder its `current` link leads to. An app never released, as on a scratch machine, has none.
+// The installed release and its folder time, not necessarily what is running: the folder its `current` link leads to. An app never released, as on a scratch machine, has none.
 export const readReleases = Effect.fn('Releases.readReleases')(function* (home: string) {
 	const fs = yield* FileSystem.FileSystem
 	const path = yield* Path.Path

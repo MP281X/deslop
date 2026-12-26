@@ -40,7 +40,7 @@ export class Search extends Context.Service<Search>()('@deslop/scope/search/serv
 			Result: FoundTrace,
 			execute: query => sql`
 					SELECT
-						lower(hex(traces.traceId)) AS id, traces.start, traces.duration, root.service, root.runtime, traces.name,
+						lower(hex(traces.traceId)) AS id, traces.start, traces.duration, root.service, root.runtime, root.version, traces.name,
 						broken.name AS broken, broken.error, broken.exception, traces.spans
 					FROM traces JOIN resources AS root ON root.id = traces.resource
 					LEFT JOIN spans AS broken ON broken.trace = traces.id AND broken.span = traces.broken

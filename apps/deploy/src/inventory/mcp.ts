@@ -16,7 +16,7 @@ import {DeployError} from '#machine/contract.ts'
 
 const listApps = Tool.make('list_apps', {
 	description:
-		'Inspect the apps, jobs and owned HTTPS exposures on the machine Deploy runs on; app focuses on matching names, says why and when the runs of a Deslop app ended in the last hour, the newest 20 of each.',
+		'List apps, start times, jobs and owned HTTPS exposures. Pass app for matching names and the installed version and folder time (not necessarily the running build). With app or failing, stops cover only the last hour, newest 20 per Deslop app.',
 	failure: DeployError,
 	parameters: InventoryQuery,
 	success: AppList
@@ -35,18 +35,19 @@ export const inventoryToolHandlers = inventoryTools.toLayer(
 				const now = yield* DateTime.now
 				// How an app ended this hour, for one asked about or for those in trouble.
 				const asks = Option.isSome(input.app) || Option.contains(input.failing, true)
-				const [snapshot, ports, starts] = yield* Effect.all(
+				const [snapshot, ports, starts, releases] = yield* Effect.all(
 					[
 						inventory.snapshot,
 						Effect.result(inventory.ports),
-						asks ? Effect.result(inventory.starts(now)) : Effect.succeed(Result.succeed<AppStarts>([]))
+						asks ? Effect.result(inventory.starts(now)) : Effect.succeed(Result.succeed<AppStarts>([])),
+						Option.isSome(input.app) ? health.releases : Effect.succeed({})
 					],
 					{concurrency: 'unbounded'}
 				)
 				const troubles = yield* asks && Result.isSuccess(starts)
 					? health.check(snapshot.items, starts.success, now)
 					: Effect.succeed(HashMap.empty<ItemId, Trouble>())
-				return inventoryPage(snapshot, input, {ports, starts, troubles})
+				return inventoryPage(snapshot, input, {ports, releases, starts, troubles})
 			}),
 			// The screen's own tiles of what the model received.
 			list_apps_view: Effect.fnUntraced(function* (input) {

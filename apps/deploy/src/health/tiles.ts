@@ -51,7 +51,7 @@ const HEAVIEST = 5
 
 const HELPERS = TileId.make('helpers')
 
-// The release an app runs, and when it was installed.
+// The installed release and its folder time.
 export type Release = {readonly at: DateTime.Utc; readonly version: string}
 
 export type Past = ReturnType<typeof pastOf>

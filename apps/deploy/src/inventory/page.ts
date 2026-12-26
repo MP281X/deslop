@@ -1,5 +1,5 @@
 import type {Schema} from 'effect'
-import {Array, DateTime, Filter, Function, HashMap, Option, Order, String, Struct, pipe, Result} from 'effect'
+import {Array, DateTime, Filter, Function, HashMap, Option, Order, Record, String, Struct, pipe, Result} from 'effect'
 
 import {appTitle} from '@deslop/components/components'
 
@@ -8,6 +8,7 @@ import type {AppStarts, InventoryItem, InventoryQuery, ItemId, Snapshot} from '.
 import type {HeldPort} from './listeners.ts'
 import {healthRank, rowOrder, wordsOf, workloadName, workloads} from './shared.ts'
 
+import type {Reads} from '#health/tiles.ts'
 import type {Trouble} from '#health/trouble.ts'
 import type {DeployError} from '#machine/contract.ts'
 
@@ -43,6 +44,7 @@ export function inventoryPage(
 	input: Schema.Struct.Type<typeof InventoryQuery.fields>,
 	read: {
 		readonly ports: Result.Result<readonly HeldPort[], DeployError>
+		readonly releases: Reads['releases']
 		readonly starts: Result.Result<AppStarts, DeployError>
 		readonly troubles: HashMap.HashMap<ItemId, Trouble>
 	}
@@ -64,6 +66,7 @@ export function inventoryPage(
 		running,
 		Array.sort(rowOrder),
 		Array.map(row => {
+			const release = Option.flatMap(row.item.app, app => Record.get(read.releases, app))
 			const reachable = pipe(
 				held,
 				Array.filter(holder => holder.service === row.item.id),
@@ -89,10 +92,13 @@ export function inventoryPage(
 					)
 				),
 				id: row.item.id,
+				installed: Option.map(release, Struct.get('at')),
 				name: workloadName(row.item),
 				ports: Option.liftPredicate(reachable, Array.isReadonlyArrayNonEmpty),
+				started: row.item.started,
 				state: row.item.state,
-				url: Option.map(row.site, Struct.get('url'))
+				url: Option.map(row.site, Struct.get('url')),
+				version: Option.map(release, Struct.get('version'))
 			})
 		})
 	)

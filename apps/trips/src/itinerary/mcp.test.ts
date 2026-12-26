@@ -44,13 +44,16 @@ const ride = Ride.make(BOOKED)
 it('tells a leg by route, times, gate or platform, lateness and what changed, and never the seat or the booking', () => {
 	assert.deepStrictEqual(legsOf([ride], now), [
 		{
-			changes: [],
+			arrives: Option.some('11:00'),
+			boards: Option.some('09:50'),
+			changes: Option.none(),
 			date: 'Mon 23 Nov',
 			departs: '10:20',
 			late: Option.some('20\u00A0min late'),
 			mode: 'flight',
+			number: 'FR 1234',
 			platform: Option.some('Gate A3 → B12'),
-			route: 'Milan → London'
+			route: 'Milan Bergamo → London Stansted'
 		}
 	])
 })
@@ -64,7 +67,7 @@ it('still tells that a ride left late once `late` is how it lands', () => {
 	})
 	const legs = legsOf([Ride.make({...BOOKED, live: Option.some(departed)})], at('10:00'))
 	assert.deepStrictEqual(
-		Array.map(legs, leg => [leg.changes, leg.late]),
+		Array.map(legs, leg => [Option.getOrUndefined(leg.changes), leg.late]),
 		[[['Leaves 20\u00A0min late'], Option.some('8\u00A0min late')]]
 	)
 })
@@ -87,10 +90,10 @@ it('tells a late landing once, and nothing of the times of a cancelled ride', ()
 				...legsOf([Ride.make({...BOOKED, live: Option.some(landing)})], at('10:00')),
 				...legsOf([Ride.make({...BOOKED, live: Option.some(early)})], now)
 			],
-			leg => [leg.changes, leg.late]
+			leg => [Option.getOrUndefined(leg.changes), leg.late]
 		),
 		[
-			[[], Option.some('20\u00A0min late')],
+			[undefined, Option.some('20\u00A0min late')],
 			[['Cancelled'], Option.none()]
 		]
 	)

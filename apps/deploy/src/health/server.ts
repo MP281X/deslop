@@ -18,6 +18,7 @@ import {
 	Tuple,
 	pipe
 } from 'effect'
+import type {FileSystem, Path} from 'effect'
 
 import {RANGE_DURATIONS} from '@deslop/components/range'
 import type {WallRange} from '@deslop/components/range'
@@ -111,14 +112,16 @@ export class MachineHealth extends Context.Service<MachineHealth>()('@deslop/dep
 		)
 
 		// Never more than a minute old where it is shown. What runs out comes first, since it waits for the disks a start has yet to read.
+		const releases = yield* pipe(
+			readReleases(home),
+			Effect.provideContext(yield* Effect.context<FileSystem.FileSystem | Path.Path>()),
+			Effect.cachedWithTTL('50 seconds')
+		)
 		const day = yield* Effect.cachedWithTTL(
 			Effect.gen(function* () {
 				const short = yield* pressure
 				return {
-					...(yield* Effect.all(
-						{history: metrics.read(Duration.days(1)), releases: readReleases(home)},
-						{concurrency: 'unbounded'}
-					)),
+					history: yield* metrics.read(Duration.days(1)),
 					pressure: {
 						disk: Option.map(short.disk, disk => fullIn(disk.left)),
 						memory: Option.as(short.ram, 'Nearly full for ten minutes or more')
@@ -134,7 +137,14 @@ export class MachineHealth extends Context.Service<MachineHealth>()('@deslop/dep
 		}) {
 			const troubles = yield* check(read.snapshot.items, read.starts, yield* DateTime.now)
 			const causes = yield* readCauses(run => Cache.get(logs, run), read.snapshot, troubles)
-			return {...read.day, causes, past: Option.none(), snapshot: read.snapshot, troubles} satisfies Reads
+			return {
+				...read.day,
+				causes,
+				past: Option.none(),
+				releases: yield* releases,
+				snapshot: read.snapshot,
+				troubles
+			} satisfies Reads
 		})
 		const reads = yield* pipe(
 			Stream.zipLatestAll(
@@ -184,6 +194,7 @@ export class MachineHealth extends Context.Service<MachineHealth>()('@deslop/dep
 				{attributes: {'rpc.stream': true}}
 			),
 			pressure,
+			releases,
 			watch: (asked: Option.Option<WallRange>) =>
 				watchWall(
 					pipe(
