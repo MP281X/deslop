@@ -4,23 +4,10 @@ import SwiftUI
 
 // Everything the page shows, decoded from the one value the screen sends.
 struct TripsPage: Decodable, Equatable {
-  struct Part: Decodable, Equatable {
-    var date: String?
-    var key: String
-    var rides: [String]
-  }
-
-  struct Stage: Decodable, Equatable {
-    var date: String?
-    var id: String
-  }
-
   struct Ticket: Decodable, Equatable {
-    var close: String
     var code: String?
     var linked: Bool
     var error: String?
-    var failure: String
     var id: String
     var label: String
     var uri: String?
@@ -40,42 +27,51 @@ struct TripsPage: Decodable, Equatable {
   // Whether there are trips travelled, and whether they are the ones on show.
   var past: Past
   var loading: Bool
-  var rest: [[Part]]
-  var stage: Stage?
-  var today: String
   var ticket: Ticket?
 
   var opened: LineRide? { lines.lazy.flatMap(\.rides).first { $0.open != nil } }
   // The ride that stands beside the lines, where there is room.
   var shown: LineRide? { opened ?? beside }
-  // Resolve the lower half only when it is on screen.
-  var otherDays: [[TripLine]] {
-    let rides = Dictionary(uniqueKeysWithValues: lines.flatMap(\.rides).map { ($0.id, $0) })
-    return rest.map { $0.map { part in
-      TripLine(date: part.date, id: part.key, rides: part.rides.compactMap { rides[$0] })
-    } }
+  // Beside a ride the first day says its name as well, though it be today.
+  var named: [TripLine] {
+    var days = lines
+    if !days.isEmpty, days[0].date == nil { days[0].date = "Today" }
+    return days
   }
-}
 
-struct Tray: Record {
-  @Field var add = ""
-  @Field var arrived = ""
-  @Field var discard = ""
-  @Field var folded = 0
-  @Field var hint = ""
-  @Field var kinds: [String: String] = [:]
-  @Field var mail = ""
-  @Field var open = 0
-  @Field var retry = ""
-  @Field var rides: [String: String] = [:]
-  @Field var width: Double = 0
+  // The ride shown large above the hinge on a half-open Duo, with its day's date.
+  var staged: (date: String?, ride: LineRide)? {
+    var day: String?
+    var first: (date: String?, ride: LineRide)?
+    for line in lines {
+      if let d = line.date { day = d }
+      for ride in line.rides {
+        if first == nil { first = (day, ride) }
+        if ride.open != nil { return (day, ride) }
+      }
+    }
+    return first
+  }
 
-  func rows(_ shares: Int, _ pose: PagePose) -> CGFloat { CGFloat(min(shares, pose.open ? open : folded)) }
+  // All other rides below the hinge, grouped by day, splitting any line around the staged ride so no false transfer bends across it.
+  func others(excluding id: String) -> [[TripLine]] {
+    var date: String?
+    return lines.reduce(into: [[]]) { days, line in
+      if let day = line.date {
+        date = day
+        days.append([])
+      }
+      for (part, rides) in line.rides.split(whereSeparator: { $0.id == id }).enumerated() {
+        days[days.count - 1].append(TripLine(date: date, id: part == 0 ? line.id : "\(line.id)#\(part)", rides: Array(rides)))
+        date = nil
+      }
+    }
+    .filter { !$0.isEmpty }
+  }
 }
 
 final class TripsHomeProps: ExpoSwiftUI.ViewProps {
   @Field var page = ""
-  @Field var tray = Tray()
   // The app's tint as `#rrggbb`, from its tokens.
   @Field var accent = ""
   // Each completed write as one haptic: the count grows by one per write, the feedback says how the last one ended.
@@ -175,7 +171,7 @@ struct TripsHomeView: ExpoSwiftUI.View {
       if let page, !page.lines.isEmpty {
         let place = pose.wide ? left[page.past.shown] : nil
         LinesPage(
-          page: page, pose: pose, zoom: zoom, answers: answers, bookings: bookings, tray: props.tray, actions: actions, reload: reload,
+          page: page, pose: pose, zoom: zoom, answers: answers, bookings: bookings, actions: actions, reload: reload,
           left: place?.shown == page.shown?.id ? place : nil, leaves: { left[page.past.shown] = $0 }
         )
         .id(page.past.shown)
@@ -195,7 +191,7 @@ struct TripsHomeView: ExpoSwiftUI.View {
     // Over the line, which never moves for it, beside the button under the thumb.
     .overlay {
       GeometryReader { bounds in
-        SharedTray(bookings: bookings, tray: props.tray, pose: pose, open: actions.open)
+        SharedTray(bookings: bookings, pose: pose, open: actions.open)
           .padding(.leading, 16)
           .padding(.trailing, pose.strip == nil ? BoardButton.size + 28 : 16)
           .padding(.bottom, 12)
@@ -307,7 +303,6 @@ private struct LinesPage: View {
   let zoom: Namespace.ID
   let answers: Bool
   let bookings: SharedBookings
-  let tray: Tray
   let actions: RideActions
   let reload: () async -> Void
   // Where it was left, while the ride shown is still the one it was, and what to do with where it is left.
@@ -362,13 +357,12 @@ private struct LinesPage: View {
     }
   }
 
-  private var foot: CGFloat { 96 + max(0, tray.rows(bookings.shares.count, pose) * row - BoardButton.size) }
-
   // Above the hinge on a half-open Duo: the open ride large with its date, and its scannable codes beside it when it has any.
   @ViewBuilder
   private var tabletopStage: some View {
-    if let staged = page.stage, let ride = page.lines.lazy.flatMap(\.rides).first(where: { $0.id == staged.id }) {
+    if let staged = page.staged {
       GeometryReader { bounds in
+        let ride = staged.ride
         let codes = ride.open?.shows == true
         let width = codes ? bounds.size.width * 2 / 3 : min(bounds.size.width, 620)
         let lanes = LineLanes(changes: 0, width: width, large: type.isAccessibilitySize)
@@ -396,8 +390,9 @@ private struct LinesPage: View {
   // Below the hinge on a half-open Duo: the rest of the days and rides, tapping any opens it above.
   private var tabletopRest: some View {
     GeometryReader { bounds in
-      let rest = page.otherDays
+      let rest = page.staged.map { page.others(excluding: $0.ride.id) } ?? []
       let least: CGFloat = rest.joined().contains { $0.rides.count > 1 } ? 400 : 250
+      let foot = 96 + SharedTray.over(bookings.shares.count, row: row, pose: pose)
       grid(rest, bounds.size.width, least)
         .scrollPosition($restPlace, anchor: .top)
         .scrollIndicators(.hidden)
@@ -417,12 +412,13 @@ private struct LinesPage: View {
       let size = bounds.size
       // Open upright no strip stands at the side, so the button under the thumb has a margin of its own.
       let width = pose.fold ?? min(size.width - (pose.open ? 84 : 0), 620)
+      let foot = 96 + SharedTray.over(bookings.shares.count, row: row, pose: pose)
       HStack(spacing: 0) {
         ScrollView {
           // Wide it ends with its last day, or opening a ride there would move its end.
           OpenStand(room: size.height - foot, date: date + 24, ends: pose.wide) {
             VStack(spacing: 0) {
-              days(page.lines, width, holds: true, beside: pose.wide ? page.shown?.id ?? "" : nil)
+              days(pose.wide ? page.named : page.lines, width, holds: true, beside: pose.wide ? page.shown?.id ?? "" : nil)
             }
             .coordinateSpace(.named("lines"))
             .scrollTargetLayout()
@@ -482,7 +478,7 @@ private struct LinesPage: View {
         ForEach(days, id: \.first?.id) { day in
           VStack(spacing: 0) {
             // Only today has no date, and beside other days it says so.
-            if day.first?.date == nil { dated(page.today) }
+            if day.first?.date == nil { dated("Today") }
             self.days(day, width / CGFloat(columns))
           }
           .accessibilityElement(children: .contain)
@@ -494,9 +490,9 @@ private struct LinesPage: View {
   }
 
   // The line that says a ride's date: its own, or that of another booking of the same day.
-  private static func day(of ride: String?, _ lines: [TripLine], named: Bool) -> TripLine? {
+  private static func day(of ride: String?, _ lines: [TripLine]) -> TripLine? {
     let open = lines.firstIndex { $0.rides.contains { $0.id == ride } }
-    return open.flatMap { lines[...$0].last { $0.date != nil || named && $0.id == lines.first?.id } }
+    return open.flatMap { lines[...$0].last { $0.date != nil } }
   }
 
   private static let ground = Color(light: "#ffffff", dark: "#000000")
@@ -533,12 +529,12 @@ private struct LinesPage: View {
   // Lines one under another. The gap between two goes with the later one. A date that `holds` stays at the top until the next one covers it. With a ride `beside` them they only light it.
   private func days(_ lines: [TripLine], _ width: CGFloat, holds: Bool = false, beside: String? = nil) -> some View {
     let place = beside == nil ? page.opened?.id : stood
-    let day = Self.day(of: place, lines, named: beside != nil)?.id
+    let day = Self.day(of: place, lines)?.id
     return ForEach(lines) { line in
       let lanes = LineLanes(changes: line.rides.count - 1, width: width, large: type.isAccessibilitySize, tight: beside != nil)
       let gapAbove: CGFloat = line.id == lines.first?.id ? 0 : 40
       ForEach(Array(line.rides.enumerated()), id: \.element.id) { at, ride in
-        if at == 0, let date = line.date ?? (beside != nil && line.id == lines.first?.id ? page.today : nil) {
+        if at == 0, let date = line.date {
           held(dated(date), holds)
             .alignmentGuide(line.id == day ? .openDay : .top) { $0[.top] }
             .padding(.top, gapAbove)
@@ -708,12 +704,17 @@ private struct SharedTray: View {
   static let row: CGFloat = 64
 
   let bookings: SharedBookings
-  let tray: Tray
   let pose: PagePose
   let open: (String) -> Void
   @State private var place = ScrollPosition(edge: .top)
   @ScaledMetric private var row = SharedTray.row
   @Environment(\.openURL) private var openURL
+
+  // How much more of the page's foot it covers than the button beside it.
+  static func over(_ shares: Int, row: CGFloat, pose: PagePose) -> CGFloat { max(0, CGFloat(min(shares, most(pose))) * row - BoardButton.size) }
+
+  // Folded, the open ride needs the room.
+  private static func most(_ pose: PagePose) -> Int { pose.open ? 3 : 2 }
 
   var body: some View {
     let shares = bookings.shares
@@ -733,7 +734,7 @@ private struct SharedTray: View {
       .scrollTargetBehavior(.viewAligned)
       .scrollBounceBehavior(.basedOnSize)
       .scrollIndicatorsFlash(trigger: shares.count)
-      .frame(maxWidth: tray.width, maxHeight: row * tray.rows(shares.count, pose))
+      .frame(maxWidth: 420, maxHeight: row * CGFloat(min(shares.count, Self.most(pose))))
       // The line runs behind it, as bright as its words.
       .glassEffect(.regular.tint(Color(uiColor: .secondarySystemBackground).opacity(0.6)), in: .opened)
       .clipShape(.opened)
@@ -750,27 +751,27 @@ private struct SharedTray: View {
           open(ride.id)
           Task { await bookings.lead(to: ride, of: share) }
         } label: {
-          words(tray.rides[ride.mode] ?? "tram.fill", ride.title, rides.count == 1 ? ride.place : "\(ride.place) +\(rides.count - 1)") {
+          words(Self.rides[ride.mode] ?? "tram.fill", ride.title, rides.count == 1 ? ride.place : "\(ride.place) +\(rides.count - 1)") {
             arrived
           }
           .contentShape(.rect)
         }
         .buttonStyle(.plain)
-        .accessibilityHint(tray.hint)
+        .accessibilityHint("Shows it on the line")
         .onScrollVisibilityChange { if $0 { bookings.seen.insert(share.id) } }
       }
     case .sending, .waiting, .refused:
-      words(tray.kinds[share.kind], share.name, share.cause ?? tray.add, tone: share.refused ? .broken : .secondary) {
+      words(Self.kinds[share.kind], share.name, share.cause ?? "Adding…", tone: share.refused ? .broken : .secondary) {
         if share.cause == nil {
           ProgressView().frame(width: 44, height: 44).transition(.identity)
         } else {
           if share.refused {
             // Where the booking's email is, to share from there.
-            next(tray.mail) { if let mail = URL(string: "message://") { openURL(mail) } }
+            next("Mail") { if let mail = URL(string: "message://") { openURL(mail) } }
           } else {
-            next(tray.retry) { Task { await bookings.retry(share) } }
+            next("Retry") { Task { await bookings.retry(share) } }
           }
-          Button(tray.discard, systemImage: "xmark") { Task { await bookings.drop(share) } }
+          Button("Discard", systemImage: "xmark") { Task { await bookings.drop(share) } }
             .labelStyle(.iconOnly).font(.body.weight(.semibold)).buttonStyle(.plain)
             .frame(width: 44, height: 44)
             .contentShape(.rect)
@@ -797,7 +798,7 @@ private struct SharedTray: View {
   }
 
   private var arrived: some View {
-    Image(systemName: tray.arrived).font(.title2).foregroundStyle(Color.healthy).frame(width: 44, height: 44)
+    Image(systemName: "checkmark.circle.fill").font(.title2).foregroundStyle(Color.healthy).frame(width: 44, height: 44)
   }
 
   private func next(_ word: String, act: @escaping () -> Void) -> some View {
@@ -805,6 +806,9 @@ private struct SharedTray: View {
       .fixedSize()
       .transition(.identity)
   }
+
+  private static let kinds = ["pdf": "doc.text", "pkpass": "wallet.pass", "txt": "text.alignleft"]
+  private static let rides = ["bus": "bus.fill", "flight": "airplane", "train": "tram.fill"]
 }
 
 // A ride's codes over the whole screen, one at a time so no scanner reads two, at full brightness.
@@ -901,14 +905,14 @@ private struct TicketSheet: View {
             TicketPages(url: url, label: ticket.label).id(url)
               .toolbar { ToolbarItem(placement: .topBarTrailing) { ShareLink(item: url) } }
           } else if let error = ticket.error {
-            ContentUnavailableView(ticket.failure, systemImage: "doc", description: Text(error))
+            ContentUnavailableView("Couldn’t open ticket", systemImage: "doc", description: Text(error))
           } else {
             ProgressView(ticket.label)
           }
         }
         .frame(width: room.size.width, height: top ?? room.size.height)
       }
-      .toolbar { ToolbarItem(placement: .cancellationAction) { Button(ticket.close, systemImage: "xmark", action: close) } }
+      .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Close", systemImage: "xmark", action: close) } }
     }
   }
 }
