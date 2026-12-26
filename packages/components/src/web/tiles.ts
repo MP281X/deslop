@@ -1,7 +1,7 @@
 import './system.css'
 import './tiles.css'
 
-import {Array, Function, MutableRef, Number, Option, Predicate, Queue, Record, Schema, String, pipe} from 'effect'
+import {Array, Function, MutableRef, Number, Option, Predicate, Queue, Schema, String, pipe} from 'effect'
 
 import {Mount} from 'effect/ui'
 import type {View} from 'effect/ui'
@@ -44,7 +44,7 @@ export type TileOptions<M> = {
 	// Over the title where there is no picture, such as a site's icon.
 	readonly mark?: View.Input<M>
 	readonly open: (link: ReturnType<typeof RowLink<M>>) => ReturnType<typeof RowLink<M>>
-	// How far along it is, from 0 to 1, as a line at the picture's foot.
+	// How far along it is, from 0 to 1, around the picture from its top right.
 	readonly progress?: number | undefined
 	// The same picture in several widths, as `srcset` lists them, of which the browser takes the one its panel needs.
 	readonly sizes?: string | undefined
@@ -330,11 +330,27 @@ const TileColumns = Html.component({
 	update: ($, drawn) => $.set(drawn)
 })
 
+export type TilePlaceOptions = {readonly panel?: ReturnType<typeof panelPage>['panels'][number]; readonly wide: number}
+
 function drawTile<M>(
 	h: Html.H<M>,
 	tile: TileOptions<M>,
-	place: {readonly id: string; readonly index: number; readonly wide: number}
+	place: TilePlaceOptions & {readonly id: string; readonly index: number}
 ) {
+	// Measure the actual slants, not a unit square. Start at the top right and read left.
+	const panel: TilePlaceOptions['panel'] = place.panel
+	const line = Predicate.isNotUndefined(panel) &&
+		Predicate.isNotUndefined(tile.progress) && {
+			points: pipe(
+				panel.corners,
+				Array.reverse,
+				Array.rotate(2),
+				Array.map(p => `${p.x * panel.box.width} ${p.y * panel.box.height}`),
+				Array.join(' ')
+			),
+			share: tile.progress,
+			viewBox: `0 0 ${panel.box.width} ${panel.box.height}`
+		}
 	return h.div
 		.class('ui-tile')
 		.attrs({
@@ -386,7 +402,13 @@ function drawTile<M>(
 										Predicate.isNotUndefined(tile.badge.symbol) && Icon(h, tile.badge.symbol, 16),
 										tile.badge.label
 									),
-							Predicate.isNotUndefined(tile.progress) && h.i.style({'--amount': `${tile.progress}`})
+							line !== false &&
+								h.svg
+									.attrs({'aria-hidden': 'true', preserveAspectRatio: 'none', viewBox: line.viewBox})
+									.children(
+										h.polygon.attr('points', line.points),
+										h.polygon.attrs({pathLength: '1', points: line.points, 'stroke-dasharray': `${line.share} 1`})
+									)
 						)
 				)
 		)
@@ -400,7 +422,7 @@ export type TileLayout = (drawn: Drawn) => {
 	readonly name: string
 	readonly page: Readonly<Record<string, string>>
 	// `wide` is the share of the page's width that a picture filling the tile takes.
-	readonly tiles: readonly {readonly style: Readonly<Record<string, string>>; readonly wide: number}[]
+	readonly tiles: readonly (TilePlaceOptions & {readonly style: Readonly<Record<string, string>>})[]
 }
 
 // Every picture whole in its own shape, its width over its height, the first one large.
@@ -443,21 +465,22 @@ export function panelLayout(count: number): TileLayout {
 				page.panels,
 				Array.take(drawn.tiles),
 				Array.map(panel => ({
+					panel,
 					style: {
 						'--centre-x': `${panel.centre.x * 100}%`,
 						'--centre-y': `${panel.centre.y * 100}%`,
 						'--height': `${panel.box.height}`,
 						'--mark-right': `${panel.mark.x * 100}%`,
 						'--mark-top': `${panel.mark.y * 100}%`,
+						'--outline': pipe(
+							panel.corners,
+							Array.appendAll(Array.take(panel.corners, 1)),
+							Array.map(p => `${p.x * 100}% ${p.y * 100}%`),
+							Array.join(', ')
+						),
 						'--width': `${panel.box.width}`,
 						'--x': `${panel.box.x}`,
-						'--y': `${panel.box.y}`,
-						...Record.fromEntries(
-							Array.flatMap(panel.corners, (corner, at) => [
-								[`--x${at}`, `${corner.x * 100}%`],
-								[`--y${at}`, `${corner.y * 100}%`]
-							])
-						)
+						'--y': `${panel.box.y}`
 					},
 					// Its picture is a page, 5 wide and 7 high, and covers it.
 					wide: Number.max(panel.box.width, (panel.box.height * 5) / 7)
@@ -501,7 +524,7 @@ export function Tiles<M, A extends {readonly id: string}>(
 				.children(
 					page.grid.children(
 						Array.zipWith(options.rows, page.tiles, (row, tile) =>
-							drawTile(h, options.tile(row), {id: row.id, index: tile.index, wide: tile.wide})
+							drawTile(h, options.tile(row), {...tile, id: row.id})
 								.style(tile.style)
 								.key(row.id)
 						)

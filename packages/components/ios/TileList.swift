@@ -514,9 +514,9 @@ private struct PictureFace: View {
       }
       .overlay {
         if let progress = content.progress {
-          // A grey, which shows how far there is to go on a white page and on a black one.
-          outline.foot(2, height: 7).fill(Color(uiColor: .systemGray4))
-          outline.foot(min(max(progress, 0), 1), height: 7).fill(tint)
+          // The clip leaves the inner four points of each stroke.
+          outline.stroke(Color(uiColor: .systemGray), lineWidth: 8)
+          outline.trim(from: 0, to: progress).stroke(tint, lineWidth: 8)
         }
       }
       .foregroundStyle(.primary)
