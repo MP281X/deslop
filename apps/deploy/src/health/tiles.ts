@@ -200,7 +200,8 @@ function chartOf(
 		steps: Array.map(
 			values,
 			Option.map(value => (top > 0 ? Number.round((100 * value) / top, 0) : 0))
-		)
+		),
+		values: Array.map(values, Option.map(options.text))
 	})
 }
 
@@ -249,7 +250,7 @@ function pastParts(
 				charts: Array.map(options.charts(past.readings), chart => {
 					const isNow = Option.contains(chart.now, chart.peak)
 					return Chart.make({
-						...Struct.pick(chart, ['label', 'now', 'steps']),
+						...Struct.pick(chart, ['label', 'now', 'steps', 'values']),
 						peak: isNow ? chart.peak : `${chart.peak}${each}`,
 						// The first step reaches back past where the range begins.
 						peakAt: isNow ? Option.none() : Option.map(chart.peakAt, DateTime.max(from))

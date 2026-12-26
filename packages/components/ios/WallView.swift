@@ -25,6 +25,7 @@ struct WallTile: Decodable, Equatable, Identifiable {
     let none: Bool
     // From a dot, at 0, to the whole height, at 1.
     let reach: Double
+    let short: String?
     // When it stood, in this device's clock. None from an older JS bundle.
     let time: String?
     // What happened in it, as a person reads it. None when quiet or from an older JS bundle.
@@ -154,6 +155,7 @@ final class WallProps: UIBaseViewProps {
 struct WallView: ExpoSwiftUI.View {
   @ObservedObject var props: WallProps
   @Environment(\.pagePose) private var pose
+  @State private var hour = WallHour()
   @State private var tiles: [WallTile] = []
   @State private var plans = (narrow: WallPlan.none, wide: WallPlan.none)
   @State private var opened = ""
@@ -369,7 +371,19 @@ struct WallView: ExpoSwiftUI.View {
   }
 
   var body: some View {
-    page.sheet(isPresented: sheet) { cards }
+    page.overlay {
+      GeometryReader { room in
+        WallHold(hour: hour, origin: room.frame(in: .global).origin, open: openTile).accessibilityHidden(true)
+      }
+    }
+    .overlay { HourClock(tiles: tiles) }
+    .environment(hour)
+    .onChange(of: pose?.window) { hour.end() }
+    .onChange(of: [tabletop, HingeMotion.shared.slides]) { hour.end() }
+    .onChange(of: opened) { hour.end() }
+    .onReceive(NotificationCenter.default.publisher(for: UIApplication.willResignActiveNotification)) { _ in hour.end() }
+    .onDisappear { hour.end() }
+    .sheet(isPresented: sheet) { cards }
     .environment(\.places, places)
     .sensoryFeedback(.impact, trigger: opened) { old, now in old.isEmpty && !now.isEmpty }
     .sensoryFeedback(.selection, trigger: opened) { old, now in !old.isEmpty && !now.isEmpty && old != now }
@@ -390,7 +404,7 @@ struct WallView: ExpoSwiftUI.View {
       try? await Task.sleep(for: .seconds(1))
       if !Task.isCancelled { asked.removeAll() }
     }
-    .onChange(of: pressed ? fed : Feed(tiles: props.tiles, opened: props.opened, narrow: props.narrow, wide: props.wide), initial: true) { before, now in
+    .onChange(of: pressed || hour.holding ? fed : Feed(tiles: props.tiles, opened: props.opened, narrow: props.narrow, wide: props.wide), initial: true) { before, now in
       guard let now else { return }
       let first = fed == nil
       fed = now
@@ -412,6 +426,12 @@ struct WallView: ExpoSwiftUI.View {
     }
   }
 
+  // Only a tap from the closed wall morphs into the open slot.
+  private func openTile(_ id: String) {
+    if beside.isEmpty { withTransaction(.still) { tapped = id } }
+    pick(id)
+  }
+
   // One ground under both, so it grows and changes colour while what stands on it goes and comes.
   private func tileView(_ tile: WallTile, leads: Bool) -> some View {
     let open = tile.id == beside
@@ -425,14 +445,11 @@ struct WallView: ExpoSwiftUI.View {
         )
         .transition(.opacity)
       } else {
-        Button {
-          // Only a tap from the closed wall morphs into the open slot; choosing another beside it keeps the pager alive.
-          if beside.isEmpty { withTransaction(.still) { tapped = tile.id } }
-          pick(tile.id)
-        } label: { TileFace(tile: tile, leads: leads && beside.isEmpty) }
+        Button { openTile(tile.id) } label: { TileFace(tile: tile, leads: leads && beside.isEmpty) }
           .buttonStyle(TilePress { pressed = $0 })
           .disabled(tile.waits)
           .accessibilityLabel(tile.waits ? "Loading" : tile.spoken)
+          .hourSource(tile)
           .accessibilityHidden(tile.waits && tile.id != tiles.first?.id)
           .transition(.opacity)
       }
@@ -633,9 +650,10 @@ struct TileFace: View {
           .overlay(alignment: .bottomTrailing) {
             if let badge = tile.badge { TileBadge(symbol: badge, side: min(size.width * 0.5, size.height * 0.47)) }
           }
+          .hourValue(tile)
         Spacer(minLength: 0)
         TileDay(hours: tile.hours, color: tile.color, bins: size.width < 90 ? 12 : 24, onRed: false)
-          .frame(width: size.width * 0.77, height: size.height * 0.17)
+          .frame(width: size.width * 0.77, height: size.height * 0.17).hourTrack(tile)
         Spacer(minLength: 0)
       }
       .frame(width: size.width, height: size.height)
@@ -656,7 +674,7 @@ struct TileFace: View {
         Spacer(minLength: 0)
         // Nothing in it stretches, so the space is shared by what stands around it.
         top {
-          TileIcon(icon: tile.icon, side: side).opacity(tile.dimmed ? 0.35 : 1)
+          TileIcon(icon: tile.icon, side: side).opacity(tile.dimmed ? 0.35 : 1).hourValue(tile)
           if !fine {
             TileFigure(tile: tile, height: low ? side * 0.8 : leads ? size.height * 0.24 : 24, words: leads, beside: low)
               .foregroundStyle(red ? .white : tile.tone)
@@ -665,10 +683,10 @@ struct TileFace: View {
         .frame(maxWidth: low ? size.width * 0.82 : nil, alignment: .leading)
         Spacer(minLength: 0)
         if let cells = tile.cells {
-          Squares(cells: cells, color: tile.color, onRed: red).frame(width: min(size.width * 0.89, size.height * 2.4))
+          Squares(cells: cells, color: tile.color, onRed: red).frame(width: min(size.width * 0.89, size.height * 2.4)).hourTrack(tile)
         } else {
           TileDay(hours: tile.hours, color: tile.color, bins: size.width < 140 ? 12 : 24, onRed: red)
-            .frame(width: size.width * 0.82, height: min(size.height * 0.2, size.width * 0.32))
+            .frame(width: size.width * 0.82, height: min(size.height * 0.2, size.width * 0.32)).hourTrack(tile)
         }
         Spacer(minLength: 0)
       }

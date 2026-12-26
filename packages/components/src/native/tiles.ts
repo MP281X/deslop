@@ -19,6 +19,7 @@ function dayOf(hours: Tile['hours'], options: {readonly days: boolean}) {
 		label: Option.getOrUndefined(hour.label),
 		none: hour.much === 0,
 		reach: Hour.reach(hour),
+		short: Option.getOrUndefined(Option.map(hour.value, value => Hour.short(value))),
 		time: Option.getOrUndefined(Option.flatMap(now, end => Hour.when(hour, {days: options.days, now: end}))),
 		value: Option.getOrUndefined(hour.value)
 	}))

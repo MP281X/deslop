@@ -25,10 +25,10 @@ struct SharedFace: View {
     GeometryReader { room in
       let size = room.size
       VStack(spacing: 0) {
-        TileIcon(icon: tile.icon, side: min(size.width * 0.4, size.height * (tall ? 0.42 : 0.5), 72))
+        TileIcon(icon: tile.icon, side: min(size.width * 0.4, size.height * (tall ? 0.42 : 0.5), 72)).hourValue(tile)
         Spacer(minLength: 0)
         if tall {
-          TileDay(hours: tile.hours, color: tile.color, bins: size.width < 140 ? 12 : 24, onRed: false).frame(height: size.height * 0.16)
+          TileDay(hours: tile.hours, color: tile.color, bins: size.width < 140 ? 12 : 24, onRed: false).frame(height: size.height * 0.16).hourTrack(tile)
           Spacer(minLength: 0)
         }
         if let measure = tile.measures.first {

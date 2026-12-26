@@ -30,6 +30,7 @@ import {accountNotice, failureToast, webComponents} from './components.ts'
 import {Button, LinkButton} from './controls.ts'
 import {BlockLabel, Facts} from './detail.ts'
 import {Question} from './feedback.ts'
+import {compare, endIn} from './hour.ts'
 import {Icon} from './icon.ts'
 import {ROW_OPEN, RowLink} from './menu.ts'
 import type {WebHost} from './page.ts'
@@ -167,6 +168,7 @@ function squareBox<M>(
 					.el('svg')
 					.attrs({
 						'aria-hidden': 'true',
+						'data-day': column === Number.decrement(columns) ? '' : undefined,
 						preserveAspectRatio: 'xMidYMax slice',
 						viewBox: `0 0 191 ${36 * week.days - 5}`
 					})
@@ -388,12 +390,6 @@ function chart<M>(
 				h.span.children(options.to)
 			)
 		)
-}
-
-// An end of the range asked for: its time, after its day once the ends fall on two.
-function endIn(timeline: Timeline, at: DateTime.Utc) {
-	const time = inZone(at, 'minute')
-	return isSameDay(timeline.from, timeline.to) ? time : `${dayOf(at, timeline.to)} ${time}`
 }
 
 // What an opened tile says under how it stands and why: its numbers over time, who took how much, its facts, and the one thing to do about it.
@@ -694,7 +690,7 @@ export function WallPage(
 										shown: Option.map(shown, Struct.get('on')),
 										wall
 									})
-								})
+								}).onMount(compare(Wall.drawn(wall, screen.opened)))
 							)
 						),
 					// How far back the page looks.
@@ -740,6 +736,7 @@ export function WallPage(
 			...Option.toArray(
 				Option.map(screen.failure, cause => failureToast(h, failureAlert({cause, dismiss: screen.failureDismiss})))
 			),
+			h.span.class('ui-hidden').attrs({'aria-live': 'polite', 'data-wall-reading': ''}),
 			...Option.toArray(accountNotice(h, screen.accountSignOut)),
 			Question(h, screen.question)
 		)

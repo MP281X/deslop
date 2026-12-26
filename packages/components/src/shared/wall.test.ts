@@ -156,3 +156,10 @@ it('reads an hour from before times and peaks existed, and names a peak without 
 		[Option.some('Peak $4.12 · 20 Dec'), Option.some('Peak 20 Dec'), Option.none()]
 	)
 })
+
+it('fits counts over a tile without dropping the units of other readings', () => {
+	assert.deepStrictEqual(
+		Array.map(['1 run', '1,214 runs', '0 calls', '12 calls', '$1.10', '7 %', 'Used'], value => Hour.short(value)),
+		['1', '1.2K', '0', '12', '$1.10', '7 %', 'Used']
+	)
+})
