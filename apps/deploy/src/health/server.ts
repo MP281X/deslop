@@ -134,7 +134,14 @@ export class MachineHealth extends Context.Service<MachineHealth>()('@deslop/dep
 		}) {
 			const troubles = yield* check(read.snapshot.items, read.starts, yield* DateTime.now)
 			const causes = yield* readCauses(run => Cache.get(logs, run), read.snapshot, troubles)
-			return {...read.day, causes, past: Option.none(), snapshot: read.snapshot, troubles} satisfies Reads
+			return {
+				...read.day,
+				causes,
+				past: Option.none(),
+				snapshot: read.snapshot,
+				starts: read.starts,
+				troubles
+			} satisfies Reads
 		})
 		const reads = yield* pipe(
 			Stream.zipLatestAll(

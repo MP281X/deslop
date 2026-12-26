@@ -1,6 +1,6 @@
 import {assert, it} from '@effect/vitest'
 
-import {Array, DateTime, Duration, Option, Schema, Struct} from 'effect'
+import {Array, DateTime, Duration, Option, Schema, Struct, pipe} from 'effect'
 
 import {APP_LIFECYCLE_MESSAGES, AppLifecycleEvent} from './contract.ts'
 import {
@@ -88,8 +88,28 @@ it('splits one journal read into each app’s starts, leaving out apps without a
 		'\n'
 	)
 	assert.deepStrictEqual(startsByApp(lifecycleOf(journal), SPAN), [
-		{app: 'scope', at: [DateTime.makeUnsafe(432)], stops: []}
+		{app: 'scope', at: [DateTime.makeUnsafe(432)], crashes: [], stops: []}
 	])
+})
+
+it('tells the crashes of the week from the stops of the hour', () => {
+	const hours = 3_600_000
+	const span = {after: DateTime.makeUnsafe(200 * hours), now: DateTime.makeUnsafe(201 * hours)}
+	const journal = pipe(
+		[20, 100, 200.5],
+		Array.flatMap((at, index) => [
+			entry(STARTED, at * hours - 1000, `${index}`),
+			entry(FAILED, at * hours, `${index}`)
+		]),
+		Array.join('\n')
+	)
+	assert.deepStrictEqual(
+		Array.map(startsByApp(lifecycleOf(journal), span), app => [
+			Array.map(app.crashes, crash => DateTime.toEpochMillis(crash.at) / hours),
+			Array.map(app.stops, stop => DateTime.toEpochMillis(stop.at) / hours)
+		]),
+		[[[200.5, 100], [200.5]]]
+	)
 })
 
 it('keeps the entries of the hour and the twelve of each app before it', () => {

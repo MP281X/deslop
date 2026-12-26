@@ -244,7 +244,7 @@ it.effect(
 		})
 		const starts = [startEntry(10, OPM, 'quiet-run'), startEntry(40), startEntry(110)]
 		yield* Ref.set(fixture.journal, {failed: false, starts})
-		// Cold read takes cursor with --lines=0, reads the hour with --since and pre-hour context for every app; warm reads use --after-cursor without --boot.
+		// Cold read takes cursor with --lines=0, reads the week with --since and the few entries before it for every app; warm reads use --after-cursor.
 		assert.deepStrictEqual((yield* read).restarts, [110 * minute])
 		const cold = yield* Ref.get(fixture.asked)
 		assert.isTrue(Array.some(cold, String.includes('--lines=0')))
@@ -253,13 +253,7 @@ it.effect(
 		assert.deepStrictEqual(yield* read, {commands: 2, restarts: [110 * minute]})
 		const warm = yield* Ref.get(fixture.asked)
 		assert.isTrue(
-			Array.every(
-				warm,
-				line =>
-					String.includes(line, '--after-cursor=') &&
-					String.includes(line, '--lines=+6000') &&
-					!String.includes(line, '--boot')
-			)
+			Array.every(warm, line => String.includes(line, '--after-cursor=') && String.includes(line, '--lines=+6000'))
 		)
 		assert.deepStrictEqual(yield* read, {commands: 2, restarts: [110 * minute]})
 		yield* Ref.set(fixture.journal, {failed: true, starts: [...starts, startEntry(115)]})

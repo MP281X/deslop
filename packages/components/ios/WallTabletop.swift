@@ -56,7 +56,7 @@ struct TabletopWallGrid<TileContent: View>: View {
 struct TabletopLead: View {
   let tile: WallTile
   let open: () -> Void
-  private var red: Bool { tile.health == .broken }
+  private var red: Bool { tile.fails }
 
   var body: some View {
     Button(action: open) {

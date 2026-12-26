@@ -34,21 +34,17 @@ export const PicturesWidget = widgetOf(
 	})
 )
 
-function worstOf(all: readonly Health[]) {
-	const held = HashSet.fromIterable(all)
-	return pipe(
-		['broken', 'odd'] as const,
-		Array.findFirst(health => HashSet.has(held, health)),
-		Option.getOrElse(Function.constant('fine' as const))
-	)
-}
-
 // The day of a wall, hour by hour: how busy its tiles were on average, and the worst health among them.
 export function dayBeats(tiles: readonly Tile[]) {
 	return Array.makeBy(HOURS, at => {
 		const hours = Array.getSomes(Array.map(tiles, tile => Array.get(tile.hours, at)))
+		const held = HashSet.fromIterable(Array.map(hours, Struct.get('health')))
 		return {
-			health: worstOf(Array.map(hours, Struct.get('health'))),
+			health: pipe(
+				['broken', 'odd'] as const,
+				Array.findFirst(health => HashSet.has(held, health)),
+				Option.getOrElse(Function.constant('fine' as const))
+			),
 			much: pipe(
 				Array.map(hours, hour => Number.min(1, hour.much / MOST)),
 				Number.sumAll,
@@ -66,18 +62,19 @@ export function figureWidget(
 	calm: {readonly figure: string; readonly words: string},
 	beats: (typeof FigureWidget.Type)['scene']['beats'] = dayBeats(tiles)
 ): typeof FigureWidget.Type {
-	const health = worstOf(Array.map(tiles, Struct.get('health')))
 	return pipe(
 		tiles,
-		Array.findFirst(tile => health !== 'fine' && tile.health === health),
+		Option.liftPredicate(Array.isReadonlyArrayNonEmpty),
+		Option.map(Array.min(Tile.byNeed)),
+		Option.filter(tile => tile.health !== 'fine'),
 		Option.match({
-			onNone: () => ({link: '/', scene: {...calm, beats, health}, spoken: `${calm.figure} ${calm.words}`}),
+			onNone: () => ({link: '/', scene: {...calm, beats, health: 'fine'}, spoken: `${calm.figure} ${calm.words}`}),
 			onSome: tile => ({
 				link: Tile.address(tile.id),
 				// How far from its usual says enough large. Any other number needs its words.
 				scene: {
 					beats,
-					health,
+					health: tile.health,
 					...(String.endsWith(tile.figure, '×')
 						? {figure: tile.figure, words: tile.name}
 						: {figure: tile.name, words: `${tile.figure} ${tile.words}`})

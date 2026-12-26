@@ -49,29 +49,22 @@ function incident(from: number, until: number, more: Partial<Incident> = {}) {
 		chainEnd: DateTime.makeUnsafe(until * SLOT),
 		chainId: 0,
 		chainStart: DateTime.makeUnsafe(from * SLOT),
+		error: Option.some('SQLITE_FULL: database or disk is full'),
+		failingSpan: Option.some('INSERT notes'),
+		failures: 3,
 		name: 'notes.capture',
 		newest: true,
 		open: false,
 		runtime: 'server',
 		service: ServiceName.make('@deslop/stash-server'),
+		solved: false,
+		trace: Option.some(TraceId.make('00000000000000000000000000000001')),
+		version: Option.none(),
 		...more
 	})
 }
 
-const route = RouteIncident.make({
-	chainId: 0,
-	chainStart: DateTime.makeUnsafe(69 * SLOT),
-	error: Option.some('SQLITE_FULL: database or disk is full'),
-	failingSpan: Option.some('INSERT notes'),
-	hourFailures: 7,
-	hourRuns: 9,
-	name: 'notes.capture',
-	open: true,
-	runtime: 'server',
-	service: ServiceName.make('@deslop/stash-server'),
-	trace: Option.some(TraceId.make('00000000000000000000000000000001')),
-	version: Option.none()
-})
+const route = RouteIncident.make(Struct.assign(incident(69, 70, {open: true}), {hourFailures: 7, hourRuns: 9}))
 
 it('calls an app odd only when most of enough runs this last hour took far over their usual', () => {
 	const slow = stash([use('read', 12, 50, 1), use('read', 70, 30, 3)]).tile
@@ -172,10 +165,26 @@ it('draws few runs apart from none, and a slow hour as high as it was slow', () 
 	)
 })
 
-it('keeps the hours of a failure red once it is over', () => {
+it('stays broken once a failure is over, with its cause, until a newer release solves it', () => {
+	const over = incident(60, 61, {failures: 5, solved: true})
+	const standing = stash([use('read', 70, 30, 1)], {
+		incidents: [incident(24, 25), incident(40, 41, {failures: 40}), over]
+	})
+	assert.deepStrictEqual(Struct.pick(standing.tile, ['cause', 'figure', 'health', 'past', 'words']), {
+		cause: Option.some('Disk is full'),
+		figure: '43',
+		health: 'broken',
+		past: Option.some(DateTime.makeUnsafe(41 * SLOT)),
+		words: 'failed 1 Jan'
+	})
+	assert.strictEqual(standing.tile.hours[23]?.health, 'fine')
+	assert.strictEqual(stash([use('read', 70, 30, 1)], {incidents: [over]}).tile.health, 'fine')
+})
+
+it('keeps the hours of a failure red once it is solved', () => {
 	const tile = stash([use('read', 70, 30, 1)], {
 		// Across the turn of an hour, with one failure on either side, then a later one within its own.
-		incidents: [incident(14.9, 15.1, {newest: false}), incident(24.3, 24.5)]
+		incidents: [incident(14.9, 15.1, {newest: false, solved: true}), incident(24.3, 24.5, {solved: true})]
 	}).tile
 	assert.strictEqual(tile.health, 'fine')
 	assert.deepStrictEqual(

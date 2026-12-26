@@ -66,10 +66,11 @@ export type AppStop = {
 	readonly reason: string
 }
 
-// The starts recorded in the last hour of every app Deploy owns, and how its runs ended, the newest first, read together so the list marks each at first glance. An app with neither is absent.
+// The starts recorded in the last hour of every app Deploy owns, and how its runs ended, the newest first, read together so the list marks each at first glance, with those something went wrong in for as long as a failure counts. An app with none of them is absent.
 export type AppStarts = readonly {
 	readonly app: string
 	readonly at: readonly DateTime.Utc[]
+	readonly crashes: readonly AppStop[]
 	readonly stops: readonly AppStop[]
 }[]
 

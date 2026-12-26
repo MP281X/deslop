@@ -24,7 +24,9 @@
 		padding: 4px var(--inset) 8px;
 		border-inline-end: 1px solid var(--line);
 
-		&:nth-child(even) {
+		/* The last box of a line has no line after it. */
+		.ui-split-list:not(:has(> [data-wide])) > &:nth-child(even),
+		.ui-split-list:has(> [data-wide]) > &:nth-child(odd) {
 			border-inline-end-color: transparent;
 		}
 		@container (width >= 1160px) {
@@ -34,7 +36,8 @@
 
 			padding-top: 8px;
 
-			&:nth-child(4n + 2) {
+			.ui-split-list:not(:has(> [data-wide])) > &:nth-child(4n + 2),
+			.ui-split-list:has(> [data-wide]) > &:nth-child(4n + 1) {
 				border-inline-end-color: var(--line);
 			}
 		}
@@ -43,8 +46,33 @@
 
 			column-gap: 12px;
 		}
-		/* What is broken leads, on its own ground, so it stands apart from what failed days ago. */
-		&:not([aria-current='true']):has(> .ui-row-name > [data-tone='error']) {
+		/* What needs a look leads over two boxes, its squares in the second as large as the others'. */
+		&[data-wide] {
+			grid-column: span 2;
+			grid-template-columns: max-content minmax(0, 1fr) calc(191 * var(--unit));
+
+			align-items: start;
+
+			> .ui-row-name {
+				flex-direction: column;
+				justify-content: start;
+				min-height: 32px;
+
+				> span + span {
+					flex: none;
+				}
+				> [data-tone] {
+					font-size: 1rem;
+				}
+			}
+			> .ui-squares-week {
+				grid-column: 3;
+				/* Under a name's line and the gap after it, as in every box. */
+				margin-top: calc(32px + 8px);
+			}
+		}
+		/* What fails now has its own ground, so it stands apart from what failed before. */
+		&:not([aria-current='true'], [data-past]):has(> .ui-row-name > [data-tone='error']) {
 			background: color-mix(in srgb, var(--error) 14%, transparent);
 		}
 	}

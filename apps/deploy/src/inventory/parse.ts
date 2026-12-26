@@ -22,7 +22,7 @@ import {ItemId, ProcessIdFromString} from './contract.ts'
 import type {AppLifecycleEvent} from './contract.ts'
 import {RESTART_SCHEDULED, STARTED, entryTime, failureReason, stopsOf, within} from './runs.ts'
 import type {HourSpan} from './runs.ts'
-import {CADDY_UNIT, ipv4Reachable} from './shared.ts'
+import {CADDY_UNIT, STOPPED_CLEAN, ipv4Reachable} from './shared.ts'
 
 import {DeployError} from '#machine/contract.ts'
 
@@ -203,9 +203,11 @@ export function startsByApp(journal: readonly AppLifecycleEvent[], span: HourSpa
 		Record.toEntries,
 		Array.flatMap(unit => {
 			const at = restartTimes(unit[1], span)
-			const stops = stopsOf(unit[1], span)
-			if (Array.isArrayEmpty(at) && Array.isArrayEmpty(stops)) return []
-			return [{app: String.replaceAll(unit[0], /^deslop-|\.service$/gu, ''), at, stops}]
+			const ended = stopsOf(unit[1], {...span, after: DateTime.subtract(span.now, {weeks: 1})})
+			const crashes = Array.filter(ended, stop => stop.reason !== STOPPED_CLEAN)
+			const stops = Array.filter(ended, stop => within(stop.at, span))
+			if (Array.isReadonlyArrayEmpty([...at, ...crashes, ...stops])) return []
+			return [{app: String.replaceAll(unit[0], /^deslop-|\.service$/gu, ''), at, crashes, stops}]
 		})
 	)
 }

@@ -3,7 +3,7 @@ import {Array, DateTime, Duration, Function, HashSet, Number, Option, Order, Rec
 import {appTitle} from '@deslop/components/components'
 import {countFormat, countOf, durationOf, nounOf, spanOf, windowOf} from '@deslop/components/format'
 import {FAILED, QUARTER_MS, Squares, UNMEASURED, levelOf, usualRuns} from '@deslop/components/squares'
-import {HOURS, Hour, Tile, TileId, TilePart} from '@deslop/components/wall'
+import {HOURS, Hour, Tile, TileId, TilePart, standingFailures} from '@deslop/components/wall'
 
 import {AppChoice} from './contract.ts'
 
@@ -78,7 +78,20 @@ function lastingOf(span: Duration.Duration) {
 	return Duration.isLessThan(span, Duration.days(2)) ? spanOf(span) : windowOf(span)
 }
 
-// One app from its runs of the day and the failures still going.
+// What broke, where and in which release, as its tile and its agent say it.
+function brokenBy(incident: Incident | RouteIncident) {
+	return {
+		cause: Option.some(
+			causeOf({error: incident.error, span: Option.getOrElse(incident.failingSpan, Function.constant(incident.name))})
+		),
+		facts: [
+			{label: 'Route', value: incident.name},
+			...Option.toArray(Option.map(incident.version, value => ({label: 'Release', value})))
+		]
+	}
+}
+
+// One app from its runs of the day and its failures of the week.
 function appOf(
 	app: AppChoice,
 	read: {
@@ -165,20 +178,15 @@ function appOf(
 		const since = pipe(read.failing, Array.map(Struct.get('chainStart')), Array.min(DateTime.Order))
 		// The one that failed most this last hour.
 		const worst = Array.max(read.failing, Order.mapInput(Order.Number, Struct.get('hourFailures')))
+		const said = brokenBy(worst)
 		return {
 			app,
 			release: worst.version,
 			runs: read.runs,
 			tile: Tile.make({
 				...shared,
-				cause: Option.some(
-					causeOf({error: worst.error, span: Option.getOrElse(worst.failingSpan, Function.constant(worst.name))})
-				),
-				facts: [
-					{label: 'Route', value: worst.name},
-					...Option.toArray(Option.map(worst.version, value => ({label: 'Release', value}))),
-					{label: 'For', value: lastingOf(DateTime.distance(since, read.now))}
-				],
+				...said,
+				facts: [...said.facts, {label: 'For', value: lastingOf(DateTime.distance(since, read.now))}],
 				figure: countFormat.format(failures),
 				health: 'broken',
 				words: `${nounOf(failures, 'run', 'runs')} failed`
@@ -186,7 +194,7 @@ function appOf(
 			trace: worst.trace
 		} satisfies AppHealth
 	}
-	const tile = Option.match(paceOf(byHour[`${Number.decrement(HOURS)}`] ?? [], read.frame).slowed, {
+	const calm = Option.match(paceOf(byHour[`${Number.decrement(HOURS)}`] ?? [], read.frame).slowed, {
 		onNone: () =>
 			Tile.make({
 				...shared,
@@ -222,10 +230,30 @@ function appOf(
 				words: 'slower'
 			})
 	})
-	return {app, release: Option.none(), runs: read.runs, tile, trace: Option.none()} satisfies AppHealth
+	const standing = standingFailures(
+		Array.map(read.incidents, incident => ({
+			at: incident.chainEnd,
+			count: incident.failures,
+			incident,
+			solved: incident.solved
+		})),
+		{now: read.now, words: ['failed', 'failed']}
+	)
+	return {
+		app,
+		runs: read.runs,
+		...Option.match(standing, {
+			onNone: () => ({release: Option.none(), tile: calm, trace: Option.none()}),
+			onSome: found => ({
+				release: found.newest.incident.version,
+				tile: Tile.make({...shared, ...brokenBy(found.newest.incident), ...found.tile}),
+				trace: found.newest.incident.trace
+			})
+		})
+	} satisfies AppHealth
 }
 
-// Every app of ours over the last day: broken while a route of its keeps failing, as its alert says, odd while it runs slower than its own usual, else fine.
+// Every app of ours over the last day: broken while a route of its keeps failing, as its alert says, and after that until a newer release has run it without failing, odd while it runs slower than its own usual, else fine.
 export function appsOf(
 	frame: RangeFrame,
 	found: {readonly incidents: readonly Incident[]; readonly routes: readonly RouteIncident[]},
