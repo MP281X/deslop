@@ -201,9 +201,10 @@ struct WallView: ExpoSwiftUI.View {
       get: { root != nil && !placed && (!inPlace || shown != nil) },
       set: {
         guard !$0, !inPlace, !placed else { return }
-        // After a tap above it iOS says so only once the sheet is gone, and would show it again until the screen's answer.
-        opened = ""
+        let swiped = asked
         close()
+        // After a tap above it iOS says so only once the sheet is gone, and would show it again until the screen's answer, or at that of a swipe before it.
+        (opened, asked) = ("", swiped + [""])
       })
   }
 
