@@ -63,6 +63,16 @@ function outward(share: number) {
 	return [Math.sin(TAU * (share - 0.5)), 0, Math.cos(TAU * (share - 0.5))] satisfies Vec3
 }
 
+// A corner of the cloth and where its paint is taken from.
+export type Spot = {
+	readonly bone: number
+	readonly light: number
+	readonly tile: number
+	readonly u: number
+	readonly v: number
+	readonly y: number
+}
+
 export class Garment {
 	corners = 0
 	private readonly bones = new Float64Array(ROOM * 3)
@@ -225,17 +235,7 @@ export class Garment {
 	}
 
 	// Paints corners anew, from the one with number `from` on.
-	repaint(
-		from: number,
-		paint: (corner: {
-			readonly bone: number
-			readonly light: number
-			readonly tile: number
-			readonly u: number
-			readonly v: number
-			readonly y: number
-		}) => readonly [u: number, v: number, light: number]
-	) {
+	repaint(from: number, paint: (corner: Spot) => readonly [u: number, v: number, light: number]) {
 		forRange(from, this.corners, corner => {
 			const tile = corner * 4
 			const next = paint({

@@ -326,20 +326,21 @@ function staggered(foe: Foe, cut: Cut, crowd: number) {
 	return {...foe, action: 'hurt', age: 0, lasts: ticksIn(cut.isHeavy && cut.isLoaded ? 0.48 : 0.3)} satisfies Foe
 }
 
+function guarded(foe: Foe, cut: Cut, crowd: number) {
+	const way = wayTo(cut, foe)
+	return {
+		...(foe.action === 'guard' ? foe : ({...foe, action: 'guard', age: 0, target: cut.by} satisfies Foe)),
+		recoil: {left: ticksIn(0.14), x: way.x * 0.24, z: way.z * 0.24},
+		stop: crowd > 1 ? 0 : ticksIn(STOPS.blocked)
+	} satisfies Foe
+}
+
 // What a cut that reached it does, and what the one who cut feels of it.
 export function cutFoe(foe: Foe, cut: Cut, crowd: number) {
 	const way = wayTo(cut, foe)
 	if (foe.action === 'fallen') return {damage: 0, foe, result: 'missed'} as const
 	if (!cut.isHeavy && (foe.action === 'idle' || foe.action === 'guard')) {
-		return {
-			damage: 0,
-			foe: {
-				...(foe.action === 'guard' ? foe : ({...foe, action: 'guard', age: 0, target: cut.by} satisfies Foe)),
-				recoil: {left: ticksIn(0.14), x: way.x * 0.24, z: way.z * 0.24},
-				stop: crowd > 1 ? 0 : ticksIn(STOPS.blocked)
-			} satisfies Foe,
-			result: 'blocked'
-		} as const
+		return {damage: 0, foe: guarded(foe, cut, crowd), result: 'blocked'} as const
 	}
 	const damage = damageOf(foe, cut)
 	const knock = foe.action === 'open' ? 0.72 : 0.35

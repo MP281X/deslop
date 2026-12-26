@@ -2,12 +2,13 @@
 import {Array, Function, MutableHashMap, Number, Option, Order, Tuple, pipe} from 'effect'
 
 import {WEAR} from './foundry-clay.ts'
-import {addTo, dot, nearest, sizeOf} from './foundry-faces.ts'
+import {addTo, nearest, sizeOf} from './foundry-faces.ts'
 import {PIECE} from './foundry-mass.ts'
 import type {Flat, Lying, Surface} from './foundry-planes.ts'
 import {KIND} from './foundry-wear.ts'
-import {add, between, cross, unit} from './vectors.ts'
 
+import {add, cross, dot, unit} from '#hero/frames.ts'
+import {between} from '#rules/math.ts'
 import type {Vec3} from '#rules/math.ts'
 
 // How many metres a sheet covers close by.

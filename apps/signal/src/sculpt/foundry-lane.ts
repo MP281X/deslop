@@ -5,9 +5,10 @@ import {FRONT, WEAR} from './foundry-clay.ts'
 import {moved, patch, sideways} from './foundry-kit.ts'
 import type {Kit} from './foundry-kit.ts'
 import {pave} from './foundry-paving.ts'
-import {UP, add, between, frame} from './vectors.ts'
+import {frame} from './vectors.ts'
 
-import {forRange} from '#rules/math.ts'
+import {UP, add} from '#hero/frames.ts'
+import {between, forRange} from '#rules/math.ts'
 import type {Vec3} from '#rules/math.ts'
 
 // The road cut across at one of its points.

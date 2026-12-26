@@ -2,11 +2,11 @@
 import {Array, Function, Number, Tuple} from 'effect'
 
 import {WEAR} from './foundry-clay.ts'
-import {dot} from './foundry-faces.ts'
 import {Tracer, vectorAt} from './foundry-tracer.ts'
 import type {Tree} from './foundry-tracer.ts'
-import {RIGHT, UP, add, cross, scaled, unit} from './vectors.ts'
+import {RIGHT, scaled} from './vectors.ts'
 
+import {UP, add, cross, dot, unit} from '#hero/frames.ts'
 import {clamp, forRange, lerp, soft} from '#rules/math.ts'
 import type {Vec3} from '#rules/math.ts'
 

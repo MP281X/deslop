@@ -1,10 +1,10 @@
 // What the knight is made with: grids of painted corners bent over plates and cloth, and the file they end up in. Millimetres, and pixels of the drawn sheet.
 import {Array, HashSet, MutableHashMap, Number, Option, Predicate, Schema, Tuple, pipe} from 'effect'
 
-import {OUT, TAU, add, between, cross, scaled, unit} from './vectors.ts'
+import {OUT, TAU, scaled, direction} from './vectors.ts'
 
-import {dot} from '#hero/frames.ts'
-import {clamp, forRange} from '#rules/math.ts'
+import {add, cross, dot} from '#hero/frames.ts'
+import {between, clamp, forRange} from '#rules/math.ts'
 import type {Vec3} from '#rules/math.ts'
 
 const HEAD = 12
@@ -131,7 +131,7 @@ class Mesh {
 				const two = add((grid[corners[2]] ?? grid[0]).at, at, -1)
 				const way = cross(one, two)
 				// Where a grid closes to a point there is no face.
-				return Math.sqrt(dot(way, way)) < 1e-5 ? [] : [{corners, way: unit(way)} satisfies Face]
+				return Math.sqrt(dot(way, way)) < 1e-5 ? [] : [{corners, way: direction(way)} satisfies Face]
 			})
 		)
 		this.sums = new Float64Array(3 * grid.length)
@@ -163,7 +163,7 @@ class Mesh {
 }
 
 function skinOf(corner: Corner & {readonly weight: number}, face: Vec3, way: Vec3, sheet: MaterialOptions) {
-	const out = unit(corner.out)
+	const out = direction(corner.out)
 	const smooth = dot(way, out) < 0 ? scaled(way, -1) : way
 	// Paper is never even: the pen is a little wider here than there.
 	const [x, y, z] = corner.at
@@ -173,7 +173,7 @@ function skinOf(corner: Corner & {readonly weight: number}, face: Vec3, way: Vec
 		at: corner.at,
 		bone: sheet.bone,
 		kind: sheet.kind,
-		normal: unit(between(smooth, flat, sheet.hard ?? 0)),
+		normal: direction(between(smooth, flat, sheet.hard ?? 0)),
 		pen: scaled(out, corner.weight * (sheet.pen ?? 0) * paper),
 		uv: corner.uv
 	} satisfies Skin
@@ -200,7 +200,7 @@ export class Clay {
 		this.skin = [
 			...this.skin,
 			...Array.flatMap(mesh.faces, face =>
-				Array.map(face.corners, corner => skinOf(grid[corner] ?? grid[0], face.way, unit(mesh.of(corner)), sheet))
+				Array.map(face.corners, corner => skinOf(grid[corner] ?? grid[0], face.way, direction(mesh.of(corner)), sheet))
 			)
 		]
 		if ((sheet.pen ?? 0) <= 2.2 || HashSet.has(UNLINED, sheet.kind)) return
@@ -280,14 +280,14 @@ export class Clay {
 			isLoop: true,
 			paint: spot => {
 				const at = places[spot.j] ?? OUT
-				const up = unit(
+				const up = direction(
 					add(
 						places[Number.max(0, Number.decrement(spot.j))] ?? at,
 						places[Number.min(last, Number.increment(spot.j))] ?? at,
 						-1
 					)
 				)
-				const right = unit(cross(up, tube.axis))
+				const right = direction(cross(up, tube.axis))
 				const angle = (spot.u - 0.5) * TAU
 				const dx = Math.sin(angle)
 				const dz = Math.cos(angle)

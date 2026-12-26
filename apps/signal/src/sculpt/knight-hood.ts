@@ -3,9 +3,10 @@ import {Array, Number, Tuple} from 'effect'
 
 import {BONE, KIND, Side, along, silk} from './knight-clay.ts'
 import type {Clay} from './knight-clay.ts'
-import {add, between, unit} from './vectors.ts'
+import {direction} from './vectors.ts'
 
-import {soft} from '#rules/math.ts'
+import {add} from '#hero/frames.ts'
+import {between, soft} from '#rules/math.ts'
 import type {Vec3} from '#rules/math.ts'
 
 const DARK = [0, 0] as const
@@ -292,7 +293,7 @@ function buildCloth(clay: Clay, side: Side) {
 			const at = shellAt(spot.u * 0.36, 0.002 + spot.v * 0.033 * (1 - spot.u * spot.u))
 			const out = outward(at)
 			return {
-				at: add(head(side, at), unit(out), 1.28),
+				at: add(head(side, at), direction(out), 1.28),
 				out,
 				uv: [218 + side * 16.5 * spot.u, 40.5 + 8.8 * spot.u - 1.6 * spot.v]
 			}

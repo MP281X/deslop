@@ -1,11 +1,39 @@
 // A worker: one body in one coat for all of them.
-import {Number} from 'effect'
+import {Number, Tuple} from 'effect'
 
 import {Garment} from './garment.ts'
+import type {Spot} from './garment.ts'
 import {BACK, CART, HALVES, PELVIS, TOOL} from './skeleton.ts'
 import {sewApron, sewDress, sewTail} from './worker-dress.ts'
 import {sewHead} from './worker-face.ts'
 import {sewArm, sewFingers, sewLeg} from './worker-limbs.ts'
+
+function isOnRight(corner: Spot) {
+	return corner.bone >= HALVES[1].limbs
+}
+
+function trouser(corner: Spot) {
+	return isOnRight(corner)
+		? Tuple.make(0.962 - corner.u * 0.689, 0.549 + 1.462 * corner.y, corner.light)
+		: Tuple.make(0.097 + corner.u * 0.631, 0.968 - 1.621 * (corner.y + 0.081), corner.light)
+}
+
+function sleeve(corner: Spot) {
+	const isRight = isOnRight(corner)
+	const low = corner.y + (corner.bone % 6 === 1 ? 0.439 : 0)
+	return Tuple.make(
+		isRight ? 0.994 - corner.u * 0.862 : 0.032 + corner.u * 0.759,
+		Number.min(1, 0.941 - low * (isRight ? 0.937 : 1.168)),
+		corner.light
+	)
+}
+
+function cuff(corner: Spot) {
+	const u = isOnRight(corner) ? 0.967 - corner.u * 0.676 : 0.063 + corner.u * 0.697
+	return corner.bone % 6 === 2
+		? Tuple.make(u, 0.071 + 0.337 * corner.v, corner.light * 0.611)
+		: Tuple.make(u, 0.414 + 0.483 * corner.v, corner.light * 0.743)
+}
 
 export function sewWorker() {
 	const garment = new Garment()
@@ -63,31 +91,14 @@ export function sewWorker() {
 	garment.repaint(0, corner => {
 		const own = [corner.u, corner.v, corner.light] as const
 		if (corner.bone < HALVES[0].limbs || corner.bone >= CART) return own
-		const isRight = corner.bone >= HALVES[1].limbs
 		const part = corner.bone % 6
-		if (corner.tile === 4 && part === 3) {
-			return isRight
-				? [0.962 - corner.u * 0.689, 0.549 + 1.462 * corner.y, corner.light]
-				: [0.097 + corner.u * 0.631, 0.968 - 1.621 * (corner.y + 0.081), corner.light]
-		}
-		if (corner.tile === 6 && part < 2) {
-			const low = corner.y + (part === 1 ? 0.439 : 0)
-			return [
-				isRight ? 0.994 - corner.u * 0.862 : 0.032 + corner.u * 0.759,
-				Number.min(1, 0.941 - low * (isRight ? 0.937 : 1.168)),
-				corner.light
-			]
-		}
-		if (corner.tile === 5 && part < 3) {
-			const u = isRight ? 0.967 - corner.u * 0.676 : 0.063 + corner.u * 0.697
-			return part === 2
-				? [u, 0.071 + 0.337 * corner.v, corner.light * 0.611]
-				: [u, 0.414 + 0.483 * corner.v, corner.light * 0.743]
-		}
+		if (corner.tile === 4 && part === 3) return trouser(corner)
+		if (corner.tile === 6 && part < 2) return sleeve(corner)
+		if (corner.tile === 5 && part < 3) return cuff(corner)
 		if (corner.tile !== 7) return own
 		return [
-			0.191 + 0.58 * (isRight ? 1 - corner.u : corner.u),
-			0.216 + (isRight ? 0.186 : 0) + 0.289 * corner.v,
+			0.191 + 0.58 * (isOnRight(corner) ? 1 - corner.u : corner.u),
+			0.216 + (isOnRight(corner) ? 0.186 : 0) + 0.289 * corner.v,
 			corner.light
 		]
 	})

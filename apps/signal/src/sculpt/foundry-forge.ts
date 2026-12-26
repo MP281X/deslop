@@ -4,8 +4,9 @@ import {Array, Number, Option} from 'effect'
 import {CLOTH, FRONT, KILN, WEAR} from './foundry-clay.ts'
 import {moved, sideways} from './foundry-kit.ts'
 import type {Kit} from './foundry-kit.ts'
-import {Dice, OUT, UP, add, cross, scaled, unit} from './vectors.ts'
+import {Dice, OUT, scaled} from './vectors.ts'
 
+import {UP, add, cross, unit} from '#hero/frames.ts'
 import {forRange} from '#rules/math.ts'
 import type {Vec3} from '#rules/math.ts'
 

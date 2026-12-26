@@ -4,8 +4,9 @@ import {Array} from 'effect'
 import {WEAR, skip} from './foundry-clay.ts'
 import type {Clay} from './foundry-clay.ts'
 import type {Cut} from './foundry-decks.ts'
-import {Dice, UP, frame} from './vectors.ts'
+import {Dice, frame} from './vectors.ts'
 
+import {UP} from '#hero/frames.ts'
 import {forRange} from '#rules/math.ts'
 
 type Place = {readonly angle: number; readonly spot: ReturnType<typeof frame>}

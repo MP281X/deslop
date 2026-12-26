@@ -4,9 +4,10 @@ import {Number, Option} from 'effect'
 import {CLOTH, WEAR} from './foundry-clay.ts'
 import {moved, patch} from './foundry-kit.ts'
 import type {Kit} from './foundry-kit.ts'
-import {Dice, OUT, UP, add, between, frame} from './vectors.ts'
+import {Dice, OUT, frame} from './vectors.ts'
 
-import {forRange} from '#rules/math.ts'
+import {UP, add} from '#hero/frames.ts'
+import {between, forRange} from '#rules/math.ts'
 import type {Vec3} from '#rules/math.ts'
 
 type RopeOptions = {readonly thick?: number; readonly wear?: number}

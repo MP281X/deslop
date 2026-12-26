@@ -78,6 +78,21 @@ function shouldersOf(chest: Frame) {
 
 type Back = {readonly cos: number; readonly sin: number; readonly x: number; readonly z: number}
 
+// The columns beside a knot. Below the tears the cloth hangs in tails two columns wide.
+function rightOf(knot: Knot) {
+	if (knot.row <= 3) return Number.max(0, Number.decrement(knot.column))
+	return knot.column % 2 === 1 ? Number.decrement(knot.column) : knot.column
+}
+
+function leftOf(knot: Knot) {
+	if (knot.row <= 3) return Number.min(Number.decrement(COLUMNS), Number.increment(knot.column))
+	return knot.column % 2 === 1 ? knot.column : Number.increment(knot.column)
+}
+
+function liftOf(tail: number, out: number) {
+	return (AIR.tails[tail] ?? 0) + (AIR.fans[tail] ?? 0) * out
+}
+
 export class Cloak {
 	// Where every knot is, as the graphics chip reads them.
 	readonly points = new Float32Array(3 * COLUMNS * ROWS)
@@ -147,12 +162,8 @@ export class Cloak {
 	private face() {
 		for (const knot of this.hem) {
 			const row = this.rows[knot.row] ?? []
-			const isPaired = knot.row > 3
-			const pairRight = knot.column % 2 === 1 ? Number.decrement(knot.column) : knot.column
-			const pairLeft = knot.column % 2 === 1 ? knot.column : Number.increment(knot.column)
-			const right = row[isPaired ? pairRight : Number.max(0, Number.decrement(knot.column))] ?? knot
-			const left =
-				row[isPaired ? pairLeft : Number.min(Number.decrement(COLUMNS), Number.increment(knot.column))] ?? knot
+			const right = row[rightOf(knot)] ?? knot
+			const left = row[leftOf(knot)] ?? knot
 			const above = this.rows[Number.decrement(knot.row)]?.[knot.column] ?? knot
 			const below = this.rows[Number.increment(knot.row)]?.[knot.column] ?? knot
 			const ax = left.x - right.x
@@ -218,11 +229,7 @@ export class Cloak {
 				(Math.sin(this.clock * 1.15 - 2.2 * down + side * 1.3) + 0.5 * Math.sin(this.clock * 2.3 + knot.column))
 			const hook = this.hooks[knot.column] ?? this.middle
 			const lift =
-				(AIR.lift + ((AIR.tails[tail] ?? 0) + (AIR.fans[tail] ?? 0) * out) * down) *
-				AIR.push *
-				level *
-				level *
-				(1 - soft(knot.y - hook[1], -0.35, 0.12))
+				(AIR.lift + liftOf(tail, out) * down) * AIR.push * level * level * (1 - soft(knot.y - hook[1], -0.35, 0.12))
 			const px = knot.x - back.x
 			const pz = knot.z - back.z
 			const aside =

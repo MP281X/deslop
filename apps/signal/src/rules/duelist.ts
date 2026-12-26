@@ -249,18 +249,9 @@ export class Duelist {
 			this.move(stick, 4.3 * DT)
 			this.yaw = wayTo(this, timeline.foe).yaw
 		} else if (this.kind === 'deflect') {
-			this.yaw = wayTo(this, timeline.foe).yaw
-			if (since >= this.window) this.phase = 'recover'
-			if (since >= this.window + this.recover) this.turnTo('ready')
+			this.deflectOn(timeline.foe)
 		} else if (this.kind === 'dodge') {
-			const at = Option.match(this.dash, {
-				onNone: () => Tuple.make(this.x, this.y, this.z),
-				onSome: dash => dash.spotAt(since)
-			})
-			this.x = at[0]
-			this.z = at[2]
-			this.phase = since < DODGE.evades ? 'active' : 'recover'
-			if (since >= DODGE.moves + DODGE.rests) this.turnTo('ready')
+			this.dodgeOn(since)
 		} else if (this.kind === 'light' || this.kind === 'heavy') {
 			this.swingOn(timeline)
 		} else if (this.kind === 'hurt') {
@@ -276,32 +267,66 @@ export class Duelist {
 		}
 	}
 
+	private deflectOn(foe: Foe) {
+		const since = this.age * DT
+		this.yaw = wayTo(this, foe).yaw
+		if (since >= this.window) this.phase = 'recover'
+		if (since >= this.window + this.recover) this.turnTo('ready')
+	}
+
+	private dodgeOn(since: number) {
+		const at = Option.match(this.dash, {
+			onNone: () => Tuple.make(this.x, this.y, this.z),
+			onSome: dash => dash.spotAt(since)
+		})
+		this.x = at[0]
+		this.z = at[2]
+		this.phase = since < DODGE.evades ? 'active' : 'recover'
+		if (since >= DODGE.moves + DODGE.rests) this.turnTo('ready')
+	}
+
 	private get windup() {
 		if (this.kind === 'light') return LIGHT.windup
 		return this.isFast || this.isHeld ? HEAVY.fastWindup : HEAVY.windup
 	}
 
+	private get blow() {
+		return this.kind === 'heavy' ? HEAVY : LIGHT
+	}
+
+	private windUp(foe: Foe) {
+		const windup = this.windup
+		const way = wayTo(this, foe)
+		this.yaw = way.yaw
+		// A long evasion that worked buys the way back.
+		if (this.kind === 'heavy' && this.isFast && foe.opened === 'dodge' && way.far > 2.047) {
+			this.move(way, Number.min(way.far - 2.047, DT * 20.8))
+		} else if (this.age * DT > windup * 0.45 && way.far > TOUCHES + 0.02) {
+			this.move(way, ((this.blow.lunge * 0.65) / (windup * 0.55)) * DT)
+		}
+	}
+
+	// The blade is out, and this much of its way is behind it.
+	private strike(timeline: Timeline, share: number) {
+		const blow = this.blow
+		const way = wayTo(this, timeline.foe)
+		this.phase = 'active'
+		if (way.far > TOUCHES) this.move(way, ((blow.lunge * 0.35) / blow.active) * DT)
+		const isThere = share >= EDGE.hero && way.far <= blow.reach
+		if (!this.hasHit && isThere && timeline.foe.action !== 'fallen') this.cut(timeline)
+	}
+
 	private swingOn(timeline: Timeline) {
 		const foe: Foe = timeline.foe
-		const blow = this.kind === 'heavy' ? HEAVY : LIGHT
+		const blow = this.blow
 		const since = this.age * DT
-		const way = wayTo(this, foe)
 		const windup = this.windup
 		if (since < windup) {
-			this.yaw = way.yaw
-			// A long evasion that worked buys the way back.
-			if (this.kind === 'heavy' && this.isFast && foe.opened === 'dodge' && way.far > 2.047) {
-				this.move(way, Number.min(way.far - 2.047, DT * 20.8))
-			} else if (since > windup * 0.45 && way.far > TOUCHES + 0.02) {
-				this.move(way, ((blow.lunge * 0.65) / (windup * 0.55)) * DT)
-			}
+			this.windUp(foe)
 			return
 		}
 		if (since < windup + blow.active) {
-			this.phase = 'active'
-			if (way.far > TOUCHES) this.move(way, ((blow.lunge * 0.35) / blow.active) * DT)
-			const isThere = (since - windup) / blow.active >= EDGE.hero && way.far <= blow.reach
-			if (!this.hasHit && isThere && foe.action !== 'fallen') this.cut(timeline)
+			this.strike(timeline, (since - windup) / blow.active)
 			return
 		}
 		if (this.phase === 'active') {
@@ -343,28 +368,39 @@ export class Duelist {
 		this.deeds = [...this.deeds, deed]
 	}
 
+	private get isEvading() {
+		return this.kind === 'dodge' && this.age * DT <= DODGE.evades
+	}
+
+	private isMetBy(foe: Foe) {
+		if (!isCutting(foe) || this.answered === foe.blow || !this.isStanding) return false
+		return isWithin(foe, this.id, this) || (this.isEvading && this.wasInReach)
+	}
+
+	private turnAside(timeline: Timeline) {
+		const way = wayTo(timeline.foe, this)
+		this.charge = Number.min(2, Number.increment(this.charge))
+		this.heat = 0
+		this.parries = Number.increment(this.parries)
+		this.recoil = {left: ticksIn(0.14), x: way.x * -0.25, z: way.z * -0.25}
+		this.stopLeft = ticksIn(STOPS.parried)
+		this.turnTo('ready')
+		this.answer(timeline, 'parry')
+	}
+
 	// The blade is there: what this body does now is what counts, everywhere.
 	private judge(timeline: Timeline) {
 		const foe: Foe = timeline.foe
-		if (!isCutting(foe) || this.answered === foe.blow || !this.isStanding) return
-		const isEvading = this.kind === 'dodge' && this.age * DT <= DODGE.evades
-		if (!isWithin(foe, this.id, this) && !(isEvading && this.wasInReach)) return
+		if (!this.isMetBy(foe)) return
 		this.answered = foe.blow
 		if (this.seen.blow !== foe.blow || this.seen.steps < FAIR) return
-		const attack = ATTACKS[foe.attack]
+		const isRed = ATTACKS[foe.attack].sign === 'red'
 		const isTurning = this.kind === 'deflect' && this.phase === 'active'
-		if (isEvading) {
-			this.charge = Number.min(2, this.charge + (attack.sign === 'red' ? 1 : 0.5))
+		if (this.isEvading) {
+			this.charge = Number.min(2, this.charge + (isRed ? 1 : 0.5))
 			this.answer(timeline, 'dodge')
-		} else if (isTurning && attack.sign === 'white') {
-			this.charge = Number.min(2, Number.increment(this.charge))
-			this.heat = 0
-			this.parries = Number.increment(this.parries)
-			const way = wayTo(foe, this)
-			this.recoil = {left: ticksIn(0.14), x: way.x * -0.25, z: way.z * -0.25}
-			this.stopLeft = ticksIn(STOPS.parried)
-			this.turnTo('ready')
-			this.answer(timeline, 'parry')
+		} else if (isTurning && !isRed) {
+			this.turnAside(timeline)
 		} else {
 			this.suffer(timeline, isTurning ? 'crush' : 'hurt')
 		}
@@ -400,8 +436,8 @@ export class Duelist {
 		if (this.kind === 'deflect') return this.window + this.recover
 		if (this.kind === 'hurt') return this.phase === 'crush' ? HURT.crush : HURT.stun
 		if (this.kind === 'ready') return 0
-		const blow = this.kind === 'heavy' ? HEAVY : LIGHT
-		return this.windup + blow.active + blow.recovery + (this.phase === 'whiff' ? blow.whiff : 0)
+		const whiff = this.phase === 'whiff' ? this.blow.whiff : 0
+		return this.windup + this.blow.active + this.blow.recovery + whiff
 	}
 
 	get stop() {

@@ -2,10 +2,11 @@
 import {Array, Number} from 'effect'
 
 import {Numbers} from './numbers.ts'
-import {RIGHT, UP, add, between, cross, frame, scaled, unit} from './vectors.ts'
+import {RIGHT, frame, scaled} from './vectors.ts'
 import type {Dice} from './vectors.ts'
 
-import {forRange} from '#rules/math.ts'
+import {UP, add, cross, unit} from '#hero/frames.ts'
+import {between, forRange} from '#rules/math.ts'
 import type {Vec3} from '#rules/math.ts'
 
 // What a face is made of. From 10 to 40 it wears a picture of its own: 10 and the number of that picture. A footing is brick on

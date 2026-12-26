@@ -5,9 +5,10 @@ import {WEAR, skip} from './foundry-clay.ts'
 import {nearest} from './foundry-faces.ts'
 import type {Kit} from './foundry-kit.ts'
 import type {Section} from './foundry-lane.ts'
-import {Dice, UP, add, between} from './vectors.ts'
+import {Dice} from './vectors.ts'
 
-import {forRange} from '#rules/math.ts'
+import {UP, add} from '#hero/frames.ts'
+import {between, forRange} from '#rules/math.ts'
 import type {Vec3} from '#rules/math.ts'
 
 // The point `x` of the half width from the middle and `s` metres along, on the worn surface.

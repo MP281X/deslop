@@ -19,8 +19,9 @@ import {
 	buildPier,
 	buildTowers
 } from './foundry-quay.ts'
-import {Dice, UP, add, frame} from './vectors.ts'
+import {Dice, frame} from './vectors.ts'
 
+import {UP, add} from '#hero/frames.ts'
 import type {PackedSlab} from '#rules/ground.ts'
 import {clamp, soft} from '#rules/math.ts'
 import type {Vec3} from '#rules/math.ts'

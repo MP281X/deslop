@@ -59,6 +59,12 @@ function wayOf(finger: Finger) {
 	return finger.speed > 0.12 ? line + wrap(finger.heading - line) * share : line
 }
 
+// It turned well away from its last flick, or stopped: the next begins there.
+function renew(finger: Finger) {
+	const isTurned = finger.speed > 0.2 && Math.abs(wrap(finger.heading - finger.angle)) > 1.15
+	if (isTurned || (finger.speed < 0.06 && finger.told > 24)) finger.again(isTurned ? 20 : 12, {isAtTurn: isTurned})
+}
+
 export class Thumbs {
 	readonly fingers = MutableHashMap.empty<number, Finger>()
 	mark = {r: 62, x: 0, y: 0}
@@ -179,12 +185,8 @@ export class Thumbs {
 	}
 
 	private stroke(finger: Finger) {
-		if (finger.kind === 'spent') {
-			// It turned well away from its last flick, or stopped: the next begins there.
-			const isTurned = finger.speed > 0.2 && Math.abs(wrap(finger.heading - finger.angle)) > 1.15
-			if (!isTurned && (finger.speed >= 0.06 || finger.told <= 24)) return
-			finger.again(isTurned ? 20 : 12, {isAtTurn: isTurned})
-		}
+		if (finger.kind === 'spent') renew(finger)
+		if (finger.kind === 'spent') return
 		const far: number = finger.far
 		if (far < NEAR) return
 		const along = finger.along()

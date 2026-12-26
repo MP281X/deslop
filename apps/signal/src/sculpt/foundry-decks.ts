@@ -1,9 +1,10 @@
 // What the rules meet of the foundry: boxes that carry feet or stop them, and the edge all the way round the road.
 import {Array, Number, Tuple, pipe} from 'effect'
 
-import {Dice, add} from './vectors.ts'
+import {Dice} from './vectors.ts'
 import type {frame} from './vectors.ts'
 
+import {add} from '#hero/frames.ts'
 import type {PackedSlab} from '#rules/ground.ts'
 import {soft} from '#rules/math.ts'
 import type {Vec3} from '#rules/math.ts'
@@ -165,8 +166,7 @@ function addGate(decks: Decks, fence: Fence) {
 	}
 }
 
-// Everything a body or a lens must not pass besides what it can see it stands on.
-export function addGuards(decks: Decks, fence: Fence) {
+function addRails(decks: Decks, fence: Fence) {
 	// The railing is a barrier at the height of a knee, not an unseen wall.
 	for (const path of [
 		...fence.edges.rims,
@@ -181,6 +181,11 @@ export function addGuards(decks: Decks, fence: Fence) {
 			}
 		}
 	}
+}
+
+// Everything a body or a lens must not pass besides what it can see it stands on.
+export function addGuards(decks: Decks, fence: Fence) {
+	addRails(decks, fence)
 	addGate(decks, fence)
 	for (const pair of pipe(fence.points, Array.takeRight(1), Array.zip(Array.takeRight(fence.points, 2)))) {
 		const yaw = Math.atan2(pair[1][0] - pair[0][0], pair[1][2] - pair[0][2])

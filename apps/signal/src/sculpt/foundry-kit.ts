@@ -3,8 +3,9 @@ import {Number, Option, Predicate, Tuple} from 'effect'
 
 import {WEAR, WHOLE} from './foundry-clay.ts'
 import type {Clay, Corners, Rounded, Spots} from './foundry-clay.ts'
-import {OUT, UP, add, cross, frame, scaled, toward, unit} from './vectors.ts'
+import {OUT, frame, scaled, toward} from './vectors.ts'
 
+import {UP, add, cross, unit} from '#hero/frames.ts'
 import {forRange} from '#rules/math.ts'
 import type {Vec3} from '#rules/math.ts'
 

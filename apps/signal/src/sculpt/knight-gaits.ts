@@ -1,4 +1,4 @@
-// How the knight stands, walks, runs and stops, out of recordings of people doing that. Frames of the takes are in `#hero/SOURCES.md`.
+// How the knight stands, walks, runs and stops, out of recordings of people doing that. The README lists the takes.
 import {Function, Number} from 'effect'
 
 import {CHEST, FEET, HEAD, PELVIS} from './knight-keys.ts'
@@ -6,10 +6,10 @@ import type {Keys} from './knight-keys.ts'
 import {blurred, evenly, through} from './knight-lines.ts'
 import {perform} from './knight-performer.ts'
 import type {Take} from './knight-takes.ts'
-import {add, between} from './vectors.ts'
 
+import {add} from '#hero/frames.ts'
 import {FOOT, PART} from '#hero/row.ts'
-import {clamp, forRange, lerp, soft} from '#rules/math.ts'
+import {between, clamp, forRange, lerp, soft} from '#rules/math.ts'
 
 // How far the ankle is above the floor.
 const ANKLE = 0.125

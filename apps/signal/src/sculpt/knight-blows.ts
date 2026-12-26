@@ -5,10 +5,10 @@ import {clip} from './knight-gaits.ts'
 import {CHEST, FEET, HEAD, PELVIS} from './knight-keys.ts'
 import type {Keys} from './knight-keys.ts'
 import type {Take} from './knight-takes.ts'
-import {add, between} from './vectors.ts'
 
+import {add} from '#hero/frames.ts'
 import {FOOT, PART} from '#hero/row.ts'
-import {soft} from '#rules/math.ts'
+import {between, soft} from '#rules/math.ts'
 
 // Coiled over the right ear, through the chest of the foe, down to the ground.
 export function heavyOf(take: Take) {

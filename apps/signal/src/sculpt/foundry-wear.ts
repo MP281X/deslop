@@ -3,12 +3,11 @@ import {Array, HashSet, Number, Option, Order, Struct, pipe} from 'effect'
 
 import {WEAR} from './foundry-clay.ts'
 import type {Ask} from './foundry-crew.ts'
-import {dot} from './foundry-faces.ts'
 import type {Face} from './foundry-faces.ts'
 import type {Line} from './foundry-line.ts'
 import {PIECE} from './foundry-mass.ts'
-import {UP, add} from './vectors.ts'
 
+import {UP, add, dot} from '#hero/frames.ts'
 import type {Vec3} from '#rules/math.ts'
 
 // The paintings of the road: which piece of it each covers, how far to either side, and whether the road runs up it.

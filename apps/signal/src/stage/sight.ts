@@ -119,9 +119,13 @@ export class Sight {
 		this.count = Number.increment(this.count)
 	}
 
+	private number(at: number) {
+		return this.faces[at] ?? 0
+	}
+
 	private numbers(face: number, from: number) {
 		const at = face * FACE + from
-		return [this.faces[at] ?? 0, this.faces[Number.increment(at)] ?? 0, this.faces[at + 2] ?? 0] satisfies Vec3
+		return [this.number(at), this.number(Number.increment(at)), this.number(at + 2)] satisfies Vec3
 	}
 
 	private cellsOf(face: number, visit: (cell: number) => void) {
@@ -163,20 +167,20 @@ export class Sight {
 
 	private meet(from: Vec3, way: Vec3, face: number) {
 		const at = face * FACE
-		const px = this.faces[at + 3] ?? 0
-		const py = this.faces[at + 4] ?? 0
-		const pz = this.faces[at + 5] ?? 0
-		const qx = this.faces[at + 6] ?? 0
-		const qy = this.faces[at + 7] ?? 0
-		const qz = this.faces[at + 8] ?? 0
+		const px = this.number(at + 3)
+		const py = this.number(at + 4)
+		const pz = this.number(at + 5)
+		const qx = this.number(at + 6)
+		const qy = this.number(at + 7)
+		const qz = this.number(at + 8)
 		const rx = way[1] * qz - way[2] * qy
 		const ry = way[2] * qx - way[0] * qz
 		const rz = way[0] * qy - way[1] * qx
 		const flat = px * rx + py * ry + pz * rz
 		if (Math.abs(flat) < 1e-8) return
-		const dx = from[0] - (this.faces[at] ?? 0)
-		const dy = from[1] - (this.faces[Number.increment(at)] ?? 0)
-		const dz = from[2] - (this.faces[at + 2] ?? 0)
+		const dx = from[0] - this.number(at)
+		const dy = from[1] - this.number(Number.increment(at))
+		const dz = from[2] - this.number(at + 2)
 		const s = (dx * rx + dy * ry + dz * rz) / flat
 		if (!Number.between(s, {maximum: 1, minimum: 0})) return
 		const ax = dy * pz - dz * py

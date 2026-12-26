@@ -3,8 +3,9 @@ import {Array, Number} from 'effect'
 
 import {BONE, Clay, KIND, signPow} from './knight-clay.ts'
 import type {Ring} from './knight-clay.ts'
-import {UP, frame} from './vectors.ts'
+import {frame} from './vectors.ts'
 
+import {UP} from '#hero/frames.ts'
 import {forRange} from '#rules/math.ts'
 
 // Down the cuff: height, half its width and depth, its height on the sheet, how its pen tilts.

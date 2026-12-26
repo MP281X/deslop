@@ -3,8 +3,9 @@ import {Array, Number} from 'effect'
 
 import {WEAR} from './foundry-clay.ts'
 import type {Mass} from './foundry-mass.ts'
-import {add, scaled} from './vectors.ts'
+import {scaled} from './vectors.ts'
 
+import {add} from '#hero/frames.ts'
 import {clamp, forRange} from '#rules/math.ts'
 import type {Vec3} from '#rules/math.ts'
 
@@ -178,10 +179,13 @@ function slope(step: number) {
 	return 1 / (step === 0 ? 1e-9 : step)
 }
 
+type Sight = {readonly from: Vec3; readonly over: Vec3; readonly shade: number; readonly way: Vec3}
+
 export class Tracer {
 	// How far off the last ray met something.
 	far = 0
 	readonly tree: Tree
+	private found = -1
 	private readonly stack = new Int32Array(128)
 
 	constructor(tree: Tree) {
@@ -191,30 +195,33 @@ export class Tracer {
 	// The triangle it meets first, or -1.
 	ray(from: Vec3, way: Vec3, far: number, look: LookOptions = {}) {
 		const over: Vec3 = [slope(way[0]), slope(way[1]), slope(way[2])]
-		const shade = look.isSun === true ? 0 : SHADELESS
-		const at = {depth: 1, found: -1}
+		const sight = {from, over, shade: look.isSun === true ? 0 : SHADELESS, way}
+		const at = {depth: 1}
 		this.far = far
+		this.found = -1
 		this.stack[0] = 0
-		while (at.depth > 0) {
+		while (at.depth > 0 && !(look.isAny === true && this.found >= 0)) {
 			at.depth -= 1
 			const node = this.stack[at.depth] ?? 0
-			if (this.isMet(node, from, over)) {
-				const first = this.tree.links[node * 2] ?? 0
-				const count = this.tree.links[Number.increment(node * 2)] ?? 0
-				if (count < 0) {
-					// The nearer half last, so it is looked at first.
-					const isBackward = (over[-1 - count] ?? 0) < 0
-					this.stack[at.depth] = isBackward ? Number.increment(node) : first
-					this.stack[Number.increment(at.depth)] = isBackward ? first : Number.increment(node)
-					at.depth += 2
-				} else {
-					const hit = this.leaf(from, way, first, first + count, shade)
-					if (hit >= 0) at.found = this.tree.order[hit] ?? -1
-					if (hit >= 0 && look.isAny === true) return at.found
-				}
-			}
+			if (this.isMet(node, from, over)) at.depth += this.visit(node, at.depth, sight)
 		}
-		return at.found
+		return this.found
+	}
+
+	// Looks into a box, and says how many boxes within it are still to be looked into.
+	private visit(node: number, depth: number, sight: Sight) {
+		const first = this.tree.links[node * 2] ?? 0
+		const count = this.tree.links[Number.increment(node * 2)] ?? 0
+		if (count < 0) {
+			// The nearer half last, so it is looked at first.
+			const isBackward = (sight.over[-1 - count] ?? 0) < 0
+			this.stack[depth] = isBackward ? Number.increment(node) : first
+			this.stack[Number.increment(depth)] = isBackward ? first : Number.increment(node)
+			return 2
+		}
+		const hit = this.leaf(sight.from, sight.way, first, first + count, sight.shade)
+		if (hit >= 0) this.found = this.tree.order[hit] ?? -1
+		return 0
 	}
 
 	// Numbers one by one from here on: rays ask this hundreds of millions of times.

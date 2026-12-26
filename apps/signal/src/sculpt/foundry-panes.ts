@@ -3,15 +3,17 @@ import {Array, HashSet, Number, Order, Tuple, pipe} from 'effect'
 
 import {CLOTH, WEAR} from './foundry-clay.ts'
 import type {Ask} from './foundry-crew.ts'
-import {chosen, dot, endsOf, nearest, sizeOf} from './foundry-faces.ts'
+import {chosen, endsOf, nearest, sizeOf} from './foundry-faces.ts'
 import type {Line} from './foundry-line.ts'
 import {PIECE} from './foundry-mass.ts'
 import {NO_LIGHT} from './foundry-skin.ts'
 import type {Skin} from './foundry-skin.ts'
 import {KIND, chance} from './foundry-wear.ts'
 import type {Worn} from './foundry-wear.ts'
-import {add, between, distance, scaled} from './vectors.ts'
+import {distance, scaled} from './vectors.ts'
 
+import {add, dot} from '#hero/frames.ts'
+import {between} from '#rules/math.ts'
 import type {Vec3} from '#rules/math.ts'
 
 // The page draws no more lit windows than this.

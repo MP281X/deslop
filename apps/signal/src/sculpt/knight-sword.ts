@@ -3,8 +3,9 @@ import {Array, Number} from 'effect'
 
 import {BONE, KIND, Side, signPow} from './knight-clay.ts'
 import type {Clay, Ring} from './knight-clay.ts'
-import {OUT, TAU, add, cross, unit} from './vectors.ts'
+import {OUT, TAU, direction} from './vectors.ts'
 
+import {add, cross} from '#hero/frames.ts'
 import {clamp} from '#rules/math.ts'
 
 // Down the blade: height and half its width.
@@ -144,7 +145,7 @@ export function buildSword(clay: Clay) {
 				const [atX, atY, thick] = spot.row
 				const before = GUARD[Number.max(0, Number.decrement(spot.j))] ?? spot.row
 				const after = GUARD[Number.min(Number.decrement(GUARD.length), Number.increment(spot.j))] ?? spot.row
-				const axis = unit(cross(OUT, add([after[0], after[1], 0], [before[0], before[1], 0], -1)))
+				const axis = direction(cross(OUT, add([after[0], after[1], 0], [before[0], before[1], 0], -1)))
 				const over = signPow(Math.sin(spot.u * TAU), 0.72)
 				const z = signPow(Math.cos(spot.u * TAU), 0.78)
 				const x = atX + axis[0] * over * thick

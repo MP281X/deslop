@@ -2,13 +2,14 @@
 import {Array, MutableHashMap, Number, Option, Order, Tuple, pipe} from 'effect'
 
 import {Chain} from './foundry-chain.ts'
-import {addTo, dot, endsOf, nearest} from './foundry-faces.ts'
+import {addTo, endsOf, nearest} from './foundry-faces.ts'
 import type {Line} from './foundry-line.ts'
 import {PIECE} from './foundry-mass.ts'
 import type {Worn} from './foundry-wear.ts'
-import {add, between, cross, distance, scaled, unit} from './vectors.ts'
+import {distance, scaled} from './vectors.ts'
 
-import {clamp, forRange} from '#rules/math.ts'
+import {add, cross, dot, unit} from '#hero/frames.ts'
+import {between, clamp, forRange} from '#rules/math.ts'
 import type {Vec3} from '#rules/math.ts'
 
 const CELL = 1.5

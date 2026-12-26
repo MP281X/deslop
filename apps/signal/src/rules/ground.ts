@@ -166,6 +166,15 @@ class Disc {
 	}
 }
 
+// How far over the feet a floor may be and still carry them.
+function stepOf(slab: Slab) {
+	return slab.kind === 'forge' ? 0.126 : 0.0001
+}
+
+function covers(slab: Slab, u: number, v: number, margin: number) {
+	return Math.abs(u) <= slab.u + margin && Math.abs(v) <= slab.v + margin
+}
+
 // What carries, stops and covers whoever moves. Heights are asked from where the feet are, so a roof can be a floor too.
 export class Ground {
 	readonly slabs: readonly Slab[]
@@ -204,29 +213,33 @@ export class Ground {
 		return Option.match(this.road, {onNone: Function.constTrue, onSome: road => road.inside(x, z)})
 	}
 
-	// The highest floor at or under `y`, and the lowest ceiling over it. `pad` lets a foot stand past an edge.
-	under(x: number, y: number, z: number, pad = 0) {
+	// What the slabs alone say.
+	private between(x: number, y: number, z: number, pad: number) {
 		const found = {ceiling: Infinity, level: -Infinity, slab: Option.none<Slab>()}
-		if (!this.isInside(x, z)) return {ceiling: found.ceiling, kind: Option.none<string>(), level: found.level}
 		const isRoad = Option.isSome(this.road)
 		for (const slab of this.near(x, z)) {
 			const dx = x - slab.x
 			const dz = z - slab.z
-			const margin = padOf(slab.kind, pad)
 			const v = dx * slab.sin + dz * slab.cos
 			if (
-				Math.abs(dx * slab.cos - dz * slab.sin) <= slab.u + margin &&
-				Math.abs(v) <= slab.v + margin &&
+				covers(slab, dx * slab.cos - dz * slab.sin, v, padOf(slab.kind, pad)) &&
 				!(isRoad && HashSet.has(NEVER_FLOOR, slab.kind))
 			) {
 				const height = slab.y + slab.grade * clamp(v, -slab.v, slab.v)
-				if (height <= y + (slab.kind === 'forge' ? 0.126 : 0.0001) && height > found.level) {
+				if (height <= y + stepOf(slab) && height > found.level) {
 					found.level = height
 					found.slab = Option.some(slab)
 				}
 				if (height - slab.thick > y) found.ceiling = Number.min(found.ceiling, height - slab.thick)
 			}
 		}
+		return found
+	}
+
+	// The highest floor at or under `y`, and the lowest ceiling over it. `pad` lets a foot stand past an edge.
+	under(x: number, y: number, z: number, pad = 0) {
+		if (!this.isInside(x, z)) return {ceiling: Infinity, kind: Option.none<string>(), level: -Infinity}
+		const found = this.between(x, y, z, pad)
 		const bare = {ceiling: found.ceiling, kind: Option.map(found.slab, slab => slab.kind), level: found.level}
 		return Option.match(this.road, {
 			onNone: () => bare,

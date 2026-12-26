@@ -173,10 +173,7 @@ export class Mover {
 		this.since = 0
 		this.before = this.row
 		this.fade = mode === 'ready' && was === 'charge' ? 0.18 : FADES[mode]
-		if (isBlow(mode)) {
-			this.stroke.begin(body, was === 'charge' ? Option.some(this.charge) : Option.none())
-			if (this.stroke.style === 'held') this.fade = 0.057
-		}
+		if (isBlow(mode)) this.beginStroke(body, was)
 		if (mode === 'dodge') this.beginDash(body)
 		if (mode === 'air') this.fallSpeed = 0
 		if (mode === 'charge') this.charge = 0
@@ -185,13 +182,20 @@ export class Mover {
 			this.tell('start', [body.x, body.y, body.z])
 			this.stride.begin(was === 'land' ? 0.4 : 0)
 		}
-		if (mode === 'land') {
-			this.impact = soft(this.fallSpeed, 7.85, 10.75)
-			this.lands = lerp(0.176, 0.397, this.impact)
-			this.tell('land', [body.x, body.y, body.z], 1 + this.impact)
-		}
+		if (mode === 'land') this.beginLanding(body)
 		this.mode = mode
 		this.isNew = false
+	}
+
+	private beginStroke(body: Body, was: Mode) {
+		this.stroke.begin(body, was === 'charge' ? Option.some(this.charge) : Option.none())
+		if (this.stroke.style === 'held') this.fade = 0.057
+	}
+
+	private beginLanding(body: Body) {
+		this.impact = soft(this.fallSpeed, 7.85, 10.75)
+		this.lands = lerp(0.176, 0.397, this.impact)
+		this.tell('land', [body.x, body.y, body.z], 1 + this.impact)
 	}
 
 	private beginDash(body: Body) {

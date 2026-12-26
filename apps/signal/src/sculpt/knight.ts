@@ -28,7 +28,7 @@ function fetchTake(path: string) {
 	)
 }
 
-// Out of takes of mocap.cs.cmu.edu; `src/hero/SOURCES.md` says which move is laid over which.
+// Out of takes of mocap.cs.cmu.edu; the README says which move is laid over which.
 pipe(
 	Effect.all(
 		{

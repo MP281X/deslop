@@ -2,8 +2,10 @@
 import {Array, MutableHashMap, MutableRef, Number, Option, Tuple, pipe} from 'effect'
 
 import type {Mass} from './foundry-mass.ts'
-import {add, between, distance, unit} from './vectors.ts'
+import {distance} from './vectors.ts'
 
+import {add, dot, unit} from '#hero/frames.ts'
+import {between} from '#rules/math.ts'
 import type {Vec3} from '#rules/math.ts'
 
 // How far it is to an edge that is none.
@@ -17,11 +19,6 @@ export type Face = {
 	readonly places: Array.NonEmptyReadonlyArray<Vec3>
 	readonly triangle: number
 	readonly wear: number
-}
-
-export function dot(a: Vec3, b: Vec3) {
-	const [x, y, z] = a
-	return x * b[0] + y * b[1] + z * b[2]
 }
 
 // Puts one more into the list of a key.

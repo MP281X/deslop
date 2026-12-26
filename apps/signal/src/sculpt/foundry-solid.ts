@@ -13,8 +13,9 @@ import {raiseMasonry} from './foundry-masonry.ts'
 import type {Yard} from './foundry-masonry.ts'
 import {Mass, PIECE} from './foundry-mass.ts'
 import {bridgeOf, buildPieces, fixedPieces} from './foundry-pieces.ts'
-import {UP, add, cross, distance, frame, scaled, unit} from './vectors.ts'
+import {distance, frame, scaled} from './vectors.ts'
 
+import {UP, add, cross, unit} from '#hero/frames.ts'
 import {forRange} from '#rules/math.ts'
 import type {Vec3} from '#rules/math.ts'
 

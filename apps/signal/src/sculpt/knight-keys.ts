@@ -3,8 +3,9 @@ import {Array, Number} from 'effect'
 
 import {through} from './knight-lines.ts'
 import type {Points} from './knight-lines.ts'
-import {add, scaled} from './vectors.ts'
+import {scaled} from './vectors.ts'
 
+import {add} from '#hero/frames.ts'
 import {FOOT, PART} from '#hero/row.ts'
 import {forRange, lerp, soft} from '#rules/math.ts'
 import type {Vec3} from '#rules/math.ts'

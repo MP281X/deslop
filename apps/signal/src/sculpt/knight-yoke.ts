@@ -3,8 +3,10 @@ import {Array, Tuple} from 'effect'
 
 import {BONE, KIND, Side, along, silk} from './knight-clay.ts'
 import type {Clay} from './knight-clay.ts'
-import {UP, add, between, unit} from './vectors.ts'
+import {direction} from './vectors.ts'
 
+import {UP, add} from '#hero/frames.ts'
+import {between} from '#rules/math.ts'
 import type {Vec3} from '#rules/math.ts'
 
 // From the middle of the chest around to the middle of the back.
@@ -103,7 +105,7 @@ export function buildYoke(clay: Clay) {
 			paint: spot => {
 				const laid = lay(side, spot.u, spot.row[0])
 				return {
-					at: add(laid.at, unit(laid.out), spot.row[1]),
+					at: add(laid.at, direction(laid.out), spot.row[1]),
 					out: laid.out,
 					uv: [1578 + spot.row[0] * 271, 920 + spot.u * 898]
 				}

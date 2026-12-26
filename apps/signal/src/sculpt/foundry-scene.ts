@@ -6,8 +6,9 @@ import type {Line} from './foundry-line.ts'
 import type {Mass} from './foundry-mass.ts'
 import type {Lamp} from './foundry-solid.ts'
 import {Tracer, treeOf} from './foundry-tracer.ts'
-import {add, distance, toward} from './vectors.ts'
+import {distance, toward} from './vectors.ts'
 
+import {add} from '#hero/frames.ts'
 import type {Vec3} from '#rules/math.ts'
 
 const HEIGHTS = [0.35, 1.3, 2.6, 4.6, 7.5]

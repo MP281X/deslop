@@ -3,8 +3,9 @@ import {Array, Number, Struct, pipe} from 'effect'
 
 import {WEAR, skip} from './foundry-clay.ts'
 import type {Clay, Rounded} from './foundry-clay.ts'
-import {Dice, UP, add, frame} from './vectors.ts'
+import {Dice, frame} from './vectors.ts'
 
+import {UP, add} from '#hero/frames.ts'
 import {forRange} from '#rules/math.ts'
 import type {Vec3} from '#rules/math.ts'
 

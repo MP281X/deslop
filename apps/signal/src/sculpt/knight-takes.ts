@@ -4,8 +4,9 @@ import {inflateRawSync} from 'node:zlib'
 import {Array, Function, HashMap, Number, Option, String, pipe} from 'effect'
 
 import {blurred} from './knight-lines.ts'
-import {add, distance, scaled} from './vectors.ts'
+import {distance, scaled} from './vectors.ts'
 
+import {add} from '#hero/frames.ts'
 import type {Vec3} from '#rules/math.ts'
 
 // The leg of the knight from hip to ankle, which every performer is scaled to.

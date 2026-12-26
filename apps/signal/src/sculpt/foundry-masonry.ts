@@ -6,9 +6,10 @@ import {Decks} from './foundry-decks.ts'
 import type {Cut} from './foundry-decks.ts'
 import {buildCave, raiseBack, raiseHorizon, raiseShoulders, raiseValley} from './foundry-rock.ts'
 import {scatterTools} from './foundry-tools.ts'
-import {Dice, UP, add, between, frame} from './vectors.ts'
+import {Dice, frame} from './vectors.ts'
 
-import {clamp, forRange, soft} from '#rules/math.ts'
+import {UP, add} from '#hero/frames.ts'
+import {between, clamp, forRange, soft} from '#rules/math.ts'
 import type {Vec3} from '#rules/math.ts'
 
 const LANE_END = 38
