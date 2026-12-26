@@ -226,12 +226,7 @@ export function compare(tiles: readonly Tile[]) {
 					const end = DateTime.toEpochMillis(timeline.to)
 					const step = (end - DateTime.toEpochMillis(timeline.from)) / values.length
 					return Array.map(values, (value, at) => ({
-						time: endIn(
-							timeline,
-							DateTime.makeUnsafe(
-								Number.min(end, (Math.ceil(end / step) - values.length + Number.increment(at)) * step)
-							)
-						),
+						time: endIn(timeline, DateTime.makeUnsafe((Math.ceil(end / step) - values.length + at) * step)),
 						value: Option.getOrElse(value, Function.constant(''))
 					}))
 				}
