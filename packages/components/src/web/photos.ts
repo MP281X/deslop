@@ -322,6 +322,7 @@ export type LightboxOptions<M> = {
 
 function facts<M>(h: Html.H<M>, options: LightboxOptions<M>) {
 	return RowLink(h, Option.some(options.href))
+		.attrs({draggable: 'false', tabindex: '-1'})
 		.class('ui-lightbox-facts')
 		.children(
 			h.p

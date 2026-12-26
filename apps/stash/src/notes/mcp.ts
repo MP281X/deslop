@@ -79,7 +79,7 @@ class ReadNoteParams extends Schema.Class<ReadNoteParams, {readonly brand: uniqu
 	id: Schema.OptionFromOptionalKey(
 		Schema.String.pipe(
 			Schema.decodeTo(NoteId, {
-				decode: SchemaGetter.transform(value => String.replace(value, /^https?:\/\/[^/?#]+\/\?tile=/u, '')),
+				decode: SchemaGetter.transform(value => URL.parse(value)?.searchParams.get('tile') ?? value),
 				encode: SchemaGetter.transform(Function.identity)
 			}),
 			Schema.annotateEncoded({

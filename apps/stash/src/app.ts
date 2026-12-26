@@ -1,4 +1,4 @@
-import {Array, Equal, Option, Predicate, Schema, Stream, Struct, pipe} from 'effect'
+import {Array, Equal, Option, Predicate, Schema, Stream, String, Struct, pipe} from 'effect'
 
 import {SecureRandom} from 'effect/crypto'
 import {AsyncResult} from 'effect/reactivity'
@@ -145,7 +145,7 @@ const Screen = Component.define({
 				(AsyncResult.isSuccess(model.notes) &&
 					Option.exists(
 						model.route.search.tile,
-						id => Schema.is(NoteId)(id) && !Array.some(saves, save => save.id === id)
+						id => !String.startsWith(id, 'share:') && !Array.some(saves, save => save.id === id)
 					)),
 			run: p.part((el, event: string, action: Action) => el.on(event, Message.Run({action}))),
 			// What a native viewer asks of the save it showed, which another may have replaced since.
@@ -277,8 +277,14 @@ const Screen = Component.define({
 				last: Option.orElse(input.route.search.tile, () => $.model.last),
 				route: input.route
 			}),
-		// The save's viewer stays, and says itself what becomes of it.
-		Run: ($, input) => start($, input.action),
+		// A native delete already asked. Close only if it still shows the save that was confirmed.
+		Run: ($, input) => {
+			const next = start($, input.action)
+			return Action.isAnyOf(['Delete', 'Discard'])(input.action) &&
+				Equal.equals(actedTile(input.action), $.model.route.search.tile)
+				? close(next)
+				: next
+		},
 		Settled: ($, input) => {
 			const next = $.set(settle($.model, input.action, input.problem))
 			// A share let go leaves the phone's queue, which is read again: also one whose note went before the phone knew it had landed.
