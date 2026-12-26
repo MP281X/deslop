@@ -55,6 +55,13 @@ export const SKIN_VERTEX = `
 export const SKIN_COLOUR = `
 	uniform bool outline;
 	uniform sampler2D vellum;
+	// A friend's cloth in a colour of their own: the painter's folds stay, dark in the ink of the lines and light in more of the same paint.
+	uniform vec4 robe;
+	vec3 dyed(vec3 a){
+		float v=dot(a,vec3(.25,.6,.15));
+		vec3 c=mix(vec3(.055,.035,.075),robe.rgb,smoothstep(.02,.3,v));
+		return mix(a,min(c+(c*.35+.04)*smoothstep(.3,.62,v),1.),robe.a);
+	}
 	void main(){
 		if(outline){
 			vec3 k=normalize(vNorm);
@@ -104,8 +111,10 @@ export const SKIN_COLOUR = `
 				float cloth=1.-smoothstep(.02,.12,a.r-a.b);
 				vec3 dye=kind==7.?a*vec3(1.09,1.27,1.27)+vec3(.007,.026,.021):a*vec3(.78,1.19,1.18)+vec3(0.,.016,.005);
 				a=mix(a,dye,cloth);
+				// Paper between the painted folds is no cloth.
+				if(kind==7.&&a.r>.76&&a.g>.7&&a.b>.6)a=vec3(.071,.064,.109);
+				else a=mix(a,dyed(a),cloth);
 				if(kind==7.){
-					if(a.r>.76&&a.g>.7&&a.b>.6)a=vec3(.071,.064,.109);
 					a*=1.-max(vHem.z,0.)*.35;
 					a*=gl_FrontFacing?1.:.91;
 					if(vHem.y>.46&&vHem.z<.5){

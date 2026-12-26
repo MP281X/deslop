@@ -1,5 +1,5 @@
 // What a knight is painted with: the stone and its outline, the cloak, and the living ink. Each knight has values of its own; the texts are the same, so the graphics chip has them once.
-import {Number, String, Tuple} from 'effect'
+import {Number, Option, String, Tuple} from 'effect'
 
 import {BackSide, DoubleSide, ShaderMaterial, Vector2} from 'three'
 import type {IUniform} from 'three'
@@ -10,6 +10,7 @@ import type {Cloak} from './cloak.ts'
 import {BOOT} from './limbs.ts'
 import {maskUniforms} from './masks.ts'
 import type {Pose} from './pose.ts'
+import {robeOf} from './robes.ts'
 import {SKIN_COLOUR, SKIN_VERTEX, VARYINGS} from './skin-text.ts'
 import {SPIRIT_COLOUR, SPIRIT_VERTEX} from './spirit-text.ts'
 
@@ -46,6 +47,7 @@ export class Skin {
 	readonly ink: ShaderMaterial
 	readonly outline: ShaderMaterial
 	readonly stone: ShaderMaterial
+	readonly robe
 	// How much of the knight is left out, from 0 to 1.
 	readonly thin = {value: 0}
 	private readonly empty = {value: 0}
@@ -56,9 +58,10 @@ export class Skin {
 	private readonly wave = {value: new Vector2()}
 
 	constructor(dyes: Dyes) {
+		this.robe = {value: robeOf(dyes.drawing.hand, Option.none())}
 		const fragmentShader = graded(`${VARYINGS}${dyes.drawing.light.prelude}${SKIN_COLOUR}`, dyes.drawing)
 		const poses3D = {value: dyes.bones.places}
-		const shared = {thin: this.thin, vellum: dyes.vellum, ...dyes.drawing.light.uniforms}
+		const shared = {robe: this.robe, thin: this.thin, vellum: dyes.vellum, ...dyes.drawing.light.uniforms}
 		const hard = {...shared, ...maskUniforms(dyes.mask), fist: this.fist, poses3D}
 		this.stone = new ShaderMaterial({
 			fragmentShader,

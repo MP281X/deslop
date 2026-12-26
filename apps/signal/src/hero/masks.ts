@@ -1,4 +1,4 @@
-// The eight masks: one knight is told from another by the line of the brow and the cut of the eyes, never by a colour.
+// The eight masks, by the line of the brow and the cut of the eyes: who a friend is from the front, as their cloak is from behind (`robes.ts`).
 import type {Array} from 'effect'
 
 import {Vector3, Vector4} from 'three'

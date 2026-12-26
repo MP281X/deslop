@@ -179,6 +179,8 @@ export class Show {
 			)
 			const fighters = Array.map(people, one => {
 				const knight = this.knightOf(one.id, one.body)
+				// Seats are handed out after the first picture, so mine is not known when a knight comes.
+				knight.wear(one.id === world.id ? Option.none() : Option.some(one.id))
 				const footfalls = knight.step(DT, {blade: this.crowd.blade, body: one.body, foe: world.view}, eyes.sight)
 				return {body: one.body, footfalls, id: one.id, pose: knight.pose} satisfies Fighter
 			})

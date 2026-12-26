@@ -11,6 +11,7 @@ import {dressFor, undress} from './dress.ts'
 import type {Dress} from './dress.ts'
 import {AHEAD, LEFT, NOWHERE, UP} from './frames.ts'
 import type {Arm, Footfall, Frame, Leg, Pose} from './pose.ts'
+import {robeOf} from './robes.ts'
 import {Skin} from './skin.ts'
 
 import {blushing} from '#brush/struck.ts'
@@ -136,6 +137,11 @@ export class Knight {
 				return drawn.footfalls
 			}
 		})
+	}
+
+	// The colour of a friend's seat, or nobody's: my own teal.
+	wear(seat: Option.Option<number>) {
+		this.skin.robe.value = robeOf(this.drawing.hand, seat)
 	}
 
 	// Lets the eyes through, as much as `share` of it.
