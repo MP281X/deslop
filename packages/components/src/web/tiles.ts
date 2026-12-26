@@ -15,6 +15,7 @@ import {RowLink} from './menu.ts'
 import {MASONRY_GAP, masonry, masonryFoot} from '#src/shared/masonry.ts'
 import type {Press, TileBadgeOptions} from '#src/shared/model.ts'
 import {panelPage} from '#src/shared/panels.ts'
+import {STATE_SYMBOLS} from '#src/shared/sections.ts'
 
 // Drawn at once for each column, more than a screen's worth.
 const FIRST_TILES = 20
@@ -40,7 +41,7 @@ export type TileOptions<M> = {
 	readonly label: string
 	// A picture that failed answers here, so the caller drops its `src` and the title stands in its place.
 	readonly lost: Press
-	// What stands where there is no picture, over its title: such as a site's icon.
+	// Over the title where there is no picture, such as a site's icon.
 	readonly mark?: View.Input<M>
 	readonly open: (link: ReturnType<typeof RowLink<M>>) => ReturnType<typeof RowLink<M>>
 	// How far along it is, from 0 to 1, as a line at the picture's foot.
@@ -50,7 +51,7 @@ export type TileOptions<M> = {
 	readonly src: Option.Option<string>
 	// What it is, where there is no picture to say so.
 	readonly title?: string | undefined
-	// Set where a picture on its way says so; true once it just failed, and is not to be asked for now.
+	// Set where a picture on its way or gone says so; true once it just failed, and is not to be asked for now.
 	readonly waits?: boolean | undefined
 }
 
@@ -354,7 +355,10 @@ function drawTile<M>(
 								onNone: () => [
 									h.span
 										.class('ui-tile-words')
-										.children(tile.mark, Predicate.isNotUndefined(tile.title) && h.span.children(tile.title))
+										.children(
+											Predicate.isUndefined(tile.waits) ? tile.mark : Icon(h, STATE_SYMBOLS.picture, 20),
+											Predicate.isNotUndefined(tile.title) && h.span.children(tile.title)
+										)
 								],
 								onSome: src => [
 									tile.waits !== true &&

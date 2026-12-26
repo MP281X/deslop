@@ -74,7 +74,7 @@
 	text-align: center;
 	overflow-wrap: anywhere;
 
-	> span:not(.ui-mark) {
+	> span:not(.ui-icon, .ui-mark) {
 		display: -webkit-box;
 		overflow: hidden;
 		-webkit-box-orient: vertical;
