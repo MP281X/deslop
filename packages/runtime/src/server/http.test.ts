@@ -3,9 +3,16 @@ import {assert, it} from '@effect/vitest'
 import {Array, Effect, MutableRef, Option, Predicate, Result, String} from 'effect'
 
 // oxlint-disable-next-line @deslop/lint/test-boundaries -- which header names the caller is decided on the request itself, before any service answers.
-import {Cookies, HttpClient, HttpClientResponse, HttpServerRequest, HttpServerResponse} from 'effect/http'
+import {
+	Cookies,
+	HttpClient,
+	HttpClientResponse,
+	HttpServerError,
+	HttpServerRequest,
+	HttpServerResponse
+} from 'effect/http'
 
-import {accountAnswer, isStray, namesTrace, serverMiddleware, signOutAtGateway} from './http.ts'
+import {accountAnswer, fileAnswer, isStray, namesTrace, serverMiddleware, signOutAtGateway} from './http.ts'
 import {Origins, originsOn} from './origins.ts'
 import {Strangers} from './strangers.ts'
 
@@ -206,3 +213,20 @@ it('takes every address but the home for a stray, also one that is no URL', () =
 	const strays = ['/nope', '/nope/', '/nope?next=/', '//nope', '/.env']
 	assert.deepStrictEqual(Array.filter(['/', '//', '/?from=a.link', '/index.html', ...strays], isStray), strays)
 })
+
+it.effect.each([
+	['a name no file can have is one where nothing is', 'ENAMETOOLONG', 404],
+	['nor is anything inside a file', 'ENOTDIR', 404],
+	['a disk that fails is a failure', 'EIO', 500],
+	['as is running out of open files', 'EMFILE', 500]
+] as const)(
+	'%s',
+	Effect.fnUntraced(function* (row) {
+		const [, code, status] = row
+		// oxlint-disable-next-line @deslop/lint/test-boundaries -- the server's own failure names the request it was for.
+		const request = HttpServerRequest.fromWeb(new Request(app))
+		const reason = new HttpServerError.InternalError({cause: {cause: {code}}, request})
+		const answer = yield* fileAnswer(Effect.fail(new HttpServerError.HttpServerError({reason})))
+		assert.strictEqual(answer.status, status)
+	})
+)
