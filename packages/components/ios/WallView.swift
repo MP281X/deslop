@@ -38,7 +38,8 @@ struct WallTile: Decodable, Equatable, Identifiable {
   }
 
   struct Fact: Decodable, Equatable {
-    let label, value: String
+    let label: String
+    let value: String
   }
 
   // A further number, over its own day.
@@ -46,7 +47,8 @@ struct WallTile: Decodable, Equatable, Identifiable {
     let figure: String
     let hours: [Hour]
     // When its highest bar stood. None from an older JS bundle or when flat.
-    let peak, symbol: String?
+    let peak: String?
+    let symbol: String?
     let words: String
   }
 
@@ -64,15 +66,20 @@ struct WallTile: Decodable, Equatable, Identifiable {
   // Its picture, whose own pixels show when it is an app's, or a symbol in its ink.
   struct Icon: Decodable, Equatable {
     let pixel: Bool?
-    let source, symbol, tint: String?
+    let source: String?
+    let symbol: String?
+    let tint: String?
   }
 
   // A symbol on its mark's corner.
-  let badge, cause: String?
+  let badge: String?
+  let cause: String?
   // Its last 24 hours as squares, a character to a quarter of an hour, in place of its hours.
-  let cells, color: String?
-  // One of its further numbers draws its own hours.
-  let counted, dimmed: Bool
+  let cells: String?
+  let color: String?
+  // One of its further numbers draws its own hours. None from an app whose own part is older than this view.
+  let counted: Bool?
+  let dimmed: Bool
   let facts: [Fact]
   let figure: String
   let health: Health
@@ -87,7 +94,8 @@ struct WallTile: Decodable, Equatable, Identifiable {
   let page: Bool
   // What broke it stopped by itself and nothing has shown it solved.
   let past: Bool
-  let parts: [Part]
+  // None from an app whose own part is older than this view.
+  let parts: [Part]?
   // When the highest bar of `hours` stood. None from an older JS bundle or when flat.
   let peak: String?
   let removal: Removal?
@@ -1329,7 +1337,7 @@ private struct OpenedTile: View {
       }
       .id("facts")
     }
-    if !tile.counted, !tile.hours.isEmpty {
+    if tile.counted != true, !tile.hours.isEmpty {
       OpenedDay(hours: tile.hours, color: tile.color, height: 48, peak: tile.peak, title: "Last 24 hours", activeCard: active, holding: $holding)
         .id("day")
     }
@@ -1345,7 +1353,7 @@ private struct OpenedTile: View {
           .id("\(measure.words) day")
       }
     }
-    if !tile.parts.isEmpty { shares(tile.parts) }
+    if let parts = tile.parts, !parts.isEmpty { shares(parts) }
     if tile.takes || tile.url != nil || tile.removal != nil {
       HStack(spacing: 8) {
         if tile.takes { paste.disabled(props.running) }

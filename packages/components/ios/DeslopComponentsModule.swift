@@ -47,7 +47,7 @@ import WidgetKit
 
     Events("reconnected", "folded")
     OnStartObserving("folded") {
-      DispatchQueue.main.async {
+      DispatchQueue.main.async { [self] in
         self.folds?.stop()
         self.folds = FoldWatch { [weak self] in self?.sendEvent("folded", $0) }
       }
