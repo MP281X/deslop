@@ -155,6 +155,8 @@ struct WallView: ExpoSwiftUI.View {
   @State private var tapped = ""
   // How tall the card in the sheet is, and the sheet with it.
   @State private var tallness: CGFloat = 0
+  // How far above a sheet's foot, itself 8 above the screen's, the clock, its ring and what else the system draws end.
+  @State private var clockFoot: CGFloat = .infinity
   // The height it leaves, kept until it stands at the new one, as a sheet only glides between heights it may rest at.
   @State private var left: PresentationDetent?
   // Keeps the last card, opened id and peers visible while the sheet slides down after Delete or close.
@@ -227,7 +229,13 @@ struct WallView: ExpoSwiftUI.View {
     }
     // The camera and the clock stand beside the wall, so it takes the whole height; open and upright they stand above it.
     .ignoresSafeArea(edges: pose?.across == true ? .bottom : .vertical)
-    .background(Color(uiColor: .systemGroupedBackground))
+    .background {
+      // Only a view that reaches under the clock is told where it is.
+      Color(uiColor: .systemGroupedBackground).onGeometryChange(for: CGFloat.self) { screen in
+        screen.size.height - (screen.reservedRegions(kind: .occlusion).map(\.frame.maxY).max() ?? 0) - 8
+      } action: { clockFoot = $0 }
+      .ignoresSafeArea()
+    }
     .modifier(TileAlerts(tile: asker, props: props, asking: $asking, shows: inPlace && root != nil))
   }
 
@@ -295,10 +303,11 @@ struct WallView: ExpoSwiftUI.View {
     if let card = liveSheet ?? shown {
       OpenedPager(
         peers: card.peers, root: card.root, opened: card.opened, props: props, asking: $asking,
-        strip: tall || pose?.low == true ? pose?.insets ?? EdgeInsets() : EdgeInsets(), close: nil, pick: pick, swipe: swipeTo
+        close: nil, pick: pick, swipe: swipeTo
       )
+      .environment(\.clock, Clock(strip: pose?.insets ?? EdgeInsets(), foot: clockFoot))
       .reopens()
-      // Span the full sheet width and bottom so neighboring pages stay off-screen and content scrolls edge-to-edge without a bottom clip band; each page insets its own content clear of the Duo's side strip when expanded.
+      // Span the full sheet width and bottom so neighboring pages stay off-screen and content scrolls edge-to-edge without a bottom clip band; each card stands clear of the Duo's clock itself.
       .ignoresSafeArea(.container, edges: [.horizontal, .bottom])
       .onPreferenceChange(CardHeight.self) { height in if let height { tallness = height } }
       .presentationDetents(detents, selection: .constant(detent))
@@ -962,7 +971,6 @@ private struct OpenedPager: View {
   let opened: String
   @ObservedObject var props: WallProps
   @Binding var asking: String?
-  var strip = EdgeInsets()
   let close: (() -> Void)?
   let pick: (String) -> Void
   let swipe: (String) -> Void
@@ -979,7 +987,7 @@ private struct OpenedPager: View {
     ZStack {
       PagerScroll(
         peers: peers, back: back, current: current, props: props, asking: $asking,
-        strip: strip, close: close, pick: pick, swipe: swipe
+        close: close, pick: pick, swipe: swipe
       )
       .id(back?.id ?? "")
       .transition(.opacity)
@@ -999,7 +1007,6 @@ private struct PagerScroll: View {
   let current: WallTile
   @ObservedObject var props: WallProps
   @Binding var asking: String?
-  let strip: EdgeInsets
   let close: (() -> Void)?
   let pick: (String) -> Void
   let swipe: (String) -> Void
@@ -1013,7 +1020,7 @@ private struct PagerScroll: View {
 
   init(
     peers: [WallTile], back: WallTile?, current: WallTile, props: WallProps,
-    asking: Binding<String?>, strip: EdgeInsets, close: (() -> Void)?,
+    asking: Binding<String?>, close: (() -> Void)?,
     pick: @escaping (String) -> Void, swipe: @escaping (String) -> Void
   ) {
     self.peers = peers
@@ -1021,7 +1028,6 @@ private struct PagerScroll: View {
     self.current = current
     self.props = props
     self._asking = asking
-    self.strip = strip
     self.close = close
     self.pick = pick
     self.swipe = swipe
@@ -1038,7 +1044,7 @@ private struct PagerScroll: View {
         ForEach(peers) { peer in
           OpenedTile(
             tile: peer, back: back, active: peer.id == current.id, props: props, asking: $asking, holding: $holding,
-            strip: strip, close: close, pick: pick, measured: { heights[peer.id] = $0 }
+            close: close, pick: pick, measured: { heights[peer.id] = $0 }
           )
           .containerRelativeFrame(.horizontal)
           .accessibilityHidden(peer.id != current.id)
@@ -1088,6 +1094,56 @@ private struct PagerScroll: View {
   }
 }
 
+// The strip the screen keeps beside a sheet, and how far above the sheet's foot what the system draws there ends.
+private struct Clock {
+  var strip = EdgeInsets()
+  var foot: CGFloat = .infinity
+}
+
+private extension EnvironmentValues {
+  @Entry var clock = Clock()
+}
+
+// A card's rows. Once one of them would reach under the clock, at rest or scrolled, all of them stand clear of its strip. Decided while laying out, so a card has one height from the start.
+private struct CardRows: Layout {
+  let clock: Clock
+  // The card's own margins beside and under its rows.
+  let side: CGFloat
+  let foot: CGFloat
+  let spacing: CGFloat
+
+  private func rows(_ views: Subviews, _ width: CGFloat?, from x: CGFloat = 0) -> [CGRect] {
+    var y: CGFloat = 0
+    return views.map { view in
+      let size = view.sizeThatFits(ProposedViewSize(width: width, height: nil))
+      defer { y += size.height + spacing }
+      return CGRect(origin: CGPoint(x: x, y: y), size: size)
+    }
+  }
+
+  private func clear(_ views: Subviews, _ width: CGFloat?) -> [CGRect] {
+    // A sheet on its way asks how tall it is before it has a width, and would stand too tall for a moment.
+    guard let width, width > clock.strip.leading + clock.strip.trailing else { return rows(views, nil) }
+    let full = rows(views, width)
+    let height = foot + (full.last?.maxY ?? 0)
+    let covered = full.contains { row in
+      height - row.minY > clock.foot && (side < clock.strip.leading || row.maxX - side > width - clock.strip.trailing)
+    }
+    return covered ? rows(views, width - clock.strip.leading - clock.strip.trailing, from: clock.strip.leading) : full
+  }
+
+  func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+    let rows = clear(subviews, proposal.width)
+    return CGSize(width: proposal.width ?? rows.map(\.maxX).max() ?? 0, height: rows.last?.maxY ?? 0)
+  }
+
+  func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+    for (view, row) in zip(subviews, clear(subviews, bounds.width)) {
+      view.place(at: CGPoint(x: bounds.minX + row.minX, y: bounds.minY + row.minY), proposal: ProposedViewSize(row.size))
+    }
+  }
+}
+
 // A tile opened, or the one opened inside it: what it is, its number, why, and the one thing to do about it. One that holds others opens into a grid of them. In place it has its own way to close; a sheet is dragged away.
 private struct OpenedTile: View {
   let tile: WallTile
@@ -1096,11 +1152,13 @@ private struct OpenedTile: View {
   @ObservedObject var props: WallProps
   @Binding var asking: String?
   @Binding var holding: Bool
-  var strip = EdgeInsets()
   let close: (() -> Void)?
   let pick: (String) -> Void
   let measured: (CGFloat) -> Void
   @Environment(\.dynamicTypeSize) private var text
+  @Environment(\.clock) private var clock
+  private var side: CGFloat { close == nil ? 20 : 24 }
+  private var foot: CGFloat { close == nil ? 36 : 20 }
 
   var body: some View {
     ScrollView { page.onGeometryChange(for: CGFloat.self) { $0.size.height.rounded(.up) } action: { measured($0) } }
@@ -1111,7 +1169,7 @@ private struct OpenedTile: View {
 
   private var page: some View {
     // In place the largest card, with both its peaks and its buttons, just fits.
-    VStack(alignment: .leading, spacing: close == nil ? 16 : 12) {
+    CardRows(clock: clock, side: side, foot: foot, spacing: close == nil ? 16 : 12) {
       HStack(spacing: 12) {
         if let back {
           Button { pick(back.id) } label: { Label(back.name, systemImage: "chevron.backward") }
@@ -1119,8 +1177,8 @@ private struct OpenedTile: View {
         }
         if tile.held.isEmpty { TileIcon(icon: tile.icon, side: 44, squared: back != nil) }
         Text(tile.name).font(.title2.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.75).accessibilityAddTraits(.isHeader)
-        Spacer(minLength: 0)
         if let close {
+          Spacer(minLength: 0)
           Button(role: .close, action: close).buttonStyle(.bordered).buttonBorderShape(.circle).labelStyle(.iconOnly).controlSize(.large).tint(.secondary)
         }
       }
@@ -1128,9 +1186,8 @@ private struct OpenedTile: View {
     }
     .frame(maxWidth: .infinity, alignment: .topLeading)
     .padding(.top, 20)
-    .padding(.bottom, close == nil ? 36 : 20)
-    .padding(.leading, (close == nil ? 20 : 24) + strip.leading)
-    .padding(.trailing, (close == nil ? 20 : 24) + strip.trailing)
+    .padding(.bottom, foot)
+    .padding(.horizontal, side)
   }
 
   private var grid: some View {
