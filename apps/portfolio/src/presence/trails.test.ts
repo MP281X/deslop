@@ -1,13 +1,11 @@
 import {assert, it} from '@effect/vitest'
 
-import {Array, Effect, Option, Queue, Ref, Stream, Struct, SubscriptionRef, pipe} from 'effect'
-
-import {TestClock} from 'effect/testing'
+import {Array, Effect, Option, Order, Queue, Stream, Struct, SubscriptionRef, pipe} from 'effect'
 
 import type {Page} from './contract.ts'
 import {MoveVisitor, Scene, Visitor, VisitorId} from './contract.ts'
-import {drawingTimes, drawings} from './screen.ts'
-import {Viewport, appendTrails, frame, trailCells} from './shared.ts'
+import {drawings} from './screen.ts'
+import {Viewport, appendTrails, botLaps, frame, trailCells} from './shared.ts'
 
 const START = {color: '#da702c', id: 'a', x: 0, y: 0}
 const VIEWPORT = Viewport.make({height: 1040, width: 2600})
@@ -49,7 +47,7 @@ it('keeps only the newest 1,024 passes across a busy stage', () => {
 it('draws the other visitors on the profile and uses only this tab for its own trail', () => {
 	const own = VisitorId.make('reader')
 	function guest(id: string, page: Page) {
-		return Visitor.make({...START, id: VisitorId.make(id), name: id, onProfile: page === 'profile'})
+		return Visitor.make({...START, id: VisitorId.make(id), isDrawn: page === 'profile', name: id})
 	}
 	const room = Scene.make({own, visitors: [guest(own, 'profile'), guest('other', 'profile'), guest('print', 'cv')]})
 	const local = MoveVisitor.make({x: 0.5, y: 0.6})
@@ -100,24 +98,18 @@ it.effect(
 	})
 )
 
-it.effect(
-	'draws for a second after a change at rest, and never while nothing changes',
-	Effect.fnUntraced(function* () {
-		const changes = yield* SubscriptionRef.make(0)
-		const times = yield* Ref.make(Array.empty<number>())
-		yield* SubscriptionRef.changes(changes).pipe(
-			drawingTimes,
-			Stream.runForEach(at => Ref.update(times, Array.append(at))),
-			Effect.forkScoped({startImmediately: true})
+it.each([
+	{height: 982, width: 1512},
+	{height: 678, width: 466}
+])('names each bot only beside the text and fades each square before its next turn', size => {
+	for (const lap of botLaps(size)) {
+		assert.strictEqual(
+			Array.some(lap.named, named => named.opacity === 1),
+			size.width > 768
 		)
-		const rest = Effect.repeat(TestClock.adjust('10 millis'), {times: 300})
-		yield* rest
-		const first = Array.length(yield* Ref.get(times))
-		yield* rest
-		assert.strictEqual(Array.length(yield* Ref.get(times)), first)
-		yield* SubscriptionRef.set(changes, 1)
-		yield* rest
-		const drawn = Array.drop(yield* Ref.get(times), first)
-		assert.isAtLeast(Option.getOrThrow(Array.last(drawn)) - Option.getOrThrow(Array.head(drawn)), 1000)
-	})
-)
+		for (const frames of lap.trail) {
+			const offsets = Array.map(frames, Struct.get('offset'))
+			assert.deepStrictEqual(offsets, Array.sort(offsets, Order.Number))
+		}
+	}
+})

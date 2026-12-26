@@ -17,11 +17,14 @@
 	font-variant-numeric: tabular-nums;
 	list-style: none;
 
+	/* One height for every line, which only its words can pass: a name over its detail between the two paddings. */
 	> li {
 		display: flex;
 		align-items: center;
 		gap: 8px;
+		box-sizing: border-box;
 		min-width: 0;
+		min-height: 3.25rem;
 		padding: 8px 12px;
 		background: var(--raised);
 
@@ -33,6 +36,15 @@
 		> div {
 			flex: 1;
 			min-width: 0;
+			overflow-wrap: anywhere;
+		}
+
+		/* One alone says all of it, up to what keeps its card within the 420 px of the phone. */
+		&:only-child :is(b:not(:has(+ span)), p) {
+			display: -webkit-box;
+			overflow: hidden;
+			-webkit-box-orient: vertical;
+			-webkit-line-clamp: 10;
 		}
 	}
 
@@ -45,7 +57,6 @@
 	p {
 		margin: 0;
 		line-height: 1rem;
-		overflow-wrap: anywhere;
 	}
 
 	.ui-mark {
@@ -106,6 +117,11 @@
 .ui-answer[data-form='grid'] {
 	grid-template-columns: repeat(2, minmax(0, 1fr));
 
+	/* Two alone would be one row, stretched to the least height T3 gives a card, so they stand under each other. */
+	&:has(> li:nth-child(2):last-child) {
+		grid-template-columns: minmax(0, 1fr);
+	}
+
 	b {
 		display: block;
 		margin: 0;
@@ -113,10 +129,6 @@
 }
 
 .ui-answer[data-form='rows'] {
-	> li {
-		padding-block: 12px;
-	}
-
 	/* A name alone stands level with what is at its end. */
 	> li > div {
 		line-height: 1.25rem;

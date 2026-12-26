@@ -69,7 +69,7 @@ public final class TripsActivityModule: Module {
                         pushType: .channel(item.channel)
                     )
                 } catch {
-                    refused.append("\(item.channel): \(error.localizedDescription)")
+                    refused.append(error.localizedDescription)
                 }
             }
             if !refused.isEmpty {

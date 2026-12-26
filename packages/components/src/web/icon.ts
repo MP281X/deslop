@@ -54,6 +54,7 @@ import navigationArrowSvg from '@phosphor-icons/core/regular/navigation-arrow.sv
 import paletteSvg from '@phosphor-icons/core/regular/palette.svg'
 import phoneSvg from '@phosphor-icons/core/regular/phone.svg'
 import printerSvg from '@phosphor-icons/core/regular/printer.svg'
+import robotSvg from '@phosphor-icons/core/regular/robot.svg'
 import scrollSvg from '@phosphor-icons/core/regular/scroll.svg'
 import signOutSvg from '@phosphor-icons/core/regular/sign-out.svg'
 import sparkleSvg from '@phosphor-icons/core/regular/sparkle.svg'
@@ -148,11 +149,14 @@ const images = {
 	xmark: embedded(xSvg)
 } satisfies Record.ReadonlyRecord<SymbolName, string>
 
-// A brand's own mark, such as GitHub's, which no shared symbol names: the web draws Phosphor's logo, and the iPhone, without one in SF Symbols, keeps a generic symbol.
+// What no shared symbol names, since SF Symbols has none: a brand's own mark, such as GitHub's, and a robot. The web draws Phosphor's, and the iPhone keeps a generic symbol.
 export type LogoName = typeof LogoName.Type
-export const LogoName = Schema.Literal('github')
+export const LogoName = Schema.Literals(['github', 'robot'])
 
-const logos = {github: embedded(githubLogoSvg)} satisfies Record.ReadonlyRecord<LogoName, string>
+const logos = {github: embedded(githubLogoSvg), robot: embedded(robotSvg)} satisfies Record.ReadonlyRecord<
+	LogoName,
+	string
+>
 
 const marks: Record.ReadonlyRecord<SymbolName | LogoName, string> = {...images, ...logos}
 

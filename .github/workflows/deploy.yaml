@@ -1,8 +1,6 @@
 name: Release
 
 # The file keeps its name: npm trusts `deploy.yaml` to publish the packages.
-# Pull requests verify the merge result. Every merge to main releases the npm packages; no merge uploads to Apple, which caps daily uploads.
-# iPhone builds upload every hour of the day, on request (a manual run on main) and from testflight/* branches, only for apps whose native part changed since their last upload. An app's server sends it the rest.
 # A merged pull request also releases main's head: a stack merge can omit the push event.
 on:
   pull_request:
@@ -10,42 +8,24 @@ on:
     types: [opened, synchronize, reopened, closed]
   push:
     branches: [main, 'testflight/**']
-  schedule:
-    # Apple refused an account's 149 uploads in a day, for all its apps together. These 19 hours keep six apps at 114.
-    - cron: '23 0,1,5,8-23 * * *'
-      timezone: Europe/Rome
   workflow_dispatch:
     inputs:
       servers:
         description: Release the npm packages instead of uploading iPhone apps
         type: boolean
-        default: false
 
-# A newer push replaces the older run: a pull request's ref is its merge ref, and each release ships everything since the last one.
-# Uploads get their own group, so a merge never cancels one, and wait for the one under way instead of cancelling it. So do skipped events, so they never cancel a pull request or a release.
+# Only open pull requests replace a running workflow. npm and TestFlight wait independently.
 concurrency:
-  group: >-
-    ${{ github.workflow }}-${{
-      github.event.pull_request.merged && github.base_ref == 'main' && 'refs/heads/main' ||
-      github.event.action == 'closed' && github.run_id ||
-      (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' && !inputs.servers) && format('upload-{0}', github.ref) ||
-      github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' || github.ref == 'refs/heads/main' && (github.event_name == 'push' || inputs.servers == true) }}
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.event.action != 'closed' && github.ref || github.run_id }}
+  cancel-in-progress: true
 
 # bash -eo pipefail: a failed command inside a pipeline or an assignment fails its step.
 defaults:
   run:
     shell: bash
 
-env:
-  PUBLISH: ${{ ((github.event_name == 'push' || inputs.servers) && github.ref == 'refs/heads/main' || github.event.pull_request.merged) && 'true' || 'false' }}
-  UPLOAD: ${{ (github.event_name == 'push' && github.ref != 'refs/heads/main' || (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' && !inputs.servers) && github.ref == 'refs/heads/main') && 'true' || 'false' }}
-  APPLE_TEAM_ID: 99K7MQUK7F
-  # The App Store build's version and build number, and each published package's version.
-  RELEASE_NUMBER: ${{ github.run_number }}
-
 jobs:
-  # Pins the content this run is about and names the parts it has to pass. Every later job uses exactly that commit, merged with exactly that main.
+  # Pins the content this run is about and names the parts it has to pass. Verify and npm use exactly that commit.
   plan:
     name: Plan
     if: github.event.action != 'closed' || (github.event.pull_request.merged && github.base_ref == 'main')
@@ -208,56 +188,59 @@ jobs:
     needs: [plan, parts]
     if: >-
       ${{ !cancelled() && (needs.parts.result == 'success' || needs.plan.outputs.parts == '[]') &&
-      (github.event_name != 'pull_request' || github.event.action == 'closed') }}
+      github.ref == 'refs/heads/main' && (github.event_name != 'workflow_dispatch' || inputs.servers) }}
+    concurrency:
+      group: npm
+      queue: max
     runs-on: ubuntu-26.04
     timeout-minutes: 20
     permissions:
+      checks: read
       contents: read
-      deployments: read
       id-token: write
-    outputs:
-      shares: ${{ steps.native.outputs.shares || '[]' }}
-      minutes: ${{ steps.native.outputs.minutes || '35' }}
     steps:
+      # Under the npm lock, skip superseded commits and the second event (push or PR close) for a shipped head.
+      - id: latest
+        if: github.event_name != 'workflow_dispatch' && github.run_attempt == 1
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/commits/main/check-runs?filter=all&per_page=100" --jq '
+            .check_runs | select(any(.[]; .name == "Release" and .conclusion == "success") | not)
+            | "commit=\(.[0].head_sha)"' >> "$GITHUB_OUTPUT"
       # The whole history, without old files' contents: Portfolio's build reads when each app last changed.
       - uses: actions/checkout@v7
+        if: &publish steps.latest.outcome == 'skipped' || steps.latest.outputs.commit == needs.plan.outputs.commit
         with:
           ref: ${{ needs.plan.outputs.commit }}
           fetch-depth: 0
           filter: blob:none
       - uses: voidzero-dev/setup-vp@v1.23.2
+        if: *publish
         with:
           node-version: '26'
           run-install: true
-      # The fingerprints are this commit's, so the archive builds this commit even after main moves on.
-      - name: Find iPhone builds TestFlight does not hold
-        id: native
-        if: env.UPLOAD == 'true'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          vp run build
-          node tools/build/src/release.ts testflight-missing
-
-      # npm gets the servers alone. It trusts this workflow's path and its id-token; tools/build/src/release-steps.ts decides what to publish.
       - name: Publish changed packages
-        if: env.PUBLISH == 'true'
+        if: *publish
+        env:
+          RELEASE_NUMBER: ${{ github.run_number }}
         run: |
           vp run build
           node tools/build/src/release.ts publish
 
   testflight:
-    needs: [plan, release]
-    # Said in full: GitHub skips a job by itself when anything before it was skipped, as the parts are for content that already passed.
-    if: ${{ !cancelled() && needs.release.result == 'success' && needs.release.outputs.shares != '[]' }}
+    needs: [plan, verify]
+    if: >-
+      ${{ !cancelled() && needs.verify.result == 'success' &&
+      (github.event_name == 'push' || github.event.pull_request.merged ||
+      github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && !inputs.servers) }}
+    # A slow check can finish last. Keep the newest commit's place even then; only that commit builds.
     concurrency:
       group: testflight
       queue: max
     uses: ./.github/workflows/testflight.yaml
     with:
-      shares: ${{ needs.release.outputs.shares }}
       commit: ${{ needs.plan.outputs.commit }}
-      minutes: ${{ needs.release.outputs.minutes }}
     secrets:
       ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
       ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
