@@ -124,14 +124,12 @@ export function projection(journey: Journey, current: Step, now: DateTime.Utc) {
 	// Nothing follows a leg that will not run until the next look finds the way on. iOS drops a Live Activity that takes over 2 MB to draw, and each leg takes some 500 KB, so only the next one is drawn ahead; a landing brings the one after it.
 	const most = cancelledOf(current.ride) || divertedOf(current.ride) ? 1 : Number.min(remaining.length, 2)
 	// The next leg matters more than long names.
-	for (const count of Array.reverse(Array.range(1, most))) {
-		for (const limit of [80, 24, 12]) {
-			const candidate = project(count, limit)
-			// A broadcast adds when it was sent, so that counts too.
-			const sent = ActivityProps.make(Struct.assign(candidate, {updatedAt: Option.some(now)}))
-			// oxlint-disable-next-line effecttsgo/schema-sync -- Measure the escaped wire representation, including the JSON string around props.
-			if (size(Schema.encodeSync(ActivityPropsJson)(sent)) <= 2800) return candidate
-		}
+	for (const pair of Array.cartesian(Array.reverse(Array.range(1, most)), [80, 24, 12])) {
+		const candidate = project(pair[0], pair[1])
+		// A broadcast adds when it was sent, so that counts too.
+		const sent = ActivityProps.make(Struct.assign(candidate, {updatedAt: Option.some(now)}))
+		// oxlint-disable-next-line effecttsgo/schema-sync -- Measure the escaped wire representation, including the JSON string around props.
+		if (size(Schema.encodeSync(ActivityPropsJson)(sent)) <= 2800) return candidate
 	}
 	return project(1, 12)
 }

@@ -251,7 +251,7 @@ const Screen = Component.define({
 			const target = targetOf(next.route)
 			const moved = followed($.model, next.route)
 			if (Option.isSome(moved)) return $.evolve({reader: moved, route: next.route})
-			if (previous?.number === target?.number && previous?.series === target?.series) {
+			if (Equal.equals(previous, target)) {
 				return $.evolve({route: next.route})
 			}
 			return $.set({

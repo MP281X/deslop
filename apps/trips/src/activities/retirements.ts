@@ -79,8 +79,7 @@ export const retirements = Effect.gen(function* () {
 						event: 'end',
 						timestamp: DateTime.toEpochSeconds(now)
 					},
-					10,
-					now
+					{now, priority: 10}
 				)
 				if (ApnsAnswer.isAnyOf(['Refused', 'Retry'])(answer)) {
 					return yield* PushError.make({

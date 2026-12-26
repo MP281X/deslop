@@ -185,6 +185,21 @@ export function liveCause(read: AsyncResult.Failure<unknown, unknown>) {
 
 type LiveRead = Atom.Atom<AsyncResult.AsyncResult<unknown, unknown>>
 
+function canCopy(
+	registry: AtomRegistry.AtomRegistry,
+	shell: Context.Service.Shape<typeof Shell>,
+	generation: number,
+	refused: Atom.Atom<number>
+) {
+	const account = registry.get(shell.account)
+	return (
+		registry.get(shell.credentials) === generation &&
+		AsyncResult.isSuccess(account) &&
+		!registry.get(shell.blocked) &&
+		registry.get(refused) !== generation
+	)
+}
+
 // One typed, presentation-only copy per app, shown while refreshing. The RPC atoms are authoritative and only their successful values earn a write.
 export const deviceView = Effect.fnUntraced(function* <A, R extends {readonly _tag: string}>(
 	shell: Context.Service.Shape<typeof Shell>,
@@ -294,13 +309,7 @@ export const deviceView = Effect.fnUntraced(function* <A, R extends {readonly _t
 					return
 				}
 				// A remounted read may need the copy before the write to disk finishes. Never roll back to the launch snapshot.
-				const account = registry.get(shell.account)
-				if (
-					registry.get(shell.credentials) === current.generation &&
-					AsyncResult.isSuccess(account) &&
-					!registry.get(shell.blocked) &&
-					registry.get(refusedAtom) !== current.generation
-				) {
+				if (canCopy(registry, shell, current.generation, refusedAtom)) {
 					registry.set(copyAtom, Option.some({generation: current.generation, savedAt: yield* DateTime.now, value}))
 				}
 				// After a write that failed the disk may hold any copy or none, so whatever comes next is written.

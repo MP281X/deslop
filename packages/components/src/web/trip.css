@@ -434,10 +434,6 @@
 		background: var(--ink);
 		color: var(--panel);
 	}
-	&[disabled] > span {
-		background: var(--press);
-		color: var(--muted);
-	}
 }
 
 /* What just happened stands clear of it. */
@@ -488,17 +484,16 @@
 	outline-color: var(--print);
 	outline-offset: -8px;
 }
+/* Reserve the ink and paper together: either alone flashes between two codes. */
 .ui-code[disabled] {
-	cursor: default;
+	background: color-mix(in srgb, var(--paper) 60%, var(--print));
+	cursor: progress;
 }
 .ui-code > :is(img, i) {
 	display: block;
 	width: 100%;
 	aspect-ratio: 1;
 	image-rendering: pixelated;
-}
-.ui-code > i {
-	background: color-mix(in srgb, var(--print) 6%, transparent);
 }
 
 @media (width >= 640px) {

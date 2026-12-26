@@ -119,13 +119,14 @@ const projectTargets = Effect.fnUntraced(function* (options: {
 		const output = path.join(TARGETS, target)
 		yield* fs.copy(path.join(TARGET_SOURCES, target), output)
 		yield* fs.copy(path.join(options.module, target), output)
-		for (const item of options.sharedSwift[target] ?? []) {
+		const shared = Array.map(options.sharedSwift[target] ?? [], item => {
 			// A package's file is named by its import, such as '@deslop/components/ios/ShareAndForget.swift'; any other is the module's own.
 			const source = String.startsWith(item, '@')
 				? path.join('node_modules', item)
 				: path.join(options.module, 'ios', item)
-			yield* fs.copyFile(source, path.join(output, path.basename(item)))
-		}
+			return {file: path.join(output, path.basename(item)), source}
+		})
+		for (const item of shared) yield* fs.copyFile(item.source, item.file)
 	}
 	// An app has one extension for what stands outside it, so its widget joins its Live Activity where it has one.
 	const isActive = Array.contains(options.targets, 'activities')

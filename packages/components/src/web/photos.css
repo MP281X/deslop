@@ -230,13 +230,6 @@
 		border: 2px solid var(--accent);
 		content: '';
 	}
-	img {
-		position: absolute;
-		inset: 0;
-		width: 100%;
-		height: 100%;
-		object-fit: cover;
-	}
 }
 .ui-lightbox[data-wide] .ui-lightbox-frames > button {
 	aspect-ratio: 4 / 3;

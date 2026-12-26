@@ -20,16 +20,18 @@ function tile(id: string, health: Health, more: Partial<Tile> = {}) {
 }
 
 it('stands every tile but the first at one size, whatever their number, and what needs a look over two columns at least', () => {
-	for (const troubled of [false, true]) {
-		for (const wide of [false, true]) {
-			for (const count of Array.range(1, 16)) {
-				const plan = planOf(count, {opened: false, troubled, wide})
-				const cells = Number.decrement(count) + plan.lead.across * plan.lead.down
-				assert.strictEqual(cells % plan.columns, 0, `${count} tiles`)
-				assert.isTrue(count === 1 || !troubled || plan.lead.across > 1)
-				// Those beside a lead of two rows fill both.
-				assert.isTrue(Number.decrement(count) >= (plan.columns - plan.lead.across) * plan.lead.down)
-			}
+	for (const layout of Array.cartesianWith([false, true], [false, true], (troubled, wide) => ({
+		opened: false,
+		troubled,
+		wide
+	}))) {
+		for (const count of Array.range(1, 16)) {
+			const plan = planOf(count, layout)
+			const cells = Number.decrement(count) + plan.lead.across * plan.lead.down
+			assert.strictEqual(cells % plan.columns, 0, `${count} tiles`)
+			assert.isTrue(count === 1 || !layout.troubled || plan.lead.across > 1)
+			// Those beside a lead of two rows fill both.
+			assert.isTrue(Number.decrement(count) >= (plan.columns - plan.lead.across) * plan.lead.down)
 		}
 	}
 })

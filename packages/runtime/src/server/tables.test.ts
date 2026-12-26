@@ -83,6 +83,25 @@ const apps = Array.map(Record.keys(servers), file => {
 	}
 })
 
+function storageOf(ast: SchemaAST.AST) {
+	if (
+		SchemaAST.isDeclaration(ast) &&
+		SchemaAST.resolveAt<{readonly id: string}>('representation')(ast)?.id === 'effect/schema/Uint8Array'
+	) {
+		return 'BLOB'
+	}
+	if (SchemaAST.isString(ast) || SchemaAST.isTemplateLiteral(ast)) return 'TEXT'
+	if (SchemaAST.isNumber(ast)) {
+		return Array.some(
+			ast.checks ?? Array.empty<SchemaAST.Check<unknown>>(),
+			check => check.annotations?.representation?.id === 'effect/schema/isInt'
+		)
+			? 'INTEGER'
+			: 'REAL'
+	}
+	return `unknown ${ast._tag}`
+}
+
 // The type and nullability a field's encoded side needs in a STRICT table; only a field that encodes to null is nullable.
 function columnOf(ast: SchemaAST.AST): {readonly nullable: boolean; readonly types: readonly string[]} {
 	if (SchemaAST.isUnion(ast)) {
@@ -93,30 +112,8 @@ function columnOf(ast: SchemaAST.AST): {readonly nullable: boolean; readonly typ
 		}
 	}
 	if (SchemaAST.isNull(ast)) return {nullable: true, types: []}
-	if (
-		SchemaAST.isDeclaration(ast) &&
-		SchemaAST.resolveAt<{readonly id: string}>('representation')(ast)?.id === 'effect/schema/Uint8Array'
-	) {
-		return {nullable: false, types: ['BLOB']}
-	}
-	if (SchemaAST.isString(ast) || SchemaAST.isTemplateLiteral(ast)) return {nullable: false, types: ['TEXT']}
-	if (SchemaAST.isLiteral(ast)) {
-		return {nullable: false, types: [Predicate.isString(ast.literal) ? 'TEXT' : 'INTEGER']}
-	}
-	if (SchemaAST.isNumber(ast)) {
-		return {
-			nullable: false,
-			types: [
-				Array.some(
-					ast.checks ?? Array.empty<SchemaAST.Check<unknown>>(),
-					check => check.annotations?.representation?.id === 'effect/schema/isInt'
-				)
-					? 'INTEGER'
-					: 'REAL'
-			]
-		}
-	}
-	return {nullable: false, types: [`unknown ${ast._tag}`]}
+	if (SchemaAST.isLiteral(ast)) return {nullable: false, types: [Predicate.isString(ast.literal) ? 'TEXT' : 'INTEGER']}
+	return {nullable: false, types: [storageOf(ast)]}
 }
 
 // Every service of the app migrates one database; then each table is compared with its model through SQLite's own description. A full-text index is a virtual table over shadow tables, which SQLite owns.

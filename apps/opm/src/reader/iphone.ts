@@ -46,7 +46,7 @@ function pageView(screen: OpmScreen, page: Page) {
 	return Option.match(page.file, {
 		onNone: () => waiting(LOADING_PAGE).key(key),
 		onSome: file => {
-			const location = [page.index, page.src, screen.renderer, file] as const
+			const location = {index: page.index, renderer: screen.renderer, src: page.src, uri: file}
 			return screen
 				.shape(
 					screen.shape(
@@ -55,10 +55,10 @@ function pageView(screen: OpmScreen, page: Page) {
 							.prop('url', file)
 							.prop('modifiers', [Modifier.cases.accessibilityHidden.make({hidden: !page.visible}), label]),
 						'error',
-						...location
+						location
 					),
 					'load',
-					...location
+					location
 				)
 				.key(key)
 		}

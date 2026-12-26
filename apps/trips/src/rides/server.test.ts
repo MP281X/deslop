@@ -82,7 +82,8 @@ const TYPED_PASS = `{
 const USER = UserId.make('github:1')
 const PDF = new Uint8Array([37, 80, 68, 70, 45, 49, 46, 52])
 
-function ride(number: string, from: string, to: string, departure: string, confirmation: string) {
+function ride(number: string, route: readonly [from: string, to: string], departure: string, confirmation: string) {
+	const [from, to] = route
 	return ExtractedFlight.make({
 		airlineCode: 'BA',
 		airlineName: 'British Airways',
@@ -104,7 +105,7 @@ function ride(number: string, from: string, to: string, departure: string, confi
 // A pass for FR 1234, which prints when boarding starts.
 function pass(confirmation: string, seat: string) {
 	return ExtractedFlight.make(
-		Struct.assign(ride('1234', 'BGY', 'STN', '2026-11-23T15:30', confirmation), {
+		Struct.assign(ride('1234', ['BGY', 'STN'], '2026-11-23T15:30', confirmation), {
 			boarding: Option.some('2026-11-23T15:00'),
 			document: 'boarding-pass' as const,
 			seat: Option.some(seat)
@@ -182,7 +183,7 @@ it.layer(ridesLayer)(test =>
 				next,
 				Effect.sleep('150 seconds').pipe(
 					Effect.andThen(Deferred.succeed(read, undefined)),
-					Effect.as([ride('553', 'FCO', 'SLOW', '2026-11-23T15:40', 'BOARD')])
+					Effect.as([ride('553', ['FCO', 'SLOW'], '2026-11-23T15:40', 'BOARD')])
 				)
 			)
 			const shared = yield* Effect.forkScoped(Effect.flip(submit('ticket')))
@@ -201,7 +202,7 @@ it.layer(ridesLayer)(test =>
 		'any impossible segment prevents a commit, and the refusal names it',
 		Effect.fnUntraced(function* () {
 			const rides = yield* Rides
-			const valid = ride('553', 'FCO', 'LHR', '2026-11-23T15:40', 'BOARD')
+			const valid = ride('553', ['FCO', 'LHR'], '2026-11-23T15:40', 'BOARD')
 			const bad = yield* Effect.flip(
 				share([
 					valid,
@@ -366,9 +367,9 @@ it.layer(ridesLayer)(test =>
 				yield* TestClock.adjust('1 second')
 				return yield* newestFile
 			})
-			const first = yield* file(ride('553', 'FCO', 'LHR', '2026-11-19T08:00', 'ONE'), PDF)
+			const first = yield* file(ride('553', ['FCO', 'LHR'], '2026-11-19T08:00', 'ONE'), PDF)
 			// Another ticket is shared while the phone still shows the first.
-			const second = yield* file(ride('554', 'LHR', 'FCO', '2026-11-19T20:00', 'TWO'), new Uint8Array([...PDF, 1]))
+			const second = yield* file(ride('554', ['LHR', 'FCO'], '2026-11-19T20:00', 'TWO'), new Uint8Array([...PDF, 1]))
 			const before = yield* rides.document(second.id)
 			assert.deepStrictEqual(before.data, new Uint8Array([...PDF, 1]))
 			yield* rides.remove(first.rideId)
@@ -384,7 +385,7 @@ it.layer(ridesLayer)(test =>
 		'only the flight report that matches the stored flight refreshes the list',
 		Effect.fnUntraced(function* () {
 			const rides = yield* Rides
-			yield* share([ride('553', 'FCO', 'LHR', '2026-11-19T08:00', 'ONE')])
+			yield* share([ride('553', ['FCO', 'LHR'], '2026-11-19T08:00', 'ONE')])
 			const stored = yield* rides.list
 			if (!Array.isReadonlyArrayNonEmpty(stored)) return assert.fail('The ticket was not saved.')
 			const before = Array.headNonEmpty(stored)
@@ -416,7 +417,7 @@ it.layer(ridesLayer)(test =>
 			const sql = yield* SqlClient.SqlClient
 			const reactivity = yield* Reactivity.Reactivity
 			const refreshes = MutableRef.make(0)
-			MutableRef.set(next, Effect.succeed([ride('553', 'FCO', 'LHR', '2026-11-23T15:40', 'BOARD')]))
+			MutableRef.set(next, Effect.succeed([ride('553', ['FCO', 'LHR'], '2026-11-23T15:40', 'BOARD')]))
 			yield* rides.save(
 				USER,
 				newShare(),
@@ -478,7 +479,7 @@ it.layer(ridesLayer)(test =>
 function trackingTicket(seat: string) {
 	return [
 		ExtractedFlight.make(
-			Struct.assign(ride('553', 'FCO', 'LHR', '1970-01-01T01:40', 'TRACK'), {seat: Option.some(seat)})
+			Struct.assign(ride('553', ['FCO', 'LHR'], '1970-01-01T01:40', 'TRACK'), {seat: Option.some(seat)})
 		)
 	]
 }
@@ -630,7 +631,7 @@ it.layer(ridesLayer)(test =>
 		"an airport list or AI that could not answer stops the import as worth retrying, while an unknown airport is the ticket's",
 		Effect.fnUntraced(function* () {
 			const rides = yield* Rides
-			const valid = ride('553', 'FCO', 'LHR', '2026-11-23T15:40', 'BOARD')
+			const valid = ride('553', ['FCO', 'LHR'], '2026-11-23T15:40', 'BOARD')
 			const down = yield* Effect.flip(share([ExtractedFlight.make(Struct.assign(valid, {to: 'DOWN'}))]))
 			const unknown = yield* Effect.flip(share([ExtractedFlight.make(Struct.assign(valid, {to: 'NONE'}))]))
 			assert.deepStrictEqual([Schema.is(ImportError)(down), Schema.is(RidesError)(unknown)], [true, true])

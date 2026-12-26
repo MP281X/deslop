@@ -1,20 +1,5 @@
 import {Array, Number, Option, Predicate, String, pipe} from 'effect'
 
-import {BLUE_MESSAGE, blueColour} from './blue.ts'
-
-// A CSS gradient, or a comment, which draws nothing.
-const CSS_GRADIENT = /\/\*[\s\S]*?\*\/|-gradient\((?<stops>(?:[^()]|\((?:[^()]|\((?:[^()]|\([^()]*\))*\))*\))*)\)/giu
-// The parts of a gradient between its commas, and the words of one.
-const STOP = /(?:[^(),]|\((?:[^()]|\((?:[^()]|\([^()]*\))*\))*\))+/gu
-const WORD = /(?:[^\s()]|\((?:[^()]|\((?:[^()]|\([^()]*\))*\))*\))+/gu
-// Any type or shape style named for a gradient, such as LinearGradient(…), CAGradientLayer or .gradient, or else a comment or a string.
-const SWIFT_GRADIENT =
-	/\/\/.*|\/\*[\s\S]*?\*\/|"""[\s\S]*?"""|"(?:[^"\\\n]|\\.)*"|(?<swift>\b(?:[A-Z]\w*)?Gradient\w*|\.\w*[gG]radient\b)/gu
-// How a gradient's first part starts when it says where the gradient runs, and a hint between two stops.
-const PLACEMENT =
-	/^(?:to|from|at|in|circle|ellipse|(?:farthest|closest)-\w+|-?[\d.]+[a-z%]*|calc\(.*|var\(--[\w-]*angle\))$/u
-// Where a colour starts or ends, as a number and its unit.
-const EDGE = /^(?<size>-?[\d.]+)(?<unit>%|[a-z]*)$/u
 const CALC = /calc\((?:[^()]|\([^()]*\))*\)/gu
 const LENGTH = /(?<![\w.#-])-?(?<number>\d*\.?\d+)(?<unit>px|rem)\b/gu
 const SHORTHAND = /^(?:(?<weight>\d{3}|bold)\s+)?(?<size>\d*\.?\d+(?:px|rem))/u
@@ -73,80 +58,6 @@ function pixels(text: string) {
 
 function firstOff(scale: readonly number[], found: readonly number[]) {
 	return Array.findFirst(found, length => !Array.contains(scale, Math.abs(length)))
-}
-
-export const FADE_MESSAGE =
-	'Nothing fades from one colour into another: fill it with one colour role from @deslop/components/tokens.'
-
-function edgeOf(text: string) {
-	return pipe(
-		text,
-		String.match(EDGE),
-		Option.flatMap(found =>
-			Option.map(Number.parse(found.groups?.['size'] ?? ''), size => ({size, unit: found.groups?.['unit']}))
-		)
-	)
-}
-
-// Whether a colour starts no later than the one before it ends, which leaves a hard stop between them.
-function meets(end: string, start: string) {
-	return (
-		end === start ||
-		Option.exists(
-			edgeOf(start),
-			from => from.size === 0 || Option.exists(edgeOf(end), to => to.unit === from.unit && from.size <= to.size)
-		)
-	)
-}
-
-// Whether a gradient's colours blend. One whose neighbours are one colour or meet at a hard stop, such as a meter's fill or a dashed rule, draws solid colours; a template's hole, `·`, may be any colour.
-function blends(stops: string) {
-	return pipe(
-		stops,
-		String.toLowerCase,
-		String.matchAll(STOP),
-		Array.fromIterable,
-		Array.map(stop => Array.map(Array.fromIterable(String.matchAll(stop[0], WORD)), word => word[0])),
-		Array.filter(words => !PLACEMENT.test(words[0] ?? '')),
-		Array.window(2),
-		Array.some(
-			pair =>
-				(pair[0][0] !== pair[1][0] || pair[0][0] === '·') &&
-				!Option.exists(Array.last(Array.drop(pair[0], 1)), edge => meets(edge, pair[1][1] ?? ''))
-		)
-	)
-}
-
-export function fades(value: string) {
-	return pipe(
-		value,
-		String.matchAll(CSS_GRADIENT),
-		Array.fromIterable,
-		Array.some(found => blends(found.groups?.['stops'] ?? ''))
-	)
-}
-
-// What is wrong with the colours a token sheet or a Swift source writes, by line.
-export function colourFindings(file: string, text: string) {
-	const blue = pipe(
-		text,
-		String.split('\n'),
-		Array.flatMap((line, index) =>
-			Option.isNone(String.match(String.trim(line), /^(?:\/\/|\/\*|\*)/u)) && Option.isSome(blueColour(line))
-				? [`${file}:${Number.increment(index)}: ${BLUE_MESSAGE}`]
-				: []
-		)
-	)
-	const faded = pipe(
-		text,
-		String.matchAll(String.endsWith(file, '.swift') ? SWIFT_GRADIENT : CSS_GRADIENT),
-		Array.fromIterable,
-		Array.filter(found => Predicate.isNotUndefined(found.groups?.['swift']) || blends(found.groups?.['stops'] ?? '')),
-		Array.map(
-			found => `${file}:${pipe(text, String.slice(0, found.index), String.split('\n')).length}: ${FADE_MESSAGE}`
-		)
-	)
-	return Array.dedupe([...blue, ...faded])
 }
 
 // A colour written out, rather than a token's name.
@@ -265,6 +176,20 @@ function schemeOffRoot(before: string, value: string) {
 			)
 }
 
+function layoutFinding(property: string, value: string, before: string) {
+	if (property === 'color-scheme') return schemeOffRoot(before, value)
+	if (
+		Array.contains(['height', 'width'], property) &&
+		!Array.contains(['32px', '64px'], String.trim(value)) &&
+		Option.exists(selectorsOf(before), Array.some(String.endsWith('[data-pixel]')))
+	) {
+		return Option.some(
+			`${property} ${String.trim(value)} cuts a pixel icon's pixels, drawn on 32. Show it at 32px or 64px.`
+		)
+	}
+	return Option.none<string>()
+}
+
 // Each declaration of a stylesheet that is off the scale, by line.
 export function stylesheetFindings(css: string) {
 	return pipe(
@@ -277,17 +202,8 @@ export function stylesheetFindings(css: string) {
 					Option.fromUndefinedOr(found.groups?.['property']),
 					Option.flatMap(property => {
 						const value = found.groups?.['value'] ?? ''
-						const before = String.slice(css, 0, found.index)
-						if (property === 'color-scheme') return schemeOffRoot(before, value)
-						if (
-							Array.contains(['height', 'width'], property) &&
-							!Array.contains(['32px', '64px'], String.trim(value)) &&
-							Option.exists(selectorsOf(before), Array.some(String.endsWith('[data-pixel]')))
-						) {
-							return Option.some(
-								`${property} ${String.trim(value)} cuts a pixel icon's pixels, drawn on 32. Show it at 32px or 64px.`
-							)
-						}
+						const layout = layoutFinding(property, value, String.slice(css, 0, found.index))
+						if (Option.isSome(layout)) return layout
 						if (property === 'content' && SPOKEN_GLYPH.test(String.trim(value))) {
 							return Option.some(
 								`content ${String.trim(value)} is read aloud as part of its element's name. Give the glyph empty alternative text: content: ${String.trim(value)} / ''.`
@@ -298,8 +214,6 @@ export function stylesheetFindings(css: string) {
 								`${property} passes light-dark() something other than a colour, which browsers reject. Choose between two colours instead, such as light-dark(color-mix(…, 35%), …).`
 							)
 						}
-						if (fades(value)) return Option.some(`${property}: ${FADE_MESSAGE}`)
-						if (Option.isSome(blueColour(value))) return Option.some(`${property}: ${BLUE_MESSAGE}`)
 						if (String.startsWith(property, '--') && colourLiteral(value)) {
 							return Option.some(
 								`${property} names a new colour. Colours are tokens: declare it once in packages/components/src/web/tokens.css.`

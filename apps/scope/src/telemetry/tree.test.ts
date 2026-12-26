@@ -64,7 +64,10 @@ it('attaches a linked trace beneath the span that started it', () => {
 		{linkedSpanId: '0000000000000004', linkedTraceId: B, spanId: '0000000000000001', traceId: A}
 	])
 	assert.deepStrictEqual(
-		Array.map(traceTree(TraceId.make(A), SPANS, DateTime.makeUnsafe(0), links).spans, span => [span.name, span.depth]),
+		Array.map(traceTree(TraceId.make(A), SPANS, DateTime.makeUnsafe(0), {links}).spans, span => [
+			span.name,
+			span.depth
+		]),
 		[
 			['share', 0],
 			['send', 1],
@@ -79,7 +82,7 @@ it('gives a span whose parents loop no parent, so no walk up its parents loops',
 		spanOf({name: 'first', parentSpanId: '0000000000000002', status: 'failed'}),
 		spanOf({name: 'second', parentSpanId: '0000000000000001', spanId: '0000000000000002', start: 5})
 	]
-	const tree = traceTree(TraceId.make(A), looped, DateTime.makeUnsafe(0), [])
+	const tree = traceTree(TraceId.make(A), looped, DateTime.makeUnsafe(0))
 	assert.deepStrictEqual(
 		Array.map(tree.spans, span => [span.name, span.depth, Option.map(span.parent, Struct.get('spanId'))]),
 		[
@@ -94,8 +97,7 @@ it('gives a span whose parents loop no parent, so no walk up its parents loops',
 			spanOf({name: 'first', parentSpanId: '0000000000000002', status: 'failed'}),
 			spanOf({name: 'second', parentSpanId: '0000000000000001', spanId: '0000000000000002', start: 5, status: 'failed'})
 		],
-		DateTime.makeUnsafe(0),
-		[]
+		DateTime.makeUnsafe(0)
 	)
 	assert.deepStrictEqual(
 		Option.map(bothFailed.failure, Struct.get('spanId')),
@@ -106,7 +108,7 @@ it('gives a span whose parents loop no parent, so no walk up its parents loops',
 it('does not blame a failed parent when a gap separates it from the cause', () => {
 	const root = {...spanOf({name: 'parent', status: 'failed'}), failedChildOmitted: true}
 	const cause = spanOf({name: 'cause', spanId: '0000000000000003', start: 5, status: 'failed'})
-	const tree = traceTree(TraceId.make(A), [root, cause], DateTime.makeUnsafe(0), [], 3)
+	const tree = traceTree(TraceId.make(A), [root, cause], DateTime.makeUnsafe(0), {total: 3})
 	assert.strictEqual(tree.omitted, 1)
 	assert.deepStrictEqual(Option.map(tree.failure, Struct.get('spanId')), Option.some(cause.spanId))
 })
@@ -114,12 +116,12 @@ it('does not blame a failed parent when a gap separates it from the cause', () =
 it('names, times and blames a trace by its own spans before those of a trace joined to it', () => {
 	const other = {...spanOf({name: 'other', status: 'failed', traceId: B}), isRoot: true}
 	const root = {...spanOf({name: 'root', spanId: '0000000000000004', start: 5, status: 'failed'}), isRoot: true}
-	const tree = traceTree(TraceId.make(A), [other, root], DateTime.makeUnsafe(0), [])
+	const tree = traceTree(TraceId.make(A), [other, root], DateTime.makeUnsafe(0))
 	assert.deepStrictEqual(
 		[tree.failure, tree.root],
 		[Option.some(SpanLocator.of(root)), Option.some(SpanLocator.of(root))]
 	)
-	const calm = traceTree(TraceId.make(A), [other, {...root, status: 'ok'}], DateTime.makeUnsafe(0), [])
+	const calm = traceTree(TraceId.make(A), [other, {...root, status: 'ok'}], DateTime.makeUnsafe(0))
 	assert.deepStrictEqual(calm.failure, Option.some(SpanLocator.of(other)))
 })
 
@@ -129,7 +131,7 @@ it('blames a failed trace itself though the trace joined under it failed too', (
 	const links = Schema.decodeSync(Schema.Array(SpanLink))([
 		{linkedSpanId: own.spanId, linkedTraceId: A, spanId: under.spanId, traceId: B}
 	])
-	const tree = traceTree(TraceId.make(A), [own, under], DateTime.makeUnsafe(0), links)
+	const tree = traceTree(TraceId.make(A), [own, under], DateTime.makeUnsafe(0), {links})
 	assert.deepStrictEqual(tree.failure, Option.some(SpanLocator.of(own)))
 })
 
@@ -146,8 +148,8 @@ it('ends a run with its work, not with the stream it started or what runs in it,
 		spanId: '0000000000000003',
 		start: 9000
 	})
-	const round = traceTree(TraceId.make(A), [run, stream, late], DateTime.makeUnsafe(0), [])
+	const round = traceTree(TraceId.make(A), [run, stream, late], DateTime.makeUnsafe(0))
 	assert.strictEqual(Duration.toMillis(outcomeOf(round).duration), 15)
-	const alone = traceTree(TraceId.make(A), [stream, late], DateTime.makeUnsafe(0), [])
+	const alone = traceTree(TraceId.make(A), [stream, late], DateTime.makeUnsafe(0))
 	assert.strictEqual(Duration.toMillis(outcomeOf(alone).duration), 9995)
 })

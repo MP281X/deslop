@@ -59,7 +59,7 @@ export const Trails = Mount.make(
 		function draw() {
 			const now = performance.now()
 			const points = movingPoints(registry.get(roomAtom), performance.timeOrigin + now)
-			MutableRef.set(ink, appendTrails(MutableRef.get(ink), MutableRef.get(previous), points, canvas, now))
+			MutableRef.set(ink, appendTrails(MutableRef.get(ink), MutableRef.get(previous), points, {at: now, size: canvas}))
 			MutableRef.set(previous, points)
 			context.clearRect(0, 0, canvas.width, canvas.height)
 			paint(MutableRef.get(ink), now)

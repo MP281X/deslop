@@ -208,8 +208,7 @@ const tryRelease = Effect.fnUntraced(function* (name: string, port: string, rele
 const placeRelease = Effect.fnUntraced(function* <E, R>(
 	name: string,
 	release: string,
-	before: Option.Option<string>,
-	node: typeof OWN_NODE,
+	options: {readonly before: Option.Option<string>; readonly node: typeof OWN_NODE},
 	fill: (staging: string, folder: string) => Effect.Effect<boolean, E, R>
 ) {
 	const fs = yield* FileSystem.FileSystem
@@ -227,7 +226,7 @@ const placeRelease = Effect.fnUntraced(function* <E, R>(
 	)
 	const folder = path.join(staging, 'node_modules', '@deslop', name)
 	if (!(yield* fill(staging, folder))) return false
-	yield* keepNode(folder, node)
+	yield* keepNode(folder, options.node)
 	yield* pipe(
 		yield* fs.readDirectory(releases),
 		Array.difference([...Array.getSomes(kept), path.basename(staging)]),
@@ -237,7 +236,8 @@ const placeRelease = Effect.fnUntraced(function* <E, R>(
 	const placed = yield* releaseAt(name, release)
 	yield* Effect.tapError(
 		executeProcess('env', [`PATH=${path.join(placed, 'bin')}`, path.join(placed, 'dist', 'server.js'), '--version']),
-		() => Option.match(before, {onNone: () => Effect.void, onSome: served => refuseRelease(name, release, served)})
+		() =>
+			Option.match(options.before, {onNone: () => Effect.void, onSome: served => refuseRelease(name, release, served)})
 	)
 	return true
 }, Effect.scoped)
@@ -247,18 +247,17 @@ export const installRelease = Effect.fn('Update.installRelease')(function* (
 	name: string,
 	port: string,
 	args: string[],
-	from: {readonly packageRoot: string; readonly version: AppVersion},
-	program: typeof OWN_NODE = OWN_NODE
+	from: {readonly packageRoot: string; readonly program?: typeof OWN_NODE; readonly version: AppVersion}
 ) {
 	const fs = yield* FileSystem.FileSystem
 	const before = yield* linkedRelease(name, 'proven')
-	const node = yield* nodeFor(name, program)
+	const node = yield* nodeFor(name, from.program ?? OWN_NODE)
 	const release = releaseOf(from.version, node)
 	// Only one that a link leads to is known to be whole.
 	const whole = [...Option.toArray(before), ...Option.toArray(yield* linkedRelease(name, 'current'))]
 	if (!Array.contains(whole, release)) {
 		const original = yield* fs.realPath(from.packageRoot)
-		yield* placeRelease(name, release, before, node, (_, folder) => Effect.as(fs.copy(original, folder), true))
+		yield* placeRelease(name, release, {before, node}, (_, folder) => Effect.as(fs.copy(original, folder), true))
 	}
 	const served = Option.getOrElse(before, () => release)
 	// Nothing to give way to: a first install, or one over a release whose updater knows nothing of these links. They come before the units that need them.
@@ -362,7 +361,7 @@ export const updateRelease = Effect.fn('Update.updateRelease')(function* (
 		return yield* stay(`${version} ${Exit.isSuccess(answered) ? 'is current' : 'was not serving; it is serving now'}`)
 	}
 	if (
-		!(yield* placeRelease(name, release, Option.some(running), next, (staging, folder) =>
+		!(yield* placeRelease(name, release, {before: Option.some(running), node: next}, (staging, folder) =>
 			release === wanted && latest !== version
 				? downloadRelease(staging, {name, published: Record.get(list.time, latest), version: latest})
 				: Effect.as(fs.copy(current, folder), true)

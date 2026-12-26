@@ -227,6 +227,11 @@ function addressOf(tile: Option.Option<string>, range: WallScreenOptions['range'
 	return search.size === 0 ? '/' : `/?${search}`
 }
 
+function rowLabel(tile: Tile) {
+	if (tile.health !== 'fine') return `${tile.name}, ${standing(tile)}`
+	return `${tile.name}${tile.dimmed ? '' : ', fine'}, ${endOf(tile)}`
+}
+
 // The rows of a list, each a link to its tile opened.
 function links<M>(
 	h: Html.H<M>,
@@ -247,38 +252,39 @@ function links<M>(
 	})
 	// What needs a look has two boxes, so the others stand one further on.
 	const wide = Option.isSome(options.wall.squares) && Option.exists(Array.head(tiles), tile => tile.health !== 'fine')
+	const size = {'--days': `${days}`, '--tiles': `${tiles.length + (wide ? 1 : 0)}`}
 	return Array.map(tiles, (tile, at) => {
-		const cells = Wall.cells(options.wall, tile)
-		const fine = tile.health === 'fine'
-		const named = fine && !tile.dimmed ? `${tile.name}, fine` : tile.name
-		const told = fine ? endOf(tile) : standing(tile)
+		const firstWide = wide && at === 0
+		const row = Option.match(Wall.cells(options.wall, tile), {
+			onNone: () => ({beside: undefined, children: tileRow(h, tile), label: rowLabel(tile)}),
+			onSome: cells => ({
+				beside: '',
+				children: squareBox(h, tile, {cells, days, wide: firstWide}),
+				label: Wall.spoken(options.wall, tile)
+			})
+		})
 		return options
 			.open(RowLink(h, Option.some(addressOf(Option.some(tile.id), options.range))), ROW_OPEN, tile.id)
 			.key(tile.id)
 			.class('ui-row')
 			.attrs({
 				'aria-current': options.chosen && Option.contains(options.shown, tile) ? 'true' : undefined,
-				'aria-label': Option.isSome(cells) ? Wall.spoken(options.wall, tile) : `${named}, ${told}`,
+				'aria-label': row.label,
 				'data-apart': pipe(
 					Array.get(tiles, Number.decrement(at)),
 					Option.filter(above => !Equal.equals(above.kind, tile.kind)),
 					Option.as(''),
 					Option.getOrUndefined
 				),
-				'data-beside': Option.isSome(cells) ? '' : undefined,
+				'data-beside': row.beside,
 				'data-dimmed': tile.dimmed ? '' : undefined,
 				'data-past': Option.isSome(tile.past) ? '' : undefined,
 				'data-row-link': '',
 				'data-shown': !options.chosen && Option.contains(options.shown, tile) ? '' : undefined,
-				'data-wide': wide && at === 0 ? '' : undefined
+				'data-wide': firstWide ? '' : undefined
 			})
-			.style({...ink(tileColor(tile, options.app)), '--days': `${days}`, '--tiles': `${tiles.length + (wide ? 1 : 0)}`})
-			.children(
-				...Option.match(cells, {
-					onNone: () => tileRow(h, tile),
-					onSome: week => squareBox(h, tile, {cells: week, days, wide: wide && at === 0})
-				})
-			)
+			.style({...ink(tileColor(tile, options.app)), ...size})
+			.children(...row.children)
 	})
 }
 

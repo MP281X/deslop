@@ -112,16 +112,19 @@ function timeLeft(leg: Leg, now: DateTime.Utc, options: {readonly connects: bool
 		return {spoken: `${span} to arrive`, text: span, tone}
 	}
 	const left = DateTime.distance(now, leg.departsAt)
-	const near = Duration.isLessThanOrEqualTo(left, COUNTED)
+	if (Duration.isLessThanOrEqualTo(left, COUNTED)) {
+		const span = spanOf(left)
+		return {spoken: `${span} to leave`, text: span, tone}
+	}
 	const days = daysBetween(now, leg.ride.from.timeZone, leg.departsAt, leg.ride.from.timeZone)
-	if (!near && days === 1) return {spoken: 'Tomorrow', text: 'Tomorrow', tone: Option.none<Tone>()}
-	if (!near && days > 1 && options.connects) {
+	if (days === 1) return {spoken: 'Tomorrow', text: 'Tomorrow', tone: Option.none<Tone>()}
+	if (days > 1 && options.connects) {
 		// Under the minutes there are to change, the days until then would read as the wait: it names its day.
 		const day = inZone(DateTime.makeZonedUnsafe(leg.departsAt, {timeZone: leg.ride.from.timeZone}), 'weekday')
 		return {spoken: day, text: day, tone: Option.none<Tone>()}
 	}
-	const span = near || days === 0 ? spanOf(left) : countOf(days, 'day', 'days')
-	return {spoken: `${span} to leave`, text: span, tone: near ? tone : Option.none<Tone>()}
+	const span = days === 0 ? spanOf(left) : countOf(days, 'day', 'days')
+	return {spoken: `${span} to leave`, text: span, tone: Option.none<Tone>()}
 }
 
 // What an open ride says that is so and stays so.

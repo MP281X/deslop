@@ -81,16 +81,18 @@ function turnWith(turns: Strip['turns'], page: number) {
 	)
 }
 
+function pagesOf(pages: ReadingPages, indexes: readonly number[]) {
+	return Array.flatMap(indexes, index => Array.fromNullishOr(pages[index]))
+}
+
 export function chapterView(model: Model) {
 	const reader = Option.getOrUndefined(model.reader)
 	const page = Option.getOrUndefined(reader?.page ?? Option.none())
 	if (Predicate.isUndefined(reader) || Predicate.isUndefined(page)) return undefined
 	const strip = stripOf(model, reader)
-	return {...strip, turn: turnWith(strip.turns, page)}
-}
-
-function pagesOf(pages: ReadingPages, indexes: readonly number[]) {
-	return Array.flatMap(indexes, index => Array.fromNullishOr(pages[index]))
+	const turn = turnWith(strip.turns, page)
+	const current = strip.turns[turn] ?? []
+	return {...strip, current, reader, shown: pagesOf(strip.pages, current), turn}
 }
 
 // The pages near the one shown, two turns behind for a quick reversal. The iPhone downloads further ahead than it draws, so a run of quick turns, into the next chapter too, finds each page already on the phone.
@@ -191,11 +193,10 @@ function savesOf(model: Model, before: ReadingPages, shown: ReadingPages[number]
 	)
 }
 
-function turnTo(model: Model, index: number) {
-	const reading = chapterView(model)
-	const reader = Option.getOrUndefined(model.reader)
-	const turn = reading?.turns[index]
-	if (Predicate.isUndefined(reader) || Predicate.isUndefined(reading) || Predicate.isUndefined(turn)) return model
+function turnTo(model: Model, reading: NonNullable<ReturnType<typeof chapterView>>, index: number) {
+	const reader = reading.reader
+	const turn = reading.turns[index]
+	if (Predicate.isUndefined(turn)) return model
 	const last = Array.lastNonEmpty(turn)
 	const landing = Option.filter(reading.landing, found => last >= found.first)
 	const page = pipe(
@@ -212,30 +213,33 @@ function turnTo(model: Model, index: number) {
 	)
 	const shown = reading.pages[page]
 	if (Predicate.isUndefined(shown)) return model
-	const before = pagesOf(reading.pages, reading.turns[reading.turn] ?? [])
-	const [from] = before
 	// A swipe back right after entering a chapter at its kept place can come before the iPhone's pager holds the pages in front of it, and shows the chapter before. That one stays, and turning on enters the kept place again.
-	const left =
-		model.native && index < reading.turn && (from?.page ?? 0) > 0 && !Equal.equals(shown.chapter, from?.chapter)
+	const left = Option.filter(
+		Array.head(reading.shown),
+		at => model.native && index < reading.turn && at.page > 0 && !Equal.equals(shown.chapter, at.chapter)
+	)
 	const turned = withReader(
 		model,
 		Struct.assign(reader, {
-			ahead: left || (reader.ahead && Option.isNone(landing)),
+			ahead: Option.isSome(left) || (reader.ahead && Option.isNone(landing)),
 			edge: false,
 			inView: Option.some(shown.chapter.number),
 			page: Option.some(page),
-			pending: savesOf(model, before, shown),
+			pending: savesOf(model, reading.shown, shown),
 			// The web's strip is told to stay on the page shown as those before it come in. The iPhone's pager stays by itself, and a swipe on its way goes on.
 			placed:
 				!model.native && Option.exists(landing, found => found.page > found.first)
 					? Number.increment(reader.placed)
 					: reader.placed,
 			settled: true,
-			strip: left ? Array.filter(reader.strip, chapter => chapter.number <= (from?.chapter.number ?? 0)) : reader.strip
+			strip: Option.match(left, {
+				onNone: () => reader.strip,
+				onSome: at => Array.filter(reader.strip, chapter => chapter.number <= at.chapter.number)
+			})
 		})
 	)
 	// A chapter that leaves the strip again is asked for afresh, as its art or place may have changed since.
-	return opened(left ? {...turned, nextManifest: AsyncResult.initial()} : turned)
+	return opened(Option.isSome(left) ? {...turned, nextManifest: AsyncResult.initial()} : turned)
 }
 
 // The pager is told to come back to the turn shown, where a reflow or a stray rest moved it.
@@ -249,12 +253,11 @@ export function replaced(model: Model) {
 // The pager came to rest on the turn that starts at this page, or on the place of the next chapter's first page.
 export function rested(model: Model, page: number) {
 	const reading = chapterView(model)
-	const reader = Option.getOrUndefined(model.reader)
-	if (Predicate.isUndefined(reader) || Predicate.isUndefined(reading)) return model
+	if (Predicate.isUndefined(reading)) return model
 	const edge = page === reading.pages.length
 	if (edge && Predicate.isUndefined(nextTargetOf(model))) return model
 	// However far a run of turns went into the next chapter, it is entered where opening it would, so none of its pages goes by unseen.
-	const chapter = reading.pages[reading.turns[reading.turn]?.[0] ?? -1]?.chapter.number ?? 0
+	const chapter = reading.shown[0]?.chapter.number ?? 0
 	const entered = pipe(
 		reading.pages,
 		Array.findFirstIndex(at => at.chapter.number > chapter),
@@ -266,8 +269,8 @@ export function rested(model: Model, page: number) {
 		Option.match({onNone: Function.constant(entered), onSome: Struct.get('page')})
 	)
 	const index = edge ? reading.turn : turnWith(reading.turns, shown)
-	if (index !== reading.turn) return turnTo(model, index)
-	return reader.edge === edge ? model : withReader(model, Struct.assign(reader, {edge}))
+	if (index !== reading.turn) return turnTo(model, reading, index)
+	return reading.reader.edge === edge ? model : withReader(model, Struct.assign(reading.reader, {edge}))
 }
 
 // A new shape moves the pager only when the turn shown changes its pages. Slots are found by their first page, so a wide page that reflows the turns before or after the one shown leaves a swipe on its way landing where it was going.
@@ -279,66 +282,59 @@ export function reshaped(before: Model, after: Model) {
 	return replaced(after)
 }
 
-function showsPage(model: Model, page: number) {
-	const reading = chapterView(model)
-	return Array.contains(reading?.turns[reading.turn] ?? [], page)
+function startedHere(reading: NonNullable<ReturnType<typeof chapterView>>, from: number) {
+	if (reading.reader.edge) return from === reading.pages.length
+	if (Array.contains(reading.current, from)) return true
+	// A swipe that began on the place waiting for a chapter names its first page, though the chapter was entered further on meanwhile.
+	const origin = reading.pages[from]
+	return origin?.page === 0 && Equal.equals(origin.chapter, reading.shown[0]?.chapter)
 }
 
 // Only a gesture that started on the turn shown commits a page. A rest from another pager, or from before the slots moved, is answered by the pager itself, which returns to the turn shown once it rests.
 export function settleTurn(model: Model, event: {from: string; page: number; placed: number; renderer: number}) {
-	const reader = Option.getOrUndefined(model.reader)
 	const reading = chapterView(model)
-	if (
-		Predicate.isUndefined(reader) ||
-		Predicate.isUndefined(reading) ||
-		event.renderer !== model.renderer ||
-		reader.placed !== event.placed
-	) {
+	if (Predicate.isUndefined(reading) || event.renderer !== model.renderer || reading.reader.placed !== event.placed) {
 		return model
 	}
 	// The pager names a slot by its first page; a wide page that split the turn shown can leave it naming the other.
-	const from = Option.getOrElse(Number.parse(event.from), Function.constant(-1))
-	if (reader.edge) {
-		if (from !== reading.pages.length) return replaced(model)
-	} else if (!showsPage(model, from)) {
-		// A swipe that began on the place waiting for a chapter names its first page, though the chapter was entered further on meanwhile.
-		const origin = reading.pages[from]
-		const shown = reading.pages[reading.turns[reading.turn]?.[0] ?? -1]
-		if (origin?.page !== 0 || !Equal.equals(origin.chapter, shown?.chapter)) return replaced(model)
-	}
+	if (!startedHere(reading, Option.getOrElse(Number.parse(event.from), Function.constant(-1)))) return replaced(model)
 	// A rapid sequence may settle only once, so the final slot is taken directly, without marking intermediate pages as seen.
 	const turned = rested(model, event.page)
 	// A rest the strip does not turn to puts the pager back on the turn shown, so it never drifts into slots that hold no pages.
-	const isThere = event.page === reading.pages.length || showsPage(turned, event.page)
+	const isThere = event.page === reading.pages.length || Array.contains(chapterView(turned)?.current ?? [], event.page)
 	return turned !== model && isThere ? turned : replaced(turned)
 }
 
 // The turns to save once the art of the turn shown has drawn, and the model without them.
 export function visibleSaves(model: Model) {
 	const reading = chapterView(model)
-	const reader = Option.getOrUndefined(model.reader)
-	if (Predicate.isUndefined(reader) || Predicate.isUndefined(reading)) return {model, updates: []}
+	if (Predicate.isUndefined(reading)) return {model, updates: []}
 	const near = HashSet.fromIterable(Array.map(windowPages(model, 2), Struct.get('index')))
 	const loaded = HashSet.intersection(model.loaded, near)
 	const kept = HashSet.size(loaded) === HashSet.size(model.loaded) ? model : {...model, loaded}
 	// Once drawn, a page that comes late or again, even the one beside it, may not hide it.
-	if (!reader.settled && keptStands(model) && !unsettled(model)) {
+	if (!reading.reader.settled && keptStands(model) && !unsettled(model)) {
 		return visibleSaves(settled(model))
 	}
-	const shown = pagesOf(reading.pages, reading.turns[reading.turn] ?? [])
+
 	// A chapter read to its end is finished whether or not the next one has drawn.
-	const drawn =
-		Array.every(reader.pending, Struct.get('finish')) ||
-		(Array.isReadonlyArrayNonEmpty(shown) && Array.every(shown, page => pageStands(model, page)))
-	if (reader.edge || !drawn || Array.isReadonlyArrayEmpty(reader.pending)) return {model: kept, updates: []}
+	const drawn = Array.every(
+		reading.reader.pending,
+		turn =>
+			turn.finish ||
+			(Array.isReadonlyArrayNonEmpty(reading.shown) && Array.every(reading.shown, page => pageStands(model, page)))
+	)
+	if (reading.reader.edge || !drawn || Array.isReadonlyArrayEmpty(reading.reader.pending)) {
+		return {model: kept, updates: []}
+	}
 	// A spread that ends the chapter saves the last page, once both have drawn, so the server finishes the chapter.
-	const end = Option.getOrUndefined(Array.last(shown))
-	const updates = Array.map(reader.pending, turn =>
+	const end = Option.getOrUndefined(Array.last(reading.shown))
+	const updates = Array.map(reading.reader.pending, turn =>
 		!turn.finish && end?.page === Number.decrement(turn.pages)
 			? PlannedTurn.make(Struct.assign(turn, {page: end.page}))
 			: turn
 	)
-	return {model: withReader(kept, Struct.assign(reader, {pending: []})), updates}
+	return {model: withReader(kept, Struct.assign(reading.reader, {pending: []})), updates}
 }
 
 // Whether a page is still in the window the strip keeps; the window is read once, however many pages are asked about.
@@ -361,21 +357,24 @@ export function imageOf(model: Model, image: {aspect: number; index: number; src
 	}
 }
 
-export function chaptersScreen(model: Model, now: DateTime.Utc) {
-	const viewer = model.offline || Option.isSome(AsyncResult.value(model.account))
+function waitingForList(model: Model) {
 	// The list waits for the reading places too: they decide what is pinned and what is new, so rows never regroup once drawn.
-	const waiting =
-		!viewer ||
+	return (
 		Option.isNone(AsyncResult.value(model.catalogue)) ||
 		(Option.isNone(AsyncResult.value(model.progress)) && !AsyncResult.isFailure(model.progress))
-	const reading = viewer ? chapterView(model) : undefined
+	)
+}
+
+export function chaptersScreen(model: Model, now: DateTime.Utc) {
+	const viewer = model.offline || Option.isSome(AsyncResult.value(model.account))
+	const reading = (viewer ? chapterView(model) : undefined) ?? {current: [], pages: [], shown: [], turn: -1, turns: []}
 	const places = placesIn(model)
 	const shelves = {
 		manga: libraryRows(model.library.manga, now, places),
 		webcomic: libraryRows(model.library.webcomic, now, places)
 	}
 	const section = sectionOf(model.route)
-	const turn = reading?.turn ?? -1
+	const turn = reading.turn
 	// Its own size decides how the pages stand, so none is drawn before it is measured.
 	const ready = turn >= 0 && model.readerSize.width > 0
 	// The chapter after the last one in the strip, while its pages have not come into it.
@@ -387,18 +386,20 @@ export function chaptersScreen(model: Model, now: DateTime.Utc) {
 					AsyncResult.value(model.nextManifest),
 					result => Equal.equals(result.key, keyOf(chapter)) && Manifest.isAnyOf(['Missing'])(result)
 				),
-			key: `${reading?.pages.length ?? 0}`,
+			key: `${reading.pages.length}`,
 			number: chapter.number,
 			selected: Option.exists(model.reader, Struct.get('edge'))
 		}))
 	)
 	const atEdge = edge?.selected === true
 	// The page shown, or the two of a spread.
-	const shown = pagesOf(reading?.pages ?? [], reading?.turns[turn] ?? [])
-	const numbers = Array.map(shown, page => `${Number.increment(page.page)}`)
+	const numbers = Array.map(reading.shown, page => `${Number.increment(page.page)}`)
 	return {
 		edge,
-		place: atEdge || Predicate.isUndefined(shown[0]) ? '' : `${Array.join(numbers, '–')} / ${shown[0].count}`,
+		place:
+			atEdge || Predicate.isUndefined(reading.shown[0])
+				? ''
+				: `${Array.join(numbers, '–')} / ${reading.shown[0].count}`,
 		reader: Option.getOrUndefined(
 			Option.map(model.reader, reader => ({
 				// The turn shown can still pair up anew, so its pages load out of sight.
@@ -408,7 +409,7 @@ export function chaptersScreen(model: Model, now: DateTime.Utc) {
 				placed: reader.placed,
 				ready,
 				// The place the pager rests on: the turn's first page, or the next chapter's.
-				selection: atEdge ? edge.key : `${reading?.turns[turn]?.[0] ?? 0}`,
+				selection: atEdge ? edge.key : `${reading.current[0] ?? 0}`,
 				title: chapterTitle(readingOf(reader).number),
 				waiting:
 					!ready &&
@@ -424,8 +425,8 @@ export function chaptersScreen(model: Model, now: DateTime.Utc) {
 		// Every series' chapters, for the sections' counts of what is new.
 		shelves,
 		// Each turn of the strip is a slot of the pager; only the turns near the one shown hold their pages.
-		turns: Array.map(reading?.turns ?? [], (indexes, at) => {
-			const pages = Math.abs(at - turn) > 2 ? [] : pagesOf(reading?.pages ?? [], indexes)
+		turns: Array.map(reading.turns, (indexes, at) => {
+			const pages = Math.abs(at - turn) > 2 ? [] : pagesOf(reading.pages, indexes)
 			// A page not yet drawn takes its partner's shape, as a chapter's pages mostly share one, so the spread barely moves when it draws.
 			const guess = pipe(
 				pages,
@@ -433,7 +434,7 @@ export function chaptersScreen(model: Model, now: DateTime.Utc) {
 				Option.getOrElse(Function.constant(0.71))
 			)
 			return {
-				chapter: reading?.pages[indexes[0]]?.chapter.number,
+				chapter: reading.pages[indexes[0]]?.chapter.number,
 				key: `${indexes[0]}`,
 				pages: Array.map(pages, (page, place) => {
 					const pairSide = place === 1 ? ('left' as const) : ('right' as const)
@@ -453,7 +454,7 @@ export function chaptersScreen(model: Model, now: DateTime.Utc) {
 				})
 			}
 		}),
-		waiting
+		waiting: !viewer || waitingForList(model)
 	}
 }
 

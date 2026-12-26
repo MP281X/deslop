@@ -43,14 +43,13 @@ export function appendTrails(
 	trails: readonly Pass[],
 	previous: readonly Point[],
 	next: readonly Point[],
-	size: Size,
-	at: number
+	frame: {at: number; size: Size}
 ) {
 	const byId = Record.fromIterableBy(previous, Struct.get('id'))
 	return pipe(
 		trails,
-		Array.filter(cell => at - cell.at < 1000),
-		Array.appendAll(Array.flatMap(next, point => trailCells(Record.get(byId, point.id), point, size, at))),
+		Array.filter(cell => frame.at - cell.at < 1000),
+		Array.appendAll(Array.flatMap(next, point => trailCells(Record.get(byId, point.id), point, frame.size, frame.at))),
 		Array.takeRight(1024)
 	)
 }

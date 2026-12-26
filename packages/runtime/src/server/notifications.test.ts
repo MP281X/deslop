@@ -219,7 +219,7 @@ it.layer(database)(test => {
 				Layer.mock(Apns, {
 					enabled: true,
 					sendToDevice: Effect.fnUntraced(function* (
-						...[target, kind, , priority, collapse]: Parameters<typeof Apns.Service.sendToDevice>
+						...[target, kind, , {priority, collapseId: collapse}]: Parameters<typeof Apns.Service.sendToDevice>
 					) {
 						assert.strictEqual(target.bundle, 'xyz.mp281x.scope')
 						yield* Ref.update(sent, Array.append({collapse, kind, priority}))
@@ -299,7 +299,7 @@ it.layer(database)(test => {
 				Layer.mock(Apns, {
 					enabled: true,
 					sendToDevice: Effect.fnUntraced(function* (...sending: Parameters<typeof Apns.Service.sendToDevice>) {
-						const id = Option.getOrThrow(sending[4])
+						const id = Option.getOrThrow(sending[3].collapseId)
 						yield* Ref.update(sent, Array.append(id))
 						if (id === 'second') {
 							return yield* ApnsError.make({message: 'APNs did not answer.'})

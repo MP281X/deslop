@@ -210,9 +210,11 @@ const answer = Effect.fnUntraced(function* (
 	markdown: string,
 	input: {offset: number; picture: Option.Option<number>; skipped?: number},
 	pictureAt: (position: number) => Effect.Effect<Image, NotesError>,
-	media: Pick<Media['Service'], 'view'>,
-	output: (parts: readonly Prompt.ToolModelOutputPart[]) => Effect.Effect<void>,
-	note: Option.Option<{id: NoteId; short: boolean; status: string}>
+	reply: {
+		media: Pick<Media['Service'], 'view'>
+		note: Option.Option<{id: NoteId; short: boolean; status: string}>
+		output: (parts: readonly Prompt.ToolModelOutputPart[]) => Effect.Effect<void>
+	}
 ) {
 	const chunk = Option.isSome(input.picture) ? '' : pieceOf(markdown, {offset: input.offset, tokens: TEXT_TOKENS})
 	const next = Option.liftPredicate(
@@ -224,7 +226,7 @@ const answer = Effect.fnUntraced(function* (
 			onNone: Function.constant(''),
 			onSome: offset => ` The text goes on. Read again with textOnly=true and offset=${offset}.`
 		})
-		yield* output([
+		yield* reply.output([
 			...(String.isNonEmpty(chunk) ? [Prompt.makePart('text', {text: chunk})] : []),
 			Prompt.makePart('text', {
 				text: `Pictures on the page: ${input.skipped}. Read again without textOnly to see pictures or video stills.${more}`
@@ -248,7 +250,7 @@ const answer = Effect.fnUntraced(function* (
 		Stream.mapEffect(
 			found =>
 				pictureAt(found.position).pipe(
-					Effect.flatMap(image => media.view(image, PICTURE_PIXELS)),
+					Effect.flatMap(image => reply.media.view(image, PICTURE_PIXELS)),
 					Effect.tapError(error => Effect.logWarning('An agent was not shown a picture', error)),
 					Effect.option,
 					// Its whole words stand in the text.
@@ -279,7 +281,7 @@ const answer = Effect.fnUntraced(function* (
 	const nextPicture = pipe(asked, Array.get(shown.length), Option.map(Struct.get('position')))
 	const more = Array.getSomes([
 		pipe(
-			note,
+			reply.note,
 			Option.filter(Struct.get('short')),
 			Option.as('The post itself, with every picture: read again with whole=true.')
 		),
@@ -291,14 +293,14 @@ const answer = Effect.fnUntraced(function* (
 				`Pictures not shown yet: ${Array.countBy(picturesIn(markdown), found => found.position >= position)}. Read again with picture=${position} to see them.`
 		)
 	])
-	yield* output([
+	yield* reply.output([
 		...pipe(
 			[
 				chunk,
 				Array.join(
 					[
 						...pipe(
-							note,
+							reply.note,
 							Option.filter(current => current.status !== 'ready' || Array.isReadonlyArrayNonEmpty(more)),
 							Option.map(current =>
 								current.status === 'ready' ? `id=${current.id}` : `id=${current.id} ${current.status}`
@@ -391,9 +393,11 @@ export const notesToolHandlers = notesTools.toLayer(
 					Option.getOrElse(written, () => documentOf(note)),
 					input,
 					at => Effect.map(notes.picture(note.id, at), Struct.get('image')),
-					media,
-					context.modelOutput,
-					Option.some({...Struct.pick(note, ['id', 'status']), short: Option.isSome(written)})
+					{
+						media,
+						note: Option.some({...Struct.pick(note, ['id', 'status']), short: Option.isSome(written)}),
+						output: context.modelOutput
+					}
 				)
 				return ReadNote.make({
 					id: note.id,
@@ -410,9 +414,7 @@ export const notesToolHandlers = notesTools.toLayer(
 					yield* pages.markdown(input.tag),
 					{...input, picture: Option.none()},
 					() => Effect.fail(noPicture),
-					media,
-					context.modelOutput,
-					Option.none()
+					{media, note: Option.none(), output: context.modelOutput}
 				)
 			}),
 			read_url: Effect.fnUntraced(function* (input, context) {
@@ -421,9 +423,7 @@ export const notesToolHandlers = notesTools.toLayer(
 					read.markdown,
 					input.textOnly ? {offset: input.offset, picture: Option.none(), skipped: read.sources.length} : input,
 					position => pipe(read.pictures, Array.get(position), Effect.fromOption(Function.constant(noPicture))),
-					media,
-					context.modelOutput,
-					Option.none()
+					{media, note: Option.none(), output: context.modelOutput}
 				)
 			}),
 			search_notes: input =>

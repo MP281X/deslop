@@ -75,15 +75,22 @@ export const noAccumulatingCopy = visitRule(context => ({
 		}
 }))
 
+function isCollector(context: Context, collector: Slot) {
+	if (collector?.type !== 'Identifier') return false
+	const definition = variableOf(context, collector)?.defs[0]
+	if (Predicate.isUndefined(definition)) return false
+	const made = definition.node.type === 'VariableDeclarator' ? definition.node.init : undefined
+	return (
+		definition.type === 'Parameter' ||
+		matches(/^(?:Array|Object)Expression$/u)(made?.type ?? '') ||
+		matches(/\.(?:empty|make)$/u)(called(made))
+	)
+}
+
 // Whether a loop writes into a collection made in this file: an array, object or mutable collection, or a parameter.
 function collects(context: Context, collector: Slot, node: ESTree.Node) {
-	const definition = collector?.type === 'Identifier' ? variableOf(context, collector)?.defs[0] : undefined
-	const made = definition?.node.type === 'VariableDeclarator' ? definition.node.init : undefined
 	return (
-		(definition?.type === 'Parameter' ||
-			made?.type === 'ArrayExpression' ||
-			made?.type === 'ObjectExpression' ||
-			matches(/\.(?:empty|make)$/u)(called(made))) &&
+		isCollector(context, collector) &&
 		Array.some(
 			ancestors(node),
 			around =>
@@ -130,10 +137,16 @@ function isService(node: Slot) {
 	return node?.type === 'YieldExpression' && node.delegate && matches(/(?:^|\.)[A-Z][^.]*$/u)(nameOf(node.argument))
 }
 
+function serviceOrGlobal(context: Context, chain: ReturnType<typeof chainOf>) {
+	const definition = variableOf(context, chain.root)?.defs[0]
+	if (chain.root.type !== 'Identifier' || chain.throughCall) return false
+	if (definition?.node.type === 'VariableDeclarator') return isService(definition.node.init)
+	return Predicate.isUndefined(definition) && matches(/^(?!(?:Object|Promise|RegExp)$)[A-Z]/u)(chain.root.name)
+}
+
 // Whether a method belongs to its receiver and is no native array, string or promise method: a service's, another package's, a global class's such as Buffer, or one its written type declares.
 function ownsMethod(context: Context, receiver: ESTree.Node, method: string) {
 	const chain = chainOf(receiver)
-	const definition = variableOf(context, chain.root)?.defs[0]
 	const type = writtenType(context, receiver)
 	const source = importOf(context, chain.root)?.source
 	if (
@@ -148,9 +161,7 @@ function ownsMethod(context: Context, receiver: ESTree.Node, method: string) {
 			!matches(/^[.#~/]|^@\//u)(source) && !(chain.throughCall && matches(/^(?:effect(?:\/|$)|@effect\/)/u)(source))
 		)
 	}
-	if (chain.root.type !== 'Identifier' || chain.throughCall) return false
-	if (definition?.node.type === 'VariableDeclarator') return isService(definition.node.init)
-	return Predicate.isUndefined(definition) && matches(/^(?!(?:Object|Promise|RegExp)$)[A-Z]/u)(chain.root.name)
+	return serviceOrGlobal(context, chain)
 }
 
 export const noNativeMethodCall = rule([
@@ -214,29 +225,36 @@ function keyOf(search: Slot) {
 
 // The collection a call searches and the value it looks for: by an equality key, or by membership.
 function searchOf(context: Context, node: ESTree.CallExpression) {
+	const none = {collection: undefined, key: undefined}
 	const step = lastOf(steps(node))
-	if (step?.name === 'Array.contains') return {collection: step.data, key: step.args[0]}
-	if (matches(/^Array\./u)(step?.name ?? '')) {
-		return {collection: SEARCH(step?.name ?? '') ? step?.data : undefined, key: keyOf(step?.args[0])}
+	if (Predicate.isUndefined(step)) return none
+	if (step.name === 'Array.contains') return {collection: step.data, key: step.args[0]}
+	if (matches(/^Array\./u)(step.name)) {
+		return {collection: SEARCH(step.name) ? step.data : undefined, key: keyOf(step.args[0])}
 	}
-	if (!overArray(context, node)) return {collection: undefined, key: undefined}
-	const collection = node.callee.type === 'MemberExpression' ? node.callee.object : undefined
-	if (SEARCH(called(node))) return {collection, key: keyOf(node.arguments[0])}
+	if (node.callee.type !== 'MemberExpression' || !overArray(context, node)) return none
+	if (SEARCH(called(node))) return {collection: node.callee.object, key: keyOf(node.arguments[0])}
 	// A string has these too, so only a collection typed as an array counts.
-	return Predicate.isNotUndefined(collection) &&
-		matches(/^:\s*(?:readonly .*\[\]|.*\[\]|(?:Readonly)?Array<.*>)$/u)(writtenType(context, collection)) &&
-		matches(/\.(?:includes|indexOf|lastIndexOf)$/u)(called(node))
-		? {collection, key: node.arguments[0]}
-		: {collection: undefined, key: undefined}
+	return matches(/^:\s*(?:readonly .*\[\]|.*\[\]|(?:Readonly)?Array<.*>)$/u)(
+		writtenType(context, node.callee.object)
+	) && matches(/\.(?:includes|indexOf|lastIndexOf)$/u)(called(node))
+		? {collection: node.callee.object, key: node.arguments[0]}
+		: none
+}
+
+function sourceOf(context: Context, key: ESTree.Node) {
+	return variableOf(context, key, String.replace(nameOf(key), /\..*$/u, ''))
+}
+
+function iteration(context: Context, node: ESTree.Node) {
+	return isFunction(node) && overArray(context, node.parent) && ITERATION(called(node.parent))
 }
 
 // The code that runs once per item and names the item: a loop, or a callback an array operation calls for each.
 function perItem(context: Context, key: ESTree.Node) {
-	const definition = variableOf(context, key, String.replace(nameOf(key), /\..*$/u, ''))?.defs[0]
-	if (definition?.type === 'Parameter' && isFunction(definition.node)) {
-		return overArray(context, definition.node.parent) && ITERATION(called(definition.node.parent))
-			? definition.node
-			: undefined
+	const definition = sourceOf(context, key)?.defs[0]
+	if (definition?.type === 'Parameter') {
+		return iteration(context, definition.node) ? definition.node : undefined
 	}
 	const loop = definition?.type === 'Variable' ? definition.parent?.parent : undefined
 	return loop?.type === 'ForOfStatement' ? loop : undefined
@@ -258,6 +276,21 @@ function walked(loop: ESTree.Node) {
 	)
 }
 
+function indexable(context: Context, collection: ESTree.Node, loop: ESTree.Node) {
+	const source = sourceOf(context, collection)
+	const made = resolve(context, collection)
+	return (
+		// A list a call makes, such as `valueOf(read)`, has no name to index before the loop.
+		matches(/^(?:Identifier|MemberExpression)$/u)(collection.type) &&
+		// An array written out in the code is a small table, cheaper to search than to index.
+		!(made.type === 'ArrayExpression' && Array.every(made.elements, element => element?.type !== 'SpreadElement')) &&
+		Predicate.isNotUndefined(source) &&
+		Array.isArrayNonEmpty(source.defs) &&
+		!Array.some(source.defs, definition => inside(definition.name, loop)) &&
+		!Array.some(source.references, reference => reference.isWrite() && inside(reference.identifier, loop))
+	)
+}
+
 export const noRepeatedSearch = rule([
 	{
 		message:
@@ -268,20 +301,9 @@ export const noRepeatedSearch = rule([
 			const search = searchOf(context, node)
 			const loop = Predicate.isNullish(search.key) ? undefined : perItem(context, search.key)
 			if (Predicate.isNullish(search.collection) || Predicate.isUndefined(loop) || !inside(node, loop)) return false
-			const source = variableOf(context, search.collection, String.replace(nameOf(search.collection), /\..*$/u, ''))
 			const items = walked(loop)
-			const made = resolve(context, search.collection)
 			return (
-				// A list a call makes, such as `valueOf(read)`, has no name to index before the loop.
-				matches(/^(?:Identifier|MemberExpression)$/u)(search.collection.type) &&
-				// An array written out in the code is a small table, cheaper to search than to index.
-				!(
-					made.type === 'ArrayExpression' && Array.every(made.elements, element => element?.type !== 'SpreadElement')
-				) &&
-				Predicate.isNotUndefined(source) &&
-				Array.isArrayNonEmpty(source.defs) &&
-				!Array.some(source.defs, definition => inside(definition.name, loop)) &&
-				!Array.some(source.references, reference => reference.isWrite() && inside(reference.identifier, loop)) &&
+				indexable(context, search.collection, loop) &&
 				(Predicate.isNullish(items) ||
 					context.sourceCode.getText(items) !== context.sourceCode.getText(search.collection))
 			)

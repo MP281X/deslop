@@ -168,9 +168,9 @@ export class AiProxy extends Context.Service<AiProxy>()('@deslop/gateway/ai-prox
 					const app = Schema.decodeUnknownOption(AiApp)(request.headers[AI_APP_HEADER])
 					yield* Effect.annotateCurrentSpan({app: Option.getOrElse(app, Function.constant('unknown'))})
 					const call = Option.getOrUndefined(
-						Array.findFirst(CALLS, known => Option.isSome(String.match(rest, known.path)))
+						Array.findFirst(CALLS, known => request.method === 'POST' && Option.isSome(String.match(rest, known.path)))
 					)
-					if (request.method !== 'POST' || Predicate.isUndefined(call)) return failure('Unknown AI call', 404)
+					if (Predicate.isUndefined(call)) return failure('Unknown AI call', 404)
 					// What another site's page could send without asking first is refused, as every app sends JSON.
 					if (!String.startsWith(request.headers['content-type'] ?? '', 'application/json')) {
 						return failure('Send the body as JSON', 415)

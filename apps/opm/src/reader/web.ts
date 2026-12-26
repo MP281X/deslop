@@ -259,13 +259,13 @@ function navigation(node: HTMLElement, slot: Element, moves: StripMoves) {
 		}
 		// ← turns to the next page and → back, as the pages read; Space and Page Down turn to the next, Shift+Space and Page Up back, as a book reader's do.
 		function keydown(event: KeyboardEvent) {
-			if (event.altKey || event.metaKey || event.ctrlKey) return
+			if (Array.contains([event.altKey, event.metaKey, event.ctrlKey], true)) return
 			if (Array.contains([' ', 'PageDown', 'PageUp'], event.key)) {
 				event.preventDefault()
 				turn(event.key === 'PageUp' || (event.key === ' ' && event.shiftKey) ? -1 : 1, event)
 				return
 			}
-			if (event.shiftKey || (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight')) return
+			if (event.shiftKey || !Array.contains(['ArrowLeft', 'ArrowRight'], event.key)) return
 			event.preventDefault()
 			turn(event.key === 'ArrowLeft' ? 1 : -1, event)
 		}

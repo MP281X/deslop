@@ -577,14 +577,13 @@ function columnsOf(count: number, options: Stand) {
 		const narrow = [shape(3, 2), shape(3, 3), shape(3, 2, 2)] as const
 		return evenest(count, options.wide ? [shape(4, 2), shape(4, 3), shape(4, 2, 2), ...narrow] : narrow)
 	}
-	// In one row they would be taller than wide.
-	if (options.wide && count === 5) return shape(3, 2)
-	if (options.wide) {
-		return count <= 4
-			? shape(count)
-			: evenest(count, [shape(4), shape(5), shape(3), shape(4, 2), shape(5, 2), shape(4, 2, 2)])
+	if (!options.wide) {
+		return evenest(count, count > 4 ? [shape(3), shape(2), shape(3, 3), shape(2, 2)] : [shape(2), shape(2, 2)])
 	}
-	return evenest(count, count > 4 ? [shape(3), shape(2), shape(3, 3), shape(2, 2)] : [shape(2), shape(2, 2)])
+	if (count <= 4) return shape(count)
+	// In one row they would be taller than wide.
+	if (count === 5) return shape(3, 2)
+	return evenest(count, [shape(4), shape(5), shape(3), shape(4, 2), shape(5, 2), shape(4, 2, 2)])
 }
 
 // The first tile takes what the others would leave over, so they are all of one size and none is wide by chance: what needs a look at least two columns. `wide` is an open Duo or a desktop, where an opened tile takes one half and the rest the other.

@@ -276,21 +276,17 @@ export class NotificationDevices extends Context.Service<NotificationDevices>()(
 						for (const step of plan.steps) {
 							const answer = yield* Step.match(step, {
 								Send: send =>
-									apns.sendToDevice(
-										target,
-										'alert',
-										noticePayload(send.notice),
-										noticePriority(send.notice),
-										Option.some(collapseOf(send.notice.id))
-									),
+									apns.sendToDevice(target, 'alert', noticePayload(send.notice), {
+										collapseId: Option.some(collapseOf(send.notice.id)),
+										priority: noticePriority(send.notice)
+									}),
 								// A silent push the phone answers by removing the notification it shows under this identifier.
 								Withdraw: withdrawal =>
 									apns.sendToDevice(
 										target,
 										'background',
 										{aps: {'content-available': 1}, withdraw: collapseOf(withdrawal.receipt.id)},
-										5,
-										Option.none()
+										{collapseId: Option.none(), priority: 5}
 									)
 							}).pipe(
 								Effect.asSome,

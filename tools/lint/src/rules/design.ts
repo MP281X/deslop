@@ -2,8 +2,7 @@ import {Array, Function, Option, Predicate, Record, String, Struct, pipe} from '
 
 import type {Context, ESTree} from 'vite-plus/lint/plugins'
 
-import {BLUE_MESSAGE, blueString} from '#lib/blue.ts'
-import {colourLiteral, FADE_MESSAGE, fades, literalColour, offScale, stylesheetFindings} from '#lib/design-scale.ts'
+import {colourLiteral, literalColour, offScale, stylesheetFindings} from '#lib/design-scale.ts'
 import {
 	ancestors,
 	called,
@@ -60,20 +59,6 @@ function openings(context: Context, node: Slot): string[] {
 		? openings(context, value.expressions[0])
 		: [text]
 }
-
-export const noBlue = rule([
-	{message: BLUE_MESSAGE, selector: 'Literal, TemplateElement', when: node => blueString(textOf(node))}
-])
-
-export const noGradient = rule([
-	{message: FADE_MESSAGE, selector: ':matches(Literal, TemplateLiteral)', when: node => fades(textOf(node))},
-	// A gradient as React Native's styles write it: `{colorStops: […], type: 'linear-gradient'}`.
-	{
-		message: FADE_MESSAGE,
-		selector: 'Property > Literal.value[value=/^(?:repeating-)?(?:conic|linear|radial)-gradient$/iu]'
-	},
-	{message: FADE_MESSAGE, selector: 'Identifier[name=/^(?:angular|conic|elliptical|linear|mesh|radial)Gradient$/i]'}
-])
 
 export const fixedOrFlexibleFrame = rule([
 	{
@@ -265,13 +250,16 @@ export const mcpViewPrimitives = rule([
 
 // Whether a renderMcp draws a page's region: `WallCard`, the region itself, as in `renderMcp(ReadingSections)`, or a call of it with the screen model.
 function drawsRegion(node: ESTree.Node, context: Context) {
-	const view = node.type === 'CallExpression' ? node.arguments[0] : undefined
+	if (node.type !== 'CallExpression') return false
+	const [view] = node.arguments
 	const body = view?.type === 'ArrowFunctionExpression' ? view.body : view
 	const region = body?.type === 'CallExpression' ? body.callee : body
-	const imported = Predicate.isNotUndefined(region) ? importOf(context, region) : undefined
+	if (Predicate.isUndefined(region)) return false
+	const imported = importOf(context, region)
+	if (Predicate.isUndefined(imported)) return false
 	return (
-		matches(PAGE)(imported?.source ?? '') ||
-		(imported?.name === 'WallCard' && imported.source === '@deslop/components/web/wall')
+		matches(PAGE)(imported.source) ||
+		(imported.name === 'WallCard' && imported.source === '@deslop/components/web/wall')
 	)
 }
 
@@ -362,14 +350,16 @@ export const appStyles = visitRule(context => {
 	const screen = SCREEN.test(context.filename)
 	if (!drawsWeb(context) && !screen && !matches(/\/src\/web\//u)(context.filename)) return {}
 	return {
-		'CallExpression[callee.type="MemberExpression"]': (node: ESTree.CallExpression) => {
+		'CallExpression[callee.type="MemberExpression"]': (
+			node: ESTree.CallExpression & {readonly callee: ESTree.MemberExpression}
+		) => {
 			const method = propertyName(node.callee)
 			const [value, second] = node.arguments
 			if (Predicate.isUndefined(value)) return
 			const attributes = method === 'attrs' ? spelled(context, value).properties : []
 			const found = pipe(
 				[
-					{at: node.callee.type === 'MemberExpression' ? node.callee.property : node, name: method, value},
+					{at: node.callee.property, name: method, value},
 					...(method === 'attr' ? [{at: value, name: textOf(value), value: second}] : []),
 					...Array.map(attributes, property => ({at: property, name: propertyName(property), value: property.value}))
 				],
@@ -381,13 +371,13 @@ export const appStyles = visitRule(context => {
 			)
 			for (const finding of found) context.report(finding)
 			if (Array.isArrayNonEmpty(found)) return
-			if (method === 'style' && node.callee.type === 'MemberExpression' && styled(context, node.callee.object)) {
-				context.report({
-					message: 'HTML replaces a previous style. Compose the base and variant in one .style() call.',
-					node
-				})
-			}
 			if (method === 'style') {
+				if (styled(context, node.callee.object)) {
+					context.report({
+						message: 'HTML replaces a previous style. Compose the base and variant in one .style() call.',
+						node
+					})
+				}
 				Option.map(twiceSpread(context, value), name =>
 					context.report({
 						message: `Two spreads both set ${name}. Spread one and set the property once after it.`,

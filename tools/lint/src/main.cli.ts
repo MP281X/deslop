@@ -10,7 +10,7 @@ import {ChildProcess, ChildProcessSpawner} from 'effect/process'
 import {checkAgentText} from '#agent-text.ts'
 import {checkManifests} from '#manifests.ts'
 
-import {colourFindings, sheetFindings} from '#lib/design-scale.ts'
+import {sheetFindings} from '#lib/design-scale.ts'
 import {swiftCorner, swiftMotion, swiftScenePhase, swiftSymbolOnly} from '#lib/system-controls.ts'
 
 // The Markdown an agent or a reader loads by name. A third-party binary's notice sits beside it.
@@ -48,11 +48,7 @@ function nativePlacement(relative: string, name: string) {
 	) {
 		return `Put the native module in ${module}.`
 	}
-	if (
-		String.startsWith(relative, 'targets/') ||
-		(String.startsWith(relative, 'src/targets/') &&
-			Option.isNone(String.match(relative, /^src\/targets\/(?:activities|share)\//u)))
-	) {
+	if (Option.isSome(String.match(relative, /^(?:targets\/|src\/targets\/(?!(?:activities|share)\/))/u))) {
 		return 'Put target descriptors and assets in src/targets/activities or src/targets/share.'
 	}
 	return undefined
@@ -62,7 +58,8 @@ function appPlacement(file: string) {
 	const groups = Option.getOrUndefined(
 		String.match(file, /^(?:apps\/(?<name>[^/]+)|tools\/create\/app\/template)\/(?<relative>.+)$/u)
 	)?.groups
-	const relative = groups?.['relative']
+	if (Predicate.isUndefined(groups)) return undefined
+	const relative = groups['relative']
 	if (Predicate.isUndefined(relative) || file === 'tools/create/app/template/tsconfig.json') return undefined
 	if (Option.isSome(String.match(relative, /^(?:index\.html|tsconfig\.json|vite\.config\.[^/]+|public\/)/u))) {
 		return 'Remove the app build file. Installation sets up TypeScript and tools/build builds from the manifest and src.'
@@ -70,9 +67,9 @@ function appPlacement(file: string) {
 	if (String.startsWith(relative, 'bin/')) {
 		return 'Put tool binaries and notices in their feature folder under src; tools/build publishes bin/.'
 	}
-	const native = nativePlacement(relative, groups?.['name'] ?? 'template-app')
+	const native = nativePlacement(relative, groups['name'] ?? 'template-app')
 	if (Predicate.isNotUndefined(native)) return native
-	if (!String.startsWith(relative, 'src/') && !Array.contains(['package.json', 'AGENTS.md', 'README.md'], relative)) {
+	if (Option.isNone(String.match(relative, /^(?:src\/|(?:package\.json|AGENTS\.md|README\.md)$)/u))) {
 		return 'Keep the app root to package.json, src, AGENTS.md and README.md. Document local environment settings in AGENTS.md.'
 	}
 	return undefined
@@ -155,27 +152,20 @@ const checkFiles = Effect.gen(function* () {
 	if (Array.isArrayNonEmpty(findings)) return yield* Effect.fail(Array.join(findings, '\n'))
 })
 
-// Every stylesheet's sizes, weights, radii, spacing and colours sit on the design scale and the tokens, but for a public page's own; a stylesheet a module writes is checked by the design-scale rule. No stylesheet or Swift source is blue or fades from one colour into another, and no Swift control draws an action's symbol alone or waits for the scene phase.
+// Every stylesheet's sizes, weights, radii, spacing and colours sit on the design scale and the tokens, but for a public page's own; a stylesheet a module writes is checked by the design-scale rule. No Swift control draws an action's symbol alone or waits for the scene phase.
 const checkStyles = Effect.gen(function* () {
 	const fs = yield* FileSystem.FileSystem
-	// The token sheet and every Swift source write colours too, and none of them is blue or fades; no Swift control draws an action's symbol alone.
-	const colours = yield* pipe(
-		[TOKENS, ...(yield* workspaceFiles('apps/**/*.swift', 'packages/*/ios/**/*.swift', 'tools/create/**/*.swift'))],
+	const swift = yield* pipe(
+		yield* workspaceFiles('apps/**/*.swift', 'packages/*/ios/**/*.swift', 'tools/create/**/*.swift'),
 		Effect.forEach(
 			Effect.fnUntraced(function* (file) {
 				if (!(yield* fs.exists(file))) return []
 				const text = yield* fs.readFileString(file)
 				return [
-					...colourFindings(file, text),
-					// A Swift control shows its word beside its symbol, as `action-symbol` asks of the TypeScript ones.
-					...(String.endsWith(file, '.swift')
-						? [
-								...swiftSymbolOnly(file, text),
-								...swiftScenePhase(file, text),
-								...swiftMotion(file, text),
-								...swiftCorner(file, text)
-							]
-						: [])
+					...swiftSymbolOnly(file, text),
+					...swiftScenePhase(file, text),
+					...swiftMotion(file, text),
+					...swiftCorner(file, text)
 				]
 			}),
 			{concurrency: 1}
@@ -199,7 +189,7 @@ const checkStyles = Effect.gen(function* () {
 			{concurrency: 1}
 		),
 		Effect.map(Array.flatten),
-		Effect.map(Array.appendAll(colours))
+		Effect.map(Array.appendAll(swift))
 	)
 	if (Array.isArrayNonEmpty(findings)) return yield* Effect.fail(Array.join(findings, '\n'))
 })
@@ -208,6 +198,12 @@ const command = pipe(
 	Command.make('deslop-lint'),
 	Command.withDescription('Workspace lint checks'),
 	Command.withSubcommands([
+		Command.make('check', {}, () =>
+			Effect.all([checkFiles, checkAgentText, checkManifests({fix: false}), checkStyles], {
+				concurrency: 1,
+				discard: true
+			})
+		),
 		Command.make('files', {}, () => checkFiles),
 		Command.make('agent-text', {}, () => checkAgentText),
 		Command.make('styles', {}, () => checkStyles),
