@@ -547,10 +547,11 @@ private struct LinesPage: View {
       .contextMenu {
         if let open = ride.open { RideMenu(open: open, act: actions.act) }
       } preview: {
-        // Held, it stands alone, from one station to the other, its words as far apart as on the line: only its bare sides are cut where iOS has no room for it beside its menu.
+        // Held, it stands alone, from one station to the other. iOS cuts what is wider than 340: beside another half its times come nearer, else its words stay as far apart as on the line and only its bare sides go.
+        let drawnAt = pose.wide ? 340 : width
         RideStretch(
-          ride: ride, before: nil, last: true, leg: 0, lanes: LineLanes(changes: 0, width: width, large: type.isAccessibilitySize), beside: drawn.beside)
-          .frame(width: width).frame(width: min(width, pose.wide ? width : 340)).padding(.vertical, 12).background(Self.ground)
+          ride: ride, before: nil, last: true, leg: 0, lanes: LineLanes(changes: 0, width: drawnAt, large: type.isAccessibilitySize), beside: drawn.beside)
+          .frame(width: drawnAt).frame(width: min(width, 340)).padding(.vertical, 12).background(Self.ground)
       }
       .accessibilityLabel(ride.label)
       .accessibilityAddTraits(ride.open == nil ? [] : .isHeader)
