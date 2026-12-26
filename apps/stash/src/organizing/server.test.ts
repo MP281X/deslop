@@ -109,7 +109,7 @@ const start = Effect.fnUntraced(function* (
 						return Organization.make({
 							definitions: [],
 							lessons: [],
-							note: '',
+							note: 'Everything it says',
 							summary: 'Summary',
 							tags: [TagName.make(name)],
 							title: 'An article'
@@ -252,6 +252,31 @@ it.layer(NodeServices.layer)(test => {
 			yield* TestClock.adjust('11 minutes')
 			assert.strictEqual((yield* server.settled(1)).status, 'ready')
 			assert.deepStrictEqual(yield* Ref.get(server.budgets), [29, 28])
+		})
+	)
+
+	test.effect(
+		'writes an old note from what is stored, and leaves it as it was after three failures',
+		Effect.fnUntraced(function* () {
+			const server = yield* start(yield* Ref.make(0), yield* Ref.make('interface'))
+			yield* server.notes.capture(Capture.make({id: FIRST, text: POST}))
+			yield* server.settled()
+			const old = server.sql`UPDATE notes SET note = NULL, title = 'Old', retries = 0`
+			const failing = Ref.set(server.meanwhile, Effect.fail(NotesError.make({message: 'The AI step failed.'})))
+			yield* old
+			yield* failing
+			yield* TestClock.adjust('31 minutes')
+			const kept = yield* server.notes.get(FIRST)
+			assert.deepStrictEqual([kept.status, kept.title, kept.note], ['ready', 'Old', Option.none()])
+			yield* TestClock.adjust('30 minutes')
+			const written = yield* server.notes.get(FIRST)
+			assert.deepStrictEqual([written.title, written.note], ['An article', Option.some('Everything it says')])
+			assert.deepStrictEqual(yield* Ref.get(server.reads), [POST, DOCS])
+
+			yield* old
+			yield* pipe(failing, Effect.andThen(TestClock.adjust('30 minutes')), Effect.repeat({times: 2}))
+			yield* TestClock.adjust('30 minutes')
+			assert.strictEqual((yield* server.notes.get(FIRST)).title, 'Old')
 		})
 	)
 
