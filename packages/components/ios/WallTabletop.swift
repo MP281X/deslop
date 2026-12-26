@@ -76,6 +76,7 @@ struct TabletopLead: View {
     .buttonStyle(TilePress(hears: hears))
     .disabled(tile.waits)
     .accessibilityLabel(tile.waits ? "Loading" : tile.spoken)
+    .hourSource(tile)
     .modifier(Late(waits: tile.waits))
     .padding(.horizontal, 10)
     .padding(.vertical, 8)
@@ -85,7 +86,7 @@ struct TabletopLead: View {
     let size = min(room.height * 0.34, 84)
     return VStack(spacing: 0) {
       HStack(spacing: 10) {
-        TileIcon(icon: tile.icon, side: 32).opacity(tile.dimmed ? 0.35 : 1)
+        TileIcon(icon: tile.icon, side: 32).opacity(tile.dimmed ? 0.35 : 1).hourValue(tile)
         Text(tile.name).font(.title3.weight(.semibold)).lineLimit(1)
         Spacer(minLength: 0)
       }
@@ -103,9 +104,9 @@ struct TabletopLead: View {
       }
       Spacer(minLength: 0)
       if let cells = tile.cells {
-        Squares(cells: cells, color: tile.color, onRed: red)
+        Squares(cells: cells, color: tile.color, onRed: red).hourTrack(tile)
       } else {
-        TileDay(hours: tile.hours, color: tile.color, bins: 24, onRed: red).frame(height: min(room.height * 0.22, 56))
+        TileDay(hours: tile.hours, color: tile.color, bins: 24, onRed: red).frame(height: min(room.height * 0.22, 56)).hourTrack(tile)
       }
     }
     .foregroundStyle(red ? .white : .primary)
