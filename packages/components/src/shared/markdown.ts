@@ -79,7 +79,7 @@ export class ListLine extends Schema.Class<ListLine, {readonly brand: unique sym
 	}
 }
 
-export type Block = typeof Block.Type
+type Block = typeof Block.Type
 export const Block = UiSchema.TaggedEnum({
 	Code: {text: Schema.String},
 	Heading: {minor: Schema.Boolean, text: Schema.String},
@@ -91,7 +91,6 @@ export const Block = UiSchema.TaggedEnum({
 	Table: {head: Schema.Array(Schema.String), rows: Schema.Array(Schema.Array(Schema.String))}
 })
 
-export type Inline = typeof Inline.Type
 export const Inline = UiSchema.TaggedEnum({
 	Code: {text: Schema.String},
 	// A hex code, for a sample beside it.
@@ -219,7 +218,7 @@ export function blocksOf(text: string) {
 
 type PictureBlock = Extract<Block, {readonly _tag: 'Picture'}>
 // A heading's part of a text. `aside` stands small beside its blocks.
-export type Part = {readonly aside: Option.Option<PictureBlock>; readonly blocks: readonly Block[]}
+type Part = {readonly aside: Option.Option<PictureBlock>; readonly blocks: readonly Block[]}
 
 // Whether a part holds little more than its one picture.
 function isLight(part: Part) {
