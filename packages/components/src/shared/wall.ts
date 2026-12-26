@@ -18,6 +18,8 @@ import {
 
 import type {View} from 'effect/ui'
 
+import {STARTER_TINTS} from './apps.gen.ts'
+import type {AppName} from './apps.gen.ts'
 import {DELETE, SIGN_OUT, appTitle} from './components.ts'
 import {dayOf, hourSpan} from './format.ts'
 import {Brand} from './marks.ts'
@@ -36,9 +38,11 @@ const HOUR_MS = 3_600_000
 // Each app's own colour, which its last 24 hours are drawn in, beside its mark.
 export const TILE_COLORS: Record.ReadonlyRecord<string, Record.ReadonlyRecord<Scheme, string>> = {
 	...APP_TINTS,
+	...STARTER_TINTS,
 	portfolio: {dark: '#d8d8dc', light: '#4a4a4f'},
-	'purcit-in-ostarie': {dark: '#ffaf7d', light: '#ae6a48'}
-}
+	'purcit-in-ostarie': {dark: '#ffaf7d', light: '#ae6a48'},
+	signal: {dark: '#ff8469', light: '#b3251f'}
+} satisfies Record<AppName, Record.ReadonlyRecord<Scheme, string>>
 
 // How something stands: as usual, unlike its usual, or not working.
 export type Health = typeof Health.Type
