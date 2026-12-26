@@ -233,9 +233,15 @@ private enum SharedPhoto {
     } catch {
       try Task.checkCancellation()
     }
-    // A picture an app holds only in memory arrives as the image itself, which neither a file nor loadObject gives.
+    // A picture an app holds only in memory: its file is an archive no decoder reads, and only loadItem gives the image.
+    let held: Data? = try? await loaded(until: deadline) { done in
+      loadItem(type, from: provider) { item, error in done((item as? UIImage).flatMap(jpeg), error) }
+    }
+    if let held { return held }
+    try Task.checkCancellation()
+    guard provider.canLoadObject(ofClass: UIImage.self) else { return nil }
     return try await loaded(until: deadline) { done in
-      loadItem(type, from: provider) { item, error in done((item as? UIImage).map(resize), error) }
+      provider.loadObject(ofClass: UIImage.self) { item, error in done((item as? UIImage).flatMap(jpeg), error) }
     }
   }
 
@@ -282,13 +288,11 @@ private enum SharedPhoto {
     }
   }
 
-  private static func resize(_ image: UIImage) -> Data {
-    let scale = min(image.scale, 4096 / max(image.size.width, image.size.height, 1))
+  // Drawn again only when too large: a second full-size copy can pass the memory limit.
+  private static func jpeg(_ image: UIImage) -> Data? {
+    let scale = 4096 / max(image.size.width, image.size.height, 1)
+    guard scale < image.scale else { return image.jpegData(compressionQuality: 0.85) }
     let size = CGSize(width: image.size.width * scale, height: image.size.height * scale)
-    let format = UIGraphicsImageRendererFormat()
-    format.scale = 1
-    return UIGraphicsImageRenderer(size: size, format: format).jpegData(withCompressionQuality: 0.85) { _ in
-      image.draw(in: CGRect(origin: .zero, size: size))
-    }
+    return image.preparingThumbnail(of: size)?.jpegData(compressionQuality: 0.85)
   }
 }
