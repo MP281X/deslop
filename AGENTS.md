@@ -9,7 +9,7 @@ One developer, one user: break routes, RPCs, keys and stored shapes; no aliases.
 - **Access.** Only Gateway identifies callers. Keep private documents, credentials and visitor details out of model context.
 - **Dependencies.** Ask before adding one.
 - **Apps.** Web and iPhone share one Effect model. Scaffold with `vp create app`, never by copying. Design folded, one-handed first; keep selection, scroll, focus and pending work across folds.
-- **iPhone uploads.** App and server may be out of step: write nothing for older versions of either.
+- **iPhone uploads.** Native changes go through TestFlight as they merge; TypeScript reaches phones from each app's server. App and server may be out of step: write nothing for older versions of either.
 - **Agent rules.** Show me any rule a change to `agents/` or `AGENTS.md` would drop and let me decide.
 
 ## My taste
@@ -25,7 +25,7 @@ One developer, one user: break routes, RPCs, keys and stored shapes; no aliases.
 
 ## Proof
 
-- **Tests.** Test request-reading rules (keys, addresses, limits) with in-memory requests.
+- **Tests.** Our logic only. No UI, request or regression tests; test request-reading rules (keys, addresses, limits) with in-memory requests.
 - **Built servers.** Use `tools/proof/` (`servers.js`, `vitals.js`, `mcp-views.js`) on scratch data after `vp run build`.
 - **Web.** 1512×982 and 466×678 (Safari width 382); shell/layout also 3440×1440 and 669×951.
 - **iPhone.** Duo Simulator, dark, reduced motion and transparency. Fold-sensitive changes: fold mid-gesture, reverse and resume; record folded, open landscape and open portrait.
