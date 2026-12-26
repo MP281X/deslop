@@ -31,7 +31,7 @@ export class Incident extends Schema.Class<Incident, {readonly brand: unique sym
 	open: Schema.BooleanFromBit,
 	runtime: Runtime,
 	service: ServiceName,
-	// Whether every step that failed in it has since passed on that route in a release newer than the last it failed in or, where successes are dropped, not failed there for a day of such a release.
+	// Whether every step that failed in it has since passed on that route in a release newer than the last it failed in or, where successes are dropped, not failed there while such releases ran for a day.
 	solved: Schema.BooleanFromBit,
 	trace: Schema.OptionFromNullOr(TraceId),
 	version: Schema.OptionFromNullOr(ReleaseVersion)
@@ -97,15 +97,17 @@ const listIncidents = Effect.fnUntraced(function* (end: number) {
 					WHERE p.name = steps.step AND p.start >= steps.since AND p.start < ${end}
 					AND p.status = 0 AND p.duration IS NOT NULL AND p.identified AND t.name = steps.name
 					AND r.service = steps.sender AND r.runtime = steps.at AND CAST(substr(r.version, 5) AS INTEGER) > steps.release
-				) AND NOT EXISTS (
-					SELECT 1 FROM (
-						SELECT max(dropped) AS dropped, max(start) FILTER (WHERE step = steps.step) AS failed
-						FROM met WHERE service = steps.service AND runtime = steps.runtime AND name = steps.name
-					) route WHERE dropped AND ${Duration.toMillis(Duration.days(1))} <= (
+				) AND NOT (
+					EXISTS (SELECT 1 FROM met WHERE service = steps.service AND runtime = steps.runtime AND name = steps.name AND dropped)
+					AND ${Duration.toMillis(Duration.days(1))} <= ifnull((
 						SELECT max(p.start) - min(p.start) FROM resources r JOIN spans p ON p.resource = r.id
 						WHERE r.service = steps.sender AND r.runtime = steps.at AND CAST(substr(r.version, 5) AS INTEGER) > steps.release
-						AND p.start > route.failed AND p.start < ${end} AND p.identified
-					)
+						AND p.start < ${end} AND p.identified AND p.start > (
+							-- A run names only its first failure, and the step may have failed after it.
+							SELECT max(met.start) FROM met JOIN spans f ON f.trace = met.id AND f.status = 1 AND f.name = steps.step
+							WHERE met.service = steps.service AND met.runtime = steps.runtime AND met.name = steps.name
+						)
+					), 0)
 				)
 			), told AS (
 				-- Once it is quiet, only the steps nothing has solved count, unless all are.

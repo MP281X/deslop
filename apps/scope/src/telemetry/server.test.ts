@@ -367,6 +367,8 @@ const stepsRun = Effect.fnUntraced(function* (
 		readonly dropped?: boolean
 		readonly failed: boolean
 		readonly name: string
+		// Another step beside it, which ends the same and comes first.
+		readonly sibling?: string
 		readonly unknown?: boolean
 	}
 ) {
@@ -396,6 +398,12 @@ const stepsRun = Effect.fnUntraced(function* (
 										name: 'GET /*',
 										spanId: '1111111111111111'
 									},
+									...Array.map(Array.fromNullishOr(step.sibling), name => ({
+										...shared,
+										name,
+										parentSpanId: '1111111111111111',
+										spanId: '3333333333333333'
+									})),
 									{
 										...shared,
 										attributes:
@@ -453,8 +461,8 @@ it.layer(layer)(test =>
 			yield* stepsRun('0.1.2', [hour, hour + minute, hour + 2 * minute], {failed: true, name: 'Pages.read'})
 			yield* stepsRun('0.1.10', [2 * hour, 27 * hour], {failed: false, name: 'Pages.list'})
 			assert.deepStrictEqual(yield* solved, [false])
-			// The day starts over at a failure there, whichever step of the route told that successes are dropped.
-			yield* stepsRun('0.1.10', [28 * hour], {dropped: true, failed: true, name: 'Pages.read'})
+			// The day starts over at a failure there, also one another step failed before.
+			yield* stepsRun('0.1.10', [28 * hour], {dropped: true, failed: true, name: 'Pages.read', sibling: 'Pages.list'})
 			yield* stepsRun('0.1.10', [29 * hour, 52 * hour], {failed: false, name: 'Pages.list'})
 			// Neither the release it failed in nor somebody nobody knows makes the day whole.
 			yield* stepsRun('0.1.2', [54 * hour], {failed: false, name: 'Pages.list'})
