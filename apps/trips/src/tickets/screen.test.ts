@@ -162,6 +162,8 @@ it.effect(
 	Effect.fnUntraced(function* () {
 		const memory = memoryDisk()
 		MutableHashMap.set(memory.files, `${GONE}.pdf`, new Uint8Array([1]))
+		MutableHashMap.set(memory.files, `${GONE}.pdf.codes`, new Uint8Array([1]))
+		MutableHashMap.set(memory.files, `${PDF}.pdf.codes`, new Uint8Array([1]))
 		const tickets = makeTickets(memory.disk)
 		yield* tickets.keep([PDF, PASS], id =>
 			Effect.succeed(document(id, id === PASS ? 'application/vnd.apple.pkpass' : 'application/pdf'))
@@ -169,7 +171,7 @@ it.effect(
 		assert.deepStrictEqual(yield* saved(tickets), Array.sort([PDF, PASS], String.Order))
 		assert.deepStrictEqual(
 			Array.sort(MutableHashMap.keys(memory.files), String.Order),
-			Array.sort([`${PASS}.pkpass`, `${PDF}.pdf`], String.Order)
+			Array.sort([`${PASS}.pkpass`, `${PDF}.pdf`, `${PDF}.pdf.codes`], String.Order)
 		)
 
 		const short = memoryDisk({short: true})
