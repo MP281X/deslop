@@ -27,6 +27,7 @@ import {layerOrganizing} from './server.ts'
 
 import {Listing} from '#listing/server.ts'
 import {Media} from '#media/server.ts'
+import {webUrl} from '#notes/content.ts'
 import {Capture, Extraction, Image, NoteId, Organization, TagName} from '#notes/contract.ts'
 import {Runs} from '#notes/runs.ts'
 import {Notes} from '#notes/server.ts'
@@ -64,11 +65,12 @@ const serve = Effect.fnUntraced(function* (
 								image: Option.none(),
 								text: 'Intro\n\n![Chart](https://example.com/chart.png)\n\nSee [Docs](https://example.com/docs).',
 								title: 'An article',
-								url: link,
+								url: link.href,
 								video: Option.none()
 							})
 						),
-					image: () => Effect.succeed(Image.make({bytes: new Uint8Array([7]), type: 'image/png'}))
+					image: () => Effect.succeed(Image.make({bytes: new Uint8Array([7]), type: 'image/png'})),
+					resolve: webUrl
 				}),
 				Layer.mock(Organizer, {
 					choose: () =>

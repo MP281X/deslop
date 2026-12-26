@@ -23,9 +23,9 @@ import {AiGateway} from '@deslop/runtime/server/ai'
 import {MAX_TRANSCRIPTION_DURATION, NO_SPEECH, audioReader} from './audio.ts'
 
 import {CreatorCaptions, MediaError} from '#media/contract.ts'
-import type {MediaMetadata} from '#media/contract.ts'
 import {captionTracks, captionTranscript, clock, isBlocked, mediaMarkdown} from '#media/media-text.ts'
 import {Media} from '#media/server.ts'
+import type {Inspected, Opened} from '#media/server.ts'
 
 export class Transcripts extends Context.Service<Transcripts>()('@deslop/stash/transcripts/server/Transcripts', {
 	make: Effect.gen(function* () {
@@ -76,21 +76,25 @@ export class Transcripts extends Context.Service<Transcripts>()('@deslop/stash/t
 			)
 		})
 
-		const fetchCaptions = Effect.fnUntraced(function* (link: string, track: {authored: boolean; language: string}) {
+		const fetchCaptions = Effect.fnUntraced(function* (opened: Opened, track: {authored: boolean; language: string}) {
 			const work = yield* tools.workspace
-			const result = yield* tools.fetch(link, [
-				'--skip-download',
-				'--no-simulate',
-				...(track.authored ? ['--write-subs', '--no-write-auto-subs'] : ['--write-auto-subs', '--no-write-subs']),
-				'--sub-langs',
-				`^${RegExp.escape(track.language)}$`,
-				'--sub-format',
-				'vtt/srt/best',
-				'--convert-subs',
-				'vtt',
-				'-o',
-				path.join(work, 'captions')
-			])
+			const result = yield* tools.fetch(
+				opened.link,
+				[
+					'--skip-download',
+					'--no-simulate',
+					...(track.authored ? ['--write-subs', '--no-write-auto-subs'] : ['--write-auto-subs', '--no-write-subs']),
+					'--sub-langs',
+					`^${RegExp.escape(track.language)}$`,
+					'--sub-format',
+					'vtt/srt/best',
+					'--convert-subs',
+					'vtt',
+					'-o',
+					path.join(work, 'captions')
+				],
+				{opened: Option.some(opened)}
+			)
 			if (result.exitCode !== 0) {
 				if (isBlocked(result.stderr)) return {kind: 'blocked' as const}
 				return yield* MediaError.make({message: `yt-dlp cannot download captions: ${result.stderr}`})
@@ -106,7 +110,7 @@ export class Transcripts extends Context.Service<Transcripts>()('@deslop/stash/t
 			return {kind: 'wordless' as const}
 		})
 
-		const downloadAudio = Effect.fnUntraced(function* (link: string, video: Option.Option<string>, work: string) {
+		const downloadAudio = Effect.fnUntraced(function* (opened: Opened, video: Option.Option<string>, work: string) {
 			const args = [
 				'-f',
 				'bestaudio/best',
@@ -117,16 +121,17 @@ export class Transcripts extends Context.Service<Transcripts>()('@deslop/stash/t
 				path.join(work, 'audio.%(ext)s')
 			]
 			// Download the direct video first; if it fails, try the inspected page once.
+			const page = tools.fetch(opened.link, args, {opened: Option.some(opened)})
 			const download = yield* pipe(
 				video,
-				Option.filter(url => url !== link),
+				Option.filter(url => url !== opened.link),
 				Option.match({
-					onNone: () => tools.fetch(link, args),
+					onNone: () => page,
 					onSome: url =>
 						Effect.filterOrElse(
 							tools.fetch(url, args),
 							result => result.exitCode === 0,
-							() => tools.fetch(link, args)
+							() => page
 						)
 				})
 			)
@@ -147,11 +152,11 @@ export class Transcripts extends Context.Service<Transcripts>()('@deslop/stash/t
 		})
 
 		// Its listed caption tracks in turn: the first transcript, and whether a track was listed but could not be had.
-		const readCaptions = Effect.fnUntraced(function* (link: string, media: MediaMetadata) {
+		const readCaptions = Effect.fnUntraced(function* (found: Inspected) {
 			const missed = yield* Ref.make(false)
-			for (const track of captionTracks(media)) {
+			for (const track of captionTracks(found.media)) {
 				// A broken authored track must not hide a working automatic or alternate-language track.
-				const captioned = yield* fetchCaptions(link, track).pipe(Effect.scoped, Effect.result)
+				const captioned = yield* fetchCaptions(found.opened, track).pipe(Effect.scoped, Effect.result)
 				if (Result.isFailure(captioned)) {
 					yield* Ref.set(missed, true)
 					yield* Effect.logWarning('Caption track failed; trying another track or audio', captioned.failure)
@@ -169,14 +174,14 @@ export class Transcripts extends Context.Service<Transcripts>()('@deslop/stash/t
 		})
 
 		// What its audio says, or nothing when it is too short or too long to listen to.
-		const hear = Effect.fnUntraced(function* (link: string, media: MediaMetadata, video: Option.Option<string>) {
-			if (Option.exists(media.duration, seconds => Duration.isGreaterThan(seconds, MAX_TRANSCRIPTION_DURATION))) {
+		const hear = Effect.fnUntraced(function* (found: Inspected, video: Option.Option<string>) {
+			if (Option.exists(found.media.duration, seconds => Duration.isGreaterThan(seconds, MAX_TRANSCRIPTION_DURATION))) {
 				yield* Effect.logInfo('No captions, and the audio is too long to transcribe')
 				return NO_SPEECH
 			}
 
-			const audio = yield* downloadAudio(link, video, yield* tools.workspace)
-			const seconds = yield* Option.match(media.duration, {
+			const audio = yield* downloadAudio(found.opened, video, yield* tools.workspace)
+			const seconds = yield* Option.match(found.media.duration, {
 				onNone: () => tools.lengthOf(audio),
 				onSome: Effect.succeedSome
 			})
@@ -191,10 +196,10 @@ export class Transcripts extends Context.Service<Transcripts>()('@deslop/stash/t
 		})
 
 		const transcribe = Effect.fnUntraced(function* <E, R>(
-			found: {readonly media: MediaMetadata; readonly url: string},
+			found: Inspected,
 			hearing: Effect.Effect<Option.Option<string>, E, R>
 		) {
-			const captions = yield* readCaptions(found.url, found.media)
+			const captions = yield* readCaptions(found)
 			if (Option.isSome(captions.text)) return captions.text
 			const heard = yield* hearing
 			// A listed caption track proves someone speaks, so hearing nothing after one could not be had, also because the audio is too long, is not silence.
@@ -205,13 +210,11 @@ export class Transcripts extends Context.Service<Transcripts>()('@deslop/stash/t
 		})
 
 		return {
+			// What a video says, from its page as it is opened.
 			read: Effect.fn('Transcripts.read')(
-				function* (link: string, video: Option.Option<string>) {
-					const found = yield* tools.inspect(link, video)
-					return {
-						info: mediaMarkdown(found.media, link),
-						transcript: yield* transcribe(found, hear(found.url, found.media, video))
-					}
+				function* (link: string, video: Option.Option<string>, inspected: Effect.Effect<Inspected, MediaError>) {
+					const found = yield* inspected
+					return {info: mediaMarkdown(found.media, link), transcript: yield* transcribe(found, hear(found, video))}
 				},
 				Effect.scoped,
 				tools.withProcesses,

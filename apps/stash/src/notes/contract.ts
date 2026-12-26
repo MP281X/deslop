@@ -243,6 +243,8 @@ export class Extraction extends Schema.Class<Extraction, {readonly brand: unique
 	author: Schema.Option(Schema.String),
 	// The picture that stands for the post where its Markdown holds none.
 	image: Schema.Option(Schema.String),
+	// The post's own words, where its title only says who posted it.
+	opening: Schema.Option(Schema.String).pipe(Schema.withConstructorDefault(Effect.succeedNone)),
 	text: Schema.String,
 	title: Schema.String,
 	url: Schema.String,

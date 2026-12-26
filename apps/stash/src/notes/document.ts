@@ -3,6 +3,8 @@ import {Array, Function, Option, String, pipe} from 'effect'
 import {quoteOf} from './content.ts'
 import type {Note} from './contract.ts'
 
+import {STILLS_MISSING} from '#sources/document.ts'
+
 // The note an agent reads first: what the AI wrote of the post, under its address and the owner's own words. None until it is written.
 export function writtenOf(note: Note) {
 	return Option.map(note.note, written =>
@@ -11,6 +13,8 @@ export function writtenOf(note: Note) {
 				`# ${note.title}`,
 				Option.getOrElse(note.url, Function.constant('')),
 				...(Option.isSome(note.url) ? pipe(note.text, String.split('\n'), Array.map(quoteOf)) : []),
+				// What the note could not be written from.
+				Option.exists(note.document, String.includes(STILLS_MISSING)) ? STILLS_MISSING : '',
 				note.summary,
 				written
 			],

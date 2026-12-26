@@ -232,6 +232,16 @@ export const noteWrites = Effect.fnUntraced(function* (sql: SqlClient.SqlClient,
 	}, Reactivity.mutation(CHANGED))
 
 	return {
+		// A note being read for the first time goes by its page's own title until it has one of the AI's.
+		entitle: Effect.fnUntraced(
+			function* (id: NoteId, title: string) {
+				yield* sql`UPDATE notes SET title = ${title} WHERE id = ${id} AND status = 'organizing'`
+				yield* reindex(id)
+			},
+			sql.withTransaction,
+			Reactivity.mutation(CHANGED),
+			asNotesError
+		),
 		// The end of a run that failed, unless the note changed or was read since it started. It is asked again after ten minutes, then twenty and forty, and never where asking cannot help.
 		fail: Effect.fnUntraced(
 			function* (id: NoteId, end: {failure: Failure; issue: string}, text: string) {
@@ -247,6 +257,9 @@ export const noteWrites = Effect.fnUntraced(function* (sql: SqlClient.SqlClient,
 		),
 		findNote,
 		findSaved,
+		// The first pictures of a note being read for the first time.
+		illustrate: (note: Note, staged: Option.Option<Staged>) =>
+			pictures.replace(note, staged).pipe(sql.withTransaction, Reactivity.mutation(CHANGED), asNotesError),
 		// A new note is searchable and waits to be read from the transaction that saves it.
 		insertNote: Effect.fnUntraced(function* (note: ReturnType<typeof newNote>) {
 			return yield* Note.insert.makeEffect(note).pipe(
