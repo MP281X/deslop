@@ -58,6 +58,10 @@
 	display: none;
 	transition: display 300ms allow-discrete;
 }
+/* It would show through one. */
+.ui-tile[data-dimmed] .ui-tile-wait {
+	transition: none;
+}
 
 /* A picture that is missing leaves what it is. */
 .ui-tile-words {
@@ -70,7 +74,7 @@
 	text-align: center;
 	overflow-wrap: anywhere;
 
-	> span:last-child {
+	> span:not(.ui-mark) {
 		display: -webkit-box;
 		overflow: hidden;
 		-webkit-box-orient: vertical;
