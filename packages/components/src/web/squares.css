@@ -196,3 +196,7 @@
 		color: var(--muted);
 	}
 }
+/* A list's 32px mark fits four and a half mono characters. Keep its full gap to the name. */
+.ui-row:not([data-beside]) > .ui-mark[data-reading]::after {
+	transform: scaleX(min(1, 4.5 / var(--characters)));
+}

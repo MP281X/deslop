@@ -10,6 +10,17 @@ import {Hour} from '#src/shared/wall.ts'
 
 const ENDS = ['pointerup', 'pointercancel', 'scroll', 'resize', 'blur', 'visibilitychange', 'focusout']
 
+const dollars = new Intl.NumberFormat('en', {maximumSignificantDigits: 3, notation: 'compact'})
+
+function listReading(value: string) {
+	const text = String.replace(value, '~', '')
+	if (!String.startsWith(text, '$') || text.length <= 5) return text
+	return Option.match(Number.parse(String.slice(text, 1)), {
+		onNone: () => text,
+		onSome: amount => `$${dollars.format(amount)}`
+	})
+}
+
 // Measure the rows once on entry. Only the small overlays change while the pointer moves.
 const CompareHours = Mount.make(
 	'CompareWallHours',
@@ -94,10 +105,10 @@ const CompareHours = Mount.make(
 						'aria-description',
 						`${reading.time}, ${String.isEmpty(reading.value) ? 'No reading' : reading.value}`
 					)
-					row.firstElementChild?.setAttribute(
-						'data-reading',
-						String.isNonEmpty(reading.value) ? String.replace(Hour.short(reading.value), '\u00A0', '') : '—'
-					)
+					const short = String.isNonEmpty(reading.value) ? String.replace(Hour.short(reading.value), '\u00A0', '') : '—'
+					const label = row.hasAttribute('data-beside') ? short : listReading(short)
+					row.style.setProperty('--characters', `${label.length}`)
+					row.firstElementChild?.setAttribute('data-reading', label)
 				})
 			}
 			function indexOf(target: unknown) {
