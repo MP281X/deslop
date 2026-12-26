@@ -218,7 +218,7 @@ const answer = Effect.fnUntraced(function* (
 			onSome: offset => ` The text goes on. Read again with textOnly=true and offset=${offset}.`
 		})
 		yield* output([
-			Prompt.makePart('text', {text: chunk}),
+			...(String.isNonEmpty(chunk) ? [Prompt.makePart('text', {text: chunk})] : []),
 			Prompt.makePart('text', {
 				text: `Pictures on the page: ${input.skipped}. Read again without textOnly to see pictures or video stills.${more}`
 			})
