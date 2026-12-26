@@ -307,17 +307,21 @@ struct WallView: ExpoSwiftUI.View {
       return (tile: tile, leads: leads, id: slotId(tile, leads: leads))
     }
     let closed = entries.map(\.tile).filter { $0.id != beside }
-    return WallLayout(plan: plan, pages: closed.count(where: \.page), small: closed.count(where: \.small), opens: !beside.isEmpty) {
+    let margin: CGFloat = 10
+    return WallLayout(
+      plan: plan, pages: closed.count(where: \.page), small: closed.count(where: \.small), opens: !beside.isEmpty,
+      fold: pose?.fold.map { $0 - margin }
+    ) {
       ForEach(entries, id: \.id) { entry in
         tileView(entry.tile, leads: entry.leads)
           .zIndex(entry.tile.id == beside || entry.tile.id == tapped ? 2 : entry.leads ? 1 : 0)
           .transition(.opacity)
-          .hingeSecondHalf(active: wide)
+          .hingeSecondHalf()
       }
     }
-    .padding(.horizontal, 10)
+    .padding(.horizontal, margin)
     .padding(.vertical, 12)
-    .hingePage(active: wide)
+    .hingePage(fold: pose?.fold)
   }
 
   // What the hand feels as the wall turns to trouble or comes back from it.
@@ -501,12 +505,13 @@ struct SmallPlan {
   }
 }
 
-// The tiles fill the screen whatever its size: the lead takes its piece at the start, the rest the free cells after it, and the last one what is left. The pages and then the small ones stand under them, and beside an opened one, which keeps the whole height.
+// The tiles fill the screen whatever its size: the lead takes its piece at the start, the rest the free cells after it, and the last one what is left. The pages and then the small ones stand under them, and beside an opened one, which keeps the whole height and ends half a gap before the fold.
 private struct WallLayout: Layout {
   let plan: WallPlan
   let pages: Int
   let small: Int
   let opens: Bool
+  let fold: CGFloat?
   private let gap = SmallPlan.gap
 
   func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
@@ -520,17 +525,20 @@ private struct WallLayout: Layout {
     let down = opens && beside > 0 ? max(1, (large + beside - 2) / beside) : plan.lead.down
     let filled = plan.lead.across * down + large - 1
     let rows = max(1, (filled + plan.columns - 1) / plan.columns)
-    let width = (bounds.width - gap * CGFloat(plan.columns - 1)) / CGFloat(plan.columns)
-    let left = opens ? CGFloat(plan.lead.across) * (width + gap) : 0
+    let share = (bounds.width + gap) / CGFloat(plan.columns)
+    let first = opens && beside > 0 ? fold.map { $0 + gap / 2 } : nil
+    let lead = first ?? CGFloat(plan.lead.across) * share
+    let width = (first.map { (bounds.width + gap - $0) / CGFloat(beside) } ?? share) - gap
+    let left = opens ? lead : 0
     let under = SmallPlan(count: small, width: bounds.width - left)
     let lower = SmallPlan(count: pages, most: 3)
     // The fewer of them share a row, the lower it is, so none is larger than one of the others.
-    let share = min(0.66, max(0.45, 0.66 * CGFloat(lower.across) / CGFloat(max(1, opens ? beside : plan.columns))))
-    let heights = under.heights(in: bounds.height, large: rows, pages: lower.rows, share: share)
+    let lowered = min(0.66, max(0.45, 0.66 * CGFloat(lower.across) / CGFloat(max(1, opens ? beside : plan.columns))))
+    let heights = under.heights(in: bounds.height, large: rows, pages: lower.rows, share: lowered)
     let cell = CGSize(width: width, height: heights.large)
     let free = (0..<rows * plan.columns).map { (column: $0 % plan.columns, row: $0 / plan.columns) }
       .filter { $0.column >= plan.lead.across || $0.row >= down }
-    let page = heights.large * share
+    let page = heights.large * lowered
     let foot = bounds.minY + CGFloat(rows) * (cell.height + gap)
     func stand(_ views: Subviews.SubSequence, _ plan: SmallPlan, height: CGFloat, top: CGFloat) {
       for (at, view) in views.enumerated() {
@@ -546,10 +554,11 @@ private struct WallLayout: Layout {
       let (column, row) = leads ? (0, 0) : free[at - 1]
       let across = leads ? plan.lead.across : at == large - 1 ? plan.columns - column : 1
       let tall = leads ? down : 1
+      let start = column < plan.lead.across ? CGFloat(column) * share : lead + CGFloat(column - plan.lead.across) * (cell.width + gap)
       view.place(
-        at: CGPoint(x: bounds.minX + CGFloat(column) * (cell.width + gap), y: bounds.minY + CGFloat(row) * (cell.height + gap)),
+        at: CGPoint(x: bounds.minX + start, y: bounds.minY + CGFloat(row) * (cell.height + gap)),
         proposal: ProposedViewSize(
-          width: cell.width * CGFloat(across) + gap * CGFloat(across - 1),
+          width: leads ? lead - gap : (cell.width + gap) * CGFloat(across) - gap,
           height: leads && opens ? bounds.height : cell.height * CGFloat(tall) + gap * CGFloat(tall - 1)))
     }
   }
@@ -648,7 +657,7 @@ struct TileFace: View {
         .frame(maxWidth: low ? size.width * 0.82 : nil, alignment: .leading)
         Spacer(minLength: 0)
         if let cells = tile.cells {
-          Squares(cells: cells, color: tile.color, onRed: red).frame(width: size.width * 0.89)
+          Squares(cells: cells, color: tile.color, onRed: red).frame(width: min(size.width * 0.89, size.height * 2.4))
         } else {
           TileDay(hours: tile.hours, color: tile.color, bins: size.width < 140 ? 12 : 24, onRed: red)
             .frame(width: size.width * 0.82, height: min(size.height * 0.2, size.width * 0.32))

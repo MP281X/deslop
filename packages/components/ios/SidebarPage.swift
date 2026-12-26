@@ -307,6 +307,8 @@ public struct PagePose {
   public let open: Bool
   // Open and wider than tall.
   public let wide: Bool
+  // Where the phone folds, from the page's leading edge beside its strip, while it is open sideways.
+  public let fold: CGFloat?
   // Half open on a table, with the hinge running across the middle.
   public let tabletop: Bool
   // The window's shape, and the side its strip is on.
@@ -332,6 +334,7 @@ public struct PagePose {
     self.size = size
     self.insets = insets
     wide = open && bounds.size.width > bounds.size.height
+    fold = wide ? bounds.fold : nil
     leading = insets.leading > insets.trailing
     strip = open && !wide ? nil : insets.strip
     window = "\(Int(size.width.rounded()))x\(Int(size.height.rounded())) \(leading)"

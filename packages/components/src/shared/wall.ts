@@ -560,7 +560,7 @@ function shape(columns: number, across = 1, down = 1) {
 
 function columnsOf(count: number, options: Stand) {
 	if (count <= 1) return shape(1)
-	if (options.opened) return shape(5, 3, Number.max(1, Math.ceil(Number.decrement(count) / 2)))
+	if (options.opened) return shape(4, 2, Number.max(1, Math.ceil(Number.decrement(count) / 2)))
 	if (options.troubled) {
 		const narrow = [shape(3, 2), shape(3, 3), shape(3, 2, 2)] as const
 		return evenest(count, options.wide ? [shape(4, 2), shape(4, 3), shape(4, 2, 2), ...narrow] : narrow)
@@ -575,7 +575,7 @@ function columnsOf(count: number, options: Stand) {
 	return evenest(count, count > 4 ? [shape(3), shape(2), shape(3, 3), shape(2, 2)] : [shape(2), shape(2, 2)])
 }
 
-// The first tile takes what the others would leave over, so they are all of one size and none is wide by chance: what needs a look at least two columns. `wide` is an open Duo or a desktop, where an opened tile stands beside the rest.
+// The first tile takes what the others would leave over, so they are all of one size and none is wide by chance: what needs a look at least two columns. `wide` is an open Duo or a desktop, where an opened tile takes one half and the rest the other.
 export function planOf(count: number, options: Stand) {
 	return columnsOf(count, {...options, opened: options.opened && options.wide})
 }
