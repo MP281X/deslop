@@ -98,6 +98,8 @@ struct TileOutline: Shape, Equatable {
   // How round a slanted panel's corners are.
   private static let round: CGFloat = 12
   let isSlanted: Bool
+  // The middle of what shows of it, as shares of the frame.
+  let centre: UnitPoint
   typealias Corner = AnimatablePair<CGFloat, CGFloat>
 
   // Clockwise from the top left, as shares of the frame.
@@ -109,6 +111,7 @@ struct TileOutline: Shape, Equatable {
 
   init(_ panel: TileShape.Panel?) {
     isSlanted = panel != nil
+    centre = panel.map { UnitPoint(x: $0.centre.x, y: $0.centre.y) } ?? .center
     let points = panel?.corners.map { Corner($0.x, $0.y) } ?? []
     let all = points.count == 4 ? points : [Corner(0, 0), Corner(1, 0), Corner(1, 1), Corner(0, 1)]
     corners = AnimatablePair(AnimatablePair(all[0], all[1]), AnimatablePair(all[2], all[3]))

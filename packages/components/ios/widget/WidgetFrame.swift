@@ -508,6 +508,8 @@ struct PicturesScene: WidgetScene {
 struct PictureView: View {
   let picture: PicturesScene.Picture
   let data: Data?
+  // Where the sign of a missing picture stands instead of the name.
+  var centre: CGPoint?
   @Environment(\.stamped) private var stamped
 
   var body: some View {
@@ -517,6 +519,8 @@ struct PictureView: View {
           if let image = data.flatMap(UIImage.init(data:)) {
             // Grey on a tinted Home Screen, as every app's icon is.
             Image(uiImage: image).resizable().widgetAccentedRenderingMode(.accentedDesaturated).scaledToFill()
+          } else if let centre {
+            Image(systemName: "photo.slash").foregroundStyle(.secondary).position(centre)
           } else {
             GeometryReader { room in
               let place = room.frame(in: .named("widget"))

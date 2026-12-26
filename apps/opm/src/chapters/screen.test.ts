@@ -32,7 +32,7 @@ import {
 } from './screen.ts'
 import {PlannedTurn, placesOf} from './shared.ts'
 
-import {OpmRoute} from '#library/screen.ts'
+import {OpmRoute, indexLibrary} from '#library/screen.ts'
 import {
 	chaptersScreen,
 	imageOf,
@@ -70,6 +70,7 @@ function entry(chapter: ReadingChapter) {
 	return ChapterEntry.make(
 		Struct.assign(chapter, {
 			cover: Option.some(chapter.pages[0]),
+			gone: [],
 			pageCount: chapter.pages.length,
 			postedAt: Option.none(),
 			title: ''
@@ -392,6 +393,27 @@ it('keeps the saved place until visible art loads, and disregards a late load af
 	const ready = visibleSaves(imageOf(next, {aspect: 0.7, index: 2, src: '253/3'}))
 	assert.deepStrictEqual(ready.updates, [turnSave(0, 2)])
 	assert.isEmpty(visibleSaves(ready.model).updates)
+})
+
+it('reads on past a page that is gone, as this device or the server heard, and saves the turn to it', () => {
+	const chapter = manga(253, ['253/1', '253/2', '253/3'])
+	const known = {...open(chapter), gone: HashSet.make('253/2')}
+	const listed = {
+		...open(chapter),
+		library: indexLibrary([ChapterEntry.make(Struct.assign(entry(chapter), {gone: ['253/2']}))])
+	}
+	for (const model of [known, listed]) {
+		const saved = visibleSaves(moved(imageOf(model, {aspect: 0.7, index: 0, src: '253/1'}), 1))
+		assert.deepStrictEqual(saved.updates, [turnSave(0, 1)])
+		assert.deepStrictEqual(
+			pipe(
+				chaptersScreen(saved.model, DateTime.makeUnsafe(0)).turns,
+				Array.flatMap(Struct.get('pages')),
+				Array.map(Struct.get('gone'))
+			),
+			[false, true, false]
+		)
+	}
 })
 
 function firstPage(model: Model) {

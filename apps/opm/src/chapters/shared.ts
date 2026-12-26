@@ -130,6 +130,6 @@ export class PageDevice extends Context.Service<
 
 export class PageDeviceError extends Schema.TaggedError<PageDeviceError, {readonly brand: unique symbol}>()(
 	'PageDeviceError',
-	// Whether the page's host answered without it, as a dead page does, rather than being out of reach.
+	// Whether the page's host says it does not have it, rather than being out of reach or in trouble.
 	{cause: Schema.Defect(), refused: Schema.Boolean}
 ) {}

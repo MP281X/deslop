@@ -145,6 +145,8 @@ function rowOf(
 		spoken: Array.join([title, word, ...facts], ', '),
 		state,
 		title,
+		// Its cover did not come and is not asked for yet.
+		waits: false,
 		// Whether it is new or read, or the page it is at.
 		word
 	}
@@ -216,24 +218,32 @@ function shelve(shelves: Shelves, section: SectionId, query: string) {
 
 const cachedShelves = new WeakMap<Shelves['manga'], {readonly asked: readonly unknown[]; readonly shelf: Shelf}>()
 
-// A section's covers: the part read chapter read last leads, then what is new, then the rest; each chapter once. A search lists what it matches across both series instead. Art that failed is left out. The same rows, search and failures are the same shelf, so a page turned over the list does not draw it again.
-export function shelfOf(shelves: Shelves, section: SectionId, search: string, failed: HashSet.HashSet<string>) {
+// A section's covers: the part read chapter read last leads, then what is new, then the rest; each chapter once. A search lists what it matches across both series instead. A cover that is gone is left out. The same rows, search and pictures are the same shelf, so a page turned over the list does not draw it again.
+export function shelfOf(
+	shelves: Shelves,
+	section: SectionId,
+	search: string,
+	pictures: {readonly failed: HashSet.HashSet<string>; readonly gone: HashSet.HashSet<string>}
+) {
 	const query = String.trim(search)
 	const both = section === 'chapters' || String.isNonEmpty(query)
 	const listed = both ? shelves.manga : shelves[section]
-	const asked = [both && shelves.webcomic, section, query, failed]
+	const asked = [both && shelves.webcomic, section, query, pictures.failed, pictures.gone]
 	const cached = cachedShelves.get(listed)
 	if (Predicate.isNotUndefined(cached) && Array.every(asked, (part, at) => part === cached.asked[at])) {
 		return cached.shelf
 	}
 	const found = shelve(shelves, section, query)
 	// By name in a record, as hashing the address of every cover is slow on a phone.
-	const lost = Record.fromIterableBy(failed, Function.identity)
+	const failed = Record.fromIterableBy(pictures.failed, Function.identity)
+	const gone = Record.fromIterableBy(pictures.gone, Function.identity)
 	const shelf = {
 		...found,
-		rows: Array.map(found.rows, row =>
-			Predicate.isNotUndefined(row.cover) && Record.has(lost, row.cover) ? {...row, cover: undefined} : row
-		)
+		rows: Array.map(found.rows, row => {
+			if (Predicate.isUndefined(row.cover)) return row
+			if (Record.has(gone, row.cover)) return {...row, cover: undefined}
+			return Record.has(failed, row.cover) ? {...row, waits: true} : row
+		})
 	}
 	cachedShelves.set(listed, {asked, shelf})
 	return shelf

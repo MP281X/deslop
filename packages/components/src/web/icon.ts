@@ -38,6 +38,7 @@ import hardDriveSvg from '@phosphor-icons/core/regular/hard-drive.svg'
 import hardDrivesSvg from '@phosphor-icons/core/regular/hard-drives.svg'
 import heartSvg from '@phosphor-icons/core/regular/heart.svg'
 import houseSvg from '@phosphor-icons/core/regular/house.svg'
+import imageBrokenSvg from '@phosphor-icons/core/regular/image-broken.svg'
 import imageSvg from '@phosphor-icons/core/regular/image.svg'
 import imagesSvg from '@phosphor-icons/core/regular/images.svg'
 import keySvg from '@phosphor-icons/core/regular/key.svg'
@@ -131,6 +132,7 @@ const images = {
 	phone: embedded(phoneSvg),
 	photo: embedded(imageSvg),
 	'photo.on.rectangle.angled': embedded(imagesSvg),
+	'photo.slash': embedded(imageBrokenSvg),
 	printer: embedded(printerSvg),
 	'questionmark.folder': embedded(folderSimpleDashedSvg),
 	'rectangle.portrait.and.arrow.right': embedded(signOutSvg),

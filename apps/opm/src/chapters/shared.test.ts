@@ -79,6 +79,7 @@ function rowFor(chapter: ReadingChapter, page: number) {
 				ChapterEntry.make(
 					Struct.assign(chapter, {
 						cover: Option.none(),
+						gone: [],
 						pageCount: chapter.pages.length,
 						postedAt: Option.none(),
 						title: ''

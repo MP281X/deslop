@@ -1,4 +1,18 @@
-import {Array, Context, DateTime, Duration, Effect, Layer, Option, Queue, Schema, Stream, Struct, pipe} from 'effect'
+import {
+	Array,
+	Context,
+	DateTime,
+	Duration,
+	Effect,
+	HashSet,
+	Layer,
+	Option,
+	Queue,
+	Schema,
+	Stream,
+	Struct,
+	pipe
+} from 'effect'
 
 import {Digest} from 'effect/crypto'
 import {Reactivity} from 'effect/reactivity'
@@ -8,7 +22,16 @@ import {layerMigrations} from '@deslop/runtime/server/migrations'
 import {everySoOften} from '@deslop/runtime/server/rounds'
 
 import {makeCatalogue, readable} from './catalogue.ts'
-import {Chapter, ChapterIdentity, ChapterRepair, ChaptersError, SourceKind, SourceRest} from './contract.ts'
+import {
+	Chapter,
+	ChapterIdentity,
+	ChapterRepair,
+	ChaptersError,
+	GonePage,
+	SourceKind,
+	SourceRest,
+	keyOf
+} from './contract.ts'
 import {makeDiscovery} from './discovery.ts'
 import {migrations, readingMigrations} from './migrations.ts'
 
@@ -27,6 +50,7 @@ const RESTS = {indexes: Duration.hours(6), readers: Duration.minutes(63)}
 export class Chapters extends Context.Service<Chapters>()('@deslop/opm/chapters/server/Chapters', {
 	make: Effect.gen(function* () {
 		const sql = yield* SqlClient.SqlClient
+		const reactivity = yield* Reactivity.Reactivity
 		const discovery = yield* makeDiscovery
 		const repairs = yield* Queue.sliding<void>(1)
 		const catalogueReads = yield* makeCatalogue
@@ -38,7 +62,25 @@ export class Chapters extends Context.Service<Chapters>()('@deslop/opm/chapters/
 				SELECT series, number FROM chapters
 				WHERE series = ${request.chapter.series} AND number = ${request.chapter.number}
 				AND EXISTS (SELECT 1 FROM json_each(chapters.pages) WHERE value = ${request.src})
+				AND NOT EXISTS (SELECT 1 FROM gone_pages WHERE src = ${request.src})
 			`
+		})
+		const gonePages = Effect.flatMap(
+			sql`
+				SELECT series, number, src FROM chapters
+				JOIN json_each(CASE WHEN json_valid(pages) THEN pages ELSE '[]' END) AS page
+				JOIN gone_pages ON gone_pages.src = page.value
+			`,
+			readable(Schema.Struct({...ChapterIdentity.fields, ...GonePage.fields}))
+		)
+		const goneAddresses = SqlSchema.findAll({
+			Request: Schema.Void,
+			Result: GonePage.select,
+			execute: () => sql`SELECT src FROM ${sql(GonePage.table)}`
+		})
+		// Noted for good, so its host is never asked for it again, and shown as missing.
+		const lose = Effect.fn('Chapters.lose')(function* (src: string) {
+			yield* reactivity.mutation(['chapters'], sql`INSERT INTO gone_pages (src) VALUES (${src}) ON CONFLICT DO NOTHING`)
 		})
 		const insertChapter = SqlSchema.void({
 			Request: Chapter.insert,
@@ -68,15 +110,21 @@ export class Chapters extends Context.Service<Chapters>()('@deslop/opm/chapters/
 		const sync = Effect.gen(function* () {
 			const now = yield* DateTime.now
 			const rested = Array.map(yield* resting(now), Struct.get('kind'))
-			// A page that a round replaced meanwhile is no news.
+			// A page that a round replaced meanwhile is no news, nor is one known to be gone.
 			const dead = yield* discovery.dead(page => Effect.map(reportedPage(page), Option.isSome))
+			for (const page of dead) yield* lose(page.src)
 			if (Array.contains(rested, 'readers') && Array.isReadonlyArrayEmpty(dead)) return false
 			// A dead page has the readers read early, which counts as their hour's read. The indexes only fill what they lack, so they are read with them, never alone.
 			const due = Array.difference(SourceKind.literals, Array.difference(rested, ['readers']))
 			const current = yield* saved
 			// Noted before a site is asked, so storage that fails asks none again. Also a site that does not answer rests, as it is asked three times.
 			for (const kind of due) yield* rest(SourceRest.make({kind, until: DateTime.addDuration(now, RESTS[kind])}))
-			const round = yield* discovery.round(current, due, dead)
+			// With the indexes, every page that is gone is looked for elsewhere.
+			const lost = Array.contains(due, 'indexes')
+				? Array.map(yield* gonePages, page => ChapterRepair.make({chapter: keyOf(page), src: page.src}))
+				: dead
+			const gone = HashSet.fromIterable(Array.map(yield* goneAddresses(), Struct.get('src')))
+			const round = yield* discovery.round(current, due, lost, gone)
 			const changed = Array.isReadonlyArrayNonEmpty(round.fresh) || Array.isReadonlyArrayNonEmpty(round.revisions)
 			const changes = Effect.gen(function* () {
 				for (const chapter of round.fresh) yield* insertChapter(chapter)
@@ -129,7 +177,7 @@ export class Chapters extends Context.Service<Chapters>()('@deslop/opm/chapters/
 			sync
 		)
 
-		return {...catalogueReads, repair}
+		return {...catalogueReads, lose, repair}
 	})
 }) {
 	// The reading ledger points at the chapters, so it runs after theirs.

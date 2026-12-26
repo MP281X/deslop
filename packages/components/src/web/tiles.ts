@@ -15,9 +15,15 @@ import {RowLink} from './menu.ts'
 import {MASONRY_GAP, masonry, masonryFoot} from '#src/shared/masonry.ts'
 import type {Press, TileBadgeOptions} from '#src/shared/model.ts'
 import {panelPage} from '#src/shared/panels.ts'
+import {STATE_SYMBOLS} from '#src/shared/sections.ts'
 
 // Drawn at once for each column, more than a screen's worth.
 const FIRST_TILES = 20
+
+// Where a picture will be, until it draws.
+function waiting<M>(h: Html.H<M>) {
+	return h.span.class('ui-tile-wait').attr('aria-hidden', 'true').children(h.span.class('ui-spinner'))
+}
 
 // How many columns the pane fits, and how many tiles are drawn: the first screens at once, the rest right after them.
 export type Drawn = {readonly columns: number; readonly tiles: number}
@@ -44,7 +50,9 @@ export type TileOptions<M> = {
 	readonly sizes?: string | undefined
 	readonly src: Option.Option<string>
 	// What it is, where there is no picture to say so.
-	readonly title: string
+	readonly title?: string | undefined
+	// Set where a picture on its way or gone says so; true once it just failed, and is not to be asked for now.
+	readonly waits?: boolean | undefined
 }
 
 function numberIn(attribute: Option.Option<string>) {
@@ -73,6 +81,13 @@ function stopAtOne(links: readonly HTMLElement[]) {
 	for (const link of links) {
 		const tabIndex = link === Option.getOrElse(stop, () => links[0]) ? 0 : -1
 		if (link.tabIndex !== tabIndex) link.tabIndex = tabIndex
+	}
+}
+
+// What stands for a picture on its way goes once it draws.
+function drew(event: Event) {
+	if (event.target instanceof HTMLImageElement && event.target.nextElementSibling?.className === 'ui-tile-wait') {
+		event.target.setAttribute('data-drawn', '')
 	}
 }
 
@@ -284,6 +299,7 @@ const TilesInput = Mount.makeStream('DeslopTilesInput', {args: {}}, (node: HTMLE
 		measure()
 		const resized = new ResizeObserver(measure)
 		resized.observe(node)
+		node.addEventListener('load', drew, {capture: true, passive: true})
 		node.addEventListener('keydown', onKeyDown)
 		document.addEventListener('focusin', focusIn)
 		node.addEventListener('focusout', unfocused)
@@ -293,6 +309,7 @@ const TilesInput = Mount.makeStream('DeslopTilesInput', {args: {}}, (node: HTMLE
 			drawn.disconnect()
 			changed.disconnect()
 			resized.disconnect()
+			node.removeEventListener('load', drew, {capture: true})
 			node.removeEventListener('keydown', onKeyDown)
 			document.removeEventListener('focusin', focusIn)
 			node.removeEventListener('focusout', unfocused)
@@ -334,23 +351,33 @@ function drawTile<M>(
 					h.span
 						.class('ui-tile-cover')
 						.children(
-							Option.match(tile.src, {
-								onNone: () => h.span.class('ui-tile-words').children(tile.mark, h.span.children(tile.title)),
-								onSome: src =>
-									tile.lost(
-										h.img
-											.key(src)
-											.attrs({
-												alt: '',
-												decoding: 'async',
-												loading: 'lazy',
-												referrerpolicy: 'no-referrer',
-												sizes: Predicate.isUndefined(tile.sizes) ? undefined : `${Math.ceil(place.wide * 100)}vw`,
-												src,
-												srcset: tile.sizes
-											}),
-										'error'
-									)
+							...Option.match(tile.src, {
+								onNone: () => [
+									h.span
+										.class('ui-tile-words')
+										.children(
+											Predicate.isUndefined(tile.waits) ? tile.mark : Icon(h, STATE_SYMBOLS.picture, 20),
+											Predicate.isNotUndefined(tile.title) && h.span.children(tile.title)
+										)
+								],
+								onSome: src => [
+									tile.waits !== true &&
+										tile.lost(
+											h.img
+												.key(src)
+												.attrs({
+													alt: '',
+													decoding: 'async',
+													loading: 'lazy',
+													referrerpolicy: 'no-referrer',
+													sizes: Predicate.isUndefined(tile.sizes) ? undefined : `${Math.ceil(place.wide * 100)}vw`,
+													src,
+													srcset: tile.sizes
+												}),
+											'error'
+										),
+									Predicate.isNotUndefined(tile.waits) && waiting(h).key('wait')
+								]
 							}),
 							Predicate.isNotUndefined(tile.badge) &&
 								h.b
@@ -417,6 +444,8 @@ export function panelLayout(count: number): TileLayout {
 				Array.take(drawn.tiles),
 				Array.map(panel => ({
 					style: {
+						'--centre-x': `${panel.centre.x * 100}%`,
+						'--centre-y': `${panel.centre.y * 100}%`,
 						'--height': `${panel.box.height}`,
 						'--mark-right': `${panel.mark.x * 100}%`,
 						'--mark-top': `${panel.mark.y * 100}%`,
@@ -482,8 +511,12 @@ export function Tiles<M, A extends {readonly id: string}>(
 	})
 }
 
-// The same page while its pictures are on their way.
-export function TileBones<M>(h: Html.H<M>, layout: TileLayout, key = 'tiles') {
+// The same page until it is known what it holds; `pictures` where that is a picture each.
+export function TileBones<M>(
+	h: Html.H<M>,
+	layout: TileLayout,
+	options: {readonly key?: string; readonly pictures?: boolean} = {}
+) {
 	return h.div
 		.key('bones')
 		.class('ui-bones')
@@ -491,7 +524,7 @@ export function TileBones<M>(h: Html.H<M>, layout: TileLayout, key = 'tiles') {
 		.children(
 			h.span.key('label').class('ui-hidden').children('Loading'),
 			TileColumns(h, {
-				key,
+				key: options.key ?? 'tiles',
 				props: {},
 				view: tiles => {
 					const page = pageOf(h, tiles.drawn, layout)
@@ -501,7 +534,13 @@ export function TileBones<M>(h: Html.H<M>, layout: TileLayout, key = 'tiles') {
 						.attrs({'aria-hidden': 'true', 'data-count': page.count})
 						.children(
 							page.grid.children(
-								Array.map(page.tiles, tile => h.span.key(`${tile.index}`).class('ui-tile-cover').style(tile.style))
+								Array.map(page.tiles, tile =>
+									h.span
+										.key(`${tile.index}`)
+										.class('ui-tile-cover')
+										.style(tile.style)
+										.children(options.pictures === true && waiting(h))
+								)
 							)
 						)
 				}

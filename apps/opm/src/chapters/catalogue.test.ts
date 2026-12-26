@@ -1,12 +1,12 @@
 import {assert, it} from '@effect/vitest'
 
-import {Array, Effect, Layer, Option, Stream, Struct} from 'effect'
+import {Array, Effect, Layer, Option, Schema, Stream, Struct} from 'effect'
 
 import {Digest} from 'effect/crypto'
 
 import {layerMemoryStore} from '@deslop/runtime/server/store'
 
-import {makeCatalogue, readable} from './catalogue.ts'
+import {EntryRow, makeCatalogue, readable} from './catalogue.ts'
 import {CatalogueEvent, ReadingPosition} from './contract.ts'
 import {Chapters} from './server.ts'
 
@@ -22,6 +22,17 @@ it.effect(
 		assert.deepStrictEqual(Array.map(read, Struct.get('number')), [0, 236.5])
 	})
 )
+
+it('gives no cover to a chapter whose first page is gone', () => {
+	const covers = Array.map(
+		['', '\\"b\\"', '\\"a\\"'],
+		gone =>
+			Schema.decodeSync(Schema.fromJsonString(EntryRow))(
+				`{"cover":"a","gone":"[${gone}]","number":3,"pageCount":2,"postedAt":null,"series":"manga","title":""}`
+			).cover
+	)
+	assert.deepStrictEqual(covers, [Option.some('a'), Option.some('a'), Option.none()])
+})
 
 it.layer(Layer.merge(Layer.provideMerge(Chapters.migrations, layerMemoryStore), Digest.layerWebCrypto))(test => {
 	test.effect(

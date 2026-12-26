@@ -61,6 +61,8 @@ struct TileShape: Decodable, Equatable {
     }
 
     let box: Box
+    // The middle of what shows between its slants, as shares of the box.
+    let centre: Point
     // Clockwise from the top left, as shares of the box.
     let corners: [Point]
     // How far a mark stands from its right and top to clear the slants, as shares of it.
@@ -70,6 +72,7 @@ struct TileShape: Decodable, Equatable {
     static func straight(_ size: CGSize) -> Panel {
       Panel(
         box: Box(x: 0, y: 0, width: 1, height: 1),
+        centre: Point(x: 0.5, y: 0.5),
         corners: [Point(x: 0, y: 0), Point(x: 1, y: 0), Point(x: 1, y: 1), Point(x: 0, y: 1)],
         mark: Point(x: 8 / max(size.width, 1), y: 8 / max(size.height, 1)))
     }
@@ -259,7 +262,7 @@ struct TileListView: ExpoSwiftUI.View {
       // A manga's page is dark in both appearances, as its reader is.
       .background(manga && tabletop ? Color.black : .clear)
       .environment(\.colorScheme, manga ? .dark : scheme)
-      .environment(\.itemLost, ItemLost { [props] in props.onLost(["id": $0, "picture": $1]) })
+      .environment(\.itemLost, ItemLost { [props] in props.onLost(["id": $0, "picture": $1, "gone": $2]) })
       .onChange(of: Feed(tiles: props.tiles, shape: props.shape), initial: true) { take() }
   }
 
@@ -466,14 +469,12 @@ private struct PictureFace: View {
   let outline: TileOutline
   let mark: CGPoint
 
-  // What stands on a picture brings its own ground, as the picture may be of any colour.
-  private static let ground = Color(uiColor: .systemBackground).opacity(0.92)
-
   private var faded: Bool { content.dimmed == true || content.pending == true }
 
-  private var badge: (ink: Color, ground: Color) {
-    if content.tone == "error" { return (.white, .broken) }
-    return content.fresh == true ? (Color(uiColor: .systemBackground), tint) : (.primary, Self.ground)
+  // What stands on a picture brings its own ground, as the picture may be of any colour.
+  private var badge: (ink: Color, ground: AnyShapeStyle) {
+    if content.tone == "error" { return (.white, AnyShapeStyle(Color.broken)) }
+    return content.fresh == true ? (Color(uiColor: .systemBackground), AnyShapeStyle(tint)) : (.primary, AnyShapeStyle(.thickMaterial))
   }
 
   var body: some View {
@@ -489,9 +490,9 @@ private struct PictureFace: View {
           .font(outline.isSlanted ? .subheadline.weight(.bold) : .caption.weight(.semibold))
           // Past this size a symbol and three digits no longer fit a tile.
           .dynamicTypeSize(...DynamicTypeSize.accessibility2)
-          .padding(.horizontal, 7).padding(.vertical, 2)
+          .padding(.horizontal, outline.isSlanted ? 10 : 7).padding(.vertical, outline.isSlanted ? 4 : 2)
           .foregroundStyle(badge.ink)
-          .background(badge.ground, in: outline.isSlanted ? AnyShape(.rect) : AnyShape(.capsule))
+          .background(badge.ground, in: .capsule)
           .padding(.top, mark.y).padding(outline.isSlanted ? .trailing : .leading, mark.x)
         }
       }
@@ -507,15 +508,22 @@ private struct PictureFace: View {
 
   @ViewBuilder
   private var picture: some View {
-    if let mark = content.mark {
-      if mark.kind == .logo || mark.source == nil {
-        words
-      } else {
-        // Plain while its picture is on its way, so only one without a picture says its title.
-        MarkPicture(mark: mark, fill: true, upright: outline.isSlanted, strength: faded ? 0.3 : 1) { if $0 { words } }
+    if let mark = content.mark, mark.kind == .picture, mark.source != nil {
+      MarkPicture(mark: mark, fill: true, upright: outline.isSlanted, strength: faded ? 0.3 : 1) {
+        if $0 { words } else { centred(ProgressView().tint(.secondary)) }
       }
+    } else if outline.isSlanted {
+      // Its number says which it is.
+      centred(Image(systemName: content.mark?.symbol ?? "photo").font(.title2).foregroundStyle(.secondary))
     } else {
       words
+    }
+  }
+
+  // In the middle of what the slants leave of it.
+  private func centred(_ sign: some View) -> some View {
+    sign.frame(maxWidth: .infinity, maxHeight: .infinity).visualEffect { [centre = outline.centre] in
+      $0.offset(x: (centre.x - 0.5) * $1.size.width, y: (centre.y - 0.5) * $1.size.height)
     }
   }
 
@@ -535,7 +543,7 @@ private struct PictureFace: View {
     .multilineTextAlignment(.center)
     .padding(10)
     // Under what stands in the corner.
-    .padding(.top, content.value == nil ? 0 : 20 + (outline.isSlanted ? self.mark.y / 2 : 0))
+    .padding(.top, content.value == nil ? 0 : 20)
     .frame(maxWidth: .infinity, maxHeight: .infinity)
   }
 }

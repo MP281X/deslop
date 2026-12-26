@@ -48,7 +48,7 @@ export function OpmPage(h: WebHost, screen: OpmScreen) {
 					// What the chapters' read stands at: failed and why, waiting or ready.
 					read: Option.getOrElse(screen.failure, () => (screen.waiting ? LOADING : READY)),
 					title: screen.shelf.searched ? 'Results' : CHAPTERS.label,
-					waiting: () => TileBones(h, panelLayout(180))
+					waiting: () => TileBones(h, panelLayout(180), {pictures: true})
 				},
 				// Remember the scroll position for each filter; what a search found starts at its top.
 				listKey: screen.shelf.searched ? undefined : screen.section,

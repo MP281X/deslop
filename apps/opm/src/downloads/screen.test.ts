@@ -1,6 +1,6 @@
 import {assert, it} from '@effect/vitest'
 
-import {Array, Effect, Fiber, Function, MutableRef, Option, Stream} from 'effect'
+import {Array, Effect, Fiber, Function, MutableRef, Option, Stream, Struct} from 'effect'
 
 import {TestClock} from 'effect/testing'
 
@@ -17,7 +17,7 @@ it.effect(
 			open: () =>
 				Effect.suspend(() =>
 					MutableRef.incrementAndGet(attempts) === 1
-						? Effect.fail(PageDeviceError.make({cause: 'lost', refused: true}))
+						? Effect.fail(PageDeviceError.make({cause: 'lost', refused: false}))
 						: Effect.delay(Effect.succeed('file:///page'), '35 seconds')
 				)
 		}
@@ -33,5 +33,19 @@ it.effect(
 			Array.map(yield* Fiber.join(reading), page => Option.getOrElse(page.uri, Function.constant(''))),
 			['', 'file:///page']
 		)
+	})
+)
+
+it.effect(
+	'asks for a page its host does not have only once',
+	Effect.fnUntraced(function* () {
+		const told = yield* downloadPage({attempt: 0, index: 2, renderer: 1, src: 'https://example.com/1.png'}).pipe(
+			Stream.runCollect,
+			Effect.provideService(PageDevice, {
+				drop: () => Effect.void,
+				open: () => Effect.fail(PageDeviceError.make({cause: 'gone', refused: true}))
+			})
+		)
+		assert.deepStrictEqual(Array.map(told, Struct.get('refused')), [true])
 	})
 )

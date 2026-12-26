@@ -19,7 +19,7 @@ export function opmWidget(
 	const places = HashMap.fromIterable(Array.map(progress, point => Tuple.make(point.key, point)))
 	const library = indexLibrary(entries)
 	const shelves = {manga: libraryRows(library.manga, now, places), webcomic: libraryRows(library.webcomic, now, places)}
-	const rows = shelfOf(shelves, 'chapters', '', HashSet.empty()).rows
+	const rows = shelfOf(shelves, 'chapters', '', {failed: HashSet.empty(), gone: HashSet.empty()}).rows
 	const none = noneOf('chapters')
 	return {
 		link: '/',

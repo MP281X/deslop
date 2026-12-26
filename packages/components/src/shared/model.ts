@@ -13,8 +13,8 @@ export type Selection = {
 // An event binding with its message arguments already given.
 export type Press = Selection['back']
 
-// The name of a symbol SF Symbols ships, so a misspelt one does not compile.
-export type SFSymbol = NonNullable<ImageProps['systemName']>
+// The name of a symbol SF Symbols ships, so a misspelt one does not compile; ours name the few Expo does not know yet.
+export type SFSymbol = NonNullable<ImageProps['systemName']> | SymbolName
 
 export type ButtonOptions = {
 	// Drawn in the error colour, for what can't be undone.
@@ -103,6 +103,7 @@ export const SymbolName = Schema.Literals([
 	'phone',
 	'photo',
 	'photo.on.rectangle.angled',
+	'photo.slash',
 	'printer',
 	'questionmark.folder',
 	'rectangle.portrait.and.arrow.right',
@@ -160,15 +161,17 @@ export function chooseRow<M>(choice: {readonly back?: M; readonly open: (id: str
 		})
 }
 
-// A picture of a native list that would not load, as the screen's message, if it has one: the row it stands for, and where it is.
+// A picture of a native list that would not load, as the screen's message, if it has one: the row it stands for, where it is, and whether its host says it is gone.
 export function lostPicture<M>(
-	message: (lost: {readonly id: string; readonly picture: string}) => Option.Option<NoInfer<M>>
+	message: (lost: {readonly gone: boolean; readonly id: string; readonly picture: string}) => Option.Option<NoInfer<M>>
 ) {
 	return (el: View.ContainerBuilder<M>, event: string) =>
 		el.on(event, payload =>
 			pipe(
 				// oxlint-disable-next-line @deslop/lint/typed-id -- each screen names its own rows
-				Schema.decodeUnknownOption(Schema.Struct({id: Schema.String, picture: Schema.String}))(payload),
+				Schema.decodeUnknownOption(Schema.Struct({gone: Schema.Boolean, id: Schema.String, picture: Schema.String}))(
+					payload
+				),
 				Option.flatMap(message),
 				Option.getOrUndefined
 			)

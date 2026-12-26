@@ -23,7 +23,7 @@ import {STATE_SYMBOLS} from '@deslop/components/sections'
 import {Empty, Spinner} from '@deslop/components/web/feedback'
 import {watch} from '@deslop/components/web/layout'
 import type {WebHost} from '@deslop/components/web/page'
-import {Leaf, PageStatus, Paper, Reader, ReaderPage, Scan, Strip, Turn} from '@deslop/components/web/reader'
+import {Leaf, PageGone, PageStatus, Paper, Reader, ReaderPage, Scan, Strip, Turn} from '@deslop/components/web/reader'
 
 import type {OpmScreen} from '#app.ts'
 
@@ -431,21 +431,18 @@ function strip<M>(h: WebHost<M>, screen: OpmScreen, reader: NonNullable<OpmScree
 														.key(`${page.index}`)
 														.children(
 															// The spinner stands where the page will, until the page draws over it.
-															!page.failed && !page.drawn && Spinner(h, LOADING_PAGE).key('wait'),
-															page.failed
-																? PageStatus(h, {
-																		symbol: 'arrow.clockwise',
-																		text: PAGE_WORDS.retrying(page.page),
-																		tone: 'progress'
-																	})
-																: screen
-																		.watch(
-																			Scan(h, {alt: PAGE_WORDS.page(page.page), src: scanPath(page.src)}),
-																			Mount.map(PageShape({src: page.src}), aspect =>
-																				imaged(page.index, page.src, aspect, screen.renderer)
-																			)
+															!page.gone && !page.drawn && Spinner(h, LOADING_PAGE).key('wait'),
+															page.gone && PageGone(h, PAGE_WORDS.gone(page.page)),
+															!page.gone &&
+																(page.drawn || !page.failed) &&
+																screen
+																	.watch(
+																		Scan(h, {alt: PAGE_WORDS.page(page.page), src: scanPath(page.src)}),
+																		Mount.map(PageShape({src: page.src}), aspect =>
+																			imaged(page.index, page.src, aspect, screen.renderer)
 																		)
-																		.key(page.src)
+																	)
+																	.key(page.src)
 														)
 												)
 											)

@@ -76,6 +76,13 @@ private struct Page: View {
     }
   }
 
+  // By its area, as the middle of its box can lie well beside it.
+  private func middle(of panel: [CGPoint]) -> CGPoint {
+    let sides = zip(panel, panel.dropFirst() + panel.prefix(1)).map { (x: $0.x + $1.x, y: $0.y + $1.y, area: $0.x * $1.y - $1.x * $0.y) }
+    let area = sides.reduce(0) { $0 + $1.area } * 3
+    return CGPoint(x: sides.reduce(0) { $0 + $1.x * $1.area } / area, y: sides.reduce(0) { $0 + $1.y * $1.area } / area)
+  }
+
   var body: some View {
     GeometryReader { space in
       ForEach(Array(zip(scene.shown(family), panels(in: space.size)).enumerated()), id: \.offset) { _, shown in
@@ -84,7 +91,7 @@ private struct Page: View {
           path.closeSubpath()
         }
         let box = panel.boundingRect
-        PictureView(picture: shown.0, data: shown.0.path.flatMap { data[$0] })
+        PictureView(picture: shown.0, data: shown.0.path.flatMap { data[$0] }, centre: middle(of: shown.1).applying(CGAffineTransform(translationX: -box.minX, y: -box.minY)))
           // The paper is white in dark mode too.
           .foregroundStyle(mode == .fullColor ? Color.black : .primary)
           .frame(width: box.width, height: box.height)

@@ -42,6 +42,8 @@ import {fetchDecoded} from '@deslop/runtime/shared/fetch'
 
 import {COVER_WIDTHS} from './shared.ts'
 
+import {isGone} from '#chapters/provider-read.ts'
+import {Chapters} from '#chapters/server.ts'
 import {scanPath} from '#reader/shared.ts'
 
 // One picture, small in every width a panel may need. A wide one is as much wider as fills a panel of a page's shape, and none is drawn larger than it is.
@@ -70,6 +72,7 @@ const drawing = [
 // The covers in the sizes the web draws them, as their sites send only whole pages.
 class Covers extends Context.Service<Covers>()('@deslop/opm/library/server/Covers', {
 	make: Effect.gen(function* () {
+		const chapters = yield* Chapters
 		const digest = yield* Digest.Digest
 		const fs = yield* FileSystem.FileSystem
 		const path = yield* Path.Path
@@ -86,20 +89,23 @@ class Covers extends Context.Service<Covers>()('@deslop/opm/library/server/Cover
 				Result: Schema.Struct({cover: Schema.String}),
 				execute: () => sql`
 					SELECT json_extract(pages, '$[0]') AS cover FROM chapters
-					WHERE json_valid(pages) AND json_type(pages, '$[0]') = 'text' ORDER BY number DESC
+					WHERE json_valid(pages) AND json_type(pages, '$[0]') = 'text'
+					AND json_extract(pages, '$[0]') NOT IN (SELECT src FROM gone_pages) ORDER BY number DESC
 				`
 			})(),
 			Array.map(Struct.get('cover'))
 		)
 
 		const fetched = Effect.fnUntraced(function* (response: HttpClientResponse.HttpClientResponse) {
+			if (isGone(response)) return Option.none()
 			// The largest today is 40 MB.
 			return yield* pipe(
 				(yield* HttpClientResponse.filterStatusOk(response)).stream,
 				Stream.limitBytes<HttpClientError.HttpClientError | AppError, never>(ByteSize.mebibytes(80), () =>
 					Stream.fail(AppError.make({message: 'A cover was larger than any page'}))
 				),
-				Stream.mkUint8Array
+				Stream.mkUint8Array,
+				Effect.asSome
 			)
 		})
 		const draw = Effect.fnUntraced(
@@ -126,18 +132,22 @@ class Covers extends Context.Service<Covers>()('@deslop/opm/library/server/Cover
 		const ask = Effect.fnUntraced(function* (source: string, refusing: Ref.Ref<HashSet.HashSet<string>>) {
 			const host = new URL(source).host
 			if (HashSet.has(yield* Ref.get(refusing), host)) return yield* AppError.make({message: `${host} is left alone`})
-			yield* pipe(
-				fetchDecoded(HttpClientRequest.get(source), fetched, '40 seconds'),
-				Effect.provideService(FetchHttpClient.RequestInit, {redirect: 'manual'}),
-				Effect.provideService(HttpClient.TracerPropagationEnabled, false),
-				Effect.delay('10 seconds'),
-				Effect.flatMap(page => draw(source, page)),
+			yield* Effect.tapError(
+				Effect.gen(function* () {
+					const page = yield* pipe(
+						fetchDecoded(HttpClientRequest.get(source), fetched, '40 seconds'),
+						Effect.provideService(FetchHttpClient.RequestInit, {redirect: 'manual'}),
+						Effect.provideService(HttpClient.TracerPropagationEnabled, false),
+						Effect.delay('10 seconds')
+					)
+					yield* Option.match(page, {onNone: () => chapters.lose(source), onSome: found => draw(source, found)})
+				}),
 				// Also for a page sent in the picture's place.
-				Effect.tapError(() => Ref.update(refusing, HashSet.add(host)))
+				() => Ref.update(refusing, HashSet.add(host))
 			)
 		})
 
-		// A site asked for hundreds at once shuts this machine out, and the reader's pages with it. So a few are asked for every six hours, however often the server starts, ten seconds apart, and a site that does not give one is left alone until the next time. In any order, so one that is gone for good does not hold up the rest. Whatever is missing is shown whole.
+		// A site asked for hundreds at once shuts this machine out, and the reader's pages with it. So a few are asked for every six hours, however often the server starts, ten seconds apart, and a site that refuses is left alone until the next time. In any order, so one it always refuses does not hold up the rest. One that is gone is never asked for again. Whatever is missing is shown whole.
 		yield* everySoOften(
 			'Covers.round',
 			{every: '1 hour', failed: 'The covers could not be drawn'},

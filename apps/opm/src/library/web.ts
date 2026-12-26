@@ -30,7 +30,7 @@ function shelfTiles(h: WebHost, shelf: OpmScreen['shelf'], row: OpmScreen['row']
 			progress: found.chapter.progressRatio,
 			sizes: Option.getOrUndefined(Option.map(Option.fromUndefinedOr(found.chapter.cover), coverSizes)),
 			src: Option.fromUndefinedOr(found.chapter.cover),
-			title: found.chapter.name
+			waits: found.chapter.waits
 		})
 	})
 }

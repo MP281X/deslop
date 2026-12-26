@@ -151,11 +151,19 @@ const Screen = Component.define({
 		},
 		// Back closes the chapter onto the section it was opened from, where the chapter shown before stays shown.
 		Back: $ => $.run(goBack($.model, HOME, {chapter: Option.none(), series: Option.none()})),
-		Catalogue: ($, next) => rearranged($, catalogued($.model, next.catalogue), $.props.now),
+		Catalogue: ($, next) => {
+			const step = rearranged($, catalogued($.model, next.catalogue), $.props.now)
+			// It can say that the page shown is gone, which is all a turn to it waited for.
+			return recordPage(step, step.model)
+		},
 		Chosen: ($, next) => chooseSection($, next.id),
 		CoverFailed: ($, next) => {
 			// Only the cover the row shows now is repaired; a late error from a replaced source is not.
 			if (!Option.contains(coverOf($.model.library, next.id), next.src)) return $.model
+			if (next.gone) {
+				const told = report($.evolve({gone: HashSet.add($.model.gone, next.src)}), next.id, next.src)
+				return recordPage(told, told.model)
+			}
 			const failed = $.evolve({failed: HashSet.add($.model.failed, next.src)})
 			// Out of reach, every cover not kept fails, and none of them is broken.
 			if (!live($.model.catalogue)) return failed
@@ -208,9 +216,10 @@ const Screen = Component.define({
 		},
 		PageFile: ($, next) => {
 			if (next.renderer !== $.model.renderer || !mountedPages($.model)(next.index, next.src)) return $.model
-			// A page that did not download stays in the window: its stream asks again by itself. A new file is decoded afresh.
+			// A page that did not download stays in the window: its stream asks again by itself, unless it is gone. A new file is decoded afresh.
 			const step = $.evolve({
 				failed: Option.isSome(next.uri) ? HashSet.remove($.model.failed, next.src) : $.model.failed,
+				gone: next.refused ? HashSet.add($.model.gone, next.src) : $.model.gone,
 				nativeFiles: HashMap.set($.model.nativeFiles, next.index, next)
 			})
 			const told = next.refused ? reportPage(step, next) : step
