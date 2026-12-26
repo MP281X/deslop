@@ -18,7 +18,7 @@ import {AiProxy} from '#ai-proxy/server.ts'
 const listAiKeys = Tool.make('list_ai_keys', {
 	dependencies: [CurrentUser],
 	description:
-		'Use when the user asks which AI provider keys they saved in Gateway or why their AI calls are refused; lists Anthropic and OpenCode, each Not set, Untested until a call uses it, Accepted or Refused.',
+		'Use when the user asks which AI provider keys they saved in Gateway or why their AI calls are refused; lists Anthropic and OpenCode, each Not set, Untested until a call uses it, Accepted, Refused, or Used up when its credit or spending limit is.',
 	failure: AuthError,
 	parameters: Tool.EmptyParams,
 	success: Schema.Struct({

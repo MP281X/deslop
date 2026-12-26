@@ -4,13 +4,15 @@ import {Array, Duration, Effect, Function, Option, Redacted, Result, Schema, Str
 import {Base64} from 'effect/encoding'
 import {HttpClient, HttpClientRequest, HttpClientResponse} from 'effect/http'
 
+import {Refusal} from '@deslop/runtime/server/ai'
 import type {AiGateway} from '@deslop/runtime/server/ai'
+import {AccountRefusal} from '@deslop/runtime/shared/ai'
 import {fetchDecoded} from '@deslop/runtime/shared/fetch'
 import {withOutcome} from '@deslop/runtime/shared/spans'
 
 import {filterSpeech, recoverSpeech} from './speech.ts'
 
-import {MediaError, Refusal, Transcript, TranscriptionResponse} from '#media/contract.ts'
+import {MediaError, Transcript, TranscriptionResponse} from '#media/contract.ts'
 import type {Media} from '#media/server.ts'
 
 export const MAX_TRANSCRIPTION_DURATION = Duration.hours(2)
@@ -56,7 +58,7 @@ const transcriptionAnswer = Effect.fnUntraced(function* (response: HttpClientRes
 		return yield* HttpClientResponse.schemaBodyJson(TranscriptionResponse)(response)
 	}
 	// Gateway's refusal carries its instruction, such as to save a key, which the person needs to see.
-	if (Array.contains([401, 402, 403], response.status)) {
+	if (Schema.is(AccountRefusal)(response.status)) {
 		const instruction = yield* response.text.pipe(
 			Effect.flatMap(Schema.decodeEffect(Refusal)),
 			Effect.map(refusal => refusal.error.message),

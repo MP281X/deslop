@@ -38,7 +38,10 @@ it('tells a payer of a refused key, and of a sign-in from outside the tailnet bu
 	const away = SessionId.make('away')
 	const notices = gatewayNotices({
 		...NOTHING,
-		keys: [RefusedKey.make({provider: 'anthropic'})],
+		keys: [
+			RefusedKey.make({lastStatus: 401, provider: 'anthropic'}),
+			RefusedKey.make({lastStatus: 402, provider: 'opencode'})
+		],
 		sessions: [
 			NewSession.make({
 				address: Option.some('203.0.113.4'),
@@ -52,6 +55,7 @@ it('tells a payer of a refused key, and of a sign-in from outside the tailnet bu
 		Array.map(notices, notice => [notice.id, notice.title, notice.except, notice.path]),
 		[
 			['key:anthropic', 'Anthropic key stopped working', Option.none(), Option.some('/?tile=key_anthropic')],
+			['key:opencode', 'OpenCode credit or limit used up', Option.none(), Option.some('/?tile=key_opencode')],
 			['session:away', 'New sign-in on Firefox, Linux', Option.some(away), Option.some('/?tile=away')]
 		]
 	)
@@ -65,12 +69,12 @@ it.layer(Layer.provideMerge(Layer.mergeAll(AiProxy.migrations, Sessions.migratio
 			const now = yield* Clock.currentTimeMillis
 			const owner = UserId.make('github:1')
 			for (const row of [
-				{id: 'new', person: owner, provider: 'opencode', refusedCalls: 1, since: 0},
-				{id: 'old', person: owner, provider: 'anthropic', refusedCalls: 0, since: 25},
-				{id: 'other', person: 'github:2', provider: 'opencode', refusedCalls: 1, since: 0}
+				{id: 'new', lastStatus: 402, person: owner, provider: 'opencode', refusedCalls: 1, since: 0},
+				{id: 'old', lastStatus: 200, person: owner, provider: 'anthropic', refusedCalls: 0, since: 25},
+				{id: 'other', lastStatus: 402, person: 'github:2', provider: 'opencode', refusedCalls: 1, since: 0}
 			]) {
 				yield* sql`INSERT INTO ai_keys ${sql.insert({
-					...Struct.pick(row, ['provider', 'refusedCalls']),
+					...Struct.pick(row, ['lastStatus', 'provider', 'refusedCalls']),
 					keyId: row.id,
 					last4: '',
 					owner: row.person,
@@ -87,7 +91,7 @@ it.layer(Layer.provideMerge(Layer.mergeAll(AiProxy.migrations, Sessions.migratio
 				})}`
 			}
 			assert.deepStrictEqual(yield* readState(owner), {
-				keys: [RefusedKey.make({provider: 'opencode'})],
+				keys: [RefusedKey.make({lastStatus: 402, provider: 'opencode'})],
 				sessions: [NewSession.make({address: Option.none(), browser: 'Safari', id: SessionId.make('new')})]
 			})
 		})

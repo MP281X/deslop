@@ -22,13 +22,14 @@ import {Reactivity} from 'effect/reactivity'
 import {SqlClient, SqlSchema} from 'effect/sql'
 
 import {layerMigrations} from '@deslop/runtime/server/migrations'
-import {AI_APP_HEADER, AiApp} from '@deslop/runtime/shared/ai'
+import {AI_APP_HEADER, AccountRefusal, AiApp} from '@deslop/runtime/shared/ai'
 import {AuthError, outageUnlessRefused} from '@deslop/runtime/shared/auth'
 import type {User, UserId} from '@deslop/runtime/shared/auth'
 import {answered, withOutcome} from '@deslop/runtime/shared/spans'
 
-import {AiKey, AiKeyEntry, AiKeyId, AiProvider, PROVIDERS, REFUSED, keyProvider} from './contract.ts'
+import {AiKey, AiKeyEntry, AiKeyId, AiProvider, PROVIDERS, REFUSALS, keyProvider} from './contract.ts'
 import {migrations} from './migrations.ts'
+import {refusalOf} from './refusals.ts'
 
 import {AiMetering} from '#ai-metering/server.ts'
 import {UNKNOWN, useOf} from '#ai-metering/usage.ts'
@@ -129,11 +130,9 @@ export class AiProxy extends Context.Service<AiProxy>()('@deslop/gateway/ai-prox
 				RETURNING provider
 			`
 		})
-		// What the provider's answer says of its key: refused, or accepted. A rate limit or a provider error leaves the last one standing. Key bookkeeping cannot turn an upstream action that committed into a failed forwarding request.
+		// What a provider's answer says of its key: accepted, or turned away. Key bookkeeping cannot turn an upstream action that committed into a failed forwarding request.
 		const mark = Effect.fn('AiProxy.mark')(function* (call: Omit<Parameters<typeof markKey>[0], 'refused'>) {
-			const refused = call.status === REFUSED
-			if (!refused && !isTaken(call.status)) return
-			yield* markKey({...call, refused}).pipe(
+			yield* markKey({...call, refused: Schema.is(AccountRefusal)(call.status)}).pipe(
 				Effect.tap(row => (Option.isSome(row) ? Reactivity.invalidate({aiKeys: [call.owner]}) : Effect.void)),
 				withReactivity,
 				Effect.ignore({log: 'Warn', message: 'AI key status could not be saved'})
@@ -197,12 +196,19 @@ export class AiProxy extends Context.Service<AiProxy>()('@deslop/gateway/ai-prox
 						withOutcome,
 						Effect.withSpan('AiProxy.headers', {attributes: {provider: call.provider}})
 					)
-					yield* mark({...Struct.pick(key, ['keyId', 'owner', 'provider']), at, status: answer.status})
+					const taken = isTaken(answer.status)
+					const kept = {...Struct.pick(key, ['keyId', 'owner', 'provider']), at}
+					if (taken) yield* mark({...kept, status: answer.status})
 					const text = yield* pipe(
 						answer.text,
 						Effect.timeout(ANSWER_DEADLINE),
-						Effect.onExit(exit => (isTaken(answer.status) ? count(key, app, at, exit) : Effect.void))
+						Effect.onExit(exit => (taken ? count(key, app, at, exit) : Effect.void))
 					)
+					const refusal = taken ? Option.none() : refusalOf(answer.status, text)
+					if (Option.isSome(refusal)) {
+						yield* mark({...kept, status: refusal.value})
+						return failure(REFUSALS[refusal.value].cause(PROVIDERS[call.provider].name), refusal.value)
+					}
 					return HttpServerResponse.text(text, {headers: Struct.pick(answer.headers, HEARD), status: answer.status})
 				},
 				Effect.scoped,

@@ -4,12 +4,13 @@ import {SqlClient, SqlSchema} from 'effect/sql'
 
 import {Tile} from '@deslop/components/wall'
 import {Notice, NoticeId, layerNotifications} from '@deslop/runtime/server/notifications'
+import {AccountRefusal} from '@deslop/runtime/shared/ai'
 import {SessionId} from '@deslop/runtime/shared/auth'
 import type {UserId} from '@deslop/runtime/shared/auth'
 
 import {AiMetering} from './server.ts'
 
-import {AiProvider, PROVIDERS, keyTile} from '#ai-proxy/contract.ts'
+import {AiProvider, PROVIDERS, REFUSALS, keyTile} from '#ai-proxy/contract.ts'
 import {ownerId} from '#github/server.ts'
 import {browserOf, deviceOf} from '#sessions/shared.ts'
 import {isTailnetAddress} from '#tailnet/server.ts'
@@ -24,6 +25,7 @@ export class NewSession extends Schema.Class<NewSession, {readonly brand: unique
 }) {}
 
 export class RefusedKey extends Schema.Class<RefusedKey, {readonly brand: unique symbol}>('gateway/RefusedKey')({
+	lastStatus: AccountRefusal,
 	provider: AiProvider
 }) {}
 
@@ -54,11 +56,11 @@ export function gatewayNotices(state: {
 		),
 		...Array.map(state.keys, key =>
 			Notice.make({
-				body: `Calls with it fail until you paste a new ${PROVIDERS[key.provider].name} key.`,
+				body: REFUSALS[key.lastStatus].cause(PROVIDERS[key.provider].name),
 				id: NoticeId.make(`key:${key.provider}`),
 				path: Option.some(Tile.address(keyTile(key.provider))),
 				thread: 'keys',
-				title: `${PROVIDERS[key.provider].name} key stopped working`
+				title: REFUSALS[key.lastStatus].title(PROVIDERS[key.provider].name)
 			})
 		),
 		...pipe(
@@ -87,7 +89,7 @@ export const readState = Effect.fn('Notifications.readState')(function* (owner: 
 	const keys = yield* SqlSchema.findAll({
 		Request: Schema.Void,
 		Result: RefusedKey,
-		execute: () => sql`SELECT provider FROM ai_keys WHERE owner = ${owner} AND refusedCalls > 0`
+		execute: () => sql`SELECT lastStatus, provider FROM ai_keys WHERE owner = ${owner} AND refusedCalls > 0`
 	})()
 	const sessions = yield* SqlSchema.findAll({
 		Request: Schema.Void,

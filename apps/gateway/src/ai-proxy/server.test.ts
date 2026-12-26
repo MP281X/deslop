@@ -76,7 +76,7 @@ it.layer(
 			yield* ai.removeKey(owner, second.keyId)
 			assert.deepStrictEqual(Array.map(yield* ai.keys(owner), Struct.get('last4')), ['4444'])
 
-			// Refused calls add up from the first until one is accepted, never on a key saved since; a 403 is about what was asked.
+			// Refused calls add up from the first until one is accepted, never on a key saved since.
 			yield* save('sk-ant-third-000000003333')
 			const [third] = yield* ai.keys(owner)
 			if (Predicate.isUndefined(third)) return assert.fail('Expected the third key')
@@ -89,10 +89,7 @@ it.layer(
 				return [key?.refusedCalls, key?.refusedSince]
 			})
 			assert.deepStrictEqual(yield* answers(second.keyId, [401]), [0, Option.none()])
-			assert.deepStrictEqual(yield* answers(third.keyId, [401, 500, 403, 401]), [
-				2,
-				Option.some(DateTime.makeUnsafe(3_600_000))
-			])
+			assert.deepStrictEqual(yield* answers(third.keyId, [401, 402]), [2, Option.some(DateTime.makeUnsafe(3_600_000))])
 			assert.deepStrictEqual(yield* answers(third.keyId, [200]), [0, Option.none()])
 		})
 	)
@@ -110,6 +107,7 @@ function outgoing(request: HttpClientRequest.HttpClientRequest, context: Context
 // The proxy, and all it sent for a call.
 const forwarding = Effect.gen(function* () {
 	const sent = MutableRef.make(Array.empty<ReturnType<typeof outgoing>>())
+	const provider = MutableRef.make({body: '{}', status: 200})
 	const built = yield* Layer.build(
 		AiProxy.layer.pipe(
 			Layer.provideMerge(layerMemoryStore),
@@ -123,7 +121,12 @@ const forwarding = Effect.gen(function* () {
 							return Effect.succeed(
 								HttpClientResponse.fromWeb(
 									request,
-									HttpServerResponse.toWeb(HttpServerResponse.jsonUnsafe({}, {headers: {'set-cookie': 'a=b'}}))
+									HttpServerResponse.toWeb(
+										HttpServerResponse.text(MutableRef.get(provider).body, {
+											headers: {'set-cookie': 'a=b'},
+											status: MutableRef.get(provider).status
+										})
+									)
 								)
 							)
 						})
@@ -176,8 +179,14 @@ const forwarding = Effect.gen(function* () {
 				HttpServerRequest.HttpServerRequest,
 				HttpServerRequest.fromWeb(request)
 			)
-			return {headers: answer.headers, sent: MutableRef.get(sent), status: answer.status}
+			return {
+				headers: answer.headers,
+				sent: MutableRef.get(sent),
+				status: answer.status,
+				text: yield* Effect.promise(() => HttpServerResponse.toWeb(answer).text())
+			}
 		}),
+		provider,
 		sent
 	}
 })
@@ -213,6 +222,30 @@ it.effect(
 				url: `https://opencode.ai/inference/${TO_GEMINI}`
 			}
 		])
+	}, Effect.scoped)
+)
+
+it.effect(
+	'a key whose money is used up says so from the first call, the app hears it in our words, and an accepted call clears it',
+	Effect.fnUntraced(function* () {
+		const forwarded = yield* forwarding
+		const ask = Effect.fnUntraced(function* (status: number, message: string) {
+			const body = yield* Schema.encodeEffect(Schema.fromJsonString(Schema.Json))({error: {message}, type: 'error'})
+			MutableRef.set(forwarded.provider, {body, status})
+			const heard = yield* forwarded.call('anthropic/v1/messages', {body: TO_CLAUDE})
+			const [key] = yield* forwarded.ai.keys(DEVELOPER.id)
+			return [
+				heard.status,
+				heard.text === body,
+				Option.getOrUndefined(key?.lastStatus ?? Option.none()),
+				key?.refusedCalls
+			]
+		})
+		assert.deepStrictEqual(yield* ask(400, 'Your credit balance is too low'), [402, false, 402, 1])
+		// What is about the call passes as it came and leaves the key as it was.
+		assert.deepStrictEqual(yield* ask(400, 'max_tokens: Field required'), [400, true, 402, 1])
+		assert.deepStrictEqual(yield* ask(200, 'Hello'), [200, true, 200, 0])
+		assert.deepStrictEqual(yield* ask(401, 'invalid x-api-key'), [401, false, 401, 1])
 	}, Effect.scoped)
 )
 

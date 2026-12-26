@@ -791,8 +791,14 @@ private struct BrightCodes: View {
   @Environment(\.dismiss) private var dismiss
   @State private var previous: CGFloat?
   @State private var selected = 0
+  // The system keeps the current dot white, also on this white page, and SwiftUI has no tint for it; the app has no other page control.
+  private static let dots: Void = {
+    UIPageControl.appearance().currentPageIndicatorTintColor = .black
+    UIPageControl.appearance().pageIndicatorTintColor = .gray
+  }()
 
   var body: some View {
+    let _ = Self.dots
     NavigationStack {
       HingeStage {
         codePager(labels: false)

@@ -5,14 +5,9 @@ import {DurationFromSeconds} from '@deslop/runtime/shared/time'
 export class MediaError extends Schema.TaggedError<MediaError, {readonly brand: unique symbol}>()('MediaError', {
 	cause: Schema.OptionFromOptional(Schema.Defect()).pipe(Schema.withConstructorDefault(Effect.succeedNone)),
 	message: Schema.String,
-	// Refused: Gateway refused the person's request, such as for a missing key, so every later request would be refused too.
+	// Refused: Gateway refused the person's request, so every later request would be refused too.
 	reason: Schema.OptionFromOptional(Schema.Literal('Refused')).pipe(Schema.withConstructorDefault(Effect.succeedNone))
 }) {}
-
-// Gateway's refusal, whose message tells the person what to do.
-export const Refusal = Schema.fromJsonString(
-	Schema.Struct({error: Schema.Struct({message: Schema.Trim.check(Schema.isMinLength(1))})})
-)
 
 export class Comment extends Schema.Class<Comment, {readonly brand: unique symbol}>('stash/Comment')({
 	author: Schema.OptionFromOptionalNullOr(Schema.String),
