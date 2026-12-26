@@ -46,6 +46,7 @@ import type {Press, Selection} from '#src/shared/model.ts'
 import {WALL_RANGE, WallRange} from '#src/shared/range.ts'
 import {shellProblem} from '#src/shared/shell.ts'
 import {
+	DAY_QUARTERS,
 	FAILED,
 	HOUR_QUARTERS,
 	QUIET_WEEK,
@@ -121,55 +122,70 @@ function endOf(tile: Tile) {
 	)
 }
 
-// A tile as a box of squares: its mark, its name and number, and under them a band for each of these days, each square as opaque as it was busy then. The newest day is the last, so a box with less room leaves out the oldest. What nobody measured is left out.
+// Read across a pair of days before moving down a band, always ending with today on the right.
 function squareBox<M>(
 	h: Html.H<M>,
 	tile: Tile,
 	week: {readonly cells: string; readonly days: number; readonly wide: boolean}
 ) {
-	const outlines = pipe(
-		Array.fromIterable(week.cells),
-		Array.map((cell, at) => {
-			const hour = Math.floor(at / HOUR_QUARTERS)
-			return {cell, outline: `M${(hour % 24) * 8} ${Math.floor(hour / 24) * 36 + (at % HOUR_QUARTERS) * 8}h7v7h-7z`}
-		}),
-		Array.filter(square => square.cell !== UNMEASURED),
-		Array.groupBy(Struct.get('cell')),
-		Record.toEntries
-	)
+	const columns = week.wide ? 2 : 1
 	return [
 		TileIcon(h, Tile.face(tile)),
 		h.span.class('ui-row-name').children(
 			h.span.children(tile.name),
-			h.span.attr('data-tone', TONES[tile.health]).children(tile.health === 'fine' ? tile.figure : standing(tile)),
 			...Option.toArray(
 				pipe(
 					tile.cause,
 					Option.filter(() => week.wide),
-					Option.map(cause => h.span.children(cause))
+					Option.map(cause => h.span.class('ui-squares-cause').children(cause))
 				)
-			)
+			),
+			h.span.attr('data-tone', TONES[tile.health]).children(tile.health === 'fine' ? tile.figure : standing(tile))
 		),
-		h
-			.el('svg')
-			.attrs({
-				'aria-hidden': 'true',
-				class: 'ui-squares-week',
-				preserveAspectRatio: 'xMidYMax slice',
-				viewBox: `0 ${36 * (WEEK_DAYS - week.days)} 191 ${36 * week.days - 5}`
-			})
-			.children(
-				...Array.map(outlines, found =>
-					h
-						.el('path')
-						.key(found[0])
-						.attrs({
-							d: pipe(found[1], Array.map(Struct.get('outline')), Array.join('')),
-							'data-tone': found[0] === FAILED ? 'error' : undefined,
-							opacity: found[0] === FAILED ? undefined : `${squareOpacity(found[0])}`
-						})
+		h.div.class('ui-squares-week').children(
+			...Array.makeBy(columns, column => {
+				const outlines = pipe(
+					Array.makeBy(week.days, row => {
+						const day = WEEK_DAYS - (week.days - row) * columns + column
+						return day < 0
+							? String.repeat(UNMEASURED, DAY_QUARTERS)
+							: String.slice(week.cells, day * DAY_QUARTERS, Number.increment(day) * DAY_QUARTERS)
+					}),
+					Array.join(''),
+					Array.fromIterable,
+					Array.map((cell, at) => {
+						const hour = Math.floor(at / HOUR_QUARTERS)
+						const square = cell === UNMEASURED ? 'm0.25 0.25h6.5v6.5h-6.5z' : 'h7v7h-7z'
+						return {
+							cell,
+							outline: `M${(hour % 24) * 8} ${Math.floor(hour / 24) * 36 + (at % HOUR_QUARTERS) * 8}${square}`
+						}
+					}),
+					Array.groupBy(Struct.get('cell')),
+					Record.toEntries
 				)
-			)
+				return h
+					.el('svg')
+					.attrs({
+						'aria-hidden': 'true',
+						preserveAspectRatio: 'xMidYMax slice',
+						viewBox: `0 0 191 ${36 * week.days - 5}`
+					})
+					.children(
+						...Array.map(outlines, found =>
+							h
+								.el('path')
+								.key(found[0])
+								.attrs({
+									d: pipe(found[1], Array.map(Struct.get('outline')), Array.join('')),
+									'data-tone': found[0] === FAILED ? 'error' : undefined,
+									'data-unmeasured': found[0] === UNMEASURED ? '' : undefined,
+									opacity: found[0] === FAILED || found[0] === UNMEASURED ? undefined : `${squareOpacity(found[0])}`
+								})
+						)
+					)
+			})
+		)
 	]
 }
 

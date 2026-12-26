@@ -172,7 +172,7 @@ export function makeTickets(disk: TicketDisk) {
 		)
 		yield* pipe(
 			seen.names,
-			Array.filter(name => !Option.exists(idOf(name), id => Array.contains(ids, id))),
+			Array.filter(name => !Option.exists(idOf(String.replace(name, /\.codes$/u, '')), id => Array.contains(ids, id))),
 			Effect.forEach(
 				name =>
 					Effect.ignore(Effect.try({catch: failed, try: () => disk.remove(name)}), {

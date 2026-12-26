@@ -77,6 +77,7 @@ const start = Effect.fnUntraced(function* (
 	} = {}
 ) {
 	const reads = yield* Ref.make(Array.empty<string>())
+	const images = yield* Ref.make(0)
 	const budgets = yield* Ref.make(Array.empty<number>())
 	// What happens to the notes while the next one is organized.
 	const meanwhile = yield* Ref.make<Effect.Effect<unknown, NotesError>>(Effect.void)
@@ -106,7 +107,10 @@ const start = Effect.fnUntraced(function* (
 							opening: Option.fromUndefinedOr(options.opening)
 						})
 					}),
-					image: () => Effect.succeed(Image.make({bytes: new Uint8Array([7]), type: 'image/png'})),
+					image: Effect.fnUntraced(function* () {
+						yield* Ref.update(images, Number.increment)
+						return Image.make({bytes: new Uint8Array([7]), type: 'image/png'})
+					}),
 					resolve: webUrl
 				}),
 				Layer.mock(Organizer, {
@@ -148,6 +152,7 @@ const start = Effect.fnUntraced(function* (
 	return {
 		budgets,
 		exhausted: Effect.provideContext(exhaustedNotes, context),
+		images,
 		listing: Context.get(context, Listing),
 		meanwhile,
 		notes,
@@ -216,6 +221,25 @@ it.layer(NodeServices.layer)(test => {
 	)
 
 	test.effect(
+		'reads words without downloading pictures or making stills, and keeps each version for its own next piece',
+		Effect.fnUntraced(function* () {
+			const server = yield* start(yield* Ref.make(0), yield* Ref.make('interface'), GONE, {
+				frames: () => Effect.die('Unexpected stills')
+			})
+			const words = yield* server.reader.readUrl({textOnly: true, url: VIDEO})
+			assert.include(words.markdown, 'Spoken words.')
+			assert.match(words.markdown, /^# An article\n\n\S+\n\nIntro/u)
+			assert.lengthOf(words.sources, 1)
+			assert.isEmpty(words.pictures)
+			const article = yield* server.reader.readUrl({textOnly: true, url: POST})
+			assert.strictEqual(yield* Ref.get(server.images), 0)
+			const whole = yield* server.reader.readUrl({textOnly: false, url: POST})
+			assert.lengthOf(whole.pictures, 1)
+			assert.strictEqual(yield* server.reader.readUrl({textOnly: true, url: POST}), article)
+		})
+	)
+
+	test.effect(
 		'answers agents with the words of slow videos within 40 seconds, says the stills are missing and keeps the answer for its next piece, while a saved note waits for them',
 		Effect.fnUntraced(function* () {
 			const asked = yield* Queue.unbounded<string>()
@@ -227,9 +251,10 @@ it.layer(NodeServices.layer)(test => {
 				})
 			})
 			// Two links are read at a time, so the third waits its turn within the same limit.
-			const reading = yield* Effect.forkChild(
-				Effect.forEach([VIDEO, `${VIDEO}&t=1`, `${VIDEO}&t=2`], server.reader.readUrl, {concurrency: 'unbounded'}),
-				{startImmediately: true}
+			const reading = yield* pipe(
+				[VIDEO, `${VIDEO}&t=1`, `${VIDEO}&t=2`],
+				Effect.forEach(url => server.reader.readUrl({textOnly: false, url}), {concurrency: 'unbounded'}),
+				Effect.forkChild({startImmediately: true})
 			)
 			yield* TestClock.adjust('34 seconds')
 			assert.isUndefined(reading.pollUnsafe())
@@ -240,7 +265,7 @@ it.layer(NodeServices.layer)(test => {
 				assert.include(read.markdown, 'Spoken words.')
 			}
 			// The clock stands still, so the next piece is cut from the read that was kept.
-			assert.strictEqual(yield* server.reader.readUrl(VIDEO), reads[0])
+			assert.strictEqual(yield* server.reader.readUrl({textOnly: false, url: VIDEO}), reads[0])
 
 			yield* Queue.clear(asked)
 			yield* server.notes.capture(Capture.make({id: FIRST, text: VIDEO}))

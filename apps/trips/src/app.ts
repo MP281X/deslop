@@ -55,6 +55,7 @@ const Screen = definition.make({
 		behind: [],
 		blocked: false,
 		board: AsyncResult.initial(),
+		bright: false,
 		document: Option.none(),
 		failure: Option.none(),
 		goingBack: false,
@@ -204,9 +205,14 @@ const Screen = definition.make({
 					)
 				)
 			),
+			bright: model.bright,
 			closeTicket: p.part((el, event: string) => el.on(event, Message.ClosedTicket())),
 			// The codes a leg is boarded with, or that no ticket holds any: none while its tickets are still being read.
-			codes: (leg: RideId, scanned: (doc: DocumentId) => Option.Option<readonly TicketCode[]>) =>
+			codes: (
+				leg: RideId,
+				scanned: (doc: DocumentId) => Option.Option<readonly TicketCode[]>,
+				choose = boardingCodes
+			) =>
 				pipe(
 					byId,
 					Record.get(leg),
@@ -218,7 +224,7 @@ const Screen = definition.make({
 								Array.map(doc => Option.map(scanned(doc.id), codes => ({codes, served: served[doc.id] ?? []}))),
 								Option.all
 							),
-							found => boardingCodes(found, ride)
+							found => choose(found, ride)
 						)
 					)
 				),

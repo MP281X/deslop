@@ -46,30 +46,13 @@
 
 			column-gap: 12px;
 		}
-		/* What needs a look leads over two boxes, its squares in the second as large as the others'. */
 		&[data-wide] {
 			grid-column: span 2;
-			grid-template-columns: max-content minmax(0, 1fr) calc(191 * var(--unit));
-			align-items: start;
-
-			/* Its words go on over the squares, which start under them; only the reason stands beside. */
 			> .ui-row-name {
-				grid-area: 1 / 2 / 2 / 4;
-				flex-direction: column;
-				justify-content: start;
-				min-height: 32px;
-
-				> span:nth-child(3) {
-					max-width: calc(100% - 191 * var(--unit) - 8px);
+				flex-direction: row;
+				> .ui-squares-cause {
+					flex: 1;
 				}
-				> [data-tone] {
-					font-size: 1rem;
-				}
-			}
-			> .ui-squares-week {
-				grid-area: 1 / 3;
-				/* Under a name's line and the gap after it, as in every box. */
-				margin-top: calc(32px + 8px);
 			}
 		}
 		/* What fails now has its own ground, so it stands apart from what failed before. */
@@ -131,7 +114,20 @@
 }
 
 .ui-squares-week {
-	display: block;
+	display: grid;
+	grid-auto-flow: column;
+	grid-auto-columns: minmax(0, 1fr);
+	grid-template-rows: minmax(0, 1fr);
+	gap: calc(2 * var(--inset) + 1px);
+	> svg {
+		width: 100%;
+		height: 100%;
+	}
+	[data-unmeasured] {
+		fill: none;
+		stroke: var(--line);
+		stroke-width: 0.5;
+	}
 	grid-column: 1 / -1;
 	width: 100%;
 	/* As many whole days as fit, one at least, which a page with no room for it scrolls to. Half a pixel makes up for rounding. */
@@ -142,10 +138,10 @@
 	);
 	fill: var(--tile, var(--fg));
 
-	> [data-tone='error'] {
+	[data-tone='error'] {
 		fill: var(--error);
 	}
-	.ui-row-name:not(:has([data-tone='error'])) + & > [data-tone='error'] {
+	.ui-row-name:not(:has([data-tone='error'])) + & [data-tone='error'] {
 		fill: var(--error-past);
 	}
 }
