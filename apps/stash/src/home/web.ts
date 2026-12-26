@@ -17,7 +17,7 @@ import {TileBones, Tiles, masonryLayout} from '@deslop/components/web/tiles'
 
 import type {StashScreen} from '#app.ts'
 
-import {SAVES, kindPath, wallPicture} from './screen.ts'
+import {SAVES, kindPath, savePath, wallPicture} from './screen.ts'
 import type {Save} from './screen.ts'
 
 const components = webComponents<never>()
@@ -59,7 +59,7 @@ function wall(h: WebHost, screen: StashScreen) {
 		tile: save => ({
 			badge: Option.getOrUndefined(save.badge),
 			dimmed: screen.isWaiting(save.id),
-			href: kindPath(screen.kind, Option.some(save.id)),
+			href: savePath(save),
 			label: save.spoken,
 			// A picture that would not load stands aside until it is tried again.
 			lost: (picture, event) =>
@@ -154,7 +154,7 @@ export function Stash(h: WebHost, screen: StashScreen) {
 						app: 'stash',
 						connected: screen.canWrite,
 						dismiss: screen.selection.back,
-						href: kindPath(screen.kind, Option.some(save.id)),
+						href: savePath(save),
 						index: save.opens,
 						label: save.title,
 						mark: saveMark(h, screen, save, {large: false}),

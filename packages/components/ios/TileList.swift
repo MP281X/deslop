@@ -24,6 +24,7 @@ struct TileContent: Decodable, Equatable, Identifiable {
   // What VoiceOver reads in place of the title.
   var label: String?
   // Behind a long press.
+  var copyLink: String?
   var acts: [Act]?
   // New to the person: its value in the app's tint.
   var fresh: Bool?
@@ -392,6 +393,18 @@ struct TileSend {
   let act: (String) -> Void
 }
 
+public struct CopyLinkButton: View {
+  let link: String?
+
+  public init(_ link: String?) { self.link = link }
+
+  public var body: some View {
+    if let link {
+      Button("Copy link", systemImage: "link") { UIPasteboard.general.string = link }
+    }
+  }
+}
+
 private struct ActButtons: View {
   let acts: [TileContent.Act]
   let send: (String) -> Void
@@ -424,7 +437,10 @@ private struct TileView: View, Equatable {
     Button { send.open(tile.id) } label: { PictureFace(content: tile, tint: accent, outline: outline, mark: mark).clipShape(outline) }
       .buttonStyle(TilePress())
       .contentShape([.interaction, .accessibility, .contextMenuPreview], outline)
-      .contextMenu { ActButtons(acts: tile.acts ?? [], send: send.act) }
+      .contextMenu {
+        CopyLinkButton(tile.copyLink)
+        ActButtons(acts: tile.acts ?? [], send: send.act)
+      }
       .accessibilityLabel(tile.label ?? tile.title)
       .disabled(tile.pending == true)
       .accessibilityHidden(tile.title.isEmpty && tile.label == nil)
