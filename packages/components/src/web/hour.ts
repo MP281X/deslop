@@ -22,14 +22,16 @@ const CompareHours = Mount.make(
 				return {data: args.rows, rows, tracks: Array.map(rows, row => row.querySelector(':scope > svg'))}
 			}
 			const wall = current(initial)
+			const spoken = document.querySelector('[data-wall-reading]')
 			function clear() {
 				cancelAnimationFrame(state.frame)
 				state.frame = 0
 				if (state.source < 0) return
 				state.source = -1
 				state.at = -1
+				node.removeAttribute('data-clock')
+				if (Predicate.isNotNull(spoken)) spoken.textContent = ''
 				for (const row of wall.rows) {
-					row.removeAttribute('data-clock')
 					row.removeAttribute('aria-description')
 					row.firstElementChild?.removeAttribute('data-reading')
 					row.removeAttribute('data-comparing')
@@ -38,7 +40,12 @@ const CompareHours = Mount.make(
 			function show(source: number, x: number, y: number) {
 				const track = wall.tracks[source]?.getBoundingClientRect()
 				const readings = wall.data[source]
-				if (Predicate.isUndefined(track) || Predicate.isUndefined(readings) || Array.isReadonlyArrayEmpty(readings)) {
+				if (
+					Predicate.isUndefined(track) ||
+					Predicate.isUndefined(readings) ||
+					Array.isReadonlyArrayEmpty(readings) ||
+					Predicate.isNotNull(document.querySelector('dialog:modal, :popover-open'))
+				) {
 					clear()
 					return
 				}
@@ -69,11 +76,13 @@ const CompareHours = Mount.make(
 				if (Predicate.isUndefined(active)) return
 				state.x = x
 				state.y = y
-				active.style.setProperty('--clock-y', `${y > 62 ? y - 60 : y + 44}px`)
-				active.style.setProperty('--clock-x', `${Number.clamp(x, {maximum: innerWidth - 60, minimum: 60})}px`)
+				node.style.setProperty('--clock-y', `${y > 62 ? y - 60 : y + 44}px`)
+				// The name and reading occupy the leading edge of a square tile.
+				const clockX = active.hasAttribute('data-beside') ? track.right - 28 : x
+				node.style.setProperty('--clock-x', `${Number.clamp(clockX, {maximum: innerWidth - 60, minimum: 60})}px`)
 				if (at === state.at) return
 				state.at = at
-				active.dataset['clock'] = readings[at]?.time
+				node.setAttribute('data-clock', readings[at]?.time ?? '')
 				node.style.setProperty('--along-hour', `${(at + 0.5) / readings.length}`)
 				Array.forEach(wall.rows, (row, index) => {
 					const reading = wall.data[index]?.[at]
@@ -126,7 +135,21 @@ const CompareHours = Mount.make(
 			function click(event: MouseEvent) {
 				if (state.held) swallow(event)
 			}
+			function drag(event: DragEvent) {
+				if (state.held) event.preventDefault()
+			}
+			function end(event: Event) {
+				if (state.frame !== 0 && (event.type === 'focusout' || (event.type === 'blur' && event.target !== window))) {
+					return
+				}
+				clear()
+			}
 			function key(event: KeyboardEvent) {
+				// Unmodified arrows navigate the grid; leave browser shortcuts alone.
+				if (!event.shiftKey || event.altKey || event.ctrlKey || event.metaKey || event.defaultPrevented) {
+					clear()
+					return
+				}
 				const source = indexOf(event.target)
 				const track = wall.tracks[source]?.getBoundingClientRect()
 				if (Predicate.isUndefined(track) || !Array.contains(['ArrowLeft', 'ArrowRight'], event.key)) {
@@ -138,13 +161,15 @@ const CompareHours = Mount.make(
 				const delta = event.key === 'ArrowLeft' ? -1 : 1
 				const at = state.at < 0 ? Number.decrement(count) : state.at + delta
 				show(source, track.left + (track.width * (at + 0.5)) / count, track.top)
+				if (Predicate.isNotNull(spoken)) spoken.textContent = wall.rows[source]?.getAttribute('aria-description') ?? ''
 			}
 			document.addEventListener('pointerdown', down, true)
 			node.addEventListener('pointermove', move)
 			node.addEventListener('pointerleave', clear)
 			node.addEventListener('click', click, true)
 			node.addEventListener('keydown', key)
-			for (const event of ENDS) addEventListener(event, clear, true)
+			node.addEventListener('dragstart', drag)
+			for (const event of ENDS) addEventListener(event, end, true)
 			yield* Effect.addFinalizer(
 				Function.constant(
 					Effect.sync(() => {
@@ -153,7 +178,8 @@ const CompareHours = Mount.make(
 						node.removeEventListener('pointerleave', clear)
 						node.removeEventListener('click', click, true)
 						node.removeEventListener('keydown', key)
-						for (const event of ENDS) removeEventListener(event, clear, true)
+						node.removeEventListener('dragstart', drag)
+						for (const event of ENDS) removeEventListener(event, end, true)
 						clear()
 					})
 				)

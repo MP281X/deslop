@@ -713,6 +713,7 @@ export function WallPage(
 			...Option.toArray(
 				Option.map(screen.failure, cause => failureToast(h, failureAlert({cause, dismiss: screen.failureDismiss})))
 			),
+			h.span.class('ui-hidden').attrs({'aria-live': 'polite', 'data-wall-reading': ''}),
 			...Option.toArray(accountNotice(h, screen.accountSignOut)),
 			Question(h, screen.question)
 		)
