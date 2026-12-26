@@ -651,16 +651,10 @@ private struct SmallPicture<Rest: View>: View {
         missing = false
         onMissing?(false)
         guard let address else { return }
-        while !Task.isCancelled {
-          // After the large picture, which was asked for first.
-          let loaded = await Thumbnails.image(address, longest: 320, rest: .milliseconds(200))
-          guard !Task.isCancelled else { return }
+        await Thumbnails.image(address, longest: 320, rest: .milliseconds(200)) { loaded in
           image = loaded
           missing = loaded == nil
           onMissing?(missing)
-          if loaded != nil { return }
-          // One missing is asked for again for as long as it is on screen.
-          try? await Task.sleep(for: .seconds(10))
         }
       }
   }
@@ -772,18 +766,13 @@ private struct ZoomScroll: UIViewRepresentable {
       task?.cancel()
       image?.image = Thumbnails.kept(picture)
       task = Task { @MainActor [weak self, weak scroll] in
-        for tries in 0... {
-          // One missing is asked for again for as long as it is on screen.
-          try? await Task.sleep(for: .seconds(tries < 3 ? [0, 2, 10][tries] : 30))
-          if Task.isCancelled { return }
-          let found = await Thumbnails.image(picture)
-          guard let self, !Task.isCancelled else { return }
+        await Thumbnails.image(picture) { found in
+          guard let self else { return }
           if let found {
             self.image?.image = found
             if let scroll { self.layout(scroll) }
           }
           self.missing.wrappedValue = self.image?.image == nil
-          if found != nil { return }
         }
       }
     }

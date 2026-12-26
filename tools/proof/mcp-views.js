@@ -6,6 +6,8 @@ import {createServer} from 'node:http'
 import {join} from 'node:path'
 import {DatabaseSync} from 'node:sqlite'
 
+import {APP_NAMES} from '../../packages/components/src/shared/apps.gen.ts'
+
 import {openBrowser} from './browser.js'
 import {openTools, serve, startServer} from './servers.js'
 
@@ -100,7 +102,7 @@ function scopeTraces() {
 		)
 	spans.push(...outage('POST /trips/sync', 8))
 	// The other apps, each busy in its own way over the day.
-	const busy = ['deploy', 'gateway', 'opm', 'portfolio', 'purcit-in-ostarie', 'scope', 'stash'].map((app, at) => ({
+	const busy = APP_NAMES.filter(app => app !== 'trips').map((app, at) => ({
 		app,
 		spans: Array.from({length: 24}, (_, hour) =>
 			Array.from({length: (hour * (at + 3) + at) % 9}, (_run, run) =>

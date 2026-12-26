@@ -11,10 +11,10 @@ import {Mark} from '@deslop/components/web/status'
 import {WallCard, appIcon, ink} from '@deslop/components/web/wall'
 
 import type {AppSpend, UseRange} from './contract.ts'
-import {appOf, costSteps, isPriced, spendText} from './shared.ts'
+import {costSteps, isPriced, spendText} from './shared.ts'
 
 import {UseSum} from '#ai-metering/contract.ts'
-import type {AiHour, AiUse} from '#ai-metering/contract.ts'
+import type {AiUse} from '#ai-metering/contract.ts'
 
 // The list_ai_keys card: the screen's own keys, without a character of any key.
 export function keysView(h: WebHost, tiles: readonly Tile[]) {
@@ -24,7 +24,7 @@ export function keysView(h: WebHost, tiles: readonly Tile[]) {
 // The read_ai_use card: what everything cost, then each app, with its line over the range. Tokens and models stay in the answer.
 export function useView(
 	h: WebHost,
-	use: {readonly apps: readonly AppSpend[]; readonly calls: readonly AiHour[]; readonly range: UseRange}
+	use: {readonly apps: readonly AppSpend[]; readonly costsUsd: AppSpend['costsUsd']; readonly range: UseRange}
 ) {
 	if (Array.isReadonlyArrayEmpty(use.apps)) {
 		return Answer(h, {
@@ -32,9 +32,9 @@ export function useView(
 			items: [{key: 'none', lead: Mark(h, appIcon('gateway')), title: noneWithin('AI calls', use.range)}]
 		})
 	}
-	function cell(app: string, spent: AiUse, calls: readonly AiHour[]) {
+	function cell(app: string, spent: AiUse, costs: AppSpend['costsUsd']) {
 		return {
-			graph: isPriced(spent) && Graph(h, costSteps(calls, use.range)),
+			graph: isPriced(spent) && Graph(h, costSteps(costs)),
 			key: app,
 			lead: Mark(h, appIcon(app)),
 			line: {text: spendText(spent)},
@@ -47,14 +47,11 @@ export function useView(
 		form: 'grid',
 		items: [
 			{
-				...cell('gateway', total, use.calls),
+				...cell('gateway', total, use.costsUsd),
 				key: 'total',
 				label: `All apps, ${spendText(total)} in the last ${use.range}`
 			},
-			...Array.map(use.apps, spent => {
-				const calls = Array.filter(use.calls, call => appOf(call) === spent.app)
-				return cell(spent.app, spent, calls)
-			})
+			...Array.map(use.apps, spent => cell(spent.app, spent, spent.costsUsd))
 		]
 	})
 }

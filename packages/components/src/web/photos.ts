@@ -1,7 +1,7 @@
 import './system.css'
 import './photos.css'
 
-import {Array, Function, MutableRef, Number, Option, Predicate, Schema, String, pipe} from 'effect'
+import {Array, Effect, Function, MutableRef, Number, Option, Predicate, Schema, Stream, String} from 'effect'
 
 import {Mount} from 'effect/ui'
 import type {View} from 'effect/ui'
@@ -57,183 +57,195 @@ function zoom(event: MouseEvent) {
 	})
 }
 
-// A picture that did not come shows no broken mark, only the small one under it, until it is asked for again.
-function lose(event: Event) {
-	if (event.target instanceof HTMLImageElement && String.isEmpty(event.target.alt)) {
-		event.target.toggleAttribute('hidden', true)
+// A later turn can be the first request for a lazy image. Its own retries must not start another round.
+function firstFailure(event: Event) {
+	if (!(event.target instanceof HTMLImageElement)) return false
+	event.target.toggleAttribute('hidden', String.isEmpty(event.target.alt))
+	return !event.target.hasAttribute('data-retried')
+}
+
+// The stream can hide short restarts. Stop retrying missing files once it is healthy.
+const everySecond = Stream.tick('1 second')
+const attempts = Stream.take(everySecond, 4)
+
+function retry(dialog: HTMLDialogElement) {
+	for (const image of dialog.querySelectorAll('img')) {
+		if (image.complete && image.naturalWidth === 0) {
+			image.setAttribute('data-retried', '')
+			image.hidden = false
+			image.setAttribute('src', image.src)
+		}
 	}
 }
 
 // The viewer opens on the picture tapped; ← and →, its buttons or a tap on a small picture turn the pictures, a double tap or click zooms one to its full size over the page and back, and a click on the black around a picture closes it as Escape does.
-const LightboxPlace = Mount.makeStream('PhotoLightboxPlace', {args: {index: Schema.Int}}, (node, initial) =>
-	watch<never>(() => {
-		if (!(node instanceof HTMLDialogElement)) throw new TypeError('The photo viewer needs a dialog element')
-		const dialog = node
-		const found = dialog.querySelector<HTMLElement>('[data-strip]')
-		const place = dialog.querySelector<HTMLElement>('[data-place]')
-		const page = dialog.querySelector<HTMLElement>('[data-page]')
-		if (Predicate.isNull(found) || Predicate.isNull(page)) return Function.constVoid
-		// Every handler below turns this strip, found once as the viewer opens.
-		const strip = found
-		const openedAt = performance.now()
-		// The page takes the shape of the picture it opens on, which its tile has mostly drawn already, and keeps it, so that no other picture moves the page.
-		function fit() {
-			const small = strip.querySelector<HTMLImageElement>('img[data-small]')
-			if (Predicate.isNull(small) || String.isNonEmpty(dialog.style.getPropertyValue('--shape'))) return
-			for (const image of document.images) {
-				if (image.src === small.src && image.naturalHeight > 0) {
-					const shape = image.naturalWidth / image.naturalHeight
-					dialog.style.setProperty('--shape', `${Number.clamp(shape, {maximum: 2.2, minimum: 0.46})}`)
-					dialog.toggleAttribute('data-wide', shape > 1.2)
+const LightboxPlace = Mount.makeStream(
+	'PhotoLightboxPlace',
+	{args: {connected: Schema.Boolean, index: Schema.Int}},
+	(dialog: HTMLDialogElement, initial, changes) =>
+		watch<never>(() => {
+			const found = dialog.querySelector<HTMLElement>('[data-strip]')
+			const place = dialog.querySelector<HTMLElement>('[data-place]')
+			const page = dialog.querySelector<HTMLElement>('[data-page]')
+			if (Predicate.isNull(found) || Predicate.isNull(page)) return Function.constVoid
+			// Every handler below turns this strip, found once as the viewer opens.
+			const strip = found
+			const openedAt = performance.now()
+			// The page takes the shape of the picture it opens on, which its tile has mostly drawn already, and keeps it, so that no other picture moves the page.
+			function fit() {
+				const small = strip.querySelector<HTMLImageElement>('img[data-small]')
+				if (Predicate.isNull(small) || String.isNonEmpty(dialog.style.getPropertyValue('--shape'))) return
+				for (const image of document.images) {
+					if (image.src === small.src && image.naturalHeight > 0) {
+						const shape = image.naturalWidth / image.naturalHeight
+						dialog.style.setProperty('--shape', `${Number.clamp(shape, {maximum: 2.2, minimum: 0.46})}`)
+						dialog.toggleAttribute('data-wide', shape > 1.2)
+						return
+					}
+				}
+				small.addEventListener('load', fit, {once: true})
+			}
+			fit()
+			// The picture it is headed for: where a key or button sends it, and where a swipe settles, so a resize mid-turn lands on a whole picture.
+			const aim = MutableRef.make(initial.index)
+			// Whether a picture stood zoomed over the page, which it then stops.
+			function rest() {
+				const zoomed = strip.querySelector('[data-zoomed]')
+				zoomed?.removeAttribute('data-zoomed')
+				return Predicate.isNotNull(zoomed)
+			}
+			function settle(behavior: ScrollBehavior) {
+				strip.scrollTo({behavior, left: MutableRef.get(aim) * strip.clientWidth})
+			}
+			// A turn to the picture beside the one it is headed for: the slot itself, so a swipe, a key and a button move one way.
+			function turn(step: number) {
+				if (strip.clientWidth <= 0) return
+				const zoomed = rest()
+				MutableRef.set(
+					aim,
+					Number.clamp(MutableRef.get(aim) + step, {maximum: Number.decrement(strip.children.length), minimum: 0})
+				)
+				settle(zoomed || matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth')
+			}
+			function settled() {
+				MutableRef.set(aim, Number.decrement(shown(strip)))
+			}
+			const marked = MutableRef.make('')
+			// Where it stands among the pictures there now; the others stay out of reach of a screen reader.
+			function mark() {
+				const slides = Array.fromIterable(strip.children)
+				const at = Number.decrement(shown(strip))
+				const words = `${Number.increment(at)} of ${slides.length}`
+				if (words === MutableRef.get(marked)) return
+				MutableRef.set(marked, words)
+				// Nothing stands before the first picture or after the last. A button that goes quiet under the keyboard hands its focus to the page, where the arrows still turn.
+				for (const button of dialog.querySelectorAll<HTMLButtonElement>('[data-turn]')) {
+					const ends = button.dataset['turn'] === '-1' ? at <= 0 : at >= Number.decrement(slides.length)
+					if (ends && button === document.activeElement) page?.focus({preventScroll: true})
+					button.disabled = ends
+				}
+				// Read out as it changes, so the same words are not written again.
+				if (Predicate.isNotNull(place) && slides.length > 1 && place.textContent !== words) place.textContent = words
+				Array.forEach(slides, (slide, index) => {
+					if (index === at) slide.removeAttribute('aria-hidden')
+					else slide.setAttribute('aria-hidden', 'true')
+				})
+				// The small pictures are one stop for Tab, at the one shown, which the keyboard's focus follows.
+				const small = Array.fromIterable(dialog.querySelectorAll<HTMLElement>('[data-frame]'))
+				const within = Array.some(small, frame => frame === document.activeElement)
+				Array.forEach(small, (frame, index) => {
+					frame.setAttribute('tabindex', index === at ? '0' : '-1')
+					if (index === at) frame.setAttribute('aria-current', 'true')
+					else frame.removeAttribute('aria-current')
+					if (index === at && within) frame.focus({preventScroll: true})
+				})
+			}
+			// Also with the focus on nothing, as after a button that went.
+			function keydown(event: KeyboardEvent) {
+				if (event.target !== document.body && !(event.target instanceof Node && dialog.contains(event.target))) return
+				// Escape takes a zoomed picture back to its place first.
+				if (event.key === 'Escape' && rest()) event.preventDefault()
+				if (event.altKey || event.metaKey || event.ctrlKey || event.shiftKey) return
+				// What scrolls does so from the buttons at the foot too: the browser moves what has the focus.
+				if (Array.contains(['ArrowDown', 'ArrowUp', 'End', 'Home', 'PageDown', 'PageUp'], event.key)) {
+					if (page?.contains(document.activeElement) !== true) page?.focus({preventScroll: true})
 					return
 				}
+				if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return
+				event.preventDefault()
+				turn(event.key === 'ArrowLeft' ? -1 : 1)
 			}
-			small.addEventListener('load', fit, {once: true})
-		}
-		fit()
-		// The picture it is headed for: where a key or button sends it, and where a swipe settles, so a resize mid-turn lands on a whole picture.
-		const aim = MutableRef.make(initial.index)
-		// Whether a picture stood zoomed over the page, which it then stops.
-		function rest() {
-			const zoomed = strip.querySelector('[data-zoomed]')
-			zoomed?.removeAttribute('data-zoomed')
-			return Predicate.isNotNull(zoomed)
-		}
-		function settle(behavior: ScrollBehavior) {
-			strip.scrollTo({behavior, left: MutableRef.get(aim) * strip.clientWidth})
-		}
-		// A turn to the picture beside the one it is headed for: the slot itself, so a swipe, a key and a button move one way.
-		function turn(step: number) {
-			if (strip.clientWidth <= 0) return
-			const zoomed = rest()
-			MutableRef.set(
-				aim,
-				Number.clamp(MutableRef.get(aim) + step, {maximum: Number.decrement(strip.children.length), minimum: 0})
-			)
-			settle(zoomed || matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth')
-		}
-		function settled() {
-			MutableRef.set(aim, Number.decrement(shown(strip)))
-		}
-		const marked = MutableRef.make('')
-		// Where it stands among the pictures there now; the others stay out of reach of a screen reader.
-		function mark() {
-			const slides = Array.fromIterable(strip.children)
-			const at = Number.decrement(shown(strip))
-			const now = `${at} of ${slides.length}`
-			if (now === MutableRef.get(marked)) return
-			MutableRef.set(marked, now)
-			// Nothing stands before the first picture or after the last. A button that goes quiet under the keyboard hands its focus to the page, where the arrows still turn.
-			for (const button of dialog.querySelectorAll<HTMLButtonElement>('[data-turn]')) {
-				const ends = button.dataset['turn'] === '-1' ? at <= 0 : at >= Number.decrement(slides.length)
-				if (ends && button === document.activeElement) page?.focus({preventScroll: true})
-				button.disabled = ends
-			}
-			const words = `${Number.increment(at)} of ${slides.length}`
-			// Read out as it changes, so the same words are not written again.
-			if (Predicate.isNotNull(place) && slides.length > 1 && place.textContent !== words) place.textContent = words
-			Array.forEach(slides, (slide, index) => {
-				if (index === at) slide.removeAttribute('aria-hidden')
-				else slide.setAttribute('aria-hidden', 'true')
-			})
-			// The small pictures are one stop for Tab, at the one shown, which the keyboard's focus follows.
-			const small = Array.fromIterable(dialog.querySelectorAll<HTMLElement>('[data-frame]'))
-			const within = Array.some(small, frame => frame === document.activeElement)
-			Array.forEach(small, (frame, index) => {
-				frame.setAttribute('tabindex', index === at ? '0' : '-1')
-				if (index === at) frame.setAttribute('aria-current', 'true')
-				else frame.removeAttribute('aria-current')
-				if (index === at && within) frame.focus({preventScroll: true})
-			})
-		}
-		// Also with the focus on nothing, as after a button that went.
-		function keydown(event: KeyboardEvent) {
-			if (event.target !== document.body && !(event.target instanceof Node && dialog.contains(event.target))) return
-			// Escape takes a zoomed picture back to its place first.
-			if (event.key === 'Escape' && rest()) event.preventDefault()
-			if (event.altKey || event.metaKey || event.ctrlKey || event.shiftKey) return
-			// What scrolls does so from the buttons at the foot too: the browser moves what has the focus.
-			if (Array.contains(['ArrowDown', 'ArrowUp', 'End', 'Home', 'PageDown', 'PageUp'], event.key)) {
-				if (page?.contains(document.activeElement) !== true) page?.focus({preventScroll: true})
-				return
-			}
-			if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return
-			event.preventDefault()
-			turn(event.key === 'ArrowLeft' ? -1 : 1)
-		}
-		function click(event: MouseEvent) {
-			if (!(event.target instanceof Element)) return
-			const step = event.target.closest<HTMLElement>('[data-turn]')
-			if (Predicate.isNotNull(step)) {
-				turn(Option.getOrElse(Number.parse(step.dataset['turn'] ?? ''), Function.constant(0)))
-				return
-			}
-			const frame = event.target.closest<HTMLElement>('[data-frame]')
-			if (Predicate.isNotNull(frame)) {
-				// It shows large at once, in sight also where the page had scrolled past it.
-				MutableRef.set(aim, Option.getOrElse(Number.parse(frame.dataset['frame'] ?? ''), Function.constant(0)))
-				settle('instant')
-				strip.scrollIntoView({behavior: 'instant', block: 'nearest'})
-				return
-			}
-			// The black around a picture closes the viewer, as Escape does; the page's controls do their own work.
-			if (event.timeStamp - openedAt < DOUBLE_CLICK_MS) return
-			if (event.target === strip || (strip.contains(event.target) && isBeside(event.target, event))) {
-				dialog.dispatchEvent(new Event('cancel', {cancelable: true}))
-			}
-		}
-		function doubleClick(event: MouseEvent) {
-			if (event.timeStamp - openedAt >= DOUBLE_CLICK_MS) zoom(event)
-		}
-		// Back online, what did not come is asked for again.
-		function retry() {
-			for (const image of dialog.querySelectorAll('img')) {
-				if (image.complete && image.naturalWidth === 0) {
-					image.hidden = false
-					image.setAttribute('src', image.src)
+			function click(event: MouseEvent) {
+				if (!(event.target instanceof Element)) return
+				const step = event.target.closest<HTMLElement>('[data-turn]')
+				if (Predicate.isNotNull(step)) {
+					turn(Option.getOrElse(Number.parse(step.dataset['turn'] ?? ''), Function.constant(0)))
+					return
+				}
+				const frame = event.target.closest<HTMLElement>('[data-frame]')
+				if (Predicate.isNotNull(frame)) {
+					// It shows large at once, in sight also where the page had scrolled past it.
+					MutableRef.set(aim, Option.getOrElse(Number.parse(frame.dataset['frame'] ?? ''), Function.constant(0)))
+					settle('instant')
+					strip.scrollIntoView({behavior: 'instant', block: 'nearest'})
+					return
+				}
+				// The black around a picture closes the viewer, as Escape does; the page's controls do their own work.
+				if (event.timeStamp - openedAt < DOUBLE_CLICK_MS) return
+				if (event.target === strip || (strip.contains(event.target) && isBeside(event.target, event))) {
+					dialog.dispatchEvent(new Event('cancel', {cancelable: true}))
 				}
 			}
-		}
-		dialog.addEventListener('error', lose, true)
-		addEventListener('online', retry)
-		document.addEventListener('keydown', keydown)
-		dialog.addEventListener('click', click)
-		dialog.addEventListener('dblclick', doubleClick)
-		strip.addEventListener('scroll', mark, {passive: true})
-		strip.addEventListener('scrollend', settled)
-		// A window resized mid-turn keeps the picture it was headed for, whole.
-		const resized = new ResizeObserver(() => settle('instant'))
-		resized.observe(strip)
-		// Pictures that land after it opens, or anew at other addresses, take their place in the count and out of a screen reader's reach.
-		const arrivals = new MutationObserver(() => {
-			fit()
-			MutableRef.set(marked, '')
-			mark()
-		})
-		arrivals.observe(strip, {childList: true})
-		// It opens on the picture tapped, already in place, never sliding there.
-		const frame = requestAnimationFrame(() => {
-			strip.scrollTo({behavior: 'instant', left: initial.index * strip.clientWidth})
-			mark()
-		})
-		return () => {
-			cancelAnimationFrame(frame)
-			// Its tile takes the focus once the viewer closes, so a keyboard carries on from it, also after a reload.
-			requestAnimationFrame(() => {
-				if (dialog.isConnected || document.activeElement !== document.body) return
-				document.querySelector<HTMLElement>(rowOf(dialog))?.focus({preventScroll: true})
+			function doubleClick(event: MouseEvent) {
+				if (event.timeStamp - openedAt >= DOUBLE_CLICK_MS) zoom(event)
+			}
+			document.addEventListener('keydown', keydown)
+			dialog.addEventListener('click', click)
+			dialog.addEventListener('dblclick', doubleClick)
+			strip.addEventListener('scroll', mark, {passive: true})
+			strip.addEventListener('scrollend', settled)
+			// A window resized mid-turn keeps the picture it was headed for, whole.
+			const resized = new ResizeObserver(() => settle('instant'))
+			resized.observe(strip)
+			// Pictures that land after it opens, or anew at other addresses, take their place in the count and out of a screen reader's reach.
+			const arrivals = new MutationObserver(() => {
+				fit()
+				MutableRef.set(marked, '')
+				mark()
 			})
-			dialog.removeEventListener('error', lose, true)
-			removeEventListener('online', retry)
-			document.removeEventListener('keydown', keydown)
-			dialog.removeEventListener('click', click)
-			dialog.removeEventListener('dblclick', doubleClick)
-			strip.removeEventListener('scroll', mark)
-			strip.removeEventListener('scrollend', settled)
-			resized.disconnect()
-			arrivals.disconnect()
-		}
-	})
+			arrivals.observe(strip, {childList: true})
+			// It opens on the picture tapped, already in place, never sliding there.
+			const frame = requestAnimationFrame(() => {
+				settle('instant')
+				mark()
+			})
+			return () => {
+				cancelAnimationFrame(frame)
+				// Its tile takes the focus once the viewer closes, so a keyboard carries on from it, also after a reload.
+				requestAnimationFrame(() => {
+					if (dialog.isConnected || document.activeElement !== document.body) return
+					document.querySelector<HTMLElement>(rowOf(dialog))?.focus({preventScroll: true})
+				})
+				document.removeEventListener('keydown', keydown)
+				dialog.removeEventListener('click', click)
+				dialog.removeEventListener('dblclick', doubleClick)
+				strip.removeEventListener('scroll', mark)
+				strip.removeEventListener('scrollend', settled)
+				resized.disconnect()
+				arrivals.disconnect()
+			}
+		}).pipe(
+			Stream.merge(Stream.switchMap(changes, state => (state.connected ? attempts : everySecond))),
+			Stream.merge(
+				Stream.fromEventListener<Event>(dialog, 'error', true).pipe(
+					Stream.filter(firstFailure),
+					Stream.switchMap(Function.constant(attempts))
+				)
+			),
+			Stream.merge(Stream.fromEventListener(window, 'online')),
+			Stream.tap(() => Effect.sync(() => retry(dialog))),
+			Stream.drain
+		)
 )
 
 // A way out of the viewer at its foot, in a new tab, such as to the post a picture is from.
@@ -252,6 +264,7 @@ export type LightboxOptions<M> = {
 	readonly actions: View.Input<M>
 	// The app's name in the catalog, whose colour marks the picture shown.
 	readonly app: string
+	readonly connected: boolean
 	readonly dismiss: Press
 	// The address of its tile.
 	readonly href: string
@@ -327,7 +340,7 @@ export function Lightbox<M>(h: Html.H<M>, options: LightboxOptions<M>) {
 				.modal(true)
 				.attr('closedby', 'any')
 				.on('cancel', Function.constUndefined, {preventDefault: 'always'})
-				.onMount(LightboxPlace({index: options.index})),
+				.onMount(LightboxPlace({connected: options.connected, index: options.index})),
 			'cancel'
 		)
 		.class('ui-lightbox')
@@ -350,15 +363,10 @@ export function Lightbox<M>(h: Html.H<M>, options: LightboxOptions<M>) {
 										.key(src)
 										.class('ui-lightbox-slide')
 										.children(
-											...Option.toArray(
-												pipe(
-													options.small,
-													Option.filter(() => at === options.index),
-													Option.map(picture =>
-														h.img.attrs({alt: options.label, 'data-small': '', draggable: 'false', src: picture})
-													)
-												)
-											),
+											at === options.index &&
+												Array.map(Option.toArray(options.small), picture =>
+													h.img.attrs({alt: options.label, 'data-small': '', draggable: 'false', src: picture})
+												),
 											h.img.attrs({
 												// Without a word of its own, one that never comes leaves the small one alone.
 												alt: at === options.index && Option.isSome(options.small) ? '' : options.label,

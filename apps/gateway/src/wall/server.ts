@@ -87,7 +87,7 @@ export class GatewayWall extends Context.Service<GatewayWall>()('@deslop/gateway
 
 		function use(id: UserId) {
 			return Effect.all(
-				{calls: metering.hours(id, MONTH_HOURS), keys: ai.keys(id), now: DateTime.now},
+				{calls: metering.hours(id, {hours: MONTH_HOURS}), keys: ai.keys(id), now: DateTime.now},
 				{concurrency: 'unbounded'}
 			)
 		}

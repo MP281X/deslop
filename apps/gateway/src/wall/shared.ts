@@ -134,16 +134,22 @@ export function monthOf(calls: readonly AiHour[], now: DateTime.Utc) {
 	}
 }
 
-// What calls cost over a range as a line, the oldest step first and the dearest at full height. One whose price is not known is left out, and one that cost anything stands over one that cost nothing.
-export function costSteps(calls: readonly AiHour[], range: UseRange) {
+// The tool and its picture share these sums, even if a call arrives or expires while the picture is drawn.
+export function costsOver(calls: readonly AiHour[], range: UseRange) {
 	const hours = STEP_HOURS[range]
 	const byStep = Array.groupBy(calls, call => `${Math.floor(call.ago / hours)}`)
-	const uses = Array.reverse(
-		Array.makeBy(Duration.toHours(RANGE_DURATIONS[range]) / hours, ago => UseSum.combineAll(byStep[`${ago}`] ?? []))
+	return Array.reverse(
+		Array.makeBy(Duration.toHours(RANGE_DURATIONS[range]) / hours, ago => {
+			const use = UseSum.combineAll(byStep[`${ago}`] ?? [])
+			return Option.liftPredicate(use.costUsd, () => isPriced(use))
+		})
 	)
-	const most = Array.reduce(uses, 0, (dearest, use) => Number.max(dearest, use.costUsd))
-	return Array.map(uses, use => ({
-		reach: Option.liftPredicate(use.costUsd > 0 ? Number.max(0.05, shareOf(use.costUsd, most)) : 0, () => isPriced(use))
+}
+
+export function costSteps(costs: readonly Option.Option<number>[]) {
+	const most = pipe(costs, Array.getSomes, Array.reduce(0, Number.max))
+	return Array.map(costs, cost => ({
+		reach: Option.map(cost, value => (value > 0 ? Number.max(0.05, shareOf(value, most)) : 0))
 	}))
 }
 

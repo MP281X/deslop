@@ -10,7 +10,7 @@ import {appTiles} from './apps.ts'
 import type {UseRange} from './contract.ts'
 import {deviceTiles} from './devices.ts'
 import {keyTiles} from './keys.ts'
-import {aiModelName, costSteps, monthOf} from './shared.ts'
+import {aiModelName, costsOver, costSteps, monthOf} from './shared.ts'
 
 import {AiHour, AiModelId} from '#ai-metering/contract.ts'
 import {AiKeyEntry, AiKeyId} from '#ai-proxy/contract.ts'
@@ -268,7 +268,9 @@ it('names a model as people do, from the id a provider reports', () => {
 })
 
 function costLine(calls: readonly AiHour[], range: UseRange) {
-	return Array.map(costSteps(calls, range), step => Option.getOrElse(step.reach, Function.constant('unknown')))
+	return Array.map(costSteps(costsOver(calls, range)), step =>
+		Option.getOrElse(step.reach, Function.constant('unknown'))
+	)
 }
 
 it('draws what calls cost over a range, and leaves out what nobody knows the price of', () => {

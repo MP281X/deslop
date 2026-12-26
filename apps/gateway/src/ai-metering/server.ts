@@ -12,6 +12,7 @@ import {AiCall, AiHour} from './contract.ts'
 // AiProxy's migrations (ai_migrations) own the AI tables.
 
 const HOUR = 3_600_000
+type HoursOptions = {readonly elapsed?: boolean; readonly hours: number}
 
 declare module 'effect/reactivity/Reactivity' {
 	interface Keys {
@@ -28,13 +29,13 @@ export class AiMetering extends Context.Service<AiMetering>()('@deslop/gateway/a
 			execute: row => sql`INSERT INTO ${sql(AiCall.table)} ${sql.insert(row)}`
 		})
 		const listHours = SqlSchema.findAll({
-			Request: Schema.Struct({hour: Schema.Int, hours: Schema.Int, owner: AiCall.fields.owner}),
+			Request: Schema.Struct({end: Schema.Int, hours: Schema.Int, owner: AiCall.fields.owner, start: Schema.Int}),
 			Result: AiHour,
 			execute: query => sql`
-				SELECT ${query.hour} - at / ${sql.literal(`${HOUR}`)} AS ago, app, model, provider, count(*) AS calls,
+				SELECT min(${Number.decrement(query.hours)}, CAST((${query.end} - at) / ${HOUR} AS INTEGER)) AS ago, app, model, provider, count(*) AS calls,
 					total(costUsd) AS costUsd, max(costUncertain) AS costUncertain, total(tokens) AS tokens, max(tokensUncertain) AS tokensUncertain
 				FROM ${sql(AiCall.table)}
-				WHERE owner = ${query.owner} AND at >= ${Number.increment(query.hour - query.hours) * HOUR} AND at < ${Number.increment(query.hour) * HOUR}
+				WHERE owner = ${query.owner} AND at BETWEEN ${query.start} AND ${query.end}
 				GROUP BY 1, app, model, provider ORDER BY 1, app, model, provider
 			`
 		})
@@ -51,10 +52,13 @@ export class AiMetering extends Context.Service<AiMetering>()('@deslop/gateway/a
 			)
 		)
 		return {
-			// What was used in each of the last hours, whole hours in UTC, the one now included.
-			hours: Effect.fn('AiMetering.hours')(function* (id: UserId, hours: number) {
-				yield* Effect.annotateCurrentSpan({hours, userId: id})
-				return yield* listHours({hour: Math.floor((yield* Clock.currentTimeMillis) / HOUR), hours, owner: id})
+			// The wall counts the current clock hour. The tool ends at now, including both endpoints.
+			hours: Effect.fn('AiMetering.hours')(function* (owner: UserId, options: HoursOptions) {
+				const now = yield* Clock.currentTimeMillis
+				const until = options.elapsed === true ? now : Number.increment(Math.floor(now / HOUR)) * HOUR
+				const end = options.elapsed === true ? now : Number.decrement(until)
+				yield* Effect.annotateCurrentSpan({hours: options.hours, userId: owner})
+				return yield* listHours({end, hours: options.hours, owner, start: until - options.hours * HOUR})
 			}, outageUnlessRefused('AI usage storage failed')),
 			// Counts one call a provider took. A count that fails to save never fails the call.
 			record: Effect.fn('AiMetering.record')((call: typeof AiCall.insert.Type) =>

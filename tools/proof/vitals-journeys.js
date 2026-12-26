@@ -5,6 +5,8 @@ import {mkdirSync, writeFileSync} from 'node:fs'
 import {join} from 'node:path'
 import {crc32, deflateSync} from 'node:zlib'
 
+import {APP_NAMES} from '../../packages/components/src/shared/apps.gen.ts'
+
 const DAY = 86_400_000
 const HOUR = 3_600_000
 
@@ -227,7 +229,6 @@ function seedGateway(db, now) {
 }
 
 // Deploy reads the machine through these commands; each run answers them with the same invented machine, so both builds draw the same wall on any host and no real unit, process or workload name reaches a capture. One app has been down for two hours.
-const SCRATCH_APPS = ['deploy', 'gateway', 'opm', 'portfolio', 'purcit-in-ostarie', 'scope', 'stash', 'trips']
 const SCRATCH_HELPERS = [
 	'cache-redis',
 	'backups',
@@ -269,7 +270,7 @@ function deployTools(now) {
 	const systemctl = `
 const args = process.argv.slice(2)
 const user = args.includes('--user')
-const apps = ${JSON.stringify(SCRATCH_APPS)}
+const apps = ${JSON.stringify(APP_NAMES)}
 const units = user
 	? [
 			...apps.map(name => ({unit: 'deslop-' + name + '.service', active: name === 'trips' ? 'failed' : 'active', sub: name === 'trips' ? 'failed' : 'running', description: 'Scratch ' + name})),
@@ -317,7 +318,7 @@ function seedDeploy(db, now) {
 	)
 	const app = db.prepare('INSERT INTO app_samples (step, since, app, cpu, memory) VALUES (?, ?, ?, ?, ?)')
 	const ids = [
-		...SCRATCH_APPS.map(name => `service:user:deslop-${name}.service`),
+		...APP_NAMES.map(name => `service:user:deslop-${name}.service`),
 		'service:user:deslop-deploy-caddy.service',
 		...SCRATCH_HELPERS.map((_, index) => `container:${scratchId(index)}`)
 	]

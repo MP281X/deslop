@@ -1,4 +1,4 @@
-import {Array, Duration, Effect, Schema, Struct, pipe} from 'effect'
+import {Array, Duration, Effect, Schema, Struct} from 'effect'
 
 import {Tool, Toolkit} from 'effect/ai'
 
@@ -6,9 +6,9 @@ import {RANGE_DURATIONS} from '@deslop/components/range'
 import {renderMcp, viewed} from '@deslop/runtime/server/mcp-app'
 import {AuthError, CurrentUser} from '@deslop/runtime/shared/auth'
 
-import {AppSpend, UseRange} from './contract.ts'
+import {AppSpend, Costs, UseRange} from './contract.ts'
 import {GatewayWall} from './server.ts'
-import {byApp, byModel} from './shared.ts'
+import {byApp, byModel, costsOver} from './shared.ts'
 import {keysView, useView} from './web.ts'
 
 import {AiMetering} from '#ai-metering/server.ts'
@@ -34,14 +34,14 @@ const readAiUse = Tool.make('read_ai_use', {
 		'Use when the user asks what AI cost or how many tokens it used; gives the cost in dollars and the tokens of each app and each of its models over the last 24 hours, 7 days or 30 days, the most spent first.',
 	failure: AuthError,
 	parameters: Schema.Struct({range: UseRange}),
-	success: Schema.Struct({apps: Schema.Array(AppSpend), range: UseRange})
+	success: Schema.Struct({apps: Schema.Array(AppSpend), costsUsd: Costs, range: UseRange})
 })
 	.annotate(Tool.Readonly, true)
 	.annotate(Tool.Strict, true)
 
 export const gatewayTools = Toolkit.merge(
 	viewed(listAiKeys, {dependencies: [CurrentUser], title: 'AI keys'}),
-	viewed(readAiUse, {dependencies: [CurrentUser], title: 'AI use'})
+	viewed(readAiUse, {title: 'AI use'})
 )
 
 export const gatewayToolHandlers = gatewayTools.toLayer(
@@ -49,9 +49,6 @@ export const gatewayToolHandlers = gatewayTools.toLayer(
 		const ai = yield* AiProxy
 		const metering = yield* AiMetering
 		const wall = yield* GatewayWall
-		const callsOver = Effect.fnUntraced(function* (range: UseRange) {
-			return yield* metering.hours((yield* CurrentUser).id, Duration.toHours(RANGE_DURATIONS[range]))
-		})
 		return gatewayTools.of({
 			list_ai_keys: Effect.fnUntraced(function* () {
 				return {
@@ -65,19 +62,22 @@ export const gatewayToolHandlers = gatewayTools.toLayer(
 				return yield* renderMcp(h => keysView(h, tiles))
 			}),
 			read_ai_use: Effect.fnUntraced(function* (input) {
+				const hours = Duration.toHours(RANGE_DURATIONS[input.range])
+				const calls = yield* metering.hours((yield* CurrentUser).id, {elapsed: true, hours})
 				return {
-					apps: pipe(
-						yield* callsOver(input.range),
-						byApp,
-						Array.map(app => AppSpend.make({...app, app: app.name, models: byModel(app.calls)}))
+					apps: Array.map(byApp(calls), app =>
+						AppSpend.make({
+							...app,
+							app: app.name,
+							costsUsd: costsOver(app.calls, input.range),
+							models: byModel(app.calls)
+						})
 					),
+					costsUsd: costsOver(calls, input.range),
 					range: input.range
 				}
 			}),
-			read_ai_use_view: Effect.fnUntraced(function* (input) {
-				const calls = yield* callsOver(input.result.range)
-				return yield* renderMcp(h => useView(h, {...input.result, calls}))
-			})
+			read_ai_use_view: input => renderMcp(h => useView(h, input.result))
 		})
 	})
 )

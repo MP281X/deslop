@@ -133,6 +133,7 @@ export function Stash(h: WebHost, screen: StashScreen) {
 							)
 						],
 						app: 'stash',
+						connected: screen.canWrite,
 						dismiss: screen.selection.back,
 						href: save.href,
 						index: save.opens,
