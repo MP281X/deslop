@@ -22,6 +22,8 @@ export class Comment extends Schema.Class<Comment, {readonly brand: unique symbo
 export class MediaMetadata extends Schema.Class<MediaMetadata, {readonly brand: unique symbol}>('stash/MediaMetadata')({
 	_type: Schema.OptionFromOptionalKey(Schema.String),
 	automatic_captions: Schema.OptionFromOptionalNullOr(Schema.Record(Schema.String, Schema.Array(Schema.JsonObject))),
+	// Its author as people name them; `uploader` is their handle.
+	channel: Schema.OptionFromOptionalNullOr(Schema.String),
 	chapters: Schema.OptionFromOptionalNullOr(
 		Schema.Array(Schema.Struct({start_time: DurationFromSeconds, title: Schema.String}))
 	),
@@ -30,6 +32,7 @@ export class MediaMetadata extends Schema.Class<MediaMetadata, {readonly brand: 
 	duration: Schema.OptionFromOptionalNullOr(DurationFromSeconds),
 	language: Schema.OptionFromOptionalNullOr(Schema.String),
 	subtitles: Schema.OptionFromOptionalNullOr(Schema.Record(Schema.String, Schema.Array(Schema.JsonObject))),
+	thumbnail: Schema.OptionFromOptionalNullOr(Schema.String),
 	title: Schema.String,
 	upload_date: Schema.OptionFromOptionalNullOr(Schema.String),
 	uploader: Schema.OptionFromOptionalNullOr(Schema.String)
