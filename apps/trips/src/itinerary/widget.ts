@@ -6,7 +6,7 @@ import {widgetOf} from '@deslop/runtime/server/widget'
 import {itinerary} from './screen.ts'
 
 import type {Place, RideList} from '#rides/contract.ts'
-import {afterArrival} from '#rides/shared.ts'
+import {afterArrival, nextGateExpiry} from '#rides/shared.ts'
 
 class Stop extends Schema.Class<Stop, {readonly brand: unique symbol}>('trips/Stop')({
 	late: Schema.Boolean,
@@ -32,6 +32,8 @@ export const TripsWidget = widgetOf(
 				link: Schema.String,
 				// Where to stand, as far as it is known.
 				post: Schema.OptionFromOptionalKey(Fact),
+				// From then on nobody can say it still holds.
+				postUntil: Schema.OptionFromOptionalKey(Schema.DateTimeUtcFromMillis),
 				// Where to sit.
 				seat: Schema.Array(Fact),
 				symbol: Schema.String,
@@ -51,9 +53,8 @@ function stopOf(place: Place, time: string, was: Option.Option<string>) {
 export function tripsWidget(rides: RideList, now: DateTime.Utc): typeof TripsWidget.Type {
 	const board = itinerary(rides, now)
 	const coming = pipe(
-		board.ahead,
-		Array.flatMap(Struct.get('legs')),
-		// From the ride Trips opens on, so none that gave way to it.
+		board.standing,
+		// From the ride Trips opens on.
 		Array.dropWhile(leg => !Option.exists(board.next, next => next.id === leg.id)),
 		Array.filter(leg => !leg.past && !afterArrival(leg.ride, now)),
 		Array.take(RIDES),
@@ -69,6 +70,7 @@ export function tripsWidget(rides: RideList, now: DateTime.Utc): typeof TripsWid
 					Option.map(leg.gate, gate => Fact.make({label: leg.post, value: gate.value})),
 					Option.map(leg.seen, seen => Fact.make({label: `Last ${String.toLowerCase(leg.post)}`, value: seen.value}))
 				]),
+				postUntil: Option.flatMap(leg.gate, () => nextGateExpiry([leg.ride], now)),
 				seat: Array.getSomes([
 					Option.map(leg.coach, value => Fact.make({label: 'Coach', value})),
 					Option.map(leg.seat, value => Fact.make({label: 'Seat', value}))

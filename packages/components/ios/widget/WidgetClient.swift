@@ -12,12 +12,17 @@ protocol WidgetScene: Codable, Sendable {
   var glance: WidgetGlance { get }
   // The addresses of the pictures it draws at a size, on the app's own server.
   func paths(_ family: WidgetFamily) -> [String]
+  // How it stands at a later time without a new answer, and the times it changes.
+  func at(_ date: Date) -> Self
+  var turns: [Date] { get }
   // The part of a widget this large whose top right corner takes the stamp of an old answer.
   func free(_ family: WidgetFamily, in size: CGSize) -> CGRect
 }
 
 extension WidgetScene {
   func paths(_ family: WidgetFamily) -> [String] { [] }
+  func at(_ date: Date) -> Self { self }
+  var turns: [Date] { [] }
   func free(_ family: WidgetFamily, in size: CGSize) -> CGRect { CGRect(origin: .zero, size: size) }
 }
 
@@ -117,36 +122,46 @@ struct WidgetKept<Scene: WidgetScene>: Codable, Sendable {
   // The server's answer now, else the one kept. None when this phone isn't let in, or was never answered.
   static func refresh(_ family: WidgetFamily) async throws -> Self? {
     let secret = try WidgetApp.secret()
-    try await WidgetTurn.shared.take(owner(secret)) { isFirst in
-      if isFirst { try await ask(with: secret) }
-      try await draw(family, with: secret)
-    }
+    try await WidgetTurn.shared.take(owner(secret), ask: { try await ask(with: secret) }, draw: { try await draw(family, with: secret, but: $0) })
     // Whoever signed out or in meanwhile leaves the answer unread.
     return try read()
   }
 
-  private static func ask(with secret: String?) async throws {
+  // As in the app: without a session it is only outside the tailnet, and the last answer stays.
+  private static func refused(_ status: Int, _ secret: String?) -> Bool { status == 403 || (status == 401 && secret != nil) }
+
+  // Whether the server gave a new answer.
+  private static func ask(with secret: String?) async throws -> Bool {
     let before = try read()
-    let owner = owner(secret)
-    guard let (data, status) = await load("/api/widget", secret) else { return }
-    // As in the app: without a session it is only outside the tailnet, and the last answer stays.
-    if status == 403 || (status == 401 && owner != nil) { return forget() }
-    guard status == 200, let answer = try? JSONDecoder().decode(WidgetAnswer<Scene>.self, from: data) else { return }
+    guard let (data, status) = await load("/api/widget", secret) else { return false }
+    if refused(status, secret) { forget() }
+    guard status == 200, let answer = try? JSONDecoder().decode(WidgetAnswer<Scene>.self, from: data) else { return false }
     // A picture's address changes with it.
     let paths = answer.scene.paths(.systemExtraLargePortrait)
-    save(Self(answer: answer, at: .now, owner: owner, pictures: before?.pictures.filter { paths.contains($0.key) } ?? [:]))
+    save(Self(answer: answer, at: .now, owner: owner(secret), pictures: before?.pictures.filter { paths.contains($0.key) } ?? [:]))
+    return true
   }
 
-  // Loads what a size draws and none of the others has yet.
-  private static func draw(_ family: WidgetFamily, with secret: String?) async throws {
-    guard let kept = try read(), kept.owner == owner(secret) else { return }
-    var pictures = kept.pictures
+  // Loads what a size draws and none of the others has yet, but for those that wouldn't load, and returns them with its own.
+  private static func draw(_ family: WidgetFamily, with secret: String?, but missed: Set<String>) async throws -> Set<String> {
+    guard let kept = try read(), kept.owner == owner(secret) else { return missed }
+    var (pictures, missed) = (kept.pictures, missed)
     // Saved one by one, so a slow network goes on from here the next time.
-    for path in kept.answer.scene.paths(family) where pictures[path] == nil {
-      guard let (data, status) = await load(path, secret), status == 200 else { continue }
-      pictures[path] = autoreleasepool { small(data) }
+    for path in kept.answer.scene.paths(family) where pictures[path] == nil && !missed.contains(path) {
+      let loaded = await load(path, secret)
+      if Task.isCancelled { break }
+      if let status = loaded?.1, refused(status, secret) {
+        forget()
+        break
+      }
+      guard let (data, status) = loaded, status == 200, let picture = autoreleasepool(invoking: { small(data) }) else {
+        missed.insert(path)
+        continue
+      }
+      pictures[path] = picture
       save(Self(answer: kept.answer, at: kept.at, owner: kept.owner, pictures: pictures))
     }
+    return missed
   }
 
   private static func save(_ kept: Self) {
@@ -183,20 +198,29 @@ struct WidgetKept<Scene: WidgetScene>: Codable, Sendable {
 // iOS asks for each size a person placed, all at once: they take turns, and one request answers them all.
 private actor WidgetTurn {
   static let shared = WidgetTurn()
-  // Sizes placed together ask within this many seconds. Leaving the app later than that asks anew.
-  private let together: TimeInterval = 10
-  private var last: Task<Void, any Error>?
-  private var answered: (owner: String?, at: Date)?
+  // Sizes that come within this many seconds of a request share its answer. Leaving the app later than that asks anew.
+  private let together: TimeInterval = 2
+  private var last: (owner: String?, turn: Task<Void, any Error>)?
+  private var asked: (owner: String?, at: Date, isAnswered: Bool)?
+  private var missed: Set<String> = []
 
-  func take(_ owner: String?, _ work: @escaping @Sendable (Bool) async throws -> Void) async throws {
-    let before = last
+  func take(
+    _ owner: String?, ask: @escaping @Sendable () async throws -> Bool, draw: @escaping @Sendable (Set<String>) async throws -> Set<String>
+  ) async throws {
+    let came = Date.now
+    // Nothing more is read for whoever signed out.
+    if let last, last.owner != owner { last.turn.cancel() }
+    let before = last?.turn
     let turn = Task {
       _ = await before?.result
-      let isFirst = answered.map { $0.owner != owner || Date.now.timeIntervalSince($0.at) > together } ?? true
-      try await work(isFirst)
-      if isFirst { answered = (owner, .now) }
+      if asked.map({ $0.owner != owner || came.timeIntervalSince($0.at) > together }) ?? true {
+        asked = (owner, .now, false)
+        missed = []
+        asked?.isAnswered = try await ask()
+      }
+      if asked?.isAnswered == true { missed = try await draw(missed) }
     }
-    last = turn
+    last = (owner, turn)
     try await turn.value
   }
 }

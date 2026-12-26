@@ -26,6 +26,8 @@ private struct RideScene: WidgetScene {
     let from: Stop
     let link: String
     var post: Fact?
+    // In milliseconds. From then on nobody can say it still holds.
+    var postUntil: Double?
     let seat: [Fact]
     let symbol: String
     let to: Stop
@@ -39,6 +41,18 @@ private struct RideScene: WidgetScene {
       briefs: [ride.failed ?? ride.day ?? ride.from.time],
       title: ride.failed.map { "\(ride.from.place) \($0.lowercased())" } ?? "\(when) \(ride.from.place)",
       detail: ride.failed == nil ? ride.post.map { "\($0.label) \($0.value)" } ?? "to \(ride.to.place)" : when)
+  }
+
+  var turns: [Date] { rides.compactMap(\.postUntil).map { Date(timeIntervalSince1970: $0 / 1000) } }
+
+  func at(_ date: Date) -> Self {
+    Self(
+      rides: rides.map { ride in
+        guard let post = ride.post, let until = ride.postUntil, date.timeIntervalSince1970 * 1000 >= until else { return ride }
+        var ride = ride
+        ride.post = Fact(label: "Last \(post.label.lowercased())", value: post.value)
+        return ride
+      })
   }
 
   // Between the two stops, right of the line.

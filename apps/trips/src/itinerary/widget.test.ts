@@ -69,3 +69,25 @@ it('lists the rides after the next one in the order they leave, each with its ow
 		]
 	)
 })
+
+it('leaves out a cancelled ride another took the place of, and says until when a platform holds', () => {
+	const checkedAt = DateTime.toEpochMillis(DateTime.makeUnsafe('2026-11-23T08:40:00Z'))
+	const cancelled = Ride.make({
+		...BOOKED,
+		arrives: DateTime.makeUnsafe('2026-11-23T12:00:00Z'),
+		departs: DateTime.makeUnsafe('2026-11-23T10:00:00Z'),
+		id: RideId.make('33333333-0d0a-4a5e-9d8f-5b2a1c3d4e5f'),
+		live: Option.some(Schema.decodeSync(RideTracking)({checkedAt, state: 'cancelled'}))
+	})
+	const taken = Ride.make({
+		...BOOKED,
+		live: Option.some(Schema.decodeSync(RideTracking)({checkedAt, departureGate: '6', state: 'scheduled'}))
+	})
+	const rides = tripsWidget([taken, cancelled], DateTime.makeUnsafe('2026-11-23T08:40:00Z')).scene.rides
+	assert.deepStrictEqual(
+		Array.map(rides, ride => [ride.link, Option.map(ride.post, Struct.get('value')), Option.isSome(ride.postUntil)]),
+		[[`/day/${RIDE.id}`, Option.some('6'), true]]
+	)
+	const after = tripsWidget([taken, cancelled], DateTime.makeUnsafe('2026-11-23T11:10:00Z'))
+	assert.isFalse(Array.some(after.scene.rides, ride => Option.isSome(ride.failed)))
+})

@@ -1,6 +1,6 @@
 import {NodeDns} from '@effect/platform-node'
 
-import {Effect, Layer, Option} from 'effect'
+import {DateTime, Effect, Layer, Option} from 'effect'
 
 import {AiGateway} from '@deslop/runtime/server/ai'
 import {runApp} from '@deslop/runtime/server/cli'
@@ -45,11 +45,12 @@ runApp({
 		layerWidget(
 			PicturesWidget,
 			Effect.map(Listing, listing =>
-				Effect.map(
+				Effect.gen(function* () {
 					// Enough of the newest that the largest size is full of pictures.
-					listing.list({limit: 48, offset: 0, query: '', status: Option.none()}),
-					stashWidget
-				)
+					const newest = yield* listing.list({limit: 48, offset: 0, query: '', status: Option.none()})
+					const failed = yield* listing.list({limit: 48, offset: 0, query: '', status: Option.some('failed')})
+					return stashWidget({...newest, failed: failed.items}, yield* DateTime.now)
+				})
 			)
 		),
 		failedNotifications,

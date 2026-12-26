@@ -37,7 +37,7 @@ struct WidgetProvider<Scene: WidgetScene>: TimelineProvider {
       var entries = [WidgetEntry<Scene>(date: now, shown: .nothing)]
       if let kept = try? await WidgetKept<Scene>.refresh(family) {
         // Drawn again once it is no longer to be trusted, as iOS may not have asked by then.
-        entries = [now, kept.at.addingTimeInterval(trusted)].filter { $0 >= now }.map { WidgetEntry(date: $0, shown: .kept(kept)) }
+        entries = ([now, kept.at.addingTimeInterval(trusted)] + kept.answer.scene.turns).filter { $0 >= now }.sorted().map { WidgetEntry(date: $0, shown: .kept(kept)) }
       }
       completion(Timeline(entries: entries, policy: .after(now.addingTimeInterval(refreshes))))
     }
@@ -79,12 +79,9 @@ private struct WidgetFrame<Scene: WidgetScene, Drawn: View>: View {
     switch entry.shown {
     case .kept(let kept):
       let old = entry.date.timeIntervalSince(kept.at) >= trusted
+      let scene = kept.answer.scene.at(entry.date)
       Group {
-        if isGlance {
-          GlanceView(glance: kept.answer.scene.glance, since: old ? kept.at : nil)
-        } else {
-          home(kept, old: old)
-        }
+        if isGlance { GlanceView(glance: scene.glance, since: old ? kept.at : nil) } else { home(scene, kept, old: old) }
       }
       .privacySensitive()
       // A larger one has a place to tap for each thing it draws, which VoiceOver goes through.
@@ -101,10 +98,10 @@ private struct WidgetFrame<Scene: WidgetScene, Drawn: View>: View {
     }
   }
 
-  private func home(_ kept: WidgetKept<Scene>, old: Bool) -> some View {
+  private func home(_ scene: Scene, _ kept: WidgetKept<Scene>, old: Bool) -> some View {
     GeometryReader { space in
-      let free = kept.answer.scene.free(family, in: space.size)
-      draw(kept.answer.scene, kept.pictures)
+      let free = scene.free(family, in: space.size)
+      draw(scene, kept.pictures)
         .environment(\.stamped, old ? CGRect(x: free.maxX - 82, y: free.minY, width: 82, height: 30) : nil)
         .coordinateSpace(.named("widget"))
         .frame(width: space.size.width, height: space.size.height)
