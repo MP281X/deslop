@@ -291,8 +291,10 @@ private struct LinesPage: View {
   @State private var place = ScrollPosition(idType: String.self)
   // Independent scroll position for the lower half on a half-open Duo.
   @State private var restPlace = ScrollPosition(idType: String.self)
-  // The rides in sight.
+  // The rides in sight, how far down the page is, and whether a finger or its throw moves it.
   @State private var seen: [String] = []
+  @State private var down: CGFloat = 0
+  @State private var moving = false
   @Environment(\.dynamicTypeSize) private var type
   @ScaledMetric private var row = SharedTray.row
   // A line of a date, which stands 24 clear of what is around it.
@@ -310,6 +312,8 @@ private struct LinesPage: View {
       // The first place is where it starts, not a way there.
       let first = before == opened
       guard let opened, first || before?.id != opened.id else { return }
+      // Whoever reads another one is left there when the next ride opens by itself.
+      if !first, !answers, !stands, let before, !seen.contains(before.id) { return }
       let apart = pose.wide && (before?.open?.shows != true || opened.open?.shows != true)
       Motion.change(moves: answers && !first && !apart) { place.scrollTo(id: OpenStand.id, anchor: .top) }
     }
@@ -389,6 +393,7 @@ private struct LinesPage: View {
           ScrollView {
             OpenStand(room: size.height - foot, date: date + 24) {
               VStack(spacing: 0) { days(here, width, level: pose.wide, holds: true) }
+                .coordinateSpace(.named(Self.space))
                 .scrollTargetLayout()
               Color.clear.id(OpenStand.id)
             }
@@ -398,6 +403,8 @@ private struct LinesPage: View {
           .frame(width: apart ? width : nil)
           .scrollPosition($place, anchor: .top)
           .onScrollTargetVisibilityChange(idType: String.self) { seen = $0 }
+          .onScrollGeometryChange(for: CGFloat.self) { $0.contentOffset.y + $0.contentInsets.top } action: { down = $1 }
+          .onScrollPhaseChange { moving = $1 != .idle }
         }
         // One takes the other's place.
         if apart || codes {
@@ -432,6 +439,7 @@ private struct LinesPage: View {
       // What lies above takes more or fewer rows at another width, and days leave this side once a ticket is read, so the page goes back to the open ride, or to the one at the top when that is out of sight and stands on this side.
       .onAppear { settle(here, beside) }
       .onChange(of: "\(size.width) \(width) \(apart)") { settle(here, beside) }
+      .onChange(of: here.first?.id) { if stands { settle(here, beside) } }
       .overlay(alignment: .bottomTrailing) {
         if !codes, let ride = page.opened, let open, !open.bare {
           BoardButton(ride: ride, open: open, away: !seen.isEmpty && !seen.contains(ride.id), zoom: zoom, board: actions.board).offset(thumb(bounds)).padding(.bottom, 12)
@@ -441,6 +449,15 @@ private struct LinesPage: View {
       .transaction(value: apart) { $0 = .still }
       .transaction(value: page.opened?.id) { if apart { $0 = .still } }
     }
+  }
+
+  // Whether it still is where the open ride brought it.
+  private var stands: Bool { place.viewID(type: String.self) == OpenStand.id }
+
+  // Rows that go or come above the ride looked at leave it where it was.
+  private func hold(_ ride: String, _ by: CGFloat) {
+    guard !stands, !moving, ride == (seen.first { $0 == page.opened?.id } ?? seen.first) else { return }
+    place.scrollTo(y: down + by)
   }
 
   private func settle(_ here: [TripLine], _ beside: [[TripLine]]) {
@@ -483,6 +500,7 @@ private struct LinesPage: View {
     return open.flatMap { lines[...$0].last { $0.date != nil } }
   }
 
+  private static let space = "lines"
   private static let ground = Color(light: "#ffffff", dark: "#000000")
   // What a date, and a day beside others, is scrolled to by.
   private static func date(_ line: TripLine) -> String { "\(line.id) date" }
@@ -532,6 +550,7 @@ private struct LinesPage: View {
         }
         let drawn = RideStretch(ride: ride, before: at == 0 ? nil : line.rides[at - 1], last: at == line.rides.count - 1, leg: at, lanes: lanes)
         stretch(ride, drawn, width)
+        .onGeometryChange(for: CGRect.self) { holds ? $0.frame(in: .named(Self.space)) : .zero } action: { if $0.width == $1.width, $0.minY != $1.minY { hold(ride.id, $1.minY - $0.minY) } }
         .alignmentGuide(ride.open == nil ? .top : .openRide) { $0[.top] }
         .alignmentGuide(ride.open == nil ? .bottom : .openFoot) { $0[.bottom] }
         .padding(.top, at == 0 && line.date == nil ? gapAbove : 0)
