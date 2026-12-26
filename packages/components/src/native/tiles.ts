@@ -72,6 +72,8 @@ export type ItemMarkOptions = {
 	readonly source?: string | undefined
 	// The symbol that stands in while there is no picture.
 	readonly symbol?: SFSymbol | undefined
+	// Its picture is on its way and not to be asked for now, as it just failed.
+	readonly waits?: boolean | undefined
 }
 
 // Something a picture tile can do behind a long press, heard by the list's `choose` with this id.
@@ -127,11 +129,12 @@ export function wallsOf(shapes: readonly Option.Option<number>[]) {
 	})
 }
 
-// What a wall or a page holds while its pictures are on their way.
-export function tileBones(count: number) {
+// What a wall or a page holds until it is known; `pictures` where that is a picture each.
+export function tileBones(count: number, options: {readonly pictures?: boolean} = {}) {
 	return Array.makeBy(count, index => ({
 		id: `${index}`,
 		label: index === 0 ? 'Loading' : undefined,
+		mark: options.pictures === true ? {kind: 'picture' as const, source: '', waits: true} : undefined,
 		pending: true,
 		title: ''
 	}))

@@ -24,6 +24,11 @@ export const migrations = {
 	'0010_source_rests': Effect.flatMap(
 		SqlClient.SqlClient,
 		sql => sql`CREATE TABLE source_rests (kind TEXT PRIMARY KEY NOT NULL, until INTEGER NOT NULL) STRICT, WITHOUT ROWID`
+	),
+	// The addresses whose host said it has no such page, so it is never asked again.
+	'0011_gone_pages': Effect.flatMap(
+		SqlClient.SqlClient,
+		sql => sql`CREATE TABLE gone_pages (src TEXT PRIMARY KEY NOT NULL) STRICT, WITHOUT ROWID`
 	)
 }
 

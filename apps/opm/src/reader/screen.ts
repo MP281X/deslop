@@ -106,6 +106,22 @@ export function windowPages(model: Model, ahead = model.native ? 5 : 2) {
 	)
 }
 
+// Whether its host no longer has it, as it told this device or the server.
+export function pageGone(model: Model, page: ReadingPages[number]) {
+	return (
+		HashSet.has(model.gone, page.src) ||
+		Array.some(
+			model.library[page.chapter.series],
+			entry => entry.number === page.chapter.number && Array.contains(entry.gone, page.page)
+		)
+	)
+}
+
+// Whether it stands as it will: drawn, or gone.
+function pageStands(model: Model, page: ReadingPages[number]) {
+	return HashSet.has(model.loaded, page.index) || pageGone(model, page)
+}
+
 function pageFailed(model: Model, index: number, src: string) {
 	return HashSet.has(model.failed, src) || Option.exists(nativeFile(model, index, src), file => Option.isNone(file.uri))
 }
@@ -117,7 +133,7 @@ function unsettled(model: Model) {
 	if (Option.exists(model.reader, Struct.get('settled'))) return false
 	return Array.some(
 		windowPages(model, 0),
-		page => !HashMap.has(model.shapes, page.src) && !pageFailed(model, page.index, page.src)
+		page => !HashMap.has(model.shapes, page.src) && !pageFailed(model, page.index, page.src) && !pageGone(model, page)
 	)
 }
 
@@ -129,13 +145,18 @@ export function settled(model: Model) {
 	})
 }
 
-function pageLoaded(model: Model) {
-	return Option.exists(model.reader, reader => Option.exists(reader.page, page => HashSet.has(model.loaded, page)))
+function keptStands(model: Model) {
+	return pipe(
+		model.reader,
+		Option.flatMap(Struct.get('page')),
+		Option.flatMapNullishOr(index => chapterView(model)?.pages[index]),
+		Option.exists(page => pageStands(model, page))
+	)
 }
 
 // Whether only other pages keep the kept one out of sight, which one slow download may not do for long.
 export function overdue(model: Model) {
-	return unsettled(model) && pageLoaded(model)
+	return unsettled(model) && keptStands(model)
 }
 
 // The widths of a spread's two pages. Two original scans share a scale; the whole spread fits even when its pages have different proportions.
@@ -157,7 +178,7 @@ function savesOf(model: Model, before: ReadingPages, shown: ReadingPages[number]
 		at =>
 			at.chapter.number < shown.chapter.number &&
 			at.page === Number.decrement(at.count) &&
-			Array.every(before, seen => HashSet.has(model.loaded, seen.index))
+			Array.every(before, seen => pageStands(model, seen))
 	)
 	return Array.map(isWithin ? [shown] : Option.toArray(finished), at =>
 		PlannedTurn.make({
@@ -301,16 +322,17 @@ export function visibleSaves(model: Model) {
 	const loaded = HashSet.intersection(model.loaded, near)
 	const kept = HashSet.size(loaded) === HashSet.size(model.loaded) ? model : {...model, loaded}
 	// Once drawn, a page that comes late or again, even the one beside it, may not hide it.
-	if (!reader.settled && pageLoaded(model) && !unsettled(model)) {
+	if (!reader.settled && keptStands(model) && !unsettled(model)) {
 		return visibleSaves(settled(model))
 	}
+	const shown = pagesOf(reading.pages, reading.turns[reading.turn] ?? [])
 	// A chapter read to its end is finished whether or not the next one has drawn.
 	const drawn =
 		Array.every(reader.pending, Struct.get('finish')) ||
-		Array.every(reading.turns[reading.turn] ?? [-1], index => HashSet.has(loaded, index))
+		(Array.isReadonlyArrayNonEmpty(shown) && Array.every(shown, page => pageStands(model, page)))
 	if (reader.edge || !drawn || Array.isReadonlyArrayEmpty(reader.pending)) return {model: kept, updates: []}
 	// A spread that ends the chapter saves the last page, once both have drawn, so the server finishes the chapter.
-	const end = Option.getOrUndefined(Array.last(pagesOf(reading.pages, reading.turns[reading.turn] ?? [])))
+	const end = Option.getOrUndefined(Array.last(shown))
 	const updates = Array.map(reader.pending, turn =>
 		!turn.finish && end?.page === Number.decrement(turn.pages)
 			? PlannedTurn.make(Struct.assign(turn, {page: end.page}))
@@ -398,7 +420,7 @@ export function chaptersScreen(model: Model, now: DateTime.Utc) {
 		),
 		section,
 		// The section's list, or what a search found.
-		shelf: shelfOf(shelves, section, model.query, model.failed),
+		shelf: shelfOf(shelves, section, model.query, model),
 		// Every series' chapters, for the sections' counts of what is new.
 		shelves,
 		// Each turn of the strip is a slot of the pager; only the turns near the one shown hold their pages.
@@ -423,6 +445,7 @@ export function chaptersScreen(model: Model, now: DateTime.Utc) {
 						failed: pageFailed(model, page.index, page.src),
 						// Where it was downloaded to.
 						file: Option.flatMap(file, Struct.get('uri')),
+						gone: pageGone(model, page),
 						// Where it lies in a spread.
 						side: pages.length < 2 ? ('single' as const) : pairSide,
 						visible: at === turn
@@ -437,8 +460,8 @@ export function chaptersScreen(model: Model, now: DateTime.Utc) {
 // What a page says while it loads, on the web and the iPhone.
 export const LOADING_PAGE = loadingOf('page')
 
-// A page as VoiceOver and the web's picture name it, and its slot while it is fetched again.
+// A page as VoiceOver and the web's picture name it, there or gone.
 export const PAGE_WORDS = {
-	page: (index: number) => `Page ${Number.increment(index)}`,
-	retrying: (index: number) => `Retrying page ${Number.increment(index)}`
+	gone: (index: number) => `Page ${Number.increment(index)}, missing`,
+	page: (index: number) => `Page ${Number.increment(index)}`
 } as const

@@ -112,7 +112,7 @@ export function Gallery<M>(h: Html.H<M>, scheme: Scheme, still: Press) {
 					content: Function.constUndefined,
 					read: LOADING,
 					title: 'Loading',
-					waiting: () => TileBones(h, panelLayout(12), scheme)
+					waiting: () => TileBones(h, panelLayout(12), {key: scheme, pictures: true})
 				},
 				name: 'Stash',
 				retry: still

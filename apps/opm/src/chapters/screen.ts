@@ -54,6 +54,8 @@ export const Model = Schema.Struct({
 	),
 	failed: Schema.HashSet(Schema.String).pipe(Schema.withConstructorDefault(Effect.succeed(HashSet.empty()))),
 	generation: Schema.Natural.pipe(Schema.withConstructorDefault(Effect.succeed(0))),
+	// The pictures whose host said it does not have them, which are not asked for again.
+	gone: Schema.HashSet(Schema.String).pipe(Schema.withConstructorDefault(Effect.succeed(HashSet.empty()))),
 	hasListBehind: Schema.Boolean.pipe(Schema.withConstructorDefault(Effect.succeed(false))),
 	library: Library.pipe(Schema.withConstructorDefault(Effect.succeed(emptyLibrary))),
 	loaded: Schema.HashSet(Schema.Natural).pipe(Schema.withConstructorDefault(Effect.succeed(HashSet.empty()))),

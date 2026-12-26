@@ -28,6 +28,11 @@ function pageRequest(url: string) {
 	})
 }
 
+// Its host says there is no such page. Any other answer, or none, says nothing of it.
+export function isGone(response: HttpClientResponse.HttpClientResponse) {
+	return response.status === 404 || response.status === 410
+}
+
 export const makeProviderRead = Effect.gen(function* () {
 	// The spans here say what a page was read for, which a site's address does not; its host is no caller of ours and is sent no trace.
 	const http = Context.add(
@@ -37,16 +42,12 @@ export const makeProviderRead = Effect.gen(function* () {
 	)
 	// Each try's deadline covers its body and releases it; rate limits and body timeouts use the same retry budget.
 	return {
-		// A saved page is dead only when its host says the file is gone; any other answer, error or timeout keeps it.
+		// A saved page is dead only when its host says so; an error or a timeout keeps it.
 		probe: Effect.fnUntraced(function* (url: string) {
 			// Only a remote page can report that its host removed it.
 			const protocol = URL.parse(url)?.protocol
 			if (protocol !== 'https:' && protocol !== 'http:') return false
-			return yield* fetchDecoded(
-				pageRequest(url),
-				response => Effect.succeed(response.status === 404 || response.status === 410),
-				'10 seconds'
-			).pipe(
+			return yield* fetchDecoded(pageRequest(url), response => Effect.succeed(isGone(response)), '10 seconds').pipe(
 				Effect.provideContext(http),
 				withOutcome,
 				Effect.option,

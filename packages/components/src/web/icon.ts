@@ -32,6 +32,7 @@ import githubLogoSvg from '@phosphor-icons/core/regular/github-logo.svg'
 import globeSvg from '@phosphor-icons/core/regular/globe.svg'
 import hardDriveSvg from '@phosphor-icons/core/regular/hard-drive.svg'
 import hardDrivesSvg from '@phosphor-icons/core/regular/hard-drives.svg'
+import imageBrokenSvg from '@phosphor-icons/core/regular/image-broken.svg'
 import imageSvg from '@phosphor-icons/core/regular/image.svg'
 import keySvg from '@phosphor-icons/core/regular/key.svg'
 import laptopSvg from '@phosphor-icons/core/regular/laptop.svg'
@@ -104,6 +105,7 @@ const images = {
 	'person.crop.circle': embedded(userCircleSvg),
 	phone: embedded(phoneSvg),
 	photo: embedded(imageSvg),
+	'photo.slash': embedded(imageBrokenSvg),
 	printer: embedded(printerSvg),
 	'questionmark.folder': embedded(folderSimpleDashedSvg),
 	'rectangle.portrait.and.arrow.right': embedded(signOutSvg),

@@ -41,6 +41,19 @@
 	object-fit: cover;
 }
 
+/* From the first moment, until its picture draws. */
+.ui-tile-cover > .ui-spinner {
+	animation: ui-spin 800ms linear infinite;
+}
+.ui-tile-cover > [data-drawn] + .ui-spinner {
+	display: none;
+}
+@media (prefers-reduced-motion: reduce) {
+	.ui-tile-cover > .ui-spinner {
+		animation: none;
+	}
+}
+
 /* A picture that is missing leaves what it is. */
 .ui-tile-words {
 	display: grid;
@@ -155,9 +168,14 @@
 		object-position: 50% 25%;
 	}
 
-	/* Clear of the slants. */
-	.ui-tile-words {
-		padding-inline: 18%;
+	/* In the middle of what the slants leave of it. */
+	.ui-tile-cover > :is(.ui-spinner, .ui-tile-words) {
+		position: absolute;
+		top: var(--centre-y);
+		left: var(--centre-x);
+		padding: 0;
+		color: var(--muted);
+		translate: -50% -50%;
 	}
 
 	.ui-tile-cover > b {

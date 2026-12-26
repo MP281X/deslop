@@ -10,6 +10,7 @@ import {Icon} from './icon.ts'
 import {crumbs} from './shell.ts'
 
 import type {Press, SymbolName} from '#src/shared/model.ts'
+import {STATE_SYMBOLS} from '#src/shared/sections.ts'
 import type {Tone} from '#src/shared/tokens.ts'
 
 // The reader: whole pages on black without bars. The app's icon that leads back, the title and where the reader stands show on hover or focus, while the reader carries `data-chrome`, as for a moment after a chapter opens or the middle of the page is tapped, and whenever no pages show; an alert always shows.
@@ -97,7 +98,15 @@ export function Scan<M>(h: Html.H<M>, options: {readonly alt: string; readonly s
 	return h.img.attrs({alt: options.alt, draggable: 'false', referrerpolicy: 'no-referrer', src: options.src})
 }
 
-// What stands where a page will, such as Retrying page 4, its symbol in the state's tone.
+// What stands for a page its host no longer has.
+export function PageGone<M>(h: Html.H<M>, label: string) {
+	return h.span
+		.class('ui-page-status')
+		.attrs({'aria-label': label, role: 'img'})
+		.children(Icon(h, STATE_SYMBOLS.picture, 28))
+}
+
+// What stands where a chapter's pages will, its symbol in the state's tone.
 export function PageStatus<M>(
 	h: Html.H<M>,
 	options: {readonly symbol?: SymbolName | undefined; readonly text: string; readonly tone?: Tone | undefined}

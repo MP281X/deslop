@@ -18,7 +18,7 @@ import type {Model} from '#chapters/screen.ts'
 import {PageLocation, downloadPage, pageAspect, pageRetries} from '#downloads/screen.ts'
 import {OpmRoute, SectionId, targetOf} from '#library/screen.ts'
 import type {Library} from '#library/screen.ts'
-import {chaptersScreen, overdue, windowPages} from '#reader/screen.ts'
+import {chaptersScreen, overdue, pageGone, windowPages} from '#reader/screen.ts'
 
 export class Layout extends Schema.Class<Layout, {readonly brand: unique symbol}>('opm/Layout')({layout: ReaderSize}) {}
 
@@ -33,7 +33,7 @@ export const Message = UiSchema.TaggedEnum({
 	Back: {},
 	Catalogue: {catalogue: CatalogueRead},
 	Chosen: {id: SectionId},
-	CoverFailed: {id: ChapterKey, src: Schema.String},
+	CoverFailed: {gone: Schema.Boolean, id: ChapterKey, src: Schema.String},
 	Image: {...PageLocation, aspect: Schema.Finite, uri: Schema.OptionFromOptionalKey(Schema.String)},
 	Manifest: {key: ChapterKey, result: ManifestRead},
 	PageFile: {...PageLocation, refused: Schema.Boolean, uri: Schema.OptionFromUndefinedOr(Schema.String)},
@@ -107,8 +107,9 @@ export function chapterSubscriptions(model: Model) {
 		Predicate.isNotUndefined(next) && watchManifest(keyOf(next), Message.Manifest),
 		overdue(model) &&
 			Subscription.make('settle', Stream.as(Stream.fromEffect(Effect.sleep('1 second')), Message.Settled())),
-		// A page that failed asks again by itself, as a download on the iPhone and as its picture on the web.
+		// A page that failed asks again by itself, as a download on the iPhone and as its picture on the web; one that is gone never.
 		...Array.map(pages, page => {
+			if (pageGone(model, page)) return false
 			if (!model.native) {
 				return (
 					!HashSet.has(model.loaded, page.index) &&
@@ -131,12 +132,14 @@ export type Parts = Component.PartsHelper<Message, {readonly now: DateTimeUtcFro
 function rowParts(p: Parts) {
 	return {
 		coverFailed: p.part((el, event: string, id: ChapterKey, src: string) =>
-			el.on(event, Message.CoverFailed({id, src}))
+			el.on(event, Message.CoverFailed({gone: false, id, src}))
 		),
 		// The same of the iPhone's grid, which names the chapter itself, and the chapter a tap there opens.
 		coverLost: p.part(
 			lostPicture(lost =>
-				Option.map(Schema.decodeUnknownOption(ChapterKey)(lost.id), id => Message.CoverFailed({id, src: lost.picture}))
+				Option.map(Schema.decodeUnknownOption(ChapterKey)(lost.id), id =>
+					Message.CoverFailed({gone: lost.gone, id, src: lost.picture})
+				)
 			)
 		),
 		open: p.part(

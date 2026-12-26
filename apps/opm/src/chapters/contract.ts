@@ -1,4 +1,4 @@
-import {DateTime, HashMap, Option, Schema, SchemaTransformation, Struct, Tuple, pipe} from 'effect'
+import {DateTime, Effect, HashMap, Option, Schema, SchemaTransformation, Struct, Tuple, pipe} from 'effect'
 
 import {Rpc, RpcGroup} from 'effect/rpc'
 import {Model} from 'effect/schema'
@@ -88,7 +88,13 @@ export class Position extends Schema.Class<Position, {readonly brand: unique sym
 
 export class ChapterEntry extends Schema.Class<ChapterEntry, {readonly brand: unique symbol}>('opm/ChapterEntry')({
 	...ChapterIdentity.fields,
+	// Its first page, unless that is gone.
 	cover: Schema.OptionFromOptionalKey(Schema.String),
+	// The pages their host no longer has, counted from zero.
+	gone: Schema.Array(Schema.Natural).pipe(
+		Schema.withConstructorDefault(Effect.succeed([])),
+		Schema.withDecodingDefaultTypeKey(Effect.succeed([]))
+	),
 	pageCount: Schema.Natural,
 	postedAt: Schema.OptionFromOptionalKey(DateTimeUtcFromFiniteMillis),
 	title: Schema.String

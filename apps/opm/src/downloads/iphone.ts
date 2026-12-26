@@ -10,8 +10,8 @@ import {PageDevice, PageDeviceError} from '#chapters/shared.ts'
 // What the pages kept on this iPhone may take when a launch starts: so much together, and so many.
 const LIMITS = {bytes: 512 * 1024 * 1024, files: 512}
 
-// The host answered, but not with the page: Expo names the status only in its message.
-const REFUSED = /response has status \d/u
+// The host says there is no such page: Expo names the status only in its message.
+const REFUSED = /response has status (?:404|410)\b/u
 
 function onDisk<A>(use: () => A) {
 	return Effect.try({catch: cause => PageDeviceError.make({cause, refused: false}), try: use})

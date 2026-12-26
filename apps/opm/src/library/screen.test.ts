@@ -95,15 +95,15 @@ it('keeps every row a mark does not touch, and the whole list while nothing chan
 		[true, false, true, true]
 	)
 	const shelves = {manga: rows, webcomic: []}
-	const failed = HashSet.empty<string>()
-	assert.strictEqual(shelfOf(shelves, 'chapters', '', failed), shelfOf(shelves, 'chapters', ' ', failed))
+	const pictures = {failed: HashSet.empty<string>(), gone: HashSet.empty<string>()}
+	assert.strictEqual(shelfOf(shelves, 'chapters', '', pictures), shelfOf(shelves, 'chapters', ' ', pictures))
 	assert.strictEqual(
-		shelfOf(shelves, 'manga', '', failed),
-		shelfOf({...shelves, webcomic: [...rows]}, 'manga', '', failed)
+		shelfOf(shelves, 'manga', '', pictures),
+		shelfOf({...shelves, webcomic: [...rows]}, 'manga', '', pictures)
 	)
 	assert.strictEqual(
-		shelfOf(shelves, 'webcomic', '', failed),
-		shelfOf({...shelves, manga: [...rows]}, 'webcomic', '', failed)
+		shelfOf(shelves, 'webcomic', '', pictures),
+		shelfOf({...shelves, manga: [...rows]}, 'webcomic', '', pictures)
 	)
 })
 
@@ -135,7 +135,7 @@ function idsOf(rows: readonly {readonly id: string}[]) {
 }
 
 function shelfIn(shelves: Parameters<typeof shelfOf>[0], section: Parameters<typeof shelfOf>[1], query = '') {
-	return shelfOf(shelves, section, query, HashSet.empty())
+	return shelfOf(shelves, section, query, {failed: HashSet.empty(), gone: HashSet.empty()})
 }
 
 it('lists both series on the home, newest first by the day each came out, and one series alone in its section', () => {
@@ -160,9 +160,17 @@ it('pins the chapter to pick up, then lists what is new, then the rest, each cha
 	const shelf = shelfIn(shelves, 'chapters')
 	assert.isFalse(shelf.searched)
 	assert.deepStrictEqual(idsOf(shelf.rows), ['manga:244', 'manga:245', 'webcomic:160', 'webcomic:159', 'manga:243'])
-	// A cover that failed is left out, so its chapter's name stands there.
-	const drawn = Array.map(shelfOf(shelves, 'chapters', '', HashSet.make('cover:244')).rows, Struct.get('cover'))
-	assert.deepStrictEqual(drawn, [undefined, 'cover:245', undefined, undefined, 'cover:243'])
+	// A cover that is gone is left out, and one that failed waits to be asked for again.
+	const pictures = {failed: HashSet.make('cover:245'), gone: HashSet.make('cover:244')}
+	const drawn = shelfOf(shelves, 'chapters', '', pictures).rows
+	assert.deepStrictEqual(Array.map(drawn, Struct.get('cover')), [
+		undefined,
+		'cover:245',
+		undefined,
+		undefined,
+		'cover:243'
+	])
+	assert.deepStrictEqual(Array.map(drawn, Struct.get('waits')), [false, true, false, false, false])
 	// Each series counts its own new chapters, and none before one of its chapters is finished.
 	assert.strictEqual(newIn(shelves.manga), 1)
 	assert.strictEqual(newIn(shelvesOf([]).manga), 0)

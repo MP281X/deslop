@@ -144,6 +144,11 @@ html:active-view-transition-type(design-detail-in):has(.ui-reader) {
 	margin: auto;
 }
 
+/* From the first moment, as the page around it is empty. */
+.ui-strip .ui-spinner {
+	animation-delay: 0s;
+}
+
 .ui-page-status {
 	display: grid;
 	align-content: center;

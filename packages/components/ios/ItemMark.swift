@@ -9,6 +9,8 @@ struct ItemMark: Decodable, Equatable, Sendable {
   var symbol: String?
   // Where a logo or a picture is: an address, or a path the page around the list fetches.
   var source: String?
+  // It is on its way and not to be asked for now, as it just failed.
+  var waits: Bool?
 }
 
 extension EnvironmentValues {
@@ -20,11 +22,11 @@ extension EnvironmentValues {
   @Entry var itemId = ""
 }
 
-// Hears a picture that would not load: its item's id, then where it is.
+// Hears a picture that would not load: its item's id, where it is, and whether its host says there is none.
 struct ItemLost {
-  let tell: (String, String) -> Void
+  let tell: (String, String, Bool) -> Void
 
-  init(_ tell: @escaping (String, String) -> Void) { self.tell = tell }
+  init(_ tell: @escaping (String, String, Bool) -> Void) { self.tell = tell }
 }
 
 // A logo drawn whole in a square of `size`, or its symbol while there is none. Its tile names it for VoiceOver.
@@ -98,22 +100,24 @@ struct MarkPicture<Rest: View>: View {
       }
       .clipped()
       .onGeometryChange(for: PictureFrame.self) { [scale, fill] in PictureFrame($0.size, scale: scale, fill: fill) } action: { frame = $0 }
-      .task(id: "\(source) \(frame?.width ?? 0) \(frame?.height ?? 0)") {
-        guard let frame, frame.width > 0, let url = URL(string: source) else { return }
+      .task(id: "\(source) \(frame?.width ?? 0) \(frame?.height ?? 0) \(mark.waits == true)") {
+        guard mark.waits != true, let frame, frame.width > 0, let url = URL(string: source) else { return }
         // Held from here on: the shared store may let go of it.
         if let known, known.serves(frame) {
           loaded = (source, known)
           return
         }
         while !Task.isCancelled {
-          if let decoded = try? await RemoteImageView.picture(url, frame: frame, scale: scale, fetch: fetch) {
+          do {
+            let decoded = try await RemoteImageView.picture(url, frame: frame, scale: scale, fetch: fetch)
             if !Task.isCancelled { loaded = (source, decoded) }
             return
+          } catch {
+            if Task.isCancelled || known != nil { return }
+            // The app says when to ask again; one the page fetches itself is asked for again for as long as it is on screen.
+            guard fetch != nil else { return lost?.tell(id, source, error is PictureGone) ?? () }
+            missing = source
           }
-          if Task.isCancelled || known != nil { return }
-          // The app says where else it is; one the page fetches itself is asked for again for as long as it is on screen.
-          guard fetch != nil else { return lost?.tell(id, source) ?? () }
-          missing = source
           try? await Task.sleep(for: .seconds(10))
         }
       }

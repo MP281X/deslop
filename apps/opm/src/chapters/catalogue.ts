@@ -41,10 +41,13 @@ import type {ReadingSave} from './contract.ts'
 export const EntryRow = Schema.Struct({
 	...ChapterEntry.fields,
 	cover: Schema.OptionFromNullOr(Schema.String),
+	gone: Schema.fromJsonString(Schema.Array(Schema.Natural)),
 	postedAt: Chapter.select.fields.postedAt
 }).pipe(
 	Schema.decodeTo(Schema.toType(ChapterEntry), {
-		decode: SchemaGetter.transform(row => ChapterEntry.make(row)),
+		decode: SchemaGetter.transform(row =>
+			ChapterEntry.make({...row, cover: Option.filter(row.cover, () => !Array.contains(row.gone, 0))})
+		),
 		encode: SchemaGetter.transform(Function.identity)
 	})
 )
@@ -88,6 +91,10 @@ export const makeCatalogue = Effect.gen(function* () {
 				CASE WHEN json_valid(pages) THEN
 					CASE WHEN json_type(pages, '$[0]') = 'text' THEN NULLIF(json_extract(pages, '$[0]'), '') END
 				END AS cover,
+				(
+					SELECT json_group_array(page.key) FROM json_each(CASE WHEN json_valid(pages) THEN pages ELSE '[]' END) AS page
+					JOIN gone_pages ON gone_pages.src = page.value
+				) AS gone,
 				CASE WHEN json_valid(pages) THEN json_array_length(pages) ELSE 0 END AS pageCount
 			FROM chapters ORDER BY number DESC, series
 		`,

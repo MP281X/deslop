@@ -1,4 +1,4 @@
-import {Array, Number, Option, Tuple, pipe} from 'effect'
+import {Array, Number, Option, Struct, Tuple, pipe} from 'effect'
 
 // A manga page of slanted panels, read from the right. Everything is a share of the page's width, so one drawing serves every size.
 // The page is cut into bands, a band into slabs about as wide as a phone, and a slab into panels. Neighbours share their corners, so the gutter between them is even everywhere.
@@ -19,6 +19,8 @@ type Quad = {readonly bottomLeft: Point; readonly bottomRight: Point; readonly t
 
 type Panel = {
 	readonly box: Point & {readonly height: number; readonly width: number}
+	// The middle of what shows between its slants, as shares of that box.
+	readonly centre: Point
 	// Its corners as shares of that box, clockwise from the top left.
 	readonly corners: readonly Point[]
 	// How far a mark in its top right corner stands from the box's right and top to clear the slants, as shares of it.
@@ -118,13 +120,25 @@ function cutUp(quad: Quad, cut: Cut, place: {readonly seed: number; readonly sla
 		// A mark stands under the lower end of the top side over it, and left of the nearer end of the right side beside it.
 		const across = ((MARK.width + MARK.margin) * place.slab) / (topRight.x - topLeft.x)
 		const under = ((MARK.height + MARK.margin) * place.slab) / (bottomRight.y - topRight.y)
+		const corners = Array.map([topLeft, topRight, bottomRight, bottomLeft], point => ({
+			x: rounded((point.x - x) / width),
+			y: rounded((point.y - y) / height)
+		}))
+		const sides = Array.zipWith(corners, Array.rotate(corners, -1), (from, to) => ({
+			area: from.x * to.y - to.x * from.y,
+			x: from.x + to.x,
+			y: from.y + to.y
+		}))
+		// By its area, as the middle of its box can lie well beside it.
+		const area = Number.sumAll(Array.map(sides, Struct.get('area'))) * 3
 		return [
 			{
 				box: {height: rounded(height), width: rounded(width), x: rounded(x), y: rounded(y)},
-				corners: Array.map([topLeft, topRight, bottomRight, bottomLeft], point => ({
-					x: rounded((point.x - x) / width),
-					y: rounded((point.y - y) / height)
-				})),
+				centre: {
+					x: rounded(Number.sumAll(Array.map(sides, part => part.x * part.area)) / area),
+					y: rounded(Number.sumAll(Array.map(sides, part => part.y * part.area)) / area)
+				},
+				corners,
 				mark: {
 					x: rounded(
 						(x + width - Number.min(topRight.x, along([topRight, bottomRight], under).x) + MARK.margin * place.slab) /

@@ -49,7 +49,8 @@ const discoveryRound = Effect.fnUntraced(function* (
 		fresh,
 		readerOutage: Array.every(releases, Option.isNone),
 		revisions,
-		unreadable: Array.filter(failed, entry => !HashSet.has(filled, entry.key))
+		// One already saved keeps the pages it has.
+		unreadable: Array.filter(failed, entry => !HashSet.has(filled, entry.key) && !HashSet.has(known, entry.key))
 	}
 })
 

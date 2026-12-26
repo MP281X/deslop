@@ -5,6 +5,7 @@ import {STATE_SYMBOLS} from '@deslop/components/sections'
 import {Empty} from '@deslop/components/web/feedback'
 import {ROW_OPEN} from '@deslop/components/web/menu'
 import type {WebHost} from '@deslop/components/web/page'
+import {Mark} from '@deslop/components/web/status'
 import {Tiles, panelLayout} from '@deslop/components/web/tiles'
 
 import type {OpmScreen} from '#app.ts'
@@ -26,11 +27,13 @@ function shelfTiles(h: WebHost, shelf: OpmScreen['shelf'], row: OpmScreen['row']
 			href: chapterPath(found.chapter.identity, section),
 			label: found.chapter.spoken,
 			lost: (picture, event) => row.coverFailed(picture, event, found.chapter.identity, found.chapter.cover ?? ''),
+			// Its number and its label say which chapter it is.
+			mark: Mark(h, {symbol: STATE_SYMBOLS.picture}),
 			open: link => row.select(link, ROW_OPEN, found.id),
 			progress: found.chapter.progressRatio,
 			sizes: Option.getOrUndefined(Option.map(Option.fromUndefinedOr(found.chapter.cover), coverSizes)),
 			src: Option.fromUndefinedOr(found.chapter.cover),
-			title: found.chapter.name
+			waits: found.chapter.waits
 		})
 	})
 }

@@ -25,7 +25,7 @@ export const pageRetries = Stream.iterate(1, Number.increment).pipe(
 	Stream.mapEffect(Effect.sleep)
 )
 
-// A page's file on the iPhone, asked for again after each wait until it is there, the first at once unless the last did not decode.
+// A page's file on the iPhone, asked for again after each wait until it is there or gone, the first at once unless the last did not decode.
 export function downloadPage(page: {attempt: number; index: number; renderer: number; src: string}) {
 	return Stream.unwrap(
 		Effect.map(
@@ -48,7 +48,7 @@ export function downloadPage(page: {attempt: number; index: number; renderer: nu
 								Effect.map(found => ({...found, index: page.index, renderer: page.renderer, src: page.src}))
 							)
 						),
-						Stream.takeUntil(found => Option.isSome(found.uri))
+						Stream.takeUntil(found => found.refused || Option.isSome(found.uri))
 					)
 			})
 		)

@@ -30,15 +30,18 @@ function pageView(screen: OpmScreen, page: Page) {
 	const label = Modifier.cases.accessibilityLabel.make({
 		label: `${screen.reader?.title ?? ''}, ${pageLine(Number.increment(page.page), page.count)}`
 	})
-	// Download retries keep their slot while the other pages remain readable.
-	if (page.failed) {
-		return unavailable<never>(system, {
-			modifiers: [label],
-			...(screen.offline
-				? {symbol: STATE_SYMBOLS.offline, title: 'This page needs the network'}
-				: {symbol: STATE_SYMBOLS.failed, title: PAGE_WORDS.retrying(page.page)})
-		}).key(key)
+	if (page.gone) {
+		return system
+			.Image<never>()
+			.key(key)
+			.prop('systemName', STATE_SYMBOLS.picture)
+			.prop('modifiers', [
+				Modifier.cases.font.make({textStyle: Option.some('title')}),
+				FILL,
+				Modifier.cases.accessibilityLabel.make({label: PAGE_WORDS.gone(page.page)})
+			])
 	}
+	// One that did not come is still on its way: its download asks again.
 	return Option.match(page.file, {
 		onNone: () => waiting(LOADING_PAGE).key(key),
 		onSome: file => {

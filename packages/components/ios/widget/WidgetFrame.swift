@@ -213,6 +213,8 @@ struct PicturesScene: WidgetScene {
 struct PictureView: View {
   let picture: PicturesScene.Picture
   let data: Data?
+  // Where the sign of a missing picture stands instead of the name, as shares of the frame.
+  var centre: UnitPoint?
   @Environment(\.stamped) private var stamped
 
   var body: some View {
@@ -220,6 +222,11 @@ struct PictureView: View {
       .overlay {
         if let image = data.flatMap(UIImage.init(data:)) {
           Image(uiImage: image).resizable().widgetAccentedRenderingMode(.fullColor).scaledToFill()
+        } else if let centre {
+          GeometryReader { room in
+            Image(systemName: "photo.slash").foregroundStyle(.secondary)
+              .position(x: centre.x * room.size.width, y: centre.y * room.size.height)
+          }
         } else {
           GeometryReader { room in
             let place = room.frame(in: .named("widget"))

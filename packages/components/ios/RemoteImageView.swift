@@ -68,6 +68,9 @@ struct PictureFrame: Equatable, Sendable {
   static let scan = PictureFrame(width: 0, height: 0, fill: false, scan: true)
 }
 
+// Its host says there is no such picture. Any other answer, or none, says nothing of it.
+struct PictureGone: Error {}
+
 private struct LoadKey: Equatable {
   let url: URL?
   let wake: Int
@@ -126,13 +129,19 @@ struct RemoteImageView: ExpoSwiftUI.View {
   // Fetched, decoded for its frame and kept for the next view that draws it there.
   static func picture(_ url: URL, frame: PictureFrame, scale: CGFloat, fetch: (@Sendable (String) async throws -> Data)? = nil) async throws -> Decoded {
     let asked = KeptPictures.cleared
-    let data = if let fetch { try await fetch(url.absoluteString) } else { try await URLSession.shared.data(from: url).0 }
+    let data = if let fetch { try await fetch(url.absoluteString) } else { try await bytes(of: url) }
     let decoded = try await decode(data, frame: frame, scale: scale)
     let cost = decoded.image.cgImage.map { $0.bytesPerRow * $0.height } ?? 0
     if KeptPictures.cleared == asked {
       DecodedImages.cache.setObject(decoded, forKey: DecodedImages.key(url, frame: frame), cost: cost)
     }
     return decoded
+  }
+
+  private static func bytes(of url: URL) async throws -> Data {
+    let (data, response) = try await URLSession.shared.data(from: url)
+    if let status = (response as? HTTPURLResponse)?.statusCode, status == 404 || status == 410 { throw PictureGone() }
+    return data
   }
 
   // ImageIO draws the picture no larger than its frame needs, upright, never above its own size, and decodes it before it reaches the main thread.

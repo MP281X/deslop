@@ -47,7 +47,7 @@ export const system = {
 	Column: expoView<{readonly alignment: 'center'; readonly spacing: number}>('VStackView'),
 	Group: expoView('GroupView', {events: heard('globalEvent')}),
 	Host: <M>() => hostView<M>().prop('seedColor', CONTROL_TINT),
-	Image: expoView<{readonly uiImage: string}>('ImageView'),
+	Image: expoView<{readonly systemName: SFSymbol; readonly uiImage: string}>('ImageView'),
 	// The screen binds `path` to its own state and hears each step the stack takes, such as a swipe back.
 	Navigation: expoView<{readonly path: readonly string[]}>('NavigationStackView', {events: heard('pathChange')}),
 	// A page of the reader from a file or the network: it tells `load` with its size once it is ready to draw, or `error`.

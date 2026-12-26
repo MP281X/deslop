@@ -6,6 +6,7 @@ import {system} from '@deslop/components/native/swift-ui'
 import type {Theme} from '@deslop/components/native/theme'
 import {pagesOf, tileBones, tileList, tilesOf} from '@deslop/components/native/tiles'
 import {LOADING, READY} from '@deslop/components/panes'
+import {STATE_SYMBOLS} from '@deslop/components/sections'
 import {APP_TINTS} from '@deslop/components/tokens'
 
 import type {OpmScreen} from '#app.ts'
@@ -21,7 +22,7 @@ const tile = tilesOf((chapter: ChapterRow) => ({
 	fresh: chapter.fresh,
 	id: chapter.id,
 	label: chapter.spoken,
-	mark: {kind: 'picture', source: chapter.cover},
+	mark: {kind: 'picture', source: chapter.cover, symbol: STATE_SYMBOLS.picture, waits: chapter.waits},
 	progress: chapter.progressRatio,
 	symbol: chapter.badge.symbol,
 	title: chapter.name,
@@ -43,7 +44,7 @@ const pageOf = Function.memoize((rows: OpmScreen['shelf']['rows']) => ({
 	shape: {pages: pagesOf(rows.length)},
 	tiles: Array.map(rows, chapter => tile(chapter, undefined))
 }))
-const bones = {shape: {pages: pagesOf(40)}, tiles: tileBones(40)}
+const bones = {shape: {pages: pagesOf(40)}, tiles: tileBones(40, {pictures: true})}
 
 // Every chapter as a panel of a manga page, read from the right: the one being read first and large, or else the newest; then what is new; then the rest.
 export function chapterGrid(screen: OpmScreen, theme: Theme) {
