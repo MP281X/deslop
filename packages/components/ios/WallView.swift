@@ -1210,7 +1210,7 @@ private struct OpenedTile: View {
           Button { pick(back.id) } label: { Label(back.name, systemImage: "chevron.backward") }
             .buttonStyle(.bordered).buttonBorderShape(.circle).labelStyle(.iconOnly).tint(.secondary)
         }
-        if tile.held.isEmpty { TileIcon(icon: tile.icon, side: 44, squared: tile.small || back != nil) }
+        if tile.held.isEmpty { TileIcon(icon: tile.icon, side: 44, squared: tile.badge != nil || back != nil) }
         Text(tile.name).font(.title2.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.75).accessibilityAddTraits(.isHeader)
         if let close {
           Spacer(minLength: 0)
