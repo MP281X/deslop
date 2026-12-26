@@ -3,7 +3,6 @@ import type {AnswerKind, BlowSpec, BossSpec} from './boss.ts'
 // The Doorman: carries a massive door, closes off spam, learns your habits visibly, and opens into a second face at half health.
 import type {BlowKind} from '#room/shared.ts'
 
-export const FULL = 5400
 export const SLABS = 12
 
 export const BLOWS: Readonly<Record<BlowKind, BlowSpec>> = {
@@ -35,7 +34,7 @@ export const ANSWER: Readonly<Record<BlowKind, AnswerKind>> = {
 export const DOORMAN: BossSpec = {
 	answers: ANSWER,
 	blows: BLOWS,
-	full: FULL,
+	full: 5400,
 	id: 'doorman',
 	name: 'Doorman',
 	one: [
