@@ -15,7 +15,7 @@ import {swiftCorner, swiftMotion, swiftScenePhase, swiftSymbolOnly} from '#lib/s
 
 // The Markdown an agent or a reader loads by name. A third-party binary's notice sits beside it.
 const DOCUMENT =
-	/(?:^|\/)(?:AGENTS|LICENSE|NOTICE|README|SKILL)\.md$|^\.github\/(?:pull_request_template|releasing)\.md$|^agents\/(?:preferences\.md$|skills\/[^/]+\/references\/)|^apps\/deploy\/src\/proxies\/caddy\.md$/u
+	/(?:^|\/)(?:AGENTS|LICENSE|NOTICE|README|SKILL)\.md$|^\.github\/pull_request_template\.md$|^agents\/(?:preferences\.md$|skills\/[^/]+\/references\/)|^apps\/deploy\/src\/proxies\/caddy\.md$/u
 
 // The design system's sheets, and its one token sheet, where every colour is declared.
 const SYSTEM_DIR = 'packages/components/src/web/'

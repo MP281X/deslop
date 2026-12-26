@@ -4,7 +4,7 @@ One developer, one user: break routes, RPCs, keys and stored shapes; no aliases.
 
 - **Conventions.** Apply patterns to all apps and the generator; enforce in the [linter](tools/lint/AGENTS.md). `vp run check` names each fault and fix. Prefer Effect modules over local wrappers.
 - **Less code.** Skip impossible cases. Handle errors and loading once per independent screen part unless splitting improves it. Handle rare cases in shared code or omit them.
-- **Data.** Change service tables via a new numbered migration in that service, library tables in that library; narrowing stored schemas (JSON included) needs one too. Test on a production copy (`sqlite3 -readonly` `.backup`): compare row counts and decode every affected row. Non-SQL data is disposable.
+- **Data.** Change service tables via a new numbered migration in that service, library tables in that library; narrowing stored schemas (JSON included) needs one too. Non-SQL data is disposable.
 - **Spans.** One wait per span; attributes state target (app, port, host, command), count, and kept vs fetched; nothing private.
 - **Access.** Only Gateway identifies callers. Keep private documents, credentials and visitor details out of model context.
 - **Dependencies.** Ask before adding one.
@@ -26,6 +26,4 @@ One developer, one user: break routes, RPCs, keys and stored shapes; no aliases.
 ## Proof
 
 - **Tests.** Our logic only. No UI, request or regression tests; test request-reading rules (keys, addresses, limits) with in-memory requests.
-- **Built servers.** Use `tools/proof/` (`servers.js`, `vitals.js`, `mcp-views.js`) on scratch data after `vp run build`.
-- **Web.** 1512×982 and 466×678 (Safari width 382); shell/layout also 3440×1440 and 669×951.
-- **iPhone.** Duo Simulator, dark, reduced motion and transparency. Fold-sensitive changes: fold mid-gesture, reverse and resume; record folded, open landscape and open portrait.
+- Running, testing and releasing: the `deslop` skill.
