@@ -575,8 +575,8 @@ private struct LinesPage: View {
       .contextMenu {
         if let open = ride.open { RideMenu(open: open, act: actions.act) }
       } preview: {
-        // Held, it stands alone, from one station to the other. iOS cuts what is wider than 340: folded that is its bare sides and its words stay as far apart as on the line, open its times come nearer.
-        let drawnAt = pose.open ? 340 : width
+        // Held, it stands alone, from one station to the other. iOS cuts what is wider than 340: folded that is its bare sides, open its times come nearer.
+        let drawnAt = pose.open ? 340 : min(width, 368)
         RideStretch(
           ride: ride, before: nil, last: true, leg: 0, lanes: LineLanes(changes: 0, width: drawnAt, large: type.isAccessibilitySize), beside: drawn.beside)
           .frame(width: drawnAt).frame(width: min(width, 340)).padding(.vertical, 12).background(Self.ground)
