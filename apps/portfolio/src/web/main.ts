@@ -1,5 +1,4 @@
 import {
-	Array,
 	Effect,
 	Exit,
 	Function,
@@ -26,7 +25,6 @@ import {layerWebTelemetry} from '@deslop/runtime/web/telemetry'
 
 import {Commits} from '#commits/shared.ts'
 import {GUEST_COOKIE} from '#presence/contract.ts'
-import {roomPosition} from '#presence/shared.ts'
 import {PortfolioRoute} from '#profile/shared.ts'
 
 // A page's state as the server wrote it into the document.
@@ -34,54 +32,6 @@ export const ServedState = Schema.fromJsonString(Schema.Record(Schema.String, Sc
 
 // The page on screen: its root, and what closes it.
 type Shown = {readonly root: HTMLElement; readonly scope: Option.Option<Scope.Closeable>}
-
-function readViewport() {
-	return {height: innerHeight, width: innerWidth}
-}
-
-// Where the cursor stands: nowhere beside the page, as in an iPhone's safe area.
-function positionOf(event: Event, points: Parameters<typeof roomPosition>[0]) {
-	if (!(event.target instanceof Element) || Predicate.isNull(event.target.closest('#portfolio-page'))) {
-		return Option.none()
-	}
-	return roomPosition(points, readViewport())
-}
-
-const resizes = Stream.fromEventListener(window, 'resize')
-
-// The browser cancels a touch's pointer once it pans, so a finger is read from touches instead, through the scroll it starts. A new contact starts a fresh trail instead of drawing across the gap between taps.
-const pointer = Stream.mergeAll(
-	[
-		Stream.fromEventListener<PointerEvent>(document, 'pointermove').pipe(
-			Stream.filter(event => event.pointerType !== 'touch'),
-			Stream.map(event => positionOf(event, [event]))
-		),
-		Stream.fromEventListener<TouchEvent>(document, 'touchstart').pipe(
-			Stream.merge(Stream.fromEventListener<TouchEvent>(document, 'touchmove')),
-			Stream.map(event => positionOf(event, Array.fromIterable(event.touches)))
-		),
-		...Array.map(
-			[
-				Stream.fromEventListener(document, 'touchend'),
-				Stream.fromEventListener(document, 'touchcancel'),
-				Stream.fromEventListener(document.documentElement, 'pointerleave'),
-				Stream.fromEventListener(window, 'blur'),
-				resizes
-			],
-			Stream.map(() => Option.none())
-		)
-	],
-	{concurrency: 'unbounded'}
-)
-
-const motion = Stream.suspend(() => {
-	const reduced = matchMedia('(prefers-reduced-motion: reduce)')
-	return Stream.fromEventListener(document, 'visibilitychange').pipe(
-		Stream.merge(Stream.fromEventListener(reduced, 'change')),
-		Stream.prepend([undefined]),
-		Stream.map(() => !document.hidden && !reduced.matches)
-	)
-})
 
 // A press on a link to the profile or the CV, with no modifier and no new tab: the route it asks for.
 function linkedRoute(event: MouseEvent) {
@@ -179,11 +129,7 @@ function pageIn(root: HTMLElement, route: PortfolioRoute, state: Option.Option<R
 			if (!MutableRef.getAndSet(telemetryAdded, true)) {
 				Atom.runtime.addGlobalLayer(layerWebTelemetry('@deslop/portfolio'))
 			}
-			return showPublicWeb(
-				elements => profile.ProfilePage(elements, {commits, motion, pointer, resizes, viewport: readViewport}),
-				root,
-				state
-			)
+			return showPublicWeb(elements => profile.ProfilePage(elements, commits), root, state)
 		}
 	)
 }

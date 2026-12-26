@@ -1,14 +1,13 @@
 import {assert, it} from '@effect/vitest'
 
-import {Array, Effect, Option, Order, Queue, Stream, Struct, SubscriptionRef, pipe} from 'effect'
+import {Array, Option, Struct} from 'effect'
 
 import type {Page} from './contract.ts'
-import {MoveVisitor, Scene, Visitor, VisitorId} from './contract.ts'
-import {drawings} from './screen.ts'
-import {Viewport, appendTrails, botLaps, frame, trailCells} from './shared.ts'
+import {Scene, Visitor, VisitorId} from './contract.ts'
+import {appendTrails, movingPoints, trailCells} from './shared.ts'
 
 const START = {color: '#da702c', id: 'a', x: 0, y: 0}
-const VIEWPORT = Viewport.make({height: 1040, width: 2600})
+const VIEWPORT = {height: 1040, width: 2600}
 
 it('fills skipped cells on the 26px grid and lets separate passes blend until they fade', () => {
 	const across = {...START, x: 0.04}
@@ -26,7 +25,6 @@ it('fills skipped cells on the 26px grid and lets separate passes blend until th
 	)
 	const back = appendTrails(second, [across], [START], VIEWPORT, 200)
 	assert.deepStrictEqual(Array.map(back, Struct.get('x')), [1, 27, 53, 79, 105, 79, 53, 27, 1])
-	assert.strictEqual(Array.length(Array.dedupe(Array.map(back, Struct.get('key')))), 9)
 	assert.deepStrictEqual(appendTrails(back, [START], [START], VIEWPORT, 1200), [])
 	assert.strictEqual(Array.length(trailCells(Option.some(START), {...START, color: '#879a39'}, VIEWPORT, 1200)), 1)
 })
@@ -44,72 +42,22 @@ it('keeps only the newest 1,024 passes across a busy stage', () => {
 	assert.deepStrictEqual(Option.map(Array.last(cells), Struct.get('x')), Option.some(2601))
 })
 
+function guest(id: string, page: Page) {
+	return Visitor.make({...START, id: VisitorId.make(id), isDrawn: page === 'profile', name: id})
+}
+
 it('draws the other visitors on the profile and uses only this tab for its own trail', () => {
 	const own = VisitorId.make('reader')
-	function guest(id: string, page: Page) {
-		return Visitor.make({...START, id: VisitorId.make(id), isDrawn: page === 'profile', name: id})
-	}
 	const room = Scene.make({own, visitors: [guest(own, 'profile'), guest('other', 'profile'), guest('print', 'cv')]})
-	const local = MoveVisitor.make({x: 0.5, y: 0.6})
-	const drawing = frame(Option.some(room), Option.some(local), START.color, 0, VIEWPORT)
-	assert.deepStrictEqual(Array.map(drawing.visitors, Struct.get('id')), ['other'])
-	assert.deepStrictEqual(Array.map(drawing.points, Struct.get('id')), ['other', 'own'])
-	assert.deepStrictEqual(Option.map(Array.last(drawing.points), Struct.get('x')), Option.some(local.x))
+	const points = movingPoints(Option.some(room), 0)
+	assert.deepStrictEqual(Array.map(points, Struct.get('id')), ['Alpha · bot', 'Beta · bot', 'other'])
 	assert.strictEqual(room.visitors.length, 3)
-	assert.deepStrictEqual(frame(Option.none(), Option.none(), START.color, 1000, VIEWPORT).points, [])
 })
 
-it.effect(
-	'rests while nothing moves, drops trails on reduced motion and resumes at the current positions',
-	Effect.fnUntraced(function* () {
-		const motion = yield* SubscriptionRef.make(true)
-		const clock = yield* SubscriptionRef.make({at: 0, x: 0.1})
-		const drawn = yield* Queue.unbounded<Option.Option<number>>()
-		yield* drawings(
-			SubscriptionRef.changes(motion),
-			pipe(
-				clock,
-				SubscriptionRef.changes,
-				Stream.map(tick =>
-					frame(Option.none(), Option.some(MoveVisitor.make({x: tick.x, y: 0.5})), START.color, tick.at, VIEWPORT)
-				)
-			)
-		).pipe(
-			Stream.runForEach(scene =>
-				Queue.offer(
-					drawn,
-					Option.map(scene, drawing => drawing.trails.length)
-				)
-			),
-			Effect.forkScoped
-		)
-		assert.deepStrictEqual(yield* Queue.take(drawn), Option.some(1))
-		// The pass fades after a second, which is drawn once; the ticks after it draw nothing.
-		yield* SubscriptionRef.set(clock, {at: 1000, x: 0.1})
-		assert.deepStrictEqual(yield* Queue.take(drawn), Option.some(0))
-		yield* SubscriptionRef.set(clock, {at: 1050, x: 0.1})
-		yield* SubscriptionRef.set(clock, {at: 1100, x: 0.2})
-		assert.isAbove(Option.getOrThrow(yield* Queue.take(drawn)), 1)
-		yield* SubscriptionRef.set(motion, false)
-		assert.deepStrictEqual(yield* Queue.take(drawn), Option.none())
-		yield* SubscriptionRef.set(clock, {at: 1200, x: 0.9})
-		yield* SubscriptionRef.set(motion, true)
-		assert.deepStrictEqual(yield* Queue.take(drawn), Option.some(1))
-	})
-)
-
-it.each([
-	{height: 982, width: 1512},
-	{height: 678, width: 466}
-])('names each bot only beside the text and fades each square before its next turn', size => {
-	for (const lap of botLaps(size)) {
-		assert.strictEqual(
-			Array.some(lap.named, named => named.opacity === 1),
-			size.width > 768
-		)
-		for (const frames of lap.trail) {
-			const offsets = Array.map(frames, Struct.get('offset'))
-			assert.deepStrictEqual(offsets, Array.sort(offsets, Order.Number))
-		}
-	}
+it('moves both bots without a room, each on a closed lap', () => {
+	const first = movingPoints(Option.none(), 0)
+	const next = movingPoints(Option.none(), 500)
+	assert.strictEqual(first.length, 2)
+	assert.isTrue(Array.every(first, (point, index) => point.x !== next[index]?.x))
+	assert.deepStrictEqual(first, movingPoints(Option.none(), 27_000 * 23))
 })

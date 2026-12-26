@@ -51,15 +51,7 @@ export const pages = layerHttp(
 					// The offline shell keeps the profile under its file's own address, so a visitor without a connection opens a drawn page too.
 					['/', '/index.html'],
 					PROFILE_HEAD,
-					drawPublicWeb(elements =>
-						ProfilePage(elements, {
-							commits: [],
-							motion: Stream.empty,
-							pointer: Stream.empty,
-							resizes: Stream.empty,
-							viewport: () => ({height: 0, width: 0})
-						})
-					)
+					drawPublicWeb(elements => ProfilePage(elements, []))
 				),
 				servedPage(
 					['/cv'],
