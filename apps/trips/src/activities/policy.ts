@@ -3,9 +3,8 @@ import {Array, DateTime, Duration, Equal, Function, Number, Option, Struct, pipe
 import {Notice, NoticeId, Registered, Step} from '@deslop/runtime/server/notifications'
 
 import type {Activity, ActivityProps, ActivityLeg} from '#activities/contract.ts'
-import {gaveWay} from '#connections/shared.ts'
 import {dayEndOf} from '#day/shared.ts'
-import {autoStartOf, stepOf} from '#journey/shared.ts'
+import {autoStartOf, gaveWay, stepOf} from '#journey/shared.ts'
 import type {Journey} from '#journey/shared.ts'
 import type {Alert} from '#push/policy.ts'
 import type {Ride, RideId, RideList} from '#rides/contract.ts'

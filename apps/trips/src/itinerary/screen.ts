@@ -5,8 +5,8 @@ import {inZone} from '@deslop/components/format'
 import {legOf} from './shared.ts'
 import type {UpdateOptions} from './shared.ts'
 
-import {gaveWay, journeysOf} from '#connections/shared.ts'
-import {legIndexOf} from '#journey/shared.ts'
+import {journeysOf} from '#connections/shared.ts'
+import {gaveWay, legIndexOf} from '#journey/shared.ts'
 import type {RideId, RideList} from '#rides/contract.ts'
 import {afterArrival} from '#rides/shared.ts'
 

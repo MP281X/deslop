@@ -2,7 +2,7 @@ import {Array, DateTime, Duration, Number, Option, pipe} from 'effect'
 
 import type {Tone} from '@deslop/components/tokens'
 
-import type {Ride, RidePhase} from '#rides/contract.ts'
+import type {Ride, RideList, RidePhase} from '#rides/contract.ts'
 import {cancelledOf, departureOf, arrivalOf, knownAirborne, reported, gateAt, arrived} from '#rides/shared.ts'
 
 // A day's rides: each leaves from where the one before it lands. One Live Activity follows it, handed from ride to ride at each landing.
@@ -23,8 +23,21 @@ export function stillBoardable(ride: Ride, now: DateTime.Utc) {
 }
 
 // Whether it can still take anyone where it goes, or was.
-export function runs(ride: Ride, now: DateTime.Utc) {
+function runs(ride: Ride, now: DateTime.Utc) {
 	return stillBoardable(ride, now) || !(cancelledOf(ride) || divertedOf(ride))
+}
+
+// Whether a ride that will not run is no longer next: it would have arrived by now, or one that runs and leaves before that took its place, also once that one arrived. The ride before it never does: as booked it ends first, however late it is.
+export function gaveWay(ride: Ride, rides: RideList, now: DateTime.Utc) {
+	if (runs(ride, now)) return false
+	if (DateTime.isGreaterThanOrEqualTo(now, arrivalOf(ride))) return true
+	return Array.some(
+		rides,
+		other =>
+			runs(other, now) &&
+			DateTime.isGreaterThan(other.arrives, ride.departs) &&
+			DateTime.isLessThan(departureOf(other), arrivalOf(ride))
+	)
 }
 
 // The least time a change needs before it is tight: ten minutes between trains or buses, as a station change takes, and half an hour where a flight is involved.
