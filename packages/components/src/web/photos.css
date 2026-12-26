@@ -1,4 +1,4 @@
-/* The viewer: black over everything in both appearances. One page scrolls: the picture, held in sight beside longer facts, then what it is, every picture small, and its rules; what it offers keeps its place at the foot. On a narrow page the facts stand under the picture, on a wide one beside it. */
+/* The viewer: black over everything in both appearances. One page scrolls: the picture, held in sight beside longer facts, then what it is, what it says and every picture small; what it offers keeps its place at the foot. On a narrow page the facts stand under the picture, on a wide one beside it. */
 .ui-lightbox {
 	--canvas: var(--reader-canvas);
 	/* The room the buttons at the foot take. */
@@ -240,26 +240,37 @@
 	aspect-ratio: 4 / 3;
 }
 
-.ui-lightbox-rules {
+.ui-lightbox-words {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr);
+	align-content: start;
+	gap: 16px;
 	min-width: 0;
-	margin: 0;
-	padding: 0 var(--gutter);
-	overflow-wrap: anywhere;
+	padding: 0 var(--gutter) var(--gutter);
+}
 
-	> div {
-		padding: 12px 0;
-		border-top: 1px solid var(--line);
+/* A picture where the text places it, whole; a tap shows it large. */
+.ui-lightbox-placed {
+	justify-self: start;
+	width: min(100%, 400px * var(--shape));
+	aspect-ratio: var(--shape);
+	padding: 0;
+	border: 0;
+	background: var(--fill);
+	cursor: pointer;
+
+	&[data-small] {
+		width: min(100%, 120px * var(--shape));
 	}
-	dt {
-		font-weight: 600;
-	}
-	dd {
-		margin: 0;
-		color: var(--muted);
+	> img:not([hidden]) {
+		display: block;
+		width: 100%;
+		height: 100%;
+		object-fit: contain;
 	}
 }
 
-/* An open Duo held upright: a picture that is not wide stands beside its facts, and the rules under both. */
+/* An open Duo held upright: a picture that is not wide stands beside its facts, and its text under both. */
 @media (width >= 600px) and (orientation: portrait) {
 	.ui-lightbox:not([data-wide]) .ui-lightbox-page:has(.ui-lightbox-slide) {
 		grid-template: auto 1fr / auto minmax(0, 1fr);
@@ -268,7 +279,7 @@
 			height: min(0.52 * var(--wide) / var(--shape), 72dvh);
 			aspect-ratio: var(--shape);
 		}
-		> .ui-lightbox-rules {
+		> .ui-lightbox-words {
 			grid-column: 1 / -1;
 		}
 	}
@@ -277,7 +288,7 @@
 /* Wider than tall: the picture takes the height, and all there is to read stands in a column at its side, over the buttons. */
 @media (orientation: landscape) {
 	.ui-lightbox:has(.ui-lightbox-slide) {
-		--side: clamp(280px, 32dvw, 480px);
+		--side: clamp(280px, 36dvw, 560px);
 		grid-template-rows: minmax(0, 1fr);
 
 		> .ui-lightbox-page {
@@ -293,8 +304,13 @@
 			> :not(.ui-lightbox-picture) {
 				border-inline-start: 1px solid var(--line);
 			}
-			> .ui-lightbox-rules {
+			> .ui-lightbox-words {
 				padding-block-end: var(--foot);
+
+				/* The focus stops over the buttons. */
+				:is(a, button, [tabindex]) {
+					scroll-margin-block-end: var(--foot);
+				}
 			}
 		}
 		> .ui-lightbox-foot {

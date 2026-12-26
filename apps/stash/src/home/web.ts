@@ -4,6 +4,7 @@ import {failureAlert, DELETE} from '@deslop/components/components'
 import {noneYetOf} from '@deslop/components/format'
 import {MASONRY_BONES} from '@deslop/components/masonry'
 import {shellProblem} from '@deslop/components/shell'
+import {TagLink, TagRail} from '@deslop/components/web/article'
 import {accountNotice, failureToast, webComponents} from '@deslop/components/web/components'
 import {IconButton} from '@deslop/components/web/controls'
 import {Empty, Question} from '@deslop/components/web/feedback'
@@ -16,7 +17,7 @@ import {TileBones, Tiles, masonryLayout} from '@deslop/components/web/tiles'
 
 import type {StashScreen} from '#app.ts'
 
-import {SAVES, wallPicture} from './screen.ts'
+import {SAVES, kindPath, wallPicture} from './screen.ts'
 import type {Save} from './screen.ts'
 
 const components = webComponents<never>()
@@ -51,14 +52,14 @@ function wall(h: WebHost, screen: StashScreen) {
 		})
 	}
 	return Tiles(h, {
-		key: 'saves',
+		key: screen.kind,
 		label: SAVES.label,
 		layout: masonryLayout(Array.map(screen.saves, Struct.get('shape'))),
 		rows: screen.saves,
 		tile: save => ({
 			badge: Option.getOrUndefined(save.badge),
 			dimmed: screen.isWaiting(save.id),
-			href: save.href,
+			href: kindPath(screen.kind, Option.some(save.id)),
 			label: save.spoken,
 			// A picture that would not load stands aside until it is tried again.
 			lost: (picture, event) =>
@@ -86,11 +87,29 @@ export function Stash(h: WebHost, screen: StashScreen) {
 				app: 'stash',
 				list: {
 					content: () => wall(h, screen),
+					filters:
+						Array.isReadonlyArrayNonEmpty(screen.kinds) &&
+						TagRail(h, 'Tags').children(
+							Array.map(screen.kinds, kind =>
+								screen
+									.choose(
+										TagLink(h, {
+											...Struct.pick(kind, ['label', 'symbol']),
+											current: screen.kind === kind.id,
+											href: kindPath(kind.id)
+										}),
+										ROW_OPEN,
+										kind.id
+									)
+									.key(kind.id)
+							)
+						),
 					read: screen.read,
 					title: 'Stash',
 					waiting: () => TileBones(h, masonryLayout(MASONRY_BONES))
 				},
-				listKey: 'saves',
+				// Remembers how far down each kind was.
+				listKey: screen.kind,
 				name: 'Stash',
 				notice: screen.notice,
 				retry: screen.retry
@@ -135,10 +154,9 @@ export function Stash(h: WebHost, screen: StashScreen) {
 						app: 'stash',
 						connected: screen.canWrite,
 						dismiss: screen.selection.back,
-						href: save.href,
+						href: kindPath(screen.kind, Option.some(save.id)),
 						index: save.opens,
 						label: save.title,
-						lessons: save.lessons,
 						mark: saveMark(h, screen, save, {large: false}),
 						note: Option.getOrUndefined(save.reason),
 						origin: save.origin,
@@ -148,7 +166,8 @@ export function Stash(h: WebHost, screen: StashScreen) {
 						small: pictureOf(screen, save),
 						summary: save.summary,
 						tags: save.tags,
-						thumbnail: wallPicture
+						thumbnail: wallPicture,
+						words: {read: save.read, retry: screen.retry, shapes: save.page.shapes, text: save.page.note}
 					}).key(save.id)
 				)
 			),

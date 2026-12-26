@@ -28,6 +28,9 @@ export type ButtonEncoded = {
 	readonly systemImage: SFSymbol
 }
 
+const ColumnAlignment = Schema.Literals(['center', 'leading'])
+export const RowAlignment = Schema.Literals(['firstTextBaseline', 'top'])
+
 export type UnavailableEncoded = {
 	readonly description?: string | undefined
 	readonly systemImage?: SFSymbol | undefined
@@ -44,7 +47,8 @@ export const system = {
 		events: heard('buttonPress'),
 		props: {buttonRole: (node, value, host) => host.set(node, 'role', value)}
 	}),
-	Column: expoView<{readonly alignment: 'center'; readonly spacing: number}>('VStackView'),
+	Column: expoView<{readonly alignment: typeof ColumnAlignment.Type; readonly spacing: number}>('VStackView'),
+	Divider: expoView('DividerView'),
 	Group: expoView('GroupView', {events: heard('globalEvent')}),
 	Host: <M>() => hostView<M>().prop('seedColor', CONTROL_TINT),
 	Image: expoView<{readonly systemName: SFSymbol; readonly uiImage: string}>('ImageView'),
@@ -55,8 +59,10 @@ export const system = {
 	Progress: expoView('ProgressView'),
 	// A slot names the part of its parent it fills; its extra props are the parent's settings for that part.
 	Slot: expoView<{readonly extraProps: Readonly<Record<string, Schema.Json>>; readonly name: string}>('SlotView'),
-	Stack: expoView('HStackView'),
-	Text: expoView<{readonly text: string}>('TextView'),
+	Stack: expoView<{readonly alignment: typeof RowAlignment.Type; readonly spacing: number}>('HStackView'),
+	// Its cells row by row, `columns` in each: as wide as their words ask within the page, scrolling by itself where they do not fit.
+	Table: packageView<{readonly columns: number}>('TableView', []),
+	Text: expoView<{readonly markdownEnabled: boolean; readonly text: string}>('TextView'),
 	Unavailable: expoView<UnavailableEncoded>('ContentUnavailableView')
 }
 export type SwiftUI = typeof system

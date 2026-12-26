@@ -12,4 +12,4 @@ export const AccountRefusal = Schema.Literals([401, 402])
 
 // The Claude models the apps ask for.
 export type ClaudeModel = typeof ClaudeModel.Type
-export const ClaudeModel = Schema.Literal('claude-haiku-5-5')
+export const ClaudeModel = Schema.Literals(['claude-haiku-5-5', 'claude-sonnet-5-6'])

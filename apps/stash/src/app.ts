@@ -7,6 +7,7 @@ import {Command, Component, Router, Subscription} from 'effect/ui'
 import type {View} from 'effect/ui'
 
 import {deleteQuestion} from '@deslop/components/components'
+import {chooseRow} from '@deslop/components/model'
 import {TileId} from '@deslop/components/wall'
 import {shellApp} from '@deslop/runtime/client/app-shell'
 import type {AppScreen} from '@deslop/runtime/client/app-shell'
@@ -26,10 +27,16 @@ import {
 	begin,
 	initialModel,
 	nearOf,
+	noteOf,
+	kindsOf,
 	savesOf,
+	shownOf,
+	kindOf,
+	kindSearch,
 	settle,
 	actedTile,
 	Asked,
+	EVERYTHING,
 	askedAction
 } from '#home/screen.ts'
 import type {Step} from '#home/screen.ts'
@@ -56,6 +63,15 @@ function open($: Step, tile: TileId) {
 	return $.run(openItem($.model.route, isTileOpen, {tile: Option.some(tile)}))
 }
 
+// The wall of another kind; the browser's Back goes to the one before. Under an open save it stays, so closing that goes back to it.
+function choose($: Step, kind: string) {
+	return kind === kindOf($.model) || isTileOpen($.model.route)
+		? $
+		: $.run(
+				Command.asNoop(Router.patchSearch(WallRoute, $.model.route, kindSearch(kind), {history: 'push', scroll: false}))
+			)
+}
+
 // Sends a write; its tile waits until it is answered, and every other tile stays usable.
 function start($: Step, action: Action) {
 	return Option.match(begin($.model, action), {
@@ -77,7 +93,7 @@ const Screen = Component.define({
 }).make({
 	init: $ => $.set(initialModel($.props.route)),
 	parts: (p, model) => {
-		const saves = savesOf(model, p.props.now)
+		const saves = shownOf(model, p.props.now)
 		const near = nearOf(saves, model, p.props.now)
 		return {
 			// Asks before a save is deleted.
@@ -94,11 +110,18 @@ const Screen = Component.define({
 				)
 			),
 			canWrite: admittedToStash(model.account) && AsyncResult.isSuccess(model.notes),
+			// A press on the bar over the wall.
+			choose: p.part((el, event: string, kind: string) => el.on(event, Message.Choose({kind}))),
+			// The same of the iPhone's bar, which names the kind itself.
+			chooseKind: p.part(chooseRow<Message>({open: kind => Option.some(Message.Choose({kind}))})),
 			// The tile a native wall opens.
 			chosen: p.part(chooseTile<Message>({close: Message.Close(), open: tile => Message.Open({tile})})),
 			dismissProblem: p.part(press(Message.DismissProblem())),
 			isLost: (key: string) => Array.contains(model.lost, key),
 			isWaiting: (id: TileId) => Array.some(model.waiting, action => Option.contains(actedTile(action), id)),
+			// What the wall shows, of all its bar offers.
+			kind: kindOf(model),
+			kinds: kindsOf(model.notes),
 			near,
 			// Why the saves are not current: a saved copy of them, or a connection lost since they last answered. What was asked meanwhile, such as a link dropped, goes once it is back.
 			notice: pipe(
@@ -160,6 +183,19 @@ const Screen = Component.define({
 				result => Message.Notes({result})
 			)
 		),
+		// What the opened save says, and those a swipe from it, there before they are turned to.
+		...pipe(
+			nearOf(savesOf($.model, $.props.now), $.model, $.props.now),
+			Array.flatMap(save => Option.toArray(noteOf(save))),
+			Array.map(note =>
+				Subscription.make(`page:${note}`, note, id =>
+					observeRead(
+						StashReads.useSync(reads => reads.page(id)),
+						result => Message.Page({id, result})
+					)
+				)
+			)
+		),
 		Subscription.make('drop', admittedToStash($.model.account) && AsyncResult.isSuccess($.model.notes), available =>
 			Stream.map(dropped({available}), link => Message.Dropped({link}))
 		),
@@ -191,6 +227,7 @@ const Screen = Component.define({
 	update: {
 		Account: ($, input) => $.evolve({account: input.result}),
 		Ask: ($, input) => $.evolve({asking: Option.some(input.action)}),
+		Choose: ($, input) => choose($, input.kind),
 		Close: close,
 		Confirm: $ =>
 			Option.match($.model.asking, {
@@ -199,12 +236,21 @@ const Screen = Component.define({
 			}),
 		DismissProblem: $ => $.evolve({problem: Option.none()}),
 		DismissQuestion: $ => $.evolve({asking: Option.none()}),
+		// A new save has no tag before it is read, so everything shows.
 		Dropped: ($, input) =>
 			Predicate.isUndefined(captureUrl(input.link))
 				? $.evolve({problem: Option.some('Drop a web link.')})
-				: start($, Action.cases.Capture.make({id: NoteId.make(SecureRandom.uuidV4Unsafe()), link: input.link})),
+				: choose(
+						start($, Action.cases.Capture.make({id: NoteId.make(SecureRandom.uuidV4Unsafe()), link: input.link})),
+						EVERYTHING.id
+					),
 		Notes: ($, input) => {
-			const model = {...$.model, notes: input.result}
+			const model = {
+				...$.model,
+				notes: input.result,
+				// Another account starts over.
+				pages: Option.isNone(AsyncResult.value(input.result)) ? {} : $.model.pages
+			}
 			const isLost = leadsNowhere(
 				// One shown before may have gone, or be a share that now goes by its note's id.
 				Option.filter($.model.route.search.tile, id => !isShown($.model, id, $.props.now)),
@@ -220,19 +266,21 @@ const Screen = Component.define({
 			if (isLost) return next.run(goBack($.model, WALL, {tile: Option.none()}))
 			// A saved copy is drawn before the server answers, so a save it lacks fades in rather than jumps.
 			const [before, after] = Array.map([$.model, model], found =>
-				Array.map(savesOf(found, $.props.now), Struct.get('id'))
+				Array.map(shownOf(found, $.props.now), Struct.get('id'))
 			)
 			return isTileOpen(model.route) || Option.isNone(AsyncResult.value($.model.notes)) || Equal.equals(before, after)
 				? next
 				: next.viewTransition(['design-layout'])
 		},
 		Open: ($, input) => open($, input.tile),
+		Page: ($, input) => $.evolve({pages: {...$.model.pages, [input.id]: input.result}}),
 		PictureFailed: ($, input) => $.evolve({lost: Array.append($.model.lost, input.key)}),
 		Refused: ($, input) => $.evolve({refused: Option.getOrElse(input.refused, () => $.model.refused)}),
 		RetryPictures: $ => $.evolve({lost: []}),
 		Route: ($, input) =>
 			$.evolve({
 				hasListBehind: isTileOpen(input.route) && ($.model.hasListBehind || !isTileOpen($.model.route)),
+				last: Option.orElse(input.route.search.tile, () => $.model.last),
 				route: input.route
 			}),
 		// The save's viewer stays, and says itself what becomes of it.

@@ -12,6 +12,7 @@
 		"./apps": "./src/shared/apps.gen.ts",
 		"./components": "./src/shared/components.ts",
 		"./format": "./src/shared/format.ts",
+		"./markdown": "./src/shared/markdown.ts",
 		"./marks": "./src/shared/marks.ts",
 		"./masonry": "./src/shared/masonry.ts",
 		"./model": "./src/shared/model.ts",

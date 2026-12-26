@@ -59,26 +59,32 @@ it('reads a from: word as where a note comes from, by its kind or a whole part o
 })
 
 it('cuts a long text to the budget and leaves a short one whole', () => {
-	const fitted = fitText(String.repeat('a', 500_000))
-	assert.strictEqual(fitText('short talk'), 'short talk')
-	assert.isAtMost(String.length(fitted), 400_020)
-	assert.isTrue(String.endsWith(fitted, '[cut here]'))
-	assert.isAtMost(String.length(fitText(String.repeat('字', 200_000))), 100_020)
+	assert.deepStrictEqual(fitText('short talk', 10), {text: 'short talk', tokens: 10 / 3})
+	assert.deepStrictEqual(fitText(String.repeat('a', 50), 10), {
+		text: `${String.repeat('a', 30)}\n[cut here]`,
+		tokens: 10
+	})
+	assert.deepStrictEqual(fitText(String.repeat('字', 50), 10), {
+		text: `${String.repeat('字', 10)}\n[cut here]`,
+		tokens: 10
+	})
+	// The costly half stands first.
+	assert.isAtMost(fitText(`${String.repeat('字', 50)}${String.repeat('a', 150)}`, 20).tokens, 20)
 })
 
 it('keeps pictures in order until they fill the request', () => {
 	assert.deepStrictEqual(
 		pipe(
 			[
-				{label: 'preview', size: 1_000_000},
-				{label: 'large', size: 5_500_000},
-				{label: 'slide', size: 4_000_000}
+				{position: 0, size: 1_000_000},
+				{position: 1, size: 5_500_000},
+				{position: 2, size: 4_000_000}
 			],
-			Array.map(made => Picture.make({bytes: new Uint8Array(made.size), label: made.label, type: 'image/webp'})),
+			Array.map(made => Picture.make({bytes: new Uint8Array(made.size), position: made.position, type: 'image/webp'})),
 			fitPictures,
-			Array.map(Struct.get('label'))
+			Array.map(Struct.get('position'))
 		),
-		['preview', 'slide']
+		[0, 2]
 	)
 })
 

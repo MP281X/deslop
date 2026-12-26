@@ -9,6 +9,7 @@ import {
 	Effect,
 	Fiber,
 	FileSystem,
+	Function,
 	HashSet,
 	Layer,
 	Number,
@@ -48,6 +49,13 @@ const folders = Effect.gen(function* () {
 	return yield* (yield* FileSystem.FileSystem).readDirectory(`${yield* Directory}/pictures`)
 })
 
+// The files of the only folder.
+const filesOfFolder = Effect.gen(function* () {
+	return yield* (yield* FileSystem.FileSystem).readDirectory(
+		`${yield* Directory}/pictures/${Array.join(yield* folders, '')}`
+	)
+})
+
 // The notes and their listing on a fresh database and folder; no worker reads them.
 const notesOnFiles = Layer.unwrap(
 	Effect.gen(function* () {
@@ -74,21 +82,21 @@ const readWith = Effect.fnUntraced(function* (
 	notes: Notes['Service'],
 	pictures: readonly Uint8Array[],
 	tag: string,
-	id: NoteId = FIRST
+	id: NoteId = FIRST,
+	text: Option.Option<string> = Option.none()
 ) {
 	yield* notes.read(id, {
 		author: Option.none(),
 		document: 'A post',
-		offered: [],
 		organization: Organization.make({
-			definitions: [],
 			lessons: [],
+			note: '',
 			summary: 'Summary',
 			tags: [TagName.make(tag)],
 			title: 'Title'
 		}),
 		pictures: Array.map(pictures, bytes => Image.make({bytes, type: 'image/png'})),
-		text: (yield* notes.get(id)).text
+		text: Option.getOrElse(text, Function.constant((yield* notes.get(id)).text))
 	})
 })
 
@@ -170,20 +178,20 @@ it.layer(notesLayer)(test =>
 
 it.layer(notesLayer)(test =>
 	test.effect(
-		'replaces a note’s pictures with those of its latest read, and keeps its tags',
+		'replaces a note’s pictures with those of its latest read, and files it anew',
 		Effect.fnUntraced(function* () {
 			const notes = yield* Notes
 			yield* notes.capture(Capture.make({id: FIRST, text: 'https://example.com/post'}))
 			yield* readWith(notes, [new Uint8Array([1]), new Uint8Array([2])], 'interface')
 			assert.deepStrictEqual((yield* notes.picture(FIRST, 1)).image.bytes, new Uint8Array([2]))
-			yield* readWith(notes, [new Uint8Array([3])], 'color')
+			yield* readWith(notes, [new Uint8Array([3])], 'colors-fonts')
 			assert.deepStrictEqual((yield* notes.picture(FIRST, 0)).image.bytes, new Uint8Array([3]))
 			assert.instanceOf(
 				yield* Effect.flip(notes.picture(FIRST, 0, {...WHOLE, revision: Option.some('.read-stale')})),
 				NotesError
 			)
 			assert.instanceOf(yield* Effect.flip(notes.picture(FIRST, 1)), NotesError)
-			assert.deepStrictEqual(Array.map(yield* notes.tagEntries(), Struct.get('name')), ['interface'])
+			assert.deepStrictEqual([yield* found('#interface'), yield* found('#colors-fonts')], [[], [FIRST]])
 			assert.strictEqual((yield* notes.get(FIRST)).status, 'ready')
 		})
 	)
@@ -365,10 +373,9 @@ it.layer(notesLayer)(test =>
 			yield* notes.read(FIRST, {
 				author: Option.none(),
 				document: 'Stale',
-				offered: [],
 				organization: Organization.make({
-					definitions: [],
 					lessons: [],
+					note: '',
 					summary: '',
 					tags: [TagName.make('interface')],
 					title: 'Old'
@@ -413,6 +420,26 @@ it.layer(notesLayer)(test =>
 			yield* sql`DROP TRIGGER refuse`
 			yield* readWith(notes, [new Uint8Array([3])], 'interface', SECOND)
 			assert.strictEqual((yield* folders).length, 2)
+		})
+	)
+)
+
+it.layer(notesLayer)(test =>
+	test.effect(
+		'adds a read’s pictures to those shown while it ran, and leaves none of a read its note outgrew',
+		Effect.fnUntraced(function* () {
+			const notes = yield* Notes
+			const [first, second] = [new Uint8Array([1]), new Uint8Array([2])]
+			yield* notes.capture(Capture.make({id: FIRST, text: 'https://example.com/post'}))
+			const note = yield* notes.get(FIRST)
+			yield* notes.illustrate(note, [Image.make({bytes: first, type: 'image/png'})])
+			const shown = yield* folders
+			yield* notes.capture(Capture.make({id: SECOND, text: 'Mind the end https://example.com/post'}))
+			yield* readWith(notes, [first, second], 'interface', FIRST, Option.some(note.text))
+			assert.deepStrictEqual(yield* filesOfFolder, ['0'])
+			yield* readWith(notes, [first, second], 'interface')
+			assert.deepStrictEqual(yield* folders, shown)
+			assert.deepStrictEqual(yield* filesOfFolder, ['0', '1'])
 		})
 	)
 )
@@ -562,10 +589,9 @@ it.layer(notesLayer)(test =>
 				yield* notes.read(id, {
 					author: Option.none(),
 					document: 'A post',
-					offered: [],
 					organization: Organization.make({
-						definitions: [],
 						lessons: [],
+						note: '',
 						summary: '',
 						tags: [TagName.make('interface')],
 						title: 'A'
@@ -639,14 +665,13 @@ it.layer(notesLayer)(test =>
 				return [
 					yield* found(''),
 					yield* found('#interface'),
-					Array.map(yield* notes.tagEntries(), Struct.get('name')),
 					Option.isSome(yield* notes.findNote(FIRST)),
 					Option.isSome(yield* Effect.option(notes.picture(FIRST, 0)))
 				]
 			})
-			assert.deepStrictEqual(yield* seen(), [[FIRST], [FIRST], ['interface'], true, true])
+			assert.deepStrictEqual(yield* seen(), [[FIRST], [FIRST], true, true])
 			yield* notes.remove(FIRST)
-			assert.deepStrictEqual(yield* seen(), [[], [], [], false, false])
+			assert.deepStrictEqual(yield* seen(), [[], [], false, false])
 			// Deleted again, such as from another device, it says so.
 			yield* Effect.flip(notes.remove(FIRST))
 		})
@@ -707,11 +732,11 @@ it.layer(notesLayer)(test =>
 			})
 			// The other note has everything a change could take from it: a picture, a tag and a failure read again once.
 			yield* notes.capture(Capture.make({id: SECOND, text: 'Lentils with cumin'}))
-			yield* readWith(notes, [new Uint8Array([2])], 'cooking', SECOND)
+			yield* readWith(notes, [new Uint8Array([2])], 'growth', SECOND)
 			yield* failed(SECOND)
 			yield* readAgain(SECOND)
 			yield* failed(SECOND)
-			const other = Effect.all([notes.get(SECOND), notes.picture(SECOND, 0), found('#cooking')], {concurrency: 1})
+			const other = Effect.all([notes.get(SECOND), notes.picture(SECOND, 0), found('#growth')], {concurrency: 1})
 			const before = yield* other
 			const steps = [
 				['saved', notes.capture(Capture.make({id: FIRST, text: 'https://example.com/gear'}))],

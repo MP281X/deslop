@@ -18,10 +18,10 @@ import {
 
 import type {View} from 'effect/ui'
 
-import {STARTER_TINTS} from './apps.gen.ts'
+import {APP_NAMES, SIGN_IN_APPS, STARTER_TINTS} from './apps.gen.ts'
 import type {AppName} from './apps.gen.ts'
 import {DELETE, SIGN_OUT, appTitle} from './components.ts'
-import {dayOf, hourSpan} from './format.ts'
+import {countFormat, dayOf, hourSpan, inZone, isSameDay, nounOf} from './format.ts'
 import {Brand} from './marks.ts'
 import {SymbolName} from './model.ts'
 import type {AccountSignOut, Press, QuestionOptions, Selection} from './model.ts'
@@ -31,9 +31,11 @@ import {FAILED, Squares} from './squares.ts'
 import {APP_TINTS} from './tokens.ts'
 import type {Scheme} from './tokens.ts'
 
-// What an ordinary tile takes of a wall.
-const ONE = {across: 1, down: 1} as const
 const HOUR_MS = 3_600_000
+
+// The apps nobody opens on a phone, such as a public page, and every app as a wall lists them: these last.
+const PAGES = Array.difference(APP_NAMES, SIGN_IN_APPS)
+export const APPS_BY_USE = [...SIGN_IN_APPS, ...PAGES]
 
 // Each app's own colour, which its last 24 hours are drawn in, beside its mark.
 export const TILE_COLORS: Record.ReadonlyRecord<string, Record.ReadonlyRecord<Scheme, string>> = {
@@ -189,8 +191,8 @@ export class Timeline extends Schema.Class<Timeline, {readonly brand: unique sym
 	// What happened at a step, such as Release.
 	marks: Schema.Array(Schema.Struct({at: Schema.Int, label: Schema.String})),
 	to: Schema.DateTimeUtcFromMillis,
-	// The step it went wrong in, and since when it runs.
-	troubled: Schema.OptionFromOptionalKey(Schema.Int),
+	// The steps it went wrong in, and since when it runs.
+	troubled: Schema.Array(Schema.Int),
 	up: Schema.OptionFromOptionalKey(Schema.DateTimeUtcFromMillis)
 }) {}
 
@@ -212,7 +214,7 @@ export class TilePart extends Schema.Class<TilePart, {readonly brand: unique sym
 export class Tile extends Schema.Class<Tile, {readonly brand: unique symbol}>('components/Tile')({
 	// On the corner of its mark, such as the device a browser runs on. The iPhone draws it, as a web row says its name.
 	badge: Schema.OptionFromOptionalKey(SymbolName).pipe(Schema.withConstructorDefault(Effect.succeedNone)),
-	// What its row in a list ends with while it is fine, where that is not its figure and words, such as 110 MB. The iPhone draws none.
+	// What its row in a list ends with while it is fine or its trouble is past, where that is not its figure and words, such as 110 MB. The iPhone draws none.
 	brief: Schema.OptionFromOptionalKey(Schema.String).pipe(Schema.withConstructorDefault(Effect.succeedNone)),
 	// Why it is odd or broken, in one line of its own words.
 	cause: Schema.OptionFromOptionalKey(Schema.String).pipe(Schema.withConstructorDefault(Effect.succeedNone)),
@@ -250,6 +252,10 @@ export class Tile extends Schema.Class<Tile, {readonly brand: unique symbol}>('c
 		Schema.withConstructorDefault(Effect.succeed([])),
 		Schema.withDecodingDefaultTypeKey(Effect.succeed([]))
 	),
+	// When it last failed, where that stopped by itself and nothing has shown it solved: it leads on the ground of the others, its failed hour red.
+	past: Schema.OptionFromOptionalKey(Schema.DateTimeUtcFromMillis).pipe(
+		Schema.withConstructorDefault(Effect.succeedNone)
+	),
 	// It has nothing to say today, so the wall leaves it out.
 	quiet: Schema.Boolean.pipe(
 		Schema.withConstructorDefault(Effect.succeed(false)),
@@ -268,6 +274,25 @@ export class Tile extends Schema.Class<Tile, {readonly brand: unique symbol}>('c
 	within: Schema.OptionFromOptionalKey(TileId).pipe(Schema.withConstructorDefault(Effect.succeedNone)),
 	words: Schema.String
 }) {
+	// How much it needs a look: what fails now, what failed and is not known to be solved, the newest first, what is unlike its usual, and the rest.
+	static readonly byNeed = Order.combineAll([
+		Order.mapInput(Order.Number, (tile: Tile) => {
+			if (tile.health === 'broken') return Option.isSome(tile.past) ? 1 : 0
+			return tile.health === 'odd' ? 2 : 3
+		}),
+		pipe(
+			DateTime.Order,
+			Option.makeOrder,
+			Order.flip,
+			Order.mapInput((tile: Tile) => tile.past)
+		)
+	])
+
+	// A page without an app of its own, which takes less room while it is fine.
+	static isPage(tile: Tile) {
+		return tile.health === 'fine' && Array.contains<string>(PAGES, tile.id)
+	}
+
 	// Where it opens, which its alerts and the other apps link to.
 	static address(id: string) {
 		return `/?tile=${encodeURIComponent(id)}`
@@ -287,6 +312,44 @@ export class Tile extends Schema.Class<Tile, {readonly brand: unique symbol}>('c
 	static spoken(tile: Tile) {
 		return tile.health === 'fine' && !tile.dimmed ? `${tile.name}, fine` : `${tile.name}, ${tile.figure} ${tile.words}`
 	}
+}
+
+// Something that failed, how often, and whether a release newer than the one it failed in has run the same step without failing.
+export type Failure = {readonly at: DateTime.Utc; readonly count: number; readonly solved: boolean}
+
+// What still counts of what failed, the newest first, and how its tile says so. Quiet time alone never clears a failure: only a newer release does, or a week, as long as Scope keeps one.
+export function standingFailures<F extends Failure>(
+	failures: readonly F[],
+	options: {readonly now: DateTime.Utc; readonly words: readonly [one: string, more: string]}
+) {
+	const standing = pipe(
+		failures,
+		Array.filter(
+			failure => !failure.solved && DateTime.isGreaterThan(failure.at, DateTime.subtract(options.now, {weeks: 1}))
+		),
+		Array.sortWith(Struct.get('at'), Order.flip(DateTime.Order))
+	)
+	return pipe(
+		standing,
+		Array.head,
+		Option.map(newest => {
+			const count = Number.sumAll(Array.map(standing, Struct.get('count')))
+			const figure = countFormat.format(count)
+			const today = isSameDay(newest.at, options.now)
+			const when = today ? `at ${inZone(newest.at, 'minute')}` : dayOf(newest.at, options.now)
+			return {
+				at: Array.map(standing, Struct.get('at')),
+				newest,
+				tile: {
+					brief: today ? Option.some(`${figure} ${when}`) : Option.none(),
+					figure,
+					health: 'broken' as const,
+					past: Option.some(newest.at),
+					words: `${nounOf(count, ...options.words)} ${when}`
+				}
+			}
+		})
+	)
 }
 
 // The kind of tile a screen stands small under the others, in place of any that holds them.
@@ -317,12 +380,6 @@ export class Wall extends Schema.Class<Wall, {readonly brand: unique symbol}>('c
 			),
 			tiles: next.tiles
 		})
-	}
-
-	// The tiles in rows, what needs a look first.
-	static ranked(wall: Wall, opened: Option.Option<string> = Option.none()) {
-		const found = Array.groupBy(Wall.drawn(wall, opened), Struct.get('health'))
-		return [...(found.broken ?? []), ...(found.odd ?? []), ...(found.fine ?? [])]
 	}
 
 	// Before the first answer: about as many empty tiles, or squares by their ids, the same marks over quiet ones.
@@ -383,29 +440,13 @@ export class Wall extends Schema.Class<Wall, {readonly brand: unique symbol}>('c
 		)
 	}
 
-	// What needs a look the most, if anything does.
-	static lead(wall: Wall) {
+	// The tiles as they are drawn: what needs a look leads, the most needed first, and the rest keep their places. A quiet one is there only while it is opened, as by a link.
+	static drawn(wall: Wall, opened: Option.Option<string> = Option.none()) {
 		return pipe(
 			wall.tiles,
-			Array.findFirst(tile => tile.health === 'broken'),
-			Option.orElse(() => Array.findFirst(wall.tiles, tile => tile.health === 'odd'))
+			Array.filter(tile => Option.isNone(tile.within) && (!tile.quiet || Option.contains(opened, tile.id))),
+			Array.sort(Tile.byNeed)
 		)
-	}
-
-	static health(wall: Wall) {
-		return Option.match(Wall.lead(wall), {onNone: Function.constant('fine' as const), onSome: Struct.get('health')})
-	}
-
-	// The tiles as they are drawn: what needs a look leads, and the rest keep their places. A quiet one is there only while it is opened, as by a link.
-	static drawn(wall: Wall, opened: Option.Option<string> = Option.none()) {
-		const tiles = Array.filter(
-			wall.tiles,
-			tile => Option.isNone(tile.within) && (!tile.quiet || Option.contains(opened, tile.id))
-		)
-		return Option.match(Wall.lead(wall), {
-			onNone: () => tiles,
-			onSome: lead => [lead, ...Array.filter(tiles, tile => tile !== lead)]
-		})
 	}
 
 	// The tiles left out while they have nothing to say.
@@ -500,7 +541,7 @@ export type WallScreenOptions = {
 // Where a wall stands and whether one of its tiles is opened.
 type WallShape = {readonly columns: number; readonly lead: {readonly across: number; readonly down: number}}
 
-export type Stand = {readonly health: Health; readonly opened: boolean; readonly wide: boolean}
+export type Stand = {readonly opened: boolean; readonly troubled: boolean; readonly wide: boolean}
 
 // Of the plans there is room for, the one that leaves the last tile the fewest cells to fill beside its own.
 function evenest(count: number, plans: Array.NonEmptyReadonlyArray<WallShape>) {
@@ -513,50 +554,40 @@ function evenest(count: number, plans: Array.NonEmptyReadonlyArray<WallShape>) {
 	)
 }
 
-function columnsOf(count: number, options: Stand) {
-	if (count <= 1) return {columns: 1, lead: ONE}
-	if (options.opened) {
-		return {columns: 5, lead: {across: 3, down: Number.max(1, Math.ceil(Number.decrement(count) / 2))}}
-	}
-	if (options.health === 'odd') {
-		return evenest(count, [
-			{columns: 3, lead: {across: 2, down: 1}},
-			{columns: 3, lead: {across: 2, down: 2}}
-		])
-	}
-	// As tall as the tiles beside it, up to three.
-	if (options.health === 'broken') {
-		const most = Number.decrement(count)
-		return evenest(count, [
-			{columns: 4, lead: {across: 3, down: Number.min(most, 3)}},
-			{columns: 4, lead: {across: 3, down: Number.min(most, 2)}}
-		])
-	}
-	if (options.wide) {
-		if (count <= 4) return {columns: count, lead: ONE}
-		return evenest(count, [
-			{columns: 4, lead: ONE},
-			{columns: 5, lead: ONE},
-			{columns: 3, lead: ONE}
-		])
-	}
-	return {columns: count > 8 ? 3 : 2, lead: ONE}
+function shape(columns: number, across = 1, down = 1) {
+	return {columns, lead: {across, down}} satisfies WallShape
 }
 
-// Trouble takes the largest piece; the last tile takes what is left, so none is empty. `wide` is an open Duo or a desktop, where an opened tile stands beside the rest.
+function columnsOf(count: number, options: Stand) {
+	if (count <= 1) return shape(1)
+	if (options.opened) return shape(4, 2, Number.max(1, Math.ceil(Number.decrement(count) / 2)))
+	if (options.troubled) {
+		const narrow = [shape(3, 2), shape(3, 3), shape(3, 2, 2)] as const
+		return evenest(count, options.wide ? [shape(4, 2), shape(4, 3), shape(4, 2, 2), ...narrow] : narrow)
+	}
+	// In one row they would be taller than wide.
+	if (options.wide && count === 5) return shape(3, 2)
+	if (options.wide) {
+		return count <= 4
+			? shape(count)
+			: evenest(count, [shape(4), shape(5), shape(3), shape(4, 2), shape(5, 2), shape(4, 2, 2)])
+	}
+	return evenest(count, count > 4 ? [shape(3), shape(2), shape(3, 3), shape(2, 2)] : [shape(2), shape(2, 2)])
+}
+
+// The first tile takes what the others would leave over, so they are all of one size and none is wide by chance: what needs a look at least two columns. `wide` is an open Duo or a desktop, where an opened tile takes one half and the rest the other.
 export function planOf(count: number, options: Stand) {
 	return columnsOf(count, {...options, opened: options.opened && options.wide})
 }
 
-// The two plans a screen may need: folded or on a phone, and open, where a small tile opens among the large ones.
-export function plansOf(wall: Wall, id: Option.Option<string>, small: readonly Tile[] = []) {
-	const health = Wall.health(wall)
-	const count = Wall.drawn(wall, id).length
-	const joins = Array.some(small, tile => Option.contains(id, tile.id)) ? 1 : 0
-	const options = {opened: Option.isSome(id)}
+// The two plans a screen may need for its large tiles: folded or on a phone, and open, where a smaller one opens among them.
+export function plansOf(large: readonly Tile[], id: Option.Option<string>) {
+	const opened = Option.isSome(id)
+	const joins = opened && !Array.some(large, tile => Option.contains(id, tile.id)) ? 1 : 0
+	const troubled = Option.exists(Array.head(large), tile => tile.health !== 'fine')
 	return {
-		narrow: planOf(count, {...options, health, wide: false}),
-		wide: planOf(count + joins, {...options, health, wide: true})
+		narrow: planOf(large.length, {opened, troubled, wide: false}),
+		wide: planOf(large.length + joins, {opened, troubled, wide: true})
 	}
 }
 

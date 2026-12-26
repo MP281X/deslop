@@ -14,6 +14,7 @@ const HALF_PICTURE = /!(?:\[(?:(?!!\[)[^\]])*(?:\](?:\([^)]*)?)?)?$/u
 const PLACED = /!\[(?<label>[^\]]*)\]\(picture:(?<position>\d+)\)/gu
 const TIMED = /^\[(?<minutes>\d+):(?<seconds>\d{2})\]/u
 const WEB = /^https?:\/\//u
+export const STILLS_MISSING = '_The stills of this video are missing: they could not be fetched._'
 
 // Where a picture comes from: a web address, or bytes Stash made itself, such as a video's still.
 export type PictureSource = typeof PictureSource.Type
@@ -185,6 +186,8 @@ export function section(draft: Draft, found: Found, options: {top: boolean}) {
 			[
 				`${options.top ? '#' : '##'} ${found.extraction.title}`,
 				Array.join(Array.getSomes([found.extraction.author, Option.some(found.extraction.url)]), ' · '),
+				// Said before the words, so a long answer's first piece says it.
+				Option.exists(found.video, video => Array.isReadonlyArrayEmpty(video.stills)) ? STILLS_MISSING : '',
 				pipe(
 					found.extraction.image,
 					Option.filter(() => Option.isNone(String.match(found.extraction.text, /!\[[^\]]*\]\(https?:\/\//u))),

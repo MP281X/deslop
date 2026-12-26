@@ -1,5 +1,7 @@
 import {Array, DateTime, Duration, Function, HashMap, Option, String, Struct, Tuple, pipe} from 'effect'
 
+import {standingFailures} from '@deslop/components/wall'
+
 import type {AppStarts, InventoryItem, ItemId} from '#inventory/contract.ts'
 import {CADDY_UNIT, STOPPED_CLEAN} from '#inventory/shared.ts'
 import {crashLoop} from '#push/policy.ts'
@@ -126,6 +128,20 @@ function troubleOf(
 		),
 		since
 	} satisfies Trouble & {passing: boolean})
+}
+
+// The crashes of an app that still count: its next release solves them by running, as an app goes to one only once that answers.
+export function standingCrashes(
+	app: string,
+	read: {readonly now: DateTime.Utc; readonly release: Option.Option<DateTime.Utc>; readonly starts: AppStarts}
+) {
+	const crashes = pipe(
+		read.starts,
+		Array.filter(found => found.app === app),
+		Array.flatMap(Struct.get('crashes')),
+		Array.map(crash => ({...crash, count: 1, solved: Option.exists(read.release, DateTime.isGreaterThan(crash.at))}))
+	)
+	return standingFailures(crashes, {now: read.now, words: ['crash', 'crashes']})
 }
 
 // Everything in trouble, with since when each has been, which the next reading carries on: the journal's hour forgets what broke before it.

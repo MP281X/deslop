@@ -10,6 +10,7 @@ import {TagLink, TagRail} from './article.ts'
 import {failureToast} from './components.ts'
 import {Button, IconButton} from './controls.ts'
 import {Empty, Spinner} from './feedback.ts'
+import {Markdown} from './markdown.ts'
 import {Shell} from './shell.ts'
 import type {AccountOptions} from './shell.ts'
 import {Mark} from './status.ts'
@@ -24,6 +25,27 @@ import {HOURS, Hour, Tile, TileId, TileMark, Wall} from '#src/shared/wall.ts'
 
 // A cover at a chapter's shape.
 const COVER = `data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="80" height="112"><rect width="80" height="112" fill="gray"/></svg>')}`
+
+// Each form a text by an AI takes.
+const NOTE = `## Palette
+![A cover](picture:0)
+
+- Moss #5A7247
+- Clay #D96C4A
+
+## Steps
+1. Copy [the skill](https://example.com/skills).
+2. Run \`vp check\` **once**.
+
+\`\`\`
+cp -r skill ~/.agents/skills
+\`\`\`
+
+| Plan | Price | Memory | Regions | Cold start |
+| --- | --- | --- | --- | --- |
+| Boulder | $24 | 4 GB | 11 regions | 90 ms |
+
+> Ask, wait, then ask again.`
 
 const MARKS: Record.ReadonlyRecord<string, TileMark> = {
 	anthropic: TileMark.cases.Brand.make({brand: 'anthropic'}),
@@ -135,6 +157,16 @@ export function Gallery<M>(h: Html.H<M>, scheme: Scheme, still: Press) {
 					total: 9
 				})
 			),
+			h.div
+				.class('ui-mcp')
+				.children(
+					Markdown(h, {
+						picture: picture => h.img.attrs({alt: picture.label, src: COVER}),
+						read: READY,
+						retry: still,
+						text: NOTE
+					})
+				),
 			h.div.class('ui-mcp').children(WallCard(h, {app: 'trips', noun: 'trips', wall: Wall.make({tiles: []})})),
 			h.div
 				.class('ui-mcp')

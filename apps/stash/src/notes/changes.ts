@@ -27,6 +27,7 @@ export function newNote(
 		identity,
 		issue: Option.none(),
 		lessons: Option.none(),
+		note: Option.none(),
 		openUrl: Option.fromUndefinedOr(captureTarget(input.text)),
 		readAt: Option.none(),
 		site: Option.map(url, siteOf),

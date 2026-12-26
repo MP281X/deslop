@@ -50,6 +50,8 @@ const search = {
 	// Why the sign-in that came back here failed.
 	error: Schema.OptionFromOptionalKey(Schema.String),
 	range: Schema.OptionFromOptionalKey(WallRange),
+	// The one kind of tile the page shows, such as Stash's saves of one tag.
+	tag: Schema.OptionFromOptionalKey(Schema.String),
 	tile: Schema.OptionFromOptionalKey(TileId)
 }
 

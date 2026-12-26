@@ -1,14 +1,14 @@
 import {Array, Context, Effect, Layer, Option, Schema, Stream, String, Struct, pipe} from 'effect'
 
 import {Digest} from 'effect/crypto'
-import {SqlClient} from 'effect/sql'
+import {SqlClient, SqlSchema} from 'effect/sql'
 
 import {sharedRead} from '@deslop/runtime/server/shared-read'
 import {detached} from '@deslop/runtime/shared/spans'
 
 import {listingQueries} from './queries.ts'
 
-import {NoteTile, NotesEvent} from '#notes/contract.ts'
+import {NoteTile, NotesEvent, TagMark} from '#notes/contract.ts'
 import type {NoteId, NoteItem, NoteStatus} from '#notes/contract.ts'
 import {Query} from '#notes/shared.ts'
 import {asNotesError, asStorageNotesError} from '#notes/writes.ts'
@@ -21,6 +21,11 @@ export class Listing extends Context.Service<Listing>()('@deslop/stash/listing/s
 		const sql = yield* SqlClient.SqlClient
 		const queries = listingQueries(sql)
 
+		const listTags = SqlSchema.findAll({
+			Request: Schema.Void,
+			Result: TagMark,
+			execute: () => sql`SELECT name, symbol FROM tags ORDER BY rowid`
+		})
 		const digest = yield* Digest.Digest
 		const readList = Effect.gen(function* () {
 			const notes = Array.map(
@@ -29,7 +34,8 @@ export class Listing extends Context.Service<Listing>()('@deslop/stash/listing/s
 			)
 			yield* Effect.annotateCurrentSpan('count', notes.length)
 			const text = yield* Schema.encodeEffect(TilesJson)(notes)
-			return {notes, revision: yield* digest.digestHex(Digest.sha256, new TextEncoder().encode(text))}
+			const tags = yield* listTags()
+			return {notes, revision: yield* digest.digestHex(Digest.sha256, new TextEncoder().encode(text)), tags}
 		})
 		// The whole list each time it changes, read once for every reader.
 		const lists = yield* sql.reactive(['notes'], Effect.void).pipe(
@@ -52,7 +58,8 @@ export class Listing extends Context.Service<Listing>()('@deslop/stash/listing/s
 						// Only what it opens with can be the list it holds. A later one is sent even where it looks the same, as after a retry that failed again at once.
 						NotesEvent.make({
 							notes: Option.liftPredicate(list.notes, () => sent > 0 || !Option.contains(held, list.revision)),
-							revision: list.revision
+							revision: list.revision,
+							tags: list.tags
 						})
 					),
 					Stream.mapError(asStorageNotesError),
@@ -92,7 +99,17 @@ export class Listing extends Context.Service<Listing>()('@deslop/stash/listing/s
 					asNotesError
 				)
 				return {...read, next: Option.liftPredicate(input.offset + input.limit, offset => offset < read.total)}
-			})
+			}),
+			// What a note says, and again each time that changes; nothing once it is gone.
+			page: (id: NoteId) =>
+				sql
+					.reactive(['notes'], sql.withTransaction(queries.pageOf(id)))
+					.pipe(
+						Stream.flatMap(Option.match({onNone: () => Stream.empty, onSome: Stream.make})),
+						Stream.changes,
+						Stream.mapError(asStorageNotesError),
+						Stream.withSpan('Notes.page', {attributes: {'rpc.stream': true}})
+					)
 		}
 	})
 }) {
