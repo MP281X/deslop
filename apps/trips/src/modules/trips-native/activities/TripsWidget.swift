@@ -22,6 +22,8 @@ private struct RideScene: WidgetScene {
   struct Ride: Codable { let day: String?; let failed: Bool; let from: Stop; let to: Stop }
   let ride: Ride?
 
+  // Between the two stops, right of the line.
+  var free: CGRect { ride == nil ? CGRect(x: 0, y: 0, width: 1, height: 1) : CGRect(x: 0.345, y: 0.325, width: 0.655, height: 0.35) }
   static let sample = RideScene(
     ride: Ride(day: nil, failed: false, from: Stop(late: false, place: "London", time: "09:00"), to: Stop(late: false, place: "Paris", time: "12:00")))
 }

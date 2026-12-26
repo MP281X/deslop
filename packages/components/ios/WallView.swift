@@ -149,10 +149,14 @@ struct WallView: ExpoSwiftUI.View {
   @State private var opened = ""
   // Whether the opened tile stands in place rather than in the sheet. An open question or failure keeps it where it is, as iOS closes both with what they stand on.
   @State private var inPlace = false
+  // The same a moment later, for the sheet and the card in place: a fold lays out the wall in one frame and moves the card in another, while the screen is still dark.
+  @State private var placed = false
   // Whether it asks before removing, holding the id of the tile that asked so an alert never targets another card.
   @State private var asking: String?
   // The tile last tapped, which keeps its view to grow from its place and shrink back to it.
   @State private var tapped = ""
+  // Counts the cards opened and closed in place: the tiles around one are then others and fade, while a fold only moves them.
+  @State private var turn = 0
   // How tall the card in the sheet is, and the sheet with it.
   @State private var tallness: CGFloat = 0
   // How far above a sheet's foot, itself 8 above the screen's, the clock, its ring and what else the system draws end.
@@ -175,7 +179,7 @@ struct WallView: ExpoSwiftUI.View {
   private var tabletop: Bool { pose?.tabletop == true }
   private var plan: WallPlan { inPlace && wide ? plans.wide : beside.isEmpty ? plans.narrow : .one }
   // The tile on the wall that is opened, or that holds the opened one.
-  private var root: WallTile? { tiles.first { tile in tile.id == opened || tile.held.contains { $0.id == opened } } }
+  private var root: WallTile? { holder(of: opened) }
   private var beside: String { inPlace ? root?.id ?? "" : "" }
   private var asks: Bool { root != nil && (asking != nil || !props.failure.isEmpty) }
 
@@ -187,7 +191,7 @@ struct WallView: ExpoSwiftUI.View {
 
   // Unfolding takes the sheet away but keeps its tile open, now in place. The sheet says it is gone half a second later, through the binding it was shown with, so only state knows the pose by then.
   private var sheet: Binding<Bool> {
-    Binding(get: { !inPlace && root != nil }, set: { if !$0, !inPlace { close() } })
+    Binding(get: { root != nil && !placed && (!inPlace || shown != nil) }, set: { if !$0, !inPlace, !placed { close() } })
   }
 
   // A card longer than the screen takes all of it and scrolls.
@@ -201,6 +205,13 @@ struct WallView: ExpoSwiftUI.View {
     return SheetCard(root: root, opened: opened, peers: peers(for: root))
   }
 
+  private func holder(of id: String) -> WallTile? { tiles.first { tile in tile.id == id || tile.held.contains { $0.id == id } } }
+
+  private func show(_ id: String) {
+    if inPlace, holder(of: id)?.id != root?.id { turn += 1 }
+    opened = id
+  }
+
   // The cards a sideways swipe moves between: the wall's tiles, or the tiles held inside one.
   private func peers(for root: WallTile) -> [WallTile] {
     root.id == opened ? tiles : root.held
@@ -211,7 +222,7 @@ struct WallView: ExpoSwiftUI.View {
     if tile.id == beside { return "open:\(tapped)" }
     if beside.isEmpty, tile.id == tapped { return "open:\(tile.id)" }
     if beside.isEmpty, leads { return "lead:\(tile.id)" }
-    return "tile:\(tile.id):\(beside)"
+    return "tile:\(tile.id):\(turn)"
   }
 
   // The tile a question stands for.
@@ -330,6 +341,10 @@ struct WallView: ExpoSwiftUI.View {
     .sensoryFeedback(.selection, trigger: opened) { old, now in !old.isEmpty && !now.isEmpty && old != now }
     .sensoryFeedback(trigger: waits ? nil : tiles.first?.health, feel)
     .onChange(of: [wide || tabletop, asks], initial: true) { if !asks { inPlace = wide || tabletop } }
+    .task(id: inPlace) {
+      try? await Task.sleep(for: .milliseconds(80))
+      if !Task.isCancelled { placed = inPlace }
+    }
     .onChange(of: liveSheet, initial: true) { _, now in if !inPlace, let now { shown = now } }
     .onChange(of: inPlace) { _, now in if !now, let liveSheet { shown = liveSheet } }
     // The question ends with what it is about, so its answer never removes what took its place.
@@ -356,7 +371,7 @@ struct WallView: ExpoSwiftUI.View {
       Motion.change(moves: external) {
         tiles = [WallTile](prop: now.tiles) ?? tiles
         plans = (narrow: WallPlan(prop: now.narrow) ?? plans.narrow, wide: WallPlan(prop: now.wide) ?? plans.wide)
-        if first || external { opened = now.opened }
+        if first || external { show(now.opened) }
         if external { asking = nil }
       }
     }
@@ -366,7 +381,9 @@ struct WallView: ExpoSwiftUI.View {
   private func tileView(_ tile: WallTile, leads: Bool) -> some View {
     let open = tile.id == beside
     return ZStack {
-      if open {
+      if open, !placed {
+        Color.clear
+      } else if open {
         OpenedPager(
           peers: peers(for: tile), root: tile, opened: opened, props: props, asking: $asking, close: close,
           pick: pick, swipe: swipeTo
@@ -415,7 +432,7 @@ struct WallView: ExpoSwiftUI.View {
   private func swipeTo(_ id: String) {
     guard id != opened else { return }
     asked.append(id)
-    Motion.change(moves: inPlace) { opened = id }
+    Motion.change(moves: inPlace) { show(id) }
     props.onChoose(["selection": [id]])
   }
 
@@ -674,20 +691,31 @@ struct TileDay: View {
     let shown = stride(from: 0, to: hours.count, by: step).map { start in
       hours[start..<min(start + step, hours.count)].max { $0.reach < $1.reach } ?? hours[start]
     }
-    GeometryReader { room in
-      let pitch = room.size.width / max(1, CGFloat(shown.count) - 0.5)
-      let dot = pitch * 0.5
-      HStack(spacing: pitch - dot) {
-        ForEach(Array(shown.enumerated()), id: \.offset) { at, hour in
-          Capsule()
-            .fill(fill(hour))
-            .opacity(opacity(hour, at: at))
-            .frame(width: dot, height: dot + max(0, room.size.height - dot) * hour.reach)
-        }
+    // The bars of one look are one shape: a wall and its opened card hold hundreds, too many to be a view each in a fold.
+    let looks = Dictionary(grouping: shown.indices) { fill(shown[$0]).opacity(opacity(shown[$0], at: $0)) }
+    ZStack {
+      ForEach(Array(looks.keys), id: \.self) { look in
+        DayBars(count: shown.count, bars: (looks[look] ?? []).map { ($0, shown[$0].reach) }).fill(look)
       }
-      .frame(maxHeight: .infinity)
     }
     .accessibilityHidden(true)
+  }
+}
+
+// Some of a day's `count` bars, each at its place and as tall as its reach.
+private struct DayBars: Shape {
+  let count: Int
+  let bars: [(at: Int, reach: Double)]
+
+  func path(in rect: CGRect) -> Path {
+    let pitch = rect.width / max(1, CGFloat(count) - 0.5)
+    let dot = pitch * 0.5
+    return Path { path in
+      for bar in bars {
+        let height = dot + max(0, rect.height - dot) * bar.reach
+        path.addPath(Capsule().path(in: CGRect(x: CGFloat(bar.at) * pitch, y: rect.midY - height / 2, width: dot, height: height)))
+      }
+    }
   }
 }
 
@@ -1040,7 +1068,7 @@ private struct PagerScroll: View {
 
   var body: some View {
     ScrollView(.horizontal) {
-      HStack(spacing: 0) {
+      LazyHStack(spacing: 0) {
         ForEach(peers) { peer in
           OpenedTile(
             tile: peer, back: back, active: peer.id == current.id, props: props, asking: $asking, holding: $holding,

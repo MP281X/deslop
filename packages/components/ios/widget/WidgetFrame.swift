@@ -72,8 +72,15 @@ private struct WidgetFrame<Scene: WidgetScene, Drawn: View>: View {
     case .kept(let kept):
       let old = entry.date.timeIntervalSince(kept.at) >= trusted
       draw(kept.answer.scene, kept.pictures)
+        .environment(\.stamped, old)
+        .coordinateSpace(.named("widget"))
         .opacity(old ? 0.5 : 1)
-        .overlay(alignment: .topTrailing) { if old { WidgetStamp(at: kept.at) } }
+        .overlay {
+          GeometryReader { space in
+            let free = kept.answer.scene.free.applying(CGAffineTransform(scaleX: space.size.width, y: space.size.height))
+            if old { WidgetStamp(at: kept.at).frame(width: free.width, height: free.height, alignment: .topTrailing).offset(x: free.minX, y: free.minY) }
+          }
+        }
         .privacySensitive()
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(redacted.contains(.privacy) ? WidgetApp.name : "\(WidgetApp.name), \(kept.answer.spoken)\(old ? ", \(WidgetStamp.text(kept.at))" : "")")
@@ -84,6 +91,10 @@ private struct WidgetFrame<Scene: WidgetScene, Drawn: View>: View {
       WidgetNotice(text: "Open \(WidgetApp.name)").widgetURL(WidgetApp.link("/"))
     }
   }
+}
+
+private extension EnvironmentValues {
+  @Entry var stamped = false
 }
 
 // When an old answer was so: a time that stays true however long it stands there.
@@ -100,11 +111,15 @@ private struct WidgetStamp: View {
     Label(Self.text(at), systemImage: "clock")
       .labelStyle(.titleAndIcon)
       .font(.caption2.weight(.semibold))
+      .lineLimit(1)
+      .minimumScaleFactor(0.6)
       .padding(.horizontal, 7)
       .padding(.vertical, 3)
       // A tinted Home Screen paints both in one colour.
       .background { if mode == .fullColor { Capsule().fill(.background) } }
       .padding(10)
+      // Larger text would cover what the widget is for.
+      .dynamicTypeSize(...DynamicTypeSize.large)
   }
 }
 
@@ -198,6 +213,7 @@ struct PicturesScene: WidgetScene {
 struct PictureView: View {
   let picture: PicturesScene.Picture
   let data: Data?
+  @Environment(\.stamped) private var stamped
 
   var body: some View {
     Color.gray.opacity(0.25)
@@ -205,7 +221,13 @@ struct PictureView: View {
         if let image = data.flatMap(UIImage.init(data:)) {
           Image(uiImage: image).resizable().widgetAccentedRenderingMode(.fullColor).scaledToFill()
         } else {
-          Text(picture.name).font(.caption.weight(.semibold)).minimumScaleFactor(0.6).padding(4)
+          GeometryReader { room in
+            let place = room.frame(in: .named("widget"))
+            // Clear of the stamp in the top right corner.
+            Text(picture.name).font(.caption.weight(.semibold)).minimumScaleFactor(0.6).padding(4)
+              .padding(.top, stamped && place.maxX > 76 ? max(0, 30 - place.minY) : 0)
+              .frame(width: room.size.width, height: room.size.height)
+          }
         }
       }
       .clipped()
