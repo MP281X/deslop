@@ -81,7 +81,7 @@ export function keyTiles(keys: readonly AiKeyEntry[], calls: readonly AiHour[], 
 								cause: Option.some(REFUSALS[status].cause(shared.name)),
 								figure: countFormat.format(found.refusedCalls),
 								health: 'broken',
-								words: `${nounOf(found.refusedCalls, 'call', 'calls')} refused`
+								words: `${nounOf(found.refusedCalls, 'call', 'calls')} ${REFUSALS[status].refused}`
 							})
 					})
 				)

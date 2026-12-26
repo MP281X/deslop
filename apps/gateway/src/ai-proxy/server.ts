@@ -199,11 +199,14 @@ export class AiProxy extends Context.Service<AiProxy>()('@deslop/gateway/ai-prox
 					const taken = isTaken(answer.status)
 					const kept = {...Struct.pick(key, ['keyId', 'owner', 'provider']), at}
 					if (taken) yield* mark({...kept, status: answer.status})
-					const text = yield* pipe(
-						answer.text,
-						Effect.timeout(ANSWER_DEADLINE),
-						Effect.onExit(exit => (taken ? count(key, app, at, exit) : Effect.void))
-					)
+					// These say all by their status, so a body that never comes hides nothing.
+					const text = yield* Schema.is(AccountRefusal)(answer.status)
+						? Effect.succeed('')
+						: pipe(
+								answer.text,
+								Effect.timeout(ANSWER_DEADLINE),
+								Effect.onExit(exit => (taken ? count(key, app, at, exit) : Effect.void))
+							)
 					const refusal = taken ? Option.none() : refusalOf(answer.status, text)
 					if (Option.isSome(refusal)) {
 						yield* mark({...kept, status: refusal.value})

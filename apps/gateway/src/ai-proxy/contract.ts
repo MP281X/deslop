@@ -25,17 +25,24 @@ export const PROVIDERS = {
 export const REFUSALS = {
 	401: {
 		cause: name => `${name} no longer takes your key in Gateway. Paste a new one.`,
+		refused: 'refused',
 		state: 'Refused',
 		title: name => `${name} key stopped working`
 	},
 	402: {
 		cause: name => `${name}’s credit or spending limit is used up. Top up or raise the limit.`,
+		refused: 'refused, top up',
 		state: 'Used up',
 		title: name => `${name} credit or limit used up`
 	}
 } as const satisfies Record<
 	AccountRefusal,
-	{readonly cause: (name: string) => string; readonly state: KeyState; readonly title: (name: string) => string}
+	{
+		readonly cause: (name: string) => string
+		readonly refused: string
+		readonly state: KeyState
+		readonly title: (name: string) => string
+	}
 >
 
 // A key's tile on the wall; an app's name holds no underscore, so none is ever called this.
