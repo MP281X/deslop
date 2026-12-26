@@ -36,7 +36,8 @@ export const iconOf = TileMark.match({
 // A wall's tile as its Swift view reads it.
 export function tileData(tile: Tile) {
 	return {
-		...Struct.pick(tile, ['dimmed', 'facts', 'figure', 'health', 'id', 'name', 'takes', 'words']),
+		...Struct.pick(tile, ['dimmed', 'facts', 'figure', 'health', 'id', 'name', 'shared', 'takes', 'words']),
+		badge: Option.getOrUndefined(tile.badge),
 		cause: Option.getOrUndefined(tile.cause),
 		counted: Array.some(tile.measures, measure => Tile.counts(tile, measure)),
 		held: [],

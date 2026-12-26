@@ -129,7 +129,7 @@ it.layer(layer)(test =>
 					{app: 'gateway', name: 'work'}
 				]
 			})
-			assert.deepStrictEqual(yield* list({app: 'gateway', limit: 1}), {
+			assert.deepStrictEqual(yield* list({app: 'GateWay', limit: 1}), {
 				next: Option.some(1),
 				routes: [{app: 'gateway', name: 'task'}]
 			})

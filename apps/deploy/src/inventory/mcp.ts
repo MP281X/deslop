@@ -1,4 +1,4 @@
-import {Array, DateTime, Effect, HashMap, Option, Predicate, Result, String, Struct} from 'effect'
+import {Array, DateTime, Effect, Function, HashMap, Option, Predicate, Result, String, Struct} from 'effect'
 
 import {Tool} from 'effect/ai'
 
@@ -8,6 +8,7 @@ import {AppList, InventoryQuery} from './contract.ts'
 import type {AppStarts, ItemId} from './contract.ts'
 import {inventoryPage} from './page.ts'
 import {Inventory} from './server.ts'
+import {wordsOf} from './shared.ts'
 
 import {MachineHealth} from '#health/server.ts'
 import type {Trouble} from '#health/trouble.ts'
@@ -16,7 +17,7 @@ import {DeployError} from '#machine/contract.ts'
 
 const listApps = Tool.make('list_apps', {
 	description:
-		'Inspect the apps, jobs and owned HTTPS exposures on the machine Deploy runs on; app focuses on matching names, says why and when the runs of a Deslop app ended in the last hour, the newest 20 of each.',
+		'List apps, start times, jobs and owned HTTPS exposures. Pass app for matching names and the installed version and folder time (not necessarily the running build). With app or failing, stops cover only the last hour, newest 20 per Deslop app.',
 	failure: DeployError,
 	parameters: InventoryQuery,
 	success: AppList
@@ -34,7 +35,8 @@ export const inventoryToolHandlers = inventoryTools.toLayer(
 			list_apps: Effect.fnUntraced(function* (input) {
 				const now = yield* DateTime.now
 				// How an app ended this hour, for one asked about or for those in trouble.
-				const asks = Option.isSome(input.app) || Option.contains(input.failing, true)
+				const onlyFailing = Option.contains(input.failing, true)
+				const asks = Option.isSome(input.app) || onlyFailing
 				const [snapshot, ports, starts] = yield* Effect.all(
 					[
 						inventory.snapshot,
@@ -46,7 +48,12 @@ export const inventoryToolHandlers = inventoryTools.toLayer(
 				const troubles = yield* asks && Result.isSuccess(starts)
 					? health.check(snapshot.items, starts.success, now)
 					: Effect.succeed(HashMap.empty<ItemId, Trouble>())
-				return inventoryPage(snapshot, input, {ports, starts, troubles})
+				const query = String.toLowerCase(Option.getOrElse(input.app, Function.constant('')))
+				const items = Array.filter(snapshot.items, item => Array.some(wordsOf(item), String.includes(query)))
+				const releases = yield* String.isEmpty(query)
+					? Effect.succeed({})
+					: health.releases(Array.getSomes(Array.map(items, Struct.get('app'))))
+				return inventoryPage({...snapshot, items}, {onlyFailing, ports, query, releases, starts, troubles})
 			}),
 			// The screen's own tiles of what the model received.
 			list_apps_view: Effect.fnUntraced(function* (input) {
