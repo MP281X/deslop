@@ -150,6 +150,11 @@
 	}
 }
 
+.ui-split-list > .ui-row:has(> .ui-graph, > .ui-squares-week) {
+	touch-action: pan-y pinch-zoom;
+	user-select: none;
+}
+
 .ui-row[data-comparing] {
 	position: relative;
 	&::after,
@@ -175,7 +180,7 @@
 		color: var(--panel);
 		white-space: nowrap;
 		font: 600 0.75rem/1.5rem var(--font);
-		padding: 0 6px;
+		padding: 0 8px;
 	}
 }
 .ui-mark[data-reading] {

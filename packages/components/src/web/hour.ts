@@ -1,4 +1,4 @@
-import {Array, DateTime, Function, Number, Option, Predicate, Schema, String, pipe} from 'effect'
+import {Array, DateTime, Function, Number, Option, Predicate, Schema, String, Struct, pipe} from 'effect'
 
 import {Mount} from 'effect/ui'
 
@@ -20,6 +20,7 @@ const CompareHours = Mount.makeStream(
 			const state = {at: -1, frame: 0, held: false, source: -1, x: 0, y: 0}
 			const rows = Array.fromIterable(node.querySelectorAll<HTMLElement>(':scope > nav > [data-row-link]'))
 			const tracks = Array.map(rows, row => row.querySelector(':scope > svg'))
+			const marks = Array.map(rows, Struct.get('firstElementChild'))
 			function clear() {
 				cancelAnimationFrame(state.frame)
 				state.frame = 0
@@ -29,7 +30,7 @@ const CompareHours = Mount.makeStream(
 				for (const row of rows) {
 					row.removeAttribute('data-clock')
 					row.removeAttribute('aria-description')
-					row.querySelector(':scope > [aria-hidden]:first-child')?.removeAttribute('data-reading')
+					row.firstElementChild?.removeAttribute('data-reading')
 					row.removeAttribute('data-comparing')
 				}
 			}
@@ -57,12 +58,15 @@ const CompareHours = Mount.makeStream(
 						row.style.setProperty('--start', `${box.track.left - box.row.left}px`)
 						row.style.setProperty('--length', `${box.track.width}px`)
 						row.style.setProperty('--bottom', `${box.row.bottom - box.track.bottom}px`)
-						row.style.setProperty('--cursor', `${Number.min(box.track.height, (box.track.width * 31) / 191)}px`)
+						row.style.setProperty(
+							'--cursor',
+							`${row.hasAttribute('data-beside') ? (box.track.width * 31) / 191 : box.track.height}px`
+						)
 					})
 				}
 				const active = rows[source]
 				if (Predicate.isUndefined(active)) return
-				active.style.setProperty('--clock-y', `${y > 90 ? y - 60 : y + 44}px`)
+				active.style.setProperty('--clock-y', `${y > 62 ? y - 60 : y + 44}px`)
 				active.style.setProperty('--clock-x', `${Number.clamp(x, {maximum: innerWidth - 60, minimum: 60})}px`)
 				if (at === state.at) return
 				state.at = at
@@ -76,9 +80,10 @@ const CompareHours = Mount.makeStream(
 						'aria-description',
 						`${reading.time}, ${String.isEmpty(reading.value) ? 'No reading' : reading.value}`
 					)
-					row
-						.querySelector(':scope > [aria-hidden]:first-child')
-						?.setAttribute('data-reading', String.isNonEmpty(reading.value) ? Hour.short(reading.value) : '—')
+					marks[index]?.setAttribute(
+						'data-reading',
+						String.isNonEmpty(reading.value) ? String.replace(Hour.short(reading.value), '\u00A0', '') : '—'
+					)
 				})
 			}
 			function indexOf(event: Event) {
