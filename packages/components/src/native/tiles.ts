@@ -91,6 +91,7 @@ export type TileActOptions = {
 // One tile as plain data: its picture over the whole of it, or its title under its mark. Only the id and the title are needed; a part left out takes no room.
 export type TileOptions = {
 	readonly acts?: readonly TileActOptions[] | undefined
+	readonly copyLink?: string | undefined
 	readonly dimmed?: boolean | undefined
 	// Its `value` stands in the app's tint.
 	readonly fresh?: boolean | undefined

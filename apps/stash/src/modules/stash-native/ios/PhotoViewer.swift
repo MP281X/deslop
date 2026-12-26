@@ -41,6 +41,7 @@ struct SavePager: View {
             zoomed: Binding(get: { id == shown && zoomed }, set: { if id == shown { zoomed = $0 } })
           )
           .safeAreaPadding(insets)
+          .contextMenu { CopyLinkButton(save.copyLink) }
         }
       }
       .scrollDisabled(zoomed || asking)

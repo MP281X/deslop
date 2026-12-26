@@ -15,11 +15,12 @@ import type {Theme} from '@deslop/components/native/theme'
 import {encodeJson, tileList, tileBones, tilesOf, wallsOf} from '@deslop/components/native/tiles'
 import {shellProblem} from '@deslop/components/shell'
 import {APP_TINTS} from '@deslop/components/tokens'
+import {iphoneOrigins} from '@deslop/runtime/shared/origins'
 
 import type {StashScreen} from '#app.ts'
 import {Action} from '#reads.ts'
 
-import {Asked, SAVES, wallPicture} from './screen.ts'
+import {Asked, SAVES, noteOf, savePath, wallPicture} from './screen.ts'
 import type {Save} from './screen.ts'
 
 import type {NotePage} from '#notes/contract.ts'
@@ -44,9 +45,15 @@ const notePicture = packageView<{
 
 type Look = {readonly pending: boolean; readonly waits: boolean}
 
+const APP_ORIGIN = iphoneOrigins('stash').appOrigin
+
+// A share still on the phone has no address.
+function copyLink(save: Save) {
+	return Option.isSome(noteOf(save)) ? APP_ORIGIN + savePath(save) : undefined
+}
+
 // A save's own picture, else its site's icon or the symbol of what it is over its title.
 const tile = tilesOf((save: Save, look: Look) => ({
-	// Behind a long press, as in Photos. It is the tile's only act, so it goes by the save's own id.
 	acts: Array.map(Option.toArray(save.deletes), () => ({
 		destructive: true,
 		disabled: look.waits,
@@ -54,6 +61,7 @@ const tile = tilesOf((save: Save, look: Look) => ({
 		label: DELETE.label,
 		symbol: DELETE.symbol
 	})),
+	copyLink: copyLink(save),
 	id: save.id,
 	label: save.spoken,
 	mark: Option.match(save.picture, {
@@ -125,6 +133,7 @@ export function StashPhone(h: PhoneHost, screen: StashScreen) {
 	// As its Swift viewer reads them.
 	const near = Array.map(screen.near, save => ({
 		...Struct.pick(save, ['id', 'opens', 'origin', 'pictures', 'site', 'summary', 'tags', 'title']),
+		copyLink: copyLink(save),
 		deletes: Option.isSome(save.deletes),
 		icon: Option.getOrUndefined(save.icon),
 		link: Option.getOrUndefined(save.link),

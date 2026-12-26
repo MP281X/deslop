@@ -451,9 +451,13 @@ export function kindSearch(kind: string) {
 	return {tag: Option.liftPredicate(kind, id => id !== EVERYTHING.id)}
 }
 
-// Where it stands, also with one of its saves open.
-export function kindPath(kind: string, tile: Option.Option<TileId> = Option.none()) {
-	return WallRoute.print(WallRoute.Home({search: {...kindSearch(kind), tile}}))
+export function kindPath(kind: string) {
+	return WallRoute.print(WallRoute.Home({search: {...kindSearch(kind), tile: Option.none()}}))
+}
+
+// A save's own address, independent of the tag it was opened from.
+export function savePath(save: Save) {
+	return WallRoute.print(WallRoute.Home({search: {tile: Option.some(save.id)}}))
 }
 
 // The saves of that kind, and the one open over them whatever its tags have become.
