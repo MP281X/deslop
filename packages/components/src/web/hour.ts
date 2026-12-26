@@ -2,6 +2,7 @@ import {Array, DateTime, Effect, Function, Number, Option, Predicate, Schema, St
 
 import {Component, Mount} from 'effect/ui'
 
+import {hasModifier} from './layout.ts'
 import {swallow} from './menu.ts'
 
 import {dayOf, inZone, isSameDay} from '#src/shared/format.ts'
@@ -29,10 +30,16 @@ const CompareHours = Mount.make(
 		Effect.gen(function* () {
 			const state = {at: -1, frame: 0, held: false, source: -1, x: 0, y: 0}
 			function current(args: typeof initial) {
-				const rows = Array.fromIterable(node.querySelectorAll<HTMLElement>(':scope > nav > [data-row-link]'))
-				return {data: args.rows, rows, tracks: Array.map(rows, row => row.querySelector(':scope > svg, [data-day]'))}
+				return Array.flatMap(
+					Array.fromIterable(node.querySelectorAll<HTMLElement>(':scope > nav > [data-row-link]')),
+					(row, index) => {
+						const track = row.querySelector(':scope > svg, [data-day]')
+						const readings = args.rows[index] ?? []
+						return Predicate.isNull(track) || Array.isReadonlyArrayEmpty(readings) ? [] : [{readings, row, track}]
+					}
+				)
 			}
-			const wall = current(initial)
+			const wall = {rows: current(initial)}
 			const spoken = document.querySelector('[data-wall-reading]')
 			function clear() {
 				cancelAnimationFrame(state.frame)
@@ -42,80 +49,73 @@ const CompareHours = Mount.make(
 				state.at = -1
 				node.removeAttribute('data-clock')
 				if (Predicate.isNotNull(spoken)) spoken.textContent = ''
-				for (const row of wall.rows) {
-					row.removeAttribute('aria-description')
-					row.firstElementChild?.removeAttribute('data-reading')
-					row.removeAttribute('data-comparing')
+				for (const item of wall.rows) {
+					item.row.removeAttribute('aria-description')
+					item.row.firstElementChild?.removeAttribute('data-reading')
+					item.row.removeAttribute('data-comparing')
 				}
 			}
 			function show(source: number, x: number, y: number) {
-				const track = wall.tracks[source]?.getBoundingClientRect()
-				const readings = wall.data[source]
+				const active = wall.rows[source]
 				if (
-					Predicate.isUndefined(track) ||
-					Predicate.isUndefined(readings) ||
-					Array.isReadonlyArrayEmpty(readings) ||
+					Predicate.isUndefined(active) ||
 					Predicate.isNotNull(document.querySelector('dialog:modal, :popover-open'))
 				) {
 					clear()
 					return
 				}
-				const at = Number.clamp(Math.floor(((x - track.left) * readings.length) / track.width), {
-					maximum: Number.decrement(readings.length),
+				const track = active.track.getBoundingClientRect()
+				const at = Number.clamp(Math.floor(((x - track.left) * active.readings.length) / track.width), {
+					maximum: Number.decrement(active.readings.length),
 					minimum: 0
 				})
 				if (state.source !== source) {
 					clear()
-					state.source = source
-					const boxes = Array.map(wall.rows, (row, index) => ({
-						row: row.getBoundingClientRect(),
-						track: wall.tracks[index]?.getBoundingClientRect()
+					const boxes = Array.map(wall.rows, item => ({
+						bounds: item.row.getBoundingClientRect(),
+						row: item.row,
+						track: item.track.getBoundingClientRect()
 					}))
-					Array.forEach(wall.rows, (row, index) => {
-						const box = boxes[index]
-						if (Predicate.isUndefined(box?.track)) return
-						row.style.setProperty('--start', `${box.track.left - box.row.left}px`)
-						row.style.setProperty('--length', `${box.track.width}px`)
-						row.style.setProperty('--bottom', `${box.row.bottom - box.track.bottom}px`)
-						row.style.setProperty(
-							'--cursor',
-							`${row.hasAttribute('data-beside') ? (box.track.width * 31) / 191 : box.track.height}px`
-						)
+					state.source = source
+					Array.forEach(boxes, box => {
+						box.row.style.setProperty('--start', `${box.track.left - box.bounds.left}px`)
+						box.row.style.setProperty('--length', `${box.track.width}px`)
+						box.row.style.setProperty('--bottom', `${box.bounds.bottom - box.track.bottom}px`)
+						const height = box.row.hasAttribute('data-beside') ? (box.track.width * 31) / 191 : box.track.height
+						box.row.style.setProperty('--cursor', `${height}px`)
 					})
 				}
-				const active = wall.rows[source]
-				if (Predicate.isUndefined(active)) return
 				state.x = x
 				state.y = y
 				// The double-width lead uses its whole first line for the failure.
-				const above = active.hasAttribute('data-wide') ? Number.min(y - 60, track.top - 80) : y - 60
+				const above = active.row.hasAttribute('data-wide') ? Number.min(y - 60, track.top - 80) : y - 60
 				node.style.setProperty('--clock-y', `${y > 62 ? Number.max(2, above) : y + 44}px`)
 				// The name and reading occupy the leading edge of a square tile.
-				const clockX = active.hasAttribute('data-beside') ? track.right - 28 : x
+				const clockX = active.row.hasAttribute('data-beside') ? track.right - 28 : x
 				node.style.setProperty('--clock-x', `${Number.clamp(clockX, {maximum: innerWidth - 60, minimum: 60})}px`)
 				if (at === state.at) return
 				state.at = at
-				node.setAttribute('data-clock', readings[at]?.time ?? '')
-				node.style.setProperty('--along-hour', `${(at + 0.5) / readings.length}`)
-				Array.forEach(wall.rows, (row, index) => {
-					const reading = wall.data[index]?.[at]
+				node.style.setProperty('--along-hour', `${(at + 0.5) / active.readings.length}`)
+				Array.forEach(wall.rows, item => {
+					const reading = item.readings[at]
 					if (Predicate.isUndefined(reading)) return
-					row.setAttribute('data-comparing', '')
-					row.setAttribute(
+					if (item === active) node.setAttribute('data-clock', reading.time)
+					item.row.setAttribute('data-comparing', '')
+					item.row.setAttribute(
 						'aria-description',
 						`${reading.time}, ${String.isEmpty(reading.value) ? 'No reading' : reading.value}`
 					)
 					const short = String.isNonEmpty(reading.value) ? String.replace(Hour.short(reading.value), '\u00A0', '') : '—'
-					const label = row.hasAttribute('data-beside') ? short : listReading(short)
-					row.style.setProperty('--characters', `${label.length}`)
-					row.firstElementChild?.setAttribute('data-reading', label)
+					const label = item.row.hasAttribute('data-beside') ? short : listReading(short)
+					item.row.style.setProperty('--characters', `${label.length}`)
+					item.row.firstElementChild?.setAttribute('data-reading', label)
 				})
 			}
 			function indexOf(target: unknown) {
 				const row = target instanceof Element ? target.closest('[data-row-link]') : undefined
 				return pipe(
 					wall.rows,
-					Array.findFirstIndex(item => item === row),
+					Array.findFirstIndex(item => item.row === row),
 					Option.getOrElse(Function.constant(-1))
 				)
 			}
@@ -123,7 +123,7 @@ const CompareHours = Mount.make(
 				clear()
 				state.held = !event.isPrimary
 				const source = indexOf(event.target)
-				if (!event.isPrimary || source < 0 || event.button !== 0 || wall.data[source]?.length === 0) return
+				if (!event.isPrimary || source < 0 || event.button !== 0) return
 				state.x = event.clientX
 				state.y = event.clientY
 				function wait(now: number) {
@@ -159,22 +159,22 @@ const CompareHours = Mount.make(
 			}
 			function key(event: KeyboardEvent) {
 				// Unmodified arrows navigate the grid; leave browser shortcuts alone.
-				if (!event.shiftKey || event.altKey || event.ctrlKey || event.metaKey || event.defaultPrevented) {
+				if (!event.shiftKey || hasModifier(event) || event.defaultPrevented) {
 					clear()
 					return
 				}
 				const source = indexOf(event.target)
-				const track = wall.tracks[source]?.getBoundingClientRect()
-				if (Predicate.isUndefined(track) || !Array.contains(['ArrowLeft', 'ArrowRight'], event.key)) {
+				const active = wall.rows[source]
+				if (Predicate.isUndefined(active) || !Array.contains(['ArrowLeft', 'ArrowRight'], event.key)) {
 					clear()
 					return
 				}
 				event.preventDefault()
-				const count = wall.data[source]?.length ?? 0
+				const track = active.track.getBoundingClientRect()
 				const delta = event.key === 'ArrowLeft' ? -1 : 1
-				const at = state.at < 0 ? Number.decrement(count) : state.at + delta
-				show(source, track.left + (track.width * (at + 0.5)) / count, track.top)
-				if (Predicate.isNotNull(spoken)) spoken.textContent = wall.rows[source]?.getAttribute('aria-description') ?? ''
+				const at = state.at < 0 ? Number.decrement(active.readings.length) : state.at + delta
+				show(source, track.left + (track.width * (at + 0.5)) / active.readings.length, track.top)
+				if (Predicate.isNotNull(spoken)) spoken.textContent = active.row.getAttribute('aria-description')
 			}
 			document.addEventListener('pointerdown', down, true)
 			node.addEventListener('pointermove', move)
@@ -201,12 +201,9 @@ const CompareHours = Mount.make(
 			yield* pipe(
 				changes,
 				Stream.map(args => {
-					const target = wall.rows[state.source]
+					const target = wall.rows[state.source]?.row
 					if (state.source >= 0) clear()
-					const next = current(args)
-					wall.rows = next.rows
-					wall.tracks = next.tracks
-					wall.data = next.data
+					wall.rows = current(args)
 					if (Predicate.isNotUndefined(target)) show(indexOf(target), state.x, state.y)
 				}),
 				Stream.runDrain
