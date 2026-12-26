@@ -24,14 +24,14 @@ import {
 } from 'effect'
 
 import {Dns} from 'effect/net'
-import type {ChildProcessSpawner} from 'effect/process'
+import {ChildProcessSpawner} from 'effect/process'
 
 import {ToolPath} from '@deslop/runtime/server/process'
 import {dataDirectory} from '@deslop/runtime/server/store'
 
 import {mediaCommand} from './command.ts'
 import {MediaError, MediaMetadata, Probe, Still} from './contract.ts'
-import {isBlocked, withoutProxy, ytDlpRun} from './media-text.ts'
+import {isBlocked, withoutAddresses, ytDlpRun} from './media-text.ts'
 import {sourceProxy} from './proxy.ts'
 
 import {exitOf, publicUrl, webUrl} from '#notes/content.ts'
@@ -60,9 +60,12 @@ export class Media extends Context.Service<Media>()('@deslop/stash/media/server/
 	make: Effect.fnUntraced(function* (directory: string) {
 		const fs = yield* FileSystem.FileSystem
 		const path = yield* Path.Path
-		const services = yield* Effect.context<
-			ChildProcessSpawner.ChildProcessSpawner | FileSystem.FileSystem | Path.Path
-		>()
+		// Only these: a caller's folders go with the caller's own scope, not with the app's.
+		const services = Context.pick(
+			ChildProcessSpawner.ChildProcessSpawner,
+			FileSystem.FileSystem,
+			Path.Path
+		)(yield* Effect.context<ChildProcessSpawner.ChildProcessSpawner | FileSystem.FileSystem | Path.Path>())
 		const locate = yield* ToolPath
 		const dns = yield* Dns.Dns
 		// The media tools work in the app's own folder, emptied at start, so a run a crash cut short leaves nothing behind.
@@ -133,11 +136,7 @@ export class Media extends Context.Service<Media>()('@deslop/stash/media/server/
 						output: options.limit ?? ByteSize.mebibytes(4),
 						stdin: command.stdin
 					})
-					return {
-						...result,
-						proxy,
-						stderr: Option.match(proxy, {onNone: () => result.stderr, onSome: url => withoutProxy(result.stderr, url)})
-					}
+					return {...result, proxy, stderr: withoutAddresses(result.stderr, proxy)}
 				}),
 				{times: Option.isSome(exit) ? 2 : 0, while: result => result.exitCode !== 0 && isBlocked(result.stderr)}
 			)
@@ -379,9 +378,7 @@ export class Media extends Context.Service<Media>()('@deslop/stash/media/server/
 						{limit: ByteSize.mebibytes(32)}
 					)
 					if (dump.exitCode !== 0) {
-						return yield* MediaError.make({
-							message: `yt-dlp cannot read the video: ${String.replaceAll(dump.stderr, /https?:\/\/\S+/gu, '<link>')}`
-						})
+						return yield* MediaError.make({message: `yt-dlp cannot read the video: ${dump.stderr}`})
 					}
 					const media = yield* Schema.decodeEffect(Schema.fromJsonString(MediaMetadata))(
 						new TextDecoder().decode(dump.stdout)

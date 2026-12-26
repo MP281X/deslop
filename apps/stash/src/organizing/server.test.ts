@@ -17,6 +17,7 @@ import {
 	Predicate,
 	Queue,
 	Ref,
+	Schema,
 	Stream,
 	String,
 	Struct,
@@ -31,7 +32,7 @@ import {Reader} from './read.ts'
 import {layerOrganizing} from './server.ts'
 
 import {Listing} from '#listing/server.ts'
-import {MediaError, Still} from '#media/contract.ts'
+import {MediaError, MediaMetadata, Still} from '#media/contract.ts'
 import {Media} from '#media/server.ts'
 import {webUrl} from '#notes/content.ts'
 import {Capture, Extraction, Image, NoteId, NotesError, Organization, TagName} from '#notes/contract.ts'
@@ -49,6 +50,7 @@ const DOCS = 'https://example.com/docs'
 const FIRST = NoteId.make('6f1c9a52-8d0e-4c3b-9a51-2f6d7e8b9c01')
 const SECOND = NoteId.make('7a2d0b63-9e1f-4d4c-8b62-3a7e8f9c0d12')
 const GONE = NotesError.make({message: 'The post is gone.', reason: Option.some('Unreachable')})
+const VIDEO_PAGE = Schema.decodeSync(MediaMetadata)({title: 'A video'})
 const REFUSAL = MediaError.make({
 	message: 'Save your OpenCode service account key in Gateway',
 	reason: Option.some('Refused')
@@ -127,7 +129,7 @@ const start = Effect.fnUntraced(function* (
 				}),
 				Layer.mock(Media, {
 					frames: options.frames ?? (() => Effect.succeed([])),
-					inspect: () => Effect.fail(MediaError.make({message: 'No page is opened here.'})),
+					inspect: link => Effect.succeed({media: VIDEO_PAGE, opened: {file: 'page.json', link, proxy: Option.none()}}),
 					view: options.view ?? (image => Effect.succeed(new Uint8Array(image.bytes)))
 				}),
 				Layer.mock(Transcripts, {

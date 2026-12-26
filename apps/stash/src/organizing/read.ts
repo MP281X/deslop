@@ -127,7 +127,7 @@ function* makeReader() {
 	) {
 		// A post's own file is fetched at once; one its page names waits for the page.
 		const opened =
-			url === video ? Effect.option(Effect.map(Fiber.join(inspecting), Struct.get('opened'))) : Effect.succeedNone
+			url === video ? Effect.asSome(Effect.map(Fiber.join(inspecting), Struct.get('opened'))) : Effect.succeedNone
 		const [details, stills] = yield* Effect.all(
 			[
 				transcripts

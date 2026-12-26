@@ -61,14 +61,15 @@ export function tikTokExtraction(
 	})
 }
 
-// A TikTok video as its own page describes it; what the page says of it stands with its transcript.
+// A TikTok video as its own page describes it.
 export function tikTokVideo(media: MediaMetadata, url: URL) {
 	const author = Option.orElse(media.channel, () => media.uploader)
+	const words = Option.map(media.description, plainText)
 	return Extraction.make({
 		author,
 		image: media.thumbnail,
-		opening: Option.map(media.description, plainText),
-		text: '',
+		opening: words,
+		text: Option.getOrElse(words, Function.constant('')),
 		title: `${Option.getOrElse(author, Function.constant('A video'))} on TikTok`,
 		url: canonical(url),
 		video: Option.none()

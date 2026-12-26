@@ -10,6 +10,7 @@ import {
 	FileSystem,
 	Function,
 	Layer,
+	Number,
 	Path,
 	Option,
 	Random,
@@ -41,12 +42,16 @@ const fixture = Effect.fnUntraced(function* (
 ) {
 	const inputs = yield* Ref.make(Array.empty<string>())
 	const sources = yield* Ref.make(Array.empty<string>())
+	const removed = yield* Ref.make(0)
 	const media = yield* Effect.provide(Media.make('/stash'), [
 		ConfigProvider.layer(ConfigProvider.fromUnknown(config)),
 		Dns.layerStatic({hosts: {'example.com': ['93.184.215.14']}}),
 		FileSystem.layerNoop({
 			makeDirectory: () => Effect.void,
-			makeTempDirectoryScoped: () => Effect.succeed('/stash/media/note-0/stills'),
+			makeTempDirectoryScoped: () =>
+				Effect.acquireRelease(Effect.succeed('/stash/media/note-0/stills'), () =>
+					Ref.update(removed, Number.increment)
+				),
 			readDirectory: () => Effect.succeed([]),
 			remove: () => Effect.void,
 			writeFile: () => Effect.void
@@ -88,6 +93,7 @@ const fixture = Effect.fnUntraced(function* (
 		framesOf: (opened: Parameters<typeof media.frames>[1]) => media.frames(LINK, opened),
 		inputs: Ref.get(inputs),
 		inspect: Random.withSeed(media.inspect(LINK, Option.none()), 'sessions'),
+		removed: Ref.get(removed),
 		sources: Ref.get(sources)
 	}
 })
@@ -114,6 +120,20 @@ it.effect(
 		const inputs = yield* run.inputs
 		assert.strictEqual(inputs[0], inputs[1])
 		assert.notStrictEqual(inputs[1], inputs[2])
+	})
+)
+
+it.effect(
+	'removes an opened page with the read that opened it',
+	Effect.fnUntraced(function* () {
+		const run = yield* fixture(() => Effect.succeed(''))
+		yield* Effect.scoped(
+			Effect.gen(function* () {
+				yield* run.inspect
+				assert.strictEqual(yield* run.removed, 0)
+			})
+		)
+		assert.strictEqual(yield* run.removed, 1)
 	})
 )
 
