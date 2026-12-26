@@ -1207,7 +1207,7 @@ private final class CardPlaces {
 
 private extension EnvironmentValues {
   @Entry var clock = Clock()
-  @Entry var places: CardPlaces?
+  @Entry var places = CardPlaces()
 }
 
 // A card's rows. Once one of them would reach under the clock, at rest or scrolled, all of them stand clear of its strip. Decided while laying out, so a card has one height from the start.
@@ -1278,9 +1278,9 @@ private struct OpenedTile: View {
       // A fold gives a card that stays another width, and may leave it no room to scroll until the next.
       .onScrollGeometryChange(for: CGFloat.self) { $0.containerSize.width } action: { _, _ in resume() }
       // Chosen anew while it still stood beside the last one.
-      .onChange(of: active) { if active, places?.rows[tile.id] == nil { place.scrollTo(edge: .top) } }
+      .onChange(of: active) { if active, places.rows[tile.id] == nil { place.scrollTo(edge: .top) } }
       .onScrollPhaseChange { before, _ in
-        if before == .interacting || before == .decelerating { places?.rows[tile.id] = place.viewID(type: String.self) }
+        if before == .interacting || before == .decelerating { places.rows[tile.id] = place.viewID(type: String.self) }
       }
       .scrollIndicators(.hidden)
       .scrollBounceBehavior(.basedOnSize)
@@ -1288,7 +1288,7 @@ private struct OpenedTile: View {
   }
 
   private func resume() {
-    if let row = places?.rows[tile.id] { place.scrollTo(id: row, anchor: .top) }
+    if let row = places.rows[tile.id] { place.scrollTo(id: row, anchor: .top) }
   }
 
   private var page: some View {

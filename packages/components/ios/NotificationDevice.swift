@@ -2,10 +2,11 @@ import ExpoModulesCore
 import UIKit
 import UserNotifications
 
+private let deviceToken = Notification.Name("DeslopDeviceToken")
+
 // A tap may launch a cold app before its router exists. Keep only the path it opens.
 @MainActor
 private enum NotificationTap {
-  static weak var tokens: NotificationDeviceModule?
   static var pending: String?
   static weak var subscriber: NotificationDeviceModule?
 
@@ -49,7 +50,7 @@ public final class NotificationDeviceDelegate: ExpoAppDelegateSubscriber, UNUser
     didRegisterForRemoteNotificationsWithDeviceToken token: Data
   ) {
     let value = token.map { String(format: "%02x", $0) }.joined()
-    NotificationTap.tokens?.sendEvent("token", ["value": value])
+    NotificationCenter.default.post(name: deviceToken, object: value)
   }
 
   // A silent push withdraws a notification whose incident ended without a recovery, such as a request handled elsewhere.
@@ -59,19 +60,21 @@ public final class NotificationDeviceDelegate: ExpoAppDelegateSubscriber, UNUser
     fetchCompletionHandler completion: @escaping (UIBackgroundFetchResult) -> Void
   ) {
     guard let withdrawn = userInfo["withdraw"] as? String else { return completion(.noData) }
-    Task { @MainActor in
-      let delivered = await UNUserNotificationCenter.current().deliveredNotifications()
+    let center = UNUserNotificationCenter.current()
+    center.getDeliveredNotifications { delivered in
       let ids = delivered.map(\.request).filter {
         $0.identifier == withdrawn || $0.content.userInfo["id"] as? String == withdrawn
       }.map(\.identifier)
-      UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: ids)
+      center.removeDeliveredNotifications(withIdentifiers: ids)
       completion(ids.isEmpty ? .noData : .newData)
     }
   }
 }
 
 // Only installed apps whose server confirms the signed-in person is eligible start listening.
-public final class NotificationDeviceModule: Module, @unchecked Sendable {
+public final class NotificationDeviceModule: Module {
+  private var observer: NSObjectProtocol?
+
   public func definition() -> ModuleDefinition {
     Name("DeslopNotificationDevice")
     Events("token", "open")
@@ -89,10 +92,14 @@ public final class NotificationDeviceModule: Module, @unchecked Sendable {
     }
 
     OnStartObserving("token") {
-      DispatchQueue.main.async { NotificationTap.tokens = self }
+      self.observer = NotificationCenter.default.addObserver(forName: deviceToken, object: nil, queue: .main) { [weak self] notification in
+        guard let token = notification.object as? String else { return }
+        self?.sendEvent("token", ["value": token])
+      }
     }
     OnStopObserving("token") {
-      DispatchQueue.main.async { if NotificationTap.tokens === self { NotificationTap.tokens = nil } }
+      if let observer = self.observer { NotificationCenter.default.removeObserver(observer) }
+      self.observer = nil
     }
 
     AsyncFunction("register") {
@@ -104,5 +111,9 @@ public final class NotificationDeviceModule: Module, @unchecked Sendable {
       }
       #endif
     }
+  }
+
+  deinit {
+    if let observer { NotificationCenter.default.removeObserver(observer) }
   }
 }

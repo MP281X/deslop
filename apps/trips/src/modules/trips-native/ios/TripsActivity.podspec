@@ -7,6 +7,7 @@ Pod::Spec.new do |s|
   s.author = 'MP281X'
   s.source = { :git => 'https://github.com/MP281X/deslop.git' }
   s.platform = :ios, '27.1'
+  s.swift_version = '5.9'
   s.static_framework = true
   s.dependency 'DeslopComponents'
   s.dependency 'ExpoModulesCore'

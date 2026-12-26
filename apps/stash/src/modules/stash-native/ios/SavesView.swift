@@ -104,7 +104,7 @@ struct SavesView: ExpoSwiftUI.View {
       .environment(\.tileZoom, zoom)
       .environment(\.tileShown, opened)
       .onScrollPhaseChange { motion.scrolls = $1.isScrolling }
-      .environment(\.pictureData, PictureData { [motion] in try await Thumbnails.data($0, rest: motion.scrolls ? .milliseconds(120) : .zero) })
+      .environment(\.pictureData) { [motion] in try await Thumbnails.data($0, rest: motion.scrolls ? .milliseconds(120) : .zero) }
       .fullScreenCover(item: cover) { _ in
         SavePager(
           shown: opened, order: [String](prop: props.order) ?? [], saves: saves, notes: parts, accent: Color(token: props.accent) ?? .white, zoom: zoom,

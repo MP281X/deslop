@@ -375,7 +375,7 @@ private struct TileStand: ViewModifier, Animatable {
   var frame: CGRect
   let base: CGFloat
 
-  nonisolated var animatableData: CGRect.AnimatableData {
+  var animatableData: CGRect.AnimatableData {
     get { frame.animatableData }
     set { frame.animatableData = newValue }
   }
@@ -448,7 +448,7 @@ private struct TileView: View, Equatable {
       .modifier(Late(waits: tile.title.isEmpty))
   }
 
-  nonisolated static func == (one: TileView, other: TileView) -> Bool { one.tile == other.tile && one.accent == other.accent && one.outline == other.outline && one.mark == other.mark }
+  static func == (one: TileView, other: TileView) -> Bool { one.tile == other.tile && one.accent == other.accent && one.outline == other.outline && one.mark == other.mark }
 }
 
 // What stands for something on its way shows after a moment, as on the web, so an answer already here comes without it.

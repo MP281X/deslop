@@ -29,9 +29,11 @@ final class ShareSessions {
     if let finished { completions[id, default: []].append(finished) }
     guard sessions[id] == nil else { return }
     sessions[id] = queue.uploads.session(id) { [weak self] session in
-      guard let self, self.sessions[id] === session else { return }
-      self.sessions.removeValue(forKey: id)?.finishTasksAndInvalidate()
-      for done in self.completions.removeValue(forKey: id) ?? [] { done() }
+      MainActor.assumeIsolated {
+        guard let self, self.sessions[id] === session else { return }
+        self.sessions.removeValue(forKey: id)?.finishTasksAndInvalidate()
+        for done in self.completions.removeValue(forKey: id) ?? [] { done() }
+      }
     }
   }
 }

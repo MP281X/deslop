@@ -45,7 +45,7 @@ enum Thumbnails {
   // The viewer's longer side: a full screen at 3x, zoomed in.
   private static let viewer = 2880
   // Once Stash lets this iPhone in no more, as outside the tailnet, one picture at a time asks whether it does again.
-  static let asksAgain = Synchronization.Mutex<Date?>(nil)
+  static let asksAgain = Mutex<Date?>(nil)
 
   static func askNow() { asksAgain.withLock { if $0 != nil { $0 = .now } } }
 

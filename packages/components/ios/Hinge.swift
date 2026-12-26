@@ -193,7 +193,7 @@ private struct HingeHalfModifier: ViewModifier {
   func body(content: Content) -> some View {
     let open = fold != nil && !still ? HingeMotion.shared.openness : 1
     content
-      .visualEffect { [fold, byMiddle] view, proxy in
+      .visualEffect { view, proxy in
         let place = proxy.frame(in: .named("hingePage"))
         guard open < 1, let fold, let page = proxy.bounds(of: .named("hingePage")), (byMiddle ? place.midX : place.minX) >= fold else {
           return view.offset(x: 0)
