@@ -408,7 +408,7 @@ private struct LinesPage: View {
     GeometryReader { bounds in
       let size = bounds.size
       // Open upright no strip stands at the side, so the button under the thumb has a margin of its own.
-      let width = pose.wide ? fold(bounds) : min(size.width - (pose.open ? 84 : 0), 620)
+      let width = pose.fold ?? min(size.width - (pose.open ? 84 : 0), 620)
       let foot = 96 + SharedTray.over(bookings.shares.count, row: row, pose: pose)
       HStack(spacing: 0) {
         ScrollView {
@@ -451,11 +451,6 @@ private struct LinesPage: View {
       // A fold swaps the words a ride has here for those it has there at once.
       .transaction(value: pose.wide) { $0 = .still }
     }
-  }
-
-  // Where the fold runs down the page, or its middle on a phone without one.
-  private func fold(_ bounds: GeometryProxy) -> CGFloat {
-    bounds.reservedRegions(kind: .division, options: .includeInactive).map(\.frame).first { $0.height > $0.width }?.midX ?? bounds.size.width / 2
   }
 
   // Whether it still is where the open ride brought it.
