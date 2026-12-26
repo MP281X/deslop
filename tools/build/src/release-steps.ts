@@ -1,6 +1,5 @@
 import {
 	Array,
-	Boolean,
 	Config,
 	Console,
 	DateTime,
@@ -21,8 +20,6 @@ import type {PlatformError} from 'effect'
 
 import {Digest} from 'effect/crypto'
 import {ChildProcess, ChildProcessSpawner} from 'effect/process'
-
-import {IPHONE_EXPORT, IPhoneExport} from '@deslop/runtime/shared/iphone-update'
 
 // Release steps read the registry and the repository's deployments; the workflow keeps permissions, locks and signing.
 
@@ -288,7 +285,7 @@ const deployments = Effect.fnUntraced(function* (options: string[]) {
 	return result.stdout
 })
 
-// A TestFlight build expires after 90 days, so its record counts for 85 and the next hourly run renews an unchanged app.
+// A TestFlight build expires after 90 days, so its record counts for 85 and the next merge renews an unchanged app.
 // A change taken back uploads again: only the newest upload counts. A rerun of an older run never replaces a newer one's.
 export const inTestFlight = Effect.fn('ReleaseSteps.inTestFlight')(function* (build: Build) {
 	const release = yield* Config.Int('RELEASE_NUMBER')
@@ -354,19 +351,21 @@ export const missingBuilds = Effect.gen(function* () {
 	const apps = yield* Effect.filter(yield* releaseApps(root), app =>
 		fs.exists(path.join(root, 'apps', app, 'src/iphone'))
 	)
-	const builds = yield* Effect.forEach(
+	const [builds, failed] = yield* Effect.partition(
 		apps,
-		Effect.fnUntraced(function* (app) {
-			const update = yield* fs.readFileString(path.join(root, 'apps', app, IPHONE_EXPORT, 'update.json'))
-			return Build.make({app, fingerprint: (yield* Schema.decodeEffect(IPhoneExport)(update)).runtimeVersion})
-		}),
+		Effect.fnUntraced(
+			function* (app) {
+				const native = yield* capture('vp', ['exec', 'deslop-iphone', 'native'], path.join(root, 'apps', app))
+				if (native.code !== 0) return yield* ReleaseError.make({message: native.stderr})
+				const build = Build.make({app, fingerprint: String.trim(native.stdout)})
+				return (yield* inTestFlight(build)) ? Option.none() : Option.some(build)
+			},
+			(effect, app) => Effect.mapError(effect, error => `${app}: ${error.message}`)
+		),
 		{concurrency: 1}
 	)
 
-	const shares = shareBuilds(
-		yield* Effect.filter(builds, build => Effect.map(inTestFlight(build), Boolean.not)),
-		MAC_RUNNERS
-	)
+	const shares = shareBuilds(Array.getSomes(builds), MAC_RUNNERS)
 	yield* appendTo(
 		'GITHUB_OUTPUT',
 		`shares=${yield* Schema.encodeEffect(Schema.fromJsonString(Schema.Array(Share)))(Array.map(shares, share => Share.make({builds: share})))}`
@@ -376,4 +375,8 @@ export const missingBuilds = Effect.gen(function* () {
 		'GITHUB_OUTPUT',
 		`minutes=${35 + 25 * pipe(Array.head(shares), Option.map(Array.length), Option.getOrElse(Function.constant(0)))}`
 	)
+	// The other apps still have their matrix, even if one fingerprint or deployment lookup failed.
+	if (Array.isArrayNonEmpty(failed)) {
+		return yield* ReleaseError.make({message: Array.join(failed, '\n')})
+	}
 })
