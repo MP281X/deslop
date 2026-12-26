@@ -278,7 +278,7 @@ struct PhotoViewer: View {
   // The key of the picture shown. Only a swipe that settles or a tap on a small one changes it; when the phone folds or turns, or
   // the save gains or loses another picture, the strip goes back to it.
   @State private var shown: String
-  // How far the page is scrolled from the start of its facts, which a fold keeps; at its top, not at all.
+  // How much of its facts and note is above the screen, which a fold keeps while their lines break anew; at its top, nothing.
   @State private var page = ScrollPosition(edge: .top)
   @State private var read = -CGFloat.infinity
   // How high the facts and the whole page are, along which a picture beside them stays in sight.
@@ -334,8 +334,8 @@ struct PhotoViewer: View {
         .scrollPosition($page)
         .scrollIndicators(.hidden)
         .scrollBounceBehavior(.basedOnSize)
-        .onScrollPhaseChange { before, _, context in reads(before, context.geometry.contentOffset.y) }
-        .onAppear { page.scrollTo(y: max(read, 0)) }
+        .onScrollPhaseChange { before, _, context in reads(before, context.geometry) }
+        .onScrollGeometryChange(for: CGSize.self, of: \.contentSize) { stay($0, $1) }
         .safeAreaInset(edge: .bottom, spacing: 0) { foot }
       }
     } regular: {
@@ -373,12 +373,8 @@ struct PhotoViewer: View {
       .scrollBounceBehavior(.basedOnSize)
       .scrollClipDisabled(zoomed)
       .scrollDisabled(zoomed)
-      .onScrollPhaseChange { before, _, context in reads(before, context.geometry.contentOffset.y, from: stand.start) }
-      .onAppear { page.scrollTo(y: max(stand.start + read, 0)) }
-      // Folded or turned, once the page has its new size.
-      .onScrollGeometryChange(for: CGFloat.self) { $0.contentSize.width } action: { _, _ in
-        page.scrollTo(y: max(stand.start + read, 0))
-      }
+      .onScrollPhaseChange { before, _, context in reads(before, context.geometry, from: stand.start) }
+      .onScrollGeometryChange(for: CGSize.self, of: \.contentSize) { stay($0, $1, from: stand.start) }
       // The buttons float over a page that runs to the edge; the inset lets its last line scroll clear of them at every text size.
       .safeAreaInset(edge: .bottom, spacing: 0) {
         if !stand.strip { foot }
@@ -387,9 +383,16 @@ struct PhotoViewer: View {
   }
 
   // Only a finger says how far it is read: a page folded shorter shows less of it, and has it back when it is long again.
-  private func reads(_ before: ScrollPhase, _ y: CGFloat, from start: CGFloat = 0) {
+  private func reads(_ before: ScrollPhase, _ scroll: ScrollGeometry, from start: CGFloat = 0) {
     guard before == .interacting || before == .decelerating else { return }
-    read = y > 0 ? y - start : -.infinity
+    let y = scroll.contentOffset.y
+    read = y > 0 ? (y - start) / max(scroll.contentSize.height - start, 1) : -.infinity
+  }
+
+  // New, folded or turned, once the page has its size; one that only grows stays where it is.
+  private func stay(_ before: CGSize, _ now: CGSize, from start: CGFloat = 0) {
+    guard before.width != now.width || before == now else { return }
+    page.scrollTo(y: max(start + read * max(now.height - start, 1), 0))
   }
 
   // As high as the buttons that stand there over every page.

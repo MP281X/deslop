@@ -217,6 +217,8 @@ export function markdown<M>(options: MarkdownOptions<M>) {
 			system
 				.Table<M>()
 				.prop('columns', table.head.length)
+				// Its last row has no line under it, so what follows stands further off.
+				.prop('modifiers', [Modifier.cases.padding.make({bottom: Option.some(8)})])
 				.children(
 					...Array.map(table.head, cell =>
 						words<M>(cell, 'footnote', [font('footnote', {heading: true}), SECONDARY, WIDE])
