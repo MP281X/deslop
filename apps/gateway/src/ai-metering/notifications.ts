@@ -73,9 +73,13 @@ export function gatewayNotices(state: {
 					id: NoticeId.make(`session:${session.id}`),
 					path: Option.some(Tile.address(session.id)),
 					thread: 'sessions',
-					title: `New sign-in on ${Array.join(
-						[browserOf(session.browser), ...Option.toArray(Option.map(deviceOf(session.browser), Struct.get('name')))],
-						', '
+					title: `New sign-in on ${pipe(
+						[
+							Option.getOrElse(browserOf(session.browser), () => ({name: 'Browser'})),
+							...Option.toArray(deviceOf(session.browser))
+						],
+						Array.map(Struct.get('name')),
+						Array.join(', ')
 					)}`
 				})
 			)

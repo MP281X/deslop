@@ -61,7 +61,12 @@ struct TabletopLead: View {
   var body: some View {
     Button(action: open) {
       Group {
-        if tile.held.isEmpty, !tile.waits { GeometryReader { face($0.size) } } else { TileFace(tile: tile, leads: true) }
+        if tile.held.isEmpty, !tile.waits {
+          HStack(spacing: 0) {
+            GeometryReader { face($0.size) }
+            if tile.shared { TileShares(tile: tile).padding(20) }
+          }
+        } else { TileFace(tile: tile, leads: true) }
       }
       .frame(maxWidth: .infinity, maxHeight: .infinity)
       .background(red ? tile.tone : Color(uiColor: .secondarySystemGroupedBackground))
