@@ -43,6 +43,7 @@ const CONTROL_TINT = PlatformColor('label')
 // The SwiftUI views every Deslop iPhone screen draws with, each by its Expo UI name and with the props Swift reads, so `.prop` with another type does not compile.
 export const system = {
 	Alert: expoView<{readonly isPresented: boolean; readonly title: string}>('AlertView'),
+	Bone: expoView<{readonly cornerRadius: number}>('RoundedRectangleView'),
 	Button: expoView<ButtonEncoded>('Button', {
 		events: heard('buttonPress'),
 		props: {buttonRole: (node, value, host) => host.set(node, 'role', value)}
