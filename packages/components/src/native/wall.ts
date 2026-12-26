@@ -23,9 +23,11 @@ const ACTION_INK = {dark: '#000000', light: '#ffffff'} as const
 
 type WallViewEncoded = {
 	readonly accent: string
+	readonly cancel: string
 	readonly failure: string
 	readonly ink: string
 	readonly narrow: string
+	readonly okay: string
 	readonly opened: string
 	readonly running: boolean
 	readonly tiles: string
@@ -71,7 +73,7 @@ function tileOf(tile: Tile, options: WallPageOptions, theme: Theme) {
 		color: Option.getOrUndefined(Option.map(color, Struct.get(theme.scheme))),
 		icon: {...plain.icon, tint},
 		parts: Array.map(tile.parts, part => ({
-			...Struct.pick(part, ['apart', 'name', 'share', 'value']),
+			...Struct.pick(part, ['name', 'share', 'value']),
 			color: Option.getOrUndefined(Option.map(partColor(part), Struct.get(theme.scheme))),
 			icon: Option.getOrUndefined(Option.map(part.mark, mark => ({...iconOf(mark), tint})))
 		}))
@@ -114,6 +116,8 @@ function wallTiles(options: WallPageOptions, found: Wall, theme: Theme) {
 	const view = wallView<never>()
 		.key('wall')
 		.prop('accent', accentOf(options.app, theme))
+		.prop('cancel', 'Cancel')
+		.prop('okay', 'OK')
 		.prop('failure', Option.getOrElse(options.screen.failure, Function.constant('')))
 		.prop('ink', ACTION_INK[theme.scheme])
 		.prop('narrow', encodeJson(plans.narrow))

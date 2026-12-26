@@ -13,7 +13,7 @@ struct SharedFace: View {
       layout {
         use(tall: size.height > 180)
         // Few of them leave the rest of the height to what stands over them.
-        TileShares(tile: tile).frame(maxHeight: wide ? .infinity : 40 * CGFloat(tile.parts?.count ?? 0))
+        TileShares(tile: tile).frame(maxHeight: wide ? .infinity : 40 * CGFloat(tile.parts.count))
       }
       .padding(pad)
       .frame(width: size.width, height: size.height)
@@ -32,7 +32,7 @@ struct SharedFace: View {
           Spacer(minLength: 0)
         }
         if let measure = tile.measures.first {
-          TileDay(hours: measure.hours, color: tile.color, bins: size.width < 100 ? 15 : 30, onRed: false)
+          TileDay(hours: measure, color: tile.color, bins: size.width < 100 ? 15 : 30, onRed: false)
             .frame(height: size.height * (tall ? 0.28 : 0.36))
         }
       }
@@ -47,7 +47,7 @@ struct TileShares: View {
 
   var body: some View {
     GeometryReader { room in
-      let parts = tile.parts ?? []
+      let parts = tile.parts
       let count = min(parts.count, max(2, Int(room.size.height / 15)))
       let row = min(room.size.height / CGFloat(max(1, count)), 40)
       VStack(spacing: 0) {
