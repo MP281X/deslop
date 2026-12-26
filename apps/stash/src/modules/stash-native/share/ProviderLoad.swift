@@ -35,6 +35,16 @@ func loaded<T: Sendable>(
   }
 }
 
+// The item as the app that shared it holds it. loadItem has no Progress, so the cancellation is this one's.
+func loadItem(
+  _ type: String, from provider: NSItemProvider, _ done: @escaping @Sendable (NSSecureCoding?, Error?) -> Void
+) -> Progress {
+  let progress = Progress(totalUnitCount: 1)
+  progress.cancellationHandler = { done(nil, CocoaError(.userCancelled)) }
+  provider.loadItem(forTypeIdentifier: type, options: nil, completionHandler: done)
+  return progress
+}
+
 private final class ProviderLoad<T: Sendable>: @unchecked Sendable {
   private let lock = NSLock()
   private let deadline: DispatchTime
