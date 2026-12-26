@@ -5,6 +5,9 @@ import {Visitors} from './contract.ts'
 
 const CELL = 26
 
+// The moments a bot's lap is drawn from; between two of them the browser glides.
+const LAP_STEPS = 480
+
 // Where a mouse, a pen or the one finger on the page sits, as fractions of the viewport the room shares; a pinch's second finger or an empty viewport moves nothing.
 export function roomPosition(points: readonly {readonly clientX: number; readonly clientY: number}[], viewport: Size) {
 	if (points.length !== 1 || viewport.width <= 0 || viewport.height <= 0) return Option.none()
@@ -84,6 +87,54 @@ export function appendTrails(
 		Array.appendAll(Array.flatMap(next, point => trailCells(Record.get(byId, point.id), point, size, at))),
 		Array.takeRight(1024)
 	)
+}
+
+// The bots' closed paths: how long a lap takes, and how often it swings across and down. They are only drawn, never in the room.
+const BOTS = [
+	{across: 2, color: '#879a39', down: 3, millis: 27_000, name: 'Alpha · bot', start: 0},
+	{across: 3, color: '#ce5d97', down: 2, millis: 23_000, name: 'Beta · bot', start: Math.PI}
+]
+
+// Each bot's whole lap as keyframes: its cursor, when its name shows, and the squares that take turns along its trail, each faded before its next turn.
+export function botLaps(size: Size) {
+	return Array.map(BOTS, bot => {
+		const points = Array.makeBy(Number.increment(LAP_STEPS), step => {
+			const turn = (2 * Math.PI * step) / LAP_STEPS
+			const x = 0.5 + 0.4 * Math.sin(turn * bot.across + bot.start)
+			return {
+				color: bot.color,
+				id: bot.name,
+				name: bot.name,
+				x,
+				y: 0.5 + 0.4 * Math.cos(turn * bot.down + bot.start / 2)
+			}
+		})
+		const passes = Array.flatMap(points, (point, step) =>
+			trailCells(Array.get(points, Number.decrement(step)), point, size, (step * bot.millis) / LAP_STEPS)
+		)
+		// As many squares as the busiest second needs.
+		const squares = Array.reduce(passes, 1, (most, first) =>
+			Number.max(
+				most,
+				Array.countBy(passes, pass => pass.at >= first.at && pass.at - first.at <= 1000)
+			)
+		)
+		return {
+			...bot,
+			cursor: Array.map(points, point => ({
+				transform: `translate(${point.x * size.width}px, ${point.y * size.height}px)`
+			})),
+			named: Array.map(points, point => ({opacity: cursorLayout(point, size).over ? 0 : 1})),
+			trail: Array.makeBy(squares, square =>
+				Array.flatMap(passes, (pass, index) => {
+					if (index % squares !== square) return []
+					const offset = pass.at / bot.millis
+					const gone = {offset, opacity: 0, transform: `translate(${pass.x}px, ${pass.y}px)`}
+					return [gone, {...gone, opacity: 0.22}, {...gone, offset: Number.min(1, offset + 1000 / bot.millis)}]
+				})
+			)
+		}
+	})
 }
 
 export class Drawing extends Schema.Class<Drawing, {readonly brand: unique symbol}>('portfolio/Drawing')({

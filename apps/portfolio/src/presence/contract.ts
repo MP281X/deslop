@@ -1,4 +1,4 @@
-import {Array, Number, Schema, Struct, pipe} from 'effect'
+import {Array, Duration, Number, Schema, Struct, pipe} from 'effect'
 
 import {Rpc, RpcGroup} from 'effect/rpc'
 
@@ -16,6 +16,9 @@ export const VisitorId = pipe(Schema.NonEmptyString.check(Schema.isMaxLength(32)
 // A visitor's cursor keeps one colour of the palette. Nothing is blue.
 export const PREFERRED = ['#da702c', '#d0a215', '#3aa99f', '#dd5d63'] as const
 export const ROOM_SIZE = 128
+
+// A cursor moves 30 times a second, with a few moves on their way at once, so a slow network holds up none.
+export const PACE = {spacing: Duration.millis(33), underway: 10}
 
 export const GUEST_COOKIE = '__Host-deslop-portfolio-guest'
 
@@ -56,7 +59,7 @@ export class Visitor extends Schema.Class<Visitor, {readonly brand: unique symbo
 export type Visitors = typeof Visitors.Type
 export const Visitors = Schema.Array(Visitor)
 
-// The room's visitors, the owner never among them, and `own`, the joining tab's cursor.
+// The room's visitors, and `own`, the joining tab's cursor.
 export class Scene extends Schema.Class<Scene, {readonly brand: unique symbol}>('portfolio/Scene')({
 	own: VisitorId,
 	visitors: Visitors

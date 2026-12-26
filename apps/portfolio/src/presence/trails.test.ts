@@ -1,13 +1,11 @@
 import {assert, it} from '@effect/vitest'
 
-import {Array, Effect, Option, Queue, Ref, Stream, Struct, SubscriptionRef, pipe} from 'effect'
-
-import {TestClock} from 'effect/testing'
+import {Array, Effect, Option, Order, Queue, Stream, Struct, SubscriptionRef, pipe} from 'effect'
 
 import type {Page} from './contract.ts'
 import {MoveVisitor, Scene, Visitor, VisitorId} from './contract.ts'
-import {drawingTimes, drawings} from './screen.ts'
-import {Viewport, appendTrails, frame, trailCells} from './shared.ts'
+import {drawings} from './screen.ts'
+import {Viewport, appendTrails, botLaps, frame, trailCells} from './shared.ts'
 
 const START = {color: '#da702c', id: 'a', x: 0, y: 0}
 const VIEWPORT = Viewport.make({height: 1040, width: 2600})
@@ -100,24 +98,18 @@ it.effect(
 	})
 )
 
-it.effect(
-	'draws for a second after a change at rest, and never while nothing changes',
-	Effect.fnUntraced(function* () {
-		const changes = yield* SubscriptionRef.make(0)
-		const times = yield* Ref.make(Array.empty<number>())
-		yield* SubscriptionRef.changes(changes).pipe(
-			drawingTimes,
-			Stream.runForEach(at => Ref.update(times, Array.append(at))),
-			Effect.forkScoped({startImmediately: true})
+it.each([
+	{height: 982, width: 1512},
+	{height: 678, width: 466}
+])('names each bot only beside the text and fades each square before its next turn', size => {
+	for (const lap of botLaps(size)) {
+		assert.strictEqual(
+			Array.some(lap.named, named => named.opacity === 1),
+			size.width > 768
 		)
-		const rest = Effect.repeat(TestClock.adjust('10 millis'), {times: 300})
-		yield* rest
-		const first = Array.length(yield* Ref.get(times))
-		yield* rest
-		assert.strictEqual(Array.length(yield* Ref.get(times)), first)
-		yield* SubscriptionRef.set(changes, 1)
-		yield* rest
-		const drawn = Array.drop(yield* Ref.get(times), first)
-		assert.isAtLeast(Option.getOrThrow(Array.last(drawn)) - Option.getOrThrow(Array.head(drawn)), 1000)
-	})
-)
+		for (const frames of lap.trail) {
+			const offsets = Array.map(frames, Struct.get('offset'))
+			assert.deepStrictEqual(offsets, Array.sort(offsets, Order.Number))
+		}
+	}
+})

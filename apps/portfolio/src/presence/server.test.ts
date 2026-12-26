@@ -24,6 +24,7 @@ import {Presence} from './server.ts'
 
 import type {Scene} from '#presence/contract.ts'
 import {
+	PACE,
 	PREFERRED,
 	ROOM_SIZE,
 	Color,
@@ -35,12 +36,11 @@ import {
 } from '#presence/contract.ts'
 
 function guest(id: string) {
-	return Effect.succeed({id: VisitorId.make(id), isOwner: false})
+	return Effect.succeed(VisitorId.make(id))
 }
 
 const OBSERVER = guest('observer')
 const GUEST = guest('a3b4c5d6e7')
-const OWNER = Effect.succeed({id: VisitorId.make('owner-device'), isOwner: true})
 const join = JoinVisitor.make({at: Option.none(), color: '#da702c', page: 'profile'})
 const onCv = JoinVisitor.make({at: Option.none(), color: '#da702c', page: 'cv'})
 
@@ -50,8 +50,8 @@ const room = Presence.layer.pipe(
 	Effect.map(services => Context.get(services, Presence))
 )
 
-// The room publishes at most once per 50 ms and a change can wait behind one already pulled, so two periods publish it.
-const publish = Effect.andThen(TestClock.adjust('50 millis'), TestClock.adjust('50 millis'))
+// The room publishes at most once per 33 ms and a change can wait behind one already pulled, so two periods publish it.
+const publish = Effect.andThen(TestClock.adjust('33 millis'), TestClock.adjust('33 millis'))
 
 function at(id: VisitorId, x: number, y: number) {
 	return (scene: Scene) =>
@@ -162,17 +162,16 @@ it.effect(
 		yield* tab(presence, GUEST, 1)
 		assert.instanceOf(yield* Effect.flip(presence.move(MoveVisitor.make({x: 0.2, y: 0.2}), 2)), PresenceError)
 
-		// One move may come early; a second early one is refused until the average catches up.
-		yield* presence.move(MoveVisitor.make({x: 0.2, y: 0.2}), 1)
-		yield* presence.move(MoveVisitor.make({x: 0.25, y: 0.25}), 1)
+		// Every move underway may come at once, with the one after them; one more is refused until the average catches up.
+		yield* Effect.repeat(presence.move(MoveVisitor.make({x: 0.2, y: 0.2}), 1), {times: Number.increment(PACE.underway)})
 		assert.instanceOf(yield* Effect.flip(presence.move(MoveVisitor.make({x: 0.3, y: 0.3}), 1)), PresenceError)
-		yield* TestClock.adjust('50 millis')
+		yield* TestClock.adjust('33 millis')
 		yield* presence.move(MoveVisitor.make({x: 0.3, y: 0.3}), 1)
 	})
 )
 
 it.effect(
-	'publishes at most one scene per 50 ms however often cursors move',
+	'publishes at most one scene per 33 ms however often cursors move',
 	Effect.fnUntraced(function* () {
 		const presence = yield* room
 		const observer = yield* tab(presence, OBSERVER, 0)
@@ -191,7 +190,7 @@ it.effect(
 				),
 			{concurrency: 1, discard: true}
 		)
-		assert.isAtMost((yield* Ref.get(observer.read)) - before, 21)
+		assert.isAtMost((yield* Ref.get(observer.read)) - before, 31)
 	})
 )
 
@@ -222,26 +221,11 @@ it.effect(
 		const before = yield* Ref.get(reader.read)
 		yield* TestClock.adjust('1 second')
 		yield* presence.move(MoveVisitor.make({x: 0.5, y: 0.5}), 1)
-		yield* tab(presence, OWNER, 2)
 		yield* publish
 		assert.strictEqual(yield* Ref.get(reader.read), before)
 		yield* presence.move(MoveVisitor.make({x: 0.3, y: 0.4}), 1)
 		yield* publish
 		assert.isTrue(at(reader.own, 0.3, 0.4)(yield* reader.latest))
-	})
-)
-
-it.effect(
-	'never shows the owner, whose own tabs still read the room',
-	Effect.fnUntraced(function* () {
-		const presence = yield* room
-		const own = yield* tab(presence, OWNER, 1)
-		const visitor = yield* tab(presence, GUEST, 2)
-		yield* publish
-		yield* presence.move(MoveVisitor.make({x: 0.3, y: 0.4}), 1)
-		yield* publish
-		assert.deepStrictEqual(Array.map((yield* own.latest).visitors, Struct.get('id')), [visitor.own])
-		assert.deepStrictEqual(Array.map((yield* visitor.latest).visitors, Struct.get('id')), [visitor.own])
 	})
 )
 
