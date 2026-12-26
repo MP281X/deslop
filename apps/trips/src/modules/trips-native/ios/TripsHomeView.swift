@@ -291,8 +291,9 @@ private struct LinesPage: View {
   @State private var place = ScrollPosition(idType: String.self)
   // Independent scroll position for the lower half on a half-open Duo.
   @State private var restPlace = ScrollPosition(idType: String.self)
-  // The rides in sight, how far down the page is, and whether a finger or its throw moves it.
+  // What is in sight, the ride looked at when the lines last changed, how far down the page is, and whether a finger or its throw moves it.
   @State private var seen: [String] = []
+  @State private var looked: String?
   @State private var down: CGFloat = 0
   @State private var moving = false
   @Environment(\.dynamicTypeSize) private var type
@@ -440,6 +441,7 @@ private struct LinesPage: View {
       .onAppear { settle(here, beside) }
       .onChange(of: "\(size.width) \(width) \(apart)") { settle(here, beside) }
       .onChange(of: here.first?.id) { if stands { settle(here, beside) } }
+      .onChange(of: page.lines) { looked = seen.first { $0 == page.opened?.id } ?? seen.first { !$0.contains(" ") } }
       .overlay(alignment: .bottomTrailing) {
         if !codes, let ride = page.opened, let open, !open.bare {
           BoardButton(ride: ride, open: open, away: !seen.isEmpty && !seen.contains(ride.id), zoom: zoom, board: actions.board).offset(thumb(bounds)).padding(.bottom, 12)
@@ -456,8 +458,7 @@ private struct LinesPage: View {
 
   // Rows that go or come above the ride looked at leave it where it was.
   private func hold(_ ride: String, _ by: CGFloat) {
-    guard !stands, !moving, ride == (seen.first { $0 == page.opened?.id } ?? seen.first) else { return }
-    place.scrollTo(y: down + by)
+    if ride == looked, !stands, !moving { place.scrollTo(y: down + by) }
   }
 
   private func settle(_ here: [TripLine], _ beside: [[TripLine]]) {
