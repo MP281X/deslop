@@ -37,7 +37,7 @@ struct SavePager: View {
       Pages(ids: pages, shown: shown, size: screen, turn: show) { id in
         if let save = saves[id] {
           PhotoViewer(
-            save: save, note: notes.first { $0.props.save == id }, isShown: id == shown, accent: accent, crease: crease,
+            save: save, note: notes.first { $0.props.save == id }, isShown: id == shown, accent: accent, crease: crease, fold: room.fold,
             zoomed: Binding(get: { id == shown && zoomed }, set: { if id == shown { zoomed = $0 } })
           )
           .safeAreaPadding(insets)
@@ -137,7 +137,7 @@ private struct Pages<Page: View>: View {
       .scrollTargetLayout()
       .background { if within { PastEnd() } }
     }
-    .scrollTargetBehavior(.paging)
+    .pagesByFinger()
     .scrollPosition($place)
     // It starts at the one shown, which stays in it as the page changes its size.
     .defaultScrollAnchor(UnitPoint(x: CGFloat(at) / CGFloat(max(ids.count - 1, 1)), y: 0), for: .initialOffset)
@@ -267,8 +267,9 @@ struct PhotoViewer: View {
   // One beside the shown one has only the picture it opens on.
   let isShown: Bool
   let accent: Color
-  // Where the hinge divides the page, which one beside the screen could not tell.
+  // Where the hinge divides the page half open on a table, and where it folds sideways, which one beside the screen could not tell.
   let crease: Crease?
+  let fold: CGFloat?
   @Binding var zoomed: Bool
   // What a fold keeps of the zoom, also where the hinge makes the picture's view anew.
   @State private var look = Look()
@@ -287,12 +288,13 @@ struct PhotoViewer: View {
   @Environment(\.dynamicTypeSize) private var text
   @Environment(\.horizontalSizeClass) private var widthClass
 
-  init(save: OpenedSave, note: NotePart?, isShown: Bool, accent: Color, crease: Crease?, zoomed: Binding<Bool>) {
+  init(save: OpenedSave, note: NotePart?, isShown: Bool, accent: Color, crease: Crease?, fold: CGFloat?, zoomed: Binding<Bool>) {
     self.save = save
     self.note = note
     self.isShown = isShown
     self.accent = accent
     self.crease = crease
+    self.fold = fold
     _zoomed = zoomed
     let first = save.pictures.indices.contains(save.opens) ? save.pictures[save.opens] : ""
     _shape = State(initialValue: first.isEmpty ? nil : save.shape.map { Self.within($0) } ?? Self.shape(first))
@@ -353,7 +355,7 @@ struct PhotoViewer: View {
 
   private var regularBody: some View {
     GeometryReader { room in
-      let stand = SaveStand(room, shape: shape, large: text.isAccessibilitySize)
+      let stand = SaveStand(room, shape: shape, fold: fold, large: text.isAccessibilitySize)
       ScrollView {
         SaveLayout(stand: stand) {
           if pictures.isEmpty { Color.clear } else { strip(stand) }
@@ -521,17 +523,20 @@ private struct SaveStand: Equatable {
   // Whether the screen keeps a strip beside the page for its clock, which then takes the buttons too.
   let strip: Bool
   let picture: CGSize
+  // How wide the picture's side is, at the end of which it stands.
+  let side: CGFloat
   // How wide the facts are, and what it says.
   let column: CGFloat
   let words: CGFloat
 
-  init(_ page: GeometryProxy, shape: CGFloat?, large: Bool) {
+  init(_ page: GeometryProxy, shape: CGFloat?, fold: CGFloat?, large: Bool) {
     strip = page.safeAreaInsets.strip != nil
     let room = CGSize(width: page.size.width, height: page.size.height - (strip ? 0 : Self.foot))
     let inner = room.width - 2 * Self.margin
     guard let shape else {
       kind = .under
       picture = .zero
+      side = 0
       column = min(inner, 640)
       words = column
       return
@@ -540,13 +545,17 @@ private struct SaveStand: Equatable {
     guard !large, sideways || (room.width > 560 && shape < 1.2) else {
       kind = .under
       picture = Self.whole(shape, in: CGSize(width: inner, height: room.height * 0.55))
+      side = picture.width
       column = inner
       words = inner
       return
     }
     kind = sideways ? .beside : .across
-    picture = Self.whole(shape, in: CGSize(width: inner * 0.53, height: sideways ? room.height - Self.margin : room.height * 0.72))
-    column = inner - picture.width - Self.margin
+    // Sideways the margin between the two lies on the fold.
+    let half = sideways ? fold.map { $0 - 1.5 * Self.margin } : nil
+    picture = Self.whole(shape, in: CGSize(width: half ?? inner * 0.53, height: sideways ? room.height - Self.margin : room.height * 0.72))
+    side = half ?? picture.width
+    column = inner - side - Self.margin
     words = sideways ? column : inner
   }
 
@@ -557,6 +566,7 @@ private struct SaveStand: Equatable {
     column = half.width - 2 * Self.margin
     words = column
     picture = shape.map { Self.whole($0, in: CGSize(width: half.width - 2 * Self.margin, height: half.height - 2 * Self.margin)) } ?? .zero
+    side = picture.width
   }
 
   // As large as fits, in whole points, as the strip is laid out, whose turns are counted in pages of this width.
@@ -577,8 +587,8 @@ private struct SaveLayout: Layout {
     let gap = SaveStand.margin
     func height(_ part: Int, _ width: CGFloat) -> CGFloat { parts[part].sizeThatFits(ProposedViewSize(width: width, height: nil)).height }
     let under = stand.kind == .under
-    let picture = CGRect(origin: CGPoint(x: under ? (width - stand.picture.width) / 2 : gap, y: gap), size: stand.picture)
-    let x = under ? (width - stand.column) / 2 : picture.maxX + gap
+    let picture = CGRect(origin: CGPoint(x: under ? (width - stand.picture.width) / 2 : gap + stand.side - stand.picture.width, y: gap), size: stand.picture)
+    let x = under ? (width - stand.column) / 2 : gap + stand.side + gap
     let y = under && stand.picture != .zero ? picture.maxY + gap : gap
     let facts = CGRect(x: x, y: y, width: stand.column, height: height(1, stand.column))
     let across = stand.kind == .across

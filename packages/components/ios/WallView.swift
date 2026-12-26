@@ -171,6 +171,8 @@ struct WallView: ExpoSwiftUI.View {
   @State private var shown: SheetCard?
   // Tile ids sent by a sideways swipe, waiting for JS to echo them back so stale echoes never yank the pager.
   @State private var asked: [String] = []
+  // Where each card was left, until another is chosen.
+  @State private var places = CardPlaces()
   @State private var seeded = false
 
   init(props: WallProps) {
@@ -203,6 +205,12 @@ struct WallView: ExpoSwiftUI.View {
   // The system adds the room its home indicator takes, which the card has already.
   private var detent: PresentationDetent { tall ? .large : tallness > 0 ? .height(tallness - (pose?.insets.bottom ?? 0)) : .medium }
   private var detents: Set<PresentationDetent> { left.map { [$0, detent] } ?? [detent] }
+
+  // Sideways the system keeps only the camera's side, and a card stands in the middle.
+  private var strip: EdgeInsets {
+    guard let pose, pose.width > pose.height, let side = pose.insets.strip else { return pose?.insets ?? EdgeInsets() }
+    return EdgeInsets(top: 0, leading: side, bottom: 0, trailing: side)
+  }
 
   private var liveSheet: SheetCard? {
     guard let root else { return nil }
@@ -290,17 +298,21 @@ struct WallView: ExpoSwiftUI.View {
       let leads = at == 0 && (tile.health != .fine || plan.lead != WallPlan.none.lead)
       return (tile: tile, leads: leads, id: slotId(tile, leads: leads))
     }
-    return WallLayout(plan: plan, small: entries.count { $0.tile.small && $0.tile.id != beside }, opens: !beside.isEmpty) {
+    let margin: CGFloat = 10
+    return WallLayout(
+      plan: plan, small: entries.count { $0.tile.small && $0.tile.id != beside }, opens: !beside.isEmpty,
+      fold: pose?.fold.map { $0 - margin }
+    ) {
       ForEach(entries, id: \.id) { entry in
         tileView(entry.tile, leads: entry.leads)
           .zIndex(entry.tile.id == beside || entry.tile.id == tapped ? 2 : entry.leads ? 1 : 0)
           .transition(.opacity)
-          .hingeSecondHalf(active: wide)
+          .hingeSecondHalf()
       }
     }
-    .padding(.horizontal, 10)
+    .padding(.horizontal, margin)
     .padding(.vertical, 12)
-    .hingePage(active: wide)
+    .hingePage(fold: pose?.fold)
   }
 
   // What the hand feels as the wall turns to trouble or comes back from it.
@@ -320,7 +332,7 @@ struct WallView: ExpoSwiftUI.View {
         peers: card.peers, root: card.root, opened: card.opened, props: props, asking: $asking,
         close: nil, pick: pick, swipe: swipeTo
       )
-      .environment(\.clock, Clock(strip: pose?.insets ?? EdgeInsets(), foot: clockFoot))
+      .environment(\.clock, Clock(strip: strip, foot: clockFoot))
       .reopens()
       // Span the full sheet width and bottom so neighboring pages stay off-screen and content scrolls edge-to-edge without a bottom clip band; each card stands clear of the Duo's clock itself.
       .ignoresSafeArea(.container, edges: [.horizontal, .bottom])
@@ -341,6 +353,7 @@ struct WallView: ExpoSwiftUI.View {
 
   var body: some View {
     page.sheet(isPresented: sheet) { cards }
+    .environment(\.places, places)
     .sensoryFeedback(.impact, trigger: opened) { old, now in old.isEmpty && !now.isEmpty }
     .sensoryFeedback(.selection, trigger: opened) { old, now in !old.isEmpty && !now.isEmpty && old != now }
     .sensoryFeedback(trigger: waits ? nil : tiles.first?.health, feel)
@@ -376,7 +389,7 @@ struct WallView: ExpoSwiftUI.View {
         tiles = [WallTile](prop: now.tiles) ?? tiles
         plans = (narrow: WallPlan(prop: now.narrow) ?? plans.narrow, wide: WallPlan(prop: now.wide) ?? plans.wide)
         if first || external { show(now.opened) }
-        if external { asking = nil }
+        if external { (asking, places.rows) = (nil, [:]) }
       }
     }
   }
@@ -478,11 +491,12 @@ struct SmallPlan {
   }
 }
 
-// The tiles fill the screen whatever its size: the lead takes its piece at the start, the rest the free cells after it, and the last one what is left. The small ones stand under them, and beside an opened one, which keeps the whole height.
+// The tiles fill the screen whatever its size: the lead takes its piece at the start, the rest the free cells after it, and the last one what is left. The small ones stand under them, and beside an opened one, which keeps the whole height and ends half a gap before the fold.
 private struct WallLayout: Layout {
   let plan: WallPlan
   let small: Int
   let opens: Bool
+  let fold: CGFloat?
   private let gap = SmallPlan.gap
 
   func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
@@ -496,8 +510,11 @@ private struct WallLayout: Layout {
     let down = opens && beside > 0 ? max(1, (large + beside - 2) / beside) : plan.lead.down
     let filled = plan.lead.across * down + large - 1
     let rows = max(1, (filled + plan.columns - 1) / plan.columns)
-    let width = (bounds.width - gap * CGFloat(plan.columns - 1)) / CGFloat(plan.columns)
-    let left = opens ? CGFloat(plan.lead.across) * (width + gap) : 0
+    let share = (bounds.width + gap) / CGFloat(plan.columns)
+    let first = opens && beside > 0 ? fold.map { $0 + gap / 2 } : nil
+    let lead = first ?? CGFloat(plan.lead.across) * share
+    let width = (first.map { (bounds.width + gap - $0) / CGFloat(beside) } ?? share) - gap
+    let left = opens ? lead : 0
     let under = SmallPlan(count: small, width: bounds.width - left)
     let heights = under.heights(in: bounds.height, large: rows)
     let cell = CGSize(width: width, height: heights.large)
@@ -514,10 +531,11 @@ private struct WallLayout: Layout {
       let (column, row) = leads ? (0, 0) : free[at - 1]
       let across = leads ? plan.lead.across : at == large - 1 ? plan.columns - column : 1
       let tall = leads ? down : 1
+      let start = column < plan.lead.across ? CGFloat(column) * share : lead + CGFloat(column - plan.lead.across) * (cell.width + gap)
       view.place(
-        at: CGPoint(x: bounds.minX + CGFloat(column) * (cell.width + gap), y: bounds.minY + CGFloat(row) * (cell.height + gap)),
+        at: CGPoint(x: bounds.minX + start, y: bounds.minY + CGFloat(row) * (cell.height + gap)),
         proposal: ProposedViewSize(
-          width: cell.width * CGFloat(across) + gap * CGFloat(across - 1),
+          width: leads ? lead - gap : (cell.width + gap) * CGFloat(across) - gap,
           height: leads && opens ? bounds.height : cell.height * CGFloat(tall) + gap * CGFloat(tall - 1)))
     }
   }
@@ -1022,7 +1040,7 @@ private struct OpenedPager: View {
     ZStack {
       PagerScroll(
         peers: peers, back: back, current: current, props: props, asking: $asking,
-        close: close, pick: pick, swipe: swipe
+        close: close, pick: pick, swipe: swipe, position: ScrollPosition(id: current.id)
       )
       .id(back?.id ?? "")
       .transition(.opacity)
@@ -1045,29 +1063,14 @@ private struct PagerScroll: View {
   let close: (() -> Void)?
   let pick: (String) -> Void
   let swipe: (String) -> Void
-  @State private var position: ScrollPosition
+  // It starts at the opened card, so none before it is built.
+  @State var position: ScrollPosition
   @State private var holding = false
   @State private var heights: [String: CGFloat] = [:]
   // The card most of which is in sight, so the sheet takes its height once, while the finger still brings it in.
   @State private var ahead: String?
   // Only user drags report a new card at rest; initial layout, detent changes and folds re-anchor on `current`.
   @State private var swiping = false
-
-  init(
-    peers: [WallTile], back: WallTile?, current: WallTile, props: WallProps,
-    asking: Binding<String?>, close: (() -> Void)?,
-    pick: @escaping (String) -> Void, swipe: @escaping (String) -> Void
-  ) {
-    self.peers = peers
-    self.back = back
-    self.current = current
-    self.props = props
-    self._asking = asking
-    self.close = close
-    self.pick = pick
-    self.swipe = swipe
-    self._position = State(initialValue: ScrollPosition(id: current.id))
-  }
 
   private func anchor(_ id: String) {
     withTransaction(.still) { position.scrollTo(id: id) }
@@ -1089,7 +1092,7 @@ private struct PagerScroll: View {
       .scrollTargetLayout()
     }
     .scrollIndicators(.hidden)
-    .scrollTargetBehavior(.paging)
+    .pagesByFinger()
     .scrollPosition($position)
     .scrollDisabled(holding || asking != nil || peers.count < 2)
     .clipped()
@@ -1135,8 +1138,14 @@ private struct Clock {
   var foot: CGFloat = .infinity
 }
 
+// The row at the top of each card once a finger has moved it, so the card a fold builds anew starts there.
+private final class CardPlaces {
+  var rows: [String: String] = [:]
+}
+
 private extension EnvironmentValues {
   @Entry var clock = Clock()
+  @Entry var places = CardPlaces()
 }
 
 // A card's rows. Once one of them would reach under the clock, at rest or scrolled, all of them stand clear of its strip. Decided while laying out, so a card has one height from the start.
@@ -1192,19 +1201,37 @@ private struct OpenedTile: View {
   let measured: (CGFloat) -> Void
   @Environment(\.dynamicTypeSize) private var text
   @Environment(\.clock) private var clock
+  @Environment(\.places) private var places
+  @State private var place = ScrollPosition(idType: String.self)
+  private var spacing: CGFloat { close == nil ? 16 : 12 }
   private var side: CGFloat { close == nil ? 20 : 24 }
   private var foot: CGFloat { close == nil ? 36 : 20 }
+  private let head: CGFloat = 20
 
   var body: some View {
-    ScrollView { page.onGeometryChange(for: CGFloat.self) { $0.size.height.rounded(.up) } action: { measured($0) } }
+    ScrollView { page.onGeometryChange(for: CGFloat.self) { $0.size.height.rounded(.up) + head } action: { measured($0) } }
+      .contentMargins(.top, head, for: .scrollContent)
+      .scrollPosition($place, anchor: .top)
+      .onAppear(perform: resume)
+      // A fold gives a card that stays another width, and may leave it no room to scroll until the next.
+      .onScrollGeometryChange(for: CGFloat.self) { $0.containerSize.width } action: { _, _ in resume() }
+      // Chosen anew while it still stood beside the last one.
+      .onChange(of: active) { if active, places.rows[tile.id] == nil { place.scrollTo(edge: .top) } }
+      .onScrollPhaseChange { before, _ in
+        if before == .interacting || before == .decelerating { places.rows[tile.id] = place.viewID(type: String.self) }
+      }
       .scrollIndicators(.hidden)
       .scrollBounceBehavior(.basedOnSize)
       .scrollDisabled(holding)
   }
 
+  private func resume() {
+    if let row = places.rows[tile.id] { place.scrollTo(id: row, anchor: .top) }
+  }
+
   private var page: some View {
     // In place the largest card, with both its peaks and its buttons, just fits.
-    CardRows(clock: clock, side: side, foot: foot, spacing: close == nil ? 16 : 12) {
+    CardRows(clock: clock, side: side, foot: foot, spacing: spacing) {
       HStack(spacing: 12) {
         if let back {
           Button { pick(back.id) } label: { Label(back.name, systemImage: "chevron.backward") }
@@ -1217,10 +1244,12 @@ private struct OpenedTile: View {
           Button(role: .close, action: close).buttonStyle(.bordered).buttonBorderShape(.circle).labelStyle(.iconOnly).controlSize(.large).tint(.secondary)
         }
       }
-      if tile.held.isEmpty { reading } else { grid }
+      .id("name")
+      if tile.held.isEmpty { content } else { grid }
     }
+    // One that holds others is read by those.
+    .scrollTargetLayout(isEnabled: tile.held.isEmpty)
     .frame(maxWidth: .infinity, alignment: .topLeading)
-    .padding(.top, 20)
     .padding(.bottom, foot)
     .padding(.horizontal, side)
   }
@@ -1244,12 +1273,13 @@ private struct OpenedTile: View {
         .accessibilityLabel(held.spoken)
       }
     }
+    .scrollTargetLayout()
   }
 
   @ViewBuilder
-  private var reading: some View {
-    number(tile.figure, tile.words, height: 84).foregroundStyle(tile.tone)
-    if let cause = tile.cause { Text(cause.isEmpty ? " " : cause).font(.body.weight(.medium)).lineLimit(4) }
+  private var content: some View {
+    number(tile.figure, tile.words, height: 84).foregroundStyle(tile.tone).id("figure")
+    if let cause = tile.cause { Text(cause.isEmpty ? " " : cause).font(.body.weight(.medium)).lineLimit(4).id("cause") }
     if !tile.facts.isEmpty {
       VStack(spacing: 8) {
         ForEach(tile.facts, id: \.label) { fact in
@@ -1257,9 +1287,11 @@ private struct OpenedTile: View {
             .font(.subheadline)
         }
       }
+      .id("facts")
     }
     if tile.counted != true, !tile.hours.isEmpty {
       OpenedDay(hours: tile.hours, color: tile.color, height: 48, peak: tile.peak, title: "Last 24 hours", activeCard: active, holding: $holding)
+        .id("day")
     }
     ForEach(tile.measures, id: \.words) { measure in
       HStack(spacing: 8) {
@@ -1267,8 +1299,10 @@ private struct OpenedTile: View {
         valued(measure.words, measure.figure)
       }
       .font(.headline)
+      .id(measure.words)
       if !measure.hours.isEmpty {
         OpenedDay(hours: measure.hours, color: tile.color, height: 36, peak: measure.peak, title: measure.words, activeCard: active, holding: $holding)
+          .id("\(measure.words) day")
       }
     }
     if let parts = tile.parts, !parts.isEmpty { shares(parts) }
@@ -1284,6 +1318,7 @@ private struct OpenedTile: View {
       }
       .buttonBorderShape(.capsule)
       .controlSize(.large)
+      .id("acts")
     }
   }
 
@@ -1300,19 +1335,19 @@ private struct OpenedTile: View {
 
   // Who took how much: a line each, its bar under its name.
   private func shares(_ parts: [WallTile.Part]) -> some View {
-    VStack(spacing: 14) {
-      // Two of them can share a name.
-      ForEach(Array(parts.enumerated()), id: \.offset) { _, part in
-        HStack(spacing: 12) {
-          if let icon = part.icon { TileIcon(icon: icon, side: 28) }
-          VStack(spacing: 4) {
-            valued(part.name, part.value).font(.callout)
-            ShareBar(share: part.share, color: part.color ?? tile.color).frame(height: 8)
-          }
+    // Two of them can share a name.
+    ForEach(Array(parts.enumerated()), id: \.offset) { at, part in
+      HStack(spacing: 12) {
+        if let icon = part.icon { TileIcon(icon: icon, side: 28) }
+        VStack(spacing: 4) {
+          valued(part.name, part.value).font(.callout)
+          ShareBar(share: part.share, color: part.color ?? tile.color).frame(height: 8)
         }
-        .padding(.top, part.apart == true ? 10 : 0)
-        .accessibilityElement(children: .combine)
       }
+      // 14 apart, and more before another whole.
+      .padding(.top, at == 0 ? 0 : 14 - spacing + (part.apart == true ? 10 : 0))
+      .accessibilityElement(children: .combine)
+      .id("part \(at)")
     }
   }
 

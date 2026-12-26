@@ -11,7 +11,6 @@ import {
 	HashSet,
 	Layer,
 	Option,
-	Order,
 	Predicate,
 	Result,
 	Schema,
@@ -337,9 +336,7 @@ function* makeReader() {
 		document: {readonly isPhoto: boolean; readonly markdown: string; readonly pictures: readonly Image[]},
 		step: Step
 	) {
-		const tags = yield* Effect.mapError(notes.tagEntries(), cause =>
-			NotesError.make({cause: Option.some(cause), message: 'The tags in use could not be read.'})
-		)
+		const tags = yield* notes.tags
 		const views = yield* viewsOf(document.pictures)
 		// A shared photo, or a post of photos, is all its note holds, so it is never filed unseen.
 		if (document.isPhoto && Array.isReadonlyArrayEmpty(views.shown)) return yield* unreadablePhoto()
@@ -350,19 +347,16 @@ function* makeReader() {
 		})
 		const organization = yield* step(
 			'organize',
-			// Its answer files by the tags in use, so one given before a tag split is not taken again.
-			[asked.markdown, ...hashes, ...pipe(tags, Array.map(Struct.get('name')), Array.sort(Order.String))],
+			// Its answer files by the tags there are, so one given before another was added is not taken again.
+			[asked.markdown, ...hashes, ...Array.map(tags, Struct.get('name'))],
 			Organization,
 			organizer.organize({document: asked.markdown, pictures, tags})
 		)
-		return {
-			offered: Array.map(tags, Struct.get('name')),
-			// It places only what it was shown.
-			organization: Organization.make({
-				...Struct.omit(organization, []),
-				note: renumberPictures(organization.note, asked.numbers)
-			})
-		}
+		// It places only what it was shown.
+		return Organization.make({
+			...Struct.omit(organization, []),
+			note: renumberPictures(organization.note, asked.numbers)
+		})
 	})
 
 	// The note's own words and saved photo, or its link read whole with the pages it leads to.
@@ -479,9 +473,9 @@ function* makeReader() {
 				})
 			)
 			yield* notes.read(note.id, {
-				...(yield* written(document, step)),
 				author: document.author,
 				document: document.markdown,
+				organization: yield* written(document, step),
 				// A shared photo is saved already.
 				pictures: Option.isSome(note.file) ? [] : document.pictures,
 				text: note.text
@@ -499,7 +493,7 @@ function* makeReader() {
 				pictures
 			}
 			yield* notes.rewrite(id, {
-				...(yield* written(document, stepOf(id))),
+				organization: yield* written(document, stepOf(id)),
 				shapes: Array.map(pictures, picture => shapeOf(picture.bytes))
 			})
 		})

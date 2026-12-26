@@ -7,19 +7,14 @@ import {SqlModel, SqlSchema} from 'effect/sql'
 
 import type {newNote} from './changes.ts'
 import {wordsWith} from './changes.ts'
-import {NamedTag, Note, NoteAnswer, NoteId, NoteTag, NotesError, RetiredNote, Tag, TagEntry} from './contract.ts'
-import type {Folder, Capture, Failure, Organization, TagName} from './contract.ts'
+import {Note, NoteAnswer, NoteId, NoteTag, NotesError, RetiredNote, Tag} from './contract.ts'
+import type {Folder, Capture, Failure, Organization} from './contract.ts'
 import {indexNotes} from './migrations.ts'
 import type {Staged} from './pictures.ts'
 import {pictureRows} from './pictures.ts'
 import type {Runs} from './runs.ts'
 
-import {reconcileOrganization} from '#tags/tags.ts'
-
 const CHANGED = {notes: []}
-
-// What the organizer answered, and the tags in use when it did.
-type Filing = {readonly offered: readonly TagName[]; readonly organization: Organization}
 
 export function asStorageNotesError(
 	cause:
@@ -69,24 +64,11 @@ export const noteWrites = Effect.fnUntraced(function* (sql: SqlClient.SqlClient,
 		Request: RetiredNote.insert,
 		execute: row => sql`INSERT OR REPLACE INTO ${sql(RetiredNote.table)} ${sql.insert(row)}`
 	})
-	// Tags in use, most used first, with their definitions.
-	const listTagEntries = SqlSchema.findAll({
+	// Every tag, those Stash starts with first.
+	const listTags = SqlSchema.findAll({
 		Request: Schema.Void,
-		Result: TagEntry,
-		execute: () => sql`
-				SELECT tags.name, tags.definition, count(*) AS count
-				FROM note_tags JOIN tags ON tags.name = note_tags.tag JOIN notes ON notes.id = note_tags.noteId
-				GROUP BY tags.name
-				ORDER BY count DESC, tags.name
-			`
-	})
-	// A tag keeps the definition it was first given; one first used without a definition takes the next it is given.
-	const defineTags = SqlSchema.void({
-		Request: Schema.NonEmptyArray(NamedTag),
-		execute: tags => sql`
-				INSERT INTO ${sql(Tag.table)} ${sql.insert(tags)}
-				ON CONFLICT (name) DO UPDATE SET definition = coalesce(definition, excluded.definition)
-			`
+		Result: Tag,
+		execute: () => sql`SELECT * FROM ${sql(Tag.table)} ORDER BY rowid`
 	})
 	const pictures = pictureRows(sql)
 	const insertNoteTags = SqlSchema.void({
@@ -105,16 +87,6 @@ export const noteWrites = Effect.fnUntraced(function* (sql: SqlClient.SqlClient,
 		const last = (yield* latestRead()).readAt
 		if (Option.isNone(last)) return now
 		return DateTime.max(now, DateTime.add(last.value, {milliseconds: 1}))
-	})
-	const filed = SqlSchema.findOneOption({
-		Request: NoteId,
-		Result: NoteTag.select.mapFields(Struct.pick(['tag'])),
-		execute: id => sql`SELECT tag FROM ${sql(NoteTag.table)} WHERE noteId = ${id} LIMIT 1`
-	})
-	const tagNames = SqlSchema.findAll({
-		Request: Schema.Void,
-		Result: Tag.select.mapFields(Struct.pick(['name'])),
-		execute: () => sql`SELECT name FROM ${sql(Tag.table)}`
 	})
 
 	const findNote = flow(
@@ -159,76 +131,61 @@ export const noteWrites = Effect.fnUntraced(function* (sql: SqlClient.SqlClient,
 		return true
 	}, Reactivity.mutation(CHANGED))
 
-	// The tags the organizer chose; none where one was split meanwhile, which is asked again, so the tag does not come back beside its halves.
-	const tagsFor = Effect.fnUntraced(function* (input: Filing) {
-		const known = Array.map(yield* tagNames(), Struct.get('name'))
-		const split = Array.difference(input.offered, known)
-		const tags = reconcileOrganization(input.organization, [...input.offered, ...known])
-		const chosen = Array.map(tags, Struct.get('name'))
-		return Option.liftPredicate(tags, () => Array.isReadonlyArrayEmpty(Array.intersection(chosen, split)))
-	})
-	function fileUnder(id: NoteId, tags: readonly NamedTag[]) {
-		return Array.match(tags, {
+	// What the organizer made of a note, filed under its tags. Its rules wait for the pages of those to take them.
+	const settle = Effect.fnUntraced(function* (
+		read: {author: Option.Option<string>; document: Option.Option<string>; id: NoteId},
+		organization: Organization
+	) {
+		const readAt = yield* asNotesError(nextReadAt)
+		yield* sql`DELETE FROM ${sql(NoteTag.table)} WHERE noteId = ${read.id}`
+		yield* Array.match(organization.tags, {
 			onEmpty: () => Effect.void,
-			onNonEmpty: named =>
-				Effect.andThen(
-					defineTags(named),
-					insertNoteTags(Array.map(named, (entry, position) => ({noteId: id, position, tag: entry.name})))
-				)
+			onNonEmpty: tags => insertNoteTags(Array.map(tags, (tag, position) => ({noteId: read.id, position, tag})))
 		})
-	}
+		yield* updateRead({
+			...Struct.pick(organization, ['summary', 'title']),
+			...Struct.pick(read, ['author', 'document', 'id']),
+			lessons: Option.some(organization.lessons),
+			note: Option.some(organization.note),
+			readAt: Option.some(readAt)
+		})
+		yield* reindex(read.id)
+		// Saved, the note needs none of the answers it was made from.
+		yield* sql`DELETE FROM ${sql(NoteAnswer.table)} WHERE noteId = ${read.id}`
+	})
 
-	// The note read whole: its document, pictures, tags and their definitions land together, after which its old pictures, whose folder this answers, go.
+	// The note read whole: its document, pictures and tags land together, after which its old pictures, whose folder this answers, go.
 	const writeRead = Effect.fnUntraced(function* (
 		id: NoteId,
-		input: {author: Option.Option<string>; document: string; pictures: Option.Option<Staged>; text: string} & Filing
+		input: {
+			author: Option.Option<string>
+			document: string
+			organization: Organization
+			pictures: Option.Option<Staged>
+			text: string
+		}
 	) {
 		const note = Option.getOrUndefined(yield* findNote(id))
 		// Its words are all that can have changed since then, and that change asked for a read of its own while it waited.
 		if (note?.text !== input.text) return Option.none<Folder>()
-		const readAt = yield* asNotesError(nextReadAt)
-		// Only a new save is filed by the organizer: one read again stays under the tags it has by now, also where one split during the read.
-		if (Option.isNone(yield* filed(id))) {
-			const tags = yield* tagsFor(input)
-			if (Option.isNone(tags)) {
-				yield* organizeLater(id)
-				return Option.none<Folder>()
-			}
-			yield* fileUnder(id, tags.value)
-		}
 		// A shared photo is kept only once, so a read never replaces it.
 		const previous = yield* Option.isSome(note.file) ? Effect.succeedNone : pictures.replace(note, input.pictures)
-		yield* updateRead({
-			author: Option.orElse(input.author, () => note.author),
-			document: Option.some(input.document),
-			id,
-			lessons: Option.some(input.organization.lessons),
-			note: Option.some(input.organization.note),
-			readAt: Option.some(readAt),
-			summary: input.organization.summary,
-			title: input.organization.title
-		})
-		yield* reindex(id)
-		// Saved, the note needs none of the answers it was made from.
-		yield* sql`DELETE FROM ${sql(NoteAnswer.table)} WHERE noteId = ${id}`
+		yield* settle(
+			{author: Option.orElse(input.author, () => note.author), document: Option.some(input.document), id},
+			input.organization
+		)
 		return previous
 	}, Reactivity.mutation(CHANGED))
 
-	// The note of one read before Stash wrote any, with a new title and sentence and filed afresh. Its rules stay, as its tags' pages have taken them. One read again or deleted meanwhile is left alone.
+	// The note of one read before Stash wrote any, its page as it was. One read again or deleted meanwhile is left alone.
 	const writeAgain = Effect.fnUntraced(function* (
 		id: NoteId,
-		input: {shapes: readonly Option.Option<number>[]} & Filing
+		input: {organization: Organization; shapes: readonly Option.Option<number>[]}
 	) {
-		const waits = Option.exists(yield* findNote(id), note => note.status === 'ready' && Option.isNone(note.note))
-		const tags = yield* tagsFor(input)
-		if (!waits || Option.isNone(tags)) return
-		yield* sql`DELETE FROM ${sql(NoteTag.table)} WHERE noteId = ${id}`
-		yield* fileUnder(id, tags.value)
+		const note = Option.getOrUndefined(yield* findNote(id))
+		if (note?.status !== 'ready' || Option.isSome(note.note)) return
 		yield* pictures.measure(id, input.shapes)
-		yield* sql`UPDATE notes SET ${sql.update(Struct.pick(input.organization, ['note', 'summary', 'title']))}, retries = 0
-			WHERE id = ${id}`
-		yield* reindex(id)
-		yield* sql`DELETE FROM ${sql(NoteAnswer.table)} WHERE noteId = ${id}`
+		yield* settle(note, input.organization)
 	}, Reactivity.mutation(CHANGED))
 
 	return {
@@ -273,7 +230,7 @@ export const noteWrites = Effect.fnUntraced(function* (sql: SqlClient.SqlClient,
 		leaveUnwritten: Effect.fnUntraced(function* (id: NoteId) {
 			yield* sql`UPDATE notes SET retries = retries + 1 WHERE id = ${id} AND status = 'ready' AND note IS NULL`
 		}, Reactivity.mutation(CHANGED)),
-		listTagEntries,
+		listTags,
 		pictures,
 		// The note read whole lands together or not at all, and watchers hear of it once it commits; a note removed meanwhile stays removed.
 		read: (id: NoteId, input: Parameters<typeof writeRead>[1]) =>

@@ -5,6 +5,65 @@ import type {Statement} from 'effect/sql'
 
 import {searchable} from './shared.ts'
 
+// The wide tags every note is filed under, in the order the wall's bar shows them.
+const WIDE = [
+	{
+		definition:
+			'Working with AI: prompts, agent rules and skills, checking and merging what agents write, models, prices, agent apps and MCP. Not software that only happens to be used by agents (software).',
+		name: 'ai',
+		symbol: 'sparkles'
+	},
+	{
+		definition:
+			'Building a screen: app layouts, components, forms, dashboards, pricing pages, wording, CSS, accessibility. Not whole websites or styles to admire (inspiration).',
+		name: 'interface',
+		symbol: 'macwindow'
+	},
+	{
+		definition:
+			'Looks to borrow: websites, portfolios, trends, visual styles, logos, icons, illustration, 3D and AI-made art, and galleries of them. Not palettes or fonts (colors-fonts), nor how a component works (interface).',
+		name: 'inspiration',
+		symbol: 'photo.on.rectangle.angled'
+	},
+	{
+		definition: 'Palettes, colour pairs, gradients, contrast, typefaces and font pairings to pick from.',
+		name: 'colors-fonts',
+		symbol: 'paintpalette'
+	},
+	{
+		definition:
+			'Software and how it is built: languages, libraries, tests, databases, hosting, architecture, and apps worth using. Not AI tools or how to work with agents (ai).',
+		name: 'software',
+		symbol: 'chevron.left.forwardslash.chevron.right'
+	},
+	{
+		definition:
+			'Getting users, income and jobs: marketing, pricing psychology, sales, emails, CVs, interviews, habits.',
+		name: 'growth',
+		symbol: 'chart.line.uptrend.xyaxis'
+	}
+] as const
+
+// The wide tag that takes the notes and the rules of each narrow one.
+const TAKEN = [
+	{old: 'agent-steering', wide: 'ai'},
+	{old: 'agent-tools', wide: 'ai'},
+	{old: 'ai-coding', wide: 'ai'},
+	{old: 'ai-models', wide: 'ai'},
+	{old: 'color', wide: 'colors-fonts'},
+	{old: 'design-trends', wide: 'inspiration'},
+	{old: 'design-workflow', wide: 'interface'},
+	{old: 'engineering', wide: 'software'},
+	{old: 'gaming', wide: 'software'},
+	{old: 'generative-art', wide: 'inspiration'},
+	{old: 'growth', wide: 'growth'},
+	{old: 'interface', wide: 'interface'},
+	{old: 'prompting', wide: 'ai'},
+	{old: 'typography', wide: 'colors-fonts'},
+	{old: 'ui-patterns', wide: 'interface'},
+	{old: 'web-showcase', wide: 'inspiration'}
+] as const
+
 // The tags every note starts from, each with what belongs under it.
 const SEEDED = {
 	'ai-coding': 'Coding with AI assistants and agents: workflows, tools, MCP, reviews and automation around them.',
@@ -198,6 +257,56 @@ export const migrations = {
 	'0034_picture_shapes': Effect.gen(function* () {
 		const sql = yield* SqlClient.SqlClient
 		yield* sql`ALTER TABLE note_pictures ADD COLUMN shape REAL`
+	}),
+	// Six wide tags take the notes and the pages of the narrow ones. A note keeps the first two its own lead to; a page keeps every rule, and the AI then puts them under headings.
+	'0035_wide_tags': Effect.gen(function* () {
+		const sql = yield* SqlClient.SqlClient
+		yield* sql`CREATE TEMP TABLE taken (old TEXT PRIMARY KEY, wide TEXT NOT NULL)`
+		yield* sql`INSERT INTO taken ${sql.insert(TAKEN)}`
+		yield* sql`
+			CREATE TEMP TABLE filed AS
+			SELECT noteId, wide, row_number() OVER (PARTITION BY noteId ORDER BY min(position)) - 1 AS position
+			FROM note_tags JOIN taken ON old = tag GROUP BY noteId, wide
+		`
+		// The rules of the pages and those no page has taken yet, each once with every note that taught it.
+		yield* sql`
+			CREATE TEMP TABLE kept AS
+			WITH said AS (
+				SELECT wide, json_extract(rules.value, '$.rule') AS rule, notes.value AS note
+				FROM pages JOIN taken ON old = tag, json_each(pages.rules) AS rules, json_each(rules.value, '$.notes') AS notes
+				UNION
+				SELECT wide, json_extract(lessons.value, '$.rule'), notes.id
+				FROM taken JOIN tags ON tags.name = old JOIN note_tags ON note_tags.tag = old JOIN notes ON notes.id = noteId,
+					json_each(notes.lessons) AS lessons
+				WHERE notes.readAt > coalesce(tags.writtenAt, 0)
+			)
+			SELECT wide, json_group_array(json_object('heading', '', 'notes', json(notes), 'rule', rule)) AS rules
+			FROM (SELECT wide, rule, json_group_array(note) AS notes FROM said GROUP BY wide, rule) GROUP BY wide
+		`
+		yield* sql`DELETE FROM note_tags`
+		yield* sql`DELETE FROM pages WHERE tag IN (SELECT old FROM taken)`
+		yield* sql`DROP TABLE tags`
+		yield* sql`
+			CREATE TABLE tags (
+				name TEXT PRIMARY KEY,
+				definition TEXT NOT NULL,
+				symbol TEXT NOT NULL,
+				writtenAt INTEGER
+			) STRICT
+		`
+		yield* sql`INSERT INTO tags ${sql.insert(WIDE)}`
+		yield* sql`UPDATE tags SET writtenAt = (SELECT max(readAt) FROM notes)`
+		yield* sql`INSERT INTO pages (tag, rules) SELECT wide, rules FROM kept`
+		yield* sql`INSERT INTO note_tags (noteId, position, tag) SELECT noteId, position, wide FROM filed WHERE position < 2`
+		yield* sql`
+			UPDATE note_search SET tags = coalesce((
+				SELECT group_concat(tag, ' ') FROM note_tags JOIN notes ON notes.id = noteId WHERE notes.rowid = note_search.rowid
+			), '')
+		`
+		yield* Effect.forEach(['taken', 'filed', 'kept'], table => sql`DROP TABLE ${sql(table)}`, {
+			concurrency: 1,
+			discard: true
+		})
 	}),
 	// The note the AI writes of a post, before the long document it is read without. Those read earlier have none, and wait for theirs.
 	'0036_written_notes': Effect.gen(function* () {

@@ -120,7 +120,6 @@ const start = Effect.fnUntraced(function* (
 						const name = yield* Ref.get(tag)
 						yield* Effect.flatten(Ref.getAndSet(meanwhile, Effect.void))
 						return Organization.make({
-							definitions: [],
 							lessons: [],
 							note: 'Everything it says',
 							summary: 'Summary',
@@ -163,6 +162,7 @@ const start = Effect.fnUntraced(function* (
 			)
 		}),
 		sql,
+		tags: Effect.map(sql`SELECT tag FROM note_tags`.values, Array.flatten),
 		until: (met: (note: Note) => boolean, id: NoteId = FIRST) =>
 			sql.reactive(['notes'], notes.get(id)).pipe(Stream.filter(met), Stream.runHead, Effect.flatMap(Effect.fromOption))
 	}
@@ -182,7 +182,7 @@ it.layer(NodeServices.layer)(test => {
 			}
 			assert.deepStrictEqual(yield* Ref.get(server.reads), [POST, DOCS])
 			assert.deepStrictEqual(yield* Ref.get(server.budgets), [29, 28])
-			assert.deepStrictEqual(Array.map(yield* server.notes.tagEntries(), Struct.get('name')), ['interface'])
+			assert.deepStrictEqual(yield* server.tags, ['interface'])
 		})
 	)
 
@@ -399,65 +399,6 @@ it.layer(NodeServices.layer)(test => {
 	)
 
 	test.effect(
-		'keeps a note under the tag it was moved to while it was read',
-		Effect.fnUntraced(function* () {
-			const server = yield* start(yield* Ref.make(0), yield* Ref.make('interface'))
-			yield* server.notes.capture(Capture.make({id: FIRST, text: POST}))
-			const first = yield* server.settled()
-			// Splitting a tag moves the notes it holds.
-			yield* Ref.set(
-				server.meanwhile,
-				pipe(
-					server.sql`INSERT INTO tags (name) VALUES ('layout')`,
-					Effect.andThen(server.sql`UPDATE note_tags SET tag = 'layout'`),
-					Effect.mapError(() => GONE)
-				)
-			)
-			yield* server.reader.readWhole(first)
-			assert.deepStrictEqual(Array.map(yield* server.notes.tagEntries(), Struct.get('name')), ['layout'])
-		})
-	)
-
-	test.effect(
-		'files a new note again when the tag chosen for it was split meanwhile',
-		Effect.fnUntraced(function* () {
-			const tag = yield* Ref.make('interface')
-			const server = yield* start(yield* Ref.make(0), tag)
-			yield* server.notes.capture(Capture.make({id: SECOND, text: 'Grid layouts'}))
-			yield* server.settled(0, SECOND)
-			yield* Ref.set(
-				server.meanwhile,
-				pipe(
-					server.sql`INSERT INTO tags (name) VALUES ('layout')`,
-					Effect.andThen(server.sql`UPDATE note_tags SET tag = 'layout'`),
-					Effect.andThen(server.sql`DELETE FROM tags WHERE name = 'interface'`),
-					Effect.andThen(Ref.set(tag, 'layout')),
-					Effect.mapError(() => GONE)
-				)
-			)
-			// Another spelling of the tag it was offered is that tag.
-			yield* Ref.set(tag, 'interfaces')
-			yield* server.notes.capture(Capture.make({id: FIRST, text: POST}))
-			assert.strictEqual((yield* server.settled()).status, 'ready')
-			const tags = yield* server.notes.tagEntries()
-			assert.deepStrictEqual(Array.map(tags, Struct.pick(['count', 'name'])), [{count: 2, name: 'layout'}])
-		})
-	)
-
-	test.effect(
-		'files a new note once when the last note under its tag is deleted meanwhile',
-		Effect.fnUntraced(function* () {
-			const server = yield* start(yield* Ref.make(0), yield* Ref.make('interface'))
-			yield* server.notes.capture(Capture.make({id: SECOND, text: 'Grid layouts'}))
-			yield* server.settled(0, SECOND)
-			yield* Ref.set(server.meanwhile, server.notes.remove(SECOND))
-			yield* server.notes.capture(Capture.make({id: FIRST, text: POST}))
-			assert.strictEqual((yield* server.settled()).status, 'ready')
-			assert.deepStrictEqual(yield* Ref.get(server.reads), [POST, DOCS])
-		})
-	)
-
-	test.effect(
 		'never asks a removed post again and never reports it as out of retries',
 		Effect.fnUntraced(function* () {
 			const removed = NotesError.make({message: 'The post was removed.', reason: Option.some('Removed')})
@@ -475,7 +416,7 @@ it.layer(NodeServices.layer)(test => {
 	)
 
 	test.effect(
-		'keeps a note’s tags when it is read again, with its pictures, and the note as it was when its post is gone',
+		'files a note anew when it is read again, with its pictures, and leaves it as it was when its post is gone',
 		Effect.fnUntraced(function* () {
 			const failing = yield* Ref.make(0)
 			const tag = yield* Ref.make('interface')
@@ -485,7 +426,7 @@ it.layer(NodeServices.layer)(test => {
 			yield* Ref.set(tag, 'growth')
 			yield* server.reader.readWhole(first)
 			assert.deepStrictEqual((yield* server.notes.picture(FIRST, 0)).image.bytes, new Uint8Array([7]))
-			assert.deepStrictEqual(Array.map(yield* server.notes.tagEntries(), Struct.get('name')), ['interface'])
+			assert.deepStrictEqual(yield* server.tags, ['growth'])
 			yield* Ref.set(failing, 1)
 			assert.strictEqual((yield* Effect.flip(server.reader.readWhole(first))).message, GONE.message)
 			const kept = yield* server.notes.get(FIRST)

@@ -17,7 +17,7 @@ import {
 	pipe
 } from 'effect'
 
-import {AsyncResult, Atom, AtomRpc} from 'effect/reactivity'
+import {Atom, AtomRpc} from 'effect/reactivity'
 import {Command} from 'effect/ui'
 
 import {Shell} from '@deslop/runtime/client/shell'
@@ -25,7 +25,7 @@ import {deviceView} from '@deslop/runtime/client/snapshot'
 import {RpcStream} from '@deslop/runtime/shared/rpc'
 import {WallRoute} from '@deslop/runtime/shared/wall'
 
-import {NoteId, NotePage, NoteTile, NotesRpcs} from '#notes/contract.ts'
+import {NoteId, NotePage, NoteTile, NotesRpcs, TagMark} from '#notes/contract.ts'
 import type {NotesError} from '#notes/contract.ts'
 
 // How many notes open offline, so that their copy stays inside what a device saves.
@@ -47,10 +47,11 @@ export class Refused extends Schema.Class<Refused, {readonly brand: unique symbo
 	text: Schema.String
 }) {}
 
-// The notes and the revision that names them.
-class List extends Schema.Class<List, {readonly brand: unique symbol}>('stash/List')({
+// The notes, the revision that names them and every tag.
+export class List extends Schema.Class<List, {readonly brand: unique symbol}>('stash/List')({
 	notes: Schema.Array(NoteTile),
-	revision: Schema.String
+	revision: Schema.String,
+	tags: Schema.Array(TagMark)
 }) {}
 
 // What a device keeps: the list, and what the notes opened last say, the latest first.
@@ -62,7 +63,7 @@ class Copy extends Schema.Class<Copy, {readonly brand: unique symbol}>('stash/Co
 		const listed = HashSet.fromIterable<string>(Array.map(list.notes, Struct.get('id')))
 		const kept = Option.match(previous, {onNone: Record.empty<string, NotePage>, onSome: Struct.get('pages')})
 		return Copy.make({
-			list: List.make({notes: Array.take(list.notes, OFFLINE_NOTES), revision: list.revision}),
+			list: List.make({...Struct.pick(list, ['revision', 'tags']), notes: Array.take(list.notes, OFFLINE_NOTES)}),
 			pages: pipe(
 				// The opened one stands first with what it says now.
 				{...opened, ...kept, ...opened},
@@ -99,7 +100,7 @@ const makeReads = Effect.fnUntraced(function* () {
 				const before = Option.match(MutableRef.get(held), {onNone: Array.empty<NoteTile>, onSome: Struct.get('notes')})
 				const after = List.make({
 					notes: Option.getOrElse(event.notes, Function.constant(before)),
-					revision: event.revision
+					...Struct.pick(event, ['revision', 'tags'])
 				})
 				MutableRef.set(held, Option.some(after))
 				return after
@@ -134,10 +135,7 @@ const makeReads = Effect.fnUntraced(function* () {
 	return {
 		account: shell.account,
 		capture: (id: NoteId, text: string) => shell.write(Client, call => call('notes.capture', {id, text})),
-		notes: Atom.map(
-			saved.read(list, copy => Option.some(copy.list)),
-			AsyncResult.map(Struct.get('notes'))
-		),
+		notes: saved.read(list, copy => Option.some(copy.list)),
 		page: Atom.family((id: NoteId) => saved.read(pageAtoms(id), copy => Record.get(copy.pages, id))),
 		remove: (id: NoteId) => shell.write(Client, call => call('notes.remove', {id})),
 		retry: (id: NoteId) => shell.write(Client, call => call('notes.retry', {id}))

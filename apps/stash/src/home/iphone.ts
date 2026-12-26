@@ -80,7 +80,8 @@ function grid(
 	return tileList<never>({
 		accent: APP_TINTS.stash[theme.scheme],
 		choose: screen.askNamed,
-		key: 'saves',
+		// A wall of its own for each kind starts at its own top, however far down the other was.
+		key: screen.kind,
 		open: screen.chosen,
 		shape: {walls: held.walls},
 		tiles: held.tiles
@@ -203,6 +204,11 @@ export function StashPhone(h: PhoneHost, screen: StashScreen) {
 						Option.getOrUndefined(Option.map(screen.question, question => systemQuestion(system, question))) ??
 						accountAlert(system, screen.accountSignOut),
 					retry: screen.retry,
+					sidebar: {
+						items: Array.map(screen.kinds, kind => ({count: 0, id: kind.id, symbol: kind.symbol, title: kind.label})),
+						open: screen.chooseKind,
+						selected: screen.kind
+					},
 					writes: screen.writes
 				})
 			)

@@ -86,7 +86,6 @@ const serve = Effect.fnUntraced(function* (
 							return yield* Effect.never
 						}
 						return Organization.make({
-							definitions: [],
 							lessons: [],
 							note: '',
 							summary: 'Summary',

@@ -34,7 +34,11 @@ export type NoteId = typeof NoteId.Type
 export const NoteId = pipe(Schema.String, Schema.check(Schema.isUUID()), Schema.brand('NoteId'))
 
 export type TagName = typeof TagName.Type
-export const TagName = pipe(Schema.NonEmptyString.check(Schema.isMaxLength(40)), Schema.brand('TagName'))
+// Lowercase, one word or some joined by hyphens, as `#tag` finds it.
+export const TagName = pipe(
+	Schema.String.check(Schema.isPattern(/^[a-z0-9]+(?:-[a-z0-9]+)*$/u), Schema.isMaxLength(40)),
+	Schema.brand('TagName')
+)
 
 export type Source = typeof Source.Type
 export const Source = Schema.Literals(['TikTok', 'X', 'YouTube', 'Website', 'Note'])
@@ -142,10 +146,50 @@ export class NoteTile extends Schema.Class<NoteTile, {readonly brand: unique sym
 	}
 }
 
-// The notes newest first, left out for a reader that holds them already, and the revision that names the list.
+// The icons a tag can have: the first are those of the tags Stash starts with, the others wait for one the AI adds.
+export const TagSymbol = Schema.Literals([
+	'sparkles',
+	'macwindow',
+	'photo.on.rectangle.angled',
+	'paintpalette',
+	'chevron.left.forwardslash.chevron.right',
+	'chart.line.uptrend.xyaxis',
+	'airplane',
+	'banknote',
+	'book.closed.fill',
+	'cpu',
+	'film',
+	'fork.knife',
+	'gamecontroller',
+	'globe',
+	'heart',
+	'house',
+	'leaf',
+	'lock',
+	'music.note'
+])
+
+// A tag and what belongs under it. None is ever split, joined or renamed.
+export class Tag extends Model.Class<Tag>('Tag')({
+	definition: Schema.NonEmptyString.check(Schema.isMaxLength(240)),
+	name: TagName,
+	symbol: TagSymbol,
+	// The read time of the newest note its page has taken.
+	writtenAt: Model.FieldOption(Schema.DateTimeUtcFromMillis)
+}) {
+	static readonly table = 'tags'
+}
+
+// A tag as the wall's bar shows it.
+export class TagMark extends Schema.Class<TagMark, {readonly brand: unique symbol}>('stash/TagMark')(
+	Struct.pick(Tag.fields, ['name', 'symbol'])
+) {}
+
+// The notes newest first, left out for a reader that holds them already, the revision that names the list, and every tag.
 export class NotesEvent extends Schema.Class<NotesEvent, {readonly brand: unique symbol}>('stash/NotesEvent')({
 	notes: Schema.OptionFromNullOr(Schema.Array(NoteTile)),
-	revision: Schema.String
+	revision: Schema.String,
+	tags: Schema.Array(TagMark)
 }) {}
 
 // What a note says once it is opened, and the shape of each of its pictures, by their place.
@@ -187,12 +231,6 @@ export class RetiredNote extends Model.Class<RetiredNote>('RetiredNote')({
 	static readonly table = 'retired_notes'
 }
 
-// A tag and what belongs under it, as the AI defines it.
-export class TagDefinition extends Schema.Class<TagDefinition, {readonly brand: unique symbol}>('stash/TagDefinition')({
-	definition: Schema.NonEmptyString.check(Schema.isMaxLength(240)),
-	tag: TagName
-}) {}
-
 export class Image extends Schema.Class<Image, {readonly brand: unique symbol}>('stash/Image')({
 	bytes: Schema.Uint8Array,
 	type: ImageType
@@ -200,21 +238,6 @@ export class Image extends Schema.Class<Image, {readonly brand: unique symbol}>(
 
 // A picture as the AI sees it, by its place in the document.
 export class Picture extends Image.extend<Picture>('stash/Picture')({position: Schema.Int}) {}
-
-// A tag and what belongs under it, so the AI reuses tags by meaning; the definition is the first one the tag was given.
-export class Tag extends Model.Class<Tag>('Tag')({
-	definition: Model.FieldOption(TagDefinition.fields.definition),
-	name: TagName,
-	// The read time of the newest note its page has taken.
-	writtenAt: Model.FieldOption(Schema.DateTimeUtcFromMillis)
-}) {
-	static readonly table = 'tags'
-}
-
-// A tag as the organizer names and defines it.
-export class NamedTag extends Schema.Class<NamedTag, {readonly brand: unique symbol}>('stash/NamedTag')(
-	Struct.pick(Tag.fields, ['definition', 'name'])
-) {}
 
 // Old documents own their note id's directory. New ones own a fresh directory per read.
 export type Folder = typeof Folder.Type
@@ -251,19 +274,16 @@ export class Extraction extends Schema.Class<Extraction, {readonly brand: unique
 	video: Schema.OptionFromOptionalKey(Schema.String)
 }) {}
 
-// A tag in use and how many notes carry it, so the AI reuses tags by meaning instead of by name.
-export class TagEntry extends NamedTag.extend<TagEntry>('stash/TagEntry')({count: Schema.Int}) {}
-
 export class Organization extends Schema.Class<Organization, {readonly brand: unique symbol}>('stash/Organization')({
-	definitions: Schema.Array(TagDefinition),
 	lessons: Schema.Array(Lesson).check(Schema.isMaxLength(6)),
 	note: Schema.String,
 	summary: Schema.String.check(Schema.isMaxLength(400)),
-	tags: Schema.Array(TagName).check(Schema.isMinLength(1), Schema.isMaxLength(3)),
+	// None where no tag's definition covers the post.
+	tags: Schema.Array(TagName).check(Schema.isMaxLength(2)),
 	title: Schema.NonEmptyString.check(Schema.isMaxLength(90))
 }) {}
 
-// One rule of a tag's page, and the notes it was distilled from.
+// One rule of a tag's page, in the words it was read in, and the notes it was drawn from. It has no heading until the AI has placed it.
 export class Rule extends Schema.Class<Rule, {readonly brand: unique symbol}>('stash/Rule')({
 	heading: Schema.String,
 	notes: Schema.Array(NoteId),
