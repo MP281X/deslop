@@ -17,6 +17,7 @@ function entryOf(
 ) {
 	return ChapterEntry.make({
 		cover: Option.fromUndefinedOr(over.cover),
+		gone: [],
 		number: ChapterNumber.make(number),
 		pageCount: 10,
 		postedAt: Option.map(Option.fromUndefinedOr(over.posted), day => DateTime.makeUnsafe(day * DAY)),

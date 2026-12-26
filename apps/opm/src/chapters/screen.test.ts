@@ -70,6 +70,7 @@ function entry(chapter: ReadingChapter) {
 	return ChapterEntry.make(
 		Struct.assign(chapter, {
 			cover: Option.some(chapter.pages[0]),
+			gone: [],
 			pageCount: chapter.pages.length,
 			postedAt: Option.none(),
 			title: ''
