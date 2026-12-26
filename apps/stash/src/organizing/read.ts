@@ -7,6 +7,7 @@ import {
 	Duration,
 	Effect,
 	Exit,
+	Fiber,
 	Function,
 	HashSet,
 	Layer,
@@ -30,6 +31,7 @@ import {pictureReader} from './pictures.ts'
 import {MediaError} from '#media/contract.ts'
 import type {Still} from '#media/contract.ts'
 import {Media} from '#media/server.ts'
+import type {Inspected} from '#media/server.ts'
 import {fitPictures, hasVideo, parseUrl, quoteOf, webUrl} from '#notes/content.ts'
 import {Extraction, NoteAnswer, NotesError, Organization, Picture} from '#notes/contract.ts'
 import type {Image, Note} from '#notes/contract.ts'
@@ -40,6 +42,7 @@ import {Linked, PictureSource, appended, canonicalOf, linksOf, picturesIn, secti
 import type {Draft, Found} from '#sources/document.ts'
 import {timeLimit} from '#sources/http.ts'
 import {Sources} from '#sources/server.ts'
+import {tikTokVideo} from '#sources/x.ts'
 import {Organizer} from '#tags/server.ts'
 import {Transcripts} from '#transcripts/server.ts'
 
@@ -69,6 +72,21 @@ type Following = {
 	readonly last: string
 	readonly reads: number
 	readonly seen: HashSet.HashSet<string>
+}
+
+// Why a video's page or its words could not be had.
+function unheard(cause: MediaError) {
+	const refused = Option.contains(cause.reason, 'Refused')
+	return NotesError.make({
+		cause: Option.some(cause),
+		message: refused ? Struct.get(cause, 'message') : 'Stash could not hear the video.',
+		reason: Option.some(refused ? 'Unavailable' : 'Unreachable')
+	})
+}
+
+// Whether an address alone says that it is a video.
+function namesVideo(url: string) {
+	return hasVideo(url) && sourceOf(url) !== 'X'
 }
 
 function unreadablePhoto(cause = Option.none<unknown>()) {
@@ -101,25 +119,28 @@ function* makeReader() {
 		execute: row => sql`INSERT OR REPLACE INTO ${sql(NoteAnswer.table)} ${sql.insert(row)}`
 	})
 	// What a video says, with timestamps, and stills to see it by. A video Stash cannot hear fails the read, so a note read again keeps the transcript it had; missing stills leave the rest.
-	const watch = Effect.fnUntraced(function* (url: string, video: string, watching: Watching) {
+	const watch = Effect.fnUntraced(function* (
+		url: string,
+		video: string,
+		watching: Watching,
+		inspecting: Fiber.Fiber<Inspected, MediaError>
+	) {
+		// A post's own file is fetched at once; one its page names waits for the page.
+		const opened =
+			url === video ? Effect.option(Effect.map(Fiber.join(inspecting), Struct.get('opened'))) : Effect.succeedNone
 		const [details, stills] = yield* Effect.all(
 			[
-				transcripts.read(url, Option.some(video)).pipe(
-					Effect.mapBoth({
-						onFailure: cause => {
-							const refused = Option.contains(cause.reason, 'Refused')
-							return NotesError.make({
-								cause: Option.some(cause),
-								message: refused ? Struct.get(cause, 'message') : 'Stash could not hear the video.',
-								reason: Option.some(refused ? 'Unavailable' : 'Unreachable')
-							})
-						},
-						onSuccess: found =>
-							Heard.make({info: found.info, transcript: Option.getOrElse(found.transcript, Function.constant(''))})
-					}),
-					effect => watching.step('watch', [url, video], Heard, effect)
-				),
-				watching.stills(video).pipe(
+				transcripts
+					.read(url, Option.some(video), Fiber.join(inspecting))
+					.pipe(
+						Effect.mapBoth({
+							onFailure: unheard,
+							onSuccess: found =>
+								Heard.make({info: found.info, transcript: Option.getOrElse(found.transcript, Function.constant(''))})
+						}),
+						effect => watching.step('watch', [url, video], Heard, effect)
+					),
+				Effect.flatMap(opened, page => watching.stills(video, page)).pipe(
 					Effect.tapError(error => Effect.logWarning('No video stills', error)),
 					Effect.orElseSucceed(Array.empty<Still>)
 				)
@@ -127,32 +148,62 @@ function* makeReader() {
 			{concurrency: 2}
 		)
 		return {info: details.info, stills, transcript: details.transcript}
-	}, Effect.scoped)
+	})
 
-	// One link through its extractor; a video is watched only for the note's own link, which is worth its time.
+	// One link through its extractor, which `opened` is told of before its video is watched; a video is watched only for the note's own link, which is worth its time.
 	const readLink = Effect.fnUntraced(function* (
 		link: string,
 		captured: string,
-		options: {readonly watching: Option.Option<Watching>}
+		options: {readonly opened: (page: Extraction) => Effect.Effect<void>; readonly watching: Option.Option<Watching>}
 	) {
-		const parsed = yield* webUrl(link)
-		const extraction = yield* Effect.result(sources.extract(link, captured))
-		const watched = yield* Option.match(options.watching, {
-			onNone: () => Effect.succeedNone,
-			onSome: watching => {
-				const url = Result.match(extraction, {onFailure: () => link, onSuccess: page => page.url})
-				return pipe(
-					extraction,
-					Result.match({
-						onFailure: () => Option.liftPredicate(link, hasVideo),
-						onSuccess: page =>
-							Option.orElse(page.video, () =>
-								Option.liftPredicate(page.url, () => hasVideo(page.url) && sourceOf(page.url) !== 'X')
-							)
-					}),
-					Option.match({onNone: () => Effect.succeedNone, onSome: found => Effect.asSome(watch(url, found, watching))})
-				)
-			}
+		const parsed = yield* sources.resolve(link)
+		const isTikTok = sourceOf(parsed.href) === 'TikTok'
+		// A TikTok or YouTube address says itself that it is a video, which is watched while its page is read; whether an X post has one, only the post says.
+		const inspecting = yield* pipe(
+			Option.liftPredicate(parsed.href, url => namesVideo(url) && (isTikTok || Option.isSome(options.watching))),
+			Option.map(url => Effect.forkScoped(media.inspect(url, Option.none()))),
+			Effect.transposeOption
+		)
+		const early = yield* pipe(
+			Option.all({inspecting, watching: options.watching}),
+			Option.map(use => Effect.forkScoped(watch(parsed.href, parsed.href, use.watching, use.inspecting))),
+			Effect.transposeOption
+		)
+		const extraction = yield* pipe(
+			inspecting,
+			Option.filter(() => isTikTok),
+			Option.match({
+				onNone: () => sources.extract(parsed, captured),
+				onSome: page =>
+					Effect.mapBoth(Fiber.join(page), {onFailure: unheard, onSuccess: found => tikTokVideo(found.media, parsed)})
+			}),
+			Effect.tap(options.opened),
+			Effect.result
+		)
+		const watched = yield* Option.match(early, {
+			onNone: () =>
+				Option.match(options.watching, {
+					onNone: () => Effect.succeedNone,
+					onSome: watching => {
+						const url = Result.match(extraction, {onFailure: () => parsed.href, onSuccess: page => page.url})
+						return pipe(
+							extraction,
+							Result.match({
+								onFailure: () => Option.liftPredicate(url, hasVideo),
+								onSuccess: page => Option.orElse(page.video, () => Option.liftPredicate(url, namesVideo))
+							}),
+							Option.map(found =>
+								pipe(
+									media.inspect(url, Option.some(found)),
+									Effect.forkScoped,
+									Effect.flatMap(page => watch(url, found, watching, page))
+								)
+							),
+							Effect.transposeOption
+						)
+					}
+				}),
+			onSome: watching => Effect.asSome(Fiber.join(watching))
 		})
 		return yield* Result.match(extraction, {
 			onFailure: error =>
@@ -173,7 +224,7 @@ function* makeReader() {
 				}),
 			onSuccess: page => Effect.succeed<Found>({extraction: page, video: watched})
 		})
-	})
+	}, Effect.scoped)
 
 	// One round of following: the organizer picks which of the links the last pages name are worth reading, within what is left of the note's reads.
 	const round = Effect.fnUntraced(function* (
@@ -197,7 +248,7 @@ function* makeReader() {
 				asked,
 				(link: Linked) =>
 					pipe(
-						readLink(link.url, link.url, {watching: Option.none()}),
+						readLink(link.url, link.url, {opened: () => Effect.void, watching: Option.none()}),
 						timeLimit('1 minute', 'The linked page took too long.', Option.none()),
 						Effect.tapError(error => Effect.logWarning('A linked page was not read', error)),
 						Effect.option
@@ -248,7 +299,15 @@ function* makeReader() {
 	})
 
 	// The note's own words and saved photo, or its link read whole with the pages it leads to.
-	const documentOf = Effect.fnUntraced(function* (note: Note, step: Step, show: (draft: Draft) => Effect.Effect<void>) {
+	const documentOf = Effect.fnUntraced(function* (
+		note: Note,
+		step: Step,
+		// Told of the page as soon as it is read, and of the document as it grows.
+		show: {
+			readonly draft: (draft: Draft) => Effect.Effect<void>
+			readonly page: (page: Extraction) => Effect.Effect<void>
+		}
+	) {
 		const comment = String.trim(note.text)
 		if (Option.isSome(note.file)) {
 			const photo = yield* Effect.mapError(notes.picture(note.id, 0), cause => unreadablePhoto(Option.some(cause)))
@@ -263,18 +322,22 @@ function* makeReader() {
 		if (Predicate.isUndefined(link)) {
 			return {author: Option.none<string>(), isPhoto: false, ...appended({markdown: '', sources: []}, comment)}
 		}
+		// Every link leaves the shared words whole, as the stored URL is cleaned of its tracking query, so none leaves a stray `?s=12` behind.
+		const shared = appended({markdown: '', sources: []}, quoteOf(comment))
 		const main = yield* readLink(
 			link,
 			Option.getOrElse(note.openUrl, () => captureTarget(note.text) ?? link),
-			{watching: Option.some({step, stills: media.frames})}
+			{
+				opened: page =>
+					Effect.andThen(
+						show.page(page),
+						show.draft(section(shared, {extraction: page, video: Option.none()}, {top: true}))
+					),
+				watching: Option.some({step, stills: media.frames})
+			}
 		)
-		const start = section(
-			// Every link leaves the shared words whole, as the stored URL is cleaned of its tracking query, so none leaves a stray `?s=12` behind.
-			appended({markdown: '', sources: []}, quoteOf(comment)),
-			main,
-			{top: true}
-		)
-		yield* show(start)
+		const start = section(shared, main, {top: true})
+		yield* show.draft(start)
 		// Two rounds: the links of the post, then the links of the pages it led to.
 		const first = yield* round(
 			main.extraction.title,
@@ -286,7 +349,7 @@ function* makeReader() {
 			},
 			{name: 'choose links', step}
 		)
-		yield* show(first.draft)
+		yield* show.draft(first.draft)
 		const followed = yield* round(main.extraction.title, first, {name: 'choose further links', step})
 		const isPhoto = sourceOf(main.extraction.url) === 'TikTok' && !hasVideo(main.extraction.url)
 		return {author: main.extraction.author, isPhoto, ...followed.draft}
@@ -295,26 +358,20 @@ function* makeReader() {
 	// A link read for an agent, who waits at most 40 seconds from asking for the stills, a queue included: 35 for them to come and 5 for a download that has to be killed. The words are worth more.
 	const readFor = Effect.fnUntraced(function* (link: URL, asked: number) {
 		const found = yield* readLink(link.href, link.href, {
+			opened: () => Effect.void,
 			watching: Option.some({
 				step: (_name, _asked, _success, effect) => effect,
-				stills: Effect.fnUntraced(function* (video) {
-					return yield* Effect.timeoutOrElse(media.frames(video), {
+				stills: Effect.fnUntraced(function* (video, opened) {
+					return yield* Effect.timeoutOrElse(media.frames(video, opened), {
 						duration: Duration.millis(asked + 35_000 - (yield* Clock.currentTimeMillis)),
 						orElse: () => Effect.fail(MediaError.make({message: 'The stills took too long for an answer.'}))
 					})
 				})
 			})
 		})
-		// Said first, so a long answer's first piece says it.
-		const missing = Option.exists(found.video, video => Array.isReadonlyArrayEmpty(video.stills))
-		return yield* fetchPictures(() =>
-			Effect.succeed(
-				section(
-					{markdown: missing ? '_The stills of this video are missing: they could not be fetched._' : '', sources: []},
-					found,
-					{top: true}
-				)
-			)
+		return yield* fetchPictures(
+			() => Effect.succeed(section({markdown: '', sources: []}, found, {top: true})),
+			() => Effect.void
 		)
 	}, Semaphore.withPermit(linksInFlight))
 	// What agents were answered, kept ten minutes. A long answer is asked for piece by piece, and the pieces of two reads would not fit together: stills that came for one alone move every word after them.
@@ -331,7 +388,7 @@ function* makeReader() {
 			yield* Effect.annotateCurrentSpan({kept: yield* Cache.has(answers, link)})
 			return yield* Cache.get(answers, link)
 		}),
-		// Reads a note whole and files it, unless its words changed meanwhile; nothing of the note changes until every part has succeeded.
+		// Reads a note whole and files it, unless its words changed meanwhile; what an earlier read made of it stands until every part has succeeded.
 		readWhole: Effect.fn('Notes.readWhole')(function* (note: Note) {
 			const step: Step = Effect.fnUntraced(function* (name, asked, success, ask) {
 				const AnswerJson = Schema.fromJsonString(success)
@@ -350,7 +407,27 @@ function* makeReader() {
 				)
 				return given
 			})
-			const document = yield* fetchPictures(show => documentOf(note, step, show))
+			// A save never read shows its page's own title and picture until its note is written; one read again keeps what it has.
+			const fresh = Option.isNone(note.readAt) && Option.isNone(note.file)
+			const shown = Effect.ignore({log: 'Warn', message: 'A save could not be shown before its note'})
+			const document = yield* fetchPictures(
+				draft =>
+					documentOf(note, step, {
+						draft,
+						page: Effect.fnUntraced(function* (page) {
+							const title = pipe(
+								page.opening,
+								Option.filter(String.isNonEmpty),
+								Option.getOrElse(Function.constant(page.title)),
+								String.slice(0, 200)
+							)
+							if (fresh && String.isNonEmpty(title)) yield* shown(notes.entitle(note.id, title))
+						})
+					}),
+				Effect.fnUntraced(function* (pictures) {
+					if (fresh) yield* shown(notes.illustrate(note, pictures))
+				})
+			)
 			const tags = yield* Effect.mapError(notes.tagEntries(), cause =>
 				NotesError.make({cause: Option.some(cause), message: 'The tags in use could not be read.'})
 			)

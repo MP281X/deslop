@@ -45,11 +45,11 @@ const silent = Effect.fnUntraced(function* (video: {
 				}
 				return {
 					exitCode: ChildProcessSpawner.ExitCode(video.blocked && captioning ? 1 : 0),
+					proxy: Option.none(),
 					stderr: video.blocked ? 'HTTP Error 429' : '',
 					stdout: new Uint8Array()
 				}
 			}),
-			inspect: () => Effect.succeed({media, url: LINK}),
 			lengthOf: () => Effect.succeedNone,
 			probe: () =>
 				Effect.succeed(Probe.make({format: Option.none(), streams: video.sound ? [{codec_type: 'audio'}] : []})),
@@ -61,7 +61,13 @@ const silent = Effect.fnUntraced(function* (video: {
 			workspace: fs.makeTempDirectoryScoped()
 		})
 	]).pipe(
-		Effect.flatMap(transcripts => transcripts.read(LINK, Option.none())),
+		Effect.flatMap(transcripts =>
+			transcripts.read(
+				LINK,
+				Option.none(),
+				Effect.succeed({media, opened: {file: '', link: LINK, proxy: Option.none()}})
+			)
+		),
 		Effect.exit
 	)
 	return Exit.isSuccess(read) && Option.isNone(read.value.transcript)

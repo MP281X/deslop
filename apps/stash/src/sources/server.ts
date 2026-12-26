@@ -82,13 +82,17 @@ const resolve = Effect.fnUntraced(function* (url: URL, hops: number): Effect.fn.
 	return yield* resolve(yield* webUrl(answer.location.value, {base: url}), Number.increment(hops))
 })
 
-const fetchOEmbed = Effect.fnUntraced(function* (endpoint: string, url: URL, title: (embed: OEmbed) => string) {
-	const embed = yield* decode(OEmbed, new URL(`${endpoint}${encodeURIComponent(url.href)}`))
+const youTubeOEmbed = Effect.fnUntraced(function* (url: URL) {
+	const embed = yield* decode(
+		OEmbed,
+		new URL(`https://www.youtube.com/oembed?format=json&url=${encodeURIComponent(url.href)}`)
+	)
+	const title = Option.map(embed.title, plainText)
 	return Extraction.make({
 		author: embed.author_name,
 		image: embed.thumbnail_url,
-		text: plainText(Option.getOrElse(embed.title, Function.constant(''))),
-		title: title(embed),
+		text: Option.getOrElse(title, Function.constant('')),
+		title: Option.getOrElse(title, Function.constant('A YouTube video')),
 		url: canonical(url),
 		video: Option.none()
 	})
@@ -99,15 +103,17 @@ const xOEmbed = Effect.fnUntraced(function* (url: URL) {
 		OEmbed,
 		new URL(`https://publish.x.com/oembed?omit_script=true&dnt=true&url=${encodeURIComponent(url.href)}`)
 	)
+	const text = pipe(
+		elements(parse(Option.getOrElse(embed.html, Function.constant(''))), /^p$/u),
+		Array.map(textOf),
+		Array.join(''),
+		plainText
+	)
 	return Extraction.make({
 		author: embed.author_name,
 		image: Option.none(),
-		text: pipe(
-			elements(parse(Option.getOrElse(embed.html, Function.constant(''))), /^p$/u),
-			Array.map(textOf),
-			Array.join(''),
-			plainText
-		),
+		opening: Option.some(text),
+		text,
 		title: `${Option.getOrElse(embed.author_name, Function.constant('A post'))} on X`,
 		url: canonical(url),
 		// Without the thread nothing says whether the post has a video, so yt-dlp tries.
@@ -253,13 +259,15 @@ const siteIcon = Effect.fnUntraced(function* <A, E>(site: string, draw: (icon: S
 export class Sources extends Context.Service<
 	Sources,
 	{
-		readonly extract: (url: string, captured: string) => Effect.Effect<Extraction, NotesError>
+		readonly extract: (url: URL, captured: string) => Effect.Effect<Extraction, NotesError>
 		// The first of a site's own icons that can be drawn, by the site's name.
 		readonly icon: <A, E>(
 			site: string,
 			draw: (icon: SiteIcon) => Effect.Effect<A, E>
 		) => Effect.Effect<A, E | NotesError>
 		readonly image: (url: string, remaining: number) => Effect.Effect<Image, NotesError>
+		// The post a link names: a short link says neither which nor what kind.
+		readonly resolve: (link: string) => Effect.Effect<URL, NotesError>
 	}
 >()('@deslop/stash/sources/server/Sources') {
 	// oxlint-disable-next-line @deslop/lint/inferred-service -- inference drops the type parameters of `icon`
@@ -273,27 +281,15 @@ export class Sources extends Context.Service<
 
 			return Sources.of({
 				extract: Effect.fn('Sources.extract')(
-					function* (link, captured) {
-						const url = yield* resolve(yield* webUrl(link), 0)
+					function* (url, captured) {
 						const source = sourceOf(url.href)
 						if (source === 'TikTok' && String.includes(url.pathname, '/photo/')) {
 							// TikTok answers some exits with a login page instead of the post, always from this host.
 							return yield* retryElsewhere('www.tiktok.com', 'UnreadablePhoto')(tikTokPhotos(url))
 						}
-						if (source === 'TikTok') {
-							return yield* fetchOEmbed(
-								'https://www.tiktok.com/oembed?url=',
-								url,
-								embed => `${Option.getOrElse(embed.author_name, Function.constant('A video'))} on TikTok`
-							)
-						}
 						if (source === 'X') return yield* Effect.catchTag(xThread(url), 'NotesError', () => xOEmbed(url))
 						// YouTube answers a datacenter address with a bot check, but its oEmbed still answers.
-						if (source === 'YouTube') {
-							return yield* fetchOEmbed('https://www.youtube.com/oembed?format=json&url=', url, embed =>
-								plainText(Option.getOrElse(embed.title, Function.constant('A YouTube video')))
-							)
-						}
+						if (source === 'YouTube') return yield* youTubeOEmbed(url)
 						const chosen = yield* webUrl(captured)
 						return yield* readPage(url.origin === chosen.origin ? chosen : url, chosen)
 					},
@@ -321,6 +317,12 @@ export class Sources extends Context.Service<
 						return Image.make({bytes: image.body, type})
 					},
 					timeLimit('1 minute', 'Loading the picture took too long.', Option.none()),
+					through
+				),
+				resolve: flow(
+					webUrl,
+					Effect.flatMap(url => resolve(url, 0)),
+					timeLimit('1 minute', 'Following the short link took too long.', Option.none()),
 					through
 				)
 			})

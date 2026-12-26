@@ -15,6 +15,7 @@ import {
 	Number,
 	Option,
 	Predicate,
+	Queue,
 	Ref,
 	Stream,
 	String,
@@ -32,6 +33,7 @@ import {layerOrganizing} from './server.ts'
 import {Listing} from '#listing/server.ts'
 import {MediaError, Still} from '#media/contract.ts'
 import {Media} from '#media/server.ts'
+import {webUrl} from '#notes/content.ts'
 import {Capture, Extraction, Image, NoteId, NotesError, Organization, TagName} from '#notes/contract.ts'
 import {Runs} from '#notes/runs.ts'
 import {Notes} from '#notes/server.ts'
@@ -65,6 +67,7 @@ const start = Effect.fnUntraced(function* (
 		readonly body?: string
 		readonly choose?: (input: Parameters<Organizer['Service']['choose']>[0]) => Linked[]
 		readonly frames?: Media['Service']['frames']
+		readonly opening?: string
 		readonly transcriptFailure?: MediaError
 		readonly view?: Media['Service']['view']
 	} = {}
@@ -82,18 +85,25 @@ const start = Effect.fnUntraced(function* (
 			Layer.provideMerge(Runs.layer),
 			Layer.provide([
 				Layer.mock(Sources, {
-					extract: Effect.fnUntraced(function* (link: string) {
-						yield* Ref.update(reads, Array.append(link))
-						if (String.includes(link, 'docs')) return page(DOCS, 'Docs page', 'Docs words')
+					extract: Effect.fnUntraced(function* (url: URL) {
+						yield* Ref.update(reads, Array.append(url.href))
+						if (String.includes(url.href, 'docs')) return page(DOCS, 'Docs page', 'Docs words')
 						if ((yield* Ref.getAndUpdate(failing, Number.decrement)) > 0) return yield* failure
-						return page(
-							link,
-							'An article',
-							options.body ??
-								'Intro\n\n![Chart](https://example.com/chart.png)\n\nSee [Docs](https://example.com/docs) or [Menu](https://example.com/menu).'
-						)
+						return Extraction.make({
+							...Struct.omit(
+								page(
+									url.href,
+									'An article',
+									options.body ??
+										'Intro\n\n![Chart](https://example.com/chart.png)\n\nSee [Docs](https://example.com/docs) or [Menu](https://example.com/menu).'
+								),
+								[]
+							),
+							opening: Option.fromUndefinedOr(options.opening)
+						})
 					}),
-					image: () => Effect.succeed(Image.make({bytes: new Uint8Array([7]), type: 'image/png'}))
+					image: () => Effect.succeed(Image.make({bytes: new Uint8Array([7]), type: 'image/png'})),
+					resolve: webUrl
 				}),
 				Layer.mock(Organizer, {
 					choose: Effect.fnUntraced(function* (...[input]: Parameters<Organizer['Service']['choose']>) {
@@ -117,6 +127,7 @@ const start = Effect.fnUntraced(function* (
 				}),
 				Layer.mock(Media, {
 					frames: options.frames ?? (() => Effect.succeed([])),
+					inspect: () => Effect.fail(MediaError.make({message: 'No page is opened here.'})),
 					view: options.view ?? (image => Effect.succeed(new Uint8Array(image.bytes)))
 				}),
 				Layer.mock(Transcripts, {
@@ -133,6 +144,7 @@ const start = Effect.fnUntraced(function* (
 	return {
 		budgets,
 		exhausted: Effect.provideContext(exhaustedNotes, context),
+		listing: Context.get(context, Listing),
 		meanwhile,
 		notes,
 		offered,
@@ -169,11 +181,43 @@ it.layer(NodeServices.layer)(test => {
 	)
 
 	test.effect(
+		'shows a new save by its page’s own words and picture while its note is written, and that picture stays; one read again keeps what it had',
+		Effect.fnUntraced(function* () {
+			const server = yield* start(yield* Ref.make(0), yield* Ref.make('interface'), GONE, {opening: 'Its own words'})
+			const tile = Effect.map(server.listing.items([FIRST]), items =>
+				Array.map(items, Struct.pick(['picture', 'shape', 'status', 'title']))
+			)
+			const early = yield* Ref.make(yield* tile)
+			yield* Ref.set(
+				server.meanwhile,
+				Effect.flatMap(tile, shown => Ref.set(early, shown))
+			)
+			yield* server.notes.capture(Capture.make({id: FIRST, text: POST}))
+			const first = yield* server.settled()
+			const [shown] = yield* Ref.get(early)
+			assert.deepStrictEqual([shown?.status, shown?.title], ['organizing', 'Its own words'])
+			assert.isTrue(Option.isSome(shown?.picture ?? Option.none()))
+			const ready = yield* tile
+			assert.deepStrictEqual(ready, [{...shown, status: 'ready', title: 'An article'}])
+			yield* Ref.set(
+				server.meanwhile,
+				Effect.flatMap(tile, again => Ref.set(early, again))
+			)
+			yield* server.reader.readWhole(first)
+			assert.deepStrictEqual(yield* Ref.get(early), ready)
+		})
+	)
+
+	test.effect(
 		'answers agents with the words of slow videos within 40 seconds, says the stills are missing and keeps the answer for its next piece, while a saved note waits for them',
 		Effect.fnUntraced(function* () {
+			const asked = yield* Queue.unbounded<string>()
 			const server = yield* start(yield* Ref.make(0), yield* Ref.make('interface'), GONE, {
-				frames: () =>
-					Effect.delay(Effect.succeed([Still.make({bytes: new Uint8Array([7]), seconds: Duration.zero})]), '90 seconds')
+				frames: Effect.fnUntraced(function* (link: string) {
+					yield* Queue.offer(asked, link)
+					yield* Effect.sleep('90 seconds')
+					return [Still.make({bytes: new Uint8Array([7]), seconds: Duration.zero})]
+				})
 			})
 			// Two links are read at a time, so the third waits its turn within the same limit.
 			const reading = yield* Effect.forkChild(
@@ -185,13 +229,15 @@ it.layer(NodeServices.layer)(test => {
 			yield* TestClock.adjust('1 second')
 			const reads = yield* Fiber.join(reading)
 			for (const read of reads) {
-				assert.match(read.markdown, /^_The stills of this video are missing/u)
+				assert.match(read.markdown, /^# An article\n\n\S+\n\n_The stills of this video are missing/u)
 				assert.include(read.markdown, 'Spoken words.')
 			}
 			// The clock stands still, so the next piece is cut from the read that was kept.
 			assert.strictEqual(yield* server.reader.readUrl(VIDEO), reads[0])
 
+			yield* Queue.clear(asked)
 			yield* server.notes.capture(Capture.make({id: FIRST, text: VIDEO}))
+			yield* Queue.take(asked)
 			yield* TestClock.adjust('90 seconds')
 			const document = Option.getOrElse((yield* server.settled()).document, Function.constant(''))
 			assert.include(document, '![Still at 00:00](picture:')

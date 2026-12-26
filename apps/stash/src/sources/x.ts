@@ -19,6 +19,7 @@ import {
 import {PostId} from './contract.ts'
 import type {FxConversation, FxAnyPost, TikTokPage} from './contract.ts'
 
+import type {MediaMetadata} from '#media/contract.ts'
 import {Extraction} from '#notes/contract.ts'
 import {X_MEDIA_LINK, canonical, plainText} from '#notes/shared.ts'
 
@@ -37,22 +38,38 @@ export function tikTokExtraction(
 	const images = Array.filterMap(item.imagePost.images, image =>
 		Result.fromOption(Array.head(image.imageURL.urlList), Function.constUndefined)
 	)
+	const words = pipe(
+		[...Option.toArray(item.imagePost.title), item.desc],
+		Array.map(plainText),
+		Array.filter(String.isNonEmpty)
+	)
 	return Extraction.make({
 		author: Option.some(item.author.nickname),
 		image: Array.head(images),
+		opening: Array.head(words),
 		// Every slide at full size, in order, so the words on them are read where they stand.
 		text: Array.join(
 			[
-				...pipe(
-					[...Option.toArray(item.imagePost.title), item.desc],
-					Array.map(plainText),
-					Array.filter(String.isNonEmpty)
-				),
+				...words,
 				...Array.map(images, (image, index) => `![Slide ${Number.increment(index)} of ${images.length}](${image})`)
 			],
 			'\n\n'
 		),
 		title: `${item.author.nickname} on TikTok`,
+		url: canonical(url),
+		video: Option.none()
+	})
+}
+
+// A TikTok video as its own page describes it; what the page says of it stands with its transcript.
+export function tikTokVideo(media: MediaMetadata, url: URL) {
+	const author = Option.orElse(media.channel, () => media.uploader)
+	return Extraction.make({
+		author,
+		image: media.thumbnail,
+		opening: Option.map(media.description, plainText),
+		text: '',
+		title: `${Option.getOrElse(author, Function.constant('A video'))} on TikTok`,
 		url: canonical(url),
 		video: Option.none()
 	})
@@ -266,6 +283,11 @@ export function conversationExtraction(
 	return Extraction.make({
 		author: Option.some(plan.status.author.name),
 		image: Option.firstSomeOf([own, cover, Array.head(photos)]),
+		opening: pipe(
+			plan.status.article,
+			Option.map(Struct.get('title')),
+			Option.orElseSome(() => wordsOf(plan.status))
+		),
 		text: pipe(
 			[
 				Option.match(cover, {onNone: Function.constant(''), onSome: src => `![Cover](${src})`}),

@@ -1,4 +1,4 @@
-import {Array, Effect, Function, Number, Option, Queue, Ref, Semaphore, Stream} from 'effect'
+import {Array, Effect, Function, Number, Option, Queue, Ref, Semaphore, Stream, Tuple} from 'effect'
 import type {Cause} from 'effect'
 
 import {Image} from '#notes/contract.ts'
@@ -30,9 +30,10 @@ export const pictureReader = Effect.fnUntraced(function* (sources: Sources['Serv
 		yield* Ref.update(left, Number.subtract(size))
 		return image
 	})
-	// The pictures of a document, loading from when its reader first shows them, while it reads on; what it shows only grows.
+	// The pictures of a document, loading from when its reader first shows them, while it reads on; what it shows only grows. A tile draws one of the first two, which are told as each lands.
 	return Effect.fnUntraced(function* <D extends Draft, E>(
-		read: (show: (draft: Draft) => Effect.Effect<void>) => Effect.Effect<D, E>
+		read: (show: (draft: Draft) => Effect.Effect<void>) => Effect.Effect<D, E>,
+		landed: (firsts: readonly Image[]) => Effect.Effect<void>
 	) {
 		const left = yield* Ref.make(DOCUMENT_BYTES)
 		const shown = yield* Ref.make(0)
@@ -47,7 +48,16 @@ export const pictureReader = Effect.fnUntraced(function* (sources: Sources['Serv
 					Stream.take(400),
 					Stream.mapEffect(source => Effect.flatMap(Ref.get(left), load(source)), {concurrency: DOWNLOADS}),
 					// They arrive in the document's order, so the first ones that fit are kept.
-					Stream.mapEffect(image => keepIn(left, image)),
+					Stream.mapAccumEffect(
+						Array.empty<Image>,
+						Effect.fnUntraced(function* (firsts, loaded) {
+							const image = yield* keepIn(left, loaded)
+							if (firsts.length === 2 || Option.isNone(image)) return Tuple.make(firsts, [image])
+							const now = [...firsts, image.value]
+							yield* landed(now)
+							return Tuple.make(now, [image])
+						})
+					),
 					Stream.runCollect
 				)
 			],
