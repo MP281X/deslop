@@ -7,7 +7,7 @@ import {countFormat} from '@deslop/components/format'
 import type {WebHost, WebVocabulary} from '@deslop/components/web/page'
 
 import {PresenceMessage, PresenceModel, initialPresence, presenceSubscriptions} from './screen.ts'
-import {Trails} from './trails.ts'
+import {Trails} from './web.ts'
 
 import {COMMIT_PLACES, commitTrailChanges} from '#commits/screen.ts'
 import type {Commits} from '#commits/shared.ts'
