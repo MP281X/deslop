@@ -11,7 +11,7 @@ import WidgetKit
 }
 
 private struct Tower: View {
-  let lamps: [FigureScene.Beat]
+  let lamps: [WidgetBeat]
   // How much of a box shows under the one above it, in its 64 pixels, of which it fills 40.
   private let step = 13
 

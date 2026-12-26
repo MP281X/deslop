@@ -146,7 +146,9 @@ function rowOf(
 		state,
 		title,
 		// Its cover did not come and is not asked for yet.
-		waits: false
+		waits: false,
+		// Whether it is new or read, or the page it is at.
+		word
 	}
 }
 

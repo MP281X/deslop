@@ -9,6 +9,7 @@ import {APP_TINTS} from '@deslop/components/tokens'
 import type {TripsScreen} from '#app.ts'
 
 import {Ink, TRIPS_SYMBOL, TRIPS_WORDS, Told, boarding, noLines} from './screen.ts'
+import type {LineRide as Ride} from './screen.ts'
 
 import {LegActionId} from '#pass/screen.ts'
 import {OPENING_TICKET, Preview} from '#previews/screen.ts'
@@ -73,6 +74,8 @@ export const Page = Schema.fromJsonString(
 			signsIn: Schema.Boolean,
 			signsOut: Schema.Boolean
 		}),
+		// The ride shown beside the trips travelled while none of them is open.
+		beside: Schema.OptionFromOptionalKey(LineRide),
 		// Every travel day on show, a line each.
 		lines: Schema.Array(Schema.Struct({date: Told, id: RideId, rides: Schema.Array(LineRide)})),
 		notice: Told,
@@ -101,6 +104,34 @@ const tripsHome = packageView<TripsHomeEncoded>(
 
 export function homeView(screen: TripsScreen, theme: Theme) {
 	const failed = Option.map(paneProblem(screen.listRead), problem => ({...problem, symbol: STATE_SYMBOLS.failed}))
+	function drawn(ride: Ride, opened: Option.Option<RideId>) {
+		return {
+			...ride,
+			label: Array.join(
+				[
+					...Option.toArray(
+						pipe(
+							ride.left,
+							Option.filter(() => Option.contains(opened, ride.id)),
+							Option.map(Struct.get('spoken')),
+							// That it did not run, or needs a check, the ride says itself.
+							Option.filter(spoken => !String.includes(ride.label, spoken))
+						)
+					),
+					ride.label
+				],
+				', '
+			),
+			open: Option.liftPredicate(
+				{
+					...Struct.pick(ride, ['booking', 'place']),
+					...boarding(ride, screen),
+					actions: Array.map(screen.actions, Struct.pick(['destructive', 'href', 'id', 'label', 'symbol']))
+				},
+				() => Option.contains(opened, ride.id)
+			)
+		} satisfies LineRide
+	}
 	const profile = Option.map(screen.accountSignOut.account, Struct.get('profile'))
 	// oxlint-disable-next-line effecttsgo/schema-sync -- made here from values already decoded, for a view drawn at once
 	const page = Schema.encodeSync(Page)({
@@ -112,38 +143,10 @@ export function homeView(screen: TripsScreen, theme: Theme) {
 			signsIn: screen.accountSignOut.signsIn,
 			signsOut: Option.exists(screen.accountSignOut.account, Struct.get('signOut'))
 		},
+		beside: Option.map(screen.beside, ride => drawn(ride, Option.some(ride.id))),
 		lines: Array.map(screen.lines, line => ({
 			...line,
-			rides: Array.map(
-				line.rides,
-				ride =>
-					({
-						...ride,
-						label: Array.join(
-							[
-								...Option.toArray(
-									pipe(
-										ride.left,
-										Option.filter(() => Option.contains(screen.opened, ride.id)),
-										Option.map(Struct.get('spoken')),
-										// That it did not run, or needs a check, the ride says itself.
-										Option.filter(spoken => !String.includes(ride.label, spoken))
-									)
-								),
-								ride.label
-							],
-							', '
-						),
-						open: Option.liftPredicate(
-							{
-								...Struct.pick(ride, ['booking', 'place']),
-								...boarding(ride, screen),
-								actions: Array.map(screen.actions, Struct.pick(['destructive', 'href', 'id', 'label', 'symbol']))
-							},
-							() => Option.contains(screen.opened, ride.id)
-						)
-					}) satisfies LineRide
-			)
+			rides: Array.map(line.rides, ride => drawn(ride, screen.opened))
 		})),
 		// The page already says it in full.
 		notice: Option.filter(screen.notice, () => Option.isNone(failed)),

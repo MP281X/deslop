@@ -2,21 +2,40 @@ import CryptoKit
 import Foundation
 import ImageIO
 import SwiftUI
+import WidgetKit
 
-// What one app's widget draws, as its server sends it.
+// What one app's widget draws in every size, as its server sends it.
 protocol WidgetScene: Codable, Sendable {
   // Stands in the gallery and while iOS has nothing else to show.
   static var sample: Self { get }
-  // The addresses of the pictures it draws, on the app's own server.
-  var paths: [String] { get }
-  // The part of the widget, from 0 to 1, whose top right corner takes the stamp of an old answer.
-  var free: CGRect { get }
+  // What stands on the Lock Screen.
+  var glance: WidgetGlance { get }
+  // The addresses of the pictures it draws at a size, on the app's own server.
+  func paths(_ family: WidgetFamily) -> [String]
+  // How it stands at a later time without a new answer, and the times it changes.
+  func at(_ date: Date) -> Self
+  var turns: [Date] { get }
+  // The part of a widget this large whose top right corner takes the stamp of an old answer.
+  func free(_ family: WidgetFamily, in size: CGSize) -> CGRect
 }
 
 extension WidgetScene {
-  var paths: [String] { [] }
-  var free: CGRect { CGRect(x: 0, y: 0, width: 1, height: 1) }
+  func paths(_ family: WidgetFamily) -> [String] { [] }
+  func at(_ date: Date) -> Self { self }
+  var turns: [Date] { [] }
+  func free(_ family: WidgetFamily, in size: CGSize) -> CGRect { CGRect(origin: .zero, size: size) }
 }
+
+struct WidgetGlance: Codable, Sendable {
+  // For the round one, the longest first, of which it takes the first that fits.
+  let briefs: [String]
+  let title: String
+  // Under the title, unless the day's beats stand there.
+  var detail: String?
+  var beats: [WidgetBeat] = []
+}
+
+struct WidgetBeat: Codable, Sendable { let health: String; let much: Double }
 
 struct WidgetAnswer<Scene: WidgetScene>: Codable, Sendable {
   let link: String
@@ -101,28 +120,48 @@ struct WidgetKept<Scene: WidgetScene>: Codable, Sendable {
   private static func forget() { try? FileManager.default.removeItem(at: file) }
 
   // The server's answer now, else the one kept. None when this phone isn't let in, or was never answered.
-  static func refresh() async throws -> Self? {
-    try await ask(with: WidgetApp.secret())
+  static func refresh(_ family: WidgetFamily) async throws -> Self? {
+    let secret = try WidgetApp.secret()
+    try await WidgetTurn.shared.take(owner(secret), ask: { try await ask(with: secret) }, draw: { try await draw(family, with: secret, but: $0) })
     // Whoever signed out or in meanwhile leaves the answer unread.
     return try read()
   }
 
-  private static func ask(with secret: String?) async throws {
+  // As in the app: without a session it is only outside the tailnet, and the last answer stays.
+  private static func refused(_ status: Int, _ secret: String?) -> Bool { status == 403 || (status == 401 && secret != nil) }
+
+  // Whether the server gave a new answer.
+  private static func ask(with secret: String?) async throws -> Bool {
     let before = try read()
-    let owner = owner(secret)
-    guard let (data, status) = await load("/api/widget", secret) else { return }
-    // As in the app: without a session it is only outside the tailnet, and the last answer stays.
-    if status == 403 || (status == 401 && owner != nil) { return forget() }
-    guard status == 200, let answer = try? JSONDecoder().decode(WidgetAnswer<Scene>.self, from: data) else { return }
+    guard let (data, status) = await load("/api/widget", secret) else { return false }
+    if refused(status, secret) { forget() }
+    guard status == 200, !Task.isCancelled, let answer = try? JSONDecoder().decode(WidgetAnswer<Scene>.self, from: data) else { return false }
     // A picture's address changes with it.
-    var pictures = before?.pictures.filter { answer.scene.paths.contains($0.key) } ?? [:]
-    save(Self(answer: answer, at: .now, owner: owner, pictures: pictures))
+    let paths = answer.scene.paths(.systemExtraLargePortrait)
+    save(Self(answer: answer, at: .now, owner: owner(secret), pictures: before?.pictures.filter { paths.contains($0.key) } ?? [:]))
+    return true
+  }
+
+  // Loads what a size draws and none of the others has yet, but for those that wouldn't load, and returns them with its own.
+  private static func draw(_ family: WidgetFamily, with secret: String?, but missed: Set<String>) async throws -> Set<String> {
+    guard let kept = try read(), kept.owner == owner(secret) else { return missed }
+    var (pictures, missed) = (kept.pictures, missed)
     // Saved one by one, so a slow network goes on from here the next time.
-    for path in answer.scene.paths where pictures[path] == nil {
-      guard let (data, status) = await load(path, secret), status == 200 else { continue }
-      pictures[path] = autoreleasepool { small(data) }
-      save(Self(answer: answer, at: .now, owner: owner, pictures: pictures))
+    for path in kept.answer.scene.paths(family) where pictures[path] == nil && !missed.contains(path) {
+      let loaded = await load(path, secret)
+      if Task.isCancelled { break }
+      if let status = loaded?.1, refused(status, secret) {
+        forget()
+        break
+      }
+      guard let (data, status) = loaded, status == 200, let picture = autoreleasepool(invoking: { small(data) }) else {
+        missed.insert(path)
+        continue
+      }
+      pictures[path] = picture
+      save(Self(answer: kept.answer, at: kept.at, owner: kept.owner, pictures: pictures))
     }
+    return missed
   }
 
   private static func save(_ kept: Self) {
@@ -144,7 +183,7 @@ struct WidgetKept<Scene: WidgetScene>: Codable, Sendable {
     return (data, status)
   }
 
-  // As large as a whole small widget draws it: iOS gives an extension 30 MB for everything.
+  // As large as a whole small widget draws it, and no size draws one larger: iOS gives an extension 30 MB for everything.
   private static func small(_ data: Data) -> Data? {
     let options = [
       kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceCreateThumbnailWithTransform: true,
@@ -153,5 +192,36 @@ struct WidgetKept<Scene: WidgetScene>: Codable, Sendable {
     return CGImageSourceCreateWithData(data as CFData, nil)
       .flatMap { CGImageSourceCreateThumbnailAtIndex($0, 0, options) }
       .flatMap { UIImage(cgImage: $0).jpegData(compressionQuality: 0.85) }
+  }
+}
+
+// iOS asks for each size a person placed, all at once: they take turns, and one request answers them all.
+private actor WidgetTurn {
+  static let shared = WidgetTurn()
+  // Sizes that come within this many seconds of a request share its answer. Leaving the app later than that asks anew.
+  private let together: TimeInterval = 2
+  private var last: (owner: String?, turn: Task<Void, any Error>)?
+  private var asked: (owner: String?, at: Date, isAnswered: Bool)?
+  private var missed: Set<String> = []
+
+  func take(
+    _ owner: String?, ask: @escaping @Sendable () async throws -> Bool, draw: @escaping @Sendable (Set<String>) async throws -> Set<String>
+  ) async throws {
+    let came = Date.now
+    // Nothing more is read for whoever signed out, by any size still in line.
+    if let last, last.owner != owner { last.turn.cancel() }
+    let before = last?.turn
+    let turn = Task {
+      await withTaskCancellationHandler { _ = await before?.result } onCancel: { before?.cancel() }
+      try Task.checkCancellation()
+      if asked.map({ $0.owner != owner || came.timeIntervalSince($0.at) > together }) ?? true {
+        asked = (owner, .now, false)
+        missed = []
+        asked?.isAnswered = try await ask()
+      }
+      if asked?.isAnswered == true { missed = try await draw(missed) }
+    }
+    last = (owner, turn)
+    try await turn.value
   }
 }

@@ -301,6 +301,22 @@ it.effect('sends a handshake only when it went wrong, and all of one an agent us
 	)
 })
 
+it.effect('marks what is dropped when quiet: a round, and all of an app that holds everything', () => {
+	const marked = Effect.map(Effect.currentSpan, span => span.attributes.get('quiet.dropped') === true)
+	const requests = Effect.forEach(
+		['GET /api/notes', 'POST /mcp'],
+		name => Effect.withSpan(marked, name, {kind: 'server'}),
+		{concurrency: 1}
+	)
+	return Effect.gen(function* () {
+		assert.deepStrictEqual(yield* exported({everything: false}).watched(requests), [false, false])
+		assert.deepStrictEqual(yield* exported({everything: true}).watched(requests), [true, true])
+		assert.isTrue(
+			yield* exported({everything: false}).watched(round('Spec.round', {changed: Function.constFalse}, marked))
+		)
+	})
+})
+
 it.effect('lets what outlives a quiet round go with it', () => {
 	const spans = exported({everything: false})
 	return spans.watched(

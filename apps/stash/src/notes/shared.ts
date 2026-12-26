@@ -192,7 +192,7 @@ export function searchable(text: string) {
 // The prefix of a word that names where a note comes from, such as `from:tiktok`.
 export const FROM = 'from:'
 
-// A query's lowercase words: a `#word` names a tag every result carries, a `from:word` where every result comes from, any other word is text every result contains; a word search cannot index, such as lone punctuation, asks for nothing.
+// A query's lowercase words: a `#word` names a tag every result carries, a `from:word` where every result comes from, any other word is text a result may contain; a word search cannot index, such as lone punctuation, asks for nothing.
 export class Query extends Schema.Class<Query, {readonly brand: unique symbol}>('stash/Query')({
 	sources: Schema.Array(Schema.String),
 	tags: Schema.Array(Schema.String),

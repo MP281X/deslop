@@ -26,17 +26,19 @@ export function listingQueries(sql: SqlClient.SqlClient) {
 			(SELECT json_group_array(tag) FROM (SELECT tag FROM note_tags WHERE noteId = notes.id ORDER BY position)
 		) AS tags`
 
+	const NEWEST = sql`createdAt DESC, id DESC`
+
 	// No query is every note, and no status notes of any.
 	const Search = Schema.Struct({query: Schema.Option(Query), status: Schema.Option(NoteStatus)})
 
-	// Every #tag is one of the note's tags, every from:word its kind or a part of its link's site, and every other word is in its texts or tags. A query with no word search can use matches nothing, for agents and people alike.
-	function searchCondition(search: typeof Search.Encoded) {
+	// Every #tag is one of the note's tags, every from:word its kind or a part of its link's site, and any other word is in its texts or tags. A query with no word search can use matches nothing, for agents and people alike.
+	function searched(search: typeof Search.Encoded) {
 		const status = Option.match(search.status, {onNone: () => sql`1`, onSome: found => sql`status = ${found}`})
 		return Option.match(search.query, {
-			onNone: () => status,
+			onNone: () => ({order: NEWEST, source: sql`notes WHERE ${status}`}),
 			onSome: found => {
-				if (Query.isBlank(found)) return sql`0`
-				return sql.and([
+				if (Query.isBlank(found)) return {order: NEWEST, source: sql`notes WHERE 0`}
+				const condition = sql.and([
 					status,
 					...Array.map(
 						found.tags,
@@ -46,14 +48,21 @@ export function listingQueries(sql: SqlClient.SqlClient) {
 					...Array.map(
 						found.sources,
 						name => sql`(lower(source) = ${name} OR instr('.' || site || '.', ${`.${name}.`}) > 0)`
-					),
-					...Array.map(
-						found.terms,
-						term => sql`notes.rowid IN (
-							SELECT rowid FROM note_search WHERE note_search MATCH ${`"${String.replaceAll(term, '"', '""')}"*`}
-						)`
 					)
 				])
+				if (Array.isReadonlyArrayEmpty(found.terms)) return {order: NEWEST, source: sql`notes WHERE ${condition}`}
+				const words = pipe(
+					found.terms,
+					Array.map(term => `"${String.replaceAll(term, '"', '""')}"`),
+					Array.join(' OR ')
+				)
+				// A word counts by where it stands: title, summary, rules and tags, then little in the written note and hardly in the whole post, whose length would drown the rest.
+				return {
+					order: sql`distance, ${NEWEST}`,
+					source: sql`notes JOIN (
+						SELECT rowid AS hit, bm25(note_search, 10, 5, 5, 0.5, 1, 0.05) AS distance FROM note_search WHERE note_search MATCH ${words}
+					) ON hit = notes.rowid WHERE ${condition}`
+				}
 			}
 		})
 	}
@@ -84,16 +93,16 @@ export function listingQueries(sql: SqlClient.SqlClient) {
 		Result: Row,
 		execute: ids => sql`
 				SELECT ${itemColumns} FROM notes WHERE id IN ${sql.in(ids)}
-				ORDER BY createdAt DESC, id DESC
+				ORDER BY instr(${Array.join(ids, ' ')}, id)
 			`
 	})
 	const matchingRows = SqlSchema.findAll({
 		Request: Schema.Struct({...Search.fields, limit: Schema.Int, offset: Schema.Natural}),
 		Result: Row,
-		execute: request => sql`
-				SELECT ${itemColumns} FROM notes WHERE ${searchCondition(request)}
-				ORDER BY createdAt DESC, id DESC LIMIT ${request.limit} OFFSET ${request.offset}
-			`
+		execute: request => {
+			const found = searched(request)
+			return sql`SELECT ${itemColumns} FROM ${found.source} ORDER BY ${found.order} LIMIT ${request.limit} OFFSET ${request.offset}`
+		}
 	})
 
 	const noteOf = SqlSchema.findOneOption({
@@ -111,11 +120,11 @@ export function listingQueries(sql: SqlClient.SqlClient) {
 		countMatching: SqlSchema.findOne({
 			Request: Search,
 			Result: Schema.Struct({count: Schema.Int}),
-			execute: search => sql`SELECT count(*) AS count FROM notes WHERE ${searchCondition(search)}`
+			execute: search => sql`SELECT count(*) AS count FROM ${searched(search).source}`
 		}),
-		// The notes with these ids, newest first.
+		// The notes with these ids, in their order.
 		itemsOf: (ids: readonly NoteId[]) => Effect.flatMap(rowsOf(ids), rows => readable(NoteItem, rows)),
-		// The notes a search matches, newest first; a limit of -1 is all of them.
+		// The notes a search finds, the best match of its words first, else the newest; a limit of -1 is all of them.
 		matching: (request: Parameters<typeof matchingRows>[0]) =>
 			Effect.flatMap(matchingRows(request), rows => readable(NoteItem, rows)),
 		// What a note says as it opens. One read before Stash wrote any says the rules it taught.
