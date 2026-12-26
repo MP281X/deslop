@@ -161,7 +161,7 @@ struct ChapterPagerView: ExpoSwiftUI.View {
             lastSide = newSide
           }
           .scrollIndicators(.hidden)
-          .scrollTargetBehavior(.viewAligned(limitBehavior: .alwaysByOne))
+          .pagesByFinger()
           .scrollPosition(id: $position, anchor: .center)
           .contentMargins(.all, 0, for: .scrollContent)
           .frame(width: size.width, height: size.height)
