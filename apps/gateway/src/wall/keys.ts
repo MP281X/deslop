@@ -1,14 +1,15 @@
-import {Array, Number, Option, String, Struct, pipe} from 'effect'
+import {Array, Number, Option, Schema, String, Struct, pipe} from 'effect'
 import type {DateTime} from 'effect'
 
 import {countFormat, countOf, nounOf} from '@deslop/components/format'
 import {Tile, TileActionId, TileMark, TileRemoval} from '@deslop/components/wall'
+import {AccountRefusal} from '@deslop/runtime/shared/ai'
 
 import {appFace} from './apps.ts'
 import {byApp, dayOf, hoursSince, isToday, monthOf, partsOf} from './shared.ts'
 
 import type {AiHour} from '#ai-metering/contract.ts'
-import {keyTile, providerKeys} from '#ai-proxy/contract.ts'
+import {REFUSALS, keyTile, providerKeys} from '#ai-proxy/contract.ts'
 import type {AiKeyEntry} from '#ai-proxy/contract.ts'
 
 // A tile for each provider, saved or not, under its company's logo.
@@ -60,23 +61,30 @@ export function keyTiles(keys: readonly AiKeyEntry[], calls: readonly AiHour[], 
 						})
 					)
 				}
-				return row.state === 'Refused'
-					? Tile.make({
-							...kept,
-							cause: Option.some(`${shared.name} no longer takes this key. Paste a new one.`),
-							figure: countFormat.format(found.refusedCalls),
-							health: 'broken',
-							words: `${nounOf(found.refusedCalls, 'call', 'calls')} refused`
-						})
-					: Tile.make({
-							...kept,
-							brief: Option.some(countOf(today, 'call', 'calls')),
-							figure: countFormat.format(today),
-							health: 'fine',
-							// Not on a refused one, whose Paste stays in sight.
-							parts: partsOf(byApp(made), app => appFace(app.name)),
-							words: `${nounOf(today, 'call', 'calls')} today`
-						})
+				return pipe(
+					found.lastStatus,
+					Option.filter(Schema.is(AccountRefusal)),
+					Option.match({
+						onNone: () =>
+							Tile.make({
+								...kept,
+								brief: Option.some(countOf(today, 'call', 'calls')),
+								figure: countFormat.format(today),
+								health: 'fine',
+								// Not on a refused one, whose Paste stays in sight.
+								parts: partsOf(byApp(made), app => appFace(app.name)),
+								words: `${nounOf(today, 'call', 'calls')} today`
+							}),
+						onSome: status =>
+							Tile.make({
+								...kept,
+								cause: Option.some(REFUSALS[status].cause(shared.name)),
+								figure: countFormat.format(found.refusedCalls),
+								health: 'broken',
+								words: `${nounOf(found.refusedCalls, 'call', 'calls')} ${REFUSALS[status].refused}`
+							})
+					})
+				)
 			}
 		})
 	})

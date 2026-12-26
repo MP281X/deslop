@@ -6,8 +6,7 @@ import {openTarget, siteOf, sourceOf} from '#notes/shared.ts'
 
 // Why a failed note could not be read, for its owner and for agents alike; any other note has no reason.
 export function reasonOf(note: NoteItem) {
-	if (note.status !== 'failed') return Option.none<string>()
-	return Option.contains(note.failure, 'Unavailable') ? Option.some('Check your AI key in Gateway.') : note.issue
+	return note.status === 'failed' ? note.issue : Option.none<string>()
 }
 
 // A site or a kind of save in words, and its symbol.

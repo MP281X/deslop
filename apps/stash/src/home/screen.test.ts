@@ -172,7 +172,7 @@ it('deletes the save the viewer asked about, whatever stands open since', () => 
 
 it('says a save waits once it knows what for, such as an AI key', () => {
 	const reading = note({status: 'organizing'})
-	const waiting = note({reason: Option.some('Check your AI key in Gateway.'), status: 'organizing'})
+	const waiting = note({reason: Option.some('Save your Anthropic key in Gateway'), status: 'organizing'})
 	assert.deepStrictEqual(
 		Array.map([reading, waiting], one => savesOf(holding([one]), NOW)[0]?.state),
 		[Option.some('Reading'), Option.some('Waiting')]

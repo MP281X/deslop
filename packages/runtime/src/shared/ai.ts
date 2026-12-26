@@ -6,6 +6,10 @@ export const AI_APP_HEADER = 'x-deslop-app'
 export type AiApp = typeof AiApp.Type
 export const AiApp = Schema.String.check(Schema.isPattern(/^[a-z][a-z0-9-]{0,39}$/u))
 
+// What Gateway answers, always in its own words, when the account behind a call must be seen to: 401 for a key its provider refuses, 402 for one not saved or whose credit or spending limit is used up. Any other failure is about the call.
+export type AccountRefusal = typeof AccountRefusal.Type
+export const AccountRefusal = Schema.Literals([401, 402])
+
 // The Claude models the apps ask for.
 export type ClaudeModel = typeof ClaudeModel.Type
 export const ClaudeModel = Schema.Literal('claude-haiku-5-5')

@@ -7,13 +7,6 @@ import {Notice, NoticeId, layerNotifications} from '@deslop/runtime/server/notif
 
 import {Failure, Note, NoteId, Source} from '#notes/contract.ts'
 
-// What went wrong, in the words of the failure's kind; the provider's own message stays private.
-const FAILURE_WORDS = {
-	Permanent: 'it cannot be read',
-	Transient: 'reading it failed',
-	Unavailable: 'your AI key in Gateway didn’t work'
-} as const satisfies Record<Failure, string>
-
 const SOURCE_WORDS = {
 	Note: 'a note',
 	TikTok: 'TikTok',
@@ -32,16 +25,18 @@ export const exhaustedNotes = Effect.gen(function* () {
 			Result: Schema.Struct({
 				failure: Failure,
 				id: NoteId,
+				issue: Schema.String,
 				retries: Note.fields.retries,
 				source: Source,
 				title: Schema.String
 			}),
 			execute: () =>
-				sql`SELECT id, failure, retries, source, title FROM notes WHERE status = 'failed' AND failure != 'Permanent' AND retryAt IS NULL AND createdAt >= ${since}`
+				sql`SELECT id, failure, issue, retries, source, title FROM notes WHERE status = 'failed' AND failure != 'Permanent' AND retryAt IS NULL AND createdAt >= ${since}`
 		})(),
 		note =>
 			Notice.make({
-				body: `Shared from ${SOURCE_WORDS[note.source]} · ${FAILURE_WORDS[note.failure]} after ${note.retries} tries.`,
+				// Only what the AI account needs is worth a person's words; why a read failed can name what was shared.
+				body: `Shared from ${SOURCE_WORDS[note.source]} · ${note.failure === 'Unavailable' ? note.issue : `reading it failed after ${note.retries} tries.`}`,
 				id: NoticeId.make(`save:${note.id}`),
 				path: Option.some(Tile.address(note.id)),
 				thread: 'failed-saves',

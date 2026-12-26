@@ -3,10 +3,8 @@ import {Array, Function, HashMap, Option, Schema, String, Struct, Tuple} from 'e
 import {Model} from 'effect/schema'
 
 import {TileId} from '@deslop/components/wall'
+import {AccountRefusal} from '@deslop/runtime/shared/ai'
 import {User} from '@deslop/runtime/shared/auth'
-
-// What every provider answers to a key it no longer takes. A 403 is about what was asked, such as a model the key may not use.
-export const REFUSED = 401
 
 export type AiProvider = typeof AiProvider.Type
 export const AiProvider = Schema.Literals(['anthropic', 'opencode'])
@@ -23,6 +21,30 @@ export const PROVIDERS = {
 	opencode: {name: 'OpenCode', prefix: 'oc_sk_'}
 } as const satisfies Record<AiProvider, {readonly name: string; readonly prefix: string}>
 
+// Why a provider turns every call with a key away and what to do about it, as its tile, its alert and the apps that asked say it.
+export const REFUSALS = {
+	401: {
+		cause: name => `${name} no longer takes your key in Gateway. Paste a new one.`,
+		refused: 'refused',
+		state: 'Refused',
+		title: name => `${name} key stopped working`
+	},
+	402: {
+		cause: name => `${name}’s credit or spending limit is used up. Top up or raise the limit.`,
+		refused: 'refused, top up',
+		state: 'Used up',
+		title: name => `${name} credit or limit used up`
+	}
+} as const satisfies Record<
+	AccountRefusal,
+	{
+		readonly cause: (name: string) => string
+		readonly refused: string
+		readonly state: KeyState
+		readonly title: (name: string) => string
+	}
+>
+
 // A key's tile on the wall; an app's name holds no underscore, so none is ever called this.
 export function keyTile(provider: AiProvider) {
 	return TileId.make(`key_${provider}`)
@@ -33,13 +55,14 @@ export function keyProvider(secret: AiKeySecret): AiProvider {
 }
 
 type KeyState = typeof KeyState.Type
-// What a saved key's last answers say of it: nothing yet, or whether its provider took it.
-export const KeyState = Schema.Literals(['Not set', 'Untested', 'Accepted', 'Refused'])
+// What a saved key's last answers say of it: nothing yet, that its provider took it, or why not.
+export const KeyState = Schema.Literals(['Not set', 'Untested', 'Accepted', 'Refused', 'Used up'])
 
 // A provider credential; the secret never returns to the page.
 export class AiKey extends Model.Class<AiKey>('AiKey')({
 	keyId: AiKeyId,
 	last4: Schema.String,
+	// What its provider last answered: an accepted call's own status, or the refusal it amounts to.
 	lastStatus: Model.FieldOption(Schema.Int),
 	owner: Model.Sensitive(User.fields.id),
 	provider: AiProvider,
@@ -66,7 +89,7 @@ export function providerKeys(keys: readonly AiKeyEntry[]) {
 			onSome: entry =>
 				Option.match(entry.lastStatus, {
 					onNone: Function.constant<KeyState>('Untested'),
-					onSome: status => (status === REFUSED ? 'Refused' : 'Accepted')
+					onSome: status => (Schema.is(AccountRefusal)(status) ? REFUSALS[status].state : 'Accepted')
 				})
 		})
 		return {key, name: PROVIDERS[provider].name, provider, state}

@@ -8,7 +8,7 @@ import {HttpClient, HttpClientRequest} from 'effect/http'
 
 import {Origins} from '#server/origins.ts'
 import {appName} from '#server/package.ts'
-import {AI_APP_HEADER, AiApp} from '#shared/ai.ts'
+import {AI_APP_HEADER, AccountRefusal, AiApp} from '#shared/ai.ts'
 import type {ClaudeModel} from '#shared/ai.ts'
 
 export class AiUnavailableError extends Schema.TaggedError<AiUnavailableError, {readonly brand: unique symbol}>()(
@@ -32,27 +32,18 @@ export function aiFailure(cause: AiError.AiError | AiUnavailableError | Cause.Ti
 		Schema.decodeUnknownOption(Schema.Struct({http: Schema.Struct({body: Refusal})}))(cause.reason),
 		Option.map(refusal => refusal.http.body.error),
 		Option.filter(error => Option.isNone(error.type)),
-		Option.map(Struct.get('message')),
-		Option.orElse(() =>
-			Option.liftPredicate('Check your Anthropic key in Gateway.', () =>
-				Predicate.isTagged(cause.reason, 'AuthenticationError')
-			)
-		)
+		Option.map(Struct.get('message'))
 	)
 }
 
-// Whether the person's AI account is why, as with no key, one that is refused or no credit: asking again changes nothing until they see to it.
+// Whether the person's AI account is why, as Gateway answers: asking again changes nothing until they see to it.
 export function isAccountFailure(
 	cause: AiError.AiError | AiUnavailableError | Cause.TimeoutError | Schema.SchemaError
 ) {
 	return (
 		Predicate.isTagged(cause, 'AiUnavailableError') ||
 		Schema.is(
-			Schema.Struct({
-				reason: Schema.Struct({
-					http: Schema.Struct({response: Schema.Struct({status: Schema.Literals([401, 402, 403])})})
-				})
-			})
+			Schema.Struct({reason: Schema.Struct({http: Schema.Struct({response: Schema.Struct({status: AccountRefusal})})})})
 		)(cause)
 	)
 }

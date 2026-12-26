@@ -19,10 +19,10 @@ function refused(status: number, body: string) {
 	})
 }
 
-it('tells an account to see to from an outage, whoever refused', () => {
+it('tells an account to see to from an outage and from what the key may not ask', () => {
 	assert.deepStrictEqual(
 		Array.map([400, 401, 402, 403, 429, 502, 529], status => isAccountFailure(refused(status, '{}'))),
-		[false, true, true, true, false, false, false]
+		[false, true, true, false, false, false, false]
 	)
 	assert.isTrue(isAccountFailure(AiUnavailableError.make({message: 'AI processing is unavailable.'})))
 })
@@ -34,14 +34,10 @@ it('shows the Gateway’s own instruction and never what a provider says', () =>
 		Array.map(statuses, () => Option.some('Save an API key in Gateway.'))
 	)
 	assert.deepStrictEqual(
-		Array.map([402, 429, 529], status =>
-			aiFailure(refused(status, '{"error":{"message":"Your credit is low.","type":"billing"}}'))
+		Array.map([400, 403, 429, 529], status =>
+			aiFailure(refused(status, '{"error":{"message":"No such model.","type":"not_found_error"}}'))
 		),
-		[Option.none(), Option.none(), Option.none()]
-	)
-	assert.deepStrictEqual(
-		aiFailure(refused(401, '{"error":{"message":"invalid x-api-key","type":"authentication_error"}}')),
-		Option.some('Check your Anthropic key in Gateway.')
+		Array.makeBy(4, () => Option.none())
 	)
 	assert.deepStrictEqual(
 		aiFailure(AiUnavailableError.make({message: 'AI processing is unavailable.'})),
