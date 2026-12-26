@@ -40,11 +40,9 @@ export function deviceTiles(
 	return pipe(
 		rows,
 		Array.map(row =>
-			Struct.assign(row, {
-				at: row.current ? now : Option.getOrElse(row.session.lastActivityAt, () => row.session.createdAt)
-			})
+			Struct.assign(row, {at: Option.getOrElse(row.session.lastActivityAt, () => row.session.createdAt)})
 		),
-		Array.sortWith(Struct.get('at'), Order.flip(DateTime.Order)),
+		Array.sortWith(row => (row.current ? now : row.at), Order.flip(DateTime.Order)),
 		Array.map(row => {
 			const browser = browserOf(row.session.browser)
 			const device = deviceOf(row.session.browser)

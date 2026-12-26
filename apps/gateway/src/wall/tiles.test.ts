@@ -248,7 +248,7 @@ it('a browser shows the hours it was used in, the one used last first, and only 
 			Array.flatMap(tile.hours, (hour, at) => (hour.much > 0 ? [at] : []))
 		]),
 		[
-			['This Mac', 'Now', '', false, 'laptopcomputer', [23]],
+			['This Mac', 'Now', '', false, 'laptopcomputer', [20]],
 			['Safari on Mac', '2', 'hours ago', true, 'laptopcomputer', [18, 21]],
 			['iPhone', '2', 'days ago', true, undefined, []]
 		]
