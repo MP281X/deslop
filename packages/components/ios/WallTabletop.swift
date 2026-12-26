@@ -56,6 +56,7 @@ struct TabletopWallGrid<TileContent: View>: View {
 struct TabletopLead: View {
   let tile: WallTile
   let open: () -> Void
+  let hears: (Bool) -> Void
   private var red: Bool { tile.fails }
 
   var body: some View {
@@ -67,7 +68,7 @@ struct TabletopLead: View {
       .background(red ? tile.tone : Color(uiColor: .secondarySystemGroupedBackground))
       .clipShape(.stage)
     }
-    .buttonStyle(TilePress())
+    .buttonStyle(TilePress(hears: hears))
     .disabled(tile.waits)
     .accessibilityLabel(tile.waits ? "Loading" : tile.spoken)
     .modifier(Late(waits: tile.waits))

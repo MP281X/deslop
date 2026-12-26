@@ -195,17 +195,19 @@ export function keepRecent(entries: readonly AppLifecycleEvent[], after: DateTim
 	)
 }
 
-// The starts and ends of every app, as `restartTimes` counts starts for one; an app with neither is absent.
+// The starts and ends of every app in the hour since the machine itself last started, as `restartTimes` counts starts for one, and its crashes of the week; an app with none is absent.
 export function startsByApp(journal: readonly AppLifecycleEvent[], span: HourSpan) {
+	const boot = Option.map(Array.last(Array.sortWith(journal, entryTime, DateTime.Order)), Struct.get('_BOOT_ID'))
 	return pipe(
 		journal,
 		Array.groupBy(Struct.get('USER_UNIT')),
 		Record.toEntries,
 		Array.flatMap(unit => {
-			const at = restartTimes(unit[1], span)
-			const ended = stopsOf(unit[1], {...span, after: DateTime.subtract(span.now, {weeks: 1})})
-			const crashes = Array.filter(ended, stop => stop.reason !== STOPPED_CLEAN)
-			const stops = Array.filter(ended, stop => within(stop.at, span))
+			const booted = Array.filter(unit[1], entry => Option.contains(boot, entry._BOOT_ID))
+			const at = restartTimes(booted, span)
+			const week = {...span, after: DateTime.subtract(span.now, {weeks: 1})}
+			const crashes = Array.filter(stopsOf(unit[1], week), stop => stop.reason !== STOPPED_CLEAN)
+			const stops = stopsOf(booted, span)
 			if (Array.isReadonlyArrayEmpty([...at, ...crashes, ...stops])) return []
 			return [{app: String.replaceAll(unit[0], /^deslop-|\.service$/gu, ''), at, crashes, stops}]
 		})

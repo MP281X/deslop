@@ -232,7 +232,7 @@ function appOf(
 	})
 	const standing = standingFailures(
 		Array.map(read.incidents, incident => ({
-			at: incident.chainEnd,
+			at: incident.failedAt,
 			count: incident.failures,
 			incident,
 			solved: incident.solved

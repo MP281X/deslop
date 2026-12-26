@@ -50,6 +50,7 @@ function incident(from: number, until: number, more: Partial<Incident> = {}) {
 		chainId: 0,
 		chainStart: DateTime.makeUnsafe(from * SLOT),
 		error: Option.some('SQLITE_FULL: database or disk is full'),
+		failedAt: DateTime.makeUnsafe(until * SLOT),
 		failingSpan: Option.some('INSERT notes'),
 		failures: 3,
 		name: 'notes.capture',

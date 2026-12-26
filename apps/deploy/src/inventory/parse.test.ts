@@ -112,6 +112,25 @@ it('tells the crashes of the week from the stops of the hour', () => {
 	)
 })
 
+it('counts only what happened since the machine last started, but every crash of the week', () => {
+	const span = {after: DateTime.makeUnsafe(0), now: DateTime.makeUnsafe(1000)}
+	const journal = Array.join(
+		[
+			entry(STARTED, 100, 'a', {boot: 'before'}),
+			entry(FAILED, 200, 'a', {boot: 'before'}),
+			entry(STARTED, 300, 'b', {boot: 'before'}),
+			entry(STARTED, 500, 'c'),
+			entry(FAILED, 600, 'c'),
+			entry(STARTED, 700, 'd')
+		],
+		'\n'
+	)
+	assert.deepStrictEqual(
+		Array.map(startsByApp(lifecycleOf(journal), span), app => [app.at.length, app.stops.length, app.crashes.length]),
+		[[1, 1, 2]]
+	)
+})
+
 it('keeps the entries of the hour and the twelve of each app before it', () => {
 	const quiet = {unit: 'deslop-opm.service'}
 	const journal = [

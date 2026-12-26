@@ -272,10 +272,10 @@ struct WallView: ExpoSwiftUI.View {
       .padding(.horizontal, 10)
       .padding(.vertical, 8)
     } else if let lead = tiles.first {
-      TabletopLead(tile: lead) {
+      TabletopLead(tile: lead, open: {
         withTransaction(.still) { tapped = lead.id }
         pick(lead.id)
-      }
+      }, hears: { pressed = $0 })
     }
   }
 

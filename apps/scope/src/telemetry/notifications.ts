@@ -19,8 +19,10 @@ export class Incident extends Schema.Class<Incident, {readonly brand: unique sym
 	// What its notice is known by: its first failure, or zero past a week, as that failure is not kept for ever.
 	chainId: Schema.Finite,
 	chainStart: Schema.DateTimeUtcFromMillis,
-	// Of its newest failure, whose release `version` is.
+	// Of the failure told of, whose release `version` is.
 	error: Schema.OptionFromNullOr(Schema.String),
+	// The newest failure, once quiet the newest at a step nothing has solved.
+	failedAt: Schema.DateTimeUtcFromMillis,
 	failingSpan: Schema.OptionFromNullOr(Schema.String),
 	failures: Schema.Int,
 	name: Schema.String,
@@ -29,7 +31,7 @@ export class Incident extends Schema.Class<Incident, {readonly brand: unique sym
 	open: Schema.BooleanFromBit,
 	runtime: Runtime,
 	service: ServiceName,
-	// Whether every step that failed in it has since run without failing on that route in a release newer than the last it failed in.
+	// Whether every step that failed in it has since passed on that route in a release newer than the last it failed in.
 	solved: Schema.BooleanFromBit,
 	trace: Schema.OptionFromNullOr(TraceId),
 	version: Schema.OptionFromNullOr(ReleaseVersion)
@@ -60,7 +62,7 @@ const listIncidents = Effect.fnUntraced(function* (end: number) {
 				SELECT name, max(start) FILTER (WHERE apart AND start < ${week}) AS since
 				FROM spaced GROUP BY name HAVING max(start) >= ${week}
 			), fails AS (
-				SELECT t.id, t.resource, f.name AS step, r.service, r.runtime, t.name, t.start, CAST(t.start / 60000 AS INTEGER) AS minute,
+				SELECT t.id, f.name AS step, f.resource AS sender, r.service, r.runtime, t.name, t.start, CAST(t.start / 60000 AS INTEGER) AS minute,
 					t.start - lag(t.start) OVER (PARTITION BY r.service, r.runtime, t.name ORDER BY t.start) AS gap
 				FROM late JOIN spaced ON spaced.name = late.name AND spaced.start >= ifnull(late.since, 0)
 				CROSS JOIN traces t ON t.id = spaced.id JOIN resources r ON r.id = t.resource
@@ -72,37 +74,42 @@ const listIncidents = Effect.fnUntraced(function* (end: number) {
 					PARTITION BY service, runtime, name ORDER BY start ROWS UNBOUNDED PRECEDING
 				) AS chain FROM fails
 			), met AS MATERIALIZED (
-				SELECT *, row_number() OVER (PARTITION BY service, runtime, name, chain ORDER BY start DESC) = 1 AS last,
-					count(*) OVER within >= ${RULES.failures} AND min(minute) OVER within < minute AS meets
+				SELECT *, count(*) OVER within >= ${RULES.failures} AND min(minute) OVER within < minute AS meets
 				FROM chained
 				WINDOW within AS (PARTITION BY service, runtime, name, chain ORDER BY minute RANGE BETWEEN ${window} PRECEDING AND CURRENT ROW)
 			), incidents AS MATERIALIZED (
 				SELECT service, runtime, name, chain, CAST(min(start) AS INTEGER) AS chainStart, CAST(max(start) AS INTEGER) AS chainEnd,
-				count(*) AS failures, max(id) FILTER (WHERE last) AS last,
 				iif(max(start) - min(start) > ${Duration.toMillis(Duration.weeks(1))}, 0, CAST(min(start) AS INTEGER)) AS chainId,
 				${end} - max(start) < ${quiet} AS open,
 				row_number() OVER (PARTITION BY service, runtime, name ORDER BY chain DESC) = 1 AS newest
 				FROM met GROUP BY service, runtime, name, chain
 				HAVING max(meets) AND max(start) >= ${week}
-			), releases AS MATERIALIZED (
-				-- A release is as new as its first sender.
-				SELECT id, service, runtime, min(id) OVER (PARTITION BY service, runtime, version) AS release FROM resources
 			), steps AS MATERIALIZED (
-				SELECT service, runtime, name, chain, step, max(release) AS release, min(start) AS since
-				FROM incidents JOIN met USING (service, runtime, name, chain) JOIN releases USING (service, runtime)
-				WHERE releases.id = met.resource GROUP BY service, runtime, name, chain, step
+				-- Every release is 0.1 and the number of the run that made it. One without a version is older than any.
+				SELECT i.service, i.runtime, i.name, i.chain, met.step, r.service AS sender, r.runtime AS at, min(met.start) AS since,
+					max(ifnull(CAST(substr(r.version, 5) AS INTEGER), 0)) AS release
+				FROM incidents i JOIN met USING (service, runtime, name, chain) JOIN resources r ON r.id = met.sender
+				GROUP BY i.service, i.runtime, i.name, i.chain, met.step, r.service, r.runtime
 			), standing AS MATERIALIZED (
-				SELECT DISTINCT service, runtime, name, chain FROM steps WHERE NOT EXISTS (
-					SELECT 1 FROM spans p INDEXED BY spans_by_name CROSS JOIN releases r ON r.id = p.resource CROSS JOIN traces t ON t.id = p.trace
+				SELECT service, runtime, name, chain, step FROM steps WHERE NOT EXISTS (
+					SELECT 1 FROM spans p INDEXED BY spans_by_name CROSS JOIN resources r ON r.id = p.resource CROSS JOIN traces t ON t.id = p.trace
 					WHERE p.name = steps.step AND p.start >= steps.since AND p.start < ${end}
-					AND p.status <> 1 AND p.duration IS NOT NULL AND p.identified AND t.name = steps.name
-					AND r.service = steps.service AND r.runtime = steps.runtime AND r.release > steps.release
+					AND p.status = 0 AND p.duration IS NOT NULL AND p.identified AND t.name = steps.name
+					AND r.service = steps.sender AND r.runtime = steps.at AND CAST(substr(r.version, 5) AS INTEGER) > steps.release
 				)
+			), told AS (
+				-- Once it is quiet, only the steps nothing has solved count, unless all are.
+				SELECT service, runtime, name, chain, id, CAST(max(start) AS INTEGER) AS failedAt, count(*) AS failures,
+					(service, runtime, name, chain) NOT IN (SELECT service, runtime, name, chain FROM standing) AS solved
+				FROM incidents JOIN met USING (service, runtime, name, chain)
+				WHERE open OR (service, runtime, name, chain, step) IN standing
+				OR (service, runtime, name, chain) NOT IN (SELECT service, runtime, name, chain FROM standing)
+				GROUP BY service, runtime, name, chain
 			)
-			SELECT i.*, (i.service, i.runtime, i.name, i.chain) NOT IN standing AS solved,
+			SELECT i.*, told.failedAt, told.failures, told.solved,
 				f.name AS failingSpan, coalesce(f.error, f.exception) AS error, lower(hex(t.traceId)) AS trace, r.version
-			FROM incidents i JOIN traces t ON t.id = i.last JOIN spans f ON f.trace = t.id AND f.span = t.broken
-			JOIN resources r ON r.id = t.resource`
+			FROM incidents i JOIN told USING (service, runtime, name, chain) JOIN traces t ON t.id = told.id
+			JOIN spans f ON f.trace = t.id AND f.span = t.broken JOIN resources r ON r.id = t.resource`
 	})()
 })
 
@@ -132,7 +139,7 @@ const listRoutes = Effect.fnUntraced(function* (end: number, incidents: readonly
 			), chains AS MATERIALIZED (
 				SELECT value ->> 'service' AS service, value ->> 'runtime' AS runtime, value ->> 'name' AS name,
 					value ->> 'chainStart' AS chainStart, value ->> 'chainEnd' AS chainEnd, value ->> 'chainId' AS chainId,
-					value ->> 'failures' AS failures, value ->> 'newest' AS newest, value ->> 'open' AS open,
+					value ->> 'failures' AS failures, value ->> 'failedAt' AS failedAt, value ->> 'newest' AS newest, value ->> 'open' AS open,
 					value ->> 'solved' AS solved, value ->> 'error' AS error, value ->> 'failingSpan' AS failingSpan,
 					value ->> 'trace' AS trace, value ->> 'version' AS version
 				FROM json_each(${asked.incidents})
