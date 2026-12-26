@@ -7,7 +7,7 @@ import {renderMcp, viewed} from '@deslop/runtime/server/mcp-app'
 import {AuthError, CurrentUser} from '@deslop/runtime/shared/auth'
 import {answered} from '@deslop/runtime/shared/spans'
 
-import {AppSpend, Costs, UseRange} from './contract.ts'
+import {AppSpend, spendFields, windowFields} from './contract.ts'
 import {GatewayWall} from './server.ts'
 import {byApp, byModel, costsOver} from './shared.ts'
 import {keysView, useView} from './web.ts'
@@ -29,16 +29,13 @@ const listAiKeys = Tool.make('list_ai_keys', {
 	.annotate(Tool.Readonly, true)
 	.annotate(Tool.Strict, true)
 
-const Bound = Schema.OptionFromOptionalKey(Schema.DateTimeUtcFromString)
-const windowFields = {range: UseRange, since: Bound, until: Bound}
-
 const readAiUse = Tool.make('read_ai_use', {
 	dependencies: [CurrentUser],
 	description:
 		'Metered AI calls, USD and tokens by app and model, highest spend first. Within the last 24h/7d/30d, pass since (inclusive) and optionally until (exclusive) as UTC timestamps for calendar periods. costsUsd runs oldest first in 1/6/24-hour steps respectively, back from until or now; first step may be partial. Null means price unknown, not free. costUncertain marks estimates or missing prices, tokensUncertain missing tokens; omitted flags are false.',
 	failure: AuthError,
 	parameters: Schema.Struct(windowFields),
-	success: Schema.Struct({...windowFields, apps: Schema.Array(AppSpend), costsUsd: Costs})
+	success: Schema.Struct(spendFields)
 })
 	.annotate(Tool.Readonly, true)
 	.annotate(Tool.Strict, true)

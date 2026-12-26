@@ -2,7 +2,7 @@ import {Array, DateTime, Duration, Effect, Option, Schema, Struct, pipe} from 'e
 
 import {Tool} from 'effect/ai'
 
-import {inZone, spanOf} from '@deslop/components/format'
+import {clockIn, inZone, spanOf} from '@deslop/components/format'
 import {renderMcp, viewed} from '@deslop/runtime/server/mcp-app'
 
 import {feederOf} from '#connections/shared.ts'
@@ -60,6 +60,7 @@ export function legsOf(rides: RideList, now: DateTime.Utc): typeof Coming.Type.c
 			const delay = delayOf(ride)
 			const landing = landingDelayOf(ride)
 			const going = Option.isNone(leg.failed)
+			const departure = cancelledOf(ride) ? ride.departs : leg.departsAt
 			const changes = Array.getSomes([
 				troubleOf(ride, now),
 				// Until it leaves, a fresh report's delay is told as `late`; after, `late` is how it lands.
@@ -88,8 +89,8 @@ export function legsOf(rides: RideList, now: DateTime.Utc): typeof Coming.Type.c
 					? Option.map(ride.boardingAt, () => clockFromDeparture(ride, boardsAt(ride), ride.from.timeZone))
 					: Option.none(),
 				changes: Option.liftPredicate(changes, Array.isArrayNonEmpty),
-				date: inZone(DateTime.makeZonedUnsafe(leg.departsAt, {timeZone: ride.from.timeZone}), 'weekday'),
-				departs: leg.departs,
+				date: inZone(DateTime.makeZonedUnsafe(departure, {timeZone: ride.from.timeZone}), 'weekday'),
+				departs: clockIn(departure, ride.from.timeZone),
 				late: leg.lateText,
 				mode: ride.mode,
 				number: leg.number,

@@ -72,7 +72,7 @@ it('still tells that a ride left late once `late` is how it lands', () => {
 	)
 })
 
-it('tells a late landing once, and nothing of the times of a cancelled ride', () => {
+it('tells a late landing once, and only the booked departure of a cancelled ride', () => {
 	const landing = Schema.decodeSync(RideTracking)({
 		arrivalEstimated: DateTime.toEpochMillis(at('11:20')),
 		checkedAt: DateTime.toEpochMillis(at('09:55')),
@@ -90,11 +90,11 @@ it('tells a late landing once, and nothing of the times of a cancelled ride', ()
 				...legsOf([Ride.make({...BOOKED, live: Option.some(landing)})], at('10:00')),
 				...legsOf([Ride.make({...BOOKED, live: Option.some(early)})], now)
 			],
-			leg => [Option.getOrUndefined(leg.changes), leg.late]
+			leg => [Option.getOrUndefined(leg.changes), leg.late, leg.departs, leg.arrives, leg.boards]
 		),
 		[
-			[undefined, Option.some('20\u00A0min late')],
-			[['Cancelled'], Option.none()]
+			[undefined, Option.some('20\u00A0min late'), '10:00', Option.some('11:20'), Option.some('09:30')],
+			[['Cancelled'], Option.none(), '10:00', Option.none(), Option.none()]
 		]
 	)
 })

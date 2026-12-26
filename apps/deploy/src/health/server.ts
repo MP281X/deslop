@@ -1,7 +1,6 @@
 import {
 	Array,
 	Cache,
-	Config,
 	Context,
 	DateTime,
 	Duration,
@@ -18,7 +17,6 @@ import {
 	Tuple,
 	pipe
 } from 'effect'
-import type {FileSystem, Path} from 'effect'
 
 import {RANGE_DURATIONS} from '@deslop/components/range'
 import type {WallRange} from '@deslop/components/range'
@@ -27,7 +25,7 @@ import {sharedRead} from '@deslop/runtime/server/shared-read'
 import {detached} from '@deslop/runtime/shared/spans'
 import {watchWall} from '@deslop/runtime/shared/wall'
 
-import {readReleases} from './releases.ts'
+import {releaseReader} from './releases.ts'
 import {familyOf, pastOf, standsOf} from './tiles.ts'
 import type {Reads, Stand} from './tiles.ts'
 import {causeOf, troublesOf} from './trouble.ts'
@@ -78,7 +76,7 @@ function newestOf<E>(stands: Stream.Stream<readonly Stand[], E>) {
 // How the machine, its apps and its helpers stand, worked out once for the web, the iPhone, the tools and the alerts.
 export class MachineHealth extends Context.Service<MachineHealth>()('@deslop/deploy/health/server/MachineHealth', {
 	make: Effect.gen(function* () {
-		const home = yield* Config.String('HOME')
+		const releases = yield* releaseReader
 		const inventory = yield* Inventory
 		const metrics = yield* Metrics
 		// What the machine runs out of, from its stored history alone, so a restart changes nothing.
@@ -112,16 +110,14 @@ export class MachineHealth extends Context.Service<MachineHealth>()('@deslop/dep
 		)
 
 		// Never more than a minute old where it is shown. What runs out comes first, since it waits for the disks a start has yet to read.
-		const releases = yield* pipe(
-			readReleases(home),
-			Effect.provideContext(yield* Effect.context<FileSystem.FileSystem | Path.Path>()),
-			Effect.cachedWithTTL('50 seconds')
-		)
 		const day = yield* Effect.cachedWithTTL(
 			Effect.gen(function* () {
 				const short = yield* pressure
 				return {
-					history: yield* metrics.read(Duration.days(1)),
+					...(yield* Effect.all(
+						{history: metrics.read(Duration.days(1)), releases: releases()},
+						{concurrency: 'unbounded'}
+					)),
 					pressure: {
 						disk: Option.map(short.disk, disk => fullIn(disk.left)),
 						memory: Option.as(short.ram, 'Nearly full for ten minutes or more')
@@ -137,14 +133,7 @@ export class MachineHealth extends Context.Service<MachineHealth>()('@deslop/dep
 		}) {
 			const troubles = yield* check(read.snapshot.items, read.starts, yield* DateTime.now)
 			const causes = yield* readCauses(run => Cache.get(logs, run), read.snapshot, troubles)
-			return {
-				...read.day,
-				causes,
-				past: Option.none(),
-				releases: yield* releases,
-				snapshot: read.snapshot,
-				troubles
-			} satisfies Reads
+			return {...read.day, causes, past: Option.none(), snapshot: read.snapshot, troubles} satisfies Reads
 		})
 		const reads = yield* pipe(
 			Stream.zipLatestAll(
@@ -194,6 +183,7 @@ export class MachineHealth extends Context.Service<MachineHealth>()('@deslop/dep
 				{attributes: {'rpc.stream': true}}
 			),
 			pressure,
+			// A named read may follow an install immediately, before the next refresh of the wall.
 			releases,
 			watch: (asked: Option.Option<WallRange>) =>
 				watchWall(

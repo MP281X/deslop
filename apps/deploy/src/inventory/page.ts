@@ -1,12 +1,11 @@
-import type {Schema} from 'effect'
-import {Array, DateTime, Filter, Function, HashMap, Option, Order, Record, String, Struct, pipe, Result} from 'effect'
+import {Array, DateTime, Filter, HashMap, Option, Order, Record, String, Struct, pipe, Result} from 'effect'
 
 import {appTitle} from '@deslop/components/components'
 
 import {AppList, EndedRun, Job, ManagedApp} from './contract.ts'
-import type {AppStarts, InventoryItem, InventoryQuery, ItemId, Snapshot} from './contract.ts'
+import type {AppStarts, InventoryItem, ItemId, Snapshot} from './contract.ts'
 import type {HeldPort} from './listeners.ts'
-import {healthRank, rowOrder, wordsOf, workloadName, workloads} from './shared.ts'
+import {healthRank, rowOrder, workloadName, workloads} from './shared.ts'
 
 import type {Reads} from '#health/tiles.ts'
 import type {Trouble} from '#health/trouble.ts'
@@ -41,9 +40,10 @@ const jobOrder = pipe(
 // The page's list its apps and scheduled jobs, the URLs it owns, and only the failures it would mark.
 export function inventoryPage(
 	snapshot: Snapshot,
-	input: Schema.Struct.Type<typeof InventoryQuery.fields>,
 	read: {
+		readonly onlyFailing: boolean
 		readonly ports: Result.Result<readonly HeldPort[], DeployError>
+		readonly query: string
 		readonly releases: Reads['releases']
 		readonly starts: Result.Result<AppStarts, DeployError>
 		readonly troubles: HashMap.HashMap<ItemId, Trouble>
@@ -51,15 +51,9 @@ export function inventoryPage(
 ) {
 	const held = Result.getOrElse(read.ports, Array.empty<HeldPort>)
 	const starts = Result.getOrElse(read.starts, Array.empty<AppStarts[number]>)
-	const query = String.toLowerCase(Option.getOrElse(input.app, Function.constant('')))
-	const onlyFailing = Option.contains(input.failing, true)
 	const [scheduled, running] = pipe(
 		workloads(snapshot),
-		Array.filter(
-			row =>
-				Array.some(wordsOf(row.item), String.includes(query)) &&
-				(!onlyFailing || row.item.failed || HashMap.has(read.troubles, row.item.id))
-		),
+		Array.filter(row => !read.onlyFailing || row.item.failed || HashMap.has(read.troubles, row.item.id)),
 		Array.partition(Filter.fromPredicate(row => row.item.scheduled))
 	)
 	const apps = pipe(
@@ -120,8 +114,8 @@ export function inventoryPage(
 		snapshot.exposures,
 		Array.filter(
 			site =>
-				Array.some([site.name, appTitle(site.name)], name => String.includes(String.toLowerCase(name), query)) &&
-				(!onlyFailing || Option.isSome(site.failure))
+				Array.some([site.name, appTitle(site.name)], name => String.includes(String.toLowerCase(name), read.query)) &&
+				(!read.onlyFailing || Option.isSome(site.failure))
 		),
 		Array.sortWith(Struct.get('url'), Order.String)
 	)
