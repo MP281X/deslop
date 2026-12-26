@@ -110,27 +110,40 @@ export function botLaps(size: Size) {
 			}
 		})
 		const passes = Array.flatMap(points, (point, step) =>
-			trailCells(Array.get(points, Number.decrement(step)), point, size, (step * bot.millis) / LAP_STEPS)
+			trailCells(Option.some(points[Number.decrement(step)] ?? point), point, size, (step * bot.millis) / LAP_STEPS)
 		)
 		// As many squares as the busiest second needs.
-		const squares = Array.reduce(passes, 1, (most, first) =>
-			Number.max(
-				most,
-				Array.countBy(passes, pass => pass.at >= first.at && pass.at - first.at <= 1000)
-			)
+		const squares = Array.reduce(passes, 0, (most, pass, index) =>
+			pass.at - (passes[index - most]?.at ?? 0) <= 1000 ? Number.increment(most) : most
 		)
+		const covers = Array.map(points, point => cursorLayout(point, size).over)
+		const fade = 1000 / bot.millis
 		return {
 			...bot,
 			cursor: Array.map(points, point => ({
 				transform: `translate(${point.x * size.width}px, ${point.y * size.height}px)`
 			})),
-			named: Array.map(points, point => ({opacity: cursorLayout(point, size).over ? 0 : 1})),
-			trail: Array.makeBy(squares, square =>
+			// The browser fades between two steps, so the name goes a step before the text.
+			named: Array.map(covers, (over, step) => ({
+				opacity: Array.contains([covers[Number.decrement(step)], over, covers[Number.increment(step)]], true) ? 0 : 1
+			})),
+			// The lap's last squares are still fading as the next lap starts, so each has a place of its own.
+			trail: Array.makeBy(2 * squares, square =>
 				Array.flatMap(passes, (pass, index) => {
-					if (index % squares !== square) return []
 					const offset = pass.at / bot.millis
+					const isLast = offset + fade > 1
+					if ((index % squares) + (isLast ? squares : 0) !== square) return []
 					const gone = {offset, opacity: 0, transform: `translate(${pass.x}px, ${pass.y}px)`}
-					return [gone, {...gone, opacity: 0.22}, {...gone, offset: Number.min(1, offset + 1000 / bot.millis)}]
+					const inked = {...gone, opacity: 0.22}
+					if (!isLast) return [gone, inked, {...gone, offset: offset + fade}]
+					const half = {...gone, opacity: 0.22 * (1 - (1 - offset) / fade)}
+					return [
+						{...half, offset: 0},
+						{...gone, offset: Number.decrement(offset + fade)},
+						gone,
+						inked,
+						{...half, offset: 1}
+					]
 				})
 			)
 		}
@@ -153,7 +166,7 @@ export function frame(
 	const visitors = pipe(
 		room,
 		Option.toArray,
-		Array.flatMap(scene => Array.filter(scene.visitors, visitor => visitor.id !== scene.own && visitor.onProfile))
+		Array.flatMap(scene => Array.filter(scene.visitors, visitor => visitor.id !== scene.own && visitor.isDrawn))
 	)
 	return {
 		at,

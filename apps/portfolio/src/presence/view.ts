@@ -120,11 +120,17 @@ const Lap = Mount.make(
 		}
 	},
 	(element: HTMLElement, lap) =>
-		Effect.map(DateTime.now, now => {
-			const delay = -(DateTime.toEpochMillis(now) % lap.millis)
-			element.animate([...lap.frames], {delay, duration: lap.millis, iterations: Infinity})
-			return Component.noop
-		})
+		Effect.as(
+			Effect.acquireRelease(
+				Effect.map(DateTime.now, now => {
+					const delay = -(DateTime.toEpochMillis(now) % lap.millis)
+					return element.animate([...lap.frames], {delay, duration: lap.millis, iterations: Infinity})
+				}),
+				// The browser would keep an endless lap, and its element, for good.
+				animation => Effect.sync(() => animation.cancel())
+			),
+			Component.noop
+		)
 )
 
 // The two bots on their way round a window of this size, their trails first. The robot under the name shows where the name would cover the text.

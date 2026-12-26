@@ -47,7 +47,7 @@ it('keeps only the newest 1,024 passes across a busy stage', () => {
 it('draws the other visitors on the profile and uses only this tab for its own trail', () => {
 	const own = VisitorId.make('reader')
 	function guest(id: string, page: Page) {
-		return Visitor.make({...START, id: VisitorId.make(id), name: id, onProfile: page === 'profile'})
+		return Visitor.make({...START, id: VisitorId.make(id), isDrawn: page === 'profile', name: id})
 	}
 	const room = Scene.make({own, visitors: [guest(own, 'profile'), guest('other', 'profile'), guest('print', 'cv')]})
 	const local = MoveVisitor.make({x: 0.5, y: 0.6})

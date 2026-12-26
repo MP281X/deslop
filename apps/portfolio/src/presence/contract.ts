@@ -45,9 +45,9 @@ export const Page = Schema.Literals(['profile', 'cv'])
 export class Visitor extends Schema.Class<Visitor, {readonly brand: unique symbol}>('portfolio/Visitor')({
 	color: Color,
 	id: VisitorId,
+	// Whether they pointed in one of their open profiles; until then their cursor would wait in the middle of the text.
+	isDrawn: Schema.Boolean,
 	name: Schema.NonEmptyString.check(Schema.isMaxLength(39)),
-	// Whether one of the visitor's tabs shows the profile, where their cursor is drawn.
-	onProfile: Schema.Boolean,
 	x: Schema.Finite.check(Schema.isBetween({maximum: 1, minimum: 0})),
 	y: Schema.Finite.check(Schema.isBetween({maximum: 1, minimum: 0}))
 }) {

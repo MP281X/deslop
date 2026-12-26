@@ -485,6 +485,10 @@ body,
 	/* Smooth the room's 33ms steps. The local pointer tracks input directly. */
 	.portfolio-cursor:not(.own) {
 		transition: transform 40ms linear;
+		/* A name waits for its arrow to leave the text. */
+		&:not(.bot) .portfolio-name {
+			animation: portfolio-named 0s 40ms backwards;
+		}
 	}
 	.portfolio-cursor > .ui-icon {
 		position: absolute;
@@ -542,6 +546,11 @@ body,
 	}
 	.portfolio-stage {
 		display: contents;
+	}
+}
+@keyframes portfolio-named {
+	from {
+		visibility: hidden;
 	}
 }
 @keyframes portfolio-fade {

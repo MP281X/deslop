@@ -47,7 +47,7 @@ export function withMoves<A, E, R, E2, R2>(
 				Stream.flatMap(move => Stream.concat(Stream.succeed(move), Stream.fromEffectDrain(Effect.sleep(PACE.spacing)))),
 				Stream.mapEffect(
 					move => Effect.ignore(send(move), {log: 'Debug', message: 'The cursor move did not reach the room'}),
-					{concurrency: PACE.underway}
+					{concurrency: PACE.underway, unordered: true}
 				)
 			)
 			return join.pipe(
