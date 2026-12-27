@@ -161,6 +161,18 @@ export function layerIPhoneShell<Routes extends Router.Routes>(options: {
 	return Layer.unwrap(
 		Effect.gen(function* () {
 			const session = iphoneSession(origins, options.store ?? keychainSession(), openAuthSessionAsync, WebSocket)
+			// Where a restart into a newer version, or the person, left off, read once and ahead of the copy, which can be large.
+			const place = yield* storage
+				.read('place')
+				.pipe(
+					Effect.tap(Option.match({onNone: () => Effect.void, onSome: () => storage.remove('place')})),
+					Effect.option,
+					Effect.map(Option.flatten),
+					Effect.map(
+						Option.map(text => ({path: String.replace(text, LEFT, ''), restarted: !String.startsWith(text, LEFT)}))
+					),
+					Effect.forkScoped
+				)
 			const copy = yield* askEarly(storage.read('copy'))
 			const signedIn = yield* askEarly(session.hasSession)
 			const telemetry = yield* Layer.build(layerIPhoneTelemetry(options.name, origins.appOrigin))
@@ -223,20 +235,7 @@ export function layerIPhoneShell<Routes extends Router.Routes>(options: {
 					Layer.provideMerge(
 						Layer.merge(updates, leaving),
 						iphoneRouter(options.route, origins.appOrigin, options.linkScheme ?? origins.scheme, {
-							// Where a restart into a newer version, or the person, left off, read once.
-							place: storage
-								.read('place')
-								.pipe(
-									Effect.tap(Option.match({onNone: () => Effect.void, onSome: () => storage.remove('place')})),
-									Effect.option,
-									Effect.map(Option.flatten),
-									Effect.map(
-										Option.map(text => ({
-											path: String.replace(text, LEFT, ''),
-											restarted: !String.startsWith(text, LEFT)
-										}))
-									)
-								),
+							place: Fiber.join(place),
 							// A tapped notification opens the screen it names.
 							...(options.notifications === true
 								? {
