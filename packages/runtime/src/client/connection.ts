@@ -16,14 +16,15 @@ import {
 	Schema,
 	pipe
 } from 'effect'
+import type {Scope} from 'effect'
 
 import {RpcClient, RpcClientError, RpcMessage, RpcSerialization} from 'effect/rpc'
 import {Socket} from 'effect/socket'
 
 import {Reopened} from '#shared/rpc.ts'
 
-// Calls back when a connection may have died unheard: the app or page is back in front, or the network is another one. Answers how to stop listening.
-export type Wakes = (wake: () => void) => () => void
+// Calls back until its scope closes when a connection may have died unheard: the app or page is back in front, or the network is another one. It calls in the event itself, before whatever else the return has the app ask for.
+export type Wakes = (wake: () => void) => Effect.Effect<void, never, Scope.Scope>
 
 // How long a connection has to answer after a wake: half a second, several round trips on mobile data, and short enough that its replacement still answers within the second. Counted in steps, as an app that wakes is busy, and an answer that waits for it is none too late.
 const PROOF = Effect.repeat(Effect.sleep('100 millis'), {times: 4})
@@ -38,14 +39,6 @@ const unopened = Socket.SocketOpenError.make({cause: 'Waiting to connect again',
 
 // `Opening` only until the first attempt ends.
 const Line = Schema.Literals(['Down', 'Open', 'Opening'])
-
-// Listens for wakes until the scope closes.
-export function onWake(wakes: Wakes, wake: () => void) {
-	return Effect.acquireRelease(
-		Effect.sync(() => wakes(wake)),
-		stop => Effect.sync(stop)
-	)
-}
 
 // The RPC client's socket, which reopens after a drop. A wake has the open connection prove that it lives, or replaces it; one that is down connects at once instead of waiting its turn. What is asked meanwhile is held, so nothing goes out on a dead connection.
 export function layerConnection(wakes: Wakes) {
@@ -157,7 +150,7 @@ export function layerConnection(wakes: Wakes) {
 				log: 'Warn',
 				message: 'The connection could not be asked whether it lives'
 			})
-			yield* onWake(wakes, () => {
+			yield* wakes(() => {
 				const open = state.line === 'Open'
 				const proving = open && state.eager
 				settled.closeUnsafe()

@@ -16,6 +16,7 @@ import {
 	Tracer,
 	pipe
 } from 'effect'
+import type {Scope} from 'effect'
 
 import {HttpClient, HttpClientRequest, UrlParams} from 'effect/http'
 
@@ -29,10 +30,12 @@ const WAITS = Schedule.min([Schedule.exponential('1 second'), Schedule.spaced('1
 export type Runtime = typeof Runtime.Type
 export const Runtime = Schema.Literals(['web', 'mobile', 'server'])
 
-// How long something on screen was waited for: a read for its first value, with the call that brought it, or an iPhone app for its first frame.
+// How long something on screen was waited for: a read for its first value, with the call that brought it, or an iPhone app from its launch.
 export type FirstValue = {
 	readonly call: Option.Option<Tracer.AnySpan>
 	readonly end: bigint
+	// Whether a launch showed what the device had saved.
+	readonly kept: Option.Option<boolean>
 	readonly method: Option.Option<string>
 	readonly name: string
 	readonly start: bigint
@@ -56,6 +59,7 @@ function emitFirstValue(tracer: Tracer.Tracer, value: FirstValue) {
 		startTime: value.start
 	})
 	Option.map(value.method, method => span.attribute('rpc.method', method))
+	Option.map(value.kept, kept => span.attribute('kept', kept))
 	span.end(value.end, Exit.void)
 }
 
@@ -91,23 +95,17 @@ export const layerTelemetryRedaction = Layer.effectContext(
 )
 
 const flushOnLeave = Effect.fnUntraced(function* (
-	subscribe: (flush: () => void) => () => void,
+	subscribe: (flush: () => void) => Effect.Effect<void, never, Scope.Scope>,
 	drain: Effect.Effect<void>
 ) {
 	const runFlush = yield* FiberSet.makeRuntime()
-	yield* Effect.acquireRelease(
-		Effect.sync(() =>
-			subscribe(() => {
-				runFlush(drain)
-			})
-		),
-		// Leaving drains inline: a flush forked here would be interrupted by the closing scope that started it. A stalled exporter holds the leave up only so long.
-		stop =>
-			Effect.sync(stop).pipe(
-				Effect.andThen(Effect.timeoutOption(drain, '2 seconds')),
-				Effect.withSpan('Telemetry.flushOnLeave')
-			)
+	// Leaving drains inline: a flush forked here would be interrupted by the closing scope that started it. A stalled exporter holds the leave up only so long.
+	yield* Effect.addFinalizer(() =>
+		drain.pipe(Effect.timeoutOption('2 seconds'), Effect.withSpan('Telemetry.flushOnLeave'))
 	)
+	yield* subscribe(() => {
+		runFlush(drain)
+	})
 })
 
 // What a page or an iPhone app tells Scope: spans, logs and first reads. All of it works at once; it is sent once `/api/runtime` says where to, and the first 64 first reads wait for that.
@@ -119,7 +117,7 @@ export const clientTelemetry = Effect.fnUntraced(function* (options: {
 	>
 	readonly layerFetch: Layer.Layer<never>
 	// Calls back when the page or app is left, so what is buffered leaves with it.
-	readonly onLeave: (flush: () => void) => () => void
+	readonly onLeave: (flush: () => void) => Effect.Effect<void, never, Scope.Scope>
 	readonly runtime: Exclude<Runtime, 'server'>
 	readonly service: string
 }) {

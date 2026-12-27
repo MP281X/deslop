@@ -182,6 +182,7 @@ export function keepValueThroughOutages<A, E, R>(
 							yield* sink({
 								call: Option.flatMap(call, Struct.get('span')),
 								end: yield* Clock.currentTimeNanos,
+								kept: Option.none(),
 								method: Option.map(call, Struct.get('method')),
 								name: 'Read.firstValue',
 								// Reconnecting is no part of what the server took.

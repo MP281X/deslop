@@ -35,12 +35,10 @@ export function pageWakes(wake: () => void) {
 	function look() {
 		if (document.visibilityState === 'visible') wake()
 	}
-	addEventListener('online', look)
-	document.addEventListener('visibilitychange', look)
-	return () => {
-		removeEventListener('online', look)
-		document.removeEventListener('visibilitychange', look)
-	}
+	return Effect.map(Effect.abortSignal, signal => {
+		addEventListener('online', look, {signal})
+		document.addEventListener('visibilitychange', look, {signal})
+	})
 }
 
 function layerProtocolAfter(ready: Effect.Effect<void>) {

@@ -25,17 +25,17 @@ export function layerWebTelemetry(applicationName: string) {
 			try: () => import('#shared/otlp.ts')
 		}),
 		layerFetch: keepaliveWhenHidden,
-		onLeave: flush => {
-			function left(event: Event) {
-				if (event.type === 'pagehide' || document.visibilityState === 'hidden') flush()
-			}
-			addEventListener('pagehide', left)
-			document.addEventListener('visibilitychange', left)
-			return () => {
-				removeEventListener('pagehide', left)
-				document.removeEventListener('visibilitychange', left)
-			}
-		},
+		onLeave: flush =>
+			Effect.map(Effect.abortSignal, signal => {
+				addEventListener('pagehide', flush, {signal})
+				document.addEventListener(
+					'visibilitychange',
+					() => {
+						if (document.visibilityState === 'hidden') flush()
+					},
+					{signal}
+				)
+			}),
 		runtime: 'web',
 		service: `${applicationName}-client`
 	}).pipe(Layer.unwrap, Layer.provide(FetchHttpClient.layer))

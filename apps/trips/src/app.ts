@@ -6,7 +6,7 @@ import type {Component, View} from 'effect/ui'
 
 import {deleteQuestion, failureAlert} from '@deslop/components/components'
 import type {ToolbarOptions} from '@deslop/components/model'
-import {READY} from '@deslop/components/panes'
+import {PaneRead, READY} from '@deslop/components/panes'
 import {shellApp} from '@deslop/runtime/client/app-shell'
 import type {AppScreen} from '@deslop/runtime/client/app-shell'
 import {paneRead} from '@deslop/runtime/client/pane'
@@ -172,6 +172,8 @@ const Screen = definition.make({
 			Option.isSome(id) ||
 			Option.isSome(ticket) ||
 			!Option.exists(Option.all({board, open}), found => travelled(found.board, found.open.id))
+		// Waiting for the board, or it failed with nothing saved to show.
+		const listRead = notFound ? READY : paneRead([awaited], {app: 'Trips', noun: 'trips'})
 		const dismissed = p.part((el, event: string) => el.on(event, Message.ClosedFailure()))
 		return {
 			// Hears one of a leg's actions by its id, from its menu, its swipe or its context menu.
@@ -246,8 +248,7 @@ const Screen = definition.make({
 				Array.take(LIKELY)
 			),
 			lines,
-			// Waiting for the board, or it failed with nothing saved to show.
-			listRead: notFound ? READY : paneRead([awaited], {app: 'Trips', noun: 'trips'}),
+			listRead,
 			// Every ticket of the board.
 			listed: Array.map(documents, Struct.get('id')),
 			local: read.local,
@@ -283,6 +284,7 @@ const Screen = definition.make({
 			routeMissing: notFound,
 			// The way out of a link to nothing, and of the ride an address opened.
 			selection: {back: p.part((el, event: string) => el.on(event, Message.Back())), open: Option.isSome(id)},
+			shown: Option.liftPredicate([model.board], () => PaneRead.is('Ready')(listRead)),
 			// The ticket opened over the rides.
 			ticket,
 			writes: model.writes

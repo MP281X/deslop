@@ -31,7 +31,7 @@ function telemetry(
 	config: Effect.Effect<void>,
 	requests: Ref.Ref<number>,
 	drain = Option.none<Effect.Effect<void>>(),
-	options: {readonly exporter?: typeof layerOtlp; readonly onLeave?: (flush: () => void) => () => void} = {}
+	options: {readonly exporter?: typeof layerOtlp; readonly onLeave?: (flush: () => void) => Effect.Effect<void>} = {}
 ) {
 	return Layer.build(
 		Layer.provide(
@@ -40,7 +40,7 @@ function telemetry(
 					config: '/api/runtime',
 					exporter: Effect.succeed({layerOtlp: options.exporter ?? layerOtlp, otlpDrain: () => drain}),
 					layerFetch: Layer.empty,
-					onLeave: options.onLeave ?? (() => Function.constUndefined),
+					onLeave: options.onLeave ?? (() => Effect.void),
 					runtime: 'web',
 					service: 'tests'
 				})
@@ -169,15 +169,15 @@ it.effect(
 							}
 						})
 					),
-				onLeave: flush => {
-					MutableRef.set(leave, flush)
-					return Function.constUndefined
-				}
+				onLeave: flush =>
+					Effect.sync(() => {
+						MutableRef.set(leave, flush)
+					})
 			}),
 			FirstValueSink
 		)
 		function tell(name: string) {
-			return sink({call: Option.none(), end: 1n, method: Option.none(), name, start: 0n})
+			return sink({call: Option.none(), end: 1n, kept: Option.none(), method: Option.none(), name, start: 0n})
 		}
 		const early = Array.makeBy(65, index => `read ${index}`)
 		yield* Effect.forEach(early, tell, {concurrency: 1})

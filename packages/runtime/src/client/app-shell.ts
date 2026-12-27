@@ -7,9 +7,11 @@ import type {View} from 'effect/ui'
 import {SIGN_IN_FAILED, SIGN_OUT_FAILED} from '@deslop/components/components'
 import {SignedIn} from '@deslop/components/model'
 
+import {LaunchShown, LaunchSink} from '#client/launch.ts'
 import {isDeniedCause, needsSignInCause} from '#client/live-stream.ts'
 import {Authenticate, Refresh, Shell, SignOut} from '#client/shell.ts'
 import {signedIn, unconfirmed} from '#client/sign-out.ts'
+import {isSavedRead} from '#client/snapshot.ts'
 import {NOWHERE} from '#client/workspace.ts'
 import type {AuthError} from '#shared/auth.ts'
 import {DateTimeUtcFromFiniteMillis} from '#shared/time.ts'
@@ -175,6 +177,8 @@ function appShell(options: {readonly name: string}) {
 export type ScreenParts = {
 	readonly reads: readonly AsyncResult.AsyncResult<unknown, unknown>[]
 	readonly routeMissing: boolean
+	// The reads that what the address names is drawn from; none while it waits or failed.
+	readonly shown: Option.Option<readonly AsyncResult.AsyncResult<unknown, unknown>[]>
 }
 
 // The shell's refusals and sign-in come first, then a route the screen does not answer.
@@ -196,6 +200,30 @@ function problemOf(
 				}),
 				Option.some
 			)
+	})
+}
+
+// Tells how far the launch has come, once what it says is drawn.
+const Launch = Component.define({
+	message: Schema.Never,
+	model: Schema.Null,
+	name: 'Launch',
+	props: Schema.Struct({shown: LaunchShown})
+}).make({
+	init: Function.constNull,
+	parts: () => ({}),
+	subscriptions: $ =>
+		Array.map(Array.dedupe([LaunchShown.cases.Frame.make({}), $.props.shown]), shown =>
+			Subscription.make(shown._tag, Stream.fromEffectDrain(Effect.flatMap(LaunchSink, tell => tell(shown))))
+		),
+	update: Function.constNull
+})
+
+function launchShown(screen: ScreenParts, problem: Option.Option<unknown>) {
+	if (Option.isSome(problem)) return LaunchShown.cases.Problem.make({})
+	return Option.match(screen.shown, {
+		onNone: () => LaunchShown.cases.Frame.make({}),
+		onSome: reads => LaunchShown.cases.Content.make({kept: Array.some(reads, isSavedRead)})
 	})
 }
 
@@ -237,8 +265,13 @@ export function shellApp<
 						options.screen(h, {
 							key: `${shell.accountGeneration}`,
 							props: {now: shell.now, route: h.props.route},
-							view: screen =>
-								view(h, {...screen, ...shell, problem: problemOf(screen, shell, signInError(h.props.route))})
+							view: screen => {
+								const problem = problemOf(screen, shell, signInError(h.props.route))
+								return Launch(h, {
+									props: {shown: launchShown(screen, problem)},
+									view: () => view(h, {...screen, ...shell, problem})
+								})
+							}
 						})
 				})
 		})
