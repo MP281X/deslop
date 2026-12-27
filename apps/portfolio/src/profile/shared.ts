@@ -1,7 +1,5 @@
 import {Array, pipe} from 'effect'
 
-import {Route} from 'effect/ui'
-
 // The single source for the home page and the CV, cut to what fits one printed A4 page.
 const CV_PATH = '/cv'
 
@@ -28,9 +26,6 @@ const CONTACTS = {
 }
 
 const name = `${PROFILE.firstName} ${PROFILE.lastName}`
-
-export type PortfolioRoute = typeof PortfolioRoute.Type
-export const PortfolioRoute = Route.union({Cv: Route.make(CV_PATH), Home: Route.make('/')})
 
 export const ProfileScreen = {
 	contacts: CONTACTS,

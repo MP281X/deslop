@@ -1,13 +1,32 @@
-import {ByteSize, Effect, Layer} from 'effect'
+import {ByteSize, Effect, FileSystem, Layer} from 'effect'
 
+import {HttpServerResponse} from 'effect/http'
+
+import {route} from '@deslop/runtime/server/auth'
 import {runApp} from '@deslop/runtime/server/cli'
+import {layerHttp} from '@deslop/runtime/server/http'
 import {layerRpc} from '@deslop/runtime/server/rpc'
 
 import icon from './icon.svg'
 
 import {PresenceRpcs} from '#presence/contract.ts'
 import {Guests, Presence} from '#presence/server.ts'
-import {pages} from '#profile/handlers.ts'
+import {ProfileScreen} from '#profile/shared.ts'
+
+const pages = layerHttp(
+	Effect.gen(function* () {
+		const cv = yield* (yield* FileSystem.FileSystem).readFileString(`${import.meta.dirname}/client/cv.html`)
+		return [
+			route.public(
+				'GET',
+				ProfileScreen.cvPath,
+				Effect.succeed(
+					HttpServerResponse.text(cv, {contentType: 'text/html; charset=utf-8', headers: {'cache-control': 'no-cache'}})
+				)
+			)
+		]
+	})
+)
 
 runApp({
 	icon,

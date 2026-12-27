@@ -92,7 +92,7 @@ export class Presence extends Context.Service<Presence>()('@deslop/portfolio/pre
 							answered(PresenceError.make({message: 'Room capacity reached or connection already joined'}))
 						)
 					}
-					const isDrawn = payload.page === 'profile' && Option.isSome(payload.at)
+					const isDrawn = Option.isSome(payload.at)
 					MutableHashMap.set(sockets, connection, {due: DateTime.makeUnsafe(0), guest, isDrawn})
 					if (!isNew) return Effect.succeed(settled(sockets, guest)(visitors))
 					return Effect.succeed(
@@ -119,6 +119,7 @@ export class Presence extends Context.Service<Presence>()('@deslop/portfolio/pre
 					return SubscriptionRef.update(room, settled(sockets, guest))
 				}
 			)
+			if (!payload.watch) return Stream.never
 			return changed.pipe(
 				Stream.mapEffect(() => SubscriptionRef.get(room)),
 				// A move to the same place is told to nobody.
