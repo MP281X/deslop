@@ -252,10 +252,8 @@ const Screen = definition.make({
 			// Every ticket of the board.
 			listed: Array.map(documents, Struct.get('id')),
 			local: read.local,
-			// How old the times are says more than when they were saved or that the server is away.
-			notice: read.local
-				? Option.map(read.notice, saved => Option.getOrElse(overdue, () => saved))
-				: pipe(Array.getSomes([overdue, read.notice]), Array.join('. '), Option.liftPredicate(String.isNonEmpty)),
+			// A stale timetable must not hide why a saved ticket cannot refresh.
+			notice: pipe(Array.getSomes([overdue, read.notice]), Array.join('. '), Option.liftPredicate(String.isNonEmpty)),
 			// Opens a ride where it stands, by its id.
 			open: p.part((el, event: string, chosenOf: (payload: unknown) => Option.Option<RideId>) =>
 				el.on(event, payload =>

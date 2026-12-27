@@ -21,6 +21,7 @@ import {AsyncResult, Atom, AtomRegistry, AtomRpc} from 'effect/reactivity'
 import {RpcClientError} from 'effect/rpc'
 import {Command, Subscription} from 'effect/ui'
 
+import {revisions} from '@deslop/runtime/client/live-stream'
 import {Shell, observeRead} from '@deslop/runtime/client/shell'
 import {deviceView} from '@deslop/runtime/client/snapshot'
 import {AuthError} from '@deslop/runtime/shared/auth'
@@ -76,20 +77,18 @@ const makeReads = Effect.fnUntraced(function* () {
 	const rounds = yield* Queue.sliding<void>(1)
 
 	const reopened = MutableRef.make(Option.none<Catalogue>())
-	const catalogueAtom = shell.stream(Client, (call, _, generation) => {
-		const held = MutableRef.make(generation === 0 ? MutableRef.get(reopened) : Option.none())
-		return Stream.map(
-			Stream.suspend(() => call('chapters.events', {held: Option.map(MutableRef.get(held), Struct.get('revision'))})),
-			event => {
-				const catalogue = Option.match(event.entries, {
-					onNone: () => Option.getOrElse(MutableRef.get(held), Function.constant(NO_CATALOGUE)),
+	const catalogueAtom = shell.stream(Client, (call, _, generation) =>
+		revisions(
+			reopened,
+			generation,
+			request => call('chapters.events', request),
+			(before, event) =>
+				Option.match(event.entries, {
+					onNone: () => Option.getOrElse(before, Function.constant(NO_CATALOGUE)),
 					onSome: entries => Catalogue.make({entries, revision: event.revision})
 				})
-				MutableRef.set(held, Option.some(catalogue))
-				return catalogue
-			}
 		)
-	})
+	)
 	// A failed send is never evidence that a turn was lost. Ask for the authoritative places before sending anything else.
 	const confirmed = MutableRef.make(Option.none<{generation: number; places: Places}>())
 	const progressAtom = shell.stream(Client, (call, _, generation) =>
@@ -112,7 +111,7 @@ const makeReads = Effect.fnUntraced(function* () {
 		const progress = read(progressAtom)
 		const chapter = targetOf(route)
 		const manifest = Predicate.isUndefined(chapter) ? Option.none() : read(liveAtoms(chapter))
-		if (!outbox.loaded || (Option.isNone(catalogue) && Option.isNone(progress) && Option.isNone(manifest))) {
+		if (!outbox.loaded() || (Option.isNone(catalogue) && Option.isNone(progress) && Option.isNone(manifest))) {
 			return Option.none()
 		}
 		const pages = Option.match(previous, {onNone: Array.empty<Manifest>, onSome: Struct.get('manifests')})
@@ -162,19 +161,29 @@ const makeReads = Effect.fnUntraced(function* () {
 	})
 	const send = unsentWrites(owner, access, unsentAtom, (update, active) =>
 		shell.write(Client, call =>
-			active() ? call('chapters.write', update) : AuthError.make({message: 'The account changed', reason: 'Refused'})
+			active()
+				? call('chapters.write', update)
+				: AuthError.make({message: 'The account changed', reason: 'Unavailable'})
 		)
 	)
 	yield* Atom.toStream(Atom.readable(get => ({generation: get(shell.credentials), unsent: get(unsentAtom)}))).pipe(
 		Stream.changes,
 		Stream.drop(1),
-		Stream.runForEach(next =>
-			outbox
-				.save(next.generation, next.unsent)
-				.pipe(
-					Effect.ignore({log: 'Warn', message: 'Could not save reading progress'}),
-					Effect.andThen(Queue.offer(rounds, undefined))
+		Stream.runForEach(
+			Effect.fnUntraced(function* (next) {
+				const recovered = yield* outbox.save(next.generation, next.unsent).pipe(
+					Effect.tapError(error => Effect.logWarning('Could not save reading progress', error)),
+					Effect.option
 				)
+				if (
+					Option.isSome(recovered) &&
+					!HashMap.isEmpty(recovered.value) &&
+					next.generation === owner.get(shell.credentials)
+				) {
+					owner.set(unsentAtom, HashMap.union(recovered.value, owner.get(unsentAtom)))
+				}
+				yield* Queue.offer(rounds, undefined)
+			})
 		),
 		Effect.forkScoped
 	)

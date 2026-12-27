@@ -1,5 +1,6 @@
 import {
 	Array,
+	Cause,
 	Deferred,
 	Duration,
 	Effect,
@@ -163,16 +164,20 @@ export function unsent(cause: unknown) {
 	return WriteError.make({cause, message: 'The server could not be reached, so nothing was changed.'})
 }
 
+// Retiring the RPC runtime can interrupt a sent call without a protocol error.
+function uncertain(cause: unknown) {
+	return WriteError.make({
+		cause,
+		message: 'The server did not answer. Check if the change was made before trying again.'
+	})
+}
+
 export function writeOutcome<A, E, R>(write: Effect.Effect<A, E, R>) {
-	return Effect.catchIf(
-		write,
-		(error): error is Extract<E, RpcClientError.RpcClientError> => Schema.is(RpcClientError.RpcClientError)(error),
-		error =>
-			Schema.is(Socket.SocketOpenError)(error.reason)
-				? unsent(error)
-				: WriteError.make({
-						cause: error,
-						message: 'The server did not answer. Check if the change was made before trying again.'
-					})
+	return write.pipe(
+		Effect.catchIf(
+			(error): error is Extract<E, RpcClientError.RpcClientError> => Schema.is(RpcClientError.RpcClientError)(error),
+			error => (Schema.is(Socket.SocketOpenError)(error.reason) ? unsent(error) : uncertain(error))
+		),
+		Effect.catchCauseIf(Cause.hasInterruptsOnly, cause => Effect.fail(uncertain(cause)))
 	)
 }

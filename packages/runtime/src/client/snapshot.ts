@@ -33,7 +33,7 @@ export class SnapshotError extends Schema.TaggedError<SnapshotError, {readonly b
 ) {}
 
 export type SnapshotEntry = typeof SnapshotEntry.Type
-export const SnapshotEntry = Schema.Literals(['copy', 'outbox', 'place'])
+export const SnapshotEntry = Schema.Literals(['copy', 'damaged', 'outbox', 'place', 'session', 'wipe'])
 
 export type SnapshotStorage = {
 	readonly read: (entry: SnapshotEntry) => Effect.Effect<Option.Option<string>, SnapshotError>
@@ -52,13 +52,34 @@ export type SnapshotHostOptions = {
 // Keep the envelope readable across updates, including copies written before the phone stopped checking credentials.
 export function deviceSnapshots(host: SnapshotHostOptions) {
 	const storage = host.storage
-	const clear = Effect.map(
+	const remove = Effect.map(
 		Effect.all(
-			[storage.remove('copy'), storage.remove('place'), storage.remove('outbox'), ...(host.clearFiles ?? [])],
+			[
+				storage.remove('copy'),
+				storage.remove('place'),
+				storage.remove('damaged'),
+				storage.remove('outbox'),
+				storage.remove('session'),
+				...(host.clearFiles ?? [])
+			],
 			{concurrency: 1, mode: 'result'}
 		),
 		Array.every(Result.isSuccess)
 	)
+	// A wipe is an operation, not a property of a copy. Finish it after a crash before opening any saved data.
+	const finish = Effect.gen(function* () {
+		if (!(yield* remove)) return false
+		return yield* Effect.isSuccess(storage.remove('wipe'))
+	})
+	const clear = storage
+		.write('wipe', '1')
+		.pipe(Effect.ignore({log: 'Warn', message: 'Could not journal sign-out'}), Effect.andThen(finish))
+	const read = Effect.fnUntraced(function* (entry: SnapshotEntry) {
+		if (Option.isSome(yield* storage.read('wipe')) && !(yield* finish)) {
+			return yield* SnapshotError.make({cause: 'Unfinished sign-out'})
+		}
+		return yield* storage.read(entry)
+	})
 	return {
 		clear,
 		snapshot: <A>(schema: Schema.Codec<A, unknown>) => {
@@ -75,7 +96,7 @@ export function deviceSnapshots(host: SnapshotHostOptions) {
 			)
 			return {
 				load: Effect.gen(function* () {
-					const copy = Option.getOrUndefined(Option.flatMap(yield* storage.read('copy'), Schema.decodeOption(Text)))
+					const copy = Option.getOrUndefined(Option.flatMap(yield* read('copy'), Schema.decodeOption(Text)))
 					if (Predicate.isUndefined(copy)) return Option.none()
 					if (copy.key.app !== host.app || copy.key.origin !== host.origin) return Option.none()
 					if (Predicate.isNotUndefined(host.hasSession) && copy.key.signOut && !(yield* host.hasSession)) {
@@ -93,7 +114,8 @@ export function deviceSnapshots(host: SnapshotHostOptions) {
 					return true
 				})
 			}
-		}
+		},
+		storage: {...storage, read}
 	}
 }
 

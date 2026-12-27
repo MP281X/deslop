@@ -20,6 +20,7 @@ import {
 import {Atom, AtomRpc} from 'effect/reactivity'
 import {Command} from 'effect/ui'
 
+import {revisions} from '@deslop/runtime/client/live-stream'
 import {Shell} from '@deslop/runtime/client/shell'
 import {deviceView} from '@deslop/runtime/client/snapshot'
 import {RpcStream} from '@deslop/runtime/shared/rpc'
@@ -92,21 +93,20 @@ const makeReads = Effect.fnUntraced(function* () {
 	// What this launch reopened, while it is a whole list.
 	const reopened = MutableRef.make(Option.none<List>())
 	// The list outlives a dropped connection and the app: opened again, it says which one it holds. Another account starts over.
-	const list = shell.stream(Client, (call, _, generation) => {
-		const held = MutableRef.make(generation === 0 ? MutableRef.get(reopened) : Option.none())
-		return Stream.map(
-			Stream.suspend(() => call('notes.events', {held: Option.map(MutableRef.get(held), Struct.get('revision'))})),
-			event => {
-				const before = Option.match(MutableRef.get(held), {onNone: Array.empty<NoteTile>, onSome: Struct.get('notes')})
-				const after = List.make({
-					notes: Option.getOrElse(event.notes, Function.constant(before)),
+	const list = shell.stream(Client, (call, _, generation) =>
+		revisions(
+			reopened,
+			generation,
+			request => call('notes.events', request),
+			(before, event) => {
+				const notes = Option.match(before, {onNone: Array.empty<NoteTile>, onSome: Struct.get('notes')})
+				return List.make({
+					notes: Option.getOrElse(event.notes, Function.constant(notes)),
 					...Struct.pick(event, ['revision', 'tags'])
 				})
-				MutableRef.set(held, Option.some(after))
-				return after
 			}
 		)
-	})
+	)
 	yield* shell.connect(Client)
 	const pageAtoms = Atom.family((id: NoteId) =>
 		Atom.setIdleTTL(

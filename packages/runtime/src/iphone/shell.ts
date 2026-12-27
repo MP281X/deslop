@@ -115,7 +115,9 @@ export function layerIPhoneShell<Routes extends Router.Routes>(options: {
 	const origins = iphoneOrigins(options.name)
 	// Keep unsent changes in an independent atomic file, never in the bounded view.
 	function file(entry: SnapshotEntry) {
-		return entry === 'outbox' ? ([`${options.name}-outbox`, 'copy'] as const) : ([options.name, entry] as const)
+		return entry === 'copy' || entry === 'place'
+			? ([options.name, entry] as const)
+			: ([`${options.name}-${entry}`, 'copy'] as const)
 	}
 	function write(entry: SnapshotEntry, text: Option.Option<string>) {
 		return kept(() => device.writeSnapshot(...file(entry), Option.getOrUndefined(text)))
@@ -174,17 +176,16 @@ export function layerIPhoneShell<Routes extends Router.Routes>(options: {
 		Effect.gen(function* () {
 			const session = iphoneSession(origins, options.store ?? keychainSession(), openAuthSessionAsync, WebSocket)
 			// Where a restart into a newer version, or the person, left off, read once and ahead of the copy, which can be large.
-			const place = yield* storage
-				.read('place')
-				.pipe(
-					Effect.tap(Option.match({onNone: () => Effect.void, onSome: () => storage.remove('place')})),
-					Effect.option,
-					Effect.map(Option.flatten),
-					Effect.map(
-						Option.map(text => ({path: String.replace(text, LEFT, ''), restarted: !String.startsWith(text, LEFT)}))
-					),
-					Effect.forkScoped
-				)
+			const place = yield* storage.read('wipe').pipe(
+				Effect.flatMap(mark => (Option.isSome(mark) ? Effect.succeedNone : storage.read('place'))),
+				Effect.tap(Option.match({onNone: () => Effect.void, onSome: () => storage.remove('place')})),
+				Effect.option,
+				Effect.map(Option.flatten),
+				Effect.map(
+					Option.map(text => ({path: String.replace(text, LEFT, ''), restarted: !String.startsWith(text, LEFT)}))
+				),
+				Effect.forkScoped
+			)
 			const copy = yield* askEarly(storage.read('copy'))
 
 			const telemetry = yield* Layer.build(layerIPhoneTelemetry(options.name, origins.appOrigin))

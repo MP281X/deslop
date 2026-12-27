@@ -71,6 +71,7 @@ export function isRefusal<E>(error: E): error is Extract<E, AuthError> {
 export function accountLifecycle(host: AccountHost, registry: AtomRegistry.AtomRegistry, forgetReads: () => void) {
 	const browser = host.leavesForSignIn
 	const snapshots = deviceSnapshots(host.snapshot)
+	const departures = MutableRef.make(0)
 	const commits = Semaphore.makeUnsafe(1)
 	const credentialsAtom = Atom.keepAlive(Atom.make(0))
 	const changingAtom = Atom.keepAlive(Atom.make(false))
@@ -113,10 +114,14 @@ export function accountLifecycle(host: AccountHost, registry: AtomRegistry.AtomR
 		if (AsyncResult.isSuccess(registry.get(currentAtom)) || Option.isSome(MutableRef.get(reopened))) return true
 		if (registry.get(credentialsAtom) !== 0) return false
 		// The account may answer before the launch copy. A locked phone is not an empty one.
-		return yield* Effect.match(host.snapshot.storage.read('copy'), {
-			onFailure: Function.constTrue,
-			onSuccess: Option.isSome
-		})
+		for (const entry of ['copy', 'outbox'] as const) {
+			if (
+				yield* Effect.match(snapshots.storage.read(entry), {onFailure: Function.constTrue, onSuccess: Option.isSome})
+			) {
+				return true
+			}
+		}
+		return false
 	})
 	function why(error: AuthError) {
 		if (error.reason === 'Refused') return noAccess
@@ -137,33 +142,19 @@ export function accountLifecycle(host: AccountHost, registry: AtomRegistry.AtomR
 		})
 		return commits.withPermit(snapshots.clear)
 	})
-	function keepOffline(error: AuthError) {
-		const reason = why(error)
-		Atom.batch(() => {
-			registry.set(warningAtom, Option.some(reason))
-			registry.set(reachableAtom, false)
-			if (!AsyncResult.isSuccess(registry.get(currentAtom))) registry.set(currentAtom, AsyncResult.fail(reason))
-		})
-	}
-	const reject = Effect.fnUntraced(function* (error: AuthError, expected: number, start: bigint, end: bigint) {
-		const before = registry.get(currentAtom)
-		const previous = AsyncResult.value(before)
-		const refused = Option.exists(AsyncResult.error(before), isDenied)
-		if (!isDenied(error)) {
-			if (isOutOfReach(error) && (Option.isNone(previous) || misses.missed(start, end))) {
-				registry.set(reachableAtom, false)
-			}
-			if (Option.isNone(previous) && !refused && !registry.get(outsideAtom)) {
-				registry.set(currentAtom, AsyncResult.fail(error))
-			}
-			return true
-		}
+	const denied = Effect.fnUntraced(function* (error: AuthError, expected: number) {
 		const keep = yield* kept
 		if (!active(expected)) return false
 		if (keep) {
-			keepOffline(error)
+			const reason = why(error)
+			Atom.batch(() => {
+				registry.set(warningAtom, Option.some(reason))
+				registry.set(reachableAtom, false)
+				if (!AsyncResult.isSuccess(registry.get(currentAtom))) registry.set(currentAtom, AsyncResult.fail(reason))
+			})
 			return true
 		}
+		const refused = Option.exists(AsyncResult.error(registry.get(currentAtom)), isDenied)
 		if (browser && !refused && !registry.get(verifyingAtom)) yield* retire
 		if (registry.get(changingAtom)) return false
 		Atom.batch(() => {
@@ -171,6 +162,49 @@ export function accountLifecycle(host: AccountHost, registry: AtomRegistry.AtomR
 			registry.set(verifyingAtom, false)
 		})
 		return !browser
+	})
+	// Browser profiles can change accounts while a tab is closed. Bind the browser store, not the phone's saved view.
+	const bind = Effect.fnUntraced(function* (account: Account) {
+		const session = `${account.id}:${account.signOut ? 'session' : 'tailnet'}`
+		const found = yield* snapshots.storage.read('session')
+		if (Option.contains(found, session)) return
+		if (
+			Option.isSome(found) ||
+			Option.isSome(yield* snapshots.storage.read('copy')) ||
+			Option.isSome(yield* snapshots.storage.read('outbox'))
+		) {
+			yield* retire
+		}
+		yield* snapshots.storage.write('session', session)
+	})
+	const admit = Effect.fnUntraced(function* (account: Account, start: bigint, end: bigint) {
+		const before = registry.get(currentAtom)
+		const previous = AsyncResult.value(before)
+		const refused = Option.exists(AsyncResult.error(before), isDenied)
+		if (browser && !Option.contains(previous, account)) {
+			yield* Effect.catchTag(bind(account), 'SnapshotError', () => retire)
+		}
+		if (registry.get(changingAtom)) return
+		misses.answered()
+		Atom.batch(() => {
+			if (refused) advance()
+			if (registry.get(outsideAtom)) registry.update(connectionAtom, Number.increment)
+			registry.set(reachableAtom, true)
+			registry.set(warningAtom, Option.none())
+			registry.set(verifyingAtom, false)
+			if (!Option.contains(previous, account)) registry.set(currentAtom, AsyncResult.success(account))
+		})
+		const generation = registry.get(credentialsAtom)
+		if (MutableRef.getAndSet(measured, generation) !== generation) {
+			yield* host.recordFirstValue({
+				call: Option.none(),
+				end,
+				kept: Option.none(),
+				method: Option.some('account.read'),
+				name: 'Read.firstValue',
+				start
+			})
+		}
 	})
 	const checkAccount = Effect.fnUntraced(function* () {
 		if (registry.get(changingAtom)) return false
@@ -180,38 +214,20 @@ export function accountLifecycle(host: AccountHost, registry: AtomRegistry.AtomR
 		const answer = yield* Effect.result(Effect.interruptible(host.read))
 		const end = yield* Clock.currentTimeNanos
 		if (!active(expected)) return false
-		const before = registry.get(currentAtom)
-		const previous = AsyncResult.value(before)
-		const refused = Option.exists(AsyncResult.error(before), isDenied)
 		if (Result.isSuccess(answer)) {
-			const account = answer.success
-			if (browser && Option.exists(previous, old => old.id !== account.id || old.signOut !== account.signOut)) {
-				yield* retire
-			}
-			if (registry.get(changingAtom)) return false
-			misses.answered()
-			Atom.batch(() => {
-				if (refused) advance()
-				if (registry.get(outsideAtom)) registry.update(connectionAtom, Number.increment)
-				registry.set(reachableAtom, true)
-				registry.set(warningAtom, Option.none())
-				registry.set(verifyingAtom, false)
-				if (!Option.contains(previous, account)) registry.set(currentAtom, AsyncResult.success(account))
-			})
-			const generation = registry.get(credentialsAtom)
-			if (MutableRef.getAndSet(measured, generation) !== generation) {
-				yield* host.recordFirstValue({
-					call: Option.none(),
-					end,
-					kept: Option.none(),
-					method: Option.some('account.read'),
-					name: 'Read.firstValue',
-					start
-				})
-			}
+			yield* admit(answer.success, start, end)
 			return false
 		}
-		return yield* reject(answer.failure, expected, start, end)
+		const before = registry.get(currentAtom)
+		const previous = AsyncResult.value(before)
+		if (isDenied(answer.failure)) return yield* denied(answer.failure, expected)
+		if (isOutOfReach(answer.failure) && (Option.isNone(previous) || misses.missed(start, end))) {
+			registry.set(reachableAtom, false)
+		}
+		if (AsyncResult.isInitial(before)) {
+			registry.set(currentAtom, AsyncResult.fail(answer.failure))
+		}
+		return true
 	}, Effect.uninterruptible)
 
 	const turns = Semaphore.makeUnsafe(1)
@@ -247,7 +263,7 @@ export function accountLifecycle(host: AccountHost, registry: AtomRegistry.AtomR
 			return yield* error
 		}
 		if (Option.isSome(error.readmit)) registry.update(connectionAtom, Number.increment)
-		else if (AsyncResult.isSuccess(registry.get(currentAtom))) keepOffline(error)
+
 		recheck()
 		return yield* why(error)
 	})
@@ -255,6 +271,7 @@ export function accountLifecycle(host: AccountHost, registry: AtomRegistry.AtomR
 	function leave<A>(end: Effect.Effect<A, AuthError>, options: {signIn: boolean}) {
 		return Effect.suspend(() => {
 			Atom.batch(() => {
+				MutableRef.increment(departures)
 				registry.set(changingAtom, true)
 				registry.set(verifyingAtom, false)
 				advance()
@@ -279,9 +296,10 @@ export function accountLifecycle(host: AccountHost, registry: AtomRegistry.AtomR
 		authenticate: Effect.gen(function* () {
 			if (registry.get(changingAtom)) return false
 			if (browser) return yield* leave(Effect.as(host.acceptSignIn, false), {signIn: true})
-			const expected = registry.get(credentialsAtom)
+			const departure = MutableRef.get(departures)
 			const accepted = Option.getOrUndefined(yield* host.acceptSignIn)
-			if (Predicate.isUndefined(accepted) || !active(expected)) return false
+			const expected = registry.get(credentialsAtom)
+			if (Predicate.isUndefined(accepted) || departure !== MutableRef.get(departures) || !active(expected)) return false
 			yield* commits.withPermit(
 				Effect.uninterruptible(Effect.suspend(() => (active(expected) ? accepted : Effect.fail(changed))))
 			)
@@ -305,7 +323,7 @@ export function accountLifecycle(host: AccountHost, registry: AtomRegistry.AtomR
 		commit,
 		connection: connectionAtom,
 		credentials: credentialsAtom,
-		outbox: host.snapshot.storage,
+		outbox: snapshots.storage,
 		outside: outsideAtom,
 		reachable: reachableAtom,
 		readmit,
