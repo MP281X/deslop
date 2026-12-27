@@ -64,21 +64,11 @@ export function isDeniedCause(cause: Cause.Cause<unknown>) {
 }
 
 // Every reason is asked: a saved copy's comes before the live refusal behind it.
-function hasAuthError(cause: Cause.Cause<unknown>, test: (error: AuthError) => boolean) {
+export function needsSignInCause(cause: Cause.Cause<unknown>) {
 	return Array.some(
 		cause.reasons,
-		reason => Cause.isFailReason(reason) && Schema.is(AuthError)(reason.error) && test(reason.error)
+		reason => Cause.isFailReason(reason) && Schema.is(AuthError)(reason.error) && reason.error.reason === 'SignIn'
 	)
-}
-
-// Whether a failure holds the server asking for a sign-in, as opposed to refusing the account.
-export function needsSignInCause(cause: Cause.Cause<unknown>) {
-	return hasAuthError(cause, error => error.reason === 'SignIn')
-}
-
-// Whether a failure says the caller's access changed, so they are to be let in anew rather than refused for good.
-export function isReadmittedCause(cause: Cause.Cause<unknown>) {
-	return hasAuthError(cause, error => Option.isSome(error.readmit))
 }
 
 // Whether a read's stream answered and runs on: one asked anew after an outage shows what it kept, and has not answered yet.

@@ -105,46 +105,17 @@ it.effect(
 )
 
 it.effect(
-	'a wake keeps a connection that answers, and what is asked meanwhile goes out on it',
+	'a wake replaces even a responsive socket immediately and carries each new request once',
 	Effect.fnUntraced(function* () {
 		const line = yield* open
-		yield* line.wake
-		yield* line.send
-		assert.lengthOf(line.server.asked, 1)
-		yield* TestClock.adjust('10 seconds')
-		assert.strictEqual(line.server.attempts, 1)
-	})
-)
-
-it.effect(
-	'a wake replaces a connection that stays silent within half a second, and what is asked meanwhile waits for the new one',
-	Effect.fnUntraced(function* () {
-		const line = yield* open
-		line.server.alive = false
 		yield* line.wake
 		const asked = yield* Effect.forkChild(line.send, {startImmediately: true})
-		yield* TestClock.adjust('400 millis')
-		line.server.alive = true
-		assert.strictEqual(line.server.attempts, 1)
-		assert.lengthOf(line.server.asked, 0)
-		yield* TestClock.adjust('100 millis')
+		yield* TestClock.adjust('1 millis')
 		assert.strictEqual(line.server.attempts, 2)
+		assert.lengthOf(line.server.asked, 0)
 		yield* TestClock.adjust(CONNECTS_IN)
 		yield* Fiber.join(asked)
 		assert.lengthOf(line.server.asked, 1)
-	})
-)
-
-it.effect(
-	'a second wake gives a silent connection no more time',
-	Effect.fnUntraced(function* () {
-		const line = yield* open
-		line.server.alive = false
-		yield* line.wake
-		yield* TestClock.adjust('400 millis')
-		yield* line.wake
-		yield* TestClock.adjust('100 millis')
-		assert.strictEqual(line.server.attempts, 2)
 	})
 )
 
@@ -181,7 +152,6 @@ it.effect(
 		line.server.alive = false
 		yield* line.wake
 		const waits = yield* Effect.forkChild(line.protocol.send(0, {...ask, id: 2}), {startImmediately: true})
-		yield* TestClock.adjust('500 millis')
 		line.server.alive = true
 		yield* TestClock.adjust(CONNECTS_IN)
 		yield* Fiber.join(waits)

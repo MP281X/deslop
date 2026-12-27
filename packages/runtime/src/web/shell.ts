@@ -51,13 +51,6 @@ export function layerWebShell(
 						},
 						{signal}
 					)
-					addEventListener(
-						'storage',
-						event => {
-							if (session.isMarked(event)) run(askAnew)
-						},
-						{signal}
-					)
 					addEventListener('offline', account.recheck, {signal})
 					yield* pageWakes(account.retry)
 				})

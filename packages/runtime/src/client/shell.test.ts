@@ -58,12 +58,16 @@ class Answering extends Context.Service<Answering, string>()('@deslop/runtime/cl
 
 const CLOSED = RpcClientError.RpcClientError.make({reason: Socket.SocketCloseError.make({code: 1006})})
 
-function testHost(read: Effect.Effect<Account, AuthError>, storage: Partial<SnapshotStorage> = {}) {
+function testHost(
+	read: Effect.Effect<Account, AuthError>,
+	storage: Partial<SnapshotStorage> = {},
+	options: {leavesForSignIn?: boolean} = {}
+) {
 	return Layer.provide(
 		layerShell(transport, {
 			acceptSignIn: Effect.succeedNone,
 			endSession: Effect.void,
-			leavesForSignIn: false,
+			leavesForSignIn: options.leavesForSignIn ?? false,
 			read,
 			recordFirstValue: Function.constant(Effect.void),
 			snapshot: {
@@ -243,7 +247,10 @@ it.effect(
 				return Stream.concat(Stream.succeed(`${call} ${generation}`), Stream.never)
 			})
 		)
-		yield* shell.trackRead(readAtom)
+		yield* Effect.acquireRelease(
+			Effect.sync(() => shell.watch(readAtom)),
+			stop => Effect.sync(stop)
+		)
 		yield* AtomRegistry.mount(registry, readAtom)
 		yield* TestClock.adjust('1 second')
 		assert.strictEqual(yield* AtomRegistry.getResult(registry, readAtom), 'answer 0')
@@ -267,7 +274,9 @@ it.effect(
 					MutableRef.get(refused)
 						? Effect.fail(AuthError.make({message: 'Not allowed', reason: 'Refused'}))
 						: Effect.as(answers.await, Account.make(Struct.assign(DEVELOPER, {signOut: false})))
-				)
+				),
+				{},
+				{leavesForSignIn: true}
 			)
 		)
 		const shell = Context.get(services, Shell)
@@ -302,7 +311,6 @@ it.effect(
 		const signInAsked = AuthError.make({message: 'Sign in first', reason: 'SignIn'})
 		const outside = MutableRef.make(false)
 		const opened = MutableRef.make(0)
-		const drops = MutableRef.make(0)
 		const disk = MutableHashMap.empty<SnapshotEntry, string>()
 		const ended = yield* Deferred.make<never, AuthError>()
 		const services = yield* Layer.build(
@@ -322,15 +330,12 @@ it.effect(
 		const registry = Context.get(services, AtomRegistry.AtomRegistry)
 		yield* AtomRegistry.getResult(registry, shell.account)
 		yield* shell.snapshot(Schema.String).save(0, 'answer')
-		const readAtom = shell.stream(
-			Answering,
-			call =>
-				Stream.suspend(() => {
-					MutableRef.increment(opened)
-					if (MutableRef.get(outside)) return Stream.fail(signInAsked)
-					return Stream.concat(Stream.succeed(call), Stream.fromEffect(Deferred.await(ended)))
-				}),
-			() => Effect.sync(() => MutableRef.increment(drops))
+		const readAtom = shell.stream(Answering, call =>
+			Stream.suspend(() => {
+				MutableRef.increment(opened)
+				if (MutableRef.get(outside)) return Stream.fail(signInAsked)
+				return Stream.concat(Stream.succeed(call), Stream.fromEffect(Deferred.await(ended)))
+			})
 		)
 		yield* AtomRegistry.mount(registry, readAtom)
 		assert.strictEqual(yield* AtomRegistry.getResult(registry, readAtom), 'answer')
@@ -355,7 +360,6 @@ it.effect(
 		shell.check()
 		yield* AtomRegistry.toStream(registry, readAtom).pipe(Stream.filter(AsyncResult.isSuccess), Stream.runHead)
 		assert.strictEqual(MutableRef.get(opened), Number.increment(asked))
-		assert.strictEqual(MutableRef.get(drops), 0)
 	})
 )
 

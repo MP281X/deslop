@@ -204,7 +204,7 @@ export const Message = UiSchema.TaggedEnum({
 	ActFailed: {text: Schema.String},
 	Ask: {tile: Schema.Option(TileId)},
 	Behind: {behind: Schema.Array(PageBehind)},
-	Close: {},
+	Close: {tile: Schema.Option(TileId)},
 	DismissFailure: {},
 	Open: {tile: TileId},
 	Range: {range: WallRange},
@@ -302,7 +302,9 @@ export function wallApp(name: string, options: WallOptions) {
 					ask: p.part((el, event: string, tile: string) =>
 						el.on(event, Message.Ask({tile: Option.some(TileId.make(tile))}))
 					),
-					chosen: p.part(chooseTile<Message>({close: Message.Close(), open: tile => Message.Open({tile})})),
+					chosen: p.part(
+						chooseTile<Message>({close: Message.Close({tile: Option.none()}), open: tile => Message.Open({tile})})
+					),
 					// A sign-in that failed here while another still stands comes back to the wall.
 					failure: Option.orElse(model.failure, () => model.route.search.error),
 					failureDismiss: p.part((el, event: string) => el.on(event, Message.DismissFailure())),
@@ -332,7 +334,7 @@ export function wallApp(name: string, options: WallOptions) {
 					routeMissing: WallRoute.isAnyOf(['NotFound'])(model.route),
 					running: p.isRunning(Act),
 					selection: {
-						back: p.part((el, event: string) => el.on(event, Message.Close())),
+						back: p.part((el, event: string) => el.on(event, Message.Close({tile: Option.none()}))),
 						select: p.part((el, event: string, tile: string) => el.on(event, Message.Open({tile: TileId.make(tile)})))
 					},
 					shown: Option.liftPredicate([model.wall], () => PaneRead.is('Ready')(read)),
@@ -401,14 +403,16 @@ export function wallApp(name: string, options: WallOptions) {
 					}),
 				Behind: ($, message) => $.evolve({behind: message.behind}),
 				// The wall, however many tiles deep. Asked twice, as by a double click, it still goes back once.
-				Close: $ =>
-					$.evolve({behind: []}).run(
-						pipe(
-							$.model.behind,
-							Array.findLast(page => Option.isNone(page.tile)),
-							Option.match({onNone: () => toWall($.model.route), onSome: goTo})
-						)
-					),
+				Close: ($, message) =>
+					Option.isSome(message.tile) && !Equal.equals(message.tile, $.model.route.search.tile)
+						? $
+						: $.evolve({behind: []}).run(
+								pipe(
+									$.model.behind,
+									Array.findLast(page => Option.isNone(page.tile)),
+									Option.match({onNone: () => toWall($.model.route), onSome: goTo})
+								)
+							),
 				DismissFailure: $ =>
 					$.evolve({failure: Option.none()}).run(
 						Command.asNoop(
@@ -447,7 +451,10 @@ export function wallApp(name: string, options: WallOptions) {
 				Range: ($, message) => $.run(Look.make(message)),
 				Remove: ($, message) =>
 					$.evolve({asking: Option.none(), failure: Option.none()}).run(
-						Command.match(Act.make(message), {onFailure: failed, onSuccess: () => Message.Close()})
+						Command.match(Act.make(message), {
+							onFailure: failed,
+							onSuccess: () => Message.Close({tile: Option.some(message.tile)})
+						})
 					),
 				Rest: ($, message) => $.evolve({resting: message.resting}),
 				// Why a press did nothing goes with the tile it was in; a link that led nowhere is said on the wall it led back to.

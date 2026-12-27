@@ -7,6 +7,7 @@ import {
 	Function,
 	Layer,
 	MutableHashMap,
+	Predicate,
 	Option,
 	Schema,
 	Stream,
@@ -20,14 +21,13 @@ import {RpcClient, RpcClientError} from 'effect/rpc'
 import {Socket} from 'effect/socket'
 import {Command} from 'effect/ui'
 
-import {accountLifecycle} from '#client/account.ts'
+import {accountLifecycle, isRefusal} from '#client/account.ts'
 import type {AccountHost} from '#client/account.ts'
-import {isDeniedCause, isDropped, isOutdated, isReadmittedCause, keepValueThroughOutages} from '#client/live-stream.ts'
+import {isDeniedCause, isDropped, isOutdated, keepValueThroughOutages} from '#client/live-stream.ts'
 import {writeOutcome} from '#client/protocol.ts'
 import type {layerSocketProtocol} from '#client/protocol.ts'
-import {outsideTailnet} from '#client/sign-out.ts'
 import {isSavedRead} from '#client/snapshot.ts'
-import {AuthError, isSignInAsked} from '#shared/auth.ts'
+import {AuthError} from '#shared/auth.ts'
 import {Account} from '#shared/schema.ts'
 
 // A retired socket cannot deliver a late reply or accept another request, even if its client is still held by a command.
@@ -60,22 +60,16 @@ function makeShell(
 				if (AsyncResult.isFailure(registry.get(read))) registry.refresh(read)
 			})
 		},
-		track: (read: LiveRead) =>
-			Effect.acquireRelease(
-				Effect.sync(() =>
-					MutableHashMap.modifyAt(observers, read, count =>
-						Option.some(1 + Option.getOrElse(count, Function.constant(0)))
-					)
-				),
-				() =>
-					Effect.sync(() =>
-						MutableHashMap.modifyAt(
-							observers,
-							read,
-							flow(Option.map(Number.decrement), Option.filter(Number.isGreaterThan(0)))
-						)
-					)
-			)
+		watch(this: void, read: LiveRead) {
+			MutableHashMap.modifyAt(observers, read, count => Option.some(1 + Option.getOrElse(count, Function.constant(0))))
+			return () => {
+				MutableHashMap.modifyAt(
+					observers,
+					read,
+					flow(Option.map(Number.decrement), Option.filter(Number.isGreaterThan(0)))
+				)
+			}
+		}
 	}
 
 	const looksAtom = Atom.keepAlive(Atom.make(0))
@@ -92,10 +86,13 @@ function makeShell(
 		if (registry.get(lifecycle.blocked) || generation !== registry.get(lifecycle.credentials)) {
 			return yield* AuthError.make({message: 'The account changed. Try again.', reason: 'Refused'})
 		}
-		if (registry.get(lifecycle.outside)) return yield* outsideTailnet
+		const warning = registry.get(lifecycle.warning)
+		if (Option.isSome(warning)) return yield* warning.value
 		return yield* client.useSync(request).pipe(
 			Effect.flatten,
-			Effect.catchIf(isSignInAsked, error => lifecycle.taken(error)),
+			Effect.catchIf(isRefusal, error =>
+				generation === registry.get(lifecycle.credentials) ? lifecycle.taken(error) : Effect.fail(error)
+			),
 			Effect.provideContext(context)
 		)
 	})
@@ -109,9 +106,15 @@ function makeShell(
 		looksAtom: Atom.readable(get => get(looksAtom)),
 		protocol: (get: Atom.AtomContext) => {
 			const generation = get(lifecycle.credentials)
+			const connection = get(lifecycle.connection)
 			const blocked = get(lifecycle.blocked)
 			function active() {
-				return !blocked && !registry.get(lifecycle.blocked) && registry.get(lifecycle.credentials) === generation
+				return (
+					connection === registry.get(lifecycle.connection) &&
+					!blocked &&
+					!registry.get(lifecycle.blocked) &&
+					registry.get(lifecycle.credentials) === generation
+				)
 			}
 			return Layer.effect(
 				RpcClient.Protocol,
@@ -139,26 +142,25 @@ function makeShell(
 			lifecycle.check()
 			reads.refresh()
 		},
-		// A live read of the account signed in now. `open` runs once and its stream again for each connection. Isolate each atom's previous success even when a saved view wraps the stream. `refused` lets go of what a refusal takes along.
+		// A live read of the account signed in now. `open` runs once and its stream again for each connection. Isolate each atom's previous success even when a saved view wraps the stream.
 		stream<Self, Call, A, E>(
 			client: Client<Self, Call>,
-			open: (call: Call, get: Atom.AtomContext, generation: number) => Stream.Stream<A, E, Self>,
-			refused: (get: Atom.AtomContext, generation: number) => Effect.Effect<void> = () => Effect.void
+			open: (call: Call, get: Atom.AtomContext, generation: number) => Stream.Stream<A, E, Self>
 		) {
 			const generationAtoms = Atom.family((generation: number) =>
 				client.runtime.atom(get => {
 					// Nothing is asked while the account changes: refused then, it would read as a server out of reach.
 					if (generation !== get(lifecycle.credentials) || get(lifecycle.blocked)) return Stream.never
-					if (get(lifecycle.outside)) return Stream.fail(outsideTailnet)
+					const warning = Option.getOrUndefined(get(lifecycle.warning))
+					if (Predicate.isNotUndefined(warning)) return Stream.fail(warning)
 					return pipe(
-						client.useSync(call => keepValueThroughOutages(get, lifecycle.waited(open(call, get, generation)))),
+						client.useSync(call =>
+							keepValueThroughOutages(get, lifecycle.waited(generation, open(call, get, generation)))
+						),
 						Stream.unwrap,
 						Stream.tapCause(
 							Effect.fnUntraced(function* (cause) {
-								if (isDeniedCause(cause)) yield* refused(get, generation)
-								if (isReadmittedCause(cause)) yield* lifecycle.readmit(generation)
-								// An answer this app cannot read may be a refusal; the account over HTTP always can be read. A check already on its way may have asked before the refusal, so this one starts anew.
-								else if (isOutdated(cause)) lifecycle.check()
+								if (isOutdated(cause)) yield* Effect.sync(lifecycle.check)
 							})
 						)
 					)
@@ -169,7 +171,7 @@ function makeShell(
 				refresh => refresh(generationAtoms(registry.get(lifecycle.credentials)))
 			)
 		},
-		trackRead: reads.track,
+		watch: reads.watch,
 		// Asks for a change and says of one that failed whether it may have been made.
 		write: <Self, Call, A, E, R>(client: Client<Self, Call>, request: (call: Call) => Effect.Effect<A, E, R>) =>
 			writeOutcome(ask(client, request))
@@ -241,7 +243,12 @@ export function observeRead<A extends AsyncResult.AsyncResult<unknown, unknown>,
 			const atom = yield* Effect.isEffect(source) ? source : Effect.succeed(source)
 			const account = atom === shell.account
 			const generation = registry.get(shell.credentials)
-			if (!account) yield* shell.trackRead(atom)
+			if (!account) {
+				yield* Effect.acquireRelease(
+					Effect.sync(() => shell.watch(atom)),
+					stop => Effect.sync(stop)
+				)
+			}
 			return Atom.toStream(atom).pipe(
 				Stream.filter(
 					() => account || (!registry.get(shell.blocked) && registry.get(shell.credentials) === generation)

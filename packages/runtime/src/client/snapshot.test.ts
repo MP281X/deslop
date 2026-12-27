@@ -2,11 +2,8 @@ import {assert, it} from '@effect/vitest'
 
 import {
 	Number,
-	Struct,
 	Context,
-	Deferred,
 	Effect,
-	Fiber,
 	Layer,
 	MutableHashMap,
 	Option,
@@ -31,7 +28,7 @@ import {Shell, layerShell} from './shell.ts'
 import {deviceSnapshots, deviceView, savedRead, isSavedRead, SnapshotError} from './snapshot.ts'
 import type {SnapshotEntry, SnapshotStorage} from './snapshot.ts'
 
-import {AuthError, UserId} from '#shared/auth.ts'
+import {UserId} from '#shared/auth.ts'
 import {layerRpcStreamClient} from '#shared/rpc.ts'
 import {Account} from '#shared/schema.ts'
 import {WallRoute} from '#shared/wall.ts'
@@ -52,137 +49,6 @@ function snapshotFixture() {
 			})
 	} satisfies SnapshotStorage
 }
-
-it.effect(
-	'a copy from another origin or without its local session is erased',
-	Effect.fnUntraced(function* () {
-		const storage = snapshotFixture()
-		const from = deviceSnapshots({
-			app: 'trips',
-			hasSession: Effect.succeed(true),
-			origin: 'https://one.example',
-			storage
-		}).snapshot(Schema.String)
-		yield* from.save(OWNER, 'Board from one')
-		assert.isTrue(Option.isSome(yield* from.load))
-		assert.deepStrictEqual(
-			yield* deviceSnapshots({
-				app: 'trips',
-				hasSession: Effect.succeed(true),
-				origin: 'https://two.example',
-				storage
-			}).snapshot(Schema.String).load,
-			Option.none()
-		)
-		assert.deepStrictEqual(yield* from.load, Option.none())
-		yield* from.save(OWNER, 'Board while signed in')
-		const signedOut = deviceSnapshots({
-			app: 'trips',
-			hasSession: Effect.succeed(false),
-			origin: 'https://one.example',
-			storage
-		}).snapshot(Schema.String)
-		assert.deepStrictEqual(yield* signedOut.load, Option.none())
-		assert.deepStrictEqual(yield* storage.read('copy'), Option.none())
-		yield* from.save(Account.make(Struct.assign(OWNER, {signOut: false})), 'Board from the tailnet')
-		assert.isTrue(Option.isSome(yield* signedOut.load))
-	})
-)
-
-it.effect(
-	'revoking the epoch drops a copy that was already being read',
-	Effect.fnUntraced(function* () {
-		const read = yield* Deferred.make<void>()
-		const release = yield* Deferred.make<void>()
-		const fixture = snapshotFixture()
-		const storage = {
-			...fixture,
-			read: Effect.fnUntraced(function* (entry: SnapshotEntry) {
-				const old = yield* fixture.read(entry)
-				if (entry === 'copy') {
-					yield* Deferred.succeed(read, undefined)
-					yield* Deferred.await(release)
-				}
-				return old
-			})
-		} satisfies SnapshotStorage
-		const device = deviceSnapshots({
-			app: 'trips',
-			hasSession: Effect.succeed(true),
-			origin: 'https://one.example',
-			storage
-		})
-		const copy = device.snapshot(Schema.String)
-		yield* copy.save(OWNER, 'Last flight')
-		const reading = yield* Effect.forkChild(copy.load, {startImmediately: true})
-		yield* Deferred.await(read)
-		assert.isTrue(yield* device.clear)
-		yield* Deferred.succeed(release, undefined)
-		assert.deepStrictEqual(yield* Fiber.join(reading), Option.none())
-	})
-)
-
-it.effect(
-	'a failed refresh or temporarily locked phone leaves the last whole copy and its files intact',
-	Effect.fnUntraced(function* () {
-		const storage = snapshotFixture()
-		const cleared = yield* Ref.make(0)
-		const host = {
-			app: 'trips',
-			clearFiles: [Ref.update(cleared, Number.increment)],
-			hasSession: Effect.succeed(true),
-			origin: 'https://one.example',
-			storage
-		}
-		const device = deviceSnapshots(host)
-		const board = device.snapshot(Schema.String)
-		yield* board.save(OWNER, 'B12')
-		const locked = AuthError.make({message: 'Locked', reason: 'Unavailable'})
-		assert.isTrue(
-			yield* Effect.isFailure(deviceSnapshots({...host, hasSession: Effect.fail(locked)}).snapshot(Schema.String).load)
-		)
-		const unavailable = deviceSnapshots({
-			...host,
-			storage: {
-				...storage,
-				read: entry => (entry === 'epoch' ? Effect.fail(SnapshotError.make({cause: 'locked'})) : storage.read(entry))
-			}
-		}).snapshot(Schema.String)
-		assert.isTrue(yield* Effect.isFailure(unavailable.load))
-		assert.isTrue(yield* Effect.isFailure(unavailable.save(OWNER, 'C4')))
-		assert.strictEqual(Option.getOrThrow(yield* board.load).value, 'B12')
-		const large = String.repeat('x', 1_500_001)
-		assert.isTrue(yield* Effect.isFailure(board.save(OWNER, large)))
-		assert.isTrue(Option.isNone(yield* board.load))
-		assert.strictEqual(yield* Ref.get(cleared), 0)
-		assert.isTrue(yield* device.clear)
-		assert.strictEqual(yield* Ref.get(cleared), 1)
-	})
-)
-
-it.effect(
-	'a clear cut short leaves nobody’s copy, until all of it is gone',
-	Effect.fnUntraced(function* () {
-		const stuck = yield* Ref.make(true)
-		const device = deviceSnapshots({
-			app: 'trips',
-			clearFiles: [
-				Effect.flatMap(Ref.get(stuck), fails =>
-					fails ? Effect.fail(SnapshotError.make({cause: 'busy'})) : Effect.void
-				)
-			],
-			hasSession: Effect.succeed(true),
-			origin: 'https://one.example',
-			storage: snapshotFixture()
-		})
-		yield* device.snapshot(Schema.String).save(OWNER, 'B12')
-		assert.isFalse(yield* device.clear)
-		assert.deepStrictEqual(yield* device.kept, Option.some(Option.none()))
-		yield* Ref.set(stuck, false)
-		assert.isTrue(yield* device.clear)
-		assert.deepStrictEqual(yield* device.kept, Option.none())
-	})
-)
 
 it.effect(
 	'a saved read stays read-only',
@@ -320,5 +186,34 @@ it.effect(
 		yield* app.retry
 		assert.strictEqual(yield* Queue.take(app.asked), 'broken-3')
 		assert.deepStrictEqual(yield* Queue.clear(app.asked), [])
+	})
+)
+
+it.effect(
+	'an oversized or unreadable cache does not retire pending writes or files',
+	Effect.fnUntraced(function* () {
+		const storage = snapshotFixture()
+		const cleared = yield* Ref.make(0)
+		const host = {
+			app: 'trips',
+			clearFiles: [Ref.update(cleared, Number.increment)],
+			origin: 'https://one.example',
+			storage
+		}
+		const device = deviceSnapshots(host)
+		const board = device.snapshot(Schema.String)
+		yield* board.save({signOut: true}, 'B12')
+		yield* storage.write('outbox', 'page 2')
+		assert.isTrue(yield* Effect.isFailure(board.save({signOut: true}, String.repeat('x', 1_500_001))))
+		assert.strictEqual(Option.getOrThrow(yield* board.load).value, 'B12')
+		assert.isTrue(Option.isNone(yield* device.snapshot(Schema.Finite).load))
+		assert.isTrue(
+			Option.isNone(yield* deviceSnapshots({...host, origin: 'https://two.example'}).snapshot(Schema.String).load)
+		)
+		assert.deepStrictEqual(yield* storage.read('outbox'), Option.some('page 2'))
+		assert.strictEqual(yield* Ref.get(cleared), 0)
+		assert.isTrue(yield* device.clear)
+		assert.strictEqual(yield* Ref.get(cleared), 1)
+		assert.deepStrictEqual(yield* storage.read('outbox'), Option.none())
 	})
 )

@@ -67,6 +67,10 @@ const signOutHere = Effect.ignore(
 type PageEntry = typeof PageEntry.Type
 const PageEntry = Schema.Literals([...SnapshotEntry.literals, 'held'])
 
+function store(entry: PageEntry) {
+	return entry === 'held' ? sessionStorage : localStorage
+}
+
 // A page's session, its cookie shared by every app. Once a sign-out begins the page draws nothing and opens no connection until Gateway confirms it or someone signs in: the mark outlives a reload, and only an address back from a sign-in names it.
 export const pageSession = Effect.fnUntraced(function* (name: string) {
 	function key(entry: PageEntry) {
@@ -74,9 +78,9 @@ export const pageSession = Effect.fnUntraced(function* (name: string) {
 	}
 	const storage = {
 		read: (entry: PageEntry) =>
-			Effect.map(Effect.option(asked(() => localStorage.getItem(key(entry)))), Option.flatMap(Option.fromNullishOr)),
-		remove: (entry: PageEntry) => asked(() => localStorage.removeItem(key(entry))),
-		write: (entry: PageEntry, text: string) => asked(() => localStorage.setItem(key(entry), text))
+			Effect.map(Effect.option(asked(() => store(entry).getItem(key(entry)))), Option.flatMap(Option.fromNullishOr)),
+		remove: (entry: PageEntry) => asked(() => store(entry).removeItem(key(entry))),
+		write: (entry: PageEntry, text: string) => asked(() => store(entry).setItem(key(entry), text))
 	}
 	const unsaved = yield* Ref.make(false)
 	// Whether this page shows what a sign-in opened: out of reach later, the browser still knows when that is over.
@@ -107,15 +111,10 @@ export const pageSession = Effect.fnUntraced(function* (name: string) {
 				Effect.tapError(cause => Effect.logWarning('The sign-out mark could not be saved', cause)),
 				Effect.catch(() => Ref.set(unsaved, true))
 			)
-			const ended = yield* Effect.result(endPageSession)
-			// The mark gone by now: another tab had it confirmed or signed in, and there is nothing left to say.
-			if (yield* held) yield* Effect.fromResult(ended)
+			yield* endPageSession
 			yield* Ref.set(unsaved, false)
-			// Another tab's sign-out may have marked it since.
-			if (Option.contains(yield* mark, id)) yield* forget
+			yield* forget
 		}),
-		// Whether another tab signed out, or in again.
-		isMarked: (event: StorageEvent) => event.key === key('held'),
 		leave: Effect.map(mark, id => {
 			const next = Option.map(id, value => new URL(`#${value}`, location.href).href)
 			location.assign(signInUrl(Option.getOrElse(next, () => location.href)))

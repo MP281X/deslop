@@ -4,7 +4,7 @@ import {AppState} from '@effect/ui-native/kit'
 import {Context, Effect, Fiber, Layer, MutableRef, Option, Predicate, Stream, String, pipe} from 'effect'
 
 import {FetchHttpClient} from 'effect/http'
-import {AsyncResult, Atom} from 'effect/reactivity'
+import {AsyncResult, Atom, AtomRegistry} from 'effect/reactivity'
 import {Query, Router} from 'effect/ui'
 import {requireNativeModule} from 'expo'
 import {AFTER_FIRST_UNLOCK_THIS_DEVICE_ONLY, deleteItemAsync, getItemAsync, setItemAsync} from 'expo-secure-store'
@@ -113,8 +113,12 @@ export function layerIPhoneShell<Routes extends Router.Routes>(options: {
 	readonly store?: IPhoneSessionStore
 }) {
 	const origins = iphoneOrigins(options.name)
+	// Keep unsent changes in an independent atomic file, never in the bounded view.
+	function file(entry: SnapshotEntry) {
+		return entry === 'outbox' ? ([`${options.name}-outbox`, 'copy'] as const) : ([options.name, entry] as const)
+	}
 	function write(entry: SnapshotEntry, text: Option.Option<string>) {
-		return kept(() => device.writeSnapshot(options.name, entry, Option.getOrUndefined(text)))
+		return kept(() => device.writeSnapshot(...file(entry), Option.getOrUndefined(text)))
 	}
 	const prepare = Option.match(Option.fromUndefinedOr(options.files), {
 		onNone: () => Effect.void,
@@ -127,23 +131,17 @@ export function layerIPhoneShell<Routes extends Router.Routes>(options: {
 	const storage = {
 		read: entry =>
 			Effect.map(
-				kept(() => device.readSnapshot(options.name, entry)),
+				kept(() => device.readSnapshot(...file(entry))),
 				Option.fromNullishOr
 			),
 		remove: entry => write(entry, Option.none()),
 		write: (entry, text) => write(entry, Option.some(text))
 	} satisfies SnapshotStorage
-	// Never after a refusal or a sign-out, which leave nothing here.
-	function keepPlace(url: string) {
-		return Effect.flatMap(storage.read('epoch'), epoch =>
-			Option.exists(epoch, String.isNonEmpty) ? storage.write('place', url) : Effect.void
-		)
-	}
 	const updates = Layer.unwrap(
 		Effect.map(Router.Router, router =>
 			layerUpdates(
 				kept(() => device.mayRestart()),
-				{drop: storage.remove('place'), keep: Effect.suspend(() => keepPlace(router.location().url))}
+				{drop: storage.remove('place'), keep: Effect.suspend(() => storage.write('place', router.location().url))}
 			)
 		)
 	)
@@ -152,9 +150,14 @@ export function layerIPhoneShell<Routes extends Router.Routes>(options: {
 			const reopens = options.reopens
 			if (Predicate.isUndefined(reopens)) return
 			const router = yield* Router.Router
+			const account = yield* Shell
+			const registry = yield* AtomRegistry.AtomRegistry
 			const left = Effect.suspend(() => {
+				if (!registry.get(account.canReopen)) return Effect.void
 				const url = router.location().url
-				return Option.exists(options.route.parse(url), reopens) ? keepPlace(`${LEFT}${url}`) : storage.remove('place')
+				return Option.exists(options.route.parse(url), reopens)
+					? account.commit(registry.get(account.credentials), storage.write('place', `${LEFT}${url}`))
+					: storage.remove('place')
 			})
 			// A newer version may start while the app is away, and has just read the place it was left at.
 			yield* Stream.fromEffect(AppState.get).pipe(
@@ -183,7 +186,7 @@ export function layerIPhoneShell<Routes extends Router.Routes>(options: {
 					Effect.forkScoped
 				)
 			const copy = yield* askEarly(storage.read('copy'))
-			const signedIn = yield* askEarly(session.hasSession)
+
 			const telemetry = yield* Layer.build(layerIPhoneTelemetry(options.name, origins.appOrigin))
 			// The connection and the reads open in the atoms' own runtime, where without these no return would be heard.
 			const foreground = Layer.provideMerge(
@@ -208,7 +211,7 @@ export function layerIPhoneShell<Routes extends Router.Routes>(options: {
 						kept(() => device.clearKeptPictures()),
 						...Option.match(Option.fromUndefinedOr(options.files), {onNone: () => [], onSome: files => [files.clear]})
 					],
-					hasSession: signedIn.answer,
+
 					origin: `${origins.appOrigin}\n${origins.gatewayOrigin}`,
 					storage: {
 						read: entry => (entry === 'copy' ? copy.answer : storage.read(entry)),
@@ -246,7 +249,7 @@ export function layerIPhoneShell<Routes extends Router.Routes>(options: {
 								)
 							}
 						})
-					).pipe(Layer.provideMerge(shell), Layer.provide(FetchHttpClient.layer)),
+					),
 					Layer.provideMerge(
 						Layer.merge(updates, leaving),
 						iphoneRouter(options.route, origins.appOrigin, options.linkScheme ?? origins.scheme, {
@@ -275,7 +278,7 @@ export function layerIPhoneShell<Routes extends Router.Routes>(options: {
 						})
 					)
 				),
-				Layer.merge(Layer.succeedContext(telemetry), foreground)
+				Layer.mergeAll(Layer.succeedContext(telemetry), foreground, Layer.provideMerge(shell, FetchHttpClient.layer))
 			)
 		})
 	)

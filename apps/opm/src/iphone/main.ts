@@ -1,7 +1,7 @@
-import {Layer, Predicate} from 'effect'
+import {Layer, Predicate, MutableRef, Effect} from 'effect'
 
 import {Router} from 'effect/ui'
-import {Directory, File, Paths} from 'expo-file-system'
+import {Directory, Paths} from 'expo-file-system'
 
 import {registerPhone} from '@deslop/components/native/app'
 import {layerIPhoneShell} from '@deslop/runtime/iphone/shell'
@@ -15,14 +15,21 @@ import {clearPages, pageDevice} from '#downloads/iphone.ts'
 import {OpmRoute, targetOf} from '#library/screen.ts'
 
 const root = new Directory(Paths.document, 'opm-offline')
-const layerPages = Layer.effect(PageDevice, pageDevice(root, new File(Paths.document, 'opm.snapshot.epoch')))
+const cleared = MutableRef.make(0)
+const layerPages = Layer.effect(PageDevice, pageDevice(root, cleared))
 
 function isChapter(route: OpmRoute) {
 	return Predicate.isNotUndefined(targetOf(route))
 }
 
 const layerShell = layerIPhoneShell({
-	files: {clear: clearPages(root), folder: root.name},
+	files: {
+		clear: Effect.andThen(
+			Effect.sync(() => MutableRef.increment(cleared)),
+			clearPages(root)
+		),
+		folder: root.name
+	},
 	name: 'opm',
 	notifications: true,
 	reopens: isChapter,
