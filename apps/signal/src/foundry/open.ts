@@ -7,6 +7,7 @@ import {cels} from './cels.ts'
 import sceneUrl from './ironworks.bin?url'
 import probeUrl from './irradiance.webp?url'
 import {AIR} from './light.ts'
+import {valley} from './view.ts'
 
 import {Causeway} from '#places/foundry.ts'
 import type {Body} from '#rules/body.ts'
@@ -37,10 +38,11 @@ export const openFoundry = Effect.fn('Foundry.openFoundry')(function* (stage: St
 	uniforms.uProbeAt.value.set(-14, -80, 1 / 32, 1 / 128)
 	const set = bridge(uniforms, file, stage.place.ground)
 	const smoke = cels(uniforms)
+	const fields = valley(stage, stage.place.ground, set.material, smoke.material)
 	set.material.addEventListener('dispose', () => {
 		probe.dispose()
 	})
-	const shore = new Shore(stage, uniforms, [set.material, smoke.material], [])
+	const shore = new Shore(stage, uniforms, [set.material, smoke.material, fields.material], [])
 	const pictures = yield* openPictures(stage, [vellumSheet(texture => shore.showVellum(texture))], {isPressed: false})
 	const light = lightOf({air: AIR, lit: 'vec3(.87,.86,.92)', shaded: 'vec3(.26,.205,.28)'}, uniforms)
 	const drawing = yield* drawShore(shore, {
@@ -60,6 +62,7 @@ export const openFoundry = Effect.fn('Foundry.openFoundry')(function* (stage: St
 		...drawing,
 		render: (dt: number, me: Body) => {
 			set.show(me.z)
+			fields.show(me)
 			drawing.render(dt, me)
 		}
 	} satisfies Drawing

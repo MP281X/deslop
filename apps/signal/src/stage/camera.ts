@@ -175,7 +175,13 @@ export class Follow {
 		const end = soft(along, gate + 9, gate + 20)
 		const angle = this.place.line.angle(along, 3.1, 8.52) + end * 0.052
 		this.heading += wrap(angle - this.heading) * (1 - Math.exp(-dt * 6.2 * guide))
-		this.tilt = damp(this.tilt, -0.098 + 0.093 * soft(along, gate + 1.6, gate + 12) - 0.03 * end, 3.5 * guide, dt)
+		const incline = clamp((this.place.line.place(along + 10)[1] - this.place.line.place(along)[1]) * 0.08, -0.19, 0.21)
+		this.tilt = damp(
+			this.tilt,
+			incline - 0.085 + 0.093 * soft(along, gate + 1.6, gate + 12) - 0.03 * end,
+			3.5 * guide,
+			dt
+		)
 	}
 
 	// What the rules made of the last step.

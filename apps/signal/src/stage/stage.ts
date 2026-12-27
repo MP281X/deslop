@@ -25,7 +25,7 @@ export function openStage(screen: HTMLElement, place: Place) {
 			const renderer = new WebGLRenderer({alpha: false, canvas})
 			renderer.debug.checkShaderErrors = true
 			return {
-				camera: new PerspectiveCamera(59, 1.5, 0.075, 750),
+				camera: new PerspectiveCamera(59, 1.5, 0.09, 1780),
 				canvas,
 				place,
 				renderer,

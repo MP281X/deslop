@@ -5,7 +5,6 @@ import {RESTING} from './body.ts'
 import type {Act, ActKind, Passage} from './body.ts'
 import {Dash} from './dash.ts'
 import type {Ground} from './ground.ts'
-import type {Line} from './line.ts'
 import {clamp, damp, wrap} from './math.ts'
 import type {Vec3} from './math.ts'
 import type {Place} from './place.ts'
@@ -61,7 +60,7 @@ export class Walker {
 	private jumps = 0
 	private isHolding = false
 	private kind: ActKind = 'idle'
-	private readonly line: Line
+
 	private lies = 0
 	private lost = 0
 	private readonly isRoad: boolean
@@ -74,7 +73,7 @@ export class Walker {
 
 	constructor(place: Place) {
 		this.ground = place.ground
-		this.line = place.line
+
 		this.isRoad = place.isRoad
 		this.safe = place.start
 		this.warp(place.start)
@@ -274,6 +273,16 @@ export class Walker {
 		this.jumps -= DT
 	}
 
+	private slide(free: {x: number; z: number}) {
+		const holds = (x: number, z: number) => Math.abs(this.ground.under(x, this.y + 0.335, z, 0.06).level - this.y) < 0.4
+		if (!holds(free.x, free.z)) {
+			if (holds(free.x, this.z)) {
+				return {x: free.x, z: this.z}
+			}
+			return {x: this.x, z: holds(this.x, free.z) ? free.z : this.z}
+		}
+		return free
+	}
 	private run(steer: Steer) {
 		const cos = Math.cos(steer.turn)
 		const sin = Math.sin(steer.turn)
@@ -291,7 +300,7 @@ export class Walker {
 				this.dz = damp(this.dz, Math.cos(wish) * wanted, rate, DT)
 			}
 		}
-		const free = this.ground.free({
+		const proposed = this.ground.free({
 			isAirborne: this.air > 0,
 			isBeyond: this.beyond > 0,
 			radius: 0.451,
@@ -300,6 +309,7 @@ export class Walker {
 			z: this.z + this.dz * DT
 		})
 		// Pressing into a wall is not running: only what is left along it moves the legs.
+		const free = this.air === 0 && Option.isSome(this.deck) ? this.slide(proposed) : proposed
 		const dx = (free.x - this.x) / DT
 		const dz = (free.z - this.z) / DT
 		this.x = free.x
@@ -308,7 +318,7 @@ export class Walker {
 			this.dx = dx
 			this.dz = dz
 		}
-		if (this.cool <= 0) Option.map(free.burn, way => this.burn(way))
+		if (this.cool <= 0) Option.map(proposed.burn, way => this.burn(way))
 	}
 
 	private burn(way: readonly [number, number]) {
@@ -407,7 +417,7 @@ export class Walker {
 	// Without a floor somebody drops just below the edge and turns to ink there.
 	private vanish(level: number) {
 		if (!this.isRoad) return
-		const lip = this.line.place(this.line.closest(this.x, this.z).along)[1]
+		const lip = this.safe[1]
 		const isFlying = Option.isNone(this.deck)
 		this.unheld = isFlying && level === -Infinity && this.air > 0.025 ? this.unheld + DT : 0
 		if (!isFlying || (this.y >= lip - 0.35 && this.unheld <= 0.316)) return

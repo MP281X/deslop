@@ -17,7 +17,7 @@ import {
 } from 'three'
 
 import streaks from './bristle.webp?url'
-import {districts, causeway} from './districts.ts'
+import {causeway} from './districts.ts'
 import vault from './flue.webp?url'
 import pavement from './paving.webp?url'
 import rake from './rake.webp?url'
@@ -350,7 +350,7 @@ if(id<3)base=smith[id];
 	const first = meshes[0]
 	if (Predicate.isNotUndefined(first)) first.material = cracked
 	const deck = new Mesh(causeway(land), mat)
-	const spans = districts(land, Array.map(kit, Struct.get('geom')), mat)
+
 	const sky = new ShaderMaterial({
 		depthWrite: false,
 		fragmentShader: `${field} uniform sampler2D rake,vault;varying vec3 dir; void main(){
@@ -373,16 +373,11 @@ if(id<3)base=smith[id];
 	for (const mesh of meshes) mesh.renderOrder = mesh === meshes[4] || mesh === meshes[5] ? 3 : 1
 	deck.renderOrder = 1
 	const spectres = [spirit({hand: false}), spirit({hand: true}), spray()]
-	const scene = [dome, deck, ...meshes, ...spectres, ...Array.flatMap(spans.sections, Struct.get('meshes'))]
+	const scene = [dome, deck, ...meshes, ...spectres]
 	mat.addEventListener('dispose', () => {
 		cracked.dispose()
 		Array.forEach(kit, part => {
 			part.geom.dispose()
-		})
-		Array.forEach(spans.sections, section => {
-			Array.forEach(section.meshes, mesh => {
-				mesh.dispose()
-			})
 		})
 		Array.forEach(spectres, mesh => {
 			mesh.geometry.dispose()
@@ -403,10 +398,6 @@ if(id<3)base=smith[id];
 		show: (z: number) => {
 			for (const mesh of meshes) mesh.visible = z < 114
 			for (const mesh of spectres) mesh.visible = tide.flood.value > -3
-			for (const section of spans.sections) {
-				const isVisible = Math.abs(z - section.z - 32) < 136
-				for (const mesh of section.meshes) mesh.visible = isVisible
-			}
 		},
 		solids: {index, position}
 	}

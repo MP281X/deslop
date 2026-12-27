@@ -1,87 +1,70 @@
-import {Array, Number, Option, Tuple} from 'effect'
+import {Array, Number, Option, Tuple, pipe} from 'effect'
 
-import {Ground} from '#rules/ground.ts'
+import {basin} from './basin.ts'
+import {OUTLET, ValleyGround} from './ground.ts'
+
 import type {Mover} from '#rules/ground.ts'
 import {Line} from '#rules/line.ts'
-import {clamp, lerp, shown, soft} from '#rules/math.ts'
+import {clamp, lerp} from '#rules/math.ts'
 import type {Place} from '#rules/place.ts'
 
 const LAST = -52
-const PITCH = 64
-export const END = 928
-
-// A survey at metre intervals. The deck, the rails and the rules all interpolate the same two cross sections.
-function section(seed: number, z: number) {
-	if (z <= 8) {
-		const s = -z
-		return {
-			w: 4 + 2 * clamp((18 - s) / 4) * clamp((s + 6) / 4) + 2 * clamp((s - 30) / 6),
-			// Round the transcendental to the deck’s vertex precision on every engine.
-			x: Math.fround(2.5 - 2.5 * Math.cos(clamp((s - 8) / 31) * Math.PI)),
-			y: clamp((s - 11) * 0.09, 0, 2.07),
-			z
-		}
+export const END = 27
+function section(z: number) {
+	const s = -z
+	return {
+		w: 4 + 2 * clamp((18 - s) / 4) * clamp((s + 6) / 4) + 2 * clamp((s - 30) / 6),
+		x: Math.fround(2.5 - 2.5 * Math.cos(clamp((s - 8) / 31) * Math.PI)),
+		y: clamp((s - 11) * 0.09, 0, 2.07),
+		z
 	}
-	const i = Math.floor(Number.max(0, z - 22) / PITCH)
-	const share = soft((Number.max(0, z - 22) % PITCH) / PITCH)
-	function marker(index: number) {
-		const dice = seed + index * 257
-		const x = index === 0 ? 0 : (shown(dice) - 0.5) * 53
-		const y = index === 0 ? 0 : 1 + shown(dice + 2) * 11
-		return {w: index === 0 ? 4 : 4 + shown(Number.increment(dice)) * 3, x, y}
-	}
-	const a = marker(i)
-	const b = marker(Number.increment(i))
-	return {w: lerp(a.w, b.w, share), x: lerp(a.x, b.x, share), y: lerp(a.y, b.y, share), z}
 }
-
 export const smiths = Array.map([14, 24, 34], (s, i) => {
 	const side = i === 1 ? -1 : 1
-	const row = section(0, -s)
+	const row = section(-s)
 	return {side, x: row.x + side * (row.w - 1.6), y: row.y, z: -s}
 })
 
-export class Causeway extends Ground {
-	readonly rows
-	readonly seed: number
+export class Causeway extends ValleyGround {
 	constructor(seed: number) {
+		const survey = basin(seed)
 		super(
-			Array.map(smiths, one => Tuple.make(one.x + one.side * 0.4, one.y + 1.84, one.z, 1.56, 1, 1.99, 0, 0, 'smith')),
-			Option.none()
+			survey,
+			Array.map(smiths, one => Tuple.make(one.x + one.side * 0.4, one.y + 1.84, one.z, 1.56, 1, 1.99, 0, 0, 'smith'))
 		)
-		this.seed = seed
-		this.rows = Array.makeBy(Number.increment(END - LAST), index => section(seed, index + LAST))
 	}
+	private readonly rows = Array.map(Array.range(LAST, END), section)
 	section(z: number) {
-		const n = clamp(z, LAST, END) - LAST
-		const index = Math.floor(n)
-		const a = this.rows[index] ?? section(this.seed, z)
-		const b = this.rows[Number.increment(index)] ?? a
-		return {w: lerp(a.w, b.w, n - index), x: lerp(a.x, b.x, n - index), y: lerp(a.y, b.y, n - index), z}
+		const n = Math.floor(z)
+		const a = this.rows[n - LAST] ?? section(n)
+		const b = this.rows[Number.increment(n - LAST)] ?? section(Number.increment(n))
+		return {w: lerp(a.w, b.w, z - n), x: lerp(a.x, b.x, z - n), y: lerp(a.y, b.y, z - n), z}
 	}
-	override isInside(x: number, z: number) {
+	protected override paving(x: number, y: number, z: number, pad: number) {
+		if (z > END || Math.abs(x) > 8) return super.paving(x, y, z, pad)
 		const row = this.section(z)
-		return Math.abs(x - row.x) <= row.w && z >= LAST && z <= END
-	}
-	override under(x: number, y: number, z: number, pad = 0) {
-		const row = this.section(z)
-		const on = Math.abs(x - row.x) <= row.w + pad && z >= LAST && z <= END && row.y <= y
-		return {ceiling: Infinity, kind: on ? Option.some('bridge') : Option.none<string>(), level: on ? row.y : -Infinity}
+		return Math.abs(x - row.x) <= row.w + pad && z >= LAST && row.y <= y ? row.y : -Infinity
 	}
 	override free(mover: Mover, bystanders = this.bystanders) {
 		const free = super.free(mover, bystanders)
-		const z = clamp(free.z, LAST + 1.95 + mover.radius, END - mover.radius)
+		if (free.z > END || Math.abs(free.x) > 7) return free
+		const z = Number.max(free.z, LAST + 1.95 + mover.radius)
 		const row = this.section(z)
 		const room = row.w - mover.radius - 0.18
 		return {...free, x: clamp(free.x, row.x - room, row.x + room), z}
 	}
 }
-
-export function foundry(seed: number) {
+function build(seed: number) {
 	const ground = new Causeway(seed)
-	const path = Array.reverse(ground.rows)
-	const line = new Line(Array.map(path, row => Tuple.make(row.x, row.y, row.z)))
-	const start = ground.section(END - 9)
+	const route = Array.map(ground.survey.route, p =>
+		Tuple.make(p.x - ground.survey.gate.x, p.y - ground.survey.gate.y, p.z - ground.survey.gate.z + OUTLET)
+	)
+	const tail = Array.map(Array.range(0, OUTLET - LAST), i => {
+		const row = section(OUTLET - i)
+		return Tuple.make(row.x, row.y, row.z)
+	})
+	const line = new Line([...route, ...tail])
+	const start = line.place(7)
 	return {
 		ground,
 		isRoad: true,
@@ -103,6 +86,20 @@ export function foundry(seed: number) {
 			to: Number.increment(line.long),
 			yaw: 0
 		},
-		start: [start.x, start.y, start.z, line.angle(9), -0.14]
+		start: [...start, line.angle(7), -0.14]
 	} satisfies Place
+}
+
+// Waiting, predictive play and a reconnect often ask for one seed in quick succession.
+const recent = {place: Option.none<ReturnType<typeof build>>()}
+export function foundry(seed: number) {
+	return pipe(
+		recent.place,
+		Option.filter(p => p.ground.survey.seed === seed),
+		Option.getOrElse(() => {
+			const place = build(seed)
+			recent.place = Option.some(place)
+			return place
+		})
+	)
 }

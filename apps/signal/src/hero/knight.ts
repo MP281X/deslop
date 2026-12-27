@@ -1,6 +1,6 @@
 import {Array, Number} from 'effect'
 
-import {DataTexture, DoubleSide, FloatType, Mesh, RGBAFormat, ShaderMaterial} from 'three'
+import {DataTexture, DoubleSide, FloatType, FrontSide, Mesh, RGBAFormat, ShaderMaterial} from 'three'
 
 import {Cloth} from './cloth.ts'
 import {Rig} from './rig.ts'
@@ -30,11 +30,11 @@ if(weight.x<251.5)p+=deform(joint.y)*weight.y+deform(joint.z)*weight.z+deform(jo
 world=(modelMatrix*vec4(p/252.,1.)).xyz;col=pigment;
 gl_Position=projectionMatrix*viewMatrix*vec4(world,1.);}`
 
-// Stipple lets the player see through a companion crossing the camera.
+// A single translucent silhouette, not a screen of coloured holes.
 const FRAGMENT = `varying vec3 col,world; uniform float thin,seat;
 void main(){
  float g=fract(sin(dot(gl_FragCoord.xy,vec2(12.9898,78.233)))*43758.54);
- if(g<thin)discard;
+
  vec3 N=normalize(cross(dFdx(world),dFdy(world)));vec3 V=normalize(cameraPosition-world);
  float key=dot(N,normalize(vec3(-.78,.56,.45)));
  float rim=(1.-smoothstep(.07,.38,abs(dot(N,V))))*smoothstep(.1,.7,key);
@@ -42,7 +42,7 @@ void main(){
  if(col.b>col.r*1.35&&col.g>col.r&&seat>0.)dye*=.92+.48*cos(vec3(.4,2.,4.)+seat*2.39);
  float scratch=sin(dot(world,vec3(92.,15.,-38.))+.4*sin(world.y*70.));
  vec3 paint=dye*(.95+.14*key+.09*step(.76,scratch))+vec3(1.,.57,.25)*rim*.64+vec3(.18,.36,.48)*max(0.,-key-.44)*.29;
- gl_FragColor=vec4(paint+(.5-g)*.025,1.);}`
+ gl_FragColor=vec4(paint+(.5-g)*.025,1.-thin);}`
 
 export class Knight {
 	private readonly rig: Rig
@@ -72,12 +72,20 @@ export class Knight {
 		drawing.castFrom(this.root)
 	}
 	clear(dt: number, share: number) {
-		this.thin.value = damp(this.thin.value, share, 18, dt)
+		this.thin.value = damp(this.thin.value, share, 22, dt)
+		this.veil()
+	}
+	private veil() {
+		const faded = this.thin.value > 0.005
+		this.root.material.transparent = faded
+		this.root.material.depthWrite = !faded
+		this.root.material.side = faded ? FrontSide : DoubleSide
 	}
 	step(body: Body, edge: readonly Vec3[], seat: number) {
 		this.dye.value = seat
 		if (seat === 0) {
 			this.thin.value = 0
+			this.veil()
 		}
 		this.blush.step(DT, body)
 		this.rig.step(body, edge)

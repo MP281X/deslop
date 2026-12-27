@@ -1,5 +1,5 @@
 // The game on this machine: my own knight, played at once, the others a moment behind, and one enemy the server has the last word about.
-import {Array, Number, Option, pipe} from 'effect'
+import {Array, Number, Option, Tuple, pipe} from 'effect'
 
 import {News} from './contract.ts'
 import type {Game, Welcome, Mark} from './contract.ts'
@@ -251,11 +251,44 @@ export class World {
 		return Math.hypot(this.hero.walker.x - x, this.hero.walker.z - z) < 0.6
 	}
 
+	private beside(friend: Body) {
+		for (const i of Array.range(this.id, this.id + 7)) {
+			const angle = (i * Math.PI) / 4
+			const free = this.place.ground.free({
+				isAirborne: false,
+				isBeyond: false,
+				radius: 0.451,
+				x: friend.x + Math.sin(angle) * 1.5,
+				y: friend.y,
+				z: friend.z + Math.cos(angle) * 1.5
+			})
+			const y = this.place.ground.under(free.x, friend.y + 0.58, free.z).level
+			if (
+				Math.abs(y - friend.y) < 0.58 &&
+				Array.every(this.friends, f => Math.hypot(f.body.x - free.x, f.body.z - free.z) > 1)
+			) {
+				this.hero.warp(Tuple.make(free.x, y, free.z, friend.aim, friend.tilt))
+				return true
+			}
+		}
+		return false
+	}
 	// Steps in as one of so many.
 	arrive() {
-		const lead = Array.reduce(this.friends, 0, (along, one) =>
-			Number.max(along, this.place.line.closest(one.body.x, one.body.z).along)
-		)
-		this.hero.warp(lead > 20 ? startOf(this.place, this.id, lead - 2) : this.entrance)
+		const lead = {along: 0, body: Option.none<Body>()}
+		for (const one of this.friends) {
+			const near = this.place.line.closest(one.body.x, one.body.z)
+			if (near.along >= lead.along) {
+				lead.along = near.along
+				lead.body =
+					near.far > 3 || Math.abs(this.place.line.place(near.along)[1] - one.body.y) > 1
+						? Option.some(one.body)
+						: Option.none()
+			}
+		}
+		for (const friend of Option.toArray(lead.body)) {
+			if (this.beside(friend)) return
+		}
+		this.hero.warp(lead.along > 20 ? startOf(this.place, this.id, lead.along - 2) : this.entrance)
 	}
 }
