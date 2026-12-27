@@ -25,7 +25,7 @@ import {
 import type {Cause} from 'effect'
 
 import {LobbyError, LobbyEvent} from './contract.ts'
-import type {Feeling, LobbyInput, LobbyJoin, LobbyRestore} from './contract.ts'
+import type {Feeling, LobbyInput, LobbyJoin, LobbyRestore, StartRecord} from './contract.ts'
 import {Lobby} from './room.ts'
 import type {PacketSink} from './room.ts'
 
@@ -330,6 +330,9 @@ export const makeWorldLobby = Effect.fnUntraced(function* (options: WorldLobbyOp
 			if (Option.isNone(Option.flatMap(pendingQueue, queue => seatJoin(payload.key, queue, payload.seat, now)))) {
 				return yield* LobbyError.make({message: 'Could not reclaim seat after restore'})
 			}
+		}),
+		start: Effect.fn('WorldLobby.start')(function* (record: StartRecord) {
+			yield* Effect.logInfo('A device started the game', record)
 		})
 	}
 })

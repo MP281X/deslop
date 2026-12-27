@@ -1,0 +1,96 @@
+// Piece 2 (dynamically loaded after first picture): one-lobby RPC transport, fight sound and startup telemetry.
+import {Array, Effect, Function, Layer, Option, Stream, String, Struct, pipe} from 'effect'
+
+import {FetchHttpClient, HttpClientRequest} from 'effect/http'
+
+import {fetchDecoded, okText} from '@deslop/runtime/shared/fetch'
+
+import type {FriendsSession} from './play.ts'
+
+import {LobbyClient, LobbyLink} from '#lobby/client.ts'
+import {Feeling, StartRecord} from '#lobby/contract.ts'
+import {createTestLand} from '#rules/land.ts'
+import {Game, StandInMany} from '#rules/simulation.ts'
+import {FRIENDS} from '#rules/wire.ts'
+import {FightSound} from '#sound/fight.ts'
+
+function moveLabel(move: number) {
+	if (move === 3) return 'heavy'
+	if (move === 4) return 'slam'
+	if (move === 5) return 'fallcut'
+	return undefined
+}
+
+export const startFriends = Effect.fn('Lobby.startFriends')(function* (
+	entryPath: string,
+	onReady: (session: FriendsSession) => void
+) {
+	const link = yield* LobbyLink.make(() => new Game(options => new StandInMany(options), createTestLand()))
+	const sound = new FightSound()
+	link.onEvent = Option.some(ev => {
+		const localSlot = Option.match(link.phone, {onNone: Function.constant(-1), onSome: phone => phone.slot})
+		const isFoeSource = ev.source >= FRIENDS
+		const otherFriendHurt = ev.n === 'hurt' && ev.source !== localSlot
+		sound.event({
+			at: [ev.x, 1, ev.z],
+			m: moveLabel(ev.move),
+			n: ev.n,
+			p: ev.harm > 0 ? 1.2 : 1,
+			target: ev.target >= 0 && ev.target === localSlot ? 'hero' : undefined,
+			who: isFoeSource || otherFriendHurt ? 1 : 0
+		})
+	})
+
+	for (const name of ['pointerdown', 'pointerup', 'touchend', 'keydown'] as const) {
+		document.addEventListener(name, () => {
+			sound.start()
+		})
+	}
+	function recoverAudio() {
+		if (document.visibilityState === 'visible') sound.resume()
+		else sound.suspend()
+	}
+	document.addEventListener('visibilitychange', recoverAudio)
+	addEventListener('pageshow', recoverAudio)
+	addEventListener('focus', recoverAudio)
+
+	onReady({
+		feel(feeling) {
+			link.feel(Feeling.make(feeling))
+		},
+		frame(listener) {
+			sound.frame(listener)
+		},
+		people() {
+			return Option.match(link.phone, {
+				onNone: Function.constant(1),
+				onSome: phone => Array.countBy(phone.display, Struct.get('on'))
+			})
+		},
+		reportStart(record) {
+			link.reportStart(StartRecord.make(record))
+		},
+		tick(nowMs, readInput) {
+			link.tick(nowMs, readInput)
+			return pipe(
+				link.phone,
+				Option.flatMapNullishOr(phone => phone.display[phone.slot]),
+				Option.map(actor => ({x: actor.x, y: actor.y, z: actor.z}))
+			)
+		}
+	})
+
+	const isSeen = Stream.fromEventListener(document, 'visibilitychange').pipe(
+		Stream.prepend([undefined]),
+		Stream.map(() => !document.hidden),
+		Stream.changes
+	)
+	const renew = fetchDecoded(HttpClientRequest.get('/'), okText, '3 seconds').pipe(
+		Effect.map(page => {
+			if (!String.includes(page, entryPath)) location.reload()
+		}),
+		Effect.ignore({log: 'Debug', message: 'The server is not back yet'})
+	)
+	const httpServices = yield* Layer.build(FetchHttpClient.layer)
+	yield* Effect.provide(link.play(LobbyClient.layer, isSeen, renew), httpServices)
+})

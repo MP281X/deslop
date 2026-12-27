@@ -1,11 +1,14 @@
-// Build 66 opening choreography and brushstroke progress bar (lab/kept/69-opening/index.html).
-// Paints the hero assembly immediately over the dark backdrop and gives way to the 3D scene without a jump.
+// Frozen 85-loading opening choreography, brushstroke progress bar and sitting states (lab/kept/85-loading).
+// Poses, colours, places, order, timing, the torn bar and sitting states match the approved prototype verbatim.
 import {
 	Array,
 	Clock,
 	Duration,
 	Effect,
+	Fiber,
+	FiberSet,
 	Function,
+	MutableHashSet,
 	MutableRef,
 	Number,
 	Option,
@@ -13,138 +16,141 @@ import {
 	Result,
 	Schema,
 	String,
+	Struct,
 	Tuple,
 	pipe
 } from 'effect'
+
+import restInkUrl from './rest-ink.webp?url'
 
 import {forRange} from '#rules/math.ts'
 
 const PATHS: Readonly<Record<string, readonly (readonly [number, number, number])[]>> = {
 	armL: [
-		[1113, 1513, 6],
-		[1103, 1515, 10],
-		[1093, 1517, 14],
-		[1083, 1520, 14],
-		[1074, 1525, 14],
-		[1068, 1538, 14],
-		[1067, 1550, 14],
-		[1067, 1563, 14],
-		[1070, 1575, 14],
-		[1077, 1586, 14],
-		[1089, 1589, 14],
-		[1101, 1589, 14],
-		[1114, 1593, 14],
-		[1127, 1600, 14],
-		[1138, 1607, 10],
-		[1150, 1614, 6]
+		[1135, 1492, 8],
+		[1136, 1505, 9],
+		[1138, 1518, 10],
+		[1140, 1532, 10],
+		[1142, 1544, 9],
+		[1146, 1557, 9],
+		[1152, 1569, 10],
+		[1160, 1579, 12],
+		[1170, 1587, 13],
+		[1182, 1592, 13],
+		[1195, 1595, 13],
+		[1208, 1596, 11],
+		[1221, 1596, 9],
+		[1234, 1595, 7],
+		[1247, 1593, 6],
+		[1261, 1591, 6]
 	],
 	armR: [
-		[1146, 1536, 6],
-		[1139, 1541, 10],
-		[1132, 1546, 14],
-		[1125, 1552, 14],
-		[1120, 1561, 14],
-		[1129, 1571, 14],
-		[1140, 1577, 14],
-		[1151, 1581, 14],
-		[1163, 1585, 14],
-		[1176, 1588, 14],
-		[1192, 1589, 14],
-		[1209, 1588, 14],
-		[1223, 1587, 14],
-		[1231, 1584, 14],
-		[1237, 1581, 10],
-		[1242, 1579, 6]
+		[1117, 1504, 10],
+		[1123, 1514, 10],
+		[1129, 1523, 10],
+		[1135, 1532, 10],
+		[1141, 1541, 12],
+		[1147, 1550, 14],
+		[1154, 1559, 16],
+		[1160, 1568, 17],
+		[1166, 1577, 18],
+		[1173, 1585, 16],
+		[1179, 1593, 14],
+		[1186, 1602, 12],
+		[1191, 1611, 10],
+		[1195, 1620, 10],
+		[1196, 1631, 10],
+		[1197, 1621, 10]
 	],
 	legL: [
-		[1114, 1704, 7],
-		[1129, 1706, 11],
-		[1144, 1708, 14],
-		[1158, 1711, 15],
-		[1171, 1716, 15],
-		[1183, 1721, 15],
-		[1188, 1736, 15],
-		[1179, 1753, 15],
-		[1169, 1767, 15],
-		[1158, 1782, 15],
-		[1147, 1796, 15],
-		[1143, 1812, 15],
-		[1157, 1810, 15],
-		[1171, 1812, 14],
-		[1183, 1823, 11],
-		[1195, 1835, 7]
+		[1031, 1646, 7],
+		[1016, 1657, 8],
+		[1002, 1667, 10],
+		[988, 1678, 12],
+		[975, 1690, 15],
+		[962, 1702, 17],
+		[950, 1715, 17],
+		[938, 1728, 16],
+		[928, 1741, 14],
+		[918, 1755, 13],
+		[909, 1770, 12],
+		[900, 1784, 13],
+		[891, 1796, 13],
+		[880, 1806, 13],
+		[869, 1806, 12],
+		[877, 1793, 10]
 	],
 	legR: [
-		[1086, 1732, 7],
-		[1085, 1752, 11],
-		[1084, 1772, 14],
-		[1086, 1794, 15],
-		[1093, 1816, 15],
-		[1103, 1837, 15],
-		[1110, 1860, 15],
-		[1091, 1856, 15],
-		[1071, 1843, 15],
-		[1052, 1829, 15],
-		[1032, 1816, 15],
-		[1020, 1821, 15],
-		[1030, 1842, 15],
-		[1035, 1864, 14],
-		[1024, 1885, 11],
-		[1011, 1904, 7]
+		[1063, 1659, 7],
+		[1070, 1675, 10],
+		[1077, 1691, 13],
+		[1084, 1707, 15],
+		[1090, 1722, 17],
+		[1095, 1738, 16],
+		[1099, 1754, 15],
+		[1103, 1770, 14],
+		[1109, 1784, 14],
+		[1120, 1794, 14],
+		[1134, 1795, 15],
+		[1145, 1790, 16],
+		[1151, 1778, 15],
+		[1148, 1763, 14],
+		[1157, 1775, 11],
+		[1161, 1762, 7]
 	],
 	neck: [
-		[1142, 1425, 7],
-		[1148, 1462, 11],
-		[1136, 1500, 15],
-		[1136, 1492, 15],
-		[1115, 1465, 15],
-		[1081, 1442, 15],
-		[1044, 1434, 15],
-		[1007, 1424, 15],
-		[971, 1403, 15],
-		[932, 1400, 15],
-		[901, 1428, 15],
-		[865, 1441, 15],
-		[829, 1427, 15],
-		[791, 1419, 15],
-		[749, 1424, 11],
-		[708, 1430, 7]
+		[1143, 1482, 8],
+		[1145, 1485, 11],
+		[1149, 1484, 13],
+		[1153, 1480, 14],
+		[1155, 1476, 14],
+		[1156, 1471, 13],
+		[1156, 1466, 13],
+		[1156, 1461, 13],
+		[1157, 1456, 14],
+		[1157, 1451, 15],
+		[1158, 1446, 16],
+		[1158, 1441, 16],
+		[1159, 1436, 14],
+		[1160, 1431, 11],
+		[1161, 1426, 8],
+		[1162, 1421, 6]
 	],
 	tailA: [
-		[1086, 1500, 6],
-		[1063, 1492, 13],
-		[1040, 1489, 16],
-		[1016, 1494, 16],
-		[994, 1499, 15],
-		[971, 1502, 15],
-		[950, 1500, 14],
-		[930, 1495, 14],
-		[910, 1489, 13],
-		[888, 1480, 12],
-		[866, 1469, 11],
-		[844, 1461, 9],
-		[820, 1461, 8],
-		[796, 1466, 6],
-		[773, 1472, 4],
-		[750, 1479, 2]
+		[1099, 1478, 11],
+		[1071, 1488, 13],
+		[1043, 1498, 15],
+		[1014, 1507, 15],
+		[985, 1516, 13],
+		[956, 1524, 11],
+		[926, 1531, 8],
+		[896, 1536, 6],
+		[866, 1541, 5],
+		[837, 1546, 5],
+		[808, 1552, 5],
+		[780, 1561, 5],
+		[754, 1574, 5],
+		[728, 1589, 4],
+		[701, 1602, 3],
+		[671, 1607, 0]
 	],
 	tailB: [
-		[1108, 1540, 5],
-		[1129, 1576, 13],
-		[1093, 1596, 15],
-		[1049, 1594, 15],
-		[1039, 1590, 15],
-		[1079, 1605, 14],
-		[1123, 1628, 14],
-		[1137, 1644, 13],
-		[1101, 1645, 12],
-		[1044, 1643, 11],
-		[993, 1668, 10],
-		[944, 1694, 9],
-		[886, 1700, 7],
-		[829, 1685, 6],
-		[772, 1689, 4],
-		[718, 1712, 2]
+		[1044, 1596, 15],
+		[1021, 1606, 14],
+		[997, 1616, 12],
+		[973, 1626, 10],
+		[948, 1634, 7],
+		[924, 1642, 6],
+		[899, 1647, 6],
+		[875, 1650, 6],
+		[851, 1651, 7],
+		[829, 1651, 7],
+		[809, 1653, 7],
+		[790, 1658, 6],
+		[773, 1665, 5],
+		[758, 1674, 3],
+		[741, 1680, 2],
+		[719, 1681, 0]
 	]
 }
 
@@ -158,43 +164,81 @@ const STRIPS: readonly (readonly [string, number, number, number])[] = [
 	['neck', 0.506, 0.823, -28]
 ]
 
-const SPRITE_NAMES: readonly OpeningPart[] = ['boots', 'belt', 'mantle', 'mask', 'hood', 'sword', 'gauntlets']
+const SPRITE_NAMES: readonly OpeningPart[] = ['boots', 'belt', 'mantle', 'mask', 'hood', 'sword']
 
 const SPRITES: Readonly<
 	Record<OpeningPart, {readonly height: number; readonly width: number; readonly x: number; readonly y: number}>
 > = {
-	belt: {height: 190, width: 317, x: 869, y: 1624},
-	boots: {height: 243, width: 381, x: 918, y: 1773},
-	gauntlets: {height: 148, width: 183, x: 1102, y: 1518},
-	hood: {height: 156, width: 279, x: 954, y: 1334},
-	mantle: {height: 117, width: 227, x: 960, y: 1470},
-	mask: {height: 129, width: 66, x: 1167, y: 1384},
-	sword: {height: 568, width: 273, x: 1165, y: 1148}
+	belt: {height: 190, width: 326, x: 823, y: 1590},
+	boots: {height: 241, width: 462, x: 766, y: 1716},
+	hood: {height: 136, width: 253, x: 992, y: 1347},
+	mantle: {height: 128, width: 219, x: 966, y: 1457},
+	mask: {height: 126, width: 75, x: 1172, y: 1378},
+	sword: {height: 275, width: 419, x: 976, y: 1547}
 }
 
 // Incoming offsets in original (3x) camera pixels: [delay, end, dx, dy, angle, arc, weight].
 const SCORE: Readonly<Record<OpeningPart, readonly [number, number, number, number, number, number, number]>> = {
 	belt: [0.115, 0.342, -183, -58, -22, -68, 14],
 	boots: [0.003, 0.193, -63, -119, -9, 45, 9],
-	gauntlets: [0.253, 0.489, 119, -75, 29, -59, 9],
 	hood: [0.487, 0.743, -175, -114, -14, -71, 17],
-	mantle: [0.372, 0.602, -145, -106, 19, -35, 12],
-	mask: [0.53, 0.797, 112, -46, 20, -40, 6],
-	sword: [0.666, 0.935, -34, -187, 28, -23, 12]
+	mantle: [0.253, 0.489, -145, -106, 19, -35, 12],
+	mask: [0.666, 0.935, 112, -46, 20, -40, 6],
+	sword: [0.372, 0.66, -150, 120, 16, -40, 12]
 }
 
-const GPU_RE = /WebGPU|adapter|unavailable/iu
-const NET_RE = /fetch|network|offline|load failed|import/iu
+// Sword and both hands are one part, so at no moment is the grip empty. It turns about the middle of the grip.
+const HELD_X = 1311
+const HELD_Y = 1627
+
+// Sitting poses from lab/kept/85-loading/source/sit/places.json (+30 y applied in rest.js).
+const REST_PLACES: Readonly<
+	Record<string, {readonly height: number; readonly width: number; readonly x: number; readonly y: number}>
+> = {
+	back: {height: 192, width: 197, x: 993, y: 1604},
+	ink: {height: 742, width: 678, x: 906, y: 1322},
+	low: {height: 194, width: 269, x: 940, y: 1600},
+	still: {height: 340, width: 509, x: 846, y: 1702},
+	up: {height: 141, width: 236, x: 954, y: 1620}
+}
+
+// Bare blade measurements in the opening's own pixels (rest.js).
+const GROUND_Y = 2030
+const BLADE_BOX = {h: 568, w: 273, x: 1165, y: 1148} as const
+
+const TORN_POLYGON: readonly (readonly [number, number])[] = [
+	[0, -1.1],
+	[24, 0.9],
+	[41, -1.3],
+	[63, 1.5],
+	[80, -0.7],
+	[100, 0.8]
+]
+
+const GPU_RE = /WebGPU|adapter|unavailable|shader-f16/iu
+const FAULT_STORAGE_KEY = 'signal:fault'
 const SVG_NS = 'http://www.w3.org/2000/svg'
 const STEP_INDICES: readonly number[] = Array.range(0, 32)
 
 type OpeningPart = typeof OpeningPart.Type
-const OpeningPart = Schema.Literals(['belt', 'boots', 'gauntlets', 'hood', 'mantle', 'mask', 'sword'])
+const OpeningPart = Schema.Literals(['belt', 'boots', 'hood', 'mantle', 'mask', 'sword'])
+
+type HeadId = typeof HeadId.Type
+const HeadId = Schema.Literals(['back', 'low', 'up'])
+
+export type RestKind = typeof RestKind.Type
+const RestKind = Schema.Literals(['line', 'none', 'ours'])
+
+type BladeRestKind = typeof BladeRestKind.Type
+const BladeRestKind = Schema.Literals(['line', 'ours'])
 
 type Point = readonly [number, number]
+type SpriteBox = {readonly height: number; readonly width: number; readonly x: number; readonly y: number}
+
+type PauseableAnimation = {readonly anim: Animation; was: Option.Option<number>}
 
 type CurveTrack = {
-	animation: Option.Option<Animation>
+	animation: Option.Option<PauseableAnimation>
 	readonly delay: number
 	readonly el: HTMLElement
 	readonly end: number
@@ -203,25 +247,35 @@ type CurveTrack = {
 }
 
 export type OpeningScreen = {
+	readonly broken: () => void
 	readonly fault: (reason: string) => void
 	readonly finish: Effect.Effect<void>
+	readonly halt: (options: {readonly on: boolean; readonly why: string}) => void
 	readonly progress: (ratio: number) => void
+	readonly rest: (kind: Option.Option<RestKind>) => void
+	readonly whole: () => void
 }
+
+class OpeningProbeError extends Schema.TaggedError<OpeningProbeError, {readonly brand: unique symbol}>()(
+	'OpeningProbeError',
+	{cause: Schema.Unknown}
+) {}
 
 function cssPct(value: number) {
 	return Array.join([`${value}`, '%'], '')
 }
 
-function positionLayer(
-	scene: HTMLElement,
-	el: HTMLElement,
-	box: {readonly height: number; readonly width: number; readonly x: number; readonly y: number}
-) {
+function bladeTransform(x: number, y: number, turn: number) {
+	const tx = Number.round(((x - BLADE_BOX.x - BLADE_BOX.w / 2) / BLADE_BOX.w) * 100, 1)
+	const ty = Number.round(((y - BLADE_BOX.y - BLADE_BOX.h / 2) / BLADE_BOX.h) * 100, 1)
+	return `translate(${cssPct(tx)},${cssPct(ty)}) rotate(${turn - 23}deg)`
+}
+
+function placeBox(el: HTMLElement, box: SpriteBox) {
 	el.style.setProperty('left', cssPct(50 + ((box.x - 1109) * 100) / 2715))
 	el.style.setProperty('top', cssPct(50 + ((box.y - 1666) * 100) / 2715))
 	el.style.setProperty('width', cssPct((box.width * 100) / 2715))
 	el.style.setProperty('height', cssPct((box.height * 100) / 2715))
-	scene.append(el)
 }
 
 function makeSvgPath(
@@ -305,8 +359,8 @@ function animateCurveTrack(options: {
 	readonly track: CurveTrack
 }) {
 	if (options.start >= options.track.end || options.stillArt) {
-		Option.map(options.track.animation, anim => {
-			anim.cancel()
+		Option.map(options.track.animation, entry => {
+			entry.anim.cancel()
 		})
 		options.track.el.style.setProperty('transform', 'none')
 		options.track.el.style.setProperty(
@@ -315,7 +369,7 @@ function animateCurveTrack(options: {
 				? '0'
 				: '1'
 		)
-		return Option.none<Animation>()
+		return Option.none<PauseableAnimation>()
 	}
 	const [, frameItems] = Array.mapAccum(
 		[
@@ -357,10 +411,120 @@ function animateCurveTrack(options: {
 	}))
 	const next = options.track.el.animate(keys, {duration: trackDuration, fill: 'both'})
 	next.startTime = options.firstMs + options.t0
-	Option.map(options.track.animation, anim => {
+	Option.map(options.track.animation, entry => {
+		entry.anim.cancel()
+	})
+	return Option.some<PauseableAnimation>({anim: next, was: Option.none()})
+}
+
+function isSwordVisible(ownSword: Option.Option<HTMLElement>) {
+	return Option.exists(ownSword, el =>
+		Option.exists(Number.parse(getComputedStyle(el).opacity), opacity => opacity > 0.5)
+	)
+}
+
+function readHeldTransform() {
+	return SPRITES.sword.height > SPRITES.sword.width
+		? 'none'
+		: `${bladeTransform(
+				SPRITES.sword.x + SPRITES.sword.width / 2,
+				SPRITES.sword.y + SPRITES.sword.height / 2,
+				-90 - (Math.atan2(SPRITES.sword.height, SPRITES.sword.width) * 180) / Math.PI
+			)} scale(.85)`
+}
+
+const checkGpuUnavailable = Effect.gen(function* () {
+	const gpu = navigator.gpu
+	if (Predicate.isUndefined(gpu)) return true
+	const adapter = yield* Effect.option(
+		Effect.tryPromise({
+			catch: cause => OpeningProbeError.make({cause}),
+			try: () => gpu.requestAdapter({powerPreference: 'high-performance'})
+		})
+	)
+	if (Option.isNone(adapter)) return true
+	return Predicate.isNull(adapter.value) || !adapter.value.features.has('shader-f16')
+})
+
+function saveFaultCount(count: Option.Option<number>) {
+	return Effect.ignore(
+		Effect.try({
+			catch: cause => OpeningProbeError.make({cause}),
+			try: () => {
+				Option.match(count, {
+					onNone: () => {
+						sessionStorage.removeItem(FAULT_STORAGE_KEY)
+					},
+					onSome: value => {
+						sessionStorage.setItem(FAULT_STORAGE_KEY, `${value}`)
+					}
+				})
+			}
+		}),
+		{log: 'Debug', message: 'Could not update opening fault counter'}
+	)
+}
+
+function animateBladeEntry(options: {
+	readonly bladeEl: HTMLElement
+	readonly currentAnim: Option.Option<Animation>
+	readonly from: Option.Option<RestKind>
+	readonly heldTransform: string
+	readonly kind: RestKind
+	readonly lies: Readonly<Record<BladeRestKind, string>>
+	readonly ownSword: Option.Option<HTMLElement>
+	readonly stillArt: boolean
+}) {
+	if (options.kind === 'none') {
+		options.bladeEl.style.setProperty('opacity', '0')
+		return options.currentAnim
+	}
+	const seen = Option.isNone(options.from) && isSwordVisible(options.ownSword)
+	const initialTransform = seen ? options.heldTransform : 'translateY(-30%) rotate(30deg)'
+	const startTransform = Option.isSome(options.from) ? getComputedStyle(options.bladeEl).transform : initialTransform
+	const targetTransform = options.lies[options.kind]
+	Option.map(options.currentAnim, anim => {
 		anim.cancel()
 	})
-	return Option.some(next)
+	options.bladeEl.style.setProperty('transform', targetTransform)
+	options.bladeEl.style.setProperty('opacity', '1')
+	if (options.stillArt) return Option.none<Animation>()
+	return Option.some(
+		options.bladeEl.animate(
+			[
+				{opacity: seen || Option.isSome(options.from) ? 1 : 0, transform: startTransform},
+				{opacity: 1, transform: targetTransform}
+			],
+			{
+				duration: options.kind === 'ours' ? 260 : 380,
+				easing: options.kind === 'ours' ? 'cubic-bezier(.6,0,.9,.6)' : 'cubic-bezier(.45,.1,.7,1.25)'
+			}
+		)
+	)
+}
+
+function animateBladeExit(options: {
+	readonly bladeEl: HTMLElement
+	readonly currentAnim: Option.Option<Animation>
+	readonly heldTransform: string
+	readonly ownSword: Option.Option<HTMLElement>
+	readonly stillArt: boolean
+}) {
+	const lay: string = options.bladeEl.style.transform
+	Option.map(options.currentAnim, anim => {
+		anim.cancel()
+	})
+	options.bladeEl.style.setProperty('opacity', '0')
+	if (options.stillArt) return Option.none<Animation>()
+	return Option.some(
+		options.bladeEl.animate(
+			[
+				{opacity: 1, transform: lay},
+				{opacity: isSwordVisible(options.ownSword) ? 1 : 0, transform: options.heldTransform}
+			],
+			{duration: 240, easing: 'cubic-bezier(.3,.1,.3,1)'}
+		)
+	)
 }
 
 export const startOpening = Effect.fn('Stage.startOpening')(function* () {
@@ -368,20 +532,58 @@ export const startOpening = Effect.fn('Stage.startOpening')(function* () {
 	const scene = document.getElementById('actor')
 	const amount = document.getElementById('amount')
 	const brush = document.getElementById('brush')
-	if (Predicate.isNull(cover) || Predicate.isNull(scene) || Predicate.isNull(amount) || Predicate.isNull(brush)) {
+	const torn = document.getElementById('torn')
+	const restBox = document.getElementById('rest')
+	const blade = document.getElementById('blade')
+	if (
+		Predicate.isNull(cover) ||
+		Predicate.isNull(scene) ||
+		Predicate.isNull(amount) ||
+		Predicate.isNull(brush) ||
+		Predicate.isNull(torn) ||
+		Predicate.isNull(restBox) ||
+		Predicate.isNull(blade)
+	) {
 		return {
+			broken() {
+				document.body.classList.add('failed')
+			},
 			fault() {
 				document.body.classList.add('failed')
 			},
 			finish: Effect.void,
-			progress: Function.constUndefined
+			halt: Function.constUndefined,
+			progress: Function.constUndefined,
+			rest: Function.constUndefined,
+			whole: Function.constUndefined
 		} satisfies OpeningScreen
 	}
 	const amountEl = amount
+	const bladeEl = blade
 	const brushEl = brush
 	const coverEl = cover
+	const restBoxEl = restBox
 	const sceneEl = scene
+	const tornEl = torn
 	const stillArt = matchMedia('(prefers-reduced-motion: reduce)').matches
+	const runAsync = yield* FiberSet.makeRuntime()
+
+	const faultCount = Option.getOrElse(
+		yield* Effect.option(
+			Effect.try({
+				catch: cause => OpeningProbeError.make({cause}),
+				try: () => {
+					const raw = sessionStorage.getItem(FAULT_STORAGE_KEY)
+					if (Predicate.isNull(raw)) return 0
+					return Option.match(Number.parse(raw), {
+						onNone: Function.constant(0),
+						onSome: n => Number.max(0, Math.floor(n))
+					})
+				}
+			})
+		),
+		Function.constant(0)
+	)
 
 	const stripTracks: readonly CurveTrack[] = Array.filterMap(STRIPS, stripSpec => {
 		const [name, delay, end, angle] = stripSpec
@@ -394,6 +596,7 @@ export const startOpening = Effect.fn('Stage.startOpening')(function* () {
 		const width = Array.max(xs, Number.Order) - minX + 16
 		const height = Array.max(ys, Number.Order) - minY + 16
 		const el = document.createElement('div')
+		el.classList.add('run')
 		const edges = Array.map(raw, (point, i) => {
 			const prev = raw[Number.max(0, Number.decrement(i))] ?? point
 			const next = raw[Number.min(Number.decrement(raw.length), Number.increment(i))] ?? point
@@ -433,7 +636,8 @@ export const startOpening = Effect.fn('Stage.startOpening')(function* () {
 			}
 		})
 		el.append(svg)
-		positionLayer(sceneEl, el, {height, width, x: minX, y: minY})
+		placeBox(el, {height, width, x: minX, y: minY})
+		sceneEl.append(el)
 		const root = raw[0]
 		el.style.setProperty(
 			'transform-origin',
@@ -461,6 +665,7 @@ export const startOpening = Effect.fn('Stage.startOpening')(function* () {
 		const box = SPRITES[name]
 		const [delay, end, dx, dy, _angle, arc, weight] = SCORE[name]
 		const tether = document.createElement('div')
+		tether.classList.add('run')
 		const svg = document.createElementNS(SVG_NS, 'svg')
 		svg.setAttribute('viewBox', '0 0 200 60')
 		svg.setAttribute('aria-hidden', 'true')
@@ -470,12 +675,13 @@ export const startOpening = Effect.fn('Stage.startOpening')(function* () {
 			makeSvgPath('M28 22L57 5 71 8 52 9Z M138 44L148 45 172 31 152 48Z', '#664833')
 		)
 		tether.append(svg)
-		positionLayer(sceneEl, tether, {
+		placeBox(tether, {
 			height: 60,
 			width: 200,
-			x: box.x + box.width * (name === 'sword' ? 0.21 : 0.5),
-			y: box.y + box.height * (name === 'sword' ? 0.81 : 0.5) - 30
+			x: name === 'sword' ? HELD_X : box.x + box.width * 0.5,
+			y: (name === 'sword' ? HELD_Y : box.y + box.height * 0.5) - 30
 		})
+		sceneEl.append(tether)
 		tether.style.setProperty('transform-origin', '0 50%')
 		return {
 			animation: Option.none(),
@@ -496,10 +702,17 @@ export const startOpening = Effect.fn('Stage.startOpening')(function* () {
 	const spriteTracks: readonly CurveTrack[] = Array.filterMap(SPRITE_NAMES, name => {
 		const el = document.getElementById(`part-${name}`)
 		if (Predicate.isNull(el)) return Result.failVoid
+		el.classList.add('run')
 		const box = SPRITES[name]
-		positionLayer(sceneEl, el, box)
+		placeBox(el, box)
+		sceneEl.append(el)
 		const [delay, end, dx, dy, angle, arc, weight] = SCORE[name]
-		if (name === 'sword') el.style.setProperty('transform-origin', '21% 81%')
+		if (name === 'sword') {
+			el.style.setProperty(
+				'transform-origin',
+				`${cssPct(((HELD_X - box.x) * 100) / box.width)} ${cssPct(((HELD_Y - box.y) * 100) / box.height)}`
+			)
+		}
 		return Result.succeed<CurveTrack>({
 			animation: Option.none(),
 			delay,
@@ -520,18 +733,225 @@ export const startOpening = Effect.fn('Stage.startOpening')(function* () {
 		})
 	})
 
+	for (const id of ['still', 'back', 'low', 'up', 'ink'] as const) {
+		const el = document.getElementById(id)
+		const box = REST_PLACES[id]
+		if (Predicate.isNotNull(el) && Predicate.isNotUndefined(box)) placeBox(el, box)
+	}
+	bladeEl.style.setProperty('left', cssPct(50 + ((BLADE_BOX.x - 1109) * 100) / 2715))
+	bladeEl.style.setProperty('top', cssPct((50 + ((BLADE_BOX.y - 1666) * 100) / 2715) / 0.635))
+	bladeEl.style.setProperty('width', cssPct((BLADE_BOX.w * 100) / 2715))
+	bladeEl.style.setProperty('height', cssPct((BLADE_BOX.h * 100) / 2715 / 0.635))
+
+	const ownSword = Option.fromNullishOr(document.getElementById('part-sword'))
+	const headLow = document.getElementById('low')
+	const headBack = document.getElementById('back')
+	const headUp = document.getElementById('up')
+	const inkImg = Option.fromNullishOr(document.getElementById('ink'))
+	const headEls: readonly HTMLElement[] = Array.filter([headLow, headBack, headUp], Predicate.isNotNull)
+
 	const curves: readonly CurveTrack[] = [...stripTracks, ...tetherTracks, ...spriteTracks]
-	sceneEl.append(brushEl)
+	sceneEl.append(brushEl, tornEl, restBoxEl)
 
 	const clockService = yield* Clock.Clock
-	const firstMs = Duration.toMillis(Duration.nanos(clockService.monotonicTimeNanosUnsafe()))
-	const currentPlan = MutableRef.make<readonly Point[]>(buildPlan({at: 0, final: false, from: 0, until: 2400}))
-	const barAnimation = MutableRef.make(Option.none<Animation>())
+	const firstMs = MutableRef.make(Duration.toMillis(Duration.nanos(clockService.monotonicTimeNanosUnsafe())))
+	const haltedAt = MutableRef.make(0)
+	const stops = MutableHashSet.empty<string>()
+	const currentPlan = MutableRef.make<readonly Point[]>(buildPlan({at: 0, final: false, from: 0, until: 1700}))
+	const barAnimation = MutableRef.make(Option.none<PauseableAnimation>())
 	const failed = MutableRef.make(false)
 	const finished = MutableRef.make(false)
+	const restState = MutableRef.make(Option.none<RestKind>())
+	const headFiber = MutableRef.make(Option.none<Fiber.Fiber<void>>())
+	const reloadFiber = MutableRef.make(Option.none<Fiber.Fiber<void>>())
+	const bladeAnim = MutableRef.make(Option.none<Animation>())
+	const retryAction = MutableRef.make(Option.none<() => void>())
+	const heldTransform = readHeldTransform()
+	const bladeLies: Readonly<Record<BladeRestKind, string>> = {
+		line: bladeTransform(1085, GROUND_Y - 20, 91),
+		ours: bladeTransform(1452, GROUND_Y + 95 - 592 / 2, 187)
+	}
+
+	function nowMs() {
+		return Duration.toMillis(Duration.nanos(clockService.monotonicTimeNanosUnsafe()))
+	}
 
 	function elapsedMs() {
-		return Duration.toMillis(Duration.nanos(clockService.monotonicTimeNanosUnsafe())) - firstMs
+		return (haltedAt.current > 0 ? haltedAt.current : nowMs()) - firstMs.current
+	}
+
+	function allAnimations() {
+		return Array.getSomes([barAnimation.current, ...Array.map(curves, Struct.get('animation'))])
+	}
+
+	function halt(options: {readonly on: boolean; readonly why: string}) {
+		const was = MutableHashSet.size(stops)
+		if (options.on) MutableHashSet.add(stops, options.why)
+		else MutableHashSet.remove(stops, options.why)
+		const nowSize = MutableHashSet.size(stops)
+		if (was === 0 && nowSize > 0) {
+			haltedAt.current = nowMs()
+			for (const entry of allAnimations()) {
+				Option.map(Option.fromNullishOr(entry.anim.startTime), startTime => {
+					if (Predicate.isNumber(startTime)) {
+						entry.was = Option.some(startTime)
+						entry.anim.pause()
+					}
+				})
+			}
+		} else if (was > 0 && nowSize === 0) {
+			const gap = nowMs() - haltedAt.current
+			firstMs.current += gap
+			haltedAt.current = 0
+			for (const entry of allAnimations()) {
+				Option.map(entry.was, startTime => {
+					entry.anim.startTime = startTime + gap
+					entry.was = Option.none()
+				})
+			}
+		}
+	}
+
+	function cancelFiber(ref: MutableRef.MutableRef<Option.Option<Fiber.Fiber<void>>>) {
+		Option.map(ref.current, fiber => {
+			runAsync(Fiber.interrupt(fiber))
+		})
+		MutableRef.set(ref, Option.none())
+	}
+
+	function face(id: Option.Option<HeadId>) {
+		for (const el of headEls) {
+			el.classList.toggle('on', Option.contains(id, el.id))
+		}
+	}
+
+	function lookAround() {
+		cancelFiber(headFiber)
+		if (stillArt) return
+		const next: HeadId = Predicate.isNotNull(headBack) && headBack.classList.contains('on') ? 'low' : 'back'
+		headFiber.current = Option.some(
+			Effect.sleep(Duration.millis(next === 'back' ? 2600 : 1500)).pipe(
+				Effect.andThen(
+					Effect.sync(() => {
+						face(Option.some(next))
+						lookAround()
+					})
+				),
+				runAsync
+			)
+		)
+	}
+
+	function rest(kind: Option.Option<RestKind>) {
+		if (Option.contains(restState.current, 'none')) return
+		if (Option.getOrUndefined(kind) === Option.getOrUndefined(restState.current)) return
+		const from = restState.current
+		restState.current = kind
+		cancelFiber(headFiber)
+		Option.match(kind, {
+			onNone: () => {
+				delete coverEl.dataset['rest']
+				face(Option.none())
+				bladeAnim.current = animateBladeExit({
+					bladeEl,
+					currentAnim: bladeAnim.current,
+					heldTransform,
+					ownSword,
+					stillArt
+				})
+				if (!finished.current) halt({on: false, why: 'trouble'})
+			},
+			onSome: targetKind => {
+				if (Option.isNone(from) && targetKind !== 'none') halt({on: true, why: 'trouble'})
+				if (targetKind === 'none') {
+					halt({on: true, why: 'trouble'})
+					const inkEl = Option.getOrUndefined(inkImg)
+					if (inkEl instanceof HTMLImageElement) {
+						inkEl.addEventListener(
+							'load',
+							() => {
+								inkEl.classList.add('here')
+							},
+							{once: true}
+						)
+						inkEl.addEventListener('error', () => {
+							Effect.sleep('2 seconds').pipe(
+								Effect.andThen(
+									Effect.sync(() => {
+										inkEl.setAttribute('src', `${restInkUrl}?${nowMs()}`)
+									})
+								),
+								runAsync
+							)
+						})
+						inkEl.setAttribute('src', restInkUrl)
+					}
+				}
+				const pct = Number.clamp(samplePlan(currentPlan.current, elapsedMs()), {maximum: 0.985, minimum: 0.02}) * 100
+				const polygonPoints = pipe(
+					TORN_POLYGON,
+					Array.map(pair => `${cssPct(pct + 1.6 + pair[1])} ${cssPct(pair[0])}`),
+					Array.join(',')
+				)
+				tornEl.style.setProperty('clip-path', `polygon(${polygonPoints},100% 100%,100% 0)`)
+				coverEl.dataset['rest'] = targetKind
+				document.body.classList.add('on')
+				document.body.classList.remove('failed')
+				face(Option.some('low'))
+				lookAround()
+				bladeAnim.current = animateBladeEntry({
+					bladeEl,
+					currentAnim: bladeAnim.current,
+					from,
+					heldTransform,
+					kind: targetKind,
+					lies: bladeLies,
+					ownSword,
+					stillArt
+				})
+			}
+		})
+	}
+
+	function broken() {
+		rest(Option.some('ours'))
+		runAsync(saveFaultCount(Option.some(Number.increment(faultCount))))
+		retryAction.current = Option.some(() => {
+			location.reload()
+		})
+		cancelFiber(reloadFiber)
+		reloadFiber.current = Option.some(
+			Effect.sleep(Duration.millis(Number.min(60_000, 5000 * 2 ** faultCount))).pipe(
+				Effect.andThen(
+					Effect.sync(() => {
+						location.reload()
+					})
+				),
+				runAsync
+			)
+		)
+	}
+
+	function whole() {
+		cancelFiber(reloadFiber)
+		retryAction.current = Option.none()
+		runAsync(saveFaultCount(Option.none()))
+		rest(Option.none())
+	}
+
+	function fault(reason: string) {
+		if (failed.current || finished.current) return
+		failed.current = true
+		if (Option.isSome(String.match(reason, GPU_RE))) {
+			rest(Option.some('none'))
+			return
+		}
+		runAsync(
+			Effect.map(checkGpuUnavailable, unavailable => {
+				if (unavailable) rest(Option.some('none'))
+				else broken()
+			})
+		)
 	}
 
 	function animate(points: readonly Point[]) {
@@ -546,7 +966,7 @@ export const startOpening = Effect.fn('Stage.startOpening')(function* () {
 		currentPlan.current = points
 
 		for (const track of curves) {
-			track.animation = animateCurveTrack({endValue, firstMs, points, start, stillArt, t0, track})
+			track.animation = animateCurveTrack({endValue, firstMs: firstMs.current, points, start, stillArt, t0, track})
 		}
 
 		const keys = Array.map(points, point => ({
@@ -554,38 +974,64 @@ export const startOpening = Effect.fn('Stage.startOpening')(function* () {
 			transform: `translate3d(${cssPct(Number.decrement(point[1]) * 100)},0,0)`
 		}))
 		const next = amountEl.animate(keys, {duration, fill: 'both'})
-		next.startTime = firstMs + t0
-		Option.map(barAnimation.current, anim => {
-			anim.cancel()
+		next.startTime = firstMs.current + t0
+		Option.map(barAnimation.current, entry => {
+			entry.anim.cancel()
 		})
-		barAnimation.current = Option.some(next)
+		barAnimation.current = Option.some({anim: next, was: Option.none()})
 	}
 
 	animate(currentPlan.current)
+	if (document.hidden) halt({on: true, why: 'hidden'})
+	if (faultCount > 0) {
+		rest(Option.some('ours'))
+		halt({on: false, why: 'trouble'})
+	}
+
+	document.addEventListener('visibilitychange', () => {
+		if (!finished.current) halt({on: document.hidden, why: 'hidden'})
+	})
+	addEventListener('trouble', event => {
+		if (finished.current || !(event instanceof CustomEvent)) return
+		if (event.detail === 'server') rest(Option.some('ours'))
+		else if (event.detail === 'line') rest(Option.some('line'))
+		else if (Predicate.isNull(event.detail)) rest(Option.none())
+	})
+	coverEl.addEventListener('pointerdown', () => {
+		if (Option.isNone(restState.current) || Option.contains(restState.current, 'none')) return
+		cancelFiber(headFiber)
+		face(Option.some('up'))
+		headFiber.current = Option.some(
+			Effect.sleep('1100 millis').pipe(
+				Effect.andThen(
+					Effect.sync(() => {
+						face(Option.some('low'))
+						lookAround()
+					})
+				),
+				runAsync
+			)
+		)
+		dispatchEvent(new Event('again'))
+		Option.map(retryAction.current, fn => {
+			fn()
+		})
+	})
+
+	yield* checkGpuUnavailable.pipe(
+		Effect.map(unavailable => {
+			if (unavailable) fault('WebGPU unavailable')
+		}),
+		Effect.forkChild
+	)
 
 	return {
-		fault(reason: string) {
-			if (failed.current) return
-			failed.current = true
-			Option.map(barAnimation.current, anim => {
-				anim.cancel()
-			})
-			coverEl.className = 'error'
-			const title = document.querySelector('#problem strong')
-			const body = document.querySelector('#problem span')
-			const gpu = Option.isSome(String.match(reason, GPU_RE))
-			const connection = Option.isSome(String.match(reason, NET_RE))
-			const fallbackTitle = connection ? 'Could not load the world' : 'The world did not load'
-			const fallbackBody = connection ? 'Check your connection and reload.' : 'Reload to start again.'
-			if (Predicate.isNotNull(title)) title.textContent = gpu ? 'WebGPU unavailable' : fallbackTitle
-			if (Predicate.isNotNull(body)) {
-				body.textContent = gpu ? 'Open in a browser with WebGPU enabled.' : fallbackBody
-			}
-			document.body.classList.add('on')
-			document.body.classList.remove('failed')
-		},
+		broken,
+		fault,
 		finish: Effect.gen(function* () {
 			if (failed.current || finished.current) return
+			for (const why of Array.fromIterable(stops)) halt({on: false, why})
+			whole()
 			finished.current = true
 			const t = elapsedMs()
 			const from = samplePlan(currentPlan.current, t)
@@ -600,7 +1046,7 @@ export const startOpening = Effect.fn('Stage.startOpening')(function* () {
 			const currentAnim = Option.getOrUndefined(barAnimation.current)
 			if (Predicate.isNotUndefined(currentAnim)) {
 				yield* Effect.ignore(
-					Effect.promise(() => currentAnim.finished),
+					Effect.promise(() => currentAnim.anim.finished),
 					{log: 'Debug', message: 'Opening bar animation cancelled'}
 				)
 			}
@@ -610,14 +1056,17 @@ export const startOpening = Effect.fn('Stage.startOpening')(function* () {
 			if (!stillArt) yield* Effect.sleep('300 millis')
 			coverEl.className = 'done'
 		}),
+		halt,
 		progress(ratio: number) {
-			if (failed.current || finished.current) return
+			if (failed.current || finished.current || MutableHashSet.size(stops) > 0) return
 			const clamped = Number.clamp(ratio, {maximum: 0.92, minimum: 0})
 			const t = elapsedMs()
 			const from = Number.max(samplePlan(currentPlan.current, t), clamped)
 			brushEl.setAttribute('aria-valuenow', `${Math.floor(from * 100)}`)
 			if (from > 0.9) return
 			animate(buildPlan({at: t, final: false, from, until: t + Number.max(140, (1 - from) * 900)}))
-		}
+		},
+		rest,
+		whole
 	} satisfies OpeningScreen
 })

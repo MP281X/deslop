@@ -22,7 +22,8 @@ runApp({
 						'lobby.input': payload => lobby.input(payload),
 						'lobby.join': payload => lobby.join(payload),
 						'lobby.ping': () => lobby.ping,
-						'lobby.restore': payload => lobby.restore(payload)
+						'lobby.restore': payload => lobby.restore(payload),
+						'lobby.start': payload => lobby.start(payload.record)
 					})
 				)
 			)

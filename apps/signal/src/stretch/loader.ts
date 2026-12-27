@@ -66,6 +66,7 @@ export type StretchLoaderOptions = {
 	readonly backend: StretchBackend
 	readonly list: readonly StretchSpec[]
 	readonly nowMs?: () => number
+	readonly onPart?: (name: string, workMs: number) => void
 	readonly target: StretchUploadTarget
 }
 
@@ -118,7 +119,7 @@ function makeSerialWorker() {
 
 export function createWorkerBackend(): StretchBackend {
 	const landWorker = makeSerialWorker()
-	const sheetWorker = makeSerialWorker()
+	const sheetWorker = MutableRef.make(Option.none<ReturnType<typeof makeSerialWorker>>())
 
 	return {
 		buildStretch(spec) {
@@ -135,11 +136,17 @@ export function createWorkerBackend(): StretchBackend {
 		},
 		destroy() {
 			landWorker.destroy()
-			sheetWorker.destroy()
+			Option.map(sheetWorker.current, worker => {
+				worker.destroy()
+			})
 		},
 		paintSheet(name) {
 			return Effect.flatMap(
-				sheetWorker.send(id =>
+				Option.getOrElse(sheetWorker.current, () => {
+					const created = makeSerialWorker()
+					sheetWorker.current = Option.some(created)
+					return created
+				}).send(id =>
 					StretchWorkerRequest.cases.Sheet.make({id, name, wasmUrl: new URL(pressWasmUrl, location.href).href})
 				),
 				response =>
@@ -156,6 +163,7 @@ export function createWorkerBackend(): StretchBackend {
 
 export class StretchLoader {
 	readonly far: Option.Option<StretchEntry>
+	readonly onPart: Option.Option<(name: string, workMs: number) => void>
 	readonly stats: StretchStats = {late: 0, log: Array.empty(), worst: 0}
 
 	private readonly ahead: number
@@ -172,6 +180,7 @@ export class StretchLoader {
 		this.ahead = options.ahead ?? AHEAD_STRETCHES
 		this.backend = options.backend
 		this.nowMs = options.nowMs ?? (() => performance.now())
+		this.onPart = Option.fromUndefinedOr(options.onPart)
 		this.target = options.target
 		const entries = Array.map(options.list, spec => {
 			const entry: StretchEntry = {extra: Option.none(), is: 'away', spec, turn: 0}
@@ -252,6 +261,9 @@ export class StretchLoader {
 						return Effect.gen({self: this}, function* () {
 							const [result, ms] = yield* this.backend.paintSheet(name)
 							this.stats.log[this.stats.log.length] = [`sheet ${name}`, Number.round(ms, 0)]
+							Option.map(this.onPart, report => {
+								report(`sheet:${name}`, ms)
+							})
 							const done = yield* Deferred.make<void>()
 							forRange(0, result.mips.length, level => {
 								this.enqueueSheetMip(name, level, result, done)
@@ -314,6 +326,9 @@ export class StretchLoader {
 							}
 							this.setEntry(id, entry => ({...entry, extra: Option.some(built.extra), is: 'loading'}))
 							this.stats.log[this.stats.log.length] = [id, Number.round(ms, 0)]
+							Option.map(this.onPart, report => {
+								report(id, ms)
+							})
 							this.target.init(id, built.body)
 							const finished = yield* Deferred.make<void>()
 							this.queue = [

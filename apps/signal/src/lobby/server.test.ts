@@ -6,7 +6,7 @@ import {Array, Effect, Fiber, Function, MutableRef, Number, Option, Predicate, S
 
 import {TestClock} from 'effect/testing'
 
-import {LobbyInput, LobbyJoin, LobbyRestore, SeatKey} from './contract.ts'
+import {LobbyInput, LobbyJoin, LobbyRestore, SeatKey, StartRecord} from './contract.ts'
 import {LEASE, Lobby} from './room.ts'
 import {makeWorldLobby} from './server.ts'
 
@@ -217,6 +217,21 @@ describe('one lobby and four-lane transport invariants', () => {
 			Option.map(recovered, ev => {
 				assert.isTrue(Predicate.isTagged(ev, 'Checkpoint'))
 			})
+			yield* stalled.start(
+				StartRecord.make({
+					bytes: [[120, 50_000]],
+					files: [['page', 0, 10, 20, 25, 80, 120, 97_000]],
+					first: 420,
+					gpu: 180,
+					kept: false,
+					load: 380,
+					marks: [['first', 420]],
+					parts: {'test-0': [360, 14]},
+					ready: 610,
+					run: 1_700_000_000_000,
+					runs: 420
+				})
+			)
 			yield* Fiber.interrupt(stallFiber)
 		})
 	)

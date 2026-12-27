@@ -1,31 +1,32 @@
-// Main game loop connecting WebGPU renderer, stretch loader, one-lobby sync, and frozen sound.
-// Camera and body controls stay behind a clean seam so frozen hands/camera and moves/many drop straight in.
+// Piece 1 game loop: WebGPU renderer, stretch loader, local running rules and camera seam.
+// Friends transport, fight sound, minds and blows arrive in Piece 2 (lobby/friends.ts) after the first picture.
 import {
 	Array,
+	Cause,
 	Clock,
 	Deferred,
 	Duration,
 	Effect,
 	FiberSet,
-	Function,
 	MutableRef,
 	Number,
 	Option,
 	String,
-	Struct,
 	Tuple,
 	pipe
 } from 'effect'
 
 import type {OpeningScreen} from './opening.ts'
+import {markStartPhase} from './start-record.ts'
+import type {StartRecordSnapshot, StartTracker} from './start-record.ts'
 
-import type {LobbyLink} from '#lobby/client.ts'
-import {Feeling} from '#lobby/contract.ts'
 import {createEngine} from '#render/engine.ts'
 import type {CameraTuple, Engine} from '#render/engine.ts'
+import {createTestLand} from '#rules/land.ts'
 import {clamp} from '#rules/math.ts'
-import {Word, emptyInput} from '#rules/wire.ts'
-import type {FightSound} from '#sound/fight.ts'
+import {Game, StandInMany} from '#rules/simulation.ts'
+import {HZ, Word, emptyInput} from '#rules/wire.ts'
+import type {ActorInput} from '#rules/wire.ts'
 import {StretchLoader, createWorkerBackend} from '#stretch/loader.ts'
 import type {StretchSpec} from '#stretch/spec.ts'
 
@@ -34,16 +35,41 @@ const DEFAULT_STRETCHES: readonly StretchSpec[] = [
 	{builder: 'test-land', from: 30, id: 'test-1', recipe: {fromZ: 30, toZ: 80}, to: 80}
 ]
 
-const nowMs = Effect.map(Clock.monotonicTimeNanos, nanos => Duration.toMillis(Duration.nanos(nanos)))
+const GPU_FATAL_RE = /WebGPU|adapter|shader-f16/iu
 
-export type PlayOptions = {
-	readonly link: LobbyLink
-	readonly opening: OpeningScreen
-	readonly screen: HTMLElement
-	readonly sound: FightSound
+export type FeelingSnapshot = {
+	readonly fps: number
+	readonly height: number
+	readonly late: number
+	readonly middle: number
+	readonly opened: number
+	readonly people: number
+	readonly ratio: number
+	readonly script: number
+	readonly slowest: number
+	readonly width: number
 }
 
-// Temporary plain camera seam until the rewritten hands/camera module freezes.
+export type FriendsSession = {
+	readonly feel: (feeling: FeelingSnapshot) => void
+	readonly frame: (listener: {readonly x: number; readonly y: number; readonly yaw: number; readonly z: number}) => void
+	readonly people: () => number
+	readonly reportStart: (record: StartRecordSnapshot) => void
+	readonly tick: (
+		nowMs: number,
+		readInput: (tick: number) => ActorInput
+	) => Option.Option<{readonly x: number; readonly y: number; readonly z: number}>
+}
+
+export type PlayOptions = {
+	readonly friends: MutableRef.MutableRef<Option.Option<FriendsSession>>
+	readonly onFirstFrame: () => void
+	readonly opening: OpeningScreen
+	readonly screen: HTMLElement
+	readonly tracker: StartTracker
+}
+
+// Temporary plain camera seam until the rewritten hands/camera + moves/92 modules freeze together.
 export type CameraRig = {
 	readonly pitch: number
 	readonly step: (target: {readonly x: number; readonly y: number; readonly z: number}, aspect: number) => CameraTuple
@@ -79,8 +105,40 @@ export function createPlainCamera(): CameraRig {
 	}
 }
 
+function summarizeFeeling(options: {
+	readonly canvas: HTMLCanvasElement
+	readonly frameGaps: readonly number[]
+	readonly openedMs: number
+	readonly people: number
+	readonly scriptTimes: readonly number[]
+}) {
+	const sortedGaps = Array.sort(options.frameGaps, Number.Order)
+	const sortedScript = Array.sort(options.scriptTimes, Number.Order)
+	const middle = sortedGaps[Math.floor(sortedGaps.length / 2)] ?? 16.6
+	const slowest = Option.getOrElse(Array.last(sortedGaps), () => middle)
+	const scriptMiddle = sortedScript[Math.floor(sortedScript.length / 2)] ?? 0
+	const late = Array.countBy(sortedGaps, gap => gap > 18)
+	return {
+		fps: middle > 0 ? 1000 / middle : 60,
+		height: options.canvas.height,
+		late,
+		middle,
+		opened: options.openedMs,
+		people: options.people,
+		ratio: devicePixelRatio > 0 ? devicePixelRatio : 1,
+		script: scriptMiddle,
+		slowest,
+		width: options.canvas.width
+	} satisfies FeelingSnapshot
+}
+
 export const playGame = Effect.fn('Stage.playGame')(function* (options: PlayOptions) {
-	const openedAt = yield* nowMs
+	const clockService = yield* Clock.Clock
+	function nowMs() {
+		return Duration.toMillis(Duration.nanos(clockService.monotonicTimeNanosUnsafe()))
+	}
+
+	const openedAt = nowMs()
 	const canvas = document.createElement('canvas')
 	canvas.tabIndex = 0
 	options.screen.replaceChildren(canvas)
@@ -89,6 +147,12 @@ export const playGame = Effect.fn('Stage.playGame')(function* (options: PlayOpti
 	const keys = {a: false, d: false, s: false, w: false}
 	const pendingWord = MutableRef.make<number>(Word.None)
 	const drag = {active: false, id: -1, x: 0, y: 0}
+
+	// Local runner lets the player stand and steer in the first 40 m before Piece 2 connects to the lobby.
+	const localGame = new Game(simOptions => new StandInMany(simOptions), createTestLand())
+	localGame.start(0)
+	localGame.join(0)
+	const localStepOrigin = MutableRef.make(nowMs())
 
 	function syncSize() {
 		const dpr = Number.min(devicePixelRatio > 0 ? devicePixelRatio : 1, 3)
@@ -146,27 +210,61 @@ export const playGame = Effect.fn('Stage.playGame')(function* (options: PlayOpti
 	const inputScratch = emptyInput()
 	syncSize()
 
-	// Recover automatically if the GPU device is lost; never drop the animation loop.
+	const bootFailures = MutableRef.make(0)
+	const everRan = MutableRef.make(false)
+	const startReported = MutableRef.make(false)
+
+	function readControlInput() {
+		const ix = (keys.d ? 1 : 0) - (keys.a ? 1 : 0)
+		const iz = (keys.w ? 1 : 0) - (keys.s ? 1 : 0)
+		const len = Math.hypot(ix, iz)
+		const sinY = Math.sin(camera.yaw)
+		const cosY = Math.cos(camera.yaw)
+		inputScratch.x = len > 0 ? (-cosY * ix + sinY * iz) / len : 0
+		inputScratch.z = len > 0 ? (sinY * ix + cosY * iz) / len : 0
+		inputScratch.word = pendingWord.current
+		inputScratch.way = camera.yaw
+		inputScratch.held = 0
+		inputScratch.lock = -1
+		pendingWord.current = Word.None
+		return inputScratch
+	}
+
+	// Retry up to 3 times on transient boot failure (lab/kept/85-loading/source/loader/patches.mjs),
+	// fail immediately when WebGPU/shader-f16 is unavailable, and recover on device loss.
 	return yield* Effect.gen(function* () {
 		const runStretch = yield* FiberSet.makeRuntime()
 		const lost = yield* Deferred.make<string>()
+		markStartPhase('gpu:start')
 		const engine: Engine = yield* createEngine(canvas, {
 			onDeviceLost: reason => {
 				Deferred.doneUnsafe(lost, Effect.succeed(reason))
 			}
 		})
+		options.tracker.noteGpu()
+		markStartPhase('gpu:ready')
 		options.opening.progress(0.45)
 		const backend = createWorkerBackend()
-		const loader = new StretchLoader({backend, list: DEFAULT_STRETCHES, target: engine})
+		const loader = new StretchLoader({
+			backend,
+			list: DEFAULT_STRETCHES,
+			onPart: (name, workMs) => {
+				options.tracker.notePart(name, workMs)
+			},
+			target: engine
+		})
 		yield* loader.first(0)
+		options.tracker.noteLoad()
+		markStartPhase('stretch:first')
 		options.opening.progress(0.88)
 
 		document.body.classList.add('on')
 		document.body.classList.remove('failed')
+		localStepOrigin.current = nowMs() - (localGame.m.tick * 1000) / HZ
 
 		const alive = MutableRef.make(true)
 		const rafId = MutableRef.make(0)
-		const lastMs = MutableRef.make(yield* nowMs)
+		const lastMs = MutableRef.make(nowMs())
 		const firstShown = MutableRef.make(false)
 		const openingDone = MutableRef.make(false)
 		const feelSent = MutableRef.make(false)
@@ -176,36 +274,30 @@ export const playGame = Effect.fn('Stage.playGame')(function* (options: PlayOpti
 		function stepFrame() {
 			if (!alive.current) return
 			syncSize()
-			const frameStart = options.link.nowMs()
+			const frameStart = nowMs()
 			const dt = frameStart - lastMs.current
 			lastMs.current = frameStart
 			if (firstShown.current && dt > 0 && dt < 500) frameGaps[frameGaps.length] = dt
 			firstShown.current = true
 
-			options.link.tick(frameStart, () => {
-				const ix = (keys.d ? 1 : 0) - (keys.a ? 1 : 0)
-				const iz = (keys.w ? 1 : 0) - (keys.s ? 1 : 0)
-				const len = Math.hypot(ix, iz)
-				const sinY = Math.sin(camera.yaw)
-				const cosY = Math.cos(camera.yaw)
-				inputScratch.x = len > 0 ? (-cosY * ix + sinY * iz) / len : 0
-				inputScratch.z = len > 0 ? (sinY * ix + cosY * iz) / len : 0
-				inputScratch.word = pendingWord.current
-				inputScratch.way = camera.yaw
-				inputScratch.held = 0
-				inputScratch.lock = -1
-				pendingWord.current = Word.None
-				return inputScratch
-			})
-
 			const focus = pipe(
-				options.link.phone,
-				Option.flatMapNullishOr(phone => phone.display[phone.slot]),
-				Option.match({onNone: () => ({x: 0, y: 0, z: 0}), onSome: actor => ({x: actor.x, y: actor.y, z: actor.z})})
+				options.friends.current,
+				Option.flatMap(session => session.tick(frameStart, readControlInput)),
+				Option.getOrElse(() => {
+					const targetTick = Math.floor(((frameStart - localStepOrigin.current) * HZ) / 1000)
+					while (localGame.m.tick < targetTick && localGame.m.tick - targetTick > -12) {
+						localGame.step([readControlInput()])
+					}
+					const actor = localGame.v[0]
+					return {x: actor?.x ?? 0, y: actor?.y ?? 0, z: actor?.z ?? 0}
+				})
 			)
+
 			const aspect = canvas.width / Number.max(1, canvas.height)
 			const cam = camera.step(focus, aspect)
-			options.sound.frame({x: cam[0], y: cam[1], yaw: cam[3], z: cam[2]})
+			Option.map(options.friends.current, session => {
+				session.frame({x: cam[0], y: cam[1], yaw: cam[3], z: cam[2]})
+			})
 
 			const planned = loader.plan(focus.z)
 			for (const task of planned) {
@@ -216,36 +308,43 @@ export const playGame = Effect.fn('Stage.playGame')(function* (options: PlayOpti
 			engine.draw({cam, time: frameStart / 1000})
 			if (!openingDone.current) {
 				openingDone.current = true
-				runStretch(options.opening.finish)
+				everRan.current = true
+				bootFailures.current = 0
+				options.tracker.noteFirst()
+				options.tracker.noteRuns()
+				markStartPhase('first')
+				options.onFirstFrame()
+				runStretch(
+					Effect.andThen(
+						options.opening.finish,
+						Effect.sync(() => {
+							options.tracker.noteReady()
+							markStartPhase('ready')
+						})
+					)
+				)
 			}
-			scriptTimes[scriptTimes.length] = options.link.nowMs() - frameStart
+			if (!startReported.current && options.tracker.snapshot().ready > 0) {
+				Option.map(options.friends.current, session => {
+					startReported.current = true
+					session.reportStart(options.tracker.snapshot())
+				})
+			}
+			scriptTimes[scriptTimes.length] = nowMs() - frameStart
 
 			if (!feelSent.current && frameStart - openedAt >= 10_000 && frameGaps.length > 10) {
-				feelSent.current = true
-				const sortedGaps = Array.sort(frameGaps, Number.Order)
-				const sortedScript = Array.sort(scriptTimes, Number.Order)
-				const middle = sortedGaps[Math.floor(sortedGaps.length / 2)] ?? 16.6
-				const slowest = Option.getOrElse(Array.last(sortedGaps), () => middle)
-				const scriptMiddle = sortedScript[Math.floor(sortedScript.length / 2)] ?? 0
-				const late = Array.countBy(sortedGaps, gap => gap > 18)
-				const people = Option.match(options.link.phone, {
-					onNone: Function.constant(1),
-					onSome: phone => Array.countBy(phone.display, Struct.get('on'))
+				Option.map(options.friends.current, session => {
+					feelSent.current = true
+					session.feel(
+						summarizeFeeling({
+							canvas,
+							frameGaps,
+							openedMs: frameStart - openedAt,
+							people: session.people(),
+							scriptTimes
+						})
+					)
 				})
-				options.link.feel(
-					Feeling.make({
-						fps: middle > 0 ? 1000 / middle : 60,
-						height: canvas.height,
-						late,
-						middle,
-						opened: frameStart - openedAt,
-						people,
-						ratio: devicePixelRatio > 0 ? devicePixelRatio : 1,
-						script: scriptMiddle,
-						slowest,
-						width: canvas.width
-					})
-				)
 			}
 
 			rafId.current = requestAnimationFrame(stepFrame)
@@ -264,8 +363,17 @@ export const playGame = Effect.fn('Stage.playGame')(function* (options: PlayOpti
 		)
 	}).pipe(
 		Effect.scoped,
-		Effect.tapError(error => Effect.logWarning('Signal renderer restarting', error)),
-		Effect.andThen(Effect.sleep('200 millis')),
+		Effect.catchCause(cause => {
+			const message = Cause.pretty(cause)
+			if (Option.isSome(String.match(message, GPU_FATAL_RE))) {
+				return Effect.failCause(cause)
+			}
+			if (!everRan.current) {
+				bootFailures.current = Number.increment(bootFailures.current)
+				if (bootFailures.current > 3) return Effect.failCause(cause)
+			}
+			return Effect.andThen(Effect.logWarning('Signal renderer restarting', message), Effect.sleep('200 millis'))
+		}),
 		Effect.forever,
 		Effect.ensuring(
 			Effect.sync(() => {

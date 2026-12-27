@@ -24,7 +24,7 @@ import {RpcStream} from '@deslop/runtime/shared/rpc'
 import {layerPageProtocol} from '@deslop/runtime/web/client'
 
 import {LobbyInput, LobbyJoin, LobbyRestore, LobbyRpcs, SeatKey} from './contract.ts'
-import type {Feeling, LobbyEvent} from './contract.ts'
+import type {Feeling, LobbyEvent, StartRecord} from './contract.ts'
 
 import {forRange} from '#rules/math.ts'
 import {Phone} from '#rules/phone.ts'
@@ -65,6 +65,7 @@ export class LobbyLink {
 	private readonly lanes: readonly Queue.Queue<Uint8Array<ArrayBuffer>>[]
 	private lastFaults = 0
 	private readonly reconnects: Queue.Queue<void>
+	private readonly starts: Queue.Queue<StartRecord>
 
 	private constructor(options: {
 		readonly clockService: Clock.Clock
@@ -73,6 +74,7 @@ export class LobbyLink {
 		readonly lanes: readonly Queue.Queue<Uint8Array<ArrayBuffer>>[]
 		readonly makeGame: () => Game
 		readonly reconnects: Queue.Queue<void>
+		readonly starts: Queue.Queue<StartRecord>
 	}) {
 		this.clockService = options.clockService
 		this.feelings = options.feelings
@@ -80,6 +82,7 @@ export class LobbyLink {
 		this.lanes = options.lanes
 		this.makeGame = options.makeGame
 		this.reconnects = options.reconnects
+		this.starts = options.starts
 	}
 
 	static readonly make = Effect.fnUntraced(function* (makeGame: () => Game) {
@@ -91,7 +94,8 @@ export class LobbyLink {
 			{concurrency: 1}
 		)
 		const reconnects = yield* Queue.sliding<void>(1)
-		return new LobbyLink({clockService, feelings, key, lanes, makeGame, reconnects})
+		const starts = yield* Queue.sliding<StartRecord>(2)
+		return new LobbyLink({clockService, feelings, key, lanes, makeGame, reconnects, starts})
 	})
 
 	nowMs() {
@@ -100,6 +104,10 @@ export class LobbyLink {
 
 	feel(feeling: Feeling) {
 		Queue.offerUnsafe(this.feelings, feeling)
+	}
+
+	reportStart(record: StartRecord) {
+		Queue.offerUnsafe(this.starts, record)
 	}
 
 	tick(now: number, readInput: (tick: number) => ActorInput) {
@@ -250,6 +258,10 @@ export class LobbyLink {
 					Effect.ignore(client('lobby.feel', {feeling}), {log: 'Debug', message: 'Telemetry skipped'})
 				)
 
+				const starter = Stream.runForEach(Stream.fromQueue(this.starts), record =>
+					Effect.ignore(client('lobby.start', {record}), {log: 'Debug', message: 'Start record skipped'})
+				)
+
 				const events = Stream.runForEach(
 					client('lobby.join', LobbyJoin.make({hasBackup, key: this.key, preferredSeat})),
 					event => this.handleEvent(event, client)
@@ -262,6 +274,7 @@ export class LobbyLink {
 							events,
 							pinger,
 							feeler,
+							starter,
 							Predicate.isNotUndefined(laneZero)
 								? Stream.runForEach(Stream.fromQueue(laneZero), packet =>
 										Effect.ignore(client('lobby.input', LobbyInput.make({key: this.key, packet})), {

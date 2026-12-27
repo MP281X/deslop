@@ -1,33 +1,20 @@
-import {Cause, Effect, Function, Layer, Option, Predicate, Stream, String} from 'effect'
+// Piece 1 entry: opening + sitting states, WebGPU renderer, first 40 m stretch and local running.
+// Piece 2 (#lobby/friends.ts) loads dynamically right after the first picture.
+import {Cause, Effect, FiberSet, Layer, MutableRef, Option, Predicate, Schema} from 'effect'
 
-import {FetchHttpClient, HttpClientRequest} from 'effect/http'
-
-import {fetchDecoded, okText} from '@deslop/runtime/shared/fetch'
-
-import {LobbyClient, LobbyLink} from '#lobby/client.ts'
-import {createTestLand} from '#rules/land.ts'
-import {Game, StandInMany} from '#rules/simulation.ts'
-import {FRIENDS} from '#rules/wire.ts'
-import {FightSound} from '#sound/fight.ts'
 import {startOpening} from '#stage/opening.ts'
 import {playGame} from '#stage/play.ts'
+import type {FriendsSession} from '#stage/play.ts'
+import {StartTracker, markStartPhase} from '#stage/start-record.ts'
 
-// The server may be another version by now, with another page: then this one opens anew.
-const renew = fetchDecoded(HttpClientRequest.get('/'), okText, '3 seconds').pipe(
-	Effect.map(page => {
-		if (!String.includes(page, new URL(import.meta.url).pathname)) location.reload()
-	}),
-	Effect.ignore({log: 'Debug', message: 'The server is not back yet'})
-)
-
-function moveLabel(move: number) {
-	if (move === 3) return 'heavy'
-	if (move === 4) return 'slam'
-	if (move === 5) return 'fallcut'
-	return undefined
-}
+class FriendsBundleError extends Schema.TaggedError<FriendsBundleError, {readonly brand: unique symbol}>()(
+	'FriendsBundleError',
+	{cause: Schema.Unknown}
+) {}
 
 Effect.gen(function* () {
+	const tracker = new StartTracker()
+	markStartPhase('boot')
 	const opening = yield* startOpening()
 	addEventListener('error', event => {
 		opening.fault(event.message)
@@ -38,45 +25,40 @@ Effect.gen(function* () {
 	const screen = document.getElementById('screen')
 	if (Predicate.isNull(screen)) return yield* Effect.die('Signal has no page to play on')
 
-	const link = yield* LobbyLink.make(() => new Game(options => new StandInMany(options), createTestLand()))
-	const sound = new FightSound()
-	link.onEvent = Option.some(ev => {
-		const localSlot = Option.match(link.phone, {onNone: Function.constant(-1), onSome: phone => phone.slot})
-		const isFoeSource = ev.source >= FRIENDS
-		const otherFriendHurt = ev.n === 'hurt' && ev.source !== localSlot
-		sound.event({
-			at: [ev.x, 1, ev.z],
-			m: moveLabel(ev.move),
-			n: ev.n,
-			p: ev.harm > 0 ? 1.2 : 1,
-			target: ev.target >= 0 && ev.target === localSlot ? 'hero' : undefined,
-			who: isFoeSource || otherFriendHurt ? 1 : 0
-		})
-	})
+	const friends = MutableRef.make(Option.none<FriendsSession>())
+	const friendsRequested = MutableRef.make(false)
+	const runAsync = yield* FiberSet.makeRuntime()
 
-	for (const name of ['pointerdown', 'pointerup', 'touchend', 'keydown'] as const) {
-		document.addEventListener(name, () => {
-			sound.start()
-		})
-	}
-	function recoverAudio() {
-		if (document.visibilityState === 'visible') sound.resume()
-		else sound.suspend()
-	}
-	document.addEventListener('visibilitychange', recoverAudio)
-	addEventListener('pageshow', recoverAudio)
-	addEventListener('focus', recoverAudio)
-
-	const isSeen = Stream.fromEventListener(document, 'visibilitychange').pipe(
-		Stream.prepend([undefined]),
-		Stream.map(() => !document.hidden),
-		Stream.changes
-	)
-	yield* Effect.forkScoped(link.play(LobbyClient.layer, isSeen, renew))
-	return yield* Effect.tapCause(playGame({link, opening, screen, sound}), cause =>
-		Effect.sync(() => {
-			opening.fault(Cause.pretty(cause))
-		})
+	return yield* Effect.tapCause(
+		playGame({
+			friends,
+			onFirstFrame: () => {
+				if (friendsRequested.current) return
+				friendsRequested.current = true
+				const entryPath = new URL(import.meta.url).pathname
+				runAsync(
+					Effect.tryPromise({
+						catch: cause => FriendsBundleError.make({cause}),
+						try: () => import('#stage/friends.ts')
+					}).pipe(
+						Effect.flatMap(mod =>
+							mod.startFriends(entryPath, session => {
+								friends.current = Option.some(session)
+							})
+						),
+						Effect.scoped,
+						Effect.ignoreCause({log: 'Warn', message: 'Friends transport stopped'})
+					)
+				)
+			},
+			opening,
+			screen,
+			tracker
+		}),
+		cause =>
+			Effect.sync(() => {
+				opening.fault(Cause.pretty(cause))
+			})
 	)
 }).pipe(
 	Effect.tapCause(cause =>
@@ -84,14 +66,13 @@ Effect.gen(function* () {
 			Effect.logError('Signal startup failed', cause),
 			Effect.sync(() => {
 				const cover = document.getElementById('cover')
-				if (Predicate.isNull(cover) || !cover.classList.contains('error')) {
+				if (Predicate.isNull(cover) || Predicate.isUndefined(cover.dataset['rest'])) {
 					document.body.classList.add('failed')
 				}
 			})
 		)
 	),
 	Layer.effectDiscard,
-	Layer.provide(FetchHttpClient.layer),
 	Layer.launch,
 	Effect.runFork
 )

@@ -72,6 +72,31 @@ export class Feeling extends Schema.Class<Feeling, {readonly brand: unique symbo
 	width: Schema.Finite
 }) {}
 
+const TimingRow = Schema.Tuple([
+	Schema.String,
+	Schema.Int,
+	Schema.Int,
+	Schema.Int,
+	Schema.Int,
+	Schema.Int,
+	Schema.Int,
+	Schema.Int
+])
+
+export class StartRecord extends Schema.Class<StartRecord, {readonly brand: unique symbol}>('signal/StartRecord')({
+	bytes: Schema.Array(Schema.Tuple([Schema.Int, Schema.Int])),
+	files: Schema.Array(TimingRow),
+	first: Schema.Int,
+	gpu: Schema.Int,
+	kept: Schema.Boolean,
+	load: Schema.Int,
+	marks: Schema.Array(Schema.Tuple([Schema.String, Schema.Int])),
+	parts: Schema.Record(Schema.String, Schema.Tuple([Schema.Int, Schema.Int])),
+	ready: Schema.Int,
+	run: Schema.Int,
+	runs: Schema.Int
+}) {}
+
 export class LobbyError extends Schema.TaggedError<LobbyError, {readonly brand: unique symbol}>()('LobbyError', {
 	message: Schema.String
 }) {}
@@ -83,5 +108,6 @@ export const LobbyRpcs = RpcGroup.make(
 		RpcMember
 	),
 	Rpc.make('lobby.ping', {success: Schema.Int}).middleware(RpcMember),
-	Rpc.make('lobby.restore', {error: LobbyError, payload: LobbyRestore}).middleware(RpcMember)
+	Rpc.make('lobby.restore', {error: LobbyError, payload: LobbyRestore}).middleware(RpcMember),
+	Rpc.make('lobby.start', {payload: {record: StartRecord}}).middleware(RpcMember)
 )
