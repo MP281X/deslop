@@ -1,3 +1,8 @@
+/* The timeline is one column. Hidden days must not size the list to its width before a fold. */
+.ui-split-list:has(> .app-lines) {
+	grid-template-columns: minmax(0, 1fr);
+}
+
 /* Every travel day is one thick line that bends at each change, the stations on it and the words beside it. The open ride is in ink, every other one in grey; colour is only a state's. */
 .app-lines {
 	grid-column: 1 / -1;
