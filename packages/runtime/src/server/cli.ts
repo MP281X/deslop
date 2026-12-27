@@ -25,15 +25,7 @@ import {HttpRouter} from 'effect/http'
 
 import {Auth} from '#server/auth.ts'
 import {layerHeldOpen} from '#server/held-open.ts'
-import {
-	serverMiddleware,
-	layerIcon,
-	layerNodeHttpServer,
-	layerServerProtocol,
-	layerRoutes,
-	layerTelemetry,
-	layerWeb
-} from '#server/http.ts'
+import {serverMiddleware, layerNodeHttpServer, layerServerProtocol, layerRoutes, layerTelemetry} from '#server/http.ts'
 import {Origins, originsOn} from '#server/origins.ts'
 import {appName, packageMetadata, packageRoot} from '#server/package.ts'
 import {AppError, executeProcess} from '#server/process.ts'
@@ -42,6 +34,7 @@ import type {AppRouter} from '#server/router.ts'
 import {layerAppRouter} from '#server/router.ts'
 import {Installed, isInstalled, refuseLive, scratchPort} from '#server/scratch.ts'
 import {serviceStatus, uninstallService} from '#server/services.ts'
+import {layerIcon, layerWeb} from '#server/site.ts'
 import {checkoutRoot, dataDirectory, dataPath, layerDataStore, layerMemoryStore} from '#server/store.ts'
 import {Strangers} from '#server/strangers.ts'
 import {installRelease, updateRelease, withLifecycleLock} from '#server/update.ts'

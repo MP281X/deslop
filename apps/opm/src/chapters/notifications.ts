@@ -17,6 +17,7 @@ export function chapterNotice(chapter: Chapter) {
 		Option.getOrElse(Function.constant('New English chapter'))
 	)
 	return Notice.make({
+		announcedAt: chapter.announcedAt,
 		body: `${name} · ${countOf(chapter.pages.length, 'page', 'pages')}`,
 		id: NoticeId.make(ChapterIdentity.format(chapter)),
 		lasting: true,
@@ -41,7 +42,7 @@ export const chapterNotifications = Layer.unwrap(
 		layerNotifications({
 			cooldown: Duration.zero,
 			every: '1 minute',
-			read: () => newChapters,
+			read: newChapters,
 			when: reactivity.stream(['chapters'], Effect.void)
 		})
 	)

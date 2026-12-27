@@ -1,6 +1,6 @@
 import {assert, it} from '@effect/vitest'
 
-import {Array, Cause, Effect, Exit, Fiber, MutableList, Predicate, Ref, Stream, Struct, Tracer} from 'effect'
+import {Array, Cause, Effect, Exit, Fiber, MutableList, Predicate, Ref, Stream, String, Struct, Tracer} from 'effect'
 
 import {HttpClient, HttpClientRequest, HttpClientResponse, HttpServerResponse} from 'effect/http'
 import {TestClock} from 'effect/testing'
@@ -36,9 +36,16 @@ it.effect(
 	'records an answer the caller could use as no failure, whatever its status, and one it could not as failed',
 	Effect.fnUntraced(function* () {
 		const spans = MutableList.make<Tracer.NativeSpan>()
-		const gone = HttpClient.make(request =>
+		const client = HttpClient.make(request =>
 			Effect.succeed(
-				HttpClientResponse.fromWeb(request, HttpServerResponse.toWeb(HttpServerResponse.empty({status: 404})))
+				HttpClientResponse.fromWeb(
+					request,
+					HttpServerResponse.toWeb(
+						String.endsWith(request.url, '/broken')
+							? HttpServerResponse.text('{')
+							: HttpServerResponse.empty({status: 404})
+					)
+				)
 			)
 		)
 		const request = HttpClientRequest.get('https://example.test/')
@@ -46,11 +53,14 @@ it.effect(
 			[
 				fetchDecoded(request, response => Effect.succeed(response.status === 404), '1 second'),
 				// Passed over by whoever asked, it still failed.
-				Effect.option(fetchDecoded(request, HttpClientResponse.filterStatusOk, '1 second'))
+				Effect.option(fetchDecoded(request, HttpClientResponse.filterStatusOk, '1 second')),
+				Effect.option(
+					fetchDecoded(HttpClientRequest.get('https://example.test/broken'), response => response.json, '1 second')
+				)
 			],
 			{concurrency: 1}
 		).pipe(
-			Effect.provideService(HttpClient.HttpClient, gone),
+			Effect.provideService(HttpClient.HttpClient, client),
 			Effect.provideService(
 				Tracer.Tracer,
 				Tracer.make({
@@ -67,7 +77,7 @@ it.effect(
 				MutableList.toArray(spans),
 				span => Predicate.isTagged(span.status, 'Ended') && Exit.isSuccess(span.status.exit)
 			),
-			[true, false]
+			[true, false, false]
 		)
 	})
 )

@@ -89,12 +89,13 @@ export function layerSpans(
 	)
 }
 
-// For a library that ends its span as failed before anyone judged the answer, as the HTTP client does at the headers of a 4xx or 5xx: a tracer whose spans stay open until the scope closes. Work that succeeded could use the answer, such as a 404 that says a page is gone, so it is no failure; any other ends as the library had it.
+// For a library that ends its span as failed before anyone judged the answer, as the HTTP client does at the headers of a 4xx or 5xx: a tracer whose spans stay open until the scope closes. Work that succeeded could use the answer, such as a 404 that says a page is gone, so it is no failure; a failed read fails the span even after a 200.
 export const scopedSpans = Effect.gen(function* () {
 	const ends = MutableList.make<(at: bigint, whole: Exit.Exit<unknown, unknown>) => void>()
 	yield* Effect.addFinalizer(whole =>
 		Effect.map(Clock.currentTimeNanos, at => {
-			for (const end of MutableList.takeAll(ends)) end(at, whole)
+			const exit = Exit.isSuccess(whole) ? Exit.void : whole
+			for (const end of MutableList.takeAll(ends)) end(at, exit)
 		})
 	)
 	const inner = yield* Effect.tracer
@@ -103,8 +104,8 @@ export const scopedSpans = Effect.gen(function* () {
 		span: options => {
 			const span = inner.span(options)
 			const end = span.end.bind(span)
-			span.end = (_, exit) => {
-				MutableList.append(ends, (at, whole) => end(at, Exit.isSuccess(whole) ? Exit.void : exit))
+			span.end = () => {
+				MutableList.append(ends, end)
 			}
 			return span
 		}
