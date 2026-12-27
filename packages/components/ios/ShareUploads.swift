@@ -187,7 +187,7 @@ public final class RedirectGuard: NSObject, URLSessionDataDelegate {
 public struct KeychainSession: Sendable {
   private typealias Item = [String: any Sendable]
   private let current: Item
-  private let previous: [Item]
+  private let previous: Item
 
   public init(app: Bundle) throws {
     guard let groups = app.object(forInfoDictionaryKey: "DeslopKeychainGroups") as? [String], groups.count == 2 else {
@@ -199,10 +199,17 @@ public struct KeychainSession: Sendable {
         kSecAttrAccount as String: account, kSecAttrAccessGroup as String: group,
       ]
     }
-    // Stash already saved here. SecureStore stored a Data account, in the shared group for Trips and the app's own elsewhere.
-    current = item(groups[0], "Deslop", "session")
+    // Use a fresh slot: outside Stash, Deslop/session can still hold an obsolete Capacitor login.
+    current = item(groups[0], "Deslop", "auth.session")
     let key = Data("auth.session".utf8)
-    previous = [item(groups[0], "trips-auth:no-auth", key), item(groups[1], "app:no-auth", key)]
+    switch app.bundleIdentifier {
+    case "xyz.mp281x.stash", "xyz.mp281x.stash.dev":
+      previous = item(groups[0], "Deslop", "session")
+    case "xyz.mp281x.trips", "xyz.mp281x.trips.dev":
+      previous = item(groups[0], "trips-auth:no-auth", key)
+    default:
+      previous = item(groups[1], "app:no-auth", key)
+    }
   }
 
   private func lookup(_ item: Item) throws -> String? {
@@ -217,12 +224,10 @@ public struct KeychainSession: Sendable {
   // Extensions may wake before the app. Only the app migrates, on the same queue as sign-in and sign-out.
   public func secret(migrate: Bool = false) throws -> String? {
     if let secret = try lookup(current) { return secret }
-    for item in previous {
-      if let secret = try lookup(item) {
-        // A failed move never makes a saved session unusable.
-        if migrate { try? write(secret) }
-        return secret
-      }
+    if let secret = try lookup(previous) {
+      // A failed move never makes a saved session unusable.
+      if migrate { try? write(secret) }
+      return secret
     }
     // The app may have moved the session between the extension's two reads.
     return migrate ? nil : try lookup(current)
@@ -243,7 +248,7 @@ public struct KeychainSession: Sendable {
       }
     }
     // Retire old entries only after saving, and before clearing the current one so a failed deletion cannot revive one.
-    for item in secret == nil ? previous + [current] : previous {
+    for item in secret == nil ? [previous, current] : [previous] {
       let removed = SecItemDelete(item as CFDictionary)
       guard removed == errSecSuccess || removed == errSecItemNotFound else {
         throw NSError(domain: NSOSStatusErrorDomain, code: Int(removed))
