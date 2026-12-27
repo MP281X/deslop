@@ -4,6 +4,7 @@ import {AsyncResult, Atom, AtomRegistry} from 'effect/reactivity'
 
 import {isDeniedCause} from '@deslop/runtime/client/live-stream'
 import {Shell} from '@deslop/runtime/client/shell'
+import {AuthError} from '@deslop/runtime/shared/auth'
 
 import {ChaptersError, ProgressPoint} from '#chapters/contract.ts'
 import {Ledger, empty, received} from '#progress/shared.ts'
@@ -31,17 +32,11 @@ export const progressOutbox = Effect.gen(function* () {
 		if (Option.isSome(ledger)) return ledger.value
 		const copy = yield* shell.outbox.read('copy')
 		if (Option.isNone(copy) && Option.isNone(file)) return empty
-		// The old outbox superseded the copy. Without one the copy may hold the only pending turns.
-		const previous = Option.map(
-			yield* Option.match(copy, {
-				onNone: () => Effect.succeedNone,
-				onSome: text =>
-					Option.isSome(file)
-						? Effect.succeed(Schema.decodeOption(Previous)(text))
-						: Effect.asSome(Schema.decodeEffect(Previous)(text))
-			}),
-			Struct.get('value')
-		)
+		// A damaged legacy catalogue must not block a working outbox or a fresh server read.
+		const previous = pipe(copy, Option.flatMap(Schema.decodeOption(Previous)), Option.map(Struct.get('value')))
+		if (Option.isNone(file) && Option.isSome(copy) && Option.isNone(previous)) {
+			yield* shell.outbox.write('damaged', copy.value)
+		}
 		const places = yield* Option.match(file, {
 			onNone: () => Effect.succeed(pipe(previous, Option.flatMap(Struct.get('unsent')), Option.getOrElse(Array.empty))),
 			onSome: Schema.decodeEffect(Schema.fromJsonString(Points))
@@ -63,16 +58,20 @@ export const progressOutbox = Effect.gen(function* () {
 	)
 	// A full disk keeps the last replacement for Retry, but neither shows nor sends it as saved.
 	const failed = MutableRef.make(Option.none<{generation: number; ledger: Ledger}>())
+	function latest(generation: number) {
+		return pipe(
+			MutableRef.get(failed),
+			Option.filter(found => found.generation === generation),
+			Option.map(Struct.get('ledger')),
+			Option.orElse(() => AsyncResult.value(owner.get(ledgerAtom)))
+		)
+	}
 	const replace = Effect.fnUntraced(function* (generation: number, update: (ledger: Ledger) => Ledger) {
 		const current = owner.get(ledgerAtom)
-		const retry = Option.filter(MutableRef.get(failed), found => found.generation === generation)
-		const before = yield* Option.match(retry, {
-			onNone: () => (AsyncResult.isSuccess(current) ? Effect.succeed(current.value) : load),
-			onSome: found => Effect.succeed(found.ledger)
-		})
+		const before = yield* Option.match(latest(generation), {onNone: () => load, onSome: Effect.succeed})
 		const next = update(before)
 		if (AsyncResult.isSuccess(current) && Equal.equals(next, current.value)) return
-		if (next !== before || Option.isSome(retry)) {
+		if (next !== before || AsyncResult.isFailure(current)) {
 			MutableRef.set(failed, Option.some({generation, ledger: next}))
 			yield* shell.outbox.write('outbox', yield* Schema.encodeEffect(Json)(next))
 			MutableRef.set(failed, Option.none())
@@ -83,6 +82,13 @@ export const progressOutbox = Effect.gen(function* () {
 		change: Effect.fnUntraced(function* (generation: number, update: (ledger: Ledger) => Ledger) {
 			const result = yield* Effect.result(shell.commit(generation, replace(generation, update)))
 			if (Result.isFailure(result) && generation === owner.get(shell.credentials)) {
+				// The sign-out journal can itself be locked. Keep the edit even if the commit never started.
+				if (Schema.is(AuthError)(result.failure)) {
+					MutableRef.set(
+						failed,
+						Option.map(latest(generation), ledger => ({generation, ledger: update(ledger)}))
+					)
+				}
 				yield* Effect.logWarning('Could not commit reading progress', result.failure._tag)
 				owner.set(ledgerAtom, AsyncResult.fail(ChaptersError.make({message: 'Could not keep your reading place.'})))
 			}

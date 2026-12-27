@@ -26,7 +26,7 @@ import {RpcStream} from '@deslop/runtime/shared/rpc'
 
 import {RpcContracts} from '#contracts.ts'
 
-import {ChapterEntry, ChapterIdentity, Manifest, keyOf} from '#chapters/contract.ts'
+import {ChapterEntry, ChapterIdentity, ChaptersError, Manifest, keyOf} from '#chapters/contract.ts'
 import type {ChapterKey, ProgressPoint} from '#chapters/contract.ts'
 import {Catalogue, PageDevice, Places, PlannedTurn, SavedChapters, placesOf, savedManifest} from '#chapters/shared.ts'
 import {OpmRoute, targetOf} from '#library/screen.ts'
@@ -130,15 +130,15 @@ const makeReads = Effect.fnUntraced(function* () {
 		const ledger = get(outbox.ledgerAtom)
 		if (denied(progress) || !get(shell.canReopen)) return AsyncResult.map(progress, placesOf)
 		if (!AsyncResult.isSuccess(ledger)) return AsyncResult.map(ledger, value => placesOf(value.places))
-		const places = placesOf(ledger.value.places)
-		if (AsyncResult.isSuccess(progress)) return AsyncResult.success(places)
-		// A migrated outbox can contain one chapter without the old catalogue's other places.
-		if (
-			!ledger.value.fetched &&
-			(HashMap.isEmpty(places) || (get(shell.reachable) && AsyncResult.isInitial(progress)))
-		) {
+		// A migrated outbox is not a full list: a missing chapter may already have a place on the server.
+		if (!ledger.value.fetched) {
+			if (AsyncResult.isInitial(progress) && !get(shell.reachable)) {
+				return AsyncResult.fail(ChaptersError.make({message: 'Connect to load your reading places.'}))
+			}
 			return AsyncResult.map(progress, placesOf)
 		}
+		const places = placesOf(ledger.value.places)
+		if (AsyncResult.isSuccess(progress)) return AsyncResult.success(places)
 		return savedRead(places, DateTime.makeUnsafe(ledger.timestamp), {live: progress, waiting: false})
 	})
 
