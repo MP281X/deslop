@@ -1,148 +1,67 @@
-import {DateTime, Effect, Equal, MutableRef, Option, Predicate, Semaphore, Struct, Array} from 'effect'
+import {Array, Effect, HashMap, MutableRef, Option, Schema, Tuple, pipe} from 'effect'
 
-import {AsyncResult, Atom, AtomRegistry} from 'effect/reactivity'
+import {AsyncResult} from 'effect/reactivity'
 
 import {isDeniedCause} from '@deslop/runtime/client/live-stream'
 import {Shell} from '@deslop/runtime/client/shell'
-import {savedRead} from '@deslop/runtime/client/snapshot'
 
-import type {Manifest, ProgressPoint, ReadingSave} from '#chapters/contract.ts'
-import {PageDevice, SavedChapters} from '#chapters/shared.ts'
-import type {Catalogue} from '#chapters/shared.ts'
+import {ReadingSave} from '#chapters/contract.ts'
+import type {Unsent} from '#progress/shared.ts'
 
 export function denied(read: AsyncResult.AsyncResult<unknown, unknown>) {
 	return AsyncResult.isFailure(read) && isDeniedCause(read.cause)
 }
 
-export const NOTHING_SAVED = SavedChapters.make({catalogue: Option.none(), manifests: [], progress: Option.none()})
-
-export type RememberOptions = {
-	readonly catalogue?: Catalogue
-	readonly progress?: readonly ProgressPoint[]
-	readonly revision?: Manifest
-	readonly unsent?: readonly ReadingSave[]
+function pending(turns: readonly ReadingSave[]) {
+	return pipe(
+		turns,
+		Array.map(save => Tuple.make(save.key, save)),
+		HashMap.fromIterable
+	)
 }
 
-export const chapterSnapshot = Effect.gen(function* () {
+// Save turns independently of the bounded catalogue and pages. Move any turns from the old copy before replacing it.
+export const progressOutbox = Effect.gen(function* () {
 	const shell = yield* Shell
-	const snapshot = shell.snapshot(SavedChapters)
-	const copy = Option.getOrUndefined(yield* snapshot.load)
-	const launched = yield* DateTime.now
-	const remembered = MutableRef.make({
-		generation: 0,
-		// Whether the device's storage holds the value under the account let in, so one it could not take, or saved before the answer, is written again: whether that account can sign out decides if a refusal keeps it.
-		kept: Predicate.isUndefined(copy),
-		savedAt: Option.getOrElse(copy?.value.updatedAt ?? Option.none(), () => copy?.savedAt ?? launched),
-		value: copy?.value ?? NOTHING_SAVED
-	})
-	const permit = Semaphore.makeUnsafe(1)
-	const slowAtom = Atom.make(Effect.delay(Effect.void, '2 seconds'))
-	const refusedAtom = Atom.keepAlive(Atom.make(Option.none<number>()))
-	const deviceRegistry = yield* AtomRegistry.AtomRegistry
-	// The launch copy stands in until the account is admitted, never for a denied or replaced one.
-	const availableAtom = Atom.readable(get => {
-		if (
-			Predicate.isUndefined(copy) ||
-			!get(shell.canReopen) ||
-			Option.contains(get(refusedAtom), 0) ||
-			get(shell.credentials) !== 0
-		) {
-			return undefined
+	const Json = Schema.fromJsonString(Schema.Array(ReadingSave))
+	const Before = Schema.fromJsonString(Schema.Struct({value: Schema.Struct({unsent: Schema.Array(ReadingSave)})}))
+	const migrated = MutableRef.make(true)
+	const read = Effect.gen(function* () {
+		const text = yield* shell.outbox.read('outbox')
+		if (Option.isSome(text)) {
+			const turns = Schema.decodeOption(Json)(text.value)
+			if (Option.isSome(turns)) return pending(turns.value)
+			yield* shell.commit(0, shell.outbox.write('damaged', text.value))
 		}
-		return copy
+		const copy = Option.flatMap(yield* shell.outbox.read('copy'), Schema.decodeOption(Before))
+		if (Option.isNone(copy)) return HashMap.empty<ReadingSave['key'], ReadingSave>()
+		const textToSave = yield* Schema.encodeEffect(Json)(copy.value.value.unsent)
+		MutableRef.set(migrated, yield* Effect.isSuccess(shell.commit(0, shell.outbox.write('outbox', textToSave))))
+		return pending(copy.value.value.unsent)
 	})
-	// Whether the screen is the saved copy rather than an admitted account.
-	const offlineAtom = Atom.readable(
-		get => Predicate.isNotUndefined(get(availableAtom)) && !AsyncResult.isSuccess(get(shell.account))
+	const found = yield* read.pipe(
+		Effect.tapError(error => Effect.logWarning('Could not read the pending turns', error)),
+		Effect.option
 	)
-
+	const loaded = MutableRef.make(Option.isSome(found))
 	return {
-		// The same person's copy goes on under their new sign-in, unless something was read under it already.
-		carry(generation: number) {
-			MutableRef.update(remembered, found =>
-				found.generation === generation ? found : {...found, generation, kept: false}
+		initial: Option.getOrElse(found, HashMap.empty),
+		loaded: () => MutableRef.get(loaded) && MutableRef.get(migrated),
+		save: Effect.fnUntraced(function* (generation: number, unsent: Unsent) {
+			const recovered = yield* generation === 0 && !MutableRef.get(loaded)
+				? read
+				: Effect.succeed(HashMap.empty<ReadingSave['key'], ReadingSave>())
+			const text = yield* pipe(
+				recovered,
+				HashMap.union(unsent),
+				HashMap.values,
+				Array.fromIterable,
+				Schema.encodeEffect(Json)
 			)
-		},
-		// What this device holds for the credentials in use, which a new connection continues from.
-		held() {
-			const found = MutableRef.get(remembered)
-			return found.generation === deviceRegistry.get(shell.credentials) ? found.value : NOTHING_SAVED
-		},
-		native: Option.isSome(yield* Effect.serviceOption(PageDevice)),
-		offlineAtom,
-		owner: Option.map(Option.fromUndefinedOr(copy), Struct.get('owner')),
-		refusedAtom,
-		remember(generation: number, options: RememberOptions) {
-			return permit.withPermit(
-				Effect.gen(function* () {
-					function current() {
-						return (
-							deviceRegistry.get(shell.credentials) === generation &&
-							!deviceRegistry.get(shell.blocked) &&
-							!Option.contains(deviceRegistry.get(refusedAtom), generation) &&
-							// Out of reach, the places read go into the copy this launch reopened.
-							(AsyncResult.isSuccess(deviceRegistry.get(shell.account)) ||
-								Predicate.isNotUndefined(deviceRegistry.get(availableAtom)))
-						)
-					}
-					if (!current()) return
-					const before = MutableRef.get(remembered)
-					const same = before.generation === generation
-					const base = same ? before.value : NOTHING_SAVED
-
-					const unsent = Option.fromUndefinedOr(options.unsent)
-					const value = SavedChapters.make({
-						catalogue: Option.orElse(Option.fromUndefinedOr(options.catalogue), () => base.catalogue),
-						manifests: Option.match(Option.fromUndefinedOr(options.revision), {
-							onNone: () => base.manifests,
-							onSome: shown =>
-								Array.take([shown, ...Array.filter(base.manifests, item => !Equal.equals(item.key, shown.key))], 24)
-						}),
-						progress: Option.orElse(Option.fromUndefinedOr(options.progress), () => base.progress),
-						unsent: Option.getOrElse(unsent, () => base.unsent),
-						updatedAt: base.updatedAt
-					})
-					// A new sign-in's first live read is saved even when it is empty; having nothing unsent is not a copy.
-					const local = Option.isSome(unsent)
-					if ((same ? before.kept : local) && Equal.equals(value, base)) return
-					// The copy is as old as the server's last word, not as the last page read.
-					const savedAt = yield* same && local ? Effect.succeed(before.savedAt) : DateTime.now
-					const next = SavedChapters.make(Struct.assign(value, {updatedAt: Option.some(savedAt)}))
-					const known = AsyncResult.isSuccess(deviceRegistry.get(shell.account))
-					const kept = (yield* snapshot.save(generation, next)) && known
-					if (!current()) return
-					MutableRef.set(remembered, {generation, kept, savedAt, value: next})
-				})
-			)
-		},
-		remembered,
-		// Cache first: the saved copy shows until the live read has a value, and stays readable offline.
-		withCopy<A, E>(live: Atom.Atom<AsyncResult.AsyncResult<A, E>>, select: (saved: SavedChapters) => Option.Option<A>) {
-			return Atom.readable(
-				get => {
-					const result = get(live)
-					if (Option.isSome(AsyncResult.value(result)) || denied(result)) return result
-					const generation = get(shell.credentials)
-					const account = get(shell.account)
-					if (get(shell.blocked) || denied(account) || Option.contains(get(refusedAtom), generation)) return result
-					if (!AsyncResult.isSuccess(account) && Predicate.isUndefined(get(availableAtom))) return result
-					const cached = MutableRef.get(remembered)
-					if (cached.generation !== generation) return result
-					return Option.match(select(cached.value), {
-						onNone: () => result,
-						onSome: value =>
-							savedRead(value, cached.savedAt, {
-								live: result,
-								waiting:
-									AsyncResult.isInitial(get(slowAtom)) &&
-									get(shell.reachable) &&
-									!AsyncResult.isFailure(result) &&
-									!AsyncResult.isFailure(account)
-							})
-					})
-				},
-				() => deviceRegistry.refresh(live)
-			)
-		}
+			yield* shell.commit(generation, shell.outbox.write('outbox', text))
+			MutableRef.set(loaded, true)
+			MutableRef.set(migrated, true)
+			return recovered
+		})
 	}
 })

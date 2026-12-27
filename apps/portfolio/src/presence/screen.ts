@@ -1,27 +1,14 @@
-import {
-	Array,
-	Deferred,
-	Effect,
-	Filter,
-	Function,
-	Option,
-	Predicate,
-	Random,
-	Schema,
-	Stream,
-	Struct,
-	pipe
-} from 'effect'
+import {Array, Deferred, Effect, Filter, Function, Option, Layer, Random, Schema, Stream, Struct, pipe} from 'effect'
 
 import {AsyncResult, Atom, AtomRegistry, AtomRpc} from 'effect/reactivity'
-import {Subscription, UiSchema} from 'effect/ui'
+import {Query, UiRpc, Subscription, UiSchema} from 'effect/ui'
 
-import {keepValueThroughOutages} from '@deslop/runtime/client/live-stream'
+import {liveStream, watchQuery} from '@deslop/runtime/client/live-stream'
 import {RpcStream} from '@deslop/runtime/shared/rpc'
 import {layerPageProtocol} from '@deslop/runtime/web/client'
 
-import type {Page, Scene} from './contract.ts'
-import {PACE, PREFERRED, Color, JoinVisitor, MoveVisitor, PresenceRpcs, Visitor} from './contract.ts'
+import type {Page} from './contract.ts'
+import {PACE, PREFERRED, Color, JoinVisitor, MoveVisitor, PresenceRpcs, Scene, Visitor} from './contract.ts'
 
 import {CommitTrail} from '#commits/shared.ts'
 
@@ -71,45 +58,49 @@ export const ownCursorAtom = Atom.keepAlive(Atom.make(Option.none<MoveVisitor>()
 // The page this tab shows: the profile, unless the CV's beacon names its own before it joins, which every join after an outage says again.
 const pageAtom = Atom.keepAlive(Atom.make<Page>('profile'))
 
+class Room extends Query.StreamService<Room>()('Portfolio/Room', {
+	error: UiRpc.schemas({group: PresenceRpcs, tag: 'presence.join'}).error,
+	success: Scene
+}) {}
+
 // The room stays joined regardless of motion preferences or tab visibility: the profile with its cursor, the printable CV without one.
 const sceneAtom = Atom.keepAlive(
-	RpcClient.runtime.atom(get =>
-		Stream.unwrap(
-			Effect.map(RpcClient, call =>
-				// A dropped socket can rejoin, but retrying an unreadable scene will not repair it.
-				keepValueThroughOutages(
-					get,
-					Stream.map(
-						withMoves(
-							Stream.suspend(() =>
-								call(
-									'presence.join',
-									JoinVisitor.make({
-										at: get.once(ownCursorAtom),
-										color: get.once(ownColorAtom),
-										page: get.once(pageAtom)
-									})
-								)
-							),
-							AtomRegistry.toStream(get.registry, ownCursorAtom),
-							cursor => call('presence.move', cursor)
+	RpcClient.runtime.atom(get => {
+		const join = Effect.map(
+			RpcClient,
+			call => () =>
+				pipe(
+					withMoves(
+						Stream.suspend(() =>
+							call(
+								'presence.join',
+								JoinVisitor.make({at: get.once(ownCursorAtom), color: get.once(ownColorAtom), page: get.once(pageAtom)})
+							)
 						),
-						scene => {
-							const own = Option.getOrUndefined(Array.findFirst(scene.visitors, Visitor.withId(scene.own)))
-							if (Predicate.isNotUndefined(own)) get.set(ownColorAtom, own.color)
-							return scene
-						}
-					)
+						AtomRegistry.toStream(get.registry, ownCursorAtom),
+						cursor => call('presence.move', cursor)
+					),
+					UiRpc.wrapStream,
+					liveStream(Room.peek({}))
 				)
-			)
 		)
-	)
+		return watchQuery(Room.changes({}), Room.invalidate({}), Function.constFalse).pipe(
+			Stream.provide(Layer.merge(Query.layer(), Room.toLayer(join))),
+			Stream.map(result => {
+				if (!AsyncResult.isSuccess(result)) return Option.none<Scene>()
+				pipe(
+					result.value.visitors,
+					Array.findFirst(Visitor.withId(result.value.own)),
+					Option.map(own => get.set(ownColorAtom, own.color))
+				)
+				return Option.some(result.value)
+			})
+		)
+	})
 )
 
 // The room while it answers.
-export const roomAtom = Atom.map(sceneAtom, read =>
-	AsyncResult.isSuccess(read) ? Option.some(read.value) : Option.none()
-)
+export const roomAtom = Atom.map(sceneAtom, read => Option.flatten(AsyncResult.value(read)))
 
 // Roster updates ignore pointer coordinates.
 class Person extends Schema.Class<Person, {readonly brand: unique symbol}>('portfolio/Person')(

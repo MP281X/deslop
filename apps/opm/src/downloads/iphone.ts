@@ -1,4 +1,4 @@
-import {Array, Effect, Filter, Number, Order, Predicate, String, pipe} from 'effect'
+import {Array, Effect, Filter, MutableRef, Number, Order, Predicate, String, pipe} from 'effect'
 
 import type {Directory} from 'expo-file-system'
 import {File} from 'expo-file-system'
@@ -28,14 +28,10 @@ export const clearPages = Effect.fn('Downloads.clearPages')(function* (root: Dir
 })
 
 // A page is kept under its own address, so one replaced by another is never drawn. It is whole once it is there, as the system moves it in only when it has all of it.
-export const pageDevice = Effect.fn('Downloads.pageDevice')(function* (root: Directory, signedIn: File) {
-	const mark = onDisk(() => (signedIn.exists ? signedIn.textSync() : ''))
-	// The mark goes first when someone signs out, so pages without one are left from an app stopped before they went too.
-	yield* pipe(
-		mark,
-		Effect.flatMap(found => (String.isEmpty(found) ? clearPages(root) : Effect.void)),
-		Effect.ignore({log: 'Warn', message: 'Could not clear the pages of the last sign-in'})
-	)
+export const pageDevice = Effect.fn('Downloads.pageDevice')(function* (
+	root: Directory,
+	cleared: MutableRef.MutableRef<number>
+) {
 	// Once per launch, with the first page rather than at the start: the pages kept longest go when there are too many. Folders are an older version's.
 	const tidied = yield* pipe(
 		onDisk(() => {
@@ -69,13 +65,13 @@ export const pageDevice = Effect.fn('Downloads.pageDevice')(function* (root: Dir
 			const name = pipe(src, String.replaceAll(/[^\w.-]/gu, '_'), String.takeRight(200))
 			const file = yield* onDisk(() => new File(root, name))
 			if (file.exists) return file.uri
-			const before = yield* mark
+			const before = MutableRef.get(cleared)
 			yield* Effect.tryPromise({
 				catch: cause => PageDeviceError.make({cause, refused: Predicate.isError(cause) && REFUSED.test(cause.message)}),
 				try: signal => File.downloadFileAsync(src, file, {idempotent: true, signal})
 			})
 			// The pages were cleared while this one was on its way.
-			if ((yield* mark) !== before) {
+			if (MutableRef.get(cleared) !== before) {
 				yield* onDisk(() => file.delete())
 				return yield* PageDeviceError.make({cause: 'The sign-in ended.', refused: false})
 			}

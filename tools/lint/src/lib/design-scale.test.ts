@@ -69,7 +69,7 @@ it('takes an own look only outside the system, with a reason and on its own clas
 it('accepts app geometry and token spacing, leaving appearance to components', () => {
 	assert.deepStrictEqual(
 		layoutFindings(
-			'.app-wall {display:grid; grid-template-columns: repeat(2, 1fr); gap:var(--space-8); position:sticky; top:0; scroll-snap-type:x mandatory; width:240px;}'
+			'.app-wall {display:grid; grid-template-columns: repeat(2, 1fr); gap:var(--space-8); position:sticky; top:0; scroll-snap-type:x mandatory; width:240px; content-visibility:auto; contain-intrinsic-block-size:auto 210px;}'
 		),
 		[]
 	)

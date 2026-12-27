@@ -61,6 +61,11 @@ function topOf(ride: HTMLElement) {
 	return ride.getBoundingClientRect().top - scrollerOf(ride).getBoundingClientRect().top
 }
 
+function inSight(ride: HTMLElement, box: DOMRect) {
+	const place = ride.getBoundingClientRect()
+	return place.bottom > box.top + RIM && place.top < box.bottom - RIM
+}
+
 // Keeps the open ride at the top and the keyboard on it, and opens its menu by a right click.
 const HoldOpenRide = Mount.make('DeslopHoldOpenRide', {}, (lines: HTMLElement) => {
 	// With the days that stand beside it.
@@ -94,23 +99,37 @@ const HoldOpenRide = Mount.make('DeslopHoldOpenRide', {}, (lines: HTMLElement) =
 	function keep() {
 		MutableRef.update(LEFT, left => HashMap.set(left, shapeOf(), Array.map(sides(), Struct.get('scrollTop'))))
 	}
-	function leave(event: Event) {
-		if (event.type === 'click') keep()
-		MutableRef.set(returned, event.type === 'popstate')
+	// The router may draw the new day before our popstate listener runs.
+	function leave(event: NavigateEvent) {
+		MutableRef.set(returned, event.navigationType === 'traverse')
 	}
 	function look() {
 		const box = scrollerOf(lines).getBoundingClientRect()
+		// Looking up every off-screen row would force layout of the whole board on a dialog close.
 		MutableRef.set(
 			looked,
 			pipe(
-				// The open one, while it is in sight.
-				[...Option.toArray(opened()), ...page.querySelectorAll<HTMLElement>('[data-ride]')],
-				Array.filter(ride => {
-					const place = ride.getBoundingClientRect()
-					if (place.bottom <= box.top + RIM || place.top >= box.bottom - RIM) return false
-					// Days beside it that were never scrolled aren't read.
-					return lines.contains(ride) || scrollerOf(ride).scrollTop > 0
-				}),
+				Array.getSomes([
+					pipe(
+						opened(),
+						Option.filter(ride => inSight(ride, box)),
+						Option.orElse(() =>
+							Array.findFirst(lines.querySelectorAll<HTMLElement>('[data-ride]'), ride => inSight(ride, box))
+						)
+					),
+					pipe(
+						Option.fromNullishOr(page.querySelector<HTMLElement>('[data-next-days]')),
+						Option.filter(side =>
+							Option.exists(
+								Option.fromNullishOr(side.querySelector<HTMLElement>('[data-ride]')),
+								ride => scrollerOf(ride).scrollTop > 0
+							)
+						),
+						Option.flatMap(side =>
+							Array.findFirst(side.querySelectorAll<HTMLElement>('[data-ride]'), ride => inSight(ride, box))
+						)
+					)
+				]),
 				Array.dedupeWith((one, other) => scrollerOf(one) === scrollerOf(other)),
 				Array.map(ride => ({id: idOf(Option.some(ride)), top: topOf(ride)}))
 			)
@@ -160,7 +179,7 @@ const HoldOpenRide = Mount.make('DeslopHoldOpenRide', {}, (lines: HTMLElement) =
 		}
 		hold(
 			Option.firstSomeOf([
-				Option.filter(closed, () => isLeft),
+				Option.filter(closed, ride => isLeft && inSight(ride, scrollerOf(ride).getBoundingClientRect())),
 				found,
 				closed,
 				Option.fromNullishOr(lines.querySelector<HTMLElement>('[data-ride]'))
@@ -216,11 +235,11 @@ const HoldOpenRide = Mount.make('DeslopHoldOpenRide', {}, (lines: HTMLElement) =
 						])
 					)
 				}
-				changes.observe(page, {childList: true, subtree: true})
+				changes.observe(lines.closest('nav')?.parentElement ?? page, {childList: true, subtree: true})
 				folds.observe(document.documentElement)
 				lines.addEventListener('contextmenu', menu)
-				page.addEventListener('click', leave, true)
-				addEventListener('popstate', leave)
+				page.addEventListener('click', keep, true)
+				window.navigation.addEventListener('navigate', leave)
 				page.addEventListener('focusin', focusIn)
 				// Whichever of them scrolls in the page's present shape.
 				page.addEventListener('scroll', scrolled, {capture: true, passive: true})
@@ -233,8 +252,8 @@ const HoldOpenRide = Mount.make('DeslopHoldOpenRide', {}, (lines: HTMLElement) =
 					folds.disconnect()
 					cancelAnimationFrame(MutableRef.get(frame))
 					lines.removeEventListener('contextmenu', menu)
-					page.removeEventListener('click', leave, true)
-					removeEventListener('popstate', leave)
+					page.removeEventListener('click', keep, true)
+					window.navigation.removeEventListener('navigate', leave)
 					page.removeEventListener('focusin', focusIn)
 					page.removeEventListener('scroll', scrolled, true)
 				})
@@ -247,6 +266,7 @@ const HoldOpenRide = Mount.make('DeslopHoldOpenRide', {}, (lines: HTMLElement) =
 function NextDays<M>(h: WebHost<M>, days: readonly (readonly View.Input<M>[])[], options: {readonly before: boolean}) {
 	return h.nav
 		.class('app-lines app-next-days')
+		.attr('data-next-days', '')
 		.attr('data-numeric', '')
 		.attrs({'aria-label': 'Other days', 'data-before': options.before ? '' : undefined})
 		.children(...Array.map(days, (lines, at) => h.div.key(`${at}`).children(...lines)))

@@ -1,5 +1,5 @@
+import type {Effect} from 'effect'
 import {
-	Effect,
 	Predicate,
 	Struct,
 	Context,
@@ -17,7 +17,7 @@ import {
 
 import {STATUS, countFormat} from '@deslop/components/format'
 
-import {ChapterEntry, ChapterKey, Manifest, NEVER, ProgressPoint, ReadingSave, keyOf, readingAt} from './contract.ts'
+import {ChapterEntry, ChapterKey, Manifest, NEVER, ProgressPoint, keyOf, readingAt} from './contract.ts'
 import type {ReadingChapter} from './contract.ts'
 
 // Where reading a chapter stands, in the word each surface marks it with: the shelf on the web and the iPhone.
@@ -91,15 +91,7 @@ export class Catalogue extends Schema.Class<Catalogue, {readonly brand: unique s
 export class SavedChapters extends Schema.Class<SavedChapters, {readonly brand: unique symbol}>('opm/SavedChapters')({
 	catalogue: Schema.OptionFromOptionalKey(Catalogue),
 	manifests: Schema.Array(Manifest),
-	progress: Schema.OptionFromOptionalKey(Schema.Array(ProgressPoint)),
-	unsent: Schema.Array(ReadingSave).pipe(
-		Schema.withConstructorDefault(Effect.succeed([])),
-		Schema.withDecodingDefaultTypeKey(Effect.succeed([]))
-	),
-	// When the server last changed this copy, as places read out of reach are saved in it too.
-	updatedAt: Schema.OptionFromOptionalKey(Schema.DateTimeUtcFromMillis).pipe(
-		Schema.withConstructorDefault(Effect.succeedNone)
-	)
+	progress: Schema.OptionFromOptionalKey(Schema.Array(ProgressPoint))
 }) {}
 
 // A page turned to, or a chapter finished by reading on, over the place shown then. It waits here until its art has loaded.

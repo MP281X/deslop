@@ -60,7 +60,6 @@ export function iphoneSession(
 		answerOf(failure('Could not read the session'), () => store.readSession()),
 		Schema.decodeUnknownOption(Session)
 	)
-	const hasSession = Effect.map(storedSession, Option.isSome)
 	const clear = answerOf(failure('Could not clear the session'), () => store.writeSession())
 
 	// Local HTTP previews send no credentials, so they must not depend on access to the release Keychain.
@@ -111,7 +110,6 @@ export function iphoneSession(
 			if (!Schema.is(Session)(secret)) return yield* signInFailure('Gateway did not return a session')
 			return Option.some(answerOf(signInFailure, () => store.writeSession(secret)))
 		}),
-		hasSession,
 		layerIPhoneSocket,
 		readIPhoneAccount: Effect.fnUntraced(function* (fetch: Context.Service.Shape<typeof FetchHttpClient.Fetch>) {
 			const headers = yield* sessionHeaders

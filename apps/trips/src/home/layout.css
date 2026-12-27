@@ -1,3 +1,8 @@
+/* The timeline is one column. Hidden days must not size the list to its width before a fold. */
+.ui-split-list:has(> .app-lines) {
+	grid-template-columns: minmax(0, 1fr);
+}
+
 /* Every travel day is one thick line that bends at each change, the stations on it and the words beside it. The open ride is in ink, every other one in grey; colour is only a state's. */
 .app-lines {
 	grid-column: 1 / -1;
@@ -211,6 +216,11 @@
 	padding-bottom: calc(var(--space-32) + env(safe-area-inset-bottom));
 	overflow-y: auto;
 	overscroll-behavior-y: contain;
+}
+/* The other days can fill hundreds of rows. A dialog that makes them inert need not lay out the ones off screen. */
+.app-line:not(:has([aria-current])) {
+	content-visibility: auto;
+	contain-intrinsic-block-size: auto 210px;
 }
 /* On a phone the two are one page, which scrolls as one also where the open ride has a ticket: one that comes later moves nothing. */
 @media (width < 640px) {

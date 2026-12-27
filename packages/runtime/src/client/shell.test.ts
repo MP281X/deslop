@@ -28,8 +28,10 @@ import {RpcClient, RpcClientError, RpcSerialization} from 'effect/rpc'
 import type {RpcMessage} from 'effect/rpc'
 import {Socket} from 'effect/socket'
 import {TestClock} from 'effect/testing'
+// oxlint-disable-next-line @deslop/lint/test-boundaries -- the query owns the subscription and its lifetime, without a UI
+import {Query, UiRpc} from 'effect/ui'
 
-import {blockingFailure, isDeniedCause, keepValueThroughOutages} from '#client/live-stream.ts'
+import {blockingFailure, isDeniedCause} from '#client/live-stream.ts'
 import {WriteError} from '#client/protocol.ts'
 import {Shell, layerShell, observeRead} from '#client/shell.ts'
 import {outsideTailnet} from '#client/sign-out.ts'
@@ -58,17 +60,21 @@ class Answering extends Context.Service<Answering, string>()('@deslop/runtime/cl
 
 const CLOSED = RpcClientError.RpcClientError.make({reason: Socket.SocketCloseError.make({code: 1006})})
 
-function testHost(read: Effect.Effect<Account, AuthError>, storage: Partial<SnapshotStorage> = {}) {
+function testHost(
+	read: Effect.Effect<Account, AuthError>,
+	storage: Partial<SnapshotStorage> = {},
+	options: {leavesForSignIn?: boolean} = {}
+) {
 	return Layer.provide(
 		layerShell(transport, {
 			acceptSignIn: Effect.succeedNone,
 			endSession: Effect.void,
-			leavesForSignIn: false,
+			leavesForSignIn: options.leavesForSignIn ?? false,
 			read,
 			recordFirstValue: Function.constant(Effect.void),
 			snapshot: {
 				app: 'app',
-				hasSession: Effect.succeed(true),
+
 				origin: 'https://app.example',
 				storage: {read: () => Effect.succeedNone, remove: () => Effect.void, write: () => Effect.void, ...storage}
 			}
@@ -120,6 +126,12 @@ class FirstReadError extends Schema.TaggedError<FirstReadError, {readonly brand:
 	{}
 ) {}
 
+class Answer extends Query.StreamService<Answer>()('Test/Answer', {
+	args: {part: Schema.String},
+	error: Schema.Union([AuthError, UiRpc.UiRpcError, FirstReadError]),
+	success: Schema.String
+}) {}
+
 it.layer(host)(test => {
 	test.effect(
 		'shares one opening, retries for the remaining pane, and stops when the last pane leaves',
@@ -129,23 +141,27 @@ it.layer(host)(test => {
 			const recovered = yield* Deferred.make<string>()
 			const closed = yield* Deferred.make<void>()
 			const openings = MutableRef.make(0)
-			const readAtom = Atom.make(
-				Stream.suspend(() => {
-					if (MutableRef.incrementAndGet(openings) === 1) return Stream.fromEffect(Deferred.await(first))
-					return Stream.fromEffect(Deferred.await(recovered)).pipe(
-						Stream.concat(Stream.never),
-						Stream.ensuring(Deferred.succeed(closed, undefined))
-					)
-				})
+			const broken = Stream.suspend(() => {
+				if (MutableRef.incrementAndGet(openings) === 1) return Stream.fromEffect(Deferred.await(first))
+				return Stream.fromEffect(Deferred.await(recovered)).pipe(
+					Stream.concat(Stream.never),
+					Stream.ensuring(Deferred.succeed(closed, undefined))
+				)
+			})
+			const read = yield* shell.stream(Answering, Answer, (_call, args) =>
+				args.part === 'healthy' ? Stream.concat(Stream.make('healthy'), Stream.never) : broken
 			)
-			const healthyAtom = Atom.make(Stream.concat(Stream.make('healthy'), Stream.never))
+			const readAtom = read({part: 'broken'})
+			const healthyAtom = read({part: 'healthy'})
 			const left = yield* mount(observeRead(readAtom, Function.identity))
-			const right = yield* mount(observeRead(Effect.succeed(readAtom), Function.identity))
+			const otherReadAtom = read({part: 'broken'})
+			const right = yield* mount(observeRead(Effect.succeed(otherReadAtom), Function.identity))
 			const other = yield* mount(observeRead(healthyAtom, Function.identity))
 			assert.isTrue(AsyncResult.isInitial(yield* left.next))
 			assert.isTrue(AsyncResult.isInitial(yield* right.next))
+			yield* TestClock.adjust('1 milli')
 			assert.strictEqual(MutableRef.get(openings), 1)
-			assert.strictEqual(Option.getOrThrow(AsyncResult.value(yield* other.next)), 'healthy')
+			assert.strictEqual(Option.getOrThrow(AsyncResult.value(yield* other.until(AsyncResult.isSuccess))), 'healthy')
 
 			yield* TestClock.adjust('59 seconds')
 			yield* Deferred.fail(first, FirstReadError.make({}))
@@ -160,7 +176,7 @@ it.layer(host)(test => {
 			yield* Deferred.succeed(recovered, 'recovered')
 			assert.strictEqual(Option.getOrThrow(AsyncResult.value(yield* right.next)), 'recovered')
 			yield* TestClock.adjust('2 minutes')
-			assert.strictEqual(Option.getOrThrow(AsyncResult.value(registry.get(readAtom))), 'recovered')
+			assert.strictEqual(Option.getOrThrow(AsyncResult.value(registry.get(otherReadAtom))), 'recovered')
 			assert.strictEqual(MutableRef.get(openings), 2)
 
 			yield* right.detach
@@ -171,7 +187,7 @@ it.layer(host)(test => {
 	)
 
 	test.effect(
-		'a mounted refusal clears its value and only an authorized answer lifts it',
+		'a phone keeps a mounted answer when the server refuses it and a retry asks anew',
 		Effect.fnUntraced(function* () {
 			const shell = yield* Shell
 			const first = yield* Queue.unbounded<string, AuthError>()
@@ -181,18 +197,17 @@ it.layer(host)(test => {
 				if (MutableRef.incrementAndGet(attempts) === 1) return Stream.fromQueue(first)
 				return Stream.fromQueue(next)
 			})
-			const readAtom = Atom.make(get => keepValueThroughOutages(get, attemptsStream))
+			const readAtom = (yield* shell.stream(Answering, Answer, () => attemptsStream))({part: 'gate'})
 			const pane = yield* mount(observeRead(readAtom, Function.identity))
 			assert.isTrue(AsyncResult.isInitial(yield* pane.next))
 			yield* Queue.offer(first, 'permitted')
 			assert.strictEqual(Option.getOrThrow(AsyncResult.value(yield* pane.next)), 'permitted')
 			yield* Queue.fail(first, AuthError.make({message: 'Not allowed', reason: 'Refused'}))
 			const refused = yield* pane.next
-			assert.isTrue(Option.isNone(AsyncResult.value(refused)))
-			assert.isTrue(refused.pipe(blockingFailure, Option.getOrThrow, isDeniedCause))
-
+			assert.deepStrictEqual(AsyncResult.value(refused), Option.some('permitted'))
+			assert.isFalse(Option.isSome(blockingFailure(refused)))
+			yield* TestClock.adjust('2 seconds')
 			yield* Effect.sync(shell.retry)
-			assert.isTrue((yield* pane.until(AsyncResult.isWaiting)).pipe(blockingFailure, Option.getOrThrow, isDeniedCause))
 			yield* Queue.offer(next, 'authorized')
 			assert.strictEqual(Option.getOrThrow(AsyncResult.value(yield* pane.until(AsyncResult.isSuccess))), 'authorized')
 		})
@@ -215,9 +230,9 @@ it.effect(
 			{startImmediately: true}
 		)
 		const original = registry.get(shell.credentials)
-		const sourceAtom = shell.stream(Answering, (_call, _get, generation) =>
+		const sourceAtom = (yield* shell.stream(Answering, Answer, (_call, _get, generation) =>
 			generation === original ? Stream.concat(Stream.succeed('private'), Stream.never) : Stream.never
-		)
+		))({part: 'value'})
 		const wrappedAtom = Atom.readable(get => get(sourceAtom))
 		yield* AtomRegistry.mount(registry, wrappedAtom)
 		assert.strictEqual(yield* AtomRegistry.getResult(registry, wrappedAtom), 'private')
@@ -237,13 +252,12 @@ it.effect(
 		const registry = Context.get(services, AtomRegistry.AtomRegistry)
 		yield* AtomRegistry.getResult(registry, shell.account)
 		const dropped = MutableRef.make(false)
-		const readAtom = shell.stream(Answering, (call, _get, generation) =>
+		const readAtom = (yield* shell.stream(Answering, Answer, (call, _get, generation) =>
 			Stream.suspend(() => {
 				if (!MutableRef.getAndSet(dropped, true)) return Stream.fail(CLOSED)
 				return Stream.concat(Stream.succeed(`${call} ${generation}`), Stream.never)
 			})
-		)
-		yield* shell.trackRead(readAtom)
+		))({part: 'value'})
 		yield* AtomRegistry.mount(registry, readAtom)
 		yield* TestClock.adjust('1 second')
 		assert.strictEqual(yield* AtomRegistry.getResult(registry, readAtom), 'answer 0')
@@ -267,7 +281,9 @@ it.effect(
 					MutableRef.get(refused)
 						? Effect.fail(AuthError.make({message: 'Not allowed', reason: 'Refused'}))
 						: Effect.as(answers.await, Account.make(Struct.assign(DEVELOPER, {signOut: false})))
-				)
+				),
+				{},
+				{leavesForSignIn: true}
 			)
 		)
 		const shell = Context.get(services, Shell)
@@ -275,11 +291,11 @@ it.effect(
 		yield* AtomRegistry.getResult(registry, shell.account)
 		const ended = yield* Deferred.make<never>()
 		const original = registry.get(shell.credentials)
-		const readAtom = shell.stream(Answering, (call, _get, generation) =>
+		const readAtom = (yield* shell.stream(Answering, Answer, (call, _get, generation) =>
 			generation === original
 				? Stream.concat(Stream.succeed(call), Stream.fromEffect(Deferred.await(ended)))
 				: Stream.never
-		)
+		))({part: 'value'})
 		yield* AtomRegistry.mount(registry, readAtom)
 		yield* AtomRegistry.getResult(registry, readAtom)
 
@@ -302,7 +318,6 @@ it.effect(
 		const signInAsked = AuthError.make({message: 'Sign in first', reason: 'SignIn'})
 		const outside = MutableRef.make(false)
 		const opened = MutableRef.make(0)
-		const drops = MutableRef.make(0)
 		const disk = MutableHashMap.empty<SnapshotEntry, string>()
 		const ended = yield* Deferred.make<never, AuthError>()
 		const services = yield* Layer.build(
@@ -322,16 +337,13 @@ it.effect(
 		const registry = Context.get(services, AtomRegistry.AtomRegistry)
 		yield* AtomRegistry.getResult(registry, shell.account)
 		yield* shell.snapshot(Schema.String).save(0, 'answer')
-		const readAtom = shell.stream(
-			Answering,
-			call =>
-				Stream.suspend(() => {
-					MutableRef.increment(opened)
-					if (MutableRef.get(outside)) return Stream.fail(signInAsked)
-					return Stream.concat(Stream.succeed(call), Stream.fromEffect(Deferred.await(ended)))
-				}),
-			() => Effect.sync(() => MutableRef.increment(drops))
-		)
+		const readAtom = (yield* shell.stream(Answering, Answer, call =>
+			Stream.suspend(() => {
+				MutableRef.increment(opened)
+				if (MutableRef.get(outside)) return Stream.fail(signInAsked)
+				return Stream.concat(Stream.succeed(call), Stream.fromEffect(Deferred.await(ended)))
+			})
+		))({part: 'value'})
 		yield* AtomRegistry.mount(registry, readAtom)
 		assert.strictEqual(yield* AtomRegistry.getResult(registry, readAtom), 'answer')
 
@@ -355,7 +367,6 @@ it.effect(
 		shell.check()
 		yield* AtomRegistry.toStream(registry, readAtom).pipe(Stream.filter(AsyncResult.isSuccess), Stream.runHead)
 		assert.strictEqual(MutableRef.get(opened), Number.increment(asked))
-		assert.strictEqual(MutableRef.get(drops), 0)
 	})
 )
 

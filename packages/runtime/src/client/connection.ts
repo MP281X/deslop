@@ -4,7 +4,6 @@ import {
 	Deferred,
 	Duration,
 	Effect,
-	FiberSet,
 	HashMap,
 	Latch,
 	Layer,
@@ -18,7 +17,7 @@ import {
 } from 'effect'
 import type {Scope} from 'effect'
 
-import {RpcClient, RpcClientError, RpcMessage, RpcSerialization} from 'effect/rpc'
+import {RpcClient, RpcClientError} from 'effect/rpc'
 import {Socket} from 'effect/socket'
 
 import {Reopened} from '#shared/rpc.ts'
@@ -26,13 +25,10 @@ import {Reopened} from '#shared/rpc.ts'
 // Calls back until its scope closes when a connection may have died unheard: the app or page is back in front, or the network is another one. It calls in the event itself, before whatever else the return has the app ask for.
 export type Wakes = (wake: () => void) => Effect.Effect<void, never, Scope.Scope>
 
-// How long a connection has to answer after a wake: half a second, several round trips on mobile data, and short enough that its replacement still answers within the second. Counted in steps, as an app that wakes is busy, and an answer that waits for it is none too late.
-const PROOF = Effect.repeat(Effect.sleep('100 millis'), {times: 4})
-
 // How long a request waits out a connection in doubt before the server counts as out of reach.
 const HOLD = Duration.seconds(2)
 
-const silent = Socket.SocketReadError.make({cause: 'No answer after a wake'})
+const silent = Socket.SocketReadError.make({cause: 'Connection replaced on wake'})
 
 // No connection opened, so a write that meets it changed nothing.
 const unopened = Socket.SocketOpenError.make({cause: 'Waiting to connect again', kind: 'Unknown'})
@@ -40,35 +36,23 @@ const unopened = Socket.SocketOpenError.make({cause: 'Waiting to connect again',
 // `Opening` only until the first attempt ends.
 const Line = Schema.Literals(['Down', 'Open', 'Opening'])
 
-// The RPC client's socket, which reopens after a drop. A wake has the open connection prove that it lives, or replaces it; one that is down connects at once instead of waiting its turn. What is asked meanwhile is held, so nothing goes out on a dead connection.
+// The RPC client's socket, which reopens after a drop. A wake replaces the socket immediately. What is asked meanwhile is held, so nothing goes out on a dead connection.
 export function layerConnection(wakes: Wakes) {
 	return Layer.effectContext(
 		Effect.gen(function* () {
 			const socket = yield* Socket.Socket
-			const serialization = yield* RpcSerialization.RpcSerialization
 			const settled = Latch.makeUnsafe(false)
-			const run = yield* FiberSet.makeRuntime()
 			const state = {
-				// Pongs heard on this connection and pings sent, which the server answers in turn.
-				answered: 0,
-				asked: 0,
 				// Ends the connection, or the attempt under way.
 				dead: Deferred.makeUnsafe<never, Socket.SocketError>(),
 				// Whether the next attempt goes at once, as the first one and those after a wake do.
 				eager: true,
 				line: Line.make('Opening'),
 				opened: Deferred.makeUnsafe<void>(),
-				// The ping whose answer settles a wake.
-				proof: 0,
 				// The client of each request sent and not answered yet, by the request's id.
 				sent: HashMap.empty<number | string, number>(),
 				tries: 0,
 				woken: Deferred.makeUnsafe<void>()
-			}
-
-			function settle() {
-				state.eager = false
-				settled.openUnsafe()
 			}
 
 			// Every client drops at once when a server restarts, so each comes back at a moment of its own.
@@ -91,28 +75,6 @@ export function layerConnection(wakes: Wakes) {
 				writer: socket.writer
 			})
 
-			const counted = RpcSerialization.RpcSerialization.of({
-				...serialization,
-				// Called anew for each connection.
-				makeUnsafe(options) {
-					const parser = serialization.makeUnsafe(options)
-					state.answered = 0
-					state.asked = 0
-					return {
-						decode(bytes) {
-							const frames = parser.decode(bytes)
-							state.answered += Array.countBy(frames, Predicate.isTagged('Pong'))
-							if (state.line === 'Open' && state.answered >= state.proof) settle()
-							return frames
-						},
-						encode(frame) {
-							if (Predicate.isTagged(frame, 'Ping')) state.asked += 1
-							return parser.encode(frame)
-						}
-					}
-				}
-			})
-
 			// Nothing connects any more, so whoever waits is told.
 			yield* Effect.addFinalizer(() =>
 				Effect.sync(() => {
@@ -128,13 +90,11 @@ export function layerConnection(wakes: Wakes) {
 				retryPolicy: Schedule.forever
 			}).pipe(
 				Effect.provideService(Socket.Socket, guarded),
-				Effect.provideService(RpcSerialization.RpcSerialization, counted),
 				Effect.provideService(RpcClient.ConnectionHooks, {
 					onConnect: Effect.sync(() => {
 						state.line = 'Open'
-						state.proof = 0
 						state.tries = 0
-						settle()
+						settled.openUnsafe()
 						Deferred.doneUnsafe(state.opened, Effect.void)
 						state.opened = Deferred.makeUnsafe()
 					}),
@@ -146,25 +106,15 @@ export function layerConnection(wakes: Wakes) {
 				})
 			)
 
-			const ask = Effect.ignore(protocol.send(0, RpcMessage.constPing), {
-				log: 'Warn',
-				message: 'The connection could not be asked whether it lives'
-			})
 			yield* wakes(() => {
-				const open = state.line === 'Open'
-				const proving = open && state.eager
+				// Stop sends in the event itself. Fail only requests on the retired socket, never replay them.
 				settled.closeUnsafe()
 				state.eager = true
 				state.tries = 0
-				state.proof = Number.increment(state.asked)
-				// Taken first: the attempt a wake starts is not the one it replaces.
-				const reason = open ? silent : unopened
-				const replace = Deferred.fail(state.dead, Socket.SocketError.make({reason}))
+				const reason = state.line === 'Open' ? silent : unopened
+				Deferred.doneUnsafe(state.dead, Effect.fail(Socket.SocketError.make({reason})))
 				Deferred.doneUnsafe(state.woken, Effect.void)
 				state.woken = Deferred.makeUnsafe()
-				if (open) run(ask)
-				// A second wake, as when the network comes back just after the app, asks again but gives no more time.
-				if (!proving) run(open ? Effect.raceFirst(settled.await, Effect.andThen(PROOF, replace)) : replace)
 			})
 
 			return Context.add(

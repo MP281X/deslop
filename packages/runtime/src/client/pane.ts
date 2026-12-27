@@ -5,6 +5,7 @@ import {AsyncResult} from 'effect/reactivity'
 import {inZone, updateToRead} from '@deslop/components/format'
 import {LOADING, PaneRead, READY} from '@deslop/components/panes'
 
+import {expired, noAccess} from '#client/account.ts'
 import {blockingFailure, isDropped, isOutage, isOutdated} from '#client/live-stream.ts'
 import {outsideTailnet} from '#client/sign-out.ts'
 import {isSavedRead, liveCause} from '#client/snapshot.ts'
@@ -18,7 +19,10 @@ export type Read = AsyncResult.AsyncResult<unknown, unknown>
 export function readCause(cause: Cause.Cause<unknown>, app: string) {
 	if (isOutdated(cause)) return updateToRead(app)
 	const error = Cause.squash(cause)
-	if (Equal.equals(error, outsideTailnet)) return outsideTailnet.message
+	const reason = Option.getOrUndefined(
+		Array.findFirst([outsideTailnet, expired, noAccess], item => Equal.equals(error, item))
+	)
+	if (Predicate.isNotUndefined(reason)) return reason.message
 	if (isDropped(error)) return `${app} can’t be reached.`
 	return pipe(
 		Option.liftPredicate(error, Predicate.hasProperty('message')),

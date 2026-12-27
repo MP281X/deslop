@@ -1,13 +1,30 @@
 import {assert, it} from '@effect/vitest'
 
-import {Array, Cause, Effect, MutableRef, Number, Option, Ref, Result, Schema, Stream, Struct, pipe} from 'effect'
+import {
+	Array,
+	Cause,
+	Effect,
+	Layer,
+	Function,
+	MutableRef,
+	Number,
+	Option,
+	Ref,
+	Result,
+	Schema,
+	Stream,
+	Struct,
+	pipe
+} from 'effect'
 import type {Tracer} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 import {RpcClientError} from 'effect/rpc'
 import {TestClock} from 'effect/testing'
+// oxlint-disable-next-line @deslop/lint/test-boundaries -- exercises transport retry on the query fiber, without a UI
+import {Query} from 'effect/ui'
 
-import {blockingFailure, isDeniedCause, isLive, isOutdated, keepValueThroughOutages} from './live-stream.ts'
+import {blockingFailure, isDeniedCause, isOutdated, liveStream, watchQuery} from './live-stream.ts'
 
 import {AuthError} from '#shared/auth.ts'
 import {NoteCall} from '#shared/rpc.ts'
@@ -20,35 +37,41 @@ const unavailable = AuthError.make({message: 'Gateway is down', reason: 'Unavail
 const denied = AuthError.make({message: 'Not allowed', reason: 'Refused'})
 const dropped = Stream.fail(unavailable)
 
-const openRead = Effect.fnUntraced(function* (
-	attempts: readonly Read[],
-	before: AsyncResult.AsyncResult<string, AuthError> = AsyncResult.initial()
-) {
-	const current = MutableRef.make(before)
-	const state = {
-		self: () => Option.some(MutableRef.get(current)),
-		setSelf: (result: AsyncResult.AsyncResult<string, AuthError>) => MutableRef.set(current, result)
-	}
-	yield* keepValueThroughOutages(
-		state,
-		Stream.unwrap(
-			pipe(
-				yield* Ref.make(0),
-				Ref.getAndUpdate(Number.increment),
-				Effect.map(index => Option.getOrThrow(Array.get(attempts, index)))
+class Items extends Query.StreamService<Items>()('Test/Items', {error: AuthError, success: Schema.String}) {}
+
+const openRead = Effect.fnUntraced(function* (attempts: readonly Read[]) {
+	const attempt = yield* Ref.make(0)
+	const services = yield* Layer.build(
+		Layer.merge(
+			Query.layer({idleTimeToLive: 0}),
+			Items.toLayer(() =>
+				pipe(
+					attempt,
+					Ref.getAndUpdate(Number.increment),
+					Effect.map(index => Option.getOrThrow(Array.get(attempts, index))),
+					Stream.unwrap,
+					liveStream(Items.peek({}))
+				)
 			)
 		)
-	).pipe(
-		Stream.runForEach(value => Effect.sync(() => state.setSelf(AsyncResult.success(value)))),
+	)
+	yield* watchQuery(Items.changes({}), Items.invalidate({}), Function.constFalse).pipe(
+		Stream.runDrain,
+		Effect.provideContext(services),
 		Effect.forkChild({startImmediately: true})
 	)
-	return () => MutableRef.get(current)
+
+	yield* TestClock.adjust('0 millis')
+	return {
+		read: Effect.provideContext(Items.peek({}), services),
+		retry: Effect.provideContext(Items.invalidate({}), services)
+	}
 })
 
 it.effect(
 	'keeps the last value through an outage, saying so only after two seconds, and starts over after an answer',
 	Effect.fnUntraced(function* () {
-		const read = yield* openRead([
+		const items = yield* openRead([
 			Stream.concat(Stream.make('kept'), unavailable.pipe(Effect.fail, Effect.delay('1 second'), Stream.fromEffect)),
 			dropped,
 			dropped,
@@ -58,20 +81,20 @@ it.effect(
 		])
 
 		yield* TestClock.adjust('2 seconds')
-		assert.strictEqual(read()._tag, 'Success')
-		assert.strictEqual(Option.getOrThrow(AsyncResult.value(read())), 'kept')
+		assert.strictEqual((yield* items.read)._tag, 'Success')
+		assert.strictEqual(Option.getOrThrow(AsyncResult.value(yield* items.read)), 'kept')
 
 		yield* TestClock.adjust('1 second')
-		const outage = read()
+		const outage = yield* items.read
 		assert.strictEqual(outage._tag, 'Failure')
 		assert.strictEqual(Option.getOrThrow(AsyncResult.value(outage)), 'kept')
 		assert.isTrue(Option.isNone(blockingFailure(outage)))
 
 		yield* TestClock.adjust('1 second')
-		assert.strictEqual(read()._tag, 'Success')
-		assert.strictEqual(Option.getOrThrow(AsyncResult.value(read())), 'fresh')
+		assert.strictEqual((yield* items.read)._tag, 'Success')
+		assert.strictEqual(Option.getOrThrow(AsyncResult.value(yield* items.read)), 'fresh')
 		yield* TestClock.adjust('1 second')
-		assert.strictEqual(read()._tag, 'Success')
+		assert.strictEqual((yield* items.read)._tag, 'Success')
 	})
 )
 
@@ -176,38 +199,40 @@ it.effect(
 )
 
 it.effect(
-	'a refusal clears kept data and, asked again, stays blocking through three failed tries until the stream answers',
+	'a refusal blocks the held answer and a retry stays blocked through drops until the next answer',
 	Effect.fnUntraced(function* () {
-		const refused = yield* openRead([
-			Stream.concat(Stream.make('kept'), denied.pipe(Effect.fail, Effect.delay('1 second'), Stream.fromEffect))
+		const items = yield* openRead([
+			Stream.concat(Stream.make('kept'), denied.pipe(Effect.fail, Effect.delay('1 second'), Stream.fromEffect)),
+			dropped,
+			dropped,
+			Stream.make('fresh')
 		])
-		assert.strictEqual(Option.getOrThrow(AsyncResult.value(refused())), 'kept')
+		yield* TestClock.adjust('50 millis')
+		assert.deepStrictEqual(AsyncResult.value(yield* items.read), Option.some('kept'))
 		yield* TestClock.adjust('1 second')
-		assert.isTrue(Option.isNone(AsyncResult.value(refused())))
-		assert.isTrue(refused().pipe(blockingFailure, Option.getOrThrow, isDeniedCause))
-
-		const read = yield* openRead([dropped, dropped, dropped, Stream.make('fresh')], refused())
-		yield* TestClock.adjust('2 seconds')
-		assert.isTrue(read().pipe(blockingFailure, Option.getOrThrow, isDeniedCause))
-
+		assert.isTrue((yield* items.read).pipe(blockingFailure, Option.getOrThrow, isDeniedCause))
+		yield* items.retry
 		yield* TestClock.adjust('1 second')
-		assert.strictEqual(read()._tag, 'Success')
-		assert.strictEqual(Option.getOrThrow(AsyncResult.value(read())), 'fresh')
+		assert.isTrue((yield* items.read).pipe(blockingFailure, Option.getOrThrow, isDeniedCause))
+		yield* TestClock.adjust('1 second')
+		assert.deepStrictEqual(AsyncResult.value(yield* items.read), Option.some('fresh'))
 	})
 )
 
 it.effect(
-	'asked anew, an outage found earlier shows again only once it lasts',
+	'a reconnect keeps the last answer waiting while a brief outage mends',
 	Effect.fnUntraced(function* () {
-		const outage = AsyncResult.failure<string, AuthError>(Cause.fail(unavailable), {
-			previousSuccess: Option.some(AsyncResult.success('kept'))
-		})
-		const read = yield* openRead([dropped, dropped, dropped], outage)
-		assert.strictEqual(read()._tag, 'Success')
-		assert.isFalse(isLive(read()))
-		yield* TestClock.adjust('2 seconds')
-		assert.strictEqual(read()._tag, 'Failure')
-		assert.strictEqual(Option.getOrThrow(AsyncResult.value(read())), 'kept')
+		const items = yield* openRead([
+			Stream.concat(Stream.make('kept'), dropped),
+			dropped,
+			Stream.concat(Stream.make('new'), Stream.never)
+		])
+		yield* TestClock.adjust('1 second')
+		assert.isTrue((yield* items.read).waiting)
+		assert.deepStrictEqual(AsyncResult.value(yield* items.read), Option.some('kept'))
+		yield* TestClock.adjust('1 second')
+		assert.isFalse((yield* items.read).waiting)
+		assert.deepStrictEqual(AsyncResult.value(yield* items.read), Option.some('new'))
 	})
 )
 
@@ -215,16 +240,16 @@ it.effect(
 	'reopens a read that failed for good after 2 seconds, then 4, and never after a refusal',
 	Effect.fnUntraced(function* () {
 		const failed = Stream.fail(AuthError.make({message: 'Broken', reason: 'Invalid'}))
-		const read = yield* openRead([failed, failed, Stream.make('back')])
+		const items = yield* openRead([failed, failed, Stream.make('back')])
 
 		yield* TestClock.adjust('2 seconds')
-		assert.strictEqual(read()._tag, 'Failure')
+		assert.strictEqual((yield* items.read)._tag, 'Failure')
 		yield* TestClock.adjust('4 seconds')
-		assert.strictEqual(Option.getOrThrow(AsyncResult.value(read())), 'back')
+		assert.strictEqual(Option.getOrThrow(AsyncResult.value(yield* items.read)), 'back')
 
 		const refused = yield* openRead([Stream.fail(denied), Stream.make('never')])
 		yield* TestClock.adjust('1 minute')
-		assert.isTrue(Option.exists(blockingFailure(refused()), isDeniedCause))
+		assert.isTrue(Option.exists(blockingFailure(yield* refused.read), isDeniedCause))
 	})
 )
 

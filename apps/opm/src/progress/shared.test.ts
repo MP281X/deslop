@@ -21,16 +21,15 @@ import {Atom, AtomRegistry} from 'effect/reactivity'
 import {SqlClient} from 'effect/sql'
 
 import {layerMemoryStore} from '@deslop/runtime/server/store'
-import {UserId} from '@deslop/runtime/shared/auth'
 
 import {unsentWrites} from './screen.ts'
-import {givenBack, recorded, stillUnsent, turnedAt, withUnsent} from './shared.ts'
+import {recorded, stillUnsent, turnedAt, withUnsent} from './shared.ts'
 import type {Unsent} from './shared.ts'
 
 import {makeCatalogue} from '#chapters/catalogue.ts'
 import {ChapterNumber, Position, ProgressPoint, ReadingSave, keyOf, readingAt} from '#chapters/contract.ts'
 import {Chapters} from '#chapters/server.ts'
-import {PlannedTurn, SavedChapters, placesOf, readTime} from '#chapters/shared.ts'
+import {PlannedTurn, placesOf, readTime} from '#chapters/shared.ts'
 import type {Places} from '#chapters/shared.ts'
 
 const key = keyOf({number: ChapterNumber.make(240), series: 'manga'})
@@ -111,12 +110,12 @@ it('keeps one place for each chapter, still finished after turning back, and lea
 })
 
 it.effect(
-	'keeps an unsent place through a saved copy',
+	'keeps an unsent place in the outbox independently of the view',
 	Effect.fnUntraced(function* () {
-		const Json = Schema.fromJsonString(SavedChapters)
+		const Json = Schema.fromJsonString(Schema.Array(ReadingSave))
 		const unsent = Array.fromIterable(HashMap.values(read(HashMap.empty(), LAST_SEEN, [5])))
-		const copy = SavedChapters.make({catalogue: Option.none(), manifests: [], progress: Option.none(), unsent})
-		assert.deepStrictEqual(yield* Effect.flatMap(Schema.encodeEffect(Json)(copy), Schema.decodeEffect(Json)), copy)
+
+		assert.deepStrictEqual(yield* Effect.flatMap(Schema.encodeEffect(Json)(unsent), Schema.decodeEffect(Json)), unsent)
 	})
 )
 
@@ -283,22 +282,4 @@ it.layer(layer)(test => {
 			assert.deepStrictEqual(MutableRef.get(sent), [1, 2, 0])
 		})
 	)
-})
-
-function letIn(reader: UserId, generation: number) {
-	return {generation, outside: false, reader: Option.some(reader), unsent: HashMap.empty()}
-}
-
-it('places read off the tailnet go back to the person who read them, and to nobody else', () => {
-	const unsent = read(HashMap.empty(), LAST_SEEN, [5])
-	const reader = UserId.make('github:1')
-	const start = {generation: 0, owner: Option.some(reader), unsent: Option.none()}
-	const [left] = givenBack(start, {generation: 0, outside: true, reader: Option.none(), unsent})
-	const [signingIn] = givenBack(left, {generation: 1, outside: false, reader: Option.none(), unsent: HashMap.empty()})
-	assert.deepStrictEqual(givenBack(signingIn, letIn(reader, 1))[1], [unsent])
-	assert.deepStrictEqual(givenBack(signingIn, letIn(UserId.make('github:2'), 1))[1], [])
-	// Back on the tailnet the sign-in never changed, so they are still there, until one that was under way starts anew.
-	const [back, none] = givenBack(left, {...letIn(reader, 0), unsent})
-	assert.deepStrictEqual(none, [])
-	assert.deepStrictEqual(givenBack(back, letIn(reader, 1))[1], [unsent])
 })

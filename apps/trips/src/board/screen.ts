@@ -2,6 +2,7 @@ import type {Scope} from 'effect'
 import {Array, Cause, Context, Effect, Equivalence, Filter, Function, Layer, Option, Stream, Struct, pipe} from 'effect'
 
 import {AsyncResult, Atom, AtomRegistry, AtomRpc} from 'effect/reactivity'
+import {Query, UiRpc} from 'effect/ui'
 
 import {isDropped, isLive} from '@deslop/runtime/client/live-stream'
 import {unsent} from '@deslop/runtime/client/protocol'
@@ -56,6 +57,11 @@ export class Handset extends Context.Service<
 	}
 >()('@deslop/trips/board/screen/Handset') {}
 
+export class Rides extends Query.StreamService<Rides>()(
+	'Trips/Rides',
+	UiRpc.schemas({group: RpcContracts, tag: 'rides.watch'})
+) {}
+
 export class TripsReads extends Context.Service<TripsReads>()('@deslop/trips/board/screen/TripsReads', {
 	make: Effect.gen(function* () {
 		const shell = yield* Shell
@@ -67,7 +73,7 @@ export class TripsReads extends Context.Service<TripsReads>()('@deslop/trips/boa
 		}) {}
 
 		const ownerAtom = Atom.map(shell.account, result => Option.map(AsyncResult.value(result), Struct.get('id')))
-		const live = shell.stream(Client, call => call('rides.watch', undefined))
+		const live = (yield* shell.stream(Client, Rides, call => call('rides.watch', undefined)))({})
 		yield* shell.connect(Client)
 		// The whole board, tickets included, so a pass opens with no connection.
 		const saved = yield* deviceView(shell, Board, TripsRoute, read => read(live))

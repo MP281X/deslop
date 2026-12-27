@@ -5,6 +5,7 @@ import {Tone} from '@deslop/components/tokens'
 
 import type {TripsScreen} from '#app.ts'
 
+import {atTick} from '#itinerary/screen.ts'
 import type {Itinerary, TripDay} from '#itinerary/screen.ts'
 import type {Leg} from '#itinerary/shared.ts'
 import {CHECK_DEPARTURE, paceOf} from '#journey/shared.ts'
@@ -244,16 +245,12 @@ function lineRide(
 }
 
 // The travel days as the page draws them, each a line of its own: the ones to come, soonest first, or the ones travelled, newest first.
-export function tripLines(board: Itinerary, now: DateTime.Utc, options: {readonly past: boolean}) {
+export const tripLines = atTick((board: Itinerary, now, options: {readonly past: boolean}) => {
 	const days = options.past ? board.behind : board.ahead
-	const services = Array.flatMap(days, day => Array.map(day.legs, serviceOf))
+	const services = pipe(days, Array.flatMap(Struct.get('legs')), Array.groupBy(serviceOf))
 	const lines = Array.map(days, day => {
 		const rides = Array.map(day.legs, (leg, index) =>
-			lineRide(day, leg, index, {
-				...options,
-				now,
-				twin: Array.countBy(services, service => service === serviceOf(leg)) > 1
-			})
+			lineRide(day, leg, index, {now, ...options, twin: (services[serviceOf(leg)]?.length ?? 0) > 1})
 		)
 		return {date: Array.headNonEmpty(rides).date, id: day.id, rides}
 	})
@@ -264,7 +261,7 @@ export function tripLines(board: Itinerary, now: DateTime.Utc, options: {readonl
 		const date = Option.orElse(line.date, () => Option.as(before, 'Today'))
 		return {...line, date: Option.filter(date, said => !Option.contains(before, said))}
 	})
-}
+})
 
 // The lines by travel day: two bookings of one day stand together, under its date.
 export function dayLines(lines: readonly TripLine[]) {

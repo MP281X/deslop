@@ -7,18 +7,18 @@ import {Command} from 'effect/ui'
 import {WriteError} from '@deslop/runtime/client/protocol'
 import {AuthError} from '@deslop/runtime/shared/auth'
 
-import {Handset, TripsReads} from './board/screen.ts'
+import {Handset, TripsReads, Rides} from './board/screen.ts'
 
 import {DocumentId, RideId, RidesError} from '#rides/contract.ts'
 
-export const RidesReadFailure = Schema.Union([
+export const RidesReadFailure = Rides.error
+export const WriteFailure = Schema.Union([
+	WriteError,
 	AuthError,
 	RidesError,
 	RpcClientError.RpcClientError,
 	Schema.declare(Cause.isNoSuchElementError)
 ])
-
-export const WriteFailure = Schema.Union([RidesReadFailure, WriteError])
 
 export type WriteCause = typeof WriteCause.Type
 export const WriteCause = Schema.Cause(WriteFailure, Schema.Defect())

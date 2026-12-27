@@ -47,13 +47,6 @@ export function layerWebShell(name: string, options: {readonly telemetry?: false
 						},
 						{signal}
 					)
-					addEventListener(
-						'storage',
-						event => {
-							if (session.isMarked(event)) run(askAnew)
-						},
-						{signal}
-					)
 					addEventListener('offline', account.recheck, {signal})
 					yield* pageWakes(account.retry)
 				})

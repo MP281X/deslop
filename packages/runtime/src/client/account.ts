@@ -1,12 +1,13 @@
 import {
-	Array,
-	Cause,
 	Clock,
+	Function,
+	Predicate,
 	Effect,
-	Equal,
+	Number,
+	Schema,
+	Struct,
 	MutableRef,
 	Option,
-	Predicate,
 	Result,
 	Schedule,
 	Semaphore,
@@ -19,14 +20,15 @@ import type {Headers, HttpClientResponse} from 'effect/http'
 import {AsyncResult, Atom} from 'effect/reactivity'
 import type {AtomRegistry} from 'effect/reactivity'
 
-import {accountState} from '#client/account-state.ts'
-import {isOutOfReach} from '#client/live-stream.ts'
+import {isOutOfReach, isRefusal} from '#client/live-stream.ts'
 import {trackOutage} from '#client/outage.ts'
 import {outsideTailnet} from '#client/sign-out.ts'
+import {deviceSnapshots} from '#client/snapshot.ts'
 import type {SnapshotHostOptions} from '#client/snapshot.ts'
-import {AuthError, isDenied, isSignInAsked, outageUnlessRefused} from '#shared/auth.ts'
+import {AuthError, isDenied, outageUnlessRefused} from '#shared/auth.ts'
 import {fetchDecoded, okJson} from '#shared/fetch.ts'
 import {ACCOUNT_PATH, Account} from '#shared/schema.ts'
+import {FirstValueSink} from '#shared/telemetry.ts'
 import type {FirstValue} from '#shared/telemetry.ts'
 
 // Both clients distinguish a refusal from an outage, which must keep retrying.
@@ -58,276 +60,335 @@ export type AccountHost<R = never> = {
 	readonly snapshot: SnapshotHostOptions
 }
 
-export function accountLifecycle(host: AccountHost, registry: AtomRegistry.AtomRegistry, forgetReads: () => void) {
-	const state = accountState(host, registry, forgetReads)
-
-	const refuse = Effect.fnUntraced(function* (error: AuthError, kept: Option.Option<Account>) {
-		const failed = AsyncResult.failure<Account, AuthError>(Cause.fail(error))
-		const before = Option.filter(AsyncResult.error(registry.get(state.currentAtom)), isDenied)
-		// Whoever is let in after a refusal starts anew, whatever outage came between.
-		if (!isDenied(error)) {
-			if (Option.isSome(before)) return
-			registry.set(
-				state.currentAtom,
-				pipe(
-					kept,
-					Option.filter(() => !registry.get(state.blockedAtom)),
-					Option.match({onNone: () => failed, onSome: AsyncResult.success})
-				)
-			)
-			return
-		}
-		// Asked again while the sign-in screen waits, and told the same: only what a clear left goes, and a sign-in under way still counts.
-		if (Option.exists(before, old => Equal.equals(old, error))) {
-			if (!Option.contains(yield* Effect.option(state.kept), Option.none())) yield* state.clearLeft
-			return
-		}
-		if (Option.isSome(kept) || MutableRef.get(state.copyAllowed)) state.verify()
-		const expected = registry.get(state.credentialsAtom)
-		yield* state.clearCopy
-		if (!state.isCurrent(expected)) return
-		Atom.batch(() => {
-			registry.set(state.verifyingAtom, false)
-			registry.set(state.currentAtom, failed)
-		})
-	})
-
-	const approve = Effect.fnUntraced(function* (answer: Account, kept: Option.Option<Account>, timing: FirstValue) {
-		const replaces = Option.exists(kept, old => old.id !== answer.id || old.signOut !== answer.signOut)
-		const others = yield* Effect.option(state.holdsOthers(answer.id))
-		const differentCopy = Option.contains(others, true)
-		const admitted = Option.exists(AsyncResult.error(registry.get(state.currentAtom)), isDenied)
-		if (replaces || admitted || differentCopy) state.verify()
-		const expected = registry.get(state.credentialsAtom)
-		const left = yield* replaces || differentCopy ? state.clearCopy : Effect.succeedNone
-		if (!state.isCurrent(expected)) return
-		Atom.batch(() => {
-			MutableRef.set(state.confirmed, Option.some(answer))
-			// A copy that could not be read or cleared is asked for its owner again.
-			if (Option.isSome(others) && Option.isNone(left)) MutableRef.set(state.copiedFrom, Option.some(answer.id))
-			registry.set(state.currentAtom, AsyncResult.success(answer))
-			registry.set(state.verifyingAtom, false)
-		})
-		if (!Option.contains(MutableRef.get(state.measured), expected)) {
-			MutableRef.set(state.measured, Option.some(expected))
-			yield* host.recordFirstValue(timing)
-		}
-	})
-
+const changed = AuthError.make({message: 'The account changed. Try again.', reason: 'Refused'})
+const failedClear = AuthError.make({message: 'Could not clear offline data on this device.', reason: 'Unavailable'})
+export const expired = AuthError.make({message: 'Your session expired. Sign in again.', reason: 'Unavailable'})
+export const noAccess = AuthError.make({message: 'This account no longer has access.', reason: 'Unavailable'})
+export function accountLifecycle(host: AccountHost, registry: AtomRegistry.AtomRegistry) {
+	const browser = host.leavesForSignIn
+	const snapshots = deviceSnapshots(host.snapshot)
+	const departures = MutableRef.make(0)
+	const recover = Effect.mapError(snapshots.recover, () => failedClear)
+	const commits = Semaphore.makeUnsafe(1)
+	const credentialsAtom = Atom.keepAlive(Atom.make(0))
+	const changingAtom = Atom.keepAlive(Atom.make(false))
+	const verifyingAtom = Atom.keepAlive(Atom.make(false))
+	const reachableAtom = Atom.keepAlive(Atom.make(true))
+	const warningAtom = Atom.keepAlive(Atom.make(Option.none<AuthError>()))
+	const outsideAtom = Atom.readable(get => Option.isSome(get(warningAtom)))
+	const currentAtom = Atom.keepAlive(Atom.make<AsyncResult.AsyncResult<Account, AuthError>>(AsyncResult.initial(true)))
+	const blockedAtom = Atom.readable(
+		get => get(changingAtom) || get(verifyingAtom) || Option.exists(AsyncResult.error(get(currentAtom)), isDenied)
+	)
+	const connectionAtom = Atom.keepAlive(Atom.make(0))
+	const checking = MutableRef.make(Option.none<number>())
+	const measured = MutableRef.make(-1)
 	const misses = trackOutage()
+	const reopened = MutableRef.make(Option.none<boolean>())
 
-	const settle = Effect.fnUntraced(function* (
-		answer: Result.Result<Account, AuthError>,
-		options: {readonly keptOutside: boolean},
-		timing: FirstValue
-	) {
-		const error = Result.getFailure(answer)
-		// Outside until an answer says otherwise: a request that got none tells nothing of it.
-		const outside =
-			options.keptOutside || (registry.get(state.outsideAtom) && Option.exists(error, Predicate.not(isDenied)))
-		const out = outside || Option.exists(error, isOutOfReach)
-		if (!out) misses.answered()
-		const lasts = out && misses.missed(timing.start, timing.end)
-		// Someone let in reads on, so a miss as the network comes back is no outage yet, nor the end of one. Nobody known has a saved copy to wait for.
-		const known = AsyncResult.isSuccess(registry.get(state.currentAtom))
-		Atom.batch(() => {
-			registry.set(state.outsideAtom, outside)
-			if (!out || !known || lasts || outside) registry.set(state.reachableAtom, !out)
-		})
-
-		const kept = AsyncResult.value(registry.get(state.currentAtom))
-		yield* Result.match(answer, {
-			onFailure: failure => refuse(failure, kept),
-			onSuccess: account => approve(account, kept, timing)
-		})
+	function active(expected: number) {
+		return registry.get(credentialsAtom) === expected && !registry.get(changingAtom)
+	}
+	function advance() {
+		MutableRef.set(reopened, Option.none())
+		registry.set(currentAtom, AsyncResult.initial(true))
+		registry.set(warningAtom, Option.none())
+		registry.update(credentialsAtom, Number.increment)
+	}
+	const writable = Effect.gen(function* () {
+		if (!browser) return yield* recover
+		const account = AsyncResult.value(registry.get(currentAtom))
+		if (Option.isNone(account)) return
+		const owner = yield* Effect.mapError(snapshots.storage.read('session'), () => failedClear)
+		if (!Option.contains(owner, account.value.id)) return yield* changed
 	})
-
-	// Only its waits can be cut short, by a newer check: an answer that arrived is always settled, or a refusal would be lost with it.
-	const checkAccount = Effect.fnUntraced(function* () {
-		if (registry.get(state.changingAtom)) return false
-		const expected = registry.get(state.credentialsAtom)
-		MutableRef.set(state.checking, Option.some(expected))
-		const start = yield* Clock.currentTimeNanos
-		const heard = yield* Effect.result(Effect.interruptible(host.read))
-		const end = yield* Clock.currentTimeNanos
-		return yield* state.commits.withPermit(
-			Effect.gen(function* () {
-				const kept = Result.isFailure(heard) && isSignInAsked(heard.failure) && (yield* state.keeps)
-				if (!state.isCurrent(expected)) return false
-				const answer = kept ? Result.fail(outsideTailnet) : heard
-				const denied = Result.isFailure(answer) && isDenied(answer.failure)
-				yield* settle(
-					answer,
-					{keptOutside: kept},
-					{
-						call: Option.none(),
-						end,
-						kept: Option.none(),
-						method: Option.some('account.read'),
-						name: 'Read.firstValue',
-						start
-					}
-				)
-				// The tailnet may come back and let an iPhone in by itself, so its sign-in screen goes on asking.
-				if (denied) return !host.leavesForSignIn && isSignInAsked(answer.failure)
-				return state.isCurrent(expected) && Result.isFailure(answer)
-			})
+	// The same permit orders local writes and wipes. Never wait for the network under it.
+	function commit<A, E, R>(expected: number, write: Effect.Effect<A, E, R>) {
+		return commits.withPermit(
+			Effect.uninterruptible(
+				Effect.gen(function* () {
+					if (!active(expected) || registry.get(blockedAtom)) return yield* changed
+					yield* writable
+					return yield* write
+				})
+			)
 		)
+	}
+	const kept = Effect.gen(function* () {
+		if (browser) return false
+		if (AsyncResult.isSuccess(registry.get(currentAtom)) || Option.isSome(MutableRef.get(reopened))) return true
+		if (registry.get(credentialsAtom) !== 0) return false
+		// The account may answer before the launch copy. A locked phone is not an empty one.
+		for (const entry of ['copy', 'outbox'] as const) {
+			if (
+				yield* Effect.match(snapshots.storage.read(entry), {onFailure: Function.constTrue, onSuccess: Option.isSome})
+			) {
+				return true
+			}
+		}
+		return false
+	})
+	function why(error: AuthError) {
+		if (error.reason === 'Refused') return noAccess
+		return pipe(
+			AsyncResult.value(registry.get(currentAtom)),
+			Option.map(Struct.get('signOut')),
+			Option.orElse(() => MutableRef.get(reopened)),
+			Option.contains(true)
+		)
+			? expired
+			: outsideTailnet
+	}
+
+	const retire = Effect.suspend(() => {
+		Atom.batch(() => {
+			registry.set(verifyingAtom, true)
+			advance()
+		})
+		return commits.withPermit(snapshots.clear)
+	})
+	const denied = Effect.fnUntraced(function* (error: AuthError, expected: number) {
+		const keep = yield* kept
+		if (!active(expected)) return false
+		if (keep) {
+			const reason = why(error)
+			Atom.batch(() => {
+				registry.set(warningAtom, Option.some(reason))
+				registry.set(reachableAtom, false)
+				if (!AsyncResult.isSuccess(registry.get(currentAtom))) registry.set(currentAtom, AsyncResult.fail(reason))
+			})
+			return true
+		}
+		const refused = Option.exists(AsyncResult.error(registry.get(currentAtom)), isDenied)
+		if (browser && !refused && !registry.get(verifyingAtom)) yield* retire
+		if (registry.get(changingAtom)) return false
+		Atom.batch(() => {
+			registry.set(currentAtom, AsyncResult.fail(error))
+			registry.set(verifyingAtom, false)
+		})
+		return !browser
+	})
+	// Browser profiles can change accounts while a tab is closed. Bind the browser store, not the phone's saved view.
+	const bind = Effect.fnUntraced(function* (account: Account) {
+		const session: string = account.id
+		const found = yield* snapshots.storage.read('session')
+		if (Option.contains(found, session)) return
+		// Browser stores from before the split kept the account with the copy.
+		const copy = yield* snapshots.storage.read('copy')
+		const previous = Option.flatMap(
+			copy,
+			Schema.decodeOption(Schema.fromJsonString(Schema.Struct({key: Schema.Struct({owner: Schema.String})})))
+		)
+		if (Option.isSome(found) || (Option.isSome(copy) && !Option.exists(previous, old => old.key.owner === session))) {
+			yield* retire
+		}
+		yield* snapshots.storage.write('session', session)
+	})
+	const admit = Effect.fnUntraced(function* (account: Account, start: bigint, end: bigint) {
+		const before = registry.get(currentAtom)
+		const previous = AsyncResult.value(before)
+		const refused = Option.exists(AsyncResult.error(before), isDenied)
+		if (browser && !Option.contains(previous, account)) {
+			yield* Effect.catchTag(bind(account), 'SnapshotError', () => retire)
+		}
+		if (registry.get(changingAtom)) return
+		misses.answered()
+		Atom.batch(() => {
+			if (refused) advance()
+			if (registry.get(outsideAtom)) registry.update(connectionAtom, Number.increment)
+			registry.set(reachableAtom, true)
+			registry.set(warningAtom, Option.none())
+			registry.set(verifyingAtom, false)
+			if (!Option.contains(previous, account)) registry.set(currentAtom, AsyncResult.success(account))
+		})
+		const generation = registry.get(credentialsAtom)
+		if (MutableRef.getAndSet(measured, generation) !== generation) {
+			yield* host.recordFirstValue({
+				call: Option.none(),
+				end,
+				kept: Option.none(),
+				method: Option.some('account.read'),
+				name: 'Read.firstValue',
+				start
+			})
+		}
+	})
+	const checkAccount = Effect.fnUntraced(function* () {
+		if (registry.get(changingAtom)) return false
+		const expected = registry.get(credentialsAtom)
+		MutableRef.set(checking, Option.some(expected))
+		const start = yield* Clock.currentTimeNanos
+		const answer = yield* Effect.result(Effect.interruptible(host.read))
+		const end = yield* Clock.currentTimeNanos
+		if (!active(expected)) return false
+		if (Result.isSuccess(answer)) {
+			yield* admit(answer.success, start, end)
+			return false
+		}
+		const before = registry.get(currentAtom)
+		const previous = AsyncResult.value(before)
+		if (isDenied(answer.failure)) return yield* denied(answer.failure, expected)
+		if (isOutOfReach(answer.failure) && (Option.isNone(previous) || misses.missed(start, end))) {
+			registry.set(reachableAtom, false)
+		}
+		if (AsyncResult.isInitial(before)) {
+			registry.set(currentAtom, AsyncResult.fail(answer.failure))
+		}
+		return true
 	}, Effect.uninterruptible)
 
-	// One at a time: a newer check asks only once an answer that arrived before it is settled, so the newest answer is always the last word.
 	const turns = Semaphore.makeUnsafe(1)
 	const checkAtom = Atom.keepAlive(
 		Atom.make(
 			turns.withPermit(
 				checkAccount().pipe(
 					Effect.repeat($ => Schedule.while($(Schedule.spaced('2 seconds')), step => step.input)),
-					Effect.ensuring(Effect.sync(() => MutableRef.set(state.checking, Option.none())))
+					Effect.ensuring(Effect.sync(() => MutableRef.set(checking, Option.none())))
 				)
 			)
 		)
 	)
-
 	function check() {
-		if (!registry.get(state.changingAtom)) registry.refresh(checkAtom)
+		if (!registry.get(changingAtom)) registry.refresh(checkAtom)
 	}
-
 	function recheck() {
-		if (!Option.contains(MutableRef.get(state.checking), registry.get(state.credentialsAtom))) check()
+		if (!Option.contains(MutableRef.get(checking), registry.get(credentialsAtom))) check()
 	}
-
-	// A refusal as this device takes it: one that leaves it what it saved is an outage. The account, asked too, says how all reads stand.
-	const taken = Effect.fnUntraced(function* (error: AuthError) {
-		if (!(yield* state.commits.withPermit(state.keeps))) return yield* error
-		recheck()
-		return yield* outsideTailnet
-	})
-
-	const accountAtom = Atom.readable(
-		get => {
-			get(checkAtom)
-			return get(state.currentAtom)
-		},
-		() => check()
-	)
-
-	function startChange() {
-		Atom.batch(() => {
-			registry.set(state.changingAtom, true)
-			registry.set(state.verifyingAtom, false)
-			state.advance()
-		})
-	}
-
-	function finishChange() {
-		registry.set(state.changingAtom, false)
-		check()
-	}
-
-	const leaveForSignIn = Effect.gen(function* () {
-		startChange()
-		return yield* Effect.ensuring(
-			Effect.gen(function* () {
-				if (Option.isSome(yield* state.commits.withPermit(Effect.uninterruptible(state.clearCopy)))) {
-					return yield* AuthError.make({
-						message: 'Could not clear offline data before signing in.',
-						reason: 'Unavailable'
-					})
-				}
-				return yield* Effect.as(host.acceptSignIn, false)
-			}),
-			Effect.sync(finishChange)
-		)
-	})
-
-	// Their access changed while something of `expected` was open: what is shown and saved goes first, then whoever this device still lets in is let in anew. A sign-in under way does the same by itself.
+	const accountAtom = Atom.readable(get => {
+		get(checkAtom)
+		return get(currentAtom)
+	}, check)
 	const readmit = Effect.fnUntraced(function* (expected: number) {
-		if (!state.isCurrent(expected)) return
-		state.verify()
-		yield* state.commits.withPermit(state.clearCopy)
+		if (!active(expected) || registry.get(blockedAtom)) return
+		yield* retire
 		check()
 	}, Effect.uninterruptible)
 
+	const taken = Effect.fnUntraced(function* (error: AuthError) {
+		if (browser) {
+			yield* readmit(registry.get(credentialsAtom))
+			return yield* error
+		}
+		if (Option.isSome(error.readmit)) registry.update(connectionAtom, Number.increment)
+
+		recheck()
+		return yield* why(error)
+	})
+
+	function leave<A>(end: Effect.Effect<A, AuthError>, options: {signIn: boolean}) {
+		return Effect.suspend(() => {
+			Atom.batch(() => {
+				MutableRef.increment(departures)
+				registry.set(changingAtom, true)
+				registry.set(verifyingAtom, false)
+				advance()
+			})
+			return Effect.ensuring(
+				Effect.gen(function* () {
+					const cleared = yield* commits.withPermit(Effect.uninterruptible(snapshots.clear))
+					if (!cleared && options.signIn) return yield* failedClear
+					const result = yield* end
+					if (!cleared) return yield* failedClear
+					return result
+				}),
+				Effect.sync(() => {
+					registry.set(changingAtom, false)
+					check()
+				})
+			)
+		})
+	}
 	return {
 		account: accountAtom,
 		authenticate: Effect.gen(function* () {
-			if (registry.get(state.changingAtom)) return false
-			if (host.leavesForSignIn) return yield* leaveForSignIn
-			const asked = MutableRef.get(state.clears)
+			if (registry.get(changingAtom)) return false
+			if (browser) return yield* leave(Effect.as(host.acceptSignIn, false), {signIn: true})
+			const departure = MutableRef.get(departures)
 			const accepted = Option.getOrUndefined(yield* host.acceptSignIn)
-			if (Predicate.isUndefined(accepted)) return false
-			// The copy waits for the answer, which clears it for anyone but its owner: it may hold what was never sent.
-			return yield* state.commits.withPermit(
+			const expected = registry.get(credentialsAtom)
+			if (Predicate.isUndefined(accepted) || departure !== MutableRef.get(departures) || !active(expected)) return false
+			yield* commits.withPermit(
 				Effect.uninterruptible(
-					Effect.gen(function* () {
-						// Signed out or refused meanwhile, it counts no more; let in by the tailnet, it does.
-						if (registry.get(state.changingAtom) || MutableRef.get(state.clears) !== asked) return false
-						yield* accepted
-						startChange()
-						finishChange()
-						return true
-					})
+					Effect.suspend(() => (active(expected) ? Effect.andThen(recover, accepted) : Effect.fail(changed)))
 				)
 			)
+			if (!active(expected)) return false
+			// A new handshake, not a new person: keep the screen and pending work.
+			registry.update(connectionAtom, Number.increment)
+			check()
+			return true
 		}),
-		blocked: state.blockedAtom,
-		// Only an iPhone can check a stored credential locally. A page must wait for its HttpOnly cookie to be checked or for an outage.
+		blocked: blockedAtom,
 		canReopen: Atom.readable(get => {
-			const account = get(accountAtom)
+			const result = get(accountAtom)
 			return (
-				!get(state.blockedAtom) &&
-				!Option.exists(AsyncResult.error(account), isDenied) &&
-				(!host.leavesForSignIn || !get(state.reachableAtom) || AsyncResult.isSuccess(account))
+				!get(blockedAtom) &&
+				(!browser ||
+					AsyncResult.isSuccess(result) ||
+					(!get(reachableAtom) && !Option.exists(AsyncResult.error(result), isDenied)))
 			)
 		}),
 		check,
-		commit: state.commit,
-		credentials: state.credentialsAtom,
-		outside: state.outsideAtom,
-		reachable: state.reachableAtom,
+		commit,
+		connection: connectionAtom,
+		credentials: credentialsAtom,
+		outbox: snapshots.storage,
+		outside: outsideAtom,
+		reachable: reachableAtom,
 		readmit,
 		recheck,
-		refuseSnapshot: (expected: number) =>
-			Effect.suspend(() => {
-				if (registry.get(state.credentialsAtom) !== expected) return Effect.void
-				MutableRef.set(state.copyAllowed, false)
-				// The sign-in did not change, so a save would still pass for this person's. It has no owner until the server names them again, not by an answer already waiting its turn.
-				const disown = Effect.sync(() => MutableRef.set(state.confirmed, Option.none()))
-				return Effect.ignore(state.commit(expected, Effect.andThen(disown, state.clearCopy)), {
-					log: 'Warn',
-					message: 'The credential epoch changed during refusal'
-				})
-			}),
-		// What is shown and saved goes first, whatever Gateway answers: only it knows whether the session ended, so it is asked anew.
 		signOut: Effect.uninterruptible(
-			Effect.suspend(() => {
-				if (registry.get(state.changingAtom)) return Effect.void
-				startChange()
-				return Effect.ensuring(
-					Effect.gen(function* () {
-						const problems = Array.getSomes(
-							yield* Effect.all(
-								[
-									state.commits.withPermit(state.clearCopy),
-									host.endSession.pipe(
-										Effect.tapError(error => Effect.logWarning('Could not end the session', error)),
-										Effect.match({onFailure: error => Option.some(error.message), onSuccess: Option.none})
-									)
-								],
-								{concurrency: 1}
-							)
-						)
-						if (Array.isArrayEmpty(problems)) return
-						return yield* AuthError.make({message: Array.join(problems, ' '), reason: 'Unavailable'})
-					}),
-					Effect.sync(finishChange)
-				)
-			})
+			Effect.suspend(() => (registry.get(changingAtom) ? Effect.void : leave(host.endSession, {signIn: false})))
 		),
-		snapshot: state.snapshot,
+		snapshot: <A>(schema: Schema.Codec<A, unknown>) => {
+			const cache = snapshots.snapshot(schema)
+			return {
+				load: Effect.gen(function* () {
+					const start = yield* Clock.currentTimeNanos
+					const found = Option.getOrUndefined(Option.flatten(yield* Effect.option(cache.load)))
+					if (Predicate.isUndefined(found) || registry.get(credentialsAtom) !== 0) return Option.none()
+					MutableRef.set(reopened, Option.some(found.key.signOut))
+					if (
+						registry.get(outsideAtom) &&
+						found.key.signOut &&
+						Option.contains(registry.get(warningAtom), outsideTailnet)
+					) {
+						registry.set(warningAtom, Option.some(expired))
+					}
+					yield* (yield* FirstValueSink)({
+						call: Option.none(),
+						end: yield* Clock.currentTimeNanos,
+						kept: Option.none(),
+						method: Option.some('snapshot.load'),
+						name: 'Read.firstValue',
+						start
+					})
+					return Option.some({savedAt: found.key.savedAt, value: found.value})
+				}),
+				save(expected: number, value: A) {
+					return Effect.catch(
+						commit(
+							expected,
+							Effect.suspend(() =>
+								pipe(
+									AsyncResult.value(registry.get(accountAtom)),
+									Option.map(Struct.get('signOut')),
+									Option.orElse(() => (browser ? Option.none() : MutableRef.get(reopened))),
+									Option.match({onNone: () => Effect.succeed(false), onSome: signOut => cache.save({signOut}, value)})
+								)
+							)
+						),
+						cause => Effect.as(Effect.logWarning('The offline copy could not be saved', cause), false)
+					)
+				}
+			}
+		},
+
 		taken,
-		// A read refused only for want of the tailnet waits, as in an outage.
-		waited: <A, E, R>(source: Stream.Stream<A, E, R>) =>
-			Stream.catchIf(source, isSignInAsked, error => Stream.fromEffect(taken(error)))
+		waited: <A, E, R>(expected: number, source: Stream.Stream<A, E, R>) =>
+			Stream.catchIf(source, isRefusal, error =>
+				active(expected) ? Stream.fromEffect(taken(error)) : Stream.fail(error)
+			),
+		warning: warningAtom
 	}
 }

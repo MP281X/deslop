@@ -18,8 +18,9 @@ import {
 } from 'effect'
 
 import {Atom, AtomRpc} from 'effect/reactivity'
-import {Command} from 'effect/ui'
+import {Command, Query, UiRpc} from 'effect/ui'
 
+import {revisions} from '@deslop/runtime/client/live-stream'
 import {Shell} from '@deslop/runtime/client/shell'
 import {deviceView} from '@deslop/runtime/client/snapshot'
 import {RpcStream} from '@deslop/runtime/shared/rpc'
@@ -81,6 +82,15 @@ class Copy extends Schema.Class<Copy, {readonly brand: unique symbol}>('stash/Co
 	}
 }
 
+export class Notes extends Query.StreamService<Notes>()('Stash/Notes', {
+	error: UiRpc.schemas({group: NotesRpcs, tag: 'notes.events'}).error,
+	success: List
+}) {}
+export class Page extends Query.StreamService<Page>()(
+	'Stash/Page',
+	UiRpc.schemas({group: NotesRpcs, tag: 'notes.page'})
+) {}
+
 const makeReads = Effect.fnUntraced(function* () {
 	const shell = yield* Shell
 
@@ -92,28 +102,24 @@ const makeReads = Effect.fnUntraced(function* () {
 	// What this launch reopened, while it is a whole list.
 	const reopened = MutableRef.make(Option.none<List>())
 	// The list outlives a dropped connection and the app: opened again, it says which one it holds. Another account starts over.
-	const list = shell.stream(Client, (call, _, generation) => {
-		const held = MutableRef.make(generation === 0 ? MutableRef.get(reopened) : Option.none())
-		return Stream.map(
-			Stream.suspend(() => call('notes.events', {held: Option.map(MutableRef.get(held), Struct.get('revision'))})),
-			event => {
-				const before = Option.match(MutableRef.get(held), {onNone: Array.empty<NoteTile>, onSome: Struct.get('notes')})
-				const after = List.make({
-					notes: Option.getOrElse(event.notes, Function.constant(before)),
+	const listing = yield* shell.stream(Client, Notes, (call, _, generation) =>
+		revisions(
+			reopened,
+			generation,
+			request => call('notes.events', request),
+			(before, event) => {
+				const notes = Option.match(before, {onNone: Array.empty<NoteTile>, onSome: Struct.get('notes')})
+				return List.make({
+					notes: Option.getOrElse(event.notes, Function.constant(notes)),
 					...Struct.pick(event, ['revision', 'tags'])
 				})
-				MutableRef.set(held, Option.some(after))
-				return after
 			}
 		)
-	})
-	yield* shell.connect(Client)
-	const pageAtoms = Atom.family((id: NoteId) =>
-		Atom.setIdleTTL(
-			shell.stream(Client, call => call('notes.page', {id})),
-			0
-		)
 	)
+	yield* shell.connect(Client)
+	const list = listing({})
+	const detail = yield* shell.stream(Client, Page, (call, args) => call('notes.page', args))
+	const pageAtoms = Atom.family((id: NoteId) => detail({id}))
 	// Kept once the save has opened, whose motion a write would hold up.
 	const settledAtoms = Atom.family((id: NoteId) => Atom.debounce(pageAtoms(id), '2 seconds'))
 	// What this device shows offline: the newest notes, their pictures kept apart from them, and what those opened last say.

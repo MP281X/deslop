@@ -1,4 +1,4 @@
-import {Array, DateTime, Option, Predicate, Result, Struct, pipe} from 'effect'
+import {Array, DateTime, Equal, Option, Predicate, Result, Struct, pipe} from 'effect'
 
 import {inZone} from '@deslop/components/format'
 
@@ -10,12 +10,12 @@ import {autoStartOf, gaveWay, legIndexOf} from '#journey/shared.ts'
 import type {RideId, RideList} from '#rides/contract.ts'
 import {afterArrival, byDeparture, cancelledOf, departureOf} from '#rides/shared.ts'
 
-export type Itinerary = ReturnType<typeof itinerary>
+export type Itinerary = ReturnType<typeof itineraryAt>
 // One travel day (trip): the leg it is at and all legs in order.
 export type TripDay = Itinerary['days'][number]
 
 // Every travel day whole, in the order it is travelled.
-export function itinerary(rides: RideList, now: DateTime.Utc, options: UpdateOptions = {}) {
+function itineraryAt(rides: RideList, now: DateTime.Utc, options: UpdateOptions) {
 	const [upcoming, past] = Array.partition(journeysOf(rides), day => {
 		const coming = Array.some(day, ride => !afterArrival(ride, now))
 		const section = {
@@ -55,6 +55,24 @@ export function itinerary(rides: RideList, now: DateTime.Utc, options: UpdateOpt
 		// The rides still ahead, soonest first, without the cancelled ones another took the place of.
 		standing
 	}
+}
+
+// A confirmation, its reply and navigation draw the same data. Keep just the last clock tick and display mode per input.
+export function atTick<A extends object, M extends object, B>(draw: (value: A, now: DateTime.Utc, mode: M) => B) {
+	const kept = new WeakMap<A, {at: number; mode: M; result: B}>()
+	return (value: A, now: DateTime.Utc, mode: M) => {
+		const at = DateTime.toEpochMillis(now)
+		const previous = kept.get(value)
+		if (previous?.at === at && Equal.equals(previous.mode, mode)) return previous.result
+		const result = draw(value, now, mode)
+		kept.set(value, {at, mode, result})
+		return result
+	}
+}
+
+const boardAt = atTick(itineraryAt)
+export function itinerary(rides: RideList, now: DateTime.Utc, options: UpdateOptions = {}) {
+	return boardAt(rides, now, {current: options.current !== false})
 }
 
 // The day a ride is on.
