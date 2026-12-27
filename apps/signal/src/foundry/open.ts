@@ -49,10 +49,7 @@ export const openFoundry = Effect.fn('Foundry.openFoundry')(function* (stage: St
 			prelude: `\n#define BRIDGE\nuniform vec3 uFurnace;\n${light.prelude}`,
 			uniforms: {...light.uniforms, uFurnace: {value: furnace}}
 		},
-		opened: shore.build({
-			meshes: [...set.meshes, smoke],
-			solids: {index: new Uint32Array(0), position: new Float32Array(0)}
-		}),
+		opened: shore.build({meshes: [...set.meshes, smoke], solids: set.solids}),
 		paint: set.material,
 		pictures,
 		sharpened: pictures.sharpen(),

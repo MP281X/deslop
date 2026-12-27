@@ -14,6 +14,7 @@ import {DT, HEAVY, KO} from './timings.ts'
 // Seconds a cut on the way takes, and a dash with its landing.
 const CUT = 0.4
 const DASH = 0.34
+const PLUNGE = 0.52
 const NO_SWING = {isHeavy: false, isHeld: false, left: 0, total: 0}
 // Only here does a road carry somebody who comes back from a fall.
 const FIRM = HashSet.make('apron', 'bridge', 'forge', 'join', 'steps')
@@ -217,11 +218,12 @@ export class Walker {
 	}
 
 	// The last span fell away. The next sound footing is on the approach, outside the broken grid.
-	plunge() {
-		this.safe = [0, 0, 6, 0.09, -0.098]
+	plunge(id: number) {
+		const seat = Number.decrement(id)
+		this.safe = [((seat % 4) - 1.5) * 1.28, 0, 4.12 + Math.floor(seat / 4) * 1.24, 0, -0.098]
 		this.deck = Option.none()
 		this.passage = Option.some('lost')
-		this.lost = 0.32
+		this.lost = PLUNGE
 		this.kind = 'lost'
 		this.still()
 	}
@@ -442,6 +444,9 @@ export class Walker {
 				x: Math.sin(this.yaw),
 				z: Math.cos(this.yaw)
 			} satisfies Act
+		}
+		if (this.kind === 'lost') {
+			return {...RESTING, kind: 'lost', left: this.lost, since: PLUNGE - this.lost, total: PLUNGE} satisfies Act
 		}
 		if (this.kind === 'ko') {
 			return {...RESTING, kind: 'ko', left: this.lies, since: KO.lies - this.lies, total: KO.lies} satisfies Act

@@ -347,7 +347,18 @@ key(470,.056,.117,.952,-17,28,13,.434,-.278,1.249,94,14,22)
 key(475,.096,.149,.878,-21,42,17,.424,-.131,1.079,116,7,28)
 key(484,.061,.033,.771,39,19,11,.312,-.521,.794,59,-12,19)
 key(501,*guard)
-combo(505)
+# Losing balance, knees folding under the pelvis, then levering the body off the planted steel.
+key(505,*guard)
+key(510,.045,.112,.933,-18,21,11,.33,-.286,1.27,88,26,18)
+key(516,.05,.024,.693,23,11,8,.235,-.604,.88,82,6,40)
+key(521,.015,.086,.455,42,8,7,.235,-.652,.473,78,-6,57)
+key(528,.03,.109,.347,75,12,10,.149,-.753,.19,76,0,85)
+key(533,.026,.098,.365,68,10,9,.151,-.744,.207,77,1,86)
+key(541,*keys[533])
+key(553,.012,.09,.478,48,-10,-6,.152,-.647,.491,83,-8,44)
+key(564,-.05,-.09,.679,29,-18,-9,.19,-.663,.849,85,11,29)
+key(575,-.07,-.04,.927,18,-19,-7,.127,-.651,1.195,65,58,18)
+key(581,*guard)
 key(599,*idle)
 def sample(K,f):
  times=sorted(K)
@@ -361,21 +372,17 @@ def sample(K,f):
   h=(s-q)/(e-b)*(c-b) if (s-r)*(r-q)>0 else 0
   return q+(r-q)*u*u*(3-2*u)+u*(1-u)*((1-u)*l-u*h)
  return tuple(curve(*ps) for ps in zip(K[a],K[b],K[c],K[e]))
-for start in [220,505]:
- for i in [42,47,51,53,54,57,64,76]:
-  if start==505:
-   p=list(keys[start+i]);p[9]-=180;p[10]=180-p[10];keys[start+i]=p
- key(start+39,.096,-.029,.998,8,66,14,.432,-.291,1.739,92,86,40)
+key(220+39,.096,-.029,.998,8,66,14,.432,-.291,1.739,92,86,40)
 # lead the weapon with pelvis and shoulder; hold the ground strike
-for start in (220,505):
- for dt in (13,28,51):
+start=220
+for dt in (13,28,51):
   p=list(keys[start+dt]);p[4]-=13 if dt!=28 else -16
   if dt==13:p[9]=91
   if dt==28:p[9]=-105
   key(start+dt,*p)
- key(start+20,*keys[start+19])
- key(start+37,*keys[start+36])
- key(start+60,*keys[start+57])
+key(start+20,*keys[start+19])
+key(start+37,*keys[start+36])
+key(start+60,*keys[start+57])
 key(390,-.061,-.133,.914,36,-33,-8,.048,-.756,1.446,8,41,84)
 key(392,-.104,-.158,.756,51,-48,-16,-.218,-.766,.747,9,-26.4,87)
 key(394,*keys[392])
@@ -420,7 +427,10 @@ def foot(s,f):
  for start,end,offset in [(220,296,194),(505,581,325),(343,434,325),(466,501,325)]:
   anchor=lock(offset,.249)
   steps=[(0,0,0,0,0,0)]
-  if start in (220,505):
+  if start==505:
+   delay=4 if s==1 else 0
+   steps+=[(5+delay,0,0,0,0,0),(14+delay,.04*s,.16,.09,7*s,46),(22+delay,.06*s,.295,.052,9*s,72),(40+delay,.06*s,.295,.052,9*s,72),(48+delay,.055*s,.21,.157,8*s,48),(57+delay,.02*s,.034,.033,4*s,12)]
+  elif start==220:
    if s==-1:steps+=[(6,0,0,0,0,0),(10,-.038,-.078,.084,-17,9),(14,-.066,-.184,0,-24,0),(32,-.066,-.184,0,-24,0),(38,-.025,-.103,.061,-12,16),(42,0,0,0,0,0),(46,0,0,0,0,0),(49,-.019,-.103,.097,-9,-8),(52,-.035,-.229,0,-16,0),(65,-.035,-.229,0,-16,0),(71,0,-.071,.072,-3,14)]
    else:steps+=[(21,0,0,0,0,0),(26,.05,-.135,.121,15,-9),(30,.068,-.296,0,29,0),(38,.068,-.296,0,29,0),(43,.039,-.128,.074,18,19),(47,0,0,0,0,0)]
   elif start==343 and s==-1:steps+=[(28,0,0,0,0,0),(38,.056,.075,.117,-9,16),(44,-.015,-.143,.164,-20,-7),(47,-.058,-.249,0,-21,0),(70,-.058,-.249,0,-21,0),(81,-.014,-.085,.087,-7,11)]
@@ -513,7 +523,7 @@ names=list(parts)[:15]+[cape(i,j) for i in range(N+1) for j in range(H+1)]
 print(names[:15])
 print(len(verts)//3,'triangles',len(names),'bones',flush=True)
 # compressed playback stream, column-major orthogonal basis + origin
-clips={'idle':(0,47),'start':(47,60),'run':(74,88),'turn':(88,144),'stop':(186,212),'guard':(212,220),'cut1':(220,244),'cut2':(244,260),'cut3':(260,296),'dodge':(296,343),'charge':(343,379),'smash':(379,434),'parry':(434,466),'hurt':(466,501),'recover':(581,599)}
+clips={'idle':(0,47),'start':(47,60),'run':(74,88),'turn':(88,144),'stop':(186,212),'guard':(212,220),'cut1':(220,244),'cut2':(244,260),'cut3':(260,296),'dodge':(296,343),'charge':(343,379),'smash':(379,434),'parry':(434,466),'hurt':(466,501),'collapse':(505,533),'recover':(541,581)}
 import gzip
 from pathlib import Path
 outdir=Path(__file__).resolve().parents[1]/'hero'
@@ -591,7 +601,7 @@ for label,(lo,hi) in clips.items():
   points.add(hi-lo+1)
   points.foreach_set('co',[v for i in range(lo,hi+1) for v in (i-lo+1,channel.keyframe_points[i].co.y)])
   c.update()
-for f,n in [(0,'Watch'),(51,'Launch'),(60,'Pursuit'),(98,'Turn'),(185,'Brake'),(220,'One'),(245,'Two'),(261,'Three'),(300,'Evade'),(343,'Charge'),(385,'Release'),(434,'Deflect'),(466,'Wound'),(505,'Reprise')]:scene.timeline_markers.new(n,frame=f+1)
+for f,n in [(0,'Watch'),(51,'Launch'),(60,'Pursuit'),(98,'Turn'),(185,'Brake'),(220,'One'),(245,'Two'),(261,'Three'),(300,'Evade'),(343,'Charge'),(385,'Release'),(434,'Deflect'),(466,'Wound'),(505,'Collapse'),(541,'Recover')]:scene.timeline_markers.new(n,frame=f+1)
 scene.view_settings.view_transform='Standard'
 for area in bpy.context.screen.areas:
  if area.type=='VIEW_3D':

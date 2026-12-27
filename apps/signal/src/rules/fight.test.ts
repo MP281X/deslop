@@ -204,6 +204,16 @@ describe('the Doorman', () => {
 		assert.isAbove(closed.falls, 0)
 	})
 
+	it('keeps damage while the party climbs back and the broken slabs cool', () => {
+		const split = cracked(WHOLE, {x: 0, z: 2.4})
+		const floor = cracked(split, {x: 0, z: 2.4})
+		const line = new Timeline(PLACE, {...doorman(7), floor, hp: 101, second: 1}, 0, BACK)
+		line.advance(RETURN + HZ)
+		assert.strictEqual(line.foe.hp, 101)
+		assert.strictEqual(line.foe.second, 1)
+		assert.deepStrictEqual(line.foe.floor, WHOLE)
+	})
+
 	it('splits, gives warning and falls, then comes back', () => {
 		const target = {x: GATE.x, z: GATE.z + 2.4}
 		const split = cracked(WHOLE, target)

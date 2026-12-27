@@ -265,6 +265,7 @@ export class Show {
 		const way = wayTo({x: view.at[0], z: view.at[2]}, body)
 		return {
 			away: this.pointOf(body.x + 1.3 * way.x, body.y, body.z + 1.3 * way.z),
+			canStrike: this.coming.world.foe.action === 'open',
 			foe: this.pointOf(view.at[0], view.at[1] + (view.kind === 'doorman' ? 4.26 : OVER_HEAD), view.at[2]),
 			free: this.coming.world.hero.free,
 			hp: view.hp / view.most,

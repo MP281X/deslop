@@ -161,7 +161,7 @@ export class Hero {
 		) {
 			if (this.isFighting) this.leave()
 			this.duelist.hp = Number.max(1, this.duelist.hp - 8)
-			this.walker.plunge()
+			this.walker.plunge(this.duelist.id)
 		}
 	}
 
@@ -196,6 +196,10 @@ export class Hero {
 		if (Math.abs(steer.u) > 0.25 || steer.v > -0.3) this.isApproaching = false
 		if (!this.isApproaching) return {x: wish[0], z: wish[1]}
 		const way = wayTo(this.duelist, foe)
+		// Automatic approach must not steer a knight back into the hole they just escaped.
+		if (foe.kind === 'doorman' && isHole(foe.floor, this.duelist.x + way.x * 0.34, this.duelist.z + way.z * 0.34)) {
+			return {x: 0, z: 0}
+		}
 		const speed = clamp(-steer.v) * soft(way.far, 2.08, 2.71)
 		return {x: way.x * speed, z: way.z * speed}
 	}

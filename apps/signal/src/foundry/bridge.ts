@@ -111,7 +111,7 @@ vec3 slate=mix(vec3(.085,.069,.112),vec3(.39,.367,.414),tile.r);
  a*=.54+.46*lane;
  if(p.z>8.) {
  float district=sin(floor(p.z/256.)*2.7);
- a+=vec3(.11,.033,.004)*smoothstep(.72,.93,abs(tex.x)+br*.16);
+ a+=vec3(.11,.033,.004)*smoothstep(.72,.93,abs(tex.x)+br*.16)*smoothstep(8.,14.,p.z);
  a*=vec3(1.+.13*district,1.,1.-.09*district);
  }
  for(int i=0;i<3;i++){
@@ -192,7 +192,7 @@ vec3 rear=vec3(-6.,4.,15.)-cameraPosition;
  if(p.z>8.){
  float band=sin(p.z*.21+p.x*.47-p.y*.48)+.4*sin(.61*p.z-.36*p.x);
  float glow=max(0.,1.-abs(mod(p.z,16.)-8.)*.14)*exp(-abs(p.y-uHero.y)*.27);
- a+=vec3(1.,.34,.066)*glow*.23+vec3(.19,.17,.13)*smoothstep(.78,.89,band)*smoothstep(3.,21.,d);
+ a+=(vec3(1.,.34,.066)*glow*.23+vec3(.19,.17,.13)*smoothstep(.78,.89,band)*smoothstep(3.,21.,d))*smoothstep(8.,14.,p.z);
  vec3 air=mix(vec3(.92,.44,.23),vec3(.57,.706,.865),smoothstep(-15.,12.,p.y-uHero.y));
  a=mix(a,air,smoothstep(29.,105.,d));
  }
@@ -308,10 +308,36 @@ if(id<3)base=smith[id];
 				posts.setMatrixAt(i, new Matrix4().makeRotationY(angle).setPosition(x, y, z))
 				cursor.offset += 16
 			})
-			return {geom, mesh: posts}
+			return {faces, geom, mesh: posts, xyz}
 		}
-		return {geom, mesh: new Mesh(geom, mat)}
+		return {faces, geom, mesh: new Mesh(geom, mat), xyz}
 	})
+	// Only the two stationary architectural sets can get between a fighter and the lens.
+	const walls = pipe(kit, Array.drop(2), Array.take(2))
+	const position = new Float32Array(
+		pipe(
+			walls,
+			Array.map(wall => wall.xyz.length),
+			Number.sumAll
+		)
+	)
+	const index = new Uint32Array(
+		pipe(
+			walls,
+			Array.map(wall => wall.faces.length),
+			Number.sumAll
+		)
+	)
+	const offset = {indices: 0, vertices: 0}
+	for (const wall of walls) {
+		position.set(wall.xyz, offset.vertices)
+		index.set(
+			wall.faces.map(point => point + offset.vertices / 3),
+			offset.indices
+		)
+		offset.vertices += wall.xyz.length
+		offset.indices += wall.faces.length
+	}
 	const meshes = pipe(kit, Array.take(7), Array.map(Struct.get('mesh')))
 	// Keep discard off the walls and the distant terrain: the GPU can reject hidden fragments before shading.
 	const cracked = new ShaderMaterial({
@@ -373,6 +399,7 @@ if(id<3)base=smith[id];
 	return {
 		material: mat,
 		meshes: scene,
+
 		show: (z: number) => {
 			for (const mesh of meshes) mesh.visible = z < 114
 			for (const mesh of spectres) mesh.visible = tide.flood.value > -3
@@ -380,6 +407,7 @@ if(id<3)base=smith[id];
 				const isVisible = Math.abs(z - section.z - 32) < 136
 				for (const mesh of section.meshes) mesh.visible = isVisible
 			}
-		}
+		},
+		solids: {index, position}
 	}
 }

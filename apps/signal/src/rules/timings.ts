@@ -61,7 +61,7 @@ function gateBlow(sign: Sign, warn: number, active: number, reach: number, arc: 
 		active,
 		arc,
 		damage,
-		dodged: 1.55,
+		dodged: 1.96,
 		knock: damage / 24,
 		lunge: 0,
 		reach,

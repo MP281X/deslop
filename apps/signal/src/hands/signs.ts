@@ -13,6 +13,7 @@ import {clamp, soft} from '#rules/math.ts'
 export type FightView = {
 	// Any point of the floor straight away from the enemy.
 	readonly away: Option.Option<Point>
+	readonly canStrike: boolean
 	// The enemy's feet, raised by 2.65 metres.
 	readonly foe: Option.Option<Point>
 	// How far I am out of the fight, from 0 to 1.
@@ -97,6 +98,7 @@ export class Signs {
 	private end(now: number) {
 		if (this.isOn) {
 			this.isOn = false
+			this.marks.canStrike = false
 			this.marks.warn(Option.none(), now, {isLesson: false})
 			this.foe.hide(220)
 			this.way.show(0, 220)
@@ -106,6 +108,7 @@ export class Signs {
 	}
 
 	private showFight(fight: FightView, now: number) {
+		this.marks.canStrike = fight.canStrike
 		const left = clamp(fight.hp)
 		if (!this.isOn) {
 			this.isOn = true

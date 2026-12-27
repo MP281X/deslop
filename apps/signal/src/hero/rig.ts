@@ -54,7 +54,8 @@ function action(body: Body, stride: number, previous: typeof Move.Type, elapsed:
 		Match.when('deflect', () => frame('parry', 0.19 + 0.81 * share)),
 		Match.when('charge', () => frame('charge', body.act.since * 1.6)),
 		Match.when('dodge', () => frame('dodge', share)),
-		Match.whenOr('ko', 'hurt', 'lost', () => frame('hurt', Number.min(0.64, share * 3))),
+		Match.when('ko', () => frame('collapse', body.act.since / 0.65)),
+		Match.whenOr('hurt', 'lost', () => frame('hurt', Number.min(0.64, share * 3))),
 		Match.when('rise', () => frame('recover', share)),
 		Match.whenOr('glide', 'jump', () => frame('start', 0.54 + 0.4 * soft(body.air, 0, 0.75))),
 		Match.when('ready', () => frame('guard', 0)),
@@ -148,7 +149,7 @@ export class Rig {
 	step(body: Body, edge: readonly Vec3[]) {
 		this.matrix
 			.makeRotationFromEuler(this.angles.set(-Math.PI / 2, body.yaw, 0, 'YXZ'))
-			.setPosition(body.x, body.y, body.z)
+			.setPosition(body.x, body.y - (body.act.kind === 'lost' ? 12 * body.act.since * body.act.since : 0), body.z)
 		this.stride += body.pace / 360
 		if (body.act.kind === 'run' && Math.abs(wrap(body.yaw - this.yaw)) > 0.061 && body.clock - this.pivot > 0.58) {
 			this.pivot = body.clock

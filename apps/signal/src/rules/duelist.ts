@@ -374,7 +374,9 @@ export class Duelist {
 		const way = wayTo(this, foe)
 		this.yaw = way.yaw
 		// A long evasion that worked buys the way back.
-		if (this.kind === 'heavy' && this.isFast && foe.opened === 'dodge' && way.far > 2.047) {
+		if (foe.kind === 'doorman' && foe.action === 'open' && way.far < 5.2) {
+			this.move(way, clamp(way.far - 2.36, 0, DT * 12))
+		} else if (this.kind === 'heavy' && this.isFast && foe.opened === 'dodge' && way.far > 2.047) {
 			this.move(way, Number.min(way.far - 2.047, DT * 20.8))
 		} else if (this.age * DT > windup * 0.45 && way.far > TOUCHES + 0.02) {
 			this.move(way, ((this.blow.lunge * 0.65) / (windup * 0.55)) * DT)
