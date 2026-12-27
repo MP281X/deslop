@@ -1,4 +1,4 @@
-import {Context, Effect, Layer, MutableRef, Option, Predicate, Stream, String} from 'effect'
+import {Context, Effect, Fiber, Layer, MutableRef, Option, Predicate, Stream, String, pipe} from 'effect'
 
 import {FetchHttpClient} from 'effect/http'
 import {AsyncResult, Atom} from 'effect/reactivity'
@@ -45,6 +45,17 @@ const device = requireNativeModule<DeviceModule>('DeslopComponents')
 function kept<A>(ask: () => PromiseLike<A>) {
 	return Effect.tryPromise({catch: cause => SnapshotError.make({cause}), try: ask})
 }
+
+// Asks as the app starts, beside where it opens. The first to want the answer takes that one, unless `drop` came before.
+const askEarly = Effect.fnUntraced(function* <A, E>(ask: Effect.Effect<A, E>) {
+	const early = MutableRef.make(Option.some(yield* Effect.forkScoped(ask)))
+	return {
+		answer: Effect.suspend(() =>
+			pipe(early, MutableRef.getAndSet(Option.none()), Option.match({onNone: () => ask, onSome: Fiber.join}))
+		),
+		drop: Effect.sync(() => MutableRef.set(early, Option.none()))
+	}
+})
 
 // The session in the Keychain. The names it was saved under stay, or everybody is signed out.
 export function keychainSession(key = 'auth.session', identity: {readonly keychainService?: string} = {}) {
@@ -150,6 +161,8 @@ export function layerIPhoneShell<Routes extends Router.Routes>(options: {
 	return Layer.unwrap(
 		Effect.gen(function* () {
 			const session = iphoneSession(origins, options.store ?? keychainSession(), openAuthSessionAsync, WebSocket)
+			const copy = yield* askEarly(storage.read('copy'))
+			const signedIn = yield* askEarly(session.hasSession)
 			const telemetry = yield* Layer.build(layerIPhoneTelemetry(options.name, origins.appOrigin))
 			// The Home Screen widget empties once the key comes or goes.
 			const reload = Effect.ignore(
@@ -168,9 +181,13 @@ export function layerIPhoneShell<Routes extends Router.Routes>(options: {
 						kept(() => device.clearKeptPictures()),
 						...Option.match(Option.fromUndefinedOr(options.files), {onNone: () => [], onSome: files => [files.clear]})
 					],
-					hasSession: session.hasSession,
+					hasSession: signedIn.answer,
 					origin: `${origins.appOrigin}\n${origins.gatewayOrigin}`,
-					storage
+					storage: {
+						read: entry => (entry === 'copy' ? copy.answer : storage.read(entry)),
+						remove: entry => Effect.andThen(copy.drop, storage.remove(entry)),
+						write: (entry, text) => Effect.andThen(copy.drop, storage.write(entry, text))
+					}
 				}
 			})
 
