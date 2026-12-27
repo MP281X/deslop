@@ -1,4 +1,4 @@
-import {Array, Effect, Number, Option, Result, Schema} from 'effect'
+import {Array, Number, Option, Result, Schema} from 'effect'
 
 import {Url} from 'effect/http'
 
@@ -47,11 +47,7 @@ export const MCP_PATH = '/mcp'
 export const MANIFEST_PATH = '/manifest.webmanifest'
 
 // `signOut` is true only for a browser signed in at Gateway; the developer and tailnet callers have nothing to end.
-export class Account extends User.extend<Account>('runtime/Account')({
-	// On its way out: every app reads an account without it. It is still sent, for the apps from before that, and one that says false, from a Gateway from before one person, must not read.
-	admin: Schema.tag(true).pipe(Schema.withDecodingDefaultKey(Effect.succeed(true as const))),
-	signOut: Schema.Boolean
-}) {}
+export class Account extends User.extend<Account>('runtime/Account')({signOut: Schema.Boolean}) {}
 
 export class PackageMetadata extends Schema.Class<PackageMetadata, {readonly brand: unique symbol}>(
 	'runtime/PackageMetadata'

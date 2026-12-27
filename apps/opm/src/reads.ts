@@ -130,7 +130,7 @@ const makeReads = Effect.fnUntraced(function* () {
 		const ledger = get(outbox.ledgerAtom)
 		if (denied(progress) || !get(shell.canReopen)) return AsyncResult.map(progress, placesOf)
 		if (!AsyncResult.isSuccess(ledger)) return AsyncResult.map(ledger, value => placesOf(value.places))
-		// A migrated outbox is not a full list: a missing chapter may already have a place on the server.
+		// Until the first server answer, a missing chapter may already have a place on the server.
 		if (!ledger.value.fetched) {
 			if (AsyncResult.isInitial(progress) && !get(shell.reachable)) {
 				return AsyncResult.fail(ChaptersError.make({message: 'Connect to load your reading places.'}))

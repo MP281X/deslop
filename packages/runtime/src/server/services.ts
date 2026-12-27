@@ -33,18 +33,6 @@ function serverUnits(name: string, home: string, command: string) {
 	]
 }
 
-// Remove the previous installation's timer only under the app lifecycle lock, never while it is switching releases.
-export const retireTimer = Effect.fn('Services.retireTimer')(function* (name: string) {
-	const fs = yield* FileSystem.FileSystem
-	const directory = yield* unitDirectory
-	const timer = `deslop-${name}-update.timer`
-	if (!(yield* fs.exists(`${directory}/${timer}`))) return
-	yield* systemctl('disable', '--now', timer)
-	yield* fs.remove(`${directory}/deslop-${name}-update.service`, {force: true})
-	yield* fs.remove(`${directory}/${timer}`)
-	yield* systemctl('daemon-reload')
-})
-
 // Writes the units that say something new, each replaced whole, so a write cut short leaves the one that was there, with the options only it knows. systemd itself tells whether it still has to read any, from a write cut short before too.
 const writeUnits = Effect.fnUntraced(function* (units: ReturnType<typeof serverUnits>) {
 	const fs = yield* FileSystem.FileSystem
@@ -90,14 +78,12 @@ export const installApp = Effect.fn('Services.installApp')(function* (name: stri
 		serverUnits(name, home, `${systemdArgument(`${home}/.deslop/${name}/current/dist/server.js`)}${options}`)
 	)
 	yield* systemctl('enable', `deslop-${name}.service`)
-	yield* retireTimer(name)
 })
 
 export const uninstallService = Effect.fn('Services.uninstallService')(function* (name: string) {
 	const fs = yield* FileSystem.FileSystem
 	const path = yield* Path.Path
 	const directory = yield* unitDirectory
-	yield* retireTimer(name)
 	yield* systemctl('disable', '--now', `deslop-${name}.service`)
 	yield* fs.remove(path.join(directory, `deslop-${name}.service`), {force: true})
 	yield* systemctl('daemon-reload')

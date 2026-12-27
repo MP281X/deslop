@@ -50,8 +50,8 @@ final class TripsActivityModule: Module, @unchecked Sendable {
             if let snapshot, snapshot.overtaken(by: present) { return }
             var shown = Set<String>()
             for activity in present {
-                guard let channel = activity.content.state.channel, activity.content.state.journey != nil,
-                      let item = running.first(where: { $0.channel == channel }) else {
+                let channel = activity.content.state.channel
+                guard let item = running.first(where: { $0.channel == channel }) else {
                     await activity.end(nil, dismissalPolicy: .immediate)
                     continue
                 }
@@ -115,7 +115,7 @@ final class TripsActivityModule: Module, @unchecked Sendable {
         // A handover can arrive before APNs delivers the old channel's end, even out of order.
         let running = present.sorted {
             if $0.attributes.startedAt == $1.attributes.startedAt { return $0.id < $1.id }
-            return ($0.attributes.startedAt ?? 0) > ($1.attributes.startedAt ?? 0)
+            return $0.attributes.startedAt > $1.attributes.startedAt
         }
         for activity in running.dropFirst() {
             await activity.end(nil, dismissalPolicy: .immediate)
@@ -144,7 +144,7 @@ struct ActivitySnapshot: Record {
 
     func overtaken(by activities: [Activity<LiveActivityAttributes>]) -> Bool {
         activities.contains { activity in
-            guard let start = activity.attributes.startedAt else { return false }
+            let start = activity.attributes.startedAt
             return start >= asOf || running.contains { $0.startedAt < start }
         }
     }

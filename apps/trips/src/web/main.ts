@@ -11,7 +11,6 @@ import {layerTrips} from '#reads.ts'
 import {Handset} from '#board/screen.ts'
 import {ticketCodes} from '#code/web.ts'
 import {TripsRoute} from '#itinerary/contract.ts'
-import {RidesError} from '#rides/contract.ts'
 import type {BookingDocument, DocumentId, TicketPage} from '#rides/contract.ts'
 import type {TicketCode} from '#tickets/shared.ts'
 import {TripsPage} from '#workspace/web.ts'
@@ -87,20 +86,9 @@ const layerActions = Layer.succeed(Handset, {
 	ticketCodes: scanTicket
 })
 
-// Tickets an earlier version kept in the browser go with it.
-const forgetTickets = Layer.effectDiscard(
-	Effect.ignore(
-		Effect.tryPromise({
-			catch: cause => RidesError.make({cause: Option.some(cause), message: 'Old tickets could not be removed.'}),
-			try: () => caches.delete('trips-tickets-v1')
-		}),
-		{log: 'Warn', message: 'Old tickets could not be removed'}
-	)
-)
-
 mountPage(TripsRoute, root =>
 	Layer.provide(
 		mountWeb(elements => TripsApp(elements, TripsPage), Router.props(TripsRoute), root),
-		Layer.provideMerge(layerTrips, Layer.mergeAll(layerWebShell('trips'), layerActions, forgetTickets))
+		Layer.provideMerge(layerTrips, Layer.merge(layerWebShell('trips'), layerActions))
 	)
 )

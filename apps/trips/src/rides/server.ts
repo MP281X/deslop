@@ -295,7 +295,6 @@ export class Rides extends Context.Service<Rides>()('@deslop/trips/rides/server/
 		}
 	})
 }) {
-	// The tables this service owns, made and changed at start in one transaction, under the migration table's name from when Trips kept other bookings; one statement per `sql` call, since SQLite runs only the first statement of a string.
 	static readonly migrations = layerMigrations('bookings_migrations', migrations)
 
 	static readonly layer = Layer.provide(Layer.effect(this, this.make), this.migrations)

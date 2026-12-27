@@ -16,9 +16,9 @@ import {progressOutbox} from './screen.ts'
 
 import {sent} from '#progress/shared.ts'
 
-it.effect.each([false, true])(
-	'migrates pending turns once, even through catalogue eviction (separate outbox: %s)',
-	Effect.fnUntraced(function* (separate) {
+it.effect.each(['broken', '[]', '{}'])(
+	'keeps unsent turns across launches and never replaces an unreadable ledger: %s',
+	Effect.fnUntraced(function* (invalid) {
 		const disk = MutableHashMap.empty<SnapshotEntry, string>()
 
 		const services = yield* Layer.build(
@@ -41,7 +41,6 @@ it.effect.each([false, true])(
 						recordFirstValue: () => Effect.void,
 						snapshot: {
 							app: 'opm',
-
 							origin: 'https://one.example',
 							storage: {
 								read: entry => Effect.sync(() => MutableHashMap.get(disk, entry)),
@@ -58,29 +57,27 @@ it.effect.each([false, true])(
 			)
 		)
 		const registry = Context.get(services, AtomRegistry.AtomRegistry)
-		const pending = '[{"key":"manga:22","over":[0],"readAt":1,"reading":{"done":false,"page":3}}]'
-		const copy = `{"value":{"progress":[{"key":"manga:23","readAt":5,"reading":{"done":true,"page":8}}],"unsent":${pending}}}`
 		const open = Effect.gen(function* () {
 			const ledger = yield* Effect.provideContext(progressOutbox, services)
 			yield* ledger.change(0, Function.identity)
 			return {...ledger, read: () => registry.get(ledger.ledgerAtom)}
 		})
 
-		MutableHashMap.set(disk, 'copy', copy)
-		if (separate) MutableHashMap.set(disk, 'outbox', pending)
-		yield* open
-		MutableHashMap.remove(disk, 'copy')
-		const second = yield* open
-		const places = Option.getOrThrow(AsyncResult.value(second.read()))
-		assert.strictEqual(places.places.length, 2)
+		MutableHashMap.set(
+			disk,
+			'outbox',
+			'{"fetched":true,"pending":["manga:22"],"places":[{"key":"manga:22","readAt":1,"reading":{"done":false,"page":3}}]}'
+		)
+		const reopened = yield* open
+		const places = Option.getOrThrow(AsyncResult.value(reopened.read()))
+		assert.strictEqual(places.places.length, 1)
 		assert.strictEqual(places.pending.length, 1)
-		const point = Option.getOrThrow(Option.fromUndefinedOr(places.places[1]))
+		const point = Option.getOrThrow(Option.fromUndefinedOr(places.places[0]))
 		assert.strictEqual(point.reading.page, 3)
-		yield* second.change(0, ledger => sent(ledger, point))
-		MutableHashMap.set(disk, 'copy', copy)
+		yield* reopened.change(0, ledger => sent(ledger, point))
 		assert.isEmpty(Option.getOrThrow(AsyncResult.value((yield* open).read())).pending)
-		MutableHashMap.set(disk, 'outbox', 'broken')
+		MutableHashMap.set(disk, 'outbox', invalid)
 		assert.isTrue(AsyncResult.isFailure((yield* open).read()))
-		assert.deepStrictEqual(MutableHashMap.get(disk, 'outbox'), Option.some('broken'))
+		assert.deepStrictEqual(MutableHashMap.get(disk, 'outbox'), Option.some(invalid))
 	})
 )

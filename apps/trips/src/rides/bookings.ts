@@ -14,7 +14,7 @@ import {
 	pipe
 } from 'effect'
 
-import {Ride, Place, Reservation, tripNumberOf} from './contract.ts'
+import {Ride, Place, Reservation} from './contract.ts'
 import type {LocalTime} from './contract.ts'
 import {HOUR, byBooked, cityOf, isBooked, localDate, printedOn, samePlace, wallTime} from './shared.ts'
 
@@ -101,11 +101,9 @@ function serviceOfRide(ride: Ride) {
 		const stops = Array.map([ride.from, ride.to], place => String.toUpperCase(`${cityOf(place)} · ${place.name}`))
 		return `FlixBus ${DateTime.toEpochMillis(ride.departs)} ${Array.join(stops, ' → ')}`
 	}
-	// A ride saved before numbers were read without leading zeros still meets its other document.
-	const number = tripNumberOf(ride.number)
 	const origin =
 		ride.mode === 'train' ? String.toUpperCase(ride.from.name) : Option.getOrElse(ride.from.code, () => ride.from.name)
-	return `${ride.mode} ${ride.airlineCode} ${number} ${origin} ${DateTime.formatIsoDateUtc(localDate(ride.departs, ride.from.timeZone))}`
+	return `${ride.mode} ${ride.airlineCode} ${ride.number} ${origin} ${DateTime.formatIsoDateUtc(localDate(ride.departs, ride.from.timeZone))}`
 }
 
 function within(held: Ride, incoming: Ride) {

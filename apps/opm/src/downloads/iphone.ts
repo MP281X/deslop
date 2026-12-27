@@ -1,4 +1,4 @@
-import {Array, Effect, Filter, MutableRef, Number, Order, Predicate, pipe} from 'effect'
+import {Array, Effect, MutableRef, Number, Order, Predicate, pipe} from 'effect'
 
 import {Digest} from 'effect/crypto'
 import type {Directory} from 'expo-file-system'
@@ -34,16 +34,13 @@ export const pageDevice = Effect.fn('Downloads.pageDevice')(function* (
 	cleared: MutableRef.MutableRef<number>
 ) {
 	const digest = yield* Digest.Digest
-	// Once per launch, with the first page rather than at the start: the pages kept longest go when there are too many. Folders are an older version's.
+	// Once per launch, with the first page rather than at the start: the pages kept longest go when there are too many.
 	const tidied = yield* pipe(
 		onDisk(() => {
-			const [files, folders] = Array.partition(
-				root.exists ? root.list() : [],
-				Filter.fromPredicate(item => item instanceof File)
-			)
-			Array.forEach(folders, folder => folder.delete())
+			if (!root.exists) return
 			pipe(
-				files,
+				root.list(),
+				Array.filter(item => item instanceof File),
 				Array.sortWith(file => file.lastModified ?? 0, Order.flip(Order.Number)),
 				Array.reduce({bytes: 0, files: 0}, (kept, file) => {
 					const next = {bytes: kept.bytes + file.size, files: Number.increment(kept.files)}
@@ -64,7 +61,7 @@ export const pageDevice = Effect.fn('Downloads.pageDevice')(function* (
 		}),
 		open: Effect.fnUntraced(function* (src: string) {
 			yield* tidied
-			// Use the full address, including its query. The prefix cannot occur in a legacy filename.
+			// Keep the same filename for pages already available offline.
 			const name = `+${yield* digest.digestHex(Digest.md5, new TextEncoder().encode(src))}`
 			const file = yield* onDisk(() => new File(root, name))
 			if (file.exists) return file.uri

@@ -64,10 +64,7 @@ export class Hour extends Schema.Class<Hour, {readonly brand: unique symbol}>('c
 	label: Schema.OptionFromOptionalKey(Schema.String).pipe(Schema.withConstructorDefault(Effect.succeedNone)),
 	much: Schema.Finite,
 	// The highest of its chart's hours or days.
-	peak: Schema.Boolean.pipe(
-		Schema.withConstructorDefault(Effect.succeed(false)),
-		Schema.withDecodingDefaultTypeKey(Effect.succeed(false))
-	),
+	peak: Schema.Boolean.pipe(Schema.withConstructorDefault(Effect.succeed(false))),
 	// What happened in it, as a person reads it, such as `$1.42`, `42 calls` or `18 %`.
 	value: Schema.OptionFromOptionalKey(Schema.String).pipe(Schema.withConstructorDefault(Effect.succeedNone))
 }) {
@@ -215,10 +212,7 @@ export class Timeline extends Schema.Class<Timeline, {readonly brand: unique sym
 // One of those who share what a tile counts, drawn as a line: its mark, its name, a bar and its value.
 export class TilePart extends Schema.Class<TilePart, {readonly brand: unique symbol}>('components/TilePart')({
 	// It begins the shares of another whole, a step apart from those before it.
-	apart: Schema.Boolean.pipe(
-		Schema.withConstructorDefault(Effect.succeed(false)),
-		Schema.withDecodingDefaultTypeKey(Effect.succeed(false))
-	),
+	apart: Schema.Boolean.pipe(Schema.withConstructorDefault(Effect.succeed(false))),
 	mark: Schema.OptionFromOptionalKey(TileMark).pipe(Schema.withConstructorDefault(Effect.succeedNone)),
 	name: Schema.String,
 	// How much of its bar is full, from 0 to 1.
@@ -263,20 +257,14 @@ export class Tile extends Schema.Class<Tile, {readonly brand: unique symbol}>('c
 		})
 	).pipe(Schema.withConstructorDefault(Effect.succeed([]))),
 	name: Schema.String,
-	// Who took how much of what it counts, the most first. A wall a device kept from before has none.
-	parts: Schema.Array(TilePart).pipe(
-		Schema.withConstructorDefault(Effect.succeed([])),
-		Schema.withDecodingDefaultTypeKey(Effect.succeed([]))
-	),
+	// Who took how much of what it counts, the most first.
+	parts: Schema.Array(TilePart).pipe(Schema.withConstructorDefault(Effect.succeed([]))),
 	// When it last failed, where that stopped by itself and nothing has shown it solved: it leads on the ground of the others, its failed hour red.
 	past: Schema.OptionFromOptionalKey(Schema.DateTimeUtcFromMillis).pipe(
 		Schema.withConstructorDefault(Effect.succeedNone)
 	),
 	// It has nothing to say today, so the wall leaves it out.
-	quiet: Schema.Boolean.pipe(
-		Schema.withConstructorDefault(Effect.succeed(false)),
-		Schema.withDecodingDefaultTypeKey(Effect.succeed(false))
-	),
+	quiet: Schema.Boolean.pipe(Schema.withConstructorDefault(Effect.succeed(false))),
 	removal: Schema.OptionFromOptionalKey(TileRemoval).pipe(Schema.withConstructorDefault(Effect.succeedNone)),
 	// Its shares are of its first further number, and the iPhone's wall shows both without opening it.
 	shared: Schema.Boolean.pipe(Schema.withConstructorDefault(Effect.succeed(false))),

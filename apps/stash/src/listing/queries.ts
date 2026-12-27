@@ -1,4 +1,4 @@
-import {Array, Effect, Option, Predicate, Record, Schema, String, Struct, pipe} from 'effect'
+import {Array, Effect, Function, Option, Predicate, Record, Schema, String, Struct, pipe} from 'effect'
 import type {DateTime} from 'effect'
 
 import type {SqlClient} from 'effect/sql'
@@ -7,7 +7,6 @@ import {SqlSchema} from 'effect/sql'
 import {PICTURES} from '@deslop/components/widget'
 
 import {Note, NoteId, NoteItem, NotePage, NoteStatus} from '#notes/contract.ts'
-import type {Lesson} from '#notes/contract.ts'
 import {Query} from '#notes/shared.ts'
 
 // What the person reads of the notes: the list, a note's text, and the pictures its post shows.
@@ -22,7 +21,7 @@ export function listingQueries(sql: SqlClient.SqlClient) {
 			(SELECT '/api/icons/' || site || '?v=' || hash FROM site_icons WHERE site = notes.site AND hash IS NOT NULL) AS icon,
 			(SELECT '/api/notes/' || id || '/pictures/' || (${tilePosition}) || '?v=' || coalesce(first.folder, first.noteId)
 			 FROM note_pictures first WHERE first.noteId = notes.id AND first.position = 0) AS picture,
-			(SELECT nullif(shown.shape, 0) FROM note_pictures first
+			(SELECT shown.shape FROM note_pictures first
 			 JOIN note_pictures shown ON shown.noteId = first.noteId AND shown.position = (${tilePosition})
 			 WHERE first.noteId = notes.id AND first.position = 0) AS shape,
 			(SELECT count(*) FROM note_pictures WHERE noteId = notes.id) AS pictures,
@@ -101,8 +100,8 @@ export function listingQueries(sql: SqlClient.SqlClient) {
 
 	const noteOf = SqlSchema.findOneOption({
 		Request: NoteId,
-		Result: Note.select.mapFields(Struct.pick(['lessons', 'note'])),
-		execute: id => sql`SELECT lessons, note FROM notes WHERE id = ${id}`
+		Result: Note.select.mapFields(Struct.pick(['note'])),
+		execute: id => sql`SELECT note FROM notes WHERE id = ${id}`
 	})
 	const shapesOf = SqlSchema.findAll({
 		Request: NoteId,
@@ -134,18 +133,13 @@ export function listingQueries(sql: SqlClient.SqlClient) {
 		itemsOf: (ids: readonly NoteId[]) => Effect.map(rowsOf(ids), Array.getSomes),
 		// The notes a search finds, the best match of its words first, else the newest; a limit of -1 is all of them.
 		matching: (request: Parameters<typeof matchingRows>[0]) => Effect.map(matchingRows(request), Array.getSomes),
-		// What a note says as it opens. One read before Stash wrote any says the rules it taught.
+		// What a note says as it opens.
 		pageOf: Effect.fnUntraced(function* (id: NoteId) {
 			const found = yield* noteOf(id)
 			if (Option.isNone(found)) return Option.none()
-			const rules = pipe(
-				found.value.lessons,
-				Option.getOrElse(Array.empty<Lesson>),
-				Array.map(lesson => `- **${lesson.heading}:** ${lesson.rule}`)
-			)
 			return Option.some(
 				NotePage.make({
-					note: Option.getOrElse(found.value.note, () => Array.join(rules, '\n')),
+					note: Option.getOrElse(found.value.note, Function.constant('')),
 					shapes: Record.fromIterableWith(yield* shapesOf(id), row => [`${row.position}`, row.shape])
 				})
 			)

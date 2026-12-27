@@ -1,4 +1,4 @@
-import {Effect, Schema, pipe} from 'effect'
+import {Schema, pipe} from 'effect'
 
 import {Rpc, RpcGroup} from 'effect/rpc'
 import {Model} from 'effect/schema'
@@ -23,8 +23,6 @@ export const Glyph = Schema.Literals([
 
 // What the day's one Live Activity shows: the leg underway or next and as many after it as fit. The phone shows the one whose moment it is on its own clock, so the countdown, its colour and the handover keep running offline; an update only changes times, platforms and what went wrong. ActivityKit allows 4 KB per update.
 export class ActivityProps extends Schema.Class<ActivityProps, {readonly brand: unique symbol}>('trips/ActivityProps')({
-	// Only the app installed before this one reads it, and fails without it. It can go once no phone has that app.
-	delay: Schema.Int.pipe(Schema.withConstructorDefault(Effect.succeed(0))),
 	// Once every leg passed: how the day ended.
 	done: Schema.Struct({glyph: Glyph, verb: Schema.String}),
 	freshUntil: Schema.OptionFromOptionalKey(DateTimeUtcFromFiniteMillis),
@@ -71,7 +69,7 @@ export class ActivityProps extends Schema.Class<ActivityProps, {readonly brand: 
 	),
 	// Where the day stood when the server last looked, which makes a change urgent.
 	phase: RidePhase,
-	// Only a broadcast carries a version. Older rows and the initial start have none.
+	// Only a broadcast carries a version. The initial start has none.
 	updatedAt: absent(DateTimeUtcFromFiniteMillis)
 }) {}
 

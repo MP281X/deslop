@@ -72,7 +72,7 @@ it.effect(
 					}
 				}
 			)
-			const account = {admin: true, id: 'github:1', name: 'Owner', signOut}
+			const account = {id: 'github:1', name: 'Owner', signOut}
 			const gateway = HttpClient.make(request =>
 				Effect.succeed(
 					HttpClientResponse.fromWeb(request, HttpServerResponse.toWeb(HttpServerResponse.jsonUnsafe(account)))

@@ -4,7 +4,6 @@ import {
 	Effect,
 	Equal,
 	FileSystem,
-	Function,
 	HashSet,
 	Number,
 	Option,
@@ -138,37 +137,6 @@ export const pictureFiles = Effect.fnUntraced(function* (sql: SqlClient.SqlClien
 			concurrency: 4,
 			discard: true
 		})
-	)
-
-	// The pictures a tile may show that were saved before their shape was kept.
-	yield* pipe(
-		yield* SqlSchema.findAll({
-			Request: Schema.Void,
-			Result: Schema.Struct({folder: Folder, noteId: NoteId, position: Schema.Int}),
-			execute: () =>
-				sql`SELECT noteId, position, coalesce(folder, noteId) AS folder FROM note_pictures WHERE shape IS NULL AND position < 2`
-		})(),
-		Effect.forEach(
-			row =>
-				Effect.map(Effect.option(fs.readFile(path.join(directory, row.folder, `${row.position}`))), bytes => ({
-					...row,
-					shape: pipe(bytes, Option.flatMap(shapeOf), Option.getOrElse(Function.constant(0)))
-				})),
-			{concurrency: 4}
-		),
-		Effect.tap(rows => Effect.annotateCurrentSpan({'pictures.count': rows.length})),
-		Effect.flatMap(rows =>
-			pipe(
-				rows,
-				Effect.forEach(
-					row =>
-						sql`UPDATE note_pictures SET shape = ${row.shape} WHERE noteId = ${row.noteId} AND position = ${row.position}`,
-					{concurrency: 1, discard: true}
-				),
-				sql.withTransaction
-			)
-		),
-		Effect.withSpan('Pictures.measure')
 	)
 
 	function discard(folder: string) {

@@ -1,6 +1,6 @@
 import {assert, it} from '@effect/vitest'
 
-import {Array, DateTime, Number, Option, Schema, Struct} from 'effect'
+import {Array, DateTime, Number, Option, Struct} from 'effect'
 
 import {inZone} from './format.ts'
 import {Hour, Tile, TileId, Wall, planOf, plansOf, standingFailures} from './wall.ts'
@@ -120,17 +120,6 @@ it('keeps that a failure said why, and none of its words', () => {
 	assert.deepStrictEqual(Array.map(Wall.kept(wall).tiles, Struct.get('cause')), [Option.none(), Option.some('')])
 })
 
-it('reads a wall kept before tiles had shares', () => {
-	const wall = Schema.encodeSync(Wall)(Wall.make({tiles: [tile('a', 'fine')]}))
-	assert.deepStrictEqual(
-		Array.map(
-			Schema.decodeSync(Wall)({tiles: Array.map(wall.tiles, Struct.omit(['parts']))}).tiles,
-			Struct.get('parts')
-		),
-		[[]]
-	)
-})
-
 it('draws a usual hour as a dot and one two and a half times the usual at full height', () => {
 	assert.deepStrictEqual(
 		Array.map([0, 1, 1.8, 2.6, 9], much => Number.round(Hour.reach(Hour.make({health: 'fine', much})), 2)),
@@ -138,9 +127,7 @@ it('draws a usual hour as a dot and one two and a half times the usual at full h
 	)
 })
 
-it('reads an hour from before times and peaks existed, and names a peak without repeating its figure', () => {
-	const old = Schema.decodeSync(Hour)({health: 'fine', much: 1.5})
-	assert.deepStrictEqual([old.at, old.peak, old.value], [Option.none(), false, Option.none()])
+it('names a peak without repeating its figure', () => {
 	const day = DateTime.makeUnsafe('2026-12-20T12:00:00Z')
 	const today = DateTime.makeUnsafe('2026-12-24T12:00:00Z')
 	const days = [
@@ -151,7 +138,7 @@ it('reads an hour from before times and peaks existed, and names a peak without 
 		[
 			Hour.peakText(days, {days: true, prefix: 'Peak ', shown: '$12.40'}),
 			Hour.peakText(days, {days: true, prefix: 'Peak ', shown: '$4.12'}),
-			Hour.peakText([old], {days: false, prefix: 'Peak '})
+			Hour.peakText([Hour.make({health: 'fine', much: 1.5})], {days: false, prefix: 'Peak '})
 		],
 		[Option.some('Peak $4.12 · 20 Dec'), Option.some('Peak 20 Dec'), Option.none()]
 	)
