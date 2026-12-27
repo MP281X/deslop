@@ -114,9 +114,9 @@ export class Search extends Context.Service<Search>()('@deslop/scope/search/serv
 			execute: query => sql`
 				WITH sample AS MATERIALIZED (
 				SELECT sample.duration, sample.status, iif(json_type(sample.attributes, '$.outcome') = 'text', sample.attributes ->> 'outcome', NULL) AS outcome
-				FROM spans AS sample JOIN resources ON resources.id = sample.resource
-				WHERE sample.trace NOT IN dropped_traces AND sample.kind = 0 AND sample.duration IS NOT NULL AND sample.name = ${query.name} AND sample.start >= ${query.cutoff}
-				AND ${Option.getOrElse(ofApp(sql`resources.service`, query.app), () => sql`true`)}
+				FROM spans AS sample ${Option.isSome(Option.fromNullOr(query.app)) ? sql`JOIN resources ON resources.id = sample.resource` : sql``}
+				WHERE sample.kind = 0 AND sample.duration IS NOT NULL AND sample.name = ${query.name} AND sample.start >= ${query.cutoff}
+				AND sample.trace NOT IN dropped_traces AND ${Option.getOrElse(ofApp(sql`resources.service`, query.app), () => sql`true`)}
 				)
 				SELECT count(*) AS count, coalesce(sum(sample.status = 1), 0) AS failedSpans,
 					coalesce(max(sample.duration), 0) AS maxMs, ${percentile(50)} AS p50Ms, ${percentile(95)} AS p95Ms, (

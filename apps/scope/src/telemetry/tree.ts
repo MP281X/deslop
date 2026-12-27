@@ -18,8 +18,7 @@ function pendingOf(steps: readonly Step[], rest: Pending) {
 export type WalkSpan = Pick<SpanMetadata, keyof typeof SpanMetadata.fields> & {
 	readonly failedChildOmitted: boolean
 	// The one its trace is named and timed by.
-	readonly isRoot: boolean
-	readonly runDuration: Duration.Duration
+	readonly runDuration: Option.Option<Duration.Duration>
 	readonly stream: boolean
 	readonly visible: boolean
 }
@@ -110,9 +109,13 @@ export function traceTree(
 			})
 	)
 	const own = Array.filter(walked, span => span.traceId === id)
-	const run = Array.findFirst(spans, span => span.traceId === id && span.isRoot)
+	const run = Array.findFirst(spans, span => span.traceId === id && Option.isSome(span.runDuration))
 	return TraceTree.make({
-		duration: Option.match(run, {onNone: () => Duration.zero, onSome: Struct.get('runDuration')}),
+		duration: pipe(
+			run,
+			Option.flatMap(Struct.get('runDuration')),
+			Option.getOrElse(() => Duration.zero)
+		),
 		// Where the trace itself broke, as its row says it, before where one joined to it did.
 		failure: Option.orElse(firstBroken(own), () => firstBroken(walked)),
 		id,

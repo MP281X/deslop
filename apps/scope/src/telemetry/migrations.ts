@@ -185,6 +185,6 @@ export const migrations = {
 		yield* sql`ALTER TABLE traces ADD COLUMN early REAL`
 		yield* sql`UPDATE traces SET early = (SELECT min(start) FROM spans WHERE trace = traces.id)
 			WHERE EXISTS (SELECT 1 FROM spans WHERE trace = traces.id AND start < traces.start)`
-		yield* sql`CREATE INDEX traces_by_early ON traces (start, early) WHERE early IS NOT NULL`
+		yield* sql`CREATE INDEX traces_by_early ON traces (early, start) WHERE early IS NOT NULL`
 	})
 }

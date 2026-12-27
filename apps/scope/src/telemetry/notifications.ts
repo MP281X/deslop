@@ -57,12 +57,15 @@ const listIncidents = Effect.fnUntraced(function* (end: number) {
 	return yield* SqlSchema.findAll({
 		Request: Schema.Void,
 		Result: Incident,
-		execute: () => sql`WITH spaced AS (
-				SELECT id, name, start, start - lag(start) OVER (PARTITION BY name ORDER BY start) >= ${quiet} AS apart
-				FROM traces INDEXED BY traces_by_operation_failure WHERE NOT waits AND broken IS NOT NULL AND start < ${end}
+		execute: () => sql`WITH recent AS (
+				SELECT DISTINCT name FROM traces INDEXED BY traces_by_operation_failure
+				WHERE NOT waits AND broken IS NOT NULL AND start >= ${week} AND start < ${end}
+			), spaced AS (
+				SELECT id, name, start, start - lead(start) OVER (PARTITION BY name ORDER BY start DESC) >= ${quiet} AS apart
+				FROM traces INDEXED BY traces_by_operation_failure WHERE NOT waits AND broken IS NOT NULL AND name IN recent AND start < ${end}
 			), late AS (
 				SELECT name, max(start) FILTER (WHERE apart AND start < ${week}) AS since
-				FROM spaced GROUP BY name HAVING max(start) >= ${week}
+				FROM spaced GROUP BY name
 			), fails AS (
 				SELECT t.id, f.name AS step, actor.service AS sender, actor.runtime AS side, actor.version, r.service, r.runtime, t.name, t.start, CAST(t.start / 60000 AS INTEGER) AS minute,
 					s.attributes ->> 'quiet.dropped' AS dropped,

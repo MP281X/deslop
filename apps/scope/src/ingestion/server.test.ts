@@ -213,16 +213,21 @@ it.layer(layer)(test =>
 				spanId: '5555555555555555',
 				startTimeUnixNano: '60000000'
 			}
-			yield* ingestion.ingestTraces(yield* serverExport('stash-ios', [root, read, stream, inside, under]), 'identified')
+			const last = {...under, endTimeUnixNano: '1202000000000', parentSpanId: stream.spanId, traceId: call}
+			yield* ingestion.ingestTraces(
+				yield* serverExport('stash-ios', [root, read, stream, inside, under, last]),
+				'identified'
+			)
 			for (const id of [screen, call]) {
 				const tree = yield* telemetry.readTimeline(id)
-				assert.strictEqual(Duration.toMillis(tree.duration), id === screen ? 400 : 1_200_000)
+				assert.strictEqual(Duration.toMillis(tree.duration), id === screen ? 400 : 1_202_000)
 				assert.deepStrictEqual(
 					Array.map(tree.spans, span => [span.name, span.depth]),
 					[
 						['Screen', 0],
 						['Read', 1],
 						['notes.watch', 2],
+						['Notes.read', 3],
 						['notes.watch', 1],
 						['Notes.read', 2]
 					]

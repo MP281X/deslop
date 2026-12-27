@@ -29,8 +29,7 @@ const OPEN_SPAN = Schema.encodeSync(Span)(
 function spanOf(fields: Partial<typeof Span.Encoded>) {
 	return Struct.assign(Schema.decodeSync(SpanMetadata)({...OPEN_SPAN, ...fields}), {
 		failedChildOmitted: false,
-		isRoot: false,
-		runDuration: Duration.zero,
+		runDuration: Option.none<Duration.Duration>(),
 		stream: false,
 		visible: true
 	})
@@ -113,9 +112,13 @@ it('does not blame a failed parent when a gap separates it from the cause', () =
 })
 
 it('names, times and blames a trace by its own spans before those of a trace joined to it', () => {
-	const other = {...spanOf({name: 'other', status: 'failed', traceId: B}), isRoot: true}
-	const root = {...spanOf({name: 'root', spanId: '0000000000000004', start: 5, status: 'failed'}), isRoot: true}
+	const other = {...spanOf({name: 'other', status: 'failed', traceId: B}), runDuration: Option.some(Duration.zero)}
+	const root = {
+		...spanOf({name: 'root', spanId: '0000000000000004', start: 5, status: 'failed'}),
+		runDuration: Option.some(Duration.seconds(12))
+	}
 	const tree = traceTree(TraceId.make(A), [other, root], DateTime.makeUnsafe(0))
+	assert.strictEqual(Duration.toMillis(tree.duration), 12_000)
 	assert.deepStrictEqual(
 		[tree.failure, tree.root],
 		[Option.some(SpanLocator.of(root)), Option.some(SpanLocator.of(root))]
