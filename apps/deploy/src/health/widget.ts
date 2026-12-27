@@ -1,18 +1,22 @@
-import {Array, HashSet, Option} from 'effect'
+import {Array, Option, Struct} from 'effect'
 
-import {APP_NAMES} from '@deslop/components/apps'
 import {countFormat} from '@deslop/components/format'
-import type {Tile} from '@deslop/components/wall'
 import {figureWidget} from '@deslop/components/widget'
 
-const APPS = HashSet.fromIterable<string>(APP_NAMES)
+import type {Stand} from './tiles.ts'
+import type {Verdict} from './trouble.ts'
 
-// How many apps are up, with one lamp each.
-export function deployWidget(tiles: readonly Tile[]) {
-	const apps = Array.filter(tiles, tile => HashSet.has(APPS, tile.id))
+export function deployWidget(read: {readonly rows: readonly Verdict[]; readonly stands: readonly Stand[]}) {
+	const apps = Array.filter(read.rows, row => Option.isSome(row.item.app))
+	const tiles = Array.map(read.stands, Struct.get('tile'))
+	const up = Array.countBy(apps, row => Option.contains(row.running, true))
 	return figureWidget(
 		Array.filter(tiles, tile => Option.isNone(tile.within)),
-		{figure: countFormat.format(Array.countBy(apps, tile => tile.health !== 'broken')), words: 'up'},
-		Array.map(apps, tile => ({health: tile.health, much: 1}))
+		{
+			figure: Array.some(apps, row => Option.isNone(row.running)) ? '–' : countFormat.format(up),
+			keepCount: true,
+			words: 'up'
+		},
+		Array.map(apps, row => ({health: row.health, much: row.stale ? 0 : 1}))
 	)
 }

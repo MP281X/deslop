@@ -7,6 +7,7 @@ import {Tile} from '@deslop/components/wall'
 
 import {familyOf, pastOf, standsOf} from './tiles.ts'
 import type {Reads} from './tiles.ts'
+import {assess} from './trouble.ts'
 
 import {AppId, InventoryItem, ItemId} from '#inventory/contract.ts'
 import {AppSample, Sample} from '#metrics/contract.ts'
@@ -67,13 +68,14 @@ function hour(back: number, cpu: number, trips: number, others: readonly AppSamp
 
 function screen(
 	items: readonly InventoryItem[],
-	reads: Partial<Reads> = {},
+	reads: Partial<Reads & Parameters<typeof assess>[1]> = {},
 	samples = [hour(2, 10, 1), hour(0, 20, 1)]
 ) {
 	return Array.map(
 		standsOf(
 			{
 				causes: {},
+				errors: [],
 				history: {
 					disks: [{total: 1000, used: 720}],
 					error: Option.none(),
@@ -85,10 +87,10 @@ function screen(
 				},
 				past: Option.none(),
 				pressure: {disk: Option.none(), memory: Option.none()},
-				releases: {},
-				snapshot: {errors: [], exposures: [], host: 'orion', items},
-				starts: [],
-				troubles: HashMap.empty(),
+				rows: assess(
+					{errors: [], exposures: [], host: 'orion', items},
+					{now: NOW, releases: {}, starts: [], troubles: HashMap.empty(), ...reads}
+				),
 				...reads
 			},
 			familyOf
@@ -176,7 +178,7 @@ it('reddens a broken app from the hour it went down, marks its release, and take
 	const down = {reason: 'Exited with code 1', restarts: Option.none(), since: DateTime.subtract(NOW, {minutes: 130})}
 	const tiles = screen([trips, backup, service('deslop-stash')], {
 		causes: {[trips.id]: 'The disk is full'},
-		releases: {trips: {at: DateTime.subtract(NOW, {minutes: 190}), version: '0.1.7'}},
+		releases: {trips: {at: DateTime.subtract(NOW, {minutes: 190}), confirmed: true, version: '0.1.7'}},
 		troubles: HashMap.make([trips.id, down], [backup.id, down])
 	})
 	const app = pipe(
@@ -276,7 +278,7 @@ it('draws a range as shares of its peak, with a gap where nobody looked, its rel
 	])
 	const [machine, app] = screen([trips], {
 		past,
-		releases: {trips: {at: DateTime.subtract(NOW, {minutes: 150}), version: '0.1.7'}},
+		releases: {trips: {at: DateTime.subtract(NOW, {minutes: 150}), confirmed: true, version: '0.1.7'}},
 		troubles: HashMap.make([
 			trips.id,
 			{reason: 'Exited with code 1', restarts: Option.none(), since: DateTime.subtract(NOW, {minutes: 30})}
@@ -331,7 +333,7 @@ it('keeps what happened at the edges of a range on its first and last step, and 
 	function marksOf(at: DateTime.Utc) {
 		const [, app] = screen([trips], {
 			past: fourHours(read, [Option.none(), Option.none(), Option.none(), Option.none()]),
-			releases: {trips: {at, version: '0.1.7'}},
+			releases: {trips: {at, confirmed: true, version: '0.1.7'}},
 			troubles: HashMap.make([trips.id, {reason: 'Exited with code 1', restarts: Option.none(), since: at}])
 		})
 		return Option.map(app?.timeline ?? Option.none(), found => [

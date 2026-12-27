@@ -21,7 +21,7 @@ import type {AppId} from '#inventory/contract.ts'
 import {DeployError} from '#machine/contract.ts'
 
 // One measurement, before it joins a series.
-export const counters = Effect.fn('Sampling.counters')(function* (stat: string, uptime: string, time: DateTime.Utc) {
+export const counters = Effect.fn('Sampling.counters')(function* (stat: string, time: DateTime.Utc) {
 	const values = yield* Schema.decodeUnknownEffect(CpuCounters)(
 		pipe(
 			stat,
@@ -34,12 +34,10 @@ export const counters = Effect.fn('Sampling.counters')(function* (stat: string, 
 			Array.take(8)
 		)
 	)
-	const seconds = yield* Schema.decodeEffect(Schema.FiniteFromString)(String.split(uptime, ' ')[0])
 	return {
 		cpuIdle: Duration.millis((values[3] + values[4]) * 10),
 		cpuTotal: Duration.millis(Number.sumAll(values) * 10),
-		time,
-		uptime: Duration.seconds(seconds)
+		time
 	}
 })
 
@@ -82,7 +80,6 @@ export const sample = Effect.fn('Sampling.sample')(function* (
 	)
 	const memoryTotal = values['MemTotal:'] * 1024
 	const cpu = Option.flatMap(read.previous, old => {
-		if (!Duration.isLessThan(old.uptime, current.uptime)) return Option.none<number>()
 		const seconds = Duration.toSeconds(DateTime.distance(old.time, current.time))
 		if (
 			Duration.isLessThanOrEqualTo(current.cpuTotal, old.cpuTotal) ||

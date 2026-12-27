@@ -5,16 +5,12 @@ import {Array, DateTime, Duration, Number, Option, Predicate, Redacted, String, 
 import {NoticeId, Registered, noticePayload} from '@deslop/runtime/server/notifications'
 import {ApnsToken} from '@deslop/runtime/shared/apns'
 
-import {crashLoop, crashesOf, deployNotices, diskOutlook, ramShortage} from './policy.ts'
+import {crashesOf, deployNotices, diskOutlook, ramShortage} from './policy.ts'
 
 import {OUT_OF_MEMORY, STOPPED_CLEAN} from '#inventory/shared.ts'
 import {MachineSample} from '#metrics/contract.ts'
 
 const NOW = DateTime.makeUnsafe('2026-12-18T17:40:00Z')
-
-function minutesAgo(...minutes: readonly number[]) {
-	return Array.map(minutes, ago => DateTime.subtract(NOW, {minutes: ago}))
-}
 
 // The machine as one stored point of its history.
 function point(at: DateTime.Utc, used: {readonly memoryUsed?: number; readonly storageUsed?: number}) {
@@ -29,17 +25,6 @@ function point(at: DateTime.Utc, used: {readonly memoryUsed?: number; readonly s
 		time: at
 	})
 }
-
-it('calls three starts within ten minutes a crash loop, and steady once thirty minutes pass without a start', () => {
-	assert.deepStrictEqual(crashLoop(minutesAgo(1, 5, 12), NOW), Option.none())
-	assert.deepStrictEqual(crashLoop(minutesAgo(1, 4, 9), NOW), Option.some({steady: false}))
-	assert.deepStrictEqual(crashLoop(minutesAgo(2, 3, 5, 8), NOW), Option.some({steady: false}))
-	assert.deepStrictEqual(crashLoop(minutesAgo(29, 31, 33), NOW), Option.some({steady: false}))
-	assert.deepStrictEqual(crashLoop(minutesAgo(30, 31, 33), NOW), Option.some({steady: true}))
-	// A lone start after the loop went quiet for thirty minutes is not a loop; starts closer together carry it on.
-	assert.deepStrictEqual(crashLoop(minutesAgo(5, 40, 42, 44), NOW), Option.some({steady: true}))
-	assert.deepStrictEqual(crashLoop(minutesAgo(5, 25, 40, 42, 44), NOW), Option.some({steady: false}))
-})
 
 // The share said of RAM that used these shares of itself, one each minute, the newest now.
 function shortage(...shares: readonly number[]) {
@@ -59,29 +44,6 @@ it('says RAM is short once ten of the last twelve minutes were above 90 %, whate
 	assert.isTrue(Option.isSome(ramShortage([...full, ahead], NOW)))
 })
 
-it('names a crash loop from the journal alone, with its newest crash', () => {
-	const stop = {memory: Option.none(), ran: Option.none()}
-	const [crash, ...others] = crashesOf(
-		[
-			{
-				app: 'purcit-in-ostarie',
-				at: minutesAgo(1, 4, 9),
-				crashes: [],
-				stops: [
-					{...stop, at: NOW, reason: STOPPED_CLEAN},
-					{...stop, at: NOW, reason: 'Timed out'}
-				]
-			},
-			{app: 'trips', at: minutesAgo(30), crashes: [], stops: []}
-		],
-		NOW
-	)
-	assert.deepStrictEqual(
-		[crash?.app, crash?.reason, crash?.restarts, others.length],
-		['purcit-in-ostarie', Option.some('Timed out'), 3, 0]
-	)
-})
-
 // A run that ended so many minutes ago.
 function end(minutes: number, reason: string) {
 	return {at: DateTime.subtract(NOW, {minutes}), memory: Option.none(), ran: Option.none(), reason}
@@ -89,15 +51,20 @@ function end(minutes: number, reason: string) {
 
 it('opens no alert for clean restarts, and calls no app that is down stable', () => {
 	function noticed(ago: readonly number[], stops: readonly ReturnType<typeof end>[]) {
-		const crashes = crashesOf([{app: 'trips', at: minutesAgo(...ago), crashes: [], stops}], NOW)
+		const crashes = crashesOf(
+			[{app: 'trips', at: Array.map(ago, minutes => DateTime.subtract(NOW, {minutes})), crashes: [], stops}],
+			NOW
+		)
 		return Array.map(deployNotices({crashes, disk: Option.none(), disksRead: true, ram: Option.none()}), notice => [
 			notice.title,
 			notice.replaces
 		])
 	}
 	const crashes = [end(31, OUT_OF_MEMORY), end(35, OUT_OF_MEMORY), end(39, OUT_OF_MEMORY)]
-	assert.deepStrictEqual(noticed([1, 5, 9], [end(1, STOPPED_CLEAN), end(5, STOPPED_CLEAN), end(9, STOPPED_CLEAN)]), [
-		['Trips keeps restarting', true]
+	assert.deepStrictEqual(noticed([1, 5, 9], [end(1, STOPPED_CLEAN), end(5, STOPPED_CLEAN), end(9, STOPPED_CLEAN)]), [])
+	assert.deepStrictEqual(noticed([1, 15, 25], [end(1, OUT_OF_MEMORY), end(15, OUT_OF_MEMORY)]), [])
+	assert.deepStrictEqual(noticed([1, 5], [end(1, OUT_OF_MEMORY), end(5, OUT_OF_MEMORY)]), [
+		['Trips keeps restarting', false]
 	])
 	// A clean stop between two crashes hides no loop.
 	assert.deepStrictEqual(noticed([1, 4, 7], [end(1, OUT_OF_MEMORY), end(4, STOPPED_CLEAN), end(7, OUT_OF_MEMORY)]), [
@@ -153,7 +120,7 @@ it('says when the disks fill only for growth that lasts', () => {
 it('words a crash loop as time-sensitive, and its all-clear as a passive replacement', () => {
 	const crash = {
 		app: 'trips',
-		crashing: true,
+
 		memory: Option.some(390e6),
 		reason: Option.some(OUT_OF_MEMORY),
 		restarts: 4,

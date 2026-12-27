@@ -1,17 +1,15 @@
-import {Array, DateTime, Effect, Function, HashMap, Option, Predicate, Result, String, Struct} from 'effect'
+import {Array, Effect, Function, Ref, Option, Predicate, String, Struct} from 'effect'
 
 import {Tool} from 'effect/ai'
 
+import {Picture} from '@deslop/runtime/server/mcp'
 import {renderMcp, viewed} from '@deslop/runtime/server/mcp-app'
 
 import {AppList, InventoryQuery} from './contract.ts'
-import type {AppStarts, ItemId} from './contract.ts'
 import {inventoryPage} from './page.ts'
 import {Inventory} from './server.ts'
-import {wordsOf} from './shared.ts'
 
 import {MachineHealth} from '#health/server.ts'
-import type {Trouble} from '#health/trouble.ts'
 import {appsView} from '#health/web.ts'
 import {DeployError} from '#machine/contract.ts'
 
@@ -33,45 +31,33 @@ export const inventoryToolHandlers = inventoryTools.toLayer(
 		const inventory = yield* Inventory
 		return inventoryTools.of({
 			list_apps: Effect.fnUntraced(function* (input) {
-				const now = yield* DateTime.now
-				// How an app ended this hour, for one asked about or for those in trouble.
 				const onlyFailing = Option.contains(input.failing, true)
-				const asks = Option.isSome(input.app) || onlyFailing
-				const [snapshot, ports, starts] = yield* Effect.all(
-					[
-						inventory.snapshot,
-						Effect.result(inventory.ports),
-						asks ? Effect.result(inventory.starts(now)) : Effect.succeed(Result.succeed<AppStarts>([]))
-					],
-					{concurrency: 'unbounded'}
-				)
-				const troubles = yield* asks && Result.isSuccess(starts)
-					? health.check(snapshot.items, starts.success, now)
-					: Effect.succeed(HashMap.empty<ItemId, Trouble>())
 				const query = String.toLowerCase(Option.getOrElse(input.app, Function.constant('')))
-				const items = Array.filter(snapshot.items, item => Array.some(wordsOf(item), String.includes(query)))
-				const releases = yield* String.isEmpty(query)
-					? Effect.succeed({})
-					: health.releases(Array.getSomes(Array.map(items, Struct.get('app'))))
-				return inventoryPage({...snapshot, items}, {onlyFailing, ports, query, releases, starts, troubles})
-			}),
-			// The screen's own tiles of what the model received.
-			list_apps_view: Effect.fnUntraced(function* (input) {
-				const only = input.result.apps.length === 1 ? input.result.apps[0]?.name : undefined
+				const [found, ports] = yield* Effect.all([health.newest, Effect.result(inventory.ports)], {
+					concurrency: 'unbounded'
+				})
+				const result = inventoryPage(found.snapshot, {
+					...found,
+					onlyFailing,
+					ports,
+					query,
+					starts: onlyFailing || Option.isSome(input.app) ? found.starts : []
+				})
+				const only = result.apps.length === 1 ? result.apps[0]?.name : undefined
 				// An app alone comes with its own jobs and address, which its tile stands for.
 				const others = Array.filter(
-					[
-						...Option.getOrElse(input.result.jobs, Array.empty),
-						...Option.getOrElse(input.result.exposures, Array.empty)
-					],
+					[...Option.getOrElse(result.jobs, Array.empty), ...Option.getOrElse(result.exposures, Array.empty)],
 					row => Predicate.isUndefined(only) || !String.startsWith(row.name, only)
 				)
-				const ids = Array.map([...input.result.apps, ...others], Struct.get('id'))
-				const found = Array.filter(yield* health.newest, stand =>
-					Array.isArrayNonEmpty(Array.intersection(stand.items, ids))
+				const ids = Array.map([...result.apps, ...others], Struct.get('id'))
+				const shown = Array.filter(found.stands, stand => Array.isArrayNonEmpty(Array.intersection(stand.items, ids)))
+				yield* Ref.set(
+					yield* Picture,
+					renderMcp(h => appsView(h, Array.map(shown, Struct.get('tile')), {alone: ids.length === 1}))
 				)
-				return yield* renderMcp(h => appsView(h, Array.map(found, Struct.get('tile')), {alone: ids.length === 1}))
-			})
+				return result
+			}),
+			list_apps_view: () => Effect.flatten(Effect.flatMap(Picture, Ref.get))
 		})
 	})
 )
