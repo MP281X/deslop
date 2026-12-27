@@ -2,7 +2,7 @@ import {assert, it} from '@effect/vitest'
 
 import {Effect, Schema} from 'effect'
 
-import {Workspace, catalogSourceFindings, dependencyFindings, partFindings, sideEffectFindings} from './manifests.ts'
+import {Workspace, workspaceSourceFindings, dependencyFindings, partFindings, sideEffectFindings} from './manifests.ts'
 
 it.effect(
 	'checks the setup, styles and executable exceptions in workspaces and templates',
@@ -31,22 +31,28 @@ it.effect(
 	'asks an app for what its parts need and for nothing of the parts it lacks',
 	Effect.fnUntraced(function* () {
 		const phone = yield* Schema.decodeEffect(Workspace)(
-			'{"config":{"iphone":{}},"expo":{},"main":"src/iphone/main.ts","scripts":{"build":"deslop-server && deslop-iphone"}}'
+			'{"config":{"port":5100,"title":"Notes"},"main":"src/iphone/main.ts","scripts":{"build":"deslop-server && deslop-iphone"}}'
 		)
-		const bare = yield* Schema.decodeEffect(Workspace)('{"config":{"port":5100},"scripts":{"build":"deslop-server"}}')
-		assert.deepStrictEqual(partFindings('apps/notes', phone, {iphone: true, web: false}), [])
-		assert.deepStrictEqual(partFindings('apps/notes', bare, {iphone: false, web: true}), [])
-		assert.lengthOf(partFindings('apps/notes', phone, {iphone: false, web: true}), 4)
-		assert.lengthOf(partFindings('apps/notes', bare, {iphone: true, web: true}), 3)
+		const bare = yield* Schema.decodeEffect(Workspace)(
+			'{"config":{"port":5100,"title":"Notes"},"scripts":{"build":"deslop-server"}}'
+		)
+		assert.deepStrictEqual(partFindings('apps/notes', phone, {iphone: true}), [])
+		assert.deepStrictEqual(partFindings('apps/notes', bare, {iphone: false}), [])
+		assert.lengthOf(partFindings('apps/notes', phone, {iphone: false}), 2)
+		assert.lengthOf(partFindings('apps/notes', bare, {iphone: true}), 2)
+		const drift = yield* Schema.decodeEffect(Workspace)(
+			'{"config":{"port":5100,"title":"Notes","heap":512},"os":[],"cpu":[],"expo":{},"scripts":{"build":"deslop-server"}}'
+		)
+		assert.lengthOf(partFindings('apps/notes', drift, {iphone: false}), 4)
 	})
 )
 
-it('takes the newest release or a pin in the catalog, and no patch, fork, EAS, AI wrapper or stdio bridge', () => {
+it('takes the newest release, no catalog, and no patch, fork, EAS, AI wrapper or stdio bridge', () => {
 	assert.deepStrictEqual(
 		dependencyFindings('apps/notes/package.json', {
 			'@deslop/runtime': 'workspace:*',
 			effect: 'latest',
-			'react-native': 'catalog:'
+			'react-native': 'latest'
 		}),
 		[]
 	)
@@ -56,18 +62,16 @@ it('takes the newest release or a pin in the catalog, and no patch, fork, EAS, A
 			'eas-cli': 'latest',
 			effect: '^4.2.0',
 			'mcp-remote': 'latest',
-			'react-native': 'github:someone/react-native'
+			'react-native': 'github:someone/react-native',
+			vitest: 'catalog:'
 		}),
-		5
+		6
 	)
-	assert.deepStrictEqual(
-		catalogSourceFindings('catalog:\n  tsrs: 7.1.0-rc.5\n  vite: npm:@voidzero-dev/core@8.4.4\n'),
-		[]
-	)
+	assert.deepStrictEqual(workspaceSourceFindings('overrides:\n  vite: npm:@voidzero-dev/core@latest\n'), [])
 	assert.lengthOf(
-		catalogSourceFindings(
+		workspaceSourceFindings(
 			'catalog:\n  effect: github:someone/effect\n  wrapper: npm:ai@latest\npatchedDependencies:\n  effect@4.2.1: patches/effect.patch\n'
 		),
-		3
+		4
 	)
 })

@@ -49,7 +49,6 @@
 					"effect",
 					"expo",
 					"expo-file-system",
-					"expo-secure-store",
 					"expo-web-browser",
 					"parse5",
 					"react-native",

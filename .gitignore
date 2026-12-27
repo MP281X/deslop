@@ -9,6 +9,7 @@
 /.scratch
 
 # tools/build writes these at each app's root from its manifest and src
+apps/*/app.config.ts
 apps/*/metro.config.ts
 apps/*/fingerprint.config.js
 apps/*/tsconfig.json

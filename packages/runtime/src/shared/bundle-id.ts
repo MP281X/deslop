@@ -7,7 +7,7 @@ export type Segments<Name extends string> = Name extends `${infer Head}-${infer 
 
 export type BundleIds<Id extends string> = {readonly dev: `${Id}.dev`; readonly release: Id}
 
-// An app's iPhone bundle ids: the release app, its development variant, and that variant on the Simulator, which adds another `.dev`.
+// An app's iPhone bundle ids: the release app and its Simulator build.
 export function bundleIds<const Name extends string>(app: Name): BundleIds<`xyz.mp281x.${Segments<Name>}`>
 export function bundleIds(app: string): BundleIds<string> {
 	const release = `xyz.mp281x.${String.replaceAll(app, '-', '.x')}`

@@ -185,23 +185,70 @@ public final class RedirectGuard: NSObject, URLSessionDataDelegate {
 
 // The session an app saved in the Keychain it shares with its extension.
 public struct KeychainSession: Sendable {
-  public let item: [String: any Sendable]
+  private typealias Item = [String: any Sendable]
+  private let current: Item
+  private let previous: [Item]
 
-  // The account is a String or Data, whichever the app saved it with.
-  public init(group: String, service: String, account: any Sendable) {
-    item = [
-      kSecClass as String: kSecClassGenericPassword as String, kSecAttrService as String: service,
-      kSecAttrAccount as String: account, kSecAttrAccessGroup as String: group,
-    ]
+  public init(app: Bundle) throws {
+    guard let groups = app.object(forInfoDictionaryKey: "DeslopKeychainGroups") as? [String], groups.count == 2 else {
+      throw CocoaError(.featureUnsupported)
+    }
+    func item(_ group: String, _ service: String, _ account: any Sendable) -> Item {
+      [
+        kSecClass as String: kSecClassGenericPassword as String, kSecAttrService as String: service,
+        kSecAttrAccount as String: account, kSecAttrAccessGroup as String: group,
+      ]
+    }
+    // Stash already saved here. SecureStore stored a Data account, in the shared group for Trips and the app's own elsewhere.
+    current = item(groups[0], "Deslop", "session")
+    let key = Data("auth.session".utf8)
+    previous = [item(groups[0], "trips-auth:no-auth", key), item(groups[1], "app:no-auth", key)]
   }
 
-  public func secret() throws -> String? {
+  private func lookup(_ item: Item) throws -> String? {
     let query = item.merging([kSecReturnData as String: true, kSecMatchLimit as String: kSecMatchLimitOne as String]) { $1 }
     var value: CFTypeRef?
     let status = SecItemCopyMatching(query as CFDictionary, &value)
     if status == errSecItemNotFound { return nil }
     guard status == errSecSuccess else { throw NSError(domain: NSOSStatusErrorDomain, code: Int(status)) }
     return (value as? Data).flatMap { String(data: $0, encoding: .utf8) }
+  }
+
+  // Extensions may wake before the app. Only the app migrates, on the same queue as sign-in and sign-out.
+  public func secret(migrate: Bool = false) throws -> String? {
+    if let secret = try lookup(current) { return secret }
+    for item in previous {
+      if let secret = try lookup(item) {
+        // A failed move never makes a saved session unusable.
+        if migrate { try? write(secret) }
+        return secret
+      }
+    }
+    // The app may have moved the session between the extension's two reads.
+    return migrate ? nil : try lookup(current)
+  }
+
+  public func write(_ secret: String?) throws {
+    if let secret {
+      let data = Data(secret.utf8)
+      let status = SecItemUpdate(current as CFDictionary, [kSecValueData as String: data] as CFDictionary)
+      if status == errSecItemNotFound {
+        var entry = current
+        entry[kSecValueData as String] = data
+        entry[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly as String
+        let added = SecItemAdd(entry as CFDictionary, nil)
+        guard added == errSecSuccess else { throw NSError(domain: NSOSStatusErrorDomain, code: Int(added)) }
+      } else if status != errSecSuccess {
+        throw NSError(domain: NSOSStatusErrorDomain, code: Int(status))
+      }
+    }
+    // Retire old entries only after saving, and before clearing the current one so a failed deletion cannot revive one.
+    for item in secret == nil ? previous + [current] : previous {
+      let removed = SecItemDelete(item as CFDictionary)
+      guard removed == errSecSuccess || removed == errSecItemNotFound else {
+        throw NSError(domain: NSOSStatusErrorDomain, code: Int(removed))
+      }
+    }
   }
 
   // Gateway names the caller from the session's cookie; a device on the tailnet has none and needs none.

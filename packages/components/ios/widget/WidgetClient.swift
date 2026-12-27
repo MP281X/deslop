@@ -74,14 +74,8 @@ enum WidgetApp {
     }
   }
 
-  // The session the app keeps. The apps save its account as Data or as a String. None on the tailnet, which needs none.
-  // Fails while the Keychain can't be read, as before the first unlock, which says nothing about who is signed in.
-  static func secret() throws -> String? {
-    guard let group = text("DeslopKeychainGroup"), let service = text("DeslopSessionService"), let account = text("DeslopSessionAccount")
-    else { return nil }
-    return try [KeychainSession(group: group, service: service, account: Data(account.utf8)), KeychainSession(group: group, service: service, account: account)]
-      .compactMap { try $0.secret() }.first
-  }
+  // Before first unlock an unreadable Keychain says nothing about who signed in.
+  static func secret() throws -> String? { try KeychainSession(app: bundle).secret() }
 
   static func link(_ path: String) -> URL? {
     let types = bundle.object(forInfoDictionaryKey: "CFBundleURLTypes") as? [[String: Any]]

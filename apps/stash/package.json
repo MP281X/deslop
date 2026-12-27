@@ -19,39 +19,17 @@
 		"@effect/platform-node": "latest",
 		"@effect/sql-sqlite-node": "latest",
 		"@effect/ui-native": "latest",
-		"@expo/ui": "catalog:",
+		"@expo/ui": "latest",
 		"effect": "latest",
 		"expo": "latest",
 		"expo-updates": "latest",
 		"expo-web-browser": "latest",
 		"parse5": "latest",
 		"react": "latest",
-		"react-native": "catalog:"
+		"react-native": "latest"
 	},
 	"config": {
-		"heap": 1024,
-		"iphone": {
-			"sharedSwift": {
-				"share": [
-					"@deslop/components/ios/ShareAndForget.swift",
-					"@deslop/components/ios/ShareUploads.swift",
-					"ShareStore.swift"
-				]
-			}
-		},
 		"port": 5108,
-		"title": "Stash",
-		"tools": [
-			"src/media/ffmpeg-LICENSE.txt",
-			"src/media/ffmpeg.zst",
-			"src/media/ffprobe.zst",
-			"src/media/yt-dlp-LICENSES.txt",
-			"src/media/yt-dlp.zst"
-		]
-	},
-	"expo": {
-		"autolinking": {
-			"nativeModulesDir": "./src/modules"
-		}
+		"title": "Stash"
 	}
 }

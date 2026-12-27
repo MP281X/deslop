@@ -48,16 +48,11 @@ type ActivityStart = {
 function hostsOf(bundle: string) {
 	if (String.endsWith(bundle, '.dev')) {
 		return {
-			app: String.slice(bundle, 0, -4),
 			channels: 'https://api-manage-broadcast.sandbox.push.apple.com:2195',
 			devices: 'https://api.sandbox.push.apple.com'
 		}
 	}
-	return {
-		app: bundle,
-		channels: 'https://api-manage-broadcast.push.apple.com:2196',
-		devices: 'https://api.push.apple.com'
-	}
+	return {channels: 'https://api-manage-broadcast.push.apple.com:2196', devices: 'https://api.push.apple.com'}
 }
 
 export const layerApnsClient = Layer.effect(
@@ -173,7 +168,7 @@ export class Apns extends Context.Service<Apns>()('@deslop/runtime/server/apns',
 		})
 		const createChannel = Effect.fn('Apns.createChannel')(function* (bundle: string) {
 			const answer = yield* pipe(
-				HttpClientRequest.post(`${hostsOf(bundle).channels}/1/apps/${hostsOf(bundle).app}/channels`),
+				HttpClientRequest.post(`${hostsOf(bundle).channels}/1/apps/${bundle}/channels`),
 				HttpClientRequest.bodyJson({'message-storage-policy': 1, 'push-type': 'LiveActivity'}),
 				asApnsError('The channel request could not be written.'),
 				Effect.flatMap(send)
@@ -183,7 +178,7 @@ export class Apns extends Context.Service<Apns>()('@deslop/runtime/server/apns',
 		// Only `Retry` leaves the channel to delete again; Apple's other answers are final.
 		const deleteChannel = Effect.fn('Apns.deleteChannel')(function* (bundle: string, channel: string) {
 			return yield* send(
-				HttpClientRequest.delete(`${hostsOf(bundle).channels}/1/apps/${hostsOf(bundle).app}/channels`, {
+				HttpClientRequest.delete(`${hostsOf(bundle).channels}/1/apps/${bundle}/channels`, {
 					headers: {'apns-channel-id': channel}
 				})
 			)
@@ -193,7 +188,7 @@ export class Apns extends Context.Service<Apns>()('@deslop/runtime/server/apns',
 			return pipe(
 				HttpClientRequest.bodyJson(
 					HttpClientRequest.post(`${hostsOf(target.bundle).devices}/3/device/${Redacted.value(target.token)}`, {
-						headers: deviceHeaders(hostsOf(target.bundle).app, type, delivery.priority, delivery.collapseId)
+						headers: deviceHeaders(target.bundle, type, delivery.priority, delivery.collapseId)
 					}),
 					body
 				),
@@ -217,7 +212,7 @@ export class Apns extends Context.Service<Apns>()('@deslop/runtime/server/apns',
 				delivery: {readonly now: DateTime.Utc; readonly priority: ApnsPriority}
 			) {
 				return yield* pipe(
-					HttpClientRequest.post(`${hostsOf(bundle).devices}/4/broadcasts/apps/${hostsOf(bundle).app}`, {
+					HttpClientRequest.post(`${hostsOf(bundle).devices}/4/broadcasts/apps/${bundle}`, {
 						headers: {
 							'apns-channel-id': channel,
 							'apns-expiration': `${DateTime.toEpochSeconds(DateTime.addDuration(delivery.now, Duration.hours(8)))}`,

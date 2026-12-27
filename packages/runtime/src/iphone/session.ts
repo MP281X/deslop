@@ -43,7 +43,7 @@ function failure(message: string) {
 
 const signInFailure = failure('GitHub sign-in could not finish')
 
-// expo-secure-store answers by promise, a native module of ours at once.
+// The app can answer at once or on its storage queue.
 const answerOf = Effect.fnUntraced(function* <A>(failed: typeof signInFailure, ask: () => A | PromiseLike<A>) {
 	const answer = yield* Effect.try({catch: failed, try: ask})
 	if (!Predicate.isPromiseLike(answer)) return answer

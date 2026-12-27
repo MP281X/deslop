@@ -1,8 +1,8 @@
-import {Array, Console, Effect, FileSystem, Path, pipe} from 'effect'
+import {Console, Effect, FileSystem, Path} from 'effect'
 
 import {CliError} from 'effect/cli'
 
-export type Rewrite = (content: string, entry: string) => Effect.Effect<string, CliError.CliError>
+export type Rewrite = (content: string) => string
 
 const copyEntry = Effect.fnUntraced(function* (input: {
 	directory: string
@@ -17,13 +17,11 @@ const copyEntry = Effect.fnUntraced(function* (input: {
 	if ((yield* fs.stat(from)).type === 'Directory') return
 	yield* fs.makeDirectory(path.dirname(to), {recursive: true})
 	if (path.extname(input.entry) === '.png') return yield* fs.copyFile(from, to)
-	yield* fs.writeFileString(to, yield* input.rewrite(yield* fs.readFileString(from), input.entry))
+	yield* fs.writeFileString(to, input.rewrite(yield* fs.readFileString(from)))
 })
 
 export const copyTemplate = Effect.fn('CopyTemplate.copyTemplate')(function* (input: {
 	from: string
-	// Whether a file of the template is copied.
-	keep: (entry: string) => boolean
 	rewrite: Rewrite
 	to: string
 }) {
@@ -44,13 +42,11 @@ export const copyTemplate = Effect.fn('CopyTemplate.copyTemplate')(function* (in
 			)
 			yield* fs.makeDirectory(root)
 
-			yield* pipe(
+			// oxlint-disable-next-line @deslop/lint/isolate-item-failure -- A failed copy must abort before the temporary tree is renamed to the destination.
+			yield* Effect.forEach(
 				yield* fs.readDirectory(input.from, {recursive: true}),
-				Array.filter(input.keep),
-				// oxlint-disable-next-line @deslop/lint/isolate-item-failure -- A failed copy must abort before the temporary tree is renamed to the destination.
-				Effect.forEach(entry => copyEntry({directory: input.from, entry, rewrite: input.rewrite, root}), {
-					concurrency: 'unbounded'
-				})
+				entry => copyEntry({directory: input.from, entry, rewrite: input.rewrite, root}),
+				{concurrency: 'unbounded'}
 			)
 			yield* fs.rename(root, input.to)
 		})

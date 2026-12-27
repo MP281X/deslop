@@ -4,7 +4,6 @@
 		"**/main.*",
 		"apps/*/src/targets/*/expo-target.config.js",
 		"tools/build/src/widget/expo-target.config.js",
-		"apps/*/src/push/iphone-config.ts",
 		"tools/create/src/app.cli.ts",
 		"tools/lint/src/repository.ts",
 		"tools/create/app/template/src/server.ts",
@@ -33,7 +32,6 @@
 					"apps/*/{app,metro}.config.ts",
 					"apps/*/src/targets/*/expo-target.config.js",
 					"tools/build/src/widget/expo-target.config.js",
-					"apps/*/src/push/iphone-config.ts",
 					"apps/*/src/web/document.ts",
 					// Makes Signal's assets, by hand.
 					"apps/signal/src/sculpt/**"
@@ -169,7 +167,6 @@
 		// Expo loads these entries through the app and target configs.
 		{"file": "apps/*/src/targets/*/expo-target.config.js", "exports": ["*"]},
 		{"file": "tools/build/src/widget/expo-target.config.js", "exports": ["*"]},
-		{"file": "apps/*/src/push/iphone-config.ts", "exports": ["iphoneVariant"]},
 		// The build imports a page's own document by its path.
 		{"file": "apps/*/src/web/document.ts", "exports": ["document"]}
 	],
@@ -183,6 +180,8 @@
 			"rules": {"unused-class-member": "off"}
 		}
 	],
+	// Vite resolves the shared HTML's entry against each app root.
+	"ignoreUnresolvedImports": ["/src/web/main.ts"],
 	"ignorePatterns": ["**/*.gen.ts", "agents/**", "!tools/build/**"],
 	"rules": {
 		"constant-parameter": "error",

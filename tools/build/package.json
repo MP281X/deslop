@@ -11,6 +11,9 @@
 		"./src/release.ts",
 		"./src/server.ts"
 	],
+	"imports": {
+		"#vite.config.ts": "./vite.config.ts"
+	},
 	"exports": {
 		"./iphone-config": "./src/iphone-config.ts"
 	},
@@ -19,6 +22,6 @@
 		"@deslop/runtime": "workspace:*",
 		"@effect/platform-node": "latest",
 		"effect": "latest",
-		"vite-plus": "catalog:"
+		"vite-plus": "latest"
 	}
 }

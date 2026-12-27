@@ -1,11 +1,8 @@
 name: Release
 
 # The file keeps its name: npm trusts `deploy.yaml` to publish the packages.
-# A merged pull request also releases main's head: a stack merge can omit the push event.
 on:
   pull_request:
-    # Even a skipped run on a body edit can displace the required Verify check.
-    types: [opened, synchronize, reopened, closed]
   push:
     branches: [main, 'testflight/**']
   workflow_dispatch:
@@ -14,186 +11,53 @@ on:
         description: Release the npm packages instead of uploading iPhone apps
         type: boolean
 
-# Only open pull requests replace a running workflow. npm and TestFlight wait independently.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.event.action != 'closed' && github.ref || github.run_id }}
+  group: release-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
   cancel-in-progress: true
 
-# bash -eo pipefail: a failed command inside a pipeline or an assignment fails its step.
 defaults:
   run:
     shell: bash
 
 jobs:
-  # Pins the content this run is about and names the parts it has to pass. Verify and npm use exactly that commit.
-  plan:
-    name: Plan
-    if: github.event.action != 'closed' || (github.event.pull_request.merged && github.base_ref == 'main')
-    runs-on: ubuntu-26.04
-    timeout-minutes: 5
-    permissions:
-      actions: read
-      contents: read
-      pull-requests: read
-    outputs:
-      commit: ${{ steps.plan.outputs.commit }}
-      main: ${{ steps.plan.outputs.main }}
-      parts: ${{ steps.plan.outputs.parts }}
-      tree: ${{ steps.plan.outputs.tree }}
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          ref: ${{ github.event.pull_request.merged && 'main' || '' }}
-          fetch-depth: ${{ github.event_name == 'pull_request' && '0' || '1' }}
-          filter: blob:none
-          sparse-checkout: .github
-      - name: Name the parts to pass
-        id: plan
-        env:
-          GH_TOKEN: ${{ github.token }}
-          # Empty unless a pull request is open.
-          PR: ${{ github.event.action != 'closed' && github.event.number || '' }}
-          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-        run: |
-          tree=$(git rev-parse 'HEAD^{tree}')
-          main=
-          if [[ -z "$PR" ]]; then
-            parts='["Check","Build","Test"]'
-          else
-            tip=$(gh api -H 'X-GitHub-Api-Version: 2026-03-10' "repos/$GITHUB_REPOSITORY/stacks?pull_request=$PR" \
-              --jq '.[] | select(.open) | [.pull_requests[] | select(.state == "open")] | last.head.sha // empty')
-            if [[ -n "$tip" && "$tip" != "$HEAD_SHA" ]]; then
-              git merge-base --is-ancestor "$HEAD_SHA" "$tip" || {
-                echo "::error::Restack the branches above this change so Verify tests the updated tip."
-                exit 1
-              }
-              parts='["Layer"]'
-            else
-              # A stack's merge ref includes its immediate base, which may lag main.
-              main=$(git rev-parse origin/main)
-              tree=$(git merge-tree --write-tree --no-messages HEAD "$main") || {
-                echo "::error::This branch conflicts with main."
-                exit 1
-              }
-              git diff --name-only --no-renames -z "$main" "$tree" > "$RUNNER_TEMP/changes"
-              # Markdown and agent settings, except what the generator copies and what lies in an app's source. Stack tips always get every part.
-              if [[ -z "$tip" ]] && ! grep -zqvP '^agents/.*\.(json|toml)$|^(?!tools/create/app/template/|apps/[^/]+/src/).*\.md$' "$RUNNER_TEMP/changes"; then
-                parts='["Docs"]'
-              elif grep -zqE '^(tools|packages)/|^(\.github/workflows/deploy\.yaml|package\.json|pnpm-lock\.yaml|pnpm-workspace\.yaml|vite\.config\.ts|tsconfig\.json)$' "$RUNNER_TEMP/changes"; then
-                parts='["Check","Build","Test","Generate"]'
-              else
-                parts='["Check","Build","Test"]'
-              fi
-            fi
-          fi
-          {
-            echo "commit=$(git rev-parse HEAD)"
-            echo "main=$main"
-            echo "parts=$parts"
-            echo "tree=$tree"
-          } | tee -a "$GITHUB_OUTPUT"
-
   parts:
     name: ${{ matrix.part }}
-    needs: plan
     strategy:
       fail-fast: false
       matrix:
-        part: ${{ fromJSON(needs.plan.outputs.parts) }}
+        part: [Check, Build, Test]
     runs-on: ubuntu-26.04
     timeout-minutes: 20
     permissions:
       contents: read
     steps:
       - uses: actions/checkout@v7
-        with:
-          ref: ${{ needs.plan.outputs.commit }}
-          fetch-depth: ${{ needs.plan.outputs.main && '0' || '1' }}
-          filter: blob:none
-      - name: Integrate main
-        if: needs.plan.outputs.main != ''
-        env:
-          MAIN: ${{ needs.plan.outputs.main }}
-          TREE: ${{ needs.plan.outputs.tree }}
-        run: |
-          git -c user.name=Verify -c user.email=verify@localhost merge --no-commit --no-ff "$MAIN"
-          [[ $(git write-tree) == "$TREE" ]] || { echo "::error::The merge differs from the planned content."; exit 1; }
       - uses: voidzero-dev/setup-vp@v1.23.2
         with:
           node-version: '26'
-      - name: ${{ matrix.part }}
-        env:
-          PART: ${{ matrix.part }}
-        run: |
-          case $PART in
-            Check) vp run check ;;
-            Build) vp run build ;;
-            Test) vp test ;;
-            # The generated apps: a whole app through the full check, as their author meets it, then an app of each part alone.
-            Generate)
-              # A new app's install moves every `latest`: here one the lockfile holds means that version, so a release elsewhere leaves pull requests alone.
-              pins=$(awk -F "[:' ]+" '/:$/ {name = $2} /specifier: latest$/ {getline; sub(/\(.*/, "", $3); print "  \047" name "@latest\047: " $3}' pnpm-lock.yaml | sort -u)
-              sed -i '/^overrides:/r /dev/stdin' pnpm-workspace.yaml <<< "$pins"
-              vp create app -- --name smoke-app
-              vp run check
-              for part in web iphone mcp; do vp create app -- --name "smoke-$part" --part "$part"; done
-              vp check apps/smoke-web apps/smoke-iphone apps/smoke-mcp
-              vp run --filter '@deslop/smoke-*' build
-              port=25200
-              code() { curl -s -o /dev/null -w '%{http_code}' "$@"; }
-              for entry in smoke-app:web,iphone,mcp smoke-web:web smoke-iphone:iphone smoke-mcp:mcp; do
-                app=${entry%%:*}; parts=",${entry#*:},"; port=$((port + 1))
-                node "apps/$app/dist/server.js" --port "$port" &
-                pid=$!
-                trap 'kill "$pid" 2>/dev/null || true' EXIT
-                for _ in $(seq 1 120); do
-                  curl -sf "http://127.0.0.1:$port/icon" >/dev/null && break
-                  kill -0 "$pid" 2>/dev/null || { wait "$pid"; exit 1; }
-                  sleep 0.25
-                done
-                curl -sf "http://127.0.0.1:$port/icon" >/dev/null
-                want() { [[ $parts == *",$1,"* ]] && echo "$2" || echo 404; }
-                test "$(code "http://127.0.0.1:$port/")" = "$(want web 200)"
-                test "$(code "http://127.0.0.1:$port/api/widget")" = "$(want iphone 200)"
-                rpc=$(curl -s --http1.1 --max-time 1 -o /dev/null -w '%{http_code}' -H 'Connection: Upgrade' -H 'Upgrade: websocket' -H 'Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==' -H 'Sec-WebSocket-Version: 13' "http://127.0.0.1:$port/api/rpc" || true)
-                if [[ $parts == *,web,* || $parts == *,iphone,* ]]; then test "$rpc" = 101; else test "$rpc" = 404; fi
-                if [[ $parts == *,mcp,* ]]; then
-                  sid=$(curl -sD - -o /dev/null -X POST "http://127.0.0.1:$port/mcp" -H 'content-type: application/json' -H 'accept: application/json, text/event-stream' -d '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"ci","version":"1"}}}' | awk 'tolower($1)=="mcp-session-id:"{print $2}' | tr -d '\r')
-                  curl -sf -X POST "http://127.0.0.1:$port/mcp" -H 'content-type: application/json' -H 'accept: application/json, text/event-stream' -H "mcp-session-id: $sid" -d '{"jsonrpc":"2.0","method":"notifications/initialized"}' >/dev/null
-                  curl -sf -X POST "http://127.0.0.1:$port/mcp" -H 'content-type: application/json' -H 'accept: application/json, text/event-stream' -H "mcp-session-id: $sid" -d '{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"list_items","arguments":{}}}' | sed -n 's/^data: //p; /^{/p' | jq -e '.result as $r | ($r._meta["deslop/view"] | type == "string") and ($r.structuredContent.items | all(.name as $n | $r._meta["deslop/view"] | contains($n)))' >/dev/null
-                else
-                  test "$(code "http://127.0.0.1:$port/mcp")" = 404
-                fi
-                kill "$pid"
-                wait "$pid"
-                trap - EXIT
-              done
-              ;;
-            # All that such a change can fail.
-            Docs) vp fmt --check && vp exec deslop-lint files && vp exec deslop-lint agent-text && vp exec deslop-lint manifests ;;
-            # A stack's lower layer; its tip gets every part.
-            Layer) vp check ;;
-            *) exit 1 ;;
-          esac
+      - if: matrix.part == 'Check'
+        run: vp run check
+      - if: matrix.part == 'Build'
+        run: vp run build
+      - if: matrix.part == 'Test'
+        run: vp test
 
-  # The one required check. GitHub reads a skipped required check as passed, so on an open pull request this runs whatever happened before it, and every other run goes by another name.
+  # GitHub requires Verify on the PR merge commit, not on the branch or main.
   verify:
-    name: ${{ github.event_name == 'pull_request' && github.event.action != 'closed' && 'Verify' || 'Checked' }}
-    needs: [plan, parts]
-    if: ${{ (github.event_name == 'pull_request' && github.event.action != 'closed' && always() || !cancelled()) && needs.plan.result != 'skipped' }}
+    name: ${{ github.event_name == 'pull_request' && 'Verify' || 'Checked' }}
+    needs: parts
+    if: always()
     runs-on: ubuntu-26.04
     timeout-minutes: 5
     permissions: {}
     steps:
-      - name: Require every part
-        if: needs.parts.result != 'success'
-        run: exit 1
+      - run: test "${{ needs.parts.result }}" = success
 
   release:
     name: Release
-    needs: [plan, parts]
+    needs: verify
     if: >-
-      ${{ !cancelled() && needs.parts.result == 'success' &&
+      ${{ !cancelled() && needs.verify.result == 'success' &&
       github.ref == 'refs/heads/main' && (github.event_name != 'workflow_dispatch' || inputs.servers) }}
     concurrency:
       group: npm
@@ -201,32 +65,22 @@ jobs:
     runs-on: ubuntu-26.04
     timeout-minutes: 20
     permissions:
-      checks: read
       contents: read
       id-token: write
     steps:
-      # Under the npm lock, skip superseded commits and the second event (push or PR close) for a shipped head.
-      - id: latest
-        if: github.event_name != 'workflow_dispatch' && github.run_attempt == 1
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          gh api "repos/$GITHUB_REPOSITORY/commits/main/check-runs?filter=all&per_page=100" --jq '
-            .check_runs | select(any(.[]; .name == "Release" and .conclusion == "success") | not)
-            | "commit=\(.[0].head_sha)"' >> "$GITHUB_OUTPUT"
-      # The whole history, without old files' contents: Portfolio's build reads when each app last changed.
+      # Under the npm lock, skip any push since superseded on main.
       - uses: actions/checkout@v7
-        if: &publish steps.latest.outcome == 'skipped' || steps.latest.outputs.commit == needs.plan.outputs.commit
+        id: checkout
         with:
-          ref: ${{ needs.plan.outputs.commit }}
+          ref: main
           fetch-depth: 0
           filter: blob:none
       - uses: voidzero-dev/setup-vp@v1.23.2
-        if: *publish
+        if: steps.checkout.outputs.commit == github.sha
         with:
           node-version: '26'
       - name: Publish packages
-        if: *publish
+        if: steps.checkout.outputs.commit == github.sha
         env:
           RELEASE_NUMBER: ${{ github.run_number }}
         run: |
@@ -234,10 +88,10 @@ jobs:
           node tools/build/src/release.ts publish
 
   testflight:
-    needs: [plan, verify]
+    needs: verify
     if: >-
       ${{ !cancelled() && needs.verify.result == 'success' &&
-      (github.event_name == 'push' || github.event.pull_request.merged ||
+      (github.event_name == 'push' ||
       github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && !inputs.servers) }}
     # A slow check can finish last. Keep the newest commit's place even then; only that commit builds.
     concurrency:
@@ -245,7 +99,7 @@ jobs:
       queue: max
     uses: ./.github/workflows/testflight.yaml
     with:
-      commit: ${{ needs.plan.outputs.commit }}
+      commit: ${{ github.sha }}
     secrets:
       ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
       ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}

@@ -1,11 +1,11 @@
-import DeslopComponents
-import ExpoModulesCore
+internal import DeslopComponents
+internal import ExpoModulesCore
 import ImageIO
 import PDFKit
 import SwiftUI
 
-public final class TripsTicketModule: Module {
-    public func definition() -> ModuleDefinition {
+final class TripsTicketModule: Module {
+    func definition() -> ModuleDefinition {
         Name("TripsTicket")
         View(TripsHomeView.self)
         AsyncFunction("codes") { (uri: String) -> [[String: String]] in

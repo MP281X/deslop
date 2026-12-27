@@ -1,6 +1,6 @@
-import DeslopComponents
-import ExpoModulesCore
-import ExpoUI
+internal import DeslopComponents
+internal import ExpoModulesCore
+internal import ExpoUI
 import SwiftUI
 
 // The save opened from the wall, as `home/iphone.ts` sends it.

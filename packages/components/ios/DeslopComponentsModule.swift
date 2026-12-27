@@ -30,6 +30,14 @@ import WidgetKit
 
   nonisolated public func definition() -> ModuleDefinition {
     Name("DeslopComponents")
+    Constant("linkScheme") { () -> String? in
+      let types = Bundle.main.object(forInfoDictionaryKey: "CFBundleURLTypes") as? [[String: Any]]
+      return (types?.first?["CFBundleURLSchemes"] as? [String])?.first
+    }
+    AsyncFunction("readSession") { try KeychainSession(app: .main).secret(migrate: true) }.runOnQueue(Snapshot.queue)
+    AsyncFunction("writeSession") { (secret: String?) in
+      try KeychainSession(app: .main).write(secret)
+    }.runOnQueue(Snapshot.queue)
     AsyncFunction("clearKeptPictures") { try KeptPictures.clear() }.runOnQueue(Snapshot.queue)
     AsyncFunction("prepareOfflineFiles") { (folder: String) throws in
       try Snapshot.prepare(folder)

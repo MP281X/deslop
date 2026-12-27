@@ -18,9 +18,6 @@
 	},
 	"config": {
 		"port": 5105,
-		"title": "Portfolio",
-		"web": {
-			"color": "#0d0c0c"
-		}
+		"title": "Portfolio"
 	}
 }

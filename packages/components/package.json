@@ -56,7 +56,7 @@
 	},
 	"dependencies": {
 		"@effect/ui-native": "latest",
-		"@expo/ui": "catalog:",
+		"@expo/ui": "latest",
 		"@phosphor-icons/core": "latest",
 		"effect": "latest"
 	},

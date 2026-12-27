@@ -1,7 +1,6 @@
 import Foundation
-import Security
 #if canImport(DeslopComponents)
-  import DeslopComponents
+  internal import DeslopComponents
 #endif
 
 struct StashServer: Sendable {
@@ -13,9 +12,7 @@ struct StashServer: Sendable {
     guard
       let address = app.object(forInfoDictionaryKey: "DeslopServer") as? String,
       let origin = URL(string: address), origin.host != nil, origin.path.isEmpty,
-      origin.user == nil, origin.password == nil, origin.query == nil, origin.fragment == nil,
-      let keychainGroup = app.object(forInfoDictionaryKey: "DeslopKeychainGroup") as? String,
-      !keychainGroup.isEmpty
+      origin.user == nil, origin.password == nil, origin.query == nil, origin.fragment == nil
     else {
       throw URLError(.badURL)
     }
@@ -30,7 +27,7 @@ struct StashServer: Sendable {
     guard origin.scheme == "https" else { throw URLError(.badURL) }
     #endif
     self.origin = origin
-    session = KeychainSession(group: keychainGroup, service: "Deslop", account: "session")
+    session = try KeychainSession(app: app)
   }
 
   func request(_ path: String, method: String, type: String? = nil) -> URLRequest {
@@ -41,29 +38,8 @@ struct StashServer: Sendable {
     return request
   }
 
-  func secret() throws -> String? { try session.secret() }
-
-  func writeSecret(_ secret: String?) throws {
-    let query = session.item
-    if let secret {
-      let data = Data(secret.utf8)
-      let updated = SecItemUpdate(query as CFDictionary, [kSecValueData as String: data] as CFDictionary)
-      if updated == errSecSuccess { return }
-      guard updated == errSecItemNotFound else {
-        throw NSError(domain: NSOSStatusErrorDomain, code: Int(updated))
-      }
-      var entry = query
-      entry[kSecValueData as String] = data
-      entry[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly as String
-      let added = SecItemAdd(entry as CFDictionary, nil)
-      guard added == errSecSuccess else { throw NSError(domain: NSOSStatusErrorDomain, code: Int(added)) }
-    } else {
-      let removed = SecItemDelete(query as CFDictionary)
-      guard removed == errSecSuccess || removed == errSecItemNotFound else {
-        throw NSError(domain: NSOSStatusErrorDomain, code: Int(removed))
-      }
-    }
-  }
+  func secret() throws -> String? { try session.secret(migrate: true) }
+  func writeSecret(_ secret: String?) throws { try session.write(secret) }
 }
 
 struct ShareStore: Sendable {

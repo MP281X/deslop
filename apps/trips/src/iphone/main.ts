@@ -6,7 +6,7 @@ import {Directory, File, Paths} from 'expo-file-system'
 
 import {registerPhone} from '@deslop/components/native/app'
 import {turned} from '@deslop/runtime/iphone/notifications'
-import {keychainSession, layerIPhoneShell} from '@deslop/runtime/iphone/shell'
+import {layerIPhoneShell} from '@deslop/runtime/iphone/shell'
 
 import {TripsApp} from '#app.ts'
 import {layerTrips} from '#reads.ts'
@@ -17,7 +17,6 @@ import {nativeCall} from '#capture/screen.ts'
 import type {ActivityModule} from '#capture/screen.ts'
 import {TripsRoute, targetOf} from '#itinerary/contract.ts'
 import {PushBundle} from '#push/contract.ts'
-import {scheme, sessionKey, sessionService} from '#push/shared.ts'
 import type {BookingDocument, DocumentId, TicketPage} from '#rides/contract.ts'
 import {makeTickets} from '#tickets/screen.ts'
 import {TicketCode} from '#tickets/shared.ts'
@@ -79,13 +78,10 @@ const layerShell = layerIPhoneShell({
 		),
 		folder: folder.name
 	},
-	linkScheme: scheme,
 	name: 'trips',
 	...Option.match(bundle, {onNone: () => ({}), onSome: app => ({liveActivities: {bundle: app, tokens: starts}})}),
 	replace: route => Option.isSome(targetOf(route)),
-	route: TripsRoute,
-	// The Keychain files the session in the build's first access group, which the share extension shares in a release build.
-	store: keychainSession(sessionKey, {keychainService: sessionService})
+	route: TripsRoute
 })
 
 const layerActions = Layer.succeed(Handset, {

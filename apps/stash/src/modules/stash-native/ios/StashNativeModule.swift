@@ -1,15 +1,15 @@
 import CryptoKit
-import DeslopComponents
-import ExpoModulesCore
-import ExpoUI
+internal import DeslopComponents
+internal import ExpoModulesCore
+internal import ExpoUI
 import Foundation
 import ImageIO
 import Synchronization
 
-public final class StashNativeModule: Module {
+final class StashNativeModule: Module {
   private let pending = PendingShares()
 
-  public func definition() -> ModuleDefinition {
+  func definition() -> ModuleDefinition {
     Name("StashNative")
 
     Function("readSession") { try StashServer(app: .main).secret() }

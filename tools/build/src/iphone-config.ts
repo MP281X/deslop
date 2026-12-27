@@ -9,75 +9,45 @@ import {IPHONE_UPDATE_PATH, iphoneOrigins} from '@deslop/runtime/shared/origins'
 const TEAM = '99K7MQUK7F'
 const simulator = env['DESLOP_SIMULATOR'] === '1'
 
-function identifier(slug: string) {
-	const ids = bundleIds(slug)
-	return simulator ? ids.dev : ids.release
-}
-
-export function keychainGroup(slug: string, options: {share: boolean}) {
-	return `${TEAM}.${options.share ? 'group.' : ''}${identifier(slug)}`
-}
-
-export type OverrideOptions = {
-	readonly entitlements?: Record<string, unknown>
-	readonly infoPlist?: Record<string, unknown>
-}
-
-export type IOSOptions = OverrideOptions & {usesBroadcastPushNotifications?: boolean}
-
-export function iphoneConfig(
-	manifest: {config: {port: number; title: string}; name: string},
-	options: OverrideOptions & {
-		readonly inline?: true
-		readonly ios?: IOSOptions
-		readonly name?: string
-		readonly plugins?: string[]
-		readonly scheme?: string
-		readonly share?: true
-	}
-) {
+export function iphoneConfig(manifest: {config: {port: number; title: string}; name: string}) {
 	const slug = String.replace(manifest.name, '@deslop/', '')
 	const origins = iphoneOrigins(slug)
-	const bundle = identifier(slug)
-	const keychain = keychainGroup(slug, {share: options.share === true})
+	const ids = bundleIds(slug)
+	const bundle = simulator ? ids.dev : ids.release
+	// Keep access to sessions saved before every app had a shared group, including from the widget.
+	const groups = [`${TEAM}.group.${bundle}`, `${TEAM}.${bundle}`]
 	const tint = Record.get<string, Readonly<Record<string, string>>>(APP_TINTS, slug)
 	return {
-		...(options.inline && {experiments: {inlineModules: {watchedDirectories: [`src/modules/${slug}-native/ios`]}}}),
+		experiments: {inlineModules: {watchedDirectories: [`src/modules/${slug}-native/ios`]}},
 		ios: {
 			appleTeamId: TEAM,
 			associatedDomains: [`webcredentials:${new URL(origins.gatewayOrigin).hostname}`],
 			bundleIdentifier: bundle,
 			deploymentTarget: '27.1',
-			icon: './.expo/app.icon',
-			...options.ios,
 			entitlements: {
-				'aps-environment': 'production',
-				...(options.share && {'com.apple.security.application-groups': [`group.${bundle}`]}),
-				'keychain-access-groups': [keychain],
-				...options.ios?.entitlements,
-				...options.entitlements
+				'aps-environment': simulator ? 'development' : 'production',
+				'com.apple.developer.usernotifications.time-sensitive': true,
+				'com.apple.security.application-groups': [`group.${bundle}`],
+				'keychain-access-groups': groups
 			},
+			icon: './.expo/app.icon',
 			infoPlist: {
-				DeslopKeychainGroup: keychain,
+				DeslopKeychainGroups: groups,
 				DeslopServer: simulator ? `http://127.0.0.1:${20_000 + (manifest.config.port % 10_000)}` : origins.appOrigin,
-				DeslopSessionAccount: 'auth.session',
-				DeslopSessionService: 'app:no-auth',
 				...Record.getSomes({DeslopTint: tint}),
 				ITSAppUsesNonExemptEncryption: false,
-				UIBackgroundModes: ['remote-notification'],
-				...options.ios?.infoPlist,
-				...options.infoPlist
-			}
+				NSSupportsLiveActivities: true,
+				NSSupportsLiveActivitiesFrequentUpdates: true,
+				UIBackgroundModes: ['remote-notification']
+			},
+			usesBroadcastPushNotifications: true
 		},
-		name: options.name ?? manifest.config.title,
+		name: simulator ? `${manifest.config.title} Dev` : manifest.config.title,
 		orientation: 'default' as const,
 		platforms: ['ios' as const],
-		plugins: [
-			...(options.plugins ?? []),
-			['@bacons/apple-targets', {root: './.expo/targets'}] satisfies [string, {root: string}]
-		],
+		plugins: [['@bacons/apple-targets', {root: './.expo/targets'}] satisfies [string, {root: string}]],
 		runtimeVersion: env['DESLOP_RUNTIME_VERSION'] ?? 'unprepared',
-		scheme: options.scheme ?? origins.scheme,
+		scheme: simulator ? `${slug}-dev` : origins.scheme,
 		slug,
 		updates: {
 			checkAutomatically: 'ON_LOAD' as const,

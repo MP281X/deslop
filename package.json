@@ -3,19 +3,19 @@
 	"type": "module",
 	"scripts": {
 		"build": "vp run -r build",
-		"prepare": "effect-tsgo patch --no-typescript --tsrs --oxlint && vp config --no-agent && for manifest in apps/*/package.json; do cp tools/create/app/template/tsconfig.json \"${manifest%/*}/tsconfig.json\" || exit 1; done"
+		"prepare": "effect-tsgo patch --no-typescript --tsrs --oxlint && vp config --no-agent && bash tools/build/configure.sh"
 	},
 	"devDependencies": {
 		"@deslop/lint": "workspace:*",
-		"@effect/tsgo": "catalog:",
+		"@effect/tsgo": "latest",
 		"@effect/vitest": "latest",
 		"@types/node": "latest",
 		"effect": "latest",
 		"fallow": "latest",
-		"tsrs": "catalog:",
-		"vite": "catalog:",
-		"vite-plus": "catalog:",
-		"vitest": "catalog:"
+		"tsrs": "latest",
+		"vite": "latest",
+		"vite-plus": "latest",
+		"vitest": "latest"
 	},
 	"engines": {
 		"node": ">=26"

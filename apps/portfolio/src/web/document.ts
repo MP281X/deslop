@@ -5,7 +5,10 @@ import {ChildProcess, ChildProcessSpawner} from 'effect/process'
 import {Commit, CommitApp, Commits} from '#commits/shared.ts'
 import {PROFILE_HEAD} from '#profile/head.ts'
 
+const NIGHT = '#0d0c0c'
+
 export const document = {
+	color: NIGHT,
 	// A release builds from the whole history, so each app's newest commit is the one GitHub shows.
 	html: Effect.gen(function* () {
 		const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
@@ -31,7 +34,7 @@ export const document = {
 		<meta charset="UTF-8" />
 		<meta name="color-scheme" content="light dark" />
 		<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)" />
-		<meta name="theme-color" content="#0d0c0c" media="(prefers-color-scheme: dark)" />
+		<meta name="theme-color" content="${NIGHT}" media="(prefers-color-scheme: dark)" />
 		<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
 		<link rel="icon" href="/src/icon.svg" />
 		<link rel="preload" as="font" type="font/woff2" href="../../packages/components/src/web/fonts/geist-latin-wght-normal.woff2" crossorigin />

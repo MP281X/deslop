@@ -1,6 +1,6 @@
 import Foundation
 #if canImport(DeslopComponents)
-  import DeslopComponents
+  internal import DeslopComponents
 #endif
 
 // The bookings the share sheet queued in the App Group, each a body file named by its id; the app and the extension
@@ -21,7 +21,7 @@ struct ShareQueue: Sendable {
 
   let uploads: ShareUploads
   private let server: URL
-  private let session: KeychainSession?
+  private let session: KeychainSession
 
   init?(app: Bundle) throws {
     guard
@@ -38,8 +38,7 @@ struct ShareQueue: Sendable {
     }) else { return nil }
     self.uploads = uploads
     self.server = server
-    let saved = ["DeslopKeychainGroup", "DeslopSessionService", "DeslopSessionAccount"].compactMap { app.object(forInfoDictionaryKey: $0) as? String }
-    session = saved.count == 3 ? KeychainSession(group: saved[0], service: saved[1], account: Data(saved[2].utf8)) : nil
+    session = try KeychainSession(app: app)
   }
 
   var folder: URL { uploads.folder }
@@ -125,7 +124,7 @@ struct ShareQueue: Sendable {
     request.httpShouldHandleCookies = false
     request.setValue(type, forHTTPHeaderField: "Content-Type")
     request.setValue(ShareUploads.id(body), forHTTPHeaderField: "Idempotency-Key")
-    session?.sign(&request)
+    session.sign(&request)
     return request
   }
 }

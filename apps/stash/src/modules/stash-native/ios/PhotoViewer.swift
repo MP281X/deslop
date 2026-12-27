@@ -1,6 +1,6 @@
-import DeslopComponents
-import ExpoModulesCore
-import ExpoUI
+internal import DeslopComponents
+internal import ExpoModulesCore
+internal import ExpoUI
 import SwiftUI
 import UIKit
 
