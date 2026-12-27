@@ -154,6 +154,7 @@ export function accountState(host: AccountHost, registry: AtomRegistry.AtomRegis
 					yield* (yield* FirstValueSink)({
 						call: Option.none(),
 						end: yield* Clock.currentTimeNanos,
+						kept: Option.none(),
 						method: Option.some('snapshot.load'),
 						name: 'Read.firstValue',
 						start

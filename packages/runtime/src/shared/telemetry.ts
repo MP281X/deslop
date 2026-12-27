@@ -30,10 +30,12 @@ const WAITS = Schedule.min([Schedule.exponential('1 second'), Schedule.spaced('1
 export type Runtime = typeof Runtime.Type
 export const Runtime = Schema.Literals(['web', 'mobile', 'server'])
 
-// How long something on screen was waited for: a read for its first value, with the call that brought it, or an iPhone app for its first frame.
+// How long something on screen was waited for: a read for its first value, with the call that brought it, or an iPhone app from its launch.
 export type FirstValue = {
 	readonly call: Option.Option<Tracer.AnySpan>
 	readonly end: bigint
+	// Whether a launch showed what the device had saved.
+	readonly kept: Option.Option<boolean>
 	readonly method: Option.Option<string>
 	readonly name: string
 	readonly start: bigint
@@ -57,6 +59,7 @@ function emitFirstValue(tracer: Tracer.Tracer, value: FirstValue) {
 		startTime: value.start
 	})
 	Option.map(value.method, method => span.attribute('rpc.method', method))
+	Option.map(value.kept, kept => span.attribute('kept', kept))
 	span.end(value.end, Exit.void)
 }
 

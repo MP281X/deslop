@@ -97,6 +97,7 @@ it.effect(
 					{
 						call: Option.none(),
 						end: 1_100_000_000n,
+						kept: Option.none(),
 						method: Option.some('items.watch'),
 						name: 'Read.firstValue',
 						start: 1_000_000_000n
@@ -113,6 +114,7 @@ it.effect(
 					{
 						call: Option.none(),
 						end: 1_100_000_000n,
+						kept: Option.none(),
 						method: Option.some('items.watch'),
 						name: 'Read.firstValue',
 						start: 1_000_000_000n
@@ -120,6 +122,7 @@ it.effect(
 					{
 						call: Option.none(),
 						end: 2_300_000_000n,
+						kept: Option.none(),
 						method: Option.some('items.watch'),
 						name: 'Read.firstValue',
 						start: 2_200_000_000n

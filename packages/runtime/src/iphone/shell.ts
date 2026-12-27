@@ -1,7 +1,7 @@
 import {Native} from '@effect/ui-native'
 import {AppState} from '@effect/ui-native/kit'
 
-import {Context, Effect, Layer, MutableRef, Option, Predicate, Stream, String} from 'effect'
+import {Context, Effect, Fiber, Layer, MutableRef, Option, Predicate, Stream, String, pipe} from 'effect'
 
 import {FetchHttpClient} from 'effect/http'
 import {AsyncResult, Atom} from 'effect/reactivity'
@@ -18,7 +18,7 @@ import {layerSocketProtocol} from '#client/protocol.ts'
 import {Shell, layerShell} from '#client/shell.ts'
 import {SnapshotError} from '#client/snapshot.ts'
 import type {SnapshotEntry, SnapshotStorage} from '#client/snapshot.ts'
-import {registerNotifications, turned} from '#iphone/notifications.ts'
+import {noteLeaving, registerNotifications, turned} from '#iphone/notifications.ts'
 import type {ActivityTokens} from '#iphone/notifications.ts'
 import {iphoneSession} from '#iphone/session.ts'
 import type {IPhoneSessionStore} from '#iphone/session.ts'
@@ -47,6 +47,17 @@ function kept<A>(ask: () => PromiseLike<A>) {
 	return Effect.tryPromise({catch: cause => SnapshotError.make({cause}), try: ask})
 }
 
+// Asks as the app starts, beside where it opens. The first to want the answer takes that one, unless `drop` came before.
+const askEarly = Effect.fnUntraced(function* <A, E>(ask: Effect.Effect<A, E>) {
+	const early = MutableRef.make(Option.some(yield* Effect.forkScoped(ask)))
+	return {
+		answer: Effect.suspend(() =>
+			pipe(early, MutableRef.getAndSet(Option.none()), Option.match({onNone: () => ask, onSome: Fiber.join}))
+		),
+		drop: Effect.sync(() => MutableRef.set(early, Option.none()))
+	}
+})
+
 // The session in the Keychain. The names it was saved under stay, or everybody is signed out.
 export function keychainSession(key = 'auth.session', identity: {readonly keychainService?: string} = {}) {
 	const options = {...identity, keychainAccessible: AFTER_FIRST_UNLOCK_THIS_DEVICE_ONLY}
@@ -61,10 +72,7 @@ export function keychainSession(key = 'auth.session', identity: {readonly keycha
 const phoneWakes = Effect.fnUntraced(function* (wake: () => void) {
 	// iOS may have started it there, to take a share's answer.
 	const left = MutableRef.make((yield* AppState.get) === 'background')
-	yield* turned('background').pipe(
-		Stream.runForEach(() => Effect.sync(() => MutableRef.set(left, true))),
-		Effect.forkScoped
-	)
+	yield* noteLeaving(left)
 	// A stream would tell of the return only after the event, when others may have asked on the dead connection.
 	const visibility = yield* Query.Visibility
 	yield* Effect.acquireRelease(
@@ -87,6 +95,7 @@ const phoneWakes = Effect.fnUntraced(function* (wake: () => void) {
 
 declare type NotificationEvents = {
 	addListener: (event: 'open', listener: (event: {path: string}) => void) => {remove: () => void}
+	takeOpened: () => PromiseLike<string | null>
 }
 
 // Everything an iPhone app takes from its name: its origins and scheme, the Keychain session and router.
@@ -161,6 +170,20 @@ export function layerIPhoneShell<Routes extends Router.Routes>(options: {
 	return Layer.unwrap(
 		Effect.gen(function* () {
 			const session = iphoneSession(origins, options.store ?? keychainSession(), openAuthSessionAsync, WebSocket)
+			// Where a restart into a newer version, or the person, left off, read once and ahead of the copy, which can be large.
+			const place = yield* storage
+				.read('place')
+				.pipe(
+					Effect.tap(Option.match({onNone: () => Effect.void, onSome: () => storage.remove('place')})),
+					Effect.option,
+					Effect.map(Option.flatten),
+					Effect.map(
+						Option.map(text => ({path: String.replace(text, LEFT, ''), restarted: !String.startsWith(text, LEFT)}))
+					),
+					Effect.forkScoped
+				)
+			const copy = yield* askEarly(storage.read('copy'))
+			const signedIn = yield* askEarly(session.hasSession)
 			const telemetry = yield* Layer.build(layerIPhoneTelemetry(options.name, origins.appOrigin))
 			// The connection and the reads open in the atoms' own runtime, where without these no return would be heard.
 			const foreground = Layer.provideMerge(
@@ -185,9 +208,13 @@ export function layerIPhoneShell<Routes extends Router.Routes>(options: {
 						kept(() => device.clearKeptPictures()),
 						...Option.match(Option.fromUndefinedOr(options.files), {onNone: () => [], onSome: files => [files.clear]})
 					],
-					hasSession: session.hasSession,
+					hasSession: signedIn.answer,
 					origin: `${origins.appOrigin}\n${origins.gatewayOrigin}`,
-					storage
+					storage: {
+						read: entry => (entry === 'copy' ? copy.answer : storage.read(entry)),
+						remove: entry => Effect.andThen(copy.drop, storage.remove(entry)),
+						write: (entry, text) => Effect.andThen(copy.drop, storage.write(entry, text))
+					}
 				}
 			})
 
@@ -223,25 +250,20 @@ export function layerIPhoneShell<Routes extends Router.Routes>(options: {
 					Layer.provideMerge(
 						Layer.merge(updates, leaving),
 						iphoneRouter(options.route, origins.appOrigin, options.linkScheme ?? origins.scheme, {
-							// Where a restart into a newer version, or the person, left off, read once.
-							place: storage.read('place').pipe(
-								Effect.tap(() => storage.remove('place')),
-								Effect.option,
-								Effect.map(Option.flatten),
-								Effect.map(
-									Option.map(text => ({
-										path: String.replace(text, LEFT, ''),
-										restarted: !String.startsWith(text, LEFT)
-									}))
-								)
-							),
+							place: Fiber.join(place),
 							// A tapped notification opens the screen it names.
 							...(options.notifications === true
 								? {
 										subscribe: go =>
 											requireNativeModule<NotificationEvents>('DeslopNotificationDevice').addListener('open', event =>
 												go(event.path)
-											)
+											),
+										tapped: Effect.map(
+											Effect.promise(() =>
+												requireNativeModule<NotificationEvents>('DeslopNotificationDevice').takeOpened()
+											),
+											Option.fromNullishOr
+										)
 									}
 								: {}),
 							...Option.match(Option.fromUndefinedOr(options.replace), {

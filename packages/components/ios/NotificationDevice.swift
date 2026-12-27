@@ -9,6 +9,12 @@ private enum NotificationTap {
   static var pending: String?
   static weak var subscriber: NotificationDeviceModule?
 
+  // The one that started the app, which then opens where it leads.
+  static func take() -> String? {
+    defer { pending = nil }
+    return pending
+  }
+
   static func deliver() {
     guard let path = pending, let subscriber else { return }
     pending = nil
@@ -93,6 +99,8 @@ public final class NotificationDeviceModule: Module, @unchecked Sendable {
     OnStopObserving("token") {
       DispatchQueue.main.async { if NotificationTap.tokens === self { NotificationTap.tokens = nil } }
     }
+
+    AsyncFunction("takeOpened") { () async -> String? in await NotificationTap.take() }
 
     AsyncFunction("register") {
       #if !targetEnvironment(simulator)

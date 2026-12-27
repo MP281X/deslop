@@ -1,17 +1,21 @@
-import {Array, Effect, FiberSet, Function, Layer, Option, Predicate, String, Struct, pipe} from 'effect'
+import {Array, Effect, FiberSet, Layer, Option, Predicate, String, pipe} from 'effect'
 
 import {Router} from 'effect/ui'
 import {Linking} from 'react-native'
+
+import {startPath} from './start.ts'
+import type {LeftPlace} from './start.ts'
 
 export function iphoneRouter(
 	routes: Router.Routes,
 	appOrigin: string,
 	scheme: string,
 	options: {
-		// Where it left off: opened before any link the app was launched by, or only without one.
-		place?: Effect.Effect<Option.Option<{readonly path: string; readonly restarted: boolean}>>
+		place?: Effect.Effect<Option.Option<LeftPlace>>
 		replace?: (location: Router.Location) => boolean
 		subscribe?: (go: (path: string) => void) => {remove: () => void}
+		// The path of the notification that started the app; `subscribe` hears the later ones.
+		tapped?: Effect.Effect<Option.Option<string>>
 	} = {}
 ) {
 	// The path of the app's own link, by its scheme or its web address.
@@ -52,18 +56,21 @@ export function iphoneRouter(
 	)
 	return Layer.unwrap(
 		Effect.gen(function* () {
-			const left = Option.filter(yield* options.place ?? Effect.succeedNone, place =>
-				Option.isSome(routes.parse(place.path))
+			const from = yield* Effect.all(
+				{
+					left: options.place ?? Effect.succeedNone,
+					link: Effect.map(
+						Effect.promise(() => Linking.getInitialURL()),
+						url => Option.flatMap(Option.fromNullishOr(url), pathOf)
+					),
+					tapped: options.tapped ?? Effect.succeedNone
+				},
+				{concurrency: 'unbounded'}
 			)
-			const path = Option.map(left, Struct.get('path'))
-			const initial = Option.exists(left, Struct.get('restarted'))
-				? path
-				: pipe(
-						Option.fromNullishOr(yield* Effect.promise(() => Linking.getInitialURL())),
-						Option.flatMap(pathOf),
-						Option.orElse(Function.constant(path))
-					)
-			return Layer.provideMerge(follow, Router.memory({routes, url: Option.getOrElse(initial, Function.constant('/'))}))
+			return Layer.provideMerge(
+				follow,
+				Router.memory({routes, url: startPath(from, path => Option.isSome(routes.parse(path)))})
+			)
 		})
 	)
 }

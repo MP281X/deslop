@@ -1,4 +1,4 @@
-import {Array, Equal, Option, Predicate, Schema, Stream, String, Struct, pipe} from 'effect'
+import {Array, Equal, Option, Predicate, Record, Schema, Stream, String, Struct, pipe} from 'effect'
 
 import {SecureRandom} from 'effect/crypto'
 import {AsyncResult} from 'effect/reactivity'
@@ -7,6 +7,7 @@ import type {View} from 'effect/ui'
 
 import {deleteQuestion} from '@deslop/components/components'
 import {chooseRow} from '@deslop/components/model'
+import {PaneRead} from '@deslop/components/panes'
 import {TileId} from '@deslop/components/wall'
 import {shellApp} from '@deslop/runtime/client/app-shell'
 import type {AppScreen} from '@deslop/runtime/client/app-shell'
@@ -88,8 +89,25 @@ const Screen = Component.define({
 }).make({
 	init: $ => $.set(initialModel($.props.route)),
 	parts: (p, model) => {
+		const read = paneRead([model.notes], {app: 'Stash', noun: 'notes'})
 		const saves = shownOf(model, p.props.now)
 		const near = nearOf(saves, model, p.props.now)
+		const opened = Array.findFirst(near, save => Option.contains(model.route.search.tile, save.id))
+		// An opened save, once its note is there too.
+		const shown = Option.liftPredicate(
+			[
+				model.notes,
+				...pipe(
+					opened,
+					Option.flatMap(noteOf),
+					Option.flatMap(id => Record.get(model.pages, id)),
+					Option.toArray
+				)
+			],
+			() =>
+				PaneRead.is('Ready')(read) &&
+				(Option.isNone(model.route.search.tile) || Option.exists(opened, save => PaneRead.is('Ready')(save.read)))
+		)
 		return {
 			// Asks before a save is deleted.
 			ask: p.part((el, event: string, action: Action) => el.on(event, Message.Ask({action}))),
@@ -125,7 +143,7 @@ const Screen = Component.define({
 				Option.map(why => (p.isRunning(Run) ? `${why} Your change waits.` : why)),
 				Option.getOrUndefined
 			),
-			opened: Array.findFirst(near, save => Option.contains(model.route.search.tile, save.id)),
+			opened,
 			pictureFailed: p.part((el, event: string, key: string) => el.on(event, Message.PictureFailed({key}))),
 			problemText: model.problem,
 			// What is asked before a save is deleted, while it is still there to delete.
@@ -139,7 +157,7 @@ const Screen = Component.define({
 					})
 				)
 			),
-			read: paneRead([model.notes], {app: 'Stash', noun: 'notes'}),
+			read,
 			reads: [model.account, model.notes],
 			routeMissing:
 				WallRoute.isAnyOf(['NotFound'])(model.route) ||
@@ -165,6 +183,7 @@ const Screen = Component.define({
 				back: p.part(press(Message.Close())),
 				select: p.part((el, event: string, tile: string) => el.on(event, Message.Open({tile: TileId.make(tile)})))
 			},
+			shown,
 			writes: model.writes,
 			writing: p.isRunning(Run)
 		}

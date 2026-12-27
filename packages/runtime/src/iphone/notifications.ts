@@ -1,6 +1,6 @@
 import {AppState} from '@effect/ui-native/kit'
 
-import {Effect, Function, Option, Queue, Redacted, Schema, Stream, String, Struct} from 'effect'
+import {Effect, Function, MutableRef, Option, Queue, Redacted, Schema, Stream, String, Struct} from 'effect'
 
 import {FetchHttpClient, HttpClientRequest, HttpClientResponse} from 'effect/http'
 import type {Headers} from 'effect/http'
@@ -23,6 +23,14 @@ export function turned(to: AppState.State) {
 	return AppState.changes.pipe(
 		Stream.filter(state => state === to),
 		Stream.as(undefined)
+	)
+}
+
+// Sets `left` each time the app goes to the background.
+export function noteLeaving(left: MutableRef.MutableRef<boolean>) {
+	return turned('background').pipe(
+		Stream.runForEach(() => Effect.sync(() => MutableRef.set(left, true))),
+		Effect.forkScoped
 	)
 }
 
