@@ -2,7 +2,7 @@ import {DateTime, Effect, Layer, Option, Stream} from 'effect'
 
 import {PicturesScene} from '@deslop/components/widget'
 import {runApp} from '@deslop/runtime/server/cli'
-import {layerRpc} from '@deslop/runtime/server/http'
+import {layerRpc} from '@deslop/runtime/server/rpc'
 import {layerWidget, widgetOf} from '@deslop/runtime/server/widget'
 
 import {RpcContracts} from '#contracts.ts'

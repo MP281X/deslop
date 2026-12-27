@@ -127,7 +127,15 @@ export class Chapters extends Context.Service<Chapters>()('@deslop/opm/chapters/
 			const round = yield* discovery.round(current, due, lost, gone)
 			const changed = Array.isReadonlyArrayNonEmpty(round.fresh) || Array.isReadonlyArrayNonEmpty(round.revisions)
 			const changes = Effect.gen(function* () {
-				for (const chapter of round.fresh) yield* insertChapter(chapter)
+				// Phones that registered while the sources were being read are owed the release too.
+				const announcedAt = yield* DateTime.now
+				for (const chapter of round.fresh) {
+					yield* insertChapter(
+						Option.isSome(chapter.announcedAt)
+							? Struct.assign(chapter, {announcedAt: Option.some(announcedAt)})
+							: chapter
+					)
+				}
 				for (const chapter of round.revisions) {
 					yield* revise({number: chapter.number, pages: chapter.pages, series: chapter.series, source: chapter.source})
 				}

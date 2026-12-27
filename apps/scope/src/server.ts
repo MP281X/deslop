@@ -5,9 +5,9 @@ import {Toolkit} from 'effect/ai'
 import {compactCountFormat, nounOf} from '@deslop/components/format'
 import {figureWidget, FigureScene} from '@deslop/components/widget'
 import {runApp} from '@deslop/runtime/server/cli'
-import {layerRpc} from '@deslop/runtime/server/http'
 import {layerMcp} from '@deslop/runtime/server/mcp'
 import {layerNotifications} from '@deslop/runtime/server/notifications'
+import {layerRpc} from '@deslop/runtime/server/rpc'
 import {layerWidget, widgetOf} from '@deslop/runtime/server/widget'
 import {WallRpcs} from '@deslop/runtime/shared/wall'
 
@@ -45,11 +45,7 @@ runApp({
 		Layer.mergeAll(
 			Layer.unwrap(
 				Effect.map(Health, health =>
-					layerNotifications({
-						cooldown: '30 minutes',
-						every: '1 minute',
-						read: () => Effect.map(health.routes, scopeNotices)
-					})
+					layerNotifications({cooldown: '30 minutes', every: '1 minute', read: Effect.map(health.routes, scopeNotices)})
 				)
 			),
 			ingestionHttp,
