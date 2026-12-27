@@ -4,7 +4,7 @@ A browser game for me and up to seven friends: beautiful worlds that each feel l
 
 ## The game
 
-- **One shared session.** Friends open a link, never sign in, and join at any moment as equals. Phone, keyboard or controller. The world and art style one person picks change for everyone.
+- **One shared session.** Friends open a link, never sign in, and join at any moment as equals. Phone, keyboard or controller. One main style everywhere, between Arcane and animated Spider-Verse.
 - **World to world, forever.** No runs, no finish, no loading screens. Each world is about 1 km across. After its boss, two or three neighbours open, so the way is never a line.
 - **Crossing is an event.** You run through and get repainted in the next world's style. How depends on the world: two worlds touch, the wind takes you, or you go through its heart. No constant jumping between planets.
 - **Nothing to grind.** Every world hides masks. One mask gives one playful power, as in Mario Odyssey. A hit or a death takes it, and it stays behind when you cross. Dying is a small setback, never a ruined evening as in Nightreign.
@@ -15,7 +15,7 @@ A browser game for me and up to seven friends: beautiful worlds that each feel l
 - **Generated, never the same twice,** yet each must look meant: real land shapes, erosion, water, wear. Study No Man's Sky. Not flat, and never a visible ball.
 - **Full wherever you look,** near, middle and far. Walking is a pleasure, not a chore. No empty plains, no repeated trees, no lone polygons for mountains. Trees and buildings have true sizes.
 - **Lived in.** Without words, a place shows who lived there, what they made and what went wrong.
-- **Different, not recoloured.** Each world owns its line, colour, ground, effects and enemies' dress.
+- **Worlds differ by land, light, weather and people.** Ink is what an enemy does to a place, until the players cut the colour back.
 - **Weather and hour change play,** for players and enemies alike: fog hides, rain makes roofs slide.
 - Loved: the foundry, the foundry eaten by ink, the ink harbour, the watercolour garden.
 
