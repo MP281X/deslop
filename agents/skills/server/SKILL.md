@@ -5,7 +5,7 @@ description: 'Load for work on the machine itself: disk space, updates, failing 
 
 # Server
 
-How `worker` stays clean and up to date. The nightly run does every section in order, fixes what it can and ends without a message. A request does only the sections it needs. This is the user's standing `proceed` and `approve` for the nightly run, for what is named here and nothing else.
+How `worker` stays clean and up to date. The nightly run does every section in order, fixes what it can and ends without a message. A request does only the sections it needs. This is the user's standing `handoff` and `approve` for the nightly run, for what is named here and nothing else.
 
 ## Limits
 

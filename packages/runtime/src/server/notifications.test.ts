@@ -40,7 +40,6 @@ import {ApnsError, ApnsToken, apnsAnswer} from '#shared/apns.ts'
 import {ACTIVE_SESSIONS_PATH, SessionId} from '#shared/auth.ts'
 
 const OPTIONS = {cooldown: '30 minutes'} as const
-const SETTINGS = {app: 'scope', cooldown: '30 minutes'} as const
 
 const token = Redacted.make(ApnsToken.make(String.repeat('a', 64)))
 const session = Option.some(SessionId.make('original'))
@@ -174,6 +173,16 @@ it('withdraws an incident that ended without a recovery, and holds a reopening u
 	assert.deepStrictEqual(Registered.plan(closed, [], DateTime.add(NOW, {days: 8}), OPTIONS).kept, [])
 })
 
+it('only tells a new phone about releases since it registered', () => {
+	const device = Registered.make(Struct.assign(phone(), {registeredAt: DateTime.toEpochMillis(NOW)}))
+	const release = Notice.make(
+		Struct.assign(FAILING, {announcedAt: Option.some(DateTime.subtractDuration(NOW, '1 second')), lasting: true})
+	)
+	assert.deepStrictEqual(stepsOf(device, [release]), [])
+	assert.strictEqual(stepsOf(device, [Notice.make(Struct.assign(release, {announcedAt: Option.some(NOW)}))]).length, 1)
+	assert.strictEqual(stepsOf(device, [FAILING]).length, 1)
+})
+
 it('replaces a lasting digest whenever it changes and never withdraws it', () => {
 	const digest = Notice.make(Struct.assign(FAILING, {lasting: true, revision: Option.some('4')}))
 	const [sent] = Registered.plan(phone(), [digest], NOW, OPTIONS).steps
@@ -230,7 +239,9 @@ it.layer(database)(test => {
 			)
 			yield* store.register(phone())
 			const round = Effect.fnUntraced(function* (notices: readonly Notice[]) {
-				for (const device of yield* store.list) yield* store.deliver(device, notices, SETTINGS)
+				for (const device of yield* store.list) {
+					yield* store.deliver(Registered.plan(device, notices, yield* DateTime.now, OPTIONS), 'scope')
+				}
 			})
 			yield* round([FAILING])
 			// Apple refuses the key, not the push.
@@ -277,7 +288,9 @@ it.layer(database)(test => {
 			yield* store.register(phone())
 			const [previous] = yield* store.list
 			if (Predicate.isUndefined(previous)) return assert.fail('Expected a phone')
-			const delivery = yield* Effect.forkScoped(store.deliver(previous, [FAILING], SETTINGS))
+			const delivery = yield* Effect.forkScoped(
+				store.deliver(Registered.plan(previous, [FAILING], yield* DateTime.now, OPTIONS), 'scope')
+			)
 			yield* Deferred.await(sending)
 			const next = Option.some(SessionId.make('next'))
 			yield* store.register(Registered.make(Struct.assign(phone(), {session: next})))
@@ -314,7 +327,9 @@ it.layer(database)(test => {
 				Notice.make(Struct.assign(FAILING, {id: NoticeId.make(id), lasting: true}))
 			)
 			for (const _ of Array.range(1, 2)) {
-				for (const device of yield* store.list) yield* store.deliver(device, notices, SETTINGS)
+				for (const device of yield* store.list) {
+					yield* store.deliver(Registered.plan(device, notices, yield* DateTime.now, OPTIONS), 'scope')
+				}
 			}
 			assert.deepStrictEqual(yield* Ref.get(sent), ['first', 'second', 'third', 'second'])
 			yield* Effect.forEach(yield* store.list, store.forget, {concurrency: 1, discard: true})
@@ -332,12 +347,12 @@ it.layer(database)(test => {
 			const asked = yield* store.signedIn([phone(), tailnet, current])
 			assert.deepStrictEqual([asked.gone, asked.kept], [[phone()], [tailnet, current]])
 			const renewed = Registered.make(Struct.assign(phone(), {session: Option.some(standing)}))
-			assert.isTrue(Option.isSome(yield* store.renew(renewed)))
+			yield* store.register(renewed)
 			yield* store.forget(phone())
 			// A token prints and compares as redacted, so the phones are counted.
 			assert.strictEqual((yield* store.list).length, 3)
 			yield* store.forget(renewed)
-			assert.isTrue(Option.isNone(yield* store.renew(renewed)))
+
 			assert.deepStrictEqual(yield* store.list, [tailnet, current])
 			yield* Effect.forEach([tailnet, current], store.forget, {concurrency: 1, discard: true})
 		})

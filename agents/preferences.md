@@ -12,8 +12,8 @@ I have ADHD and run many agents from my phone: save me reading, repeating and de
 
 Whatever I write only shapes the plan, requests included: until one of these, agents only draw or look things up. Each covers what is open:
 
-- `proceed`: build it, up to merge-ready draft PRs.
-- `merge`: the orchestrator marks those ready and merges them, once done if sent with `proceed`.
+- `handoff`: build it, up to merge-ready draft PRs.
+- `merge`: the orchestrator marks those ready and merges them, once done if sent with `handoff`.
 - `approve N`: do item N. Needed for what others see or use, or can't be undone: colleagues, the default branch, production, access, money, private data, deleting what can't be made again. Asking for exactly that approves it.
 
 Never open or offer a ticket, issue or feedback report.

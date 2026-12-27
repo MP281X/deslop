@@ -135,7 +135,7 @@ export const confirmRelease = Effect.fn('Update.confirmRelease')(function* (
 		okJson(RuntimeConfig),
 		'30 seconds'
 	).pipe(
-		// This CLI has no remote exporter; without disabling tracing it sends a sampled traceparent that bypasses HANDSHAKES.
+		// This CLI has no remote exporter; without disabling tracing it sends a sampled traceparent with no corresponding parent.
 		Effect.withTracerEnabled(false),
 		Effect.filterOrFail(
 			release => release.name === name && release.version === version,

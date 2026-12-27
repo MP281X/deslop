@@ -275,13 +275,6 @@ function declared<E, R>(
 	return {...HttpRouter.route(method, path, handler), [Declared]: access}
 }
 
-const gated = Effect.fnUntraced(function* <E, R>(
-	refused: Refusal,
-	handler: (user: User) => Effect.Effect<HttpServerResponse.HttpServerResponse, E, R>
-) {
-	return yield* gate(yield* Auth, (yield* HttpServerRequest.HttpServerRequest).headers, refused, handler)
-})
-
 // A public handler cannot read `CurrentUser`: nothing provides it, so the app does not compile.
 export const route = {
 	// `refused` answers in the route's own protocol, as the AI SDKs read JSON.
@@ -295,7 +288,14 @@ export const route = {
 			'member',
 			method,
 			path,
-			gated(options.refused ?? refusedText, user => Effect.provideService(handler, CurrentUser, user))
+			Effect.gen(function* () {
+				return yield* gate(
+					yield* Auth,
+					(yield* HttpServerRequest.HttpServerRequest).headers,
+					options.refused ?? refusedText,
+					user => Effect.provideService(handler, CurrentUser, user)
+				)
+			})
 		)
 	},
 	public<E, R>(
