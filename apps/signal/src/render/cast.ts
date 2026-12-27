@@ -1,11 +1,17 @@
 // Compute-skinned WebGPU figure renderer (lab/cast/figure.js), supporting N named figure slots.
-import {Array, Effect, MutableRef, Number, Option, Predicate} from 'effect'
+import {Array, Effect, MutableRef, Number, Option, Predicate, pipe} from 'effect'
 
 import paintShader from './cast-paint.wgsl?raw'
 import shadowShader from './cast-shadow.wgsl?raw'
 import skinShader from './cast-skin.wgsl?raw'
 
-import {forRange} from '#rules/math.ts'
+import {atNum, forRange} from '#rules/math.ts'
+
+// Where a foot's contact lies, seen from its bone.
+const SOLES = [
+	{across: 0.095, bone: 15},
+	{across: -0.095, bone: 16}
+] as const
 
 export type RibbonPose = {
 	readonly name: string
@@ -86,6 +92,8 @@ export type CastRenderer = {
 	readonly mirror: (pass: GPURenderPassEncoder) => void
 	readonly shadow: (pass: GPURenderPassEncoder) => void
 	readonly slots: number
+	// Both of the hero's as they stand, each with a 1 behind it, or zeroes.
+	readonly soles: () => readonly number[]
 	readonly write: (slot: number, pose: Option.Option<ActorPose>) => void
 }
 
@@ -464,6 +472,26 @@ export const createCast = Effect.fn('Render.createCast')(function* (options: {
 			}
 		},
 		slots: list.length,
+		soles: () =>
+			pipe(
+				list,
+				Array.findFirst(slot => slot.name === 'hero' && slot.on),
+				Option.match({
+					onNone: () => Array.replicate(0, 8),
+					onSome: slot =>
+						Array.flatMap(SOLES, sole => [
+							...Array.map([0, 4, 8], row => {
+								const m = 12 * sole.bone + row
+								return (
+									sole.across * atNum(slot.stateWords, m) +
+									0.056 * atNum(slot.stateWords, m + 2) +
+									atNum(slot.stateWords, m + 3)
+								)
+							}),
+							1
+						])
+				})
+			),
 		write(slotIndex, poseOption) {
 			const slot = list[slotIndex]
 			if (Predicate.isUndefined(slot)) return

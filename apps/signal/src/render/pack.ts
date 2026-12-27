@@ -7,6 +7,10 @@ import type {Vec3} from '#rules/math.ts'
 const WALL_KINDS: readonly number[] = [20, 21, 22, 25, 27, 32]
 const SLAB_KINDS: readonly number[] = [2, 38, 23, 7, 29, 40]
 const RIM_KINDS: readonly number[] = [24, 35, 36, 28]
+// Materials whose outline is never drawn round the whole piece.
+const BARE_KINDS: readonly number[] = [2, 7, 15, 23, 29, 38, 40]
+// The number of a block's first piece when it is read through the order it is drawn in.
+export const FIRST_WORD = 2_097_152
 
 export type BlockModel = {
 	readonly edges: Float32Array<ArrayBuffer>
@@ -31,6 +35,9 @@ export type BlockDrip = {
 	readonly w: number
 }
 
+// How many of a slot's pieces are paint, lie across the rim of the ink that lies there, and are ink.
+export type BlockSides = {readonly across: number; readonly ink: number; readonly paint: number}
+
 export type BlockSlot = {
 	begin: number
 	bytes: number
@@ -40,6 +47,7 @@ export type BlockSlot = {
 	near: number
 	pen: number
 	readonly pos: number
+	sides: BlockSides
 	readonly type: number
 }
 
@@ -326,6 +334,11 @@ function isRimPiece(k: number, rule: number) {
 	)
 }
 
+// Pieces without pen edges get their own broken silhouette.
+function isShellPiece(k: number, mesh: number, span: number) {
+	return (mesh <= 8 || mesh >= 26) && k < 41 && !Array.contains(BARE_KINDS, k) && span > 0.083
+}
+
 function computeBoundRadius(instances: Float32Array, i: number, motion: number, pad: number) {
 	const dx = Math.abs(atNum(instances, i)) + Math.abs(atNum(instances, i + 4)) + Math.abs(atNum(instances, i + 8))
 	const dy =
@@ -335,7 +348,11 @@ function computeBoundRadius(instances: Float32Array, i: number, motion: number, 
 	const dz = Math.abs(atNum(instances, i + 2)) + Math.abs(atNum(instances, i + 6)) + Math.abs(atNum(instances, i + 10))
 	const moving = motion > 0 && (motion < 7 || motion >= 10)
 	const movingPad = motion === 5 || (motion >= 3 && motion < 4) ? 20 : 7
-	return {moving, radius: (moving ? movingPad : 0.095) + pad * Math.hypot(dx, dy, dz)}
+	return {
+		moving,
+		radius: (moving ? movingPad : 0.095) + pad * Math.hypot(dx, dy, dz),
+		span: moving ? Infinity : Number.max(dx, Number.max(dy, dz))
+	}
 }
 
 function getOrCreateCell(
@@ -411,6 +428,7 @@ export function prepareCells(
 						near: 0,
 						pen: 0,
 						pos: MutableHashMap.size(groups),
+						sides: {across: 0, ink: 0, paint: 0},
 						type
 					}) satisfies BlockSlot
 			)
@@ -454,6 +472,9 @@ export function prepareCells(
 			}
 			const rule = atNum(instances, i + 15)
 			if (isRimPiece(k, rule)) meta[p + 2] = Number.increment(team(3, 1, 0, mesh))
+			if (rule !== 1 && (shape.count === 0 || j >= pen) && isShellPiece(k, mesh, bound.span)) {
+				meta[p + 2] = Number.increment(team(3, 1, 1, mesh))
+			}
 			if (j < pen && shape.count > 0) {
 				const mark = collectInstanceEdges({i, instances, j, k, mesh, moving: bound.moving, rule, shape, strokes, team})
 				if (mark > 0) meta[p + 3] = mark
@@ -465,7 +486,7 @@ export function prepareCells(
 	const ends = new Uint32Array(slots.length)
 	const offset = MutableRef.make(0)
 	for (const slot of slots) {
-		slot.first = 2_097_152 + offset.current
+		slot.first = FIRST_WORD + offset.current
 		offset.current += slot.bytes
 	}
 	return {

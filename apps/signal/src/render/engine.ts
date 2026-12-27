@@ -3,12 +3,14 @@ import {
 	Array,
 	Effect,
 	Function,
+	Latch,
 	MutableHashMap,
 	MutableRef,
 	Number,
 	Option,
 	Order,
 	Predicate,
+	Record,
 	Result,
 	Struct,
 	Tuple,
@@ -18,18 +20,26 @@ import {
 import {createCast} from './cast.ts'
 import type {CastRenderer, FigureAsset} from './cast.ts'
 import commonWgsl from './common.wgsl?raw'
+import {paintDistance} from './distance-paint.ts'
+import type {DistancePaint} from './distance-paint.ts'
+import {Distance} from './distance.ts'
+import {hourOf} from './hour.ts'
 import lookWgsl from './look.wgsl?raw'
-import {shapeInfoOf} from './pack.ts'
+import {lyingOf, sidesOf} from './lying.ts'
+import type {Ebb, Lying, Zone} from './lying.ts'
+import {FIRST_WORD, shapeInfoOf} from './pack.ts'
 import type {BlockLayer, BlockModel, BlockSlot} from './pack.ts'
-import {PALETTE_ORDER, fillLight, makeFlatPlate, makeNoiseTextureData, projectMatrix} from './palette.ts'
-import type {StretchLight} from './palette.ts'
+import {fillLight, makeFlatPlate, makeNoiseTextureData, projectMatrix} from './palette.ts'
 import shadowWgsl from './shadow.wgsl?raw'
-import {StreamStats, createStreams} from './streams.ts'
+import {StreamStats, bindCorners, createStreams} from './streams.ts'
 import type {ResidentBlock, ResidentSlot, StretchRenderBody} from './streams.ts'
 
-import {atNum, clamp, forRange, lerp} from '#rules/math.ts'
+import {atNum, clamp, forRange} from '#rules/math.ts'
 import type {Vec3} from '#rules/math.ts'
 
+const NO_ZONE: Zone = {radius: 0, torn: 0, x: 0, z: 0}
+const NO_EBB: Ebb = {radius: 0, x: 0, y: 0, z: 0}
+const NO_SOLES: readonly number[] = [0, 0, 0, 0, 0, 0, 0, 0]
 const PEN_CUTOFFS: readonly number[] = [90, 260, 700, 2600, 0, 0]
 const COLOUR_PROGRAMS: readonly Option.Option<string>[] = [
 	Option.some('surface'),
@@ -55,27 +65,32 @@ export class RenderError {
 
 export type CameraTuple = readonly [x: number, y: number, z: number, yaw: number, pitch: number, fov: number]
 
+// What opens so that he is seen: middle east and south, half sizes, turn, from which height to which, and how far.
+export type Opening = readonly [number, number, number, number, number, number, number, number]
+
 export type RenderStateOptions = {
 	readonly cut?: Option.Option<{readonly a: number; readonly x: number; readonly y: number; readonly z: number}>
+	readonly ebb?: Ebb
 	readonly flip?: boolean
 	readonly foe?: readonly [number, number, number, number]
 	readonly hero?: Vec3
-	readonly open?: Float32Array
+	readonly open?: readonly Opening[]
 	readonly red?: number
+	// 1 is paint, 0 ink.
 	readonly style?: number
+	readonly zone?: Zone
 }
 
 export type DrawOptions = {
 	readonly cam: CameraTuple
-	readonly ink?: number
 	readonly line?: number
 	readonly motes?: number
-	readonly night?: number
 	readonly plane?: readonly [number, number, number, number]
-	readonly rain?: number
+	// Of the server's clock, which tells the hour and the weather.
+	readonly seconds: number
 	readonly state?: RenderStateOptions
-	readonly sun?: readonly [number, number] | Vec3
-	readonly time?: number
+	// Of the pictures.
+	readonly time: number
 }
 
 export type EngineOptions = {
@@ -94,8 +109,8 @@ export type GlassPassInfo = {
 	readonly samples: number
 }
 
-// No ink world open: 36 numbers of the frame.
-const CLOSED = new Float32Array(36)
+// Nothing open: 32 numbers of the frame.
+const CLOSED = new Float32Array(32)
 
 export type Engine = {
 	readonly add: (key: string, body: StretchRenderBody) => boolean
@@ -110,6 +125,10 @@ export type Engine = {
 	readonly sheetPiece: (name: string, mip: number, y: number, rows: number, bytes: Uint8Array) => boolean
 	readonly stats: StreamStats
 }
+
+type Programs = readonly Option.Option<GPURenderPipeline>[]
+
+type InkPrograms = {readonly inked: Programs; readonly torn: Programs}
 
 type GpuShape = {
 	readonly count: number
@@ -150,6 +169,17 @@ function depthView(tex: GPUTexture, options: {readonly store: boolean}) {
 	} satisfies GPURenderPassDepthStencilAttachment
 }
 
+// Metres to which a piece of that radius keeps its silhouette, and its pen edges.
+function rimReach(radius: number, piece: {readonly isShell: boolean}) {
+	if (piece.isShell) return 26
+	return radius > 1.6 ? 150 : 45
+}
+
+function penReach(radius: number) {
+	if (radius > 1.2) return 150
+	return radius > 0.6 ? 60 : 35
+}
+
 function cullBlockActor(options: {
 	readonly a0: number
 	readonly a1: number
@@ -187,7 +217,7 @@ function cullBlockActor(options: {
 			m + r > 0.1 &&
 			w0 < m + 3 * r &&
 			Math.abs(w1 + (options.floorOffset - y) * options.a5) < m + 2.6 * r)
-	if (options.mir && mirSlot > 0 && x * x + y * y + z * z < (23 + r) ** 2 && mirInFrustum) {
+	if (options.mir && mirSlot > 0 && x * x + y * y + z * z < (30 + r) ** 2 && mirInFrustum) {
 		options.order.append(Number.decrement(mirSlot), options.j)
 	}
 	const d = w + options.a7 * y
@@ -195,11 +225,12 @@ function cullBlockActor(options: {
 	options.order.append(atNum(options.regions.meta, p), options.j)
 	const distSq = x * x + y * y + z * z
 	const rimSlot = atNum(options.regions.meta, p + 2)
-	if (rimSlot > 0 && distSq < (43 + r) ** 2) {
+	const isShell = options.regions.slots[Number.decrement(rimSlot)]?.type === 1
+	if (rimSlot > 0 && distSq < (rimReach(r, {isShell}) + r) ** 2) {
 		options.order.append(Number.decrement(rimSlot), options.j)
 	}
 	const edgeRef = atNum(options.regions.meta, p + 3)
-	if (edgeRef > 0 && distSq < (35 + r) ** 2) {
+	if (edgeRef > 0 && distSq < penReach(r) ** 2) {
 		const edgeSlot = atNum(options.regions.strokes, edgeRef)
 		const stop = atNum(options.regions.strokes, Number.increment(edgeRef))
 		forRange(edgeRef + 2, stop, f => {
@@ -234,7 +265,7 @@ function collectCloseEdgeMarks(options: {
 	const dpr = atNum(options.frame, 54)
 	return Array.flatMap(options.block.regions.edges, slot => {
 		if (slot.mesh !== 0 || slot.count <= 0) return Array.empty<CloseEdgeMark>()
-		const first = slot.begin - 2_097_152
+		const first = slot.begin - FIRST_WORD
 		return pipe(
 			slot.count,
 			Array.makeBy(offset => first + offset),
@@ -323,7 +354,7 @@ function combCloseEdges(options: {
 	if (!changed.current) return
 	for (const slot of options.block.regions.edges) {
 		if (slot.mesh === 0) {
-			const first = slot.begin - 2_097_152
+			const first = slot.begin - FIRST_WORD
 			const write = MutableRef.make(first)
 			forRange(first, first + slot.count, i => {
 				const val = atNum(options.out, i)
@@ -343,6 +374,7 @@ function batchBlock(options: {
 	readonly frame: Float32Array
 	readonly heightPx: number
 	readonly inverse: Float32Array
+	readonly lying: Option.Option<Lying>
 	readonly queue: GPUQueue
 	readonly shapes: readonly GpuShape[]
 	readonly view: Float32Array
@@ -355,7 +387,7 @@ function batchBlock(options: {
 	const level = atNum(options.frame, 157) > 0.9999
 	const floorY = -atNum(options.frame, 159) - options.block.origin[1]
 	forRange(0, regions.slots.length, i => {
-		regions.ends[i] = (regions.slots[i]?.first ?? 2_097_152) - 2_097_152
+		regions.ends[i] = (regions.slots[i]?.first ?? FIRST_WORD) - FIRST_WORD
 	})
 	for (const item of regions.loose) {
 		const j = item[0]
@@ -391,7 +423,7 @@ function batchBlock(options: {
 			(mirDepth + cell.side > 0.1 &&
 				xProj < mirDepth + 3 * cell.side &&
 				Math.abs(cx * a1 + (floorOffset - cy) * a5 + cz * a9) < mirDepth + 2.6 * cell.side)
-		const mir = cell.reflect && cx * cx + cy * cy + cz * cz < (23 + cell.side) ** 2 && mirInView
+		const mir = cell.reflect && cx * cx + cy * cy + cz * cz < (30 + cell.side) ** 2 && mirInView
 		if (main || mir) {
 			forRange(0, cell.ids.length, idx => {
 				cullBlockActor({
@@ -422,14 +454,19 @@ function batchBlock(options: {
 	forRange(0, regions.slots.length, i => {
 		const item = regions.slots[i]
 		if (Predicate.isUndefined(item)) return
-		const base = item.first - 2_097_152
+		const base = item.first - FIRST_WORD
 		const end = regions.ends[i] ?? base
 		const count = end - base
 		item.count = count
 		item.pen = count
 		out.copyWithin(offset.current, base, end)
-		item.begin = 2_097_152 + offset.current
+		item.begin = FIRST_WORD + offset.current
 		offset.current += count
+	})
+	Option.map(options.lying, lying => {
+		const eye: Vec3 = [atNum(options.frame, 48), atNum(options.frame, 49), atNum(options.frame, 50)]
+		const side = sidesOf(lying, eye, options.block.origin)
+		for (const slot of regions.colour) slot.sides = options.block.drawOrder.part(slot, regions.rays, side)
 	})
 	combCloseEdges({
 		block: options.block,
@@ -479,7 +516,7 @@ function emitFoliageDraw(
 	dist: number
 ) {
 	if (kind === 'grass') {
-		const num = Math.ceil(q.count * clamp(1.25 - Number.max(0, dist) / 26 + 0.02, 0.1, 1))
+		const num = Math.ceil(q.count * Number.min(1, Number.max(0.1, 1.25 - Number.max(0, dist) / 26) + 0.02))
 		if (dist < 9) {
 			pass.draw(11, num, 100, q.first)
 			return 9 * num
@@ -491,11 +528,11 @@ function emitFoliageDraw(
 		pass.draw(5, num, 200, q.first)
 		return 3 * num
 	}
-	if (!q.far && dist < 9) {
+	if (!q.far && dist < 12) {
 		pass.draw(78, q.count, 0, q.first)
 		return 26 * q.count
 	}
-	if (!q.far && dist < 30) {
+	if (!q.far && dist < 34) {
 		pass.draw(42, q.count, 100, q.first)
 		return 14 * q.count
 	}
@@ -546,7 +583,7 @@ function drawBlockRuns(options: {
 	const actorPad = Option.exists(options.b.body.actors, Array.isReadonlyArrayNonEmpty) ? 6 : 1
 	const calls = MutableRef.make(0)
 	const triangles = MutableRef.make(0)
-	const reach = options.phase === 6 ? 24 : 44
+	const reach = options.phase === 6 ? 24 : 98
 	forRange(0, Math.floor(options.b.runs.length / 8), runIndex => {
 		const i = runIndex * 8
 		const gx = atNum(options.b.centres, i) + ox
@@ -782,6 +819,8 @@ function submitFramePasses(options: {
 	readonly cast: Option.Option<CastRenderer>
 	readonly context: GPUCanvasContext
 	readonly cubes: GPUTexture
+	// Something opened or closed: its shadow does too.
+	readonly door: boolean
 	readonly drawBlocks: (pass: GPURenderPassEncoder, phase: number, stamp: Option.Option<StampSlot>) => void
 	readonly drawTerrain: (pass: GPURenderPassEncoder, phase: number, stamp: Option.Option<StampSlot>) => void
 	readonly dustPipe: GPURenderPipeline
@@ -794,8 +833,10 @@ function submitFramePasses(options: {
 	readonly haloPipe: GPURenderPipeline
 	readonly lightRoomPipe: GPUComputePipeline
 	readonly line: number
+	readonly mirrorSkyPipe: GPURenderPipeline
 	readonly moved: boolean
 	readonly movingDepth: GPUTexture
+	readonly night: number
 	readonly palette: Float32Array
 	readonly projectLampPipe: GPURenderPipeline
 	readonly rain: number
@@ -809,7 +850,7 @@ function submitFramePasses(options: {
 	readonly view: Float32Array
 	readonly weatherPipe: GPURenderPipeline
 }) {
-	if (options.refresh) {
+	if (options.refresh || options.door) {
 		const pass = options.encoder.beginRenderPass({
 			colorAttachments: [],
 			depthStencilAttachment: depthView(options.shadow, {store: true})
@@ -867,6 +908,9 @@ function submitFramePasses(options: {
 		mirrorPass.setBindGroup(0, options.targets.mirrorGroup)
 		castRenderer.mirror(mirrorPass)
 	})
+	mirrorPass.setBindGroup(0, options.targets.mirrorGroup)
+	mirrorPass.setPipeline(options.mirrorSkyPipe)
+	mirrorPass.draw(3)
 	mirrorPass.end()
 
 	options.stampStage()
@@ -906,7 +950,7 @@ function submitFramePasses(options: {
 	if (atNum(options.frame, 155) > 0) {
 		mainPass.setBindGroup(0, options.targets.paperGroup)
 		mainPass.setPipeline(options.dustPipe)
-		mainPass.draw(4, 396)
+		mainPass.draw(4, options.night === 1 ? 396 : 1188)
 	}
 	if (options.rain > 0) {
 		mainPass.setBindGroup(0, options.targets.paperGroup)
@@ -926,6 +970,7 @@ function prepareAreaBlocks(options: {
 	readonly heightPx: number
 	readonly ink: number
 	readonly inverse: Float32Array
+	readonly lying: Option.Option<Lying>
 	readonly queue: GPUQueue
 	readonly shapes: readonly GpuShape[]
 	readonly time: number
@@ -939,6 +984,7 @@ function prepareAreaBlocks(options: {
 				frame: options.frame,
 				heightPx: options.heightPx,
 				inverse: options.inverse,
+				lying: options.lying,
 				queue: options.queue,
 				shapes: options.shapes,
 				view: options.view
@@ -1038,8 +1084,10 @@ function writeFrameState(options: {
 	readonly line: number
 	readonly motes: number
 	readonly night: number
+	readonly open: readonly Opening[]
 	readonly queue: GPUQueue
 	readonly rain: number
+	readonly soles: readonly number[]
 	readonly strike: Float32Array
 	readonly targets: ScreenTargets
 	readonly time: number
@@ -1047,9 +1095,7 @@ function writeFrameState(options: {
 	readonly wasCut: boolean
 }) {
 	const [x, y, z0] = options.eye
-	const styleValue = Predicate.isNotUndefined(options.drawOptions.state?.style)
-		? options.drawOptions.state.style
-		: 1 - options.ink
+	const styleValue = 1 - options.ink
 	options.frame.set(
 		[
 			x,
@@ -1059,7 +1105,7 @@ function writeFrameState(options: {
 			options.targets.w,
 			options.targets.h,
 			options.dpr,
-			0,
+			options.open.length,
 			styleValue,
 			options.rain,
 			options.night,
@@ -1067,15 +1113,17 @@ function writeFrameState(options: {
 		],
 		48
 	)
-	options.frame.set(options.drawOptions.state?.hero ?? options.eye, 80)
+	options.frame.set([...(options.drawOptions.state?.hero ?? options.eye), 0], 80)
 	options.frame.set([0, options.line, options.anchor[1] - 1.66, options.atlasPixels], 148)
 	options.frame.set([options.motes * (1 - options.rain) * (1 - options.night * 0.72)], 155)
 	options.frame.set(options.drawOptions.plane ?? [0, 1, 0, 1.66 - y], 156)
-	options.frame.set([options.anchor[0], options.anchor[1] - 1.66, options.anchor[2]], 204)
+	options.frame.set([options.anchor[0], options.anchor[1] - 1.66, options.anchor[2], options.drawOptions.seconds], 204)
 	options.frame.set(CLOSED, 208)
-	if (Predicate.isNotUndefined(options.drawOptions.state?.open)) {
-		options.frame.set(options.drawOptions.state.open.subarray(0, 32), 208)
-	}
+	options.frame.set(Array.flatten(options.open), 208)
+	options.frame.set(options.soles, 244)
+	const zone = options.drawOptions.state?.zone ?? NO_ZONE
+	const ebb = options.drawOptions.state?.ebb ?? NO_EBB
+	options.frame.set([zone.x, zone.z, zone.radius, zone.torn, ebb.x, ebb.y, ebb.z, ebb.radius], 260)
 	if (Predicate.isNotUndefined(options.drawOptions.state?.foe)) options.frame.set(options.drawOptions.state.foe, 240)
 	const tear = styleValue > 0 && styleValue < 1
 	const cut = options.drawOptions.state?.cut ?? Option.none()
@@ -1095,82 +1143,31 @@ function writeFrameState(options: {
 	return tear
 }
 
-function applyStretchLights(options: {
-	readonly areas: MutableHashMap.MutableHashMap<string, ResidentSlot>
-	readonly eye: Vec3
-	readonly frame: Float32Array
-	readonly night: number
-	readonly palette: Float32Array
-	readonly rain: number
-	readonly sun?: readonly [number, number] | Vec3 | undefined
-}) {
-	fillLight(options.frame, options.palette, options.night, options.rain)
-	const nearA = MutableRef.make(Option.none<StretchLight>())
-	const nearB = MutableRef.make(Option.none<StretchLight>())
-	const d1 = MutableRef.make(Infinity)
-	const d2 = MutableRef.make(Infinity)
-	for (const slot of MutableHashMap.values(options.areas)) {
-		if (!Option.contains(slot.key, 'far')) {
-			Option.map(slot.body, body => {
-				Option.map(body.light, light => {
-					const d = Math.hypot(
-						options.eye[0] - slot.origin[0] - body.mid[0],
-						options.eye[1] - slot.origin[1] - body.mid[1],
-						options.eye[2] - slot.origin[2] - body.mid[2]
-					)
-					if (d < d1.current) {
-						nearB.current = nearA.current
-						d2.current = d1.current
-						nearA.current = Option.some(light)
-						d1.current = d
-					} else if (d < d2.current) {
-						nearB.current = Option.some(light)
-						d2.current = d
-					}
-				})
-			})
-		}
+// What is paint, what lies across the rim of the ink, and what is ink, each with its own program.
+function runsOf(
+	q: BlockSlot,
+	style: {
+		readonly closed: Programs
+		readonly ink: number
+		readonly lies: boolean
+		readonly sets: Option.Option<InkPrograms>
 	}
-	Option.map(nearA.current, a => {
-		const b = Option.getOrUndefined(nearB.current)
-		const t = clamp(0.5 + (d1.current - d2.current) / 42)
-		const q = t * t * (3 - 2 * t)
-		forRange(0, PALETTE_ORDER.length, slot => {
-			const key = PALETTE_ORDER[slot]
-			if (Predicate.isUndefined(key)) return
-			const aVal = a[key]
-			if (Predicate.isUndefined(aVal)) return
-			const bVal = b?.[key] ?? aVal
-			const offset = 64 + slot * 4
-			forRange(0, 3, ch => {
-				const val = lerp(aVal[ch] ?? 0, bVal[ch] ?? 0, q)
-				if (offset < 80) options.frame.set([val], offset + ch)
-				else options.palette.set([val], offset + ch - 80)
-			})
-		})
-		Option.map(a.sun, aSun => {
-			const bSun = pipe(
-				nearB.current,
-				Option.flatMap(Struct.get('sun')),
-				Option.getOrElse(() => aSun)
-			)
-			const sx = lerp(aSun[0], bSun[0], q)
-			const sy = lerp(aSun[1], bSun[1], q)
-			const sz = lerp(aSun[2], bSun[2], q)
-			const rawLen = Math.hypot(sx, sy, sz)
-			const len = rawLen > 0 ? rawLen : 1
-			options.frame.set([sx / len, sy / len, sz / len], 60)
-		})
+) {
+	function whole(set: Programs) {
+		return [{count: q.count, pipe: set[q.type] ?? Option.none()}]
+	}
+	if (style.ink === 0 && !style.lies) return whole(style.closed)
+	return Option.match(style.sets, {
+		onNone: () => whole(style.closed),
+		onSome: sets => {
+			if (style.ink > 0) return whole(style.ink >= 1 ? sets.inked : sets.torn)
+			return [
+				{count: q.sides.paint, pipe: style.closed[q.type] ?? Option.none()},
+				{count: q.sides.across, pipe: sets.torn[q.type] ?? Option.none()},
+				{count: q.sides.ink, pipe: sets.inked[q.type] ?? Option.none()}
+			]
+		}
 	})
-	if (Predicate.isNotUndefined(options.sun)) {
-		if (options.sun.length === 3) {
-			options.frame.set(options.sun, 60)
-		} else {
-			const [theta, phi] = options.sun
-			options.frame.set([Math.sin(theta) * Math.cos(phi), Math.sin(phi), Math.cos(theta) * Math.cos(phi)], 60)
-		}
-	}
-	options.frame.set([lerp(0.011 + 0.077 * options.rain, 0.024 + 0.033 * options.rain, options.night)], 63)
 }
 
 export const createEngine = Effect.fn('Render.createEngine')(function* (
@@ -1242,7 +1239,8 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 			{binding: 13, sampler: {}, visibility: GPUShaderStage.FRAGMENT},
 			{binding: 14, texture: {viewDimension: '2d-array'}, visibility: GPUShaderStage.FRAGMENT},
 			{binding: 15, sampler: {type: 'non-filtering'}, visibility: GPUShaderStage.FRAGMENT},
-			{binding: 16, texture: {sampleType: 'depth'}, visibility: GPUShaderStage.FRAGMENT}
+			{binding: 16, texture: {sampleType: 'depth'}, visibility: GPUShaderStage.FRAGMENT},
+			{binding: 17, texture: {viewDimension: '2d-array'}, visibility: GPUShaderStage.FRAGMENT}
 		]
 	})
 
@@ -1268,6 +1266,9 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 			{binding: 5, buffer: {type: 'uniform'}, visibility: VF},
 			{binding: 6, texture: {viewDimension: '2d-array'}, visibility: GPUShaderStage.FRAGMENT}
 		]
+	})
+	const draftLayout = device.createBindGroupLayout({
+		entries: [{binding: 0, texture: {}, visibility: GPUShaderStage.FRAGMENT}]
 	})
 	const stampLayout = device.createBindGroupLayout({entries: [{binding: 2, buffer: {type: 'uniform'}, visibility: VF}]})
 
@@ -1346,79 +1347,92 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 	const compile = Effect.fnUntraced(function* (spec: {
 		readonly blend?: typeof alphaBlend
 		readonly buffers?: GPUVertexBufferLayout[]
-		readonly clearSky?: boolean
+		readonly constants?: Readonly<Record<string, number>>
 		readonly cull?: boolean
+		readonly depth?: Option.Option<GPUTextureFormat>
 		readonly frag?: string
 		readonly layout: GPUPipelineLayout
-		readonly paintOnly?: boolean
-		readonly runs?: number
 		readonly samples?: number
+		readonly target?: GPUTextureFormat
 		readonly vert: string
-		readonly washCode?: number
 	}) {
-		const samples = spec.samples ?? 4
-		const topology: GPUPrimitiveTopology =
+		const isStrip =
 			spec.vert === 'sward' ||
-			(Predicate.isNotUndefined(spec.blend) && spec.vert !== 'crest' && spec.vert !== 'leafCast')
-				? 'triangle-strip'
-				: 'triangle-list'
-		const depthTargetFormat: GPUTextureFormat =
-			samples === 1 && spec.vert !== 'mirrorWorld' ? 'depth16unorm' : depthFormat
-		const clearSky = spec.clearSky === true ? 1 : 0
-		const paintOnly = spec.paintOnly === true ? 1 : 0
-		const target: GPUColorTargetState = Predicate.isNotUndefined(spec.blend) ? {blend: spec.blend, format} : {format}
+			(Predicate.isNotUndefined(spec.blend) && !Array.contains(['crest', 'leafCast', 'shell'], spec.vert))
+		const depth = Option.map(
+			spec.depth ?? Option.some(spec.samples === 1 ? ('depth16unorm' as const) : depthFormat),
+			depthTarget =>
+				({
+					depthCompare: spec.vert === 'crest' ? 'equal' : 'less-equal',
+					depthWriteEnabled: Predicate.isUndefined(spec.blend),
+					format: depthTarget
+				}) satisfies GPUDepthStencilState
+		)
+		const surface: GPUColorTargetState = {format: spec.target ?? format}
+		const target = Predicate.isNotUndefined(spec.blend) ? {...surface, blend: spec.blend} : surface
 		const fragmentPart = Predicate.isNotUndefined(spec.frag)
-			? {
-					fragment: {
-						constants: {clearSky, paintOnly, runs: spec.runs ?? 99, washCode: spec.washCode ?? 0},
-						entryPoint: spec.frag,
-						module,
-						targets: [target]
-					}
-				}
+			? {fragment: {constants: {...spec.constants}, entryPoint: spec.frag, module, targets: [target]}}
 			: {}
 		return yield* Effect.tryPromise({
 			catch: cause => new RenderError({cause, message: `Shader pipeline failed: ${spec.vert}`}),
 			try: () =>
 				device.createRenderPipelineAsync({
-					depthStencil: {
-						depthCompare: spec.vert === 'crest' ? 'equal' : 'less-equal',
-						depthWriteEnabled: Predicate.isUndefined(spec.blend),
-						format: depthTargetFormat
-					},
+					...Option.match(depth, {onNone: Record.empty, onSome: depthStencil => ({depthStencil})}),
 					...fragmentPart,
 					label: `City ${spec.vert}`,
 					layout: spec.layout,
-					multisample: {count: samples},
-					primitive: {cullMode: spec.cull === true ? 'back' : 'none', frontFace: 'ccw', topology},
+					multisample: {count: spec.samples ?? 4},
+					primitive: {
+						cullMode: spec.cull === true ? 'back' : 'none',
+						frontFace: 'ccw',
+						topology: isStrip ? 'triangle-strip' : 'triangle-list'
+					},
 					vertex: {buffers: spec.buffers ?? geometry, entryPoint: spec.vert, module}
 				})
 		})
 	})
 
-	const closed = yield* Effect.all(
-		Array.map(COLOUR_PROGRAMS, (entry, index) =>
-			Option.match(entry, {
-				onNone: () => Effect.succeed(Option.none<GPURenderPipeline>()),
-				onSome: frag => {
-					const fallbackWall = index === 5 || index === 6 ? index + 16 : 0
-					const washCode = index >= 8 ? 21 + (index % 2) : fallbackWall
-					const runs = index >= 8 ? Math.floor(index / 2) - 5 : 99
-					return Effect.asSome(
-						compile({
-							cull: index > 1 && index !== 7,
-							frag,
-							layout: shadeLayout,
-							paintOnly: true,
-							runs,
-							vert: 'world',
-							washCode
-						})
-					)
-				}
-			})
-		),
-		{concurrency: 'unbounded'}
+	// For the pictures of the painted distance.
+	const far = {constants: {paintOnly: 1}, depth: Option.some(depthFormat), samples: 1, target: 'rgba8unorm'} as const
+
+	const programsFor = Effect.fnUntraced(function* (only: Readonly<Record<string, number>>) {
+		return yield* Effect.all(
+			Array.map(COLOUR_PROGRAMS, (entry, index) =>
+				Option.match(entry, {
+					onNone: () => Effect.succeed(Option.none<GPURenderPipeline>()),
+					onSome: frag => {
+						const fallbackWall = index === 5 || index === 6 ? index + 16 : 0
+						const runs = Math.floor(index / 2) - 5
+						return Effect.asSome(
+							compile({
+								constants: {
+									...only,
+									runs: index >= 8 ? runs : 99,
+									washCode: index >= 8 ? 21 + (index % 2) : fallbackWall
+								},
+								cull: index > 1 && index !== 7,
+								frag,
+								layout: shadeLayout,
+								vert: 'world'
+							})
+						)
+					}
+				})
+			),
+			{concurrency: 'unbounded'}
+		)
+	})
+	const closed = yield* programsFor({paintOnly: 1})
+	// Ink alone and the torn edge are built behind the first picture, long before a blow can ask for them.
+	const shown = yield* Latch.make()
+	const inkPrograms = MutableRef.make(Option.none<InkPrograms>())
+	yield* shown.await.pipe(
+		Effect.andThen(Effect.all({inked: programsFor({inkOnly: 1}), torn: programsFor({})}, {concurrency: 'unbounded'})),
+		Effect.map(built => {
+			inkPrograms.current = Option.some(built)
+		}),
+		Effect.ignore({log: 'Error', message: 'Ink could not be built'}),
+		Effect.forkScoped
 	)
 
 	const [
@@ -1431,10 +1445,6 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 		terrainDepth,
 		bakeLand,
 		bakeBlock,
-		paintPipe,
-		sproutPipe,
-		facadePipe,
-		slabPipe,
 		depthPipe,
 		swingPipe,
 		mirrorPipe,
@@ -1442,9 +1452,15 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 		heightPipe,
 		projectLampPipe,
 		skyPipe,
+		mirrorSkyPipe,
 		haloPipe,
 		leafCastPipe,
 		crestPipe,
+		shellPipe,
+		farBlockPipe,
+		farLandPipe,
+		farTwigPipe,
+		farOutlinePipe,
 		weatherPipe,
 		dustPipe,
 		lightRoomPipe,
@@ -1461,20 +1477,42 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 			compile({buffers: corner, layout: castLayout, samples: 1, vert: 'castTerrain'}),
 			compile({buffers: corner, frag: 'settlePlace', layout: stampMeshLayout, samples: 1, vert: 'terrainPoint'}),
 			compile({buffers: geometry, frag: 'settlePlace', layout: stampBlockLayout, samples: 1, vert: 'blockPoint'}),
-			compile({frag: 'surface', layout: shadeLayout, vert: 'world'}),
-			compile({frag: 'sprout', layout: shadeLayout, vert: 'world'}),
-			compile({frag: 'facade', layout: shadeLayout, vert: 'world'}),
-			compile({frag: 'slabPaint', layout: shadeLayout, vert: 'world'}),
 			compile({layout: simpleLayout, samples: 1, vert: 'shade'}),
 			compile({layout: simpleLayout, samples: 1, vert: 'swing'}),
-			compile({frag: 'mirrorInk', layout: simpleLayout, samples: 1, vert: 'mirrorWorld'}),
+			compile({
+				depth: Option.some(depthFormat),
+				frag: 'mirrorInk',
+				layout: simpleLayout,
+				samples: 1,
+				vert: 'mirrorWorld'
+			}),
 			compile({blend: alphaBlend, buffers: [], frag: 'outline', layout: linesLayout, vert: 'stroke'}),
 			compile({layout: simpleLayout, samples: 1, vert: 'height'}),
 			compile({layout: simpleLayout, samples: 1, vert: 'projection'}),
 			compile({buffers: [], frag: 'sky', layout: soloLayout, vert: 'tri'}),
+			compile({
+				buffers: [],
+				depth: Option.some(depthFormat),
+				frag: 'mirrorSky',
+				layout: soloLayout,
+				samples: 1,
+				vert: 'tri'
+			}),
 			compile({blend: additiveBlend, buffers: [], frag: 'halo', layout: soloLayout, vert: 'lampCard'}),
 			compile({blend: alphaBlend, frag: 'leafContact', layout: stageLayout, vert: 'leafCast'}),
 			compile({blend: alphaBlend, frag: 'outline', layout: stageLayout, vert: 'crest'}),
+			compile({blend: alphaBlend, frag: 'shellInk', layout: stageLayout, vert: 'shell'}),
+			compile({...far, frag: 'farBlock', layout: shadeLayout, vert: 'world'}),
+			compile({...far, buffers: corner, frag: 'farLand', layout: landLayout, vert: 'terrain'}),
+			compile({...far, buffers: plant, frag: 'farTwig', layout: countryLayout, vert: 'twig'}),
+			compile({
+				...far,
+				buffers: [],
+				depth: Option.none(),
+				frag: 'farOutline',
+				layout: pl(fullLayout, draftLayout),
+				vert: 'tri'
+			}),
 			compile({blend: alphaBlend, buffers: [], frag: 'rainInk', layout: soloLayout, vert: 'rainVertex'}),
 			compile({blend: alphaBlend, buffers: [], frag: 'rainInk', layout: soloLayout, vert: 'dustVertex'}),
 			Effect.tryPromise({
@@ -1562,7 +1600,7 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 		}
 	})
 
-	const frame = new Float32Array(244)
+	const frame = new Float32Array(268)
 	const palette = new Float32Array(24)
 	const strike = new Float32Array(16)
 	const frameBuf = makeBuffer(GPUBufferUsage.UNIFORM, frame.byteLength)
@@ -1702,7 +1740,15 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 				)
 			: Option.none()
 
-	const stream = createStreams({actorLayout, astc: hasAstc, device, landLayout, own, shapes: shapeInfos, stats})
+	const stream = createStreams({
+		actorLayout,
+		astc: hasAstc,
+		device,
+		landLayout: geoLayout,
+		own,
+		shapes: shapeInfos,
+		stats
+	})
 	const tileSize = 192
 	const side = 8
 	const atlasPixels = tileSize * side
@@ -1732,25 +1778,14 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 	const view = frame.subarray(0, 16)
 	const sunView = frame.subarray(16, 32)
 	const inverse = frame.subarray(32, 48)
-	const complete: readonly Option.Option<GPURenderPipeline>[] = [
-		Option.some(paintPipe),
-		Option.some(sproutPipe),
-		Option.some(facadePipe),
-		Option.some(slabPipe),
-		Option.none(),
-		Option.some(facadePipe),
-		Option.some(facadePipe),
-		Option.some(paintPipe),
-		...Array.makeBy(8, () => Option.some(facadePipe))
-	]
 	const family: Readonly<Record<string, GPURenderPipeline>> = {grass, land: soil, leaf, pen, spray, water: river}
 
 	const screenTargets = MutableRef.make(Option.none<ScreenTargets>())
 
-	function makeFrameBind(glassTex: GPUTexture) {
+	function makeFrameBind(glassTex: GPUTexture, buffer: GPUBuffer, sheet: GPUTexture) {
 		return device.createBindGroup({
 			entries: [
-				{binding: 0, resource: {buffer: frameBuf}},
+				{binding: 0, resource: {buffer}},
 				{binding: 1, resource: random.createView()},
 				{binding: 2, resource: wrap},
 				{binding: 3, resource: shadow.createView()},
@@ -1766,15 +1801,31 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 				{binding: 13, resource: clampEdge},
 				{binding: 14, resource: materials.createView()},
 				{binding: 15, resource: nearestDepth},
-				{binding: 16, resource: movingDepth.createView()}
+				{binding: 16, resource: movingDepth.createView()},
+				{binding: 17, resource: sheet.createView({dimension: '2d-array'})}
 			],
 			layout: fullLayout
 		})
+	}
+	const distance = new Distance({
+		bind: (buffer, sheet) => makeFrameBind(random, buffer, sheet),
+		device,
+		draftLayout,
+		frame,
+		outline: farOutlinePipe,
+		own
+	})
+	const paint: DistancePaint = {
+		areas: stream.areas,
+		charts,
+		pipes: {block: farBlockPipe, land: farLandPipe, leaf: farTwigPipe},
+		shapes
 	}
 
 	const anchorState = {
 		anchor: Option.none<readonly [number, number, number, number, number, number]>(),
 		clear: true,
+		open: '',
 		previous: -1,
 		px: Option.none<number>(),
 		pz: Option.none<number>(),
@@ -1796,11 +1847,13 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 		},
 		device,
 		draw(drawOptions: DrawOptions) {
-			const time = drawOptions.time ?? 0
-			const night = drawOptions.night ?? 0
+			const hour = hourOf(drawOptions.seconds)
 			const line = drawOptions.line ?? 2
-			const ink = drawOptions.ink ?? 0
-			const rain = drawOptions.rain ?? 0
+			const ink = 1 - (drawOptions.state?.style ?? 1)
+			const lying =
+				ink === 0 && Option.isSome(inkPrograms.current)
+					? lyingOf(Option.fromUndefinedOr(drawOptions.state?.zone), Option.fromUndefinedOr(drawOptions.state?.ebb))
+					: Option.none<Lying>()
 			const targets = pipe(
 				screenTargets.current,
 				Option.filter(existing => existing.w === canvas.width && existing.h === canvas.height),
@@ -1812,8 +1865,8 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 					const safeH = Number.max(1, canvas.height)
 					const msaa = makeTexture(safeW, safeH, format, 4)
 					const zTex = makeTexture(safeW, safeH, depthFormat, 4)
-					const mw = Number.max(1, Math.ceil(safeW * 0.4))
-					const mh = Number.max(1, Math.ceil(safeH * 0.4))
+					const mw = Number.max(1, Math.ceil(safeW * 0.32))
+					const mh = Number.max(1, Math.ceil(safeH * 0.32))
 					const glassTex = makeTexture(
 						mw,
 						mh,
@@ -1827,13 +1880,14 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 						glass: glassTex,
 						glassZ,
 						h: safeH,
-						mirrorGroup: makeFrameBind(random),
+						mirrorGroup: makeFrameBind(random, frameBuf, distance.sheet),
 						msaa,
-						paperGroup: makeFrameBind(glassTex),
+						paperGroup: makeFrameBind(glassTex, frameBuf, distance.sheet),
 						w: safeW,
 						z: zTex
 					}
 					screenTargets.current = Option.some(nextTargets)
+					distance.bind()
 					stats.cast = Option.match(cast, {onNone: Function.constant(0), onSome: Struct.get('bytes')})
 					return nextTargets
 				})
@@ -1846,7 +1900,7 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 			const mx = Math.hypot(1, 1 / (Math.tan(angle * 0.5) * aspect))
 			const my = Math.hypot(1, 1 / Math.tan(angle * 0.5))
 			projectMatrix({aspect, eye, fov: angle, inv: inverse, out: view, pitch, yaw})
-			applyStretchLights({areas: stream.areas, eye, frame, night, palette, rain, sun: drawOptions.sun})
+			fillLight({...hour, frame, palette})
 
 			const sx = atNum(frame, 60)
 			const sy = frame[61] ?? 1
@@ -1866,6 +1920,32 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 			const anchor = Option.getOrElse(anchorState.anchor, () => Tuple.make(x, y, z0, sx, sy, sz))
 			const dpr = targets.w / (canvas.clientWidth > 0 ? canvas.clientWidth : targets.w)
 			const motes = drawOptions.motes ?? 0.45
+			const encoder = device.createCommandEncoder()
+			Option.map(cast, castRenderer => {
+				if (Predicate.isNotUndefined(options.pose)) {
+					options.pose(castRenderer, drawOptions.time, drawOptions.cam)
+					const cp = encoder.beginComputePass()
+					castRenderer.compute(cp)
+					cp.end()
+				}
+			})
+			// A box the size of a house or a wall is no opening.
+			const open = pipe(
+				drawOptions.state?.open ?? [],
+				Array.filter(
+					box =>
+						box[7] > 0 && Number.max(box[2], box[3]) <= 6 && Number.min(box[2], box[3]) <= 1.6 && box[6] - box[5] <= 12
+				),
+				Array.take(4)
+			)
+			const doors = pipe(
+				open,
+				Array.filter(box => box[7] > 0.5),
+				Array.map(box => `${Number.round(box[0] * 4, 0)},${Number.round(box[1] * 4, 0)}`),
+				Array.join(';')
+			)
+			const door = doors !== anchorState.open
+			anchorState.open = doors
 			anchorState.wasCut = writeFrameState({
 				anchor,
 				angle,
@@ -1879,30 +1959,35 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 				ink,
 				line,
 				motes,
-				night,
+				night: hour.night,
+				open,
 				queue: device.queue,
-				rain,
+				rain: hour.rain,
+				soles: Option.match(cast, {onNone: Function.constant(NO_SOLES), onSome: one => one.soles()}),
 				strike,
 				targets,
-				time,
+				time: drawOptions.time,
 				view,
 				wasCut: anchorState.wasCut
 			})
-			const moved = updateLanterns({areas: stream.areas, eye, frame, night, rain})
+			const moved = updateLanterns({areas: stream.areas, eye, frame, night: hour.night, rain: hour.rain})
 
 			stats.begin({depth: sunState.refresh})
 			device.queue.writeBuffer(frameBuf, 0, frame)
 			device.queue.writeBuffer(palBuf, 0, palette)
 
-			const encoder = device.createCommandEncoder()
-			Option.map(cast, castRenderer => {
-				if (Predicate.isNotUndefined(options.pose)) {
-					options.pose(castRenderer, time, drawOptions.cam)
-					const cp = encoder.beginComputePass()
-					castRenderer.compute(cp)
-					cp.end()
-				}
-			})
+			if (MutableHashMap.size(stream.areas) > 0) {
+				distance.draw({
+					encoder,
+					eye,
+					paint: (pass, group, sees) => {
+						paintDistance(paint, pass, group, sees)
+					},
+					seconds: drawOptions.time,
+					version: stream.revision()
+				})
+				distance.put(frameBuf)
+			}
 
 			prepareAreaBlocks({
 				animate: options.animate,
@@ -1912,9 +1997,10 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 				heightPx: targets.h,
 				ink,
 				inverse,
+				lying,
 				queue: device.queue,
 				shapes,
-				time,
+				time: drawOptions.time,
 				view
 			})
 
@@ -1948,7 +2034,7 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 												s => Math.abs(gx - s.x * 4 - 2) <= r + 2 && Math.abs(gz - s.z * 4 - 2) <= r + 2
 											)
 										}
-										if (phase === 1) return (gx - x) ** 2 + (gz - z0) ** 2 <= (r + 44) ** 2
+										if (phase === 1) return (gx - x) ** 2 + (gz - z0) ** 2 <= (r + 98) ** 2
 										const dx = gx - x
 										const dy = gy - y
 										const dz = gz - z0
@@ -1963,8 +2049,8 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 										dist.current = Math.hypot(dx, dy, dz) - r
 										const penCutoff = PEN_CUTOFFS[q.ring] ?? 90
 										return !(
-											(layer.kind === 'grass' && dist.current > 170) ||
-											(layer.kind === 'pen' && dist.current > penCutoff)
+											(layer.kind === 'grass' && dist.current > 128) ||
+											(layer.kind === 'pen' && dist.current > Number.min(150, penCutoff))
 										)
 									}
 								})
@@ -1980,10 +2066,7 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 									})
 								}
 								if (phase === 0 && layer.kind === 'land') pass.setBindGroup(2, charts)
-								pass.setVertexBuffer(0, layer.vertex.buffer, layer.vertex.offset, layer.vertex.size)
-								Option.map(layer.index, idx => {
-									pass.setIndexBuffer(idx.buffer, 'uint32', idx.offset, idx.size)
-								})
+								bindCorners(pass, layer)
 								bound.current = true
 							}
 							stats.drew(1, emitTerrainDraw({dist: dist.current, layer, pass, q}))
@@ -1992,51 +2075,58 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 				}
 			}
 
-			function drawBlockList(
+			function drawPieces(
 				pass: GPURenderPassEncoder,
-				programs: readonly Option.Option<GPURenderPipeline>[],
-				items: readonly BlockSlot[],
-				mode: Option.Option<GPURenderPipeline>
+				slots: readonly BlockSlot[],
+				only: (type: number) => Option.Option<GPURenderPipeline>
 			) {
-				for (const q of items) {
+				for (const q of slots) {
 					const shape = shapes[q.mesh]
 					if (q.count > 0 && Predicate.isNotUndefined(shape)) {
-						if (Option.contains(mode, strokePipe)) {
-							Option.map(shape.edge, edgeBind => {
-								pass.setPipeline(strokePipe)
-								pass.setBindGroup(2, edgeBind)
-								pass.draw(18, q.count, 0, q.begin)
-								stats.drew(1, 16 * q.count)
-							})
-						} else {
-							const pigment = Option.isNone(mode) && q.type !== 4
-							const programPipe = Option.getOrElse(programs[q.type] ?? Option.none(), () => paintPipe)
-							const activePipe = Option.getOrElse(mode, () => (q.type === 4 ? leafCastPipe : programPipe))
-							pass.setPipeline(activePipe)
-							if (pigment) pass.setBindGroup(2, charts)
-							pass.setVertexBuffer(0, shape.v)
-							pass.setIndexBuffer(shape.i, 'uint16')
-							pass.drawIndexed(shape.n, q.count, 0, 0, q.begin)
-							stats.drew(1, (shape.n * q.count) / 3)
-						}
+						pass.setVertexBuffer(0, shape.v)
+						pass.setIndexBuffer(shape.i, 'uint16')
+						const one = only(q.type)
+						const at = MutableRef.make(q.begin)
+						Array.forEach(
+							Option.isSome(one)
+								? [{count: q.count, pipe: one}]
+								: runsOf(q, {closed, ink, lies: Option.isSome(lying), sets: inkPrograms.current}),
+							run => {
+								Option.map(run.pipe, program => {
+									if (run.count === 0) return
+									pass.setPipeline(program)
+									pass.drawIndexed(shape.n, run.count, 0, 0, at.current)
+									stats.drew(1, (shape.n * run.count) / 3)
+								})
+								at.current += run.count
+							}
+						)
 					}
 				}
 			}
 
 			function drawBlocks(pass: GPURenderPassEncoder, phase: number, stamp: Option.Option<StampSlot>) {
-				const programs = ink === 0 ? closed : complete
 				pass.setBindGroup(0, phase === 1 || phase === 4 || phase === 5 || phase === 6 ? eyeGroup : targets.paperGroup)
 				forEachBoundBlock(stream.areas, (area, b, bind) => {
 					pass.setBindGroup(1, bind)
 					if (phase === 4) {
-						drawBlockList(pass, programs, b.regions.actors, Option.some(swingPipe))
+						drawPieces(pass, b.regions.actors, () => Option.some(swingPipe))
 					} else if (phase === 5) {
-						drawBlockList(pass, programs, b.regions.reflection, Option.some(mirrorPipe))
+						drawPieces(pass, b.regions.reflection, () => Option.some(mirrorPipe))
 					} else if (phase === 0) {
-						drawBlockList(pass, programs, b.regions.colour, Option.none())
+						pass.setBindGroup(2, charts)
+						drawPieces(pass, b.regions.colour, type => (type === 4 ? Option.some(leafCastPipe) : Option.none()))
 					} else if (phase === 3) {
-						drawBlockList(pass, programs, b.regions.rims, Option.some(crestPipe))
-						drawBlockList(pass, programs, b.regions.edges, Option.some(strokePipe))
+						drawPieces(pass, b.regions.rims, type => Option.some(type === 1 ? shellPipe : crestPipe))
+						pass.setPipeline(strokePipe)
+						for (const q of b.regions.edges) {
+							Option.map(shapes[q.mesh]?.edge ?? Option.none(), edgeBind => {
+								if (q.count === 0) return
+								pass.setBindGroup(2, edgeBind)
+								pass.draw(18, q.count, 0, q.begin)
+								stats.drew(1, 16 * q.count)
+							})
+						}
 					} else {
 						const delta = drawBlockRuns({area, b, bakeBlock, depthPipe, eye, heightPipe, pass, phase, shapes, stamp})
 						stats.drew(delta.calls, delta.triangles)
@@ -2050,6 +2140,7 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 				cast,
 				context,
 				cubes,
+				door,
 				drawBlocks,
 				drawTerrain,
 				dustPipe,
@@ -2062,11 +2153,13 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 				haloPipe,
 				lightRoomPipe,
 				line,
+				mirrorSkyPipe,
 				moved,
 				movingDepth,
+				night: hour.night,
 				palette,
 				projectLampPipe,
-				rain,
+				rain: hour.rain,
 				refresh: sunState.refresh,
 				shadow,
 				shapes,
@@ -2125,6 +2218,7 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 				weatherPipe
 			})
 			device.queue.submit([encoder.finish()])
+			shown.openUnsafe()
 		},
 		drop: stream.drop,
 		glass: {depthFormat, format, samples: 4},

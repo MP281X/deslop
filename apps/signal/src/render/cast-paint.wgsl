@@ -49,7 +49,7 @@ fn look(c0:vec3f,t:Tone,m:u32,creamy:f32,sharp:f32,half_:f32,ink:f32,a:vec4f,n:v
  c=mix(c,inkBlack,ink*.94);
  let y=grey(c);
  var print=mix(vec3f(.05,.045,.065),vec3f(.97,.95,.90),smoothstep(.10,.60,y));print=mix(print,vec3f(1.,.20,.07)*(.45+.75*y),smoothstep(.12,.32,c.r-max(c.g,c.b)*1.3)*select(1.,0.,strike[0].w==1.&&m>=10u));
- return air(stitch(c,print,w),w);
+ return solidAir(stitch(c,print,w),w);
 }
 fn painted(i:Seen)->vec4f{
  let m=i.k&255u;let edge=(i.k>>8u)&255u;let seed=f32((i.k>>16u)&255u);
@@ -104,7 +104,7 @@ struct Rim{@builtin(position) clip:vec4f,@location(0) w:vec3f,@location(1) j:f32
 }
 @fragment fn contourInk(i:Rim)->@location(0) vec4f{
  if(frame.edition.y>1.&&i.j<.11){discard;}
- return vec4f(air(inkBlack,i.w),1.);
+ return vec4f(solidAir(inkBlack,i.w),1.);
 }
 struct Pen{@builtin(position) clip:vec4f,@location(0) w:vec3f,@location(1) a:vec3f}
 fn turn(b:u32,p:vec4f)->vec3f{return vec3f(dot(bones[b*3u],p),dot(bones[b*3u+1u],p),dot(bones[b*3u+2u],p));}
@@ -126,7 +126,7 @@ fn turn(b:u32,p:vec4f)->vec3f{return vec3f(dot(bones[b*3u],p),dot(bones[b*3u+1u]
  return Pen(P,p,vec3f(side,w*.5,r));
 }
 @fragment fn creaseInk(i:Pen)->@location(0) vec4f{
- return vec4f(air(inkBlack,i.w),clamp(i.a.y-abs(i.a.x)+.5,0.,1.)*.92);
+ return vec4f(solidAir(inkBlack,i.w),clamp(i.a.y-abs(i.a.x)+.5,0.,1.)*.92);
 }
 @vertex fn ribbon(@builtin(vertex_index) v:u32,@builtin(instance_index) r:u32)->Band{return band(v,r,frame.viewProj,frame.eye.xyz,false);}
 @fragment fn ribbonInk(i:Band)->@location(0) vec4f{
@@ -142,5 +142,5 @@ fn turn(b:u32,p:vec4f)->vec3f{return vec3f(dot(bones[b*3u],p),dot(bones[b*3u+1u]
  let drag=smoothstep(.66,.72,noise4(vec2f(u*3.5+seed,s*8.+seed*2.)).b)*smoothstep(.25,.7,abs(s));
  c=mix(c,vec3f(.215,.198,.258),drag*.55*plane);
  c=mix(c,vec3f(.50,.55,.80),smoothstep(.86,.94,abs(s))*step(.45,dry)*night*.55);
- return vec4f(air(stitch(c,mix(c,vec3f(.03),.5),i.w),i.w),1.);
+ return vec4f(solidAir(stitch(c,mix(c,vec3f(.03),.5),i.w),i.w),1.);
 }

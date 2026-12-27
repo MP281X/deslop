@@ -5,29 +5,8 @@ import type {Option} from 'effect'
 import {clamp, forRange, lerp} from '#rules/math.ts'
 import type {Vec3} from '#rules/math.ts'
 
-export type LightPalette = {
-	readonly uC0: Vec3
-	readonly uC1: Vec3
-	readonly uDeep: Vec3
-	readonly uFog: Vec3
-	readonly uInkC: Vec3
-	readonly uS0: Vec3
-	readonly uS1: Vec3
-	readonly uS2: Vec3
-	readonly uShade: Vec3
-	readonly uSunC: Vec3
-}
-
-export type StretchLight = Readonly<Partial<LightPalette>> & {
-	readonly blow: Option.Option<number>
-	readonly cover: Option.Option<number>
-	readonly dry: Option.Option<Vec3>
-	readonly sun: Option.Option<Vec3>
-	readonly wet: Option.Option<number>
-}
-
 // Exact settled dusk palette from lab/kept/89-renderer/index.js.
-export const DUSK: LightPalette = {
+const DUSK: LightPalette = {
 	uC0: [1, 0.69, 0.478],
 	uC1: [0.425, 0.203, 0.326],
 	uDeep: [0.122, 0.087, 0.191],
@@ -41,7 +20,7 @@ export const DUSK: LightPalette = {
 }
 
 // Exact 4-entry book [day, dayRain, moon, moonRain] from lab/style/assets/map.json.
-export const PALETTE_BOOK: readonly [LightPalette, LightPalette, LightPalette, LightPalette] = [
+const PALETTE_BOOK: readonly [LightPalette, LightPalette, LightPalette, LightPalette] = [
 	{
 		uC0: [1, 0.9803921568627451, 0.9411764705882353],
 		uC1: [0.8470588235294118, 0.7647058823529411, 0.6588235294117647],
@@ -92,7 +71,7 @@ export const PALETTE_BOOK: readonly [LightPalette, LightPalette, LightPalette, L
 	}
 ]
 
-export const PALETTE_ORDER: readonly (keyof LightPalette)[] = [
+const PALETTE_ORDER: readonly (keyof LightPalette)[] = [
 	'uSunC',
 	'uShade',
 	'uDeep',
@@ -105,34 +84,57 @@ export const PALETTE_ORDER: readonly (keyof LightPalette)[] = [
 	'uInkC'
 ]
 
-export function fillLight(
-	frame: Float32Array,
-	palette: Float32Array,
-	night: number,
-	rain: number,
-	book: readonly [LightPalette, LightPalette, LightPalette, LightPalette] = PALETTE_BOOK
-) {
-	const heat = Math.sin(Math.PI * night) ** 2
-	const [day, dayRain, moon, moonRain] = book
+type LightPalette = {
+	readonly uC0: Vec3
+	readonly uC1: Vec3
+	readonly uDeep: Vec3
+	readonly uFog: Vec3
+	readonly uInkC: Vec3
+	readonly uS0: Vec3
+	readonly uS1: Vec3
+	readonly uS2: Vec3
+	readonly uShade: Vec3
+	readonly uSunC: Vec3
+}
+
+export type StretchLight = {
+	readonly blow: Option.Option<number>
+	readonly cover: Option.Option<number>
+	readonly dry: Option.Option<Vec3>
+	readonly wet: Option.Option<number>
+}
+
+export function fillLight(options: {
+	readonly frame: Float32Array
+	readonly night: number
+	readonly palette: Float32Array
+	readonly rain: number
+	readonly sun: readonly [azimuth: number, height: number]
+}) {
+	const heat = Math.sin(Math.PI * options.night) ** 2
+	const [day, dayRain, moon, moonRain] = PALETTE_BOOK
 	forRange(0, PALETTE_ORDER.length, slot => {
 		const key = PALETTE_ORDER[slot]
 		if (Predicate.isUndefined(key)) return
 		const n = 64 + slot * 4
-		const weight = heat * (1 - rain * (n < 80 ? 0.22 : 0.15))
+		const weight = heat * (1 - options.rain * (n < 80 ? 0.22 : 0.15))
 		forRange(0, 3, channel => {
 			const blended = lerp(
-				lerp(day[key][channel] ?? 0, dayRain[key][channel] ?? 0, rain),
-				lerp(moon[key][channel] ?? 0, moonRain[key][channel] ?? 0, rain),
-				night
+				lerp(day[key][channel] ?? 0, dayRain[key][channel] ?? 0, options.rain),
+				lerp(moon[key][channel] ?? 0, moonRain[key][channel] ?? 0, options.rain),
+				options.night
 			)
 			const value = lerp(blended, DUSK[key][channel] ?? 0, weight)
-			if (n < 80) frame.set([value], n + channel)
-			else palette.set([value], n + channel - 80)
+			if (n < 80) options.frame.set([value], n + channel)
+			else options.palette.set([value], n + channel - 80)
 		})
 	})
-	const az = lerp(-1.09, -3.5, night)
-	const elev = 0.71 + 0.31 * night - 0.48 * heat
-	frame.set([Math.sin(az) * Math.cos(elev), Math.sin(elev), Math.cos(az) * Math.cos(elev), 1], 60)
+	const [theta, height] = options.sun
+	const damp = lerp(0.011 + 0.077 * options.rain, 0.024 + 0.033 * options.rain, options.night)
+	options.frame.set(
+		[Math.sin(theta) * Math.cos(height), Math.sin(height), Math.cos(theta) * Math.cos(height), damp],
+		60
+	)
 }
 
 // X east, Y up, Z south: screen right is forward cross up (exact projection from lab/style/walk/index.js).
@@ -159,8 +161,8 @@ export function projectMatrix(options: {
 	function dot(p: Vec3) {
 		return p[0] * options.eye[0] + p[1] * options.eye[1] + p[2] * options.eye[2]
 	}
-	const mA = span > 0 ? 1 / 220 : 14_000 / 13_999.88
-	const mB = span > 0 ? 0 : -0.12 * mA
+	const mA = span > 0 ? 1 / 220 : 14_000 / 13_999
+	const mB = span > 0 ? 0 : -mA
 	forRange(0, 3, j => {
 		const rj = r[j] ?? 0
 		const uj = u[j] ?? 0

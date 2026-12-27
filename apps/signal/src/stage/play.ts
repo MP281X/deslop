@@ -58,7 +58,13 @@ export type FriendsSession = {
 	readonly tick: (
 		nowMs: number,
 		readInput: (tick: number) => ActorInput
-	) => Option.Option<{readonly x: number; readonly y: number; readonly z: number}>
+	) => Option.Option<{
+		// Of the server's clock.
+		readonly seconds: number
+		readonly x: number
+		readonly y: number
+		readonly z: number
+	}>
 }
 
 export type PlayOptions = {
@@ -296,7 +302,7 @@ export const playGame = Effect.fn('Stage.playGame')(function* (options: PlayOpti
 						localGame.step([readControlInput()])
 					}
 					const actor = localGame.v[0]
-					return {x: actor?.x ?? 0, y: actor?.y ?? 0, z: actor?.z ?? 0}
+					return {seconds: localGame.m.tick / HZ, x: actor?.x ?? 0, y: actor?.y ?? 0, z: actor?.z ?? 0}
 				})
 			)
 
@@ -312,7 +318,7 @@ export const playGame = Effect.fn('Stage.playGame')(function* (options: PlayOpti
 			}
 			loader.stepUpload()
 
-			engine.draw({cam, time: frameStart / 1000})
+			engine.draw({cam, seconds: focus.seconds, time: frameStart / 1000})
 			if (!openingDone.current) {
 				openingDone.current = true
 				everRan.current = true

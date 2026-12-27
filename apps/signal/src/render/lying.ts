@@ -1,0 +1,82 @@
+// Ink that lies in the world: over a piece of ground with a torn rim, or drawn back to a wound as it dries. Which blocks
+// are paint, which are ink, and which lie across the rim is told once a picture, so only those pay for both.
+import {Option} from 'effect'
+
+import {clamp, larger, smaller} from '#rules/math.ts'
+import type {Vec3} from '#rules/math.ts'
+
+// Metres to which the ink is laid straight; farther out it runs to the end of the world.
+const STRAIGHT = 20
+
+export const Side = {Across: 1, Ink: 2, Paint: 0} as const
+
+// Metres. Torn is how far the rim plays; under 0 the ink stays only where the ebb lies too.
+export type Zone = {readonly radius: number; readonly torn: number; readonly x: number; readonly z: number}
+
+export type Ebb = {readonly radius: number; readonly x: number; readonly y: number; readonly z: number}
+
+export type Lying = {readonly ebb: Option.Option<Ebb>; readonly zone: Option.Option<Zone>}
+
+type Ring = {readonly inner: number; readonly outer: number; readonly x: number; readonly y: number; readonly z: number}
+
+// The shader draws it like that; here it is only how far that can reach.
+function reachOf(radius: number) {
+	if (radius <= STRAIGHT) return radius
+	return radius < 33.9 ? STRAIGHT - 24 * Math.log(1 - (radius - STRAIGHT) / 14) : 1e9
+}
+
+function sideOf(far: number, radius: number, ring: Ring) {
+	if (far > (ring.outer + radius) ** 2) return Side.Paint
+	const inner = ring.inner - radius
+	return inner > 0 && far < inner * inner ? Side.Ink : Side.Across
+}
+
+function lipAt(eye: Vec3, x: number, z: number, radius: number) {
+	return 0.7 * clamp((Math.hypot(x - eye[0], z - eye[2]) + radius + 4) / 7, 0.35, 14)
+}
+
+export function lyingOf(zone: Option.Option<Zone>, ebb: Option.Option<Ebb>) {
+	const lying = {
+		ebb: Option.filter(ebb, one => one.radius > 0),
+		zone: Option.filter(zone, one => one.radius > 0)
+	} satisfies Lying
+	return Option.isSome(lying.ebb) || Option.isSome(lying.zone) ? Option.some(lying) : Option.none()
+}
+
+// Tells of a ball in a piece of the world with that origin on which side it lies.
+export function sidesOf(lying: Lying, eye: Vec3, origin: Vec3) {
+	const zone = Option.map(lying.zone, ground => {
+		const play = Math.abs(ground.torn) * 1.5 + lipAt(eye, ground.x, ground.z, ground.radius)
+		return {
+			inner: ground.radius - play,
+			outer: ground.radius + play,
+			x: ground.x - origin[0],
+			y: 0,
+			z: ground.z - origin[2]
+		} satisfies Ring
+	})
+	const ebb = Option.map(lying.ebb, wound => {
+		const play =
+			1.5 * smaller(0.05 + 0.46 * wound.radius, 0.55 + 0.12 * smaller(wound.radius, 9)) +
+			lipAt(eye, wound.x, wound.z, smaller(wound.radius, 34))
+		return {
+			inner: reachOf(larger(0, wound.radius - play)),
+			outer: reachOf(wound.radius + play + 1.5 * (0.35 + 0.42 * smaller(wound.radius, 14))),
+			x: wound.x - origin[0],
+			y: wound.y - origin[1],
+			z: wound.z - origin[2]
+		} satisfies Ring
+	})
+	const both = Option.exists(lying.zone, value => value.torn < 0)
+	return (x: number, y: number, z: number, radius: number) => {
+		const ground = Option.match(zone, {
+			onNone: () => Side.Paint,
+			onSome: ring => sideOf((x - ring.x) ** 2 + (z - ring.z) ** 2, radius, ring)
+		})
+		const wound = Option.match(ebb, {
+			onNone: () => Side.Paint,
+			onSome: ring => sideOf((x - ring.x) ** 2 + (y - ring.y) ** 2 + (z - ring.z) ** 2, radius, ring)
+		})
+		return both ? smaller(ground, wound) : larger(ground, wound)
+	}
+}

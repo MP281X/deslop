@@ -2,7 +2,7 @@ enable f16; diagnostic(off, derivative_uniformity);
 struct Frame {
  viewProj:mat4x4f, lightVP:mat4x4f, invVP:mat4x4f,
  eye:vec4f,screen:vec4f,mode:vec4f,sun:vec4f,key:vec4f,shade:vec4f,deep:vec4f,fog:vec4f,me:vec4f,
- lamps:array<vec4f,8>,lampRGB:array<vec4f,8>,edition:vec4f,shift:vec4f,focal:vec4f,dye:array<vec4f,12>,open:array<vec4f,8>,foe:vec4f
+ lamps:array<vec4f,8>,lampRGB:array<vec4f,8>,edition:vec4f,shift:vec4f,focal:vec4f,dye:array<vec4f,12>,open:array<vec4f,8>,foe:vec4f,soleL:vec4f,soleR:vec4f,farA:vec4f,farB:vec4f,zone:vec4f,ebb:vec4f
 }
 @group(0) @binding(0) var<uniform> frame:Frame;
 
@@ -20,7 +20,52 @@ fn noise4(p:vec2f)->vec4f{return textureSampleLevel(coreNoise,coreRepeat,p/256.,
 
 // The same plane in world space cuts the ink, the moving cast and the
 // reflected figures. Keep the matrix still until the torn sheet is gone.
+ // the cut on the glass; ink that lies on the ground: middle x z, radius, how far torn (metres); ink that draws back to a wound: x y z, radius
 @group(0) @binding(8) var<uniform> strike:mat4x4f;
+var<private> seen:bool=false;
+var<private> kept:f32=9.;   // how far to the rim, under 0 ink, in the units of the cut (7 to a tangent), so its lips look the same from everywhere
+var<private> wet:f32=1.;    // how much colour is back behind the rim, 0 to 1
+var<private> dome:f32=-1.;  // the sky: how high
+fn whole()->bool{return frame.mode.x>=1.&&frame.zone.z<=0.&&frame.ebb.w<=0.;}
+fn unitAt(w:vec3f)->f32{return clamp(distance(frame.eye.xyz,w)/7.,.35,14.);}
+fn lies(w:vec3f)->f32{
+ if(seen){return kept;}
+ seen=true;let unit=unitAt(w);
+ let R=frame.zone.z;let dying=frame.zone.w<0.;var ground=9.; // he is dead: ink only where both still lie
+ if(R>0.&&dome<0.){
+  let v=w.xz-frame.zone.xy;let r=length(v);let play=abs(frame.zone.w);var g=r-R;
+  if(g< -play*1.5-unit){ground=-9.;kept=-9.;if(!dying){wet=0.;return kept;}}
+  else if(g<play*1.5+unit){let p=v/max(r,.01)*R*.50+w.y*vec2f(.31,.23)+17.3;g+=play*((noise4(p).r-.5)*1.35+(noise4(p*3.7).g-.5)*.9+(noise4(p*13.+r*.02).b-.5)*.45);kept=g/unit;ground=kept;}
+ }
+ if(dying){if(ground>.6){return kept;}kept=9.;}
+ let E=frame.ebb.w;
+ if(E>0.){
+  var r=distance(w,frame.ebb.xyz);r=select(r,20.+14.*(1.-exp(-(r-20.)/24.)),r>20.);if(dome>=0.){r=27.+9.*dome;}
+  let play=min(.05+.46*E,.55+.12*min(E,9.));let near=1.-smoothstep(1.,6.,E);let band=.35+.42*min(E,14.);var g=r-E;
+  if(g< -play*1.5-unit){wet=0.;kept=select(-9.,ground,dying);return kept;}
+  if(g<play*1.5+band*1.5){
+   // the paper lies still and the rim walks over it: what is thirsty dries last
+   let p=(w.xz+w.y*vec2f(.71,-.53))*select(.62,.15,dome>=0.);let a=noise4(p+9.);let b=noise4(p*3.9);
+   g+=play*((a.r-.5)*mix(1.35,.7,near)+(b.g-.5)*mix(.7,1.25,near)+(noise4(p*13.).b-.5)*mix(.22,.6,near));
+   if(g<kept*unit){wet=smoothstep(0.,1.,g/band+(b.r-.5)*.5+(a.b-.5)*.4);kept=g/unit;}
+  }
+ }
+ if(dying&&ground>kept){kept=ground;if(ground>0.){wet=1.;}}
+ return kept;
+}
+fn drying()->bool{return frame.ebb.w>0.&&wet<1.;}
+fn sheet(w:vec3f)->f32{let g=lies(w);return select(select(frame.mode.x,min(frame.mode.x,wet),drying()),0.,g<0.);}
+fn groundStitch(colour:vec3f,ink:vec3f,w:vec3f,g:f32)->vec3f{
+ var back=colour;if(drying()){back=mix(ink,colour,wet);}
+ let aa=clamp(fwidth(g)*.61,.002,.09);if(g>.018+aa*2.){return back;}
+ let q=w.xz+w.y*vec2f(.7,.45);
+ let lip=(.037+.22*pow(noise4(q*1.1+31.).b,2.));if(g< -lip-.22-aa){return ink;}
+ let far=exp2(floor(log2(max(1.,unitAt(w)))));let grit=noise4(q*vec2f(11.,14.)/far+72.).g;
+ let rim=lip+max(0.,grit-.69)*.86;
+ let drawing=mix(ink,vec3f(.015,.011,.028),smoothstep(-rim-aa,-rim+aa,g));
+ let paper=mix(vec3f(1.,.959,.86),back,smoothstep(.018-aa,.018+aa,g));
+ return mix(drawing,paper,smoothstep(-aa,aa,g));
+}
 const bladeEnabled=true;
 fn cutMine(q0:vec2f)->f32{
  let s=1.-frame.mode.x;let q=mat2x2f(.825,.565,-.565,.825)*(q0+vec2f(.01,1.));let r=abs(q.y);let d=q.x;
@@ -59,19 +104,27 @@ fn cutCoords(world:vec3f)->vec2f{
  return ray.xy*7./max(.7,-ray.z);
 }
 fn coreWipe(w:vec3f)->f32{
- if(!bladeEnabled||frame.mode.x==0.||frame.mode.x==1.){return frame.mode.x;}
+ if(!bladeEnabled||frame.mode.x==0.||frame.mode.x==1.){return sheet(w);}
  return smoothstep(-.08,.08,strike[3].w*cutField(cutCoords(w)));
 }
 fn tornBy(w:vec3f)->f32{
- if(frame.mode.x>=1.){return 9.;}if(!bladeEnabled||frame.mode.x<=0.){return -9.;}
- return cutField(cutCoords(w))*strike[3].w;
+ let there=lies(w);if(there< -.6){return -9.;}
+ if(frame.mode.x>=1.){return select(there,min(there,.0299),drying());}if(!bladeEnabled||frame.mode.x<=0.){return -9.;}
+ return min(there,cutField(cutCoords(w))*strike[3].w);
 }
 fn stitch(colour:vec3f,ink:vec3f,world:vec3f)->vec3f{
- if(frame.mode.x>=1.){return colour;}
- if(!bladeEnabled||frame.mode.x<=0.){return ink;}
+ if(whole()){return colour;}
  return stitchAt(colour,ink,world,tornBy(world));
 }
 fn stitchAt(colour:vec3f,ink:vec3f,world:vec3f,g:f32)->vec3f{
+ if(whole()){return colour;}
+ let there=lies(world);if(there< -.6){return ink;}
+ if(there<.6||drying()){return groundStitch(cutStitch(colour,ink,world),ink,world,there);}
+ return cutStitch(colour,ink,world);
+}
+fn cutStitch(colour:vec3f,ink:vec3f,world:vec3f)->vec3f{
+ if(frame.mode.x>=1.){return colour;}if(frame.mode.x<=0.){return ink;}
+ let g=cutField(cutCoords(world))*strike[3].w;
  let q=cutCoords(world);
  let aa=clamp(fwidth(g)*.61,.002,.023);if(strike[3].w<0.&&g>aa){return colour;}if(abs(g)>.6){if(g<0.){return ink;}if(g>.6){return colour;}}
  let lip=(.037+.22*pow(noise4(q*1.93+31.).b,2.))*smoothstep(0.,.09,select(frame.mode.x,1.-frame.mode.x,strike[3].w<0.));
@@ -134,20 +187,28 @@ fn coreLamp(w:vec3f,n:vec3f,al:vec3f)->vec3f{
 fn air(colour:vec3f,world:vec3f)->vec3f{
  if(frame.edition.x>0.){return colour;}
  let d=distance(frame.eye.xyz,world);
- if(d<=7.&&(frame.mode.x==1.||frame.mode.y==0.)){return colour*1.076-.045;}
+ let side=coreWipe(world);
+ if(d<=7.&&(side==1.||frame.mode.y==0.)){return colour*1.076-.045;}
  let base=1.-smoothstep(.0,3.8,foundation(world));
  let rain=frame.mode.y;
  let night=frame.mode.z;
- let mist=smoothstep(8.,14.,d)*(.05+.18*base+.18*rain*base)+smoothstep(10.,34.,d)*.65;
- let tint=frame.fog.rgb*(.94+.23*base)+night*(.14+.26*base)*frame.key.rgb;
- let fog=mix(mix(vec3f(.91-.08*rain),vec3f(.30,.305,.335),night),tint,frame.mode.x);
+ let mist=smoothstep(8.,32.,d)*(.06+.16*base+.29*rain*base)+smoothstep(24.,93.,d)*.81+smoothstep(70.,360.,d)*.69;
+ let tint=frame.fog.rgb*(.91+.14*base)+night*(.038+.13*base)*frame.key.rgb;
+ let fog=mix(mix(vec3f(.91-.08*rain),vec3f(.30,.305,.335),night),tint,side);
  var result=mix(colour,fog,min(.92-.44*smoothstep(500.,3000.,d),mist*.32));
  let weight=smoothstep(7.,10.,d);
  let light=(.016+.020*base+.0425*mix(smoothstep(2.6,4.,world.x-frame.me.x),.5,smoothstep(16.,40.,d)))*weight*(1.-.86*rain)*(1.-.46*night);
- result+=mix(vec3f(.46),frame.key.rgb,frame.mode.x)*light*(1.-result*.74);
- let wash=(1.-frame.mode.x)*(1.-.65*night)*rain;
+ result+=mix(vec3f(.46),frame.key.rgb,side)*light*(1.-result*.74);
+ let wash=(1.-side)*(1.-.65*night)*rain;
  result=mix(result*(1.-wash*.137),vec3f(.95),wash*weight*(.11+.28*base));
  result=result*1.076-.045;
  return result;
+}
+// A body one fights stays solid and dark: haze only from far down the street.
+fn solidAir(colour:vec3f,world:vec3f)->vec3f{
+ let far=smoothstep(24.,70.,distance(frame.eye.xyz,world));
+ let near=select(colour*1.076-.045,colour,frame.edition.x>0.);
+ if(far<=0.){return near;}
+ return mix(near,air(colour,world),far);
 }
 

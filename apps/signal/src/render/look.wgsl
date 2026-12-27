@@ -1,12 +1,13 @@
 enable f16; diagnostic(off, derivative_uniformity);
 override clearSky:bool=false;
 override paintOnly:bool=false;
+override inkOnly:bool=false;
 override runs:i32=99;
 override washCode:u32=0u;
 struct Frame {
  viewProj:mat4x4f, lightVP:mat4x4f, invVP:mat4x4f,
  eye:vec4f,screen:vec4f,mode:vec4f,sun:vec4f,key:vec4f,shade:vec4f,deep:vec4f,fog:vec4f,me:vec4f,
- lamps:array<vec4f,8>,lampRGB:array<vec4f,8>,edition:vec4f,shift:vec4f,focal:vec4f,dye:array<vec4f,12>,open:array<vec4f,8>,foe:vec4f
+ lamps:array<vec4f,8>,lampRGB:array<vec4f,8>,edition:vec4f,shift:vec4f,focal:vec4f,dye:array<vec4f,12>,open:array<vec4f,8>,foe:vec4f,soleL:vec4f,soleR:vec4f,farA:vec4f,farB:vec4f,zone:vec4f,ebb:vec4f
 }
 @group(0) @binding(0) var<uniform> frame:Frame;
 
@@ -24,8 +25,125 @@ fn noise4(p:vec2f)->vec4f{return textureSampleLevel(coreNoise,coreRepeat,p/256.,
 
 // The same plane in world space cuts the ink, the moving cast and the
 // reflected figures. Keep the matrix still until the torn sheet is gone.
+ // the cut on the glass; ink that lies on the ground: middle x z, radius, how far torn (metres); ink that draws back to a wound: x y z, radius
 @group(0) @binding(8) var<uniform> strike:mat4x4f;
+var<private> seen:bool=false;
+var<private> kept:f32=9.;   // how far to the rim, under 0 ink, in the units of the cut (7 to a tangent), so its lips look the same from everywhere
+var<private> wet:f32=1.;    // how much colour is back behind the rim, 0 to 1
+var<private> dome:f32=-1.;  // the sky: how high
+fn whole()->bool{return !inkOnly&&frame.mode.x>=1.&&frame.zone.z<=0.&&frame.ebb.w<=0.;}
+fn unitAt(w:vec3f)->f32{return clamp(distance(frame.eye.xyz,w)/7.,.35,14.);}
+fn lies(w:vec3f)->f32{
+ if(inkOnly){wet=0.;return -9.;}
+ if(seen){return kept;}
+ seen=true;let unit=unitAt(w);
+ let R=frame.zone.z;let dying=frame.zone.w<0.;var ground=9.; // he is dead: ink only where both still lie
+ if(R>0.&&dome<0.){
+  let v=w.xz-frame.zone.xy;let r=length(v);let play=abs(frame.zone.w);var g=r-R;
+  if(g< -play*1.5-unit){ground=-9.;kept=-9.;if(!dying){wet=0.;return kept;}}
+  else if(g<play*1.5+unit){let p=v/max(r,.01)*R*.50+w.y*vec2f(.31,.23)+17.3;g+=play*((noise4(p).r-.5)*1.35+(noise4(p*3.7).g-.5)*.9+(noise4(p*13.+r*.02).b-.5)*.45);kept=g/unit;ground=kept;}
+ }
+ if(dying){if(ground>.6){return kept;}kept=9.;}
+ let E=frame.ebb.w;
+ if(E>0.){
+  var r=distance(w,frame.ebb.xyz);r=select(r,20.+14.*(1.-exp(-(r-20.)/24.)),r>20.);if(dome>=0.){r=27.+9.*dome;}
+  let play=min(.05+.46*E,.55+.12*min(E,9.));let near=1.-smoothstep(1.,6.,E);let band=.35+.42*min(E,14.);var g=r-E;
+  if(g< -play*1.5-unit){wet=0.;kept=select(-9.,ground,dying);return kept;}
+  if(g<play*1.5+band*1.5){
+   // the paper lies still and the rim walks over it: what is thirsty dries last
+   let p=(w.xz+w.y*vec2f(.71,-.53))*select(.62,.15,dome>=0.);let a=noise4(p+9.);let b=noise4(p*3.9);
+   g+=play*((a.r-.5)*mix(1.35,.7,near)+(b.g-.5)*mix(.7,1.25,near)+(noise4(p*13.).b-.5)*mix(.22,.6,near));
+   if(g<kept*unit){wet=smoothstep(0.,1.,g/band+(b.r-.5)*.5+(a.b-.5)*.4);kept=g/unit;}
+  }
+ }
+ if(dying&&ground>kept){kept=ground;if(ground>0.){wet=1.;}}
+ return kept;
+}
+fn drying()->bool{return frame.ebb.w>0.&&wet<1.;}
+fn sheet(w:vec3f)->f32{let g=lies(w);return select(select(frame.mode.x,min(frame.mode.x,wet),drying()),0.,g<0.);}
+fn groundStitch(colour:vec3f,ink:vec3f,w:vec3f,g:f32)->vec3f{
+ var back=colour;if(drying()){back=mix(ink,colour,wet);}
+ let aa=clamp(fwidth(g)*.61,.002,.09);if(g>.018+aa*2.){return back;}
+ let q=w.xz+w.y*vec2f(.7,.45);
+ let lip=(.037+.22*pow(noise4(q*1.1+31.).b,2.));if(g< -lip-.22-aa){return ink;}
+ let far=exp2(floor(log2(max(1.,unitAt(w)))));let grit=noise4(q*vec2f(11.,14.)/far+72.).g;
+ let rim=lip+max(0.,grit-.69)*.86;
+ let drawing=mix(ink,vec3f(.015,.011,.028),smoothstep(-rim-aa,-rim+aa,g));
+ let paper=mix(vec3f(1.,.959,.86),back,smoothstep(.018-aa,.018+aa,g));
+ return mix(drawing,paper,smoothstep(-aa,aa,g));
+}
 const bladeEnabled=true;
+// Which side of the tear this pixel lies on: 1 paint, 0 ink. Decided once at
+// the top of a program, so only one of the two is ever worked out.
+var<private> here:f32=1.;
+var<private> rent:f32=9.;
+const FAR0=115.;const FAR1=150.;const FARTOP=.62;
+@group(0) @binding(17) var distances:texture_2d_array<f32>;
+// What the painted distance holds for this pixel, and how sure it is (a).
+var<private> drawn:vec4f;
+fn stepOf(d:f32)->f32{return sqrt(100./max(d,100.));}
+fn farTap(w:vec3f,at:vec4f)->vec4f{
+ if(at.w<0.){return vec4f(0.);}
+ let sheetNo=floor(at.w*.5);let share=at.w-2.*sheetNo;
+ let d=w-at.xyz;let a=abs(d);
+ var face=0u;var r=vec2f(-d.x,d.z);
+ if(a.x>a.z){if(d.x>0.){face=1u;r=vec2f(d.z,d.x);}else{face=3u;r=vec2f(-d.z,-d.x);}}
+ else if(d.z<0.){face=2u;r=vec2f(d.x,-d.z);}
+ let q=vec2f(r.x,-d.y/FARTOP)/r.y;
+ if(abs(q.y)>.998){return vec4f(0.);}
+ let c=textureSampleLevel(distances,edgeSampler,q*.5+.5,i32(sheetNo)*4+i32(face),0.);
+ // The picture speaks only for the thing it saw there.
+ return vec4f(c.rgb,share*(1.-smoothstep(.035,.07,abs(c.a-stepOf(length(d))))));
+}
+// True beyond the middle: the pixel is the picture, and distant() fills gaps.
+fn takeFar(w:vec3f)->bool{
+ let d=distance(w,frame.eye.xyz);drawn=vec4f(0.);
+ if(d<FAR0||frame.farA.w<0.){return false;}
+ let a=farTap(w,frame.farA);let b=farTap(w,frame.farB);let sum=a.a+b.a;
+ if(sum>.001){drawn=vec4f((a.rgb*a.a+b.rgb*b.a)/sum,min(1.,sum));}
+ return d>FAR1;
+}
+fn distant(albedo:vec3f,w:vec3f,n:vec3f,uv:vec2f)->vec4f{
+ let d=distance(w,frame.eye.xyz);var c=drawn.rgb;
+ if(drawn.a<1.){c=mix(farPaint(albedo,w,n,uv,d),c,drawn.a);}
+ return vec4f(mix(farInk(c),c,here),1.);
+}
+// Into the picture. The last bit of blue tells land (0) from things (1).
+// Only these three programs may discard: it costs the early depth test.
+fn laid(albedo:vec3f,w:vec3f,n:vec3f,uv:vec2f,thing:f32)->vec4f{
+ let d=distance(w,frame.eye.xyz);if(d<100.){discard;}
+ let c=clamp(farPaint(albedo,w,n,uv,d),vec3f(0.),vec3f(1.));
+ return vec4f(c.rg,(2.*floor(c.b*127.)+thing)/255.,stepOf(d));
+}
+// The distance in ink: the same masses in three greys of paper, line kept.
+fn farInk(c:vec3f)->vec3f{
+ let grey=vec3f(.30,.56,.14);
+ let k=dot(c,grey)/max(.12,.5*dot(frame.key.rgb+frame.shade.rgb,grey));
+ return mix(vec3f(.07,.065,.08),mix(vec3f(.60),vec3f(.93,.925,.905),smoothstep(.71,.95,k)),smoothstep(.44,.60,k));
+}
+// BEGIN far hand (the painter's build replaces this function)
+fn farPaint(colour:vec3f,w:vec3f,n:vec3f,uv:vec2f,distance:f32)->vec3f{
+ let size=max(1.,distance/170.);let flat0=smoothstep(.75,.97,n.y);
+ let wash=noise4(vec2f(w.x+w.y*.6,w.z-w.y*.8)/size*vec2f(.21,.075)).rg-.5;
+ let load=noise4(vec2f(w.x*.8+w.z*.6,w.y*1.7+w.z*.3)/size*vec2f(.09,.52)+31.).rg-.5;
+ let s=dot(n,frame.sun.xyz)+(.30*wash.x+.16*load.x)*mix(1.,.45,flat0);
+ let night=frame.mode.z;let dusk=1.-abs(night*2.-1.);
+ let warm=mix(frame.key.rgb,vec3f(1.,.80,.62),.72*dusk);
+ let violet=mix(frame.shade.rgb,vec3f(.47,.36,.58),.55*dusk);
+ let half=mix(violet,warm,.50);
+ let tone=mix(mix(violet,half,smoothstep(.04,.09,s)),warm,smoothstep(.24,.30,s));
+ let c=colour*tone*(1.+.16*load.y+.11*wash.y);
+ // Steps into the haze, each with a drawn rim.
+ let far=log2(distance/150.)+.45*wash.x;
+ let deep=.17+.15*smoothstep(.45,.6,far)+.15*smoothstep(1.4,1.55,far)+.15*smoothstep(2.4,2.55,far)+.14*smoothstep(3.4,3.6,far)+.1*smoothstep(4.5,4.8,far);
+ return mix(c,frame.fog.rgb*.94+.06*frame.key.rgb,deep);
+}
+// END far hand
+fn takeSide(w:vec3f){
+ if(paintOnly||clearSky){here=1.;rent=9.;return;}
+ if(inkOnly){here=0.;rent=-9.;return;}
+ rent=tornBy(w);here=sheet(w);
+}
 fn cutMine(q0:vec2f)->f32{
  let s=1.-frame.mode.x;let q=mat2x2f(.825,.565,-.565,.825)*(q0+vec2f(.01,1.));let r=abs(q.y);let d=q.x;
  let run=smoothstep(.04,1.,(s*44.-r)/(.72+s*8.));
@@ -63,20 +181,28 @@ fn cutCoords(world:vec3f)->vec2f{
  return ray.xy*7./max(.7,-ray.z);
 }
 fn coreWipe(w:vec3f)->f32{
- if(!bladeEnabled||frame.mode.x==0.||frame.mode.x==1.){return frame.mode.x;}
+ if(!bladeEnabled||frame.mode.x==0.||frame.mode.x==1.){return sheet(w);}
  return smoothstep(-.08,.08,strike[3].w*cutField(cutCoords(w)));
 }
 fn tornBy(w:vec3f)->f32{
- if(frame.mode.x>=1.){return 9.;}if(!bladeEnabled||frame.mode.x<=0.){return -9.;}
- return cutField(cutCoords(w))*strike[3].w;
+ let there=lies(w);if(there< -.6){return -9.;}
+ if(frame.mode.x>=1.){return select(there,min(there,.0299),drying());}if(!bladeEnabled||frame.mode.x<=0.){return -9.;}
+ return min(there,cutField(cutCoords(w))*strike[3].w);
 }
 fn stitch(colour:vec3f,ink:vec3f,world:vec3f)->vec3f{
- if(paintOnly||frame.mode.x>=1.){return colour;}
- if(!bladeEnabled||frame.mode.x<=0.){return ink;}
+ if(paintOnly||clearSky||whole()){return colour;}
  return stitchAt(colour,ink,world,tornBy(world));
 }
 fn stitchAt(colour:vec3f,ink:vec3f,world:vec3f,g:f32)->vec3f{
- if(paintOnly||clearSky||frame.mode.x==1.){return colour;}
+ if(paintOnly||clearSky||whole()){return colour;}
+ let there=lies(world);if(there< -.6){return ink;}
+ if(there<.6||drying()){return groundStitch(cutStitch(colour,ink,world),ink,world,there);}
+ return cutStitch(colour,ink,world);
+}
+fn cutStitch(colour:vec3f,ink:vec3f,world:vec3f)->vec3f{
+ if(frame.mode.x>=1.){return colour;}if(frame.mode.x<=0.){return ink;}
+ let g=cutField(cutCoords(world))*strike[3].w;
+ 
  let q=cutCoords(world);
  let aa=clamp(fwidth(g)*.61,.002,.023);if(strike[3].w<0.&&g>aa){return colour;}if(abs(g)>.6){if(g<0.){return ink;}if(g>.6){return colour;}}
  let lip=(.037+.22*pow(noise4(q*1.93+31.).b,2.))*smoothstep(0.,.09,select(frame.mode.x,1.-frame.mode.x,strike[3].w<0.));
@@ -101,7 +227,32 @@ struct Edge { a:vec4f,b:vec4f,u:vec4f,v:vec4f }
 @group(1) @binding(3) var<storage,read> order:array<u32>;
 @group(1) @binding(4) var<storage,read> placement:array<vec4f>;
 fn located(j:u32)->vec4f{if(j>=2097152u){return placement[order[j-2097152u]];}return placement[j];}
-fn instance(j:u32)->Body{if(j>=2097152u){return original[order[j-2097152u]];}return original[j];}
+fn placed(j:u32)->Body{if(j>=2097152u){return original[order[j-2097152u]];}return original[j];}
+// The one place where a thing opens. Faces, every kind of line, shadow and
+// mirror all ask here, so none of them can stay behind. Houses, walls, roofs,
+// stairs and ground never open.
+fn instance(j:u32)->Body{return shown(placed(j));}
+fn shown(body:Body)->Body{
+ var h=body;
+ if(h.x.w==41.){let s=clearing(h.o.xyz+land.origin.xyz);h.x=vec4f(h.x.xyz*s,h.x.w);h.y=vec4f(h.y.xyz*s,h.y.w);h.z=vec4f(h.z.xyz*s,h.z.w);}
+ if(frame.screen.w>0.){
+  let k=gone(h.o.xyz+land.origin.xyz);
+  if(k>0.&&loose(h)){
+   let d=vec3f(length(h.x.xyz),length(h.y.xyz),length(h.z.xyz));let top=max(d.x,max(d.y,d.z));
+   let s=select(vec3f(1.-k),vec3f(select(1.-k,1.,d.x==top),select(1.-k,1.,d.y==top),select(1.-k,1.,d.z==top)),k<1.&&top>1.7)+1e-4;
+   h.x=vec4f(h.x.xyz*s.x,h.x.w);h.y=vec4f(h.y.xyz*s.y,h.y.w);h.z=vec4f(h.z.xyz*s.z,h.z.w);
+  }
+ }
+ return h;
+}
+// Post, rail, lantern, pot, awning: thin, or small all round.
+fn loose(h:Body)->bool{
+ let k=u32(h.x.w);let form=abs(h.o.w);
+ if(form==1.||form==2.||form==4.||k==2u||k==7u||k==15u||(k>=20u&&k<=29u)||k==32u||k==35u||k==36u||k==38u||k==40u){return false;}
+ let d=vec3f(length(h.x.xyz),length(h.y.xyz),length(h.z.xyz));
+ let top=max(d.x,max(d.y,d.z));let low=min(d.x,min(d.y,d.z));let mid=d.x+d.y+d.z-top-low;
+ return top<1.7||(mid<.45&&top<9.)||(k==6u&&top<6.);
+}
 @group(1) @binding(1) var<storage,read> poses:array<Pose>;
 @group(2) @binding(0) var<storage,read> edges:array<Edge>;
 fn animateBody(h:Body,p:vec3f)->vec3f{return localBody(h,p)+land.origin.xyz;}
@@ -219,12 +370,12 @@ fn openSky(w:vec3f,n:vec3f)->f32{
  return mix(shadow,level,smoothstep(5.,8.,d));
 }
 fn sunlight(w:vec3f,n:vec3f)->f32{
- let shade=compareSun(w+n*.013,frame.lightVP,coreStatic,corePCF,.000066,0.);
+ let shade=compareSun(w+n*mix(.013,.031,smoothstep(.48,.91,n.y)),frame.lightVP,coreStatic,corePCF,.000066,0.);
  if(shade==0.){return 0.;}
  return min(openSky(w,n),select(shade,1.,shade<0.));
 }
 fn filteredSun(w:vec3f,n:vec3f)->f32{if(frame.mode.w==2.){return 1.;}
- let p=coreLightUV(w+n*.013);
+ let p=coreLightUV(w+n*mix(.013,.031,smoothstep(.48,.91,n.y)));
  if(any(abs(p.xy-.5)>vec2f(.5))){return 1.;}
  var sun=0.;
  let projected=(frame.lightVP*vec4f(n,0.)).xyz;
@@ -263,7 +414,10 @@ fn filteredSun(w:vec3f,n:vec3f)->f32{if(frame.mode.w==2.){return 1.;}
     sun=coverage/72.;
    }
  }
- return smoothstep(.08,.92,sun);
+ // The map holds 58 m. Let go of it before its edge, measured from the lens,
+ // so a cast shade never jumps when the map moves on.
+ let reach=abs(p.xy-coreLightUV(frame.eye.xyz).xy);
+ return mix(smoothstep(.08,.92,sun),1.,smoothstep(.27,.39,max(reach.x,reach.y)));
 }
 const poisson=array<vec2f,16>(
  vec2f(.177,.0),vec2f(-.226,.207),vec2f(.035,-.394),vec2f(.285,.371),
@@ -292,21 +446,23 @@ fn coreLamp(w:vec3f,n:vec3f,al:vec3f)->vec3f{
 }
 fn air(colour:vec3f,world:vec3f)->vec3f{
  if(frame.edition.x>0.){return colour;}
- if(distance(frame.eye.xyz,world)<=7.&&(paintOnly||clearSky||frame.mode.x==1.||frame.mode.y==0.)){return colour*1.076-.045;}
+ if(distance(frame.eye.xyz,world)<=7.&&(here>=1.||frame.mode.y==0.)){return colour*1.076-.045;}
  let d=distance(frame.eye.xyz,world);
  let base=1.-smoothstep(.0,3.8,foundation(world));
  let rain=select(frame.mode.y,0.,clearSky);
  let night=select(frame.mode.z,0.,clearSky);
- let mist=smoothstep(8.,14.,d)*(.05+.18*base+.18*rain*base)+smoothstep(10.,34.,d)*.65;
- let tint=frame.fog.rgb*(.94+.23*base)+night*(.14+.26*base)*frame.key.rgb;
- let fog=mix(mix(vec3f(.91-.08*rain),vec3f(.30,.305,.335),night),tint,select(frame.mode.x,1.,clearSky));
+ let mist=smoothstep(8.,32.,d)*(.06+.16*base+.29*rain*base)+smoothstep(24.,93.,d)*.81+smoothstep(70.,360.,d)*.69;
+ let tint=frame.fog.rgb*(.91+.14*base)+night*(.038+.13*base)*frame.key.rgb;
+ let fog=mix(mix(vec3f(.91-.08*rain),vec3f(.30,.305,.335),night),tint,here);
  var result=mix(colour,fog,min(.92-.44*smoothstep(500.,3000.,d),mist*.32));
  let weight=smoothstep(7.,10.,d);
  let light=(.016+.020*base+.0425*mix(smoothstep(2.6,4.,world.x-frame.me.x),.5,smoothstep(16.,40.,d)))*weight*(1.-.86*rain)*(1.-.46*night);
- result+=mix(vec3f(.46),frame.key.rgb,select(frame.mode.x,1.,clearSky))*light*(1.-result*.74);
- let wash=(1.-select(frame.mode.x,1.,clearSky))*(1.-.65*night)*rain;
+ result+=mix(vec3f(.46),frame.key.rgb,here)*light*(1.-result*.74);
+ let wash=(1.-here)*(1.-.65*night)*rain;
  result=mix(result*(1.-wash*.137),vec3f(.95),wash*weight*(.11+.28*base));
  result=result*1.076-.045;
+ // The last of the middle turns into the picture without a border.
+ if(drawn.a>0.){result=mix(result,mix(farInk(drawn.rgb),drawn.rgb,here),drawn.a*smoothstep(FAR0,FAR1,d));}
  return result;
 }
 
@@ -445,15 +601,15 @@ fn water(surf:Surface,c:vec3f,pz:f32,al:vec3f)->Water{
  let mu=surf.pos.xy/frame.screen.xy+rp;
  let blot=textureSampleLevel(glass,edgeSampler,mu,0.);
 
- let proof=blot.rgb;
+ let proof=blot.rgb*vec3f(.88,.9,.98);
  let grey=mix(vec3f(.09),vec3f(.63),smoothstep(.07,.22,proof.g));
- let mr=vec3h(mix(mix(grey,vec3f(.8,.083,.012),smoothstep(.12,.43,proof.r-proof.g)),proof,select(frame.mode.x,1.,clearSky)));
+ let mr=vec3h(mix(mix(grey,vec3f(.8,.083,.012),smoothstep(.12,.43,proof.r-proof.g)),proof,here));
  let v=normalize(frame.eye.xyz-surf.w);
  let glance=f16(clamp(1.-v.y,.0,1.));
  let edge=f16(smoothstep(.628-fw,.634+fw,pz)*(1.-smoothstep(.645-fw,.645+fw,pz))*border);
  let shore=f16(smoothstep(.645,.647+fw,pz)*(1.-smoothstep(.651,.653+fw,pz))*border);
  let glossy=mix(vec3h(c)*(1.h-f16(wet)*.54h),mr,f16(wet)*(.09h+f16(select(frame.mode.y,0.,clearSky))*.19h+.48h*glance*glance*glance));
- var col=mix(glossy,mix(vec3h(al*frame.deep.rgb),mr,.44h+.49h*glance*glance),f16(pond));
+ var col=mix(glossy,mix(vec3h(al*frame.deep.rgb),mr,.59h+.34h*glance*glance),f16(pond));
  col=mix(col,vec3h(frame.deep.rgb)*.8h,edge*.65h);
  col=mix(col,vec3h(frame.key.rgb),shore*.45h);
  let wetInk=.37h+.63h*f16(pond);
@@ -586,7 +742,8 @@ struct UnderLeaf {
  let h=instance(index);
  let size=vec2f(length(h.x.xyz),length(h.z.xyz));
  let w=animateBody(h,p);
- return UnderLeaf(frame.viewProj*vec4f(w,1.),(uv-.5)*size,max(vec2f(.005),size*.5-.05));
+ var clip=frame.viewProj*vec4f(w,1.);
+ return UnderLeaf(clip,(uv-.5)*size,max(vec2f(.005),size*.5-.05));
 }
 @fragment fn leafContact(i:UnderLeaf)->@location(0) vec4f{
  let at=i.pos+vec2f(0.,.09)*i.extent;
@@ -666,6 +823,13 @@ fn wallAt(i:Surface)->vec4f{
  let page=select(select(0,1,k==22u||k==32u),2,k==25u);
  return textureSample(mineral,coreRepeat,i.uv*.25,page);
 }
+// No loop and no array of the frame read by number: that alone cost 1.6 ms.
+fn soleOf(w:vec3f,s:vec3f)->f32{
+ let a=w-s;return (1.-smoothstep(.0,.13,dot(a.xz,a.xz)))*(1.-smoothstep(.01,.17,abs(a.y)));
+}
+fn soleContact(w:vec3f)->f32{
+ return 1.-.69*frame.soleL.w*max(soleOf(w,frame.soleL.xyz),soleOf(w,frame.soleR.xyz));
+}
 fn reliefAt(i:Surface,wall:bool)->vec4f{
  if(wall){return wallAt(i);}
  let k=i.material;
@@ -703,12 +867,16 @@ fn panel(i:Surface,ground:bool,wall:bool,chart:vec2f)->vec4f{
  let strength=laid.strength;let tone=laid.tone;let local=laid.local;
  var c=laid.colour;var wash=vec3h(0.);
  if(ground){
+  let reach=1.-smoothstep(10.,23.,distance(w,frame.eye.xyz));
+  if(reach>0.||rain>0.||i.material==7u){
   let base=w.xz+select(vec2f(0.),vec2f(.51,.68)*floor(w.y*7.),i.material==43u);
   let pw=base+(noise4(base*3.).rg-.5)*.10;
-  let pond=noise4(pw*1.5+31.).r*.92+noise4(pw*5.+7.).g*.08+(1.-f32(ao))*.064;
+  let spread=noise4(pw*vec2f(.51,.89)+vec2f(31.,.71)).r;
+  let texture=noise4(pw*vec2f(2.4,4.7)+7.).g;
+  let pond=.78*spread+.15*texture+.07*noise4(pw*19.).b+(1.-f32(ao))*.088;
   let margin=min(i.n.w,i.ignite-.24);
   let basin=smoothstep(.055,.30,margin+.044*(mark.r-.5));
-  let coverage=select((pond-.059)*basin*smoothstep(.22,.58,f32(ao)),1.,i.material==7u);
+  let coverage=select((pond-.12)*reach*basin*smoothstep(.22,.58,f32(ao)),1.,i.material==7u);
   if(i.material==43u){
    let nib=clamp(.65+.45*mark.r+.33*noise4(w.xz*12.).g,.55,1.35);
    let cut=i.n.w+.018*(nib-1.);
@@ -720,25 +888,26 @@ fn panel(i:Surface,ground:bool,wall:bool,chart:vec2f)->vec4f{
    c+=vec3h(.063,.044,.023)*f16(bevel);
   }
   let puddle=water(i,vec3f(c),coverage+.083*select(frame.mode.y,0.,clearSky),vec3f(al));
-  c=vec3h(puddle.colour);wash=vec3h(puddle.wash);
+  c=vec3h(puddle.colour)*f16(soleContact(w));wash=vec3h(puddle.wash);
+  }
  }
  if(i.material==44u){
-  c*=vec3h(.61,.57,.65);
+  c=c*vec3h(.62,.60,.69)+vec3h(.069,.049,.097)*(.7h+.3h*ao);
   c=mix(c,key*.77h,.7h*f16(1.-smoothstep(.0,.015,i.n.w)));
  }
  var result=c;
- let rent=select(tornBy(w),9.,paintOnly||clearSky);
  if(rent>-.03){
   result=vec3h(pressPigment(vec3f(c),vec3f(tone),mark,relief.a,f32(lip),up,pal.line.rgb));
  }
  var drawing=result;
  if(rent<.03){
+  // Sunlit paving keeps its pink at dusk: settled.
   drawing=vec3h(paperInk(w,vec3f(c),vec3f(al),f32(strength)*(.55+.45*max(0.,dot(frame.sun.xyz,n))),vec3f(local),mark,u32(k)));
   if(ground&&rain>0.){
    drawing=mix(mix(mix(drawing,vec3h(.17),wash.x*rain),vec3h(pal.line.rgb),wash.y),vec3h(1.),wash.z);
   }
  }
- result=vec3h(stitchAt(vec3f(result),vec3f(drawing),w,rent));
+ if(rent<9.){result=vec3h(stitchAt(vec3f(result),vec3f(drawing),w,rent));}
  return vec4f(air(vec3f(result),w),1.);
 }
 fn surfaceAt(i:Surface,k:u32)->vec4f{
@@ -781,7 +950,6 @@ fn surfaceAt(i:Surface,k:u32)->vec4f{
   if(al.r>al.b&&foundation(w)>3.){c+=vec3f(.22,.39,.17)*pow(max(0.,dot(n,normalize(frame.eye.xyz-w))),1.5)*(.18+.82*on);}
  }
  var result=c;
- let rent=select(tornBy(w),9.,paintOnly||clearSky);
  if(rent>-.03){
  let dim=1.-smoothstep(.42,.91,dot(c,vec3f(.3,.59,.11))/max(.092,dot(al,vec3f(.3,.59,.11))));
  let pressure=max(mark.g,mark.b*dim*.86);
@@ -797,7 +965,7 @@ fn surfaceAt(i:Surface,k:u32)->vec4f{
    drawing=mix(drawing,mix(vec3f(.81,.125,.043),vec3f(1.,.985,.94),smoothstep(.31,.38,dot(n,normalize(frame.eye.xyz-w)))),select(frame.mode.z,0.,clearSky));
   }
  }
- result=stitchAt(result,drawing,w,rent);
+ if(rent<9.){result=stitchAt(result,drawing,w,rent);}
  return vec4f(air(result,w),1.);
 }
 // ---
@@ -813,63 +981,82 @@ fn skyGrain(p:vec2f,az:f32,rate:f32)->f32{
  if(az>=-2.86){return noise4(p).r;}
  return mix(noise4(p).r,noise4(p+vec2f(6.283185307*rate,0.)).r,1.-smoothstep(-3.14,-2.86,az));
 }
-fn cloudInk(uv:vec2f)->vec4f{
- let x=dpdx(uv);let y=dpdy(uv);
- let k=textureSampleGrad(clouds,coreRepeat,uv,vec2f(x.x-round(x.x),x.y),vec2f(y.x-round(y.x),y.y));
- if(k.a<.004||(k.g<.012&&k.a>.99)){return k;}
- let dx=vec2f(.65/2048.,0.);let dy=vec2f(0.,.65/1024.);
- let s=.45*k+.1375*(textureSampleLevel(clouds,coreRepeat,uv+dx,0.)+
-       textureSampleLevel(clouds,coreRepeat,uv-dx,0.)+
-       textureSampleLevel(clouds,coreRepeat,uv+dy,0.)+
-       textureSampleLevel(clouds,coreRepeat,uv-dy,0.));
- return vec4f(k.r,smoothstep(.31,.67,s.g),k.b,smoothstep(.32,.68,s.a));
+// Long banks of cloud. Sample the dome in world directions rather than
+// stretching a strip between the poles. Upper and lower edges share a curl.
+fn roll(d:vec3f,t:f32,fine:bool)->f32{
+ let uv=d.xz*vec2f(11.,8.)-d.y*vec2f(5.,29.)+vec2f(t*.034,0.);
+ let tuft=noise4(uv*.71+27.).rg-.5;
+ let q=uv+tuft*vec2f(.81,1.08);
+ let p=noise4(q).r*.52+noise4(q*2.37+.37*tuft).g*.28;
+ if(!fine){return p+.10;}
+ return p+noise4(q*5.91).b*.14+noise4(q*13.4).a*.06;
 }
 @fragment fn sky(@builtin(position) pix:vec4f)->@location(0) vec4f{
  let p=pix.xy/frame.screen.xy*vec2f(2.,-2.)+vec2f(-1.,1.);
  let r=frame.invVP*vec4f(p,.5,1.);
  let d=normalize(r.xyz-frame.eye.xyz*r.w);
- let az=atan2(d.x,d.z);let night=select(frame.mode.z,0.,clearSky);
- var c=mix(pal.s1.rgb,pal.s0.rgb,smoothstep(.02,.62,d.y+(skyGrain(vec2f(az*24.,d.y*51.2),az,24.)-.5)*.1));
- let sunPos=vec2f(az-.52-.072*night,(d.y-.36+.59*smoothstep(0.,.61,night))*1.1);
- let moonPos=vec2f(az-.276+.085*(1.-night),(d.y+.166-.542*smoothstep(.49,1.,night))*1.175);
- let underHorizon=smoothstep(.49,.61,night);
- let sp=mix(sunPos,moonPos,underHorizon);
- let sr=length(sp)*mix(1.,3.48,underHorizon);
- let rag=(noise4(vec2f(atan2(sp.y,sp.x)*9.,3.)).r-.5)*.012;
- // Cut the sun once, with an edge a pixel wide at any field of view.
- let boundary=sr+rag-.1725;
- let px=clamp(.65*fwidth(boundary),.00024,.0018);
- c=mix(c,pal.s2.rgb,1.-smoothstep(-px,px,boundary));
- let hd=length(fract(pix.xy/(6.*frame.screen.z))-.5);
- let halftone=.42*(1.-smoothstep(.17,.42,sr));
- c=mix(c,pal.s2.rgb,(1.-smoothstep(halftone-.03,halftone+.03,hd))*smoothstep(.175,.177,sr)*.55);
- for(var j=0;j<2;j++){
-  let lift=.053*sin(az*3.+f32(j)*2.)+.028*sin(az*7.+.3*frame.eye.w)+.018*(skyGrain(vec2f(az*6.,1.),az,6.)-.5);
-  let q=vec2f(az*select(.47746483,.31830989,j==1)+frame.eye.w*select(.0006,.0014,j==1)+f32(j)*.31,(d.y-lift-select(.035,.14,j==1))/select(.61,.85,j==1));
-  let k=cloudInk(vec2f(q.x,(f32(j)+q.y)*.5));
-  var cl=mix(mix(pal.c1.rgb,frame.shade.rgb,.30),pal.c1.rgb,smoothstep(.32,.42,k.r));
-  cl=mix(cl,pal.c0.rgb,smoothstep(.70,.82,k.r));
-  cl=mix(cl,pal.line.rgb,k.g*select(.36,.72,j==1));
-  if(j==0){cl=mix(cl,frame.fog.rgb,.35);}
-  c=mix(c,cl,k.a*(1.-select(frame.mode.y,0.,clearSky)*.25)*mix(1.,smoothstep(.15,.26,sr),night)*smoothstep(.006,.16,q.y)*(1.-smoothstep(.91,.995,q.y)));
+ return skyAt(d,false);
+}
+@fragment fn mirrorSky(@builtin(position) pix:vec4f)->@location(0) vec4f{
+ let p=pix.xy/ceil(frame.screen.xy*.32)*vec2f(2.,-2.)+vec2f(-1.,1.);
+ let r=frame.invVP*vec4f(p,.5,1.);
+ let v=normalize(r.xyz-frame.eye.xyz*r.w);
+ return skyAt(reflect(v,frame.focal.xyz),true);
+}
+fn skyAt(d:vec3f,mirror:bool)->vec4f{
+ let az=atan2(d.x,d.z);let night=frame.mode.z;
+ let rain=frame.mode.y;
+ let s=frame.sun.xyz;let sr=length(d-s);
+ let rag=noise4(vec2f(d.x*67.+d.z*81.,d.y*153.)).rg-.5;
+ let height=d.y+rag.x*.008;
+ let arc=exp(-sr*2.85);
+ let bloom=exp(-sr*6.);
+ let dusk=1.-abs(night*2.-1.);
+ let violet=mix(pal.s0.rgb,frame.deep.rgb,.22);
+ var c=mix(pal.s1.rgb*.88+frame.fog.rgb*.12,violet,smoothstep(.02,.58,height-.18*arc));
+ c=mix(c,pal.s2.rgb,smoothstep(.05,.91,arc)*.88);
+ c+=vec3f(.36,.20,.065)*bloom*dusk;
+ let radius=mix(.068,.048,smoothstep(.64,.99,night));
+ let penumbra=sr+rag.y*.0014-radius;
+ let aa=max(.0003,fwidth(sr));
+ let disc=1.-smoothstep(-aa,aa,penumbra);
+ let corona=(1.-smoothstep(0.,.094,penumbra))*.35;
+ let paper=mix(vec3f(1.,.927,.70),vec3f(.80,.88,1.),smoothstep(.59,.98,night));
+ c=mix(c,paper,disc+corona*(1.-disc));
+ let t=frame.dye[11].w;
+ // No cloud at the horizon, and nothing to light where the sky is bare.
+ if(d.y>.025){
+ let cloud=roll(d,t,!mirror);
+ let base=.625-.046*dusk-.12*rain;
+ let edge=cloud-base+rag.x*.017;
+ if(edge>-.02){
+ var lit=cloud-.032;
+ if(!mirror){lit=roll(normalize(d+.016*s+vec3f(0,.006,0)),t,true);}
+ let mass=smoothstep(-.012,.013,edge);
+ let gleam=smoothstep(.008,.139,cloud-lit);
+ let rim=1.-smoothstep(.003,.019,abs(edge));
+ let deep=mix(pal.c1.rgb,violet,.34)*(.96-.27*rain);
+ let warm=mix(pal.c0.rgb,paper,.21*arc);
+ let tone=mix(deep,warm,.16+.49*gleam+.14*arc);
+ var billow=mix(tone,warm,smoothstep(.45,.55,gleam)*(.36+.51*arc));
+ billow=mix(billow,mix(pal.line.rgb,warm,smoothstep(.22,.38,gleam)),.52*rim);
+ let strength=smoothstep(.025,.215,d.y)*(.63+.27*smoothstep(.16,.33,d.y));
+ c=mix(c,billow,mass*strength);
  }
- let flow=vec2f(az*5.-frame.eye.w*.019,d.y*36.);
- let vapor=.64*skyGrain(flow,az,5.)+.36*skyGrain(flow*2.7+.035*frame.eye.w,az,13.5);
- let silver=exp(-max(.0,sr-.17)*4.);
- let ice=mix(vec3f(.245,.259,.471),vec3f(.72,.76,1.),.43);
- c+=ice*(.34*silver+.09*silver*vapor)*(1.-c)*night;
- c=mix(c,mix(ice,pal.s2.rgb,silver),smoothstep(.60,.66,vapor)*.20*night);
- c=mix(c,pal.c1.rgb,smoothstep(.47,.67,vapor)*.31*select(frame.mode.y,0.,clearSky));
- let tow=pow(max(dot(d,frame.sun.xyz)*.5+.5,0.),5.);
- c=mix(c,frame.fog.rgb*1.04+frame.key.rgb*tow*.3,(1.-smoothstep(-.02,.30,d.y))*.92);
+ }
+ let plume=1.-smoothstep(.013,.169,d.y);
+ c=mix(c,frame.fog.rgb+frame.key.rgb*vec3f(.2,.25,.23)*arc,plume*.87);
+ c=mix(c,frame.shade.rgb,rain*(.22+.33*(1.-arc)));
+ c+=.012*rag.x;
+ if(frame.mode.x>=1.){return vec4f(c,1.);}
  let mono=dot(c,vec3f(.32,.56,.12));
  let e=.02+1.06*mono+(skyGrain(vec2f(az,d.y)*22.,az,22.)-.5)*.084;
  var grey=mix(vec3f(.105,.11,.135),vec3f(.215,.22,.25),smoothstep(.17,.23,e));
  grey=mix(grey,vec3f(.37,.375,.40),smoothstep(.32,.37,e));
  grey=mix(grey,vec3f(.60,.605,.62),smoothstep(.49,.53,e));
  grey=mix(grey,vec3f(.95,.945,.925),smoothstep(.70,.74,e));
- let day=mix(mix(vec3f(.66),vec3f(.955),smoothstep(.57,.63,mono)),vec3f(1.,.27,.09),smoothstep(.16,.3,c.r-max(c.g*1.08,c.b)-.04));
- return vec4f(stitch(c,mix(day,grey,night),frame.eye.xyz+d*14.),1.);
+ let day=mix(mix(vec3f(.66),vec3f(.955),smoothstep(.57,.63,mono)),vec3f(1.,.27,.09),smoothstep(.16,.3,c.r-max(c.g*1.08,c.b)-.04)*.42*smoothstep(.22,.55,arc));
+ dome=clamp(d.y,0.,1.);return vec4f(stitch(c,mix(day,grey,night),frame.eye.xyz+d*14.),1.);
 }
 // ---
 struct Vein{
@@ -946,7 +1133,7 @@ fn leafPigment(a:Vein)->vec4f{
  let notch=(1.-smoothstep(.042-aa,.042+aa,abs(p.x-.12-.96*abs(p.y))))*step(.82,seed);
  let cut=max(stem,notch);var leaf=c*(.84+.19*facet)+vec3f(.11,.06,.02)*lit*facet;
  leaf=mix(leaf,mix(vec3f(.24,.03,.025),vec3f(1.,.89,.50),lit),cut*.85);
- if(select(frame.mode.x,1.,clearSky)>=1.){let lit=leaf+vec3f(.051,.035,.021)*smoothstep(2.5,4.,foundation(a.w))*(1.-select(frame.mode.z,0.,clearSky));return vec4f(air(lit,a.w),1.);}
+ if(here>=1.){let lit=leaf+vec3f(.051,.035,.021)*smoothstep(2.5,4.,foundation(a.w))*(1.-select(frame.mode.z,0.,clearSky));return vec4f(air(lit,a.w),1.);}
  let warm=clamp(leaf.r*.32+.46*k+.19*(seed-.5),0.,1.);
  var block=gardenNight(leaf*mix(.64,.85,smoothstep(.1,.7,warm))+vec3f(.028,.012,.012),a.w,true);
  if(select(frame.mode.z,0.,clearSky)>0.){
@@ -976,7 +1163,7 @@ fn grassPigment(a:Vein)->vec4f{
  c*=mix(frame.shade.rgb*1.7,frame.key.rgb,s*.85+.15);
  c+=g2*frame.key.rgb*backlight(a.w)*y*s*.5;
  c=(c+.03)*a.gain-.03;
- if(select(frame.mode.x,1.,clearSky)>=1.){return vec4f(air(c,a.w),1.);}
+ if(here>=1.){return vec4f(air(c,a.w),1.);}
  return vec4f(air(stitch(c,gardenNight(c*mix(1.,.59,select(frame.mode.z,0.,clearSky)),a.w,false),a.w),a.w),1.);
 }
 fn seam(q:f32,w:f32)->f32{
@@ -1012,7 +1199,8 @@ fn joinery(k:u32,face:vec2f,q:vec2f,who:f32,dye:vec3f,dry:f32)->vec4f{
  return vec4f(al,lit);
 }
 fn bodyVertex(p:vec3f,n:vec3f,cardUV:vec2f,id:u32,mirror:bool)->Ray{
- let h=instance(id);let w=animateBody(h,p);let N=normal(h,n);let k=u32(h.x.w);
+ let h=instance(id);let k=u32(h.x.w);
+ let w=animateBody(h,p);let N=normal(h,n);
  let steps=abs(h.o.w)==4.||(k==38u&&length(h.x.xyz)>2.&&abs(h.y.y)>.45);
  let tangent=normalize(select(vec3f(N.z,0.,-N.x),vec3f(1.,0.,0.),abs(N.y)>.985));
  var uv=vec2f(dot(w,tangent),w.y);
@@ -1020,6 +1208,7 @@ fn bodyVertex(p:vec3f,n:vec3f,cardUV:vec2f,id:u32,mirror:bool)->Ray{
  if(abs(N.y)>.72||(h.o.w==2.&&abs(N.y)>.48)){
   let a=select(0.,h.z.w,h.o.w==2.||abs(h.o.w)==4.);
   uv=mat2x2f(cos(a),sin(a),-sin(a),cos(a))*w.xz;
+  if((k==23u||k==38u)&&h.o.w==0.){let u=normalize(h.x.xz);uv=vec2f(dot(w.xz,u),dot(w.xz,vec2f(-u.y,u.x)));}
  }
  if(k==6u){uv=cardUV*vec2f(length(h.x.xyz),length(h.y.xyz));}
  if(k==9u||k==10u||k==12u){uv=vec2f(cardUV.x,1.-cardUV.y);}
@@ -1041,32 +1230,19 @@ fn bodyVertex(p:vec3f,n:vec3f,cardUV:vec2f,id:u32,mirror:bool)->Ray{
  let chart=(r.xy+(abs(r.zw)-2.)*select(p.xy,p.xz,xz))/vec2f(4096.,frame.edition.w);
  return Ray(frame.viewProj*vec4f(q,1.),w,N,uv,vec4f(h.tint.rgb,h.x.w),lamps,vec3f(p.xy+.5,seed),tread,h.tint.w,select(vec2f(-1.),chart,ok));
 }
-// open[2i]: middle x z, half sizes; open[2i+1]: its turn, from which height to which, how far it is open
-fn opened(w:vec3f,ix:u32)->bool{
- for(var i=0u;i<4u;i++){
+// Four oriented boxes from the camera: what stands in them and is small opens.
+fn gone(w:vec3f)->f32{
+ var k=0.;
+ for(var i=0u;i<u32(frame.screen.w);i++){
   let b=frame.open[i*2u+1u];
-  if(b.w<=0.){continue;}
+  if(b.w<=k||w.y<b.y-.1||w.y>b.z+.1){continue;}
   let a=frame.open[i*2u];let d=w.xz-a.xy;let c=cos(b.x);let s=sin(b.x);
-  if(abs(d.x*c+d.y*s)<a.z+.06&&abs(d.y*c-d.x*s)<a.w+.06&&w.y>b.y-.06&&w.y<b.z+.06&&fract(f32(ix/3u)*.6180340)<b.w){return true;}
- }
- return false;
-}
-// the ink of an opened thing: torn away round him, so no bar crosses him; farther out its outline stands
-fn torn(w:vec3f,seed:f32)->f32{
- var k=1.;
- for(var i=0u;i<4u;i++){
-  let b=frame.open[i*2u+1u];
-  if(b.w<=0.){continue;}
-  let a=frame.open[i*2u];let d=w.xz-a.xy;let c=cos(b.x);let s=sin(b.x);
-  if(abs(d.x*c+d.y*s)<a.z+.08&&abs(d.y*c-d.x*s)<a.w+.08&&w.y<b.z+.08){
-   let ray=normalize(w-frame.eye.xyz);let off=length(cross(frame.me.xyz+vec3f(0.,.8,0.)-frame.eye.xyz,ray));
-   k=min(k,mix(1.,smoothstep(1.25,1.7,off+seed),b.w));
-  }
+  if(abs(d.x*c+d.y*s)<a.z+.1&&abs(d.y*c-d.x*s)<a.w+.1){k=b.w;}
  }
  return k;
 }
 fn nowhere(ix:u32)->vec4f{return vec4f(bitcast<f32>(0x7fc00000u|(ix&1u)));} // a corner that is no number takes its whole triangle away
-@vertex fn world(@builtin(vertex_index) ix:u32,@location(0) p:vec3f,@location(1) n:vec3f,@location(2) uv:vec2f,@builtin(instance_index) id:u32)->Ray{var v=bodyVertex(p,n,uv,id,false);if(opened(v.w,ix)){v.clip=nowhere(ix);}return v;}
+@vertex fn world(@location(0) p:vec3f,@location(1) n:vec3f,@location(2) uv:vec2f,@builtin(instance_index) id:u32)->Ray{return bodyVertex(p,n,uv,id,false);}
 @vertex fn mirrorWorld(@location(0) p:vec3f,@location(1) n:vec3f,@location(2) uv:vec2f,@builtin(instance_index) id:u32)->Ray{return bodyVertex(p,n,uv,id,true);}
 @fragment fn mirrorInk(i:Ray)->@location(0) vec4f{
  let k=u32(i.dye.w);
@@ -1074,11 +1250,75 @@ fn nowhere(ix:u32)->vec4f{return vec4f(bitcast<f32>(0x7fc00000u|(ix&1u)));} // a
  let t=i.dye.rgb*mix(frame.shade.rgb,frame.key.rgb,.14+.72*max(0.,dot(frame.sun.xyz,i.n)));
  return vec4f(select(t+i.lamps,vec3f(1.,.52,.11),i.dye.w==5.||i.dye.w==13.),1.);
 }
+// The plain colour of a built thing: its tint times the mean of its sheet.
+fn plainOf(k:u32,dye:vec3f,uv:vec2f)->vec3f{
+ var shade=dye;
+ if(k==2u||k==38u||k==23u||k==7u){return vec3f(.67,.66,.70);}
+ if(k==20u){return mix(vec3f(1.),dye,.27)*textureSampleLevel(stock,coreRepeat,vec2f(.25),3,8.).rgb;}
+ if(k==9u||k==10u||k==12u){return vec3f(.55,.42,.40);}
+ let plaster=k==21u||k==27u||k==22u||k==32u||k==25u;
+ if(plaster||k==40u||k==29u||k==3u||k==26u||k==0u){shade*=vec3f(1.19,1.23,1.29);}
+ if(plaster){shade=mix(shade,vec3f(1.05,1.07,1.13),.24);}
+ return shade*textureSampleLevel(mineral,coreRepeat,uv*.25,select(select(0,1,k==22u||k==32u),2,k==25u),7.).rgb;
+}
+@fragment fn farBlock(i:Ray)->@location(0) vec4f{return laid(plainOf(u32(i.dye.w),i.dye.rgb,i.uv),i.w,normalize(i.n),i.uv,1.);}
+@fragment fn farLand(i:Surface)->@location(0) vec4f{return laid(plainLand(i),i.w,normalize(i.n.xyz),i.w.xz,0.);}
+@fragment fn farTwig(a:Twig)->@location(0) vec4f{return laid(plainLeaf(a),a.w,a.n,a.w.xz,1.);}
+fn plainLand(i:Surface)->vec3f{
+ let a=mineralNo(i.material&15u);let b=mineralNo((i.material>>4u)&15u);let v=i.uv*.25;
+ let one=select(vec3f(.74,.70,.65),textureSampleLevel(rocks,coreRepeat,v,max(a,0),7.).rgb,a>=0);
+ let two=select(one,textureSampleLevel(rocks,coreRepeat,v,max(b,0),7.).rgb,b>=0);
+ let c=mix(one,two,i.n.w)*i.tint.rgb;
+ let sand=i32(land.sky.w);if(sand<0){return c;}
+ let weight=mix(select(0.,1.,i32(i.material&15u)==sand),select(0.,1.,i32((i.material>>4u)&15u)==sand),i.n.w);
+ return mix(c,vec3f(.96,.86,.76),weight);
+}
+fn plainLeaf(a:Twig)->vec3f{
+ let kind=a.kind&7u;var g=vec3f(.36,.47,.22);
+ if(kind==2u){g=vec3f(.24,.35,.24);}if(kind==3u){g=vec3f(.80,.26,.12);}if(kind==5u){g=vec3f(.52,.43,.28);}
+ return g*mix(.85,1.15,a.leaf.y);
+}
+struct Draft{@builtin(position) pos:vec4f}
+@group(1) @binding(0) var draft:texture_2d<f32>;
+// The outline of the distance: where a thing ends before something farther.
+// 1/distance is straight across a plane, so open ground draws nothing.
+@fragment fn farOutline(@builtin(position) p:vec4f)->@location(0) vec4f{
+ let edge=vec2i(textureDimensions(draft))-1;let at=vec2i(p.xy);
+ let q=p.xy;
+ // Colours meet along a torn brush edge, not along the sides of triangles.
+ let curl=noise4(q*.043).rg+.55*noise4(q*.131+17.).gb-.775;
+ let c0=textureLoad(draft,at,0);
+ if(c0.a==0.){return c0;}
+ let e0=c0.a*c0.a;
+ var c=c0.rgb;
+ let moved=textureLoad(draft,clamp(at+vec2i(curl*select(1.2,24.,(u32(c0.b*255.+.5)&1u)==0u)),vec2i(0),edge),0);
+ if(abs(moved.a-c0.a)<.03){c=moved.rgb;}
+ let hand=noise4(q*.021+vec2f(5.,53.)).rg;let nib=noise4(q*.11+71.).r;
+ let r=1.1+1.5*hand.r+.6*nib;
+ var line=0.;
+ for(var i=0;i<4;i++){
+  let a=f32(i)*.7853982;let o=vec2f(cos(a),sin(a));
+  for(var ring=0;ring<2;ring++){
+   let v=vec2i(round(o*(r+f32(ring)*.8-.4)));
+   let x=textureLoad(draft,clamp(at+v,vec2i(0),edge),0).a;let y=textureLoad(draft,clamp(at-v,vec2i(0),edge),0).a;
+   let gap=2.*e0-x*x-y*y;
+   line+=smoothstep(.10,.22,gap/e0)*.25;
+  }
+ }
+ let d=100./max(e0,1e-5);
+ let broken=smoothstep(.27,.36,hand.g+.22*(nib-.5));
+ let ink=mix(pal.line.rgb,frame.fog.rgb*.62,.12+.60*smoothstep(180.,2600.,d));
+ return vec4f(mix(c,ink,min(1.,line*1.7)*broken*(1.-.85*smoothstep(700.,4000.,d))),c0.a);
+}
 @fragment fn timber(i:Ray)->@location(0) vec4f{
+ takeSide(i.w);
+ if(takeFar(i.w)){return distant(plainOf(u32(i.dye.w),i.dye.rgb,i.uv),i.w,normalize(i.n),i.uv);}
  let shade=i.dye.rgb*vec3f(1.19,1.23,1.29);
  return surfaceAt(Surface(i.clip,i.w,vec4f(normalize(i.n),0.),i.uv,vec4f(shade,0.),0u,0.),7u);
 }
 @fragment fn surface(i:Ray)->@location(0) vec4f{
+ takeSide(i.w);
+ if(takeFar(i.w)){return distant(plainOf(u32(i.dye.w),i.dye.rgb,i.uv),i.w,normalize(i.n),i.uv);}
  let k=u32(i.dye.w);let w=i.w;let n=normalize(i.n);let seed=i.form.z;
  if(k==15u){return vec4f(air(pal.c0.rgb,w),1.);}
  var shade=i.dye.rgb;
@@ -1102,15 +1342,19 @@ fn nowhere(ix:u32)->vec4f{return vec4f(bitcast<f32>(0x7fc00000u|(ix&1u)));} // a
  return surfaceAt(page,select(7u,8u,emit));
 }
 @fragment fn sprout(i:Ray)->@location(0) vec4f{
+ takeSide(i.w);
+ if(takeFar(i.w)){return distant(plainOf(u32(i.dye.w),i.dye.rgb,i.uv),i.w,normalize(i.n),i.uv);}
  let k=u32(i.dye.w);let w=i.w;let n=normalize(i.n);let seed=i.form.z;
   let gain=gardenGain(w,n,select(frame.mode.z,0.,clearSky)*1.7+.61*select(frame.mode.y,0.,clearSky));
   if(k==41u){return grassPigment(Vein(i.clip,w,n,vec4f(i.uv,0.,seed),gain));}
   return leafPigment(Vein(i.clip,w,n,vec4f(i.uv.y*2.-1.,i.uv.x-.5,.35,seed),gain));
 
 }
-// Paint-only façade route. No clothes, street details, cut,
-// paper conversion or reflected-water work lives in this shader.
+// Façade route: no clothes, street details or reflected water. Built three
+// times: paint only, ink only, and with the torn edge between the two.
 @fragment fn lime(i:Ray)->@location(0) vec4f{
+ takeSide(i.w);
+ if(takeFar(i.w)){return distant(plainOf(u32(i.dye.w),i.dye.rgb,i.uv),i.w,normalize(i.n),i.uv);}
  let k=select(u32(i.dye.w),washCode,washCode!=0u);let w=i.w;let n=normalize(i.n);
  let uv=i.uv*.25;
  let base=mix(i.dye.rgb*vec3f(1.19,1.23,1.29),vec3f(1.05,1.07,1.13),.24);
@@ -1133,10 +1377,16 @@ fn nowhere(ix:u32)->vec4f{return vec4f(bitcast<f32>(0x7fc00000u|(ix&1u)));} // a
  let local=coreLamp(w,n,vec3f(.97053));
  let paint=layPigment(al,n,field.r,field.g,f32(lip),0.,foundation(w),local,
     frame.sun.xyz,frame.key.rgb,frame.shade.rgb,frame.deep.rgb,frame.mode.y,frame.mode.z);
- let c=pressPigment(vec3f(paint.colour),vec3f(paint.tone),mark,relief.a,f32(lip),0.,pal.line.rgb);
- return vec4f(air(c,w),1.);
+ var c=vec3f(paint.colour);
+ if(rent>-.03){c=pressPigment(vec3f(paint.colour),vec3f(paint.tone),mark,relief.a,f32(lip),0.,pal.line.rgb);}
+ if(rent>=.62){return vec4f(air(c,w),1.);}
+ var drawing=c;
+ if(rent<.03){drawing=paperInk(w,vec3f(paint.colour),al,f32(paint.strength)*(.55+.45*max(0.,dot(frame.sun.xyz,n))),vec3f(paint.local),mark,1u);}
+ return vec4f(air(stitchAt(c,drawing,w,rent),w),1.);
 }
 @fragment fn facade(i:Ray)->@location(0) vec4f{
+ takeSide(i.w);
+ if(takeFar(i.w)){return distant(plainOf(u32(i.dye.w),i.dye.rgb,i.uv),i.w,normalize(i.n),i.uv);}
  let k=u32(i.dye.w);let w=i.w;let n=normalize(i.n);let seed=i.form.z;
  if(k==15u){return vec4f(air(pal.c0.rgb,w),1.);}
  var shade=i.dye.rgb;
@@ -1160,6 +1410,8 @@ fn nowhere(ix:u32)->vec4f{return vec4f(bitcast<f32>(0x7fc00000u|(ix&1u)));} // a
  }
 }
 @fragment fn slabPaint(i:Ray)->@location(0) vec4f{
+ takeSide(i.w);
+ if(takeFar(i.w)){return distant(plainOf(u32(i.dye.w),i.dye.rgb,i.uv),i.w,normalize(i.n),i.uv);}
  let k=u32(i.dye.w);let w=i.w;let n=normalize(i.n);let seed=i.form.z;
  if(k==15u){return vec4f(air(pal.c0.rgb,w),1.);}
  var shade=i.dye.rgb;
@@ -1187,7 +1439,7 @@ struct Line{
  @location(0) w:vec3f,@location(1) attr:vec3f
 }
 @vertex fn stroke(@builtin(instance_index) index:u32,@builtin(vertex_index) ix:u32)->Line{
- let idx=order[index-2097152u];let h=original[idx>>8u];let e=edges[idx&255u];
+ let idx=order[index-2097152u];let h=shown(original[idx>>8u]);let e=edges[idx&255u];
  let a=animateBody(h,e.a.xyz);let b=animateBody(h,e.b.xyz);
  let look=frame.eye.xyz-(a+b)*.5;
  let f1=dot(normal(h,e.u.xyz),look)>0.;
@@ -1222,7 +1474,7 @@ struct Line{
    if(size.y>.5&&size.x>.5&&size.z>.12){keep=keep||rim;}
    if(h.x.w==33.){keep=front;}
  }else if(!silhouette&&thin<.085){keep=false;}
- if(small||!keep||depth>min(35.,l*38.+4.)){return Line(vec4f(2,2,2,1),a,vec3f(0.));}
+ if(small||!keep||depth>min(FAR1,l*38.+4.)){return Line(vec4f(2,2,2,1),a,vec3f(0.));}
  let force=select(mix(.32,1.,smoothstep(.18,1.35,l))*mix(.56,.82,smoothstep(.032,.2,thin)),.76,slab);
  let seed=vec2f(fract(dot(a,vec3f(.196,.37,14.01)))*73.+.817,select(force,.49,tread));
  if(!f1&&!f2){return Line(vec4f(2,2,2,1),a,vec3f(0.));}
@@ -1239,7 +1491,7 @@ struct Line{
  let pr=vec2f(-s.y,s.x)/max(.0001,length(s));
  let end=min(x+over,len+over-x)/max(over*3.,.02*D);
  let rand=noise4(vec2f(x*3.96+seed.x*17.,seed.x*5.3)).r;
- var width=select(1.25,5.75,frame.edition.y>1.)*frame.screen.z*seed.y*select(.62,1.25,f1!=f2)*clamp(6.5/D,.42,1.7)*(.44+1.12*rand)*mix(.25,1.,smoothstep(0.,1.,end));
+ var width=select(1.25,6.65,frame.edition.y>1.)*frame.screen.z*seed.y*select(.62,1.25,f1!=f2)*clamp(6.5/D,.42,1.7)*(.44+1.12*rand)*mix(.25,1.,smoothstep(0.,1.,end));
  var off=(noise4(vec2f(x*2.7+93.+seed.x*17.,seed.x*5.3)).r-.5)*1.52*frame.screen.z*clamp(6./D,.3,1.3);
  let upright=(section||h.x.w==22.||h.x.w==21.||h.x.w==27.)&&abs(dir.y)>.98&&frame.edition.y>1.&&D<9.;
  let near=select(0.,1.-smoothstep(5.,9.,D),upright);
@@ -1250,19 +1502,26 @@ struct Line{
    width=mix(width,min(width,cap),near);
    off=mix(off,(bend.x*1.36+(rand-.5)*.57)*frame.screen.z,near);
  }
- let tear=torn(p,(noise4(p.xy*2.7+p.z).r-.5)*.5);width*=tear;
- let t=(f32(ix%2u)*2.-1.)*(width*.5+.75)*step(.02,tear);
+ let t=(f32(ix%2u)*2.-1.)*(width*.5+.75);
  P=vec4f(P.xy+pr*(off+t)*2./frame.screen.xy*P.w,P.zw);
  return Line(P,p,vec3f(t,width*.5,select(select(.98,-1.,tread),3.+near,upright)));
 }
 @fragment fn outline(i:Line)->@location(0) vec4f{
- let fade=smoothstep(9.,31.,distance(frame.eye.xyz,i.w))*.61;
+ takeSide(i.w);let mist=mix(vec3f(.40),frame.fog.rgb*.62,here);let nibInk=mix(vec3f(.045,.04,.055),pal.line.rgb,here);
+ let reach=distance(frame.eye.xyz,i.w);let fade=smoothstep(12.,37.,reach)*.36+.18*smoothstep(60.,150.,reach);
+ let leave=1.-smoothstep(FAR0+5.,FAR1-3.,reach);
+ if(i.attr.z>4.5){
+  let grain=noise4((i.w.xy+i.w.z*vec2f(.81,.37))*1.76);
+  let broken=smoothstep(.04,.31,grain.r+.12*grain.g);
+  let cover=clamp(i.attr.y*(.69+.66*grain.b)-abs(i.attr.x)+.5,0.,1.);
+  return vec4f(mix(nibInk,mist,fade*.86),cover*broken*leave);
+ }
  if(frame.edition.y>1.&&i.attr.z<3.){
    let grind=noise4((i.w.xy+i.w.z*.69)*5.87);
    if(grind.r<.23){discard;}
  }
  let white=select(0.,.78,frame.edition.x!=0.&&select(frame.mode.z,0.,clearSky)>.7&&i.w.y>1.);
- let ink=mix(pal.line.rgb,vec3f(.99,.971,.926)*select(i.attr.z,.98,i.attr.z>=3.),white);
+ let ink=mix(nibInk,vec3f(.99,.971,.926)*select(i.attr.z,.98,i.attr.z>=3.),white);
  let dry=noise4((i.w.xy+i.w.z*.69)*5.87).r;
  var taper=select(smoothstep(.22,.32,dry),smoothstep(.34,.66,dry),i.attr.z<0.);
  if(i.attr.z>=3.){
@@ -1276,7 +1535,7 @@ struct Line{
    taper=mix(taper,broken*swell,i.attr.z-3.);
  }
  let depth=distance(frame.eye.xyz,i.w);
- return vec4f(mix(ink,mix(frame.fog.rgb*.62,vec3f(.42),white),fade),clamp(i.attr.y*taper-abs(i.attr.x)+.5,0.,1.));
+ return vec4f(mix(ink,mix(mist,vec3f(.42),white),fade),leave*clamp(i.attr.y*taper-abs(i.attr.x)+.5,0.,1.));
 }
 // ---
 struct Billboard{ @builtin(position) pos:vec4f, @location(0) uv:vec2f, @location(1) w:vec3f, @location(2) info:vec2f }
@@ -1289,9 +1548,11 @@ fn card(w:vec3f,vertex:u32,size:vec2f,bias:f32,info:vec2f)->Billboard{
 @vertex fn lampCard(@builtin(vertex_index) v:u32,@builtin(instance_index) index:u32)->Billboard{
  let i=index;
  let w=frame.lamps[i].xyz;
+ if(gone(w)>.5){return Billboard(vec4f(2,2,2,1),vec2f(0.),w,vec2f(0.));}
  return card(w,v,vec2f(select(1.12,1.55,index<2u)),.004,vec2f(f32(i),0.));
 }
 @fragment fn halo(i:Billboard)->@location(0) vec4f{
+ takeSide(i.w);
  let q=i.uv;let t=frame.eye.w;
  let rough=noise4(q*4.8+vec2f(t*.25,t*-.39)+i.info.x).rg-.5;
  let r=length(q+rough*.034);
@@ -1304,11 +1565,38 @@ fn card(w:vec3f,vertex:u32,size:vec2f,bias:f32,info:vec2f)->Billboard{
  let hue=select(frame.lampRGB[u32(i.info.x)].rgb,vec3f(1.,.44,.095),i.info.x>2.);
  let flicker=.94+.038*sin(t*2.1+i.info.x)+.029*sin(t*3.81+i.w.x);
  let ignite=frame.lampRGB[u32(i.info.x)].w;
- let power=(.025+.70*ignite+.48*select(frame.mode.y,0.,clearSky)-.25*select(frame.mode.z,0.,clearSky)*select(frame.mode.y,0.,clearSky))*mix(.77,1.,select(frame.mode.x,1.,clearSky));
+ let power=(.025+.70*ignite+.48*select(frame.mode.y,0.,clearSky)-.25*select(frame.mode.z,0.,clearSky)*select(frame.mode.y,0.,clearSky))*mix(.77,1.,here);
  return vec4f(stitch(hue,mix(vec3f(.71),hue,.28),i.w)*flicker*pigment,power);
 }
 // Outermost crests receive a hull, never the diagonals inside a roof.
 // Reject every covered sample against the exact sky depth.
+// Expand the actual silhouette by a fixed nib in metres per pixel. Scale
+// each local axis separately so a spindle and a rounded pot both take ink.
+@vertex fn shell(@builtin(vertex_index) ix:u32,@location(0) p:vec3f,@builtin(instance_index) index:u32)->Line{
+ let h=instance(index);let w=animateBody(h,p);
+ let d=distance(frame.eye.xyz,w);
+ let span=vec3f(length(h.x.xyz),length(h.y.xyz),length(h.z.xyz));
+ let size=max(span.x,max(span.y,span.z));
+ let pressure=min(1.,size*117./max(.1,d))*(1.-smoothstep(17.,26.,d));
+ let nib=select(.67,1.51,frame.edition.y>1.)*frame.screen.z*pressure*clamp(6.6/max(.1,d),.47,1.28);
+ let grain=noise4((p.xy+p.z*vec2f(.8,.41))*3.7+h.o.xz*.825).r;
+ let scale=(1.+(grain-.5)*.81)*nib*2.*length(frame.invVP[1].xyz)/frame.screen.y;
+ let s=1.+min(vec3f(.42),2.*scale*d/max(span,vec3f(.025)));
+ var P=frame.viewProj*vec4f(animateBody(h,p*s),1.);
+ // Keep the original painted face in front, even along a slanted plane.
+ let eyeDepth=(frame.viewProj*vec4f(animateBody(h,vec3f(0.)),1.)).w;
+ P.z=max(P.z+min(.12,scale*2.5),P.w*(1.00007143-1.00007143/max(.1,eyeDepth+size*.17)));
+ if(pressure<.01){P=nowhere(ix);}
+ let pos=(p.xy+p.z*vec2f(.67,.46))*min(vec2f(3.),span.xy)+h.o.xz;
+ return Line(P,w,vec3f(pos,pressure));
+}
+@fragment fn shellInk(i:Line)->@location(0) vec4f{
+ takeSide(i.w);
+ let bristle=noise4(i.attr.xy*6.37).rg;
+ let load=smoothstep(.277,.411,bristle.r*.8+bristle.g*.2);
+ let fade=smoothstep(9.,28.,distance(frame.eye.xyz,i.w));
+ return vec4f(mix(mix(vec3f(.04,.035,.05),pal.line.rgb*.74,here),mix(vec3f(.36),frame.fog.rgb*.50,here),fade*.56),i.attr.z*load);
+}
 @vertex fn crest(@builtin(vertex_index) ix:u32,@location(0) p:vec3f,@location(1) n:vec3f,@builtin(instance_index) index:u32)->Line{
  let h=instance(index);
  let w=animateBody(h,p);let d=length(frame.eye.xyz-w);
@@ -1324,16 +1612,15 @@ fn card(w:vec3f,vertex:u32,size:vec2f,bias:f32,info:vec2f)->Billboard{
  let delta=(P.xy*Q.w-Q.xy*P.w)*frame.screen.xy;
  let r=max(length(delta),.0001);
  let ink=5.75*frame.screen.z*clamp(6.5/d,.42,1.3)*(.6+.8*noise4((p.xy+p.z)*10.24).r);
- let spread=delta/r*min(ink,.16*r/max(.01,Q.w*P.w))*smoothstep(.0,.35,P.w)*(1.-smoothstep(68.,90.,d));
+ let spread=delta/r*min(ink,.16*r/max(.01,Q.w*P.w))*smoothstep(.0,.35,P.w)*(1.-smoothstep(FAR0,FAR1-5.,d));
  P=vec4f(P.xy+spread*2./frame.screen.xy*P.w,P.w,P.w);
- if(opened(w,ix)){P=nowhere(ix);}
  return Line(P,w,vec3f(0.,2.,.96));
 }
 // The same falling ink as garden. A scrolling neighbourhood replaces the
 // street's fixed ceiling. A given drop stays put when the camera travels.
 @vertex fn rainVertex(@builtin(instance_index) index:u32,@builtin(vertex_index)i:u32)->Vein{
  let a=textureLoad(coreNoise,vec2i(i32(index%256u),i32(index/256u)),0);
- let t=frame.eye.w;let ink=1.-select(frame.mode.x,1.,clearSky);
+ let t=frame.eye.w;let ink=1.-frame.mode.x;
  let fall=fract((a.z*9.+t*(7.6+5.4*a.w))/9.)*9.;
  let lean=.145+.039*sin(t*.71+a.x*4.);
  let delta=vec2f(a.x*15.-7.5+fall*lean,a.y*12.7-7.5);
@@ -1366,7 +1653,7 @@ fn card(w:vec3f,vertex:u32,size:vec2f,bias:f32,info:vec2f)->Billboard{
  let color=mix(mix(vec3f(1.,.88,.54),vec3f(.87,.91,1.),select(frame.mode.y,0.,clearSky)),vec3f(1.,.57,.14),a.n.x);
  let ink=mix(vec3f(.09,.071,.122),vec3f(.99),select(1.,smoothstep(.24,.48,q.x+.11*q.y),rain));
  var alpha=a.n.z*mask;
- if(!rain&&select(frame.mode.y,0.,clearSky)<.5){alpha*=.26+.74*sunlight(a.w,vec3f(0,1,0));}
+ if(!rain&&select(frame.mode.y,0.,clearSky)<.5){alpha*=.075+.925*sunlight(a.w,vec3f(0,1,0));}
  return vec4f(stitch(color,ink,a.w),alpha);
 }
 
@@ -1413,7 +1700,11 @@ fn rockPaint(i:Surface)->vec4f{
  return mix(l,r,smoothstep(.35,.65,k));
 }
 @fragment fn landPaint(i:Surface)->@location(0) vec4f{
+ takeSide(i.w);
  let n=normalize(i.n.xyz);let w=i.w;let up=smoothstep(.45,.75,n.y);
+ if(takeFar(w)){
+  return distant(plainLand(i),w,n,w.xz);
+ }
  let relief=rockPaint(i);let al=relief.rgb*i.tint.rgb;
  let mark=textureSample(press,coreRepeat,i.uv*.25+i.ignite*.37);
  let layer=mineralNo(select(i.material&15u,(i.material>>4u)&15u,i.n.w>.5));
@@ -1426,7 +1717,7 @@ fn rockPaint(i:Surface)->vec4f{
  // The local light frustum covers 58 m. Retire its receiver before
  // oblique, distant hills can project through its sides.
  var field=vec4f(1.);
- if(far<28.){field=mix(settled(w,n),field,smoothstep(20.,28.,far));}
+ if(far<90.){field=mix(settled(w,n),field,smoothstep(24.,85.,far));}
  let deposited=layPigment(al,n,field.r,i.tint.a*field.g,lip,up,0.,vec3f(0.),
     frame.sun.xyz,frame.key.rgb,frame.shade.rgb,frame.deep.rgb,frame.mode.y,frame.mode.z);
  var c=vec3f(deposited.colour);
@@ -1434,19 +1725,35 @@ fn rockPaint(i:Surface)->vec4f{
    let pond=noise4(w.xz*1.5).r*.86+noise4(w.xz*3.7).g*.14+land.sky.y*.08;
    c=water(i,c,pond,al).colour;
  }
- let printed=pressPigment(c,vec3f(deposited.tone),mark,relief.a,lip,up,pal.line.rgb);
- if(frame.mode.x>=1.){return vec4f(air(printed,w),1.);}
- return vec4f(air(stitch(printed,paperInk(w,c,al,field.r,vec3f(0.),mark,2u),w),w),1.);
+ var printed=pressPigment(c,vec3f(deposited.tone),mark,relief.a,lip,up,pal.line.rgb);
+ printed*=soleContact(w);
+ if(rent>=9.){return vec4f(air(printed,w),1.);}
+ var drawing=printed;
+ if(rent<.03){
+  let grey=vec3f(dot(c,vec3f(.30,.56,.14)));let stone=vec3f(dot(al,vec3f(.29,.57,.14)));
+  drawing=paperInk(w,grey,stone,field.r,vec3f(0.),mark,2u)*soleContact(w);
+ }
+ return vec4f(air(stitchAt(printed,drawing,w,rent),w),1.);
 }
-@fragment fn grassPrint(a:Vein)->@location(0) vec4f{return grassPigment(a);}
+@fragment fn grassPrint(a:Vein)->@location(0) vec4f{
+ takeSide(a.w);
+return grassPigment(a);}
 @fragment fn river(i:Surface)->@location(0) vec4f{
+ takeSide(i.w);
  let q=i.uv+vec2f(0.,-.45*frame.eye.w);
  // Wind combs the reflected sky into long strokes. Foam belongs to the banks.
- let waves=noise4(q*vec2f(.54,3.8)).rg;
+ let still=smoothstep(.25,.9,max(fwidth(q.x)*.54,fwidth(q.y)*3.8));
+ let waves=mix(noise4(q*vec2f(.54,3.8)).rg,vec2f(.5)+.35*(noise4(q*vec2f(.021,.11)).rg-.5),still);
  let tint=i.tint.rgb*.784;
  let c=mix(vec3f(.08,.15,.17),tint,.48+.38*waves.r);
  let blue=c*mix(vec3f(1.),frame.shade.rgb,frame.mode.z);
- let waterInk=mix(water(i,c,1.,c).colour,blue,.54);
+ var waterInk=mix(water(i,c,1.,c).colour,blue,.64);
+ if(rent<9.){
+  // Black water, the mirror cut into it, and the crests left as paper.
+  let print=water(i,vec3f(.05),1.,vec3f(.05)).colour;
+  let cut=mix(vec3f(.035,.036,.05),print,smoothstep(.40,.58,waves.r));
+  waterInk=stitchAt(waterInk,mix(cut,vec3f(.93),smoothstep(.66,.70,waves.g)*.8),i.w,rent);
+ }
  let foam=smoothstep(.71,.81,waves.g*.71+i.tint.a*.29);
  let c0=air(mix(waterInk,pal.c0.rgb,foam*.81),i.w);
  let delta=i.w-frame.eye.xyz;
@@ -1455,7 +1762,7 @@ fn rockPaint(i:Surface)->vec4f{
  // The open sea meets the same low sky as the horizon shader.
  let sun=pow(max(dot(delta/reach,frame.sun.xyz)*.5+.5,0.),5.);
  let horizon=mix(pal.s1.rgb,frame.fog.rgb*1.04+frame.key.rgb*sun*.3,.92);
- return vec4f(mix(c0,horizon,smoothstep(310.,1200.,reach)*frame.mode.x),1.);
+ return vec4f(mix(c0,horizon,smoothstep(310.,1200.,reach)*here),1.);
 }
 struct Twig{@builtin(position) pos:vec4f,@location(0) w:vec3f,@location(1) n:vec3f,@location(2) leaf:vec4f,@location(3) @interpolate(flat) kind:u32}
 struct Sprig{@location(0) root:vec4f,@location(1) form:vec4f}
@@ -1480,9 +1787,25 @@ fn twigAt(b:Sprig,i:u32,sway:vec3f)->Twig{
  let n=normalize(face-flat0*bend*select(-1.,1.,j%6u<3u)*.0+vec3f(0,.5,0));
  return Twig(frame.viewProj*vec4f(p,1.),p,n,vec4f(v,hue,t),kind+select(0u,8u,j%6u>2u));
 }
+// Crowns are not solids. A branch crossing the fighter's line of sight
+// shrinks at its own root. Its original shape still casts a shadow.
+fn clearing(p:vec3f)->f32{
+ if(p.y<frame.me.y+2.2){return 1.;}
+ var k=1.;let v=p-frame.eye.xyz;let l=length(v);let ray=v/max(l,.01);
+ for(var j=0;j<2;j++){
+  let to=select(frame.me.xyz,frame.foe.xyz,j==1)+vec3f(0.,.9,0.)-frame.eye.xyz;
+  k*=mix(1.,max(smoothstep(1.2,2.,length(cross(to,ray))),smoothstep(0.,.8,l-length(to))),select(1.,frame.foe.w,j==1));
+ }
+ return k;
+}
 @vertex fn twig(b:Sprig,@builtin(vertex_index) i:u32)->Twig{
  let t=frame.eye.w;let g=sin(t*1.3+b.root.x*.3+b.root.z*.2)*.5+sin(t*2.9+b.root.x*.9+b.form.w*6.)*.3;
- return twigAt(b,i,vec3f(land.wind.x,0.,land.wind.y)*land.wind.z*(.10+.10*g));
+ var branch=b;let root=b.root.xyz+land.origin.xyz;branch.root.w*=clearing(root);
+ var grade=0u;
+ if(i<200u){let d=distance(root,frame.eye.xyz)+7.*fract(b.form.w*61.7);grade=max(i/100u,select(select(0u,1u,d>12.),2u,d>34.));}
+ else{grade=2u;}
+ let j=i%100u;if(j>=array<u32,3>(78u,42u,18u)[grade]){var none:Twig;none.pos=nowhere(i);return none;}
+ return twigAt(branch,grade*100u+j,vec3f(land.wind.x,0.,land.wind.y)*land.wind.z*(.10+.10*g));
 }
 @vertex fn twigShade(b:Sprig,@builtin(vertex_index) i:u32)->@builtin(position) vec4f{return frame.lightVP*vec4f(twigAt(b,i,vec3f(0.)).w,1.);}
 // ---
@@ -1491,7 +1814,7 @@ struct Blade{@location(0) root:vec4f,@location(1) form:vec4f}
  let d=distance((b.root.xyz+land.origin.xyz),frame.eye.xyz);
  // fewer and broader with distance, each shrinking away before it is left out
  let keep=clamp(1.25-d/land.wind.w,.10,1.);let seed=fract(b.form.w);let rank=fract(b.form.w*61.7);
- let grow=smoothstep(rank-.06,rank,keep)*step(.0001,b.root.w);
+ let grow=smoothstep(rank-.06,rank,keep)*step(.0001,b.root.w)*(1.-smoothstep(85.,128.,d));
  if(grow<=0.){return Vein(vec4f(2,2,2,1),vec3f(0),vec3f(0),vec4f(0),vec3f(1));}
  // eleven corners near, seven, then five far away
  let grade=i/100u;let j=i%100u;let last=array<u32,3>(6u,10u,4u)[grade];let y=f32(j/2u)/f32(last/2u);
@@ -1507,6 +1830,11 @@ struct Blade{@location(0) root:vec4f,@location(1) form:vec4f}
  return Vein(frame.viewProj*vec4f(w,1.),w,n,vec4f(l,0.,seed),mix(vec3f(1.),land.sea.yzw,.45+.9*hue));
 }
 @fragment fn twigPaint(a:Twig)->@location(0) vec4f{
+ takeSide(a.w);
+ if(takeFar(a.w)){
+  return distant(plainLeaf(a),a.w,a.n,a.w.xz);
+ }
+
  let kind=a.kind&7u;let hue=a.leaf.z;let d=distance(a.w,frame.eye.xyz);
  var g0=vec3f(.173,.275,.196);var g1=vec3f(.392,.533,.235);var g2=vec3f(.824,.8,.384);
  if(kind==2u){g0=vec3f(.12,.20,.19);g1=vec3f(.24,.37,.25);g2=vec3f(.52,.60,.36);}
@@ -1525,6 +1853,7 @@ struct Blade{@location(0) root:vec4f,@location(1) form:vec4f}
  let near=1.-smoothstep(9.,24.,d);
  c=mix(c,pal.line.rgb,(1.-smoothstep(.045,.045+px,edge))*.82*near);
  c=mix(c,g0*.7,(1.-smoothstep(.03,.03+px,x))*.6*near);
+ if(rent<9.){c=stitchAt(c,gardenNight(c*mix(1.,.59,frame.mode.z),a.w,kind==3u),a.w,rent);}
  return vec4f(air(c,a.w),1.);
 }
 struct Puff{@builtin(position) pos:vec4f,@location(0) uv:vec2f,@location(1) w:vec3f,@location(2) k:vec2f}
@@ -1536,6 +1865,7 @@ struct Puff{@builtin(position) pos:vec4f,@location(0) uv:vec2f,@location(1) w:ve
  return Puff(frame.viewProj*vec4f(q,1.),uv,q,vec2f(k,f32(j)));
 }
 @fragment fn sprayPaint(i:Puff)->@location(0) vec4f{
+ takeSide(i.w);
  let q=i.uv;let t=frame.eye.w;
  let d=length(q)+(noise4(q*4.2+i.k.y*13.+t*.21).r-.5)*.62+(noise4(q*11.+i.k.y*7.).g-.5)*.26;
  let env=smoothstep(0.,.18,i.k.x)*(1.-smoothstep(.45,1.,i.k.x));
@@ -1554,18 +1884,28 @@ struct Puff{@builtin(position) pos:vec4f,@location(0) uv:vec2f,@location(1) w:ve
  let x=mix(-over,len+over,select(f32(ix/2u)/8.,f32((ix-18u)/2u)/3.,ix>=18u));
  let p=a+dir*x;
  let D=length(frame.eye.xyz-p);
- let q=p+(frame.eye.xyz-p)/D*(.012+.0035*D);
+ let house=seed.x<0.;
+ let q=p+(frame.eye.xyz-p)/D*select(.012+.0035*D,.016+.00021*D,house);
  var P=frame.viewProj*vec4f(q,1.);
  let Q=frame.viewProj*vec4f(q+dir*.02*D,1.);
  let s=(Q.xy/Q.w-P.xy/P.w)*frame.screen.xy;
  let pr=vec2f(-s.y,s.x)/max(.0001,length(s));
  let end=min(x+over,len+over-x)/max(over*3.,.02*D);
  let rand=noise4(vec2f(x*3.96+seed.x*17.,seed.x*5.3)).r;
- let width=select(1.25,5.25,frame.edition.y>1.)*frame.screen.z*seed.y*select(.62,1.25,f1!=f2)*clamp(6.5/D,.42,1.7)*(.44+1.12*rand)*mix(.25,1.,smoothstep(0.,1.,end));
- let off=(noise4(vec2f(x*2.7+93.+seed.x*17.,seed.x*5.3)).r-.5)*1.52*frame.screen.z*clamp(6./D,.3,1.3);
+ var width=select(1.25,5.25,frame.edition.y>1.)*frame.screen.z*seed.y*select(.62,1.25,f1!=f2)*clamp(6.5/D,.42,1.7)*(.44+1.12*rand)*mix(.25,1.,smoothstep(0.,1.,end));
+ var off=(noise4(vec2f(x*2.7+93.+seed.x*17.,seed.x*5.3)).r-.5)*1.52*frame.screen.z*clamp(6./D,.3,1.3);
+ // A long roof keeps its line across the lagoon. Anchor the hand to the
+ // edge, not the camera. The ends taper over centimetres, not whole metres.
+ if(house){
+  let swell=.66+.62*rand;
+  let tip=.75+.25*smoothstep(0.,.26,min(x+over,len+over-x));
+  let nib=select(.79,1.56,frame.edition.y>1.)*seed.y*frame.screen.z;
+  width=nib*select(.66,1.,f1!=f2)*swell*tip*(1.+.32*(1.-smoothstep(20.,96.,D)));
+  off*=1.43;
+ }
  let t=(f32(ix%2u)*2.-1.)*(width*.5+.75);
  P=vec4f(P.xy+pr*(off+t)*2./frame.screen.xy*P.w,P.zw);
- return Line(P,p,vec3f(t,width*.5,select(.32+.54*rand,.98,f1!=f2)));
+ return Line(P,p,vec3f(t,width*.5,select(select(.32+.54*rand,.98,f1!=f2),5.,house)));
 }
 // A 8×8 torus of 4 m terrain stamps. The slot is a pure function of
 // the world coordinate; tags prevent old light leaking after eviction.
@@ -1620,11 +1960,16 @@ fn settled(w:vec3f,n:vec3f)->vec4f{
  let q=vec2f(f32(i&1u),f32(i>>1u))*2.-1.;
  let az=a.z*21.+t*(.42+.9*a.w);
  let unit=vec2f(cos(az),sin(az));
- let wing=(q.x*unit+q.y*vec2f(-unit.y,unit.x)*1.87)*(.0014+a.w*.0042);
+ // A sunlit fleck opens and closes as the face turns. Keep the same
+ // trajectory and shade volume through dusk; thin out the extra dust.
+ let daylight=1.-frame.mode.z;
+ let glint=.5+.5*cos(az*2.+7.*a.y);
+ let wing=(q.x*unit+q.y*vec2f(-unit.y,unit.x)*1.87)*(.0014+a.w*.0042)*(1.+daylight*(.21+.32*glint));
  let clip=frame.viewProj*vec4f(w,1.);
  let extent=abs(w-frame.eye.xyz)/span;
  let fade=(1.-smoothstep(.36,.49,max(extent.x,max(extent.y,extent.z))))*smoothstep(.55,2.,clip.w);
- let amount=fade*frame.shift.w*(.14+.52*a.z);
+ let share=select(1.,daylight,index>=396u);
+ let amount=fade*frame.shift.w*share*(.14+.52*a.z+daylight*(.10+.47*glint));
  return Vein(vec4f(clip.xy+wing*vec2f(frame.screen.y/frame.screen.x,1.)*frame.viewProj[1].y,clip.zw),w,vec3f(0.,0.,amount),vec4f(q,0.,0.),vec3f(1.));
 }
 
@@ -1673,6 +2018,7 @@ fn walkPoint(a:Walker,id:u32)->FarInk{
  return frame.lightVP*vec4f(walkPoint(a,id).w,1.);
 }
 @fragment fn walkerInk(i:FarInk)->@location(0) vec4f{
+ takeSide(i.w);
  let n=normalize(i.n);
  let s=sunlight(i.w,n)*smoothstep(-.05,.34,dot(n,frame.sun.xyz));
  let edge=smoothstep(.15,.43,abs(dot(n,normalize(i.w-frame.eye.xyz))));

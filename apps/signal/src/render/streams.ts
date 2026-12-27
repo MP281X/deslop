@@ -14,8 +14,9 @@ import {
 	pipe
 } from 'effect'
 
-import {planBlockLayer} from './pack.ts'
-import type {BlockLayer, BlockRegions, BlockShapeInfo} from './pack.ts'
+import {Side} from './lying.ts'
+import {FIRST_WORD, planBlockLayer} from './pack.ts'
+import type {BlockLayer, BlockRegions, BlockShapeInfo, BlockSides, BlockSlot} from './pack.ts'
 import type {StretchLight} from './palette.ts'
 
 import {forRange, isFiniteNumber} from '#rules/math.ts'
@@ -153,6 +154,33 @@ export class DrawOrder {
 		this.words[at] = value
 		this.ends[slot] = Number.increment(at)
 	}
+
+	private swap(a: number, b: number) {
+		const word = this.words[a] ?? 0
+		this.words[a] = this.words[b] ?? 0
+		this.words[b] = word
+	}
+
+	// Sorts a slot into what is paint, what lies across the rim of the ink, and what is ink.
+	part(slot: BlockSlot, rays: Float32Array, side: (x: number, y: number, z: number, radius: number) => number) {
+		const first = slot.begin - FIRST_WORD
+		const at = {across: first, end: first + slot.count, next: first}
+		while (at.next < at.end) {
+			const ray = (this.words[at.next] ?? 0) * 4
+			const lies = side(rays[ray] ?? 0, rays[Number.increment(ray)] ?? 0, rays[ray + 2] ?? 0, rays[ray + 3] ?? 0)
+			if (lies === Side.Ink) {
+				at.end = Number.decrement(at.end)
+				this.swap(at.next, at.end)
+			} else {
+				if (lies === Side.Paint) {
+					this.swap(at.next, at.across)
+					at.across = Number.increment(at.across)
+				}
+				at.next = Number.increment(at.next)
+			}
+		}
+		return {across: at.end - at.across, ink: first + slot.count - at.end, paint: at.across - first} satisfies BlockSides
+	}
 }
 
 function asBytes(source: ArrayBuffer | ArrayBufferView) {
@@ -164,6 +192,13 @@ type SheetEntry = {age: number; readonly index: number; name: Option.Option<stri
 
 export function isBlockLayer(layer: BlockLayer | TerrainLayer): layer is BlockLayer {
 	return Predicate.hasProperty(layer, 'chunks')
+}
+
+export function bindCorners(pass: GPURenderPassEncoder, layer: ResidentSlot['layers'][number]) {
+	pass.setVertexBuffer(0, layer.vertex.buffer, layer.vertex.offset, layer.vertex.size)
+	Option.map(layer.index, index => {
+		pass.setIndexBuffer(index.buffer, 'uint32', index.offset, index.size)
+	})
 }
 
 export function createStreams(options: {
@@ -260,7 +295,16 @@ export function createStreams(options: {
 			slot.values.set([body.wind[0], body.wind[1], Option.getOrElse(blow, Function.constant(0.42)), 26], 4)
 			slot.values.set([body.seaLevel, dry[0], dry[1], dry[2]], 8)
 			slot.values.set(
-				[Option.getOrElse(cover, Function.constant(0.5)), Option.getOrElse(wet, Function.constant(0))],
+				[
+					Option.getOrElse(cover, Function.constant(0.5)),
+					Option.getOrElse(wet, Function.constant(0)),
+					0,
+					pipe(
+						body.sheets,
+						Array.findFirstIndex(name => name === 'sand'),
+						Option.getOrElse(Function.constant(-1))
+					)
+				],
 				12
 			)
 			forRange(0, SHEET_SLOTS, idx => {

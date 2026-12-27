@@ -2,7 +2,7 @@
 import {Array, Function, Option, Predicate} from 'effect'
 
 import type {BlockDrip, BlockLayer} from '#render/pack.ts'
-import type {LightPalette, StretchLight} from '#render/palette.ts'
+import type {StretchLight} from '#render/palette.ts'
 import {isBlockLayer} from '#render/streams.ts'
 import type {StretchRenderBody, TerrainLayer} from '#render/streams.ts'
 import type {Vec3} from '#rules/math.ts'
@@ -22,11 +22,10 @@ export type StretchExtra = {readonly line: readonly Vec3[]}
 
 export type StretchBuildResult = {readonly body: StretchRenderBody; readonly extra: StretchExtra}
 
-export type StretchLightEncoded = Readonly<Partial<LightPalette>> & {
+export type StretchLightEncoded = {
 	readonly blow: number | undefined
 	readonly cover: number | undefined
 	readonly dry: Vec3 | undefined
-	readonly sun: Vec3 | undefined
 	readonly wet: number | undefined
 }
 
@@ -77,7 +76,6 @@ export function encodeStretchForWorker(built: StretchBuildResult): StretchBuildR
 			blow: Option.getOrUndefined(value.blow),
 			cover: Option.getOrUndefined(value.cover),
 			dry: Option.getOrUndefined(value.dry),
-			sun: Option.getOrUndefined(value.sun),
 			wet: Option.getOrUndefined(value.wet)
 		})
 	})
@@ -114,7 +112,6 @@ export function decodeStretchFromWorker(wire: StretchBuildResultEncoded): Stretc
 				blow: Option.fromUndefinedOr(wire.body.light.blow),
 				cover: Option.fromUndefinedOr(wire.body.light.cover),
 				dry: Option.fromUndefinedOr(wire.body.light.dry),
-				sun: Option.fromUndefinedOr(wire.body.light.sun),
 				wet: Option.fromUndefinedOr(wire.body.light.wet)
 			})
 	return {

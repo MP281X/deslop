@@ -11,7 +11,7 @@ import {LobbyClient, LobbyLink} from '#lobby/client.ts'
 import {Feeling, StartRecord} from '#lobby/contract.ts'
 import {Game} from '#rules/game.ts'
 import {createTestLand} from '#rules/land.ts'
-import {FRIENDS} from '#rules/wire.ts'
+import {FRIENDS, HZ} from '#rules/wire.ts'
 import {FightSound} from '#sound/fight.ts'
 import {StretchError} from '#stretch/loader.ts'
 
@@ -86,10 +86,12 @@ export const startFriends = Effect.fn('Lobby.startFriends')(function* (
 		},
 		tick(nowMs, readInput) {
 			link.tick(nowMs, readInput)
-			return pipe(
-				link.phone,
-				Option.flatMapNullishOr(phone => phone.shown[phone.slot]),
-				Option.map(actor => ({x: actor.x, y: actor.y, z: actor.z}))
+			return Option.flatMap(link.phone, phone =>
+				pipe(
+					phone.shown,
+					Array.get(phone.slot),
+					Option.map(actor => ({seconds: phone.now / HZ, x: actor.x, y: actor.y, z: actor.z}))
+				)
 			)
 		}
 	})
