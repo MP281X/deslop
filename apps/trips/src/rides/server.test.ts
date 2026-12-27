@@ -670,3 +670,23 @@ it.layer(ridesLayer)(test =>
 		})
 	)
 )
+
+it.layer(ridesLayer)(test =>
+	test.effect(
+		'a replacement booking detaches its old pass without taking another leg’s file',
+		Effect.fnUntraced(function* () {
+			const rides = yield* Rides
+			const other = ride('335', ['STN', 'BGY'], '2026-11-25T13:00', 'ONE')
+			MutableRef.set(next, Effect.succeed([pass('ONE', '1A'), other]))
+			const source = BookingSource.cases.read.make({source: TicketSource.cases.pdf.make({pdf: PDF}), walletPass: false})
+			yield* rides.save(USER, newShare(), Effect.succeed(source))
+			const before = yield* rides.list
+			yield* share([pass('TWO', '2B')])
+			const board = Option.getOrThrow(yield* Stream.runHead(rides.watch))
+			assert.deepStrictEqual(Array.map(board.rides, Struct.get('id')), Array.map(before, Struct.get('id')))
+			assert.deepStrictEqual(Array.map(board.documents, Struct.get('rideId')), [
+				Option.getOrThrow(Array.findFirst(before, item => item.number === '335')).id
+			])
+		})
+	)
+)

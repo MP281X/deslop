@@ -83,7 +83,7 @@ const layerActions = Layer.succeed(Handset, {
 	openDocument: openWallet,
 	previewDocument,
 	restoreActivities: Option.none(),
-	savedDocuments: Stream.empty,
+	savedDocuments: Stream.succeed([]),
 	ticketCodes: scanTicket
 })
 

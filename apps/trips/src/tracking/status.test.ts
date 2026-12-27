@@ -7,7 +7,7 @@ import {flightTracking, isDue, pickFlight} from './status.ts'
 
 import {stepOf} from '#journey/shared.ts'
 import {alertsOf} from '#push/policy.ts'
-import {RideId, Ride, Place, ProviderFlightId, Reservation} from '#rides/contract.ts'
+import {RideId, Ride, RideTracking, Place, ProviderFlightId, Reservation} from '#rides/contract.ts'
 import {checkEvery, gateAt} from '#rides/shared.ts'
 
 const ANSWER = Schema.decodeSync(FaFlight.fromFlightAware)({
@@ -298,4 +298,19 @@ it('ignores a newer check of a pre-takeoff snapshot, but accepts a real landing'
 		Option.some(unchanged)
 	)
 	assert.strictEqual(landed.state, 'landed')
+})
+
+it('stops asking for a train as soon as the operator confirms arrival', () => {
+	const now = DateTime.makeUnsafe('2026-10-28T15:40:00Z')
+	const train = Ride.make({
+		...Struct.pick(rideAt(DateTime.subtractDuration(now, '150 minutes')), Struct.keys(Ride.fields)),
+		live: Option.some(
+			Schema.decodeSync(RideTracking)({
+				checkedAt: DateTime.toEpochMillis(DateTime.subtractDuration(now, '5 minutes')),
+				state: 'arrived'
+			})
+		),
+		mode: 'train'
+	})
+	assert.isFalse(isDue(train, now, Option.none()))
 })

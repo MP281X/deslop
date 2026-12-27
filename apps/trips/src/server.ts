@@ -53,7 +53,7 @@ runApp({
 			handlers: Layer.mergeAll(
 				ActivitiesRpcs.toLayerHandler(
 					'activities.running',
-					Activities.useSync(activities => activities.running)
+					Rounds.useSync(rounds => rounds.running)
 				),
 				ridesHandlers
 			)

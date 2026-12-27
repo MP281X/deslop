@@ -200,10 +200,11 @@ export function makeTickets(disk: TicketDisk) {
 				yield* Effect.forEach(
 					ids,
 					id =>
-						at === MutableRef.get(epoch)
-							? Effect.ignore(fetch(id, read(id)), {log: 'Warn', message: TICKET_FAILED})
-							: Effect.void,
-					{concurrency: 1, discard: true}
+						Effect.ignore(at === MutableRef.get(epoch) ? fetch(id, read(id)) : Effect.void, {
+							log: 'Warn',
+							message: TICKET_FAILED
+						}),
+					{concurrency: 4, discard: true}
 				)
 			},
 			Effect.ignore({log: 'Warn', message: TICKET_FAILED})

@@ -180,7 +180,8 @@ export class Rides extends Context.Service<Rides>()('@deslop/trips/rides/server/
 			const writes = Array.filter(merged.rides, ride => !Equal.equals(stored[ride.id], ride))
 
 			yield* Effect.forEach(removed, ride => forget(ride.id), {concurrency: 1, discard: true})
-			if (Array.isReadonlyArrayNonEmpty(removed)) yield* documents.prune
+			yield* Effect.forEach(merged.detached, documents.forget, {concurrency: 1, discard: true})
+			if (removed.length + merged.detached.length > 0) yield* documents.prune
 			yield* Effect.forEach(
 				writes,
 				ride => (Record.has(stored, ride.id) ? rides.updateVoid(ride) : rides.insertVoid(ride)),

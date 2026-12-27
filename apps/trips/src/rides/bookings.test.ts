@@ -221,6 +221,14 @@ it('moves the seat with the coach a ticket prints, even when it prints none', ()
 
 it('replaces the reservation with one booked anew for the same flight, and keeps an e-ticket under a new code', () => {
 	const anew = booked('TWO')
+	const kept = ticket(pass('ONE', Option.some('3A')))
+	for (const share of [
+		[ticket(anew), kept],
+		[kept, ticket(anew)]
+	]) {
+		const batch = mergeBooking([kept], share)
+		assert.deepStrictEqual([batch.rides, batch.detached], [[kept], []])
+	}
 	assert.deepStrictEqual(
 		Array.map(upsert([ticket(pass('ONE', Option.some('3A')))], [ticket(anew)]), Struct.get('reservation')),
 		[anew]

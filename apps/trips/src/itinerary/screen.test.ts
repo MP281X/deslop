@@ -296,12 +296,17 @@ it('groups the trains of a travel day, with the next departure in progress and t
 	)
 })
 
-it('takes the next departure among overlapping activities, never guessing on a tie', () => {
+it('keeps a tap on its own day through overlaps and ties', () => {
 	const first = leg(BOOKED.id, at('11:00'))
 	const second = leg(RideId.make('44444444-0d0a-4a5e-9d8f-5b2a1c3d4e5f'), at('12:00'))
 	const board = itinerary([first, second], at('08:00'))
-	assert.deepStrictEqual(activityRide(board, second.id, at('08:00')), Option.some(first.id))
-	assert.deepStrictEqual(activityRide(board, first.id, at('09:30')), Option.some(second.id))
+	assert.deepStrictEqual(activityRide(board, second.id), Option.some(second.id))
+	assert.deepStrictEqual(activityRide(board, first.id), Option.some(first.id))
 	const tied = itinerary([first, leg(second.id, first.arrives)], at('08:00'))
-	assert.deepStrictEqual(activityRide(tied, first.id, at('08:00')), Option.none())
+	assert.deepStrictEqual(activityRide(tied, first.id), Option.some(first.id))
+	assert.deepStrictEqual(activityRide(itinerary([second], at('08:00')), first.id), Option.none())
+	assert.deepStrictEqual(
+		activityRide(itinerary(SAMPLE_DAY, rome('16:05')), RideId.make('a1000000-0000-4000-8000-000000002018')),
+		Option.some(RideId.make('a1000000-0000-4000-8000-000000009741'))
+	)
 })

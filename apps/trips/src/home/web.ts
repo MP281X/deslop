@@ -1,6 +1,6 @@
 import './layout.css'
 
-import {Array, Effect, Function, HashMap, MutableRef, Number, Option, String, Struct, pipe} from 'effect'
+import {Array, Effect, Function, MutableRef, Number, Option, String, Struct, pipe} from 'effect'
 
 import {Component, Mount} from 'effect/ui'
 import type {View} from 'effect/ui'
@@ -34,7 +34,9 @@ const RIM = 44
 // Whether this page stands where another day's lines just stood, as the trips travelled do for the ones to come.
 const TURNED = MutableRef.make(false)
 // How far down each side last stood, by all that stood there then, to go back to.
-const LEFT = MutableRef.make(HashMap.empty<string, readonly number[]>())
+const LEFT = MutableRef.make(Array.empty<{shape: string; tops: readonly number[]}>())
+// Back across a dozen recent selections, not every board revision since launch.
+const HISTORY = 12
 
 type TrackOptions = {readonly dashed?: boolean; readonly ink: string}
 function track<M>(h: WebHost<M>, options: TrackOptions) {
@@ -97,7 +99,16 @@ const HoldOpenRide = Mount.make('DeslopHoldOpenRide', {}, (lines: HTMLElement) =
 		return Array.join([`${innerWidth}`, idOf(opened()), ...rides], ' ')
 	}
 	function keep() {
-		MutableRef.update(LEFT, left => HashMap.set(left, shapeOf(), Array.map(sides(), Struct.get('scrollTop'))))
+		const shape = shapeOf()
+		const entry = {shape, tops: Array.map(sides(), Struct.get('scrollTop'))}
+		MutableRef.update(LEFT, left =>
+			pipe(
+				left,
+				Array.filter(item => item.shape !== shape),
+				Array.prepend(entry),
+				Array.take(HISTORY)
+			)
+		)
 	}
 	// The router may draw the new day before our popstate listener runs.
 	function leave(event: NavigateEvent) {
@@ -143,8 +154,9 @@ const HoldOpenRide = Mount.make('DeslopHoldOpenRide', {}, (lines: HTMLElement) =
 	}
 	// Where it stood before with all it shows now, if ever.
 	function goBack() {
-		const left = HashMap.get(MutableRef.get(LEFT), shapeOf())
-		Option.map(left, tops => Array.forEach(sides(), (side, at) => side.scrollTo({top: tops[at] ?? 0})))
+		const shape = shapeOf()
+		const left = Array.findFirst(MutableRef.get(LEFT), item => item.shape === shape)
+		Option.map(left, entry => Array.forEach(sides(), (side, at) => side.scrollTo({top: entry.tops[at] ?? 0})))
 		look()
 		return Option.isSome(left)
 	}
@@ -188,7 +200,7 @@ const HoldOpenRide = Mount.make('DeslopHoldOpenRide', {}, (lines: HTMLElement) =
 	})
 	const folds = new ResizeObserver(() => {
 		if (MutableRef.getAndSet(width, innerWidth) === innerWidth) return
-		MutableRef.set(LEFT, HashMap.empty())
+		MutableRef.set(LEFT, [])
 		const kept = MutableRef.get(looked)
 		// The one looked at may stand beside it, on the side that scrolls by itself.
 		Option.map(opened(), show)

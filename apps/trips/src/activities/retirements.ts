@@ -11,9 +11,6 @@ import {ACTIVITY_NAME, ChannelId, Retirement} from './contract.ts'
 import {PushError} from '#push/contract.ts'
 import {asPushError, asPushReadError, asPushSaveError} from '#push/server.ts'
 
-// A channel written down before its start is sent was never retired, so it carries the epoch where a retired one carries the time it was; that tells it from a started channel whose end Apple took, whose activity may be gone.
-export const UNSTARTED = DateTime.makeUnsafe(0)
-
 type RetryKey = typeof RetryKey.Type
 export const RetryKey = Schema.Tuple([Schema.Literals(['refresh', 'retire']), ChannelId])
 
@@ -25,7 +22,7 @@ export const retirements = Effect.gen(function* () {
 	const listRetirements = SqlSchema.findAll({
 		Request: Schema.Void,
 		Result: Retirement,
-		execute: () => sql`SELECT * FROM ${sql(Retirement.table)} ORDER BY retiredAt`
+		execute: () => sql`SELECT * FROM ${sql(Retirement.table)}`
 	})
 	const findRetirement = SqlSchema.findOneOption({
 		Request: ChannelId,
@@ -38,13 +35,13 @@ export const retirements = Effect.gen(function* () {
 		Result: Retirement,
 		execute: bundle => sql`
 				SELECT * FROM ${sql(Retirement.table)}
-				WHERE bundle = ${bundle} AND props IS NULL AND retiredAt = ${DateTime.toEpochMillis(UNSTARTED)}
+				WHERE bundle = ${bundle} AND action = 'unstarted'
 				LIMIT 1
 			`
 	})
 	const endSent = SqlSchema.void({
 		Request: ChannelId,
-		execute: channel => sql`UPDATE ${sql(Retirement.table)} SET props = NULL WHERE channel = ${channel}`
+		execute: channel => sql`UPDATE ${sql(Retirement.table)} SET action = 'delete' WHERE channel = ${channel}`
 	})
 	const forgetRetirement = SqlSchema.void({
 		Request: ChannelId,
@@ -68,7 +65,7 @@ export const retirements = Effect.gen(function* () {
 			// Read again, since the start may have saved the channel as an activity after the list was read.
 			const current = yield* asPushReadError(findRetirement(listed.channel))
 			if (Option.isNone(current)) return false
-			if (Option.isSome(current.value.props)) {
+			if (current.value.action === 'end') {
 				const answer = yield* apns.broadcast(
 					current.value.bundle,
 					current.value.channel,
