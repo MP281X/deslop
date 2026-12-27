@@ -60,7 +60,7 @@ export class Notice extends Schema.Class<Notice, {readonly brand: unique symbol}
 	// The browser session the notice is about is not news to the phone signed in with it.
 	except: Schema.OptionFromOptionalKey(SessionId).pipe(Schema.withConstructorDefault(Effect.succeedNone)),
 	id: NoticeId,
-	// News rather than an incident, such as a new chapter: told once and again whenever it changes, never withdrawn, and not told to a phone that registers later.
+	// News rather than an incident, such as a new chapter: told once and again whenever it changes, never withdrawn.
 	lasting: Schema.Boolean.pipe(Schema.withConstructorDefault(Effect.succeed(false))),
 	level: NoticeLevel.pipe(Schema.withConstructorDefault(Effect.succeed('active' as const))),
 	// The screen a tap opens, as the app's own URL path; the web serves the same path.

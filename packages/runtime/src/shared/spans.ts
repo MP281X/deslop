@@ -104,8 +104,11 @@ export const scopedSpans = Effect.gen(function* () {
 		span: options => {
 			const span = inner.span(options)
 			const end = span.end.bind(span)
-			span.end = () => {
-				MutableList.append(ends, end)
+			span.end = (_, headers) => {
+				// A body deadline interrupts the read. Keep an HTTP failure already known at the headers.
+				MutableList.append(ends, (at, read) =>
+					end(at, Exit.isFailure(read) && Exit.isFailure(headers) ? headers : read)
+				)
 			}
 			return span
 		}
