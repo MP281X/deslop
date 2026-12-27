@@ -19,8 +19,7 @@ import {
 } from 'effect'
 
 import {AsyncResult, Atom, AtomRegistry, AtomRpc} from 'effect/reactivity'
-import {RpcClientError} from 'effect/rpc'
-import {Command, Component, Router, Subscription, UiSchema} from 'effect/ui'
+import {Command, Component, Router, Subscription, UiSchema, Query, UiRpc} from 'effect/ui'
 
 import {chooseRow} from '@deslop/components/model'
 import {PaneRead} from '@deslop/components/panes'
@@ -51,16 +50,12 @@ const SETTLES = Duration.seconds(3)
 
 const PRESS = {press: TilePress, tile: TileId}
 
-export type WallRead = typeof WallRead.Type
-const WallRead = AsyncResult.Schema({
-	error: Schema.Union([
-		AuthError,
-		RpcClientError.RpcClientError,
-		Schema.declare(Cause.isNoSuchElementError),
-		WallError
-	]),
+class Tiles extends Query.StreamService<Tiles>()('Wall/Tiles', {
+	error: UiRpc.schemas({group: WallRpcs, tag: 'wall.watch'}).error,
 	success: Wall
-})
+}) {}
+export type WallRead = typeof WallRead.Type
+const WallRead = AsyncResult.Schema(Tiles)
 
 // Whether a page chooses how far back it looks.
 export type WallOptions = {readonly ranges: boolean}
@@ -93,16 +88,16 @@ const makeReads = Effect.fnUntraced(function* (options: WallOptions) {
 		)
 	)
 	// Over another range what is shown stays until its first answer.
-	const live = shell.stream(Client, (call, get) =>
+	const live = (yield* shell.stream(Client, Tiles, call =>
 		Stream.mapAccum(
-			call('wall.watch', {range: Option.fromUndefinedOr(get(rangeAtom))}),
+			call('wall.watch', {range: Option.fromUndefinedOr(registry.get(rangeAtom))}),
 			Option.none<Wall>,
 			(known, next) => {
 				const wall = Wall.joined(known, next)
 				return [Option.some(wall), [wall]]
 			}
 		)
-	)
+	))({})
 	yield* shell.connect(Client)
 	const settled = Effect.sync(() => Option.map(AsyncResult.value(registry.get(live)), wall => Wall.resting(wall)))
 	const saved = yield* deviceView(shell, Wall, WallRoute, read => Option.map(read(live), wall => Wall.kept(wall)))
@@ -114,7 +109,9 @@ const makeReads = Effect.fnUntraced(function* (options: WallOptions) {
 			),
 		look: (range: WallRange) =>
 			Effect.sync(() => {
+				if (registry.get(rangeAtom) === range) return
 				registry.set(rangeAtom, range)
+				registry.refresh(live)
 			}),
 		rangeAtom,
 		// The tiles left out as quiet while somebody looks. As they come nothing is held, so each answer lays the wall out anew; a connection found dead on waking has answered again by the end of it.

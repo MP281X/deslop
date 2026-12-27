@@ -40,7 +40,7 @@ it.effect(
 						recordFirstValue: () => Effect.void,
 						snapshot: {
 							app: 'opm',
-							hasSession: Effect.succeed(true),
+
 							origin: 'https://one.example',
 							storage: {
 								read: entry => Effect.sync(() => MutableHashMap.get(disk, entry)),

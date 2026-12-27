@@ -43,8 +43,9 @@ export type SnapshotStorage = {
 
 export type SnapshotHostOptions = {
 	readonly app: string
+	// Browser cookie only. Missing or unreadable iPhone credentials never retire the saved view or outbox.
+	readonly browserCookie?: Effect.Effect<boolean>
 	readonly clearFiles?: readonly Effect.Effect<void, SnapshotError>[]
-	readonly hasSession?: Effect.Effect<boolean, AuthError>
 	readonly origin: string
 	readonly storage: SnapshotStorage
 }
@@ -102,7 +103,7 @@ export function deviceSnapshots(host: SnapshotHostOptions) {
 					const copy = Option.getOrUndefined(Option.flatMap(yield* read('copy'), Schema.decodeOption(Text)))
 					if (Predicate.isUndefined(copy)) return Option.none()
 					if (copy.key.app !== host.app || copy.key.origin !== host.origin) return Option.none()
-					if (Predicate.isNotUndefined(host.hasSession) && copy.key.signOut && !(yield* host.hasSession)) {
+					if (Predicate.isNotUndefined(host.browserCookie) && copy.key.signOut && !(yield* host.browserCookie)) {
 						yield* clear
 						return Option.none()
 					}
@@ -160,7 +161,7 @@ export function liveCause(read: AsyncResult.Failure<unknown, unknown>) {
 	)
 }
 
-// One typed, presentation-only copy per app, shown while refreshing. The RPC atoms are authoritative and only their successful values earn a write.
+// One typed, presentation-only copy per app, shown while refreshing. The live queries are authoritative and only their successful values earn a write.
 export const deviceView = Effect.fnUntraced(function* <A, R extends {readonly _tag: string}>(
 	shell: Context.Service.Shape<typeof Shell>,
 	schema: Schema.Codec<A, unknown>,
@@ -201,7 +202,6 @@ export const deviceView = Effect.fnUntraced(function* <A, R extends {readonly _t
 		return Option.map(
 			select(
 				atom => {
-					get.addFinalizer(shell.watch(atom))
 					const result = get(atom)
 					return AsyncResult.isSuccess(result) ? Option.some(result.value) : Option.none()
 				},

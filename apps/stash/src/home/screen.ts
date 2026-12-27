@@ -1,6 +1,5 @@
 import {
 	Array,
-	Cause,
 	DateTime,
 	Duration,
 	Equal,
@@ -18,7 +17,6 @@ import {
 } from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
-import {RpcClientError} from 'effect/rpc'
 import {UiSchema} from 'effect/ui'
 import type {Component} from 'effect/ui'
 
@@ -31,23 +29,17 @@ import {AuthError} from '@deslop/runtime/shared/auth'
 import {Account} from '@deslop/runtime/shared/schema'
 import {WallRoute} from '@deslop/runtime/shared/wall'
 
-import {Action, List, Refused} from '#reads.ts'
+import {Action, List, Notes, Page, Refused} from '#reads.ts'
 import type {Run} from '#reads.ts'
 
-import {NoteId, NotePage, NoteTile, NotesError} from '#notes/contract.ts'
+import {NoteId, NotePage, NoteTile} from '#notes/contract.ts'
 import {captureTarget} from '#notes/shared.ts'
 import {sourceMark, titleOf} from '#tiles/shared.ts'
 import type {SourceMark} from '#tiles/shared.ts'
 
 const NOTHING = NotePage.make({note: '', shapes: {}})
 
-const ReadError = Schema.Union([
-	AuthError,
-	NotesError,
-	RpcClientError.RpcClientError,
-	Schema.declare(Cause.isNoSuchElementError)
-])
-const ReadPage = AsyncResult.Schema({error: ReadError, success: NotePage})
+const ReadPage = AsyncResult.Schema(Page)
 
 type Saved = typeof Saved.Type
 // What a tile stands for: a note, or a share the phone still holds.
@@ -65,7 +57,7 @@ export const Model = Schema.Struct({
 	last: Schema.Option(TileId),
 	// The pictures the page could not draw, by their key: they stand aside until they are tried again.
 	lost: Schema.Array(Schema.String),
-	notes: AsyncResult.Schema({error: ReadError, success: List}),
+	notes: AsyncResult.Schema(Notes),
 	// What the saves opened, and those a swipe from them, say.
 	pages: Schema.Record(NoteId, ReadPage),
 	problem: Schema.OptionFromUndefinedOr(Schema.String),

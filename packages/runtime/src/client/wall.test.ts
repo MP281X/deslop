@@ -44,7 +44,7 @@ it('lights the range of the wall still drawn while its server is away, else the 
 			})
 		]
 	})
-	assert.strictEqual(rangeShown(AsyncResult.success(month), '7d'), '30d')
-	assert.strictEqual(rangeShown(AsyncResult.success(month, {waiting: true}), '7d'), '7d')
+	assert.strictEqual(rangeShown(AsyncResult.success(month, {waiting: true}), '7d'), '30d')
+	assert.strictEqual(rangeShown(AsyncResult.success(month), '7d'), '7d')
 	assert.strictEqual(rangeShown(AsyncResult.initial(), '7d'), '7d')
 })

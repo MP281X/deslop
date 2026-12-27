@@ -2,7 +2,7 @@ import {Array, Number, Option, Predicate, String, pipe} from 'effect'
 
 // An app can position a primitive but cannot set its appearance, even with a system colour.
 const LAYOUT =
-	/^(?:--layout-[\w-]+|display|position|inset(?:-[a-z-]+)?|top|right|bottom|left|z-index|box-sizing|(?:min-|max-)?(?:width|height|inline-size|block-size)|aspect-ratio|(?:align|justify|place)-(?:items|content|self)|(?:grid|flex|overflow|overscroll-behavior|scroll-snap|container|object|padding|margin|scroll-margin|scroll-padding)(?:-[a-z-]+)?|order|(?:row-|column-)?gap|scrollbar-width|pointer-events|touch-action|user-select|direction|reading-flow|visibility|white-space|text-align|text-overflow|scale|translate|transform|view-transition-name)$/u
+	/^(?:--layout-[\w-]+|display|position|inset(?:-[a-z-]+)?|top|right|bottom|left|z-index|box-sizing|(?:min-|max-)?(?:width|height|inline-size|block-size)|aspect-ratio|(?:align|justify|place)-(?:items|content|self)|(?:grid|flex|overflow|overscroll-behavior|scroll-snap|container|object|padding|margin|scroll-margin|scroll-padding)(?:-[a-z-]+)?|order|(?:row-|column-)?gap|scrollbar-width|pointer-events|touch-action|user-select|direction|reading-flow|(?:content-)?visibility|contain-intrinsic-block-size|white-space|text-align|text-overflow|scale|translate|transform|view-transition-name)$/u
 const SPACING = /^(?:(?:scroll-)?(?:padding|margin)(?:-[a-z-]+)?|(?:row-|column-)?gap)$/u
 
 const CALC = /calc\((?:[^()]|\([^()]*\))*\)/gu

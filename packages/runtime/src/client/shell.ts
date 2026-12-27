@@ -1,29 +1,14 @@
-import {
-	Number,
-	Array,
-	Cause,
-	Context,
-	Effect,
-	Function,
-	Layer,
-	MutableHashMap,
-	Predicate,
-	Option,
-	Schema,
-	Stream,
-	flow,
-	pipe
-} from 'effect'
+import {Cause, Number, Context, Effect, Layer, Option, Schema, Stream, pipe} from 'effect'
 
 import {HttpClient} from 'effect/http'
 import {AsyncResult, Atom, AtomRegistry} from 'effect/reactivity'
 import {RpcClient, RpcClientError} from 'effect/rpc'
 import {Socket} from 'effect/socket'
-import {Command} from 'effect/ui'
+import {Command, Query, UiRpc} from 'effect/ui'
 
-import {accountLifecycle, isRefusal} from '#client/account.ts'
+import {accountLifecycle} from '#client/account.ts'
 import type {AccountHost} from '#client/account.ts'
-import {isDeniedCause, isDropped, isOutdated, keepValueThroughOutages} from '#client/live-stream.ts'
+import {isDeniedCause, isRefusal, isOutage, isOutdated, liveStream, watchQuery} from '#client/live-stream.ts'
 import {writeOutcome} from '#client/protocol.ts'
 import type {layerSocketProtocol} from '#client/protocol.ts'
 import {isSavedRead} from '#client/snapshot.ts'
@@ -38,8 +23,6 @@ const retired = RpcClientError.RpcClientError.make({
 // The account as a screen keeps it.
 export const AccountRead = AsyncResult.Schema({error: AuthError, success: Account})
 
-type LiveRead = Atom.Atom<AsyncResult.AsyncResult<unknown, unknown>>
-
 // An app's RPC client, made with `AtomRpc.Service` on the shell's protocol.
 type Client<Self, Call> = Pick<Context.Service<Self, Call>, 'useSync'> & {readonly runtime: Atom.AtomRuntime<Self>}
 
@@ -48,33 +31,13 @@ function makeShell(
 	host: AccountHost,
 	registry: AtomRegistry.AtomRegistry
 ) {
-	const observers = MutableHashMap.empty<LiveRead, number>()
-	const reads = {
-		forget: () => {
-			Array.forEach(MutableHashMap.keys(observers), read =>
-				registry.ensureNode(read).setInitialValue(AsyncResult.initial(true))
-			)
-		},
-		refresh: () => {
-			Array.forEach(MutableHashMap.keys(observers), read => {
-				if (AsyncResult.isFailure(registry.get(read))) registry.refresh(read)
-			})
-		},
-		watch(this: void, read: LiveRead) {
-			MutableHashMap.modifyAt(observers, read, count => Option.some(1 + Option.getOrElse(count, Function.constant(0))))
-			return () => {
-				MutableHashMap.modifyAt(
-					observers,
-					read,
-					flow(Option.map(Number.decrement), Option.filter(Number.isGreaterThan(0)))
-				)
-			}
-		}
-	}
-
 	const looksAtom = Atom.keepAlive(Atom.make(0))
-
-	const lifecycle = accountLifecycle(host, registry, reads.forget)
+	const lifecycle = accountLifecycle(host, registry)
+	// Closing the previous account's layer interrupts every open stream and drops its entries together.
+	const queryRuntime = Atom.runtime(get => {
+		get(lifecycle.credentials)
+		return Query.layer({idleTimeToLive: 0})
+	})
 
 	// Asks as the account signed in now, never as the one that comes after it.
 	const ask = Effect.fnUntraced(function* <Self, Call, A, E, R>(
@@ -140,38 +103,92 @@ function makeShell(
 		retry: () => {
 			registry.update(looksAtom, Number.increment)
 			lifecycle.check()
-			reads.refresh()
 		},
-		// A live read of the account signed in now. `open` runs once and its stream again for each connection. Isolate each atom's previous success even when a saved view wraps the stream.
-		stream<Self, Call, A, E>(
+		stream: Effect.fnUntraced(function* <
+			Self,
+			Call,
+			Id,
+			Name extends string,
+			Args extends Schema.Top,
+			Success extends Schema.Top,
+			Failure extends Schema.Top
+		>(
 			client: Client<Self, Call>,
-			open: (call: Call, get: Atom.AtomContext, generation: number) => Stream.Stream<A, E, Self>
+			query: Query.StreamService<Id, Name, Args, Success, Failure>,
+			open: (
+				call: Call,
+				args: Args['Type'],
+				generation: number
+			) => Stream.Stream<Success['Type'], Failure['Type'] | RpcClientError.RpcClientError, Self>
 		) {
-			const generationAtoms = Atom.family((generation: number) =>
-				client.runtime.atom(get => {
-					// Nothing is asked while the account changes: refused then, it would read as a server out of reach.
-					if (generation !== get(lifecycle.credentials) || get(lifecycle.blocked)) return Stream.never
-					const warning = Option.getOrUndefined(get(lifecycle.warning))
-					if (Predicate.isNotUndefined(warning)) return Stream.fail(warning)
-					return pipe(
-						client.useSync(call =>
-							keepValueThroughOutages(get, lifecycle.waited(generation, open(call, get, generation)))
-						),
-						Stream.unwrap,
-						Stream.tapCause(
-							Effect.fnUntraced(function* (cause) {
-								if (isOutdated(cause)) yield* Effect.sync(lifecycle.check)
+			const fetch = Effect.fnUntraced(function* (args: Args['Type']) {
+				const generation = registry.get(lifecycle.credentials)
+				if (registry.get(lifecycle.blocked)) return Stream.never
+				const warning = registry.get(lifecycle.warning)
+				if (Option.isSome(warning)) return Stream.fail(warning.value)
+				const context = yield* AtomRegistry.getResult(registry, client.runtime, {suspendOnWaiting: true})
+				if (generation !== registry.get(lifecycle.credentials) || registry.get(lifecycle.blocked)) return Stream.never
+				return pipe(
+					client.useSync(call => open(call, args, generation)),
+					Stream.unwrap,
+					Stream.provideContext(context),
+					UiRpc.wrapStream,
+					stream => lifecycle.waited(generation, stream),
+					liveStream(query.peek(args)),
+					// Query stores typed failures, but a defect ends changes and an interruption reverts to a live-looking success.
+					Stream.catchCause(cause => {
+						if (Cause.hasFails(cause)) return Stream.failCause(cause)
+						if (isOutdated(cause)) lifecycle.check()
+						return Stream.fail(
+							AuthError.make({
+								cause: Option.some(Cause.squash(cause)),
+								message: 'The live read stopped.',
+								reason: 'Invalid'
 							})
 						)
+					})
+				)
+			})
+			const services = yield* Layer.build(query.toLayer(args => Stream.unwrap(fetch(args))))
+			return (args: Args['Type']) => {
+				const againAtom = Atom.make(0)
+				const watchedAtom = queryRuntime.atom(get => {
+					const generation = get(lifecycle.credentials)
+					const invalidate = query.invalidate(args)
+					const signalsAtom = Atom.readable(read => ({
+						again: read(againAtom),
+						connection: read(lifecycle.connection),
+						warning: read(lifecycle.warning)
+					}))
+					const restart = Stream.runForEach(get.stream(signalsAtom, {withoutInitialValue: true}), () => invalidate)
+					const retryFailed = Effect.flatMap(query.peek(args), read =>
+						AsyncResult.isFailure(read) && !read.waiting ? invalidate : Effect.void
+					)
+					const retry = Stream.runForEach(get.stream(looksAtom, {withoutInitialValue: true}), () => retryFailed)
+					return watchQuery(query.changes(args), invalidate, () => registry.get(lifecycle.outside)).pipe(
+						Stream.provideContext(services),
+						Stream.map(read => ({generation, read})),
+						Stream.drainFork(Stream.fromEffectDrain(restart)),
+						Stream.drainFork(Stream.fromEffectDrain(retry))
 					)
 				})
-			)
-			return Atom.readable(
-				get => get(generationAtoms(get(lifecycle.credentials))),
-				refresh => refresh(generationAtoms(registry.get(lifecycle.credentials)))
-			)
-		},
-		watch: reads.watch,
+				return Atom.readable(
+					get => {
+						if (get(lifecycle.blocked)) return AsyncResult.initial(true)
+						const result = get(watchedAtom)
+						if (!AsyncResult.isSuccess(result) || result.value.generation !== get(lifecycle.credentials)) {
+							return AsyncResult.initial(true)
+						}
+						const read: AsyncResult.AsyncResult<Success['Type'], Failure['Type']> = result.value.read
+						if (AsyncResult.isFailure(read) && isDeniedCause(read.cause)) {
+							return AsyncResult.failure<Success['Type'], Failure['Type']>(read.cause, {waiting: read.waiting})
+						}
+						return read
+					},
+					() => registry.update(againAtom, Number.increment)
+				)
+			}
+		}),
 		// Asks for a change and says of one that failed whether it may have been made.
 		write: <Self, Call, A, E, R>(client: Client<Self, Call>, request: (call: Call) => Effect.Effect<A, E, R>) =>
 			writeOutcome(ask(client, request))
@@ -243,24 +260,15 @@ export function observeRead<A extends AsyncResult.AsyncResult<unknown, unknown>,
 			const atom = yield* Effect.isEffect(source) ? source : Effect.succeed(source)
 			const account = atom === shell.account
 			const generation = registry.get(shell.credentials)
-			if (!account) {
-				yield* Effect.acquireRelease(
-					Effect.sync(() => shell.watch(atom)),
-					stop => Effect.sync(stop)
-				)
-			}
 			return Atom.toStream(atom).pipe(
 				Stream.filter(
 					() => account || (!registry.get(shell.blocked) && registry.get(shell.credentials) === generation)
 				),
-				Stream.tap(
-					Effect.fnUntraced(function* (value) {
-						if (!AsyncResult.isFailure(value) || isSavedRead(value)) return
-						// A socket that failed to open says nothing of the origin: ask it over HTTP again.
-						if (!account && Option.exists(Cause.findErrorOption(value.cause), isDropped)) yield* shell.checkDrop
-						if (!isDeniedCause(value.cause)) return
-						if (!account && AsyncResult.isSuccess(registry.get(shell.account))) shell.recheck()
-					})
+				// Reads and writes already report refusals to the lifecycle. A dead socket still needs an HTTP check.
+				Stream.tap(value =>
+					!account && AsyncResult.isFailure(value) && !isSavedRead(value) && isOutage(value.cause)
+						? shell.checkDrop
+						: Effect.void
 				),
 				// Keep checking authorization on transport failures without rendering the same outage every second.
 				Stream.changesWith(
@@ -269,10 +277,8 @@ export function observeRead<A extends AsyncResult.AsyncResult<unknown, unknown>,
 						AsyncResult.isFailure(after) &&
 						before.waiting === after.waiting &&
 						Option.getOrUndefined(before.previousSuccess) === Option.getOrUndefined(after.previousSuccess) &&
-						Option.exists(Cause.findErrorOption(before.cause), isDropped) &&
-						Option.exists(Cause.findErrorOption(after.cause), isDropped) &&
-						!isDeniedCause(before.cause) &&
-						!isDeniedCause(after.cause)
+						isOutage(before.cause) &&
+						isOutage(after.cause)
 				),
 				Stream.map(toMessage)
 			)

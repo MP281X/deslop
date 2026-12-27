@@ -2,7 +2,7 @@ import {assert, it} from '@effect/vitest'
 
 import {Array, Context, Effect, FiberSet, Layer, MutableRef, Option} from 'effect'
 
-import {FetchHttpClient, HttpClient, HttpClientResponse, HttpServerResponse} from 'effect/http'
+import {Headers, FetchHttpClient, HttpClient, HttpClientResponse, HttpServerResponse} from 'effect/http'
 
 import {iphoneSession} from '#iphone/session.ts'
 import {AuthError, SESSION_COOKIE} from '#shared/auth.ts'
@@ -29,7 +29,7 @@ it.effect(
 		)
 		const save = Option.getOrThrow(yield* session.acceptSignIn)
 		assert.isTrue(yield* Effect.isFailure(save))
-		assert.isTrue(yield* session.hasSession)
+		assert.isTrue(Headers.has(yield* session.sessionHeaders, 'cookie'))
 		const context = yield* Layer.build(
 			Layer.succeed(
 				HttpClient.HttpClient,
@@ -47,7 +47,7 @@ it.effect(
 			Context.get(context, HttpClient.HttpClient)
 		)
 		assert.instanceOf(yield* Effect.flip(ended), AuthError)
-		assert.isTrue(yield* session.hasSession)
+		assert.isTrue(Headers.has(yield* session.sessionHeaders, 'cookie'))
 	})
 )
 
@@ -80,7 +80,7 @@ it.effect(
 			)
 			const read = session.readIPhoneAccount(yield* FetchHttpClient.Fetch)
 			yield* Effect.provideService(read, HttpClient.HttpClient, gateway)
-			assert.strictEqual(yield* session.hasSession, signOut)
+			assert.strictEqual(Headers.has(yield* session.sessionHeaders, 'cookie'), signOut)
 		}
 	})
 )

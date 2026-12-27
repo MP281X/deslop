@@ -35,10 +35,10 @@ const tailnet = Account.make(Struct.assign(github, {signOut: false}))
 
 class Host extends Context.Service<Host, AccountHost>()('@deslop/runtime/client/account.test/Host') {}
 
-const mount = Effect.fnUntraced(function* (host: Layer.Layer<Host>, forget: () => void = Function.constVoid) {
+const mount = Effect.fnUntraced(function* (host: Layer.Layer<Host>) {
 	const context = yield* Layer.build(Layer.merge(host, AtomRegistry.layer))
 	const registry = Context.get(context, AtomRegistry.AtomRegistry)
-	const lifecycle = accountLifecycle(Context.get(context, Host), registry, forget)
+	const lifecycle = accountLifecycle(Context.get(context, Host), registry)
 	yield* Effect.acquireRelease(
 		Effect.sync(() => registry.mount(lifecycle.account)),
 		unmount => Effect.sync(unmount)
@@ -53,7 +53,7 @@ function snapshotFixture() {
 		entries,
 		host: {
 			app: 'trips',
-			hasSession: Effect.succeed(true),
+
 			origin: 'https://trips.example',
 			storage: {
 				read: entry => Effect.sync(() => MutableHashMap.get(entries, entry)),
@@ -117,7 +117,6 @@ it.effect(
 		const reads = yield* Queue.unbounded<void>()
 		const late = yield* Deferred.make<typeof github>()
 		const cached = yield* Ref.make(Option.none<typeof github>())
-		const resets = yield* Queue.unbounded<void>()
 		const app = yield* mount(
 			Layer.succeed(Host, {
 				acceptSignIn: Effect.succeedNone,
@@ -126,10 +125,7 @@ it.effect(
 				read: pipe(reads, Queue.offer(undefined), Effect.andThen(Effect.flatten(Queue.take(answers)))),
 				recordFirstValue: Function.constant(Effect.void),
 				snapshot: snapshotFixture().host
-			}),
-			() => {
-				Queue.offerUnsafe(resets, undefined)
-			}
+			})
 		)
 		yield* Queue.offer(answers, Effect.succeed(github))
 		assert.deepStrictEqual(yield* AtomRegistry.getResult(app.registry, app.lifecycle.account), github)
@@ -159,7 +155,6 @@ it.effect(
 		)
 		assert.deepStrictEqual(Option.flatMap(admitted, AsyncResult.value), Option.some(tailnet))
 		assert.strictEqual(app.registry.get(app.lifecycle.credentials), Number.increment(generation))
-		assert.deepStrictEqual(yield* Queue.clear(resets), [undefined])
 		assert.deepStrictEqual(yield* Queue.clear(reads), [undefined])
 		assert.instanceOf(yield* Effect.flip(app.lifecycle.commit(generation, Effect.void)), AuthError)
 	})
@@ -594,6 +589,7 @@ it.effect(
 			[signInAsked, AuthError.make({message: 'No access', reason: 'Refused'})]
 		)) {
 			const device = yield* refusedLater(github, {leavesForSignIn: pair[0]})
+			yield* device.app.lifecycle.outbox.write('outbox', 'page 7')
 			yield* device.answer(Effect.fail(pair[1]))
 			assert.strictEqual(device.app.registry.get(device.app.lifecycle.outside), !pair[0])
 			assert.strictEqual(Option.isSome(yield* device.copy.load), !pair[0])
@@ -603,7 +599,7 @@ it.effect(
 				yield* device.answer(Effect.succeed(github))
 				assert.strictEqual(device.app.registry.get(device.app.lifecycle.credentials), 0)
 				assert.strictEqual(Option.getOrThrow(yield* device.copy.load).value, 'Own flight')
-				yield* device.app.lifecycle.outbox.write('outbox', 'page 7')
+				assert.deepStrictEqual(yield* device.app.lifecycle.outbox.read('outbox'), Option.some('page 7'))
 				yield* device.app.lifecycle.signOut
 				assert.strictEqual(MutableHashMap.size(device.entries), 0)
 			}

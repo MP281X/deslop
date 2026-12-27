@@ -100,17 +100,31 @@ const HoldOpenRide = Mount.make('DeslopHoldOpenRide', {}, (lines: HTMLElement) =
 	}
 	function look() {
 		const box = scrollerOf(lines).getBoundingClientRect()
+		function visible(ride: HTMLElement) {
+			const place = ride.getBoundingClientRect()
+			return place.bottom > box.top + RIM && place.top < box.bottom - RIM
+		}
+		// Looking up every off-screen row would force layout of the whole board on a dialog close.
 		MutableRef.set(
 			looked,
 			pipe(
-				// The open one, while it is in sight.
-				[...Option.toArray(opened()), ...page.querySelectorAll<HTMLElement>('[data-ride]')],
-				Array.filter(ride => {
-					const place = ride.getBoundingClientRect()
-					if (place.bottom <= box.top + RIM || place.top >= box.bottom - RIM) return false
-					// Days beside it that were never scrolled aren't read.
-					return lines.contains(ride) || scrollerOf(ride).scrollTop > 0
-				}),
+				Array.getSomes([
+					pipe(
+						opened(),
+						Option.filter(visible),
+						Option.orElse(() => Array.findFirst(lines.querySelectorAll<HTMLElement>('[data-ride]'), visible))
+					),
+					pipe(
+						Option.fromNullishOr(page.querySelector<HTMLElement>('[data-next-days]')),
+						Option.filter(side =>
+							Option.exists(
+								Option.fromNullishOr(side.querySelector<HTMLElement>('[data-ride]')),
+								ride => scrollerOf(ride).scrollTop > 0
+							)
+						),
+						Option.flatMap(side => Array.findFirst(side.querySelectorAll<HTMLElement>('[data-ride]'), visible))
+					)
+				]),
 				Array.dedupeWith((one, other) => scrollerOf(one) === scrollerOf(other)),
 				Array.map(ride => ({id: idOf(Option.some(ride)), top: topOf(ride)}))
 			)
@@ -216,7 +230,7 @@ const HoldOpenRide = Mount.make('DeslopHoldOpenRide', {}, (lines: HTMLElement) =
 						])
 					)
 				}
-				changes.observe(page, {childList: true, subtree: true})
+				changes.observe(lines.closest('nav')?.parentElement ?? page, {childList: true, subtree: true})
 				folds.observe(document.documentElement)
 				lines.addEventListener('contextmenu', menu)
 				page.addEventListener('click', leave, true)
@@ -247,6 +261,7 @@ const HoldOpenRide = Mount.make('DeslopHoldOpenRide', {}, (lines: HTMLElement) =
 function NextDays<M>(h: WebHost<M>, days: readonly (readonly View.Input<M>[])[], options: {readonly before: boolean}) {
 	return h.nav
 		.class('app-lines app-next-days')
+		.attr('data-next-days', '')
 		.attr('data-numeric', '')
 		.attrs({'aria-label': 'Other days', 'data-before': options.before ? '' : undefined})
 		.children(...Array.map(days, (lines, at) => h.div.key(`${at}`).children(...lines)))

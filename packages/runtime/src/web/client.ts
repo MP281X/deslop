@@ -130,8 +130,8 @@ export const pageSession = Effect.fnUntraced(function* (name: string) {
 		read: Effect.flatMap(held, is => (is ? unconfirmed : read)),
 		snapshot: {
 			app: name,
+			browserCookie: signedIn,
 			clearFiles: [clearAnnouncement],
-			hasSession: signedIn,
 			origin: location.origin,
 			storage
 		} satisfies SnapshotHostOptions

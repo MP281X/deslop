@@ -12,7 +12,8 @@ import {
 	String,
 	Ref,
 	DateTime,
-	Function
+	Function,
+	Stream
 } from 'effect'
 
 import {HttpClient} from 'effect/http'
@@ -20,7 +21,7 @@ import {AsyncResult, Atom, AtomRegistry} from 'effect/reactivity'
 import {RpcClient, RpcSerialization} from 'effect/rpc'
 import {TestClock} from 'effect/testing'
 // oxlint-disable-next-line @deslop/lint/test-boundaries -- the address shown is an input of this logic, and nothing is drawn
-import {Router} from 'effect/ui'
+import {Router, Query} from 'effect/ui'
 
 import {Tile} from '@deslop/components/wall'
 
@@ -62,6 +63,14 @@ it.effect(
 )
 
 // A phone signed in, showing one tile per address: what it asked for, and where it goes next. A tile answers `figure`, whatever that is by then.
+class Figures extends Query.StreamService<Figures>()('Test/Figures', {
+	args: {tile: Schema.String},
+	error: Schema.String,
+	success: Schema.String
+}) {}
+class Source extends Context.Service<Source, string>()('@deslop/runtime/client/snapshot.test/Source') {
+	static readonly runtime = Atom.runtime(Layer.succeed(this, 'test'))
+}
 const phone = Effect.fnUntraced(function* (storage: SnapshotStorage) {
 	const figure = yield* Ref.make('a figure')
 	const services = yield* Layer.build(
@@ -82,7 +91,7 @@ const phone = Effect.fnUntraced(function* (storage: SnapshotStorage) {
 					leavesForSignIn: false,
 					read: Effect.succeed(OWNER),
 					recordFirstValue: Function.constant(Effect.void),
-					snapshot: {app: 'stash', hasSession: Effect.succeed(true), origin: 'https://one.example', storage}
+					snapshot: {app: 'stash', origin: 'https://one.example', storage}
 				}
 			),
 			Layer.succeed(
@@ -94,15 +103,16 @@ const phone = Effect.fnUntraced(function* (storage: SnapshotStorage) {
 	const shell = Context.get(services, Shell)
 	const router = yield* Layer.build(Router.memory({routes: WallRoute}))
 	const asked = yield* Queue.unbounded<string>()
-	const tileAtoms = Atom.family((tile: string) =>
-		Atom.make(
+	const query = yield* shell.stream(Source, Figures, (_call, args) =>
+		Stream.fromEffect(
 			Effect.gen(function* () {
-				yield* Queue.offer(asked, tile)
-				if (String.startsWith(tile, 'broken')) return yield* Effect.fail(tile)
+				yield* Queue.offer(asked, args.tile)
+				if (String.startsWith(args.tile, 'broken')) return yield* Effect.fail(args.tile)
 				return yield* Ref.get(figure)
 			})
 		)
 	)
+	const tileAtoms = Atom.family((tile: string) => query({tile}))
 	yield* Effect.provideContext(
 		deviceView(shell, Schema.String, WallRoute, (read, route) =>
 			Option.flatMap(route.search.tile, tile => read(tileAtoms(tile)))

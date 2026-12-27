@@ -5,7 +5,6 @@ import {
 	Equal,
 	Predicate,
 	Queue,
-	Cause,
 	Context,
 	Effect,
 	Function,
@@ -18,8 +17,7 @@ import {
 } from 'effect'
 
 import {AsyncResult, Atom, AtomRegistry, AtomRpc} from 'effect/reactivity'
-import {RpcClientError} from 'effect/rpc'
-import {Command, Subscription} from 'effect/ui'
+import {Command, Subscription, Query, UiRpc} from 'effect/ui'
 
 import {revisions} from '@deslop/runtime/client/live-stream'
 import {Shell, observeRead} from '@deslop/runtime/client/shell'
@@ -29,7 +27,7 @@ import {RpcStream} from '@deslop/runtime/shared/rpc'
 
 import {RpcContracts} from '#contracts.ts'
 
-import {ChapterEntry, ChapterIdentity, ChaptersError, Manifest, keyOf} from '#chapters/contract.ts'
+import {ChapterEntry, ChapterIdentity, Manifest, keyOf} from '#chapters/contract.ts'
 import type {ChapterKey} from '#chapters/contract.ts'
 import {Catalogue, PageDevice, Places, PlannedTurn, SavedChapters, placesOf, savedManifest} from '#chapters/shared.ts'
 import {OpmRoute, targetOf} from '#library/screen.ts'
@@ -38,12 +36,19 @@ import {unsentWrites} from '#progress/screen.ts'
 import {recorded, stillUnsent, turnedAt, withUnsent} from '#progress/shared.ts'
 import type {Unsent} from '#progress/shared.ts'
 
-export const ReadError = Schema.Union([
-	AuthError,
-	ChaptersError,
-	RpcClientError.RpcClientError,
-	Schema.declare(Cause.isNoSuchElementError)
-])
+class Library extends Query.StreamService<Library>()('Opm/Library', {
+	error: UiRpc.schemas({group: RpcContracts, tag: 'chapters.events'}).error,
+	success: Catalogue
+}) {}
+class Progress extends Query.StreamService<Progress>()(
+	'Opm/Progress',
+	UiRpc.schemas({group: RpcContracts, tag: 'chapters.progress'})
+) {}
+class Pages extends Query.StreamService<Pages>()(
+	'Opm/Pages',
+	UiRpc.schemas({group: RpcContracts, tag: 'chapters.manifest'})
+) {}
+export const ReadError = Library.error
 export const CatalogueRead = AsyncResult.Schema({error: ReadError, success: Schema.Array(ChapterEntry)})
 export type ManifestRead = typeof ManifestRead.Type
 export const ManifestRead = AsyncResult.Schema({error: ReadError, success: Manifest})
@@ -77,7 +82,7 @@ const makeReads = Effect.fnUntraced(function* () {
 	const rounds = yield* Queue.sliding<void>(1)
 
 	const reopened = MutableRef.make(Option.none<Catalogue>())
-	const catalogueAtom = shell.stream(Client, (call, _, generation) =>
+	const library = yield* shell.stream(Client, Library, (call, _, generation) =>
 		revisions(
 			reopened,
 			generation,
@@ -91,7 +96,7 @@ const makeReads = Effect.fnUntraced(function* () {
 	)
 	// A failed send is never evidence that a turn was lost. Ask for the authoritative places before sending anything else.
 	const confirmed = MutableRef.make(Option.none<{generation: number; places: Places}>())
-	const progressAtom = shell.stream(Client, (call, _, generation) =>
+	const positions = yield* shell.stream(Client, Progress, (call, _, generation) =>
 		Stream.tap(
 			call('chapters.progress', undefined),
 			Effect.fnUntraced(function* (progress) {
@@ -100,12 +105,10 @@ const makeReads = Effect.fnUntraced(function* () {
 			})
 		)
 	)
-	const liveAtoms = Atom.family((chapter: ChapterIdentity) =>
-		Atom.setIdleTTL(
-			shell.stream(Client, call => call('chapters.manifest', chapter)),
-			0
-		)
-	)
+	const catalogueAtom = library({})
+	const progressAtom = positions({})
+	const pagesFor = yield* shell.stream(Client, Pages, (call, chapter) => call('chapters.manifest', chapter))
+	const liveAtoms = Atom.family((chapter: ChapterIdentity) => pagesFor(chapter))
 	const saved = yield* deviceView(shell, SavedChapters, OpmRoute, (read, route, previous) => {
 		const catalogue = read(catalogueAtom)
 		const progress = read(progressAtom)

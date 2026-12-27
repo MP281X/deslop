@@ -20,7 +20,7 @@ import type {Headers, HttpClientResponse} from 'effect/http'
 import {AsyncResult, Atom} from 'effect/reactivity'
 import type {AtomRegistry} from 'effect/reactivity'
 
-import {isOutOfReach} from '#client/live-stream.ts'
+import {isOutOfReach, isRefusal} from '#client/live-stream.ts'
 import {trackOutage} from '#client/outage.ts'
 import {outsideTailnet} from '#client/sign-out.ts'
 import {deviceSnapshots} from '#client/snapshot.ts'
@@ -64,11 +64,7 @@ const changed = AuthError.make({message: 'The account changed. Try again.', reas
 const failedClear = AuthError.make({message: 'Could not clear offline data on this device.', reason: 'Unavailable'})
 export const expired = AuthError.make({message: 'Your session expired. Sign in again.', reason: 'Unavailable'})
 export const noAccess = AuthError.make({message: 'This account no longer has access.', reason: 'Unavailable'})
-export function isRefusal<E>(error: E): error is Extract<E, AuthError> {
-	return Schema.is(AuthError)(error) && isDenied(error)
-}
-
-export function accountLifecycle(host: AccountHost, registry: AtomRegistry.AtomRegistry, forgetReads: () => void) {
+export function accountLifecycle(host: AccountHost, registry: AtomRegistry.AtomRegistry) {
 	const browser = host.leavesForSignIn
 	const snapshots = deviceSnapshots(host.snapshot)
 	const departures = MutableRef.make(0)
@@ -94,7 +90,6 @@ export function accountLifecycle(host: AccountHost, registry: AtomRegistry.AtomR
 		return registry.get(credentialsAtom) === expected && !registry.get(changingAtom)
 	}
 	function advance() {
-		forgetReads()
 		MutableRef.set(reopened, Option.none())
 		registry.set(currentAtom, AsyncResult.initial(true))
 		registry.set(warningAtom, Option.none())
