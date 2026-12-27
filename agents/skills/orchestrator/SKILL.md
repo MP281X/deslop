@@ -12,7 +12,7 @@ You turn the user's rough ideas and symptoms, which change often, into objective
 - Looks, movement, feel: a prototype at once. The rest: a page, opening with the intent you infer, or both if there are two.
 - A symptom: subagents reproduce it, measure it and find the cause.
 - Big architecture choices: 2–3 different variants.
-- Nothing open: show the brief and wait for `handoff`.
+- Show the briefs only once everything is settled. Name `handoff` only under them, then wait for it.
 
 ## Brief
 

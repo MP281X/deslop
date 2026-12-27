@@ -17,6 +17,17 @@
 			text-size-adjust: 100%;
 			touch-action: pan-x pan-y;
 		}
+		/* T3 uses these narrower measurements for the folded and open phone. */
+		@media (width: 375px) {
+			html {
+				width: 426px;
+			}
+		}
+		@media (width: 520px) {
+			html {
+				width: 629px;
+			}
+		}
 		body {
 			--agent: var(--success);
 			--agent-line: color-mix(in srgb, var(--agent) 45%, var(--background));
