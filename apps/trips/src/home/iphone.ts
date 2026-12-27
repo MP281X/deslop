@@ -1,9 +1,12 @@
 import {Array, Option, Schema, String, Struct, pipe} from 'effect'
 
-import {packageView} from '@deslop/components/native/swift-ui'
+import {PlatformColor} from 'react-native'
+
+import {Modifier} from '@deslop/components/native/modifiers'
+import {partView, unavailable} from '@deslop/components/native/states'
+import {packageView, system} from '@deslop/components/native/swift-ui'
 import type {Theme} from '@deslop/components/native/theme'
 import {PaneRead, paneProblem} from '@deslop/components/panes'
-import {STATE_SYMBOLS} from '@deslop/components/sections'
 import {APP_TINTS} from '@deslop/components/tokens'
 
 import type {TripsScreen} from '#app.ts'
@@ -79,12 +82,9 @@ export const Page = Schema.fromJsonString(
 		beside: Schema.OptionFromOptionalKey(LineRide),
 		// Every travel day on show, a line each.
 		lines: Schema.Array(Schema.Struct({date: Told, id: RideId, rides: Schema.Array(LineRide)})),
+		loading: Schema.Boolean,
 		notice: Told,
 		past: Schema.Struct({any: Schema.Boolean, shown: Schema.Boolean}),
-		// In the rides' place when there is none to show.
-		problem: Schema.OptionFromOptionalKey(
-			Schema.Struct({cause: Schema.String, retry: Schema.Boolean, symbol: Schema.String, title: Schema.String})
-		),
 		ticket: Schema.OptionFromOptionalKey(
 			Schema.Struct({code: Told, error: Told, id: DocumentId, label: Schema.String, linked: Schema.Boolean, uri: Told})
 		)
@@ -105,8 +105,18 @@ const tripsHome = packageView<TripsHomeEncoded>(
 	'TripsTicket'
 )
 
+// The outline of the first ride, before the first answer.
+function bar(width: Option.Option<number>, height: Option.Option<number>) {
+	return system
+		.Bone<never>()
+		.prop('cornerRadius', 6)
+		.prop('modifiers', [
+			Modifier.cases.foregroundStyle.make({style: PlatformColor('secondarySystemGroupedBackground')}),
+			Modifier.cases.frame.make({height, width})
+		])
+}
+
 export function homeView(screen: TripsScreen, theme: Theme) {
-	const failed = Option.map(paneProblem(screen.listRead), problem => ({...problem, symbol: STATE_SYMBOLS.failed}))
 	function drawn(ride: Ride, opened: Option.Option<RideId>) {
 		return {
 			...ride,
@@ -151,18 +161,10 @@ export function homeView(screen: TripsScreen, theme: Theme) {
 			...line,
 			rides: Array.map(line.rides, ride => drawn(ride, screen.opened))
 		})),
+		loading: PaneRead.is('Loading')(screen.listRead),
 		// The page already says it in full.
-		notice: Option.filter(screen.notice, () => Option.isNone(failed)),
+		notice: Option.filter(screen.notice, () => Option.isNone(paneProblem(screen.listRead))),
 		past: Struct.pick(screen.past, ['any', 'shown']),
-		problem: PaneRead.match(screen.listRead, {
-			Failed: () => failed,
-			Loading: () => Option.none(),
-			Outdated: () => failed,
-			Ready: () =>
-				Option.liftPredicate({...noLines(screen.past), retry: false, symbol: TRIPS_SYMBOL}, () =>
-					Array.isReadonlyArrayEmpty(screen.lines)
-				)
-		}),
 		// The ticket opened over the rides: its file once it is here, or why it cannot open.
 		ticket: Option.map(screen.ticket, doc => {
 			const scanned = pipe(
@@ -207,5 +209,33 @@ export function homeView(screen: TripsScreen, theme: Theme) {
 		screen.reload(screen.closeTicket(looking, 'closeTicket'), 'reload'),
 		'signIn'
 	)
-	return screen.accountSignOut.press(signing, 'signOut')
+	const view = screen.accountSignOut.press(signing, 'signOut')
+	if (Array.isReadonlyArrayNonEmpty(screen.lines)) return view
+	return view.children(
+		partView<never>(system, {
+			content: () => unavailable<never>(system, {...noLines(screen.past), symbol: TRIPS_SYMBOL}),
+			read: screen.listRead,
+			retry: screen.reload,
+			waiting: () => {
+				const stops = system.Column<never>().prop('alignment', 'leading').prop('spacing', 20)
+				return system
+					.Stack<never>()
+					.prop('alignment', 'top')
+					.prop('spacing', 26)
+					.prop('modifiers', [
+						Modifier.cases.padding.make({leading: Option.some(34), trailing: Option.some(16)}),
+						Modifier.cases.frame.make({maxHeight: Option.some(Infinity), maxWidth: Option.some(620)})
+					])
+					.children(
+						bar(Option.some(20), Option.none()),
+						stops.children(
+							bar(Option.some(160), Option.some(48)),
+							bar(Option.none(), Option.some(28)),
+							bar(Option.some(200), Option.some(44)),
+							bar(Option.none(), Option.some(52))
+						)
+					)
+			}
+		})
+	)
 }

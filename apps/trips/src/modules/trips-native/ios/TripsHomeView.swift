@@ -4,13 +4,6 @@ import SwiftUI
 
 // Everything the page shows, decoded from the one value the screen sends.
 struct TripsPage: Decodable, Equatable {
-  struct Problem: Decodable, Equatable {
-    var cause: String
-    var retry: Bool
-    var symbol: String
-    var title: String
-  }
-
   struct Ticket: Decodable, Equatable {
     var code: String?
     var linked: Bool
@@ -33,7 +26,7 @@ struct TripsPage: Decodable, Equatable {
   var notice: String?
   // Whether there are trips travelled, and whether they are the ones on show.
   var past: Past
-  var problem: Problem?
+  var loading: Bool
   var ticket: Ticket?
 
   var opened: LineRide? { lines.lazy.flatMap(\.rides).first { $0.open != nil } }
@@ -182,22 +175,17 @@ struct TripsHomeView: ExpoSwiftUI.View {
           left: place?.shown == page.shown?.id ? place : nil, leaves: { left[page.past.shown] = $0 }
         )
         .id(page.past.shown)
-      } else if let page, let problem = page.problem {
-        let message = ContentUnavailableView {
-          Label(problem.title, systemImage: problem.symbol)
-        } description: {
-          Text(problem.cause)
-        } actions: {
-          if problem.retry { Button("Retry", systemImage: "arrow.clockwise") { props.onReload([:]) }.buttonStyle(.glass) }
-        }
+      } else if let page, !page.loading {
         // As wide as the page even without a card, or the scroll view shrinks to nothing and squeezes the words over it.
         ScrollView { Color.clear.frame(height: 1).frame(maxWidth: .infinity) }
           .refreshable { await reload() }
           .overlay {
-            HingeStage { message } rest: { Color.clear } regular: { message }
+            HingeStage { Children() } rest: { Color.clear } regular: { Children() }
           }
       } else {
-        HingeStage { LineBones() } rest: { Color.clear } regular: { LineBones() }.modifier(Late(waits: true))
+        HingeStage { Children() } rest: { Color.clear } regular: { Children() }
+          .accessibilityElement(children: .ignore).accessibilityLabel("Loading trips")
+          .modifier(Late(waits: true))
       }
     }
     // Over the line, which never moves for it, beside the button under the thumb.
@@ -708,27 +696,6 @@ private struct RideCode: View {
     }
     .aspectRatio(1, contentMode: .fit)
     .clipShape(.tile)
-  }
-}
-
-// The line before the first answer.
-private struct LineBones: View {
-  var body: some View {
-    let bone = RoundedRectangle.small.fill(Color(uiColor: .secondarySystemGroupedBackground))
-    HStack(alignment: .top, spacing: 26) {
-      bone.frame(width: LineLanes.thick)
-      VStack(alignment: .leading, spacing: 20) {
-        bone.frame(width: 160, height: 48)
-        bone.frame(height: 28)
-        bone.frame(width: 200, height: 44)
-        bone.frame(height: 52)
-      }
-    }
-    .padding(.leading, 34)
-    .padding(.trailing, LineLanes.edge)
-    .frame(maxWidth: 620, maxHeight: .infinity)
-    .accessibilityElement(children: .ignore)
-    .accessibilityLabel("Loading trips")
   }
 }
 
