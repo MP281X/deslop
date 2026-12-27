@@ -1,6 +1,6 @@
-import {Array, Option, Tuple, pipe} from 'effect'
+import {Array, Number, Tuple, pipe} from 'effect'
 
-import {clamp} from './math.ts'
+import {clamp, forRange} from './math.ts'
 import type {Vec3} from './math.ts'
 
 type Segment = {
@@ -48,12 +48,14 @@ export class Line {
 		return this.segments[index]?.start ?? this.long
 	}
 
+	private segment(along: number, low: number, high: number): Segment {
+		const middle = Math.floor((high + low) / 2)
+		const one = this.segments[middle] ?? Array.headNonEmpty(this.segments)
+		if (middle === low) return one
+		return along < one.start ? this.segment(along, low, middle) : this.segment(along, middle, high)
+	}
 	place(along: number, aside = 0, lift = 0) {
-		const segment = pipe(
-			this.segments,
-			Array.findLast(one => one.start <= along),
-			Option.getOrElse(() => Array.headNonEmpty(this.segments))
-		)
+		const segment = this.segment(along, 0, this.segments.length)
 		const by = along - segment.start
 		return [
 			segment.at[0] + segment.x * by - segment.z * aside,
@@ -65,7 +67,14 @@ export class Line {
 	// How far along, how far to its right, and how far away from it a point is.
 	closest(x: number, z: number) {
 		const best = {along: 0, aside: 0, far: Infinity}
-		for (const one of this.segments) {
+		// The survey runs due south by one metre per row. Even right at the rail the nearest segment is at most eight rows away.
+		const row = clamp(
+			Math.floor(Array.headNonEmpty(this.segments).at[2] - z),
+			0,
+			Number.decrement(this.segments.length)
+		)
+		forRange(Number.max(0, row - 9), Number.min(this.segments.length, row + 10), index => {
+			const one = this.segments[index] ?? Array.headNonEmpty(this.segments)
 			const u = x - one.at[0]
 			const v = z - one.at[2]
 			const by = clamp(u * one.x + v * one.z, 0, one.long)
@@ -77,7 +86,7 @@ export class Line {
 				best.along = one.start + by
 				best.aside = ahead * one.x - across * one.z
 			}
-		}
+		})
 		return {along: best.along, aside: best.aside, far: Math.sqrt(best.far)}
 	}
 

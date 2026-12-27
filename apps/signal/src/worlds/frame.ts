@@ -10,6 +10,7 @@ import type {Stage} from '#stage/drawing.ts'
 
 export class View {
 	readonly shadow: Shadow
+	private shadowAt = -1
 	private readonly stage: Stage
 	private readonly uniforms: WorldUniforms
 
@@ -32,7 +33,11 @@ export class View {
 	render(me: Body) {
 		const across = 2 * Math.tan((this.stage.camera.fov * Math.PI) / 360)
 		this.uniforms.uPix.value = across / this.stage.renderer.domElement.height
-		this.shadow.render(me)
+		// Hold the cast silhouette for a pair of fixed steps.
+		if (me.clock - this.shadowAt >= 1 / 60 - 0.001 || me.clock < this.shadowAt) {
+			this.shadow.render(me)
+			this.shadowAt = me.clock
+		}
 		this.stage.renderer.render(this.stage.scene, this.stage.camera)
 	}
 }

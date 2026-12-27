@@ -2,12 +2,11 @@
 import {Array, Number, Option, pipe} from 'effect'
 
 import {News} from './contract.ts'
-import type {Game, Welcome, Choice, Mark} from './contract.ts'
+import type {Game, Welcome, Mark} from './contract.ts'
 import {Friend} from './friend.ts'
 import {markOf, traceOf} from './mark.ts'
 import {Battles, waiting} from './shared.ts'
 
-import {PLACES} from '#places/list.ts'
 import type {Body, FoeView, Happening, Passage} from '#rules/body.ts'
 import {happeningOf} from '#rules/deeds.ts'
 import {viewOf} from '#rules/foe.ts'
@@ -30,7 +29,7 @@ const LATEST = 3 * HZ
 type Told = {readonly happening: Happening; readonly isMine: boolean}
 
 export class World {
-	readonly choice: Choice['world']
+	readonly choice: number
 	friends: readonly Friend[] = []
 	readonly hero: Hero
 	readonly place: Place
@@ -43,18 +42,19 @@ export class World {
 	private off = NOWHERE
 	private passage = Option.none<Passage>()
 	private timeline: Battles
+
 	private told: readonly Told[] = []
 
-	constructor(world: Choice['world'], settled: Game['settled'], id: number) {
+	constructor(world: number, settled: Game['settled'], id: number) {
 		this.choice = world
-		this.place = PLACES[world]
-		this.hero = new Hero(this.place, id)
 		this.timeline = new Battles(world, settled, BACK)
-		this.view = viewOf(settled.foe)
+		this.place = this.timeline.place
+		this.hero = new Hero(this.place, id)
+		this.view = viewOf(this.foe)
 	}
 
-	static fresh(world: Choice['world'], options: {readonly dice: number; readonly id: number; readonly tick: number}) {
-		return new World(world, waiting(world, options.dice, options.tick), options.id)
+	static fresh(world: number, options: {readonly id: number; readonly tick: number}) {
+		return new World(world, waiting(world, options.tick), options.id)
 	}
 
 	get tick() {
@@ -105,6 +105,7 @@ export class World {
 			Done: done => {
 				this.timeline.hear(done.deed)
 				if (options.isPast) return
+				if (done.deed.by !== this.id) this.hero.duelist.protectedBy(done.deed)
 				pipe(
 					this.friends,
 					Array.findFirst(friend => friend.id === done.deed.by),
@@ -164,19 +165,14 @@ export class World {
 		this.hero.step(steer, this.here)
 		const body: Body = this.hero.body
 		if (Option.isSome(body.passage)) this.passage = body.passage
-		const mine = this.hero.take()
-		this.deeds = [...Array.filter(this.deeds, deed => deed.tick > tick - LATEST), ...mine.deeds]
-		const felt = Array.getSomes(
-			Array.map(mine.deeds, deed => happeningOf(deed, this.foe, this.timeline.fightAt(deed.z).outcome(deed), body.y))
-		)
 		this.friends = Array.filter(this.friends, friend => !friend.isGone(tick))
 		this.told = [
 			...this.told,
-			...Array.map([...mine.happenings, ...felt], happening => ({happening, isMine: true})),
 			...Array.flatMap(this.friends, friend =>
 				Array.map(friend.step(tick, this.timeline), happening => ({happening, isMine: false}))
 			)
 		]
+		this.collect()
 		const fade = Math.exp(-9 * DT)
 		this.off = {x: this.off.x * fade, yaw: this.off.yaw * fade, z: this.off.z * fade}
 		const view = viewOf(this.foe)
@@ -189,7 +185,25 @@ export class World {
 		return body
 	}
 
-	private get here() {
+	collect() {
+		const tick = this.tick
+		const mine = this.hero.take()
+		this.deeds = [...Array.filter(this.deeds, deed => deed.tick > tick - LATEST), ...mine.deeds]
+		const felt = Array.getSomes(
+			Array.map(mine.deeds, deed =>
+				happeningOf(deed, this.foe, this.timeline.fightAt(deed.z).outcome(deed), this.hero.body.y)
+			)
+		)
+		this.told = [...this.told, ...Array.map([...mine.happenings, ...felt], happening => ({happening, isMine: true}))]
+	}
+
+	get collector() {
+		return this.timeline.court.foe
+	}
+	get gateFloor() {
+		return Option.match(this.timeline.gate, {onNone: Array.empty<number>, onSome: gate => gate.foe.floor})
+	}
+	get here() {
 		return this.timeline.fightAt(this.hero.isFighting ? this.hero.duelist.z : this.hero.walker.z)
 	}
 	get foe() {
@@ -228,14 +242,20 @@ export class World {
 		return mark
 	}
 
+	private get entrance() {
+		return startOf(this.place, this.id)
+	}
 	// Still where they came in.
 	get isUntouched() {
-		const start = startOf(this.place, this.id)
-		return Math.hypot(this.hero.walker.x - start[0], this.hero.walker.z - start[2]) < 0.6
+		const [x, , z] = this.entrance
+		return Math.hypot(this.hero.walker.x - x, this.hero.walker.z - z) < 0.6
 	}
 
 	// Steps in as one of so many.
 	arrive() {
-		this.hero.warp(startOf(this.place, this.id))
+		const lead = Array.reduce(this.friends, 0, (along, one) =>
+			Number.max(along, this.place.line.closest(one.body.x, one.body.z).along)
+		)
+		this.hero.warp(lead > 20 ? startOf(this.place, this.id, lead - 2) : this.entrance)
 	}
 }

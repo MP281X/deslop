@@ -218,7 +218,7 @@ export class Walker {
 
 	// The last span fell away. The next sound footing is on the approach, outside the broken grid.
 	plunge() {
-		this.safe = [22.8, 1.04, -56.6, 0.09, -0.098]
+		this.safe = [0, 0, 6, 0.09, -0.098]
 		this.deck = Option.none()
 		this.passage = Option.some('lost')
 		this.lost = 0.32
@@ -390,7 +390,6 @@ export class Walker {
 		if (
 			!(this.isRoad
 				? Option.exists(this.deck, kind => HashSet.has(FIRM, kind)) &&
-					this.y < 1.6 &&
 					this.ground.isInside(this.x + 0.69, this.z) &&
 					this.ground.isInside(this.x - 0.69, this.z) &&
 					this.ground.isInside(this.x, this.z + 0.69) &&
@@ -409,7 +408,7 @@ export class Walker {
 		const lip = this.line.place(this.line.closest(this.x, this.z).along)[1]
 		const isFlying = Option.isNone(this.deck)
 		this.unheld = isFlying && level === -Infinity && this.air > 0.025 ? this.unheld + DT : 0
-		if (!isFlying || (this.y >= lip - 0.35 && this.unheld <= 0.316 && this.y >= -2.08)) return
+		if (!isFlying || (this.y >= lip - 0.35 && this.unheld <= 0.316)) return
 		this.y = Number.max(lip - 0.56, this.y)
 		this.passage = Option.some('lost')
 		this.lost = 0.158

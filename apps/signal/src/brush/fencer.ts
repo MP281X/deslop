@@ -9,10 +9,10 @@ import type {Ribbons} from './ribbons.ts'
 import {beforeChest, bladeOf, contactOf, onSkin, sizeOf, whereCrossed} from './steel.ts'
 import type {Strike} from './struck.ts'
 
-import type {Footfall, Pose} from '#hero/pose.ts'
 import type {Body, FoeView, Happening} from '#rules/body.ts'
 import {clamp} from '#rules/math.ts'
 import type {Vec3} from '#rules/math.ts'
+import type {Footfall, Pose} from '#rules/pose.ts'
 import {DODGE, HEAVY, LIGHT} from '#rules/timings.ts'
 import type {Drawing} from '#stage/drawing.ts'
 
@@ -34,11 +34,11 @@ function facing(body: Body, up = 0) {
 // Whether the edge is on its way: a cut on the road goes by its own clock, one in a fight by the rules'.
 function isCutting(fighter: Fighter) {
 	const isFree = fighter.body.act.kind === 'cut'
-	const isHeavy = fighter.pose.mode === 'heavy'
+	const isHeavy = fighter.body.act.kind === 'heavy'
 	if (!isFree && !isHeavy && !(fighter.body.isFighting && fighter.body.act.kind === 'light')) return false
 	const windup = fighter.body.act.isFast || fighter.body.act.isHeld ? HEAVY.fastWindup : HEAVY.windup
 	const edge = isHeavy ? windup + 0.28 * HEAVY.active : LIGHT.windup + 0.28 * LIGHT.active
-	const age = fighter.pose.since - (isFree ? 0.15 : edge)
+	const age = fighter.body.act.since - (isFree ? 0.15 : edge)
 	return age > (isHeavy ? -0.097 : -0.076) && age < (isHeavy ? 0.112 : 0.082)
 }
 
@@ -46,7 +46,7 @@ export class Fencer {
 	private before = Option.none<Blade>()
 	private bledAt = 0
 	private readonly cards: Cards
-	private readonly drawing: Drawing
+
 	// The highest point of a jump or fall.
 	private high = Option.none<number>()
 	private isRising = false
@@ -57,9 +57,9 @@ export class Fencer {
 	private readonly ribbons: Ribbons
 	private size = {long: 1, tall: 1}
 
-	constructor(id: number, drawing: Drawing, cards: Cards, ribbons: Ribbons) {
+	constructor(id: number, _drawing: Drawing, cards: Cards, ribbons: Ribbons) {
 		this.owner = id * 2
-		this.drawing = drawing
+
 		this.cards = cards
 		this.ribbons = ribbons
 	}
@@ -94,12 +94,7 @@ export class Fencer {
 		if (fighter.body.isFighting || footfall.kind === 'land' || fighter.body.clock - this.landedAt <= 0.2) return
 		const power = this.size.tall * clamp(0.83 * footfall.power, 0.72, 1.2)
 		// Planks give soot-grey dust under a boot, and splinters only under a blade.
-		play(this.cards, footfall.kind, {
-			at: footfall.at,
-			power,
-			way: facing(fighter.body),
-			...(this.drawing.hand === 'harbour' && {surface: 'soot'})
-		})
+		play(this.cards, footfall.kind, {at: footfall.at, power, way: facing(fighter.body)})
 	}
 
 	// Jump and landing are read from where they really are: how high they came down from decides.
@@ -218,34 +213,15 @@ export class Fencer {
 		} else {
 			this.ribbons.end(this.owner)
 		}
-		const isDodging =
-			fighter.body.act.kind === 'dodge' && (!fighter.body.isFighting || fighter.body.act.since < DODGE.moves)
-		Option.match(
-			pipe(
-				Option.all({low: Array.head(fighter.pose.spine), top: Array.last(fighter.pose.spine)}),
-				Option.filter(() => isDodging),
-				Option.map(
-					ends =>
-						({
-							from: [ends.low[3][0], ends.low[3][1] - 0.3 * this.size.tall, ends.low[3][2]],
-							to: [ends.top[3][0], ends.top[3][1] + 0.05, ends.top[3][2]]
-						}) satisfies Blade
-				)
-			),
-			{
-				onNone: () => {
-					this.ribbons.end(Number.increment(this.owner))
-				},
-				onSome: blade => {
-					this.ribbons.cut(Number.increment(this.owner), blade, 'dash')
-				}
-			}
-		)
+		if (fighter.body.act.kind === 'dodge' && (!fighter.body.isFighting || fighter.body.act.since < DODGE.moves)) {
+			this.ribbons.cut(Number.increment(this.owner), {from: fighter.pose.pelvis, to: fighter.pose.head}, 'dash')
+		} else {
+			this.ribbons.end(Number.increment(this.owner))
+		}
 	}
 
 	// He falls: the ink runs out of him for as long as he lies there, and he draws it all in again.
 	lie(fighter: Fighter) {
-		const chest = fighter.pose.chest[3]
 		const isRising = fighter.body.isFighting && fighter.body.act.kind === 'rise'
 		if (isRising && !this.isRising) this.gather(fighter.body, this.size.tall)
 		this.isRising = isRising
@@ -257,10 +233,10 @@ export class Fencer {
 		}
 		if (fighter.body.act.since > 0.3 && fighter.body.act.since < 2.2 && fighter.body.act.since > this.bledAt) {
 			this.bledAt = fighter.body.act.since + 0.14
-			play(this.cards, 'bleed', {at: chest, power: this.size.tall, way: [1, 0, 0]})
+			play(this.cards, 'bleed', {at: fighter.pose.chest, power: this.size.tall, way: [1, 0, 0]})
 		}
 		if (fighter.body.act.since > 0.42 && Option.isNone(this.pool)) {
-			this.spill([chest[0], fighter.body.y + 0.1, chest[2]])
+			this.spill([fighter.pose.chest[0], fighter.body.y + 0.1, fighter.pose.chest[2]])
 		}
 	}
 

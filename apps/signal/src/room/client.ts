@@ -20,7 +20,7 @@ import {RpcClient} from 'effect/rpc'
 import {RpcStream} from '@deslop/runtime/shared/rpc'
 import {layerPageProtocol} from '@deslop/runtime/web/client'
 
-import {Choice, Game, Join, Key, Move, Run, SignalRpcs, UNTOLD, digits} from './contract.ts'
+import {Game, Join, Key, Move, Run, SignalRpcs, UNTOLD, digits} from './contract.ts'
 import type {Feeling, Moved, Welcome} from './contract.ts'
 import {Watch} from './watch.ts'
 import {World} from './world.ts'
@@ -51,7 +51,7 @@ export class SignalClient extends Context.Service<SignalClient>()('@deslop/signa
 
 type Asked = {readonly at: number; readonly move: Move}
 type Tools = {
-	readonly choices: PubSub.PubSub<Choice>
+	readonly choices: PubSub.PubSub<number>
 	readonly clock: Clock.Clock
 	readonly feelings: Queue.Queue<Feeling>
 	readonly moves: Queue.Queue<Asked>
@@ -67,12 +67,9 @@ const KEPT = Schema.fromJsonString(
 	})
 )
 
-export const FIRST = Choice.make({style: Option.none(), world: 'foundry'})
-
 export class Room {
-	choice: Choice = FIRST
 	world: World
-	private readonly dice: number
+
 	private had: readonly (typeof Key.Type)[] = []
 	private heard = 0
 	// Whether the server knows this seat, and whether it was asked at all.
@@ -83,8 +80,7 @@ export class Room {
 	private lag = 0
 	private moved: readonly Moved[] = []
 	private readonly opened: number
-	private pick = Option.none<{readonly choice: Choice; readonly n: number}>()
-	private picks = 0
+	private readonly link: string
 	private run: typeof Run.Type
 	private said = 0
 	private untold = 0
@@ -92,31 +88,32 @@ export class Room {
 	private readonly watch = new Watch()
 
 	private constructor(
-		seed: {readonly dice: number; readonly key: typeof Key.Type; readonly run: typeof Run.Type},
+		seed: {readonly dice: number; readonly key: typeof Key.Type; readonly link: string; readonly run: typeof Run.Type},
 		tools: Tools
 	) {
 		this.tools = tools
-		this.dice = seed.dice
+
+		this.link = seed.link
 		this.key = seed.key
 		this.run = seed.run
 		this.opened = this.now()
 		this.watch.set(this.opened, 0)
-		this.world = World.fresh(FIRST.world, {dice: seed.dice, id: 1, tick: 0})
+		this.world = World.fresh(seed.dice, {id: 1, tick: 0})
 		this.world.arrive()
 	}
 
-	static readonly make = Effect.fnUntraced(function* (dice: number, kept: Option.Option<string>) {
+	static readonly make = Effect.fnUntraced(function* (dice: number, kept: Option.Option<string>, link: string) {
 		const [key, run] = yield* Effect.all([digits, digits], {concurrency: 1})
-		const choices = yield* PubSub.sliding<Choice>({capacity: 1, replay: 1})
+		const choices = yield* PubSub.sliding<number>({capacity: 1, replay: 1})
 		const clock = yield* Clock.Clock
 		const feelings = yield* Queue.sliding<Feeling>(1)
 		const moves = yield* Queue.unbounded<Asked>()
-		const room = new Room({dice, key: Key.make(key), run: Run.make(run)}, {choices, clock, feelings, moves})
+		const room = new Room({dice, key: Key.make(key), link, run: Run.make(run)}, {choices, clock, feelings, moves})
 		pipe(
 			kept,
 			Option.flatMap(Schema.decodeOption(KEPT)),
 			Option.map(one => {
-				room.goOn(one)
+				if (one.join.game.room === link) room.goOn(one)
 			})
 		)
 		return room
@@ -126,8 +123,8 @@ export class Room {
 		const game: Game = kept.join.game
 		this.had = Array.take(kept.join.keys, 3)
 		this.run = game.run
-		this.choice = game.choice
-		this.world = new World(game.choice.world, game.settled, 1)
+
+		this.world = new World(game.world, game.settled, 1)
 		this.world.hero.duelist.countOn(kept.counted)
 		this.world.hero.duelist.hp = kept.hp
 		this.world.hero.warp(kept.spot)
@@ -142,10 +139,11 @@ export class Room {
 	private asking() {
 		return Join.make({
 			game: Game.make({
-				choice: Option.match(this.pick, {onNone: () => this.choice, onSome: one => one.choice}),
+				room: this.link,
 				run: this.run,
 				seconds: this.watch.read(this.now()),
-				settled: this.world.settled
+				settled: this.world.settled,
+				world: this.world.choice
 			}),
 			keys: [this.key, ...this.had]
 		})
@@ -163,25 +161,9 @@ export class Room {
 		})
 	}
 
-	// Mine at once, everybody's as soon as the server heard of it.
-	choose(choice: Choice) {
-		this.picks = Number.increment(this.picks)
-		this.pick = Option.some({choice, n: this.picks})
-		this.show(choice)
-	}
-
-	private show(choice: Choice) {
-		if (choice.world !== this.world.choice) {
-			this.world = World.fresh(choice.world, {dice: this.dice, id: this.world.id, tick: this.world.tick})
-			this.world.arrive()
-		}
-		this.choice = choice
-		PubSub.publishUnsafe(this.tools.choices, choice)
-	}
-
 	changes() {
 		return Stream.concat(
-			Stream.sync(() => this.choice),
+			Stream.sync(() => this.world.choice),
 			Stream.fromPubSub(this.tools.choices)
 		)
 	}
@@ -193,17 +175,15 @@ export class Room {
 		this.had = []
 		this.isIn = true
 		this.moved = []
-		const isMine = Option.exists(this.pick, one => one.n > welcome.picked)
-		if (!isMine) this.pick = Option.none()
 		if (!Number.between(this.watch.read(this.heard) - game.seconds, {maximum: 0.6, minimum: -0.02})) {
 			this.watch.set(this.heard, game.seconds)
 		}
-		// What I picked meanwhile is still on its way, and another welcome will follow it.
-		if (isMine && game.choice.world !== this.world.choice) return
-		if (!isMine) this.show(game.choice)
-		const isUntouched = !this.isPlaced && this.world.isUntouched
+		const changed = game.world !== this.world.choice
+		if (changed) this.world = new World(game.world, game.settled, welcome.seat)
+		const isUntouched = changed || (!this.isPlaced && this.world.isUntouched)
 		this.world.follow(welcome, Math.floor(this.watch.read(this.heard) * HZ))
 		if (isUntouched) this.world.arrive()
+		if (changed) PubSub.publishUnsafe(this.tools.choices, game.world)
 		this.isPlaced = true
 	}
 
@@ -259,7 +239,7 @@ export class Room {
 			move: Move.make({
 				deeds: Array.takeRight(this.world.deeds, UNTOLD),
 				mark,
-				pick: this.pick,
+
 				world: this.world.choice
 			})
 		})

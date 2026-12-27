@@ -23,7 +23,7 @@ export class Seat {
 	key = Option.none<typeof Key.Type>()
 	line = Option.none<Line>()
 	marks: readonly Mark[] = []
-	picked = 0
+
 	silent = 0
 	readonly id: number
 
@@ -44,7 +44,7 @@ export class Seat {
 			this.counted = 0
 			this.marks = []
 		}
-		this.picked = 0
+
 		this.isTaken = true
 		this.dismiss()
 		this.silent = 0
@@ -102,18 +102,12 @@ export class Seat {
 		return true
 	}
 
-	picks(n: number) {
-		if (n <= this.picked) return false
-		this.picked = n
-		return true
-	}
-
 	forget() {
 		this.marks = []
 	}
 
 	mark(mark: Mark) {
-		this.marks = [...Array.filter(this.marks, one => one.tick > mark.tick - RECENT && one.tick < mark.tick), mark]
+		this.marks = [...Array.filter(this.marks, one => one.tick > mark.tick - RECENT && one.tick !== mark.tick), mark]
 	}
 
 	// Answers the oldest question once more than `spare` of them wait.
@@ -126,6 +120,7 @@ export class Seat {
 		if (Predicate.isUndefined(first) || this.asked.length <= spare) return
 		this.asked = Array.drop(this.asked, 1)
 		const news = this.news
+		// A lost return packet must not hide a bind until the next snapshot.
 		this.news = []
 		Deferred.doneUnsafe(
 			first.answer,

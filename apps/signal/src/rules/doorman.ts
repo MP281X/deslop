@@ -36,12 +36,14 @@ export function doorman(dice: number, blow = 0) {
 		dice,
 		floor: WHOLE,
 		hp: IRON,
+		ink: 0,
 		isDodged: false,
 		kind: 'doorman',
 		lasts: 0,
 		opened: 'parry',
 		recoil: {left: 0, x: 0, z: 0},
 		reels: 0,
+		scars: [],
 		second: 0,
 		sequence: 0,
 		side: 1,
@@ -103,7 +105,7 @@ function warning(foe: Foe, standing: Array.NonEmptyReadonlyArray<Rival>) {
 
 function fallen(before: Foe, rivals: readonly Rival[], alone: number) {
 	const near = Array.some(rivals, one => Math.hypot(one.x - before.x, one.z - before.z) < 12)
-	if (!near && alone > 8 * HZ) return doorman(before.dice, before.blow)
+
 	return {
 		...before,
 		age: Number.increment(before.age),

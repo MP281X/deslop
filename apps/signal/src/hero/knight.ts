@@ -1,160 +1,114 @@
-// One knight as they are seen: body, cloak and the ink inside, mine or a friend's.
-import {Array, Effect, Number, Option} from 'effect'
+import {Array, Number} from 'effect'
 
-import {Group, Mesh} from 'three'
-import type {BufferGeometry, ShaderMaterial} from 'three'
+import {DataTexture, DoubleSide, FloatType, Mesh, RGBAFormat, ShaderMaterial} from 'three'
 
-import {Actor} from './actor.ts'
-import {Bones} from './bones.ts'
-import {Cloak} from './cloak.ts'
-import {dressFor, undress} from './dress.ts'
-import type {Dress} from './dress.ts'
-import {AHEAD, LEFT, NOWHERE, UP} from './frames.ts'
-import type {Arm, Footfall, Frame, Leg, Pose} from './pose.ts'
-import {robeOf} from './robes.ts'
-import {Skin} from './skin.ts'
+import {Cloth} from './cloth.ts'
+import {Rig} from './rig.ts'
+import type {unpack} from './rig.ts'
 
 import {blushing} from '#brush/struck.ts'
-import type {Blush} from '#brush/struck.ts'
-import {RESTING} from '#rules/body.ts'
-import type {Body, FoeView} from '#rules/body.ts'
-import {damp} from '#rules/math.ts'
+import type {Body} from '#rules/body.ts'
+import {damp, forRange} from '#rules/math.ts'
 import type {Vec3} from '#rules/math.ts'
-import type {Place} from '#rules/place.ts'
+import type {Footfall} from '#rules/pose.ts'
+import {DT} from '#rules/timings.ts'
 import type {Drawing} from '#stage/drawing.ts'
-import {raw} from '#stage/raw.ts'
-import type {Sight} from '#stage/sight.ts'
 
-const TICK = 1 / 120
-// A few steps of a run before the first picture, so that nothing is set up while somebody plays.
-const PRIMED = {gains: 0.84, steps: 14, top: 6.7}
-const STILL: Frame = [LEFT, UP, AHEAD, NOWHERE]
-const ARM: Arm = {elbow: NOWHERE, hand: NOWHERE, root: NOWHERE}
-const LEG: Leg = {ankle: NOWHERE, boot: STILL, hip: NOWHERE, isPlanted: false, knee: NOWHERE}
-// Before the first step.
-const NOBODY: Pose = {
-	arms: [ARM, ARM],
-	chest: STILL,
-	empty: 1,
-	grips: [STILL, STILL],
-	head: STILL,
-	isFighting: false,
-	legs: [LEG, LEG],
-	mode: 'rest',
-	pelvis: STILL,
-	since: 0,
-	spine: [],
-	time: 0,
-	tip: NOWHERE,
-	two: 0,
-	velocity: NOWHERE,
-	yaw: 0
+// Skin and cloth share one atlas and a single draw.
+const VERTEX = `
+attribute float ink;attribute vec3 pigment;attribute vec4 joint;attribute vec4 weight;
+uniform sampler2D atlas;uniform float flow;varying vec3 col,world;
+vec3 deform(float idx){int j=int(idx)*3;vec4 v=vec4(position*.0001,1.);
+if(ink>.5){
+ float d=v.z*19.+idx*1.8-flow+v.x*11.;
+ v.x+=sin(d+.4*cos(2.2*d))*.021+.02*sin(v.z*9.-flow*.68);
+ v.y+=.014*cos(d*.8+flow*.24);v.z+=.011*sin(d*.72);
 }
+return vec3(dot(texelFetch(atlas,ivec2(j,0),0),v),dot(texelFetch(atlas,ivec2(j+1,0),0),v),dot(texelFetch(atlas,ivec2(j+2,0),0),v));}
+void main(){vec3 p=deform(joint.x)*weight.x;
+if(weight.x<251.5)p+=deform(joint.y)*weight.y+deform(joint.z)*weight.z+deform(joint.w)*weight.w;
+world=(modelMatrix*vec4(p/252.,1.)).xyz;col=pigment;
+gl_Position=projectionMatrix*viewMatrix*vec4(world,1.);}`
 
-export type KnightOptions = {
-	readonly drawing: Drawing
-	// From 0 to 7: 0 is the first knight's own.
-	readonly mask: number
-	readonly place: Place
-}
-
-function meshOf(name: string, geometry: BufferGeometry, material: ShaderMaterial) {
-	const mesh = new Mesh(geometry, material)
-	mesh.name = name
-	mesh.frustumCulled = false
-	return mesh
-}
+// Stipple lets the player see through a companion crossing the camera.
+const FRAGMENT = `varying vec3 col,world; uniform float thin,seat;
+void main(){
+ float g=fract(sin(dot(gl_FragCoord.xy,vec2(12.9898,78.233)))*43758.54);
+ if(g<thin)discard;
+ vec3 N=normalize(cross(dFdx(world),dFdy(world)));vec3 V=normalize(cameraPosition-world);
+ float key=dot(N,normalize(vec3(-.78,.56,.45)));
+ float rim=(1.-smoothstep(.07,.38,abs(dot(N,V))))*smoothstep(.1,.7,key);
+ vec3 dye=col;
+ if(col.b>col.r*1.35&&col.g>col.r&&seat>0.)dye*=.92+.48*cos(vec3(.4,2.,4.)+seat*2.39);
+ float scratch=sin(dot(world,vec3(92.,15.,-38.))+.4*sin(world.y*70.));
+ vec3 paint=dye*(.95+.14*key+.09*step(.76,scratch))+vec3(1.,.57,.25)*rim*.64+vec3(.18,.36,.48)*max(0.,-key-.44)*.29;
+ gl_FragColor=vec4(paint+(.5-g)*.025,1.);}`
 
 export class Knight {
-	pose = NOBODY
-	readonly ready
-	readonly root = new Group()
-	private actor = Option.none<Actor>()
-	private readonly blush: Blush
-	private readonly bones = new Bones()
-	private readonly cloak = new Cloak()
+	private readonly rig: Rig
+	private readonly cloth = new Cloth()
+	private readonly rows = new Float32Array(132 * 12)
+	private readonly atlas = new DataTexture(this.rows, 132 * 3, 1, RGBAFormat, FloatType)
+	private readonly blush
+	private readonly dye = {value: 0}
+	private readonly thin = {value: 0}
+	private readonly flow = {value: 0}
 	private readonly drawing: Drawing
-	private readonly dress: Dress
-	private readonly skin: Skin
 
-	constructor(options: KnightOptions) {
-		this.drawing = options.drawing
-		this.dress = dressFor(options.drawing)
-		this.skin = new Skin({
-			bones: this.bones,
-			cloak: this.cloak,
-			drawing: options.drawing,
-			mask: options.mask,
-			vellum: this.dress.vellum
+	private stride = 0
+	readonly root
+	constructor(model: ReturnType<typeof unpack>, drawing: Drawing) {
+		this.drawing = drawing
+		this.rig = new Rig(model)
+		const material = new ShaderMaterial({
+			fragmentShader: FRAGMENT,
+			side: DoubleSide,
+			uniforms: {atlas: {value: this.atlas}, flow: this.flow, seat: this.dye, thin: this.thin},
+			vertexShader: VERTEX
 		})
-		this.root.name = 'hero'
-		const stone = meshOf('Bone and cut stone', this.dress.empty, this.skin.stone)
-		const outline = meshOf('hero-ink', this.dress.empty, this.skin.outline)
-		this.root.add(
-			stone,
-			outline,
-			meshOf('cloak', this.dress.mantle, this.skin.cloak),
-			meshOf('Knight’s living ink', this.dress.spirit, this.skin.ink)
-		)
+		this.root = new Mesh(model.geometry, material)
+		this.root.frustumCulled = false
 		this.blush = blushing(this.root)
-		for (const material of this.skin.materials) raw(material, {isCasting: true})
-		this.drawing.castFrom(this.root)
-		this.ready = Effect.map(this.dress.parts, parts => {
-			stone.geometry = parts.castings.stone
-			outline.geometry = parts.castings.outline
-			this.actor = Option.some(new Actor(parts.motion, options.place, this.cloak))
-			return parts.motion
-		})
+		drawing.castFrom(this.root)
 	}
-
-	private draw(dt: number, pose: Pose) {
-		this.pose = pose
-		this.bones.follow(pose)
-		this.skin.step(dt, pose, this.cloak)
+	clear(dt: number, share: number) {
+		this.thin.value = damp(this.thin.value, share, 18, dt)
 	}
-
-	prime(body: Body) {
-		const act = {...RESTING, kind: 'run'} as const
-		for (const actor of Option.toArray(this.actor)) {
-			Array.reduce(Array.range(1, PRIMED.steps), body.z, (z, step) => {
-				const pace = Number.min(PRIMED.top, step * PRIMED.gains)
-				const running = {...body, act, dx: 0, dz: -pace, isJumped: step === 1, pace, z}
-				this.draw(TICK, actor.step(TICK, {blade: NOWHERE, body: running, foe: {at: NOWHERE}}, Option.none()).pose)
-				return z - pace * TICK
+	step(body: Body, edge: readonly Vec3[], seat: number) {
+		this.dye.value = seat
+		this.blush.step(DT, body)
+		this.rig.step(body, edge)
+		this.root.matrixAutoUpdate = false
+		this.root.matrix.copy(this.rig.matrix)
+		this.root.matrixWorldNeedsUpdate = true
+		this.flow.value = body.clock * 6
+		this.cloth.step(body, this.rig.bones)
+		Array.forEach(this.rig.bones, (bone, i) => {
+			const a = bone.elements
+			forRange(0, 3, r => {
+				const k = i * 12 + r * 4
+				this.rows[k] = a[r] ?? 0
+				this.rows[Number.increment(k)] = a[4 + r] ?? 0
+				this.rows[k + 2] = a[8 + r] ?? 0
+				this.rows[k + 3] = a[12 + r] ?? 0
 			})
+		})
+		this.atlas.needsUpdate = true
+
+		const previous = Math.floor(this.stride)
+		this.stride += body.pace / 180
+		const foot = previous % 2 === 0 ? 6 : 12
+		return {
+			footfalls: (previous !== Math.floor(this.stride) && body.air === 0
+				? [{at: this.rig.bonePoint(foot), kind: 'step', power: 1}]
+				: []) satisfies readonly Footfall[],
+			pose: this.rig.pose
 		}
 	}
-
-	// `blade` is the middle of the enemy's: a parry meets it there.
-	step(dt: number, seen: {readonly blade: Vec3; readonly body: Body; readonly foe: FoeView}, sight: Sight) {
-		this.root.visible = seen.body.act.kind !== 'lost'
-		this.dress.sharpen()
-		this.blush.step(dt, seen.body)
-		return Option.match(this.actor, {
-			onNone: Array.empty<Footfall>,
-			onSome: actor => {
-				const drawn = actor.step(dt, seen, Option.some(sight))
-				this.draw(dt, drawn.pose)
-				return drawn.footfalls
-			}
-		})
-	}
-
-	// The colour of a friend's seat, or nobody's: my own teal.
-	wear(seat: Option.Option<number>) {
-		this.skin.robe.value = robeOf(this.drawing.hand, seat)
-	}
-
-	// Lets the eyes through, as much as `share` of it.
-	clear(dt: number, share: number) {
-		this.skin.thin.value = damp(this.skin.thin.value, share, 9, dt)
-		if (this.skin.thin.value < 0.02) this.skin.thin.value = 0
-	}
-
 	dispose() {
 		this.drawing.castNoMore(this.root)
 		this.root.removeFromParent()
-		this.skin.dispose()
-		undress(this.drawing, this.dress)
+		this.root.material.dispose()
+		this.atlas.dispose()
 	}
 }

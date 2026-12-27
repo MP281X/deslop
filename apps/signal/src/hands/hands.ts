@@ -39,8 +39,6 @@ export type HandsOptions = {
 	readonly situation: () => Situation
 }
 
-type Waiting = {readonly gesture: Gesture; readonly until: number}
-
 function isOnControl(event: Event) {
 	return (
 		event.target instanceof Element &&
@@ -82,7 +80,7 @@ export class Hands {
 	private readonly signs: Signs
 	private readonly situation: HandsOptions['situation']
 	private readonly thumbs: Thumbs
-	private waiting: readonly Waiting[] = []
+	private guarding = Option.none<Finger>()
 
 	constructor(options: HandsOptions) {
 		const host = options.canvas.parentElement ?? document.body
@@ -143,6 +141,7 @@ export class Hands {
 			event.preventDefault()
 			if (event.pointerType === 'mouse' && event.button === 2) {
 				this.order('deflect')
+				this.stop('deflect')
 				return
 			}
 			try {
@@ -294,7 +293,7 @@ export class Hands {
 		this.onOrder({isDown: false, name, way: Option.none()})
 	}
 
-	// A flick while the arms are full waits for them: longer than any move lasts. A strike waits behind it, not instead of it, and goes stale sooner.
+	// Release is never dropped, even while the arms are full.
 	private hear(gesture: Gesture) {
 		this.marks.said(gesture, performance.now())
 		if (gesture.word === 'release') {
@@ -307,17 +306,7 @@ export class Hands {
 			return
 		}
 		if (gesture.what === 'flick' && this.isCharging(gesture.finger)) this.stopCharging()
-		if (!this.situation().isBusy) {
-			this.send(gesture)
-			return
-		}
-		const flick = pipe(
-			this.waiting,
-			Array.take(1),
-			Array.filter(one => one.gesture.what === 'flick')
-		)
-		const until = performance.now() + (gesture.what === 'tap' ? 400 : 1200)
-		this.waiting = [...(gesture.what === 'flick' ? [] : flick), {gesture, until}]
+		if (!this.situation().isBusy) this.send(gesture)
 	}
 
 	private release(finger: Finger) {
@@ -325,7 +314,11 @@ export class Hands {
 			this.gliding = Option.none()
 			this.stop('jump')
 		}
-		if (this.isCharging(finger) && !Array.some(this.waiting, one => one.gesture.word === 'heavy')) this.stopCharging()
+		if (this.isCharging(finger)) this.stopCharging()
+		if (Option.contains(this.guarding, finger)) {
+			this.guarding = Option.none()
+			this.stop('deflect')
+		}
 	}
 
 	private isCharging(finger: Finger) {
@@ -342,14 +335,19 @@ export class Hands {
 		return MutableHashMap.has(this.thumbs.fingers, finger.id)
 	}
 
+	private heavy(finger: Finger) {
+		if (!this.isCharging(finger)) return
+		this.order('heavy')
+		if (!this.isOnGlass(finger)) this.stopCharging()
+	}
 	private send(gesture: Gesture) {
 		const situation = this.situation()
 		if (gesture.word === 'strike') {
 			this.order('tap')
 		} else if (gesture.word === 'heavy') {
-			this.order('heavy')
-			if (!Option.exists(this.charging, finger => this.isOnGlass(finger))) this.stopCharging()
+			this.heavy(gesture.finger)
 		} else if (gesture.word === 'jump' && situation.isFighting && !situation.canJump) {
+			this.guarding = Option.some(gesture.finger)
 			this.order('deflect')
 		} else if (gesture.word === 'jump') {
 			this.order('jump')
@@ -362,23 +360,10 @@ export class Hands {
 		}
 	}
 
-	private sendWaiting(now: number) {
-		pipe(
-			this.waiting,
-			Array.head,
-			Option.map(first => {
-				if (first.until >= now && this.situation().isBusy) return
-				this.waiting = Array.drop(this.waiting, 1)
-				if (first.until >= now) this.send(first.gesture)
-				else if (first.gesture.word === 'heavy') this.stopCharging()
-			})
-		)
-	}
-
 	// Whatever is held when the page goes away is let go.
 	private letGo() {
 		MutableHashSet.clear(this.keys)
-		this.waiting = []
+		this.stop('deflect')
 		this.thumbs.clear()
 		this.stopCharging()
 		this.stop('jump')
@@ -412,8 +397,8 @@ export class Hands {
 		const now = performance.now()
 		this.dropLost(now)
 		this.thumbs.tick(now)
-		this.pad.read(dt, now)
-		this.sendWaiting(now)
+		this.pad.read(dt)
+
 		if (now - this.drawnAt <= 4) return
 		this.drawnAt = now
 		this.paint(now)

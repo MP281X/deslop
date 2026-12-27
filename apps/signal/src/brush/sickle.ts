@@ -11,8 +11,8 @@ import type {Vec3} from '#rules/math.ts'
 
 // The bone that carries it, and two points of its curve in that bone's own units: where it leaves the shaft, and its far bend.
 const BONE = 3
-const NEAR = [0, 0] as const
-const BEND = [100, 125] as const
+const NEAR = [0.031, 0.64] as const
+const BEND = [-0.633, 1.866] as const
 
 type Rows = {readonly data: ArrayLike<number>; readonly from: number}
 

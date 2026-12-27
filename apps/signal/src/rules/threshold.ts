@@ -5,7 +5,7 @@ import {Array, Function, Number} from 'effect'
 import {clamp} from './math.ts'
 import {HZ} from './timings.ts'
 
-export const GATE = {x: 22.42, y: 1.04, z: -61}
+export const GATE = {x: 0, y: 0, z: 0}
 export const SPAN = {columns: 3, deep: 1.7, rows: 4, wide: 1.84}
 export const FUSE = 54
 export const RETURN = 7 * HZ

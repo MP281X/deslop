@@ -57,4 +57,4 @@ Bells, riding animals, pets, farming, building, levels, stamina, words during pl
 
 ## Today
 
-Three hand-made stretches of about 70 m (foundry, ink harbour, garden), the reaper and the Doorman, one to eight of us online, art styles only in the foundry. The Doorman guards the last foundry bridge and breaks its floor. Not built: generated worlds, crossings, other bosses, masks with powers, weather, like marks. Weak: camera in tight corners, sword stopping dead at walls, first change of art style slow, speed only measured on a simulated phone.
+One generated foundry of about 1 km, one to eight of us online by link. Each seed has a road, the Doorman and his breaking floor, then the Marrow Collector. Catch for a friend or hold a parry to Pin. The last phase floods the foundry with ink; cuts open colour for 2.6 seconds. Victory restores colour and starts the next seed. One painted style, original Blender models and moves. No style picker, harbour, garden, crossings, masks with powers, weather or like marks. Duo sizes tested in Chromium, not on a phone.

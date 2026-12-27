@@ -1,14 +1,11 @@
-import {Array, Effect, Layer, Option, Predicate, PubSub, Random, Stream, String} from 'effect'
+import {Array, Effect, Layer, Option, Predicate, Random, Stream, String} from 'effect'
 
 import {FetchHttpClient, HttpClientRequest} from 'effect/http'
 
-import {showPublicWeb} from '@deslop/components/web/page'
 import {fetchDecoded, okText} from '@deslop/runtime/shared/fetch'
 
 import {Sound} from '#brush/sound.ts'
-import {Menu} from '#menu/view.ts'
 import {Room, SignalClient} from '#room/client.ts'
-import type {Style} from '#stage/drawing.ts'
 import {playWorlds} from '#stage/play.ts'
 
 // Where the page keeps its game while it is opened anew.
@@ -44,12 +41,15 @@ const renew = fetchDecoded(HttpClientRequest.get('/'), okText, '3 seconds').pipe
 
 Effect.gen(function* () {
 	const screen = document.getElementById('screen')
-	const root = document.getElementById('root')
-	if (Predicate.isNull(screen) || Predicate.isNull(root)) return yield* Effect.die('Signal has no page to play on')
+
+	if (Predicate.isNull(screen)) return yield* Effect.die('Signal has no page to play on')
 	// Taken, so a copy of this tab does not play on the same seat.
-	const room = yield* Room.make(yield* Random.nextInt, takeKept())
+	const room = yield* Room.make(
+		yield* Random.nextIntBetween(1, 2_147_483_647),
+		takeKept(),
+		String.slice(location.hash, 0, 128)
+	)
 	const sound = new Sound()
-	const styles = yield* PubSub.sliding<readonly Style[]>({capacity: 1, replay: 1})
 	document.addEventListener('visibilitychange', () => {
 		takeKept()
 		if (document.hidden) keep(room)
@@ -59,27 +59,6 @@ Effect.gen(function* () {
 			sound.unlock()
 		})
 	}
-	yield* Layer.build(
-		showPublicWeb(
-			elements =>
-				Menu(elements, {
-					closed: () => {
-						if (document.activeElement instanceof HTMLElement) document.activeElement.blur()
-					},
-					offers: () =>
-						Stream.zipLatestWith(
-							room.changes(),
-							Stream.concat(Stream.succeed<readonly Style[]>([]), Stream.fromPubSub(styles)),
-							(choice, offered) => ({choice, styles: offered})
-						),
-					pick: choice => {
-						room.choose(choice)
-					}
-				}),
-			root,
-			Option.none()
-		)
-	)
 	// Another app may take the graphics chip away: the page opens anew once it is looked at. Lost again right after that, it waits for a tap.
 	const early = Array.some(
 		performance.getEntriesByType('navigation'),
@@ -115,7 +94,7 @@ Effect.gen(function* () {
 	)
 	yield* Effect.forkScoped(room.play(SignalClient.layer, isSeen, renew))
 	yield* Effect.repeat(Effect.sleep('10 millis'), {until: () => room.isReady()})
-	yield* playWorlds({offer: offered => PubSub.publish(styles, offered), room, screen, sound})
+	yield* playWorlds({room, screen, sound})
 }).pipe(
 	Effect.tapCause(cause =>
 		Effect.andThen(

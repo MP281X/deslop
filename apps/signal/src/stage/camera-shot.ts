@@ -87,8 +87,8 @@ export class Shot {
 		const cos = Math.cos(this.boom)
 		this.back =
 			(this.opening * ways.pull +
-				4.55 -
-				1.41 * fold +
+				5.24 -
+				0.92 * fold +
 				lean * (0.1 - 0.139 * fold) -
 				narrow * 0.12 +
 				fold * lean * 0.211 * (1 - leadIn) -
@@ -121,11 +121,17 @@ export class Shot {
 		const boss = this.view.foe.kind === 'doorman'
 		const far =
 			(boss ? 1.26 + 0.69 * soft(lens.aspect, 1, 1.6) : 0) +
-			Number.max(4.06 + long * 1.22, depth + Number.max((across + 0.63) / (side * 0.93), 1.75 / lens.up))
+			Number.max(
+				5.44 +
+					long * 1.24 +
+					(this.view.foe.attack === 'redLunge' && this.view.foe.action === 'warn' ? 1.04 : 0) -
+					(this.view.foe.second > 0 || this.view.foe.stop > 0.17 ? 0.92 : 0),
+				depth + Number.max((across + 0.63) / (side * 0.93), 1.75 / lens.up)
+			)
 		const lead = 0.489 + 0.011 * soft(1 - lens.aspect, 0, 0.32)
 		this.dx += (sin * far + x * lead - this.dx) * focus
 		this.dz += (cos * far + z * lead - this.dz) * focus
-		this.dy += ((boss ? 1.85 : 0) + far * (0.109 + 0.071 * long) - 0.41 - this.dy) * focus
+		this.dy += ((boss ? 1.85 : 2.1) + far * (0.109 + 0.071 * long) - 0.41 - this.dy) * focus
 		this.dx += push.x * 0.292 + push.z * 0.34
 		this.dz += -push.x * 0.344 + push.z * 0.31
 		this.dy += push.y * 0.64

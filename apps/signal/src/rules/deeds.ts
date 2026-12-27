@@ -18,7 +18,8 @@ export function happeningOf(deed: Deed, foe: Foe, outcome: Option.Option<Outcome
 	return Deed.match(deed, {
 		Answered: answered =>
 			Match.value(answered.how).pipe(
-				Match.when('parry', () => Happening.cases.Parried.make({...from, at: at(0.48, 1.38)})),
+				Match.when('release', () => Happening.cases.Evaded.make({...from, at: at(0, 0)})),
+				Match.whenOr('parry', 'catch', 'pin', () => Happening.cases.Parried.make({...from, at: at(0.48, 1.38)})),
 				Match.when('dodge', () => Happening.cases.Evaded.make({...from, at: at(0, 0)})),
 				Match.when('fall', () => Happening.cases.Died.make({...to, at: at(0.36, 1.05)})),
 				Match.when('hurt', () => Happening.cases.Hurt.make({...to, at: at(0.36, 1.05), isCrushed: false})),
@@ -41,6 +42,7 @@ export function happeningOf(deed: Deed, foe: Foe, outcome: Option.Option<Outcome
 					Match.when('missed', () => Option.none()),
 					Match.exhaustive
 				)
-			)
+			),
+		Painted: () => Option.none()
 	})
 }

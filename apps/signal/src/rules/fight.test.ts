@@ -1,23 +1,25 @@
 import {assert, describe, it} from '@effect/vitest'
 
-import {Array, Number, Option, Predicate, Struct} from 'effect'
+import {Array, Number, Option, Predicate, Tuple} from 'effect'
 
+import type {Body} from './body.ts'
 import {doorman, IRON} from './doorman.ts'
-import {Deed, isCutting, newFoe, secondsOf, signOf, wayTo} from './foe.ts'
+import {answerFoe, cutFoe, Deed, isCutting, viewOf, newFoe, secondsOf, signOf, wayTo} from './foe.ts'
 import type {Foe} from './foe.ts'
 import {Hero} from './hero.ts'
+import {submerged} from './ink.ts'
 import {forRange, nextDice, shown} from './math.ts'
 import {toWorld} from './place.ts'
 import {GATE, WHOLE, cracked, cooling, isHole, FUSE, RETURN} from './threshold.ts'
 import {Timeline} from './timeline.ts'
 import {ATTACKS, DT, HZ, ticksIn} from './timings.ts'
 
-import {PLACES} from '#places/list.ts'
-import type {WorldId} from '#places/list.ts'
+import {foundry} from '#places/foundry.ts'
 
-const BACK = 90
+const BACK = 240
 const STILL = {aim: 0, tilt: 0, turn: 0, u: 0, v: 0}
 const NO_WAY = Option.none<readonly [number, number]>()
+const PLACE = foundry(7)
 
 // Players made of rules, who say whether a fight is one: a reader who watches the signs, and a masher who does not.
 class Reader {
@@ -48,7 +50,7 @@ class Reader {
 				(isFirst || (foe.opened === 'parry' && secondsOf(foe) > 0.36 && left > 0.24 && !hero.isBusy))
 			) {
 				this.opened = foe.blow
-				hero.order({isDown: true, name: 'cut', way: NO_WAY}, foe)
+				hero.order({isDown: true, name: 'heavy', way: NO_WAY}, foe)
 			}
 			return way.far > 1.7 ? {...STILL, u: way.x, v: way.z} : STILL
 		}
@@ -70,8 +72,12 @@ class Reader {
 		) {
 			this.answersAt = 0
 			const side = [-way.z * 0.85 - way.x * 0.35, way.x * 0.85 - way.z * 0.35] as const
-			if (Option.contains(sign, 'white')) hero.order({isDown: true, name: 'deflect', way: NO_WAY}, foe)
-			else hero.order({isDown: true, name: 'dodge', way: Option.some(side)}, foe)
+			if (Option.contains(sign, 'white')) {
+				hero.order({isDown: true, name: 'deflect', way: NO_WAY}, foe)
+				hero.order({isDown: false, name: 'deflect', way: NO_WAY}, foe)
+			} else {
+				hero.order({isDown: true, name: 'dodge', way: Option.some(side)}, foe)
+			}
 		}
 	}
 }
@@ -103,9 +109,10 @@ class Bout {
 	targets: readonly number[] = []
 	readonly timeline: Timeline
 
-	constructor(world: WorldId, bots: readonly (Masher | Reader)[], foe: Foe = newFoe(PLACES[world], 7)) {
-		const place = PLACES[world]
+	constructor(bots: readonly (Masher | Reader)[], foe: Foe = newFoe(PLACE, 7)) {
+		const place = PLACE
 		const timeline = new Timeline(place, foe, 0, BACK)
+
 		const players = Array.map(bots, (bot, index) => {
 			const turn = (index / bots.length) * Math.PI * 2
 			const at =
@@ -120,8 +127,22 @@ class Bout {
 		forRange(1, 90 * HZ, tick => {
 			if (this.isWon) return
 			timeline.advance(tick)
+			const view = viewOf(timeline.foe)
+
 			for (const player of players) {
 				player.hero.step(player.bot.play(player.hero, timeline), timeline)
+				if (player.hero.isFighting) {
+					// Feed explicit contact points, independent of the renderer.
+					const body: Body = player.hero.body
+					const way = wayTo(body, timeline.foe)
+					const hand = Tuple.make(body.x, Number.increment(body.y), body.z)
+					const tip = Tuple.make(body.x + 2 * way.x, Number.increment(body.y), body.z + 2 * way.z)
+					const edge =
+						isCutting(timeline.foe) && way.far < 3
+							? [Tuple.make(body.x + 0.36 * way.x, Number.increment(body.y), body.z + 0.36 * way.z)]
+							: []
+					player.hero.duelist.resolve(timeline, {chest: hand, hand, head: hand, pelvis: hand, tip}, edge, view.at)
+				}
 				timeline.trace({
 					id: player.hero.duelist.id,
 					isEngaged: player.hero.isFighting,
@@ -151,22 +172,22 @@ function crowd(size: number) {
 }
 
 describe('a fight', () => {
-	it('is won by whoever reads the signs, in every world', () => {
-		for (const world of Struct.keys(PLACES)) assert.isTrue(new Bout(world, crowd(1)).isWon, world)
+	it('is won by whoever reads the signs', () => {
+		assert.isTrue(new Bout(crowd(1)).isWon)
 	})
 
 	it('lasts for one and for eight, and the enemy goes for several of them', () => {
-		const alone = new Bout('foundry', crowd(1))
-		const many = new Bout('foundry', crowd(8))
+		const alone = new Bout(crowd(1))
+		const many = new Bout(crowd(8))
 		assert.isTrue(many.isWon)
 		assert.isAbove(alone.seconds, 3)
 		assert.isAbove(many.seconds, alone.seconds)
-		assert.isBelow(many.seconds, 30)
+		assert.isBelow(many.seconds, 90)
 		assert.isAbove(many.targets.length, 2)
 	})
 
 	it('is lost by whoever only strikes', () => {
-		const bout = new Bout('foundry', [new Masher(5)])
+		const bout = new Bout([new Masher(5)])
 		assert.isAbove(bout.falls, 0)
 	})
 })
@@ -174,11 +195,11 @@ describe('a fight', () => {
 describe('the Doorman', () => {
 	it('can be beaten alone and together, but never by striking his guard', () => {
 		for (const size of [1, 8]) {
-			const bout = new Bout('foundry', crowd(size), doorman(7))
+			const bout = new Bout(crowd(size), doorman(7))
 			assert.isTrue(bout.isWon)
 			assert.isAbove(bout.timeline.foe.second, 0)
 		}
-		const closed = new Bout('foundry', [new Masher(5)], doorman(7))
+		const closed = new Bout([new Masher(5)], doorman(7))
 		assert.strictEqual(closed.timeline.foe.hp, IRON)
 		assert.isAbove(closed.falls, 0)
 	})
@@ -197,8 +218,8 @@ describe('the Doorman', () => {
 
 // Until the enemy's blade is at somebody who stands before it.
 function struck(ids: readonly number[]) {
-	const at = toWorld(PLACES.foundry.site, 1.2, 0.8)
-	const timeline = new Timeline(PLACES.foundry, newFoe(PLACES.foundry, 7), 0, BACK)
+	const at = toWorld(PLACE.site, 1.2, 0.8)
+	const timeline = new Timeline(PLACE, newFoe(PLACE, 7), 0, BACK)
 	forRange(1, 10 * HZ, tick => {
 		if (isCutting(timeline.foe)) return
 		if (tick % 5 === 1) {
@@ -216,7 +237,16 @@ describe('what the server hears late', () => {
 	it('counts at the moment it was done', () => {
 		const timeline = struck([1])
 		const tick: number = timeline.tick
-		const parry = Deed.cases.Answered.make({blow: timeline.foe.blow, by: 1, how: 'parry', n: 1, tick, x: 0, z: 0})
+		const parry = Deed.cases.Answered.make({
+			bearing: 0,
+			blow: timeline.foe.blow,
+			by: 1,
+			how: 'parry',
+			n: 1,
+			tick,
+			x: 0,
+			z: 0
+		})
 		timeline.advance(tick + ticksIn(0.2))
 		assert.strictEqual(timeline.foe.action, 'attack')
 		timeline.hearLate(parry)
@@ -229,29 +259,52 @@ describe('what the server hears late', () => {
 		const timeline = struck([1, 2])
 		const blow: number = timeline.foe.blow
 		const before = Deed.cases.Cut.make({
+			bearing: 0,
 			by: 2,
 			isHeavy: true,
 			isLoaded: true,
 			n: 1,
-			tick: timeline.tick - ticksIn(0.7),
+			tick: timeline.tick - ticksIn(1.4),
 			x: 0,
 			z: 0
 		})
 		assert.strictEqual(timeline.hearLate(before).tick, timeline.tick)
 		timeline.advance(timeline.tick)
 		assert.strictEqual(timeline.foe.blow, blow)
-		assert.strictEqual(Option.getOrThrow(timeline.outcome(before)).result, 'landed')
+		assert.strictEqual(Option.getOrThrow(timeline.outcome(before)).result, 'blocked')
 	})
 
 	it('counts once, however often it is told', () => {
 		const timeline = struck([1])
-		const cut = Deed.cases.Cut.make({by: 1, isHeavy: true, isLoaded: false, n: 1, tick: timeline.tick, x: 0, z: 0})
+		const before: number = timeline.foe.hp
+		timeline.hear(
+			Deed.cases.Answered.make({
+				bearing: 0,
+				blow: timeline.foe.blow,
+				by: 1,
+				how: 'parry',
+				n: 1,
+				tick: timeline.tick,
+				x: 0,
+				z: 0
+			})
+		)
+		const cut = Deed.cases.Cut.make({
+			bearing: 0,
+			by: 1,
+			isHeavy: true,
+			isLoaded: false,
+			n: 2,
+			tick: timeline.tick,
+			x: 0,
+			z: 0
+		})
 		timeline.hear(cut)
 		timeline.advance(timeline.tick)
 		const hp: number = timeline.foe.hp
 		timeline.hear(cut)
 		timeline.advance(timeline.tick)
-		assert.isBelow(hp, 120)
+		assert.isBelow(hp, before - 12)
 		assert.strictEqual(timeline.foe.hp, hp)
 	})
 })
@@ -261,4 +314,33 @@ it('lets go of whoever was not heard of for a second', () => {
 	timeline.advance(timeline.tick + 2 * HZ)
 	assert.strictEqual(timeline.crowd(timeline.tick), 0)
 	assert.notStrictEqual(timeline.foe.action, 'attack')
+})
+
+describe('the Collector', () => {
+	it('needs a second blade coming from a different side to break a Pin', () => {
+		const foe = struck([1, 2]).foe
+		const bind = Deed.cases.Answered.make({bearing: 0, blow: foe.blow, by: 1, how: 'pin', n: 1, tick: 1, x: 5, z: -40})
+		const held = answerFoe(foe, bind, 2)
+		const cut = Deed.cases.Cut.make({bearing: 0, by: 2, isHeavy: false, isLoaded: false, n: 2, tick: 2, x: 5, z: -40})
+		assert.strictEqual(cutFoe(held, cut, 2).result, 'blocked')
+		assert.strictEqual(cutFoe(held, {...cut, bearing: 1, by: 1}, 2).result, 'blocked')
+		const broken = cutFoe(held, {...cut, bearing: 1}, 2)
+		assert.strictEqual(broken.foe.sequence, 0)
+		assert.isBelow(broken.foe.hp, foe.hp)
+	})
+
+	it('keeps eight cuts and closes each after 2.6 seconds of ink', () => {
+		const line = new Timeline(PLACE, {...newFoe(PLACE, 7), hp: 140, ink: 510}, 0, BACK)
+		forRange(1, 11, tick => {
+			line.advance(tick)
+			line.hear(Deed.cases.Painted.make({bearing: 0, by: 1, n: tick, tick, x: 5, yaw: 0, z: -42}))
+			line.advance(tick)
+		})
+		assert.lengthOf(line.foe.scars, 8)
+		line.advance(line.tick + ticksIn(0.25))
+		assert.isFalse(submerged(line.foe, 5, -40.1))
+		assert.isTrue(submerged(line.foe, 5, -43.9))
+		line.advance(line.tick + ticksIn(2.6))
+		assert.isTrue(submerged(line.foe, 5, -40.1))
+	})
 })

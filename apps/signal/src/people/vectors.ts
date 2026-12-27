@@ -1,14 +1,11 @@
 // Metres, y up, z ahead. A frame is a place and three axes, which may be longer or shorter than one.
-import {Array, Number, Option, Tuple, pipe} from 'effect'
+import {Number, Tuple} from 'effect'
 
-import {clamp, lerp, soft} from '#rules/math.ts'
 import type {Vec3} from '#rules/math.ts'
 
+const Z: Vec3 = [0, 0, 1]
 export const X: Vec3 = [1, 0, 0]
-export const Y: Vec3 = [0, 1, 0]
-export const Z: Vec3 = [0, 0, 1]
 export const HERE: Vec3 = [0, 0, 0]
-export const TAU = Math.PI * 2
 
 export type Frame = {readonly p: Vec3; readonly x: Vec3; readonly y: Vec3; readonly z: Vec3}
 
@@ -39,14 +36,6 @@ export function cross(a: Vec3, b: Vec3) {
 export function unit(a: Vec3) {
 	const long = Math.hypot(a[0], a[1], a[2])
 	return times(a, 1 / (long === 0 ? 1 : long))
-}
-
-export function fraction(value: number) {
-	return value - Math.floor(value)
-}
-
-export function at(p: Vec3) {
-	return {p, x: X, y: Y, z: Z} satisfies Frame
 }
 
 // Its y runs along `along`, its x stays near `hint`.
@@ -86,36 +75,4 @@ export function bent(from: Vec3, to: Vec3, pole: Vec3, bones: readonly [upper: n
 	const along = (far * far + bones[0] * bones[0] - bones[1] * bones[1]) / (2 * far)
 	const aside = Math.sqrt(Number.max(0, bones[0] * bones[0] - along * along))
 	return plus(plus(from, u, along), unit(minus(pole, times(u, dot(u, pole)))), aside)
-}
-
-// A smooth way through drawn keys: the first number of each is its time, `read` says which other one is asked.
-export function curve<K extends readonly [number, ...(readonly number[])]>(
-	time: number,
-	keys: Array.NonEmptyReadonlyArray<K>,
-	read: (key: K) => number
-) {
-	const last = Array.lastNonEmpty(keys)
-	return pipe(
-		keys,
-		Array.drop(1),
-		Array.findFirstIndex(key => time <= key[0]),
-		Option.filter(() => time > Array.headNonEmpty(keys)[0]),
-		Option.match({
-			onNone: () => read(time > last[0] ? last : Array.headNonEmpty(keys)),
-			onSome: index => {
-				const from = keys[index] ?? last
-				const to = keys[Number.increment(index)] ?? last
-				const before = keys[Number.max(0, Number.decrement(index))] ?? last
-				const after = keys[index + 2] ?? last
-				const lasts = to[0] - from[0]
-				const v = (time - from[0]) / lasts
-				const u = 1 - v
-				const low = read(from)
-				const high = read(to)
-				const leaves = (high - read(before)) / (to[0] - before[0])
-				const arrives = (read(after) - low) / (after[0] - from[0])
-				return lerp(low, high, soft(clamp(v))) + v * u * lasts * (leaves * u - arrives * v)
-			}
-		})
-	)
 }

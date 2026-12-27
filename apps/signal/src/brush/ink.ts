@@ -25,24 +25,15 @@ import type {IUniform, Texture} from 'three'
 import {brushGrain, paletteOf} from './colours.ts'
 import foundryFrames from './foundry.json' with {type: 'json'}
 import foundryUrl from './foundry.webp?url'
-import gardenFrames from './garden.json' with {type: 'json'}
-import gardenUrl from './garden.webp?url'
-import harbourFrames from './harbour.json' with {type: 'json'}
-import harbourUrl from './harbour.webp?url'
-import {VERTEX, fragmentOf} from './shaders.ts'
+import {VERTEX, FRAGMENT} from './shaders.ts'
 
 import type {Vec3} from '#rules/math.ts'
-import type {Drawing} from '#stage/drawing.ts'
 import {raw} from '#stage/raw.ts'
 import type {Sheet} from '#worlds/sheet.ts'
 
 // Pixels along a side of the sheet.
 const SHEET = 2048
-const HANDS = {
-	foundry: {frames: foundryFrames, url: foundryUrl},
-	garden: {frames: gardenFrames, url: gardenUrl},
-	harbour: {frames: harbourFrames, url: harbourUrl}
-}
+
 // Of every drawing: where its middle lies, its pixels to a metre, and the box around it.
 const Frames = Schema.Array(Schema.Array(Schema.Finite))
 
@@ -60,16 +51,15 @@ export class Ink {
 	private readonly art: IUniform<Texture>
 	// Three empty layers: nothing shows until the sheet is there.
 	private readonly blank = new DataArrayTexture(new Uint8Array(3), 1, 1, 3)
-	private readonly hand: Drawing['hand']
+
 	private readonly uniforms
 
-	constructor(hand: Drawing['hand'], wind: Vec3) {
-		this.hand = hand
+	constructor(wind: Vec3) {
 		this.blank.format = RedFormat
 		this.blank.needsUpdate = true
 		this.art = {value: this.blank}
 		// oxlint-disable-next-line effecttsgo/schema-sync -- This file is part of the code, not something that arrives.
-		const rows = Schema.decodeSync(Frames)(HANDS[hand].frames)
+		const rows = Schema.decodeSync(Frames)(foundryFrames)
 		// Two rows: the place on the sheet above, the box below.
 		const cells = Float32Array.from([
 			...Array.flatMap(rows, row => [...Array.take(row, 3), 0]),
@@ -88,7 +78,7 @@ export class Ink {
 			uFrames: {value: frames},
 			uGrain: {value: grain},
 			uNow: {value: 0},
-			uPal: {value: numbers(paletteOf(hand))},
+			uPal: {value: numbers(paletteOf())},
 			uSheet: {value: SHEET},
 			uWind: {value: new Vector3(...wind)}
 		}
@@ -105,7 +95,7 @@ export class Ink {
 				blending: CustomBlending,
 				depthWrite: false,
 				forceSinglePass: true,
-				fragmentShader: fragmentOf(this.hand),
+				fragmentShader: FRAGMENT,
 				glslVersion: GLSL3,
 				side: DoubleSide,
 				transparent: true,
@@ -125,7 +115,7 @@ export class Ink {
 				this.art.value = texture
 			},
 			tiles: [],
-			urls: [HANDS[this.hand].url],
+			urls: [foundryUrl],
 			width: SHEET,
 			wrap: 'CLAMP_TO_EDGE'
 		} satisfies Sheet

@@ -12,7 +12,7 @@ const BUTTONS: readonly (readonly [index: number, name: Command])[] = [
 	[4, 'deflect'],
 	[5, 'deflect'],
 	[6, 'dodge'],
-	[7, 'cut']
+	[7, 'heavy']
 ]
 
 export type PadHost = {
@@ -37,14 +37,12 @@ export class Pad {
 
 	private readonly down = MutableHashSet.empty<number>()
 	private readonly host: PadHost
-	// A cut that stays down becomes the heavy blow.
-	private heldAt = Option.none<number>()
 
 	constructor(host: PadHost) {
 		this.host = host
 	}
 
-	read(dt: number, now: number) {
+	read(dt: number) {
 		this.stick = [0, 0]
 		pipe(
 			navigator.getGamepads(),
@@ -56,22 +54,19 @@ export class Pad {
 				if (x !== 0 || y !== 0) {
 					this.host.look(Math.sign(x) * Math.abs(x) ** 1.6 * 3.3 * dt, Math.sign(y) * Math.abs(y) ** 1.6 * 2 * dt)
 				}
-				for (const button of BUTTONS) this.press(pad, button, now)
-				if (!Option.exists(this.heldAt, at => now - at > 220)) return
-				this.heldAt = Option.none()
-				this.host.order({isDown: true, name: 'heavy', way: Option.none()})
+				for (const button of BUTTONS) this.press(pad, button)
 			})
 		)
 	}
 
-	private press(pad: Gamepad, button: readonly [index: number, name: Command], now: number) {
+	private press(pad: Gamepad, button: readonly [index: number, name: Command]) {
 		const state = pad.buttons[button[0]]
 		const isDown = Predicate.isNotUndefined(state) && (state.pressed || state.value > 0.35)
 		if (isDown === MutableHashSet.has(this.down, button[0])) return
 		if (isDown) MutableHashSet.add(this.down, button[0])
 		else MutableHashSet.remove(this.down, button[0])
 		this.host.touched()
-		if (button[1] === 'cut') this.heldAt = isDown ? Option.some(now) : Option.none()
+
 		const isAimed = button[1] === 'dodge' && Math.hypot(this.stick[0], this.stick[1]) > 0.3
 		this.host.order({isDown, name: button[1], way: isAimed ? Option.some(this.stick) : Option.none()})
 	}

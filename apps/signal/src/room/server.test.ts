@@ -9,7 +9,6 @@ import {
 	Layer,
 	MutableRef,
 	Number,
-	Option,
 	Predicate,
 	Stream,
 	Struct,
@@ -18,14 +17,12 @@ import {
 
 import {TestClock} from 'effect/testing'
 
-import {Choice, Game, Join, Key, Move, Run, SignalError} from './contract.ts'
+import {Game, Join, Key, Move, Run, SignalError} from './contract.ts'
 import type {Moved, Welcome} from './contract.ts'
 import {Rooms} from './server.ts'
 import {World} from './world.ts'
 
 import {Deed} from '#rules/foe.ts'
-
-const GARDEN = Choice.make({style: Option.none(), world: 'garden'})
 
 const rooms = Rooms.layer.pipe(
 	Layer.build,
@@ -35,10 +32,11 @@ const rooms = Rooms.layer.pipe(
 function opened(key: number) {
 	return Join.make({
 		game: Game.make({
-			choice: Choice.make({style: Option.none(), world: 'foundry'}),
+			room: '',
 			run: Run.make(`${key}`),
 			seconds: 0,
-			settled: World.fresh('foundry', {dice: key, id: 1, tick: 0}).settled
+			settled: World.fresh(key, {id: 1, tick: 0}).settled,
+			world: key
 		}),
 		keys: [Key.make(`${key}`)]
 	})
@@ -47,19 +45,17 @@ function opened(key: number) {
 const phone = Effect.fnUntraced(function* (server: typeof Rooms.Service, connection: number, join: Join) {
 	const welcomes = MutableRef.make<readonly Welcome[]>([])
 	const answers = MutableRef.make<readonly Moved[]>([])
-	const world = World.fresh('foundry', {dice: 1, id: 1, tick: 0})
+	const world = World.fresh(1, {id: 1, tick: 0})
 	const fiber = yield* server.join(join, connection).pipe(
 		Stream.runForEach(welcome => Effect.sync(() => MutableRef.update(welcomes, Array.append(welcome)))),
 		Effect.forkScoped
 	)
 	yield* TestClock.adjust('10 millis')
 	const says = Effect.fnUntraced(function* (more: Partial<Move>) {
-		yield* server
-			.move(Move.make({deeds: [], mark: world.mark(), pick: Option.none(), world: 'foundry', ...more}), connection)
-			.pipe(
-				Effect.map(moved => MutableRef.update(answers, Array.append(moved))),
-				Effect.forkScoped
-			)
+		yield* server.move(Move.make({deeds: [], mark: world.mark(), world: 1, ...more}), connection).pipe(
+			Effect.map(moved => MutableRef.update(answers, Array.append(moved))),
+			Effect.forkScoped
+		)
 		yield* TestClock.adjust('1 millis')
 	})
 	return {
@@ -70,7 +66,7 @@ const phone = Effect.fnUntraced(function* (server: typeof Rooms.Service, connect
 	}
 })
 
-const cut = Deed.cases.Cut.make({by: 1, isHeavy: true, isLoaded: true, n: 1, tick: 1, x: 0, z: 0})
+const cut = Deed.cases.Cut.make({bearing: 0, by: 1, isHeavy: true, isLoaded: true, n: 1, tick: 1, x: 5, z: -42})
 
 it.effect(
 	'gives eight of us a seat each, and the ninth another game',
@@ -130,20 +126,6 @@ it.effect(
 )
 
 it.effect(
-	'shows everybody the world one of them picked, once',
-	Effect.fnUntraced(function* () {
-		const server = yield* rooms
-		const one = yield* phone(server, 1, opened(1))
-		const other = yield* phone(server, 2, opened(2))
-		yield* one.says({pick: Option.some({choice: GARDEN, n: 1}), world: 'garden'})
-		assert.strictEqual((yield* other.last).game.choice.world, 'garden')
-		yield* other.says({pick: Option.some({choice: opened(2).game.choice, n: 1})})
-		yield* one.says({pick: Option.some({choice: GARDEN, n: 1}), world: 'garden'})
-		assert.strictEqual((yield* other.last).game.choice.world, 'foundry')
-	})
-)
-
-it.effect(
 	'goes on with the game a phone kept after the server started again',
 	Effect.fnUntraced(function* () {
 		const kept: Game = opened(1).game
@@ -152,7 +134,10 @@ it.effect(
 		const welcome = yield* (yield* phone(
 			server,
 			1,
-			Join.make({game: Game.make({choice: kept.choice, run: kept.run, seconds: 51, settled}), keys: [Key.make('1')]})
+			Join.make({
+				game: Game.make({room: '', run: kept.run, seconds: 51, settled, world: kept.world}),
+				keys: [Key.make('1')]
+			})
 		)).last
 		assert.strictEqual(welcome.game.settled.foe.hp, 40)
 		assert.isAtLeast(welcome.game.seconds, 51)
@@ -164,8 +149,8 @@ it.effect(
 	'answers nobody who did not join',
 	Effect.fnUntraced(function* () {
 		const server = yield* rooms
-		const world = World.fresh('foundry', {dice: 1, id: 1, tick: 0})
-		const move = Move.make({deeds: [], mark: world.mark(), pick: Option.none(), world: 'foundry'})
+		const world = World.fresh(1, {id: 1, tick: 0})
+		const move = Move.make({deeds: [], mark: world.mark(), world: 1})
 		const error = yield* Effect.flip(server.move(move, 5))
 		assert.instanceOf(error, SignalError)
 	})

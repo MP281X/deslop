@@ -1,5 +1,5 @@
-// A world that only stands there, as the harbour and the garden do: a few paints, the shadow of whoever moves, and painted sheets.
-import {Array, Effect, Function, Option, pipe} from 'effect'
+// Shared light, shadows and painted sheets for the foundry.
+import {Array, Effect, Option, pipe} from 'effect'
 
 import type {HttpClient} from 'effect/http'
 import type {Material, Mesh, Object3D, Texture} from 'three'
@@ -68,7 +68,6 @@ export class Shore {
 }
 
 export type Own<E> = {
-	readonly hand: Drawing['hand']
 	readonly light: Drawing['light']
 	readonly opened: Effect.Effect<unknown, E, HttpClient.HttpClient>
 	readonly paint: Material
@@ -95,7 +94,7 @@ export const drawShore = Effect.fn('Shore.drawShore')(function* <E>(shore: Shore
 		frame: (_dt, me, foe, focus) => {
 			shore.frame(me, foe, focus)
 		},
-		hand: own.hand,
+
 		light: own.light,
 		opened: pipe(
 			own.opened,
@@ -108,7 +107,7 @@ export const drawShore = Effect.fn('Shore.drawShore')(function* <E>(shore: Shore
 		render: (_dt, me) => {
 			shore.render(me)
 		},
-		setStyle: Function.constVoid,
+
 		sharpened: pipe(
 			own.sharpened,
 			Effect.asVoid,
@@ -120,7 +119,7 @@ export const drawShore = Effect.fn('Shore.drawShore')(function* <E>(shore: Shore
 		get solids() {
 			return shore.solids
 		},
-		styles: [],
+
 		uniforms: own.uniforms,
 		vellum: shore.vellum
 	} satisfies Drawing

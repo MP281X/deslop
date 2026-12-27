@@ -161,29 +161,19 @@ export class Follow {
 
 	// Nearer to the line between the two on the way in, so both fit on a narrow phone.
 	private besideFight(view: View, dt: number) {
-		const site: Site = this.place.site
 		const x = view.foe.at[0] - view.body.x
 		const z = view.foe.at[2] - view.body.z
-		const sin = Math.sin(site.yaw)
-		const cos = Math.cos(site.yaw)
-		const twist = Math.atan2(cos * x - sin * z, -sin * x - cos * z)
-		const angle =
-			view.foe.kind === 'doorman'
-				? Math.atan2(-x, -z) - 0.56
-				: site.yaw +
-					1.098 -
-					0.187 * soft(1.12 - this.lens.aspect, 0, 0.49) -
-					clamp(twist, -1.23, 1.22) * 0.785 -
-					0.06 * soft(view.foe.fallen, 0.42, 0.911)
+		const side = view.foe.stop > 0.17 ? 0.11 : 0.46
+		const angle = Math.atan2(-x, -z) - (view.foe.second > 0 ? 0.92 : side)
 		this.heading += wrap(angle - this.heading) * (1 - Math.exp(-dt * 6.7))
-		this.tilt = damp(this.tilt, -0.109 - 0.071 * soft(Math.hypot(x, z), 3.55, 7.11), 6.4, dt)
+		this.tilt = damp(this.tilt, -0.39 - 0.071 * soft(Math.hypot(x, z), 3.55, 7.11), 6.4, dt)
 	}
 
 	// The lens looks across a bend without pulling the feet over the kerb.
 	private downRoad(along: number, guide: number, dt: number) {
 		const gate: number = this.place.lens.gate
 		const end = soft(along, gate + 9, gate + 20)
-		const angle = this.place.line.angle(along, 3.1, 8.52) * soft(along, 2.91, 14.4) + end * 0.052
+		const angle = this.place.line.angle(along, 3.1, 8.52) + end * 0.052
 		this.heading += wrap(angle - this.heading) * (1 - Math.exp(-dt * 6.2 * guide))
 		this.tilt = damp(this.tilt, -0.098 + 0.093 * soft(along, gate + 1.6, gate + 12) - 0.03 * end, 3.5 * guide, dt)
 	}

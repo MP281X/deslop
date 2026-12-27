@@ -4,7 +4,6 @@ import {Array, Function, Number, Option, Record, Schema, pipe} from 'effect'
 import file from './colours.json' with {type: 'json'}
 
 import {forRange} from '#rules/math.ts'
-import type {Drawing} from '#stage/drawing.ts'
 
 const TONES = ['ink', 'shade', 'body', 'light', 'hot', 'core']
 const GRAIN = 128
@@ -39,9 +38,7 @@ class World extends Schema.Class<World, {readonly brand: unique symbol}>('Brush/
 	stuffs: Schema.Record(Schema.String, Tones)
 }) {}
 // oxlint-disable-next-line effecttsgo/schema-sync -- This file is part of the code, not something that arrives.
-const COLOURS = Schema.decodeUnknownSync(Schema.Struct({base: Tones, foundry: World, garden: World, harbour: World}))(
-	file
-)
+const COLOURS = Schema.decodeUnknownSync(Schema.Struct({base: Tones, foundry: World}))(file)
 
 // Where a stuff's tones begin in the palette, counted in stuffs.
 export function stuffAt(stuff: Stuff) {
@@ -53,8 +50,8 @@ export function stuffAt(stuff: Stuff) {
 }
 
 // The tones of everything in a world, four bytes each, one stuff after the other.
-export function paletteOf(hand: Drawing['hand']) {
-	const world = COLOURS[hand]
+export function paletteOf() {
+	const world: World = COLOURS.foundry
 	const pixels = pipe(
 		Stuff.literals,
 		Array.flatMap(stuff => {

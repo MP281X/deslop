@@ -10,14 +10,6 @@ export const HEAD = 2
 export const TOOL = 3
 export const HEM = 4
 export const KNOT = 5
-export const CART = 18
-// The reaper's own: the hand round the haft and the haft, his two open hands, the heaps he breaks into and the band under his chin.
-export const FIST = 11
-export const GRIP = 18
-export const OPEN_HANDS = [17, 23] as const
-export const CHIPS = 20
-export const COLLAR = 24
-export const AXLES = [19, 20] as const
 // Numbers per bone, and per figure of 26 bones.
 export const BONE = 12
 export const ROW = 26 * BONE

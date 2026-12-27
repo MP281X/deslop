@@ -1,5 +1,5 @@
 // The enemy: its whole state is a plain value, and one step makes the next, so any machine can go back and work it out again.
-import {Array, Match, Number, Option, Order, Schema, Struct, pipe} from 'effect'
+import {Array, Match, Number, Option, Order, Schema, Struct} from 'effect'
 
 import {AttackKey, FoeKind} from './body.ts'
 import type {FoeView, Sign} from './body.ts'
@@ -7,14 +7,14 @@ import {IRON, answerDoor, cutDoor, stepDoor} from './doorman.ts'
 import {clamp, lerp, nextDice, shown, wrap} from './math.ts'
 import {standOn, toWorld} from './place.ts'
 import type {Place} from './place.ts'
-import {ATTACKS, DT, EDGE, HEAVY, HZ, LIGHT, STOPS, strengthFor, ticksIn} from './timings.ts'
+import {ATTACKS, DT, EDGE, HZ, strengthFor, ticksIn} from './timings.ts'
 
-const LIFE = 120
-const HOME = {x: 2.93, yaw: 0.31, z: 0.79}
+const LIFE = 446
+const HOME = {x: 0.93, yaw: 0.31, z: -1.42}
 // Steps a light cut jolts it while it is open.
 const JOLT = 26
 // Nearer than this the two bodies push each other away.
-export const APART = 1.76
+export const APART = 1.89
 
 export type Foe = typeof Foe.Type
 // oxlint-disable-next-line @deslop/lint/schema-class -- A step copies this plain record 120 times a second and must not run its checks.
@@ -29,6 +29,7 @@ export const Foe = Schema.Struct({
 	dice: Schema.Int,
 	floor: Schema.Array(Schema.Int).check(Schema.isMaxLength(12)),
 	hp: Schema.Finite,
+	ink: Schema.Int,
 	isDodged: Schema.Boolean,
 	kind: FoeKind,
 	// Steps an opening or a stagger lasts.
@@ -37,6 +38,9 @@ export const Foe = Schema.Struct({
 	recoil: Schema.Struct({left: Schema.Int, x: Schema.Finite, z: Schema.Finite}),
 	// Steps left of the jolt a light cut gives it while it is open.
 	reels: Schema.Int,
+	scars: Schema.Array(Schema.Tuple([Schema.Finite, Schema.Finite, Schema.Finite, Schema.Int])).check(
+		Schema.isMaxLength(8)
+	),
 	second: Schema.Int,
 	sequence: Schema.Int,
 	side: Schema.Literals([-1, 1]),
@@ -71,12 +75,14 @@ export function newFoe(place: Place, dice: number) {
 		dice,
 		floor: [],
 		hp: LIFE,
+		ink: 0,
 		isDodged: false,
 		kind: 'reaper',
 		lasts: 0,
 		opened: 'parry',
 		recoil: {left: 0, x: 0, z: 0},
 		reels: 0,
+		scars: [],
 		second: 0,
 		sequence: 0,
 		side: 1,
@@ -99,10 +105,6 @@ export function wayTo(from: {readonly x: number; readonly z: number}, to: {reado
 	return {far, x: x / far, yaw: Math.atan2(x, z), z: z / far} satisfies Way
 }
 
-function moved(foe: Foe, way: Way, by: number) {
-	return {...foe, x: foe.x + way.x * by, z: foe.z + way.z * by} satisfies Foe
-}
-
 // Seconds into what it is doing.
 export function secondsOf(foe: Foe) {
 	return foe.age * DT
@@ -121,25 +123,16 @@ export function isCutting(foe: Foe) {
 	return foe.action === 'attack' && since >= EDGE.foe * attack.active && since < attack.active
 }
 
-// Whether its blow reaches somebody: its target anywhere within its length, others only inside its arc.
-export function isWithin(foe: Foe, id: number, at: {readonly x: number; readonly z: number}) {
+// Whether its blow reaches somebody: coarse arc for the gate.
+export function isWithin(foe: Foe, _id: number, at: {readonly x: number; readonly z: number}) {
 	const way = wayTo(foe, at)
 	const attack = ATTACKS[foe.attack]
-	return (
-		way.far <= attack.reach &&
-		((foe.kind === 'reaper' && foe.target === id) || Math.abs(wrap(way.yaw - foe.yaw)) <= attack.arc)
-	)
+	return way.far <= attack.reach && Math.abs(wrap(way.yaw - foe.yaw)) <= attack.arc
 }
 
-function rested(foe: Foe, from: number, to: number, crowd: number) {
+function rested(foe: Foe, from: number, to: number, _crowd: number) {
 	const dice = nextDice(foe.dice)
-	return {
-		...foe,
-		action: 'idle',
-		age: 0,
-		dice,
-		wait: ticksIn(lerp(from, to, shown(dice)) / (1 + 0.35 * Number.decrement(crowd)))
-	} satisfies Foe
+	return {...foe, action: 'idle', age: 0, dice, wait: ticksIn(lerp(from, to, shown(dice)))} satisfies Foe
 }
 
 function attacking(foe: Foe) {
@@ -149,39 +142,64 @@ function attacking(foe: Foe) {
 	// Never two red ones in a row.
 	const isWhite = ATTACKS[foe.attack].sign === 'white'
 	const white = share < 0.42 || (!isWhite && share < 0.55) ? 'overhead' : 'hookSweep'
+	const follow =
+		foe.hp < (LIFE * 2) / 3 && isWhite && (foe.blow === 2 || foe.attack === 'hookSweep' || share > 0.53)
+			? 'redLunge'
+			: white
+	const last = foe.hp < 146 ? 'overhead' : follow
+	const after = foe.blow === 1 ? 'hookSweep' : last
 	const isTurned = shown(turn) < 0.4
 	return {
 		...foe,
 		action: 'attack',
 		age: 0,
-		attack: isWhite && share >= 0.74 ? 'redLunge' : white,
+		attack: foe.blow === 0 ? 'overhead' : after,
 		blow: Number.increment(foe.blow),
 		dice,
 		isDodged: false,
+		second: 0,
+		sequence: 0,
 		side: isTurned === (foe.side === 1) ? -1 : 1
 	} satisfies Foe
 }
 
 function stalking(foe: Foe, target: Rival) {
 	const way = wayTo(foe, target)
-	const waited = {...foe, wait: Number.decrement(foe.wait), yaw: way.yaw} satisfies Foe
-	if (way.far <= 2.75 && (waited.wait <= 0 || target.isWhiffing)) return attacking(waited)
-	if (way.far > 2.3) return moved(waited, way, 3.1 * DT)
-	if (way.far < 1.6) return moved(waited, way, -1.395 * DT)
-	return moved(waited, {...way, x: -way.z, z: way.x}, foe.side * 0.65 * DT)
+	const waited = {...foe, wait: Number.decrement(foe.wait)}
+	if (waited.wait > 0 && !target.isWhiffing) return waited
+	const swing = attacking(waited)
+	// Take off for a marked landing. Once in the air there is no tracking.
+	const red = swing.attack === 'redLunge'
+	const retreat = foe.hp < 146 && !red
+	const range = red ? 1.13 : 1.9
+	const flank = retreat ? 1.18 : 0.61
+	const run = clamp(way.far - (retreat ? 3.94 : range), -1.74, 2.77)
+	const across = (foe.blow === 0 ? 0 : foe.side) * (red ? 1.23 : flank)
+	const x = run * way.x + across * way.z
+	const z = run * way.z - across * way.x
+	return {
+		...swing,
+		lasts: Number.round(10_000 * wrap(Math.atan2(target.x - foe.x - x, target.z - foe.z - z) - foe.yaw), 0),
+		recoil: {left: 0, x, z}
+	}
 }
 
-function striking(foe: Foe, target: Rival, crowd: number) {
+function striking(foe: Foe, _target: Rival, crowd: number) {
 	const attack = ATTACKS[foe.attack]
+	function travel(t: number) {
+		return clamp((t / attack.warn - 0.32) / 0.51)
+	}
 	const since = secondsOf(foe)
-	const way = wayTo(foe, target)
 	if (since < attack.warn) {
-		const facing = {...foe, yaw: way.yaw} satisfies Foe
-		return since < attack.warn * 0.65 && way.far > attack.reach - 0.45 ? moved(facing, way, 2.015 * DT) : facing
+		const step = travel(since) - travel(since - DT)
+		return {
+			...foe,
+			x: foe.x + step * foe.recoil.x,
+			yaw: wrap(foe.yaw + step * foe.lasts * 0.0001),
+			z: foe.z + step * foe.recoil.z
+		}
 	}
-	if (since < attack.warn + attack.active) {
-		return way.far > 1.13 ? moved(foe, way, (attack.lunge / attack.active) * DT) : foe
-	}
+	if (since < attack.warn + attack.active) return foe
 	if (foe.isDodged) {
 		return {
 			...foe,
@@ -195,34 +213,19 @@ function striking(foe: Foe, target: Rival, crowd: number) {
 	return since >= attack.warn + attack.active + attack.recover ? rested(foe, 0.32, 0.62, crowd) : foe
 }
 
-// Nobody to fight: it follows whoever left for a moment, then walks home.
-function returning(foe: Foe, rivals: readonly Rival[], place: Place) {
-	const at = toWorld(place.site, HOME.x, HOME.z)
-	const left = pipe(
-		rivals,
-		Array.findFirst(rival => rival.id === foe.target && rival.isStanding && foe.alone < 107),
-		Option.filter(rival => wayTo(foe, rival).far > 2.28)
-	)
-	const way = wayTo(
-		foe,
-		Option.getOrElse(left, () => ({x: at[0], z: at[2]}))
-	)
-	if (way.far < 0.02) return {...foe, wait: 64} satisfies Foe
-	return {
-		...moved(foe, way, Number.min((Option.isSome(left) ? 3.4 : 2.46) * DT, way.far)),
-		wait: 64,
-		yaw: foe.yaw + wrap(way.yaw - foe.yaw) * (1 - Math.exp(-8 * DT))
-	} satisfies Foe
-}
-
-function acting(foe: Foe, rivals: readonly Rival[], standing: readonly Rival[], place: Place) {
+function acting(foe: Foe, standing: readonly Rival[]) {
 	const crowd = Number.max(1, standing.length)
 	const isLost = !Array.some(standing, rival => rival.id === foe.target)
 	const dice = nextDice(foe.dice)
 	// After every rest whoever is near, but not always the same one.
 	const liking = Order.mapInput(Order.Number, (rival: Rival) => {
 		const taste = shown(Math.imul(dice, Number.increment(rival.id * 2)))
-		return wayTo(foe, rival).far + (rival.id === foe.target ? 1.6 : 0) + taste * 2.4
+		return (
+			wayTo(foe, rival).far * 0.48 -
+			Math.abs(wrap(wayTo(foe, rival).yaw - foe.yaw)) * 0.52 +
+			(rival.id === foe.target ? 1.6 : 0) +
+			taste * 2.4
+		)
 	})
 	const aimed =
 		Array.isReadonlyArrayNonEmpty(standing) && (isLost || (foe.action === 'idle' && foe.age === 1))
@@ -231,7 +234,7 @@ function acting(foe: Foe, rivals: readonly Rival[], standing: readonly Rival[], 
 	const target = Array.findFirst(standing, rival => rival.id === aimed.target)
 	return Match.value(aimed.action).pipe(
 		Match.when('idle', () =>
-			Option.match(target, {onNone: () => returning(aimed, rivals, place), onSome: rival => stalking(aimed, rival)})
+			Option.match(target, {onNone: () => ({...aimed, wait: 64}), onSome: rival => stalking(aimed, rival)})
 		),
 		Match.when('attack', () =>
 			Option.match(target, {
@@ -260,11 +263,10 @@ function recoiled(foe: Foe) {
 
 export function stepFoe(foe: Foe, rivals: readonly Rival[], place: Place) {
 	if (foe.kind === 'doorman') return stepDoor(foe, rivals)
+	if (foe.sequence > 0 && foe.stop === 1) return {...foe, sequence: 0, stop: 0}
 	if (foe.stop > 0) return {...foe, stop: Number.decrement(foe.stop)} satisfies Foe
 	if (foe.action === 'fallen') {
-		const alone = Array.some(rivals, rival => wayTo(foe, rival).far < 12) ? 0 : Number.increment(foe.alone)
-		if (alone > 8 * HZ) return {...newFoe(place, foe.dice), blow: foe.blow} satisfies Foe
-		return {...recoiled(foe), age: Number.increment(foe.age), alone} satisfies Foe
+		return {...recoiled(foe), age: Number.increment(foe.age)} satisfies Foe
 	}
 	const engaged = Array.filter(rivals, Struct.get('isEngaged'))
 	const standing = Array.filter(engaged, Struct.get('isStanding'))
@@ -273,134 +275,137 @@ export function stepFoe(foe: Foe, rivals: readonly Rival[], place: Place) {
 	const isGathered = alone === 2.5 * HZ && Array.isReadonlyArrayNonEmpty(engaged)
 	// Untouched at home it would only work out the same again.
 	if (alone > 1200 && Array.isReadonlyArrayEmpty(engaged)) return {...foe, alone} satisfies Foe
-	// Half of an overlap is the enemy's to give way, the other half ours.
-	const free = Array.reduce(
-		standing,
-		acting(
-			{
-				...recoiled(foe),
-				age: Number.increment(foe.age),
-				alone,
-				hp: isGathered ? LIFE : foe.hp,
-				reels: Number.max(0, Number.decrement(foe.reels))
-			} satisfies Foe,
-			rivals,
-			standing,
-			place
-		),
-		(one, rival) => {
-			const way = wayTo(rival, one)
-			return way.far < APART ? moved(one, way, (APART - way.far) / 2) : one
-		}
+	// Keep the landings on the flat iron platform.
+	const free = acting(
+		{
+			...recoiled(foe),
+			age: Number.increment(foe.age),
+			alone,
+			hp: isGathered ? LIFE : foe.hp,
+			ink: isGathered ? 0 : foe.ink,
+			reels: Number.max(0, Number.decrement(foe.reels)),
+			scars: isGathered ? [] : foe.scars
+		} satisfies Foe,
+		standing
 	)
-	const at = standOn(place, free, 0.519)
+	const home = toWorld(place.site, HOME.x, HOME.z)
+
+	const k = Number.min(1, 2.1 / Number.max(0.01, Math.hypot(free.x - home[0], free.z - home[2])))
+	const at = standOn(
+		place,
+		{x: home[0] + (free.x - home[0]) * k, y: free.y, z: home[2] + (free.z - home[2]) * k},
+		0.519
+	)
 	return {...free, x: at[0], y: at[1], z: at[2]} satisfies Foe
 }
 
 export type How = typeof How.Type
-export const How = Schema.Literals(['crush', 'dodge', 'fall', 'hurt', 'parry'])
+export const How = Schema.Literals(['crush', 'dodge', 'fall', 'hurt', 'catch', 'parry', 'pin', 'release'])
 
 // What one of us did to the enemy or about its blow, at which step. `n` counts the deeds of whoever did it.
-const Done = {by: Schema.Int, n: Schema.Int, tick: Schema.Int, x: Schema.Finite, z: Schema.Finite}
+// A dropped movement sample may shift the replayed landing. Preserve the
+// contact bearing from the tick of the bind and of the flanking strike.
+const Done = {
+	bearing: Schema.Finite,
+	by: Schema.Int,
+	n: Schema.Int,
+	tick: Schema.Int,
+	x: Schema.Finite,
+	z: Schema.Finite
+}
 export type Deed = typeof Deed.Type
 export const Deed = Schema.TaggedUnion({
 	Answered: {...Done, blow: Schema.Int, how: How},
 	// A heavy blow is loaded by a good defence.
-	Cut: {...Done, isHeavy: Schema.Boolean, isLoaded: Schema.Boolean}
+	Cut: {...Done, isHeavy: Schema.Boolean, isLoaded: Schema.Boolean},
+	Painted: {...Done, yaw: Schema.Finite}
 })
 export type Cut = typeof Deed.cases.Cut.Type
 export type Answered = typeof Deed.cases.Answered.Type
 
-// Nothing stops it in the middle of a blow.
-function isPoised(foe: Foe) {
-	return foe.action === 'attack' && secondsOf(foe) < ATTACKS[foe.attack].warn + ATTACKS[foe.attack].active
+// A timed release magnifies the next blow. A Catch leaves the opening for the one saved.
+function opening(foe: Foe, cut: Cut) {
+	if (foe.second === 1) return 0.26
+	if (foe.second === 3) return 2.45
+	if (foe.second === 4 && cut.by === foe.target) return 2.16
+	return 1
 }
 
-function damageOf(foe: Foe, cut: Cut) {
-	if (!cut.isHeavy) {
-		if (isPoised(foe)) return 4
-		return foe.action === 'open' ? LIGHT.openDamage : LIGHT.damage
-	}
-	if (cut.isLoaded) return foe.action === 'open' ? HEAVY.openDamage : HEAVY.damage
-	if (isPoised(foe)) return 8
-	return foe.action === 'open' ? 30 : 16
-}
-
-function staggered(foe: Foe, cut: Cut, crowd: number) {
-	const left = foe.lasts - foe.age
-	// One or two light cuts fit into an opening; the loaded answer ends it.
-	if (foe.action === 'open' && !cut.isHeavy && left > ticksIn(0.38)) {
-		return {...foe, age: crowd > 1 ? foe.age : foe.age + ticksIn(0.22), reels: JOLT} satisfies Foe
-	}
-	// Several of us cannot hold it in one stagger.
-	if (crowd > 1 && (foe.action === 'hurt' || foe.action === 'open')) return {...foe, reels: JOLT} satisfies Foe
-	return {...foe, action: 'hurt', age: 0, lasts: ticksIn(cut.isHeavy && cut.isLoaded ? 0.48 : 0.3)} satisfies Foe
-}
-
-function guarded(foe: Foe, cut: Cut, crowd: number) {
-	const way = wayTo(cut, foe)
+function landed(foe: Foe, cut: Cut, crowd: number, options: {readonly hinge: boolean}) {
+	const power = cut.isHeavy ? 38 : 21
+	const damage = options.hinge ? 174 : power * opening(foe, cut)
+	const hp = Number.max(0, foe.hp - damage / strengthFor(crowd))
+	const waiting = foe.second === 4 && cut.by !== foe.target ? 4 : 1
+	const pause = Number.max(foe.stop > 20 ? 0 : foe.stop, ticksIn(cut.isHeavy ? 0.125 : 0.083))
 	return {
-		...(foe.action === 'guard' ? foe : ({...foe, action: 'guard', age: 0, target: cut.by} satisfies Foe)),
-		recoil: {left: ticksIn(0.14), x: way.x * 0.24, z: way.z * 0.24},
-		stop: crowd > 1 ? 0 : ticksIn(STOPS.blocked)
-	} satisfies Foe
+		damage,
+		foe: {
+			...foe,
+			action: hp <= 0 ? 'fallen' : 'open',
+			age: hp <= 0 || options.hinge ? 0 : foe.age,
+			hp,
+			lasts: options.hinge ? 94 : foe.lasts,
+			recoil: {left: 0, x: 0, z: 0},
+			reels: JOLT,
+			second: options.hinge || foe.second === 2 ? 2 : waiting,
+			sequence: 0,
+			stop: options.hinge ? 24 : pause
+		} satisfies Foe,
+		result: hp <= 0 ? 'felled' : 'landed'
+	} as const
 }
 
 // What a cut that reached it does, and what the one who cut feels of it.
 export function cutFoe(foe: Foe, cut: Cut, crowd: number) {
-	const way = wayTo(cut, foe)
 	if (foe.action === 'fallen') return {damage: 0, foe, result: 'missed'} as const
 	if (foe.kind === 'doorman') return cutDoor(foe, cut, crowd)
-	if (!cut.isHeavy && (foe.action === 'idle' || foe.action === 'guard')) {
-		return {damage: 0, foe: guarded(foe, cut, crowd), result: 'blocked'} as const
-	}
-	const damage = damageOf(foe, cut)
-	const knock = foe.action === 'open' ? 0.72 : 0.35
-	const by = cut.isHeavy ? 1.35 : knock
-	const landed = cut.isHeavy ? STOPS.heavy : STOPS.light
-	const hit = {
-		...foe,
-		hp: Number.max(0, foe.hp - damage / strengthFor(crowd)),
-		recoil: {left: ticksIn(cut.isHeavy ? 0.28 : 0.18), x: way.x * by, z: way.z * by},
-		stop: crowd > 1 ? 0 : ticksIn(landed)
-	} satisfies Foe
-	if (hit.hp <= 0) {
-		return {damage, foe: {...hit, action: 'fallen', age: 0, alone: 0} satisfies Foe, result: 'felled'} as const
-	}
-	return {damage, foe: isPoised(foe) ? hit : staggered(hit, cut, crowd), result: 'landed'} as const
+	const pin = foe.sequence > 0 && foe.stop > 0
+	const side = Math.abs(wrap(cut.bearing - foe.recoil.x))
+	const hinge = pin && cut.by !== foe.sequence && side > 0.53
+	if (!hinge && foe.action !== 'open') return {damage: 0, foe, result: 'blocked'} as const
+	// One clean riposte per opening. The rest glance off unless a bind tore the armour.
+	return landed(foe, cut, crowd, {hinge})
 }
-
-// What one of us did about its blow.
-export function answerFoe(foe: Foe, answer: Answered, crowd: number) {
-	if (foe.action !== 'attack' || foe.blow !== answer.blow) return foe
-	if (foe.kind === 'doorman') return answerDoor(foe, answer)
-	const way = wayTo(foe, answer)
-	if (answer.how === 'dodge') return answer.by === foe.target ? ({...foe, isDodged: true} satisfies Foe) : foe
-	if (answer.how === 'parry') {
-		return {
-			...foe,
-			action: 'open',
-			age: 0,
-			lasts: ticksIn(0.96),
-			opened: 'parry',
-			recoil: {left: ticksIn(0.24), x: way.x * -0.85, z: way.z * -0.85},
-			stop: crowd > 1 ? 0 : ticksIn(STOPS.parried)
-		} satisfies Foe
-	}
-	const stop = ticksIn(answer.how === 'fall' ? STOPS.fall : STOPS.hurt)
+function riposte(foe: Foe, answer: Answered, crowd: number) {
+	const reward = answer.how === 'catch' ? 56 : 12
+	const catchDamage = answer.how === 'release' ? 0 : reward
+	const saved = answer.how === 'catch' ? 4 : 0
+	const hp = Number.max(0, foe.hp - catchDamage / strengthFor(crowd))
+	const timed = answer.how === 'release' && foe.stop >= 32 && foe.stop <= 65
 	return {
 		...foe,
-		recoil: {left: ticksIn(0.1), x: way.x * -0.18, z: way.z * -0.18},
-		stop: crowd > 1 ? 0 : stop
+		action: hp === 0 ? 'fallen' : 'open',
+		age: 0,
+		hp,
+		lasts: answer.how === 'release' ? 69 : 126,
+		opened: 'parry',
+		second: timed ? 3 : saved,
+		sequence: 0,
+		stop: answer.how === 'catch' ? 31 : 12
 	} satisfies Foe
 }
 
+export function answerFoe(foe: Foe, answer: Answered, crowd: number): Foe {
+	if (foe.action !== 'attack' || foe.blow !== answer.blow) return foe
+	if (foe.kind === 'doorman') return answerDoor(foe, answer)
+	if (foe.sequence > 0 && (answer.how !== 'release' || answer.by !== foe.sequence)) return foe
+	if (answer.how === 'pin') {
+		return {...foe, recoil: {left: 0, x: answer.bearing, z: 0}, sequence: answer.by, stop: 108}
+	}
+	if (answer.how === 'dodge') return {...foe, isDodged: true}
+	if (answer.how !== 'parry' && answer.how !== 'catch' && answer.how !== 'release') return foe
+	return riposte(foe, answer, crowd)
+}
 // The enemy as it is drawn at this step.
 export function viewOf(foe: Foe) {
 	const since = secondsOf(foe)
 	const warn = ATTACKS[foe.attack].warn
-	const length = foe.kind === 'doorman' ? ATTACKS[foe.attack].active + 0.54 : 0.41
+	const length = foe.kind === 'doorman' ? ATTACKS[foe.attack].active + 0.54 : 0.81
 	const turning = foe.action === 'idle' && foe.wait === ticksIn(1.4) ? clamp(since / 1.1) : 1
+	const leap = foe.kind === 'reaper' && foe.action === 'attack' ? clamp((since / warn - 0.32) / 0.51) : 0
+	const lift = foe.hp < 146 ? 0.84 : 0.317
+	const door = foe.second === 0 ? 0 : turning
+	const height = 4 * leap * (1 - leap) * (foe.attack === 'redLunge' ? 1.31 : lift)
 	const pose = Match.value(foe.action).pipe(
 		Match.when('idle', () => ({action: 'idle', progress: Option.none<number>()}) as const),
 		Match.when('attack', () =>
@@ -422,7 +427,7 @@ export function viewOf(foe: Foe) {
 	)
 	return {
 		action: pose.action,
-		at: [foe.x, foe.y, foe.z],
+		at: [foe.x, foe.y + height, foe.z],
 		attack: foe.attack,
 		fallen: foe.action === 'fallen' ? secondsOf(foe) : 0,
 		floor: foe.floor,
@@ -431,7 +436,7 @@ export function viewOf(foe: Foe) {
 		kind: foe.kind,
 		most: foe.kind === 'doorman' ? IRON : LIFE,
 		progress: Option.map(pose.progress, share => clamp(share)),
-		second: foe.second === 0 ? 0 : turning,
+		second: foe.kind === 'reaper' ? foe.sequence : door,
 		sign: signOf(foe),
 		stop: foe.stop * DT,
 		yaw: foe.yaw

@@ -9,7 +9,7 @@ const plugins = [
 		transformIndexHtml: (_html, context) =>
 			pipe(
 				Record.keys({...context.bundle}),
-				Array.filter(name => pipe(name, String.match(/city[^/]*\.bin$/u), Option.isSome)),
+				Array.filter(name => pipe(name, String.match(/(?:ironworks|knight)[^/]*\.bin$/u), Option.isSome)),
 				Array.map(name => ({
 					attrs: {as: 'fetch', crossorigin: '', href: `/${name}`, rel: 'preload'},
 					injectTo: 'head' as const,
@@ -37,9 +37,9 @@ export const document = {
 		<link rel="manifest" href="/manifest.webmanifest" />
 	</head>
 	<body>
-		<!-- The knight's moves were obtained from mocap.cs.cmu.edu. The database was created with funding from NSF EIA-0196217. -->
+
 		<div id="screen"></div>
-		<div id="root"></div>
+
 		<a id="sorry" href="/">The world did not load here.<br />Tap to try again.</a>
 		<script type="module" src="/src/web/main.ts"></script>
 	</body>

@@ -36,13 +36,13 @@ export class Signs {
 	private by = 1
 	private readonly foe: Life
 	private free = 0
-	private hasParried = false
+
 	private hasRun = false
 	private height = 0
 	private isOn = false
 	private readonly marks: Marks
 	private readonly mine: Life
-	private parries = 0
+
 	private readonly shapes: Shapes
 	private readonly still = matchMedia('(prefers-reduced-motion: reduce)')
 	// When the way out shows itself.
@@ -51,7 +51,6 @@ export class Signs {
 	private readonly way: Sheet
 	private width = 0
 	private x = 0
-	private y = 0
 
 	constructor(marks: Marks, shapes: Shapes) {
 		this.marks = marks
@@ -66,7 +65,7 @@ export class Signs {
 	size(
 		density: number,
 		screen: {readonly height: number; readonly left: number; readonly top: number; readonly width: number},
-		now: number
+		_now: number
 	) {
 		this.by = screen.width > 520 ? 1.2 : 1
 		this.width = screen.width
@@ -76,14 +75,14 @@ export class Signs {
 		this.foe.size(density, this.by)
 		this.way.size(density, 44)
 		this.x = screen.left + 17 + this.mine.across
-		this.y = screen.top + 17 + this.mine.low - 14
-		this.mine.draw(this.x, this.y, now)
+
+		this.mine.hide(0)
 	}
 
 	// Once a picture, after the camera moved.
 	show(view: HandsView, now: number) {
 		this.mine.tell(clamp(view.hp), now)
-		this.mine.draw(this.x, this.y, now)
+		this.mine.hide(0)
 		Option.match(view.fight, {
 			onNone: () => {
 				this.end(now)
@@ -110,7 +109,6 @@ export class Signs {
 		if (!this.isOn) {
 			this.isOn = true
 			this.foe.start(left)
-			this.parries = fight.parries
 			this.toldAt = Option.none()
 		}
 		this.foe.tell(left, now)
@@ -120,11 +118,11 @@ export class Signs {
 			},
 			onSome: at => {
 				this.drawFoe(at, fight.free, now)
+				this.foe.hide(0)
 			}
 		})
-		if (fight.parries > this.parries) this.hasParried = true
 		if (fight.free >= 1) this.hasRun = true
-		this.marks.warn(fight.sign, now, {isLesson: Option.contains(fight.sign, 'white') && !this.hasParried})
+		this.marks.warn(Option.none(), now, {isLesson: false})
 		this.drawWay(fight, now)
 	}
 
@@ -153,7 +151,7 @@ export class Signs {
 			onNone: Function.constant(0),
 			onSome: since => (this.still.matches ? 0.5 : soft((since % 900) / 900, 0.1, 0.7))
 		})
-		const part = free > 0.02 ? free : told
+		const part = free > 0.56 ? free : told
 		const ends = Option.filter(Option.all([fight.me, fight.away]), () => part !== 0 || Option.isSome(age))
 		if (Option.isNone(ends)) this.way.show(0, 160)
 		Option.map(ends, points => {

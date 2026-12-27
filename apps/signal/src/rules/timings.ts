@@ -16,7 +16,7 @@ export const LIGHT = {
 	lunge: 0.55,
 	openDamage: 20,
 	reach: 2.25,
-	recovery: 0.34,
+	recovery: 0.48,
 	whiff: 0.18,
 	windup: 0.175
 }
@@ -27,12 +27,12 @@ export const HEAVY = {
 	lunge: 1.2,
 	openDamage: 40,
 	reach: 2.75,
-	recovery: 0.36,
+	recovery: 0.55,
 	whiff: 0.2,
 	windup: 0.34
 }
 export const PARRY = {heat: 0.95, longest: 0.2, longestRest: 0.42, shortest: 0.06, shortestRest: 0.24}
-export const DODGE = {evades: 0.22, moves: 0.26, rests: 0.08}
+export const DODGE = {evades: 0.36, moves: 0.26, rests: 0.08}
 export const HURT = {crush: 0.48, stun: 0.34}
 // A fallen knight lies, gathers and stands.
 export const KO = {lies: 2.5, rises: 0.9}
@@ -77,7 +77,7 @@ export const ATTACKS: Readonly<Record<AttackKey, Attack>> = {
 	drop: gateBlow('red', 1.05, 0.16, 3.8, Math.PI, 32),
 	hook: gateBlow('white', 1.55, 0.1, 4.4, 0.85, 31),
 	hookSweep: {
-		active: 0.11,
+		active: 0.38,
 		arc: 1.35,
 		damage: 24,
 		dodged: 0.46,
@@ -86,12 +86,12 @@ export const ATTACKS: Readonly<Record<AttackKey, Attack>> = {
 		reach: 2.5,
 		recover: 0.42,
 		sign: 'white',
-		warn: 0.49
+		warn: 0.83
 	},
 	jab: gateBlow('white', 0.8, 0.12, 4.55, 0.42, 26),
 	late: gateBlow('red', 1.55, 0.1, 3.55, 0.49, 39),
 	overhead: {
-		active: 0.1,
+		active: 0.38,
 		arc: 0.6,
 		damage: 26,
 		dodged: 0.48,
@@ -100,10 +100,10 @@ export const ATTACKS: Readonly<Record<AttackKey, Attack>> = {
 		reach: 2.4,
 		recover: 0.44,
 		sign: 'white',
-		warn: 0.54
+		warn: 1.12
 	},
 	redLunge: {
-		active: 0.12,
+		active: 0.38,
 		arc: 0.7,
 		damage: 32,
 		dodged: 0.68,
@@ -112,7 +112,7 @@ export const ATTACKS: Readonly<Record<AttackKey, Attack>> = {
 		reach: 2.85,
 		recover: 0.56,
 		sign: 'red',
-		warn: 0.62
+		warn: 0.97
 	},
 	shove: gateBlow('white', 0.8, 0.2, 3.1, 0.81, 26),
 	slam: gateBlow('red', 0.9, 0.1, 3.5, 0.54, 35),
