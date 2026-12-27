@@ -18,8 +18,8 @@ private enum SharedTicket {
   }
 
   // Some senders attach a preview to the booking text. Keep the text when the preview is the only image.
-  static func queue(_ providers: [NSItemProvider], content: [String]) async throws {
-    let app = Bundle(url: Bundle.main.bundleURL.deletingLastPathComponent().deletingLastPathComponent())
+  @MainActor static func queue(_ providers: [NSItemProvider], content: [String]) async throws {
+    let app = Bundle.containingApp
     guard let app, let queue = try? ShareQueue(app: app) else { throw failure("This build of Trips can’t queue shares. Update Trips from TestFlight.") }
     let attachments = providers.filter {
       $0.hasItemConformingToTypeIdentifier("com.apple.pkpass")
@@ -77,7 +77,7 @@ private enum SharedTicket {
   }
 
   // What it holds, its kind in the queue, and its file's name; a picture's own, such as IMG_0042, says nothing.
-  private static func read(_ provider: NSItemProvider, caption: String) async throws -> (Data, String, String?) {
+  @MainActor private static func read(_ provider: NSItemProvider, caption: String) async throws -> (Data, String, String?) {
     for (type, kind) in [("com.apple.pkpass", "pkpass"), (UTType.pdf.identifier, "pdf")] where provider.hasItemConformingToTypeIdentifier(type) {
       let (data, name) = try await file(provider, type)
       return (data, kind, name)
@@ -86,9 +86,8 @@ private enum SharedTicket {
       let image: Data
       let text: String
     }
-    guard let item = try? await provider.loadItem(forTypeIdentifier: UTType.image.identifier, options: nil),
-      let data = jpeg(from: item, limit: caption.isEmpty ? ShareQueue.maxBytes : 2_600_000)
-    else {
+    let limit = caption.isEmpty ? ShareQueue.maxBytes : 2_600_000
+    guard let data = try? await provider.photo(UTType.image.identifier, limit: limit) else {
       if !caption.isEmpty && caption.utf16.count <= 60_000 { return (Data(caption.utf8), "txt", nil) }
       throw failure("This image can’t be read.")
     }
@@ -99,7 +98,7 @@ private enum SharedTicket {
     return (try encoder.encode(CaptionedImage(image: data, text: caption)), "captioned", nil)
   }
 
-  private static func text(from providers: [NSItemProvider], content: [String]) async throws -> String {
+  @MainActor private static func text(from providers: [NSItemProvider], content: [String]) async throws -> String {
     var texts: [String] = []
     func append(_ value: String) {
       let line = value.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -111,14 +110,12 @@ private enum SharedTicket {
                    "com.apple.ical.ics", UTType.rtf.identifier, UTType.json.identifier,
                    UTType.html.identifier, UTType.text.identifier]
       where provider.hasItemConformingToTypeIdentifier(type) {
-        let item = try? await provider.loadItem(forTypeIdentifier: type, options: nil)
-        if let string = item as? String { append(string); break }
-        if let rich = item as? NSAttributedString { append(rich.string); break }
-        // Files gives a temporary URL. Read the bounded file representation while the provider still owns it.
-        let bytes: Data
-        if let data = item as? Data { bytes = data } else { bytes = try await file(provider, type).data }
-        guard bytes.count <= ShareQueue.maxBytes else { throw failure("Larger than 4 MB · not sent") }
-        if type == UTType.rtf.identifier {
+        if type == UTType.plainText.identifier, !provider.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier),
+          let plain = try? await provider.plain()
+        { append(plain); break }
+        let bytes = try await file(provider, type).data
+        if let text = archivedText(bytes) { append(text) }
+        else if type == UTType.rtf.identifier {
           append(try NSAttributedString(data: bytes, options: [.documentType: NSAttributedString.DocumentType.rtf],
                                         documentAttributes: nil).string)
         } else {
@@ -129,7 +126,7 @@ private enum SharedTicket {
         break
       }
       if provider.hasItemConformingToTypeIdentifier(UTType.url.identifier),
-        let url = try? await provider.loadItem(forTypeIdentifier: UTType.url.identifier, options: nil) as? URL,
+        let url = try? await provider.link(),
         ["http", "https"].contains(url.scheme?.lowercased() ?? "")
       { append(url.absoluteString) }
     }
@@ -137,60 +134,11 @@ private enum SharedTicket {
   }
 
   // The file's size is checked before its bytes are read. Files gives its name with the file alone, not beside it.
-  private static func file(_ provider: NSItemProvider, _ identifier: String) async throws -> (data: Data, name: String) {
-    let progress = Progress(totalUnitCount: 1)
-    return try await withTaskCancellationHandler {
-      try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<(data: Data, name: String), Error>) in
-        progress.addChild(
-          provider.loadFileRepresentation(forTypeIdentifier: identifier) { url, error in
-            guard let url else {
-              continuation.resume(throwing: error ?? CocoaError(.fileReadUnknown))
-              return
-            }
-            // The temporary URL is valid only while this handler runs.
-            continuation.resume(with: Result(catching: {
-              let size = try url.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? Int.max
-              guard size <= ShareQueue.maxBytes else { throw failure("Larger than 4 MB · not sent") }
-              return (try Data(contentsOf: url), url.deletingPathExtension().lastPathComponent)
-            }))
-          }, withPendingUnitCount: 1)
-      }
-    } onCancel: {
-      progress.cancel()
+  @MainActor private static func file(_ provider: NSItemProvider, _ identifier: String) async throws -> (data: Data, name: String) {
+    try await provider.file(identifier) { url in
+      let size = try url.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? Int.max
+      guard size <= ShareQueue.maxBytes else { throw failure("Larger than 4 MB · not sent") }
+      return (try Data(contentsOf: url), url.deletingPathExtension().lastPathComponent)
     }
-  }
-
-  // Every image, whatever the provider hands over, is drawn at most 4096 pixels on its long side, then smaller until
-  // its JPEG fits the server's limit.
-  private static func jpeg(from item: NSSecureCoding, limit: Int) -> Data? {
-    let render: (CGFloat) -> UIImage?
-    if let image = item as? UIImage {
-      render = { side in
-        let longest = max(image.size.width, image.size.height) * image.scale
-        let factor = min(1, side / longest) * image.scale
-        return image.preparingThumbnail(of: CGSize(width: image.size.width * factor, height: image.size.height * factor))
-      }
-    } else {
-      let source: CGImageSource?
-      if let data = item as? Data {
-        source = CGImageSourceCreateWithData(data as CFData, nil)
-      } else if let url = item as? URL {
-        source = CGImageSourceCreateWithURL(url as CFURL, nil)
-      } else { source = nil }
-      guard let source else { return nil }
-      render = { side in
-        let options: [CFString: Any] = [
-          kCGImageSourceCreateThumbnailFromImageAlways: true,
-          kCGImageSourceCreateThumbnailWithTransform: true,
-          kCGImageSourceThumbnailMaxPixelSize: side,
-        ]
-        return CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary).map { UIImage(cgImage: $0) }
-      }
-    }
-    for side: CGFloat in [4096, 2048, 1024] {
-      guard let data = render(side)?.jpegData(compressionQuality: 0.85) else { return nil }
-      if data.count <= limit { return data }
-    }
-    return nil
   }
 }

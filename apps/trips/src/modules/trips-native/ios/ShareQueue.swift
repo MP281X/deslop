@@ -135,10 +135,7 @@ struct ShareQueue: Sendable {
 struct ShareAnswer: Codable {
   // A ride the booking became, as the server names it.
   struct Ride: Codable, Equatable, Identifiable {
-    let id: String
-    let mode: String
-    let place: String
-    let title: String
+    let id, mode, place, title: String
   }
 
   let message: String
@@ -166,14 +163,12 @@ struct ShareAnswer: Codable {
     }
   }
 
-  static func file(for body: URL) -> URL {
-    body.appendingPathExtension("answer")
-  }
+  static func file(for body: URL) -> URL { body.appendingPathExtension("answer") }
 
   // One try may get through where another fails, and that stands.
   func record(for body: URL) throws {
     guard accepted || !Self.landed(body) else { return }
-    try JSONEncoder().encode(self).write(to: Self.file(for: body), options: .atomic)
+    try ShareUploads.record(self, at: Self.file(for: body), for: body)
     if accepted { ShareFailure.settled(ShareUploads.id(body)) }
   }
 

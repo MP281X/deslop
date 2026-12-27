@@ -1,3 +1,4 @@
+import DeslopComponents
 import ExpoModulesCore
 import ImageIO
 import PDFKit
@@ -82,10 +83,7 @@ struct TicketPages: UIViewRepresentable {
         view.setContentCompressionResistancePriority(.defaultLow, for: .vertical)
         // A photo is one page, upright and as wide as paper, so it zooms and folds as a PDF does.
         if url.pathExtension == "jpg", let file = CGImageSourceCreateWithURL(url as CFURL, nil),
-           let photo = CGImageSourceCreateThumbnailAtIndex(file, 0, [
-               kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceCreateThumbnailWithTransform: true,
-               kCGImageSourceThumbnailMaxPixelSize: 4096
-           ] as CFDictionary),
+           let photo = file.thumbnail(4096),
            let page = PDFPage(image: UIImage(cgImage: photo, scale: CGFloat(photo.width) / 600, orientation: .up)) {
             view.document = PDFDocument()
             view.document?.insert(page, at: 0)

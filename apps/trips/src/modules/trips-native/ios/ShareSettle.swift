@@ -4,40 +4,6 @@ import Foundation
 import SwiftUI
 import UIKit
 
-// The background sessions the app holds for queued shares, so an upload the sheet started reports its answer to the
-// app once the sheet is gone, whether iOS wakes the app for it or the app is already open.
-@MainActor
-final class ShareSessions {
-  static let shared = ShareSessions()
-  private var sessions: [String: URLSession] = [:]
-  // What iOS waits on after it woke the app for a session's events.
-  private var completions: [String: [() -> Void]] = [:]
-
-  func hasUpload(_ id: String, queue: ShareQueue) async -> Bool {
-    attach(id, queue: queue)
-    guard let session = sessions[id] else { return false }
-    let tasks = await session.allTasks
-    for task in tasks where task.state == .suspended { task.resume() }
-    if tasks.contains(where: { $0.state == .running || $0.state == .suspended }) { return true }
-    if sessions[id] === session, completions[id] == nil {
-      sessions.removeValue(forKey: id)?.finishTasksAndInvalidate()
-    }
-    return false
-  }
-
-  func attach(_ id: String, queue: ShareQueue, finished: (() -> Void)? = nil) {
-    if let finished { completions[id, default: []].append(finished) }
-    guard sessions[id] == nil else { return }
-    sessions[id] = queue.uploads.session(id) { [weak self] session in
-      MainActor.assumeIsolated {
-        guard let self, self.sessions[id] === session else { return }
-        self.sessions.removeValue(forKey: id)?.finishTasksAndInvalidate()
-        for done in self.completions.removeValue(forKey: id) ?? [] { done() }
-      }
-    }
-  }
-}
-
 public final class TripsAppSubscriber: ExpoAppDelegateSubscriber {
   public func application(
     _ application: UIApplication, handleEventsForBackgroundURLSession identifier: String,
@@ -47,20 +13,14 @@ public final class TripsAppSubscriber: ExpoAppDelegateSubscriber {
       completionHandler()
       return
     }
-    Task { @MainActor in ShareSessions.shared.attach(id, queue: queue, finished: completionHandler) }
+    ShareSessions.shared.attach(id, uploads: queue.uploads, finished: completionHandler)
   }
 }
 
 // What the queue holds: each share on its way, waiting with its cause to be sent again, refused, or in Trips until that was seen. One that only failed to arrive is sent again by itself first: Trips takes each id once, so a second send adds nothing.
 actor PendingShares {
   static let shared = PendingShares()
-  private static let foreground: URLSession = {
-    let configuration = URLSessionConfiguration.ephemeral
-    configuration.httpCookieStorage = nil
-    configuration.httpShouldSetCookies = false
-    configuration.timeoutIntervalForRequest = ShareQueue.patience
-    return URLSession(configuration: configuration, delegate: RedirectGuard(), delegateQueue: nil)
-  }()
+  private static let foreground = RedirectGuard.foreground(patience: ShareQueue.patience)
   // The shares being sent again now, which a look reports as on their way whatever their age.
   private var retrying = Set<String>()
   // When each was last sent again, by itself or on request.
@@ -90,7 +50,7 @@ actor PendingShares {
     let id = ShareUploads.id(body)
     // A crash between writing a body and handing it to iOS leaves no upload.
     if ShareAnswer.read(for: body) == nil, now.timeIntervalSince(queued) < ShareQueue.busy { return .sending }
-    let uploading = ShareAnswer.read(for: body) == nil ? await ShareSessions.shared.hasUpload(id, queue: queue) : false
+    let uploading = ShareAnswer.read(for: body) == nil ? await ShareSessions.shared.hasUpload(id, uploads: queue.uploads) : false
     let answer = ShareAnswer.read(for: body)
     if retrying.contains(id) || (uploading && answer == nil) { return .sending }
     if let answer, answer.accepted { return .landed(answer.rides) }
@@ -152,8 +112,7 @@ final class SharedBookings {
 
     let id: String
     // The kind of its body, a key of `ShareQueue.types`.
-    let kind: String
-    let name: String
+    let kind, name: String
     var state: State
 
     var rides: [ShareAnswer.Ride]? { if case .landed(let rides) = state { rides } else { nil } }
@@ -168,8 +127,7 @@ final class SharedBookings {
   }
 
   struct Sought: Equatable {
-    let share: String
-    let ride: String
+    let share, ride: String
   }
 
   private(set) var shares: [Share] = []
@@ -187,9 +145,11 @@ final class SharedBookings {
     guard let folder = try? ShareQueue(app: .main)?.folder else { return }
     try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
     let (changes, change) = AsyncStream.makeStream(of: Void.self, bufferingPolicy: .bufferingNewest(1))
-    let watched = DispatchSource.makeFileSystemObjectSource(fileDescriptor: open(folder.path, O_EVTONLY), eventMask: .write)
-    watched.setEventHandler { change.yield() }
-    watched.setCancelHandler { [handle = watched.handle] in close(Int32(handle)) }
+    let handle = open(folder.path, O_EVTONLY)
+    guard handle >= 0 else { return await look() }
+    let watched = DispatchSource.makeFileSystemObjectSource(fileDescriptor: handle, eventMask: .write)
+    watched.setEventHandler { @Sendable in change.yield() }
+    watched.setCancelHandler { @Sendable in close(handle) }
     watched.resume()
     var again: Task<Void, Error>?
     defer {

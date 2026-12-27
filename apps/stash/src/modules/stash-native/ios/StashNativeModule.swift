@@ -12,9 +12,7 @@ public final class StashNativeModule: Module {
   public func definition() -> ModuleDefinition {
     Name("StashNative")
 
-    Function("readSession") {
-      try StashServer(app: .main).secret()
-    }
+    Function("readSession") { try StashServer(app: .main).secret() }
 
     Function("writeSession") { (secret: String?) in
       try StashServer(app: .main).writeSecret(secret)
@@ -45,7 +43,7 @@ enum Thumbnails {
   // The viewer's longer side: a full screen at 3x, zoomed in.
   private static let viewer = 2880
   // Once Stash lets this iPhone in no more, as outside the tailnet, one picture at a time asks whether it does again.
-  static let asksAgain = Mutex<Date?>(nil)
+  static let asksAgain = Synchronization.Mutex<Date?>(nil)
 
   static func askNow() { asksAgain.withLock { if $0 != nil { $0 = .now } } }
 
@@ -90,9 +88,7 @@ enum Thumbnails {
       do {
         let data = try await Self.data(address, rest: rest)
         let image = await Task.detached(priority: .userInitiated) {
-          let options = [kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceCreateThumbnailWithTransform: true,
-            kCGImageSourceShouldCacheImmediately: true, kCGImageSourceThumbnailMaxPixelSize: longest] as CFDictionary
-          return CGImageSourceCreateWithData(data as CFData, nil).flatMap { CGImageSourceCreateThumbnailAtIndex($0, 0, options) }.map { UIImage(cgImage: $0) }
+          CGImageSourceCreateWithData(data as CFData, nil)?.thumbnail(CGFloat(longest), decode: true).map { UIImage(cgImage: $0) }
         }.value
         if !Task.isCancelled { show(image) }
         return
@@ -134,7 +130,7 @@ private actor PendingShares {
     let names = Set(bodies.map(\.lastPathComponent))
     var refused: [[String: String]] = []
     for body in bodies {
-      guard let route = Self.route(for: body) else {
+      guard let request = store.request(for: body) else {
         // An answer whose body was already let go.
         let written = (try? body.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate ?? now
         if body.pathExtension == "outcome", !names.contains(body.deletingPathExtension().lastPathComponent),
@@ -154,7 +150,7 @@ private actor PendingShares {
           refused.append(Self.waiting(body, sending: true))
           continue
         }
-        answer = try? await Self.send(body, route: route, store: store)
+        answer = try? await Self.send(body, request: request())
       }
       if answer?.accepted == true {
         Self.remove(body)
@@ -167,11 +163,8 @@ private actor PendingShares {
     return refused.filter { share in ["json", "jpg"].contains { left.contains("\(share["id"] ?? "").\($0)") } }
   }
 
-  private static func send(_ body: URL, route: (path: String, type: String), store: ShareStore) async throws
-    -> ShareAnswer
-  {
-    let (data, response) = try await StashServer.foreground.upload(
-      for: store.request(route.path, type: route.type), fromFile: body)
+  private static func send(_ body: URL, request: URLRequest) async throws -> ShareAnswer {
+    let (data, response) = try await StashServer.foreground.upload(for: request, fromFile: body)
     let answer = ShareAnswer(data: data, response: response)
     try? answer.record(for: body)
     return answer
@@ -201,28 +194,12 @@ private actor PendingShares {
     ShareFailure.settled(body.deletingPathExtension().lastPathComponent)
   }
 
-  private struct Queued: Decodable {
-    let text: String
-  }
-
   private static func waiting(_ body: URL, refusal: String? = nil, sending: Bool = false) -> [String: String] {
-    let text =
-      body.pathExtension == "json"
-      ? ((try? JSONDecoder().decode(Queued.self, from: Data(contentsOf: body)))?.text ?? "Shared text") : "Photo"
+    let text = body.pathExtension == "json" ? ShareStore.text(body) ?? "Shared text" : "Photo"
     let queued = (try? body.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate ?? Date()
     var share = ["id": body.deletingPathExtension().lastPathComponent, "queuedAt": queued.ISO8601Format(), "text": text]
     if sending { share["sending"] = "true" }
     share["refusal"] = refusal
     return share
-  }
-
-  private static func route(for body: URL) -> (path: String, type: String)? {
-    let id = body.deletingPathExtension().lastPathComponent
-    guard UUID(uuidString: id) != nil else { return nil }
-    switch body.pathExtension {
-    case "json": return ("api/capture", "application/json")
-    case "jpg": return ("api/files/\(id)", "image/jpeg")
-    default: return nil
-    }
   }
 }
