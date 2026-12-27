@@ -159,7 +159,14 @@ export function accountLifecycle(host: AccountHost, registry: AtomRegistry.AtomR
 				yield* settle(
 					answer,
 					{keptOutside: kept},
-					{call: Option.none(), end, method: Option.some('account.read'), name: 'Read.firstValue', start}
+					{
+						call: Option.none(),
+						end,
+						kept: Option.none(),
+						method: Option.some('account.read'),
+						name: 'Read.firstValue',
+						start
+					}
 				)
 				// The tailnet may come back and let an iPhone in by itself, so its sign-in screen goes on asking.
 				if (denied) return !host.leavesForSignIn && isSignInAsked(answer.failure)

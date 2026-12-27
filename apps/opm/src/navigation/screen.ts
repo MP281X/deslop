@@ -171,8 +171,10 @@ export function chapterParts(p: Parts, model: Model) {
 		{app: 'OPM', noun: 'chapters'}
 	)
 	const notice = Option.getOrUndefined(paneNotice([model.catalogue, model.manifest, model.progress], 'OPM'))
+	const screen = chaptersScreen(model, p.props.now)
+	const pages = pipe(screen.turns, Array.flatMap(Struct.get('pages')), Array.filter(Struct.get('visible')))
 	return {
-		...chaptersScreen(model, p.props.now),
+		...screen,
 		choose: p.part((el, event: string, id: SectionId) => el.on(event, Message.Chosen({id}))),
 		// The Duo's sidebar opens one series, or both.
 		chooseSeries: p.part(
@@ -230,6 +232,10 @@ export function chapterParts(p: Parts, model: Model) {
 						)
 			)
 		}),
+		// An opened chapter, once the art of its turn has drawn.
+		shown: Predicate.isUndefined(screen.reader)
+			? PaneRead.is('Ready')(read) && !screen.waiting
+			: Array.isReadonlyArrayNonEmpty(pages) && Array.every(pages, page => page.drawn || page.gone),
 		turned: p.part((el, event: string) => el.on(event, heard(PagerSelection, Message.Turned))),
 		watch: p.part((el, mount: Mount.Issued<Message, never, unknown, never>) => el.onMount(mount))
 	}

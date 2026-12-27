@@ -177,7 +177,7 @@ it.effect(
 			FirstValueSink
 		)
 		function tell(name: string) {
-			return sink({call: Option.none(), end: 1n, method: Option.none(), name, start: 0n})
+			return sink({call: Option.none(), end: 1n, kept: Option.none(), method: Option.none(), name, start: 0n})
 		}
 		const early = Array.makeBy(65, index => `read ${index}`)
 		yield* Effect.forEach(early, tell, {concurrency: 1})

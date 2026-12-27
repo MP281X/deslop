@@ -1,35 +1,84 @@
-import {Clock, Context, Duration, Effect, Exit, FiberSet, Layer, MutableRef, Option, Record} from 'effect'
+import {
+	Clock,
+	Context,
+	Duration,
+	Effect,
+	Exit,
+	Fiber,
+	FiberSet,
+	Layer,
+	MutableHashSet,
+	MutableRef,
+	Option,
+	Predicate,
+	Record,
+	Struct
+} from 'effect'
 
 import {FetchHttpClient} from 'effect/http'
 import {Atom} from 'effect/reactivity'
-import {Renderer} from 'effect/ui'
 import {requireNativeModule} from 'expo'
 import {AppState} from 'react-native'
 
+import {LaunchShown, LaunchSink} from '#client/launch.ts'
 import {layerOtlp, otlpDrain} from '#shared/otlp.ts'
 import {RUNTIME_PATH} from '#shared/schema.ts'
 import {FirstValueSink, clientTelemetry} from '#shared/telemetry.ts'
 
-// How long after its code runs a launch shows something, told once: the first commit reaches the main thread, one frame starts after it and the next shows it.
-const layerFirstFrame = Layer.unwrap(
+declare type LaunchModule = {takeLaunch: () => PromiseLike<number | null>}
+
+// A commit reaches the main thread, one frame starts after it and the next shows it.
+const drawn = Effect.callback<void>(resume => {
+	const frame = MutableRef.make(
+		requestAnimationFrame(() => {
+			MutableRef.set(
+				frame,
+				requestAnimationFrame(() => resume(Effect.void))
+			)
+		})
+	)
+	return Effect.sync(() => cancelAnimationFrame(MutableRef.get(frame)))
+})
+
+// How long after the person opened the app it shows its first frame, and what it was opened for, each told once. A launch that is left, asks for a sign-in or is refused first is not told.
+const layerLaunch = Layer.effect(
+	LaunchSink,
 	Effect.gen(function* () {
 		const sink = yield* FirstValueSink
-		const start = yield* Clock.currentTimeNanos
-		const run = yield* FiberSet.makeRuntime()
-		const told = MutableRef.make(false)
-		const shown = Effect.flatMap(Clock.currentTimeNanos, end =>
-			sink({call: Option.none(), end, method: Option.none(), name: 'First frame', start})
+		const told = MutableHashSet.empty<LaunchShown['_tag']>()
+		const over = MutableRef.make(false)
+		const began = yield* Effect.promise(() => requireNativeModule<LaunchModule>('DeslopComponents').takeLaunch()).pipe(
+			Effect.map(Option.fromNullishOr),
+			Effect.forkScoped
 		)
-		return Renderer.slowPhases({
-			flush: 0,
-			onSlow: () => {
-				if (MutableRef.getAndSet(told, true)) return
-				requestAnimationFrame(() => {
-					requestAnimationFrame(() => {
-						run(shown)
-					})
+		yield* Effect.acquireRelease(
+			Effect.sync(() =>
+				AppState.addEventListener('change', state => {
+					if (state === 'background') MutableRef.set(over, true)
 				})
+			),
+			subscription => Effect.sync(() => subscription.remove())
+		)
+		return Effect.fnUntraced(function* (shown: LaunchShown) {
+			if (MutableHashSet.has(told, shown._tag)) return
+			MutableHashSet.add(told, shown._tag)
+			if (LaunchShown.isAnyOf(['Problem'])(shown)) {
+				MutableRef.set(over, true)
+				return
 			}
+			yield* drawn
+			const end = yield* Clock.currentTimeNanos
+			const start = Option.getOrUndefined(yield* Fiber.join(began))
+			if (MutableRef.get(over) || Predicate.isUndefined(start)) return
+			const content = Option.liftPredicate(shown, LaunchShown.isAnyOf(['Content']))
+			yield* sink({
+				call: Option.none(),
+				end,
+				kept: Option.map(content, Struct.get('kept')),
+				method: Option.none(),
+				name: Option.isSome(content) ? 'Launch.usable' : 'Launch.firstFrame',
+				start: Duration.toNanosUnsafe(start)
+			})
 		})
 	})
 )
@@ -91,6 +140,6 @@ export function layerIPhoneTelemetry(app: string, appOrigin: string) {
 		})
 		// The atoms' RPC reads run in a runtime of their own, which takes global layers.
 		yield* Effect.sync(() => Atom.runtime.addGlobalLayer(telemetry))
-		return Layer.provideMerge(Layer.mergeAll(layerFirstFrame, layerFolds), telemetry)
+		return Layer.provideMerge(Layer.mergeAll(layerLaunch, layerFolds), telemetry)
 	}).pipe(Layer.unwrap, Layer.provide(FetchHttpClient.layer))
 }

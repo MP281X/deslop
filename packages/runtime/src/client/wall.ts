@@ -23,6 +23,7 @@ import {RpcClientError} from 'effect/rpc'
 import {Command, Component, Router, Subscription, UiSchema} from 'effect/ui'
 
 import {chooseRow} from '@deslop/components/model'
+import {PaneRead} from '@deslop/components/panes'
 import {RANGE_DURATIONS, WALL_RANGE, WallRange} from '@deslop/components/range'
 import {TileActionId, TileId, TilePress, TileRemoval, Wall} from '@deslop/components/wall'
 
@@ -288,6 +289,7 @@ export function wallApp(name: string, options: WallOptions) {
 				const chooseRange = p.part((el, event: string, rangeIn: (payload: unknown) => Option.Option<WallRange>) =>
 					el.on(event, payload => Option.getOrUndefined(Option.map(rangeIn(payload), range => Message.Range({range}))))
 				)
+				const read = paneRead([model.wall], {app: name, noun: name})
 				return {
 					act: p.part(
 						(el, event: string, pressOf: (payload: unknown) => Option.Option<TilePress>, on: Option.Option<string>) =>
@@ -315,7 +317,7 @@ export function wallApp(name: string, options: WallOptions) {
 						title: asked.removal.question
 					})),
 					range: Option.map(model.range, asked => ({choose: chooseRange, shown: rangeShown(model.wall, asked)})),
-					read: paneRead([model.wall], {app: name, noun: name}),
+					read,
 					reads: [model.account, model.wall],
 					remove: p.part((el, event: string, actionOf: (payload: unknown) => Option.Option<string>) =>
 						el.on(event, payload =>
@@ -333,6 +335,7 @@ export function wallApp(name: string, options: WallOptions) {
 						back: p.part((el, event: string) => el.on(event, Message.Close())),
 						select: p.part((el, event: string, tile: string) => el.on(event, Message.Open({tile: TileId.make(tile)})))
 					},
+					shown: PaneRead.is('Ready')(read),
 					wall
 				}
 			},
