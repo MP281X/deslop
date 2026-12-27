@@ -70,7 +70,9 @@ export const fragment = `varying vec3 p,c; varying float m;varying vec2 tex;
  vec3 base=m>8.5?vec3(.51,.42,.31):m>7.5?vec3(.4,.4,.46):vec3(.41,.285,.23);
  if(kind<.5)base*=vec3(.65,.68,.78);
  if(kind==1.&&m>8.5)base=vec3(.47,.52,.33);
- float variation=texture2D(strokes,floor(panel)*.135).r;
+ // One tint per panel. The snapped UV has zero derivatives inside it, which can
+ // make implicit anisotropic sampling return NaN on llvmpipe.
+ float variation=textureLod(strokes,floor(panel)*.135,0.).r;
  a=base*(.53+.47*variation+br*.5+sc*.33)*(.52+day*1.41)*(1.-.56*join);
  a+=vec3(.14,.126,.094)*step(.69,variation)*step(.1,br);
 
