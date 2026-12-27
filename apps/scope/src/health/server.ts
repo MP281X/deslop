@@ -1,18 +1,4 @@
-import {
-	Array,
-	Context,
-	DateTime,
-	Effect,
-	Exit,
-	HashMap,
-	Layer,
-	Option,
-	PubSub,
-	Schema,
-	Stream,
-	Struct,
-	Tuple
-} from 'effect'
+import {Array, Context, DateTime, Effect, Exit, Layer, Option, PubSub, Record, Schema, Stream, Struct} from 'effect'
 
 import {SqlClient, SqlSchema} from 'effect/sql'
 
@@ -73,7 +59,7 @@ export class Health extends Context.Service<Health>()('@deslop/scope/health/serv
 			Result: Schema.Struct({app: AppChoice, lastEvent: DateTimeUtcFromFiniteMillis}),
 			execute: () => sql`
 				SELECT ${appOf(sql, sql`service`)} AS app, max(max(
-					coalesce((SELECT start FROM spans WHERE resource = resources.id ORDER BY start DESC LIMIT 1), 0),
+					coalesce((SELECT start FROM spans WHERE resource = resources.id AND trace NOT IN dropped_traces ORDER BY start DESC LIMIT 1), 0),
 					coalesce((SELECT time FROM logs WHERE resource = resources.id ORDER BY time DESC LIMIT 1), 0)
 				)) AS lastEvent
 				FROM resources WHERE app IN ${sql.in(AppChoice.literals)} GROUP BY app HAVING lastEvent > 0
@@ -83,17 +69,15 @@ export class Health extends Context.Service<Health>()('@deslop/scope/health/serv
 			apps: asTelemetryError(Effect.map(latest, Struct.get('apps'))),
 			newest: asTelemetryError(
 				Effect.gen(function* () {
-					const lastEvents = HashMap.fromIterable(
-						Array.map(yield* findLastEvents(), event => Tuple.make(event.app, event.lastEvent))
-					)
-					return Array.map(appsOf(yield* telemetry.day, yield* incidents, yield* DateTime.now), found => ({
-						...found,
-						lastEvent: HashMap.get(lastEvents, found.app)
-					}))
+					const snapshot = yield* read
+					const events = Record.fromIterableWith(yield* findLastEvents(), event => [event.app, event.lastEvent])
+					return {
+						apps: Array.map(snapshot.apps, found => ({...found, lastEvent: Record.get(events, found.app)})),
+						wall: snapshot.wall
+					}
 				})
 			),
 			routes: asTelemetryError(Effect.map(latest, Struct.get('routes'))),
-			wall: asTelemetryError(Effect.map(read, Struct.get('wall'))),
 			watch: watchWall(
 				// Whoever finds the last look failed looks again.
 				Stream.mapEffect(Stream.fromPubSub(stands), last =>

@@ -94,6 +94,14 @@ it.layer(layer)(test =>
 			}
 			yield* ingestion.ingestTraces(TRACES, 'identified')
 			yield* ingestion.ingestTraces(yield* serverExport('@deslop/gateway-server', [child]), 'identified')
+			// Until the root arrives, the squares and the operations both wait a minute.
+			const runs = telemetry.week.pipe(
+				Effect.map(Struct.get('runs')),
+				Effect.map(Array.filter(row => row.app === 'gateway'))
+			)
+			assert.lengthOf(yield* runs, 0)
+			yield* TestClock.adjust('61 seconds')
+			assert.lengthOf(yield* runs, 1)
 			yield* ingestion.ingestTraces(
 				yield* serverExport('@deslop/gateway-server', [{...root, links: [{spanId: '1111111111111111', traceId: ID}]}]),
 				'identified'
@@ -208,6 +216,7 @@ it.layer(layer)(test =>
 			yield* ingestion.ingestTraces(yield* serverExport('stash-ios', [root, read, stream, inside, under]), 'identified')
 			for (const id of [screen, call]) {
 				const tree = yield* telemetry.readTimeline(id)
+				assert.strictEqual(Duration.toMillis(tree.duration), id === screen ? 400 : 1_200_000)
 				assert.deepStrictEqual(
 					Array.map(tree.spans, span => [span.name, span.depth]),
 					[
@@ -233,11 +242,11 @@ it.layer(layer)(test =>
 			const search = yield* Search
 			const id = TraceId.make('fffffffffffffffffffffffffffffff3')
 			yield* ingestion.ingestTraces(
-				yield* serverExport('@deslop/deploy-server', [
+				yield* serverExport('@deslop/deploy-ios', [
 					{
 						endTimeUnixNano: '1050000000',
-						name: 'orphan',
-						parentSpanId: '9999999999999999',
+						name: 'early',
+						parentSpanId: '1111111111111111',
 						spanId: '2222222222222222',
 						startTimeUnixNano: '1000000000',
 						traceId: id
@@ -257,11 +266,10 @@ it.layer(layer)(test =>
 				]),
 				'identified'
 			)
+			yield* TestClock.adjust('3605 seconds')
+			const found = yield* search.findTraces(yield* Schema.decodeEffect(FindTracesParams)({span: 'early'}))
 			assert.deepStrictEqual(
-				Array.map((yield* search.findTraces(yield* Schema.decodeEffect(FindTracesParams)({}))).traces, trace => [
-					trace.route,
-					Duration.toMillis(trace.ms)
-				]),
+				Array.map(found.traces, trace => [trace.route, Duration.toMillis(trace.ms)]),
 				[['root', 100]]
 			)
 		})
@@ -380,6 +388,30 @@ function spanIn(trace: number, fields: object) {
 		...fields
 	}
 }
+
+function query(trace: number, text: string) {
+	return spanIn(trace, {attributes: [{key: 'db.query.text', value: {stringValue: text}}], name: 'SELECT'})
+}
+
+it.layer(storedLayer)(test =>
+	test.effect(
+		'interns only accepted statements and sweeps replacements without losing shared text',
+		Effect.fnUntraced(function* () {
+			const sql = yield* SqlClient.SqlClient
+			const ingestion = yield* Ingestion
+			yield* ingestion.ingestTraces(
+				yield* serverExport('trips', [query(1, 'shared'), query(2, 'shared'), query(3, 'old')]),
+				'identified'
+			)
+			yield* ingestion.ingestTraces(yield* serverExport('trips', [query(1, 'rejected')]), 'anonymous')
+			yield* ingestion.ingestTraces(yield* serverExport('unknown', [query(4, 'unknown')]), 'identified')
+			assert.lengthOf(yield* sql`SELECT id FROM statements`, 2)
+			yield* ingestion.ingestTraces(yield* serverExport('trips', [query(1, 'new'), query(3, 'new')]), 'identified')
+			yield* TestClock.adjust('31 seconds')
+			assert.deepStrictEqual(yield* sql`SELECT text FROM statements ORDER BY text`.values, [['new'], ['shared']])
+		})
+	)
+)
 
 it.layer(storedLayer)(test =>
 	test.effect(

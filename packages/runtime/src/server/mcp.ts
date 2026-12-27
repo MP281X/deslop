@@ -6,7 +6,7 @@ import {HttpBody, HttpRouter, HttpServerRequest, HttpServerResponse} from 'effec
 
 import {HttpAuth} from '#server/auth.ts'
 import {untilStop} from '#server/held-open.ts'
-import {McpFragment, VIEW_META, ViewOf, ViewTitle, viewPage} from '#server/mcp-app.ts'
+import {McpFragment, VIEW_META, ViewCall, ViewOf, ViewTitle, viewPage} from '#server/mcp-app.ts'
 import {Origins} from '#server/origins.ts'
 import {appName, packageMetadata} from '#server/package.ts'
 import {AppRouter} from '#server/router.ts'
@@ -72,6 +72,7 @@ export const layerStructuredTools = Layer.effect(
 								})
 							})
 						),
+						Context.get(options.annotations, ViewCall),
 						Effect.tapError(error =>
 							Schema.is(McpSchema.InvalidParams)(error) ? answersHere(answered(error)) : Effect.void
 						)

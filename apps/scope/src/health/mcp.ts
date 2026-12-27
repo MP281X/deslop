@@ -1,4 +1,4 @@
-import {Array, Effect, Function, HashSet, Option, Schema, Struct, pipe} from 'effect'
+import {Array, Context, Effect, Function, HashSet, Option, Schema, Struct, pipe} from 'effect'
 
 import {Tool} from 'effect/ai'
 
@@ -39,16 +39,22 @@ const checkApps = Tool.make('check_apps', {
 	.annotate(Tool.Readonly, true)
 	.annotate(Tool.Strict, true)
 
-export const healthTools = viewed(checkApps, {title: 'Apps'})
+const newest = Health.use(health => health.newest)
+const Snapshot = Context.Reference('@deslop/scope/health/mcp/Snapshot', {defaultValue: () => newest})
+
+export const healthTools = viewed(checkApps, {
+	title: 'Apps',
+	withCall: Effect.provideServiceEffect(Snapshot, Effect.cached(newest))
+})
 
 export const healthToolHandlers = healthTools.toLayer(
 	Effect.gen(function* () {
-		const health = yield* Health
+		const read = Effect.provideService(Effect.flatten(Snapshot), Health, yield* Health)
 		return healthTools.of({
 			check_apps: input =>
-				Effect.map(health.newest, found => ({
+				Effect.map(read, found => ({
 					apps: pipe(
-						found,
+						found.apps,
 						Array.sortWith(Struct.get('tile'), Tile.byNeed),
 						Array.filter(each =>
 							Option.match(input.app, {onNone: Function.constTrue, onSome: app => app === each.app})
@@ -63,10 +69,10 @@ export const healthToolHandlers = healthTools.toLayer(
 				})),
 			// The card draws its apps from the wall, for the squares the answer leaves out.
 			check_apps_view: input =>
-				Effect.flatMap(health.wall, wall => {
+				Effect.flatMap(read, snapshot => {
 					const told = HashSet.fromIterable(Array.map(input.result.apps, found => TileId.make(found.app)))
-					const tiles = Array.filter(wall.tiles, tile => HashSet.has(told, tile.id))
-					return renderMcp(h => appsView(h, Wall.make({squares: wall.squares, tiles})))
+					const tiles = Array.filter(snapshot.wall.tiles, tile => HashSet.has(told, tile.id))
+					return renderMcp(h => appsView(h, Wall.make({squares: snapshot.wall.squares, tiles})))
 				})
 		})
 	})

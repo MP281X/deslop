@@ -16,3 +16,8 @@ export function arrivingSender(sql: SqlClient.SqlClient) {
 		AND resources.run IS NULL AND resources.version IS arriving.value ->> 'version'
 	`
 }
+
+// Published versions are 0.1.<build>. Some senders give just the build.
+export function buildOf(sql: SqlClient.SqlClient, version: Statement.Fragment) {
+	return sql`CAST(iif(${version} LIKE '0.1.%', substr(${version}, 5), ${version}) AS INTEGER)`
+}

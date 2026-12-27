@@ -60,9 +60,10 @@ export class Search extends Context.Service<Search>()('@deslop/scope/search/serv
 							Option.map(Option.fromNullOr(query.route), name => sql`traces.name = ${name}`),
 							Option.map(
 								Option.fromNullOr(query.span),
-								name =>
-									// A span starts with its trace or later.
-									sql`traces.id IN (SELECT trace FROM spans WHERE name = ${name} AND start >= ${query.cutoff})`
+								// The trace alone is in range. Seek from its earliest possible child, even on a slower clock.
+								name => sql`traces.id IN (SELECT trace FROM spans WHERE name = ${name} AND start >= coalesce(
+									(SELECT min(early) FROM traces WHERE start >= ${query.cutoff} AND early < ${query.cutoff}), ${query.cutoff}
+								))`
 							),
 							Option.map(
 								Option.fromNullOr(query.text),
@@ -114,7 +115,7 @@ export class Search extends Context.Service<Search>()('@deslop/scope/search/serv
 				WITH sample AS MATERIALIZED (
 				SELECT sample.duration, sample.status, iif(json_type(sample.attributes, '$.outcome') = 'text', sample.attributes ->> 'outcome', NULL) AS outcome
 				FROM spans AS sample JOIN resources ON resources.id = sample.resource
-				WHERE sample.kind = 0 AND sample.duration IS NOT NULL AND sample.name = ${query.name} AND sample.start >= ${query.cutoff}
+				WHERE sample.trace NOT IN dropped_traces AND sample.kind = 0 AND sample.duration IS NOT NULL AND sample.name = ${query.name} AND sample.start >= ${query.cutoff}
 				AND ${Option.getOrElse(ofApp(sql`resources.service`, query.app), () => sql`true`)}
 				)
 				SELECT count(*) AS count, coalesce(sum(sample.status = 1), 0) AS failedSpans,

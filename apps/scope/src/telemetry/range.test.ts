@@ -1,6 +1,6 @@
 import {assert, it} from '@effect/vitest'
 
-import {Array, DateTime, Duration, Function, Option, String, Struct} from 'effect'
+import {Array, DateTime, Duration, Option, String, Struct} from 'effect'
 
 import {AppName, TraceId} from './contract.ts'
 import {foundOperations} from './range.ts'
@@ -8,7 +8,7 @@ import {countedRuns, hourlyUses, talliesOf, usesOf} from './runs.ts'
 import type {RunColumns} from './runs.ts'
 
 // The whole range has settled.
-const SETTLED = {cutoff: 0, settledBefore: 1_000_000, until: Infinity}
+const SETTLED = {cutoff: 0, until: Infinity}
 
 function passed(id: number, start: number, ms: number) {
 	return {failed: 0, id, ms, start}
@@ -26,7 +26,6 @@ function columnsOf(app: string, name: string, runs: readonly ReturnType<typeof p
 		failed: Array.map(runs, Struct.get('failed')),
 		id: Array.map(runs, Struct.get('id')),
 		name,
-		rooted: Array.map(runs, Function.constant(1)),
 		runtime: 'server',
 		start: Array.map(runs, Struct.get('start'))
 	} satisfies RunColumns
@@ -76,12 +75,6 @@ it('answers a tool with each operation’s slowest run and its newest failure in
 	)
 })
 
-it('leaves out a run whose root may still arrive, until its minute is up', () => {
-	const slots = [{...columnsOf('stash', 'read', [passed(1, 10, 5)]), rooted: [0]}]
-	assert.deepStrictEqual(usesOf(slots, {...SETTLED, settledBefore: 10}), [])
-	assert.lengthOf(usesOf(slots, {...SETTLED, settledBefore: 11}), 1)
-})
-
 it('counts what ran since the moment asked, wherever that falls in a slot, by the middle run of all', () => {
 	const slots = [
 		columnsOf('stash', 'read', [passed(1, 10, 9000), passed(2, 20, 100), passed(3, 30, 100), passed(4, 40, 10_000)]),
@@ -97,7 +90,7 @@ it('counts what ran since the moment asked, wherever that falls in a slot, by th
 it('counts a run of the last day in one hour alone, wherever the day begins in a slot', () => {
 	const minute = 60_000
 	const slot = 20 * minute
-	const day = {cutoff: 5 * minute, settledBefore: Infinity, until: Infinity}
+	const day = {cutoff: 5 * minute, until: Infinity}
 	const runs = Array.map([10, 65, 1390, 1500], (start, id) => ({
 		...columnsOf('stash', 'read', [passed(id, start * minute, 1)]),
 		at: Math.floor((start * minute) / slot)

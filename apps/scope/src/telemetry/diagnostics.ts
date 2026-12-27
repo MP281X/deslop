@@ -57,6 +57,7 @@ export function diagnosticReads(sql: SqlClient.SqlClient) {
 			...SpanMetadata.fields,
 			failedChildOmitted: Schema.BooleanFromBit,
 			isRoot: Schema.BooleanFromBit,
+			runDuration: Span.fields.duration,
 			stream: Schema.BooleanFromBit,
 			total: Schema.Natural,
 			visible: Schema.BooleanFromBit
@@ -111,7 +112,7 @@ export function diagnosticReads(sql: SqlClient.SqlClient) {
 			SELECT lower(hex(traces.traceId)) AS traceId, lower(hex(spans.span)) AS spanId,
 				nullif(lower(hex(spans.parent)), '') AS parentSpanId, resources.service, resources.runtime,
 				CASE WHEN length(spans.name) > 2048 THEN substr(spans.name, 1, 2047) || '…' ELSE spans.name END AS name,
-				spans.start, spans.duration, CASE spans.status WHEN 1 THEN 'failed' WHEN 2 THEN 'denied' ELSE 'ok' END AS status,
+				spans.start, spans.duration, traces.duration AS runDuration, CASE spans.status WHEN 1 THEN 'failed' WHEN 2 THEN 'denied' ELSE 'ok' END AS status,
 				spans.kind = 1 AS stream, substr(spans.error, 1, 1024) AS error, substr(spans.exception, 1, 1024) AS exception,
 				spans.span IS traces.root AS isRoot, spans.id IN visible AS visible, (SELECT total FROM bounds) AS total,
 				spans.status = 1 AND EXISTS (

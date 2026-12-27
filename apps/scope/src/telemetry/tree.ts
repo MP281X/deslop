@@ -19,6 +19,7 @@ export type WalkSpan = Pick<SpanMetadata, keyof typeof SpanMetadata.fields> & {
 	readonly failedChildOmitted: boolean
 	// The one its trace is named and timed by.
 	readonly isRoot: boolean
+	readonly runDuration: Duration.Duration
 	readonly stream: boolean
 	readonly visible: boolean
 }
@@ -109,16 +110,14 @@ export function traceTree(
 			})
 	)
 	const own = Array.filter(walked, span => span.traceId === id)
+	const run = Array.findFirst(spans, span => span.traceId === id && span.isRoot)
 	return TraceTree.make({
+		duration: Option.match(run, {onNone: () => Duration.zero, onSome: Struct.get('runDuration')}),
 		// Where the trace itself broke, as its row says it, before where one joined to it did.
 		failure: Option.orElse(firstBroken(own), () => firstBroken(walked)),
 		id,
 		omitted: (options.total ?? spans.length) - walked.length,
-		root: pipe(
-			spans,
-			Array.findFirst(span => span.isRoot && span.traceId === id),
-			Option.map(SpanLocator.of)
-		),
+		root: Option.map(run, SpanLocator.of),
 		spans: walked,
 		start
 	})
