@@ -48,5 +48,17 @@ export const migrations = {
 	'0022_no_abandoned_updates': Effect.gen(function* () {
 		const sql = yield* SqlClient.SqlClient
 		yield* sql`ALTER TABLE activities DROP COLUMN abandonedUpdate`
+	}),
+	// Keep only the window marker after the end. An end push never contains the journey.
+	'0023_channel_actions': Effect.gen(function* () {
+		const sql = yield* SqlClient.SqlClient
+		yield* sql`ALTER TABLE activities RENAME COLUMN props TO previous`
+		yield* sql`ALTER TABLE activities ADD COLUMN props TEXT`
+		yield* sql`UPDATE activities SET props = previous WHERE endedAt IS NULL`
+		yield* sql`ALTER TABLE activities DROP COLUMN previous`
+		yield* sql`ALTER TABLE retirements ADD COLUMN action TEXT NOT NULL DEFAULT 'delete'`
+		yield* sql`UPDATE retirements SET action = CASE WHEN props IS NOT NULL THEN 'end' WHEN retiredAt = 0 THEN 'unstarted' ELSE 'delete' END`
+		yield* sql`ALTER TABLE retirements DROP COLUMN props`
+		yield* sql`ALTER TABLE retirements DROP COLUMN retiredAt`
 	})
 }

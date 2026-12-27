@@ -3,7 +3,7 @@ import {
 	Context,
 	Effect,
 	Function,
-	HashSet,
+	Order,
 	Layer,
 	Option,
 	Predicate,
@@ -14,19 +14,22 @@ import {
 	Stream,
 	String,
 	Struct,
+	Tuple,
 	pipe
 } from 'effect'
 
+import {Digest} from 'effect/crypto'
 import {SqlClient, SqlSchema} from 'effect/sql'
 
 import {everySoOften} from '@deslop/runtime/server/rounds'
 import {answered} from '@deslop/runtime/shared/spans'
 
-import {citingLive, joined, pageMarkdown, placed} from './shared.ts'
+import {pageMarkdown, placed} from './shared.ts'
 import {widenTags} from './widen.ts'
 
-import {Lesson, NoteId, NotesError, TagName, WrittenPage} from '#notes/contract.ts'
-import type {Rule, Tag} from '#notes/contract.ts'
+import {NoteId, NotesError, TagName, PageOrder, Rule} from '#notes/contract.ts'
+import type {Tag} from '#notes/contract.ts'
+import {ruleKey} from '#notes/migrations.ts'
 import {Notes} from '#notes/server.ts'
 import {asNotesError} from '#notes/writes.ts'
 import {Organizer} from '#tags/server.ts'
@@ -41,69 +44,53 @@ export class Pages extends Context.Service<Pages>()('@deslop/stash/rules/server/
 		// The notes under no tag that were last looked at.
 		const loose = yield* Ref.make<readonly NoteId[]>([])
 
+		const digest = yield* Digest.Digest
 		const written = SqlSchema.findOneOption({
 			Request: TagName,
-			Result: Schema.Struct({rules: WrittenPage.fields.rules}),
-			execute: tag => sql`SELECT rules FROM ${sql(WrittenPage.table)} WHERE tag = ${tag}`
+			Result: PageOrder,
+			execute: tag => sql`SELECT * FROM page_order WHERE tag = ${tag}`
 		})
 		const keep = SqlSchema.void({
-			Request: WrittenPage,
-			execute: page => sql`INSERT OR REPLACE INTO ${sql(WrittenPage.table)} ${sql.insert(page)}`
+			Request: PageOrder.insert,
+			execute: page => sql`INSERT OR REPLACE INTO page_order ${sql.insert(page)}`
 		})
-		// Also the notes read since that are under other tags, with none, so what they taught before leaves the page.
-		const lessonsSince = SqlSchema.findAll({
-			Request: Schema.Struct({since: Schema.OptionFromNullOr(Schema.DateTimeUtcFromMillis), tag: TagName}),
-			Result: Schema.Struct({
-				id: NoteId,
-				lessons: Schema.fromJsonString(Schema.Array(Lesson)),
-				readAt: Schema.DateTimeUtcFromMillis
-			}),
-			execute: request => sql`
-				SELECT id, readAt, iif(id IN (SELECT noteId FROM note_tags WHERE tag = ${request.tag}), lessons, '[]') AS lessons
-				FROM notes WHERE (${request.since} IS NULL OR readAt > ${request.since}) AND lessons IS NOT NULL ORDER BY readAt
-			`
+		const lessons = SqlSchema.findAll({
+			Request: TagName,
+			Result: Schema.Struct({id: NoteId, rule: Schema.String, title: Schema.String}),
+			execute: tag => sql`SELECT DISTINCT notes.id, notes.title, rule FROM citations JOIN notes ON notes.id = noteId
+				WHERE tag = ${tag} ORDER BY notes.rowid`
 		})
-		const markWritten = SqlSchema.void({
-			Request: Schema.Struct({name: TagName, writtenAt: Schema.DateTimeUtcFromMillis}),
-			execute: request => sql`UPDATE tags SET writtenAt = ${request.writtenAt} WHERE name = ${request.name}`
+		// Only the order and headings can go stale. New words have no heading yet; changed or deleted citations need no cleanup.
+		const live = Effect.fnUntraced(function* (tag: TagName) {
+			const read = yield* asNotesError(lessons(tag))
+			const places = Option.match(yield* asNotesError(written(tag)), {onNone: () => [], onSome: Struct.get('places')})
+			const byKey = Record.fromEntries(
+				Array.map(places, (place, index) => Tuple.make(place.key, {heading: place.heading, index}))
+			)
+			const rules = yield* pipe(
+				Effect.forEach(
+					Record.toEntries(Array.groupBy(read, Struct.get('rule'))),
+					Effect.fnUntraced(function* (entry) {
+						const rule = entry[0]
+						const key = yield* ruleKey(digest, rule)
+						const place = byKey[key]
+						return {
+							index: place?.index ?? places.length,
+							rule: Rule.make({heading: place?.heading ?? '', key, notes: Array.map(entry[1], Struct.get('id')), rule})
+						}
+					}),
+					{concurrency: 1}
+				),
+				Effect.map(Array.sortWith(Struct.get('index'), Order.Number)),
+				Effect.map(Array.map(Struct.get('rule')))
+			)
+			return {rules, titles: Record.fromIterableWith(read, row => [row.id, row.title])}
 		})
-		const titlesOf = SqlSchema.findAll({
-			Request: Schema.Array(NoteId),
-			Result: Schema.Struct({id: NoteId, title: Schema.String}),
-			execute: ids => sql`SELECT id, title FROM notes WHERE id IN ${sql.in(ids)}`
-		})
-		// The rules as they stand now: a deleted note is no longer cited, and a rule it alone supported is gone.
-		const live = Effect.fnUntraced(function* (rules: readonly Rule[]) {
-			const found = yield* Array.match(Array.dedupe(Array.flatMap(rules, Struct.get('notes'))), {
-				onEmpty: () => Effect.succeed([]),
-				onNonEmpty: ids => asNotesError(titlesOf(ids))
-			})
-			return {
-				rules: citingLive(rules, HashSet.fromIterable(Array.map(found, Struct.get('id')))),
-				titles: Record.fromIterableWith(found, row => [row.id, row.title])
-			}
-		})
-
-		// The page with the lessons read since it was last written, kept at once so that none waits for the AI.
-		const take = Effect.fnUntraced(
-			function* (tag: Tag) {
-				const read = yield* lessonsSince({since: tag.writtenAt, tag: tag.name})
-				const before = Option.match(yield* written(tag.name), {onNone: () => [], onSome: Struct.get('rules')})
-				const rules = (yield* live(joined(before, read))).rules
-				if (Array.isReadonlyArrayNonEmpty(read)) {
-					yield* keep(WrittenPage.make({rules, tag: tag.name}))
-					yield* markWritten({name: tag.name, writtenAt: Array.lastNonEmpty(read).readAt})
-				}
-				return rules
-			},
-			sql.withTransaction,
-			asNotesError
-		)
 
 		const order = Effect.fnUntraced(function* (tag: Tag, rules: readonly Rule[]) {
 			yield* Effect.annotateCurrentSpan({count: rules.length, tag: tag.name})
 			const headings = yield* organizer.order({rules, tag})
-			yield* asNotesError(keep(WrittenPage.make({rules: placed(rules, headings), tag: tag.name})))
+			yield* asNotesError(keep({places: placed(rules, headings), tag: tag.name}))
 		}, Effect.withSpan('Pages.order'))
 
 		const touched = Effect.asVoid(Queue.offer(signals, undefined))
@@ -111,7 +98,7 @@ export class Pages extends Context.Service<Pages>()('@deslop/stash/rules/server/
 		// One the AI fails waits for the next pass and holds back no other.
 		const write = Effect.fnUntraced(
 			function* (tag: Tag) {
-				const rules = yield* take(tag)
+				const rules = (yield* live(tag.name)).rules
 				const due = Array.some(rules, rule => String.isEmpty(rule.heading))
 				if (due) yield* order(tag, rules)
 				return due
@@ -149,8 +136,7 @@ export class Pages extends Context.Service<Pages>()('@deslop/stash/rules/server/
 					const names = pipe(tags, Array.map(Struct.get('name')), Array.join(', '))
 					return yield* answered(NotesError.make({message: `No tag has this name. The tags are ${names}.`}))
 				}
-				const page = yield* asNotesError(written(tag))
-				const shown = yield* live(Option.match(page, {onNone: () => [], onSome: Struct.get('rules')}))
+				const shown = yield* live(tag)
 				return pageMarkdown({definition: row.definition, rules: shown.rules, tag}, shown.titles)
 			}),
 			// A note was read whole, so its tags' pages have lessons to take.
@@ -158,5 +144,5 @@ export class Pages extends Context.Service<Pages>()('@deslop/stash/rules/server/
 		}
 	})
 }) {
-	static readonly layer = Layer.effect(this, this.make)
+	static readonly layer = Layer.provide(Layer.effect(this, this.make), Digest.layerWebCrypto)
 }

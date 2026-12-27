@@ -1,6 +1,6 @@
 import {AppState} from '@effect/ui-native/kit'
 
-import {Effect, Function, MutableRef, Option, Queue, Redacted, Schema, Stream, String, Struct} from 'effect'
+import {Effect, Function, MutableRef, Option, Queue, Redacted, Schema, Stream, String} from 'effect'
 
 import {FetchHttpClient, HttpClientRequest, HttpClientResponse} from 'effect/http'
 import type {Headers} from 'effect/http'
@@ -36,7 +36,7 @@ export function noteLeaving(left: MutableRef.MutableRef<boolean>) {
 
 export const activation = Stream.concat(Stream.succeed(undefined), turned('active'))
 
-// The tokens an app registers in place of alert ones: those that start the Live Activities of `bundle`.
+// The tokens an app registers alongside alert ones: those that start the Live Activities of `bundle`.
 export type ActivityTokens = {readonly bundle: string; readonly tokens: Stream.Stream<{readonly value: unknown}>}
 
 const alertTokens = Effect.fnUntraced(function* () {
@@ -75,12 +75,12 @@ export function registerNotifications<E>(
 ) {
 	if (!String.startsWith(origin, 'https://')) return Stream.empty
 	const url = `${origin}${NOTIFICATIONS_PATH}`
-	const tokens = Option.match(activities, {onNone: () => alertTokens(), onSome: Struct.get('tokens')})
-	const register = Effect.fnUntraced(function* (headers: Headers.Headers, token: ApnsToken) {
-		const body = yield* NotificationToken.makeEffect({
-			starts: Option.map(activities, Struct.get('bundle')),
-			token: Redacted.make(token)
-		})
+	const register = Effect.fnUntraced(function* (
+		headers: Headers.Headers,
+		token: ApnsToken,
+		starts: Option.Option<string>
+	) {
+		const body = yield* NotificationToken.makeEffect({starts, token: Redacted.make(token)})
 		const request = HttpClientRequest.post(url, {headers})
 		yield* fetchDecoded(
 			yield* HttpClientRequest.schemaBodyJson(NotificationToken)(request, body),
@@ -93,7 +93,13 @@ export function registerNotifications<E>(
 		const headers = yield* sessionHeaders
 		const asked = fetchDecoded(HttpClientRequest.get(url, {headers}), okJson(Schema.Boolean), '10 seconds')
 		if (!(yield* untilAnswered(asAuthError('Notifications could not be asked about')(asked)))) return Stream.empty
-		return registerTokens(tokens, token => register(headers, token))
+		const alerts = registerTokens(alertTokens(), token => register(headers, token, Option.none()))
+		if (Option.isNone(activities)) return alerts
+		const app = activities.value
+		return Stream.merge(
+			alerts,
+			registerTokens(app.tokens, token => register(headers, token, Option.some(app.bundle)))
+		)
 	})
 	return activation.pipe(
 		Stream.switchMap(() =>

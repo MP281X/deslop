@@ -75,8 +75,8 @@ struct SavesView: ExpoSwiftUI.View {
   // The save shown, and those the pages about it stand for.
   @State private var opened = ""
   @State private var saves: [String: OpenedSave] = [:]
-  // Those turned to, until the app says each back, so that a late answer never turns a page.
-  @State private var asked: [String] = []
+  // At most one turn waits for the router. Swipes and a close meanwhile change only the destination.
+  @State private var pending: String?
   @State private var motion = Motion()
 
   init(props: SavesProps) {
@@ -112,32 +112,36 @@ struct SavesView: ExpoSwiftUI.View {
         }
         .reopens()
       }
-      // An app that never said one back would have a link to it taken for the answer.
-      .task(id: asked) {
-        try? await Task.sleep(for: .seconds(1))
-        if !Task.isCancelled { asked = [] }
-      }
       .onChange(of: Feed(opened: props.opened, near: props.near), initial: true) { before, now in take(before, now) }
   }
 
   private func take(_ before: Feed, _ now: Feed) {
-    let save = OpenedSave(prop: now.opened)
-    for one in ([OpenedSave](prop: now.near) ?? []) + [save].compactMap(\.self) { saves[one.id] = one }
-    let id = save?.id ?? ""
-    // Said again, only what it holds is new.
-    guard before == now || id != OpenedSave(prop: before.opened)?.id ?? "" else { return }
-    if let at = asked.firstIndex(of: id) {
-      asked.removeSubrange(...at)
-    } else {
-      asked = []
-      withTransaction(.seen()) { opened = id }
+    let id = OpenedSave(prop: now.opened)?.id ?? ""
+    var window = Dictionary(uniqueKeysWithValues: ([OpenedSave](prop: now.near) ?? []).map { ($0.id, $0) })
+    if before == now || id != (OpenedSave(prop: before.opened)?.id ?? "") {
+      let echoed = pending == id
+      pending = nil
+      if echoed {
+        if opened != id { send() }
+      } else {
+        // A link or a deletion, not an answer to a turn.
+        withTransaction(.seen()) { opened = id }
+      }
     }
+    // A rapid swipe may still show the last window's edge until its own answer arrives.
+    if pending != nil, window[opened] == nil { window[opened] = saves[opened] }
+    saves = window
+  }
+
+  private func send() {
+    pending = opened
+    props.onChoose(["selection": opened.isEmpty ? [] : [opened]])
   }
 
   private func turn(_ id: String) {
-    asked.append(id)
+    guard opened != id else { return }
     opened = id
-    props.onChoose(["selection": id.isEmpty ? [] : [id]])
+    if pending == nil { send() }
   }
 
   private func close() { turn("") }

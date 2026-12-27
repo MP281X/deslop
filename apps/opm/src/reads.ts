@@ -4,7 +4,6 @@ import {
 	Struct,
 	Equal,
 	Predicate,
-	Queue,
 	Context,
 	Effect,
 	Function,
@@ -21,20 +20,18 @@ import {Command, Subscription, Query, UiRpc} from 'effect/ui'
 
 import {revisions} from '@deslop/runtime/client/live-stream'
 import {Shell, observeRead} from '@deslop/runtime/client/shell'
-import {deviceView} from '@deslop/runtime/client/snapshot'
+import {deviceView, savedRead} from '@deslop/runtime/client/snapshot'
 import {AuthError} from '@deslop/runtime/shared/auth'
 import {RpcStream} from '@deslop/runtime/shared/rpc'
 
 import {RpcContracts} from '#contracts.ts'
 
-import {ChapterEntry, ChapterIdentity, Manifest, keyOf} from '#chapters/contract.ts'
-import type {ChapterKey} from '#chapters/contract.ts'
+import {ChapterEntry, ChapterIdentity, ChaptersError, Manifest, keyOf} from '#chapters/contract.ts'
+import type {ChapterKey, ProgressPoint} from '#chapters/contract.ts'
 import {Catalogue, PageDevice, Places, PlannedTurn, SavedChapters, placesOf, savedManifest} from '#chapters/shared.ts'
 import {OpmRoute, targetOf} from '#library/screen.ts'
-import {progressOutbox} from '#offline/screen.ts'
-import {unsentWrites} from '#progress/screen.ts'
-import {recorded, stillUnsent, turnedAt, withUnsent} from '#progress/shared.ts'
-import type {Unsent} from '#progress/shared.ts'
+import {denied, progressOutbox} from '#offline/screen.ts'
+import {recorded, received, sent} from '#progress/shared.ts'
 
 class Library extends Query.StreamService<Library>()('Opm/Library', {
 	error: UiRpc.schemas({group: RpcContracts, tag: 'chapters.events'}).error,
@@ -67,19 +64,7 @@ const makeReads = Effect.fnUntraced(function* () {
 	yield* shell.connect(Client)
 	const outbox = yield* progressOutbox
 
-	// What was read here and the server has not shown yet, from the copy reopened at launch on, for as long as the sign-in lasts.
-	const unsentAtom = Atom.keepAlive(
-		Atom.writable<Unsent, Unsent>(
-			get => (get(shell.credentials) === 0 ? outbox.initial : HashMap.empty()),
-			(ctx, next) => ctx.setSelf(next)
-		)
-	)
-	const signedInAtom = Atom.readable(get =>
-		Option.liftPredicate(get(shell.credentials), () => !get(shell.blocked) && AsyncResult.isSuccess(get(shell.account)))
-	)
-
-	// Asks for another round of sending what was kept here: a page was read, or the server answers again.
-	const rounds = yield* Queue.sliding<void>(1)
+	yield* outbox.change(owner.get(shell.credentials), Function.identity)
 
 	const reopened = MutableRef.make(Option.none<Catalogue>())
 	const library = yield* shell.stream(Client, Library, (call, _, generation) =>
@@ -94,27 +79,31 @@ const makeReads = Effect.fnUntraced(function* () {
 				})
 		)
 	)
-	// A failed send is never evidence that a turn was lost. Ask for the authoritative places before sending anything else.
-	const confirmed = MutableRef.make(Option.none<{generation: number; places: Places}>())
 	const positions = yield* shell.stream(Client, Progress, (call, _, generation) =>
-		Stream.tap(
-			call('chapters.progress', undefined),
-			Effect.fnUntraced(function* (progress) {
-				MutableRef.set(confirmed, Option.some({generation, places: placesOf(progress)}))
-				yield* Queue.offer(rounds, undefined)
-			})
-		)
+		Stream.tap(call('chapters.progress', undefined), points => outbox.change(generation, received(points)))
 	)
 	const catalogueAtom = library({})
 	const progressAtom = positions({})
+	yield* Atom.toStream(shell.looksAtom).pipe(
+		Stream.drop(1),
+		Stream.runForEach(() => {
+			if (AsyncResult.isSuccess(owner.get(outbox.ledgerAtom))) return Effect.void
+			const live = owner.get(progressAtom)
+			return outbox.change(
+				owner.get(shell.credentials),
+				AsyncResult.isSuccess(live) ? received(live.value) : Function.identity
+			)
+		}),
+		Effect.forkScoped
+	)
 	const pagesFor = yield* shell.stream(Client, Pages, (call, chapter) => call('chapters.manifest', chapter))
 	const liveAtoms = Atom.family((chapter: ChapterIdentity) => pagesFor(chapter))
+	const loadedAtom = Atom.map(outbox.ledgerAtom, AsyncResult.map(Function.constTrue))
 	const saved = yield* deviceView(shell, SavedChapters, OpmRoute, (read, route, previous) => {
 		const catalogue = read(catalogueAtom)
-		const progress = read(progressAtom)
 		const chapter = targetOf(route)
 		const manifest = Predicate.isUndefined(chapter) ? Option.none() : read(liveAtoms(chapter))
-		if (!outbox.loaded() || (Option.isNone(catalogue) && Option.isNone(progress) && Option.isNone(manifest))) {
+		if (Option.isNone(read(loadedAtom)) || (Option.isNone(catalogue) && Option.isNone(manifest))) {
 			return Option.none()
 		}
 		const pages = Option.match(previous, {onNone: Array.empty<Manifest>, onSome: Struct.get('manifests')})
@@ -124,8 +113,7 @@ const makeReads = Effect.fnUntraced(function* () {
 				manifests: Option.match(manifest, {
 					onNone: Function.constant(pages),
 					onSome: shown => Array.take([shown, ...Array.filter(pages, item => !Equal.equals(item.key, shown.key))], 24)
-				}),
-				progress: Option.orElse(progress, () => Option.flatMap(previous, Struct.get('progress')))
+				})
 			})
 		)
 	})
@@ -137,74 +125,72 @@ const makeReads = Effect.fnUntraced(function* () {
 		saved.read(catalogueAtom, Struct.get('catalogue')),
 		AsyncResult.map(Struct.get('entries'))
 	)
-	const placesAtom = Atom.map(saved.read(progressAtom, Struct.get('progress')), AsyncResult.map(placesOf))
-	const progressViewAtom = Atom.make(get =>
-		AsyncResult.map(get(placesAtom), places => withUnsent(places, get(unsentAtom)))
-	)
-
-	const access = {
-		// Writes need an admitted account that is in reach; nothing is written offline.
-		active: (generation: number) =>
-			generation === owner.get(shell.credentials) &&
-			!owner.get(shell.blocked) &&
-			owner.get(shell.reachable) &&
-			Option.exists(MutableRef.get(confirmed), value => value.generation === generation) &&
-			AsyncResult.isSuccess(owner.get(shell.account)),
-		recheck: shell.recheck
-	}
-	// Every page is kept first and sent after, so being out of reach loses none.
-	const save = Effect.fnUntraced(function* (request: {generation: number; updates: readonly PlannedTurn[]}) {
-		if (request.generation !== owner.get(shell.credentials) || owner.get(shell.blocked)) return
-		const shown = Option.getOrElse(AsyncResult.value(owner.get(progressViewAtom)), () => HashMap.empty())
-		const readAt = turnedAt(shown, yield* DateTime.now)
-		owner.set(
-			unsentAtom,
-			Array.reduce(request.updates, owner.get(unsentAtom), (unsent, turn) => recorded(unsent, shown, turn, readAt))
-		)
+	const progressViewAtom = Atom.readable(get => {
+		const progress = get(progressAtom)
+		const ledger = get(outbox.ledgerAtom)
+		if (denied(progress) || !get(shell.canReopen)) return AsyncResult.map(progress, placesOf)
+		if (!AsyncResult.isSuccess(ledger)) return AsyncResult.map(ledger, value => placesOf(value.places))
+		// A migrated outbox is not a full list: a missing chapter may already have a place on the server.
+		if (!ledger.value.fetched) {
+			if (AsyncResult.isInitial(progress) && !get(shell.reachable)) {
+				return AsyncResult.fail(ChaptersError.make({message: 'Connect to load your reading places.'}))
+			}
+			return AsyncResult.map(progress, placesOf)
+		}
+		const places = placesOf(ledger.value.places)
+		if (AsyncResult.isSuccess(progress)) return AsyncResult.success(places)
+		return savedRead(places, DateTime.makeUnsafe(ledger.timestamp), {live: progress, waiting: false})
 	})
-	const send = unsentWrites(owner, access, unsentAtom, (update, active) =>
-		shell.write(Client, call =>
-			active()
-				? call('chapters.write', update)
-				: AuthError.make({message: 'The account changed', reason: 'Unavailable'})
-		)
-	)
-	yield* Atom.toStream(Atom.readable(get => ({generation: get(shell.credentials), unsent: get(unsentAtom)}))).pipe(
-		Stream.changes,
-		Stream.drop(1),
-		Stream.runForEach(
-			Effect.fnUntraced(function* (next) {
-				const recovered = yield* outbox.save(next.generation, next.unsent).pipe(
-					Effect.tapError(error => Effect.logWarning('Could not save reading progress', error)),
-					Effect.option
+
+	const save = Effect.fnUntraced(function* (request: {generation: number; turn: PlannedTurn}) {
+		const now = yield* DateTime.now
+		yield* outbox.change(request.generation, ledger => recorded(ledger, request.turn, now))
+	})
+
+	// The disk ledger is the queue. A broken chapter must not hold up the others.
+	const pendingAtom = Atom.readable(get => {
+		const ledger = get(outbox.ledgerAtom)
+		if (
+			!AsyncResult.isSuccess(ledger) ||
+			get(shell.blocked) ||
+			!get(shell.reachable) ||
+			!AsyncResult.isSuccess(get(shell.account))
+		) {
+			return []
+		}
+		const places = placesOf(ledger.value.places)
+		return Array.getSomes(Array.map(ledger.value.pending, key => HashMap.get(places, key)))
+	})
+	const send = Effect.fnUntraced(function* (point: ProgressPoint) {
+		const generation = owner.get(shell.credentials)
+		function current() {
+			return owner.get(shell.credentials) === generation && Array.some(owner.get(pendingAtom), kept => kept === point)
+		}
+		if (!current()) return true
+		if (
+			!(yield* Effect.isSuccess(
+				shell.write(Client, call =>
+					current()
+						? call('chapters.write', point)
+						: AuthError.make({message: 'The place changed', reason: 'Unavailable'})
 				)
-				if (
-					Option.isSome(recovered) &&
-					!HashMap.isEmpty(recovered.value) &&
-					next.generation === owner.get(shell.credentials)
-				) {
-					owner.set(unsentAtom, HashMap.union(recovered.value, owner.get(unsentAtom)))
-				}
-				yield* Queue.offer(rounds, undefined)
-			})
-		),
-		Effect.forkScoped
-	)
-	const reached = Atom.toStream(Atom.readable(get => get(shell.reachable) && Option.isSome(get(signedInAtom))))
-	yield* Stream.merge(Stream.fromQueue(rounds), Stream.changes(reached)).pipe(
-		Stream.runForEach(
-			Effect.fnUntraced(function* () {
-				const generation = owner.get(shell.credentials)
-				const answer = Option.getOrUndefined(MutableRef.get(confirmed))
-				if (!access.active(generation) || Predicate.isUndefined(answer)) return
-				// A fresh stream can confirm a write even before the presentation atom updates.
-				owner.update(unsentAtom, kept => stillUnsent(kept, Option.some(answer.places)))
-				if (yield* send(generation)) return
-				MutableRef.set(confirmed, Option.none())
-				yield* Effect.sleep('2 seconds')
-				if (generation === owner.get(shell.credentials)) owner.refresh(progressAtom)
-			})
-		),
+			))
+		) {
+			return false
+		}
+		yield* outbox.change(generation, ledger => sent(ledger, point))
+		return true
+	})
+	const drain = Effect.fnUntraced(function* () {
+		while (Array.isReadonlyArrayNonEmpty(owner.get(pendingAtom))) {
+			const results = yield* Effect.forEach(owner.get(pendingAtom), send, {concurrency: 1})
+			if (!Array.every(results, Function.identity)) yield* Effect.sleep('2 seconds')
+		}
+	})
+	yield* Atom.toStream(pendingAtom).pipe(
+		Stream.map(Array.isReadonlyArrayNonEmpty),
+		Stream.changes,
+		Stream.runForEach(drain),
 		Effect.forkScoped
 	)
 	return {
@@ -223,8 +209,7 @@ const makeReads = Effect.fnUntraced(function* () {
 				shell.write(Client, call => call('chapters.repair', {chapter, src})),
 				{log: 'Warn', message: 'The dead page report was not sent'}
 			),
-		save,
-		signedInAtom
+		save
 	}
 })
 
@@ -246,9 +231,7 @@ export function watchManifest<M>(
 }
 
 // Saves each reading intent once, in order, and keeps the ones a dropped connection could not save.
-export class Save extends Command.Service<Save>()('Opm/Save', {
-	args: {generation: Schema.Natural, updates: Schema.Array(PlannedTurn)}
-}) {
+export class Save extends Command.Service<Save>()('Opm/Save', {args: {generation: Schema.Natural, turn: PlannedTurn}}) {
 	static readonly layer = this.toLayer(OpmReads.useSync(reads => reads.save))
 }
 
@@ -259,8 +242,8 @@ export class RepairChapter extends Command.Service<RepairChapter>()('Opm/RepairC
 	static readonly layer = this.toLayer(OpmReads.useSync(reads => args => reads.repair(args.chapter, args.src)))
 }
 
-export function saveProgress(model: {generation: number}, updates: readonly PlannedTurn[]) {
-	return Command.asNoop(Save.make({generation: model.generation, updates}))
+export function saveProgress(model: {generation: number}, turn: PlannedTurn) {
+	return Command.asNoop(Save.make({generation: model.generation, turn}))
 }
 
 // OPM's own part of what a host mounts on: its reads, and the commands that run on them.

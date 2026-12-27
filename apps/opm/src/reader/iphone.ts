@@ -118,9 +118,15 @@ function pager(screen: OpmScreen, reader: NonNullable<OpmScreen['reader']>) {
 
 // The one state of the pane: the system's spinner where the page will stand, Apple's empty-state view, or the pages.
 function body(screen: OpmScreen, reader: NonNullable<OpmScreen['reader']>) {
-	if (reader.waiting) return waiting(readingOf(reader.title))
-	if (reader.ready) return pager(screen, reader)
-	return unavailable<never>(system, {symbol: STATE_SYMBOLS.failed, title: couldNotLoad(reader.title)})
+	if (Predicate.isNotUndefined(screen.readerProblem)) {
+		return unavailable<never>(system, {
+			cause: screen.readerProblem.cause,
+			retry: screen.readerProblem.retry ? screen.retry : undefined,
+			symbol: STATE_SYMBOLS.failed,
+			title: screen.readerProblem.title
+		})
+	}
+	return reader.ready ? pager(screen, reader) : waiting(readingOf(reader.title))
 }
 
 // The reader owns a pure #000 chrome-free reading canvas regardless of appearance: the rail disappears cleanly while reading and the system's edge swipe goes back.

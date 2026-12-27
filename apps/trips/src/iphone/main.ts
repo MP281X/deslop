@@ -11,7 +11,7 @@ import {layerIPhoneShell} from '@deslop/runtime/iphone/shell'
 import {TripsApp} from '#app.ts'
 import {layerTrips} from '#reads.ts'
 
-import type {RunningActivities} from '#activities/contract.ts'
+import type {ActivitySnapshot} from '#activities/contract.ts'
 import {Handset} from '#board/screen.ts'
 import {nativeCall} from '#capture/screen.ts'
 import type {ActivityModule} from '#capture/screen.ts'
@@ -30,7 +30,8 @@ const folder = new Directory(Paths.document, 'tickets')
 
 const tickets = makeTickets({
 	clear: () => {
-		if (folder.exists) for (const file of folder.list()) file.delete()
+		// The folder itself carries iOS's exclusion from backups.
+		if (folder.exists) Array.forEach(folder.list(), file => file.delete())
 	},
 	list: () => (folder.exists ? Array.flatMap(folder.list(), entry => (entry instanceof File ? [entry.name] : [])) : []),
 	remove: name => {
@@ -66,19 +67,25 @@ const starts = Stream.callback<{value: unknown}>(queue =>
 	)
 )
 
+// A sign-out (no snapshot) always clears, even across a concurrent start.
+function restore(snapshot: Option.Option<typeof ActivitySnapshot.Encoded>) {
+	return nativeCall(
+		() => trips.restoreActivities(Option.getOrUndefined(snapshot)),
+		'iOS did not restore Live Activities.'
+	)
+}
+
 const layerShell = layerIPhoneShell({
 	// A sign-out takes the kept tickets and the Live Activities with the saved board.
 	files: {
 		clear: Effect.ensuring(
 			tickets.clear,
-			Effect.ignore(
-				nativeCall(() => trips.restoreActivities([]), 'iOS kept the Live Activity.'),
-				{log: 'Warn', message: 'The Live Activities could not be ended'}
-			)
+			Effect.ignore(restore(Option.none()), {log: 'Warn', message: 'The Live Activities could not be ended'})
 		),
 		folder: folder.name
 	},
 	name: 'trips',
+	notifications: true,
 	...Option.match(bundle, {onNone: () => ({}), onSome: app => ({liveActivities: {bundle: app, tokens: starts}})}),
 	replace: route => Option.isSome(targetOf(route)),
 	route: TripsRoute
@@ -102,8 +109,8 @@ const layerActions = Layer.succeed(Handset, {
 	}),
 	restoreActivities: Option.map(bundle, app => ({
 		bundle: app,
-		show: (running: typeof RunningActivities.Encoded) =>
-			nativeCall(() => trips.restoreActivities(running), 'iOS did not show the Live Activity again.').pipe(
+		show: (running: typeof ActivitySnapshot.Encoded) =>
+			restore(Option.some(running)).pipe(
 				// Scope keeps the error alone, which never says why iOS refused.
 				Effect.tapError(error =>
 					Effect.annotateCurrentSpan('reason', Inspectable.toStringUnknown(Option.getOrUndefined(error.cause)))

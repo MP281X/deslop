@@ -25,7 +25,7 @@ export class ReadingState extends Schema.Class<ReadingState, {readonly brand: un
 	// The chapter the reader was opened on. The address moves on to the chapter in view while this one stays.
 	opened: ChapterIdentity,
 	page: Schema.OptionFromUndefinedOr(Schema.Natural).pipe(Schema.withConstructorDefault(Effect.succeedNone)),
-	pending: Schema.Array(PlannedTurn).pipe(Schema.withConstructorDefault(Effect.succeed([]))),
+	pending: Schema.Option(PlannedTurn).pipe(Schema.withConstructorDefault(Effect.succeedNone)),
 	// How often the pager was told to come back to the turn shown: a reflow or a rest that was no turn.
 	placed: Schema.Natural.pipe(Schema.withConstructorDefault(Effect.succeed(0))),
 	// Its first turn stood with every page it holds, so nothing before it can still move it.
@@ -130,11 +130,10 @@ export function opened(model: Model): Model {
 		if (Predicate.isUndefined(chapter)) return model
 		return withReader(model, Struct.assign(reader, {ahead: true, strip: [...reader.strip, chapter]}))
 	}
-	// The reader opens at the place the progress holds, so it waits for both. A saved copy's place can be outdated by another device, so it counts only once the server is late or out of reach.
+	// Open as soon as both the chapter and the local ledger are available.
 	const places = Option.getOrUndefined(AsyncResult.value(model.progress))
 	const chapter = selected(model.manifest, reader.opened)
-	const early = !AsyncResult.isSuccess(model.progress) && model.progress.waiting
-	if (Predicate.isUndefined(chapter) || Predicate.isUndefined(places) || early) return model
+	if (Predicate.isUndefined(chapter) || Predicate.isUndefined(places)) return model
 	// Opening saves nothing: a chapter counts as begun once a page of it is turned.
 	return withReader(model, Struct.assign(reader, {page: Option.some(savedPage(chapter, places)), strip: [chapter]}))
 }
@@ -234,7 +233,7 @@ export function repaired(model: Model, result: Model['manifest']): Model {
 		Struct.assign(reader, {
 			page: Option.map(reader.page, page => Number.min(page - start, last)),
 			// The turn that waits for its art waits for the new one.
-			pending: Array.map(reader.pending, turn => {
+			pending: Option.map(reader.pending, turn => {
 				if (!Equal.equals(turn.key, revision.key)) return turn
 				const end = Number.decrement(revision.chapter.pages.length)
 				const page = turn.finish ? end : Number.min(turn.page, end)

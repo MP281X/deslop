@@ -21,15 +21,16 @@ import {SqlClient, SqlModel, SqlSchema} from 'effect/sql'
 import {Apns} from '@deslop/runtime/server/apns'
 import {layerMigrations} from '@deslop/runtime/server/migrations'
 import {NotificationDevices} from '@deslop/runtime/server/notifications'
-import type {Notice, Registered} from '@deslop/runtime/server/notifications'
+import type {Notice, NoticeId, Registered} from '@deslop/runtime/server/notifications'
 import {ApnsAnswer} from '@deslop/runtime/shared/apns'
+import {bundleIds} from '@deslop/runtime/shared/bundle-id'
 
 import {Activity, ActivityProps, ActivityPropsJson, ChannelId} from './contract.ts'
 import type {ActivityLeg} from './contract.ts'
-import {holds, isSameSession, noticeOf, ridingOf, showPlan, startAlert, startersOf, urgencyOf} from './policy.ts'
-import type {Span, Starter} from './policy.ts'
+import {holds, isSameSession, noticeOf, ridingOf, startAlert, startersOf, urgencyOf} from './policy.ts'
+import type {Span, Starter, showPlan} from './policy.ts'
 import {alertText, projection} from './projection.ts'
-import {UNSTARTED, retirements} from './retirements.ts'
+import {retirements} from './retirements.ts'
 import {contentState, dayUrl, runningOn} from './running.ts'
 import {startAnswers} from './start.ts'
 
@@ -47,7 +48,12 @@ import type {Ride, RideList} from '#rides/contract.ts'
 type Showing = {journey: Journey; leg: ActivityLeg; now: DateTime.Utc; props: ActivityProps; ride: Ride}
 // The change an activity tells as its own alert, and its phone once Apple took it.
 type Riding = Option.Option<{notice: Notice; told: Registered}>
-type RoundState = {activities: readonly Activity[]; rides: RideList; starters: readonly Starter[]}
+type RoundState = {
+	activities: readonly Activity[]
+	plans: ReturnType<typeof showPlan>
+	rides: RideList
+	told: HashSet.HashSet<NoticeId>
+}
 
 function freshness(props: ActivityProps) {
 	return Option.match(props.freshUntil, {
@@ -80,19 +86,11 @@ export class Activities extends Context.Service<Activities>()('@deslop/trips/act
 			Request: Activity.insert,
 			execute: row => sql`INSERT OR REPLACE INTO ${sql(Activity.table)} ${sql.insert(row)}`
 		})
-		const findRunning = SqlSchema.findOneOption({
-			Request: Activity.insert,
-			Result: Activity,
-			execute: row => sql`
-				SELECT * FROM ${sql(Activity.table)}
-				WHERE rideId = ${row.rideId} AND leg = ${row.leg} AND bundle = ${row.bundle} AND endedAt IS NULL
-			`
-		})
 		const finishRunning = SqlSchema.findOneOption({
 			Request: Schema.Struct({channel: ChannelId, endedAt: Schema.DateTimeUtcFromMillis}),
 			Result: Activity,
 			execute: row => sql`
-				UPDATE activities SET endedAt = ${row.endedAt} WHERE channel = ${row.channel} AND endedAt IS NULL
+				UPDATE activities SET endedAt = ${row.endedAt}, props = NULL WHERE channel = ${row.channel} AND endedAt IS NULL
 				RETURNING *
 			`
 		})
@@ -118,8 +116,8 @@ export class Activities extends Context.Service<Activities>()('@deslop/trips/act
 				// One that signed in again meanwhile keeps its activities.
 				if (!Array.containsWith(isSameSession)(yield* devices.list, starter.device)) return
 				yield* sql`
-					INSERT INTO retirements (bundle, channel, props, retiredAt)
-					SELECT bundle, channel, props, ${DateTime.toEpochMillis(yield* DateTime.now)} FROM activities
+					INSERT INTO retirements (bundle, channel, action)
+					SELECT bundle, channel, 'end' FROM activities
 					WHERE endedAt IS NULL AND bundle = ${starter.bundle} ON CONFLICT (channel) DO NOTHING
 				`
 				yield* sql`DELETE FROM activities WHERE bundle = ${starter.bundle}`
@@ -160,12 +158,7 @@ export class Activities extends Context.Service<Activities>()('@deslop/trips/act
 					Option.match({
 						onNone: () => Effect.void,
 						onSome: finished =>
-							channels.recordRetirement({
-								bundle: finished.bundle,
-								channel: finished.channel,
-								props: Option.some(finished.props),
-								retiredAt: now
-							})
+							channels.recordRetirement({action: 'end', bundle: finished.bundle, channel: finished.channel})
 					})
 				),
 				sql.withTransaction,
@@ -174,15 +167,13 @@ export class Activities extends Context.Service<Activities>()('@deslop/trips/act
 			yield* channels.wake
 		})
 
-		// A channel is written down as owed before its start is sent, so a crash or a refused start leaves it for the worker to delete; the transaction that saves the started activity removes that row, and the one it replaces is retired in it.
+		// A channel is written down as owed before its start is sent, so a crash or a refused start leaves it for the worker to delete; the transaction that saves the started activity removes that row.
 		const startOn = Effect.fnUntraced(function* (target: Starter, showing: Showing, riding: Riding) {
 			const channel = ChannelId.make(yield* apns.createChannel(target.bundle))
 			yield* Effect.acquireUseRelease(
 				Ref.update(channels.starting, HashSet.add(channel)),
 				Effect.fnUntraced(function* () {
-					yield* asPushSaveError(
-						channels.recordRetirement({bundle: target.bundle, channel, props: Option.none(), retiredAt: UNSTARTED})
-					)
+					yield* asPushSaveError(channels.recordRetirement({action: 'unstarted', bundle: target.bundle, channel}))
 					// Apple is asked for nothing on a token that another took over meanwhile.
 					if (
 						!pipe(
@@ -222,26 +213,13 @@ export class Activities extends Context.Service<Activities>()('@deslop/trips/act
 						channel,
 						endedAt: Option.none(),
 						leg: showing.leg,
-						props: showing.props,
+						props: Option.some(showing.props),
 						rideId: Array.headNonEmpty(showing.journey).id,
 						startedAt: showing.now
 					}
 					yield* channels
 						.forgetRetirement(channel)
 						.pipe(
-							Effect.andThen(findRunning(row)),
-							Effect.tap(
-								Option.match({
-									onNone: () => Effect.void,
-									onSome: activity =>
-										channels.recordRetirement({
-											bundle: activity.bundle,
-											channel: activity.channel,
-											props: Option.some(activity.props),
-											retiredAt: showing.now
-										})
-								})
-							),
 							Effect.andThen(startActivity(row)),
 							Effect.andThen(recordTold(riding)),
 							sql.withTransaction,
@@ -264,11 +242,13 @@ export class Activities extends Context.Service<Activities>()('@deslop/trips/act
 		// Keep Apple's last accepted projection. An update and the alerts it carried share one commit.
 		const refresh = Effect.fnUntraced(function* (activity: Activity, showing: Showing, riding: Riding) {
 			if (HashSet.has(yield* Ref.get(lost), activity.channel)) return yield* forget(activity)
+			if (Option.isNone(activity.props)) return
+
 			const key = Tuple.make('refresh', activity.channel)
 			if (yield* Cache.has(channels.retries, key)) return
 			if (
 				Option.isNone(riding) &&
-				pipe(activity.props, Struct.omit(['updatedAt']), Equal.equals(Struct.omit(showing.props, ['updatedAt'])))
+				pipe(activity.props.value, Struct.omit(['updatedAt']), Equal.equals(Struct.omit(showing.props, ['updatedAt'])))
 			) {
 				return
 			}
@@ -291,7 +271,7 @@ export class Activities extends Context.Service<Activities>()('@deslop/trips/act
 					{
 						now: showing.now,
 						priority:
-							Equal.equals(urgencyOf(activity.props), urgencyOf(showing.props)) && Option.isNone(riding)
+							Equal.equals(urgencyOf(activity.props.value), urgencyOf(showing.props)) && Option.isNone(riding)
 								? (5 as const)
 								: (10 as const)
 					}
@@ -370,10 +350,12 @@ export class Activities extends Context.Service<Activities>()('@deslop/trips/act
 				const due = Array.flatMap(journey, ride =>
 					Array.cartesianWith([ride.id], alertsOf(ride, now, {rides: state.rides}), noticeOf)
 				)
+				const release = Array.filter(due, notice => !HashSet.has(state.told, notice.id))
 				const outcomes = yield* Effect.forEach(
-					showPlan(state.starters, state.activities, journey, window),
+					state.plans,
 					Effect.fnUntraced(function* (plan) {
-						const riding = ridingOf(plan.target.device, due, now)
+						const notices = plan.target.bundle === bundleIds('trips').release ? release : due
+						const riding = ridingOf(plan.target.device, notices, now)
 						if (Option.isSome(plan.covering)) return yield* Effect.result(refresh(plan.covering.value, showing, riding))
 						if (Array.contains(held, plan.target.bundle)) return yield* Effect.result(Effect.void)
 						return yield* Effect.result(launch(plan.target, showing, riding))

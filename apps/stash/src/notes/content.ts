@@ -6,7 +6,7 @@ import {answered} from '@deslop/runtime/shared/spans'
 
 import {NotesError} from './contract.ts'
 import type {Picture} from './contract.ts'
-import {URL_PATTERN, plainText, sourceOf} from './shared.ts'
+import {URL_PATTERN, captureKey, plainText, sourceOf} from './shared.ts'
 
 function isWebHost(url: URL) {
 	return (
@@ -36,13 +36,22 @@ export function hasVideo(url: string) {
 	})
 }
 
-export function commentOf(text: string) {
-	return pipe(text, String.replaceAll(new RegExp(URL_PATTERN.source, 'giu'), ''), plainText)
+const LINKS = new RegExp(URL_PATTERN.source, 'giu')
+
+// The share extension can supply the primary link twice, with and without tracking. Every other address is part of the owner's words.
+export function commentsOf(text: string) {
+	const rest = String.replace(text, URL_PATTERN, '')
+	if (!String.includes(rest, '://')) return rest
+	const primary = captureKey(text)
+	// oxlint-disable-next-line effecttsgo/prefer-effect-string -- Only aliases of the primary link should go.
+	return rest.replaceAll(LINKS, link => (captureKey(link) === primary ? '' : link))
 }
 
-// The owner's words as a document quotes them, on one line and without their links; nothing where they shared a link alone.
+// What was quoted before extra addresses were kept, and what can stand as a title.
+export const withoutLinks = String.replaceAll(LINKS, '')
+
 export function quoteOf(text: string) {
-	const words = commentOf(text)
+	const words = plainText(text)
 	return String.isEmpty(words) ? '' : `> ${words}`
 }
 

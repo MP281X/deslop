@@ -12,11 +12,12 @@ import {Transcripts} from './server.ts'
 
 import {MediaError, MediaMetadata, Probe} from '#media/contract.ts'
 import {Media} from '#media/server.ts'
+import {AUDIO_SKIPPED} from '#sources/document.ts'
 
 const LINK = 'https://example.com/video'
 
 // Whether a video reads as silent when its caption tracks answer with this file, no file, or a block.
-const silent = Effect.fnUntraced(function* (video: {
+const heard = Effect.fnUntraced(function* (video: {
 	readonly blocked: boolean
 	readonly captions: Option.Option<string>
 	readonly seconds: Option.Option<number>
@@ -62,15 +63,11 @@ const silent = Effect.fnUntraced(function* (video: {
 		})
 	]).pipe(
 		Effect.flatMap(transcripts =>
-			transcripts.read(
-				LINK,
-				Option.none(),
-				Effect.succeed({media, opened: {file: '', link: LINK, proxy: Option.none()}})
-			)
+			transcripts.read(LINK, LINK, Effect.succeed({media, opened: {file: '', link: LINK, proxy: Option.none()}}))
 		),
 		Effect.exit
 	)
-	return Exit.isSuccess(read) && Option.isNone(read.value.transcript)
+	return Exit.isSuccess(read) ? Option.getOrUndefined(read.value.transcript) : 'failed'
 }, Effect.scoped)
 
 it.layer(NodeServices.layer)(test =>
@@ -79,11 +76,18 @@ it.layer(NodeServices.layer)(test =>
 		Effect.fnUntraced(function* () {
 			for (const seconds of [Option.some(60), Option.some(7201), Option.none()]) {
 				const missing = {blocked: false, captions: Option.none(), seconds, sound: false, tracks: ['en']}
-				assert.isFalse(yield* silent(missing))
-				assert.isFalse(yield* silent({...missing, blocked: true}))
-				assert.isFalse(yield* silent({...missing, captions: Option.some('<html>Sign in to confirm</html>')}))
-				assert.isTrue(yield* silent({...missing, captions: Option.some('WEBVTT\n\n00:00.000 --> 00:02.000\n \n')}))
-				assert.isTrue(yield* silent({...missing, tracks: []}))
+				assert.strictEqual(yield* heard(missing), 'failed')
+				assert.strictEqual(yield* heard({...missing, blocked: true}), 'failed')
+				assert.strictEqual(
+					yield* heard({...missing, captions: Option.some('<html>Sign in to confirm</html>')}),
+					'failed'
+				)
+				const expected = Option.contains(seconds, 60) ? undefined : AUDIO_SKIPPED
+				assert.strictEqual(
+					yield* heard({...missing, captions: Option.some('WEBVTT\n\n00:00.000 --> 00:02.000\n \n')}),
+					expected
+				)
+				assert.strictEqual(yield* heard({...missing, tracks: []}), expected)
 			}
 		})
 	)
@@ -94,9 +98,9 @@ it.layer(NodeServices.layer)(test =>
 		'never pays to hear a clip under a second',
 		Effect.fnUntraced(function* () {
 			const clip = {blocked: false, captions: Option.none(), sound: true, tracks: []}
-			assert.isTrue(yield* silent({...clip, seconds: Option.some(0)}))
-			assert.isTrue(yield* silent({...clip, seconds: Option.some(0.5)}))
-			assert.isFalse(yield* silent({...clip, seconds: Option.some(1)}))
+			assert.strictEqual(yield* heard({...clip, seconds: Option.some(0)}), AUDIO_SKIPPED)
+			assert.strictEqual(yield* heard({...clip, seconds: Option.some(0.5)}), AUDIO_SKIPPED)
+			assert.strictEqual(yield* heard({...clip, seconds: Option.some(1)}), 'failed')
 		})
 	)
 )

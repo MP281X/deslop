@@ -56,6 +56,10 @@ function sameTicket(held: Reservation, incoming: Reservation) {
 	return agree(ticketOf(held), ticketOf(incoming))
 }
 
+function namesBooking(held: Reservation, incoming: Reservation) {
+	return sameTicket(held, incoming) || agree(printed(held.confirmation), printed(incoming.confirmation))
+}
+
 // Whether a document for a service speaks of the reservation held on it: under its code, or with nothing that contradicts it. An e-ticket stands under a new code too, though the old code's cancellation then no longer reaches it.
 function speaksOf(held: Reservation, incoming: Reservation) {
 	const codes = [printed(held.confirmation), printed(incoming.confirmation)] as const
@@ -124,11 +128,11 @@ function replaces(incoming: Ride, held: Ride) {
 }
 
 // A segment onto the saved ride of its service.
-function joined(found: Ride, item: Ride) {
+function joined(found: Ride, item: Ride, options: {known: boolean}) {
 	const booked = isBooked(item.reservation)
-	const known = speaksOf(found.reservation, item.reservation)
+
 	// A cancellation changes no time or gate, and one of another booking changes nothing.
-	if (!booked && !known) return found
+	if (!booked && !options.known) return found
 	const fields = booked ? item : found
 	// The boarding time and live data survive only while the departure stays within the hour.
 	const same = pipe(DateTime.distance(fields.departs, found.departs), Duration.abs, Duration.isLessThanOrEqualTo(HOUR))
@@ -150,7 +154,7 @@ function joined(found: Ride, item: Ride) {
 					(fields.mode !== 'train' || Equal.equals(found.arrives, fields.arrives))
 			),
 			number: String.isEmpty(fields.number) ? found.number : fields.number,
-			reservation: known ? updated(found.reservation, item.reservation) : item.reservation,
+			reservation: options.known ? updated(found.reservation, item.reservation) : item.reservation,
 			to: Place.make(Struct.assign(fields.to, {bay: newer(found.to.bay, fields.to.bay)}))
 		})
 	)
@@ -174,8 +178,7 @@ export function mergeBooking(current: readonly Ride[], incoming: readonly Ride[]
 					ride =>
 						isBooked(ride.reservation) &&
 						serviceOfRide(ride) === serviceOfRide(segment) &&
-						(sameTicket(ride.reservation, segment.reservation) ||
-							agree(printed(ride.reservation.confirmation), printed(segment.reservation.confirmation)))
+						namesBooking(ride.reservation, segment.reservation)
 				)
 			)
 	)
@@ -226,12 +229,33 @@ export function mergeBooking(current: readonly Ride[], incoming: readonly Ride[]
 	const held = Array.filter(current, ride => !HashSet.has(leaving, ride.id))
 	// A service's tickets join its first saved ride, so a second saved row of it keeps its files.
 	const saved = HashMap.fromIterable(Array.map(Array.reverse(held), ride => Tuple.make(serviceOfRide(ride), ride)))
-	const [merged, touched] = Array.mapAccum(segments, saved, (rides, segment) => {
+	// A share can name several bookings for one service. If it explicitly
+	// names the one already held, another passenger's code cannot replace it.
+	const named = pipe(
+		segments,
+		Array.filter(
+			segment =>
+				isBooked(segment.reservation) &&
+				pipe(
+					saved,
+					HashMap.get(serviceOfRide(segment)),
+					Option.exists(ride => namesBooking(ride.reservation, segment.reservation))
+				)
+		),
+		Array.map(serviceOfRide),
+		HashSet.fromIterable
+	)
+	const [merged, changes] = Array.mapAccum(segments, saved, (rides, segment) => {
 		const service = serviceOfRide(segment)
 		const cancelled = !isBooked(segment.reservation)
+		const prior = HashMap.get(rides, service)
+		const known = Option.exists(prior, ride => speaksOf(ride.reservation, segment.reservation))
+		if (!known && HashSet.has(named, service)) {
+			return Tuple.make(rides, {detached: Option.none<Ride['id']>(), touched: Option.none<Ride['id']>()})
+		}
 		const next = pipe(
-			HashMap.get(rides, service),
-			Option.map(ride => joined(ride, segment)),
+			prior,
+			Option.map(ride => joined(ride, segment, {known})),
 			// A ride of its own, unless a cancellation finds none to cancel. The codes of the ride it replaces come along, its seat and pass do not.
 			Option.orElse(() =>
 				cancelled
@@ -253,15 +277,23 @@ export function mergeBooking(current: readonly Ride[], incoming: readonly Ride[]
 		)
 		return Tuple.make(
 			HashMap.modifyAt(rides, service, () => next),
-			// The ride it is about; none for a cancellation of another booking.
-			pipe(
-				next,
-				Option.filter(ride => !cancelled || speaksOf(ride.reservation, segment.reservation)),
-				Option.map(Struct.get('id'))
-			)
+			{
+				// A service keeps its id through a change of reservation, but not the old reservation's files.
+				detached: pipe(
+					prior,
+					Option.filter(() => !cancelled && !known),
+					Option.map(Struct.get('id'))
+				),
+				touched: pipe(
+					next,
+					Option.filter(() => !cancelled || known),
+					Option.map(Struct.get('id'))
+				)
+			}
 		)
 	})
 	return {
+		detached: Array.getSomes(Array.map(changes, Struct.get('detached'))),
 		rides: [
 			...Array.map(held, ride =>
 				pipe(
@@ -279,6 +311,6 @@ export function mergeBooking(current: readonly Ride[], incoming: readonly Ride[]
 				Array.getSomes
 			)
 		],
-		touched: Array.getSomes(touched)
+		touched: Array.getSomes(Array.map(changes, Struct.get('touched')))
 	}
 }

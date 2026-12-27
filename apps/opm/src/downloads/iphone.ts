@@ -1,5 +1,6 @@
-import {Array, Effect, Filter, MutableRef, Number, Order, Predicate, String, pipe} from 'effect'
+import {Array, Effect, Filter, MutableRef, Number, Order, Predicate, pipe} from 'effect'
 
+import {Digest} from 'effect/crypto'
 import type {Directory} from 'expo-file-system'
 import {File} from 'expo-file-system'
 
@@ -32,6 +33,7 @@ export const pageDevice = Effect.fn('Downloads.pageDevice')(function* (
 	root: Directory,
 	cleared: MutableRef.MutableRef<number>
 ) {
+	const digest = yield* Digest.Digest
 	// Once per launch, with the first page rather than at the start: the pages kept longest go when there are too many. Folders are an older version's.
 	const tidied = yield* pipe(
 		onDisk(() => {
@@ -62,7 +64,8 @@ export const pageDevice = Effect.fn('Downloads.pageDevice')(function* (
 		}),
 		open: Effect.fnUntraced(function* (src: string) {
 			yield* tidied
-			const name = pipe(src, String.replaceAll(/[^\w.-]/gu, '_'), String.takeRight(200))
+			// Use the full address, including its query. The prefix cannot occur in a legacy filename.
+			const name = `+${yield* digest.digestHex(Digest.md5, new TextEncoder().encode(src))}`
 			const file = yield* onDisk(() => new File(root, name))
 			if (file.exists) return file.uri
 			const before = MutableRef.get(cleared)

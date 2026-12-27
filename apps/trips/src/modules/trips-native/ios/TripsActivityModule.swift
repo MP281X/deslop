@@ -42,10 +42,14 @@ final class TripsActivityModule: Module, @unchecked Sendable {
         }
 
         // A phone can miss a broadcast or lose the whole activity while offline.
-        AsyncFunction("restoreActivities") { (running: [RunningActivity]) async throws in
+        AsyncFunction("restoreActivities") { (snapshot: ActivitySnapshot?) async throws in
+            // A nil snapshot is an explicit sign-out. Otherwise a push may have crossed
+            // even an empty server answer. Both dates are from the server, not this phone.
+            let running = snapshot?.running ?? []
+            let present = Self.present
+            if let snapshot, snapshot.overtaken(by: present) { return }
             var shown = Set<String>()
-            for activity in Activity<LiveActivityAttributes>.activities
-            where activity.activityState == .active || activity.activityState == .stale {
+            for activity in present {
                 guard let channel = activity.content.state.channel, activity.content.state.journey != nil,
                       let item = running.first(where: { $0.channel == channel }) else {
                     await activity.end(nil, dismissalPolicy: .immediate)
@@ -62,6 +66,8 @@ final class TripsActivityModule: Module, @unchecked Sendable {
             }
             var refused: [String] = []
             for item in running where !shown.contains(item.channel) {
+                // Ending or updating can suspend across a push-to-start.
+                if let snapshot, snapshot.overtaken(by: Self.present) { return }
                 do {
                     _ = try Activity<LiveActivityAttributes>.request(
                         attributes: LiveActivityAttributes(startedAt: item.startedAt, url: item.url),
@@ -99,11 +105,15 @@ final class TripsActivityModule: Module, @unchecked Sendable {
         }
     }
 
+    private static var present: [Activity<LiveActivityAttributes>] {
+        Activity<LiveActivityAttributes>.activities.filter {
+            $0.activityState == .active || $0.activityState == .stale
+        }
+    }
+
     private static func endDuplicates() async {
         // A handover can arrive before APNs delivers the old channel's end, even out of order.
-        let running = Activity<LiveActivityAttributes>.activities.filter {
-            $0.activityState == .active || $0.activityState == .stale
-        }.sorted {
+        let running = present.sorted {
             if $0.attributes.startedAt == $1.attributes.startedAt { return $0.id < $1.id }
             return ($0.attributes.startedAt ?? 0) > ($1.attributes.startedAt ?? 0)
         }
@@ -125,6 +135,18 @@ final class TripsActivityModule: Module, @unchecked Sendable {
             current = presented
         }
         return current
+    }
+}
+
+struct ActivitySnapshot: Record {
+    @Field var asOf: Double = 0
+    @Field var running: [RunningActivity] = []
+
+    func overtaken(by activities: [Activity<LiveActivityAttributes>]) -> Bool {
+        activities.contains { activity in
+            guard let start = activity.attributes.startedAt else { return false }
+            return start >= asOf || running.contains { $0.startedAt < start }
+        }
     }
 }
 

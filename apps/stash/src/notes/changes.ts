@@ -1,13 +1,14 @@
 import {Array, Function, HashSet, Option, String, pipe} from 'effect'
 
-import {commentOf} from './content.ts'
+import {commentsOf, withoutLinks} from './content.ts'
 import type {FileType, Note, NoteId} from './contract.ts'
-import {captureTarget, siteOf, sourceOf} from './shared.ts'
+import {captureTarget, plainText, siteOf, sourceOf} from './shared.ts'
 
 // The note's words with a later share's comment, or none where it says nothing new. A comment is kept as it was written, once; dropping the words a note already has could turn `not final` and `do not publish` into `do publish`.
 export function wordsWith(text: string, shared: string) {
-	const comment = commentOf(shared)
-	const known = pipe(text, String.split('\n'), Array.append(text), Array.map(commentOf), HashSet.fromIterable)
+	const comment = plainText(commentsOf(shared))
+	const words = commentsOf(text)
+	const known = pipe(words, String.split('\n'), Array.append(words), Array.map(plainText), HashSet.fromIterable)
 	return String.isEmpty(comment) || HashSet.has(known, comment) ? Option.none() : Option.some(`${text}\n${comment}`)
 }
 
@@ -29,7 +30,6 @@ export function newNote(
 		lessons: Option.none(),
 		note: Option.none(),
 		openUrl: Option.fromUndefinedOr(captureTarget(input.text)),
-		readAt: Option.none(),
 		site: Option.map(url, siteOf),
 		source: Option.match(url, {onNone: Function.constant('Note' as const), onSome: sourceOf}),
 		status: 'organizing' as const,
@@ -38,7 +38,7 @@ export function newNote(
 		title: Option.match(file, {
 			onNone: () =>
 				pipe(
-					Option.liftPredicate(commentOf(input.text), String.isNonEmpty),
+					Option.liftPredicate(plainText(withoutLinks(input.text)), String.isNonEmpty),
 					Option.orElse(() => url),
 					Option.getOrElse(() => input.text),
 					String.slice(0, 200)

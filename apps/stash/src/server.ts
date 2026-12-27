@@ -1,6 +1,6 @@
 import {NodeDns} from '@effect/platform-node'
 
-import {DateTime, Effect, Layer, Option} from 'effect'
+import {Effect, Layer} from 'effect'
 
 import {PicturesScene} from '@deslop/components/widget'
 import {AiGateway} from '@deslop/runtime/server/ai'
@@ -23,8 +23,7 @@ import {Runs} from '#notes/runs.ts'
 import {layerNotes} from '#notes/server.ts'
 import {layerDrawnTiles} from '#notes/tiles.ts'
 import {failedNotifications} from '#organizing/notifications.ts'
-import {Reader} from '#organizing/read.ts'
-import {layerOrganizing} from '#organizing/server.ts'
+import {NoteReader, layerOrganizing} from '#organizing/server.ts'
 import {Pages} from '#rules/server.ts'
 import {Sources} from '#sources/server.ts'
 import {Organizer} from '#tags/server.ts'
@@ -32,7 +31,7 @@ import {Transcripts} from '#transcripts/server.ts'
 
 // Reading sources and the AI are the notes' own internals: the reader and the pages lean on the notes, and the workers on both.
 const layerServices = layerOrganizing.pipe(
-	Layer.provideMerge(Layer.mergeAll(Listing.layer, Reader.layer, Pages.layer, SiteIcons.layer)),
+	Layer.provideMerge(Layer.mergeAll(Listing.layer, NoteReader.layer, Pages.layer, SiteIcons.layer)),
 	Layer.provideMerge(layerNotes),
 	Layer.provideMerge(
 		Layer.mergeAll(Runs.layer, Sources.layer, Organizer.layer, Layer.provideMerge(Transcripts.layer, layerMedia))
@@ -45,14 +44,7 @@ runApp({
 		layerRpc({group: NotesRpcs, handlers: notesHandlers}),
 		layerWidget(
 			widgetOf(PicturesScene),
-			Effect.map(Listing, listing =>
-				Effect.gen(function* () {
-					// Enough of the newest that the largest size is full of pictures.
-					const newest = yield* listing.list({limit: 48, offset: 0, query: '', status: Option.none()})
-					const failed = yield* listing.list({limit: 48, offset: 0, query: '', status: Option.some('failed')})
-					return stashWidget({...newest, failed: failed.items}, yield* DateTime.now)
-				})
-			)
+			Effect.map(Listing, listing => Effect.map(listing.widget, stashWidget))
 		),
 		failedNotifications,
 		layerDrawnTiles,

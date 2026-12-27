@@ -2,14 +2,12 @@ import {
 	Array,
 	Cache,
 	Clock,
-	Context,
 	Duration,
 	Effect,
 	Exit,
 	Fiber,
 	Function,
 	HashSet,
-	Layer,
 	Option,
 	Predicate,
 	Result,
@@ -30,11 +28,10 @@ import {MediaError} from '#media/contract.ts'
 import type {Still} from '#media/contract.ts'
 import {Media} from '#media/server.ts'
 import type {Inspected} from '#media/server.ts'
-import {fitPictures, hasVideo, parseUrl, quoteOf, webUrl} from '#notes/content.ts'
+import {commentsOf, fitPictures, hasVideo, parseUrl, quoteOf, webUrl} from '#notes/content.ts'
 import {Extraction, NoteAnswer, NotesError, Organization, Picture} from '#notes/contract.ts'
-import type {Image, Note, NoteId} from '#notes/contract.ts'
+import type {Image, Note} from '#notes/contract.ts'
 import {Notes} from '#notes/server.ts'
-import {shapeOf} from '#notes/shape.ts'
 import {canonical, captureTarget, sourceOf} from '#notes/shared.ts'
 import {asNotesError} from '#notes/writes.ts'
 import {Linked, PictureSource, appended, canonicalOf, linksOf, renumberPictures, section} from '#sources/document.ts'
@@ -96,7 +93,7 @@ function isPhotoPost(url: string) {
 	return sourceOf(url) === 'TikTok' && !hasVideo(url)
 }
 
-function* makeReader() {
+export function* makeReader() {
 	const digest = yield* Digest.Digest
 	const linksInFlight = yield* Semaphore.make(2)
 	// Pages can change between two reads, so an answer stands only for the very words it was asked with.
@@ -121,26 +118,6 @@ function* makeReader() {
 		Request: NoteAnswer.insert,
 		execute: row => sql`INSERT OR REPLACE INTO ${sql(NoteAnswer.table)} ${sql.insert(row)}`
 	})
-	// The steps a note's read or rewriting pays for.
-	function stepOf(noteId: NoteId) {
-		return Effect.fnUntraced(function* (name, asked, success, ask) {
-			const AnswerJson = Schema.fromJsonString(success)
-			const question = yield* questionOf(asked)
-			// One an older Stash kept in another form is asked for again.
-			const kept = yield* findAnswer({noteId, question, step: name}).pipe(
-				Effect.flatMap(Effect.fromOption),
-				Effect.flatMap(row => Schema.decodeEffect(AnswerJson)(row.answer)),
-				Effect.option
-			)
-			if (Option.isSome(kept)) return kept.value
-			const given = yield* ask
-			yield* Schema.encodeEffect(AnswerJson)(given).pipe(
-				Effect.flatMap(answer => keepAnswer({answer, noteId, question, step: name})),
-				Effect.ignore({log: 'Warn', message: 'A paid answer could not be kept'})
-			)
-			return given
-		}) satisfies Step
-	}
 	// What a video says, with timestamps, and stills to see it by. A video Stash cannot hear fails the read, so a note read again keeps the transcript it had; missing stills leave the rest.
 	const watch = Effect.fnUntraced(function* (
 		url: string,
@@ -154,7 +131,7 @@ function* makeReader() {
 		const [details, stills] = yield* Effect.all(
 			[
 				transcripts
-					.read(url, Option.some(video), Fiber.join(inspecting))
+					.read(url, video, Fiber.join(inspecting))
 					.pipe(
 						Effect.mapBoth({
 							onFailure: cause => unheard(cause),
@@ -383,8 +360,8 @@ function* makeReader() {
 		if (Predicate.isUndefined(link)) {
 			return {author: Option.none<string>(), isPhoto: false, ...appended({markdown: '', sources: []}, comment)}
 		}
-		// Every link leaves the shared words whole, as the stored URL is cleaned of its tracking query, so none leaves a stray `?s=12` behind.
-		const shared = appended({markdown: '', sources: []}, quoteOf(comment))
+		// The quote is text, never an input to picture extraction or link selection.
+		const shared = {markdown: quoteOf(commentsOf(comment)), sources: []}
 		const main = yield* readLink(
 			link,
 			Option.getOrElse(note.openUrl, () => captureTarget(note.text) ?? link),
@@ -404,7 +381,7 @@ function* makeReader() {
 			main.extraction.title,
 			{
 				draft: start,
-				last: start.markdown,
+				last: String.slice(start.markdown, shared.markdown.length),
 				reads: 1,
 				seen: HashSet.fromIterable([canonicalOf(link), canonicalOf(main.extraction.url)])
 			},
@@ -452,16 +429,32 @@ function* makeReader() {
 
 	return {
 		// Text offsets differ when stills or unavailable pictures are left out.
-		readUrl: Effect.fn('Notes.readUrl')(function* (input: {textOnly: boolean; url: string}) {
+		readUrl: Effect.fn('NoteReader.readUrl')(function* (input: {textOnly: boolean; url: string}) {
 			const answers = input.textOnly ? words : whole
 			yield* Effect.annotateCurrentSpan({kept: yield* Cache.has(answers, input.url), textOnly: input.textOnly})
 			return yield* Cache.get(answers, input.url)
 		}),
 		// Reads a note whole and files it, unless its words changed meanwhile; what an earlier read made of it stands until every part has succeeded.
-		readWhole: Effect.fn('Notes.readWhole')(function* (note: Note) {
-			const step = stepOf(note.id)
+		readWhole: Effect.fn('NoteReader.readWhole')(function* (note: Note) {
+			const step: Step = Effect.fnUntraced(function* (name, asked, success, ask) {
+				const AnswerJson = Schema.fromJsonString(success)
+				const question = yield* questionOf(asked)
+				// One an older Stash kept in another form is asked for again.
+				const kept = yield* findAnswer({noteId: note.id, question, step: name}).pipe(
+					Effect.flatMap(Effect.fromOption),
+					Effect.flatMap(row => Schema.decodeEffect(AnswerJson)(row.answer)),
+					Effect.option
+				)
+				if (Option.isSome(kept)) return kept.value
+				const given = yield* ask
+				yield* Schema.encodeEffect(AnswerJson)(given).pipe(
+					Effect.flatMap(answer => keepAnswer({answer, noteId: note.id, question, step: name})),
+					Effect.ignore({log: 'Warn', message: 'A paid answer could not be kept'})
+				)
+				return given
+			})
 			// A save never read shows its page's own title and picture until its note is written; one read again keeps what it has.
-			const fresh = Option.isNone(note.readAt) && Option.isNone(note.file)
+			const fresh = Option.isNone(note.note) && Option.isNone(note.file)
 			const shown = Effect.ignore({log: 'Warn', message: 'A save could not be shown before its note'})
 			const document = yield* fetchPictures(
 				draft =>
@@ -490,29 +483,6 @@ function* makeReader() {
 				text: note.text
 			})
 			yield* Effect.annotateCurrentSpan({pictures: document.pictures.length})
-		}),
-		// Writes the note of one read before Stash wrote any, from what is stored: no site is asked. One that fails keeps what it had.
-		rewrite: Effect.fn('Notes.rewrite')(function* (id: NoteId) {
-			const note = yield* notes.get(id)
-			const pictures = yield* notes.pictures(id)
-			yield* Effect.annotateCurrentSpan({'note.id': id, pictures: pictures.length})
-			const document = {
-				isPhoto: Option.isSome(note.file) || Option.exists(note.url, isPhotoPost),
-				markdown: yield* Effect.fromOption(note.document, () => NotesError.make({message: 'The note was never read.'})),
-				pictures
-			}
-			yield* notes.rewrite(id, {
-				organization: yield* written(document, stepOf(id)),
-				shapes: Array.map(pictures, picture => shapeOf(picture.bytes))
-			})
 		})
 	}
-}
-
-// Reads notes whole and links for agents, through the same extractors.
-export class Reader extends Context.Service<
-	Reader,
-	ReturnType<typeof makeReader> extends Generator<unknown, infer Made> ? Made : never
->()('@deslop/stash/organizing/read/Reader') {
-	static readonly layer = Layer.provide(Layer.effect(this, Effect.gen(makeReader)), Digest.layerWebCrypto)
 }

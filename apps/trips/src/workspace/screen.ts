@@ -1,4 +1,4 @@
-import {Array, Cause, DateTime, Duration, Equal, Number, Option, Schema, Struct, pipe} from 'effect'
+import {Array, Cause, DateTime, Duration, Equal, HashSet, Number, Option, Schema, Struct, pipe} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 import {Command, Component, Router, UiSchema} from 'effect/ui'
@@ -12,7 +12,7 @@ import {DateTimeUtcFromFiniteMillis} from '@deslop/runtime/shared/time'
 import {Delete, RidesReadFailure, OpenDocument, WriteCause, writeProblem} from '#reads.ts'
 
 import {TripsRoute, dayRoute, hasRide, home, navigateTo, past, targetOf, ticketLinkOf} from '#itinerary/contract.ts'
-import {activityRide, dayOf, itinerary, travelled} from '#itinerary/screen.ts'
+import {activityRide, itinerary, travelled} from '#itinerary/screen.ts'
 import {DocumentId, RideId, Board} from '#rides/contract.ts'
 import {shownBoard} from '#rides/screen.ts'
 import {placeAndDay} from '#rides/shared.ts'
@@ -56,8 +56,6 @@ export const Model = Schema.Struct({
 	// Nothing is shown until the server names the account again.
 	blocked: Schema.Boolean,
 	board: BoardRead,
-	// A Live Activity picked one ride without a tie. Keep that choice until the next tap or return.
-	bright: Schema.Boolean,
 	document: Schema.OptionFromUndefinedOr(DocumentId),
 	failure: Schema.OptionFromUndefinedOr(Failure),
 	// The clock can still show the empty upcoming list until the next visit or booking.
@@ -76,7 +74,7 @@ export const Model = Schema.Struct({
 	returned: Schema.OptionFromUndefinedOr(DateTimeUtcFromFiniteMillis),
 	route: TripsRoute,
 	// The tickets this device holds, so trips show which open with no connection.
-	savedDocuments: Schema.Array(DocumentId),
+	savedDocuments: Schema.OptionFromUndefinedOr(Schema.HashSet(DocumentId)),
 	// A foreground wake; the shell clock catches up within a minute.
 	woke: Schema.OptionFromUndefinedOr(DateTimeUtcFromFiniteMillis),
 	writes: Writes
@@ -144,18 +142,10 @@ function shownRides(model: Model) {
 function heldRide(model: Model, props: Step['props']) {
 	const now = clockOf(model, props.now)
 	const board = Option.map(shownRides(model), rides => itinerary(rides, now))
-	const link = Option.all({board, id: ticketLinkOf(model.route)})
-	const chosen = Option.flatMap(link, found => activityRide(found.board, found.id, now))
-	return {
-		bright: Option.isSome(chosen),
-		held: pipe(
-			chosen,
-			Option.orElse(() =>
-				Option.flatMap(link, found => Option.map(dayOf(found.board, found.id), Struct.get('active')))
-			),
-			Option.orElse(() => Option.flatMap(board, found => Option.map(found.next, Struct.get('id'))))
-		)
-	}
+	const link = ticketLinkOf(model.route)
+	return Option.flatMap(board, found =>
+		Option.match(link, {onNone: () => Option.map(found.next, Struct.get('id')), onSome: id => activityRide(found, id)})
+	)
 }
 
 function itineraryOf($: Step) {
@@ -194,14 +184,33 @@ function newlyAnswered(before: Model, after: Model) {
 	return Option.exists(answeredAt(after.board), at => !Option.contains(answeredAt(before.board), at))
 }
 
+// Pin one file when the activity opens. A download finishing beneath it must
+// neither change the document nor promote another file's code.
+function linkedTicket(model: Model, held: Model['held']) {
+	if (Option.isNone(ticketLinkOf(model.route))) return model.document
+	if (Equal.equals(held, model.held) && Option.isSome(model.document)) return model.document
+	return Option.flatMap(Option.all({board: shownBoard(model).snapshot, held, saved: model.savedDocuments}), found => {
+		const files = Array.filter(
+			found.board.documents,
+			doc => doc.rideId === found.held && doc.mime !== 'application/vnd.apple.pkpass'
+		)
+		return pipe(
+			files,
+			Array.findFirst(doc => HashSet.has(found.saved, doc.id)),
+			Option.orElse(() => Array.head(files)),
+			Option.map(Struct.get('id'))
+		)
+	})
+}
+
 // The ride that stands large by itself; on its own page, one that just came in is told by that.
-function holding(model: Model, selection: ReturnType<typeof heldRide>) {
+function holding(model: Model, held: Model['held']) {
 	return {
 		arrived: Equal.equals(model.route, home)
-			? Array.filter(model.arrived, id => !Option.contains(selection.held, id))
+			? Array.filter(model.arrived, id => !Option.contains(held, id))
 			: model.arrived,
-		bright: selection.bright,
-		held: selection.held
+		document: linkedTicket(model, held),
+		held
 	}
 }
 
@@ -272,7 +281,7 @@ export const update = {
 			account: message.result,
 			arrived: [],
 			asking: Option.none(),
-			document: Option.none(),
+			document: Option.filter($.model.document, () => Option.isSome(ticketLinkOf($.model.route))),
 			// The board can answer before the account does, and may have found nothing at the link.
 			failure: Option.filter($.model.failure, () => Option.isNone(ownerOf($.model.account)))
 		})
@@ -281,7 +290,8 @@ export const update = {
 	// Asked twice, as by a double press, it still goes back once.
 	Back: $ => backTo($, listOf($)),
 	Blocked: ($, message) => $.evolve({blocked: message.blocked}),
-	// Goes back once a new answer lacks the ride at the address.
+	// A missing activity link must not fall through to the next ride on Home.
+	// An ordinary ride page goes back once a new answer lacks the ride.
 	Board: ($, message) => {
 		const next = withBoard($, message.result)
 		const board = message.result
@@ -289,7 +299,8 @@ export const update = {
 		const shown = leadsNowhere(target, {after: board, before: $.model.board}, (found, id) => hasRide(found.rides, id))
 			? next.evolve({failure: Option.some(Failure.make({cause: NOWHERE, title: Option.none()}))})
 			: next
-		return AsyncResult.isSuccess(board) &&
+		return Option.isNone(ticketLinkOf($.model.route)) &&
+			AsyncResult.isSuccess(board) &&
 			newlyAnswered($.model, next.model) &&
 			Option.exists(target, id => !hasRide(board.value.rides, id))
 			? backTo(shown, listOf($))
@@ -400,10 +411,13 @@ export const update = {
 			route: message.route
 		})
 		const held = Equal.equals(ticketLinkOf($.model.route), ticketLinkOf(message.route))
-			? next.model
+			? next.model.held
 			: heldRide(next.model, $.props)
 		return next.evolve(holding(next.model, held))
 	},
-	SavedDocuments: ($, message) => $.evolve({savedDocuments: message.ids}),
+	SavedDocuments: ($, message) => {
+		const next = $.evolve({savedDocuments: Option.some(HashSet.fromIterable(message.ids))})
+		return next.evolve({document: linkedTicket(next.model, next.model.held)})
+	},
 	Select: ($, message) => showTicket($, Option.some(message.id))
 } satisfies NonNullable<Parameters<typeof definition.make>[0]['update']>

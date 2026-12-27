@@ -5,7 +5,7 @@ import WidgetKit
 @main struct StashWidget: Widget {
   var body: some WidgetConfiguration {
     homeWidget("The newest saves.") { (scene: PicturesScene, data) in
-      if scene.pictures.isEmpty { WidgetNotice(text: "No saves") } else { Saves(scene: scene, data: data) }
+      if scene.pictures.isEmpty { WidgetNotice(text: scene.glance.detail == nil ? "No saves" : "No pictures") } else { Saves(scene: scene, data: data) }
     }
   }
 }

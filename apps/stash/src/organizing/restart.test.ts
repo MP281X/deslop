@@ -22,8 +22,7 @@ import {
 
 import {Reactivity} from 'effect/reactivity'
 
-import {Reader} from './read.ts'
-import {layerOrganizing} from './server.ts'
+import {NoteReader, layerOrganizing} from './server.ts'
 
 import {Listing} from '#listing/server.ts'
 import {Media} from '#media/server.ts'
@@ -50,7 +49,7 @@ const serve = Effect.fnUntraced(function* (
 	const scope = yield* Scope.make()
 	const context = yield* Layer.buildWithScope(
 		layerOrganizing.pipe(
-			Layer.provideMerge(Layer.mergeAll(Listing.layer, Reader.layer, Pages.layer)),
+			Layer.provideMerge(Layer.mergeAll(Listing.layer, NoteReader.layer, Pages.layer)),
 			Layer.provideMerge(Notes.layer(folder)),
 			Layer.provideMerge(
 				Layer.merge(SqliteClient.layer({filename: (yield* Path.Path).join(folder, 'stash.db')}), Reactivity.layer)
@@ -103,7 +102,7 @@ const serve = Effect.fnUntraced(function* (
 	const notes = Context.get(context, Notes)
 	return {
 		notes,
-		reader: Context.get(context, Reader),
+		reader: Context.get(context, NoteReader),
 		scope,
 		settled: (id: NoteId) =>
 			Context.get(context, SqliteClient.SqliteClient)

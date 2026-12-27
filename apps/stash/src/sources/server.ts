@@ -38,11 +38,11 @@ import {
 	timeLimit
 } from './http.ts'
 import {iconFormat, iconLinks} from './icons.ts'
-import type {IconFormat} from './icons.ts'
 import {privateLink, readPublicArticle} from './reader.ts'
 import {conversationExtraction, conversationPlan, tikTokExtraction} from './x.ts'
 
 import {sourceProxy} from '#media/proxy.ts'
+import type {Media} from '#media/server.ts'
 import {webUrl} from '#notes/content.ts'
 import {Extraction, Image, ImageType, NotesError} from '#notes/contract.ts'
 import {canonical, plainText, sourceOf} from '#notes/shared.ts'
@@ -244,9 +244,7 @@ const fetchIcon = Effect.fnUntraced(function* (url: URL) {
 	return {bytes, format}
 })
 
-type SiteIcon = {readonly bytes: Uint8Array; readonly format: IconFormat}
-
-const siteIcon = Effect.fnUntraced(function* <A, E>(site: string, draw: (icon: SiteIcon) => Effect.Effect<A, E>) {
+const siteIcon = Effect.fnUntraced(function* (site: string, draw: Media['Service']['icon']) {
 	const home = yield* webUrl(`https://${site}/`)
 	// A site whose page does not answer may still serve its icon.
 	const links = yield* follow(home, page, 0).pipe(
@@ -256,76 +254,61 @@ const siteIcon = Effect.fnUntraced(function* <A, E>(site: string, draw: (icon: S
 	return yield* Effect.firstSuccessOf(Array.map(links, link => Effect.flatMap(fetchIcon(link), draw)))
 })
 
-export class Sources extends Context.Service<
-	Sources,
-	{
-		readonly extract: (url: URL, captured: string) => Effect.Effect<Extraction, NotesError>
-		// The first of a site's own icons that can be drawn, by the site's name.
-		readonly icon: <A, E>(
-			site: string,
-			draw: (icon: SiteIcon) => Effect.Effect<A, E>
-		) => Effect.Effect<A, E | NotesError>
-		readonly image: (url: string, remaining: number) => Effect.Effect<Image, NotesError>
-		// The post a link names: a short link says neither which nor what kind.
-		readonly resolve: (link: string) => Effect.Effect<URL, NotesError>
-	}
->()('@deslop/stash/sources/server/Sources') {
-	// oxlint-disable-next-line @deslop/lint/inferred-service -- inference drops the type parameters of `icon`
-	static readonly layer = Layer.effect(
-		this,
-		Effect.gen(function* () {
-			const through = flow(
-				Effect.provideService(Exits, yield* Effect.transposeOption(Option.map(yield* sourceProxy, siteExits))),
-				Effect.provideService(Dns.Dns, yield* Dns.Dns)
-			)
+export class Sources extends Context.Service<Sources>()('@deslop/stash/sources/server/Sources', {
+	make: Effect.gen(function* () {
+		const through = flow(
+			Effect.provideService(Exits, yield* Effect.transposeOption(Option.map(yield* sourceProxy, siteExits))),
+			Effect.provideService(Dns.Dns, yield* Dns.Dns)
+		)
 
-			return Sources.of({
-				extract: Effect.fn('Sources.extract')(
-					function* (url, captured) {
-						const source = sourceOf(url.href)
-						if (source === 'TikTok' && String.includes(url.pathname, '/photo/')) {
-							// TikTok answers some exits with a login page instead of the post, always from this host.
-							return yield* retryElsewhere('www.tiktok.com', 'UnreadablePhoto')(tikTokPhotos(url))
-						}
-						if (source === 'X') return yield* Effect.catchTag(xThread(url), 'NotesError', () => xOEmbed(url))
-						// YouTube answers a datacenter address with a bot check, but its oEmbed still answers.
-						if (source === 'YouTube') return yield* youTubeOEmbed(url)
-						const chosen = yield* webUrl(captured)
-						return yield* readPage(url.origin === chosen.origin ? chosen : url, chosen)
-					},
-					timeLimit('2 minutes', 'Reading the link took too long.', Option.none()),
-					through
-				),
-				icon: Effect.fn('Sources.icon')(
-					siteIcon,
-					timeLimit('1 minute', 'Loading the icon took too long.', Option.none()),
-					through
-				),
-				image: Effect.fn('Sources.image')(
-					function* (link, remaining) {
-						const image = yield* follow(yield* webUrl(link), bytesWithin(remaining), 0)
-						const type = yield* pipe(
-							image.type,
-							String.split(';'),
-							Array.head,
-							Option.map(String.trim),
-							Option.filter(Schema.is(ImageType)),
-							Effect.fromOption(() =>
-								answered(NotesError.make({message: 'The picture is not a JPEG, PNG, WebP or GIF image.'}))
-							)
+		return {
+			extract: Effect.fn('Sources.extract')(
+				function* (url: URL, captured: string) {
+					const source = sourceOf(url.href)
+					if (source === 'TikTok' && String.includes(url.pathname, '/photo/')) {
+						// TikTok answers some exits with a login page instead of the post, always from this host.
+						return yield* retryElsewhere('www.tiktok.com', 'UnreadablePhoto')(tikTokPhotos(url))
+					}
+					if (source === 'X') return yield* Effect.catchTag(xThread(url), 'NotesError', () => xOEmbed(url))
+					// YouTube answers a datacenter address with a bot check, but its oEmbed still answers.
+					if (source === 'YouTube') return yield* youTubeOEmbed(url)
+					const chosen = yield* webUrl(captured)
+					return yield* readPage(url.origin === chosen.origin ? chosen : url, chosen)
+				},
+				timeLimit('2 minutes', 'Reading the link took too long.', Option.none()),
+				through
+			),
+			icon: Effect.fn('Sources.icon')(
+				siteIcon,
+				timeLimit('1 minute', 'Loading the icon took too long.', Option.none()),
+				through
+			),
+			image: Effect.fn('Sources.image')(
+				function* (link: string, remaining: number) {
+					const image = yield* follow(yield* webUrl(link), bytesWithin(remaining), 0)
+					const type = yield* pipe(
+						image.type,
+						String.split(';'),
+						Array.head,
+						Option.map(String.trim),
+						Option.filter(Schema.is(ImageType)),
+						Effect.fromOption(() =>
+							answered(NotesError.make({message: 'The picture is not a JPEG, PNG, WebP or GIF image.'}))
 						)
-						return Image.make({bytes: image.body, type})
-					},
-					timeLimit('1 minute', 'Loading the picture took too long.', Option.none()),
-					through
-				),
-				resolve: flow(
-					webUrl,
-					Effect.flatMap(url => resolve(url, 0)),
-					timeLimit('1 minute', 'Following the short link took too long.', Option.none()),
-					through
-				)
-			})
-		})
-	)
+					)
+					return Image.make({bytes: image.body, type})
+				},
+				timeLimit('1 minute', 'Loading the picture took too long.', Option.none()),
+				through
+			),
+			resolve: flow(
+				webUrl,
+				Effect.flatMap(url => resolve(url, 0)),
+				timeLimit('1 minute', 'Following the short link took too long.', Option.none()),
+				through
+			)
+		}
+	})
+}) {
+	static readonly layer = Layer.effect(this, this.make)
 }

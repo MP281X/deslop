@@ -1,8 +1,10 @@
 import {DateTime, Effect, Record, Schema, Struct, pipe} from 'effect'
 
+import {Digest} from 'effect/crypto'
 import {SqlClient, SqlSchema} from 'effect/sql'
 import type {Statement} from 'effect/sql'
 
+import {PageOrder, TagName} from './contract.ts'
 import {searchable} from './shared.ts'
 
 // The wide tags every note is filed under, in the order the wall's bar shows them.
@@ -99,7 +101,7 @@ export const indexNotes = Effect.fn('Notes.indexNotes')(function* (
 			}),
 			execute: () => sql`
 			SELECT rowid, title, summary, coalesce(note, '') AS note,
-				(SELECT coalesce(group_concat(concat_ws(' ', value ->> 'heading', value ->> 'rule'), ' '), '') FROM json_each(lessons)) AS rules,
+				(SELECT coalesce(group_concat(concat_ws(' ', value ->> 'heading', value ->> 'rule'), ' '), '') FROM json_each(iif(json_valid(lessons), lessons, '[]')) WHERE type = 'object') AS rules,
 				(SELECT coalesce(group_concat(tag, ' '), '') FROM note_tags WHERE noteId = notes.id) AS tags,
 				concat_ws(' ', author, text, url, document) AS post
 			FROM notes WHERE ${condition}
@@ -132,6 +134,10 @@ export const indexTags = Effect.fn('Notes.indexTags')(function* (
 	)
 })
 
+export function ruleKey(digest: Digest.Digest['Service'], rule: string) {
+	return digest.digestHex(Digest.sha256, new TextEncoder().encode(rule))
+}
+
 function changeOf(sql: SqlClient.SqlClient, note: string) {
 	return sql`
 		INSERT INTO note_changes (id, version) VALUES (${sql.literal(note)}, (SELECT coalesce(max(version), 0) + 1 FROM note_changes))
@@ -140,7 +146,7 @@ function changeOf(sql: SqlClient.SqlClient, note: string) {
 }
 
 // The tables this service owns, made at start in one transaction; one statement per `sql` call, since SQLite runs only the first statement of a string.
-export const migrations = {
+const previous = {
 	'0032_baseline': Effect.gen(function* () {
 		const sql = yield* SqlClient.SqlClient
 		// SQLite reads a row from its start, so the long texts lists never ask for stand last. A column added later goes before them.
@@ -333,4 +339,71 @@ export const migrations = {
 		yield* sql`DROP TABLE note_search`
 		yield* sql`CREATE VIRTUAL TABLE note_search USING fts5(title, summary, rules, note, tags, post, tokenize = 'porter unicode61')`
 	})
+}
+
+export function migrations(digest: Digest.Digest['Service']) {
+	return {
+		...previous,
+		'0038_live_lessons': Effect.gen(function* () {
+			const sql = yield* SqlClient.SqlClient
+			// A damaged document must not take every page (or this upgrade) down with it.
+			yield* sql`CREATE VIEW teachings AS
+				SELECT notes.id AS noteId, lesson.value AS lesson, lesson.value ->> 'rule' AS rule
+				FROM notes, json_each(iif(json_valid(notes.lessons), notes.lessons, '[]')) lesson
+				WHERE lesson.type = 'object' AND json_type(lesson.value, '$.rule') = 'text'`
+			// By default each lesson goes to the note's current tags (null). An inherited citation can name another page without adding a tag to the wall.
+			yield* sql`CREATE VIEW citations AS
+				SELECT coalesce(scope.value, filed.tag) AS tag, teachings.noteId, rule
+				FROM teachings, json_each(coalesce(lesson -> 'scope', '[null]')) scope
+				LEFT JOIN note_tags filed ON filed.noteId = teachings.noteId AND scope.value IS NULL
+				WHERE coalesce(scope.value, filed.tag) IS NOT NULL`
+			// The two-tag limit could have left a citation on a page alone. Extend the existing lesson's scope or recover the missing words just once.
+			yield* sql`CREATE TEMP TABLE extra AS
+				SELECT noteId, rule, json_group_array(tag) AS tags FROM (
+					SELECT pages.tag, cited.value AS noteId, item.value ->> 'rule' AS rule
+					FROM pages, json_each(pages.rules) item, json_each(item.value, '$.notes') cited
+					-- A completed re-read supersedes the older page, even if its last update was still queued.
+					WHERE NOT EXISTS (
+						SELECT 1 FROM notes JOIN tags ON tags.name = pages.tag
+						WHERE notes.id = cited.value AND notes.readAt > tags.writtenAt
+							AND iif(json_valid(notes.lessons), json_type(notes.lessons) = 'array', 0)
+					)
+					EXCEPT SELECT tag, noteId, rule FROM citations
+				) GROUP BY noteId, rule`
+			yield* sql`UPDATE notes SET lessons = (
+				SELECT json_group_array(json(value)) FROM (
+					SELECT iif(tags IS NULL, lesson, json_set(lesson, '$.scope', json_insert(tags, '$[#]', NULL))) AS value
+					FROM teachings LEFT JOIN extra USING (noteId, rule) WHERE noteId = notes.id
+					UNION ALL
+					SELECT json_object('heading', '', 'rule', extra.rule, 'scope', json(tags))
+					FROM extra LEFT JOIN teachings USING (noteId, rule) WHERE noteId = notes.id AND lesson IS NULL
+				)
+			) WHERE id IN (SELECT noteId FROM extra)`
+			yield* indexNotes(sql, sql`id IN (SELECT noteId FROM extra)`)
+			yield* sql`DROP TABLE extra`
+
+			yield* sql`CREATE TABLE page_order (tag TEXT PRIMARY KEY REFERENCES tags(name), places TEXT NOT NULL) STRICT, WITHOUT ROWID`
+			const pages = yield* SqlSchema.findAll({
+				Request: Schema.Void,
+				Result: Schema.Struct({
+					rules: Schema.fromJsonString(Schema.Array(Schema.Struct({heading: Schema.String, rule: Schema.String}))),
+					tag: TagName
+				}),
+				execute: () => sql`SELECT tag, rules FROM pages`
+			})()
+			for (const page of pages) {
+				const places = yield* Effect.forEach(
+					page.rules,
+					rule => Effect.map(ruleKey(digest, rule.rule), key => ({heading: rule.heading, key})),
+					{concurrency: 1}
+				)
+				const row = yield* Schema.encodeEffect(PageOrder.insert)({places, tag: page.tag})
+				yield* sql`INSERT INTO page_order ${sql.insert(row)}`
+			}
+			yield* sql`DROP TABLE pages`
+			yield* sql`DROP INDEX notes_by_unwritten`
+			yield* sql`ALTER TABLE notes DROP COLUMN readAt`
+			yield* sql`ALTER TABLE tags DROP COLUMN writtenAt`
+		})
+	}
 }

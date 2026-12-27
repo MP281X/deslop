@@ -55,7 +55,7 @@ export const widenTags = Effect.fn('Rules.widenTags')(function* (asked: Ref.Ref<
 	// The others get a turn of their own.
 	yield* Ref.set(asked, [])
 	yield* pipe(
-		add({...tag.value, writtenAt: Option.none()}),
+		add(tag.value),
 		Effect.andThen(sql`INSERT INTO note_tags (noteId, position, tag)
 			SELECT id, 0, ${tag.value.name} FROM notes
 			WHERE id IN ${sql.in(shared)} AND id NOT IN (SELECT noteId FROM note_tags)`),

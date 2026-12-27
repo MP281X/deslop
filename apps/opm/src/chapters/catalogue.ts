@@ -36,7 +36,6 @@ import {
 	Position,
 	keyOf
 } from './contract.ts'
-import type {ReadingSave} from './contract.ts'
 
 export const EntryRow = Schema.Struct({
 	...ChapterEntry.fields,
@@ -136,16 +135,15 @@ export const makeCatalogue = Effect.gen(function* () {
 		})
 	)
 
-	// Taken where the chapter stands at a place this one was read over, or at this very one, whose answer was lost. A chapter repaired with fewer pages is at its last.
-	const take = SqlSchema.findOneOption({
-		Request: Schema.Struct({...ReadingPosition.insert.fields, over: Schema.Array(ReadingPosition.fields.readAt)}),
+	// Every turn replaces the last, including a turn back. Repairs can shorten a chapter.
+	const take = SqlSchema.findOne({
+		Request: ReadingPosition.insert,
 		Result: ChapterIdentity,
 		execute: row => sql`
 			INSERT INTO reading (series, number, done, page, readAt)
 			SELECT series, number, ${row.done}, min(${row.page}, json_array_length(pages) - 1), ${row.readAt} FROM chapters
 			WHERE series = ${row.series} AND number = ${row.number} AND json_array_length(pages) > 0
 			ON CONFLICT (series, number) DO UPDATE SET done = excluded.done, page = excluded.page, readAt = excluded.readAt
-			WHERE reading.readAt IN ${sql.in(row.over)}
 			RETURNING series, number
 		`
 	})
@@ -185,23 +183,21 @@ export const makeCatalogue = Effect.gen(function* () {
 			)
 		},
 		progress: sql.reactive(['reading'], places),
-		write: Effect.fn('Chapters.write')(function* (save: ReadingSave) {
+		write: Effect.fn('Chapters.write')(function* (save: ProgressPoint) {
 			yield* Effect.annotateCurrentSpan({chapter: save.key.number, series: save.key.series})
 			return yield* pipe(
 				take({
 					done: save.reading.done,
 					number: save.key.number,
-					over: [...save.over, save.readAt],
 					page: save.reading.page,
 					readAt: save.readAt,
 					series: save.key.series
 				}),
 				taken => reactivity.mutation(['reading'], taken),
-				Effect.mapBoth({
-					onFailure: cause =>
-						ReadingError.make({cause: Option.some(cause), message: 'The reading position could not be saved.'}),
-					onSuccess: Option.isSome
-				})
+				Effect.asVoid,
+				Effect.mapError(cause =>
+					ReadingError.make({cause: Option.some(cause), message: 'The reading position could not be saved.'})
+				)
 			)
 		})
 	}

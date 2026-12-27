@@ -25,7 +25,7 @@ import {tripLines} from '#home/screen.ts'
 import {TripsRoute, targetOf, ticketLinkOf} from '#itinerary/contract.ts'
 import {dayOf, itinerary, travelled} from '#itinerary/screen.ts'
 import type {Itinerary} from '#itinerary/screen.ts'
-import type {DocumentId, Ride, RideDocument, RideId} from '#rides/contract.ts'
+import type {DocumentId, Ride, RideId} from '#rides/contract.ts'
 import {shownBoard} from '#rides/screen.ts'
 import {afterArrival, byDeparture, placeAndDay, titleOf} from '#rides/shared.ts'
 
@@ -70,7 +70,7 @@ const Screen = definition.make({
 		behind: [],
 		blocked: false,
 		board: AsyncResult.initial(),
-		bright: false,
+
 		document: Option.none(),
 		failure: Option.none(),
 		forceAhead: false,
@@ -81,7 +81,7 @@ const Screen = definition.make({
 		reachable: true,
 		returned: Option.none(),
 		route: $.props.route,
-		savedDocuments: [],
+		savedDocuments: Option.none(),
 		woke: Option.none(),
 		writes: Writes.none
 	}),
@@ -108,34 +108,26 @@ const Screen = definition.make({
 				)
 			: id
 		const open = Option.flatMap(board, found =>
-			pipe(
-				rideIn(found, linked ? Option.none() : wanted),
-				Option.orElse(() =>
-					Option.filter(
-						rideIn(found, model.held),
-						held => linked || !afterArrival(Array.lastNonEmpty(held.day.journey), now)
+			linked
+				? rideIn(found, model.held)
+				: pipe(
+						rideIn(found, wanted),
+						Option.orElse(() =>
+							Option.filter(rideIn(found, model.held), held => !afterArrival(Array.lastNonEmpty(held.day.journey), now))
+						),
+						Option.orElse(() => rideIn(found, Option.map(found.next, Struct.get('id'))))
 					)
-				),
-				Option.orElse(() => rideIn(found, Option.map(found.next, Struct.get('id'))))
-			)
 		)
 		// The one that stands open on the page shown: among the trips travelled only one that was chosen.
 		const opened = Option.filter(open, () => !past.shown || Option.isSome(id))
-		const kept = HashSet.fromIterable(model.savedDocuments)
-		function forOpen(doc: RideDocument) {
-			return Option.exists(open, shown => shown.id === doc.rideId)
-		}
+		const kept = Option.getOrElse(model.savedDocuments, HashSet.empty<DocumentId>)
 		const tickets = pipe(
 			documents,
-			Array.filter(forOpen),
+			Array.filter(doc => Option.exists(open, shown => shown.id === doc.rideId)),
 			Array.map(doc => ({id: doc.id, mime: doc.mime, saved: HashSet.has(kept, doc.id)}))
 		)
 		// A ticket opens only when asked: chosen on the open ride, or by the Live Activity's tap, which opens its train's own, a Wallet pass aside.
-		const ticket = pipe(
-			model.document,
-			Option.flatMap(chosen => Array.findFirst(tickets, doc => doc.id === chosen)),
-			Option.orElse(() => Array.findFirst(tickets, doc => linked && doc.mime !== 'application/vnd.apple.pkpass'))
-		)
+		const ticket = Option.flatMap(model.document, chosen => Array.findFirst(tickets, doc => doc.id === chosen))
 		const awaited = model.blocked ? model.account : model.board
 		// The board can answer before the sign-in does.
 		const writable = !read.local && !read.stale && Option.isSome(ownerOf(model.account))
@@ -152,9 +144,10 @@ const Screen = definition.make({
 			Tuple.make<[id: string, message: LegAction['message']]>(action.id, action.message)
 		)
 		// The tickets a code can be read off: a Wallet pass opens in Wallet, and offline only a kept file is there.
-		const readable = Array.filter(
+		const readable = pipe(
 			documents,
-			doc => doc.mime !== 'application/vnd.apple.pkpass' && (!read.local || HashSet.has(kept, doc.id))
+			Array.filter(doc => doc.mime !== 'application/vnd.apple.pkpass' && (!read.local || HashSet.has(kept, doc.id))),
+			Array.groupBy(Struct.get('rideId'))
 		)
 		const byId = pipe(rides, Option.getOrElse(Array.empty<Ride>), Record.fromIterableBy(Struct.get('id')))
 		// The trains each ticket is for, wherever in the board they are.
@@ -165,7 +158,9 @@ const Screen = definition.make({
 		)
 		// The oldest report of a ride still to come that no newer one followed.
 		const overdue = Option.flatMap(board, Struct.get('notice'))
-		const previewIds = pipe(readable, Array.filter(forOpen), Array.map(Struct.get('id')))
+		const previewIds = Array.flatMap(Option.toArray(open), shown =>
+			Array.map(readable[shown.id] ?? [], Struct.get('id'))
+		)
 		const lines = Array.flatMap(Option.toArray(board), found => tripLines(found, now, {past: past.shown}))
 		// With no trip ahead the last one's tickets are read only once it is opened.
 		const previewed =
@@ -212,7 +207,7 @@ const Screen = definition.make({
 					)
 				)
 			),
-			bright: model.bright,
+			bright: linked,
 			closeTicket: p.part((el, event: string) => el.on(event, Message.ClosedTicket())),
 			// The codes a leg is boarded with, or that no ticket holds any: none while its tickets are still being read.
 			codes: (
@@ -223,17 +218,20 @@ const Screen = definition.make({
 				pipe(
 					byId,
 					Record.get(leg),
-					Option.flatMap(ride =>
-						Option.map(
-							pipe(
-								readable,
-								Array.filter(doc => doc.rideId === leg),
-								Array.map(doc => Option.map(scanned(doc.id), codes => ({codes, served: served[doc.id] ?? []}))),
-								Option.all
-							),
-							found => choose(found, ride)
+					Option.flatMap(ride => {
+						const files = readable[leg] ?? []
+						// Don't let an older file replace a newer code still being read. Later
+						// downloads need not block the first file with a code, or any document.
+						const ready = pipe(
+							files,
+							Array.map(doc => Option.map(scanned(doc.id), codes => ({codes, served: served[doc.id] ?? []}))),
+							Array.takeWhile(Option.isSome),
+							Array.getSomes
 						)
-					)
+						if (ready.length === files.length) return Option.some(choose(ready, ride))
+						if (choose !== boardingCodes) return Option.none()
+						return Option.liftPredicate(boardingCodes(ready, ride), Array.isArrayNonEmpty)
+					})
 				),
 			failure: Option.map(model.failure, failed =>
 				failureAlert({cause: failed.cause, dismiss: dismissed, title: Option.getOrUndefined(failed.title)})
@@ -242,7 +240,7 @@ const Screen = definition.make({
 			likely: pipe(
 				lines,
 				Array.flatMap(Struct.get('rides')),
-				Array.flatMap(ride => Array.filter(readable, doc => doc.rideId === ride.id && HashSet.has(kept, doc.id))),
+				Array.flatMap(ride => Array.filter(readable[ride.id] ?? [], doc => HashSet.has(kept, doc.id))),
 				Array.map(Struct.get('id')),
 				Array.dedupe,
 				Array.take(LIKELY)

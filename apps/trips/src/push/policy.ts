@@ -13,6 +13,7 @@ import {
 	cancelledOf,
 	departureOf,
 	gateAt,
+	isBooked,
 	labelled,
 	line,
 	postOf,
@@ -34,14 +35,15 @@ function stepOf(delay: number, step: number) {
 
 // The news worth a notification, each under a key sent once: disruptions, boarding, the gate or platform, the departure delay of any leg and a moving train's arrival delay, as the provider reports them; a cancellation is the only news a cancelled leg gets.
 export function alertsOf(ride: Ride, now: DateTime.Utc, context: AlertContext) {
-	if (afterArrival(ride, now)) return Array.empty<Alert>()
+	if (!isBooked(ride.reservation) || afterArrival(ride, now)) return Array.empty<Alert>()
 	const title = titleOf(ride)
 	if (cancelledOf(ride)) {
 		return Array.of<Alert>({
 			body: `${routeOf(ride)} at ${clockIn(ride.departs, ride.from.timeZone)}`,
 			category: 'cancelled',
 			title: `${title} is cancelled`,
-			value: Option.none()
+			// A replacement service can keep the old ride id, but has its own departure.
+			value: Option.some(DateTime.formatIso(ride.departs))
 		})
 	}
 	const fresh = reported(ride, now)

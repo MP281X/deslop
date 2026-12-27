@@ -322,9 +322,6 @@ importers:
       '@deslop/runtime':
         specifier: workspace:*
         version: link:../../packages/runtime
-      '@effect/platform-node':
-        specifier: latest
-        version: 4.2.2(effect@4.2.2)(redis@6.4.0)
       '@effect/ui-native':
         specifier: latest
         version: 4.2.2(@voidzero-dev/vite-plus-core@8.4.5000(@types/node@26.6.12)(terser@5.51.4))(effect@4.2.2)(react-native@0.88.2(@babel/core@7.29.21(supports-color@8.1.1))(react@19.3.1)(supports-color@8.1.1))

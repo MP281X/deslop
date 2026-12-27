@@ -53,7 +53,7 @@ actor PendingShares {
     let uploading = ShareAnswer.read(for: body) == nil ? await ShareSessions.shared.hasUpload(id, uploads: queue.uploads) : false
     let answer = ShareAnswer.read(for: body)
     if retrying.contains(id) || (uploading && answer == nil) { return .sending }
-    if let answer, answer.accepted { return .landed(answer.rides) }
+    if let answer, answer.accepted, let rides = answer.rides { return .landed(rides) }
     if let answer, !answer.passing { return .refused(answer.cause) }
     if now.timeIntervalSince(resent[id] ?? .distantPast) > Self.pause {
       Task { try? await send(id) }

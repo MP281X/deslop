@@ -155,7 +155,7 @@ const CHECK_CUTS = {
 }
 
 // The operators cost nothing to ask, so a train has one pace while it is followed.
-export const TRAIN_PACE = Duration.minutes(2)
+const TRAIN_PACE = Duration.minutes(2)
 
 const AFTER_DEPARTURE = Duration.minutes(30)
 
@@ -213,7 +213,14 @@ export function checkEvery(ride: Ride, now: DateTime.Utc) {
 	) {
 		return Option.none<Duration.Duration>()
 	}
-	if (ride.mode === 'train') return Option.some(TRAIN_PACE)
+	if (ride.mode === 'train') {
+		return Option.liftPredicate(TRAIN_PACE, () =>
+			DateTime.between(now, {
+				maximum: DateTime.addDuration(arrivalOf(ride), Duration.minutes(30)),
+				minimum: DateTime.subtractDuration(ride.departs, CHECK_CUTS.near)
+			})
+		)
+	}
 	// Half an hour past its departure time with no word of takeoff, a flight is paced as if in the air.
 	if (
 		Option.contains(state, 'airborne') ||

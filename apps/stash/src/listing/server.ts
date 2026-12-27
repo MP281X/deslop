@@ -1,4 +1,4 @@
-import {Array, Context, Effect, Layer, Option, Schema, Stream, String, Struct, pipe} from 'effect'
+import {Array, Context, DateTime, Effect, Layer, Option, Schema, Stream, String, Struct, pipe} from 'effect'
 
 import {Digest} from 'effect/crypto'
 import {SqlClient, SqlSchema} from 'effect/sql'
@@ -122,7 +122,13 @@ export class Listing extends Context.Service<Listing>()('@deslop/stash/listing/s
 						Stream.changes,
 						Stream.mapError(asStorageNotesError),
 						Stream.withSpan('Notes.page', {attributes: {'rpc.stream': true}})
-					)
+					),
+			widget: Effect.withSpan(
+				Effect.gen(function* () {
+					return yield* asNotesError(queries.widget(DateTime.subtract(yield* DateTime.now, {days: 1})))
+				}),
+				'Listing.widget'
+			)
 		}
 	})
 }) {

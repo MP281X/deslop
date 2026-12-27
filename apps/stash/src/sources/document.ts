@@ -14,6 +14,7 @@ const HALF_PICTURE = /!(?:\[(?:(?!!\[)[^\]])*(?:\](?:\([^)]*)?)?)?$/u
 const PLACED = /!\[(?<label>[^\]]*)\]\(picture:(?<position>\d+)\)/gu
 const TIMED = /^\[(?<minutes>\d+):(?<seconds>\d{2})\]/u
 const WEB = /^https?:\/\//u
+export const AUDIO_SKIPPED = '_The audio was not listened to because of its length or an unknown duration._'
 export const STILLS_MISSING = '_The stills of this video are missing: they could not be fetched._'
 
 // Where a picture comes from: a web address, or bytes Stash made itself, such as a video's still.
@@ -29,19 +30,6 @@ export class Linked extends Schema.Class<Linked, {readonly brand: unique symbol}
 	url: Schema.String
 }) {}
 
-// Every match of a global pattern swapped for what `swap` makes of its groups.
-function replaceMatches(text: string, pattern: RegExp, swap: (groups: Readonly<Record<string, string>>) => string) {
-	const swapped = Array.reduce(
-		Array.fromIterable(String.matchAll(text, pattern)),
-		{from: 0, out: ''},
-		(state, match) => ({
-			from: (match.index ?? 0) + match[0].length,
-			out: `${state.out}${String.slice(text, state.from, match.index)}${swap(match.groups ?? {})}`
-		})
-	)
-	return `${swapped.out}${String.slice(text, swapped.from)}`
-}
-
 // Each web picture of the Markdown becomes `picture:N`, numbered on from `first` in the order they appear, a repeat keeping its number; a picture placed already keeps its number, and one that is no web address keeps only its words.
 export function placePictures(markdown: string, first: number) {
 	const urls = pipe(
@@ -51,9 +39,8 @@ export function placePictures(markdown: string, first: number) {
 		Array.dedupe
 	)
 	return {
-		markdown: replaceMatches(markdown, IMAGE, groups => {
-			const alt = groups['alt'] ?? ''
-			const target = groups['target'] ?? ''
+		// oxlint-disable-next-line effecttsgo/prefer-effect-string -- Effect's replaceAll accepts only constant replacements.
+		markdown: markdown.replaceAll(IMAGE, (_, alt: string, target: string) => {
 			if (String.startsWith(target, 'picture:')) return `![${alt}](${target})`
 			return pipe(
 				urls,
@@ -67,14 +54,12 @@ export function placePictures(markdown: string, first: number) {
 
 // Each `picture:N` takes the number its picture kept, or leaves only its words when the picture was not kept.
 export function renumberPictures(markdown: string, numbers: readonly Option.Option<number>[]) {
-	return replaceMatches(markdown, PLACED, groups =>
+	// oxlint-disable-next-line effecttsgo/prefer-effect-string -- Each match has its own new number.
+	return markdown.replaceAll(PLACED, (_, label: string, position: string) =>
 		pipe(
-			Number.parse(groups['position'] ?? ''),
+			Number.parse(position),
 			Option.flatMap(old => Option.flatten(Option.fromUndefinedOr(numbers[old]))),
-			Option.match({
-				onNone: () => groups['label'] ?? '',
-				onSome: kept => `![${groups['label'] ?? ''}](picture:${kept})`
-			})
+			Option.match({onNone: () => label, onSome: kept => `![${label}](picture:${kept})`})
 		)
 	)
 }

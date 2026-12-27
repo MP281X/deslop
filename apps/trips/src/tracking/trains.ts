@@ -17,7 +17,7 @@ import {DateTimeUtcFromFiniteMillis} from '@deslop/runtime/shared/time'
 
 import {RideTracking, nonBlank} from '#rides/contract.ts'
 import type {Ride} from '#rides/contract.ts'
-import {arrivalOf, cancelledOf, localDate, wallTime} from '#rides/shared.ts'
+import {localDate, wallTime} from '#rides/shared.ts'
 
 const ROME = 'Europe/Rome'
 // Only whole platforms are numeric. A suffix such as 1A distinguishes a different platform.
@@ -367,18 +367,6 @@ export function italoTracking(answer: Italo, train: Ride, now: DateTime.Utc) {
 					})
 				})
 			)
-		})
-	)
-}
-
-// A train is followed on its travel day only, from three hours before it leaves to half an hour after it arrives.
-export function followed(train: Ride, now: DateTime.Utc) {
-	return (
-		train.mode === 'train' &&
-		!cancelledOf(train) &&
-		DateTime.between(now, {
-			maximum: DateTime.addDuration(arrivalOf(train), Duration.minutes(30)),
-			minimum: DateTime.subtractDuration(train.departs, Duration.hours(3))
 		})
 	)
 }

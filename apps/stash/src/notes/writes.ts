@@ -1,5 +1,5 @@
 import type {Cause, PlatformError, SchemaIssue} from 'effect'
-import {Array, Clock, DateTime, Effect, Option, Queue, Schema, Struct, flow, pipe} from 'effect'
+import {Array, Clock, Effect, Option, Queue, Schema, Struct, flow, pipe} from 'effect'
 
 import {Reactivity} from 'effect/reactivity'
 import type {SqlClient, SqlError} from 'effect/sql'
@@ -10,8 +10,7 @@ import {wordsWith} from './changes.ts'
 import {Note, NoteAnswer, NoteId, NoteTag, NotesError, RetiredNote, Tag} from './contract.ts'
 import type {Folder, Capture, Failure, Organization} from './contract.ts'
 import {indexNotes} from './migrations.ts'
-import type {Staged} from './pictures.ts'
-import {pictureRows} from './pictures.ts'
+import type {Staged, pictureRows} from './pictures.ts'
 import type {Runs} from './runs.ts'
 
 const CHANGED = {notes: []}
@@ -33,7 +32,11 @@ export function asStorageNotesError(
 export const asNotesError = Effect.mapError(asStorageNotesError)
 
 // The notes' rows and files, and what keeps them in step: the writes of a capture, an upload, a removal and each step of organizing, and the queue of notes to read.
-export const noteWrites = Effect.fnUntraced(function* (sql: SqlClient.SqlClient, runs: Runs['Service']) {
+export const noteWrites = Effect.fnUntraced(function* (
+	sql: SqlClient.SqlClient,
+	runs: Runs['Service'],
+	pictures: ReturnType<typeof pictureRows>
+) {
 	function reindex(id: NoteId) {
 		return indexNotes(sql, sql`id = ${id}`)
 	}
@@ -70,25 +73,10 @@ export const noteWrites = Effect.fnUntraced(function* (sql: SqlClient.SqlClient,
 		Result: Tag,
 		execute: () => sql`SELECT * FROM ${sql(Tag.table)} ORDER BY rowid`
 	})
-	const pictures = pictureRows(sql)
 	const insertNoteTags = SqlSchema.void({
 		Request: Schema.NonEmptyArray(NoteTag.insert),
 		execute: rows => sql`INSERT INTO ${sql(NoteTag.table)} ${sql.insert(rows)}`
 	})
-	// Pages take the lessons read after their last write. A read stamped inside its own transaction, later than every read already stored, cannot land behind a page that has moved on.
-	const latestRead = SqlSchema.findOne({
-		Request: Schema.Void,
-		Result: Schema.Struct({readAt: Schema.OptionFromNullOr(Schema.DateTimeUtcFromMillis)}),
-		execute: () =>
-			sql`SELECT max(stamp) AS readAt FROM (SELECT max(readAt) AS stamp FROM notes UNION ALL SELECT max(writtenAt) FROM tags)`
-	})
-	const nextReadAt = Effect.gen(function* () {
-		const now = yield* DateTime.now
-		const last = (yield* latestRead()).readAt
-		if (Option.isNone(last)) return now
-		return DateTime.max(now, DateTime.add(last.value, {milliseconds: 1}))
-	})
-
 	const findNote = flow(
 		SqlSchema.findOneOption({
 			Request: NoteId,
@@ -103,9 +91,7 @@ export const noteWrites = Effect.fnUntraced(function* (sql: SqlClient.SqlClient,
 			retries = CASE WHEN ${options.counted ? 1 : 0} THEN retries + 1 ELSE 0 END WHERE id = ${id}`
 	}
 	const updateRead = SqlSchema.void({
-		Request: Note.update.mapFields(
-			Struct.pick(['author', 'document', 'id', 'lessons', 'note', 'readAt', 'summary', 'title'])
-		),
+		Request: Note.update.mapFields(Struct.pick(['author', 'document', 'id', 'lessons', 'note', 'summary', 'title'])),
 		execute: row => sql`UPDATE notes SET ${sql.update(row, ['id'])}, status = 'ready', issue = NULL, failure = NULL,
 			retries = 0, retryAt = NULL WHERE id = ${row.id}`
 	})
@@ -131,12 +117,11 @@ export const noteWrites = Effect.fnUntraced(function* (sql: SqlClient.SqlClient,
 		return true
 	}, Reactivity.mutation(CHANGED))
 
-	// What the organizer made of a note, filed under its tags. Its rules wait for the pages of those to take them.
+	// What the organizer made of a note, filed under its tags.
 	const settle = Effect.fnUntraced(function* (
 		read: {author: Option.Option<string>; document: Option.Option<string>; id: NoteId},
 		organization: Organization
 	) {
-		const readAt = yield* asNotesError(nextReadAt)
 		yield* sql`DELETE FROM ${sql(NoteTag.table)} WHERE noteId = ${read.id}`
 		yield* Array.match(organization.tags, {
 			onEmpty: () => Effect.void,
@@ -146,8 +131,7 @@ export const noteWrites = Effect.fnUntraced(function* (sql: SqlClient.SqlClient,
 			...Struct.pick(organization, ['summary', 'title']),
 			...Struct.pick(read, ['author', 'document', 'id']),
 			lessons: Option.some(organization.lessons),
-			note: Option.some(organization.note),
-			readAt: Option.some(readAt)
+			note: Option.some(organization.note)
 		})
 		yield* reindex(read.id)
 		// Saved, the note needs none of the answers it was made from.
@@ -175,17 +159,6 @@ export const noteWrites = Effect.fnUntraced(function* (sql: SqlClient.SqlClient,
 			input.organization
 		)
 		return previous
-	}, Reactivity.mutation(CHANGED))
-
-	// The note of one read before Stash wrote any, its page as it was. One read again or deleted meanwhile is left alone.
-	const writeAgain = Effect.fnUntraced(function* (
-		id: NoteId,
-		input: {organization: Organization; shapes: readonly Option.Option<number>[]}
-	) {
-		const note = Option.getOrUndefined(yield* findNote(id))
-		if (note?.status !== 'ready' || Option.isSome(note.note)) return
-		yield* pictures.measure(id, input.shapes)
-		yield* settle(note, input.organization)
 	}, Reactivity.mutation(CHANGED))
 
 	return {
@@ -226,12 +199,7 @@ export const noteWrites = Effect.fnUntraced(function* (sql: SqlClient.SqlClient,
 				Reactivity.mutation(CHANGED)
 			)
 		}),
-		// An old note the AI could not write keeps what it has; after three times it is left so.
-		leaveUnwritten: Effect.fnUntraced(function* (id: NoteId) {
-			yield* sql`UPDATE notes SET retries = retries + 1 WHERE id = ${id} AND status = 'ready' AND note IS NULL`
-		}, Reactivity.mutation(CHANGED)),
 		listTags,
-		pictures,
 		// The note read whole lands together or not at all, and watchers hear of it once it commits; a note removed meanwhile stays removed.
 		read: (id: NoteId, input: Parameters<typeof writeRead>[1]) =>
 			pipe(writeRead(id, input), sql.withTransaction, asNotesError),
@@ -246,8 +214,6 @@ export const noteWrites = Effect.fnUntraced(function* (sql: SqlClient.SqlClient,
 			yield* restart(id, options)
 			yield* organizeLater(id)
 		}, Reactivity.mutation(CHANGED)),
-		rewrite: (id: NoteId, input: Parameters<typeof writeAgain>[1]) =>
-			pipe(writeAgain(id, input), sql.withTransaction, asNotesError),
 		share
 	}
 })
