@@ -178,5 +178,13 @@ export const migrations = {
 			SELECT DISTINCT started.quarter + near.value FROM started CROSS JOIN json_each('[-4,-3,-2,-1,0,1,2,3,4]') AS near
 			WHERE started.quarter + near.value BETWEEN (SELECT min(quarter) FROM started) AND (SELECT max(quarter) FROM started)
 		`
+	}),
+	// Only the rare trace with an early child needs to widen a step search beyond its cutoff.
+	'0023_early_children': Effect.gen(function* () {
+		const sql = yield* SqlClient.SqlClient
+		yield* sql`ALTER TABLE traces ADD COLUMN early REAL`
+		yield* sql`UPDATE traces SET early = (SELECT min(start) FROM spans WHERE trace = traces.id)
+			WHERE EXISTS (SELECT 1 FROM spans WHERE trace = traces.id AND start < traces.start)`
+		yield* sql`CREATE INDEX traces_by_early ON traces (early, start) WHERE early IS NOT NULL`
 	})
 }

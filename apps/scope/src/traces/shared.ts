@@ -38,21 +38,8 @@ export function outcomeOf(trace: TraceTree) {
 		return Option.flatMap(locator, found => Array.findFirst(own, span => SpanLocator.same(span, found)))
 	}
 	const root = Option.orElse(ownAt(trace.root), () => Array.head(own))
-	const from = Option.match(root, {onNone: () => Duration.zero, onSome: Struct.get('offsetMs')})
-	const end = Option.match(root, {
-		onNone: () => Duration.zero,
-		onSome: span => Duration.sum(span.offsetMs, span.duration)
-	})
-	// Over when its work is, not when a subscription it opened closes, unless it is one itself.
-	const work = Array.filter(own, span => !span.streamed)
 	return {
-		// What was under way when the run itself ended, as its row counts it.
-		duration: pipe(
-			Array.isArrayEmpty(work) ? own : work,
-			Array.filter(span => Duration.isLessThanOrEqualTo(span.offsetMs, end)),
-			Array.reduce(from, (last, span) => Duration.max(last, Duration.sum(span.offsetMs, span.duration))),
-			Duration.subtract(from)
-		),
+		duration: trace.duration,
 		ended: Option.map(root, span => {
 			if (Option.isSome(ownAt(trace.failure))) return 'failed' as const
 			return span.status === 'denied' ? ('denied' as const) : ('passed' as const)

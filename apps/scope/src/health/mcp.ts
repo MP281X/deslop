@@ -1,8 +1,9 @@
-import {Array, Effect, Function, HashSet, Option, Schema, Struct, pipe} from 'effect'
+import {Array, Effect, Function, Option, Ref, Schema, Struct, pipe} from 'effect'
 
 import {Tool} from 'effect/ai'
 
-import {Tile, TileId, Wall} from '@deslop/components/wall'
+import {Tile, Wall} from '@deslop/components/wall'
+import {Picture} from '@deslop/runtime/server/mcp'
 import {renderMcp, viewed} from '@deslop/runtime/server/mcp-app'
 
 import {AppChoice} from './contract.ts'
@@ -45,29 +46,28 @@ export const healthToolHandlers = healthTools.toLayer(
 	Effect.gen(function* () {
 		const health = yield* Health
 		return healthTools.of({
-			check_apps: input =>
-				Effect.map(health.newest, found => ({
-					apps: pipe(
-						found,
-						Array.sortWith(Struct.get('tile'), Tile.byNeed),
-						Array.filter(each =>
-							Option.match(input.app, {onNone: Function.constTrue, onSome: app => app === each.app})
-						),
-						Array.map(each =>
-							AppAnswer.make({
-								...Struct.pick(each.tile, ['cause', 'facts', 'figure', 'health', 'words']),
-								...Struct.pick(each, ['app', 'lastEvent', 'release', 'trace'])
-							})
-						)
+			check_apps: Effect.fnUntraced(function* (input) {
+				const found = yield* health.newest
+				const shown = pipe(
+					found.apps,
+					Array.filter(each => Option.match(input.app, {onNone: Function.constTrue, onSome: app => app === each.app})),
+					Array.sortWith(Struct.get('tile'), Tile.byNeed)
+				)
+				const wall = Wall.make({squares: found.squares, tiles: Array.map(shown, Struct.get('tile'))})
+				yield* Ref.set(
+					yield* Picture,
+					renderMcp(h => appsView(h, wall))
+				)
+				return {
+					apps: Array.map(shown, each =>
+						AppAnswer.make({
+							...Struct.pick(each.tile, ['cause', 'facts', 'figure', 'health', 'words']),
+							...Struct.pick(each, ['app', 'lastEvent', 'release', 'trace'])
+						})
 					)
-				})),
-			// The card draws its apps from the wall, for the squares the answer leaves out.
-			check_apps_view: input =>
-				Effect.flatMap(health.wall, wall => {
-					const told = HashSet.fromIterable(Array.map(input.result.apps, found => TileId.make(found.app)))
-					const tiles = Array.filter(wall.tiles, tile => HashSet.has(told, tile.id))
-					return renderMcp(h => appsView(h, Wall.make({squares: wall.squares, tiles})))
-				})
+				}
+			}),
+			check_apps_view: () => Effect.flatten(Effect.flatMap(Picture, Ref.get))
 		})
 	})
 )

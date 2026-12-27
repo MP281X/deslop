@@ -224,28 +224,23 @@ it.layer(layer)(test =>
 	)
 )
 
-const slowFailures = Effect.fnUntraced(function* (minute: number, offset: number) {
-	const start = minute * 60_000
-	return yield* Schema.decodeEffect(TracesWire)({
-		resourceSpans: [
-			{
-				resource: {attributes: [{key: 'service.name', value: {stringValue: '@deslop/stash-server'}}]},
-				scopeSpans: [
-					{
-						spans: Array.map(Array.range(1, 3), index => ({
-							endTimeUnixNano: `${(start + 2000) * 1_000_000}`,
-							name: 'Read',
-							spanId: '1111111111111111',
-							startTimeUnixNano: `${start * 1_000_000}`,
-							status: {code: 2},
-							traceId: String.padStart(`${offset + index}`, 32, '0')
-						}))
-					}
-				]
-			}
-		]
-	})
-})
+function exported(spans: readonly unknown[], service = '@deslop/stash-server', version = '0.1.1', runtime = 'unknown') {
+	return {
+		resource: {
+			attributes: [
+				{key: 'service.name', value: {stringValue: service}},
+				{key: 'service.version', value: {stringValue: version}},
+				{key: 'scope.runtime', value: {stringValue: runtime}}
+			]
+		},
+		scopeSpans: [{spans}]
+	}
+}
+
+function slowFailures(minute: number, offset: number) {
+	const spans = Array.map(Array.range(1, 3), index => minuteRun(minute, 'Read', 2, offset + index))
+	return Schema.decodeUnknownEffect(TracesWire)({resourceSpans: [exported(spans)]})
+}
 
 // What each route's notices say, by id, level and title.
 const noticesNow = pipe(
@@ -288,26 +283,16 @@ it.layer(layer)(test =>
 
 // Failed runs of one route of Stash, each starting at its millisecond.
 const failuresAt = Effect.fnUntraced(function* (name: string, starts: readonly number[]) {
+	const spans = Array.map(starts, (start, index) => ({
+		endTimeUnixNano: `${(start + 1000) * 1_000_000}`,
+		name,
+		spanId: '1111111111111111',
+		startTimeUnixNano: `${start * 1_000_000}`,
+		status: {code: 2},
+		traceId: String.padStart(`${name.length}${index}${start}`, 32, '0')
+	}))
 	yield* (yield* Ingestion).ingestTraces(
-		yield* Schema.decodeEffect(TracesWire)({
-			resourceSpans: [
-				{
-					resource: {attributes: [{key: 'service.name', value: {stringValue: '@deslop/stash-server'}}]},
-					scopeSpans: [
-						{
-							spans: Array.map(starts, (start, index) => ({
-								endTimeUnixNano: `${(start + 1000) * 1_000_000}`,
-								name,
-								spanId: '1111111111111111',
-								startTimeUnixNano: `${start * 1_000_000}`,
-								status: {code: 2},
-								traceId: String.padStart(`${name.length}${index}${start}`, 32, '0')
-							}))
-						}
-					]
-				}
-			]
-		}),
+		yield* Schema.decodeUnknownEffect(TracesWire)({resourceSpans: [exported(spans)]}),
 		'identified'
 	)
 })
@@ -358,7 +343,7 @@ it.layer(layer)(test =>
 	)
 )
 
-// Runs of one route of Signal in a release, each with the one step it took, failed or not.
+// One route, whose step runs in the given release of Signal.
 const stepsRun = Effect.fnUntraced(function* (
 	version: string,
 	starts: readonly number[],
@@ -367,56 +352,42 @@ const stepsRun = Effect.fnUntraced(function* (
 		readonly dropped?: boolean
 		readonly failed: boolean
 		readonly name: string
+		readonly root?: string
+		readonly runtime?: string
 		// Another step beside it, which ends the same and comes first.
 		readonly sibling?: string
 		readonly unknown?: boolean
 	}
 ) {
+	const runs = Array.map(starts, start => ({
+		endTimeUnixNano: `${(start + 1000) * 1_000_000}`,
+		startTimeUnixNano: `${start * 1_000_000}`,
+		status: {code: step.failed ? 2 : 0},
+		traceId: String.padStart(`${start}`, 32, '0')
+	}))
+	const roots = Array.map(runs, run => ({
+		...run,
+		attributes: step.dropped === true ? [{key: 'quiet.dropped', value: {boolValue: true}}] : [],
+		name: 'GET /*',
+		spanId: '1111111111111111'
+	}))
+	const children = Array.flatMap(runs, run => {
+		const child = {...run, parentSpanId: '1111111111111111'}
+		return [
+			...Array.map(Array.fromNullishOr(step.sibling), name => ({...child, name, spanId: '3333333333333333'})),
+			{
+				...child,
+				attributes: step.denied === true ? [{key: 'http.response.status_code', value: {intValue: 401}}] : [],
+				name: step.name,
+				spanId: '2222222222222222'
+			}
+		]
+	})
 	yield* (yield* Ingestion).ingestTraces(
-		yield* Schema.decodeEffect(TracesWire)({
+		yield* Schema.decodeUnknownEffect(TracesWire)({
 			resourceSpans: [
-				{
-					resource: {
-						attributes: [
-							{key: 'service.name', value: {stringValue: '@deslop/signal-server'}},
-							{key: 'service.version', value: {stringValue: version}}
-						]
-					},
-					scopeSpans: [
-						{
-							spans: Array.flatMap(starts, start => {
-								const shared = {
-									endTimeUnixNano: `${(start + 1000) * 1_000_000}`,
-									startTimeUnixNano: `${start * 1_000_000}`,
-									status: {code: step.failed ? 2 : 0},
-									traceId: String.padStart(`${start}`, 32, '0')
-								}
-								return [
-									{
-										...shared,
-										attributes: step.dropped === true ? [{key: 'quiet.dropped', value: {boolValue: true}}] : [],
-										name: 'GET /*',
-										spanId: '1111111111111111'
-									},
-									...Array.map(Array.fromNullishOr(step.sibling), name => ({
-										...shared,
-										name,
-										parentSpanId: '1111111111111111',
-										spanId: '3333333333333333'
-									})),
-									{
-										...shared,
-										attributes:
-											step.denied === true ? [{key: 'http.response.status_code', value: {intValue: 401}}] : [],
-										name: step.name,
-										parentSpanId: '1111111111111111',
-										spanId: '2222222222222222'
-									}
-								]
-							})
-						}
-					]
-				}
+				exported(roots, step.root ?? '@deslop/gateway-server', '0.1.42', step.runtime),
+				exported(children, '@deslop/signal-server', version)
 			]
 		}),
 		step.unknown === true ? 'anonymous' : 'identified'
@@ -436,6 +407,9 @@ it.layer(layer)(test =>
 			yield* stepsRun('0.1.2', [10 * minute, 11 * minute, 12 * minute], {failed: true, name: 'Pages.read'})
 			const standing = {failingSpan: Option.some('Pages.read'), failures: 3, solved: false}
 			assert.deepStrictEqual(yield* solved, [standing])
+			assert.deepStrictEqual((yield* readIncidents).incidents[0]?.version, Option.some('0.1.2'))
+			yield* stepsRun('0.1.10', [50 * minute], {failed: false, name: 'Pages.read', root: '@deslop/trips-server'})
+			yield* stepsRun('0.1.10', [55 * minute], {failed: false, name: 'Pages.read', runtime: 'web'})
 			// The same release again, an older one first heard of now, another step, a refusal, somebody nobody knows, and a failure.
 			yield* stepsRun('0.1.2', [60 * minute], {failed: false, name: 'Pages.read'})
 			yield* stepsRun('0.1.0', [70 * minute], {failed: false, name: 'Pages.read'})
@@ -652,14 +626,7 @@ it.layer(layer)(test =>
 				{...minuteRun(90, 'sparse', 0, 31), endTimeUnixNano: '5430000000000'}
 			]
 			yield* ingestion.ingestTraces(
-				yield* Schema.decodeEffect(TracesWire)({
-					resourceSpans: [
-						{
-							resource: {attributes: [{key: 'service.name', value: {stringValue: '@deslop/stash-server'}}]},
-							scopeSpans: [{spans}]
-						}
-					]
-				}),
+				yield* Schema.decodeUnknownEffect(TracesWire)({resourceSpans: [exported(spans)]}),
 				'identified'
 			)
 			assert.deepStrictEqual(

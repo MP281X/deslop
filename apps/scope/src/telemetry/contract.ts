@@ -109,6 +109,7 @@ export class StoredStatement extends Model.Class<StoredStatement>('StoredStateme
 export class StoredTrace extends Model.Class<StoredTrace>('StoredTrace')({
 	broken: Model.FieldOption(Schema.Uint8Array),
 	duration: Schema.DurationFromMillis,
+	early: Model.FieldOption(DateTimeUtcFromFiniteMillis),
 	// Neither written nor read: dropping it rewrites every trace, which outlasts the time an update has to answer.
 	end: DateTimeUtcFromFiniteMillis,
 	id: Schema.Int,
@@ -244,6 +245,7 @@ export class TraceSpan extends Schema.Class<TraceSpan, {readonly brand: unique s
 }) {}
 
 export class TraceTree extends Schema.Class<TraceTree, {readonly brand: unique symbol}>('scope/TraceTree')({
+	duration: StoredTrace.fields.duration,
 	failure: Schema.OptionFromOptionalKey(SpanLocator),
 	id: TraceId,
 	omitted: Schema.Natural.pipe(Schema.withConstructorDefault(Effect.succeed(0))),
