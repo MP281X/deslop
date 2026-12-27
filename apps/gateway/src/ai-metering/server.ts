@@ -35,11 +35,11 @@ export class AiMetering extends Context.Service<AiMetering>()('@deslop/gateway/a
 			Request: Schema.Struct({end: Schema.Int, hours: Schema.Int, owner: AiCall.fields.owner, start: Schema.Int}),
 			Result: AiHour,
 			execute: query => sql`
-				SELECT min(${Number.decrement(query.hours)}, CAST((${query.end} - at) / ${HOUR} AS INTEGER)) AS ago, app, model, provider, count(*) AS calls,
+				SELECT min(${Number.decrement(query.hours)}, CAST((${query.end} - at) / ${HOUR} AS INTEGER)) AS ago, app, model, provider, keyId, count(*) AS calls,
 					total(costUsd) AS costUsd, max(costUncertain) AS costUncertain, total(tokens) AS tokens, max(tokensUncertain) AS tokensUncertain
 				FROM ${sql(AiCall.table)}
 				WHERE owner = ${query.owner} AND at BETWEEN ${query.start} AND ${query.end}
-				GROUP BY 1, app, model, provider ORDER BY 1, app, model, provider
+				GROUP BY 1, app, model, provider, keyId ORDER BY 1, app, model, provider, keyId
 			`
 		})
 		// Thirty days is the furthest anything reads; the at index keeps it a range read.

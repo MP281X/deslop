@@ -166,10 +166,10 @@ it.layer(layer)(test =>
 
 			yield* TestClock.adjust('1 second')
 			const glanced = yield* Effect.flatMap(sessions.current(first, 'glance'), Effect.fromOption)
-			assert.deepStrictEqual(glanced.lastSeenAt, DateTime.makeUnsafe(0))
+			assert.deepStrictEqual(glanced.expiresAt, DateTime.add(glanced.createdAt, {days: 30}))
 			const verified = yield* Effect.flatMap(sessions.current(first, 'verify'), Effect.fromOption)
 			assert.deepStrictEqual(verified.lastActivityAt, Option.some(DateTime.makeUnsafe(0)))
-			assert.deepStrictEqual(verified.lastSeenAt, DateTime.makeUnsafe(1001))
+			assert.deepStrictEqual(verified.expiresAt, DateTime.add(verified.createdAt, {days: 30, milliseconds: 1001}))
 
 			yield* TestClock.adjust('1 second')
 			assert.isTrue(Option.isSome(yield* sessions.current(first, 'use')))
@@ -192,7 +192,7 @@ it.layer(layer)(test =>
 			// Every session last seen a millisecond short of thirty days earlier.
 			yield* SqlClient.SqlClient.use(
 				sql =>
-					sql`UPDATE ${sql(CookieSession.table)} SET lastSeenAt = lastSeenAt - ${Number.decrement(Duration.toMillis(Duration.days(30)))}`
+					sql`UPDATE ${sql(CookieSession.table)} SET expiresAt = expiresAt - ${Number.decrement(Duration.toMillis(Duration.days(30)))}`
 			)
 			assert.lengthOf(yield* list, 1)
 			yield* TestClock.adjust(Duration.millis(1))

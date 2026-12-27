@@ -1,11 +1,26 @@
-import {Context, DateTime, Duration, Effect, Layer, Option} from 'effect'
+import {
+	Array,
+	Context,
+	DateTime,
+	Duration,
+	Effect,
+	HashSet,
+	Layer,
+	Option,
+	Predicate,
+	Struct,
+	SynchronizedRef
+} from 'effect'
 
 import {SqlClient} from 'effect/sql'
 
 import {everySoOften} from '@deslop/runtime/server/rounds'
 
-import type {LogsRequest, Origin, TracesRequest} from './contract.ts'
+import {Origin} from './contract.ts'
+import type {LogsRequest, TracesRequest} from './contract.ts'
 import {logsOf, spansOf} from './otlp.ts'
+import {sample} from './sampling.ts'
+import type {Step, Trace} from './sampling.ts'
 import {ingestionStore} from './storage.ts'
 
 import {Telemetry, asTelemetryError} from '#telemetry/server.ts'
@@ -19,6 +34,7 @@ export class Ingestion extends Context.Service<Ingestion>()('@deslop/scope/inges
 	make: Effect.gen(function* () {
 		const sql = yield* SqlClient.SqlClient
 		const store = ingestionStore(sql)
+		const window = yield* SynchronizedRef.make<readonly Trace[]>([])
 
 		// Live pages include rows, indexes and search. Enforce the disk guard in the export transaction before acknowledging.
 		// Answers whether anything had to go before its time, which is news; what expires is not.
@@ -51,6 +67,34 @@ export class Ingestion extends Context.Service<Ingestion>()('@deslop/scope/inges
 			}).pipe(Effect.andThen(sql.withTransaction(boundSize)), asTelemetryError)
 		).pipe(Effect.delay('30 seconds'), Effect.forkScoped)
 
+		const save = Effect.fnUntraced(function* (saved: readonly Step[], receivedAt: DateTime.Utc) {
+			const groups = Array.groupBy(saved, Struct.get('origin'))
+			for (const origin of Origin.literals) {
+				const group = groups[origin]
+				if (Predicate.isNotUndefined(group)) {
+					yield* store.saveExport({
+						identified: origin !== 'anonymous',
+						links: Array.flatMap(group, Struct.get('links')),
+						receivedAt,
+						spans: Array.map(group, Struct.get('span'))
+					})
+				}
+			}
+			yield* boundSize
+		}, sql.withTransaction)
+
+		const accept = Effect.fnUntraced(function* (
+			previous: readonly Trace[],
+			records: ReturnType<typeof spansOf>,
+			origin: Origin,
+			receivedAt: DateTime.Utc
+		) {
+			const stored = yield* store.kept(Array.dedupe(Array.map(records, record => record.span.traceId)))
+			const result = sample(previous, records, origin, HashSet.fromIterable(Array.map(stored, Struct.get('id'))))
+			if (Array.isReadonlyArrayNonEmpty(result.saved)) yield* save(result.saved, receivedAt)
+			return result.next
+		})
+
 		return {
 			ingestLogs: Effect.fn('Ingestion.ingestLogs')(
 				function* (payload: LogsRequest) {
@@ -61,15 +105,11 @@ export class Ingestion extends Context.Service<Ingestion>()('@deslop/scope/inges
 				sql.withTransaction,
 				asTelemetryError
 			),
-			ingestTraces: Effect.fn('Ingestion.ingestTraces')(
-				function* (payload: TracesRequest, origin: Origin) {
-					const receivedAt = yield* DateTime.now
-					yield* store.saveExport({identified: origin !== 'anonymous', receivedAt, ...spansOf(payload, receivedAt)})
-					yield* boundSize
-				},
-				sql.withTransaction,
-				asTelemetryError
-			)
+			ingestTraces: Effect.fn('Ingestion.ingestTraces')(function* (payload: TracesRequest, origin: Origin) {
+				const receivedAt = yield* DateTime.now
+				const records = spansOf(payload, receivedAt)
+				yield* SynchronizedRef.updateEffect(window, previous => accept(previous, records, origin, receivedAt))
+			}, asTelemetryError)
 		}
 	})
 }) {

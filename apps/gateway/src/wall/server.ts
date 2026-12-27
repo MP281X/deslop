@@ -28,7 +28,7 @@ import {WallError} from '@deslop/runtime/shared/wall'
 import {appTiles} from './apps.ts'
 import {deviceTiles} from './devices.ts'
 import {keyTiles} from './keys.ts'
-import {MONTH_HOURS, isToday, spendText} from './shared.ts'
+import {MONTH_HOURS, inLastDay, spendText} from './shared.ts'
 
 import {UseSum} from '#ai-metering/contract.ts'
 import {AiMetering} from '#ai-metering/server.ts'
@@ -160,7 +160,7 @@ export class GatewayWall extends Context.Service<GatewayWall>()('@deslop/gateway
 				const apps = appTiles(found.calls, found.now)
 				return figureWidget(
 					[...apps, ...keyTiles(found.keys, found.calls, found.now)],
-					{figure: spendText(UseSum.combineAll(Array.filter(found.calls, isToday))), words: 'today'},
+					{figure: spendText(UseSum.combineAll(Array.filter(found.calls, inLastDay))), words: '24h'},
 					dayBeats(apps)
 				)
 			})

@@ -3,6 +3,7 @@ import {
 	Context,
 	DateTime,
 	Duration,
+	Exit,
 	Effect,
 	Function,
 	Layer,
@@ -14,7 +15,6 @@ import {
 	Struct,
 	pipe
 } from 'effect'
-import type {Exit} from 'effect'
 
 import {SecureRandom} from 'effect/crypto'
 import {FetchHttpClient, HttpClient, HttpClientRequest, HttpServerRequest, HttpServerResponse} from 'effect/http'
@@ -155,7 +155,14 @@ export class AiProxy extends Context.Service<AiProxy>()('@deslop/gateway/ai-prox
 				)
 			)
 			if (Option.isNone(use)) return
-			yield* metering.record({...use.value, app, at, owner: key.owner, provider: Option.some(key.provider)})
+			yield* metering.record({
+				...use.value,
+				app,
+				at,
+				keyId: Option.some(key.keyId),
+				owner: key.owner,
+				provider: Option.some(key.provider)
+			})
 		})
 		return {
 			// One read of the person's keys.
@@ -182,7 +189,7 @@ export class AiProxy extends Context.Service<AiProxy>()('@deslop/gateway/ai-prox
 						return failure(`Save your ${PROVIDERS[call.provider].name} key in Gateway`, 402)
 					}
 					const secret = Redacted.value(key.secret)
-					const answer = yield* pipe(
+					const headers = pipe(
 						HttpClientRequest.post(String.replace(rest, call.path, call.url), {
 							headers: {
 								...Struct.pick(request.headers, SENT),
@@ -196,23 +203,32 @@ export class AiProxy extends Context.Service<AiProxy>()('@deslop/gateway/ai-prox
 						withOutcome,
 						Effect.withSpan('AiProxy.headers', {attributes: {provider: call.provider}})
 					)
-					const taken = isTaken(answer.status)
 					const kept = {...Struct.pick(key, ['keyId', 'owner', 'provider']), at}
-					if (taken) yield* mark({...kept, status: answer.status})
-					// These say all by their status, so a body that never comes hides nothing.
-					const text = yield* Schema.is(AccountRefusal)(answer.status)
-						? Effect.succeed('')
-						: pipe(
-								answer.text,
-								Effect.timeout(ANSWER_DEADLINE),
-								Effect.onExit(exit => (taken ? count(key, app, at, exit) : Effect.void))
-							)
-					const refusal = taken ? Option.none() : refusalOf(answer.status, text)
+					// Install the count before even marking the key. Both network waits still stop with the caller.
+					const response = yield* Effect.acquireUseRelease(
+						Effect.interruptible(headers),
+						Effect.fnUntraced(function* (answer) {
+							if (isTaken(answer.status)) yield* mark({...kept, status: answer.status})
+							// These say all by their status, so a body that never comes hides nothing.
+							const text = yield* Schema.is(AccountRefusal)(answer.status)
+								? Effect.succeed('')
+								: Effect.timeout(answer.text, ANSWER_DEADLINE)
+							return {answer, text}
+						}),
+						(answer, exit) =>
+							isTaken(answer.status) ? count(key, app, at, Exit.map(exit, Struct.get('text'))) : Effect.void
+					)
+					const refusal = isTaken(response.answer.status)
+						? Option.none()
+						: refusalOf(response.answer.status, response.text)
 					if (Option.isSome(refusal)) {
 						yield* mark({...kept, status: refusal.value})
 						return failure(REFUSALS[refusal.value].cause(PROVIDERS[call.provider].name), refusal.value)
 					}
-					return HttpServerResponse.text(text, {headers: Struct.pick(answer.headers, HEARD), status: answer.status})
+					return HttpServerResponse.text(response.text, {
+						headers: Struct.pick(response.answer.headers, HEARD),
+						status: response.answer.status
+					})
 				},
 				Effect.scoped,
 				Effect.catchTags({

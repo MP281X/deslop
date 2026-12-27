@@ -30,8 +30,10 @@ export const NoteCall = Context.Reference<Option.Option<(call: ReadCall) => void
 export const layerRpcStream = Layer.succeed(
 	RpcStream,
 	RpcStream.of((effect, options) => {
-		if (!RpcSchema.isStreamSchema(options.rpc.successSchema)) return withOutcome(effect)
-		return Effect.andThen(Effect.annotateCurrentSpan('rpc.stream', true), effect)
+		// Identify work inside even a still-open server call, whose own span may end days later.
+		const work = Effect.annotateSpans(effect, 'server.rpc', true)
+		if (!RpcSchema.isStreamSchema(options.rpc.successSchema)) return withOutcome(work)
+		return Effect.andThen(Effect.annotateCurrentSpan('rpc.stream', true), work)
 	})
 )
 

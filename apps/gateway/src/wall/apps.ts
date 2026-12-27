@@ -5,7 +5,7 @@ import {APP_NAMES} from '@deslop/components/apps'
 import {appTitle} from '@deslop/components/components'
 import {HOURS, Tile, TileId, TileMark} from '@deslop/components/wall'
 
-import {byApp, byModel, dayOf, isFree, isToday, monthOf, partsOf, spendText} from './shared.ts'
+import {byApp, byModel, dayOf, isFree, inLastDay, monthOf, partsOf, spendText} from './shared.ts'
 
 import {UseSum} from '#ai-metering/contract.ts'
 import type {AiHour} from '#ai-metering/contract.ts'
@@ -25,35 +25,50 @@ export function appFace(name: string) {
 	}
 }
 
+// The same comparison drives the wall and the alert, without drawing a wall to send one.
+export function spendOf(calls: readonly AiHour[]) {
+	const [latest, earlier] = Array.partition(calls, Filter.fromPredicate(inLastDay))
+	const day = UseSum.combineAll(latest)
+	const days = Array.reduce(earlier, 0, (most, call) => Number.max(most, Math.floor(call.ago / HOURS)))
+	// How many times its usual day the last one cost.
+	const times = pipe(
+		day.costUsd * days,
+		Number.divide(UseSum.combineAll(earlier).costUsd),
+		Option.filter(() => days >= ODD.days)
+	)
+	const odd = Option.match(times, {
+		onNone: () => day.costUsd >= ODD.unknown,
+		onSome: found => found >= ODD.times && day.costUsd >= ODD.usd
+	})
+	return {
+		day,
+		multiple: pipe(
+			times,
+			Option.filter(() => odd),
+			Option.map(found => `${Number.round(found, found < 10 ? 1 : 0)}×`)
+		),
+		odd
+	}
+}
+
 // A tile for each app that used AI in the last thirty days, the most spent first.
 export function appTiles(calls: readonly AiHour[], now: DateTime.Utc) {
 	return pipe(
 		calls,
 		byApp,
 		Array.map(app => {
-			const [latest, earlier] = Array.partition(app.calls, Filter.fromPredicate(isToday))
-			const today = UseSum.combineAll(latest)
-			const days = Array.reduce(earlier, 0, (most, call) => Number.max(most, Math.floor(call.ago / HOURS)))
-			// How many times its usual day the last one cost.
-			const times = pipe(
-				today.costUsd * days,
-				Number.divide(UseSum.combineAll(earlier).costUsd),
-				Option.filter(() => days >= ODD.days)
-			)
-			const odd = Option.match(times, {
-				onNone: () => today.costUsd >= ODD.unknown,
-				onSome: found => found >= ODD.times && today.costUsd >= ODD.usd
-			})
-			const shared = {
+			const spend = spendOf(app.calls)
+			return Tile.make({
 				...dayOf(app.calls, {
 					amount: Struct.get('costUsd'),
 					// The hours that did it, not the ordinary ones among them.
-					health: hour => (odd && hour.amount > today.costUsd / HOURS / 2 ? 'odd' : 'fine'),
-					label: 'Today',
+					health: hour => (spend.odd && hour.amount > spend.day.costUsd / HOURS / 2 ? 'odd' : 'fine'),
+					label: '24h',
 					now,
 					text: hour => spendText(UseSum.combineAll(hour))
 				}),
 				facts: [],
+				health: spend.odd ? 'odd' : 'fine',
 				id: TileId.make(app.name),
 				// An app of the catalog is known by its id, also to an iPhone app that has no mark for one yet.
 				mark: Option.liftPredicate(TileMark.cases.Symbol.make({symbol: 'app'}), () => !HashSet.has(NAMES, app.name)),
@@ -68,30 +83,12 @@ export function appTiles(calls: readonly AiHour[], now: DateTime.Utc) {
 					),
 					name: model.name
 				})),
-				quiet: isFree(today)
-			}
-			return pipe(
-				times,
-				Option.filter(() => odd),
-				Option.match({
-					onNone: () =>
-						Tile.make({
-							...shared,
-							brief: Option.some(spendText(today)),
-							figure: spendText(today),
-							health: odd ? 'odd' : 'fine',
-							words: 'today'
-						}),
-					onSome: found =>
-						Tile.make({
-							...shared,
-							cause: Option.some(`${spendText(today)} today`),
-							figure: `${Number.round(found, found < 10 ? 1 : 0)}×`,
-							health: 'odd',
-							words: 'its usual'
-						})
+				quiet: isFree(spend.day),
+				...Option.match(spend.multiple, {
+					onNone: () => ({brief: Option.some(spendText(spend.day)), figure: spendText(spend.day), words: '24h'}),
+					onSome: figure => ({cause: Option.some(`${spendText(spend.day)} in 24h`), figure, words: 'its usual'})
 				})
-			)
+			})
 		})
 	)
 }

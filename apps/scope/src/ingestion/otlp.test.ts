@@ -1,11 +1,16 @@
 import {assert, it} from '@effect/vitest'
 
-import {Array, DateTime, Option, Schema, Struct} from 'effect'
+import {Array, DateTime, Option, Schema, String, Struct} from 'effect'
 
 import {LogsRequest, TracesRequest} from './contract.ts'
-import {logsOf, spansOf} from './otlp.ts'
+import {logsOf, spansOf as recordsOf} from './otlp.ts'
+import {sample} from './sampling.ts'
 
 const RECEIVED = DateTime.makeUnsafe(3_600_000)
+
+function spansOf(...args: Parameters<typeof recordsOf>) {
+	return Array.map(recordsOf(...args), Struct.get('span'))
+}
 
 function exported(service: string, spans: readonly unknown[]) {
 	return Schema.decodeUnknownSync(TracesRequest)({
@@ -37,11 +42,7 @@ it('names an HTTP server span by its route, and an unrouted one apart from every
 		]),
 		RECEIVED
 	)
-	assert.deepStrictEqual(Array.map(rows.spans, Struct.get('name')), [
-		'GET /api/notes',
-		'GET (no route)',
-		'GET (no route)'
-	])
+	assert.deepStrictEqual(Array.map(rows, Struct.get('name')), ['GET /api/notes', 'GET (no route)', 'GET (no route)'])
 })
 
 it('keeps no credential or person in a name or in the words of a structured log line', () => {
@@ -52,7 +53,7 @@ it('keeps no credential or person in a name or in the words of a structured log 
 		]),
 		RECEIVED
 	)
-	assert.deepStrictEqual(Array.map(named.spans, Struct.get('name')), ['fetch [private]', 'GET /users/:user'])
+	assert.deepStrictEqual(Array.map(named, Struct.get('name')), ['fetch [private]', 'GET /users/:user'])
 	const body = {
 		kvlistValue: {
 			values: [
@@ -104,8 +105,8 @@ it('passes a subscription whose connection dropped, with the words it ended on, 
 		),
 		RECEIVED
 	)
-	assert.isTrue(Array.every(rows.spans, row => Option.isSome(row.error)))
-	assert.deepStrictEqual(Array.map(rows.spans, Struct.get('status')), [
+	assert.isTrue(Array.every(rows, row => Option.isSome(row.error)))
+	assert.deepStrictEqual(Array.map(rows, Struct.get('status')), [
 		'ok',
 		'ok',
 		'failed',
@@ -145,16 +146,71 @@ it('calls a failed span denied when every exception is an AuthError or the respo
 		]),
 		RECEIVED
 	)
-	assert.deepStrictEqual(Array.map(rows.spans, Struct.get('status')), ['denied', 'denied', 'failed'])
+	assert.deepStrictEqual(Array.map(rows, Struct.get('status')), ['denied', 'denied', 'failed'])
 })
 
 it('drops a record it cannot read and keeps the rest of the export', () => {
 	const good = {severityNumber: 9, timeUnixNano: '0'}
 	const rows = spansOf(exported('trips', [span({parentSpanId: 'abc'}), span({name: 'kept'})]), RECEIVED)
-	assert.deepStrictEqual(Array.map(rows.spans, Struct.get('name')), ['kept'])
+	assert.deepStrictEqual(Array.map(rows, Struct.get('name')), ['kept'])
 	const logs = Schema.decodeSync(LogsRequest)({
 		resourceLogs: [{scopeLogs: [{logRecords: [{...good, severityNumber: 25}, good]}]}]
 	})
 	assert.lengthOf(logsOf(logs, RECEIVED), 1)
-	assert.lengthOf(spansOf(exported('trips', [span({spanId: 'abc'})]), RECEIVED).spans, 0)
+	assert.lengthOf(spansOf(exported('trips', [span({spanId: 'abc'})]), RECEIVED), 0)
+})
+
+it('filters idle server work without treating streams as slow or handled client errors as refusals', () => {
+	const stream = {key: 'rpc.stream', value: {boolValue: true}}
+	const refused = {key: 'http.response.status_code', value: {intValue: 403}}
+	const rpc = {key: 'rpc.status_code', value: {stringValue: '-32602'}}
+	const changed = {key: 'changed', value: {boolValue: true}}
+	const slow = {endTimeUnixNano: '1000000001'}
+	const call = {key: 'mcp.method.name', value: {stringValue: 'tools/call'}}
+	const request = {kind: 2, name: 'POST /mcp'}
+	const rows = Array.map(
+		[
+			{...request},
+			{...request, attributes: [refused]},
+			{...request, attributes: [rpc]},
+			{...request, attributes: [stream, rpc], ...slow},
+			{...request, attributes: [call]},
+			{kind: 2, name: 'GET /notes'},
+			{name: 'Server.start'},
+			{name: 'Server.start', ...slow},
+			{attributes: [changed], name: 'Server.start'},
+			{name: 'Server.start', status: {code: 2}},
+			{attributes: [refused], kind: 3}
+		],
+		(fields, index) => span({...fields, traceId: String.padStart(index.toString(16), 32, '0')})
+	)
+	function kept(service: string) {
+		return Array.map(sample([], recordsOf(exported(service, rows), RECEIVED), 'anonymous').saved, step =>
+			String.slice(step.span.traceId, -1)
+		)
+	}
+	assert.deepStrictEqual(kept('stash-server'), ['1', '2', '4', '5', '7', '8', '9', 'a'])
+	assert.deepStrictEqual(kept('scope-server'), ['1', '2', '7', '8', '9'])
+})
+
+it('separates server decisions from the screen and follows a round across services in either order', () => {
+	const child = span({kind: 2, name: 'GET /sessions', parentSpanId: '2222222222222222'})
+	const round = span({attributes: [{key: 'server.round', value: {boolValue: true}}], spanId: '2222222222222222'})
+	const remote = recordsOf(exported('gateway-server', [child]), RECEIVED)
+	const caller = recordsOf(exported('stash-server', [round]), RECEIVED)
+	for (const pair of [
+		[remote, caller],
+		[caller, remote]
+	] as const) {
+		const start = sample([], pair[0], 'anonymous')
+		assert.isEmpty(start.saved)
+		assert.isEmpty(sample(start.next, pair[1], 'identified').saved)
+	}
+	const rpc = span({...child, attributes: [{key: 'rpc.system.name', value: {stringValue: 'effect_rpc'}}]})
+	const screen = recordsOf(exported('scope-client', [span({spanId: '2222222222222222'})]), RECEIVED)
+	const server = recordsOf(exported('scope-server', [rpc]), RECEIVED)
+	assert.deepStrictEqual(
+		Array.map(sample([], [...server, ...screen], 'identified').saved, step => step.span.service),
+		['scope-client']
+	)
 })
