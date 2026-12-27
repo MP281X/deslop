@@ -1,13 +1,13 @@
 import {assert, it} from '@effect/vitest'
 
-import {Array, DateTime, Option, Struct} from 'effect'
+import {Array, DateTime, Option, String, Struct} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 
 import {TileId} from '@deslop/components/wall'
 import {WallRoute} from '@deslop/runtime/shared/wall'
 
-import {Action, List, Refused, ShareId} from '#reads.ts'
+import {Action, Copy, List, Refused, ShareId} from '#reads.ts'
 
 import {
 	Asked,
@@ -24,7 +24,7 @@ import {
 } from './screen.ts'
 import type {Model} from './screen.ts'
 
-import {NoteId, NoteTile, TagMark, TagName} from '#notes/contract.ts'
+import {NoteId, NotePage, NoteTile, TagMark, TagName} from '#notes/contract.ts'
 
 const ID = NoteId.make('00000000-0000-4000-8000-000000000001')
 const TILE = TileId.make(ID)
@@ -74,14 +74,15 @@ function asked(model: Model, action: Action) {
 	return Option.getOrThrow(begin(model, action))
 }
 
-it('takes one write at a time for a save, and does to its tile what the answer says', () => {
+it('takes one write at a time and leaves note status to the server list', () => {
 	const retry = Action.cases.Retry.make({id: ID})
 	const remove = Action.cases.Delete.make({id: ID})
 	const tried = asked(holding([note({reason: Option.some('No.'), status: 'failed'})]), retry)
 	assert.isTrue(Option.isNone(begin(tried, retry)))
-	const reading = settle(tried, retry, Option.none())
+	const ready = holding([note()])
+	const reading = settle({...tried, notes: ready.notes}, retry, Option.none())
 	assert.deepStrictEqual(reading.waiting, [])
-	assert.deepStrictEqual(notesOf(reading.notes), [note({status: 'organizing'})])
+	assert.deepStrictEqual(notesOf(reading.notes), [note()])
 	// One being tried again can still be deleted, and the late failure of that try wakes nothing.
 	const both = asked(tried, remove)
 	assert.isTrue(Option.isNone(begin(both, remove)))
@@ -91,7 +92,7 @@ it('takes one write at a time for a save, and does to its tile what the answer s
 	assert.deepStrictEqual(late.writes, {count: 1, feedback: 'error'})
 	const kept = settle(late, remove, Option.some('No.'))
 	assert.deepStrictEqual([kept.waiting, notesOf(kept.notes)], [[], notesOf(tried.notes)])
-	assert.deepStrictEqual(notesOf(settle(late, remove, Option.none()).notes), [])
+	assert.deepStrictEqual(notesOf(settle(late, remove, Option.none()).notes), notesOf(tried.notes))
 })
 
 it('takes a share off the wall once it is let go', () => {
@@ -218,4 +219,22 @@ it('shows the saves of the tag in the address with the one open over them, and e
 	assert.deepStrictEqual(shown('ai'), ['ai', ID])
 	assert.deepStrictEqual(shown('ai', Option.some(TileId.make(last))), ['ai', ID, last])
 	assert.deepStrictEqual(shown('gone'), ['everything', ID, other, last])
+})
+
+it('reserves offline words for tiles kept, without charging pages that do not fit', () => {
+	const notes = Array.makeBy(1001, index =>
+		note({id: NoteId.make(`00000000-0000-4000-8000-${String.padStart(`${index}`, 12, '0')}`)})
+	)
+	const list = List.make({notes, revision: 'all', tags: []})
+	const page = NotePage.make({note: 'Small', shapes: {}})
+	const tooLarge = NotePage.make({note: String.repeat('x', 500_001), shapes: {}})
+	const saved = Copy.next(
+		Option.some(
+			Copy.make({list, pages: {[ID]: tooLarge, [NoteId.make('00000000-0000-4000-8000-000000000999')]: page}})
+		),
+		list,
+		{'00000000-0000-4000-8000-000000001000': page}
+	)
+	assert.lengthOf(saved.list.notes, 1000)
+	assert.deepStrictEqual(saved.pages, {[NoteId.make('00000000-0000-4000-8000-000000000999')]: page})
 })

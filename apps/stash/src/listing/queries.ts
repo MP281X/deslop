@@ -1,7 +1,10 @@
-import {Array, Effect, Option, Record, Schema, String, Struct, pipe} from 'effect'
+import {Array, Effect, Option, Predicate, Record, Schema, String, Struct, pipe} from 'effect'
+import type {DateTime} from 'effect'
 
 import type {SqlClient} from 'effect/sql'
 import {SqlSchema} from 'effect/sql'
+
+import {PICTURES} from '@deslop/components/widget'
 
 import {Note, NoteId, NoteItem, NotePage, NoteStatus} from '#notes/contract.ts'
 import type {Lesson} from '#notes/contract.ts'
@@ -68,25 +71,16 @@ export function listingQueries(sql: SqlClient.SqlClient) {
 	}
 
 	// One row that cannot be read never hides the others: it is left out, and the log says which.
-	const Row = Schema.Record(Schema.String, Schema.Unknown)
-	function readable<S extends Schema.ConstraintDecoder<unknown>>(schema: S, rows: readonly (typeof Row.Type)[]) {
-		return Effect.catchTag(Schema.decodeEffect(Schema.Array(schema))(rows), 'SchemaError', () =>
-			pipe(
-				rows,
-				Effect.forEach(
-					row =>
-						Schema.decodeEffect(schema)(row).pipe(
-							Effect.asSome,
-							Effect.catchTag('SchemaError', error =>
-								Effect.as(Effect.logWarning('A saved note could not be read', {error, id: row['id']}), Option.none())
-							)
-						),
-					{concurrency: 1}
-				),
-				Effect.map(Array.getSomes)
+	const Row = Schema.OptionFromNullOr(NoteItem).pipe(
+		Schema.catchDecoding(issue =>
+			Effect.as(
+				Effect.logWarning('A saved note could not be read', {
+					id: Predicate.hasProperty(issue.input, 'id') ? issue.input.id : undefined
+				}),
+				Option.some(Option.none())
 			)
 		)
-	}
+	)
 
 	const rowsOf = SqlSchema.findAll({
 		Request: Schema.Array(NoteId),
@@ -116,6 +110,20 @@ export function listingQueries(sql: SqlClient.SqlClient) {
 		execute: id => sql`SELECT position, shape FROM note_pictures WHERE noteId = ${id} AND shape > 0`
 	})
 
+	const counts = SqlSchema.findOne({
+		Request: Schema.DateTimeUtcFromMillis,
+		Result: Schema.Struct({fresh: Schema.Int, stuck: Schema.Int, total: Schema.Int}),
+		execute: since => sql`SELECT count(*) AS total, count(*) FILTER (WHERE createdAt > ${since}) AS fresh,
+			count(*) FILTER (WHERE status = 'failed' AND retryAt IS NULL) AS stuck FROM notes`
+	})
+	const pictures = SqlSchema.findAll({
+		Request: Schema.Void,
+		Result: Row,
+		execute: () => sql`SELECT ${itemColumns} FROM notes
+			WHERE EXISTS (SELECT 1 FROM note_pictures WHERE noteId = notes.id AND position = 0)
+			ORDER BY ${NEWEST} LIMIT ${PICTURES}`
+	})
+
 	return {
 		countMatching: SqlSchema.findOne({
 			Request: Search,
@@ -123,10 +131,9 @@ export function listingQueries(sql: SqlClient.SqlClient) {
 			execute: search => sql`SELECT count(*) AS count FROM ${searched(search).source}`
 		}),
 		// The notes with these ids, in their order.
-		itemsOf: (ids: readonly NoteId[]) => Effect.flatMap(rowsOf(ids), rows => readable(NoteItem, rows)),
+		itemsOf: (ids: readonly NoteId[]) => Effect.map(rowsOf(ids), Array.getSomes),
 		// The notes a search finds, the best match of its words first, else the newest; a limit of -1 is all of them.
-		matching: (request: Parameters<typeof matchingRows>[0]) =>
-			Effect.flatMap(matchingRows(request), rows => readable(NoteItem, rows)),
+		matching: (request: Parameters<typeof matchingRows>[0]) => Effect.map(matchingRows(request), Array.getSomes),
 		// What a note says as it opens. One read before Stash wrote any says the rules it taught.
 		pageOf: Effect.fnUntraced(function* (id: NoteId) {
 			const found = yield* noteOf(id)
@@ -142,6 +149,10 @@ export function listingQueries(sql: SqlClient.SqlClient) {
 					shapes: Record.fromIterableWith(yield* shapesOf(id), row => [`${row.position}`, row.shape])
 				})
 			)
-		})
+		}),
+		widget: Effect.fnUntraced(function* (since: DateTime.Utc) {
+			const counted = yield* counts(since)
+			return {...counted, items: Array.getSomes(yield* pictures())}
+		}, sql.withTransaction)
 	}
 }

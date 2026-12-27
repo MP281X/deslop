@@ -1,6 +1,6 @@
 import {Array, Chunk, Option, Predicate, Struct, pipe} from 'effect'
 
-import {parse} from 'parse5'
+import {defaultTreeAdapter, parse} from 'parse5'
 import type {DefaultTreeAdapterTypes} from 'parse5'
 
 export type Node = DefaultTreeAdapterTypes.Node
@@ -8,14 +8,6 @@ export type Element = DefaultTreeAdapterTypes.Element
 
 export function childrenOf(node: Node) {
 	return Predicate.hasProperty(node, 'childNodes') ? node.childNodes : []
-}
-
-export function isElement(node: Node): node is Element {
-	return Predicate.hasProperty(node, 'tagName')
-}
-
-export function isText(node: Node): node is DefaultTreeAdapterTypes.TextNode {
-	return Predicate.hasProperty(node, 'value')
 }
 
 // Reading a page nested much deeper would exhaust the call stack, so it reads as empty.
@@ -33,7 +25,7 @@ export function ancestors(element: Element) {
 	return Array.unfold(element, child =>
 		pipe(
 			Option.fromNullishOr(child.parentNode),
-			Option.filter(isElement),
+			Option.filter(node => defaultTreeAdapter.isElementNode(node)),
 			Option.map(parent => [parent, parent])
 		)
 	)
@@ -52,13 +44,18 @@ function within(root: Node) {
 export function elements(root: Node, tag = /^/u) {
 	return pipe(
 		within(root),
-		Array.filter(isElement),
+		Array.filter(node => defaultTreeAdapter.isElementNode(node)),
 		Array.filter(element => tag.test(element.tagName))
 	)
 }
 
 export function textOf(node: Node) {
-	return pipe(within(node), Array.filter(isText), Array.map(Struct.get('value')), Array.join(''))
+	return pipe(
+		within(node),
+		Array.filter(child => defaultTreeAdapter.isTextNode(child)),
+		Array.map(Struct.get('value')),
+		Array.join('')
+	)
 }
 
 export function attribute(element: Element, name: string) {

@@ -29,7 +29,7 @@ import {AuthError} from '@deslop/runtime/shared/auth'
 import {Account} from '@deslop/runtime/shared/schema'
 import {WallRoute} from '@deslop/runtime/shared/wall'
 
-import {Action, List, Notes, Page, Refused} from '#reads.ts'
+import {Action, Notes, Page, Refused} from '#reads.ts'
 import type {Run} from '#reads.ts'
 
 import {NoteId, NotePage, NoteTile} from '#notes/contract.ts'
@@ -152,30 +152,12 @@ export function begin(model: Model, action: Action): Option.Option<Model> {
 		: Option.some({...model, waiting: [...model.waiting, action]})
 }
 
-// A write answered: its tile leaves the wall or reads again at once, before the next list says so. A failure says why and wakes it.
+// Only the live list says which notes remain and how far a retry got. Its answer can arrive before the write's.
 export function settle(model: Model, action: Action, problem: Option.Option<string>): Model {
 	const failed = Option.isSome(problem)
 	const settled = failed ? Option.none() : actedTile(action)
 	return {
 		...model,
-		notes: AsyncResult.map(model.notes, list =>
-			List.make({
-				notes: Array.flatMap(list.notes, note => {
-					if (!Option.contains(settled, TileId.make(note.id))) return [note]
-					if (isDelete(action)) return []
-					return [
-						NoteTile.make({
-							...Struct.omit(note, []),
-							reason: Option.none(),
-							retryAt: Option.none(),
-							status: 'organizing'
-						})
-					]
-				}),
-				revision: list.revision,
-				tags: list.tags
-			})
-		),
 		problem: Option.orElse(problem, () => model.problem),
 		refused: Array.filter(model.refused, share => !Option.contains(settled, shareTile(share))),
 		waiting: Array.difference(model.waiting, [action]),
@@ -260,28 +242,31 @@ export function noteOf(save: Pick<SaveInput, 'id'>) {
 }
 
 // The save opened last and those a swipe or two from it, as the viewer shows them.
-export function nearOf(saves: readonly Save[], model: Model, now: DateTime.Utc) {
+export function windowOf(saves: readonly Save[], model: Model) {
 	return pipe(
 		model.last,
 		Option.flatMap(id => Array.findFirstIndex(saves, save => save.id === id)),
-		Option.match({onNone: Array.empty<Save>, onSome: at => pipe(saves, Array.take(at + 3), Array.drop(at - 2))}),
-		Array.map(save => {
-			const icon = Option.filter(save.icon, key => !Array.contains(model.lost, key))
-			// A share the phone still holds says nothing yet.
-			const read = Option.match(noteOf(save), {
-				onNone: () => AsyncResult.success(NOTHING),
-				onSome: id => model.pages[id] ?? AsyncResult.initial()
-			})
-			return {
-				...save,
-				icon,
-				origin: originOf({...save, icon}, now),
-				page: Option.getOrElse(AsyncResult.value(read), Function.constant(NOTHING)),
-				read: paneRead([read], {app: 'Stash', noun: 'the note'}),
-				site: Option.isSome(icon) ? save.mark.label : undefined
-			}
-		})
+		Option.match({onNone: Array.empty<Save>, onSome: at => pipe(saves, Array.take(at + 3), Array.drop(at - 2))})
 	)
+}
+
+export function nearOf(saves: readonly Save[], model: Model, now: DateTime.Utc) {
+	return Array.map(windowOf(saves, model), save => {
+		const icon = Option.filter(save.icon, key => !Array.contains(model.lost, key))
+		// A share the phone still holds says nothing yet.
+		const read = Option.match(noteOf(save), {
+			onNone: () => AsyncResult.success(NOTHING),
+			onSome: id => model.pages[id] ?? AsyncResult.initial()
+		})
+		return {
+			...save,
+			icon,
+			origin: originOf({...save, icon}, now),
+			page: Option.getOrElse(AsyncResult.value(read), Function.constant(NOTHING)),
+			read: paneRead([read], {app: 'Stash', noun: 'the note'}),
+			site: Option.isSome(icon) ? save.mark.label : undefined
+		}
+	})
 }
 
 function saveOf(input: SaveInput) {

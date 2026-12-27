@@ -2,11 +2,26 @@ import {NodeServices} from '@effect/platform-node'
 import {SqliteClient} from '@effect/sql-sqlite-node'
 import {assert, it} from '@effect/vitest'
 
-import {Array, Deferred, Effect, Fiber, FileSystem, Layer, Option, Queue, Stream, String, Struct, pipe} from 'effect'
+import {
+	Array,
+	DateTime,
+	Deferred,
+	Effect,
+	Fiber,
+	FileSystem,
+	Layer,
+	Option,
+	Queue,
+	Stream,
+	String,
+	Struct,
+	pipe
+} from 'effect'
 
 import {Reactivity} from 'effect/reactivity'
 
 import {Listing} from './server.ts'
+import {stashWidget} from './widget.ts'
 
 import {Capture, NoteId} from '#notes/contract.ts'
 import type {NoteTile, NotesError, NotesEvent} from '#notes/contract.ts'
@@ -181,6 +196,28 @@ it.layer(fixture, {excludeTestServices: true})(test =>
 			assert.deepStrictEqual(yield* found('from:example.com'), [THIRD])
 			assert.deepStrictEqual(yield* found('from:website'), [THIRD])
 			assert.deepStrictEqual(yield* found('from:tube'), [])
+		})
+	)
+)
+
+it.layer(fixture)(test =>
+	test.effect(
+		'counts all saves and picks pictures independently of their age',
+		Effect.fnUntraced(function* () {
+			const sql = yield* SqliteClient.SqliteClient
+			const listing = yield* Listing
+			assert.strictEqual(stashWidget(yield* listing.widget).spoken, 'No saves')
+			yield* sql`WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 80)
+			INSERT INTO notes (id, createdAt, source, status, title, summary, retryAt)
+			SELECT printf('00000000-0000-4000-8000-%012d', i), ${DateTime.toEpochMillis(yield* DateTime.now)} - i, 'Note', 'failed',
+				'Saved', '', iif(i <= 60, 1, NULL) FROM n`
+			const all = yield* listing.widget
+			assert.deepStrictEqual(all, {fresh: 80, items: [], stuck: 20, total: 80})
+			assert.strictEqual(stashWidget(all).spoken, 'No pictures')
+			yield* sql`INSERT INTO note_pictures (noteId, position, type) SELECT id, 0, 'image/jpeg' FROM notes ORDER BY createdAt LIMIT 1`
+			assert.deepStrictEqual(Array.map((yield* listing.widget).items, Struct.get('id')), [
+				'00000000-0000-4000-8000-000000000080'
+			])
 		})
 	)
 )

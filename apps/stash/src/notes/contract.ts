@@ -1,4 +1,4 @@
-import {Effect, Result, Array, Function, Schema, Struct, pipe, Option} from 'effect'
+import {Effect, Function, Schema, Struct, pipe, Option} from 'effect'
 
 import {Rpc, RpcGroup} from 'effect/rpc'
 import {Model} from 'effect/schema'
@@ -75,11 +75,9 @@ export class Note extends Model.Class<Note>('Note')({
 	issue: Model.FieldOption(Schema.String),
 	// The rules the note teaches, which its tags' pages are distilled from.
 	lessons: Lesson.pipe(Schema.Array, Schema.fromJsonString, Model.FieldOption),
-	// Everything in the post worth coming back for, written by the AI as Markdown, with the pictures it needs as `picture:N`; absent until it is written, also for a note read before Stash wrote any.
+	// Everything in the post worth coming back for, written by the AI as Markdown, with the pictures it needs as `picture:N`; absent until it is written.
 	note: Model.FieldOption(Schema.String),
 	openUrl: Model.FieldOption(Schema.String),
-	// When the document was last read whole; the pages take every note read since they were last written.
-	readAt: Model.FieldOption(Schema.DateTimeUtcFromMillis),
 	retries: Model.Field({select: Schema.Natural}),
 	retryAt: Model.Field({select: Schema.OptionFromNullOr(Schema.DateTimeUtcFromMillis)}),
 	// The site its link is from, whose icon the list shows.
@@ -96,17 +94,7 @@ export class Note extends Model.Class<Note>('Note')({
 
 // What the list shows per note: the note without its long texts, and its tags in the order the AI gave them.
 export class NoteItem extends Model.Class<NoteItem>('NoteItem')({
-	...Struct.omit(Model.fields(Note), [
-		'document',
-		'identity',
-		'note',
-		'readAt',
-		'retries',
-		'retryAt',
-		'site',
-		'source',
-		'text'
-	]),
+	...Struct.omit(Model.fields(Note), ['document', 'identity', 'note', 'retries', 'retryAt', 'site', 'source', 'text']),
 	// The address of its site's own icon, once Stash has it.
 	icon: Model.FieldOption(Schema.String),
 	// The first picture of the document, or the photo saved; a new read gives it a new address.
@@ -173,9 +161,7 @@ export const TagSymbol = Schema.Literals([
 export class Tag extends Model.Class<Tag>('Tag')({
 	definition: Schema.NonEmptyString.check(Schema.isMaxLength(240)),
 	name: TagName,
-	symbol: TagSymbol,
-	// The read time of the newest note its page has taken.
-	writtenAt: Model.FieldOption(Schema.DateTimeUtcFromMillis)
+	symbol: TagSymbol
 }) {
 	static readonly table = 'tags'
 }
@@ -286,22 +272,17 @@ export class Organization extends Schema.Class<Organization, {readonly brand: un
 // One rule of a tag's page, in the words it was read in, and the notes it was drawn from. It has no heading until the AI has placed it.
 export class Rule extends Schema.Class<Rule, {readonly brand: unique symbol}>('stash/Rule')({
 	heading: Schema.String,
+	key: Schema.String,
 	notes: Schema.Array(NoteId),
 	rule: Schema.String
-}) {
-	static citing(rule: {readonly heading: string; readonly rule: string}, notes: readonly NoteId[]) {
-		return Array.isReadonlyArrayNonEmpty(notes)
-			? Result.succeed(Rule.make({heading: rule.heading, notes, rule: rule.rule}))
-			: Result.failVoid
-	}
-}
+}) {}
 
-// The rules on a tag's page, as they were last written.
-export class WrittenPage extends Model.Class<WrittenPage>('WrittenPage')({
-	rules: Schema.fromJsonString(Schema.Array(Rule)),
+// A digest names the words, so reordering or replacing a note never assigns its old heading to another rule.
+export class PageOrder extends Model.Class<PageOrder>('PageOrder')({
+	places: Schema.fromJsonString(Schema.Array(Schema.Struct({heading: Schema.String, key: Schema.String}))),
 	tag: TagName
 }) {
-	static readonly table = 'pages'
+	static readonly table = 'page_order'
 }
 
 export const NotesRpcs = RpcGroup.make(

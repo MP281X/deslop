@@ -606,38 +606,6 @@ it.layer(notesLayer)(test =>
 
 it.layer(notesLayer)(test =>
 	test.effect(
-		'stamps each read after every read already stored, so a page never passes over a late commit',
-		Effect.fnUntraced(function* () {
-			const notes = yield* Notes
-			yield* notes.capture(Capture.make({id: FIRST, text: 'First'}))
-			yield* notes.capture(Capture.make({id: SECOND, text: 'Second'}))
-			for (const id of [FIRST, SECOND]) {
-				yield* notes.read(id, {
-					author: Option.none(),
-					document: 'A post',
-					organization: Organization.make({
-						lessons: [],
-						note: '',
-						summary: '',
-						tags: [TagName.make('interface')],
-						title: 'A'
-					}),
-					pictures: [],
-					text: (yield* notes.get(id)).text
-				})
-			}
-			const first = yield* notes.get(FIRST)
-			const second = yield* notes.get(SECOND)
-			assert.isTrue(Option.isSome(first.readAt) && Option.isSome(second.readAt))
-			assert.isTrue(
-				Option.getOrThrow(second.readAt).epochMilliseconds > Option.getOrThrow(first.readAt).epochMilliseconds
-			)
-		})
-	)
-)
-
-it.layer(notesLayer)(test =>
-	test.effect(
 		'schedules another read for a passing failure and none for a permanent one',
 		Effect.fnUntraced(function* () {
 			const notes = yield* Notes

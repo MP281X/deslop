@@ -7,7 +7,6 @@ import {
 	Context,
 	DateTime,
 	Duration,
-	Deferred,
 	Effect,
 	Fiber,
 	FileSystem,
@@ -29,15 +28,14 @@ import {Reactivity} from 'effect/reactivity'
 import {TestClock} from 'effect/testing'
 
 import {exhaustedNotes} from './notifications.ts'
-import {Reader} from './read.ts'
-import {layerOrganizing} from './server.ts'
+import {NoteReader, layerOrganizing} from './server.ts'
 
 import {Listing} from '#listing/server.ts'
 import {MediaError, MediaMetadata, Still} from '#media/contract.ts'
 import {Media} from '#media/server.ts'
 import {webUrl} from '#notes/content.ts'
-import type {Note} from '#notes/contract.ts'
 import {Capture, Extraction, Image, NoteId, NotesError, Organization, TagName} from '#notes/contract.ts'
+import {documentOf, writtenOf} from '#notes/document.ts'
 import {Runs} from '#notes/runs.ts'
 import {Notes} from '#notes/server.ts'
 import {Pages} from '#rules/server.ts'
@@ -50,7 +48,7 @@ const POST = 'https://example.com/article'
 const VIDEO = 'https://www.youtube.com/watch?v=USeyDcWyVCc'
 const DOCS = 'https://example.com/docs'
 const FIRST = NoteId.make('6f1c9a52-8d0e-4c3b-9a51-2f6d7e8b9c01')
-const SECOND = NoteId.make('7a2d0b63-9e1f-4d4c-8b62-3a7e8f9c0d12')
+
 const GONE = NotesError.make({message: 'The post is gone.', reason: Option.some('Unreachable')})
 const VIDEO_PAGE = Schema.decodeSync(MediaMetadata)({title: 'A video'})
 const REFUSAL = MediaError.make({
@@ -84,7 +82,7 @@ const start = Effect.fnUntraced(function* (
 	const offered = yield* Ref.make(Array.empty<readonly Linked[]>())
 	const context = yield* Layer.build(
 		layerOrganizing.pipe(
-			Layer.provideMerge(Layer.mergeAll(Listing.layer, Reader.layer, Pages.layer)),
+			Layer.provideMerge(Layer.mergeAll(Listing.layer, NoteReader.layer, Pages.layer)),
 			Layer.provideMerge(Notes.layer(yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped())),
 			Layer.provideMerge(Layer.merge(SqliteClient.layer({filename: ':memory:'}), Reactivity.layer)),
 			Layer.provideMerge(Runs.layer),
@@ -157,7 +155,7 @@ const start = Effect.fnUntraced(function* (
 		meanwhile,
 		notes,
 		offered,
-		reader: Context.get(context, Reader),
+		reader: Context.get(context, NoteReader),
 		reads,
 		// Each automatic retry leaves the same status. Wait for the commit of that attempt.
 		settled: Effect.fnUntraced(function* (retries = 0, id: NoteId = FIRST) {
@@ -167,14 +165,40 @@ const start = Effect.fnUntraced(function* (
 				Effect.flatMap(Effect.fromOption)
 			)
 		}),
-		sql,
-		tags: Effect.map(sql`SELECT tag FROM note_tags`.values, Array.flatten),
-		until: (met: (note: Note) => boolean, id: NoteId = FIRST) =>
-			sql.reactive(['notes'], notes.get(id)).pipe(Stream.filter(met), Stream.runHead, Effect.flatMap(Effect.fromOption))
+		tags: Effect.map(sql`SELECT tag FROM note_tags`.values, Array.flatten)
 	}
 })
 
 it.layer(NodeServices.layer)(test => {
+	test.effect(
+		'keeps additional addresses as words, not pages to follow, also on repeat shares',
+		Effect.fnUntraced(function* () {
+			const server = yield* start(yield* Ref.make(0), yield* Ref.make('interface'))
+			const extra = 'https://other.example.com/docs'
+			const text = `${POST}\n[Docs](${extra}) ![Chart](https://other.example.com/chart.png)`
+			yield* server.notes.capture(Capture.make({id: FIRST, text}))
+			const saved = yield* server.settled()
+			assert.deepStrictEqual(yield* Ref.get(server.reads), [POST, DOCS])
+			assert.strictEqual(yield* Ref.get(server.images), 1)
+			assert.include(documentOf(saved), extra)
+			const later = 'https://another.example.com/post'
+			for (const suffix of ['2', '3']) {
+				const capture = yield* server.notes.capture(
+					Capture.make({
+						id: NoteId.make(`6f1c9a52-8d0e-4c3b-9a51-2f6d7e8b9c0${suffix}`),
+						text: `${POST}?utm_source=share\n${later}`
+					})
+				)
+				assert.strictEqual(capture.id, FIRST)
+			}
+			const read = yield* server.notes.get(FIRST)
+			for (const words of [read.text, documentOf(read), Option.getOrThrow(writtenOf(read))]) {
+				assert.lengthOf(String.split(words, later), 2)
+				assert.include(words, extra)
+			}
+		})
+	)
+
 	test.effect(
 		'reads a saved link whole with its pictures in place and the links the organizer chose, and files it',
 		Effect.fnUntraced(function* () {
@@ -329,69 +353,6 @@ it.layer(NodeServices.layer)(test => {
 			yield* TestClock.adjust('11 minutes')
 			assert.strictEqual((yield* server.settled(1)).status, 'ready')
 			assert.deepStrictEqual(yield* Ref.get(server.budgets), [29, 28])
-		})
-	)
-
-	test.effect(
-		'writes an old note from what is stored, and leaves it as it was after three failures',
-		Effect.fnUntraced(function* () {
-			const server = yield* start(yield* Ref.make(0), yield* Ref.make('interface'))
-			yield* server.notes.capture(Capture.make({id: FIRST, text: POST}))
-			yield* server.settled()
-			yield* server.sql`UPDATE notes SET note = NULL, title = 'Old'`
-			for (const retries of [1, 2]) {
-				yield* Ref.set(server.meanwhile, Effect.fail(NotesError.make({message: 'The AI step failed.'})))
-				yield* TestClock.adjust('30 minutes')
-				const kept = yield* server.until(note => note.retries === retries)
-				assert.deepStrictEqual([kept.status, kept.title, kept.note], ['ready', 'Old', Option.none()])
-			}
-			yield* TestClock.adjust('30 minutes')
-			const written = yield* server.until(note => Option.isSome(note.note))
-			assert.deepStrictEqual([written.title, written.note], ['An article', Option.some('Everything it says')])
-			assert.deepStrictEqual(yield* Ref.get(server.reads), [POST, DOCS])
-
-			yield* server.sql`UPDATE notes SET note = NULL, retries = 3 WHERE id = ${FIRST}`
-			yield* server.notes.capture(Capture.make({id: SECOND, text: 'Grid layouts'}))
-			yield* server.settled(0, SECOND)
-			yield* server.sql`UPDATE notes SET note = NULL WHERE id = ${SECOND}`
-			yield* TestClock.adjust('30 minutes')
-			yield* server.until(note => Option.isSome(note.note), SECOND)
-			assert.isTrue(Option.isNone((yield* server.notes.get(FIRST)).note))
-		})
-	)
-
-	test.effect(
-		'finishes the old notes under way when the AI’s account refuses one, which counts as no failure',
-		Effect.fnUntraced(function* () {
-			const server = yield* start(yield* Ref.make(0), yield* Ref.make('interface'))
-			for (const id of [FIRST, SECOND]) {
-				yield* server.notes.capture(Capture.make({id, text: `Grid layouts ${id}`}))
-				yield* server.settled(0, id)
-			}
-			yield* server.sql`UPDATE notes SET note = NULL`
-			// The first asked is refused once the second is being answered.
-			const answering = yield* Deferred.make<void>()
-			const refusal = NotesError.make({message: 'Out of credit.', reason: Option.some('Unavailable')})
-			yield* Ref.set(
-				server.meanwhile,
-				Effect.gen(function* () {
-					yield* Ref.set(
-						server.meanwhile,
-						Effect.andThen(Deferred.succeed(answering, undefined), Effect.sleep('1 minute'))
-					)
-					yield* Deferred.await(answering)
-					return yield* refusal
-				})
-			)
-			yield* TestClock.adjust('30 minutes')
-			yield* Deferred.await(answering)
-			yield* TestClock.adjust('1 minute')
-			const written = yield* Effect.raceFirst(
-				server.until(note => Option.isSome(note.note), FIRST),
-				server.until(note => Option.isSome(note.note), SECOND)
-			)
-			const refused = yield* server.notes.get(written.id === FIRST ? SECOND : FIRST)
-			assert.deepStrictEqual([refused.note, refused.retries], [Option.none(), 0])
 		})
 	)
 
