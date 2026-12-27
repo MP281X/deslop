@@ -1,3 +1,4 @@
+import {Native} from '@effect/ui-native'
 import {AppState} from '@effect/ui-native/kit'
 
 import {Context, Effect, Layer, MutableRef, Option, Predicate, Stream, String} from 'effect'
@@ -161,6 +162,12 @@ export function layerIPhoneShell<Routes extends Router.Routes>(options: {
 		Effect.gen(function* () {
 			const session = iphoneSession(origins, options.store ?? keychainSession(), openAuthSessionAsync, WebSocket)
 			const telemetry = yield* Layer.build(layerIPhoneTelemetry(options.name, origins.appOrigin))
+			// The connection and the reads open in the atoms' own runtime, where without these no return would be heard.
+			const foreground = Layer.provideMerge(
+				AppState.layerVisibility,
+				Layer.succeed(Native.Device, yield* Native.Device)
+			)
+			yield* Effect.sync(() => Atom.runtime.addGlobalLayer(foreground))
 			// The Home Screen widget empties once the key comes or goes.
 			const reload = Effect.ignore(
 				kept(() => device.reloadWidgets()),
@@ -246,7 +253,7 @@ export function layerIPhoneShell<Routes extends Router.Routes>(options: {
 						})
 					)
 				),
-				Layer.merge(Layer.succeedContext(telemetry), AppState.layerVisibility)
+				Layer.merge(Layer.succeedContext(telemetry), foreground)
 			)
 		})
 	)
