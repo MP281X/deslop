@@ -1,13 +1,19 @@
-/* design-scale: off -- the game paints its own dark-first page; the game owns its canvas. */
+/* design-scale: off -- the game paints its own dark-first page and build 66 opening; the game owns its canvas. */
+* {
+	box-sizing: border-box;
+}
+
 html,
 body {
-	background: #15131a;
+	background: #0d0e10;
 	block-size: 100%;
-	color: #eee;
+	color: #faf9f5;
 	font:
-		500 12px/16px -apple-system,
+		500 14px/1.4 -apple-system,
+		BlinkMacSystemFont,
 		system-ui,
 		sans-serif;
+	font-variant-numeric: tabular-nums;
 	margin: 0;
 	overflow: hidden;
 	overscroll-behavior: none;
@@ -18,9 +24,8 @@ body {
 	-webkit-user-select: none;
 }
 
-/* The first world as a blur, until it is there. */
 #screen {
-	background: #15131a;
+	background: #0d0e10;
 	inset: 0;
 	isolation: isolate;
 	overflow: hidden;
@@ -38,11 +43,140 @@ body {
 	touch-action: none;
 }
 
-body:not(.on) #screen > * {
-	opacity: 0;
+/* Build 66 opening cover: immediate hero silhouette assembly over dark backdrop, fading without a jump. */
+#cover {
+	background: transparent;
+	display: grid;
+	inset: 0;
+	overflow: hidden;
+	place-items: center;
+	pointer-events: auto;
+	position: fixed;
+	z-index: 2;
 }
 
-/* It says so by itself when no picture came, whatever went wrong. */
+#backdrop {
+	background: #0d0e10;
+	inset: 0;
+	position: absolute;
+}
+
+#actor {
+	block-size: 100dvh;
+	inline-size: 100dvh;
+	left: 50%;
+	pointer-events: none;
+	position: absolute;
+	top: 50%;
+	transform: translate(-50%, -50%);
+}
+
+#actor > * {
+	display: block;
+	opacity: 0;
+	position: absolute;
+	will-change: transform, opacity;
+}
+
+#actor svg {
+	block-size: 100%;
+	display: block;
+	inline-size: 100%;
+	overflow: visible;
+}
+
+#brush {
+	aspect-ratio: 288 / 14;
+	background: #52535a;
+	--grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 288 14'%3E%3Cpath d='M1 7.65L13 6.05 8 5.85 50 5.02 78 5.36 101 5.13 139 5.36 199 4.93 218 5.39 268 5.12 265 5.55 286 5.76 272 7.12 280 7.67 243 8.57 217 8.44 185 8.93 153 8.57 101 9.02 69 8.47 37 8.66 9 8.12 19 7.49Z M0 9.68L37 8.54 66 8.91 18 9.28Z M234 4.8L273 4.08 288 4.42 263 4.75Z'/%3E%3C/svg%3E");
+	inline-size: min(53vw, 31dvh, 284px);
+	left: 50%;
+	mask: var(--grain) center / 100% 100% no-repeat;
+	-webkit-mask: var(--grain) center / 100% 100% no-repeat;
+	overflow: hidden;
+	position: absolute;
+	top: 62.89135%;
+	transform: translate(-50%, 0.08%);
+}
+
+#actor > #brush {
+	opacity: 1;
+}
+
+#amount {
+	background: #ff4b24;
+	inset: 0;
+	position: absolute;
+	transform: translate3d(-100%, 0, 0);
+	will-change: transform;
+}
+
+@media (min-aspect-ratio: 1 / 1) {
+	#actor {
+		block-size: 114.025456dvh;
+		inline-size: 114.025456dvh;
+	}
+}
+
+#cover.done,
+#problem {
+	display: none;
+}
+
+#cover.error #actor,
+#cover.error #brush {
+	display: none;
+}
+
+#cover.error #problem {
+	background: #101114;
+	color: #c0c2c9;
+	display: block;
+	font-size: 14px;
+	inset: auto 0 0;
+	line-height: 1.55;
+	padding: 22px max(24px, env(safe-area-inset-right)) max(24px, env(safe-area-inset-bottom))
+		max(24px, env(safe-area-inset-left));
+	position: absolute;
+	z-index: 3;
+}
+
+#problem strong {
+	color: #fff;
+	display: block;
+	font-size: 18px;
+	font-weight: 600;
+	margin-block-end: 3px;
+}
+
+#cover.clear {
+	pointer-events: none;
+}
+
+#cover.clear #backdrop {
+	opacity: 0;
+	transition: opacity 280ms cubic-bezier(0.36, 0.03, 0.35, 1);
+}
+
+#cover.clear #actor {
+	opacity: 0;
+	transition: opacity 115ms linear 185ms;
+}
+
+#cover.clear #brush {
+	opacity: 0;
+	transition: opacity 98ms ease-in;
+}
+
+@media (prefers-reduced-motion: reduce) {
+	#cover.clear #actor,
+	#cover.clear #backdrop,
+	#cover.clear #brush {
+		transition: none;
+	}
+}
+
+/* Fallback message when scripts fail to boot at all. */
 #sorry {
 	animation: sorry 0s 20s both;
 	color: #eee;

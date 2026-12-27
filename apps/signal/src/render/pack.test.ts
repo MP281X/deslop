@@ -1,0 +1,74 @@
+import {assert, describe, it} from '@effect/vitest'
+
+import {Option} from 'effect'
+
+import {packMarks, prepareCells, shapeInfoOf} from './pack.ts'
+import type {BlockLayer, BlockModel} from './pack.ts'
+import {fillLight, makeNoiseTextureData, projectMatrix} from './palette.ts'
+
+import {isFiniteNumber} from '#rules/math.ts'
+
+describe('renderer packing, lighting and projection', () => {
+	it('prunes nearby wall leaks into pigment runs and writes offsets to instance word 19', () => {
+		const instances = new Float32Array(20)
+		// Axis X = (2, 0, 0), material 20 (wall), Y = (0, 3, 0), Z = (0, 0, 0.4), center = (5, 1.5, 0), u = 5, rule = 1
+		instances.set([2, 0, 0, 20, 0, 3, 0, 0, 0, 0, 0.4, 5, 5, 1.5, 0, 1, 0.8, 0.7, 0.6, 1], 0)
+		const layer: BlockLayer = {
+			actors: Option.none(),
+			chunks: new ArrayBuffer(32),
+			drips: Option.some([
+				{at: [5, 0, 0], h: 3, house: 42, kind: 'wall', n: [0, 1], u: 5, w: 4},
+				{at: [5.2, 1.8, 0], h: 0.6, house: 42, kind: 'sill', n: [0, 1], u: 5.2, w: 0.8},
+				{at: [25, 1.8, 0], h: 0.6, house: 42, kind: 'sill', n: [0, 1], u: 25, w: 0.8}
+			]),
+			indices: Option.none(),
+			instances,
+			kind: 'block',
+			lamps: Option.none(),
+			marks: Option.none(),
+			poses: Option.none(),
+			regions: Option.none()
+		}
+		const marks = packMarks(layer)
+		// Header starts at word 8 -> vec4 index 2.
+		assert.strictEqual(instances[19], 2)
+		// 8 zero words + 8 header words + 4 words for the one nearby sill leak = 20 floats.
+		assert.strictEqual(marks.length, 20)
+		assert.strictEqual(marks[13], 1)
+	})
+
+	it('bins block instances into spatial cells and builds draw slots', () => {
+		const model: BlockModel = {
+			edges: new Float32Array(16),
+			i: new Uint16Array([0, 1, 2]),
+			v: new Float32Array([0, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1])
+		}
+		const shapes = shapeInfoOf([model])
+		const instances = new Float32Array(20)
+		instances.set([1, 0, 0, 20, 0, 2, 0, 0, 0, 0, 1, 0, 3, 1, 4, 1, 0.9, 0.8, 0.7, 1], 0)
+		const runs = new Uint32Array([0, 0, 0, 0, 0, 0, 1, 1])
+		const regions = prepareCells(instances, runs, shapes)
+		assert.strictEqual(regions.bins.length, 1)
+		assert.strictEqual(regions.colour.length, 1)
+		assert.strictEqual(regions.rims.length, 1)
+	})
+
+	it('produces finite projection, lighting and deterministic noise', () => {
+		const view = new Float32Array(16)
+		const inv = new Float32Array(16)
+		projectMatrix({aspect: 16 / 9, eye: [0, 2, -5], fov: 1, inv, out: view, pitch: -0.1, yaw: 0})
+		for (const v of view) assert.isTrue(isFiniteNumber(v))
+		for (const v of inv) assert.isTrue(isFiniteNumber(v))
+
+		const frame = new Float32Array(244)
+		const palette = new Float32Array(24)
+		fillLight(frame, palette, 0.5, 0)
+		// Dusk sun is warm orange-red.
+		assert.isAbove(frame[64] ?? 0, frame[66] ?? 0)
+
+		const noiseA = makeNoiseTextureData()
+		const noiseB = makeNoiseTextureData()
+		assert.strictEqual(noiseA.length, 256 * 256 * 4)
+		assert.strictEqual(noiseA[100], noiseB[100])
+	})
+})

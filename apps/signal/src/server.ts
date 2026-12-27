@@ -5,8 +5,8 @@ import {layerRpc} from '@deslop/runtime/server/rpc'
 
 import icon from './icon.svg'
 
-import {SignalRpcs} from '#room/contract.ts'
-import {Rooms} from '#room/server.ts'
+import {LobbyRpcs} from '#lobby/contract.ts'
+import {WorldLobby} from '#lobby/server.ts'
 
 runApp({
 	icon,
@@ -14,18 +14,20 @@ runApp({
 	routes: Layer.provide(
 		layerRpc({
 			disableTracing: true,
-			group: SignalRpcs,
-			handlers: SignalRpcs.toLayer(
-				Effect.map(Rooms, rooms =>
-					SignalRpcs.of({
-						'room.feel': payload => rooms.feel(payload.feeling),
-						'room.join': (payload, options) => rooms.join(payload, options.client.id),
-						'room.move': (payload, options) => rooms.move(payload, options.client.id)
+			group: LobbyRpcs,
+			handlers: LobbyRpcs.toLayer(
+				Effect.map(WorldLobby, lobby =>
+					LobbyRpcs.of({
+						'lobby.feel': payload => lobby.feel(payload.feeling),
+						'lobby.input': payload => lobby.input(payload),
+						'lobby.join': payload => lobby.join(payload),
+						'lobby.ping': () => lobby.ping,
+						'lobby.restore': payload => lobby.restore(payload)
 					})
 				)
 			)
 		}),
-		Rooms.layer
+		WorldLobby.layer
 	),
 	store: false,
 	strangers: true

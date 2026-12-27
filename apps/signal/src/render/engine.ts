@@ -1,0 +1,2170 @@
+// One WebGPU renderer for terrain, blocks, cast figures, sky, reflections, ink tear and overlays (lab/style/walk/index.js).
+import {
+	Array,
+	Effect,
+	Function,
+	MutableHashMap,
+	MutableRef,
+	Number,
+	Option,
+	Order,
+	Predicate,
+	Result,
+	Schema,
+	Struct,
+	Tuple,
+	pipe
+} from 'effect'
+
+import {createCast} from './cast.ts'
+import type {CastRenderer, FigureAsset} from './cast.ts'
+import commonWgsl from './common.wgsl?raw'
+import lookWgsl from './look.wgsl?raw'
+import {shapeInfoOf} from './pack.ts'
+import type {BlockLayer, BlockModel, BlockSlot} from './pack.ts'
+import {PALETTE_ORDER, fillLight, makeFlatPlate, makeNoiseTextureData, projectMatrix} from './palette.ts'
+import type {StretchLight} from './palette.ts'
+import shadowWgsl from './shadow.wgsl?raw'
+import {createStreams} from './streams.ts'
+import type {ResidentBlock, ResidentSlot, StreamStats, StretchRenderBody} from './streams.ts'
+
+import {atNum, clamp, forRange, lerp} from '#rules/math.ts'
+import type {Vec3} from '#rules/math.ts'
+
+const PEN_CUTOFFS: readonly number[] = [90, 260, 700, 2600, 0, 0]
+const COLOUR_PROGRAMS: readonly Option.Option<string>[] = [
+	Option.some('surface'),
+	Option.some('sprout'),
+	Option.some('lime'),
+	Option.some('slabPaint'),
+	Option.none(),
+	Option.some('lime'),
+	Option.some('lime'),
+	Option.some('timber'),
+	...Array.makeBy(8, () => Option.some('lime'))
+]
+
+export class RenderError extends Schema.TaggedError<RenderError, {readonly brand: unique symbol}>()('RenderError', {
+	cause: Schema.Unknown,
+	message: Schema.String
+}) {}
+
+type FoliageKind = typeof FoliageKind.Type
+const FoliageKind = Schema.Literals(['grass', 'leaf'])
+
+type PipeTopology = typeof PipeTopology.Type
+const PipeTopology = Schema.Literals(['triangle-list', 'triangle-strip'])
+
+export type CameraTuple = readonly [x: number, y: number, z: number, yaw: number, pitch: number, fov: number]
+
+export type RenderStateOptions = {
+	readonly cut?: Option.Option<{readonly a: number; readonly x: number; readonly y: number; readonly z: number}>
+	readonly flip?: boolean
+	readonly foe?: readonly [number, number, number, number]
+	readonly hero?: Vec3
+	readonly open?: Float32Array
+	readonly red?: number
+	readonly style?: number
+}
+
+export type DrawOptions = {
+	readonly cam: CameraTuple
+	readonly ink?: number
+	readonly line?: number
+	readonly motes?: number
+	readonly night?: number
+	readonly plane?: readonly [number, number, number, number]
+	readonly rain?: number
+	readonly state?: RenderStateOptions
+	readonly sun?: readonly [number, number] | Vec3
+	readonly time?: number
+}
+
+export type EngineOptions = {
+	readonly animate?: (body: BlockLayer, seconds: number, ink: number, eye: Vec3) => void
+	readonly castAssets?: readonly FigureAsset[]
+	readonly effects?: (pass: GPURenderPassEncoder, viewProj: Float32Array) => void
+	readonly glass?: (pass: GPURenderPassEncoder, viewProj: Float32Array) => void
+	readonly models?: readonly BlockModel[]
+	readonly onDeviceLost?: (reason: string) => void
+	readonly pose?: (cast: CastRenderer, time: number, cam: CameraTuple) => void
+}
+
+export type GlassPassInfo = {
+	readonly depthFormat: GPUTextureFormat
+	readonly format: GPUTextureFormat
+	readonly samples: number
+}
+
+export type Engine = {
+	readonly add: (key: string, body: StretchRenderBody) => boolean
+	readonly destroy: () => void
+	readonly device: GPUDevice
+	readonly draw: (options: DrawOptions) => void
+	readonly drop: (key: string) => void
+	readonly glass: GlassPassInfo
+	readonly init: (key: string, body: StretchRenderBody) => number
+	readonly next: (key: string, limit: number) => boolean
+	readonly sheet: (name: string) => number
+	readonly sheetPiece: (name: string, mip: number, y: number, rows: number, bytes: Uint8Array) => boolean
+	readonly stats: StreamStats
+}
+
+type GpuShape = {
+	readonly count: number
+	readonly edge: Option.Option<GPUBindGroup>
+	readonly edges: Float32Array<ArrayBuffer>
+	readonly i: GPUBuffer
+	readonly n: number
+	readonly pad: number
+	readonly v: GPUBuffer
+}
+
+type StampSlot = {readonly bind: GPUBindGroup; readonly data: GPUBuffer; x: number; z: number}
+
+type TileAddress = {x: number; z: number}
+
+type ScreenTargets = {
+	readonly attachments: readonly GPUTexture[]
+	readonly glass: GPUTexture
+	readonly glassZ: GPUTexture
+	readonly h: number
+	readonly mirrorGroup: GPUBindGroup
+	readonly msaa: GPUTexture
+	readonly paperGroup: GPUBindGroup
+	readonly w: number
+	readonly z: GPUTexture
+}
+
+function positiveMod(value: number, mod: number) {
+	return ((value % mod) + mod) % mod
+}
+
+function depthView(tex: GPUTexture, options: {readonly store: boolean}) {
+	return {
+		depthClearValue: 1,
+		depthLoadOp: 'clear' as const,
+		depthStoreOp: options.store ? ('store' as const) : ('discard' as const),
+		view: tex.createView()
+	} satisfies GPURenderPassDepthStencilAttachment
+}
+
+function appendSlotIndex(ends: Uint32Array, out: Uint32Array, slotIndex: number, value: number) {
+	const at = ends[slotIndex] ?? 0
+	// oxlint-disable-next-line eslint/no-param-reassign -- Write packed index into scratch buffer.
+	out[at] = value
+	// oxlint-disable-next-line eslint/no-param-reassign -- Advance packed index cursor.
+	ends[slotIndex] = Number.increment(at)
+}
+
+function cullBlockActor(options: {
+	readonly a0: number
+	readonly a1: number
+	readonly a3: number
+	readonly a5: number
+	readonly a7: number
+	readonly a8: number
+	readonly a9: number
+	readonly a11: number
+	readonly ex: number
+	readonly ey: number
+	readonly ez: number
+	readonly floorOffset: number
+	readonly floorY: number
+	readonly j: number
+	readonly level: boolean
+	readonly main: boolean
+	readonly mir: boolean
+	readonly out: Uint32Array<ArrayBuffer>
+	readonly regions: ResidentBlock['regions']
+}) {
+	const p = options.j * 4
+	const x = atNum(options.regions.rays, p) - options.ex
+	const y = atNum(options.regions.rays, Number.increment(p)) - options.ey
+	const z = atNum(options.regions.rays, p + 2) - options.ez
+	const r = atNum(options.regions.rays, p + 3)
+	const w = options.a3 * x + options.a11 * z
+	const w0 = Math.abs(x * options.a0 + z * options.a8)
+	const w1 = x * options.a1 + z * options.a9
+	const mirSlot = atNum(options.regions.meta, Number.increment(p))
+	const m = w + (options.floorOffset - y) * options.a7
+	const mirInFrustum =
+		!options.level ||
+		(y + options.ey + r > options.floorY + 0.05 &&
+			m + r > 0.1 &&
+			w0 < m + 3 * r &&
+			Math.abs(w1 + (options.floorOffset - y) * options.a5) < m + 2.6 * r)
+	if (options.mir && mirSlot > 0 && x * x + y * y + z * z < (23 + r) ** 2 && mirInFrustum) {
+		appendSlotIndex(options.regions.ends, options.out, Number.decrement(mirSlot), options.j)
+	}
+	const d = w + options.a7 * y
+	if (!options.main || d + r < 0.1 || w0 > d + 3 * r || Math.abs(w1 + options.a5 * y) > d + 2.6 * r) return
+	appendSlotIndex(options.regions.ends, options.out, atNum(options.regions.meta, p), options.j)
+	const distSq = x * x + y * y + z * z
+	const rimSlot = atNum(options.regions.meta, p + 2)
+	if (rimSlot > 0 && distSq < (43 + r) ** 2) {
+		appendSlotIndex(options.regions.ends, options.out, Number.decrement(rimSlot), options.j)
+	}
+	const edgeRef = atNum(options.regions.meta, p + 3)
+	if (edgeRef > 0 && distSq < (35 + r) ** 2) {
+		const edgeSlot = atNum(options.regions.strokes, edgeRef)
+		const stop = atNum(options.regions.strokes, Number.increment(edgeRef))
+		forRange(edgeRef + 2, stop, f => {
+			appendSlotIndex(options.regions.ends, options.out, edgeSlot, atNum(options.regions.strokes, f))
+		})
+	}
+}
+
+type CloseEdgeMark = {
+	readonly bearing: number
+	readonly hi: number
+	readonly lo: number
+	readonly p: number
+	readonly score: number
+}
+
+function collectCloseEdgeMarks(options: {
+	readonly angle: number
+	readonly block: ResidentBlock
+	readonly eyeX: number
+	readonly eyeY: number
+	readonly eyeZ: number
+	readonly frame: Float32Array
+	readonly out: Uint32Array<ArrayBuffer>
+	readonly shapes: readonly GpuShape[]
+	readonly view: Float32Array
+}) {
+	const wallShape = options.shapes[0]
+	if (Predicate.isUndefined(wallShape)) return Array.empty<CloseEdgeMark>()
+	const b = options.block.v
+	const edges = wallShape.edges
+	const dpr = atNum(options.frame, 54)
+	return Array.flatMap(options.block.regions.edges, slot => {
+		if (slot.mesh !== 0 || slot.count <= 0) return Array.empty<CloseEdgeMark>()
+		const first = slot.begin - 2_097_152
+		return pipe(
+			slot.count,
+			Array.makeBy(offset => first + offset),
+			Array.filterMap(p => {
+				const packed = atNum(options.out, p)
+				// oxlint-disable-next-line eslint/no-bitwise -- Unpack actor index and edge index.
+				const i = (packed >>> 8) * 20
+				// oxlint-disable-next-line eslint/no-bitwise -- Unpack low 8-bit edge index.
+				const e = (packed & 255) * 16
+				const kind = atNum(b, i + 3)
+				const fam = atNum(b, i + 15)
+				if (
+					(fam !== 1 && kind !== 22 && kind !== 21 && kind !== 27) ||
+					atNum(b, i + 7) >= 10 ||
+					Math.abs(atNum(edges, Number.increment(e)) - atNum(edges, e + 5)) < 0.98
+				) {
+					return Result.failVoid
+				}
+				const u = atNum(edges, e)
+				const w = atNum(edges, e + 2)
+				const x = atNum(b, i + 12) + atNum(b, i) * u + atNum(b, i + 8) * w - options.eyeX
+				const z = atNum(b, i + 14) + atNum(b, i + 2) * u + atNum(b, i + 10) * w - options.eyeZ
+				const d = Math.hypot(x, z)
+				if (!Number.between(d, {maximum: 7, minimum: 0.12})) return Result.failVoid
+				const front = (x * atNum(b, i + 8) + z * atNum(b, i + 10)) * w < 0
+				const side = (x * atNum(b, i) + z * atNum(b, i + 2)) * u < 0
+				if (fam === 1 ? !front || (side && kind !== 33) : !front && !side) return Result.failVoid
+				if ((Math.hypot(atNum(b, i + 8), atNum(b, i + 9), atNum(b, i + 10)) / (options.angle * d)) * dpr <= 12) {
+					return Result.failVoid
+				}
+				const height = Math.abs(atNum(b, i + 5))
+				const y = atNum(b, i + 13) - options.eyeY
+				const bearing = Math.atan2(
+					x * atNum(options.view, 0) + z * atNum(options.view, 8),
+					(x * atNum(options.view, 3) + z * atNum(options.view, 11)) *
+						Math.hypot(atNum(options.view, 0), atNum(options.view, 8))
+				)
+				return Result.succeed<CloseEdgeMark>({
+					bearing,
+					hi: (y + height * 0.5) / d,
+					lo: (y - height * 0.5) / d,
+					p,
+					score: Number.min(height, 3) / d
+				})
+			})
+		)
+	})
+}
+
+function combCloseEdges(options: {
+	readonly block: ResidentBlock
+	readonly frame: Float32Array
+	readonly heightPx: number
+	readonly inverse: Float32Array
+	readonly out: Uint32Array<ArrayBuffer>
+	readonly shapes: readonly GpuShape[]
+	readonly view: Float32Array
+}) {
+	const angle =
+		((2 * atNum(options.frame, 54)) / Number.max(1, options.heightPx)) *
+		Math.hypot(atNum(options.inverse, 4), atNum(options.inverse, 5), atNum(options.inverse, 6))
+	const marks = collectCloseEdgeMarks({
+		angle,
+		block: options.block,
+		eyeX: atNum(options.frame, 48) - options.block.origin[0],
+		eyeY: atNum(options.frame, 49) - options.block.origin[1],
+		eyeZ: atNum(options.frame, 50) - options.block.origin[2],
+		frame: options.frame,
+		out: options.out,
+		shapes: options.shapes,
+		view: options.view
+	})
+	if (marks.length < 2) return
+	const sorted = Array.sortWith(marks, Struct.get('score'), Order.flip(Order.Number))
+	const changed = MutableRef.make(false)
+	forRange(1, sorted.length, i => {
+		const m = sorted[i]
+		if (Predicate.isUndefined(m)) return
+		forRange(0, i, j => {
+			const t = sorted[j]
+			if (Predicate.isUndefined(t) || options.out[m.p] === 4_294_967_295) return
+			if (options.out[t.p] === 4_294_967_295 || Math.abs(t.bearing - m.bearing) > angle * 7.1) return
+			if (Number.min(m.hi, t.hi) - Number.max(m.lo, t.lo) < 0.4 * Number.min(m.hi - m.lo, t.hi - t.lo)) return
+			// oxlint-disable-next-line eslint/no-param-reassign -- Mark suppressed close edge for compaction.
+			options.out[m.p] = 4_294_967_295
+			changed.current = true
+		})
+	})
+	if (!changed.current) return
+	for (const slot of options.block.regions.edges) {
+		if (slot.mesh === 0) {
+			const first = slot.begin - 2_097_152
+			const write = MutableRef.make(first)
+			forRange(first, first + slot.count, i => {
+				const val = atNum(options.out, i)
+				if (val !== 4_294_967_295) {
+					// oxlint-disable-next-line eslint/no-param-reassign -- Compact remaining edge entries.
+					options.out[write.current] = val
+					MutableRef.increment(write)
+				}
+			})
+			slot.count = write.current - first
+			slot.pen = slot.count
+		}
+	}
+}
+
+function batchBlock(options: {
+	readonly block: ResidentBlock
+	readonly frame: Float32Array
+	readonly heightPx: number
+	readonly inverse: Float32Array
+	readonly queue: GPUQueue
+	readonly shapes: readonly GpuShape[]
+	readonly view: Float32Array
+}) {
+	const regions: ResidentBlock['regions'] = options.block.regions
+	const out: Uint32Array<ArrayBuffer> = options.block.indices
+	const ex = atNum(options.frame, 48) - options.block.origin[0]
+	const ey = atNum(options.frame, 49) - options.block.origin[1]
+	const ez = atNum(options.frame, 50) - options.block.origin[2]
+	const level = atNum(options.frame, 157) > 0.9999
+	const floorY = -atNum(options.frame, 159) - options.block.origin[1]
+	forRange(0, regions.slots.length, i => {
+		regions.ends[i] = (regions.slots[i]?.first ?? 2_097_152) - 2_097_152
+	})
+	for (const item of regions.loose) {
+		const j = item[0]
+		const p = j * 4
+		const r = atNum(regions.rays, p + 3)
+		const dx = atNum(regions.rays, p) - ex
+		const dy = atNum(regions.rays, Number.increment(p)) - ey
+		const dz = atNum(regions.rays, p + 2) - ez
+		if (dx * dx + dy * dy + dz * dz < (36 + r) ** 2) appendSlotIndex(regions.ends, out, item[1], j)
+	}
+	const a0 = atNum(options.view, 0)
+	const a1 = atNum(options.view, 1)
+	const a3 = atNum(options.view, 3)
+	const a5 = atNum(options.view, 5)
+	const a7 = atNum(options.view, 7)
+	const a8 = atNum(options.view, 8)
+	const a9 = atNum(options.view, 9)
+	const a11 = atNum(options.view, 11)
+	const floorOffset = 2 * (floorY - ey)
+	for (const cell of regions.bins) {
+		const cx = cell.x - ex
+		const cy = cell.y - ey
+		const cz = cell.z - ez
+		const depth = cx * a3 + cy * a7 + cz * a11
+		const xProj = Math.abs(cx * a0 + cz * a8)
+		const main =
+			depth + cell.side > 0.1 &&
+			xProj < depth + 3 * cell.side &&
+			Math.abs(cx * a1 + cy * a5 + cz * a9) < depth + 2.6 * cell.side
+		const mirDepth = depth + (floorOffset - 2 * cy) * a7
+		const mirInView =
+			!level ||
+			(mirDepth + cell.side > 0.1 &&
+				xProj < mirDepth + 3 * cell.side &&
+				Math.abs(cx * a1 + (floorOffset - cy) * a5 + cz * a9) < mirDepth + 2.6 * cell.side)
+		const mir = cell.reflect && cx * cx + cy * cy + cz * cz < (23 + cell.side) ** 2 && mirInView
+		if (main || mir) {
+			forRange(0, cell.ids.length, idx => {
+				cullBlockActor({
+					a0,
+					a1,
+					a3,
+					a5,
+					a7,
+					a8,
+					a9,
+					a11,
+					ex,
+					ey,
+					ez,
+					floorOffset,
+					floorY,
+					j: atNum(cell.ids, idx),
+					level,
+					main,
+					mir,
+					out,
+					regions
+				})
+			})
+		}
+	}
+	const offset = MutableRef.make(0)
+	forRange(0, regions.slots.length, i => {
+		const item = regions.slots[i]
+		if (Predicate.isUndefined(item)) return
+		const base = item.first - 2_097_152
+		const end = regions.ends[i] ?? base
+		const count = end - base
+		item.count = count
+		item.pen = count
+		out.copyWithin(offset.current, base, end)
+		item.begin = 2_097_152 + offset.current
+		offset.current += count
+	})
+	combCloseEdges({
+		block: options.block,
+		frame: options.frame,
+		heightPx: options.heightPx,
+		inverse: options.inverse,
+		out,
+		shapes: options.shapes,
+		view: options.view
+	})
+	if (offset.current > 0) {
+		options.queue.writeBuffer(options.block.raw, options.block.order.offset, out, 0, offset.current)
+	}
+}
+
+function orientWallIndices(model: BlockModel, id: number) {
+	if (id !== 0 && id !== 4) return model.i
+	const indices = Uint16Array.from(model.i)
+	const v = model.v
+	forRange(0, Math.floor(indices.length / 3), tri => {
+		const j = tri * 3
+		const a = 8 * atNum(indices, j)
+		const b = 8 * atNum(indices, Number.increment(j))
+		const c = 8 * atNum(indices, j + 2)
+		const x = atNum(v, b) - atNum(v, a)
+		const y = atNum(v, Number.increment(b)) - atNum(v, Number.increment(a))
+		const z = atNum(v, b + 2) - atNum(v, a + 2)
+		const gx = atNum(v, c) - atNum(v, a)
+		const gy = atNum(v, Number.increment(c)) - atNum(v, Number.increment(a))
+		const gz = atNum(v, c + 2) - atNum(v, a + 2)
+		if (
+			(y * gz - z * gy) * atNum(v, a + 3) + (z * gx - x * gz) * atNum(v, a + 4) + (x * gy - y * gx) * atNum(v, a + 5) <
+			0
+		) {
+			const swap = atNum(indices, Number.increment(j))
+			indices[Number.increment(j)] = atNum(indices, j + 2)
+			indices[j + 2] = swap
+		}
+	})
+	return indices
+}
+
+function emitFoliageDraw(
+	pass: GPURenderPassEncoder,
+	kind: FoliageKind,
+	q: ResidentSlot['layers'][number]['draws'][number],
+	dist: number
+) {
+	if (kind === 'grass') {
+		const num = Math.ceil(q.count * clamp(1.25 - Number.max(0, dist) / 26 + 0.02, 0.1, 1))
+		if (dist < 9) {
+			pass.draw(11, num, 100, q.first)
+			return 9 * num
+		}
+		if (dist < 34) {
+			pass.draw(7, num, 0, q.first)
+			return 5 * num
+		}
+		pass.draw(5, num, 200, q.first)
+		return 3 * num
+	}
+	if (!q.far && dist < 9) {
+		pass.draw(78, q.count, 0, q.first)
+		return 26 * q.count
+	}
+	if (!q.far && dist < 30) {
+		pass.draw(42, q.count, 100, q.first)
+		return 14 * q.count
+	}
+	pass.draw(18, q.count, 200, q.first)
+	return 6 * q.count
+}
+
+function emitTerrainDraw(options: {
+	readonly dist: number
+	readonly layer: ResidentSlot['layers'][number]
+	readonly pass: GPURenderPassEncoder
+	readonly q: ResidentSlot['layers'][number]['draws'][number]
+}) {
+	if (Option.isSome(options.layer.index)) {
+		options.pass.drawIndexed(options.q.count, 1, options.q.first)
+		return options.q.count / 3
+	}
+	if (options.layer.kind === 'grass' || options.layer.kind === 'leaf') {
+		return emitFoliageDraw(options.pass, options.layer.kind, options.q, options.dist)
+	}
+	if (options.layer.kind === 'pen') {
+		const verts = options.dist > 40 ? 8 : 18
+		options.pass.draw(verts, options.q.count, options.dist > 40 ? 18 : 0, options.q.first)
+		return (options.dist > 40 ? 6 : 16) * options.q.count
+	}
+	if (options.layer.kind === 'spray') {
+		options.pass.draw(4, options.q.count, 0, options.q.first)
+		return options.q.count * 2
+	}
+	options.pass.draw(options.q.count, 1, options.q.first)
+	return options.q.count / 3
+}
+
+function drawBlockRuns(options: {
+	readonly area: ResidentSlot
+	readonly b: ResidentBlock
+	readonly bakeBlock: GPURenderPipeline
+	readonly depthPipe: GPURenderPipeline
+	readonly eye: Vec3
+	readonly heightPipe: GPURenderPipeline
+	readonly pass: GPURenderPassEncoder
+	readonly phase: number
+	readonly shapes: readonly GpuShape[]
+	readonly stamp: Option.Option<StampSlot>
+}) {
+	const [ox, , oz] = options.area.origin
+	const [x, , z0] = options.eye
+	const actorPad = Option.exists(options.b.body.actors, Array.isReadonlyArrayNonEmpty) ? 6 : 1
+	const calls = MutableRef.make(0)
+	const triangles = MutableRef.make(0)
+	const reach = options.phase === 6 ? 24 : 44
+	forRange(0, Math.floor(options.b.runs.length / 8), runIndex => {
+		const i = runIndex * 8
+		const gx = atNum(options.b.centres, i) + ox
+		const gz = atNum(options.b.centres, i + 2) + oz
+		const r = atNum(options.b.centres, i + 3) + actorPad
+		const mesh = atNum(options.b.runs, i + 4)
+		const shape = options.shapes[mesh]
+		const first = atNum(options.b.runs, i + 5)
+		const count = atNum(options.b.runs, i + 6)
+		if (count <= 0 || Predicate.isUndefined(shape)) return
+		const skipStamp =
+			options.phase === 2 &&
+			((mesh !== 0 && mesh !== 4) ||
+				!Option.exists(options.stamp, s => Math.abs(gx - s.x * 4 - 2) <= r + 2 && Math.abs(gz - s.z * 4 - 2) <= r + 2))
+		const skipDepth = options.phase !== 2 && ((gx - x) ** 2 + (gz - z0) ** 2 > (r + reach) ** 2 || mesh === 23)
+		if (skipStamp || skipDepth) return
+		options.pass.setVertexBuffer(0, shape.v)
+		options.pass.setIndexBuffer(shape.i, 'uint16')
+		if (options.phase === 2) {
+			Option.map(options.stamp, s => {
+				options.pass.setPipeline(options.bakeBlock)
+				options.pass.setBindGroup(2, s.bind)
+			})
+		} else {
+			options.pass.setPipeline(options.phase === 6 ? options.heightPipe : options.depthPipe)
+		}
+		options.pass.drawIndexed(shape.n, count, 0, 0, first)
+		MutableRef.increment(calls)
+		triangles.current += (shape.n * count) / 3
+	})
+	return {calls: calls.current, triangles: triangles.current}
+}
+
+function findNextStampTile(options: {
+	readonly addresses: readonly TileAddress[]
+	readonly ax: number
+	readonly az: number
+	readonly side: number
+	readonly x: number
+	readonly z0: number
+}) {
+	if (Array.isReadonlyArrayEmpty(options.addresses)) {
+		return Option.none<{readonly tileIdx: number; readonly tx: number; readonly tz: number}>()
+	}
+	const bestDist = MutableRef.make(Infinity)
+	const bestTile = MutableRef.make(Option.none<{readonly tileIdx: number; readonly tx: number; readonly tz: number}>())
+	forRange(options.az - 4, options.az + 4, tz => {
+		forRange(options.ax - 4, options.ax + 4, tx => {
+			const tileIdx = positiveMod(tz, options.side) * options.side + positiveMod(tx, options.side)
+			const tile = options.addresses[tileIdx]
+			if (Predicate.isUndefined(tile) || (tile.x === tx && tile.z === tz)) return
+			const d = (tx * 4 + 2 - options.x) ** 2 + (tz * 4 + 2 - options.z0) ** 2
+			if (d < bestDist.current) {
+				bestDist.current = d
+				bestTile.current = Option.some({tileIdx, tx, tz})
+			}
+		})
+	})
+	return bestTile.current
+}
+
+type NearLamp = {readonly d: number; readonly p: number; readonly x: number; readonly y: number; readonly z: number}
+
+function forEachBoundBlock(
+	areas: MutableHashMap.MutableHashMap<string, ResidentSlot>,
+	fn: (area: ResidentSlot, block: ResidentBlock, bind: GPUBindGroup) => void
+) {
+	for (const area of MutableHashMap.values(areas)) {
+		const b = Option.getOrUndefined(area.block)
+		const bind = Option.getOrUndefined(Option.flatMap(area.block, Struct.get('bind')))
+		if (Predicate.isNotUndefined(b) && Predicate.isNotUndefined(bind)) fn(area, b, bind)
+	}
+}
+
+function updateLanterns(options: {
+	readonly areas: MutableHashMap.MutableHashMap<string, ResidentSlot>
+	readonly eye: Vec3
+	readonly frame: Float32Array
+	readonly night: number
+	readonly rain: number
+}) {
+	const glow = clamp(3.1 * options.night - 0.58) + 0.44 * options.rain
+	const sorted =
+		glow > 0
+			? pipe(
+					options.areas,
+					MutableHashMap.values,
+					Array.fromIterable,
+					Array.flatMap(area => {
+						const lamps = Option.getOrUndefined(Option.flatMap(area.block, b => b.body.lamps))
+						if (Predicate.isUndefined(lamps) || lamps.length < 4) return Array.empty<NearLamp>()
+						return pipe(
+							Math.floor(lamps.length / 4),
+							Array.makeBy(idx => idx * 4),
+							Array.filterMap(j => {
+								const lx = atNum(lamps, j) + area.origin[0]
+								const ly = atNum(lamps, Number.increment(j)) + area.origin[1]
+								const lz = atNum(lamps, j + 2) + area.origin[2]
+								const d = (lx - options.eye[0]) ** 2 + (ly - options.eye[1]) ** 2 + (lz - options.eye[2]) ** 2
+								return d < 625
+									? Result.succeed<NearLamp>({d, p: atNum(lamps, j + 3), x: lx, y: ly, z: lz})
+									: Result.failVoid
+							})
+						)
+					}),
+					Array.sortWith(Struct.get('d'), Order.Number)
+				)
+			: Array.empty<NearLamp>()
+	const count = Number.min(8, sorted.length)
+	const changed = MutableRef.make(atNum(options.frame, 152) !== count)
+	options.frame.set([count, glow, Math.sin(Math.PI * options.night) ** 2], 152)
+	const clampedGlow = clamp(glow)
+	forRange(0, count, i => {
+		const lamp = sorted[i]
+		if (Predicate.isUndefined(lamp)) return
+		const o = 84 + i * 4
+		if (
+			atNum(options.frame, o) !== Math.fround(lamp.x) ||
+			atNum(options.frame, Number.increment(o)) !== Math.fround(lamp.y) ||
+			atNum(options.frame, o + 2) !== Math.fround(lamp.z)
+		) {
+			changed.current = true
+		}
+		options.frame.set([lamp.x, lamp.y, lamp.z, lamp.p * 1.54], o)
+		options.frame.set([1, 0.51, 0.22, clampedGlow], 116 + i * 4)
+	})
+	return changed.current
+}
+
+function renderLampProbes(options: {
+	readonly areas: MutableHashMap.MutableHashMap<string, ResidentSlot>
+	readonly cubes: GPUTexture
+	readonly emitter: GPUBindGroup
+	readonly encoder: GPUCommandEncoder
+	readonly eyeGroup: GPUBindGroup
+	readonly frame: Float32Array
+	readonly lightRoomPipe: GPUComputePipeline
+	readonly projectLampPipe: GPURenderPipeline
+	readonly shapes: readonly GpuShape[]
+	readonly stats: StreamStats
+}) {
+	const lampCount = atNum(options.frame, 152)
+	if (lampCount <= 0) return
+	const pass = options.encoder.beginRenderPass({
+		colorAttachments: [],
+		depthStencilAttachment: depthView(options.cubes, {store: true})
+	})
+	pass.setPipeline(options.projectLampPipe)
+	pass.setBindGroup(0, options.eyeGroup)
+	forEachBoundBlock(options.areas, (area, b, bind) => {
+		pass.setBindGroup(1, bind)
+		forRange(0, Math.floor(b.runs.length / 8), runIndex => {
+			const i = runIndex * 8
+			const mesh = atNum(b.runs, i + 4)
+			const shape = options.shapes[mesh]
+			if ((mesh !== 0 && mesh !== 4) || Predicate.isUndefined(shape)) return
+			const cx = atNum(b.centres, i) + area.origin[0]
+			const cy = atNum(b.centres, Number.increment(i)) + area.origin[1]
+			const cz = atNum(b.centres, i + 2) + area.origin[2]
+			const radius = atNum(b.centres, i + 3) + 7
+			const first = atNum(b.runs, i + 5)
+			const count = atNum(b.runs, i + 6)
+			forRange(0, lampCount, j => {
+				const off = 84 + 4 * j
+				if (
+					Math.hypot(
+						cx - atNum(options.frame, off),
+						cy - atNum(options.frame, Number.increment(off)),
+						cz - atNum(options.frame, off + 2)
+					) > radius
+				) {
+					return
+				}
+				pass.setVertexBuffer(0, shape.v)
+				pass.setIndexBuffer(shape.i, 'uint16')
+				for (const face of [0, 1, 2, 3, 4, 5]) {
+					pass.setViewport(face * 64, j * 64, 64, 64, 0, 1)
+					pass.setScissorRect(face * 64, j * 64, 64, 64)
+					pass.drawIndexed(shape.n, count, 0, 0, first + (j * 6 + face) * 4_194_304)
+				}
+				// oxlint-disable-next-line eslint/no-param-reassign -- Track lamp probe pass draw stats.
+				options.stats.calls += 6
+				// oxlint-disable-next-line eslint/no-param-reassign -- Track lamp probe pass triangle stats.
+				options.stats.triangles += shape.n * count * 2
+			})
+		})
+	})
+	pass.end()
+	const lightPass = options.encoder.beginComputePass()
+	lightPass.setPipeline(options.lightRoomPipe)
+	lightPass.setBindGroup(0, options.emitter)
+	lightPass.dispatchWorkgroups(12, 6, 12)
+	lightPass.end()
+}
+
+function refreshSunProjection(options: {
+	readonly addresses: readonly TileAddress[]
+	readonly anchor: Option.Option<readonly [number, number, number, number, number, number]>
+	readonly areaCount: number
+	readonly eye: Vec3
+	readonly previous: number
+	readonly sun: Vec3
+	readonly sunView: Float32Array
+}) {
+	const [x, y, z0] = options.eye
+	const [sx, sy, sz] = options.sun
+	const relight = Option.exists(options.anchor, prev => Math.hypot(sx - prev[3], sy - prev[4], sz - prev[5]) > 0.028)
+	if (!(
+		Option.match(options.anchor, {
+			onNone: Function.constTrue,
+			onSome: prev => Math.hypot(x - prev[0], y - prev[1], z0 - prev[2]) > 6
+		}) ||
+		relight ||
+		options.areaCount !== options.previous
+	)) {
+		return {anchor: options.anchor, previous: options.previous, refresh: false}
+	}
+	if (relight || Option.isNone(options.anchor) || options.areaCount !== options.previous) {
+		for (const tile of options.addresses) tile.x = Infinity
+	}
+	projectMatrix({
+		aspect: 1,
+		eye: [x + sx * 110, y + sy * 110, z0 + sz * 110],
+		fov: 0,
+		out: options.sunView,
+		pitch: -Math.asin(clamp(sy, -1, 1)),
+		span: 29,
+		yaw: Math.atan2(-sx, -sz)
+	})
+	return {anchor: Option.some(Tuple.make(x, y, z0, sx, sy, sz)), previous: options.areaCount, refresh: true}
+}
+
+function submitFramePasses(options: {
+	readonly ao: GPUTexture
+	readonly areas: MutableHashMap.MutableHashMap<string, ResidentSlot>
+	readonly cast: Option.Option<CastRenderer>
+	readonly context: GPUCanvasContext
+	readonly cubes: GPUTexture
+	readonly drawBlocks: (pass: GPURenderPassEncoder, phase: number, stamp: Option.Option<StampSlot>) => void
+	readonly drawTerrain: (pass: GPURenderPassEncoder, phase: number, stamp: Option.Option<StampSlot>) => void
+	readonly dustPipe: GPURenderPipeline
+	readonly effects?: ((pass: GPURenderPassEncoder, viewProj: Float32Array) => void) | undefined
+	readonly emitter: GPUBindGroup
+	readonly encoder: GPUCommandEncoder
+	readonly eyeGroup: GPUBindGroup
+	readonly frame: Float32Array
+	readonly glass?: ((pass: GPURenderPassEncoder, viewProj: Float32Array) => void) | undefined
+	readonly haloPipe: GPURenderPipeline
+	readonly lightRoomPipe: GPUComputePipeline
+	readonly line: number
+	readonly moved: boolean
+	readonly movingDepth: GPUTexture
+	readonly palette: Float32Array
+	readonly projectLampPipe: GPURenderPipeline
+	readonly rain: number
+	readonly refresh: boolean
+	readonly shadow: GPUTexture
+	readonly shapes: readonly GpuShape[]
+	readonly skyPipe: GPURenderPipeline
+	readonly stampStage: () => void
+	readonly stats: StreamStats
+	readonly targets: ScreenTargets
+	readonly view: Float32Array
+	readonly weatherPipe: GPURenderPipeline
+}) {
+	if (options.refresh) {
+		const pass = options.encoder.beginRenderPass({
+			colorAttachments: [],
+			depthStencilAttachment: depthView(options.shadow, {store: true})
+		})
+		options.drawTerrain(pass, 1, Option.none())
+		options.drawBlocks(pass, 1, Option.none())
+		pass.end()
+		const contact = options.encoder.beginRenderPass({
+			colorAttachments: [],
+			depthStencilAttachment: depthView(options.ao, {store: true})
+		})
+		options.drawBlocks(contact, 6, Option.none())
+		contact.end()
+	}
+
+	const motionPass = options.encoder.beginRenderPass({
+		colorAttachments: [],
+		depthStencilAttachment: depthView(options.movingDepth, {store: true})
+	})
+	options.drawBlocks(motionPass, 4, Option.none())
+	Option.map(options.cast, castRenderer => {
+		motionPass.setBindGroup(0, options.eyeGroup)
+		castRenderer.shadow(motionPass)
+	})
+	motionPass.end()
+
+	if (atNum(options.frame, 152) > 0 && (options.moved || options.refresh)) {
+		renderLampProbes({
+			areas: options.areas,
+			cubes: options.cubes,
+			emitter: options.emitter,
+			encoder: options.encoder,
+			eyeGroup: options.eyeGroup,
+			frame: options.frame,
+			lightRoomPipe: options.lightRoomPipe,
+			projectLampPipe: options.projectLampPipe,
+			shapes: options.shapes,
+			stats: options.stats
+		})
+	}
+
+	const mirrorPass = options.encoder.beginRenderPass({
+		colorAttachments: [
+			{
+				clearValue: [atNum(options.palette, 4), atNum(options.palette, 5), atNum(options.palette, 6), 1],
+				loadOp: 'clear',
+				storeOp: 'store',
+				view: options.targets.glass.createView()
+			}
+		],
+		depthStencilAttachment: depthView(options.targets.glassZ, {store: false})
+	})
+	options.drawBlocks(mirrorPass, 5, Option.none())
+	Option.map(options.cast, castRenderer => {
+		mirrorPass.setBindGroup(0, options.targets.mirrorGroup)
+		castRenderer.mirror(mirrorPass)
+	})
+	mirrorPass.end()
+
+	options.stampStage()
+
+	const mainPass = options.encoder.beginRenderPass({
+		colorAttachments: [
+			{
+				loadOp: 'clear',
+				resolveTarget: options.context.getCurrentTexture().createView(),
+				storeOp: 'discard',
+				view: options.targets.msaa.createView()
+			}
+		],
+		depthStencilAttachment: depthView(options.targets.z, {store: false})
+	})
+	Option.map(options.cast, castRenderer => {
+		mainPass.setBindGroup(0, options.targets.paperGroup)
+		castRenderer.draw(mainPass, options.line)
+	})
+	options.drawBlocks(mainPass, 0, Option.none())
+	options.drawTerrain(mainPass, 0, Option.none())
+	mainPass.setBindGroup(0, options.targets.paperGroup)
+	mainPass.setPipeline(options.skyPipe)
+	mainPass.draw(3)
+	options.drawBlocks(mainPass, 3, Option.none())
+	options.drawTerrain(mainPass, 3, Option.none())
+	Option.map(options.cast, castRenderer => {
+		mainPass.setBindGroup(0, options.targets.paperGroup)
+		castRenderer.lines(mainPass)
+	})
+	const lampCount = atNum(options.frame, 152)
+	if (lampCount > 0) {
+		mainPass.setBindGroup(0, options.targets.paperGroup)
+		mainPass.setPipeline(options.haloPipe)
+		mainPass.draw(4, lampCount)
+	}
+	if (atNum(options.frame, 155) > 0) {
+		mainPass.setBindGroup(0, options.targets.paperGroup)
+		mainPass.setPipeline(options.dustPipe)
+		mainPass.draw(4, 396)
+	}
+	if (options.rain > 0) {
+		mainPass.setBindGroup(0, options.targets.paperGroup)
+		mainPass.setPipeline(options.weatherPipe)
+		mainPass.draw(4, 2060)
+	}
+	if (Predicate.isNotUndefined(options.effects)) options.effects(mainPass, options.view)
+	if (Predicate.isNotUndefined(options.glass)) options.glass(mainPass, options.view)
+	mainPass.end()
+}
+
+function prepareAreaBlocks(options: {
+	readonly animate?: ((body: BlockLayer, seconds: number, ink: number, eye: Vec3) => void) | undefined
+	readonly areas: MutableHashMap.MutableHashMap<string, ResidentSlot>
+	readonly eye: Vec3
+	readonly frame: Float32Array
+	readonly heightPx: number
+	readonly ink: number
+	readonly inverse: Float32Array
+	readonly queue: GPUQueue
+	readonly shapes: readonly GpuShape[]
+	readonly time: number
+	readonly view: Float32Array
+}) {
+	for (const area of MutableHashMap.values(options.areas)) {
+		const areaBlock = Option.getOrUndefined(area.block)
+		if (Predicate.isNotUndefined(areaBlock)) {
+			batchBlock({
+				block: areaBlock,
+				frame: options.frame,
+				heightPx: options.heightPx,
+				inverse: options.inverse,
+				queue: options.queue,
+				shapes: options.shapes,
+				view: options.view
+			})
+			const poseSlice = Option.getOrUndefined(areaBlock.poses)
+			const poseBuf = Option.getOrUndefined(areaBlock.body.poses)
+			if (
+				Predicate.isNotUndefined(options.animate) &&
+				Predicate.isNotUndefined(poseSlice) &&
+				Predicate.isNotUndefined(poseBuf) &&
+				Option.exists(areaBlock.body.actors, Array.isReadonlyArrayNonEmpty)
+			) {
+				options.animate(areaBlock.body, options.time, options.ink, [
+					options.eye[0] - area.origin[0],
+					options.eye[1] - area.origin[1],
+					options.eye[2] - area.origin[2]
+				])
+				options.queue.writeBuffer(areaBlock.raw, poseSlice.offset, poseBuf)
+			}
+		}
+	}
+}
+
+function writeTearStrike(options: {
+	readonly angle: number
+	readonly aspect: number
+	readonly bladeBuf: GPUBuffer
+	readonly cut: Option.Option<{readonly a: number; readonly x: number; readonly y: number; readonly z: number}>
+	readonly flip: boolean
+	readonly queue: GPUQueue
+	readonly red: number
+	readonly strike: Float32Array
+	readonly view: Float32Array
+}) {
+	const invX = Math.tan(options.angle * 0.5) * options.aspect
+	const invY = Math.tan(options.angle * 0.5)
+	forRange(0, 4, j => {
+		options.strike.set(
+			[
+				atNum(options.view, 4 * j) * invX,
+				atNum(options.view, Number.increment(4 * j)) * invY,
+				-atNum(options.view, 4 * j + 3)
+			],
+			4 * j
+		)
+	})
+	Option.map(options.cut, cut => {
+		const w = Number.max(
+			1e-5,
+			atNum(options.view, 3) * cut.x +
+				atNum(options.view, 7) * cut.y +
+				atNum(options.view, 11) * cut.z +
+				atNum(options.view, 15)
+		)
+		const cx =
+			((atNum(options.view, 0) * cut.x +
+				atNum(options.view, 4) * cut.y +
+				atNum(options.view, 8) * cut.z +
+				atNum(options.view, 12)) /
+				w) *
+			invY *
+			options.aspect
+		const cy =
+			((atNum(options.view, 1) * cut.x +
+				atNum(options.view, 5) * cut.y +
+				atNum(options.view, 9) * cut.z +
+				atNum(options.view, 13)) /
+				w) *
+			invY
+		const ang = 0.97 - cut.a
+		const cosA = Math.cos(ang)
+		const sinA = Math.sin(ang)
+		forRange(0, 4, col => {
+			const j = col * 4
+			const sz = atNum(options.strike, j + 2)
+			const sx = atNum(options.strike, j) + cx * sz
+			const sy = atNum(options.strike, Number.increment(j)) + cy * sz
+			options.strike.set([cosA * sx - sinA * sy + (0.01 / 7) * sz, sinA * sx + cosA * sy + (1 / 7) * sz], j)
+		})
+	})
+	options.strike.set([options.red], 3)
+	options.strike.set([options.flip ? -1 : 1], 15)
+	options.queue.writeBuffer(options.bladeBuf, 0, options.strike)
+}
+
+function writeFrameState(options: {
+	readonly anchor: readonly [number, number, number, number, number, number]
+	readonly angle: number
+	readonly aspect: number
+	readonly atlasPixels: number
+	readonly bladeBuf: GPUBuffer
+	readonly dpr: number
+	readonly drawOptions: DrawOptions
+	readonly eye: Vec3
+	readonly frame: Float32Array
+	readonly ink: number
+	readonly line: number
+	readonly motes: number
+	readonly night: number
+	readonly queue: GPUQueue
+	readonly rain: number
+	readonly strike: Float32Array
+	readonly targets: ScreenTargets
+	readonly time: number
+	readonly view: Float32Array
+	readonly wasCut: boolean
+}) {
+	const [x, y, z0] = options.eye
+	const styleValue = Predicate.isNotUndefined(options.drawOptions.state?.style)
+		? options.drawOptions.state.style
+		: 1 - options.ink
+	options.frame.set(
+		[
+			x,
+			y,
+			z0,
+			options.time,
+			options.targets.w,
+			options.targets.h,
+			options.dpr,
+			0,
+			styleValue,
+			options.rain,
+			options.night,
+			0
+		],
+		48
+	)
+	options.frame.set(options.drawOptions.state?.hero ?? options.eye, 80)
+	options.frame.set([0, options.line, options.anchor[1] - 1.66, options.atlasPixels], 148)
+	options.frame.set([options.motes * (1 - options.rain) * (1 - options.night * 0.72)], 155)
+	options.frame.set(options.drawOptions.plane ?? [0, 1, 0, 1.66 - y], 156)
+	options.frame.set([options.anchor[0], options.anchor[1] - 1.66, options.anchor[2]], 204)
+	// oxlint-disable-next-line @deslop/lint/no-native-method-call -- TypedArray.fill is not Array.fill.
+	options.frame.fill(0, 208, 244)
+	if (Predicate.isNotUndefined(options.drawOptions.state?.open)) {
+		options.frame.set(options.drawOptions.state.open.subarray(0, 32), 208)
+	}
+	if (Predicate.isNotUndefined(options.drawOptions.state?.foe)) options.frame.set(options.drawOptions.state.foe, 240)
+	const tear = styleValue > 0 && styleValue < 1
+	const cut = options.drawOptions.state?.cut ?? Option.none()
+	if (tear && (!options.wasCut || Option.isSome(cut))) {
+		writeTearStrike({
+			angle: options.angle,
+			aspect: options.aspect,
+			bladeBuf: options.bladeBuf,
+			cut,
+			flip: options.drawOptions.state?.flip === true,
+			queue: options.queue,
+			red: options.drawOptions.state?.red ?? 0,
+			strike: options.strike,
+			view: options.view
+		})
+	}
+	return tear
+}
+
+function applyStretchLights(options: {
+	readonly areas: MutableHashMap.MutableHashMap<string, ResidentSlot>
+	readonly eye: Vec3
+	readonly frame: Float32Array
+	readonly night: number
+	readonly palette: Float32Array
+	readonly rain: number
+	readonly sun?: readonly [number, number] | Vec3 | undefined
+}) {
+	fillLight(options.frame, options.palette, options.night, options.rain)
+	const nearA = MutableRef.make(Option.none<StretchLight>())
+	const nearB = MutableRef.make(Option.none<StretchLight>())
+	const d1 = MutableRef.make(Infinity)
+	const d2 = MutableRef.make(Infinity)
+	for (const slot of MutableHashMap.values(options.areas)) {
+		if (!Option.contains(slot.key, 'far')) {
+			Option.map(slot.body, body => {
+				Option.map(body.light, light => {
+					const d = Math.hypot(
+						options.eye[0] - slot.origin[0] - body.mid[0],
+						options.eye[1] - slot.origin[1] - body.mid[1],
+						options.eye[2] - slot.origin[2] - body.mid[2]
+					)
+					if (d < d1.current) {
+						nearB.current = nearA.current
+						d2.current = d1.current
+						nearA.current = Option.some(light)
+						d1.current = d
+					} else if (d < d2.current) {
+						nearB.current = Option.some(light)
+						d2.current = d
+					}
+				})
+			})
+		}
+	}
+	Option.map(nearA.current, a => {
+		const b = Option.getOrUndefined(nearB.current)
+		const t = clamp(0.5 + (d1.current - d2.current) / 42)
+		const q = t * t * (3 - 2 * t)
+		forRange(0, PALETTE_ORDER.length, slot => {
+			const key = PALETTE_ORDER[slot]
+			if (Predicate.isUndefined(key)) return
+			const aVal = a[key]
+			if (Predicate.isUndefined(aVal)) return
+			const bVal = b?.[key] ?? aVal
+			const offset = 64 + slot * 4
+			forRange(0, 3, ch => {
+				const val = lerp(aVal[ch] ?? 0, bVal[ch] ?? 0, q)
+				if (offset < 80) options.frame.set([val], offset + ch)
+				else options.palette.set([val], offset + ch - 80)
+			})
+		})
+		Option.map(a.sun, aSun => {
+			const bSun = pipe(
+				nearB.current,
+				Option.flatMap(Struct.get('sun')),
+				Option.getOrElse(() => aSun)
+			)
+			const sx = lerp(aSun[0], bSun[0], q)
+			const sy = lerp(aSun[1], bSun[1], q)
+			const sz = lerp(aSun[2], bSun[2], q)
+			const rawLen = Math.hypot(sx, sy, sz)
+			const len = rawLen > 0 ? rawLen : 1
+			options.frame.set([sx / len, sy / len, sz / len], 60)
+		})
+	})
+	if (Predicate.isNotUndefined(options.sun)) {
+		if (options.sun.length === 3) {
+			options.frame.set(options.sun, 60)
+		} else {
+			const [theta, phi] = options.sun
+			options.frame.set([Math.sin(theta) * Math.cos(phi), Math.sin(phi), Math.cos(theta) * Math.cos(phi)], 60)
+		}
+	}
+	options.frame.set([lerp(0.011 + 0.077 * options.rain, 0.024 + 0.033 * options.rain, options.night)], 63)
+}
+
+export const createEngine = Effect.fn('Render.createEngine')(function* (
+	canvas: HTMLCanvasElement,
+	options: EngineOptions = {}
+) {
+	if (Predicate.isUndefined(navigator.gpu)) {
+		return yield* RenderError.make({cause: undefined, message: 'WebGPU is unavailable in this browser'})
+	}
+	const gpu = navigator.gpu
+	const adapter = yield* Effect.tryPromise({
+		catch: cause => RenderError.make({cause, message: 'Could not request WebGPU adapter'}),
+		try: () => gpu.requestAdapter({powerPreference: 'high-performance'})
+	})
+	if (Predicate.isNull(adapter)) {
+		return yield* RenderError.make({cause: undefined, message: 'WebGPU adapter unavailable'})
+	}
+
+	const hasAstc = adapter.features.has('texture-compression-astc')
+	if (!adapter.features.has('shader-f16')) {
+		return yield* RenderError.make({cause: undefined, message: 'WebGPU shader-f16 feature unavailable'})
+	}
+	const requiredFeatures: GPUFeatureName[] = hasAstc ? ['texture-compression-astc', 'shader-f16'] : ['shader-f16']
+	const device = yield* Effect.tryPromise({
+		catch: cause => RenderError.make({cause, message: 'Could not request WebGPU device'}),
+		try: () => adapter.requestDevice({requiredFeatures})
+	})
+
+	if (Predicate.isNotUndefined(options.onDeviceLost)) {
+		const notify = options.onDeviceLost
+		yield* Effect.promise(() => device.lost).pipe(
+			Effect.map(lostDetail => {
+				notify(lostDetail.reason)
+			}),
+			Effect.forkScoped
+		)
+	}
+
+	const rawContext = canvas.getContext('webgpu')
+	if (Predicate.isNull(rawContext)) {
+		device.destroy()
+		return yield* RenderError.make({cause: undefined, message: 'Could not acquire WebGPU canvas context'})
+	}
+	const context: GPUCanvasContext = rawContext
+
+	const format = gpu.getPreferredCanvasFormat()
+	const depthFormat: GPUTextureFormat = 'depth24plus'
+	context.configure({alphaMode: 'opaque', device, format})
+
+	const module = device.createShaderModule({code: lookWgsl, label: 'Settled city'})
+
+	const VF = GPUShaderStage.VERTEX + GPUShaderStage.FRAGMENT
+
+	const fullLayout = device.createBindGroupLayout({
+		entries: [
+			{binding: 0, buffer: {type: 'uniform'}, visibility: VF},
+			{binding: 1, texture: {}, visibility: VF},
+			{binding: 2, sampler: {}, visibility: VF},
+			{binding: 3, texture: {sampleType: 'depth'}, visibility: GPUShaderStage.FRAGMENT},
+			{binding: 4, texture: {viewDimension: '2d-array'}, visibility: GPUShaderStage.FRAGMENT},
+			{binding: 5, sampler: {type: 'comparison'}, visibility: GPUShaderStage.FRAGMENT},
+			{binding: 6, texture: {}, visibility: GPUShaderStage.FRAGMENT},
+			{binding: 7, texture: {}, visibility: GPUShaderStage.FRAGMENT},
+			{binding: 8, buffer: {type: 'uniform'}, visibility: GPUShaderStage.FRAGMENT},
+			{binding: 9, texture: {}, visibility: GPUShaderStage.FRAGMENT},
+			{binding: 10, buffer: {type: 'uniform'}, visibility: GPUShaderStage.FRAGMENT},
+			{binding: 11, texture: {viewDimension: '3d'}, visibility: GPUShaderStage.FRAGMENT},
+			{binding: 12, texture: {sampleType: 'depth'}, visibility: GPUShaderStage.FRAGMENT},
+			{binding: 13, sampler: {}, visibility: GPUShaderStage.FRAGMENT},
+			{binding: 14, texture: {viewDimension: '2d-array'}, visibility: GPUShaderStage.FRAGMENT},
+			{binding: 15, sampler: {type: 'non-filtering'}, visibility: GPUShaderStage.FRAGMENT},
+			{binding: 16, texture: {sampleType: 'depth'}, visibility: GPUShaderStage.FRAGMENT}
+		]
+	})
+
+	const basicLayout = device.createBindGroupLayout({entries: [{binding: 0, buffer: {type: 'uniform'}, visibility: VF}]})
+	const actorLayout = device.createBindGroupLayout({
+		entries: [
+			{binding: 0, buffer: {type: 'read-only-storage'}, visibility: GPUShaderStage.VERTEX},
+			{binding: 1, buffer: {type: 'read-only-storage'}, visibility: GPUShaderStage.VERTEX},
+			{binding: 2, buffer: {type: 'read-only-storage'}, visibility: GPUShaderStage.FRAGMENT},
+			{binding: 3, buffer: {type: 'read-only-storage'}, visibility: GPUShaderStage.VERTEX},
+			{binding: 4, buffer: {type: 'read-only-storage'}, visibility: GPUShaderStage.VERTEX},
+			{binding: 5, buffer: {type: 'uniform'}, visibility: VF}
+		]
+	})
+	const edgeLayout = device.createBindGroupLayout({
+		entries: [{binding: 0, buffer: {type: 'read-only-storage'}, visibility: GPUShaderStage.VERTEX}]
+	})
+	const bakeLayout = device.createBindGroupLayout({
+		entries: [{binding: 1, texture: {}, visibility: GPUShaderStage.FRAGMENT}]
+	})
+	const geoLayout = device.createBindGroupLayout({
+		entries: [
+			{binding: 5, buffer: {type: 'uniform'}, visibility: VF},
+			{binding: 6, texture: {viewDimension: '2d-array'}, visibility: GPUShaderStage.FRAGMENT}
+		]
+	})
+	const stampLayout = device.createBindGroupLayout({entries: [{binding: 2, buffer: {type: 'uniform'}, visibility: VF}]})
+
+	function pl(...bindGroupLayouts: GPUBindGroupLayout[]) {
+		return device.createPipelineLayout({bindGroupLayouts})
+	}
+	const shadeLayout = pl(fullLayout, actorLayout, bakeLayout)
+	const stageLayout = pl(fullLayout, actorLayout)
+	const soloLayout = pl(fullLayout)
+	const linesLayout = pl(fullLayout, actorLayout, edgeLayout)
+	const simpleLayout = pl(basicLayout, actorLayout)
+	const landLayout = pl(fullLayout, geoLayout, bakeLayout)
+	const countryLayout = pl(fullLayout, geoLayout)
+	const castLayout = pl(basicLayout, geoLayout)
+	const stampMeshLayout = pl(fullLayout, geoLayout, stampLayout)
+	const stampBlockLayout = pl(fullLayout, actorLayout, stampLayout)
+
+	const geometry: GPUVertexBufferLayout[] = [
+		{
+			arrayStride: 32,
+			attributes: [
+				{format: 'float32x3', offset: 0, shaderLocation: 0},
+				{format: 'float32x3', offset: 12, shaderLocation: 1},
+				{format: 'float32x2', offset: 24, shaderLocation: 2}
+			]
+		}
+	]
+	const corner: GPUVertexBufferLayout[] = [
+		{
+			arrayStride: 32,
+			attributes: [
+				{format: 'float32x3', offset: 0, shaderLocation: 0},
+				{format: 'snorm8x4', offset: 12, shaderLocation: 1},
+				{format: 'float32x2', offset: 16, shaderLocation: 2},
+				{format: 'unorm8x4', offset: 24, shaderLocation: 3},
+				{format: 'uint32', offset: 28, shaderLocation: 4}
+			]
+		}
+	]
+	const plant: GPUVertexBufferLayout[] = [
+		{
+			arrayStride: 32,
+			attributes: [
+				{format: 'float32x4', offset: 0, shaderLocation: 0},
+				{format: 'float32x4', offset: 16, shaderLocation: 1}
+			],
+			stepMode: 'instance'
+		}
+	]
+	const pens: GPUVertexBufferLayout[] = [
+		{
+			arrayStride: 56,
+			attributes: [
+				{format: 'float32x3', offset: 0, shaderLocation: 0},
+				{format: 'float32x3', offset: 12, shaderLocation: 1},
+				{format: 'float32x3', offset: 24, shaderLocation: 2},
+				{format: 'float32x3', offset: 36, shaderLocation: 3},
+				{format: 'float32x2', offset: 48, shaderLocation: 4}
+			],
+			stepMode: 'instance'
+		}
+	]
+	const mist: GPUVertexBufferLayout[] = [
+		{arrayStride: 16, attributes: [{format: 'float32x4', offset: 0, shaderLocation: 0}], stepMode: 'instance'}
+	]
+
+	const alphaBlend: GPUBlendState = {
+		alpha: {dstFactor: 'one', srcFactor: 'zero'},
+		color: {dstFactor: 'one-minus-src-alpha', srcFactor: 'src-alpha'}
+	}
+	const additiveBlend: GPUBlendState = {
+		alpha: {dstFactor: 'one', srcFactor: 'zero'},
+		color: {dstFactor: 'one', srcFactor: 'src-alpha'}
+	}
+
+	const compile = Effect.fnUntraced(function* (spec: {
+		readonly blend?: typeof alphaBlend
+		readonly buffers?: GPUVertexBufferLayout[]
+		readonly clearSky?: boolean
+		readonly cull?: boolean
+		readonly frag?: string
+		readonly layout: GPUPipelineLayout
+		readonly paintOnly?: boolean
+		readonly runs?: number
+		readonly samples?: number
+		readonly vert: string
+		readonly washCode?: number
+	}) {
+		const samples = spec.samples ?? 4
+		const topology: PipeTopology =
+			spec.vert === 'sward' ||
+			(Predicate.isNotUndefined(spec.blend) && spec.vert !== 'crest' && spec.vert !== 'leafCast')
+				? 'triangle-strip'
+				: 'triangle-list'
+		const depthTargetFormat: GPUTextureFormat =
+			samples === 1 && spec.vert !== 'mirrorWorld' ? 'depth16unorm' : depthFormat
+		const clearSky = spec.clearSky === true ? 1 : 0
+		const paintOnly = spec.paintOnly === true ? 1 : 0
+		const target: GPUColorTargetState = Predicate.isNotUndefined(spec.blend) ? {blend: spec.blend, format} : {format}
+		const fragmentPart = Predicate.isNotUndefined(spec.frag)
+			? {
+					fragment: {
+						constants: {clearSky, paintOnly, runs: spec.runs ?? 99, washCode: spec.washCode ?? 0},
+						entryPoint: spec.frag,
+						module,
+						targets: [target]
+					}
+				}
+			: {}
+		return yield* Effect.tryPromise({
+			catch: cause => RenderError.make({cause, message: `Shader pipeline failed: ${spec.vert}`}),
+			try: () =>
+				device.createRenderPipelineAsync({
+					depthStencil: {
+						depthCompare: spec.vert === 'crest' ? 'equal' : 'less-equal',
+						depthWriteEnabled: Predicate.isUndefined(spec.blend),
+						format: depthTargetFormat
+					},
+					...fragmentPart,
+					label: `City ${spec.vert}`,
+					layout: spec.layout,
+					multisample: {count: samples},
+					primitive: {cullMode: spec.cull === true ? 'back' : 'none', frontFace: 'ccw', topology},
+					vertex: {buffers: spec.buffers ?? geometry, entryPoint: spec.vert, module}
+				})
+		})
+	})
+
+	const closed = yield* Effect.all(
+		Array.map(COLOUR_PROGRAMS, (entry, index) =>
+			Option.match(entry, {
+				onNone: () => Effect.succeed(Option.none<GPURenderPipeline>()),
+				onSome: frag => {
+					const fallbackWall = index === 5 || index === 6 ? index + 16 : 0
+					const washCode = index >= 8 ? 21 + (index % 2) : fallbackWall
+					const runs = index >= 8 ? Math.floor(index / 2) - 5 : 99
+					return Effect.asSome(
+						compile({
+							cull: index > 1 && index !== 7,
+							frag,
+							layout: shadeLayout,
+							paintOnly: true,
+							runs,
+							vert: 'world',
+							washCode
+						})
+					)
+				}
+			})
+		),
+		{concurrency: 'unbounded'}
+	)
+
+	const [
+		soil,
+		river,
+		grass,
+		leaf,
+		pen,
+		spray,
+		terrainDepth,
+		bakeLand,
+		bakeBlock,
+		paintPipe,
+		sproutPipe,
+		facadePipe,
+		slabPipe,
+		depthPipe,
+		swingPipe,
+		mirrorPipe,
+		strokePipe,
+		heightPipe,
+		projectLampPipe,
+		skyPipe,
+		haloPipe,
+		leafCastPipe,
+		crestPipe,
+		weatherPipe,
+		dustPipe,
+		lightRoomPipe,
+		receiptPipe,
+		reducePipe
+	] = yield* Effect.all(
+		[
+			compile({buffers: corner, cull: true, frag: 'landPaint', layout: landLayout, vert: 'terrain'}),
+			compile({buffers: corner, frag: 'river', layout: countryLayout, vert: 'tidal'}),
+			compile({buffers: plant, frag: 'grassPrint', layout: countryLayout, vert: 'sward'}),
+			compile({buffers: plant, frag: 'twigPaint', layout: countryLayout, vert: 'twig'}),
+			compile({blend: alphaBlend, buffers: pens, frag: 'outline', layout: countryLayout, vert: 'landPen'}),
+			compile({blend: alphaBlend, buffers: mist, frag: 'sprayPaint', layout: countryLayout, vert: 'sprayCard'}),
+			compile({buffers: corner, layout: castLayout, samples: 1, vert: 'castTerrain'}),
+			compile({buffers: corner, frag: 'settlePlace', layout: stampMeshLayout, samples: 1, vert: 'terrainPoint'}),
+			compile({buffers: geometry, frag: 'settlePlace', layout: stampBlockLayout, samples: 1, vert: 'blockPoint'}),
+			compile({frag: 'surface', layout: shadeLayout, vert: 'world'}),
+			compile({frag: 'sprout', layout: shadeLayout, vert: 'world'}),
+			compile({frag: 'facade', layout: shadeLayout, vert: 'world'}),
+			compile({frag: 'slabPaint', layout: shadeLayout, vert: 'world'}),
+			compile({layout: simpleLayout, samples: 1, vert: 'shade'}),
+			compile({layout: simpleLayout, samples: 1, vert: 'swing'}),
+			compile({frag: 'mirrorInk', layout: simpleLayout, samples: 1, vert: 'mirrorWorld'}),
+			compile({blend: alphaBlend, buffers: [], frag: 'outline', layout: linesLayout, vert: 'stroke'}),
+			compile({layout: simpleLayout, samples: 1, vert: 'height'}),
+			compile({layout: simpleLayout, samples: 1, vert: 'projection'}),
+			compile({buffers: [], frag: 'sky', layout: soloLayout, vert: 'tri'}),
+			compile({blend: additiveBlend, buffers: [], frag: 'halo', layout: soloLayout, vert: 'lampCard'}),
+			compile({blend: alphaBlend, frag: 'leafContact', layout: stageLayout, vert: 'leafCast'}),
+			compile({blend: alphaBlend, frag: 'outline', layout: stageLayout, vert: 'crest'}),
+			compile({blend: alphaBlend, buffers: [], frag: 'rainInk', layout: soloLayout, vert: 'rainVertex'}),
+			compile({blend: alphaBlend, buffers: [], frag: 'rainInk', layout: soloLayout, vert: 'dustVertex'}),
+			Effect.tryPromise({
+				catch: cause => RenderError.make({cause, message: 'Compute pipeline failed: lightRoom'}),
+				try: () =>
+					device.createComputePipelineAsync({
+						compute: {entryPoint: 'lightRoom', module},
+						label: 'Incident light',
+						layout: 'auto'
+					})
+			}),
+			Effect.tryPromise({
+				catch: cause => RenderError.make({cause, message: 'Compute pipeline failed: receipt'}),
+				try: () =>
+					device.createComputePipelineAsync({
+						compute: {entryPoint: 'receipt', module},
+						label: 'receipt',
+						layout: 'auto'
+					})
+			}),
+			Effect.tryPromise({
+				catch: cause => RenderError.make({cause, message: 'Compute pipeline failed: reduce'}),
+				try: () =>
+					device.createComputePipelineAsync({compute: {entryPoint: 'reduce', module}, label: 'reduce', layout: 'auto'})
+			})
+		],
+		{concurrency: 'unbounded'}
+	)
+
+	const owned = Array.empty<GPUBuffer | GPUTexture>()
+	const stats: StreamStats = {
+		bytes: 0,
+		calls: 0,
+		cast: 0,
+		depth: false,
+		held: 0,
+		scratch: 0,
+		sheetBytes: 0,
+		slotBytes: 0,
+		tiles: 0,
+		transient: true,
+		triangles: 0,
+		upload: 0
+	}
+
+	function makeBuffer(usage: number, source: ArrayBufferView | number) {
+		const size = Predicate.isNumber(source) ? source : source.byteLength
+		// oxlint-disable-next-line eslint/no-bitwise -- 4-byte alignment required by WebGPU buffers.
+		const aligned = Number.max(4, (size + 3) & ~3)
+		const buf = device.createBuffer({
+			mappedAtCreation: !Predicate.isNumber(source),
+			size: aligned,
+			usage: usage + GPUBufferUsage.COPY_DST
+		})
+		if (!Predicate.isNumber(source)) {
+			new Uint8Array(buf.getMappedRange()).set(new Uint8Array(source.buffer, source.byteOffset, size))
+			buf.unmap()
+		}
+		owned[owned.length] = buf
+		return buf
+	}
+
+	function makeTexture(
+		width: number,
+		height: number,
+		fmt: GPUTextureFormat = format,
+		samples = 1,
+		flags: number = GPUTextureUsage.RENDER_ATTACHMENT
+	) {
+		const usage = flags === GPUTextureUsage.RENDER_ATTACHMENT ? flags + GPUTextureUsage.TRANSIENT_ATTACHMENT : flags
+		return device.createTexture({format: fmt, sampleCount: samples, size: [width, height], usage})
+	}
+
+	const models = options.models ?? []
+	const shapeInfos = shapeInfoOf(models)
+	const shapes: readonly GpuShape[] = Array.map(models, (model, id) => {
+		const indices = orientWallIndices(model, id)
+		const count = Math.floor(model.edges.length / 16)
+		const shapeMeta = shapeInfos[id]
+		return {
+			count,
+			edge:
+				count > 0
+					? Option.some(
+							device.createBindGroup({
+								entries: [{binding: 0, resource: {buffer: makeBuffer(GPUBufferUsage.STORAGE, model.edges)}}],
+								layout: edgeLayout
+							})
+						)
+					: Option.none(),
+			edges: model.edges,
+			i: makeBuffer(GPUBufferUsage.INDEX, indices),
+			n: indices.length,
+			pad: shapeMeta?.pad ?? 0.5,
+			v: makeBuffer(GPUBufferUsage.VERTEX, model.v)
+		}
+	})
+
+	const frame = new Float32Array(244)
+	const palette = new Float32Array(24)
+	const strike = new Float32Array(16)
+	const frameBuf = makeBuffer(GPUBufferUsage.UNIFORM, frame.byteLength)
+	const palBuf = makeBuffer(GPUBufferUsage.UNIFORM, 96)
+	const bladeBuf = makeBuffer(GPUBufferUsage.UNIFORM, 64)
+	const eyeGroup = device.createBindGroup({entries: [{binding: 0, resource: {buffer: frameBuf}}], layout: basicLayout})
+
+	const wrap = device.createSampler({
+		addressModeU: 'repeat',
+		addressModeV: 'repeat',
+		magFilter: 'linear',
+		maxAnisotropy: 4,
+		minFilter: 'linear',
+		mipmapFilter: 'linear'
+	})
+	const compare = device.createSampler({compare: 'less-equal', magFilter: 'linear', minFilter: 'linear'})
+	const clampEdge = device.createSampler({magFilter: 'linear', minFilter: 'linear'})
+	const nearestDepth = device.createSampler({})
+
+	function makePlateTexture(width: number, height: number, layers: number, bytes: Uint8Array) {
+		const tex = device.createTexture({
+			format: 'rgba8unorm',
+			mipLevelCount: 1,
+			size: [width, height, layers],
+			usage: GPUTextureUsage.COPY_DST + GPUTextureUsage.TEXTURE_BINDING
+		})
+		device.queue.writeTexture({mipLevel: 0, texture: tex}, bytes, {bytesPerRow: width * 4, rowsPerImage: height}, [
+			width,
+			height,
+			layers
+		])
+		owned[owned.length] = tex
+		return tex
+	}
+
+	const random = makePlateTexture(256, 256, 1, makeNoiseTextureData())
+	const paper = makePlateTexture(64, 64, 4, makeFlatPlate(64, 64, 4, [212, 204, 190, 128]))
+	const clouds = makePlateTexture(64, 32, 1, makeFlatPlate(64, 32, 1, [242, 232, 214, 180]))
+	const brush = makePlateTexture(64, 64, 1, makeFlatPlate(64, 64, 1, [128, 128, 128, 255]))
+	const materials = makePlateTexture(64, 64, 3, makeFlatPlate(64, 64, 3, [196, 184, 168, 128]))
+
+	const press = device.createTexture({
+		format: 'rgba8unorm',
+		label: 'Engraved nib',
+		mipLevelCount: 9,
+		size: [1280, 1280],
+		usage: GPUTextureUsage.STORAGE_BINDING + GPUTextureUsage.TEXTURE_BINDING
+	})
+	const warmth = device.createTexture({
+		dimension: '3d',
+		format: 'rgba8unorm',
+		label: 'Lamp probes',
+		size: [48, 24, 288],
+		usage: GPUTextureUsage.STORAGE_BINDING + GPUTextureUsage.TEXTURE_BINDING
+	})
+	const depthBinding: number = GPUTextureUsage.RENDER_ATTACHMENT + GPUTextureUsage.TEXTURE_BINDING
+	const shadow = makeTexture(2048, 2048, 'depth16unorm', 1, depthBinding)
+	const movingDepth = makeTexture(2048, 2048, 'depth16unorm', 1, depthBinding)
+	const ao = makeTexture(1024, 1024, 'depth16unorm', 1, depthBinding)
+	const cubes = makeTexture(384, 512, 'depth16unorm', 1, depthBinding)
+	owned[owned.length] = press
+	owned[owned.length] = warmth
+	owned[owned.length] = shadow
+	owned[owned.length] = movingDepth
+	owned[owned.length] = ao
+	owned[owned.length] = cubes
+
+	const emitter = device.createBindGroup({
+		entries: [
+			{binding: 0, resource: {buffer: frameBuf}},
+			{binding: 5, resource: compare},
+			{binding: 21, resource: cubes.createView()},
+			{binding: 22, resource: warmth.createView()}
+		],
+		layout: lightRoomPipe.getBindGroupLayout(0)
+	})
+
+	// Engrave pressure sheet once on device.
+	const initEnc = device.createCommandEncoder()
+	function runCompute(
+		pipeline: GPUComputePipeline,
+		entries: readonly (readonly [number, GPUBindingResource])[],
+		groups: number
+	) {
+		const pass = initEnc.beginComputePass()
+		pass.setPipeline(pipeline)
+		pass.setBindGroup(
+			0,
+			device.createBindGroup({
+				entries: Array.map(entries, entry => ({binding: entry[0], resource: entry[1]})),
+				layout: pipeline.getBindGroupLayout(0)
+			})
+		)
+		pass.dispatchWorkgroups(groups, groups)
+		pass.end()
+	}
+	runCompute(
+		receiptPipe,
+		[
+			[1, random.createView()],
+			[2, wrap],
+			[26, brush.createView()],
+			[17, press.createView({baseMipLevel: 0, mipLevelCount: 1})]
+		],
+		160
+	)
+	forRange(1, 9, level => {
+		runCompute(
+			reducePipe,
+			[
+				[18, press.createView({baseMipLevel: Number.decrement(level), mipLevelCount: 1})],
+				[19, wrap],
+				[20, press.createView({baseMipLevel: level, mipLevelCount: 1})]
+			],
+			Math.ceil(160 / 2 ** level)
+		)
+	})
+	device.queue.submit([initEnc.finish()])
+
+	const cast: Option.Option<CastRenderer> =
+		Predicate.isNotUndefined(options.pose) &&
+		Predicate.isNotUndefined(options.castAssets) &&
+		Array.isReadonlyArrayNonEmpty(options.castAssets)
+			? Option.some(
+					yield* createCast({
+						assets: options.castAssets,
+						common: commonWgsl,
+						depthFormat,
+						device,
+						format,
+						frameLayout: fullLayout,
+						samples: 4,
+						shadowCommon: shadowWgsl,
+						shadowDepthFormat: 'depth16unorm',
+						shadowLayout: basicLayout
+					})
+				)
+			: Option.none()
+
+	const stream = createStreams({actorLayout, astc: hasAstc, device, landLayout, owned, shapes: shapeInfos, stats})
+	const tileSize = 192
+	const side = 8
+	const atlasPixels = tileSize * side
+	const atlas = makeTexture(
+		atlasPixels,
+		atlasPixels,
+		format,
+		1,
+		GPUTextureUsage.RENDER_ATTACHMENT + GPUTextureUsage.TEXTURE_BINDING
+	)
+	const tileDepth = makeTexture(atlasPixels, atlasPixels, 'depth16unorm')
+	owned[owned.length] = atlas
+	owned[owned.length] = tileDepth
+
+	const charts = device.createBindGroup({entries: [{binding: 1, resource: atlas.createView()}], layout: bakeLayout})
+	const stamps: readonly StampSlot[] = Array.makeBy(2, () => {
+		const buffer = makeBuffer(GPUBufferUsage.UNIFORM, 16)
+		return {
+			bind: device.createBindGroup({entries: [{binding: 2, resource: {buffer}}], layout: stampLayout}),
+			data: buffer,
+			x: 0,
+			z: 0
+		}
+	})
+	const addresses: readonly TileAddress[] = Array.makeBy(side * side, () => ({x: Infinity, z: Infinity}))
+
+	const view = frame.subarray(0, 16)
+	const sunView = frame.subarray(16, 32)
+	const inverse = frame.subarray(32, 48)
+	const complete: readonly Option.Option<GPURenderPipeline>[] = [
+		Option.some(paintPipe),
+		Option.some(sproutPipe),
+		Option.some(facadePipe),
+		Option.some(slabPipe),
+		Option.none(),
+		Option.some(facadePipe),
+		Option.some(facadePipe),
+		Option.some(paintPipe),
+		...Array.makeBy(8, () => Option.some(facadePipe))
+	]
+	const family = {grass, land: soil, leaf, pen, spray, water: river} as const
+
+	const screenTargets = MutableRef.make(Option.none<ScreenTargets>())
+
+	function makeFrameBind(glassTex: GPUTexture) {
+		return device.createBindGroup({
+			entries: [
+				{binding: 0, resource: {buffer: frameBuf}},
+				{binding: 1, resource: random.createView()},
+				{binding: 2, resource: wrap},
+				{binding: 3, resource: shadow.createView()},
+				{binding: 4, resource: paper.createView()},
+				{binding: 5, resource: compare},
+				{binding: 6, resource: press.createView()},
+				{binding: 7, resource: clouds.createView()},
+				{binding: 8, resource: {buffer: bladeBuf}},
+				{binding: 9, resource: glassTex.createView()},
+				{binding: 10, resource: {buffer: palBuf}},
+				{binding: 11, resource: warmth.createView()},
+				{binding: 12, resource: ao.createView()},
+				{binding: 13, resource: clampEdge},
+				{binding: 14, resource: materials.createView()},
+				{binding: 15, resource: nearestDepth},
+				{binding: 16, resource: movingDepth.createView()}
+			],
+			layout: fullLayout
+		})
+	}
+
+	const anchorState = {
+		anchor: Option.none<readonly [number, number, number, number, number, number]>(),
+		clear: true,
+		previous: -1,
+		px: Option.none<number>(),
+		pz: Option.none<number>(),
+		wasCut: false
+	}
+
+	return {
+		add: stream.add,
+		destroy() {
+			Option.map(cast, castRenderer => {
+				castRenderer.destroy()
+			})
+			Option.map(screenTargets.current, targets => {
+				for (const tex of targets.attachments) tex.destroy()
+			})
+			for (const item of owned) item.destroy()
+			context.unconfigure()
+			device.destroy()
+		},
+		device,
+		draw(drawOptions: DrawOptions) {
+			const time = drawOptions.time ?? 0
+			const night = drawOptions.night ?? 0
+			const line = drawOptions.line ?? 2
+			const ink = drawOptions.ink ?? 0
+			const rain = drawOptions.rain ?? 0
+			const targets = pipe(
+				screenTargets.current,
+				Option.filter(existing => existing.w === canvas.width && existing.h === canvas.height),
+				Option.getOrElse(() => {
+					Option.map(screenTargets.current, prev => {
+						for (const tex of prev.attachments) tex.destroy()
+					})
+					const safeW = Number.max(1, canvas.width)
+					const safeH = Number.max(1, canvas.height)
+					const msaa = makeTexture(safeW, safeH, format, 4)
+					const zTex = makeTexture(safeW, safeH, depthFormat, 4)
+					const mw = Number.max(1, Math.ceil(safeW * 0.4))
+					const mh = Number.max(1, Math.ceil(safeH * 0.4))
+					const glassTex = makeTexture(
+						mw,
+						mh,
+						format,
+						1,
+						GPUTextureUsage.RENDER_ATTACHMENT + GPUTextureUsage.TEXTURE_BINDING
+					)
+					const glassZ = makeTexture(mw, mh, depthFormat)
+					const nextTargets: ScreenTargets = {
+						attachments: [msaa, zTex, glassTex, glassZ],
+						glass: glassTex,
+						glassZ,
+						h: safeH,
+						mirrorGroup: makeFrameBind(random),
+						msaa,
+						paperGroup: makeFrameBind(glassTex),
+						w: safeW,
+						z: zTex
+					}
+					screenTargets.current = Option.some(nextTargets)
+					stats.cast = Option.match(cast, {onNone: Function.constant(0), onSome: Struct.get('bytes')})
+					return nextTargets
+				})
+			)
+
+			const [x, y, z0, yaw, pitch, camFov] = drawOptions.cam
+			const eye: Vec3 = [x, y, z0]
+			const angle = camFov > 0 ? camFov : Number.clamp((1.2 * targets.h) / targets.w, {maximum: 1.39, minimum: 1.04})
+			const aspect = targets.w / targets.h
+			const mx = Math.hypot(1, 1 / (Math.tan(angle * 0.5) * aspect))
+			const my = Math.hypot(1, 1 / Math.tan(angle * 0.5))
+			projectMatrix({aspect, eye, fov: angle, inv: inverse, out: view, pitch, yaw})
+			applyStretchLights({areas: stream.areas, eye, frame, night, palette, rain, sun: drawOptions.sun})
+
+			const sx = atNum(frame, 60)
+			const sy = frame[61] ?? 1
+			const sz = atNum(frame, 62)
+			const sunState = refreshSunProjection({
+				addresses,
+				anchor: anchorState.anchor,
+				areaCount: stream.revision(),
+				eye,
+				previous: anchorState.previous,
+				sun: [sx, sy, sz],
+				sunView
+			})
+			anchorState.anchor = sunState.anchor
+			anchorState.previous = sunState.previous
+
+			const anchor = Option.getOrElse(anchorState.anchor, () => Tuple.make(x, y, z0, sx, sy, sz))
+			const dpr = targets.w / (canvas.clientWidth > 0 ? canvas.clientWidth : targets.w)
+			const motes = drawOptions.motes ?? 0.45
+			anchorState.wasCut = writeFrameState({
+				anchor,
+				angle,
+				aspect,
+				atlasPixels,
+				bladeBuf,
+				dpr,
+				drawOptions,
+				eye,
+				frame,
+				ink,
+				line,
+				motes,
+				night,
+				queue: device.queue,
+				rain,
+				strike,
+				targets,
+				time,
+				view,
+				wasCut: anchorState.wasCut
+			})
+			const moved = updateLanterns({areas: stream.areas, eye, frame, night, rain})
+
+			stats.calls = 0
+			stats.triangles = 0
+			stats.tiles = 0
+			stats.depth = sunState.refresh
+			device.queue.writeBuffer(frameBuf, 0, frame)
+			device.queue.writeBuffer(palBuf, 0, palette)
+
+			const encoder = device.createCommandEncoder()
+			Option.map(cast, castRenderer => {
+				if (Predicate.isNotUndefined(options.pose)) {
+					options.pose(castRenderer, time, drawOptions.cam)
+					const cp = encoder.beginComputePass()
+					castRenderer.compute(cp)
+					cp.end()
+				}
+			})
+
+			prepareAreaBlocks({
+				animate: options.animate,
+				areas: stream.areas,
+				eye,
+				frame,
+				heightPx: targets.h,
+				ink,
+				inverse,
+				queue: device.queue,
+				shapes,
+				time,
+				view
+			})
+
+			function drawTerrain(pass: GPURenderPassEncoder, phase: number, stamp: Option.Option<StampSlot>) {
+				pass.setBindGroup(0, phase === 1 ? eyeGroup : targets.paperGroup)
+				for (const area of MutableHashMap.values(stream.areas)) {
+					const [ox, oy, oz] = area.origin
+					const matchingLayers = Array.filter(area.layers, layer => {
+						const nonZeroWants = phase === 3 ? layer.kind === 'pen' || layer.kind === 'spray' : layer.kind === 'land'
+						return phase === 0 ? layer.kind !== 'pen' && layer.kind !== 'spray' : nonZeroWants
+					})
+					for (const layer of matchingLayers) {
+						const bound = MutableRef.make(false)
+						const nonDepthPipeline = phase === 2 ? bakeLand : family[layer.kind]
+						const layerPipeline = phase === 1 ? terrainDepth : nonDepthPipeline
+						forRange(0, layer.draws.length, drawIdx => {
+							const q = layer.draws[drawIdx]
+							if (Predicate.isUndefined(q) || q.count <= 0) return
+							const dist = MutableRef.make(0)
+							if (
+								!Option.match(q.c, {
+									onNone: Function.constTrue,
+									onSome: center => {
+										const gx = ox + center[0]
+										const gy = oy + center[1]
+										const gz = oz + center[2]
+										const r = Number.increment(q.r)
+										if (phase === 2) {
+											return Option.exists(
+												stamp,
+												s => Math.abs(gx - s.x * 4 - 2) <= r + 2 && Math.abs(gz - s.z * 4 - 2) <= r + 2
+											)
+										}
+										if (phase === 1) return (gx - x) ** 2 + (gz - z0) ** 2 <= (r + 44) ** 2
+										const dx = gx - x
+										const dy = gy - y
+										const dz = gz - z0
+										const depth = atNum(view, 3) * dx + atNum(view, 7) * dy + atNum(view, 11) * dz
+										if (
+											depth + r <= 0.1 ||
+											Math.abs(atNum(view, 0) * dx + atNum(view, 8) * dz) >= depth + mx * r ||
+											Math.abs(atNum(view, 1) * dx + atNum(view, 5) * dy + atNum(view, 9) * dz) >= depth + my * r
+										) {
+											return false
+										}
+										dist.current = Math.hypot(dx, dy, dz) - r
+										const penCutoff = PEN_CUTOFFS[q.ring] ?? 90
+										return !(
+											(layer.kind === 'grass' && dist.current > 170) ||
+											(layer.kind === 'pen' && dist.current > penCutoff)
+										)
+									}
+								})
+							) {
+								return
+							}
+							if (!bound.current) {
+								pass.setPipeline(layerPipeline)
+								pass.setBindGroup(1, area.land)
+								if (phase === 2) {
+									Option.map(stamp, s => {
+										pass.setBindGroup(2, s.bind)
+									})
+								}
+								if (phase === 0 && layer.kind === 'land') pass.setBindGroup(2, charts)
+								pass.setVertexBuffer(0, layer.vertex.buffer, layer.vertex.offset, layer.vertex.size)
+								Option.map(layer.index, idx => {
+									pass.setIndexBuffer(idx.buffer, 'uint32', idx.offset, idx.size)
+								})
+								bound.current = true
+							}
+							stats.calls = Number.increment(stats.calls)
+							stats.triangles += emitTerrainDraw({dist: dist.current, layer, pass, q})
+						})
+					}
+				}
+			}
+
+			function drawBlockList(
+				pass: GPURenderPassEncoder,
+				programs: readonly Option.Option<GPURenderPipeline>[],
+				items: readonly BlockSlot[],
+				mode: Option.Option<GPURenderPipeline>
+			) {
+				for (const q of items) {
+					const shape = shapes[q.mesh]
+					if (q.count > 0 && Predicate.isNotUndefined(shape)) {
+						if (Option.contains(mode, strokePipe)) {
+							Option.map(shape.edge, edgeBind => {
+								pass.setPipeline(strokePipe)
+								pass.setBindGroup(2, edgeBind)
+								pass.draw(18, q.count, 0, q.begin)
+								stats.calls = Number.increment(stats.calls)
+								stats.triangles += 16 * q.count
+							})
+						} else {
+							const pigment = Option.isNone(mode) && q.type !== 4
+							const programPipe = Option.getOrElse(programs[q.type] ?? Option.none(), () => paintPipe)
+							const activePipe = Option.getOrElse(mode, () => (q.type === 4 ? leafCastPipe : programPipe))
+							pass.setPipeline(activePipe)
+							if (pigment) pass.setBindGroup(2, charts)
+							pass.setVertexBuffer(0, shape.v)
+							pass.setIndexBuffer(shape.i, 'uint16')
+							pass.drawIndexed(shape.n, q.count, 0, 0, q.begin)
+							stats.calls = Number.increment(stats.calls)
+							stats.triangles += (shape.n * q.count) / 3
+						}
+					}
+				}
+			}
+
+			function drawBlocks(pass: GPURenderPassEncoder, phase: number, stamp: Option.Option<StampSlot>) {
+				const programs = ink === 0 ? closed : complete
+				pass.setBindGroup(0, phase === 1 || phase === 4 || phase === 5 || phase === 6 ? eyeGroup : targets.paperGroup)
+				forEachBoundBlock(stream.areas, (area, b, bind) => {
+					pass.setBindGroup(1, bind)
+					if (phase === 4) {
+						drawBlockList(pass, programs, b.regions.actors, Option.some(swingPipe))
+					} else if (phase === 5) {
+						drawBlockList(pass, programs, b.regions.reflection, Option.some(mirrorPipe))
+					} else if (phase === 0) {
+						drawBlockList(pass, programs, b.regions.colour, Option.none())
+					} else if (phase === 3) {
+						drawBlockList(pass, programs, b.regions.rims, Option.some(crestPipe))
+						drawBlockList(pass, programs, b.regions.edges, Option.some(strokePipe))
+					} else {
+						const delta = drawBlockRuns({area, b, bakeBlock, depthPipe, eye, heightPipe, pass, phase, shapes, stamp})
+						stats.calls += delta.calls
+						stats.triangles += delta.triangles
+					}
+				})
+			}
+
+			submitFramePasses({
+				ao,
+				areas: stream.areas,
+				cast,
+				context,
+				cubes,
+				drawBlocks,
+				drawTerrain,
+				dustPipe,
+				effects: options.effects,
+				emitter,
+				encoder,
+				eyeGroup,
+				frame,
+				glass: options.glass,
+				haloPipe,
+				lightRoomPipe,
+				line,
+				moved,
+				movingDepth,
+				palette,
+				projectLampPipe,
+				rain,
+				refresh: sunState.refresh,
+				shadow,
+				shapes,
+				skyPipe,
+				stampStage: () => {
+					const dx = Option.match(anchorState.px, {onNone: Function.constant(0), onSome: prev => x - prev})
+					const dz = Option.match(anchorState.pz, {onNone: Function.constant(0), onSome: prev => z0 - prev})
+					const reach = 2 / Number.max(0.0001, Math.hypot(dx, dz))
+					anchorState.px = Option.some(x)
+					anchorState.pz = Option.some(z0)
+					const ax = Math.floor((x + dx * reach) / 4)
+					const az = Math.floor((z0 + dz * reach) / 4)
+					const stampPass = MutableRef.make(Option.none<GPURenderPassEncoder>())
+					for (const stamp of stamps) {
+						Option.map(findNextStampTile({addresses, ax, az, side, x, z0}), picked => {
+							const activePass = Option.getOrElse(stampPass.current, () => {
+								const created = encoder.beginRenderPass({
+									colorAttachments: [
+										{
+											clearValue: [0, 0, 0, 0],
+											loadOp: anchorState.clear ? 'clear' : 'load',
+											storeOp: 'store',
+											view: atlas.createView()
+										}
+									],
+									depthStencilAttachment: depthView(tileDepth, {store: false})
+								})
+								anchorState.clear = false
+								stampPass.current = Option.some(created)
+								return created
+							})
+							stamp.x = picked.tx
+							stamp.z = picked.tz
+							const address = addresses[picked.tileIdx]
+							if (Predicate.isNotUndefined(address)) {
+								address.x = picked.tx
+								address.z = picked.tz
+							}
+							device.queue.writeBuffer(stamp.data, 0, new Float32Array([picked.tx * 4, picked.tz * 4, y, 0]))
+							const u = positiveMod(picked.tx, side) * tileSize
+							const v = positiveMod(picked.tz, side) * tileSize
+							activePass.setViewport(u, v, tileSize, tileSize, 0, 1)
+							activePass.setScissorRect(u, v, tileSize, tileSize)
+							drawTerrain(activePass, 2, Option.some(stamp))
+							drawBlocks(activePass, 2, Option.some(stamp))
+							stats.tiles = Number.increment(stats.tiles)
+						})
+					}
+					Option.map(stampPass.current, pass => {
+						pass.end()
+					})
+				},
+				stats,
+				targets,
+				view,
+				weatherPipe
+			})
+			device.queue.submit([encoder.finish()])
+		},
+		drop: stream.drop,
+		glass: {depthFormat, format, samples: 4},
+		init: stream.init,
+		next: stream.next,
+		sheet: stream.sheet,
+		sheetPiece: stream.sheetPiece,
+		stats
+	} satisfies Engine
+})

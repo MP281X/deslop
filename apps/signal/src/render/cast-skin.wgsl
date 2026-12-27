@@ -1,0 +1,50 @@
+// Exact WGSL shader for cast skinning compute pass (lab/cast/skin.wgsl.js).
+struct Vert{x:f32,y:f32,z:f32,n:u32,h:u32,info:u32}
+@group(0) @binding(0) var<storage,read> verts:array<Vert>;
+@group(0) @binding(1) var<storage,read> live:array<vec4f>;
+@group(0) @binding(2) var<storage,read_write> outv:array<u32>;
+fn bone(b:u32,p:vec4f)->vec3f{return vec3f(dot(live[b*3u],p),dot(live[b*3u+1u],p),dot(live[b*3u+2u],p));}
+fn raw(g:vec4f,c:i32,r:i32)->vec3f{return live[u32(g.x)+u32(r*i32(g.y)+c)].xyz;}
+fn pick(g:vec4f,c0:i32,r:i32)->vec3f{
+ let cols=i32(g.y);var c=c0;
+ if(g.w>.5){c=(c+cols*4)%cols;}
+ else if(c<0){return 2.*raw(g,0,r)-raw(g,-c,r);}
+ else if(c>=cols){return 2.*raw(g,cols-1,r)-raw(g,2*(cols-1)-c,r);}
+ return raw(g,c,r);
+}
+fn knot(g:vec4f,c0:i32,r0:i32)->vec3f{
+ let rows=i32(g.z);var r=r0;var c=c0;
+ if(r<0){return 2.*pick(g,c,0)-pick(g,c,-r);}
+ if(r>=rows){return 2.*pick(g,c,rows-1)-pick(g,c,2*(rows-1)-r);}
+ return pick(g,c,r);
+}
+fn wt(t:f32)->vec4f{let s=1.-t;return vec4f(s*s*s,3.*t*t*t-6.*t*t+4.,-3.*t*t*t+3.*t*t+3.*t+1.,t*t*t)/6.;}
+fn dw(t:f32)->vec4f{let s=1.-t;return vec4f(-s*s,3.*t*t-4.*t,-3.*t*t+2.*t+1.,t*t)*.5;}
+fn nib(q:vec3f)->f32{return .5+.25*sin(q.x*41.+2.1*sin(q.y*23.+q.z*9.))+.25*sin(q.y*37.+q.z*29.+1.7*sin(q.x*19.));}
+fn put(i:u32,p:vec3f,n:vec3f,h:vec3f,w:f32,j:f32){
+ let k=i*5u;outv[k]=bitcast<u32>(p.x);outv[k+1u]=bitcast<u32>(p.y);outv[k+2u]=bitcast<u32>(p.z);
+ outv[k+3u]=pack4x8snorm(vec4f(normalize(n),j));outv[k+4u]=pack4x8snorm(vec4f(normalize(h),w));
+}
+@compute @workgroup_size(64) fn skin(@builtin(global_invocation_id) id:vec3u){
+ let i=id.x;if(i>=arrayLength(&verts)){return;}
+ let v=verts[i];let n=unpack4x8snorm(v.n).xyz;let hh=unpack4x8snorm(v.h);let h=hh.xyz;
+ let b=v.info&255u;let kind=(v.info>>8u)&255u;
+ if(kind<2u){
+  let g=live[64u+kind];let rows=i32(g.z);
+  var ci=i32(floor(v.x));if(g.w<.5){ci=clamp(ci,0,i32(g.y)-2);}
+  let ri=clamp(i32(floor(v.y)),0,rows-2);
+  let tu=v.x-f32(ci);let tv=v.y-f32(ri);
+  let a=wt(tu);let da=dw(tu);let q=wt(tv);let dq=dw(tv);
+  var P=vec3f(0.);var U=vec3f(0.);var W=vec3f(0.);
+  for(var y=0;y<4;y++){
+   var s=vec3f(0.);var d=vec3f(0.);
+   for(var x=0;x<4;x++){let k=knot(g,ci-1+x,ri-1+y);s+=a[x]*k;d+=da[x]*k;}
+   P+=q[y]*s;U+=q[y]*d;W+=dq[y]*s;
+  }
+  let N=normalize(cross(W,U));let T=normalize(U);let B=cross(N,T);
+  put(i,P+N*v.z,T*n.x+B*n.y+N*n.z,T*h.x+B*h.y+N*h.z,hh.w,nib(vec3f(v.x*.1,v.y*.1,f32(kind))));return;
+ }
+ var p=bone(b,vec4f(v.x,v.y,v.z,1.));
+ if(kind==2u){let k=f32(v.info>>16u)/65535.*3.;let j=min(u32(k),2u);p+=mix(live[60u+j].xyz,live[61u+j].xyz,k-f32(j))*min(1.,k*2.);}
+ put(i,p,bone(b,vec4f(n,0.)),bone(b,vec4f(h,0.)),hh.w,nib(vec3f(v.x,v.y,v.z)+f32(b)));
+}

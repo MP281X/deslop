@@ -8,8 +8,8 @@
 		"tools/lint/src/repository.ts",
 		"tools/create/app/template/src/server.ts",
 		"apps/*/src/web/document.ts",
-		// What makes the worlds and the knight of Signal, run by hand.
-		"apps/signal/src/sculpt/{foundry,garden,harbour,knight}.ts",
+		// Vite spawns Signal's stretch worker dynamically via new URL('worker.ts', import.meta.url).
+		"apps/signal/src/stretch/worker.ts",
 		// The HTML in document.ts links a public page's own sheet.
 		"apps/*/src/*/view.css",
 		// The gallery page draws the primitives from this module.
@@ -32,9 +32,7 @@
 					"apps/*/{app,metro}.config.ts",
 					"apps/*/src/targets/*/expo-target.config.js",
 					"tools/build/src/widget/expo-target.config.js",
-					"apps/*/src/web/document.ts",
-					// Makes Signal's assets, by hand.
-					"apps/signal/src/sculpt/**"
+					"apps/*/src/web/document.ts"
 				]
 			},
 			// Web and MCP render the same views. Services still cannot import views, or views any service.
@@ -58,8 +56,8 @@
 					"packages/runtime/src/iphone/**",
 					"packages/*/src/{client,web}/**",
 					// Signal draws on a canvas instead of in views.
-					"apps/signal/src/{brush,foundry,garden,hands,harbour,hero,menu,people,stage,worlds}/**",
-					"apps/signal/src/room/{client,friend,watch,world}.ts"
+					"apps/signal/src/{menu,render,sound,stage,stretch}/**",
+					"apps/signal/src/lobby/client.ts"
 				]
 			},
 			// Server layers point one way: the entry composes transports, transports call services, services build on shared code.
@@ -71,8 +69,7 @@
 					"apps/*/src/*/{contract,shared}.ts",
 					"packages/*/src/shared/**",
 					// Signal's rules run on the client and server alike: pure numbers, no page and no service.
-					"apps/signal/src/{places,rules}/**",
-					"apps/signal/src/room/mark.ts"
+					"apps/signal/src/rules/**"
 				]
 			},
 			{
@@ -107,8 +104,6 @@
 	"duplication": {
 		"mode": "structural",
 		"near": true,
-		// Only the two projections in Signal's camera: crates clamp distance, bystanders use a fraction.
-		"ignoredClones": ["dup:88b851701d6627e2:2"],
 		"minTokens": 48,
 		"minLines": 5,
 		// A screen's web and iPhone views draw the same model with the same drawings until a platform needs its own.
@@ -176,7 +171,7 @@
 		{"files": ["apps/signal/**"], "rules": {"constant-parameter": "off", "unused-protected-class-member": "off"}},
 		{
 			// Signal is made of classes, and fallow does not see a call on a member or a list item, whose type is inferred.
-			"files": ["apps/signal/src/{brush,foundry,garden,hands,harbour,hero,people,room,rules,stage,worlds}/**"],
+			"files": ["apps/signal/src/{lobby,render,rules,sound,stage,stretch}/**"],
 			"rules": {"unused-class-member": "off"}
 		}
 	],

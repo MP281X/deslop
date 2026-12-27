@@ -1,37 +1,18 @@
-import {Array, Effect, Layer, Option, Predicate, Random, Stream, String} from 'effect'
+import {Cause, Effect, Function, Layer, Option, Predicate, Stream, String} from 'effect'
 
 import {FetchHttpClient, HttpClientRequest} from 'effect/http'
 
 import {fetchDecoded, okText} from '@deslop/runtime/shared/fetch'
 
-import {Sound} from '#brush/sound.ts'
-import {Room, SignalClient} from '#room/client.ts'
-import {playWorlds} from '#stage/play.ts'
+import {LobbyClient, LobbyLink} from '#lobby/client.ts'
+import {createTestLand} from '#rules/land.ts'
+import {Game, StandInMany} from '#rules/simulation.ts'
+import {FRIENDS} from '#rules/wire.ts'
+import {FightSound} from '#sound/fight.ts'
+import {startOpening} from '#stage/opening.ts'
+import {playGame} from '#stage/play.ts'
 
-// Where the page keeps its game while it is opened anew.
-const KEPT = 'signal-game'
-
-function takeKept() {
-	try {
-		const kept = Option.fromNullishOr(sessionStorage.getItem(KEPT))
-		sessionStorage.removeItem(KEPT)
-		return kept
-	} catch {
-		return Option.none()
-	}
-}
-
-function keep(room: Room) {
-	Option.map(room.keep(), game => {
-		try {
-			sessionStorage.setItem(KEPT, game)
-		} catch {
-			// A private window keeps nothing.
-		}
-	})
-}
-
-// The server may be another version by now, with another page: then this one opens anew and goes on with its game.
+// The server may be another version by now, with another page: then this one opens anew.
 const renew = fetchDecoded(HttpClientRequest.get('/'), okText, '3 seconds').pipe(
 	Effect.map(page => {
 		if (!String.includes(page, new URL(import.meta.url).pathname)) location.reload()
@@ -39,68 +20,73 @@ const renew = fetchDecoded(HttpClientRequest.get('/'), okText, '3 seconds').pipe
 	Effect.ignore({log: 'Debug', message: 'The server is not back yet'})
 )
 
-Effect.gen(function* () {
-	const screen = document.getElementById('screen')
+function moveLabel(move: number) {
+	if (move === 3) return 'heavy'
+	if (move === 4) return 'slam'
+	if (move === 5) return 'fallcut'
+	return undefined
+}
 
-	if (Predicate.isNull(screen)) return yield* Effect.die('Signal has no page to play on')
-	// Taken, so a copy of this tab does not play on the same seat.
-	const room = yield* Room.make(
-		yield* Random.nextIntBetween(1, 2_147_483_647),
-		takeKept(),
-		String.slice(location.hash, 0, 128)
-	)
-	const sound = new Sound()
-	document.addEventListener('visibilitychange', () => {
-		takeKept()
-		if (document.hidden) keep(room)
+Effect.gen(function* () {
+	const opening = yield* startOpening()
+	addEventListener('error', event => {
+		opening.fault(event.message)
 	})
-	for (const name of ['pointerup', 'keydown']) {
+	addEventListener('unhandledrejection', event => {
+		opening.fault(`${event.reason}`)
+	})
+	const screen = document.getElementById('screen')
+	if (Predicate.isNull(screen)) return yield* Effect.die('Signal has no page to play on')
+
+	const link = yield* LobbyLink.make(() => new Game(options => new StandInMany(options), createTestLand()))
+	const sound = new FightSound()
+	link.onEvent = Option.some(ev => {
+		const localSlot = Option.match(link.phone, {onNone: Function.constant(-1), onSome: phone => phone.slot})
+		const isFoeSource = ev.source >= FRIENDS
+		const otherFriendHurt = ev.n === 'hurt' && ev.source !== localSlot
+		sound.event({
+			at: [ev.x, 1, ev.z],
+			m: moveLabel(ev.move),
+			n: ev.n,
+			p: ev.harm > 0 ? 1.2 : 1,
+			target: ev.target >= 0 && ev.target === localSlot ? 'hero' : undefined,
+			who: isFoeSource || otherFriendHurt ? 1 : 0
+		})
+	})
+
+	for (const name of ['pointerdown', 'pointerup', 'touchend', 'keydown'] as const) {
 		document.addEventListener(name, () => {
-			sound.unlock()
+			sound.start()
 		})
 	}
-	// Another app may take the graphics chip away: the page opens anew once it is looked at. Lost again right after that, it waits for a tap.
-	const early = Array.some(
-		performance.getEntriesByType('navigation'),
-		one => Predicate.hasProperty(one, 'type') && one.type === 'reload'
-	)
-		? performance.now() + 8000
-		: 0
-	screen.addEventListener(
-		'webglcontextlost',
-		event => {
-			// A world that was left gives its own back.
-			if (!(event.target instanceof Node && screen.contains(event.target))) return
-			if (performance.now() < early) {
-				document.body.classList.add('failed')
-				return
-			}
-			if (!document.hidden) {
-				keep(room)
-				location.reload()
-			}
-			document.addEventListener('visibilitychange', () => {
-				if (document.hidden) return
-				keep(room)
-				location.reload()
-			})
-		},
-		{capture: true}
-	)
+	function recoverAudio() {
+		if (document.visibilityState === 'visible') sound.resume()
+		else sound.suspend()
+	}
+	document.addEventListener('visibilitychange', recoverAudio)
+	addEventListener('pageshow', recoverAudio)
+	addEventListener('focus', recoverAudio)
+
 	const isSeen = Stream.fromEventListener(document, 'visibilitychange').pipe(
 		Stream.prepend([undefined]),
 		Stream.map(() => !document.hidden),
 		Stream.changes
 	)
-	yield* Effect.forkScoped(room.play(SignalClient.layer, isSeen, renew))
-	yield* Effect.repeat(Effect.sleep('10 millis'), {until: () => room.isReady()})
-	yield* playWorlds({room, screen, sound})
+	yield* Effect.forkScoped(link.play(LobbyClient.layer, isSeen, renew))
+	return yield* Effect.tapCause(playGame({link, opening, screen, sound}), cause =>
+		Effect.sync(() => {
+			opening.fault(Cause.pretty(cause))
+		})
+	)
 }).pipe(
 	Effect.tapCause(cause =>
 		Effect.andThen(
 			Effect.logError('Signal startup failed', cause),
 			Effect.sync(() => {
-				document.body.classList.add('failed')
+				const cover = document.getElementById('cover')
+				if (Predicate.isNull(cover) || !cover.classList.contains('error')) {
+					document.body.classList.add('failed')
+				}
 			})
 		)
 	),
