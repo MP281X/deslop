@@ -1,29 +1,22 @@
-import {Array, DateTime, Effect, Layer} from 'effect'
+import {Effect, Layer} from 'effect'
 
 import {layerNotifications} from '@deslop/runtime/server/notifications'
 
-import {crashesOf, deployNotices} from './policy.ts'
+import {deployNotices} from './policy.ts'
 
 import {MachineHealth} from '#health/server.ts'
-import {Inventory} from '#inventory/server.ts'
 
 // Crash loops from the journal's starts of the last hour, and the RAM and disk the machine runs out of.
 export const deployNotifications = Layer.unwrap(
 	Effect.gen(function* () {
 		const health = yield* MachineHealth
-		const inventory = yield* Inventory
+
 		return layerNotifications({
 			cooldown: '30 minutes',
 			every: '30 seconds',
 			read: Effect.gen(function* () {
-				const now = yield* DateTime.now
-				const pressure = yield* health.pressure
-				const starts = yield* inventory.starts(now)
-				const crashes = crashesOf(starts, now)
-				// Only a loop needs the services: to know since when its app has been down even while no screen is open.
-				const items = yield* Array.isArrayNonEmpty(crashes) ? inventory.serviceItems : Effect.succeed([])
-				yield* health.check(items, starts, now)
-				return deployNotices({...pressure, crashes})
+				const [pressure, found] = yield* Effect.all([health.pressure, health.current], {concurrency: 'unbounded'})
+				return deployNotices({...pressure, crashes: yield* Effect.fromResult(found.loops)})
 			})
 		})
 	})

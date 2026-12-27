@@ -20,6 +20,7 @@ import {
 import {ChildProcessSpawner} from 'effect/process'
 
 import {APP_NAMES} from '@deslop/components/apps'
+import {ageOf} from '@deslop/components/format'
 import {round} from '@deslop/runtime/server/rounds'
 
 import {inventorySources} from './collection.ts'
@@ -69,7 +70,6 @@ export class Inventory extends Context.Service<Inventory>()('@deslop/deploy/inve
 		const host = Array.headNonEmpty(String.split(hostname(), '.'))
 		const machineSources = yield* inventorySources(command, yield* Docker)
 		const exposures = yield* Exposures
-		const services = yield* Effect.cachedWithTTL(machineSources.services, '4 seconds')
 
 		function readJournal(...matches: readonly string[]) {
 			return command('journalctl', [...LIFECYCLE, `_UID=${uid}`, ...matches])
@@ -113,7 +113,9 @@ export class Inventory extends Context.Service<Inventory>()('@deslop/deploy/inve
 		})
 		// One look serves everyone who asks within four seconds, so each five-second round takes its own.
 		const scan = yield* Effect.gen(function* () {
-			const [units, docker] = yield* Effect.all([services, machineSources.docker], {concurrency: 'unbounded'})
+			const [units, docker] = yield* Effect.all([machineSources.services, machineSources.docker], {
+				concurrency: 'unbounded'
+			})
 			const sources = [...units, docker]
 			const items = Array.flatMap(sources, Struct.get('items'))
 			yield* Effect.annotateCurrentSpan('failed', Array.countBy(items, Struct.get('failed')))
@@ -123,7 +125,10 @@ export class Inventory extends Context.Service<Inventory>()('@deslop/deploy/inve
 			look => round('Inventory.snapshot', {changed: Function.constFalse}, look),
 			Effect.cachedWithTTL(Duration.seconds(4))
 		)
-		const sites = yield* Ref.make<Snapshot['exposures']>([])
+		const sites = yield* Ref.make<{readonly at: DateTime.Utc; readonly items: Snapshot['exposures']}>({
+			at: yield* DateTime.now,
+			items: []
+		})
 		return {
 			// The last words of a unit's last run, or of the one before it, for the server alone.
 			log: Effect.fn('Inventory.log')((of: {readonly previous: boolean; readonly unit: string}) =>
@@ -142,15 +147,19 @@ export class Inventory extends Context.Service<Inventory>()('@deslop/deploy/inve
 			),
 			// The ports each service holds, which only an agent's list shows.
 			ports: heldPorts(command, fs),
-			serviceItems: Effect.map(services, Array.flatMap(Struct.get('items'))),
+
 			// The exposures as they stand now, the last ones read while they cannot be, or an app whose site is down would look fine.
 			snapshot: Effect.gen(function* () {
 				const found = yield* scan
-				const error = yield* exposures.items.pipe(
-					Effect.flatMap(items => Ref.set(sites, items)),
-					Effect.match({onFailure: cause => [`Exposures: ${cause.message}`], onSuccess: Array.empty<string>})
-				)
-				return {...found, errors: [...found.errors, ...error], exposures: yield* Ref.get(sites)} satisfies Snapshot
+				const now = yield* DateTime.now
+				const items = yield* Effect.option(exposures.items)
+				if (Option.isSome(items)) yield* Ref.set(sites, {at: now, items: items.value})
+				const last = yield* Ref.get(sites)
+				return {
+					...found,
+					errors: Option.isSome(items) ? found.errors : [...found.errors, `Exposures: ${ageOf(last.at, now)}`],
+					exposures: last.items
+				} satisfies Snapshot
 			}),
 			// The starts and ends of the last hour, and the crashes of the last week.
 			starts: Effect.fn('Inventory.starts')(function* (time: DateTime.Utc) {

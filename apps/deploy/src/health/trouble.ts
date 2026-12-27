@@ -1,10 +1,11 @@
-import {Array, DateTime, Duration, Function, HashMap, Option, String, Struct, Tuple, pipe} from 'effect'
+import {Array, DateTime, Duration, Function, HashMap, Option, Record, String, Struct, Tuple, pipe} from 'effect'
 
-import {standingFailures} from '@deslop/components/wall'
+import type {Health} from '@deslop/components/wall'
+import {APPS_BY_USE, standingFailures} from '@deslop/components/wall'
 
-import type {AppStarts, InventoryItem, ItemId} from '#inventory/contract.ts'
-import {CADDY_UNIT, STOPPED_CLEAN} from '#inventory/shared.ts'
-import {crashLoop} from '#push/policy.ts'
+import type {AppStarts, InventoryItem, ItemId, Snapshot} from '#inventory/contract.ts'
+import {CADDY_UNIT, STOPPED_CLEAN, workloads} from '#inventory/shared.ts'
+import type {crashesOf} from '#push/policy.ts'
 
 // What an app's own last words say went wrong, never the words themselves, which may hold private data.
 const PLAIN = [
@@ -31,6 +32,12 @@ export type Trouble = {
 	readonly since: DateTime.Utc
 }
 
+export type Check = {
+	readonly loops: ReturnType<typeof crashesOf>
+	readonly now: DateTime.Utc
+	readonly since: Since
+	readonly starts: AppStarts
+}
 export type Since = HashMap.HashMap<ItemId, DateTime.Utc>
 
 // Up for less than what counts as back.
@@ -41,28 +48,12 @@ function isFresh(item: InventoryItem, now: DateTime.Utc) {
 	)
 }
 
-// Updates in a row restart an app too, and nothing went wrong in them, nor in one crash among them.
-function crashLooping(run: AppStarts[number], now: DateTime.Utc) {
-	return (
-		run.stops.length > 1 &&
-		pipe(
-			run.stops,
-			Array.take(2),
-			Array.every(stop => stop.reason !== STOPPED_CLEAN)
-		) &&
-		Option.exists(crashLoop(run.at, now), loop => !loop.steady)
-	)
-}
-
 // What keeps a service or container from working, if anything does, and since when.
-function troubleOf(
-	item: InventoryItem,
-	read: {readonly now: DateTime.Utc; readonly since: Since; readonly starts: AppStarts}
-) {
+function troubleOf(item: InventoryItem, read: Check) {
 	const run = Array.findFirst(read.starts, app => Option.contains(item.app, app.app))
 	const stops = Array.flatMap(Option.toArray(run), Struct.get('stops'))
 	const last = Array.head(stops)
-	const looping = Option.exists(run, found => crashLooping(found, read.now))
+	const looping = Array.some(read.loops, loop => !loop.steady && Option.contains(item.app, loop.app))
 	const known = HashMap.get(read.since, item.id)
 	// The journal's hour knows the apps alone. Anything else that comes up again long after it first went down keeps restarting.
 	const wavering =
@@ -112,8 +103,8 @@ function troubleOf(
 			Option.map(Struct.get('reason')),
 			Option.orElse(() =>
 				pipe(
-					last,
-					Option.filter(stop => (item.failed || looping) && stop.reason !== STOPPED_CLEAN),
+					Array.findFirst(stops, stop => stop.reason !== STOPPED_CLEAN),
+					Option.filter(() => item.failed || looping),
 					Option.map(Struct.get('reason'))
 				)
 			),
@@ -146,10 +137,7 @@ export function standingCrashes(
 }
 
 // Everything in trouble, with since when each has been, which the next reading carries on: the journal's hour forgets what broke before it.
-export function troublesOf(
-	items: readonly InventoryItem[],
-	read: {readonly now: DateTime.Utc; readonly since: Since; readonly starts: AppStarts}
-) {
+export function troublesOf(items: readonly InventoryItem[], read: Check) {
 	const found = pipe(
 		items,
 		Array.map(item => Option.map(troubleOf(item, read), trouble => Tuple.make(item.id, trouble))),
@@ -180,4 +168,54 @@ export function causeOf(log: string) {
 		Array.head,
 		Option.map(cause => cause[1])
 	)
+}
+
+export type Release = {readonly at: DateTime.Utc; readonly confirmed: boolean; readonly version: string}
+export type Verdict = Array.ReadonlyArray.Infer<ReturnType<typeof assess>>
+
+export function assess(
+	snapshot: Snapshot,
+	read: {
+		readonly now: DateTime.Utc
+		readonly releases: Readonly<Record<string, Release>>
+		readonly starts: AppStarts
+		readonly troubles: HashMap.HashMap<ItemId, Trouble>
+	}
+) {
+	const incomplete = Array.some(
+		snapshot.errors,
+		error => String.startsWith(error, 'Journal:') || String.startsWith(error, 'Exposures:')
+	)
+	return Array.map(workloads(snapshot), row => {
+		const release = Option.flatMap(row.item.app, app => Record.get(read.releases, app))
+		const trouble = HashMap.get(read.troubles, row.item.id)
+		const crashes = Option.flatMap(row.item.app, app =>
+			standingCrashes(app, {
+				...read,
+				release: pipe(release, Option.filter(Struct.get('confirmed')), Option.map(Struct.get('at')))
+			})
+		)
+		const address = Option.flatMap(row.site, Struct.get('failure'))
+		const stale = row.item.stale || (incomplete && Option.isNone(trouble) && Option.isSome(row.item.app))
+		const failure = pipe(
+			Option.map(trouble, Struct.get('reason')),
+			Option.orElse(() => Option.map(crashes, found => found.newest.reason)),
+			Option.orElse(() => address)
+		)
+		const main =
+			Option.exists(row.item.app, app => Array.contains<string>(APPS_BY_USE, app)) || row.item.name === CADDY_UNIT
+		const severity: Health = Option.isSome(crashes) || (main && Option.isSome(trouble)) ? 'broken' : 'odd'
+		const health: Health = stale || Option.isNone(failure) ? 'fine' : severity
+		return {
+			...row,
+			address,
+			crashes,
+			failure,
+			health,
+			release,
+			running: Option.liftPredicate(row.item.running, () => !row.item.stale),
+			stale,
+			trouble
+		}
+	})
 }

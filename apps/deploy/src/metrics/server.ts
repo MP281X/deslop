@@ -4,7 +4,6 @@ import {
 	Clock,
 	Context,
 	DateTime,
-	Deferred,
 	Duration,
 	Effect,
 	Exit,
@@ -16,6 +15,7 @@ import {
 	Ref,
 	Schedule,
 	Semaphore,
+	Struct,
 	Tuple,
 	pipe
 } from 'effect'
@@ -23,6 +23,7 @@ import {
 import {SqlClient} from 'effect/sql'
 import type {SqlError} from 'effect/sql'
 
+import {ageOf} from '@deslop/components/format'
 import {layerMigrations} from '@deslop/runtime/server/migrations'
 import {everySoOften} from '@deslop/runtime/server/rounds'
 import {detached, withOutcome} from '@deslop/runtime/shared/spans'
@@ -53,15 +54,18 @@ export class Metrics extends Context.Service<Metrics>()('@deslop/deploy/metrics/
 
 		const writes = yield* Semaphore.make(1)
 		// Each source's last failure, cleared only by that source's next success, so a good sample never hides a failed save.
-		const problems = yield* Ref.make(HashMap.empty<MetricSource, string>())
-		function report(source: MetricSource, problem: Option.Option<string>) {
-			return Ref.update(problems, current =>
+		const problems = yield* Ref.make(
+			HashMap.empty<MetricSource, {readonly at: DateTime.Utc; readonly message: string}>()
+		)
+		const report = Effect.fnUntraced(function* (source: MetricSource, problem: Option.Option<string>) {
+			const at = yield* DateTime.now
+			yield* Ref.update(problems, current =>
 				Option.match(problem, {
 					onNone: () => HashMap.remove(current, source),
-					onSome: message => HashMap.set(current, source, message)
+					onSome: message => (HashMap.has(current, source) ? current : HashMap.set(current, source, {at, message}))
 				})
 			)
-		}
+		})
 		const sampler = yield* machineSampler(fs, report)
 		const opened = yield* DateTime.now
 		// The stored point of each series that the next measurement joins.
@@ -175,12 +179,10 @@ export class Metrics extends Context.Service<Metrics>()('@deslop/deploy/metrics/
 			turn => Effect.andThen(Effect.sleep(Duration.seconds(10)), flush({everything: turn === 6})),
 			{concurrency: 1, discard: true}
 		).pipe(Effect.forever, Effect.forkScoped)
-		// Done once df answered or failed for the first time.
-		const asked = yield* Deferred.make<void>()
 		yield* everySoOften(
 			'Metrics.refreshStorage',
 			{every: '30 seconds', failed: 'The disk sizes were not read'},
-			pipe(sampler.refreshStorage, Effect.ensuring(Deferred.succeed(asked, undefined)), Effect.as(false))
+			Effect.as(sampler.refreshStorage, false)
 		)
 		// Expired points go every minute.
 		yield* everySoOften(
@@ -190,9 +192,9 @@ export class Metrics extends Context.Service<Metrics>()('@deslop/deploy/metrics/
 		)
 
 		return {
-			// The disks as last read, the machine over the last day, and each of its last minutes. Right after a start it waits for the first read of the disks: none would look like no pressure, and withdraw an alert that stands.
+			// The disks as last read, the machine over the last day, and each of its last minutes.
 			capacity: Effect.gen(function* () {
-				yield* Deferred.await(asked)
+				const failed = yield* Ref.get(problems)
 				const now = yield* DateTime.now
 				function listed(span: Duration.Duration) {
 					const step = stepOf(span)
@@ -202,12 +204,17 @@ export class Metrics extends Context.Service<Metrics>()('@deslop/deploy/metrics/
 						(stored, held) => withHeld(stored, held, step)
 					)
 				}
-				return yield* writes.withPermits(1)(
-					Effect.all(
-						{day: listed(Duration.days(1)), disks: Ref.get(sampler.storage), minutes: listed(Duration.hours(1))},
-						{concurrency: 1}
-					)
-				)
+				return {
+					disksRead: !HashMap.has(failed, 'disks'),
+					errors: Array.map(HashMap.toEntries(failed), entry => `${entry[0]}: ${ageOf(entry[1].at, now)}`),
+					ramRead: !HashMap.has(failed, 'sample'),
+					...(yield* writes.withPermits(1)(
+						Effect.all(
+							{day: listed(Duration.days(1)), disks: Ref.get(sampler.storage), minutes: listed(Duration.hours(1))},
+							{concurrency: 1}
+						)
+					))
+				}
 			}),
 			// Of every app, or of the ones named: most of those a long range holds ran once, for seconds.
 			read: Effect.fn('Metrics.read')(function* (
@@ -239,6 +246,7 @@ export class Metrics extends Context.Service<Metrics>()('@deslop/deploy/metrics/
 					error: pipe(
 						failed,
 						HashMap.toValues,
+						Array.map(Struct.get('message')),
 						Option.liftPredicate(Array.isReadonlyArrayNonEmpty),
 						Option.map(Array.join('; '))
 					),

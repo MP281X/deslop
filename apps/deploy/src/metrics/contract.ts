@@ -88,6 +88,7 @@ export class AppResourceUsage extends Schema.Class<AppResourceUsage, {readonly b
 	cpu: Schema.OptionFromOptionalKey(Schema.Finite),
 	cpuMax: Schema.OptionFromOptionalKey(Schema.Finite),
 	cpuMaxAt: Schema.OptionFromOptionalKey(Schema.DateTimeUtcFromString),
+	id: AppId,
 	mib: Schema.Int,
 	mibMax: Schema.Int,
 	mibMaxAt: Schema.OptionFromOptionalKey(Schema.DateTimeUtcFromString),
@@ -137,7 +138,6 @@ export type Counters = {
 	readonly cpuIdle: Duration.Duration
 	readonly cpuTotal: Duration.Duration
 	readonly time: DateTime.Utc
-	readonly uptime: Duration.Duration
 }
 
 export class AppHistory extends Model.Class<AppHistory>('AppHistory')({

@@ -1,29 +1,23 @@
-import {Array, DateTime, Filter, HashMap, Option, Order, Record, String, Struct, pipe, Result} from 'effect'
+import {Array, DateTime, Filter, Option, Order, String, Struct, pipe, Result} from 'effect'
 
 import {appTitle} from '@deslop/components/components'
 
 import {AppList, EndedRun, Job, ManagedApp} from './contract.ts'
-import type {AppStarts, InventoryItem, ItemId, Snapshot} from './contract.ts'
+import type {AppStarts, Snapshot} from './contract.ts'
 import type {HeldPort} from './listeners.ts'
-import {healthRank, rowOrder, workloadName, workloads} from './shared.ts'
+import {healthRank, rowOrder, workloadName, wordsOf} from './shared.ts'
 
-import type {Reads} from '#health/tiles.ts'
-import type {Trouble} from '#health/trouble.ts'
+import type {Verdict} from '#health/trouble.ts'
 import type {DeployError} from '#machine/contract.ts'
 
-function failureOf(item: InventoryItem, troubles: HashMap.HashMap<ItemId, Trouble>) {
-	const trouble = HashMap.get(troubles, item.id)
+function status(row: Verdict) {
 	return {
-		failure: pipe(
-			item.failure,
-			Option.map(Struct.get('reason')),
-			Option.orElse(() => Option.map(trouble, Struct.get('reason'))),
-			Option.orElse(() => Option.liftPredicate(item.state, () => item.failed))
-		),
+		failure: row.stale && Option.isNone(row.trouble) ? Option.none<string>() : row.failure,
+		running: row.running,
 		since: pipe(
-			item.failure,
-			Option.flatMap(Struct.get('at')),
-			Option.orElse(() => Option.map(trouble, Struct.get('since')))
+			row.trouble,
+			Option.map(Struct.get('since')),
+			Option.orElse(() => Option.map(row.crashes, found => found.newest.at))
 		)
 	}
 }
@@ -44,23 +38,24 @@ export function inventoryPage(
 		readonly onlyFailing: boolean
 		readonly ports: Result.Result<readonly HeldPort[], DeployError>
 		readonly query: string
-		readonly releases: Reads['releases']
-		readonly starts: Result.Result<AppStarts, DeployError>
-		readonly troubles: HashMap.HashMap<ItemId, Trouble>
+		readonly rows: readonly Verdict[]
+		readonly starts: AppStarts
 	}
 ) {
 	const held = Result.getOrElse(read.ports, Array.empty<HeldPort>)
-	const starts = Result.getOrElse(read.starts, Array.empty<AppStarts[number]>)
 	const [scheduled, running] = pipe(
-		workloads(snapshot),
-		Array.filter(row => !read.onlyFailing || row.item.failed || HashMap.has(read.troubles, row.item.id)),
+		read.rows,
+		Array.filter(
+			row =>
+				Array.some(wordsOf(row.item), String.includes(read.query)) &&
+				(!read.onlyFailing || Option.isSome(row.failure) || row.stale)
+		),
 		Array.partition(Filter.fromPredicate(row => row.item.scheduled))
 	)
 	const apps = pipe(
 		running,
 		Array.sort(rowOrder),
 		Array.map(row => {
-			const release = Option.flatMap(row.item.app, app => Record.get(read.releases, app))
 			const reachable = pipe(
 				held,
 				Array.filter(holder => holder.service === row.item.id),
@@ -72,9 +67,9 @@ export function inventoryPage(
 				Array.sort(Order.Number)
 			)
 			return ManagedApp.make({
-				...failureOf(row.item, read.troubles),
+				...status(row),
 				ended: pipe(
-					starts,
+					read.starts,
 					Array.findFirst(found => Option.contains(row.item.app, found.app)),
 					Option.filter(found => Array.isReadonlyArrayNonEmpty(found.stops)),
 					Option.map(found =>
@@ -86,28 +81,20 @@ export function inventoryPage(
 					)
 				),
 				id: row.item.id,
-				installed: Option.map(release, Struct.get('at')),
+				installed: Option.map(row.release, Struct.get('at')),
 				name: workloadName(row.item),
 				ports: Option.liftPredicate(reachable, Array.isReadonlyArrayNonEmpty),
 				started: row.item.started,
-				state: row.item.state,
+				state: row.item.stale ? 'unknown' : row.item.state,
 				url: Option.map(row.site, Struct.get('url')),
-				version: Option.map(release, Struct.get('version'))
+				version: Option.map(row.release, Struct.get('version'))
 			})
 		})
 	)
 	const jobs = pipe(
 		scheduled,
 		Array.sort(jobOrder),
-		Array.map(row =>
-			Job.make({
-				...failureOf(row.item, read.troubles),
-				id: row.item.id,
-				name: workloadName(row.item),
-				next: row.item.next,
-				running: row.item.running
-			})
-		)
+		Array.map(row => Job.make({...status(row), id: row.item.id, name: workloadName(row.item), next: row.item.next}))
 	)
 	// Every exposure the machine owns, whether or not an app row shows it, so remove_exposure can find it by name.
 	const exposures = pipe(
@@ -124,10 +111,12 @@ export function inventoryPage(
 		errors: pipe(
 			snapshot.errors,
 			Array.appendAll(
-				Array.getSomes([
-					Option.map(Result.getFailure(read.ports), error => `Listening ports: ${error.message}`),
-					Option.map(Result.getFailure(read.starts), error => `Ended runs: ${error.message}`)
-				])
+				pipe(
+					read.ports,
+					Result.getFailure,
+					Option.map(error => `Listening ports: ${error.message}`),
+					Option.toArray
+				)
 			),
 			Option.liftPredicate(Array.isReadonlyArrayNonEmpty)
 		),

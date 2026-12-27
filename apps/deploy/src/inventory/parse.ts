@@ -1,7 +1,6 @@
 import {
 	Array,
 	DateTime,
-	Filter,
 	Function,
 	HashSet,
 	Number,
@@ -50,17 +49,8 @@ export function unitProperties(text: string) {
 		Array.map(block =>
 			pipe(
 				block,
-				String.split('\n'),
-				Array.filterMap(
-					Filter.fromPredicateOption(line =>
-						pipe(
-							line,
-							String.indexOf('='),
-							Option.map(at => Tuple.make(String.slice(line, 0, at), String.slice(line, Number.increment(at))))
-						)
-					)
-				),
-				Record.fromEntries
+				String.matchAll(/^(?<key>[^=\n]+)=(?<value>.*)$/gmu),
+				Record.fromIterableWith(match => Tuple.make(match.groups?.['key'] ?? '', match.groups?.['value'] ?? ''))
 			)
 		)
 	)

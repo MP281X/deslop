@@ -36,13 +36,11 @@ it.layer(NodeServices.layer)(test => {
 			const slow = yield* Ref.make(false)
 			const second = Effect.map(DateTime.now, DateTime.toEpochSeconds)
 			const contents: Record<string, Effect.Effect<string>> = {
-				'/proc/loadavg': Effect.succeed('1 2 3'),
 				'/proc/meminfo': Effect.succeed('MemTotal: 4096 kB\nMemAvailable: 1024 kB'),
 				'/proc/stat': Effect.map(
 					second,
 					value => `cpu ${100 + value + Number.max(0, value - 19) * 2} 0 100 ${600 + value} 0 0 0 0`
 				),
-				'/proc/uptime': Effect.map(second, value => `${100 + value} 0`),
 				'/sys/fs/cgroup/app.service/cpu.stat': Effect.flatMap(Ref.get(slow), value => {
 					if (value) return Effect.never
 					return Effect.succeed('usage_usec 5000000')
