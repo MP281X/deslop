@@ -104,17 +104,16 @@ export function deviceSnapshots(host: SnapshotHostOptions) {
 
 			return {
 				load: Effect.gen(function* () {
-					const [first, text, signedIn] = yield* Effect.all(
-						[storage.read('epoch'), storage.read('copy'), Effect.result(host.hasSession)],
-						{concurrency: 'unbounded'}
-					)
+					const [first, text] = yield* Effect.all([storage.read('epoch'), storage.read('copy')], {
+						concurrency: 'unbounded'
+					})
 					if (Option.isNone(first) || Option.isNone(text) || String.length(text.value) > LIMIT) {
 						return Option.none()
 					}
 					const found = Option.getOrUndefined(Schema.decodeOption(Text)(text.value))
 					if (Predicate.isUndefined(found)) return Option.none()
 					const matches = Binding.belongsTo(found.key, host, first.value)
-					const session = !matches || !found.key.signOut || (yield* Effect.fromResult(signedIn))
+					const session = yield* matches && found.key.signOut ? host.hasSession : Effect.succeed(true)
 					if (!Option.contains(yield* storage.read('epoch'), first.value)) return Option.none()
 					if (matches && session) return Option.some(found)
 					yield* clear
