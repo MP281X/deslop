@@ -37,9 +37,8 @@ const discoveryRound = Effect.fnUntraced(function* (
 		: Array.dedupe(Array.map(unrepaired, entry => entry.chapter.series))
 	// What only a community lists fills a gap or stands in for a dead page.
 	const spare = Array.filter(
-		yield* sources.indexed(listed, saved, now),
-		chapter =>
-			!HashSet.has(covered, keyOf(chapter)) && !Array.some(chapter.pages, page => HashSet.has(repairs.gone, page))
+		yield* sources.indexed(listed, saved, now, repairs.gone),
+		chapter => !HashSet.has(covered, keyOf(chapter))
 	)
 	const filled = HashSet.fromIterable(Array.map(spare, keyOf))
 	const [fresh, revisions] = Array.partition(

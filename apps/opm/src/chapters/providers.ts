@@ -50,7 +50,8 @@ export function chapterSources(provider: Effect.Success<typeof makeProviderRead>
 		indexed: Effect.fnUntraced(function* (
 			series: readonly Series[],
 			saved: readonly ChapterIdentity[],
-			now: DateTime.Utc
+			now: DateTime.Utc,
+			gone: HashSet.HashSet<string>
 		) {
 			return Array.flatten(
 				yield* Effect.forEach(
@@ -64,7 +65,7 @@ export function chapterSources(provider: Effect.Success<typeof makeProviderRead>
 								answer => Record.isEmptyRecord(answer.chapters)
 							)
 							.pipe(
-								Effect.map(chaptersFromIndex(kind, saved, now)),
+								Effect.map(chaptersFromIndex(kind, saved, now, gone)),
 								Effect.tapError(error => Effect.logWarning(`The ${kind} community index was not read`, error)),
 								Effect.orElseSucceed(Array.empty)
 							),

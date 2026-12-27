@@ -1,67 +1,92 @@
-import {Array, Effect, HashMap, MutableRef, Option, Schema, Tuple, pipe} from 'effect'
+import {Array, Effect, Equal, MutableRef, Option, Result, Schema, Struct, pipe} from 'effect'
 
-import {AsyncResult} from 'effect/reactivity'
+import {AsyncResult, Atom, AtomRegistry} from 'effect/reactivity'
 
 import {isDeniedCause} from '@deslop/runtime/client/live-stream'
 import {Shell} from '@deslop/runtime/client/shell'
 
-import {ReadingSave} from '#chapters/contract.ts'
-import type {Unsent} from '#progress/shared.ts'
+import {ChaptersError, ProgressPoint} from '#chapters/contract.ts'
+import {Ledger, empty, received} from '#progress/shared.ts'
 
 export function denied(read: AsyncResult.AsyncResult<unknown, unknown>) {
 	return AsyncResult.isFailure(read) && isDeniedCause(read.cause)
 }
 
-function pending(turns: readonly ReadingSave[]) {
-	return pipe(
-		turns,
-		Array.map(save => Tuple.make(save.key, save)),
-		HashMap.fromIterable
-	)
-}
+const Points = Schema.Array(ProgressPoint)
+const Json = Schema.fromJsonString(Ledger)
+const Previous = Schema.fromJsonString(
+	Schema.Struct({
+		value: Schema.Struct({progress: Schema.OptionFromOptionalKey(Points), unsent: Schema.OptionFromOptionalKey(Points)})
+	})
+)
 
-// Save turns independently of the bounded catalogue and pages. Move any turns from the old copy before replacing it.
+// Before the ledger, places lived in the bounded copy and pending turns either there or in a separate array.
+// Extra fields on an old point are ignored. An unreadable file is never permission to replace it.
 export const progressOutbox = Effect.gen(function* () {
 	const shell = yield* Shell
-	const Json = Schema.fromJsonString(Schema.Array(ReadingSave))
-	const Before = Schema.fromJsonString(Schema.Struct({value: Schema.Struct({unsent: Schema.Array(ReadingSave)})}))
-	const migrated = MutableRef.make(true)
-	const read = Effect.gen(function* () {
-		const text = yield* shell.outbox.read('outbox')
-		if (Option.isSome(text)) {
-			const turns = Schema.decodeOption(Json)(text.value)
-			if (Option.isSome(turns)) return pending(turns.value)
-			yield* shell.commit(0, shell.outbox.write('damaged', text.value))
-		}
-		const copy = Option.flatMap(yield* shell.outbox.read('copy'), Schema.decodeOption(Before))
-		if (Option.isNone(copy)) return HashMap.empty<ReadingSave['key'], ReadingSave>()
-		const textToSave = yield* Schema.encodeEffect(Json)(copy.value.value.unsent)
-		MutableRef.set(migrated, yield* Effect.isSuccess(shell.commit(0, shell.outbox.write('outbox', textToSave))))
-		return pending(copy.value.value.unsent)
-	})
-	const found = yield* read.pipe(
-		Effect.tapError(error => Effect.logWarning('Could not read the pending turns', error)),
-		Effect.option
-	)
-	const loaded = MutableRef.make(Option.isSome(found))
-	return {
-		initial: Option.getOrElse(found, HashMap.empty),
-		loaded: () => MutableRef.get(loaded) && MutableRef.get(migrated),
-		save: Effect.fnUntraced(function* (generation: number, unsent: Unsent) {
-			const recovered = yield* generation === 0 && !MutableRef.get(loaded)
-				? read
-				: Effect.succeed(HashMap.empty<ReadingSave['key'], ReadingSave>())
-			const text = yield* pipe(
-				recovered,
-				HashMap.union(unsent),
-				HashMap.values,
-				Array.fromIterable,
-				Schema.encodeEffect(Json)
-			)
-			yield* shell.commit(generation, shell.outbox.write('outbox', text))
-			MutableRef.set(loaded, true)
-			MutableRef.set(migrated, true)
-			return recovered
+	const owner = yield* AtomRegistry.AtomRegistry
+	const load = Effect.gen(function* () {
+		const file = yield* shell.outbox.read('outbox')
+		const ledger = Option.flatMap(file, Schema.decodeOption(Json))
+		if (Option.isSome(ledger)) return ledger.value
+		const copy = yield* shell.outbox.read('copy')
+		if (Option.isNone(copy) && Option.isNone(file)) return empty
+		// The old outbox superseded the copy. Without one the copy may hold the only pending turns.
+		const previous = Option.map(
+			yield* Option.match(copy, {
+				onNone: () => Effect.succeedNone,
+				onSome: text =>
+					Option.isSome(file)
+						? Effect.succeed(Schema.decodeOption(Previous)(text))
+						: Effect.asSome(Schema.decodeEffect(Previous)(text))
+			}),
+			Struct.get('value')
+		)
+		const places = yield* Option.match(file, {
+			onNone: () => Effect.succeed(pipe(previous, Option.flatMap(Struct.get('unsent')), Option.getOrElse(Array.empty))),
+			onSome: Schema.decodeEffect(Schema.fromJsonString(Points))
 		})
+		const pending = Ledger.make({fetched: false, pending: Array.map(places, Struct.get('key')), places})
+		const migrated = pipe(
+			previous,
+			Option.flatMap(Struct.get('progress')),
+			Option.match({onNone: () => pending, onSome: points => received(points)(pending)})
+		)
+		yield* shell.outbox.write('outbox', yield* Schema.encodeEffect(Json)(migrated))
+		return migrated
+	})
+	const ledgerAtom = Atom.keepAlive(
+		Atom.writable<AsyncResult.AsyncResult<Ledger, ChaptersError>, AsyncResult.AsyncResult<Ledger, ChaptersError>>(
+			get => (get(shell.credentials) === 0 ? AsyncResult.initial() : AsyncResult.success(empty)),
+			(ctx, next) => ctx.setSelf(next)
+		)
+	)
+	// A full disk keeps the last replacement for Retry, but neither shows nor sends it as saved.
+	const failed = MutableRef.make(Option.none<{generation: number; ledger: Ledger}>())
+	const replace = Effect.fnUntraced(function* (generation: number, update: (ledger: Ledger) => Ledger) {
+		const current = owner.get(ledgerAtom)
+		const retry = Option.filter(MutableRef.get(failed), found => found.generation === generation)
+		const before = yield* Option.match(retry, {
+			onNone: () => (AsyncResult.isSuccess(current) ? Effect.succeed(current.value) : load),
+			onSome: found => Effect.succeed(found.ledger)
+		})
+		const next = update(before)
+		if (AsyncResult.isSuccess(current) && Equal.equals(next, current.value)) return
+		if (next !== before || Option.isSome(retry)) {
+			MutableRef.set(failed, Option.some({generation, ledger: next}))
+			yield* shell.outbox.write('outbox', yield* Schema.encodeEffect(Json)(next))
+			MutableRef.set(failed, Option.none())
+		}
+		if (generation === owner.get(shell.credentials)) owner.set(ledgerAtom, AsyncResult.success(next))
+	})
+	return {
+		change: Effect.fnUntraced(function* (generation: number, update: (ledger: Ledger) => Ledger) {
+			const result = yield* Effect.result(shell.commit(generation, replace(generation, update)))
+			if (Result.isFailure(result) && generation === owner.get(shell.credentials)) {
+				yield* Effect.logWarning('Could not commit reading progress', result.failure._tag)
+				owner.set(ledgerAtom, AsyncResult.fail(ChaptersError.make({message: 'Could not keep your reading place.'})))
+			}
+		}),
+		ledgerAtom
 	}
 })

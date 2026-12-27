@@ -1,23 +1,9 @@
 import type {Effect} from 'effect'
-import {
-	Predicate,
-	Struct,
-	Context,
-	Array,
-	Equal,
-	Function,
-	HashMap,
-	HashSet,
-	Number,
-	Option,
-	Schema,
-	Tuple,
-	pipe
-} from 'effect'
+import {Predicate, Context, Array, Equal, Function, HashMap, HashSet, Number, Option, Schema, Tuple, pipe} from 'effect'
 
 import {STATUS, countFormat} from '@deslop/components/format'
 
-import {ChapterEntry, ChapterKey, Manifest, NEVER, ProgressPoint, keyOf, readingAt} from './contract.ts'
+import {ChapterEntry, ChapterKey, Manifest, ProgressPoint, keyOf, readingAt} from './contract.ts'
 import type {ReadingChapter} from './contract.ts'
 
 // Where reading a chapter stands, in the word each surface marks it with: the shelf on the web and the iPhone.
@@ -77,11 +63,6 @@ export function placesOf(points: readonly ProgressPoint[]) {
 	return HashMap.fromIterable(Array.map(points, point => Tuple.make(point.key, point)))
 }
 
-// When a chapter was last read, which names the place it stands at.
-export function readTime(places: Places, key: ChapterKey) {
-	return pipe(places, HashMap.get(key), Option.match({onNone: Function.constant(NEVER), onSome: Struct.get('readAt')}))
-}
-
 // The chapters a reader holds, and the revision the server names that list by.
 export class Catalogue extends Schema.Class<Catalogue, {readonly brand: unique symbol}>('opm/Catalogue')({
 	entries: Schema.Array(ChapterEntry),
@@ -90,15 +71,13 @@ export class Catalogue extends Schema.Class<Catalogue, {readonly brand: unique s
 
 export class SavedChapters extends Schema.Class<SavedChapters, {readonly brand: unique symbol}>('opm/SavedChapters')({
 	catalogue: Schema.OptionFromOptionalKey(Catalogue),
-	manifests: Schema.Array(Manifest),
-	progress: Schema.OptionFromOptionalKey(Schema.Array(ProgressPoint))
+	manifests: Schema.Array(Manifest)
 }) {}
 
-// A page turned to, or a chapter finished by reading on, over the place shown then. It waits here until its art has loaded.
+// A page turned to, or a chapter finished by reading on. It waits here until its art has loaded.
 export class PlannedTurn extends Schema.Class<PlannedTurn, {readonly brand: unique symbol}>('opm/PlannedTurn')({
 	finish: Schema.Boolean,
 	key: ChapterKey,
-	over: Schema.DateTimeUtcFromMillis,
 	page: Schema.Natural,
 	pages: Schema.Natural
 }) {}

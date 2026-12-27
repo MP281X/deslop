@@ -5,7 +5,7 @@ import {Router, Subscription, UiSchema} from 'effect/ui'
 import type {Mount, View, Component} from 'effect/ui'
 
 import {chooseRow, lostPicture} from '@deslop/components/model'
-import {PaneRead} from '@deslop/components/panes'
+import {PaneRead, paneProblem} from '@deslop/components/panes'
 import {paneNotice, paneRead} from '@deslop/runtime/client/pane'
 import {AccountRead, observeRead} from '@deslop/runtime/client/shell'
 import type {DateTimeUtcFromFiniteMillis} from '@deslop/runtime/shared/time'
@@ -167,7 +167,10 @@ export function chapterParts(p: Parts, model: Model) {
 	const target = targetOf(model.route)
 	const reads = [model.account, model.catalogue, model.manifest, model.nextManifest, model.progress]
 	const read = paneRead(
-		[...(model.offline ? [] : [model.account]), ...(Predicate.isUndefined(target) ? [model.catalogue] : [])],
+		[
+			...(model.offline ? [] : [model.account]),
+			...(Predicate.isUndefined(target) ? [model.catalogue, model.progress] : [])
+		],
 		{app: 'OPM', noun: 'chapters'}
 	)
 	const notice = Option.getOrUndefined(paneNotice([model.catalogue, model.manifest, model.progress], 'OPM'))
@@ -205,6 +208,9 @@ export function chapterParts(p: Parts, model: Model) {
 				if (!Predicate.hasProperty(payload, 'path') || !Array.isArray(payload.path)) return undefined
 				return Array.isReadonlyArrayEmpty(payload.path) ? Message.Back() : undefined
 			})
+		),
+		readerProblem: Option.getOrUndefined(
+			paneProblem(paneRead([model.progress, model.manifest], {app: 'OPM', noun: screen.reader?.title ?? 'chapter'}))
 		),
 		readerSize: model.readerSize,
 		reads,

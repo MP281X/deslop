@@ -1,4 +1,18 @@
-import {Array, DateTime, Function, Number, Option, Order, Predicate, Record, Result, Schema, String, pipe} from 'effect'
+import {
+	Array,
+	DateTime,
+	Function,
+	HashSet,
+	Number,
+	Option,
+	Order,
+	Predicate,
+	Record,
+	Result,
+	Schema,
+	String,
+	pipe
+} from 'effect'
 
 import {Base64Url} from 'effect/encoding'
 
@@ -108,7 +122,12 @@ export function postsFromReader(kind: Series) {
 	}
 }
 
-export function chaptersFromIndex(kind: Series, saved: readonly ChapterIdentity[], now: DateTime.Utc) {
+export function chaptersFromIndex(
+	kind: Series,
+	saved: readonly ChapterIdentity[],
+	now: DateTime.Utc,
+	gone: HashSet.HashSet<string>
+) {
 	const newest = pipe(
 		saved,
 		Array.filterMap(chapter => (chapter.series === kind ? Result.succeed(chapter.number) : Result.failVoid)),
@@ -128,7 +147,7 @@ export function chaptersFromIndex(kind: Series, saved: readonly ChapterIdentity[
 							Array.filter(group => !RAW_GROUP.test(group[0])),
 							Array.map(group => groupPages(group[1])),
 							Array.getSomes,
-							Array.head
+							Array.findFirst(group => !Array.some(group, page => HashSet.has(gone, page)))
 						)
 					}),
 					Option.map(found =>

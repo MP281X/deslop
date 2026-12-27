@@ -45,7 +45,7 @@ import {
 	rested,
 	settleTurn,
 	settled,
-	visibleSaves
+	visibleSave
 } from '#reader/screen.ts'
 
 const SCROLL = {scroll: false} as const
@@ -104,14 +104,13 @@ function reportPage($: Step, image: {index: number; src: string}) {
 }
 
 function recordPage($: Step, model: Model) {
-	const turn = visibleSaves(model)
-	const mounted = mountedPages(turn.model)
+	const shown = visibleSave(model)
+	const mounted = mountedPages(shown.model)
 	const next = $.set({
-		...turn.model,
-		nativeFiles: HashMap.filter(turn.model.nativeFiles, (file, index) => mounted(index, file.src))
+		...shown.model,
+		nativeFiles: HashMap.filter(shown.model.nativeFiles, (file, index) => mounted(index, file.src))
 	})
-	if (Array.isReadonlyArrayEmpty(turn.updates)) return next
-	return next.run(saveProgress(model, turn.updates))
+	return Option.match(shown.turn, {onNone: () => next, onSome: turn => next.run(saveProgress(model, turn))})
 }
 
 function arrangement(model: Model, now: DateTime.Utc) {

@@ -1,4 +1,4 @@
-import {DateTime, HashMap, Option, Schema, SchemaTransformation, Struct, Tuple, pipe} from 'effect'
+import {HashMap, Option, Schema, SchemaTransformation, Struct, Tuple, pipe} from 'effect'
 
 import {Rpc, RpcGroup} from 'effect/rpc'
 import {Model} from 'effect/schema'
@@ -69,7 +69,7 @@ export class ReadingError extends Schema.TaggedError<ReadingError, {readonly bra
 	message: Schema.String
 }) {}
 
-// Where reading a chapter stands, and when it was read, which names that very place.
+// Where reading a chapter stands, and when it was read for the shelf.
 export class ReadingPosition extends Model.Class<ReadingPosition>('ReadingPosition')({
 	done: Schema.BooleanFromBit,
 	number: StoredNumber,
@@ -118,15 +118,6 @@ export class ProgressPoint extends Schema.Class<ProgressPoint, {readonly brand: 
 	reading: Position
 }) {}
 
-// A chapter nobody read was read at this time.
-export const NEVER = DateTime.makeUnsafe(0)
-
-// A place read, and the times of the places it was read over: the server takes it only where it stands at one of them.
-export class ReadingSave extends Schema.Class<ReadingSave, {readonly brand: unique symbol}>('opm/ReadingSave')({
-	...ProgressPoint.fields,
-	over: Schema.Array(Schema.DateTimeUtcFromMillis)
-}) {}
-
 export type Manifest = typeof Manifest.Type
 export const Manifest = Schema.TaggedUnion({
 	Missing: {key: ChapterKey},
@@ -149,7 +140,7 @@ export const ChaptersRpcs = RpcGroup.make(
 	Rpc.make('chapters.manifest', {error: ChaptersError, payload: ChapterIdentity, stream: true, success: Manifest}),
 	Rpc.make('chapters.progress', {error: ChaptersError, stream: true, success: Schema.Array(ProgressPoint)}),
 	Rpc.make('chapters.repair', {error: ChaptersError, payload: ChapterRepair}),
-	Rpc.make('chapters.write', {error: ReadingError, payload: ReadingSave, success: Schema.Boolean})
+	Rpc.make('chapters.write', {error: ReadingError, payload: ProgressPoint})
 )
 
 // One row of `chapters`: catalogue and provenance. Reading progress lives in its own table.

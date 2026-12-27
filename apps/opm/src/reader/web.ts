@@ -25,6 +25,7 @@ import type {SymbolName} from '@deslop/components/model'
 import {STATE_SYMBOLS} from '@deslop/components/sections'
 import type {Tone} from '@deslop/components/tokens'
 import {Icon} from '@deslop/components/web'
+import {Button} from '@deslop/components/web/controls'
 import {Empty, Spinner} from '@deslop/components/web/feedback'
 import {watch} from '@deslop/components/web/layout'
 import {Cinema, MediaImage} from '@deslop/components/web/media'
@@ -427,6 +428,19 @@ function PageStatus<M>(
 
 // The chapter's pages in a strip, one page or the two of a spread to a slot, turned by swipe and keyboard.
 function strip<M>(h: WebHost<M>, screen: OpmScreen, reader: NonNullable<OpmScreen['reader']>) {
+	if (Predicate.isNotUndefined(screen.readerProblem)) {
+		return h.div
+			.class('app-reader-page')
+			.children(
+				Empty(h, {
+					actions: screen.readerProblem.retry ? [screen.retry(Button(h), 'click').children('Retry')] : [],
+					cause: screen.readerProblem.cause,
+					symbol: STATE_SYMBOLS.failed,
+					title: screen.readerProblem.title,
+					tone: 'error'
+				})
+			)
+	}
 	function held(turn: OpmScreen['turns'][number]) {
 		return reader.held && turn.key === reader.selection
 	}
@@ -447,10 +461,7 @@ function strip<M>(h: WebHost<M>, screen: OpmScreen, reader: NonNullable<OpmScree
 			// Measured anew each time a chapter opens, also the same one again.
 			.key(`${reader.id}:${screen.renderer}`)
 			.children(
-				!reader.ready &&
-					(reader.waiting
-						? Spinner(h, readingOf(reader.title))
-						: Empty(h, {symbol: STATE_SYMBOLS.failed, title: couldNotLoad(reader.title), tone: 'error'})),
+				!reader.ready && Spinner(h, readingOf(reader.title)),
 				reader.ready &&
 					screen
 						.watch(

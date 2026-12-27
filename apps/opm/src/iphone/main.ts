@@ -1,5 +1,6 @@
 import {Layer, Predicate, MutableRef, Effect} from 'effect'
 
+import {Digest} from 'effect/crypto'
 import {Router} from 'effect/ui'
 import {Directory, Paths} from 'expo-file-system'
 
@@ -16,7 +17,7 @@ import {OpmRoute, targetOf} from '#library/screen.ts'
 
 const root = new Directory(Paths.document, 'opm-offline')
 const cleared = MutableRef.make(0)
-const layerPages = Layer.effect(PageDevice, pageDevice(root, cleared))
+const layerPages = Layer.provide(Layer.effect(PageDevice, pageDevice(root, cleared)), Digest.layerWebCrypto)
 
 function isChapter(route: OpmRoute) {
 	return Predicate.isNotUndefined(targetOf(route))
