@@ -80,11 +80,16 @@ export class ValleyGround extends Ground {
 	private surface(x: number, y: number, z: number, pad: number) {
 		const b = this.survey
 		const h = terrain(b, x, z)
+		// At an overpass the centre of the lower lane can be closer in plan.
+		// Prefer the deck underfoot before comparing lateral distances within that level.
+		function rank(lateral: number, level: number) {
+			return lateral + (y === Infinity ? 0 : 64 * Number.max(0, y - level - 0.43))
+		}
 		const floor = {closest: Infinity, level: Number.between(h, {maximum: y, minimum: 0}) ? h : -Infinity}
 		for (const p of b.sites) {
 			if ((x - p.x) ** 2 + (z - p.z) ** 2 <= (14 + pad) ** 2 && p.y <= y) {
 				floor.level = p.y
-				floor.closest = 4
+				floor.closest = rank(4, p.y)
 			}
 		}
 		for (const strip of this.get(x, z)) {
@@ -97,12 +102,13 @@ export class ValleyGround extends Ground {
 				const t = clamp(f)
 				const lateral = (dx - t * u) ** 2 + (dz - t * v) ** 2
 				const height = lerp(strip.p.y, strip.q.y, t)
+				const cost = rank(lateral, height)
 				if (
 					height <= y &&
 					lateral <= (lerp(strip.p.w, strip.q.w, t) + pad) ** 2 &&
-					(lateral < floor.closest - 0.00001 || (Math.abs(lateral - floor.closest) <= 0.00001 && height > floor.level))
+					(cost < floor.closest - 0.00001 || (Math.abs(cost - floor.closest) <= 0.00001 && height > floor.level))
 				) {
-					floor.closest = lateral
+					floor.closest = cost
 					floor.level = height
 				}
 			}
