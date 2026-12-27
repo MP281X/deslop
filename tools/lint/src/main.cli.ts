@@ -25,10 +25,8 @@ const ACCENTED = Array.map(['article', 'controls', 'media', 'tiles'], sheet => `
 
 function nativePlacement(relative: string, name: string) {
 	const module = `src/modules/${name}-native/`
-	if (
-		Option.isSome(String.match(relative, /^(?:app\.config\.[^/]+|metro\.config\.[^/]+|fingerprint\.config\.[^/]+)$/u))
-	) {
-		return 'Remove the checked-in Expo/Metro/fingerprint file; tools/build generates it.'
+	if (Option.isSome(String.match(relative, /^(?:metro\.config\.[^/]+|fingerprint\.config\.[^/]+)$/u))) {
+		return 'Remove the checked-in Metro/fingerprint file; tools/build generates it.'
 	}
 	if (
 		String.endsWith(relative, '.swift') &&
@@ -74,11 +72,11 @@ function appPlacement(file: string) {
 		Option.isNone(
 			String.match(
 				file,
-				/^(?:apps\/[^/]+|tools\/create\/app\/template)\/(?:src\/.+|package\.json|AGENTS\.md|README\.md)$|^apps\/signal\/art\/[^/]+\.webp$/u
+				/^(?:apps\/[^/]+|tools\/create\/app\/template)\/(?:src\/.+|app\.config\.ts|package\.json|AGENTS\.md|README\.md)$|^apps\/signal\/art\/[^/]+\.webp$/u
 			)
 		)
 	) {
-		return 'Keep the app root to package.json, src, AGENTS.md and README.md. Document local environment settings in AGENTS.md.'
+		return 'Keep the app root to package.json, app.config.ts, src, AGENTS.md and README.md. Document local environment settings in AGENTS.md.'
 	}
 	return undefined
 }

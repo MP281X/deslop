@@ -181,6 +181,8 @@ const manifestFindings = Effect.fnUntraced(function* (manifest: string) {
 	const workspace: Workspace = yield* readJson(Workspace, manifest)
 	const iphone = yield* fs.exists(path.join(folder, 'src/iphone'))
 	const web = yield* fs.exists(path.join(folder, 'src/web'))
+	const config = yield* fs.exists(path.join(folder, 'app.config.ts'))
+	const action = iphone ? 'add' : 'remove'
 	const imports = yield* missingImports(manifest, Option.getOrElse(workspace.imports, Record.empty))
 	// Apps keep Expo and React Native in devDependencies; a package's own dependencies win. The app template is never installed.
 	const expo = yield* pipe(
@@ -200,6 +202,9 @@ const manifestFindings = Effect.fnUntraced(function* (manifest: string) {
 		),
 		...sideEffectFindings(folder, workspace),
 		...partFindings(folder, workspace, {iphone, web}),
+		...(String.startsWith(folder, 'apps/') && iphone !== config
+			? [`${folder}: ${action} app.config.ts; only iPhone apps have an Expo config.`]
+			: []),
 		...imports,
 		...expo
 	]

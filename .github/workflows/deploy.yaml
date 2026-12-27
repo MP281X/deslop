@@ -58,11 +58,7 @@ jobs:
           tree=$(git rev-parse 'HEAD^{tree}')
           main=
           if [[ -z "$PR" ]]; then
-            # Verify leaves this artifact once content passed every part. A fork can name an artifact as it likes, but GitHub records whose branch the run was on.
-            passed=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=verified-$tree" \
-              --jq '[.artifacts[].workflow_run | select(.head_repository_id == '"$GITHUB_REPOSITORY_ID"')] | length')
             parts='["Check","Build","Test"]'
-            if ((passed > 0)); then parts='[]'; fi
           else
             tip=$(gh api -H 'X-GitHub-Api-Version: 2026-03-10' "repos/$GITHUB_REPOSITORY/stacks?pull_request=$PR" \
               --jq '.[] | select(.open) | [.pull_requests[] | select(.state == "open")] | last.head.sha // empty')
@@ -100,7 +96,6 @@ jobs:
   parts:
     name: ${{ matrix.part }}
     needs: plan
-    if: needs.plan.outputs.parts != '[]'
     strategy:
       fail-fast: false
       matrix:
@@ -183,35 +178,22 @@ jobs:
 
   # The one required check. GitHub reads a skipped required check as passed, so on an open pull request this runs whatever happened before it, and every other run goes by another name.
   verify:
-    name: ${{ github.event_name == 'pull_request' && github.event.action != 'closed' && 'Verify' || 'Remember' }}
+    name: ${{ github.event_name == 'pull_request' && github.event.action != 'closed' && 'Verify' || 'Checked' }}
     needs: [plan, parts]
     if: ${{ (github.event_name == 'pull_request' && github.event.action != 'closed' && always() || !cancelled()) && needs.plan.result != 'skipped' }}
     runs-on: ubuntu-26.04
     timeout-minutes: 5
     permissions: {}
-    env:
-      TREE: ${{ needs.plan.outputs.tree }}
     steps:
       - name: Require every part
-        if: needs.parts.result != 'success' && needs.plan.outputs.parts != '[]'
+        if: needs.parts.result != 'success'
         run: exit 1
-      # Only content that passed every part, which is when Test ran, spares main a second pass.
-      - name: Remember this content
-        if: contains(needs.plan.outputs.parts, 'Test')
-        run: echo "$TREE" > "$RUNNER_TEMP/tree"
-      - uses: actions/upload-artifact@v7
-        if: contains(needs.plan.outputs.parts, 'Test')
-        with:
-          name: verified-${{ needs.plan.outputs.tree }}
-          path: ${{ runner.temp }}/tree
-          retention-days: 14
-          overwrite: true
 
   release:
     name: Release
     needs: [plan, parts]
     if: >-
-      ${{ !cancelled() && (needs.parts.result == 'success' || needs.plan.outputs.parts == '[]') &&
+      ${{ !cancelled() && needs.parts.result == 'success' &&
       github.ref == 'refs/heads/main' && (github.event_name != 'workflow_dispatch' || inputs.servers) }}
     concurrency:
       group: npm
@@ -243,7 +225,7 @@ jobs:
         if: *publish
         with:
           node-version: '26'
-      - name: Publish changed packages
+      - name: Publish packages
         if: *publish
         env:
           RELEASE_NUMBER: ${{ github.run_number }}

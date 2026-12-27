@@ -30,16 +30,6 @@
 	},
 	"config": {
 		"iphone": {
-			"ios": {
-				"infoPlist": {
-					"NSSupportsLiveActivities": true,
-					"NSSupportsLiveActivitiesFrequentUpdates": true
-				},
-				"usesBroadcastPushNotifications": true
-			},
-			"plugins": [
-				"expo-secure-store"
-			],
 			"sharedSwift": {
 				"activities": [
 					"LiveActivityAttributes.swift"

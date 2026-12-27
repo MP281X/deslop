@@ -34,13 +34,7 @@
 		"react-native": "catalog:"
 	},
 	"config": {
-		"iphone": {
-			"ios": {
-				"entitlements": {
-					"com.apple.developer.usernotifications.time-sensitive": true
-				}
-			}
-		},
+		"iphone": {},
 		"port": 5102,
 		"title": "Deploy",
 		"tools": [
