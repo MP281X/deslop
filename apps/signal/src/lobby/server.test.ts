@@ -1,3 +1,5 @@
+import {gzipSync} from 'node:zlib'
+
 import {assert, describe, it} from '@effect/vitest'
 
 import {Array, Effect, Fiber, Function, MutableRef, Number, Option, Predicate, Stream} from 'effect'
@@ -148,7 +150,9 @@ describe('one lobby and four-lane transport invariants', () => {
 			backupGame.start(1)
 			const backupBuf = new Float64Array(backupGame.size)
 			backupGame.save(backupBuf)
-			const backupBytes = new Uint8Array(backupBuf.buffer, backupBuf.byteOffset, backupBuf.byteLength)
+			const backupBytes = Uint8Array.from(
+				gzipSync(new Uint8Array(backupBuf.buffer, backupBuf.byteOffset, backupBuf.byteLength))
+			)
 
 			const events = Array.fromIterable(
 				yield* fresh.join(LobbyJoin.make({hasBackup: true, key: restoreKey, preferredSeat: 0})).pipe(
@@ -178,7 +182,7 @@ describe('one lobby and four-lane transport invariants', () => {
 			backupGame.save(badBuf)
 			// Corrupt tick past uint32 range.
 			badBuf[0] = 1e15
-			const badBytes = new Uint8Array(badBuf.buffer, badBuf.byteOffset, badBuf.byteLength)
+			const badBytes = Uint8Array.from(gzipSync(new Uint8Array(badBuf.buffer, badBuf.byteOffset, badBuf.byteLength)))
 
 			const badRestoreExit = yield* fresh
 				.join(LobbyJoin.make({hasBackup: true, key: badKey, preferredSeat: 0}))

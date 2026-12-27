@@ -1,9 +1,10 @@
-// Exact binary protocol shared by server and phone (lab/net/wire.js).
+// Exact binary protocol shared by server and phone (lab/kept/88-net/wire.js).
 import {Array, Function, HashMap, MutableRef, Number, Option, Predicate, Schema, Tuple, pipe} from 'effect'
 
+import {exactAtan2, exactCos, exactHypot, exactSin} from './exact.ts'
 import {clamp, forRange} from './math.ts'
 
-const MARK_SIZE = 25
+const MARK_SIZE = 26
 const EVENT_SIZE = 18
 const FRAME_HEADER = 16
 export const HZ = 120
@@ -59,14 +60,10 @@ export const EventKind = Schema.Literals([
 
 export type ActorInput = {held: number; lock: number; way: number; word: number; x: number; z: number}
 
-export type ActorMark = {
-	down: boolean
-	held: number
-	helper: number
-	immune: number
-	life: number
+export type ActorKinematics = {
 	move: number
 	on: boolean
+	rate: number
 	t: number
 	vx: number
 	vz: number
@@ -75,6 +72,8 @@ export type ActorMark = {
 	yaw: number
 	z: number
 }
+
+export type ActorMark = ActorKinematics & {down: boolean; held: number; helper: number; immune: number; life: number}
 
 export type WireEvent = {
 	readonly harm: number
@@ -104,6 +103,7 @@ export function emptyMark(): ActorMark {
 		life: 1,
 		move: 0,
 		on: false,
+		rate: 1,
 		t: 0,
 		vx: 0,
 		vz: 0,
@@ -145,7 +145,7 @@ export function resetInput(options: {readonly to: ActorInput}) {
 }
 
 function quantiseAngle(angle: number) {
-	return Number.round((Math.atan2(Math.sin(angle), Math.cos(angle)) * 32_767) / Math.PI, 0)
+	return Number.round((exactAtan2(exactSin(angle), exactCos(angle)) * 32_767) / Math.PI, 0)
 }
 
 export function writeCommand(view: DataView, offset: number, input: ActorInput) {
@@ -161,7 +161,7 @@ export function writeCommand(view: DataView, offset: number, input: ActorInput) 
 export function readCommand(options: {readonly offset: number; readonly out: ActorInput; readonly view: DataView}) {
 	const rawX = options.view.getInt8(options.offset) / 127
 	const rawZ = options.view.getInt8(Number.increment(options.offset)) / 127
-	const length = Math.hypot(rawX, rawZ)
+	const length = exactHypot(rawX, rawZ)
 	const flags = options.view.getUint8(options.offset + 2)
 	// oxlint-disable-next-line eslint/no-bitwise -- High nibble encodes 1-based enemy lock slot.
 	const lockNibble = flags >> 4
@@ -333,26 +333,18 @@ const EVENT_KIND_INDEX: HashMap.HashMap<string, number> = HashMap.fromIterable(
 	Array.map(EventKind.literals, (item, index) => Tuple.make(item, index))
 )
 
-export type FrameActorSource = {
+export type FrameActorSource = Readonly<ActorKinematics> & {
 	readonly dead: boolean
 	readonly full: number
 	readonly hp: number
 	readonly immune: number
-	readonly move: number
-	readonly on: boolean
-	readonly t: number
-	readonly vx: number
-	readonly vz: number
-	readonly x: number
-	readonly y: number
-	readonly yaw: number
-	readonly z: number
 }
 
 export type FrameEventSource = {
 	readonly harm: number
 	readonly m: string
 	readonly n: string
+	readonly rate: number
 	readonly source: number
 	readonly start: number
 	readonly target: number
@@ -380,19 +372,20 @@ function writeActorMark(options: {
 	options.view.setFloat32(Number.increment(options.cursor), options.actor.x)
 	options.view.setFloat32(options.cursor + 5, options.actor.z)
 	options.view.setInt16(options.cursor + 9, quantiseAngle(options.actor.yaw))
-	options.view.setFloat32(options.cursor + 11, options.actor.y)
-	options.view.setUint8(options.cursor + 15, options.actor.move)
-	options.view.setUint16(options.cursor + 16, clamp(Number.round(options.actor.t * HZ, 0), 0, 65_535))
+	options.view.setUint8(options.cursor + 11, clamp(Number.round(options.actor.rate * 100, 0), 0, 255))
+	options.view.setUint8(options.cursor + 12, options.actor.move)
+	options.view.setUint16(options.cursor + 13, clamp(Number.round(options.actor.t * HZ, 0), 0, 65_535))
 	const life = options.actor.full > 0 ? options.actor.hp / options.actor.full : 0
-	options.view.setUint8(options.cursor + 18, clamp(Number.round(255 * life, 0), 0, 255))
+	options.view.setUint8(options.cursor + 15, clamp(Number.round(255 * life, 0), 0, 255))
 	const downBit = options.actor.dead || options.actor.hp <= 0 ? 1 : 0
 	const immuneBit = options.actor.immune > 0 ? 2 : 0
-	options.view.setUint8(options.cursor + 19, downBit + immuneBit)
-	options.view.setInt8(options.cursor + 20, clamp(Number.round(options.actor.vx * 5, 0), -127, 127))
-	options.view.setInt8(options.cursor + 21, clamp(Number.round(options.actor.vz * 5, 0), -127, 127))
-	options.view.setInt8(options.cursor + 22, options.source.helper[options.index] ?? -1)
-	options.view.setUint8(options.cursor + 23, clamp(options.source.held[options.index] ?? 0, 0, 255))
-	options.view.setUint8(options.cursor + 24, clamp(options.actor.immune, 0, 255))
+	options.view.setUint8(options.cursor + 16, downBit + immuneBit)
+	options.view.setInt8(options.cursor + 17, clamp(Number.round(options.actor.vx * 5, 0), -127, 127))
+	options.view.setInt8(options.cursor + 18, clamp(Number.round(options.actor.vz * 5, 0), -127, 127))
+	options.view.setInt8(options.cursor + 19, options.source.helper[options.index] ?? -1)
+	options.view.setUint8(options.cursor + 20, clamp(options.source.held[options.index] ?? 0, 0, 255))
+	options.view.setUint8(options.cursor + 21, clamp(options.actor.immune, 0, 255))
+	options.view.setFloat32(options.cursor + 22, options.actor.y)
 }
 
 function isEventVisible(self: FrameActorSource, views: readonly FrameActorSource[], event: FrameEventSource) {
@@ -402,6 +395,24 @@ function isEventVisible(self: FrameActorSource, views: readonly FrameActorSource
 		(Predicate.isNotUndefined(sourceActor) && isNear(self, sourceActor)) ||
 		(Predicate.isNotUndefined(targetActor) && isNear(self, targetActor))
 	)
+}
+
+function writeFrameEvent(options: {
+	readonly cursor: number
+	readonly event: FrameEventSource
+	readonly kindIndex: number
+	readonly moveIndices: HashMap.HashMap<string, number>
+	readonly view: DataView
+}) {
+	const moveIndex = pipe(options.moveIndices, HashMap.get(options.event.m), Option.getOrElse(Function.constant(0)))
+	options.view.setUint8(options.cursor, options.kindIndex)
+	options.view.setInt8(Number.increment(options.cursor), options.event.source)
+	options.view.setInt8(options.cursor + 2, options.event.target)
+	options.view.setUint32(options.cursor + 3, options.event.tick)
+	options.view.setUint8(options.cursor + 7, moveIndex)
+	options.view.setUint16(options.cursor + 8, clamp(Number.round(options.event.harm * 100, 0), 0, 65_535))
+	options.view.setFloat32(options.cursor + 10, options.event.n === 'plan' ? options.event.start : options.event.x)
+	options.view.setFloat32(options.cursor + 14, options.event.n === 'plan' ? options.event.rate : options.event.z)
 }
 
 export function encodeFrame(options: {
@@ -437,15 +448,7 @@ export function encodeFrame(options: {
 			const kindIndex = pipe(EVENT_KIND_INDEX, HashMap.get(event.n), Option.getOrElse(Function.constant(-1)))
 			if (kindIndex >= 0 && isEventVisible(self, options.source.views, event) && eventCount.current < 255) {
 				MutableRef.increment(eventCount)
-				const moveIndex = pipe(moveIndices, HashMap.get(event.m), Option.getOrElse(Function.constant(0)))
-				view.setUint8(cursor.current, kindIndex)
-				view.setInt8(Number.increment(cursor.current), event.source)
-				view.setInt8(cursor.current + 2, event.target)
-				view.setUint32(cursor.current + 3, event.tick)
-				view.setUint8(cursor.current + 7, moveIndex)
-				view.setUint16(cursor.current + 8, clamp(Number.round(event.harm * 100, 0), 0, 65_535))
-				view.setFloat32(cursor.current + 10, event.n === 'plan' ? event.start : event.x)
-				view.setFloat32(cursor.current + 14, event.z)
+				writeFrameEvent({cursor: cursor.current, event, kindIndex, moveIndices, view})
 				cursor.current += EVENT_SIZE
 			}
 		}
@@ -478,17 +481,18 @@ export function decodeFrame(
 			mark.x = view.getFloat32(Number.increment(cursor.current))
 			mark.z = view.getFloat32(cursor.current + 5)
 			mark.yaw = (view.getInt16(cursor.current + 9) * Math.PI) / 32_767
-			mark.y = view.getFloat32(cursor.current + 11)
-			mark.move = view.getUint8(cursor.current + 15)
-			mark.t = view.getUint16(cursor.current + 16) / HZ
-			mark.life = view.getUint8(cursor.current + 18) / 255
+			mark.rate = view.getUint8(cursor.current + 11) / 100
+			mark.move = view.getUint8(cursor.current + 12)
+			mark.t = view.getUint16(cursor.current + 13) / HZ
+			mark.life = view.getUint8(cursor.current + 15) / 255
 			// oxlint-disable-next-line eslint/no-bitwise -- Bit 0 is down status.
-			mark.down = (view.getUint8(cursor.current + 19) & 1) !== 0
-			mark.vx = view.getInt8(cursor.current + 20) / 5
-			mark.vz = view.getInt8(cursor.current + 21) / 5
-			mark.helper = view.getInt8(cursor.current + 22)
-			mark.held = view.getUint8(cursor.current + 23)
-			mark.immune = view.getUint8(cursor.current + 24)
+			mark.down = (view.getUint8(cursor.current + 16) & 1) !== 0
+			mark.vx = view.getInt8(cursor.current + 17) / 5
+			mark.vz = view.getInt8(cursor.current + 18) / 5
+			mark.helper = view.getInt8(cursor.current + 19)
+			mark.held = view.getUint8(cursor.current + 20)
+			mark.immune = view.getUint8(cursor.current + 21)
+			mark.y = view.getFloat32(cursor.current + 22)
 		}
 		cursor.current += MARK_SIZE
 	})

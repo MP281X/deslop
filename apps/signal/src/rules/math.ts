@@ -1,5 +1,7 @@
 import {MutableRef, Number} from 'effect'
 
+import {exactAtan2, exactCos, exactHypot, exactSin} from './exact.ts'
+
 export type Vec3 = readonly [number, number, number]
 
 export function clamp(value: number, low = 0, high = 1) {
@@ -12,11 +14,11 @@ export function lerp(from: number, to: number, share: number) {
 }
 
 export function wrap(angle: number) {
-	return Math.atan2(Math.sin(angle), Math.cos(angle))
+	return exactAtan2(exactSin(angle), exactCos(angle))
 }
 
 export function dist2d(ax: number, az: number, bx: number, bz: number) {
-	return Math.hypot(ax - bx, az - bz)
+	return exactHypot(ax - bx, az - bz)
 }
 
 export function isFiniteNumber(value: number) {

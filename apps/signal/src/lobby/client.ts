@@ -63,6 +63,7 @@ export class LobbyLink {
 	private readonly feelings: Queue.Queue<Feeling>
 	private readonly key: SeatKey
 	private readonly lanes: readonly Queue.Queue<Uint8Array<ArrayBuffer>>[]
+	private lastFaults = 0
 	private readonly reconnects: Queue.Queue<void>
 
 	private constructor(options: {
@@ -105,7 +106,8 @@ export class LobbyLink {
 		if (!this.ready) return
 		Option.map(this.phone, phone => {
 			const target = this.serverStep + Math.floor(((now - this.atMs) * HZ) / 1000)
-			if (target - phone.now > 180 || phone.mirrorFaults > 0) {
+			if (target - phone.now > 180 || phone.mirrorFaults > this.lastFaults) {
+				this.lastFaults = phone.mirrorFaults
 				this.ready = false
 				Queue.offerUnsafe(this.reconnects, undefined)
 				return
@@ -146,12 +148,14 @@ export class LobbyLink {
 							return
 						}
 						const next = new Phone(this.makeGame, checkpoint.slot, seed)
+						next.paint()
 						next.show = Option.some(ev => {
 							Option.map(this.onEvent, fn => {
 								fn(ev)
 							})
 						})
 						this.phone = Option.some(next)
+						this.lastFaults = 0
 						this.atMs = this.nowMs()
 						this.serverStep = checkpoint.clock
 						this.pingMs = Infinity
@@ -172,21 +176,29 @@ export class LobbyLink {
 				Option.match(this.phone, {
 					onNone: () => Effect.void,
 					onSome: phone =>
-						Effect.gen({self: this}, function* () {
-							const buf = new Float64Array(phone.closed.size)
-							phone.closed.save(buf)
-							yield* Effect.ignore(
-								primary(
-									'lobby.restore',
-									LobbyRestore.make({
-										checkpoint: new Uint8Array(buf.buffer, buf.byteOffset, buf.byteLength),
-										key: this.key,
-										seat: phone.slot
-									})
-								),
-								{log: 'Warn', message: 'Lobby restore upload failed'}
-							)
-						})
+						Effect.ignore(
+							Effect.gen({self: this}, function* () {
+								const buf = new Float64Array(phone.closed.size)
+								phone.closed.save(buf)
+								const compressed = yield* Effect.tryPromise({
+									catch: cause => DecompressError.make({cause, message: 'Restore checkpoint compression failed'}),
+									try: () =>
+										new Response(
+											new Blob([new Uint8Array(buf.buffer, buf.byteOffset, buf.byteLength)])
+												.stream()
+												.pipeThrough(new CompressionStream('gzip'))
+										).arrayBuffer()
+								})
+								yield* Effect.ignore(
+									primary(
+										'lobby.restore',
+										LobbyRestore.make({checkpoint: new Uint8Array(compressed), key: this.key, seat: phone.slot})
+									),
+									{log: 'Warn', message: 'Lobby restore upload failed'}
+								)
+							}),
+							{log: 'Warn', message: 'Lobby restore compression failed'}
+						)
 				})
 		})
 	}

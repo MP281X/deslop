@@ -2,6 +2,20 @@ import {assert, describe, it} from '@effect/vitest'
 
 import {Array, Function, Number, Option, Predicate, Struct} from 'effect'
 
+import {
+	exactAcos,
+	exactAsin,
+	exactAtan,
+	exactAtan2,
+	exactCos,
+	exactExp,
+	exactHypot,
+	exactLog,
+	exactPow,
+	exactSin,
+	exactTan,
+	exactTanh
+} from './exact.ts'
 import {Journal, Replica} from './journal.ts'
 import {BODY_RADIUS, createTestLand, distanceToSolid} from './land.ts'
 import type {PostSolid} from './land.ts'
@@ -213,6 +227,7 @@ describe('game aid, wipe and checkpoint rules', () => {
 				harm: 2,
 				m: '',
 				n: 'hit',
+				rate: Option.none(),
 				source: FRIENDS,
 				start: Option.none(),
 				target: 1,
@@ -285,7 +300,10 @@ describe('wire, tape, journal and phone prediction', () => {
 		game.join(1, Option.some({x: 120, yaw: 0, z: 0}))
 		const v0 = game.v[0]
 		assert.isDefined(v0)
-		if (Predicate.isNotUndefined(v0)) v0.y = 142.75
+		if (Predicate.isNotUndefined(v0)) {
+			v0.y = 142.75
+			v0.rate = 1.25
+		}
 
 		const encoded = encodeFrame({
 			clock: 5000,
@@ -294,6 +312,7 @@ describe('wire, tape, journal and phone prediction', () => {
 			slot: 0,
 			source: {held: game.held, helper: game.helper, names: game.m.names, tick: game.m.tick, views: game.v}
 		})
+		assert.strictEqual(encoded.byteLength, 16 + 26)
 		const marks = Array.makeBy(ACTORS, emptyMark)
 		const decoded = decodeFrame(encoded, marks, Function.constUndefined)
 		assert.isTrue(Option.isSome(decoded))
@@ -305,6 +324,7 @@ describe('wire, tape, journal and phone prediction', () => {
 			assert.isTrue(mark0.on)
 			assert.isFalse(mark1.on)
 			assert.closeTo(mark0.y, 142.75, 1e-4)
+			assert.closeTo(mark0.rate, 1.25, 1e-2)
 		}
 
 		const sender = new Tape()
@@ -373,5 +393,32 @@ describe('wire, tape, journal and phone prediction', () => {
 		assert.closeTo(replica.g.v[0]?.z ?? 0, server.v[0]?.z ?? 0, 1e-6)
 		assert.strictEqual(phone.jumps[0], 0)
 		assert.isAtMost(phone.peak[0], 0.1)
+
+		// Maintenance realign preserves local tick while incrementing alignments.
+		server.save(seed)
+		const tickBefore: number = phone.now
+		phone.realign(seed)
+		assert.strictEqual(phone.now, tickBefore)
+		assert.strictEqual(phone.alignments, 1)
+		server.origin = 12
+		assert.closeTo(server.seconds(120), 13, 1e-9)
+	})
+
+	it('matches host transcendentals within ulp bounds with portable deterministic exact math', () => {
+		for (const x of [-5.2, -1.23456, -0.3, 0, 0.3, 1.23456, 5.2, 100.5]) {
+			assert.closeTo(exactSin(x), Math.sin(x), 1e-12)
+			assert.closeTo(exactCos(x), Math.cos(x), 1e-12)
+			assert.closeTo(exactTan(x), Math.tan(x), 1e-11)
+			assert.closeTo(exactAtan(x), Math.atan(x), 1e-12)
+			assert.closeTo(exactExp(x * 0.1), Math.exp(x * 0.1), 1e-12)
+			assert.closeTo(exactTanh(x), Math.tanh(x), 1e-12)
+		}
+		assert.closeTo(exactAtan2(-0.7, -1.3), Math.atan2(-0.7, -1.3), 1e-12)
+		assert.closeTo(exactAsin(0.45), Math.asin(0.45), 1e-12)
+		assert.closeTo(exactAcos(0.45), Math.acos(0.45), 1e-12)
+		assert.closeTo(exactLog(2.75), Math.log(2.75), 1e-12)
+		assert.closeTo(exactPow(2.5, 3), 15.625, 1e-12)
+		assert.closeTo(exactPow(2.5, 1.5), 2.5 ** 1.5, 1e-12)
+		assert.closeTo(exactHypot(3, 4, 12), 13, 1e-12)
 	})
 })

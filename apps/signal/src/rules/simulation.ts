@@ -2,6 +2,7 @@
 // Runs identically without a browser or DOM.
 import {Array, Function, MutableRef, Number, Option, Predicate, pipe} from 'effect'
 
+import {exactAtan2, exactCos, exactExp, exactHypot, exactSin} from './exact.ts'
 import {BODY_RADIUS, distanceToSolid} from './land.ts'
 import type {Land, SpawnPoint} from './land.ts'
 import {atNum, clamp, dist2d, forRange, isFiniteNumber, wrap} from './math.ts'
@@ -50,6 +51,7 @@ export type SimEvent = {
 	readonly harm: number
 	readonly m: string
 	readonly n: string
+	readonly rate: Option.Option<number>
 	readonly source: number
 	readonly start: Option.Option<number>
 	readonly target: number
@@ -96,7 +98,7 @@ export type Simulation = {
 
 export type SimulationFactory = (options: SimulationOptions) => Simulation
 
-export type EnemyPlan = {move: number; start: number; target: number; until: number}
+export type EnemyPlan = {move: number; rate: number; start: number; target: number; until: number}
 
 type StandInBody = {
 	air: number
@@ -124,6 +126,7 @@ export function makeActorView(): ActorView {
 		immune: 0,
 		move: 0,
 		on: false,
+		rate: 1,
 		t: 0,
 		vx: 0,
 		vz: 0,
@@ -141,6 +144,7 @@ export function emptySimEvent(): SimEvent {
 		harm: 0,
 		m: '',
 		n: '',
+		rate: Option.none(),
 		source: -1,
 		start: Option.none(),
 		target: -1,
@@ -170,19 +174,19 @@ function nextFriendVelocity(options: {
 		const brake = options.body.moveT > DASH_DURATION * 0.67 ? 0.88 : 0.99
 		return {vx: options.body.vx * brake, vz: options.body.vz * brake, yaw: options.body.yaw}
 	}
-	const mag = Math.hypot(options.input.x, options.input.z)
+	const mag = exactHypot(options.input.x, options.input.z)
 	const speed = mag > 0.05 ? clamp(mag, 0, 1) * 5.4 : 0
 	const targetVx = mag > 0.05 ? (options.input.x / mag) * speed : 0
 	const targetVz = mag > 0.05 ? (options.input.z / mag) * speed : 0
-	const blend = 1 - Math.exp(-options.dt * 18)
+	const blend = 1 - exactExp(-options.dt * 18)
 	const yaw = MutableRef.make(options.body.yaw)
 	if (options.locked >= FRIENDS && options.locked < ACTORS && options.on[options.locked] === 1) {
 		const foe = options.bodies[options.locked]
 		if (Predicate.isNotUndefined(foe) && !foe.dead) {
-			yaw.current = wrap(Math.atan2(foe.x - options.body.x, foe.z - options.body.z))
+			yaw.current = wrap(exactAtan2(foe.x - options.body.x, foe.z - options.body.z))
 		}
 	} else if (mag > 0.08) {
-		yaw.current = wrap(Math.atan2(options.input.x, options.input.z))
+		yaw.current = wrap(exactAtan2(options.input.x, options.input.z))
 	}
 	return {
 		vx: options.body.vx + (targetVx - options.body.vx) * blend,
@@ -355,6 +359,7 @@ export class StandInMany implements Simulation {
 				harm: 0,
 				m: 'cut1',
 				n: 'cut',
+				rate: Option.none(),
 				source: slot,
 				start: Option.none(),
 				target: -1,
@@ -369,6 +374,7 @@ export class StandInMany implements Simulation {
 				harm: 0,
 				m: 'heavy',
 				n: 'heavy',
+				rate: Option.none(),
 				source: slot,
 				start: Option.none(),
 				target: -1,
@@ -378,14 +384,15 @@ export class StandInMany implements Simulation {
 			body.move = 3
 			body.moveT = 0
 			body.yaw = input.way
-			body.vx = Math.sin(input.way) * DASH_SPEED
-			body.vz = Math.cos(input.way) * DASH_SPEED
+			body.vx = exactSin(input.way) * DASH_SPEED
+			body.vz = exactCos(input.way) * DASH_SPEED
 			this.emit({
 				at: Option.some([body.x, Number.increment(body.y), body.z]),
 				atTick: Option.none(),
 				harm: 0,
 				m: 'dodge',
 				n: 'dash',
+				rate: Option.none(),
 				source: slot,
 				start: Option.none(),
 				target: -1,
@@ -403,6 +410,7 @@ export class StandInMany implements Simulation {
 				harm: 0,
 				m: 'jump',
 				n: 'jump',
+				rate: Option.none(),
 				source: slot,
 				start: Option.none(),
 				target: -1,
@@ -504,6 +512,8 @@ export class StandInMany implements Simulation {
 		// oxlint-disable-next-line eslint/no-param-reassign -- Zero-allocation Simulation.view contract writes into caller-owned record.
 		out.move = body.move
 		// oxlint-disable-next-line eslint/no-param-reassign -- Zero-allocation Simulation.view contract writes into caller-owned record.
+		out.rate = 1
+		// oxlint-disable-next-line eslint/no-param-reassign -- Zero-allocation Simulation.view contract writes into caller-owned record.
 		out.t = body.moveT
 		// oxlint-disable-next-line eslint/no-param-reassign -- Zero-allocation Simulation.view contract writes into caller-owned record.
 		out.hp = body.hp
@@ -601,6 +611,7 @@ export class Game {
 	readonly home: SpawnPoint
 	readonly land: Land
 	readonly m: Simulation
+	origin = 0
 	readonly plan: readonly EnemyPlan[]
 	readonly raiseAt = new Uint32Array(ACTORS)
 	readonly saved: Float64Array<ArrayBuffer>
@@ -616,7 +627,7 @@ export class Game {
 		this.v = Array.makeBy(ACTORS, () => this.m.record())
 		this.saved = new Float64Array(this.m.size)
 		this.calm = Array.makeBy(FRIENDS, () => ({x: this.home.x, yaw: this.home.yaw, z: this.home.z}))
-		this.plan = Array.makeBy(ENEMIES, () => ({move: 0, start: -1, target: -1, until: -1}))
+		this.plan = Array.makeBy(ENEMIES, () => ({move: 0, rate: 1, start: -1, target: -1, until: -1}))
 		this.read()
 	}
 
@@ -665,8 +676,8 @@ export class Game {
 			if (Option.isSome(found.current)) return
 			const radius = min + ((max - min) * Math.floor(step / 32)) / 19
 			const angle = step * 2.39996323 + slot * 1.272
-			const x = at.x + radius * Math.sin(angle)
-			const z = at.z + radius * Math.cos(angle)
+			const x = at.x + radius * exactSin(angle)
+			const z = at.z + radius * exactCos(angle)
 			if (this.open(x, z, slot)) found.current = Option.some({x, yaw: at.yaw, z})
 		})
 		return found.current
@@ -727,6 +738,7 @@ export class Game {
 						Array.findFirstIndex(name => name === event.m),
 						Option.getOrElse(Function.constant(-1))
 					)
+					plan.rate = Option.getOrElse(event.rate, Function.constant(1))
 					plan.start = pipe(
 						event.start,
 						Option.orElse(() => event.atTick),
@@ -803,6 +815,7 @@ export class Game {
 				harm: 0,
 				m: '',
 				n: 'raise',
+				rate: Option.none(),
 				source: by,
 				start: Option.none(),
 				target: slot,
@@ -901,8 +914,12 @@ export class Game {
 		}
 	}
 
+	seconds(tick = this.m.tick) {
+		return this.origin + tick / HZ
+	}
+
 	get size() {
-		return Number.increment(this.saved.length) + FRIENDS * 6 + ENEMIES * 4 + ACTORS
+		return Number.increment(this.saved.length) + FRIENDS * 6 + ENEMIES * 5 + ACTORS
 	}
 
 	save(buf: Float64Array) {
@@ -927,8 +944,8 @@ export class Game {
 			cursor.current += 6
 		})
 		for (const entry of this.plan) {
-			buf.set([entry.start, entry.until, entry.target, entry.move], cursor.current)
-			cursor.current += 4
+			buf.set([entry.start, entry.until, entry.target, entry.move, entry.rate], cursor.current)
+			cursor.current += 5
 		}
 		buf.set(this.raiseAt, cursor.current)
 	}
@@ -957,7 +974,8 @@ export class Game {
 			entry.until = buf[Number.increment(cursor.current)] ?? -1
 			entry.target = buf[cursor.current + 2] ?? -1
 			entry.move = buf[cursor.current + 3] ?? 0
-			cursor.current += 4
+			entry.rate = buf[cursor.current + 4] ?? 1
+			cursor.current += 5
 		}
 		this.raiseAt.set(buf.subarray(cursor.current, cursor.current + ACTORS))
 		this.read()

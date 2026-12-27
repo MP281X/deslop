@@ -1,5 +1,5 @@
 // One-lobby Effect server service (replaces multi-room Hall and Bun prototype server).
-import {gzipSync} from 'node:zlib'
+import {gunzipSync, gzipSync} from 'node:zlib'
 
 import {
 	Array,
@@ -284,12 +284,20 @@ export const makeWorldLobby = Effect.fnUntraced(function* (options: WorldLobbyOp
 			if (Option.isNone(expected)) {
 				return yield* LobbyError.make({message: 'Restore not expected'})
 			}
-			if (payload.checkpoint.byteLength !== flat.byteLength) {
+			const unpacked = Option.getOrUndefined(
+				yield* Effect.option(
+					Effect.try({
+						catch: Function.constVoid,
+						try: () => gunzipSync(payload.checkpoint, {maxOutputLength: flat.byteLength})
+					})
+				)
+			)
+			if (Predicate.isUndefined(unpacked) || unpacked.byteLength !== flat.byteLength) {
 				abandonPending()
-				return yield* LobbyError.make({message: 'Checkpoint size mismatch'})
+				return yield* LobbyError.make({message: 'Invalid restore archive'})
 			}
-			const copy = new Uint8Array(payload.checkpoint.byteLength)
-			copy.set(payload.checkpoint)
+			const copy = new Uint8Array(unpacked.byteLength)
+			copy.set(unpacked)
 			const floats = new Float64Array(copy.buffer)
 			const valid = MutableRef.make(true)
 			forRange(0, floats.length, index => {

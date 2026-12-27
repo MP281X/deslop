@@ -75,6 +75,7 @@ export class Lobby {
 				harm: event.harm,
 				m: event.m,
 				n: event.n,
+				rate: Option.getOrElse(event.rate, Function.constant(1)),
 				source: event.source,
 				start: pipe(
 					event.start,

@@ -2,12 +2,13 @@
 // Metres, +Y up, +X east, +Z south. No mirror anywhere.
 import {Array, MutableRef, Number, Option, Predicate, Schema} from 'effect'
 
+import {exactCos, exactHypot, exactSin, exactTan} from './exact.ts'
 import {forRange} from './math.ts'
 import type {Vec3} from './math.ts'
 
 const TEST_WIDE = 6
 const RAD = Math.PI / 180
-const RAMP_TOP = 8 * Math.tan(20 * RAD)
+const RAMP_TOP = 8 * exactTan(20 * RAD)
 const TERRACE_TOP = RAMP_TOP + 0.17 * 12
 const DROP_LOW = TERRACE_TOP - 3
 const PROFILE: readonly (readonly [number, number])[] = [
@@ -87,11 +88,11 @@ export function makeBox(options: BoxOptions): BoxSolid {
 	const angle = options.a ?? 0
 	return Solid.cases.Box.make({
 		a: angle,
-		cos: Math.cos(angle),
+		cos: exactCos(angle),
 		hx: options.hx,
 		hz: options.hz,
 		name: options.name ?? 'box',
-		sin: Math.sin(angle),
+		sin: exactSin(angle),
 		stand: options.stand ?? true,
 		x: options.x,
 		y0: options.y0,
@@ -125,7 +126,7 @@ function distanceToPost(solid: PostSolid, x: number, y: number, z: number) {
 	const py = y - (solid.y0 + solid.y1) * 0.5
 	const pz = z - solid.z
 	const hy = (solid.y1 - solid.y0) * 0.5
-	const radial = Math.hypot(px, pz)
+	const radial = exactHypot(px, pz)
 	const safeRadial = Number.max(radial, 1e-6)
 	const u = radial - solid.r
 	const v = Math.abs(py) - hy
@@ -135,9 +136,9 @@ function distanceToPost(solid: PostSolid, x: number, y: number, z: number) {
 	}
 	const ou = Number.max(u, 0)
 	const ov = Number.max(v, 0)
-	const safeDist = Number.max(Math.hypot(ou, ov), 1e-6)
+	const safeDist = Number.max(exactHypot(ou, ov), 1e-6)
 	return {
-		d: Math.hypot(ou, ov),
+		d: exactHypot(ou, ov),
 		x: ((px / safeRadial) * ou) / safeDist,
 		y: (sy * ov) / safeDist,
 		z: ((pz / safeRadial) * ou) / safeDist
@@ -166,7 +167,7 @@ function distanceToOrientedBox(center: Vec3, half: Vec3, axes: readonly [Vec3, V
 	const ou = Number.max(u, 0)
 	const ov = Number.max(v, 0)
 	const ow = Number.max(w, 0)
-	const dist = Math.hypot(ou, ov, ow)
+	const dist = exactHypot(ou, ov, ow)
 	const safeDist = Number.max(dist, 1e-6)
 	const nx = (ou * sx) / safeDist
 	const ny = (ov * sy) / safeDist
@@ -219,10 +220,10 @@ export function testGroundHeight(x: number, z: number) {
 	if (z < 36) return TERRACE_TOP
 	if (z < 60) {
 		const blend = Number.min(1, (z - 36) / 4)
-		return DROP_LOW + 0.5 * Math.sin((z - 36) * 0.5) * blend + 0.35 * Math.sin(x * 0.6 + z * 0.2) * blend
+		return DROP_LOW + 0.5 * exactSin((z - 36) * 0.5) * blend + 0.35 * exactSin(x * 0.6 + z * 0.2) * blend
 	}
-	const base = DROP_LOW + 0.5 * Math.sin(12) + 0.35 * Math.sin(x * 0.6 + 12)
-	return z < 68 ? base + (z - 60) * Math.tan(38 * RAD) : base + 8 * Math.tan(38 * RAD)
+	const base = DROP_LOW + 0.5 * exactSin(12) + 0.35 * exactSin(x * 0.6 + 12)
+	return z < 68 ? base + (z - 60) * exactTan(38 * RAD) : base + 8 * exactTan(38 * RAD)
 }
 
 export function createTestLand(): Land & {readonly solids: readonly Solid[]} {
@@ -272,11 +273,11 @@ export function createTestLand(): Land & {readonly solids: readonly Solid[]} {
 		near(x, z, radius) {
 			return Array.filter(solids, solid => {
 				if (Predicate.isTagged(solid, 'Slanted')) {
-					const span = Math.hypot(solid.h[0], solid.h[2])
-					return Math.hypot(solid.c[0] - x, solid.c[2] - z) < span + radius
+					const span = exactHypot(solid.h[0], solid.h[2])
+					return exactHypot(solid.c[0] - x, solid.c[2] - z) < span + radius
 				}
-				const span = Predicate.isTagged(solid, 'Post') ? solid.r : Math.hypot(solid.hx, solid.hz)
-				return Math.hypot(solid.x - x, solid.z - z) < span + radius
+				const span = Predicate.isTagged(solid, 'Post') ? solid.r : exactHypot(solid.hx, solid.hz)
+				return exactHypot(solid.x - x, solid.z - z) < span + radius
 			})
 		},
 		normal: Option.none(),
