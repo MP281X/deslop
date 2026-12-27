@@ -75,6 +75,7 @@ function phoneWakes(wake: () => void) {
 
 declare type NotificationEvents = {
 	addListener: (event: 'open', listener: (event: {path: string}) => void) => {remove: () => void}
+	takeOpened: () => PromiseLike<string | null>
 }
 
 // Everything an iPhone app takes from its name: its origins and scheme, the Keychain session and router.
@@ -206,24 +207,32 @@ export function layerIPhoneShell<Routes extends Router.Routes>(options: {
 						Layer.merge(updates, leaving),
 						iphoneRouter(options.route, origins.appOrigin, options.linkScheme ?? origins.scheme, {
 							// Where a restart into a newer version, or the person, left off, read once.
-							place: storage.read('place').pipe(
-								Effect.tap(() => storage.remove('place')),
-								Effect.option,
-								Effect.map(Option.flatten),
-								Effect.map(
-									Option.map(text => ({
-										path: String.replace(text, LEFT, ''),
-										restarted: !String.startsWith(text, LEFT)
-									}))
-								)
-							),
+							place: storage
+								.read('place')
+								.pipe(
+									Effect.tap(Option.match({onNone: () => Effect.void, onSome: () => storage.remove('place')})),
+									Effect.option,
+									Effect.map(Option.flatten),
+									Effect.map(
+										Option.map(text => ({
+											path: String.replace(text, LEFT, ''),
+											restarted: !String.startsWith(text, LEFT)
+										}))
+									)
+								),
 							// A tapped notification opens the screen it names.
 							...(options.notifications === true
 								? {
 										subscribe: go =>
 											requireNativeModule<NotificationEvents>('DeslopNotificationDevice').addListener('open', event =>
 												go(event.path)
-											)
+											),
+										tapped: Effect.map(
+											Effect.promise(() =>
+												requireNativeModule<NotificationEvents>('DeslopNotificationDevice').takeOpened()
+											),
+											Option.fromNullishOr
+										)
 									}
 								: {}),
 							...Option.match(Option.fromUndefinedOr(options.replace), {
