@@ -10,7 +10,7 @@ struct JourneyActivity: Widget {
                     .padding(16)
                     // Without a tint iOS draws the card opaque black; a clear one gives the system's glass, as other apps' activities have.
                     .activityBackgroundTint(.clear)
-                    .widgetURL(context.attributes.url.flatMap(URL.init(string:)))
+                    .widgetURL(URL(string: context.attributes.url))
             }
         } dynamicIsland: { context in
             let day = Day(context.state, stale: context.isStale)
@@ -28,7 +28,7 @@ struct JourneyActivity: Widget {
             } minimal: {
                 day?.ring
             }
-            .widgetURL(context.attributes.url.flatMap(URL.init(string:)))
+            .widgetURL(URL(string: context.attributes.url))
         }
     }
 }

@@ -29,7 +29,6 @@ import {widenTags} from './widen.ts'
 
 import {NoteId, NotesError, TagName, PageOrder, Rule} from '#notes/contract.ts'
 import type {Tag} from '#notes/contract.ts'
-import {ruleKey} from '#notes/migrations.ts'
 import {Notes} from '#notes/server.ts'
 import {asNotesError} from '#notes/writes.ts'
 import {Organizer} from '#tags/server.ts'
@@ -72,7 +71,7 @@ export class Pages extends Context.Service<Pages>()('@deslop/stash/rules/server/
 					Record.toEntries(Array.groupBy(read, Struct.get('rule'))),
 					Effect.fnUntraced(function* (entry) {
 						const rule = entry[0]
-						const key = yield* ruleKey(digest, rule)
+						const key = yield* digest.digestHex(Digest.sha256, new TextEncoder().encode(rule))
 						const place = byKey[key]
 						return {
 							index: place?.index ?? places.length,

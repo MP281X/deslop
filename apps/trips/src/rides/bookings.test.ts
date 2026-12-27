@@ -483,10 +483,10 @@ it('a destination correction keeps the saved leg but not the old route’s repor
 	)
 })
 
-it('joins a flight saved with a leading zero to its pass, and keeps a second saved row of that service whole', () => {
+it('joins a pass to its booking and keeps a second reservation on the same flight whole', () => {
 	const seated = ticket(pass('DEMO01', Option.some('12A')))
 	const second = Ride.make({...RIDE, reservation: booked('DEMO02')})
-	assert.deepStrictEqual(seating(upsert([ticket(booked('DEMO01'), '0553'), second], [seated])), [
+	assert.deepStrictEqual(seating(upsert([ticket(booked('DEMO01')), second], [seated])), [
 		['553', '12A', 'DEMO01', false],
 		['553', '', 'DEMO02', false]
 	])

@@ -73,9 +73,7 @@ it.effect(
 									yield* Ref.update(asked, Array.append(decoded.purpose))
 									return HttpClientResponse.fromWeb(
 										request,
-										HttpServerResponse.toWeb(
-											HttpServerResponse.jsonUnsafe(Struct.assign(DEVELOPER, {admin: true, signOut: true}))
-										)
+										HttpServerResponse.toWeb(HttpServerResponse.jsonUnsafe(Struct.assign(DEVELOPER, {signOut: true})))
 									)
 								})
 							: Effect.die('Identify must send an IdentifyRequest JSON body')
@@ -98,32 +96,6 @@ it.effect(
 		// An emptied cookie names no session either.
 		yield* auth.user(Headers.fromInput({cookie: `${SESSION_COOKIE}=`}))
 		assert.deepStrictEqual(yield* Ref.get(asked), ['verify', 'use', 'use', 'glance', 'use'])
-	})
-)
-
-function answering(account: {readonly admin?: boolean}) {
-	return authOver(
-		HttpClient.make(request =>
-			Effect.succeed(
-				HttpClientResponse.fromWeb(
-					request,
-					HttpServerResponse.toWeb(
-						HttpServerResponse.jsonUnsafe({...account, id: 'github:2', name: 'someone', signOut: true})
-					)
-				)
-			)
-		)
-	)
-}
-
-it.effect(
-	'lets in only whom Gateway names the owner: a member an older Gateway still answers for is nobody',
-	Effect.fnUntraced(function* () {
-		const headers = Headers.fromInput({cookie: `${SESSION_COOKIE}=scratch`})
-		for (const account of [{admin: true}, {}]) {
-			assert.strictEqual((yield* (yield* answering(account)).user(headers)).id, 'github:2')
-		}
-		assert.isTrue(yield* Effect.isFailure((yield* answering({admin: false})).user(headers)))
 	})
 )
 
@@ -156,9 +128,7 @@ const gateway = Effect.gen(function* () {
 			return Effect.gen(function* () {
 				yield* MutableRef.getAndSet(meanwhile, Effect.void)
 				if (found > 400) return yield* answer(HttpServerResponse.text('No', {status: found}))
-				return yield* answer(
-					HttpServerResponse.jsonUnsafe({admin: true, id: `github:${found}`, name: 'someone', signOut: true})
-				)
+				return yield* answer(HttpServerResponse.jsonUnsafe({id: `github:${found}`, name: 'someone', signOut: true}))
 			})
 		})
 	)

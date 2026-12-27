@@ -4,7 +4,7 @@ import {Reactivity} from 'effect/reactivity'
 import {SqlClient, SqlSchema} from 'effect/sql'
 
 import {NoteId, Tag} from '#notes/contract.ts'
-import {indexTags} from '#notes/migrations.ts'
+import {indexTags} from '#notes/indexing.ts'
 import {Notes} from '#notes/server.ts'
 import {asNotesError} from '#notes/writes.ts'
 import {NEW_TAG_NOTES, Organizer} from '#tags/server.ts'

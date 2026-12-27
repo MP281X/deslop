@@ -34,7 +34,7 @@ import WidgetKit
       let types = Bundle.main.object(forInfoDictionaryKey: "CFBundleURLTypes") as? [[String: Any]]
       return (types?.first?["CFBundleURLSchemes"] as? [String])?.first
     }
-    AsyncFunction("readSession") { try KeychainSession(app: .main).secret(migrate: true) }.runOnQueue(Snapshot.queue)
+    AsyncFunction("readSession") { try KeychainSession(app: .main).secret() }.runOnQueue(Snapshot.queue)
     AsyncFunction("writeSession") { (secret: String?) in
       try KeychainSession(app: .main).write(secret)
     }.runOnQueue(Snapshot.queue)

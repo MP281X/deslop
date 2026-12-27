@@ -9,7 +9,7 @@ import type {newNote} from './changes.ts'
 import {wordsWith} from './changes.ts'
 import {Note, NoteAnswer, NoteId, NoteTag, NotesError, RetiredNote, Tag} from './contract.ts'
 import type {Folder, Capture, Failure, Organization} from './contract.ts'
-import {indexNotes} from './migrations.ts'
+import {indexNotes} from './indexing.ts'
 import type {Staged, pictureRows} from './pictures.ts'
 import type {Runs} from './runs.ts'
 

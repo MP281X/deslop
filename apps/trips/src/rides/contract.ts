@@ -183,7 +183,7 @@ export const LocalTime = pipe(
 )
 
 // A service's digits without the leading zeros one document prints and another drops, so BA 0553 and BA 553 are one flight.
-export const tripNumberOf = String.replace(/^0+(?=\d)/u, '')
+const tripNumberOf = String.replace(/^0+(?=\d)/u, '')
 
 // The model reads the printed side, so its description goes there.
 function tripNumber(description: string) {

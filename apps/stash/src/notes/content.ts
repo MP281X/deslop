@@ -47,7 +47,7 @@ export function commentsOf(text: string) {
 	return rest.replaceAll(LINKS, link => (captureKey(link) === primary ? '' : link))
 }
 
-// What was quoted before extra addresses were kept, and what can stand as a title.
+// The shared words that can stand as a title.
 export const withoutLinks = String.replaceAll(LINKS, '')
 
 export function quoteOf(text: string) {

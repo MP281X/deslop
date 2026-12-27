@@ -14,8 +14,7 @@ export function iphoneConfig(manifest: {config: {port: number; title: string}; n
 	const origins = iphoneOrigins(slug)
 	const ids = bundleIds(slug)
 	const bundle = simulator ? ids.dev : ids.release
-	// Keep access to sessions saved before every app had a shared group, including from the widget.
-	const groups = [`${TEAM}.group.${bundle}`, `${TEAM}.${bundle}`]
+	const keychain = `${TEAM}.group.${bundle}`
 	const tint = Record.get<string, Readonly<Record<string, string>>>(APP_TINTS, slug)
 	return {
 		experiments: {inlineModules: {watchedDirectories: [`src/modules/${slug}-native/ios`]}},
@@ -28,11 +27,11 @@ export function iphoneConfig(manifest: {config: {port: number; title: string}; n
 				'aps-environment': simulator ? 'development' : 'production',
 				'com.apple.developer.usernotifications.time-sensitive': true,
 				'com.apple.security.application-groups': [`group.${bundle}`],
-				'keychain-access-groups': groups
+				'keychain-access-groups': [keychain]
 			},
 			icon: './.expo/app.icon',
 			infoPlist: {
-				DeslopKeychainGroups: groups,
+				DeslopKeychainGroup: keychain,
 				DeslopServer: simulator ? `http://127.0.0.1:${20_000 + (manifest.config.port % 10_000)}` : origins.appOrigin,
 				...Record.getSomes({DeslopTint: tint}),
 				ITSAppUsesNonExemptEncryption: false,

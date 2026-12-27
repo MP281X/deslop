@@ -88,31 +88,12 @@ export const layerWeb = Layer.unwrap(
 		const cacheControl = 'public, max-age=31536000, immutable'
 		const site = yield* HttpStaticServer.make({cacheControl: 'no-cache', index: 'index.html', root: client, spa: true})
 		const assets = yield* HttpStaticServer.make({cacheControl, index: undefined, root: client})
-		return Layer.mergeAll(
-			layerHttp([
-				// Old registrations check their original script URL, even when the cached page cannot start.
-				route.public(
-					'GET',
-					'/offline.js',
-					Effect.succeed(
-						HttpServerResponse.text(
-							`self.addEventListener('install', event => event.waitUntil(self.skipWaiting()))
-self.addEventListener('activate', event => event.waitUntil((async () => {
-	await self.registration.unregister()
-	for (const key of await caches.keys()) if (key.startsWith('deslop-static-')) await caches.delete(key)
-})()))`,
-							{contentType: 'text/javascript', headers: {'cache-control': 'no-store'}}
-						)
-					)
-				)
-			]),
-			Layer.provide(
-				Layer.mergeAll(
-					HttpRouter.add('GET', '/assets/*', fileAnswer(assets)),
-					HttpRouter.add('GET', '/*', fileAnswer(site))
-				),
-				Layer.mergeAll(compressedFiles, strayAddresses)
-			)
+		return Layer.provide(
+			Layer.mergeAll(
+				HttpRouter.add('GET', '/assets/*', fileAnswer(assets)),
+				HttpRouter.add('GET', '/*', fileAnswer(site))
+			),
+			Layer.mergeAll(compressedFiles, strayAddresses)
 		)
 	})
 )

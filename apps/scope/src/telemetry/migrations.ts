@@ -2,11 +2,8 @@ import {Effect} from 'effect'
 
 import {SqlClient} from 'effect/sql'
 
-import {QUARTER_MS} from '@deslop/components/squares'
-
-// The tables Telemetry owns, made at start in one transaction; one statement per `sql` call, since SQLite runs only the first statement of a string.
 export const migrations = {
-	'0020_baseline': Effect.gen(function* () {
+	'0023_baseline': Effect.gen(function* () {
 		const sql = yield* SqlClient.SqlClient
 		// Senders and statements are stored once, and rows name them by integer.
 		yield* sql`
@@ -37,7 +34,8 @@ export const migrations = {
 				receivedAt INTEGER NOT NULL,
 				end REAL NOT NULL DEFAULT 0,
 				root BLOB,
-				judged INTEGER NOT NULL DEFAULT 0
+				judged INTEGER NOT NULL DEFAULT 0,
+				early REAL
 			) STRICT
 		`
 		yield* sql`CREATE INDEX traces_by_start ON traces (start) WHERE NOT waits`
@@ -46,11 +44,10 @@ export const migrations = {
 		yield* sql`CREATE INDEX traces_by_received ON traces (receivedAt)`
 		// Pruning checks whether a trace still names each expired sender.
 		yield* sql`CREATE INDEX traces_by_resource ON traces (resource)`
-		yield* sql`CREATE INDEX traces_unjudged ON traces (receivedAt, id) WHERE NOT judged`
+		yield* sql`CREATE INDEX traces_by_early ON traces (early, start) WHERE early IS NOT NULL`
 		yield* sql`CREATE INDEX traces_by_operation_start ON traces (name, start DESC, id DESC) WHERE NOT waits`
 		yield* sql`CREATE INDEX traces_by_operation_duration ON traces (name, duration DESC, start, id) WHERE NOT waits`
 		yield* sql`CREATE INDEX traces_by_operation_failure ON traces (name, start DESC, duration DESC, id) WHERE NOT waits AND broken IS NOT NULL`
-		yield* sql`CREATE INDEX traces_by_sender_failure ON traces (resource, name, start DESC, id DESC) WHERE NOT waits AND broken IS NOT NULL`
 		// A trace deleted before all its spans is named here until they are gone.
 		yield* sql`CREATE TABLE dropped_traces (trace INTEGER PRIMARY KEY NOT NULL) STRICT`
 
@@ -161,30 +158,7 @@ export const migrations = {
 				VALUES ('delete', old.id, old.message, old.attributes);
 			END
 		`
-	}),
-	// No trace is judged a day after it arrived any more. `traces.judged` stays: dropping it rewrites every trace, which outlasts the time an update has to answer.
-	'0021_no_judging': Effect.gen(function* () {
-		const sql = yield* SqlClient.SqlClient
-		yield* sql`DROP INDEX traces_unjudged`
-		yield* sql`DROP INDEX traces_by_sender_failure`
-	}),
-	// The quarters of an hour Scope was there to hear in, as one without a run may only be a quiet one. Those from before it was written down count when anything was heard within an hour of them.
-	'0022_heard': Effect.gen(function* () {
-		const sql = yield* SqlClient.SqlClient
+		// The quarters Scope was there to hear in, including quiet ones.
 		yield* sql`CREATE TABLE heard (quarter INTEGER PRIMARY KEY NOT NULL) STRICT`
-		yield* sql`
-			INSERT INTO heard (quarter)
-			WITH started AS (SELECT DISTINCT CAST(start / ${QUARTER_MS} AS INTEGER) AS quarter FROM traces)
-			SELECT DISTINCT started.quarter + near.value FROM started CROSS JOIN json_each('[-4,-3,-2,-1,0,1,2,3,4]') AS near
-			WHERE started.quarter + near.value BETWEEN (SELECT min(quarter) FROM started) AND (SELECT max(quarter) FROM started)
-		`
-	}),
-	// Only the rare trace with an early child needs to widen a step search beyond its cutoff.
-	'0023_early_children': Effect.gen(function* () {
-		const sql = yield* SqlClient.SqlClient
-		yield* sql`ALTER TABLE traces ADD COLUMN early REAL`
-		yield* sql`UPDATE traces SET early = (SELECT min(start) FROM spans WHERE trace = traces.id)
-			WHERE EXISTS (SELECT 1 FROM spans WHERE trace = traces.id AND start < traces.start)`
-		yield* sql`CREATE INDEX traces_by_early ON traces (early, start) WHERE early IS NOT NULL`
 	})
 }

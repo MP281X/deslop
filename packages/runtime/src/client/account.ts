@@ -4,7 +4,6 @@ import {
 	Predicate,
 	Effect,
 	Number,
-	Schema,
 	Struct,
 	MutableRef,
 	Option,
@@ -14,6 +13,7 @@ import {
 	Stream,
 	pipe
 } from 'effect'
+import type {Schema} from 'effect'
 
 import {HttpClientRequest} from 'effect/http'
 import type {Headers, HttpClientResponse} from 'effect/http'
@@ -173,15 +173,7 @@ export function accountLifecycle(host: AccountHost, registry: AtomRegistry.AtomR
 		const session: string = account.id
 		const found = yield* snapshots.storage.read('session')
 		if (Option.contains(found, session)) return
-		// Browser stores from before the split kept the account with the copy.
-		const copy = yield* snapshots.storage.read('copy')
-		const previous = Option.flatMap(
-			copy,
-			Schema.decodeOption(Schema.fromJsonString(Schema.Struct({key: Schema.Struct({owner: Schema.String})})))
-		)
-		if (Option.isSome(found) || (Option.isSome(copy) && !Option.exists(previous, old => old.key.owner === session))) {
-			yield* retire
-		}
+		if (Option.isSome(found) || Option.isSome(yield* snapshots.storage.read('copy'))) yield* retire
 		yield* snapshots.storage.write('session', session)
 	})
 	const admit = Effect.fnUntraced(function* (account: Account, start: bigint, end: bigint) {

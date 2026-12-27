@@ -61,10 +61,8 @@ it('answers an agent with the note under its address and the owner’s words, an
 	assert.deepStrictEqual(writtenOf(Note.make(READ)), Option.none())
 })
 
-it('keeps extra addresses in the opening quote without repeating an earlier comment', () => {
+it('keeps extra addresses in the opening quote without repeating it', () => {
 	const text = 'Look https://example.com/post and https://example.com/other'
 	const expected = '> Look and https://example.com/other\n\n# Post'
-	for (const document of ['> Look and\n\n# Post', expected]) {
-		assert.strictEqual(shown(text, {document: Option.some(document)}), expected)
-	}
+	assert.strictEqual(shown(text, {document: Option.some(expected)}), expected)
 })

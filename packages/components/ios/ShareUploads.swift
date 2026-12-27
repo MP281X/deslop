@@ -185,34 +185,19 @@ public final class RedirectGuard: NSObject, URLSessionDataDelegate {
 
 // The session an app saved in the Keychain it shares with its extension.
 public struct KeychainSession: Sendable {
-  private typealias Item = [String: any Sendable]
-  private let current: Item
-  private let previous: Item
+  private let item: [String: any Sendable]
 
   public init(app: Bundle) throws {
-    guard let groups = app.object(forInfoDictionaryKey: "DeslopKeychainGroups") as? [String], groups.count == 2 else {
+    guard let group = app.object(forInfoDictionaryKey: "DeslopKeychainGroup") as? String else {
       throw CocoaError(.featureUnsupported)
     }
-    func item(_ group: String, _ service: String, _ account: any Sendable) -> Item {
-      [
-        kSecClass as String: kSecClassGenericPassword as String, kSecAttrService as String: service,
-        kSecAttrAccount as String: account, kSecAttrAccessGroup as String: group,
-      ]
-    }
-    // Use a fresh slot: outside Stash, Deslop/session can still hold an obsolete Capacitor login.
-    current = item(groups[0], "Deslop", "auth.session")
-    let key = Data("auth.session".utf8)
-    switch app.bundleIdentifier {
-    case "xyz.mp281x.stash", "xyz.mp281x.stash.dev":
-      previous = item(groups[0], "Deslop", "session")
-    case "xyz.mp281x.trips", "xyz.mp281x.trips.dev":
-      previous = item(groups[0], "trips-auth:no-auth", key)
-    default:
-      previous = item(groups[1], "app:no-auth", key)
-    }
+    item = [
+      kSecClass as String: kSecClassGenericPassword as String, kSecAttrService as String: "Deslop",
+      kSecAttrAccount as String: "auth.session", kSecAttrAccessGroup as String: group,
+    ]
   }
 
-  private func lookup(_ item: Item) throws -> String? {
+  public func secret() throws -> String? {
     let query = item.merging([kSecReturnData as String: true, kSecMatchLimit as String: kSecMatchLimitOne as String]) { $1 }
     var value: CFTypeRef?
     let status = SecItemCopyMatching(query as CFDictionary, &value)
@@ -221,24 +206,12 @@ public struct KeychainSession: Sendable {
     return (value as? Data).flatMap { String(data: $0, encoding: .utf8) }
   }
 
-  // Extensions may wake before the app. Only the app migrates, on the same queue as sign-in and sign-out.
-  public func secret(migrate: Bool = false) throws -> String? {
-    if let secret = try lookup(current) { return secret }
-    if let secret = try lookup(previous) {
-      // A failed move never makes a saved session unusable.
-      if migrate { try? write(secret) }
-      return secret
-    }
-    // The app may have moved the session between the extension's two reads.
-    return migrate ? nil : try lookup(current)
-  }
-
   public func write(_ secret: String?) throws {
     if let secret {
       let data = Data(secret.utf8)
-      let status = SecItemUpdate(current as CFDictionary, [kSecValueData as String: data] as CFDictionary)
+      let status = SecItemUpdate(item as CFDictionary, [kSecValueData as String: data] as CFDictionary)
       if status == errSecItemNotFound {
-        var entry = current
+        var entry = item
         entry[kSecValueData as String] = data
         entry[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly as String
         let added = SecItemAdd(entry as CFDictionary, nil)
@@ -246,9 +219,7 @@ public struct KeychainSession: Sendable {
       } else if status != errSecSuccess {
         throw NSError(domain: NSOSStatusErrorDomain, code: Int(status))
       }
-    }
-    // Retire old entries only after saving, and before clearing the current one so a failed deletion cannot revive one.
-    for item in secret == nil ? [previous, current] : [previous] {
+    } else {
       let removed = SecItemDelete(item as CFDictionary)
       guard removed == errSecSuccess || removed == errSecItemNotFound else {
         throw NSError(domain: NSOSStatusErrorDomain, code: Int(removed))

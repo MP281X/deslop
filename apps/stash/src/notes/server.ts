@@ -219,12 +219,7 @@ export class Notes extends Context.Service<Notes>()('@deslop/stash/notes/server/
 		}
 	})
 }) {
-	static readonly migrations = pipe(
-		Digest.Digest,
-		Effect.map(digest => layerMigrations('notes_migrations', migrations(digest))),
-		Layer.unwrap,
-		Layer.provide(Digest.layerWebCrypto)
-	)
+	static readonly migrations = layerMigrations('notes_migrations', migrations)
 
 	static readonly layer = (directory: string) =>
 		Layer.effect(this, this.make(directory)).pipe(Layer.provide(this.migrations), Layer.provide(Digest.layerWebCrypto))

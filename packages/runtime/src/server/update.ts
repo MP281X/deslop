@@ -26,7 +26,7 @@ import {Reactivity} from 'effect/reactivity'
 import {SqlError} from 'effect/sql'
 
 import {AppError, executeProcess} from '#server/process.ts'
-import {installApp, restartService, retireTimer} from '#server/services.ts'
+import {installApp, restartService} from '#server/services.ts'
 import {fetchDecoded, okJson} from '#shared/fetch.ts'
 import {AppVersion, RUNTIME_PATH, RuntimeConfig} from '#shared/schema.ts'
 
@@ -245,7 +245,6 @@ export const updateRelease = Effect.fn('Update.updateRelease')(function* (
 	version: AppVersion,
 	program: typeof OWN_NODE = OWN_NODE
 ) {
-	yield* retireTimer(name)
 	const current = yield* Effect.flatMap(currentRelease(name), Effect.fromOption)
 	// Another installer changed the link before the old process stopped.
 	if (current !== `${version}+${program.version}`) return true

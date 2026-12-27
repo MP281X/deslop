@@ -1,4 +1,4 @@
-import {Array, Effect, FileSystem, Path, Schema, String, pipe} from 'effect'
+import {Array, Effect, FileSystem, Path, Schema, String} from 'effect'
 
 import {iphoneConfig} from './iphone-config.ts'
 
@@ -23,7 +23,7 @@ const copyComponents = Effect.fnUntraced(function* (target: string, names: reado
 })
 
 const projectTargets = Effect.fnUntraced(function* (options: {
-	readonly keychain: readonly string[]
+	readonly keychain: string
 	readonly module: string
 	readonly targets: readonly string[]
 }) {
@@ -63,11 +63,7 @@ const projectTargets = Effect.fnUntraced(function* (options: {
   <dict>
     <key>keychain-access-groups</key>
     <array>
-      ${pipe(
-				options.keychain,
-				Array.map(group => `<string>${group}</string>`),
-				Array.join('\n      ')
-			)}
+      <string>${options.keychain}</string>
     </array>
   </dict>
 </plist>
@@ -82,7 +78,7 @@ export const configureIPhone = Effect.gen(function* () {
 	const slug = String.replace(manifest.name, /^@[^/]+\//u, '')
 	const module = path.join(MODULE_SOURCES, `${slug}-native`)
 	const targets = yield* (yield* fs.exists(TARGET_SOURCES)) ? fs.readDirectory(TARGET_SOURCES) : Effect.succeed([])
-	yield* projectTargets({keychain: iphoneConfig(manifest).ios.entitlements['keychain-access-groups'], module, targets})
+	yield* projectTargets({keychain: iphoneConfig(manifest).ios.infoPlist.DeslopKeychainGroup, module, targets})
 	// The app's picture on one ground for every app, with none of the glass iOS adds by itself.
 	yield* fs.makeDirectory(path.join(ICON, 'Assets'), {recursive: true})
 	yield* fs.copyFile(path.join(import.meta.dirname, 'app-icon.json'), path.join(ICON, 'icon.json'))

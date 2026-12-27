@@ -33,7 +33,7 @@ export class SnapshotError extends Schema.TaggedError<SnapshotError, {readonly b
 ) {}
 
 export type SnapshotEntry = typeof SnapshotEntry.Type
-export const SnapshotEntry = Schema.Literals(['copy', 'damaged', 'outbox', 'place', 'session', 'wipe'])
+export const SnapshotEntry = Schema.Literals(['copy', 'outbox', 'place', 'session', 'wipe'])
 
 export type SnapshotStorage = {
 	readonly read: (entry: SnapshotEntry) => Effect.Effect<Option.Option<string>, SnapshotError>
@@ -50,7 +50,6 @@ export type SnapshotHostOptions = {
 	readonly storage: SnapshotStorage
 }
 
-// Keep the envelope readable across updates, including copies written before the phone stopped checking credentials.
 export function deviceSnapshots(host: SnapshotHostOptions) {
 	const storage = host.storage
 	const remove = Effect.map(
@@ -58,7 +57,6 @@ export function deviceSnapshots(host: SnapshotHostOptions) {
 			[
 				storage.remove('copy'),
 				storage.remove('place'),
-				storage.remove('damaged'),
 				storage.remove('outbox'),
 				storage.remove('session'),
 				...(host.clearFiles ?? [])

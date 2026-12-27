@@ -38,7 +38,7 @@ struct StashServer: Sendable {
     return request
   }
 
-  func secret() throws -> String? { try session.secret(migrate: true) }
+  func secret() throws -> String? { try session.secret() }
   func writeSecret(_ secret: String?) throws { try session.write(secret) }
 }
 

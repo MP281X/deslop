@@ -1,6 +1,6 @@
 import {Array, Function, Option, String, pipe} from 'effect'
 
-import {commentsOf, quoteOf, withoutLinks} from './content.ts'
+import {commentsOf, quoteOf} from './content.ts'
 import type {Note} from './contract.ts'
 
 import {AUDIO_SKIPPED, STILLS_MISSING} from '#sources/document.ts'
@@ -33,23 +33,15 @@ export function documentOf(note: Note) {
 		onSome: document => {
 			if (Option.isNone(note.url)) return document
 			const lines = String.split(commentsOf(note.text), '\n')
-			// An older read left every link out of its opening quote. Restore the missing addresses there instead of repeating the owner's words.
 			const opening = Array.headNonEmpty(String.split(document, '\n\n'))
 			const quoted = String.startsWith(opening, '> ') ? opening : ''
-			const count = pipe(
-				Array.range(0, lines.length),
-				Array.findLast(length => {
-					const words = pipe(lines, Array.take(length), Array.join('\n'))
-					return quoteOf(words) === quoted || quoteOf(withoutLinks(words)) === quoted
-				}),
-				Option.getOrElse(Function.constant(0))
-			)
 			return pipe(
-				[
-					pipe(lines, Array.take(count), Array.join('\n'), quoteOf),
-					String.isEmpty(quoted) || count === 0 ? document : String.slice(document, quoted.length + 2),
-					...pipe(lines, Array.drop(count), Array.map(quoteOf))
-				],
+				Array.range(0, lines.length),
+				Array.findLast(length => pipe(lines, Array.take(length), Array.join('\n'), quoteOf) === quoted),
+				Option.getOrElse(Function.constant(0)),
+				count => Array.drop(lines, count),
+				Array.map(quoteOf),
+				Array.prepend(document),
 				Array.filter(String.isNonEmpty),
 				Array.join('\n\n')
 			)

@@ -5,17 +5,17 @@ import Foundation
 struct LiveActivityAttributes: ActivityAttributes {
     struct ContentState: Codable, Hashable {
         // The broadcast channel the server updates the activity on.
-        var channel: String?
+        var channel: String
         var name: String
         var props: String?
     }
 
-    var startedAt: Double?
-    var url: String?
+    var startedAt: Double
+    var url: String
 }
 
 extension LiveActivityAttributes.ContentState {
-    // What the activity draws, or none for a state an older build saved, which the app's restore ends and starts again.
+    // A start or update carries the journey. An end carries only the channel and name.
     var journey: JourneyProps? {
         guard name == "JourneyActivity", let json = props else { return nil }
         // APNs' outer state carries a JSON string; its inner dates are Unix milliseconds.
@@ -79,7 +79,7 @@ struct JourneyProps: Decodable {
     let freshUntil: Date?
     let held: Int?
     // Whether a held leg still boards or is under way.
-    let phase: String?
+    let phase: String
     let done: Done
     let legs: [Leg]
 }
