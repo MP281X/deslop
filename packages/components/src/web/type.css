@@ -1,0 +1,105 @@
+/* Type roles for composed layouts. Display and counter fit the available measure their container reports. */
+[data-heading='section'] {
+	color: var(--muted);
+	font: 500 1rem/1.5rem var(--font);
+}
+[data-heading='title'] {
+	color: var(--fg);
+	font: 600 1.25rem/1.75rem var(--font);
+}
+[data-type='highlight'] {
+	color: var(--fg);
+	font-weight: 500;
+}
+[data-type='label'] {
+	color: var(--muted);
+	font: 600 1rem/1.5rem var(--font);
+}
+[data-type='caption'] {
+	font: 600 1.5rem/2rem var(--font);
+}
+[data-type='value'] {
+	font: 600 1.5rem/1.75rem var(--font);
+}
+[data-type='row'],
+[data-type='secondary'] {
+	font: 400 0.875rem/1.25rem var(--font);
+}
+[data-type='secondary'] {
+	color: var(--muted);
+}
+:is([data-type='compact'], [data-type='title'], [data-type='large'], [data-type='display']) {
+	font: 600 1.25rem/1.75rem var(--font);
+	letter-spacing: -0.02em;
+	> strong {
+		font: inherit;
+	}
+}
+[data-type='compact'] {
+	font-size: 1rem;
+}
+[data-type='large'] {
+	font-size: 1.5rem;
+}
+[data-type='display'] {
+	font-size: clamp(1.5rem, calc(var(--layout-measure) / var(--layout-figures) / 0.58), 2.5rem);
+	line-height: 2.5rem;
+	letter-spacing: -0.04em;
+	> .ui-more {
+		color: inherit;
+		letter-spacing: normal;
+		> button {
+			color: inherit;
+		}
+	}
+}
+[data-type='counter'] {
+	font: 500 2.5rem/2.5rem var(--pixel);
+	font-size: clamp(1.5rem, calc(var(--layout-measure) / var(--layout-figures) / 0.6), 2.5rem);
+}
+[data-type='status'] {
+	color: var(--muted);
+	font: 400 0.75rem/1rem var(--font);
+	&[data-tone='error'] > .ui-icon {
+		color: var(--error);
+	}
+	&[data-tone='progress'] > .ui-icon {
+		color: var(--ink);
+	}
+}
+[data-numeric] {
+	color: var(--ink);
+	font-variant-numeric: tabular-nums;
+	[data-tone='healthy'] {
+		color: var(--healthy);
+	}
+}
+[data-emphasis='quiet'] {
+	color: var(--muted);
+}
+[data-emphasis='normal'] {
+	color: inherit;
+}
+[data-interactive-row] {
+	color: inherit;
+	text-decoration: none;
+	outline-offset: -2px;
+	-webkit-tap-highlight-color: transparent;
+	&:active {
+		color: var(--muted);
+	}
+}
+@media (hover: hover) {
+	[data-interactive-row]:hover [data-emphasis] {
+		color: var(--fg);
+	}
+}
+[data-skeleton] {
+	animation: ui-delay 0s 150ms backwards;
+	i {
+		background: var(--fill);
+	}
+}
+[data-list='plain'] {
+	list-style: none;
+}

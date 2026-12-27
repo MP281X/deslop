@@ -280,3 +280,9 @@
 		line-height: 1.5rem;
 	}
 }
+
+.ui-badge {
+	background: var(--press);
+	color: var(--accent);
+	font: 500 0.75rem/1rem var(--font);
+}

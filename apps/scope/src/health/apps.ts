@@ -105,6 +105,8 @@ function appOf(
 		readonly uses: readonly HourUse[]
 	}
 ) {
+	// A slot begins at the range cutoff, not the clock hour nearest its middle. The cursor shows minutes.
+	const start = DateTime.startOf(read.frame.cutoff, 'minute')
 	const byHour = Array.groupBy(read.uses, use => `${use.at}`)
 	const paces = Array.makeBy(HOURS, at => {
 		const uses = byHour[`${at}`] ?? []
@@ -137,7 +139,7 @@ function appOf(
 			// However few, an hour with runs is not an empty one.
 			const much = pace.runs > 0 ? Number.max(0.1, Number.round(pace.runs / usually, 2)) : 0
 			const base = {
-				at: Option.some(Hour.rollingAt(read.now, at)),
+				at: Option.some(DateTime.add(start, {hours: at})),
 				peak: Option.contains(peakRuns, at),
 				value: pace.runs > 0 ? Option.some(countOf(pace.runs, 'run', 'runs')) : Option.none<string>()
 			}
@@ -160,7 +162,7 @@ function appOf(
 				figure: `${Number.round(most, 1)}× usual`,
 				hours: Array.map(paces, (pace, at) =>
 					Hour.make({
-						at: Option.some(Hour.rollingAt(read.now, at)),
+						at: Option.some(DateTime.add(start, {hours: at})),
 						health: Option.isSome(pace.slowed) ? 'odd' : 'fine',
 						much: pace.much,
 						peak: Option.contains(peakMuch, at),

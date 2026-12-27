@@ -182,6 +182,7 @@ const LOADED = new RegExp(
 )
 // The style sheets a module loads with itself, and the native setup.
 const ALLOWED = [
+	[new RegExp(`/${APP_FOLDER}/src/[^/]+/web\\.ts$`, 'u'), /^\.\/layout\.css$/u],
 	[new RegExp(`/${APP_FOLDER}/src/`, 'u'), /^@deslop\/components\/web\/[\w-]+\.css$/u],
 	[/\/packages\/components\/src\/web\//u, /^\.\/[\w-]+\.css$/u],
 	[/\/packages\/components\/src\/native\/app\.ts$/u, /^react-native\/setup-env$/u]

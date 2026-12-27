@@ -1,12 +1,10 @@
 /* The viewer: black over everything in both appearances. One page scrolls: the picture, held in sight beside longer facts, then what it is, what it says and every picture small; what it offers keeps its place at the foot. On a narrow page the facts stand under the picture, on a wide one beside it. */
-.ui-lightbox {
-	--canvas: var(--reader-canvas);
+[data-viewer] {
 	/* The room the buttons at the foot take. */
-	--foot: calc(48px + 2 * 12px + env(safe-area-inset-bottom));
-	--wide: calc(100dvw - env(safe-area-inset-left) - env(safe-area-inset-right));
+	--layout-foot: calc(48px + 2 * var(--space-12) + env(safe-area-inset-bottom));
+	--layout-wide: calc(100dvw - env(safe-area-inset-left) - env(safe-area-inset-right));
 	/* The shape of most pictures, until the one it opens on is known. */
-	--shape: 0.75;
-	color-scheme: dark;
+	--layout-shape: 0.75;
 	box-sizing: border-box;
 	width: 100dvw;
 	max-width: none;
@@ -15,42 +13,30 @@
 	margin: 0;
 	padding: env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area-inset-left);
 	overflow: hidden;
-	border: 0;
-	background: var(--canvas);
-	color: var(--fg);
-	font: 400 0.8125rem/1.25rem var(--font);
 }
 
-.ui-lightbox[open] {
+[data-viewer][open] {
 	display: grid;
-	grid-template: minmax(0, 1fr) var(--foot) / minmax(0, 1fr);
+	grid-template: minmax(0, 1fr) var(--layout-foot) / minmax(0, 1fr);
 }
 
-.ui-lightbox::backdrop {
-	background: var(--reader-canvas);
-}
-
-.ui-lightbox-page {
+.app-lightbox-page {
 	display: grid;
 	grid-template: auto auto 1fr / minmax(0, 1fr);
 	overflow: hidden auto;
 	overscroll-behavior: contain;
 }
-/* Neither takes focus by itself but for the arrows. */
-:is(.ui-lightbox-page, .ui-lightbox-strip):focus-visible {
-	outline: none;
-}
 
-.ui-lightbox-picture {
+.app-lightbox-picture {
 	position: relative;
 	/* As high as the picture it opens on, leaving room for its name. */
-	height: min(var(--wide) / var(--shape), 60dvh);
+	height: min(var(--layout-wide) / var(--layout-shape), 60dvh);
 }
-.ui-lightbox-picture:has(> .ui-lightbox-strip:empty) {
+.app-lightbox-picture:has(> .app-lightbox-strip:empty) {
 	display: none;
 }
 
-.ui-lightbox-strip {
+.app-lightbox-strip {
 	display: flex;
 	height: 100%;
 	overflow-x: auto;
@@ -60,8 +46,7 @@
 	scrollbar-width: none;
 }
 
-.ui-lightbox-slide {
-	cursor: auto;
+.app-lightbox-slide {
 	display: grid;
 	flex: none;
 	/* One track the slide's own size, so a tall picture fits it whole rather than growing it. */
@@ -75,7 +60,7 @@
 	scroll-snap-stop: always;
 }
 
-.ui-lightbox-slide > img {
+.app-lightbox-slide > img {
 	width: 100%;
 	height: 100%;
 	object-fit: contain;
@@ -83,27 +68,26 @@
 	/* The small copy stands under the whole picture. */
 	grid-area: 1 / 1;
 }
-.ui-lightbox-slide[data-zoomed] > img[data-small] {
+.app-lightbox-slide[data-zoomed] > img[data-small] {
 	display: none;
 }
 
 /* Zoomed, a picture takes the whole page over the buttons, at its own size or larger, and scrolls under the pointer or finger. Its place in the page stays, so the rest does not move. */
-.ui-lightbox-picture:has([data-zoomed]) {
+.app-lightbox-picture:has([data-zoomed]) {
 	z-index: 1;
 
-	> .ui-lightbox-strip {
+	> .app-lightbox-strip {
 		position: fixed;
-		inset: 0 0 var(--foot);
+		inset: 0 0 var(--layout-foot);
 		height: auto;
 		/* Past the picture's edge the next one stays out. */
 		overflow: hidden;
-		background: var(--canvas);
 	}
-	> .ui-lightbox-turns {
+	> .app-lightbox-turns {
 		display: none;
 	}
 }
-.ui-lightbox-slide[data-zoomed] {
+.app-lightbox-slide[data-zoomed] {
 	position: relative;
 	/* Never smaller than the page is wide. */
 	grid-template: auto / minmax(100%, auto);
@@ -112,69 +96,61 @@
 	overflow: auto;
 }
 
-.ui-lightbox-slide[data-zoomed] > img {
+.app-lightbox-slide[data-zoomed] > img {
 	min-width: 100%;
 	width: auto;
 	height: auto;
 }
 
 /* Previous and next stand at the sides on a pointer; a finger swipes. */
-.ui-lightbox-turns {
+.app-lightbox-turns {
 	display: none;
 }
 
 @media (hover: hover) and (pointer: fine) {
-	.ui-lightbox-turns {
+	.app-lightbox-turns {
 		display: flex;
 		position: absolute;
-		inset: calc(50% - 24px) 8px auto;
+		inset: calc(50% - var(--space-24)) var(--space-8) auto;
 		justify-content: space-between;
 		pointer-events: none;
 	}
 
-	.ui-lightbox-turns > * {
-		background: var(--canvas);
+	.app-lightbox-turns > * {
 		pointer-events: auto;
 	}
 
 	/* At an end there is nothing to turn to; its place still takes the press, which would close the viewer under it. */
-	.ui-lightbox-turns > :disabled {
+	.app-lightbox-turns > :disabled {
 		opacity: 0;
 	}
 }
 
 /* Without a picture its words stand in one column a line can be read across. */
-.ui-lightbox-page:not(:has(.ui-lightbox-slide)) > * {
+.app-lightbox-page:not(:has(.app-lightbox-slide)) > * {
 	box-sizing: border-box;
 	width: min(100%, 672px);
 	margin-inline: auto;
 }
 
-.ui-lightbox-facts {
-	cursor: auto;
-	text-decoration: none;
+.app-lightbox-facts {
 	display: grid;
 	align-content: start;
-	gap: 12px;
+	gap: var(--space-12);
 	box-sizing: border-box;
 	min-width: 0;
 	padding: var(--gutter);
-	color: var(--muted);
 	overflow-wrap: anywhere;
 
 	> * {
 		margin: 0;
 	}
-	> h2 {
-		color: var(--fg);
-		font: 600 1.25rem/1.75rem var(--font);
-	}
 }
 
-.ui-lightbox-origin {
+.app-lightbox-origin {
+	gap: var(--space-8);
 	display: flex;
 	align-items: center;
-	gap: 8px;
 
 	/* As high as its line. */
 	> .ui-mark {
@@ -183,31 +159,22 @@
 	}
 }
 
-.ui-lightbox-note {
-	color: var(--fg);
-	font-weight: 500;
-}
-
-.ui-lightbox-tags {
+.app-lightbox-tags {
+	gap: var(--space-4);
 	display: flex;
 	flex-wrap: wrap;
-	gap: 4px;
 	padding: 0;
-	list-style: none;
 
 	> li {
-		padding: 4px 8px;
-		background: var(--press);
-		color: var(--accent);
-		font: 500 0.75rem/1rem var(--font);
+		padding: var(--space-4) var(--space-8);
 	}
 }
 
 /* Every picture small, smaller where there are many; a line in the app's colour marks the one shown. */
-.ui-lightbox-frames {
+.app-lightbox-frames {
+	gap: var(--space-4);
 	display: grid;
 	grid-template-columns: repeat(auto-fill, minmax(64px, 1fr));
-	gap: 4px;
 
 	&[data-many] {
 		grid-template-columns: repeat(auto-fill, minmax(44px, 1fr));
@@ -216,46 +183,36 @@
 		position: relative;
 		aspect-ratio: 3 / 4;
 		padding: 0;
-		border: 0;
-		background: var(--fill);
-		cursor: pointer;
 	}
-	/* Around the line that marks the one shown. */
-	> button:focus-visible {
-		outline-offset: 0;
-	}
+
 	> button[aria-current]::after {
 		position: absolute;
 		inset: 0;
-		border: 2px solid var(--accent);
 		content: '';
 	}
 }
-.ui-lightbox[data-wide] .ui-lightbox-frames > button {
+[data-viewer][data-wide] .app-lightbox-frames > button {
 	aspect-ratio: 4 / 3;
 }
 
-.ui-lightbox-words {
+.app-lightbox-words {
+	gap: var(--space-16);
 	display: grid;
 	grid-template-columns: minmax(0, 1fr);
 	align-content: start;
-	gap: 16px;
 	min-width: 0;
 	padding: 0 var(--gutter) var(--gutter);
 }
 
 /* A picture where the text places it, whole; a tap shows it large. */
-.ui-lightbox-placed {
+.ui-picture-button {
 	justify-self: start;
-	width: min(100%, 400px * var(--shape));
-	aspect-ratio: var(--shape);
+	width: min(100%, 400px * var(--layout-shape));
+	aspect-ratio: var(--layout-shape);
 	padding: 0;
-	border: 0;
-	background: var(--fill);
-	cursor: pointer;
 
 	&[data-small] {
-		width: min(100%, 120px * var(--shape));
+		width: min(100%, 120px * var(--layout-shape));
 	}
 	> img:not([hidden]) {
 		display: block;
@@ -267,14 +224,14 @@
 
 /* An open Duo held upright: a picture that is not wide stands beside its facts, and its text under both. */
 @media (width >= 600px) and (orientation: portrait) {
-	.ui-lightbox:not([data-wide]) .ui-lightbox-page:has(.ui-lightbox-slide) {
+	[data-viewer]:not([data-wide]) .app-lightbox-page:has(.app-lightbox-slide) {
 		grid-template: auto 1fr / auto minmax(0, 1fr);
 
-		> .ui-lightbox-picture {
-			height: min(0.52 * var(--wide) / var(--shape), 72dvh);
-			aspect-ratio: var(--shape);
+		> .app-lightbox-picture {
+			height: min(0.52 * var(--layout-wide) / var(--layout-shape), 72dvh);
+			aspect-ratio: var(--layout-shape);
 		}
-		> .ui-lightbox-words {
+		> .app-lightbox-words {
 			grid-column: 1 / -1;
 		}
 	}
@@ -282,65 +239,52 @@
 
 /* Wider than tall: the picture takes the height, and all there is to read stands in a column at its side, over the buttons. */
 @media (orientation: landscape) {
-	.ui-lightbox:has(.ui-lightbox-slide) {
-		--side: clamp(280px, 36dvw, 560px);
+	[data-viewer]:has(.app-lightbox-slide) {
+		--layout-side: clamp(280px, 36dvw, 560px);
 		grid-template-rows: minmax(0, 1fr);
 
-		> .ui-lightbox-page {
+		> .app-lightbox-page {
 			/* A scrollbar takes its room from the words, so they start where the buttons do. */
-			grid-template: auto 1fr / calc(var(--wide) - var(--side)) minmax(0, 1fr);
+			grid-template: auto 1fr / calc(var(--layout-wide) - var(--layout-side)) minmax(0, 1fr);
 
-			> .ui-lightbox-picture {
+			> .app-lightbox-picture {
 				position: sticky;
 				top: 0;
 				grid-row: 1 / -1;
 				height: 100dvh;
 			}
-			> :not(.ui-lightbox-picture) {
-				border-inline-start: 1px solid var(--line);
-			}
-			> .ui-lightbox-words {
-				padding-block-end: var(--foot);
+
+			> .app-lightbox-words {
+				padding-block-end: var(--layout-foot);
 
 				/* The focus stops over the buttons. */
 				:is(a, button, [tabindex]) {
-					scroll-margin-block-end: var(--foot);
+					scroll-margin-block-end: var(--layout-foot);
 				}
 			}
 		}
-		> .ui-lightbox-foot {
+		> .app-lightbox-foot {
 			position: absolute;
 			inset: auto env(safe-area-inset-right) 0 auto;
-			width: var(--side);
-			border-inline-start: 1px solid var(--line);
+			width: var(--layout-side);
 		}
 	}
 }
 
 /* What the save offers, at the foot in reach of a thumb. */
-.ui-lightbox-foot {
+.app-lightbox-foot {
+	gap: var(--space-8);
 	display: flex;
 	justify-content: center;
-	gap: 8px;
 	box-sizing: border-box;
-	height: var(--foot);
-	padding: 12px 16px 0;
-	border-top: 1px solid var(--line);
-	background: var(--canvas);
+	height: var(--layout-foot);
+	padding: var(--space-12) var(--space-16) 0;
 
 	> .ui-icon-button {
 		width: 48px;
 		height: 48px;
-		background: var(--raised);
+	}
 
-		&:not(:disabled) {
-			color: var(--fg);
-		}
-	}
-	> .ui-icon-button[data-variant='primary']:not(:disabled) {
-		background: var(--accent);
-		color: var(--panel);
-	}
 	/* As much at its other end, so that the filled one moves none of the rest. */
 	&:has(> [data-variant='primary'])::after {
 		flex: none;

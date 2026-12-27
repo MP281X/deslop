@@ -1,9 +1,13 @@
-import {Array, Option, pipe} from 'effect'
+import './layout.css'
 
-import {LinkButton} from '@deslop/components/web/controls'
+import {Array, Function, Option, pipe} from 'effect'
+
+import type {Press} from '@deslop/components/model'
+import {IconButton, LinkButton} from '@deslop/components/web/controls'
 import {PreviewFrame, PreviewImage} from '@deslop/components/web/detail'
+import {MediaImage, Viewer} from '@deslop/components/web/media'
 import type {WebHost} from '@deslop/components/web/page'
-import {BoardingCode, TicketViewer} from '@deslop/components/web/trip'
+import {textStyle} from '@deslop/components/web/type'
 
 import type {TripsScreen} from '#app.ts'
 
@@ -11,6 +15,19 @@ import {boarding} from '#home/screen.ts'
 import {OPENING_TICKET, Preview} from '#previews/screen.ts'
 
 const TICKET = 'Ticket'
+
+// A ticket or a code over the whole page, closed by its button or Escape.
+function TicketViewer<M>(h: WebHost<M>, label: string, dismiss: Press, options: {readonly code?: boolean} = {}) {
+	return dismiss(
+		// Its own element each time it opens: without a key it takes the closed question's, still scrolled as it was left.
+		Viewer(h, options.code === true ? 'paper' : 'document')
+			.key('ticket')
+			.modal(true)
+			.attr('aria-label', label)
+			.on('cancel', Function.constUndefined, {preventDefault: 'always'}),
+		'cancel'
+	).children(dismiss(IconButton(h, {label: 'Close', symbol: 'xmark'}), 'click'))
+}
 
 // What opens over the trip: a code as large as the window allows, or the ticket as it was sent.
 export function openedTicket(h: WebHost, screen: TripsScreen) {
@@ -25,7 +42,11 @@ export function openedTicket(h: WebHost, screen: TripsScreen) {
 							code.src,
 							...Array.flatMap(Option.toArray(screen.opened), id => boarding({id}, screen).codes)
 						]),
-						src => BoardingCode(h, {caption: code.text, src}).key(src)
+						src =>
+							h.figure
+								.attrs(textStyle('caption'))
+								.key(src)
+								.children(MediaImage(h).attrs({alt: 'Code', src}), h.figcaption.children(code.text))
 					)
 				)
 			),

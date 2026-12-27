@@ -55,7 +55,7 @@ export const HOURS = 24
 
 // One hour against the usual hour: 1 is the usual, 2 twice it, and 0 nothing at all.
 export class Hour extends Schema.Class<Hour, {readonly brand: unique symbol}>('components/Hour')({
-	// When this hour or day stood, floored to the clock hour in UTC so idle walls stay equal and each device reads it in its own clock.
+	// When this hour or day stood, at the precision of the cursor so idle walls stay equal and each device reads it in its own clock.
 	at: Schema.OptionFromOptionalKey(Schema.DateTimeUtcFromMillis).pipe(
 		Schema.withConstructorDefault(Effect.succeedNone)
 	),
@@ -116,7 +116,11 @@ export class Hour extends Schema.Class<Hour, {readonly brand: unique symbol}>('c
 
 	// When a bar stood, in this device's clock: an hour span (`12–13`), or its day (`19 Dec`) for a chart of days.
 	static when(hour: Hour, options: {readonly days: boolean; readonly now: DateTime.Utc}) {
-		return Option.map(hour.at, at => (options.days ? dayOf(at, options.now) : hourSpan(at)))
+		return Option.map(hour.at, at => {
+			if (options.days) return dayOf(at, options.now)
+			// A rolling slot that begins between clock hours needs its minute on the phone too.
+			return DateTime.getPartUtc(at, 'minute') === 0 ? hourSpan(at) : inZone(at, 'minute')
+		})
 	}
 
 	// The peak bar of a chart, when one is marked.

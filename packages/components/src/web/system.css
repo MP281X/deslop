@@ -1,4 +1,4 @@
-/* The web design system: tokens, fonts and every primitive's styles in one sheet. Apps compose the primitives and add no CSS; a public page with a design of its own leaves this sheet out and brings its own. */
+/* The web design system: tokens, fonts and every primitive's styles in one sheet. Apps compose the primitives and own their layout; a public page with a design of its own leaves this sheet out and brings its own. */
 @import './tokens.css';
 @import './mono.css';
 @import './pixel.css';
@@ -14,6 +14,8 @@
 @import './feedback.css';
 @import './article.css';
 @import './answer.css';
+@import './media.css';
+@import './type.css';
 
 html[data-design='house'] {
 	background: var(--panel);
@@ -39,13 +41,12 @@ html[data-design='house'] #root {
 }
 
 /* One focus ring for every control: a half-clear grey, inside its box so neighbours never cover it. */
-:where(.ui-shell, .ui-lone, .ui-reader, .ui-lightbox, .ui-dialog, .ui-menu, .ui-toast, .ui-gallery, .ui-mcp)
-	:focus-visible {
+:where(.ui-shell, .ui-lone, .ui-cinema, .ui-dialog, .ui-menu, .ui-toast, .ui-gallery, .ui-mcp) :focus-visible {
 	outline: 2px solid var(--focus);
 	outline-offset: -2px;
 }
 /* What stands in a list only gets a lighter ground. Forced colours hide it, so the line they draw stays. */
-:is(.ui-row, .ui-menu-item, .ui-stretch:not([aria-current])):focus-visible {
+:is(.ui-row, .ui-menu-item, [data-interactive-row]):focus-visible {
 	/* On it the faintest words and red ones need more ink. */
 	--faint: var(--muted);
 	--error-text: color-mix(in srgb, var(--error), var(--ink) 35%);

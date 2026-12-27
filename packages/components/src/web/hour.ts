@@ -122,15 +122,15 @@ const CompareHours = Mount.make(
 			function down(event: PointerEvent) {
 				clear()
 				state.held = !event.isPrimary
-				const source = indexOf(event.target)
-				if (!event.isPrimary || source < 0 || event.button !== 0) return
+				const pressed = wall.rows[indexOf(event.target)]?.row
+				if (!event.isPrimary || Predicate.isUndefined(pressed) || event.button !== 0) return
 				state.x = event.clientX
 				state.y = event.clientY
 				function wait(now: number) {
 					if (now - event.timeStamp < 220) {
 						state.frame = requestAnimationFrame(wait)
 					} else {
-						show(source, state.x, state.y)
+						show(indexOf(pressed), state.x, state.y)
 						state.held = true
 					}
 				}

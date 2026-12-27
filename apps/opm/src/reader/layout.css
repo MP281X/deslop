@@ -1,85 +1,67 @@
 /* The reader: whole pages on black without bars. Back, the title and progress show on focus, while a mouse rests on their line (`data-pointed`), for a moment as a chapter opens or the middle of the page is tapped (`data-chrome`), and whenever no pages show, so Back stays within reach while a chapter loads or fails. Hidden, they stay transparent to touch, so a finger on a screen that also has a mouse still reaches the page. */
-.ui-reader {
-	/* Black in both appearances, as on the iPhone; the dark scheme keeps the words and controls over it legible. */
-	--canvas: var(--reader-canvas);
-	color-scheme: dark;
+.ui-cinema {
 	display: flex;
 	position: relative;
 	box-sizing: border-box;
 	/* Full bleed: the pages run under the safe areas, and the head and scrubber keep their controls inside them. */
 	height: 100dvh;
-	background: var(--canvas);
-	color: var(--fg);
-	font: 400 0.8125rem/1.25rem var(--font);
 	flex-direction: column;
 	overflow: hidden;
 }
 
-.ui-reader > .ui-bar {
+.ui-cinema > .ui-bar {
 	position: absolute;
 	/* Under the status bar, whose band is the reader's own black. */
 	inset: env(safe-area-inset-top) 0 auto;
 	z-index: 1;
 	/* What went wrong is cut before the title. */
 	grid-template-columns: auto minmax(0, 1fr);
-	border: 0;
-	background: none;
 	pointer-events: none;
 }
 
-/* Behind the reader the page is black too, so a safe area never shows a light band. */
-html[data-design='house']:has(.ui-reader) {
-	background: var(--reader-canvas);
-}
-
 /* Only the list it opens from fades, over the reader as it is: Safari gives a page it pictures itself no touch, so a swipe in the first moments would turn nothing. */
-html:active-view-transition-type(design-detail-in):has(.ui-reader) {
+html:active-view-transition-type(design-detail-in):has(.ui-cinema) {
 	view-transition-name: none;
 }
 
 /* Where the reader stands or what went wrong, at the end or, narrow, on its own line under the title, as the iPhone's subtitle. */
-.ui-reader > .ui-bar > .ui-subtitle {
+.ui-cinema > .ui-bar > .ui-subtitle {
 	overflow: hidden;
-	color: var(--faint);
-	font: 400 0.75rem/1rem var(--font);
 	text-align: end;
 	text-overflow: ellipsis;
 	white-space: nowrap;
 }
 @media (width < 640px) {
-	.ui-reader > .ui-bar:has(> .ui-subtitle) {
+	.ui-cinema > .ui-bar:has(> .ui-subtitle) {
 		grid-template-columns: minmax(0, 1fr);
 		row-gap: 0;
 		height: auto;
-		padding-bottom: 8px;
+		padding-bottom: var(--space-8);
 	}
-	.ui-reader > .ui-bar > .ui-subtitle {
-		padding-inline: 8px;
+	.ui-cinema > .ui-bar > .ui-subtitle {
+		padding-inline: var(--space-8);
 		text-align: start;
 	}
 }
 
 /* Hidden, the bar including Back lets a tap through to the page, keeping the reading canvas chrome-free until hover, focus or middle tap. */
-.ui-reader > .ui-bar > :not([role='alert']) {
+.ui-cinema > .ui-bar::before,
+.ui-cinema > .ui-bar > :not([role='alert']) {
 	opacity: 0;
 	pointer-events: none;
 }
 
-/* Hover, focus or an alert, such as a save that failed, shows the whole line on the canvas, so the words never sit on a scan; with no pages to read, as while a chapter loads, after it failed, or at the next chapter's place in the strip until its pages come, the line stays. */
-.ui-reader > .ui-bar:is(:hover, :focus-within, :has([role='alert'])),
-.ui-reader:is([data-chrome], [data-pointed]) > .ui-bar,
-.ui-reader:is(:not(:has(.ui-strip)), :has(.ui-strip > :not([aria-hidden]) > .ui-page-status)) > .ui-bar {
-	background: var(--canvas);
-}
-
-.ui-reader > .ui-bar:is(:hover, :focus-within, :has([role='alert'])) > *,
-.ui-reader:is([data-chrome], [data-pointed]) > .ui-bar > *,
-.ui-reader:is(:not(:has(.ui-strip)), :has(.ui-strip > :not([aria-hidden]) > .ui-page-status)) > .ui-bar > * {
+.ui-cinema > .ui-bar:is(:hover, :focus-within, :has([role='alert']))::before,
+.ui-cinema:is([data-chrome], [data-pointed]) > .ui-bar::before,
+.ui-cinema:is(:not(:has(.app-strip)), :has(.app-strip > :not([aria-hidden]) > .app-page-status)) > .ui-bar::before,
+.ui-cinema > .ui-bar:is(:hover, :focus-within, :has([role='alert'])) > *,
+.ui-cinema:is([data-chrome], [data-pointed]) > .ui-bar > *,
+.ui-cinema:is(:not(:has(.app-strip)), :has(.app-strip > :not([aria-hidden]) > .app-page-status)) > .ui-bar > * {
 	opacity: 1;
 	pointer-events: auto;
 }
 
-.ui-reader-page {
+.app-reader-page {
 	display: grid;
 	position: relative;
 	flex: 1;
@@ -87,28 +69,12 @@ html:active-view-transition-type(design-detail-in):has(.ui-reader) {
 	min-width: 0;
 	min-height: 0;
 	overflow: hidden;
-	outline: none;
 	touch-action: pan-x pinch-zoom;
 	user-select: none;
 }
 
-.ui-reader-page:focus-visible {
-	outline: 2px solid var(--focus);
-	outline-offset: -2px;
-}
-
-/* Focus the reader was handed as it opened draws no ring over the pages, even as keys turn them; focus arriving by Tab draws it. */
-.ui-reader-page[data-handed]:focus-visible {
-	outline: none;
-}
-
-/* A click may leave the focus on what scrolls, which draws no ring either. */
-.ui-strip:focus-visible {
-	outline: none;
-}
-
 /* The strip scrolls right to left and snaps, a slot to a page or spread. */
-.ui-strip {
+.app-strip {
 	display: flex;
 	position: absolute;
 	inset: 0;
@@ -121,7 +87,7 @@ html:active-view-transition-type(design-detail-in):has(.ui-reader) {
 }
 
 /* Scrolled right to left, a strip that grows would move its own origin and throw a slide on its way off by as much, so it is as wide as it ever gets from the start. */
-.ui-strip::after {
+.app-strip::after {
 	content: '';
 	position: absolute;
 	inset: 0 0 auto auto;
@@ -130,7 +96,7 @@ html:active-view-transition-type(design-detail-in):has(.ui-reader) {
 	visibility: hidden;
 }
 
-.ui-strip > [data-turn] {
+.app-strip > [data-turn] {
 	flex: 0 0 100%;
 	position: relative;
 	direction: ltr;
@@ -138,59 +104,44 @@ html:active-view-transition-type(design-detail-in):has(.ui-reader) {
 	scroll-snap-stop: always;
 }
 
-.ui-strip > [data-turn] > :is(.ui-spinner, .ui-page-status) {
+.app-strip > [data-turn] > :is(.ui-spinner, .app-page-status) {
 	position: absolute;
 	inset: 0;
 	margin: auto;
 }
 
-/* From the first moment, as the page around it is empty. */
-.ui-strip .ui-spinner {
-	animation-delay: 0s;
-}
-
-.ui-page-status {
+.app-page-status {
+	gap: var(--space-8);
 	display: grid;
 	align-content: center;
 	justify-items: center;
-	gap: 8px;
-	color: var(--muted);
-	font: 400 0.75rem/1rem var(--font);
 	text-align: center;
 }
 
-.ui-page-status[data-tone='error'] > .ui-icon {
-	color: var(--error);
-}
-
-.ui-page-status[data-tone='progress'] > .ui-icon {
-	color: var(--ink);
-}
-
-/* A slot's pages: alone across both tracks, or a spread on the tracks its `--spread-columns` gives. */
-.ui-paper {
-	--reader-seam: 0px;
+/* A slot's pages: alone across both tracks, or a spread on the tracks its `--layout-spread-columns` gives. */
+.app-paper {
+	--layout-reader-seam: 0px;
 	display: grid;
 	position: absolute;
 	inset: 0;
-	grid-template-columns: var(--spread-columns, minmax(0, 1fr) minmax(0, 1fr));
+	grid-template-columns: var(--layout-spread-columns, minmax(0, 1fr) minmax(0, 1fr));
 	grid-template-rows: minmax(0, 1fr);
 	justify-content: center;
-	column-gap: var(--reader-seam);
+	column-gap: var(--layout-reader-seam);
 	pointer-events: none;
 }
 
-.ui-paper[data-held] {
+.app-paper[data-held] {
 	visibility: hidden;
 }
 
 @media (horizontal-viewport-segments: 2) {
-	.ui-paper {
-		--reader-seam: calc(env(viewport-segment-left 1 0) - env(viewport-segment-right 0 0));
+	.app-paper {
+		--layout-reader-seam: calc(env(viewport-segment-left 1 0) - env(viewport-segment-right 0 0));
 	}
 }
 
-.ui-leaf {
+.app-leaf {
 	display: grid;
 	position: relative;
 	grid-row: 1;
@@ -201,23 +152,23 @@ html:active-view-transition-type(design-detail-in):has(.ui-reader) {
 	container-type: size;
 }
 
-.ui-leaf[hidden] {
+.app-leaf[hidden] {
 	display: none;
 }
 
-.ui-leaf[data-side='single'] {
+.app-leaf[data-side='single'] {
 	grid-column: 1 / -1;
 }
 
-.ui-leaf[data-side='left'] {
+.app-leaf[data-side='left'] {
 	grid-column: 1;
 }
 
-.ui-leaf[data-side='right'] {
+.app-leaf[data-side='right'] {
 	grid-column: 2;
 }
 
-.ui-leaf img {
+.app-leaf img {
 	position: absolute;
 	inset: 0;
 	width: 100%;
@@ -225,10 +176,10 @@ html:active-view-transition-type(design-detail-in):has(.ui-reader) {
 	object-fit: contain;
 }
 
-.ui-leaf[data-side='left'] img {
+.app-leaf[data-side='left'] img {
 	object-position: right center;
 }
 
-.ui-leaf[data-side='right'] img {
+.app-leaf[data-side='right'] img {
 	object-position: left center;
 }

@@ -1,5 +1,31 @@
 import SwiftUI
 
+// A feed owns one layout. Scrolling reads it; a new width invalidates both halves together.
+@MainActor
+final class PictureLayout {
+  let shape: TileShape
+  private let count: Int
+  private var width: CGFloat?
+  private var whole, rest: TileGrid?
+
+  init(shape: TileShape, count: Int) {
+    self.shape = shape
+    self.count = count
+  }
+
+  func grid(width: CGFloat, tabletop: Bool) -> TileGrid? {
+    guard count > 0 else { return nil }
+    if self.width != width {
+      self.width = width
+      whole = TileGrid(shape, tiles: count, width: width)
+      rest = nil
+    }
+    guard tabletop else { return whole }
+    if rest == nil { rest = whole?.rest(width: width) }
+    return rest
+  }
+}
+
 // Where each tile stands, worked out rather than measured, so a place in it is the same place at another width.
 struct TileGrid: Equatable {
   // A tile, and how far into it.
@@ -23,7 +49,7 @@ struct TileGrid: Equatable {
   // How each stands in its frame where that is not the whole of it.
   let panels: [TileShape.Panel]
 
-  var height: CGFloat { frames.map(\.maxY).max() ?? 0 }
+  let height: CGFloat
 
   init(_ shape: TileShape, tiles: Int, width: CGFloat) {
     // A manga page, about a phone wide for each of its slabs.
@@ -31,6 +57,7 @@ struct TileGrid: Equatable {
       gap = 0
       panels = Array(page.panels.prefix(tiles))
       frames = panels.map { CGRect(x: $0.box.x * width, y: $0.box.y * width, width: $0.box.width * width, height: $0.box.height * width) }
+      height = frames.map(\.maxY).max() ?? 0
       return
     }
     // Each picture in its own shape, about as many columns as make a tile 140 points wide.
@@ -46,11 +73,13 @@ struct TileGrid: Equatable {
         x: CGFloat($0.column) * (side + gap), y: $0.top * side,
         width: CGFloat($0.span) * (side + gap) - gap, height: $0.height * side)
     }
+    height = frames.map(\.maxY).max() ?? 0
   }
 
   private init(gap: CGFloat, frames: [CGRect], panels: [TileShape.Panel]) {
     self.gap = gap
     self.frames = frames
+    height = frames.map(\.maxY).max() ?? 0
     self.panels = panels
   }
 

@@ -194,7 +194,7 @@ it('keeps the hours of a failure red once it is solved', () => {
 	)
 })
 
-it('keeps idle walls equal across ticks within the same hour', () => {
+it('keeps idle walls equal across ticks within the same displayed minute', () => {
 	const frame = {
 		counted: [],
 		cutoff: DateTime.makeUnsafe(0),
@@ -207,10 +207,29 @@ it('keeps idle walls equal across ticks within the same hour', () => {
 			Wall.make({tiles: Array.map(appsOf(frame, {incidents: [], routes: []}, NOW), Struct.get('tile'))}),
 			Wall.make({
 				tiles: Array.map(
-					appsOf(frame, {incidents: [], routes: []}, DateTime.add(NOW, {minutes: 1})),
+					appsOf(
+						{...frame, cutoff: DateTime.add(frame.cutoff, {seconds: 24})},
+						{incidents: [], routes: []},
+						DateTime.add(NOW, {seconds: 24})
+					),
 					Struct.get('tile')
 				)
 			})
 		)
 	)
+})
+
+it('labels the first and last slots from the same cutoff as their runs', () => {
+	const cutoff = DateTime.makeUnsafe(47 * 60_000)
+	const hours = pipe(
+		appsOf(
+			{counted: [], cutoff, uses: [use('read', 12, 20, 1)], usual: {}},
+			{incidents: [], routes: []},
+			DateTime.add(cutoff, {hours: 24})
+		),
+		Array.findFirst(found => found.app === 'stash'),
+		Option.getOrThrow
+	).tile.hours
+	assert.deepStrictEqual(hours[0]?.at, Option.some(cutoff))
+	assert.deepStrictEqual(hours[23]?.at, Option.some(DateTime.add(cutoff, {hours: 23})))
 })

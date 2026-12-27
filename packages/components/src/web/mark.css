@@ -73,7 +73,7 @@ img[data-pixel] {
 	object-fit: cover;
 }
 
-.ui-lightbox-frames img,
+.ui-thumbnail img,
 .ui-tile-cover > img {
 	position: absolute;
 	inset: 0;
