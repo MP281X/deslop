@@ -136,6 +136,16 @@ it.effect(
 			Array.findFirst((yield* observer.latest).visitors, visitor => visitor.id === first.own),
 			Option.some(Visitor.make({color: '#d0a215', id: first.own, isDrawn: true, name: 'Guest-a3b4c5', x: 0.2, y: 0.3}))
 		)
+		// A new move made before another tab could join does move the shared cursor.
+		const third = yield* tab(
+			presence,
+			GUEST,
+			3,
+			JoinVisitor.make({at: Option.some(MoveVisitor.make({x: 0.6, y: 0.1})), color: join.color, watch: true})
+		)
+		yield* publish
+		yield* observer.until(at(first.own, 0.6, 0.1))
+		yield* Fiber.interrupt(third.fiber)
 		yield* Fiber.interrupt(first.fiber)
 		yield* presence.move(MoveVisitor.make({x: 0.7, y: 0.7}), 2)
 		yield* publish

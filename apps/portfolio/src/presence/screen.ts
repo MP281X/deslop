@@ -25,29 +25,50 @@ import {PACE, PREFERRED, Color, JoinVisitor, MoveVisitor, PresenceRpcs, Scene, V
 
 import {CommitTrail} from '#commits/shared.ts'
 
+// The latest unsent point, shared by successive attempts to join.
+export const ownCursorAtom = Atom.keepAlive(Atom.make(Option.none<MoveVisitor>()))
+
 // The join's scenes, and from the first of them on every meaningful move of the cursor. A join carries the position it starts at.
 export function withMoves<A, E, R, E2, R2>(
-	join: Stream.Stream<A, E, R>,
-	moves: Stream.Stream<Option.Option<MoveVisitor>>,
-	send: (move: MoveVisitor) => Effect.Effect<void, E2, R2>,
-	at: Option.Option<MoveVisitor>
+	registry: AtomRegistry.AtomRegistry,
+	join: (at: Option.Option<MoveVisitor>) => Stream.Stream<A, E, R>,
+	send: (move: MoveVisitor) => Effect.Effect<void, E2, R2>
 ) {
+	// Forget only a point the room accepted. A failed join leaves it for the next attempt,
+	// and a late acknowledgement must never clear a newer move.
+	function accepted(point: MoveVisitor) {
+		return Effect.sync(() => {
+			if (Option.exists(registry.get(ownCursorAtom), current => current === point)) {
+				registry.set(ownCursorAtom, Option.none())
+			}
+		})
+	}
 	return Stream.unwrap(
 		Effect.map(Deferred.make<void>(), joined => {
-			const sent = moves.pipe(
-				Stream.dropWhile(move => move === at),
+			const at = registry.get(ownCursorAtom)
+			const sent = AtomRegistry.toStream(registry, ownCursorAtom).pipe(
 				Stream.filterMap(Filter.fromPredicateOption(Function.identity)),
 				Stream.changesWith((previous, next) => !MoveVisitor.isMeaningful(previous, next)),
 				Stream.buffer({capacity: 1, strategy: 'sliding'}),
 				// Each move leaves as it is read, and the next waits for its turn unread, so none is stale when it leaves.
 				Stream.flatMap(move => Stream.concat(Stream.succeed(move), Stream.fromEffectDrain(Effect.sleep(PACE.spacing)))),
 				Stream.mapEffect(
-					move => Effect.ignore(send(move), {log: 'Debug', message: 'The cursor move did not reach the room'}),
+					move =>
+						send(move).pipe(
+							Effect.andThen(accepted(move)),
+							Effect.ignore({log: 'Debug', message: 'The cursor move did not reach the room'})
+						),
 					{concurrency: PACE.underway, unordered: true}
 				)
 			)
-			return join.pipe(
-				Stream.onFirst(() => Deferred.succeed(joined, undefined)),
+			return join(at).pipe(
+				Stream.onFirst(() =>
+					pipe(
+						at,
+						Option.match({onNone: () => Effect.void, onSome: accepted}),
+						Effect.andThen(Deferred.succeed(joined, undefined))
+					)
+				),
 				Stream.drainFork(joined.pipe(Deferred.await, Effect.as(sent), Stream.unwrap))
 			)
 		})
@@ -69,9 +90,6 @@ export const ownColorAtom = Atom.keepAlive(
 	)
 )
 
-// Changes only with this tab's pointer: a tab joining for a guest already present must not move the shared cursor.
-export const ownCursorAtom = Atom.keepAlive(Atom.make(Option.none<MoveVisitor>()))
-
 class Room extends Query.StreamService<Room>()('Portfolio/Room', {
 	error: UiRpc.schemas({group: PresenceRpcs, tag: 'presence.join'}).error,
 	success: Scene
@@ -80,22 +98,12 @@ class Room extends Query.StreamService<Room>()('Portfolio/Room', {
 // The room stays joined regardless of motion preferences or tab visibility: the profile with its cursor, the printable CV without one.
 function scenesFor(get: Atom.AtomContext, options: {readonly watch: boolean}) {
 	const subscription = Effect.map(RpcClient, call => {
-		const clear = Effect.sync(() => get.set(ownCursorAtom, Option.none()))
-
-		const scenes = Stream.suspend(() => {
-			const at = get.once(ownCursorAtom)
-			const join = call('presence.join', JoinVisitor.make({at, color: get.once(ownColorAtom), watch: options.watch}))
-			if (!options.watch) return join
-			return Stream.ensuring(
-				withMoves(
-					join,
-					AtomRegistry.toStream(get.registry, ownCursorAtom),
-					cursor => call('presence.move', cursor),
-					at
-				),
-				clear
-			)
-		})
+		function join(at: Option.Option<MoveVisitor>) {
+			return call('presence.join', JoinVisitor.make({at, color: get.once(ownColorAtom), watch: options.watch}))
+		}
+		const scenes = options.watch
+			? withMoves(get.registry, join, cursor => call('presence.move', cursor))
+			: join(Option.none())
 		return () => pipe(scenes, UiRpc.wrapStream, liveStream(Room.peek({})))
 	})
 	return watchQuery(Room.changes({}), Room.invalidate({}), Function.constFalse).pipe(
