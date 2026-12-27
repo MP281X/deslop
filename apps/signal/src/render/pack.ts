@@ -1,5 +1,5 @@
 // Block spatial binning and facade pigment-run packing (lab/style/walk/pack.js).
-import {Array, MutableHashMap, MutableRef, Number, Option, Predicate, Result, Schema, pipe} from 'effect'
+import {Array, MutableHashMap, MutableRef, Number, Option, Predicate, Result, pipe} from 'effect'
 
 import {atNum, forRange} from '#rules/math.ts'
 import type {Vec3} from '#rules/math.ts'
@@ -7,9 +7,6 @@ import type {Vec3} from '#rules/math.ts'
 const WALL_KINDS: readonly number[] = [20, 21, 22, 25, 27, 32]
 const SLAB_KINDS: readonly number[] = [2, 38, 23, 7, 29, 40]
 const RIM_KINDS: readonly number[] = [24, 35, 36, 28]
-
-type BucketId = typeof BucketId.Type
-const BucketId = Schema.Literals([0, 1, 2, 3, 4])
 
 export type BlockModel = {
 	readonly edges: Float32Array<ArrayBuffer>
@@ -275,7 +272,7 @@ function collectInstanceEdges(options: {
 	readonly rule: number
 	readonly shape: BlockShapeInfo
 	readonly strokes: number[]
-	readonly team: (id: BucketId, bytes: number, type: number, mesh: number) => number
+	readonly team: (id: number, bytes: number, type: number, mesh: number) => number
 }) {
 	const sizeX = Math.hypot(
 		options.instances[options.i] ?? 0,
@@ -400,7 +397,7 @@ export function prepareCells(
 	const buckets = [colour, actors, reflection, rims, edges] as const
 	const shapeCount = Number.max(1, shapes.length)
 
-	function team(id: BucketId, bytes: number, type: number, mesh: number) {
+	function team(id: number, bytes: number, type: number, mesh: number) {
 		// Use the full mesh table so reflected high IDs never alias low-ID rims (lab/kept/89-renderer/pack.js).
 		const key = (id * shapeCount + mesh) * 16 + type
 		return pipe(
@@ -420,7 +417,7 @@ export function prepareCells(
 						type
 					}
 					const bucket = buckets[id]
-					bucket[bucket.length] = slot
+					if (Predicate.isNotUndefined(bucket)) bucket[bucket.length] = slot
 					MutableHashMap.set(groups, key, slot)
 					return slot.pos
 				},

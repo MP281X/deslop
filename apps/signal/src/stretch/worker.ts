@@ -1,4 +1,5 @@
 // Module worker that builds stretches and encodes ASTC-4x4 terrain sheets off the main thread (lab/light/stretch-worker.js).
+// Fetches nothing itself: press.wasm bytes arrive with the first sheet job so no HTTP client enters the worker bundle.
 import {
 	Array,
 	Cause,
@@ -10,39 +11,52 @@ import {
 	Number,
 	Option,
 	Predicate,
-	Schema,
 	Stream,
 	Struct,
 	pipe
 } from 'effect'
 
-import {FetchHttpClient, HttpClientRequest, HttpClientResponse} from 'effect/http'
-
-import {fetchDecoded} from '@deslop/runtime/shared/fetch'
-
-import {StretchWorkerResponse, encodeStretchForWorker} from './spec.ts'
-import type {StretchBuildResult, StretchWorkerRequest} from './spec.ts'
+import {WorkerKind, encodeStretchForWorker} from './spec.ts'
+import type {StretchBuildResult, StretchWorkerRequest, StretchWorkerResponseEncoded} from './spec.ts'
 import {buildTestStretch} from './terrain.ts'
 
 import {packMarks} from '#render/pack.ts'
+import {isBlockLayer} from '#render/streams.ts'
 import {forRange} from '#rules/math.ts'
 
 const nowMs = Effect.map(Clock.monotonicTimeNanos, nanos => Duration.toMillis(Duration.nanos(nanos)))
 
-// Exports of press.wasm (compiled from press.c / lab/light/src/light.c).
-class PressExports extends Schema.Class<PressExports, {readonly brand: unique symbol}>('signal/PressExports')({
-	astc: Schema.declare(
-		(value): value is (src: number, w: number, h: number, y0: number, y1: number, dst: number) => void =>
-			Predicate.isFunction(value)
-	),
-	drop: Schema.declare((value): value is (mark: number) => void => Predicate.isFunction(value)),
-	get: Schema.declare((value): value is (bytes: number) => number => Predicate.isFunction(value)),
-	half: Schema.declare((value): value is (src: number, w: number, h: number, dst: number) => void =>
-		Predicate.isFunction(value)
-	),
-	mark: Schema.declare((value): value is () => number => Predicate.isFunction(value)),
-	memory: Schema.instanceOf(WebAssembly.Memory)
-}) {}
+class PressError {
+	readonly _tag = 'PressError'
+	readonly message: string
+	constructor(options: {readonly message: string}) {
+		this.message = options.message
+	}
+}
+
+type PressExports = {
+	readonly astc: (src: number, w: number, h: number, y0: number, y1: number, dst: number) => void
+	readonly drop: (mark: number) => void
+	readonly get: (bytes: number) => number
+	readonly half: (src: number, w: number, h: number, dst: number) => void
+	readonly mark: () => number
+	readonly memory: WebAssembly.Memory
+}
+
+function isPressExports(exports: WebAssembly.Exports): exports is WebAssembly.Exports & PressExports {
+	return (
+		Predicate.isFunction(exports['astc']) &&
+		Predicate.isFunction(exports['drop']) &&
+		Predicate.isFunction(exports['get']) &&
+		Predicate.isFunction(exports['half']) &&
+		Predicate.isFunction(exports['mark']) &&
+		exports['memory'] instanceof WebAssembly.Memory
+	)
+}
+
+function readPressExports(exports: WebAssembly.Exports) {
+	return isPressExports(exports) ? Option.some(exports) : Option.none<PressExports>()
+}
 
 function collectBuffers(result: StretchBuildResult) {
 	const seen = Array.empty<ArrayBuffer>()
@@ -50,7 +64,7 @@ function collectBuffers(result: StretchBuildResult) {
 		if (buf instanceof ArrayBuffer && !Array.contains(seen, buf)) seen[seen.length] = buf
 	}
 	for (const layer of result.body.layers) {
-		if (layer.kind === 'block') {
+		if (isBlockLayer(layer)) {
 			add(layer.instances.buffer)
 			add(layer.chunks)
 			Option.map(layer.poses, p => {
@@ -74,38 +88,47 @@ function collectBuffers(result: StretchBuildResult) {
 
 const cachedPress = MutableRef.make(Option.none<PressExports>())
 
-const loadPress = Effect.fnUntraced(function* (wasmUrl: string) {
-	const bytes = yield* fetchDecoded(
-		HttpClientRequest.get(wasmUrl),
-		response => Effect.flatMap(HttpClientResponse.filterStatusOk(response), ok => ok.arrayBuffer),
-		'10 seconds'
+const loadPress = Effect.fnUntraced(function* (wasmBytes: Option.Option<ArrayBuffer>) {
+	const bytes = yield* pipe(
+		wasmBytes,
+		Effect.fromOption,
+		Effect.mapError(() => new PressError({message: 'press.wasm bytes were not provided to the stretch worker'}))
 	)
-	const instantiated = yield* Effect.promise(() => WebAssembly.instantiate(bytes))
-	const decoded = yield* Schema.decodeUnknownEffect(PressExports)(instantiated.instance.exports)
+	const decoded = yield* pipe(
+		readPressExports((yield* Effect.promise(() => WebAssembly.instantiate(bytes))).instance.exports),
+		Effect.fromOption,
+		Effect.mapError(() => new PressError({message: 'press.wasm exports did not match expected layout'}))
+	)
 	cachedPress.current = Option.some(decoded)
 	return decoded
 })
 
 const handleWorkerMessage = Effect.fnUntraced(function* (request: StretchWorkerRequest) {
 	const started = yield* nowMs
-	if (Predicate.isTagged(request, 'Land')) {
+	if (request.kind === WorkerKind.Land && Predicate.hasProperty(request, 'recipe')) {
 		const built = buildTestStretch(request.recipe)
 		for (const layer of built.body.layers) {
-			if (layer.kind === 'block' && Option.isNone(layer.marks)) {
+			if (isBlockLayer(layer) && Option.isNone(layer.marks)) {
 				layer.marks = Option.some(packMarks(layer))
 			}
 		}
 		const elapsed = (yield* nowMs) - started
 		const transfer = collectBuffers(built)
-		postMessage(
-			StretchWorkerResponse.cases.LandResult.make({id: request.id, ms: elapsed, result: encodeStretchForWorker(built)}),
-			{transfer}
-		)
+		const response: StretchWorkerResponseEncoded = {
+			bad: undefined,
+			id: request.id,
+			kind: WorkerKind.Land,
+			land: encodeStretchForWorker(built),
+			ms: elapsed,
+			sheet: undefined
+		}
+		postMessage(response, {transfer})
 		return
 	}
+	if (!Predicate.hasProperty(request, 'name')) return
 
 	const press = yield* Option.match(cachedPress.current, {
-		onNone: () => loadPress(request.wasmUrl),
+		onNone: () => loadPress(Option.fromUndefinedOr(request.wasmBytes)),
 		onSome: Effect.succeed
 	})
 
@@ -148,10 +171,15 @@ const handleWorkerMessage = Effect.fnUntraced(function* (request: StretchWorkerR
 	})
 	press.drop(top)
 	const elapsed = (yield* nowMs) - started
-	postMessage(
-		StretchWorkerResponse.cases.SheetResult.make({id: request.id, ms: elapsed, result: {h: height, mips, w: width}}),
-		{transfer: Array.map(mips, Struct.get('buffer'))}
-	)
+	const response: StretchWorkerResponseEncoded = {
+		bad: undefined,
+		id: request.id,
+		kind: WorkerKind.Sheet,
+		land: undefined,
+		ms: elapsed,
+		sheet: {h: height, mips, w: width}
+	}
+	postMessage(response, {transfer: Array.map(mips, Struct.get('buffer'))})
 })
 
 const runWorkerEvent = Effect.fnUntraced(function* (event: MessageEvent<StretchWorkerRequest>) {
@@ -159,7 +187,15 @@ const runWorkerEvent = Effect.fnUntraced(function* (event: MessageEvent<StretchW
 		Effect.tapCause(cause => Effect.logWarning('Stretch worker job failed', cause)),
 		Effect.catchCause(cause =>
 			Effect.sync(() => {
-				postMessage(StretchWorkerResponse.cases.Failed.make({bad: Cause.pretty(cause), id: event.data.id, ms: 0}))
+				const failed: StretchWorkerResponseEncoded = {
+					bad: Cause.pretty(cause),
+					id: event.data.id,
+					kind: WorkerKind.Failed,
+					land: undefined,
+					ms: 0,
+					sheet: undefined
+				}
+				postMessage(failed)
 			})
 		)
 	)
@@ -170,7 +206,6 @@ pipe(
 	Layer.effectDiscard(
 		Stream.runForEach(Stream.fromEventListener<MessageEvent<StretchWorkerRequest>>(self, 'message'), runWorkerEvent)
 	),
-	Layer.provide(FetchHttpClient.layer),
 	Layer.launch,
 	Effect.runFork
 )

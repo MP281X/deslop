@@ -1,5 +1,5 @@
 // Compute-skinned WebGPU figure renderer (lab/cast/figure.js), supporting N named figure slots.
-import {Array, Effect, MutableRef, Number, Option, Predicate, Schema} from 'effect'
+import {Array, Effect, MutableRef, Number, Option, Predicate} from 'effect'
 
 import paintShader from './cast-paint.wgsl?raw'
 import shadowShader from './cast-shadow.wgsl?raw'
@@ -25,21 +25,9 @@ export const CAST_TONES = new Float32Array([
 	0.148, 0.142, 0
 ])
 
-export type FigureArtFormat = typeof FigureArtFormat.Type
-export const FigureArtFormat = Schema.Literals(['astc-6x6-unorm', 'rgba8unorm'])
-
-export type FigureKind = typeof FigureKind.Type
-export const FigureKind = Schema.Literals(['foe', 'hero'])
-
-type PipeCull = typeof PipeCull.Type
-const PipeCull = Schema.Literals(['back', 'front', 'none'])
-
-type PipeTopology = typeof PipeTopology.Type
-const PipeTopology = Schema.Literals(['triangle-list', 'triangle-strip'])
-
 export type FigureAsset = {
 	readonly artBytes: Uint8Array<ArrayBuffer>
-	readonly artFormat: FigureArtFormat
+	readonly artFormat: GPUTextureFormat
 	readonly artHeight: number
 	readonly artLevels: number
 	readonly artWidth: number
@@ -47,7 +35,7 @@ export type FigureAsset = {
 	readonly hoodRest: Option.Option<readonly number[]>
 	readonly index: Uint8Array<ArrayBuffer>
 	readonly indexCount: number
-	readonly kind: FigureKind
+	readonly kind: string
 	readonly name: string
 	readonly strokeCount: number
 	readonly strokes: Uint8Array<ArrayBuffer>
@@ -189,11 +177,11 @@ export const createCast = Effect.fn('Render.createCast')(function* (options: {
 		readonly blend?: typeof over
 		readonly buffers: GPUVertexBufferLayout[]
 		readonly count?: number
-		readonly cullMode?: PipeCull
+		readonly cullMode?: GPUCullMode
 		readonly fs?: string
 		readonly layout: GPUPipelineLayout
 		readonly module: GPUShaderModule
-		readonly topology?: PipeTopology
+		readonly topology?: GPUPrimitiveTopology
 		readonly vs: string
 	}) {
 		const target: GPUColorTargetState = Predicate.isNotUndefined(spec.blend)

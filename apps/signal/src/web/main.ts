@@ -1,16 +1,19 @@
 // Piece 1 entry: opening + sitting states, WebGPU renderer, first 40 m stretch and local running.
 // Piece 2 (#lobby/friends.ts) loads dynamically right after the first picture.
-import {Cause, Effect, FiberSet, Layer, MutableRef, Option, Predicate, Schema} from 'effect'
+import {Cause, Effect, FiberSet, Layer, MutableRef, Option, Predicate} from 'effect'
 
 import {startOpening} from '#stage/opening.ts'
 import {playGame} from '#stage/play.ts'
 import type {FriendsSession} from '#stage/play.ts'
 import {StartTracker, markStartPhase} from '#stage/start-record.ts'
 
-class FriendsBundleError extends Schema.TaggedError<FriendsBundleError, {readonly brand: unique symbol}>()(
-	'FriendsBundleError',
-	{cause: Schema.Unknown}
-) {}
+class FriendsBundleError {
+	readonly _tag = 'FriendsBundleError'
+	readonly cause: unknown
+	constructor(options: {readonly cause: unknown}) {
+		this.cause = options.cause
+	}
+}
 
 Effect.gen(function* () {
 	const tracker = new StartTracker()
@@ -38,7 +41,7 @@ Effect.gen(function* () {
 				const entryPath = new URL(import.meta.url).pathname
 				runAsync(
 					Effect.tryPromise({
-						catch: cause => FriendsBundleError.make({cause}),
+						catch: cause => new FriendsBundleError({cause}),
 						try: () => import('#stage/friends.ts')
 					}).pipe(
 						Effect.flatMap(mod =>

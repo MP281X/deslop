@@ -1,7 +1,7 @@
 // Piece 2 (dynamically loaded after first picture): one-lobby RPC transport, fight sound and startup telemetry.
 import {Array, Effect, Function, Layer, Option, Stream, String, Struct, pipe} from 'effect'
 
-import {FetchHttpClient, HttpClientRequest} from 'effect/http'
+import {FetchHttpClient, HttpClientRequest, HttpClientResponse} from 'effect/http'
 
 import {fetchDecoded, okText} from '@deslop/runtime/shared/fetch'
 
@@ -13,6 +13,7 @@ import {createTestLand} from '#rules/land.ts'
 import {Game, StandInMany} from '#rules/simulation.ts'
 import {FRIENDS} from '#rules/wire.ts'
 import {FightSound} from '#sound/fight.ts'
+import {StretchError} from '#stretch/loader.ts'
 
 function moveLabel(move: number) {
 	if (move === 3) return 'heavy'
@@ -54,12 +55,23 @@ export const startFriends = Effect.fn('Lobby.startFriends')(function* (
 	addEventListener('pageshow', recoverAudio)
 	addEventListener('focus', recoverAudio)
 
+	const httpServices = yield* Layer.build(FetchHttpClient.layer)
 	onReady({
 		feel(feeling) {
 			link.feel(Feeling.make(feeling))
 		},
 		frame(listener) {
 			sound.frame(listener)
+		},
+		loadPressWasm(url) {
+			return fetchDecoded(
+				HttpClientRequest.get(url),
+				response => Effect.flatMap(HttpClientResponse.filterStatusOk(response), ok => ok.arrayBuffer),
+				'10 seconds'
+			).pipe(
+				Effect.mapError(cause => new StretchError({cause, message: 'press.wasm download failed'})),
+				Effect.provide(httpServices)
+			)
 		},
 		people() {
 			return Option.match(link.phone, {
@@ -91,6 +103,5 @@ export const startFriends = Effect.fn('Lobby.startFriends')(function* (
 		}),
 		Effect.ignore({log: 'Debug', message: 'The server is not back yet'})
 	)
-	const httpServices = yield* Layer.build(FetchHttpClient.layer)
 	yield* Effect.provide(link.play(LobbyClient.layer, isSeen, renew), httpServices)
 })

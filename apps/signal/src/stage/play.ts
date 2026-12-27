@@ -27,7 +27,7 @@ import {clamp} from '#rules/math.ts'
 import {Game, StandInMany} from '#rules/simulation.ts'
 import {HZ, Word, emptyInput} from '#rules/wire.ts'
 import type {ActorInput} from '#rules/wire.ts'
-import {StretchLoader, createWorkerBackend} from '#stretch/loader.ts'
+import {StretchError, StretchLoader, createWorkerBackend} from '#stretch/loader.ts'
 import type {StretchSpec} from '#stretch/spec.ts'
 
 const DEFAULT_STRETCHES: readonly StretchSpec[] = [
@@ -53,6 +53,7 @@ export type FeelingSnapshot = {
 export type FriendsSession = {
 	readonly feel: (feeling: FeelingSnapshot) => void
 	readonly frame: (listener: {readonly x: number; readonly y: number; readonly yaw: number; readonly z: number}) => void
+	readonly loadPressWasm: (url: string) => Effect.Effect<ArrayBuffer, StretchError>
 	readonly people: () => number
 	readonly reportStart: (record: StartRecordSnapshot) => void
 	readonly tick: (
@@ -244,7 +245,14 @@ export const playGame = Effect.fn('Stage.playGame')(function* (options: PlayOpti
 		options.tracker.noteGpu()
 		markStartPhase('gpu:ready')
 		options.opening.progress(0.45)
-		const backend = createWorkerBackend()
+		const backend = createWorkerBackend({
+			loadPressWasm: url =>
+				Option.match(options.friends.current, {
+					onNone: () =>
+						Effect.fail(new StretchError({cause: undefined, message: 'press.wasm loader unavailable before Piece 2'})),
+					onSome: session => session.loadPressWasm(url)
+				})
+		})
 		const loader = new StretchLoader({
 			backend,
 			list: DEFAULT_STRETCHES,

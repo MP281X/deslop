@@ -5,46 +5,42 @@ import {
 	Effect,
 	Fiber,
 	Function,
-	Match,
 	MutableHashMap,
 	MutableRef,
 	Number,
 	Option,
 	Predicate,
 	Result,
-	Schema,
 	Semaphore,
 	Tuple,
 	pipe
 } from 'effect'
 
 import pressWasmUrl from './press.wasm?url'
-import {AHEAD_STRETCHES, PIECE_BYTES, StretchWorkerRequest, decodeStretchFromWorker} from './spec.ts'
+import {AHEAD_STRETCHES, PIECE_BYTES, WorkerKind, decodeStretchFromWorker} from './spec.ts'
 import type {
 	SheetMipResult,
 	StretchBuildResult,
 	StretchExtra,
 	StretchSpec,
 	StretchUploadTarget,
-	StretchWorkerResponse
+	StretchWorkerRequest,
+	StretchWorkerResponseEncoded
 } from './spec.ts'
 
 import {forRange} from '#rules/math.ts'
 
-export class StretchError extends Schema.TaggedError<StretchError, {readonly brand: unique symbol}>()('StretchError', {
-	cause: Schema.Unknown,
-	message: Schema.String
-}) {}
-
-export type StretchState = typeof StretchState.Type
-const StretchState = Schema.Literals(['away', 'coming', 'here', 'loading'])
-
-export type StretchEntry = {
-	extra: Option.Option<StretchExtra>
-	is: StretchState
-	readonly spec: StretchSpec
-	turn: number
+export class StretchError {
+	readonly _tag = 'StretchError'
+	readonly cause: unknown
+	readonly message: string
+	constructor(options: {readonly cause: unknown; readonly message: string}) {
+		this.cause = options.cause
+		this.message = options.message
+	}
 }
+
+export type StretchEntry = {extra: Option.Option<StretchExtra>; is: string; readonly spec: StretchSpec; turn: number}
 
 type UploadJob = {
 	readonly end: Option.Option<() => void>
@@ -72,16 +68,16 @@ export type StretchLoaderOptions = {
 
 function makeSerialWorker() {
 	const worker = new Worker(new URL('worker.ts', import.meta.url), {type: 'module'})
-	const open = MutableHashMap.empty<number, Deferred.Deferred<StretchWorkerResponse, StretchError>>()
+	const open = MutableHashMap.empty<number, Deferred.Deferred<StretchWorkerResponseEncoded, StretchError>>()
 	const nextId = MutableRef.make(0)
-	worker.addEventListener('message', (event: MessageEvent<StretchWorkerResponse>) => {
+	worker.addEventListener('message', (event: MessageEvent<StretchWorkerResponseEncoded>) => {
 		const deferred = MutableHashMap.get(open, event.data.id)
 		MutableHashMap.remove(open, event.data.id)
 		Option.map(deferred, target => {
-			if (Predicate.isTagged(event.data, 'Failed')) {
+			if (event.data.kind === WorkerKind.Failed) {
 				Deferred.doneUnsafe(
 					target,
-					Effect.fail(StretchError.make({cause: event.data.bad, message: 'Stretch worker failed'}))
+					Effect.fail(new StretchError({cause: event.data.bad, message: 'Stretch worker failed'}))
 				)
 			} else {
 				Deferred.doneUnsafe(target, Effect.succeed(event.data))
@@ -90,10 +86,7 @@ function makeSerialWorker() {
 	})
 	worker.addEventListener('error', event => {
 		for (const deferred of MutableHashMap.values(open)) {
-			Deferred.doneUnsafe(
-				deferred,
-				Effect.fail(StretchError.make({cause: event.message, message: 'Stretch worker crashed'}))
-			)
+			Deferred.doneUnsafe(deferred, Effect.fail(new StretchError({cause: event, message: 'Stretch worker crashed'})))
 		}
 		MutableHashMap.clear(open)
 	})
@@ -102,14 +95,13 @@ function makeSerialWorker() {
 		destroy() {
 			worker.terminate()
 		},
-		send(makeRequest: (id: number) => StretchWorkerRequest) {
+		send(makeRequest: (id: number) => StretchWorkerRequest, transfer: readonly Transferable[] = Array.empty()) {
 			return semaphore.withPermits(1)(
 				Effect.gen(function* () {
 					MutableRef.increment(nextId)
-					const deferred = yield* Deferred.make<StretchWorkerResponse, StretchError>()
+					const deferred = yield* Deferred.make<StretchWorkerResponseEncoded, StretchError>()
 					MutableHashMap.set(open, nextId.current, deferred)
-					// oxlint-disable-next-line unicorn/require-post-message-target-origin -- Dedicated Worker.postMessage has no targetOrigin argument.
-					worker.postMessage(makeRequest(nextId.current))
+					worker.postMessage(makeRequest(nextId.current), {transfer: [...transfer]})
 					return yield* Deferred.await(deferred)
 				})
 			)
@@ -117,21 +109,21 @@ function makeSerialWorker() {
 	}
 }
 
-export function createWorkerBackend(): StretchBackend {
+export type WorkerBackendOptions = {readonly loadPressWasm?: (url: string) => Effect.Effect<ArrayBuffer, StretchError>}
+
+export function createWorkerBackend(options: WorkerBackendOptions = {}): StretchBackend {
 	const landWorker = makeSerialWorker()
 	const sheetWorker = MutableRef.make(Option.none<ReturnType<typeof makeSerialWorker>>())
+	const wasmSent = MutableRef.make(false)
 
 	return {
 		buildStretch(spec) {
 			return Effect.flatMap(
-				landWorker.send(id => StretchWorkerRequest.cases.Land.make({builder: spec.builder, id, recipe: spec.recipe})),
+				landWorker.send(id => ({builder: spec.builder, id, kind: WorkerKind.Land, recipe: spec.recipe})),
 				response =>
-					Match.valueTags(response, {
-						Failed: failed => Effect.fail(StretchError.make({cause: failed.bad, message: 'Land build failed'})),
-						LandResult: ok => Effect.succeed(Tuple.make(decodeStretchFromWorker(ok.result), ok.ms)),
-						SheetResult: () =>
-							Effect.fail(StretchError.make({cause: undefined, message: 'Land worker returned sheet response'}))
-					})
+					response.kind === WorkerKind.Land && Predicate.isNotUndefined(response.land)
+						? Effect.succeed(Tuple.make(decodeStretchFromWorker(response.land), response.ms))
+						: Effect.fail(new StretchError({cause: response.bad, message: 'Land build failed'}))
 			)
 		},
 		destroy() {
@@ -141,22 +133,23 @@ export function createWorkerBackend(): StretchBackend {
 			})
 		},
 		paintSheet(name) {
-			return Effect.flatMap(
-				Option.getOrElse(sheetWorker.current, () => {
+			return Effect.gen(function* () {
+				const wasmBytes =
+					!wasmSent.current && Predicate.isNotUndefined(options.loadPressWasm)
+						? Option.some(yield* options.loadPressWasm(new URL(pressWasmUrl, location.href).href))
+						: Option.none<ArrayBuffer>()
+				const transfer = Option.match(wasmBytes, {onNone: () => Array.empty<Transferable>(), onSome: bytes => [bytes]})
+				const response = yield* Option.getOrElse(sheetWorker.current, () => {
 					const created = makeSerialWorker()
 					sheetWorker.current = Option.some(created)
 					return created
-				}).send(id =>
-					StretchWorkerRequest.cases.Sheet.make({id, name, wasmUrl: new URL(pressWasmUrl, location.href).href})
-				),
-				response =>
-					Match.valueTags(response, {
-						Failed: failed => Effect.fail(StretchError.make({cause: failed.bad, message: 'Sheet paint failed'})),
-						LandResult: () =>
-							Effect.fail(StretchError.make({cause: undefined, message: 'Sheet worker returned land response'})),
-						SheetResult: ok => Effect.succeed(Tuple.make(ok.result, ok.ms))
-					})
-			)
+				}).send(id => ({id, kind: WorkerKind.Sheet, name, wasmBytes: Option.getOrUndefined(wasmBytes)}), transfer)
+				if (Option.isSome(wasmBytes)) wasmSent.current = true
+				if (response.kind === WorkerKind.Sheet && Predicate.isNotUndefined(response.sheet)) {
+					return Tuple.make(response.sheet, response.ms)
+				}
+				return yield* Effect.fail(new StretchError({cause: response.bad, message: 'Sheet paint failed'}))
+			})
 		}
 	}
 }
@@ -302,7 +295,7 @@ export class StretchLoader {
 		)
 	}
 
-	private setTurnState(id: string, mine: number, nextState: StretchState) {
+	private setTurnState(id: string, mine: number, nextState: string) {
 		if (this.isTurn(id, mine)) this.setEntry(id, entry => ({...entry, is: nextState}))
 	}
 
@@ -361,7 +354,7 @@ export class StretchLoader {
 			MutableHashMap.get(id),
 			Option.map(entry => {
 				if (entry.is === 'away') return
-				const was: StretchState = entry.is
+				const was: string = entry.is
 				this.setEntry(id, current => ({...current, is: 'away', turn: Number.increment(current.turn)}))
 				this.queue = Array.filter(this.queue, queued => !Option.contains(queued.key, id))
 				if (was === 'loading' || was === 'here') this.target.drop(id)

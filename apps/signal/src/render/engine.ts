@@ -10,7 +10,6 @@ import {
 	Order,
 	Predicate,
 	Result,
-	Schema,
 	Struct,
 	Tuple,
 	pipe
@@ -44,16 +43,15 @@ const COLOUR_PROGRAMS: readonly Option.Option<string>[] = [
 	...Array.makeBy(8, () => Option.some('lime'))
 ]
 
-export class RenderError extends Schema.TaggedError<RenderError, {readonly brand: unique symbol}>()('RenderError', {
-	cause: Schema.Unknown,
-	message: Schema.String
-}) {}
-
-type FoliageKind = typeof FoliageKind.Type
-const FoliageKind = Schema.Literals(['grass', 'leaf'])
-
-type PipeTopology = typeof PipeTopology.Type
-const PipeTopology = Schema.Literals(['triangle-list', 'triangle-strip'])
+export class RenderError {
+	readonly _tag = 'RenderError'
+	readonly cause: unknown
+	readonly message: string
+	constructor(options: {readonly cause: unknown; readonly message: string}) {
+		this.cause = options.cause
+		this.message = options.message
+	}
+}
 
 export type CameraTuple = readonly [x: number, y: number, z: number, yaw: number, pitch: number, fov: number]
 
@@ -485,7 +483,7 @@ function orientWallIndices(model: BlockModel, id: number) {
 
 function emitFoliageDraw(
 	pass: GPURenderPassEncoder,
-	kind: FoliageKind,
+	kind: string,
 	q: ResidentSlot['layers'][number]['draws'][number],
 	dist: number
 ) {
@@ -1193,24 +1191,24 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 	options: EngineOptions = {}
 ) {
 	if (Predicate.isUndefined(navigator.gpu)) {
-		return yield* RenderError.make({cause: undefined, message: 'WebGPU is unavailable in this browser'})
+		return yield* Effect.fail(new RenderError({cause: undefined, message: 'WebGPU is unavailable in this browser'}))
 	}
 	const gpu = navigator.gpu
 	const adapter = yield* Effect.tryPromise({
-		catch: cause => RenderError.make({cause, message: 'Could not request WebGPU adapter'}),
+		catch: cause => new RenderError({cause, message: 'Could not request WebGPU adapter'}),
 		try: () => gpu.requestAdapter({powerPreference: 'high-performance'})
 	})
 	if (Predicate.isNull(adapter)) {
-		return yield* RenderError.make({cause: undefined, message: 'WebGPU adapter unavailable'})
+		return yield* Effect.fail(new RenderError({cause: undefined, message: 'WebGPU adapter unavailable'}))
 	}
 
 	const hasAstc = adapter.features.has('texture-compression-astc')
 	if (!adapter.features.has('shader-f16')) {
-		return yield* RenderError.make({cause: undefined, message: 'WebGPU shader-f16 feature unavailable'})
+		return yield* Effect.fail(new RenderError({cause: undefined, message: 'WebGPU shader-f16 feature unavailable'}))
 	}
 	const requiredFeatures: GPUFeatureName[] = hasAstc ? ['texture-compression-astc', 'shader-f16'] : ['shader-f16']
 	const device = yield* Effect.tryPromise({
-		catch: cause => RenderError.make({cause, message: 'Could not request WebGPU device'}),
+		catch: cause => new RenderError({cause, message: 'Could not request WebGPU device'}),
 		try: () => adapter.requestDevice({requiredFeatures})
 	})
 
@@ -1227,7 +1225,7 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 	const rawContext = canvas.getContext('webgpu')
 	if (Predicate.isNull(rawContext)) {
 		device.destroy()
-		return yield* RenderError.make({cause: undefined, message: 'Could not acquire WebGPU canvas context'})
+		return yield* Effect.fail(new RenderError({cause: undefined, message: 'Could not acquire WebGPU canvas context'}))
 	}
 	const context: GPUCanvasContext = rawContext
 
@@ -1372,7 +1370,7 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 		readonly washCode?: number
 	}) {
 		const samples = spec.samples ?? 4
-		const topology: PipeTopology =
+		const topology: GPUPrimitiveTopology =
 			spec.vert === 'sward' ||
 			(Predicate.isNotUndefined(spec.blend) && spec.vert !== 'crest' && spec.vert !== 'leafCast')
 				? 'triangle-strip'
@@ -1393,7 +1391,7 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 				}
 			: {}
 		return yield* Effect.tryPromise({
-			catch: cause => RenderError.make({cause, message: `Shader pipeline failed: ${spec.vert}`}),
+			catch: cause => new RenderError({cause, message: `Shader pipeline failed: ${spec.vert}`}),
 			try: () =>
 				device.createRenderPipelineAsync({
 					depthStencil: {
@@ -1493,7 +1491,7 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 			compile({blend: alphaBlend, buffers: [], frag: 'rainInk', layout: soloLayout, vert: 'rainVertex'}),
 			compile({blend: alphaBlend, buffers: [], frag: 'rainInk', layout: soloLayout, vert: 'dustVertex'}),
 			Effect.tryPromise({
-				catch: cause => RenderError.make({cause, message: 'Compute pipeline failed: lightRoom'}),
+				catch: cause => new RenderError({cause, message: 'Compute pipeline failed: lightRoom'}),
 				try: () =>
 					device.createComputePipelineAsync({
 						compute: {entryPoint: 'lightRoom', module},
@@ -1502,7 +1500,7 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 					})
 			}),
 			Effect.tryPromise({
-				catch: cause => RenderError.make({cause, message: 'Compute pipeline failed: receipt'}),
+				catch: cause => new RenderError({cause, message: 'Compute pipeline failed: receipt'}),
 				try: () =>
 					device.createComputePipelineAsync({
 						compute: {entryPoint: 'receipt', module},
@@ -1511,7 +1509,7 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 					})
 			}),
 			Effect.tryPromise({
-				catch: cause => RenderError.make({cause, message: 'Compute pipeline failed: reduce'}),
+				catch: cause => new RenderError({cause, message: 'Compute pipeline failed: reduce'}),
 				try: () =>
 					device.createComputePipelineAsync({compute: {entryPoint: 'reduce', module}, label: 'reduce', layout: 'auto'})
 			})
@@ -1769,7 +1767,7 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 		Option.some(paintPipe),
 		...Array.makeBy(8, () => Option.some(facadePipe))
 	]
-	const family = {grass, land: soil, leaf, pen, spray, water: river} as const
+	const family: Readonly<Record<string, GPURenderPipeline>> = {grass, land: soil, leaf, pen, spray, water: river}
 
 	const screenTargets = MutableRef.make(Option.none<ScreenTargets>())
 
@@ -1957,7 +1955,7 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 					})
 					for (const layer of matchingLayers) {
 						const bound = MutableRef.make(false)
-						const nonDepthPipeline = phase === 2 ? bakeLand : family[layer.kind]
+						const nonDepthPipeline = phase === 2 ? bakeLand : (family[layer.kind] ?? soil)
 						const layerPipeline = phase === 1 ? terrainDepth : nonDepthPipeline
 						forRange(0, layer.draws.length, drawIdx => {
 							const q = layer.draws[drawIdx]

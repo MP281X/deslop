@@ -11,14 +11,15 @@ import {
 	MutableRef,
 	Number,
 	Option,
+	Predicate,
 	Tuple,
 	pipe
 } from 'effect'
 
 import {StretchLoader} from './loader.ts'
 import type {StretchBackend} from './loader.ts'
-import {StretchWorkerResponse, decodeStretchFromWorker, encodeStretchForWorker} from './spec.ts'
-import type {StretchSpec, StretchUploadTarget} from './spec.ts'
+import {WorkerKind, decodeStretchFromWorker, encodeStretchForWorker} from './spec.ts'
+import type {StretchSpec, StretchUploadTarget, StretchWorkerResponseEncoded} from './spec.ts'
 import {buildTestStretch} from './terrain.ts'
 
 import {forRange} from '#rules/math.ts'
@@ -26,11 +27,19 @@ import {forRange} from '#rules/math.ts'
 describe('stretch builder and window loader', () => {
 	it('builds valid 32-byte aligned land vertices, indices and pen outlines and survives structuredClone', () => {
 		const raw = buildTestStretch({fromZ: -20, toZ: 30})
-		const clonedResponse = structuredClone(
-			StretchWorkerResponse.cases.LandResult.make({id: 1, ms: 2, result: encodeStretchForWorker(raw)})
-		)
-		assert.strictEqual(clonedResponse._tag, 'LandResult')
-		const built = decodeStretchFromWorker(clonedResponse.result)
+		const wire: StretchWorkerResponseEncoded = {
+			bad: undefined,
+			id: 1,
+			kind: WorkerKind.Land,
+			land: encodeStretchForWorker(raw),
+			ms: 2,
+			sheet: undefined
+		}
+		const clonedResponse = structuredClone(wire)
+		assert.strictEqual(clonedResponse.kind, WorkerKind.Land)
+		assert.isDefined(clonedResponse.land)
+		if (Predicate.isUndefined(clonedResponse.land)) return
+		const built = decodeStretchFromWorker(clonedResponse.land)
 		assert.isTrue(Option.isNone(built.body.light))
 		const landLayer = Array.findFirst(built.body.layers, layer => layer.kind === 'land')
 		assert.isTrue(Option.isSome(landLayer))

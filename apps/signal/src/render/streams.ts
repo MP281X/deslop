@@ -9,7 +9,6 @@ import {
 	Order,
 	Predicate,
 	Result,
-	Schema,
 	Struct,
 	Tuple,
 	pipe
@@ -22,14 +21,11 @@ import type {StretchLight} from './palette.ts'
 import {forRange, isFiniteNumber} from '#rules/math.ts'
 import type {Vec3} from '#rules/math.ts'
 
-const STRIDE: Record<TerrainKind, number> = {grass: 32, land: 32, leaf: 32, pen: 56, spray: 16, water: 32}
+const STRIDE: Readonly<Record<string, number>> = {grass: 32, land: 32, leaf: 32, pen: 56, spray: 16, water: 32}
 
 export const SLOT_BYTES = 12 * 1024 * 1024
 export const SLOT_COUNT = 5
 export const SHEET_SLOTS = 8
-
-export type TerrainKind = typeof TerrainKind.Type
-export const TerrainKind = Schema.Literals(['grass', 'land', 'leaf', 'pen', 'spray', 'water'])
 
 export type DrawCall = {
 	readonly c: Option.Option<Vec3>
@@ -43,7 +39,7 @@ export type DrawCall = {
 export type TerrainLayer = {
 	readonly draws: readonly DrawCall[]
 	readonly index: Option.Option<ArrayBuffer | ArrayBufferView>
-	readonly kind: TerrainKind
+	readonly kind: string
 	readonly vertex: ArrayBuffer | ArrayBufferView
 }
 
@@ -78,7 +74,7 @@ export type ResidentBlock = {
 export type ResidentTerrain = {
 	readonly draws: readonly DrawCall[]
 	readonly index: Option.Option<BufferSlice>
-	readonly kind: TerrainKind
+	readonly kind: string
 	readonly vertex: BufferSlice
 }
 
@@ -122,6 +118,10 @@ function asBytes(source: ArrayBuffer | ArrayBufferView) {
 }
 
 type SheetEntry = {age: number; readonly index: number; name: Option.Option<string>; ready: boolean}
+
+export function isBlockLayer(layer: BlockLayer | TerrainLayer): layer is BlockLayer {
+	return Predicate.hasProperty(layer, 'chunks')
+}
 
 export function createStreams(options: {
 	readonly actorLayout: GPUBindGroupLayout
@@ -258,7 +258,7 @@ export function createStreams(options: {
 					}
 
 					const layers: readonly ResidentTerrain[] = Array.filterMap(body.layers, item => {
-						if (item.kind === 'block') {
+						if (isBlockLayer(item)) {
 							if (item.instances.byteLength > 0 && Option.isNone(block.current)) {
 								Option.map(alloc(Option.some(item.instances), 256), ins => {
 									const poses = alloc(item.poses, 256)
@@ -292,7 +292,7 @@ export function createStreams(options: {
 							onSome: vertex => {
 								const index = alloc(item.index)
 								const defaultCount = Option.match(index, {
-									onNone: () => vertex.size / STRIDE[item.kind],
+									onNone: () => vertex.size / (STRIDE[item.kind] ?? 32),
 									onSome: idx => idx.size / 4
 								})
 								return Result.succeed<ResidentTerrain>({

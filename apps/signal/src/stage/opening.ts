@@ -14,7 +14,6 @@ import {
 	Option,
 	Predicate,
 	Result,
-	Schema,
 	String,
 	Struct,
 	Tuple,
@@ -164,10 +163,10 @@ const STRIPS: readonly (readonly [string, number, number, number])[] = [
 	['neck', 0.506, 0.823, -28]
 ]
 
-const SPRITE_NAMES: readonly OpeningPart[] = ['boots', 'belt', 'mantle', 'mask', 'hood', 'sword']
+const SPRITE_NAMES: readonly string[] = ['boots', 'belt', 'mantle', 'mask', 'hood', 'sword']
 
 const SPRITES: Readonly<
-	Record<OpeningPart, {readonly height: number; readonly width: number; readonly x: number; readonly y: number}>
+	Record<string, {readonly height: number; readonly width: number; readonly x: number; readonly y: number}>
 > = {
 	belt: {height: 190, width: 326, x: 823, y: 1590},
 	boots: {height: 241, width: 462, x: 766, y: 1716},
@@ -178,7 +177,7 @@ const SPRITES: Readonly<
 }
 
 // Incoming offsets in original (3x) camera pixels: [delay, end, dx, dy, angle, arc, weight].
-const SCORE: Readonly<Record<OpeningPart, readonly [number, number, number, number, number, number, number]>> = {
+const SCORE: Readonly<Record<string, readonly [number, number, number, number, number, number, number]>> = {
 	belt: [0.115, 0.342, -183, -58, -22, -68, 14],
 	boots: [0.003, 0.193, -63, -119, -9, 45, 9],
 	hood: [0.487, 0.743, -175, -114, -14, -71, 17],
@@ -220,18 +219,6 @@ const FAULT_STORAGE_KEY = 'signal:fault'
 const SVG_NS = 'http://www.w3.org/2000/svg'
 const STEP_INDICES: readonly number[] = Array.range(0, 32)
 
-type OpeningPart = typeof OpeningPart.Type
-const OpeningPart = Schema.Literals(['belt', 'boots', 'hood', 'mantle', 'mask', 'sword'])
-
-type HeadId = typeof HeadId.Type
-const HeadId = Schema.Literals(['back', 'low', 'up'])
-
-export type RestKind = typeof RestKind.Type
-const RestKind = Schema.Literals(['line', 'none', 'ours'])
-
-type BladeRestKind = typeof BladeRestKind.Type
-const BladeRestKind = Schema.Literals(['line', 'ours'])
-
 type Point = readonly [number, number]
 type SpriteBox = {readonly height: number; readonly width: number; readonly x: number; readonly y: number}
 
@@ -252,14 +239,17 @@ export type OpeningScreen = {
 	readonly finish: Effect.Effect<void>
 	readonly halt: (options: {readonly on: boolean; readonly why: string}) => void
 	readonly progress: (ratio: number) => void
-	readonly rest: (kind: Option.Option<RestKind>) => void
+	readonly rest: (kind: Option.Option<string>) => void
 	readonly whole: () => void
 }
 
-class OpeningProbeError extends Schema.TaggedError<OpeningProbeError, {readonly brand: unique symbol}>()(
-	'OpeningProbeError',
-	{cause: Schema.Unknown}
-) {}
+class OpeningProbeError {
+	readonly _tag = 'OpeningProbeError'
+	readonly cause: unknown
+	constructor(options: {readonly cause: unknown}) {
+		this.cause = options.cause
+	}
+}
 
 function cssPct(value: number) {
 	return Array.join([`${value}`, '%'], '')
@@ -423,22 +413,12 @@ function isSwordVisible(ownSword: Option.Option<HTMLElement>) {
 	)
 }
 
-function readHeldTransform() {
-	return SPRITES.sword.height > SPRITES.sword.width
-		? 'none'
-		: `${bladeTransform(
-				SPRITES.sword.x + SPRITES.sword.width / 2,
-				SPRITES.sword.y + SPRITES.sword.height / 2,
-				-90 - (Math.atan2(SPRITES.sword.height, SPRITES.sword.width) * 180) / Math.PI
-			)} scale(.85)`
-}
-
 const checkGpuUnavailable = Effect.gen(function* () {
 	const gpu = navigator.gpu
 	if (Predicate.isUndefined(gpu)) return true
 	const adapter = yield* Effect.option(
 		Effect.tryPromise({
-			catch: cause => OpeningProbeError.make({cause}),
+			catch: cause => new OpeningProbeError({cause}),
 			try: () => gpu.requestAdapter({powerPreference: 'high-performance'})
 		})
 	)
@@ -449,7 +429,7 @@ const checkGpuUnavailable = Effect.gen(function* () {
 function saveFaultCount(count: Option.Option<number>) {
 	return Effect.ignore(
 		Effect.try({
-			catch: cause => OpeningProbeError.make({cause}),
+			catch: cause => new OpeningProbeError({cause}),
 			try: () => {
 				Option.match(count, {
 					onNone: () => {
@@ -468,10 +448,10 @@ function saveFaultCount(count: Option.Option<number>) {
 function animateBladeEntry(options: {
 	readonly bladeEl: HTMLElement
 	readonly currentAnim: Option.Option<Animation>
-	readonly from: Option.Option<RestKind>
+	readonly from: Option.Option<string>
 	readonly heldTransform: string
-	readonly kind: RestKind
-	readonly lies: Readonly<Record<BladeRestKind, string>>
+	readonly kind: string
+	readonly lies: Readonly<Record<string, string>>
 	readonly ownSword: Option.Option<HTMLElement>
 	readonly stillArt: boolean
 }) {
@@ -482,7 +462,7 @@ function animateBladeEntry(options: {
 	const seen = Option.isNone(options.from) && isSwordVisible(options.ownSword)
 	const initialTransform = seen ? options.heldTransform : 'translateY(-30%) rotate(30deg)'
 	const startTransform = Option.isSome(options.from) ? getComputedStyle(options.bladeEl).transform : initialTransform
-	const targetTransform = options.lies[options.kind]
+	const targetTransform = options.lies[options.kind] ?? options.lies['line'] ?? 'none'
 	Option.map(options.currentAnim, anim => {
 		anim.cancel()
 	})
@@ -571,7 +551,7 @@ export const startOpening = Effect.fn('Stage.startOpening')(function* () {
 	const faultCount = Option.getOrElse(
 		yield* Effect.option(
 			Effect.try({
-				catch: cause => OpeningProbeError.make({cause}),
+				catch: cause => new OpeningProbeError({cause}),
 				try: () => {
 					const raw = sessionStorage.getItem(FAULT_STORAGE_KEY)
 					if (Predicate.isNull(raw)) return 0
@@ -661,9 +641,11 @@ export const startOpening = Effect.fn('Stage.startOpening')(function* () {
 		})
 	})
 
-	const tetherTracks: readonly CurveTrack[] = Array.map(SPRITE_NAMES, name => {
+	const tetherTracks: readonly CurveTrack[] = Array.filterMap(SPRITE_NAMES, name => {
 		const box = SPRITES[name]
-		const [delay, end, dx, dy, _angle, arc, weight] = SCORE[name]
+		const scoreRow = SCORE[name]
+		if (Predicate.isUndefined(box) || Predicate.isUndefined(scoreRow)) return Result.failVoid
+		const [delay, end, dx, dy, _angle, arc, weight] = scoreRow
 		const tether = document.createElement('div')
 		tether.classList.add('run')
 		const svg = document.createElementNS(SVG_NS, 'svg')
@@ -683,7 +665,7 @@ export const startOpening = Effect.fn('Stage.startOpening')(function* () {
 		})
 		sceneEl.append(tether)
 		tether.style.setProperty('transform-origin', '0 50%')
-		return {
+		return Result.succeed<CurveTrack>({
 			animation: Option.none(),
 			delay,
 			el: tether,
@@ -696,17 +678,18 @@ export const startOpening = Effect.fn('Stage.startOpening')(function* () {
 				}
 			},
 			temporary: true
-		}
+		})
 	})
 
 	const spriteTracks: readonly CurveTrack[] = Array.filterMap(SPRITE_NAMES, name => {
 		const el = document.getElementById(`part-${name}`)
-		if (Predicate.isNull(el)) return Result.failVoid
-		el.classList.add('run')
 		const box = SPRITES[name]
+		const scoreRow = SCORE[name]
+		if (Predicate.isNull(el) || Predicate.isUndefined(box) || Predicate.isUndefined(scoreRow)) return Result.failVoid
+		el.classList.add('run')
 		placeBox(el, box)
 		sceneEl.append(el)
-		const [delay, end, dx, dy, angle, arc, weight] = SCORE[name]
+		const [delay, end, dx, dy, angle, arc, weight] = scoreRow
 		if (name === 'sword') {
 			el.style.setProperty(
 				'transform-origin',
@@ -761,13 +744,13 @@ export const startOpening = Effect.fn('Stage.startOpening')(function* () {
 	const barAnimation = MutableRef.make(Option.none<PauseableAnimation>())
 	const failed = MutableRef.make(false)
 	const finished = MutableRef.make(false)
-	const restState = MutableRef.make(Option.none<RestKind>())
+	const restState = MutableRef.make(Option.none<string>())
 	const headFiber = MutableRef.make(Option.none<Fiber.Fiber<void>>())
 	const reloadFiber = MutableRef.make(Option.none<Fiber.Fiber<void>>())
 	const bladeAnim = MutableRef.make(Option.none<Animation>())
 	const retryAction = MutableRef.make(Option.none<() => void>())
-	const heldTransform = readHeldTransform()
-	const bladeLies: Readonly<Record<BladeRestKind, string>> = {
+	const heldTransform = `${bladeTransform(976 + 419 / 2, 1547 + 275 / 2, -90 - (Math.atan2(275, 419) * 180) / Math.PI)} scale(.85)`
+	const bladeLies: Readonly<Record<string, string>> = {
 		line: bladeTransform(1085, GROUND_Y - 20, 91),
 		ours: bladeTransform(1452, GROUND_Y + 95 - 592 / 2, 187)
 	}
@@ -819,7 +802,7 @@ export const startOpening = Effect.fn('Stage.startOpening')(function* () {
 		MutableRef.set(ref, Option.none())
 	}
 
-	function face(id: Option.Option<HeadId>) {
+	function face(id: Option.Option<string>) {
 		for (const el of headEls) {
 			el.classList.toggle('on', Option.contains(id, el.id))
 		}
@@ -828,7 +811,7 @@ export const startOpening = Effect.fn('Stage.startOpening')(function* () {
 	function lookAround() {
 		cancelFiber(headFiber)
 		if (stillArt) return
-		const next: HeadId = Predicate.isNotNull(headBack) && headBack.classList.contains('on') ? 'low' : 'back'
+		const next = Predicate.isNotNull(headBack) && headBack.classList.contains('on') ? 'low' : 'back'
 		headFiber.current = Option.some(
 			Effect.sleep(Duration.millis(next === 'back' ? 2600 : 1500)).pipe(
 				Effect.andThen(
@@ -842,7 +825,7 @@ export const startOpening = Effect.fn('Stage.startOpening')(function* () {
 		)
 	}
 
-	function rest(kind: Option.Option<RestKind>) {
+	function rest(kind: Option.Option<string>) {
 		if (Option.contains(restState.current, 'none')) return
 		if (Option.getOrUndefined(kind) === Option.getOrUndefined(restState.current)) return
 		const from = restState.current

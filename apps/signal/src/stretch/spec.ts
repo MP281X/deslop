@@ -1,20 +1,18 @@
 // Stretch building and streaming contract shared between worker, loader and renderer (lab/light/stretch.md).
-import {Array, Function, Option, Predicate, Schema} from 'effect'
+import {Array, Function, Option, Predicate} from 'effect'
 
 import type {BlockDrip, BlockLayer, BlockRegions} from '#render/pack.ts'
 import type {LightPalette, StretchLight} from '#render/palette.ts'
-import type {StretchRenderBody, TerrainKind, TerrainLayer} from '#render/streams.ts'
+import {isBlockLayer} from '#render/streams.ts'
+import type {StretchRenderBody, TerrainLayer} from '#render/streams.ts'
 import type {Solid} from '#rules/land.ts'
 import type {Vec3} from '#rules/math.ts'
 
 export const PIECE_BYTES = 163_840
 export const AHEAD_STRETCHES = 2
 
-export type BuilderKind = typeof BuilderKind.Type
-export const BuilderKind = Schema.Literal('test-land')
-
 export type StretchSpec = {
-	readonly builder: BuilderKind
+	readonly builder: string
 	readonly from: number
 	readonly id: string
 	readonly recipe: Readonly<Record<string, number | string>>
@@ -45,7 +43,7 @@ export type DrawCallEncoded = {
 export type TerrainLayerEncoded = {
 	readonly draws: readonly DrawCallEncoded[]
 	readonly index: ArrayBuffer | ArrayBufferView | undefined
-	readonly kind: TerrainKind
+	readonly kind: string
 	readonly vertex: ArrayBuffer | ArrayBufferView
 }
 
@@ -91,7 +89,7 @@ export function encodeStretchForWorker(built: StretchBuildResult): StretchBuildR
 		body: {
 			...built.body,
 			layers: Array.map(built.body.layers, layer =>
-				layer.kind === 'block'
+				isBlockLayer(layer)
 					? ({
 							...layer,
 							actors: Option.getOrUndefined(layer.actors),
@@ -129,7 +127,7 @@ export function decodeStretchFromWorker(wire: StretchBuildResultEncoded): Stretc
 		body: {
 			...wire.body,
 			layers: Array.map(wire.body.layers, layer =>
-				layer.kind === 'block'
+				Predicate.hasProperty(layer, 'chunks')
 					? ({
 							...layer,
 							actors: Option.fromUndefinedOr(layer.actors),
@@ -161,25 +159,29 @@ export type StretchUploadTarget = {
 	readonly sheetPiece: (name: string, mip: number, y: number, rows: number, bytes: Uint8Array) => boolean
 }
 
-const RecipeSchema = Schema.Record(Schema.String, Schema.Union([Schema.Finite, Schema.String]))
+export const WorkerKind = {Failed: 2, Land: 0, Sheet: 1} as const
 
-export type StretchWorkerRequest = typeof StretchWorkerRequest.Type
-export const StretchWorkerRequest = Schema.TaggedUnion({
-	Land: {builder: BuilderKind, id: Schema.Finite, recipe: RecipeSchema},
-	Sheet: {id: Schema.Finite, name: Schema.String, wasmUrl: Schema.String}
-})
+export type SheetRequestEncoded = {
+	readonly id: number
+	readonly kind: number
+	readonly name: string
+	readonly wasmBytes: ArrayBuffer | undefined
+}
 
-export type StretchWorkerResponse = typeof StretchWorkerResponse.Type
-export const StretchWorkerResponse = Schema.TaggedUnion({
-	Failed: {bad: Schema.String, id: Schema.Finite, ms: Schema.Finite},
-	LandResult: {
-		id: Schema.Finite,
-		ms: Schema.Finite,
-		result: Schema.declare((value): value is StretchBuildResultEncoded => Predicate.isObject(value))
-	},
-	SheetResult: {
-		id: Schema.Finite,
-		ms: Schema.Finite,
-		result: Schema.declare((value): value is SheetMipResult => Predicate.isObject(value))
-	}
-})
+export type LandRequestEncoded = {
+	readonly builder: string
+	readonly id: number
+	readonly kind: number
+	readonly recipe: Readonly<Record<string, number | string>>
+}
+
+export type StretchWorkerRequest = LandRequestEncoded | SheetRequestEncoded
+
+export type StretchWorkerResponseEncoded = {
+	readonly bad: string | undefined
+	readonly id: number
+	readonly kind: number
+	readonly land: StretchBuildResultEncoded | undefined
+	readonly ms: number
+	readonly sheet: SheetMipResult | undefined
+}
