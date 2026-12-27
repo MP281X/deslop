@@ -29,7 +29,7 @@ import {
 	nearOf,
 	noteOf,
 	kindsOf,
-	savesOf,
+	windowOf,
 	shownOf,
 	kindOf,
 	kindSearch,
@@ -79,6 +79,12 @@ function start($: Step, action: Action) {
 // The shares the phone still holds, looked at again.
 function settleShares($: Step) {
 	return $.run(Command.map(Settle.make({}), refused => Message.Refused({refused})))
+}
+
+// The same window drives subscriptions and retained text, including while the viewer closes.
+function windowed(model: Model, now: DateTimeUtcFromFiniteMillis) {
+	const ids = Array.flatMap(windowOf(shownOf(model, now), model), save => Option.toArray(noteOf(save)))
+	return {...model, pages: Record.filter(model.pages, (_, id) => Array.contains(ids, id))}
 }
 
 const Screen = Component.define({
@@ -206,7 +212,7 @@ const Screen = Component.define({
 		),
 		// What the opened save says, and those a swipe from it, there before they are turned to.
 		...pipe(
-			nearOf(savesOf($.model, $.props.now), $.model, $.props.now),
+			windowOf(shownOf($.model, $.props.now), $.model),
 			Array.flatMap(save => Option.toArray(noteOf(save))),
 			Array.map(note =>
 				Subscription.make(`page:${note}`, note, id =>
@@ -266,12 +272,15 @@ const Screen = Component.define({
 						EVERYTHING.id
 					),
 		Notes: ($, input) => {
-			const model = {
-				...$.model,
-				notes: input.result,
-				// Another account starts over.
-				pages: Option.isNone(AsyncResult.value(input.result)) ? {} : $.model.pages
-			}
+			const model = windowed(
+				{
+					...$.model,
+					notes: input.result,
+					// Another account starts over.
+					pages: Option.isNone(AsyncResult.value(input.result)) ? {} : $.model.pages
+				},
+				$.props.now
+			)
 			const landing = $.set(model)
 			// A share queued while offline keeps its capture id. Never replay a screen action on reconnect.
 			const next =
@@ -287,16 +296,22 @@ const Screen = Component.define({
 				: next.viewTransition(['design-layout'])
 		},
 		Open: ($, input) => open($, input.tile),
-		Page: ($, input) => $.evolve({pages: {...$.model.pages, [input.id]: input.result}}),
+		Page: ($, input) => $.set(windowed({...$.model, pages: {...$.model.pages, [input.id]: input.result}}, $.props.now)),
 		PictureFailed: ($, input) => $.evolve({lost: Array.append($.model.lost, input.key)}),
 		Refused: ($, input) => $.evolve({refused: Option.getOrElse(input.refused, () => $.model.refused)}),
 		RetryPictures: $ => $.evolve({lost: []}),
 		Route: ($, input) =>
-			$.evolve({
-				hasListBehind: isTileOpen(input.route) && ($.model.hasListBehind || !isTileOpen($.model.route)),
-				last: Option.orElse(input.route.search.tile, () => $.model.last),
-				route: input.route
-			}),
+			$.set(
+				windowed(
+					{
+						...$.model,
+						hasListBehind: isTileOpen(input.route) && ($.model.hasListBehind || !isTileOpen($.model.route)),
+						last: Option.orElse(input.route.search.tile, () => $.model.last),
+						route: input.route
+					},
+					$.props.now
+				)
+			),
 		// A native delete already asked. Close only if it still shows the save that was confirmed.
 		Run: ($, input) => {
 			const next = start($, input.action)

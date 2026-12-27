@@ -1,6 +1,7 @@
 import type {Predicate} from 'effect'
 import {Array, Function, Number, Option, Order, Record, Result, Schema, String, Struct, flow, pipe} from 'effect'
 
+import {Hex} from 'effect/encoding'
 import {parse} from 'parse5'
 
 import {attribute, elements} from './html.ts'
@@ -28,11 +29,7 @@ export type Plate = typeof Plate.Type
 export const Plate = Schema.Literals(['dark', 'light'])
 
 export function iconFormat(bytes: Uint8Array) {
-	const start = pipe(
-		Array.fromIterable(bytes.subarray(0, 12)),
-		Array.map(byte => String.padStart(byte.toString(16), 2, '0')),
-		Array.join('')
-	)
+	const start = Hex.encode(bytes.subarray(0, 12))
 	return pipe(
 		SIGNATURES,
 		Array.findFirst(signature => Option.isSome(String.match(start, signature[1]))),

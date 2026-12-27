@@ -29,7 +29,7 @@ import {notesAnswer} from './web.ts'
 
 import {Listing} from '#listing/server.ts'
 import {Media} from '#media/server.ts'
-import {Reader} from '#organizing/read.ts'
+import {NoteReader} from '#organizing/server.ts'
 import {Pages} from '#rules/server.ts'
 import {picturesIn, pieceOf, tokensOf} from '#sources/document.ts'
 import {reasonOf} from '#tiles/shared.ts'
@@ -343,7 +343,7 @@ export const notesToolHandlers = notesTools.toLayer(
 		const notes = yield* Notes
 		const listing = yield* Listing
 		const pages = yield* Pages
-		const reader = yield* Reader
+		const reader = yield* NoteReader
 		const media = yield* Media
 
 		// The picture a note's row shows inside the view, small. One that cannot be read or shrunk leaves the row without.

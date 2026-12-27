@@ -1,5 +1,4 @@
 import {
-	Array,
 	ByteSize,
 	Context,
 	Effect,
@@ -49,9 +48,6 @@ const removed = answered(
 	NotesError.make({message: 'This note was deleted after it was saved.', reason: Option.some('Removed')})
 )
 
-// Stands for a stored picture that can't be read, so the others keep their places.
-const UNREADABLE = Image.make({bytes: new Uint8Array(), type: 'image/webp'})
-
 export class Notes extends Context.Service<Notes>()('@deslop/stash/notes/server/Notes', {
 	make: Effect.fnUntraced(function* (directory: string) {
 		const sql = yield* SqlClient.SqlClient
@@ -64,7 +60,7 @@ export class Notes extends Context.Service<Notes>()('@deslop/stash/notes/server/
 		// Writes tell this Reactivity of their commits, so callers need none of their own.
 		const withReactivity = Effect.provideService(Reactivity.Reactivity, yield* Reactivity.Reactivity)
 
-		const writes = yield* noteWrites(sql, runs)
+		const writes = yield* noteWrites(sql, runs, files.rows)
 		// The note a resent capture became, without reading it again; one deleted since is refused.
 		const replay = Effect.fnUntraced(function* (id: NoteId) {
 			const found = yield* writes.retired(id)
@@ -73,10 +69,6 @@ export class Notes extends Context.Service<Notes>()('@deslop/stash/notes/server/
 		})
 
 		const digest = yield* Digest.Digest
-
-		function pictureAt(id: NoteId, position: number, asked: Asked) {
-			return files.read({noteId: id, position}, asked, effect => publication(id, effect))
-		}
 
 		const receive = Effect.fnUntraced(function* (input: {
 			body: Stream.Stream<Uint8Array, unknown>
@@ -109,7 +101,7 @@ export class Notes extends Context.Service<Notes>()('@deslop/stash/notes/server/
 					}
 					const note = newNote({id: input.id, text: ''}, Option.none(), Option.some(input.type), identity)
 					yield* writes.insertNote(note)
-					yield* writes.pictures.replace(note, shown)
+					yield* files.rows.replace(note, shown)
 					return {id: input.id, inserted: true}
 				}),
 				sql.withTransaction,
@@ -179,19 +171,8 @@ export class Notes extends Context.Service<Notes>()('@deslop/stash/notes/server/
 				(note: Note, images: readonly Image[]) => publish(note.id, images, staged => writes.illustrate(note, staged)),
 				withReactivity
 			),
-			leaveUnwritten: Effect.fn('Notes.leaveUnwritten')(writes.leaveUnwritten, asNotesError, withReactivity),
 			picture: Effect.fn('Notes.picture')((id: NoteId, position: number, asked: Asked = WHOLE) =>
-				asNotesError(pictureAt(id, position, asked))
-			),
-			// Every picture of a note, in its place; one that cannot be read is empty.
-			pictures: Effect.fn('Notes.pictures')((id: NoteId) =>
-				writes.pictures
-					.list(id)
-					.pipe(
-						Effect.flatMap(Effect.forEach(row => Effect.option(pictureAt(id, row.position, WHOLE)), {concurrency: 4})),
-						Effect.map(Array.map(Option.match({onNone: () => UNREADABLE, onSome: Struct.get('image')}))),
-						asNotesError
-					)
+				asNotesError(files.read({noteId: id, position}, asked, effect => publication(id, effect)))
 			),
 			read: Effect.fn('Notes.read')(
 				(
@@ -212,7 +193,7 @@ export class Notes extends Context.Service<Notes>()('@deslop/stash/notes/server/
 								yield* writes.retire({id, mergedInto: Option.none()})
 								return {folder: Option.none(), run: Option.none()}
 							}
-							const first = yield* writes.pictures.picture({noteId: id, position: 0})
+							const first = yield* files.rows.picture({noteId: id, position: 0})
 							yield* writes.remove(id)
 							return {folder: Option.map(first, Struct.get('folder')), run: yield* runs.cancel(id)}
 						}),
@@ -232,16 +213,21 @@ export class Notes extends Context.Service<Notes>()('@deslop/stash/notes/server/
 				if (!counted) yield* get(id)
 				yield* pipe(writes.retry(id, {counted}), sql.withTransaction, asNotesError)
 			}, withReactivity),
-			rewrite: Effect.fn('Notes.writeAgain')(writes.rewrite, withReactivity),
 			tags: asNotesError(writes.listTags()),
+			tiles: Stream.fromQueue(files.tiles),
 			undrawn: asNotesError(files.undrawn)
 		}
 	})
 }) {
-	static readonly migrations = layerMigrations('notes_migrations', migrations)
+	static readonly migrations = pipe(
+		Digest.Digest,
+		Effect.map(digest => layerMigrations('notes_migrations', migrations(digest))),
+		Layer.unwrap,
+		Layer.provide(Digest.layerWebCrypto)
+	)
 
 	static readonly layer = (directory: string) =>
-		Layer.provide(Layer.effect(this, this.make(directory)), [this.migrations, Digest.layerWebCrypto])
+		Layer.effect(this, this.make(directory)).pipe(Layer.provide(this.migrations), Layer.provide(Digest.layerWebCrypto))
 }
 
 export const layerNotes = Layer.unwrap(

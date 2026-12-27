@@ -9,6 +9,7 @@ import {
 	Number,
 	Option,
 	Path,
+	Queue,
 	Schema,
 	String,
 	Struct,
@@ -33,14 +34,17 @@ export class Stored extends Schema.Class<Stored, {readonly brand: unique symbol}
 	type: ImageType
 }) {}
 
+export type TilePicture = PictureKey & {readonly folder: string}
+
 export type Staged = {
 	readonly fingerprint: string
 	readonly folder: string
+	readonly kept: number
 	readonly shapes: readonly Option.Option<number>[]
 	readonly types: Array.NonEmptyReadonlyArray<ImageType>
 }
 
-export function pictureRows(sql: SqlClient.SqlClient) {
+export function pictureRows(sql: SqlClient.SqlClient, tiles: Queue.Queue<TilePicture>) {
 	const picture = SqlSchema.findOneOption({
 		Request: Schema.Struct({noteId: NoteId, position: Schema.Int}),
 		Result: Stored,
@@ -53,20 +57,6 @@ export function pictureRows(sql: SqlClient.SqlClient) {
 	})
 
 	return {
-		// Where a note's pictures stand, in order.
-		list: SqlSchema.findAll({
-			Request: NoteId,
-			Result: Schema.Struct({position: Schema.Int}),
-			execute: noteId => sql`SELECT position FROM note_pictures WHERE noteId = ${noteId} ORDER BY position`
-		}),
-		// The shapes of pictures saved before theirs was kept.
-		measure: (noteId: NoteId, shapes: readonly Option.Option<number>[]) =>
-			Effect.forEach(
-				shapes,
-				(shape, position) => sql`UPDATE note_pictures SET shape = ${Option.getOrElse(shape, Function.constant(0))}
-					WHERE noteId = ${noteId} AND position = ${position} AND shape IS NULL`,
-				{concurrency: 1, discard: true}
-			),
 		picture,
 		replace: Effect.fnUntraced(function* (
 			note: {readonly id: NoteId; readonly source: Note['source']},
@@ -90,6 +80,15 @@ export function pictureRows(sql: SqlClient.SqlClient) {
 						type
 					}))
 				)
+				// Only the new positions, not an early preview published again in the same folder.
+				const count = note.source === 'TikTok' ? 2 : 1
+				const fresh = pipe(
+					staged.types,
+					Array.take(count),
+					Array.map((_, position) => ({folder: staged.folder, noteId: note.id, position})),
+					Array.drop(staged.kept)
+				)
+				yield* sql.afterCommit(Effect.asVoid(Queue.offerAll(tiles, fresh)))
 			}
 			// What goes with it, unless these joined it.
 			return pipe(
@@ -183,7 +182,8 @@ export const pictureFiles = Effect.fnUntraced(function* (sql: SqlClient.SqlClien
 		Result: Schema.Struct({noteId: NoteId}),
 		execute: folder => sql`SELECT noteId FROM note_pictures WHERE folder = ${folder} LIMIT 1`
 	})
-	const rows = pictureRows(sql)
+	const tiles = yield* Queue.unbounded<TilePicture>()
+	const rows = pictureRows(sql, tiles)
 	const drawing = yield* keyedLock<string>()
 	function fileOf(stored: Pick<Stored, 'folder'>, key: PictureKey) {
 		return path.join(directory, stored.folder, `${key.position}`)
@@ -279,6 +279,7 @@ export const pictureFiles = Effect.fnUntraced(function* (sql: SqlClient.SqlClien
 				drawSmall(key, asked, asked.draw.value, hold)
 			)
 		}),
+		rows,
 		// The pictures of a read not saved yet. What no committed row names by then goes with the scope.
 		stage: Effect.fnUntraced(function* (noteId: NoteId, input: readonly Image[]) {
 			if (!Array.isReadonlyArrayNonEmpty(input)) return Option.none<Staged>()
@@ -309,10 +310,12 @@ export const pictureFiles = Effect.fnUntraced(function* (sql: SqlClient.SqlClien
 			return Option.some<Staged>({
 				fingerprint: yield* digest.digestHex(Digest.sha256, Array.headNonEmpty(input).bytes),
 				folder,
+				kept: kept.length,
 				shapes: Array.map(input, image => shapeOf(image.bytes)),
 				types: Array.map(input, Struct.get('type'))
 			})
 		}),
+		tiles,
 		// The pictures a tile may show that have no small copy yet, the newest first.
 		undrawn: Effect.flatMap(
 			listTiles(),

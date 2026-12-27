@@ -93,6 +93,9 @@ it.layer(fixture)(test =>
 		'puts what a note teaches on its page, cites every note that taught it, and hides deleted ones',
 		Effect.fnUntraced(function* () {
 			yield* read(FIRST)
+			assert.isTrue(
+				String.includes(yield* (yield* Pages).markdown(TAG), `## Latest\n- Align to a grid (Post [${FIRST}])`)
+			)
 			yield* pageWhere(String.includes(`## Grids\n- Align to a grid (Post [${FIRST}])`))
 			yield* read(SECOND)
 			yield* pageWhere(String.includes(`- Align to a grid (Post [${FIRST}]; Post [${SECOND}])`))

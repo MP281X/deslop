@@ -3,7 +3,7 @@ import {Array, DateTime, Function, Match, Number, Option, String, pipe} from 'ef
 import {defaultTreeAdapter} from 'parse5'
 import type {DefaultTreeAdapterTypes} from 'parse5'
 
-import {ancestors, attribute, childrenOf, elements, isElement, isText, parsePage, textOf} from './html.ts'
+import {ancestors, attribute, childrenOf, elements, parsePage, textOf} from './html.ts'
 
 import {Extraction} from '#notes/contract.ts'
 import {canonical, plainText} from '#notes/shared.ts'
@@ -45,8 +45,8 @@ function tiny(size: Option.Option<string>) {
 }
 
 function markdown(node: DefaultTreeAdapterTypes.Node, base: URL): string {
-	if (isText(node)) return String.replaceAll(node.value, /\s+/gu, ' ')
-	if (!isElement(node)) return ''
+	if (defaultTreeAdapter.isTextNode(node)) return String.replaceAll(node.value, /\s+/gu, ' ')
+	if (!defaultTreeAdapter.isElementNode(node)) return ''
 	const inner = pipe(
 		childrenOf(node),
 		Array.map(child => markdown(child, base)),
@@ -66,7 +66,7 @@ function markdown(node: DefaultTreeAdapterTypes.Node, base: URL): string {
 							? `${pipe(
 									childrenOf(node.parentNode),
 									Array.takeWhile(sibling => sibling !== node),
-									Array.countBy(isElement),
+									Array.countBy(child => defaultTreeAdapter.isElementNode(child)),
 									Number.increment
 								)}.`
 							: '-'

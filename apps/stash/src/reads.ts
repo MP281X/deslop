@@ -56,15 +56,16 @@ export class List extends Schema.Class<List, {readonly brand: unique symbol}>('s
 }) {}
 
 // What a device keeps: the list, and what the notes opened last say, the latest first.
-class Copy extends Schema.Class<Copy, {readonly brand: unique symbol}>('stash/Copy')({
+export class Copy extends Schema.Class<Copy, {readonly brand: unique symbol}>('stash/Copy')({
 	list: List,
 	pages: Schema.Record(NoteId, NotePage)
 }) {
 	static next(previous: Option.Option<Copy>, list: List, opened: Record.ReadonlyRecord<string, NotePage>) {
-		const listed = HashSet.fromIterable<string>(Array.map(list.notes, Struct.get('id')))
+		const notes = Array.take(list.notes, OFFLINE_NOTES)
+		const listed = HashSet.fromIterable<string>(Array.map(notes, Struct.get('id')))
 		const kept = Option.match(previous, {onNone: Record.empty<string, NotePage>, onSome: Struct.get('pages')})
 		return Copy.make({
-			list: List.make({...Struct.pick(list, ['revision', 'tags']), notes: Array.take(list.notes, OFFLINE_NOTES)}),
+			list: List.make({...Struct.pick(list, ['revision', 'tags']), notes}),
 			pages: pipe(
 				// The opened one stands first with what it says now.
 				{...opened, ...kept, ...opened},
@@ -72,7 +73,7 @@ class Copy extends Schema.Class<Copy, {readonly brand: unique symbol}>('stash/Co
 				Array.filter(entry => HashSet.has(listed, entry[0])),
 				Array.mapAccum(0, (used, entry) => {
 					const size = used + entry[1].note.length + Record.size(entry[1].shapes) * 32
-					return [size, Option.liftPredicate(entry, () => size < OFFLINE_PAGES)]
+					return size <= OFFLINE_PAGES ? [size, Option.some(entry)] : [used, Option.none<typeof entry>()]
 				}),
 				Tuple.get(1),
 				Array.getSomes,
