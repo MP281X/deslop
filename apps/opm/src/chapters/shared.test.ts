@@ -42,7 +42,7 @@ it.effect(
 )
 
 it.effect(
-	'round trips the chapter manifest and position through disk JSON',
+	'round trips the chapter manifest through disk JSON',
 	Effect.fnUntraced(function* () {
 		const identity = ChapterIdentity.make({number: ChapterNumber.make(240), series: 'manga'})
 		const key = keyOf(identity)
@@ -53,10 +53,7 @@ it.effect(
 					chapter: ReadingChapter.make(Struct.assign(identity, {pages: ['first', 'second'] as const})),
 					key
 				})
-			],
-			progress: Option.some([
-				ProgressPoint.make({key, readAt: DateTime.makeUnsafe(1), reading: Position.make({done: true, page: 1})})
-			])
+			]
 		})
 		// A chapter that was missing is asked about again.
 		const missing = SavedChapters.make(Struct.assign(copy, {manifests: [Manifest.cases.Missing.make({key})]}))

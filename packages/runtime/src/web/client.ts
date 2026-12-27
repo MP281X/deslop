@@ -83,9 +83,16 @@ export const pageSession = Effect.fnUntraced(function* (name: string) {
 	function key(entry: PageEntry) {
 		return `deslop.${name}.snapshot.${entry}`
 	}
+	function readEntry(entry: PageEntry) {
+		return Effect.map(
+			asked(() => store(entry).getItem(key(entry))),
+			Option.fromNullishOr
+		)
+	}
 	const storage = {
+		// A failed outbox read must never authorize replacing pending work with an empty file.
 		read: (entry: PageEntry) =>
-			Effect.map(Effect.option(asked(() => store(entry).getItem(key(entry)))), Option.flatMap(Option.fromNullishOr)),
+			entry === 'outbox' ? readEntry(entry) : Effect.map(Effect.option(readEntry(entry)), Option.flatten),
 		remove: (entry: PageEntry) => asked(() => store(entry).removeItem(key(entry))),
 		write: (entry: PageEntry, text: string) => asked(() => store(entry).setItem(key(entry), text))
 	}
@@ -103,7 +110,7 @@ export const pageSession = Effect.fnUntraced(function* (name: string) {
 				)
 		)
 	)
-	const mark = storage.read('held')
+	const mark = Effect.map(Effect.option(readEntry('held')), Option.flatten)
 	const forget = Effect.ignore(storage.remove('held'), {log: 'Warn', message: 'The sign-out mark could not be removed'})
 	if (Option.exists(yield* mark, id => location.hash === `#${id}`)) {
 		yield* forget

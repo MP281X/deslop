@@ -439,7 +439,8 @@ it.effect(
 		const saved = [chapter('manga', 213), chapter('manga', 214), chapter('manga', 215)] as const
 		const fixture = providers({
 			[MANGA]: () => response(release(213) + release(214, 'Nov 21, 2026', live) + release(215)),
-			[MANGA_INDEX]: () => response(encodeIndex({chapters: {'213': {groups: {English: [healthy, replacement]}}}})),
+			[MANGA_INDEX]: () =>
+				response(encodeIndex({chapters: {'213': {groups: {A: [healthy, gone], English: [healthy, replacement]}}}})),
 			[live]: () => response(`<img data-page-image src="${replacement}">`),
 			[PAGES]: () => response(`<img data-page-image src="${healthy}"><img data-page-image src="${gone}">`),
 			[gone]: () => response('', 410),
