@@ -50,7 +50,7 @@ void main(){
 	}
 	float co=cos(origin.w),si=sin(origin.w);
 	mat3 yaw=mat3(co,0.,-si,0.,1.,0.,si,0.,co);
-	if(dress==4.)pn.y=max(.001,pn.y);
+	if(dress==4.||dress==6.)pn.y=max(.001,pn.y);
 	vec4 world=modelMatrix*vec4(origin.xyz+yaw*pn*detail.z,1.);
 	vn=mat3(modelMatrix)*yaw*nn;
 	wp=world.xyz;slot=tile;uniformStyle=dress;signal=detail.w;
@@ -58,7 +58,7 @@ void main(){
 	// A welded pen follows the skin, never a screen-space filter. Leave the
 	// lit shoulder nearly bare; press down twice as hard in the occluded turn.
 	float spread=(cover?0.:detail.z)*(k==11.?.23:k==0.?.74:1.);
-	if(dress==4.){vn/=max(.0001,length(vn));spread*=.869;}
+	if(dress==4.||dress==6.){vn/=max(.0001,length(vn));spread*=.869;}
 	gl_Position=penPosition(world,vn,spread);
 #else
 	gl_Position=projectionMatrix*viewMatrix*world;
@@ -85,8 +85,33 @@ export function paintMaterial(uniforms: Uniforms, light: Light, world: WorldId) 
 				if(dot(eye,n)<0.)n=-n;
 				float dress=floor(uniformStyle+.5),alpha=1.,glow=0.,k=floor(slot.z+.5);
 				vec3 c;
-				if(dress==4.){
-					vec2 p=slot.xy;
+				if(dress==6.){
+ // Iron bruised blue where the fire misses it. Broken bevels, lamp-black scoring, scratches in the lacquer.
+ vec2 p=slot.xy;
+ vec3 chip=sampleColour(8.,p), soot=sampleColour(10.,p.yx);
+ float tooth=chip.r*.76+soot.g*.37;
+ float key=step(.02,dot(n,vec3(-.69,.67,.29)));
+ float raking=pow(1.-clamp(dot(n,eye),0.,1.),2.);
+ float rim=smoothstep(.24,.51,raking+.13*tooth)*smoothstep(-.4,.21,-n.x+n.y*.5);
+ vec3 steel=mix(vec3(.144,.106,.227),vec3(.63,.565,.683),tooth);
+ vec3 bronze=mix(vec3(.31,.142,.098),vec3(1.05,.831,.52),tooth);
+ vec3 red=mix(vec3(.235,.083,.1),vec3(.986,.446,.223),tooth);
+ c=k==35.?bronze:k==36.?red:k==40.?steel*.52:steel;
+ vec2 edge=min(p,1.-p);
+ float lip=min(edge.x,edge.y);
+ float wear=step(lip,.016+.044*tooth);
+ c*=slot.w*(.77+.29*key);
+ c=mix(c,vec3(.065,.022,.081),.72*step(tooth,.185));
+ c+=vec3(.265,.175,.094)*wear*step(.22,tooth)+rim*vec3(.61,.32,.11);
+ if(k==36.)c*=.75+.48*chip.r;
+ if(k==38.)c=vec3(.047,.017,.065);
+ if(k==37.||k==39.){
+ c=k==37.?vec3(1.59,.48,.072):vec3(1.54,.92,.35);
+ if(k==39.&&signal>.5)c=signal<1.5?vec3(2.4,2.4,2.4):vec3(2.,.028,.012);
+ glow=1.;
+ }
+ }else if(dress==4.){
+     vec2 p=slot.xy;
 					c=texture2D(peoplePlate,vec2((1920.+512.*p.x)/2432.,p.y),-.51).rgb*slot.w;
 					float key=step(.032,dot(n,vec3(-.599,.683,.499)));
 					c*=mix(vec3(.958,.851,.839),vec3(1.194,1.121,1.043),key);
@@ -145,7 +170,8 @@ export function paintMaterial(uniforms: Uniforms, light: Light, world: WorldId) 
 					}
 				}
 				${tint.finish(light)}
-				gl_FragColor=vec4(c,alpha);
+				if(dress==6.&&glow>.5)c=max(c,k==39.&&signal>.5?(signal<1.5?vec3(1.):vec3(1.,.04,.01)):vec3(1.,.48,.08));
+ gl_FragColor=vec4(c,alpha);
 			}`,
 		side: DoubleSide,
 		uniforms,

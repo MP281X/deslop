@@ -118,11 +118,14 @@ export class Shot {
 		const across = Math.abs(x * cos - z * sin) * 0.5
 		const depth = Math.abs(x * sin + z * cos) * 0.5
 		const long = soft(Math.hypot(x, z), 3.55, 7.11)
-		const far = Number.max(4.06 + long * 1.22, depth + Number.max((across + 0.63) / (side * 0.93), 1.75 / lens.up))
+		const boss = this.view.foe.kind === 'doorman'
+		const far =
+			(boss ? 1.26 + 0.69 * soft(lens.aspect, 1, 1.6) : 0) +
+			Number.max(4.06 + long * 1.22, depth + Number.max((across + 0.63) / (side * 0.93), 1.75 / lens.up))
 		const lead = 0.489 + 0.011 * soft(1 - lens.aspect, 0, 0.32)
 		this.dx += (sin * far + x * lead - this.dx) * focus
 		this.dz += (cos * far + z * lead - this.dz) * focus
-		this.dy += (far * (0.109 + 0.071 * long) - 0.41 - this.dy) * focus
+		this.dy += ((boss ? 1.85 : 0) + far * (0.109 + 0.071 * long) - 0.41 - this.dy) * focus
 		this.dx += push.x * 0.292 + push.z * 0.34
 		this.dz += -push.x * 0.344 + push.z * 0.31
 		this.dy += push.y * 0.64

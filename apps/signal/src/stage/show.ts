@@ -25,7 +25,7 @@ import type {Body, FoeView} from '#rules/body.ts'
 import {wayTo} from '#rules/foe.ts'
 import type {Hero} from '#rules/hero.ts'
 import {forRange} from '#rules/math.ts'
-import {DT} from '#rules/timings.ts'
+import {ATTACKS, DT} from '#rules/timings.ts'
 
 // How high over the enemy's feet its life is shown.
 const OVER_HEAD = 2.65
@@ -84,6 +84,9 @@ export class Show {
 				})
 			},
 			situation: () => ({
+				canJump:
+					coming.world.foe.kind === 'doorman' &&
+					(coming.world.foe.action !== 'attack' || ATTACKS[coming.world.foe.attack].sign !== 'white'),
 				isAir: coming.world.hero.body.air > 0,
 				isBusy: coming.world.hero.isBusy,
 				isFighting: coming.world.hero.isFighting
@@ -91,10 +94,15 @@ export class Show {
 		})
 		coming.stage.scene.add(this.crowd.root, this.brush.root)
 		this.brushed = this.brush.ready
-		this.ready = Effect.all([this.crowd.ready, this.come(coming.world.id).ready], {
-			concurrency: 'unbounded',
-			discard: true
-		})
+		this.ready = Effect.all(
+			[
+				this.crowd.ready,
+				Effect.map(this.come(coming.world.id).ready, motion => {
+					this.crowd.recording = Option.some(motion)
+				})
+			],
+			{concurrency: 'unbounded', discard: true}
+		)
 	}
 
 	// Another knight, seen as soon as they are dressed.
@@ -177,6 +185,7 @@ export class Show {
 				Array.map(people, one => one.body),
 				world.view
 			)
+			eyes.sight.panel(this.crowd.door(world.view))
 			const fighters = Array.map(people, one => {
 				const knight = this.knightOf(one.id, one.body)
 				// Seats are handed out after the first picture, so mine is not known when a knight comes.
@@ -184,6 +193,7 @@ export class Show {
 				const footfalls = knight.step(DT, {blade: this.crowd.blade, body: one.body, foe: world.view}, eyes.sight)
 				return {body: one.body, footfalls, id: one.id, pose: knight.pose} satisfies Fighter
 			})
+			eyes.sight.panel(Option.none())
 			for (const told of world.take()) {
 				this.brush.tell(told.happening)
 				sound.tell(told.happening, {isMine: told.isMine})
@@ -233,7 +243,7 @@ export class Show {
 			hp: hero.duelist.hp / LIFE
 		})
 		this.crowd.update(body.clock, world.view, this.coming.stage.camera)
-		drawing.frame(dt, body, world.view.at, hero.focus)
+		drawing.frame(dt, body, world.view.at, hero.focus, world.view)
 		drawing.render(dt, body)
 	}
 
@@ -272,7 +282,7 @@ export class Show {
 		const way = wayTo({x: view.at[0], z: view.at[2]}, body)
 		return {
 			away: this.pointOf(body.x + 1.3 * way.x, body.y, body.z + 1.3 * way.z),
-			foe: this.pointOf(view.at[0], view.at[1] + OVER_HEAD, view.at[2]),
+			foe: this.pointOf(view.at[0], view.at[1] + (view.kind === 'doorman' ? 4.26 : OVER_HEAD), view.at[2]),
 			free: this.coming.world.hero.free,
 			hp: view.hp / view.most,
 			me: this.pointOf(body.x, body.y, body.z),

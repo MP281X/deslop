@@ -2,11 +2,13 @@ import {assert, describe, it} from '@effect/vitest'
 
 import {Array, Number, Option, Predicate, Struct} from 'effect'
 
+import {doorman, IRON} from './doorman.ts'
 import {Deed, isCutting, newFoe, secondsOf, signOf, wayTo} from './foe.ts'
 import type {Foe} from './foe.ts'
 import {Hero} from './hero.ts'
 import {forRange, nextDice, shown} from './math.ts'
 import {toWorld} from './place.ts'
+import {GATE, WHOLE, cracked, cooling, isHole, FUSE, RETURN} from './threshold.ts'
 import {Timeline} from './timeline.ts'
 import {ATTACKS, DT, HZ, ticksIn} from './timings.ts'
 
@@ -101,12 +103,15 @@ class Bout {
 	targets: readonly number[] = []
 	readonly timeline: Timeline
 
-	constructor(world: WorldId, bots: readonly (Masher | Reader)[]) {
+	constructor(world: WorldId, bots: readonly (Masher | Reader)[], foe: Foe = newFoe(PLACES[world], 7)) {
 		const place = PLACES[world]
-		const timeline = new Timeline(place, newFoe(place, 7), 0, BACK)
+		const timeline = new Timeline(place, foe, 0, BACK)
 		const players = Array.map(bots, (bot, index) => {
 			const turn = (index / bots.length) * Math.PI * 2
-			const at = toWorld(place.site, 1 + 2.4 * Math.cos(turn), 0.8 + 1.3 * Math.sin(turn))
+			const at =
+				foe.kind === 'doorman'
+					? ([GATE.x + 2.45 * Math.cos(turn), GATE.y, GATE.z + 2.45 * Math.sin(turn)] as const)
+					: toWorld(place.site, 1 + 2.4 * Math.cos(turn), 0.8 + 1.3 * Math.sin(turn))
 			const hero = new Hero(place, Number.increment(index))
 			hero.warp([at[0], at[1] + 0.1, at[2], 0, 0])
 			return {bot, hero}
@@ -163,6 +168,30 @@ describe('a fight', () => {
 	it('is lost by whoever only strikes', () => {
 		const bout = new Bout('foundry', [new Masher(5)])
 		assert.isAbove(bout.falls, 0)
+	})
+})
+
+describe('the Doorman', () => {
+	it('can be beaten alone and together, but never by striking his guard', () => {
+		for (const size of [1, 8]) {
+			const bout = new Bout('foundry', crowd(size), doorman(7))
+			assert.isTrue(bout.isWon)
+			assert.isAbove(bout.timeline.foe.second, 0)
+		}
+		const closed = new Bout('foundry', [new Masher(5)], doorman(7))
+		assert.strictEqual(closed.timeline.foe.hp, IRON)
+		assert.isAbove(closed.falls, 0)
+	})
+
+	it('splits, gives warning and falls, then comes back', () => {
+		const target = {x: GATE.x, z: GATE.z + 2.4}
+		const split = cracked(WHOLE, target)
+		assert.isFalse(isHole(split, target.x, target.z))
+		const floor = Array.reduce(Array.range(1, RETURN), cracked(split, target), (slabs, tick) => {
+			assert.strictEqual(isHole(slabs, target.x, target.z), tick > FUSE)
+			return cooling(slabs)
+		})
+		assert.deepStrictEqual(floor, WHOLE)
 	})
 })
 

@@ -3,6 +3,7 @@ import {Array, Function, Number, Option, pipe} from 'effect'
 
 import type {Mark} from './contract.ts'
 import {bodyAt} from './mark.ts'
+import type {Battles} from './shared.ts'
 
 import {Happening} from '#rules/body.ts'
 import type {Act, Body} from '#rules/body.ts'
@@ -10,7 +11,6 @@ import {happeningOf} from '#rules/deeds.ts'
 import type {Deed} from '#rules/foe.ts'
 import type {Ground} from '#rules/ground.ts'
 import {clamp} from '#rules/math.ts'
-import type {Timeline} from '#rules/timeline.ts'
 import {EDGE, HEAVY, HZ, LIGHT} from '#rules/timings.ts'
 
 // Steps between two marks, and a little for the one that comes late.
@@ -73,7 +73,7 @@ export class Friend {
 		return tick - Array.lastNonEmpty(this.marks).tick > GONE
 	}
 
-	step(tick: number, timeline: Timeline) {
+	step(tick: number, timeline: Battles) {
 		this.delay += clamp(this.wanted - this.delay, -0.02, 0.3)
 		const before = this.shown
 		this.shown = Number.max(before, tick - this.delay)
@@ -91,9 +91,13 @@ export class Friend {
 		return [...Option.toArray(begun(old, this.body, this.id)), ...this.done(timeline)]
 	}
 
-	private done(timeline: Timeline) {
+	private done(timeline: Battles) {
 		const due = Array.filter(this.deeds, deed => deed.tick <= this.shown)
 		this.deeds = Array.filter(this.deeds, deed => deed.tick > this.shown)
-		return Array.getSomes(Array.map(due, deed => happeningOf(deed, timeline.foe, timeline.outcome(deed), this.body.y)))
+		return Array.getSomes(
+			Array.map(due, deed =>
+				happeningOf(deed, timeline.fightAt(deed.z).foe, timeline.fightAt(deed.z).outcome(deed), this.body.y)
+			)
+		)
 	}
 }

@@ -8,6 +8,7 @@ import {isWithin, signOf, wayTo} from './foe.ts'
 import type {Foe} from './foe.ts'
 import {clamp, damp, soft, wrap} from './math.ts'
 import type {Place} from './place.ts'
+import {isHole} from './threshold.ts'
 import type {Timeline} from './timeline.ts'
 import {DT} from './timings.ts'
 import {Walker} from './walker.ts'
@@ -87,6 +88,10 @@ export class Hero {
 	}
 
 	private orderFight(order: Order, foe: Foe) {
+		if (foe.kind === 'doorman' && order.name === 'jump') {
+			this.duelist.ask('jump', Option.none())
+			return
+		}
 		if (order.name === 'dodge' || order.name === 'jump') {
 			this.duelist.ask(
 				'dodge',
@@ -96,7 +101,10 @@ export class Hero {
 		}
 		// A tap on a white sign turns the blade, for whoever the blade is coming to.
 		const isMine = foe.target === this.duelist.id || isWithin(foe, this.duelist.id, this.duelist)
-		if (order.name === 'deflect' || (order.name === 'tap' && isMine && Option.contains(signOf(foe), 'white'))) {
+		if (
+			order.name === 'deflect' ||
+			(order.name === 'tap' && foe.kind === 'reaper' && isMine && Option.contains(signOf(foe), 'white'))
+		) {
 			this.duelist.ask('parry', Option.none())
 			return
 		}
@@ -143,6 +151,23 @@ export class Hero {
 			this.dz = this.walker.dz
 			this.yaw = this.walker.yaw
 		}
+		if (foe.kind === 'doorman') this.cross(foe)
+	}
+
+	private cross(foe: Foe) {
+		const one = this.isFighting ? this.duelist : this.walker
+		if (
+			one.y < 1.13 &&
+			isHole(foe.floor, one.x, one.z) &&
+			!this.walker.isDown &&
+			this.duelist.isStanding &&
+			one.act.kind !== 'lost' &&
+			one.act.kind !== 'dodge'
+		) {
+			if (this.isFighting) this.leave()
+			this.duelist.hp = Number.max(1, this.duelist.hp - 8)
+			this.walker.plunge()
+		}
 	}
 
 	private approach(steer: Steer, foe: Foe) {
@@ -155,8 +180,11 @@ export class Hero {
 		const wish = this.fromScreen(steer.u, steer.v)
 		const isSeeking = this.retreat <= 0 && way.far < 4.2 && wish[0] * way.x + wish[1] * way.z > 0.18
 		const along = this.place.line.closest(walker.x, walker.z).along
-		const isAtDoor = along >= site.from && along < site.to && way.far < site.gap && !this.isWithdrawn
-		if (!(isSeeking || isAtDoor) || !site.isLevel(walker.y)) return
+		const gate = foe.kind === 'doorman'
+		const isAtDoor = gate
+			? way.far < 5.96 && !this.isWithdrawn
+			: along >= site.from && along < site.to && way.far < site.gap && !this.isWithdrawn
+		if (!(isSeeking || isAtDoor) || (!gate && !site.isLevel(walker.y))) return
 		this.isFinishing = walker.isSwinging
 		if (this.isFinishing) return
 		this.isFighting = true
@@ -191,7 +219,7 @@ export class Hero {
 		const isLeaving = -(stick.x * way.x + stick.z * way.z) > 0.39
 		this.free = clamp(this.free + (isLeaving ? DT / 0.85 : -DT * 4.8))
 		const isOver = timeline.foe.action === 'fallen' && timeline.foe.age * DT > 0.87
-		if (duelist.isStanding && (isOver || way.far > 8 || this.free >= 1)) {
+		if (duelist.isStanding && duelist.lift <= 0 && (isOver || way.far > 8 || this.free >= 1)) {
 			this.isWithdrawn = !isOver
 			this.leave()
 			return
@@ -275,12 +303,12 @@ export class Hero {
 		return {
 			...shared,
 			act,
-			air: 0,
-			airHeight: 0,
+			air: act.kind === 'jump' ? act.since : 0,
+			airHeight: duelist.lift,
 			beyond: 0,
-			deck: this.place.ground.under(duelist.x, duelist.y + 0.33, duelist.z).kind,
-			dy: 0,
-			floor: duelist.y,
+			deck: duelist.lift > 0 ? Option.none() : this.place.ground.under(duelist.x, duelist.y + 0.33, duelist.z).kind,
+			dy: act.kind === 'jump' ? 10 * (act.total - 2 * act.since) : 0,
+			floor: duelist.y - duelist.lift,
 			isJumped: false,
 			pace: Number.min(act.kind === 'dodge' ? 29 : 7, Math.hypot(this.dx, this.dz)),
 			passage: Option.none(),

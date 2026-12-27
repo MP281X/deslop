@@ -4,7 +4,7 @@ import type {Effect, Option} from 'effect'
 import type {IUniform, Material, Object3D, PerspectiveCamera, Scene, Texture, WebGLRenderer} from 'three'
 
 import type {WorldId} from '#places/list.ts'
-import type {Body} from '#rules/body.ts'
+import type {Body, FoeView} from '#rules/body.ts'
 import type {Vec3} from '#rules/math.ts'
 import type {Place} from '#rules/place.ts'
 
@@ -36,7 +36,7 @@ export type Drawing = {
 	readonly castNoMore: (figure: Object3D) => void
 	readonly dispose: () => void
 	// Moves whatever moves by itself, for the picture at this moment.
-	readonly frame: (dt: number, me: Body, foe: Vec3, focus: number) => void
+	readonly frame: (dt: number, me: Body, foe: Vec3, focus: number, enemy: FoeView) => void
 	// Which hand draws the strokes of a fight: the foundry's, the harbour's or the garden's.
 	readonly hand: WorldId
 	readonly light: Light

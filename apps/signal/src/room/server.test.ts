@@ -148,7 +148,7 @@ it.effect(
 	Effect.fnUntraced(function* () {
 		const kept: Game = opened(1).game
 		const server = yield* rooms
-		const settled = {foe: {...kept.settled.foe, hp: 40}, tick: 6000}
+		const settled = {...kept.settled, foe: {...kept.settled.foe, hp: 40}, tick: 6000}
 		const welcome = yield* (yield* phone(
 			server,
 			1,

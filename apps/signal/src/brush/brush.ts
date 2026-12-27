@@ -80,7 +80,7 @@ export class Brush {
 
 	// Once 120 times a second, after everybody has moved. `clock` is the one the crowd moves by.
 	step(dt: number, knights: readonly Fighter[], foe: FoeView, clock: number) {
-		const sickle = sickleOf(this.options.crowd.root)
+		const sickle = sickleOf(this.options.crowd.root, {isDoor: foe.kind === 'doorman'})
 		const strike = this.options.crowd.strike
 		const both = this.meet(knights)
 		this.light()
@@ -129,7 +129,7 @@ export class Brush {
 
 	private sweep(knights: readonly Fighter[], foe: FoeView, sickle: Option.Option<Blade>) {
 		const isSwept = Array.some(knights, knight => knight.body.isFighting) && isSweeping(foe)
-		if (isSwept) this.manner = foe.attack === 'redLunge' ? 'red' : 'hook'
+		if (isSwept) this.manner = foe.attack === 'redLunge' || foe.kind === 'doorman' ? 'red' : 'hook'
 		if (!isSwept && !this.wasSwept) return
 		// The last point is where it struck.
 		for (const blade of Option.toArray(sickle)) this.ribbons.cut(FOE, blade, this.manner)

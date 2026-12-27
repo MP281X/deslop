@@ -103,6 +103,7 @@ export class Knight {
 			stone.geometry = parts.castings.stone
 			outline.geometry = parts.castings.outline
 			this.actor = Option.some(new Actor(parts.motion, options.place, this.cloak))
+			return parts.motion
 		})
 	}
 

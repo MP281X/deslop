@@ -28,7 +28,9 @@ export class Reaper {
 	// `age` is how long he has been at it.
 	pose(clock: number, foe: FoeView, age: number) {
 		const progress = Option.match(foe.progress, {onNone: () => fraction(age / BREATH), onSome: share => clamp(share)})
-		const footing = this.tread.step(clock, {x: foe.at[0], yaw: foe.yaw, z: foe.at[2]}, foe.action, progress)
+		const footing = this.tread.step(clock, {x: foe.at[0], yaw: foe.yaw, z: foe.at[2]}, foe.action, progress, {
+			keepPlanted: false
+		})
 		if (foe.action === 'deflect') {
 			this.isDisarmed = !foe.isGuarding
 			this.isCaught = false

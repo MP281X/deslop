@@ -1,5 +1,6 @@
 // Everything that stands still in the foundry, in one paint. Light is worked out beforehand by the builder; here it is
 // only laid on. The hand that paints it can be another one: see styles.ts.
+import {FRACTURE} from './fracture.ts'
 import {LIGHT} from './light.ts'
 
 const NOTES = {
@@ -118,6 +119,7 @@ export function stoneFragment(hand: Hand) {
 	${hand.words}
 	${WALKER_SHADE}
 	${notes.globals}
+ ${FRACTURE}
 	void main() {
 		vec4 how = floor(vHow + .5), vAir = air(vP, cameraPosition), vLit = textureLod(uGlow, vNet, 0.);
 		float kind = how.y, sheet = how.x, m = how.z, dist = distance(vP, cameraPosition), off = smoothstep(11., 34., dist);
@@ -210,7 +212,8 @@ export function stoneFragment(hand: Hand) {
 			float curl = textureLod(uSkin, vec3(q.x * .071 + q.z * .067 - uTwelve * .00083, -q.y * .158 + uTwelve * .0014, STROKES), 1.).r, k = uDuel * smoothstep(plane, plane + 2.6, dist) * (1. - smoothstep(1.6, 3.8, abs(q.y - uHero.y - 1.09) + curl * .46)) * mix(.09, .29, smoothstep(.22, .58, curl)) * smoothstep(.004, .045, dot(c, vec3(.30, .5, .20)));
 			c = mix(c, max(c, mix(vec3(.158, .138, .214), vec3(.298, .146, .094), smoothstep(0., 5., uHero.x - q.x))), k);
 		}
-		${hand.end}
+		if(vP.z < -53. && vP.y<=1.17 && vP.y>-.36)c=ironRoad(c,b);
+  ${hand.end}
 	}
 `
 }

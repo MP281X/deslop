@@ -40,8 +40,8 @@ function numbersOf(mesh: Mesh, name: string) {
 }
 
 // `crowd` holds the enemy's mesh by the name of `hook`.
-export function sickleOf(crowd: Object3D) {
-	const mesh = crowd.getObjectByName('hook')
+export function sickleOf(crowd: Object3D, options: {readonly isDoor: boolean}) {
+	const mesh = crowd.getObjectByName(options.isDoor ? 'gate' : 'hook')
 	if (!isMesh(mesh)) return Option.none<Blade>()
 	const material: unknown = mesh.material
 	if (!(material instanceof ShaderMaterial)) return Option.none<Blade>()
@@ -51,5 +51,8 @@ export function sickleOf(crowd: Object3D) {
 	const origin = numbersOf(mesh, 'origin')
 	const rows = {data: poses.image.data, from: (detail[0] ?? 0) * poses.image.width * 4 + BONE * 12}
 	const scale = detail[2] ?? 1
-	return Option.some({from: placed(rows, origin, scale, NEAR), to: placed(rows, origin, scale, BEND)} satisfies Blade)
+	return Option.some({
+		from: placed(rows, origin, scale, options.isDoor ? [-0.82, 1.23] : NEAR),
+		to: placed(rows, origin, scale, options.isDoor ? [0.82, 1.23] : BEND)
+	} satisfies Blade)
 }

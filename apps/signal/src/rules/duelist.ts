@@ -13,15 +13,16 @@ import type {Timeline} from './timeline.ts'
 import {ATTACKS, DODGE, DT, EDGE, HEAVY, HURT, KO, LIGHT, PARRY, STOPS, ticksIn} from './timings.ts'
 
 // Closer than this a lunge stops.
+const FLIGHT = 0.71
 const TOUCHES = 1.13
 // Whoever saw less of a warning than this could not have answered it.
 const FAIR = ticksIn(0.25)
 
 export type Want = typeof Want.Type
-export const Want = Schema.Literals(['cut', 'dodge', 'heavy', 'parry'])
+export const Want = Schema.Literals(['cut', 'dodge', 'heavy', 'parry', 'jump'])
 
 type Kind = typeof Kind.Type
-const Kind = Schema.Literals(['deflect', 'dodge', 'heavy', 'hurt', 'ko', 'light', 'ready', 'rise'])
+const Kind = Schema.Literals(['deflect', 'dodge', 'heavy', 'hurt', 'jump', 'ko', 'light', 'ready', 'rise'])
 
 type Buffered = {
 	readonly isHeld: boolean
@@ -76,6 +77,8 @@ export class Duelist {
 		this.y = at.y
 		this.z = at.z
 		this.yaw = wayTo(at, foe).yaw
+		this.answered = Number.decrement(foe.blow)
+		this.seen = {blow: foe.blow, steps: 0}
 		this.turnTo('ready')
 		this.buffer = Option.none()
 		this.recoil = {left: 0, x: 0, z: 0}
@@ -165,8 +168,14 @@ export class Duelist {
 		this.judge(timeline)
 		const at = standOn(this.place, this, 0.451)
 		this.x = at[0]
-		this.y = at[1]
+		this.y = at[1] + this.lift
 		this.z = at[2]
+	}
+
+	get lift() {
+		if (this.kind !== 'jump') return 0
+		const t = this.age * DT
+		return 10 * t * (FLIGHT - t)
 	}
 
 	private move(way: {readonly x: number; readonly z: number}, by: number) {
@@ -176,6 +185,14 @@ export class Duelist {
 
 	private keepApart(foe: Foe) {
 		const way = wayTo(this, foe)
+		if (foe.kind === 'doorman' && foe.action !== 'fallen') {
+			// Leave room for his knuckles and the two ends of the door when he turns it flat.
+			const across = Math.abs(Math.sin(way.yaw - foe.yaw))
+			const slide = foe.action === 'attack' && foe.attack === 'slide' ? clamp((secondsOf(foe) - 0.72) * 5) : 0
+			const gap = Number.max(2.36 + 0.56 * across, 2.36 + 0.58 * slide)
+			if (way.far < gap) this.move(way, way.far - gap)
+			return
+		}
 		if (way.far < APART && this.isStanding && foe.action !== 'fallen') this.move(way, (way.far - APART) / 2)
 	}
 
@@ -193,7 +210,9 @@ export class Duelist {
 	private begin(asked: Buffered, stick: {readonly x: number; readonly z: number}, foe: Foe) {
 		const way = wayTo(this, foe)
 		this.yaw = way.yaw
-		if (asked.want === 'parry') {
+		if (asked.want === 'jump') {
+			this.turnTo('jump', 'active')
+		} else if (asked.want === 'parry') {
 			this.parry(foe)
 		} else if (asked.want === 'dodge') {
 			const back = {x: -way.x * 0.55 - way.z * 0.84, z: -way.z * 0.55 + way.x * 0.84}
@@ -203,7 +222,8 @@ export class Duelist {
 			this.dash = Option.some(new Dash(this.place.ground, [this.x, this.y, this.z], [to.x, to.z], Option.some(foe)))
 			this.dashWay = to
 			this.say(Happening.cases.Dodged.make({at: [this.x, this.y, this.z], by: this.id, dx: to.x, dz: to.z}))
-			this.wasInReach = way.far <= ATTACKS[foe.attack].reach + 0.17
+			this.wasInReach =
+				foe.kind === 'doorman' ? isWithin(foe, this.id, this) : way.far <= ATTACKS[foe.attack].reach + 0.17
 		} else {
 			this.swingAt(asked, foe)
 		}
@@ -248,6 +268,9 @@ export class Duelist {
 		if (this.kind === 'ready') {
 			this.move(stick, 4.3 * DT)
 			this.yaw = wayTo(this, timeline.foe).yaw
+		} else if (this.kind === 'jump') {
+			this.move(stick, 4.3 * DT)
+			if (since >= FLIGHT) this.turnTo('ready')
 		} else if (this.kind === 'deflect') {
 			this.deflectOn(timeline.foe)
 		} else if (this.kind === 'dodge') {
@@ -256,7 +279,13 @@ export class Duelist {
 			this.swingOn(timeline)
 		} else if (this.kind === 'hurt') {
 			if (since >= (this.phase === 'crush' ? HURT.crush : HURT.stun)) this.turnTo('ready')
-		} else if (this.kind === 'ko') {
+		} else {
+			this.rise(since)
+		}
+	}
+
+	private rise(since: number) {
+		if (this.kind === 'ko') {
 			if (since >= KO.lies) {
 				this.turnTo('rise')
 				this.hp = LIFE
@@ -312,7 +341,7 @@ export class Duelist {
 		const way = wayTo(this, timeline.foe)
 		this.phase = 'active'
 		if (way.far > TOUCHES) this.move(way, ((blow.lunge * 0.35) / blow.active) * DT)
-		const isThere = share >= EDGE.hero && way.far <= blow.reach
+		const isThere = share >= EDGE.hero && way.far <= blow.reach + (timeline.foe.kind === 'doorman' ? 0.7 : 0)
 		if (!this.hasHit && isThere && timeline.foe.action !== 'fallen') this.cut(timeline)
 	}
 
@@ -396,7 +425,7 @@ export class Duelist {
 		if (this.seen.blow !== foe.blow || this.seen.steps < FAIR) return
 		const isRed = ATTACKS[foe.attack].sign === 'red'
 		const isTurning = this.kind === 'deflect' && this.phase === 'active'
-		if (this.isEvading) {
+		if (this.isEvading || this.clears(foe)) {
 			this.charge = Number.min(2, this.charge + (isRed ? 1 : 0.5))
 			this.answer(timeline, 'dodge')
 		} else if (isTurning && !isRed) {
@@ -404,6 +433,10 @@ export class Duelist {
 		} else {
 			this.suffer(timeline, isTurning ? 'crush' : 'hurt')
 		}
+	}
+
+	private clears(foe: Foe) {
+		return this.lift > 0.48 && (foe.attack === 'sweep' || foe.attack === 'arm' || foe.attack === 'drop')
 	}
 
 	private suffer(timeline: Timeline, how: How) {
@@ -431,6 +464,7 @@ export class Duelist {
 
 	private get total() {
 		if (this.kind === 'dodge') return DODGE.moves + DODGE.rests
+		if (this.kind === 'jump') return FLIGHT
 		if (this.kind === 'ko') return KO.lies
 		if (this.kind === 'rise') return KO.rises
 		if (this.kind === 'deflect') return this.window + this.recover

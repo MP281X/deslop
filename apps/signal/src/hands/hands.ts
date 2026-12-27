@@ -25,6 +25,7 @@ const WALK = ['KeyA', 'KeyD', 'KeyS', 'KeyW']
 
 // What the hero is at right now, asked the moment a gesture is heard.
 export type Situation = {
+	readonly canJump: boolean
 	readonly isAir: boolean
 	// Whether the arms are full, so a gesture waits.
 	readonly isBusy: boolean
@@ -348,7 +349,7 @@ export class Hands {
 		} else if (gesture.word === 'heavy') {
 			this.order('heavy')
 			if (!Option.exists(this.charging, finger => this.isOnGlass(finger))) this.stopCharging()
-		} else if (gesture.word === 'jump' && situation.isFighting) {
+		} else if (gesture.word === 'jump' && situation.isFighting && !situation.canJump) {
 			this.order('deflect')
 		} else if (gesture.word === 'jump') {
 			this.order('jump')
