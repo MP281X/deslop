@@ -11,6 +11,9 @@
 		"./src/release.ts",
 		"./src/server.ts"
 	],
+	"exports": {
+		"./iphone-config": "./src/iphone-config.ts"
+	},
 	"dependencies": {
 		"@deslop/components": "workspace:*",
 		"@deslop/runtime": "workspace:*",

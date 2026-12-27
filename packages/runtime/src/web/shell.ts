@@ -6,16 +6,13 @@ import type {AtomRegistry} from 'effect/reactivity'
 
 import {Shell, layerShell} from '#client/shell.ts'
 import {FirstValueSink} from '#shared/telemetry.ts'
-import {enableOfflineShell, pageSession, pageWakes} from '#web/client.ts'
+import {pageSession, pageWakes} from '#web/client.ts'
 import {layerWebTelemetry} from '#web/telemetry.ts'
 
 const reload = Effect.sync(() => location.reload())
 
 // The page's part of the shell: the telemetry it sends to Scope unless `telemetry` is off, its account and socket, and the sign-in that leaves for Gateway.
-export function layerWebShell(
-	name: string,
-	options: {readonly snapshots: readonly string[]; readonly telemetry?: false}
-) {
+export function layerWebShell(name: string, options: {readonly telemetry?: false} = {}) {
 	return Layer.unwrap(
 		Effect.gen(function* () {
 			const telemetry = yield* options.telemetry === false
@@ -37,7 +34,6 @@ export function layerWebShell(
 			return Layer.effectDiscard(
 				Effect.gen(function* () {
 					const account = yield* Shell
-					yield* Effect.forkScoped(enableOfflineShell(options.snapshots))
 					const askAnew = Effect.flatMap(Atom.get(account.credentials), account.readmit)
 					const run = yield* FiberSet.makeRuntime<AtomRegistry.AtomRegistry>()
 					const signal = yield* Effect.abortSignal

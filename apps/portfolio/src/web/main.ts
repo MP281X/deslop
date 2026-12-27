@@ -20,7 +20,6 @@ import {Atom} from 'effect/reactivity'
 import type {Renderer} from 'effect/ui'
 
 import {showPublicWeb} from '@deslop/components/web/page'
-import {enableOfflineShell} from '@deslop/runtime/web/client'
 import {layerWebTelemetry} from '@deslop/runtime/web/telemetry'
 
 import {Commits} from '#commits/shared.ts'
@@ -178,7 +177,6 @@ Effect.gen(function* () {
 		// oxlint-disable-next-line unicorn/no-document-cookie -- Safari before 18.4 has no cookieStore.
 		document.cookie = `${GUEST_COOKIE}=${guest}; path=/; samesite=strict; secure`
 	}
-	yield* Effect.forkScoped(enableOfflineShell(['/', '/cv']))
 	yield* routes.pipe(
 		Stream.changesWith((one, other) => one._tag === other._tag),
 		Stream.runFoldEffect(Function.constant<Shown>({root, scope: Option.none()}), turnTo)

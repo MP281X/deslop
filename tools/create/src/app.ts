@@ -57,6 +57,19 @@ export const createApp = Effect.fn('Create.createApp')(function* (input: {
 			) {
 				return yield* userError(`${app}/package.json: the template no longer writes its port as "port": 5100.`)
 			}
+			if (Array.contains(parts, 'iphone')) {
+				yield* fs.writeFileString(
+					path.join(app, 'app.config.ts'),
+					`import type {ExpoConfig} from 'expo/config'
+
+import {iphoneConfig} from '@deslop/build/iphone-config'
+
+import manifest from './package.json' with {type: 'json'}
+
+export default iphoneConfig(manifest, {}) satisfies ExpoConfig
+`
+				)
+			}
 			yield* Effect.mapError(writeAppCatalog(repository), userError)
 			// Fewer parts leave shorter lines, so the app is laid out again.
 			yield* Effect.mapError(

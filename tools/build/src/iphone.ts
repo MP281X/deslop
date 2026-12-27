@@ -1,10 +1,8 @@
 #!/usr/bin/env node
 
-import {createRequire} from 'node:module'
-
 import {NodeRuntime, NodeServices} from '@effect/platform-node'
 
-import {Array, Config, Console, Effect, FileSystem, Function, Match, Option, Order, Path, Schema, pipe} from 'effect'
+import {Array, Config, Console, Effect, FileSystem, Function, Match, Option, Path, Schema, pipe} from 'effect'
 
 import {Digest} from 'effect/crypto'
 import {Base64Url} from 'effect/encoding'
@@ -16,7 +14,6 @@ import {IPHONE_EXPORT, IPhoneAsset, IPhoneExport} from '@deslop/runtime/shared/i
 import {configureIPhone} from './iphone-files.ts'
 import {ReleaseError, run} from './release-steps.ts'
 
-const IPHONE_EMBED = '.expo/embed'
 const PREBUILD = ['prebuild', '--platform', 'ios', '--no-install']
 
 export const NativeFingerprint = Schema.fromJsonString(
@@ -71,66 +68,12 @@ const prepare = Effect.gen(function* () {
 	)
 })
 
-// What Xcode would place from Metro: one line per file under the embed folder, in byte order.
-const embedKey = Effect.fnUntraced(function* (folder: string) {
-	const fs = yield* FileSystem.FileSystem
-	const path = yield* Path.Path
-	const digest = yield* Digest.Digest
-	const lines = yield* pipe(
-		fs.readDirectory(folder, {recursive: true}),
-		Effect.flatMap(Effect.filter(file => Effect.map(fs.stat(path.join(folder, file)), stat => stat.type === 'File'))),
-		Effect.map(Array.sort(Order.String)),
-		Effect.flatMap(
-			Effect.forEach(
-				file =>
-					fs.readFile(path.join(folder, file)).pipe(
-						Effect.flatMap(bytes => digest.digestHex(Digest.sha256, bytes)),
-						Effect.map(hash => `${hash}  ${file}\n`)
-					),
-				{concurrency: 1}
-			)
-		)
-	)
-	return yield* digest.digestHex(Digest.sha256, new TextEncoder().encode(Array.join(lines, '')))
-})
-
-const embed = Effect.gen(function* () {
-	const fs = yield* FileSystem.FileSystem
-	const path = yield* Path.Path
-	// A failed export leaves no assets from an older bundle.
-	yield* fs.remove(IPHONE_EMBED, {force: true, recursive: true})
-	yield* fs.makeDirectory(IPHONE_EMBED, {recursive: true})
-	const bundle = path.join(IPHONE_EMBED, 'main.jsbundle')
-	// Xcode's bundle phase passes the same options and its build folder as the assets destination.
-	yield* run(
-		'expo',
-		[
-			'export:embed',
-			'--platform',
-			'ios',
-			'--dev',
-			'false',
-			// Xcode bundles unminified for Hermes, so a change the minifier would drop still reaches the phone.
-			'--minify',
-			'false',
-			'--bundle-output',
-			bundle,
-			'--assets-dest',
-			IPHONE_EMBED
-		],
-		{stdout: 'inherit'}
-	)
-	yield* fs.access(bundle)
-})
-
 // The JavaScript and pictures the app's server sends to phones, described once for all of them.
 const build = Effect.gen(function* () {
 	const fs = yield* FileSystem.FileSystem
 	const path = yield* Path.Path
 	const digest = yield* Digest.Digest
-	yield* run('expo', ['export', '--platform', 'ios', '--no-bytecode', '--no-minify', '--output-dir', IPHONE_EXPORT], {
-		stdout: 'inherit'
-	})
+	yield* run('expo', ['export', '--platform', 'ios', '--output-dir', IPHONE_EXPORT], {stdout: 'inherit'})
 	const exported = yield* Schema.decodeEffect(Metadata)(
 		yield* fs.readFileString(path.join(IPHONE_EXPORT, 'metadata.json'))
 	)
@@ -141,20 +84,7 @@ const build = Effect.gen(function* () {
 		const key = yield* digest.digestHex(Digest.md5, bytes)
 		return IPhoneAsset.make({contentType, fileExtension: `.${extension}`, hash, key, path: file})
 	})
-	// Expo's own bytecode names a random folder, and a release goes out for every byte that differs.
-	const modules = createRequire(createRequire(path.resolve('package.json')).resolve('react-native/package.json'))
-	yield* run(
-		path.join(
-			path.dirname(modules.resolve('hermes-compiler/package.json')),
-			'hermesc',
-			process.platform === 'darwin' ? 'osx-bin' : 'linux64-bin',
-			'hermesc'
-		),
-		['-emit-binary', '-O', '-w', '-out', 'main.hbc', exported.fileMetadata.ios.bundle],
-		{cwd: IPHONE_EXPORT}
-	)
-	yield* fs.remove(path.join(IPHONE_EXPORT, exported.fileMetadata.ios.bundle))
-	const launchAsset = yield* describe('main.hbc', 'bundle', 'application/javascript')
+	const launchAsset = yield* describe(exported.fileMetadata.ios.bundle, 'bundle', 'application/javascript')
 	const assets = yield* Effect.forEach(
 		exported.fileMetadata.ios.assets,
 		asset =>
@@ -174,9 +104,6 @@ NodeRuntime.runMain(
 		Match.value(process.argv[2]),
 		Match.when('prepare', () => Effect.andThen(configureIPhone, prepare)),
 		Match.when('native', () => Effect.andThen(configureIPhone, Effect.flatMap(nativeFingerprint, Console.log))),
-		Match.when('embed', () => Effect.andThen(configureIPhone, embed)),
-		// The Mac compares what Xcode placed in the app it built with the export of the machine that planned it.
-		Match.when('key', () => Effect.flatMap(embedKey(process.argv[3] ?? IPHONE_EMBED), Console.log)),
 		Match.when(undefined, () => Effect.andThen(configureIPhone, build)),
 		Match.orElse(command => ReleaseError.make({message: `Unknown iPhone build command: ${command}`})),
 		Effect.provide([NodeServices.layer, Digest.layerWebCrypto])

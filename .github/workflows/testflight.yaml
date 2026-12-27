@@ -31,8 +31,7 @@ jobs:
       contents: read
       deployments: read
     outputs:
-      shares: ${{ steps.native.outputs.shares }}
-      minutes: ${{ steps.native.outputs.minutes }}
+      builds: ${{ steps.native.outputs.builds }}
     steps:
       - uses: actions/checkout@v7
         id: checkout
@@ -49,19 +48,20 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: node tools/build/src/release.ts testflight-missing
 
-  # Each Mac archives its share of the apps, planned by tools/build/src/release-steps.ts within the account's macOS runners.
-  # One Mac's failure leaves the others to ship.
   testflight:
     needs: plan
-    if: ${{ !cancelled() && needs.plan.outputs.shares != '' && needs.plan.outputs.shares != '[]' }}
-    name: Upload ${{ join(matrix.builds.*.app, ', ') }}
+    if: ${{ !cancelled() && needs.plan.outputs.builds != '' && needs.plan.outputs.builds != '[]' }}
+    name: Upload ${{ matrix.app }}
     strategy:
       fail-fast: false
+      max-parallel: 2
       matrix:
-        include: ${{ fromJSON(needs.plan.outputs.shares) }}
+        include: ${{ fromJSON(needs.plan.outputs.builds) }}
     runs-on: xcode-27
-    # Each app's archive and upload is bounded by tools/build/src/mac-batch.ts; this bounds the busiest Mac.
-    timeout-minutes: ${{ fromJSON(needs.plan.outputs.minutes) }}
+    timeout-minutes: 60
+    env:
+      APP: ${{ matrix.app }}
+      DESLOP_RUNTIME_VERSION: ${{ matrix.fingerprint }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -69,47 +69,33 @@ jobs:
       - uses: voidzero-dev/setup-vp@v1.23.2
         with:
           node-version: '26'
-          run-install: false
-      - name: Install dependencies and restore the native cache
-        timeout-minutes: 15
+      - name: Check again on reruns
+        id: check
         env:
           GH_TOKEN: ${{ github.token }}
+        run: node tools/build/src/release.ts testflight-check
+      - name: Archive
+        if: steps.check.outputs.held == 'false'
         run: |
           source .github/iphone.sh
-          install_and_restore iphoneos
-      # This Mac's archives run one after another, sharing this checkout, install and CocoaPods downloads; each upload overlaps the next archive.
-      # One app's failure leaves the others to ship.
-      - name: Archive, sign and upload to TestFlight
+          cd "apps/$APP"
+          archive_iphone "$RUNNER_TEMP/app.xcarchive"
+      - name: Sign and upload
+        if: steps.check.outputs.held == 'false'
         env:
-          GH_TOKEN: ${{ github.token }}
-          BUILDS: ${{ toJSON(matrix.builds) }}
-          COMMIT: ${{ inputs.commit }}
           ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
           ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
           ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
         run: |
+          source .github/iphone.sh
           export ASC_KEY_PATH="$RUNNER_TEMP/AuthKey_$ASC_KEY_ID.p8"
           trap 'rm -f "$ASC_KEY_PATH"' EXIT
           (umask 077; printf '%s\n' "$ASC_KEY_P8" > "$ASC_KEY_PATH")
           unset ASC_KEY_P8
-          node tools/build/src/release.ts testflight
-      # Only the first Mac keeps its store: it compiles the shared modules and the most apps. Not after a cancellation, which can stop a compile mid-write.
-      - name: Pack the native cache
-        id: cache
-        if: strategy.job-index == 0 && (success() || failure())
-        continue-on-error: true
-        run: |
-          source .github/iphone.sh
-          pack_native_cache iphoneos
-      # Only the newest is read. A lost cache only costs the next release its compile time.
-      - name: Save the native cache
-        if: always() && steps.cache.outputs.name != ''
-        continue-on-error: true
-        timeout-minutes: 5
-        uses: actions/upload-artifact@v7
-        with:
-          name: ${{ steps.cache.outputs.name }}
-          path: ${{ runner.temp }}/native-cache.tar.zst
-          compression-level: 0
-          retention-days: 30
-          if-no-files-found: error
+          export_iphone "$RUNNER_TEMP/app.xcarchive" "$RUNNER_TEMP/export"
+      - name: Record upload
+        if: steps.check.outputs.held == 'false'
+        env:
+          COMMIT: ${{ inputs.commit }}
+          GH_TOKEN: ${{ github.token }}
+        run: node tools/build/src/release.ts testflight-record

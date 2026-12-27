@@ -359,27 +359,25 @@ export const layerWeb = Layer.unwrap(
 		const metadata = yield* packageMetadata
 		const cacheControl = 'public, max-age=31536000, immutable'
 		const site = yield* HttpStaticServer.make({cacheControl: 'no-cache', index: 'index.html', root: client, spa: true})
-		const whole = yield* HttpStaticServer.make({cacheControl, index: undefined, root: client})
-		const packed = yield* HttpStaticServer.make({
-			cacheControl,
-			index: undefined,
-			root: path.join(import.meta.dirname, 'packed')
-		})
-		// The build packed what shrinks: a font or a picture is only there whole. A part of a file is one of the whole.
-		const assets = Effect.flatMap(HttpServerRequest.HttpServerRequest, request =>
-			Option.isSome(String.match(request.headers['accept-encoding'] ?? '', /\bbr\b(?!\s*;\s*q=0)/iu)) &&
-			Predicate.isUndefined(request.headers['range'])
-				? packed.pipe(
-						Effect.map(response =>
-							response.status === 200 ? HttpServerResponse.setHeader(response, 'content-encoding', 'br') : response
-						),
-						Effect.catchReason('HttpServerError', 'RouteNotFound', () => whole)
-					)
-				: whole
-		)
+		const assets = yield* HttpStaticServer.make({cacheControl, index: undefined, root: client})
 		const color = Option.flatMap(metadata.config.web, Struct.get('color'))
 		return Layer.mergeAll(
 			layerHttp([
+				// Old registrations check their original script URL, even when the cached page cannot start.
+				route.public(
+					'GET',
+					'/offline.js',
+					Effect.succeed(
+						HttpServerResponse.text(
+							`self.addEventListener('install', event => event.waitUntil(self.skipWaiting()))
+self.addEventListener('activate', event => event.waitUntil((async () => {
+	await self.registration.unregister()
+	for (const key of await caches.keys()) if (key.startsWith('deslop-static-')) await caches.delete(key)
+})()))`,
+							{contentType: 'text/javascript', headers: {'cache-control': 'no-store'}}
+						)
+					)
+				),
 				route.public(
 					'GET',
 					MANIFEST_PATH,

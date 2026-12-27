@@ -4,8 +4,6 @@ import {
 	Array,
 	ConfigProvider,
 	Data,
-	DateTime,
-	Duration,
 	Effect,
 	Exit,
 	Fiber,
@@ -22,13 +20,11 @@ import {
 	String
 } from 'effect'
 
-import {Digest} from 'effect/crypto'
 import {ChildProcess, ChildProcessSpawner} from 'effect/process'
 import {TestClock} from 'effect/testing'
 
 import {
 	Build,
-	MAC_RUNNERS,
 	ReleaseError,
 	Uploads,
 	inTestFlight,
@@ -36,8 +32,7 @@ import {
 	publish,
 	publishTarball,
 	readRegistry,
-	released,
-	shareBuilds
+	released
 } from './release-steps.ts'
 
 const TLOG: Reply = {code: 1, stderr: 'npm error code TLOG_CREATE_ENTRY_ERROR', stdout: ''}
@@ -83,7 +78,7 @@ const scripted = Effect.fnUntraced(function* (replies: readonly Reply[]) {
 
 it('skips a release once a newer one or the same version is out', () => {
 	assert.deepStrictEqual(
-		Array.map(['0.1.12', '0.1.10', '0.1.9', '0.1.0'], version => released({fingerprint: Option.none(), version}, 10)),
+		Array.map(['0.1.12', '0.1.10', '0.1.9', '0.1.0'], version => released({version}, 10)),
 		[true, true, false, false]
 	)
 })
@@ -115,7 +110,7 @@ it.layer(
 				)
 			)
 			assert.instanceOf(failure, ReleaseError)
-			assert.deepStrictEqual(yield* Ref.get(outage.calls), ['npm view @deslop/stash name version fingerprint --json'])
+			assert.deepStrictEqual(yield* Ref.get(outage.calls), ['npm view @deslop/stash name version --json'])
 			// Without a version there is nothing to compare against.
 			const empty = yield* scripted([{code: 0, stderr: '', stdout: '{"name": "@deslop/stash"}'}])
 			assert.isTrue(
@@ -134,7 +129,6 @@ it.layer(
 it.layer(
 	Layer.mergeAll(
 		Path.layer,
-		Digest.layerWebCrypto,
 		ConfigProvider.layer(ConfigProvider.fromUnknown({GITHUB_STEP_SUMMARY: '/summary', RELEASE_NUMBER: '10'}))
 	)
 )(test =>
@@ -218,23 +212,9 @@ it.effect(
 	})
 )
 
-it('shares a release round-robin across the Macs, so the busiest archives at most one app more than another', () => {
-	const apps = ['deploy', 'gateway', 'opm', 'portfolio', 'scope', 'stash', 'trips']
-	assert.deepStrictEqual(shareBuilds(apps, MAC_RUNNERS), [
-		['deploy', 'opm', 'scope', 'trips'],
-		['gateway', 'portfolio', 'stash']
-	])
-	assert.deepStrictEqual(shareBuilds(['opm', 'stash'], MAC_RUNNERS), [['opm'], ['stash']])
-	assert.deepStrictEqual(shareBuilds([], MAC_RUNNERS), [])
-})
-
-// Release 10 asks whether TestFlight holds its build, uploaded this many days before.
-const held = Effect.fnUntraced(function* (
-	age: number,
-	payload: {readonly fingerprint: string; readonly release: number}
-) {
-	const created_at = DateTime.makeUnsafe(-Duration.toMillis(Duration.days(age)))
-	const stdout = yield* Schema.encodeEffect(Uploads)([{created_at, payload}])
+// Release 10 asks whether TestFlight holds its build, regardless of age.
+const held = Effect.fnUntraced(function* (payload: {readonly fingerprint: string; readonly release: number}) {
+	const stdout = yield* Schema.encodeEffect(Uploads)([{payload}])
 	const github = yield* scripted([{code: 0, stderr: '', stdout}])
 	return yield* Effect.provideService(
 		inTestFlight(Build.make({app: 'stash', fingerprint: 'aaa'})),
@@ -257,12 +237,12 @@ it.layer(
 	)
 )(test =>
 	test.effect(
-		'uploads an app again only when its newest upload is older and holds something else, or is about to expire',
+		'uploads an app again only when its newest upload is older and holds something else',
 		Effect.fnUntraced(function* () {
-			assert.isTrue(yield* held(84, {fingerprint: 'aaa', release: 9}))
-			assert.isFalse(yield* held(85, {fingerprint: 'aaa', release: 9}))
-			assert.isFalse(yield* held(1, {fingerprint: 'bbb', release: 9}))
-			assert.isTrue(yield* held(1, {fingerprint: 'bbb', release: 11}))
+			assert.isTrue(yield* held({fingerprint: 'aaa', release: 9}))
+			assert.isTrue(yield* held({fingerprint: 'aaa', release: 10}))
+			assert.isFalse(yield* held({fingerprint: 'bbb', release: 9}))
+			assert.isTrue(yield* held({fingerprint: 'bbb', release: 11}))
 		})
 	)
 )

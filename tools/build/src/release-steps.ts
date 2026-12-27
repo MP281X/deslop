@@ -2,10 +2,8 @@ import {
 	Array,
 	Config,
 	Console,
-	DateTime,
 	Effect,
 	FileSystem,
-	Function,
 	Number,
 	Option,
 	Path,
@@ -18,7 +16,6 @@ import {
 } from 'effect'
 import type {PlatformError} from 'effect'
 
-import {Digest} from 'effect/crypto'
 import {ChildProcess, ChildProcessSpawner} from 'effect/process'
 
 // Release steps read the registry and the repository's deployments; the workflow keeps permissions, locks and signing.
@@ -26,9 +23,6 @@ import {ChildProcess, ChildProcessSpawner} from 'effect/process'
 export class ReleaseError extends Schema.TaggedError<ReleaseError, {readonly brand: unique symbol}>()('ReleaseError', {
 	message: Schema.String
 }) {}
-
-// GitHub gives an account five Macs at once. Nobody waits for an upload, so it leaves three to a run of simulator.yaml.
-export const MAC_RUNNERS = 2
 
 export const repositoryRoot = Path.Path.useSync(path => path.resolve(import.meta.dirname, '../../..'))
 
@@ -80,11 +74,9 @@ export const Manifest = Schema.fromJsonString(
 	})
 )
 
-// The newest version on npm. A package's first publish by hand has no fingerprint.
+// The newest version on npm.
 export type RegistryMetadata = typeof RegistryMetadata.Type
-export const RegistryMetadata = Schema.fromJsonString(
-	Schema.Struct({fingerprint: Schema.OptionFromOptionalNullOr(Schema.String), version: Schema.String})
-)
+export const RegistryMetadata = Schema.fromJsonString(Schema.Struct({version: Schema.String}))
 
 // Every version ends in the number of the run that released it. A rerun keeps its run's number, so this release or a newer one may already be out.
 export function released(metadata: RegistryMetadata, release: number) {
@@ -108,7 +100,7 @@ export const readRegistry = Effect.fn('ReleaseSteps.readRegistry')(function* (ro
 	const manifest = yield* Schema.decodeEffect(Manifest)(contents)
 	if (manifest.private) return {folder, latest: Option.none(), name: manifest.name}
 	// With one field to show, npm prints its bare value. Every package has a name and a version, so asking for both always gets an object.
-	const view = yield* capture('npm', ['view', manifest.name, 'name', 'version', 'fingerprint', '--json'], root)
+	const view = yield* capture('npm', ['view', manifest.name, 'name', 'version', '--json'], root)
 	if (view.code !== 0) {
 		yield* Console.error(view.stderr)
 		return yield* ReleaseError.make({
@@ -118,16 +110,6 @@ export const readRegistry = Effect.fn('ReleaseSteps.readRegistry')(function* (ro
 		})
 	}
 	return {folder, latest: Option.some(yield* Schema.decodeEffect(RegistryMetadata)(view.stdout)), name: manifest.name}
-})
-
-// One tarball into a fresh folder, named by the SHA-256 of its bytes.
-const pack = Effect.fnUntraced(function* (folder: string) {
-	const fs = yield* FileSystem.FileSystem
-	const tarball = (yield* Path.Path).join(yield* fs.makeTempDirectoryScoped(), 'package.tgz')
-	yield* run('vp', ['pm', 'pack', '--out', tarball], {cwd: folder})
-	const digest = yield* Digest.Digest
-	const bytes = yield* fs.readFile(tarball)
-	return {fingerprint: yield* digest.digestHex(Digest.sha256, bytes), tarball}
 })
 
 export const publishTarball = Effect.fn('ReleaseSteps.publishTarball')(function* (
@@ -192,21 +174,20 @@ export const packApp = Effect.fn('ReleaseSteps.packApp')(function* (app: string)
 	yield* Console.log(tarball)
 })
 
-const publishChanged = Effect.fnUntraced(function* (
+const publishPackage = Effect.fnUntraced(function* (
 	root: string,
 	registry: {readonly folder: string; readonly name: string},
-	fingerprint: Option.Option<string>,
 	version: string
 ) {
 	const directory = (yield* Path.Path).join(root, registry.folder)
 	if (String.startsWith(registry.folder, 'apps/')) yield* shipServer(root, registry.folder)
-	const packed = yield* pack(directory)
-	if (Option.contains(fingerprint, packed.fingerprint)) {
-		return yield* appendTo('GITHUB_STEP_SUMMARY', `- ${registry.name} unchanged`)
-	}
-	yield* run('npm', ['pkg', 'set', `version=${version}`, `fingerprint=${packed.fingerprint}`], {cwd: directory})
-	const stamped = yield* pack(directory)
-	yield* publishTarball({directory, name: registry.name, version}, stamped.tarball)
+	yield* run('npm', ['pkg', 'set', `version=${version}`], {cwd: directory})
+	const tarball = (yield* Path.Path).join(
+		yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped(),
+		'package.tgz'
+	)
+	yield* run('vp', ['pm', 'pack', '--out', tarball], {cwd: directory})
+	yield* publishTarball({directory, name: registry.name, version}, tarball)
 	yield* appendTo('GITHUB_STEP_SUMMARY', `- ${registry.name} ${version}`)
 }, Effect.scoped)
 
@@ -240,7 +221,7 @@ export const publish = Effect.gen(function* () {
 				onSome: latest =>
 					released(latest, release)
 						? appendTo('GITHUB_STEP_SUMMARY', `- ${registry.name} already has ${latest.version}`)
-						: publishChanged(root, registry, latest.fingerprint, version)
+						: publishPackage(root, registry, version)
 			}),
 		{concurrency: 1, discard: true}
 	)
@@ -255,12 +236,7 @@ export class Build extends Schema.Class<Build, {readonly brand: unique symbol}>(
 
 // The upload TestFlight holds for an app, as the newest GitHub deployment of `testflight-<app>` records it.
 export const Uploads = Schema.fromJsonString(
-	Schema.Array(
-		Schema.Struct({
-			created_at: Schema.DateTimeUtcFromString,
-			payload: Schema.Struct({fingerprint: Schema.String, release: Schema.Int})
-		})
-	)
+	Schema.Array(Schema.Struct({payload: Schema.Struct({fingerprint: Schema.String, release: Schema.Int})}))
 )
 
 const deployments = Effect.fnUntraced(function* (options: string[]) {
@@ -273,18 +249,14 @@ const deployments = Effect.fnUntraced(function* (options: string[]) {
 	return result.stdout
 })
 
-// A TestFlight build expires after 90 days, so its record counts for 85 and the next merge renews an unchanged app.
 // A change taken back uploads again: only the newest upload counts. A rerun of an older run never replaces a newer one's.
 export const inTestFlight = Effect.fn('ReleaseSteps.inTestFlight')(function* (build: Build) {
 	const release = yield* Config.Int('RELEASE_NUMBER')
-	const since = DateTime.subtract(yield* DateTime.now, {days: 85})
 	const held = Array.findFirst(
 		yield* Schema.decodeEffect(Uploads)(
 			yield* deployments(['--method', 'GET', '-f', `environment=testflight-${build.app}`, '-f', 'per_page=1'])
 		),
-		upload =>
-			upload.payload.release >= release ||
-			(upload.payload.fingerprint === build.fingerprint && DateTime.isGreaterThan(upload.created_at, since))
+		upload => upload.payload.release >= release || upload.payload.fingerprint === build.fingerprint
 	)
 	if (Option.isNone(held)) return false
 	yield* appendTo(
@@ -319,19 +291,13 @@ export const recordUpload = Effect.fn('ReleaseSteps.recordUpload')(function* (bu
 	)
 })
 
-// Round-robin, so no Mac archives more than one app beyond another.
-export function shareBuilds<B>(builds: readonly B[], runners: number) {
-	if (!Array.isReadonlyArrayNonEmpty(builds)) return Array.empty<B[]>()
-	const macs = Number.min(runners, builds.length)
-	return Array.makeBy(macs, mac => Array.filter(builds, (_, index) => index % macs === mac))
-}
+// GitHub runs one matrix job per changed app.
+export const plannedBuild = Effect.gen(function* () {
+	const app = yield* Config.String('APP')
+	const fingerprint = yield* Config.String('DESLOP_RUNTIME_VERSION')
+	return Build.make({app, fingerprint})
+})
 
-// One Mac's apps, as the TestFlight workflow's matrix reads them.
-export class Share extends Schema.Class<Share, {readonly brand: unique symbol}>('build/Share')({
-	builds: Schema.Array(Build)
-}) {}
-
-// iPhone apps changed since their last upload, and each Mac's share of them.
 export const missingBuilds = Effect.gen(function* () {
 	const fs = yield* FileSystem.FileSystem
 	const path = yield* Path.Path
@@ -353,15 +319,9 @@ export const missingBuilds = Effect.gen(function* () {
 		{concurrency: 1}
 	)
 
-	const shares = shareBuilds(Array.getSomes(builds), MAC_RUNNERS)
 	yield* appendTo(
 		'GITHUB_OUTPUT',
-		`shares=${yield* Schema.encodeEffect(Schema.fromJsonString(Schema.Array(Share)))(Array.map(shares, share => Share.make({builds: share})))}`
-	)
-	// Expressions cannot count: setup and the last upload, plus each archive's bound in mac-batch.ts, for the busiest Mac.
-	yield* appendTo(
-		'GITHUB_OUTPUT',
-		`minutes=${35 + 25 * pipe(Array.head(shares), Option.map(Array.length), Option.getOrElse(Function.constant(0)))}`
+		`builds=${yield* Schema.encodeEffect(Schema.fromJsonString(Schema.Array(Build)))(Array.getSomes(builds))}`
 	)
 	// The other apps still have their matrix, even if one fingerprint or deployment lookup failed.
 	if (Array.isArrayNonEmpty(failed)) {

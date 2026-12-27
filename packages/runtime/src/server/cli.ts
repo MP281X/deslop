@@ -44,7 +44,7 @@ import {Installed, isInstalled, refuseLive, scratchPort} from '#server/scratch.t
 import {serviceStatus, uninstallService} from '#server/services.ts'
 import {checkoutRoot, dataDirectory, dataPath, layerDataStore, layerMemoryStore} from '#server/store.ts'
 import {Strangers} from '#server/strangers.ts'
-import {installRelease, updateRelease, withLifecycleLock} from '#server/update.ts'
+import {installRelease, updates, withLifecycleLock} from '#server/update.ts'
 import type {RpcMember, RpcPublic} from '#shared/auth.ts'
 import {Port} from '#shared/schema.ts'
 
@@ -228,10 +228,11 @@ export function runApp<A, E>(app: AppOptions<A, E>) {
 					)
 					if (!installed) yield* refuseLive(number, yield* dataPath)
 					const port = `${number}`
-					return yield* Effect.gen(function* () {
+					const running = Effect.gen(function* () {
 						if (Predicate.isUndefined(flags['DOMAIN'])) return yield* serveOnTailnet(port, serve)
 						return yield* serve(originsOn(flags['DOMAIN'], yield* appName))
-					}).pipe(
+					})
+					return yield* (installed ? Effect.raceFirst(running, updates(name, metadata.version)) : running).pipe(
 						Effect.provideService(Installed, installed),
 						Effect.provideService(
 							ConfigProvider.ConfigProvider,
@@ -262,18 +263,7 @@ export function runApp<A, E>(app: AppOptions<A, E>) {
 						}, withLifecycleLock(name))
 					),
 					Command.make('status', {}, () => Effect.flatMap(serviceStatus(name), output)),
-					Command.make('uninstall', {}, () => Effect.flatMap(withLifecycleLock(name)(uninstallService(name)), output)),
-					Command.make(
-						'update',
-						{},
-						Effect.fnUntraced(function* () {
-							const flags = yield* given
-							return yield* updateRelease(name, flags['PORT'] ?? `${metadata.config.port}`).pipe(
-								withLifecycleLock(name),
-								Effect.flatMap(output)
-							)
-						})
-					)
+					Command.make('uninstall', {}, () => Effect.flatMap(withLifecycleLock(name)(uninstallService(name)), output))
 				])
 			]),
 			Command.run({version: metadata.version})
