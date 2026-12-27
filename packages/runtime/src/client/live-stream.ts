@@ -238,7 +238,7 @@ export function isOutdated(cause: Cause.Cause<unknown>) {
 	})
 }
 
-// Whether a failure holds the origin not answering at all: an HTTP request that never connected or never got its answer, not an answer of its own, however bad, nor a socket that failed to open.
+// An unreachable origin and a broken upstream both leave an offline view usable. A refusal never does.
 export function isOutOfReach(error: AuthError) {
 	return (
 		error.reason === 'Unavailable' &&
@@ -246,7 +246,8 @@ export function isOutOfReach(error: AuthError) {
 			error.cause,
 			cause =>
 				Cause.isTimeoutError(cause) ||
-				(HttpClientError.isHttpClientError(cause) && cause.reason instanceof HttpClientError.TransportError)
+				(HttpClientError.isHttpClientError(cause) &&
+					(cause.reason instanceof HttpClientError.TransportError || (cause.response?.status ?? 0) >= 500))
 		)
 	)
 }

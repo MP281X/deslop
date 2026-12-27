@@ -19,6 +19,13 @@ function asked<A>(ask: () => A) {
 	return Effect.try({catch: cause => SnapshotError.make({cause}), try: ask})
 }
 
+// BrowserRouter announces a route outside the app root, sometimes a frame after navigation.
+const clearAnnouncement = asked(() => {
+	const region = document.querySelector('body > [aria-live="polite"][aria-atomic="true"]')
+	region?.replaceChildren()
+	requestAnimationFrame(() => region?.replaceChildren())
+})
+
 const signInFirst = AuthError.make({message: 'Sign in first', reason: 'SignIn'})
 
 // Without an issuer the account is the developer, who cannot sign out.
@@ -121,7 +128,13 @@ export const pageSession = Effect.fnUntraced(function* (name: string) {
 		}),
 		protocol: layerProtocolAfter(Effect.flatMap(held, is => (is ? Effect.never : Effect.void))),
 		read: Effect.flatMap(held, is => (is ? unconfirmed : read)),
-		snapshot: {app: name, hasSession: signedIn, origin: location.origin, storage} satisfies SnapshotHostOptions
+		snapshot: {
+			app: name,
+			clearFiles: [clearAnnouncement],
+			hasSession: signedIn,
+			origin: location.origin,
+			storage
+		} satisfies SnapshotHostOptions
 	}
 })
 

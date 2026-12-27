@@ -137,7 +137,7 @@ function appShell(options: {readonly name: string}) {
 			Clock: ($, message) => $.evolve({now: message.now}),
 			Failed: ($, message) => $.evolve({failure: Option.some(Struct.pick(message, ['text', 'title']))}),
 			Retry: $ => $.run(Command.asNoop(Refresh.make({}))),
-			// Signing in or out swaps the whole page for the problem or back, so the page fades through it.
+			// Never retain the previous page in a transition snapshot when access changes.
 			Session: ($, message) => {
 				const signedOut = Match.value(message.session.access).pipe(
 					Match.whenOr('held', 'signIn', Function.constTrue),
@@ -145,13 +145,11 @@ function appShell(options: {readonly name: string}) {
 					Match.whenOr('asking', 'away', Function.constant($.model.signedOut)),
 					Match.exhaustive
 				)
-				const step = $.evolve({
+				return $.evolve({
 					failure: $.model.signedOut && !signedOut ? Option.none() : $.model.failure,
 					session: message.session,
 					signedOut
 				})
-				if ($.model.session.generation === message.session.generation) return step
-				return step.viewTransition(['design-page'])
 			},
 			SignIn: $ =>
 				$.evolve({failure: Option.none()}).run(
