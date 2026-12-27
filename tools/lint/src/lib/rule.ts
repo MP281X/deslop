@@ -14,6 +14,7 @@ export type FindingOptions = {
 // An app's own source, its tests left out.
 export const APP = /\/(?:apps\/[^/]+|tools\/create\/app\/template)\/src\/(?!.*\.test\.ts$)/u
 
+// @__NO_SIDE_EFFECTS__
 export function visitRule(create: (context: Context) => Visitor) {
 	return defineRule({create, meta: {type: 'problem'}})
 }
@@ -36,6 +37,7 @@ export function visitorOf(context: Context, findings: readonly FindingOptions[])
 	)
 }
 
+// @__NO_SIDE_EFFECTS__
 export function rule(findings: readonly FindingOptions[]) {
 	return visitRule(context =>
 		visitorOf(

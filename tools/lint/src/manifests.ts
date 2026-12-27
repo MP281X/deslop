@@ -1,8 +1,8 @@
 import {Array, Effect, Equal, FileSystem, Function, Option, Path, Record, Schema, String, Struct, pipe} from 'effect'
 
-import {ChildProcess, ChildProcessSpawner} from 'effect/process'
-
 import {APP_CATALOG, appCatalog, writeAppCatalog} from '@deslop/create/app-catalog'
+
+import {workspaceFiles} from '#workspace-files.ts'
 
 import {PHONE_ENTRY, appWorkspace, entryPoints} from '#lib/side-effects.ts'
 
@@ -94,7 +94,6 @@ function sideEffects(folder: string) {
 	const entries = entryPoints(folder)
 	if (appWorkspace(folder)) return false
 	if (folder === 'packages/components') return ['**/*.css', PHONE_ENTRY]
-	if (folder === 'tools/lint') return [...entries, './dist/main.cli.js']
 	return Array.isArrayNonEmpty(entries) ? entries : false
 }
 
@@ -226,13 +225,7 @@ export const checkManifests = Effect.fn('Manifests.checkManifests')(function* (o
 		...catalogSourceFindings(yield* (yield* FileSystem.FileSystem).readFileString('pnpm-workspace.yaml'))
 	]
 	const manifests = yield* pipe(
-		yield* (yield* ChildProcessSpawner.ChildProcessSpawner).string(
-			ChildProcess.make('git', ['ls-files', '-z', '--', 'package.json', '*/package.json'], {
-				forceKillAfter: '5 seconds'
-			})
-		),
-		String.split('\0'),
-		Array.filter(String.isNonEmpty),
+		yield* workspaceFiles(['--', 'package.json', '*/package.json']),
 		Effect.forEach(manifestFindings, {concurrency: 1}),
 		Effect.map(Array.flatten)
 	)

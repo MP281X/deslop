@@ -25,7 +25,6 @@ export const TIMELINE_SPANS = 512
 
 // A span's whole messages, and its attributes with the statement it ran.
 export type SpanSaid = typeof SpanSaid.Type
-// oxlint-disable-next-line @deslop/lint/schema-class -- A SQL row read once in place.
 const SpanSaid = Schema.Struct(Struct.pick(Span.fields, ['attributes', 'error', 'exception', 'name']))
 
 // What a read's failure says to whoever asked: its own words where it has them, else that the store failed.

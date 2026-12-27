@@ -130,11 +130,11 @@ export function Reader(screen: OpmScreen, reader: NonNullable<OpmScreen['reader'
 			.Group<never>()
 			.prop('modifiers', [
 				Modifier.cases.readerChrome.make({hidden: true}),
-				// oxlint-disable-next-line @deslop/lint/native-first -- manga reader stays on pure #000 canvas in both appearances
+				// oxlint-disable-next-line repository/native-first -- manga reader stays on pure #000 canvas in both appearances
 				Modifier.cases.background.make({style: iphonePalettes.dark.canvas}),
-				// oxlint-disable-next-line @deslop/lint/native-first -- manga reader controls stay legible on pure #000 canvas
+				// oxlint-disable-next-line repository/native-first -- manga reader controls stay legible on pure #000 canvas
 				Modifier.cases.tint.make({tint: iphonePalettes.dark.ink2}),
-				// oxlint-disable-next-line @deslop/lint/native-first -- manga reader foreground stays white on pure #000 canvas
+				// oxlint-disable-next-line repository/native-first -- manga reader foreground stays white on pure #000 canvas
 				Modifier.cases.foregroundStyle.make({style: iphonePalettes.dark.ink})
 			])
 			.children(body(screen, reader)),

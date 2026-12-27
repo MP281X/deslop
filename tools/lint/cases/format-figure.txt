@@ -1,0 +1,4 @@
+// file: apps/notes/src/notes/web.ts
+const size = '20 MB' // reported
+// file: apps/notes/src/notes/web.ts
+memoryOf(size)

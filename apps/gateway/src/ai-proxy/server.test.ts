@@ -29,7 +29,6 @@ import {
 	HttpServerRequest,
 	HttpServerResponse
 } from 'effect/http'
-// oxlint-disable-next-line @deslop/lint/test-boundaries -- a store that cannot be read is made by taking its table away.
 import {SqlClient} from 'effect/sql'
 import {TestClock} from 'effect/testing'
 
@@ -153,7 +152,7 @@ const forwarding = Effect.gen(function* () {
 			} = {}
 		) {
 			MutableRef.set(sent, [])
-			// oxlint-disable-next-line @deslop/lint/test-boundaries -- what leaves the proxy is judged by the request that came in.
+
 			const request = new Request(`https://gateway.example.test/ai/${rest}`, {
 				headers: {
 					'anthropic-version': '2023-06-01',

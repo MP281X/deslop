@@ -77,7 +77,7 @@ export class AiProxy extends Context.Service<AiProxy>()('@deslop/gateway/ai-prox
 		const random = yield* SecureRandom.SecureRandom
 		// Each exchange belongs to its request's scope, so a caller that leaves aborts it too; a redirect is never followed past the provider. Untraced, so Gateway's trace ids stay here and the caller alone says whether what the provider refused is a failure.
 		const client = pipe(
-			// oxlint-disable-next-line @deslop/lint/no-restricted-syntax -- an abandoned call must abort its exchange, which the caller's request bounds
+			// oxlint-disable-next-line repository/fetch-decoded -- an abandoned call must abort its exchange, which the caller's request bounds
 			yield* HttpClient.HttpClient,
 			HttpClient.withScope,
 			HttpClient.transformResponse(Effect.provideService(FetchHttpClient.RequestInit, {redirect: 'error'})),

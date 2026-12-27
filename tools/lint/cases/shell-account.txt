@@ -1,0 +1,4 @@
+// file: apps/notes/src/notes/web.ts
+Search(text) // reported
+// file: apps/notes/src/notes/web.ts
+Shell({search:text})

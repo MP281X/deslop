@@ -42,7 +42,7 @@ declare module 'effect/reactivity/Reactivity' {
 
 export const missing = answered(NotesError.make({message: 'No note has this id; find its id with search_notes.'}))
 
-// oxlint-disable-next-line @deslop/lint/no-restricted-syntax -- a sentence the server answers, not a figure a page draws
+// oxlint-disable-next-line repository/format-figure -- a sentence the server answers, not a figure a page draws
 const tooLarge = answered(NotesError.make({message: 'The photo is larger than 20 MB.', reason: Option.some('Invalid')}))
 
 const removed = answered(

@@ -50,7 +50,6 @@ it.layer(layer)(test =>
 				cause => new Cause.UnknownError(cause)
 			)
 			function send(headers: Readonly<Record<string, string>>) {
-				// oxlint-disable-next-line @deslop/lint/test-boundaries -- nothing listens: the router is asked in memory.
 				const request = new Request('https://scope.example.test/v1/traces', {
 					// Its one record is unreadable: a refusal would silence the app that sent it.
 					body: '{"resourceSpans":[{"scopeSpans":[{"spans":[{"spanId":"abc"}]}]}]}',

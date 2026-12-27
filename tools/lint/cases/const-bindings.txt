@@ -1,0 +1,13 @@
+// file: apps/notes/src/notes/web.ts
+let count = 1 // reported
+// file: apps/notes/src/notes/web.ts
+const count = 1
+// file: sample.ts
+let total = 1 // reported
+export const count = total
+// file: apps/gateway/src/github/server.ts
+declare function read(): number
+export function local() {
+	let count = read() // reported
+	return count
+}

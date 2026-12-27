@@ -1,0 +1,4 @@
+// file: apps/notes/src/notes/web.ts
+Config.string('APP_URL') // reported
+// file: apps/notes/src/notes/web.ts
+Config.string('PORT')

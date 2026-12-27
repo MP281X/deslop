@@ -6,8 +6,10 @@ declare const other: boolean
 declare let count: number
 export const effect = flag ? Effect.void : Effect.logInfo('waiting')
 export const inside = flag ? [1, 2].map(n => (n > 1 ? n : 0)) : []
-export const direct = flag ? (other ? 1 : 2) : 3 // reported
+export const direct = flag ? (other ? 1 : 2) : 3
 export const deep = flag ? [other ? 1 : 2] : [] // reported
 export const body = flag ? function named() { return 1 } : Function.constant(2) // reported
 export const assigned = flag ? (count = 1) : 2 // reported
 export const run = Effect.gen(function* () { return flag ? yield* Effect.succeed(1) : 2 }) // reported
+export const wrapped = flag ? ((other ? 1 : 2) satisfies number) : 3
+export const tested = (flag ? other : !other) ? 1 : 2 // reported

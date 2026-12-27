@@ -22,7 +22,6 @@ import {
 } from 'effect'
 
 import {Reactivity} from 'effect/reactivity'
-// oxlint-disable-next-line @deslop/lint/test-boundaries -- only the database can refuse a picture's row after its files are written.
 import {SqlClient} from 'effect/sql'
 import {TestClock} from 'effect/testing'
 

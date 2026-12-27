@@ -88,7 +88,7 @@ export class Apns extends Context.Service<Apns>()('@deslop/runtime/server/apns',
 		const keyId = yield* Config.option(Config.String('APNS_KEY_ID'))
 		const teamId = yield* Config.option(Config.String('APNS_TEAM_ID'))
 		const privateKey = yield* Config.option(Config.Redacted('APNS_KEY'))
-		// oxlint-disable-next-line @deslop/lint/no-restricted-syntax -- exchange keeps Apple's status when only the reason stalls, under deadlines of its own
+		// oxlint-disable-next-line repository/fetch-decoded -- exchange keeps Apple's status when only the reason stalls, under deadlines of its own
 		const client = HttpClient.withScope(yield* HttpClient.HttpClient)
 		const withSignature = Effect.provideService(Signature.Signature, yield* Signature.Signature)
 		// Only the installed app under its domain reaches phones: any other server holds test data or a copy of the live one.

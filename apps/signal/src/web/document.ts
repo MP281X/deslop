@@ -20,7 +20,7 @@ const plugins = [
 ] satisfies Plugin[]
 
 export const document = {
-	// oxlint-disable-next-line @deslop/lint/no-restricted-syntax -- A game under two thumbs: a pinch in a fight is never meant, and the owner asked for no zoom of any kind.
+	// oxlint-disable-next-line repository/allow-zoom -- A game under two thumbs: a pinch in a fight is never meant, and the owner asked for no zoom of any kind.
 	html: Effect.succeed(`<!doctype html>
 <html lang="en">
 	<head>

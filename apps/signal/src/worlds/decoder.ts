@@ -93,7 +93,7 @@ class Decoder {
 	}
 }
 
-// oxlint-disable-next-line @deslop/lint/no-import-side-effects -- A worker is an entry of its own: loading it starts it.
+// oxlint-disable-next-line repository/no-import-side-effects -- A worker is an entry of its own: loading it starts it.
 pipe(
 	Layer.effectDiscard(
 		Effect.gen(function* () {

@@ -1,0 +1,4 @@
+// file: apps/notes/src/notes/web.ts
+const time = `${days}d` // reported
+// file: apps/notes/src/notes/web.ts
+spanOf(days)

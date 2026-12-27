@@ -1,0 +1,4 @@
+// file: apps/notes/src/notes/web.ts
+const text = 'Item not found' // reported
+// file: apps/notes/src/notes/web.ts
+const text = NOT_FOUND

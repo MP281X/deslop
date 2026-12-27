@@ -1,0 +1,4 @@
+// file: apps/notes/src/notes/web.ts
+const viewport = 'width=device-width, maximum-scale=1' // reported
+// file: apps/notes/src/notes/web.ts
+const viewport = 'width=device-width, maximum-scale=1.5'

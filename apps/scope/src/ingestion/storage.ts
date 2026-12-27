@@ -25,7 +25,6 @@ import {appOf, arrivingSender} from '#telemetry/senders.ts'
 // How many spans one batch deletes, so it gives the database back within a few milliseconds.
 export const REMOVED_SPANS = 512
 
-// oxlint-disable-next-line @deslop/lint/schema-class -- A SQL row read once in place.
 const TraceChange = Schema.Struct({trace: Schema.Int})
 
 function encodeIds(rows: readonly number[]) {

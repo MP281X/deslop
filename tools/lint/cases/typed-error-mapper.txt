@@ -1,0 +1,4 @@
+// file: apps/notes/src/notes/web.ts
+Effect.mapError((cause:unknown)=>cause) // reported
+// file: apps/notes/src/notes/web.ts
+Effect.mapError(cause=>cause)

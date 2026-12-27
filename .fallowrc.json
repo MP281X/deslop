@@ -6,6 +6,7 @@
 		"tools/build/src/widget/expo-target.config.js",
 		"apps/*/src/push/iphone-config.ts",
 		"tools/create/src/app.cli.ts",
+		"tools/lint/src/repository.ts",
 		"tools/create/app/template/src/server.ts",
 		"apps/*/src/web/document.ts",
 		// What makes the worlds and the knight of Signal, run by hand.
@@ -106,6 +107,10 @@
 	},
 	// Extract shared logic at this size; mark imports, schema fields and modifier/prop lists inline as shape-only clones.
 	"duplication": {
+		"mode": "structural",
+		"near": true,
+		// Only the two projections in Signal's camera: crates clamp distance, bystanders use a fraction.
+		"ignoredClones": ["dup:88b851701d6627e2:2"],
 		"minTokens": 48,
 		"minLines": 5,
 		// A screen's web and iPhone views draw the same model with the same drawings until a platform needs its own.
@@ -122,17 +127,26 @@
 		"ignoreSymlinks": false
 	},
 	"health": {
-		"maxCognitive": 14,
+		// Exclude Signal’s game palette from the drift baseline of public pages.
+		"ignore": ["apps/signal/**/*.css"],
+		"maxCyclomatic": 10,
+		"maxCognitive": 10,
 		"thresholdOverrides": [
+			{
+				"files": ["apps/signal/**"],
+				"maxCyclomatic": 20,
+				"maxCognitive": 14,
+				"reason": "Signal keeps its original limits."
+			},
+			{
+				"files": ["apps/signal/src/*/server.ts"],
+				"maxCognitive": 12,
+				"reason": "Signal's server workflows keep the original tighter limit."
+			},
 			{
 				"files": ["apps/*/src/*/{handlers,mcp}.ts", "packages/runtime/src/server/mcp-app.ts"],
 				"maxCognitive": 7,
 				"reason": "Transport handlers delegate decisions to services."
-			},
-			{
-				"files": ["apps/*/src/*/server.ts"],
-				"maxCognitive": 12,
-				"reason": "Give each workflow step a name instead of nesting decisions in the feature service."
 			}
 		],
 		// No production coverage exists: estimated CRAP must not masquerade as measured risk.
@@ -147,6 +161,8 @@
 		"@expo/ui"
 	],
 	"ignoreExports": [
+		// Oxlint loads the workspace plugin through import.meta.url.
+		{"file": "tools/lint/src/repository.ts", "exports": ["default"]},
 		// Each app names its own contract groups; the same name in two apps is two separate APIs.
 		{"file": "apps/*/src/contracts.ts", "exports": ["RpcContracts"]},
 		{"file": "apps/*/src/push/contract.ts", "exports": ["PushError"]},
@@ -158,6 +174,9 @@
 		{"file": "apps/*/src/web/document.ts", "exports": ["document"]}
 	],
 	"overrides": [
+		// Public pages opt out of the system scale. Still catch drift within their own palette.
+		{"files": ["packages/components/src/web/**", "**/layout.css"], "rules": {"css-token-drift": "off"}},
+		{"files": ["apps/signal/**"], "rules": {"constant-parameter": "off", "unused-protected-class-member": "off"}},
 		{
 			// Signal is made of classes, and fallow does not see a call on a member or a list item, whose type is inferred.
 			"files": ["apps/signal/src/{brush,foundry,garden,hands,harbour,hero,people,room,rules,stage,worlds}/**"],
@@ -166,6 +185,11 @@
 	],
 	"ignorePatterns": ["**/*.gen.ts", "agents/**", "!tools/build/**"],
 	"rules": {
+		"constant-parameter": "error",
+		"unused-protected-class-member": "error",
+		"css-duplicate-block": "error",
+		"css-token-drift": "error",
+		"circular-dependency": "off",
 		"deprecated-export-in-use": "error",
 		"dev-dependency-in-production": "error",
 		"duplicate-export-alias": "error",
@@ -174,19 +198,19 @@
 		"package-cycle": "error",
 		"policy-violation": "off",
 		"private-type-leak": "error",
-		"prop-drilling": "error",
+		"prop-drilling": "off",
 		"re-export-cycle": "error",
 		"missing-suppression-reason": "error",
 		"stale-suppression": "error",
 		"test-only-dependency": "error",
-		"thin-wrapper": "error",
+		"thin-wrapper": "off",
 		"type-only-dependency": "error",
 		"unlisted-binary": "error",
 		"unlisted-dependency": "error",
 		"unproduced-catch-tag": "error",
-		"unused-component-prop": "error",
+		"unused-component-prop": "off",
 		"unused-effect-layer": "error",
-		"unused-store-member": "error",
+		"unused-store-member": "off",
 		"unused-tagged-error": "error",
 		"unused-catalog-entry": "error",
 		"unused-dependency-override": "error",

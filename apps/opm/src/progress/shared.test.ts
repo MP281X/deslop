@@ -18,7 +18,6 @@ import {
 
 import {Digest} from 'effect/crypto'
 import {Atom, AtomRegistry} from 'effect/reactivity'
-// oxlint-disable-next-line @deslop/lint/test-boundaries -- Which of two devices wins is decided by the save's own SQL statement.
 import {SqlClient} from 'effect/sql'
 
 import {layerMemoryStore} from '@deslop/runtime/server/store'

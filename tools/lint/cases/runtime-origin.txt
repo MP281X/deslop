@@ -1,0 +1,4 @@
+// file: apps/notes/src/notes/web.ts
+const scope = 'https://scope.mp281x.xyz/api' // reported
+// file: apps/notes/src/notes/web.ts
+const scope = 'http://localhost:3000'

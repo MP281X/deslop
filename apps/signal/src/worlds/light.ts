@@ -64,7 +64,7 @@ export function lightText(air: string) {
 export function lightOf(tones: Tones, uniforms: WorldUniforms) {
 	return {
 		finish: 'c=lit(world,n,c);',
-		// oxlint-disable-next-line @deslop/lint/no-restricted-syntax -- `vec4 h` is a name in a shader, not hours.
+		// oxlint-disable-next-line repository/format-figure -- `vec4 h` is a name in a shader, not hours.
 		prelude: `${lightText(tones.air)}
 	uniform sampler2D uProbe; uniform vec4 uProbeAt;
 	vec3 lit(vec3 p, vec3 n, vec3 c) {

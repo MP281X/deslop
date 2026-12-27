@@ -9,7 +9,7 @@ import {TestClock} from 'effect/testing'
 import {ListRoutesParams, MeasureLatencyParams, SearchLogsParams} from './contract.ts'
 import {Search} from './server.ts'
 
-import {LogsRequest, TracesRequest} from '#ingestion/contract.ts'
+import {LogsWire, TracesWire} from '#ingestion/contract.ts'
 import {Ingestion} from '#ingestion/server.ts'
 import {TraceId} from '#telemetry/contract.ts'
 import type {Release} from '#telemetry/contract.ts'
@@ -22,7 +22,7 @@ const layer = Layer.mergeAll(Ingestion.layer, Search.layer).pipe(
 )
 
 function serverExport(service: string, spans: readonly unknown[], release = '1') {
-	return Schema.decodeUnknownEffect(TracesRequest)({
+	return Schema.decodeUnknownEffect(TracesWire)({
 		resourceSpans: [
 			{
 				resource: {
@@ -187,7 +187,7 @@ it.layer(layer)(test =>
 			const resource = {attributes: [{key: 'service.name', value: {stringValue: 'trips'}}]}
 			const line = {body: {stringValue: 'late'}, severityNumber: 9, timeUnixNano: '0', traceId: id}
 			yield* (yield* Ingestion).ingestLogs(
-				yield* Schema.decodeEffect(LogsRequest)({resourceLogs: [{resource, scopeLogs: [{logRecords: [line]}]}]})
+				yield* Schema.decodeEffect(LogsWire)({resourceLogs: [{resource, scopeLogs: [{logRecords: [line]}]}]})
 			)
 			yield* TestClock.adjust('2 hours')
 			function found(args: typeof SearchLogsParams.Encoded) {

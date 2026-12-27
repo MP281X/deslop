@@ -1,0 +1,7 @@
+// file: apps/notes/src/notes/web.ts
+const short = count === 1 ? 'note' : 'notes' // reported
+// file: apps/notes/src/notes/web.ts
+countOf(count,'note')
+// file: apps/notes/src/notes/screen.ts
+export const line = (count: number) => (count === 1 ? 'one note' : `${count} notes`) // reported
+export const short = (count: number) => (count === 1 ? 'note' : 'notes') // reported

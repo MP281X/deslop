@@ -23,4 +23,4 @@ export default defineConfig({lint: {extends: [lint]}})
 {"extends": "@deslop/lint/tsconfig.json"}
 ```
 
-Run `vp check --fix`, review, then `vp check`. Apply `--fix-suggestions` only to reviewed cases: Effect code actions can change inference or imports. Append repo selectors to `lint.rules['@deslop/lint/no-restricted-syntax']` rather than replacing it.
+Run `vp check --fix`, review, then `vp check`. Apply `--fix-suggestions` only to reviewed cases: Effect code actions can change inference or imports.

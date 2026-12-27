@@ -72,7 +72,7 @@ export const everySoOften = Effect.fnUntraced(function* <E, R, R2 = never>(
 		Stream.runForEach(() => Queue.offer(wake, undefined)),
 		Effect.forkScoped
 	)
-	// oxlint-disable-next-line @deslop/lint/every-so-often -- This is everySoOften.
+	// oxlint-disable-next-line repository/every-so-often -- This is everySoOften.
 	yield* round(name, {changed: Function.identity}, work).pipe(
 		Effect.ignoreCause({log: 'Warn', message: options.failed}),
 		Effect.andThen(Effect.timeoutOption(Queue.take(wake), options.every)),

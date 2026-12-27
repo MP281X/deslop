@@ -196,6 +196,15 @@ function viewHelper(node: Slot, context: Context) {
 
 export const componentsFirst = rule([
 	{
+		// Taking an imported list apart names its entries; one of the web's an app never hands on.
+		files: APP,
+		message: 'Import this list where it is used; an app never hands on what the web package owns.',
+		selector:
+			'ExportNamedDeclaration > VariableDeclaration[kind="const"] > VariableDeclarator[id.type!="Identifier"] > .init',
+		when: (node, context) => String.startsWith(importOf(context, node)?.source ?? '', '@deslop/components/web/')
+	},
+
+	{
 		files: VIEW,
 		message: COMPOSE,
 		selector: `MemberExpression:not([property.name=${HELPER}][computed=false])`,

@@ -4,7 +4,7 @@ import {View} from 'effect/ui' // reported
 import {HttpClient} from 'effect/http'
 import {HttpRouter} from 'effect/http' // reported
 import {RpcServer} from 'effect/rpc' // reported
-import {SqlClient} from 'effect/sql' // reported
+import {SqlClient} from 'effect/sql'
 import {McpServer} from 'effect/ai/McpServer' // reported
 import {vi} from '@effect/vitest' // reported
 import {createServer} from 'node:http' // reported
@@ -22,20 +22,25 @@ import {request as h2} from 'node:http2' // reported
 
 declare const fs: {readFileString: (path: string) => string}
 export const source = fs.readFileString('src/service.ts') // reported
-export const request = new Request('https://example.com') // reported
+export const request = new Request('https://example.com')
 export const response = new Response('ok') // reported
 export const json = Response.json({answer: 42}) // reported
 export const deferred = import('./service.ts') // reported
 it('computes the charge', () => assert.strictEqual(handlers.charge(2), 4))
 // file: packages/runtime/src/server/tables.test.ts
-import {SqlClient} from 'effect/sql' // reported
+import {SqlClient} from 'effect/sql'
 
 export const models = import.meta.glob('src/schema.ts') // reported
 declare const fs: {readFileString: (path: string) => string}
 export const source = fs.readFileString('src/service.ts') // reported
-export const request = new Request('https://example.com') // reported
+export const request = new Request('https://example.com')
 export const reply = Response.json({}) // reported
 // file: support.ts
 import {assert} from '@effect/vitest' // reported
 import {it} from 'vitest' // reported
 import {test} from 'vite-plus/test/extra' // reported
+
+// file: memory.test.ts
+import {SqlSchema} from 'effect/sql' // reported
+new WebSocket(url) // reported
+fetch(url)
