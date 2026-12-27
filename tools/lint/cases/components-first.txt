@@ -8,7 +8,7 @@ export const disclosure = h.el('details') // reported
 // file: tools/create/app/template/src/items/web.ts
 import type {Html} from 'effect/ui/html'
 
-export const root = (h: Html.H<never>) => h.div // reported
+export const root = (h: Html.H<never>) => h.div
 // file: apps/stash/src/saved/web.ts
 import type {WebHost} from '@deslop/components/web/page'
 
@@ -16,7 +16,7 @@ export function quote(h: WebHost) { const {blockquote} = h; return blockquote } 
 // file: apps/scope/src/workspace/web.ts
 import type {WebVocabulary} from '@deslop/components/web/page'
 
-export function frame(elements: WebVocabulary) { return elements.div } // reported
+export function frame(elements: WebVocabulary) { return elements.div }
 // file: apps/gateway/src/people/web.ts
 declare function Dialog(h: object, options: {readonly label: string; readonly text: string}): object
 export function ask(h: {readonly id: (name: string) => string}, note: string) { return [Dialog(h, {label: 'Ask first', text: note}), h.id('remove')] }
@@ -43,3 +43,8 @@ import {Button} from '@deslop/components/web/controls' // reported
 import type {WebHost} from '@deslop/components/web/page'
 
 export function bar(h: WebHost) { return h.header.children(Button(h, {label: 'Print'})) }
+// file: apps/trips/src/home/lines.ts
+import type {WebHost} from '@deslop/components/web/page'
+export function line(h: WebHost) { return h.section.children(h.div) }
+export function tap(h: WebHost) { return h.button } // reported
+export function title(h: WebHost) { return h.h2 } // reported

@@ -1,8 +1,9 @@
 import {DateTime, Effect, Layer, Option, Stream} from 'effect'
 
+import {PicturesScene} from '@deslop/components/widget'
 import {runApp} from '@deslop/runtime/server/cli'
 import {layerRpc} from '@deslop/runtime/server/http'
-import {PicturesWidget, layerWidget} from '@deslop/runtime/server/widget'
+import {layerWidget, widgetOf} from '@deslop/runtime/server/widget'
 
 import {RpcContracts} from '#contracts.ts'
 
@@ -28,7 +29,7 @@ const handlers = RpcContracts.toLayer(
 )
 
 const widget = layerWidget(
-	PicturesWidget,
+	widgetOf(PicturesScene),
 	Effect.map(Chapters, chapters =>
 		Effect.gen(function* () {
 			const shelf = yield* Effect.flatMap(Stream.runHead(chapters.events({held: Option.none()})), Effect.fromOption)

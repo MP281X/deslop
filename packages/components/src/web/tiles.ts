@@ -1,7 +1,7 @@
 import './system.css'
 import './tiles.css'
 
-import {Array, Function, MutableRef, Number, Option, Predicate, Queue, Schema, String, pipe} from 'effect'
+import {Array, Function, MutableRef, Number, Option, Predicate, Queue, Schema, String, Struct, pipe} from 'effect'
 
 import {Mount} from 'effect/ui'
 import type {View} from 'effect/ui'
@@ -102,6 +102,16 @@ const TilesInput = Mount.makeStream('DeslopTilesInput', {args: {}}, (node: HTMLE
 	// The focused tile while any of it is in view, and how much of it a new width keeps there: half, or the less that was left of it.
 	const own = MutableRef.make(Option.none<Known & {readonly guess: number; readonly part: number}>())
 
+	// A scroll moves the grid, not the tiles within it. Measure their edges on layout changes only.
+	function measureTiles() {
+		const origin = node.getBoundingClientRect().top
+		return Array.map(Array.fromIterable(node.querySelectorAll<HTMLElement>('[data-tile]')), tile => {
+			const box = tile.getBoundingClientRect()
+			return {bottom: box.bottom - origin, tile, top: box.top - origin}
+		})
+	}
+	const positions = MutableRef.make<ReturnType<typeof measureTiles>>([])
+
 	function edge() {
 		return scrollerOf(node).getBoundingClientRect().top
 	}
@@ -114,7 +124,7 @@ const TilesInput = Mount.makeStream('DeslopTilesInput', {args: {}}, (node: HTMLE
 		if (holding() || (!options.moved && node.clientWidth !== MutableRef.get(drawnAt))) return
 		const from = edge()
 		const scroller = scrollerOf(node)
-		const tiles = Array.fromIterable(node.querySelectorAll<HTMLElement>('[data-tile]'))
+		const tiles = MutableRef.get(positions)
 		const count = tiles.length
 		const before = Option.getOrUndefined(MutableRef.get(top))
 		// Where a new width left the page, the place it came from is kept for the way back, until someone scrolls.
@@ -123,30 +133,32 @@ const TilesInput = Mount.makeStream('DeslopTilesInput', {args: {}}, (node: HTMLE
 			Option.exists(MutableRef.get(held), hold => Math.abs(scroller.scrollTop - hold.left()) < 1)
 		if (!isKept) {
 			MutableRef.set(held, Option.none())
-			const first = Array.findFirst(tiles, tile => tile.getBoundingClientRect().bottom - from > 1)
-			const line = Option.map(first, tile => tile.getBoundingClientRect().top)
+			const above = from - node.getBoundingClientRect().top
+			const first = Array.findFirst(tiles, tile => tile.bottom - above > 1)
+			const line = Option.map(first, Struct.get('top'))
 			MutableRef.set(
 				top,
 				pipe(
 					tiles,
 					Array.findFirst(
 						tile =>
-							Predicate.isNotUndefined(before) &&
-							tile.matches(before.selector) &&
-							Option.contains(line, tile.getBoundingClientRect().top)
+							Predicate.isNotUndefined(before) && Option.contains(line, tile.top) && tile.tile.matches(before.selector)
 					),
 					Option.orElse(() => first),
-					Option.map(tile => ({
+					Option.map(position => ({
 						// At their top the tiles stay there, whichever comes first by then.
-						...(scroller.scrollTop <= 0 ? {at: 0, selector: '[data-tile="0"]'} : knownOf(tile)),
+						...(scroller.scrollTop <= 0 ? {at: 0, selector: '[data-tile="0"]'} : knownOf(position.tile)),
 						count,
-						standing: standingOf(tile, {edge: from, within: node})
+						standing: standingOf(position.tile, {edge: from, within: node})
 					}))
 				)
 			)
 		}
 		const to = scroller.getBoundingClientRect().bottom
-		const active = Array.findFirst(tiles, tile => tile.contains(document.activeElement))
+		const active = Option.filter(
+			Option.fromNullishOr(document.activeElement?.closest<HTMLElement>('[data-tile]')),
+			tile => node.contains(tile)
+		)
 		if (
 			isKept &&
 			Option.exists(active, tile => Option.exists(MutableRef.get(own), shown => tile.matches(shown.selector)))
@@ -207,6 +219,7 @@ const TilesInput = Mount.makeStream('DeslopTilesInput', {args: {}}, (node: HTMLE
 			remember({moved: false})
 		}
 		function settle() {
+			MutableRef.set(positions, measureTiles())
 			remember({moved: false})
 			const links = Array.fromIterable(node.querySelectorAll<HTMLElement>('[data-tile] [data-row-link]'))
 			const on = Option.fromNullishOr(document.activeElement?.closest<HTMLElement>('[data-tile]'))
@@ -269,7 +282,7 @@ const TilesInput = Mount.makeStream('DeslopTilesInput', {args: {}}, (node: HTMLE
 			)
 		}
 		const drawn = observeByFrame(settle)
-		drawn.observe(node, {childList: true, subtree: true})
+		drawn.observe(node, {attributeFilter: ['style'], childList: true, subtree: true})
 		function measure() {
 			// Hidden, such as under an open chapter, it fits nothing and keeps the tiles it had.
 			if (node.clientWidth === 0) return
@@ -277,6 +290,7 @@ const TilesInput = Mount.makeStream('DeslopTilesInput', {args: {}}, (node: HTMLE
 			const grid = node.querySelector('[data-tiles]') ?? node
 			const fits = String.split(getComputedStyle(grid).gridTemplateColumns, ' ').length
 			if (MutableRef.getAndSet(drawnAt, node.clientWidth) === node.clientWidth) return
+			MutableRef.set(positions, measureTiles())
 			if (MutableRef.getAndSet(columns, fits) !== fits) draw()
 			Option.map(MutableRef.get(held), hold => hold.stop())
 			MutableRef.set(
@@ -425,18 +439,33 @@ export type TileLayout = (drawn: Drawn) => {
 	readonly tiles: readonly (TilePlaceOptions & {readonly style: Readonly<Record<string, string>>})[]
 }
 
+// The first screens and the batches that follow all take their tiles from one layout.
+function byColumns<A>(build: (columns: number) => A) {
+	const cached = MutableRef.make(Option.none<{readonly columns: number; readonly page: A}>())
+	return (columns: number) => {
+		const last = Option.getOrUndefined(MutableRef.get(cached))
+		if (last?.columns === columns) return last.page
+		const page = build(columns)
+		MutableRef.set(cached, Option.some({columns, page}))
+		return page
+	}
+}
+
 // Every picture whole in its own shape, its width over its height, the first one large.
 export function masonryLayout(shapes: readonly Option.Option<number>[]): TileLayout {
+	const placed = byColumns(columns => {
+		const boxes = masonry(shapes, {columns, gap: MASONRY_GAP.square})
+		return {boxes, foot: masonryFoot(boxes)}
+	})
 	return drawn => {
-		const boxes = drawn.tiles === 0 ? [] : masonry(shapes, {columns: drawn.columns, gap: MASONRY_GAP.square})
-		const foot = drawn.tiles === 0 ? shapes.length : masonryFoot(boxes)
+		const page = drawn.tiles === 0 ? {boxes: [], foot: shapes.length} : placed(drawn.columns)
 		return {
 			count: shapes.length,
-			foot,
+			foot: page.foot,
 			name: 'ui-masonry',
-			page: {'--columns': `${drawn.columns}`, '--foot': `${foot}`, '--gap': `${MASONRY_GAP.square}`},
+			page: {'--columns': `${drawn.columns}`, '--foot': `${page.foot}`, '--gap': `${MASONRY_GAP.square}`},
 			tiles: pipe(
-				boxes,
+				page.boxes,
 				Array.take(drawn.tiles),
 				Array.map(box => ({
 					style: {
@@ -454,8 +483,9 @@ export function masonryLayout(shapes: readonly Option.Option<number>[]): TileLay
 
 // A manga page of slanted panels, read from the right, the first one large.
 export function panelLayout(count: number): TileLayout {
+	const placed = byColumns(columns => panelPage(count, columns))
 	return drawn => {
-		const page = drawn.tiles === 0 ? {height: count, panels: []} : panelPage(count, drawn.columns)
+		const page = drawn.tiles === 0 ? {height: count, panels: []} : placed(drawn.columns)
 		return {
 			count,
 			foot: 0,

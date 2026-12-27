@@ -2,8 +2,7 @@ import {Array, DateTime, Function, Option, pipe} from 'effect'
 
 import {countFormat, countOf, noneOf} from '@deslop/components/format'
 import {Tile} from '@deslop/components/wall'
-import {PICTURES} from '@deslop/runtime/server/widget'
-import type {PicturesWidget} from '@deslop/runtime/server/widget'
+import {PICTURES, PicturesScene} from '@deslop/components/widget'
 
 import {wallPicture} from '#home/screen.ts'
 import {NoteTile} from '#notes/contract.ts'
@@ -14,7 +13,7 @@ import {tileOf, titleOf} from '#tiles/shared.ts'
 export function stashWidget(
 	read: {readonly failed: readonly NoteItem[]; readonly items: readonly NoteItem[]; readonly total: number},
 	now: DateTime.Utc
-): typeof PicturesWidget.Type {
+) {
 	const shown = pipe(
 		read.items,
 		Array.filter(note => Option.isSome(note.picture)),
@@ -26,7 +25,7 @@ export function stashWidget(
 	)
 	return {
 		link: '/',
-		scene: {
+		scene: PicturesScene.make({
 			// Never what a save is called, as anyone sees the Lock Screen.
 			glance: {
 				brief: stuck > 0 ? `${stuck} stuck` : countFormat.format(read.total),
@@ -38,7 +37,7 @@ export function stashWidget(
 				name: titleOf(note),
 				path: Option.map(note.picture, wallPicture)
 			}))
-		},
+		}),
 		spoken: Option.match(Array.head(shown), {onNone: Function.constant(noneOf('saves')), onSome: titleOf})
 	}
 }

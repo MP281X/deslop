@@ -5,7 +5,7 @@ import {UiSchema} from 'effect/ui'
 // Markdown as an AI writes it, for the web and the iPhone alike: the forms it uses, each a block of its own. Text keeps its inline Markdown, which `inlinesOf` reads.
 
 const FENCE = /^\s*(?:`{3,}|~{3,})/u
-const HEADING = /^ {0,3}(?<marks>#{1,6})\s+(?<title>.+?)[\s#]*$/u
+const HEADING = /^ {0,3}(?<marks>#{1,6})\s+(?<title>.+?)(?:\s+#+)?\s*$/u
 const LINE = /^(?<indent>\s*)(?:[-*+]|(?<number>\d+)[.)])\s+(?<text>.*)$/u
 const PICTURE = /^\s*!\[(?<label>[^\]]*)\]\(picture:(?<position>\d+)\)\s*$/u
 const QUOTE = /^\s*>\s?/u
@@ -210,15 +210,24 @@ function blockOf(lines: Array.NonEmptyReadonlyArray<string>) {
 	return Tuple.make(singleLine(line), later)
 }
 
-export function blocksOf(text: string) {
-	return pipe(
-		text,
-		// A picture named within a line stands under it.
-		String.replaceAll(/(?<=[^\s|][^\n|]*)!\[[^\]]*\]\(picture:\d+\)/gu, '\n$&\n'),
-		String.split(/\r?\n/u),
-		Array.chop(blockOf),
-		Array.getSomes
+// Pull inline pictures out only in prose, never in a code span or a fenced block.
+function proseLines(state: {readonly fenced: boolean}, line: string) {
+	if (FENCE.test(line)) return Tuple.make({fenced: !state.fenced}, [line])
+	if (state.fenced || !String.includes(line, '](picture:')) return Tuple.make(state, [line])
+	const [end, parts] = pipe(
+		String.matchAll(line, /(?<ticks>`+).+?\k<ticks>|(?<=[^\s|][^|]*)!\[[^\]]*\]\(picture:\d+\)/gu),
+		Array.filter(part => String.startsWith(part[0], '!')),
+		Array.mapAccum(0, (from, part) => [
+			(part.index ?? 0) + part[0].length,
+			[String.slice(line, from, part.index), part[0]]
+		])
 	)
+	return Tuple.make(state, [...Array.flatten(parts), String.slice(line, end)])
+}
+
+export function blocksOf(text: string) {
+	const [, lines] = pipe(text, String.split(/\r?\n/u), Array.mapAccum({fenced: false}, proseLines))
+	return pipe(lines, Array.flatten, Array.chop(blockOf), Array.getSomes)
 }
 
 type PictureBlock = Extract<Block, {readonly _tag: 'Picture'}>

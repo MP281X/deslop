@@ -123,3 +123,13 @@ it('stands a picture beside its words only where several parts are as light', ()
 	assert.deepStrictEqual(small, [Option.none(), Option.some(picture), Option.some(picture)])
 	assert.isTrue(Array.every(partsOf(palette), part => Option.isNone(part.aside)))
 })
+
+it('keeps literal hashes and picture examples in code', () => {
+	const example = 'text ![diagram](picture:1) here'
+	assert.deepStrictEqual(blocksOf(Array.join(['# C#', '## C# ###', '```md', example, '```', `\`${example}\``], '\n')), [
+		Block.Heading({minor: false, text: 'C#'}),
+		Block.Heading({minor: false, text: 'C#'}),
+		Block.Code({text: example}),
+		Block.Paragraph({text: `\`${example}\``})
+	])
+})

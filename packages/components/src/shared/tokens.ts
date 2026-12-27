@@ -23,3 +23,6 @@ export const iphonePalettes = {
 	dark: {canvas: '#000000', ink: '#ffffff', ink2: '#b0b0b7'},
 	light: {canvas: '#f2f2f7', ink: '#000000', ink2: '#545459'}
 } as const satisfies Record<Scheme, Record<string, string>>
+
+export type Space = typeof Space.Type
+export const Space = Schema.Literals([0, 4, 8, 12, 16, 24, 32])

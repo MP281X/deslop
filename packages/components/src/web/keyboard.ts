@@ -86,13 +86,20 @@ function linkAt(address: URL, kind = ROW) {
 }
 
 // The page moves a frame or more after Back; the row whose address it left is looked for once it has.
-function settleBack(left: URL, frames: number) {
+function settleBack(left: URL, frames: number, origin = document.activeElement) {
 	requestAnimationFrame(() => {
-		if (document.URL === left.href && frames > 0) {
-			settleBack(left, Number.decrement(frames))
+		if (document.URL === left.href) {
+			if (frames > 0) settleBack(left, Number.decrement(frames), origin)
 			return
 		}
+		const destination = document.URL
 		requestAnimationFrame(() => {
+			if (
+				document.URL !== destination ||
+				(document.activeElement !== document.body && document.activeElement !== origin)
+			) {
+				return
+			}
 			Option.map(linkAt(left), row => {
 				const [place, edges] = [row.getBoundingClientRect(), scrollerOf(row).getBoundingClientRect()]
 				// Still in sight, even cut by an edge, it leaves the page where it stands.
@@ -147,7 +154,15 @@ function scrollList(event: KeyboardEvent, pages: number) {
 
 // Back, pressed or reached by Escape, returns focus to the row that opened what it leaves, such as a run's row after its trace, wherever that row is drawn once the page has moved.
 function onBack(event: MouseEvent) {
-	if (!(event.target instanceof Element) || Predicate.isNull(event.target.closest('[data-back]'))) return
+	if (
+		event.button !== 0 ||
+		event.shiftKey ||
+		hasModifier(event) ||
+		!(event.target instanceof Element) ||
+		Predicate.isNull(event.target.closest('[data-back]'))
+	) {
+		return
+	}
 	settleBack(new URL(document.URL), 30)
 }
 

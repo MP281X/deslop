@@ -6,11 +6,10 @@ import {accountNotice, arrivedToast, failureToast, webComponents} from '@deslop/
 import {Question} from '@deslop/components/web/feedback'
 import type {WebHost} from '@deslop/components/web/page'
 import {Screen, Shell} from '@deslop/components/web/shell'
-import {LineBones} from '@deslop/components/web/trip'
 
 import type {TripsScreen} from '#app.ts'
 
-import {linesPage, pastButton} from '#home/web.ts'
+import {LineBones, linesPage, pastButton} from '#home/web.ts'
 import {openedTicket} from '#tickets/web.ts'
 
 // Trips' one screen: every travel day as a line, with the next ride open on it. Bookings arrive by sharing them, so there is no Add.

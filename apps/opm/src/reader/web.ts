@@ -10,29 +10,34 @@ import {
 	Predicate,
 	Queue,
 	Schema,
+	Stream,
 	String,
 	Struct,
-	Stream,
 	pipe
 } from 'effect'
 
 import {Component, Mount} from 'effect/ui'
 
 import {couldNotLoad, readingOf} from '@deslop/components/format'
+import type {SymbolName} from '@deslop/components/model'
 import {STATE_SYMBOLS} from '@deslop/components/sections'
+import type {Tone} from '@deslop/components/tokens'
+import {Icon} from '@deslop/components/web'
 import {Empty, Spinner} from '@deslop/components/web/feedback'
+import {Bar, BarStart, Canvas, Page, PageMessage, Ribbon, Spread, Stage, Subtitle} from '@deslop/components/web/folio'
 import {watch} from '@deslop/components/web/layout'
+import {MediaImage} from '@deslop/components/web/media'
 import type {WebHost} from '@deslop/components/web/page'
-import {Leaf, PageGone, PageStatus, Paper, Reader, ReaderPage, Scan, Strip, Turn} from '@deslop/components/web/reader'
+import {crumbs} from '@deslop/components/web/shell'
 
 import type {OpmScreen} from '#app.ts'
 
 import {chapterTitle} from '#chapters/contract.ts'
 import {pageAspect, pageImage} from '#downloads/screen.ts'
 import {loadingChapter, sectionPath} from '#library/screen.ts'
-import {imaged, readerSized, Message} from '#navigation/screen.ts'
+import {Message, imaged, readerSized} from '#navigation/screen.ts'
 import {LOADING_PAGE, PAGE_WORDS, spreadColumns} from '#reader/screen.ts'
-import {scanPath, scanBounds} from '#reader/shared.ts'
+import {scanBounds, scanPath} from '#reader/shared.ts'
 
 type ImageEvent = typeof ImageEvent.Type
 export const ImageEvent = Schema.Literals(['load', 'error'])
@@ -391,6 +396,30 @@ const ReaderFocus = Mount.make('Opm/ReaderFocus', {}, node =>
 	})
 )
 
+// One slot of the strip, a page or a spread `of` its chapter, keyed by its `data-turn`; VoiceOver reads only the current one.
+function Turn<M>(h: WebHost<M>, options: {readonly current: boolean; readonly key: string; readonly of: string}) {
+	return h.div
+		.key(options.key)
+		.attrs({'aria-hidden': options.current ? undefined : 'true', 'data-of': options.of, 'data-turn': options.key})
+}
+
+// A slot's pages laid out alone or as a spread; `columns` gives a spread's two tracks so both pages share one scale and meet at the spine. `held`, its pages load out of sight.
+function Paper<M>(h: WebHost<M>, columns: Option.Option<string>, options: {readonly held: boolean}) {
+	return Spread(h)
+		.attr('data-held', options.held ? '' : undefined)
+		.style({'--spread-columns': Option.getOrUndefined(columns)})
+}
+
+// What stands where a chapter's pages will, its symbol in the state's tone.
+function PageStatus<M>(
+	h: WebHost<M>,
+	options: {readonly symbol?: SymbolName | undefined; readonly text: string; readonly tone?: Tone | undefined}
+) {
+	return PageMessage(h, {gap: 8})
+		.attrs({'data-tone': options.tone, role: 'status'})
+		.children(Predicate.isUndefined(options.symbol) ? undefined : Icon(h, options.symbol, 20), options.text)
+}
+
 // The chapter's pages in a strip, one page or the two of a spread to a slot, turned by swipe and keyboard.
 function strip<M>(h: WebHost<M>, screen: OpmScreen, reader: NonNullable<OpmScreen['reader']>) {
 	function held(turn: OpmScreen['turns'][number]) {
@@ -398,7 +427,14 @@ function strip<M>(h: WebHost<M>, screen: OpmScreen, reader: NonNullable<OpmScree
 	}
 	return (
 		screen
-			.watch(ReaderPage(h, reader.title), Mount.map(WatchLayout({}), readerSized))
+			.watch(
+				Stage(h).attrs({
+					'aria-keyshortcuts': 'ArrowLeft ArrowRight Space Shift+Space PageDown PageUp',
+					'aria-label': reader.title,
+					tabindex: '0'
+				}),
+				Mount.map(WatchLayout({}), readerSized)
+			)
 			.onMount(ReaderFocus({}))
 			// Measured anew each time a chapter opens, also the same one again.
 			.key(`${reader.id}:${screen.renderer}`)
@@ -410,7 +446,7 @@ function strip<M>(h: WebHost<M>, screen: OpmScreen, reader: NonNullable<OpmScree
 				reader.ready &&
 					screen
 						.watch(
-							Strip(h),
+							Ribbon(h).attrs({'aria-label': 'Pages', tabindex: '-1'}),
 							Mount.map(
 								Pager({placed: reader.placed, renderer: screen.renderer, selection: reader.selection}),
 								Message.Turned
@@ -427,17 +463,25 @@ function strip<M>(h: WebHost<M>, screen: OpmScreen, reader: NonNullable<OpmScree
 											.key('paper')
 											.children(
 												Array.map(turn.pages, page =>
-													Leaf(h, page.side)
+													Page(h)
+														.attr('data-side', page.side)
 														.key(`${page.index}`)
 														.children(
 															// The spinner stands where the page will, until the page draws over it.
 															!page.gone && !page.drawn && Spinner(h, LOADING_PAGE).key('wait'),
-															page.gone && PageGone(h, PAGE_WORDS.gone(page.page)),
+															page.gone &&
+																PageMessage(h, {gap: 8})
+																	.attrs({'aria-label': PAGE_WORDS.gone(page.page), role: 'img'})
+																	.children(Icon(h, STATE_SYMBOLS.picture, 28)),
 															!page.gone &&
 																(page.drawn || !page.failed) &&
 																screen
 																	.watch(
-																		Scan(h, {alt: PAGE_WORDS.page(page.page), src: scanPath(page.src)}),
+																		MediaImage(h).attrs({
+																			alt: PAGE_WORDS.page(page.page),
+																			referrerpolicy: 'no-referrer',
+																			src: scanPath(page.src)
+																		}),
 																		Mount.map(PageShape({src: page.src}), aspect =>
 																			imaged(page.index, page.src, aspect, screen.renderer)
 																		)
@@ -470,13 +514,22 @@ export function ChapterReader<M>(h: WebHost<M>, screen: OpmScreen, reader: NonNu
 	const alert = String.isNonEmpty(notice)
 	const showCount =
 		screen.readerSize.width >= 640 && matchMedia('(hover: hover)').matches && String.isNonEmpty(screen.place)
-	return Reader(h, {
-		app: 'opm',
-		// Back to the section the chapter was opened from.
-		back: {href: sectionPath(screen.section), label: 'OPM', press: screen.selection.back},
-		line: Option.liftPredicate({alert, text: alert ? notice : screen.place}, () => alert || showCount),
-		name: 'OPM',
-		page: strip(h, screen, reader),
-		title: reader.title
-	}).onMount(ReaderChrome({}))
+	const text = alert ? notice : screen.place
+	const back = {href: sectionPath(screen.section), label: 'OPM', press: screen.selection.back}
+	return Canvas(h)
+		.attrs({'data-app': 'opm', 'data-reader': ''})
+		.children(
+			strip(h, screen, reader),
+			Bar(h).children(
+				BarStart(h).children(
+					...crumbs(h, {app: 'opm', name: 'OPM', opened: Option.some({back: Option.some(back), title: reader.title})})
+				),
+				(alert || showCount) &&
+					Subtitle(h)
+						.key(`${alert}`)
+						.attrs({role: alert ? 'alert' : 'status', title: text})
+						.children(text)
+			)
+		)
+		.onMount(ReaderChrome({}))
 }

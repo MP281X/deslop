@@ -3,7 +3,7 @@ import {Array, HashSet, Option} from 'effect'
 import {APP_NAMES} from '@deslop/components/apps'
 import {countFormat} from '@deslop/components/format'
 import type {Tile} from '@deslop/components/wall'
-import {figureWidget} from '@deslop/runtime/server/widget'
+import {figureWidget} from '@deslop/components/widget'
 
 const APPS = HashSet.fromIterable<string>(APP_NAMES)
 

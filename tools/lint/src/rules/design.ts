@@ -23,12 +23,13 @@ const WEB = /^(?:effect\/ui\/html|@deslop\/components\/web(?:\/.*)?)$/u
 // Text a person reads: not a module's path, a key, or the name of a case that a test, a literal schema, a `_tag`, a comparison or a type names.
 const CASES = '/^(?:is|isTagged|tag|tags|Literal|Literals|TaggedStruct|TaggedClass|TaggedError)$/'
 const COMPOSE =
-	"Compose a primitive from @deslop/components/web, extending one there when none fits: an app's view builds no element of its own."
+	'Use a layout container or compose a primitive from @deslop/components/web. Add new controls and visual variants there.'
 const VIEW = /\/(?:apps\/[^/]+|tools\/create\/app\/template)\/src\/(?!iphone\/)(?!.*(?:\/iphone|\/view|\.test)\.ts$)/u
 // A public page with a design of its own, drawn by its own elements and the `view.css` beside it.
 const OWN_VIEW = /\/(?:apps\/[^/]+|tools\/create\/app\/template)\/src\/[^/]+\/view\.ts$/u
-// What the view helper offers besides elements: element ids, a Command's run, a cached node and the props.
-const HELPER = '/^(?:id|isRunning|lazy|props)$/'
+// Structural containers have no look of their own. Text, images and controls belong to primitives.
+const HELPER =
+	'/^(?:id|isRunning|lazy|props|div|section|article|header|footer|main|nav|aside|figure|dl|ul|ol|li|dt|dd)$/'
 const FAILURE =
 	"Draw a failed write as failureToast(h, failureAlert({title, cause, dismiss})) from @deslop/components, the web's side of the iPhone's alert: one surface for every app."
 // An app's own module that draws a page's regions.

@@ -2,9 +2,8 @@ import {assert, it} from '@effect/vitest'
 
 import {Array, Option} from 'effect'
 
-import {HOURS, Hour, Tile, TileId} from '@deslop/components/wall'
-import type {Health} from '@deslop/components/wall'
-
+import {HOURS, Hour, Tile, TileId} from './wall.ts'
+import type {Health} from './wall.ts'
 import {dayBeats, figureWidget} from './widget.ts'
 
 const CALM = {figure: '2', words: 'up'}

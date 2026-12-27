@@ -2,12 +2,13 @@ import {NodeDns} from '@effect/platform-node'
 
 import {DateTime, Effect, Layer, Option} from 'effect'
 
+import {PicturesScene} from '@deslop/components/widget'
 import {AiGateway} from '@deslop/runtime/server/ai'
 import {runApp} from '@deslop/runtime/server/cli'
 import {layerRpc} from '@deslop/runtime/server/http'
 import {layerMcp} from '@deslop/runtime/server/mcp'
 import {ToolPath} from '@deslop/runtime/server/process'
-import {PicturesWidget, layerWidget} from '@deslop/runtime/server/widget'
+import {layerWidget, widgetOf} from '@deslop/runtime/server/widget'
 
 import icon from './icon.svg'
 
@@ -43,7 +44,7 @@ runApp({
 	routes: Layer.mergeAll(
 		layerRpc({group: NotesRpcs, handlers: notesHandlers}),
 		layerWidget(
-			PicturesWidget,
+			widgetOf(PicturesScene),
 			Effect.map(Listing, listing =>
 				Effect.gen(function* () {
 					// Enough of the newest that the largest size is full of pictures.

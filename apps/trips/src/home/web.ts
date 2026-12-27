@@ -1,25 +1,39 @@
-import {Array, Function, Number, Option, Struct, pipe} from 'effect'
+import {Array, Effect, Function, HashMap, MutableRef, Number, Option, String, Struct, pipe} from 'effect'
+
+import {Component, Mount} from 'effect/ui'
+import type {View} from 'effect/ui'
 
 import {Answer} from '@deslop/components/web/answer'
-import {Button, MoreMenu} from '@deslop/components/web/controls'
+import {Button, IconButton, MoreMenu} from '@deslop/components/web/controls'
 import {Empty} from '@deslop/components/web/feedback'
+import {scrollerOf} from '@deslop/components/web/layout'
+import {Blank, Dot, Heading, Hidden, Inline, Meta, Paragraph, Strong, Struck} from '@deslop/components/web/media'
 import {LEAVE, ROW_OPEN} from '@deslop/components/web/menu'
 import type {WebHost} from '@deslop/components/web/page'
 import {Opened, Split} from '@deslop/components/web/split'
 import {Mark} from '@deslop/components/web/status'
 import {
-	ClosedRide,
+	Adjacent,
+	Bend,
 	CodeTile,
-	Line,
-	Lines,
-	NextDays,
-	OpenRide,
-	PastButton,
-	RideCodes,
+	Codes,
+	Countdown,
+	Current,
+	Facts,
+	Group,
+	Identifier,
+	Pause,
+	Rail,
+	Segment,
+	SegmentLink,
+	Skeleton,
+	Station,
+	StopLabel,
 	ThumbButton,
-	closedStretch,
-	openStretch
-} from '@deslop/components/web/trip'
+	Timeline,
+	track
+} from '@deslop/components/web/timeline'
+import type {TrackOptions} from '@deslop/components/web/timeline'
 import {appIcon} from '@deslop/components/web/wall'
 
 import type {TripsScreen} from '#app.ts'
@@ -28,6 +42,461 @@ import {TRIPS_SYMBOL, TRIPS_WORDS, boarding, dayLines, noLines} from './screen.t
 import type {LineRide, TripLine, nextRides} from './screen.ts'
 
 import {TripsRoute, dayRoute} from '#itinerary/contract.ts'
+
+// The part of the line that is not the open ride's.
+const REST = {ink: 'rest'}
+// The way from one station to another, walked.
+const WALK = {dashed: true, ink: 'rest'}
+// How much of a ride may show and still not be the one looked at.
+const RIM = 44
+
+// Whether this page stands where another day's lines just stood, as the trips travelled do for the ones to come.
+const TURNED = MutableRef.make(false)
+// How far down each side last stood, by all that stood there then, to go back to.
+const LEFT = MutableRef.make(HashMap.empty<string, readonly number[]>())
+
+// What had the focus went with the ride that opened or closed, or with the page before, so the ride in its place takes it.
+function hold(ride: Option.Option<HTMLElement>) {
+	// Nobody was reading it yet when the first answer came.
+	if (!navigator.userActivation.hasBeenActive) return
+	if (document.activeElement === document.body) Option.map(ride, found => found.focus({preventScroll: true}))
+}
+
+function idOf(shown: Option.Option<HTMLElement>) {
+	return pipe(
+		shown,
+		Option.flatMapNullishOr(ride => ride.dataset['ride']),
+		Option.getOrElse(Function.constant(''))
+	)
+}
+
+// How far down its side a ride stands.
+function topOf(ride: HTMLElement) {
+	return ride.getBoundingClientRect().top - scrollerOf(ride).getBoundingClientRect().top
+}
+
+// Keeps the open ride at the top and the keyboard on it, and opens its menu by a right click.
+const HoldOpenRide = Mount.make('DeslopHoldOpenRide', {}, (lines: HTMLElement) => {
+	// With the days that stand beside it.
+	const page = lines.closest<HTMLElement>('[data-scroll]') ?? lines
+	function opened() {
+		return Option.fromNullishOr(lines.querySelector<HTMLElement>('[data-ride][aria-current]'))
+	}
+	function rideOf(id: string) {
+		return Option.fromNullishOr(page.querySelector<HTMLElement>(`[data-ride="${id}"]`))
+	}
+	const shown = MutableRef.make(opened())
+	// How wide the window is, and the rides looked at, one a side, and how far down each stands: a fold brings them to the top.
+	const width = MutableRef.make(innerWidth)
+	const looked = MutableRef.make<readonly {readonly id: string; readonly top: number}[]>([])
+	// Which page this was: a ride that opens at the same address opens by itself.
+	const address = MutableRef.make(location.pathname)
+	const focused = MutableRef.make(Option.none<HTMLElement>())
+	const frame = MutableRef.make(0)
+	// Whether the browser went back or forward, which returns to where the page stood, with nothing pressed since.
+	const returned = MutableRef.make(false)
+	function sides() {
+		return [scrollerOf(lines), ...page.querySelectorAll('nav')]
+	}
+	// The window's width, the ride open, and every ride with the side it stands on: with any other, a place kept says nothing.
+	function shapeOf() {
+		const rides = Array.map(Array.fromIterable(page.querySelectorAll<HTMLElement>('[data-ride]')), ride =>
+			lines.contains(ride) ? `${ride.dataset['ride']}` : `beside ${ride.dataset['ride']}`
+		)
+		return Array.join([`${innerWidth}`, idOf(opened()), ...rides], ' ')
+	}
+	function keep() {
+		MutableRef.update(LEFT, left => HashMap.set(left, shapeOf(), Array.map(sides(), Struct.get('scrollTop'))))
+	}
+	function leave(event: Event) {
+		if (event.type === 'click') keep()
+		MutableRef.set(returned, event.type === 'popstate')
+	}
+	function look() {
+		const box = scrollerOf(lines).getBoundingClientRect()
+		MutableRef.set(
+			looked,
+			pipe(
+				// The open one, while it is in sight.
+				[...Option.toArray(opened()), ...page.querySelectorAll<HTMLElement>('[data-ride]')],
+				Array.filter(ride => {
+					const place = ride.getBoundingClientRect()
+					if (place.bottom <= box.top + RIM || place.top >= box.bottom - RIM) return false
+					// Days beside it that were never scrolled aren't read.
+					return lines.contains(ride) || scrollerOf(ride).scrollTop > 0
+				}),
+				Array.dedupeWith((one, other) => scrollerOf(one) === scrollerOf(other)),
+				Array.map(ride => ({id: idOf(Option.some(ride)), top: topOf(ride)}))
+			)
+		)
+	}
+	// The first of its day under the day's date.
+	function show(ride: HTMLElement) {
+		const start = ride.matches('h2 + *') ? ride.parentElement : ride
+		start?.scrollIntoView({behavior: 'instant', block: 'start'})
+		look()
+	}
+	// Where it stood before with all it shows now, if ever.
+	function goBack() {
+		const left = HashMap.get(MutableRef.get(LEFT), shapeOf())
+		Option.map(left, tops => Array.forEach(sides(), (side, at) => side.scrollTo({top: tops[at] ?? 0})))
+		look()
+		return Option.isSome(left)
+	}
+	function scrolled() {
+		if (MutableRef.get(width) !== innerWidth) return
+		keep()
+		look()
+	}
+	const changes = new MutationObserver(() => {
+		const found = opened()
+		const before = MutableRef.getAndSet(shown, found)
+		const isHere = MutableRef.getAndSet(address, location.pathname) === location.pathname
+		const kept = Array.filter(MutableRef.get(looked), side => isHere && Option.isSome(rideOf(side.id)))
+		// Rows that go or come above what is looked at leave it where it stood.
+		Array.forEach(kept, side => {
+			Option.map(rideOf(side.id), ride => scrollerOf(ride).scrollBy({behavior: 'instant', top: topOf(ride) - side.top}))
+		})
+		look()
+		// The same ride may be drawn anew as others of its day come and go, and the list stays where it is read.
+		const same = idOf(before) === idOf(found)
+		// Such as a deleted ride's row.
+		const lost = Option.exists(MutableRef.get(focused), ride => !ride.isConnected)
+		if (same && !lost) return
+		// Gone back to, the page stands as it was left, and the keyboard on the ride that closed.
+		const closed = rideOf(idOf(before))
+		const isLeft = !same && MutableRef.getAndSet(returned, false) && goBack()
+		// Whoever reads another one is left there when the next ride opens by itself.
+		const isReading = Option.exists(Array.head(kept), side => side.id !== idOf(before))
+		if (!same && !isLeft && !isReading) Option.map(found, show)
+		hold(
+			Option.firstSomeOf([
+				Option.filter(closed, () => isLeft),
+				found,
+				closed,
+				Option.fromNullishOr(lines.querySelector<HTMLElement>('[data-ride]'))
+			])
+		)
+	})
+	const folds = new ResizeObserver(() => {
+		if (MutableRef.getAndSet(width, innerWidth) === innerWidth) return
+		MutableRef.set(LEFT, HashMap.empty())
+		const kept = MutableRef.get(looked)
+		// The one looked at may stand beside it, on the side that scrolls by itself.
+		Option.map(opened(), show)
+		Array.forEach(kept, side => {
+			Option.map(rideOf(side.id), show)
+		})
+		// What a fold hides keeps the focus until the frame is drawn.
+		cancelAnimationFrame(MutableRef.get(frame))
+		MutableRef.set(
+			frame,
+			requestAnimationFrame(() => hold(opened()))
+		)
+	})
+	function focusIn(event: FocusEvent) {
+		if (event.target instanceof HTMLElement) MutableRef.set(focused, Option.some(event.target))
+	}
+	function menu(event: MouseEvent) {
+		pipe(
+			opened(),
+			Option.filter(open => event.target instanceof Node && open.contains(event.target)),
+			Option.flatMapNullishOr(open => open.querySelector<HTMLElement>('[popovertarget]')),
+			Option.map(button => {
+				event.preventDefault()
+				button.click()
+			})
+		)
+	}
+	return Effect.as(
+		Effect.acquireUseRelease(
+			Effect.sync(() => {
+				if (!goBack()) {
+					Option.match(MutableRef.get(shown), {onNone: () => scrollerOf(lines).scrollTo({top: 0}), onSome: show})
+				}
+				if (MutableRef.getAndSet(TURNED, false)) {
+					hold(
+						Option.firstSomeOf([
+							pipe(
+								looked,
+								MutableRef.get,
+								Array.head,
+								Option.flatMap(side => rideOf(side.id))
+							),
+							Option.fromNullishOr(lines.querySelector<HTMLElement>('[data-ride]'))
+						])
+					)
+				}
+				changes.observe(page, {childList: true, subtree: true})
+				folds.observe(document.documentElement)
+				lines.addEventListener('contextmenu', menu)
+				page.addEventListener('click', leave, true)
+				addEventListener('popstate', leave)
+				page.addEventListener('focusin', focusIn)
+				// Whichever of them scrolls in the page's present shape.
+				page.addEventListener('scroll', scrolled, {capture: true, passive: true})
+			}),
+			() => Effect.never,
+			() =>
+				Effect.sync(() => {
+					MutableRef.set(TURNED, true)
+					changes.disconnect()
+					folds.disconnect()
+					cancelAnimationFrame(MutableRef.get(frame))
+					lines.removeEventListener('contextmenu', menu)
+					page.removeEventListener('click', leave, true)
+					removeEventListener('popstate', leave)
+					page.removeEventListener('focusin', focusIn)
+					page.removeEventListener('scroll', scrolled, true)
+				})
+		),
+		Component.noop
+	)
+})
+
+// The days after the open ride's, or before it, beside it in as many columns as fit, and on a phone as one page with it.
+function NextDays<M>(h: WebHost<M>, days: readonly (readonly View.Input<M>[])[], options: {readonly before: boolean}) {
+	return Adjacent(h)
+		.attrs({'aria-label': 'Other days', 'data-before': options.before ? '' : undefined})
+		.children(...Array.map(days, (lines, at) => h.div.key(`${at}`).children(...lines)))
+}
+
+// One day's line, under its date where it is not today's.
+function Line<M>(h: WebHost<M>, options: {readonly changes: number; readonly date: Option.Option<string>}) {
+	return Group(h)
+		.attr('data-changes', options.changes === 1 ? '1' : undefined)
+		.children(...Option.toArray(Option.map(options.date, date => Heading(h).children(date))))
+}
+
+// The line before the first answer.
+export function LineBones<M>(h: WebHost<M>) {
+	return Skeleton(h).children(Blank(h), Inline(h).children(...Array.makeBy(4, at => Blank(h).key(`${at}`))))
+}
+
+// The lane a ride runs in: one further at every change, over to the third and back again, so any number of changes fits.
+function laneOf(leg: number) {
+	return [0, 1, 2, 1][leg % 4] ?? 0
+}
+
+// A station on the line, with its time and the minutes there are to change.
+function stopRow<M>(
+	h: WebHost<M>,
+	stop: LineRide['from'],
+	options: {
+		readonly above?: View.Input<M>
+		readonly below?: View.Input<M>
+		readonly change?: LineRide['change']
+		readonly lit: boolean
+		readonly starts?: boolean
+		readonly walks?: boolean
+	}
+) {
+	return Station(h)
+		.attrs({
+			'data-lit': options.lit ? '' : undefined,
+			'data-start': options.starts === true ? '' : undefined,
+			'data-walks': options.walks === true ? '' : undefined
+		})
+		.children(
+			Rail(h).children(options.above ?? Blank(h), Dot(h), options.below ?? Blank(h)),
+			StopLabel(h).children(
+				Strong(h).children(stop.name),
+				Inline(h)
+					.attr('data-tone', Option.isSome(stop.was) ? 'error' : undefined)
+					.children(...Option.toArray(Option.map(stop.was, was => Struck(h).children(was))), stop.time)
+			),
+			...Option.toArray(
+				Option.map(options.change ?? Option.none(), change =>
+					Meta(h).attr('data-tone', Option.getOrUndefined(change.tone)).children(change.text)
+				)
+			)
+		)
+}
+
+// The ride before one on its line, and whether that one stands open.
+type RideBefore = Option.Option<{readonly open: boolean; readonly ride: LineRide}>
+
+// The station where the ride before it ends, and the time there is to change.
+function changeRow<M>(
+	h: WebHost<M>,
+	before: RideBefore,
+	options: {readonly below: TrackOptions; readonly walks: boolean}
+) {
+	return Option.getOrUndefined(
+		Option.map(before, found =>
+			stopRow(h, found.ride.to, {
+				above: track(h, {ink: found.open ? 'ink' : 'rest'}),
+				below: track(h, options.below),
+				change: found.ride.change,
+				lit: found.open,
+				walks: options.walks
+			})
+		)
+	)
+}
+
+// The ride itself down to the next station, or to the end of its line.
+function ridden<M>(
+	h: WebHost<M>,
+	ride: LineRide,
+	options: {readonly ink: string; readonly last: boolean; readonly words: readonly View.Input<M>[]}
+) {
+	return [
+		Segment(h)
+			.attr('data-last', options.last ? '' : undefined)
+			.children(
+				Rail(h).children(
+					track(h, {ink: options.ink}),
+					// The slant to the next lane, at its foot: as wide as the lanes are apart.
+					!options.last && Bend(h, options.ink)
+				),
+				...options.words
+			),
+		options.last && stopRow(h, ride.to, {above: track(h, {ink: options.ink}), lit: options.ink === 'ink'})
+	]
+}
+
+// The open ride's part of its day's line: the time left, the station and its time, the number, and where to board and sit.
+function openStretch<M>(
+	h: WebHost<M>,
+	ride: LineRide,
+	options: {
+		readonly before: RideBefore
+		readonly last: boolean
+		// What it offers beyond what it shows.
+		readonly menu: View.Input<M>
+	}
+) {
+	const ink = pipe(ride.left, Option.flatMap(Struct.get('tone')), Option.getOrElse(Function.constant('ink')))
+	const time = Option.map(ride.left, left =>
+		Countdown(h)
+			.style({'--figures': `${String.length(left.text)}`})
+			.attr('data-tone', Option.getOrUndefined(left.tone))
+			.children(left.text)
+	)
+	// On the way there the platform is still ahead, so the time left stands before the station; once on board, after it.
+	const wait = Option.liftPredicate({dashed: true, ink}, () => !ride.aboard && Option.isSome(time))
+	// Once it is reached, the station it leaves says it alone.
+	const reached = !ride.elsewhere && Option.exists(options.before, before => before.ride.over)
+	const above = Option.orElse(wait, () => Option.as(options.before, reached ? REST : WALK))
+	return [
+		!reached &&
+			changeRow(h, options.before, {
+				below: Option.getOrElse(wait, Function.constant(WALK)),
+				walks: Option.isNone(wait)
+			}),
+		Option.getOrUndefined(
+			Option.map(wait, dashes => Pause(h).children(Rail(h).children(track(h, dashes)), Option.getOrUndefined(time)))
+		),
+		stopRow(h, ride.from, {
+			above: Option.getOrUndefined(Option.map(above, way => track(h, way))),
+			below: track(h, ride.aboard ? REST : {ink: 'ink'}),
+			lit: !ride.aboard,
+			starts: true
+		}),
+		ride.aboard &&
+			Pause(h)
+				.attr('data-aboard', '')
+				.children(
+					Rail(h).children(track(h, REST), Dot(h).attr('data-ink', ink), track(h, {ink: 'ink'})),
+					Option.getOrUndefined(time)
+				),
+		...ridden(h, ride, {
+			ink: 'ink',
+			last: options.last,
+			words: [
+				Identifier(h)
+					// Its number takes the width there is, however long.
+					.style({'--figures': `${String.length(ride.number)}`})
+					.children(Strong(h).children(ride.number), options.menu),
+				Array.isReadonlyArrayNonEmpty(ride.facts) &&
+					Facts(h).children(
+						...Array.map(ride.facts, fact =>
+							h.div
+								.key(fact.label)
+								.attrs({'data-quiet': fact.quiet ? '' : undefined, 'data-tone': Option.getOrUndefined(fact.tone)})
+								.children(
+									h.dt.children(fact.label),
+									h.dd.children(
+										fact.value,
+										// What its colour says.
+										Option.isSome(fact.tone) && Hidden(h).children(' changed'),
+										Option.getOrUndefined(Option.map(fact.seenAt, at => Meta(h).children(`at ${at}`)))
+									)
+								)
+						)
+					)
+			]
+		})
+	]
+}
+
+// Any other ride's: its number, when it leaves and what needs a look.
+function closedStretch<M>(
+	h: WebHost<M>,
+	ride: LineRide,
+	options: {readonly before: RideBefore; readonly last: boolean}
+) {
+	// Its own station stands on the line only where it opens the day, and where the ride before it ends at another one.
+	const stands = Option.isNone(options.before) || ride.elsewhere
+	return [
+		changeRow(h, options.before, {below: stands ? WALK : REST, walks: stands}),
+		stands &&
+			stopRow(h, ride.from, {
+				above: Option.getOrUndefined(Option.map(options.before, () => track(h, WALK))),
+				below: track(h, REST),
+				lit: false
+			}),
+		...ridden(h, ride, {
+			ink: 'rest',
+			last: options.last,
+			words: [
+				Identifier(h).children(
+					Strong(h).children(ride.number),
+					// Its own station already says when it leaves.
+					!stands &&
+						Inline(h)
+							.attr('data-tone', Option.isSome(ride.from.was) ? 'error' : undefined)
+							.children(ride.from.time)
+				),
+				Option.getOrUndefined(
+					Option.map(ride.note, note => Meta(h).attr('data-tone', Option.getOrUndefined(note.tone)).children(note.text))
+				)
+			]
+		})
+	]
+}
+
+type RidePlaceOptions = {
+	readonly id: string
+	readonly label: string
+	readonly last: boolean
+	// Which ride of its day it is.
+	readonly leg: number
+}
+
+// Where it stands: its lane and the next one's, and whether its bend leads a lane back.
+function placed(options: RidePlaceOptions) {
+	const lane = laneOf(options.leg)
+	const next = laneOf(options.last ? options.leg : Number.increment(options.leg))
+	return {
+		attrs: {
+			'aria-label': options.label,
+			'data-back-lane': next < lane ? '' : undefined,
+			'data-ride': options.id,
+			'data-row-link': ''
+		},
+		lane,
+		next
+	}
+}
+
+// What the open ride is boarded with: beside its line, and on a phone behind the button under the thumb.
+function RideCodes<M>(h: WebHost<M>, options: {readonly codes: readonly View.Input<M>[]; readonly number: string}) {
+	return Codes(h)
+		.attr('data-several', options.codes.length > 1 ? '' : undefined)
+		.children(...options.codes, Paragraph(h).children(options.number))
+}
 
 function hrefOf(ride: LineRide) {
 	return TripsRoute.print(dayRoute(ride.id))
@@ -44,26 +513,28 @@ function codesOf(h: WebHost, ride: LineRide, screen: TripsScreen, ticket: Return
 		return RideCodes(h, {codes: [CodeTile(h, {label: 'Reading ticket', src: Option.none()})], number: ride.number})
 	}
 	const count = ticket.codes.length
-	const codes = [
-		...Array.map(ticket.codes, (src, index) =>
-			screen.preview
-				.zoom(
-					CodeTile(h, {
-						label: count === 1 ? 'Code' : `Code ${Number.increment(index)} of ${count}`,
-						src: Option.some(src)
-					}),
-					'click',
-					{src, text: captionOf(ride)}
+	return RideCodes(h, {
+		codes: [
+			...Array.map(ticket.codes, (src, index) =>
+				screen.preview
+					.zoom(
+						CodeTile(h, {
+							label: count === 1 ? 'Code' : `Code ${Number.increment(index)} of ${count}`,
+							src: Option.some(src)
+						}),
+						'click',
+						{src, text: captionOf(ride)}
+					)
+					.key(src)
+			),
+			...Option.toArray(
+				Option.map(ticket.opens, opens =>
+					screen.act(Button(h), 'click', () => Option.some(opens.id)).children(opens.label)
 				)
-				.key(src)
-		),
-		...Option.toArray(
-			Option.map(ticket.opens, opens =>
-				screen.act(Button(h), 'click', () => Option.some(opens.id)).children(opens.label)
 			)
-		)
-	]
-	return RideCodes(h, {codes, number: ride.number})
+		],
+		number: ride.number
+	})
 }
 
 // Escape closes a ride its address opened, then the trips travelled.
@@ -74,7 +545,14 @@ function leaving(screen: TripsScreen, page: ReturnType<typeof Empty<never>>) {
 
 // The way to the trips travelled, and back.
 export function pastButton(h: WebHost, screen: TripsScreen) {
-	return screen.past.look(PastButton(h, {shown: screen.past.shown}), 'click')
+	return screen.past.look(
+		IconButton(h, {
+			label: screen.past.shown ? 'Coming trips' : 'Past trips',
+			lit: screen.past.shown,
+			symbol: 'clock.arrow.circlepath'
+		}),
+		'click'
+	)
 }
 
 // One day's line, the open ride large on it.
@@ -85,7 +563,12 @@ function dayLine(h: WebHost, screen: TripsScreen, line: TripLine) {
 			...Array.map(line.rides, (ride, leg) => {
 				const open = Option.contains(screen.opened, ride.id)
 				const last = leg === Number.decrement(line.rides.length)
-				const place = {id: ride.id, label: Array.join([...Option.toArray(line.date), ride.label], ', '), last, leg}
+				const place = placed({
+					id: ride.id,
+					label: Array.join([...Option.toArray(line.date), ride.label], ', '),
+					last,
+					leg
+				})
 				const before = pipe(
 					line.rides,
 					Array.get(Number.decrement(leg)),
@@ -93,12 +576,17 @@ function dayLine(h: WebHost, screen: TripsScreen, line: TripLine) {
 				)
 				if (!open) {
 					return screen
-						.open(ClosedRide(h, {...place, href: hrefOf(ride)}), ROW_OPEN, () => Option.some(ride.id))
+						.open(SegmentLink(h, hrefOf(ride), place).key(ride.id).attrs(place.attrs), ROW_OPEN, () =>
+							Option.some(ride.id)
+						)
 						.children(...closedStretch(h, ride, {before, last}))
 				}
 				// What it offers beyond what it shows, under its booking code: its ticket first, its delete last.
 				const menu = MoreMenu(h, {choose: screen.act, items: screen.actions, note: ride.booking})
-				return OpenRide(h, place).children(...openStretch(h, ride, {before, last, menu}))
+				return Current(h, place)
+					.key(`open:${ride.id}`)
+					.attrs({...place.attrs, 'aria-current': 'true', tabindex: '-1'})
+					.children(...openStretch(h, ride, {before, last, menu}))
 			})
 		)
 }
@@ -153,9 +641,10 @@ export function linesPage(h: WebHost, screen: TripsScreen) {
 		rows: [
 			leaving(
 				screen,
-				Lines(h, {days: screen.past.shown ? 'past' : 'ahead'}).children(
-					...Array.map(Array.flatten(bare ? here : days), line => dayLine(h, screen, line))
-				)
+				Timeline(h)
+					.key(screen.past.shown ? 'past' : 'ahead')
+					.onMount(HoldOpenRide({}))
+					.children(...Array.map(Array.flatten(bare ? here : days), line => dayLine(h, screen, line)))
 			),
 			// The same under the thumb on a phone, whose page the line fills.
 			Option.getOrUndefined(

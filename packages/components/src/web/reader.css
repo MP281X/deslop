@@ -153,7 +153,6 @@ html:active-view-transition-type(design-detail-in):has(.ui-reader) {
 	display: grid;
 	align-content: center;
 	justify-items: center;
-	gap: 8px;
 	color: var(--muted);
 	font: 400 0.75rem/1rem var(--font);
 	text-align: center;

@@ -20,7 +20,7 @@ import {Reactivity} from 'effect/reactivity'
 
 import {PASTE, Wall} from '@deslop/components/wall'
 import type {TilePress} from '@deslop/components/wall'
-import {dayBeats, figureWidget} from '@deslop/runtime/server/widget'
+import {dayBeats, figureWidget} from '@deslop/components/widget'
 import type {AuthError, UserId} from '@deslop/runtime/shared/auth'
 import {answered} from '@deslop/runtime/shared/spans'
 import {WallError} from '@deslop/runtime/shared/wall'
