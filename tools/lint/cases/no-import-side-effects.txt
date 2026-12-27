@@ -47,3 +47,5 @@ import './setup.ts'
 fetch('/api') // reported
 void globalThis.setTimeout(() => {}, 5) // reported
 export const answer = fetch('/api') // reported
+// file: apps/stash/src/home/web.ts
+import './layout.css'

@@ -26,10 +26,7 @@ export function mountWall(options: {
 				Router.props(WallRoute),
 				root
 			),
-			Layer.provideMerge(
-				layerWall(looks),
-				layerWebShell(options.app, {snapshots: ['/'], ...Struct.pick(options, ['telemetry'])})
-			)
+			Layer.provideMerge(layerWall(looks), layerWebShell(options.app, Struct.pick(options, ['telemetry'])))
 		)
 	)
 }

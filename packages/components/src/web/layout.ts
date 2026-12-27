@@ -176,6 +176,6 @@ export function tileToward(key: string, at: number, tiles: readonly HTMLElement[
 	)
 }
 
-export function hasModifier(event: KeyboardEvent) {
+export function hasModifier(event: KeyboardEvent | MouseEvent) {
 	return event.ctrlKey || event.metaKey || event.altKey
 }

@@ -1,4 +1,4 @@
-import {DateTime, Effect, Layer, Option, Predicate, Ref, Schema} from 'effect'
+import {DateTime, Effect, Layer, Option, Ref, Schema} from 'effect'
 
 import {Cookies, FetchHttpClient, Headers, HttpClientRequest} from 'effect/http'
 import {Socket} from 'effect/socket'
@@ -136,17 +136,4 @@ export const pageSession = Effect.fnUntraced(function* (name: string) {
 			storage
 		} satisfies SnapshotHostOptions
 	}
-})
-
-export const enableOfflineShell = Effect.fn('Client.enableOfflineShell')(function* (routes: readonly string[]) {
-	if (!Predicate.hasProperty(navigator, 'serviceWorker')) return
-	const query = new URLSearchParams()
-	for (const route of routes) query.append('route', route)
-	yield* Effect.ignore(
-		Effect.tryPromise({
-			catch: cause => SnapshotError.make({cause}),
-			try: () => navigator.serviceWorker.register(`/offline.js?${query}`, {updateViaCache: 'none'})
-		}),
-		{log: 'Warn', message: 'The offline shell could not be installed'}
-	)
 })

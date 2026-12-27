@@ -118,7 +118,7 @@ struct MarkPicture<Rest: View>: View {
             if !Task.isCancelled { loaded = (source, decoded) }
             return
           } catch {
-            if Task.isCancelled || known != nil { return }
+            if Task.isCancelled || error is CancellationError || known != nil { return }
             // Asked for again for as long as it is on screen, unless the app, once told, says to wait or it is gone.
             if fetch == nil {
               lost?.tell(id, source, error is PictureGone)

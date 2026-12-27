@@ -131,7 +131,8 @@ final class Reading {
 struct TileListView: ExpoSwiftUI.View {
   @ObservedObject var props: TileListProps
   @State private var tiles: [TileContent] = []
-  @State private var shape: TileShape?
+  @State private var layout: PictureLayout?
+  private var shape: TileShape? { layout?.shape }
   @State private var position = ScrollPosition()
   @State private var reading = Reading()
   // How far it is scrolled, in steps: only the tiles about there are drawn.
@@ -158,7 +159,8 @@ struct TileListView: ExpoSwiftUI.View {
     // Tiles with no title only stand for those on their way: where they stood says nothing.
     let begins = tiles.first?.title.isEmpty != false && next.first?.title.isEmpty == false
     if begins { reading.begin() }
-    let after = grid(of: next, in: nextShape)
+    let nextLayout = PictureLayout(shape: nextShape, count: next.count)
+    let after = grid(in: nextLayout)
     reading.place = reading.place.flatMap { place in
       if !begins, !stands(place), let grid, let after { grid.held(place, to: listed(next), in: after) } else { kept(place, in: next) }
     }
@@ -166,7 +168,7 @@ struct TileListView: ExpoSwiftUI.View {
     let deleted = !begins && tiles.contains { tile in tile.pending == true && !next.contains { $0.id == tile.id } }
     Motion.change(moves: deleted) {
       tiles = next
-      shape = nextShape
+      layout = nextLayout
       base = after.map(top) ?? 0
     }
     hold()
@@ -195,16 +197,11 @@ struct TileListView: ExpoSwiftUI.View {
       trailing: (pose?.insets.trailing ?? 0) + edge)
   }
 
-  private var grid: TileGrid? { shape.flatMap { grid(of: tiles, in: $0) } }
+  private var grid: TileGrid? { layout.flatMap { grid(in: $0) } }
 
-  private func grid(of tiles: [TileContent], in shape: TileShape) -> TileGrid? {
-    guard let whole = whole(of: tiles, in: shape) else { return nil }
-    return tabletop ? whole.rest(width: width(shape)) : whole
-  }
-
-  private func whole(of tiles: [TileContent], in shape: TileShape) -> TileGrid? {
-    guard pose != nil, !tiles.isEmpty else { return nil }
-    return TileGrid(shape, tiles: tiles.count, width: width(shape))
+  private func grid(in layout: PictureLayout) -> TileGrid? {
+    guard pose != nil else { return nil }
+    return layout.grid(width: width(layout.shape), tabletop: tabletop)
   }
 
   private func width(_ shape: TileShape) -> CGFloat {
@@ -264,7 +261,7 @@ struct TileListView: ExpoSwiftUI.View {
   // A picture stands whole where each has its own shape.
   @ViewBuilder
   private var lead: some View {
-    if let shape, let first = tiles.first, let frame = whole(of: tiles, in: shape)?.frames.first {
+    if let layout, let first = tiles.first, let frame = layout.grid(width: width(layout.shape), tabletop: false)?.frames.first {
       Group {
         let tile = view(Drawn(tile: first, frame: frame, panel: manga ? .straight(frame.size) : nil, at: 0))
         if manga {

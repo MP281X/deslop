@@ -8,7 +8,9 @@ Shared server, client and iPhone runtime. Apps install with `npm install --globa
 
 ## iPhone builds
 
-On the Mac, in the app: `vp exec deslop-iphone prepare`, `pod install` in `ios/`, then build its Release scheme in Xcode.
+Actions builds a Debug Simulator client per Expo native fingerprint. For a branch with native changes, dispatch `simulator.yaml` on that branch with `apps=<app>`. TestFlight uses the release fingerprint instead.
+
+On the worker, start the scratch server, then run `.github/simulator.sh <app> [scratch-port]` from the checkout. Install the printed app on the Mac Simulator once per native key. Leave the script running: it forwards Metro and the server over Tailscale for Fast Refresh. Stop it to close both forwards. No checkout or development tools beyond Xcode are needed on the Mac.
 
 ## APNs
 

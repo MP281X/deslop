@@ -55,7 +55,7 @@ export function span(h: object, from: string) { return [Meta(h, from), Meta(h, '
 import {Meta} from '@deslop/components/web/table'
 
 declare const bars: {style: (value: object) => object}
-export function tall(h: object, height: number) { return [Meta(h, 'peak'), bars.style({'--bars-height': `${height}px`})] }
+export function tall(h: object, height: number) { return [Meta(h, 'peak'), bars.style({'--layout-bars-height': `${height}px`})] }
 // file: packages/components/src/web/read.ts
 import type {Html} from 'effect/ui/html'
 
@@ -64,3 +64,8 @@ export function line(h: Html.H<never>, at: number) {return h.span.style({...BASE
 // file: apps/stash/src/home/iphone.ts
 declare const view: {style: (value: object) => object}
 export function frame() { return view.style({flex: 1}) }
+// file: apps/trips/src/home/web.ts
+import type {WebHost} from '@deslop/components/web/page'
+export function grid(h:WebHost) {return h.section.class('app-days app-grid')}
+export function fake(h:WebHost) {return h.div.class('app-days ui-button')} // reported
+export function paint(h:WebHost, tone:string) {return h.span.style({'--ink':tone})} // reported

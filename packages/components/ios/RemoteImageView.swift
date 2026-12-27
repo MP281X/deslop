@@ -120,7 +120,7 @@ struct RemoteImageView: ExpoSwiftUI.View {
       loaded = (url, decoded.image)
       props.onLoad(["source": ["width": decoded.source.width, "height": decoded.source.height]])
     } catch {
-      if Task.isCancelled { return }
+      if Task.isCancelled || error is CancellationError { return }
       props.onError(["error": error.localizedDescription])
     }
   }
@@ -128,17 +128,14 @@ struct RemoteImageView: ExpoSwiftUI.View {
   // Fetched, decoded for its frame and kept for the next view that draws it there.
   static func picture(_ url: URL, frame: PictureFrame, scale: CGFloat, fetch: (@Sendable (String) async throws -> Data)? = nil) async throws -> Decoded {
     let asked = KeptPictures.cleared
-    let data = if let fetch { try await fetch(url.absoluteString) } else { try await bytes(of: url) }
+    let data = if let fetch { try await fetch(url.absoluteString) } else { try await bytes(of: url, asked: asked) }
     let decoded = try await decode(data, frame: frame, scale: scale)
-    let cost = decoded.image.cgImage.map { $0.bytesPerRow * $0.height } ?? 0
-    if KeptPictures.cleared == asked {
-      DecodedImages.cache.withLock { $0.setObject(decoded, forKey: DecodedImages.key(url, frame: frame), cost: cost) }
-    }
+    try KeptPictures.publish(decoded, for: url, asked: asked)
     return decoded
   }
 
-  private static func bytes(of url: URL) async throws -> Data {
-    let (data, response) = try await URLSession.shared.data(from: url)
+  private static func bytes(of url: URL, asked: Int) async throws -> Data {
+    let (data, response) = try await KeptPictures.data(from: url, asked: asked)
     if let status = (response as? HTTPURLResponse)?.statusCode, status == 404 || status == 410 { throw PictureGone() }
     return data
   }

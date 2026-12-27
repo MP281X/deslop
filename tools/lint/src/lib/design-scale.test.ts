@@ -2,7 +2,7 @@ import {assert, it} from '@effect/vitest'
 
 import {Array, Struct} from 'effect'
 
-import {sheetFindings, stylesheetFindings} from '#lib/design-scale.ts'
+import {layoutFindings, sheetFindings, stylesheetFindings} from '#lib/design-scale.ts'
 
 it('rejects light-dark() between amounts, and accepts it between colours', () => {
 	const rejected = stylesheetFindings(':root {\n\t--tone-ink: light-dark(35%, 0%);\n}\n')
@@ -15,9 +15,9 @@ it('rejects light-dark() between amounts, and accepts it between colours', () =>
 
 it('keeps color-scheme on the root, except the dark scheme the reader pins', () => {
 	assert.deepStrictEqual(stylesheetFindings(':root {\n\tcolor-scheme: light dark;\n}\n'), [])
-	assert.deepStrictEqual(stylesheetFindings('.ui-reader {\n\tcolor-scheme: dark;\n}\n'), [])
+	assert.deepStrictEqual(stylesheetFindings('.ui-cinema {\n\tcolor-scheme: dark;\n}\n'), [])
 	assert.deepStrictEqual(
-		Array.map(stylesheetFindings('.ui-reader {\n\tcolor-scheme: light;\n}\n'), Struct.get('line')),
+		Array.map(stylesheetFindings('.ui-cinema {\n\tcolor-scheme: light;\n}\n'), Struct.get('line')),
 		[2]
 	)
 	assert.deepStrictEqual(
@@ -64,4 +64,35 @@ it('takes an own look only outside the system, with a reason and on its own clas
 	for (const sheet of cases) {
 		assert.deepStrictEqual(Array.map(sheetFindings(sheet.css, sheet), Struct.get('line')), sheet.lines)
 	}
+})
+
+it('accepts app geometry and token spacing, leaving appearance to components', () => {
+	assert.deepStrictEqual(
+		layoutFindings(
+			'.app-wall {display:grid; grid-template-columns: repeat(2, 1fr); gap:var(--space-8); position:sticky; top:0; scroll-snap-type:x mandatory; width:240px;}'
+		),
+		[]
+	)
+	const bad = [
+		'color: var(--ink)',
+		'font: inherit',
+		'font-size:1rem',
+		'background:red',
+		'border-radius:0',
+		'box-shadow:none',
+		'--ink:red',
+		'gap:8px',
+		'gap:var(--space-7)',
+		'padding:calc(7px + var(--gutter))',
+		'padding:1rem',
+		'border:0',
+		'opacity:0.4'
+	]
+	for (const value of bad) {
+		assert.deepStrictEqual(Array.map(layoutFindings(`.app-row {\n${value};\n}`), Struct.get('line')), [2])
+	}
+	assert.deepStrictEqual(
+		Array.map(layoutFindings('/* design-scale: off -- no */\n.app-row { COLOR: red; }'), Struct.get('line')),
+		[2]
+	)
 })

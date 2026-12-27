@@ -101,9 +101,6 @@ const forgetTickets = Layer.effectDiscard(
 mountPage(TripsRoute, root =>
 	Layer.provide(
 		mountWeb(elements => TripsApp(elements, TripsPage), Router.props(TripsRoute), root),
-		Layer.provideMerge(
-			layerTrips,
-			Layer.mergeAll(layerWebShell('trips', {snapshots: ['/', '/day/']}), layerActions, forgetTickets)
-		)
+		Layer.provideMerge(layerTrips, Layer.mergeAll(layerWebShell('trips'), layerActions, forgetTickets))
 	)
 )

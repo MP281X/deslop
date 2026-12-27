@@ -136,3 +136,19 @@ export function MoreMenu<M>(
 			)
 	)
 }
+
+export function Badge<M>(h: Html.H<M>) {
+	return h.li.class('ui-badge')
+}
+
+// A placeholder whose app decides how many bars match the content.
+export function Skeleton<M>(h: Html.H<M>) {
+	return h.div.attrs({'aria-label': 'Loading', 'data-skeleton': '', role: 'status'})
+}
+
+export function StepButton<M>(h: Html.H<M>, options: {readonly forward: boolean; readonly label: string}) {
+	return IconButton(h, {label: options.label, symbol: options.forward ? 'chevron.right' : 'chevron.left'}).attr(
+		'data-surface',
+		'canvas'
+	)
+}

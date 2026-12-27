@@ -1,6 +1,6 @@
-name: Simulator bases
+name: Simulator clients
 
-# A merge that changes an app's native key builds its base; a branch asks for its own.
+# A merge that changes an app's native key builds its client; a branch asks for its own.
 on:
   push:
     branches: [main]
@@ -15,13 +15,17 @@ permissions:
   actions: read
   contents: read
 
-# Of the merges made while main's bases build, only the last builds next.
+# Of the merges made while main's clients build, only the last builds next.
 concurrency:
   group: simulator-${{ github.event_name == 'push' && 'main' || github.run_id }}
 
 defaults:
   run:
     shell: bash
+
+env:
+  DESLOP_SIMULATOR: '1'
+  EXPO_PUBLIC_TRIPS_DEV: '1'
 
 jobs:
   plan:
@@ -35,7 +39,7 @@ jobs:
       - uses: voidzero-dev/setup-vp@v1.23.2
         with:
           node-version: '26'
-      - name: Export only the apps without a base
+      - name: Find apps without a client
         id: plan
         env:
           GH_TOKEN: ${{ github.token }}
@@ -50,11 +54,11 @@ jobs:
     if: needs.plan.outputs.builds != '[]'
     strategy:
       fail-fast: false
-      # GitHub gives the account five Macs: one run leaves the uploads their MAC_RUNNERS of tools/build/src/release-steps.ts.
+      # Leave two Macs for TestFlight.
       max-parallel: 3
       matrix:
         include: ${{ fromJSON(needs.plan.outputs.builds) }}
-    # Two runs never build one key: the second waits here, then finds the first one's base.
+    # One upload at a time for a given native key.
     concurrency:
       group: simulator-${{ matrix.native }}
       queue: max
@@ -70,57 +74,19 @@ jobs:
       - uses: voidzero-dev/setup-vp@v1.23.2
         with:
           node-version: '26'
-          run-install: false
-      - name: Install dependencies and restore the native cache
-        timeout-minutes: 15
-        run: |
-          source .github/iphone.sh
-          install_and_restore iphonesimulator "$APP"
-      - name: Build and verify the base
-        id: base
-        timeout-minutes: 30
+      - name: Build development client
         env:
           APPLE_TEAM_ID: 99K7MQUK7F
-          DESLOP_ROOT: ${{ github.workspace }}
-          JAVASCRIPT: ${{ matrix.javascript }}
         run: |
           source .github/iphone.sh
-          source .github/simulator.sh
           cd "apps/$APP"
-          stage_simulator_app "$APP" "$DESLOP_RUNTIME_VERSION" "$JAVASCRIPT" "$RUNNER_TEMP/base.tar.gz"
-      - name: Upload the base
-        id: upload
-        if: steps.base.outputs.built == 'true'
-        continue-on-error: true
-        timeout-minutes: 5
-        uses: actions/upload-artifact@v7
-        with: &base
-          name: simulator-base-${{ matrix.native }}
-          path: ${{ runner.temp }}/base.tar.gz
+          prepare_iphone
+          build_simulator_app "$RUNNER_TEMP/derived"
+          (cd "$products" && tar -czf "$RUNNER_TEMP/client.tar.gz" *.app)
+      - uses: actions/upload-artifact@v7
+        with:
+          name: simulator-client-${{ matrix.native }}
+          path: ${{ runner.temp }}/client.tar.gz
           compression-level: 0
           overwrite: true
-          if-no-files-found: error
-      - name: Retry the upload
-        if: steps.upload.outcome == 'failure'
-        timeout-minutes: 5
-        uses: actions/upload-artifact@v7
-        with: *base
-      - name: Pack the native cache
-        id: cache
-        if: steps.base.outputs.built == 'true'
-        continue-on-error: true
-        run: |
-          source .github/iphone.sh
-          pack_native_cache iphonesimulator "$APP"
-      # Only the app's newest is read. A lost cache only costs its next base the compile time.
-      - name: Save the native cache
-        if: steps.cache.outputs.name != ''
-        continue-on-error: true
-        timeout-minutes: 5
-        uses: actions/upload-artifact@v7
-        with:
-          name: ${{ steps.cache.outputs.name }}
-          path: ${{ runner.temp }}/native-cache.tar.zst
-          compression-level: 0
-          retention-days: 30
           if-no-files-found: error

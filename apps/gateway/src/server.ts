@@ -2,12 +2,13 @@ import {NodeHttpClient} from '@effect/platform-node'
 
 import {Effect, Layer, Option, Redacted, Schema, Stream} from 'effect'
 
+import {FigureScene} from '@deslop/components/widget'
 import {Auth, identifyRequestOf} from '@deslop/runtime/server/auth'
 import {runApp} from '@deslop/runtime/server/cli'
 import {layerMcp} from '@deslop/runtime/server/mcp'
 import {Origins} from '@deslop/runtime/server/origins'
 import {layerRpc} from '@deslop/runtime/server/rpc'
-import {FigureWidget, layerWidget} from '@deslop/runtime/server/widget'
+import {layerWidget, widgetOf} from '@deslop/runtime/server/widget'
 import {CurrentUser} from '@deslop/runtime/shared/auth'
 import {WallRpcs} from '@deslop/runtime/shared/wall'
 
@@ -72,7 +73,7 @@ runApp({
 			sessionsHttp,
 			signIns,
 			layerWidget(
-				FigureWidget,
+				widgetOf(FigureScene),
 				Effect.map(GatewayWall, wall => Effect.flatMap(CurrentUser, user => wall.widget(user.id)))
 			),
 			layerRpc({group: WallRpcs, handlers}),

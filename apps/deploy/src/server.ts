@@ -2,6 +2,7 @@ import {Array, Effect, Function, Layer, Struct} from 'effect'
 
 import {Toolkit} from 'effect/ai'
 
+import {FigureScene} from '@deslop/components/widget'
 import {runApp} from '@deslop/runtime/server/cli'
 import {layerOpened} from '@deslop/runtime/server/http'
 import {layerMcp} from '@deslop/runtime/server/mcp'
@@ -9,7 +10,7 @@ import {ToolPath} from '@deslop/runtime/server/process'
 import {layerRpc} from '@deslop/runtime/server/rpc'
 import {Installed} from '@deslop/runtime/server/scratch'
 import {dataDirectory} from '@deslop/runtime/server/store'
-import {FigureWidget, layerWidget} from '@deslop/runtime/server/widget'
+import {layerWidget, widgetOf} from '@deslop/runtime/server/widget'
 import {WallRpcs} from '@deslop/runtime/shared/wall'
 
 import icon from './icon.svg'
@@ -54,7 +55,7 @@ runApp({
 			deployNotifications,
 			layerOpened(Effect.map(MachineHealth, Struct.get('opened'))),
 			layerWidget(
-				FigureWidget,
+				widgetOf(FigureScene),
 				Effect.map(MachineHealth, health =>
 					Effect.map(health.newest, stands => deployWidget(Array.map(stands, Struct.get('tile'))))
 				)

@@ -23,12 +23,13 @@ const WEB = /^(?:effect\/ui\/html|@deslop\/components\/web(?:\/.*)?)$/u
 // Text a person reads: not a module's path, a key, or the name of a case that a test, a literal schema, a `_tag`, a comparison or a type names.
 const CASES = '/^(?:is|isTagged|tag|tags|Literal|Literals|TaggedStruct|TaggedClass|TaggedError)$/'
 const COMPOSE =
-	"Compose a primitive from @deslop/components/web, extending one there when none fits: an app's view builds no element of its own."
+	'Use a layout container or compose a primitive from @deslop/components/web. Add new controls and visual variants there.'
 const VIEW = /\/(?:apps\/[^/]+|tools\/create\/app\/template)\/src\/(?!iphone\/)(?!.*(?:\/iphone|\/view|\.test)\.ts$)/u
 // A public page with a design of its own, drawn by its own elements and the `view.css` beside it.
 const OWN_VIEW = /\/(?:apps\/[^/]+|tools\/create\/app\/template)\/src\/[^/]+\/view\.ts$/u
-// What the view helper offers besides elements: element ids, a Command's run, a cached node and the props.
-const HELPER = '/^(?:id|isRunning|lazy|props)$/'
+// Structural and inline semantics are local. Images, headings and controls belong to primitives.
+const HELPER =
+	'/^(?:id|isRunning|lazy|props|div|section|article|header|footer|main|nav|aside|figure|dl|ul|ol|li|dt|dd|span|strong|small|i|s|p|figcaption)$/'
 const FAILURE =
 	"Draw a failed write as failureToast(h, failureAlert({title, cause, dismiss})) from @deslop/components, the web's side of the iPhone's alert: one surface for every app."
 // An app's own module that draws a page's regions.
@@ -302,21 +303,29 @@ export const designScale = visitRule(context => ({
 }))
 
 // A class name, wherever a call gives one.
-const NAMES_CLASS =
-	'Compose a primitive from @deslop/components/web instead of naming a class: a house app has no stylesheet, and a system class belongs to its primitive.'
+const NAMES_CLASS = 'Name layout classes app-… in the feature’s layout.css. System classes belong to their primitives.'
 // What a primitive's documented variables leave out.
 const RESTYLES =
-	'Compose a primitive from @deslop/components/web instead of restyling it: an app sets only the CSS variables a primitive documents.'
+	'Compose a primitive from @deslop/components/web instead of restyling it: use layout.css for layout and a primitive variant for its look.'
 
-// Why an app's call restyles the system, if it does: a class it names, or a style beyond a primitive's documented variables.
+// Why an app's call restyles the system, if it does: a system class or an inline override.
 function restyling(context: Context, name: string, value: Slot) {
-	if (name === 'class') return Option.some(NAMES_CLASS)
+	if (name === 'class') {
+		const layout = Predicate.isNullish(value) ? undefined : resolve(context, value)
+		return Option.liftPredicate(
+			NAMES_CLASS,
+			() => layout?.type !== 'Literal' || !matches(/^app-[a-z][a-z0-9-]*(?: app-[a-z][a-z0-9-]*)*$/u)(textOf(layout))
+		)
+	}
 	const style = spelled(context, value)
 	return Option.liftPredicate(
 		RESTYLES,
 		() =>
 			name === 'style' &&
-			!(style.complete && Array.every(style.properties, property => String.startsWith(propertyName(property), '--')))
+			!(
+				style.complete &&
+				Array.every(style.properties, property => String.startsWith(propertyName(property), '--layout-'))
+			)
 	)
 }
 
@@ -344,7 +353,7 @@ function twiceSpread(context: Context, node: Slot) {
 	)
 }
 
-// An app's web view looks as the system does, so it neither names classes nor sets styles beyond a primitive's documented variables, as a method or as an attribute.
+// An app's web view looks as the system does, so it names only its own layout classes and uses variables for dynamic geometry, as a method or as an attribute.
 export const appStyles = visitRule(context => {
 	const app = APP.test(context.filename) && !OWN_VIEW.test(context.filename)
 	const screen = SCREEN.test(context.filename)
