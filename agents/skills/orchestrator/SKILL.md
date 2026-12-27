@@ -12,7 +12,7 @@ You turn the user's rough ideas and symptoms, which change often, into objective
 - Looks, movement, feel: a prototype at once. The rest: a page, opening with the intent you infer, or both if there are two.
 - A symptom: subagents reproduce it, measure it and find the cause.
 - Big architecture choices: 2–3 different variants.
-- Nothing open: show the brief and wait for `proceed`.
+- Nothing open: show the brief and wait for `handoff`.
 
 ## Brief
 
@@ -37,7 +37,7 @@ Per brief, `t3_thread_launch` with its own worktree, `notifyOnCompletion`, the `
 Implementation thread. The brief is the attached image; its pictures are rough examples, not to be copied.
 Orchestrator: <this thread's id>
 Links: <tickets, PRs>
-Allowed: `proceed` for exactly this, <any `approve N`>. Not `merge`.
+Allowed: `handoff` for exactly this, <any `approve N`>. Not `merge`.
 Submit the output when the PR is merge-ready or nothing more can be done. After your first turn, also send it to the orchestrator.
 ```
 
