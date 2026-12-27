@@ -1,10 +1,11 @@
-import {Clock, Context, Duration, Effect, Exit, FiberSet, Layer, MutableRef, Option, Record} from 'effect'
+import {AppState} from '@effect/ui-native/kit'
+
+import {Clock, Context, Duration, Effect, Exit, FiberSet, Layer, MutableRef, Option, Record, Stream} from 'effect'
 
 import {FetchHttpClient} from 'effect/http'
 import {Atom} from 'effect/reactivity'
 import {Renderer} from 'effect/ui'
 import {requireNativeModule} from 'expo'
-import {AppState} from 'react-native'
 
 import {layerOtlp, otlpDrain} from '#shared/otlp.ts'
 import {RUNTIME_PATH} from '#shared/schema.ts'
@@ -80,12 +81,12 @@ export function layerIPhoneTelemetry(app: string, appOrigin: string) {
 			config: new URL(RUNTIME_PATH, appOrigin).href,
 			exporter: Effect.succeed({layerOtlp, otlpDrain}),
 			layerFetch: Layer.empty,
-			onLeave: flush => {
-				const subscription = AppState.addEventListener('change', state => {
-					if (state !== 'active') flush()
-				})
-				return () => subscription.remove()
-			},
+			onLeave: flush =>
+				AppState.changes.pipe(
+					Stream.filter(state => state !== 'active'),
+					Stream.runForEach(() => Effect.sync(flush)),
+					Effect.forkScoped
+				),
 			runtime: 'mobile',
 			service: `${app}-ios`
 		})

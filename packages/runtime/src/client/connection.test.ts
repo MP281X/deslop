@@ -72,10 +72,11 @@ const opening = Effect.gen(function* () {
 		})
 	})
 	const context = yield* Layer.build(
-		layerConnection(listener => {
-			MutableRef.set(wake, listener)
-			return Function.constVoid
-		}).pipe(Layer.provide(Layer.succeed(Socket.Socket, socket)), Layer.provide(RpcSerialization.layerJson))
+		layerConnection(listener =>
+			Effect.sync(() => {
+				MutableRef.set(wake, listener)
+			})
+		).pipe(Layer.provide(Layer.succeed(Socket.Socket, socket)), Layer.provide(RpcSerialization.layerJson))
 	)
 	return {
 		drop: Effect.suspend(() => Queue.fail(MutableRef.get(wire), closed)),
