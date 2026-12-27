@@ -1,13 +1,10 @@
 // The paint of the people and the pen line round them. The line is a second skin of the same body, pushed out along welded normals: black-violet, thicker in shadow, gone far away.
 import {DoubleSide, ShaderMaterial} from 'three'
 
-import {TINTS} from './tints.ts'
-
-import type {WorldId} from '#places/list.ts'
 import type {Light, Uniforms} from '#stage/drawing.ts'
 
 const VERTEX = `
-attribute vec3 other,joints,pen;
+attribute vec3 joints,pen;
 vec4 penPosition(vec4 world,vec3 nibNormal,float weight){
 	float dark=1.-smoothstep(-.493,.71,dot(nibNormal,vec3(-.72,.59,.317)));
 	float spread=mix(.0058,.0167,dark)*weight;
@@ -26,29 +23,17 @@ varying vec4 slot;
 varying float uniformStyle,signal;
 void main(){
 	float dress=detail.y;
-	vec3 p=position,q=other;
-	float bone=joints.x,k=tile.z;
-	bool cover=false;
-	if(dress<4.&&bone<18.&&bone!=3.){
-		cover=(bone==5.&&dress!=0.&&dress!=3.)||(k==20.&&dress!=2.)||(k==21.&&dress!=3.)||(k==22.&&dress!=1.);
-		if(cover){p=vec3(0.);q=p;}
-	}
-#ifdef OUTLINE
+	#ifdef OUTLINE
 	vec3 nib=pen;
 #else
 	vec3 nib=normal;
 #endif
-	vec3 pn=vec3(0.),nn=vec3(0.);
-	for(int i=0;i<2;i++){
-		if(i==1&&joints.z==0.)break;
-		int off=3*int((i==0?joints.x:joints.y)+.5),row=int(detail.x+.5);
-		vec4 a=texelFetch(poses,ivec2(off,row),0),b=texelFetch(poses,ivec2(off+1,row),0),c=texelFetch(poses,ivec2(off+2,row),0);
-		vec4 v=vec4(i==0?p:q,1.);
-		float w=i==0?1.-joints.z:joints.z;
-		pn+=w*vec3(dot(a,v),dot(b,v),dot(c,v));
-		nn+=w*vec3(dot(a.xyz,nib),dot(b.xyz,nib),dot(c.xyz,nib));
-	}
-	float co=cos(origin.w),si=sin(origin.w);
+	int off=3*int(joints.x+.5),row=int(detail.x+.5);
+vec4 a=texelFetch(poses,ivec2(off,row),0),b=texelFetch(poses,ivec2(off+1,row),0),c=texelFetch(poses,ivec2(off+2,row),0);
+vec4 v=vec4(position,1.);
+vec3 pn=vec3(dot(a,v),dot(b,v),dot(c,v));
+vec3 nn=vec3(dot(a.xyz,nib),dot(b.xyz,nib),dot(c.xyz,nib));
+float co=cos(origin.w),si=sin(origin.w);
 	mat3 yaw=mat3(co,0.,-si,0.,1.,0.,si,0.,co);
 	if(dress==4.||dress==6.)pn.y=max(.001,pn.y);
 	vec4 world=modelMatrix*vec4(origin.xyz+yaw*pn*detail.z,1.);
@@ -57,16 +42,15 @@ void main(){
 #ifdef OUTLINE
 	// A welded pen follows the skin, never a screen-space filter. Leave the
 	// lit shoulder nearly bare; press down twice as hard in the occluded turn.
-	float spread=(cover?0.:detail.z)*(k==11.?.23:k==0.?.74:1.);
-	if(dress==4.||dress==6.){vn/=max(.0001,length(vn));spread*=.869;}
-	gl_Position=penPosition(world,vn,spread);
+	float spread=detail.z*.869;
+vn/=max(.0001,length(vn));
+gl_Position=penPosition(world,vn,spread);
 #else
 	gl_Position=projectionMatrix*viewMatrix*world;
 #endif
 }`
 
-export function paintMaterial(uniforms: Uniforms, light: Light, world: WorldId) {
-	const tint = TINTS[world]
+export function paintMaterial(uniforms: Uniforms, light: Light) {
 	return new ShaderMaterial({
 		fragmentShader: `
 			varying vec3 vn,wp;
@@ -110,67 +94,28 @@ export function paintMaterial(uniforms: Uniforms, light: Light, world: WorldId) 
  if(k==39.&&signal>.5)c=signal<1.5?vec3(2.4,2.4,2.4):vec3(2.,.028,.012);
  glow=1.;
  }
- }else if(dress==4.){
-     vec2 p=slot.xy;
-					c=texture2D(peoplePlate,vec2((1920.+512.*p.x)/2432.,p.y),-.51).rgb*slot.w;
-					float key=step(.032,dot(n,vec3(-.599,.683,.499)));
-					c*=mix(vec3(.958,.851,.839),vec3(1.194,1.121,1.043),key);
-					${tint.bronze}
-					if(k==24.)c+=vec3(.081,.046,.017)*smoothstep(.225,.633,c.r);
-					if(k==26.)c=${tint.knuckle};
-					if(k==25.)c=mix(vec3(.254,.111,.093),vec3(.973,.742,.547),key);
-					if(k==29.)c=vec3(.067,.029,.074);
-					if(k==31.){c=${tint.ember};glow=.94;}
-					if(k==32.)c=vec3(.981,.816,.568);
-					if(k==33.)c=signal>.5?(signal>1.5?vec3(.879,.031,.023):vec3(1.,.844,.476)):vec3(.082,.037,.074);
-					if(signal>.5&&(k==30.||k==32.)){
-						c=signal<1.5?vec3(1.48,1.411,1.207):mix(vec3(1.,.041,.029),vec3(1.,.943,.716),step(.811,c.r));
-						glow=1.;
-					}
-				}else{
-					float tile=k;
-					if(k==0.)tile=dress;
-					if(k==20.)tile=5.;
-					if(k==21.)tile=4.;
-					if(k==22.)tile=6.;
-					if(k==12.)tile=dress==1.?7.:6.;
-					if(k==13.)tile=6.;
-					if(k==14.)tile=5.;
-					if(k==15.)tile=5.;
-					vec3 paint=sampleColour(tile,slot.xy)*slot.w;
-					if(dress<4.){
-						if(k==4.)paint*=dress==0.?vec3(.944,.932,.927):dress==1.?vec3(.946,.919,.902):dress==2.?vec3(.906,.866,.951):vec3(.802,.711,.742);
-						if(k==5.||k==15.)paint*=dress==3.?vec3(.813,.964,1.214):dress==1.?vec3(.933,1.006,1.157):vec3(1.143,1.172,1.208);
-						if(k==15.&&dress==2.)paint+=vec3(.097,.107,.144);
-						if(k==12.&&dress==1.)paint=mix(paint,vec3(.473,.397,.376),.513);
-						if(k==12.&&dress==3.)paint*=vec3(.586,.814,1.194);
-						if(k==14.)paint*=.684;
-						if(k==20.)paint*=vec3(1.46,1.086,.837);
-						if(k==21.)paint*=vec3(.373,.411,.816);
-						if(k==22.)paint=mix(paint,vec3(.862,.761,.699),.674);
-					}
-					float key=dot(n,normalize(vec3(-.571,.716,.494)));
-					float light=smoothstep(.031,.094,key);
-					float back=dot(n,normalize(vec3(-.819,.416,-.47)));
-					c=paint*mix(vec3(.449,.413,.531),vec3(1.127,1.006,.907),light);
-					float tooth=1.-smoothstep(.079,.189,max(max(paint.r,paint.g),paint.b));
-					vec3 violet=vec3(.063,.028,.082);
-					c=mix(c,violet,tooth*.63);
-					float glowEdge=pow(clamp(1.-dot(eye,n),0.,1.),1.81)*smoothstep(.083,.723,back);
-					c+=vec3(.801,.437,.145)*smoothstep(.257,.618,glowEdge)*(1.-tooth*.73)+vec3(.147,.061,.018)*smoothstep(.761,.863,back);
-					c+=vec3(.079,.029,.013)*max(0.,-.68*n.x-.42*n.y);
-					if(dress==5.){
-						if(k==11.){glow=1.;c=paint*vec3(1.257,1.083,.915);}
-						else{
-							vec3 dull=vec3(.21,.173,.206)*(.39+paint.r);
-							vec3 material=k==10.?paint*vec3(1.34,1.227,1.081):dull;
-							c=material*mix(vec3(.647,.649,.837),vec3(1.063,1.009,.993),light);
-							c+=vec3(.172,.069,.021)*smoothstep(.341,.664,glowEdge);
-						}
+ }else{
+     float facing=dot(n,normalize(vec3(-.69,.67,.29)));
+					float edge=1.-abs(dot(n,eye));
+					vec2 scuff=slot.xy*vec2(40.,124.);
+					float grit=fract(sin(dot(floor(scuff),vec2(23.237,43.214)))*1414.);
+					float nick=step(.93,grit)*step(.32,edge);
+					float sh=.53+.27*step(-.25,facing)+.33*step(.38,facing)+.13*grit-.27*step(grit,.09);
+					float hem=min(min(slot.x,1.-slot.x),min(slot.y,1.-slot.y));
+					float bevel=1.-smoothstep(.004,.033,hem);
+					vec3 base=k==41.?vec3(.118,.082,.14):k==42.?vec3(.345,.231,.254):k==43.?vec3(.76,.349,.144):k==44.?vec3(1.,.693,.353):k==47.?vec3(.58,.13,.117):vec3(.93,.869,.741);
+					c=base*sh+vec3(.154,.122,.103)*step(.66,edge)*step(-.4,facing);
+					c+=vec3(.6,.445,.243)*(nick*.54+bevel*.56)*step(-.2,facing);
+					c=mix(c,vec3(.082,.043,.097),.39*bevel*step(facing,-.21));
+					if(k==45.||k==46.||k==49.){
+					  c=k==45.?vec3(1.42,.26,.025):vec3(1.38,.912,.52);
+					  glow=1.;
 					}
 				}
-				${tint.finish(light)}
-				if(dress==6.&&glow>.5)c=max(c,k==39.&&signal>.5?(signal<1.5?vec3(1.):vec3(1.,.04,.01)):vec3(1.,.48,.08));
+${light.finish}
+if(dress==4.&&k==48.&&signal>.5)c=signal<1.5?vec3(1.):vec3(1.,.026,.018);
+				if(dress==4.){if(k<45.)c+=vec3(.073,.061,.099)*(1.-c.r);if(k==48.&&signal<.5)c=max(c,vec3(.6,.524,.468));if(k==43.)c=max(c,vec3(.432,.212,.14));if(k==45.)c=vec3(1.,.24,.037);}
+ if(dress==6.&&glow>.5)c=max(c,k==39.&&signal>.5?(signal<1.5?vec3(1.):vec3(1.,.04,.01)):vec3(1.,.48,.08));
  gl_FragColor=vec4(c,alpha);
 			}`,
 		side: DoubleSide,
@@ -186,7 +131,7 @@ export function lineMaterial(uniforms: Uniforms) {
 			varying float signal;varying vec4 slot;
 			void main(){
 				vec3 stroke=vec3(.053,.027,.077);
-				if(signal>.5&&slot.z>29.9&&slot.z<33.1&&slot.z!=31.)stroke=signal>1.5?vec3(1.,.052,.035):vec3(1.,.927,.662);
+				if(signal>.5&&(slot.z==48.||slot.z==39.))stroke=signal>1.5?vec3(1.,.052,.035):vec3(1.,.927,.662);
 				gl_FragColor=vec4(stroke,1.);
 			}`,
 		side: DoubleSide,

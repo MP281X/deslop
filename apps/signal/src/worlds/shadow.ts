@@ -22,7 +22,7 @@ import {raw} from '#stage/raw.ts'
 const SHADELESS = /-ink$|Brush/u
 // Metres the picture shows to each side of me, and its pixels.
 const REACH = 4.2
-const SIZE = 640
+const SIZE = 416
 // From the picture's own -1..1 to the 0..1 a texture is read with.
 const BIAS = new Matrix4().set(0.5, 0, 0, 0.5, 0, 0.5, 0, 0.5, 0, 0, 0.5, 0.5, 0, 0, 0, 1)
 
@@ -38,7 +38,7 @@ export class Shadow {
 		magFilter: LinearFilter,
 		minFilter: LinearFilter,
 		resolveDepthBuffer: false,
-		samples: 4
+		samples: 0
 	})
 	private casters: readonly Caster[] = []
 	private readonly lamp = new OrthographicCamera(-REACH, REACH, REACH, -REACH, 6, 18)

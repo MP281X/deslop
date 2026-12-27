@@ -1,12 +1,12 @@
 // Where blades and bodies really meet when something happens, read from the drawn poses and not from the rules.
-import {Array, Number, Option, pipe} from 'effect'
+import {Array, Number, Option} from 'effect'
 
 import type {Blade} from './ribbon.ts'
 
-import type {Pose} from '#hero/pose.ts'
 import type {Body, FoeView} from '#rules/body.ts'
 import {between, clamp} from '#rules/math.ts'
 import type {Vec3} from '#rules/math.ts'
+import type {Pose} from '#rules/pose.ts'
 
 // How much bigger than a worker the enemy is.
 const FOE = 1.676
@@ -16,22 +16,12 @@ function far(from: Vec3, to: Vec3) {
 }
 
 export function bladeOf(pose: Pose) {
-	return {from: pose.arms[0].hand, to: pose.tip} satisfies Blade
+	return {from: pose.hand, to: pose.tip} satisfies Blade
 }
 
 // How long a knight's blade and how tall he is, against the one these drawings were first sized for. A longer blade makes a bigger blow, but slower than it grows, because the one it hits stays as he is.
 export function sizeOf(pose: Pose) {
-	const leg = pose.legs[0]
-	const back = pipe(
-		pose.spine,
-		Array.zip(Array.drop(pose.spine, 1)),
-		Array.map(pair => far(pair[0][3], pair[1][3])),
-		Number.sumAll
-	)
-	return {
-		long: Math.sqrt(far(pose.arms[0].hand, pose.tip) / 0.75),
-		tall: (far(leg.hip, leg.knee) + far(leg.knee, leg.ankle) + back) / 0.966
-	}
+	return {long: Math.sqrt(far(pose.hand, pose.tip) / 1.68), tall: 1}
 }
 
 // Where the blade is in the enemy: on its skin, at the blade's height.

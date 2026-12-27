@@ -4,7 +4,7 @@ import {Array, Number, Option, Schema, Tuple, pipe} from 'effect'
 import {Happening, LIFE} from './body.ts'
 import type {Act, Body} from './body.ts'
 import {Duelist} from './duelist.ts'
-import {isWithin, signOf, wayTo} from './foe.ts'
+import {wayTo} from './foe.ts'
 import type {Foe} from './foe.ts'
 import {clamp, damp, soft, wrap} from './math.ts'
 import type {Place} from './place.ts'
@@ -42,7 +42,7 @@ export class Hero {
 	private isApproaching = false
 	// A stroke that began outside is finished there; the next one waits for the fight.
 	private isFinishing = false
-	private next = Option.none<Command>()
+
 	private readonly place: Place
 	private retreat = 0
 	private yaw = 0
@@ -54,6 +54,7 @@ export class Hero {
 	}
 
 	order(order: Order, foe: Foe) {
+		if (order.name === 'deflect' && (!order.isDown || !this.isBusy)) this.duelist.binding = order.isDown
 		if (order.name === 'charge') {
 			this.duelist.isHolding = order.isDown
 			this.walker.isCharging = order.isDown
@@ -68,7 +69,6 @@ export class Hero {
 		if (order.name === 'dodge') this.walker.dodge(order.way)
 		if (order.name === 'cut' || order.name === 'tap' || order.name === 'heavy') {
 			if (this.isFinishing) {
-				this.next = Option.some(order.name)
 				return
 			}
 			const isHeavy = order.name === 'heavy'
@@ -88,23 +88,18 @@ export class Hero {
 	}
 
 	private orderFight(order: Order, foe: Foe) {
-		if (foe.kind === 'doorman' && order.name === 'jump') {
-			this.duelist.ask('jump', Option.none())
-			return
-		}
-		if (order.name === 'dodge' || order.name === 'jump') {
+		if (order.name === 'dodge') {
 			this.duelist.ask(
 				'dodge',
-				Option.map(order.way, way => this.fromScreen(way[0], way[1]))
+				Option.map(order.way, way => this.fromScreen(...way))
 			)
 			return
 		}
-		// A tap on a white sign turns the blade, for whoever the blade is coming to.
-		const isMine = foe.target === this.duelist.id || isWithin(foe, this.duelist.id, this.duelist)
-		if (
-			order.name === 'deflect' ||
-			(order.name === 'tap' && foe.kind === 'reaper' && isMine && Option.contains(signOf(foe), 'white'))
-		) {
+		if (order.name === 'jump' && foe.kind === 'doorman') {
+			this.duelist.ask('jump', Option.none())
+			return
+		}
+		if (order.name === 'deflect' || order.name === 'jump') {
 			this.duelist.ask('parry', Option.none())
 			return
 		}
@@ -166,7 +161,7 @@ export class Hero {
 		) {
 			if (this.isFighting) this.leave()
 			this.duelist.hp = Number.max(1, this.duelist.hp - 8)
-			this.walker.plunge()
+			this.walker.plunge(this.duelist.id)
 		}
 	}
 
@@ -183,7 +178,7 @@ export class Hero {
 		const gate = foe.kind === 'doorman'
 		const isAtDoor = gate
 			? way.far < 5.96 && !this.isWithdrawn
-			: along >= site.from && along < site.to && way.far < site.gap && !this.isWithdrawn
+			: (way.far < 2.53 || (along >= site.from && along < site.to && way.far < site.gap)) && !this.isWithdrawn
 		if (!(isSeeking || isAtDoor) || (!gate && !site.isLevel(walker.y))) return
 		this.isFinishing = walker.isSwinging
 		if (this.isFinishing) return
@@ -192,11 +187,6 @@ export class Hero {
 		this.free = 0
 		this.isApproaching = Math.abs(steer.u) < 0.23 && steer.v < -0.4
 		this.duelist.enter(walker, foe)
-		const next = this.next
-		this.next = Option.none()
-		Option.map(next, name => {
-			this.orderFight({isDown: true, name, way: Option.none()}, foe)
-		})
 	}
 
 	// Straight ahead leads to the enemy while the picture still turns, not past it.
@@ -206,6 +196,10 @@ export class Hero {
 		if (Math.abs(steer.u) > 0.25 || steer.v > -0.3) this.isApproaching = false
 		if (!this.isApproaching) return {x: wish[0], z: wish[1]}
 		const way = wayTo(this.duelist, foe)
+		// Automatic approach must not steer a knight back into the hole they just escaped.
+		if (foe.kind === 'doorman' && isHole(foe.floor, this.duelist.x + way.x * 0.34, this.duelist.z + way.z * 0.34)) {
+			return {x: 0, z: 0}
+		}
 		const speed = clamp(-steer.v) * soft(way.far, 2.08, 2.71)
 		return {x: way.x * speed, z: way.z * speed}
 	}

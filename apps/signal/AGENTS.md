@@ -4,7 +4,7 @@ A browser game for me and up to seven friends: beautiful worlds that each feel l
 
 ## The game
 
-- **One shared session.** Friends open a link, never sign in, and join at any moment as equals. Phone, keyboard or controller. The world and art style one person picks change for everyone.
+- **One shared session.** Friends open a link, never sign in, and join at any moment as equals. Phone, keyboard or controller. One main style everywhere, between Arcane and animated Spider-Verse.
 - **World to world, forever.** No runs, no finish, no loading screens. Each world is about 1 km across. After its boss, two or three neighbours open, so the way is never a line.
 - **Crossing is an event.** You run through and get repainted in the next world's style. How depends on the world: two worlds touch, the wind takes you, or you go through its heart. No constant jumping between planets.
 - **Nothing to grind.** Every world hides masks. One mask gives one playful power, as in Mario Odyssey. A hit or a death takes it, and it stays behind when you cross. Dying is a small setback, never a ruined evening as in Nightreign.
@@ -15,7 +15,7 @@ A browser game for me and up to seven friends: beautiful worlds that each feel l
 - **Generated, never the same twice,** yet each must look meant: real land shapes, erosion, water, wear. Study No Man's Sky. Not flat, and never a visible ball.
 - **Full wherever you look,** near, middle and far. Walking is a pleasure, not a chore. No empty plains, no repeated trees, no lone polygons for mountains. Trees and buildings have true sizes.
 - **Lived in.** Without words, a place shows who lived there, what they made and what went wrong.
-- **Different, not recoloured.** Each world owns its line, colour, ground, effects and enemies' dress.
+- **Worlds differ by land, light, weather and people.** Ink is what an enemy does to a place, until the players cut the colour back.
 - **Weather and hour change play,** for players and enemies alike: fog hides, rain makes roofs slide.
 - Loved: the foundry, the foundry eaten by ink, the ink harbour, the watercolour garden.
 
@@ -57,4 +57,4 @@ Bells, riding animals, pets, farming, building, levels, stamina, words during pl
 
 ## Today
 
-Three hand-made stretches of about 70 m (foundry, ink harbour, garden), the reaper and the Doorman, one to eight of us online, art styles only in the foundry. The Doorman guards the last foundry bridge and breaks its floor. Not built: generated worlds, crossings, other bosses, masks with powers, weather, like marks. Weak: camera in tight corners, sword stopping dead at walls, first change of art style slow, speed only measured on a simulated phone.
+One to eight of us join by link. Each seed shapes a kilometre-wide foundry around a gorge, a caldera lake or an archipelago. Roads, squares, rooftops and side paths lead to a final bridge. The Doorman breaks its floor; the Marrow Collector follows. Catch for a friend or hold a parry to Pin. The last phase floods the fight with ink; cuts open colour for 2.6 seconds. Victory restores colour and starts the next seed. One painted style, original Blender characters and moves, procedural land and buildings. No style picker, harbour, garden, crossings between styles, masks with powers, weather or like marks. Duo sizes tested in Chromium, not on a phone.

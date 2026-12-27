@@ -302,9 +302,7 @@ export class Thumbs {
 				if (Option.contains(finger.said, 'flick')) this.learn(finger)
 				// Letting go of a charge is the heavy blow. A flick out of it, or a thumb the system took, is not.
 				if (Option.contains(finger.said, 'hold') && !finger.isLost) this.say(finger, 'hold', {word: 'heavy'})
-				if (finger.isOnMark) {
-					this.host.say({finger, toward: Option.none(), way: Option.none(), what: 'release', word: 'release'})
-				}
+				this.host.say({finger, toward: Option.none(), way: Option.none(), what: 'release', word: 'release'})
 			})
 		)
 	}

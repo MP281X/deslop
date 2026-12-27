@@ -1,4 +1,4 @@
-/* design-scale: off -- the game paints its own dark-first page; the menu is the owner's approved drawing, point for point. */
+/* design-scale: off -- the game paints its own dark-first page; the game owns its canvas. */
 html,
 body {
 	background: #15131a;
@@ -20,7 +20,7 @@ body {
 
 /* The first world as a blur, until it is there. */
 #screen {
-	background: url('./first.webp') center / cover;
+	background: #15131a;
 	inset: 0;
 	isolation: isolate;
 	overflow: hidden;
@@ -70,98 +70,4 @@ body:not(.on) #screen > * {
 	to {
 		visibility: visible;
 	}
-}
-
-.menu {
-	position: relative;
-	z-index: 4;
-}
-
-.menu button {
-	-webkit-appearance: none;
-	appearance: none;
-	background: none;
-	border: 0;
-	color: inherit;
-	font: inherit;
-	margin: 0;
-	padding: 0;
-	touch-action: manipulation;
-}
-
-.menu .menu-gear {
-	background: #0b0a1099;
-	block-size: 44px;
-	border-radius: 12px;
-	display: grid;
-	inline-size: 44px;
-	inset-block-start: 32%;
-	inset-inline-start: calc(6px + env(safe-area-inset-left));
-	place-items: center;
-	position: fixed;
-}
-
-.menu-gear svg {
-	block-size: 22px;
-	fill: none;
-	inline-size: 22px;
-	opacity: 0.85;
-	stroke: currentcolor;
-	stroke-linecap: round;
-	stroke-linejoin: round;
-	stroke-width: 1.8;
-}
-
-.menu-panel {
-	align-content: start;
-	background: #0b0a10f2;
-	box-sizing: border-box;
-	display: grid;
-	gap: 12px;
-	grid-template-columns: repeat(auto-fill, minmax(96px, 1fr));
-	inset: 0;
-	overflow-y: auto;
-	overscroll-behavior: contain;
-	padding: 14px 14px 40px calc(58px + env(safe-area-inset-left));
-	position: fixed;
-	touch-action: pan-y;
-}
-
-.menu-panel hr {
-	border: 0;
-	border-block-start: 1px solid #ffffff1f;
-	box-sizing: border-box;
-	grid-column: 1 / -1;
-	inline-size: 100%;
-	margin: 2px 0;
-}
-
-.menu .menu-panel button {
-	color: #bbb;
-	text-align: start;
-}
-
-.menu-panel img {
-	aspect-ratio: 39 / 50;
-	background: #1a1822;
-	block-size: auto;
-	border-radius: 8px;
-	display: block;
-	inline-size: 100%;
-	margin-block-end: 5px;
-	object-fit: cover;
-}
-
-.menu .menu-panel [aria-current] {
-	color: #fff;
-}
-
-.menu-panel [aria-current] img {
-	outline: 2px solid #35c9b4;
-	outline-offset: 2px;
-}
-
-.menu :focus-visible {
-	outline: 2px solid #35c9b4;
-	outline-offset: 2px;
 }

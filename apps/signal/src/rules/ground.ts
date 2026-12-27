@@ -26,6 +26,9 @@ const STEPPED = HashSet.make('bridge', 'join', 'steps')
 // Two walls and a corner settle in this many rounds.
 const PASSES = Array.range(1, 5)
 
+// Probe above the boots so a step up still counts as ground.
+export const STEP_UP = 0.335
+
 // x, y, z, width, depth, thickness, angle, slope and kind, as the builders of a place write it.
 export type PackedSlab = readonly [number, number, number, number, number, number, number, number, string]
 

@@ -19,8 +19,8 @@ const SHOWS = {
 		[2, 0.21]
 	],
 	heavy: [
-		[1, 0.11],
-		[2, 0.195]
+		[1, 0.054],
+		[2, 0.122]
 	],
 	hurt: [
 		[1, 0.085],
@@ -88,6 +88,8 @@ export class Strike {
 	step(dt: number, foe: FoeView) {
 		const left = shownAt(BENDS, this.bend.since)
 		this.uniforms.uStruck.value[0] = shownAt(SHOWS[this.show.as], this.show.since)
+		const grip = foe.stop > 0.26 && foe.stop < 0.55 ? 2 : 1
+		this.uniforms.uStruck.value[2] = foe.action === 'strike' && foe.stop > 0.15 ? grip : 0
 		this.uniforms.uStruck.value[1] = 1 - foe.hp / foe.most
 		this.uniforms.uJolt.value[0] = this.bend.x * left
 		this.uniforms.uJolt.value[1] = this.bend.z * left

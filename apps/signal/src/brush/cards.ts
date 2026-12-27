@@ -199,7 +199,7 @@ export class Cards {
 	}
 
 	look(at: Vec3) {
-		const spot = spotAt(this.ground, this.drawing.hand, at)
+		const spot = spotAt(this.ground, at)
 		// Past an edge things are still made of what was there last.
 		this.spot = spot.hasFloor ? spot : {...spot, surface: this.spot.surface}
 		this.shine = shineAt(this.drawing.uniforms, at[0], at[2])
@@ -208,7 +208,7 @@ export class Cards {
 
 	// The floor under where a thrown thing comes down; far below when it goes over the edge.
 	floorAt(x: number, y: number, z: number) {
-		return spotAt(this.ground, this.drawing.hand, [x, y, z]).y
+		return spotAt(this.ground, [x, y, z]).y
 	}
 
 	// A plain card; change what is special about it, then `send` it.

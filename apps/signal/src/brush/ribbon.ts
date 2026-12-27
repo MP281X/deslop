@@ -19,7 +19,7 @@ const BREAKS = {drawings: 3, rate: 14}
 const LOOKS: Readonly<Record<Manner, Look>> = {
 	dash: {behind: 0.9, clip: 'dash', reach: 1, stuff: 'air'},
 	dry: {behind: 0.3, clip: 'dry', reach: 0.4, stuff: 'air'},
-	hook: {behind: -0.45, clip: 'heavy', reach: 0.8, stuff: 'fire'},
+	hook: {behind: 0.23, clip: 'dry', reach: 0.51, stuff: 'air'},
 	light: {behind: 0.36, clip: 'light', reach: 0.4, stuff: 'fire'},
 	loaded: {behind: 0.34, clip: 'loaded', reach: 0.36, stuff: 'loaded'},
 	red: {behind: -0.45, clip: 'heavy', reach: 0.9, stuff: 'red'}

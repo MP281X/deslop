@@ -1,4 +1,4 @@
-import {Array, Number, Option, Tuple, pipe} from 'effect'
+import {Number, Option, Tuple} from 'effect'
 
 import type {Ground} from './ground.ts'
 import type {Line} from './line.ts'
@@ -78,20 +78,8 @@ export function standOn(
 }
 
 // Where one of us comes in: as near to their own spot as the ground allows.
-export function startOf(place: Place, id: number) {
-	const [x, y, z, aim, tilt] = place.start
+export function startOf(place: Place, id: number, from = place.line.closest(place.start[0], place.start[2]).along) {
 	const spot = ROWS[Number.decrement(id) % ROWS.length] ?? ROWS[0]
-	const sin = Math.sin(aim)
-	const cos = Math.cos(aim)
-	return pipe(
-		[1, 0.75, 0.5, 0.25],
-		Array.map(share =>
-			Tuple.make(x + (spot[0] * cos + spot[1] * sin) * share, y, z + (spot[1] * cos - spot[0] * sin) * share, aim, tilt)
-		),
-		Array.findFirst(at => {
-			const floor = place.ground.under(at[0], y + 0.31, at[2], -0.3)
-			return place.ground.isInside(at[0], at[2]) && Option.isSome(floor.kind) && Math.abs(floor.level - y) < 0.4
-		}),
-		Option.getOrElse(() => place.start)
-	)
+	const [x, , z] = place.line.place(from - spot[1], spot[0])
+	return Tuple.make(x, heightAt(place, x, z), z, place.line.angle(from), place.start[4])
 }

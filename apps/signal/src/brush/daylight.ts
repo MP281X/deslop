@@ -6,7 +6,7 @@ import {DataTexture, Vector4} from 'three'
 import type {Ground} from '#rules/ground.ts'
 import {clamp} from '#rules/math.ts'
 import type {Vec3} from '#rules/math.ts'
-import type {Drawing, Uniforms} from '#stage/drawing.ts'
+import type {Uniforms} from '#stage/drawing.ts'
 
 export type Surface = typeof Surface.Type
 export const Surface = Schema.Literals(['soot', 'stone', 'water', 'wood'])
@@ -18,7 +18,7 @@ export const FLOOR: Vec3 = [0.4, 0.28, 0.42]
 
 export type Spot = {readonly hasFloor: boolean; readonly surface: Surface; readonly y: number}
 
-export function spotAt(ground: Ground, hand: Drawing['hand'], at: Vec3) {
+export function spotAt(ground: Ground, at: Vec3) {
 	const floor = ground.under(at[0], at[1] + 0.27, at[2])
 	return Option.match(floor.kind, {
 		onNone: () => ({hasFloor: false, surface: 'stone', y: NOWHERE}) satisfies Spot,
@@ -28,7 +28,7 @@ export function spotAt(ground: Ground, hand: Drawing['hand'], at: Vec3) {
 				surface: Match.value(kind).pipe(
 					Match.when('forge', Function.constant('soot' as const)),
 					Match.when('water', Function.constant('water' as const)),
-					Match.orElse(() => (hand === 'harbour' ? ('wood' as const) : ('stone' as const)))
+					Match.orElse(Function.constant('stone' as const))
 				),
 				y: floor.level + (kind === 'steps' ? 0.19 : 0.065)
 			}) satisfies Spot

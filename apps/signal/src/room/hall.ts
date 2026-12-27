@@ -2,13 +2,14 @@
 import {Array, Deferred, Effect, Function, Number, Option, Order, pipe} from 'effect'
 
 import {CROWD, Game, News, SignalError, Welcome} from './contract.ts'
-import type {Choice, Join, Move} from './contract.ts'
+import type {Join, Move} from './contract.ts'
 import {traceOf} from './mark.ts'
 import {Seat} from './seat.ts'
 import type {Asked, Line} from './seat.ts'
 import {Battles, waiting} from './shared.ts'
 
 import type {Deed, Foe} from '#rules/foe.ts'
+import {nextDice} from '#rules/math.ts'
 import {HZ, ticksIn} from '#rules/timings.ts'
 
 // So far back a deed still counts at the moment it was done.
@@ -20,21 +21,24 @@ const WAITING = 2
 const LONGEST_SILENT = Order.mapInput(Order.Number, (seat: Seat) => seat.silent)
 
 export class Hall {
+	private readonly link: string
 	readonly run: typeof Game.Type.run
 	private readonly began: number
-	private choice: Choice
+	private world: number
 	private readonly seats = Array.makeBy(CROWD, index => new Seat(Number.increment(index)))
 	private seconds: number
 	private timeline: Battles
 
 	constructor(join: Join, now: number) {
 		const game: Game = join.game
+		this.link = game.room
 		this.run = game.run
 		this.began = now - game.seconds
-		this.choice = game.choice
+		this.world = game.world
 		this.seconds = game.seconds
-		this.timeline = new Battles(game.choice.world, game.settled, BACK)
+		this.timeline = new Battles(game.world, game.settled, BACK)
 		this.timeline.advance(this.tick)
+		this.cross()
 	}
 
 	private get tick() {
@@ -56,6 +60,7 @@ export class Hall {
 
 	// How well somebody fits in here; 0 is not at all.
 	suits(join: Join) {
+		if (join.game.room !== this.link) return 0
 		return Option.match(this.free(join), {
 			onNone: Function.constant(0),
 			onSome: seat => {
@@ -90,12 +95,18 @@ export class Hall {
 		to.welcome(
 			Welcome.make({
 				counted: to.counted,
-				game: Game.make({choice: this.choice, run: this.run, seconds: this.seconds, settled: this.timeline.settled}),
+				game: Game.make({
+					room: this.link,
+					run: this.run,
+					seconds: this.seconds,
+					settled: this.timeline.settled,
+					world: this.world
+				}),
 				news: [
 					...Array.flatMap(others, seat => Array.map(seat.marks, mark => News.cases.Moved.make({mark, seat: seat.id}))),
 					...Array.map(this.timeline.filed, deed => News.cases.Done.make({deed}))
 				],
-				picked: to.picked,
+
 				seat: to.id
 			})
 		)
@@ -124,14 +135,7 @@ export class Hall {
 	}
 
 	private follow(seat: Seat, move: Move, now: number) {
-		pipe(
-			move.pick,
-			Option.filter(pick => seat.picks(pick.n)),
-			Option.map(pick => {
-				this.pick(pick.choice)
-			})
-		)
-		if (move.world !== this.choice.world) return
+		if (move.world !== this.world) return
 		if (move.mark.tick <= this.tick + AHEAD) {
 			seat.mark(move.mark)
 			this.timeline.trace(traceOf(seat.id, move.mark))
@@ -152,19 +156,17 @@ export class Hall {
 		for (const one of this.seats) if (one !== seat || filed.tick !== deed.tick) one.tell(news)
 	}
 
-	private pick(choice: Choice) {
-		if (choice.world !== this.choice.world) {
-			const foe: Foe = this.timeline.court.foe
-
-			this.timeline = new Battles(choice.world, waiting(choice.world, foe.dice, this.tick, foe.blow), BACK)
-			for (const seat of this.seats) seat.forget()
-		}
-		this.choice = choice
+	private cross() {
+		const foe: Foe = this.timeline.settled.foe
+		if (foe.action !== 'fallen' || foe.age < 3 * HZ) return
+		this.world = nextDice(this.world)
+		this.timeline = new Battles(this.world, waiting(this.world, this.tick, foe.blow), BACK)
+		for (const seat of this.seats) seat.forget()
 		for (const seat of this.seats) this.welcome(seat)
 	}
 
 	private answer(seat: Seat, spare: number, now: number) {
-		seat.answer(spare, now, {seconds: this.seconds, settled: this.timeline.settled, world: this.choice.world})
+		seat.answer(spare, now, {seconds: this.seconds, settled: this.timeline.settled, world: this.world})
 	}
 
 	private until(now: number) {
@@ -172,5 +174,6 @@ export class Hall {
 		for (const seat of this.seats) if (seat.wait(seconds - this.seconds)) this.timeline.forget(seat.id)
 		this.seconds = seconds
 		this.timeline.advance(this.tick)
+		this.cross()
 	}
 }

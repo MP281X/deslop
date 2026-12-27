@@ -43,6 +43,7 @@ export class Marks {
 	private readonly thumbs: Thumbs
 	private warning = Option.none<Warning>()
 	private wasDown = false
+	canStrike = false
 
 	constructor(host: HTMLElement, thumbs: Thumbs, shapes: Shapes) {
 		this.thumbs = thumbs
@@ -137,7 +138,14 @@ export class Marks {
 		this.mark.show(isWarned && !isLit && !isHeld ? 0.5 : strength, isActive ? 0 : wait)
 		const named = Option.getOrElse(sign, Function.constant(''))
 		const said = Option.getOrElse(way, Function.constant(''))
-		this.mark.draw(`${isDown},${said},${isHeavy},${size},${how.isAir},${r},${named}`, () => {
+		this.mark.draw(`${isDown},${said},${isHeavy},${size},${how.isAir},${r},${named},${this.canStrike}`, () => {
+			if (this.canStrike && !isHeavy) {
+				this.mark.cut([
+					{fill: INK, path: this.shapes.fixed('ring', {turn: 0.5, wide: size, x: 0, y: 0})},
+					{fill: isDown ? RED : '#ffbe58', path: this.shapes.fixed('hit', {wide: r * 0.9, x: 0, y: 0})}
+				])
+				return
+			}
 			const ring = isHeavy ? RED : INK
 			this.mark.cut([
 				{fill: ring, path: this.shapes.fixed('ring', {turn: 0.5, wide: size, x: 0, y: 0})},
@@ -236,7 +244,7 @@ export class Marks {
 		const far: number = finger.far
 		const long = Number.round(Number.min(62, far * 1.5) * 2, 0) / 2
 		const turn = Number.round(Math.atan2(finger.y - finger.fromY, finger.x - finger.fromX) * 90, 0) / 90
-		sheet.put(finger.fromX, finger.fromY)
+		sheet.put(clamp(finger.fromX, 52, this.box.clientWidth - 52), clamp(finger.fromY, 52, this.box.clientHeight - 52))
 		sheet.show(1)
 		sheet.draw(far > 5 ? `${long} ${turn}` : 'down', () => {
 			const to = [Math.cos(turn) * long, Math.sin(turn) * long] as const

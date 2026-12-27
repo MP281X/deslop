@@ -18,6 +18,8 @@ const SPLINTERS = [
 export type VoiceName = typeof VoiceName.Type
 export const VoiceName = Schema.Literals([
 	'blocked',
+	'strain',
+	'snap',
 	'died',
 	'dodged',
 	'foot',
@@ -169,6 +171,16 @@ const VOICES: Readonly<Record<VoiceName, (voice: Voice, at: number, say: Say) =>
 	red: (voice, at) => {
 		voice.tone(at, [185, 118, 0.19, 0.16], {type: 'sawtooth'})
 		voice.tone(at, [370, 240, 0.14, 0.1], {type: 'triangle'})
+	},
+	snap: (voice, at) => {
+		voice.tone(at, [172, 43, 0.34, 0.64])
+		voice.air(at, [4400, 560, 0.21, 0.97], {sharpness: 1.13})
+		voice.metal(at + 0.066, 763, 0.7, 0.39, [1, 1.06, 2.12, 3.98])
+	},
+	strain: (voice, at) => {
+		voice.metal(at, 610, 0.51, 0.42, [1, 1.04, 1.871, 2.34])
+		voice.air(at, [1330, 3350, 0.47, 0.54], {rise: 0.31, sharpness: 4})
+		voice.tone(at, [84, 131, 0.51, 0.21], {type: 'triangle'})
 	},
 	// Moving air peaks just before the leading edge, not when the thumb came down.
 	swing: (voice, at, say) => {

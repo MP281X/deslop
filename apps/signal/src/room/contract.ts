@@ -1,15 +1,14 @@
-import {Effect, Random, Schema, pipe} from 'effect'
+import {Effect, Random, Schema} from 'effect'
 
 import {Rpc, RpcGroup} from 'effect/rpc'
 
 import {RpcMember} from '@deslop/runtime/shared/auth'
 
-import {WorldId} from '#places/list.ts'
 import {ActKind, ActPhase, Passage} from '#rules/body.ts'
 import {Deed, Foe} from '#rules/foe.ts'
 
 // How many deeds and marks fit in one message, however long a line was held up.
-const MANY = 512
+const MANY = 2304
 
 const At = Schema.Tuple([Schema.Finite, Schema.Finite, Schema.Finite])
 const DIGITS = Schema.String.check(Schema.isPattern(/^\d{1,20}$/u))
@@ -19,18 +18,6 @@ export const CROWD = 8
 export const UNTOLD = 64
 
 export const SeatId = Schema.Int.check(Schema.isBetween({maximum: CROWD, minimum: 1}))
-
-// A way of drawing a world, by the name its drawing gives it.
-export const StyleId = pipe(
-	Schema.String.check(Schema.isPattern(/^[a-z][a-z0-9-]{0,23}$/u)),
-	Schema.brand('SignalStyle')
-)
-
-// What one of us picks for everybody. Without a style a world is drawn its first way.
-export class Choice extends Schema.Class<Choice, {readonly brand: unique symbol}>('signal/Choice')({
-	style: Schema.OptionFromOptionalKey(StyleId),
-	world: WorldId
-}) {}
 
 // One of us at one step, as short as it can be sent.
 export class Mark extends Schema.Class<Mark, {readonly brand: unique symbol}>('signal/Mark')({
@@ -86,17 +73,18 @@ const Settled = Schema.Struct({foe: Foe, gate: Schema.OptionFromOptionalKey(Foe)
 
 // A game as every phone keeps it, so one of them can bring it back after the server started again.
 export class Game extends Schema.Class<Game, {readonly brand: unique symbol}>('signal/Game')({
-	choice: Choice,
+	room: Schema.String.check(Schema.isMaxLength(128)),
 	run: Run,
 	seconds: Schema.Finite,
-	settled: Settled
+	settled: Settled,
+	world: Schema.Int
 }) {}
 
 export class Join extends Schema.Class<Join, {readonly brand: unique symbol}>('signal/Join')({
 	game: Game,
 	// The newest key is this page's own; the older ones are those it went on from.
 	keys: Schema.NonEmptyArray(Key).check(Schema.isMaxLength(4)),
-	today: Schema.tag('greatsword')
+	today: Schema.tag('collector')
 }) {}
 
 export class Welcome extends Schema.Class<Welcome, {readonly brand: unique symbol}>('signal/Welcome')({
@@ -104,17 +92,15 @@ export class Welcome extends Schema.Class<Welcome, {readonly brand: unique symbo
 	counted: Schema.Int,
 	game: Game,
 	news: Schema.Array(News).check(Schema.isMaxLength(MANY)),
-	picked: Schema.Int,
+
 	seat: SeatId
 }) {}
 
 export class Move extends Schema.Class<Move, {readonly brand: unique symbol}>('signal/Move')({
 	deeds: Schema.Array(Deed).check(Schema.isMaxLength(UNTOLD)),
 	mark: Mark,
-	// Told again until the welcome that follows it; `n` counts the picks of this page.
-	pick: Schema.OptionFromOptionalKey(Schema.Struct({choice: Choice, n: Schema.Int})),
 	// Whatever was sent from another world counts for nothing in this one.
-	world: WorldId
+	world: Schema.Int
 }) {}
 
 export class Moved extends Schema.Class<Moved, {readonly brand: unique symbol}>('signal/Moved')({
@@ -124,7 +110,7 @@ export class Moved extends Schema.Class<Moved, {readonly brand: unique symbol}>(
 	settled: Settled,
 	// Seconds the answer was held back until there was something to say.
 	waited: Schema.Finite,
-	world: WorldId
+	world: Schema.Int
 }) {}
 
 export class Feeling extends Schema.Class<Feeling, {readonly brand: unique symbol}>('signal/Feeling')({

@@ -3,18 +3,18 @@ import {Option} from 'effect'
 
 import type {Settled} from './contract.ts'
 
-import {PLACES} from '#places/list.ts'
-import type {WorldId} from '#places/list.ts'
+import {foundry} from '#places/foundry.ts'
 import {doorman} from '#rules/doorman.ts'
 import {newFoe} from '#rules/foe.ts'
 import type {Deed} from '#rules/foe.ts'
+import type {Place} from '#rules/place.ts'
 import {Timeline} from '#rules/timeline.ts'
 import type {Trace} from '#rules/timeline.ts'
 
-export function waiting(world: WorldId, dice: number, tick: number, blow = 0) {
+export function waiting(world: number, tick: number, blow = 0) {
 	return {
-		foe: {...newFoe(PLACES[world], dice), blow},
-		gate: world === 'foundry' ? Option.some(doorman(dice, blow)) : Option.none(),
+		foe: {...newFoe(foundry(world), world), blow},
+		gate: Option.some(doorman(world, blow)),
 		tick
 	} satisfies Settled
 }
@@ -23,14 +23,16 @@ export class Battles {
 	readonly court: Timeline
 	readonly gate: Option.Option<Timeline>
 
-	constructor(world: WorldId, settled: Settled, back: number) {
-		const place = PLACES[world]
+	readonly place: Place
+	constructor(world: number, settled: Settled, back: number) {
+		const place = foundry(world)
+		this.place = place
 		this.court = new Timeline(place, settled.foe, settled.tick, back)
 		this.gate = Option.map(settled.gate, foe => new Timeline(place, foe, settled.tick, back))
 	}
 
 	fightAt(z: number) {
-		return z < -46 ? Option.getOrElse(this.gate, () => this.court) : this.court
+		return z > -18 ? Option.getOrElse(this.gate, () => this.court) : this.court
 	}
 
 	get tick() {

@@ -62,7 +62,8 @@ export class Dash {
 		// Sliding along a wall it runs out of time before it runs out of way.
 		this.path = [{...start, y: from[1]}, ...Array.take(spots, 64)]
 		const farthest = Array.lastNonEmpty(this.path).far
-		this.long = farthest < 0.146 ? 0 : farthest
+		const extent = Option.isSome(around) ? Number.min(1.48, farthest) : farthest
+		this.long = farthest < 0.146 ? 0 : extent
 		this.isBlocked = this.long === 0
 	}
 

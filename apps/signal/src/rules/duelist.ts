@@ -1,20 +1,25 @@
 // A knight in a fight. Their own machine plays them, and decides at the moment the blade arrives whether they turned it, dodged it or were hit.
-import {Function, Number, Option, Schema, Struct, Tuple, pipe} from 'effect'
+import {Array, Predicate, Function, Number, Option, Schema, Struct, Tuple, pipe} from 'effect'
 
 import {Happening, LIFE, RESTING} from './body.ts'
 import type {Act, ActPhase} from './body.ts'
 import {Dash} from './dash.ts'
+import {nearSword, reaches, touches} from './edge.ts'
 import {APART, Deed, isCutting, isWithin, secondsOf, signOf, wayTo} from './foe.ts'
 import type {Foe, How} from './foe.ts'
+import {submerged} from './ink.ts'
+import type {Vec3} from './math.ts'
 import {clamp, lerp} from './math.ts'
 import {standOn} from './place.ts'
 import type {Place} from './place.ts'
 import type {Timeline} from './timeline.ts'
 import {ATTACKS, DODGE, DT, EDGE, HEAVY, HURT, KO, LIGHT, PARRY, STOPS, ticksIn} from './timings.ts'
 
+import type {Pose} from '#rules/pose.ts'
+
 // Closer than this a lunge stops.
 const FLIGHT = 0.71
-const TOUCHES = 1.13
+const TOUCHES = 1.93
 // Whoever saw less of a warning than this could not have answered it.
 const FAIR = ticksIn(0.25)
 
@@ -32,6 +37,7 @@ type Buffered = {
 }
 
 export class Duelist {
+	binding = false
 	charge = 0
 	// How many deeds it did.
 	counted = 0
@@ -47,6 +53,31 @@ export class Duelist {
 
 	private age = 0
 	private answered = 0
+	private covered = 0
+	private launch = 0
+	private intercept = false
+	private wound = Option.none<{blow: number; hp: number; tick: number}>()
+	// The first friend into the arc has already stopped it. A later
+	// collision predicted here cannot cost life, even if it looked fatal.
+	protectedBy(deed: Deed) {
+		const hurt = Option.getOrUndefined(this.wound)
+		if (Predicate.isUndefined(hurt)) return
+		if (
+			!Predicate.isTagged(deed, 'Answered') ||
+			(deed.how !== 'parry' && deed.how !== 'catch' && deed.how !== 'pin') ||
+			deed.blow !== hurt.blow ||
+			deed.tick > hurt.tick
+		) {
+			return
+		}
+		this.wound = Option.none()
+		this.hp = hurt.hp
+		if (this.kind === 'ko' || this.kind === 'hurt') {
+			this.turnTo('ready')
+			this.stopLeft = 0
+			this.recoil = {left: 0, x: 0, z: 0}
+		}
+	}
 	private buffer = Option.none<Buffered>()
 	private dash = Option.none<Dash>()
 	private dashWay = {x: 0, z: 0}
@@ -117,11 +148,11 @@ export class Duelist {
 		return !this.isRecovered()
 	}
 
-	// A flick or a tap counts for a moment, so it may come a little before the body is ready.
+	// Read once next step; never hold across a recovery.
 	ask(want: Want, way: Option.Option<readonly [number, number]>) {
-		if (!this.isStanding) return
+		if (!this.canAct() || Option.isSome(this.buffer)) return
 		if (want === 'parry') this.heat = Number.min(3, this.heat + PARRY.heat)
-		this.buffer = Option.some({isHeld: this.isHolding, left: ticksIn(0.14), want, way})
+		this.buffer = Option.some({isHeld: this.isHolding, left: 1, want, way})
 	}
 
 	// Hot metal hurts in a fight too.
@@ -154,6 +185,7 @@ export class Duelist {
 			const asked = this.buffer
 			this.buffer = Option.none()
 			Option.map(asked, one => {
+				this.intercept = timeline.tick - this.covered < 20 && this.covered > 0
 				this.begin(one, stick, foe)
 			})
 		}
@@ -164,8 +196,11 @@ export class Duelist {
 		)
 		this.age = Number.increment(this.age)
 		this.goOn(stick, timeline)
+		if (submerged(timeline.foe, this.x, this.z) && this.kind === 'ready') {
+			this.move(wayTo(this, timeline.foe), 0.84 * DT)
+		}
 		this.keepApart(timeline.foe)
-		this.judge(timeline)
+		if (foe.kind === 'doorman') this.judge(timeline)
 		const at = standOn(this.place, this, 0.451)
 		this.x = at[0]
 		this.y = at[1] + this.lift
@@ -173,6 +208,7 @@ export class Duelist {
 	}
 
 	get lift() {
+		if (this.kind === 'hurt') return this.launch * Math.sin(Math.PI * clamp((this.age * DT) / this.total))
 		if (this.kind !== 'jump') return 0
 		const t = this.age * DT
 		return 10 * t * (FLIGHT - t)
@@ -197,10 +233,7 @@ export class Duelist {
 	}
 
 	private isRecovered() {
-		const recovery = this.kind === 'heavy' ? HEAVY.recovery : LIGHT.recovery
-		return (
-			(this.kind === 'light' || this.kind === 'heavy') && this.phase === 'recover' && this.age * DT >= recovery - 0.04
-		)
+		return (this.kind === 'light' || this.kind === 'heavy') && this.phase === 'recover' && this.age * DT >= this.total
 	}
 
 	private canAct() {
@@ -213,7 +246,7 @@ export class Duelist {
 		if (asked.want === 'jump') {
 			this.turnTo('jump', 'active')
 		} else if (asked.want === 'parry') {
-			this.parry(foe)
+			this.parry()
 		} else if (asked.want === 'dodge') {
 			const back = {x: -way.x * 0.55 - way.z * 0.84, z: -way.z * 0.55 + way.x * 0.84}
 			const steered = Math.hypot(stick.x, stick.z) < 0.15 ? back : stick
@@ -229,21 +262,17 @@ export class Duelist {
 		}
 	}
 
-	private parry(foe: Foe) {
+	private parry() {
 		const heat = clamp((this.heat - PARRY.heat) / 1.8)
-		const attack = ATTACKS[foe.attack]
 		const window = lerp(PARRY.longest, PARRY.shortest, heat)
-		const due = attack.warn + EDGE.foe * attack.active - secondsOf(foe)
-		// Raised a little early on a white sign it still holds until the blade is there.
-		const isTimed = Option.contains(signOf(foe), 'white') && due < window + 0.204
-		this.window = isTimed ? Number.max(window, due + 0.024) : window
+		this.window = window + 0.135
 		this.recover = lerp(PARRY.shortestRest, PARRY.longestRest, heat)
 		this.turnTo('deflect', 'active')
 	}
 
 	private swingAt(asked: Buffered, foe: Foe) {
-		// What a good defence loaded goes into the next cut.
-		const isHeavy = asked.want === 'heavy' || this.charge >= 1
+		// Only an explicit heavy command spends the opening.
+		const isHeavy = asked.want === 'heavy'
 		if (isHeavy) {
 			this.isLoaded = this.charge >= 1
 			this.charge = Number.max(0, Number.decrement(this.charge))
@@ -263,16 +292,21 @@ export class Duelist {
 		)
 	}
 
+	private advance(stick: {readonly x: number; readonly z: number}, timeline: Timeline) {
+		const toward = wayTo(this, timeline.foe)
+		if (stick.x * toward.x + stick.z * toward.z > 0.82 && timeline.foe.action === 'attack') this.covered = timeline.tick
+		this.move(stick, 4.3 * DT)
+		this.yaw = wayTo(this, timeline.foe).yaw
+	}
 	private goOn(stick: {readonly x: number; readonly z: number}, timeline: Timeline) {
 		const since = this.age * DT
 		if (this.kind === 'ready') {
-			this.move(stick, 4.3 * DT)
-			this.yaw = wayTo(this, timeline.foe).yaw
+			this.advance(stick, timeline)
 		} else if (this.kind === 'jump') {
 			this.move(stick, 4.3 * DT)
 			if (since >= FLIGHT) this.turnTo('ready')
 		} else if (this.kind === 'deflect') {
-			this.deflectOn(timeline.foe)
+			this.guard(timeline, since)
 		} else if (this.kind === 'dodge') {
 			this.dodgeOn(since)
 		} else if (this.kind === 'light' || this.kind === 'heavy') {
@@ -296,6 +330,18 @@ export class Duelist {
 		}
 	}
 
+	private guard(timeline: Timeline, since: number) {
+		if (timeline.foe.kind !== 'reaper' || timeline.foe.sequence !== this.id) {
+			this.deflectOn(timeline.foe)
+			return
+		}
+		if (this.binding) {
+			this.window = since + 0.05
+			return
+		}
+		this.answer(timeline, 'release')
+		this.turnTo('ready')
+	}
 	private deflectOn(foe: Foe) {
 		const since = this.age * DT
 		this.yaw = wayTo(this, foe).yaw
@@ -328,7 +374,9 @@ export class Duelist {
 		const way = wayTo(this, foe)
 		this.yaw = way.yaw
 		// A long evasion that worked buys the way back.
-		if (this.kind === 'heavy' && this.isFast && foe.opened === 'dodge' && way.far > 2.047) {
+		if (foe.kind === 'doorman' && foe.action === 'open' && way.far < 5.2) {
+			this.move(way, clamp(way.far - 2.36, 0, DT * 12))
+		} else if (this.kind === 'heavy' && this.isFast && foe.opened === 'dodge' && way.far > 2.047) {
 			this.move(way, Number.min(way.far - 2.047, DT * 20.8))
 		} else if (this.age * DT > windup * 0.45 && way.far > TOUCHES + 0.02) {
 			this.move(way, ((this.blow.lunge * 0.65) / (windup * 0.55)) * DT)
@@ -336,13 +384,14 @@ export class Duelist {
 	}
 
 	// The blade is out, and this much of its way is behind it.
-	private strike(timeline: Timeline, share: number) {
+	private strike(timeline: Timeline) {
 		const blow = this.blow
 		const way = wayTo(this, timeline.foe)
+		if (this.phase !== 'active' && timeline.foe.ink > 0) {
+			this.do(Deed.cases.Painted.make({...this.now(timeline), yaw: this.yaw}), timeline)
+		}
 		this.phase = 'active'
 		if (way.far > TOUCHES) this.move(way, ((blow.lunge * 0.35) / blow.active) * DT)
-		const isThere = share >= EDGE.hero && way.far <= blow.reach + (timeline.foe.kind === 'doorman' ? 0.7 : 0)
-		if (!this.hasHit && isThere && timeline.foe.action !== 'fallen') this.cut(timeline)
 	}
 
 	private swingOn(timeline: Timeline) {
@@ -355,7 +404,7 @@ export class Duelist {
 			return
 		}
 		if (since < windup + blow.active) {
-			this.strike(timeline, (since - windup) / blow.active)
+			this.strike(timeline)
 			return
 		}
 		if (this.phase === 'active') {
@@ -376,19 +425,27 @@ export class Duelist {
 			onSome: Struct.get('result')
 		})
 		if (outcome === 'blocked') {
-			this.recoil = {left: ticksIn(0.18), x: way.x * -0.34, z: way.z * -0.34}
-			this.stopLeft = ticksIn(STOPS.blocked)
+			this.recoil = {left: ticksIn(0.18), x: way.x * -1.02, z: way.z * -1.02}
+			this.stopLeft = ticksIn(0.117)
 			return
 		}
 		const by = isHeavy ? 0.26 : 0.12
 		const felt = isHeavy ? STOPS.heavy : STOPS.light
 		this.recoil = {left: ticksIn(0.12), x: way.x * by, z: way.z * by}
-		this.stopLeft = ticksIn(outcome === 'felled' ? STOPS.fall : felt)
+		const stop = ticksIn(outcome === 'felled' ? STOPS.fall : felt)
+		this.stopLeft = timeline.foe.second === 2 && timeline.foe.stop === 24 ? 22 : stop
 	}
 
 	private now(timeline: Timeline) {
 		this.counted = Number.increment(this.counted)
-		return {by: this.id, n: this.counted, tick: timeline.tick, x: this.x, z: this.z}
+		return {
+			bearing: wayTo(timeline.foe, this).yaw,
+			by: this.id,
+			n: this.counted,
+			tick: timeline.tick,
+			x: this.x,
+			z: this.z
+		}
 	}
 
 	private do(deed: Deed, timeline: Timeline) {
@@ -401,6 +458,54 @@ export class Duelist {
 		return this.kind === 'dodge' && this.age * DT <= DODGE.evades
 	}
 
+	// Run after IK and scenery, before presenting this tick. Network replays the
+	// same timestamped deeds as before, not a second approximation of the rig.
+	resolve(timeline: Timeline, pose: Pose, edge: readonly Vec3[], at: Vec3) {
+		if (!this.isStanding || timeline.foe.action === 'fallen') return
+		const radius = timeline.foe.kind === 'doorman' ? 1.06 : 0.56
+		if (
+			this.phase === 'active' &&
+			(this.kind === 'light' || this.kind === 'heavy') &&
+			!this.hasHit &&
+			reaches(pose, at, radius)
+		) {
+			this.cut(timeline)
+		}
+		if (timeline.foe.kind === 'reaper') this.meet(timeline, pose, edge)
+	}
+	private expecting(f: Foe) {
+		return (
+			f.action === 'attack' &&
+			f.sequence === 0 &&
+			this.answered !== f.blow &&
+			this.seen.blow === f.blow &&
+			this.seen.steps >= FAIR
+		)
+	}
+	private meet(timeline: Timeline, pose: Pose, edge: readonly Vec3[]) {
+		const f: Foe = timeline.foe
+		if (!this.expecting(f)) return
+		const attack = ATTACKS[f.attack]
+		const t = secondsOf(f) - attack.warn
+		if (!Number.between(t, {maximum: attack.active, minimum: 0})) return
+		this.contact(timeline, pose, edge, t)
+	}
+	private contact(timeline: Timeline, pose: Pose, edge: readonly Vec3[], t: number) {
+		const f: Foe = timeline.foe
+		const attack = ATTACKS[f.attack]
+		const turning = this.kind === 'deflect' && this.phase === 'active' && this.age >= 5
+		if (turning && attack.sign === 'white' && Array.some(edge, p => nearSword(pose, p, 0.155))) {
+			this.answered = f.blow
+			if (this.binding) this.answer(timeline, 'pin')
+			else this.turnAside(timeline)
+			return
+		}
+		if (!(this.isEvading && this.wasInReach && t > 0.135) && !Array.some(edge, p => touches(pose, p))) return
+		this.answered = f.blow
+		if (this.isEvading) this.answer(timeline, 'dodge')
+		else this.suffer(timeline, turning ? 'crush' : 'hurt')
+	}
+
 	private isMetBy(foe: Foe) {
 		if (!isCutting(foe) || this.answered === foe.blow || !this.isStanding) return false
 		return isWithin(foe, this.id, this) || (this.isEvading && this.wasInReach)
@@ -411,10 +516,13 @@ export class Duelist {
 		this.charge = Number.min(2, Number.increment(this.charge))
 		this.heat = 0
 		this.parries = Number.increment(this.parries)
-		this.recoil = {left: ticksIn(0.14), x: way.x * -0.25, z: way.z * -0.25}
-		this.stopLeft = ticksIn(STOPS.parried)
+		this.recoil = {left: 1, x: way.x * -0.25, z: way.z * -0.25}
+		this.stopLeft = this.intercept && timeline.foe.target !== this.id ? 26 : ticksIn(STOPS.parried)
 		this.turnTo('ready')
-		this.answer(timeline, 'parry')
+		this.answer(
+			timeline,
+			timeline.foe.kind === 'reaper' && timeline.foe.target !== this.id && this.intercept ? 'catch' : 'parry'
+		)
 	}
 
 	// The blade is there: what this body does now is what counts, everywhere.
@@ -442,13 +550,19 @@ export class Duelist {
 	private suffer(timeline: Timeline, how: How) {
 		const attack = ATTACKS[timeline.foe.attack]
 		const way = wayTo(timeline.foe, this)
+		if (timeline.foe.kind === 'reaper') {
+			this.wound = Option.some({blow: timeline.foe.blow, hp: this.hp, tick: timeline.tick})
+		}
 		this.hp = Number.max(0, this.hp - attack.damage)
 		this.charge = Number.max(0, this.charge - 0.5)
-		this.recoil = {left: ticksIn(0.22), x: way.x * attack.knock, z: way.z * attack.knock}
+		const lift = attack.sign === 'red' ? 1.19 : 0.37
+		this.launch = timeline.foe.kind === 'reaper' ? lift : 0
+		const force = this.launch > 0 ? attack.knock * 3.48 : attack.knock
+		this.recoil = {left: ticksIn(0.34), x: way.x * force, z: way.z * force}
 		this.buffer = Option.none()
 		if (this.hp > 0) {
 			this.stopLeft = ticksIn(STOPS.hurt)
-			this.turnTo('hurt', how === 'crush' ? 'crush' : 'stun')
+			this.turnTo('hurt', how === 'crush' || this.launch > 1 ? 'crush' : 'stun')
 			this.answer(timeline, how)
 			return
 		}

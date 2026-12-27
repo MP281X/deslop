@@ -1,37 +1,35 @@
 // The enemy as he stands in the world, whichever kind he is.
-import {Function, Number, Option} from 'effect'
+import {Array, Function, Number, Option} from 'effect'
 
-import {sewDoorman} from './doorman-mesh.ts'
 import {Doorman} from './doorman.ts'
 import {Fade} from './fade.ts'
 import {posesOf} from './figure.ts'
 import type {Stand} from './figure.ts'
-import type {Sewn} from './garment.ts'
-import {sewReaper} from './reaper-mesh.ts'
-import {Reaper} from './reaper.ts'
+import {Kiln} from './kiln.ts'
 import {BONE, ROW, TOOL} from './skeleton.ts'
-import {TINTS} from './tints.ts'
 import {angles, within} from './vectors.ts'
 
-import type {Motion as Recording} from '#hero/row.ts'
-import type {WorldId} from '#places/list.ts'
 import type {FoeAction, FoeKind, FoeView, Sign} from '#rules/body.ts'
 import type {Vec3} from '#rules/math.ts'
 
+const HOOK = [
+	[0.031, 0.64],
+	[0.147, 0.916],
+	[0.156, 1.151],
+	[0.082, 1.398],
+	[-0.067, 1.624],
+	[-0.337, 1.808],
+	[-0.633, 1.866]
+] as const
 const SIGNS: Readonly<Record<Sign, number>> = {red: 2, white: 1}
 // What is different about another kind: its body, how it moves, and the middle of the curved spine of its blade in the frame of the blade.
 const KINDS: Readonly<Record<FoeKind, Kind>> = {
-	doorman: {blade: [0, 0], motion: () => new Doorman(), name: 'gate', sew: sewDoorman},
-	reaper: {
-		blade: [8.49888, 129.301952],
-		motion: () => new Reaper(),
-		name: 'hook',
-		sew: (world: WorldId) => sewReaper({scarf: TINTS[world].scarf})
-	}
+	doorman: {blade: [0, 0], motion: () => new Doorman(), name: 'gate'},
+	reaper: {blade: [0.156, 1.15], motion: () => new Kiln(), name: 'hook'}
 }
 
 type Motion = {
-	readonly pose: (clock: number, foe: FoeView, age: number, motion: Recording) => Float64Array
+	readonly pose: (clock: number, foe: FoeView, age: number) => Float64Array
 	readonly reset: () => void
 	readonly size: number
 }
@@ -40,7 +38,6 @@ type Kind = {
 	readonly blade: readonly [across: number, along: number]
 	readonly motion: () => Motion
 	readonly name: string
-	readonly sew: (world: WorldId) => Sewn
 }
 
 export class Enemy {
@@ -67,10 +64,6 @@ export class Enemy {
 		return KINDS[this.kind].name
 	}
 
-	sew(world: WorldId) {
-		return KINDS[this.kind].sew(world)
-	}
-
 	// It got up again, or the fight began anew: whole at once, without a way back.
 	private reset() {
 		this.action = Option.none()
@@ -85,7 +78,16 @@ export class Enemy {
 		this.seen = Option.some(foe.action)
 	}
 
-	step(clock: number, foe: FoeView, motion: Recording) {
+	step(clock: number, foe: FoeView) {
+		if (
+			this.kind === 'reaper' &&
+			foe.action === 'deflect' &&
+			foe.stop > 0.085 &&
+			Option.contains(this.action, 'strike')
+		) {
+			this.blade = this.bladeAt(foe)
+			return
+		}
 		this.watch(clock, foe)
 		if (clock < this.clock || foe.fallen < this.fallen) this.reset()
 		if (!Option.contains(this.action, foe.action)) {
@@ -98,10 +100,19 @@ export class Enemy {
 		}
 		this.clock = clock
 		this.fallen = foe.fallen
-		this.rows.set(this.motion.pose(clock, foe, clock - this.since, motion))
+		this.rows.set(this.motion.pose(clock, foe, clock - this.since))
 		this.fade.apply(clock)
 		this.poses.needsUpdate = true
 		this.blade = this.bladeAt(foe)
+		this.edge =
+			this.kind === 'doorman'
+				? []
+				: Array.flatMap(HOOK, (p, i) => {
+						const q = HOOK[Number.increment(i)] ?? p
+						return Array.makeBy(5, j =>
+							this.bladeAt(foe, [p[0] + ((q[0] - p[0]) * j) / 5, p[1] + ((q[1] - p[1]) * j) / 5])
+						)
+					})
 	}
 
 	// Both the sword and the painted panel use the final, blended tool bone.
@@ -114,8 +125,9 @@ export class Enemy {
 		return {p: this.blade, x: axis(0), y: axis(1), z: axis(2)}
 	}
 
-	private bladeAt(foe: FoeView) {
-		const [across, along] = KINDS[this.kind].blade
+	edge: Vec3[] = []
+	private bladeAt(foe: FoeView, point = KINDS[this.kind].blade) {
+		const [across, along] = point
 		const read = (axis: number) => {
 			const row = TOOL * BONE + axis * 4
 			return (

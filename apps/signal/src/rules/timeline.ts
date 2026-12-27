@@ -1,6 +1,6 @@
 // The last moments of a fight, kept so that what somebody did a little earlier still counts as they saw it: the enemy goes back to that step and is worked out again.
 // The server and the phones run this same class, and the server's word about an old step settles what they differ in.
-import {Array, Function, HashMap, Number, Option, Order, Predicate, Tuple, pipe} from 'effect'
+import {Array, Equal, Function, HashMap, Number, Option, Order, Predicate, Tuple, pipe} from 'effect'
 
 import {Deed, answerFoe, cutFoe, stepFoe} from './foe.ts'
 import type {Foe, Rival} from './foe.ts'
@@ -11,23 +11,6 @@ import type {Place} from './place.ts'
 const SILENT = 120
 // Metres in a step, and none of our dashes is so fast.
 const FASTEST = 0.4
-// What makes two states of the enemy the same moment.
-const SAME = [
-	'action',
-	'second',
-	'sequence',
-	'alone',
-	'age',
-	'attack',
-	'blow',
-	'dice',
-	'isDodged',
-	'lasts',
-	'side',
-	'stop',
-	'target',
-	'wait'
-] as const satisfies readonly (keyof Foe)[]
 const BY_TICK = Order.mapInput(Order.Number, (deed: Deed) => deed.tick)
 
 // Where one of us was at a step, and how the enemy sees them.
@@ -165,34 +148,33 @@ export class Timeline {
 
 	// The server's word about a step.
 	settle(tick: number, foe: Foe) {
-		const own = this.foeAt(tick)
-		if (
-			Number.between(tick, {maximum: this.tick, minimum: this.first}) &&
-			Math.hypot(own.x - foe.x, own.z - foe.z) < 0.03 &&
-			Math.abs(own.hp - foe.hp) < 0.01 &&
-			Array.every(SAME, key => own[key] === foe[key]) &&
-			(foe.kind === 'reaper' || (own.yaw === foe.yaw && Array.every(foe.floor, (age, i) => own.floor[i] === age)))
-		) {
-			return
-		}
-		this.states = [foe, ...(tick < this.first ? [] : Array.drop(this.states, Number.increment(tick - this.first)))]
+		if (tick < this.first) return
+		const same = this.foeAt(tick)
+		this.states = [foe, ...Array.drop(this.states, Number.increment(tick - this.first))]
 		this.first = tick
-		this.dirty = Number.increment(tick)
+		this.dirty = Equal.equals(same, foe) ? Number.max(this.dirty, Number.increment(tick)) : Number.increment(tick)
+		this.trim()
 	}
 
 	private step(foe: Foe, tick: number) {
 		const rivals = this.rivals(tick)
 		const crowd = Number.max(1, this.crowd(tick))
+		const next = stepFoe(foe, rivals, this.place)
+		const flow = next.kind === 'reaper' && next.hp < 146 ? {...next, ink: Number.increment(foe.ink)} : next
 		return pipe(
 			this.deeds,
 			Array.filter(deed => deed.tick === tick),
-			Array.reduce(stepFoe(foe, rivals, this.place), (one, deed) =>
+			Array.reduce(flow, (one, deed) =>
 				Deed.match(deed, {
 					Answered: answer => answerFoe(one, answer, crowd),
 					Cut: cut => {
 						const done = cutFoe(one, cut, crowd)
 						this.outcomes = HashMap.set(this.outcomes, keyOf(cut), {damage: done.damage, result: done.result})
 						return done.foe
+					},
+					Painted: cut => {
+						const scar = Tuple.make(cut.x, cut.z, cut.yaw, one.ink)
+						return {...one, scars: [...Array.takeRight(one.scars, 7), scar]}
 					}
 				})
 			)

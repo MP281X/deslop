@@ -22,10 +22,10 @@ export function openStage(screen: HTMLElement, place: Place) {
 		Effect.sync(() => {
 			const canvas = document.createElement('canvas')
 			screen.prepend(canvas)
-			const renderer = new WebGLRenderer({alpha: false, antialias: true, canvas})
-			renderer.debug.checkShaderErrors = false
+			const renderer = new WebGLRenderer({alpha: false, canvas})
+			renderer.debug.checkShaderErrors = true
 			return {
-				camera: new PerspectiveCamera(59, 1.5, 0.075, 750),
+				camera: new PerspectiveCamera(59, 1.5, 0.09, 1780),
 				canvas,
 				place,
 				renderer,

@@ -4,8 +4,8 @@ import {Array, Number, Option, Order, pipe} from 'effect'
 import type {Blow} from './body.ts'
 import type {Answered, Cut, Foe, Rival} from './foe.ts'
 import {clamp, nextDice, shown, wrap} from './math.ts'
-import {GATE, WHOLE, cooling, cracked} from './threshold.ts'
-import {ATTACKS, DT, EDGE, HZ, strengthFor, ticksIn} from './timings.ts'
+import {GATE, RETURN, WHOLE, cooling, cracked} from './threshold.ts'
+import {ATTACKS, DT, EDGE, strengthFor, ticksIn} from './timings.ts'
 
 const FIRST: readonly Blow[] = ['slam', 'sweep', 'shove', 'late', 'slide', 'drop', 'shove', 'slam', 'sweep', 'late']
 const SECOND: readonly Blow[] = [
@@ -36,12 +36,14 @@ export function doorman(dice: number, blow = 0) {
 		dice,
 		floor: WHOLE,
 		hp: IRON,
+		ink: 0,
 		isDodged: false,
 		kind: 'doorman',
 		lasts: 0,
 		opened: 'parry',
 		recoil: {left: 0, x: 0, z: 0},
 		reels: 0,
+		scars: [],
 		second: 0,
 		sequence: 0,
 		side: 1,
@@ -103,7 +105,7 @@ function warning(foe: Foe, standing: Array.NonEmptyReadonlyArray<Rival>) {
 
 function fallen(before: Foe, rivals: readonly Rival[], alone: number) {
 	const near = Array.some(rivals, one => Math.hypot(one.x - before.x, one.z - before.z) < 12)
-	if (!near && alone > 8 * HZ) return doorman(before.dice, before.blow)
+
 	return {
 		...before,
 		age: Number.increment(before.age),
@@ -116,7 +118,8 @@ export function stepDoor(before: Foe, rivals: readonly Rival[]) {
 	const standing = Array.filter(rivals, one => one.isEngaged && one.isStanding)
 	const alone = Array.isReadonlyArrayNonEmpty(standing) ? 0 : Number.increment(before.alone)
 	if (before.action === 'fallen') return fallen(before, rivals, alone)
-	if (alone > 2 * HZ) return before.alone > 2 * HZ ? before : {...doorman(before.dice, before.blow), alone}
+	// Falling through a slab or getting back up must not undo anybody's hits.
+	if (alone > RETURN && before.alone >= RETURN) return before
 	const floor = cooling(before.floor)
 	if (before.stop > 0) return {...before, floor, stop: Number.decrement(before.stop)} satisfies Foe
 	const foe = {
@@ -135,9 +138,9 @@ export function stepDoor(before: Foe, rivals: readonly Rival[]) {
 
 export function cutDoor(foe: Foe, cut: Cut, crowd: number) {
 	if (foe.action !== 'open') return {damage: 0, foe, result: 'blocked'} as const
-	const plain = cut.isHeavy ? 28 : 17
-	const damage = cut.isLoaded ? 48 : plain
-	const hp = Number.max(0, foe.hp - damage / strengthFor(crowd))
+	const plain = cut.isHeavy ? 36 : 24
+	const damage = cut.isLoaded ? 55 : plain
+	const hp = Number.max(0, foe.hp - damage / Math.sqrt(strengthFor(crowd)))
 	const hit = {...foe, hp, reels: 26} satisfies Foe
 	if (hp <= 0) {
 		return {damage, foe: {...hit, action: 'fallen', age: 0, alone: 0} satisfies Foe, result: 'felled'} as const
@@ -152,7 +155,7 @@ export function cutDoor(foe: Foe, cut: Cut, crowd: number) {
 export function answerDoor(foe: Foe, answer: Answered) {
 	if (answer.how === 'dodge') return {...foe, isDodged: true} satisfies Foe
 	if (answer.how === 'parry' && ATTACKS[foe.attack].sign === 'white') {
-		return {...foe, action: 'open', age: 0, lasts: ticksIn(1.48), opened: 'parry'} satisfies Foe
+		return {...foe, action: 'open', age: 0, lasts: ticksIn(1.96), opened: 'parry'} satisfies Foe
 	}
 	return foe
 }

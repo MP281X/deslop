@@ -7,16 +7,19 @@ import {Vector3} from 'three'
 import {Lens} from './camera-lens.ts'
 import type {View} from './camera-shot.ts'
 import {Follow} from './camera.ts'
-import type {Drawing, Stage, Style} from './drawing.ts'
+import type {Drawing, Stage} from './drawing.ts'
 import {Pulse} from './pulse.ts'
 import {Sight} from './sight.ts'
 
 import {Brush} from '#brush/brush.ts'
 import type {Fighter} from '#brush/fencer.ts'
 import type {Sound} from '#brush/sound.ts'
+import {wash} from '#foundry/tide.ts'
 import {Hands} from '#hands/hands.ts'
 import type {FightView} from '#hands/signs.ts'
+import modelUrl from '#hero/knight.bin?url'
 import {Knight} from '#hero/knight.ts'
+import {unpack} from '#hero/rig.ts'
 import {Crowd} from '#people/crowd.ts'
 import type {Room} from '#room/client.ts'
 import type {World} from '#room/world.ts'
@@ -26,19 +29,14 @@ import {wayTo} from '#rules/foe.ts'
 import type {Hero} from '#rules/hero.ts'
 import {forRange} from '#rules/math.ts'
 import {ATTACKS, DT} from '#rules/timings.ts'
+import {fetchUnpacked} from '#worlds/files.ts'
 
 // How high over the enemy's feet its life is shown.
-const OVER_HEAD = 2.65
+const OVER_HEAD = 3.32
 // How much of a friend in the way is left out.
 const THIN = 0.8
 
-export type Page = {
-	// Tells the menu how the open world can be drawn.
-	readonly offer: (styles: readonly Style[]) => Effect.Effect<unknown>
-	readonly room: Room
-	readonly screen: HTMLElement
-	readonly sound: Sound
-}
+export type Page = {readonly room: Room; readonly screen: HTMLElement; readonly sound: Sound}
 
 export type ShowOptions = {
 	readonly drawing: Drawing
@@ -65,13 +63,13 @@ export class Show {
 	private readonly pulse = new Pulse()
 	private request = 0
 	private sight = Option.none<Sight>()
-	private style = ''
+
 	private width = 0
 
 	constructor(coming: ShowOptions) {
 		this.coming = coming
 		this.lens = new Lens(coming.stage.camera)
-		this.crowd = new Crowd({drawing: coming.drawing, place: coming.world.place, world: coming.world.choice})
+		this.crowd = new Crowd({drawing: coming.drawing, place: coming.world.place})
 		this.brush = new Brush({crowd: this.crowd, drawing: coming.drawing, stage: coming.stage})
 		this.hands = new Hands({
 			canvas: coming.stage.canvas,
@@ -97,8 +95,8 @@ export class Show {
 		this.ready = Effect.all(
 			[
 				this.crowd.ready,
-				Effect.map(this.come(coming.world.id).ready, motion => {
-					this.crowd.recording = Option.some(motion)
+				Effect.map(fetchUnpacked(modelUrl), file => {
+					this.model = Option.some(unpack(file))
 				})
 			],
 			{concurrency: 'unbounded', discard: true}
@@ -106,32 +104,15 @@ export class Show {
 	}
 
 	// Another knight, seen as soon as they are dressed.
-	private come(id: number) {
-		const knight = new Knight({
-			drawing: this.coming.drawing,
-			mask: Number.decrement(id),
-			place: this.coming.world.place
-		})
-		MutableHashMap.set(this.knights, id, knight)
-		this.coming.stage.scene.add(knight.root)
-		return knight
-	}
-
-	private knightOf(id: number, body: Body) {
+	private model = Option.none<ReturnType<typeof unpack>>()
+	private knightOf(id: number, model: ReturnType<typeof unpack>) {
 		return pipe(
 			this.knights,
 			MutableHashMap.get(id),
 			Option.getOrElse(() => {
-				const knight = this.come(id)
-				this.coming.run(
-					pipe(
-						knight.ready,
-						Effect.map(() => {
-							knight.prime(body)
-						}),
-						Effect.ignore({log: 'Warn', message: 'A friend could not be drawn'})
-					)
-				)
+				const knight = new Knight(model, this.coming.drawing)
+				MutableHashMap.set(this.knights, id, knight)
+				this.coming.stage.scene.add(knight.root)
 				return knight
 			})
 		)
@@ -162,7 +143,7 @@ export class Show {
 		follow.reset(world.hero.body)
 		this.follow = Option.some(follow)
 		this.sight = Option.some(sight)
-		for (const knight of Array.fromIterable(MutableHashMap.values(this.knights))) knight.prime(world.hero.body)
+
 		this.tick()
 		this.draw(0)
 		document.body.classList.add('on')
@@ -177,7 +158,7 @@ export class Show {
 		const sound: Sound = this.coming.page.sound
 		this.hands.tick(DT)
 		const stick = this.hands.stick()
-		Option.map(Option.all({follow: this.follow, sight: this.sight}), eyes => {
+		Option.map(Option.all({follow: this.follow, model: this.model, sight: this.sight}), eyes => {
 			const body = world.step(eyes.follow.steer(DT, stick.u, stick.v, this.view))
 			const people = [{body, id: world.id}, ...world.friends]
 			this.crowd.move(
@@ -187,11 +168,16 @@ export class Show {
 			)
 			eyes.sight.panel(this.crowd.door(world.view))
 			const fighters = Array.map(people, one => {
-				const knight = this.knightOf(one.id, one.body)
-				// Seats are handed out after the first picture, so mine is not known when a knight comes.
-				knight.wear(one.id === world.id ? Option.none() : Option.some(one.id))
-				const footfalls = knight.step(DT, {blade: this.crowd.blade, body: one.body, foe: world.view}, eyes.sight)
-				return {body: one.body, footfalls, id: one.id, pose: knight.pose} satisfies Fighter
+				const frame = this.knightOf(one.id, eyes.model).step(
+					one.body,
+					this.crowd.edge,
+					one.id === world.id ? 0 : one.id
+				)
+				if (one.id === world.id && one.body.isFighting) {
+					world.hero.duelist.resolve(world.here, frame.pose, this.crowd.edge, world.view.at)
+					world.collect()
+				}
+				return {...frame, body: one.body, id: one.id} satisfies Fighter
 			})
 			eyes.sight.panel(Option.none())
 			for (const told of world.take()) {
@@ -228,11 +214,7 @@ export class Show {
 		const hero: Hero = world.hero
 		const body: Body = hero.body
 		this.fit()
-		const style = Option.getOrElse(this.coming.page.room.choice.style, () => drawing.styles[0]?.id ?? '')
-		if (style !== this.style) {
-			this.style = style
-			drawing.setStyle(style)
-		}
+
 		Option.map(this.follow, follow => {
 			follow.position(dt, this.view)
 		})
@@ -243,6 +225,7 @@ export class Show {
 			hp: hero.duelist.hp / LIFE
 		})
 		this.crowd.update(body.clock, world.view, this.coming.stage.camera)
+		wash(world.collector, world.gateFloor)
 		drawing.frame(dt, body, world.view.at, hero.focus, world.view)
 		drawing.render(dt, body)
 	}
@@ -282,6 +265,7 @@ export class Show {
 		const way = wayTo({x: view.at[0], z: view.at[2]}, body)
 		return {
 			away: this.pointOf(body.x + 1.3 * way.x, body.y, body.z + 1.3 * way.z),
+			canStrike: this.coming.world.foe.action === 'open',
 			foe: this.pointOf(view.at[0], view.at[1] + (view.kind === 'doorman' ? 4.26 : OVER_HEAD), view.at[2]),
 			free: this.coming.world.hero.free,
 			hp: view.hp / view.most,
@@ -299,7 +283,7 @@ export class Show {
 			: Option.some([(1 + at.x) * this.width * 0.5, (1 - at.y) * this.height * 0.5] as const)
 	}
 
-	// Until another world is picked.
+	// Until the next seed.
 	get play() {
 		return Effect.callback<never>(() => {
 			const room: Room = this.coming.page.room
@@ -333,6 +317,9 @@ export class Show {
 	}
 	dispose() {
 		this.hands.dispose()
+		Option.map(this.model, model => {
+			model.geometry.dispose()
+		})
 		MutableHashMap.forEach(this.knights, knight => {
 			knight.dispose()
 		})

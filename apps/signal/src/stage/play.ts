@@ -1,5 +1,5 @@
-// What plays on the page: one open world at a time, until somebody picks another.
-import {Effect, FiberSet, Match, MutableRef, Stream, Struct, pipe} from 'effect'
+// What plays on the page: one open world at a time, until the Collector falls.
+import {Effect, FiberSet, MutableRef, Stream, pipe} from 'effect'
 
 import type {HttpClient} from 'effect/http'
 
@@ -7,6 +7,7 @@ import {Show} from './show.ts'
 import type {Page} from './show.ts'
 import {keepStill, openStage} from './stage.ts'
 
+import {openFoundry} from '#foundry/open.ts'
 import type {World} from '#room/world.ts'
 
 const playWorld = Effect.fnUntraced(function* (page: Page) {
@@ -21,32 +22,10 @@ const playWorld = Effect.fnUntraced(function* (page: Page) {
 		Effect.forkScoped
 	)
 	const stage = yield* openStage(page.screen, world.place)
-	const drawing = yield* Effect.acquireRelease(
-		Match.value(world.choice).pipe(
-			Match.when('foundry', () =>
-				Effect.flatMap(
-					Effect.promise(() => import('#foundry/open.ts')),
-					one => one.openFoundry(stage)
-				)
-			),
-			Match.when('harbour', () =>
-				Effect.flatMap(
-					Effect.promise(() => import('#harbour/open.ts')),
-					one => one.openHarbour(stage)
-				)
-			),
-			Match.when('garden', () =>
-				Effect.flatMap(
-					Effect.promise(() => import('#garden/open.ts')),
-					one => one.openGarden(stage)
-				)
-			),
-			Match.exhaustive
-		),
-		one =>
-			Effect.sync(() => {
-				one.dispose()
-			})
+	const drawing = yield* Effect.acquireRelease(openFoundry(stage), one =>
+		Effect.sync(() => {
+			one.dispose()
+		})
 	)
 	const run = yield* FiberSet.makeRuntime<HttpClient.HttpClient>()
 	const show = yield* Effect.acquireRelease(
@@ -76,14 +55,13 @@ const playWorld = Effect.fnUntraced(function* (page: Page) {
 			keepStill(stage)
 		})
 	)
-	yield* page.offer(drawing.styles)
+
 	yield* pipe(drawing.sharpened, Effect.andThen(show.brushed), Effect.forkScoped)
 	return yield* show.play
 })
 
 export function playWorlds(page: Page) {
 	return page.room.changes().pipe(
-		Stream.map(Struct.get('world')),
 		Stream.changes,
 		Stream.switchMap(() => Stream.fromEffect(Effect.scoped(playWorld(page)))),
 		Stream.runDrain

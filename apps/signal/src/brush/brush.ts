@@ -7,7 +7,6 @@ import type {Object3D} from 'three'
 import {Cards} from './cards.ts'
 import {Fencer} from './fencer.ts'
 import type {Fighter} from './fencer.ts'
-import {Fires} from './fires.ts'
 import {Ink} from './ink.ts'
 import type {Blade, Manner} from './ribbon.ts'
 import {Ribbons} from './ribbons.ts'
@@ -44,7 +43,7 @@ export class Brush {
 	private readonly cards: Cards
 	private readonly eye = new Vector3()
 	private readonly fencers = MutableHashMap.empty<number, Fencer>()
-	private fires = Option.none<Fires>()
+
 	private readonly ink: Ink
 	private manner: Manner = 'hook'
 	private news: readonly Happening[] = []
@@ -56,7 +55,7 @@ export class Brush {
 
 	constructor(options: BrushOptions) {
 		this.options = options
-		this.ink = new Ink(options.drawing.hand, WIND)
+		this.ink = new Ink(WIND)
 		this.cards = new Cards(options.drawing, options.stage.place.ground)
 		this.ribbons = new Ribbons(this.cards)
 		const cards = new Mesh(this.cards.geometry, this.ink.cards)
@@ -79,11 +78,11 @@ export class Brush {
 	}
 
 	// Once 120 times a second, after everybody has moved. `clock` is the one the crowd moves by.
-	step(dt: number, knights: readonly Fighter[], foe: FoeView, clock: number) {
+	step(dt: number, knights: readonly Fighter[], foe: FoeView, _clock: number) {
 		const sickle = sickleOf(this.options.crowd.root, {isDoor: foe.kind === 'doorman'})
 		const strike = this.options.crowd.strike
 		const both = this.meet(knights)
-		this.light()
+
 		for (const one of both) {
 			const own = Array.filter(this.news, happening => happening.by === one.knight.id)
 			one.fencer.arrive(dt, one.knight, own, {foe, sickle, strike})
@@ -92,12 +91,7 @@ export class Brush {
 		strike.step(dt, foe)
 		for (const one of both) one.fencer.cut(one.knight)
 		this.sweep(knights, foe, sickle)
-		for (const fires of Option.toArray(this.fires)) {
-			fires.step(
-				clock,
-				Array.map(knights, knight => knight.body)
-			)
-		}
+
 		for (const one of both) one.fencer.lie(one.knight)
 		this.show(dt)
 	}
@@ -121,15 +115,9 @@ export class Brush {
 		})
 	}
 
-	// The fires of the foundry, once its light is known.
-	private light() {
-		if (this.options.drawing.hand !== 'foundry' || Option.isSome(this.fires)) return
-		this.fires = Option.some(new Fires(this.cards, WIND))
-	}
-
 	private sweep(knights: readonly Fighter[], foe: FoeView, sickle: Option.Option<Blade>) {
 		const isSwept = Array.some(knights, knight => knight.body.isFighting) && isSweeping(foe)
-		if (isSwept) this.manner = foe.attack === 'redLunge' || foe.kind === 'doorman' ? 'red' : 'hook'
+		if (isSwept) this.manner = foe.kind === 'doorman' ? 'red' : 'hook'
 		if (!isSwept && !this.wasSwept) return
 		// The last point is where it struck.
 		for (const blade of Option.toArray(sickle)) this.ribbons.cut(FOE, blade, this.manner)

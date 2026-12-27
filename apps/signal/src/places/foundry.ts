@@ -1,136 +1,105 @@
-import {Array, Number, Option, Schema, pipe} from 'effect'
+import {Array, Number, Option, Tuple, pipe} from 'effect'
 
-import {At, PlaceFields} from './file.ts'
-import file from './foundry.json' with {type: 'json'}
+import {basin} from './basin.ts'
+import {OUTLET, ValleyGround} from './ground.ts'
 
-import {Ground} from '#rules/ground.ts'
+import type {Mover} from '#rules/ground.ts'
 import {Line} from '#rules/line.ts'
+import {clamp, lerp} from '#rules/math.ts'
 import type {Place} from '#rules/place.ts'
 
-// oxlint-disable-next-line effecttsgo/schema-sync -- This file is part of the code, and the rules need it before anything runs.
-const DATA = Schema.decodeUnknownSync(
-	Schema.Struct({
-		...PlaceFields,
-		angle: Schema.Finite,
-		// The edge of everything that carries a foot, as a closed outline.
-		contour: Schema.Array(Schema.Tuple([Schema.Finite, Schema.Finite])),
-		// The cross sections of the road.
-		lane: Schema.Array(Schema.Struct({angle: Schema.Finite, at: At, width: Schema.Finite})),
-		mouth: At
-	})
-)(file)
-const LINE = new Line(DATA.points)
-const EDGES = pipe(
-	DATA.contour,
-	Array.zip([...Array.drop(DATA.contour, 1), ...Array.take(DATA.contour, 1)]),
-	Array.filter(edge => edge[0][1] !== edge[1][1]),
-	Array.map(edge => ({
-		high: Number.max(edge[0][1], edge[1][1]),
-		lean: (edge[1][0] - edge[0][0]) / (edge[1][1] - edge[0][1]),
-		low: Number.min(edge[0][1], edge[1][1]),
-		x: edge[0][0],
-		z: edge[0][1]
-	}))
-)
-
-type Row = {
-	readonly nx: number
-	readonly nz: number
-	readonly wide: number
-	readonly x: number
-	readonly y: number
-	readonly z: number
-}
-
-function rowsOf(from: number, to: number) {
-	return pipe(
-		DATA.lane,
-		Array.drop(from),
-		Array.take(to - from),
-		Array.map(
-			one =>
-				({
-					nx: Math.sin(one.angle),
-					nz: Math.cos(one.angle),
-					wide: one.width,
-					x: one.at[0],
-					y: one.at[1],
-					z: one.at[2]
-				}) satisfies Row
-		)
-	)
-}
-
-// The forecourt and the stairs descend along rows that stand askew to the road.
-const COURT = rowsOf(12, 21)
-const STAIRS = rowsOf(30, 37)
-
-// Between which two rows a point lies, how far from one to the other, and how far beside them.
-function between(rows: readonly Row[], x: number, z: number) {
-	return pipe(
-		rows,
-		Array.zip(Array.drop(rows, 1)),
-		Array.findFirst(pair => {
-			const back = (pair[0].x - x) * pair[0].nx + (pair[0].z - z) * pair[0].nz
-			const ahead = (x - pair[1].x) * pair[1].nx + (z - pair[1].z) * pair[1].nz
-			if (back < 0 || ahead < 0) return Option.none()
-			return Option.some({
-				aside: Math.abs((x - pair[0].x) * pair[0].nz - (z - pair[0].z) * pair[0].nx),
-				from: pair[0],
-				share: back / (back + ahead),
-				to: pair[1]
-			})
-		})
-	)
-}
-
-function stairs(x: number, z: number, level: number) {
-	if (x < 4.2 || z > -27.1 || x > 17 || z < -39.7) return level
-	if (Option.exists(Array.head(STAIRS), row => (row.x - x) * row.nx + (row.z - z) * row.nz < 0)) {
-		return x < 12 ? Number.min(level, -1.24) : level
+const LAST = -52
+export const END = 27
+function section(z: number) {
+	const s = -z
+	return {
+		w: 4 + 2 * clamp((18 - s) / 4) * clamp((s + 6) / 4) + 2 * clamp((s - 30) / 6),
+		x: Math.fround(2.5 - 2.5 * Math.cos(clamp((s - 8) / 31) * Math.PI)),
+		y: clamp((s - 11) * 0.09, 0, 2.07),
+		z
 	}
-	return Option.match(between(STAIRS, x, z), {
-		onNone: () => (x > 11 ? Number.max(0.57, level) : level),
-		onSome: step => {
-			if (step.aside > step.from.wide + 0.66) return level
-			return step.from.y + (step.to.y - step.from.y) * (step.share < 0.5 ? 0.5 : 1) + 0.049
-		}
+}
+export const smiths = Array.map([14, 24, 34], (s, i) => {
+	const side = i === 1 ? -1 : 1
+	const row = section(-s)
+	return {side, x: row.x + side * (row.w - 1.6), y: row.y, z: -s}
+})
+
+export class Causeway extends ValleyGround {
+	constructor(seed: number) {
+		const survey = basin(seed)
+		super(
+			survey,
+			Array.map(smiths, one => Tuple.make(one.x + one.side * 0.4, one.y + 1.84, one.z, 1.56, 1, 1.99, 0, 0, 'smith'))
+		)
+	}
+	private readonly rows = Array.map(Array.range(LAST, END), section)
+	section(z: number) {
+		const n = Math.floor(z)
+		const a = this.rows[n - LAST] ?? section(n)
+		const b = this.rows[Number.increment(n - LAST)] ?? section(Number.increment(n))
+		return {w: lerp(a.w, b.w, z - n), x: lerp(a.x, b.x, z - n), y: lerp(a.y, b.y, z - n), z}
+	}
+	protected override paving(x: number, y: number, z: number, pad: number) {
+		if (z > END || Math.abs(x) > 8) return super.paving(x, y, z, pad)
+		const row = this.section(z)
+		return Math.abs(x - row.x) <= row.w + pad && z >= LAST && row.y <= y ? row.y : -Infinity
+	}
+	override free(mover: Mover, bystanders = this.bystanders) {
+		const free = super.free(mover, bystanders)
+		if (free.z > END || Math.abs(free.x) > 7) return free
+		const z = Number.max(free.z, LAST + 1.95 + mover.radius)
+		const row = this.section(z)
+		const room = row.w - mover.radius - 0.18
+		return {...free, x: clamp(free.x, row.x - room, row.x + room), z}
+	}
+}
+function build(seed: number) {
+	const ground = new Causeway(seed)
+	const route = Array.map(ground.survey.route, p =>
+		Tuple.make(p.x - ground.survey.gate.x, p.y - ground.survey.gate.y, p.z - ground.survey.gate.z + OUTLET)
+	)
+	const tail = Array.map(Array.range(0, OUTLET - LAST), i => {
+		const row = section(OUTLET - i)
+		return Tuple.make(row.x, row.y, row.z)
 	})
+	const line = new Line([...route, ...tail])
+	const start = line.place(7)
+	return {
+		ground,
+		isRoad: true,
+		lens: {
+			angle: 0,
+			gate: line.long + 20,
+			mouth: [5, 2, -52],
+			narrow: Option.none(),
+			pull: 0,
+			seeksFrom: line.long - 20,
+			seeksTo: line.long - 13
+		},
+		line,
+		site: {
+			at: [6.42, 2.07, -41.07],
+			from: line.long - 20,
+			gap: 6.4,
+			isLevel: (y: number) => y > 1.8,
+			to: Number.increment(line.long),
+			yaw: 0
+		},
+		start: [...start, line.angle(7), -0.14]
+	} satisfies Place
 }
 
-function treads(x: number, z: number, level: number) {
+// Waiting, predictive play and a reconnect often ask for one seed in quick succession.
+const recent = {place: Option.none<ReturnType<typeof build>>()}
+export function foundry(seed: number) {
 	return pipe(
-		z < -11 && z > -26 && x < 4.1 ? between(COURT, x, z) : Option.none(),
-		Option.filter(step => step.aside < step.from.wide + 0.41),
-		Option.match({
-			onNone: () => stairs(x, z, level),
-			onSome: step => step.from.y + (step.to.y - step.from.y) * step.share + 0.01
+		recent.place,
+		Option.filter(p => p.ground.survey.seed === seed),
+		Option.getOrElse(() => {
+			const place = build(seed)
+			recent.place = Option.some(place)
+			return place
 		})
 	)
 }
-
-// The foundry: one road past the furnace, down to the forecourt where the enemy waits, and up the stairs to the gate.
-export const FOUNDRY = {
-	ground: new Ground(
-		DATA.slabs,
-		Option.some({
-			inside: (x, z) =>
-				Array.countBy(EDGES, edge => z >= edge.low && z < edge.high && x < edge.x + (z - edge.z) * edge.lean) % 2 === 1,
-			line: LINE,
-			treads
-		})
-	),
-	isRoad: true,
-	lens: {
-		angle: DATA.angle,
-		gate: LINE.startOf(38),
-		mouth: DATA.mouth,
-		narrow: Option.none(),
-		pull: 0,
-		seeksFrom: 14,
-		seeksTo: 22.8
-	},
-	line: LINE,
-	site: {at: LINE.place(24.17, 0.29), from: 22.84, gap: 7.47, isLevel: y => y < -0.54, to: 32.3, yaw: -2.09},
-	start: DATA.start
-} satisfies Place

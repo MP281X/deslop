@@ -1,47 +1,26 @@
-// The same performances as the knight, retimed for the mass of the gate. Pose the iron first:
-// both hands follow its two handles. The slack goes into the chains, never through the door.
+// The torso follows the weight of the gate. Both fists stay on the handles.
 import {Function, Number, Option, Tuple} from 'effect'
 
+import data from './kiln.json' with {type: 'json'}
 import {Tread} from './reaper-tread.ts'
 import {BACK, HALVES, HEAD, HEM, KNOT, PELVIS, Skeleton, TOOL} from './skeleton.ts'
-import {X, angles, basis, bent, fraction, minus, mix, plus, within} from './vectors.ts'
+import {X, angles, basis, bent, minus, mix, plus, within} from './vectors.ts'
 import type {Frame} from './vectors.ts'
 
-import {PART} from '#hero/row.ts'
-import type {Clip, Motion} from '#hero/row.ts'
-import type {AttackKey, FoeView} from '#rules/body.ts'
+import type {FoeView} from '#rules/body.ts'
 import {clamp, forRange, lerp, soft, wrap} from '#rules/math.ts'
 import type {Vec3} from '#rules/math.ts'
 import {ATTACKS} from '#rules/timings.ts'
 
-const HIGH: Swing = {clip: 'heavy', land: [0.1, 1.31, 1.19], lift: [-0.25, 3.54, 1.19], roll: -0.23, turn: 0}
-const FLAT: Swing = {clip: 'cut1', land: [0.68, 0.94, 1.21], lift: [-0.68, 1.15, 1.19], roll: 1.55, turn: 1.58}
-const PRESS: Swing = {clip: 'counter', land: [0.03, 1.51, 1.46], lift: [-0.19, 1.73, 1.12], roll: 0.16, turn: 0}
-const SCORES: Readonly<Record<AttackKey, Swing>> = {
-	arm: {...FLAT, clip: 'cut0'},
-	crush: {...HIGH, lift: [0.6, 3.79, 1.14], roll: 0.82},
-	drop: {...HIGH, clip: 'jump', lift: [0, 2.4, 1.18], roll: 0},
-	hook: {...PRESS, clip: 'cut1'},
-	hookSweep: FLAT,
-	jab: PRESS,
-	late: {...HIGH, roll: -0.72},
-	overhead: HIGH,
-	redLunge: PRESS,
-	shove: PRESS,
-	slam: HIGH,
-	slide: {...PRESS, clip: 'forward', land: [0, 1.34, 2.13], lift: [0.36, 1.51, 1.12]},
-	sweep: FLAT
-}
-
-type Swing = {
-	readonly clip: Clip
-	readonly land: Vec3
-	readonly lift: Vec3
-	readonly roll: number
-	readonly turn: number
+function endpoints(attack: FoeView['attack']) {
+	const key = attack === 'hookSweep' || attack === 'overhead' || attack === 'redLunge' ? 'slam' : attack
+	const [a = [], b = []] = data.scores[key]
+	const [x = 0, y = 0, z = 0, roll = 0] = a
+	const [u = 0, v = 0, w = 0, turn = 0] = b
+	return {land: Tuple.make(u, v, w), lift: Tuple.make(x, y, z), roll, turn}
 }
 function scoreOf(foe: FoeView) {
-	const swing = SCORES[foe.attack]
+	const swing = endpoints(foe.attack)
 	const p = Option.getOrElse(foe.progress, Function.constant(0))
 	const isWarn = foe.action === 'warn'
 	const isStrike = foe.action === 'strike'
@@ -53,9 +32,9 @@ function scoreOf(foe: FoeView) {
 	const contact = ATTACKS[foe.attack].active
 	const hit = isStrike ? soft(p, 0, (0.46 * contact) / (contact + 0.54)) : 0
 	const cast = soft(warn, delayed ? 0.91 : 0.84, 1) * 0.52 + hit * 0.48
-	const progress = 0.42 * wind + 0.32 * cast + recovery * 0.26
+
 	const open = foe.action === 'stagger' || foe.action === 'deflect' ? 1 : 0
-	return {cast, fall: foe.action === 'fall' ? p : 0, open, progress, swing, wind: wind * (1 - recovery)}
+	return {cast, fall: foe.action === 'fall' ? p : 0, open, swing, wind: wind * (1 - recovery)}
 }
 
 function doorOf(foe: FoeView, body: Frame, score: ReturnType<typeof scoreOf>) {
@@ -121,16 +100,14 @@ export class Doorman {
 		this.plant = []
 	}
 
-	pose(clock: number, foe: FoeView, _age: number, motion: Motion) {
+	pose(clock: number, foe: FoeView, _age: number) {
 		const score = scoreOf(foe)
 
-		const base = motion.sample('idle', fraction(clock / 3.8))
-		if (score.wind > 0) base.blend(motion.sample(score.swing.clip, score.progress), clamp(score.wind * 1.6))
-		if (score.open > 0) base.blend(motion.sample('hurt', 0.66), 0.83)
-		if (score.fall > 0) base.blend(motion.sample('kneel', score.fall), soft(score.fall, 0, 0.17))
-		const hips = base.vec(PART.hips)
-		const chest = base.vec(PART.chest)
-		const head = base.vec(PART.head)
+		const breath = Math.sin(clock * 1.71)
+		const weight = score.wind * (1 - 2 * score.cast)
+		const hips: Vec3 = [-0.09 * weight, 1 + 0.021 * breath - 0.15 * score.cast, 0.12 * score.cast]
+		const chest: Vec3 = [-0.31 * weight, -0.45 * weight + 0.025 * breath, 0.16 * weight]
+		const head: Vec3 = [0.12 * weight, -0.11 + 0.18 * weight, 0.08 * breath]
 		const leap = foe.attack === 'drop' ? score.wind * (1 - score.cast) * 1.12 : 0
 		const low = 0.31 * score.open + 0.42 * score.fall
 		const pivot: Vec3 = [
@@ -140,7 +117,7 @@ export class Doorman {
 		]
 		const trunk = angles(pivot, chest[0] * 0.78, clamp(chest[1] * 0.54 + low, -0.27, 0.385), chest[2] * 0.59)
 		const rig: Skeleton = this.rig
-		rig.put(PELVIS, angles(pivot, ...base.vec(PART.pelvis)))
+		rig.put(PELVIS, angles(pivot, 0.14 * weight))
 		rig.put(BACK, trunk)
 		rig.put(HEM, angles(plus(pivot, [0, score.fall * 0.31, 0]), 0.52 * chest[0], 0.18 + low, -0.21 * chest[2]))
 		const neck = within(trunk, 0, 1.498, 0.031)

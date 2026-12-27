@@ -1,9 +1,4 @@
 // One hand for everything drawn: cards and the strips behind a blade are one program, so the first swing needs no new one.
-import type {Drawing} from '#stage/drawing.ts'
-
-// Which of the three ways of putting ink on paper a world's fragments take.
-const HANDS = {foundry: 0, garden: 2, harbour: 1}
-
 export const VERTEX = `
 in vec4 aA, aB, aC, aD, aE, aF, aG, aH, aI, aJ, aT;
 in vec2 aQ;
@@ -105,8 +100,7 @@ void main() {
 	gl_Position = vec4(c.xy, k.z / k.w * c.w, c.w);
 }`
 
-export function fragmentOf(hand: Drawing['hand']) {
-	return `
+export const FRAGMENT = `
 precision highp sampler2DArray;
 in vec2 vQ;
 in vec4 vA, vAb, vKey, vAmb, vTint, vHow;
@@ -115,7 +109,7 @@ out vec4 outColor;
 uniform sampler2DArray uArt;
 uniform sampler2D uPal, uGrain;
 uniform float uSheet;
-const int hand = ${HANDS[hand]};
+
 vec3 tone(float i) {
 	vec4 P = texelFetch(uPal, ivec2(int(vKey.w + .5) * 6 + int(i), 0), 0);
 	float k = i < 1.5 ? .10 : i < 2.5 ? .50 : 1.12;
@@ -124,16 +118,12 @@ vec3 tone(float i) {
 }
 void main() {
 	vec2 w2 = fwidth(vQ);
-	vec4 g = texture(uGrain, vQ * .6 + vAmb.w * 7.);
 	vec4 o = vA, b = vAb;
 	vec2 q = vQ;
-	if (hand == 1) q += (g.gb - .5) * .035; else if (hand == 2) q += (g.gb - .5) * .07 * (.4 + vHow.z);
 	if (any(lessThan(q, b.xy)) || any(greaterThan(q, b.zw))) discard;
 	float px = max(w2.x, w2.y) * o.z, lod = clamp(log2(max(px, 1e-3)), 0., 2.5), sharp = clamp(px / 12., .03, .5);
 	vec2 uv = vec2(o.x + q.x * o.z, o.y - q.y * o.z) / uSheet;
 	float shape = textureLod(uArt, vec3(uv, 0.), lod).r, n = textureLod(uArt, vec3(uv, 2.), lod).r * 5., line = textureLod(uArt, vec3(uv, 1.), lod).r, streak = texture(uGrain, vec2(vQ.x * .22 + vAmb.w, vQ.y * 1.9)).a, aa = min(sharp, max(.03, fwidth(shape) * .8)), al = min(sharp, max(.03, fwidth(line) * .8));
-	// a dry brush lets the paper through
-	if (hand == 1) shape -= .26 * smoothstep(.52, .95, streak);
 	float a = smoothstep(.5 - aa, .5 + aa, shape);
 	if (a < .02) discard;
 	// hot things cool down through the tones
@@ -146,14 +136,8 @@ void main() {
 	float i = floor(n), te = clamp(fwidth(n), .04, .5);
 	vec3 c = mix(tone(i), tone(min(i + 1., 5.)), smoothstep(.5 - te, .5 + te, n - i));
 	c = mix(c, tone(0.), smoothstep(.5 - al, .5 + al, line));
-	if (hand == 0) c *= .93 + .14 * streak;
-	else if (hand == 2) {
-		float rim = 1. - smoothstep(.52, .80, shape);
-		c = mix(c, c * vec3(.55, .42, .55), rim * .75) * (.92 + .16 * g.r);
-		a *= .80 + .20 * max(rim, line);
-	}
-	// what lies on the floor lets the floor through
+	c*=.93+.14*streak;
+// what lies on the floor lets the floor through
 	if (vHow.w > .5) a *= .82;
 	outColor = vec4(c * a, a);
 }`
-}

@@ -4,8 +4,8 @@ import {Array, HashSet, Number, Option, Tuple, pipe} from 'effect'
 import {RESTING} from './body.ts'
 import type {Act, ActKind, Passage} from './body.ts'
 import {Dash} from './dash.ts'
+import {STEP_UP} from './ground.ts'
 import type {Ground} from './ground.ts'
-import type {Line} from './line.ts'
 import {clamp, damp, wrap} from './math.ts'
 import type {Vec3} from './math.ts'
 import type {Place} from './place.ts'
@@ -14,6 +14,7 @@ import {DT, HEAVY, KO} from './timings.ts'
 // Seconds a cut on the way takes, and a dash with its landing.
 const CUT = 0.4
 const DASH = 0.34
+const PLUNGE = 0.52
 const NO_SWING = {isHeavy: false, isHeld: false, left: 0, total: 0}
 // Only here does a road carry somebody who comes back from a fall.
 const FIRM = HashSet.make('apron', 'bridge', 'forge', 'join', 'steps')
@@ -60,7 +61,7 @@ export class Walker {
 	private jumps = 0
 	private isHolding = false
 	private kind: ActKind = 'idle'
-	private readonly line: Line
+
 	private lies = 0
 	private lost = 0
 	private readonly isRoad: boolean
@@ -73,7 +74,7 @@ export class Walker {
 
 	constructor(place: Place) {
 		this.ground = place.ground
-		this.line = place.line
+
 		this.isRoad = place.isRoad
 		this.safe = place.start
 		this.warp(place.start)
@@ -217,11 +218,12 @@ export class Walker {
 	}
 
 	// The last span fell away. The next sound footing is on the approach, outside the broken grid.
-	plunge() {
-		this.safe = [22.8, 1.04, -56.6, 0.09, -0.098]
+	plunge(id: number) {
+		const seat = Number.decrement(id)
+		this.safe = [((seat % 4) - 1.5) * 1.28, 0, 4.12 + Math.floor(seat / 4) * 1.24, 0, -0.098]
 		this.deck = Option.none()
 		this.passage = Option.some('lost')
-		this.lost = 0.32
+		this.lost = PLUNGE
 		this.kind = 'lost'
 		this.still()
 	}
@@ -272,6 +274,17 @@ export class Walker {
 		this.jumps -= DT
 	}
 
+	private slide(free: {x: number; z: number}) {
+		const holds = (x: number, z: number) =>
+			Math.abs(this.ground.under(x, this.y + STEP_UP, z, 0.06).level - this.y) < 0.4
+		if (!holds(free.x, free.z)) {
+			if (holds(free.x, this.z)) {
+				return {x: free.x, z: this.z}
+			}
+			return {x: this.x, z: holds(this.x, free.z) ? free.z : this.z}
+		}
+		return free
+	}
 	private run(steer: Steer) {
 		const cos = Math.cos(steer.turn)
 		const sin = Math.sin(steer.turn)
@@ -289,7 +302,7 @@ export class Walker {
 				this.dz = damp(this.dz, Math.cos(wish) * wanted, rate, DT)
 			}
 		}
-		const free = this.ground.free({
+		const proposed = this.ground.free({
 			isAirborne: this.air > 0,
 			isBeyond: this.beyond > 0,
 			radius: 0.451,
@@ -298,6 +311,7 @@ export class Walker {
 			z: this.z + this.dz * DT
 		})
 		// Pressing into a wall is not running: only what is left along it moves the legs.
+		const free = this.air === 0 && Option.isSome(this.deck) ? this.slide(proposed) : proposed
 		const dx = (free.x - this.x) / DT
 		const dz = (free.z - this.z) / DT
 		this.x = free.x
@@ -306,7 +320,7 @@ export class Walker {
 			this.dx = dx
 			this.dz = dz
 		}
-		if (this.cool <= 0) Option.map(free.burn, way => this.burn(way))
+		if (this.cool <= 0) Option.map(proposed.burn, way => this.burn(way))
 	}
 
 	private burn(way: readonly [number, number]) {
@@ -343,7 +357,7 @@ export class Walker {
 	}
 
 	private settle() {
-		const floor = this.ground.under(this.x, this.y + 0.335, this.z, 0.103)
+		const floor = this.ground.under(this.x, this.y + STEP_UP, this.z, 0.103)
 		if (Option.isSome(this.deck) && this.y - floor.level < 0.41 && this.dy <= 0) {
 			this.y = floor.level
 			this.deck = floor.kind
@@ -390,7 +404,6 @@ export class Walker {
 		if (
 			!(this.isRoad
 				? Option.exists(this.deck, kind => HashSet.has(FIRM, kind)) &&
-					this.y < 1.6 &&
 					this.ground.isInside(this.x + 0.69, this.z) &&
 					this.ground.isInside(this.x - 0.69, this.z) &&
 					this.ground.isInside(this.x, this.z + 0.69) &&
@@ -406,10 +419,10 @@ export class Walker {
 	// Without a floor somebody drops just below the edge and turns to ink there.
 	private vanish(level: number) {
 		if (!this.isRoad) return
-		const lip = this.line.place(this.line.closest(this.x, this.z).along)[1]
+		const lip = this.safe[1]
 		const isFlying = Option.isNone(this.deck)
 		this.unheld = isFlying && level === -Infinity && this.air > 0.025 ? this.unheld + DT : 0
-		if (!isFlying || (this.y >= lip - 0.35 && this.unheld <= 0.316 && this.y >= -2.08)) return
+		if (!isFlying || (this.y >= lip - 0.35 && this.unheld <= 0.316)) return
 		this.y = Number.max(lip - 0.56, this.y)
 		this.passage = Option.some('lost')
 		this.lost = 0.158
@@ -443,6 +456,9 @@ export class Walker {
 				x: Math.sin(this.yaw),
 				z: Math.cos(this.yaw)
 			} satisfies Act
+		}
+		if (this.kind === 'lost') {
+			return {...RESTING, kind: 'lost', left: this.lost, since: PLUNGE - this.lost, total: PLUNGE} satisfies Act
 		}
 		if (this.kind === 'ko') {
 			return {...RESTING, kind: 'ko', left: this.lies, since: KO.lies - this.lies, total: KO.lies} satisfies Act

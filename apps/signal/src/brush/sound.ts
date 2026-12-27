@@ -5,9 +5,9 @@ import type {Fighter} from './fencer.ts'
 import {openStudio, speak} from './voices.ts'
 import type {Say, Studio, VoiceName} from './voices.ts'
 
-import type {Footfall} from '#hero/pose.ts'
 import type {FoeView, Happening, Sign} from '#rules/body.ts'
 import type {Vec3} from '#rules/math.ts'
+import type {Footfall} from '#rules/pose.ts'
 
 const PLAIN: Say = {arrives: 0, isHeavy: false, weight: 0}
 // Metres at which a sound is half as loud, and where it is gone.
@@ -19,8 +19,10 @@ export class Sound {
 	private ears: Vec3 = [0, 0, 0]
 	// When each knight's foot was last heard.
 	private readonly feet = MutableHashMap.empty<number, number>()
+	private bound = false
 	private sign = Option.none<Sign>()
-	private studio = Option.none<Studio & {readonly context: AudioContext}>()
+	at = 0
+	studio = Option.none<Studio & {readonly context: AudioContext | OfflineAudioContext}>()
 
 	// Builds everything before a thumb can land; the first touch then only wakes it. Call it at both.
 	unlock() {
@@ -36,11 +38,18 @@ export class Sound {
 	private say(name: VoiceName, share: number, say: Say = PLAIN) {
 		if (share <= 0) return
 		// Nothing is saved up for the first touch.
-		for (const studio of Option.toArray(Option.filter(this.studio, one => one.context.state === 'running'))) {
+		for (const studio of Option.toArray(
+			Option.filter(this.studio, one => one.context.state === 'running' || one.context instanceof OfflineAudioContext)
+		)) {
 			const gain = studio.context.createGain()
 			gain.gain.value = share
 			gain.connect(studio.out)
-			speak({...studio, out: gain}, name, studio.context.currentTime + 0.001, say)
+			speak(
+				{...studio, out: gain},
+				name,
+				(studio.context instanceof OfflineAudioContext ? this.at : studio.context.currentTime) + 0.001,
+				say
+			)
 		}
 	}
 
@@ -75,7 +84,8 @@ export class Sound {
 				this.say('hurt', share)
 			}),
 			Match.tag('Landed', one => {
-				this.say(one.isHeavy ? 'heavy' : 'landed', share)
+				const weight = one.isHeavy ? 'heavy' : 'landed'
+				this.say(one.damage >= 150 ? 'snap' : weight, one.damage >= 150 ? 1 : share)
 			}),
 			Match.tag('Missed', () => {
 				this.say('missed', share)
@@ -92,18 +102,27 @@ export class Sound {
 
 	// Feet and warnings, after every step. `mine` is the id of my own knight.
 	step(knights: readonly Fighter[], mine: number, foe: FoeView) {
+		this.listen(foe)
 		const me = Array.findFirst(knights, knight => knight.id === mine)
 		for (const knight of Option.toArray(me)) this.ears = [knight.body.x, knight.body.y, knight.body.z]
-		for (const knight of knights) {
-			for (const footfall of knight.footfalls) {
-				this.tread(footfall, knight, knight.id === mine ? 1 : this.shareAt(footfall.at))
-			}
-		}
+		this.steps(knights, mine)
 		const isFighting = Option.exists(me, knight => knight.body.isFighting)
 		for (const sign of Option.toArray(foe.sign)) {
 			if (!Option.contains(this.sign, sign)) this.say(sign, isFighting ? 1 : this.shareAt(foe.at))
 		}
 		this.sign = foe.sign
+	}
+	private listen(foe: FoeView) {
+		const binds = foe.kind === 'reaper' && foe.action === 'strike' && foe.stop > 0.15
+		if (binds && !this.bound) this.say('strain', 0.87)
+		this.bound = binds
+	}
+	private steps(knights: readonly Fighter[], mine: number) {
+		for (const knight of knights) {
+			for (const footfall of knight.footfalls) {
+				this.tread(footfall, knight, knight.id === mine ? 1 : this.shareAt(footfall.at))
+			}
+		}
 	}
 
 	private tread(footfall: Footfall, knight: Fighter, share: number) {
