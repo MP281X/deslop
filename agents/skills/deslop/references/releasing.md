@@ -7,7 +7,7 @@ Actions use major tags (e.g. `actions/checkout@v7`), never commits; `setup-vp` p
 
 ## Pull requests
 
-Push restacked branches together so the stack tip has every lower head. If a stack splits or loses its tip, `gh run rerun <run>` on each new tip before merging. PR edits never trigger Verify: after changing base branch, push a commit or reopen the PR.
+PR edits never trigger Verify: after changing base branch, push a commit or reopen the PR.
 
 ## A new app
 
