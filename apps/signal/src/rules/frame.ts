@@ -37,6 +37,9 @@ const KINDS = [
 	'dashend',
 	'cutend',
 	'fallcut',
+	'hook',
+	'bite',
+	'letgo',
 	'stagger',
 	'critend',
 	'deep'

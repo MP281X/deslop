@@ -35,7 +35,7 @@ export class Tape {
 		const from = this.cursor
 		this.cursor = from + values.length
 		if (this.loads) values.set(this.page.subarray(from, this.cursor))
-		else this.page.set(values, from)
+		else if (this.cursor <= this.page.length) this.page.set(values, from)
 	}
 
 	vec(value: Vec) {

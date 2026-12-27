@@ -1,8 +1,10 @@
 // What one friend asked, step by step, and how it travels.
-import {Array, Number, Option} from 'effect'
+import {Array, Function, Number, Option} from 'effect'
 
 import {Reader, Writer} from './bytes.ts'
-import {ENEMIES, HZ, WAIT, Word, gestureOfLock, lockOfGesture, wordOfGesture} from './wire.ts'
+import {isFiniteNumber} from './math.ts'
+import {Vec} from './vector.ts'
+import {HZ, WAIT, Word, gestureOfLock, hooksRoof, isGesture, lockOfGesture, wordOfGesture} from './wire.ts'
 import type {ActorInput} from './wire.ts'
 
 // What a packet of a phone begins with.
@@ -11,14 +13,30 @@ const KIND = 1
 const WHOLE = 5
 // Steps that are remembered: twenty seconds.
 const KEPT = 2400
-const NOTHING = {gesture: 0, stick: 0} as const
-const LONGEST = 5 + WAIT * 7
+// Bytes of the longest gesture, a hook onto a roof.
+const GESTURE = 16
+const NOTHING: Asked = {gesture: 0, stick: 0, to: new Vec()}
+const LONGEST = 5 + WAIT * (3 + GESTURE)
 // How far ahead of the server's clock a phone may be.
 const AHEAD = HZ / 2
 
 export const CHANGES = 3
 
-export type Asked = {readonly gesture: number; readonly stick: number}
+// Where a hook is to bring him counts only with a roof.
+export type Asked = {readonly gesture: number; readonly stick: number; readonly to: Vec}
+
+export function writeGesture(writer: Writer, asked: Asked) {
+	writer.u32(asked.gesture)
+	if (!hooksRoof(asked.gesture)) return
+	writer.f32(asked.to.x)
+	writer.f32(asked.to.y)
+	writer.f32(asked.to.z)
+}
+
+export function readGesture(reader: Reader) {
+	const gesture = reader.u32()
+	return {gesture, to: hooksRoof(gesture) ? new Vec(reader.f32(), reader.f32(), reader.f32()) : NOTHING.to}
+}
 
 // A step is written once, however often it arrives, and in any order.
 export class Commands {
@@ -30,6 +48,7 @@ export class Commands {
 	private past = 0
 	private readonly sticks = new Uint16Array(KEPT)
 	private readonly tags = new Uint32Array(KEPT)
+	private readonly tos: Vec[] = Array.makeBy(KEPT, Function.constant(NOTHING.to))
 
 	has(tick: number) {
 		return tick > 0 && this.tags[tick % KEPT] === tick
@@ -37,12 +56,17 @@ export class Commands {
 
 	asked(tick: number) {
 		if (!this.has(tick)) return NOTHING
-		return {gesture: this.gestures[tick % KEPT] ?? 0, stick: this.sticks[tick % KEPT] ?? 0}
+		return {
+			gesture: this.gestures[tick % KEPT] ?? 0,
+			stick: this.sticks[tick % KEPT] ?? 0,
+			to: this.tos[tick % KEPT] ?? NOTHING.to
+		}
 	}
 
 	put(tick: number, asked: Asked) {
 		this.gestures[tick % KEPT] = asked.gesture
 		this.sticks[tick % KEPT] = asked.stick
+		this.tos[tick % KEPT] = hooksRoof(asked.gesture) ? new Vec().set(asked.to) : NOTHING.to
 		this.tags[tick % KEPT] = tick
 		this.last = Number.max(this.last, tick)
 	}
@@ -51,6 +75,7 @@ export class Commands {
 		const asked = this.asked(tick)
 		out.steer(asked.stick)
 		out.ask(asked.gesture)
+		out.to.set(asked.to)
 		return this.has(tick)
 	}
 
@@ -68,7 +93,7 @@ export class Commands {
 			if (asks || asked.stick !== before.stick || lock !== before.lock) {
 				writer.u8(nth + (asks ? WHOLE : lock) * 32)
 				writer.u16(asked.stick)
-				if (asks) writer.u32(asked.gesture)
+				if (asks) writeGesture(writer, asked)
 				before.lock = lock
 				before.stick = asked.stick
 			}
@@ -91,16 +116,18 @@ export class Commands {
 		const now = {lock: 0, stick: 0}
 		const count = Number.min(WAIT, end)
 		const steps = Array.makeBy(count, nth => {
-			if (reader.over || reader.peek % 32 !== nth) return {gesture: gestureOfLock(now.lock), stick: now.stick}
+			if (reader.over || reader.peek % 32 !== nth) {
+				return {gesture: gestureOfLock(now.lock), stick: now.stick, to: NOTHING.to}
+			}
 			const edge = Math.floor(reader.u8() / 32)
 			now.stick = reader.u16()
-			const gesture = edge === WHOLE ? reader.u32() : gestureOfLock(edge)
-			now.lock = lockOfGesture(gesture)
-			return {gesture, stick: now.stick}
+			const asked = edge === WHOLE ? readGesture(reader) : {gesture: gestureOfLock(edge), to: NOTHING.to}
+			now.lock = lockOfGesture(asked.gesture)
+			return {...asked, stick: now.stick}
 		})
 		const isPossible = Array.every(
 			steps,
-			asked => lockOfGesture(asked.gesture) <= ENEMIES && wordOfGesture(asked.gesture) <= Word.Jump
+			asked => isGesture(asked.gesture) && isFiniteNumber(asked.to.x + asked.to.y + asked.to.z)
 		)
 		if (!reader.complete || !isPossible) return Option.none<boolean>()
 		this.heard = end
@@ -126,13 +153,13 @@ export type Change = Asked & {readonly slot: number; readonly tick: number}
 
 // What some have just asked, for the others, before the steps it is for are over.
 export function writeChanges(changes: readonly Change[]) {
-	const writer = new Writer(Number.increment(changes.length * 11))
+	const writer = new Writer(Number.increment(changes.length * (7 + GESTURE)))
 	writer.u8(CHANGES)
 	for (const change of changes) {
 		writer.u8(change.slot)
 		writer.u32(change.tick)
 		writer.u16(change.stick)
-		writer.u32(change.gesture)
+		writeGesture(writer, change)
 	}
 	return writer.bytes
 }
@@ -144,6 +171,7 @@ export function readChanges(bytes: Uint8Array, commands: readonly Commands[]) {
 		const slot = reader.u8()
 		const tick = reader.u32()
 		const stick = reader.u16()
-		commands[slot]?.put(tick, {gesture: reader.u32(), stick})
+		const asked = readGesture(reader)
+		commands[slot]?.put(tick, {...asked, stick})
 	}
 }

@@ -108,6 +108,10 @@ class Span {
 	}
 
 	write(out: Vec, time: number) {
+		if (this.time === 0) {
+			out.set(this.from)
+			return
+		}
 		const u = clamp((time - this.start) / this.time)
 		const u2 = u * u
 		const u3 = u2 * u

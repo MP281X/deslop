@@ -255,7 +255,7 @@ export class Game {
 		const before: number = this.m.events.head
 		Array.forEach(inputs, (input, slot) => {
 			if (this.m.on[slot] !== 1) return
-			if (input.word === clamp(input.word, Word.Cut, Word.Heavy)) this.keepBusy(slot)
+			if (input.word === clamp(input.word, Word.Cut, Word.Heavy) || input.word === Word.Hook) this.keepBusy(slot)
 			this.m.hear(slot, input)
 		})
 		this.m.step()

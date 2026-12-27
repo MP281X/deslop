@@ -349,6 +349,7 @@ export class Bearing {
 		this.wish.chest.y -= breath * 1.1 * RAD * deep
 		this.wish.grip.y += breath * 0.007 * deep
 		this.wish.blade.y += exactSin(this.body.time * 1.75 - 0.5) * 0.8 * RAD
+		if (this.body.act.flies) this.body.hook.trunk(this.wish)
 	}
 
 	// Another move begins from where he is; the weapon is taken over from where it really is.

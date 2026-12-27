@@ -4,9 +4,12 @@ import {Array, Number} from 'effect'
 import {exactAtan2, exactCos, exactHypot, exactSin} from './exact.ts'
 import {clamp} from './math.ts'
 import type {Tape} from './tape.ts'
+import {Vec} from './vector.ts'
 
 const BYTE = 256
 const SHORT = 65_536
+// A top has as many.
+const EDGES = 4
 export const HZ = 120
 export const FRIENDS = 32
 export const ENEMIES = 4
@@ -26,11 +29,13 @@ export const Word = {
 	Dodge: 6,
 	Drop: 8,
 	Heavy: 4,
+	Hook: 10,
 	Jump: 9,
 	Let: 7,
 	None: 0,
 	Parry: 5,
-	Touch: 1
+	Touch: 1,
+	Unhook: 11
 } as const
 
 function signed(value: number, size: number) {
@@ -58,11 +63,32 @@ export function wordOfGesture(gesture: number) {
 	return Math.floor(gesture / FLAGS) % 16
 }
 
-// The same lock with nothing asked, as its byte and as a gesture.
 export function lockOfGesture(gesture: number) {
 	return Math.floor(gesture / LOCK)
 }
 
+// What a hook is thrown at, in its last byte: an enemy's slot, or which edge of a roof. A roof needs its place too.
+function targetOf(gesture: number) {
+	return gesture % BYTE
+}
+
+export function hooksRoof(gesture: number) {
+	return wordOfGesture(gesture) === Word.Hook && targetOf(gesture) < EDGES
+}
+
+// Somebody could have asked for it.
+export function isGesture(gesture: number) {
+	const target = targetOf(gesture)
+	return (
+		lockOfGesture(gesture) <= ENEMIES &&
+		wordOfGesture(gesture) <= Word.Unhook &&
+		(wordOfGesture(gesture) !== Word.Hook ||
+			hooksRoof(gesture) ||
+			target === clamp(target, FRIENDS, Number.decrement(ACTORS)))
+	)
+}
+
+// The same lock with nothing asked.
 export function gestureOfLock(lock: number) {
 	return lock * LOCK
 }
@@ -71,7 +97,11 @@ export function gestureOfLock(lock: number) {
 export class ActorInput {
 	held = 0
 	lock = -1
+	// Of a hook: which edge of a roof and where he comes down on it, or the enemy's slot.
+	side = 0
+	readonly to = new Vec()
 	way = 0
+	who = -1
 	word = 0
 	x = 0
 	z = 0
@@ -84,6 +114,9 @@ export class ActorInput {
 	keep(tape: Tape) {
 		this.held = tape.num(this.held)
 		this.lock = tape.num(this.lock)
+		this.side = tape.num(this.side)
+		tape.vec(this.to)
+		this.who = tape.num(this.who)
 		this.way = tape.num(this.way)
 		this.word = tape.num(this.word)
 		this.x = tape.num(this.x)
@@ -106,6 +139,9 @@ export class ActorInput {
 		this.way = from.way
 		this.held = from.held
 		this.lock = from.lock
+		this.side = from.side
+		this.to.set(from.to)
+		this.who = from.who
 	}
 
 	// The stick as it travels, a byte each way.
@@ -114,10 +150,19 @@ export class ActorInput {
 	}
 
 	get gesture() {
-		const lock =
-			this.lock === clamp(this.lock, FRIENDS, Number.decrement(ACTORS)) ? Number.increment(this.lock - FRIENDS) : 0
-		const way = unsigned(Number.round(shortAngle(this.way), 0), SHORT)
-		return lock * LOCK + (this.word % 16) * FLAGS + way * BYTE + clamp(Number.round(this.held / 4, 0), 0, 255)
+		return this.locked * LOCK + (this.word % 16) * FLAGS + (this.word === Word.Hook ? this.target : this.press)
+	}
+
+	private get locked() {
+		return this.lock === clamp(this.lock, FRIENDS, Number.decrement(ACTORS)) ? Number.increment(this.lock - FRIENDS) : 0
+	}
+
+	private get target() {
+		return this.who < 0 ? this.side : this.who
+	}
+
+	private get press() {
+		return unsigned(Number.round(shortAngle(this.way), 0), SHORT) * BYTE + clamp(Number.round(this.held / 4, 0), 0, 255)
 	}
 
 	steer(stick: number) {
@@ -132,7 +177,9 @@ export class ActorInput {
 		const lock = lockOfGesture(gesture)
 		const word = wordOfGesture(gesture)
 		this.lock = lock > 0 ? Number.decrement(FRIENDS) + lock : -1
-		this.word = word <= Word.Jump ? word : 0
+		this.word = word <= Word.Unhook ? word : 0
+		this.side = targetOf(gesture) % EDGES
+		this.who = hooksRoof(gesture) ? -1 : targetOf(gesture)
 		this.way = fromShortAngle(signed(Math.floor(gesture / BYTE) % SHORT, SHORT))
 		this.held = (gesture % BYTE) * 4
 	}

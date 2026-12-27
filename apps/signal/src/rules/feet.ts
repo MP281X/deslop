@@ -219,6 +219,10 @@ export class Feet {
 
 	// The ankles, once the hips are known.
 	stand(dt: number) {
+		if (this.floating && this.body.act.flies) {
+			this.body.hook.legs(dt)
+			return
+		}
 		this.flow.x += (this.body.velocity.x - this.flow.x) * (1 - exactExp(-dt * 45))
 		this.flow.z += (this.body.velocity.z - this.flow.z) * (1 - exactExp(-dt * 45))
 		for (const foot of this.pair) {

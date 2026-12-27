@@ -22,6 +22,28 @@ const CROUCHES = [
 		t: 0.085
 	}
 ] as const
+// On the hook's rope, and thrown by it: stretched out, the chest first and the blade behind him.
+const HANGING = {
+	blend: 0.09,
+	dur: 9,
+	free: 9,
+	keys: [
+		{
+			blade: [-158, -24, 30],
+			chest: [0, 0, 0],
+			grip: [-0.27, -0.36, -0.02],
+			hips: [0, 0, 0],
+			look: [0, -6],
+			place: [0, 0, 0],
+			t: 0
+		}
+	],
+	lock: [0, 0],
+	loose: 9,
+	out: 0.2,
+	steer: true,
+	stiff: 1.1
+} as const satisfies MotionOptions
 const REBOUNDING = {
 	blend: 0.2,
 	dur: 0.24,
@@ -1558,6 +1580,12 @@ export const FOE_CARRY = motion('', {
 		{blade: [-40, 14, 0], chest: [-14, 22, 3], grip: [-0.06, -0.44, 0.4], t: 1}
 	]
 })
+const HAUL = motion('haul', HANGING)
+const FLING = motion('fling', {
+	...HANGING,
+	blend: 0.07,
+	keys: [{...HANGING.keys[0], blade: [-166, 4, 30], chest: [0, -14, 0], grip: [-0.36, -0.24, -0.2], hips: [0, -8, 0]}]
+})
 // Hardly any balance left, told from the body alone: the weapon hangs to the ground, one foot stays behind.
 export const SPENT = pose({
 	blade: [-14, -36, 24],
@@ -1576,6 +1604,8 @@ export const HERO_MOTIONS = {
 	dodge: DODGE,
 	fall: FALL,
 	fallcut: FALLCUT,
+	fling: FLING,
+	haul: HAUL,
 	heavy: HEAVY,
 	hurt: HURT,
 	leap: LEAP,

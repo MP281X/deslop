@@ -30,6 +30,8 @@ export type Ride = {dx: number; dy: number; dz: number; id: number; turn: number
 export type Land = {
 	// The highest place to stand on up to a step above `y`: minus infinity over a void, infinity inside the earth.
 	readonly floor: (x: number, z: number, y: number) => number
+	// The bare ground, with nothing built on it.
+	readonly ground: (x: number, z: number) => number
 	readonly near: (x: number, z: number, radius: number) => readonly Solid[]
 	readonly ride: (at: {readonly x: number; readonly y: number; readonly z: number}, out: Ride) => boolean
 	// Too smooth to stand on where it is steep.
@@ -106,6 +108,7 @@ export function createTestLand(): Land & {readonly solids: readonly Solid[]} {
 			}
 			return best.current === -Infinity && inside ? Infinity : best.current
 		},
+		ground: testGroundHeight,
 		near(x, z, radius) {
 			return Array.filter(solids, solid => exactHypot(solid.centre.x - x, solid.centre.z - z) < solid.far + radius)
 		},

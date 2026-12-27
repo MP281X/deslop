@@ -22,6 +22,7 @@ import {BODY_RADIUS, createTestLand} from './land.ts'
 import {forRange} from './math.ts'
 import {Sight} from './sight.ts'
 import {Way} from './solid.ts'
+import {Vec} from './vector.ts'
 import {ActorInput, FRIENDS, Word, makeInputs} from './wire.ts'
 
 // Two friends a step apart on flat ground, and nobody else.
@@ -134,7 +135,7 @@ describe('what a friend asks', () => {
 		const sender = new Commands()
 		const receiver = new Commands()
 		forRange(1, 13, tick => {
-			sender.put(tick, {gesture: tick === 4 ? gestureOf(Word.Parry) : 0, stick: 0})
+			sender.put(tick, {gesture: tick === 4 ? gestureOf(Word.Parry) : 0, stick: 0, to: new Vec()})
 		})
 		assert.deepStrictEqual(receiver.hear(sender.packet(6), 6, 5), Option.some(true))
 		assert.strictEqual(receiver.refused, 1)
@@ -146,13 +147,38 @@ describe('what a friend asks', () => {
 
 	it('refuses what nobody could have sent', () => {
 		const sender = new Commands()
-		sender.put(3, {gesture: gestureOf(Word.Cut), stick: 700})
+		sender.put(3, {gesture: gestureOf(Word.Cut), stick: 700, to: new Vec()})
 		const good = sender.packet(3)
 		const none = Option.none<boolean>()
 		assert.deepStrictEqual(new Commands().hear(good.subarray(0, -1), 3, 0), none)
 		assert.deepStrictEqual(new Commands().hear(new Uint8Array([...good, 0]), 3, 0), none)
-		assert.deepStrictEqual(new Commands().hear(new Uint8Array(500), 3, 0), none)
+		assert.deepStrictEqual(new Commands().hear(new Uint8Array(600), 3, 0), none)
 		assert.deepStrictEqual(new Commands().hear(good, 3, 0), Option.some(true))
+	})
+
+	it('brings a hook where it was shown, and refuses one that nobody could have thrown', () => {
+		const sent = new ActorInput()
+		sent.word = Word.Hook
+		sent.side = 3
+		sent.to.put(12.015625, 6.5, -40.25)
+		const sender = new Commands()
+		sender.put(3, {gesture: sent.gesture, stick: 0, to: sent.to})
+		const receiver = new Commands()
+		assert.deepStrictEqual(receiver.hear(sender.packet(3), 3, 0), Option.some(true))
+		const got = new ActorInput()
+		receiver.get(3, got)
+		assert.deepStrictEqual(Struct.pick(got, ['side', 'who', 'word']), {side: 3, who: -1, word: Word.Hook})
+		assert.deepStrictEqual(Struct.pick(got.to, ['x', 'y', 'z']), Struct.pick(sent.to, ['x', 'y', 'z']))
+		sent.who = FRIENDS + 2
+		got.ask(sent.gesture)
+		assert.strictEqual(got.who, FRIENDS + 2)
+		for (const wrong of [
+			{gesture: gestureOf(Word.Hook) + 7, stick: 0, to: sent.to},
+			{gesture: gestureOf(Word.Hook), stick: 0, to: new Vec(0, Infinity, 0)}
+		]) {
+			sender.put(3, wrong)
+			assert.deepStrictEqual(new Commands().hear(sender.packet(3), 3, 0), Option.none<boolean>())
+		}
 	})
 
 	it('comes back as it was sent', () => {

@@ -172,6 +172,8 @@ export class Contact {
 	private level = 0
 	private most = -1
 	private readonly moved = new Vec()
+	// Where the walls were looked for that `close` was taken from: on a rope that is a while ago.
+	private readonly listed = new Vec(1e9, 0, 0)
 	private readonly out = new Way()
 	private readonly spare = new Way()
 	private readonly place = new Vec()
@@ -180,6 +182,7 @@ export class Contact {
 	private readonly seen = new Vec(1e9, 0, 0)
 	private shifts = false
 	private soft = false
+	private stale = true
 	private readonly sole = new Part(0.02)
 	private readonly span = new Vec()
 	private tight: readonly {readonly x: number; readonly z: number}[] = []
@@ -196,6 +199,12 @@ export class Contact {
 
 	forget() {
 		this.good = false
+	}
+
+	// Wide enough, whatever it looks like from here.
+	trust(place: Vec) {
+		this.good = true
+		this.goodAt.set(place)
 	}
 
 	ride(by: Ride) {
@@ -223,11 +232,13 @@ export class Contact {
 		this.seen.put(x, 0, z)
 		this.walls = this.land.near(x, z, 9)
 		this.shifts = Array.some(this.walls, solid => solid.moves)
-		this.asked.x = 1e9
+		this.stale = true
 	}
 
 	private near(x: number, z: number) {
 		this.asked.put(x, 0, z)
+		this.listed.set(this.seen)
+		this.stale = false
 		this.close = Array.filter(this.walls, solid => {
 			const dx = solid.centre.x - x
 			const dz = solid.centre.z - z
@@ -237,13 +248,18 @@ export class Contact {
 		this.beside = Array.filter(this.close, solid => solid.beside(x, z, 3.1))
 	}
 
-	private look() {
+	// A rope takes him past walls faster than his own steps would find them, so it is asked at the start of each.
+	survey() {
 		const sx = this.body.place.x - this.seen.x
 		const sz = this.body.place.z - this.seen.z
 		if (sx * sx + sz * sz >= 1 || this.shifts) this.gather(this.body.place.x, this.body.place.z)
+	}
+
+	look() {
+		this.survey()
 		const dx = this.body.place.x - this.asked.x
 		const dz = this.body.place.z - this.asked.z
-		if (dx * dx + dz * dz >= 0.01) this.near(this.body.place.x, this.body.place.z)
+		if (this.stale || dx * dx + dz * dz >= 0.01) this.near(this.body.place.x, this.body.place.z)
 	}
 
 	// Nothing higher than his chest stands between two places.
@@ -827,9 +843,13 @@ export class Contact {
 		const seenZ = tape.num(this.seen.z)
 		const askedX = tape.num(this.asked.x)
 		const askedZ = tape.num(this.asked.z)
+		const listedX = tape.num(this.listed.x)
+		const listedZ = tape.num(this.listed.z)
+		const stale = tape.flag({on: this.stale})
 		if (!tape.loads) return
-		this.gather(seenX, seenZ)
+		this.gather(listedX, listedZ)
 		this.near(askedX, askedZ)
+		if (stale) this.gather(seenX, seenZ)
 	}
 
 	keep(tape: Tape) {
@@ -837,11 +857,16 @@ export class Contact {
 		tape.vec(this.avoided)
 		this.barred = tape.num(this.barred)
 		this.bumped = tape.num(this.bumped)
+		// On a rope nothing stops him, so these are the last step's that did.
+		this.dt = tape.num(this.dt)
+		this.gave = tape.num(this.gave)
+		tape.vec(this.moved)
 		this.good = tape.flag({on: this.good})
 		tape.vec(this.goodAt)
 		this.press = tape.num(this.press)
 		tape.vec(this.pressed)
 		tape.vec(this.round)
+		tape.vec(this.way)
 		const leans = tape.num(this.leans.length)
 		const all = Array.makeBy(MOST, index => (this.leans[index] ?? new Lean(0, 0, 0)).keep(tape))
 		this.leans = Array.take(all, leans)

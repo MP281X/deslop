@@ -495,8 +495,32 @@ export class Ground {
 			: 0
 	}
 
+	// Carried through the air to a place.
+	hang(at: Vec) {
+		const floor = this.height(at.x, at.z, at.y)
+		const under = floor === -Infinity ? at.y - DEEP : floor
+		this.body.place.put(at.x, floor === Infinity ? at.y : under, at.z)
+		this.body.alt = larger(0.001, at.y - this.body.place.y)
+		this.ride *= 0.9
+		this.rise = 0
+	}
+
+	// Come down from there: level with the ground at once.
+	alight() {
+		this.mean = this.glide()
+		this.ride = 0
+	}
+
+	// A hero may fall as deep as he likes, if there is ground below that he can stand on.
+	private get lands() {
+		const floor = this.land.floor(this.body.place.x, this.body.place.z, this.body.place.y + this.body.alt)
+		return !this.body.kind.foe && floor > -1e5 && floor > this.land.water(this.body.place.x, this.body.place.z) - 3
+	}
+
 	// Fallen out of the world: back to where he last stood firmly.
 	private back() {
+		if (this.lands) return
+		this.body.hook.rest(1)
 		this.body.place.set(this.safe)
 		this.body.alt = 0
 		this.body.vy = 0

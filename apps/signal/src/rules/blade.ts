@@ -111,9 +111,15 @@ export class Blade {
 		this.grip.difference(this.held, this.yokeBefore)
 	}
 
+	// On the hook's rope the left hand leaves the grip.
+	private grasp(dt: number) {
+		this.body.hook.hand()
+		this.body.rig.hold(this.held, this.turn, dt)
+	}
+
 	private hold(dt: number) {
 		this.body.rig.reach(this.held, this.line)
-		this.body.rig.hold(this.held, this.turn, dt)
+		this.grasp(dt)
 	}
 
 	private rotate(by: Vec) {
@@ -439,7 +445,7 @@ export class Blade {
 			arm.grip.set(palm)
 			arm.reachOut()
 		}
-		this.body.rig.hold(this.held, this.turn, dt)
+		this.grasp(dt)
 		this.grip.difference(this.held, this.yokeBefore)
 		this.lay()
 		this.tipSpeed.put(0, 0, 0)
@@ -603,7 +609,7 @@ export class Blade {
 		if (this.fence()) this.fence()
 		this.point()
 		for (const arm of this.body.rig.arms) arm.grip.sum(this.held, this.line, (-arm.side * this.size.gap) / 2)
-		this.body.rig.hold(this.held, this.turn, 0)
+		this.grasp(0)
 		this.measure()
 	}
 

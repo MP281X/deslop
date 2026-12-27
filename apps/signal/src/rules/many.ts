@@ -68,6 +68,10 @@ function floorDistance(a: Fighter, b: Fighter) {
 	return (a.place.x - b.place.x) ** 2 + (a.place.z - b.place.z) ** 2
 }
 
+function isBusyWith(me: Fighter, foe: Fighter) {
+	return foe.slot >= FRIENDS && !foe.dead && (me.act.def.power > 0 || me.hook.hauls(foe.slot))
+}
+
 export class Many {
 	readonly names = NAMES
 	notice = 0
@@ -138,9 +142,13 @@ export class Many {
 		return Option.match(this.fighter(slot), {onNone: Function.constant(-1), onSome: fighter => fighter.foe.slot})
 	}
 
+	private enemy(slot: number) {
+		return Option.filter(this.fighter(slot), fighter => fighter.kind.foe && this.on[slot] === 1)
+	}
+
 	private fighterAt(slot: number, at: SpawnPoint) {
 		const seed = slot < FRIENDS ? this.seed * 0.37 + 0.1 + slot * 3.1 : this.seed * 0.53 + 0.6 + (slot - FRIENDS) * 3.1
-		return new Fighter({chronicle: this.chronicle, land: this.land, slot}, {...at, seed})
+		return new Fighter({chronicle: this.chronicle, enemy: foe => this.enemy(foe), land: this.land, slot}, {...at, seed})
 	}
 
 	private seatAt(slot: number, at: SpawnPoint) {
@@ -222,7 +230,7 @@ export class Many {
 		})
 	}
 
-	// The one he is locked on or in the middle of a blow at, else the nearest.
+	// The one he is locked on or in the middle of a blow at or on the rope to, else the nearest.
 	private select(seat: Seat) {
 		if (seat.fighter.kind.foe) {
 			const target = Option.flatMap(seat.mind, mind => this.fighter(mind.target))
@@ -230,7 +238,7 @@ export class Many {
 		} else {
 			const locked = Option.match(seat.pilot, {onNone: Function.constant(-1), onSome: pilot => pilot.input.lock})
 			if (locked >= FRIENDS && this.fighting(locked)) return this.fighter(locked)
-			if (seat.fighter.foe.slot >= FRIENDS && !seat.fighter.foe.dead && seat.fighter.act.def.power > 0) {
+			if (isBusyWith(seat.fighter, seat.fighter.foe)) {
 				return Option.some(seat.fighter.foe)
 			}
 		}
@@ -264,6 +272,7 @@ export class Many {
 		for (const pair of this.pairs) pair.look()
 		const now = this.tick * MS
 		for (const seat of this.present) {
+			seat.fighter.contact.survey()
 			seat.fighter.turnTo(Option.getOrElse(this.select(seat), Function.constant(this.nobody)), this.nobody)
 			Option.map(seat.pilot, pilot => {
 				pilot.listen(now)

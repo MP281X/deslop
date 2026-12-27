@@ -5,11 +5,13 @@ import type {Act} from './act.ts'
 import {exactAtan2, exactHypot} from './exact.ts'
 import type {Fighter} from './fighter.ts'
 import {clamp, larger, smaller, wrap} from './math.ts'
+import type {Hold} from './roofs.ts'
 import type {Tape} from './tape.ts'
 import {ActorInput, HZ, Word} from './wire.ts'
 
 // Milliseconds a press too early is kept.
 const KEEP = 150
+// Before anything he ever did.
 const LONG_AGO = -1e9
 const MS = 1000 / HZ
 
@@ -29,12 +31,8 @@ export class Pilot {
 	// The thumb that parries is still down.
 	private up = false
 	private charging = false
-	// The next of three cuts, when the last one was, and until when the next has to wait.
-	private chain = 0
-	private chainAt = LONG_AGO
+	// Until when the next cut has to wait.
 	private cutAt = LONG_AGO
-	// Seconds he has run with nobody near.
-	private fast = 0
 
 	constructor(me: Fighter, foes: () => readonly Fighter[]) {
 		this.me = me
@@ -92,6 +90,12 @@ export class Pilot {
 			if (this.me.act.name === 'parry') this.me.act.let = true
 		} else if (word === Word.Charge) {
 			this.charging = true
+		} else if (word === Word.Hook) {
+			Option.map(this.me.hook.told(this.input), hold => {
+				this.throw(hold)
+			})
+		} else if (word === Word.Unhook) {
+			this.me.hook.drop()
 		} else {
 			this.press(word === Word.Parry && !Option.isSome(this.threat) ? Word.Jump : word, press)
 		}
@@ -117,6 +121,16 @@ export class Pilot {
 		}
 	}
 
+	private throw(hold: Hold) {
+		if (this.me.act.def.lying || this.me.act.name === 'hurt') return
+		if (this.me.act.on && this.me.alt <= 0 && this.me.slow > 0.03) return
+		this.drop()
+		this.attack = Word.None
+		this.defend = Word.None
+		this.me.airdash = false
+		this.me.hook.fire(hold)
+	}
+
 	private drop() {
 		this.charging = false
 		if (this.me.act.winds && this.me.act.t <= this.me.act.def.hold) this.me.stop()
@@ -131,6 +145,7 @@ export class Pilot {
 	}
 
 	private canDefend(word: number) {
+		if (this.me.hook.flying && word === Word.Jump) return !this.me.dead
 		if (!this.me.act.on) return true
 		if (this.me.dead) return false
 		if (this.me.alt > 0) return word === Word.Dodge && !this.me.airdash
@@ -190,7 +205,9 @@ export class Pilot {
 		this.me.airdash = this.me.alt > 0
 		this.me.wasted = this.me.locked && this.me.range < 6 && !this.due
 		const slips = this.me.alt <= 0 && now < this.cutAt + 150
-		this.me.start('dodge', {as: slips ? 'slip' : 'dodge', dir: wrap(this.way - this.me.yaw)})
+		Option.map(this.me.hook.dash(wrap(this.way - this.me.yaw)), dir =>
+			this.me.start('dodge', {as: slips ? 'slip' : 'dodge', dir})
+		)
 		this.me.faceTo(this.me.locked ? this.me.toward : this.me.yaw)
 	}
 
@@ -216,11 +233,11 @@ export class Pilot {
 			this.load()
 			this.me.loose(0)
 			this.me.act.t = smaller(0.16, held * 0.4)
-			this.chain = 0
+			this.me.chain = 0
 			return
 		}
-		this.chain = now - this.chainAt < 520 ? Number.increment(this.chain % 3) : 1
-		this.me.strike(`cut${this.chain}`, this.chain === 1 ? smaller(0.036, held) : 0)
+		this.me.chain = now - this.me.chainAt < 520 ? Number.increment(this.me.chain % 3) : 1
+		this.me.strike(`cut${this.me.chain}`, this.me.chain === 1 ? smaller(0.036, held) : 0)
 	}
 
 	// A loaded blow belongs to one enemy, chosen at the press: whom he is locked on, else the nearest on any side, unless
@@ -236,9 +253,11 @@ export class Pilot {
 	// he keeps his front to it, whichever way he walks: a little slower sideways and back.
 	private pace(long: number) {
 		const alone = this.me.foe.dead || this.me.range > 4.5
-		this.fast =
-			long > 0.93 && !this.me.act.on && alone ? smaller(1.5, this.fast + 1 / HZ) : larger(0, this.fast - (1 / HZ) * 5)
-		const runs = 1.7 + (long - 0.5) * 6.2 + (this.fast > 0.7 ? 1.8 : 0)
+		this.me.sprint =
+			long > 0.93 && !this.me.act.on && alone
+				? smaller(1.5, this.me.sprint + 1 / HZ)
+				: larger(0, this.me.sprint - (1 / HZ) * 5)
+		const runs = 1.7 + (long - 0.5) * 6.2 + (this.me.sprint > 0.7 ? 1.8 : 0)
 		const free = long < 0.5 ? 0.5 + 2.4 * long : runs
 		if (long < 0.06) return 0
 		const most = this.me.act.winds ? 1.5 : Infinity
@@ -285,7 +304,7 @@ export class Pilot {
 		if (long > 0.1 && act.t >= free && this.me.slow <= 0 && !this.me.dead) this.me.stop()
 		if (!act.cuts) return
 		this.cutAt = now + (act.def.next + this.late(act) - act.t) * 1000
-		this.chainAt = now
+		this.me.chainAt = now
 	}
 
 	// Up again, he has nothing in mind.
@@ -294,20 +313,17 @@ export class Pilot {
 		this.up = false
 		this.attack = Word.None
 		this.defend = Word.None
-		this.chain = 0
+		this.me.chain = 0
 	}
 
 	keep(tape: Tape) {
 		this.attack = tape.num(this.attack)
 		this.attackAt = tape.num(this.attackAt)
 		this.attackFrom = tape.num(this.attackFrom)
-		this.chain = tape.num(this.chain)
-		this.chainAt = tape.num(this.chainAt)
 		this.charging = tape.flag({on: this.charging})
 		this.cutAt = tape.num(this.cutAt)
 		this.defend = tape.num(this.defend)
 		this.defendAt = tape.num(this.defendAt)
-		this.fast = tape.num(this.fast)
 		this.up = tape.flag({on: this.up})
 		this.way = tape.num(this.way)
 		this.input.keep(tape)

@@ -150,6 +150,19 @@ export class Act {
 		return this.name === 'stagger' && this.halt
 	}
 
+	// On the hook's rope, or thrown by it.
+	get hauls() {
+		return this.name === 'haul'
+	}
+
+	get flung() {
+		return this.name === 'fling'
+	}
+
+	get flies() {
+		return this.hauls || this.flung
+	}
+
 	// Held back, waiting to be let go.
 	get loads() {
 		return this.def.hold > 0 && !this.let

@@ -9,6 +9,7 @@ import {Contact} from './contact.ts'
 import {exactAtan2, exactCos, exactExp, exactHypot, exactSin} from './exact.ts'
 import {Feet} from './feet.ts'
 import {Ground} from './ground.ts'
+import type {Hook} from './hook.ts'
 import type {Land, Ride} from './land.ts'
 import {clamp, larger, lerp, smaller, smooth, wrap} from './math.ts'
 import type {Motion} from './motion.ts'
@@ -213,9 +214,11 @@ export abstract class Body {
 
 	// What it does that others hear or see.
 	abstract tell(name: string, at: Vec, power: number): void
+	abstract readonly hook: Hook
 	abstract bump(at: Vec, along: Vec, power: number): void
 
 	start(name: string, options: StartOptions = {}) {
+		if (name === 'leap' && this.hook.waits) return this.act
 		const def = this.kind.motions[options.as ?? name] ?? NOTHING.def
 		this.bearing.hold(def.blend)
 		this.act = new Act(name, def)
@@ -262,6 +265,10 @@ export abstract class Body {
 
 	// Off the ground, at once.
 	jump() {
+		if (this.hook.flying) {
+			this.hook.kick()
+			return
+		}
 		const wish = exactHypot(this.want.x, this.want.z)
 		if (wish > 0.3) {
 			const speed = larger(exactHypot(this.velocity.x, this.velocity.z), 4.4)
@@ -313,7 +320,12 @@ export abstract class Body {
 		}
 		this.leadSpeed += (this.lead - this.leadShare - this.leadSpeed) * (1 - exactExp(-dt * 13))
 		this.leadShare += this.leadSpeed * (1 - exactExp(-dt * 13))
-		this.travel(dt)
+		if (this.act.flies) {
+			this.hook.travel(dt)
+		} else {
+			this.hook.rest(dt)
+			this.travel(dt)
+		}
 		this.feet.walk(dt)
 		this.bearing.pose(dt)
 		if (this.dead && this.act.t > this.act.def.drops) {
@@ -369,7 +381,7 @@ export abstract class Body {
 	}
 
 	// The whole mass over the ground.
-	private travel(dt: number) {
+	travel(dt: number) {
 		this.ground.carry()
 		this.mull(dt)
 		const act: Act = this.act
@@ -407,6 +419,16 @@ export abstract class Body {
 		this.felt.z += (this.gain.z - this.felt.z) * late
 		this.turnHips(act, dt)
 		this.turn(act, dt)
+	}
+
+	// In the air on a rope the ground's pull leaves him.
+	hang(dt: number) {
+		const share = exactExp(-dt * 12)
+		this.felt.x *= share
+		this.felt.z *= share
+		this.twist *= exactExp(-dt * 14)
+		this.twistSpeed = 0
+		this.dash *= exactExp(-dt * 30)
 	}
 
 	// The clock of the move, and the speed it asks for.
@@ -571,7 +593,13 @@ export abstract class Body {
 	}
 
 	touchdown() {
+		if (this.hook.holdsDown()) {
+			this.alt = 0
+			this.vy = 0
+			return
+		}
 		const act: Act = this.act
+		if (act.flies && this.vy > (act.hauls ? -17 : -22)) this.vy = larger(this.vy, -9.4)
 		const speed = -this.vy
 		this.alt = 0
 		this.vy = 0
@@ -588,6 +616,8 @@ export abstract class Body {
 			this.velocity.x *= 0.2
 			this.velocity.z *= 0.2
 		}
+		if (this.act.flies) this.stop()
+		if (!this.act.flies) this.hook.over()
 	}
 
 	// Moved out of something in the same step: planted feet stay, the legs follow.

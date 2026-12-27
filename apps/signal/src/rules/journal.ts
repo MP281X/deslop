@@ -2,16 +2,18 @@
 import {Array, Function, Number} from 'effect'
 
 import {Reader, Writer} from './bytes.ts'
+import {readGesture, writeGesture} from './commands.ts'
 import type {Asked, Commands} from './commands.ts'
 import type {Game} from './game.ts'
 import type {Sight} from './sight.ts'
+import {Vec} from './vector.ts'
 import {FRIENDS, Word, gestureOfLock, lockOfGesture, makeInputs, wordOfGesture} from './wire.ts'
 
 // How it marks that a whole gesture follows, or only a new lock.
 const WHOLE = 32_768
 const LOCKS = 16_384
 export const JOURNAL = 4
-const UNKNOWN = Array.makeBy(FRIENDS, Function.constant({gesture: -1, stick: -1}))
+const UNKNOWN = Array.makeBy(FRIENDS, Function.constant({gesture: -1, stick: -1, to: new Vec()}))
 
 type Entry = Asked & {readonly slot: number; readonly tick: number; readonly turns: boolean}
 
@@ -41,7 +43,7 @@ export class Journal {
 
 	// For one phone, only of those it has, and only since it has them.
 	packet(tick: number, sight: Sight, since: number) {
-		const writer = new Writer(9 + this.entries.length * 8)
+		const writer = new Writer(9 + this.entries.length * 20)
 		writer.u8(JOURNAL)
 		writer.u32(this.base)
 		writer.u32(tick)
@@ -54,7 +56,7 @@ export class Journal {
 		const lock = entry.turns ? LOCKS : 0
 		writer.u16((asks ? WHOLE : lock) + (entry.tick - this.base) * FRIENDS + entry.slot)
 		writer.u16(entry.stick)
-		if (asks) writer.u32(entry.gesture)
+		if (asks) writeGesture(writer, entry)
 		else if (entry.turns) writer.u8(lockOfGesture(entry.gesture))
 	}
 
@@ -87,8 +89,13 @@ export class Replica {
 	private hear(code: number, reader: Reader) {
 		const input = this.control[code % FRIENDS]
 		const stick = reader.u16()
-		if (code >= WHOLE) input?.ask(reader.u32())
-		else if (code >= LOCKS) input?.ask(gestureOfLock(reader.u8()))
+		if (code >= WHOLE) {
+			const asked = readGesture(reader)
+			input?.ask(asked.gesture)
+			input?.to.set(asked.to)
+		} else if (code >= LOCKS) {
+			input?.ask(gestureOfLock(reader.u8()))
+		}
 		input?.steer(stick)
 	}
 

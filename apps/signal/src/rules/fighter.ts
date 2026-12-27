@@ -5,6 +5,7 @@ import {Body, FOE_KIND, HERO_KIND} from './body.ts'
 import type {Start} from './body.ts'
 import type {Chronicle} from './events.ts'
 import {exactAtan2, exactCos, exactHypot, exactSin} from './exact.ts'
+import {Hook} from './hook.ts'
 import type {Land} from './land.ts'
 import {clamp, larger, lerp, smaller, wrap} from './math.ts'
 import {Part} from './skeleton.ts'
@@ -76,7 +77,13 @@ export type Struck = {
 	readonly wear: number
 }
 
-export type Ring = {readonly chronicle: Chronicle; readonly land: Land; readonly slot: number}
+export type Ring = {
+	readonly chronicle: Chronicle
+	// The enemy in a place, if there is one.
+	readonly enemy: (slot: number) => Option.Option<Fighter>
+	readonly land: Land
+	readonly slot: number
+}
 
 export class Fighter extends Body {
 	readonly slot: number
@@ -118,6 +125,12 @@ export class Fighter extends Body {
 	// He dashed when nobody struck.
 	wasted = false
 
+	// The next of three cuts and when the last one was, and seconds he has run with nobody near.
+	chain = 0
+	chainAt = -1e9
+	sprint = 0
+	readonly hook: Hook
+
 	// How fast its edge cuts, from 0 to 1, and when it last scraped along something.
 	fast = 0
 	scraped = 0
@@ -135,6 +148,7 @@ export class Fighter extends Body {
 		super(ring.slot < FRIENDS ? HERO_KIND : FOE_KIND, ring.land, start)
 		this.chronicle = ring.chronicle
 		this.slot = ring.slot
+		this.hook = new Hook(this, ring.land, ring.enemy)
 		this.locked = this.kind.foe
 		if (this.kind.foe) this.share(1)
 		this.hp = this.full
@@ -186,7 +200,7 @@ export class Fighter extends Body {
 	}
 
 	tell(name: string, at: Vec, power: number) {
-		if (name === 'step') {
+		if (name === 'step' || name === 'hook' || name === 'bite' || name === 'letgo') {
 			this.chronicle.say(name, this, {at, power})
 		} else if (name === 'heavy') {
 			this.chronicle.say('charge', this, {at: this.blade.tip, power: 0})
@@ -237,6 +251,14 @@ export class Fighter extends Body {
 		const far = name === 'heavy' ? 0 : Math.abs(wrap(this.face - this.yaw))
 		if (far > 0.9) this.act.t = -smaller(0.12, (far - 0.9) / 17)
 		else if (at !== 0) this.act.t = at
+	}
+
+	// At the end of the rope he comes down with a cut, at whom it was thrown.
+	fallOn() {
+		this.locked = true
+		this.strike('cut1')
+		this.chain = 1
+		this.chainAt = this.chronicle.clock
 	}
 
 	// Whether the blow goes to its foe.
@@ -549,6 +571,10 @@ export class Fighter extends Body {
 	override keep(tape: Tape) {
 		super.keep(tape)
 		this.evaded.keep(tape)
+		this.hook.keep(tape)
+		this.chain = tape.num(this.chain)
+		this.chainAt = tape.num(this.chainAt)
+		this.sprint = tape.num(this.sprint)
 		this.fast = tape.num(this.fast)
 		this.flinch = tape.num(this.flinch)
 		this.friends = tape.num(this.friends)

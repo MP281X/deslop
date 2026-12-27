@@ -238,7 +238,7 @@ export class Foot {
 	}
 
 	// In the air a foot goes with the body: held under or behind the hip.
-	private hang(
+	hang(
 		dt: number,
 		held: {
 			readonly ahead: number
