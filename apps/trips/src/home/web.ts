@@ -41,7 +41,7 @@ import type {TripsScreen} from '#app.ts'
 import {TRIPS_SYMBOL, TRIPS_WORDS, boarding, dayLines, noLines} from './screen.ts'
 import type {LineRide, TripLine, nextRides} from './screen.ts'
 
-import {TripsRoute, dayRoute} from '#itinerary/contract.ts'
+import {TripsRoute, dayRoute, home} from '#itinerary/contract.ts'
 
 // The part of the line that is not the open ride's.
 const REST = {ink: 'rest'}
@@ -166,9 +166,12 @@ const HoldOpenRide = Mount.make('DeslopHoldOpenRide', {}, (lines: HTMLElement) =
 		// Gone back to, the page stands as it was left, and the keyboard on the ride that closed.
 		const closed = rideOf(idOf(before))
 		const isLeft = !same && MutableRef.getAndSet(returned, false) && goBack()
-		// Whoever reads another one is left there when the next ride opens by itself.
-		const isReading = Option.exists(Array.head(kept), side => side.id !== idOf(before))
-		if (!same && !isLeft && !isReading) Option.map(found, show)
+		if (!same && !isLeft) {
+			// Whoever reads another one is left there when the next ride opens by itself.
+			if (!Option.exists(Array.head(kept), side => side.id !== idOf(before))) Option.map(found, show)
+			// Back restores the link we left. Don't focus the ride that opens by default before it can.
+			if (!isHere && location.pathname === TripsRoute.print(home)) return
+		}
 		hold(
 			Option.firstSomeOf([
 				Option.filter(closed, () => isLeft),
