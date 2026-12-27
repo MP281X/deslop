@@ -5,7 +5,6 @@ import type {BlockDrip, BlockLayer} from '#render/pack.ts'
 import type {LightPalette, StretchLight} from '#render/palette.ts'
 import {isBlockLayer} from '#render/streams.ts'
 import type {StretchRenderBody, TerrainLayer} from '#render/streams.ts'
-import type {Solid} from '#rules/land.ts'
 import type {Vec3} from '#rules/math.ts'
 
 export const PIECE_BYTES = 163_840
@@ -19,7 +18,7 @@ export type StretchSpec = {
 	readonly to: number
 }
 
-export type StretchExtra = {readonly line: readonly Vec3[]; readonly solids: readonly Solid[]}
+export type StretchExtra = {readonly line: readonly Vec3[]}
 
 export type StretchBuildResult = {readonly body: StretchRenderBody; readonly extra: StretchExtra}
 

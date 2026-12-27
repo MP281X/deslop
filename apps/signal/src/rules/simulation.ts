@@ -3,9 +3,10 @@
 import {Array, Function, MutableRef, Number, Option, Predicate, pipe} from 'effect'
 
 import {exactAtan2, exactCos, exactExp, exactHypot, exactSin} from './exact.ts'
-import {BODY_RADIUS, distanceToSolid} from './land.ts'
+import {BODY_RADIUS} from './land.ts'
 import type {Land, SpawnPoint} from './land.ts'
 import {atNum, clamp, dist2d, forRange, isFiniteNumber, wrap} from './math.ts'
+import {Way} from './solid.ts'
 import {ACTORS, ENEMIES, FRIENDS, HZ, Word, makeInputs} from './wire.ts'
 import type {ActorInput, FrameActorSource} from './wire.ts'
 
@@ -299,6 +300,7 @@ export class StandInMany implements Simulation {
 		z: 0
 	}))
 	private readonly land: Land
+	private readonly out = new Way()
 
 	constructor(options: SimulationOptions) {
 		this.land = options.land
@@ -369,7 +371,7 @@ export class StandInMany implements Simulation {
 		const solids = this.land.near(body.x, body.z, BODY_RADIUS + 0.5)
 		for (const solid of solids) {
 			if (solid.y1 > body.y + 0.08 && solid.y0 <= body.y + 1.8) {
-				const hit = distanceToSolid(solid, body.x, body.y + 0.9, body.z)
+				const hit = solid.gap(body.x, body.y + 0.9, body.z, this.out)
 				if (hit.d < BODY_RADIUS) {
 					const push = BODY_RADIUS - hit.d
 					body.x += hit.x * push
@@ -505,9 +507,7 @@ export class StandInMany implements Simulation {
 	step() {
 		const dt = 1 / HZ
 		this.tick = Number.increment(this.tick)
-		Option.map(this.land.tick, advance => {
-			advance(this.tick)
-		})
+		this.land.tick(this.tick)
 		forRange(0, FRIENDS, slot => {
 			if (this.on[slot] === 1) this.stepFriend(slot, dt)
 		})
@@ -553,9 +553,7 @@ export class StandInMany implements Simulation {
 
 	load(buf: Float64Array) {
 		this.tick = buf[0] ?? 0
-		Option.map(this.land.tick, advance => {
-			advance(this.tick)
-		})
+		this.land.tick(this.tick)
 		forRange(0, ACTORS, slot => {
 			const body = this.bodies[slot]
 			if (Predicate.isUndefined(body)) return
@@ -617,6 +615,8 @@ export class Game {
 
 	private emitFn: Option.Option<(event: SimEvent) => void> = Option.none()
 
+	private readonly out = new Way()
+
 	constructor(factory: SimulationFactory, land: Land, options: GameOptions = {}) {
 		this.land = land
 		this.m = factory({cloth: options.cloth ?? false, enemies: ENEMIES, friends: FRIENDS, land, seed: SEED})
@@ -651,7 +651,7 @@ export class Game {
 				solid =>
 					solid.y1 > floor + 0.05 &&
 					solid.y0 <= floor + 2.05 &&
-					distanceToSolid(solid, x, Number.increment(floor), z).d < AID.space
+					solid.gap(x, Number.increment(floor), z, this.out).d < AID.space
 			)
 		) {
 			return false

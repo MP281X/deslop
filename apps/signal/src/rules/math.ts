@@ -1,6 +1,6 @@
 import {MutableRef, Number} from 'effect'
 
-import {exactAtan2, exactCos, exactHypot, exactSin} from './exact.ts'
+import {exactHypot} from './exact.ts'
 
 export type Vec3 = readonly [number, number, number]
 
@@ -9,12 +9,37 @@ export function clamp(value: number, low = 0, high = 1) {
 	return value > high ? high : value
 }
 
+// Effect's Number.max and Number.min take 3.6 ns against 0.6 here, and a step of the fight asks thousands of times.
+export function larger(value: number, other: number) {
+	return value > other ? value : other
+}
+
+export function smaller(value: number, other: number) {
+	return value < other ? value : other
+}
+
 export function lerp(from: number, to: number, share: number) {
 	return from + (to - from) * share
 }
 
 export function wrap(angle: number) {
-	return exactAtan2(exactSin(angle), exactCos(angle))
+	const turned = (angle + Math.PI) % (2 * Math.PI)
+	return turned < 0 ? turned + Math.PI : turned - Math.PI
+}
+
+export function ease(share: number) {
+	const t = clamp(share)
+	return t * t * (3 - 2 * t)
+}
+
+export function easeLong(share: number) {
+	const t = clamp(share)
+	return t * t * t * (t * (6 * t - 15) + 10)
+}
+
+// How far a value has come from one bound to the other, starting and ending softly.
+export function smooth(value: number, from: number, to: number) {
+	return ease((value - from) / (to - from))
 }
 
 export function dist2d(ax: number, az: number, bx: number, bz: number) {

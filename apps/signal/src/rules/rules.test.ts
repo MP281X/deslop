@@ -17,12 +17,12 @@ import {
 	exactTanh
 } from './exact.ts'
 import {Journal, Replica} from './journal.ts'
-import {BODY_RADIUS, createTestLand, distanceToSolid} from './land.ts'
-import type {PostSolid} from './land.ts'
+import {BODY_RADIUS, createTestLand} from './land.ts'
 import {forRange} from './math.ts'
 import {Phone} from './phone.ts'
 import {AID, Game, StandInMany, ActorView, emptySimEvent} from './simulation.ts'
 import type {SimEvent, Simulation} from './simulation.ts'
+import {Way} from './solid.ts'
 import {ACTORS, ENEMIES, FRIENDS, Tape, Word, decodeFrame, emptyMark, encodeFrame, makeInputs} from './wire.ts'
 
 // Minimal contract fixture matching lab/net/check.mjs to prove exact aid/wipe/checkpoint rules.
@@ -137,10 +137,10 @@ describe('land contract', () => {
 
 		const solids = land.near(0, 4, 4)
 		assert.isTrue(Array.isReadonlyArrayNonEmpty(solids))
-		const post = Array.findFirst(land.near(4.4, 2, 1), (solid): solid is PostSolid => Predicate.isTagged(solid, 'Post'))
+		const post = Array.findFirst(land.near(4.4, 2, 1), solid => solid.radius > 0)
 		assert.isTrue(Option.isSome(post))
 		Option.map(post, found => {
-			const hit = distanceToSolid(found, 4.4 + 0.5, 1, 2)
+			const hit = found.gap(4.4 + 0.5, 1, 2, new Way())
 			assert.closeTo(hit.d, 0.5 - 0.16, 1e-4)
 			assert.closeTo(hit.x, 1, 1e-4)
 		})

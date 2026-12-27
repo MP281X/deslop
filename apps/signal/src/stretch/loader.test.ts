@@ -63,7 +63,6 @@ describe('stretch builder and window loader', () => {
 		const firstPen = Option.getOrUndefined(penLayer)
 		if (firstPen?.kind === 'pen') assert.isTrue(Option.isNone(firstPen.index))
 		assert.isAbove(built.extra.line.length, 0)
-		assert.isAbove(built.extra.solids.length, 0)
 	})
 
 	it.live(

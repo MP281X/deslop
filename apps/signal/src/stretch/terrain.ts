@@ -5,7 +5,6 @@ import type {StretchBuildResult} from './spec.ts'
 
 import type {TerrainLayer} from '#render/streams.ts'
 import {createTestLand, testGroundHeight} from '#rules/land.ts'
-import type {BoxSolid} from '#rules/land.ts'
 import {clamp, forRange} from '#rules/math.ts'
 import type {Vec3} from '#rules/math.ts'
 
@@ -35,35 +34,36 @@ export function buildTestStretch(recipe: Readonly<Record<string, number | string
 	const boxParts = pipe(
 		land.solids,
 		Array.filter(
-			(solid): solid is BoxSolid =>
-				Predicate.isTagged(solid, 'Box') && solid.z + solid.hz >= fromZ && solid.z - solid.hz <= toZ
+			solid => solid.radius === 0 && solid.centre.z + solid.half.z >= fromZ && solid.centre.z - solid.half.z <= toZ
 		),
 		Array.map((box, index) => {
 			const baseVertex = index * 20
+			const cos: number = box.axes[0].x
+			const sin: number = box.axes[0].z
 			const world: readonly Vec3[] = Array.map(
 				[
-					[-box.hx, box.y0, -box.hz],
-					[box.hx, box.y0, -box.hz],
-					[box.hx, box.y0, box.hz],
-					[-box.hx, box.y0, box.hz],
-					[-box.hx, box.y1, -box.hz],
-					[box.hx, box.y1, -box.hz],
-					[box.hx, box.y1, box.hz],
-					[-box.hx, box.y1, box.hz]
+					[-box.half.x, box.y0, -box.half.z],
+					[box.half.x, box.y0, -box.half.z],
+					[box.half.x, box.y0, box.half.z],
+					[-box.half.x, box.y0, box.half.z],
+					[-box.half.x, box.y1, -box.half.z],
+					[box.half.x, box.y1, -box.half.z],
+					[box.half.x, box.y1, box.half.z],
+					[-box.half.x, box.y1, box.half.z]
 				] as const,
 				local =>
 					Tuple.make(
-						box.x + local[0] * box.cos - local[2] * box.sin,
+						box.centre.x + local[0] * cos - local[2] * sin,
 						local[1],
-						box.z + local[0] * box.sin + local[2] * box.cos
+						box.centre.z + local[0] * sin + local[2] * cos
 					)
 			)
 			const faces: readonly (readonly [number, number, number, number, Vec3])[] = [
 				[4, 7, 6, 5, [0, 1, 0]],
-				[0, 1, 5, 4, [-box.sin, 0, -box.cos]],
-				[2, 3, 7, 6, [box.sin, 0, box.cos]],
-				[1, 2, 6, 5, [box.cos, 0, -box.sin]],
-				[3, 0, 4, 7, [-box.cos, 0, box.sin]]
+				[0, 1, 5, 4, [-sin, 0, -cos]],
+				[2, 3, 7, 6, [sin, 0, cos]],
+				[1, 2, 6, 5, [cos, 0, -sin]],
+				[3, 0, 4, 7, [-cos, 0, sin]]
 			]
 			return {
 				indices: Array.flatMap(faces, (_face, faceIndex) => {
@@ -224,8 +224,7 @@ export function buildTestStretch(recipe: Readonly<Record<string, number | string
 			line: Array.makeBy(24, step => {
 				const z = fromZ + ((toZ - fromZ) * step) / 23
 				return Tuple.make(0, testGroundHeight(0, z), z)
-			}),
-			solids: land.solids
+			})
 		}
 	}
 }
