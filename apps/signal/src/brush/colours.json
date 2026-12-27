@@ -1,0 +1,181 @@
+{
+	"base": {
+		"body": ["0xb49a96", 0],
+		"core": ["0xfdf3bd", 1],
+		"hot": ["0xf68d12", 1],
+		"ink": ["0x150c13", 1],
+		"light": ["0xf2dcc0", 0],
+		"shade": ["0x6f5a70", 0]
+	},
+	"foundry": {
+		"all": {},
+		"stuffs": {
+			"air": {
+				"body": ["0x55687c", 1],
+				"core": ["0xe6f1f3", 1],
+				"hot": ["0xa9c0cc", 1],
+				"ink": ["0x0c0a14", 1],
+				"light": ["0x7f9aac", 1],
+				"shade": ["0x2a3040", 1]
+			},
+			"bronze": {"body": ["0xa8703e", 0], "light": ["0xffc27a", 0], "shade": ["0x54382c", 0]},
+			"clash": {
+				"body": ["0x5a7386", 1],
+				"core": ["0xf7fbf4", 1],
+				"hot": ["0xa9d3dc", 1],
+				"ink": ["0x0a0910", 1],
+				"light": ["0xf68d12", 1],
+				"shade": ["0x1e2836", 1]
+			},
+			"dust": {
+				"body": ["0x5c4870", 0.5],
+				"core": ["0xf6d8a8", 1],
+				"hot": ["0xd08850", 0.72],
+				"light": ["0x8c6e9c", 0.62],
+				"shade": ["0x3a2c4c", 0.4]
+			},
+			"fire": {"body": ["0x7e2a20", 1], "light": ["0xd4560f", 1], "shade": ["0x3a1a28", 1]},
+			"fog": {
+				"body": ["0x573468", 1],
+				"core": ["0xead6ee", 1],
+				"hot": ["0xc79ad0", 1],
+				"light": ["0x9a6ea6", 1],
+				"shade": ["0x2a1838", 1]
+			},
+			"loaded": {
+				"body": ["0x8a3a1a", 1],
+				"core": ["0xfffbdc", 1],
+				"hot": ["0xf7c21e", 1],
+				"light": ["0xe07a10", 1],
+				"shade": ["0x3a1a28", 1]
+			},
+			"mark": {
+				"body": ["0x5c4a5a", 0],
+				"core": ["0xffd870", 1],
+				"hot": ["0xe8740c", 1],
+				"ink": ["0x1a1018", 1],
+				"light": ["0xd89a5c", 0.3],
+				"shade": ["0x43344a", 0]
+			},
+			"molten": {
+				"body": ["0x7c2c1c", 1],
+				"core": ["0xffefaa", 1],
+				"hot": ["0xf98a10", 1],
+				"ink": ["0x1c0c10", 1],
+				"light": ["0xd8540e", 1],
+				"shade": ["0x3a1f28", 1]
+			},
+			"red": {"core": ["0xffc9a0", 1], "hot": ["0xe0240e", 1], "ink": ["0x1c0608", 1], "light": ["0xff8a5a", 1]},
+			"sand": {
+				"body": ["0xb98a62", 0.45],
+				"core": ["0xfff0cc", 0.6],
+				"hot": ["0xe8c088", 0.45],
+				"light": ["0xf0d2a4", 0.45],
+				"shade": ["0x6e4a40", 0.4]
+			},
+			"shade": {
+				"body": ["0x171321", 1],
+				"core": ["0xdcf0f5", 1],
+				"hot": ["0x96bccd", 1],
+				"ink": ["0x06050a", 1],
+				"light": ["0x6892a6", 1],
+				"shade": ["0x0c0a13", 1]
+			},
+			"smoke": {"body": ["0x63536f", 1], "ink": ["0x221a2c", 1], "light": ["0x948297", 1], "shade": ["0x40344f", 1]},
+			"soot": {"body": ["0x44374f", 0.5], "light": ["0x75637e", 0.5], "shade": ["0x241a30", 0.5]},
+			"steel": {
+				"body": ["0xa9a4b4", 1],
+				"core": ["0xfff8e2", 1],
+				"hot": ["0xf3a244", 1],
+				"light": ["0xe2dce0", 1],
+				"shade": ["0x54506a", 1]
+			},
+			"stone": {"body": ["0xb8a8a4", 0], "light": ["0xffeed8", 0], "shade": ["0x6a5a68", 0]},
+			"water": {
+				"body": ["0x5e5c92", 0.5],
+				"core": ["0xfdf0d8", 1],
+				"hot": ["0xdcd6ee", 0.6],
+				"light": ["0xb4aed6", 0.5],
+				"shade": ["0x2c2a54", 0.5]
+			},
+			"white": {"core": ["0xffffff", 1], "hot": ["0xf4ead6", 1]},
+			"wood": {"body": ["0xb07a48", 0], "light": ["0xffcf90", 0], "shade": ["0x5a3c2c", 0]}
+		}
+	},
+	"garden": {
+		"all": {
+			"body": ["0xcf6f86", 1],
+			"core": ["0xfff3cc", 1],
+			"hot": ["0xf0b050", 1],
+			"ink": ["0x5a1830", 1],
+			"light": ["0xf2bcc0", 1],
+			"shade": ["0x9c3a56", 1]
+		},
+		"stuffs": {
+			"bronze": {"body": ["0xb08050", 1], "light": ["0xe8c890", 1]},
+			"dust": {
+				"body": ["0xd2c9d0", 0],
+				"core": ["0xfffaf0", 1],
+				"hot": ["0xe8c890", 1],
+				"ink": ["0x4c4460", 1],
+				"light": ["0xfff8ea", 0],
+				"shade": ["0x8d86a4", 0]
+			},
+			"fog": {"body": ["0x9a80b4", 1], "ink": ["0x3c2a58", 1], "light": ["0xd4c4e0", 1], "shade": ["0x6a5088", 1]},
+			"mark": {"body": ["0x9cb8c0", 1], "light": ["0xe8f6f0", 1], "shade": ["0x6c90a0", 1]},
+			"sand": {"body": ["0xd0b898", 1], "ink": ["0x5c4a44", 1], "light": ["0xf8ecd4", 1], "shade": ["0x9c8474", 1]},
+			"smoke": {"body": ["0xc8c6d4", 1], "ink": ["0x5c5a78", 1], "light": ["0xf0eef0", 1], "shade": ["0x9c9ab4", 1]},
+			"soot": {"body": ["0x7c7a9c", 1], "ink": ["0x2c2a48", 1], "light": ["0xb4b2c8", 1], "shade": ["0x4c4a70", 1]},
+			"steel": {
+				"body": ["0xacb4d0", 1],
+				"core": ["0xffffff", 1],
+				"hot": ["0xf0c878", 1],
+				"ink": ["0x343a5c", 1],
+				"light": ["0xe8ecf4", 1],
+				"shade": ["0x6c749c", 1]
+			},
+			"stone": {"body": ["0xc4bcc0", 0], "ink": ["0x3c3850", 1], "light": ["0xfff4e2", 0], "shade": ["0x7e7a94", 0]},
+			"water": {
+				"body": ["0x8cc0c4", 1],
+				"core": ["0xffffff", 1],
+				"hot": ["0xf6e6b0", 1],
+				"ink": ["0x24505c", 1],
+				"light": ["0xe8f6f0", 1],
+				"shade": ["0x4c8c98", 1]
+			},
+			"white": {"core": ["0xffffff", 1], "hot": ["0xfff3cc", 1]},
+			"wood": {"body": ["0xb08050", 1], "light": ["0xe8c890", 1]}
+		}
+	},
+	"harbour": {
+		"all": {
+			"body": ["0x0f5a56", 1],
+			"core": ["0xf8efdc", 1],
+			"hot": ["0xe0301a", 1],
+			"ink": ["0x121114", 1],
+			"light": ["0xf2e6cf", 1],
+			"shade": ["0x34393e", 1]
+		},
+		"stuffs": {
+			"bronze": {"body": ["0x6d5b46", 1], "light": ["0xd8c49c", 1]},
+			"dust": {"body": ["0xcabfae", 1], "core": ["0xf8efdc", 1], "hot": ["0x16151a", 1], "shade": ["0x4a4c50", 1]},
+			"fog": {"body": ["0x34303c", 1], "light": ["0x8c8690", 1], "shade": ["0x1c1a22", 1]},
+			"mark": {
+				"body": ["0x3a3b3e", 1],
+				"core": ["0xe0301a", 1],
+				"hot": ["0xa82414", 1],
+				"light": ["0x6f7072", 1],
+				"shade": ["0x1b1a1e", 1]
+			},
+			"molten": {"body": ["0x2a1414", 1], "core": ["0xf6a080", 1], "hot": ["0xe0301a", 1], "light": ["0x8a1c10", 1]},
+			"sand": {"body": ["0xb9a688", 1], "light": ["0xf2e6cf", 1]},
+			"smoke": {"body": ["0x85857f", 1], "light": ["0xd9cfbd", 1], "shade": ["0x3a3d42", 1]},
+			"soot": {"body": ["0x2a2c30", 1], "light": ["0x6f7072", 1]},
+			"steel": {"core": ["0xf8efdc", 1], "hot": ["0x17161a", 1], "light": ["0x17161a", 1]},
+			"stone": {"body": ["0xb9ae9c", 1]},
+			"water": {"body": ["0x126460", 1], "hot": ["0xf2e6cf", 1], "shade": ["0x0c3c3c", 1]},
+			"white": {"core": ["0xffffff", 1], "hot": ["0xf8efdc", 1]},
+			"wood": {"body": ["0x6d5b46", 1], "light": ["0xcfb88e", 1]}
+		}
+	}
+}

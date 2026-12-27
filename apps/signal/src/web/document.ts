@@ -5,11 +5,11 @@ import type {Plugin} from 'vite-plus'
 const plugins = [
 	{
 		name: 'signal-document',
-		// Preload the forged figures alongside the script.
+		// The first world comes with the page, not after its script.
 		transformIndexHtml: (_html, context) =>
 			pipe(
 				Record.keys({...context.bundle}),
-				Array.filter(name => pipe(name, String.match(/(?:blot|doorman)[^/]*\.bin$/u), Option.isSome)),
+				Array.filter(name => pipe(name, String.match(/city[^/]*\.bin$/u), Option.isSome)),
 				Array.map(name => ({
 					attrs: {as: 'fetch', crossorigin: '', href: `/${name}`, rel: 'preload'},
 					injectTo: 'head' as const,
@@ -28,7 +28,7 @@ export const document = {
 		<meta name="apple-mobile-web-app-capable" content="yes" />
 		<meta charset="UTF-8" />
 		<meta name="color-scheme" content="only dark" />
-		<meta name="theme-color" content="#0b0b0b" />
+		<meta name="theme-color" content="#15131a" />
 		<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
 		<title>Signal</title>
 		<link rel="icon" href="/src/icon.svg" />
@@ -37,20 +37,10 @@ export const document = {
 		<link rel="manifest" href="/manifest.webmanifest" />
 	</head>
 	<body>
-		<canvas id="c"></canvas>
-		<canvas id="hud"></canvas>
-		<canvas id="hands"></canvas>
-		<button id="again" type="button" aria-label="Show the controls again">
-			<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8.5 9a3.5 3.5 0 1 1 5 3.2c-1 .5-1.5 1-1.5 2.3M12 18.4v.1" /></svg>
-		</button>
-		<button id="full" type="button" aria-label="Full screen">
-			<svg viewBox="0 0 24 24" aria-hidden="true">
-				<path class="in" d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5" />
-				<path class="out" d="M9 4v5H4M20 9h-5V4M15 20v-5h5M4 15h5v5" />
-			</svg>
-		</button>
+		<!-- The knight's moves were obtained from mocap.cs.cmu.edu. The database was created with funding from NSF EIA-0196217. -->
+		<div id="screen"></div>
 		<div id="root"></div>
-		<a id="sorry" href="/">The street did not load here.<br />Tap to try again.</a>
+		<a id="sorry" href="/">The world did not load here.<br />Tap to try again.</a>
 		<script type="module" src="/src/web/main.ts"></script>
 	</body>
 </html>

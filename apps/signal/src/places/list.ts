@@ -1,15 +1,12 @@
-// Every place in the game: one file, one line here.
-import {Array, Option, pipe} from 'effect'
+import {Schema} from 'effect'
 
-import type {PlaceSpec} from './place.ts'
-import {STREET} from './street.ts'
+import {FOUNDRY} from './foundry.ts'
+import {GARDEN} from './garden.ts'
+import {HARBOUR} from './harbour.ts'
 
-export const PLACES_LIST: readonly PlaceSpec[] = [STREET]
+import type {Place} from '#rules/place.ts'
 
-export function placeById(id: string): PlaceSpec {
-	return pipe(
-		PLACES_LIST,
-		Array.findFirst(place => place.id === id),
-		Option.getOrElse(() => STREET)
-	)
-}
+export type WorldId = typeof WorldId.Type
+export const WorldId = Schema.Literals(['foundry', 'harbour', 'garden'])
+
+export const PLACES: Readonly<Record<WorldId, Place>> = {foundry: FOUNDRY, garden: GARDEN, harbour: HARBOUR}

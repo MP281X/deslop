@@ -15,10 +15,10 @@ import {
 	Struct
 } from 'effect'
 
-import {FightState, Join, SignalError, Run, digits} from './contract.ts'
+import {Game, Join, Run, SignalError, digits} from './contract.ts'
 import type {Feeling, Move, Moved, Welcome} from './contract.ts'
 import {Hall} from './hall.ts'
-import type {Line} from './hall.ts'
+import type {Line} from './seat.ts'
 
 // How many seconds a game without phones is kept. One that comes back later brings it along.
 const WAITS = 60
@@ -36,11 +36,10 @@ export class Rooms extends Context.Service<Rooms>()('@deslop/signal/room/server/
 		const enter = Effect.fnUntraced(function* (join: Join, connection: number) {
 			const now = yield* seconds
 			const kept = Array.filter(MutableRef.get(halls), hall => !hall.isLeft(now, WAITS))
+			for (const hall of kept) hall.clear(now)
 			const open = Array.filter(kept, hall => hall.suits(join) > 0)
-			const own = Array.some(kept, one => one.run === join.fight.run)
-				? Join.make(
-						Struct.assign(join, {fight: FightState.make(Struct.assign(join.fight, {run: Run.make(yield* digits)}))})
-					)
+			const own = Array.some(kept, one => one.run === join.game.run)
+				? Join.make(Struct.assign(join, {game: Game.make(Struct.assign(join.game, {run: Run.make(yield* digits)}))}))
 				: join
 			const best = Order.mapInput(Order.Number, (one: Hall) => one.suits(join))
 			const hall = Array.isArrayNonEmpty(open) ? Array.max(open, best) : new Hall(own, now)
@@ -48,7 +47,7 @@ export class Rooms extends Context.Service<Rooms>()('@deslop/signal/room/server/
 			MutableRef.set(halls, Array.contains(kept, hall) ? kept : [...kept, hall])
 			const seat: Seated = {hall, line}
 			MutableHashMap.set(seats, connection, seat)
-			hall.enter(join, now, line)
+			hall.enter(own, now, line)
 			return seat
 		})
 
@@ -63,7 +62,7 @@ export class Rooms extends Context.Service<Rooms>()('@deslop/signal/room/server/
 
 		return {
 			feel: Effect.fn('Rooms.feel')(function* (feeling: Feeling) {
-				yield* Effect.logInfo('A device fought for ten seconds', feeling)
+				yield* Effect.logInfo('A device played for ten seconds', feeling)
 			}),
 			join: (join: Join, connection: number) =>
 				Effect.acquireRelease(enter(join, connection), seat => leave(seat, connection)).pipe(
