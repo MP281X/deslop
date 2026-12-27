@@ -6,7 +6,7 @@ import {Tile, TileActionId, TileMark, TileRemoval} from '@deslop/components/wall
 import {AccountRefusal} from '@deslop/runtime/shared/ai'
 
 import {appFace} from './apps.ts'
-import {byApp, dayOf, hoursSince, isToday, monthOf, partsOf} from './shared.ts'
+import {byApp, dayOf, hoursSince, inLastDay, monthOf, partsOf} from './shared.ts'
 
 import type {AiHour} from '#ai-metering/contract.ts'
 import {REFUSALS, keyTile, providerKeys} from '#ai-proxy/contract.ts'
@@ -15,7 +15,12 @@ import type {AiKeyEntry} from '#ai-proxy/contract.ts'
 // A tile for each provider, saved or not, under its company's logo.
 export function keyTiles(keys: readonly AiKeyEntry[], calls: readonly AiHour[], now: DateTime.Utc) {
 	return Array.map(providerKeys(keys), row => {
-		const made = Array.filter(calls, call => Option.contains(call.provider, row.provider))
+		const made = Array.filter(
+			calls,
+			call =>
+				Option.contains(call.provider, row.provider) &&
+				Option.exists(row.key, key => Option.contains(call.keyId, key.keyId))
+		)
 		// The hour its provider started refusing it in.
 		const refusing = Option.flatMap(row.key, Struct.get('refusedSince'))
 		const shared = {
@@ -45,7 +50,7 @@ export function keyTiles(keys: readonly AiKeyEntry[], calls: readonly AiHour[], 
 				}),
 			onSome: found => {
 				const parts = partsOf(byApp(made), app => appFace(app.name))
-				const today = Number.sumAll(pipe(made, Array.filter(isToday), Array.map(Struct.get('calls'))))
+				const dayCalls = Number.sumAll(pipe(made, Array.filter(inLastDay), Array.map(Struct.get('calls'))))
 				const kept = {
 					...shared,
 					facts: [
@@ -69,13 +74,13 @@ export function keyTiles(keys: readonly AiKeyEntry[], calls: readonly AiHour[], 
 						onNone: () =>
 							Tile.make({
 								...kept,
-								brief: Option.some(countOf(today, 'call', 'calls')),
-								figure: countFormat.format(today),
+								brief: Option.some(countOf(dayCalls, 'call', 'calls')),
+								figure: countFormat.format(dayCalls),
 								health: 'fine',
 								// Not on a refused one, whose Paste stays in sight.
 								parts,
 								shared: Array.isReadonlyArrayNonEmpty(parts),
-								words: `${nounOf(today, 'call', 'calls')} today`
+								words: `${nounOf(dayCalls, 'call', 'calls')} · 24h`
 							}),
 						onSome: status =>
 							Tile.make({

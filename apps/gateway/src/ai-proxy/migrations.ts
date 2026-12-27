@@ -67,5 +67,7 @@ export const migrations = {
 		yield* sql`ALTER TABLE calls RENAME TO ai_calls`
 		yield* sql`CREATE INDEX ai_calls_owner_at ON ai_calls (owner, at)`
 		yield* sql`CREATE INDEX ai_calls_at ON ai_calls (at)`
-	})
+	}),
+	// Earlier calls still count for their apps. Nothing identifies the key they used.
+	'0025_call_key': Effect.flatMap(SqlClient.SqlClient, sql => sql`ALTER TABLE ai_calls ADD COLUMN keyId TEXT`)
 }

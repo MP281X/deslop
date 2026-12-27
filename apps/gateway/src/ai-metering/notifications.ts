@@ -1,21 +1,24 @@
-import {Array, Clock, DateTime, Duration, Effect, Layer, Option, Schema, Struct, pipe} from 'effect'
+import {Array, Cache, Clock, Duration, Effect, Exit, Layer, Option, Schema, Struct, pipe} from 'effect'
 
+import {Reactivity} from 'effect/reactivity'
 import {SqlClient, SqlSchema} from 'effect/sql'
 
+import {appTitle} from '@deslop/components/components'
 import {Tile} from '@deslop/components/wall'
 import {Notice, NoticeId, layerNotifications} from '@deslop/runtime/server/notifications'
 import {AccountRefusal} from '@deslop/runtime/shared/ai'
 import {SessionId} from '@deslop/runtime/shared/auth'
 import type {UserId} from '@deslop/runtime/shared/auth'
 
+import type {AiHour} from './contract.ts'
 import {AiMetering} from './server.ts'
 
 import {AiProvider, PROVIDERS, REFUSALS, keyTile} from '#ai-proxy/contract.ts'
 import {ownerId} from '#github/server.ts'
 import {browserOf, deviceOf} from '#sessions/shared.ts'
 import {isTailnetAddress} from '#tailnet/server.ts'
-import {appTiles} from '#wall/apps.ts'
-import {MONTH_HOURS} from '#wall/shared.ts'
+import {spendOf} from '#wall/apps.ts'
+import {MONTH_HOURS, byApp, spendText} from '#wall/shared.ts'
 
 // A browser session made in the last day, wherever it signed in from.
 export class NewSession extends Schema.Class<NewSession, {readonly brand: unique symbol}>('gateway/NewSession')({
@@ -32,28 +35,40 @@ export class RefusedKey extends Schema.Class<RefusedKey, {readonly brand: unique
 // How long a new browser sign-in stays news.
 const NEW_SIGN_IN = Duration.days(1)
 
-// What Gateway owes its owner now: apps that use far more than their usual, refused keys and sign-ins from outside the tailnet.
+export function spendNotices(calls: readonly AiHour[]) {
+	return pipe(
+		calls,
+		byApp,
+		Array.flatMap(app => {
+			const spend = spendOf(app.calls)
+			if (!spend.odd) return []
+			return [
+				Notice.make({
+					// The running amount stays here, so the day's calls never sound it again.
+					body: Array.join(
+						[
+							`${spendText(spend.day)} in 24h`,
+							...Option.toArray(Option.map(spend.multiple, times => `${times} its usual`))
+						],
+						' · '
+					),
+					id: NoticeId.make(`spend:${app.name}`),
+					path: Option.some(Tile.address(app.name)),
+					reopen: Option.some(Duration.days(1)),
+					thread: 'spend',
+					title: `${appTitle(app.name)} uses far more AI than usual`
+				})
+			]
+		})
+	)
+}
+
+// Refused keys and live sign-ins from outside the tailnet.
 export function gatewayNotices(state: {
-	readonly apps: readonly Tile[]
 	readonly keys: readonly RefusedKey[]
 	readonly sessions: readonly NewSession[]
 }) {
 	return [
-		...pipe(
-			state.apps,
-			Array.filter(app => app.health === 'odd'),
-			Array.map(app =>
-				Notice.make({
-					// The running amount stays here, so the day's calls never sound it again.
-					body: Array.join([...Option.toArray(app.cause), `${app.figure} ${app.words}`], ' · '),
-					id: NoticeId.make(`spend:${app.id}`),
-					path: Option.some(Tile.address(app.id)),
-					reopen: Option.some(Duration.days(1)),
-					thread: 'spend',
-					title: `${app.name} uses far more AI than usual`
-				})
-			)
-		),
 		...Array.map(state.keys, key =>
 			Notice.make({
 				body: REFUSALS[key.lastStatus].cause(PROVIDERS[key.provider].name),
@@ -99,7 +114,7 @@ export const readState = Effect.fn('Notifications.readState')(function* (owner: 
 		Request: Schema.Void,
 		Result: NewSession,
 		execute: () => sql`SELECT id, address, browser FROM cookie_sessions
-			WHERE userId = ${owner} AND createdAt >= ${now - Duration.toMillis(NEW_SIGN_IN)}`
+			WHERE userId = ${owner} AND expiresAt > ${now} AND createdAt >= ${now - Duration.toMillis(NEW_SIGN_IN)}`
 	})()
 	return {keys, sessions}
 })
@@ -108,17 +123,21 @@ export const gatewayNotifications = Layer.unwrap(
 	Effect.gen(function* () {
 		const metering = yield* AiMetering
 		const owner = yield* ownerId
+		// A saved call wakes delivery. Otherwise only a clock-hour boundary changes spend;
+		// the sign-in, refusal and delivery retries keep their short interval.
+		const spend = yield* Cache.makeWith(
+			(_hour: number) => Effect.map(metering.hours(owner, {hours: MONTH_HOURS}), spendNotices),
+			{capacity: 1, timeToLive: exit => (Exit.isSuccess(exit) ? Duration.infinity : Duration.zero)}
+		)
 		return layerNotifications({
 			cooldown: '15 minutes',
 			every: '30 seconds',
-			read: () =>
-				Effect.map(
-					Effect.all(
-						{calls: metering.hours(owner, {hours: MONTH_HOURS}), now: DateTime.now, state: readState(owner)},
-						{concurrency: 'unbounded'}
-					),
-					read => gatewayNotices({...read.state, apps: appTiles(read.calls, read.now)})
-				)
+			read: Effect.fnUntraced(function* () {
+				const hour = Math.floor((yield* Clock.currentTimeMillis) / Duration.toMillis(Duration.hours(1)))
+				const apps = yield* Cache.get(spend, hour)
+				return [...apps, ...gatewayNotices(yield* readState(owner))]
+			}),
+			when: (yield* Reactivity.Reactivity).stream({aiUsage: [owner]}, Cache.invalidateAll(spend))
 		})
 	})
 )

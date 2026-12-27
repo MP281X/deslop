@@ -5,7 +5,7 @@ import {Model} from 'effect/schema'
 import {AiApp} from '@deslop/runtime/shared/ai'
 import {User} from '@deslop/runtime/shared/auth'
 
-import {AiProvider} from '#ai-proxy/contract.ts'
+import {AiKeyId, AiProvider} from '#ai-proxy/contract.ts'
 
 export type AiModelId = typeof AiModelId.Type
 export const AiModelId = pipe(Schema.String, Schema.brand('AiModelId'))
@@ -36,6 +36,7 @@ export class AiHour extends Schema.Class<AiHour, {readonly brand: unique symbol}
 	app: Schema.OptionFromNullOr(AiApp).pipe(Schema.catchDecoding(() => Effect.succeedSome(Option.none()))),
 	calls: Schema.Int,
 	costUncertain: Schema.BooleanFromBit,
+	keyId: Schema.OptionFromNullOr(AiKeyId),
 	model: Schema.OptionFromNullOr(AiModelId),
 	provider: Schema.OptionFromNullOr(AiProvider),
 	tokensUncertain: Schema.BooleanFromBit
@@ -47,6 +48,7 @@ export class AiCall extends Model.Class<AiCall>('AiCall')({
 	at: Schema.DateTimeUtcFromMillis,
 	costUncertain: Schema.BooleanFromBit,
 	costUsd: Schema.Finite,
+	keyId: Model.FieldOption(AiKeyId),
 	model: Model.FieldOption(AiModelId),
 	owner: Model.Sensitive(User.fields.id),
 	provider: Model.FieldOption(AiProvider),

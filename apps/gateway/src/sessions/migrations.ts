@@ -1,4 +1,4 @@
-import {Effect} from 'effect'
+import {Duration, Effect} from 'effect'
 
 import {SqlClient} from 'effect/sql'
 
@@ -25,5 +25,11 @@ export const sessionsMigrations = layerMigrations('cookie_sessions_migrations', 
 		yield* sql`CREATE INDEX cookie_sessions_user ON cookie_sessions (userId, lastSeenAt)`
 		// The live-sessions read for people filters by lease and returns only who and when.
 		yield* sql`CREATE INDEX cookie_sessions_live ON cookie_sessions (lastSeenAt, userId, lastActivityAt)`
+	}),
+	// Old leases ended thirty days after lastSeenAt, including the backdated one-minute handoffs.
+	'0007_expiry': Effect.gen(function* () {
+		const sql = yield* SqlClient.SqlClient
+		yield* sql`ALTER TABLE cookie_sessions RENAME COLUMN lastSeenAt TO expiresAt`
+		yield* sql`UPDATE cookie_sessions SET expiresAt = expiresAt + ${Duration.toMillis(Duration.days(30))}`
 	})
 })
