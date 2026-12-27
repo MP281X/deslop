@@ -4,7 +4,7 @@ import type {Survey} from './basin.ts'
 import {plots} from './plots.ts'
 import type {Station} from './roads.ts'
 
-import {Ground} from '#rules/ground.ts'
+import {Ground, STEP_UP} from '#rules/ground.ts'
 import type {PackedSlab} from '#rules/ground.ts'
 import {clamp, forRange, lerp} from '#rules/math.ts'
 
@@ -83,7 +83,7 @@ export class ValleyGround extends Ground {
 		// At an overpass the centre of the lower lane can be closer in plan.
 		// Prefer the deck underfoot before comparing lateral distances within that level.
 		function rank(lateral: number, level: number) {
-			return lateral + (y === Infinity ? 0 : 64 * Number.max(0, y - level - 0.43))
+			return lateral + (y === Infinity ? 0 : 64 * Number.max(0, Math.abs(y - level - STEP_UP) - 0.08))
 		}
 		const floor = {closest: Infinity, level: Number.between(h, {maximum: y, minimum: 0}) ? h : -Infinity}
 		for (const p of b.sites) {

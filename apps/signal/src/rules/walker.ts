@@ -4,6 +4,7 @@ import {Array, HashSet, Number, Option, Tuple, pipe} from 'effect'
 import {RESTING} from './body.ts'
 import type {Act, ActKind, Passage} from './body.ts'
 import {Dash} from './dash.ts'
+import {STEP_UP} from './ground.ts'
 import type {Ground} from './ground.ts'
 import {clamp, damp, wrap} from './math.ts'
 import type {Vec3} from './math.ts'
@@ -274,7 +275,8 @@ export class Walker {
 	}
 
 	private slide(free: {x: number; z: number}) {
-		const holds = (x: number, z: number) => Math.abs(this.ground.under(x, this.y + 0.335, z, 0.06).level - this.y) < 0.4
+		const holds = (x: number, z: number) =>
+			Math.abs(this.ground.under(x, this.y + STEP_UP, z, 0.06).level - this.y) < 0.4
 		if (!holds(free.x, free.z)) {
 			if (holds(free.x, this.z)) {
 				return {x: free.x, z: this.z}
@@ -355,7 +357,7 @@ export class Walker {
 	}
 
 	private settle() {
-		const floor = this.ground.under(this.x, this.y + 0.335, this.z, 0.103)
+		const floor = this.ground.under(this.x, this.y + STEP_UP, this.z, 0.103)
 		if (Option.isSome(this.deck) && this.y - floor.level < 0.41 && this.dy <= 0) {
 			this.y = floor.level
 			this.deck = floor.kind

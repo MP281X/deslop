@@ -4,6 +4,7 @@ import {Number, Option, Struct} from 'effect'
 import {Mark} from './contract.ts'
 
 import type {Act, Body, Passage} from '#rules/body.ts'
+import {STEP_UP} from '#rules/ground.ts'
 import type {Ground} from '#rules/ground.ts'
 import {clamp, lerp, wrap} from '#rules/math.ts'
 import type {Vec3} from '#rules/math.ts'
@@ -87,7 +88,7 @@ export function bodyAt(from: Mark, to: Mark, tick: number, ground: Ground) {
 			: mixed(from.at, to.at, share)
 	const way = mixed(from.way, to.way, share)
 	const newest = share < 1 ? from : to
-	const floor = ground.under(at[0], at[1] + 0.335, at[2], 0.103)
+	const floor = ground.under(at[0], at[1] + STEP_UP, at[2], 0.103)
 	const isFlying = newest.air > 0 || newest.beyond > 0
 	return {
 		act: actAt(from, to, tick),
