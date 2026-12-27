@@ -335,7 +335,7 @@ export function wallApp(name: string, options: WallOptions) {
 						back: p.part((el, event: string) => el.on(event, Message.Close())),
 						select: p.part((el, event: string, tile: string) => el.on(event, Message.Open({tile: TileId.make(tile)})))
 					},
-					shown: PaneRead.is('Ready')(read),
+					shown: Option.liftPredicate([model.wall], () => PaneRead.is('Ready')(read)),
 					wall
 				}
 			},

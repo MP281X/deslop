@@ -177,8 +177,8 @@ function appShell(options: {readonly name: string}) {
 export type ScreenParts = {
 	readonly reads: readonly AsyncResult.AsyncResult<unknown, unknown>[]
 	readonly routeMissing: boolean
-	// Whether what the address names is drawn, not a wait for it or why it failed.
-	readonly shown: boolean
+	// The reads that what the address names is drawn from; none while it waits or failed.
+	readonly shown: Option.Option<readonly AsyncResult.AsyncResult<unknown, unknown>[]>
 }
 
 // The shell's refusals and sign-in come first, then a route the screen does not answer.
@@ -221,9 +221,10 @@ const Launch = Component.define({
 
 function launchShown(screen: ScreenParts, problem: Option.Option<unknown>) {
 	if (Option.isSome(problem)) return LaunchShown.cases.Problem.make({})
-	return screen.shown
-		? LaunchShown.cases.Content.make({kept: Array.some(screen.reads, isSavedRead)})
-		: LaunchShown.cases.Frame.make({})
+	return Option.match(screen.shown, {
+		onNone: () => LaunchShown.cases.Frame.make({}),
+		onSome: reads => LaunchShown.cases.Content.make({kept: Array.some(reads, isSavedRead)})
+	})
 }
 
 // What an app's views draw from: its screen, the shell's parts, and the one problem that replaces the screen.

@@ -1,4 +1,4 @@
-import {Array, Equal, Option, Predicate, Schema, Stream, String, Struct, pipe} from 'effect'
+import {Array, Equal, Option, Predicate, Record, Schema, Stream, String, Struct, pipe} from 'effect'
 
 import {SecureRandom} from 'effect/crypto'
 import {AsyncResult} from 'effect/reactivity'
@@ -94,9 +94,20 @@ const Screen = Component.define({
 		const near = nearOf(saves, model, p.props.now)
 		const opened = Array.findFirst(near, save => Option.contains(model.route.search.tile, save.id))
 		// An opened save, once its note is there too.
-		const shown =
-			PaneRead.is('Ready')(read) &&
-			(Option.isNone(model.route.search.tile) || Option.exists(opened, save => PaneRead.is('Ready')(save.read)))
+		const shown = Option.liftPredicate(
+			[
+				model.notes,
+				...pipe(
+					opened,
+					Option.flatMap(noteOf),
+					Option.flatMap(id => Record.get(model.pages, id)),
+					Option.toArray
+				)
+			],
+			() =>
+				PaneRead.is('Ready')(read) &&
+				(Option.isNone(model.route.search.tile) || Option.exists(opened, save => PaneRead.is('Ready')(save.read)))
+		)
 		return {
 			// Asks before a save is deleted.
 			ask: p.part((el, event: string, action: Action) => el.on(event, Message.Ask({action}))),

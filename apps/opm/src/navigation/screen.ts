@@ -232,10 +232,16 @@ export function chapterParts(p: Parts, model: Model) {
 						)
 			)
 		}),
-		// An opened chapter, once the art of its turn has drawn.
+		// An opened chapter, once the art of its turn is in sight.
 		shown: Predicate.isUndefined(screen.reader)
-			? PaneRead.is('Ready')(read) && !screen.waiting
-			: Array.isReadonlyArrayNonEmpty(pages) && Array.every(pages, page => page.drawn || page.gone),
+			? Option.liftPredicate([model.catalogue, model.progress], () => PaneRead.is('Ready')(read) && !screen.waiting)
+			: Option.liftPredicate(
+					[model.manifest],
+					() =>
+						screen.reader?.held === false &&
+						Array.isReadonlyArrayNonEmpty(pages) &&
+						Array.every(pages, Struct.get('drawn'))
+				),
 		turned: p.part((el, event: string) => el.on(event, heard(PagerSelection, Message.Turned))),
 		watch: p.part((el, mount: Mount.Issued<Message, never, unknown, never>) => el.onMount(mount))
 	}

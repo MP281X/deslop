@@ -284,7 +284,7 @@ const Screen = definition.make({
 			routeMissing: notFound,
 			// The way out of a link to nothing, and of the ride an address opened.
 			selection: {back: p.part((el, event: string) => el.on(event, Message.Back())), open: Option.isSome(id)},
-			shown: PaneRead.is('Ready')(listRead),
+			shown: Option.liftPredicate([model.board], () => PaneRead.is('Ready')(listRead)),
 			// The ticket opened over the rides.
 			ticket,
 			writes: model.writes

@@ -60,13 +60,15 @@ const layerLaunch = Layer.effect(
 			subscription => Effect.sync(() => subscription.remove())
 		)
 		return Effect.fnUntraced(function* (shown: LaunchShown) {
-			if (MutableHashSet.has(told, shown._tag)) return
-			MutableHashSet.add(told, shown._tag)
+			// What comes after a sign-in or a refusal was not waited for by the launch alone.
 			if (LaunchShown.isAnyOf(['Problem'])(shown)) {
-				MutableRef.set(over, true)
+				MutableHashSet.add(told, 'Content')
 				return
 			}
 			yield* drawn
+			// Noted only now, as what goes before it is drawn is cut short here and may come again.
+			if (MutableHashSet.has(told, shown._tag)) return
+			MutableHashSet.add(told, shown._tag)
 			const end = yield* Clock.currentTimeNanos
 			const start = Option.getOrUndefined(yield* Fiber.join(began))
 			if (MutableRef.get(over) || Predicate.isUndefined(start)) return
