@@ -15,7 +15,7 @@ export const deployNotifications = Layer.unwrap(
 		return layerNotifications({
 			cooldown: '30 minutes',
 			every: '30 seconds',
-			read: Effect.fnUntraced(function* () {
+			read: Effect.gen(function* () {
 				const now = yield* DateTime.now
 				const pressure = yield* health.pressure
 				const starts = yield* inventory.starts(now)

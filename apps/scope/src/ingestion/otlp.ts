@@ -104,7 +104,7 @@ function requestName(name: string, kind: Option.Option<number>, attributes: Attr
 // The rows an OTLP traces export stores: one per span, and one per link into another trace.
 export function spansOf(payload: TracesRequest, receivedAt: DateTime.Utc) {
 	// One record for each span of one trace, however often an export names it: the last sent.
-	const latest = pipe(
+	return pipe(
 		payload.resourceSpans,
 		Array.flatMap(group => {
 			// All spans in the group share one sender, regardless of instrumentation scope.
@@ -148,6 +148,7 @@ export function spansOf(payload: TracesRequest, receivedAt: DateTime.Utc) {
 								})
 							)
 						),
+						server: Option.contains(span.kind, 2),
 						// Every field comes from the decoded export, so the constructor skips checking it again.
 						span: Span.make({
 							...sender,
@@ -175,14 +176,22 @@ export function spansOf(payload: TracesRequest, receivedAt: DateTime.Utc) {
 							...Struct.pick(span, ['parentSpanId', 'spanId', 'traceId']),
 							start: instantOf(span.startTimeUnixNano, receivedAt),
 							status: failed ? failure : ('ok' as const)
-						})
+						}),
+						warned: pipe(
+							span.events,
+							Array.flatMap(Struct.get('attributes')),
+							Array.some(
+								attribute =>
+									attribute.key === 'effect.logLevel' &&
+									Array.contains(['WARN', 'ERROR', 'FATAL'], attribute.value['stringValue'])
+							)
+						)
 					}
 				})
 			)
 		}),
 		items => Record.values(Record.fromIterableBy(items, item => SpanLocator.key(item.span)))
 	)
-	return {links: Array.flatMap(latest, Struct.get('links')), spans: Array.map(latest, Struct.get('span'))}
 }
 
 // The rows an OTLP logs export stores; all of a group share its sender, regardless of instrumentation scope.

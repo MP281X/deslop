@@ -28,8 +28,9 @@ import {TestClock} from 'effect/testing'
 import {Auth, gate, optional, refusedText} from './auth.ts'
 import type {AccessRoute} from './auth.ts'
 import type {Routes} from './cli.ts'
-import type {layerHttp, layerRpc} from './http.ts'
+import type {layerHttp} from './http.ts'
 import {Origins, originsOn} from './origins.ts'
+import type {layerRpc} from './rpc.ts'
 
 import {
 	AuthError,

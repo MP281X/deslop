@@ -454,3 +454,41 @@ it.layer(storedLayer)(test =>
 		})
 	)
 )
+
+it.layer(layer)(test =>
+	test.effect(
+		'never publishes quiet steps between exports, and recovers a warning even after the root',
+		Effect.fnUntraced(function* () {
+			const ingestion = yield* Ingestion
+			const search = yield* Search
+			const telemetry = yield* Telemetry
+			const find = Effect.flatMap(Schema.decodeEffect(FindTracesParams)({}), search.findTraces)
+			const root = {
+				attributes: [{key: 'server.round', value: {boolValue: true}}],
+				endTimeUnixNano: '10000000',
+				name: 'Spec.check',
+				spanId: OWN_ID,
+				startTimeUnixNano: '0',
+				traceId: ID
+			}
+			const child = {...root, attributes: [], name: 'Spec.step', parentSpanId: OWN_ID, spanId: '2222222222222222'}
+			const send = Effect.fnUntraced(function* (spans: readonly unknown[]) {
+				yield* ingestion.ingestTraces(yield* serverExport('@deslop/stash-server', spans), 'anonymous')
+			})
+			yield* send([child])
+			assert.isEmpty((yield* find).traces)
+			yield* send([root])
+			assert.isEmpty((yield* find).traces)
+			yield* send([
+				{
+					...child,
+					events: [{attributes: [{key: 'effect.logLevel', value: {stringValue: 'WARN'}}], name: 'retried'}],
+					spanId: '3333333333333333'
+				}
+			])
+			assert.lengthOf((yield* telemetry.readTimeline(ID)).spans, 3)
+			yield* send([{...child, spanId: '4444444444444444'}])
+			assert.lengthOf((yield* telemetry.readTimeline(ID)).spans, 4)
+		})
+	)
+)

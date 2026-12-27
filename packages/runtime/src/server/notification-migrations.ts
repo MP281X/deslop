@@ -17,5 +17,10 @@ export const notificationMigrations = layerMigrations('notification_migrations',
 			) STRICT, WITHOUT ROWID
 		`
 		yield* sql`CREATE UNIQUE INDEX notification_starts ON notification_devices (starts)`
+	}),
+	// Existing phones already have receipts for past releases. Keep retries for any they still lack.
+	'0004_registered': Effect.gen(function* () {
+		const sql = yield* SqlClient.SqlClient
+		yield* sql`ALTER TABLE notification_devices ADD COLUMN registeredAt INTEGER NOT NULL DEFAULT 0`
 	})
 })

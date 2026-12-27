@@ -132,7 +132,7 @@ export const gatewayNotifications = Layer.unwrap(
 		return layerNotifications({
 			cooldown: '15 minutes',
 			every: '30 seconds',
-			read: Effect.fnUntraced(function* () {
+			read: Effect.gen(function* () {
 				const hour = Math.floor((yield* Clock.currentTimeMillis) / Duration.toMillis(Duration.hours(1)))
 				const apps = yield* Cache.get(spend, hour)
 				return [...apps, ...gatewayNotices(yield* readState(owner))]

@@ -47,8 +47,4 @@ export const exhaustedNotes = Effect.gen(function* () {
 	)
 })
 
-export const failedNotifications = layerNotifications({
-	cooldown: '15 minutes',
-	every: '1 minute',
-	read: () => exhaustedNotes
-})
+export const failedNotifications = layerNotifications({cooldown: '15 minutes', every: '1 minute', read: exhaustedNotes})

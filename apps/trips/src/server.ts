@@ -6,9 +6,10 @@ import {Digest} from 'effect/crypto'
 import {AiGateway} from '@deslop/runtime/server/ai'
 import {Apns, layerApnsClient} from '@deslop/runtime/server/apns'
 import {runApp} from '@deslop/runtime/server/cli'
-import {layerHttp, layerRpc} from '@deslop/runtime/server/http'
+import {layerHttp} from '@deslop/runtime/server/http'
 import {layerMcp} from '@deslop/runtime/server/mcp'
 import {NotificationDevices, registrationRoutes} from '@deslop/runtime/server/notifications'
+import {layerRpc} from '@deslop/runtime/server/rpc'
 import {layerWidget} from '@deslop/runtime/server/widget'
 
 import {RpcContracts} from '#contracts.ts'
@@ -35,8 +36,7 @@ const layerRegistration = Layer.provide(
 			const activities = yield* Activities
 			const rounds = yield* Rounds
 			return yield* registrationRoutes({
-				registered: device => Effect.andThen(activities.clearStartHold(device), rounds.registered),
-				told: Effect.succeed([])
+				registered: device => Effect.andThen(activities.clearStartHold(device), rounds.registered)
 			})
 		})
 	),
