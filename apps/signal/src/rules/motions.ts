@@ -258,7 +258,6 @@ function reel(name: string, how: {readonly left: boolean; readonly soon: number}
 const CUT1 = motion('cut1', {
 	bite: [0.105467, 0.222963],
 	blend: 0.07,
-	cuts: true,
 	dur: 0.72,
 	free: 0.36,
 	harm: 9,
@@ -346,7 +345,6 @@ const CUT1 = motion('cut1', {
 const CUT2 = motion('cut2', {
 	bite: [0.092, 0.254923],
 	blend: 0.07,
-	cuts: true,
 	dur: 0.68,
 	free: 0.36,
 	harm: 9,
@@ -434,7 +432,6 @@ const CUT2 = motion('cut2', {
 const CUT3 = motion('cut3', {
 	bite: [0.132667, 0.235742],
 	blend: 0.07,
-	cuts: true,
 	dur: 0.88,
 	free: 0.5,
 	harm: 13,
@@ -701,7 +698,6 @@ const FALL = motion('fall', {
 })
 const FALLCUT = motion('fallcut', {
 	blend: 0.07,
-	cuts: true,
 	dur: 0.86,
 	falls: 0.09,
 	free: 0.5,

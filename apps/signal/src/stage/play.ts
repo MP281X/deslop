@@ -22,9 +22,9 @@ import type {StartRecordSnapshot, StartTracker} from './start-record.ts'
 
 import {createEngine} from '#render/engine.ts'
 import type {CameraTuple, Engine} from '#render/engine.ts'
+import {Game} from '#rules/game.ts'
 import {createTestLand} from '#rules/land.ts'
 import {clamp} from '#rules/math.ts'
-import {Game, StandInMany} from '#rules/simulation.ts'
 import {HZ, Word, ActorInput} from '#rules/wire.ts'
 import {StretchError, StretchLoader, createWorkerBackend} from '#stretch/loader.ts'
 import type {StretchSpec} from '#stretch/spec.ts'
@@ -149,7 +149,7 @@ export const playGame = Effect.fn('Stage.playGame')(function* (options: PlayOpti
 	const drag = {active: false, id: -1, x: 0, y: 0}
 
 	// Local runner lets the player stand and steer in the first 40 m before Piece 2 connects to the lobby.
-	const localGame = new Game(simOptions => new StandInMany(simOptions), createTestLand())
+	const localGame = new Game(createTestLand())
 	localGame.start(0)
 	localGame.join(0)
 	const localStepOrigin = MutableRef.make(nowMs())

@@ -1,7 +1,5 @@
 import {MutableRef, Number} from 'effect'
 
-import {exactHypot} from './exact.ts'
-
 export type Vec3 = readonly [number, number, number]
 
 export function clamp(value: number, low = 0, high = 1) {
@@ -40,10 +38,6 @@ export function easeLong(share: number) {
 // How far a value has come from one bound to the other, starting and ending softly.
 export function smooth(value: number, from: number, to: number) {
 	return ease((value - from) / (to - from))
-}
-
-export function dist2d(ax: number, az: number, bx: number, bz: number) {
-	return exactHypot(ax - bx, az - bz)
 }
 
 export function isFiniteNumber(value: number) {

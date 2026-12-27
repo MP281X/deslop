@@ -21,7 +21,7 @@ const PROFILE: readonly (readonly [number, number])[] = [
 export const BODY_RADIUS = 0.34
 export const STEP_HEIGHT = 0.35
 
-export type SpawnPoint = {readonly x: number; readonly yaw: number; readonly z: number}
+export type SpawnPoint = {readonly x: number; readonly y: number; readonly yaw: number; readonly z: number}
 export type LandStart = {readonly foe: SpawnPoint; readonly hero: SpawnPoint}
 
 // What carries whoever stands there: how far it went in the last step, how it turned, and its speed. `id` is above 0.
@@ -112,7 +112,7 @@ export function createTestLand(): Land & {readonly solids: readonly Solid[]} {
 		ride: Function.constFalse,
 		slick: Function.constFalse,
 		solids,
-		start: {foe: {x: 0, yaw: Math.PI, z: 6}, hero: {x: 0, yaw: 0, z: 0}},
+		start: {foe: {x: 0, y: 0, yaw: Math.PI, z: 6}, hero: {x: 0, y: 0, yaw: 0, z: 0}},
 		tick: Function.constVoid,
 		water: () => -Infinity
 	}

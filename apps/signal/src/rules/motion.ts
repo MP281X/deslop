@@ -214,7 +214,6 @@ export type Traits = {
 	readonly bears: number
 	readonly bite: Pair
 	readonly blend: number
-	readonly cuts: boolean
 	readonly dash: boolean
 	readonly drops: number
 	readonly dur: number
@@ -266,7 +265,6 @@ const STILL: Traits = {
 	// When the edge cuts.
 	bite: [Infinity, Infinity],
 	blend: 0.22,
-	cuts: false,
 	dash: false,
 	// Dead hands open.
 	drops: Infinity,

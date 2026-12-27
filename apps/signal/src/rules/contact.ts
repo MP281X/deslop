@@ -8,7 +8,7 @@ import type {Land, Ride} from './land.ts'
 import {clamp, larger, smaller, smooth} from './math.ts'
 import {Part} from './skeleton.ts'
 import type {Solid} from './solid.ts'
-import {Way} from './solid.ts'
+import {Cut, Way} from './solid.ts'
 import type {Tape} from './tape.ts'
 import {Vec} from './vector.ts'
 
@@ -20,6 +20,8 @@ const MOST = 6
 const TOUCHES = 12
 const THRICE = [0, 1, 2] as const
 const HALVES = [0, 0.5, 1] as const
+// Along the step of a blow.
+const OVERHEAD = [-0.4, 0.1, 0.6, 1.1, 1.6] as const
 const STRIDES = [0.35, 0.7, 1.0499999999999998, 1.4, 1.75, 2.1] as const
 // How far every body's middle stays from a wall, whatever its size.
 export const WIDE = 0.34
@@ -27,6 +29,7 @@ const EIGHTHS = Array.makeBy(8, index => (index * Math.PI) / 4)
 const SIXTEENTHS = Array.makeBy(16, index => (index * Math.PI) / 8)
 // Sums of a tenth, as a walk along them adds them up.
 const TENTHS = Array.scan(Array.range(1, 21), 0.1, sum => sum + 0.1)
+const DASHES = Array.scan(Array.range(1, 59), 0.1, sum => sum + 0.1)
 // The ways round a corner, the side he slides to first, ever further back.
 const TURNS = Array.makeBy(14, index => ({nth: 2 + Math.floor(index / 2), side: index % 2 === 0 ? 1 : -1}))
 
@@ -155,6 +158,7 @@ export class Contact {
 	private readonly body: Body
 	private readonly box = new Bounds()
 	private bumped = -1
+	private readonly cut = new Cut()
 	// All he may reach, and of those the ones next to him.
 	close: readonly Solid[] = []
 	private beside: readonly Solid[] = []
@@ -240,6 +244,43 @@ export class Contact {
 		const dx = this.body.place.x - this.asked.x
 		const dz = this.body.place.z - this.asked.z
 		if (dx * dx + dz * dz >= 0.01) this.near(this.body.place.x, this.body.place.z)
+	}
+
+	// Nothing higher than his chest stands between two places.
+	clear(from: Vec, to: Vec) {
+		const chest = this.body.place.y + 0.9
+		return !Array.some(this.walls, solid => solid.y1 > chest && this.cut.through(solid, from, to))
+	}
+
+	// How far he gets that way before a wall.
+	runway(angle: number, far: number) {
+		const x = exactSin(angle)
+		const z = exactCos(angle)
+		const walls = Array.filter(this.walls, solid => !this.over(solid, this.body.alt))
+		for (const by of DASHES) {
+			if (by >= far) return far
+			this.place.put(this.body.place.x + x * by, 0, this.body.place.z + z * by)
+			if (Array.some(walls, solid => solid.away(this.place.x, this.place.z, this.out).d < WIDE)) return by - 0.1
+		}
+		return far
+	}
+
+	// Too low above him to lift a blade overhead, here and where the step ends.
+	roofed() {
+		const x = exactSin(this.body.yaw)
+		const z = exactCos(this.body.yaw)
+		return Array.some(
+			this.close,
+			solid =>
+				solid.y1 > this.body.place.y + 2 &&
+				solid.y0 < this.body.place.y + 3.4 &&
+				Array.some(
+					OVERHEAD,
+					by =>
+						solid.gap(this.body.place.x + x * by, this.body.place.y + 2.7, this.body.place.z + z * by, this.out).d <
+						0.75
+				)
+		)
 	}
 
 	// Out of the reach of everything that stands higher than a step.
@@ -475,7 +516,7 @@ export class Contact {
 			if (speed < -5) {
 				if (this.body.time - this.bumped > 0.3) {
 					this.span.put(this.body.place.x - x * WIDE, 1.1 * this.body.k, this.body.place.z - z * WIDE)
-					this.body.tell('wall', this.span, -speed / 8, this.moved.put(x, 0, z))
+					this.body.bump(this.span, this.moved.put(x, 0, z), -speed / 8)
 				}
 				this.bumped = this.body.time
 			}

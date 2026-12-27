@@ -11,6 +11,10 @@ export class Tape {
 		this.page = page
 	}
 
+	get length() {
+		return this.cursor
+	}
+
 	seek(cursor: number) {
 		this.cursor = cursor
 	}

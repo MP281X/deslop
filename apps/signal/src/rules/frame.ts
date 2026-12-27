@@ -1,0 +1,215 @@
+// How everybody in sight stands and what happened, told a few times a second. It never enters the fight.
+import {Array, Function, Number, Option, Predicate} from 'effect'
+
+import type {ActorView} from './actor.ts'
+import {Reader, Writer} from './bytes.ts'
+import type {SimEvent} from './events.ts'
+import type {Friend, Game} from './game.ts'
+import {moveOf} from './many.ts'
+import {forRange} from './math.ts'
+import type {Sight} from './sight.ts'
+import {HZ, fromShortAngle, shortAngle} from './wire.ts'
+
+// One, as it travels in a byte.
+const ONE = 127
+const KINDS = [
+	'hit',
+	'parry',
+	'block',
+	'dodge',
+	'dash',
+	'white',
+	'red',
+	'plan',
+	'unplan',
+	'raise',
+	'die',
+	'down',
+	'crit',
+	'wall',
+	'jump',
+	'cut',
+	'heavy',
+	'charge',
+	'land',
+	'slam',
+	'hurt',
+	'dashend',
+	'cutend',
+	'fallcut',
+	'stagger',
+	'critend',
+	'deep'
+] as const
+// Those whose blow opens the ink or leaves a trace: told with their height and their way.
+const STRIKES = ['stagger', 'crit', 'deep', 'critend'] as const
+
+export const FRAME = 2
+
+export type WireEvent = {
+	readonly dx: number
+	readonly dy: number
+	readonly dz: number
+	readonly harm: number
+	readonly move: number
+	readonly n: string
+	readonly source: number
+	readonly target: number
+	readonly tick: number
+	// Of an announced blow, instead of a place, the step it starts in and how fast it goes.
+	readonly x: number
+	readonly y: number
+	readonly z: number
+}
+
+function kindOf(name: string) {
+	return Array.findFirstIndex(KINDS, kind => kind === name)
+}
+
+export function isTold(event: SimEvent) {
+	return Option.isSome(kindOf(event.n))
+}
+
+function strikes(kind: string) {
+	return Array.some(STRIKES, strike => strike === kind)
+}
+
+// How somebody was when the server last said so. The record is reused.
+export class Mark {
+	down = false
+	halt = false
+	held = 0
+	helper = -1
+	immune = 0
+	life = 1
+	move = 0
+	on = false
+	rate = 1
+	t = 0
+	vx = 0
+	vz = 0
+	x = 0
+	y = 0
+	yaw = 0
+	z = 0
+
+	hide() {
+		this.on = false
+	}
+
+	read(reader: Reader) {
+		this.on = true
+		this.x = reader.f32()
+		this.z = reader.f32()
+		this.yaw = fromShortAngle(reader.i16())
+		this.rate = reader.u8() / 100
+		this.move = reader.u8()
+		this.t = reader.u16() / HZ
+		this.life = reader.u8() / 255
+		const flags = reader.u8()
+		this.down = flags % 2 === 1
+		this.halt = flags >= 4
+		this.vx = reader.i8() / 5
+		this.vz = reader.i8() / 5
+		this.helper = reader.i8()
+		this.held = reader.u8()
+		this.immune = reader.u8()
+		this.y = reader.f32()
+	}
+}
+
+function writeMark(writer: Writer, view: ActorView, friend: Option.Option<Friend>) {
+	writer.f32(view.x)
+	writer.f32(view.z)
+	writer.i16(shortAngle(view.yaw))
+	writer.u8(view.rate * 100)
+	writer.u8(view.move)
+	writer.u16(view.t * HZ)
+	writer.u8((255 * view.hp) / view.full)
+	writer.u8((view.down ? 1 : 0) + (view.immune > 0 ? 2 : 0) + (view.halt ? 4 : 0))
+	writer.i8(view.vx * 5)
+	writer.i8(view.vz * 5)
+	writer.i8(Option.match(friend, {onNone: Function.constant(-1), onSome: one => one.helper}))
+	writer.u8(Option.match(friend, {onNone: Function.constant(0), onSome: one => one.held}))
+	writer.u8(view.immune)
+	writer.f32(view.y)
+}
+
+function writeEvent(writer: Writer, event: SimEvent) {
+	writer.u8(Option.getOrElse(kindOf(event.n), Function.constant(0)))
+	writer.i8(event.source)
+	writer.i8(event.target)
+	writer.u32(event.tick)
+	writer.u8(moveOf(event.m))
+	writer.u16(event.harm * 100)
+	writer.f32(event.n === 'plan' ? event.start : event.at.x)
+	writer.f32(event.n === 'plan' ? event.rate : event.at.z)
+	if (!strikes(event.n)) return
+	writer.i8(event.along.x * ONE)
+	writer.i8(event.along.y * ONE)
+	writer.i8(event.along.z * ONE)
+	writer.f32(event.at.y)
+}
+
+export function writeFrame(game: Game, told: readonly SimEvent[], sight: Sight) {
+	const events = Array.filter(told, event => sight.sees(event.source) || sight.sees(event.target))
+	const seen = Array.filter(Array.range(0, Number.decrement(game.v.length)), slot => sight.sees(slot))
+	const writer = new Writer(7 + seen.length * 27 + events.length * 25)
+	writer.u8(FRAME)
+	writer.u32(game.m.tick)
+	writer.u8(seen.length)
+	writer.u8(events.length)
+	for (const slot of seen) {
+		const view = game.v[slot]
+		if (Predicate.isNotUndefined(view)) {
+			writer.u8(slot)
+			writeMark(writer, view, Array.get(game.friends, slot))
+		}
+	}
+	for (const event of events) writeEvent(writer, event)
+	return writer.bytes
+}
+
+// Read in the order it was written.
+function readEvent(reader: Reader) {
+	const n = KINDS[reader.u8()] ?? ''
+	const source = reader.i8()
+	const target = reader.i8()
+	const tick = reader.u32()
+	const move = reader.u8()
+	const harm = reader.u16() / 100
+	const x = reader.f32()
+	const z = reader.f32()
+	const strike = strikes(n)
+	return {
+		dx: strike ? reader.i8() / ONE : 0,
+		dy: strike ? reader.i8() / ONE : 0,
+		dz: strike ? reader.i8() / ONE : 0,
+		harm,
+		move,
+		n,
+		source,
+		target,
+		tick,
+		x,
+		y: strike ? reader.f32() : 0,
+		z
+	} satisfies WireEvent
+}
+
+// The step it was told of.
+export function readFrame(bytes: Uint8Array, marks: readonly Mark[], hear: (event: WireEvent) => void) {
+	const reader = new Reader(bytes)
+	reader.u8()
+	const tick = reader.u32()
+	const seen = reader.u8()
+	const events = reader.u8()
+	for (const mark of marks) mark.hide()
+	forRange(0, seen, () => {
+		marks[reader.u8()]?.read(reader)
+	})
+	forRange(0, events, () => {
+		hear(readEvent(reader))
+	})
+	return tick
+}

@@ -5,7 +5,7 @@ import {Rpc, RpcGroup} from 'effect/rpc'
 
 import {RpcMember} from '@deslop/runtime/shared/auth'
 
-import {ENEMIES, FRIENDS, LANES} from '#rules/wire.ts'
+import {FRIENDS} from '#rules/wire.ts'
 
 export type SeatKey = typeof SeatKey.Type
 export const SeatKey = Schema.String.check(Schema.isPattern(/^[a-zA-Z0-9-]{8,64}$/u)).pipe(
@@ -27,8 +27,8 @@ const InputPacketBytes = Schema.Uint8Array.check(
 )
 
 const CheckpointBytes = Schema.Uint8Array.check(
-	Schema.makeFilter(bytes => bytes.byteLength > 0 && bytes.byteLength <= 24_576, {
-		expected: 'a restore checkpoint of 1 to 24576 bytes'
+	Schema.makeFilter(bytes => bytes.byteLength > 0 && bytes.byteLength <= 196_608, {
+		expected: 'a restore checkpoint of 1 to 196608 bytes'
 	})
 )
 
@@ -48,12 +48,7 @@ export const LobbyEvent = Schema.TaggedUnion({
 	Checkpoint: {
 		bytes: Schema.Uint8Array,
 		clock: Schema.Int,
-		enemies: Schema.Literal(ENEMIES),
-		friends: Schema.Literal(FRIENDS),
-		lanes: Schema.Literal(LANES),
-		realign: Schema.Boolean,
-		slot: Schema.Int.check(Schema.isBetween({maximum: Number.decrement(FRIENDS), minimum: 0})),
-		tick: Schema.Int
+		slot: Schema.Int.check(Schema.isBetween({maximum: Number.decrement(FRIENDS), minimum: 0}))
 	},
 	Packet: {bytes: Schema.Uint8Array},
 	RestoreRequest: {}
@@ -102,6 +97,7 @@ export class LobbyError extends Schema.TaggedError<LobbyError, {readonly brand: 
 }) {}
 
 export const LobbyRpcs = RpcGroup.make(
+	Rpc.make('lobby.again', {payload: {key: SeatKey}}).middleware(RpcMember),
 	Rpc.make('lobby.feel', {payload: {feeling: Feeling}}).middleware(RpcMember),
 	Rpc.make('lobby.input', {error: LobbyError, payload: LobbyInput}).middleware(RpcMember),
 	Rpc.make('lobby.join', {error: LobbyError, payload: LobbyJoin, stream: true, success: LobbyEvent}).middleware(

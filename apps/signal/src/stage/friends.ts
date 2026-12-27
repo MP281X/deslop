@@ -9,8 +9,8 @@ import type {FriendsSession} from './play.ts'
 
 import {LobbyClient, LobbyLink} from '#lobby/client.ts'
 import {Feeling, StartRecord} from '#lobby/contract.ts'
+import {Game} from '#rules/game.ts'
 import {createTestLand} from '#rules/land.ts'
-import {Game, StandInMany} from '#rules/simulation.ts'
 import {FRIENDS} from '#rules/wire.ts'
 import {FightSound} from '#sound/fight.ts'
 import {StretchError} from '#stretch/loader.ts'
@@ -26,7 +26,7 @@ export const startFriends = Effect.fn('Lobby.startFriends')(function* (
 	entryPath: string,
 	onReady: (session: FriendsSession) => void
 ) {
-	const link = yield* LobbyLink.make(() => new Game(options => new StandInMany(options), createTestLand()))
+	const link = yield* LobbyLink.make(() => new Game(createTestLand()))
 	const runSound = yield* FiberSet.makeRuntime()
 	const sound = new FightSound(effect => {
 		runSound(effect)
@@ -78,7 +78,7 @@ export const startFriends = Effect.fn('Lobby.startFriends')(function* (
 		people() {
 			return Option.match(link.phone, {
 				onNone: Function.constant(1),
-				onSome: phone => Array.countBy(phone.display, Struct.get('on'))
+				onSome: phone => Array.countBy(phone.shown, Struct.get('on'))
 			})
 		},
 		reportStart(record) {
@@ -88,7 +88,7 @@ export const startFriends = Effect.fn('Lobby.startFriends')(function* (
 			link.tick(nowMs, readInput)
 			return pipe(
 				link.phone,
-				Option.flatMapNullishOr(phone => phone.display[phone.slot]),
+				Option.flatMapNullishOr(phone => phone.shown[phone.slot]),
 				Option.map(actor => ({x: actor.x, y: actor.y, z: actor.z}))
 			)
 		}
@@ -100,9 +100,17 @@ export const startFriends = Effect.fn('Lobby.startFriends')(function* (
 		Stream.changes
 	)
 	const renew = fetchDecoded(HttpClientRequest.get('/'), okText, '3 seconds').pipe(
-		Effect.map(page => {
-			if (!String.includes(page, entryPath)) location.reload()
-		}),
+		// Another version by now: this page never joins with it.
+		Effect.flatMap(page =>
+			String.includes(page, entryPath)
+				? Effect.void
+				: Effect.andThen(
+						Effect.sync(() => {
+							location.reload()
+						}),
+						Effect.never
+					)
+		),
 		Effect.ignore({log: 'Debug', message: 'The server is not back yet'})
 	)
 	yield* Effect.provide(link.play(LobbyClient.layer, isSeen, renew), httpServices)

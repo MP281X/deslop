@@ -459,9 +459,11 @@ export class Foot {
 		this.goal = this.plan.on ? this.plan.strike * RAD : 0
 	}
 
-	// As far as its hip lets it turn.
-	private within(yaw: number) {
-		return this.body.hipYaw + clamp(wrap(yaw - this.body.hipYaw) * this.side, -IN, OUT) * this.side
+	// As far as its hip lets it turn. In a fast turn the hips carry it round: it never swaps from one end to the other.
+	private within(yaw: number, was: number, dt: number) {
+		const to = clamp(wrap(yaw - this.body.hipYaw) * this.side, -IN, OUT)
+		const from = wrap(was - this.body.hipYaw) * this.side
+		return this.body.hipYaw + clamp(from + clamp(to - from, -24 * dt, 24 * dt), -IN, OUT) * this.side
 	}
 
 	arrive(dt: number) {
@@ -474,7 +476,7 @@ export class Foot {
 		this.ball.set(this.to)
 		// The reach may have pulled it over another step.
 		this.ball.y = this.body.ground.sole(this)
-		this.yaw = this.within(this.toYaw)
+		this.yaw = this.within(this.toYaw, this.yaw, dt)
 		this.landed = this.tilt
 		this.since = 0
 		this.plan.drop()
@@ -519,12 +521,13 @@ export class Foot {
 	}
 
 	put(dt: number) {
+		const was = this.yaw
 		const hip = this.hipOf()
 		this.pivot(dt)
 		if (this.down) this.press(hip, dt)
 		else this.fly(hip, dt)
 		if (!this.down && !this.body.act.def.lying) {
-			this.yaw = this.within(this.yaw)
+			this.yaw = this.within(this.yaw, was, dt)
 			const apart = this.apart(this.ankle, this.body.hipYaw, this.gait.other(this).ankle)
 			const x = apart * exactCos(this.body.hipYaw) * this.side
 			const z = -apart * exactSin(this.body.hipYaw) * this.side

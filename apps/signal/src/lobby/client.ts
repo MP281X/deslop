@@ -26,11 +26,12 @@ import {layerPageProtocol} from '@deslop/runtime/web/client'
 import {LobbyInput, LobbyJoin, LobbyRestore, LobbyRpcs, SeatKey} from './contract.ts'
 import type {Feeling, LobbyEvent, StartRecord} from './contract.ts'
 
+import type {WireEvent} from '#rules/frame.ts'
+import type {Game} from '#rules/game.ts'
 import {forRange} from '#rules/math.ts'
 import {Phone} from '#rules/phone.ts'
-import type {Game} from '#rules/simulation.ts'
 import {BLOCK, HZ, LANES} from '#rules/wire.ts'
-import type {ActorInput, WireEvent} from '#rules/wire.ts'
+import type {ActorInput} from '#rules/wire.ts'
 
 class DecompressError extends Schema.TaggedError<DecompressError, {readonly brand: unique symbol}>()(
 	'DecompressError',
@@ -51,7 +52,6 @@ const randomSeatKey = Effect.map(
 
 export class LobbyLink {
 	atMs = 0
-	onChanged: Option.Option<(next: Phone, prev: Option.Option<Phone>) => void> = Option.none()
 	onEvent: Option.Option<(event: WireEvent) => void> = Option.none()
 	phone: Option.Option<Phone> = Option.none()
 	pingMs = Infinity
@@ -63,12 +63,16 @@ export class LobbyLink {
 	private readonly feelings: Queue.Queue<Feeling>
 	private readonly key: SeatKey
 	private readonly lanes: readonly Queue.Queue<Uint8Array<ArrayBuffer>>[]
-	private lastFaults = 0
+	// The server's state begins the game anew on every connection, and corrects it from then on.
+	begun = false
+	private readonly doubts: Queue.Queue<void>
+	private faults = 0
 	private readonly reconnects: Queue.Queue<void>
 	private readonly starts: Queue.Queue<StartRecord>
 
 	private constructor(options: {
 		readonly clockService: Clock.Clock
+		readonly doubts: Queue.Queue<void>
 		readonly feelings: Queue.Queue<Feeling>
 		readonly key: SeatKey
 		readonly lanes: readonly Queue.Queue<Uint8Array<ArrayBuffer>>[]
@@ -77,6 +81,7 @@ export class LobbyLink {
 		readonly starts: Queue.Queue<StartRecord>
 	}) {
 		this.clockService = options.clockService
+		this.doubts = options.doubts
 		this.feelings = options.feelings
 		this.key = options.key
 		this.lanes = options.lanes
@@ -88,6 +93,7 @@ export class LobbyLink {
 	static readonly make = Effect.fnUntraced(function* (makeGame: () => Game) {
 		const key = yield* randomSeatKey
 		const clockService = yield* Clock.Clock
+		const doubts = yield* Queue.sliding<void>(1)
 		const feelings = yield* Queue.sliding<Feeling>(2)
 		const lanes = yield* Effect.all(
 			Array.makeBy(LANES, () => Queue.sliding<Uint8Array<ArrayBuffer>>(4)),
@@ -95,7 +101,7 @@ export class LobbyLink {
 		)
 		const reconnects = yield* Queue.sliding<void>(1)
 		const starts = yield* Queue.sliding<StartRecord>(2)
-		return new LobbyLink({clockService, feelings, key, lanes, makeGame, reconnects, starts})
+		return new LobbyLink({clockService, doubts, feelings, key, lanes, makeGame, reconnects, starts})
 	})
 
 	nowMs() {
@@ -114,8 +120,11 @@ export class LobbyLink {
 		if (!this.ready) return
 		Option.map(this.phone, phone => {
 			const target = this.serverStep + Math.floor(((now - this.atMs) * HZ) / 1000)
-			if (target - phone.now > 180 || phone.mirrorFaults > this.lastFaults) {
-				this.lastFaults = phone.mirrorFaults
+			if (phone.faults > this.faults) {
+				this.faults = phone.faults
+				Queue.offerUnsafe(this.doubts, undefined)
+			}
+			if (target - phone.now > 180) {
 				this.ready = false
 				Queue.offerUnsafe(this.reconnects, undefined)
 				return
@@ -149,28 +158,25 @@ export class LobbyLink {
 							}
 						})
 						const seed = new Float64Array(raw)
-						const prev = this.phone
-						if (checkpoint.realign && Option.isSome(prev) && prev.value.slot === checkpoint.slot) {
-							prev.value.realign(seed)
-							this.ready = true
+						if (this.begun) {
+							Option.map(this.phone, phone => {
+								phone.realign(seed)
+							})
 							return
 						}
 						const next = new Phone(this.makeGame, checkpoint.slot, seed)
-						next.paint()
-						next.show = Option.some(ev => {
-							Option.map(this.onEvent, fn => {
-								fn(ev)
+						next.show = Option.some(told => {
+							Option.map(this.onEvent, hear => {
+								hear(told)
 							})
 						})
 						this.phone = Option.some(next)
-						this.lastFaults = 0
+						this.begun = true
+						this.faults = 0
 						this.atMs = this.nowMs()
 						this.serverStep = checkpoint.clock
 						this.pingMs = Infinity
 						this.ready = true
-						Option.map(this.onChanged, fn => {
-							fn(next, prev)
-						})
 					}),
 					{log: 'Warn', message: 'Checkpoint could not be unpacked'}
 				),
@@ -254,6 +260,13 @@ export class LobbyLink {
 					Effect.repeat(Schedule.spaced('1500 millis'))
 				)
 
+				const doubter = Stream.runForEach(Stream.fromQueue(this.doubts), () =>
+					client('lobby.again', {key: this.key}).pipe(
+						Effect.ignore({log: 'Debug', message: 'State not asked for'}),
+						Effect.andThen(Effect.sleep('1 second'))
+					)
+				)
+
 				const feeler = Stream.runForEach(Stream.fromQueue(this.feelings), feeling =>
 					Effect.ignore(client('lobby.feel', {feeling}), {log: 'Debug', message: 'Telemetry skipped'})
 				)
@@ -273,6 +286,7 @@ export class LobbyLink {
 						[
 							events,
 							pinger,
+							doubter,
 							feeler,
 							starter,
 							Predicate.isNotUndefined(laneZero)
@@ -296,6 +310,7 @@ export class LobbyLink {
 			Effect.scoped,
 			Effect.ensuring(
 				Effect.sync(() => {
+					this.begun = false
 					this.ready = false
 				})
 			)
@@ -310,7 +325,7 @@ export class LobbyLink {
 		const connected = this.runPrimary(line).pipe(
 			Effect.ignoreCause({log: 'Debug', message: 'Lobby reconnecting'}),
 			Effect.andThen(Effect.sleep('350 millis')),
-			Effect.andThen(Effect.forkChild(renew)),
+			Effect.andThen(renew),
 			Effect.forever
 		)
 		return isSeen.pipe(

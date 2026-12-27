@@ -593,8 +593,11 @@ export class Bearing {
 		this.lookSpeed.x += (aside * 190 - this.lookSpeed.x * 25) * dt
 		this.lookSpeed.y += (down * 190 - this.lookSpeed.y * 25) * dt
 		this.look.add(this.lookSpeed, dt)
+		// A trunk that turns faster than the head follows takes it along: it never comes round the other side.
+		const lag = wrap(this.look.x - middle)
+		if (Math.abs(lag) > 2) this.look.x = middle + clamp(lag, -2, 2)
 		this.head.euler(
-			middle + clamp(wrap(this.look.x - middle), -1.2, 1.2) + this.jolts.head.at.x,
+			middle + clamp(lag, -1.2, 1.2) + this.jolts.head.at.x,
 			this.look.y + this.jolts.head.at.y + (this.now.chest.y + this.trunk.y) * 0.15,
 			(this.now.chest.z + this.trunk.z) * 0.3 + this.jolts.head.at.z
 		)

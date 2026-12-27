@@ -1,0 +1,315 @@
+// What a thumb asks of the hero: words in, a press kept until it can be done, what may be broken off into what.
+import {Array, Number, Option, String} from 'effect'
+
+import type {Act} from './act.ts'
+import {exactAtan2, exactHypot} from './exact.ts'
+import type {Fighter} from './fighter.ts'
+import {clamp, larger, smaller, wrap} from './math.ts'
+import type {Tape} from './tape.ts'
+import {ActorInput, HZ, Word} from './wire.ts'
+
+// Milliseconds a press too early is kept.
+const KEEP = 150
+const LONG_AGO = -1e9
+const MS = 1000 / HZ
+
+type Press = {readonly at: number; readonly from: number; readonly way: number}
+
+export class Pilot {
+	readonly input = new ActorInput()
+	private readonly me: Fighter
+	private readonly foes: () => readonly Fighter[]
+
+	private attack: number = Word.None
+	private attackAt = 0
+	private attackFrom = 0
+	private defend: number = Word.None
+	private defendAt = 0
+	private way = 0
+	// The thumb that parries is still down.
+	private up = false
+	private charging = false
+	// The next of three cuts, when the last one was, and until when the next has to wait.
+	private chain = 0
+	private chainAt = LONG_AGO
+	private cutAt = LONG_AGO
+	// Seconds he has run with nobody near.
+	private fast = 0
+
+	constructor(me: Fighter, foes: () => readonly Fighter[]) {
+		this.me = me
+		this.foes = foes
+	}
+
+	// A blow that can be thrown back is on its way to him.
+	private get threat() {
+		return Array.findFirst(
+			this.foes(),
+			foe =>
+				foe.foe === this.me &&
+				!foe.dead &&
+				foe.act.def.warn === 'white' &&
+				!foe.act.struck &&
+				foe.act.t < foe.act.def.touch + 0.08 &&
+				foe.range < 4.4
+		)
+	}
+
+	// A blow is on its way that a dash gets out of.
+	private get due() {
+		return Array.some(
+			this.foes(),
+			foe =>
+				foe.foe === this.me &&
+				!foe.dead &&
+				String.isNonEmpty(foe.act.def.warn) &&
+				foe.act.t < foe.act.def.bite[1] &&
+				foe.act.t > foe.act.def.bite[0] - 0.45 &&
+				foe.range < 5
+		)
+	}
+
+	private get long() {
+		return exactHypot(this.input.x, this.input.z)
+	}
+
+	private get to() {
+		return exactAtan2(this.input.x, this.input.z)
+	}
+
+	listen(now: number) {
+		if (this.input.word > 0 && !this.me.dead) {
+			this.hear(this.input.word, {at: now, from: now - this.input.held, way: this.input.way})
+		}
+		this.input.done()
+	}
+
+	private hear(word: number, press: Press) {
+		if (word === Word.Touch) {
+			this.me.stir()
+		} else if (word === Word.Let) {
+			this.up = false
+			if (this.me.act.name === 'parry') this.me.act.let = true
+		} else if (word === Word.Charge) {
+			this.charging = true
+		} else {
+			this.press(word === Word.Parry && !Option.isSome(this.threat) ? Word.Jump : word, press)
+		}
+	}
+
+	private press(word: number, press: Press) {
+		this.me.ready = false
+		if (word === Word.Parry || word === Word.Dodge || word === Word.Jump) {
+			this.defend = word
+			this.defendAt = press.at
+			this.way = press.way
+			this.attack = Word.None
+			this.up = word === Word.Parry
+			this.drop()
+		} else if (word === Word.Cut || word === Word.Heavy) {
+			if (word === Word.Cut) this.drop()
+			this.attack = word
+			this.attackAt = press.at
+			this.attackFrom = press.from
+			this.charging = false
+		} else {
+			this.drop()
+		}
+	}
+
+	private drop() {
+		this.charging = false
+		if (this.me.act.winds && this.me.act.t <= this.me.act.def.hold) this.me.stop()
+	}
+
+	// What met nothing is paid for: a cut, a loaded blow, and a dash before an enemy who was not striking.
+	private late(act: Act) {
+		if (act.name === 'dodge') return this.me.wasted ? 0.15 : 0
+		if (act.struck) return 0
+		if (act.cuts) return 0.1
+		return act.name === 'heavy' ? 0.3 : 0
+	}
+
+	private canDefend(word: number) {
+		if (!this.me.act.on) return true
+		if (this.me.dead) return false
+		if (this.me.alt > 0) return word === Word.Dodge && !this.me.airdash
+		if (this.me.act.name === 'parry' && word === Word.Parry) return this.me.act.t + this.me.act.held >= 0.145
+		if (this.me.act.struck) return this.me.slow <= 0.03
+		const [from, to] = this.me.act.def.lock
+		return this.me.act.t < from || this.me.act.t >= to + (this.me.act.cuts ? 0 : this.late(this.me.act))
+	}
+
+	private canAttack() {
+		if (this.me.dead || this.me.alt > 0) return false
+		if (!this.me.act.on) return true
+		if (this.me.act.name === 'heavy' && !this.me.act.let) return false
+		return this.me.act.t >= this.me.act.def.next + this.late(this.me.act) && this.me.slow <= 0
+	}
+
+	private take(now: number) {
+		const slack = KEEP + MS
+		if (this.defend !== Word.None) {
+			if (this.canDefend(this.defend)) {
+				this.guard(this.defend, now)
+				return
+			}
+			if (now - this.defendAt > slack + 60) this.defend = Word.None
+		}
+		if (this.attack !== Word.None) {
+			if (this.strike(now)) return
+			if (now - this.attackAt > (this.me.act.cuts ? 450 : slack)) this.attack = Word.None
+		}
+		if (this.charging && this.me.act.name !== 'heavy' && this.canAttack()) this.load()
+	}
+
+	private guard(word: number, now: number) {
+		this.defend = Word.None
+		if (this.me.alt <= 0) this.me.airdash = false
+		if (word === Word.Jump) {
+			if (this.me.locked) this.me.faceTo(this.me.toward)
+			else this.me.faces = false
+			this.me.jump()
+		} else if (word === Word.Dodge) {
+			this.dodge(now)
+		} else {
+			this.me.start('parry')
+			this.me.act.let = !this.up
+			this.me.act.wait = Option.isSome(this.threat)
+			const free = this.long > 0.1 ? this.to : this.me.yaw
+			this.me.faceTo(
+				Option.match(this.threat, {
+					onNone: () => (this.me.locked ? this.me.toward : free),
+					onSome: foe => this.me.wayTo(foe)
+				})
+			)
+		}
+	}
+
+	private dodge(now: number) {
+		this.me.airdash = this.me.alt > 0
+		this.me.wasted = this.me.locked && this.me.range < 6 && !this.due
+		const slips = this.me.alt <= 0 && now < this.cutAt + 150
+		this.me.start('dodge', {as: slips ? 'slip' : 'dodge', dir: wrap(this.way - this.me.yaw)})
+		this.me.faceTo(this.me.locked ? this.me.toward : this.me.yaw)
+	}
+
+	private strike(now: number) {
+		const act: Act = this.me.act
+		const held = this.attackAt - this.attackFrom
+		const heavy = this.attack === Word.Heavy
+		if (heavy && act.winds) {
+			this.me.loose(clamp(act.held / 0.9))
+		} else if (this.me.alt > 0.25 && !heavy && act.name !== 'fallcut') {
+			this.me.strike('fallcut')
+		} else if (this.canAttack() && (heavy || now >= this.cutAt)) {
+			this.begin(now, held / 1000)
+		} else {
+			return false
+		}
+		this.attack = Word.None
+		return true
+	}
+
+	private begin(now: number, held: number) {
+		if (this.attack === Word.Heavy) {
+			this.load()
+			this.me.loose(0)
+			this.me.act.t = smaller(0.16, held * 0.4)
+			this.chain = 0
+			return
+		}
+		this.chain = now - this.chainAt < 520 ? Number.increment(this.chain % 3) : 1
+		this.me.strike(`cut${this.chain}`, this.chain === 1 ? smaller(0.036, held) : 0)
+	}
+
+	// A loaded blow belongs to one enemy, chosen at the press: whom he is locked on, else the nearest on any side, unless
+	// the stick is held clearly another way. Nobody there: where he looks. After that the stick moves only the feet.
+	private load() {
+		const other = this.long > 0.5 && Math.abs(wrap(this.me.toward - this.to)) > 1.2
+		const near = !this.me.foe.dead && this.me.foe.firm && this.me.range < 6
+		this.me.aimed = this.me.locked || (near && !other)
+		this.me.strike('heavy')
+	}
+
+	// Half the way of the thumb walks, all of it runs, and a while of that with nobody near is a sprint. Locked on somebody
+	// he keeps his front to it, whichever way he walks: a little slower sideways and back.
+	private pace(long: number) {
+		const alone = this.me.foe.dead || this.me.range > 4.5
+		this.fast =
+			long > 0.93 && !this.me.act.on && alone ? smaller(1.5, this.fast + 1 / HZ) : larger(0, this.fast - (1 / HZ) * 5)
+		const runs = 1.7 + (long - 0.5) * 6.2 + (this.fast > 0.7 ? 1.8 : 0)
+		const free = long < 0.5 ? 0.5 + 2.4 * long : runs
+		if (long < 0.06) return 0
+		const most = this.me.act.winds ? 1.5 : Infinity
+		if (!this.me.locked) return smaller(free, most)
+		const off = Math.abs(wrap(this.to - this.me.toward))
+		const back = off < 1.9 ? 3.9 : 3.2
+		return smaller(smaller(free, off < 0.8 ? 9 : back), most)
+	}
+
+	step(now: number) {
+		if (this.me.dead) this.me.want.put(0, 0, 0)
+		else this.steer(now)
+		if (this.me.act.def.power === 0) this.me.forget()
+	}
+
+	private steer(now: number) {
+		const long = this.long
+		this.me.locked = this.input.lock === this.me.foe.slot && !this.me.foe.dead
+		if (this.me.locked && this.me.act.winds) this.me.aimed = true
+		this.me.wish = long > 0.1 ? this.to : this.me.yaw
+		this.me.rests = long <= 0.1
+		this.take(now)
+		const pace = this.pace(long)
+		if (long > 0.05) this.me.want.put((this.input.x / long) * pace, 0, (this.input.z / long) * pace)
+		else this.me.want.put(0, 0, 0)
+		this.carryOn(now, long)
+		if (!this.me.act.on) {
+			if (this.me.locked) this.me.faceTo(this.me.toward)
+			else this.me.faces = false
+		} else if (this.me.act.early) {
+			this.me.aim()
+		}
+		this.me.sees = this.me.locked
+	}
+
+	private carryOn(now: number, long: number) {
+		const act: Act = this.me.act
+		if (!act.on) return
+		if (act.wait) {
+			act.wait = Option.isSome(this.threat)
+			act.let = !act.wait && (act.let || !this.up)
+		}
+		const free = act.def.free + (act.cuts ? 0 : this.late(act))
+		if (long > 0.1 && act.t >= free && this.me.slow <= 0 && !this.me.dead) this.me.stop()
+		if (!act.cuts) return
+		this.cutAt = now + (act.def.next + this.late(act) - act.t) * 1000
+		this.chainAt = now
+	}
+
+	// Up again, he has nothing in mind.
+	forget() {
+		this.charging = false
+		this.up = false
+		this.attack = Word.None
+		this.defend = Word.None
+		this.chain = 0
+	}
+
+	keep(tape: Tape) {
+		this.attack = tape.num(this.attack)
+		this.attackAt = tape.num(this.attackAt)
+		this.attackFrom = tape.num(this.attackFrom)
+		this.chain = tape.num(this.chain)
+		this.chainAt = tape.num(this.chainAt)
+		this.charging = tape.flag({on: this.charging})
+		this.cutAt = tape.num(this.cutAt)
+		this.defend = tape.num(this.defend)
+		this.defendAt = tape.num(this.defendAt)
+		this.fast = tape.num(this.fast)
+		this.up = tape.flag({on: this.up})
+		this.way = tape.num(this.way)
+		this.input.keep(tape)
+	}
+}

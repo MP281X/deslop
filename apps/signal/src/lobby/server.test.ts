@@ -2,121 +2,160 @@ import {gzipSync} from 'node:zlib'
 
 import {assert, describe, it} from '@effect/vitest'
 
-import {Array, Effect, Fiber, Function, MutableRef, Number, Option, Predicate, Stream} from 'effect'
+import {Array, Effect, Fiber, Function, Match, Number, Option, Predicate, Stream} from 'effect'
 
 import {TestClock} from 'effect/testing'
 
 import {LobbyInput, LobbyJoin, LobbyRestore, SeatKey, StartRecord} from './contract.ts'
-import {LEASE, Lobby} from './room.ts'
+import {Lobby} from './room.ts'
+import type {Line} from './room.ts'
 import {makeWorldLobby} from './server.ts'
 
+import {Game} from '#rules/game.ts'
 import {createTestLand} from '#rules/land.ts'
 import {forRange} from '#rules/math.ts'
-import {Game, StandInMany} from '#rules/simulation.ts'
-import {BLOCK, ENEMIES, FRIENDS, HZ, LANES, Tape, WAIT, Word, ActorInput} from '#rules/wire.ts'
+import {Phone} from '#rules/phone.ts'
+import {ActorInput, BLOCK, HZ, LANES, Word} from '#rules/wire.ts'
 
-describe('one lobby and four-lane transport invariants', () => {
-	it('rotates 40 Hz packets across 4 lanes: 0 lost defences under 1 stalled lane and under 20 kB/s per phone', () => {
-		const land = createTestLand()
-		const game = new Game(options => new StandInMany(options), land)
-		game.start(0)
-		const lobby = new Lobby(game)
+// The connection nothing gets through on.
+const STALLED = 2
 
-		const downBytes = MutableRef.make(0)
-		const upBytes = MutableRef.make(0)
-		const seat = lobby.connect('player-lane-test-01', bytes => {
-			downBytes.current += bytes.byteLength
-		})
-		assert.strictEqual(seat, 0)
+// One phone a tenth of a second away, both ways, each packet on the next of four connections.
+class Friend {
+	bytes = 0
+	readonly slot: number
+	private away: readonly {readonly at: number; readonly run: () => void}[] = []
+	private readonly input = new ActorInput()
+	private readonly lobby: Lobby
+	private phone: Option.Option<Phone> = Option.none()
 
-		const tape = new Tape()
-		const input = new ActorInput()
-		const stalledLane = 2
-		const seconds = 5
-		const totalTicks = seconds * HZ
-		const sentDefences = MutableRef.make(0)
-		const receivedDefences = MutableRef.make(0)
+	constructor(lobby: Lobby, key: string) {
+		this.lobby = lobby
+		this.slot = Option.getOrElse(
+			lobby.connect(key, {
+				seed: state => {
+					const copy = Float64Array.from(state)
+					this.later(() => {
+						this.take(copy)
+					})
+				},
+				send: bytes => {
+					this.bytes += bytes.byteLength
+					this.later(() => {
+						this.open.receive(bytes)
+					})
+				}
+			}),
+			Function.constant(-1)
+		)
+	}
 
-		lobby.before = Option.some((_step, control) => {
-			const c = control[seat]
-			if (Predicate.isNotUndefined(c) && (c.word === Word.Parry || c.word === Word.Dodge)) {
-				MutableRef.increment(receivedDefences)
+	get open() {
+		return Option.getOrThrow(this.phone)
+	}
+
+	private later(run: () => void) {
+		this.away = Array.append(this.away, {at: this.lobby.clock + 12, run})
+	}
+
+	private take(state: Float64Array) {
+		Option.match(this.phone, {
+			onNone: () => {
+				this.phone = Option.some(new Phone(() => new Game(createTestLand()), this.slot, state))
+			},
+			onSome: phone => {
+				phone.realign(state)
 			}
 		})
+	}
 
-		forRange(1, Number.increment(totalTicks), tick => {
-			input.x = Math.sin(tick * 0.04) * 0.7
-			input.z = Math.cos(tick * 0.04) * 0.7
-			const isParry = tick % 45 === 10
-			const isDodge = tick % 45 === 28
-			const dodgeWord = isDodge ? Word.Dodge : Word.None
-			input.word = isParry ? Word.Parry : dodgeWord
-			input.way = 0.5
-			if (isParry || isDodge) MutableRef.increment(sentDefences)
-			tape.put(tick, input)
+	// Walks in circles, and now and then parries, dodges and cuts.
+	private ask(tick: number) {
+		this.input.x = Math.sin(tick * 0.04 + this.slot) * 0.7
+		this.input.z = Math.cos(tick * 0.04) * 0.7
+		this.input.way = 0.5
+		this.input.word = Match.value(tick % 45).pipe(
+			Match.when(10, Function.constant(Word.Parry)),
+			Match.when(28, Function.constant(Word.Dodge)),
+			Match.when(40, Function.constant(Word.Cut)),
+			Match.orElse(Function.constant(Word.None))
+		)
+	}
 
-			if (tick % BLOCK === 0) {
-				const lane = Math.floor(tick / BLOCK) % LANES
-				const pkt = tape.packet(tick)
-				upBytes.current += pkt.byteLength
-				if (lane !== stalledLane) assert.isTrue(lobby.hear(seat, pkt))
-			}
+	play() {
+		const here = Array.filter(this.away, one => one.at <= this.lobby.clock)
+		this.away = Array.drop(this.away, here.length)
+		for (const one of here) one.run()
+		if (Option.isNone(this.phone)) return
+		while (this.open.now < this.lobby.clock + 12) {
+			const tick = Number.increment(this.open.now)
+			this.ask(tick)
+			this.open.advance(tick, this.input)
+			if (tick % BLOCK === 0 && (tick / BLOCK) % LANES !== STALLED) this.speak(this.open.mine.packet(tick))
+		}
+	}
+
+	private speak(packet: Uint8Array) {
+		this.bytes += packet.byteLength
+		this.later(() => {
+			assert.isTrue(this.lobby.hear(this.slot, packet))
+		})
+	}
+}
+
+function newLobby(enemies: number) {
+	const game = new Game(createTestLand())
+	game.start(0, enemies)
+	return new Lobby(game, new Game(createTestLand()))
+}
+
+// The first state comes with the next step of the world.
+const soon = Effect.fnUntraced(function* <A, E, R>(run: Effect.Effect<A, E, R>) {
+	const fiber = yield* Effect.forkChild(run)
+	yield* Effect.yieldNow
+	yield* TestClock.adjust('100 millis')
+	return yield* Fiber.join(fiber)
+})
+
+const silent: Line = {seed: Function.constUndefined, send: Function.constUndefined}
+
+describe('one lobby', () => {
+	it('keeps two phones in the same fight, a tenth of a second away and with one connection stalled', () => {
+		const lobby = newLobby(1)
+		const friends = [new Friend(lobby, 'friend-one'), new Friend(lobby, 'friend-two')]
+		const seconds = 8
+		forRange(0, seconds * HZ, () => {
 			lobby.pulse()
+			for (const friend of friends) friend.play()
 		})
-
-		assert.isAbove(sentDefences.current, 20)
-		assert.strictEqual(receivedDefences.current, sentDefences.current)
-		assert.strictEqual(lobby.seats[seat]?.tape.refused, 0)
-		assert.isBelow((upBytes.current + downBytes.current) / seconds, 20_000)
+		for (const friend of friends) {
+			assert.strictEqual(lobby.seats[friend.slot]?.commands.refused, 0)
+			assert.strictEqual(friend.open.faults, 0)
+			assert.isAbove(friend.open.closed.m.tick, seconds * HZ - 30)
+			assert.isAtMost(friend.open.shown[friend.slot]?.peak ?? 1, 0.1)
+			assert.isBelow(friend.bytes / seconds, 20_000)
+		}
 	})
 
-	it('continues closing settled steps after 250 ms silence and lets a player reclaim within 20 s', () => {
-		const land = createTestLand()
-		const game = new Game(options => new StandInMany(options), land)
-		game.start(0)
-		const lobby = new Lobby(game)
-
-		const seatA = lobby.connect('player-active-0001', Function.constUndefined)
-		const seatB = lobby.connect('player-silent-0002', Function.constUndefined)
-		assert.strictEqual(seatA, 0)
-		assert.strictEqual(seatB, 1)
-
-		const tapeA = new Tape()
-		const tapeB = new Tape()
-		const inp = new ActorInput()
-		const gaps = MutableRef.make(0)
-		lobby.gap = Option.some(slot => {
-			if (slot === seatB) MutableRef.increment(gaps)
-		})
-
-		forRange(1, 7, tick => {
-			inp.z = 0.5
-			tapeA.put(tick, inp)
-			tapeB.put(tick, inp)
-			if (tick % BLOCK === 0) {
-				lobby.hear(seatA, tapeA.packet(tick))
-				lobby.hear(seatB, tapeB.packet(tick))
-			}
+	it('goes on without somebody silent, and keeps his place for twenty seconds', () => {
+		const lobby = newLobby(0)
+		assert.deepStrictEqual(lobby.connect('player-silent', silent), Option.some(0))
+		forRange(0, 200, () => {
 			lobby.pulse()
 		})
-
-		forRange(7, 52, tick => {
-			tapeA.put(tick, inp)
-			if (tick % BLOCK === 0) lobby.hear(seatA, tapeA.packet(tick))
+		assert.isAtLeast(lobby.game.m.tick, 199)
+		lobby.disconnect(0, silent)
+		forRange(0, 19 * HZ, () => {
 			lobby.pulse()
 		})
-		assert.isAtLeast(gaps.current, 1)
-		assert.isAtLeast(game.m.tick, 45)
-
-		lobby.disconnect(seatB, Function.constUndefined)
-		forRange(52, 100, tick => {
-			tapeA.put(tick, inp)
-			if (tick % BLOCK === 0) lobby.hear(seatA, tapeA.packet(tick))
+		assert.deepStrictEqual(lobby.connect('player-other', silent), Option.some(1))
+		assert.deepStrictEqual(lobby.connect('player-silent', silent), Option.some(0))
+		lobby.disconnect(0, silent)
+		forRange(0, 21 * HZ, () => {
 			lobby.pulse()
 		})
-		assert.strictEqual(lobby.connect('player-silent-0002', Function.constUndefined), seatB)
-		assert.strictEqual(LEASE, 20 * HZ)
-		assert.strictEqual(WAIT, 30)
+		assert.strictEqual(lobby.game.m.on[0], 0)
+		assert.deepStrictEqual(lobby.connect('player-third', silent), Option.some(0))
 	})
 
 	it.effect(
@@ -124,16 +163,14 @@ describe('one lobby and four-lane transport invariants', () => {
 		Effect.fnUntraced(function* () {
 			const service = yield* makeWorldLobby()
 			const firstKey = SeatKey.make('friend-00000001')
-			const firstEvent = yield* Stream.runHead(
-				service.join(LobbyJoin.make({hasBackup: false, key: firstKey, preferredSeat: -1}))
+			const firstEvent = yield* soon(
+				Stream.runHead(service.join(LobbyJoin.make({hasBackup: false, key: firstKey, preferredSeat: -1})))
 			)
 			assert.isTrue(Option.isSome(firstEvent))
 			Option.map(firstEvent, event => {
 				assert.isTrue(Predicate.isTagged(event, 'Checkpoint'))
 				if (Predicate.isTagged(event, 'Checkpoint')) {
 					assert.strictEqual(event.slot, 0)
-					assert.strictEqual(event.friends, FRIENDS)
-					assert.strictEqual(event.enemies, ENEMIES)
 				}
 			})
 
@@ -146,7 +183,7 @@ describe('one lobby and four-lane transport invariants', () => {
 			// Fresh server process requests restore from returning client with backup.
 			const fresh = yield* makeWorldLobby()
 			const restoreKey = SeatKey.make('returning-0001')
-			const backupGame = new Game(options => new StandInMany(options), createTestLand())
+			const backupGame = new Game(createTestLand())
 			backupGame.start(1)
 			const backupBuf = new Float64Array(backupGame.size)
 			backupGame.save(backupBuf)
@@ -155,14 +192,16 @@ describe('one lobby and four-lane transport invariants', () => {
 			)
 
 			const events = Array.fromIterable(
-				yield* fresh.join(LobbyJoin.make({hasBackup: true, key: restoreKey, preferredSeat: 0})).pipe(
-					Stream.take(2),
-					Stream.tap(ev =>
-						Predicate.isTagged(ev, 'RestoreRequest')
-							? fresh.restore(LobbyRestore.make({checkpoint: backupBytes, key: restoreKey, seat: 0}))
-							: Effect.void
-					),
-					Stream.runCollect
+				yield* soon(
+					fresh.join(LobbyJoin.make({hasBackup: true, key: restoreKey, preferredSeat: 0})).pipe(
+						Stream.take(2),
+						Stream.tap(ev =>
+							Predicate.isTagged(ev, 'RestoreRequest')
+								? fresh.restore(LobbyRestore.make({checkpoint: backupBytes, key: restoreKey, seat: 0}))
+								: Effect.void
+						),
+						Stream.runCollect
+					)
 				)
 			)
 			assert.strictEqual(events[0]?._tag, 'RestoreRequest')
@@ -176,7 +215,7 @@ describe('one lobby and four-lane transport invariants', () => {
 			const fresh = yield* makeWorldLobby()
 			const badKey = SeatKey.make('bad-restore-01')
 			const nextKey = SeatKey.make('next-friend-01')
-			const backupGame = new Game(options => new StandInMany(options), createTestLand())
+			const backupGame = new Game(createTestLand())
 			backupGame.start(1)
 			const badBuf = new Float64Array(backupGame.size)
 			backupGame.save(badBuf)
@@ -194,13 +233,13 @@ describe('one lobby and four-lane transport invariants', () => {
 			assert.strictEqual(badRestoreExit._tag, 'Failure')
 
 			// Next friend must not be locked out and must get a fresh world at tick 0.
-			const nextEvent = yield* Stream.runHead(
-				fresh.join(LobbyJoin.make({hasBackup: false, key: nextKey, preferredSeat: -1}))
+			const nextEvent = yield* soon(
+				Stream.runHead(fresh.join(LobbyJoin.make({hasBackup: false, key: nextKey, preferredSeat: -1})))
 			)
 			assert.isTrue(Option.isSome(nextEvent))
 			Option.map(nextEvent, ev => {
 				assert.isTrue(Predicate.isTagged(ev, 'Checkpoint'))
-				if (Predicate.isTagged(ev, 'Checkpoint')) assert.strictEqual(ev.tick, 0)
+				if (Predicate.isTagged(ev, 'Checkpoint')) assert.isBelow(ev.clock, 10)
 			})
 
 			// A stalled hasBackup client expires after the restore timeout so others can join.
@@ -210,8 +249,8 @@ describe('one lobby and four-lane transport invariants', () => {
 			)
 			yield* Effect.yieldNow
 			yield* TestClock.adjust('6 seconds')
-			const recovered = yield* Stream.runHead(
-				stalled.join(LobbyJoin.make({hasBackup: false, key: nextKey, preferredSeat: -1}))
+			const recovered = yield* soon(
+				Stream.runHead(stalled.join(LobbyJoin.make({hasBackup: false, key: nextKey, preferredSeat: -1})))
 			)
 			assert.isTrue(Option.isSome(recovered))
 			Option.map(recovered, ev => {

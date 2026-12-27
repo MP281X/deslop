@@ -1,0 +1,277 @@
+// What a blow does to both when the edge has met somebody, and what a ward makes of it.
+import {Option} from 'effect'
+
+import type {Act} from './act.ts'
+import type {Chronicle} from './events.ts'
+import {exactAtan2} from './exact.ts'
+import type {Fighter} from './fighter.ts'
+import {clamp, larger, wrap} from './math.ts'
+import type {Motion} from './motion.ts'
+import {Nearest, Vec} from './vector.ts'
+
+// What a blow still counts, of life and of balance, on one who bears it.
+const BORNE = 0.2
+// The least one takes who is down on its knee.
+const DEEP = 27
+// What a parry takes of the balance.
+const PARRY = 40
+// Seconds held from which a light blow hurts the hero but does not throw him out of loading.
+const HALF = 0.45
+
+export type Met = {readonly edge: Vec; readonly part: number; readonly share: number; readonly where: Vec}
+
+// All that is known of the two before anything has changed.
+type Weighed = {
+	readonly bears: boolean
+	readonly full: boolean
+	readonly harm: number
+	readonly kneels: boolean
+	readonly light: boolean
+	readonly loss: number
+	readonly open: boolean
+	readonly power: number
+	readonly reels: boolean
+	readonly spent: boolean
+}
+
+type Hurt = Weighed & {readonly broke: boolean; readonly crit: boolean; readonly height: number; readonly wear: number}
+
+export class Blow {
+	private by: Fighter
+	private on: Fighter
+	private readonly chronicle: Chronicle
+	private readonly dir = new Vec()
+	private readonly near = new Nearest()
+	private readonly other = new Vec()
+	private readonly where = new Vec()
+
+	constructor(chronicle: Chronicle, nobody: Fighter) {
+		this.chronicle = chronicle
+		this.by = nobody
+		this.on = nobody
+	}
+
+	land(by: Fighter, on: Fighter, met: Met) {
+		this.by = by
+		this.on = on
+		const hp: number = on.hp
+		this.chronicle.between(by.slot, on.slot)
+		this.dir.put(on.place.x - by.place.x, 0, on.place.z - by.place.z).unit()
+		const act: Act = by.act
+		act.meets(on.slot)
+		const told = this.wards(act.def) ? this.clash(act.def, met) : this.meet(act, met)
+		told.harm = hp - on.hp
+		this.chronicle.between(-1, -1)
+	}
+
+	private wards(def: Motion) {
+		const from = exactAtan2(-this.dir.x, -this.dir.z)
+		return (
+			((this.on.faces && Math.abs(wrap(from - this.on.face)) < 1.5) || Math.abs(wrap(from - this.on.yaw)) < 1.5) &&
+			def.warn !== 'red' &&
+			this.on.act.t > this.on.act.def.ward[0] &&
+			this.on.act.t + this.on.act.held < 3
+		)
+	}
+
+	private weigh(act: Act) {
+		const light = !this.by.kind.foe && act.level <= 0.97
+		const spent = this.on.act.t > this.on.act.def.bite[1]
+		const strikes = this.on.act.def.power > 0 && this.on.act.t > 0.25 && !spent
+		const bears = light && !this.on.open && (this.on.steel > 0 || this.on.worn || strikes)
+		return {
+			bears,
+			full: act.level > 0.97 && this.on.steel <= 0,
+			harm: act.def.harm * (1 + 0.5 * act.level) * (bears ? BORNE : 1),
+			kneels: this.on.act.knelt,
+			light,
+			loss: act.def.wear * (1 + 0.6 * act.level),
+			open: this.on.open,
+			power: act.def.power * (1 + 0.35 * act.level),
+			reels: this.on.act.reels,
+			spent
+		}
+	}
+
+	private meet(act: Act, met: Met) {
+		const weighed = this.weigh(act)
+		const hardened = weighed.bears || this.on.steel > 0
+		const broke = this.on.kind.foe && !weighed.kneels && this.on.tire(weighed.loss * (hardened ? BORNE : 1))
+		if (weighed.light && !weighed.open && !broke && this.on.steel > 0 && !this.on.act.def.lying) {
+			return this.bounce(act.def, met, weighed.power)
+		}
+		return this.cut(act, met, {
+			...weighed,
+			broke,
+			crit: broke || act.def.warn === 'red',
+			height: clamp((met.where.y - this.on.place.y - 0.9 * this.on.k) / (0.5 * this.on.k), -0.6, 1.3),
+			wear: this.on.kind.foe || this.on.steel > 0 ? 0 : weighed.loss
+		})
+	}
+
+	// Hardened, it turns the blade aside: nothing is cut, and whoever struck is open for a moment.
+	private bounce(def: Motion, met: Met, power: number) {
+		const told = this.chronicle.say('block', this.on, {
+			along: this.dir,
+			at: met.where,
+			power: def.power / 3.2,
+			share: met.share
+		})
+		this.on.quiet = 0
+		this.on.thrust(this.dir, power * 0.12, -def.side, 1)
+		this.on.give(met.part, met.where, met.edge, 0.4)
+		this.by.blade.halt(1, 'rebound')
+		this.by.act.rate = 0.55
+		this.by.slow = 0.06
+		this.on.slow = 0.06
+		return told
+	}
+
+	private tellCut(met: Met, hurt: Hurt) {
+		const said = {along: met.edge, at: met.where, power: hurt.power / 3.2, share: met.share}
+		const told = this.chronicle.say('hit', this.by, said)
+		told.part = met.part
+		if (hurt.crit) {
+			this.chronicle.say('crit', this.by, said)
+			this.on.struckBy = this.by.slot
+		}
+		if (hurt.kneels) this.chronicle.say('deep', this.by, said)
+		return told
+	}
+
+	// He is hurt, and goes on loading.
+	private loadsOn(def: Motion, wear: number) {
+		return (
+			!this.on.kind.foe &&
+			this.on.act.name === 'heavy' &&
+			this.on.act.held >= HALF &&
+			this.on.act.early &&
+			def.warn !== 'red' &&
+			this.on.posture + wear < 100
+		)
+	}
+
+	private armoured(wear: number) {
+		const [from, to] = this.on.act.def.armour
+		return this.on.act.t > from && this.on.act.t < to && (this.on.kind.foe || this.on.posture + wear < 100)
+	}
+
+	// It is not thrown out of what it does.
+	private stands(act: Act, hurt: Hurt) {
+		if (this.on.hp <= 0) return false
+		if (hurt.reels) return true
+		if (hurt.full || hurt.broke || hurt.kneels) return false
+		return hurt.bears || (hurt.open && act.name !== 'heavy') || this.on.steel > 0 || this.armoured(hurt.wear)
+	}
+
+	private cut(act: Act, met: Met, hurt: Hurt) {
+		const told = this.tellCut(met, hurt)
+		const side: number = act.def.side
+		this.dir.put(this.dir.x + this.dir.z * side * 0.55, this.dir.y, this.dir.z - this.dir.x * side * 0.55).unit()
+		// Loading he guards nothing, so it costs him more.
+		const firm = this.loadsOn(act.def, hurt.wear)
+		const harm = hurt.harm * (firm ? 1.5 : 1)
+		this.on.hp -= hurt.kneels ? larger(hurt.harm, DEEP) : harm
+		const hard = (firm && this.on.hp > 0) || this.stands(act, hurt)
+		const counts = this.on.kind.foe && !hurt.broke && !hurt.kneels && !hurt.reels
+		this.on.bear({bears: hurt.bears, counts, light: hurt.light, spent: hurt.spent})
+		this.throwBack(act.def, met, {...hurt, hard})
+		if ((hurt.full || hurt.crit) && this.on.act.name === 'fall') this.on.act.rate = 0.72
+		this.on.give(met.part, met.where, met.edge, hard ? 0.5 : clamp(hurt.power / 3.2, 0.8, 1.7))
+		const stop = hurt.crit || hurt.kneels ? 0.12 : act.def.stop
+		this.by.slow = stop
+		this.on.slow = stop
+		// The weight meets something: the blade loses speed and the arms feel it.
+		this.by.blade.spin.scale(0.78)
+		this.by.velocity.scale(0.4)
+		this.by.bearing.kicks.chest.y -= 0.5
+		return told
+	}
+
+	private throwBack(def: Motion, met: Met, hurt: Hurt & {readonly hard: boolean}) {
+		if (this.on.act.def.lying && this.on.act.t < 1.2 && this.on.hp > 0 && !hurt.broke) {
+			this.on.velocity.x += this.dir.x * hurt.power * 0.3
+			this.on.velocity.z += this.dir.z * hurt.power * 0.3
+			this.chronicle.say('hurt', this.on, {along: this.dir, power: hurt.power / 3.2, share: met.share})
+		} else if (hurt.hard) {
+			this.on.posture += hurt.open ? 0 : hurt.wear
+			this.on.rest = 1
+			this.on.thrust(this.dir, hurt.power * 0.3, -def.side, hurt.height)
+			this.chronicle.say('hurt', this.on, {along: this.dir, power: hurt.power / 6, share: met.share})
+		} else {
+			const down = Option.liftPredicate('fall', () => hurt.full || hurt.open)
+			this.on.suffer({
+				as: hurt.broke ? Option.some('stagger') : down,
+				dir: this.dir,
+				height: hurt.height,
+				power: hurt.kneels ? 2.4 : hurt.power,
+				share: met.share,
+				side: def.side,
+				up: def.up,
+				wear: hurt.wear
+			})
+		}
+	}
+
+	// Blade on blade. In time it throws the blow back; late or held it only bears it.
+	private clash(def: Motion, met: Met) {
+		const fine = this.on.act.t + this.on.act.held < 0.3
+		this.near.between(this.by.blade.root, this.by.blade.tip, this.on.blade.root, this.on.blade.tip)
+		this.where.between(this.by.blade.root, this.by.blade.tip, this.near.along)
+		this.other.between(this.on.blade.root, this.on.blade.tip, this.near.other)
+		this.where.between(this.where, this.other, 0.5)
+		const said = {along: this.dir, at: this.where, power: def.power / 3.2, share: met.share}
+		const told = this.chronicle.say(fine ? 'parry' : 'block', this.on, said)
+		this.by.slow = fine ? 0.12 : 0.06
+		this.on.slow = fine ? 0.1 : 0.05
+		if (!fine) {
+			this.withstand(def)
+			return told
+		}
+		const broke = this.by.tire(PARRY)
+		if (broke) {
+			this.chronicle.say('crit', this.on, said)
+			this.by.struckBy = this.on.slot
+			this.by.slow = 0.12
+			this.on.slow = 0.12
+		}
+		this.by.suffer({
+			as: Option.some(broke ? 'stagger' : 'broken'),
+			dir: this.other.scaled(this.dir, -1),
+			height: 0.8,
+			power: 2.1,
+			share: 1,
+			side: -def.side,
+			up: 1,
+			wear: 0
+		})
+		this.on.start('ward')
+		this.on.velocity.add(this.dir, 1.1)
+		return told
+	}
+
+	private withstand(def: Motion) {
+		const held = !this.on.act.let
+		this.on.posture += def.wear * 0.8
+		this.on.rest = 1
+		this.on.hp -= def.harm * 0.12
+		if (this.on.posture >= 100 || this.on.hp <= 0) {
+			this.on.suffer({
+				as: Option.none(),
+				dir: this.dir,
+				height: 0.6,
+				power: def.power,
+				share: 1,
+				side: def.side,
+				up: 0,
+				wear: 0
+			})
+			return
+		}
+		this.on.velocity.add(this.dir, def.power * 0.8)
+		this.on.bearing.kicks.chest.y -= 3
+		this.on.bearing.kicks.place.z -= 0.6
+		this.by.blade.spin.scale(0.3)
+		if (!held) this.on.start('ward')
+	}
+}

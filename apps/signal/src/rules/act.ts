@@ -4,8 +4,11 @@ import {Array, Predicate, String} from 'effect'
 import {larger, smaller} from './math.ts'
 import {motion} from './motion.ts'
 import type {Motion, StepOptions} from './motion.ts'
+import {Slots} from './slots.ts'
 import type {Tape} from './tape.ts'
 
+// No move has more steps than these.
+const STEPS = [0, 1, 2, 3] as const
 const NOTHING = motion('', {
 	even: true,
 	keys: [
@@ -32,11 +35,17 @@ export class Step {
 		this.done = true
 	}
 
+	further(by: number) {
+		this.z += by
+	}
+
 	keep(tape: Tape) {
 		this.done = tape.flag({on: this.done})
 		this.z = tape.num(this.z)
 	}
 }
+
+const NO_STEP = new Step({at: 0, foot: 0, high: 0, strike: 0, till: 0, trail: 0, x: 0, z: 0})
 
 // Where a move sends a foot, kept by the foot: the move may be over before it lands.
 export class Plan {
@@ -101,6 +110,8 @@ export class Act {
 	readonly hit = new Hit()
 	let = false
 	level = 0
+	// Whom it has struck, a bit for each: nobody twice.
+	private readonly met = new Slots()
 	readonly name: string
 	readonly on: boolean
 	rate = 1
@@ -120,6 +131,25 @@ export class Act {
 		this.steps = Array.map(def.steps, plan => new Step(plan))
 	}
 
+	// A cut of the hero's chain, or the one out of a jump.
+	get cuts() {
+		return String.includes(this.name, 'cut')
+	}
+
+	// Its edge has not yet come to where it cuts.
+	get early() {
+		return this.def.power > 0 && this.t < (this.def.falls > 0 ? 0 : this.def.bite[0])
+	}
+
+	// Thrown out of balance: on its way down to the knee, and there.
+	get reels() {
+		return this.name === 'stagger' && !this.halt
+	}
+
+	get knelt() {
+		return this.name === 'stagger' && this.halt
+	}
+
 	// Held back, waiting to be let go.
 	get loads() {
 		return this.def.hold > 0 && !this.let
@@ -131,6 +161,19 @@ export class Act {
 
 	get kneels() {
 		return this.def.kneel >= 0
+	}
+
+	hasMet(slot: number) {
+		return this.met.has(slot)
+	}
+
+	meets(slot: number) {
+		this.met.add(slot)
+		this.struck = true
+	}
+
+	quakes() {
+		this.boom = true
 	}
 
 	stand() {
@@ -186,11 +229,13 @@ export class Act {
 		this.hit.keep(tape)
 		this.let = tape.flag({on: this.let})
 		this.level = tape.num(this.level)
+		this.met.keep(tape)
 		this.rate = tape.num(this.rate)
 		this.reach = tape.num(this.reach)
 		this.ring = tape.num(this.ring)
 		this.sign = tape.flag({on: this.sign})
-		for (const step of this.steps) step.keep(tape)
+		// The same length for every move: whatever is kept after it has its place.
+		for (const nth of STEPS) (this.steps[nth] ?? NO_STEP).keep(tape)
 		this.struck = tape.flag({on: this.struck})
 		this.t = tape.num(this.t)
 		this.told = tape.flag({on: this.told})

@@ -6,7 +6,19 @@ import shadowShader from './cast-shadow.wgsl?raw'
 import skinShader from './cast-skin.wgsl?raw'
 
 import {forRange} from '#rules/math.ts'
-import type {ActorPose} from '#rules/simulation.ts'
+
+export type RibbonPose = {
+	readonly name: string
+	readonly points: Float32Array<ArrayBuffer>
+	readonly width: Float32Array<ArrayBuffer>
+}
+
+export type ActorPose = {
+	readonly cloth: Record<string, Float32Array<ArrayBuffer>>
+	ink: number
+	readonly pieces: Float32Array<ArrayBuffer>
+	readonly ribbons: RibbonPose[]
+}
 
 export const TONES = 241
 export const RIBBONS = 8

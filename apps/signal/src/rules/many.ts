@@ -1,0 +1,381 @@
+// The whole fight: every friend, every enemy, and one step of all of them.
+import {Array, Filter, Function, Number, Option, Record, Struct, pipe} from 'effect'
+
+import type {ActorView} from './actor.ts'
+import {Blow} from './blow.ts'
+import {FOE_KIND, HERO_KIND} from './body.ts'
+import {Chronicle} from './events.ts'
+import {Fighter} from './fighter.ts'
+import {Dice, FoeMind} from './foe-mind.ts'
+import type {Land, SpawnPoint} from './land.ts'
+import {forRange, larger} from './math.ts'
+import {Pair} from './pair.ts'
+import {Pilot} from './pilot.ts'
+import {Swing} from './swing.ts'
+import {Tape} from './tape.ts'
+import {ACTORS, FRIENDS, HZ} from './wire.ts'
+import type {ActorInput} from './wire.ts'
+
+// Metres within which a friend counts for how much life an enemy has.
+const COUNTS = 20
+// Metres within which somebody is worth a look, and how much nearer another has to be to be looked at instead.
+const SIGHT = 32
+const ORIGIN: SpawnPoint = {x: 0, y: 0, yaw: 0, z: 0}
+const MS = 1000 / HZ
+const ROUNDS = Array.range(0, 15)
+const NAMES = Array.dedupe(['', ...Record.keys(HERO_KIND.motions), ...Record.keys(FOE_KIND.motions), 'stagger'])
+
+// Moves go by their number between server and phone.
+export function moveOf(name: string) {
+	return pipe(
+		NAMES,
+		Array.findFirstIndex(known => known === name),
+		Option.getOrElse(Function.constant(0))
+	)
+}
+
+// One place in the lobby and whoever stands there.
+class Seat {
+	readonly fighter: Fighter
+	readonly mind: Option.Option<FoeMind>
+	readonly pilot: Option.Option<Pilot>
+	readonly swing: Swing
+
+	constructor(options: {
+		readonly fighter: Fighter
+		readonly mind: Option.Option<FoeMind>
+		readonly pilot: Option.Option<Pilot>
+		readonly swing: Swing
+	}) {
+		this.fighter = options.fighter
+		this.mind = options.mind
+		this.pilot = options.pilot
+		this.swing = options.swing
+	}
+
+	keep(tape: Tape) {
+		this.fighter.keep(tape)
+		Option.map(this.mind, mind => {
+			mind.keep(tape)
+		})
+		Option.map(this.pilot, pilot => {
+			pilot.keep(tape)
+		})
+	}
+}
+
+function floorDistance(a: Fighter, b: Fighter) {
+	return (a.place.x - b.place.x) ** 2 + (a.place.z - b.place.z) ** 2
+}
+
+export class Many {
+	readonly names = NAMES
+	notice = 0
+	readonly on = new Uint8Array(ACTORS)
+	// How many have been in each place, so that another one there is news.
+	readonly born = new Uint32Array(ACTORS)
+	readonly size: number
+
+	readonly chronicle = new Chronicle()
+	minds: readonly FoeMind[] = []
+	private readonly blank: Float64Array
+	private readonly blow: Blow
+	private readonly dice: readonly Dice[]
+	private foes: readonly Fighter[] = []
+	private friends: readonly Fighter[] = []
+	private readonly land: Land
+	// Whom somebody fights who fights nobody.
+	private readonly nobody: Fighter
+	private pairs: readonly Pair[] = []
+	private present: readonly Seat[] = []
+	private readonly seats: Option.Option<Seat>[]
+	private readonly seed: number
+	// How much room the state of one of them takes.
+	private readonly stride: number
+
+	constructor(options: {readonly land: Land; readonly seed: number}) {
+		this.land = options.land
+		this.land.tick(0)
+		this.seed = options.seed
+		this.seats = Array.makeBy(ACTORS, () => Option.none())
+		this.dice = Array.makeBy(
+			ACTORS,
+			slot => new Dice(Number.increment(Math.floor(options.seed * 7919) + slot * 104_729))
+		)
+		this.nobody = this.fighterAt(-1, ORIGIN)
+		this.nobody.place.x = 1e6
+		this.nobody.dead = true
+		this.blow = new Blow(this.chronicle, this.nobody)
+		const measure = new Tape(new Float64Array(0), {loads: false})
+		const lengths = Array.map([0, FRIENDS], slot => {
+			measure.seek(0)
+			this.seatAt(slot, ORIGIN).keep(measure)
+			return measure.length
+		})
+		this.stride = Array.reduce(lengths, 0, larger)
+		this.size = 1 + ACTORS * 2 + ACTORS * this.stride
+		this.blank = new Float64Array(this.size)
+	}
+
+	get events() {
+		return this.chronicle.ring
+	}
+
+	get tick() {
+		return this.chronicle.tick
+	}
+
+	fighter(slot: number) {
+		return Option.map(Option.flatten(Array.get(this.seats, slot)), seat => seat.fighter)
+	}
+
+	fighting(slot: number) {
+		return this.on[slot] === 1 && Option.exists(this.fighter(slot), fighter => !fighter.dead)
+	}
+
+	// Whom somebody has in mind, -1 for nobody.
+	target(slot: number) {
+		return Option.match(this.fighter(slot), {onNone: Function.constant(-1), onSome: fighter => fighter.foe.slot})
+	}
+
+	private fighterAt(slot: number, at: SpawnPoint) {
+		const seed = slot < FRIENDS ? this.seed * 0.37 + 0.1 + slot * 3.1 : this.seed * 0.53 + 0.6 + (slot - FRIENDS) * 3.1
+		return new Fighter({chronicle: this.chronicle, land: this.land, slot}, {...at, seed})
+	}
+
+	private seatAt(slot: number, at: SpawnPoint) {
+		const fighter = this.fighterAt(slot, at)
+		fighter.foe = this.nobody
+		fighter.sight = this.nobody.rig.head.at
+		const foe = slot >= FRIENDS
+		return new Seat({
+			fighter,
+			mind: foe ? Option.some(new FoeMind(fighter, this, this.dice[slot] ?? new Dice(slot))) : Option.none(),
+			pilot: foe ? Option.none() : Option.some(new Pilot(fighter, () => this.foes)),
+			swing: new Swing(fighter, this.chronicle, this.blow)
+		})
+	}
+
+	// Who is there, after somebody came or went.
+	private gather() {
+		this.present = pipe(
+			this.seats,
+			Array.map((seat, slot) => Option.filter(seat, () => this.on[slot] === 1)),
+			Array.getSomes
+		)
+		const fighters = Array.map(this.present, Struct.get('fighter'))
+		const [foes, friends] = Array.partition(
+			fighters,
+			Filter.fromPredicate((fighter: Fighter) => fighter.kind.foe)
+		)
+		this.foes = foes
+		this.friends = friends
+		this.minds = pipe(this.present, Array.map(Struct.get('mind')), Array.getSomes)
+		this.pairs = Array.flatMap(fighters, (p, index) =>
+			pipe(
+				fighters,
+				Array.drop(Number.increment(index)),
+				Array.map(q => new Pair(p, q))
+			)
+		)
+	}
+
+	join(slot: number, at: SpawnPoint) {
+		if (this.on[slot] === 1) return
+		this.spawn(slot, at)
+	}
+
+	private spawn(slot: number, at: SpawnPoint) {
+		this.seats[slot] = Option.some(this.seatAt(slot, at))
+		this.on[slot] = 1
+		this.born[slot] = Number.increment(this.born[slot] ?? 0)
+		this.gather()
+	}
+
+	leave(slot: number) {
+		this.on[slot] = 0
+		this.gather()
+		for (const seat of this.present) seat.fighter.leaves(slot, this.nobody)
+		for (const mind of this.minds) mind.forget(slot)
+		for (const seat of this.present) {
+			Option.map(seat.pilot, pilot => {
+				pilot.input.leaves(slot)
+			})
+		}
+	}
+
+	private pilot(slot: number) {
+		return pipe(this.seats, Array.get(slot), Option.flatten, Option.flatMap(Struct.get('pilot')))
+	}
+
+	hear(slot: number, input: ActorInput) {
+		Option.map(this.pilot(slot), pilot => {
+			pilot.input.copy(input)
+		})
+	}
+
+	// What a friend was last heard to ask.
+	heard(slot: number, out: ActorInput) {
+		Option.map(this.pilot(slot), pilot => {
+			out.copy(pilot.input)
+			out.done()
+		})
+	}
+
+	// The one he is locked on or in the middle of a blow at, else the nearest.
+	private select(seat: Seat) {
+		if (seat.fighter.kind.foe) {
+			const target = Option.flatMap(seat.mind, mind => this.fighter(mind.target))
+			if (Option.isSome(target)) return target
+		} else {
+			const locked = Option.match(seat.pilot, {onNone: Function.constant(-1), onSome: pilot => pilot.input.lock})
+			if (locked >= FRIENDS && this.fighting(locked)) return this.fighter(locked)
+			if (seat.fighter.foe.slot >= FRIENDS && !seat.fighter.foe.dead && seat.fighter.act.def.power > 0) {
+				return Option.some(seat.fighter.foe)
+			}
+		}
+		return this.nearest(seat.fighter)
+	}
+
+	private nearest(me: Fighter) {
+		return Array.reduce(
+			me.kind.foe ? this.friends : this.foes,
+			{far: SIGHT, other: Option.none<Fighter>()},
+			(best, other) => {
+				if (other.dead) return best
+				const straight = Math.sqrt(floorDistance(me, other) + (me.place.y - other.place.y) ** 2)
+				const kept = other === me.foe ? 0.6 : 0
+				return straight - kept < best.far ? {far: straight - kept, other: Option.some(other)} : best
+			}
+		).other
+	}
+
+	private think(mind: FoeMind, me: Fighter) {
+		if (!me.dead) {
+			const near = Array.countBy(this.friends, friend => !friend.dead && floorDistance(me, friend) <= COUNTS * COUNTS)
+			me.share(Number.max(1, near))
+		}
+		mind.decide()
+	}
+
+	step() {
+		this.chronicle.pass()
+		this.land.tick(this.tick)
+		for (const pair of this.pairs) pair.look()
+		const now = this.tick * MS
+		for (const seat of this.present) {
+			seat.fighter.turnTo(Option.getOrElse(this.select(seat), Function.constant(this.nobody)), this.nobody)
+			Option.map(seat.pilot, pilot => {
+				pilot.listen(now)
+			})
+		}
+		for (const seat of this.present) {
+			Option.map(seat.mind, mind => {
+				this.think(mind, seat.fighter)
+			})
+		}
+		for (const seat of this.present) {
+			Option.map(seat.pilot, pilot => {
+				pilot.step(now)
+			})
+		}
+		this.move()
+		for (const seat of this.present) {
+			seat.fighter.settle()
+			Option.map(seat.mind, mind => {
+				mind.settle()
+			})
+		}
+	}
+
+	// All bodies one step on, out of each other and of the walls, and then what their edges meet.
+	private move() {
+		this.chronicle.run()
+		const near = Array.filter(this.pairs, pair => pair.near)
+		for (const seat of this.present) seat.fighter.advance(1 / HZ)
+		for (const seat of this.present) seat.fighter.free()
+		for (const pair of near) pair.give()
+		for (const nth of ROUNDS) if (!this.solve(near, nth)) break
+		for (const seat of this.present) seat.swing.step(seat.fighter.kind.foe ? this.friends : this.foes)
+		this.end()
+	}
+
+	private end() {
+		for (const seat of this.present) {
+			if (Array.isReadonlyArrayNonEmpty(seat.fighter.contact.close)) seat.fighter.blade.free()
+		}
+		for (const seat of this.present) seat.fighter.warn()
+		for (const seat of this.present) seat.fighter.comeDown()
+		for (const seat of this.present) seat.fighter.remember()
+	}
+
+	private solve(near: readonly Pair[], nth: number) {
+		return Array.reduce(
+			near,
+			Array.reduce(this.present, false, (any, seat) => seat.fighter.clean(nth) || any),
+			(any, pair) => pair.solve(nth) || any
+		)
+	}
+
+	raise(slot: number, hp: number, at: Option.Option<SpawnPoint>, immune: number) {
+		Option.map(at, spot => {
+			this.spawn(slot, spot)
+		})
+		Option.map(Option.flatten(Array.get(this.seats, slot)), seat => {
+			seat.fighter.raise(hp, immune, {rises: Option.isNone(at)})
+			Option.map(seat.pilot, pilot => {
+				pilot.forget()
+			})
+		})
+	}
+
+	view(slot: number, out: ActorView) {
+		out.hide()
+		if (this.on[slot] !== 1) return
+		Option.map(this.fighter(slot), fighter => {
+			out.copy(fighter.view(moveOf))
+		})
+	}
+
+	// Each in his own place on the page, so a phone that lacks somebody has the others where the server has them.
+	private keep(page: Float64Array, options: {readonly loads: boolean}) {
+		const tape = new Tape(page, options)
+		this.chronicle.keep(tape)
+		forRange(0, ACTORS, slot => {
+			this.on[slot] = tape.num(this.on[slot] ?? 0)
+		})
+		if (options.loads) this.occupy()
+		const targets = Array.map(this.present, seat => {
+			tape.seek(1 + ACTORS + seat.fighter.slot)
+			const target = tape.num(seat.fighter.foe.slot)
+			tape.seek(1 + ACTORS * 2 + seat.fighter.slot * this.stride)
+			seat.keep(tape)
+			return target
+		})
+		if (options.loads) {
+			for (const pair of Array.zip(this.present, targets)) {
+				const foe = Option.filter(this.fighter(pair[1]), () => this.on[pair[1]] === 1)
+				pair[0].fighter.turnTo(Option.getOrElse(foe, Function.constant(this.nobody)), this.nobody)
+			}
+		}
+	}
+
+	// Somebody in every place that is taken, before he is told who he is.
+	private occupy() {
+		this.land.tick(this.tick)
+		forRange(0, ACTORS, slot => {
+			if (this.on[slot] !== 1 || Option.isSome(this.seats[slot] ?? Option.none())) return
+			this.seats[slot] = Option.some(this.seatAt(slot, ORIGIN))
+		})
+		this.gather()
+	}
+
+	save(page: Float64Array) {
+		page.set(this.blank)
+		this.keep(page, {loads: false})
+	}
+
+	load(page: Float64Array) {
+		this.keep(page, {loads: true})
+	}
+}

@@ -1,6 +1,6 @@
 // One living body: it wants, it has speed and balance, its feet hold the ground, the weapon weighs. Nothing here is a
 // timeline of the whole; moves only pull at it.
-import {Array, Predicate, Record, String} from 'effect'
+import {Array, Number, Predicate, Record, String} from 'effect'
 
 import {Act} from './act.ts'
 import {Bearing} from './bearing.ts'
@@ -39,7 +39,7 @@ export const FOE_KIND: Kind = {build: FOE, carry: FOE_CARRY, foe: true, motions:
 // The names a move goes by, kept as their place here. Some stand for several moves.
 const WORDS = Array.dedupe(['', 'short', 'stagger', ...Record.keys(HERO_MOTIONS), ...Record.keys(FOE_MOTIONS)])
 
-function wordOf(tape: Tape, word: string) {
+export function wordOf(tape: Tape, word: string) {
 	return WORDS[tape.num(Array.takeWhile(WORDS, known => known !== word).length)] ?? ''
 }
 
@@ -83,10 +83,6 @@ export type StartOptions = {
 	readonly t?: number
 }
 
-export type Heard = {readonly along: Vec; readonly at: Vec; readonly name: string; readonly power: number}
-
-export type World = {readonly hear: (body: Body, heard: Heard) => void; readonly land: Land}
-
 export type Start = {
 	readonly seed: number
 	readonly x: number
@@ -95,11 +91,13 @@ export type Start = {
 	readonly z: number
 }
 
-export class Body {
+export abstract class Body {
 	// How far its feet are above the floor, and how fast that grows.
 	alt = 0
 	vy = 0
 	act = NOTHING
+	// How many moves it has begun.
+	begun = 0
 	// Pushed away from who stands too near.
 	readonly apart = new Vec()
 	balance = 100
@@ -129,10 +127,10 @@ export class Body {
 	posture = 0
 	ready = false
 	rooted = 0
+	// What it looks at, which is another's own place and moves with it.
 	sees = false
-	readonly sight = new Vec()
+	sight = new Vec()
 	slack = 0
-	spare = false
 	swayX = 0
 	swayZ = 0
 	time: number
@@ -165,11 +163,9 @@ export class Body {
 	private twistSpeed = 0
 	private slowness = 0
 	private readonly moves: readonly Motion[]
-	private readonly world: World
 
-	constructor(kind: Kind, world: World, start: Start) {
+	constructor(kind: Kind, land: Land, start: Start) {
 		this.kind = kind
-		this.world = world
 		this.moves = Record.values(kind.motions)
 		this.k = kind.build.k
 		this.yaw = start.yaw
@@ -179,8 +175,8 @@ export class Body {
 		this.noise = new Noise(start.seed)
 		this.place.put(start.x, start.y, start.z)
 		this.rig = new Rig(kind.build)
-		this.ground = new Ground(this, world.land)
-		this.contact = new Contact(this, world.land)
+		this.ground = new Ground(this, land)
+		this.contact = new Contact(this, land)
 		this.feet = new Feet(this)
 		this.bearing = new Bearing(this)
 		this.blade = new Blade(this)
@@ -215,14 +211,15 @@ export class Body {
 		return out.put(x * c + z * s, 0, z * c - x * s)
 	}
 
-	tell(name: string, at: Vec, power: number, along = at) {
-		this.world.hear(this, {along, at, name, power})
-	}
+	// What it does that others hear or see.
+	abstract tell(name: string, at: Vec, power: number): void
+	abstract bump(at: Vec, along: Vec, power: number): void
 
 	start(name: string, options: StartOptions = {}) {
 		const def = this.kind.motions[options.as ?? name] ?? NOTHING.def
 		this.bearing.hold(def.blend)
 		this.act = new Act(name, def)
+		this.begun = Number.increment(this.begun)
 		this.act.t = options.t ?? 0
 		this.act.reach = options.reach ?? 1
 		this.act.dir = options.dir ?? 0
@@ -231,6 +228,11 @@ export class Body {
 		if (this.alt > 0) for (const step of this.act.steps) step.done = true
 		this.tell(name, this.place, 1)
 		return this.act
+	}
+
+	faceTo(yaw: number) {
+		this.faces = true
+		this.face = yaw
 	}
 
 	stop() {
@@ -273,7 +275,7 @@ export class Body {
 	}
 
 	// A push at the chest, in the world: speed in metres a second, turned into motion of the parts.
-	push(dir: Vec, power: number, side: number, height: number) {
+	thrust(dir: Vec, power: number, side: number, height: number) {
 		this.velocity.add(dir, power)
 		const s = exactSin(this.yaw)
 		const c = exactCos(this.yaw)
@@ -654,7 +656,6 @@ export class Body {
 		const def = Array.takeWhile(this.moves, move => move.name !== this.act.def.name).length
 		const move = this.moves[tape.num(def)]
 		if (tape.loads) this.act = String.isEmpty(name) ? this.idle : new Act(name, move)
-		if (!this.act.on) return
 		this.act.from = wordOf(tape, this.act.from)
 		this.act.keep(tape)
 	}
@@ -664,6 +665,7 @@ export class Body {
 		this.alt = tape.num(this.alt)
 		this.balance = tape.num(this.balance)
 		this.base = tape.num(this.base)
+		this.begun = tape.num(this.begun)
 		this.breath = tape.num(this.breath)
 		this.course = tape.num(this.course)
 		this.dash = tape.num(this.dash)
@@ -697,8 +699,7 @@ export class Body {
 		this.first = tape.flag({on: this.first})
 		this.ready = tape.flag({on: this.ready})
 		this.sees = tape.flag({on: this.sees})
-		this.spare = tape.flag({on: this.spare})
-		for (const vec of [this.apart, this.felt, this.gain, this.goal, this.place, this.sight, this.velocity, this.want]) {
+		for (const vec of [this.apart, this.felt, this.gain, this.goal, this.place, this.velocity, this.want]) {
 			tape.vec(vec)
 		}
 		this.rig.keep(tape)

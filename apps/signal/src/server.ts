@@ -10,7 +10,7 @@ import {WorldLobby} from '#lobby/server.ts'
 
 runApp({
 	icon,
-	maxFrameSize: ByteSize.kibibytes(32),
+	maxFrameSize: ByteSize.kibibytes(256),
 	routes: Layer.provide(
 		layerRpc({
 			disableTracing: true,
@@ -18,6 +18,7 @@ runApp({
 			handlers: LobbyRpcs.toLayer(
 				Effect.map(WorldLobby, lobby =>
 					LobbyRpcs.of({
+						'lobby.again': payload => lobby.again(payload.key),
 						'lobby.feel': payload => lobby.feel(payload.feeling),
 						'lobby.input': payload => lobby.input(payload),
 						'lobby.join': payload => lobby.join(payload),
