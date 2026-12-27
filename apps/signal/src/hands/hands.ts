@@ -27,7 +27,7 @@ const WALK = ['KeyA', 'KeyD', 'KeyS', 'KeyW']
 export type Situation = {
 	readonly canJump: boolean
 	readonly isAir: boolean
-	// Whether the arms are full, so a gesture waits.
+	// Whether a new gesture would interrupt recovery.
 	readonly isBusy: boolean
 	readonly isFighting: boolean
 }
