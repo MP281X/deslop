@@ -1,7 +1,7 @@
 import {Array, Clock, Duration, Effect, FiberHandle, HashSet, Number, Option, Ref, Struct, pipe} from 'effect'
 
 import {APP_NAMES} from '@deslop/components/apps'
-import {durationOf, windowOf} from '@deslop/components/format'
+import {windowOf} from '@deslop/components/format'
 
 import {InventoryItem, ItemId} from './contract.ts'
 import {dockerSource} from './docker.ts'
@@ -67,7 +67,9 @@ const makeSource = Effect.fnUntraced(function* <E extends {readonly message: str
 			const age = Duration.subtract(yield* clock, found.at)
 			const late = Option.isNone(answered) && Duration.isGreaterThanOrEqualTo(age, RECENT)
 			const error = late ? Option.some('Still reading') : found.error
-			const elapsed = Duration.isLessThan(age, Duration.minutes(1)) ? durationOf(age) : windowOf(age)
+			const elapsed = Duration.isLessThan(age, Duration.minutes(1))
+				? `${Math.floor(Duration.toSeconds(age))}s`
+				: windowOf(age)
 			return {
 				errors: Array.map(Option.toArray(error), reason => `${name}: ${elapsed} · ${reason}`),
 				items:

@@ -547,6 +547,7 @@ function machineTile(
 function workloadTile(row: Verdict, day: ReturnType<typeof dayReadings>, reads: Reads) {
 	const ids = [itemOwner(row.item)]
 	const usage = usageOf(day, ids)
+	const running = Option.contains(row.running, true)
 	const troubled = row.stale
 		? CALM
 		: ({
@@ -575,7 +576,14 @@ function workloadTile(row: Verdict, day: ReturnType<typeof dayReadings>, reads: 
 						}
 					}),
 					Option.orElse(() =>
-						Option.map(row.crashes, found => ({cause: Option.some(found.newest.reason), ...found.tile}))
+						Option.map(row.crashes, found => ({
+							...found.tile,
+							brief: Option.some(
+								`${running ? 'Up' : 'Off'} · ${found.tile.figure} ${nounOf(found.at.length, 'crash', 'crashes')}`
+							),
+							cause: Option.some(found.newest.reason),
+							words: `${found.tile.words} · ${running ? 'up' : 'off'}`
+						}))
 					),
 					Option.orElse(() =>
 						Option.map(row.address, found => ({cause: Option.some(found), figure: '1', words: 'address down'}))
@@ -585,20 +593,11 @@ function workloadTile(row: Verdict, day: ReturnType<typeof dayReadings>, reads: 
 		facts: Option.toArray(Option.map(row.release, found => ({label: 'Release', value: found.version}))),
 		health: row.health,
 		...Option.match(reads.past, {
-			onNone: () =>
-				dayParts(day, ids, {
-					health: row.health,
-					release: row.release,
-					running: Option.contains(row.running, true),
-					troubled
-				}),
+			onNone: () => dayParts(day, ids, {health: row.health, release: row.release, running, troubled}),
 			onSome: past =>
 				pastParts(past, {
 					// What is down uses nothing, though it did a moment ago.
-					charts: loadCharts(
-						ids,
-						Option.contains(row.running, true) ? usage : {cpu: Option.none(), memory: Option.none()}
-					),
+					charts: loadCharts(ids, running ? usage : {cpu: Option.none(), memory: Option.none()}),
 					release: row.release,
 					troubled,
 					up: Option.filter(row.item.started, () => !row.stale && row.health === 'fine')
