@@ -7,6 +7,7 @@ import {
 	Deferred,
 	Duration,
 	Effect,
+	Fiber,
 	FiberSet,
 	MutableRef,
 	Number,
@@ -16,17 +17,23 @@ import {
 	pipe
 } from 'effect'
 
+import {Actors} from './actors.ts'
+import type {Standing} from './actors.ts'
 import type {OpeningScreen} from './opening.ts'
 import {markStartPhase} from './start-record.ts'
 import type {StartRecordSnapshot, StartTracker} from './start-record.ts'
 
+import {FOE_LOOK, HERO_LOOK} from '#figure/looks.ts'
+import type {Look} from '#figure/looks.ts'
 import {createEngine} from '#render/engine.ts'
 import type {CameraTuple, Engine} from '#render/engine.ts'
+import type {FigureAsset} from '#render/figure.ts'
 import {Game} from '#rules/game.ts'
 import {createTestLand} from '#rules/land.ts'
 import {clamp} from '#rules/math.ts'
 import {HZ, Word, ActorInput} from '#rules/wire.ts'
-import {StretchError, StretchLoader, createWorkerBackend} from '#stretch/loader.ts'
+import {StretchLoader, createWorkerBackend} from '#stretch/loader.ts'
+import type {WorkerBackend} from '#stretch/loader.ts'
 import type {StretchSpec} from '#stretch/spec.ts'
 
 const DEFAULT_STRETCHES: readonly StretchSpec[] = [
@@ -52,9 +59,9 @@ export type FeelingSnapshot = {
 export type FriendsSession = {
 	readonly feel: (feeling: FeelingSnapshot) => void
 	readonly frame: (listener: {readonly x: number; readonly y: number; readonly yaw: number; readonly z: number}) => void
-	readonly loadPressWasm: (url: string) => Effect.Effect<ArrayBuffer, StretchError>
 	readonly people: () => number
 	readonly reportStart: (record: StartRecordSnapshot) => void
+	readonly standing: () => readonly Standing[]
 	readonly tick: (
 		nowMs: number,
 		readInput: (tick: number) => ActorInput
@@ -136,6 +143,10 @@ function summarizeFeeling(options: {
 		slowest,
 		width: options.canvas.width
 	} satisfies FeelingSnapshot
+}
+
+function loadFigure(backend: WorkerBackend, look: Look) {
+	return Effect.map(backend.unpackFigure(look.pack), mesh => ({look, mesh}) satisfies FigureAsset)
 }
 
 export const playGame = Effect.fn('Stage.playGame')(function* (options: PlayOptions) {
@@ -241,23 +252,18 @@ export const playGame = Effect.fn('Stage.playGame')(function* (options: PlayOpti
 	return yield* Effect.gen(function* () {
 		const runStretch = yield* FiberSet.makeRuntime()
 		const lost = yield* Deferred.make<string>()
+		const backend = yield* createWorkerBackend()
+		const hero = yield* Effect.forkScoped(loadFigure(backend, HERO_LOOK))
 		markStartPhase('gpu:start')
 		const engine: Engine = yield* createEngine(canvas, {
 			onDeviceLost: reason => {
 				Deferred.doneUnsafe(lost, Effect.succeed(reason))
 			}
 		})
+		const actors = new Actors(engine.cast)
 		options.tracker.noteGpu()
 		markStartPhase('gpu:ready')
 		options.opening.progress(0.45)
-		const backend = createWorkerBackend({
-			loadPressWasm: url =>
-				Option.match(options.friends.current, {
-					onNone: () =>
-						Effect.fail(new StretchError({cause: undefined, message: 'press.wasm loader unavailable before Piece 2'})),
-					onSome: session => session.loadPressWasm(url)
-				})
-		})
 		const loader = new StretchLoader({
 			backend,
 			list: DEFAULT_STRETCHES,
@@ -267,6 +273,7 @@ export const playGame = Effect.fn('Stage.playGame')(function* (options: PlayOpti
 			target: engine
 		})
 		yield* loader.first(0)
+		engine.cast.add(yield* Fiber.join(hero))
 		options.tracker.noteLoad()
 		markStartPhase('stretch:first')
 		options.opening.progress(0.88)
@@ -312,6 +319,22 @@ export const playGame = Effect.fn('Stage.playGame')(function* (options: PlayOpti
 				session.frame({x: cam[0], y: cam[1], yaw: cam[3], z: cam[2]})
 			})
 
+			actors.show(
+				pipe(
+					options.friends.current,
+					Option.map(session => session.standing()),
+					Option.filter(Array.isReadonlyArrayNonEmpty),
+					Option.getOrElse(() =>
+						Option.match(localGame.m.fighter(0), {
+							onNone: () => Array.empty<Standing>(),
+							onSome: body => [{at: focus, body, nth: 0}]
+						})
+					)
+				),
+				{x: cam[0], y: cam[1], z: cam[2]},
+				dt / 1000
+			)
+
 			const planned = loader.plan(focus.z)
 			for (const task of planned) {
 				runStretch(Effect.ignore(task, {log: 'Warn', message: 'Stretch load failed'}))
@@ -327,6 +350,12 @@ export const playGame = Effect.fn('Stage.playGame')(function* (options: PlayOpti
 				options.tracker.noteRuns()
 				markStartPhase('first')
 				options.onFirstFrame()
+				runStretch(
+					loadFigure(backend, FOE_LOOK).pipe(
+						Effect.map(engine.cast.add),
+						Effect.ignore({log: 'Warn', message: 'The enemy did not arrive'})
+					)
+				)
 				runStretch(
 					Effect.andThen(
 						options.opening.finish,

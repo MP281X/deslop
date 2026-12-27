@@ -29,6 +29,7 @@ describe('stretch builder and window loader', () => {
 		const raw = buildTestStretch({fromZ: -20, toZ: 30})
 		const wire: StretchWorkerResponseEncoded = {
 			bad: undefined,
+			figure: undefined,
 			id: 1,
 			kind: WorkerKind.Land,
 			land: encodeStretchForWorker(raw),

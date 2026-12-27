@@ -1,6 +1,8 @@
 // Stretch building and streaming contract shared between worker, loader and renderer (lab/light/stretch.md).
 import {Array, Function, Option, Predicate} from 'effect'
 
+import type {FigurePack} from '#figure/packs.ts'
+import type {FigureMesh} from '#figure/unpack.ts'
 import type {BlockDrip, BlockLayer} from '#render/pack.ts'
 import type {StretchLight} from '#render/palette.ts'
 import {isBlockLayer} from '#render/streams.ts'
@@ -149,13 +151,17 @@ export type StretchUploadTarget = {
 	readonly sheetPiece: (name: string, mip: number, y: number, rows: number, bytes: Uint8Array) => boolean
 }
 
-export const WorkerKind = {Failed: 2, Land: 0, Sheet: 1} as const
+export const WorkerKind = {Failed: 2, Figure: 3, Land: 0, Press: 4, Sheet: 1} as const
 
-export type SheetRequestEncoded = {
+export type SheetRequestEncoded = {readonly id: number; readonly kind: number; readonly name: string}
+
+export type PressRequestEncoded = {readonly id: number; readonly kind: number; readonly wasmBytes: ArrayBuffer}
+
+export type FigureRequestEncoded = {
+	readonly bytes: ArrayBuffer
 	readonly id: number
 	readonly kind: number
-	readonly name: string
-	readonly wasmBytes: ArrayBuffer | undefined
+	readonly pack: FigurePack
 }
 
 export type LandRequestEncoded = {
@@ -165,10 +171,11 @@ export type LandRequestEncoded = {
 	readonly recipe: Readonly<Record<string, number | string>>
 }
 
-export type StretchWorkerRequest = LandRequestEncoded | SheetRequestEncoded
+export type StretchWorkerRequest = FigureRequestEncoded | LandRequestEncoded | PressRequestEncoded | SheetRequestEncoded
 
 export type StretchWorkerResponseEncoded = {
 	readonly bad: string | undefined
+	readonly figure: FigureMesh | undefined
 	readonly id: number
 	readonly kind: number
 	readonly land: StretchBuildResultEncoded | undefined

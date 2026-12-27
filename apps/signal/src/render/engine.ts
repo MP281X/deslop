@@ -18,7 +18,7 @@ import {
 } from 'effect'
 
 import {createCast} from './cast.ts'
-import type {CastRenderer, FigureAsset} from './cast.ts'
+import type {CastRenderer} from './cast.ts'
 import commonWgsl from './common.wgsl?raw'
 import {paintDistance} from './distance-paint.ts'
 import type {DistancePaint} from './distance-paint.ts'
@@ -39,7 +39,6 @@ import type {Vec3} from '#rules/math.ts'
 
 const NO_ZONE: Zone = {radius: 0, torn: 0, x: 0, z: 0}
 const NO_EBB: Ebb = {radius: 0, x: 0, y: 0, z: 0}
-const NO_SOLES: readonly number[] = [0, 0, 0, 0, 0, 0, 0, 0]
 const PEN_CUTOFFS: readonly number[] = [90, 260, 700, 2600, 0, 0]
 const COLOUR_PROGRAMS: readonly Option.Option<string>[] = [
 	Option.some('surface'),
@@ -95,12 +94,10 @@ export type DrawOptions = {
 
 export type EngineOptions = {
 	readonly animate?: (body: BlockLayer, seconds: number, ink: number, eye: Vec3) => void
-	readonly castAssets?: readonly FigureAsset[]
 	readonly effects?: (pass: GPURenderPassEncoder, viewProj: Float32Array) => void
 	readonly glass?: (pass: GPURenderPassEncoder, viewProj: Float32Array) => void
 	readonly models?: readonly BlockModel[]
 	readonly onDeviceLost?: (reason: string) => void
-	readonly pose?: (cast: CastRenderer, time: number, cam: CameraTuple) => void
 }
 
 export type GlassPassInfo = {
@@ -114,6 +111,8 @@ const CLOSED = new Float32Array(32)
 
 export type Engine = {
 	readonly add: (key: string, body: StretchRenderBody) => boolean
+	// Who is to be seen is written here before each picture.
+	readonly cast: CastRenderer
 	readonly destroy: () => void
 	readonly device: GPUDevice
 	readonly draw: (options: DrawOptions) => void
@@ -816,7 +815,7 @@ function refreshSunProjection(options: {
 function submitFramePasses(options: {
 	readonly ao: GPUTexture
 	readonly areas: MutableHashMap.MutableHashMap<string, ResidentSlot>
-	readonly cast: Option.Option<CastRenderer>
+	readonly cast: CastRenderer
 	readonly context: GPUCanvasContext
 	readonly cubes: GPUTexture
 	// Something opened or closed: its shadow does too.
@@ -871,10 +870,8 @@ function submitFramePasses(options: {
 		depthStencilAttachment: depthView(options.movingDepth, {store: true})
 	})
 	options.drawBlocks(motionPass, 4, Option.none())
-	Option.map(options.cast, castRenderer => {
-		motionPass.setBindGroup(0, options.eyeGroup)
-		castRenderer.shadow(motionPass)
-	})
+	motionPass.setBindGroup(0, options.eyeGroup)
+	options.cast.shadow(motionPass)
 	motionPass.end()
 
 	if (atNum(options.frame, 152) > 0 && (options.moved || options.refresh)) {
@@ -904,10 +901,8 @@ function submitFramePasses(options: {
 		depthStencilAttachment: depthView(options.targets.glassZ, {store: false})
 	})
 	options.drawBlocks(mirrorPass, 5, Option.none())
-	Option.map(options.cast, castRenderer => {
-		mirrorPass.setBindGroup(0, options.targets.mirrorGroup)
-		castRenderer.mirror(mirrorPass)
-	})
+	mirrorPass.setBindGroup(0, options.targets.mirrorGroup)
+	options.cast.mirror(mirrorPass)
 	mirrorPass.setBindGroup(0, options.targets.mirrorGroup)
 	mirrorPass.setPipeline(options.mirrorSkyPipe)
 	mirrorPass.draw(3)
@@ -926,10 +921,8 @@ function submitFramePasses(options: {
 		],
 		depthStencilAttachment: depthView(options.targets.z, {store: false})
 	})
-	Option.map(options.cast, castRenderer => {
-		mainPass.setBindGroup(0, options.targets.paperGroup)
-		castRenderer.draw(mainPass, options.line)
-	})
+	mainPass.setBindGroup(0, options.targets.paperGroup)
+	options.cast.draw(mainPass, options.line)
 	options.drawBlocks(mainPass, 0, Option.none())
 	options.drawTerrain(mainPass, 0, Option.none())
 	mainPass.setBindGroup(0, options.targets.paperGroup)
@@ -937,10 +930,8 @@ function submitFramePasses(options: {
 	mainPass.draw(3)
 	options.drawBlocks(mainPass, 3, Option.none())
 	options.drawTerrain(mainPass, 3, Option.none())
-	Option.map(options.cast, castRenderer => {
-		mainPass.setBindGroup(0, options.targets.paperGroup)
-		castRenderer.lines(mainPass)
-	})
+	mainPass.setBindGroup(0, options.targets.paperGroup)
+	options.cast.lines(mainPass)
 	const lampCount = atNum(options.frame, 152)
 	if (lampCount > 0) {
 		mainPass.setBindGroup(0, options.targets.paperGroup)
@@ -1720,25 +1711,17 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 	})
 	device.queue.submit([initEnc.finish()])
 
-	const cast: Option.Option<CastRenderer> =
-		Predicate.isNotUndefined(options.pose) &&
-		Predicate.isNotUndefined(options.castAssets) &&
-		Array.isReadonlyArrayNonEmpty(options.castAssets)
-			? Option.some(
-					yield* createCast({
-						assets: options.castAssets,
-						common: commonWgsl,
-						depthFormat,
-						device,
-						format,
-						frameLayout: fullLayout,
-						samples: 4,
-						shadowCommon: shadowWgsl,
-						shadowDepthFormat: 'depth16unorm',
-						shadowLayout: basicLayout
-					})
-				)
-			: Option.none()
+	const cast = yield* createCast({
+		common: commonWgsl,
+		depthFormat,
+		device,
+		format,
+		frameLayout: fullLayout,
+		samples: 4,
+		shadowCommon: shadowWgsl,
+		shadowDepthFormat: 'depth16unorm',
+		shadowLayout: basicLayout
+	})
 
 	const stream = createStreams({
 		actorLayout,
@@ -1834,10 +1817,9 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 
 	return {
 		add: stream.add,
+		cast,
 		destroy() {
-			Option.map(cast, castRenderer => {
-				castRenderer.destroy()
-			})
+			cast.destroy()
 			Option.map(screenTargets.current, targets => {
 				for (const tex of targets.attachments) tex.destroy()
 			})
@@ -1888,7 +1870,7 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 					}
 					screenTargets.current = Option.some(nextTargets)
 					distance.bind()
-					stats.cast = Option.match(cast, {onNone: Function.constant(0), onSome: Struct.get('bytes')})
+					stats.cast = cast.bytes()
 					return nextTargets
 				})
 			)
@@ -1921,14 +1903,9 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 			const dpr = targets.w / (canvas.clientWidth > 0 ? canvas.clientWidth : targets.w)
 			const motes = drawOptions.motes ?? 0.45
 			const encoder = device.createCommandEncoder()
-			Option.map(cast, castRenderer => {
-				if (Predicate.isNotUndefined(options.pose)) {
-					options.pose(castRenderer, drawOptions.time, drawOptions.cam)
-					const cp = encoder.beginComputePass()
-					castRenderer.compute(cp)
-					cp.end()
-				}
-			})
+			const skins = encoder.beginComputePass()
+			cast.compute(skins)
+			skins.end()
 			// A box the size of a house or a wall is no opening.
 			const open = pipe(
 				drawOptions.state?.open ?? [],
@@ -1963,7 +1940,7 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 				open,
 				queue: device.queue,
 				rain: hour.rain,
-				soles: Option.match(cast, {onNone: Function.constant(NO_SOLES), onSome: one => one.soles()}),
+				soles: cast.soles(),
 				strike,
 				targets,
 				time: drawOptions.time,

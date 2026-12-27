@@ -2,6 +2,9 @@
 // Piece 2 (#lobby/friends.ts) loads dynamically right after the first picture.
 import {Cause, Effect, FiberSet, Layer, MutableRef, Option, Predicate} from 'effect'
 
+import {FetchHttpClient} from 'effect/http'
+import type {HttpClient} from 'effect/http'
+
 import {startOpening} from '#stage/opening.ts'
 import {playGame} from '#stage/play.ts'
 import type {FriendsSession} from '#stage/play.ts'
@@ -30,7 +33,7 @@ Effect.gen(function* () {
 
 	const friends = MutableRef.make(Option.none<FriendsSession>())
 	const friendsRequested = MutableRef.make(false)
-	const runAsync = yield* FiberSet.makeRuntime()
+	const runAsync = yield* FiberSet.makeRuntime<HttpClient.HttpClient>()
 
 	return yield* Effect.tapCause(
 		playGame({
@@ -76,6 +79,7 @@ Effect.gen(function* () {
 		)
 	),
 	Layer.effectDiscard,
+	Layer.provide(FetchHttpClient.layer),
 	Layer.launch,
 	Effect.runFork
 )

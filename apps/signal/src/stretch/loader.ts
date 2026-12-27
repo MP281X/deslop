@@ -16,6 +16,11 @@ import {
 	pipe
 } from 'effect'
 
+import {HttpClientRequest, HttpClientResponse} from 'effect/http'
+import type {HttpClient} from 'effect/http'
+
+import {fetchDecoded, retryRead} from '@deslop/runtime/shared/fetch'
+
 import pressWasmUrl from './press.wasm?url'
 import {AHEAD_STRETCHES, PIECE_BYTES, WorkerKind, decodeStretchFromWorker} from './spec.ts'
 import type {
@@ -28,6 +33,8 @@ import type {
 	StretchWorkerResponseEncoded
 } from './spec.ts'
 
+import type {FigurePack} from '#figure/packs.ts'
+import type {FigureMesh} from '#figure/unpack.ts'
 import {forRange} from '#rules/math.ts'
 
 export class StretchError {
@@ -109,12 +116,32 @@ function makeSerialWorker() {
 	}
 }
 
-export type WorkerBackendOptions = {readonly loadPressWasm?: (url: string) => Effect.Effect<ArrayBuffer, StretchError>}
+export type WorkerBackend = StretchBackend & {
+	readonly unpackFigure: (pack: FigurePack) => Effect.Effect<FigureMesh, StretchError>
+}
 
-export function createWorkerBackend(options: WorkerBackendOptions = {}): StretchBackend {
+// A file this page was built with.
+function fetchBytes(url: string) {
+	return fetchDecoded(
+		HttpClientRequest.get(new URL(url, location.href)),
+		response => Effect.flatMap(HttpClientResponse.filterStatusOk(response), ok => ok.arrayBuffer),
+		'60 seconds'
+	).pipe(
+		retryRead('500 millis'),
+		Effect.mapError(cause => new StretchError({cause, message: `Download failed: ${url}`}))
+	)
+}
+
+export const createWorkerBackend = Effect.fnUntraced(function* () {
+	const services = yield* Effect.context<HttpClient.HttpClient>()
 	const landWorker = makeSerialWorker()
-	const sheetWorker = MutableRef.make(Option.none<ReturnType<typeof makeSerialWorker>>())
-	const wasmSent = MutableRef.make(false)
+	const pressWorker = makeSerialWorker()
+	const openedPress = yield* Effect.cached(
+		fetchBytes(pressWasmUrl).pipe(
+			Effect.flatMap(wasmBytes => pressWorker.send(id => ({id, kind: WorkerKind.Press, wasmBytes}), [wasmBytes])),
+			Effect.provide(services)
+		)
+	)
 
 	return {
 		buildStretch(spec) {
@@ -128,31 +155,30 @@ export function createWorkerBackend(options: WorkerBackendOptions = {}): Stretch
 		},
 		destroy() {
 			landWorker.destroy()
-			Option.map(sheetWorker.current, worker => {
-				worker.destroy()
-			})
+			pressWorker.destroy()
 		},
 		paintSheet(name) {
 			return Effect.gen(function* () {
-				const wasmBytes =
-					!wasmSent.current && Predicate.isNotUndefined(options.loadPressWasm)
-						? Option.some(yield* options.loadPressWasm(new URL(pressWasmUrl, location.href).href))
-						: Option.none<ArrayBuffer>()
-				const transfer = Option.match(wasmBytes, {onNone: () => Array.empty<Transferable>(), onSome: bytes => [bytes]})
-				const response = yield* Option.getOrElse(sheetWorker.current, () => {
-					const created = makeSerialWorker()
-					sheetWorker.current = Option.some(created)
-					return created
-				}).send(id => ({id, kind: WorkerKind.Sheet, name, wasmBytes: Option.getOrUndefined(wasmBytes)}), transfer)
-				if (Option.isSome(wasmBytes)) wasmSent.current = true
+				yield* openedPress
+				const response = yield* pressWorker.send(id => ({id, kind: WorkerKind.Sheet, name}))
 				if (response.kind === WorkerKind.Sheet && Predicate.isNotUndefined(response.sheet)) {
 					return Tuple.make(response.sheet, response.ms)
 				}
 				return yield* Effect.fail(new StretchError({cause: response.bad, message: 'Sheet paint failed'}))
 			})
+		},
+		unpackFigure(pack) {
+			return Effect.gen(function* () {
+				const [bytes] = yield* Effect.all([Effect.provide(fetchBytes(pack.url), services), openedPress], {
+					concurrency: 2
+				})
+				const response = yield* pressWorker.send(id => ({bytes, id, kind: WorkerKind.Figure, pack}), [bytes])
+				if (Predicate.isNotUndefined(response.figure)) return response.figure
+				return yield* Effect.fail(new StretchError({cause: response.bad, message: 'Figure unpacking failed'}))
+			})
 		}
-	}
-}
+	} satisfies WorkerBackend
+})
 
 export class StretchLoader {
 	readonly far: Option.Option<StretchEntry>

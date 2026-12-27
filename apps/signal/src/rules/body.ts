@@ -116,6 +116,8 @@ export abstract class Body {
 	readonly felt = new Vec()
 	first = true
 	readonly gain = new Vec()
+	// How hard his cloth is to be blown by a thumb that landed; only for the look.
+	gust = 0
 	hipYaw: number
 	readonly idle = NOTHING
 	readonly k: number
@@ -261,6 +263,7 @@ export abstract class Body {
 		this.blade.gripSpeed.add(back, 0.3 * share)
 		this.bearing.lookSpeed.y += 0.5 * share
 		this.bearing.kicks.head.y += 0.5 * share
+		this.gust = share
 	}
 
 	// Off the ground, at once.
