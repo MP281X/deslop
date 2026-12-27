@@ -9,7 +9,6 @@ const Column = Schema.fromJsonString(Schema.Array(Schema.Finite))
 
 // One operation's runs in one slot as columns, the oldest first: a month holds millions, which a record each would not fit in memory.
 export type RunColumns = typeof RunColumns.Type
-// oxlint-disable-next-line @deslop/lint/schema-class -- A SQL row the run arithmetic reads in place.
 export const RunColumns = Schema.Struct({
 	app: AppName,
 	at: Schema.Int,

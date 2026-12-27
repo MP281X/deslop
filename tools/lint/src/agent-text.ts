@@ -14,7 +14,7 @@ import {
 	pipe
 } from 'effect'
 
-import {ChildProcess, ChildProcessSpawner} from 'effect/process'
+import {workspaceFiles} from '#workspace-files.ts'
 
 const AGENT_TEXT_PATHS = [':(glob)agents/**/*.md', 'AGENTS.md', ':(glob)**/AGENTS.md'] as const
 
@@ -180,17 +180,7 @@ export const agentTextFindings = Effect.fn('AgentText.agentTextFindings')(functi
 })
 
 export const checkAgentText = Effect.gen(function* () {
-	const files = pipe(
-		yield* (yield* ChildProcessSpawner.ChildProcessSpawner).string(
-			ChildProcess.make(
-				'git',
-				['ls-files', '-z', '--cached', '--others', '--exclude-standard', '--', ...AGENT_TEXT_PATHS],
-				{forceKillAfter: '5 seconds'}
-			)
-		),
-		String.split('\0'),
-		Array.filter(String.isNonEmpty)
-	)
+	const files = yield* workspaceFiles(['--cached', '--others', '--exclude-standard', '--', ...AGENT_TEXT_PATHS])
 	const findings = yield* agentTextFindings(files)
 	if (Array.isArrayNonEmpty(findings)) return yield* Effect.fail(Array.join(findings, '\n'))
 })

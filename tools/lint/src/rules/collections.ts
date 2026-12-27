@@ -164,6 +164,33 @@ function ownsMethod(context: Context, receiver: ESTree.Node, method: string) {
 	return serviceOrGlobal(context, chain)
 }
 
+function fromStringList(context: Context, receiver: ESTree.Node) {
+	const binding = variableOf(context, receiver)?.defs[0]?.node
+	return (
+		binding?.type === 'VariableDeclarator' &&
+		binding.id.type === 'ArrayPattern' &&
+		Predicate.isNotNull(binding.init) &&
+		matches(/^:\s*(?:readonly )?string\[\]$/u)(writtenType(context, binding.init))
+	)
+}
+
+// tsgo has the receiver type for strings. Array.slice, Array.at and Array.includes still need a finding.
+function stringReceiver(context: Context, receiver: ESTree.Node) {
+	const value = resolve(context, receiver)
+	if (value.type === 'MemberExpression' && value.property.type === 'Identifier' && !value.computed) {
+		const declared = writtenType(context, value.object)
+		return matches(new RegExp(`\\b${value.property.name}\\??\\s*:\\s*string\\s*[;,}]`, 'u'))(declared)
+	}
+	if (value.type === 'CallExpression') return matches(/\.(?:join|toLowerCase|toUpperCase|trim|charAt)$/u)(called(value))
+	const type = writtenType(context, receiver)
+	return (
+		fromStringList(context, receiver) ||
+		value.type === 'TemplateLiteral' ||
+		(value.type === 'Literal' && Predicate.isString(value.value)) ||
+		matches(/^:\s*(?=.*\bstring\b)(?:string|null|undefined)(?:\s*\|\s*(?:string|null|undefined))*$/u)(type)
+	)
+}
+
 export const noNativeMethodCall = rule([
 	{
 		// The compiler's preferEffectArray and preferEffectString own string methods and array methods such as map. `Object.keys(record)` belongs to prefer-effect-record; only an argument-free `.keys()` is a native iterator.
@@ -174,6 +201,7 @@ export const noNativeMethodCall = rule([
 		when: (node, context) =>
 			node.type === 'CallExpression' &&
 			node.callee.type === 'MemberExpression' &&
+			!stringReceiver(context, node.callee.object) &&
 			!ownsMethod(context, node.callee.object, propertyName(node.callee)) &&
 			!(propertyName(node.callee) !== 'sort' && collects(context, node.callee.object, node))
 	},

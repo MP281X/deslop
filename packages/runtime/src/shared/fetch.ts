@@ -12,7 +12,7 @@ export function fetchDecoded<A, E, R>(
 	read: (response: HttpClientResponse.HttpClientResponse) => Effect.Effect<A, E, R>,
 	deadline: Duration.Input
 ) {
-	// oxlint-disable-next-line @deslop/lint/no-restricted-syntax -- the one fetch every other reaches the client through
+	// oxlint-disable-next-line repository/fetch-decoded -- the one fetch every other reaches the client through
 	return HttpClient.HttpClient.pipe(
 		Effect.flatMap(client => HttpClient.withScope(client).execute(request)),
 		Effect.provideServiceEffect(Tracer.Tracer, scopedSpans),

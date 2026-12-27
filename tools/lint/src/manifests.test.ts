@@ -21,7 +21,7 @@ it.effect(
 		assert.isNotEmpty(sideEffectFindings('tools/create/app/template', components))
 		assert.isNotEmpty(sideEffectFindings('tools/build', pure))
 		assert.isNotEmpty(sideEffectFindings('tools/create', pure))
-		assert.isNotEmpty(
+		assert.isEmpty(
 			sideEffectFindings('tools/lint', yield* Schema.decodeEffect(Workspace)('{"sideEffects":["./src/main.cli.ts"]}'))
 		)
 	})

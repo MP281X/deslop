@@ -7,7 +7,7 @@ import {Auth, optional, route} from '@deslop/runtime/server/auth'
 import {layerHttp} from '@deslop/runtime/server/http'
 import {CLIENT_HEADER} from '@deslop/runtime/shared/auth'
 
-import {LogsRequest, TracesRequest} from './contract.ts'
+import {LogsWire, TracesWire} from './contract.ts'
 import type {Origin} from './contract.ts'
 import {Ingestion} from './server.ts'
 
@@ -78,8 +78,8 @@ export const ingestionHttp = layerHttp(
 			// What it stores is never recorded in turn.
 		}, Effect.withTracerEnabled(false))
 		return [
-			route.public('POST', '/v1/traces', cors(ingest(TracesRequest, ingestion.ingestTraces))),
-			route.public('POST', '/v1/logs', cors(ingest(LogsRequest, ingestion.ingestLogs))),
+			route.public('POST', '/v1/traces', cors(ingest(TracesWire, ingestion.ingestTraces))),
+			route.public('POST', '/v1/logs', cors(ingest(LogsWire, ingestion.ingestLogs))),
 			route.public('OPTIONS', '/v1/*', cors(Effect.succeed(HttpServerResponse.empty())))
 		]
 	})

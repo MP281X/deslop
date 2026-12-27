@@ -1,0 +1,4 @@
+// file: apps/notes/src/notes/web.ts
+ui.Unavailable(text) // reported
+// file: apps/notes/src/notes/web.ts
+unavailable(ui,text)

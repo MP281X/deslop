@@ -1,0 +1,9 @@
+// file: apps/notes/src/notes/web.ts
+const none = 'No notes' // reported
+// file: apps/notes/src/notes/web.ts
+const empty = {title:'No notes'}
+// file: apps/notes/src/notes/screen.ts
+export const none = 'No notes' // reported
+export const failed = {title: 'Nothing saved'} // reported
+export const empty = {title: 'No notes'}
+export const search = (query: string) => ({title: `No notes for “${query}”`})

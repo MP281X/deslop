@@ -9,7 +9,7 @@ import {SpanId, SpanLocator, TraceId} from './contract.ts'
 import {TIMELINE_SPANS} from './diagnostics.ts'
 import {Telemetry} from './server.ts'
 
-import {TracesRequest} from '#ingestion/contract.ts'
+import {TracesWire} from '#ingestion/contract.ts'
 import {Ingestion} from '#ingestion/server.ts'
 
 const RESOURCE = {attributes: [{key: 'service.name', value: {stringValue: '@deslop/gateway-server'}}]}
@@ -75,7 +75,7 @@ it.layer(layer)(test =>
 				}
 			]
 			yield* ingestion.ingestTraces(
-				yield* Schema.decodeEffect(TracesRequest)({resourceSpans: [{resource: RESOURCE, scopeSpans: [{spans: rows}]}]}),
+				yield* Schema.decodeEffect(TracesWire)({resourceSpans: [{resource: RESOURCE, scopeSpans: [{spans: rows}]}]}),
 				'identified'
 			)
 			const trace = yield* telemetry.readTimeline(ID, Option.some(pick.spanId))

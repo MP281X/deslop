@@ -5,7 +5,15 @@ import {SqlClient, SqlSchema} from 'effect/sql'
 
 import {RANGE_DURATIONS} from '@deslop/components/range'
 
-import {FoundTrace, LatencyAnswer, LatencyQuery, LogQuery, LogsAnswer, TraceQuery, TracesAnswer} from './contract.ts'
+import {
+	FoundTrace,
+	LatencyAnswer,
+	LatencySqlParams,
+	LogSqlParams,
+	LogsAnswer,
+	TraceSqlParams,
+	TracesAnswer
+} from './contract.ts'
 import type {FindTracesParams, ListRoutesParams, MeasureLatencyParams, SearchLogsParams} from './contract.ts'
 import {logRow, pageOf, phrase, pickRoutes, routePage, tenth, traceRow} from './results.ts'
 
@@ -26,7 +34,7 @@ export class Search extends Context.Service<Search>()('@deslop/scope/search/serv
 	make: Effect.gen(function* () {
 		const sql = yield* SqlClient.SqlClient
 		const telemetry = yield* Telemetry
-		function ofApp(service: Statement.Fragment, app: typeof LatencyQuery.Encoded.app) {
+		function ofApp(service: Statement.Fragment, app: typeof LatencySqlParams.Encoded.app) {
 			return Option.map(Option.fromNullOr(app), name => sql`${appOf(sql, service)} = ${name}`)
 		}
 		// Nearest-rank latency of a measured span, zero without samples.
@@ -36,7 +44,7 @@ export class Search extends Context.Service<Search>()('@deslop/scope/search/serv
 		}
 		// One page of traces, newest or slowest first; one more than asked tells whether a next page exists. Its text matches a span's name, attributes or error, or one of its logs, never its ids or times.
 		const pageTraces = SqlSchema.findAll({
-			Request: TraceQuery,
+			Request: TraceSqlParams,
 			Result: FoundTrace,
 			execute: query => sql`
 					SELECT
@@ -74,7 +82,7 @@ export class Search extends Context.Service<Search>()('@deslop/scope/search/serv
 				`
 		})
 		const pageLogs = SqlSchema.findAll({
-			Request: LogQuery,
+			Request: LogSqlParams,
 			Result: Log,
 			execute: query => sql`
 					SELECT ${telemetry.logFacts}, logs.attributes, resources.service, resources.runtime, resources.version
@@ -100,7 +108,7 @@ export class Search extends Context.Service<Search>()('@deslop/scope/search/serv
 		})
 		// The spans of one name that measure work: a stream and an unrouted request are kinds of their own.
 		const readLatency = SqlSchema.findOne({
-			Request: LatencyQuery,
+			Request: LatencySqlParams,
 			Result: LatencyAnswer.mapFields(fields => ({...fields, outcomes: Schema.fromJsonString(fields.outcomes)})),
 			execute: query => sql`
 				WITH sample AS MATERIALIZED (

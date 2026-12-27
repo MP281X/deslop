@@ -45,7 +45,6 @@ export class Writes extends Schema.Class<Writes, {readonly brand: unique symbol}
 }
 
 export type Model = typeof Model.Type
-// oxlint-disable-next-line @deslop/lint/schema-class -- Effect UI evolve updates discard the class prototype
 export const Model = Schema.Struct({
 	account: AccountRead,
 	// The rides that came in since the board last shown, until one is opened or let go; the iPhone's tray tells its own shares.

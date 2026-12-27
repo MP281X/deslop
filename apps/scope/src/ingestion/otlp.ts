@@ -14,7 +14,7 @@ import {
 	pipe
 } from 'effect'
 
-import type {Attribute, LogsRequest, Resource, TracesRequest} from './contract.ts'
+import type {AttributeWire, LogsWire, ResourceWire, TracesWire} from './contract.ts'
 
 import {ArrivingLog, ReleaseVersion, Runtime, ServiceName, Span, SpanLink, SpanLocator} from '#telemetry/contract.ts'
 import type {Attributes} from '#telemetry/contract.ts'
@@ -24,8 +24,8 @@ import {publicText, wordsIn} from '#telemetry/shared.ts'
 const DROPPED = /^Socket(?:CloseError(?!: 4408)|ReadError)/u
 
 // OTLP's attribute list as one object, each primitive unwrapped; an array or map keeps the shape OTLP sent.
-export function attributesOf(attributes: readonly Attribute[]) {
-	return Record.fromIterableWith<Attribute, string, Schema.Json>(attributes, attribute => {
+export function attributesOf(attributes: readonly AttributeWire[]) {
+	return Record.fromIterableWith<AttributeWire, string, Schema.Json>(attributes, attribute => {
 		// An OTLP attribute's one primitive value, unwrapped; an integer past what a number holds exactly stays the string OTLP sent.
 		const integer = attribute.value['intValue']
 		if (Predicate.isNumber(integer)) return Tuple.make(attribute.key, integer)
@@ -63,7 +63,7 @@ function instantOf(nanos: Duration.Duration, receivedAt: DateTime.Utc) {
 }
 
 // Who sent a record: its service, the side it runs on and the release it built.
-export function senderOf(resource: Option.Option<Resource>) {
+export function senderOf(resource: Option.Option<ResourceWire>) {
 	const attributes = attributesOf(Option.match(resource, {onNone: () => [], onSome: Struct.get('attributes')}))
 	return {
 		runtime: pipe(
@@ -102,7 +102,7 @@ function requestName(name: string, kind: Option.Option<number>, attributes: Attr
 }
 
 // The rows an OTLP traces export stores: one per span, and one per link into another trace.
-export function spansOf(payload: TracesRequest, receivedAt: DateTime.Utc) {
+export function spansOf(payload: TracesWire, receivedAt: DateTime.Utc) {
 	// One record for each span of one trace, however often an export names it: the last sent.
 	return pipe(
 		payload.resourceSpans,
@@ -195,7 +195,7 @@ export function spansOf(payload: TracesRequest, receivedAt: DateTime.Utc) {
 }
 
 // The rows an OTLP logs export stores; all of a group share its sender, regardless of instrumentation scope.
-export function logsOf(payload: LogsRequest, receivedAt: DateTime.Utc) {
+export function logsOf(payload: LogsWire, receivedAt: DateTime.Utc) {
 	return Array.flatMap(payload.resourceLogs, group => {
 		const sender = senderOf(group.resource)
 		return pipe(

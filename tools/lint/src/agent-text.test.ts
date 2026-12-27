@@ -1,10 +1,8 @@
 import {assert, it} from '@effect/vitest'
 
-import {Array, Effect, FileSystem, Function, Option, Path, Predicate, Record, String, pipe} from 'effect'
+import {Array, Effect, FileSystem, Option, Path, Record, String, pipe} from 'effect'
 
-import {ChildProcessSpawner} from 'effect/process'
-
-import {agentTextFindings, checkAgentText} from '#agent-text.ts'
+import {agentTextFindings} from '#agent-text.ts'
 
 const TARGETS = {
 	'agents/proof.md': `# Proof
@@ -115,16 +113,7 @@ it.layer(Path.layer)(test => {
 				'apps/opm/AGENTS.md': 'Local settings go in this app’s untracked `.env` file.',
 				'apps/stash/AGENTS.md': 'Local settings go in this app’s untracked `.env` file.\nSee [missing](NOPE.md).'
 			}
-			const report = yield* pipe(
-				checkAgentText,
-				provideFiles(files),
-				Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, {
-					...ChildProcessSpawner.make(Function.constant(Effect.die('Only the list of files is read'))),
-					string: () => Effect.succeed(Array.join(Record.keys(files), '\0'))
-				}),
-				Effect.flip,
-				Effect.map(failure => (Predicate.isString(failure) ? String.split(failure, '\n') : []))
-			)
+			const report = yield* provideFiles(files)(agentTextFindings(Record.keys(files)))
 			assert.deepStrictEqual(heads(report), [
 				'AGENTS.md:1, agents/skills/ui/SKILL.md:1: duplicate sentence "keep shared rules in one place across the whole repository"',
 				'agents/preferences.md:1: broken heading anchor "skills/ui/SKILL.md#missing"',

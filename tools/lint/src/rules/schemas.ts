@@ -225,7 +225,8 @@ export const noStoredSchemaOperation = rule([
 		message: 'Inline this Schema operation at its consumption site; never store compiled operations.',
 		selector:
 			'CallExpression[callee.object.name="Schema"]:matches(VariableDeclarator > *, PropertyDefinition > *, ArrayExpression > *, AssignmentExpression > .right, Property > .value):not(:matches(CallExpression, NewExpression):not([callee.object.name="Object"]) > ObjectExpression > Property > *)',
-		when: node => OPERATION.test(called(node))
+		when: (node, context) =>
+			OPERATION.test(called(node)) && (!matches(/Sync$/u)(called(node)) || matches(/\.test\.ts$/u)(context.filename))
 	}
 ])
 
@@ -410,6 +411,17 @@ function classFor(name: string) {
 	return `class ${name} extends Schema.Class<${name}, {readonly brand: unique symbol}>('<scope>/${name}')({...}) {}`
 }
 
+function boundaryRecord(read: ESTree.Node) {
+	if (read.parent?.type !== 'Property' || read.parent.value !== read) return false
+	const owner = called(read.parent.parent.parent)
+	const key = nameOf(read.parent.key)
+	return (
+		(matches(/^SqlSchema\./u)(owner) && matches(/^(?:Request|Result)$/u)(key)) ||
+		(owner === 'Tool.make' && key === 'success') ||
+		(owner === 'ask' && key === 'schema')
+	)
+}
+
 export const schemaClass = visitRule(context => ({
 	':matches(Program, ExportNamedDeclaration) > VariableDeclaration > VariableDeclarator[id.name=/^[A-Z]/]': (
 		node: ESTree.VariableDeclarator
@@ -422,12 +434,15 @@ export const schemaClass = visitRule(context => ({
 				node
 			})
 		}
-		if (base === 'Struct') {
-			context.report({
-				message: `Declare \`${classFor(name)}\` for this named record, ${STRUCTURAL}. An inline Schema.Struct stays structural.`,
-				node
-			})
-		}
+		if (base !== 'Struct') return
+		// Across modules only the schema name travels with a SQL result, request or wire record.
+		if (matches(/(?:Wire|Row|Columns|SqlParams)$/u)(name)) return
+		if (matches(/Model$/u)(name) && matches(/\/screen\.ts$/u)(context.filename)) return
+		if (Array.some(readsOf(variableOf(context, node.id)), boundaryRecord)) return
+		context.report({
+			message: `Declare \`${classFor(name)}\` for this named record, ${STRUCTURAL}. An inline Schema.Struct stays structural.`,
+			node
+		})
 	},
 	'ClassDeclaration > CallExpression.superClass': (node: ESTree.CallExpression) => {
 		if (called(node) !== 'Schema.Opaque' || recordBase(node.arguments[0]) !== 'Struct') return

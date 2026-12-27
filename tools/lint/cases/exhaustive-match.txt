@@ -1,0 +1,6 @@
+// file: apps/notes/src/notes/web.ts
+switch(value){default:break} // reported
+// file: apps/notes/src/notes/web.ts
+Match.value(value).pipe(Match.exhaustive)
+// file: invalid.ts
+function kind(value: number) { switch (value) { case 1: return "one"; default: return "many" } } // reported

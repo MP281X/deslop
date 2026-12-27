@@ -2,7 +2,6 @@ import {assert, it} from '@effect/vitest'
 
 import {Array, Clock, Duration, Effect, Layer, Number, Option, Struct} from 'effect'
 
-// oxlint-disable-next-line @deslop/lint/test-boundaries -- the notices are read from rows two services write.
 import {SqlClient} from 'effect/sql'
 
 import {layerMemoryStore} from '@deslop/runtime/server/store'

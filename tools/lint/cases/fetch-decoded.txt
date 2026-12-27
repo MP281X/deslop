@@ -1,0 +1,10 @@
+// file: apps/notes/src/notes/web.ts
+HttpClient.get(url) // reported
+// file: apps/notes/src/notes/web.ts
+fetchDecoded(url)
+// file: trains.ts
+import {Effect} from 'effect'
+import {HttpClient} from 'effect/http'
+
+export const run = Effect.gen(function* () { const client = yield* HttpClient.HttpClient; return yield* Effect.flatMap(client.get('https://example.test'), response => response.text) }) // reported
+export const page = Effect.flatMap(HttpClient.get('https://example.test'), response => response.text) // reported

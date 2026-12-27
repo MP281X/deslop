@@ -21,6 +21,7 @@ export const DECLINED = {
 	'An enabled rule or the compiler already owns the choice, and two would report one mistake twice or contradict each other.':
 		[
 			'effecttsgo/prefer-namespace-import',
+			'eslint/complexity',
 			'eslint/no-console',
 			'eslint/no-duplicate-imports',
 			'eslint/no-redeclare',
@@ -42,6 +43,13 @@ export const DECLINED = {
 			'unicorn/prefer-global-this',
 			'unicorn/prefer-includes',
 			'unicorn/prefer-string-starts-ends-with',
+			'vitest/padding-around-after-all-blocks',
+			'vitest/padding-around-after-each-blocks',
+			'vitest/padding-around-before-all-blocks',
+			'vitest/padding-around-before-each-blocks',
+			'vitest/padding-around-describe-blocks',
+			'vitest/padding-around-expect-groups',
+			'vitest/padding-around-test-blocks',
 			'vitest/prefer-called-once',
 			'vitest/prefer-describe-function-title',
 			'vitest/prefer-to-be-truthy'

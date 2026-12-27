@@ -1,0 +1,4 @@
+// file: apps/notes/src/notes/web.ts
+const cache = new WeakMap() // reported
+// file: apps/notes/src/notes/web.ts
+function draw(){const cache = new WeakMap()}

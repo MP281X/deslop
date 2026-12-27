@@ -7,7 +7,7 @@ export function sharedRead<A, E, R>(read: Stream.Stream<A, E, R>) {
 		// A crash too, which would hold it as a failure does.
 		Stream.catchCause(cause => Stream.succeed(Exit.failCause(cause))),
 		Stream.repeat(Schedule.spaced('1 second')),
-		// oxlint-disable-next-line @deslop/lint/no-restricted-syntax -- This is sharedRead.
+		// oxlint-disable-next-line repository/shared-read -- This is sharedRead.
 		Stream.share({capacity: 1, replay: 1, strategy: 'sliding'}),
 		Effect.map(Stream.mapEffect(Function.identity))
 	)

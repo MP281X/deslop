@@ -1,0 +1,4 @@
+// file: apps/notes/src/notes/web.ts
+new Intl.RelativeTimeFormat() // reported
+// file: apps/notes/src/notes/web.ts
+new Intl.NumberFormat()

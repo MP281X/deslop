@@ -7,6 +7,7 @@ import {
 	ancestors,
 	called,
 	childNodes,
+	inside,
 	isFunction,
 	matches,
 	nameOf,
@@ -28,13 +29,22 @@ const WHOLE = 'Take the parameter whole (`(input: T) => input.a`) instead of des
 export const valueChoice = rule([
 	{
 		message: 'Name the inner choice with a const, so that no ternary holds another.',
+		// Oxlint owns a nested branch, including a branch wrapped in a type assertion.
 		selector: 'ConditionalExpression ConditionalExpression',
-		when: node =>
-			pipe(
-				ancestors(node),
-				Array.takeWhile(around => !isFunction(around)),
-				Array.some(around => around.type === 'ConditionalExpression')
+		when: node => {
+			const between = Array.takeWhile(ancestors(node), around => !isFunction(around))
+			const outer = Option.getOrUndefined(
+				Array.findFirst(
+					between,
+					around =>
+						!matches(
+							/^(?:TSAsExpression|TSSatisfiesExpression|TSNonNullExpression|TSTypeAssertion|ParenthesizedExpression)$/u
+						)(around.type)
+				)
 			)
+			if (outer?.type === 'ConditionalExpression') return inside(node, outer.test)
+			return Array.some(between, around => around.type === 'ConditionalExpression')
+		}
 	},
 	{
 		message: 'Declare each function with its own name, then choose between the names.',

@@ -1,13 +1,11 @@
 import {describe, it} from '@effect/vitest'
 
-import {Array, Function, Number, Option, Record, Schema, String, Struct, pipe} from 'effect'
+import {Array, Function, Number, Option, Record, String, Struct, pipe} from 'effect'
 
 import {RuleTester} from 'vite-plus/lint/plugins-dev'
 
+import {LOCAL} from '#repository.ts'
 import {RULES} from '#rules.ts'
-
-// oxlint-disable-next-line import/no-relative-parent-imports -- The repository's own selectors live in its one configuration.
-import config from '../../../vite.config.ts'
 
 // A line that ends in `// reported` is one its rule reports once, and `// reported 2` twice; it reports no other.
 const MARK = / \/\/ reported(?: (?<times>\d))?$/u
@@ -20,11 +18,7 @@ const casesByPath = import.meta.glob<string>('../cases/*.txt', {eager: true, imp
 RuleTester.describe = describe
 RuleTester.it = it
 
-for (const entry of Record.toEntries(RULES)) {
-	// A view's own list of restricted syntax restates every other one.
-	const listed = Schema.decodeUnknownOption(Schema.mutable(Schema.Array(Schema.MutableJson)))(
-		config.lint?.overrides?.[2]?.rules?.[`@deslop/lint/${entry[0]}`]
-	)
+for (const entry of Record.toEntries({...RULES, ...LOCAL})) {
 	const cases = pipe(
 		`\n${casesByPath[`../cases/${entry[0]}.txt`] ?? ''}`,
 		String.split('\n// file: '),
@@ -45,8 +39,7 @@ for (const entry of Record.toEntries(RULES)) {
 					)
 				),
 				filename: lines[0],
-				name: `${Number.increment(index)} ${lines[0]}`,
-				...Option.match(listed, {onNone: () => ({}), onSome: list => ({options: Array.drop(list, 1)})})
+				name: `${Number.increment(index)} ${lines[0]}`
 			}
 		})
 	)

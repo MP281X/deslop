@@ -1,0 +1,4 @@
+// file: apps/notes/src/notes/web.ts
+Stream.share(scope) // reported
+// file: apps/notes/src/notes/web.ts
+sharedRead(scope)

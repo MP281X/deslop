@@ -1,0 +1,4 @@
+// file: apps/notes/src/notes/web.ts
+PaneRead.Failed({message:NOT_FOUND}) // reported
+// file: apps/notes/src/notes/web.ts
+PaneRead.Ready({message:NOT_FOUND})

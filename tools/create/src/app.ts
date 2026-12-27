@@ -70,14 +70,15 @@ export default iphoneConfig(manifest, {}) satisfies ExpoConfig
 `
 				)
 			}
-			yield* Effect.mapError(writeAppCatalog(repository), userError)
 			// Fewer parts leave shorter lines, so the app is laid out again.
-			yield* Effect.mapError(
-				(yield* ChildProcessSpawner.ChildProcessSpawner).string(
-					ChildProcess.make('vp', ['fmt', app], {cwd: repository, forceKillAfter: '5 seconds'})
+			const code = yield* Effect.mapError(
+				(yield* ChildProcessSpawner.ChildProcessSpawner).exitCode(
+					ChildProcess.make('vp', ['fmt', app], {cwd: repository, forceKillAfter: '5 seconds', stderr: 'inherit'})
 				),
 				userError
 			)
+			if (code !== 0) return yield* userError(`vp fmt exited with ${code}`)
+			yield* Effect.mapError(writeAppCatalog(repository), userError)
 		}),
 		() => Effect.ignore(fs.remove(app, {recursive: true}), {log: 'Warn', message: `Could not remove ${app}`})
 	)

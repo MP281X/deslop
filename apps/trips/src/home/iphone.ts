@@ -12,7 +12,7 @@ import {APP_TINTS} from '@deslop/components/tokens'
 import type {TripsScreen} from '#app.ts'
 
 import {Ink, TRIPS_SYMBOL, TRIPS_WORDS, Told, boarding, noLines} from './screen.ts'
-import type {LineRide as Ride} from './screen.ts'
+import type {LineRide} from './screen.ts'
 
 import {LegActionId} from '#pass/screen.ts'
 import {OPENING_TICKET, Preview} from '#previews/screen.ts'
@@ -23,20 +23,18 @@ import {activityCodes} from '#tickets/shared.ts'
 const Said = Schema.OptionFromOptionalKey(Schema.Struct({text: Schema.String, tone: Ink}))
 
 // A station and its time, with the booked one it is later than.
-// oxlint-disable-next-line @deslop/lint/schema-class -- encoded inside the JSON its Swift view decodes
-const Stop = Schema.Struct({name: Schema.String, time: Schema.String, was: Told})
+const StopWire = Schema.Struct({name: Schema.String, time: Schema.String, was: Told})
 
-type LineRide = typeof LineRide.Type
+type LineRideWire = typeof LineRideWire.Type
 // A ride on its day's line, closed or open.
-// oxlint-disable-next-line @deslop/lint/schema-class -- encoded inside the JSON its Swift view decodes
-const LineRide = Schema.Struct({
+const LineRideWire = Schema.Struct({
 	aboard: Schema.Boolean,
 	change: Said,
 	elsewhere: Schema.Boolean,
 	facts: Schema.Array(
 		Schema.Struct({label: Schema.String, quiet: Schema.Boolean, seenAt: Told, tone: Ink, value: Schema.String})
 	),
-	from: Stop,
+	from: StopWire,
 	id: RideId,
 	label: Schema.String,
 	left: Said,
@@ -64,7 +62,7 @@ const LineRide = Schema.Struct({
 		})
 	),
 	over: Schema.Boolean,
-	to: Stop
+	to: StopWire
 })
 
 // Everything the page shows, as one value its Swift view decodes: a change redraws only what it changed.
@@ -79,9 +77,9 @@ export const Page = Schema.fromJsonString(
 			signsOut: Schema.Boolean
 		}),
 		// The ride shown beside the trips travelled while none of them is open.
-		beside: Schema.OptionFromOptionalKey(LineRide),
+		beside: Schema.OptionFromOptionalKey(LineRideWire),
 		// Every travel day on show, a line each.
-		lines: Schema.Array(Schema.Struct({date: Told, id: RideId, rides: Schema.Array(LineRide)})),
+		lines: Schema.Array(Schema.Struct({date: Told, id: RideId, rides: Schema.Array(LineRideWire)})),
 		loading: Schema.Boolean,
 		notice: Told,
 		past: Schema.Struct({any: Schema.Boolean, shown: Schema.Boolean}),
@@ -117,7 +115,7 @@ function bar(width: Option.Option<number>, height: Option.Option<number>) {
 }
 
 export function homeView(screen: TripsScreen, theme: Theme) {
-	function drawn(ride: Ride, opened: Option.Option<RideId>) {
+	function drawn(ride: LineRide, opened: Option.Option<RideId>) {
 		return {
 			...ride,
 			label: Array.join(
@@ -143,7 +141,7 @@ export function homeView(screen: TripsScreen, theme: Theme) {
 				},
 				() => Option.contains(opened, ride.id)
 			)
-		} satisfies LineRide
+		} satisfies LineRideWire
 	}
 	const profile = Option.map(screen.accountSignOut.account, Struct.get('profile'))
 	// oxlint-disable-next-line effecttsgo/schema-sync -- made here from values already decoded, for a view drawn at once

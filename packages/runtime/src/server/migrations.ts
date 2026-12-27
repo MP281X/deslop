@@ -15,7 +15,7 @@ export function layerMigrations(
 		round(
 			'Store.migrate',
 			{attributes: {table}, changed: Array.isReadonlyArrayNonEmpty},
-			// oxlint-disable-next-line @deslop/lint/no-restricted-syntax -- the one migrator every other goes through
+			// oxlint-disable-next-line repository/layer-migrations -- the one migrator every other goes through
 			Migrator.make({})({loader: Migrator.fromRecord(migrations), table})
 		)
 	)

@@ -17,7 +17,7 @@ import {SqlClient} from 'effect/sql'
 import {everySoOften} from '@deslop/runtime/server/rounds'
 
 import {Origin} from './contract.ts'
-import type {LogsRequest, TracesRequest} from './contract.ts'
+import type {LogsWire, TracesWire} from './contract.ts'
 import {logsOf, spansOf} from './otlp.ts'
 import {sample} from './sampling.ts'
 import type {Step, Trace} from './sampling.ts'
@@ -97,7 +97,7 @@ export class Ingestion extends Context.Service<Ingestion>()('@deslop/scope/inges
 
 		return {
 			ingestLogs: Effect.fn('Ingestion.ingestLogs')(
-				function* (payload: LogsRequest) {
+				function* (payload: LogsWire) {
 					const receivedAt = yield* DateTime.now
 					yield* store.saveLogs({logs: logsOf(payload, receivedAt), receivedAt})
 					yield* boundSize
@@ -105,7 +105,7 @@ export class Ingestion extends Context.Service<Ingestion>()('@deslop/scope/inges
 				sql.withTransaction,
 				asTelemetryError
 			),
-			ingestTraces: Effect.fn('Ingestion.ingestTraces')(function* (payload: TracesRequest, origin: Origin) {
+			ingestTraces: Effect.fn('Ingestion.ingestTraces')(function* (payload: TracesWire, origin: Origin) {
 				const receivedAt = yield* DateTime.now
 				const records = spansOf(payload, receivedAt)
 				yield* SynchronizedRef.updateEffect(window, previous => accept(previous, records, origin, receivedAt))

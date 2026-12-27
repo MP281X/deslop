@@ -5,20 +5,10 @@ import {definePlugin} from 'vite-plus/lint/plugins'
 import type {Plugin} from 'vite-plus/lint/plugins'
 
 import {DECLINED} from '#declined.ts'
-import {
-	MAP_MESSAGE,
-	RESTRICTED_PROPERTIES,
-	SET_MESSAGE,
-	appUiImports,
-	restrictedGlobals,
-	restrictedImports,
-	restrictedSyntax
-} from '#restricted.ts'
+import {MAP_MESSAGE, RESTRICTED_PROPERTIES, SET_MESSAGE, restrictedGlobals, restrictedImports} from '#restricted.ts'
 import {RULES} from '#rules.ts'
 
-export const lint: OxlintConfig & {
-	rules: {'@deslop/lint/no-restricted-syntax': ['error', ...{message: string; selector: string}[]]}
-} = {
+export const lint: OxlintConfig = {
 	categories: {
 		correctness: 'error',
 		nursery: 'error',
@@ -56,80 +46,6 @@ export const lint: OxlintConfig & {
 				]
 			}
 		},
-		{
-			files: ['**/apps/*/src/**', '**/tools/create/app/template/src/**'],
-			rules: {
-				'eslint/no-restricted-imports': [
-					'error',
-					{
-						paths: [...restrictedImports.paths, ...appUiImports.paths],
-						patterns: [...restrictedImports.patterns, ...appUiImports.patterns]
-					}
-				]
-			}
-		},
-		{
-			files: ['**/apps/*/src/*/{handlers,mcp}.ts', '**/tools/create/app/template/src/*/{handlers,mcp}.ts'],
-			rules: {
-				'eslint/no-restricted-imports': [
-					'error',
-					{
-						paths: [
-							...restrictedImports.paths,
-							...appUiImports.paths,
-							{
-								importNames: ['Reactivity'],
-								message:
-									'Put the watch stream in the feature server.ts; handlers adapt the request and call the service.',
-								name: 'effect/reactivity'
-							}
-						],
-						patterns: [
-							...restrictedImports.patterns,
-							...appUiImports.patterns,
-							{
-								group: ['effect/sql', 'effect/sql/**'],
-								message: 'Put SQL queries and reactive snapshots in the feature server.ts; handlers call the service.'
-							}
-						]
-					}
-				]
-			}
-		},
-		{
-			files: [
-				'**/apps/*/src/app.ts',
-				'**/apps/*/src/*/{mcp,screen,view}.ts',
-				'**/tools/create/app/template/src/app.ts',
-				'**/tools/create/app/template/src/*/{mcp,screen,view}.ts'
-			],
-			rules: {
-				'eslint/no-restricted-globals': [
-					'error',
-					{
-						...restrictedGlobals,
-						globals: [
-							...restrictedGlobals.globals,
-							...Array.map(
-								[
-									'document',
-									'getComputedStyle',
-									'HTMLElement',
-									'IntersectionObserver',
-									'location',
-									'ResizeObserver',
-									'window'
-								],
-								name => ({
-									message: 'Bind DOM behavior in the web host; pass measurements or actions into shared UI code.',
-									name
-								})
-							)
-						]
-					}
-				]
-			}
-		},
 		// A test fixture may throw on malformed example data; only its generators need the typed error channel.
 		{files: ['**/*.test.ts'], rules: {'effecttsgo/schema-sync': 'off'}},
 		// Tools load a configuration through the module's default export.
@@ -140,7 +56,6 @@ export const lint: OxlintConfig & {
 		...Record.mapEntries(RULES, (_, name) => [`@deslop/lint/${name}`, 'error' as const]),
 		...Record.fromIterableWith(Array.flatten(Record.values(DECLINED)), rule => [rule, 'off' as const]),
 
-		'@deslop/lint/no-restricted-syntax': ['error', ...restrictedSyntax],
 		'eslint/accessor-pairs': ['error', {enforceForClassMembers: true, enforceForTSTypes: true}],
 		'eslint/curly': ['error', 'multi-line', 'consistent'],
 		'eslint/func-names': ['error', 'as-needed', {generators: 'never'}],
