@@ -1,4 +1,4 @@
-import {Array, Context, Effect, Layer, MutableHashMap, Option, Record, Schema, Struct, flow, pipe} from 'effect'
+import {Array, Context, Effect, Layer, MutableHashMap, Ref, Option, Record, Schema, Struct, flow, pipe} from 'effect'
 
 import {McpProtocol, McpSchema, McpServer} from 'effect/ai'
 import type {Tool, Toolkit} from 'effect/ai'
@@ -6,12 +6,18 @@ import {HttpBody, HttpRouter, HttpServerRequest, HttpServerResponse} from 'effec
 
 import {HttpAuth} from '#server/auth.ts'
 import {untilStop} from '#server/held-open.ts'
-import {McpFragment, VIEW_META, ViewCall, ViewOf, ViewTitle, viewPage} from '#server/mcp-app.ts'
+import {McpFragment, VIEW_META, ViewOf, ViewTitle, viewPage} from '#server/mcp-app.ts'
 import {Origins} from '#server/origins.ts'
 import {appName, packageMetadata} from '#server/package.ts'
 import {AppRouter} from '#server/router.ts'
 import {MCP_PATH} from '#shared/schema.ts'
 import {answered, answersHere} from '#shared/spans.ts'
+
+// Private to one call and its view. The drawing may need samples which must never enter structuredContent.
+const missing: Effect.Effect<McpFragment> = Effect.die('No picture prepared')
+export const Picture = Context.Reference<Ref.Ref<Effect.Effect<McpFragment>>>('@deslop/runtime/server/mcp/Picture', {
+	defaultValue: () => Ref.makeUnsafe(missing)
+})
 
 // Mark the HTTP owner, not just the protocol child: its lifetime includes the open subscription. Read after the sign-in check, so a stranger's message never is.
 const McpStream = HttpRouter.middleware()(app =>
@@ -72,7 +78,7 @@ export const layerStructuredTools = Layer.effect(
 								})
 							})
 						),
-						Context.get(options.annotations, ViewCall),
+						Effect.provideServiceEffect(Picture, Ref.make(missing)),
 						Effect.tapError(error =>
 							Schema.is(McpSchema.InvalidParams)(error) ? answersHere(answered(error)) : Effect.void
 						)

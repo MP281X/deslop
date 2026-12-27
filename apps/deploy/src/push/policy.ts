@@ -1,47 +1,19 @@
-import {Array, DateTime, Duration, Function, Number, Option, String, Struct, pipe} from 'effect'
+import {Array, DateTime, Duration, Function, Number, Option, Record, String, Struct, pipe} from 'effect'
 
 import {appTitle} from '@deslop/components/components'
 import {capacityOf, memoryOf, percentOf, spanOf, timesOf, windowOf} from '@deslop/components/format'
 import {Tile} from '@deslop/components/wall'
 import {Notice, NoticeId} from '@deslop/runtime/server/notifications'
 
+import type {Release} from '#health/trouble.ts'
 import {MACHINE} from '#inventory/contract.ts'
 import type {AppStarts} from '#inventory/contract.ts'
 import {OUT_OF_MEMORY, STOPPED_CLEAN} from '#inventory/shared.ts'
 import type {Disk, MachineSample, Sample} from '#metrics/contract.ts'
 
-// A crash loop: three starts within ten minutes. It holds until thirty minutes pass without a start.
-export const LOOP = {before: 2, steady: Duration.minutes(30), window: Duration.minutes(10)} as const
+const LOOP = {steady: Duration.minutes(30), window: Duration.minutes(10)} as const
 // RAM above this share for this long, or a disk that fills within a day, is the machine running out.
 export const PRESSURE = {disk: Duration.hours(24), ram: 90, sustained: Duration.minutes(10)} as const
-
-// The newest crash loop in an app's starts of the last hour, and whether it has been steady since: starts less than thirty minutes apart carry the loop on, and once a gap of thirty minutes passed, a lone later start is not a loop.
-export function crashLoop(starts: readonly DateTime.Utc[], now: DateTime.Utc) {
-	const sorted = Array.sort(starts, DateTime.Order)
-	return pipe(
-		sorted,
-		Array.findLastIndex((at, index) =>
-			pipe(
-				sorted,
-				Array.get(Number.subtract(index, LOOP.before)),
-				Option.exists(first => pipe(first, DateTime.distance(at), Duration.isLessThan(LOOP.window)))
-			)
-		),
-		Option.map(index => ({
-			steady: pipe(
-				Array.drop(sorted, index),
-				Array.reduce(Option.none<DateTime.Utc>(), (last, at) =>
-					Option.exists(last, before =>
-						pipe(before, DateTime.distance(at), Duration.isGreaterThanOrEqualTo(LOOP.steady))
-					)
-						? last
-						: Option.some(at)
-				),
-				Option.exists(last => pipe(last, DateTime.distance(now), Duration.isGreaterThanOrEqualTo(LOOP.steady)))
-			)
-		}))
-	)
-}
 
 // How full RAM is, if it was above its limit for ten of the last twelve minutes: a restart of Deploy or a short dip may cost two, never the run.
 export function ramShortage(minutes: readonly (MachineSample | Sample)[], now: DateTime.Utc) {
@@ -84,33 +56,52 @@ export function diskOutlook(
 		: Option.none()
 }
 
-// The runs something went wrong in, newest first.
-function crashed(app: AppStarts[number]) {
-	return Array.filter(app.stops, stop => stop.reason !== STOPPED_CLEAN)
-}
-
-// Each app in a crash loop, with how often it started this hour, why its last run crashed and the most memory that run held. The journal alone says it: a slow look at the services would withdraw an alert that stands.
-export function crashesOf(starts: AppStarts, now: DateTime.Utc) {
-	return Array.flatMap(starts, app =>
-		Option.toArray(
-			Option.map(crashLoop(app.at, now), loop => ({
-				app: app.app,
-				// Updates in a row restart an app too, and nothing went wrong in them, nor in one crash among them.
-				crashing: pipe(
-					crashed(app),
-					Array.zipWith(Array.drop(crashed(app), 1), (newer, older) => DateTime.distance(older.at, newer.at)),
-					Array.some(Duration.isLessThan(LOOP.window))
-				),
-				memory: Option.flatMap(Array.head(crashed(app)), Struct.get('memory')),
-				reason: Option.map(Array.head(crashed(app)), Struct.get('reason')),
-				restarts: app.at.length,
-				// One whose newest run ended with none begun since is down, not steady.
-				steady:
-					loop.steady &&
-					!Option.exists(Array.head(app.stops), stop => !Array.some(app.at, DateTime.isGreaterThanOrEqualTo(stop.at)))
-			}))
+// Two crashes within ten minutes, ignoring clean stops. Only a fresh crash can start another loop after half an hour of quiet.
+export function crashesOf(starts: AppStarts, now: DateTime.Utc, releases: Readonly<Record<string, Release>> = {}) {
+	return Array.flatMap(starts, app => {
+		const release = Record.get(releases, app.app)
+		const crashes = Array.filter(
+			app.stops,
+			stop =>
+				stop.reason !== STOPPED_CLEAN &&
+				!Option.exists(release, found => found.confirmed && DateTime.isGreaterThan(found.at, stop.at))
 		)
-	)
+		return pipe(
+			crashes,
+			Array.findFirst((stop, i) =>
+				pipe(
+					crashes,
+					Array.get(Number.increment(i)),
+					Option.exists(older => pipe(older.at, DateTime.distance(stop.at), Duration.isLessThan(LOOP.window)))
+				)
+			),
+			Option.toArray,
+			Array.map(stop => {
+				const last = pipe(
+					[...app.at, ...Array.map(crashes, Struct.get('at'))],
+					Array.sort(DateTime.Order),
+					Array.reduce(stop.at, (before, at) =>
+						DateTime.isGreaterThan(at, before) && pipe(before, DateTime.distance(at), Duration.isLessThan(LOOP.steady))
+							? at
+							: before
+					)
+				)
+				return {
+					app: app.app,
+					memory: Option.flatMap(Array.head(crashes), Struct.get('memory')),
+					reason: Option.map(Array.head(crashes), Struct.get('reason')),
+					restarts: app.at.length,
+					steady:
+						pipe(last, DateTime.distance(now), Duration.isGreaterThanOrEqualTo(LOOP.steady)) &&
+						!pipe(
+							app.stops,
+							Array.head,
+							Option.exists(end => !Array.some(app.at, DateTime.isGreaterThanOrEqualTo(end.at)))
+						)
+				}
+			})
+		)
+	})
 }
 
 // When a disk with this much time left is full, in words.
@@ -122,6 +113,21 @@ function gigabytes(bytes: number) {
 	return capacityOf(bytes / 1e9)
 }
 
+// A missing reading keeps the same receipt without opening or withdrawing a warning.
+function machineNotice(resource: string, title: string, state: {readonly read: boolean}, body: Option.Option<string>) {
+	return Array.map(Option.toArray(state.read ? body : Option.some('')), text =>
+		Notice.make({
+			body: text,
+			id: NoticeId.make(`machine:${resource}`),
+			path: Option.some(Tile.address(MACHINE)),
+			reopen: Option.some(Duration.days(1)),
+			replaces: !state.read,
+			thread: 'machine',
+			title
+		})
+	)
+}
+
 // The notices Deploy owes now: one per crashing app, replaced by a passive all-clear once it is steady, and one per resource running out, at most daily.
 export function deployNotices(state: {
 	readonly crashes: ReturnType<typeof crashesOf>
@@ -129,6 +135,7 @@ export function deployNotices(state: {
 	// False until the disks were read once since Deploy started.
 	readonly disksRead: boolean
 	readonly ram: ReturnType<typeof ramShortage>
+	readonly ramRead?: boolean
 }) {
 	return [
 		...Array.map(state.crashes, crash => {
@@ -156,42 +163,27 @@ export function deployNotices(state: {
 				id,
 				level: 'time-sensitive',
 				path,
-				// Runs that ended as asked open no alert, and they leave one that stands as it is.
-				replaces: !crash.crashing,
 				thread: 'crashes',
 				title: `${appTitle(crash.app)} keeps restarting`
 			})
 		}),
-		...Option.toArray(
-			Option.map(state.ram, ram =>
-				Notice.make({
-					body: `${percentOf(ram.share)} of ${gigabytes(ram.total)} in use for ${spanOf(PRESSURE.sustained)}.`,
-					id: NoticeId.make('machine:ram'),
-					path: Option.some(Tile.address(MACHINE)),
-					reopen: Option.some(Duration.days(1)),
-					thread: 'machine',
-					title: `RAM above ${percentOf(PRESSURE.ram)}`
-				})
+		...machineNotice(
+			'ram',
+			`RAM above ${percentOf(PRESSURE.ram)}`,
+			{read: state.ramRead !== false},
+			Option.map(
+				state.ram,
+				ram => `${percentOf(ram.share)} of ${gigabytes(ram.total)} in use for ${spanOf(PRESSURE.sustained)}.`
 			)
 		),
-		...pipe(
-			state.disk,
-			Option.map(disk => `${fullIn(disk.left)} · ${percentOf(disk.share)} used · grew ${gigabytes(disk.grew)} today`),
-			// Disks nobody has read yet open no alert, and leave one that stands as it is.
-			Option.orElse(() => (state.disksRead ? Option.none() : Option.some(''))),
-			Option.map(body =>
-				Notice.make({
-					body,
-					id: NoticeId.make('machine:disk'),
-					path: Option.some(Tile.address(MACHINE)),
-					reopen: Option.some(Duration.days(1)),
-					replaces: !state.disksRead,
-					thread: 'machine',
-					// The hours left count down in the body, which never sounds again. The receipt of an alert that stands holds this title, so the one for disks not read yet has the same.
-					title: 'Disk filling up'
-				})
-			),
-			Option.toArray
+		...machineNotice(
+			'disk',
+			'Disk filling up',
+			{read: state.disksRead},
+			Option.map(
+				state.disk,
+				disk => `${fullIn(disk.left)} · ${percentOf(disk.share)} used · grew ${gigabytes(disk.grew)} today`
+			)
 		)
 	]
 }

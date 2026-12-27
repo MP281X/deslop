@@ -78,12 +78,6 @@ export type ToolName = Lowercase<string>
 // The title of the page a tool's picture is drawn in, on the tool the model calls; `layerStructuredTools` serves the page beside it.
 export class ViewTitle extends Context.Service<ViewTitle, string>()('@deslop/runtime/server/mcp-app/ViewTitle') {}
 
-// Wrap both handlers in one call-local context, e.g. to share a read whose full result is not for the model.
-type ViewCall = <A, E, R>(call: Effect.Effect<A, E, R>) => Effect.Effect<A, E, R>
-export const ViewCall = Context.Reference<ViewCall>('@deslop/runtime/server/mcp-app/ViewCall', {
-	defaultValue: () => Function.identity
-})
-
 // On a `<tool>_view`, the tool whose picture it draws.
 export class ViewOf extends Context.Service<ViewOf, string>()('@deslop/runtime/server/mcp-app/ViewOf') {}
 
@@ -112,13 +106,10 @@ export function viewed<
 		},
 		Requirements
 	>,
-	options: {readonly dependencies?: Dependencies; readonly title: string; readonly withCall?: ViewCall}
+	options: {readonly dependencies?: Dependencies; readonly title: string}
 ) {
 	return Toolkit.make(
-		tool
-			.annotate(McpApps.ToolUi, {resourceUri: viewUri(tool.name)})
-			.annotate(ViewTitle, options.title)
-			.annotate(ViewCall, options.withCall ?? Function.identity),
+		tool.annotate(McpApps.ToolUi, {resourceUri: viewUri(tool.name)}).annotate(ViewTitle, options.title),
 		Tool.make(`${tool.name}_view` as const, {
 			dependencies: options.dependencies,
 			failure: tool.failureSchema,

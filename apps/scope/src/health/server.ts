@@ -73,7 +73,7 @@ export class Health extends Context.Service<Health>()('@deslop/scope/health/serv
 					const events = Record.fromIterableWith(yield* findLastEvents(), event => [event.app, event.lastEvent])
 					return {
 						apps: Array.map(snapshot.apps, found => ({...found, lastEvent: Record.get(events, found.app)})),
-						wall: snapshot.wall
+						squares: snapshot.wall.squares
 					}
 				})
 			),

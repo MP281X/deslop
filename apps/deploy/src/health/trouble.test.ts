@@ -8,6 +8,7 @@ import type {Since} from './trouble.ts'
 import {InventoryItem, ItemId} from '#inventory/contract.ts'
 import type {AppStarts} from '#inventory/contract.ts'
 import {STOPPED_CLEAN} from '#inventory/shared.ts'
+import {crashesOf} from '#push/policy.ts'
 
 const NOW = DateTime.makeUnsafe('2026-12-22T12:00:00Z')
 
@@ -47,7 +48,7 @@ function runs(reason: string, ...ended: readonly (readonly [ago: number, ran: nu
 }
 
 function read(item: InventoryItem, starts: AppStarts, since: Since = HashMap.empty()) {
-	const [troubles, known] = troublesOf([item], {now: NOW, since, starts})
+	const [troubles, known] = troublesOf([item], {loops: crashesOf(starts, NOW), now: NOW, since, starts})
 	return {
 		known,
 		trouble: pipe(
