@@ -1,4 +1,4 @@
-import {Array, Equal, Function, Option, Predicate, Record, Schema, Struct, pipe} from 'effect'
+import {Array, Equal, Function, Option, Predicate, Record, Schema, String, Struct, pipe} from 'effect'
 
 import {packageView} from './swift-ui.ts'
 
@@ -34,34 +34,63 @@ export const iconOf = TileMark.match({
 	Symbol: Struct.pick(['symbol'])
 })
 
+// Each row keeps its scroll target through a fold. Charts and shares refer to the
+// same readings the closed tile draws, never another copy of them.
+function cardRow<Content>(id: string, content: Content) {
+	return {content, id}
+}
+
+function openedCard(tile: Tile) {
+	const link = Option.map(tile.url, url => ({label: 'Open', symbol: 'arrow.up.right', url}))
+	const alone = !tile.takes && Option.isNone(link)
+	const day =
+		Array.isReadonlyArrayNonEmpty(tile.hours) && !Array.some(tile.measures, measure => Tile.counts(tile, measure))
+	const peak = Option.getOrUndefined(Hour.peakText(tile.hours, {days: false, prefix: 'Peak '}))
+	return [
+		cardRow('name', {name: {}}),
+		cardRow('figure', {figure: {}}),
+		...Option.toArray(
+			Option.map(tile.cause, text => cardRow('cause', {cause: {text: String.isEmpty(text) ? ' ' : text}}))
+		),
+		...(Array.isReadonlyArrayNonEmpty(tile.facts) ? [cardRow('facts', {facts: {items: tile.facts}})] : []),
+		...(day ? [cardRow('day', {day: {height: 48, peak, title: 'Last 24 hours'}})] : []),
+		...Array.flatMap(tile.measures, (item, measure) => {
+			const header = cardRow(item.words, {
+				measure: {name: item.words, symbol: Option.getOrUndefined(item.symbol), value: item.figure}
+			})
+			if (Array.isReadonlyArrayEmpty(item.hours)) return [header]
+			const high = Hour.peakText(item.hours, {days: Option.isSome(item.from), prefix: 'Peak ', shown: item.figure})
+			return [
+				header,
+				cardRow(`${item.words} day`, {day: {height: 36, measure, peak: Option.getOrUndefined(high), title: item.words}})
+			]
+		}),
+		...Array.map(tile.parts, (part, index) => {
+			const distance = part.apart ? 24 : 14
+			return cardRow(`part ${index}`, {share: {gap: index === 0 ? undefined : distance, index}})
+		}),
+		...(alone && Option.isNone(tile.removal)
+			? []
+			: [cardRow('acts', {actions: {alone, link: Option.getOrUndefined(link), paste: tile.takes}})])
+	]
+}
+
 // A wall's tile as its Swift view reads it.
 export function tileData(tile: Tile) {
 	return {
-		...Struct.pick(tile, ['dimmed', 'facts', 'figure', 'health', 'id', 'name', 'shared', 'takes', 'words']),
+		...Struct.pick(tile, ['dimmed', 'figure', 'health', 'id', 'name', 'shared', 'words']),
 		badge: Option.getOrUndefined(tile.badge),
-		cause: Option.getOrUndefined(tile.cause),
-		counted: Array.some(tile.measures, measure => Tile.counts(tile, measure)),
-		held: [],
+		card: openedCard(tile),
 		hours: dayOf(tile.hours, {days: false}),
 		icon: iconOf(Tile.face(tile)),
-		measures: Array.map(tile.measures, measure => {
-			const days = Option.isSome(measure.from)
-			return {
-				...Struct.pick(measure, ['figure', 'words']),
-				hours: dayOf(measure.hours, {days}),
-				peak: Option.getOrUndefined(Hour.peakText(measure.hours, {days, prefix: 'Peak ', shown: measure.figure})),
-				symbol: Option.getOrUndefined(measure.symbol)
-			}
-		}),
+		measures: Array.map(tile.measures, measure => dayOf(measure.hours, {days: Option.isSome(measure.from)})),
 		page: false,
 		past: Option.isSome(tile.past),
-		peak: Option.getOrUndefined(Hour.peakText(tile.hours, {days: false, prefix: 'Peak '})),
 		removal: Option.getOrUndefined(
 			Option.map(tile.removal, removal => ({...TileRemoval.act(removal), id: removal.id, question: removal.question}))
 		),
 		small: false,
-		spoken: Tile.spoken(tile),
-		url: Option.getOrUndefined(tile.url)
+		spoken: Tile.spoken(tile)
 	}
 }
 

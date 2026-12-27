@@ -75,7 +75,6 @@ Effect.gen(function* () {
 		return yield* Effect.die('Signal has no page to play on')
 	}
 	const params = new URLSearchParams(location.search)
-	const isStill = params.has('still')
 	const bot = pipe(
 		params.get('play'),
 		Option.fromNullishOr,
@@ -83,22 +82,17 @@ Effect.gen(function* () {
 	)
 	const parsedSeed = pipe(params.get('seed'), Option.fromNullishOr, Option.flatMap(Number.parse))
 	const seenBefore = Option.isSome(keptUnder('signal'))
-	const learn = params.has('learn') || (!isStill && Option.isNone(bot) && !seenBefore)
+	const learn = params.has('learn') || (Option.isNone(bot) && !seenBefore)
 
 	const figures = yield* loadFigures
 	// Taken, so a copy of this tab does not fight on the same seat.
-	const kept = isStill ? Option.none<string>() : takeKept()
-	const seed = yield* Option.match(parsedSeed, {
-		onNone: () => (isStill ? Effect.succeed(3) : Random.nextInt),
-		onSome: Effect.succeed
-	})
+	const kept = takeKept()
+	const seed = yield* Option.match(parsedSeed, {onNone: () => Random.nextInt, onSome: Effect.succeed})
 	const room = yield* Room.make(seed, kept, {learn})
-	if (!isStill) {
-		document.addEventListener('visibilitychange', () => {
-			takeKept()
-			if (document.hidden) keep(room)
-		})
-	}
+	document.addEventListener('visibilitychange', () => {
+		takeKept()
+		if (document.hidden) keep(room)
+	})
 	const play = new Play(
 		room,
 		{
@@ -107,17 +101,16 @@ Effect.gen(function* () {
 			full: full instanceof HTMLButtonElement ? Option.some(full) : Option.none(),
 			hands,
 			hud,
-			known:
-				isStill || Option.isSome(bot)
-					? Lesson.literals
-					: pipe(
-							keptUnder('signal-hands'),
-							Option.filter(() => !params.has('learn')),
-							Option.match({onNone: Array.empty<string>, onSome: String.split(' ')})
-						)
+			known: Option.isSome(bot)
+				? Lesson.literals
+				: pipe(
+						keptUnder('signal-hands'),
+						Option.filter(() => !params.has('learn')),
+						Option.match({onNone: Array.empty<string>, onSome: String.split(' ')})
+					)
 		},
 		figures,
-		Option.match(bot, {onNone: () => ({still: isStill}), onSome: name => ({bot: name, still: isStill})})
+		bot
 	)
 	yield* Layer.build(
 		showPublicWeb(
@@ -143,15 +136,6 @@ Effect.gen(function* () {
 			Option.none()
 		)
 	)
-	if (isStill) {
-		yield* Effect.map(
-			Effect.promise(() => import('#game/still.ts')),
-			still => {
-				still.holdStill(room, play)
-			}
-		)
-		return
-	}
 	// Another app may take the graphics chip away. Soon after opening it would only happen again; later the page opens anew once it is looked at.
 	const early = performance.now() + 8000
 	canvas.addEventListener('webglcontextlost', () => {

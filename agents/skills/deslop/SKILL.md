@@ -17,6 +17,7 @@ After `vp run build`: `node apps/<app>/dist/server.js`. It answers on its port p
 ## Look at it
 
 - **Web:** 1512×982 and 466×678 (Safari width 382); shell and layout also 3440×1440 and 669×951.
+- **Frames:** In Chrome DevTools → Performance, record while playing or scrolling, stop, then hover over frames in the Frames track to read their duration.
 - **Chat card:** `tools/call` on `/mcp`; the picture is the HTML in `_meta["deslop/view"]`, inside the page `ui://deslop/<tool>`. At 390, 630 and 760 wide.
 - **iPhone:** Duo Simulator, dark, reduced motion and transparency. Fold halfway, back and on again; record folded, open landscape and open portrait. Builds: references/releasing.md.
 

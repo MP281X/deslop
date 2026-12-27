@@ -62,7 +62,7 @@ struct TabletopLead: View {
   var body: some View {
     Button(action: open) {
       Group {
-        if tile.held.isEmpty, !tile.waits {
+        if !tile.waits {
           HStack(spacing: 0) {
             GeometryReader { face($0.size) }
             if tile.shared { TileShares(tile: tile).padding(20) }

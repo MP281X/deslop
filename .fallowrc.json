@@ -167,7 +167,7 @@
 			"rules": {"unused-class-member": "off"}
 		}
 	],
-	"ignorePatterns": ["**/*.gen.ts", "agents/**", "tools/proof/**", "!tools/build/**"],
+	"ignorePatterns": ["**/*.gen.ts", "agents/**", "!tools/build/**"],
 	"rules": {
 		"deprecated-export-in-use": "error",
 		"dev-dependency-in-production": "error",

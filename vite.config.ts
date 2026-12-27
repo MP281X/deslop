@@ -205,8 +205,7 @@ export default defineConfig({
 	lint: {
 		env: {browser: true, builtin: true, node: true},
 		extends: [lint],
-		// Proof scripts run inside an app's page through preview_evaluate, or in plain Node outside the app stack.
-		ignorePatterns: ['**/*.gen.ts', 'agents/**', 'tools/proof/**'],
+		ignorePatterns: ['**/*.gen.ts', 'agents/**'],
 		overrides: [
 			{
 				excludeFiles: ['**/*.test.ts', 'packages/runtime/src/{shared,server}/origins.ts'],

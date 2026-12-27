@@ -1,5 +1,5 @@
 // Ties the room, the rules, the picture, the sound, the camera and the hands together, once a picture.
-import {Array, Function, Number, Option, Predicate, Schema, String, Tuple, pipe} from 'effect'
+import {Array, Function, Number, Option, Schema, String, Tuple, pipe} from 'effect'
 
 import {Effects} from './effects.ts'
 import {Hands} from './hands.ts'
@@ -25,7 +25,6 @@ import type {OrientedBox} from '#rules/hits.ts'
 import {clamp, fx, fz, hyp2, rx, rz} from '#rules/math.ts'
 import type {Vec3} from '#rules/math.ts'
 import {meaning, threat} from '#rules/meaning.ts'
-import {STEP} from '#rules/sim.ts'
 import type {ActionKind, FighterInput} from '#rules/sim.ts'
 
 // Fewer dots across than this and the pen lines break.
@@ -74,8 +73,7 @@ export class Play {
 	private readonly effects: Effects
 	private readonly music = new Music(this.sound)
 	private readonly fullButton: Option.Option<HTMLButtonElement>
-	private readonly isStill: boolean
-	private readonly bot: Option.Option<Brain> = Option.none()
+	private readonly bot: Option.Option<Brain>
 	private readonly houses: readonly OrientedBox[]
 
 	private tall = 0
@@ -83,27 +81,19 @@ export class Play {
 	private openedAt = 0
 	private lastScale = -1
 	private learnedSaved = false
-	private viewOverride: Option.Option<{readonly aim: Vec3; readonly pos: Vec3}> = Option.none()
 	private rafId = 0
 	private running = false
 	private detachFull: () => void = Function.constVoid
 
-	constructor(
-		room: Room,
-		page: PlayPage,
-		assets: FigureAssets,
-		options: {readonly bot?: SkillName; readonly still?: boolean} = {}
-	) {
+	constructor(room: Room, page: PlayPage, assets: FigureAssets, bot: Option.Option<SkillName>) {
 		this.room = room
 		this.body = page.body
 		this.canvas = page.canvas
 		this.fullButton = page.full
-		this.isStill = options.still === true
 		this.cam.mode = 2
 		this.hud = new Hud(page.hud)
 		this.look = new Look(page.canvas, room.world.sim.o.place, room.world.sim.ground, {
-			coarse: matchMedia('(pointer: coarse)').matches,
-			preserve: this.isStill
+			coarse: matchMedia('(pointer: coarse)').matches
 		})
 		this.houses = Array.filter(
 			this.look.town.solids,
@@ -149,10 +139,8 @@ export class Play {
 				this.sound.step = n
 			}
 		})
-		if (Predicate.isNotUndefined(options.bot)) {
-			this.bot = Option.some(new Brain(room.world.sim, room.world.mine, SKILL[options.bot]))
-			this.input.nograb = true
-		}
+		this.bot = Option.map(bot, name => new Brain(room.world.sim, room.world.mine, SKILL[name]))
+		this.input.nograb = Option.isSome(bot)
 		this.useDevice(this.input.device)
 		this.resize()
 	}
@@ -194,14 +182,6 @@ export class Play {
 		return Option.isSome(chosen)
 	}
 
-	setView(pos: Vec3, aim: Vec3) {
-		this.viewOverride = Option.some({aim, pos})
-	}
-
-	clearView() {
-		this.viewOverride = Option.none()
-	}
-
 	listen() {
 		this.input.attach()
 		holdZoom(this.body.ownerDocument)
@@ -238,7 +218,7 @@ export class Play {
 		)
 	}
 
-	resize() {
+	private resize() {
 		const [w, height] = this.viewportSize()
 		const dpr = this.desiredDpr()
 		this.lastScale = dpr
@@ -304,7 +284,7 @@ export class Play {
 		gain = 1,
 		where: Option.Option<{readonly x: number; readonly z: number}> = Option.none()
 	) {
-		if (this.isStill || !this.sound.isOpen) return
+		if (!this.sound.isOpen) return
 		const dx = Option.match(where, {onNone: Function.constant(0), onSome: at => at.x - this.room.world.mine.x})
 		const dz = Option.match(where, {onNone: Function.constant(0), onSome: at => at.z - this.room.world.mine.z})
 		const side = (dx * rx(this.cam.yaw) + dz * rz(this.cam.yaw)) / 14
@@ -313,7 +293,7 @@ export class Play {
 
 	private drainEvents() {
 		const world = this.room.world
-		if (world.sim.lesson === 3 && world.sim.o.learn && !this.isStill && !this.learnedSaved) {
+		if (world.sim.lesson === 3 && world.sim.o.learn && !this.learnedSaved) {
 			this.learnedSaved = true
 			remember('signal')
 		}
@@ -400,7 +380,7 @@ export class Play {
 		]
 	}
 
-	step(dt: number) {
+	private step(dt: number) {
 		this.cam.scale = this.room.world.choice.sliders.camera
 		const inputState = Option.match(this.bot, {
 			onNone: () => this.readPlayerInput(dt),
@@ -419,29 +399,26 @@ export class Play {
 		if (Array.isArrayNonEmpty(this.room.world.events)) this.drainEvents()
 		this.cam.walls = this.walls()
 		this.cam.step(d > 0 ? dt : dt * 0.25, this.room.world.sim, this.room.world.sim.me, inputState.look, this.tall)
-		if (!this.isStill && this.sound.isOpen) this.music.step(dt, this.room.world.sim)
+		if (this.sound.isOpen) this.music.step(dt, this.room.world.sim)
 	}
 
 	private view() {
-		const pitch = this.cam.aimValue
+		const pitch: number = this.cam.aimValue
 		const x = this.cam.x + this.cam.kx * 0.1
 		const y = this.cam.y + this.cam.ky * 0.1
 		const z = this.cam.z + this.cam.kz * 0.1
-		return Option.match(this.viewOverride, {
-			onNone: () => ({
-				aimX: x + fx(this.cam.yaw) * Math.cos(pitch),
-				aimY: y + Math.sin(pitch),
-				aimZ: z + fz(this.cam.yaw) * Math.cos(pitch),
-				fov: this.cam.fov,
-				x,
-				y,
-				z
-			}),
-			onSome: v => ({aimX: v.aim[0], aimY: v.aim[1], aimZ: v.aim[2], fov: 50, x: v.pos[0], y: v.pos[1], z: v.pos[2]})
-		})
+		return {
+			aimX: x + fx(this.cam.yaw) * Math.cos(pitch),
+			aimY: y + Math.sin(pitch),
+			aimZ: z + fz(this.cam.yaw) * Math.cos(pitch),
+			fov: this.cam.fov,
+			x,
+			y,
+			z
+		}
 	}
 
-	draw(realDt = 1 / 60) {
+	private draw(realDt: number) {
 		const world = this.room.world
 		const slowDt = this.effects.slowmo > 0 ? realDt * 0.3 : realDt
 		const dt = this.effects.hold > 0 ? 0 : slowDt
@@ -465,18 +442,12 @@ export class Play {
 			time: world.sim.time
 		})
 		this.hud.draw(realDt, world.sim)
-		const lock = Option.isSome(this.viewOverride) ? Option.none<CameraTarget>() : this.cam.lock
 		this.hands.draw(
 			realDt,
-			Option.flatMap(lock, target =>
+			Option.flatMap(this.cam.lock, target =>
 				Option.map(this.seen(this.lockAt(target)), at => ({size: clamp(130 / at.f, 13, 26), x: at.x, y: at.y}))
 			)
 		)
-		return true
-	}
-
-	run(seconds: number) {
-		for (const _ of Array.range(1, Number.max(1, Number.round(seconds / STEP, 0)))) this.step(STEP)
 	}
 
 	dispose() {

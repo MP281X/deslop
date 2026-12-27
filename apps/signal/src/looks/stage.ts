@@ -335,14 +335,13 @@ export class Stage {
 
 	private readonly quadBuf: WebGLBuffer
 
-	constructor(canvas: HTMLCanvasElement, options: {readonly antialias?: boolean; readonly preserve?: boolean} = {}) {
+	constructor(canvas: HTMLCanvasElement) {
 		this.canvas = canvas
 		const gl = canvas.getContext('webgl2', {
 			alpha: false,
-			antialias: options.antialias ?? false,
+			antialias: false,
 			depth: true,
 			powerPreference: 'high-performance',
-			preserveDrawingBuffer: options.preserve ?? false,
 			stencil: false
 		})
 		if (Predicate.isNull(gl)) throw new RangeError('WebGL2 unavailable')

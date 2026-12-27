@@ -17,7 +17,7 @@ export const Installed = Context.Reference('@deslop/runtime/server/scratch/Insta
 	defaultValue: Function.constFalse
 })
 
-// An installed app runs what its unit links to, under the account's own home; every other start is a test: a preview, a proof script, a copied build, or the installed one asked for a test port.
+// An installed app runs what its unit links to, under the account's own home; every other start is a test: a preview, a copied build, or the installed one asked for a test port.
 export const isInstalled = Effect.fn('Scratch.isInstalled')(function* (
 	name: string,
 	port: Option.Option<number>,
