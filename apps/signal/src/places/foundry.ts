@@ -16,7 +16,8 @@ function section(seed: number, z: number) {
 		const s = -z
 		return {
 			w: 4 + 2 * clamp((18 - s) / 4) * clamp((s + 6) / 4) + 2 * clamp((s - 30) / 6),
-			x: 2.5 - 2.5 * Math.cos(clamp((s - 8) / 31) * Math.PI),
+			// Round the transcendental to the deck’s vertex precision on every engine.
+			x: Math.fround(2.5 - 2.5 * Math.cos(clamp((s - 8) / 31) * Math.PI)),
 			y: clamp((s - 11) * 0.09, 0, 2.07),
 			z
 		}

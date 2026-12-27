@@ -76,6 +76,9 @@ export class Knight {
 	}
 	step(body: Body, edge: readonly Vec3[], seat: number) {
 		this.dye.value = seat
+		if (seat === 0) {
+			this.thin.value = 0
+		}
 		this.blush.step(DT, body)
 		this.rig.step(body, edge)
 		this.root.matrixAutoUpdate = false
