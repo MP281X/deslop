@@ -338,6 +338,18 @@ const Pager = Mount.makeStream(
 					Stream.map(turn => ({...turn, placed: state.placed, renderer: state.renderer}))
 				)
 			}),
+			// A tab can close between the key press and the next browser task. Drain the same turn handler before it goes.
+			Stream.merge(
+				Stream.unwrap(
+					Effect.withFiberSucceed(fiber =>
+						watch<never>(() => {
+							const finish = fiber.currentDispatcher.flush.bind(fiber.currentDispatcher)
+							addEventListener('pagehide', finish)
+							return () => removeEventListener('pagehide', finish)
+						})
+					)
+				)
+			),
 			// Safari counts the places a strip rests on from its far end, so a chapter that joins there pushes the reader on by as many pages. The strip goes back to the page it stood on before that is drawn, and a slide goes on.
 			Stream.merge(
 				watch<never>(() => {
