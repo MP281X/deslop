@@ -1,4 +1,4 @@
-import {Effect, FileSystem, Layer, Option, Path, Schema, String, Struct, pipe} from 'effect'
+import {Effect, FileSystem, Layer, Option, Path, Schema, String, pipe} from 'effect'
 
 import {
 	Headers,
@@ -14,9 +14,7 @@ import type {HttpServerError} from 'effect/http'
 
 import {route} from '#server/auth.ts'
 import {layerHttp} from '#server/http.ts'
-import {packageMetadata} from '#server/package.ts'
 import {Strangers} from '#server/strangers.ts'
-import {MANIFEST_PATH} from '#shared/schema.ts'
 
 export function layerIcon(icon: string) {
 	const response = Effect.succeed(
@@ -87,11 +85,9 @@ export const layerWeb = Layer.unwrap(
 		if (!(yield* (yield* FileSystem.FileSystem).exists(path.join(client, 'index.html')))) {
 			return Layer.empty
 		}
-		const metadata = yield* packageMetadata
 		const cacheControl = 'public, max-age=31536000, immutable'
 		const site = yield* HttpStaticServer.make({cacheControl: 'no-cache', index: 'index.html', root: client, spa: true})
 		const assets = yield* HttpStaticServer.make({cacheControl, index: undefined, root: client})
-		const color = Option.flatMap(metadata.config.web, Struct.get('color'))
 		return Layer.mergeAll(
 			layerHttp([
 				// Old registrations check their original script URL, even when the cached page cannot start.
@@ -106,26 +102,6 @@ self.addEventListener('activate', event => event.waitUntil((async () => {
 	for (const key of await caches.keys()) if (key.startsWith('deslop-static-')) await caches.delete(key)
 })()))`,
 							{contentType: 'text/javascript', headers: {'cache-control': 'no-store'}}
-						)
-					)
-				),
-				route.public(
-					'GET',
-					MANIFEST_PATH,
-					Effect.succeed(
-						HttpServerResponse.jsonUnsafe(
-							{
-								...(Option.isSome(color) && {background_color: color.value, theme_color: color.value}),
-								display: 'standalone',
-								// Only the tiled raster: an installed icon must be opaque, and /icon is transparent.
-								icons: [{purpose: 'any', src: '/apple-touch-icon.png', type: 'image/png'}],
-								id: '/',
-								name: metadata.config.title,
-								scope: '/',
-								short_name: metadata.config.title,
-								start_url: '/'
-							},
-							{contentType: 'application/manifest+json', headers: {'cache-control': 'no-cache'}}
 						)
 					)
 				)

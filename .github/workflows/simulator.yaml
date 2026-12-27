@@ -25,7 +25,6 @@ defaults:
 
 env:
   DESLOP_SIMULATOR: '1'
-  EXPO_PUBLIC_TRIPS_DEV: '1'
 
 jobs:
   plan:

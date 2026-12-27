@@ -46,4 +46,4 @@ Shares need app and extension in one app group (no scratch copy has it). Build w
 
 ## Native tools
 
-Update Stash FFmpeg/ffprobe/yt-dlp or Deploy Caddy from upstream Linux x64 release, replace license file (FFmpeg's names version/build), compress with `zstd -19 --long=27` into `apps/stash/src/media/` or `apps/deploy/src/proxies/`, under GitHub's 100 MB limit.
+Update Stash FFmpeg/ffprobe/yt-dlp or Deploy Caddy from upstream Linux x64 release, replace license file (FFmpeg's names version/build), compress with `zstd -19 --long=27` into `apps/stash/src/bin/` or `apps/deploy/src/bin/`, under GitHub's 100 MB limit.

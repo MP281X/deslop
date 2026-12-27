@@ -1,9 +1,10 @@
-import {Effect, Layer} from 'effect'
+import {Array, Effect, Layer} from 'effect'
 
-import {nounOf} from '@deslop/components/format'
+import {noneOf, nounOf} from '@deslop/components/format'
 import {figureWidget, FigureScene} from '@deslop/components/widget'
 import {runApp} from '@deslop/runtime/server/cli'
 import {layerMcp} from '@deslop/runtime/server/mcp'
+import {Notice, NoticeId, layerNotifications} from '@deslop/runtime/server/notifications'
 import {layerRpc} from '@deslop/runtime/server/rpc'
 import {layerWidget, widgetOf} from '@deslop/runtime/server/widget'
 import {WallRpcs} from '@deslop/runtime/shared/wall'
@@ -17,7 +18,6 @@ runApp({
 	icon,
 	routes: Layer.provide(
 		Layer.mergeAll(
-			// part: web, iphone
 			layerRpc({
 				group: WallRpcs,
 				handlers: WallRpcs.toLayer(
@@ -26,8 +26,24 @@ runApp({
 					)
 				)
 			}),
-			// end part
-			// part: iphone
+			layerNotifications({
+				cooldown: '30 minutes',
+				every: '1 minute',
+				read: Effect.flatMap(Items, items =>
+					Effect.map(items.wall, wall =>
+						Array.isReadonlyArrayEmpty(wall.tiles)
+							? [
+									Notice.make({
+										body: 'The last item was removed.',
+										id: NoticeId.make('empty'),
+										thread: 'items',
+										title: noneOf('items left')
+									})
+								]
+							: []
+					)
+				)
+			}),
 			layerWidget(
 				widgetOf(FigureScene),
 				Effect.map(Items, items =>
@@ -39,14 +55,11 @@ runApp({
 					)
 				)
 			),
-			// end part
-			// part: mcp
 			layerMcp({
 				handlers: itemToolHandlers,
 				instructions: 'Use list_items to see the current items.',
 				toolkit: itemTools
 			})
-			// end part
 		),
 		Items.layer
 	)

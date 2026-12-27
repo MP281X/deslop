@@ -4,11 +4,20 @@ prepare_iphone() {
   time vp exec deslop-iphone prepare
   # Expo reads its factory from the scene delegate, on the same actor as UIKit.
   sed -i "" "s/, ExpoReactNativeFactoryProvider/, @MainActor ExpoReactNativeFactoryProvider/" ios/*/AppDelegate.swift
+  # Expo discovers inline modules, not their background URLSession subscribers. Register before launch returns, even on a background wake.
+  if [[ -d src/targets/share ]] && ! grep -q 'registerSubscriber(ShareSubscriber())' ios/*/AppDelegate.swift; then
+    sed -i "" '1i\
+internal import ExpoModulesCore
+/return super.application(application, didFinishLaunchingWithOptions:/i\
+    ExpoAppDelegateSubscriberRepository.registerSubscriber(ShareSubscriber())
+' ios/*/AppDelegate.swift
+    grep -q 'registerSubscriber(ShareSubscriber())' ios/*/AppDelegate.swift
+  fi
   # CocoaPods knows both the app (including every extension) and the modules we build from this checkout.
   grep -q '^post_integrate do |installer| # Deslop Swift' ios/Podfile || cat >> ios/Podfile <<'RUBY'
 
 post_integrate do |installer| # Deslop Swift
-  names = Dir.glob(['../../../packages/*/ios/*.podspec', '../src/modules/*/ios/*.podspec'], base: __dir__).map { |file| File.basename(file, '.podspec') }
+  names = Dir.glob('../../../packages/*/ios/*.podspec', base: __dir__).map { |file| File.basename(file, '.podspec') }
   (installer.aggregate_targets.map(&:user_project).uniq + [installer.pods_project]).each do |project|
     project.targets.each do |target|
       next if project == installer.pods_project && !names.include?(target.name)

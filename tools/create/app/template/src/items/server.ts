@@ -1,20 +1,16 @@
 import {Array, Context, Effect, Layer, Option, Schema, Struct} from 'effect'
 
 import {Reactivity} from 'effect/reactivity'
-import {Model} from 'effect/schema'
 import {SqlClient, SqlSchema} from 'effect/sql'
 
 import {deleteTitle} from '@deslop/components/components'
-import {SymbolName} from '@deslop/components/model'
-import {Tile, TileActionId, TileId, TileMark, TileRemoval, Wall} from '@deslop/components/wall'
+import {Tile, TileActionId, TileMark, TileRemoval, Wall} from '@deslop/components/wall'
+import type {TileId} from '@deslop/components/wall'
 import {layerMigrations} from '@deslop/runtime/server/migrations'
 import {WallError} from '@deslop/runtime/shared/wall'
 
+import {Item} from './contract.ts'
 import {migrations} from './migrations.ts'
-
-class Item extends Model.Class<Item>('Item')({count: Schema.Int, id: TileId, name: Schema.String, symbol: SymbolName}) {
-	static readonly table = 'items'
-}
 
 const REMOVE = TileActionId.make('remove')
 

@@ -1,11 +1,11 @@
-import DeslopComponents
-import ExpoModulesCore
+internal import DeslopComponents
+internal import ExpoModulesCore
 import Foundation
 import SwiftUI
 import UIKit
 
-public final class TripsAppSubscriber: ExpoAppDelegateSubscriber {
-  public func application(
+final class ShareSubscriber: ExpoAppDelegateSubscriber {
+  func application(
     _ application: UIApplication, handleEventsForBackgroundURLSession identifier: String,
     completionHandler: @escaping () -> Void
   ) {

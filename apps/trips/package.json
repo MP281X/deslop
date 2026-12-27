@@ -18,35 +18,17 @@
 		"@deslop/runtime": "workspace:*",
 		"@effect/platform-node": "latest",
 		"@effect/ui-native": "latest",
-		"@expo/ui": "catalog:",
+		"@expo/ui": "latest",
 		"effect": "latest",
 		"expo": "latest",
 		"expo-file-system": "latest",
-		"expo-secure-store": "latest",
 		"expo-updates": "latest",
 		"expo-web-browser": "latest",
 		"react": "latest",
-		"react-native": "catalog:"
+		"react-native": "latest"
 	},
 	"config": {
-		"iphone": {
-			"sharedSwift": {
-				"activities": [
-					"LiveActivityAttributes.swift"
-				],
-				"share": [
-					"@deslop/components/ios/ShareAndForget.swift",
-					"@deslop/components/ios/ShareUploads.swift",
-					"ShareQueue.swift"
-				]
-			}
-		},
 		"port": 5109,
 		"title": "Trips"
-	},
-	"expo": {
-		"autolinking": {
-			"nativeModulesDir": "./src/modules"
-		}
 	}
 }

@@ -17,24 +17,17 @@
 		"@deslop/components": "workspace:*",
 		"@deslop/runtime": "workspace:*",
 		"@effect/ui-native": "latest",
-		"@expo/ui": "catalog:",
+		"@expo/ui": "latest",
 		"effect": "latest",
 		"expo": "latest",
 		"expo-file-system": "latest",
-		"expo-secure-store": "latest",
 		"expo-updates": "latest",
 		"expo-web-browser": "latest",
 		"react": "latest",
-		"react-native": "catalog:"
+		"react-native": "latest"
 	},
 	"config": {
-		"iphone": {},
 		"port": 5104,
 		"title": "OPM"
-	},
-	"expo": {
-		"autolinking": {
-			"nativeModulesDir": "./src/modules"
-		}
 	}
 }

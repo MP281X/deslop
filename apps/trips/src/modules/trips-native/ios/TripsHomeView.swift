@@ -1,5 +1,5 @@
-import DeslopComponents
-import ExpoModulesCore
+internal import DeslopComponents
+internal import ExpoModulesCore
 import SwiftUI
 
 // Everything the page shows, decoded from the one value the screen sends.

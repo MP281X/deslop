@@ -7,7 +7,6 @@ import {FetchHttpClient} from 'effect/http'
 import {AsyncResult, Atom, AtomRegistry} from 'effect/reactivity'
 import {Query, Router} from 'effect/ui'
 import {requireNativeModule} from 'expo'
-import {AFTER_FIRST_UNLOCK_THIS_DEVICE_ONLY, deleteItemAsync, getItemAsync, setItemAsync} from 'expo-secure-store'
 import {openAuthSessionAsync} from 'expo-web-browser'
 import {fetch} from 'expo/fetch'
 import WebSocket from 'react-native/Libraries/WebSocket/WebSocket'
@@ -30,9 +29,10 @@ import {FirstValueSink} from '#shared/telemetry.ts'
 // Before a place the person left, which any link goes over; a restart's own has none.
 const LEFT = '~'
 
-declare type DeviceModule = {
+declare type DeviceModule = IPhoneSessionStore & {
 	addListener: (event: 'reconnected', listener: () => void) => {remove: () => void}
 	clearKeptPictures: () => PromiseLike<void>
+	linkScheme: string
 	mayRestart: () => PromiseLike<boolean>
 	prepareOfflineFiles: (folder: string) => PromiseLike<void>
 	readSnapshot: (app: string, entry: SnapshotEntry) => PromiseLike<string | null>
@@ -57,16 +57,6 @@ const askEarly = Effect.fnUntraced(function* <A, E>(ask: Effect.Effect<A, E>) {
 		drop: Effect.sync(() => MutableRef.set(early, Option.none()))
 	}
 })
-
-// The session in the Keychain. The names it was saved under stay, or everybody is signed out.
-export function keychainSession(key = 'auth.session', identity: {readonly keychainService?: string} = {}) {
-	const options = {...identity, keychainAccessible: AFTER_FIRST_UNLOCK_THIS_DEVICE_ONLY}
-	return {
-		readSession: () => getItemAsync(key, options),
-		writeSession: secret =>
-			Predicate.isUndefined(secret) ? deleteItemAsync(key, options) : setItemAsync(key, secret, options)
-	} satisfies IPhoneSessionStore
-}
 
 // An app wakes when it comes back from the background, not from Control Centre, and when its network changes in front.
 const phoneWakes = Effect.fnUntraced(function* (wake: () => void) {
@@ -101,7 +91,6 @@ declare type NotificationEvents = {
 // Everything an iPhone app takes from its name: its origins and scheme, the Keychain session and router.
 export function layerIPhoneShell<Routes extends Router.Routes>(options: {
 	readonly files?: {readonly clear: Effect.Effect<void, SnapshotError>; readonly folder: string}
-	readonly linkScheme?: string
 	// Registers the tokens that start the app's Live Activities, in place of the one that takes alerts.
 	readonly liveActivities?: ActivityTokens
 	readonly name: string
@@ -174,7 +163,7 @@ export function layerIPhoneShell<Routes extends Router.Routes>(options: {
 	)
 	return Layer.unwrap(
 		Effect.gen(function* () {
-			const session = iphoneSession(origins, options.store ?? keychainSession(), openAuthSessionAsync, WebSocket)
+			const session = iphoneSession(origins, options.store ?? device, openAuthSessionAsync, WebSocket)
 			// Where a restart into a newer version, or the person, left off, read once and ahead of the copy, which can be large.
 			const place = yield* storage.read('wipe').pipe(
 				Effect.flatMap(mark => (Option.isSome(mark) ? Effect.succeedNone : storage.read('place'))),
@@ -253,7 +242,7 @@ export function layerIPhoneShell<Routes extends Router.Routes>(options: {
 					),
 					Layer.provideMerge(
 						Layer.merge(updates, leaving),
-						iphoneRouter(options.route, origins.appOrigin, options.linkScheme ?? origins.scheme, {
+						iphoneRouter(options.route, origins.appOrigin, device.linkScheme, {
 							place: Fiber.join(place),
 							// A tapped notification opens the screen it names.
 							...(options.notifications === true

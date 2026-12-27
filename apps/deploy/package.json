@@ -1,12 +1,6 @@
 {
 	"name": "@deslop/deploy",
 	"version": "0.1.0",
-	"os": [
-		"linux"
-	],
-	"cpu": [
-		"x64"
-	],
 	"type": "module",
 	"sideEffects": false,
 	"main": "src/iphone/main.ts",
@@ -24,33 +18,16 @@
 		"@deslop/runtime": "workspace:*",
 		"@effect/platform-node": "latest",
 		"@effect/ui-native": "latest",
-		"@expo/ui": "catalog:",
+		"@expo/ui": "latest",
 		"effect": "latest",
 		"expo": "latest",
-		"expo-secure-store": "latest",
 		"expo-updates": "latest",
 		"expo-web-browser": "latest",
 		"react": "latest",
-		"react-native": "catalog:"
+		"react-native": "latest"
 	},
 	"config": {
-		"iphone": {},
 		"port": 5102,
-		"title": "Deploy",
-		"tools": [
-			"src/proxies/caddy-LICENSE",
-			"src/proxies/caddy.md",
-			"src/proxies/caddy.zst"
-		],
-		"web": {
-			"preload": [
-				"account"
-			]
-		}
-	},
-	"expo": {
-		"autolinking": {
-			"nativeModulesDir": "./src/modules"
-		}
+		"title": "Deploy"
 	}
 }

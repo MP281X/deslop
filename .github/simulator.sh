@@ -48,14 +48,14 @@ plan_simulator_builds() {
 if [[ ${BASH_SOURCE[0]} == "$0" ]]; then
   set -euo pipefail
   app=${1:?Expected an app name}
-  [[ $app =~ ^[a-z][a-z0-9-]*$ && -f apps/$app/app.config.ts ]]
+  [[ $app =~ ^[a-z][a-z0-9-]*$ && -d apps/$app/src/iphone ]]
   cd "apps/$app"
   port=$(jq -r '.config.port' package.json)
   server=$((20000 + port % 10000))
   metro=$((30000 + port % 10000))
   preview=${2:-$server}
   [[ $preview =~ ^2[0-9]{4}$ ]] || { echo 'Expected a scratch server port' >&2; exit 1; }
-  export DESLOP_SIMULATOR=1 EXPO_PUBLIC_TRIPS_DEV=1
+  export DESLOP_SIMULATOR=1
   native=$(vp exec deslop-iphone native | tail -n 1)
   [[ $native =~ ^[0-9a-f]{64}$ ]]
   client=$SIMULATOR_CACHE/$app-$native

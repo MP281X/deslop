@@ -14,4 +14,4 @@ On the worker, start the scratch server, then run `.github/simulator.sh <app> [s
 
 ## APNs
 
-Apple caps payloads at 4 KB; callers own retry backoff and channel deletion (`createChannel` before `startActivity`, retry `deleteChannel` only on `Retry` or transport failure). Release profiles need Push Notifications (and Time Sensitive Notifications where used).
+Apple caps payloads at 4 KB; callers own retry backoff and channel deletion (`createChannel` before `startActivity`, retry `deleteChannel` only on `Retry` or transport failure). Release profiles need Push Notifications with broadcast capability, Time Sensitive Notifications and an App Group.

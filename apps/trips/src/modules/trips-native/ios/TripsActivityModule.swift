@@ -1,26 +1,20 @@
 import ActivityKit
-import ExpoModulesCore
+internal import ExpoModulesCore
 import PassKit
 import Synchronization
 import UIKit
 
 // Expo’s Module is not Sendable. Its two observation tasks are protected by mutexes.
-public final class TripsActivityModule: Module, @unchecked Sendable {
+final class TripsActivityModule: Module, @unchecked Sendable {
     private let observing = Synchronization.Mutex<Task<Void, Never>?>(nil)
     private let arrivals = Synchronization.Mutex<Task<Void, Never>?>(nil)
 
-    public func definition() -> ModuleDefinition {
+    func definition() -> ModuleDefinition {
         Name("TripsActivity")
         Events("activityToken")
 
-        // The Simulator registers on Apple's sandbox, which the server tells by the `.dev` after the app's bundle id.
-        Constant("bundle") { () -> String? in
-            #if targetEnvironment(simulator)
-            return Bundle.main.bundleIdentifier.map { "\($0).dev" }
-            #else
-            return Bundle.main.bundleIdentifier
-            #endif
-        }
+        // The Simulator bundle already has the sandbox suffix.
+        Constant("bundle") { Bundle.main.bundleIdentifier }
 
         AsyncFunction("openDocument") { (url: URL) throws in
             try MainActor.assumeIsolated {

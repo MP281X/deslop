@@ -18,25 +18,16 @@
 		"@deslop/runtime": "workspace:*",
 		"@effect/platform-node": "latest",
 		"@effect/ui-native": "latest",
-		"@expo/ui": "catalog:",
+		"@expo/ui": "latest",
 		"effect": "latest",
 		"expo": "latest",
-		"expo-secure-store": "latest",
 		"expo-updates": "latest",
 		"expo-web-browser": "latest",
 		"react": "latest",
-		"react-native": "catalog:"
+		"react-native": "latest"
 	},
 	"config": {
-		"heap": 1024,
-		"iphone": {},
 		"port": 5103,
-		"title": "Gateway",
-		"web": {
-			"preload": [
-				"runtime",
-				"account"
-			]
-		}
+		"title": "Gateway"
 	}
 }

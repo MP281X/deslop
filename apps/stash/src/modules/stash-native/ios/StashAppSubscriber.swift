@@ -1,9 +1,9 @@
-import DeslopComponents
-import ExpoModulesCore
+internal import DeslopComponents
+internal import ExpoModulesCore
 import UIKit
 
-public final class StashAppSubscriber: ExpoAppDelegateSubscriber {
-  public func application(
+final class ShareSubscriber: ExpoAppDelegateSubscriber {
+  func application(
     _ application: UIApplication, handleEventsForBackgroundURLSession identifier: String,
     completionHandler: @escaping () -> Void
   ) {

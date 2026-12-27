@@ -6,7 +6,6 @@ import {Command, Flag} from 'effect/cli'
 
 import packageJson from '#package.json' with {type: 'json'}
 
-import {Part} from './app-parts.ts'
 import {createApp} from './app.ts'
 
 const NAME = Schema.String.check(
@@ -17,14 +16,7 @@ const NAME = Schema.String.check(
 const create = pipe(
 	Command.make(
 		'create-app',
-		{
-			name: pipe(Flag.String('name'), Flag.withSchema(NAME), Flag.withDescription('Unscoped application name')),
-			part: pipe(
-				Flag.Literals('part', Part.literals),
-				Flag.atLeast(0),
-				Flag.withDescription('A part beside the server; repeat it for more, or leave it out for all of them')
-			)
-		},
+		{name: pipe(Flag.String('name'), Flag.withSchema(NAME), Flag.withDescription('Unscoped application name'))},
 		createApp
 	),
 	Command.withDescription('Create a Deslop application.'),

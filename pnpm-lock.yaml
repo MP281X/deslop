@@ -181,29 +181,9 @@ settings:
   autoInstallPeers: true
   excludeLinksFromLockfile: false
 
-catalogs:
-  default:
-    '@effect/tsgo':
-      specifier: latest
-      version: 0.80.0
-    '@expo/ui':
-      specifier: ~58.2.1
-      version: 58.2.1
-    react-native:
-      specifier: ~0.88.2
-      version: 0.88.2
-    tsrs:
-      specifier: 7.1.0
-      version: 7.1.0
-    vite-plus:
-      specifier: 1.12.0
-      version: 1.12.0
-    vitest:
-      specifier: 5.1.2
-      version: 5.1.2
-
 overrides:
-  vite: npm:@voidzero-dev/vite-plus-core@8.4.5000
+  react-native@latest: 0.88.x
+  vite: npm:@voidzero-dev/vite-plus-core@latest
   '@bacons/xcode>@expo/plist': ^0.10.3
   '@bacons/xcode>uuid': '-'
   glob: ^15.0.12
@@ -217,7 +197,7 @@ importers:
         specifier: workspace:*
         version: link:tools/lint
       '@effect/tsgo':
-        specifier: 'catalog:'
+        specifier: latest
         version: 0.80.0
       '@effect/vitest':
         specifier: latest
@@ -232,16 +212,16 @@ importers:
         specifier: latest
         version: 4.0.1
       tsrs:
-        specifier: 'catalog:'
+        specifier: latest
         version: 7.1.0
       vite:
-        specifier: npm:@voidzero-dev/vite-plus-core@8.4.5000
+        specifier: npm:@voidzero-dev/vite-plus-core@latest
         version: '@voidzero-dev/vite-plus-core@8.4.5000(@types/node@26.6.12)(terser@5.51.4)'
       vite-plus:
-        specifier: 'catalog:'
+        specifier: latest
         version: 1.12.0(@types/node@26.6.12)(@vitest/ui@5.1.2)(terser@5.51.4)
       vitest:
-        specifier: 'catalog:'
+        specifier: latest
         version: 5.1.2(@types/node@26.6.12)(@vitest/browser-preview@5.1.2)(@vitest/ui@5.1.2)(@voidzero-dev/vite-plus-core@8.4.5000(@types/node@26.6.12)(terser@5.51.4))
 
   apps/deploy:
@@ -265,7 +245,7 @@ importers:
         specifier: latest
         version: 4.2.2(@voidzero-dev/vite-plus-core@8.4.5000(@types/node@26.6.12)(terser@5.51.4))(effect@4.2.2)(react-native@0.88.2(@babel/core@7.29.21(supports-color@8.1.1))(react@19.3.1)(supports-color@8.1.1))
       '@expo/ui':
-        specifier: 'catalog:'
+        specifier: latest
         version: 58.2.1(@babel/core@7.29.21(supports-color@8.1.1))(expo@58.1.5(@babel/core@7.29.21(supports-color@8.1.1))(react-native@0.88.2(@babel/core@7.29.21(supports-color@8.1.1))(react@19.3.1)(supports-color@8.1.1))(react@19.3.1)(supports-color@8.1.1))(react-native@0.88.2(@babel/core@7.29.21(supports-color@8.1.1))(react@19.3.1)(supports-color@8.1.1))(react@19.3.1)
       effect:
         specifier: latest
@@ -273,9 +253,6 @@ importers:
       expo:
         specifier: latest
         version: 58.1.5(@babel/core@7.29.21(supports-color@8.1.1))(react-native@0.88.2(@babel/core@7.29.21(supports-color@8.1.1))(react@19.3.1)(supports-color@8.1.1))(react@19.3.1)(supports-color@8.1.1)
-      expo-secure-store:
-        specifier: latest
-        version: 58.0.4(expo@58.1.5(@babel/core@7.29.21(supports-color@8.1.1))(react-native@0.88.2(@babel/core@7.29.21(supports-color@8.1.1))(react@19.3.1)(supports-color@8.1.1))(react@19.3.1)(supports-color@8.1.1))
       expo-updates:
         specifier: latest
         version: 58.0.25(expo@58.1.5(@babel/core@7.29.21(supports-color@8.1.1))(react-native@0.88.2(@babel/core@7.29.21(supports-color@8.1.1))(react@19.3.1)(supports-color@8.1.1))(react@19.3.1)(supports-color@8.1.1))(react-native@0.88.2(@babel/core@7.29.21(supports-color@8.1.1))(react@19.3.1)(supports-color@8.1.1))(react@19.3.1)(supports-color@8.1.1)
@@ -286,7 +263,7 @@ importers:
         specifier: latest
         version: 19.3.1
       react-native:
-        specifier: 'catalog:'
+        specifier: 0.88.x
         version: 0.88.2(@babel/core@7.29.21(supports-color@8.1.1))(react@19.3.1)(supports-color@8.1.1)
 
   apps/gateway:
@@ -310,7 +287,7 @@ importers:
         specifier: latest
         version: 4.2.2(@voidzero-dev/vite-plus-core@8.4.5000(@types/node@26.6.12)(terser@5.51.4))(effect@4.2.2)(react-native@0.88.2(@babel/core@7.29.21(supports-color@8.1.1))(react@19.3.1)(supports-color@8.1.1))
       '@expo/ui':
-        specifier: 'catalog:'
+        specifier: latest
         version: 58.2.1(@babel/core@7.29.21(supports-color@8.1.1))(expo@58.1.5(@babel/core@7.29.21(supports-color@8.1.1))(react-native@0.88.2(@babel/core@7.29.21(supports-color@8.1.1))(react@19.3.1)(supports-color@8.1.1))(react@19.3.1)(supports-color@8.1.1))(react-native@0.88.2(@babel/core@7.29.21(supports-color@8.1.1))(react@19.3.1)(supports-color@8.1.1))(react@19.3.1)
       effect:
         specifier: latest
@@ -318,9 +295,6 @@ importers:
       expo:
         specifier: latest
         version: 58.1.5(@babel/core@7.29.21(supports-color@8.1.1))(react-native@0.88.2(@babel/core@7.29.21(supports-color@8.1.1))(react@19.3.1)(supports-color@8.1.1))(react@19.3.1)(supports-color@8.1.1)
-      expo-secure-store:
-        specifier: latest
-        version: 58.0.4(expo@58.1.5(@babel/core@7.29.21(supports-color@8.1.1))(react-native@0.88.2(@babel/core@7.29.21(supports-color@8.1.1))(react@19.3.1)(supports-color@8.1.1))(react@19.3.1)(supports-color@8.1.1))
       expo-updates:
         specifier: latest
         version: 58.0.25(expo@58.1.5(@babel/core@7.29.21(supports-color@8.1.1))(react-native@0.88.2(@babel/core@7.29.21(supports-color@8.1.1))(react@19.3.1)(supports-color@8.1.1))(react@19.3.1)(supports-color@8.1.1))(react-native@0.88.2(@babel/core@7.29.21(supports-color@8.1.1))(react@19.3.1)(supports-color@8.1.1))(react@19.3.1)(supports-color@8.1.1)
@@ -331,7 +305,7 @@ importers:
         specifier: latest
         version: 19.3.1
       react-native:
-        specifier: 'catalog:'
+        specifier: 0.88.x
         version: 0.88.2(@babel/core@7.29.21(supports-color@8.1.1))(react@19.3.1)(supports-color@8.1.1)
 
   apps/opm:
@@ -352,7 +326,7 @@ importers:
         specifier: latest
         version: 4.2.2(@voidzero-dev/vite-plus-core@8.4.5000(@types/node@26.6.12)(terser@5.51.4))(effect@4.2.2)(react-native@0.88.2(@babel/core@7.29.21(supports-color@8.1.1))(react@19.3.1)(supports-color@8.1.1))
       '@expo/ui':
-        specifier: 'catalog:'
+        specifier: latest
         version: 58.2.1(@babel/core@7.29.21(supports-color@8.1.1))(expo@58.1.5(@babel/core@7.29.21(supports-color@8.1.1))(react-native@0.88.2(@babel/core@7.29.21(supports-color@8.1.1))(react@19.3.1)(supports-color@8.1.1))(react@19.3.1)(supports-color@8.1.1))(react-native@0.88.2(@babel/core@7.29.21(supports-color@8.1.1))(react@19.3.1)(supports-color@8.1.1))(react@19.3.1)
       effect:
         specifier: latest
@@ -363,9 +337,6 @@ importers:
       expo-file-system:
         specifier: latest
         version: 58.0.18(expo@58.1.5(@babel/core@7.29.21(supports-color@8.1.1))(react-native@0.88.2(@babel/core@7.29.21(supports-color@8.1.1))(react@19.3.1)(supports-color@8.1.1))(react@19.3.1)(supports-color@8.1.1))(react-native@0.88.2(@babel/core@7.29.21(supports-color@8.1.1))(react@19.3.1)(supports-color@8.1.1))
-      expo-secure-store:
-        specifier: latest
-        version: 58.0.4(expo@58.1.5(@babel/core@7.29.21(supports-color@8.1.1))(react-native@0.88.2(@babel/core@7.29.21(supports-color@8.1.1))(react@19.3.1)(supports-color@8.1.1))(react@19.3.1)(supports-color@8.1.1))
       expo-updates:
         specifier: latest
         version: 58.0.25(expo@58.1.5(@babel/core@7.29.21(supports-color@8.1.1))(react-native@0.88.2(@babel/core@7.29.21(supports-color@8.1.1))(react@19.3.1)(supports-color@8.1.1))(react@19.3.1)(supports-color@8.1.1))(react-native@0.88.2(@babel/core@7.29.21(supports-color@8.1.1))(react@19.3.1)(supports-color@8.1.1))(react@19.3.1)(supports-color@8.1.1)
@@ -376,7 +347,7 @@ importers:
         specifier: latest
         version: 19.3.1
       react-native:
-        specifier: 'catalog:'
+        specifier: 0.88.x
         version: 0.88.2(@babel/core@7.29.21(supports-color@8.1.1))(react@19.3.1)(supports-color@8.1.1)
 
   apps/portfolio:
@@ -430,7 +401,7 @@ importers:
         specifier: latest
         version: 4.2.2(@voidzero-dev/vite-plus-core@8.4.5000(@types/node@26.6.12)(terser@5.51.4))(effect@4.2.2)(react-native@0.88.2(@babel/core@7.29.21(supports-color@8.1.1))(react@19.3.1)(supports-color@8.1.1))
       '@expo/ui':
-        specifier: 'catalog:'
+        specifier: latest
         version: 58.2.1(@babel/core@7.29.21(supports-color@8.1.1))(expo@58.1.5(@babel/core@7.29.21(supports-color@8.1.1))(react-native@0.88.2(@babel/core@7.29.21(supports-color@8.1.1))(react@19.3.1)(supports-color@8.1.1))(react@19.3.1)(supports-color@8.1.1))(react-native@0.88.2(@babel/core@7.29.21(supports-color@8.1.1))(react@19.3.1)(supports-color@8.1.1))(react@19.3.1)
       effect:
         specifier: latest
@@ -438,9 +409,6 @@ importers:
       expo:
         specifier: latest
         version: 58.1.5(@babel/core@7.29.21(supports-color@8.1.1))(react-native@0.88.2(@babel/core@7.29.21(supports-color@8.1.1))(react@19.3.1)(supports-color@8.1.1))(react@19.3.1)(supports-color@8.1.1)
-      expo-secure-store:
-        specifier: latest
-        version: 58.0.4(expo@58.1.5(@babel/core@7.29.21(supports-color@8.1.1))(react-native@0.88.2(@babel/core@7.29.21(supports-color@8.1.1))(react@19.3.1)(supports-color@8.1.1))(react@19.3.1)(supports-color@8.1.1))
       expo-updates:
         specifier: latest
         version: 58.0.25(expo@58.1.5(@babel/core@7.29.21(supports-color@8.1.1))(react-native@0.88.2(@babel/core@7.29.21(supports-color@8.1.1))(react@19.3.1)(supports-color@8.1.1))(react@19.3.1)(supports-color@8.1.1))(react-native@0.88.2(@babel/core@7.29.21(supports-color@8.1.1))(react@19.3.1)(supports-color@8.1.1))(react@19.3.1)(supports-color@8.1.1)
@@ -451,7 +419,7 @@ importers:
         specifier: latest
         version: 19.3.1
       react-native:
-        specifier: 'catalog:'
+        specifier: 0.88.x
         version: 0.88.2(@babel/core@7.29.21(supports-color@8.1.1))(react@19.3.1)(supports-color@8.1.1)
 
   apps/signal:
@@ -499,7 +467,7 @@ importers:
         specifier: latest
         version: 4.2.2(@voidzero-dev/vite-plus-core@8.4.5000(@types/node@26.6.12)(terser@5.51.4))(effect@4.2.2)(react-native@0.88.2(@babel/core@7.29.21(supports-color@8.1.1))(react@19.3.1)(supports-color@8.1.1))
       '@expo/ui':
-        specifier: 'catalog:'
+        specifier: latest
         version: 58.2.1(@babel/core@7.29.21(supports-color@8.1.1))(expo@58.1.5(@babel/core@7.29.21(supports-color@8.1.1))(react-native@0.88.2(@babel/core@7.29.21(supports-color@8.1.1))(react@19.3.1)(supports-color@8.1.1))(react@19.3.1)(supports-color@8.1.1))(react-native@0.88.2(@babel/core@7.29.21(supports-color@8.1.1))(react@19.3.1)(supports-color@8.1.1))(react@19.3.1)
       effect:
         specifier: latest
@@ -520,7 +488,7 @@ importers:
         specifier: latest
         version: 19.3.1
       react-native:
-        specifier: 'catalog:'
+        specifier: 0.88.x
         version: 0.88.2(@babel/core@7.29.21(supports-color@8.1.1))(react@19.3.1)(supports-color@8.1.1)
 
   apps/trips:
@@ -544,7 +512,7 @@ importers:
         specifier: latest
         version: 4.2.2(@voidzero-dev/vite-plus-core@8.4.5000(@types/node@26.6.12)(terser@5.51.4))(effect@4.2.2)(react-native@0.88.2(@babel/core@7.29.21(supports-color@8.1.1))(react@19.3.1)(supports-color@8.1.1))
       '@expo/ui':
-        specifier: 'catalog:'
+        specifier: latest
         version: 58.2.1(@babel/core@7.29.21(supports-color@8.1.1))(expo@58.1.5(@babel/core@7.29.21(supports-color@8.1.1))(react-native@0.88.2(@babel/core@7.29.21(supports-color@8.1.1))(react@19.3.1)(supports-color@8.1.1))(react@19.3.1)(supports-color@8.1.1))(react-native@0.88.2(@babel/core@7.29.21(supports-color@8.1.1))(react@19.3.1)(supports-color@8.1.1))(react@19.3.1)
       effect:
         specifier: latest
@@ -555,9 +523,6 @@ importers:
       expo-file-system:
         specifier: latest
         version: 58.0.18(expo@58.1.5(@babel/core@7.29.21(supports-color@8.1.1))(react-native@0.88.2(@babel/core@7.29.21(supports-color@8.1.1))(react@19.3.1)(supports-color@8.1.1))(react@19.3.1)(supports-color@8.1.1))(react-native@0.88.2(@babel/core@7.29.21(supports-color@8.1.1))(react@19.3.1)(supports-color@8.1.1))
-      expo-secure-store:
-        specifier: latest
-        version: 58.0.4(expo@58.1.5(@babel/core@7.29.21(supports-color@8.1.1))(react-native@0.88.2(@babel/core@7.29.21(supports-color@8.1.1))(react@19.3.1)(supports-color@8.1.1))(react@19.3.1)(supports-color@8.1.1))
       expo-updates:
         specifier: latest
         version: 58.0.25(expo@58.1.5(@babel/core@7.29.21(supports-color@8.1.1))(react-native@0.88.2(@babel/core@7.29.21(supports-color@8.1.1))(react@19.3.1)(supports-color@8.1.1))(react@19.3.1)(supports-color@8.1.1))(react-native@0.88.2(@babel/core@7.29.21(supports-color@8.1.1))(react@19.3.1)(supports-color@8.1.1))(react@19.3.1)(supports-color@8.1.1)
@@ -568,7 +533,7 @@ importers:
         specifier: latest
         version: 19.3.1
       react-native:
-        specifier: 'catalog:'
+        specifier: 0.88.x
         version: 0.88.2(@babel/core@7.29.21(supports-color@8.1.1))(react@19.3.1)(supports-color@8.1.1)
 
   packages/components:
@@ -577,7 +542,7 @@ importers:
         specifier: latest
         version: 4.2.2(@voidzero-dev/vite-plus-core@8.4.5000(@types/node@26.6.12)(terser@5.51.4))(effect@4.2.2)(react-native@0.88.2(@babel/core@7.29.21(supports-color@8.1.1))(react@19.3.1)(supports-color@8.1.1))
       '@expo/ui':
-        specifier: 'catalog:'
+        specifier: latest
         version: 58.2.1(@babel/core@7.29.21(supports-color@8.1.1))(expo@58.1.5(@babel/core@7.29.21(supports-color@8.1.1))(react-native@0.88.2(@babel/core@7.29.21(supports-color@8.1.1))(react@19.3.1)(supports-color@8.1.1))(react@19.3.1)(supports-color@8.1.1))(react-native@0.88.2(@babel/core@7.29.21(supports-color@8.1.1))(react@19.3.1)(supports-color@8.1.1))(react@19.3.1)
       '@phosphor-icons/core':
         specifier: latest
@@ -612,9 +577,6 @@ importers:
       expo:
         specifier: '>=58.0.0'
         version: 58.1.5(@babel/core@7.29.21(supports-color@8.1.1))(react-native@0.88.2(@babel/core@7.29.21(supports-color@8.1.1))(react@19.3.1)(supports-color@8.1.1))(react@19.3.1)(supports-color@8.1.1)
-      expo-secure-store:
-        specifier: '>=58.0.0'
-        version: 58.0.4(expo@58.1.5(@babel/core@7.29.21(supports-color@8.1.1))(react-native@0.88.2(@babel/core@7.29.21(supports-color@8.1.1))(react@19.3.1)(supports-color@8.1.1))(react@19.3.1)(supports-color@8.1.1))
       expo-updates:
         specifier: '>=58.0.0'
         version: 58.0.25(expo@58.1.5(@babel/core@7.29.21(supports-color@8.1.1))(react-native@0.88.2(@babel/core@7.29.21(supports-color@8.1.1))(react@19.3.1)(supports-color@8.1.1))(react@19.3.1)(supports-color@8.1.1))(react-native@0.88.2(@babel/core@7.29.21(supports-color@8.1.1))(react@19.3.1)(supports-color@8.1.1))(react@19.3.1)(supports-color@8.1.1)
@@ -640,7 +602,7 @@ importers:
         specifier: latest
         version: 4.2.2
       vite-plus:
-        specifier: 'catalog:'
+        specifier: latest
         version: 1.12.0(@types/node@26.6.12)(@vitest/ui@5.1.2)(terser@5.51.4)
 
   tools/create:
@@ -2638,11 +2600,6 @@ packages:
 
   expo-modules-macros@0.33.0:
     resolution: {integrity: sha512-ddrT2jbYPYmiHmzcYOixRemFUUK9qQEb5pOBWgoFoW0gj3sGld1CZX0GwblUXeZMyEX65S9vc1bEhIAGVDRA9w==}
-
-  expo-secure-store@58.0.4:
-    resolution: {integrity: sha512-NOsccElIP6A/uVli0qLKgM4LJfvJgrz7fFgV72F1dAPgKnYDpiG5ppNK88k1MZxwb1DCDSKYKA+qMI4kxPPzMg==}
-    peerDependencies:
-      expo: '*'
 
   expo-server@58.1.2:
     resolution: {integrity: sha512-scpiqNAaRtWYfLIgRPECPg5qsclbLZrdGyVCZH7yFZPZBA1jEwxswyOqo6cNUlr0kfjL/4RpENldrvxYqvrJIg==}
@@ -5843,10 +5800,6 @@ snapshots:
       '@expo/modules-macros-linux-x64': 0.33.0
       '@expo/modules-macros-win32-arm64': 0.33.0
       '@expo/modules-macros-win32-x64': 0.33.0
-
-  expo-secure-store@58.0.4(expo@58.1.5(@babel/core@7.29.21(supports-color@8.1.1))(react-native@0.88.2(@babel/core@7.29.21(supports-color@8.1.1))(react@19.3.1)(supports-color@8.1.1))(react@19.3.1)(supports-color@8.1.1)):
-    dependencies:
-      expo: 58.1.5(@babel/core@7.29.21(supports-color@8.1.1))(react-native@0.88.2(@babel/core@7.29.21(supports-color@8.1.1))(react@19.3.1)(supports-color@8.1.1))(react@19.3.1)(supports-color@8.1.1)
 
   expo-server@58.1.2: {}
 

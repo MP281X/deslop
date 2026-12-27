@@ -1,4 +1,4 @@
-import DeslopComponents
+internal import DeslopComponents
 import SwiftUI
 
 // A travel day as the screen sends it: one line, its rides in the order they are travelled.

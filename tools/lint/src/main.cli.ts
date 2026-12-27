@@ -15,7 +15,7 @@ import {swiftCorner, swiftMotion, swiftScenePhase, swiftSymbolOnly} from '#lib/s
 
 // The Markdown an agent or a reader loads by name. A third-party binary's notice sits beside it.
 const DOCUMENT =
-	/(?:^|\/)(?:AGENTS|LICENSE|NOTICE|README|SKILL)\.md$|^\.github\/pull_request_template\.md$|^agents\/(?:preferences\.md$|skills\/[^/]+\/references\/)|^apps\/deploy\/src\/proxies\/caddy\.md$/u
+	/(?:^|\/)(?:AGENTS|LICENSE|NOTICE|README|SKILL)\.md$|^\.github\/pull_request_template\.md$|^agents\/(?:preferences\.md$|skills\/[^/]+\/references\/)|^apps\/deploy\/src\/bin\/caddy\.md$/u
 
 // The design system's sheets, and its one token sheet, where every colour is declared.
 const SYSTEM_DIR = 'packages/components/src/web/'
@@ -59,11 +59,13 @@ function appPlacement(file: string) {
 	if (Predicate.isUndefined(groups)) return undefined
 	const relative = groups['relative']
 	if (Predicate.isUndefined(relative) || file === 'tools/create/app/template/tsconfig.json') return undefined
-	if (Option.isSome(String.match(relative, /^(?:index\.html|tsconfig\.json|vite\.config\.[^/]+|public\/)/u))) {
+	if (
+		Option.isSome(String.match(relative, /^(?:app\.config\.|index\.html|tsconfig\.json|vite\.config\.[^/]+|public\/)/u))
+	) {
 		return 'Remove the app build file. Installation sets up TypeScript and tools/build builds from the manifest and src.'
 	}
 	if (String.startsWith(relative, 'bin/')) {
-		return 'Put tool binaries and notices in their feature folder under src; tools/build publishes bin/.'
+		return 'Put tool binaries and notices in src/bin; tools/build publishes bin/.'
 	}
 	const native = nativePlacement(relative, groups['name'] ?? 'template-app')
 	if (Predicate.isNotUndefined(native)) return native
@@ -72,11 +74,11 @@ function appPlacement(file: string) {
 		Option.isNone(
 			String.match(
 				file,
-				/^(?:apps\/[^/]+|tools\/create\/app\/template)\/(?:src\/.+|app\.config\.ts|package\.json|AGENTS\.md|README\.md)$|^apps\/signal\/art\/[^/]+\.webp$/u
+				/^(?:apps\/[^/]+|tools\/create\/app\/template)\/(?:src\/.+|package\.json|AGENTS\.md|README\.md)$|^apps\/signal\/art\/[^/]+\.webp$/u
 			)
 		)
 	) {
-		return 'Keep the app root to package.json, app.config.ts, src, AGENTS.md and README.md. Document local environment settings in AGENTS.md.'
+		return 'Keep the app root to package.json, src, AGENTS.md and README.md. Document local environment settings in AGENTS.md.'
 	}
 	return undefined
 }

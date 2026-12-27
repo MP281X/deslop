@@ -16,12 +16,14 @@ export type Workspace = typeof Workspace.Type
 export const Workspace = Schema.fromJsonString(
 	Schema.Struct({
 		config: Schema.OptionFromOptionalKey(Schema.Record(Schema.String, Schema.Unknown)),
+		cpu: Schema.OptionFromOptionalKey(Schema.Unknown),
 		dependencies: Schema.OptionFromOptionalKey(Schema.Record(Schema.String, Schema.String)),
 		devDependencies: Schema.OptionFromOptionalKey(Schema.Record(Schema.String, Schema.String)),
 		expo: Schema.OptionFromOptionalKey(Schema.Unknown),
 		imports: Schema.OptionFromOptionalKey(Schema.Record(Schema.String, Schema.String)),
 		main: Schema.OptionFromOptionalKey(Schema.String),
 		optionalDependencies: Schema.OptionFromOptionalKey(Schema.Record(Schema.String, Schema.String)),
+		os: Schema.OptionFromOptionalKey(Schema.Unknown),
 		scripts: Schema.OptionFromOptionalKey(Schema.Record(Schema.String, Schema.String)),
 		sideEffects: Schema.OptionFromOptionalKey(Schema.Union([Schema.Boolean, Schema.Array(Schema.String)]))
 	})
@@ -80,7 +82,7 @@ const offExpoLine = Effect.fnUntraced(function* (manifest: string, dependencies:
 				return line(installed) === line(entry[1])
 					? Option.none()
 					: Option.some(
-							`${manifest}: ${entry[0]} ${installed} is outside Expo's ${entry[1]}; pin it in the pnpm-workspace.yaml catalog.`
+							`${manifest}: ${entry[0]} ${installed} is outside Expo's ${entry[1]}; update the lockfile with Expo and its native modules together.`
 						)
 			}),
 			{concurrency: 1}
@@ -106,22 +108,21 @@ export function sideEffectFindings(folder: string, workspace: Workspace) {
 }
 
 // A part exists when its folder does: the manifest then says what that part needs, and nothing of a part the app lacks.
-export function partFindings(
-	folder: string,
-	workspace: Workspace,
-	parts: {readonly iphone: boolean; readonly web: boolean}
-) {
+export function partFindings(folder: string, workspace: Workspace, parts: {readonly iphone: boolean}) {
 	if (!appWorkspace(folder) || Option.isNone(String.match(folder, WORKSPACE))) return []
 	const sections = pipe(workspace.config, Option.map(Record.keys), Option.getOrElse(Array.empty<string>))
 	const build = parts.iphone ? 'deslop-server && deslop-iphone' : 'deslop-server'
 	const main = Option.liftPredicate('src/iphone/main.ts', () => parts.iphone)
 	return pipe(
 		[
-			{message: 'remove config.web: the app has no src/web.', wrong: !parts.web && Array.contains(sections, 'web')},
 			{
-				message: `${parts.iphone ? 'add' : 'remove'} config.iphone: the app has ${parts.iphone ? 'an' : 'no'} src/iphone.`,
-				wrong: parts.iphone !== Array.contains(sections, 'iphone')
+				message: 'keep only port and title in config.',
+				wrong: sections.length !== 2 || !Array.contains(sections, 'port') || !Array.contains(sections, 'title')
 			},
+			...Array.map(['cpu', 'os', 'expo'] as const, key => ({
+				message: `remove ${key}: the build is shared by all apps.`,
+				wrong: Option.isSome(workspace[key])
+			})),
 			{
 				message: Option.match(main, {
 					onNone: Function.constant('remove main: the app has no src/iphone.'),
@@ -129,7 +130,6 @@ export function partFindings(
 				}),
 				wrong: !Equal.equals(workspace.main, main)
 			},
-			{message: 'remove expo: the app has no src/iphone.', wrong: !parts.iphone && Option.isSome(workspace.expo)},
 			{
 				message: `set scripts.build to "${build}", which builds the parts the app has.`,
 				wrong: !pipe(workspace.scripts, Option.flatMap(Record.get('build')), Option.contains(build))
@@ -140,28 +140,29 @@ export function partFindings(
 	)
 }
 
-// Every dependency follows the newest release; a pin has one home and its reason beside it.
+// Every dependency follows the newest release; the lockfile holds it still.
 export function dependencyFindings(manifest: string, dependencies: Record<string, string>) {
 	return Array.flatMap(Record.toEntries(dependencies), entry => {
 		if (Option.isSome(String.match(entry[0], BANNED))) {
 			return [`${manifest}: remove ${entry[0]}: no EAS, AI wrapper packages or stdio bridges.`]
 		}
-		return Array.contains(['latest', 'catalog:', 'workspace:*'], entry[1])
+		return Array.contains(['latest', 'workspace:*'], entry[1])
 			? []
-			: [
-					`${manifest}: set ${entry[0]} to latest; a version that must stay pinned goes in the pnpm-workspace.yaml catalog with its reason.`
-				]
+			: [`${manifest}: set ${entry[0]} to latest; keep the version in the lockfile.`]
 	})
 }
 
 // A patched or forked dependency would need our own upkeep on every release, and an alias hides a banned one.
-export function catalogSourceFindings(workspace: string) {
+export function workspaceSourceFindings(workspace: string) {
 	return pipe(
 		String.split(workspace, '\n'),
 		Array.filter(
 			row =>
 				Option.isSome(
-					String.match(row, /^(?:patchedDependencies:|\s+\S+:\s+['"]?(?:git|github|gitlab|file|link|https?)[:+])/u)
+					String.match(
+						row,
+						/^(?:catalogs?:|patchedDependencies:|\s+\S+:\s+['"]?(?:git|github|gitlab|file|link|https?)[:+])/u
+					)
 				) ||
 				pipe(
 					String.match(row, /npm:(?<name>@?[^@\s'"]+)/u),
@@ -169,7 +170,9 @@ export function catalogSourceFindings(workspace: string) {
 					Option.exists(name => Option.isSome(String.match(name, BANNED)))
 				)
 		),
-		Array.map(row => `pnpm-workspace.yaml: remove "${String.trim(row)}": no patched, forked or banned dependencies.`)
+		Array.map(
+			row => `pnpm-workspace.yaml: remove "${String.trim(row)}": no catalogs, patched, forked or banned dependencies.`
+		)
 	)
 }
 
@@ -179,9 +182,6 @@ const manifestFindings = Effect.fnUntraced(function* (manifest: string) {
 	const folder = path.dirname(manifest)
 	const workspace: Workspace = yield* readJson(Workspace, manifest)
 	const iphone = yield* fs.exists(path.join(folder, 'src/iphone'))
-	const web = yield* fs.exists(path.join(folder, 'src/web'))
-	const config = yield* fs.exists(path.join(folder, 'app.config.ts'))
-	const action = iphone ? 'add' : 'remove'
 	const imports = yield* missingImports(manifest, Option.getOrElse(workspace.imports, Record.empty))
 	// Apps keep Expo and React Native in devDependencies; a package's own dependencies win. The app template is never installed.
 	const expo = yield* pipe(
@@ -200,10 +200,7 @@ const manifestFindings = Effect.fnUntraced(function* (manifest: string) {
 			dependencyFindings(manifest, Option.getOrElse(section, Record.empty))
 		),
 		...sideEffectFindings(folder, workspace),
-		...partFindings(folder, workspace, {iphone, web}),
-		...(String.startsWith(folder, 'apps/') && iphone !== config
-			? [`${folder}: ${action} app.config.ts; only iPhone apps have an Expo config.`]
-			: []),
+		...partFindings(folder, workspace, {iphone}),
 		...imports,
 		...expo
 	]
@@ -222,7 +219,7 @@ export const checkManifests = Effect.fn('Manifests.checkManifests')(function* (o
 	if (options.fix) yield* writeAppCatalog('.')
 	const catalog = [
 		...(yield* catalogFindings),
-		...catalogSourceFindings(yield* (yield* FileSystem.FileSystem).readFileString('pnpm-workspace.yaml'))
+		...workspaceSourceFindings(yield* (yield* FileSystem.FileSystem).readFileString('pnpm-workspace.yaml'))
 	]
 	const manifests = yield* pipe(
 		yield* workspaceFiles(['--', 'package.json', '*/package.json']),
