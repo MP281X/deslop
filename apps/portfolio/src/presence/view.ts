@@ -1,12 +1,12 @@
-import {Array, DateTime, Effect, Number, Option, Schema, Stream, pipe} from 'effect'
+import {Array, Effect, Number, Option, Schema, Stream, pipe} from 'effect'
 
 import {AtomRegistry} from 'effect/reactivity'
-import {Component, Head, Mount, Subscription} from 'effect/ui'
+import {Component, Mount, Subscription} from 'effect/ui'
 
 import {countFormat} from '@deslop/components/format'
 import type {WebHost, WebVocabulary} from '@deslop/components/web/page'
 
-import {PresenceMessage, PresenceModel, initialPresence, presenceSubscriptions} from './screen.ts'
+import {PresenceMessage, PresenceModel, initialPresence, rosterChanges} from './screen.ts'
 import {Trails} from './web.ts'
 
 import {COMMIT_PLACES, commitTrailChanges} from '#commits/screen.ts'
@@ -39,13 +39,18 @@ const Roster = Mount.make(
 			if (event.pointerType === 'mouse' && !root.matches('[data-pinned], :focus-within')) reveal('closed')
 		})
 		button?.addEventListener('focus', () => {
-			if (button.matches(':focus-visible')) reveal('peek')
+			if (!root.hasAttribute('data-pinned') && button.matches(':focus-visible')) reveal('peek')
 		})
 		button?.addEventListener('click', () => {
 			reveal(root.hasAttribute('data-pinned') ? 'closed' : 'pinned')
 		})
 		root.addEventListener('focusout', event => {
-			if (!(event.relatedTarget instanceof Node && root.contains(event.relatedTarget))) reveal('closed')
+			if (
+				!root.hasAttribute('data-pinned') &&
+				!(event.relatedTarget instanceof Node && root.contains(event.relatedTarget))
+			) {
+				reveal('closed')
+			}
 		})
 		root.ownerDocument.addEventListener(
 			'pointerdown',
@@ -72,8 +77,7 @@ function nameTag<M>(h: WebHost<M>, name: string) {
 }
 
 // The page's foot: the legal line at its start, where it never moves, and who is looking at its end once the room answers: the count, which opens the list of their names. It keeps the open list independent of the animation clock.
-function Footer<M>(h: WebHost<M>, color: PresenceModel['color'], roster: PresenceModel['roster']) {
-	const year = DateTime.getPartUtc(DateTime.nowUnsafe(), 'year')
+function Footer<M>(h: WebHost<M>, year: number, color: PresenceModel['color'], roster: PresenceModel['roster']) {
 	return h.footer.children(
 		h.div.children(
 			// Italian law asks a VAT holder's website to show the number on its home page.
@@ -129,19 +133,17 @@ function CommitList<M>(h: WebHost<M>, commits: PresenceModel['commits']) {
 export function ProfilePage(elements: WebVocabulary, history: typeof Commits.Type) {
 	return pipe(
 		Component.withElements(elements)({message: PresenceMessage, model: PresenceModel, name: 'Portfolio'}).make({
-			head: () => [Head.title(ProfileScreen.documentTitle)],
 			init: initialPresence,
 			subscriptions: () => [
-				...presenceSubscriptions(),
+				Subscription.make('presence', rosterChanges),
 				Subscription.make(
 					'commits',
 					Stream.map(commitTrailChanges(history), commits => PresenceMessage.CommitsChanged({commits}))
 				)
 			],
 			update: {
-				ColorChanged: ($, message) => $.evolve({color: message.color}),
 				CommitsChanged: ($, message) => $.evolve({commits: message.commits}),
-				RosterChanged: ($, message) => $.evolve({roster: message.roster})
+				RosterChanged: ($, message) => $.evolve({color: message.color, roster: message.roster})
 			},
 			view: (h, model) =>
 				h.main
@@ -152,7 +154,7 @@ export function ProfilePage(elements: WebVocabulary, history: typeof Commits.Typ
 						h.el('canvas').attrs({'aria-hidden': 'true', class: 'portfolio-trails'}).onMount(Trails({})),
 						h.lazy(ReadingSections),
 						Array.isReadonlyArrayNonEmpty(model.commits) && h.lazy(CommitList, model.commits),
-						h.lazy(Footer, model.color, model.roster),
+						h.lazy(Footer, model.year, model.color, model.roster),
 						h.lazy(PrintedCv)
 					)
 		}),

@@ -1,8 +1,9 @@
 #!/usr/bin/env node
+import {registerHooks} from 'node:module'
 
 import {NodeRuntime, NodeServices} from '@effect/platform-node'
 
-import {Array, Effect, FileSystem, Path, Schema, String, pipe} from 'effect'
+import {Array, Effect, FileSystem, Path, Predicate, Record, Schema, String, pipe} from 'effect'
 import type {PlatformError} from 'effect'
 
 import type {ChildProcessSpawner} from 'effect/process'
@@ -37,7 +38,7 @@ function escaped(value: string) {
 // A page with a design of its own exports it as `document`: the whole HTML, and what else its build adds.
 type OwnDocument = {
 	readonly html: Effect.Effect<
-		string,
+		string | Readonly<Record<string, string>>,
 		PlatformError.PlatformError | Schema.SchemaError,
 		ChildProcessSpawner.ChildProcessSpawner
 	>
@@ -55,9 +56,21 @@ const buildClient = Effect.fnUntraced(function* (config: AppConfig['config']) {
 	const own = path.resolve('src/web/document.ts')
 	// An app without a document of its own gets the house's, which the shell fills.
 	const page = yield* (yield* fs.exists(own))
-		? Effect.tryPromise<{readonly document: OwnDocument}, BuildError>({
-				catch: cause => BuildError.make({cause, message: `Failed to import ${own}`}),
-				try: () => import(own)
+		? Effect.gen(function* () {
+				// Public views import the same icon modules as the browser. Match the server pack's asset loaders.
+				const hooks = registerHooks({
+					load(url, context, next) {
+						if (String.endsWith(url, '.css')) return {format: 'module', shortCircuit: true, source: ''}
+						return next(url, String.endsWith(url, '.svg') ? {...context, format: 'text'} : context)
+					}
+				})
+				return yield* Effect.ensuring(
+					Effect.tryPromise<{readonly document: OwnDocument}, BuildError>({
+						catch: cause => BuildError.make({cause, message: `Failed to import ${own}`}),
+						try: () => import(own)
+					}),
+					Effect.sync(() => hooks.deregister())
+				)
 			})
 		: Effect.succeed({
 				document: {
@@ -88,7 +101,7 @@ const buildClient = Effect.fnUntraced(function* (config: AppConfig['config']) {
 				}
 			})
 	const html = yield* page.document.html
-	const indexPath = path.resolve('index.html')
+	const pages = Record.mapKeys(Predicate.isString(html) ? {'index.html': html} : html, file => path.resolve(file))
 	const icon = yield* fs.readFile('src/web/apple-touch-icon.png')
 	const fontLicense = yield* fs.readFile('../../packages/components/src/web/fonts/OFL.txt')
 	// Every web page draws Phosphor's icons, so each ships its licence.
@@ -97,7 +110,12 @@ const buildClient = Effect.fnUntraced(function* (config: AppConfig['config']) {
 		catch: cause => BuildError.make({cause, message: 'Vite build failed'}),
 		try: () =>
 			build({
-				build: {cssCodeSplit: false, cssTarget: CSS_TARGET, outDir: 'dist/client'},
+				build: {
+					cssCodeSplit: false,
+					cssTarget: CSS_TARGET,
+					outDir: 'dist/client',
+					rolldownOptions: {input: Record.keys(pages)}
+				},
 				plugins: [
 					{
 						buildStart() {
@@ -105,9 +123,9 @@ const buildClient = Effect.fnUntraced(function* (config: AppConfig['config']) {
 							this.emitFile({fileName: 'apple-touch-icon.png', source: icon, type: 'asset'})
 							this.emitFile({fileName: 'phosphor-license.txt', source: iconLicense, type: 'asset'})
 						},
-						load: id => (id === indexPath ? html : undefined),
+						load: id => pages[id],
 						name: 'app-document',
-						resolveId: id => (id === indexPath ? id : undefined)
+						resolveId: id => (Record.has(pages, id) ? id : undefined)
 					},
 					...page.document.plugins
 				],

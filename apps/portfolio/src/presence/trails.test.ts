@@ -2,7 +2,6 @@ import {assert, it} from '@effect/vitest'
 
 import {Array, Option, Struct} from 'effect'
 
-import type {Page} from './contract.ts'
 import {Scene, Visitor, VisitorId} from './contract.ts'
 import {appendTrails, movingPoints, trailCells} from './shared.ts'
 
@@ -41,13 +40,16 @@ it('keeps only the newest 1,024 passes across a busy stage', () => {
 	assert.deepStrictEqual(Option.map(Array.last(cells), Struct.get('x')), Option.some(2601))
 })
 
-function guest(id: string, page: Page) {
-	return Visitor.make({...START, id: VisitorId.make(id), isDrawn: page === 'profile', name: id})
+function guest(id: string, options: {readonly isDrawn: boolean}) {
+	return Visitor.make({...START, id: VisitorId.make(id), isDrawn: options.isDrawn, name: id})
 }
 
 it('draws the other visitors on the profile and uses only this tab for its own trail', () => {
 	const own = VisitorId.make('reader')
-	const room = Scene.make({own, visitors: [guest(own, 'profile'), guest('other', 'profile'), guest('print', 'cv')]})
+	const room = Scene.make({
+		own,
+		visitors: [guest(own, {isDrawn: true}), guest('other', {isDrawn: true}), guest('print', {isDrawn: false})]
+	})
 	const points = movingPoints(Option.some(room), 0)
 	assert.deepStrictEqual(Array.map(points, Struct.get('id')), ['Alpha · bot', 'Beta · bot', 'other'])
 	assert.strictEqual(room.visitors.length, 3)
