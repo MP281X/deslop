@@ -49,7 +49,7 @@ import type {AccessRoute} from '#server/auth.ts'
 import {iphoneUpdateRoutes} from '#server/iphone-update.ts'
 import {Origins} from '#server/origins.ts'
 import {packageMetadata} from '#server/package.ts'
-import {layerRounds} from '#server/rounds.ts'
+import {layerStartup} from '#server/rounds.ts'
 import {AppRouter, OTLP_PATHS, isUnrecorded, pathOf} from '#server/router.ts'
 import {Strangers, layerWithoutCallers} from '#server/strangers.ts'
 import {
@@ -152,7 +152,7 @@ export const layerServerProtocol = Layer.mergeAll(
 	)
 )
 
-// With a domain, traces and logs go to Scope under the package name its web and iOS clients also use. Scope itself sends only its own slow and failed work.
+// With a domain, traces and logs go to Scope under the package name its web and iOS clients also use. Scope itself sends no logs.
 export function layerTelemetry(options: {readonly receiver: boolean}) {
 	return Layer.unwrap(
 		Effect.gen(function* () {
@@ -166,7 +166,7 @@ export function layerTelemetry(options: {readonly receiver: boolean}) {
 			})
 			return pipe(
 				layerAnswers,
-				Layer.provideMerge(layerRounds({everything: options.receiver})),
+				Layer.provideMerge(layerStartup),
 				Layer.provideMerge((yield* Strangers) ? Layer.provideMerge(layerWithoutCallers, exported) : exported)
 			)
 		})

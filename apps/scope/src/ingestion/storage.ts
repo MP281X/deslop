@@ -16,7 +16,9 @@ import {
 	StoredSpan,
 	StoredSpanLink,
 	StoredStatement,
-	StoredTrace
+	StoredTrace,
+	TraceId,
+	TraceIds
 } from '#telemetry/contract.ts'
 import {appOf, arrivingSender} from '#telemetry/senders.ts'
 
@@ -291,6 +293,14 @@ export function ingestionStore(sql: SqlClient.SqlClient) {
 			return true
 		}),
 		dropSpans,
+		// A log or a client span alone says nothing about whether the server work was kept.
+		kept: SqlSchema.findAll({
+			Request: TraceIds,
+			Result: Schema.Struct({id: TraceId}),
+			execute: ids => sql`SELECT value AS id FROM json_each(${ids}) JOIN traces ON traces.traceId = unhex(value)
+				WHERE EXISTS (SELECT 1 FROM spans JOIN resources ON resources.id = spans.resource
+					WHERE spans.trace = traces.id AND (resources.runtime = 'server' OR resources.service GLOB '*-server'))`
+		}),
 		retainedSize: SqlSchema.findOne({
 			Request: Schema.Void,
 			Result: Schema.Struct({bytes: Schema.Finite, traces: Schema.BooleanFromBit}),
