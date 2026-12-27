@@ -217,3 +217,24 @@ it.effect(
 		assert.deepStrictEqual(yield* storage.read('outbox'), Option.none())
 	})
 )
+
+it.effect(
+	'a partially completed wipe finishes before the next read',
+	Effect.fnUntraced(function* () {
+		const storage = snapshotFixture()
+		const host = {app: 'trips', origin: 'https://one.example', storage}
+		const first = deviceSnapshots({
+			...host,
+			storage: {
+				...storage,
+				remove: entry => (entry === 'copy' ? SnapshotError.make({cause: 'locked'}) : storage.remove(entry))
+			}
+		})
+		yield* first.snapshot(Schema.String).save({signOut: true}, 'B12')
+		assert.isFalse(yield* first.clear)
+		assert.isTrue(Option.isSome(yield* storage.read('copy')))
+		const next = deviceSnapshots(host)
+		assert.isTrue(Option.isNone(yield* next.snapshot(Schema.String).load))
+		assert.isTrue(Option.isNone(yield* storage.read('wipe')))
+	})
+)

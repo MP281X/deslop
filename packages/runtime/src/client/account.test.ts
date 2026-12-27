@@ -610,3 +610,17 @@ it.effect(
 		}
 	})
 )
+
+it.effect(
+	'a browser keeps pending work across sign-in methods, but not across accounts',
+	Effect.fnUntraced(function* () {
+		const page = yield* refusedLater(github, {leavesForSignIn: true})
+		yield* page.app.lifecycle.outbox.write('outbox', 'page 7')
+		yield* page.answer(Effect.succeed(tailnet))
+		assert.strictEqual(page.app.registry.get(page.app.lifecycle.credentials), 0)
+		assert.deepStrictEqual(yield* page.app.lifecycle.outbox.read('outbox'), Option.some('page 7'))
+		yield* page.answer(Effect.succeed(Account.make(Struct.assign(github, {id: UserId.make('github:2')}))))
+		assert.isTrue(Option.isNone(yield* page.app.lifecycle.outbox.read('outbox')))
+		assert.isTrue(Option.isNone(yield* page.copy.load))
+	})
+)

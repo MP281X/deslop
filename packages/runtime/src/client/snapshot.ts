@@ -74,14 +74,17 @@ export function deviceSnapshots(host: SnapshotHostOptions) {
 	const clear = storage
 		.write('wipe', '1')
 		.pipe(Effect.ignore({log: 'Warn', message: 'Could not journal sign-out'}), Effect.andThen(finish))
-	const read = Effect.fnUntraced(function* (entry: SnapshotEntry) {
+	const recover = Effect.gen(function* () {
 		if (Option.isSome(yield* storage.read('wipe')) && !(yield* finish)) {
 			return yield* SnapshotError.make({cause: 'Unfinished sign-out'})
 		}
-		return yield* storage.read(entry)
 	})
+	function read(entry: SnapshotEntry) {
+		return Effect.andThen(recover, storage.read(entry))
+	}
 	return {
 		clear,
+		recover,
 		snapshot: <A>(schema: Schema.Codec<A, unknown>) => {
 			const Text = Schema.fromJsonString(
 				Schema.Struct({

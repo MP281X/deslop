@@ -72,6 +72,7 @@ export function accountLifecycle(host: AccountHost, registry: AtomRegistry.AtomR
 	const browser = host.leavesForSignIn
 	const snapshots = deviceSnapshots(host.snapshot)
 	const departures = MutableRef.make(0)
+	const recover = Effect.mapError(snapshots.recover, () => failedClear)
 	const commits = Semaphore.makeUnsafe(1)
 	const credentialsAtom = Atom.keepAlive(Atom.make(0))
 	const changingAtom = Atom.keepAlive(Atom.make(false))
@@ -99,13 +100,22 @@ export function accountLifecycle(host: AccountHost, registry: AtomRegistry.AtomR
 		registry.set(warningAtom, Option.none())
 		registry.update(credentialsAtom, Number.increment)
 	}
+	const writable = Effect.gen(function* () {
+		if (!browser) return yield* recover
+		const account = AsyncResult.value(registry.get(currentAtom))
+		if (Option.isNone(account)) return
+		const owner = yield* Effect.mapError(snapshots.storage.read('session'), () => failedClear)
+		if (!Option.contains(owner, account.value.id)) return yield* changed
+	})
 	// The same permit orders local writes and wipes. Never wait for the network under it.
 	function commit<A, E, R>(expected: number, write: Effect.Effect<A, E, R>) {
 		return commits.withPermit(
 			Effect.uninterruptible(
-				Effect.suspend<A, E | AuthError, R>(() =>
-					active(expected) && !registry.get(blockedAtom) ? write : Effect.fail(changed)
-				)
+				Effect.gen(function* () {
+					if (!active(expected) || registry.get(blockedAtom)) return yield* changed
+					yield* writable
+					return yield* write
+				})
 			)
 		)
 	}
@@ -165,14 +175,16 @@ export function accountLifecycle(host: AccountHost, registry: AtomRegistry.AtomR
 	})
 	// Browser profiles can change accounts while a tab is closed. Bind the browser store, not the phone's saved view.
 	const bind = Effect.fnUntraced(function* (account: Account) {
-		const session = `${account.id}:${account.signOut ? 'session' : 'tailnet'}`
+		const session: string = account.id
 		const found = yield* snapshots.storage.read('session')
 		if (Option.contains(found, session)) return
-		if (
-			Option.isSome(found) ||
-			Option.isSome(yield* snapshots.storage.read('copy')) ||
-			Option.isSome(yield* snapshots.storage.read('outbox'))
-		) {
+		// Browser stores from before the split kept the account with the copy.
+		const copy = yield* snapshots.storage.read('copy')
+		const previous = Option.flatMap(
+			copy,
+			Schema.decodeOption(Schema.fromJsonString(Schema.Struct({key: Schema.Struct({owner: Schema.String})})))
+		)
+		if (Option.isSome(found) || (Option.isSome(copy) && !Option.exists(previous, old => old.key.owner === session))) {
 			yield* retire
 		}
 		yield* snapshots.storage.write('session', session)
@@ -301,7 +313,9 @@ export function accountLifecycle(host: AccountHost, registry: AtomRegistry.AtomR
 			const expected = registry.get(credentialsAtom)
 			if (Predicate.isUndefined(accepted) || departure !== MutableRef.get(departures) || !active(expected)) return false
 			yield* commits.withPermit(
-				Effect.uninterruptible(Effect.suspend(() => (active(expected) ? accepted : Effect.fail(changed))))
+				Effect.uninterruptible(
+					Effect.suspend(() => (active(expected) ? Effect.andThen(recover, accepted) : Effect.fail(changed)))
+				)
 			)
 			if (!active(expected)) return false
 			// A new handshake, not a new person: keep the screen and pending work.
