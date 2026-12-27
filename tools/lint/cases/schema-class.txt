@@ -19,3 +19,19 @@ import {Schema} from 'effect'
 export class Note extends Schema.Class<Note, {readonly brand: unique symbol}>('notes/Note')({title: Schema.String}) {}
 export type Notes = typeof Notes.Type
 export const Notes = Schema.Array(Schema.Struct({note: Note, pinned: Schema.Boolean}))
+// file: apps/notes/src/notes/screen.ts
+const Model = Schema.Struct({title: Schema.String})
+const Note = Schema.Struct({title: Schema.String}) // reported
+// file: records.ts
+const NoteWire = Schema.Struct({title: Schema.String})
+const NoteRow = Schema.Struct({id: Schema.Int})
+const Found = Schema.Struct({id: Schema.Int})
+SqlSchema.findAll({Result: Found})
+const Model = Schema.Struct({title: Schema.String}) // reported
+// file: domain.ts
+const Person = Schema.Struct({name: Schema.String}) // reported
+Rpc.make('friends.get', {success: Person})
+const FriendRequest = Schema.Struct({name: Schema.String}) // reported
+const SearchQuery = Schema.Struct({name: Schema.String}) // reported
+const Plain = Schema.Struct({name: Schema.String}) // reported
+const holder = {schema: Plain, Result: Plain}

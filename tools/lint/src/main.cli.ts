@@ -5,10 +5,10 @@ import {NodeRuntime, NodeServices} from '@effect/platform-node'
 import {Array, Effect, FileSystem, Option, Path, Predicate, Schema, String, pipe} from 'effect'
 
 import {Command, Flag} from 'effect/cli'
-import {ChildProcess, ChildProcessSpawner} from 'effect/process'
 
 import {checkAgentText} from '#agent-text.ts'
 import {checkManifests} from '#manifests.ts'
+import {workspaceFiles} from '#workspace-files.ts'
 
 import {layoutFindings, sheetFindings} from '#lib/design-scale.ts'
 import {swiftCorner, swiftMotion, swiftScenePhase, swiftSymbolOnly} from '#lib/system-controls.ts'
@@ -117,32 +117,19 @@ function ownViewPlacement(file: string, files: readonly string[]) {
 		: "Compose the shared primitives in the feature's web.ts: only a public page with a design of its own, drawn from src/web/document.ts, has a view.ts and a view.css."
 }
 
-// `:(glob)` lets `**/` match no folder at all; without it a file directly in `ios/` is missed.
-const workspaceFiles = Effect.fnUntraced(function* (...paths: readonly string[]) {
-	return pipe(
-		yield* (yield* ChildProcessSpawner.ChildProcessSpawner).string(
-			ChildProcess.make(
-				'git',
-				[
-					'ls-files',
-					'-z',
-					'--cached',
-					'--others',
-					'--exclude-standard',
-					'--',
-					...Array.map(paths, path => `:(glob)${path}`)
-				],
-				{forceKillAfter: '5 seconds'}
-			)
-		),
-		String.split('\0'),
-		Array.filter(String.isNonEmpty)
-	)
-})
+function listed(...paths: readonly string[]) {
+	return workspaceFiles([
+		'--cached',
+		'--others',
+		'--exclude-standard',
+		'--',
+		...Array.map(paths, path => `:(glob)${path}`)
+	])
+}
 
 const checkFiles = Effect.gen(function* () {
 	const fs = yield* FileSystem.FileSystem
-	const files = yield* workspaceFiles()
+	const files = yield* listed()
 	const findings = yield* pipe(
 		files,
 		Effect.forEach(
@@ -162,7 +149,7 @@ const checkFiles = Effect.gen(function* () {
 const checkStyles = Effect.gen(function* () {
 	const fs = yield* FileSystem.FileSystem
 	const swift = yield* pipe(
-		yield* workspaceFiles('apps/**/*.swift', 'packages/*/ios/**/*.swift', 'tools/create/**/*.swift'),
+		yield* listed('apps/**/*.swift', 'packages/*/ios/**/*.swift', 'tools/create/**/*.swift'),
 		Effect.forEach(
 			Effect.fnUntraced(function* (file) {
 				if (!(yield* fs.exists(file))) return []
@@ -179,7 +166,7 @@ const checkStyles = Effect.gen(function* () {
 		Effect.map(Array.flatten)
 	)
 	const findings = yield* pipe(
-		yield* workspaceFiles('apps/**/*.css', 'packages/**/*.css', 'tools/create/app/template/**/*.css'),
+		yield* listed('apps/**/*.css', 'packages/**/*.css', 'tools/create/app/template/**/*.css'),
 		Effect.forEach(
 			Effect.fnUntraced(function* (file) {
 				if (file === TOKENS || !(yield* fs.exists(file))) return []

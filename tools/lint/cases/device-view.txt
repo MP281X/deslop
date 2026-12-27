@@ -1,0 +1,11 @@
+// file: apps/notes/src/notes/web.ts
+shell.stream(Client, read) // reported
+// file: apps/notes/src/notes/web.ts
+shell.snapshot(copy); shell.stream(Client, read)
+// file: reads.ts
+export const items = shell.stream(Client, call => call('items.watch', undefined)) // reported
+// file: held.ts
+export const items = device.shell.stream(Client, call => call('items.watch', undefined)) // reported
+// file: copied.ts
+const saved = shell.snapshot(SavedItems)
+export const items = saved.shell.stream(Client, call => call('items.watch', undefined))

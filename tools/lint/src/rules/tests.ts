@@ -33,7 +33,7 @@ const OUTSIDE =
 // What a test may not import: the modules by name, and the names in them. The client modules left out stand in for an outside service, building canned answers and recording calls.
 const FORBIDDEN = [
 	[
-		/^(?:effect\/ui(?:\/|$)|@testing-library\/|jsdom$|happy-dom$|@vitest\/|vitest(?:\/|$)|vite-plus\/test(?:\/|$)|(?:node:)?(?:fs|https?|net|child_process|sqlite|dgram|dns|tls|http2|worker_threads|vm)(?:\/|$)|@modelcontextprotocol\/|@effect\/(?:rpc|sql(?:\/|$))|effect\/(?:ai\/Mcp|Tracer|(?:http|rpc)\/|sql(?:\/|$)|reactivity\/Atom(?:Registry)?$)|@effect\/platform-node\/(?:NodeHttp|Undici)|@deslop\/components\/web\/page$)/u,
+		/^(?:effect\/ui(?:\/|$)|@testing-library\/|jsdom$|happy-dom$|@vitest\/|vitest(?:\/|$)|vite-plus\/test(?:\/|$)|(?:node:)?(?:fs|https?|net|child_process|sqlite|dgram|dns|tls|http2|worker_threads|vm)(?:\/|$)|@modelcontextprotocol\/|@effect\/(?:rpc|sql(?:\/|$))|effect\/(?:ai\/Mcp|Tracer|(?:http|rpc)\/|sql\/|reactivity\/Atom(?:Registry)?$)|@effect\/platform-node\/(?:NodeHttp|Undici)|@deslop\/components\/web\/page$)/u,
 		/^/u
 	],
 	[/(?:^|\/)(?:(?:handlers|contracts|iphone|web|view)\.ts$|__mocks__(?:\/|$))/u, /^/u],
@@ -42,6 +42,7 @@ const FORBIDDEN = [
 		/^effect\/http$/u,
 		/^(?!(?:FetchHttpClient|Headers|HttpClient(?:Error|Request|Response)?|HttpServerResponse|UrlParams)$)/u
 	],
+	[/^effect\/sql$/u, /^(?!SqlClient$)/u],
 	[/^effect\/rpc$/u, /^(?!(?:RpcClient(?:Error)?|RpcSerialization)$)/u],
 	[/^effect\/process$/u, /^(?!ChildProcess(?:Spawner)?$)/u],
 	[/^@effect\/vitest$/u, /^(?:\*|expect|vi|vitest)$/u],
@@ -187,7 +188,7 @@ export const testBoundaries = rule([
 		when: node =>
 			matches(
 				node.type === 'NewExpression'
-					? /^(?:globalThis\.)?(?:Request|Response|WebSocket|XMLHttpRequest)$/u
+					? /^(?:globalThis\.)?(?:Response|WebSocket|XMLHttpRequest)$/u
 					: /^(?:globalThis\.)?Response\.|\.(?:glob|readFile(?:String)?)$/u
 			)(nameOf(node))
 	},

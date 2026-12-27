@@ -43,7 +43,6 @@ const seen = Effect.fnUntraced(function* (
 	options: {readonly origins?: Origins['Service']; readonly path?: string; readonly strangers?: boolean} = {}
 ) {
 	const request = HttpServerRequest.fromWeb(
-		// oxlint-disable-next-line @deslop/lint/test-boundaries -- the socket's address is on the request alone.
 		new Request(new URL(options.path ?? '/', app), {headers: {host: app.host, ...headers}})
 	)
 	const response = yield* serverMiddleware(
@@ -131,7 +130,7 @@ it.effect(
 			return signOutAtGateway('https://gateway.example.test', app.origin).pipe(
 				Effect.provideService(
 					HttpServerRequest.HttpServerRequest,
-					// oxlint-disable-next-line @deslop/lint/test-boundaries -- which cookies leave is decided on the request itself.
+
 					HttpServerRequest.fromWeb(new Request(app, {headers, method: 'POST'}))
 				),
 				Effect.provideService(HttpClient.HttpClient, gateway)
@@ -226,7 +225,7 @@ it.effect.each([
 	'%s',
 	Effect.fnUntraced(function* (row) {
 		const [, code, status] = row
-		// oxlint-disable-next-line @deslop/lint/test-boundaries -- the server's own failure names the request it was for.
+
 		const request = HttpServerRequest.fromWeb(new Request(app))
 		const reason = new HttpServerError.InternalError({cause: {cause: {code}}, request})
 		const answer = yield* fileAnswer(Effect.fail(new HttpServerError.HttpServerError({reason})))

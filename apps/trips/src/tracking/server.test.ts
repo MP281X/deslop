@@ -21,7 +21,6 @@ import {
 } from 'effect'
 
 import {FetchHttpClient, HttpClient, HttpClientResponse, HttpServerResponse} from 'effect/http'
-// oxlint-disable-next-line @deslop/lint/test-boundaries -- the test sets the month's count.
 import {SqlClient} from 'effect/sql'
 import {TestClock} from 'effect/testing'
 

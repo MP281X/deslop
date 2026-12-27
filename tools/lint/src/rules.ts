@@ -1,20 +1,8 @@
+import {SYNTAX} from '#restricted.ts'
+
 import {noAccumulatingCopy, noCollectingLoop, noNativeMethodCall, noRepeatedSearch} from '#rules/collections.ts'
 import {
-	appStyles,
-	componentsFirst,
-	designScale,
-	fixedOrFlexibleFrame,
-	mcpViewPrimitives,
-	mcpViewRegion,
-	nativeFirst,
-	oneFailureSurface,
-	oneRange,
-	stateSymbol,
-	stateWords
-} from '#rules/design.ts'
-import {
 	effectCallForm,
-	everySoOften,
 	inferredService,
 	isolateItemFailure,
 	optionEarlyReturn,
@@ -22,15 +10,7 @@ import {
 	retryPolicy,
 	serviceMethodSpan
 } from '#rules/effects.ts'
-import {
-	appLayout,
-	featureRpc,
-	noBarrelModule,
-	noDisableComment,
-	noImportSideEffects,
-	noRestrictedSyntax,
-	topicFileName
-} from '#rules/layout.ts'
+import {noBarrelModule, noDisableComment} from '#rules/layout.ts'
 import {nameByKind, noPassThroughName, noPropertyAlias, noRedundantAnnotation, noRenamedImport} from '#rules/names.ts'
 import {libraryOperation} from '#rules/operations.ts'
 import {
@@ -54,24 +34,15 @@ import {noBooleanParameter, noDestructuredParameter, noUnknownParameter, sortKey
 
 // Every rule of the plugin, by the name a disable comment gives it.
 export const RULES = {
+	...SYNTAX,
 	'absence-is-option': absenceIsOption,
-	'app-layout': appLayout,
-	'app-styles': appStyles,
 	'choices-are-schemas': choicesAreSchemas,
-	'components-first': componentsFirst,
-	'design-scale': designScale,
 	'effect-call-form': effectCallForm,
 	'encoded-description': encodedDescription,
-	'every-so-often': everySoOften,
-	'feature-rpc': featureRpc,
-	'fixed-or-flexible-frame': fixedOrFlexibleFrame,
 	'inferred-service': inferredService,
 	'isolate-item-failure': isolateItemFailure,
 	'library-operation': libraryOperation,
-	'mcp-view-primitives': mcpViewPrimitives,
-	'mcp-view-region': mcpViewRegion,
 	'name-by-kind': nameByKind,
-	'native-first': nativeFirst,
 	'no-accumulating-copy': noAccumulatingCopy,
 	'no-barrel-module': noBarrelModule,
 	'no-boolean-parameter': noBooleanParameter,
@@ -79,7 +50,6 @@ export const RULES = {
 	'no-destructured-parameter': noDestructuredParameter,
 	'no-disable-comment': noDisableComment,
 	'no-floating-derived-type': noFloatingDerivedType,
-	'no-import-side-effects': noImportSideEffects,
 	'no-native-method-call': noNativeMethodCall,
 	'no-pass-through-name': noPassThroughName,
 	'no-property-alias': noPropertyAlias,
@@ -87,13 +57,11 @@ export const RULES = {
 	'no-reinvented-schema': noReinventedSchema,
 	'no-renamed-import': noRenamedImport,
 	'no-repeated-search': noRepeatedSearch,
-	'no-restricted-syntax': noRestrictedSyntax,
+
 	'no-stored-schema-operation': noStoredSchemaOperation,
 	'no-unknown-parameter': noUnknownParameter,
 	'no-unvalidated-json-decode': noUnvalidatedJsonDecode,
 	'no-wall-clock': noWallClock,
-	'one-failure-surface': oneFailureSurface,
-	'one-range': oneRange,
 	'option-early-return': optionEarlyReturn,
 	'recover-named-failures': recoverNamedFailures,
 	'retry-policy': retryPolicy,
@@ -101,15 +69,12 @@ export const RULES = {
 	'schema-type-pair': schemaTypePair,
 	'service-method-span': serviceMethodSpan,
 	'sort-keys': sortKeys,
-	'state-symbol': stateSymbol,
-	'state-words': stateWords,
 	'tag-choice': tagChoice,
 	'test-assertions': testAssertions,
 	'test-boundaries': testBoundaries,
 	'test-registration': testRegistration,
 	'test-synchronization': testSynchronization,
 	'time-as-datetime': timeAsDateTime,
-	'topic-file-name': topicFileName,
 	'typed-command-failure': typedCommandFailure,
 	'typed-id': typedId,
 	'typed-rpc-read-failure': typedRpcReadFailure,

@@ -5,7 +5,7 @@ export default defineConfig({
 		deps: {alwaysBundle: [/.*/u], neverBundle: [/^vite-plus(?:\/|$)/u], onlyBundle: false},
 		dts: {generator: 'oxc'},
 		// Node refuses to strip types under node_modules, so the published entries are built.
-		entry: ['src/lint.ts', 'src/main.cli.ts'],
+		entry: ['src/lint.ts'],
 		outputOptions: {entryFileNames: '[name].js'}
 	}
 })

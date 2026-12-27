@@ -94,7 +94,7 @@ function dateFormat(at: DateTime.DateTime, kind: DateKind) {
 		dateFormats,
 		MutableHashMap.get(key),
 		Option.getOrElse(() => {
-			// oxlint-disable-next-line @deslop/lint/no-restricted-syntax -- The one place a date format is built, so every view reads the same form.
+			// oxlint-disable-next-line repository/date-in-zone -- The one place a date format is built, so every view reads the same form.
 			const format = new Intl.DateTimeFormat('en-GB', {...DATE_KINDS[kind], timeZone: zone})
 			MutableHashMap.set(dateFormats, key, format)
 			return format

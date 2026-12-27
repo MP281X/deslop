@@ -1,0 +1,4 @@
+// file: apps/notes/src/notes/web.ts
+Effect.runFork(task) // reported
+// file: apps/notes/src/notes/web.ts
+pipe(layer, Layer.launch, Effect.runFork)

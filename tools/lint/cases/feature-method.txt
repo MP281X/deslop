@@ -1,0 +1,4 @@
+// file: apps/notes/src/notes/web.ts
+Rpc.make('watchNotes') // reported
+// file: apps/notes/src/notes/web.ts
+Rpc.make('notes.history')

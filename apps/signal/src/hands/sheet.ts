@@ -52,7 +52,7 @@ export class Sheet {
 		const seen = `${strength} ${ms}`
 		if (seen === this.seen) return
 		this.seen = seen
-		// oxlint-disable-next-line @deslop/lint/no-restricted-syntax -- A length of time for the browser, not for a reader.
+		// oxlint-disable-next-line repository/format-span -- A length of time for the browser, not for a reader.
 		this.canvas.style.transition = ms > 0 ? `opacity ${ms}ms ease-out` : 'none'
 		this.canvas.style.opacity = `${strength}`
 	}

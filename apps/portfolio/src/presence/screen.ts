@@ -123,7 +123,6 @@ class Person extends Schema.Class<Person, {readonly brand: unique symbol}>('port
 }
 
 export type PresenceModel = typeof PresenceModel.Type
-// oxlint-disable-next-line @deslop/lint/schema-class -- an Effect UI model is a plain struct that $.evolve copies field by field.
 export const PresenceModel = Schema.Struct({
 	color: Color,
 	commits: Schema.Array(CommitTrail),

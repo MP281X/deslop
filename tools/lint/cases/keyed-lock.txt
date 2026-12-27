@@ -1,0 +1,4 @@
+// file: apps/notes/src/notes/web.ts
+RcMap.make({lookup:()=>Semaphore.make(1)}) // reported
+// file: apps/notes/src/notes/web.ts
+RcMap.make({lookup:()=>Semaphore.make(4)})

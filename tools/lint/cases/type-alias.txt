@@ -1,0 +1,14 @@
+// file: apps/notes/src/notes/web.ts
+interface Mode {on:boolean} // reported
+// file: apps/notes/src/notes/web.ts
+type Mode = {on:boolean}
+// file: restated.ts
+import {Schema} from 'effect'
+
+export interface Mode { readonly on: boolean } // reported
+export const Mode = Schema.Literals(["on", "off"])
+// file: sample.ts
+import {Schema} from 'effect'
+
+export interface Title { readonly value: string } // reported
+export const Title = Schema.NonEmptyString

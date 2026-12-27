@@ -2,7 +2,7 @@ import {assert, it} from '@effect/vitest'
 
 import {Array, DateTime, Option, Schema, String, Struct} from 'effect'
 
-import {LogsRequest, TracesRequest} from './contract.ts'
+import {LogsWire, TracesWire} from './contract.ts'
 import {logsOf, spansOf as recordsOf} from './otlp.ts'
 import {sample} from './sampling.ts'
 
@@ -13,7 +13,7 @@ function spansOf(...args: Parameters<typeof recordsOf>) {
 }
 
 function exported(service: string, spans: readonly unknown[]) {
-	return Schema.decodeUnknownSync(TracesRequest)({
+	return Schema.decodeUnknownSync(TracesWire)({
 		resourceSpans: [
 			{resource: {attributes: [{key: 'service.name', value: {stringValue: service}}]}, scopeSpans: [{spans}]}
 		]
@@ -64,7 +64,7 @@ it('keeps no credential or person in a name or in the words of a structured log 
 		}
 	}
 	const logs = logsOf(
-		Schema.decodeSync(LogsRequest)({
+		Schema.decodeSync(LogsWire)({
 			resourceLogs: [{scopeLogs: [{logRecords: [{body, severityNumber: 9, timeUnixNano: '0'}]}]}]
 		}),
 		RECEIVED
@@ -153,7 +153,7 @@ it('drops a record it cannot read and keeps the rest of the export', () => {
 	const good = {severityNumber: 9, timeUnixNano: '0'}
 	const rows = spansOf(exported('trips', [span({parentSpanId: 'abc'}), span({name: 'kept'})]), RECEIVED)
 	assert.deepStrictEqual(Array.map(rows, Struct.get('name')), ['kept'])
-	const logs = Schema.decodeSync(LogsRequest)({
+	const logs = Schema.decodeSync(LogsWire)({
 		resourceLogs: [{scopeLogs: [{logRecords: [{...good, severityNumber: 25}, good]}]}]
 	})
 	assert.lengthOf(logsOf(logs, RECEIVED), 1)

@@ -26,8 +26,7 @@ export class FoundTrace extends Schema.Class<FoundTrace, {readonly brand: unique
 	...traceDetailFields
 }) {}
 
-// oxlint-disable-next-line @deslop/lint/schema-class -- SQL parameters built from tool input; encoding validates them once, a class would check them twice.
-export const LatencyQuery = Schema.Struct({
+export const LatencySqlParams = Schema.Struct({
 	// None for every app.
 	app: Schema.OptionFromNullOr(AppName),
 	cutoff: DateTimeUtcFromFiniteMillis,
@@ -102,9 +101,8 @@ export class ListRoutesParams extends Schema.Class<ListRoutesParams, {readonly b
 }) {}
 
 // One page of search_traces as the database answers it.
-// oxlint-disable-next-line @deslop/lint/schema-class -- SQL parameters built from tool input; encoding validates them once, a class would check them twice.
-export const TraceQuery = Schema.Struct({
-	...Struct.pick(LatencyQuery.fields, ['app', 'cutoff']),
+export const TraceSqlParams = Schema.Struct({
+	...Struct.pick(LatencySqlParams.fields, ['app', 'cutoff']),
 	errors: Schema.Boolean,
 	limit: Schema.Int,
 	offset: Schema.Int,
@@ -139,9 +137,8 @@ export class FindTracesParams extends Schema.Class<FindTracesParams, {readonly b
 }) {}
 
 // One page of search_logs as the database answers it.
-// oxlint-disable-next-line @deslop/lint/schema-class -- SQL parameters built from tool input; encoding validates them once, a class would check them twice.
-export const LogQuery = Schema.Struct({
-	...Struct.pick(LatencyQuery.fields, ['app', 'cutoff']),
+export const LogSqlParams = Schema.Struct({
+	...Struct.pick(LatencySqlParams.fields, ['app', 'cutoff']),
 	limit: Schema.Int,
 	minimum: Schema.OptionFromNullOr(Log.fields.severity),
 	offset: Schema.Int,

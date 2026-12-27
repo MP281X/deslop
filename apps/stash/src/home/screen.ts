@@ -54,7 +54,6 @@ type Saved = typeof Saved.Type
 export const Saved = Schema.Union([NoteTile, Refused])
 
 export type Model = typeof Model.Type
-// oxlint-disable-next-line @deslop/lint/schema-class -- an effect/ui Model, whose evolve updates drop a class prototype
 export const Model = Schema.Struct({
 	account: AsyncResult.Schema({error: AuthError, success: Account}),
 	// The delete waiting for its question to be answered.

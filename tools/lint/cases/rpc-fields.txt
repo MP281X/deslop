@@ -1,0 +1,4 @@
+// file: apps/notes/src/notes/web.ts
+Rpc.make('notes.read',{payload:Schema.Struct({id:Id})}) // reported
+// file: apps/notes/src/notes/web.ts
+Rpc.make('notes.read',{payload:{id:Id}})

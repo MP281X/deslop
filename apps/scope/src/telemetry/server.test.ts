@@ -12,7 +12,7 @@ import {SpanId, SpanLocator, TraceId} from './contract.ts'
 import {readIncidents, scopeNotices} from './notifications.ts'
 import {Telemetry} from './server.ts'
 
-import {LogsRequest, TracesRequest} from '#ingestion/contract.ts'
+import {LogsWire, TracesWire} from '#ingestion/contract.ts'
 import {Ingestion} from '#ingestion/server.ts'
 
 // Each test builds its own database, so no case sees another's rows or clock.
@@ -44,7 +44,7 @@ it.layer(layer)(test =>
 			const failed = '2222222222222222'
 			const resource = {attributes: [{key: 'service.name', value: {stringValue: '@deslop/stash-server'}}]}
 			yield* ingestion.ingestTraces(
-				yield* Schema.decodeEffect(TracesRequest)({
+				yield* Schema.decodeEffect(TracesWire)({
 					resourceSpans: [
 						{
 							resource,
@@ -94,7 +94,7 @@ it.layer(layer)(test =>
 				'identified'
 			)
 			yield* ingestion.ingestLogs(
-				yield* Schema.decodeEffect(LogsRequest)({
+				yield* Schema.decodeEffect(LogsWire)({
 					resourceLogs: [
 						{
 							resource,
@@ -163,7 +163,7 @@ it.layer(layer)(test =>
 				traceId: String.padStart(Number.increment(index).toString(16), 32, '0')
 			}))
 			yield* ingestion.ingestTraces(
-				yield* Schema.decodeEffect(TracesRequest)({
+				yield* Schema.decodeEffect(TracesWire)({
 					resourceSpans: Array.map([0, 1], group => ({
 						resource: {
 							attributes: [
@@ -208,7 +208,7 @@ it.layer(layer)(test =>
 		Effect.fnUntraced(function* () {
 			const services = ['@deslop/trips-ios', 'gateway-ios', 'stash-server', 'dualos-api', '@deslop/trips-offline-ios']
 			yield* (yield* Ingestion).ingestTraces(
-				yield* Schema.decodeEffect(TracesRequest)({
+				yield* Schema.decodeEffect(TracesWire)({
 					resourceSpans: Array.map(services, (service, index) => ({
 						resource: {attributes: [{key: 'service.name', value: {stringValue: service}}]},
 						scopeSpans: [{spans: [minuteRun(0, 'Read', 0, index)]}]
@@ -226,7 +226,7 @@ it.layer(layer)(test =>
 
 const slowFailures = Effect.fnUntraced(function* (minute: number, offset: number) {
 	const start = minute * 60_000
-	return yield* Schema.decodeEffect(TracesRequest)({
+	return yield* Schema.decodeEffect(TracesWire)({
 		resourceSpans: [
 			{
 				resource: {attributes: [{key: 'service.name', value: {stringValue: '@deslop/stash-server'}}]},
@@ -289,7 +289,7 @@ it.layer(layer)(test =>
 // Failed runs of one route of Stash, each starting at its millisecond.
 const failuresAt = Effect.fnUntraced(function* (name: string, starts: readonly number[]) {
 	yield* (yield* Ingestion).ingestTraces(
-		yield* Schema.decodeEffect(TracesRequest)({
+		yield* Schema.decodeEffect(TracesWire)({
 			resourceSpans: [
 				{
 					resource: {attributes: [{key: 'service.name', value: {stringValue: '@deslop/stash-server'}}]},
@@ -373,7 +373,7 @@ const stepsRun = Effect.fnUntraced(function* (
 	}
 ) {
 	yield* (yield* Ingestion).ingestTraces(
-		yield* Schema.decodeEffect(TracesRequest)({
+		yield* Schema.decodeEffect(TracesWire)({
 			resourceSpans: [
 				{
 					resource: {
@@ -608,7 +608,7 @@ it.layer(layer)(test =>
 			const ingestion = yield* Ingestion
 			yield* TestClock.setTime(70 * 60_000)
 			yield* ingestion.ingestTraces(
-				yield* Schema.decodeEffect(TracesRequest)({
+				yield* Schema.decodeEffect(TracesWire)({
 					resourceSpans: [
 						{
 							resource: {attributes: [{key: 'service.name', value: {stringValue: '@deslop/stash-server'}}]},
@@ -652,7 +652,7 @@ it.layer(layer)(test =>
 				{...minuteRun(90, 'sparse', 0, 31), endTimeUnixNano: '5430000000000'}
 			]
 			yield* ingestion.ingestTraces(
-				yield* Schema.decodeEffect(TracesRequest)({
+				yield* Schema.decodeEffect(TracesWire)({
 					resourceSpans: [
 						{
 							resource: {attributes: [{key: 'service.name', value: {stringValue: '@deslop/stash-server'}}]},

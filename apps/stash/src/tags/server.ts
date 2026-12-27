@@ -27,10 +27,8 @@ import {NotesError, Organization, TagSymbol} from '#notes/contract.ts'
 import type {NoteId, Picture, Rule, Tag} from '#notes/contract.ts'
 import type {Linked} from '#sources/document.ts'
 
-// oxlint-disable-next-line @deslop/lint/schema-class -- a provider answer: a class root makes structured output repeat the schema under $defs in every request
 export const Chosen = Schema.Struct({links: Schema.Array(Schema.Int)})
 
-// oxlint-disable-next-line @deslop/lint/schema-class -- a provider answer: a class root makes structured output repeat the schema under $defs in every request
 export const Ordered = Schema.Struct({
 	headings: Schema.Array(Schema.Struct({heading: Schema.NonEmptyString, rules: Schema.Array(Schema.Int)}))
 })

@@ -15,8 +15,7 @@
 	],
 	"type": "module",
 	"sideEffects": [
-		"./src/main.cli.ts",
-		"./dist/main.cli.js"
+		"./src/main.cli.ts"
 	],
 	"imports": {
 		"#*": "./src/*"
@@ -26,9 +25,7 @@
 		"./tsconfig.json": "./tsconfig.json"
 	},
 	"publishConfig": {
-		"bin": {
-			"deslop-lint": "dist/main.cli.js"
-		},
+		"bin": {},
 		"access": "public"
 	},
 	"scripts": {

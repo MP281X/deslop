@@ -1,5 +1,7 @@
 import {Array, pipe} from 'effect'
 
+import {rule} from '#lib/rule.ts'
+
 const SECRET_FIELD = 'Property[key.name=/(?:token|secret|password|verifier|session)$/i]'
 const RAW_STRING = 'MemberExpression[object.name="Schema"][property.name=/String$/]'
 
@@ -141,122 +143,95 @@ export const restrictedImports = {
 			name: '@effect/platform-node/Undici'
 		}
 	],
-	patterns: [
-		{group: ['@*/*/src', '@*/*/src/**'], message: 'Use public package exports.'},
-		// Components' Expo UI adapter is the one module that speaks Expo UI's wire format.
-		{
-			group: ['@expo/ui', '@expo/ui/**', '@deslop/components/native/expo-ui'],
-			message:
-				'Draw SwiftUI with the views in @deslop/components/native/swift-ui and the Modifier union in @deslop/components/native/modifiers.'
-		},
-		// The root exports React Native's public API; a Libraries path is for a module it does not export, each typed in a react-native.d.ts.
-		{
-			group: [
-				'react-native/Libraries/**',
-				'!react-native/Libraries/Components/Clipboard/Clipboard',
-				'!react-native/Libraries/WebSocket/WebSocket'
-			],
-			message: "Import React Native's public API from 'react-native'."
-		}
-	]
+	patterns: [{group: ['@*/*/src', '@*/*/src/**'], message: 'Use public package exports.'}]
 }
 
-// An app draws with @deslop/components and mounts through it; Effect UI's components, commands and routing stay open.
-export const appUiImports = {
-	paths: [
+export const SYNTAX = {
+	'actionable-message': rule([
 		{
-			allowImportNames: ['HtmlFiles'],
-			message: 'Type a web view with WebHost and mount it with mountWeb from @deslop/components/web/page.',
-			name: 'effect/ui/html'
-		},
-		{
-			message: "React Native's setup runs once in @deslop/components/native/app when the phone imports registerPhone.",
-			name: 'react-native/setup-env'
+			message: 'Keep the cause for diagnostics and give this boundary its own actionable message.',
+			selector:
+				'CallExpression[callee.property.name=/^(make|json|jsonUnsafe|mapError|catch|catchTag|catchTags|catchCause|catchIf)$/] Property[key.name="message"] MemberExpression[property.name="message"], NewExpression[callee.name=/Error$/] MemberExpression[property.name="message"]'
 		}
-	],
-	patterns: [
+	]),
+	'const-bindings': rule([
 		{
-			group: ['effect/ui/html/*', 'effect/ui/kit', 'effect/ui/kit/*', '@effect/ui-native', '@effect/ui-native/**'],
 			message:
-				'Type an iPhone view with PhoneHost or Content and register it with registerPhone from @deslop/components/native/app.'
+				'Use const with Effect combinators (Array.map, filterMap, mapAccum), or MutableRef.make for genuine local mutation.',
+			selector: 'VariableDeclaration[kind="let"]'
 		}
-	]
+	]),
+	'exhaustive-match': rule([
+		{
+			message: 'Decide with Match.value(x).pipe(Match.when(…), Match.exhaustive) instead of switch.',
+			selector: 'SwitchStatement:not([discriminant.property.name="_tag"])'
+		}
+	]),
+	'force-kill-after': rule([
+		{
+			// The spawner sends SIGTERM on interrupt or timeout, then waits for exit with no bound.
+			message:
+				"Name forceKillAfter in the command's options, such as `forceKillAfter: '5 seconds'`, so a child that ignores SIGTERM cannot hold its scope open forever.",
+			selector:
+				'CallExpression[callee.object.name="ChildProcess"][callee.property.name="make"]:not(:has(Property[key.name="forceKillAfter"])), TaggedTemplateExpression[tag.object.name="ChildProcess"][tag.property.name="make"]'
+		}
+	]),
+	'launch-layer': rule([
+		{
+			message: RUN_MESSAGE,
+			selector:
+				'MemberExpression[object.name="Effect"][property.name="runFork"]:not(MemberExpression[object.name="Layer"][property.name="launch"] + MemberExpression)'
+		}
+	]),
+	'match-tags': rule([
+		{
+			message: 'Decide a tagged union with an exhaustive Match.valueTags or Match.tagsExhaustive.',
+			selector: 'SwitchStatement[discriminant.property.name="_tag"]'
+		}
+	]),
+	'nested-switch-map': rule([
+		{
+			// The outer one ends its inner stream at once, but a later one ends its own only when something new reaches it.
+			message:
+				'Nest the later Stream.switchMap in the stream the first one returns, so a switch to an empty or waiting stream also ends the work started downstream.',
+			selector:
+				':matches(CallExpression[callee.name=/^(?:flow|pipe)$/], CallExpression[callee.property.name="pipe"]) > CallExpression.arguments[callee.object.name="Stream"][callee.property.name="switchMap"] ~ CallExpression.arguments[callee.object.name="Stream"][callee.property.name="switchMap"]'
+		}
+	]),
+	'redacted-secret': rule([
+		{
+			message:
+				'Decode a token, secret, password, verifier or session secret with Schema.RedactedFromValue, so it never prints in a log, a span or an error.',
+			// A raw string field, directly or inside an Option schema.
+			selector: `${SECRET_FIELD} > ${RAW_STRING}.value, ${SECRET_FIELD} > CallExpression.value[callee.object.name="Schema"][callee.property.name=/^Option/] > ${RAW_STRING}.arguments`
+		}
+	]),
+	'rpc-fields': rule([
+		{
+			message: "Pass an RPC's payload fields directly: Rpc.make('notes.read', {payload: {id: NoteId}}).",
+			selector:
+				'CallExpression[callee.object.name="Rpc"][callee.property.name="make"] > ObjectExpression > Property[key.name="payload"] > CallExpression.value[callee.object.name="Schema"][callee.property.name="Struct"]'
+		}
+	]),
+	'schema-literal': rule([
+		{
+			message: "Use Schema.Literal('value') for a single literal.",
+			selector:
+				'CallExpression[callee.object.name="Schema"][callee.property.name="Literals"] > ArrayExpression.arguments[elements.length=1]'
+		}
+	]),
+	'type-alias': rule([
+		{
+			// A module augmentation is the one place an interface belongs: TypeScript merges declarations only into interfaces.
+			message: 'Declare a type, not an interface.',
+			selector: 'TSInterfaceDeclaration:not(TSModuleDeclaration TSInterfaceDeclaration)'
+		}
+	]),
+	'typed-error-mapper': rule([
+		{
+			message: 'Keep the source error typed; do not widen an error mapper to unknown.',
+			selector:
+				'CallExpression[callee.property.name="mapError"] > ArrowFunctionExpression > Identifier[typeAnnotation.typeAnnotation.type="TSUnknownKeyword"]'
+		}
+	])
 }
-
-export const restrictedSyntax = [
-	{
-		message: "Use Schema.Literal('value') for a single literal.",
-		selector:
-			'CallExpression[callee.object.name="Schema"][callee.property.name="Literals"] > ArrayExpression.arguments[elements.length=1]'
-	},
-	{
-		message: "Pass an RPC's payload fields directly: Rpc.make('notes.read', {payload: {id: NoteId}}).",
-		selector:
-			'CallExpression[callee.object.name="Rpc"][callee.property.name="make"] > ObjectExpression > Property[key.name="payload"] > CallExpression.value[callee.object.name="Schema"][callee.property.name="Struct"]'
-	},
-	{
-		message: 'Keep the source error typed; do not widen an error mapper to unknown.',
-		selector:
-			'CallExpression[callee.property.name="mapError"] > ArrowFunctionExpression > Identifier[typeAnnotation.typeAnnotation.type="TSUnknownKeyword"]'
-	},
-	{
-		message: 'Keep the cause for diagnostics and give this boundary its own actionable message.',
-		selector:
-			'CallExpression[callee.property.name=/^(make|json|jsonUnsafe|mapError|catch|catchTag|catchTags|catchCause|catchIf)$/] Property[key.name="message"] MemberExpression[property.name="message"], NewExpression[callee.name=/Error$/] MemberExpression[property.name="message"]'
-	},
-	{
-		message:
-			'Use const with Effect combinators (Array.map, filterMap, mapAccum), or MutableRef.make for genuine local mutation.',
-		selector: 'VariableDeclaration[kind="let"]'
-	},
-	{
-		message: RUN_MESSAGE,
-		selector:
-			'MemberExpression[object.name="Effect"][property.name="runFork"]:not(MemberExpression[object.name="Layer"][property.name="launch"] + MemberExpression)'
-	},
-	{
-		message: 'Decide a tagged union with an exhaustive Match.valueTags or Match.tagsExhaustive.',
-		selector: 'SwitchStatement[discriminant.property.name="_tag"]'
-	},
-	{
-		message: 'Decide with Match.value(x).pipe(Match.when(…), Match.exhaustive) instead of switch.',
-		selector: 'SwitchStatement:not([discriminant.property.name="_tag"])'
-	},
-	{
-		// A module augmentation is the one place an interface belongs: TypeScript merges declarations only into interfaces.
-		message: 'Declare a type, not an interface.',
-		selector: 'TSInterfaceDeclaration:not(TSModuleDeclaration TSInterfaceDeclaration)'
-	},
-	{
-		message:
-			'Decode a token, secret, password, verifier or session secret with Schema.RedactedFromValue, so it never prints in a log, a span or an error.',
-		// A raw string field, directly or inside an Option schema.
-		selector: `${SECRET_FIELD} > ${RAW_STRING}.value, ${SECRET_FIELD} > CallExpression.value[callee.object.name="Schema"][callee.property.name=/^Option/] > ${RAW_STRING}.arguments`
-	},
-	{
-		// The outer one ends its inner stream at once, but a later one ends its own only when something new reaches it.
-		message:
-			'Nest the later Stream.switchMap in the stream the first one returns, so a switch to an empty or waiting stream also ends the work started downstream.',
-		selector:
-			':matches(CallExpression[callee.name=/^(?:flow|pipe)$/], CallExpression[callee.property.name="pipe"]) > CallExpression.arguments[callee.object.name="Stream"][callee.property.name="switchMap"] ~ CallExpression.arguments[callee.object.name="Stream"][callee.property.name="switchMap"]'
-	},
-	{
-		// Providing a client, as a stand-in or a shell does, is not fetching with it.
-		message:
-			'Fetch with fetchDecoded from @deslop/runtime/shared/fetch: one deadline covers the request, its status and its body, and only the decoded value leaves it.',
-		selector:
-			'MemberExpression[object.name="HttpClient"][property.name="HttpClient"]:not(CallExpression[callee.property.name=/^(?:effect|get|mock|provideService|provideServiceEffect|succeed|updateService)$/] > *), MemberExpression[object.name="HttpClient"][property.name=/^(?:get|post|put|patch|del|head|options|execute)$/]'
-	},
-	{
-		// The spawner sends SIGTERM on interrupt or timeout, then waits for exit with no bound.
-		message:
-			"Name forceKillAfter in the command's options, such as `forceKillAfter: '5 seconds'`, so a child that ignores SIGTERM cannot hold its scope open forever.",
-		selector:
-			'CallExpression[callee.object.name="ChildProcess"][callee.property.name="make"]:not(:has(Property[key.name="forceKillAfter"])), TaggedTemplateExpression[tag.object.name="ChildProcess"][tag.property.name="make"]'
-	},
-	{
-		message: "Pair the app's live reads with deviceView so its home screen can open from a saved copy.",
-		selector:
-			'Program:has(CallExpression[callee.property.name="stream"][arguments.0.name="Client"]):not(:has(CallExpression[callee.name="deviceView"], CallExpression[callee.property.name=/^(?:snapshot|withCopy)$/]))'
-	}
-]

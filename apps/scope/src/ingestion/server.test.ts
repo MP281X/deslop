@@ -4,11 +4,10 @@ import {assert, it} from '@effect/vitest'
 import {Number, Array, DateTime, Duration, Effect, Layer, Option, Schema, String, Struct} from 'effect'
 
 import {Reactivity} from 'effect/reactivity'
-// oxlint-disable-next-line @deslop/lint/test-boundaries -- a clean-up says nothing of what it left, so its tests count the rows.
 import {SqlClient} from 'effect/sql'
 import {TestClock} from 'effect/testing'
 
-import {TracesRequest} from './contract.ts'
+import {TracesWire} from './contract.ts'
 import {Ingestion} from './server.ts'
 import {REMOVED_SPANS} from './storage.ts'
 
@@ -21,7 +20,7 @@ import {Telemetry} from '#telemetry/server.ts'
 const FAST_NS = 86_400_000_000_000n
 const OWN_ID = '0000000000000001'
 
-const TRACES = Schema.decodeSync(TracesRequest)({
+const TRACES = Schema.decodeSync(TracesWire)({
 	resourceSpans: [
 		{
 			resource: {attributes: [{key: 'service.name', value: {stringValue: '@deslop/stash-server'}}]},
@@ -61,7 +60,7 @@ function daysAgo(days: number) {
 }
 
 function serverExport(service: string, spans: readonly unknown[]) {
-	return Schema.decodeUnknownEffect(TracesRequest)({
+	return Schema.decodeUnknownEffect(TracesWire)({
 		resourceSpans: [
 			{resource: {attributes: [{key: 'service.name', value: {stringValue: service}}]}, scopeSpans: [{spans}]}
 		]

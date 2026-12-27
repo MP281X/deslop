@@ -40,7 +40,6 @@ export class ReaderSize extends Schema.Class<ReaderSize, {readonly brand: unique
 
 // The screen's model. The shell owns the clock and the sign-in.
 export type Model = typeof Model.Type
-// oxlint-disable-next-line @deslop/lint/schema-class -- UiStruct.evolve rebuilds changed models as plain objects without a prototype
 export const Model = Schema.Struct({
 	account: AccountRead.pipe(Schema.withConstructorDefault(Effect.succeed(AsyncResult.initial()))),
 	// How often each page's file failed to decode, so its next download waits longer.

@@ -1,0 +1,4 @@
+// file: apps/notes/src/notes/web.ts
+SqlSchema.findById(options) // reported
+// file: apps/notes/src/notes/web.ts
+SqlSchema.findOneOption(options)

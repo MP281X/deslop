@@ -1,6 +1,5 @@
-import {Array, Option, Predicate, Schema, String, Struct, pipe} from 'effect'
+import {Array, Option, Predicate, String, Struct, pipe} from 'effect'
 
-import {defineRule} from 'vite-plus/lint/plugins'
 import type {Context, ESTree} from 'vite-plus/lint/plugins'
 
 import {
@@ -16,7 +15,7 @@ import {
 	resolve,
 	variableOf
 } from '#lib/node.ts'
-import {APP, rule, visitorOf, visitRule} from '#lib/rule.ts'
+import {APP, rule, visitRule} from '#lib/rule.ts'
 import {APP_FOLDER, ENTRY_POINT} from '#lib/side-effects.ts'
 
 const SIDE_EFFECT = 'Move this initialization into the entry point so importing the module runs no work.'
@@ -222,15 +221,3 @@ export const noImportSideEffects = rule([
 		}
 	}
 ])
-
-// ESLint's no-restricted-syntax, which Oxlint lacks: each option reports the nodes its selector matches with its message.
-export const noRestrictedSyntax = defineRule({
-	create: context =>
-		pipe(
-			context.options,
-			// oxlint-disable-next-line effecttsgo/schema-sync -- Oxlint requires the visitor synchronously, and only the preset's own tables reach these options.
-			Schema.decodeUnknownSync(Schema.Array(Schema.Struct({message: Schema.String, selector: Schema.String}))),
-			findings => visitorOf(context, findings)
-		),
-	meta: {schema: {type: 'array'}, type: 'problem'}
-})

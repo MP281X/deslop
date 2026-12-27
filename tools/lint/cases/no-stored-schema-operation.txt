@@ -2,7 +2,9 @@
 import {Schema} from 'effect'
 
 const decodeTitle = Schema.decodeUnknownEffect(Schema.String) // reported
-// file: invalid.ts
+// file: sample.ts
+const decode = Schema.decodeUnknownSync(Schema.String)
+// file: invalid.test.ts
 import {Array, Schema} from 'effect'
 
 const decode =Schema.decodeUnknownSync(Schema.String) // reported

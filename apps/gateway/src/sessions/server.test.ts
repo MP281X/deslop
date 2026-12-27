@@ -18,7 +18,6 @@ import {
 } from 'effect'
 
 import {Headers} from 'effect/http'
-// oxlint-disable-next-line @deslop/lint/test-boundaries -- a session ages thirty days in its row, since the clock would run every minute between.
 import {SqlClient} from 'effect/sql'
 import {TestClock} from 'effect/testing'
 
