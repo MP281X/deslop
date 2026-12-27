@@ -17,6 +17,17 @@
 			text-size-adjust: 100%;
 			touch-action: pan-x pan-y;
 		}
+		/* T3 uses the taller neighboring measurement. Match both to the phone. */
+		@media (width: 375px), (width: 430px) {
+			html {
+				width: 426px;
+			}
+		}
+		@media (width: 520px), (width: 640px) {
+			html {
+				width: 629px;
+			}
+		}
 		body {
 			--agent: var(--success);
 			--agent-line: color-mix(in srgb, var(--agent) 45%, var(--background));
