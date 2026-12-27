@@ -166,7 +166,7 @@ export function partsOf(
 	)
 }
 
-export function isToday(call: AiHour) {
+export function inLastDay(call: AiHour) {
 	return call.ago < HOURS
 }
 
@@ -196,7 +196,7 @@ export function dayOf(
 			calls: found
 		}))
 	)
-	const [today, earlier] = Array.partition(
+	const [day, earlier] = Array.partition(
 		used,
 		Filter.fromPredicate(hour => hour.ago < HOURS)
 	)
@@ -208,7 +208,7 @@ export function dayOf(
 	)
 	const byHour = Array.makeBy(HOURS, at => {
 		const ago = Number.decrement(HOURS) - at
-		return {ago, found: Array.findFirst(today, hour => hour.ago === ago)}
+		return {ago, found: Array.findFirst(day, hour => hour.ago === ago)}
 	})
 	const peakAt = Hour.peakIndex(Array.map(byHour, entry => Option.map(entry.found, Struct.get('amount'))))
 	return {

@@ -4,7 +4,7 @@ import WidgetKit
 // The day's calls stream through the gate in the order they came, the newest nearest. A busier hour has more of them.
 @main struct GatewayWidget: Widget {
   var body: some WidgetConfiguration {
-    homeWidget("What the AI calls cost today.") { (scene: FigureScene, _) in
+    homeWidget("What the AI calls cost in the last 24h.") { (scene: FigureScene, _) in
       FigureView(scene: scene) {
         ZStack {
           Calls(beats: scene.beats, behind: true)

@@ -11,9 +11,9 @@ export class CookieSession extends Model.Class<CookieSession>('CookieSession')({
 	address: Model.FieldOption(Schema.String),
 	browser: Schema.String,
 	createdAt: Schema.DateTimeUtcFromMillis,
+	expiresAt: Schema.DateTimeUtcFromMillis,
 	id: SessionId,
 	lastActivityAt: Model.FieldOption(Schema.DateTimeUtcFromMillis),
-	lastSeenAt: Schema.DateTimeUtcFromMillis,
 	// The GitHub login it signed in with.
 	name: Schema.String,
 	// The GitHub account it signed in with: only the owner's opens anything.
