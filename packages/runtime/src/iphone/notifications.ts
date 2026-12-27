@@ -1,11 +1,11 @@
+import {AppState} from '@effect/ui-native/kit'
+
 import {Effect, Function, Option, Queue, Redacted, Schema, Stream, String, Struct} from 'effect'
 
 import {FetchHttpClient, HttpClientRequest, HttpClientResponse} from 'effect/http'
 import type {Headers} from 'effect/http'
 import {requireNativeModule} from 'expo'
 import {fetch} from 'expo/fetch'
-import {AppState} from 'react-native'
-import type {AppStateStatus} from 'react-native'
 
 import {registerTokens, untilAnswered} from '#client/push.ts'
 import {ApnsError} from '#shared/apns.ts'
@@ -19,20 +19,10 @@ declare type DeviceModule = {
 	register: () => PromiseLike<void>
 }
 
-function stopListening(listener: {remove: () => void}) {
-	return Effect.sync(() => listener.remove())
-}
-
-export function turned(to: AppStateStatus) {
-	return Stream.callback<void>(queue =>
-		Effect.acquireRelease(
-			Effect.sync(() =>
-				AppState.addEventListener('change', state => {
-					if (state === to) Queue.offerUnsafe(queue, undefined)
-				})
-			),
-			stopListening
-		)
+export function turned(to: AppState.State) {
+	return AppState.changes.pipe(
+		Stream.filter(state => state === to),
+		Stream.as(undefined)
 	)
 }
 
@@ -50,7 +40,7 @@ const alertTokens = Effect.fnUntraced(function* () {
 				Queue.offerUnsafe(queue, event)
 			})
 		),
-		stopListening
+		listener => Effect.sync(listener.remove.bind(listener))
 	)
 	yield* Effect.ignore(
 		Effect.tryPromise({
