@@ -1,3 +1,5 @@
+import {AppState} from '@effect/ui-native/kit'
+
 import {
 	Clock,
 	Context,
@@ -12,15 +14,16 @@ import {
 	Option,
 	Predicate,
 	Record,
+	Stream,
 	Struct
 } from 'effect'
 
 import {FetchHttpClient} from 'effect/http'
 import {Atom} from 'effect/reactivity'
 import {requireNativeModule} from 'expo'
-import {AppState} from 'react-native'
 
 import {LaunchShown, LaunchSink} from '#client/launch.ts'
+import {noteLeaving} from '#iphone/notifications.ts'
 import {layerOtlp, otlpDrain} from '#shared/otlp.ts'
 import {RUNTIME_PATH} from '#shared/schema.ts'
 import {FirstValueSink, clientTelemetry} from '#shared/telemetry.ts'
@@ -51,14 +54,7 @@ const layerLaunch = Layer.effect(
 			Effect.map(Option.fromNullishOr),
 			Effect.forkScoped
 		)
-		yield* Effect.acquireRelease(
-			Effect.sync(() =>
-				AppState.addEventListener('change', state => {
-					if (state === 'background') MutableRef.set(over, true)
-				})
-			),
-			subscription => Effect.sync(() => subscription.remove())
-		)
+		yield* noteLeaving(over)
 		return Effect.fnUntraced(function* (shown: LaunchShown) {
 			// What comes after a sign-in or a refusal was not waited for by the launch alone.
 			if (LaunchShown.isAnyOf(['Problem'])(shown)) {
@@ -131,12 +127,12 @@ export function layerIPhoneTelemetry(app: string, appOrigin: string) {
 			config: new URL(RUNTIME_PATH, appOrigin).href,
 			exporter: Effect.succeed({layerOtlp, otlpDrain}),
 			layerFetch: Layer.empty,
-			onLeave: flush => {
-				const subscription = AppState.addEventListener('change', state => {
-					if (state !== 'active') flush()
-				})
-				return () => subscription.remove()
-			},
+			onLeave: flush =>
+				AppState.changes.pipe(
+					Stream.filter(state => state !== 'active'),
+					Stream.runForEach(() => Effect.sync(flush)),
+					Effect.forkScoped
+				),
 			runtime: 'mobile',
 			service: `${app}-ios`
 		})

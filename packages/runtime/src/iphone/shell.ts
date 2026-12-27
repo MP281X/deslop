@@ -1,23 +1,24 @@
+import {Native} from '@effect/ui-native'
+import {AppState} from '@effect/ui-native/kit'
+
 import {Context, Effect, Fiber, Layer, MutableRef, Option, Predicate, Stream, String, pipe} from 'effect'
 
 import {FetchHttpClient} from 'effect/http'
 import {AsyncResult, Atom} from 'effect/reactivity'
-import {Router} from 'effect/ui'
+import {Query, Router} from 'effect/ui'
 import {requireNativeModule} from 'expo'
 import {AFTER_FIRST_UNLOCK_THIS_DEVICE_ONLY, deleteItemAsync, getItemAsync, setItemAsync} from 'expo-secure-store'
 import {openAuthSessionAsync} from 'expo-web-browser'
 import {fetch} from 'expo/fetch'
-import {AppState} from 'react-native'
 import WebSocket from 'react-native/Libraries/WebSocket/WebSocket'
 
 import {iphoneRouter} from '@deslop/components/native/router'
 
-import {onWake} from '#client/connection.ts'
 import {layerSocketProtocol} from '#client/protocol.ts'
 import {Shell, layerShell} from '#client/shell.ts'
 import {SnapshotError} from '#client/snapshot.ts'
 import type {SnapshotEntry, SnapshotStorage} from '#client/snapshot.ts'
-import {registerNotifications, turned} from '#iphone/notifications.ts'
+import {noteLeaving, registerNotifications, turned} from '#iphone/notifications.ts'
 import type {ActivityTokens} from '#iphone/notifications.ts'
 import {iphoneSession} from '#iphone/session.ts'
 import type {IPhoneSessionStore} from '#iphone/session.ts'
@@ -68,21 +69,29 @@ export function keychainSession(key = 'auth.session', identity: {readonly keycha
 }
 
 // An app wakes when it comes back from the background, not from Control Centre, and when its network changes in front.
-function phoneWakes(wake: () => void) {
+const phoneWakes = Effect.fnUntraced(function* (wake: () => void) {
 	// iOS may have started it there, to take a share's answer.
-	const left = MutableRef.make(AppState.currentState === 'background')
-	const shown = AppState.addEventListener('change', state => {
-		if (state === 'background') MutableRef.set(left, true)
-		if (state === 'active' && MutableRef.getAndSet(left, false)) wake()
-	})
-	const reconnected = device.addListener('reconnected', () => {
-		if (AppState.currentState !== 'background') wake()
-	})
-	return () => {
-		shown.remove()
-		reconnected.remove()
-	}
-}
+	const left = MutableRef.make((yield* AppState.get) === 'background')
+	yield* noteLeaving(left)
+	// A stream would tell of the return only after the event, when others may have asked on the dead connection.
+	const visibility = yield* Query.Visibility
+	yield* Effect.acquireRelease(
+		Effect.sync(() =>
+			visibility.subscribe(active => {
+				if (active && MutableRef.getAndSet(left, false)) wake()
+			})
+		),
+		stop => Effect.sync(stop)
+	)
+	yield* Effect.acquireRelease(
+		Effect.sync(() =>
+			device.addListener('reconnected', () => {
+				if (!MutableRef.get(left)) wake()
+			})
+		),
+		reconnected => Effect.sync(() => reconnected.remove())
+	)
+})
 
 declare type NotificationEvents = {
 	addListener: (event: 'open', listener: (event: {path: string}) => void) => {remove: () => void}
@@ -148,7 +157,7 @@ export function layerIPhoneShell<Routes extends Router.Routes>(options: {
 				return Option.exists(options.route.parse(url), reopens) ? keepPlace(`${LEFT}${url}`) : storage.remove('place')
 			})
 			// A newer version may start while the app is away, and has just read the place it was left at.
-			yield* Stream.make(AppState.currentState).pipe(
+			yield* Stream.fromEffect(AppState.get).pipe(
 				Stream.filter(state => state === 'background'),
 				Stream.concat(turned('background')),
 				Stream.map(() => left),
@@ -176,6 +185,12 @@ export function layerIPhoneShell<Routes extends Router.Routes>(options: {
 			const copy = yield* askEarly(storage.read('copy'))
 			const signedIn = yield* askEarly(session.hasSession)
 			const telemetry = yield* Layer.build(layerIPhoneTelemetry(options.name, origins.appOrigin))
+			// The connection and the reads open in the atoms' own runtime, where without these no return would be heard.
+			const foreground = Layer.provideMerge(
+				AppState.layerVisibility,
+				Layer.succeed(Native.Device, yield* Native.Device)
+			)
+			yield* Effect.sync(() => Atom.runtime.addGlobalLayer(foreground))
 			// The Home Screen widget empties once the key comes or goes.
 			const reload = Effect.ignore(
 				kept(() => device.reloadWidgets()),
@@ -210,7 +225,7 @@ export function layerIPhoneShell<Routes extends Router.Routes>(options: {
 					Layer.effectDiscard(
 						Effect.gen(function* () {
 							const account = yield* Shell
-							yield* onWake(phoneWakes, account.retry)
+							yield* phoneWakes(account.retry)
 							const activities = Option.fromUndefinedOr(options.liveActivities)
 							if (options.notifications === true || Option.isSome(activities)) {
 								yield* Atom.toStream(
@@ -260,7 +275,7 @@ export function layerIPhoneShell<Routes extends Router.Routes>(options: {
 						})
 					)
 				),
-				Layer.succeedContext(telemetry)
+				Layer.merge(Layer.succeedContext(telemetry), foreground)
 			)
 		})
 	)

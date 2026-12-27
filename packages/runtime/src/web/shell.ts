@@ -4,7 +4,6 @@ import {FetchHttpClient} from 'effect/http'
 import {Atom} from 'effect/reactivity'
 import type {AtomRegistry} from 'effect/reactivity'
 
-import {onWake} from '#client/connection.ts'
 import {Shell, layerShell} from '#client/shell.ts'
 import {FirstValueSink} from '#shared/telemetry.ts'
 import {enableOfflineShell, pageSession, pageWakes} from '#web/client.ts'
@@ -60,7 +59,7 @@ export function layerWebShell(
 						{signal}
 					)
 					addEventListener('offline', account.recheck, {signal})
-					yield* onWake(pageWakes, account.retry)
+					yield* pageWakes(account.retry)
 				})
 			).pipe(Layer.provideMerge(shell), Layer.provide(FetchHttpClient.layer))
 		})
