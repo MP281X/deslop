@@ -140,7 +140,7 @@ struct ShareAnswer: Codable {
 
   let message: String
   // The soonest first; none while it is not in Trips.
-  var rides: [Ride] = []
+  let rides: [Ride]?
   // 0 when no answer from the configured server arrived.
   let status: Int
 
@@ -149,7 +149,7 @@ struct ShareAnswer: Codable {
     status = http?.statusCode ?? 0
     struct Refusal: Decodable { let message: String }
     struct Saved: Decodable { let rides: [Ride] }
-    if let saved = try? JSONDecoder().decode(Saved.self, from: data) { rides = saved.rides }
+    rides = error == nil ? (try? JSONDecoder().decode(Saved.self, from: data))?.rides : nil
     if let error {
       message = error.localizedDescription
     } else if http == nil {
@@ -178,7 +178,7 @@ struct ShareAnswer: Codable {
     try? JSONDecoder().decode(ShareAnswer.self, from: Data(contentsOf: file(for: body)))
   }
 
-  var accepted: Bool { (200..<300).contains(status) }
+  var accepted: Bool { (200..<300).contains(status) && rides != nil }
 
   // Why it is not in Trips, in the alert and in Trips alike.
   var cause: String {

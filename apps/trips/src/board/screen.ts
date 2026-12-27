@@ -13,7 +13,7 @@ import type {Account} from '@deslop/runtime/shared/schema'
 
 import {RpcContracts} from '#contracts.ts'
 
-import type {RunningActivities} from '#activities/contract.ts'
+import type {ActivitySnapshot} from '#activities/contract.ts'
 import {TripsRoute} from '#itinerary/contract.ts'
 import type {PushBundle} from '#push/contract.ts'
 import {restoreActivities} from '#push/screen.ts'
@@ -48,7 +48,7 @@ export class Handset extends Context.Service<
 		// Refreshes the Live Activities of this app's bundle and restarts any iOS dropped.
 		readonly restoreActivities: Option.Option<{
 			readonly bundle: PushBundle
-			readonly show: (running: typeof RunningActivities.Encoded) => Effect.Effect<void, RidesError>
+			readonly show: (running: typeof ActivitySnapshot.Encoded) => Effect.Effect<void, RidesError>
 		}>
 		// The tickets kept on this device, at once and after each change.
 		readonly savedDocuments: Stream.Stream<readonly DocumentId[]>

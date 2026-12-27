@@ -92,7 +92,7 @@ export class Activity extends Model.Class<Activity>('Activity')({
 	endedAt: Model.FieldOption(Schema.DateTimeUtcFromMillis),
 	leg: ActivityLeg,
 	// What it last showed, so only a change is pushed, and urgently only when its urgency changed.
-	props: Model.JsonFromString(ActivityProps),
+	props: Model.FieldOption(Model.JsonFromString(ActivityProps)),
 	rideId: RideId,
 	// ActivityKit's eight hours count from here.
 	startedAt: Schema.DateTimeUtcFromMillis
@@ -102,12 +102,9 @@ export class Activity extends Model.Class<Activity>('Activity')({
 
 // One row of `retirements`: a channel Apple may still hold, written with the change that retired it, or before the start that will use it is sent, and forgotten only once Apple deleted it or answered that it never will, so a restart resumes it.
 export class Retirement extends Model.Class<Retirement>('Retirement')({
+	action: Schema.Literals(['unstarted', 'end', 'delete']),
 	bundle: Schema.String,
-	channel: ChannelId,
-	// What the activity last showed while its end is still to be sent; none once Apple took the end, and for a channel whose start is not saved as an activity.
-	props: Model.FieldOption(Model.JsonFromString(ActivityProps)),
-	// The epoch for a channel written before its start is sent, which is what holds new starts until Apple deleted it.
-	retiredAt: Schema.DateTimeUtcFromMillis
+	channel: ChannelId
 }) {
 	static readonly table = 'retirements'
 }
@@ -130,6 +127,11 @@ export class RunningActivity extends Schema.Class<RunningActivity, {readonly bra
 export type RunningActivities = typeof RunningActivities.Type
 export const RunningActivities = Schema.Array(RunningActivity)
 
+// Read between rounds, on the same clock that stamps push-to-start.
+export class ActivitySnapshot extends Schema.Class<ActivitySnapshot, {readonly brand: unique symbol}>(
+	'trips/ActivitySnapshot'
+)({asOf: DateTimeUtcFromFiniteMillis, running: RunningActivities}) {}
+
 export const ActivitiesRpcs = RpcGroup.make(
-	Rpc.make('activities.running', {error: PushError, payload: {bundle: PushBundle}, success: RunningActivities})
+	Rpc.make('activities.running', {error: PushError, payload: {bundle: PushBundle}, success: ActivitySnapshot})
 ).middleware(RpcMember)

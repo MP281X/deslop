@@ -1,6 +1,7 @@
-import {Array, DateTime, Duration, Equal, Function, Number, Option, Struct, pipe} from 'effect'
+import {Array, DateTime, Duration, Equal, Function, HashSet, Number, Option, Record, String, Struct, pipe} from 'effect'
 
 import {Notice, NoticeId, Registered, Step} from '@deslop/runtime/server/notifications'
+import {bundleIds} from '@deslop/runtime/shared/bundle-id'
 
 import type {Activity, ActivityProps, ActivityLeg} from '#activities/contract.ts'
 import {dayEndOf} from '#day/shared.ts'
@@ -44,13 +45,34 @@ export function noticeOf(id: RideId, alert: Alert) {
 		body: alert.body,
 		id: NoticeId.make(`${id}:${alert.category}${steps ? `:${value}` : ''}`),
 		lasting: true,
+		path: Option.some(`/day/${id}`),
 		revision: Option.some(value),
 		thread: id,
 		title: alert.title
 	})
 }
 
-// The first change the phone was not told, which its Live Activity carries as its own alert, and the phone as it stands once Apple took it. The others stay due for the next round.
+// Both release tokens reach the same phone. The receipt belongs to the cancellation, not its delivery path.
+export function cancellationsTold(devices: readonly Registered[], cancellations: readonly Notice[]) {
+	const current = Record.fromIterableBy(cancellations, Struct.get('id'))
+	return pipe(
+		devices,
+		Array.filter(device => Option.isNone(device.starts) || Option.contains(device.starts, bundleIds('trips').release)),
+		Array.flatMap(Struct.get('receipts')),
+		// A receipt without a departure covers the whole ride. Otherwise a rebooking can be cancelled in turn.
+		Array.filter(receipt =>
+			pipe(
+				current,
+				Record.get(receipt.id),
+				Option.exists(notice => String.isEmpty(receipt.print) || receipt.print === Notice.print(notice))
+			)
+		),
+		Array.map(Struct.get('id')),
+		HashSet.fromIterable
+	)
+}
+
+// The first change the phone was not told. The others stay due for the next round.
 export function ridingOf(device: Registered, notices: readonly Notice[], now: DateTime.Utc) {
 	const plan = Registered.plan(device, notices, now, {cooldown: Duration.zero})
 	return pipe(
@@ -130,7 +152,10 @@ export function leavesIsland(journey: Journey, rides: RideList, now: DateTime.Ut
 	if (step.phase !== 'cancelled' || !gaveWay(step.ride, rides, now)) return false
 	return !Array.some(
 		activities,
-		item => item.rideId === journey[0].id && Option.isNone(item.endedAt) && item.props.phase !== 'cancelled'
+		item =>
+			item.rideId === journey[0].id &&
+			Option.isNone(item.endedAt) &&
+			Option.exists(item.props, props => props.phase !== 'cancelled')
 	)
 }
 

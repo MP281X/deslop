@@ -2,11 +2,10 @@ import type {Record} from 'effect'
 import {Predicate, Array, DateTime, Duration, Function, Option, Result, String, Struct, Tuple, pipe} from 'effect'
 
 import type {FaFlight, FaFlights} from './contract.ts'
-import {followed} from './trains.ts'
 
 import {RideTracking} from '#rides/contract.ts'
 import type {Ride, PlaceCode} from '#rides/contract.ts'
-import {TRAIN_PACE, checkEvery, isBooked} from '#rides/shared.ts'
+import {checkEvery, isBooked} from '#rides/shared.ts'
 
 const PHASE_ORDER = {
 	airborne: 2,
@@ -155,14 +154,8 @@ export function flightTracking(answer: FaFlight, checkedAt: DateTime.Utc, last: 
 	})
 }
 
-// How often a ride is asked about now.
-function paceOf(ride: Ride, now: DateTime.Utc) {
-	if (ride.mode === 'train') return Option.liftPredicate(TRAIN_PACE, () => followed(ride, now))
-	return checkEvery(ride, now)
-}
-
 export function isDue(ride: Ride, now: DateTime.Utc, attemptedAt: Option.Option<DateTime.Utc>) {
-	return Option.exists(paceOf(ride, now), every =>
+	return Option.exists(checkEvery(ride, now), every =>
 		Array.match(Array.getSomes([Option.map(ride.live, Struct.get('checkedAt')), attemptedAt]), {
 			onEmpty: Function.constTrue,
 			onNonEmpty: times =>

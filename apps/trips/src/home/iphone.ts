@@ -133,13 +133,14 @@ export function homeView(screen: TripsScreen, theme: Theme) {
 				],
 				', '
 			),
-			open: Option.liftPredicate(
-				{
+			open: pipe(
+				opened,
+				Option.filter(id => id === ride.id),
+				Option.map(() => ({
 					...Struct.pick(ride, ['booking', 'place']),
 					...boarding(ride, screen),
 					actions: Array.map(screen.actions, Struct.pick(['destructive', 'href', 'id', 'label', 'symbol']))
-				},
-				() => Option.contains(opened, ride.id)
+				}))
 			)
 		} satisfies LineRideWire
 	}
@@ -167,7 +168,7 @@ export function homeView(screen: TripsScreen, theme: Theme) {
 		ticket: Option.map(screen.ticket, doc => {
 			const scanned = pipe(
 				screen.opened,
-				Option.filter(() => screen.bright),
+				Option.filter(() => screen.bright && doc.id === screen.previewIds[0]),
 				Option.flatMap(id => screen.codes(id, screen.preview.codes, activityCodes))
 			)
 			const shown = {
@@ -183,7 +184,7 @@ export function homeView(screen: TripsScreen, theme: Theme) {
 				Failed: failure => ({...shown, error: Option.some(failure.message)}),
 				Loading: () => ({...shown, label: OPENING_TICKET}),
 				Ready: ready =>
-					screen.bright && Option.isNone(scanned)
+					screen.bright && Option.isNone(scanned) && screen.previewIds.length === 1
 						? {...shown, label: OPENING_TICKET}
 						: {...shown, uri: Option.some(ready.uri)}
 			})

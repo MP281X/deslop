@@ -146,7 +146,7 @@ it('keeps the day on one activity across the landing, cut only while in the air 
 		channel: ChannelId.make('second'),
 		endedAt: Option.none(),
 		leg: 'arrival',
-		props: projection([FIRST], stepOf([FIRST], at('11:10')), at('11:10')),
+		props: Option.some(projection([FIRST], stepOf([FIRST], at('11:10')), at('11:10'))),
 		rideId: FIRST.id,
 		startedAt: at('11:10')
 	})

@@ -48,12 +48,14 @@ const ACTIVITY = {
 	channel: ChannelId.make('current'),
 	endedAt: Option.none<DateTime.Utc>(),
 	leg: 'departure' as const,
-	props: ActivityProps.make({
-		done: {glyph: 'airplane.arrival', verb: 'Landed'},
-		freshUntil: Option.none(),
-		legs: [],
-		phase: 'gate'
-	}),
+	props: Option.some(
+		ActivityProps.make({
+			done: {glyph: 'airplane.arrival', verb: 'Landed'},
+			freshUntil: Option.none(),
+			legs: [],
+			phase: 'gate'
+		})
+	),
 	rideId: RIDE.id,
 	startedAt: DEPARTS
 }
@@ -179,7 +181,7 @@ it('leaves the Island to the next day once a cancelled ride said so and gave way
 	const replacement = Ride.make({...RIDE, id: RideId.make('aaaaaaaa-0d0a-4a5e-9d8f-5b2a1c3d4e5f')})
 	const said = Activity.make({
 		...ACTIVITY,
-		props: ActivityProps.make(Struct.assign(ACTIVITY.props, {phase: 'cancelled' as const}))
+		props: Option.map(ACTIVITY.props, props => ActivityProps.make(Struct.assign(props, {phase: 'cancelled' as const})))
 	})
 	const over = DateTime.addDuration(DEPARTS, Duration.days(1))
 	const handed = Activity.make({...ACTIVITY, endedAt: Option.some(DEPARTS)})
@@ -226,7 +228,7 @@ it('tells a cancelled flight only that it is cancelled, never its gate or boardi
 				Struct.get('category')
 			)
 		],
-		[['cancelled'], ['cancelled']]
+		[['cancelled'], []]
 	)
 })
 

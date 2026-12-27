@@ -175,15 +175,17 @@ export class Titled extends Schema.Class<Titled, {readonly brand: unique symbol}
 	title: Schema.String
 }) {}
 
-// Keep the titles of starts and updates apart; Trips sends no direct push, which this stand-in would refuse.
+// Keep the titles of starts and updates apart; count ordinary alerts separately.
 const telling = Effect.gen(function* () {
 	const told = MutableRef.make(Array.empty<string>())
 	const started = MutableRef.make(Array.empty<string>())
+	const alerts = MutableRef.make(0)
 	const created = MutableRef.make(0)
 	const ends = yield* Queue.unbounded<unknown>()
 	const accepted = ApnsAnswer.cases.Accepted.make({...ANSWER, status: 200})
 
 	return {
+		alerts,
 		created,
 		ends,
 		layer: Layer.mock(Apns, {
@@ -198,6 +200,11 @@ const telling = Effect.gen(function* () {
 			createChannel: () => Effect.sync(() => `c${MutableRef.incrementAndGet(created)}`),
 			deleteChannel: () => Effect.succeed(accepted),
 			enabled: true,
+			sendToDevice: () =>
+				Effect.sync(() => {
+					MutableRef.increment(alerts)
+					return accepted
+				}),
 			startActivity: (_target, _channel, body) =>
 				Effect.sync(() => {
 					Option.map(Schema.decodeUnknownOption(Titled)(body.aps.alert), alert =>
@@ -303,6 +310,19 @@ const register = Effect.fnUntraced(function* (device: Registered) {
 	return yield* Effect.ignore(rounds.tick, {log: 'Warn', message: 'The push round failed'})
 })
 const registered = register(STARTER)
+const withPhone = Effect.andThen(
+	register(Registered.make(Struct.assign(DEV_STARTER, {starts: Option.none<string>()}))),
+	registered
+)
+function cancelledIn(days: number) {
+	return Effect.map(DateTime.now, now => [
+		Ride.make(
+			Struct.assign(rideAt(DateTime.add(now, {days}), ID, Option.none()), {
+				live: Option.some(Schema.decodeSync(RideTracking)({checkedAt: DateTime.toEpochMillis(now), state: 'cancelled'}))
+			})
+		)
+	])
+}
 const bothRegistered = Effect.andThen(registered, register(DEV_STARTER))
 
 // Where the one running activity goes, leg by leg.
@@ -319,6 +339,34 @@ it.layer(
 		Layer.succeed(Origins, Origins.of({app: new URL('https://trips.example.test'), domain: Option.none()}))
 	)
 )(test => {
+	test.effect(
+		'an early operator cancellation reaches the phone once across restarts without starting an activity',
+		Effect.fnUntraced(function* () {
+			const serve = yield* server
+			const standIn = yield* telling
+			yield* serve(standIn.layer, cancelledIn(1), withPhone)
+			yield* serve(standIn.layer, cancelledIn(1), withPhone)
+			assert.strictEqual(MutableRef.get(standIn.alerts), 1)
+			// A second cancelled service under the same id is a different announcement.
+			yield* serve(standIn.layer, cancelledIn(0), withPhone)
+			assert.strictEqual(MutableRef.get(standIn.alerts), 2)
+			assert.strictEqual(MutableRef.get(standIn.created), 0)
+		})
+	)
+
+	test.effect(
+		'an alert already carried by an activity never takes the ordinary route',
+		Effect.fnUntraced(function* () {
+			const serve = yield* server
+			const standIn = yield* telling
+			yield* serve(standIn.layer, booked, withPhone)
+			yield* serve(standIn.layer, cancelledIn(0), withPhone)
+			yield* serve(standIn.layer, cancelledIn(0), withPhone)
+			assert.deepStrictEqual(MutableRef.get(standIn.told), ['BA 553 is cancelled'])
+			assert.strictEqual(MutableRef.get(standIn.alerts), 0)
+		})
+	)
+
 	test.effect(
 		'a channel Apple kept for a start it did not accept is deleted after every restart until Apple answers',
 		Effect.fnUntraced(function* () {
@@ -462,6 +510,7 @@ it.layer(
 					yield* TestClock.adjust('64 minutes')
 					yield* rounds.tick
 					assert.deepStrictEqual(yield* runningHere, [])
+					assert.deepStrictEqual(Array.map(yield* activities.list, Struct.get('props')), [Option.none()])
 					assert.strictEqual(yield* Queue.take(standIn.asked), 'c1')
 				})
 			)
@@ -666,8 +715,8 @@ it.layer(
 					if (Predicate.isUndefined(first) || Predicate.isUndefined(second)) {
 						return assert.fail('Expected two activities')
 					}
-					assert.isTrue(Option.isSome(first.props.updatedAt))
-					assert.isTrue(Option.isNone(second.props.updatedAt))
+					assert.isTrue(Option.isSome(Option.getOrThrow(first.props).updatedAt))
+					assert.isTrue(Option.isNone(Option.getOrThrow(second.props).updatedAt))
 					yield* activities.finish(first, yield* DateTime.now)
 					assert.deepInclude(yield* activities.list, second)
 					yield* activities.finish(second, yield* DateTime.now)
