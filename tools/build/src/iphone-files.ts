@@ -1,7 +1,9 @@
-import {Array, Effect, FileSystem, Function, Option, Path, Record, Schema, String} from 'effect'
+import {Array, Effect, FileSystem, Function, Option, Path, Predicate, Record, Schema, String} from 'effect'
 
 import {APP_TINTS} from '@deslop/components/tokens'
 import {bundleIds} from '@deslop/runtime/shared/bundle-id'
+
+import {ReleaseError} from './release-steps.ts'
 
 const TARGETS = '.expo/targets'
 const ICON = '.expo/app.icon'
@@ -9,6 +11,10 @@ const TARGET_SOURCES = 'src/targets'
 const MODULE_SOURCES = 'src/modules'
 const VARIANT_CONFIG = 'src/push/iphone-config.ts'
 const TEAM = '99K7MQUK7F'
+const REACT_NATIVE = '.expo/react-native.js'
+// `get Name() { … return require('./file').member; },`, whose member can stand on its own line, or be absent for the whole module.
+const REACT_NATIVE_EXPORT =
+	/^ {2}get (?<name>\w+)\(\)(?:(?!^ {2}\},$)[^])*?return require\('\.\/(?<file>[^']+)'\)(?:\s*\.(?<member>\w+))?;/gmu
 // The frame around every app's Home Screen widget.
 const WIDGET_SWIFT = ['AppInks', 'ShareUploads', 'widget/WidgetClient', 'widget/WidgetFrame'] as const
 
@@ -159,6 +165,23 @@ const projectTargets = Effect.fnUntraced(function* (options: {
 	)
 })
 
+// React Native's index as named exports, so Expo can drop those no module imports. Its own is one CommonJS object, kept whole.
+const projectReactNative = Effect.gen(function* () {
+	const fs = yield* FileSystem.FileSystem
+	const index = yield* fs.readFileString('node_modules/react-native/index.js')
+	const getters = Array.fromIterable(String.matchAll(index, /^ {2}get \w+\(\)/gmu))
+	const exported = Array.map(Array.fromIterable(String.matchAll(index, REACT_NATIVE_EXPORT)), match => {
+		const found = match.groups ?? {}
+		return `export ${Predicate.isUndefined(found['member']) ? `* as ${found['name']}` : `{${found['member']} as ${found['name']}}`} from '../node_modules/react-native/${found['file']}'\n`
+	})
+	if (Array.isArrayEmpty(getters) || exported.length !== getters.length) {
+		return yield* ReleaseError.make({
+			message: `Read ${exported.length} of the ${getters.length} exports in React Native's index`
+		})
+	}
+	yield* fs.writeFileString(REACT_NATIVE, Array.join(exported, ''))
+})
+
 export const configureIPhone = Effect.gen(function* () {
 	const fs = yield* FileSystem.FileSystem
 	const path = yield* Path.Path
@@ -185,21 +208,38 @@ export const configureIPhone = Effect.gen(function* () {
 		'app.config.ts',
 		expoConfig(slug, manifest.config, module, {inline, keychain, share, variant: yield* fs.exists(VARIANT_CONFIG)})
 	)
+	yield* projectReactNative
 	// Expo substitutes EXPO_PUBLIC_* in the origins after Effect UI prebundles the rest, which leaves a module out only by its name: one name for them, however an import spells it.
 	yield* fs.writeFileString(
 		'metro.config.ts',
 		`import { NativeMetro } from '@effect/ui-native/node'
 import ExpoMetro from 'expo/metro-config'
+import { join } from 'node:path'
+
+// Expo reads these after this file, also when Xcode bundles.
+process.env.EXPO_UNSTABLE_METRO_OPTIMIZE_GRAPH = '1'
+process.env.EXPO_UNSTABLE_TREE_SHAKING = '1'
 
 const ORIGINS = '@deslop/runtime/shared/origins'
 const config = ExpoMetro.getDefaultConfig(import.meta.dirname)
 
 export default NativeMetro.withEffectUi({
 	...config,
+	// Expo prints a cached module's comments again, so a second release would differ from the first.
+	...(process.env.NODE_ENV === 'production' && { cacheStores: [] }),
 	resolver: {
 		...config.resolver,
-		resolveRequest: (context, name, platform) =>
-			context.resolveRequest(context, /^(\\.|.*[#/]shared)\\/origins(\\.ts)?$/.test(name) ? ORIGINS : name, platform)
+		resolveRequest: (context, name, platform) => {
+			if (!context.dev) {
+				// Effect UI draws without React's renderer.
+				if (name.endsWith('/Renderer/shims/ReactFabric')) return { type: 'empty' }
+				// React Native's own packages keep its index: their imports would hold its lists and scroll views in the bundle.
+				if (name === 'react-native' && !context.originModulePath.includes('/node_modules/@react-native/')) {
+					return { filePath: join(import.meta.dirname, ${encode(REACT_NATIVE)}), type: 'sourceFile' }
+				}
+			}
+			return context.resolveRequest(context, /^(\\.|.*[#/]shared)\\/origins(\\.ts)?$/.test(name) ? ORIGINS : name, platform)
+		}
 	}
 }, {
 	external: [ORIGINS],
