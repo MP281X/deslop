@@ -43,6 +43,8 @@ import WidgetKit
 
     AsyncFunction("reloadWidgets") { WidgetCenter.shared.reloadAllTimelines() }
 
+    AsyncFunction("takeLaunch") { () async -> Double? in await Launch.take() }
+
     AsyncFunction("mayRestart") { () async -> Bool in await mayRestart() }
 
     Events("reconnected", "folded")
