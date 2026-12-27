@@ -4,7 +4,6 @@ import {
 	Duration,
 	Equal,
 	Function,
-	HashMap,
 	HashSet,
 	Number,
 	Option,
@@ -24,12 +23,11 @@ import {APPS_BY_USE, Chart, HOURS, Hour, Tile, TileId, TileMark, TilePart, Timel
 import type {Health} from '@deslop/components/wall'
 
 import {BRANDS} from './marks.ts'
-import {standingCrashes} from './trouble.ts'
-import type {Trouble} from './trouble.ts'
+import type {Release, Verdict} from './trouble.ts'
 
 import {MACHINE} from '#inventory/contract.ts'
-import type {AppId, AppStarts, InventoryItem, ItemId, Snapshot} from '#inventory/contract.ts'
-import {CADDY_UNIT, itemOwner, workloadTitle, workloads} from '#inventory/shared.ts'
+import type {AppId, InventoryItem, ItemId} from '#inventory/contract.ts'
+import {CADDY_UNIT, itemOwner, workloadTitle} from '#inventory/shared.ts'
 import type {Row} from '#inventory/shared.ts'
 import type {HistoryRead, Sample} from '#metrics/contract.ts'
 import {midOf, slotAt} from '#metrics/history.ts'
@@ -51,24 +49,20 @@ const HEAVIEST = 5
 
 const HELPERS = TileId.make('helpers')
 
-// The installed release and its folder time.
-export type Release = {readonly at: DateTime.Utc; readonly version: string}
-
 export type Past = ReturnType<typeof pastOf>
 
 export type Reads = {
 	// Why each broken app stopped, as its own last words say it.
 	readonly causes: Readonly<Record<ItemId, string>>
+	readonly errors: readonly string[]
 	// The last day.
 	readonly history: HistoryRead
 	// The range a page asked for, which its tiles draw in place of the day.
 	readonly past: Option.Option<Past>
 	// What the machine is running out of.
 	readonly pressure: {readonly disk: Option.Option<string>; readonly memory: Option.Option<string>}
-	readonly releases: Readonly<Record<string, Release>>
-	readonly snapshot: Snapshot
-	readonly starts: AppStarts
-	readonly troubles: HashMap.HashMap<ItemId, Trouble>
+
+	readonly rows: readonly Verdict[]
 }
 
 // A tile, and the items of the machine it stands for; an item of a helper stands under the tile that holds it too, which comes first.
@@ -464,6 +458,11 @@ function machineTile(
 		] as const,
 		measure => (Option.isSome(measure.cause) ? Result.succeed(measure) : Result.fail(measure))
 	)
+	const errors = [
+		...Array.map(reads.errors, error => String.split(error, ' · ')[0]),
+		...(reads.history.stale ? ['Metrics stale'] : [])
+	]
+	const issue = Array.head(errors)
 	const measures = [...strange, ...calm]
 	const lead = Array.head(measures)
 	const figure = pipe(lead, Option.flatMap(Struct.get('now')), Option.map(shareText))
@@ -476,17 +475,18 @@ function machineTile(
 				Array.flatMap((measure, at) =>
 					Array.map(Option.toArray(measure.cause), cause => (at === 0 ? cause : `${measure.label}: ${cause}`))
 				),
+				Array.prependAll(Array.drop(errors, 1)),
 				Array.join(' · ')
 			),
 			String.isNonEmpty
 		),
 		facts: [],
-		figure: Option.getOrElse(figure, Function.constant('–')),
-		health: Array.isArrayEmpty(strange) ? 'fine' : 'odd',
+		figure: Option.getOrElse(issue, () => Option.getOrElse(figure, Function.constant('–'))),
+		health: Option.isNone(issue) && Array.isArrayEmpty(strange) ? 'fine' : 'odd',
 		id: TileId.make(MACHINE),
 		mark: Option.some(symbol('cpu')),
 		name: 'Machine',
-		words: Option.match(lead, {onNone: Function.constant(''), onSome: Struct.get('words')}),
+		words: Option.isSome(issue) ? '' : Option.match(lead, {onNone: Function.constant(''), onSome: Struct.get('words')}),
 		...Option.match(reads.past, {
 			onNone: () => ({
 				hours: Array.flatMap(Option.toArray(lead), measure => {
@@ -544,82 +544,63 @@ function machineTile(
 	})
 }
 
-// An address that does not work as it should, though what serves it does.
-function brokenSite(row: Row) {
-	return pipe(
-		row.site,
-		Option.filter(() => row.item.running),
-		Option.flatMap(Struct.get('failure'))
-	)
-}
-
-// What stands on a tile of one service or container, whoever it belongs to.
-function workloadTile(
-	row: Row,
-	day: ReturnType<typeof dayReadings>,
-	reads: Reads,
-	options: {readonly down: Health; readonly release: Option.Option<Release>}
-) {
+function workloadTile(row: Verdict, day: ReturnType<typeof dayReadings>, reads: Reads) {
 	const ids = [itemOwner(row.item)]
 	const usage = usageOf(day, ids)
-	const trouble = HashMap.get(reads.troubles, row.item.id)
-	const site = brokenSite(row)
-	// What crashed and came back, while nothing is wrong with it now.
-	const crashed = pipe(
-		row.item.app,
-		Option.filter(() => Option.isNone(trouble)),
-		Option.flatMap(app =>
-			standingCrashes(app, {
-				now: day.time,
-				release: Option.map(options.release, Struct.get('at')),
-				starts: reads.starts
-			})
-		)
-	)
-	const health = Option.match(trouble, {
-		onNone: () => {
-			if (Option.isSome(crashed)) return 'broken'
-			return Option.isSome(site) ? 'odd' : 'fine'
-		},
-		onSome: Function.constant(options.down)
-	}) satisfies Health
-	const troubled = {
-		at: Array.flatMap(Option.toArray(crashed), Struct.get('at')),
-		since: Option.map(trouble, Struct.get('since'))
-	} satisfies Troubled
+	const running = Option.contains(row.running, true)
+	const troubled = row.stale
+		? CALM
+		: ({
+				at: Array.flatMap(Option.toArray(row.crashes), Struct.get('at')),
+				since: Option.map(row.trouble, Struct.get('since'))
+			} satisfies Troubled)
 	return {
-		brief: Option.map(usage.memory, bytesLabel),
-		...pipe(
-			trouble,
-			Option.map(found => {
-				const down = lengthOf(DateTime.distance(found.since, day.time))
-				return {
-					cause: Option.some(reads.causes[row.item.id] ?? found.reason),
-					// How long it has been down or, where it comes back for a while each time, how often this hour.
-					...Option.match(found.restarts, {
-						onNone: () => ({figure: down.figure, words: `${down.unit} down`}),
-						onSome: restarts => ({
-							figure: countFormat.format(restarts),
-							words: `${nounOf(restarts, 'restart', 'restarts')} this hour`
-						})
-					})
-				}
-			}),
-			Option.orElse(() => Option.map(crashed, found => ({cause: Option.some(found.newest.reason), ...found.tile}))),
-			Option.orElse(() => Option.map(site, found => ({cause: Option.some(found), figure: '1', words: 'address down'}))),
-			Option.getOrElse(() => ({cause: Option.none<string>(), ...upWords(row.item, day.time)}))
-		),
-		facts: Option.toArray(Option.map(options.release, found => ({label: 'Release', value: found.version}))),
-		health,
+		brief: row.stale ? Option.none() : Option.map(usage.memory, bytesLabel),
+		dimmed: row.stale,
+		...(row.stale
+			? {cause: Option.none<string>(), figure: '–', words: 'unknown'}
+			: pipe(
+					row.trouble,
+					Option.map(found => {
+						const down = lengthOf(DateTime.distance(found.since, day.time))
+						return {
+							cause: Option.some(reads.causes[row.item.id] ?? found.reason),
+							// How long it has been down or, where it comes back for a while each time, how often this hour.
+							...Option.match(found.restarts, {
+								onNone: () => ({figure: down.figure, words: `${down.unit} down`}),
+								onSome: restarts => ({
+									figure: countFormat.format(restarts),
+									words: `${nounOf(restarts, 'restart', 'restarts')} this hour`
+								})
+							})
+						}
+					}),
+					Option.orElse(() =>
+						Option.map(row.crashes, found => ({
+							...found.tile,
+							brief: Option.some(
+								`${running ? 'Up' : 'Off'} · ${found.tile.figure} ${nounOf(found.at.length, 'crash', 'crashes')}`
+							),
+							cause: Option.some(found.newest.reason),
+							words: `${found.tile.words} · ${running ? 'up' : 'off'}`
+						}))
+					),
+					Option.orElse(() =>
+						Option.map(row.address, found => ({cause: Option.some(found), figure: '1', words: 'address down'}))
+					),
+					Option.getOrElse(() => ({cause: Option.none<string>(), ...upWords(row.item, day.time)}))
+				)),
+		facts: Option.toArray(Option.map(row.release, found => ({label: 'Release', value: found.version}))),
+		health: row.health,
 		...Option.match(reads.past, {
-			onNone: () => dayParts(day, ids, {health, release: options.release, running: row.item.running, troubled}),
+			onNone: () => dayParts(day, ids, {health: row.health, release: row.release, running, troubled}),
 			onSome: past =>
 				pastParts(past, {
 					// What is down uses nothing, though it did a moment ago.
-					charts: loadCharts(ids, row.item.running ? usage : {cpu: Option.none(), memory: Option.none()}),
-					release: options.release,
+					charts: loadCharts(ids, running ? usage : {cpu: Option.none(), memory: Option.none()}),
+					release: row.release,
 					troubled,
-					up: Option.filter(row.item.started, () => health === 'fine')
+					up: Option.filter(row.item.started, () => !row.stale && row.health === 'fine')
 				})
 		}),
 		url: Option.map(row.site, Struct.get('url'))
@@ -668,12 +649,15 @@ function helperStand(
 	const ids = Array.map(rows, row => itemOwner(row.item))
 	const usage = usageOf(day, ids)
 	const isJob = first.item.scheduled
+	const stale = Array.some(rows, row => row.item.stale)
 	const alone = isJob ? nextWords(rows, day.time) : upWords(first.item, day.time)
 	return {
 		items: Array.map(rows, row => row.item.id),
 		tile: Tile.make({
 			...(rows.length > 1 && !isJob ? {figure: countFormat.format(rows.length), words: 'running'} : alone),
-			brief: isJob ? Option.none() : Option.map(usage.memory, bytesLabel),
+			...(stale ? {figure: '–', words: 'unknown'} : {}),
+			brief: isJob || stale ? Option.none() : Option.map(usage.memory, bytesLabel),
+			dimmed: stale,
 			facts: [],
 			health: 'fine',
 			id: TileId.make(rows.length > 1 ? `kind:${name}` : first.item.id),
@@ -687,7 +671,7 @@ function helperStand(
 				onSome: past =>
 					pastParts(past, {
 						charts: loadCharts(ids, usage),
-						up: Option.filter(first.item.started, () => rows.length === 1 && !isJob)
+						up: Option.filter(first.item.started, () => rows.length === 1 && !isJob && !stale)
 					})
 			})
 		})
@@ -697,40 +681,19 @@ function helperStand(
 // The whole screen: the machine, each app, and the helpers. A helper in trouble leaves their tile and stands beside the apps, red only when the proxy is down, since no app is reached without it. Working helpers of one kind share a tile.
 export function standsOf(reads: Reads, kindOf: (item: InventoryItem) => string) {
 	const day = dayReadings(reads.history)
-	const rows = workloads(reads.snapshot)
-	const byApp = pipe(
-		rows,
-		Array.flatMap(row => Option.toArray(Option.map(row.item.app, app => Tuple.make(app, row)))),
-		Record.fromEntries
-	)
+
+	const byApp = Record.fromIterableBy(reads.rows, row => Option.getOrElse(row.item.app, Function.constant('')))
 	const apps = Array.flatMap(APPS_BY_USE, app =>
-		Option.toArray(
-			pipe(
-				byApp,
-				Record.get(app),
-				Option.map(
-					row =>
-						({
-							items: [row.item.id, ...Option.toArray(Option.map(row.site, Struct.get('id')))],
-							tile: Tile.make({
-								...workloadTile(row, day, reads, {down: 'broken', release: Record.get(reads.releases, app)}),
-								id: TileId.make(app),
-								name: appTitle(app)
-							})
-						}) satisfies Stand
-				)
-			)
-		)
+		Array.map(Option.toArray(Record.get(byApp, app)), row => ({
+			items: [row.item.id, ...Option.toArray(Option.map(row.site, Struct.get('id')))],
+			tile: Tile.make({...workloadTile(row, day, reads), id: TileId.make(app), name: appTitle(app)})
+		}))
 	)
 	const standing = HashSet.fromIterable(Array.flatMap(apps, Struct.get('items')))
 	const [troubled, working] = pipe(
-		rows,
+		reads.rows,
 		Array.filter(row => !HashSet.has(standing, row.item.id)),
-		Array.partition(row =>
-			HashMap.has(reads.troubles, row.item.id) || Option.isSome(brokenSite(row))
-				? Result.succeed(row)
-				: Result.fail(row)
-		)
+		Array.partition(row => (row.health === 'fine' ? Result.fail(row) : Result.succeed(row)))
 	)
 	const held = pipe(
 		working,
@@ -747,10 +710,7 @@ export function standsOf(reads: Reads, kindOf: (item: InventoryItem) => string) 
 			({
 				items: [row.item.id],
 				tile: Tile.make({
-					...workloadTile(row, day, reads, {
-						down: row.item.name === CADDY_UNIT ? 'broken' : 'odd',
-						release: Option.none()
-					}),
+					...workloadTile(row, day, reads),
 					id: TileId.make(row.item.id),
 					mark: Option.some(markOf(workloadTitle(row.item), row.item)),
 					name: workloadTitle(row.item)
@@ -758,7 +718,7 @@ export function standsOf(reads: Reads, kindOf: (item: InventoryItem) => string) 
 			}) satisfies Stand
 	)
 	return [
-		{items: [MACHINE], tile: machineTile(day, reads, {rows, stands: [...apps, ...beside, ...held]})},
+		{items: [MACHINE], tile: machineTile(day, reads, {rows: reads.rows, stands: [...apps, ...beside, ...held]})},
 		...apps,
 		...beside,
 		...(Array.isArrayEmpty(held)

@@ -5,8 +5,6 @@ import {Array, DateTime, Duration, Option, Schema, Struct} from 'effect'
 import {ServiceName, Span, SpanId, SpanLink, SpanLocator, SpanMetadata, TraceId} from './contract.ts'
 import {traceTree} from './tree.ts'
 
-import {outcomeOf} from '#traces/shared.ts'
-
 const A = '00000000000000000000000000000001'
 const B = '00000000000000000000000000000002'
 const SERVICE = ServiceName.make('stash-server')
@@ -31,7 +29,7 @@ const OPEN_SPAN = Schema.encodeSync(Span)(
 function spanOf(fields: Partial<typeof Span.Encoded>) {
 	return Struct.assign(Schema.decodeSync(SpanMetadata)({...OPEN_SPAN, ...fields}), {
 		failedChildOmitted: false,
-		isRoot: false,
+		runDuration: Option.none<Duration.Duration>(),
 		stream: false,
 		visible: true
 	})
@@ -114,9 +112,13 @@ it('does not blame a failed parent when a gap separates it from the cause', () =
 })
 
 it('names, times and blames a trace by its own spans before those of a trace joined to it', () => {
-	const other = {...spanOf({name: 'other', status: 'failed', traceId: B}), isRoot: true}
-	const root = {...spanOf({name: 'root', spanId: '0000000000000004', start: 5, status: 'failed'}), isRoot: true}
+	const other = {...spanOf({name: 'other', status: 'failed', traceId: B}), runDuration: Option.some(Duration.zero)}
+	const root = {
+		...spanOf({name: 'root', spanId: '0000000000000004', start: 5, status: 'failed'}),
+		runDuration: Option.some(Duration.seconds(12))
+	}
 	const tree = traceTree(TraceId.make(A), [other, root], DateTime.makeUnsafe(0))
+	assert.strictEqual(Duration.toMillis(tree.duration), 12_000)
 	assert.deepStrictEqual(
 		[tree.failure, tree.root],
 		[Option.some(SpanLocator.of(root)), Option.some(SpanLocator.of(root))]
@@ -133,23 +135,4 @@ it('blames a failed trace itself though the trace joined under it failed too', (
 	])
 	const tree = traceTree(TraceId.make(A), [own, under], DateTime.makeUnsafe(0), {links})
 	assert.deepStrictEqual(tree.failure, Option.some(SpanLocator.of(own)))
-})
-
-it('ends a run with its work, not with the stream it started or what runs in it, unless it is that stream', () => {
-	const run = spanOf({duration: 15, name: 'round'})
-	const stream = {
-		...spanOf({duration: 9000, name: 'watch', parentSpanId: '0000000000000001', spanId: '0000000000000002', start: 5}),
-		stream: true
-	}
-	const late = spanOf({
-		duration: 1000,
-		name: 'late',
-		parentSpanId: '0000000000000002',
-		spanId: '0000000000000003',
-		start: 9000
-	})
-	const round = traceTree(TraceId.make(A), [run, stream, late], DateTime.makeUnsafe(0))
-	assert.strictEqual(Duration.toMillis(outcomeOf(round).duration), 15)
-	const alone = traceTree(TraceId.make(A), [stream, late], DateTime.makeUnsafe(0))
-	assert.strictEqual(Duration.toMillis(outcomeOf(alone).duration), 9995)
 })

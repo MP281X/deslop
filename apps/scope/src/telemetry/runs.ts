@@ -16,7 +16,6 @@ export const RunColumns = Schema.Struct({
 	failed: Column,
 	id: Column,
 	name: Schema.String,
-	rooted: Column,
 	runtime: Runtime,
 	start: Column
 })
@@ -36,8 +35,7 @@ export type Week = {
 	readonly runs: readonly QuarterRuns[]
 }
 
-// Which runs a read counts: those started since `cutoff`, and before `until`, whose root has arrived, or whose export has had its minute to.
-export type Settled = {readonly cutoff: number; readonly settledBefore: number; readonly until: number}
+export type Settled = {readonly cutoff: number; readonly until: number}
 
 type Run = {readonly duration: number; readonly id: number; readonly start: number}
 
@@ -61,13 +59,7 @@ export function talliesOf(runs: readonly RunColumns[], settled: Settled) {
 			const seen = {count: 0, failures: 0, newestFailure: Option.none<Run>(), slowest: Option.none<Run>(), totalMs: 0}
 			for (const slot of columns) {
 				Array.forEach(slot.start, (start, index) => {
-					if (
-						start < settled.cutoff ||
-						start >= settled.until ||
-						(slot.rooted[index] === 0 && start >= settled.settledBefore)
-					) {
-						return
-					}
+					if (start < settled.cutoff || start >= settled.until) return
 					const run = {duration: slot.duration[index] ?? 0, id: slot.id[index] ?? 0, start}
 					durations[seen.count] = run.duration
 					seen.count += 1
@@ -128,7 +120,7 @@ export function hourlyUses(runs: readonly RunColumns[], settled: Settled, slot: 
 					Array.filter(runs, found =>
 						Number.between(found.at, {maximum: until / slot, minimum: Math.floor(cutoff / slot)})
 					),
-					{...settled, cutoff, until}
+					{cutoff, until}
 				),
 				Struct.assign({at})
 			)

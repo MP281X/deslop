@@ -4,7 +4,7 @@ I have ADHD and run many agents from my phone: save me reading, repeating and de
 
 ## Replies
 
-- One line, or one page (`visual-output` skill) and one line under it. Plain English. Nothing between tool calls.
+- One line, or one page (`visual-output` skill) and one line under it. Plain English, exact technical terms. Nothing between tool calls.
 - Under a page only `🟡 [Trips empty state](…)`. Say only what I must decide, what I can use now, or what is stuck. When a thread returns and none of that changed, reply only `⚪ [#1517](…)`. 🟡 I decide, 🟢 ready, 🔵 running, 🔴 stuck, ⚪ done.
 - Ask only what I alone know, what changes something I approved or is costly to undo, with your pick unless it is taste.
 

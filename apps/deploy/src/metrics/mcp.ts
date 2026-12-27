@@ -8,6 +8,7 @@ import {
 	Option,
 	Order,
 	Record,
+	Ref,
 	Schema,
 	String,
 	Struct,
@@ -16,21 +17,21 @@ import {
 
 import {Tool} from 'effect/ai'
 
+import {Picture} from '@deslop/runtime/server/mcp'
 import {renderMcp, viewed} from '@deslop/runtime/server/mcp-app'
 
 import {AppResourceUsage, HistoryRange, MachineNow, MetricSummary, ResourceSort, ResourceSummary} from './contract.ts'
 import type {AppSample, HistoryRead, Reading} from './contract.ts'
 import {midOf} from './history.ts'
-import {Metrics} from './server.ts'
 import {mean, meansOf, roundedPercent} from './shared.ts'
 import type {Usage} from './shared.ts'
 import {resourcesAnswer} from './web.ts'
 
 import {MachineHealth} from '#health/server.ts'
+import {standsOf, pastOf} from '#health/tiles.ts'
 import type {Stand} from '#health/tiles.ts'
 import {MACHINE} from '#inventory/contract.ts'
 import type {AppId, InventoryItem, ItemId, Snapshot} from '#inventory/contract.ts'
-import {Inventory} from '#inventory/server.ts'
 import {itemOwner, wordsOf, workloadName} from '#inventory/shared.ts'
 import {DeployError} from '#machine/contract.ts'
 
@@ -157,6 +158,7 @@ export function focusedResourceHistory(
 				cpu: Option.map(app.cpu, roundedPercent),
 				cpuMax: Option.map(cpuMost, most => roundedPercent(most.value)),
 				cpuMaxAt: Option.map(cpuMost, Struct.get('at')),
+				id: app.id,
 				mib: mib(Option.getOrElse(app.memory, Function.constant(0))),
 				mibMax: mib(Option.match(memoryMost, {onNone: Function.constant(0), onSome: Struct.get('value')})),
 				mibMaxAt: Option.map(memoryMost, Struct.get('at')),
@@ -216,28 +218,25 @@ export const metricsTools = viewed(readResourceHistory, {title: 'Deploy resource
 export const metricsToolHandlers = metricsTools.toLayer(
 	Effect.gen(function* () {
 		const health = yield* MachineHealth
-		const inventory = yield* Inventory
-		const metrics = yield* Metrics
+
 		return metricsTools.of({
-			read_resource_history: input =>
-				Effect.zipWith(
-					metrics.read(input.minutes),
-					inventory.snapshot,
-					(history, snapshot) => focusedResourceHistory({history, snapshot}, input),
-					{concurrent: true}
-				),
-			// The page's own tiles of what the model was given, over the window it read.
-			read_resource_history_view: Effect.fnUntraced(function* (input) {
-				const [snapshot, stands] = yield* Effect.all([inventory.snapshot, health.newestOver(input.result.minutes)], {
-					concurrency: 'unbounded'
-				})
-				const apps = Array.map(snapshot.items, item => ({
+			read_resource_history: Effect.fnUntraced(function* (input) {
+				const found = yield* health.history(input.minutes)
+				const result = focusedResourceHistory(found, input)
+				const stands = standsOf({...found, past: Option.some(pastOf(found.history, input.minutes))}, Struct.get('id'))
+				const apps = Array.map(found.snapshot.items, item => ({
+					id: itemOwner(item),
 					name: workloadName(item),
 					tile: tileOf(stands, item.id),
 					words: wordsOf(item)
 				}))
-				return yield* renderMcp(h => resourcesAnswer(h, input.result, {apps, machine: tileOf(stands, MACHINE)}))
-			})
+				yield* Ref.set(
+					yield* Picture,
+					renderMcp(h => resourcesAnswer(h, result, {apps, machine: tileOf(stands, MACHINE)}))
+				)
+				return result
+			}),
+			read_resource_history_view: () => Effect.flatten(Effect.flatMap(Picture, Ref.get))
 		})
 	})
 )

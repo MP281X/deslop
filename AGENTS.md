@@ -3,6 +3,8 @@
 One developer, one user: break routes, RPCs, keys and stored shapes; no aliases.
 
 - **Conventions.** Apply patterns to all apps and the generator; enforce in the [linter](tools/lint/AGENTS.md). `vp run check` names each fault and fix. Prefer Effect modules over local wrappers.
+- **One way.** Each problem has one correct solution, the same in every app: web and iPhone, sign-in, live reads, config. A new app chooses nothing. Never a cheaper second way to save lines.
+- **Live.** Every screen follows its server through a stream. No polling, no refresh button.
 - **Less code.** Skip impossible cases. Handle errors and loading once per independent screen part unless splitting improves it. Handle rare cases in shared code or omit them.
 - **Data.** Change service tables via a new numbered migration in that service, library tables in that library; narrowing stored schemas (JSON included) needs one too. Non-SQL data is disposable.
 - **Spans.** One wait per span; attributes state target (app, port, host, command), count, and kept vs fetched; nothing private.

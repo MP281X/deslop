@@ -15,7 +15,12 @@ import {bytesLabel} from './shared.ts'
 const CHARTS = {cpu: 'CPU', memory: 'Memory'} as const satisfies Record<ResourceSort, string>
 
 // An app of the machine now: its name in an answer, the words it is found by, and its tile over the window if it has one.
-export type AppTile = {readonly name: string; readonly tile: Option.Option<Tile>; readonly words: readonly string[]}
+export type AppTile = {
+	readonly id: AppResourceUsage['id']
+	readonly name: string
+	readonly tile: Option.Option<Tile>
+	readonly words: readonly string[]
+}
 
 function measureEnd(sort: ResourceSort, app: AppResourceUsage) {
 	return Option.getOrElse(
@@ -45,7 +50,7 @@ export function resourcesAnswer(
 			name: app.name,
 			tile: pipe(
 				tiles.apps,
-				Array.findFirst(known => known.name === app.name && Option.isSome(known.tile)),
+				Array.findFirst(known => known.id === app.id && Option.isSome(known.tile)),
 				Option.flatMap(Struct.get('tile'))
 			)
 		})),

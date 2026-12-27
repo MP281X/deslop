@@ -397,9 +397,6 @@ importers:
       '@deslop/runtime':
         specifier: workspace:*
         version: link:../../packages/runtime
-      '@effect/platform-node':
-        specifier: latest
-        version: 4.2.2(effect@4.2.2)(redis@6.4.0)
       '@effect/sql-sqlite-node':
         specifier: latest
         version: 4.2.2(effect@4.2.2)

@@ -1,5 +1,7 @@
+import {loadavg} from 'node:os'
+
 import type {DateTime, FileSystem} from 'effect'
-import {Array, Duration, Effect, Option, Ref, Schema, String, pipe} from 'effect'
+import {Duration, Effect, Option, Ref} from 'effect'
 
 import {executeProcess} from '@deslop/runtime/server/process'
 
@@ -51,15 +53,10 @@ export const machineSampler = Effect.fnUntraced(function* (
 		// A sample reads /proc, and each app's cgroup, so the history can split memory and CPU by app; a slow or failed cgroup read only drops the apps.
 		measure: Effect.fn('Metrics.sample')(function* (time: DateTime.Utc) {
 			const files = yield* Effect.all(
-				{
-					load: fs.readFileString('/proc/loadavg'),
-					memory: fs.readFileString('/proc/meminfo'),
-					stat: fs.readFileString('/proc/stat'),
-					uptime: fs.readFileString('/proc/uptime')
-				},
+				{memory: fs.readFileString('/proc/meminfo'), stat: fs.readFileString('/proc/stat')},
 				{concurrency: 'unbounded'}
 			)
-			const current = yield* Effect.mapError(counters(files.stat, files.uptime, time), cause =>
+			const current = yield* Effect.mapError(counters(files.stat, time), cause =>
 				DeployError.make({cause: Option.some(cause), message: 'The machine counters are unreadable.'})
 			)
 			const shares = yield* apps.pipe(
@@ -84,20 +81,11 @@ export const machineSampler = Effect.fnUntraced(function* (
 			)
 			const disks = yield* Ref.get(storage)
 			const previous = yield* Ref.getAndSet(lastCounters, Option.some(current))
-			const read = yield* Effect.mapError(
-				Effect.all(
-					{
-						load: Schema.decodeEffect(Schema.Array(Schema.FiniteFromString))(
-							pipe(files.load, String.split(' '), Array.take(3))
-						),
-						point: sample(current, files.memory, {apps: shares, disks, previous})
-					},
-					{concurrency: 1}
-				),
-				cause => DeployError.make({cause: Option.some(cause), message: 'The machine sample is unreadable.'})
+			const point = yield* Effect.mapError(sample(current, files.memory, {apps: shares, disks, previous}), cause =>
+				DeployError.make({cause: Option.some(cause), message: 'The machine sample is unreadable.'})
 			)
-			yield* Ref.set(newest, {latest: Option.some(read.point), load: read.load})
-			return read.point
+			yield* Ref.set(newest, {latest: Option.some(point), load: loadavg()})
+			return point
 		}),
 		newest,
 		refreshStorage,

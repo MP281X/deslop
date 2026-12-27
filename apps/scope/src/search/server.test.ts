@@ -152,15 +152,19 @@ it.layer(layer)(test =>
 		Effect.fnUntraced(function* () {
 			const ingestion = yield* Ingestion
 			const search = yield* Search
-			// The older release answers once more after the newer one starts.
+			// The older build is heard for the first time after the newer one.
 			for (const sent of [
 				{at: 1, release: '1'},
-				{at: 2, release: '2'},
-				{at: 3, release: '3'},
-				{at: 4, release: '2'}
+				{at: 2, release: '0.1.10'},
+				{at: 3, release: '0.1.9'},
+				{at: 4, release: '0.1.9'}
 			]) {
 				yield* ingestion.ingestTraces(
-					yield* serverExport('trips', [operationSpan(sent.at, 'task', {failed: sent.release === '3'})], sent.release),
+					yield* serverExport(
+						'trips',
+						[operationSpan(sent.at, 'task', {failed: sent.release === '0.1.10'})],
+						sent.release
+					),
 					'identified'
 				)
 			}

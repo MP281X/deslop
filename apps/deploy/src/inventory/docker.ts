@@ -11,11 +11,9 @@ import {
 	Layer,
 	Number,
 	Option,
-	Record,
 	Schema,
 	String,
 	Struct,
-	Tuple,
 	pipe
 } from 'effect'
 
@@ -105,68 +103,60 @@ export class Docker extends Context.Service<Docker>()('@deslop/deploy/inventory/
 	static readonly layer = Layer.effect(this, this.make)
 }
 
+function containerOf(row: Container, run: Option.Option<Run>) {
+	const at = Option.flatMap(run, found => momentOf(found.State.FinishedAt))
+	return InventoryItem.make({
+		active: Array.contains(['running', 'restarting', 'paused'], row.State),
+		failed: hasFailed(row),
+		failure: pipe(
+			row.Status,
+			String.match(/^(?:Exited|Restarting) \((?<code>[1-9][0-9]*)\)/u),
+			Option.map(found => ({
+				at,
+				reason: failureReason('exit-code', Number.parse(found.groups?.['code'] ?? ''), {ran: true})
+			}))
+		),
+		// Twelve digits of its ID, as Docker's own commands name it.
+		id: ItemId.make(`docker:${String.slice(row.Id, 0, 12)}`),
+		image: row.Image,
+		kind: 'container',
+		name: String.replace(row.Names[0], /^\//u, ''),
+		// The TCP ones 127.0.0.1 reaches.
+		ports: pipe(
+			row.Ports,
+			Array.filter(
+				port => port.Type === 'tcp' && Option.exists(port.IP, Schema.is(Schema.Literals(['127.0.0.1', '0.0.0.0'])))
+			),
+			Array.map(Struct.get('PublicPort')),
+			Array.getSomes
+		),
+		// A restarting container is between runs, as an activating unit is.
+		running: Array.contains(['running', 'restarting'], row.State),
+		started: pipe(
+			run,
+			Option.filter(() => row.State === 'running'),
+			Option.flatMap(found => momentOf(found.State.StartedAt))
+		),
+		state: String.includes(row.Status, 'unhealthy') ? 'unhealthy' : row.State
+	})
+}
+
 // Every container, and when each running one started and each failed one ended; unread, neither is known.
 export const dockerSource = Effect.fn('Docker.dockerSource')(function* (docker: Docker['Service']) {
 	const containers = yield* Effect.flatMap(docker.containers, listing =>
 		Effect.fromResult(readRows(Array.map(listing, row => Schema.decodeUnknownResult(Container)(row))))
 	)
-	const runs = yield* pipe(
-		containers.rows,
-		Array.filter(row => row.State === 'running' || hasFailed(row)),
-		Effect.forEach(
+	return {
+		rows: yield* Effect.forEach(
+			containers.rows,
 			row =>
 				pipe(
-					docker.run(row.Id),
+					row.State === 'running' || hasFailed(row) ? docker.run(row.Id) : Effect.succeedNone,
 					Effect.option,
-					Effect.map(Option.flatten),
-					Effect.map(
-						Option.map(run =>
-							Tuple.make(row.Id, {began: momentOf(run.State.StartedAt), ended: momentOf(run.State.FinishedAt)})
-						)
-					)
+					Effect.map(answer => containerOf(row, Option.flatten(answer)))
 				),
 			{concurrency: 'unbounded'}
 		),
-		Effect.map(times => Record.fromEntries(Array.getSomes(times)))
-	)
-	return {
-		rows: Array.map(containers.rows, row => {
-			const run = Record.get(runs, row.Id)
-			return InventoryItem.make({
-				active: Array.contains(['running', 'restarting', 'paused'], row.State),
-				failed: hasFailed(row),
-				failure: pipe(
-					row.Status,
-					String.match(/^(?:Exited|Restarting) \((?<code>[1-9][0-9]*)\)/u),
-					Option.map(found => ({
-						at: Option.flatMap(run, Struct.get('ended')),
-						reason: failureReason('exit-code', Number.parse(found.groups?.['code'] ?? ''), {ran: true})
-					}))
-				),
-				// Twelve digits of its ID, as Docker's own commands name it.
-				id: ItemId.make(`docker:${String.slice(row.Id, 0, 12)}`),
-				image: row.Image,
-				kind: 'container',
-				name: String.replace(row.Names[0], /^\//u, ''),
-				// The TCP ones 127.0.0.1 reaches.
-				ports: pipe(
-					row.Ports,
-					Array.filter(
-						port => port.Type === 'tcp' && Option.exists(port.IP, Schema.is(Schema.Literals(['127.0.0.1', '0.0.0.0'])))
-					),
-					Array.map(Struct.get('PublicPort')),
-					Array.getSomes
-				),
-				// A restarting container is between runs, as an activating unit is.
-				running: Array.contains(['running', 'restarting'], row.State),
-				started: pipe(
-					run,
-					Option.filter(() => row.State === 'running'),
-					Option.flatMap(Struct.get('began'))
-				),
-				state: String.includes(row.Status, 'unhealthy') ? 'unhealthy' : row.State
-			})
-		}),
 		unreadable: containers.unreadable
 	}
 })

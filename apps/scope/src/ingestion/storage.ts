@@ -68,7 +68,12 @@ export function ingestionStore(sql: SqlClient.SqlClient) {
 			yield* sql`
 					INSERT INTO ${sql(StoredStatement.table)} (text)
 					SELECT DISTINCT ${arrivingAttributes} ->> '$."db.query.text"' FROM json_each(${batch}, '$.spans') AS arriving
+					JOIN resources ON ${sender}
 					WHERE json_type(${arrivingAttributes}, '$."db.query.text"') = 'text'
+					AND (${batch} ->> 'identified' OR NOT EXISTS (
+						SELECT 1 FROM traces JOIN spans ON spans.trace = traces.id
+						WHERE traces.traceId = unhex(arriving.value ->> 'traceId') AND spans.span = unhex(arriving.value ->> 'spanId') AND spans.identified
+					))
 					ON CONFLICT DO NOTHING
 				`
 			// A trace keeps the time its first span or log arrived.
@@ -152,6 +157,7 @@ export function ingestionStore(sql: SqlClient.SqlClient) {
 				// The operation starts when its root did.
 				yield* sql`
 						UPDATE traces SET start = root.start,
+							early = (SELECT min(start) FROM spans WHERE trace = traces.id AND start < root.start),
 							resource = root.resource, name = root.name,
 							waits = coalesce(root.attributes ->> '$."rpc.stream"' = 1, 0)
 								OR EXISTS (SELECT 1 FROM spans AS child WHERE child.trace = traces.id AND child.parent = root.span
@@ -264,6 +270,15 @@ export function ingestionStore(sql: SqlClient.SqlClient) {
 			AND NOT EXISTS (SELECT 1 FROM spans WHERE resource = resources.id)
 			AND NOT EXISTS (SELECT 1 FROM logs WHERE resource = resources.id)`
 	})
+	// Replacements can orphan a statement too. Walk the dictionary by id, a page per turn, outside exports.
+	const statementPage = SqlSchema.findOne({
+		Request: Schema.Int,
+		Result: Schema.Struct({last: Schema.OptionFromNullOr(Schema.Int)}),
+		execute: after => sql`SELECT max(id) AS last FROM (
+			SELECT id FROM statements WHERE id > ${after} ORDER BY id LIMIT ${REMOVED_SPANS}
+		)`
+	})
+	const unused = sql`NOT EXISTS (SELECT 1 FROM spans WHERE statement = statements.id)`
 	// Deletes the spans of traces that are gone, a bounded number at a time, as one trace can hold a hundred thousand, with the senders and statements only they named; whether there were any.
 	const dropSpans = Effect.fnUntraced(function* () {
 		const gone = yield* sql`DELETE FROM ${sql(StoredSpan.table)} WHERE id IN (
@@ -272,7 +287,7 @@ export function ingestionStore(sql: SqlClient.SqlClient) {
 		if (Array.isReadonlyArrayEmpty(gone)) return false
 		yield* dropSenders(gone)
 		yield* sql`DELETE FROM statements WHERE id IN ${yield* among(Array.map(gone, Struct.get('statement')))}
-			AND NOT EXISTS (SELECT 1 FROM spans WHERE statement = statements.id)`
+			AND ${unused}`
 		yield* sql`DELETE FROM ${sql(DroppedTrace.table)} WHERE NOT EXISTS (SELECT 1 FROM spans WHERE trace = dropped_traces.trace)`
 		return true
 	})
@@ -309,6 +324,13 @@ export function ingestionStore(sql: SqlClient.SqlClient) {
 				(SELECT count(*) FROM (SELECT 1 FROM traces LIMIT 2)) > 1 AS traces`
 		}),
 		saveExport,
-		saveLogs
+		saveLogs,
+		sweep: Effect.fnUntraced(function* (after: number) {
+			const page = yield* statementPage(after)
+			if (Option.isSome(page.last)) {
+				yield* sql`DELETE FROM statements WHERE id > ${after} AND id <= ${page.last.value} AND ${unused}`
+			}
+			return page.last
+		})
 	}
 }

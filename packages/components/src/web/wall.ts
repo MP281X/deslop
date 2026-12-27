@@ -557,7 +557,7 @@ export function WallCard<M>(h: Html.H<M>, options: {readonly app: string; readon
 	// What a tile holds stands on no wall, but may be all that was asked for.
 	const tiles = options.wall.tiles.length === 1 ? options.wall.tiles : Wall.drawn(options.wall)
 	const alone = tiles.length === 1
-	if (Array.every(tiles, Struct.get('dimmed'))) {
+	if (Array.every(tiles, tile => tile.dimmed && String.isEmpty(tile.words))) {
 		return Answer(h, {
 			form: 'rows',
 			items: [{key: options.noun, lead: Mark(h, appIcon(options.app)), title: noneOf(options.noun)}]

@@ -1,6 +1,9 @@
-import {Clock, Duration, Effect, FiberHandle, HashSet, Number, Option, Ref, pipe} from 'effect'
+import {Array, Clock, Duration, Effect, FiberHandle, HashSet, Number, Option, Ref, Struct, pipe} from 'effect'
 
-import type {InventoryItem} from './contract.ts'
+import {APP_NAMES} from '@deslop/components/apps'
+import {windowOf} from '@deslop/components/format'
+
+import {InventoryItem, ItemId} from './contract.ts'
 import {dockerSource} from './docker.ts'
 import type {Docker} from './docker.ts'
 import {unreadRows} from './parse.ts'
@@ -13,32 +16,46 @@ const GRACE = Duration.seconds(2)
 // How long an answer stands for a source still reading the next one.
 const RECENT = Duration.seconds(30)
 
+const clock = Effect.map(Clock.monotonicTimeNanos, Duration.nanos)
+const placeholders = Array.map(APP_NAMES, app =>
+	InventoryItem.make({
+		app: Option.some(app),
+		id: ItemId.make(`user:deslop-${app}.service`),
+		kind: 'service',
+		name: `deslop-${app}.service`,
+		state: 'unknown'
+	})
+)
+
 const makeSource = Effect.fnUntraced(function* <E extends {readonly message: string}, R>(
 	name: string,
-	read: Effect.Effect<Read<InventoryItem>, E, R>
+	read: Effect.Effect<Read<InventoryItem>, E, R>,
+	initial: readonly InventoryItem[] = []
 ) {
 	const reading = yield* FiberHandle.make<void, never>()
 	// The monotonic time of the last answer, as a wall clock set back would make an old one recent.
 	const last = yield* Ref.make<{
-		readonly at: Option.Option<Duration.Duration>
+		readonly at: Duration.Duration
 		readonly error: Option.Option<string>
 		readonly items: readonly InventoryItem[]
-	}>({at: Option.none(), error: Option.none(), items: []})
+		readonly stale: boolean
+	}>({at: yield* clock, error: Option.some('Still reading'), items: initial, stale: true})
 	const settle = read.pipe(
 		Effect.timeout(Duration.seconds(20)),
 		Effect.withSpan('Inventory.collect', {attributes: {source: name}}),
 		Effect.match({
 			// The rows last read stay, under the source's failure.
-			onFailure: cause => ({error: Option.some(cause.message)}),
+			onFailure: cause => ({error: Option.some(cause.message), stale: true}),
 			onSuccess: found => ({
 				error: pipe(found.unreadable, Option.liftPredicate(Number.isGreaterThan(0)), Option.map(unreadRows)),
-				items: found.rows
+				items: found.rows,
+				stale: false
 			})
 		}),
 		Effect.flatMap(
 			Effect.fnUntraced(function* (answer) {
-				const at = Duration.nanos(yield* Clock.monotonicTimeNanos)
-				yield* Ref.update(last, before => ({...before, ...answer, at: Option.some(at)}))
+				const at = yield* clock
+				yield* Ref.update(last, before => ({...before, ...answer, at: answer.stale ? before.at : at}))
 			})
 		)
 	)
@@ -47,17 +64,18 @@ const makeSource = Effect.fnUntraced(function* <E extends {readonly message: str
 			yield* FiberHandle.run(reading, settle, {onlyIfMissing: true})
 			const answered = yield* Effect.timeoutOption(FiberHandle.awaitEmpty(reading), GRACE)
 			const found = yield* Ref.get(last)
-			const now = Duration.nanos(yield* Clock.monotonicTimeNanos)
+			const age = Duration.subtract(yield* clock, found.at)
+			const late = Option.isNone(answered) && Duration.isGreaterThanOrEqualTo(age, RECENT)
+			const error = late ? Option.some('Still reading') : found.error
+			const elapsed = Duration.isLessThan(age, Duration.minutes(1))
+				? `${Math.floor(Duration.toSeconds(age))}s`
+				: windowOf(age)
 			return {
-				errors: pipe(
-					Option.isNone(answered) &&
-						!Option.exists(found.at, at => pipe(now, Duration.subtract(at), Duration.isLessThan(RECENT)))
-						? Option.some('Still reading')
-						: found.error,
-					Option.map(error => `${name}: ${error}`),
-					Option.toArray
-				),
-				items: found.items
+				errors: Array.map(Option.toArray(error), reason => `${name}: ${elapsed} · ${reason}`),
+				items:
+					!late && !found.stale
+						? found.items
+						: Array.map(found.items, item => InventoryItem.make(Struct.assign(item, {stale: true})))
 			}
 		})
 	}
@@ -66,7 +84,7 @@ const makeSource = Effect.fnUntraced(function* <E extends {readonly message: str
 export const inventorySources = Effect.fnUntraced(function* (command: Command, docker: Docker['Service']) {
 	const containers = yield* makeSource('Docker', dockerSource(docker))
 	const failed = yield* Ref.make(HashSet.empty<string>())
-	const user = yield* makeSource('User services', units(command, 'user', failed))
+	const user = yield* makeSource('User services', units(command, 'user', failed), placeholders)
 	const system = yield* makeSource('System services', units(command, 'system', failed))
 	return {docker: containers.scan, services: Effect.all([user.scan, system.scan], {concurrency: 'unbounded'})}
 })

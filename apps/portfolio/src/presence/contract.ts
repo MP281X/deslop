@@ -37,10 +37,6 @@ const extraColors = pipe(
 export type Color = typeof Color.Type
 export const Color = Schema.Literals([...PREFERRED, ...extraColors])
 
-// The page a tab shows: the public profile, where cursors are drawn, or the printable CV, which joins without one.
-export type Page = typeof Page.Type
-export const Page = Schema.Literals(['profile', 'cv'])
-
 // Anyone can send a cursor, and every page draws and resends it: positions stay on the viewport and labels stay short.
 export class Visitor extends Schema.Class<Visitor, {readonly brand: unique symbol}>('portfolio/Visitor')({
 	color: Color,
@@ -77,7 +73,7 @@ export class MoveVisitor extends Schema.Class<MoveVisitor, {readonly brand: uniq
 export class JoinVisitor extends Schema.Class<JoinVisitor, {readonly brand: unique symbol}>('portfolio/JoinVisitor')({
 	at: Schema.OptionFromOptionalKey(MoveVisitor),
 	color: Color,
-	page: Page
+	watch: Schema.Boolean
 }) {}
 
 // The socket owns its cursor. Only the server names it.

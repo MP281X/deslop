@@ -1,4 +1,4 @@
-import {Array, Function, HashSet, Number, Option, Record, Schema, String, Struct, pipe} from 'effect'
+import {Array, Function, HashSet, Number, Option, Order, Record, Schema, String, Struct, pipe} from 'effect'
 
 import {appMarks, brandMarks} from './marks.ts'
 import {HOURS, Health, Hour, TILE_COLORS, Tile, TileMark, Wall} from './wall.ts'
@@ -78,10 +78,14 @@ function pictured(source: Option.Option<string>) {
 // A wall in one number: the tile that needs a look, else what the app counts on an ordinary day. The larger sizes draw the tiles too, what needs a look first.
 export function figureWidget(
 	tiles: readonly Tile[],
-	calm: {readonly figure: string; readonly words: string},
+	calm: {readonly figure: string; readonly keepCount?: boolean; readonly words: string},
 	beats: FigureScene['beats'] = dayBeats(tiles)
 ) {
-	const drawn = Wall.drawn(Wall.make({tiles}))
+	const ordered = Wall.drawn(Wall.make({tiles}))
+	const drawn =
+		calm.keepCount === true
+			? Array.sortWith(ordered, tile => (Option.isSome(tile.past) ? 1 : 0), Order.Number)
+			: ordered
 	const shown = Array.map(drawn, tile => ({
 		...TileMark.match(Tile.face(tile), {
 			App: mark => pictured(Record.get<string, string>(appMarks, mark.app)),
@@ -103,11 +107,11 @@ export function figureWidget(
 	}))
 	return pipe(
 		Array.head(drawn),
-		Option.filter(tile => tile.health !== 'fine'),
+		Option.filter(tile => tile.health !== 'fine' && (calm.keepCount !== true || Option.isNone(tile.past))),
 		Option.match({
 			onNone: () => ({
 				link: '/',
-				scene: FigureScene.make({...calm, beats, health: 'fine', tiles: shown}),
+				scene: FigureScene.make({beats, figure: calm.figure, health: 'fine', tiles: shown, words: calm.words}),
 				spoken: `${calm.figure} ${calm.words}`
 			}),
 			onSome: tile => ({

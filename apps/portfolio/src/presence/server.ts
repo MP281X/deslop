@@ -34,13 +34,20 @@ const MOVE_SLACK = Duration.times(PACE.spacing, PACE.underway)
 type Socket = {due: DateTime.Utc; readonly guest: VisitorId; isDrawn: boolean}
 
 // The room as this visitor's open tabs leave it: drawn while one has a cursor, and gone with the last.
-function settled(sockets: MutableHashMap.MutableHashMap<number, Socket>, id: VisitorId) {
+function settled(
+	sockets: MutableHashMap.MutableHashMap<number, Socket>,
+	id: VisitorId,
+	at = Option.none<MoveVisitor>()
+) {
 	return (visitors: Visitors) => {
 		const tabs = Array.filter(MutableHashMap.values(sockets), tab => tab.guest === id)
 		if (Array.isArrayEmpty(tabs)) return Array.filter(visitors, Predicate.not(Visitor.withId(id)))
 		const isDrawn = Array.some(tabs, Struct.get('isDrawn'))
+		const point = Option.getOrUndefined(at)
 		return Array.map(visitors, visitor =>
-			visitor.id === id ? Visitor.make(Struct.assign(visitor, {isDrawn})) : visitor
+			visitor.id === id
+				? Visitor.make(Struct.assign(visitor, {isDrawn, x: point?.x ?? visitor.x, y: point?.y ?? visitor.y}))
+				: visitor
 		)
 	}
 }
@@ -92,9 +99,9 @@ export class Presence extends Context.Service<Presence>()('@deslop/portfolio/pre
 							answered(PresenceError.make({message: 'Room capacity reached or connection already joined'}))
 						)
 					}
-					const isDrawn = payload.page === 'profile' && Option.isSome(payload.at)
+					const isDrawn = Option.isSome(payload.at)
 					MutableHashMap.set(sockets, connection, {due: DateTime.makeUnsafe(0), guest, isDrawn})
-					if (!isNew) return Effect.succeed(settled(sockets, guest)(visitors))
+					if (!isNew) return Effect.succeed(settled(sockets, guest, payload.at)(visitors))
 					return Effect.succeed(
 						Array.append(
 							visitors,
@@ -119,6 +126,7 @@ export class Presence extends Context.Service<Presence>()('@deslop/portfolio/pre
 					return SubscriptionRef.update(room, settled(sockets, guest))
 				}
 			)
+			if (!payload.watch) return Stream.never
 			return changed.pipe(
 				Stream.mapEffect(() => SubscriptionRef.get(room)),
 				// A move to the same place is told to nobody.

@@ -45,6 +45,7 @@ export class InventoryItem extends Schema.Class<InventoryItem, {readonly brand: 
 		ports: pipe(Schema.Array(Schema.Int), Schema.withConstructorDefault(Effect.succeed([]))),
 		running: IsSo,
 		scheduled: IsSo,
+		stale: IsSo,
 		// When its current run began; none while it isn't running or the start wasn't read.
 		started: maybe(Schema.DateTimeUtc),
 		state: Schema.String
@@ -100,6 +101,7 @@ export class ManagedApp extends Schema.Class<ManagedApp, {readonly brand: unique
 	installed: Schema.OptionFromOptionalKey(Schema.DateTimeUtcFromString),
 	name: Schema.String,
 	ports: Schema.OptionFromOptionalKey(Schema.Array(Schema.Int)),
+	running: Schema.OptionFromOptionalKey(Schema.Boolean),
 	since: Schema.OptionFromOptionalKey(Schema.DateTimeUtcFromString),
 	started: Schema.OptionFromOptionalKey(Schema.DateTimeUtcFromString),
 	state: Schema.String,
@@ -114,7 +116,7 @@ export class Job extends Schema.Class<Job, {readonly brand: unique symbol}>('dep
 	id: ItemId,
 	name: Schema.String,
 	next: Schema.OptionFromOptionalKey(Schema.DateTimeUtcFromString),
-	running: Schema.Boolean,
+	running: Schema.OptionFromOptionalKey(Schema.Boolean),
 	since: Schema.OptionFromOptionalKey(Schema.DateTimeUtcFromString)
 }) {}
 

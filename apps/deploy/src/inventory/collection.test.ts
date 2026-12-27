@@ -55,6 +55,6 @@ it.effect(
 		const pending = yield* Effect.forkChild(sources.docker)
 		yield* TestClock.adjust(Duration.seconds(2))
 		const found = yield* Fiber.join(pending)
-		assert.deepStrictEqual(found.errors, ['Docker: Still reading'])
+		assert.match(found.errors[0] ?? '', /Docker: 5m.*Still reading/u)
 	}, Effect.scoped)
 )

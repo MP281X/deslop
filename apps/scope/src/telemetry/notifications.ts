@@ -1,4 +1,4 @@
-import {Array, Clock, DateTime, Duration, Effect, Number, Option, Schema} from 'effect'
+import {Array, Clock, DateTime, Duration, Effect, Number, Option, Record, Schema, Struct, pipe} from 'effect'
 
 import {SqlClient, SqlSchema} from 'effect/sql'
 
@@ -8,6 +8,7 @@ import {Tile} from '@deslop/components/wall'
 import {Notice, NoticeId} from '@deslop/runtime/server/notifications'
 
 import {ReleaseVersion, Runtime, ServiceName, TraceId, appName} from './contract.ts'
+import {buildOf} from './senders.ts'
 import {causeOf} from './shared.ts'
 
 // A route fails with three failures across two minutes of ten, goes on failing while failures follow each other within ten minutes, and recovers after ten minutes without one.
@@ -49,26 +50,30 @@ export class RouteIncident extends Schema.Class<RouteIncident, {readonly brand: 
 const listIncidents = Effect.fnUntraced(function* (end: number) {
 	const sql = yield* SqlClient.SqlClient
 	const quiet = Duration.toMillis(RULES.quiet)
+	const build = buildOf(sql, sql`r.version`)
 	const week = end - Duration.toMillis(Duration.weeks(1))
 	// The rule's window in whole minutes: a failure meets it with the failures of the nine minutes before its own.
 	const window = Number.decrement(Math.floor(Duration.toMinutes(RULES.quiet)))
 	return yield* SqlSchema.findAll({
 		Request: Schema.Void,
 		Result: Incident,
-		execute: () => sql`WITH spaced AS (
-				SELECT id, name, start, start - lag(start) OVER (PARTITION BY name ORDER BY start) >= ${quiet} AS apart
-				FROM traces INDEXED BY traces_by_operation_failure WHERE NOT waits AND broken IS NOT NULL AND start < ${end}
+		execute: () => sql`WITH recent AS (
+				SELECT DISTINCT name FROM traces INDEXED BY traces_by_operation_failure
+				WHERE NOT waits AND broken IS NOT NULL AND start >= ${week} AND start < ${end}
+			), spaced AS (
+				SELECT id, name, start, start - lead(start) OVER (PARTITION BY name ORDER BY start DESC) >= ${quiet} AS apart
+				FROM traces INDEXED BY traces_by_operation_failure WHERE NOT waits AND broken IS NOT NULL AND name IN recent AND start < ${end}
 			), late AS (
 				SELECT name, max(start) FILTER (WHERE apart AND start < ${week}) AS since
-				FROM spaced GROUP BY name HAVING max(start) >= ${week}
+				FROM spaced GROUP BY name
 			), fails AS (
-				SELECT t.id, f.name AS step, f.resource AS sender, r.service, r.runtime, t.name, t.start, CAST(t.start / 60000 AS INTEGER) AS minute,
+				SELECT t.id, f.name AS step, actor.service AS sender, actor.runtime AS side, actor.version, r.service, r.runtime, t.name, t.start, CAST(t.start / 60000 AS INTEGER) AS minute,
 					s.attributes ->> 'quiet.dropped' AS dropped,
 					t.start - lag(t.start) OVER (PARTITION BY r.service, r.runtime, t.name ORDER BY t.start) AS gap
 				FROM late JOIN spaced ON spaced.name = late.name AND spaced.start >= ifnull(late.since, 0)
 				CROSS JOIN traces t ON t.id = spaced.id JOIN resources r ON r.id = t.resource
 				JOIN spans s ON s.trace = t.id AND s.span = t.root
-				JOIN spans f ON f.trace = t.id AND f.span = t.broken
+				JOIN spans f ON f.trace = t.id AND f.span = t.broken JOIN resources actor ON actor.id = f.resource
 				WHERE t.rooted AND s.identified AND s.duration IS NOT NULL AND f.identified AND t.name NOT LIKE '% (no route)'
 			), chained AS (
 				SELECT *, sum(gap IS NULL OR gap >= ${quiet}) OVER (
@@ -86,44 +91,49 @@ const listIncidents = Effect.fnUntraced(function* (end: number) {
 				FROM met GROUP BY service, runtime, name, chain
 				HAVING max(meets) AND max(start) >= ${week}
 			), steps AS MATERIALIZED (
-				-- Every release is 0.1 and the number of the run that made it. One without a version is older than any.
-				SELECT i.service, i.runtime, i.name, i.chain, met.step, r.service AS sender, r.runtime AS at, min(met.start) AS since,
-					max(ifnull(CAST(substr(r.version, 5) AS INTEGER), 0)) AS release
-				FROM incidents i JOIN met USING (service, runtime, name, chain) JOIN resources r ON r.id = met.sender
-				GROUP BY i.service, i.runtime, i.name, i.chain, met.step, r.service, r.runtime
+				SELECT service, runtime, name, chain, step, sender, side, min(start) AS since,
+					max(ifnull(${buildOf(sql, sql`version`)}, 0)) AS release
+				FROM incidents JOIN met USING (service, runtime, name, chain)
+				GROUP BY service, runtime, name, chain, step, sender, side
 			), standing AS MATERIALIZED (
-				SELECT service, runtime, name, chain, step FROM steps WHERE NOT EXISTS (
+				SELECT service, runtime, name, chain, step, sender, side FROM steps WHERE NOT EXISTS (
 					SELECT 1 FROM spans p INDEXED BY spans_by_name CROSS JOIN resources r ON r.id = p.resource CROSS JOIN traces t ON t.id = p.trace
-					WHERE p.name = steps.step AND p.start >= steps.since AND p.start < ${end}
+					JOIN resources root ON root.id = t.resource AND root.service = steps.service AND root.runtime = steps.runtime
+					WHERE NOT t.waits AND p.name = steps.step AND p.start >= steps.since AND p.start < ${end}
 					AND p.status = 0 AND p.duration IS NOT NULL AND p.identified AND t.name = steps.name
-					AND r.service = steps.sender AND r.runtime = steps.at AND CAST(substr(r.version, 5) AS INTEGER) > steps.release
+					AND r.service = steps.sender AND r.runtime = steps.side AND ${build} > steps.release
 				) AND NOT (
 					EXISTS (SELECT 1 FROM met WHERE service = steps.service AND runtime = steps.runtime AND name = steps.name AND dropped)
 					AND ${Duration.toMillis(Duration.days(1))} <= ifnull((
 						SELECT max(p.start) - min(p.start) FROM resources r JOIN spans p ON p.resource = r.id
-						WHERE r.service = steps.sender AND r.runtime = steps.at AND CAST(substr(r.version, 5) AS INTEGER) > steps.release
-						AND p.start < ${end} AND p.identified AND p.start > (
+						WHERE r.service = steps.sender AND r.runtime = steps.side AND ${build} > steps.release
+						AND p.start < ${end} AND p.identified AND p.trace NOT IN dropped_traces AND p.start > (
 							-- A run names only its first failure, and the step may have failed after it.
 							SELECT max(met.start) FROM met JOIN spans f ON f.trace = met.id AND f.status = 1 AND f.name = steps.step
+							JOIN resources actor ON actor.id = f.resource AND actor.service = steps.sender AND actor.runtime = steps.side
 							WHERE met.service = steps.service AND met.runtime = steps.runtime AND met.name = steps.name
 						)
 					), 0)
 				)
 			), told AS (
 				-- Once it is quiet, only the steps nothing has solved count, unless all are.
-				SELECT service, runtime, name, chain, id, CAST(max(start) AS INTEGER) AS failedAt, count(*) AS failures,
+				SELECT service, runtime, name, chain, id, version, CAST(max(start) AS INTEGER) AS failedAt, count(*) AS failures,
 					(service, runtime, name, chain) NOT IN (SELECT service, runtime, name, chain FROM standing) AS solved
 				FROM incidents JOIN met USING (service, runtime, name, chain)
-				WHERE open OR (service, runtime, name, chain, step) IN standing
+				WHERE open OR (service, runtime, name, chain, step, sender, side) IN standing
 				OR (service, runtime, name, chain) NOT IN (SELECT service, runtime, name, chain FROM standing)
 				GROUP BY service, runtime, name, chain
 			)
 			SELECT i.*, told.failedAt, told.failures, told.solved,
-				f.name AS failingSpan, coalesce(f.error, f.exception) AS error, lower(hex(t.traceId)) AS trace, r.version
+				f.name AS failingSpan, coalesce(f.error, f.exception) AS error, lower(hex(t.traceId)) AS trace, told.version
 			FROM incidents i JOIN told USING (service, runtime, name, chain) JOIN traces t ON t.id = told.id
-			JOIN spans f ON f.trace = t.id AND f.span = t.broken JOIN resources r ON r.id = t.resource`
+			JOIN spans f ON f.trace = t.id AND f.span = t.broken ORDER BY i.service, i.runtime, i.name, i.chain DESC`
 	})()
 })
+
+function routeId(route: {readonly name: string; readonly runtime: Runtime; readonly service: ServiceName}) {
+	return `${route.service}:${route.runtime}:${route.name}`
+}
 
 // Every route with an incident, among those that ran in the last hour and ten minutes. A recovery is told for a day.
 const listRoutes = Effect.fnUntraced(function* (end: number, incidents: readonly Incident[]) {
@@ -134,30 +144,35 @@ const listRoutes = Effect.fnUntraced(function* (end: number, incidents: readonly
 		incident => incident.newest && DateTime.isGreaterThanOrEqualTo(incident.chainEnd, day)
 	)
 	if (Array.isReadonlyArrayEmpty(told)) return []
-	return yield* SqlSchema.findAll({
-		Request: Schema.Struct({incidents: Schema.fromJsonString(Schema.Array(Incident))}),
-		Result: RouteIncident,
-		execute: asked => sql`WITH runs AS MATERIALIZED (
-				SELECT r.service, r.runtime, t.name, t.start, (t.broken IS NOT NULL AND coalesce(f.identified, 0)) AS failed
-				FROM traces t INDEXED BY traces_by_start JOIN resources r ON r.id = t.resource
-				JOIN spans s ON s.trace = t.id AND s.span = t.root
-				LEFT JOIN spans f ON f.trace = t.id AND f.span = t.broken
-				WHERE NOT t.waits AND t.rooted AND s.identified AND s.duration IS NOT NULL
-				AND t.start >= ${end - 4_200_000} AND t.start < ${end} AND t.name NOT LIKE '% (no route)'
-			), recent AS (
-				SELECT service, runtime, name, sum(start >= ${end - 3_600_000}) AS hourRuns,
-					sum(start >= ${end - 3_600_000} AND failed) AS hourFailures
-				FROM runs GROUP BY service, runtime, name
-			), chains AS MATERIALIZED (
-				SELECT value ->> 'service' AS service, value ->> 'runtime' AS runtime, value ->> 'name' AS name,
-					value ->> 'chainStart' AS chainStart, value ->> 'chainEnd' AS chainEnd, value ->> 'chainId' AS chainId,
-					value ->> 'failures' AS failures, value ->> 'failedAt' AS failedAt, value ->> 'newest' AS newest, value ->> 'open' AS open,
-					value ->> 'solved' AS solved, value ->> 'error' AS error, value ->> 'failingSpan' AS failingSpan,
-					value ->> 'trace' AS trace, value ->> 'version' AS version
-				FROM json_each(${asked.incidents})
+	const counts = Record.fromIterableBy(
+		yield* SqlSchema.findAll({
+			Request: Schema.Void,
+			Result: Schema.Struct(
+				Struct.pick(RouteIncident.fields, ['service', 'runtime', 'name', 'hourFailures', 'hourRuns'])
+			),
+			execute: () => sql`
+			SELECT r.service, r.runtime, t.name, sum(t.start >= ${end - 3_600_000}) AS hourRuns,
+				sum(t.start >= ${end - 3_600_000} AND coalesce(f.identified, 0)) AS hourFailures
+			FROM traces t INDEXED BY traces_by_start JOIN resources r ON r.id = t.resource
+			JOIN spans s ON s.trace = t.id AND s.span = t.root
+			LEFT JOIN spans f ON f.trace = t.id AND f.span = t.broken
+			WHERE NOT t.waits AND t.rooted AND s.identified AND s.duration IS NOT NULL
+			AND t.start >= ${end - 4_200_000} AND t.start < ${end} AND t.name NOT LIKE '% (no route)'
+			GROUP BY r.service, r.runtime, t.name`
+		})(),
+		routeId
+	)
+	return pipe(
+		told,
+		Array.map(incident =>
+			pipe(
+				counts,
+				Record.get(routeId(incident)),
+				Option.map(row => RouteIncident.make(Struct.assign(incident, row)))
 			)
-			SELECT chains.*, recent.hourRuns, recent.hourFailures FROM recent JOIN chains USING (service, runtime, name)`
-	})({incidents: told})
+		),
+		Array.getSomes
+	)
 })
 
 // The last week's incidents and the routes they are told of, both to the last whole minute and from one state of the store, whatever arrives meanwhile.
@@ -177,7 +192,7 @@ export function scopeNotices(routes: readonly RouteIncident[]) {
 	return Array.map(routes, route => {
 		const title = appTitle(appName(route.service))
 		const shared = {
-			id: NoticeId.make(`failing:${route.service}:${route.runtime}:${route.name}:${route.chainId}`),
+			id: NoticeId.make(`failing:${routeId(route)}:${route.chainId}`),
 			// Every alert opens the tile of its app.
 			path: Option.some(Tile.address(appName(route.service))),
 			thread: 'failures'

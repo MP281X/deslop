@@ -27,25 +27,16 @@ function history(samples: readonly Sample[], range: Duration.Duration, now: Date
 it.effect(
 	'measures CPU deltas and leaves resets and gaps unmeasured',
 	Effect.fnUntraced(function* () {
-		const previous = yield* counters('cpu 100 0 100 600 0 0 0 0', '100 0', DateTime.makeUnsafe(30_000))
+		const previous = yield* counters('cpu 100 0 100 600 0 0 0 0', DateTime.makeUnsafe(30_000))
 		const current = {
 			cpuIdle: Duration.millis(7000),
 			cpuTotal: Duration.millis(10_000),
-			time: DateTime.makeUnsafe(60_000),
-			uptime: Duration.seconds(130)
+			time: DateTime.makeUnsafe(60_000)
 		}
 		const read = {apps: Option.none(), disks: [], previous: Option.some(previous)}
 		assert.deepStrictEqual(
 			(yield* sample(current, 'MemTotal: 1024 kB\nMemAvailable: 256 kB', read)).cpu,
 			Option.some(50)
-		)
-		assert.deepStrictEqual(
-			(yield* sample(
-				Struct.assign(current, {uptime: Duration.seconds(1)}),
-				'MemTotal: 1024 kB\nMemAvailable: 256 kB',
-				read
-			)).cpu,
-			Option.none()
 		)
 		assert.deepStrictEqual(
 			(yield* sample(
@@ -211,12 +202,12 @@ it.effect(
 it.effect(
 	'fails a sample without readable memory as a typed error',
 	Effect.fnUntraced(function* () {
-		const current = yield* counters('cpu 100 0 100 600 0 0 0 0', '100 0', DateTime.makeUnsafe(0))
+		const current = yield* counters('cpu 100 0 100 600 0 0 0 0', DateTime.makeUnsafe(0))
 		const error = yield* Effect.flip(
 			sample(current, 'MemTotal: 1024 kB', {apps: Option.none(), disks: [], previous: Option.none()})
 		)
 		assert.strictEqual(error._tag, 'SchemaError')
-		assert.strictEqual((yield* Effect.flip(counters('cpu 1 2', '100 0', DateTime.makeUnsafe(0))))._tag, 'SchemaError')
+		assert.strictEqual((yield* Effect.flip(counters('cpu 1 2', DateTime.makeUnsafe(0))))._tag, 'SchemaError')
 	})
 )
 

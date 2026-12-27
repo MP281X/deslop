@@ -1,4 +1,4 @@
-import {Array, Effect, Function, Layer, Struct} from 'effect'
+import {Effect, Function, Layer, Struct} from 'effect'
 
 import {Toolkit} from 'effect/ai'
 
@@ -56,9 +56,7 @@ runApp({
 			layerOpened(Effect.map(MachineHealth, Struct.get('opened'))),
 			layerWidget(
 				widgetOf(FigureScene),
-				Effect.map(MachineHealth, health =>
-					Effect.map(health.newest, stands => deployWidget(Array.map(stands, Struct.get('tile'))))
-				)
+				Effect.map(MachineHealth, health => Effect.map(health.newest, deployWidget))
 			),
 			layerRpc({group: WallRpcs, handlers}),
 			layerMcp({
