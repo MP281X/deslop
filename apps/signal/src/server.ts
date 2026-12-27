@@ -1,7 +1,7 @@
 import {ByteSize, Effect, Layer} from 'effect'
 
 import {runApp} from '@deslop/runtime/server/cli'
-import {layerRpc} from '@deslop/runtime/server/http'
+import {layerRpc} from '@deslop/runtime/server/rpc'
 
 import icon from './icon.svg'
 

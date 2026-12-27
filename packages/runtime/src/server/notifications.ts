@@ -1,9 +1,11 @@
 import {
 	Array,
+	Clock,
 	Context,
 	DateTime,
 	Duration,
 	Effect,
+	Filter,
 	Function,
 	Hash,
 	HashSet,
@@ -50,11 +52,15 @@ export const NoticeId = pipe(Schema.NonEmptyString, Schema.brand('NoticeId'))
 
 // One incident's notification: a later notice with the same id replaces the one shown instead of stacking.
 export class Notice extends Schema.Class<Notice, {readonly brand: unique symbol}>('runtime/Notice')({
+	// News published before a phone first registered is not owed to it.
+	announcedAt: Schema.OptionFromOptionalKey(Schema.DateTimeUtcFromMillis).pipe(
+		Schema.withConstructorDefault(Effect.succeedNone)
+	),
 	body: Schema.String,
 	// The browser session the notice is about is not news to the phone signed in with it.
 	except: Schema.OptionFromOptionalKey(SessionId).pipe(Schema.withConstructorDefault(Effect.succeedNone)),
 	id: NoticeId,
-	// News rather than an incident, such as a new chapter: told once and again whenever it changes, never withdrawn, and not told to a phone that registers later.
+	// News rather than an incident, such as a new chapter: told once and again whenever it changes, never withdrawn.
 	lasting: Schema.Boolean.pipe(Schema.withConstructorDefault(Effect.succeed(false))),
 	level: NoticeLevel.pipe(Schema.withConstructorDefault(Effect.succeed('active' as const))),
 	// The screen a tap opens, as the app's own URL path; the web serves the same path.
@@ -125,6 +131,7 @@ export const Step = Schema.TaggedUnion({Send: {notice: Notice, receipt: Receipt}
 
 export class Registered extends Schema.Class<Registered, {readonly brand: unique symbol}>('runtime/Registered')({
 	receipts: Schema.fromJsonString(Schema.Array(Receipt)),
+	registeredAt: Schema.Int.pipe(Schema.withConstructorDefault(Effect.succeed(0))),
 	// The hashed browser session it registered with; none from the tailnet.
 	session: Schema.OptionFromNullOr(SessionId),
 	starts: Schema.OptionFromNullOr(Schema.String),
@@ -144,7 +151,9 @@ export class Registered extends Schema.Class<Registered, {readonly brand: unique
 		const cooldown = Duration.fromInputUnsafe(options.cooldown)
 		const reaching = Array.filter(
 			notices,
-			notice => !Option.exists(notice.except, session => Option.contains(device.session, session))
+			notice =>
+				!Option.exists(notice.announcedAt, at => DateTime.toEpochMillis(at) < device.registeredAt) &&
+				!Option.exists(notice.except, session => Option.contains(device.session, session))
 		)
 		const current = HashSet.fromIterable(Array.map(reaching, Struct.get('id')))
 		const kept = Array.filter(
@@ -154,7 +163,9 @@ export class Registered extends Schema.Class<Registered, {readonly brand: unique
 		)
 		const receipts = Record.fromIterableBy(kept, Struct.get('id'))
 		return {
+			device,
 			kept,
+			receipts,
 			steps: pipe(
 				reaching,
 				Array.flatMap(notice => {
@@ -229,17 +240,10 @@ export class NotificationDevices extends Context.Service<NotificationDevices>()(
 					ON CONFLICT(starts) DO UPDATE SET token = excluded.token, session = excluded.session
 					ON CONFLICT(token) DO UPDATE SET session = excluded.session`
 			})
-			// One step, so a phone forgotten just before is answered as unknown rather than taken for one that still has its receipts.
-			const renew = SqlSchema.findOneOption({
-				Request: Registered,
-				Result: Schema.Struct({token: Registered.fields.token}),
-				execute: device => sql`UPDATE notification_devices SET session = ${device.session}
-					WHERE token = ${device.token} RETURNING token`
-			})
 			const list = SqlSchema.findAll({
 				Request: Schema.Void,
 				Result: Registered,
-				execute: () => sql`SELECT token, session, starts, receipts FROM notification_devices`
+				execute: () => sql`SELECT token, session, starts, receipts, registeredAt FROM notification_devices`
 			})
 			// Apple may answer after the phone renewed its session or its push-to-start token: the receipts stay with it.
 			const save = SqlSchema.void({
@@ -261,18 +265,13 @@ export class NotificationDevices extends Context.Service<NotificationDevices>()(
 			})
 			return {
 				deliver: Effect.fn('NotificationDevices.deliver')(
-					function* (
-						device: Registered,
-						notices: readonly Notice[],
-						settings: {app: string; cooldown: Duration.Input}
-					) {
-						const plan = Registered.plan(device, notices, yield* DateTime.now, settings)
-						const receipts = MutableRef.make(Record.fromIterableBy(plan.kept, Struct.get('id')))
+					function* (plan: ReturnType<typeof Registered.plan>, app: string) {
+						const receipts = MutableRef.make(plan.receipts)
 						const record = Effect.suspend(() =>
-							save(Registered.make(Struct.assign(device, {receipts: Record.values(MutableRef.get(receipts))})))
+							save(Registered.make(Struct.assign(plan.device, {receipts: Record.values(MutableRef.get(receipts))})))
 						)
-						if (plan.kept.length !== device.receipts.length) yield* record
-						const target = {bundle: bundleIds(settings.app).release, token: device.token}
+						if (plan.kept.length !== plan.device.receipts.length) yield* record
+						const target = {bundle: bundleIds(app).release, token: plan.device.token}
 						for (const step of plan.steps) {
 							const answer = yield* Step.match(step, {
 								Send: send =>
@@ -293,7 +292,9 @@ export class NotificationDevices extends Context.Service<NotificationDevices>()(
 								// The next round tries it again; the others still go out.
 								Effect.catch(() => Effect.as(Effect.logWarning('A push did not reach Apple'), Option.none()))
 							)
-							if (Option.exists(answer, ApnsAnswer.isAnyOf(['DeadToken']))) return yield* Effect.asVoid(forget(device))
+							if (Option.exists(answer, ApnsAnswer.isAnyOf(['DeadToken']))) {
+								return yield* Effect.asVoid(forget(plan.device))
+							}
 							// A refused or oversized push would only be refused again: it counts as sent, so it is not repeated every round. Each is recorded before the next goes out, so one that fails repeats none before it.
 							// A 403 is Apple refusing our key, not the push: it goes out once the key is right.
 							if (
@@ -312,18 +313,19 @@ export class NotificationDevices extends Context.Service<NotificationDevices>()(
 				forget,
 				list: list(),
 				register,
-				renew,
 				save,
 				// Tells the phones whose session ended from those still signed in; one on the tailnet has none to end. Without Gateway's answer it fails, so nothing is sent and nobody is forgotten.
 				signedIn: Effect.fn('NotificationDevices.signedIn')(function* (devices: readonly Registered[]) {
-					const live = yield* active(Array.flatMap(devices, device => Option.toArray(device.session)))
-					function stands(device: Registered) {
-						return Option.match(device.session, {
-							onNone: Function.constTrue,
-							onSome: session => Array.contains(live, session)
-						})
-					}
-					return {gone: Array.filter(devices, Predicate.not(stands)), kept: Array.filter(devices, stands)}
+					const live = HashSet.fromIterable(
+						yield* active(Array.dedupe(Array.flatMap(devices, device => Option.toArray(device.session))))
+					)
+					const [kept, gone] = Array.partition(
+						devices,
+						Filter.fromPredicate(device =>
+							Option.match(device.session, {onNone: Function.constTrue, onSome: session => HashSet.has(live, session)})
+						)
+					)
+					return {gone, kept}
 				})
 			}
 		})
@@ -332,11 +334,10 @@ export class NotificationDevices extends Context.Service<NotificationDevices>()(
 	static readonly layer = Layer.provide(Layer.effect(this, this.make), [notificationMigrations, layerApnsClient])
 }
 
-// Where every phone registers, for alerts or to have Live Activities started. `told` is the news a phone new here counts as told already.
-export const registrationRoutes = Effect.fnUntraced(function* <E, E2, R2>(options: {
-	readonly registered: (device: Registered) => Effect.Effect<void, E>
-	readonly told: Effect.Effect<readonly Receipt[], E2, R2>
-}) {
+// Where every phone registers, for alerts or to have Live Activities started.
+export const registrationRoutes = Effect.fnUntraced(function* <E = never>(
+	options: {readonly registered?: (device: Registered) => Effect.Effect<void, E>} = {}
+) {
 	const devices = yield* NotificationDevices
 	const digest = yield* Digest.Digest
 	const enabled = (yield* Apns).enabled
@@ -352,31 +353,34 @@ export const registrationRoutes = Effect.fnUntraced(function* <E, E2, R2>(option
 		route.member(
 			'POST',
 			NOTIFICATIONS_PATH,
-			Effect.gen(function* () {
-				if (!enabled) return HttpServerResponse.empty({status: 403})
-				const request = yield* HttpServerRequest.HttpServerRequest
-				// Read first, so a body that arrives late cannot put a session that ended meanwhile over a new one.
-				const input = yield* HttpServerRequest.schemaBodyJson(NotificationToken)
-				const account = yield* Effect.result((yield* Auth).recheck(request.headers))
-				if (Result.isFailure(account)) return HttpServerResponse.empty(failureOptions(account.failure))
-				// A tailnet phone may still send a session that ended: it is let in without one, so none is kept.
-				const secret = account.success.signOut
-					? identifyRequestOf(request.headers, 'verify').session
-					: Option.none<Redacted.Redacted>()
-				const session = Option.isNone(secret)
-					? Option.none<SessionId>()
-					: Option.some(yield* sessionIdOf(digest, Redacted.value(secret.value)))
-				const device = Registered.make({receipts: [], session, starts: input.starts, token: input.token})
-				if (Option.isNone(yield* devices.renew(device))) {
-					yield* devices.register(Registered.make(Struct.assign(device, {receipts: yield* options.told})))
-				}
-				yield* options.registered(device)
-				return HttpServerResponse.empty()
-			}).pipe(
-				Effect.catchTag('SqlError', () => Effect.succeed(HttpServerResponse.empty({status: 503}))),
-				Effect.catch(() =>
-					Effect.as(Effect.logWarning('Invalid notification registration'), HttpServerResponse.empty({status: 400}))
-				)
+			Effect.catch(
+				Effect.gen(function* () {
+					if (!enabled) return HttpServerResponse.empty({status: 403})
+					const request = yield* HttpServerRequest.HttpServerRequest
+					// Read first, so a body that arrives late cannot put a session that ended meanwhile over a new one.
+					const input = yield* Effect.result(HttpServerRequest.schemaBodyJson(NotificationToken))
+					if (Result.isFailure(input)) return HttpServerResponse.empty({status: 400})
+					const account = yield* Effect.result((yield* Auth).recheck(request.headers))
+					if (Result.isFailure(account)) return HttpServerResponse.empty(failureOptions(account.failure))
+					// A tailnet phone may still send a session that ended: it is let in without one, so none is kept.
+					const secret = account.success.signOut
+						? identifyRequestOf(request.headers, 'verify').session
+						: Option.none<Redacted.Redacted>()
+					const session = Option.isNone(secret)
+						? Option.none<SessionId>()
+						: Option.some(yield* sessionIdOf(digest, Redacted.value(secret.value)))
+					const device = Registered.make({
+						receipts: [],
+						registeredAt: yield* Clock.currentTimeMillis,
+						session,
+						starts: input.success.starts,
+						token: input.success.token
+					})
+					yield* devices.register(device)
+					if (Predicate.isNotUndefined(options.registered)) yield* options.registered(device)
+					return HttpServerResponse.empty()
+				}),
+				() => Effect.as(Effect.logWarning('Notification registration failed'), HttpServerResponse.empty({status: 503}))
 			)
 		)
 	]
@@ -386,7 +390,7 @@ export const registrationRoutes = Effect.fnUntraced(function* <E, E2, R2>(option
 export function layerNotifications<E, R>(options: {
 	readonly cooldown: Duration.Input
 	readonly every: Duration.Input
-	readonly read: () => Effect.Effect<readonly Notice[], E, R>
+	readonly read: Effect.Effect<readonly Notice[], E, R>
 	readonly when?: Stream.Stream<unknown, never, R> | undefined
 }) {
 	return Layer.provide(
@@ -398,21 +402,24 @@ export function layerNotifications<E, R>(options: {
 				const check = Effect.gen(function* () {
 					const devices = yield* store.list
 					if (Array.isReadonlyArrayEmpty(devices)) return false
-					const notices = yield* options.read()
+					const notices = yield* options.read
 					const now = yield* DateTime.now
 					// Gateway is asked only about phones owed something.
-					const candidates = Array.filter(devices, device => {
-						const plan = Registered.plan(device, notices, now, {cooldown: options.cooldown})
+					const candidates = Array.flatMap(devices, device => {
+						const plan = Registered.plan(device, notices, now, options)
 						return plan.kept.length !== device.receipts.length || Array.isReadonlyArrayNonEmpty(plan.steps)
+							? [plan]
+							: []
 					})
 					if (Array.isReadonlyArrayEmpty(candidates)) return false
-					const asked = yield* store.signedIn(candidates)
+					const asked = yield* store.signedIn(Array.map(candidates, Struct.get('device')))
 					yield* Effect.forEach(asked.gone, store.forget, {concurrency: 1, discard: true})
-					// oxlint-disable-next-line @deslop/lint/isolate-item-failure -- store.deliver logs and recovers inside the device callback, so delivery to another device can continue.
-					yield* Effect.forEach(
-						asked.kept,
-						device => store.deliver(device, notices, {app, cooldown: options.cooldown}),
-						{concurrency: 4, discard: true}
+					const kept = HashSet.fromIterable(asked.kept)
+					yield* pipe(
+						candidates,
+						Array.filter(plan => HashSet.has(kept, plan.device)),
+						// oxlint-disable-next-line @deslop/lint/isolate-item-failure -- store.deliver logs and recovers inside the device callback, so delivery to another device can continue.
+						Effect.forEach(plan => store.deliver(plan, app), {concurrency: 4, discard: true})
 					)
 					return true
 				})
@@ -423,17 +430,7 @@ export function layerNotifications<E, R>(options: {
 						check
 					)
 				}
-				return yield* registrationRoutes({
-					registered: () => Effect.void,
-					told: Effect.gen(function* () {
-						const now = yield* DateTime.now
-						return pipe(
-							yield* options.read(),
-							Array.filter(Struct.get('lasting')),
-							Array.map(notice => Receipt.told(notice, now))
-						)
-					})
-				})
+				return yield* registrationRoutes()
 			})
 		),
 		[Layer.provideMerge(NotificationDevices.layer, Layer.provide(Apns.layer, layerApnsClient)), Digest.layerWebCrypto]

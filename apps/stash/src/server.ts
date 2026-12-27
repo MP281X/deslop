@@ -4,9 +4,9 @@ import {DateTime, Effect, Layer, Option} from 'effect'
 
 import {AiGateway} from '@deslop/runtime/server/ai'
 import {runApp} from '@deslop/runtime/server/cli'
-import {layerRpc} from '@deslop/runtime/server/http'
 import {layerMcp} from '@deslop/runtime/server/mcp'
 import {ToolPath} from '@deslop/runtime/server/process'
+import {layerRpc} from '@deslop/runtime/server/rpc'
 import {PicturesWidget, layerWidget} from '@deslop/runtime/server/widget'
 
 import icon from './icon.svg'
