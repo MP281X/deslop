@@ -10,7 +10,7 @@ import {ChildProcess, ChildProcessSpawner} from 'effect/process'
 import {checkAgentText} from '#agent-text.ts'
 import {checkManifests} from '#manifests.ts'
 
-import {sheetFindings} from '#lib/design-scale.ts'
+import {layoutFindings, sheetFindings} from '#lib/design-scale.ts'
 import {swiftCorner, swiftMotion, swiftScenePhase, swiftSymbolOnly} from '#lib/system-controls.ts'
 
 // The Markdown an agent or a reader loads by name. A third-party binary's notice sits beside it.
@@ -21,7 +21,7 @@ const DOCUMENT =
 const SYSTEM_DIR = 'packages/components/src/web/'
 const TOKENS = `${SYSTEM_DIR}tokens.css`
 // The sheets that draw what is chosen, the one filled button, and what is new or read so far.
-const ACCENTED = Array.map(['article', 'controls', 'photos', 'tiles'], sheet => `${SYSTEM_DIR}${sheet}.css`)
+const ACCENTED = Array.map(['article', 'controls', 'media', 'tiles'], sheet => `${SYSTEM_DIR}${sheet}.css`)
 
 function nativePlacement(relative: string, name: string) {
 	const module = `src/modules/${name}-native/`
@@ -92,16 +92,16 @@ function repositoryPlacement(file: string) {
 	if (Option.isSome(String.match(file, /(?:^|\/)(?:eas\.json|patches\/.+|[^/]+\.patch)$/u))) {
 		return 'Remove it: iPhone builds ship through TestFlight, and dependencies are never patched.'
 	}
-	// The system's sheets, and the one beside a public page's view.ts.
+	// The system's sheets, app layouts, and the one beside a public page's view.ts.
 	if (
 		Option.isSome(
 			String.match(
 				file,
-				/^(?!packages\/components\/src\/web\/[^/]+$|apps\/[^/]+\/src\/[^/]+\/view\.css$)(?:apps|packages|tools)\/.+\.css$/u
+				/^(?!packages\/components\/src\/web\/[^/]+$|(?:apps\/[^/]+|tools\/create\/app\/template)\/src\/[^/]+\/(?:view|layout)\.css$)(?:apps|packages|tools)\/.+\.css$/u
 			)
 		)
 	) {
-		return 'Keep the system’s stylesheets in packages/components/src/web, and a public page’s own in the view.css beside its view.ts.'
+		return 'Use layout.css beside web.ts, system styles in packages/components/src/web, or view.css beside a public view.ts.'
 	}
 	if (String.endsWith(file, '.md') && Option.isNone(String.match(file, DOCUMENT))) {
 		return 'Remove the note: the code and its merged PRs are the history. A lasting rule goes in a lint check or the nearest AGENTS.md.'
@@ -181,14 +181,17 @@ const checkStyles = Effect.gen(function* () {
 		Effect.map(Array.flatten)
 	)
 	const findings = yield* pipe(
-		yield* workspaceFiles('apps/**/*.css', 'packages/**/*.css'),
+		yield* workspaceFiles('apps/**/*.css', 'packages/**/*.css', 'tools/create/app/template/**/*.css'),
 		Effect.forEach(
 			Effect.fnUntraced(function* (file) {
 				if (file === TOKENS || !(yield* fs.exists(file))) return []
 				const css = yield* fs.readFileString(file)
 				const system = String.startsWith(file, SYSTEM_DIR)
 				return [
-					...Array.map(sheetFindings(css, {system}), finding => `${file}:${finding.line}: ${finding.message}`),
+					...Array.map(
+						!system && String.endsWith(file, '/layout.css') ? layoutFindings(css) : sheetFindings(css, {system}),
+						finding => `${file}:${finding.line}: ${finding.message}`
+					),
 					...(system && !Array.contains(ACCENTED, file) && String.includes(css, 'var(--accent)')
 						? [`${file}: only the choice shown and the one filled button take var(--accent). Use another colour role.`]
 						: [])

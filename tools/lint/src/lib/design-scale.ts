@@ -1,5 +1,10 @@
 import {Array, Number, Option, Predicate, String, pipe} from 'effect'
 
+// An app can position a primitive but cannot set its appearance, even with a system colour.
+const LAYOUT =
+	/^(?:--layout-[\w-]+|display|position|inset(?:-[a-z-]+)?|top|right|bottom|left|z-index|box-sizing|(?:min-|max-)?(?:width|height|inline-size|block-size)|aspect-ratio|(?:align|justify|place)-(?:items|content|self)|(?:grid|flex|overflow|overscroll-behavior|scroll-snap|container|object|padding|margin|scroll-margin|scroll-padding)(?:-[a-z-]+)?|order|(?:row-|column-)?gap|scrollbar-width|pointer-events|touch-action|user-select|direction|reading-flow|visibility|white-space|text-align|text-overflow|scale|translate|transform|view-transition-name)$/u
+const SPACING = /^(?:(?:scroll-)?(?:padding|margin)(?:-[a-z-]+)?|(?:row-|column-)?gap)$/u
+
 const CALC = /calc\((?:[^()]|\([^()]*\))*\)/gu
 const LENGTH = /(?<![\w.#-])-?(?<number>\d*\.?\d+)(?<unit>px|rem)\b/gu
 const SHORTHAND = /^(?:(?<weight>\d{3}|bold)\s+)?(?<size>\d*\.?\d+(?:px|rem))/u
@@ -10,8 +15,8 @@ const COMMENT = /\/\*[\s\S]*?\*\//gu
 const RULE_HEAD = /(?<selector>[^{};]*)\{[^{}]*$/u
 // The document root: the house page sets its scheme there and an MCP App's host replaces it there.
 const DOCUMENT_ROOT = /^(?:html(?:\[[^\]]*\])*|:root)$/u
-// The reader, the photo viewer and a manga page keep the iPhone’s black canvas in both appearances, so they are the surfaces that pin the dark scheme below the root.
-const DARK_SURFACE = /^\.ui-(?:lightbox|panels|reader)$/u
+// Full-screen media and a manga page keep the iPhone’s black canvas in both appearances, so they are the surfaces that pin the dark scheme below the root.
+const DARK_SURFACE = /^\.ui-(?:cinema|panels)$/u
 // light-dark() whose first branch is not a colour, such as a percentage: no browser accepts it, so whatever reads the value falls back.
 const SCHEMED_NUMBER = /light-dark\(\s*-?[\d.]+(?:%|px|em|rem)?\s*,/u
 // A public document with a design of its own says so, and why, on its sheet's first line.
@@ -239,6 +244,45 @@ function ownSelector(selector: string) {
 			String.split(','),
 			Array.every(branch => Option.isSome(String.match(branch, OWN_CLASS)))
 		)
+	)
+}
+
+function layoutProperty(property: string, value: string) {
+	if (property === 'content' && (value === "''" || value === '""')) return true
+	if (property === 'opacity') return value === '0' || value === '1'
+	if (!LAYOUT.test(property)) return false
+	return (
+		!SPACING.test(property) ||
+		(Option.isNone(offScale(property, value)) &&
+			Option.isNone(pipe(value, String.replaceAll(CALC, ''), String.match(/\d(?:px|rem|em|vh|vw)\b/u))) &&
+			Option.isNone(String.match(value, /var\(--space-(?!(?:4|8|12|16|24|32)\))[^)]+\)/u)))
+	)
+}
+
+export function layoutFindings(css: string) {
+	return pipe(
+		css,
+		String.matchAll(
+			/\/\*[\s\S]*?\*\/|(?<rule>@(?:import|font-face|property|keyframes)\b)|(?<property>[\w-]+)\s*:\s*(?<value>[^;{}]+)[;}]/giu
+		),
+		Array.fromIterable,
+		Array.flatMap(found => {
+			const property = found.groups?.['property'] ?? found.groups?.['rule']
+			if (
+				Predicate.isUndefined(property) ||
+				layoutProperty(String.toLowerCase(property), String.trim(found.groups?.['value'] ?? ''))
+			) {
+				return []
+			}
+			return [
+				{
+					line: pipe(css, String.slice(0, found.index), String.split('\n')).length,
+					message: SPACING.test(property)
+						? `${property}: use spacing tokens such as var(--space-8).`
+						: `${property} is not layout. Add a visual variant in @deslop/components instead.`
+				}
+			]
+		})
 	)
 }
 

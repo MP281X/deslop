@@ -1,3 +1,5 @@
+import './layout.css'
+
 import {
 	Array,
 	Effect,
@@ -23,34 +25,18 @@ import {MASONRY_BONES} from '@deslop/components/masonry'
 import {shellProblem} from '@deslop/components/shell'
 import {TagLink, TagRail} from '@deslop/components/web/article'
 import {accountNotice, failureToast, webComponents} from '@deslop/components/web/components'
-import {IconButton} from '@deslop/components/web/controls'
+import {Badge, IconButton, StepButton} from '@deslop/components/web/controls'
 import {Empty, Question} from '@deslop/components/web/feedback'
-import {
-	Actions,
-	Carousel,
-	Description,
-	GalleryDialog,
-	GalleryLink,
-	IconLink,
-	Illustration,
-	Navigation,
-	Note,
-	Source,
-	Stage,
-	Tags,
-	Thumbnail,
-	Thumbnails,
-	ViewerPage
-} from '@deslop/components/web/gallery-parts'
 import {hasModifier, watch} from '@deslop/components/web/layout'
 import {Markdown} from '@deslop/components/web/markdown'
-import {Heading, Hidden, Inline, MediaImage, Paragraph} from '@deslop/components/web/media'
-import {ROW_OPEN} from '@deslop/components/web/menu'
+import {Hidden, IconLink, MediaImage, PictureButton, Thumbnail, Viewer} from '@deslop/components/web/media'
+import {ROW_OPEN, RowLink} from '@deslop/components/web/menu'
 import type {WebHost} from '@deslop/components/web/page'
 import {Screen, Shell} from '@deslop/components/web/shell'
 import {rowOf} from '@deslop/components/web/split'
 import {Mark} from '@deslop/components/web/status'
 import {TileBones, Tiles, masonryLayout} from '@deslop/components/web/tiles'
+import {Heading, textStyle} from '@deslop/components/web/type'
 
 import type {StashScreen} from '#app.ts'
 
@@ -154,11 +140,11 @@ const LightboxPlace = Mount.makeStream(
 			// The page takes the shape of the picture it opens on, which its tile has mostly drawn already, and keeps it, so that no other picture moves the page.
 			function fit() {
 				const small = strip.querySelector<HTMLImageElement>('img[data-small]')
-				if (Predicate.isNull(small) || String.isNonEmpty(dialog.style.getPropertyValue('--shape'))) return
+				if (Predicate.isNull(small) || String.isNonEmpty(dialog.style.getPropertyValue('--layout-shape'))) return
 				for (const image of document.images) {
 					if (image.src === small.src && image.naturalHeight > 0) {
 						const shape = image.naturalWidth / image.naturalHeight
-						dialog.style.setProperty('--shape', `${Number.clamp(shape, {maximum: 2.2, minimum: 0.46})}`)
+						dialog.style.setProperty('--layout-shape', `${Number.clamp(shape, {maximum: 2.2, minimum: 0.46})}`)
 						dialog.toggleAttribute('data-wide', shape > 1.2)
 						return
 					}
@@ -334,33 +320,39 @@ function pictureOf(screen: StashScreen, save: Save) {
 type OpenedSave = Option.Option.Value<StashScreen['opened']>
 
 function facts(h: WebHost, screen: StashScreen, save: OpenedSave) {
-	return GalleryLink(h, savePath(save), 'facts')
+	return RowLink(h, Option.some(savePath(save)))
+		.class('app-lightbox-facts')
+		.attr('data-link', 'quiet')
 		.attrs({draggable: 'false', tabindex: '-1'})
 		.children(
-			Source(h, {gap: 8}).children(
-				saveMark(h, screen, save, {large: false}),
-				Predicate.isNotUndefined(save.site) && Hidden(h).children(`${save.site}, `),
-				Inline(h).children(save.origin)
-			),
-			Heading(h).children(save.title),
-			Option.getOrUndefined(Option.map(save.reason, reason => Note(h).children(reason))),
-			String.isNonEmpty(save.summary) && Paragraph(h).children(save.summary),
+			h.p
+				.class('app-lightbox-origin')
+				.children(
+					saveMark(h, screen, save, {large: false}),
+					Predicate.isNotUndefined(save.site) && Hidden(h).children(`${save.site}, `),
+					h.span.children(save.origin)
+				),
+			Heading(h, 'title').children(save.title),
+			Option.getOrUndefined(Option.map(save.reason, reason => h.p.attrs(textStyle('highlight')).children(reason))),
+			String.isNonEmpty(save.summary) && h.p.children(save.summary),
 			Array.isReadonlyArrayNonEmpty(save.tags) &&
-				Tags(h, {gap: 4}).children(Array.map(save.tags, tag => h.li.key(tag).children(tag)))
+				h.ul
+					.class('app-lightbox-tags')
+					.attr('data-list', 'plain')
+					.children(Array.map(save.tags, tag => Badge(h).key(tag).children(tag)))
 		)
 }
 
 // Every picture small, the shown one marked.
 function frames(h: WebHost, save: Save) {
-	return Thumbnails(h, {gap: 4})
+	return h.div
+		.class('app-lightbox-frames')
 		.attr('data-many', save.pictures.length > 12 ? '' : undefined)
 		.children(
 			Array.map(save.pictures, (picture, at) =>
-				Thumbnail(h, {
-					index: at,
-					label: `Picture ${Number.increment(at)} of ${save.pictures.length}`,
-					src: wallPicture(picture)
-				}).key(picture)
+				Thumbnail(h, {label: `Picture ${Number.increment(at)} of ${save.pictures.length}`, src: wallPicture(picture)})
+					.attr('data-frame', `${at}`)
+					.key(picture)
 			)
 		)
 }
@@ -372,7 +364,7 @@ function Lightbox(h: WebHost, screen: StashScreen, save: OpenedSave, over: reado
 	const several = save.pictures.length > 1
 	return screen.selection
 		.back(
-			GalleryDialog(h)
+			Viewer(h, 'cinema')
 				.modal(true)
 				.attr('closedby', 'any')
 				.on('cancel', Function.constUndefined, {preventDefault: 'always'})
@@ -381,18 +373,25 @@ function Lightbox(h: WebHost, screen: StashScreen, save: OpenedSave, over: reado
 		)
 		.attrs({'aria-label': save.title, 'data-app': 'stash', 'data-opened': href})
 		.children(
-			ViewerPage(h)
+			h.div
+				.class('app-lightbox-page')
+				.attr('data-divided', Array.isReadonlyArrayNonEmpty(save.pictures) ? 'landscape' : undefined)
+				.attr('data-focus', 'silent')
 				// It takes focus as the viewer opens, so ← and → turn at once and no ring lands on a button.
 				.attrs({autofocus: '', 'data-page': '', tabindex: '-1'})
 				.children(
-					Stage(h).children(
+					h.div.class('app-lightbox-picture').children(
 						Hidden(h).attrs({'aria-live': 'polite', 'data-place': ''}),
-						Carousel(h)
+						h.div
+							.class('app-lightbox-strip')
+							.attrs({'data-focus': 'silent', 'data-surface': 'canvas'})
 							// ← and → turn it from anywhere, so it is no stop of its own.
 							.attrs({'data-strip': '', tabindex: '-1'})
 							.children(
 								Array.map(save.pictures, (src, at) =>
-									GalleryLink(h, href, 'slide')
+									RowLink(h, Option.some(href))
+										.class('app-lightbox-slide')
+										.attr('data-link', 'picture')
 										.attrs({'data-slide': '', draggable: 'false', tabindex: '-1'})
 										.key(src)
 
@@ -413,24 +412,30 @@ function Lightbox(h: WebHost, screen: StashScreen, save: OpenedSave, over: reado
 										)
 								)
 							),
-						several && Navigation(h)
+						several &&
+							h.div
+								.class('app-lightbox-turns')
+								.children(
+									StepButton(h, {forward: false, label: 'Previous picture'}).attr('data-turn', '-1'),
+									StepButton(h, {forward: true, label: 'Next picture'}).attr('data-turn', '1')
+								)
 					),
 					facts(h, screen, save),
-					Description(h, {gap: 16}).children(
+					h.div.class('app-lightbox-words').children(
 						Markdown(h, {
 							picture: (picture, placed) =>
 								pipe(
 									save.pictures,
 									Array.get(picture.position),
 									Option.map(key =>
-										Illustration(h)
+										PictureButton(h)
 											.attrs({
 												'aria-label': picture.label,
 												'data-placed': `${picture.position}`,
 												'data-small': placed.small ? '' : undefined
 											})
 											.style({
-												'--shape': `${pipe(save.page.shapes, Record.get(`${picture.position}`), Option.getOrElse(Function.constant(1)))}`
+												'--layout-shape': `${pipe(save.page.shapes, Record.get(`${picture.position}`), Option.getOrElse(Function.constant(1)))}`
 											})
 											.children(
 												MediaImage(h).attrs({
@@ -450,42 +455,45 @@ function Lightbox(h: WebHost, screen: StashScreen, save: OpenedSave, over: reado
 						several && frames(h, save)
 					)
 				),
-			Actions(h, {gap: 8}).children(
-				[
-					...Option.toArray(
-						Option.map(save.retries, action =>
-							screen
-								.run(
-									IconButton(h, {
-										disabled: !screen.canWrite || screen.isWaiting(save.id),
-										label: 'Try again',
-										symbol: 'arrow.clockwise'
-									}).attr('data-variant', 'primary'),
-									'click',
-									action
-								)
-								.key('retry')
+			h.footer
+				.class('app-lightbox-foot')
+				.attr('data-action-bar', '')
+				.children(
+					[
+						...Option.toArray(
+							Option.map(save.retries, action =>
+								screen
+									.run(
+										IconButton(h, {
+											disabled: !screen.canWrite || screen.isWaiting(save.id),
+											label: 'Try again',
+											symbol: 'arrow.clockwise'
+										}).attr('data-variant', 'primary'),
+										'click',
+										action
+									)
+									.key('retry')
+							)
+						),
+						...Option.toArray(
+							Option.map(save.link, link =>
+								IconLink(h, {href: link, label: 'Open post', symbol: 'arrow.up.right'}).key('open')
+							)
+						),
+						...Option.toArray(
+							Option.map(save.deletes, action =>
+								screen
+									.ask(
+										IconButton(h, {danger: true, disabled: !screen.canWrite, label: DELETE.label, symbol: 'trash'}),
+										'click',
+										action
+									)
+									.key('delete')
+							)
 						)
-					),
-					...Option.toArray(
-						Option.map(save.link, link =>
-							IconLink(h, {href: link, label: 'Open post', symbol: 'arrow.up.right'}).key('open')
-						)
-					),
-					...Option.toArray(
-						Option.map(save.deletes, action =>
-							screen
-								.ask(
-									IconButton(h, {danger: true, disabled: !screen.canWrite, label: DELETE.label, symbol: 'trash'}),
-									'click',
-									action
-								)
-								.key('delete')
-						)
-					)
-				],
-				screen.selection.back(IconButton(h, {label: 'Close', symbol: 'xmark'}), 'click')
-			),
+					],
+					screen.selection.back(IconButton(h, {label: 'Close', symbol: 'xmark'}), 'click')
+				),
 			...over
 		)
 }

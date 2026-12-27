@@ -1,0 +1,61 @@
+/* A ticket or a code over the whole page. */
+[data-viewer] {
+	box-sizing: border-box;
+	width: 100dvw;
+	max-width: none;
+	height: 100dvh;
+	max-height: none;
+	margin: 0;
+	padding: 0;
+}
+
+[data-viewer][open] {
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+}
+
+[data-viewer] > button:first-child {
+	position: sticky;
+	top: var(--space-8);
+	align-self: flex-end;
+	margin: var(--space-8);
+}
+
+[data-viewer] > img {
+	display: block;
+	width: 100%;
+	height: calc(100dvh - var(--bar));
+	flex: none;
+	object-fit: contain;
+}
+
+[data-viewer] > iframe {
+	width: 100%;
+	flex: 1;
+}
+
+[data-viewer='paper'] {
+	scroll-snap-type: y mandatory;
+}
+
+/* As tall as the window under the button, so only one shows at a time. */
+[data-viewer] > figure {
+	display: grid;
+	flex: none;
+	align-content: center;
+	justify-items: center;
+	gap: var(--space-16);
+	box-sizing: border-box;
+	width: 100%;
+	height: calc(100dvh - 44px - var(--space-12));
+	margin: 0;
+	padding-inline: var(--gutter);
+	scroll-snap-align: end;
+	text-align: center;
+	white-space: pre-line;
+
+	> img {
+		width: min(88dvw, 72dvh);
+	}
+}

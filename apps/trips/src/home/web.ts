@@ -1,39 +1,20 @@
+import './layout.css'
+
 import {Array, Effect, Function, HashMap, MutableRef, Number, Option, String, Struct, pipe} from 'effect'
 
 import {Component, Mount} from 'effect/ui'
 import type {View} from 'effect/ui'
 
 import {Answer} from '@deslop/components/web/answer'
-import {Button, IconButton, MoreMenu} from '@deslop/components/web/controls'
+import {Button, IconButton, MoreMenu, Skeleton} from '@deslop/components/web/controls'
 import {Empty} from '@deslop/components/web/feedback'
 import {scrollerOf} from '@deslop/components/web/layout'
-import {Blank, Dot, Heading, Hidden, Inline, Meta, Paragraph, Strong, Struck} from '@deslop/components/web/media'
-import {LEAVE, ROW_OPEN} from '@deslop/components/web/menu'
+import {CodeTile, Connector, Hidden, Marker, ThumbButton} from '@deslop/components/web/media'
+import {LEAVE, ROW_OPEN, RowLink} from '@deslop/components/web/menu'
 import type {WebHost} from '@deslop/components/web/page'
 import {Opened, Split} from '@deslop/components/web/split'
 import {Mark} from '@deslop/components/web/status'
-import {
-	Adjacent,
-	Bend,
-	CodeTile,
-	Codes,
-	Countdown,
-	Current,
-	Facts,
-	Group,
-	Identifier,
-	Pause,
-	Rail,
-	Segment,
-	SegmentLink,
-	Skeleton,
-	Station,
-	StopLabel,
-	ThumbButton,
-	Timeline,
-	track
-} from '@deslop/components/web/timeline'
-import type {TrackOptions} from '@deslop/components/web/timeline'
+import {Heading, textStyle} from '@deslop/components/web/type'
 import {appIcon} from '@deslop/components/web/wall'
 
 import type {TripsScreen} from '#app.ts'
@@ -54,6 +35,11 @@ const RIM = 44
 const TURNED = MutableRef.make(false)
 // How far down each side last stood, by all that stood there then, to go back to.
 const LEFT = MutableRef.make(HashMap.empty<string, readonly number[]>())
+
+type TrackOptions = {readonly dashed?: boolean; readonly ink: string}
+function track<M>(h: WebHost<M>, options: TrackOptions) {
+	return Connector(h, options).attr('class', 'app-track')
+}
 
 // What had the focus went with the ride that opened or closed, or with the page before, so the ride in its place takes it.
 function hold(ride: Option.Option<HTMLElement>) {
@@ -259,21 +245,26 @@ const HoldOpenRide = Mount.make('DeslopHoldOpenRide', {}, (lines: HTMLElement) =
 
 // The days after the open ride's, or before it, beside it in as many columns as fit, and on a phone as one page with it.
 function NextDays<M>(h: WebHost<M>, days: readonly (readonly View.Input<M>[])[], options: {readonly before: boolean}) {
-	return Adjacent(h)
+	return h.nav
+		.class('app-lines app-next-days')
+		.attr('data-numeric', '')
 		.attrs({'aria-label': 'Other days', 'data-before': options.before ? '' : undefined})
 		.children(...Array.map(days, (lines, at) => h.div.key(`${at}`).children(...lines)))
 }
 
 // One day's line, under its date where it is not today's.
 function Line<M>(h: WebHost<M>, options: {readonly changes: number; readonly date: Option.Option<string>}) {
-	return Group(h)
+	return h.section
+		.class('app-line')
 		.attr('data-changes', options.changes === 1 ? '1' : undefined)
-		.children(...Option.toArray(Option.map(options.date, date => Heading(h).children(date))))
+		.children(...Option.toArray(Option.map(options.date, date => Heading(h, 'section').children(date))))
 }
 
 // The line before the first answer.
 export function LineBones<M>(h: WebHost<M>) {
-	return Skeleton(h).children(Blank(h), Inline(h).children(...Array.makeBy(4, at => Blank(h).key(`${at}`))))
+	return Skeleton(h)
+		.class('app-line-bones')
+		.children(h.i, h.span.children(...Array.makeBy(4, at => h.i.key(`${at}`))))
 }
 
 // The lane a ride runs in: one further at every change, over to the third and back again, so any number of changes fits.
@@ -294,23 +285,32 @@ function stopRow<M>(
 		readonly walks?: boolean
 	}
 ) {
-	return Station(h)
-		.attrs({
-			'data-lit': options.lit ? '' : undefined,
-			'data-start': options.starts === true ? '' : undefined,
-			'data-walks': options.walks === true ? '' : undefined
-		})
+	return h.div
+		.class('app-stop')
+		.attr('data-emphasis', options.lit ? 'normal' : 'quiet')
+		.attrs({'data-walks': options.walks === true ? '' : undefined})
 		.children(
-			Rail(h).children(options.above ?? Blank(h), Dot(h), options.below ?? Blank(h)),
-			StopLabel(h).children(
-				Strong(h).children(stop.name),
-				Inline(h)
-					.attr('data-tone', Option.isSome(stop.was) ? 'error' : undefined)
-					.children(...Option.toArray(Option.map(stop.was, was => Struck(h).children(was))), stop.time)
-			),
+			h.span
+				.class('app-way')
+				.children(options.above ?? h.i, Marker(h, options.lit ? 'ring' : 'muted'), options.below ?? h.i),
+			h.span
+				.class('app-stop-name')
+				.attrs(textStyle(options.starts === true ? 'large' : 'title'))
+				.children(
+					h.strong.children(stop.name),
+					h.span
+						.attr('data-tone', Option.isSome(stop.was) ? 'error' : undefined)
+						.children(
+							...Option.toArray(Option.map(stop.was, was => h.s.attrs(textStyle('secondary')).children(was))),
+							stop.time
+						)
+				),
 			...Option.toArray(
 				Option.map(options.change ?? Option.none(), change =>
-					Meta(h).attr('data-tone', Option.getOrUndefined(change.tone)).children(change.text)
+					h.small
+						.attrs(textStyle('secondary'))
+						.attr('data-tone', Option.getOrUndefined(change.tone))
+						.children(change.text)
 				)
 			)
 		)
@@ -345,13 +345,19 @@ function ridden<M>(
 	options: {readonly ink: string; readonly last: boolean; readonly words: readonly View.Input<M>[]}
 ) {
 	return [
-		Segment(h)
+		h.div
+			.class('app-ridden')
+			.attr('data-emphasis', options.ink === 'ink' ? 'normal' : 'quiet')
 			.attr('data-last', options.last ? '' : undefined)
 			.children(
-				Rail(h).children(
+				h.span.class('app-way').children(
 					track(h, {ink: options.ink}),
 					// The slant to the next lane, at its foot: as wide as the lanes are apart.
-					!options.last && Bend(h, options.ink)
+					!options.last &&
+						Connector(h, {
+							ink: options.ink,
+							path: {d: 'M0 -2V13.4A40 40 0 0 0 11.7 41.7L88.3 118.3A40 40 0 0 1 100 146.6V162', viewBox: '0 0 100 160'}
+						}).attr('class', 'app-bend')
 				),
 				...options.words
 			),
@@ -372,8 +378,10 @@ function openStretch<M>(
 ) {
 	const ink = pipe(ride.left, Option.flatMap(Struct.get('tone')), Option.getOrElse(Function.constant('ink')))
 	const time = Option.map(ride.left, left =>
-		Countdown(h)
-			.style({'--figures': `${String.length(left.text)}`})
+		h.strong
+			.class('app-left')
+			.attrs(textStyle('counter'))
+			.style({'--layout-figures': `${String.length(left.text)}`})
 			.attr('data-tone', Option.getOrUndefined(left.tone))
 			.children(left.text)
 	)
@@ -389,7 +397,11 @@ function openStretch<M>(
 				walks: Option.isNone(wait)
 			}),
 		Option.getOrUndefined(
-			Option.map(wait, dashes => Pause(h).children(Rail(h).children(track(h, dashes)), Option.getOrUndefined(time)))
+			Option.map(wait, dashes =>
+				h.div
+					.class('app-wait')
+					.children(h.span.class('app-way').children(track(h, dashes)), Option.getOrUndefined(time))
+			)
 		),
 		stopRow(h, ride.from, {
 			above: Option.getOrUndefined(Option.map(above, way => track(h, way))),
@@ -398,33 +410,43 @@ function openStretch<M>(
 			starts: true
 		}),
 		ride.aboard &&
-			Pause(h)
+			h.div
+				.class('app-wait')
 				.attr('data-aboard', '')
 				.children(
-					Rail(h).children(track(h, REST), Dot(h).attr('data-ink', ink), track(h, {ink: 'ink'})),
+					h.span
+						.class('app-way')
+						.children(track(h, REST), Marker(h, 'solid').attr('data-ink', ink), track(h, {ink: 'ink'})),
 					Option.getOrUndefined(time)
 				),
 		...ridden(h, ride, {
 			ink: 'ink',
 			last: options.last,
 			words: [
-				Identifier(h)
+				h.span
+					.class('app-ride-name')
+					.attrs(textStyle('display'))
 					// Its number takes the width there is, however long.
-					.style({'--figures': `${String.length(ride.number)}`})
-					.children(Strong(h).children(ride.number), options.menu),
+					.style({'--layout-figures': `${String.length(ride.number)}`})
+					.children(h.strong.children(ride.number), options.menu),
 				Array.isReadonlyArrayNonEmpty(ride.facts) &&
-					Facts(h).children(
+					h.dl.class('app-ride-facts').children(
 						...Array.map(ride.facts, fact =>
 							h.div
 								.key(fact.label)
-								.attrs({'data-quiet': fact.quiet ? '' : undefined, 'data-tone': Option.getOrUndefined(fact.tone)})
+								.attrs({
+									'data-emphasis': fact.quiet ? 'quiet' : undefined,
+									'data-tone': Option.getOrUndefined(fact.tone)
+								})
 								.children(
-									h.dt.children(fact.label),
-									h.dd.children(
+									h.dt.attrs(textStyle('secondary')).children(fact.label),
+									h.dd.attrs(textStyle('value')).children(
 										fact.value,
 										// What its colour says.
 										Option.isSome(fact.tone) && Hidden(h).children(' changed'),
-										Option.getOrUndefined(Option.map(fact.seenAt, at => Meta(h).children(`at ${at}`)))
+										Option.getOrUndefined(
+											Option.map(fact.seenAt, at => h.small.attrs(textStyle('row')).children(`at ${at}`))
+										)
 									)
 								)
 						)
@@ -454,16 +476,19 @@ function closedStretch<M>(
 			ink: 'rest',
 			last: options.last,
 			words: [
-				Identifier(h).children(
-					Strong(h).children(ride.number),
-					// Its own station already says when it leaves.
-					!stands &&
-						Inline(h)
-							.attr('data-tone', Option.isSome(ride.from.was) ? 'error' : undefined)
-							.children(ride.from.time)
-				),
+				h.span
+					.class('app-ride-name')
+					.attrs(textStyle('compact'))
+					.children(
+						h.strong.children(ride.number),
+						// Its own station already says when it leaves.
+						!stands &&
+							h.span.attr('data-tone', Option.isSome(ride.from.was) ? 'error' : undefined).children(ride.from.time)
+					),
 				Option.getOrUndefined(
-					Option.map(ride.note, note => Meta(h).attr('data-tone', Option.getOrUndefined(note.tone)).children(note.text))
+					Option.map(ride.note, note =>
+						h.small.attrs(textStyle('row')).attr('data-tone', Option.getOrUndefined(note.tone)).children(note.text)
+					)
 				)
 			]
 		})
@@ -496,9 +521,10 @@ function placed(options: RidePlaceOptions) {
 
 // What the open ride is boarded with: beside its line, and on a phone behind the button under the thumb.
 function RideCodes<M>(h: WebHost<M>, options: {readonly codes: readonly View.Input<M>[]; readonly number: string}) {
-	return Codes(h)
+	return h.div
+		.class('app-codes')
 		.attr('data-several', options.codes.length > 1 ? '' : undefined)
-		.children(...options.codes, Paragraph(h).children(options.number))
+		.children(...options.codes, h.p.attrs(textStyle('label')).children(options.number))
 }
 
 function hrefOf(ride: LineRide) {
@@ -579,14 +605,24 @@ function dayLine(h: WebHost, screen: TripsScreen, line: TripLine) {
 				)
 				if (!open) {
 					return screen
-						.open(SegmentLink(h, hrefOf(ride), place).key(ride.id).attrs(place.attrs), ROW_OPEN, () =>
-							Option.some(ride.id)
+						.open(
+							RowLink(h, Option.some(hrefOf(ride)))
+								.class('app-stretch')
+								.attr('data-interactive-row', '')
+								.style({'--layout-lane': `${place.lane}`, '--layout-next': `${place.next}`})
+								.key(ride.id)
+								.attrs(place.attrs),
+							ROW_OPEN,
+							() => Option.some(ride.id)
 						)
 						.children(...closedStretch(h, ride, {before, last}))
 				}
 				// What it offers beyond what it shows, under its booking code: its ticket first, its delete last.
 				const menu = MoreMenu(h, {choose: screen.act, items: screen.actions, note: ride.booking})
-				return Current(h, place)
+				return h.article
+					.class('app-stretch')
+					.attr('data-focus', 'silent')
+					.style({'--layout-lane': `${place.lane}`, '--layout-next': `${place.next}`})
 					.key(`open:${ride.id}`)
 					.attrs({...place.attrs, 'aria-current': 'true', tabindex: '-1'})
 					.children(...openStretch(h, ride, {before, last, menu}))
@@ -644,7 +680,9 @@ export function linesPage(h: WebHost, screen: TripsScreen) {
 		rows: [
 			leaving(
 				screen,
-				Timeline(h)
+				h.div
+					.class('app-lines')
+					.attr('data-numeric', '')
 					.key(screen.past.shown ? 'past' : 'ahead')
 					.onMount(HoldOpenRide({}))
 					.children(...Array.map(Array.flatten(bare ? here : days), line => dayLine(h, screen, line)))

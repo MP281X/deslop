@@ -1,3 +1,5 @@
+import './layout.css'
+
 import {
 	Array,
 	Effect,
@@ -24,11 +26,11 @@ import {STATE_SYMBOLS} from '@deslop/components/sections'
 import type {Tone} from '@deslop/components/tokens'
 import {Icon} from '@deslop/components/web'
 import {Empty, Spinner} from '@deslop/components/web/feedback'
-import {Bar, BarStart, Canvas, Page, PageMessage, Ribbon, Spread, Stage, Subtitle} from '@deslop/components/web/folio'
 import {watch} from '@deslop/components/web/layout'
-import {MediaImage} from '@deslop/components/web/media'
+import {Cinema, MediaImage} from '@deslop/components/web/media'
 import type {WebHost} from '@deslop/components/web/page'
-import {crumbs} from '@deslop/components/web/shell'
+import {BarStart, OverlayBar, Subtitle, crumbs} from '@deslop/components/web/shell'
+import {textStyle} from '@deslop/components/web/type'
 
 import type {OpmScreen} from '#app.ts'
 
@@ -405,9 +407,10 @@ function Turn<M>(h: WebHost<M>, options: {readonly current: boolean; readonly ke
 
 // A slot's pages laid out alone or as a spread; `columns` gives a spread's two tracks so both pages share one scale and meet at the spine. `held`, its pages load out of sight.
 function Paper<M>(h: WebHost<M>, columns: Option.Option<string>, options: {readonly held: boolean}) {
-	return Spread(h)
+	return h.div
+		.class('app-paper')
 		.attr('data-held', options.held ? '' : undefined)
-		.style({'--spread-columns': Option.getOrUndefined(columns)})
+		.style({'--layout-spread-columns': Option.getOrUndefined(columns)})
 }
 
 // What stands where a chapter's pages will, its symbol in the state's tone.
@@ -415,7 +418,9 @@ function PageStatus<M>(
 	h: WebHost<M>,
 	options: {readonly symbol?: SymbolName | undefined; readonly text: string; readonly tone?: Tone | undefined}
 ) {
-	return PageMessage(h, {gap: 8})
+	return h.span
+		.class('app-page-status')
+		.attrs(textStyle('status'))
 		.attrs({'data-tone': options.tone, role: 'status'})
 		.children(Predicate.isUndefined(options.symbol) ? undefined : Icon(h, options.symbol, 20), options.text)
 }
@@ -428,11 +433,14 @@ function strip<M>(h: WebHost<M>, screen: OpmScreen, reader: NonNullable<OpmScree
 	return (
 		screen
 			.watch(
-				Stage(h).attrs({
-					'aria-keyshortcuts': 'ArrowLeft ArrowRight Space Shift+Space PageDown PageUp',
-					'aria-label': reader.title,
-					tabindex: '0'
-				}),
+				h.div
+					.class('app-reader-page')
+					.attr('data-focus', 'keyboard')
+					.attrs({
+						'aria-keyshortcuts': 'ArrowLeft ArrowRight Space Shift+Space PageDown PageUp',
+						'aria-label': reader.title,
+						tabindex: '0'
+					}),
 				Mount.map(WatchLayout({}), readerSized)
 			)
 			.onMount(ReaderFocus({}))
@@ -446,7 +454,7 @@ function strip<M>(h: WebHost<M>, screen: OpmScreen, reader: NonNullable<OpmScree
 				reader.ready &&
 					screen
 						.watch(
-							Ribbon(h).attrs({'aria-label': 'Pages', tabindex: '-1'}),
+							h.div.class('app-strip').attr('data-focus', 'silent').attrs({'aria-label': 'Pages', tabindex: '-1'}),
 							Mount.map(
 								Pager({placed: reader.placed, renderer: screen.renderer, selection: reader.selection}),
 								Message.Turned
@@ -457,20 +465,26 @@ function strip<M>(h: WebHost<M>, screen: OpmScreen, reader: NonNullable<OpmScree
 							Array.map(screen.turns, turn =>
 								Turn(h, {current: turn.key === reader.selection, key: turn.key, of: `${turn.chapter}`}).children(
 									// A slot whose pages are not mounted yet, as after a run of quick turns, or can still pair up anew waits visibly.
-									(Array.isReadonlyArrayEmpty(turn.pages) || held(turn)) && Spinner(h, LOADING_PAGE).key('wait'),
+									(Array.isReadonlyArrayEmpty(turn.pages) || held(turn)) &&
+										Spinner(h, LOADING_PAGE).attr('data-immediate', '').key('wait'),
 									Array.isReadonlyArrayNonEmpty(turn.pages) &&
 										Paper(h, spreadColumns(turn.pages, screen.readerSize), {held: held(turn)})
 											.key('paper')
 											.children(
 												Array.map(turn.pages, page =>
-													Page(h)
+													h.div
+														.class('app-leaf')
 														.attr('data-side', page.side)
 														.key(`${page.index}`)
 														.children(
 															// The spinner stands where the page will, until the page draws over it.
-															!page.gone && !page.drawn && Spinner(h, LOADING_PAGE).key('wait'),
+															!page.gone &&
+																!page.drawn &&
+																Spinner(h, LOADING_PAGE).attr('data-immediate', '').key('wait'),
 															page.gone &&
-																PageMessage(h, {gap: 8})
+																h.span
+																	.class('app-page-status')
+																	.attrs(textStyle('status'))
 																	.attrs({'aria-label': PAGE_WORDS.gone(page.page), role: 'img'})
 																	.children(Icon(h, STATE_SYMBOLS.picture, 28)),
 															!page.gone &&
@@ -516,11 +530,11 @@ export function ChapterReader<M>(h: WebHost<M>, screen: OpmScreen, reader: NonNu
 		screen.readerSize.width >= 640 && matchMedia('(hover: hover)').matches && String.isNonEmpty(screen.place)
 	const text = alert ? notice : screen.place
 	const back = {href: sectionPath(screen.section), label: 'OPM', press: screen.selection.back}
-	return Canvas(h)
+	return Cinema(h)
 		.attrs({'data-app': 'opm', 'data-reader': ''})
 		.children(
 			strip(h, screen, reader),
-			Bar(h).children(
+			OverlayBar(h).children(
 				BarStart(h).children(
 					...crumbs(h, {app: 'opm', name: 'OPM', opened: Option.some({back: Option.some(back), title: reader.title})})
 				),

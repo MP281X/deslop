@@ -113,6 +113,10 @@ function accountMenu<M>(h: Html.H<M>, account: AccountOptions) {
 		)
 }
 
+export function BarStart<M>(h: Html.H<M>) {
+	return h.div.class('ui-bar-start')
+}
+
 // How a bar starts: the app's icon and name, then the page opened in it, as in Deploy / Machine. The icon leads back, and what stands beside it says where: the app, or what holds the page, as in Helpers / Proxy.
 export function crumbs<M>(
 	h: Html.H<M>,
@@ -159,7 +163,7 @@ function appBar<M>(
 		.key('bar')
 		.class('ui-bar')
 		.children(
-			h.div.class('ui-bar-start').children(
+			BarStart(h).children(
 				...crumbs(h, options),
 				// A refresh that failed since the page drew: a warning that opens the whole of why, its words beside it where they fit.
 				Option.getOrUndefined(
@@ -292,4 +296,13 @@ export function Page<M>(h: Html.H<M>, options: {readonly content: View.Input<M>;
 				h.div.class('ui-pane-body').children(options.content)
 			)
 	)
+}
+
+// A bar above a full-bleed surface. Its content can disappear while the hit area stays put.
+export function OverlayBar<M>(h: Html.H<M>) {
+	return h.header.class('ui-bar').attr('data-overlay', '')
+}
+
+export function Subtitle<M>(h: Html.H<M>) {
+	return h.span.class('ui-subtitle')
 }

@@ -1,0 +1,172 @@
+/* Pictures keep a dark surround in either appearance. */
+.ui-cinema {
+	--canvas: var(--reader-canvas);
+	color-scheme: dark;
+	background: var(--canvas);
+	color: var(--fg);
+	font: 400 0.8125rem/1.25rem var(--font);
+}
+html[data-design='house']:has(main.ui-cinema),
+.ui-cinema::backdrop {
+	background: var(--reader-canvas);
+}
+[data-viewer] {
+	border: 0;
+}
+.ui-viewer {
+	background: var(--canvas);
+	color: var(--fg);
+	> button:first-child {
+		background: var(--raised);
+	}
+	> iframe {
+		border: 0;
+	}
+}
+[data-viewer='paper'],
+[data-viewer='paper'] > button:first-child {
+	background: var(--paper);
+	color: var(--print);
+}
+[data-viewer='paper'] > figure > img,
+.ui-code > :is(img, i) {
+	image-rendering: pixelated;
+}
+.ui-code {
+	border: 0;
+	background: var(--paper);
+	cursor: zoom-in;
+	&:focus-visible {
+		outline-color: var(--print);
+		outline-offset: -8px;
+	}
+	&[disabled] {
+		background: color-mix(in srgb, var(--paper) 60%, var(--print));
+		cursor: progress;
+	}
+}
+.ui-thumb {
+	border: 0;
+	border-top: 1px solid var(--frame);
+	background: var(--panel);
+	color: inherit;
+	font: 600 1rem/1.5rem var(--font);
+	cursor: pointer;
+	> span {
+		background: var(--ink);
+		color: var(--panel);
+	}
+}
+.ui-picture-button,
+.ui-thumbnail {
+	border: 0;
+	background: var(--fill);
+	cursor: pointer;
+}
+.ui-thumbnail:focus-visible {
+	outline-offset: 0;
+}
+.ui-thumbnail[aria-current]::after {
+	border: 2px solid var(--accent);
+}
+[data-link='picture'],
+[data-link='quiet'] {
+	cursor: auto;
+}
+[data-link='quiet'] {
+	color: var(--muted);
+	text-decoration: none;
+}
+[data-surface='canvas'] {
+	background: var(--canvas);
+}
+[data-action-bar] {
+	border-top: 1px solid var(--line);
+	background: var(--canvas);
+	> .ui-icon-button {
+		background: var(--raised);
+		&:not(:disabled) {
+			color: var(--fg);
+		}
+	}
+	> .ui-icon-button[data-variant='primary']:not(:disabled) {
+		background: var(--accent);
+		color: var(--panel);
+	}
+}
+@media (orientation: landscape) {
+	[data-divided='landscape'] > :not(:first-child),
+	[data-divided='landscape'] + [data-action-bar] {
+		border-inline-start: 1px solid var(--line);
+	}
+}
+.ui-bar[data-overlay] {
+	border: 0;
+	background: none;
+	&::before {
+		content: '';
+		position: absolute;
+		inset: 0;
+		z-index: -1;
+		background: var(--canvas);
+	}
+}
+.ui-subtitle {
+	color: var(--faint);
+	font: 400 0.75rem/1rem var(--font);
+}
+[data-focus='silent']:focus-visible,
+[data-focus='keyboard'][data-handed]:focus-visible {
+	outline: none;
+}
+[data-focus='keyboard'] {
+	outline: none;
+}
+[data-focus='keyboard']:focus-visible {
+	outline: 2px solid var(--focus);
+	outline-offset: -2px;
+}
+.ui-spinner[data-immediate] {
+	animation-delay: 0s;
+}
+
+/* Connectors and markers share one palette, including the muted part of a path. */
+:is([data-connector], [data-marker]) {
+	--line-ink: var(--ink);
+	&[data-ink='rest'],
+	&[data-marker='muted'] {
+		--line-ink: color-mix(in srgb, var(--ink) 40%, var(--panel));
+	}
+	&[data-ink='healthy'] {
+		--line-ink: var(--healthy);
+	}
+	&[data-ink='warning'] {
+		--line-ink: var(--warning-text);
+	}
+	&[data-ink='error'] {
+		--line-ink: var(--error-text);
+	}
+}
+[data-connector] {
+	fill: none;
+	stroke: var(--line-ink);
+	stroke-width: 20px;
+	> path {
+		vector-effect: non-scaling-stroke;
+	}
+	&[data-dashed] {
+		stroke-dasharray: 3px 9px;
+	}
+	[data-marker] + &[data-dashed] {
+		stroke-dashoffset: 3px;
+	}
+}
+[data-marker] {
+	border-radius: 50%;
+	border: 7px solid var(--line-ink);
+	background: var(--panel);
+	&[data-marker='solid'] {
+		border: 4px solid var(--panel);
+		background: var(--line-ink);
+	}
+}

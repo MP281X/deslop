@@ -43,6 +43,7 @@
 				"name": "view",
 				"patterns": [
 					"apps/*/src/*/{screen,view,web}.ts",
+					"apps/*/src/*/layout.css",
 					"packages/components/src/web/**",
 					"packages/components/src/gallery/**"
 				]

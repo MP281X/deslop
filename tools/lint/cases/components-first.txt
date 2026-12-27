@@ -48,3 +48,8 @@ import type {WebHost} from '@deslop/components/web/page'
 export function line(h: WebHost) { return h.section.children(h.div) }
 export function tap(h: WebHost) { return h.button } // reported
 export function title(h: WebHost) { return h.h2 } // reported
+// file: apps/opm/src/reader/web.ts
+import type {WebHost} from '@deslop/components/web/page'
+export function layout(h:WebHost) {return h.main.children(h.span)}
+export function input(h:WebHost) {return h.input} // reported
+export function rawLink(h:WebHost) {return h.a} // reported

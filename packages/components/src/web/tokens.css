@@ -58,7 +58,13 @@
 	--touch: 44px;
 	--bar: 48px;
 	--row: 40px;
-	--gutter: 16px;
+	--space-4: 4px;
+	--space-8: 8px;
+	--space-12: 12px;
+	--space-16: 16px;
+	--space-24: 24px;
+	--space-32: 32px;
+	--gutter: var(--space-16);
 	--list: clamp(350px, 30vw, 440px);
 	--graph: 56px;
 

@@ -1,11 +1,13 @@
+import './layout.css'
+
 import {Array, Function, Option, pipe} from 'effect'
 
 import type {Press} from '@deslop/components/model'
 import {IconButton, LinkButton} from '@deslop/components/web/controls'
 import {PreviewFrame, PreviewImage} from '@deslop/components/web/detail'
-import {Caption, MediaImage} from '@deslop/components/web/media'
+import {MediaImage, Viewer} from '@deslop/components/web/media'
 import type {WebHost} from '@deslop/components/web/page'
-import {Sheet} from '@deslop/components/web/timeline'
+import {textStyle} from '@deslop/components/web/type'
 
 import type {TripsScreen} from '#app.ts'
 
@@ -18,15 +20,13 @@ const TICKET = 'Ticket'
 function TicketViewer<M>(h: WebHost<M>, label: string, dismiss: Press, options: {readonly code?: boolean} = {}) {
 	return dismiss(
 		// Its own element each time it opens: without a key it takes the closed question's, still scrolled as it was left.
-		Sheet(h)
+		Viewer(h, options.code === true ? 'paper' : 'document')
 			.key('ticket')
 			.modal(true)
 			.attr('aria-label', label)
 			.on('cancel', Function.constUndefined, {preventDefault: 'always'}),
 		'cancel'
-	)
-		.attr('data-code', options.code === true ? '' : undefined)
-		.children(dismiss(IconButton(h, {label: 'Close', symbol: 'xmark'}), 'click'))
+	).children(dismiss(IconButton(h, {label: 'Close', symbol: 'xmark'}), 'click'))
 }
 
 // What opens over the trip: a code as large as the window allows, or the ticket as it was sent.
@@ -42,7 +42,11 @@ export function openedTicket(h: WebHost, screen: TripsScreen) {
 							code.src,
 							...Array.flatMap(Option.toArray(screen.opened), id => boarding({id}, screen).codes)
 						]),
-						src => h.figure.key(src).children(MediaImage(h).attrs({alt: 'Code', src}), Caption(h).children(code.text))
+						src =>
+							h.figure
+								.attrs(textStyle('caption'))
+								.key(src)
+								.children(MediaImage(h).attrs({alt: 'Code', src}), h.figcaption.children(code.text))
 					)
 				)
 			),
