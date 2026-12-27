@@ -1,5 +1,6 @@
 import {
 	Array,
+	Clock,
 	Context,
 	DateTime,
 	Duration,
@@ -44,10 +45,7 @@ declare module 'effect/reactivity/Reactivity' {
 	}
 }
 
-// The lease still ends at exactly thirty days after the last accepted check.
-function cutoff(now: DateTime.Utc) {
-	return DateTime.toEpochMillis(DateTime.subtract(now, {days: IDLE_DAYS}))
-}
+const LEASE = Duration.days(IDLE_DAYS)
 
 // The browsers signed in at Gateway. Every read and write but `current` touches the owner's sessions alone.
 export class Sessions extends Context.Service<Sessions>()('@deslop/gateway/sessions/server/Sessions', {
@@ -70,22 +68,22 @@ export class Sessions extends Context.Service<Sessions>()('@deslop/gateway/sessi
 		yield* everySoOften(
 			'Sessions.sweep',
 			{every: '1 hour', failed: 'Expired sessions could not be deleted'},
-			DateTime.now.pipe(
-				Effect.flatMap(now => sql`DELETE FROM ${table} WHERE lastSeenAt <= ${cutoff(now)} RETURNING id`),
+			Clock.currentTimeMillis.pipe(
+				Effect.flatMap(now => sql`DELETE FROM ${table} WHERE expiresAt <= ${now} RETURNING id`),
 				Effect.map(Array.isReadonlyArrayNonEmpty)
 			)
 		)
 		return {
 			// Which sessions are still live, answered only to an app on this machine.
 			active: Effect.fn('Sessions.active')(function* (_machine: Machine, ids: readonly SessionId[]) {
-				const since = cutoff(yield* DateTime.now)
+				const now = yield* Clock.currentTimeMillis
 
 				return Array.map(
 					yield* SqlSchema.findAll({
 						Request: Schema.Void,
 						Result: Schema.Struct({id: SessionId}),
 						execute: () =>
-							sql`SELECT id FROM ${table} WHERE id IN ${sql.in(ids)} AND userId = ${owner} AND lastSeenAt > ${since}`
+							sql`SELECT id FROM ${table} WHERE id IN ${sql.in(ids)} AND userId = ${owner} AND expiresAt > ${now}`
 					})(),
 					Struct.get('id')
 				)
@@ -116,9 +114,9 @@ export class Sessions extends Context.Service<Sessions>()('@deslop/gateway/sessi
 					...Struct.omit(signed, ['unclaimed']),
 					activeHours: 1,
 					createdAt: now,
+					expiresAt: DateTime.addDuration(now, signed.unclaimed ? Duration.minutes(1) : LEASE),
 					id: yield* sessionIdOf(digest, secret),
 					lastActivityAt: Option.some(now),
-					lastSeenAt: signed.unclaimed ? DateTime.add(now, {days: -IDLE_DAYS, minutes: 1}) : now,
 					userId: owner
 				})
 				yield* changed
@@ -127,8 +125,7 @@ export class Sessions extends Context.Service<Sessions>()('@deslop/gateway/sessi
 			// The session a secret opens, whoever it is of. Its lease starts over unless this is a glance, and a use counts as its latest activity.
 			current: Effect.fn('Sessions.current')(function* (secret: string, purpose: IdentifyPurpose) {
 				const id = yield* sessionIdOf(digest, secret)
-				const at = yield* DateTime.now
-				const now = DateTime.toEpochMillis(at)
+				const now = yield* Clock.currentTimeMillis
 				const passed = sql`(${Math.floor(now / HOUR)} - coalesce(lastActivityAt, 0) / ${sql.literal(`${HOUR}`)})`
 				const active =
 					purpose === 'use'
@@ -136,13 +133,15 @@ export class Sessions extends Context.Service<Sessions>()('@deslop/gateway/sessi
 									activeHours = iif(${passed} >= 24, 1, ((activeHours << max(${passed}, 0)) | 1) & ${DAY_BITS})`
 						: sql``
 				// Someone else's, from before, runs out however often it asks.
-				const seen =
-					purpose === 'glance' ? sql`lastSeenAt` : sql`iif(userId = ${owner}, max(lastSeenAt, ${now}), lastSeenAt)`
+				const expiry =
+					purpose === 'glance'
+						? sql`expiresAt`
+						: sql`iif(userId = ${owner}, max(expiresAt, ${now + Duration.toMillis(LEASE)}), expiresAt)`
 				const found = yield* SqlSchema.findOneOption({
 					Request: Schema.Void,
 					Result: CookieSession,
-					execute: () => sql`UPDATE ${table} SET lastSeenAt = ${seen}${active}
-								WHERE id = ${id} AND lastSeenAt > ${cutoff(at)} RETURNING *`
+					execute: () => sql`UPDATE ${table} SET expiresAt = ${expiry}${active}
+								WHERE id = ${id} AND expiresAt > ${now} RETURNING *`
 				})()
 				// A check changes nothing the wall shows, and every open page makes one.
 				if (Option.isSome(found) && purpose === 'use') yield* changed
@@ -161,14 +160,14 @@ export class Sessions extends Context.Service<Sessions>()('@deslop/gateway/sessi
 			),
 			// The browsers signed in now, the newest first; `secret` is the asking one's own.
 			list: Effect.fn('Sessions.list')(function* (secret: Option.Option<string>) {
-				const since = cutoff(yield* DateTime.now)
+				const now = yield* Clock.currentTimeMillis
 				const own = yield* Effect.transposeOption(Option.map(secret, value => sessionIdOf(digest, value)))
 				return Array.map(
 					yield* SqlSchema.findAll({
 						Request: Schema.Void,
 						Result: CookieSession,
 						execute: () =>
-							sql`SELECT * FROM ${table} WHERE userId = ${owner} AND lastSeenAt > ${since} ORDER BY createdAt DESC`
+							sql`SELECT * FROM ${table} WHERE userId = ${owner} AND expiresAt > ${now} ORDER BY createdAt DESC`
 					})(),
 					session => ({current: Option.contains(own, session.id), session})
 				)

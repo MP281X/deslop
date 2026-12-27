@@ -25,6 +25,7 @@ function used(ago: number, costUsd: number, more: Partial<AiHour> = {}) {
 		calls: 1,
 		costUncertain: false,
 		costUsd,
+		keyId: Option.some(AiKeyId.make('kept')),
 		model: Option.some(AiModelId.make('claude-haiku-5-5')),
 		provider: Option.some('anthropic'),
 		tokens: 10,
@@ -46,9 +47,9 @@ function session(id: string, fields: Partial<CookieSession>) {
 			address: Option.none(),
 			browser: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) Version/18.0 Safari/605.1.15',
 			createdAt: hoursAgo(50),
+			expiresAt: DateTime.add(hoursAgo(2), {days: 30}),
 			id: SessionId.make(id),
 			lastActivityAt: Option.some(hoursAgo(2)),
-			lastSeenAt: hoursAgo(2),
 			name: 'person',
 			userId: UserId.make('github:1'),
 			...fields
@@ -61,7 +62,7 @@ it('an app is odd only when its last day cost far more than its usual day and mo
 	const [stash] = appTiles([used(0, 4), used(30, 0.1), used(80, 0.2)], NOW)
 	assert.deepStrictEqual(
 		Option.map(Option.fromUndefinedOr(stash), Struct.pick(['cause', 'figure', 'health', 'words'])),
-		Option.some({cause: Option.some('$4.00 today'), figure: '40×', health: 'odd', words: 'its usual'})
+		Option.some({cause: Option.some('$4.00 in 24h'), figure: '40×', health: 'odd', words: 'its usual'})
 	)
 	assert.deepStrictEqual(stash?.hours[23]?.health, 'odd')
 	// The same leap in cents, a quiet rise, a first day, and a second one, which has no usual yet.
@@ -218,7 +219,17 @@ it('a key shows which app spent it', () => {
 		refusedSince: Option.none()
 	})
 	const other = {costUncertain: true, provider: Option.some('opencode' as const)}
-	const tiles = keyTiles([key], [used(5, 3), used(6, 1, {app: Option.none()}), used(7, 9, other)], NOW)
+	const tiles = keyTiles(
+		[key],
+		[
+			used(5, 3),
+			used(6, 1, {app: Option.none()}),
+			used(7, 9, other),
+			used(5, 2, {keyId: Option.none()}),
+			used(5, 4, {keyId: Option.some(AiKeyId.make('previous'))})
+		],
+		NOW
+	)
 	assert.deepStrictEqual(Array.map(tiles, shares), [
 		[
 			['Stash', 0.75, '$3.00'],
