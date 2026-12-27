@@ -1,11 +1,16 @@
 // Runtime Web Audio player for the frozen fight sound engine (lab/sound/kept/2/sound.js).
-import {Array, Function, Match, MutableHashMap, Number, Option, Predicate, Schema, String, pipe} from 'effect'
+import {Array, Effect, Function, Match, MutableHashMap, Number, Option, Predicate, Schema, String, pipe} from 'effect'
 
 import {SR, SoundKind, VARIATIONS, renderSound} from './synth.ts'
 
 import {clamp, nextDice} from '#rules/math.ts'
 import type {Vec3} from '#rules/math.ts'
 
+// A running clock that has not moved for this long will not move again.
+const STANDS_MS = 500
+// Longer than a first press lasts, as only its lift may start sound.
+const WAITS_MS = 700
+const REMAKE_MS = 5000
 const HEAVY_RE = /heavy|slam|fallcut/u
 const IRON_RE = /iron|metal|rail|lamp|gate|bike|post|tongs|steel/iu
 const WOOD_RE = /crate|bench|tree|trunk|branch|wood|board|counter|stall/iu
@@ -81,7 +86,21 @@ type PlayOptions = {
 	readonly rateMul?: number | undefined
 }
 
+class AudioRequestError extends Schema.TaggedError<AudioRequestError, {readonly brand: unique symbol}>()(
+	'AudioRequestError',
+	{cause: Schema.Unknown}
+) {}
+
+function setAudioSession(type: string) {
+	if (Predicate.isNotUndefined(navigator.audioSession)) navigator.audioSession.type = type
+}
+
 export class FightSound {
+	private askedAt: Option.Option<number> = Option.none()
+	private clock = -1
+	private isStanding = false
+	private movedAt = 0
+	private remadeAt = -REMAKE_MS
 	private activeCharge: Option.Option<ActiveVoice> = Option.none()
 	private readonly activeSwings: [Option.Option<ActiveVoice>, Option.Option<ActiveVoice>] = [
 		Option.none(),
@@ -97,23 +116,67 @@ export class FightSound {
 	private lastBeingHitAt = -1
 	private readonly lastVar = MutableHashMap.empty<SoundKind, number>()
 	private readonly listener = {ex: 0, ey: 1.5, ez: 0, ready: false, rx: 1, ry: 0, rz: 0}
+	private readonly run: (effect: Effect.Effect<void>) => void
 	private started = false
 	private warmCursor = 0
 	private warmDone = false
 	private readonly warmQueue: readonly SoundKind[]
 
-	constructor() {
+	constructor(run: (effect: Effect.Effect<void>) => void) {
+		this.run = run
 		const rest = Array.filter(SoundKind.literals, key => !Array.contains(PRIORITY, key))
 		this.warmQueue = [...PRIORITY, ...rest]
 	}
 
+	// The request itself has to start inside the touch. Autoplay rules and a closed context refuse it; the next touch asks again.
+	private settle(ask: () => ReturnType<AudioContext['resume']>) {
+		const asked = ask()
+		this.run(
+			Effect.ignore(Effect.tryPromise({catch: cause => AudioRequestError.make({cause}), try: () => asked}), {
+				log: 'Debug',
+				message: 'The browser refused an audio request'
+			})
+		)
+	}
+
 	private ensureRunning() {
-		return Option.exists(this.ctx, audio => {
-			if (audio.state === 'suspended' || audio.state === 'interrupted') {
-				// oxlint-disable-next-line @deslop/lint/no-native-method-call -- Web Audio API Promise.catch ignores autoplay rejection.
-				audio.resume().catch(Function.constUndefined)
+		Option.map(this.ctx, audio => {
+			if (audio.state === 'running' || audio.state === 'closed') return
+			if (Option.isNone(this.askedAt)) this.askedAt = Option.some(performance.now())
+			this.settle(() => audio.resume())
+		})
+	}
+
+	// After a call an iPhone can return a context whose clock stands while it says it runs, or one that never resumes.
+	private watchClock() {
+		Option.map(this.ctx, audio => {
+			const now = performance.now()
+			if (audio.state === 'running') this.askedAt = Option.none()
+			if (audio.state !== 'running' || audio.currentTime !== this.clock) {
+				this.clock = audio.currentTime
+				this.movedAt = now
 			}
-			return audio.state === 'running'
+			this.isStanding = now - this.movedAt > STANDS_MS
+		})
+	}
+
+	private isStuck(now: number) {
+		return this.isStanding || Option.exists(this.askedAt, askedAt => now - askedAt > WAITS_MS)
+	}
+
+	private drop() {
+		Option.map(this.ctx, audio => {
+			this.ctx = Option.none()
+			this.inkFilter = Option.none()
+			this.comp = Option.none()
+			this.activeCharge = Option.none()
+			this.activeSwings[0] = Option.none()
+			this.activeSwings[1] = Option.none()
+			this.askedAt = Option.none()
+			this.isStanding = false
+			this.inkOpen = false
+			this.lastBeingHitAt = -1
+			this.settle(() => audio.close())
 		})
 	}
 
@@ -141,8 +204,7 @@ export class FightSound {
 	private pickVariant(kind: SoundKind) {
 		const prev = pipe(this.lastVar, MutableHashMap.get(kind), Option.getOrElse(Function.constant(-1)))
 		this.dice = nextDice(this.dice)
-		// oxlint-disable-next-line eslint/no-bitwise -- Unsigned modulo for non-repeating sound variation.
-		const draw = (this.dice >>> 0) % Number.decrement(VARIATIONS)
+		const draw = Math.abs(this.dice) % Number.decrement(VARIATIONS)
 		const next = draw >= prev ? Number.increment(draw) : draw
 		MutableHashMap.set(this.lastVar, kind, next)
 		return next
@@ -188,13 +250,16 @@ export class FightSound {
 	}
 
 	start() {
+		const now = performance.now()
+		if (Option.isSome(this.ctx) && this.isStuck(now) && now - this.remadeAt > REMAKE_MS) {
+			this.remadeAt = now
+			this.drop()
+		}
 		if (Option.isNone(this.ctx)) {
-			// Keep the user's background music playing on iOS Safari 17+.
-			try {
-				if (Predicate.isNotUndefined(navigator.audioSession)) navigator.audioSession.type = 'ambient'
-			} catch {
-				// Ignore browsers without AudioSession.
-			}
+			// Heard in silent mode, and stops the user's music.
+			setAudioSession('playback')
+			this.movedAt = now
+			this.clock = -1
 			if (typeof AudioContext === 'undefined') return false
 			const audio = new AudioContext({latencyHint: 'interactive'})
 			const filter = audio.createBiquadFilter()
@@ -221,10 +286,8 @@ export class FightSound {
 			this.comp = Option.some(compressor)
 
 			audio.addEventListener('statechange', () => {
-				if (audio.state === 'suspended' && document.visibilityState === 'visible') {
-					// oxlint-disable-next-line @deslop/lint/no-native-method-call -- Web Audio API Promise.catch ignores autoplay rejection.
-					audio.resume().catch(Function.constUndefined)
-				}
+				if (!Option.contains(this.ctx, audio)) return
+				if (audio.state === 'suspended' && document.visibilityState === 'visible') this.settle(() => audio.resume())
 			})
 			requestAnimationFrame(() => {
 				this.warmStep()
@@ -233,10 +296,6 @@ export class FightSound {
 		this.ensureRunning()
 		this.started = true
 		return true
-	}
-
-	resume() {
-		this.ensureRunning()
 	}
 
 	private play(kind: SoundKind, options: PlayOptions = {}) {
@@ -448,6 +507,7 @@ export class FightSound {
 	}
 
 	frame(listener: ListenerPoseOptions = {}) {
+		this.watchClock()
 		if (Predicate.isNotUndefined(listener.eye) && Predicate.isNotUndefined(listener.at)) {
 			this.listener.ex = listener.eye[0]
 			this.listener.ey = listener.eye[1]
@@ -477,12 +537,9 @@ export class FightSound {
 		}
 	}
 
-	suspend() {
-		Option.map(this.ctx, audio => {
-			if (audio.state === 'running') {
-				// oxlint-disable-next-line @deslop/lint/no-native-method-call -- Web Audio API Promise.catch ignores suspend rejection.
-				audio.suspend().catch(Function.constUndefined)
-			}
-		})
+	// WebKit lets go of the phone's sound only once the type is 'auto' again and then no context is left.
+	leave() {
+		setAudioSession('auto')
+		this.drop()
 	}
 }

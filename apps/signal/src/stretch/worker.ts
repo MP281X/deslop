@@ -73,9 +73,6 @@ function collectBuffers(result: StretchBuildResult) {
 			Option.map(layer.marks, m => {
 				add(m.buffer)
 			})
-			Option.map(layer.indices, i => {
-				add(i.buffer)
-			})
 		} else {
 			add(layer.vertex instanceof ArrayBuffer ? layer.vertex : layer.vertex.buffer)
 			Option.map(layer.index, idx => {
@@ -137,11 +134,9 @@ const handleWorkerMessage = Effect.fnUntraced(function* (request: StretchWorkerR
 	const rgba = new Uint8Array(width * height * 4)
 	const seed = MutableRef.make(request.name.length * 7919 + 13)
 	forRange(0, width * height, idx => {
-		// oxlint-disable-next-line eslint/no-bitwise -- Deterministic LCG texture fallback.
-		const next = (Math.imul(seed.current, 1_664_525) + 1_013_904_223) >>> 0
+		const next = (seed.current * 1_664_525 + 1_013_904_223) % 4_294_967_296
 		seed.current = next
-		// oxlint-disable-next-line eslint/no-bitwise -- Extract 4-bit grain.
-		const grain = (next >>> 28) - 8
+		const grain = Math.floor(next / 268_435_456) - 8
 		const base = idx * 4
 		rgba[base] = 178 + grain
 		rgba[Number.increment(base)] = 168 + grain
@@ -163,10 +158,8 @@ const handleWorkerMessage = Effect.fnUntraced(function* (request: StretchWorkerR
 			const nextPtr = press.get(widthRef.current * heightRef.current + 64)
 			press.half(ptr.current, widthRef.current, heightRef.current, nextPtr)
 			ptr.current = nextPtr
-			// oxlint-disable-next-line eslint/no-bitwise -- Halve mip dimensions.
-			widthRef.current >>= 1
-			// oxlint-disable-next-line eslint/no-bitwise -- Halve mip dimensions.
-			heightRef.current >>= 1
+			widthRef.current /= 2
+			heightRef.current /= 2
 		}
 	})
 	press.drop(top)

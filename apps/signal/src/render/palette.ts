@@ -208,11 +208,9 @@ export function makeFlatPlate(
 	const out = new Uint8Array(width * height * layers * 4)
 	const state = MutableRef.make(17)
 	forRange(0, width * height * layers, pixel => {
-		// oxlint-disable-next-line eslint/no-bitwise -- Subtle deterministic grain.
-		const next = (state.current * 1_664_525 + 1_013_904_223) >>> 0
+		const next = (state.current * 1_664_525 + 1_013_904_223) % 4_294_967_296
 		state.current = next
-		// oxlint-disable-next-line eslint/no-bitwise -- Small ±4 grain variation.
-		const jitter = ((next >>> 24) % 9) - 4
+		const jitter = (Math.floor(next / 16_777_216) % 9) - 4
 		const base = pixel * 4
 		out[base] = clamp(rgba[0] + jitter, 0, 255)
 		out[Number.increment(base)] = clamp(rgba[1] + jitter, 0, 255)

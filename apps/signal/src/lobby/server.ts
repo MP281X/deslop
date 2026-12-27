@@ -177,8 +177,7 @@ export const makeWorldLobby = Effect.fnUntraced(function* (options: WorldLobbyOp
 				)
 				const seat = lobbyRef.current.seats[connection.slot]
 				if (Predicate.isNotUndefined(seat)) seat.from = world.m.tick
-				// oxlint-disable-next-line @deslop/lint/no-native-method-call -- TypedArray.fill is not Array.fill.
-				lobbyRef.current.history.prev.fill(-1)
+				lobbyRef.current.history.forget()
 				connection.near = near
 				connection.realignEpoch = epoch
 			}

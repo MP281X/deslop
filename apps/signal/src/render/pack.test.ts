@@ -21,13 +21,11 @@ describe('renderer packing, lighting and projection', () => {
 				{at: [5.2, 1.8, 0], h: 0.6, house: 42, kind: 'sill', n: [0, 1], u: 5.2, w: 0.8},
 				{at: [25, 1.8, 0], h: 0.6, house: 42, kind: 'sill', n: [0, 1], u: 25, w: 0.8}
 			]),
-			indices: Option.none(),
 			instances,
 			kind: 'block',
 			lamps: Option.none(),
 			marks: Option.none(),
-			poses: Option.none(),
-			regions: Option.none()
+			poses: Option.none()
 		}
 		const marks = packMarks(layer)
 		// Header starts at word 8 -> vec4 index 2.

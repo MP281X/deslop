@@ -15,8 +15,8 @@ function circle(raw: number, offset: number) {
 	if (!(raw > -Infinity && raw < Infinity)) return 0 / 0
 	const x = Math.abs(raw) > 1e6 ? raw % (2 * Math.PI) : raw
 	const n = Number.round(x * 0.6366197723675814, 0)
-	// oxlint-disable-next-line eslint/no-bitwise -- Exact quadrant index mod 4 from lab/exact.js.
-	const q = (n + offset) & 3
+	const turned = n + offset
+	const q = turned - 4 * Math.floor(turned / 4)
 	const a = x - n * 1.5707963267341256 - n * 6.077100506506192e-11
 	const t = a * a
 	const v =
@@ -111,8 +111,7 @@ export function exactAcos(x: number) {
 }
 
 function scalePow2(k: number) {
-	// oxlint-disable-next-line eslint/no-bitwise -- IEEE-754 float64 exponent bits for exact 2^k scaling.
-	BITS.setUint32(0, (k + 1023) << 20)
+	BITS.setUint32(0, (k + 1023) * 1_048_576)
 	BITS.setUint32(4, 0)
 	return BITS.getFloat64(0)
 }
@@ -157,10 +156,8 @@ export function exactLog(raw: number) {
 	const x = subnormal ? raw * 18_014_398_509_481_984 : raw
 	BITS.setFloat64(0, x)
 	const h = BITS.getUint32(0)
-	// oxlint-disable-next-line eslint/no-bitwise -- Extract float64 exponent bits.
-	const baseK = (subnormal ? -54 : 0) + (h >>> 20) - 1023
-	// oxlint-disable-next-line eslint/no-bitwise -- Normalize mantissa into [1, 2).
-	BITS.setUint32(0, (h & 1_048_575) | 0x3f_f0_00_00)
+	const baseK = (subnormal ? -54 : 0) + Math.floor(h / 1_048_576) - 1023
+	BITS.setUint32(0, (h % 1_048_576) + 0x3f_f0_00_00)
 	const rawM = BITS.getFloat64(0)
 	const hi = rawM > Math.SQRT2
 	const m = hi ? rawM * 0.5 : rawM
@@ -176,11 +173,9 @@ export function exactPow(base: number, exp: number) {
 		const factor = MutableRef.make(base)
 		const n = MutableRef.make(Math.abs(exp))
 		while (n.current > 0) {
-			// oxlint-disable-next-line eslint/no-bitwise -- Binary exponentiation bit test.
-			if ((n.current & 1) !== 0) acc.current *= factor.current
+			if (n.current % 2 === 1) acc.current *= factor.current
 			factor.current *= factor.current
-			// oxlint-disable-next-line eslint/no-bitwise -- Binary exponentiation shift.
-			n.current >>>= 1
+			n.current = Math.floor(n.current / 2)
 		}
 		return exp < 0 ? 1 / acc.current : acc.current
 	}

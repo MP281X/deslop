@@ -195,10 +195,8 @@ export class StretchLoader {
 	enqueueSheetMip(name: string, level: number, result: SheetMipResult, done: Deferred.Deferred<void>) {
 		const mip = result.mips[level]
 		if (Predicate.isUndefined(mip)) return
-		// oxlint-disable-next-line eslint/no-bitwise -- Exact mip size shift.
-		const w = result.w >> level
-		// oxlint-disable-next-line eslint/no-bitwise -- Exact mip size shift.
-		const heightPx = result.h >> level
+		const w = Math.floor(result.w / 2 ** level)
+		const heightPx = Math.floor(result.h / 2 ** level)
 		const step = Number.clamp(Math.floor((PIECE_BYTES * 1.6) / (w * 4)) * 4, {maximum: heightPx, minimum: 4})
 		const y = MutableRef.make(0)
 		while (y.current < heightPx) {

@@ -93,8 +93,7 @@ export const createCast = Effect.fn('Render.createCast')(function* (options: {
 	const bytes = MutableRef.make(0)
 
 	function makeBuffer(src: Uint8Array | number, usage: number) {
-		// oxlint-disable-next-line eslint/no-bitwise -- 4-byte alignment required by WebGPU writeBuffer.
-		const aligned = ((Predicate.isNumber(src) ? src : src.byteLength) + 3) & ~3
+		const aligned = Math.ceil((Predicate.isNumber(src) ? src : src.byteLength) / 4) * 4
 		const buf = options.device.createBuffer({size: aligned > 0 ? aligned : 4, usage: usage + GPUBufferUsage.COPY_DST})
 		owned[owned.length] = buf
 		bytes.current += aligned
@@ -294,10 +293,8 @@ export const createCast = Effect.fn('Render.createCast')(function* (options: {
 		if (asset.artFormat === 'astc-6x6-unorm') {
 			const offset = MutableRef.make(0)
 			forRange(0, asset.artLevels, level => {
-				// oxlint-disable-next-line eslint/no-bitwise -- Mip size shift.
-				const bw = Math.ceil((asset.artWidth >> level) / 6)
-				// oxlint-disable-next-line eslint/no-bitwise -- Mip size shift.
-				const bh = Math.ceil((asset.artHeight >> level) / 6)
+				const bw = Math.ceil(Math.floor(asset.artWidth / 2 ** level) / 6)
+				const bh = Math.ceil(Math.floor(asset.artHeight / 2 ** level) / 6)
 				options.device.queue.writeTexture(
 					{mipLevel: level, texture: tex},
 					asset.artBytes,

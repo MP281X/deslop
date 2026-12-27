@@ -24,8 +24,8 @@ import type {BlockLayer, BlockModel, BlockSlot} from './pack.ts'
 import {PALETTE_ORDER, fillLight, makeFlatPlate, makeNoiseTextureData, projectMatrix} from './palette.ts'
 import type {StretchLight} from './palette.ts'
 import shadowWgsl from './shadow.wgsl?raw'
-import {createStreams} from './streams.ts'
-import type {ResidentBlock, ResidentSlot, StreamStats, StretchRenderBody} from './streams.ts'
+import {StreamStats, createStreams} from './streams.ts'
+import type {ResidentBlock, ResidentSlot, StretchRenderBody} from './streams.ts'
 
 import {atNum, clamp, forRange, lerp} from '#rules/math.ts'
 import type {Vec3} from '#rules/math.ts'
@@ -94,6 +94,9 @@ export type GlassPassInfo = {
 	readonly samples: number
 }
 
+// No ink world open: 36 numbers of the frame.
+const CLOSED = new Float32Array(36)
+
 export type Engine = {
 	readonly add: (key: string, body: StretchRenderBody) => boolean
 	readonly destroy: () => void
@@ -147,14 +150,6 @@ function depthView(tex: GPUTexture, options: {readonly store: boolean}) {
 	} satisfies GPURenderPassDepthStencilAttachment
 }
 
-function appendSlotIndex(ends: Uint32Array, out: Uint32Array, slotIndex: number, value: number) {
-	const at = ends[slotIndex] ?? 0
-	// oxlint-disable-next-line eslint/no-param-reassign -- Write packed index into scratch buffer.
-	out[at] = value
-	// oxlint-disable-next-line eslint/no-param-reassign -- Advance packed index cursor.
-	ends[slotIndex] = Number.increment(at)
-}
-
 function cullBlockActor(options: {
 	readonly a0: number
 	readonly a1: number
@@ -173,7 +168,7 @@ function cullBlockActor(options: {
 	readonly level: boolean
 	readonly main: boolean
 	readonly mir: boolean
-	readonly out: Uint32Array<ArrayBuffer>
+	readonly order: ResidentBlock['drawOrder']
 	readonly regions: ResidentBlock['regions']
 }) {
 	const p = options.j * 4
@@ -193,22 +188,22 @@ function cullBlockActor(options: {
 			w0 < m + 3 * r &&
 			Math.abs(w1 + (options.floorOffset - y) * options.a5) < m + 2.6 * r)
 	if (options.mir && mirSlot > 0 && x * x + y * y + z * z < (23 + r) ** 2 && mirInFrustum) {
-		appendSlotIndex(options.regions.ends, options.out, Number.decrement(mirSlot), options.j)
+		options.order.append(Number.decrement(mirSlot), options.j)
 	}
 	const d = w + options.a7 * y
 	if (!options.main || d + r < 0.1 || w0 > d + 3 * r || Math.abs(w1 + options.a5 * y) > d + 2.6 * r) return
-	appendSlotIndex(options.regions.ends, options.out, atNum(options.regions.meta, p), options.j)
+	options.order.append(atNum(options.regions.meta, p), options.j)
 	const distSq = x * x + y * y + z * z
 	const rimSlot = atNum(options.regions.meta, p + 2)
 	if (rimSlot > 0 && distSq < (43 + r) ** 2) {
-		appendSlotIndex(options.regions.ends, options.out, Number.decrement(rimSlot), options.j)
+		options.order.append(Number.decrement(rimSlot), options.j)
 	}
 	const edgeRef = atNum(options.regions.meta, p + 3)
 	if (edgeRef > 0 && distSq < (35 + r) ** 2) {
 		const edgeSlot = atNum(options.regions.strokes, edgeRef)
 		const stop = atNum(options.regions.strokes, Number.increment(edgeRef))
 		forRange(edgeRef + 2, stop, f => {
-			appendSlotIndex(options.regions.ends, options.out, edgeSlot, atNum(options.regions.strokes, f))
+			options.order.append(edgeSlot, atNum(options.regions.strokes, f))
 		})
 	}
 }
@@ -245,10 +240,8 @@ function collectCloseEdgeMarks(options: {
 			Array.makeBy(offset => first + offset),
 			Array.filterMap(p => {
 				const packed = atNum(options.out, p)
-				// oxlint-disable-next-line eslint/no-bitwise -- Unpack actor index and edge index.
-				const i = (packed >>> 8) * 20
-				// oxlint-disable-next-line eslint/no-bitwise -- Unpack low 8-bit edge index.
-				const e = (packed & 255) * 16
+				const i = Math.floor(packed / 256) * 20
+				const e = (packed % 256) * 16
 				const kind = atNum(b, i + 3)
 				const fam = atNum(b, i + 15)
 				if (
@@ -323,8 +316,7 @@ function combCloseEdges(options: {
 			if (Predicate.isUndefined(t) || options.out[m.p] === 4_294_967_295) return
 			if (options.out[t.p] === 4_294_967_295 || Math.abs(t.bearing - m.bearing) > angle * 7.1) return
 			if (Number.min(m.hi, t.hi) - Number.max(m.lo, t.lo) < 0.4 * Number.min(m.hi - m.lo, t.hi - t.lo)) return
-			// oxlint-disable-next-line eslint/no-param-reassign -- Mark suppressed close edge for compaction.
-			options.out[m.p] = 4_294_967_295
+			options.out.set([4_294_967_295], m.p)
 			changed.current = true
 		})
 	})
@@ -336,8 +328,7 @@ function combCloseEdges(options: {
 			forRange(first, first + slot.count, i => {
 				const val = atNum(options.out, i)
 				if (val !== 4_294_967_295) {
-					// oxlint-disable-next-line eslint/no-param-reassign -- Compact remaining edge entries.
-					options.out[write.current] = val
+					options.out.set([val], write.current)
 					MutableRef.increment(write)
 				}
 			})
@@ -357,7 +348,7 @@ function batchBlock(options: {
 	readonly view: Float32Array
 }) {
 	const regions: ResidentBlock['regions'] = options.block.regions
-	const out: Uint32Array<ArrayBuffer> = options.block.indices
+	const out: Uint32Array<ArrayBuffer> = options.block.drawOrder.words
 	const ex = atNum(options.frame, 48) - options.block.origin[0]
 	const ey = atNum(options.frame, 49) - options.block.origin[1]
 	const ez = atNum(options.frame, 50) - options.block.origin[2]
@@ -373,7 +364,7 @@ function batchBlock(options: {
 		const dx = atNum(regions.rays, p) - ex
 		const dy = atNum(regions.rays, Number.increment(p)) - ey
 		const dz = atNum(regions.rays, p + 2) - ez
-		if (dx * dx + dy * dy + dz * dz < (36 + r) ** 2) appendSlotIndex(regions.ends, out, item[1], j)
+		if (dx * dx + dy * dy + dz * dz < (36 + r) ** 2) options.block.drawOrder.append(item[1], j)
 	}
 	const a0 = atNum(options.view, 0)
 	const a1 = atNum(options.view, 1)
@@ -421,7 +412,7 @@ function batchBlock(options: {
 					level,
 					main,
 					mir,
-					out,
+					order: options.block.drawOrder,
 					regions
 				})
 			})
@@ -736,10 +727,7 @@ function renderLampProbes(options: {
 					pass.setScissorRect(face * 64, j * 64, 64, 64)
 					pass.drawIndexed(shape.n, count, 0, 0, first + (j * 6 + face) * 4_194_304)
 				}
-				// oxlint-disable-next-line eslint/no-param-reassign -- Track lamp probe pass draw stats.
-				options.stats.calls += 6
-				// oxlint-disable-next-line eslint/no-param-reassign -- Track lamp probe pass triangle stats.
-				options.stats.triangles += shape.n * count * 2
+				options.stats.drew(6, shape.n * count * 2)
 			})
 		})
 	})
@@ -1084,8 +1072,7 @@ function writeFrameState(options: {
 	options.frame.set([options.motes * (1 - options.rain) * (1 - options.night * 0.72)], 155)
 	options.frame.set(options.drawOptions.plane ?? [0, 1, 0, 1.66 - y], 156)
 	options.frame.set([options.anchor[0], options.anchor[1] - 1.66, options.anchor[2]], 204)
-	// oxlint-disable-next-line @deslop/lint/no-native-method-call -- TypedArray.fill is not Array.fill.
-	options.frame.fill(0, 208, 244)
+	options.frame.set(CLOSED, 208)
 	if (Predicate.isNotUndefined(options.drawOptions.state?.open)) {
 		options.frame.set(options.drawOptions.state.open.subarray(0, 32), 208)
 	}
@@ -1518,25 +1505,14 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 	)
 
 	const owned = Array.empty<GPUBuffer | GPUTexture>()
-	const stats: StreamStats = {
-		bytes: 0,
-		calls: 0,
-		cast: 0,
-		depth: false,
-		held: 0,
-		scratch: 0,
-		sheetBytes: 0,
-		slotBytes: 0,
-		tiles: 0,
-		transient: true,
-		triangles: 0,
-		upload: 0
+	function own(resource: GPUBuffer | GPUTexture) {
+		owned[owned.length] = resource
 	}
+	const stats = new StreamStats()
 
 	function makeBuffer(usage: number, source: ArrayBufferView | number) {
 		const size = Predicate.isNumber(source) ? source : source.byteLength
-		// oxlint-disable-next-line eslint/no-bitwise -- 4-byte alignment required by WebGPU buffers.
-		const aligned = Number.max(4, (size + 3) & ~3)
+		const aligned = Number.max(4, Math.ceil(size / 4) * 4)
 		const buf = device.createBuffer({
 			mappedAtCreation: !Predicate.isNumber(source),
 			size: aligned,
@@ -1546,7 +1522,7 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 			new Uint8Array(buf.getMappedRange()).set(new Uint8Array(source.buffer, source.byteOffset, size))
 			buf.unmap()
 		}
-		owned[owned.length] = buf
+		own(buf)
 		return buf
 	}
 
@@ -1618,7 +1594,7 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 			height,
 			layers
 		])
-		owned[owned.length] = tex
+		own(tex)
 		return tex
 	}
 
@@ -1647,12 +1623,12 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 	const movingDepth = makeTexture(2048, 2048, 'depth16unorm', 1, depthBinding)
 	const ao = makeTexture(1024, 1024, 'depth16unorm', 1, depthBinding)
 	const cubes = makeTexture(384, 512, 'depth16unorm', 1, depthBinding)
-	owned[owned.length] = press
-	owned[owned.length] = warmth
-	owned[owned.length] = shadow
-	owned[owned.length] = movingDepth
-	owned[owned.length] = ao
-	owned[owned.length] = cubes
+	own(press)
+	own(warmth)
+	own(shadow)
+	own(movingDepth)
+	own(ao)
+	own(cubes)
 
 	const emitter = device.createBindGroup({
 		entries: [
@@ -1726,7 +1702,7 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 				)
 			: Option.none()
 
-	const stream = createStreams({actorLayout, astc: hasAstc, device, landLayout, owned, shapes: shapeInfos, stats})
+	const stream = createStreams({actorLayout, astc: hasAstc, device, landLayout, own, shapes: shapeInfos, stats})
 	const tileSize = 192
 	const side = 8
 	const atlasPixels = tileSize * side
@@ -1738,8 +1714,8 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 		GPUTextureUsage.RENDER_ATTACHMENT + GPUTextureUsage.TEXTURE_BINDING
 	)
 	const tileDepth = makeTexture(atlasPixels, atlasPixels, 'depth16unorm')
-	owned[owned.length] = atlas
-	owned[owned.length] = tileDepth
+	own(atlas)
+	own(tileDepth)
 
 	const charts = device.createBindGroup({entries: [{binding: 1, resource: atlas.createView()}], layout: bakeLayout})
 	const stamps: readonly StampSlot[] = Array.makeBy(2, () => {
@@ -1914,10 +1890,7 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 			})
 			const moved = updateLanterns({areas: stream.areas, eye, frame, night, rain})
 
-			stats.calls = 0
-			stats.triangles = 0
-			stats.tiles = 0
-			stats.depth = sunState.refresh
+			stats.begin({depth: sunState.refresh})
 			device.queue.writeBuffer(frameBuf, 0, frame)
 			device.queue.writeBuffer(palBuf, 0, palette)
 
@@ -2013,8 +1986,7 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 								})
 								bound.current = true
 							}
-							stats.calls = Number.increment(stats.calls)
-							stats.triangles += emitTerrainDraw({dist: dist.current, layer, pass, q})
+							stats.drew(1, emitTerrainDraw({dist: dist.current, layer, pass, q}))
 						})
 					}
 				}
@@ -2034,8 +2006,7 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 								pass.setPipeline(strokePipe)
 								pass.setBindGroup(2, edgeBind)
 								pass.draw(18, q.count, 0, q.begin)
-								stats.calls = Number.increment(stats.calls)
-								stats.triangles += 16 * q.count
+								stats.drew(1, 16 * q.count)
 							})
 						} else {
 							const pigment = Option.isNone(mode) && q.type !== 4
@@ -2046,8 +2017,7 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 							pass.setVertexBuffer(0, shape.v)
 							pass.setIndexBuffer(shape.i, 'uint16')
 							pass.drawIndexed(shape.n, q.count, 0, 0, q.begin)
-							stats.calls = Number.increment(stats.calls)
-							stats.triangles += (shape.n * q.count) / 3
+							stats.drew(1, (shape.n * q.count) / 3)
 						}
 					}
 				}
@@ -2069,8 +2039,7 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 						drawBlockList(pass, programs, b.regions.edges, Option.some(strokePipe))
 					} else {
 						const delta = drawBlockRuns({area, b, bakeBlock, depthPipe, eye, heightPipe, pass, phase, shapes, stamp})
-						stats.calls += delta.calls
-						stats.triangles += delta.triangles
+						stats.drew(delta.calls, delta.triangles)
 					}
 				})
 			}

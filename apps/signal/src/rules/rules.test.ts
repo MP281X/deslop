@@ -21,8 +21,8 @@ import {BODY_RADIUS, createTestLand, distanceToSolid} from './land.ts'
 import type {PostSolid} from './land.ts'
 import {forRange} from './math.ts'
 import {Phone} from './phone.ts'
-import {AID, Game, StandInMany, emptySimEvent, makeActorView} from './simulation.ts'
-import type {ActorView, SimEvent, Simulation} from './simulation.ts'
+import {AID, Game, StandInMany, ActorView, emptySimEvent} from './simulation.ts'
+import type {SimEvent, Simulation} from './simulation.ts'
 import {ACTORS, ENEMIES, FRIENDS, Tape, Word, decodeFrame, emptyMark, encodeFrame, makeInputs} from './wire.ts'
 
 // Minimal contract fixture matching lab/net/check.mjs to prove exact aid/wipe/checkpoint rules.
@@ -31,8 +31,7 @@ class FixtureSim implements Simulation {
 	readonly bodies: readonly ActorView[]
 	readonly events = {head: 0, list: [emptySimEvent(), emptySimEvent()]}
 	readonly input = makeInputs()
-	// oxlint-disable-next-line @deslop/lint/no-native-method-call -- TypedArray.fill is not Array.fill.
-	readonly lock = new Int16Array(FRIENDS).fill(-1)
+	readonly lock = Int16Array.from(Array.makeBy(FRIENDS, Function.constant(-1)))
 	readonly names = ['', 'cut'] as const
 	notice = 0
 	readonly on = new Uint8Array(ACTORS)
@@ -41,11 +40,7 @@ class FixtureSim implements Simulation {
 	tick = 0
 
 	constructor() {
-		this.bodies = Array.makeBy(ACTORS, makeActorView)
-	}
-
-	record() {
-		return Array.isReadonlyArrayNonEmpty(this.bodies) ? makeActorView() : makeActorView()
+		this.bodies = Array.makeBy(ACTORS, () => new ActorView())
 	}
 
 	join(slot: number, at: {readonly x: number; readonly yaw: number; readonly z: number}) {
@@ -70,35 +65,8 @@ class FixtureSim implements Simulation {
 
 	view(slot: number, out: ActorView) {
 		const b = this.bodies[slot]
-		if (Predicate.isUndefined(b)) return
-		// oxlint-disable-next-line eslint/no-param-reassign -- Zero-allocation Simulation.view contract writes into caller record.
-		out.on = this.on[slot] === 1
-		// oxlint-disable-next-line eslint/no-param-reassign -- Zero-allocation Simulation.view contract writes into caller record.
-		out.x = b.x
-		// oxlint-disable-next-line eslint/no-param-reassign -- Zero-allocation Simulation.view contract writes into caller record.
-		out.y = b.y
-		// oxlint-disable-next-line eslint/no-param-reassign -- Zero-allocation Simulation.view contract writes into caller record.
-		out.z = b.z
-		// oxlint-disable-next-line eslint/no-param-reassign -- Zero-allocation Simulation.view contract writes into caller record.
-		out.yaw = b.yaw
-		// oxlint-disable-next-line eslint/no-param-reassign -- Zero-allocation Simulation.view contract writes into caller record.
-		out.hp = b.hp
-		// oxlint-disable-next-line eslint/no-param-reassign -- Zero-allocation Simulation.view contract writes into caller record.
-		out.full = b.full
-		// oxlint-disable-next-line eslint/no-param-reassign -- Zero-allocation Simulation.view contract writes into caller record.
-		out.dead = b.hp <= 0
-		// oxlint-disable-next-line eslint/no-param-reassign -- Zero-allocation Simulation.view contract writes into caller record.
-		out.down = b.hp <= 0
-		// oxlint-disable-next-line eslint/no-param-reassign -- Zero-allocation Simulation.view contract writes into caller record.
-		out.immune = b.immune
-		// oxlint-disable-next-line eslint/no-param-reassign -- Zero-allocation Simulation.view contract writes into caller record.
-		out.move = b.move
-		// oxlint-disable-next-line eslint/no-param-reassign -- Zero-allocation Simulation.view contract writes into caller record.
-		out.vx = b.vx
-		// oxlint-disable-next-line eslint/no-param-reassign -- Zero-allocation Simulation.view contract writes into caller record.
-		out.vz = b.vz
-		// oxlint-disable-next-line eslint/no-param-reassign -- Zero-allocation Simulation.view contract writes into caller record.
-		out.t = b.t
+		if (Predicate.isUndefined(b) || this.on[slot] !== 1) out.hide()
+		else out.copy(b)
 	}
 
 	hear(slot: number, word: number) {

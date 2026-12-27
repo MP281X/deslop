@@ -25,8 +25,7 @@ import type {CameraTuple, Engine} from '#render/engine.ts'
 import {createTestLand} from '#rules/land.ts'
 import {clamp} from '#rules/math.ts'
 import {Game, StandInMany} from '#rules/simulation.ts'
-import {HZ, Word, emptyInput} from '#rules/wire.ts'
-import type {ActorInput} from '#rules/wire.ts'
+import {HZ, Word, ActorInput} from '#rules/wire.ts'
 import {StretchError, StretchLoader, createWorkerBackend} from '#stretch/loader.ts'
 import type {StretchSpec} from '#stretch/spec.ts'
 
@@ -208,7 +207,7 @@ export const playGame = Effect.fn('Stage.playGame')(function* (options: PlayOpti
 	canvas.addEventListener('pointerup', onPointerUp)
 	canvas.addEventListener('pointercancel', onPointerUp)
 
-	const inputScratch = emptyInput()
+	const inputScratch = new ActorInput()
 	syncSize()
 
 	const bootFailures = MutableRef.make(0)

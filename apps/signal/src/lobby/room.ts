@@ -125,8 +125,7 @@ export class Lobby {
 				seat.lock = -1
 				seat.limit = FIRST_INPUT_WAIT
 				seat.from = this.g.m.tick
-				// oxlint-disable-next-line @deslop/lint/no-native-method-call -- TypedArray.fill is not Array.fill.
-				this.history.prev.fill(-1)
+				this.history.forget()
 				return open
 			}
 		})

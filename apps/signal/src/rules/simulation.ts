@@ -14,6 +14,8 @@ const DASH_SPEED = 14.5
 const DASH_DURATION = 0.165
 const STRIDE_FLOATS = 12
 export const SEED = 1655
+const NOBODY = Array.makeBy(FRIENDS, Function.constant(-1))
+const NONE = new Uint8Array(FRIENDS)
 
 // Exact cooperative aid and respawn timings (lab/net/game.js).
 export const AID = {
@@ -30,7 +32,46 @@ export const AID = {
 	wipe: 240
 } as const
 
-export type ActorView = {-readonly [K in keyof FrameActorSource]: FrameActorSource[K]} & {down: boolean}
+// What there is to see and send of one body. The record is reused, so it copies into itself.
+export class ActorView implements FrameActorSource {
+	dead = false
+	down = false
+	full = 100
+	hp = 100
+	immune = 0
+	move = 0
+	on = false
+	rate = 1
+	t = 0
+	vx = 0
+	vz = 0
+	x = 0
+	y = 0
+	yaw = 0
+	z = 0
+
+	copy(from: Omit<FrameActorSource, 'on'>) {
+		this.on = true
+		this.x = from.x
+		this.y = from.y
+		this.z = from.z
+		this.yaw = from.yaw
+		this.vx = from.vx
+		this.vz = from.vz
+		this.move = from.move
+		this.rate = from.rate
+		this.t = from.t
+		this.hp = from.hp
+		this.full = from.full
+		this.dead = from.dead
+		this.down = from.dead || from.hp <= 0
+		this.immune = from.immune
+	}
+
+	hide() {
+		this.on = false
+	}
+}
 
 export type RibbonPose = {
 	readonly name: string
@@ -88,7 +129,6 @@ export type Simulation = {
 		immune: number,
 		by: Option.Option<number>
 	) => void
-	readonly record: () => ActorView
 	readonly save: (buf: Float64Array) => void
 	readonly size: number
 	readonly step: () => void
@@ -98,7 +138,22 @@ export type Simulation = {
 
 export type SimulationFactory = (options: SimulationOptions) => Simulation
 
-export type EnemyPlan = {move: number; rate: number; start: number; target: number; until: number}
+// A blow an enemy has announced: which, how fast, from when, at whom.
+export class EnemyPlan {
+	move = 0
+	rate = 1
+	start = -1
+	target = -1
+	until = -1
+
+	copy(from: EnemyPlan) {
+		this.move = from.move
+		this.rate = from.rate
+		this.start = from.start
+		this.target = from.target
+		this.until = from.until
+	}
+}
 
 type StandInBody = {
 	air: number
@@ -107,7 +162,8 @@ type StandInBody = {
 	hp: number
 	immune: number
 	move: number
-	moveT: number
+	rate: number
+	t: number
 	vx: number
 	vy: number
 	vz: number
@@ -115,26 +171,6 @@ type StandInBody = {
 	y: number
 	yaw: number
 	z: number
-}
-
-export function makeActorView(): ActorView {
-	return {
-		dead: false,
-		down: false,
-		full: 100,
-		hp: 100,
-		immune: 0,
-		move: 0,
-		on: false,
-		rate: 1,
-		t: 0,
-		vx: 0,
-		vz: 0,
-		x: 0,
-		y: 0,
-		yaw: 0,
-		z: 0
-	}
 }
 
 export function emptySimEvent(): SimEvent {
@@ -171,7 +207,7 @@ function nextFriendVelocity(options: {
 	readonly on: Uint8Array
 }) {
 	if (options.body.move === 3) {
-		const brake = options.body.moveT > DASH_DURATION * 0.67 ? 0.88 : 0.99
+		const brake = options.body.t > DASH_DURATION * 0.67 ? 0.88 : 0.99
 		return {vx: options.body.vx * brake, vz: options.body.vz * brake, yaw: options.body.yaw}
 	}
 	const mag = exactHypot(options.input.x, options.input.z)
@@ -237,8 +273,7 @@ function findRescuer(options: {
 export class StandInMany implements Simulation {
 	readonly events: EventRing = {head: 0, list: Array.makeBy(64, emptySimEvent)}
 	readonly input = makeInputs()
-	// oxlint-disable-next-line @deslop/lint/no-native-method-call -- TypedArray.fill is not Array.fill.
-	readonly lock = new Int16Array(FRIENDS).fill(-1)
+	readonly lock = Int16Array.from(NOBODY)
 	readonly names: readonly string[] = STAND_IN_MOVES
 	notice = 0
 	readonly on = new Uint8Array(ACTORS)
@@ -253,7 +288,8 @@ export class StandInMany implements Simulation {
 		hp: 100,
 		immune: 0,
 		move: 0,
-		moveT: 0,
+		rate: 1,
+		t: 0,
 		vx: 0,
 		vy: 0,
 		vz: 0,
@@ -266,10 +302,6 @@ export class StandInMany implements Simulation {
 
 	constructor(options: SimulationOptions) {
 		this.land = options.land
-	}
-
-	record() {
-		return Array.isReadonlyArrayNonEmpty(this.bodies) ? makeActorView() : makeActorView()
 	}
 
 	join(slot: number, at: SpawnPoint) {
@@ -288,7 +320,7 @@ export class StandInMany implements Simulation {
 		body.dead = false
 		body.immune = 0
 		body.move = 0
-		body.moveT = 0
+		body.t = 0
 		body.air = 0
 		this.on[slot] = 1
 	}
@@ -312,7 +344,7 @@ export class StandInMany implements Simulation {
 		body.dead = false
 		body.immune = immune
 		body.move = 0
-		body.moveT = 0
+		body.t = 0
 		body.vx = 0
 		body.vy = 0
 		body.vz = 0
@@ -352,7 +384,7 @@ export class StandInMany implements Simulation {
 		if (Predicate.isUndefined(body)) return
 		if (word === Word.Cut && body.move === 0) {
 			body.move = 1
-			body.moveT = 0
+			body.t = 0
 			this.emit({
 				at: Option.some([body.x, Number.increment(body.y), body.z]),
 				atTick: Option.none(),
@@ -367,7 +399,7 @@ export class StandInMany implements Simulation {
 			})
 		} else if (word === Word.Heavy && body.move === 0) {
 			body.move = 2
-			body.moveT = 0
+			body.t = 0
 			this.emit({
 				at: Option.some([body.x, Number.increment(body.y), body.z]),
 				atTick: Option.none(),
@@ -382,7 +414,7 @@ export class StandInMany implements Simulation {
 			})
 		} else if (word === Word.Dodge) {
 			body.move = 3
-			body.moveT = 0
+			body.t = 0
 			body.yaw = input.way
 			body.vx = exactSin(input.way) * DASH_SPEED
 			body.vz = exactCos(input.way) * DASH_SPEED
@@ -400,7 +432,7 @@ export class StandInMany implements Simulation {
 			})
 		} else if (word === Word.Parry) {
 			body.move = 4
-			body.moveT = 0
+			body.t = 0
 		} else if (word === Word.Jump && body.air <= 0) {
 			body.vy = 6.8
 			body.air = 0.01
@@ -437,11 +469,11 @@ export class StandInMany implements Simulation {
 		this.applyWord(slot, input, word)
 
 		if (body.move > 0) {
-			body.moveT += dt
+			body.t += dt
 			const duration = moveDuration(body.move)
-			if (duration > 0 && body.moveT >= duration) {
+			if (duration > 0 && body.t >= duration) {
 				body.move = 0
-				body.moveT = 0
+				body.t = 0
 			}
 		}
 
@@ -490,41 +522,8 @@ export class StandInMany implements Simulation {
 
 	view(slot: number, out: ActorView) {
 		const body = this.bodies[slot]
-		if (Predicate.isUndefined(body) || this.on[slot] !== 1) {
-			// oxlint-disable-next-line eslint/no-param-reassign -- Zero-allocation Simulation.view contract writes into caller-owned record.
-			out.on = false
-			return
-		}
-		// oxlint-disable-next-line eslint/no-param-reassign -- Zero-allocation Simulation.view contract writes into caller-owned record.
-		out.on = true
-		// oxlint-disable-next-line eslint/no-param-reassign -- Zero-allocation Simulation.view contract writes into caller-owned record.
-		out.x = body.x
-		// oxlint-disable-next-line eslint/no-param-reassign -- Zero-allocation Simulation.view contract writes into caller-owned record.
-		out.y = body.y
-		// oxlint-disable-next-line eslint/no-param-reassign -- Zero-allocation Simulation.view contract writes into caller-owned record.
-		out.z = body.z
-		// oxlint-disable-next-line eslint/no-param-reassign -- Zero-allocation Simulation.view contract writes into caller-owned record.
-		out.yaw = body.yaw
-		// oxlint-disable-next-line eslint/no-param-reassign -- Zero-allocation Simulation.view contract writes into caller-owned record.
-		out.vx = body.vx
-		// oxlint-disable-next-line eslint/no-param-reassign -- Zero-allocation Simulation.view contract writes into caller-owned record.
-		out.vz = body.vz
-		// oxlint-disable-next-line eslint/no-param-reassign -- Zero-allocation Simulation.view contract writes into caller-owned record.
-		out.move = body.move
-		// oxlint-disable-next-line eslint/no-param-reassign -- Zero-allocation Simulation.view contract writes into caller-owned record.
-		out.rate = 1
-		// oxlint-disable-next-line eslint/no-param-reassign -- Zero-allocation Simulation.view contract writes into caller-owned record.
-		out.t = body.moveT
-		// oxlint-disable-next-line eslint/no-param-reassign -- Zero-allocation Simulation.view contract writes into caller-owned record.
-		out.hp = body.hp
-		// oxlint-disable-next-line eslint/no-param-reassign -- Zero-allocation Simulation.view contract writes into caller-owned record.
-		out.full = body.full
-		// oxlint-disable-next-line eslint/no-param-reassign -- Zero-allocation Simulation.view contract writes into caller-owned record.
-		out.dead = body.dead
-		// oxlint-disable-next-line eslint/no-param-reassign -- Zero-allocation Simulation.view contract writes into caller-owned record.
-		out.down = body.dead || body.hp <= 0
-		// oxlint-disable-next-line eslint/no-param-reassign -- Zero-allocation Simulation.view contract writes into caller-owned record.
-		out.immune = body.immune
+		if (Predicate.isUndefined(body) || this.on[slot] !== 1) out.hide()
+		else out.copy(body)
 	}
 
 	save(buf: Float64Array) {
@@ -545,7 +544,7 @@ export class StandInMany implements Simulation {
 					body.hp,
 					body.immune,
 					body.move,
-					body.moveT
+					body.t
 				],
 				Number.increment(slot * STRIDE_FLOATS)
 			)
@@ -574,7 +573,7 @@ export class StandInMany implements Simulation {
 			body.dead = body.hp <= 0
 			body.immune = buf[base + 9] ?? 0
 			body.move = buf[base + 10] ?? 0
-			body.moveT = buf[base + 11] ?? 0
+			body.t = buf[base + 11] ?? 0
 			body.air = 0
 		})
 	}
@@ -605,8 +604,7 @@ export class Game {
 	readonly count = ACTORS
 	readonly down = new Uint32Array(FRIENDS)
 	readonly held = new Uint16Array(FRIENDS)
-	// oxlint-disable-next-line @deslop/lint/no-native-method-call -- TypedArray.fill is not Array.fill.
-	readonly helper = new Int16Array(FRIENDS).fill(-1)
+	readonly helper = Int16Array.from(NOBODY)
 	readonly hit = new Uint8Array(FRIENDS)
 	readonly home: SpawnPoint
 	readonly land: Land
@@ -624,10 +622,10 @@ export class Game {
 		this.m = factory({cloth: options.cloth ?? false, enemies: ENEMIES, friends: FRIENDS, land, seed: SEED})
 		this.m.notice = options.notice ?? 0
 		this.home = land.start.hero
-		this.v = Array.makeBy(ACTORS, () => this.m.record())
+		this.v = Array.makeBy(ACTORS, () => new ActorView())
 		this.saved = new Float64Array(this.m.size)
 		this.calm = Array.makeBy(FRIENDS, () => ({x: this.home.x, yaw: this.home.yaw, z: this.home.z}))
-		this.plan = Array.makeBy(ENEMIES, () => ({move: 0, rate: 1, start: -1, target: -1, until: -1}))
+		this.plan = Array.makeBy(ENEMIES, () => new EnemyPlan())
 		this.read()
 	}
 
@@ -767,10 +765,8 @@ export class Game {
 
 	step(inputs: readonly ActorInput[], emit: Option.Option<(event: SimEvent) => void> = Option.none()) {
 		this.emitFn = emit
-		// oxlint-disable-next-line @deslop/lint/no-native-method-call -- TypedArray.fill is not Array.fill.
-		this.hit.fill(0)
-		// oxlint-disable-next-line @deslop/lint/no-native-method-call -- TypedArray.fill is not Array.fill.
-		this.busy.fill(0)
+		this.hit.set(NONE)
+		this.busy.set(NONE)
 		const before = this.m.events.head
 		forRange(0, FRIENDS, slot => {
 			if (this.m.on[slot] !== 1) return

@@ -59,7 +59,7 @@ export type ResidentBlock = {
 	bind: Option.Option<GPUBindGroup>
 	readonly body: BlockLayer
 	readonly centres: Float32Array<ArrayBuffer>
-	readonly indices: Uint32Array<ArrayBuffer>
+	readonly drawOrder: DrawOrder
 	readonly ins: BufferSlice
 	readonly marks: Option.Option<BufferSlice>
 	readonly order: BufferSlice
@@ -97,19 +97,62 @@ export type ResidentSlot = {
 	readonly values: Float32Array<ArrayBuffer>
 }
 
-export type StreamStats = {
-	bytes: number
-	calls: number
-	cast: number
-	depth: boolean
-	held: number
-	scratch: number
-	sheetBytes: number
-	slotBytes: number
-	tiles: number
-	transient: boolean
-	triangles: number
-	upload: number
+// What the renderer holds and drew, counted as it goes.
+export class StreamStats {
+	bytes = 0
+	calls = 0
+	cast = 0
+	depth = false
+	readonly held = 0
+	readonly scratch = 0
+	sheetBytes = 0
+	slotBytes = 0
+	tiles = 0
+	readonly transient = true
+	triangles = 0
+	upload = 0
+
+	begin(options: {readonly depth: boolean}) {
+		this.calls = 0
+		this.triangles = 0
+		this.tiles = 0
+		this.depth = options.depth
+	}
+
+	drew(calls: number, triangles: number) {
+		this.calls += calls
+		this.triangles += triangles
+	}
+
+	hold(bytes: number) {
+		this.bytes += bytes
+	}
+
+	reserve(slotBytes: number, sheetBytes: number) {
+		this.slotBytes = slotBytes
+		this.sheetBytes = sheetBytes
+	}
+
+	sent(bytes: number) {
+		this.upload = bytes
+	}
+}
+
+// The order in which one block's pieces are drawn, written anew for each picture: a run of piece numbers per slot.
+export class DrawOrder {
+	readonly ends: Uint32Array
+	readonly words: Uint32Array<ArrayBuffer>
+
+	constructor(words: Uint32Array<ArrayBuffer>, ends: Uint32Array) {
+		this.words = words
+		this.ends = ends
+	}
+
+	append(slot: number, value: number) {
+		const at = this.ends[slot] ?? 0
+		this.words[at] = value
+		this.ends[slot] = Number.increment(at)
+	}
 }
 
 function asBytes(source: ArrayBuffer | ArrayBufferView) {
@@ -128,7 +171,7 @@ export function createStreams(options: {
 	readonly astc: boolean
 	readonly device: GPUDevice
 	readonly landLayout: GPUBindGroupLayout
-	readonly owned: (GPUBuffer | GPUTexture)[]
+	readonly own: (resource: GPUBuffer | GPUTexture) => void
 	readonly shapes: readonly BlockShapeInfo[]
 	readonly stats: StreamStats
 }) {
@@ -138,8 +181,7 @@ export function createStreams(options: {
 
 	function makeBuffer(size: number, usage: number) {
 		const buf = options.device.createBuffer({size, usage: usage + GPUBufferUsage.COPY_DST})
-		// oxlint-disable-next-line eslint/no-param-reassign -- Track owned GPU resources for destroy().
-		options.owned[options.owned.length] = buf
+		options.own(buf)
 		return buf
 	}
 
@@ -150,8 +192,7 @@ export function createStreams(options: {
 		size: [sheetSize, sheetSize, SHEET_SLOTS],
 		usage: GPUTextureUsage.COPY_DST + GPUTextureUsage.TEXTURE_BINDING
 	})
-	// oxlint-disable-next-line eslint/no-param-reassign -- Track owned GPU resources for destroy().
-	options.owned[options.owned.length] = rock
+	options.own(rock)
 
 	const sheetEntries: readonly SheetEntry[] = Array.makeBy(SHEET_SLOTS, index => ({
 		age: 0,
@@ -213,8 +254,7 @@ export function createStreams(options: {
 				Option.flatMap(Struct.get('dry')),
 				Option.getOrElse(() => Tuple.make(1, 1, 1))
 			)
-			// oxlint-disable-next-line @deslop/lint/no-native-method-call -- TypedArray.fill is not Array.fill.
-			slot.values.fill(0)
+			slot.values.set(new Float32Array(slot.values.length))
 			slot.values.set(slot.origin, 0)
 			slot.values[3] = body.sheets.length
 			slot.values.set([body.wind[0], body.wind[1], Option.getOrElse(blow, Function.constant(0.42)), 26], 4)
@@ -263,8 +303,8 @@ export function createStreams(options: {
 								Option.map(alloc(Option.some(item.instances), 256), ins => {
 									const poses = alloc(item.poses, 256)
 									const marks = alloc(item.marks, 256)
-									const regions = Option.getOrElse(item.regions, () => planBlockLayer(item, options.shapes))
-									const indices = Option.getOrElse(item.indices, () => new Uint32Array(regions.capacity))
+									const regions = planBlockLayer(item, options.shapes)
+									const indices = new Uint32Array(regions.capacity)
 									const orderOffset = Math.ceil(bytes.current / 256) * 256
 									const order: BufferSlice = {buffer: slot.raw, offset: orderOffset, size: indices.byteLength}
 									bytes.current = orderOffset + order.size
@@ -272,7 +312,7 @@ export function createStreams(options: {
 										bind: Option.none(),
 										body: item,
 										centres: new Float32Array(item.chunks),
-										indices,
+										drawOrder: new DrawOrder(indices, regions.ends),
 										ins,
 										marks,
 										order,
@@ -355,8 +395,7 @@ export function createStreams(options: {
 							target.cursor = 0
 						}
 					}
-					// oxlint-disable-next-line eslint/no-param-reassign -- Live renderer stats update.
-					options.stats.upload = isFiniteNumber(budget) ? budget - left.current : target.bytes
+					options.stats.sent(isFiniteNumber(budget) ? budget - left.current : target.bytes)
 					if (target.part < target.uploads.length) return false
 					writeUniforms(target.i)
 					Option.map(target.block, block => {
@@ -384,18 +423,14 @@ export function createStreams(options: {
 					MutableHashMap.remove(pending, key)
 					MutableHashMap.set(areas, key, target)
 					MutableRef.increment(revisionCounter)
-					// oxlint-disable-next-line eslint/no-param-reassign -- Live renderer stats update.
-					options.stats.bytes += target.bytes
+					options.stats.hold(target.bytes)
 					return true
 				}
 			})
 		)
 	}
 
-	// oxlint-disable-next-line eslint/no-param-reassign -- Initialize fixed pool memory stats.
-	options.stats.slotBytes = SLOT_BYTES * slots.length
-	// oxlint-disable-next-line eslint/no-param-reassign -- Initialize fixed sheet ring memory stats.
-	options.stats.sheetBytes = options.astc ? SHEET_SLOTS * 5_592_384 : SHEET_SLOTS * sheetSize * sheetSize * 4
+	options.stats.reserve(SLOT_BYTES * slots.length, SHEET_SLOTS * (options.astc ? 5_592_384 : sheetSize * sheetSize * 4))
 	return {
 		add: (key: string, body: StretchRenderBody) => {
 			if (init(key, body) < 0) return false
@@ -413,8 +448,7 @@ export function createStreams(options: {
 					if (Option.isSome(inAreas)) {
 						MutableHashMap.remove(areas, key)
 						MutableRef.increment(revisionCounter)
-						// oxlint-disable-next-line eslint/no-param-reassign -- Live renderer stats update.
-						options.stats.bytes -= target.bytes
+						options.stats.hold(-target.bytes)
 					}
 					MutableHashMap.remove(pending, key)
 					target.key = Option.none()
@@ -458,8 +492,7 @@ export function createStreams(options: {
 						target.name = Option.some(name)
 						target.ready = false
 					}
-					// oxlint-disable-next-line eslint/no-bitwise -- Exact mip width 2048 >> mip.
-					const width = 2048 >> mip
+					const width = Math.floor(2048 / 2 ** mip)
 					if (bytes.byteLength !== width * rows || y % 4 !== 0 || rows % 4 !== 0 || mip > 8 || y + rows > width) {
 						return false
 					}

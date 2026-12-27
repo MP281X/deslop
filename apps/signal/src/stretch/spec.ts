@@ -1,7 +1,7 @@
 // Stretch building and streaming contract shared between worker, loader and renderer (lab/light/stretch.md).
 import {Array, Function, Option, Predicate} from 'effect'
 
-import type {BlockDrip, BlockLayer, BlockRegions} from '#render/pack.ts'
+import type {BlockDrip, BlockLayer} from '#render/pack.ts'
 import type {LightPalette, StretchLight} from '#render/palette.ts'
 import {isBlockLayer} from '#render/streams.ts'
 import type {StretchRenderBody, TerrainLayer} from '#render/streams.ts'
@@ -51,13 +51,11 @@ export type BlockLayerEncoded = {
 	readonly actors: readonly unknown[] | undefined
 	readonly chunks: ArrayBuffer
 	readonly drips: readonly BlockDrip[] | undefined
-	readonly indices: Uint32Array<ArrayBuffer> | undefined
 	readonly instances: Float32Array<ArrayBuffer>
 	readonly kind: 'block'
 	readonly lamps: Float32Array<ArrayBuffer> | undefined
 	readonly marks: Float32Array<ArrayBuffer> | undefined
 	readonly poses: Float32Array<ArrayBuffer> | undefined
-	readonly regions: BlockRegions | undefined
 }
 
 export type StretchRenderBodyEncoded = {
@@ -94,11 +92,9 @@ export function encodeStretchForWorker(built: StretchBuildResult): StretchBuildR
 							...layer,
 							actors: Option.getOrUndefined(layer.actors),
 							drips: Option.getOrUndefined(layer.drips),
-							indices: Option.getOrUndefined(layer.indices),
 							lamps: Option.getOrUndefined(layer.lamps),
 							marks: Option.getOrUndefined(layer.marks),
-							poses: Option.getOrUndefined(layer.poses),
-							regions: Option.getOrUndefined(layer.regions)
+							poses: Option.getOrUndefined(layer.poses)
 						} satisfies BlockLayerEncoded)
 					: ({
 							...layer,
@@ -132,11 +128,9 @@ export function decodeStretchFromWorker(wire: StretchBuildResultEncoded): Stretc
 							...layer,
 							actors: Option.fromUndefinedOr(layer.actors),
 							drips: Option.fromUndefinedOr(layer.drips),
-							indices: Option.fromUndefinedOr(layer.indices),
 							lamps: Option.fromUndefinedOr(layer.lamps),
 							marks: Option.fromUndefinedOr(layer.marks),
-							poses: Option.fromUndefinedOr(layer.poses),
-							regions: Option.fromUndefinedOr(layer.regions)
+							poses: Option.fromUndefinedOr(layer.poses)
 						} satisfies BlockLayer)
 					: ({
 							...layer,

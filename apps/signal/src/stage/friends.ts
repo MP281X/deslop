@@ -1,5 +1,5 @@
 // Piece 2 (dynamically loaded after first picture): one-lobby RPC transport, fight sound and startup telemetry.
-import {Array, Effect, Function, Layer, Option, Stream, String, Struct, pipe} from 'effect'
+import {Array, Effect, FiberSet, Function, Layer, Option, Stream, String, Struct, pipe} from 'effect'
 
 import {FetchHttpClient, HttpClientRequest, HttpClientResponse} from 'effect/http'
 
@@ -27,7 +27,10 @@ export const startFriends = Effect.fn('Lobby.startFriends')(function* (
 	onReady: (session: FriendsSession) => void
 ) {
 	const link = yield* LobbyLink.make(() => new Game(options => new StandInMany(options), createTestLand()))
-	const sound = new FightSound()
+	const runSound = yield* FiberSet.makeRuntime()
+	const sound = new FightSound(effect => {
+		runSound(effect)
+	})
 	link.onEvent = Option.some(ev => {
 		const localSlot = Option.match(link.phone, {onNone: Function.constant(-1), onSome: phone => phone.slot})
 		const isFoeSource = ev.source >= FRIENDS
@@ -47,13 +50,12 @@ export const startFriends = Effect.fn('Lobby.startFriends')(function* (
 			sound.start()
 		})
 	}
-	function recoverAudio() {
-		if (document.visibilityState === 'visible') sound.resume()
-		else sound.suspend()
-	}
-	document.addEventListener('visibilitychange', recoverAudio)
-	addEventListener('pageshow', recoverAudio)
-	addEventListener('focus', recoverAudio)
+	document.addEventListener('visibilitychange', () => {
+		if (document.hidden) sound.leave()
+	})
+	addEventListener('pagehide', () => {
+		sound.leave()
+	})
 
 	const httpServices = yield* Layer.build(FetchHttpClient.layer)
 	onReady({

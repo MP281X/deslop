@@ -72,13 +72,11 @@ export type BlockLayer = {
 	readonly actors: Option.Option<readonly unknown[]>
 	readonly chunks: ArrayBuffer
 	readonly drips: Option.Option<readonly BlockDrip[]>
-	indices: Option.Option<Uint32Array<ArrayBuffer>>
 	readonly instances: Float32Array<ArrayBuffer>
 	readonly kind: 'block'
 	readonly lamps: Option.Option<Float32Array<ArrayBuffer>>
 	marks: Option.Option<Float32Array<ArrayBuffer>>
 	readonly poses: Option.Option<Float32Array<ArrayBuffer>>
-	regions: Option.Option<BlockRegions>
 }
 
 type WallGroup = {readonly leaks: readonly BlockDrip[]; readonly wall: BlockDrip}
@@ -154,8 +152,7 @@ export function packMarks(layer: BlockLayer): Float32Array<ArrayBuffer> {
 			const half = 0.5 * Math.hypot(instances[i] ?? 0, instances[i + 2] ?? 0)
 			const height = 0.5 * Math.abs((instances[i + 5] ?? 0) === 0 ? (instances[i + 9] ?? 0) : (instances[i + 5] ?? 0))
 			instances.set([words.length / 4], i + 19)
-			// oxlint-disable-next-line eslint/no-bitwise -- Exact facade hash salt from lab/style/walk/pack.js.
-			const salt = (Math.imul(Math.trunc(found.wall.house), 0x04_59_ca_f5) >>> 0) / 4_294_967_296
+			const salt = ((Math.trunc(found.wall.house) * 0x04_59_ca_f5) % 4_294_967_296) / 4_294_967_296
 			const keptLeaks = Array.filter(
 				found.leaks,
 				drip =>
@@ -400,14 +397,14 @@ export function prepareCells(
 	function team(id: number, bytes: number, type: number, mesh: number) {
 		// Use the full mesh table so reflected high IDs never alias low-ID rims (lab/kept/89-renderer/pack.js).
 		const key = (id * shapeCount + mesh) * 16 + type
-		return pipe(
+		const slot = pipe(
 			groups,
 			MutableHashMap.get(key),
-			Option.match({
-				onNone: () => {
-					const slot: BlockSlot = {
+			Option.getOrElse(
+				() =>
+					({
 						begin: 0,
-						bytes,
+						bytes: 0,
 						count: 0,
 						first: 0,
 						mesh,
@@ -415,19 +412,16 @@ export function prepareCells(
 						pen: 0,
 						pos: MutableHashMap.size(groups),
 						type
-					}
-					const bucket = buckets[id]
-					if (Predicate.isNotUndefined(bucket)) bucket[bucket.length] = slot
-					MutableHashMap.set(groups, key, slot)
-					return slot.pos
-				},
-				onSome: existing => {
-					// oxlint-disable-next-line eslint/no-param-reassign -- Accumulate draw byte count in slot table.
-					existing.bytes += bytes
-					return existing.pos
-				}
-			})
+					}) satisfies BlockSlot
+			)
 		)
+		slot.bytes += bytes
+		if (!MutableHashMap.has(groups, key)) {
+			const bucket = buckets[id]
+			if (Predicate.isNotUndefined(bucket)) bucket[bucket.length] = slot
+			MutableHashMap.set(groups, key, slot)
+		}
+		return slot.pos
 	}
 
 	forRange(0, Math.floor(runs.length / 8), runIndex => {
@@ -503,10 +497,5 @@ export function prepareCells(
 }
 
 export function planBlockLayer(layer: BlockLayer, shapes: readonly BlockShapeInfo[]) {
-	const regions = prepareCells(layer.instances, new Uint32Array(layer.chunks), shapes, layer.marks)
-	// oxlint-disable-next-line eslint/no-param-reassign -- Attach prepared GPU planning caches onto the layer object.
-	layer.regions = Option.some(regions)
-	// oxlint-disable-next-line eslint/no-param-reassign -- Allocate persistent index scratch on the layer object.
-	layer.indices = Option.some(new Uint32Array(regions.capacity))
-	return regions
+	return prepareCells(layer.instances, new Uint32Array(layer.chunks), shapes, layer.marks)
 }

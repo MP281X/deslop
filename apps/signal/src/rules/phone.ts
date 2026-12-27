@@ -4,27 +4,15 @@ import {Array, MutableRef, Number, Option, Predicate, Schema} from 'effect'
 import {exactHypot} from './exact.ts'
 import {Replica} from './journal.ts'
 import {atNum, forRange} from './math.ts'
-import type {EnemyPlan, Game, SimEvent} from './simulation.ts'
-import {ACTORS, FRIENDS, HZ, KEEP, Tape, copyInput, decodeFrame, emptyMark, makeInputs} from './wire.ts'
+import {EnemyPlan} from './simulation.ts'
+import type {Game, SimEvent} from './simulation.ts'
+import {ACTORS, FRIENDS, HZ, KEEP, Tape, decodeFrame, emptyMark, makeInputs} from './wire.ts'
 import type {ActorInput, ActorMark, WireEvent} from './wire.ts'
 
 type ActorBucket = typeof ActorBucket.Type
 const ActorBucket = Schema.Literals([0, 1, 2])
 
 export type DisplayActor = ActorMark & {dead: boolean; full: number; hp: number}
-
-function copyPlan(options: {readonly from: EnemyPlan; readonly to: EnemyPlan}) {
-	// oxlint-disable-next-line eslint/no-param-reassign -- Zero-allocation plan copy into preallocated slot.
-	options.to.move = options.from.move
-	// oxlint-disable-next-line eslint/no-param-reassign -- Zero-allocation plan copy into preallocated slot.
-	options.to.rate = options.from.rate
-	// oxlint-disable-next-line eslint/no-param-reassign -- Zero-allocation plan copy into preallocated slot.
-	options.to.start = options.from.start
-	// oxlint-disable-next-line eslint/no-param-reassign -- Zero-allocation plan copy into preallocated slot.
-	options.to.target = options.from.target
-	// oxlint-disable-next-line eslint/no-param-reassign -- Zero-allocation plan copy into preallocated slot.
-	options.to.until = options.from.until
-}
 
 function isEnemyAttack(name: string) {
 	return name === 'sweep' || name === 'reap' || name === 'slam'
@@ -184,13 +172,7 @@ export class Phone {
 	now = 0
 	readonly peak: [number, number, number] = [0, 0, 0]
 	readonly pending = makeInputs()
-	readonly plans: readonly EnemyPlan[] = Array.makeBy(ACTORS, () => ({
-		move: 0,
-		rate: 1,
-		start: -1,
-		target: -1,
-		until: -1
-	}))
+	readonly plans: readonly EnemyPlan[] = Array.makeBy(ACTORS, () => new EnemyPlan())
 	predict: Option.Option<(event: SimEvent) => void> = Option.none()
 	repairing = false
 	revision = 0
@@ -226,7 +208,7 @@ export class Phone {
 			if (index >= FRIENDS) {
 				const plan = this.plans[index]
 				const source = this.closed.plan[index - FRIENDS]
-				if (Predicate.isNotUndefined(plan) && Predicate.isNotUndefined(source)) copyPlan({from: source, to: plan})
+				if (Predicate.isNotUndefined(plan) && Predicate.isNotUndefined(source)) plan.copy(source)
 			}
 		})
 	}
@@ -241,7 +223,7 @@ export class Phone {
 			const dest = this.truth.control[slot]
 			const src = sim.input[slot]
 			if (Predicate.isNotUndefined(dest) && Predicate.isNotUndefined(src)) {
-				copyInput({from: src, to: dest})
+				dest.copy(src)
 				dest.word = 0
 				dest.lock = sim.lock[slot] ?? -1
 			}
@@ -249,7 +231,7 @@ export class Phone {
 		forRange(0, this.closed.plan.length, index => {
 			const source = this.closed.plan[index]
 			const plan = this.plans[FRIENDS + index]
-			if (Predicate.isNotUndefined(plan) && Predicate.isNotUndefined(source)) copyPlan({from: source, to: plan})
+			if (Predicate.isNotUndefined(plan) && Predicate.isNotUndefined(source)) plan.copy(source)
 		})
 		this.repairing = false
 		this.since = sim.tick - 24
@@ -357,7 +339,7 @@ export class Phone {
 			forRange(0, FRIENDS, slot => {
 				const dest = this.pending[slot]
 				const src = this.truth.control[slot]
-				if (Predicate.isNotUndefined(dest) && Predicate.isNotUndefined(src)) copyInput({from: src, to: dest})
+				if (Predicate.isNotUndefined(dest) && Predicate.isNotUndefined(src)) dest.copy(src)
 			})
 			this.since = this.closed.m.tick
 			this.repairing = true
@@ -385,7 +367,7 @@ export class Phone {
 			forRange(0, FRIENDS, slot => {
 				const dest = this.control[slot]
 				const src = this.pending[slot]
-				if (Predicate.isNotUndefined(dest) && Predicate.isNotUndefined(src)) copyInput({from: src, to: dest})
+				if (Predicate.isNotUndefined(dest) && Predicate.isNotUndefined(src)) dest.copy(src)
 			})
 			this.repairing = false
 			this.revision = Number.increment(this.revision)

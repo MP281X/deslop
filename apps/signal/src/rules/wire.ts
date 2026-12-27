@@ -58,7 +58,62 @@ export const EventKind = Schema.Literals([
 	'fallcut'
 ])
 
-export type ActorInput = {held: number; lock: number; way: number; word: number; x: number; z: number}
+function quantiseAngle(angle: number) {
+	return Number.round((exactAtan2(exactSin(angle), exactCos(angle)) * 32_767) / Math.PI, 0)
+}
+
+// What one friend asks of one tick. The record is reused, so it copies and decodes into itself.
+export class ActorInput {
+	held = 0
+	lock = -1
+	way = 0
+	word = 0
+	x = 0
+	z = 0
+
+	clear() {
+		this.x = 0
+		this.z = 0
+		this.word = 0
+		this.way = 0
+		this.held = 0
+		this.lock = -1
+	}
+
+	copy(from: ActorInput) {
+		this.x = from.x
+		this.z = from.z
+		this.word = from.word
+		this.way = from.way
+		this.held = from.held
+		this.lock = from.lock
+	}
+
+	// Low four bits of the third byte are the gesture, high four the enemy it is locked on, counted from 1.
+	write(view: DataView, offset: number) {
+		view.setInt8(offset, clamp(Number.round(this.x * 127, 0), -127, 127))
+		view.setInt8(Number.increment(offset), clamp(Number.round(this.z * 127, 0), -127, 127))
+		const lock = this.lock >= FRIENDS && this.lock < ACTORS ? Number.increment(this.lock - FRIENDS) : 0
+		view.setUint8(offset + 2, (this.word % 16) + lock * 16)
+		view.setInt16(offset + 3, quantiseAngle(this.way))
+		view.setUint8(offset + 5, clamp(Number.round(this.held / 4, 0), 0, 255))
+	}
+
+	read(view: DataView, offset: number) {
+		const rawX = view.getInt8(offset) / 127
+		const rawZ = view.getInt8(Number.increment(offset)) / 127
+		const length = exactHypot(rawX, rawZ)
+		const flags = view.getUint8(offset + 2)
+		const lock = Math.floor(flags / 16)
+		const word = flags % 16
+		this.x = length > 1 ? rawX / length : rawX
+		this.z = length > 1 ? rawZ / length : rawZ
+		this.lock = lock > 0 ? Number.decrement(FRIENDS) + lock : -1
+		this.word = word <= Word.Jump ? word : 0
+		this.way = (view.getInt16(offset + 3) * Math.PI) / 32_767
+		this.held = view.getUint8(offset + 5) * 4
+	}
+}
 
 export type ActorKinematics = {
 	move: number
@@ -86,12 +141,8 @@ export type WireEvent = {
 	readonly z: number
 }
 
-export function emptyInput(): ActorInput {
-	return {held: 0, lock: -1, way: 0, word: 0, x: 0, z: 0}
-}
-
 export function makeInputs(): readonly ActorInput[] {
-	return Array.makeBy(FRIENDS, () => ({held: 0, lock: -1, way: 0, word: 0, x: 0, z: 0}))
+	return Array.makeBy(FRIENDS, () => new ActorInput())
 }
 
 export function emptyMark(): ActorMark {
@@ -114,74 +165,6 @@ export function emptyMark(): ActorMark {
 	}
 }
 
-export function copyInput(options: {readonly from: ActorInput; readonly to: ActorInput}) {
-	// oxlint-disable-next-line eslint/no-param-reassign -- Zero-allocation hot-loop copy into caller scratch buffer.
-	options.to.x = options.from.x
-	// oxlint-disable-next-line eslint/no-param-reassign -- Zero-allocation hot-loop copy into caller scratch buffer.
-	options.to.z = options.from.z
-	// oxlint-disable-next-line eslint/no-param-reassign -- Zero-allocation hot-loop copy into caller scratch buffer.
-	options.to.word = options.from.word
-	// oxlint-disable-next-line eslint/no-param-reassign -- Zero-allocation hot-loop copy into caller scratch buffer.
-	options.to.way = options.from.way
-	// oxlint-disable-next-line eslint/no-param-reassign -- Zero-allocation hot-loop copy into caller scratch buffer.
-	options.to.held = options.from.held
-	// oxlint-disable-next-line eslint/no-param-reassign -- Zero-allocation hot-loop copy into caller scratch buffer.
-	options.to.lock = options.from.lock
-}
-
-export function resetInput(options: {readonly to: ActorInput}) {
-	// oxlint-disable-next-line eslint/no-param-reassign -- Zero-allocation hot-loop reset of caller scratch buffer.
-	options.to.x = 0
-	// oxlint-disable-next-line eslint/no-param-reassign -- Zero-allocation hot-loop reset of caller scratch buffer.
-	options.to.z = 0
-	// oxlint-disable-next-line eslint/no-param-reassign -- Zero-allocation hot-loop reset of caller scratch buffer.
-	options.to.word = 0
-	// oxlint-disable-next-line eslint/no-param-reassign -- Zero-allocation hot-loop reset of caller scratch buffer.
-	options.to.way = 0
-	// oxlint-disable-next-line eslint/no-param-reassign -- Zero-allocation hot-loop reset of caller scratch buffer.
-	options.to.held = 0
-	// oxlint-disable-next-line eslint/no-param-reassign -- Zero-allocation hot-loop reset of caller scratch buffer.
-	options.to.lock = -1
-}
-
-function quantiseAngle(angle: number) {
-	return Number.round((exactAtan2(exactSin(angle), exactCos(angle)) * 32_767) / Math.PI, 0)
-}
-
-export function writeCommand(view: DataView, offset: number, input: ActorInput) {
-	view.setInt8(offset, clamp(Number.round(input.x * 127, 0), -127, 127))
-	view.setInt8(Number.increment(offset), clamp(Number.round(input.z * 127, 0), -127, 127))
-	const lock = input.lock >= FRIENDS && input.lock < ACTORS ? Number.increment(input.lock - FRIENDS) : 0
-	// oxlint-disable-next-line eslint/no-bitwise -- Command byte packs 4-bit word and 4-bit enemy lock slot.
-	view.setUint8(offset + 2, (input.word & 15) | (lock << 4))
-	view.setInt16(offset + 3, quantiseAngle(input.way))
-	view.setUint8(offset + 5, clamp(Number.round(input.held / 4, 0), 0, 255))
-}
-
-export function readCommand(options: {readonly offset: number; readonly out: ActorInput; readonly view: DataView}) {
-	const rawX = options.view.getInt8(options.offset) / 127
-	const rawZ = options.view.getInt8(Number.increment(options.offset)) / 127
-	const length = exactHypot(rawX, rawZ)
-	const flags = options.view.getUint8(options.offset + 2)
-	// oxlint-disable-next-line eslint/no-bitwise -- High nibble encodes 1-based enemy lock slot.
-	const lockNibble = flags >> 4
-	// oxlint-disable-next-line eslint/no-bitwise -- Low nibble encodes gesture word 0..9.
-	const word = flags & 15
-	// oxlint-disable-next-line eslint/no-param-reassign -- Zero-allocation hot-loop decode into caller scratch buffer.
-	options.out.x = length > 1 ? rawX / length : rawX
-	// oxlint-disable-next-line eslint/no-param-reassign -- Zero-allocation hot-loop decode into caller scratch buffer.
-	options.out.z = length > 1 ? rawZ / length : rawZ
-	// oxlint-disable-next-line eslint/no-param-reassign -- Zero-allocation hot-loop decode into caller scratch buffer.
-	options.out.lock = lockNibble > 0 ? Number.decrement(FRIENDS) + lockNibble : -1
-	// oxlint-disable-next-line eslint/no-param-reassign -- Zero-allocation hot-loop decode into caller scratch buffer.
-	options.out.word = word <= Word.Jump ? word : 0
-	// oxlint-disable-next-line eslint/no-param-reassign -- Zero-allocation hot-loop decode into caller scratch buffer.
-	options.out.way = (options.view.getInt16(options.offset + 3) * Math.PI) / 32_767
-	// oxlint-disable-next-line eslint/no-param-reassign -- Zero-allocation hot-loop decode into caller scratch buffer.
-	options.out.held = options.view.getUint8(options.offset + 5) * 4
-	return word <= Word.Jump
-}
-
 export function isNear(
 	a: {readonly on: boolean; readonly x: number; readonly z: number},
 	b: {readonly on: boolean; readonly x: number; readonly z: number}
@@ -200,12 +183,11 @@ export class Tape {
 	last = 0
 	past = 0
 	refused = 0
-	// oxlint-disable-next-line @deslop/lint/no-native-method-call -- TypedArray.fill is not Array.fill.
-	readonly tag = new Int32Array(KEEP).fill(-1)
+	readonly tag = Int32Array.from(Array.makeBy(KEEP, Function.constant(-1)))
 
 	put(tick: number, input: ActorInput) {
 		const slot = tick % KEEP
-		writeCommand(this.data, slot * 6, input)
+		input.write(this.data, slot * 6)
 		this.tag[slot] = tick
 		this.last = Number.max(this.last, tick)
 	}
@@ -213,10 +195,10 @@ export class Tape {
 	get(tick: number, out: ActorInput) {
 		const slot = tick % KEEP
 		if (this.tag[slot] !== tick) {
-			resetInput({to: out})
+			out.clear()
 			return false
 		}
-		readCommand({offset: slot * 6, out, view: this.data})
+		out.read(this.data, slot * 6)
 		return true
 	}
 
@@ -236,15 +218,13 @@ export class Tape {
 			const have = this.tag[slot] === tick
 			const xy = have ? this.data.getUint16(offset) : 0
 			const flags = have ? this.data.getUint8(offset + 2) : 0
-			// oxlint-disable-next-line eslint/no-bitwise -- Low nibble is gesture word, high nibble is lock slot.
-			const word = flags & 15
-			// oxlint-disable-next-line eslint/no-bitwise -- High nibble is lock slot.
-			const lock = flags >> 4
+			const word = flags % 16
+			const lock = Math.floor(flags / 16)
 			if (xy !== prevPair.current || word !== 0 || lock !== prevLock.current) {
 				prevLock.current = lock
 				const edge = word === 0 ? lock : 5
-				// oxlint-disable-next-line eslint/no-bitwise -- Pack 5-bit step offset and 3-bit edge code.
-				view.setUint8(cursor.current, index | (edge << 5))
+				// Low five bits are the step, high three the lock, or 5 when a whole gesture follows.
+				view.setUint8(cursor.current, index + edge * 32)
 				view.setUint16(Number.increment(cursor.current), xy)
 				cursor.current += 3
 				prevPair.current = xy
@@ -275,18 +255,15 @@ export class Tape {
 			const dest = 5 + 6 * index
 			this.block.setUint32(dest + 2, 0)
 			this.block.setUint8(dest + 2, lock.current)
-			// oxlint-disable-next-line eslint/no-bitwise -- Low 5 bits store delta index within the 30-tick window.
-			if (pos.current < bytes.byteLength && (packed.getUint8(pos.current) & 31) === index) {
-				// oxlint-disable-next-line eslint/no-bitwise -- High 3 bits store edge code (0..4 lock, 5 full word).
-				const edge = packed.getUint8(pos.current) >> 5
+			if (pos.current < bytes.byteLength && packed.getUint8(pos.current) % 32 === index) {
+				const edge = Math.floor(packed.getUint8(pos.current) / 32)
 				if (pos.current + 3 > bytes.byteLength) {
 					invalid.current = true
 					return
 				}
 				pair.current = packed.getUint16(Number.increment(pos.current))
 				pos.current += 3
-				// oxlint-disable-next-line eslint/no-bitwise -- Store lock nibble in flags byte.
-				this.block.setUint8(dest + 2, edge << 4)
+				this.block.setUint8(dest + 2, edge * 16)
 				if (edge === 5) {
 					if (pos.current + 4 > bytes.byteLength) {
 						invalid.current = true
@@ -295,10 +272,9 @@ export class Tape {
 					this.block.setUint32(dest + 2, packed.getUint32(pos.current))
 					pos.current += 4
 				}
-				// oxlint-disable-next-line eslint/no-bitwise -- Retain lock nibble across run-length steps.
-				lock.current = this.block.getUint8(dest + 2) & 240
-				// oxlint-disable-next-line eslint/no-bitwise -- Lock slot must be 0..ENEMIES.
-				if (lock.current >> 4 > ENEMIES) {
+				const flags = this.block.getUint8(dest + 2)
+				lock.current = flags - (flags % 16)
+				if (lock.current > ENEMIES * 16) {
 					invalid.current = true
 					return
 				}
@@ -312,8 +288,7 @@ export class Tape {
 			const tick = Number.increment(end - count) + index
 			const slot = tick % KEEP
 			const offset = slot * 6
-			// oxlint-disable-next-line eslint/no-bitwise -- Low nibble is gesture word.
-			const word = this.block.getUint8(7 + index * 6) & 15
+			const word = this.block.getUint8(7 + index * 6) % 16
 			if (word > Word.Jump || tick <= this.past || this.tag[slot] === tick) return
 			if (tick <= settled) {
 				if (word === Word.Parry || word === Word.Dodge) this.refused = Number.increment(this.refused)
@@ -485,8 +460,7 @@ export function decodeFrame(
 			mark.move = view.getUint8(cursor.current + 12)
 			mark.t = view.getUint16(cursor.current + 13) / HZ
 			mark.life = view.getUint8(cursor.current + 15) / 255
-			// oxlint-disable-next-line eslint/no-bitwise -- Bit 0 is down status.
-			mark.down = (view.getUint8(cursor.current + 16) & 1) !== 0
+			mark.down = view.getUint8(cursor.current + 16) % 2 === 1
 			mark.vx = view.getInt8(cursor.current + 17) / 5
 			mark.vz = view.getInt8(cursor.current + 18) / 5
 			mark.helper = view.getInt8(cursor.current + 19)

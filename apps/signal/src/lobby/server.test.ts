@@ -13,7 +13,7 @@ import {makeWorldLobby} from './server.ts'
 import {createTestLand} from '#rules/land.ts'
 import {forRange} from '#rules/math.ts'
 import {Game, StandInMany} from '#rules/simulation.ts'
-import {BLOCK, ENEMIES, FRIENDS, HZ, LANES, Tape, WAIT, Word, emptyInput} from '#rules/wire.ts'
+import {BLOCK, ENEMIES, FRIENDS, HZ, LANES, Tape, WAIT, Word, ActorInput} from '#rules/wire.ts'
 
 describe('one lobby and four-lane transport invariants', () => {
 	it('rotates 40 Hz packets across 4 lanes: 0 lost defences under 1 stalled lane and under 20 kB/s per phone', () => {
@@ -30,7 +30,7 @@ describe('one lobby and four-lane transport invariants', () => {
 		assert.strictEqual(seat, 0)
 
 		const tape = new Tape()
-		const input = emptyInput()
+		const input = new ActorInput()
 		const stalledLane = 2
 		const seconds = 5
 		const totalTicks = seconds * HZ
@@ -83,7 +83,7 @@ describe('one lobby and four-lane transport invariants', () => {
 
 		const tapeA = new Tape()
 		const tapeB = new Tape()
-		const inp = emptyInput()
+		const inp = new ActorInput()
 		const gaps = MutableRef.make(0)
 		lobby.gap = Option.some(slot => {
 			if (slot === seatB) MutableRef.increment(gaps)
