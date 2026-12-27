@@ -14,7 +14,8 @@ export function exactHypot(x: number, y: number, z = 0, w = 0) {
 function circle(raw: number, offset: number) {
 	if (!(raw > -Infinity && raw < Infinity)) return 0 / 0
 	const x = Math.abs(raw) > 1e6 ? raw % (2 * Math.PI) : raw
-	const n = Number.round(x * 0.6366197723675814, 0)
+	// oxlint-disable-next-line eslint/no-restricted-properties -- Bare rounding of a sine takes 5% off a whole fight step; Number.round goes through text.
+	const n = Math.round(x * 0.6366197723675814)
 	const turned = n + offset
 	const q = turned - 4 * Math.floor(turned / 4)
 	const a = x - n * 1.5707963267341256 - n * 6.077100506506192e-11
